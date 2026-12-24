@@ -13,9 +13,11 @@ test build, [in_probe](#in_probe). Five more end or replace a game or a
 savegame of yours: `demomap`, `gamemap`, `load`, `map` and `save`. Of these
 texts only that of the game you run in this program may give those, as a mod
 does for a level change, and so may an `rcon` command to it; the text of a
-server you joined and of a demo may not. Such a server changes the level and
-reconnects you with commands that it still may give (`changing`, `reconnect`,
-`precache`). None of these texts may set the cvars `gl3_libgl`, `logfile`,
+server you joined and of a demo may not. Such text runs no file but one whose
+name ends in `.cfg`: `exec` refuses any other name from it, with one line in
+the console. Such a server changes the level and reconnects you with commands
+that it still may give (`changing`, `reconnect`, `precache`). None of these
+texts may set the cvars `gl3_libgl`, `logfile`,
 `log_stats`, `nextdemo`, `nextserver`, `rcon_address`, `rcon_password`,
 `s_sdldriver` and `vid_preset_saved`, or take the value of `rcon_password`: a
 line of a server's that would hold it is discarded. The refusal is one line in
@@ -29,10 +31,29 @@ player's own console, keys, aliases, config files and menus are not refused in
 this way (`import_md5` and `upscale_textures` have further limits, given
 there). One exception. When a server changes the game directory, and when
 yours comes back after that, the config files run again: `rcon` and the value
-of `rcon_password` are refused in them then, and the rest runs as yours.
+of `rcon_password` are refused in them then, no line of them is sent to a
+server (below), and the rest runs as yours.
 The list of these commands, and of those a server may run with what each of
 them does, is in
 `tests/baselines/player-only-commands.txt` in the source.
+
+**What a server does not get to read.** A line that the client does not know as
+a command, an alias or a cvar goes to the server, as the commands of a mod need.
+That holds for what you type, bind or write in a file or an alias of yours, and
+for what the server itself sends. But when the text of a server you joined, or
+of a demo, runs one of your files (`exec`), names an alias of yours, or runs a
+value that it did not write itself with `vstr`, and when a server is why your
+config files run again, no line of these is sent to a server: not an unknown
+command, not `cmd`, `say` or another command that only the server knows, and not
+`download` or `packet`. The rest of the file, the alias or the value runs as
+before. One line in the console names the first command that was not sent. An
+alias or a key that such a file makes does send what it holds when you use it,
+and so does what it names, a second alias or a file for one; and when you run
+the file yourself, with `exec`, all of it is sent. A server can still ask for the
+value of a setting with `$name` in a line of its own, but for `rcon_password`;
+mods do. `dir`, whoever gives it, lists nothing outside the search path: a name
+with a `..` between slashes is refused. The game that you host in this program is
+not held to this: a file or an alias of yours that its text names is sent to it.
 
 
 * **cycleweap <weapons>**: Cycles through the given weapons. Can be used
@@ -46,7 +67,11 @@ them does, is in
   game's search path (see `path`), and its lines are executed one after
   the other, ahead of whatever is already waiting in the command buffer.
   Prints `execing <file>.`, or `couldn't exec <file>` when no file is
-  found. The command buffer holds 32 KiB. If the file and the commands
+  found. The text of a server you joined, or of a demo, may give only a name
+  that ends in `.cfg`, and so may a key, an alias or a `$` value that it
+  wrote: no console dump, log or download is run for it. A name that a file
+  of yours gives in its own words is not held to that.
+  The command buffer holds 32 KiB. If the file and the commands
   that wait do not fit in it, none of the file runs and the console says
   `No room in the command buffer, not run: <file> (none of its settings
   were loaded)`. Any other command, alias or chat message of yours that
@@ -221,7 +246,7 @@ them does, is in
   quotes. A name with `..`, `/` or `\` is refused with `Bad savedir.` An
   empty name (`""`) and `.` are the save that an earlier version wrote
   straight into `save/`. A save whose `server.ssv` is damaged is refused and
-  the running game goes on. If another of its files is cut short, if
+  the running game goes on. A cut exactly between two settings is not noticed. If another of its files is cut short, if
   `game.ssv` or a level's `.sav` holds a length, an index or a name that is
   out of its range or unknown to the game, or if a level's `.sv2` is
   missing, the game ends with a message in the console when that file is
@@ -454,7 +479,7 @@ them does, is in
   `r_presentation`; `doc/040_cvarlist.md` says which other cvars need
   it. The Video menu restarts the renderer in the same way: at "apply"
   (the renderer, the mode or fullscreen), again when they are not kept,
-  and by itself, once, when a page is left on which such a cvar was
+  at "restore my settings" when it needs one, and by itself, once, when a page is left on which such a cvar was
   changed, or when the video page is left, or a page is opened from it,
   with a graphics preset chosen that needs it.
 

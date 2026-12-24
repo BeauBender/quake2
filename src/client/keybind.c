@@ -191,8 +191,9 @@ Key_FreeSaved(keysaved_t *saved)
 	saved->server = TEXT_PLAYER;
 }
 
-/* Queues text from key's binding as one line, as the server's if a server
-   wrote it; a key outside the tables has no binding and queues nothing. In
+/* Queues text from key's binding as one line, as the text of whoever wrote
+   it, a TEXT_*: the server's if a server did, and with whose words it holds
+   (FIX456); a key outside the tables has no binding and queues nothing. In
    a full buffer the console names the key, never the text. */
 void
 Key_AddBindingText(int key, const char *text)

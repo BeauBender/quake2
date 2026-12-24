@@ -510,7 +510,7 @@ SetScreenRule(menucommon_s *item, vidscr_t id, const char **names)
  * (VID_MenuRestarted, NowCheck). Only an item marks a value: one that the
  * console, a configuration file or a server set restarts nothing.
  */
-typedef struct { float value; qboolean servers; } was_t;	/* a cvar's value, and whether a server wrote it */
+typedef struct { float value; int servers; } was_t;	/* a cvar's value, and whose it is, a TEXT_* */
 typedef struct
 {
 	was_t opened;	/* as the player found it when the video page opened */
@@ -550,7 +550,7 @@ static int s_gfx_found;	/* the preset in force when the page was opened, or writ
  * (VID_MenuHoldScreen).
  */
 #define TRY_SECONDS 15
-typedef struct { char value[64]; qboolean servers; } screen_t;	/* one of the three, and whether a server wrote it */
+typedef struct { char value[64]; int servers; } screen_t;	/* one of the three, and whose it is, a TEXT_* */
 static screen_t s_ran[VIDSCREEN_NUM];	/* as the running renderer started with them */
 static struct
 {
@@ -655,8 +655,11 @@ LeaveMark(const menucommon_s *item, const char *cvar, qboolean servers)
 		l->want = l->set = Cvar_VariableValue(cvar);
 		l->took |= servers;
 		/* the player chose the number that a server had written: it is theirs, there too */
-		l->opened.servers = l->opened.servers && (Cvar_ServerWrote(cvar) || Differs(l->want, l->opened.value));
-		l->running.servers = l->running.servers && (Cvar_ServerWrote(cvar) || Differs(l->want, l->running.value));
+		if (!Cvar_ServerWrote(cvar))
+		{
+			l->opened.servers = Differs(l->want, l->opened.value) ? l->opened.servers : TEXT_PLAYER;
+			l->running.servers = Differs(l->want, l->running.value) ? l->running.servers : TEXT_PLAYER;
+		}
 		l->item = (Differs(l->want, l->opened.value) && Differs(l->want, l->running.value)) ? item : NULL;
 		l->waits = l->waits && l->item;
 	}

@@ -122,7 +122,7 @@ typedef struct
 	int length;
 	int visible_length;
 
-	qboolean by_server; /* the text, or a part of it, is a server's, for M_FieldToCvar (FIX454, FIX443) */
+	int by_server; /* a TEXT_*: whose the text is, or a part of it, for M_FieldToCvar (FIX454, FIX443) */
 } menufield_s;
 
 typedef struct

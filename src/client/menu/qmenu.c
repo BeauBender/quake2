@@ -394,7 +394,7 @@ Field_Key(menufield_s *f, int key)
 
 		if (!*f->buffer)
 		{
-			f->by_server = false; /* what comes next is typed */
+			f->by_server = TEXT_PLAYER; /* what comes next is typed */
 		}
 	}
 

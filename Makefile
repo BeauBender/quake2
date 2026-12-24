@@ -2212,6 +2212,10 @@ $(TESTDIR)/tests/unit/test_cl_time.o: src/client/cl_effects.c src/client/cl_ligh
 $(TESTDIR)/tests/unit/stub_client_cmds.o: src/client/cl_console.c src/client/cl_main.c
 $(TESTDIR)/tests/unit/stub_client_cmds.o: TEST_CFLAGS += -fcommon
 
+# The command processor is the client program's: a line that it does not know
+# goes to the server (Cmd_ForwardToServer), which q2ded has no part of (FIX456)
+$(TESTDIR)/src/common/cmdparser.o: TEST_CFLAGS += -UDEDICATED_ONLY
+
 # test_gfx_saved.c runs the engine's own choice of a renderer, which is cut out of vid.c: the rest of it needs SDL
 $(TESTDIR)/tests/unit/test_gfx_saved.o: $(TESTDIR)/vid_checkchanges.inc
 $(TESTDIR)/tests/unit/test_gfx_saved.o: TEST_CFLAGS += -I$(TESTDIR)

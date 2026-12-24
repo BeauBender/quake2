@@ -434,9 +434,13 @@ void Cbuf_SetCvarHeld(const char *var_name, const char *value);
 /* asked as a yes or no: is it a server's? */
 enum
 {
-	TEXT_PLAYER,
-	TEXT_GAME,   /* a server's: the game that this program runs */
-	TEXT_SERVER  /* a server's on another computer, or a demo's */
+	TEXT_PLAYER = 0,
+	TEXT_GAME = 2,   /* a server's: the game that this program runs */
+	TEXT_LINE = 3,   /* a server's, but the words are the player's: a file of */
+	                 /* theirs that a server had run wrote it (FIX456) */
+	TEXT_SERVER = 4, /* a server's on another computer, or a demo's */
+	TEXT_BOTH = TEXT_LINE | TEXT_SERVER /* words of the two in one line, or */
+	                 /* the running game's in a value that was put back */
 };
 
 int Cbuf_ExecutingServerText(void);
@@ -448,6 +452,12 @@ int Cbuf_ExecutingServerText(void);
 
 /* It stays true for the rest of a server line that runs */
 /* Cbuf_DropServerText. */
+
+qboolean Cbuf_ExecutingLineForServer(void);
+
+/* true while a line of the player's, out of a file, an alias, a cvar or */
+/* the console, runs because a server's text had it run (FIX456). It is not */
+/* when the player uses the alias or the key that such a line made. */
 
 void Cbuf_ForgetConfig(void);
 
@@ -547,7 +557,7 @@ void Cmd_AddLocalCommand(const char *cmd_name, xcommand_t function,
 const char *Cmd_PlayerOnlyRefusal(const char *cmd_name, const char *arg1,
 		int owner);
 
-/* the refusal text if a line of owner's, TEXT_GAME or TEXT_SERVER, may not */
+/* the refusal text if a line of owner's, a TEXT_* of a server's, may not */
 /* run cmd_name with arg1 (arg1 may be NULL or empty), else NULL. */
 
 void Cmd_RemoveCommand(const char *cmd_name);
@@ -601,6 +611,12 @@ void Cmd_ExecuteServerString(char *text);
 /* The same for a line that counts as a server's */
 /* (Cbuf_ExecutingServerText), and so does what it queues: an rcon */
 /* command in a game the client program hosts (FIX435). */
+
+qboolean Cmd_SendRefused(const char *what);
+
+/* true, with a line in the console, if the words of the line that runs may */
+/* not go into a message (Cbuf_ExecutingLineForServer, FIX456): a command */
+/* that sends them asks it first. what is the command that is not sent. */
 
 void Cmd_ForwardToServer(void);
 
@@ -663,11 +679,11 @@ void Cvar_SetByServer(const char *var_name, const char *value);
 /* line, or for a server's value that the engine puts back: the value is */
 /* the server's (Cvar_ServerWrote, FIX454) */
 
-void Cvar_SetBack(const char *var_name, const char *value, qboolean by_server);
+void Cvar_SetBack(const char *var_name, const char *value, int whose);
 
 /* Cvar_Set for a value that the engine read out of a cvar earlier and */
-/* writes back: by_server is what Cvar_ServerWrote said of it then, and */
-/* decides alone whose the value is */
+/* writes back: whose is what Cvar_ServerWrote said of it then, a TEXT_*, */
+/* and decides alone whose the value is */
 
 cvar_t *Cvar_SetByGame(const char *var_name, const char *value, qboolean force);
 
@@ -686,7 +702,7 @@ qboolean Cvar_IsPlayerOnly(const char *var_name);
 
 /* one that no line of a server's may write, registered yet or not */
 
-void Cvar_PutBack(const char *var_name, const char *value, qboolean servers);
+void Cvar_PutBack(const char *var_name, const char *value, int whose);
 
 /* the value the cvar had before, and its writer: a server's line, or not */
 
@@ -707,7 +723,8 @@ int Cvar_ServerWrote(const char *var_name);
 
 /* not TEXT_PLAYER if a server's line or message wrote the value the cvar */
 /* holds and neither the player's text nor Cvar_SetByPlayer has written it */
-/* since: TEXT_GAME or TEXT_SERVER, whose it is (FIX158, FIX455). vstr */
+/* since: whose it is, TEXT_GAME, TEXT_LINE, TEXT_SERVER or TEXT_BOTH */
+/* (FIX158, FIX455, FIX456). vstr */
 /* queues it as that server's text, and a line that expands it with $ is */
 /* that server's. */
 /* This is the one place that says so; gamedir goes with game (FIX454). */

@@ -258,7 +258,11 @@ t272_client_buffer(void)
 
 	for (i = 0; i < maxclients->value; i++)
 	{
-		Netchan_Setup(NS_SERVER, &svs.clients[i].netchan, adr, 0);
+		client_t *cl = &svs.clients[i];
+
+		Netchan_Setup(NS_SERVER, &cl->netchan, adr, 0);
+		SZ_Init(&cl->datagram, cl->datagram_buf, sizeof(cl->datagram_buf));
+		cl->datagram.allowoverflow = true;
 	}
 }
 
@@ -1672,10 +1676,14 @@ t455_foreign_child(void *arg)
    it reaches one, also when the player's own game runs by then. */
 TEST(sv_foreign_text_keeps_saves_and_presets)
 {
+	const unsigned saved = t_child_timeout;
 	static char out[1 << 20];
 
 	t272_write_map("maps/t272ok.bsp");
+	/* hundreds of cases in one child: ten seconds are short on a busy machine */
+	t_child_timeout = 60;
 	t273_run(t455_foreign_child, NULL, out, sizeof(out));
+	t_child_timeout = saved;
 }
 
 /* The player's own text, in the same ways and in the two more. */
@@ -1907,10 +1915,13 @@ TEST(sv_own_text_still_plays_and_saves)
 		{ "coop", GAMEMODE_COOP, 4 },
 		{ "deathmatch", GAMEMODE_DM, 8 },
 	};
+	const unsigned saved = t_child_timeout;
 	static char out[1 << 20];
 	int i;
 
 	t272_write_map("maps/t272ok.bsp");
+	/* as above: each case starts a game, or two */
+	t_child_timeout = 60;
 
 	for (i = 0; i < 3; i++)
 	{
@@ -1919,6 +1930,8 @@ TEST(sv_own_text_still_plays_and_saves)
 		T_EQ_INT(strstr(out, "Can't savegame in a deathmatch") != NULL,
 			modes[i].gamemode == GAMEMODE_DM);
 	}
+
+	t_child_timeout = saved;
 }
 
 /* What a server on another computer sends for a level change (SV_Map, then
@@ -2007,7 +2020,7 @@ t455_owner_child(void *arg)
 	SV_InitGameProgs();
 	t455_sent("set t455l 3\nset t455n 3\n");
 	t455_frame();
-	T_EQ_INT(Cvar_ServerWrote("t455l"), TEXT_SERVER); /* 2, and 3 waits */
+	T_EQ_INT(Cvar_ServerWrote("t455l"), TEXT_BOTH); /* 2, and 3 waits */
 	T_EQ_INT(Cvar_ServerWrote("t455n"), TEXT_GAME);
 
 	/* a reset to a default that a server's line made does not know which
@@ -2017,7 +2030,7 @@ t455_owner_child(void *arg)
 	T_EQ_INT(Cvar_ServerWrote("t455r"), TEXT_GAME);
 	t455_player("set t455r 2\nreset t455r\n");
 	T_EQ_STR(Cvar_VariableString("t455r"), "1");
-	T_EQ_INT(Cvar_ServerWrote("t455r"), TEXT_SERVER);
+	T_EQ_INT(Cvar_ServerWrote("t455r"), TEXT_BOTH);
 
 	/* it ends with the game, as any server's text does */
 	t455_sent("set t455d 1\n");
@@ -2107,9 +2120,9 @@ TEST(sv_games_reset_keeps_another_servers_text)
 }
 
 /* What the game here wrote, the player's line: the game's. With anything of
-   another server's in it, before or behind, it is that server's. Two texts in
-   the buffer are two lines, each with its own owner, with no line end between
-   them too (FIX461). */
+   another server's in it, before or behind, it is that server's, with words of
+   the player's (TEXT_BOTH, FIX456). Two texts in the buffer are two lines, each
+   with its own owner, with no line end between them too (FIX461). */
 static void
 t455_strictest_child(void *arg)
 {
@@ -2119,8 +2132,8 @@ t455_strictest_child(void *arg)
 		int who;
 	} rows[] = {
 		{ "t455who $t455gn\n", TEXT_GAME },
-		{ "t455who $t455gn $t455sn\n", TEXT_SERVER },
-		{ "t455who $t455sn $t455gn\n", TEXT_SERVER },
+		{ "t455who $t455gn $t455sn\n", TEXT_BOTH },
+		{ "t455who $t455sn $t455gn\n", TEXT_BOTH },
 	};
 	static const char *const used[] = { "t455ga\n", "vstr t455gv\n", "gamemap $t455gn\n" };
 	int i;
@@ -2182,7 +2195,11 @@ t455_strictest_child(void *arg)
 	t455_state(T455_NONE);
 	t455_sent("t455press\n");
 	t455_frame();
-	T_EQ_INT(t455_who, TEXT_SERVER);
+	T_EQ_INT(t455_who, TEXT_LINE); /* not that server's own words (FIX456), nor a line that may start a level */
+	t455_player("bind x t455who$t455sn\n"); /* words of both */
+	t455_sent("t455press\n");
+	t455_frame();
+	T_EQ_INT(t455_who, TEXT_BOTH);
 
 	/* the same body from the game here: the alias is the game's, and it
 	   stays so when another server sends it again */

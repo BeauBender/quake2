@@ -760,7 +760,8 @@ TEST(cvar_borrowed_takes_no_module_text_as_the_players)
 }
 
 /* FIX455: the mark says which server's text it was. A borrowed value goes back
-   with that; what a menu puts back counts as another server's. */
+   with that; what a menu puts back counts as another server's, but as none of
+   its own words (FIX456). */
 TEST(cvar_put_back_says_which_server)
 {
 	cs_setup();
@@ -773,12 +774,67 @@ TEST(cvar_put_back_says_which_server)
 	T_EQ_STR(Cvar_VariableString("t_cs_which"), "A");
 	T_EQ_INT(Cvar_ServerWrote("t_cs_which"), TEXT_GAME);
 
-	Cvar_PutBack("t_cs_which", "A", true);
-	T_EQ_INT(Cvar_ServerWrote("t_cs_which"), TEXT_SERVER);
-	Cvar_PutBack("t_cs_which", "A", false);
+	Cvar_PutBack("t_cs_which", "A", TEXT_GAME);
+	T_EQ_INT(Cvar_ServerWrote("t_cs_which"), TEXT_BOTH);
+	Cvar_PutBack("t_cs_which", "A", TEXT_PLAYER);
 	T_EQ_INT(Cvar_ServerWrote("t_cs_which"), TEXT_PLAYER);
-	Cvar_PutBack("t_cs_which", "B", true);
+	Cvar_PutBack("t_cs_which", "B", TEXT_SERVER);
 	T_EQ_INT(Cvar_ServerWrote("t_cs_which"), TEXT_SERVER);
+	/* the player's words in it stay theirs (FIX456) */
+	Cvar_PutBack("t_cs_which", "A", TEXT_LINE);
+	T_EQ_INT(Cvar_ServerWrote("t_cs_which"), TEXT_LINE);
+	Cvar_PutBack("t_cs_which", "B", TEXT_BOTH);
+	T_EQ_INT(Cvar_ServerWrote("t_cs_which"), TEXT_BOTH);
+	cs_teardown();
+}
+
+/* FIX456: one mark for the value in force and the one that waits latched. If one
+   is a server's own words and the other the player's, out of a file of theirs that
+   a server had run, it says both, whichever came first. */
+TEST(cvar_two_values_have_one_mark)
+{
+	int i;
+
+	cs_setup();
+	t_write_file("data/baseq2/t_cs_two.cfg", "set t_cs_two mine\n", 18);
+	Cvar_Get("t_cs_two", "", CVAR_LATCH);
+	Cvar_Get("t_cs_two_g", "", CVAR_LATCH);
+
+	for (i = 0; i < 2; i++)
+	{
+		Com_SetServerState(ss_dead);
+		player_line("set t_cs_two \"\"\n");
+		T_EQ_INT(Cvar_ServerWrote("t_cs_two"), TEXT_PLAYER);
+		server_line(i ? "set t_cs_two theirs\n" : "exec t_cs_two.cfg\n");
+		T_EQ_INT(Cvar_ServerWrote("t_cs_two"), i ? TEXT_SERVER : TEXT_LINE);
+		Com_SetServerState(ss_cinematic);
+		server_line(i ? "exec t_cs_two.cfg\n" : "set t_cs_two theirs\n");
+		T_EQ_STR(Cvar_VariableString("t_cs_two"), i ? "theirs" : "mine");
+		T_EQ_INT(Cvar_ServerWrote("t_cs_two"), TEXT_BOTH);
+	}
+
+	/* the default, which no server made, put back by a server's line over its
+	   own value that is in force */
+	Com_SetServerState(ss_dead);
+	server_line("set t_cs_two theirs\n");
+	Com_SetServerState(ss_cinematic);
+	server_line("reset t_cs_two\n");
+	T_EQ_STR(Cvar_VariableString("t_cs_two"), "theirs");
+	T_EQ_INT(Cvar_ServerWrote("t_cs_two"), TEXT_BOTH);
+	Com_SetServerState(ss_dead);
+	Cvar_GetLatchedVars();
+	server_line("set t_cs_two theirs\nreset t_cs_two\n");
+	T_EQ_INT(Cvar_ServerWrote("t_cs_two"), TEXT_LINE);
+
+	/* the game's that runs here and another server's: that server's (FIX455),
+	   but not its own words alone */
+	Com_SetServerState(ss_dead);
+	server_line("set t_cs_two_g theirs\n");
+	Com_SetServerState(ss_cinematic);
+	Cbuf_AddGameText("set t_cs_two_g game\n");
+	Cbuf_Execute();
+	T_EQ_INT(Cvar_ServerWrote("t_cs_two_g"), TEXT_BOTH);
+	Com_SetServerState(ss_dead);
 	cs_teardown();
 }
 
@@ -803,7 +859,7 @@ TEST(cvar_module_text_over_a_waiting_one)
 	cs_teardown();
 }
 
-static qboolean cs_back_server;
+static int cs_back_server; /* a TEXT_* */
 
 /* The engine's writes, in the line of whoever types these. */
 static void
@@ -819,9 +875,10 @@ T_CsSetBack_f(void)
 }
 
 /* FIX454: a savegame does not say whose a latched value was, and it may
-   have been a server's: one that a load changes counts as a server's, at
-   once or when the game registers the cvar, whether the player's line or
-   the menu loads. One that is what the cvar holds changes no owner. */
+   have been a server's: one that a load changes counts as a server's, and
+   as the player's words too (FIX456), at once or when the game registers the
+   cvar, whether the player's line or the menu loads. One that is what the
+   cvar holds changes no owner. */
 TEST(cvar_saved_value_counts_as_a_servers)
 {
 	char path[MAX_OSPATH];
@@ -844,7 +901,7 @@ TEST(cvar_saved_value_counts_as_a_servers)
 		Cvar_SavedAdd("t_cs_sv", "t_cs_probe");
 		i ? Cvar_SavedApply() : player_line("t_cs_apply\n");
 		T_EQ_STR(Cvar_VariableString("t_cs_sv"), "t_cs_probe");
-		T_CHECK(Cvar_ServerWrote("t_cs_sv"));
+		T_EQ_INT(Cvar_ServerWrote("t_cs_sv"), TEXT_BOTH);
 		probe_allowed = 0;
 		player_line("vstr t_cs_sv\n$t_cs_sv\n");
 		T_EQ_INT(probe_allowed, 0);
@@ -882,19 +939,25 @@ TEST(cvar_set_back_keeps_the_owner)
 {
 	static const struct
 	{
-		qboolean by_server;        /* whose the text was when it was read */
+		int by_server;               /* whose the text was when it was read */
 		const char *server, *player; /* written since, in this order */
-		qboolean server_after;
+		int server_after;
 	} rows[] = {
-		{ false, NULL, NULL, false },
-		{ false, NULL, "set t_cs_back own\n", false },
-		{ false, "set t_cs_back theirs\n", NULL, false },
-		{ true, NULL, NULL, true },
-		{ true, NULL, "set t_cs_back own\n", true },
-		{ true, "set t_cs_back theirs\n", NULL, true },
+		{ TEXT_PLAYER, NULL, NULL, TEXT_PLAYER },
+		{ TEXT_PLAYER, NULL, "set t_cs_back own\n", TEXT_PLAYER },
+		{ TEXT_PLAYER, "set t_cs_back theirs\n", NULL, TEXT_PLAYER },
+		{ TEXT_SERVER, NULL, NULL, TEXT_SERVER },
+		{ TEXT_SERVER, NULL, "set t_cs_back own\n", TEXT_SERVER },
+		{ TEXT_SERVER, "set t_cs_back theirs\n", NULL, TEXT_SERVER },
+		/* the game's that runs here counts as another server's (FIX455), but as
+		   none of its own words, and the player's in a value stay theirs (FIX456) */
+		{ TEXT_GAME, NULL, NULL, TEXT_BOTH },
+		{ TEXT_LINE, NULL, "set t_cs_back own\n", TEXT_LINE },
+		{ TEXT_LINE, "set t_cs_back theirs\n", NULL, TEXT_LINE },
+		{ TEXT_BOTH, "set t_cs_back theirs\n", NULL, TEXT_BOTH },
 		/* the cvar holds the text already: whoever wrote it last has it */
-		{ false, "set t_cs_back t_cs_probe\n", NULL, true },
-		{ true, NULL, "set t_cs_back own\nset t_cs_back t_cs_probe\n", false },
+		{ TEXT_PLAYER, "set t_cs_back t_cs_probe\n", NULL, TEXT_SERVER },
+		{ TEXT_SERVER, NULL, "set t_cs_back own\nset t_cs_back t_cs_probe\n", TEXT_PLAYER },
 	};
 	int i, line;
 
@@ -940,10 +1003,10 @@ TEST(cvar_set_back_keeps_the_owner)
 
 			T_EQ_STR(Cvar_VariableString("t_cs_back"), "t_cs_probe");
 
-			if (Cvar_ServerWrote("t_cs_back") != (rows[i].server_after ? TEXT_SERVER : TEXT_PLAYER))
+			if (Cvar_ServerWrote("t_cs_back") != rows[i].server_after)
 			{
-				t_fail(__FILE__, __LINE__, "row %d, line %d: the value is %s", i, line,
-					rows[i].server_after ? "the player's" : "a server's");
+				t_fail(__FILE__, __LINE__, "row %d, line %d: the owner is %d, want %d", i, line,
+					Cvar_ServerWrote("t_cs_back"), rows[i].server_after);
 			}
 
 			/* the write is over: the next one is its own line's */
@@ -956,10 +1019,10 @@ TEST(cvar_set_back_keeps_the_owner)
 
 	/* also where the cvar refused it, whosever the text was */
 	Cvar_Get("t_cs_info", "1", CVAR_SERVERINFO);
-	Cvar_SetBack("t_cs_info", "a;b", false);
+	Cvar_SetBack("t_cs_info", "a;b", TEXT_PLAYER);
 	server_line("set t_cs_next 4\n");
 	T_CHECK(Cvar_ServerWrote("t_cs_next"));
-	Cvar_SetBack("t_cs_info", "a;b", true);
+	Cvar_SetBack("t_cs_info", "a;b", TEXT_SERVER);
 	player_line("set t_cs_next 5\n");
 	T_CHECK(!Cvar_ServerWrote("t_cs_next"));
 	T_EQ_STR(Cvar_VariableString("t_cs_info"), "1");

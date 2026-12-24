@@ -71,12 +71,12 @@ static qboolean cvar_server;
 static char written[1024];
 qboolean Cvar_ServerWrote(const char *n) { (void)n; return cvar_server; }
 void
-Cvar_SetBack(const char *n, const char *v, qboolean by_server)
+Cvar_SetBack(const char *n, const char *v, int whose)
 {
 	size_t len = strlen(written);
 
 	effects++;
-	snprintf(written + len, sizeof(written) - len, "%s=%s %s\n", n, v, by_server ? "server" : "player");
+	snprintf(written + len, sizeof(written) - len, "%s=%s %s\n", n, v, whose ? "server" : "player");
 }
 
 const char *
@@ -157,7 +157,7 @@ VideoSet(const char *n, const char *v)
 }
 void Cvar_SetValueByPlayer(const char *n, float v) { Cvar_SetValue(n, v); }
 void Cvar_SetByPlayer(const char *n, const char *v) { VideoSet(n, v); }
-void Cvar_PutBack(const char *n, const char *v, qboolean servers) { (void)servers; VideoSet(n, v); }
+void Cvar_PutBack(const char *n, const char *v, int whose) { (void)whose; VideoSet(n, v); }
 static int video_shown;
 void M_Menu_Video_f(void) { video_shown++; }
 /* a struct, which a stub that gives 0 would leave unset: no mod is there */

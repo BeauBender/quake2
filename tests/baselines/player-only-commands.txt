@@ -9,7 +9,9 @@
 #                            a function that calls Cbuf_ExecutingServerText()
 #                            <calls> times: the registry itself, the one
 #                            refusal of a secret's value in a line
-#                            (Cmd_SecretRefused, FIX454), and the
+#                            (Cmd_SecretRefused, FIX454), the refusal of a
+#                            file that does not end in .cfg (Cmd_ExecRefused,
+#                            FIX456), and the
 #                            provenance marks that refuse nothing (in
 #                            Cvar_Command, whether the game directory it
 #                            notes is the player's own; in Cvar_Set_f,
@@ -30,8 +32,9 @@
 #                            starts with "writes" (FIX414). A card in brackets
 #                            at the end is an open one that is to end what the
 #                            command, alone or with another, can cost the
-#                            player: FIX456 (#1506) what the console and the
-#                            player's files say.
+#                            player: FIX500 (#1569) a file that a console dump
+#                            or a demo replaces, FIX482 (#1537) a setting that
+#                            the engine derives from one a server changed.
 # write <file> <function> <calls> <whose>
 #                            (FIX454) a function that writes a cvar <calls>
 #                            times with a value that is no constant (a number
@@ -85,6 +88,7 @@ reader src/client/keybind.c Key_RestoreBinding 1
 reader src/client/keybind.c Key_SetBinding 1
 reader src/client/menu/videomenu.c GfxLeave 1
 reader src/common/cmdparser.c Cmd_Alias_f 1
+reader src/common/cmdparser.c Cmd_ExecRefused 1
 reader src/common/cmdparser.c Cmd_Exec_f 1
 reader src/common/cmdparser.c Cmd_ExecuteLine 1
 reader src/common/cmdparser.c Cmd_SecretRefused 1
@@ -134,10 +138,10 @@ write src/server/sv_init.c SV_SpawnServer 1 the name of the level, which holds n
 
 # Files. A name with ".." is refused by each; a file or save of that name is
 # replaced.
-open condump writes the console text to <name>.txt below the game directory; the name is checked by FS_SafeRelativeName and FS_CreatePathTryNamed, which makes no new directory with a "." in its name [FIX456]
-open record writes a demo, demos/<name>.dm2 below the game directory; the name is checked by FS_SafeRelativeName and FS_CreatePathTryNamed, which makes no new directory with a "." in its name
+open condump writes the console text to <name>.txt below the game directory; the name is checked by FS_SafeRelativeName and FS_CreatePathTryNamed, which makes no new directory with a "." in its name; a server's own words cannot run that file (exec) [FIX500]
+open record writes a demo, demos/<name>.dm2 below the game directory; the name is checked by FS_SafeRelativeName and FS_CreatePathTryNamed, which makes no new directory with a "." in its name [FIX500]
 open rt_preset writes (save, which is the player's alone) or lists the player's ray-tracing presets, sets the settings one holds (load), or makes one the B side (ab)
-open serverrecord writes a demo of the server that runs here, demos/<name>.dm2; the name may hold no slash
+open serverrecord writes a demo of the server that runs here, demos/<name>.dm2; the name may hold no slash [FIX500]
 
 # Files, by code in another file, which the check cannot follow.
 open download asks the server for one file, which is written below the game directory; CL_DownloadFilter checks the name, and CL_ParseDownload replaces no file that is there but the .tmp it writes first
@@ -151,15 +155,18 @@ open sv hands the line to the game module; the stock game's addip and removeip c
 # the network in coop and deathmatch), replace the autosave or end the program.
 # Ending a connection writes config.cfg, closes a recording and a download, stops
 # the music, and sets game back to the player's.
-open changing shows the loading plaque, stops the sounds and the music, and waits for the next level; does nothing while a file downloads on the way into a level
+open changing shows the loading plaque, stops the sounds and the music, and waits for the next level; does nothing while a file downloads on the way into a level, unless the server has not answered for 10 seconds
 open connect ends the game and the connection, and connects to the address it names
 open disconnect ends the game and the connection
 open killserver ends the game or demo of the server that runs here, with its connections and a recording of serverrecord
 open precache loads the level the server named, or first asks the server for the files that are missing, which are written as those of download
 open quit ends the program, on a dedicated server too; the client writes config.cfg and the console history
-open reconnect asks the server for the level anew over the same connection, as after changing, or else ends the connection and connects again to the same server; stops the sounds; does nothing while a file downloads on the way into a level
+open reconnect asks the server for the level anew over the same connection, as after changing, or else ends the connection and connects again to the same server; stops the sounds; does nothing while a file downloads on the way into a level, unless the server has not answered for 10 seconds
 
-# What is sent to a server.
+# What is sent to a server. Not from a line of the player's that a server made
+# run, out of a file, an alias, a cvar or the console: cmd, download, packet and
+# the line that nobody knows ask Cmd_SendRefused first (FIX456). What the player
+# runs is sent, also the alias or the key that such a file made.
 open cmd sends the rest of the line to the server the client is connected to
 open packet sends one datagram with the text to the address it names
 open pingservers asks the local network and the address book's servers for their info
@@ -202,15 +209,17 @@ open status prints the level and the players
 # server's; a cvar with a cvar line above is refused. A line that names no
 # command, alias or cvar goes to the server the client is connected to. A
 # setting that a server's line changed is left out of config.cfg, so the
-# player's saved value is lost. Changing game while no game or demo runs here,
-# as set, toggle and reset can, writes config.cfg, makes the new game's
-# directory, runs its configs, and starts the renderer and the sound again.
+# player's saved value is lost. What the engine derives from such a setting on a
+# later frame is saved as the player's: the stick speeds from joy_sensitivity,
+# gender from skin [FIX482]. Changing game while no game or demo runs here, as
+# set, toggle and reset can, writes config.cfg, makes the new game's directory,
+# runs its configs, and starts the renderer and the sound again.
 open alias defines an alias, in place of one of that name, or prints them all
 open cmdlist prints the names of the commands
 open cvarlist prints the cvars
 open dec lowers the number in a cvar
 open echo prints the rest of the line
-open exec queues the lines of a file of the search path; those that name no command, alias or cvar go to the server the client is connected to [FIX456]
+open exec queues the lines of a file of the search path; a server's own words run only a name that ends in .cfg (Cmd_ExecRefused), and none of the file's lines goes to a server (Cmd_SendRefused)
 open inc raises the number in a cvar
 open reset sets a cvar to its default
 open resetall sets every cvar that can be set, but game, to its default
@@ -326,7 +335,7 @@ open stopsound stops every sound
 
 # Prints.
 open currentmap prints the file name of the level
-open dir prints the names of files, outside the search path too [FIX456]
+open dir prints the names of files below the search path; a name with a ".." component is refused
 open gl_strings prints what the OpenGL driver says of itself
 open imagelist prints the loaded images; in every renderer
 open link keeps, replaces or drops a pair of names that only path prints; no file is looked up by it

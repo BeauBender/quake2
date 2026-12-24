@@ -152,8 +152,8 @@ M_FieldFromCvar(menufield_s *f, const char *var_name, int len, int vislen)
 static void
 M_FieldToCvar(const menufield_s *f, const char *var_name)
 {
-	Cvar_SetBack(var_name, f->buffer, f->by_server &&
-		!(f->generic.touched && Cmd_TextIsPlain(f->buffer)));
+	Cvar_SetBack(var_name, f->buffer,
+		(f->generic.touched && Cmd_TextIsPlain(f->buffer)) ? TEXT_PLAYER : f->by_server);
 }
 
 static void
@@ -6628,7 +6628,7 @@ M_Menu_AddressBook_f(void)
 
 static menuframework_s s_player_config_menu;
 static menufield_s s_player_name_field;
-static qboolean s_player_skin_by_server; /* whose the skin was when the menu opened */
+static int s_player_skin_by_server; /* whose the skin was when the menu opened, a TEXT_* */
 static menubitmap_s s_player_icon_bitmap;
 static menulist_s s_player_model_box;
 static menulist_s s_player_skin_box;
@@ -7393,10 +7393,11 @@ PlayerConfig_MenuClose(menuframework_s *m)
 		   stand before it, so what follows it is never a line's first
 		   word (FIX454). A skin that a server set stays the server's
 		   until the player picks one (FIX443). */
-		Cvar_SetBack("skin", skin, (s_player_skin_by_server &&
-				!s_player_model_box.generic.touched &&
-				!s_player_skin_box.generic.touched) ||
-			!Cmd_NameIsWord(mdl) || strpbrk(img, "$;\n\r"));
+		const int whose = (s_player_model_box.generic.touched ||
+				s_player_skin_box.generic.touched) ? TEXT_PLAYER : s_player_skin_by_server;
+
+		Cvar_SetBack("skin", skin, (!whose &&
+				(!Cmd_NameIsWord(mdl) || strpbrk(img, "$;\n\r"))) ? TEXT_SERVER : whose);
 	}
 
 	PlayerModelFree();          // free player skins, models and directories

@@ -35,9 +35,9 @@ writes, as the player's own binding, and that nothing else is bound:
 - `keybind_pad_defaults_autobind_keeps_bound_key`: a key the server bound keeps that binding and stays the
   server's; the other 14 rows are written.
 - `keybind_pad_defaults_first_start_rows`: the iOS first start on an empty table without a `config.cfg` writes
-  the nine touch rows.
+  the twelve touch rows (nine before [TASK359](TASK359.md) and [TASK364](TASK364.md)).
 - `keybind_pad_defaults_first_start_keeps_bound_key`: a key the player bound, and then a key the server bound,
-  is kept with its owner and the other eight rows are written; with a `config.cfg` nothing is written.
+  is kept with its owner and the other eleven rows are written; with a `config.cfg` nothing is written.
 
 `Key_DefaultPadBinds` is compiled only under `TARGET_OS_IPHONE` and cannot be reached from the unit build. So
 the first-start tests run its body: before the change, a copy of its loop (`Touch_DefaultBind`, the key names

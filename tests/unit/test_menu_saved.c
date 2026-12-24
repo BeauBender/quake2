@@ -344,7 +344,7 @@ tm_game(const char *name, const char *value)
 
 /*
  * A key as sdl3.c sends it: through the input gate, in no line, or, with tm_loading, while a line of the game that
- * runs here (TEXT_GAME) or of another server's (TEXT_SERVER) runs (FIX457). K_ESCAPE leaves one page.
+ * runs here (TEXT_GAME) or of another server's, by a value of it (TEXT_BOTH), runs (FIX457). K_ESCAPE leaves one page.
  */
 static int tm_loading;
 static int tm_now;
@@ -710,7 +710,7 @@ TEST(menu_every_item_over_a_server_value_is_saved)
 		const char *renderer = tm_runs[(n / 2) % ARRLEN(tm_runs)].renderer, *hdr = tm_runs[(n / 2) % ARRLEN(tm_runs)].hdr;
 		int items = 1;
 
-		tm_loading = (n % 2) ? TEXT_SERVER : TEXT_PLAYER;
+		tm_loading = (n % 2) ? TEXT_BOTH : TEXT_PLAYER;
 
 		if (!p->video && (n / 2) % ARRLEN(tm_runs))
 		{
@@ -959,6 +959,16 @@ TEST(menu_text_over_a_servers)
 	}
 
 	tm_line(false, "unalias t_tm_alias\n");
+
+	/* words of the player's, out of a file that a server had run, stay theirs in a text that is a server's (FIX456) */
+	tm_reset("gl1", "0");
+	Cvar_SetBack("adr0", "rate 1", TEXT_LINE);
+	T_REQUIRE(tm_open(&tm_pages[6]));
+	M_GetActiveMenu()->cursor = 0;
+	tm_key('0');
+	tm_leave(&tm_pages[6], false);
+	T_EQ_STR(Cvar_VariableString("adr0"), "rate 10");
+	T_EQ_INT(Cvar_ServerWrote("adr0"), TEXT_LINE);
 	tm_teardown();
 }
 
@@ -976,11 +986,13 @@ TEST(menu_over_the_running_games_values)
 		{8, "vertical sync", "r_vsync", "1", K_LEFTARROW, "0", TEXT_PLAYER},
 		{8, "vertical sync", "r_anisotropic", "5", K_LEFTARROW, NULL, TEXT_GAME},   /* shown rounded, not moved */
 		{4, NULL, "name", "abc", 'd', "abcd", TEXT_PLAYER},
-		{4, NULL, "name", "map a", 'b', NULL, TEXT_SERVER},
+		{4, NULL, "name", "map a", 'b', NULL, TEXT_BOTH},
 		{4, NULL, "name", "map a", 0, NULL, TEXT_GAME},
 		{4, NULL, "skin", "male/major", 0, NULL, TEXT_GAME},
-		{4, NULL, "skin", "nobody/nothing", 0, NULL, TEXT_SERVER},   /* the page shows another one */
+		{4, NULL, "skin", "nobody/nothing", 0, NULL, TEXT_BOTH},   /* the page shows another one */
 	};
+
+	static const int loading[] = { TEXT_PLAYER, TEXT_GAME, TEXT_BOTH };
 
 	tm_setup();
 
@@ -992,7 +1004,7 @@ TEST(menu_over_the_running_games_values)
 
 		tm_reset("gl1", "0");
 		tm_game(rows[n].cvar, rows[n].game);
-		tm_loading = i % 3;   /* TEXT_PLAYER, _GAME, _SERVER */
+		tm_loading = loading[i % 3];
 		T_REQUIRE(tm_open(p));
 
 		if (rows[n].item)
@@ -1030,11 +1042,13 @@ TEST(menu_starts_a_level_during_a_servers_line)
 {
 	tm_setup();
 
-	for (int owner = TEXT_PLAYER; owner <= TEXT_SERVER; owner++)
+	static const int loading[] = { TEXT_PLAYER, TEXT_GAME, TEXT_BOTH };
+
+	for (size_t i = 0; i < ARRLEN(loading); i++)
 	{
 		tm_reset("gl1", "0");
 		T_REQUIRE(tm_open(&tm_pages[7]) && tm_goto(" begin"));
-		tm_loading = owner;
+		tm_loading = loading[i];
 		t_console_reset();
 		tm_key(K_ENTER);
 		Cbuf_Execute();
@@ -1111,6 +1125,7 @@ TEST(menu_a_key_mends_a_servers_number)
 		/* the other half of a pair stays, but for one that is no number or that Metal does not take */
 		{11, "sun elevation", "r_rt_sun_angles", "nan nan", K_RIGHTARROW, "60 45"},
 		{11, "sun azimuth", "r_rt_sun_angles", "nan nan", K_RIGHTARROW, "55 50"},
+		{11, "sun azimuth", "r_rt_sun_angles", "10", K_RIGHTARROW, "55 50"},	/* not two numbers */
 		{11, "sun elevation", "r_rt_sun_angles", "10 -inf", K_RIGHTARROW, "15 45"},
 		{11, "sun azimuth", "r_rt_sun_angles", "inf 20", K_LEFTARROW, "55 15"},
 		{11, "sun elevation", "r_rt_sun_angles", "10 777", K_RIGHTARROW, "15 45"},
