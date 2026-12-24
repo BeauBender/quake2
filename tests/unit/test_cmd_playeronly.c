@@ -259,7 +259,8 @@ TEST(cmd_playeronly_refused_add_still_marks)
    and log_stats (FIX435) are later and print the same cvar line;
    ios_orientation (FIX207) and optimize (FIX436) are later too, and
    test_optimize.c runs the real optimize; so are rcon and its two cvars
-   (FIX454), with the real rcon at the end here, and in_probe as a whole,
+   (FIX454), with the real rcon at the end here, the two cvars that say what
+   the GPU can do (TASK193), and in_probe as a whole,
    rt_preset save and the local commands (FIX455), of which
    test_sv_levelname.c runs the real ones; sv writeip (FIX500) is the real sv,
    with no game; condump (FIX511) runs as shipped in the cmd_write_ tests */
@@ -295,6 +296,8 @@ static const struct
 	{ "command", "rcon", NULL, CL_RCON_SERVER_REFUSAL },
 	{ "cvar", "rcon_password", NULL, "rcon_password may not be set by the server.\n" },
 	{ "cvar", "rcon_address", NULL, "rcon_address may not be set by the server.\n" },
+	{ "cvar", "r_metalfx_modes", NULL, "r_metalfx_modes may not be set by the server.\n" },
+	{ "cvar", "r_rt_available", NULL, "r_rt_available may not be set by the server.\n" },
 };
 
 #define PO_BEFORE_N ((int)(sizeof(po_before) / sizeof(po_before[0])))
@@ -519,6 +522,8 @@ TEST(cmd_playeronly_baseline_equals_before)
  * player's from which every line below would move it (a number, so that
  * inc, dec and toggle work, and not the default, so that reset does).
  * FIX454: rcon_password and rcon_address say what rcon sends and where.
+ * TASK193: r_metalfx_modes and r_rt_available are the renderer's, and the
+ * menu picks by them what a graphics preset saves.
  * The engine has no command named cycle: toggle with values is it.
  */
 static const struct
@@ -531,6 +536,8 @@ static const struct
 	{ "log_stats", "0", "1", 0 },
 	{ "rcon_password", "", "1", 0 },
 	{ "rcon_address", "", "1", 0 },
+	{ "r_metalfx_modes", "0", "1", 0 },
+	{ "r_rt_available", "0", "1", 0 },
 };
 
 #define PO_KEPT_N ((int)(sizeof(po_kept) / sizeof(po_kept[0])))
@@ -705,7 +712,8 @@ PO_CHILD(cmd_playeronly_kept_cvar_command_line)
 {
 	static char *argv[] = { "quake2", "+set", "gl3_libgl", "7",
 		"+set", "logfile", "7", "+set", "log_stats", "7",
-		"+set", "rcon_password", "7", "+set", "rcon_address", "7" };
+		"+set", "rcon_password", "7", "+set", "rcon_address", "7",
+		"+set", "r_metalfx_modes", "7", "+set", "r_rt_available", "7" };
 	int i;
 
 	for (i = 0; i < PO_KEPT_N; i++)
@@ -790,6 +798,55 @@ TEST(cmd_playeronly_kept_cvar_player_can_set)
 		Cvar_Set(name, po_kept[i].def);
 		T_EQ_STR(var->string, po_kept[i].def);
 		T_CHECK(!strstr(t_console(), "may not be set"));
+	}
+}
+
+/*
+ * TASK193: a command of a server's line that draws, "precache" say, runs the
+ * renderer, which puts back what it says of the device (Cvar_SetByRenderer,
+ * the renderer's Cvar_Set): over a value of the player's here, and in a cvar
+ * that the server's line was the first to name.
+ */
+static void
+T_PoDraw_f(void)
+{
+	Cvar_SetByRenderer("r_metalfx_modes", "15");
+	Cvar_SetByRenderer("r_rt_available", "1");
+	Cvar_SetByRenderer("gl3_libgl", "7");
+	Cvar_SetByRenderer("t_po_drawn", "7");
+}
+
+PO_CHILD(cmd_playeronly_kept_cvar_renderer_in_a_server_line)
+{
+	static const struct { const char *player, *server; } lines[] = {
+		{ "\n", "set r_metalfx_modes 1; set r_rt_available 0; t_po_draw\n" },
+		{ "set r_metalfx_modes 1; set r_rt_available 0\n", "t_po_draw\n" },
+		{ "\n", "t_po_draw; set r_metalfx_modes 1; set r_rt_available 0\n" },
+	};
+	int i;
+
+	t_console_rearm();
+	Cmd_AddCommand("t_po_draw", T_PoDraw_f);
+	Cvar_Set("gl3_libgl", "");
+
+	for (i = 0; i < (int)(sizeof(lines) / sizeof(lines[0])); i++)
+	{
+		run_player("set t_po_drawn 0\n");
+		run_player(lines[i].player);
+		t_console_reset();
+		run_server(lines[i].server);
+		T_EQ_STR(Cvar_VariableString("r_metalfx_modes"), "15");
+		T_EQ_STR(Cvar_VariableString("r_rt_available"), "1");
+		T_CHECK(!Cvar_ServerWrote("r_metalfx_modes"));
+		T_CHECK(!Cvar_ServerWrote("r_rt_available"));
+		T_EQ_INT(strstr(t_console(), "r_metalfx_modes may not be set by the server.\n") != NULL, i != 1);
+		T_EQ_INT(strstr(t_console(), "r_rt_available may not be set by the server.\n") != NULL, i != 1);
+
+		/* what else the renderer writes there is the line's, as before */
+		T_EQ_STR(Cvar_VariableString("gl3_libgl"), "");
+		T_CONSOLE_HAS("gl3_libgl may not be set by the server.\n");
+		T_EQ_STR(Cvar_VariableString("t_po_drawn"), "7");
+		T_CHECK(Cvar_ServerWrote("t_po_drawn"));
 	}
 }
 

@@ -38,6 +38,37 @@ As the other modes do since slice D of [TASK335](TASK335.md):
   renderer does not start with that choice, the server's value is back as
   the server's. A server's line after the choice stands.
 
+## What a server cannot say
+
+The rule and the presets go by two answers of the renderer about the GPU,
+`r_metalfx_modes` and `r_rt_available`. A server's line could write both, and
+the renderer puts its own back only as it draws. A page left in between saved
+a preset, or "presentation", for another GPU as the player's choice. Found by
+the landing review.
+
+- Both are player-only now (`cvar_playeronly` in `src/common/cvar.c`): a
+  server's or a demo's text sets neither, by no way of writing a cvar.
+- The renderer writes them through `Cvar_SetByRenderer`, which is its
+  `Cvar_Set` (`VID_LoadRenderer`) and lets these two in whatever line runs.
+  A plain entry in the table would have refused the renderer too. It writes
+  them as it starts (`RM_FX_Init`, `RM_RTG_Init`), which is in no line, also
+  after a server's `vid_restart`: the command only asks, and `CL_Frame`
+  starts it. It puts them back as a frame or a view begins (`RM_RTG_Frame`,
+  `RM_FX_Read`), and that can be inside a server's line: `precache` (a level
+  loads), `loading`, `skins` and `timerefresh` draw. What it puts back there
+  is over a value of the player's.
+- Every other cvar that the renderer writes in a line is that line's, as
+  before.
+- Tests: `gfxleave_a_server_does_not_say_what_the_gpu_has` (each answer, a
+  better and a worse one: the preset and "presentation"),
+  `optimize_searches_with_the_renderers_answers` (the optimizer),
+  `cmd_playeronly_kept_cvar_*` (each way to write a cvar, and the renderer
+  in a server's line), and a row of `tests/check-call-sites.sh` for the
+  pointer in `vid.c`. `test_tuning_scaler_keys` in
+  `tests/menu/videomenu_test.c` presses the tuning page's row on a GPU that
+  traces rays, with and without the temporal scaler. No server was run, and
+  no renderer.
+
 ## The settings optimizer under Ray traced
 
 Traced in `videomenu.c` (`OptMenu_Rules`), `optimize.c` and
@@ -83,8 +114,8 @@ The menu was not seen in the running game.
 
 Recorded on 2026-12-23 on the line of waiting lanes that this lands with: a
 build of the commit before (`2c2f4769b`) and one of this change
-(`5f83fd856`), 640x480, `PINS_SEED=1`, threshold 0, the Metal validation
-layer on.
+(`5f83fd856`), two local commits of a rehearsal that are on no branch of the
+server, 640x480, `PINS_SEED=1`, threshold 0, the Metal validation layer on.
 
 - 68 of the 76 scenarios are equal, 23 frames each (`rtprimary-dlights` 89
   frames of `demo2.dm2`): 18 of the 19 `rtprimary-*`, both `retro*`, and 48
