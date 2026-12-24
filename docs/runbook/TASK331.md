@@ -269,10 +269,10 @@ SHA-256 of every PNG were diffed.
 
 Each run refused 2 sources and failed on none.
 
-- At 2x the comparison says nothing about `vt`: it has no 2x, the log says "using scale2x", and its files are
+- At 2x the comparison says nothing about `vt`: it has no 2x there, the log says "using scale2x", and its files are
   scale2x's. At 4x the summary line says "4x with vt", and 2430 of its 2432 files differ from scale2x's.
-- Not shown: the model's download with its percentage, since this Mac had the model already, and a `vt` run
-  started, cancelled and resumed from the menu.
+- Not shown: the model's download with its percentage, since this Mac had the model already. A `vt` run started,
+  stopped and gone on with from the menu came later: the next section.
 
 ## A `vt` run from the menu, stopped and gone on with (TASK346)
 

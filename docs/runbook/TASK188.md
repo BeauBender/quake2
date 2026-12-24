@@ -576,7 +576,8 @@ hash of the frames' sha256s:
 
 The `r_rt_stats 2` runs below (scratch copies of `rtprimary-world`, the stats changing no pixel) are a fourth
 run of each map and give the same hashes, `e6caa48ee013` and `0c678f1b2ea1`. So each record is one set of
-frames, byte for byte, and these hashes are the RT-primary pins from here (the scenarios README), provisional:
+frames, byte for byte, and these hashes are the RT-primary pins from here (the scenarios README), provisional
+until the owner accepted the look, on 2026-12-19 ([TASK193](TASK193.md)):
 the plan (`docs/plans/presentation-modes.md` section 6, item 4) pins a mode's scenarios at the commit where the
 owner accepts the look (PM11) and compares at 0.02 after it, so these are recorded again then; a later
 slice that changes the look says so and records them again. The harness cannot carry a scenario's threshold:
@@ -803,7 +804,7 @@ Slice 3a's own records, run again in the hold on its code (`7383bf09`) as the be
 `469ce42fec8c`. The `r_rt_stats 2` runs below (scratch copies, the stats changing no pixel) give the branch's
 hashes again, `af586c32f8cb` and `491fb53deed4`.
 
-These hashes are the RT-primary pins from here, provisional until the owner accepts the look (PM11), where
+These hashes are the RT-primary pins from here, provisional until the owner accepted the look (PM11), where
 they are recorded again (the scenarios README; `docs/plans/presentation-modes.md` section 6, item 4). A
 later slice that changes the look says so and records them again. The harness cannot carry a scenario's
 threshold, so these are compared by hash for now, which is stricter than the 0.02 default. For the owner's
@@ -1028,7 +1029,7 @@ hash of the frames' sha256s. Every row is three runs and one hash:
 Slice 3b's records were, at `251451f7`: `rtprimary-world` `0b44b41a739d`, `rtprimary-direct`
 `c9a2f64eee98`, `rtprimary-vis` `469ce42fec8c`, `rtprimary-noshadow` `fe4e7d8028f1`, `waste2` `491fb53deed4`,
 `rtprimary-dlights` `af586c32f8cb` and `aa8b1b87d17b`. Every RT-primary record's hash moves, because the exposure is now fitted at map load and is one value for the map, except `rtprimary-vis`, which keeps `469ce42fec8c`: `rtprimary-world` from `0b44b41a739d` to `a8b7641d0739`, `rtprimary-direct` from `c9a2f64eee98` to `8975350df42b`, `rtprimary-noshadow` from `fe4e7d8028f1` to `b3d10fafdc08`, `waste2` from `491fb53deed4` to `66b4cf67a706`, `rtprimary-dlights` from `af586c32f8cb` to `921311e433c6` and its `demo2.dm2` record from `aa8b1b87d17b` to `b66770b8ac1c`. These hashes are the RT-primary pins from here,
-provisional until the owner accepts the look (PM11), where they are recorded again. For the owner's look,
+provisional until the owner accepted the look (PM11), where they are recorded again. For the owner's look,
 not in the repository: the same captures as slice 3b, from the branch and from slice 3b's code
 (`058c609c`), `rtprimary-world` captures 6 and 12, `waste2` captures 61 and 67, and `rtprimary-dlights`
 capture 20.

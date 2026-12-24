@@ -1326,8 +1326,8 @@ Bounds (section 2, "Inputs and bounds"), each a plain function of
 - **Lightmap size** (`rm_lm_size`): smax and tmax from the extents, at most
   127 wide (`LM_AllocBlock` never places a block of 128), 128 high and 867
   luxels (gl1's `s_blocklights` check, `sizeof >> 4`). These are gl1's
-  limits, not stricter: soft refuses extents above 256 (17 by 17 luxels,
-  the original compiler's subdivision), gl1 and gl3 draw larger ones, and
+  limits, not stricter: soft refuses extents above 272 (18 by 18 luxels;
+  256 until FIX480, the original compiler's subdivision), gl1 and gl3 draw larger ones, and
   `ref_metal` draws what the reference draws. A lit surface past them
   refuses the map; `rm_lm_build` checks the size again, and the
   placement checks the rectangle against its slice (`rm_lm_region_ok`).
