@@ -221,7 +221,9 @@
 #     statements repeats in the shader sources, local names ignored, outside dup_known,
 #     a list that only shrinks (dup_cap); and no file under src/client/menu/ reads a
 #     renderer cvar (r_*) other than through a common/rm_*_reader.h reader, outside
-#     menu_exempt's counts. Each with mutants it must refuse.
+#     menu_exempt's counts. FIX419: no two rm_*_show functions of the renderer have one body,
+#     and no menu file splits an r_rt_ab spec by hand in the forms segment 10.291 names. Each
+#     with mutants it must refuse.
 set -eu
 cd "$(dirname "$0")/.."
 # a sanitizer's report names no frame, so it never waits for atos (FIX358)
@@ -3146,7 +3148,7 @@ mirror_exempt() {
 		*) return 1 ;;
 	esac
 }
-mirrorcheck() {
+mirrorlist() { # <vidrules.c>: "T <function> <reader>" a tagged one, "U <function>" one with a float and no tag, "O <reader>" a tag on none
 	awk '
 		/^\/\* mirror: [a-z0-9_]+ \*\/$/ { tag = $3; next }
 		/^}/ { if (tag != "") { print "O " tag }; tag = "" }
@@ -3155,7 +3157,10 @@ mirrorcheck() {
 			while (sig !~ /\)/) { if ((getline l) <= 0) { break }; sig = sig l }
 			if (tag != "") { print "T " name " " tag } else if (sig ~ /float/) { print "U " name }
 			tag = ""
-		}' "$1" | while read -r kind a b; do
+		}' "$1"
+}
+mirrorcheck() {
+	mirrorlist "$1" | while read -r kind a b; do
 		case $kind in
 			T) grep -q "$a(" "$2" || echo "$a has a mirror tag and no parity check in $2"
 				grep -q "$b(" "$2" || echo "$a: the renderer reader $b is not called in $2"
@@ -3165,7 +3170,33 @@ mirrorcheck() {
 		esac
 	done
 }
+# FIX419: the tagged functions and the exempt ones are exactly mir_cap, but for those whose whole body is one call of a
+# common/ reader (return rm_...(...);, the only rm_* functions the menu can call): they copy nothing. So a copy that
+# becomes a call lowers the number. It is raised for a function that mirrors no reader alone, by one, with the reason in
+# the runbook of the card that adds it. mirrorcap <vidrules.c>: one line when the count is another. Mutants: a tagged copy
+# more (grown), a tag gone (gone). Control: a tagged function more that only calls a reader (call)
+mir_cap=27 # 13 tagged and 14 exempt
+mirrorcap() {
+	mc_calls=$(awk -F'(' '/^[A-Z][A-Za-z]*_/ { f = $1 } /^{/ { n = 0 } /^\t[^\/ ]/ { n += (/^\treturn rm_[a-z_]+\([^()]*\);$/ ? 1 : 2) } /^}/ { if (n == 1) print f; f = "" }' "$1")
+	mc_n=$(mirrorlist "$1" | while read -r kind a b; do
+		if [ "$kind" = T ] || { [ "$kind" = U ] && mirror_exempt "$a" > /dev/null; }; then echo "$a"; fi
+	done | grep -cvxF -e "$mc_calls") || :
+	[ "$mc_n" = "$mir_cap" ] || echo "mirror: $mc_n tagged and exempt functions that are more than a call of a common/ reader, not mir_cap's $mir_cap: call the renderer's rule in a common/ header instead of a copy and lower mir_cap with each copy that goes; a function that mirrors no reader raises it by one, with the reason in its card's runbook"
+}
 cat src/client/menu/vidrules.c src/client/perfdisplay.c > "${tmp:?}/mirsrc.c"
+mc=$(mirrorcap "${tmp:?}/mirsrc.c")
+[ -z "$mc" ] || { printf '%s\n' "$mc"; bad "the menu's copies of renderer rules are not mir_cap (the line above)"; }
+for mm in "grown $((mir_cap + 1))" "gone $((mir_cap - 1))" "call $mir_cap"; do
+	case $mm in
+		call*) { cat "${tmp:?}/mirsrc.c"; printf '\n/* mirror: rm_dn_of */\nint\nVidRules_Fresh(float value)\n{\n\t/* no copy */\n\treturn rm_dn_read(value);\n}\n'; } ;;
+		grown*) { cat "${tmp:?}/mirsrc.c"; printf '\n/* mirror: rm_dn_of */\nint\nVidRules_Fresh(float value)\n{\n\treturn value > 0.0f;\n}\n'; } ;;
+		*) sed '/^\/\* mirror: rm_rtw_on \*\/$/d' "${tmp:?}/mirsrc.c" ;;
+	esac > "${tmp:?}/mircap.c"
+	case "${mm% *}: $(mirrorcap "${tmp:?}/mircap.c")" in
+		"call: " | "g"*": mirror: ${mm#* } tagged and exempt functions that "*) ;;
+		*) bad "the mirror count passes a mutant or refuses its control (${mm% *})" ;;
+	esac
+done
 mir=$(mirrorcheck "${tmp:?}/mirsrc.c" tests/metal/rm_reader_parity_test.c)
 mir_mutants=0
 if [ -n "$mir" ]; then
@@ -3200,7 +3231,7 @@ else
 	fi
 	[ "$mskip" = 1 ] || [ "$mir_mutants" = 6 ] || bad "the mirror-tag check refuses $mir_mutants of its 6 mutants"
 fi
-seg 10.27 "; every mirrored reader has a parity check, $mir_mutants mutants refused"
+seg 10.27 "; every mirrored reader has a parity check, $mir_mutants mutants refused, $mir_cap copies in the menu (mir_cap)"
 
 # TASK273 (architecture review AR-43): a second copy of a renderer rule, found by its structure and not by its
 # spelling. TASK262's marker check (cm_known) passes an unmarked copy, and FIX247's mirror check reads only the
@@ -3588,7 +3619,7 @@ def dup(top, known_path, cap, stats):
 # each function of common/rm_*_reader.h and the cvar it is the reader of; None: a rule over values, the reader of
 # no cvar, so a cvar read passed to it is counted as every other
 READERS = {'rm_fx_read': 'r_metalfx', 'rm_dn_read': 'r_rt_denoiser', 'rm_ao_read': 'r_rt_ao',
-	'rm_fx_full': None, 'rm_rtdir_on': None, 'rm_rtm_wants': None, 'rm_rtm_gunshadow': None}
+	'rm_show_read': None, 'rm_fx_full': None, 'rm_rtdir_on': None, 'rm_rtm_wants': None, 'rm_rtm_gunshadow': None}
 # the functions of src/client/menu that take a cvar's name and return its value, called with an "r_..." name (FIX510)
 VALUEOF = ('Opt_RowValue',)
 # what makes a cvar_t * a read: ->value, or .value of the pointer dereferenced, (*p).value or p[0].value
@@ -3675,8 +3706,62 @@ def menu(top, readers, exempt_path, stats):
 		fh.write('%d %d %d %d\n' % (len(files), nread, nvia, len(exempt)))
 
 
+LIT = re.compile(r'"(?:[^"\\\n]|\\.)*"|\'(?:[^\'\\\n]|\\.)*\'')
+SPLIT = re.compile(r'\b(?:(?:Q_)?(?:str|mem)\w*|sscanf)\s*\(')
+BARS = {'rtpreset.c': 1}   # RTP_ValueOk refuses the '|' in a value; also the proof that the files are read
+
+
+def under(top, ends):
+	"""the files under top with one of these endings, by their path from it"""
+	return sorted(os.path.relpath(os.path.join(d, f), top) for d, _, fs in os.walk(top) for f in fs if f.endswith(ends))
+
+
+def seam(metal, menudir, stats):
+	seen, nshow = {}, 0
+	for p in under(metal, ('.c', '.h', '.m')):
+		for name, pars, body in scan(tokens(strip(read(os.path.join(metal, p)), True)[0]))[0]:
+			shared = p == 'common/rm_show_reader.h' and name == 'rm_show_read'
+			if not shared and (p.startswith('common/') or not re.match(r'rm_\w+_show$', name)):
+				continue
+			nshow += 1
+			ren = dict(zip(pars[0], ('$v', 'MAX')))
+			own = ' '.join(ren.get(x[0], x[0]) for x in body)
+			text = re.sub(r'\bRM_\w+_SHOW_MAX\b', 'MAX', own)
+			if text == 'return rm_show_read ( $v , MAX ) ;':
+				text = own   # a call of rm_show_read: two are one body when they name one maximum
+			if text in seen:
+				print('seam: %s:%s and %s have one body: call rm_show_read (common/rm_show_reader.h), each with its own '
+					'maximum' % (p, name, seen[text]))
+			seen.setdefault(text, '%s:%s' % (p, name))
+	hits, nmenu, nvia = {}, 0, 0
+	for p in under(menudir, ('.c', '.h')):
+		t = strip(read(os.path.join(menudir, p)), False)[0]
+		nmenu += 1
+		nvia += len(re.findall(r'\brm_ab_\w+\s*\(', t))
+		hit = hits[p] = {t.count('\n', 0, m.start()) + 1 for m in LIT.finditer(t) if m.group(0) == "'|'"}
+		line = 1
+		for fn in re.split(r'(?<=\n)(?=})', t):   # a function ends at a } in column 0: its variables are its own
+			specs = re.compile(r'\b(?:%s)\b' % '|'.join(
+				['ab_spec'] + re.findall(r'\b(\w+)\s*=\s*Cvar_VariableString\s*\(\s*"r_rt_ab"', fn)))
+			for m in SPLIT.finditer(fn):
+				args = fn[m.end():close(fn, m.end() - 1)]
+				if (specs.search(LIT.sub('', args)) or re.search(r'Cvar_VariableString\s*\(\s*"r_rt_ab"', args)
+						or any('|' in s for s in LIT.findall(args))):
+					hit.add(line + fn.count('\n', 0, m.start()))
+			line += fn.count('\n')
+	for p in sorted(set(hits) | set(BARS)):
+		hit = hits.get(p, ())
+		if len(hit) != BARS.get(p, 0):
+			print("seam: %s looks for a '|' or reads into an r_rt_ab spec on %d line%s (%s), %d known: common/rm_ab_value.h is "
+				'its one parser' % (p, len(hit), '' if len(hit) == 1 else 's', ', '.join(map(str, sorted(hit))), BARS.get(p, 0)))
+	with open(stats, 'w') as fh:
+		fh.write('%d %d %d\n' % (nshow, nmenu, nvia))
+
+
 if sys.argv[1] == 'dup':
 	dup(sys.argv[2], sys.argv[3], int(sys.argv[4]), sys.argv[5])
+elif sys.argv[1] == 'seam':
+	seam(sys.argv[2], sys.argv[3], sys.argv[4])
 else:
 	menu(sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5])
 PYEOF
@@ -4020,6 +4105,86 @@ else
 	[ "$menu_ctl" -eq 2 ] || bad "the menu-reader check passed $menu_ctl of its 2 controls"
 fi
 seg 10.29 "; ${menu_stats:-no menu-reader count}, all on menu_exempt's $menu_exempt_n lines, $menu_mut mutants refused, $menu_ctl controls passed"
+
+# (3) FIX419: the readers of common/rm_show_reader.h and common/rm_ab_value.h are called, not written again (rs.py's seam).
+# The show reader, in the .c, .h and .m files under src/client/refresh/metal/: no two functions rm_*_show outside common/
+# have one body, whatever their parameter is, and none has rm_show_read's; comments, spacing, the parameter's name and the
+# name of the RM_*_SHOW_MAX do not count. A function that only calls rm_show_read is one with another when both name one
+# maximum. Not seen: a copy spelled another way, and one in the menu, which the parity test holds to the same answers.
+# The A/B spec, under src/client/menu/: the character constant '|' is on one line alone, in rtpreset.c (RTP_ValueOk's), and
+# no str*, Q_str*, mem* or sscanf call takes Cvar_VariableString("r_rt_ab"), a variable that the same function sets from
+# just that, a name ab_spec, or a literal with a '|'. Not seen, among others: a '|' written as a number or held in a
+# variable, and the text of r_rt_ab taken through a cvar_t, a cast or a conditional, or handed on under another name.
+# Neither passes on nothing: seven show functions, RTP_ValueOk's '|' and one call of rm_ab_* must be read. Mutants: two
+# equal bodies of two parameter types, one copy of rm_show_read, one maximum twice, a split by each of strchr, strstr,
+# strtok, sscanf, memchr on a variable (var) and a loop, and no rtpreset.c. Controls, which must pass: an rm_*_show with a
+# rule of its own (own), a call of rm_ab_bar (bar).
+rs_seam() { # <metal dir> <menu dir> <out>
+	rm -f "${tmp:?}/rs-seam-stats"
+	python3 -I "${tmp:?}/rs.py" seam "$1" "$2" "${tmp:?}/rs-seam-stats" > "$3"
+}
+seam_mut=0 seam_ctl=0 seam_stats=""
+if ! command -v python3 > /dev/null 2>&1; then
+	: # reported above
+elif ! rs_seam "$rm_dir" src/client/menu "${tmp:?}/seam.out"; then
+	bad "the shared-rule check (rs.py seam) failed to run"
+elif [ -s "${tmp:?}/seam.out" ]; then
+	cat "${tmp:?}/seam.out"
+	bad "an rm_*_show function repeats a body, or a menu file splits an r_rt_ab spec by hand (lines above)"
+else
+	# shellcheck disable=SC2046 # the three counts; a missing or short file leaves zeros, refused below
+	set -- $(cat "${tmp:?}/rs-seam-stats" 2> /dev/null || :)
+	[ $# -eq 3 ] || { bad "the shared-rule check wrote no statistics (3 counts)"; set -- 0 0 0; }
+	seam_stats="$1 show functions, $2 menu files with $3 calls of rm_ab_value.h"
+	[ "$1" -ge 7 ] && [ "$3" -ge 1 ] || bad "the shared-rule check read $1 show functions and $3 calls of rm_ab_*, fewer than the 7 and 1 it should"
+	sm_show() { # <function(parameter)> <body>: a show function at the end of the mutant's rm_rtao.c
+		printf '\nint\n%s\n{\n%s\n}\n' "$1" "$2" >> "${tmp:?}/seam/rm_rtao.c"
+	}
+	sm_ab() { # <statements>: a function of them at the end of the mutant's vidrules.c
+		printf '\nstatic void\nFresh(const char *ab_spec, char *buf)\n{\n\t%s\n}\n' "$1" >> "${tmp:?}/seam-menu/vidrules.c"
+	}
+	for sm in two one max strchr strstr strtok sscanf var loop unread own bar; do
+		rm -rf "${tmp:?}/seam" "${tmp:?}/seam-menu"
+		cp -R "$rm_dir" "${tmp:?}/seam"
+		cp -R src/client/menu "${tmp:?}/seam-menu"
+		sm_pat="seam: vidrules.c looks for a '|' or reads into an r_rt_ab spec on 1 line (*), 0 known: *"
+		case $sm in
+			# shellcheck disable=SC2016 # no expansion: C text
+			two) sm_show 'rm_new_show(float x)' '	return (x < (float)RM_NEW_SHOW_MAX) ? 1 : RM_NEW_SHOW_MAX;'
+				sm_show 'rm_newer_show(double x)' '	return (x < (float)RM_NEWER_SHOW_MAX) ? 1 : RM_NEWER_SHOW_MAX; /* a copy */'
+				sm_pat="seam: rm_rtao.c:rm_newer_show and rm_rtao.c:rm_new_show have one body: *" ;;
+			one) sm_show 'rm_new_show(float x)' '	if (!isfinite(x) || !(x > 0)) { return 0; }
+	return (x >= RM_NEW_SHOW_MAX) ? RM_NEW_SHOW_MAX : (int)x;'
+				sm_pat="seam: rm_rtao.c:rm_new_show and common/rm_show_reader.h:rm_show_read have one body: *" ;;
+			max) sm_show 'rm_new_show(float x)' '	return rm_show_read(x, RM_RTAO_SHOW_MAX);'
+				sm_pat="seam: rm_rtao.c:rm_new_show and rm_rtao.c:rm_rtao_show have one body: *" ;;
+			strchr) sm_ab "buf[0] = *strchr(ab_spec, '|');" ;;
+			strstr) sm_ab 'buf[0] = strstr(ab_spec, "r_rt_water=0") != NULL;' ;;
+			strtok) sm_ab 'buf = strtok(buf, "|");' ;;
+			sscanf) sm_ab 'sscanf(Cvar_VariableString("r_rt_ab"), "%s", buf);' ;;
+			var) sm_ab 'const char *mine = Cvar_VariableString("r_rt_ab"); buf[0] = memchr(mine, 59, 4) != NULL;' ;;
+			loop) sm_ab "while (*buf && *buf != '|') { buf++; }" ;;
+			unread) rm "${tmp:?}/seam-menu/rtpreset.c"
+				sm_pat="seam: rtpreset.c *" ;;
+			own) sm_show 'rm_new_show(float x)' '	return x == 3;'; sm_pat="" ;;
+			bar) sm_ab 'buf[0] = *rm_ab_bar(ab_spec);'; sm_pat="" ;;
+		esac
+		if ! rs_seam "${tmp:?}/seam" "${tmp:?}/seam-menu" "${tmp:?}/seam-mut.out"; then
+			bad "the shared-rule check failed to run on the mutant ($sm)"
+			continue
+		fi
+		# shellcheck disable=SC2254 # sm_pat is a pattern
+		case $(cat "${tmp:?}/seam-mut.out") in
+			$sm_pat) if [ -n "$sm_pat" ]; then seam_mut=$((seam_mut + 1)); else seam_ctl=$((seam_ctl + 1)); fi
+				[ -n "${RM_CHECK_VERBOSE:-}" ] && printf '  shared-rule mutant %s: %s\n' "$sm" "$(cat "${tmp:?}/seam-mut.out")" ;;
+			*) cat "${tmp:?}/seam-mut.out"
+				bad "the shared-rule check does not answer the mutant ($sm) with its own line, or refuses a control" ;;
+		esac
+	done
+	rm -rf "${tmp:?}/seam" "${tmp:?}/seam-menu"
+	[ "$seam_mut" -eq 10 ] && [ "$seam_ctl" -eq 2 ] || bad "the shared-rule check refused $seam_mut of its 10 mutants and passed $seam_ctl of its 2 controls"
+fi
+seg 10.291 "; ${seam_stats:-no shared-rule count}, $seam_mut mutants refused, $seam_ctl controls passed"
 
 # the effect table (TASK179): tests/metal/rm_rtfx_test.c over rm_rtfx.c and rm_rtgate.c, the order every walk
 # takes, each row's switch against the gate's table, and the pipeline rule of rmb_gbuf_pipe3d. fxbuild <dir>
