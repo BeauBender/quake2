@@ -301,6 +301,7 @@ SDL_COMPILE_TIME_ASSERT(touch_btn_west, TOUCH_BTN_WEST == SDL_GAMEPAD_BUTTON_WES
 SDL_COMPILE_TIME_ASSERT(touch_btn_north, TOUCH_BTN_NORTH == SDL_GAMEPAD_BUTTON_NORTH);
 SDL_COMPILE_TIME_ASSERT(touch_btn_back, TOUCH_BTN_BACK == SDL_GAMEPAD_BUTTON_BACK);
 SDL_COMPILE_TIME_ASSERT(touch_btn_start, TOUCH_BTN_START == SDL_GAMEPAD_BUTTON_START);
+SDL_COMPILE_TIME_ASSERT(touch_btn_left_shoulder, TOUCH_BTN_LEFT_SHOULDER == SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);
 SDL_COMPILE_TIME_ASSERT(touch_btn_misc1, TOUCH_BTN_MISC1 == SDL_GAMEPAD_BUTTON_MISC1);
 SDL_COMPILE_TIME_ASSERT(touch_btn_dpad_up, TOUCH_BTN_DPAD_UP == SDL_GAMEPAD_BUTTON_DPAD_UP);
 SDL_COMPILE_TIME_ASSERT(touch_btn_dpad_down, TOUCH_BTN_DPAD_DOWN == SDL_GAMEPAD_BUTTON_DPAD_DOWN);
@@ -1055,7 +1056,8 @@ IN_TouchDetach(void)
 
 /*
  * The layout of the window now, from its safe area; the mode: the game, or
- * a menu, the console or a message; and the menu's page. False when the
+ * a menu, the console or a message; the menu's page; and whether the
+ * inventory is open, as the server's last frame says. False when the
  * window has no size. The size of the window in points is given back.
  */
 static qboolean
@@ -1087,6 +1089,7 @@ IN_TouchSync(SDL_Window *win, int *w, int *h)
 	Touch_SetLayout(&touch, safe, in_touch_scale->value, in_touch_swap->value != 0);
 	Touch_SetMode(&touch, cls.key_dest != key_game);
 	Touch_SetPage(&touch, M_PageNumber());
+	Touch_SetInven(&touch, cl.frame.playerstate.stats[STAT_LAYOUTS] & 2);	/* the bit SCR_UpdateScreen draws it by */
 	return true;
 }
 
