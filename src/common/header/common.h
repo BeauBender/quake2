@@ -691,6 +691,12 @@ cvar_t *Cvar_Set(const char *var_name, const char *value);
 
 /* will create the variable if it doesn't exist */
 
+cvar_t *Cvar_SetByRenderer(const char *var_name, const char *value);
+
+/* Cvar_Set for the renderer: what it says of the GPU, r_metalfx_modes and */
+/* r_rt_available, goes in also while a server's line runs, which may not */
+/* write them itself (TASK193) */
+
 cvar_t *Cvar_ForceSet(const char *var_name, const char *value);
 
 /* will set the variable even if NOSET or LATCH */

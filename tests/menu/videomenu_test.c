@@ -3554,6 +3554,28 @@ test_pointer_cycles_every_spin_control(void)
 		CheckCycle("tuning presentation", tm, (menulist_s *)RTItem("presentation"), mask, TuneFrame);
 	}
 
+	/* and Ray traced is one that does not apply without the temporal scaler, also where the GPU traces rays: a press past
+	   the last one that does moves and writes nothing, and leaving asks for no restart */
+	for (int k = 0; k < 2; k++)
+	{
+		menuframework_s *tm = OpenTune("1", k ? "7" : "3");
+		const int before = restarts;
+
+		SetCv("r_presentation", "1");
+		VID_MenuRestarted();
+		tm->draw(tm);
+		rt_menu = tm;
+		RTItem("presentation");
+		Menu_SlideItem(tm, 1);
+		CHECK(!strcmp(Str("r_presentation"), k ? "3" : "1"), "tuning, Ray traced %s the temporal scaler: r_presentation %s",
+			k ? "with" : "without", Str("r_presentation"));
+		tm->close(tm);
+		CHECK(restarts == before + k, "tuning, Ray traced %s the temporal scaler: %d restarts", k ? "with" : "without",
+			restarts - before);
+		SetCv("r_presentation", "0");
+		VID_MenuRestarted();
+	}
+
 	/* the optimizer's priorities: each place there is, then off */
 	for (size_t r = 0; r < sizeof(ranks) / sizeof(ranks[0]); r++)
 	{

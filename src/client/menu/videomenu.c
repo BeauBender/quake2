@@ -327,11 +327,14 @@ ApplyFilter(void* unused)
 }
 
 /*
- * The modes of MetalFX the GPU has, r_metalfx_modes. A cvar a user or a
- * server can write, read again each time the menu opens, and only
- * advisory: it greys items, the renderer decides what it runs. A value
- * that is not a mask counts as none (0, which no renderer publishes:
- * the presentation and the presets read it as not known).
+ * The modes of MetalFX the GPU has, r_metalfx_modes, as the renderer
+ * says, read each time that it is asked for. It greys items, and it picks
+ * what a preset, the scaler's step and "presentation" write and save as
+ * the player's. So a server's line may write neither it nor
+ * r_rt_available (cvar_playeronly); over the player's the renderer puts
+ * its own back as it draws. A value that is not a mask counts as none (0,
+ * which no renderer publishes: the presentation and the presets read it as
+ * not known).
  */
 static int
 MetalModeMask(void)
