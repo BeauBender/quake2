@@ -1638,11 +1638,52 @@ TEST(game_after_an_error_in_a_use)
 	T_CHECK(unlink(va("%s/%s", FS_Gamedir(), T450_LIB)) == 0);
 }
 
+/* The way into the map of t472_coop, "" from the console. */
+static const char *t472_way = "";
+
+/* The player of t472_coop who joins when the others have played, or 0. */
+static int t494_late;
+
+static void
+t494_join(int player, char *starts, size_t size)
+{
+	char userinfo[MAX_INFO_STRING] = "\\name\\t450\\skin\\male/grunt";
+	edict_t *ent = &ge->edicts[player];
+
+	T_CHECK(ge->ClientConnect(ent, userinfo));
+	ge->ClientBegin(ent);
+	Q_strlcat(starts, va("%s%.0f", *starts ? ", " : "", ent->s.origin[0]), size);
+}
+
+/* Those who have joined play ten frames. */
+static void
+t494_play(int players)
+{
+	usercmd_t cmd = {0};
+	int i;
+
+	cmd.msec = 100;
+
+	for (i = 0; i < 10 * players; i++)
+	{
+		edict_t *ent = &ge->edicts[1 + i % players];
+
+		if (ent->inuse)
+		{
+			ge->ClientThink(ent, &cmd);
+		}
+
+		if ((i % players) == 0)
+		{
+			ge->RunFrame();
+		}
+	}
+}
+
 static void
 t472_coop_child(void *arg)
 {
 	const int *players = arg;
-	usercmd_t cmd = {0};
 	char starts[64] = "";
 	int i;
 
@@ -1650,36 +1691,30 @@ t472_coop_child(void *arg)
 	Cvar_ForceSet("coop", "1");
 	Cvar_ForceSet("deathmatch", "0");
 	Cvar_ForceSet("singleplayer", "0");
-	t450_exec("map t450");
+	t450_exec(va("map \"t450%s\"", t472_way));
 	T_EQ_INT(Com_ServerState(), T450_RUNS);
 	t272_client_buffer();
 
 	for (i = 1; i <= *players; i++)
 	{
-		char userinfo[MAX_INFO_STRING] = "\\name\\t450\\skin\\male/grunt";
-
-		T_CHECK(ge->ClientConnect(&ge->edicts[i], userinfo));
-		ge->ClientBegin(&ge->edicts[i]);
-		Q_strlcat(starts, va("%s%.0f", (i == 1) ? "" : ", ", ge->edicts[i].s.origin[0]), sizeof(starts));
-	}
-
-	printf("t472 starts %s.\n", starts);
-	cmd.msec = 100;
-
-	for (i = 0; i < 10 * *players; i++)
-	{
-		ge->ClientThink(&ge->edicts[1 + i % *players], &cmd);
-
-		if ((i % *players) == 0)
+		if (i != t494_late)
 		{
-			ge->RunFrame();
+			t494_join(i, starts, sizeof(starts));
 		}
 	}
 
+	if (t494_late)
+	{
+		t494_play(*players);
+		t494_join(t494_late, starts, sizeof(starts));
+	}
+
+	printf("t472 starts %s.\n", starts);
+	t494_play(*players);
 	printf("t450 end\n");
 }
 
-/* Where the players of a coop game start, by x. */
+/* Where the players of a coop game start, by x, in the order in which they join. */
 static void
 t472_coop(const char *name, int players, const char *ents, const char *want)
 {
@@ -1703,8 +1738,16 @@ t472_coop(const char *name, int players, const char *ents, const char *want)
 #define T472_START(name, x) \
 	"{\n\"classname\" \"info_player_coop\"\n\"targetname\" \"" name "\"\n\"origin\" \"" x " 0 32\"\n}\n"
 
-/* The starts of a coop game whose names do not fit the way into the level: a
-   near one is as good, and one that is too far does not keep the server. */
+#define T494_PLAYER_B \
+	"{\n\"classname\" \"info_player_start\"\n\"targetname\" \"b\"\n\"origin\" \"0 0 32\"\n}\n"
+
+/* Three starts within 550 units, and one that is too far in between. */
+#define T494_NEAR T472_START("a", "500") T472_START("a", "600") T472_START("a", "400") T472_START("a", "300")
+
+/* The starts of a coop game whose names do not fit the way into the level: a map
+   from the console, or a way in that no start has. Each player has a near one of
+   their own (FIX494), as long as there are enough; one that is too far does not
+   keep the server. */
 TEST(game_coop_starts)
 {
 	t450_module();
@@ -1712,14 +1755,40 @@ TEST(game_coop_starts)
 	t472_coop("the names fit", 4, T472_START("", "700") T472_START("", "-700") T472_START("", "300")
 		T472_START("", "100"), "0, 700, -700, 300");
 	t472_coop("a near one", 2, T472_START("a", "500") T472_START("a", "400"), "0, 500");
-	t472_coop("a near one", 4, T472_START("a", "500") T472_START("a", "400"), "0, 500, 500, 0");
+	t472_coop("a near one", 4, T472_START("a", "500") T472_START("a", "400"), "0, 500, 400, 0");
 	t472_coop("one that is far", 2, T472_START("a", "600"), "0, 0");
 	t472_coop("one that is far", 4, T472_START("a", "600"), "0, 0, 0, 0");
 	t472_coop("a near one after one that is far", 2, T472_START("a", "600") T472_START("a", "500")
 		T472_START("a", "400"), "0, 500");
 	t472_coop("a near one after one that is far", 4, T472_START("a", "600") T472_START("a", "500")
-		T472_START("a", "400"), "0, 500, 500, 0");
+		T472_START("a", "400"), "0, 500, 400, 0");
 	t472_coop("none", 4, "", "0, 0, 0, 0");
+
+	t472_coop("one of their own", 2, T494_NEAR, "0, 500");
+	t472_coop("one of their own", 3, T494_NEAR, "0, 500, 400");
+	t472_coop("one of their own", 4, T494_NEAR, "0, 500, 400, 300");
+
+	/* the names of some fit: those are given out first, and not again */
+	t472_coop("the first name fits", 4, T472_START("", "500") T472_START("a", "400")
+		T472_START("a", "300"), "0, 500, 400, 300");
+	t472_coop("the second name fits", 4, T472_START("a", "500") T472_START("", "400")
+		T472_START("a", "300"), "0, 400, 500, 300");
+	t472_coop("the third name fits", 4, T472_START("a", "500") T472_START("a", "400")
+		T472_START("", "300"), "0, 300, 500, 400");
+	t472_coop("two names fit", 4, T472_START("a", "500") T472_START("", "400")
+		T472_START("", "300"), "0, 400, 300, 500");
+	t494_late = 3;
+	t472_coop("the third player joins last", 4, T472_START("a", "500") T472_START("", "400")
+		T472_START("a", "300"), "0, 400, 300, 500");
+	t494_late = 0;
+
+	t472_way = "$b";
+	t472_coop("the names fit the way in", 4, T494_PLAYER_B T494_NEAR T472_START("b", "700")
+		T472_START("b", "200") T472_START("b", "-300"), "0, 700, 200, -300");
+	t472_coop("a way in that no start has", 2, T494_PLAYER_B T494_NEAR, "0, 500");
+	t472_coop("a way in that no start has", 3, T494_PLAYER_B T494_NEAR, "0, 500, 400");
+	t472_coop("a way in that no start has", 4, T494_PLAYER_B T494_NEAR, "0, 500, 400, 300");
+	t472_way = "";
 
 	T_CHECK(unlink(va("%s/%s", FS_Gamedir(), T450_LIB)) == 0);
 }

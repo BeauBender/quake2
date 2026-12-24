@@ -1188,6 +1188,15 @@ SelectCoopSpawnPoint(const edict_t *ent)
 }
 
 /*
+ * Such a start is given out by its name
+ */
+static qboolean
+CoopSpotFits(const edict_t *spot)
+{
+	return Q_stricmp(game.spawnpoint, spot->targetname ? spot->targetname : "") == 0;
+}
+
+/*
  * Chooses a player start, deathmatch start, coop start, etc
  */
 static void
@@ -1264,19 +1273,26 @@ SelectSpawnPoint(const edict_t *ent, vec3_t origin, vec3_t angles)
 		{
 			edict_t *coopspot = NULL;
 
-			/* the second and the third player share the
-			   first one, the others have the player start */
-			while ((index < 3) &&
+			/* the players before had the ones whose name fits */
+			while ((coopspot = G_Find(coopspot, FOFS(classname), "info_player_coop")) != NULL)
+			{
+				if (CoopSpotFits(coopspot))
+				{
+					index--;
+				}
+			}
+
+			/* each player takes the next one of the others */
+			while ((index > 0) &&
 				((coopspot = G_Find(coopspot, FOFS(classname), "info_player_coop")) != NULL))
 			{
 				vec3_t d;
 
 				VectorSubtract(coopspot->s.origin, spot->s.origin, d);
 
-				if (VectorLength(d) < 550)
+				if ((VectorLength(d) < 550) && !CoopSpotFits(coopspot) && (--index == 0))
 				{
 					spot = coopspot;
-					break;
 				}
 			}
 		}
