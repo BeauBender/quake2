@@ -80,10 +80,10 @@
 # ends by the HUP (status 129).
 #
 # A usage error exits 2 with one usage line; a refusal or a failed step
-# exits 1. Messages name a path relative to the repository, or only its
-# last component when it is outside (never an absolute path: a refusal's
-# text may be posted to a public issue). Of a failed make or devicectl five
-# lines are printed, with paths and the person's values replaced by "<scratch>",
+# exits 1. Messages name the app by name_app's rule and no other path (a
+# refusal's text may be posted to a public issue, and a folder may be named
+# after one of the person's values). Of a failed make or devicectl five
+# lines are printed, with paths and the person's values replaced by "<path>", "<scratch>",
 # "<home>", "<team>", "<device>" and the like (forward). codesign and
 # xcodebuild name certificates in their messages: of codesign only a few known
 # messages are printed, whole (forward_codesign), and of xcodebuild nothing
@@ -170,18 +170,6 @@ on_signal()
 	exit "$1"
 }
 
-# shown <path>: the path as messages print it: relative to the repository
-# when it is in it, its last component otherwise
-shown()
-{
-	local p=$1
-	while [ "$p" != "${p%/}" ]; do p=${p%/}; done
-	case $p in
-	"$repo"/*) printf '%s\n' "${p#"$repo"/}" ;;
-	*) printf '%s\n' "${p##*/}" ;;
-	esac
-}
-
 # forward <log>: the first five lines of a failed make or devicectl to
 # stderr, with the scratch directory, the app's path, the data folder (also
 # resolved, and with %20 for a space), the repository and the home directory
@@ -204,12 +192,33 @@ hide_app_team()
 	done
 	line=$out$rest
 }
+# hide_paths: "<path>" for each path of forward's line, with the name of a source or a built file kept, but for the
+# repository's sources, game data, the scratch directory and the app, "<app>" in forward's line until here (FIX469). A path
+# with ".." keeps only a source's name. The value that ends a refusal of the Makefile (', not "<value>"') is cut off
+hide_paths()
+{
+	local m pre out= rest=$line re='[A-Za-z0-9._+@%~<>-]*(/|<app>)[A-Za-z0-9._/+@%~<>-]*'
+	case $rest in *'*** '*', not "'*) rest=${rest%%', not "'*} ;; esac
+	while [[ $rest =~ $re ]]; do
+		m=${BASH_REMATCH[0]}; pre=${rest%%"$m"*}; rest=${rest#"$pre$m"}
+		case $m in
+		*..*.[chm]|*..*.metal) m="<path>/${m##*/}" ;;
+		*..*) m='<path>' ;;
+		'<app>'|'<app>'/*) m=$appn${m#'<app>'} ;;
+		/|release/|debug/|src/*.[chm]|src/*.metal|third_party/*.[chm]|'<data>'/baseq2*|Documents/baseq2*|'<scratch>'/*|"$appn"|"$appn"/*) ;;
+		*.[chm]|*.metal|*.o|*.a|*.metallib|*/quake2) m="<path>/${m##*/}" ;;
+		*) m='<path>' ;;
+		esac
+		out=$out$pre$m
+	done
+	line=$out$rest
+}
 forward()
 {
 	local line n=0 ph v
 	while [ "$n" -lt 5 ] && { IFS= read -r line || [ -n "$line" ]; }; do
 		ph='<scratch>'; line=${line//"$tmp"/"$ph"}
-		ph=$(shown "$app"); line=${line//"$app"/"$ph"}
+		hide "$app" '<app>'
 		for v in "$data_p" "${data_p// /%20}" "$data" "${data// /%20}"; do hide "$v" '<data>'; done
 		hide "$repo" '<repository>'
 		if [ -n "${HOME-}" ] && [ "$HOME" != / ]; then ph='<home>'; line=${line//"$HOME"/"$ph"}; fi
@@ -218,6 +227,7 @@ forward()
 		hide "$device" '<device>'
 		hide "$devname" '<device>'
 		hide "$devid" '<device>'
+		hide_paths
 		[ "$mode" != deploy ] || hide "$IOS_BUNDLE_ID" '<bundle identifier>'
 		printf '%s\n' "$line" >&2
 		n=$((n + 1))
@@ -484,8 +494,17 @@ EOF
 				-e '/^IOS_APP := /p' -e '/^ios: /,/mkdir/{s/^ios: .*/ios:/;p;}' "$repo/Makefile" &&
 			printf '\t%s\n' "cp -R ../person.app/. '\$(IOS_APP)'"
 	} > "$sroot/repo/Makefile" || die "cannot make the scratch Makefile"
-	# without a default for IOS_ROOT its rule would remove and write /Quake2.app
-	[ "$(grep -c -e '^IOS_ROOT := .' -e '^IOS_APP := .' -e '"===> APP ' "$sroot/repo/Makefile")" = 4 ] || die "selftest: FAIL: the Makefile's lines for the app's folder are not the ones cut out here"
+	# and what its rule would run is these four commands on the folder expected, no other: with a name of the real
+	# one's lost in the cut, say, it would remove and write /Quake2.app (FIX469)
+	local a at
+	for a in NOTHING=1 DEBUG=1 ASAN=1 UBSAN=1 IOS_ROOT=own; do
+		case $a in NOTHING=1) at=build/ios-iphoneos/release ;; IOS_ROOT=own) at=own ;; *) at=build/ios-iphoneos/debug ;; esac
+		at="'$at/Quake2.app'"
+		[ "$(cd "$sroot/repo" && env -u DEBUG -u ASAN -u UBSAN -u IOS_ROOT -u MAKEFLAGS "$a" make -n ios IOS_SDK=iphoneos 2>&1)" = "echo \"===> APP ${at//\'/}\"
+rm -rf $at
+mkdir -p $at
+cp -R ../person.app/. $at" ] || die "selftest: FAIL: the rule cut out of the Makefile would not write to $at alone ($a)"
+	done
 	# the scratch root as the script sees it (pwd -P); no message names it
 	sroot_p=$(cd "$sroot" && pwd -P) || die "cannot resolve the scratch root"
 
@@ -788,7 +807,7 @@ Apple Development: no identity found, $cert2" -- sign --identity "Apple Developm
 	# the default app, build/ios-iphoneos/release/Quake2.app in the repository, named relative to it
 	dt_default=1 dt_expect="xcrun|devicectl|device|install|app|--device|00000000-SELFTEST|@REPO@/build/ios-iphoneos/release/Quake2.app|"
 	dt_case install-ok-default-app 0 "ios-device: installed build/ios-iphoneos/release/Quake2.app ($id)" "" - -- install --device 00000000-SELFTEST
-	dt_after='grep -q -F "directory, <home>/a, or in the scratch directory, <scratch>/b" out || echo "the home or the scratch path is not printed as its placeholder"'
+	dt_after='grep -q -F "directory, <path>, or in the scratch directory, <scratch>/b" out || echo "the home or the scratch path is not printed as its placeholder"'
 	dt_case install-fails 1 "(DeviceIdentifier = <device>)" devfail signed.app -- install --device 00000000-SELFTEST
 	dt_case install-hangs 1 "timed out after 2 s" devhang signed.app IOS_DEVICE_INSTALL_SECONDS=2 -- install --device 00000000-SELFTEST
 	dt_case launch-no-device 2 "usage: scripts/ios-device.sh launch" "" signed.app -- launch +map base1
@@ -830,7 +849,7 @@ selftest_deploy()
 	{
 		local name=$1 want=$2 text=$3 sc=$4 profiles=$5 devices=$6 app=${dep_app:-person.app} f d=$sroot/case/$1 to
 		shift 6
-		[ -z "$dt_only" ] || [ "$dt_only" = "$name" ] || { dt_expect= dt_after= dep_app= dep_files= dep_renewed=; return 0; }
+		[ -z "$dt_only" ] || [ "$dt_only" = "$name" ] || [ "$name $dt_only" = "deploy-sign-hangs deploy-int-hang" ] || { dt_expect= dt_after= dep_app= dep_files= dep_renewed=; return 0; }
 		mkdir -p "${d:?}/state" "${d:?}/data/baseq2/players" "${d:?}/data/baseq2/video" "${d:?}/data/baseq2/music" "${d:?}/data/baseq2/save" "${d:?}/empty" || die "cannot create $d"
 		for f in pak0.pak pak1.pak config.cfg autoexec.cfg game.dylib save/current; do echo data > "${d:?}/data/baseq2/$f"; done
 		to="$d/Library/Developer/Xcode/UserData/Provisioning Profiles"
@@ -911,14 +930,34 @@ $copy"
 	built_case deploy-asan-config "$debug" "ASAN := 1"
 	built_case deploy-ubsan-config "$debug" "UBSAN ?= 1"
 	built_case deploy-root-config "$sroot_p/rel.a+b@c-1" "IOS_ROOT = ../rel.a+b@c-1"
-	built_case deploy-root-names-id "$sroot_p/repo/build/$pid" "" IOS_ROOT="build/$pid"
+	built_case deploy-root-names-id "$sroot_p/repo/build/$pid" "" IOS_ROOT="build/$pid" IOS_TEAM="$team"
 	built_case deploy-root-names-team "$sroot_p/repo/build/$team" "" IOS_ROOT="build/$team" IOS_TEAM="$team"
+	built_case deploy-root-names-profile-team "$sroot_p/repo/build/$team" "" IOS_ROOT="build/$team"
+	built_case deploy-root-names-device "$sroot_p/repo/build/$dev" "" IOS_ROOT="build/$dev" IOS_DEVICE="$dev"
+	# no line names such a folder: of a build that fails there, of make's refusal of it, or when --app gives it. The
+	# script does not know the profile's team before it signs
+	printf '%s\n' 'ios: $(IOS_ROOT)/obj/x.o' '$(IOS_ROOT)/obj/x.o: ; false' > "$sroot/repo/config.mk"
+	dep_app=- dep_case deploy-fails-names-team 1 "make: *** [<path>/x.o] Error 1" devok fits "$pads" IOS_ROOT="$sroot_p/repo/build/$team" -- deploy $opts
+	printf '%s\n' '$(error IOS_ROOT must be one path, not "$(IOS_ROOT)")' > "$sroot/repo/config.mk"
+	dep_app=- dep_case deploy-refused-names-team 1 "*** IOS_ROOT must be one path" devok fits "$pads" IOS_ROOT="~$team" -- deploy $opts
+	rm -f "${sroot:?}/repo/config.mk"
+	older "$sroot/repo/build/$team"
+	dep_app=- dep_case deploy-app-names-team 0 "ios-device: signed Quake2.app for " devok fits "$pads" -- deploy $opts --identity "$who" --app "$sroot_p/repo/build/$team/Quake2.app"
+	dep_app=- dep_case deploy-folder-names-team 1 "the app is not an app bundle" devok fits "$pads" -- deploy $opts --app "$sroot_p/repo/build/$team"
+	older "$sroot/repo/build/$team" # and the profile cannot be copied there: a link to nowhere has its name
+	ln -s nowhere/x "$sroot/repo/build/$team/Quake2.app/embedded.mobileprovision" || die "cannot make the link"
+	dep_app=- dep_case deploy-profile-not-copied 1 "cannot copy the profile into Quake2.app" devok fits "$pads" -- deploy $opts --app "$sroot_p/repo/build/$team/Quake2.app"
+	rm -rf "${sroot:?}/repo/build/$team/Quake2.app" && cp -R "$sroot/device.app" "$sroot/repo/build/$team/Quake2.app" || die "cannot make the app"
+	dt_default=1 dt_case sign-app-names-team 0 "ios-device: signed Quake2.app for $id" "" - -- sign --identity "$who" --profile @P@/good --app "$sroot_p/repo/build/$team/Quake2.app"
 	# a line before the rule's own does not count
 	built_case deploy-false-line @REPO@/build/ios-iphoneos/release '$(info ===> APP /nowhere/Quake2.app)'
 	dep_app=- dep_case deploy-unsigned-debug 1 "build/ios-iphoneos/debug/Quake2.app is not signed: scripts/ios-device.sh sign --app" devok fits "$pads" DEBUG=1 -- deploy $opts --skip sign
 	# a build that ends well, writes nothing and names no app (make -n)
 	dep_app=- dt_after='grep -q codesign state/calls && echo "it signed an older app"'
 	dep_case deploy-build-names-no-app 1 "did not say which app it wrote" devok fits "$pads" MAKEFLAGS=n -- deploy $opts
+	# a build that names an app which is not there (make -i, a folder that cannot be made), an older one in the release folder
+	older "$sroot/repo/build/ios-iphoneos/release"
+	dep_app=- dep_case deploy-named-not-there 1 "the app that the build names is not there" devok fits "$pads" MAKEFLAGS=i IOS_ROOT=Makefile/x -- deploy $opts --identity "$who"
 	# without the build step nothing moves: the release folder's app, or the one named
 	older "$sroot/repo/build/ios-iphoneos/release"
 	dep_app=- dt_expect=$(printf '%s\n' "$whole" | grep -v '^make|')
@@ -946,7 +985,8 @@ $copy" dt_after='for s in build sign install; do grep -q "^ios-device: $s left o
 	for rule_n in config.cfg game.dylib PAK2.PAK maps other stray.pak.txt $'pak0.pak\n..\npak1.pak'; do
 		[ -n "$(ios_data_refusal "$rule_n" 2>&1)" ] || rule_bad="$rule_bad, accepts $rule_n"
 	done
-	ncase=$((ncase + 1))
+	# counted only when it is asked for: an unknown case name must leave no case (FIX469)
+	case $dt_only in ''|data-rule) ncase=$((ncase + 1)) ;; *) rule_bad= ;; esac
 	if [ -n "$rule_bad" ]; then
 		nfail=$((nfail + 1)); echo "ios-device: selftest: FAIL data-rule: $rule_bad"
 	fi
@@ -990,6 +1030,9 @@ $(copied pak1.pak players video music)"
 	dt_after='grep -q xcodebuild state/calls && echo "it renewed a valid profile"'
 	dep_case deploy-valid-not-renewed 0 "valid until $when" devok fits "$pads" -- deploy $opts --renew-profile --team "$team" --skip install --skip data
 	dep_case deploy-renews-nothing 1 "no profile that fits is there" devok expired "$pads" -- deploy $opts --renew-profile --team "$team"
+	mv "$sroot/repo/stuff/ios/profile-app" "$sroot/profile-app" || die "cannot take the template away"
+	dep_case deploy-renew-no-template 1 "cannot copy stuff/ios/profile-app" devok expired "$pads" -- deploy $opts --renew-profile --team "$team"
+	mv "$sroot/profile-app" "$sroot/repo/stuff/ios/" || die "cannot put the template back"
 	# nothing of a failed xcodebuild's text is printed
 	local renew="deploy $opts --renew-profile --team $team"
 	dt_after=$noname_after
@@ -1030,6 +1073,19 @@ Provisioning Profile: \"iOS Team Provisioning Profile: x\"
 	dep_app=signed.app dep_case deploy-install-names-device-id 1 "ERROR: <device> was" devsays fits "$pads" FAKE_SAYS="ERROR: CORE-SELFTEST was not found" -- deploy $bad_install
 	dt_after='grep -F "OTHERTEAM" out > /dev/null && echo "another team is printed"'
 	dep_app=signed.app dep_case deploy-install-over-other-team 1 "ERROR: <team>.<bundle identifier> and OTHER-TEAM-ID.org.example.other" devsays fits "$pads" FAKE_SAYS="ERROR: OTHERTEAM.$id and OTHER-TEAM-ID.org.example.other" -- deploy $bad_install
+	# a failed tool's paths, whole lines (FIX469): a source's own name shows, also of a header that is missing, and no folder,
+	# here one named after a team that the script was not told; the app's name shows for the app alone
+	dt_after='[ "$(grep error: out)" = "<path>/common.h:1139:1: error: a <path>/b.metal
+<path>: error: c
+src/x.c:3:10: fatal error: '"'<path>/SDL.h'"' file not found
+<path>/x.o: error: d <path>
+Quake2.app/a: error: e Quake2.app Quake2.app/b" ] || echo "a line is not the one expected: $(grep error: out | tr "\n" "|")"'
+	dep_app=signed.app dep_case deploy-paths 1 "devicectl device install app failed" devsays fits "$pads" \
+		FAKE_SAYS="src/client/header/../../$team/common.h:1139:1: error: a src/../$team/b.metal
+src/../$team.h/x.o: error: c
+src/x.c:3:10: fatal error: '$team/SDL.h' file not found
+Quake2.app-$team/x.o: error: d @D@/Quake2.app-$team
+@D@/Quake2.app/a: error: e @D@/Quake2.app Quake2.app/b" -- deploy --bundle-id "$id" --skip build --skip sign --skip data
 	# the values, the build, the bundle and the copy
 	dt_after='[ ! -s state/calls ] || echo "it called a tool"'
 	dep_case deploy-no-bundle-id 1 "no bundle identifier" devok fits "$pads" -- deploy --data @D@/data
@@ -1062,9 +1118,9 @@ Provisioning Profile: \"iOS Team Provisioning Profile: x\"
 	dt_after='grep -q -F -e "--source <data>/baseq2/pak0.pak --destination Documents/baseq2/pak0.pak" out || echo "the relative data folder garbles the line"'
 	dep_case deploy-relative-data 1 "pak0.pak was not copied" devcopyfail fits "$pads" -- deploy --bundle-id "$pid" --data a --skip sign --skip install
 	cd "$repo" || die "cannot go back to the repository"
-	# ended while codesign waits: nothing is left of the signing (dt_signal)
+	# ended while codesign waits: nothing is left of the signing (dt_signal). The second case takes the first's folder
 	dep_case deploy-sign-hangs 1 "timed out after 2 s" signhang fits "$pads" IOS_DEVICE_SIGN_SECONDS=2 -- deploy $opts
-	[ -z "$dt_only" ] || return 0
+	case $dt_only in ''|deploy-int-hang) ;; *) return 0 ;; esac
 	cp -R "$sroot/case/deploy-sign-hangs" "$sroot/case/deploy-int-hang" && rm -rf "${sroot:?}/case/deploy-int-hang/Quake2.app" "${sroot:?}/case/deploy-int-hang/state/hang.pid" || die "cannot make deploy-int-hang"
 	dt_default=app
 	dt_signal deploy-int-hang INT signhang person.app -- deploy $opts
@@ -1169,7 +1225,17 @@ if [ "$mode" = sign ] || [ "$mode" = deploy ]; then
 fi
 
 # the app: a bundle with its Info.plist and executable
-appn=$(shown "$app")
+# name_app: appn, the app as messages name it. Only the two folders that the Makefile
+# names are shown: one of the person's own may be named after a value (FIX469)
+name_app()
+{
+	case ${app%/} in
+	"$repo"/build/ios-iphoneos/release/Quake2.app|"$repo"/build/ios-iphoneos/debug/Quake2.app) appn=${app#"$repo"/} ;;
+	*/Quake2.app|Quake2.app) appn=Quake2.app ;;
+	*) appn="the app" ;;
+	esac
+}
+name_app # the default's, --app's or IOS_APP's
 read_app()
 {
 	[ -f "$app/Info.plist" ] && [ -f "$app/quake2" ] || die "$appn is not an app bundle (make ios IOS_SDK=iphoneos)"
@@ -1183,7 +1249,7 @@ read_app()
 }
 [ "$mode" = deploy ] || read_app
 
-tmp=$(mktemp -d "${TMPDIR:-/tmp}/ios-device.XXXXXX") || die "no scratch directory"
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/ios-device.XXXXXX" 2> /dev/null) || die "no scratch directory"
 chmod 700 "${tmp:?}" || die "cannot make the scratch directory private"
 # on any exit: the running command ended first, then a sign that did not
 # finish undone, then the scratch directory removed; INT, TERM and QUIT
@@ -1196,7 +1262,7 @@ cleanup()
 		rm -f "${app:?}/embedded.mobileprovision"
 		rm -rf "${app:?}/_CodeSignature"
 		rm -f "${app:?}/quake2.cstemp"
-	fi
+	fi 2> /dev/null
 	rm -rf "${tmp:?}"
 }
 trap cleanup EXIT
@@ -1260,8 +1326,8 @@ do_sign()
 	plutil -extract Entitlements xml1 -o "$ent" "$dec" > /dev/null 2>&1 || die "the profile's entitlements cannot be written to the scratch directory"
 	# from here until "signed", any exit removes the profile and the signature again
 	unsign=1
-	rm -f "${app:?}/quake2.cstemp"
-	cp "$profile" "$app/embedded.mobileprovision" || die "cannot copy the profile into $appn"
+	rm -f "${app:?}/quake2.cstemp" 2> /dev/null
+	cp "$profile" "$app/embedded.mobileprovision" 2> /dev/null || die "cannot copy the profile into $appn"
 	if ! prompting "$sign_s" "${tmp:?}/codesign.out" codesign --force --sign "$identity" --entitlements "$ent" --timestamp=none "$app"; then
 		forward_codesign "${tmp:?}/codesign.out"
 		die "codesign failed on $appn"
@@ -1402,7 +1468,7 @@ choose_profile()
 		''|*[!A-Za-z0-9]*) die "--renew-profile needs the developer team's identifier (--team, IOS_TEAM)" ;;
 		esac
 		echo "ios-device: renewing the profile through Xcode: the device will be registered with your developer team"
-		cp -R "$repo/stuff/ios/profile-app" "${tmp:?}/profile-app" || die "cannot copy stuff/ios/profile-app"
+		cp -R "$repo/stuff/ios/profile-app" "${tmp:?}/profile-app" 2> /dev/null || die "cannot copy stuff/ios/profile-app"
 		prompting "$renew_s" "${tmp:?}/renew.out" xcodebuild -project "${tmp:?}/profile-app/Placeholder.xcodeproj" -scheme Placeholder \
 			-destination "id=$device" -derivedDataPath "${tmp:?}/derived" -allowProvisioningUpdates -allowProvisioningDeviceRegistration \
 			"PRODUCT_BUNDLE_IDENTIFIER=$IOS_BUNDLE_ID" "DEVELOPMENT_TEAM=$team" build || renew_failed $?
@@ -1428,8 +1494,7 @@ do_build()
 	esac
 	# the physical path: messages and forward go by its spelling. cd's own error would name it whole.
 	app=$(cd -P "$app" 2>/dev/null && pwd -P) || die "the app that the build names is not there: nothing is signed"
-	appn=$(shown "$app")
-	case $appn in *"$IOS_BUNDLE_ID"*|*"${team:-$IOS_BUNDLE_ID}"*) appn=${app##*/} ;; esac
+	name_app
 	echo "ios-device: built $appn"
 }
 
