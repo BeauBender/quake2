@@ -807,14 +807,23 @@ static void
 NowCheck(void)
 {
 	const char *cvar = s_now.cvar;
+	const float now = cvar ? Cvar_VariableValue(cvar) : 0;
+	const qboolean other = cvar && Differs(now, s_now.want);
 
-	/* a line that draws, the loading plaque's say, would make what is put back its own: the next frame does it */
+	/* in a line that draws, the loading plaque's say, the line may have written the value itself: the next frame puts the
+	   old one back or not (took). But what the renderer wrote in a line of the player's is theirs now: the server's old
+	   value is the server's again at once (FIX504), also where took is over, since a typed one looks the same. Not where
+	   the item itself went back to it: the player chose it (FIX443). */
 	if (Cmd_ExecutingLine())
 	{
+		if (other && s_now.old.servers && !Differs(now, s_now.old.value))
+		{
+			PutBack(cvar, s_now.old, true);
+		}
 		return;
 	}
 	s_now.cvar = NULL;
-	if (cvar && Differs(Cvar_VariableValue(cvar), s_now.want) && PutBack(cvar, s_now.old, s_now.took))
+	if (other && PutBack(cvar, s_now.old, s_now.took))
 	{
 		Say("The renderer does not take this.", va("\n%s", s_now.label));
 		PagesRefresh();
@@ -827,6 +836,17 @@ PageDraw(menuframework_s *m)
 {
 	NowCheck();
 	Default_MenuDraw(m);
+}
+
+/* Enter, and what stands for it on a mouse or a gamepad, moves no list and no slider: there it is no key, which only
+   closes a message box, so that an item's callback runs for a move alone (FIX504) */
+static const char *
+PageKey(menuframework_s *m, int key)
+{
+	const menucommon_s *item = Menu_ItemAtCursor(m);
+	const qboolean moves = item && (item->type == MTYPE_SPINCONTROL || item->type == MTYPE_SLIDER);
+
+	return Default_MenuKey(m, (moves && Key_GetMenuKey(key) == K_ENTER) ? 0 : key);
 }
 
 static int s_mfx_scaler_prev;
@@ -957,12 +977,16 @@ ScreenNow(int i)
 }
 
 /* whether the try still decides the cvar: a line of the player's since the page was opened is their newer choice.
-   What the engine writes in a restart meanwhile, another mode or renderer, is not (VID_MenuRestarted) */
+   What the engine writes in a restart meanwhile, another mode or renderer, is not (VID_MenuRestarted). Nor is the old
+   value of the player's: config.cfg has it until the yes, and a change of the game directory runs the first config.cfg
+   on the new search path, which can be that file. Any other value that it sets is taken for a newer choice (FIX504). */
 static qboolean
 TryHolds(int i)
 {
-	return s_try.state == TRY_START || (s_try.state == TRY_ASK &&
-		(Cvar_ServerWrote(VidRules_ScreenCvar(i)) || !strcmp(ScreenNow(i).value, s_try.want[i])));
+	const screen_t now = ScreenNow(i);
+
+	return s_try.state == TRY_START || (s_try.state == TRY_ASK && (now.servers || !strcmp(now.value, s_try.want[i]) ||
+		(!s_try.old[i].servers && !strcmp(now.value, s_try.old[i].value))));
 }
 
 /* the end of a try that is not kept; the caller restarts the renderer */
@@ -1331,7 +1355,7 @@ OpenRendererOptions(void *unused)
 	GfxForPage();
 	PagesRefresh();   /* a change on the tuning screen or the console shows here */
 	s_ropts_menu.draw = PageDraw;
-	s_ropts_menu.key = Default_MenuKey;
+	s_ropts_menu.key = PageKey;
 	s_ropts_menu.close = LeavePage;
 
 	M_PushMenu(&s_ropts_menu);
@@ -1617,14 +1641,17 @@ TuneChanged(void *self)
 	if (!strcmp(c->cvar, "r_metalfx"))
 	{
 		/* a mode the GPU lacks is skipped, as on the renderer's page: the renderer would put back a lower
-		   one at the next frame, and a step up would never get past it (TASK175) */
+		   one at the next frame, and a step up would never get past it (TASK175). Where there is no other one
+		   that way, nothing is written: a value between two steps stays (FIX504), and a server's mode, maybe
+		   one the GPU lacks, stays the server's (FIX443). A mode that the list was moved to is written, also
+		   where a server has written it since the page was drawn. */
 		const int was = VidRules_ScalerIndex(Cvar_VariableValue(c->cvar)), want = l->curvalue;
 
 		l->curvalue = VidRules_ScalerStep(MetalModeMask(), was, want);
 
 		if (l->curvalue == was && want != was)
 		{
-			return;   /* there is no other: a server's mode, maybe one the GPU lacks, stays the server's (FIX443) */
+			return;
 		}
 	}
 	v = c->min + c->step * (float)l->curvalue;
@@ -1788,7 +1815,7 @@ OpenTuning(void *unused)
 {
 	TuneMenu_Init();
 	s_tune_menu.draw = TuneDraw;
-	s_tune_menu.key = Default_MenuKey;
+	s_tune_menu.key = PageKey;
 	s_tune_menu.close = LeavePage;
 
 	M_PushMenu(&s_tune_menu);
@@ -4077,7 +4104,7 @@ M_Menu_Video_f(void)
 	}
 	s_kept = ChoicesKeep();
 	s_opengl_menu.draw = PageDraw;
-	s_opengl_menu.key  = Default_MenuKey;
+	s_opengl_menu.key  = PageKey;
 	s_opengl_menu.close = LeavePage;
 
 	if (!s_video_open)
