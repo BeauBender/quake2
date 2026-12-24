@@ -189,7 +189,7 @@ Run on 2026-12-24 at `6249993e6`, the commit of this change on `main`: an iPhone
 SDL's finger events, the window's real safe area, the on-screen keyboard over a text field.
 
 Every row of the table below came out as it says, on the iPhone (`in_touch 1`). On the iPad (`in_touch 0`, `in_probe
-nokbd 1`) the first three rows were run, with the same result. The taps were XCUITest presses of 0.15 s. A first round
+nokbd 1`) the first three rows were run, with the same result. The taps were XCUITest presses of 0.15 s. A first run
 on the iPad did not count: the simulated device had not been turned, so the points of XCUITest arrived rotated.
 
 "customize controls" loses keys where the item has two. `bindlist` stays the same for an item with one key

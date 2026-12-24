@@ -5,8 +5,9 @@ Words only (#1468). The rule is stated once, in
 its end.
 
 No check refuses a heading that recounts a review, and
-`tests/check-runbook-headings.sh` is unchanged. Runbooks already on main stay
-as they are, so a new check needs a baseline of the headings they have today.
+`tests/check-runbook-headings.sh` is unchanged. Older runbooks keep their
+headings that recount a review, so a new check needs a baseline of the headings
+they have today.
 
 ## Measured
 
@@ -35,3 +36,16 @@ The rule is held by whoever writes and reads a runbook, not by the gate. A
 check of only the files a branch adds would need no baseline, but it would
 have to read the merge base from git, which the headings check does not do;
 it was not built.
+
+## Beyond the card
+
+The same change corrects sentences that were false or incomplete in older
+runbooks, [record 0018](../decisions/0018-ci-once-per-change.md), the audits of
+the asset loaders and the network parsers, the plan of `ref_metal`, and the
+guides 040, 050, 060 and 085 under `doc/`. In [FIX207](FIX207.md),
+[TASK358](TASK358.md) and [TASK359](TASK359.md) it adds the results of runs
+that came later. It adds the architecture review of the window up to 6110bce31
+([`docs/reviews/2026-12-23-window-6110bce3.md`](../reviews/2026-12-23-window-6110bce3.md)).
+`doc/040_cvarlist.md` documents `gamedir`, so that name leaves
+`tests/baselines/undocumented-cvars.txt`. No older runbook is rewritten to the
+rule.
