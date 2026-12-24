@@ -8,7 +8,8 @@ description: Builds Quake II for a connected iPhone or iPad, signs it, installs 
 Run `scripts/ios-device.sh deploy` from the checkout. It prints one line for
 each step and, when it refuses, the option that is missing. The options and
 their meaning are in `doc/020_installation.md`, "Build, sign, install and copy
-the data in one command", and in the header of the script.
+the data in one command", and in the header of the script. It signs the app that
+its own build wrote, also where `DEBUG`, `ASAN`, `UBSAN` or `IOS_ROOT` moves it.
 
 Run it only when the person asks for it. It changes their device.
 
@@ -31,10 +32,12 @@ scripts/ios-device.sh deploy --skip build
   `--bundle-id` always has to be on the `make` line too, as `IOS_BUNDLE_ID=`;
   one from the environment only when `config.mk` sets another, and adding it is
   right in both cases. Without it the second command can refuse the app.
-- The second command signs `build/ios-iphoneos/release/Quake2.app`. When
-  `config.mk` or the environment sets `DEBUG`, `ASAN`, `UBSAN` or `IOS_ROOT`,
-  `make` puts the app elsewhere and an older one there would be signed: pass the
-  new app's path with `--app`.
+- The second command does not build, so it signs
+  `build/ios-iphoneos/release/Quake2.app`. When `config.mk` or the environment
+  sets `DEBUG`, `ASAN`, `UBSAN` or `IOS_ROOT`, `make` puts the new app elsewhere,
+  and an older one in the release folder would be signed.
+  `make -n ios IOS_SDK=iphoneos | grep APP` builds nothing and prints the path of
+  the new app. When that is not the path above, pass the printed path with `--app`.
 - With `--app` or `IOS_APP` given for an app that was built before, skip the
   first command.
 
