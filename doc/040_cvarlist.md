@@ -2581,9 +2581,9 @@ pressed only while touch is the only input, see `in_touch`.
 The layout is made inside the screen's safe area, clear of the rounded
 corners from iOS 26. The left half is the move stick and the right half
 the look stick, both floating: the origin is where the finger lands. In a
-landscape or square window buttons are in the lower right (fire, jump,
-use item, crouch, next weapon) and at the top (menu, console). In a window
-taller than it is wide the sticks are at the bottom, in the lower two
+landscape or square safe area buttons are in the lower right (fire, jump,
+use item, crouch, next weapon) and at the top (menu, console). In a safe
+area taller than it is wide the sticks are at the bottom, in the lower two
 fifths at most; on top of them fire, jump and use item are at the right
 edge and crouch and next weapon at the left; menu and console stay at the
 top.
@@ -2602,8 +2602,9 @@ gamepad hides the controls (`in_touch`).
   configuration changes it. `0` lets go of every button and stick that is
   held, and leaves only what the menus need while touch is the only input:
   the menu button in the game, and the d-pad, OK, Back and the console
-  button in a menu, the console or a chat message, so that a person with no
-  keyboard or gamepad can turn the controls on again. While a scoreboard,
+  button in a menu, the console or a chat message, where a menu's items can
+  still be tapped, so that a person with no keyboard or gamepad can turn the
+  controls on again. While a scoreboard,
   the help computer or the inventory is up, the menu button's first press
   puts it away and counts as any key, which ends a deathmatch intermission
   after its five seconds; if it is still up, the next press opens the menu.
@@ -2622,7 +2623,9 @@ gamepad hides the controls (`in_touch`).
 
 * **in_touch_scale**: Size of the buttons and the stick radius, from
   `0.5` to `2`; a value outside is held to the range. Default `1`. The
-  "touch size" item of the controller page.
+  "touch size" item of the controller page. On a phone held upright the
+  buttons are never smaller than 44 points, so there only the stick radius
+  changes below about `0.9`, and only the buttons grow above about `1.1`.
 
 * **in_touch_swap**: `1` mirrors the layout, the move stick on the right
   and the buttons on the left. Default `0`. The "left-handed" item of

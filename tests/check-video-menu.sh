@@ -12,7 +12,11 @@
 # tests/menu/menukey_test.c links the real menu.c with qmenu.c and holds what
 # a press at a place answers there (TASK175): the delete question is yes only
 # on the save it is about, a popup closes, a waiting key binding takes the
-# button, and a press with no place is Enter.
+# button, and a press with no place is Enter. With the real touch.c it holds
+# what a finger's tap does (TASK358): the item drawn under it, in landscape and
+# in portrait with safe-area insets; no key bound, no place kept, and nothing
+# from a finger that was down before a frame had shown what it would select,
+# the warnings of videomenu.c's two items that end the game among it.
 #
 # Built with ASAN and UBSAN when the compiler has them. Each of the three runs
 # (desktop, then iOS, then menu.c) has a wall bound of VIDEOMENU_CHECK_SECONDS (default
@@ -82,13 +86,18 @@ if ! $cc $sflags $inc $defs -DTEST_IOS=1 -DVID_PLATFORM=VIDPLAT_IOS -Wno-unused-
 	exit 1
 fi
 
-# TASK175: menu.c, which the two above do not link; its stubs repeat no type, so they are built without warnings
+# TASK175: menu.c, which the two above do not link; its stubs repeat no type, so they are built without warnings.
+# TASK358: with videomenu.c, whose items a tap arms. Two of its names are other ones here, for the test has stubs of
+# them that count
 # shellcheck disable=SC2086 # sflags, inc and defs are word lists
 if ! { $cc $sflags $inc $defs -Wno-unused-parameter -Wno-sign-compare -c -o "${tmp:?}/menukey_test.o" \
 	tests/menu/menukey_test.c &&
 	$cc -w -fno-builtin -c -o "${tmp:?}/menukey_stubs.o" tests/menu/menukey_stubs.c &&
+	$cc $sflags $inc $defs -Wno-unused-parameter -Wno-sign-compare -DM_Menu_Video_f=Video_Open \
+	-DM_Menu_OptimizeResult_f=Video_Result -c -o "${tmp:?}/menukey_video.o" src/client/menu/videomenu.c &&
 	$cc $sflags $inc $defs -Wno-unused-parameter -Wno-sign-compare -o "${tmp:?}/menukey_test" \
-	"${tmp:?}/menukey_test.o" "${tmp:?}/menukey_stubs.o" src/client/menu/qmenu.c -lm; } > "${tmp:?}/cc.out" 2>&1; then
+	"${tmp:?}/menukey_test.o" "${tmp:?}/menukey_stubs.o" "${tmp:?}/menukey_video.o" src/client/menu/qmenu.c \
+	src/client/menu/vidrules.c src/client/menu/optsearch.c src/client/perfdisplay.c src/client/input/touch.c -lm; } > "${tmp:?}/cc.out" 2>&1; then
 	cat "${tmp:?}/cc.out"
 	echo "check-video-menu: the host test of menu.c does not build"
 	exit 1

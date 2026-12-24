@@ -114,9 +114,10 @@ that setting stays at the preset's value. "fit to this Mac", with a
 preset in force, runs the settings optimizer (above) on the view's size
 alone: it sets `optimize_rank` to `resolution` for its run (and puts
 your own rank back once the run has read it, unless a server wrote the
-rank), says first that it ends the game, and on a second select runs
-`optimize run fitted`; its result screen keeps the size it found only
-when you choose "keep" (a kept size other than the preset's reads
+rank), says first that it ends the game, and on a second select, without
+moving to another item in between, runs `optimize run fitted`; its
+result screen keeps the size it found only when you choose "keep" (a
+kept size other than the preset's reads
 Custom). For Quality, "upscale textures..." opens the upscale
 textures page (the only place that may fetch VideoToolbox's model), and
 "import MD5 models" runs `import_md5` on the path typed in the

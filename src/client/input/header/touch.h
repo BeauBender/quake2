@@ -107,10 +107,20 @@ typedef struct
 	float x, y;	/* where it is */
 } touch_finger_t;
 
+/* A finger that may become a tap (Touch_Tapped). */
+typedef struct
+{
+	int active;
+	uint64_t id;
+	float x, y;	/* where it went down */
+} touch_press_t;
+
 typedef struct
 {
 	touch_layout_t layout;
 	touch_finger_t finger[TOUCH_MAX_FINGERS];
+	touch_press_t press[TOUCH_MAX_FINGERS];
+	unsigned page;	/* the page the presses are on (Touch_SetPage) */
 	int menu;	/* the menu mode: a menu, the console or a message is up */
 	int hidden;	/* the controls are not shown (Touch_SetShown) */
 	int menus_only;	/* the controls are switched off (Touch_SetOn) */
@@ -146,6 +156,25 @@ void Touch_Output(const touch_t *t, int *axes, uint32_t *buttons);
  * change lets every finger go.
  */
 void Touch_SetMode(touch_t *t, int menu);
+
+/*
+ * A tap in the menu mode (TASK358): a finger that goes down on no control,
+ * never gets further than TOUCH_TAP_SLOP points from that place, and lifts,
+ * however long that takes. Touch_Tapped is asked for the finger that lifts,
+ * before Touch_Up, and gives the place where it went down, in points; for a
+ * finger the system took away it is not asked. What lets every finger go
+ * (above and below) leaves no tap, nor does a safe rectangle that changed
+ * meanwhile, since the picture moved under the finger.
+ */
+#define TOUCH_TAP_SLOP 10.0f
+int Touch_Tapped(const touch_t *t, uint64_t id, float *x, float *y);
+
+/*
+ * The page on the screen, a number that is another one when a tap would mean
+ * something else. A change leaves no tap of a finger that is down, and
+ * holds on to the controls that are pressed.
+ */
+void Touch_SetPage(touch_t *t, unsigned page);
 
 /*
  * Shows or hides the controls (Touch_Shown). Hiding lets every finger go,
