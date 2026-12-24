@@ -383,7 +383,7 @@ if [ -z "${QFOPEN_NO_SELFTEST:-}" ] && [ "$fail" -eq 0 ]; then
 	runcase "mode changed from rb to wb at an unlisted site" "unlisted write site"
 
 	mkcopy
-	sed 's/Q_fopen(name, "wb")/Q_fopen(name, "ab")/' "${scratch:?}/src/server/sv_cmd.c" > "${scratch:?}/x.c" && mv "${scratch:?}/x.c" "${scratch:?}/src/server/sv_cmd.c"
+	sed 's/Q_fopen(name, "wb")/Q_fopen(name, "ab")/' "${scratch:?}/src/server/sv_save.c" > "${scratch:?}/x.c" && mv "${scratch:?}/x.c" "${scratch:?}/src/server/sv_save.c"
 	runcase "mode changed at a listed site" "unlisted write site"
 
 	mkcopy
