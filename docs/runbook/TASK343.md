@@ -32,8 +32,8 @@ From the architecture review of the window to 91e8af0aa (AR-03 and AR-08).
     `Optimize_*`) and other core files are out of its reach, and a follow-up card covers them.
   - *Mutants,* run in a scratch copy, eleven (see Rework 1 to 3), each refused: `vidrules.h` included by `cl_view.c`, and by `vid/vid.c`; a
     menu-only `M_PushMenu` call in `cl_view.c`; a new unlisted edge; a list line with its reason cut; a stale line.
-- **Left listed.** The vid layer's include of `header/upscale.h` (`VID_CheckChanges` calls `CL_UpscaleShutdown`,
-  TASK331) stays on the list with its reason; the client job seam that would remove it (AR-08) is a later card.
+- **Left listed.** The vid layer's include of `header/upscale.h` stayed on the list here (`VID_CheckChanges` called
+  `CL_UpscaleShutdown`, TASK331). It left with the client job seam of [TASK345](TASK345.md): `vid.c` calls `CL_JobsEnd` now.
   `cl_main.c`, `cl_network.c` and `cl_view.c` include `menu/header/optsearch.h`, listed with the real call: `cl_main.c` calls `Optimize_Tick`, `cl_network.c` calls
   `Optimize_DemoEnd` and `cl_view.c` calls `Optimize_Frame` (the optimizer's frame and demo hooks, defined in
   `menu/optimize.c`).
