@@ -359,3 +359,27 @@ TEST(ingate_a_key_during_a_servers_line_leaves_the_servers_text)
 	T_EQ_INT(ig_ran, 1);
 	ig_line(false, "t_ig_bind; alias t_ig_alias\n");
 }
+
+/* The menu that the touch pad's button opens under a layout is the player's, also when a server's line, one that
+   loads, reads the pad: as the server's it would take no key at first (FIX523). */
+static void
+IgMenu_f(void)
+{
+	T_EQ_INT(t_menu_button(false), 1);
+	T_EQ_INT(t_menu_button(false), 0);
+	T_EQ_INT(stub_keys.menus, 1);
+	T_EQ_INT(stub_keys.menu_whose, TEXT_PLAYER);
+	T_EQ_INT(Cbuf_ExecutingServerText(), TEXT_SERVER);
+	ig_ran++;
+}
+
+TEST(ingate_the_menu_buttons_menu_is_the_players)
+{
+	ig_setup();
+	Cmd_AddCommand("t_ig_menu_button", IgMenu_f);
+	t_in_game(1);
+	ig_line(true, "t_ig_menu_button\n");
+	T_EQ_INT(ig_ran, 1);
+	Cmd_RemoveCommand("t_ig_menu_button");
+	t_in_game(0);
+}

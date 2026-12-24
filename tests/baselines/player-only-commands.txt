@@ -88,6 +88,7 @@ reader src/client/input/keypreset.c KeyPreset_Undo 1 refuse server text undoes n
 reader src/client/menu/menu.c KeyPresetApplyFunc 1 refuse a guard: a server's line applies no preset; a key, a button or a tap read while one runs is the player's, and applies it (FIX457, FIX505)
 reader src/client/menu/menu.c KeyPresetChooseFunc 1 refuse a guard: a server's line opens no confirm page; a key, a button or a tap read while one runs is the player's, and opens it (FIX457, FIX505)
 reader src/client/menu/menu.c KeyPresetUndoFunc 1 refuse a guard: a server's line undoes no preset; a key, a button or a tap read while one runs is the player's, and undoes it (FIX457, FIX505)
+reader src/client/menu/menu.c M_InServersLine 1 mark a menu page that a server's line brought up: it takes no key but Esc before the player has seen it (FIX523)
 reader src/client/keybind.c Key_PadDefaultsFill 1 refuse server text gets no default controller mapping written
 reader src/client/keybind.c Key_RestoreBinding 1 refuse server text puts no saved binding back
 reader src/client/keybind.c Key_SetBinding 1 mark records that a server line bound the key
