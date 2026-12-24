@@ -109,6 +109,31 @@ vidrule_t VidRules_Item(viditem_t item, const char *renderer, int modemask, int 
 /* the cvar an item sets under this renderer, NULL when it sets none */
 const char *VidRules_Cvar(viditem_t item, const char *renderer);
 
+/*
+ * TASK335 slice D: how a change that the player makes in the menu to a cvar
+ * applies. This is the one place that decides it: the items, their texts,
+ * the audit table and the cvar list say what it says (docs/menus/AUDIT.md,
+ * doc/040_cvarlist.md; tests/menu/videomenu_test.c compares them).
+ * NOW: the renderer takes the change in its frame. LEAVE: it reads the
+ * value only as it starts, so it restarts by itself when the player leaves
+ * the page. APPLY: the change may leave an unusable screen, so it waits for
+ * "apply". VidRules_LeaveCvar gives the cvars that are LEAVE under some
+ * renderer, NULL past the last.
+ */
+typedef enum
+{
+	VIDAPPLY_NOW,
+	VIDAPPLY_LEAVE,
+	VIDAPPLY_APPLY
+} vidapply_t;
+
+#define VIDLEAVE_NUM 5
+
+vidapply_t VidRules_Applies(const char *cvar, const char *renderer);
+/* the item's status line that says it, at most 40 characters */
+const char *VidRules_AppliesText(const char *cvar, const char *renderer);
+const char *VidRules_LeaveCvar(int i);
+
 /* whether the GPU has scaler mode 0 (off) to 3 (temporal denoised) */
 int VidRules_ScalerModeAvailable(int modemask, int mode);
 
@@ -368,11 +393,10 @@ const char *VidRules_RTStatus(const char *renderer, int available, float present
  * and the presentation. A row with part 1 or 2 is one word of a pair
  * (r_rt_sun_angles: pitch, yaw) as a choice of min to max by step; part 3
  * is the debug view, one *_show cvar at 1 at a time (VidRules_DebugView);
- * a row with restart applies only after vid_restart. A choice row's step
- * i is the value min + i * step. Every row is always shown:
- * VidRules_TuneItem greys it with its reason (effect_on as for
- * VidRules_RTItem). VidRules_TuneRestart is the "apply (restart)" action:
- * live only after a row with restart changed.
+ * a row with restart applies only after vid_restart (VidRules_Applies). A
+ * choice row's step i is the value min + i * step. Every row is always
+ * shown: VidRules_TuneItem greys it with its reason (effect_on as for
+ * VidRules_RTItem).
  */
 #define VIDTUNE_PART_DEBUG 3
 
@@ -395,7 +419,6 @@ const char *VidRules_RTStatus(const char *renderer, int available, float present
 int VidRules_TuneNum(void);
 const vidrt_control_t *VidRules_TuneControl(int i);
 vidrule_t VidRules_TuneItem(int i, const char *renderer, int available, int effect_on);
-vidrule_t VidRules_TuneRestart(const char *renderer, int changed);
 /* the cvar of debug view v (1 to VidRules_NumDebugViews() - 1), NULL for 0 (none) or out of range */
 int VidRules_NumDebugViews(void);
 const char *VidRules_DebugView(int v);

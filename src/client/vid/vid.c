@@ -514,7 +514,7 @@ VID_Orientation_f(void)
 /*
  * Restarts the renderer.
  */
-static void
+void
 VID_Restart_f(void)
 {
 	if (restart_state == RESTART_UNDEF)
@@ -1034,6 +1034,8 @@ VID_CheckChanges(void)
 
 		// Unblock the client.
 		cls.disable_screen = false;
+
+		VID_MenuRestarted();
 	}
 
 	if (rs == RESTART_PARTIAL)

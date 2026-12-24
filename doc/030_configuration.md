@@ -92,17 +92,17 @@ denoiser".
 The first item of Video options, "graphics preset", sets several of the
 Metal renderer's settings together: Performance, Balanced or Quality.
 The table of their values is in [the cvar list](040_cvarlist.md), at
-`vid_preset_saved`. "apply" writes the chosen preset's values after
-every other item of the page, and starts one `vid_restart` only when it
+`vid_preset_saved`. "apply" writes the chosen preset's values after the
+other items that wait for it, and starts one `vid_restart` only when it
 is needed: for a value marked "restart" in the table that changed, or
 that was written (in the console, by a server) since the renderer
 started, so that the renderer may still run another one, for an `r_mode`
 that is not the one it started with, or for another item of the page
-that you changed. A new custom size (`r_customwidth`, `r_customheight`)
-or `vid_fullscreen` typed in the console may not be noticed: type
-`vid_restart`. The other values show in the next frames. The item reads
-Custom while any of the preset's values differs, and a preset is never
-chosen for you: until you choose one, nothing is written.
+that you changed and that needs one. A new custom size (`r_customwidth`,
+`r_customheight`) or `vid_fullscreen` typed in the console may not be
+noticed: type `vid_restart`. The other values show in the next frames.
+The item reads Custom while any of the preset's values differs, and a
+preset is never chosen for you: until you choose one, nothing is written.
 
 `r_md5` and `r_retexturing` draw the re-release's models and the
 upscaled textures where their files are there, and the stock ones

@@ -290,18 +290,18 @@ of those a server may run with what each of them does, is in
   each change and why, and when nothing met the target, what limits it. It never writes a setting: accepting
   the result is the player's own `rt_preset load <name>`, and
   `rt_preset load before-optimize` undoes that. `cancel`, or a play that
-  fails (the renderer changed or restarted, a disconnect before the
-  demo's end, a demo that ends with no frame drawn or is gone, `timedemo`
-  reset by the engine, a server or the demo's text, the time cap),
-  stops the run and puts back the B side and A/B state from before it;
-  after a trial, the report then ends with the best result so far, its
-  limit and what it gave up. The run's `timedemo` is never saved:
-  `config.cfg` keeps the player's. A `timedemo` line that the player
-  types during a run does not stop it, `optimize cancel` does: the value
-  takes effect when the run ends, the console says so, and it is saved
-  only if the cvar is archived. `report` prints the last report again,
-  the player's settings' line first; `undo` puts back the B side and A/B
-  state from before the last run. Refused under another renderer, with a run on, for the name
+  fails (the renderer changed or restarted once the run has counted its
+  first frame, a disconnect before the demo's end, a demo that ends with no
+  frame drawn or is gone, `timedemo` reset by the engine, a server or the
+  demo's text, the time cap), stops the run and puts back the B side and
+  A/B state from before it; after a trial, the report then ends with the
+  best result so far, its limit and what it gave up. The run's `timedemo`
+  is never saved: `config.cfg` keeps the player's. A `timedemo` line that
+  the player types during a run does not stop it, `optimize cancel` does:
+  the value takes effect when the run ends, the console says so, and it is
+  saved only if the cvar is archived. `report` prints the last report
+  again, the player's settings' line first; `undo` puts back the B side and
+  A/B state from before the last run. Refused under another renderer, with a run on, for the name
   `before-optimize`, or when an `optimize_*` value does not parse or is
   not a finite number. Run it with no local multiplayer
   game on: the cheat check resets `timedemo` while the old game's
@@ -428,10 +428,10 @@ of those a server may run with what each of them does, is in
   reads only at its start takes a change at this command, among them
   `vid_gamma` under the OpenGL 1.4 and Metal renderers and
   `r_presentation`; `doc/040_cvarlist.md` says which other cvars need
-  it. The Video menu's "apply" runs it when a changed setting needs it
-  (the renderer, the mode, fullscreen, vsync, anisotropic filtering,
-  MSAA or the presentation), and so does "apply (restart)" on the ray
-  tracing screen's "tuning..." page.
+  it. The Video menu restarts the renderer in the same way: at "apply"
+  (the renderer, the mode, fullscreen or a graphics preset that needs
+  it), and by itself, once, when a page is left on which such a cvar was
+  changed.
 
 * **viewpos**: Show player position.
 

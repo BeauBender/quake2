@@ -486,9 +486,10 @@ Opt_Check(long long us)
 		Opt_Fail("timedemo is not 1 (the cheat check resets it in a multiplayer game or demo, or the demo's text set it)");
 		return 0;
 	}
-	/* the renderer's count of presented frames starts again from 0 at a vid_restart */
+	/* the renderer's count of presented frames starts again from 0 at a vid_restart. One before the run's first
+	   counted frame is none of its frames: the menu's pages may ask for it as they close (videomenu.c) */
 	pres = Cvar_VariableValue("metal_presented");
-	if (pres < opt_pres_last)
+	if (pres < opt_pres_last && (opt_nframes || opt_probe_frames))
 	{
 		Opt_Fail("the renderer changed (a vid_restart in the run)");
 		return 0;

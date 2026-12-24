@@ -280,7 +280,9 @@ every run, in a scratch copy of the tree, through
 
 `tests/unit/test_gfx_saved.c` includes the real video menu, `videomenu.c`
 and `qmenu.c` (FIX426), and `cl_keyboard.c` for Alt + Return (FIX444),
-and stubs the few things they use from the rest of the client.
+and stubs the few things they use from the rest of the client. Its
+`vidapply_*` tests hold how each video setting applies (TASK335) and
+compare that with `doc/040_cvarlist.md` and `docs/menus/AUDIT.md`.
 `tests/unit/test_vidrules.c` reads the table of the graphics presets in
 `doc/040_cvarlist.md` and compares it with the code's.
 

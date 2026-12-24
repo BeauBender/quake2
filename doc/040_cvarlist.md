@@ -509,8 +509,9 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   no scaling. Values greater `1` make the objects bigger, values lower 1
   smaller. The special value `-1` (default) sets the optimal scaling
   factor for the current resolution. A value that is not a finite number
-  (`nan`, `inf`, `-inf`) counts as `1`. All cvars are set through the
-  scaling slider in the video menu.
+  (`nan`, `inf`, `-inf`) counts as `1`. All four are set by "ui scale" in
+  the video menu.
+  In the menu it applies at once.
 
 * **crosshair_color_r** / **crosshair_color_g** / **crosshair_color_b**:
   Set the red, green and blue color components of the crosshair. Each
@@ -565,12 +566,14 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   Set to `1` for normal vsync and `2` for adaptive vsync. The Metal
   renderer turns the display sync of its layer on for any value but `0`
   and takes a change without `vid_restart`.
+  In the menu it applies at once.
 
 * **r_anisotropic**: Anisotropic filtering. Possible values are
   dependent on the GPU driver, most of them support `1`, `2`, `4`, `8`
   and `16`. Anisotropic filtering gives a huge improvement to texture
   quality by a negligible performance impact. Every renderer takes
   a change without `vid_restart`.
+  In the menu it applies at once.
 
 * **r_msaa_samples**: Full scene anti aliasing samples. The number of
   samples depends on the GPU driver, most drivers support at least `2`,
@@ -578,6 +581,9 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   to the highest number of samples supported. Especially on OpenGL 3.2
   anti aliasing is expensive and can lead to a huge performance hit, so
   try setting it to a lower value if the framerate is too low.
+  Read as the renderer starts: after a change in the menu it restarts
+  by itself when the page is left. The software and the Metal renderer
+  do not use it.
 
 * **r_videos_unfiltered**: If set to `1`, don't use bilinear texture
   filtering on videos (defaults to `0`).
@@ -620,8 +626,14 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   the window in realtime via shaders (on all platforms). The
   OpenGL 1.4 renderer requires a
   `vid_restart` since gamma values are precomputed at renderer start
-  only, and so does the Metal renderer. On MacOS the situation is similar; `vid_restart` is required.
-  This cvar is also set by the brightness slider in the video menu.
+  only, and so does the Metal renderer. The brightness slider in the
+  video menu sets it: with those two renderers the renderer restarts by
+  itself when the page is left, with the others it applies at once.
+
+* **r_mode**: The video mode, by its number in `r_listmodes`; `-1` is
+  `r_customwidth` x `r_customheight`, `-2` the size of the desktop. Read
+  as the renderer starts, so it needs a `vid_restart`.
+  In the video menu it waits for "apply".
 
 * **vid_fullscreen**: Sets the fullscreen mode. When set to `0` (the
   default) the game runs in window mode. When set to `1` the games
@@ -636,6 +648,7 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   falls back to a window, because the requested `r_mode` is invalid
   or the fullscreen window could not be made, it is set to `0`, so
   the next start opens a window too.
+  In the video menu it waits for "apply".
 
 * **vid_highdpiaware**: When set to `1` the client is high DPI aware
   and scales the window (and thus the requested resolution) by the
@@ -712,6 +725,7 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   it. The iOS build has `metal` linked in, uses it whatever this cvar
   says and leaves the cvar as it is. The menu's renderer settings are
   those of the renderer that runs, not of the name in this cvar.
+  In the video menu it waits for "apply".
 
 
 ## Graphics (GL renderers only)
@@ -749,11 +763,15 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
 * **gl1_intensity**: Sets the color intensity. Must be a floating point
   value, at least `1.0` - default is `2.0`. Applied when textures are
   loaded, so it needs a `vid_restart` (the Metal renderer takes it too).
+  After a change in the menu the renderer restarts by itself
+  when the page is left.
 
 * **gl1_minlight**: Sets the minimum light level on screen. Increasing
   this illuminates darker scenes, at the expense of the atmosphere.
   Possible values go from `0` (default, show the full spectrum of light
   & dark) to `255` (equal to `r_fullbright 1`). Requires `vid_restart`.
+  After a change in the menu the renderer restarts by itself
+  when the page is left.
 
 * **gl1_multitexture**: Enables (`1`, default) the blending of color and
   light textures on a single drawing pass; disabling this (`0`) does one
@@ -765,6 +783,7 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   values are `0` (no overbright bits), `1` (more correct lighting for
   liquids), `2` (scale lighting by factor 2), and `4` (scale by factor
   4). Applied in realtime, does not need `vid_restart`.
+  In the menu it applies at once.
 
 * **gl1_particle_size**: The size of a particle point at a window
   height of 480; it is scaled with the height. Defaults to `40`. The
@@ -828,6 +847,7 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   value between 0.0 (completely dark) and 256.0 (very bright).  Good
   values are between `1.0` and `2.0`, default is `1.5`.  Applied in
   realtime via shader, so it does not need a `vid_restart`.
+  In the menu it applies at once.
 
 * **gl3_intensity_2D**: The same for 2D rendering (HUD, menu, console,
   videos)
@@ -843,6 +863,7 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   to OpenGL 1.4 `gl1_overbrightbits`, but allows any floating point
   number. Default is `1.3`. In the OpenGL 3.2 renderer, no lighting
   fixes for water are needed, so `1.0` has no special meaning.
+  In the menu it applies at once.
 
 * **gl3_particle_size**: The size of particles - Default is `40`.
 
@@ -856,6 +877,7 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
 * **gl3_colorlight**: When set to `0`, the lights and lightmaps are
   colorless (greyscale-only), like in the original soft renderer.
   Default is `1`.
+  In the menu it applies at once.
 
 * **gl3_usefbo**: When set to `1` (the default), an OpenGL Framebuffer
   Object is used to implement a warping underwater-effect (like the
@@ -989,6 +1011,7 @@ has) is not drawn.
   layer's colour space comes into it and does not change. While `r_hdr 1`
   is in force, which sets the layer's colour space, the video menu's
   "colour space" item is greyed with "set by HDR".
+  In the menu it applies at once.
 
 * **metal_hud**: Apple's Metal performance HUD on the Metal renderer's
   layer (`CAMetalLayer.developerHUDProperties`). `1` shows it, `0` (the
@@ -1030,8 +1053,10 @@ generation and the denoiser), on the "renderer options..." page of the
 video menu, with the lighting items of each renderer. No item is hidden: one
 that the renderer that runs or the GPU does not have is greyed out, cannot be
 changed, and shows the reason in the status bar when the cursor is on it.
-The items write their cvars with `apply`, which restarts the renderer, and
-show what the renderer kept. A scaler mode that `r_metalfx_modes` lacks is
+The items write their cvars at once, and the renderer takes them at the next
+frame, but for "color intensity" and "min. light level" under OpenGL 1.4 and
+Metal, for which it restarts when the page is left. A scaler mode that
+`r_metalfx_modes` lacks is
 marked `(n/a)` and skipped; the scaler of the ray tracing "tuning..." page
 skips it too.
 
@@ -1187,6 +1212,7 @@ skips it too.
   while the view is scaled down, `0` on a GPU without the temporal scaler.
   Other renderers do not have it. Saved with the configuration; applies
   from the next frame.
+  In the menu it applies at once.
 
 * **r_metalfx_interp**: Frame generation with `MTLFXFrameInterpolator`,
   a development option. Frame generation is not built yet: on every GPU
@@ -1215,10 +1241,12 @@ skips it too.
   (`rt_preset`) and the A/B toggle (`rt_ab`) hold it, so the settings
   optimizer can try a size without writing it; a preset saved before it
   was held loads with the current value kept.
+  In the menu it applies at once.
 
 * **r_presentation**: The Metal renderer's presentation, the look of the
-  whole picture, as one number; the video menu's "presentation" item,
-  whose Apply runs a `vid_restart`. `0` (the default) is *Stock*: the
+  whole picture, as one number; the "presentation" item of the video menu
+  and of the Tuning screen, after which the renderer restarts by itself
+  when the page is left. `0` (the default) is *Stock*: the
   renderer as it is, each `r_rt_*` effect switch doing what it is set to.
   `1` is *Enhanced*: the stock lighting with the ray-traced effects on,
   `r_rt_shadows`, `r_rt_sun`, `r_rt_ao` and `r_rt_water` read as `1`
@@ -1395,6 +1423,7 @@ is.
   renderer runs it (the presentation's or the A/B harness's B side's
   value where one decides it, with that as the reason). Saved
   with the configuration; applies from the next frame.
+  In the menu it applies at once.
 
 * **r_rt_ao_scale**: The share of the 3D view's width and height that
   `r_rt_ao` traces its rays at: `1` traces every pixel, `0.5` (the
@@ -1412,6 +1441,7 @@ is.
   Saved with the configuration; applies from the next frame.
   Can be set from Video options > Ray tracing (TASK194), live. Where the device has no ray tracing it does nothing, and the renderer says so at its start (and again after a `vid_restart`):
   `ref_metal: ray tracing: none on this device: the effect scales do nothing`.
+  In the menu it applies at once.
 
 * **r_rt_ao_seed**: A development setting of the Metal renderer's
   `r_rt_ao`: with `0` (the default) the rays' blue-noise pattern moves on
@@ -1493,6 +1523,7 @@ is.
   on, a `metal_stats: denoiser`
   line names the denoiser that ran, and at `2` the `metalfx` line names
   the `temporal denoised` scaler.
+  In the menu it applies at once.
 
 * **r_rt_direct**: The switch of the Metal renderer's direct light under
   the *Ray traced* presentation (`r_presentation 3`, TASK188), which reads
@@ -2296,6 +2327,7 @@ is.
   finite number as `0`. In the video menu's renderer options as "water
   reflections" (greyed while `r_rt_water` is off). Saved with the
   configuration; applies from the next frame.
+  In the menu it applies at once.
 
 * **r_rt_water_scale**: The share of the 3D view's width and height
   that `r_rt_water` traces its reflections at. `1` (the default) traces
