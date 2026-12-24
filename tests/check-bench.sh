@@ -11,7 +11,9 @@
 #     it waits, with its needs and the holder, and gives up with the
 #     grant's 75; a TERMed waiter runs nothing; lock status lists the
 #     holder and the waiters in grant order with their needs, and lock.log
-#     one granted and one freed row per hold; what lock run asks for (no
+#     one granted and one freed row per hold; every line of lock status is
+#     of a documented kind, in the documented order
+#     (t_lock_status_grammar, TASK320); what lock run asks for (no
 #     --needs is cpu, --quiet adds timing, bad words and BENCH_LOCK_CPU
 #     refused, another count the grant's 78) and a label shown whole;
 #     re-entry through BENCH_LOCK_TOKEN alone (a forged, stale or empty
@@ -3750,6 +3752,61 @@ t_lock_queue_status() {
 	[ "$fails" -eq 0 ]
 }
 
+# t_lock_status_grammar (TASK320): every line that lock status prints is of a
+# kind that the header of bench_lock_status names, and the kinds come in the
+# order it and doc/085_unittests.md give: the older tree's holder, the grants,
+# the waiters, the count, what a KILLed hold left, the last meeting; hand= and
+# unread= lines right after the line of the hold they belong to. Three states
+# on one directory: a hold H and a waiter S after a meeting; the same with an
+# older tree's holder (forged, as in t_lock_bridge_status) in H's place in
+# <state>/lock and with one record of each kind; and both over. The states are
+# written to files and judged once nothing runs any more.
+# grammar <file> <the kinds, in order>
+grammar() {
+	_gk=$(sed -e 's/^\(lock=[a-z]*\).*/\1/' -e t -e 's/=.*//' "${E:?}/$1" | tr '\n' ' ')
+	[ "$_gk" = "$2 " ] || bad "grammar: $1 has the lines $_gk, not $2: $(tr '\n' '|' < "${E:?}/$1")"
+	_gd='[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z' _gw='[A-Za-z0-9._:@+?-]+' _gi='[0-9]+(,[0-9]+)*'
+	_gx=$(grep -Evx \
+		-e "bridge=held label=$_gw pid=$_gw child=$_gw since=$_gw alive=(yes|no|unknown)( holder=not-regular)?( records=[0-9]+ untold=(none|$_gi)( hand=$_gi)?( rm -rf '.+')?)?" \
+		-e "(hand|unread)=[0-9]+ rm -r?f '.+'" -e 'unread=[0-9]+ runs' -e lock=free \
+		-e "lock=(held|waiting) label=.+ pid=[0-9]+ child=[0-9]+ alive=yes since=$_gd needs=[a-z,]+( untold=($_gi|unlisted)( hand=$_gi)?)?" \
+		-e "waiter=[0-9]+ label=.+ pid=[0-9]+ since=$_gd needs=[a-z,]+" -e 'cpu=([0-9]+|[?]) held=[0-9]+' \
+		-e "stale=[A-Za-z0-9-]+ untold=(none|unlisted|$_gi) rm -rf '.+'" -e "bridge-older=$_gd" "${E:?}/$1") || :
+	[ -z "$_gx" ] || bad "grammar: $1 has a line of no known form: $_gx"
+}
+t_lock_status_grammar() {
+	fresh grammar
+	qfix
+	holder H
+	start sh "$R/bench.sh" lock run S -- true > "${E:?}/S.out" 2>&1
+	_w=$BG
+	wait_said 30 "${E:?}/S.out" || bad "grammar: S never waited"
+	echo "2026-01-01T00:00:00Z met an older tree's holder in <state>/lock" > "${E:?}/state/bridge.log"
+	B lock status > "${E:?}/running" || :
+	# (no process group has the ids 999998 and 999999: they are past the
+	# highest pid)
+	_h=$(sed -n 's/^token=//p' "${E:?}/state/lock/holder")
+	mkdir "${E:?}/state/held/dead-1"
+	printf 'pid=7\nstart=-\nwritten=x\ntoken=t\nhand=7\n' > "${E:?}/state/held/$_h/untold.7"
+	: > "${E:?}/state/held/$_h/untold.999999"
+	printf 'pid=999998\nstart=-\nwritten=x\ntoken=t\ngroup=999998\n' > "${E:?}/state/held/dead-1/untold.999998"
+	mv "${E:?}/state/lock/holder" "${E:?}/holder.H"
+	old_hold "$$"
+	printf 'pid=8\nstart=-\nwritten=Thu Jan  1 00:00:00 2026\ntoken=t-9-9-9\nhand=8\n' > "${E:?}/state/lock/untold.8"
+	B lock status > "${E:?}/forged" || :
+	rm -f "${E:?}/state/lock/untold.8"
+	mv -f "${E:?}/holder.H" "${E:?}/state/lock/holder"
+	rm -f "${E:?}/state/held/${_h:?}"/untold.*
+	: > "${E:?}/release"
+	finish grammar "$HOLDER" 0
+	finish grammar "$_w" 0
+	B lock status > "${E:?}/over" || :
+	grammar running "lock=held waiter cpu bridge-older"
+	grammar forged "bridge hand lock=waiting hand unread waiter cpu stale bridge-older"
+	grammar over "lock=free stale bridge-older"
+	[ "$fails" -eq 0 ]
+}
+
 # t_lock_hold_ends (FIX493): a hold of this tree that ends after its holder
 # file in <state>/lock is read and before its token is tested is no older
 # tree's: not waited for as one, logged, passed under, named or shown, by
@@ -5357,13 +5414,18 @@ t_workers_alone() {
 
 # ---- The real tree. ---------------------------------------------------
 # (the two longest first: a worker is not left alone with one at the end)
-all="t_store t_settle t_hygiene t_generic t_cleanup_id t_reap_id t_reap_wait t_decoy_term t_lock_exclusion t_lock_tokens t_lock_needs t_lock_cpu_idle t_lock_cpu_overlap t_lock_stop t_lock_release_signal t_lock_release_fifo t_lock_tostop t_lock_stop_end t_stopped t_end_look t_spawn_stderr t_lock_defer t_bounded t_core_id t_lock_giveup t_lock_queue_status t_lock_bridge t_lock_bridge_zero t_lock_bridge_status t_lock_bridge_log t_lock_bridge_dead_records t_lock_hold_ends t_lock_state_dir t_store_guard t_host t_inputs t_sv_path t_case t_stats t_drift t_compare t_leading_zero t_quiet_case t_gate t_put_refused t_prewarm t_quiet_marker t_freq t_snap_system t_snap_argv t_freq_reason t_drift_quiet t_drift_waits t_gate_poll t_probe_first t_digit_cap t_cant_tell t_workers"
+all="t_store t_settle t_hygiene t_generic t_cleanup_id t_reap_id t_reap_wait t_decoy_term t_lock_exclusion t_lock_tokens t_lock_needs t_lock_cpu_idle t_lock_cpu_overlap t_lock_stop t_lock_release_signal t_lock_release_fifo t_lock_tostop t_lock_stop_end t_stopped t_end_look t_spawn_stderr t_lock_defer t_bounded t_core_id t_lock_giveup t_lock_queue_status t_lock_status_grammar t_lock_bridge t_lock_bridge_zero t_lock_bridge_status t_lock_bridge_log t_lock_bridge_dead_records t_lock_hold_ends t_lock_state_dir t_store_guard t_host t_inputs t_sv_path t_case t_stats t_drift t_compare t_leading_zero t_quiet_case t_gate t_put_refused t_prewarm t_quiet_marker t_freq t_snap_system t_snap_argv t_freq_reason t_drift_quiet t_drift_waits t_gate_poll t_probe_first t_digit_cap t_cant_tell t_workers"
 only=
 if [ "$#" -gt 0 ]; then
 	all=$*
 	only=1
 fi
 if [ -n "$WORKER" ]; then only=; fi
+# every t_ function is in that list (TASK320)
+if [ -z "$only$WORKER" ]; then
+	. tests/lib/cases.sh
+	cases_called tests/check-bench.sh t_ "$all" || exit 1
+fi
 run_case() {
 	(cd "$REAL/../.." && "$1")
 }
@@ -5776,6 +5838,10 @@ mutant giveup-says-older core/lock.sh '	if bench_lock_token_held "$(bench_kv "$B
 mutant bridge-not-logged core/lock.sh "	printf \"%s met an older tree's holder" "	: \"%s met an older tree's holder" t_lock_bridge_status || mfail=1
 mutant status-no-trigger core/lock.sh '	if [ -n "$_ls_o" ]; then' '	if false; then' t_lock_bridge_status || mfail=1
 mutant bridge-logs-own core/lock.sh '		elif bench_lock_old_elder; then' '		elif :; then' t_lock_bridge_status || mfail=1
+# TASK320: bridge-older= printed before the grants, and a line of a kind of
+# its own
+mutant status-older-first bench.sh 'bench_lock_status ;;' "bench_lock_status | awk '/^bridge-older=/ { print; next } { a[++n] = \$0 } END { for (i = 1; i <= n; i++) print a[i] }' ;;" t_lock_status_grammar || mfail=1
+mutant status-unknown-kind core/lock.sh '_ls_cpu="cpu=$_ls_a' '_ls_cpu="units=$_ls_a' t_lock_status_grammar || mfail=1
 # FIX493: the second look at the holder, once its token names no hold,
 # gone; or it compares the whole text.
 mutant hold-one-look core/lock.sh '	[ -z "$BENCH_LOCK_OLDH" ] || [ "$(bench_kv "$(bench_lock_old_holder)" token)" = "$(bench_kv "$BENCH_LOCK_OLDH" token)" ]' '	:' t_lock_hold_ends || mfail=1

@@ -151,6 +151,8 @@ mutants check-metalfx-report.sh scripts/pins/scenarios/models.cfg
 # 3b-2)
 harness check-bench.sh scripts/bench/*
 harness check-bench.sh scripts/lib/grant*
+# the rule that every case is in its list (TASK320)
+harness check-bench.sh tests/lib/cases.sh
 # its mutants change scripts/bench/bench.sh, scripts/bench/core/ and
 # scripts/lib/supervise.sh (a "full" path), each in a copy of all of
 # scripts/bench/, whose adapters and cases they run (t_drift runs
