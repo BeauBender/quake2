@@ -347,6 +347,14 @@ test_walks(void)
 	rm_rtfx_drawn();
 	CALLED("shadows:drawn ao:drawn sun:drawn water:drawn");
 
+	/* FIX519: before any frame, every row but the models' until one says yes */
+	said("");
+	CHECK(rm_rtfx_will(NULL) == 0);
+	CALLED("direct:will shadows:will ao:will sun:will water:will");
+	said("shadows:will water:will");
+	CHECK(rm_rtfx_will(NULL) == 1);
+	CALLED("direct:will shadows:will");
+
 	asks("wanted", rm_rtfx_wanted);
 	asks("active", rm_rtfx_active);
 	asks("show_only", rm_rtfx_show_only);

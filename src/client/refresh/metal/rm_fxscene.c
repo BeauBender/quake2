@@ -40,6 +40,7 @@
 #include "header/rm_rtaoscene.h"
 #include "header/rm_rtfx.h"
 #include "header/rm_rtsunscene.h"
+#include "header/rm_rtscene.h"
 
 /* a metal_stats line every this many scaled views, and on each that resets */
 #define RM_FX_STATS_EVERY 60
@@ -285,40 +286,40 @@ RM_FX_Sizes(const rm_viewport_t *out, int run, rm_fx_size_t *s)
  * map's registration, behind the loading plaque, and not in the map's
  * first view. Making one costs CPU time that grows with its output: about
  * 100 to 140 ms for the temporal scaler at 5120x2880, which was the first
- * view's frame time, and the first frame of a timedemo. Only when the
- * back end holds no scaler (the first map after the renderer starts, or
- * after a mode turned off): a held one survives a map change, so a later
- * map's first view finds it as before, and a predicted mode or size that
- * the views do not run (viewsize below 100, the denoised scaler while an
- * effect is wanted but none is traced) would free it here and be made
- * again there. The mode and the sizes are RM_FX_Begin's, read without
- * RM_FX_Read, so no cvar is written here; the view's own RM_FX_Read still
- * runs. RM_Effect(r_metalfx) reads RM_FX_Denoiser, whose fallback line
- * (r_rt_denoiser asking for a denoiser the device lacks) can print here;
- * it prints at most once while that value is asked (dn_said), so the
- * first view does not print it again. The first view finds the scaler of
+ * view's frame time, and the first frame of a timedemo. Not when the
+ * back end holds one of the kind that view runs: it survives a map
+ * change, and the view judges its size, as before. A held one of another
+ * kind the view would free (FIX519: the maps differ in what an effect
+ * needs), so it is freed here and the view's made: never two at once.
+ * The mode and the sizes are RM_FX_Begin's, read without
+ * RM_FX_Read, so no cvar of the scaler's is written here (the sun's
+ * r_rt_sun_sky may be: RM_Effect(r_metalfx) asks RM_RTSun_SkyOk); the
+ * view's own RM_FX_Read still runs. RM_Effect(r_metalfx) also reads
+ * RM_FX_Denoiser, whose fallback line (r_rt_denoiser asking for a
+ * denoiser the device lacks) can print here; it prints at most once while
+ * that value is asked (dn_said), so the first view does not print it
+ * again. The first view finds the scaler of
  * its mode and sizes and keeps it: its history resets for the map load
  * (RM_FX_Reset), as it did. A view of another mode or size makes its own
  * there, as before. FIX245: r_metalfx and the rectangle are read as that
  * first view will have them (RM_PresFirstView, rm_main.c), so RT-primary's
  * own scaler is the one made, and nothing is made where the view cannot
- * be told from here (docs/runbook/FIX245.md lists the cases).
+ * be told from here (docs/runbook/FIX245.md lists the cases). FIX519:
+ * whether that view traces an effect, so runs the denoised scaler and not
+ * the temporal one, is what each effect's own test says of a view of the
+ * world (rm_rtfx_will) once the map's structures stand; nothing in it
+ * depends on what is in sight (docs/runbook/FIX519.md has the table).
  */
 void
 RM_FX_MapLoaded(void)
 {
+	static const refdef_t view;   /* a view of the world, all that rm_rtfx_will reads of one */
 	rm_viewport_t out;
 	rm_fx_size_t s;
 	float v;
 	int rt, run;
 
 	if (!r_metalfx || (RM_PresentationMode() == RM_PRES_RETRO))
-	{
-		return;
-	}
-
-	/* a scaler held from an earlier map is kept for the views to judge, as before FIX234 */
-	if (rmb_fx_held())
 	{
 		return;
 	}
@@ -330,14 +331,10 @@ RM_FX_MapLoaded(void)
 	}
 
 	rt = RM_FX_EffectOn();
-	run = rm_fx_run(rm_fx_view_mode(v, fx_has, rt), rt, fx_has);
+	run = rm_fx_run(rm_fx_view_mode(v, fx_has, rt), RM_RT_MapLoaded() && rm_rtfx_will(&view), fx_has);
 
-	/*
-	 * off, or the denoised scaler: the view runs that one only when an effect
-	 * is traced (rm_rtfx_active), which each view decides for itself, and the
-	 * temporal one otherwise, so neither is made here to be freed there
-	 */
-	if ((run == RM_FX_OFF) || (run == RM_FX_DENOISED))
+	/* off is the view's to free; a scaler of this kind held from an earlier map is kept for the view to judge */
+	if ((run == RM_FX_OFF) || (run == rmb_fx_held()))
 	{
 		return;
 	}
