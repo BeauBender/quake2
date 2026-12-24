@@ -111,10 +111,11 @@ before.
   in this program, sends or makes run is counted by itself, over the whole
   frame, the change of the directory as 256 KiB, which is four changes at most,
   and the line says `a server's`: then only its text is dropped, and with it the
-  rest of a file of yours that the server itself ran with `exec`. Your config
-  files that run again because the server changed the directory are kept. A
-  server that names a directory in its connect message uses up the same count,
-  and one more than the four ends the connection, with a line that says so.
+  rest of a file of yours that the server itself ran with `exec`, or that a line
+  of yours ran by a server's value (`exec $mode`). Your config files that run
+  again because the server changed the directory are kept. A connect message
+  that changes the directory uses up the same count, and one change more than is
+  left of it ends the connection, with a line that says so.
 
 * **cycleweap <weapons>**: Cycles through the given weapons. Can be used
   to bind several weapons on one key. The list is provided as a list of
