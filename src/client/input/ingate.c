@@ -94,8 +94,11 @@ IN_TouchMenuKey(qboolean on, qboolean down)
 
 	if (layout && asked)
 	{
+		const cbufline_t line = Cbuf_BeginKey();	/* the player's, as a key is */
+
 		asked = false;
 		M_Menu_Main_f();
+		Cbuf_EndKey(line);
 		return;
 	}
 

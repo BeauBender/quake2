@@ -293,7 +293,10 @@ TEST(suspend_twice_draws_each_time)
 	update_once();
 	for (i = 0; i < 2; i++)
 	{
+		/* what a menu page showed before that is not on the screen now (FIX523) */
+		stub_covered = 0;
 		SCR_SetSuspended(true);
+		T_CHECK(stub_covered > 0);
 		update_once();
 		T_EQ_INT(stub_calls.begins, 0);
 		SCR_SetSuspended(false);

@@ -62,6 +62,7 @@ src/client/vid/vid.c@VID_LoadRenderer@FIX432@#ifndef STATIC_MODULES;#ifndef STAT
 src/client/cl_console.c@Con_DrawConsole@FIX432@-@int keep43 = Con_BackKeep43(con_backaspect->value, VID_RunningRenderer()); Con_BackRect(viddef.width, viddef.height, lines, keep43,
 src/client/refresh/metal/rm_main.c@R_SetupGL@TASK375@-@&r_view.vp); ... &r_view.ext); r_view_out = r_view.vp;
 src/client/refresh/metal/rm_main.c@RI_RenderFrame@TASK375@-@RM_MD5_ViewEnd(); if (!(fd->rdflags & RDF_NOWORLDMODEL)) { R_ViewSize(&r_view.vp, &r_view_out); }
+src/client/vid/vid.c@VID_CheckChanges@FIX523@#ifdef STATIC_MODULES;#else;#ifdef __APPLE__;#ifdef STATIC_MODULES@cls.disable_screen = true; M_Covered(); while (!VID_LoadRenderer()) {
 EOF
 
 # the analysis of one row: prints what is wrong and exits 1, or prints the
