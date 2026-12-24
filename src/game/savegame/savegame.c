@@ -315,16 +315,40 @@ FindSpawnfield(const char *key)
    the per-frame visible count is capped, in cl_parse.c). The game
    cannot see server.h, hence GAME_MAX_ENTITIES in local.h. */
 
+/*
+ * A count out of a cvar. The limits come before the conversion: that of a
+ * float outside the range of int, or of not a number, is undefined. What
+ * is over the engine's limit comes out over it, and what is not over zero
+ * as zero, so that InitAllocations writes the cvar back.
+ */
+static int
+CvarCount(float value)
+{
+	if (value > GAME_MAX_ENTITIES)
+	{
+		return GAME_MAX_ENTITIES + 1;
+	}
+
+	return (value > 0) ? (int)value : 0;
+}
+
 static void
 InitAllocations(void)
 {
-	int num_c = maxclients->value;
-	int num_e = maxentities->value;
+	int num_c = CvarCount(maxclients->value);
+	int num_e = CvarCount(maxentities->value);
 
 	if (num_c < 1)
 	{
 		num_c = 1;
 		gi.cvar_forceset("maxclients", "1");
+	}
+
+	/* the world and the clients have to fit into the entities */
+	if (num_c > (GAME_MAX_ENTITIES - 1))
+	{
+		num_c = GAME_MAX_ENTITIES - 1;
+		gi.cvar_forceset("maxclients", va("%d", num_c));
 	}
 
 	if (num_e < (num_c + 1))
