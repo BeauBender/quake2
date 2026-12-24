@@ -64,6 +64,7 @@ cvar_t *vid_fullscreen;
 cvar_t *metal_stats;
 /* TASK203: optimize_state (the client's, read only here) and metal_presented, the frames presented while a run is on */
 static cvar_t *rm_optimize_state, *metal_presented;
+static cvar_t *metal_view_size;    /* TASK375: read only, the sizes of the world view, for the video menu */
 /* TASK203: metal_rt_cost, the probe's cost hints: each effect's GPU ms summed over its timed frames, from the probe's start */
 static cvar_t *metal_rt_cost;
 static double rm_cost_sum[4];
@@ -127,6 +128,7 @@ static unsigned long skip_sprite, skip_beam, skip_null, skip_btrans, skip_ent;
 
 /* the view of the current frame (R_SetupGL) */
 static rm_view_t r_view;
+static rm_viewport_t r_view_out;   /* its rectangle in the frame, which RM_GB_Begin draws smaller (TASK375) */
 rm_inset_t rm_place;
 
 static qboolean rm_opened;
@@ -433,6 +435,7 @@ R_Register(void)
 	/* the settings optimizer (TASK203): its run state, the client's; and the frames presented, written only during a run */
 	rm_optimize_state = ri.Cvar_Get("optimize_state", "0", 0);
 	metal_presented = ri.Cvar_Get("metal_presented", "0", 0);
+	metal_view_size = ri.Cvar_Get("metal_view_size", "", 0);
 	metal_rt_cost = ri.Cvar_Get("metal_rt_cost", "", 0);
 	metal_rate_start = ri.Cvar_Get("metal_rate_start", "1", 0);
 	r_presentation = ri.Cvar_Get("r_presentation", "0", CVAR_ARCHIVE);
@@ -1173,6 +1176,7 @@ R_SetupGL(void)
 			vid.width, vid.height, &rm_place, r_newrefdef.rdflags, th, &r_view.vp);
 	rm_view_ext(r_newrefdef.x, r_newrefdef.y, r_newrefdef.width, r_newrefdef.height,
 			vid.width, vid.height, &rm_place, r_newrefdef.rdflags, &r_view.ext);
+	r_view_out = r_view.vp;
 
 	if (!rm_projection(r_view.proj, r_newrefdef.fov_y, r_newrefdef.width, r_newrefdef.height,
 			gl_znear->value, r_farsee->value != 0, (r_newrefdef.rdflags & RDF_UNDERWATER) != 0,
@@ -1563,6 +1567,24 @@ R_HdrToneMap(const refdef_t *fd)
 	rmb_tonemap_pass((int)vp.x, (int)vp.y, (int)vp.w, (int)vp.h);
 }
 
+/*
+ * TASK375: metal_view_size, the size the world view was drawn at (in) and
+ * the one it is shown at (out), for the video menu, which is drawn over it
+ * in the same frame. What anything else wrote there is written over.
+ */
+static void
+R_ViewSize(const rm_viewport_t *in, const rm_viewport_t *out)
+{
+	char text[64];
+
+	snprintf(text, sizeof(text), "%dx%d %dx%d", (int)in->w, (int)in->h, (int)out->w, (int)out->h);
+
+	if (metal_view_size && strcmp(metal_view_size->string, text))
+	{
+		ri.Cvar_Set("metal_view_size", text);
+	}
+}
+
 static void
 RI_RenderFrame(refdef_t *fd)
 {
@@ -1622,6 +1644,11 @@ RI_RenderFrame(refdef_t *fd)
 	}
 
 	RM_MD5_ViewEnd();
+
+	if (!(fd->rdflags & RDF_NOWORLDMODEL))
+	{
+		R_ViewSize(&r_view.vp, &r_view_out);
+	}
 
 	if (rm_presentation == RM_PRES_RETRO)
 	{
