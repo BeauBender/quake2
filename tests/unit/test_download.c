@@ -38,6 +38,7 @@ static void
 reset_client(void)
 {
 	memset(&cls, 0, sizeof(cls));
+	memset(&cl, 0, sizeof(cl));
 	SZ_Init(&cls.netchan.message, netbuf, sizeof(netbuf));
 
 	cl_nodownload_list = Cvar_Get("cl_nodownload_list", "", 0);
@@ -450,7 +451,8 @@ TEST(download_chunk_size)
 
 	/* Two good chunks, each exactly as long as the rest of its message
 	   (the accepted side of the boundary): the temp file grows, then is
-	   renamed. */
+	   renamed. The -1 ended the download, so its name is given again. */
+	Q_strlcpy(cls.downloadname, "maps/chunk.bsp", sizeof(cls.downloadname));
 	server_sends(3, 50, "abc", 3);
 	CL_ParseDownload();
 	T_CHECK(cls.download != NULL);

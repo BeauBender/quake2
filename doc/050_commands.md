@@ -88,6 +88,18 @@ original clients (Vanilla Quake II) commands are still in place.
   needs a directory that is not there yet and has a `.` in its name is
   refused, and nothing is made.
 
+* **download <filename>**: Asks the server for a file, named from the game
+  directory (`maps/q2dm1.bsp`). One file is downloaded at a time: while
+  another is under way the command is refused with a message, and works
+  again when that one has ended. It is also refused while a new level is
+  on its way from the server. When a new level comes, a download the
+  player started stops, and what came of it stays in `<filename>.tmp`.
+  The same command asks for the file from its start again; a level that
+  needs the file goes on from what is there. If the server never answers a
+  request, the command stays refused until `reconnect`, or until the next
+  level of a server that has the client ask for the level's strings, as
+  this engine's does; after 10 seconds the message names `reconnect`.
+
 * **gamemode <mode>**: Provides a convenient way to switch the game mode
   between `coop`, `dm` and `sp` without having to set three cvars the
   correct way. `?` prints the current mode.

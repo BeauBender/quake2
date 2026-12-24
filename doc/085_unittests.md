@@ -183,6 +183,7 @@ by a signal (its output is printed; a sanitizer report is in it on a bare
 `make ASAN=1 UBSAN=1 test`, and in a log file under
 `tests/check-unit-sanitizers.sh`, which prints it). `t_pin(name, text)` compares against a pin.
 A new `test_*.c` file is picked up by the Makefile automatically.
+`tests/unit/level_server.c` is a server for one client of `tests/unit/test_download_dirs.c`: the real functions of `sv_user.c` and `sv_send.c` and a real netchan over the loopback, with a level and two files of its own (FIX267).
 `tests/unit/test_savegame.c` (FIX450) loads the game module that ships, as the
 engine does, so `make test` builds that first.
 `tests/unit/test_ipfilter.c` includes the game module's `src/game/g_svcmds.c` whole, with a fake `gi` and `filterban`, to test the IP filter.
@@ -208,9 +209,12 @@ which a test calls first to give the cvars a value.
 `cl_main.c`, under other names for the functions that
 `stub_client_full.c` stubs, so the other tests still run against the
 stubs; `stub_client_cmds()` adds the real `condump`, `record` and `stop`
-commands and is called in a forked child. The file also stubs what the
+commands and is called in a forked child, and `stub_clear_state` set to
+`stub_client_clear_state` makes `CL_ClearState` the real one. The file also stubs what the
 two call that nothing else in the suite defines; of these only
-`Draw_StretchPic` may be called, and records its rectangle. A test sets up
+`Draw_StretchPic` may be called, and records its rectangle, and
+`CL_ClearEffects` and `CL_ClearTEnts`, which the real `CL_ClearState` calls
+and which do nothing. A test sets up
 `cls`, `cl` and `net_message` itself and reaches static functions
 through the public ones (`CL_ParseServerMessage`, `CL_ReadPackets`,
 `SCR_UpdateScreen`, `SV_ExecuteUserCommand`). Run `make ASAN=1
