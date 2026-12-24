@@ -647,7 +647,7 @@ EOF
 	# starts as "bench.sh lock command" (FIX425: that records the run's
 	# process group and then becomes the run).
 	grep -qx "sched-parent=sh ${T:?}/scripts/test.sh" "${LOG:?}" &&
-		grep -q '^sched-grandparent=[^ ]*/supervise-[^ ]* --grace [0-9]* --events 9 -- sh [^ ]*/scripts/bench/bench.sh lock command -- env ' "${LOG:?}" ||
+		grep -q '^sched-grandparent=[^ ]*/supervise-[^ ]* --stopped [0-9]* --grace [0-9]* --events 9 -- sh [^ ]*/scripts/bench/bench.sh lock command -- env ' "${LOG:?}" ||
 		bad "nested: the scheduler was not started by the run of test.sh under the lock; $(say)"
 	# Its one other child is the watcher of its lock shell: the leader of a
 	# process group of its own (no check's, not the scheduler's), and gone
