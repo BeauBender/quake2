@@ -83,8 +83,8 @@ The menu was not seen in the running game.
 
 Recorded on 2026-12-23 on the line of waiting lanes that this lands with: a
 build of the commit before (`2c2f4769b`) and one of this change
-(`5f83fd856`), 640x480, `PINS_SEED=1`, threshold 0, the Metal validation
-layer on.
+(`5f83fd856`), two local commits of a rehearsal that are on no branch of the
+server, 640x480, `PINS_SEED=1`, threshold 0, the Metal validation layer on.
 
 - 68 of the 76 scenarios are equal, 23 frames each (`rtprimary-dlights` 89
   frames of `demo2.dm2`): 18 of the 19 `rtprimary-*`, both `retro*`, and 48
