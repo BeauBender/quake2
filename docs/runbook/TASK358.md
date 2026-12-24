@@ -173,7 +173,7 @@ iPhone 17, was stopped after 300 s, before the app was installed. The iPad was n
 for the simulator by that run.
 
 So nothing here has shown the event path of `sdl3.c` running: SDL's finger events, the window's real safe area, the
-on-screen keyboard over a text field. No portrait run is possible before #795.
+on-screen keyboard over a text field. The app opens in portrait since [FIX207](FIX207.md); no tap was run there either.
 
 To do it, on an iPhone 17 and on an iPad Air 11-inch (M3), in landscape:
 

@@ -12,11 +12,13 @@
 # tests/menu/menukey_test.c links the real menu.c with qmenu.c and holds what
 # a press at a place answers there (TASK175): the delete question is yes only
 # on the save it is about, a popup closes, a waiting key binding takes the
-# button, and a press with no place is Enter. With the real touch.c it holds
-# what a finger's tap does (TASK358): the item drawn under it, in landscape and
-# in portrait with safe-area insets; no key bound, no place kept, and nothing
-# from a finger that was down before a frame had shown what it would select,
-# the warnings of videomenu.c's two items that end the game among it.
+# button, and a press with no place is Enter; that an open menu follows a turn
+# of the window (FIX207), with the real touch.c's controls over it; and what a
+# finger's tap does (TASK358), through touch.c too: the item drawn under it, in
+# landscape and in portrait with safe-area insets; no key bound, no place kept,
+# and nothing from a finger that was down before a frame had shown what it
+# would select, the warnings of videomenu.c's two items that end the game
+# among it.
 # tests/menu/optsearch_pres_test.c links the settings optimizer's search with
 # the Metal renderer's own presentation and scaler rules (FIX449): under Ray
 # traced no two candidates of a search render the same, and what decides that

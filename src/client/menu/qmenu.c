@@ -443,6 +443,14 @@ Menu_AdjustCursor(menuframework_s *m, int dir)
 	}
 }
 
+static void
+Menu_Placed(menuframework_s *menu)
+{
+	menu->placed_width = VID_WIDTH;
+	menu->placed_height = VID_HEIGHT;
+	menu->placed_scale = SCR_GetMenuScale();
+}
+
 void
 Menu_Center(menuframework_s *menu)
 {
@@ -453,6 +461,49 @@ Menu_Center(menuframework_s *menu)
 	height += 10;
 
 	menu->y = (VID_HEIGHT / scale - height) / 2;
+	Menu_Placed(menu);
+}
+
+/*
+ * Places the menu by its own layout function
+ */
+void
+Menu_Layout(menuframework_s *menu)
+{
+	menu->layout(menu);
+	Menu_Placed(menu);
+}
+
+/*
+ * Places the menu again if the window or the menu scale is not the one it
+ * was placed for: a device turned or folded, a window resized, r_menuscale
+ * set (FIX207). Only places change, so what the player chose or typed stays.
+ */
+void
+Menu_FollowWindow(menuframework_s *menu)
+{
+	float part;
+	int rest;
+
+	if (!menu->placed_width || ((menu->placed_width == VID_WIDTH) &&
+		(menu->placed_height == VID_HEIGHT) &&
+		(menu->placed_scale == SCR_GetMenuScale())))
+	{
+		return;
+	}
+
+	if (menu->layout)
+	{
+		Menu_Layout(menu);
+		return;
+	}
+
+	/* x was a part of the width (0.30, 0.50 or 0.55: whole twentieths, which
+	   undoes the cut to a pixel), and for some a few pixels beside it */
+	part = roundf(20.0f * menu->x / menu->placed_width) / 20.0f;
+	rest = menu->x - (int)(menu->placed_width * part);
+	menu->x = (int)(VID_WIDTH * part) + rest;
+	Menu_Center(menu);
 }
 
 void

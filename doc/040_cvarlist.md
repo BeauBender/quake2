@@ -522,8 +522,11 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   pixels wide. Set *r_mode* to `-1` to use the custom resolution.
 
 * **iOS, iPadOS and the screen's own size**: On iPhone and iPad the
-  window is always the whole screen, in landscape (either way up), at
-  the screen's own pixels. The 3D view fills the screen: it goes on
+  window is always the whole screen, in portrait or in landscape (either
+  way up) as the device is held, at the screen's own pixels. An iPad held
+  upright but upside down is not followed. With iOS's portrait orientation
+  lock on, iOS keeps the app in portrait. The 3D view
+  fills the screen: it goes on
   under the rounded corners, the sensor housing and the home indicator.
   The HUD, the crosshair, the console, the menus and the touch controls
   lie inside the safe area, clear of them, and the part of the view in
@@ -543,7 +546,7 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   have no effect: the engine sets the first two itself when it starts
   the video, and the video menu shows the mode, fullscreen, display,
   vertical sync and renderer items greyed with their reasons. A change
-  of the safe area, as in a turn between the two landscape positions,
+  of the window's size or of the safe area, as in a turn of the device,
   is followed on the next frame, with no restart of the video.
 
 * **r_farsee**: Normally Quake II renders only up to 4096 units. If set
