@@ -490,8 +490,10 @@ scripts/bench/bench.sh compare null-sleep --before HEAD~1 --after HEAD
   by the terminal or by a stop signal to it (STOP, TSTP, TTIN, TTOU), no
   longer holds the lock: `lock run` says so, stops the command's whole
   group as on a signal (TERM and CONT, then KILL), and exits 74 with the
-  lock freed; one that is continued within the 2 s runs on (FIX239). So
-  run anything that prompts without the lock. A Ctrl-Z at the terminal
+  lock freed; one that is continued within the 2 s runs on (FIX239).
+  Only the command's own process is looked at: a process that it started
+  and that is stopped alone still holds the lock while the command waits
+  for it. So run anything that prompts without the lock. A Ctrl-Z at the terminal
   does not stop the command: it stops `lock run` alone, the command runs
   on under the lock, and `fg` waits for it again. A command run under the
   lock gets `BENCH_LOCK_TOKEN`, so a `bench.sh` it starts runs straight

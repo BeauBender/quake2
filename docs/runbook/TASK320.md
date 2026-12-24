@@ -65,9 +65,11 @@ without its bullet.
 
 ## A case that was red before
 
-`t_lock_release_fifo` failed on the tree this card started from, on every run. Its command makes
-the hold's directory `held/<token>` with a plain `mkdir` (FIX499), and since FIX425 the lock shell's
-command has made that directory for its own record before the command starts. The two changes met
-there. The case now uses `mkdir -p`; what it plants in the directory, and what it wants, are the
-same.
+`t_lock_release_fifo` failed on the tree this card was first written on (ac8ab078e), on every run:
+its command made the hold's directory `held/<token>` with a plain `mkdir`, and since FIX425 the lock
+shell's command has made that directory for its own record before the command starts. FIX499 landed
+in front of this card with `mkdir -p` there, so this change has no edit for it.
+`t_lock_release_signal` had the plain `mkdir` too, so its command planted no record. The review of
+FIX239 found that, and the case uses `mkdir -p` since: the record is planted, and the case passes
+and still refuses its two mutants, `release-signalled` and `exit-signalled`.
 
