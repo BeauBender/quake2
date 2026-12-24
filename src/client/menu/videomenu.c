@@ -76,6 +76,7 @@ static menuslider_s s_minlight_slider;
 static menulist_s s_colorlight_list;
 static menulist_s s_mfx_scaler_list;
 static menulist_s s_mfx_scale_list;
+static menuseparator_s s_size_line;    /* TASK375: the size the 3D view is drawn at */
 static menulist_s s_mfx_interp_list;
 static menulist_s s_denoiser_list;
 static menulist_s s_colorspace_list;   /* TASK121: metal_colorspace */
@@ -833,10 +834,47 @@ NowCheck(void)
 	}
 }
 
+/*
+ * TASK375: the size the 3D view under the page was drawn at and the one it is
+ * shown at, as the running renderer has them, and no rule of its own: ref_metal
+ * writes both as it draws the view (metal_view_size, rm_main.c), the others
+ * draw it at the size it is shown at. The view is drawn first in each frame,
+ * so they are this frame's; whether there is one is V_RenderView's test.
+ * Centred, for the longest one is nearly as wide as the narrowest screen.
+ */
+static void
+SizeLine(void)
+{
+	static char text[64];
+	int w = (cls.state == ca_active && cl.refresh_prepped) ? cl.refdef.width : 0, h = cl.refdef.height, sw = w, sh = h;
+
+	if (w > 0 && VidRules_Renderer(s_built_renderer) == VIDREF_METAL &&
+		sscanf(Cvar_VariableString("metal_view_size"), "%dx%d %dx%d", &w, &h, &sw, &sh) != 4)
+	{
+		w = 0;
+	}
+
+	if (w <= 0)
+	{
+		snprintf(text, sizeof(text), "no 3D view is drawn now");
+	}
+	else if (w == sw && h == sh)
+	{
+		snprintf(text, sizeof(text), "drawn and shown at %dx%d", w, h);
+	}
+	else
+	{
+		snprintf(text, sizeof(text), "drawn at %dx%d, shown at %dx%d", w, h, sw, sh);
+	}
+	s_size_line.generic.name = text;
+	s_size_line.generic.x = 8 + ((int)strlen(text) - 2) * 4 * SCR_GetMenuScale();	/* its last letter */
+}
+
 static void
 PageDraw(menuframework_s *m)
 {
 	NowCheck();
+	SizeLine();
 	Default_MenuDraw(m);
 }
 
@@ -3735,6 +3773,10 @@ VideoMenu_Init(void)
 		s_mfx_scale_list.itemnames = s_scale_na_names;
 		s_mfx_scale_list.curvalue = 0;
 
+		s_size_line.generic.type = MTYPE_SEPARATOR;
+		s_size_line.generic.y = (sy += 10);
+		SizeLine();
+
 		s_mfx_interp_list.generic.type = MTYPE_SPINCONTROL;
 		s_mfx_interp_list.generic.callback = ListChanged;
 		s_mfx_interp_list.generic.localdata[0] = VIDITEM_MFX_INTERP;
@@ -3976,6 +4018,7 @@ VideoMenu_Init(void)
 	Menu_AddItem(&s_ropts_menu, (void *)&s_colorlight_list);
 	Menu_AddItem(&s_ropts_menu, (void *)&s_mfx_scaler_list);
 	Menu_AddItem(&s_ropts_menu, (void *)&s_mfx_scale_list);
+	Menu_AddItem(&s_ropts_menu, (void *)&s_size_line);
 	Menu_AddItem(&s_ropts_menu, (void *)&s_mfx_interp_list);
 	Menu_AddItem(&s_ropts_menu, (void *)&s_denoiser_list);
 	Menu_AddItem(&s_ropts_menu, (void *)&s_rtw_hits_list);
