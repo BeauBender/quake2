@@ -229,6 +229,18 @@ RM_RTW_Wanted(void)
 	return r_rt_water && rm_rt_wanted(RM_Effect(r_rt_water), rtw_device);
 }
 
+/*
+ * FIX519: 1 when Frame traces fd once its scene is built; a pass not
+ * opened yet is taken to open (as RM_RTDir_Will). The map's water is
+ * counted when its structures are built (RM_RT_MapLoaded).
+ */
+int
+RM_RTW_Will(const refdef_t *fd)
+{
+	return r_rt_water && rm_rtw_on(RM_Effect(r_rt_water), rtw_device, rmb_rt_map_water()) && fd &&
+		!(fd->rdflags & RDF_NOWORLDMODEL) && !rtw_refused;
+}
+
 void
 RM_RTW_Frame(const refdef_t *fd, int scene_ready)
 {
@@ -244,10 +256,9 @@ RM_RTW_Frame(const refdef_t *fd, int scene_ready)
 	rtw_active = rtw_viewed = 0;
 	rmb_rtw_set_view(NULL);
 
-	if (r_rt_water && scene_ready && rm_rtw_on(RM_Effect(r_rt_water), rtw_device, rmb_rt_map_water()) && fd &&
-		!(fd->rdflags & RDF_NOWORLDMODEL))
+	if (RM_RTW_Will(fd) && scene_ready)
 	{
-		if (!rtw_opened && !rtw_refused)
+		if (!rtw_opened)
 		{
 			char err[256];
 
