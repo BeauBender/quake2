@@ -37,6 +37,7 @@
 void RM_RTW_Init(const rmb_caps_t *caps);
 void RM_RTW_Shutdown(void);
 int RM_RTW_Wanted(void);
+int RM_RTW_Will(const refdef_t *fd);   /* FIX519: Frame traces fd once its scene is built (Frame's own test) */
 void RM_RTW_Frame(const refdef_t *fd, int scene_ready);
 int RM_RTW_Active(void);
 int RM_RTW_ShowOnly(void);

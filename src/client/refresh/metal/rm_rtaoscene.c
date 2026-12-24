@@ -195,6 +195,14 @@ RM_RTAO_Wanted(void)
 	return r_rt_ao && rm_rt_wanted(RM_Effect(r_rt_ao), ao_device);
 }
 
+/* FIX519: 1 when Frame traces fd once its scene is built; a pass not opened yet is taken to open (as RM_RTDir_Will) */
+int
+RM_RTAO_Will(const refdef_t *fd)
+{
+	return r_rt_ao && rm_rtao_on(RM_Effect(r_rt_ao), ao_device, r_fullbright->value) && fd &&
+		!(fd->rdflags & RDF_NOWORLDMODEL) && !ao_refused;
+}
+
 void
 RM_RTAO_Frame(const refdef_t *fd, int scene_ready)
 {
@@ -209,10 +217,9 @@ RM_RTAO_Frame(const refdef_t *fd, int scene_ready)
 	ao_active = ao_viewed = 0;
 	rmb_rtao_set_view(NULL);
 
-	if (r_rt_ao && rm_rtao_on(RM_Effect(r_rt_ao), ao_device, r_fullbright->value) && scene_ready && fd &&
-		!(fd->rdflags & RDF_NOWORLDMODEL))
+	if (RM_RTAO_Will(fd) && scene_ready)
 	{
-		if (!ao_opened && !ao_refused)
+		if (!ao_opened)
 		{
 			char err[256];
 
