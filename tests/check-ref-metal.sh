@@ -60,9 +60,10 @@
 #     real rm_rtgate.c, rm_rtfx.c and rm_metalfx.c and a recording back end,
 #     under every presentation, r_metalfx, effect and kind of map, with
 #     fourteen mutants; the sizes said for the video menu (TASK375,
-#     RM_FX_Begin's under R_ViewSize), with one; and sixteen wiring pins, a
+#     RM_FX_Begin's under R_ViewSize), with one; and seventeen wiring pins, a
 #     mutant each (the registration's call, the lines the test's first view
-#     models, and the back end's two that keep a scaler and free it),
+#     models, and the back end's three that keep a scaler, free it and say
+#     the one held),
 #     tests/metal/rm_rtwater_test.c, the pure part of the water reflections
 #     (rm_rtwater.c and common/mtl_rtw_math.h, RT6, TASK58),
 #     tests/metal/rm_rtsun_test.c, the pure part of the sun and sky shadow
@@ -2087,7 +2088,7 @@ for wk in rtstaken rtsset aotaken aoset aorule join aocall \
 	rtsdrewlo rtsdrewres rtsjoinset rtsjoined aodrewlo aodrewres sundrew watdrew \
 	rtsdue aodue sundue watdue rtssaid aosaid sunsaid watsaid drawnorder \
 	rtsget aoget sunget watget rtsmask aomask sunmask watmask aojoinset ringopen ringhold \
-	md5drawn md5map fxmapload fxsizes fxbelow fxrts fxao fxsun fxwater fxdir fxscene fxkeep fxfree \
+	md5drawn md5map fxmapload fxsizes fxbelow fxrts fxao fxsun fxwater fxdir fxscene fxkeep fxfree fxheld \
 	fxrtsact fxaoact fxsunact fxwateract fxdiract; do
 	w_fn= w_next= w_from=
 	case $wk in
@@ -2352,7 +2353,8 @@ for wk in rtstaken rtsset aotaken aoset aorule join aocall \
 			w_from=$w_line; w_to='' ;;
 		# FIX519: each effect's frame traces by its _Will, which the load asks (fxrts, fxao, fxsun, fxwater, fxdir), over the
 		# scene that RM_RT_MapLoaded says stands (fxscene); the back end keeps a scaler of the mode, sizes and format
-		# asked for (fxkeep) and frees any other before it makes one (fxfree), so it never holds two
+		# asked for (fxkeep) and frees any other before it makes one (fxfree), so it never holds two, and says the mode
+		# of the one it holds, by which the load decides (fxheld)
 		fxrts) w_f=rm_rtshadowscene.c; w_fn=RM_RTS_Frame; w_line='if (RM_RTS_Will(fd) && scene_ready)'
 			w_next='if (!rts_opened)'; w_from='RM_RTS_Will(fd)'; w_to='RM_RTS_Wanted()' ;;
 		fxao) w_f=rm_rtaoscene.c; w_fn=RM_RTAO_Frame; w_line='if (RM_RTAO_Will(fd) && scene_ready)'
@@ -2371,6 +2373,7 @@ for wk in rtstaken rtsset aotaken aoset aorule join aocall \
 		fxfree) w_f=rmb_metalfx.m; w_fn=rmb_fx_prepare
 			w_line='const int was_refused = rm_fx_refused(&fx_refusal, mode, s);'; w_next='rmb_fx_free();'
 			w_from=$w_line; w_to="$w_line if (was_refused)" ;;
+		fxheld) w_f=rmb_metalfx.m; w_fn=rmb_fx_held; w_line='return fx_mode;'; w_to='return fx_mode != RM_FX_OFF;' ;;
 		# FIX519: and each says it is active wherever its pass is open, right after the block that ends with "}": the
 		# mutant keeps the line and puts a test of the view before it
 		fxrtsact) w_f=rm_rtshadowscene.c; w_fn=RM_RTS_Frame; w_next='rts_active = rts_opened;' ;;
@@ -2505,7 +2508,7 @@ for wk in rm_rtshadowscene.c:RM_RTS_View:rmb_rts rm_rtaoscene.c:RM_RTAO_View:rmb
 	fi
 	rm -f "${tmp:?}/wire/$w_f"
 done
-[ "$wire_pins" -eq 137 ] && [ "$wire_mut" -eq 137 ] || bad "the stage's wiring: $wire_pins of 137 lines pinned, $wire_mut of 137 mutants refused"
+[ "$wire_pins" -eq 138 ] && [ "$wire_mut" -eq 138 ] || bad "the stage's wiring: $wire_pins of 138 lines pinned, $wire_mut of 138 mutants refused"
 seg 10.15 "; shadows', AO's, water's and sun's stage ${rst:-host test}, $rst_mutants mutants refused, $cm_files shader files and $cm_hdrs headers with no copy marker outside the $cm_known_n known and $cm_mut mutants refused, $hp_pins host/shader pins with $hp_mut mutants refused, $ct_pins count pins with $ct_mut mutants refused, $wire_pins wiring pins with $wire_mut mutants refused"
 # FIX362: the Retro pass (TASK201). Its two routes draw the same bytes, so neither a frame nor a build shows an
 # edit of one: the shaders' shared helpers with their calls, and the host's lines that choose the route, make and
