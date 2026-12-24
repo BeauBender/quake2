@@ -45,6 +45,7 @@
 #include "test.h"
 #include "stub_client.h"
 #include "../../src/client/header/client.h"
+#include "../../src/client/input/header/input.h"
 #include "../../src/client/menu/header/vidrules.h"
 /* both headers name a client_state_t, of which this file uses client.h's */
 #define client_state_t sv_client_state_t
@@ -2215,6 +2216,114 @@ TEST(sv_line_belongs_to_the_strictest_owner_in_it)
 	T_REQUIRE(refused != NULL);
 	T_CHECK(strstr(refused, "the value of t455sn counts as one.") != NULL);
 	T_CHECK(strstr(refused, "the value of t455gn") == NULL);
+}
+
+/* A key that the client reads inside a line, as inside a server's precache
+   (FIX457): it queues its binding, or a line as the console and the menus
+   do. The line goes on after it, and t455_who says as whose. */
+static const char *t455_typed; /* the line, or NULL for the binding */
+
+static void
+t455_pressed(int key)
+{
+	if (t455_typed)
+	{
+		Cbuf_AddText(va("%s\n", t455_typed));
+	}
+	else
+	{
+		Key_AddBindingText(key, va("%s\n", keybindings[key]));
+	}
+}
+
+static void
+T_455Load_f(void)
+{
+	stub_key_does = t455_pressed;
+	IN_KeyEvent('x', true, false);
+	stub_key_does = NULL;
+	t455_who = Cbuf_ExecutingServerText();
+}
+
+static void
+t455_key_child(void *arg)
+{
+	static const struct
+	{
+		int wrote;        /* who wrote the binding, or the alias */
+		const char *text; /* how: with the command in it, or NULL for a line at the console */
+		qboolean runs;
+		const char *what;
+	} rows[] = {
+		{ TEXT_PLAYER, "bind x \"%s\"\n", true, "the player's key" },
+		{ TEXT_PLAYER, NULL, true, "a line of the console or a menu" },
+		{ TEXT_GAME, "bind x \"%s\"\n", true, "a key that the running game bound" },
+		{ TEXT_GAME, "alias t455a \"%s\"\n", true, "the running game's alias" },
+		{ TEXT_SERVER, "bind x \"%s\"\n", false, "a key that another server bound" },
+		{ TEXT_SERVER, "alias t455a \"%s\"\n", false, "another server's alias" },
+	};
+	static const char *const lines[] = { "another server's", "a demo's", "the running game's" };
+	int here, i;
+
+	t455_start();
+	Cmd_AddCommand("t455load", T_455Load_f);
+	stub_pins_run = 0;
+
+	for (here = T455_NONE; here <= T455_GAME; here++)
+	{
+		/* save needs a game that runs here, and map starts one */
+		const char *cmd = (here == T455_GAME) ? "save save1" : "map t272ok";
+
+		for (i = 0; i < (int)(sizeof(rows) / sizeof(rows[0])); i++)
+		{
+			/* the player's own key, for an alias, until someone binds it */
+			t455_player("alias t455a t455none\nbind x t455a\n");
+			t455_typed = rows[i].text ? NULL : cmd;
+
+			if (rows[i].text && (rows[i].wrote == TEXT_PLAYER))
+			{
+				t455_player(va(rows[i].text, cmd));
+			}
+			else if (rows[i].text)
+			{
+				t455_state((rows[i].wrote == TEXT_GAME) ? T455_GAME : T455_NONE);
+				t455_sent(va(rows[i].text, cmd));
+				t455_frame();
+			}
+
+			t455_state(here);
+
+			if (here == T455_GAME)
+			{
+				t455_player("map t272ok\n");
+			}
+
+			t455_make_files();
+			t455_who = -1;
+			t455_sent("t455load\n");
+			t455_frame();
+			T_EQ_INT(t455_who, (here == T455_GAME) ? TEXT_GAME : TEXT_SERVER);
+
+			if ((t455_lost() != NULL) != rows[i].runs)
+			{
+				t_fail(__FILE__, __LINE__, "\"%s\" by %s, read during %s line, %s", cmd, rows[i].what,
+					lines[here], rows[i].runs ? "did not run" : "ran");
+			}
+		}
+	}
+
+	printf("t273 end\n");
+}
+
+/* A key that is read while a server's line runs does what its own text may:
+   the player's, and that of the game that runs here, start a level and save
+   a game, and another server's does not. The line keeps its own owner. */
+TEST(sv_key_during_a_servers_line_keeps_its_own_owner)
+{
+	static char out[1 << 16];
+
+	t272_write_map("maps/t272ok.bsp");
+	t273_run(t455_key_child, NULL, out, sizeof(out));
 }
 
 /* One message of the server that the client is connected to: text, the connect

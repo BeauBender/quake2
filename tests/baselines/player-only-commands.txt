@@ -99,22 +99,23 @@ reader src/common/cvar.c Cvar_WriterOwner 1
 # owner the value had when the engine read it.
 write src/client/cl_main.c CL_FixCvarCheats 1 fixed values
 write src/client/cl_parse.c CL_ParseServerData 1 the server's, by Cvar_SetByServer
-write src/client/menu/menu.c M_FieldToCvar 1 carried: the text of a field
-write src/client/menu/menu.c PlayerConfig_MenuClose 1 carried: the skin that was shown; a server's where the model's name is no single word, or the image's holds a $, a ; or a line break
+write src/client/menu/menu.c M_FieldToCvar 1 carried: the text of a field, the player's once they edited it, if it does nothing in a line (Cmd_TextIsPlain, FIX443)
+write src/client/menu/menu.c PlayerConfig_MenuClose 1 carried: the skin that was shown, or the player's once they picked one (FIX443); a server's where the model's name is no single word, or the image's holds a $, a ; or a line break
 write src/client/menu/rtpreset.c RTP_Publish 1 the player's or a default: RTPreset_RowValue leaves a server's out
 write src/client/menu/rtpreset.c RTPreset_Load 1 the preset file's, which holds no server's value
-write src/client/menu/rtpreset.c RTPreset_LoadSet 1 the optimizer's own, or a row of the B side
+write src/client/menu/rtpreset.c RTPreset_LoadSet 1 the player's, "keep": the optimizer's own, or a row of the B side
 write src/client/menu/videomenu.c ApplyChanges 1 the player's choice in a list: a fixed name or a number
-write src/client/menu/videomenu.c ApplyFilter 1 a fixed name
+write src/client/menu/videomenu.c ApplyFilter 1 the player's: a fixed name
 write src/client/menu/videomenu.c AskAnswer 1 the player's: the same choice, which they keep
 write src/client/menu/videomenu.c GfxRefused 2 carried: the settings from before the preset, and vid_preset_saved, which holds none of a server's
 write src/client/menu/videomenu.c GfxSave 1 the player's: a server's values are left out
 write src/client/menu/videomenu.c GfxWrite 1 the player's choice: a number
-write src/client/menu/videomenu.c OptRun 1 a number, with or without "ms"
-write src/client/menu/videomenu.c OptWriteRank 1 fixed words
-write src/client/menu/videomenu.c RTResetDefaults 1 fixed values
+write src/client/menu/videomenu.c OptRun 2 a number, with or without "ms": the player's if they edited it, else carried (FIX443)
+write src/client/menu/videomenu.c OptWriteRank 1 the player's: fixed words
+write src/client/menu/videomenu.c PutBack 1 carried: the number that an item's value took the place of (FIX443)
+write src/client/menu/videomenu.c RTResetDefaults 1 the player's: fixed values
 write src/client/menu/videomenu.c ScreenBack 1 carried: the renderer, the mode and fullscreen from before the try
-write src/client/menu/videomenu.c TuneChanged 1 two numbers
+write src/client/menu/videomenu.c TuneChanged 1 the player's: two numbers, the other one as it was, or the default's where Metal does not take it
 write src/client/menu/videomenu.c VID_MenuHoldScreen 1 carried: the same three, around the write of config.cfg
 write src/client/menu/videomenu.c VID_MenuRestarted 1 the renderer that ran before; one that a server named only over a server's
 write src/client/refresh/metal/rm_fxscene.c RM_FX_Init 1 a number

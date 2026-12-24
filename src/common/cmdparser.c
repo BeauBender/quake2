@@ -455,6 +455,37 @@ Cbuf_ResetSource(void)
 }
 
 /*
+ * What the player does with a key is the player's, whatever line runs
+ * then: the client reads the keyboard inside a server's "precache"
+ * (CL_RegisterSounds), and a key runs in no line of anyone's (FIX457).
+ * The text of a binding that a server wrote is queued as that server's
+ * still (Key_AddBindingText): what the game that runs here bound may start
+ * a level also while another server's line runs, and what another server
+ * bound may not, whoever's line it is (FIX455). Between the two calls no
+ * line runs, so a cvar that a menu only carries along keeps its owner
+ * (Cvar_NoteWriter). The line that runs has its own source back after
+ * Cbuf_EndKey, the very CBUF_* it had. An error in between ends that line
+ * too, and Cbuf_ResetSource has set both.
+ */
+cbufline_t
+Cbuf_BeginKey(void)
+{
+	const cbufline_t line = {cbuf_source, cmd_line_depth};
+
+	cbuf_source = CBUF_PLAYER;
+	cmd_line_depth = 0;
+
+	return line;
+}
+
+void
+Cbuf_EndKey(cbufline_t line)
+{
+	cbuf_source = line.source;
+	cmd_line_depth = line.depth;
+}
+
+/*
  * True while Cmd_ExecuteString runs a line, from the buffer, EXEC_NOW
  * or any other caller (FIX158). A cvar write outside every line is the
  * engine's own: no text wrote the value, so it neither makes the value
@@ -1542,6 +1573,71 @@ Cmd_NameIsWord(const char *name)
 	}
 
 	return !*c && !name[Cmd_NameSpan(name)];
+}
+
+/* True if text does nothing in a line that holds it, and nothing as a line of
+   its own: no '$', no ';', quote or control character, and its first word is
+   the name of no command, alias or cvar, nor one that a server's line may not
+   use and that comes later: a map registers nextserver. A command of
+   Cmd_AddLocalCommand is one, whoever may use it (FIX455). The words end where
+   they end for COM_Parse (FIX443). */
+qboolean
+Cmd_TextIsPlain(const char *text)
+{
+	char word[MAX_TOKEN_CHARS];
+	const cmd_function_t *cmd;
+	const cmdalias_t *a;
+	const cmd_playeronly_t *p;
+	size_t len = 0;
+
+	if (strchr(text, '$') || text[Cmd_NameSpan(text)])
+	{
+		return false;
+	}
+
+	while (*text && *text <= ' ')
+	{
+		text++;
+	}
+
+	while (text[len] > ' ')
+	{
+		len++;
+	}
+
+	if (len >= sizeof(word))
+	{
+		return false;
+	}
+
+	memcpy(word, text, len);
+	word[len] = '\0';
+
+	for (cmd = cmd_functions; cmd; cmd = cmd->next)
+	{
+		if (!Q_strcasecmp(word, cmd->name))
+		{
+			return false;
+		}
+	}
+
+	for (a = cmd_alias; a; a = a->next)
+	{
+		if (!Q_strcasecmp(word, a->name))
+		{
+			return false;
+		}
+	}
+
+	for (p = cmd_playeronly; p; p = p->next)
+	{
+		if (!Q_strcasecmp(word, p->name))
+		{
+			return false;
+		}
+	}
+
+	return !Cvar_Exists(word) && !Cvar_IsPlayerOnly(word);
 }
 
 const char *

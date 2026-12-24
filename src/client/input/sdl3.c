@@ -174,14 +174,14 @@ static cvar_t *joy_confirm;
 static cvar_t *joy_sensitivity;
 static cvar_t *joy_advanced;
 static cvar_t *joy_yawspeed;
-static cvar_t *joy_pitchspeed;
+cvar_t *joy_pitchspeed;
 static cvar_t *joy_extra_yawspeed;
 static cvar_t *joy_extra_pitchspeed;
 static cvar_t *joy_ramp_time;
 static cvar_t *joy_outer_threshold;
 static cvar_t *joy_forwardsensitivity;
 static cvar_t *joy_sidesensitivity;
-void IN_ApplyJoyPreset(void);
+static void IN_WriteJoyPreset(void (*set)(const char *var_name, float value));
 
 // Joystick's analog sticks configuration
 static sticklayout_t joy_active_layout;
@@ -2000,10 +2000,13 @@ IN_Update(void)
 						IN_GYRO_ResetSamples();
 						IN_GYRO_UpdateCalibration(
 							accel_cal + GYRO_DEFAULT_ACCEL, gyro_cal);
-						Cvar_SetValue("gyro_calibration_a", accel_cal);
-						Cvar_SetValue("gyro_calibration_x", gyro_cal[0]);
-						Cvar_SetValue("gyro_calibration_y", gyro_cal[1]);
-						Cvar_SetValue("gyro_calibration_z", gyro_cal[2]);
+						// the player asked for it, whatever line runs when it ends
+						const cbufline_t line = Cbuf_BeginKey();
+						Cvar_SetValueByPlayer("gyro_calibration_a", accel_cal);
+						Cvar_SetValueByPlayer("gyro_calibration_x", gyro_cal[0]);
+						Cvar_SetValueByPlayer("gyro_calibration_y", gyro_cal[1]);
+						Cvar_SetValueByPlayer("gyro_calibration_z", gyro_cal[2]);
+						Cbuf_EndKey(line);
 						Com_Printf("Calibration results:\n A=%f X=%f Y=%f Z=%f\n",
 							gyro_calibration_a->value, gyro_calibration_x->value,
 							gyro_calibration_y->value, gyro_calibration_z->value);
@@ -2020,7 +2023,8 @@ IN_Update(void)
 
 	if (joy_sensitivity->modified)
 	{
-		IN_ApplyJoyPreset();
+		/* a line wrote it, maybe a server's: each speed keeps its owner */
+		IN_WriteJoyPreset(Cvar_SetValue);
 	}
 	// Gamepad labels' type and "confirm & cancel style" change handling
 	if (joy_labels->modified)
@@ -3620,8 +3624,8 @@ static const joy_preset_t joy_presets[] = {
 	[8] = { 720.0f, 720.0f,   0.0f,   0.0f, 0.00f },
 };
 
-void
-IN_ApplyJoyPreset(void)
+static void
+IN_WriteJoyPreset(void (*set)(const char *var_name, float value))
 {
 	static const int final_preset = ARRLEN(joy_presets) - 1;
 	const int i = lroundf(Q_clamp(joy_sensitivity->value, 0, final_preset));
@@ -3629,12 +3633,20 @@ IN_ApplyJoyPreset(void)
 	joy_sensitivity->modified = false;
 	if (first_init) return;
 
-	Cvar_SetValue("joy_yawspeed", joy_presets[i].yawspeed);
-	Cvar_SetValue("joy_pitchspeed",
-				  joy_presets[i].pitchspeed * Q_signf(joy_pitchspeed->value));
-	Cvar_SetValue("joy_extra_yawspeed", joy_presets[i].extra_yawspeed);
-	Cvar_SetValue("joy_extra_pitchspeed", joy_presets[i].extra_pitchspeed);
-	Cvar_SetValue("joy_ramp_time", joy_presets[i].ramp_time);
+	set("joy_yawspeed", joy_presets[i].yawspeed);
+	/* the item shows no sign, so a server's goes, as with "pitch speed" (FIX443) */
+	set("joy_pitchspeed", joy_presets[i].pitchspeed *
+		((set == Cvar_SetValueByPlayer && Cvar_ServerWrote("joy_pitchspeed")) ? 1.0f : Q_signf(joy_pitchspeed->value)));
+	set("joy_extra_yawspeed", joy_presets[i].extra_yawspeed);
+	set("joy_extra_pitchspeed", joy_presets[i].extra_pitchspeed);
+	set("joy_ramp_time", joy_presets[i].ramp_time);
+}
+
+/* the menu's item: the speeds are the player's, and saved, also over a server's (FIX443) */
+void
+IN_ApplyJoyPreset(void)
+{
+	IN_WriteJoyPreset(Cvar_SetValueByPlayer);
 }
 
 #define EQF(a, b) (fabsf((a) - (b)) < 1.0e-6f)

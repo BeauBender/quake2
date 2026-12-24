@@ -290,6 +290,12 @@ compare that with `doc/040_cvarlist.md` and `docs/menus/AUDIT.md`, and
 its `try_*` tests hold the question after "apply". A restart runs the
 engine's own `VID_CheckChanges`, which the Makefile cuts out of `vid.c`,
 over a stand-in for the loading of a renderer.
+`tests/unit/test_menu_saved.c` includes the other menus, `menu.c`
+(FIX443), and stubs the few things it uses from the rest of the client.
+Its tests set `stub_real_menus`, so that the video menu of
+`tests/unit/test_gfx_saved.c` opens its pages in that file's stack too.
+It reads `docs/menus/AUDIT.md`, so a new menu item that writes a cvar
+needs its row there and a key of the test that reaches it.
 `tests/unit/test_vidrules.c` reads the table of the graphics presets in
 `doc/040_cvarlist.md` and compares it with the code's.
 

@@ -136,7 +136,11 @@ M_NameFitsCommand(const char *name)
  * A field that shows a cvar's text and writes it back later: when the menu
  * closes, by whatever line or message, or when it starts a game. The text
  * that a server wrote stays the server's then, and the player's the player's,
- * whoever has written the cvar while the menu was open (FIX454).
+ * whoever has written the cvar while the menu was open (FIX454). A text that
+ * the player edited is theirs (FIX443), but for one that still holds a part
+ * of the server's and would do something in a line: they may not have seen
+ * what it does. Emptied and typed anew, any text but the server's own is
+ * theirs: that one typed again changes nothing, and so no owner.
  */
 static void
 M_FieldFromCvar(menufield_s *f, const char *var_name, int len, int vislen)
@@ -148,7 +152,8 @@ M_FieldFromCvar(menufield_s *f, const char *var_name, int len, int vislen)
 static void
 M_FieldToCvar(const menufield_s *f, const char *var_name)
 {
-	Cvar_SetBack(var_name, f->buffer, f->by_server);
+	Cvar_SetBack(var_name, f->buffer, f->by_server &&
+		!(f->generic.touched && Cmd_TextIsPlain(f->buffer)));
 }
 
 static void
@@ -1695,7 +1700,7 @@ extern qboolean show_gyro;
 static void
 StickLayoutFunc(void *unused)
 {
-	Cvar_SetValue("joy_layout", (int)s_stk_layout_box.curvalue);
+	Cvar_SetValueByPlayer("joy_layout", (int)s_stk_layout_box.curvalue);
 }
 
 static void
@@ -1896,13 +1901,13 @@ CalibrationFinishedCallback(void)
 static void
 GyroModeFunc(void *unused)
 {
-	Cvar_SetValue("gyro_mode", (int)s_gyro_mode_box.curvalue);
+	Cvar_SetValueByPlayer("gyro_mode", (int)s_gyro_mode_box.curvalue);
 }
 
 static void
 GyroSpaceFunc(void *unused)
 {
-	Cvar_SetValue("gyro_space", s_gyro_space_box.curvalue);
+	Cvar_SetValueByPlayer("gyro_space", s_gyro_space_box.curvalue);
 
 	// Force the menu to refresh.
 	M_PopMenu(true);
@@ -1912,13 +1917,13 @@ GyroSpaceFunc(void *unused)
 static void
 GyroLocalRollFunc(void *unused)
 {
-	Cvar_SetValue("gyro_local_roll", s_gyro_local_roll_box.curvalue);
+	Cvar_SetValueByPlayer("gyro_local_roll", s_gyro_local_roll_box.curvalue);
 }
 
 static void
 GyroAccelerationFunc(void *unused)
 {
-	Cvar_SetValue("gyro_acceleration", s_gyro_acceleration_box.curvalue);
+	Cvar_SetValueByPlayer("gyro_acceleration", s_gyro_acceleration_box.curvalue);
 
 	// Force the menu to refresh.
 	M_PopMenu(true);
@@ -1930,10 +1935,16 @@ GyroAcceThreshFunc(void *unused)
 {
 	// Make sure the accel upper threshold is always greater than or equal to
 	// the accel lower threshold.
-	const float min_value = Cvar_VariableValue("gyro_accel_lower_thresh");
-	float value = Cvar_VariableValue("gyro_accel_upper_thresh");
-	value = ClampCvar(min_value, GYRO_MAX_ACCEL_THRESH, value);
-	Cvar_SetValue("gyro_accel_upper_thresh", value);
+	const float min_value = ClampCvar(GYRO_MIN_ACCEL_THRESH, GYRO_MAX_ACCEL_THRESH,
+		Cvar_VariableValue("gyro_accel_lower_thresh"));
+	const float value = Cvar_VariableValue("gyro_accel_upper_thresh");
+
+	// The slider has written the one the player moved. The other goes with it.
+	if (value < min_value || value > GYRO_MAX_ACCEL_THRESH)
+	{
+		Cvar_SetValueByPlayer("gyro_accel_upper_thresh",
+			ClampCvar(min_value, GYRO_MAX_ACCEL_THRESH, value));
+	}
 }
 
 static void
@@ -2197,7 +2208,7 @@ JoyPresetFunc(void *unused)
 static void
 JoyAdvancedFunc(void *unused)
 {
-	Cvar_SetValue("joy_advanced", s_joy_advanced_box.curvalue);
+	Cvar_SetValueByPlayer("joy_advanced", s_joy_advanced_box.curvalue);
 	RefreshJoyMenuFunc(NULL);
 }
 
@@ -2228,21 +2239,33 @@ ConfigGyroFunc(void *unused)
 static void
 TouchControlsFunc(void *unused)
 {
-	Cvar_SetValue("in_touch", s_joy_touch_box.curvalue);
+	Cvar_SetValueByPlayer("in_touch", s_joy_touch_box.curvalue);
 }
 
 static void
 TouchSwapFunc(void *unused)
 {
-	Cvar_SetValue("in_touch_swap", s_joy_touch_swap_box.curvalue);
+	Cvar_SetValueByPlayer("in_touch_swap", s_joy_touch_swap_box.curvalue);
+}
+
+/*
+ * "invert mouse" and "invert pitch" are the sign of a speed. Its size stays the player's own; a server's, which the
+ * item does not show and which may be 0 or no number, gives way to the default's (FIX443). A speed of the player's
+ * that has no sign, 0 say, stays too, and the item says "no" again.
+ */
+static void
+InvertSpeed(menulist_s *l, const cvar_t *speed)
+{
+	const float v = fabsf(Cvar_ServerWrote(speed->name) ? (float)atof(speed->default_string) : speed->value);
+
+	Cvar_SetValueByPlayer(speed->name, l->curvalue ? -v : v);
+	l->curvalue = (speed->value < 0);
 }
 
 static void
 InvertJoyPitchFunc(void *unused)
 {
-	float v = fabsf(Cvar_VariableValue("joy_pitchspeed"));
-
-	Cvar_SetValue("joy_pitchspeed", s_joy_invertpitch_box.curvalue ? -v : v);
+	InvertSpeed(&s_joy_invertpitch_box, joy_pitchspeed);
 }
 
 static void
@@ -2504,7 +2527,7 @@ static menuaction_s s_options_upscale_action;
 static void
 CrosshairFunc(void *unused)
 {
-	Cvar_SetValue("crosshair", (float)s_options_crosshair_box.curvalue);
+	Cvar_SetValueByPlayer("crosshair", (float)s_options_crosshair_box.curvalue);
 }
 
 static void
@@ -2529,9 +2552,9 @@ CrosshairColorFunc(void *unused)
 		idx = 0;
 	}
 
-	Cvar_SetValue("crosshair_color_r", color_values[idx][0]);
-	Cvar_SetValue("crosshair_color_g", color_values[idx][1]);
-	Cvar_SetValue("crosshair_color_b", color_values[idx][2]);
+	Cvar_SetValueByPlayer("crosshair_color_r", color_values[idx][0]);
+	Cvar_SetValueByPlayer("crosshair_color_g", color_values[idx][1]);
+	Cvar_SetValueByPlayer("crosshair_color_b", color_values[idx][2]);
 }
 
 static void
@@ -2549,19 +2572,19 @@ CustomizeJoyFunc(void *unused)
 static void
 AlwaysRunFunc(void *unused)
 {
-	Cvar_SetValue("cl_run", s_options_alwaysrun_box.curvalue);
+	Cvar_SetValueByPlayer("cl_run", s_options_alwaysrun_box.curvalue);
 }
 
 static void
 FreeLookFunc(void *unused)
 {
-	Cvar_SetValue("freelook", s_options_freelook_box.curvalue);
+	Cvar_SetValueByPlayer("freelook", s_options_freelook_box.curvalue);
 }
 
 static void
 ControlsSetMenuItemValues(void)
 {
-	s_options_oggshuffle_box.curvalue = Cvar_VariableValue("ogg_shuffle");
+	s_options_oggshuffle_box.curvalue = ClampCvar(0, 3, Cvar_VariableValue("ogg_shuffle"));
 	s_options_oggenable_box.curvalue = (Cvar_VariableValue("ogg_enable") != 0);
 	s_options_alwaysrun_box.curvalue = (cl_run->value != 0);
 	s_options_invertmouse_box.curvalue = (m_pitch->value < 0);
@@ -2620,27 +2643,25 @@ ControlsResetDefaultsFunc(void *unused)
 static void
 InvertMouseFunc(void *unused)
 {
-	float v = fabsf(m_pitch->value);
-
-	Cvar_SetValue("m_pitch", s_options_invertmouse_box.curvalue ? -v : v);
+	InvertSpeed(&s_options_invertmouse_box, m_pitch);
 }
 
 static void
 LookstrafeFunc(void *unused)
 {
-	Cvar_SetValue("lookstrafe", s_options_lookstrafe_box.curvalue);
+	Cvar_SetValueByPlayer("lookstrafe", s_options_lookstrafe_box.curvalue);
 }
 
 static void
 OGGShuffleFunc(void *unused)
 {
-	Cvar_SetValue("ogg_shuffle", s_options_oggshuffle_box.curvalue);
+	Cvar_SetValueByPlayer("ogg_shuffle", s_options_oggshuffle_box.curvalue);
 }
 
 static void
 EnableOGGMusic(void *unused)
 {
-	Cvar_SetValue("ogg_enable", s_options_oggenable_box.curvalue);
+	Cvar_SetValueByPlayer("ogg_enable", s_options_oggenable_box.curvalue);
 
 	if (s_options_oggenable_box.curvalue)
 	{
@@ -6408,23 +6429,23 @@ DownloadCallback(void *self)
 
 	if (f == &s_allow_download_box)
 	{
-		Cvar_SetValue("allow_download", (float)f->curvalue);
+		Cvar_SetValueByPlayer("allow_download", (float)f->curvalue);
 	}
 	else if (f == &s_allow_download_maps_box)
 	{
-		Cvar_SetValue("allow_download_maps", (float)f->curvalue);
+		Cvar_SetValueByPlayer("allow_download_maps", (float)f->curvalue);
 	}
 	else if (f == &s_allow_download_models_box)
 	{
-		Cvar_SetValue("allow_download_models", (float)f->curvalue);
+		Cvar_SetValueByPlayer("allow_download_models", (float)f->curvalue);
 	}
 	else if (f == &s_allow_download_players_box)
 	{
-		Cvar_SetValue("allow_download_players", (float)f->curvalue);
+		Cvar_SetValueByPlayer("allow_download_players", (float)f->curvalue);
 	}
 	else if (f == &s_allow_download_sounds_box)
 	{
-		Cvar_SetValue("allow_download_sounds", (float)f->curvalue);
+		Cvar_SetValueByPlayer("allow_download_sounds", (float)f->curvalue);
 	}
 }
 
@@ -6672,7 +6693,7 @@ DownloadOptionsFunc(void *self)
 static void
 HandednessCallback(void *unused)
 {
-	Cvar_SetValue("hand", (float)s_player_handedness_box.curvalue);
+	Cvar_SetValueByPlayer("hand", (float)s_player_handedness_box.curvalue);
 }
 
 static void
@@ -6682,7 +6703,7 @@ RateCallback(void *self)
 
 	if (r->curvalue >= 0 && r->curvalue != ARRLEN(rate_tbl))
 	{
-		Cvar_SetValue("rate", rate_tbl[r->curvalue]);
+		Cvar_SetValueByPlayer("rate", rate_tbl[r->curvalue]);
 	}
 }
 
@@ -7370,8 +7391,11 @@ PlayerConfig_MenuClose(menuframework_s *m)
 		   '$', a ';' or a line break: a ';' ends a line too. A blank in
 		   the image's name does not matter: the model's name and the '/'
 		   stand before it, so what follows it is never a line's first
-		   word (FIX454). */
-		Cvar_SetBack("skin", skin, s_player_skin_by_server ||
+		   word (FIX454). A skin that a server set stays the server's
+		   until the player picks one (FIX443). */
+		Cvar_SetBack("skin", skin, (s_player_skin_by_server &&
+				!s_player_model_box.generic.touched &&
+				!s_player_skin_box.generic.touched) ||
 			!Cmd_NameIsWord(mdl) || strpbrk(img, "$;\n\r"));
 	}
 

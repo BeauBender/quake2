@@ -215,6 +215,12 @@ Cvar_IsFloat(const char *s)
 	return true;
 }
 
+qboolean
+Cvar_Exists(const char *var_name)
+{
+	return Cvar_FindVar(Cvar_CheckReplacement(var_name, true)) != NULL;
+}
+
 float
 Cvar_VariableValue(const char *var_name)
 {
@@ -594,26 +600,32 @@ static const char *const cvar_playeronly[] = {
 	"rcon_address",       /* FIX454: where rcon sends it without a connection */
 };
 
-static qboolean
-Cvar_RefusedFromServer(const char *var_name)
+qboolean
+Cvar_IsPlayerOnly(const char *var_name)
 {
 	size_t i;
-
-	if (!Cbuf_ExecutingServerText())
-	{
-		return false;
-	}
 
 	for (i = 0; i < sizeof(cvar_playeronly) / sizeof(cvar_playeronly[0]); i++)
 	{
 		if (!strcmp(var_name, cvar_playeronly[i]))
 		{
-			Com_Printf("%s may not be set by the server.\n", var_name);
 			return true;
 		}
 	}
 
 	return false;
+}
+
+static qboolean
+Cvar_RefusedFromServer(const char *var_name)
+{
+	if (!Cbuf_ExecutingServerText() || !Cvar_IsPlayerOnly(var_name))
+	{
+		return false;
+	}
+
+	Com_Printf("%s may not be set by the server.\n", var_name);
+	return true;
 }
 
 /*
@@ -1248,20 +1260,26 @@ Cvar_FullSet(const char *var_name, const char *value, int flags)
 	return var;
 }
 
+static void
+Cvar_NumberText(char *val, int size, float value)
+{
+	/* only a value that an int holds is cast: "nan" is not one */
+	if (value >= -2147483648.0f && value < 2147483648.0f && value == (int)value)
+	{
+		Com_sprintf(val, size, "%i", (int)value);
+	}
+	else
+	{
+		Com_sprintf(val, size, "%f", value);
+	}
+}
+
 void
 Cvar_SetValue(const char *var_name, float value)
 {
 	char val[32];
 
-	if (value == (int)value)
-	{
-		Com_sprintf(val, sizeof(val), "%i", (int)value);
-	}
-	else
-	{
-		Com_sprintf(val, sizeof(val), "%f", value);
-	}
-
+	Cvar_NumberText(val, sizeof(val), value);
 	Cvar_Set(var_name, val);
 }
 
@@ -1290,7 +1308,11 @@ Cvar_PutBack(const char *var_name, const char *value, qboolean servers)
  * wrote the cvar (Cvar_NoteWriter), and config.cfg would not hold the
  * player's choice. Here the value becomes the player's, also when the
  * server had written the same one. The caller passes a value of its own
- * or the player's, never one a server may have written.
+ * or the player's, never a text a server may have written. A number that
+ * the player's key made out of a server's, a slider one step on, is the
+ * player's where the item shows it. What the item does not show of it, the
+ * speed behind "invert mouse" say, or what is no number, the caller takes
+ * from the default (FIX443).
  * So it does in a line of the player's, a key bound to menu_video say,
  * which leaves the page (TASK368). Inside a server's line it is only
  * Cvar_Set: no key was pressed, and the server owns what its line writes.
@@ -1308,6 +1330,15 @@ Cvar_SetByPlayer(const char *var_name, const char *value)
 	{
 		Cvar_PutBack(var_name, value, false);
 	}
+}
+
+void
+Cvar_SetValueByPlayer(const char *var_name, float value)
+{
+	char val[32];
+
+	Cvar_NumberText(val, sizeof(val), value);
+	Cvar_SetByPlayer(var_name, val);
 }
 
 /*
@@ -1329,7 +1360,8 @@ Cvar_SetByServer(const char *var_name, const char *value)
  * writes back. by_server is what Cvar_ServerWrote said of the cvar when it
  * was read, and alone says whose the value is now, whatever line runs and
  * whoever has written the cvar since (FIX454). As with a line, a write that
- * changes nothing changes no owner.
+ * changes nothing changes no owner. One that changes a value of the game that
+ * runs here makes it another server's, the owner that may do less (FIX455).
  */
 void
 Cvar_SetBack(const char *var_name, const char *value, qboolean by_server)

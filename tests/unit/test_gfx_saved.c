@@ -62,9 +62,22 @@
 #define keynames gs_keynames
 #include "../../src/client/cl_keyboard.c"
 #include "../../src/client/menu/qmenu.c"
-#define M_ForceMenuOff gs_force_off	/* the unit suite's own does nothing */
+/* The pages are on a stack of this file's own, or, while a test of test_menu_saved.c has stub_real_menus set, on the
+   one of menu.c, which that file includes whole (FIX443). */
+#define M_ForceMenuOff gs_force_off
+#define M_GetActiveMenu gs_active
+#define M_PushMenu gs_push
+#define M_ShowMessage gs_show
+qboolean stub_real_menus;
 void gs_force_off(void);
+menuframework_s *gs_active(void);
+void gs_push(menuframework_s *m);
+void gs_show(const char *text);
 #include "../../src/client/menu/videomenu.c"
+#undef M_ForceMenuOff
+#undef M_GetActiveMenu
+#undef M_PushMenu
+#undef M_ShowMessage
 
 extern sizebuf_t cmd_text;     /* src/common/cmdparser.c */
 
@@ -162,8 +175,9 @@ TEST(sdldriver_player_can_set)
 
 /*
  * FIX426: a preset the player applies, or their own settings brought back,
- * over a value a server wrote. What menu.c and vid.c give the video menu is
- * stubbed here: the stack of pages, no text field, every renderer there.
+ * over a value a server wrote. What vid.c gives the video menu is stubbed
+ * here, and so is the stack of pages of menu.c, but for test_menu_saved.c,
+ * which has the whole of that file: no text field, every renderer there.
  */
 static menuframework_s *gs_menu, *gs_under[8];	/* the page on top, and those under it */
 static int gs_depth;
@@ -189,10 +203,15 @@ gs_pop(void)
 
 /* menu.c's: the page on top is closed, one under others is on top again, and any other one is opened */
 void
-M_PushMenu(menuframework_s *m)
+gs_push(menuframework_s *m)
 {
 	int i = 0;
 
+	if (stub_real_menus)
+	{
+		M_PushMenu(m);
+		return;
+	}
 	if (m == gs_menu)
 	{
 		gs_pop();
@@ -216,6 +235,11 @@ M_PushMenu(menuframework_s *m)
 void
 gs_force_off(void)
 {
+	if (stub_real_menus)
+	{
+		M_ForceMenuOff();
+		return;
+	}
 	for (int i = gs_depth; gs_menu && i >= 0; i--)
 	{
 		gs_close((i == gs_depth) ? gs_menu : gs_under[i]);
@@ -224,15 +248,21 @@ gs_force_off(void)
 	gs_depth = 0;
 }
 static char gs_said[256];	/* the last message box */
-void M_ShowMessage(const char *text) { Q_strlcpy(gs_said, text, sizeof(gs_said)); }
-menuframework_s *M_GetActiveMenu(void) { return gs_menu; }
-void M_SetArmed(int *flag, int on) { *flag = on; }
-void M_Keydown(int key) { }
+
+void
+gs_show(const char *text)
+{
+	Q_strlcpy(gs_said, text, sizeof(gs_said));
+	if (stub_real_menus)
+	{
+		M_ShowMessage(text);
+	}
+}
+
+menuframework_s *gs_active(void) { return stub_real_menus ? M_GetActiveMenu() : gs_menu; }
+void M_Keydown(int key) { }   /* cl_keyboard.c's above */
 qboolean joy_altselector_pressed;
 gamepad_labels_t joy_current_lbls;
-void Default_MenuDraw(menuframework_s *m) { }
-const char *Default_MenuKey(menuframework_s *m, int key) { return NULL; }
-void M_Menu_UpscaleTextures_f(void) { }
 void IN_GetClipboardText(char *out, size_t n) { out[0] = '\0'; }
 int IN_SetClipboardText(const char *s) { return 0; }
 qboolean VID_HasRenderer(const char *renderer) { return true; }
@@ -571,12 +601,10 @@ gs_restart(void)
 	gs_check_changes();
 }
 
-/* the frames up to one that starts no renderer */
-static void
-gs_frame(void)
+/* the restarts that the pages asked for, each in a frame of its own; test_menu_saved.c calls it too */
+void
+stub_video_restarts(void)
 {
-	Cbuf_Execute();
-	Optimize_Tick();
 	VID_MenuTick();
 	for (int i = 0; gs_asked && i < 5; i++)
 	{
@@ -587,6 +615,26 @@ gs_frame(void)
 		gs_asked = false;
 		gs_restart();
 	}
+}
+
+/* the renderer that vid_renderer names starts with the cvars as they are, and nothing waits (test_menu_saved.c) */
+void
+stub_video_starts(void)
+{
+	gs_refused = gs_fails = NULL;
+	gs_asked = false;
+	s_try.state = TRY_NONE;
+	s_said_due = false;
+	gs_restart();
+}
+
+/* the frames up to one that starts no renderer */
+static void
+gs_frame(void)
+{
+	Cbuf_Execute();
+	Optimize_Tick();
+	stub_video_restarts();
 }
 
 /* every setting of the pages, and what makes its item live, as a player with none of them changed has them */
@@ -626,7 +674,7 @@ gs_open(const char *renderer)
 	gs_menu = NULL;
 	gs_depth = 0;
 	gs_restart();
-	M_PushMenu(&gs_main);
+	gs_push(&gs_main);
 	M_Menu_Video_f();
 	gs_said[0] = '\0';
 	gs_restarts = 0;
@@ -1377,6 +1425,7 @@ TEST(vidapply_a_server_value_never_becomes_the_players)
 	gs_item("aniso filtering", false);
 	T_CHECK(Menu_SlideItem(gs_menu, 1));
 	gs_line(false, "set r_anisotropic 2\n");
+	VID_MenuTick();	/* the lines of a frame run before the renderer draws it */
 	gs_menu->draw(gs_menu);
 	T_EQ_STR(gs_saved("r_anisotropic"), "2");
 
@@ -1384,6 +1433,8 @@ TEST(vidapply_a_server_value_never_becomes_the_players)
 	gs_server_runs("metal", "r_presentation", "1");
 	gs_line(false, "set r_presentation 3\n");
 	gs_step("presentation", 1);	/* Retro, awaiting review */
+	T_EQ_STR(gs_saved("r_presentation"), "3");
+	gs_step("presentation", 1);	/* and the one after it */
 	T_EQ_STR(gs_saved("r_presentation"), "3");
 	gs_set(false, "r_presentation", "0");
 
@@ -1394,6 +1445,126 @@ TEST(vidapply_a_server_value_never_becomes_the_players)
 	gs_line(false, "set vid_renderer soft\n");
 	gs_frame();
 	T_EQ_STR(gs_saved("vid_renderer"), "soft");
+	gs_teardown();
+}
+
+static void gs_choose(int p);
+
+/* the player moves an item over a server's value (FIX443): theirs at once; not taken, it is the server's again, but for a
+   line of the player's in between, and for the server's own number once they chose it */
+TEST(vidapply_an_item_over_a_servers_value_and_back)
+{
+	static const struct { const char *moves, *line, *runs; float fails; const char *left, *saved; } rows[] = {
+		{ "+", NULL, "4", 4, "2", GS_UNSAVED },
+		{ "++", NULL, "8", 8, "2", GS_UNSAVED },
+		{ "+", "set r_msaa_samples 8\n", "8", 8, "8", "8" },
+		{ "+-", NULL, "2", 0, "2", "2" },	/* no restart */
+		{ "+-+", NULL, "4", 4, "2", "2" },
+		{ "+-|+", NULL, "4", 4, "2", "2" },	/* the page left and opened again */
+	};
+
+	for (size_t i = 0; i < ARRLEN(rows); i++)
+	{
+		gs_server_runs("gl3", "r_msaa_samples", "2");
+		for (const char *m = rows[i].moves; *m; m++)
+		{
+			if (*m == '|')
+			{
+				gs_leave();
+				M_Menu_Video_f();
+				continue;
+			}
+			gs_step("multisampling", (*m == '+') ? 1 : -1);
+			T_EQ_STR(gs_saved("r_msaa_samples"), Cvar_VariableString("r_msaa_samples"));
+		}
+		if (rows[i].line)
+		{
+			gs_line(false, rows[i].line);
+		}
+		T_EQ_STR(Cvar_VariableString("r_msaa_samples"), rows[i].runs);
+		gs_restarts = 0;
+		gs_fails = rows[i].fails ? "gl3" : NULL;
+		gs_fails_at = rows[i].fails;
+		gs_leave();
+		T_EQ_INT(gs_restarts > 0, rows[i].fails > 0);
+		T_EQ_STR(Cvar_VariableString("r_msaa_samples"), rows[i].left);
+		T_EQ_STR(gs_saved("r_msaa_samples"), rows[i].saved);
+	}
+
+	/* moved with the video mode, and no window is made with either: before "apply" is refused with a second restart, the
+	   renderer has written numbers of its own over both. A server's value is the server's again, a player's theirs. */
+	for (int own = 0; own < 2; own++)
+	{
+		gs_server_runs("gl3", "r_msaa_samples", "2");
+		gs_leave();
+		gs_line(false, own ? "set r_mode 10\nset r_msaa_samples 9\nset r_msaa_samples 2\n" : "set r_mode 10\n");
+		gs_restart();
+		M_Menu_Video_f();
+		gs_step("multisampling", 1);
+		gs_step("multisampling", 1);
+		gs_step("video mode", 1);
+		T_EQ_STR(Cvar_VariableString("r_msaa_samples"), "8");
+		gs_no_window = true;
+		gs_refused = "r_msaa_samples";
+		gs_instead = "0";
+		gs_restarts = 0;
+		gs_item("apply", true);
+		gs_frame();
+		T_EQ_INT(gs_restarts, 3);
+		T_EQ_STR(Cvar_VariableString("r_mode"), "10");
+		T_EQ_STR(Cvar_VariableString("r_msaa_samples"), "2");
+		T_EQ_STR(gs_saved("r_msaa_samples"), own ? "2" : GS_UNSAVED);
+	}
+
+	/* at once: the renderer's frame has less, and the page puts back what was there before the first step */
+	gs_server_runs("gl1", "r_anisotropic", "4");
+	for (int twice = 0; twice < 2; twice++)
+	{
+		gs_item("aniso filtering", false);
+		T_CHECK(Menu_SlideItem(gs_menu, 1));
+		T_CHECK(!twice || Menu_SlideItem(gs_menu, 1));
+		T_EQ_STR(gs_saved("r_anisotropic"), twice ? "16" : "8");
+		VID_MenuTick();
+		Cvar_Set("r_anisotropic", "2");
+		gs_menu->draw(gs_menu);
+		T_EQ_STR(Cvar_VariableString("r_anisotropic"), "4");
+		T_EQ_STR(gs_saved("r_anisotropic"), GS_UNSAVED);
+	}
+
+	/* a presentation that does not apply, after one that does: the server's is back, or, once the player chose the server's
+	   number, theirs */
+	for (int chosen = 0; chosen < 2; chosen++)
+	{
+		gs_server_runs("metal", "r_presentation", "0");
+		for (int i = 0; i <= chosen; i++)
+		{
+			gs_step("presentation", i ? -1 : 1);
+			T_EQ_STR(gs_saved("r_presentation"), i ? "0" : "1");
+		}
+		while (s_pres_list.curvalue < 2 && gs_step("presentation", 1))
+		{
+		}
+		T_EQ_INT(s_pres_list.curvalue, 2);
+		T_EQ_STR(Cvar_VariableString("r_presentation"), "0");
+		T_EQ_STR(gs_saved("r_presentation"), chosen ? "0" : GS_UNSAVED);
+	}
+
+	/* the item, then a preset with a third value, and the renderer does not start: the server's, not the item's */
+	gs_server_runs("metal", "r_presentation", "1");
+	Cvar_Get(VIDGFX_SAVED_CVAR, "", CVAR_ARCHIVE);
+	Cvar_Set(VIDGFX_SAVED_CVAR, "");
+	gs_step("presentation", -1);
+	gs_choose(VIDGFX_QUALITY);
+	gs_fails = "metal";
+	gs_fails_with = "r_presentation";
+	gs_fails_at = 3;
+	gs_restarts = 0;
+	gs_leave();
+	T_EQ_INT(gs_restarts, 2);
+	T_EQ_STR(Cvar_VariableString("r_presentation"), "1");
+	T_EQ_STR(gs_saved("r_presentation"), GS_UNSAVED);
+	gs_set(false, "r_presentation", "0");
+	Cvar_Set(VIDGFX_SAVED_CVAR, "");
 	gs_teardown();
 }
 
@@ -2682,7 +2853,7 @@ TEST(gfxleave_a_choice_outlives_a_restart)
 		gs_choose(VIDGFX_BALANCED);
 		if (way)
 		{
-			M_PushMenu(&gs_other);
+			gs_push(&gs_other);
 		}
 		if (way < 3)
 		{

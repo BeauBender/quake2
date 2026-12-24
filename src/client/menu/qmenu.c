@@ -55,10 +55,11 @@ const char *menu_move_sound = "misc/menu2.wav";
 const char *menu_out_sound = "misc/menu3.wav";
 
 // "Wrapper" for Q_clamp to evaluate parameters just once (TODO: delete?)
+// What is no number is the minimum: Q_clamp gives it back, and a slider would never leave it (FIX443)
 float
 ClampCvar(float min, float max, float value)
 {
-	return Q_clamp(value, min, max);
+	return (value != value) ? min : Q_clamp(value, min, max);
 }
 
 /*
@@ -256,8 +257,8 @@ Field_ResetCursor(menuframework_s *m)
 	}
 }
 
-qboolean
-Field_Key(menufield_s *f, int key)
+static qboolean
+Field_Edit(menufield_s *f, int key)
 {
 	char txt[256];
 
@@ -378,6 +379,28 @@ Field_Key(menufield_s *f, int key)
 	return true;
 }
 
+qboolean
+Field_Key(menufield_s *f, int key)
+{
+	char was[sizeof(f->buffer)];
+	qboolean used;
+
+	Q_strlcpy(was, f->buffer, sizeof(was));
+	used = Field_Edit(f, key);
+
+	if (strcmp(was, f->buffer))
+	{
+		f->generic.touched = true;
+
+		if (!*f->buffer)
+		{
+			f->by_server = false; /* what comes next is typed */
+		}
+	}
+
+	return used;
+}
+
 void
 Menu_AddItem(menuframework_s *menu, void *item)
 {
@@ -385,6 +408,7 @@ Menu_AddItem(menuframework_s *menu, void *item)
 	{
 		menu->items[menu->nitems] = item;
 		((menucommon_s *)item)->parent = menu;
+		((menucommon_s *)item)->touched = false;
 		menu->nitems++;
 	}
 }
@@ -967,7 +991,8 @@ Slider_DoSlide(menuslider_s *s, int dir)
 	if (s->abs && value < 0)	// absolute value treatment
 	{
 		value = -value;
-		sign = -1.0f;
+		// the slider shows no sign, so a server's goes; the page's "invert pitch" follows (FIX443)
+		sign = Cvar_ServerWrote(s->cvar) ? 1.0f : -1.0f;
 	}
 
 	dir = (dir <= 0) ? -1 : 1;
@@ -979,7 +1004,8 @@ Slider_DoSlide(menuslider_s *s, int dir)
 	}
 
 	value += dir * step;
-	Cvar_SetValue(s->cvar, ClampCvar(s->minvalue, s->maxvalue, value) * sign);
+	s->by_server = Cvar_ServerWrote(s->cvar) != TEXT_PLAYER;
+	Cvar_SetValueByPlayer(s->cvar, ClampCvar(s->minvalue, s->maxvalue, value) * sign);
 
 	if (s->generic.callback)
 	{
@@ -1097,6 +1123,8 @@ SpinControl_DoSlide(menulist_s *s, int dir)
 
 		s->curvalue += dir;
 	}
+
+	s->generic.touched = true;
 
 	if (s->generic.callback)
 	{
@@ -1328,6 +1356,7 @@ Menu_PointerSpin(menulist_s *l)
 		}
 
 		l->curvalue = next;
+		l->generic.touched = true;
 
 		if (l->generic.callback)
 		{

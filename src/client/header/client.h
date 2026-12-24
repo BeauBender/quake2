@@ -371,6 +371,7 @@ extern	cvar_t	*cl_showmiss;
 extern	cvar_t	*cl_showclamp;
 extern	cvar_t	*lookstrafe;
 extern	cvar_t	*joy_layout;
+extern	cvar_t	*joy_pitchspeed;
 extern	cvar_t	*gyro_mode;
 extern	cvar_t	*m_pitch;
 extern	cvar_t	*m_yaw;

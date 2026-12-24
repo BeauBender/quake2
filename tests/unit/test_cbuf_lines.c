@@ -36,6 +36,7 @@
 #define Key_ReadConsoleHistory kbd_Key_ReadConsoleHistory
 #define Key_WriteConsoleHistory kbd_Key_WriteConsoleHistory
 #define Key_WriteBindings kbd_Key_WriteBindings
+#define M_Keydown kbd_M_Keydown   /* the real one is in test_menu_saved.c */
 
 #include "../../src/client/cl_keyboard.c"
 

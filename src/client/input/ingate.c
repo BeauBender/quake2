@@ -50,13 +50,16 @@ IN_InputOpen(void)
 	return !CL_PinsRun();
 }
 
-/* Key_Event, when input is open; dropped otherwise */
+/* Key_Event, when input is open; dropped otherwise. The key is the player's, whatever line runs (FIX457). */
 void
 IN_KeyEvent(int key, qboolean down, qboolean special)
 {
 	if (IN_InputOpen())
 	{
+		const cbufline_t line = Cbuf_BeginKey();
+
 		Key_Event(key, down, special);
+		Cbuf_EndKey(line);
 	}
 }
 
@@ -82,7 +85,7 @@ IN_TouchMenuKey(qboolean on, qboolean down)
 		}
 
 		any = false;
-		Key_Event(K_ESCAPE, false, true);
+		IN_KeyEvent(K_ESCAPE, false, true);
 		return;
 	}
 
@@ -104,15 +107,18 @@ IN_TouchMenuKey(qboolean on, qboolean down)
 		anykeydown++;
 	}
 
-	Key_Event(K_ESCAPE, true, true);
+	IN_KeyEvent(K_ESCAPE, true, true);
 }
 
-/* Char_Event, when input is open; dropped otherwise */
+/* Char_Event, when input is open; dropped otherwise. The key is the player's, as IN_KeyEvent's is. */
 void
 IN_CharEvent(int key)
 {
 	if (IN_InputOpen())
 	{
+		const cbufline_t line = Cbuf_BeginKey();
+
 		Char_Event(key);
+		Cbuf_EndKey(line);
 	}
 }

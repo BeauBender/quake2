@@ -2387,3 +2387,32 @@ PO_CHILD(cmd_secret_text_put_back_in_a_servers_line)
 	Cvar_WriteVariables(va("%s/t_po_out.cfg", FS_Gamedir()));
 	T_CHECK(strstr(po_file_text("t_po_out.cfg"), "set name \"typed\"") != NULL);
 }
+
+/* a text that begins with a name only the player may use is not plain, also before anything has registered the name:
+   nextserver is a cvar from the first map on (FIX443) */
+TEST(cmd_text_with_a_player_only_name_is_not_plain)
+{
+	cvar_t *kept = cvar_vars;
+
+	cvar_vars = NULL;
+	T_CHECK(!Cvar_Exists("nextserver"));
+	T_CHECK(!Cmd_TextIsPlain("nextserver a"));
+	T_CHECK(!Cmd_TextIsPlain("nextdemo"));
+	T_CHECK(Cmd_TextIsPlain("a nextserver"));
+	cvar_vars = kept;
+
+	T_CHECK(Cmd_TextIsPlain("t_pos_later deny"));
+	Cmd_AddPlayerSubcommand("t_pos_later", "deny", "t_refused\n");
+	T_CHECK(!Cmd_TextIsPlain("t_pos_later deny"));
+	Cmd_AddCommand("t_pos_later", T_Stand_f);
+	Cmd_RemoveCommand("t_pos_later");
+	T_CHECK(Cmd_TextIsPlain("t_pos_later deny"));
+
+	/* nor is one with a command that the game here may use too (FIX455) */
+	T_CHECK(Cmd_TextIsPlain("t_pos_local 1"));
+	Cmd_AddLocalCommand("t_pos_local", T_Stand_f, "t_refused\n");
+	T_CHECK(!Cmd_TextIsPlain("t_pos_local 1"));
+	T_CHECK(!Cmd_TextIsPlain(" T_POS_LOCAL"));
+	T_CHECK(Cmd_TextIsPlain("a t_pos_local"));
+	Cmd_RemoveCommand("t_pos_local");
+}

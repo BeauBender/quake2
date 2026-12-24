@@ -458,6 +458,18 @@ void Cbuf_ResetSource(void);
 /* called by Com_Error before its teardown: the error ends the line, */
 /* and the next line is the player's unless it holds the server's bytes. */
 
+typedef struct
+{
+	byte source;
+	int depth;
+} cbufline_t;
+
+cbufline_t Cbuf_BeginKey(void);
+void Cbuf_EndKey(cbufline_t line);
+
+/* around what a key of the player's does (IN_KeyEvent): it is the */
+/* player's, and outside every line, also while a server's line runs. */
+
 qboolean Cmd_ExecutingLine(void);
 
 /* true while Cmd_ExecuteString runs a line; a cvar write outside */
@@ -570,6 +582,11 @@ size_t Cmd_NameSpan(const char *name);
 /* command: all of it, or up to the first ';', quote or control character */
 /* (FIX435). */
 
+qboolean Cmd_TextIsPlain(const char *text);
+
+/* True for a text that does nothing as, or in, a line of commands: a */
+/* server's text that the player went on from is theirs then (FIX443). */
+
 qboolean Cmd_NameIsWord(const char *name);
 
 /* true if a line reads such a name as one word and expands nothing in it */
@@ -636,6 +653,10 @@ void Cvar_SetByPlayer(const char *var_name, const char *value);
 /* Cvar_Set for a value the player chose in a menu: it is the player's */
 /* from now on, and saved, also where a server wrote the cvar (FIX426) */
 
+void Cvar_SetValueByPlayer(const char *var_name, float value);
+
+/* the same for a number, written as Cvar_SetValue writes it (FIX443) */
+
 void Cvar_SetByServer(const char *var_name, const char *value);
 
 /* Cvar_Set for a value that a server's message gives, outside every */
@@ -656,6 +677,14 @@ cvar_t *Cvar_SetByGame(const char *var_name, const char *value, qboolean force);
 void Cvar_RestoreGame(void);
 
 /* the game directory of the player again, when a connection ends */
+
+qboolean Cvar_Exists(const char *var_name);
+
+/* is there a cvar of that name, as a line would find it */
+
+qboolean Cvar_IsPlayerOnly(const char *var_name);
+
+/* one that no line of a server's may write, registered yet or not */
 
 void Cvar_PutBack(const char *var_name, const char *value, qboolean servers);
 

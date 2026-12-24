@@ -27,13 +27,11 @@ too, the name of the game directory (`game`, `gamedir`) included, and so does
 a text that a mod writes into a cvar, as that of the game that runs here; the
 player's own console, keys, aliases, config files and menus are not refused in
 this way (`import_md5` and `upscale_textures` have further limits, given
-there). Two exceptions. When a server changes the game directory, and when
+there). One exception. When a server changes the game directory, and when
 yours comes back after that, the config files run again: `rcon` and the value
-of `rcon_password` are refused in them then, and the rest runs as yours. And a
-key that the client reads while a server's or a demo's line still runs, as
-during the `precache` that loads a level's sounds, counts as that line's. It
-is refused, and works when it is pressed again. The list of these commands,
-and of those a server may run with what each of them does, is in
+of `rcon_password` are refused in them then, and the rest runs as yours.
+The list of these commands, and of those a server may run with what each of
+them does, is in
 `tests/baselines/player-only-commands.txt` in the source.
 
 
