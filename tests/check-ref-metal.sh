@@ -54,15 +54,15 @@
 #     tests/metal/rm_extents_test.c, the size of a face's light map
 #     (rm_model.c's Mod_CalcSurfaceExtents over files/surfbounds.h, FIX475),
 #     tests/metal/rm_fxmap_test.c, the scaler made at the end of a map's
-#     registration (FIX234, FIX245): the real text of RM_FX_MapLoaded, of
-#     RM_Effect, RM_PresBelow and RM_PresFirstView (rm_main.c) and of what
-#     they call, over the real rm_rtgate.c, rm_rtfx.c and rm_metalfx.c and a
-#     recording back end, under every presentation and r_metalfx, with three
-#     mutants (a held scaler freed, the prediction skipped, a wrong size);
-#     and the sizes said for the video menu (TASK375, RM_FX_Begin's under
-#     R_ViewSize), with one,
-#     and three wiring pins, a mutant each (the registration's call, and the
-#     lines of RM_FX_Begin and RI_RenderFrame the test's first view models),
+#     registration (FIX234, FIX245, FIX519): the real text of
+#     RM_FX_MapLoaded, of RM_Effect, RM_PresBelow and RM_PresFirstView
+#     (rm_main.c), of each effect's _Will and of what they call, over the
+#     real rm_rtgate.c, rm_rtfx.c and rm_metalfx.c and a recording back end,
+#     under every presentation, r_metalfx, effect and kind of map, with
+#     fourteen mutants; the sizes said for the video menu (TASK375,
+#     RM_FX_Begin's under R_ViewSize), with one; and sixteen wiring pins, a
+#     mutant each (the registration's call, the lines the test's first view
+#     models, and the back end's two that keep a scaler and free it),
 #     tests/metal/rm_rtwater_test.c, the pure part of the water reflections
 #     (rm_rtwater.c and common/mtl_rtw_math.h, RT6, TASK58),
 #     tests/metal/rm_rtsun_test.c, the pure part of the sun and sky shadow
@@ -2041,9 +2041,9 @@ fi
 wire_n() { # <file> <line>: how many lines of file are line, leading whitespace dropped
 	sed -E 's/^[[:space:]]+//' "$1" | grep -cxF "$2"
 }
-wire_pair_n() { # <file> <function> <line> <next>: how many times line is followed by next in the function, "{" skipped
+wire_pair_n() { # <file> <function> <line> <next>: how many times line is followed by next in the function, "{" and blank lines skipped
 	ao_fn_lines "$1" "$2" "${tmp:?}/wire-fn"
-	awk -v a="$3" -v b="$4" '$0 == "{" { next } p && ($0 == b) { n++ } { p = ($0 == a) } END { print n + 0 }' "${tmp:?}/wire-fn"
+	awk -v a="$3" -v b="$4" '$0 == "{" || $0 == "" { next } p && ($0 == b) { n++ } { p = ($0 == a) } END { print n + 0 }' "${tmp:?}/wire-fn"
 }
 wire_body_n() { # <file> <function> <line>: 1 when the function's body is that line and no other (FIX362)
 	ao_fn_lines "$1" "$2" "${tmp:?}/wire-fn"
@@ -2087,7 +2087,8 @@ for wk in rtstaken rtsset aotaken aoset aorule join aocall \
 	rtsdrewlo rtsdrewres rtsjoinset rtsjoined aodrewlo aodrewres sundrew watdrew \
 	rtsdue aodue sundue watdue rtssaid aosaid sunsaid watsaid drawnorder \
 	rtsget aoget sunget watget rtsmask aomask sunmask watmask aojoinset ringopen ringhold \
-	md5drawn md5map fxmapload fxsizes fxbelow; do
+	md5drawn md5map fxmapload fxsizes fxbelow fxrts fxao fxsun fxwater fxdir fxscene fxkeep fxfree \
+	fxrtsact fxaoact fxsunact fxwateract fxdiract; do
 	w_fn= w_next= w_from=
 	case $wk in
 		rtstaken) w_f=rm_rtshadowscene.c; w_line='const int stage = rm_rtg_stage_taken(asked, ready, &why);'
@@ -2349,7 +2350,36 @@ for wk in rtstaken rtsset aotaken aoset aorule join aocall \
 		fxbelow) w_f=rm_main.c; w_fn=RI_RenderFrame; w_line='RM_PresBelow(fd);'
 			w_next='RM_MD5_View(fd); /* before the scene and the raster ask what each entity is drawn from (TASK270) */'
 			w_from=$w_line; w_to='' ;;
+		# FIX519: each effect's frame traces by its _Will, which the load asks (fxrts, fxao, fxsun, fxwater, fxdir), over the
+		# scene that RM_RT_MapLoaded says stands (fxscene); the back end keeps a scaler of the mode, sizes and format
+		# asked for (fxkeep) and frees any other before it makes one (fxfree), so it never holds two
+		fxrts) w_f=rm_rtshadowscene.c; w_fn=RM_RTS_Frame; w_line='if (RM_RTS_Will(fd) && scene_ready)'
+			w_next='if (!rts_opened)'; w_from='RM_RTS_Will(fd)'; w_to='RM_RTS_Wanted()' ;;
+		fxao) w_f=rm_rtaoscene.c; w_fn=RM_RTAO_Frame; w_line='if (RM_RTAO_Will(fd) && scene_ready)'
+			w_next='if (!ao_opened)'; w_from='RM_RTAO_Will(fd)'; w_to='RM_RTAO_Wanted()' ;;
+		fxsun) w_f=rm_rtsunscene.c; w_fn=RM_RTSun_Frame; w_line='if (RM_RTSun_Will(fd) && scene_ready)'
+			w_next='if (!sun_opened)'; w_from='RM_RTSun_Will(fd)'; w_to='RM_RTSun_Wanted()' ;;
+		fxwater) w_f=rm_rtwaterscene.c; w_fn=RM_RTW_Frame; w_line='if (RM_RTW_Will(fd) && scene_ready)'
+			w_next='if (!rtw_opened)'; w_from='RM_RTW_Will(fd)'; w_to='RM_RTW_Wanted()' ;;
+		fxdir) w_f=rm_rtdirscene.c; w_fn=RM_RTDir_Frame; w_line='if (RM_RTDir_Will(fd) && scene_ready)'
+			w_next='if (!dir_opened && !dir_refused)'; w_from='RM_RTDir_Will(fd)'; w_to='RM_RTDir_Wanted()' ;;
+		fxscene) w_f=rm_rtscene.c; w_fn=RM_RT_Frame
+			w_line='if (!fd || (fd->rdflags & RDF_NOWORLDMODEL) || !RM_RT_MapLoaded())'; w_next='return;'
+			w_from=' || !RM_RT_MapLoaded()'; w_to='' ;;
+		fxkeep) w_f=rmb_metalfx.m
+			w_line='if ((mode != fx_mode) || !rm_fx_same_size(s, &fx_size) || (f != fx_fmt))'; w_to='if (1)' ;;
+		fxfree) w_f=rmb_metalfx.m; w_fn=rmb_fx_prepare
+			w_line='const int was_refused = rm_fx_refused(&fx_refusal, mode, s);'; w_next='rmb_fx_free();'
+			w_from=$w_line; w_to="$w_line if (was_refused)" ;;
+		# FIX519: and each says it is active wherever its pass is open, right after the block that ends with "}": the
+		# mutant keeps the line and puts a test of the view before it
+		fxrtsact) w_f=rm_rtshadowscene.c; w_fn=RM_RTS_Frame; w_next='rts_active = rts_opened;' ;;
+		fxaoact) w_f=rm_rtaoscene.c; w_fn=RM_RTAO_Frame; w_next='ao_active = ao_opened;' ;;
+		fxsunact) w_f=rm_rtsunscene.c; w_fn=RM_RTSun_Frame; w_next='sun_active = sun_opened;' ;;
+		fxwateract) w_f=rm_rtwaterscene.c; w_fn=RM_RTW_Frame; w_next='rtw_active = rtw_opened;' ;;
+		fxdiract) w_f=rm_rtdirscene.c; w_fn=RM_RTDir_Frame; w_next='dir_active = dir_opened;' ;;
 	esac
+	case $wk in fx*act) w_line='}'; w_from=$w_next; w_to="if (fd->num_dlights)\n$w_next" ;; esac
 	[ -n "$w_from" ] || w_from=$w_line
 	# a pin of a function has its mutant made in that function alone (FIX364)
 	if [ -n "$w_fn" ]; then
@@ -2475,7 +2505,7 @@ for wk in rm_rtshadowscene.c:RM_RTS_View:rmb_rts rm_rtaoscene.c:RM_RTAO_View:rmb
 	fi
 	rm -f "${tmp:?}/wire/$w_f"
 done
-[ "$wire_pins" -eq 124 ] && [ "$wire_mut" -eq 124 ] || bad "the stage's wiring: $wire_pins of 124 lines pinned, $wire_mut of 124 mutants refused"
+[ "$wire_pins" -eq 137 ] && [ "$wire_mut" -eq 137 ] || bad "the stage's wiring: $wire_pins of 137 lines pinned, $wire_mut of 137 mutants refused"
 seg 10.15 "; shadows', AO's, water's and sun's stage ${rst:-host test}, $rst_mutants mutants refused, $cm_files shader files and $cm_hdrs headers with no copy marker outside the $cm_known_n known and $cm_mut mutants refused, $hp_pins host/shader pins with $hp_mut mutants refused, $ct_pins count pins with $ct_mut mutants refused, $wire_pins wiring pins with $wire_mut mutants refused"
 # FIX362: the Retro pass (TASK201). Its two routes draw the same bytes, so neither a frame nor a build shows an
 # edit of one: the shaders' shared helpers with their calls, and the host's lines that choose the route, make and
@@ -4213,11 +4243,12 @@ seg 11 ", effect table ${rtfx:-host test}"
 # entries swapped; the water's frame entry NULL; the post walk emptied; the resolve walk going on past
 # the first yes (the AO's resolve called after the shadows' drew); the wanted walk going on past the first yes
 # FIX362: the walk of the stage lines emptied, and the water's left out of it
+# FIX519: the direct light left out of the walk that asks whether a frame will trace a view
 fxh_mutants=0
 if [ -n "$rtfx" ]; then
 	mkdir "${tmp:?}/fxm"
 	if [ "$mskip" != 1 ]; then
-	for fxm in order tablesw gatesw surf forward aoswap wframe postempty resolvego wantedgo drawnempty wdrawn; do
+	for fxm in order tablesw gatesw surf forward aoswap wframe dirwill postempty resolvego wantedgo drawnempty wdrawn; do
 		cp "$rm_dir/rm_rtfx.c" "$rm_dir/rm_rtgate.c" "${tmp:?}/fxm/"
 		case $fxm in
 			order) sed 's/RM_RTFX_DIRECT, RM_RTFX_MODELS, RM_RTFX_SHADOWS, RM_RTFX_AO, RM_RTFX_SUN, RM_RTFX_WATER/RM_RTFX_DIRECT, RM_RTFX_MODELS, RM_RTFX_SHADOWS, RM_RTFX_SUN, RM_RTFX_AO, RM_RTFX_WATER/' \
@@ -4231,6 +4262,7 @@ if [ -n "$rtfx" ]; then
 			aoswap) sed 's/FX(rmb_rtao_fx_trace), FX(rmb_rtao_fx_resolve), FX(rmb_rtao_fx_show), NULL,/FX(rmb_rtao_fx_trace), FX(rmb_rtao_fx_resolve), NULL, FX(rmb_rtao_fx_show),/' \
 				"$rm_dir/rm_rtfx.c" > "${tmp:?}/fxm/rm_rtfx.c" ;;
 			wframe) sed 's/FX(RM_RTW_Frame)/NULL/' "$rm_dir/rm_rtfx.c" > "${tmp:?}/fxm/rm_rtfx.c" ;;
+			dirwill) sed 's/FX(RM_RTDir_Will)/NULL/' "$rm_dir/rm_rtfx.c" > "${tmp:?}/fxm/rm_rtfx.c" ;;
 			postempty) awk '/^rm_rtfx_post\(/ { f = 1 } { print } f && /^\tint k;$/ { print "\n\treturn;"; f = 0 }' \
 				"$rm_dir/rm_rtfx.c" > "${tmp:?}/fxm/rm_rtfx.c" ;;
 			drawnempty) awk '/^rm_rtfx_drawn\(/ { f = 1 } { print } f && /^\tint k;$/ { print "\n\treturn;"; f = 0 }' \
@@ -5216,25 +5248,30 @@ else
 	[ "$mskip" = 1 ] || [ "$rttab_mut" = 3 ] || bad "tests/metal/rm_rttab_test.c refuses $rttab_mut of its 3 mutants"
 fi
 seg 5.65 "; temporal through A/B ${rttab:-host test}, $rttab_mut mutants refused"
-# FIX234, FIX245: the scaler made at the end of a map's registration (RM_FX_MapLoaded, rm_fxscene.c): only when
-# the back end holds none, and then the one the map's first world view asks for, under every presentation.
-# tests/metal/rm_fxmap_test.c runs the real text of RM_FX_EffectOn, RM_FX_Sizes and RM_FX_MapLoaded
-# (rm_fxscene.c), RM_Effect, RM_PresBelow and RM_PresFirstView (rm_main.c) and rm_view_ext, rm_view_rect,
-# rm_hdr_mode and rm_hdr_active (rm_pure.c), copied into its fxmap_body.c by rttab_fn, over the real rm_rtgate.c,
-# rm_rtfx.c (the host's stubs) and rm_metalfx.c and a recording back end. Mutants, each of which must build and
-# fail its own case: the early return for a held scaler dropped (test_held); the prediction's RM_PresBelow
-# skipped, and the predicted refdef at half the height (both in a row of test_first_view's table). TASK375: with
-# them RM_FX_Begin and R_ViewSize (rm_main.c), the sizes said for the video menu; mutant: the width drawn is the
-# one shown (sized_view).
-fxmap_tree() { # <dir> <rm_fxscene.c> <rm_main.c>: fxmap_body.c in <dir> from rm_pure.c and the two files given
+# FIX234, FIX245, FIX519: the scaler made at the end of a map's registration (RM_FX_MapLoaded, rm_fxscene.c): the one
+# the map's first world view asks for, under every presentation, with every effect, on a map with and without what an
+# effect needs, unless the back end holds one of that kind. tests/metal/rm_fxmap_test.c runs the real text of the
+# functions of fxmap_fns, copied into its fxmap_body.c by rttab_fn, over the real rm_rtgate.c, rm_rtfx.c (the host's
+# stubs) and rm_metalfx.c and a recording back end. TASK375: with them RM_FX_Begin and R_ViewSize (rm_main.c), the
+# sizes said for the video menu.
+fxmap_fns="rm_pure.c:rm_hdr_mode rm_pure.c:rm_hdr_active rm_pure.c:rm_view_ext rm_pure.c:rm_view_rect
+	rm_rt.c:rm_rt_wanted rm_rtshadow.c:rm_rts_on rm_rtao.c:rm_rtao_on rm_rtsun.c:rm_rtsun_on rm_rtsun.c:rm_rtsun_wanted
+	rm_rtwater.c:rm_rtw_on rm_main.c:RM_Effect rm_main.c:RM_PresBelow rm_main.c:RM_PresFirstView rm_main.c:R_ViewSize
+	rm_rtshadowscene.c:RM_RTS_Wanted rm_rtshadowscene.c:RM_RTS_Will rm_rtaoscene.c:RM_RTAO_Wanted
+	rm_rtaoscene.c:RM_RTAO_Will rm_rtsunscene.c:RM_RTSun_Wanted rm_rtsunscene.c:RM_RTSun_Will
+	rm_rtwaterscene.c:RM_RTW_Wanted rm_rtwaterscene.c:RM_RTW_Will rm_rtdirscene.c:RM_RTDir_Wanted
+	rm_rtdirscene.c:RM_RTDir_Will rm_rtscene.c:RM_RT_Wanted rm_rtscene.c:RM_RT_MapLoaded
+	rm_fxscene.c:RM_FX_EffectOn rm_fxscene.c:RM_FX_Sizes rm_fxscene.c:RM_FX_MapLoaded rm_fxscene.c:RM_FX_Begin"
+fxmap_tree() { # <dir> [<file>]: fxmap_body.c in <dir> from the renderer's files, <file> in the place of the one of its name
 	rm -rf "${1:?}"
 	mkdir -p "$1"
-	{
-		for fxmap_f in rm_hdr_mode rm_hdr_active rm_view_ext rm_view_rect; do rttab_fn "$rm_dir/rm_pure.c" "$fxmap_f"; done
-		for fxmap_f in RM_Effect RM_PresBelow RM_PresFirstView R_ViewSize; do rttab_fn "$3" "$fxmap_f"; done
-		for fxmap_f in RM_FX_EffectOn RM_FX_Sizes RM_FX_MapLoaded RM_FX_Begin; do rttab_fn "$2" "$fxmap_f"; done
-	} > "$1/fxmap_body.c"
-	[ "$(grep -c -E '^(rm_hdr_mode|rm_hdr_active|rm_view_ext|rm_view_rect|RM_Effect|RM_PresBelow|RM_PresFirstView|R_ViewSize|RM_FX_EffectOn|RM_FX_Sizes|RM_FX_MapLoaded|RM_FX_Begin)\(' "$1/fxmap_body.c")" = 12 ]
+	for fxmap_f in $fxmap_fns; do
+		fxmap_src=$rm_dir/${fxmap_f%%:*}
+		[ "${2##*/}" != "${fxmap_f%%:*}" ] || fxmap_src=$2
+		rttab_fn "$fxmap_src" "${fxmap_f#*:}" > "$1/fn"
+		[ -s "$1/fn" ] || { echo "no ${fxmap_f#*:} in ${fxmap_f%%:*}"; return 1; }
+		cat "$1/fn" >> "$1/fxmap_body.c"
+	done
 }
 fxmap_build() { # <dir>: 0 when the test builds over the dir's fxmap_body.c
 	# shellcheck disable=SC2086 # flags and fxhost are word lists
@@ -5245,44 +5282,58 @@ fxmap_run() { # <dir>: 0 when the test builds and passes
 	fxmap_build "$1" && UBSAN_OPTIONS=print_stacktrace=1 "$1/t" > "${tmp:?}/out" 2>&1
 }
 fxmap="" fxmap_mut=0
-if ! fxmap_tree "${tmp:?}/fxmap" "$rm_dir/rm_fxscene.c" "$rm_dir/rm_main.c"; then
-	bad "a function tests/metal/rm_fxmap_test.c runs was not found in rm_fxscene.c, rm_main.c or rm_pure.c"
+if ! fxmap_tree "${tmp:?}/fxmap"; then
+	bad "a function tests/metal/rm_fxmap_test.c runs was not found"
 elif ! fxmap_run "${tmp:?}/fxmap"; then
-	cat "${tmp:?}/cc.out" "${tmp:?}/out"
+	cat "${tmp:?}/cc.out"
+	head -n 40 "${tmp:?}/out"
+	tail -n 1 "${tmp:?}/out"
 	bad "tests/metal/rm_fxmap_test.c fails on the real files"
 else
 	fxmap=$(tail -n 1 "${tmp:?}/out" | sed 's/^rm_fxmap_test: //')
 	case $fxmap in *", 0 failed") ;; *) bad "tests/metal/rm_fxmap_test.c printed no result line"; fxmap="";; esac
 	if [ "$mskip" != 1 ]; then
-	for m in held nobelow halfsize viewsize; do
-		cp "$rm_dir/rm_fxscene.c" "${tmp:?}/fxmap-scene.c"
-		cp "$rm_dir/rm_main.c" "${tmp:?}/fxmap-main.c"
-		case $m in
-			held) sed '/^RM_FX_MapLoaded(/,/^}/s/if (rmb_fx_held())/if (0)/' "$rm_dir/rm_fxscene.c" > "${tmp:?}/fxmap-scene.c"
-				want=test_held ;;
-			nobelow) sed '/^RM_PresFirstView(/,/^}/s/^	RM_PresBelow(&fd);$//' "$rm_dir/rm_main.c" > "${tmp:?}/fxmap-main.c"
-				want=row ;;
-			halfsize) sed '/^RM_PresFirstView(/,/^}/s|^	fd.height = vid.height;$|	fd.height = vid.height / 2;|' "$rm_dir/rm_main.c" > "${tmp:?}/fxmap-main.c"
-				want=row ;;
-			viewsize) sed '/^R_ViewSize(/,/^}/s/(int)in->w, /(int)out->w, /' "$rm_dir/rm_main.c" > "${tmp:?}/fxmap-main.c"
-				want=sized_view ;;
-		esac
-		if cmp -s "$rm_dir/rm_fxscene.c" "${tmp:?}/fxmap-scene.c" && cmp -s "$rm_dir/rm_main.c" "${tmp:?}/fxmap-main.c"; then
+	mkdir -p "${tmp:?}/fxmaps"
+	# Mutants, a line each: name~file~function~from~to~what its FAIL line holds. FIX234's early return for a held scaler
+	# dropped; FIX245's prediction without RM_PresBelow, and at half the height; FIX519's: an effect wanted taken as
+	# traced, the map's structures not asked, a held scaler of any kind kept, and in each effect's _Will what the map or
+	# a cvar must give left out and a pass that failed to open taken to trace. TASK375's: the width drawn is the one shown
+	while IFS='~' read -r m m_f m_fn m_from m_to want; do
+		if [ "$(fn_sub "$rm_dir/$m_f" "$m_fn" "$m_from" "$m_to" "${tmp:?}/fxmaps/$m_f")" != 1 ]; then
+			bad "the map-load scaler mutant ($m)'s target is not there once: $m_from"
+		elif cmp -s "$rm_dir/$m_f" "${tmp:?}/fxmaps/$m_f"; then
 			bad "the map-load scaler mutant ($m) changed nothing"
-		elif ! fxmap_tree "${tmp:?}/fxmapm" "${tmp:?}/fxmap-scene.c" "${tmp:?}/fxmap-main.c" || ! fxmap_build "${tmp:?}/fxmapm"; then
+		elif ! fxmap_tree "${tmp:?}/fxmapm" "${tmp:?}/fxmaps/$m_f" || ! fxmap_build "${tmp:?}/fxmapm"; then
 			cat "${tmp:?}/cc.out"
 			bad "the map-load scaler mutant ($m) does not build, so it tests nothing"
 		elif fxmap_run "${tmp:?}/fxmapm"; then
 			bad "tests/metal/rm_fxmap_test.c passes the map-load scaler mutant ($m)"
-		elif ! grep -q "^FAIL .* $want: " "${tmp:?}/out"; then
-			cat "${tmp:?}/out"
+		elif ! grep -q "^FAIL .*$want" "${tmp:?}/out"; then
+			head -n 40 "${tmp:?}/out"
 			bad "tests/metal/rm_fxmap_test.c refuses the map-load scaler mutant ($m), but not in $want"
 		else
 			fxmap_mut=$((fxmap_mut + 1))
+			[ -n "${RM_CHECK_VERBOSE:-}" ] && printf '  map-load scaler mutant %s: %s\n' "$m" "$(grep -m1 "^FAIL .*$want" "${tmp:?}/out")"
 		fi
-	done
+	done <<-'EOM'
+		held~rm_fxscene.c~RM_FX_MapLoaded~(run == rmb_fx_held())~0~ test_held: prepares == 0
+		heldany~rm_fxscene.c~RM_FX_MapLoaded~(run == rmb_fx_held())~rmb_fx_held()~(map change 3 to no-water)
+		nobelow~rm_main.c~RM_PresFirstView~RM_PresBelow(&fd);~~ row: .*(pres 3
+		halfsize~rm_main.c~RM_PresFirstView~fd.height = vid.height;~fd.height = vid.height / 2;~ row: .*(pres
+		wanted~rm_fxscene.c~RM_FX_MapLoaded~rm_rtfx_will(&view)~(rt || rm_rtfx_will(&view))~effects 8 map bare
+		scene~rm_fxscene.c~RM_FX_MapLoaded~RM_RT_MapLoaded() && ~~effects 1 map refused
+		dynamic~rm_rtshadowscene.c~RM_RTS_Will~gl1_dynamic->value~gl1_dynamic->value + 1~(gl1_dynamic)
+		aobright~rm_rtaoscene.c~RM_RTAO_Will~r_fullbright->value~0~(r_fullbright ao)
+		sky~rm_rtsunscene.c~RM_RTSun_Will~RM_RTSun_SkyOk()~(RM_RTSun_SkyOk() || 1)~effects 12 map bare
+		water~rm_rtwaterscene.c~RM_RTW_Will~rmb_rt_map_water()~rmb_rt_map_water() + 1~effects 8 map no-water
+		norts~rm_rtshadowscene.c~RM_RTS_Will~ && !rts_refused~~(refused shadows)
+		noao~rm_rtaoscene.c~RM_RTAO_Will~ && !ao_refused~~(refused ao)
+		nosun~rm_rtsunscene.c~RM_RTSun_Will~ && !sun_refused~~(refused sun)
+		nowater~rm_rtwaterscene.c~RM_RTW_Will~ && !rtw_refused~~(refused water)
+		viewsize~rm_main.c~R_ViewSize~(int)in->w, ~(int)out->w, ~ sized_view: !strcmp(size_text, want)
+	EOM
 	fi
-	[ "$mskip" = 1 ] || [ "$fxmap_mut" = 4 ] || bad "tests/metal/rm_fxmap_test.c refuses $fxmap_mut of its 4 mutants"
+	[ "$mskip" = 1 ] || [ "$fxmap_mut" = 15 ] || bad "tests/metal/rm_fxmap_test.c refuses $fxmap_mut of its 15 mutants"
 fi
 seg 5.66 "; map-load scaler ${fxmap:-host test}, $fxmap_mut mutants refused"
 

@@ -34,8 +34,12 @@ void RM_RT_Init(const rmb_caps_t *caps);
 /* RI_Shutdown, before the models and the device go: releases every ray-tracing object */
 void RM_RT_Shutdown(void);
 
-/* RI_EndRegistration (map load): builds the world's and the inline models' structures */
-void RM_RT_MapLoaded(void);
+/*
+ * RI_EndRegistration (map load): builds the world's and the inline models'
+ * structures; RM_RT_Frame too, for a setting turned on later. 1 when they
+ * stand, so a view of the world has a scene (FIX519).
+ */
+int RM_RT_MapLoaded(void);
 
 /* Mod_Free: releases what was built from the model (the map's structures for the world) */
 void RM_RT_ModelFree(const model_t *mod);
@@ -89,6 +93,7 @@ void RM_RT_UpFrame(int effect, unsigned long frame, unsigned div, unsigned long 
 void RM_RTS_Init(const rmb_caps_t *caps);
 void RM_RTS_Shutdown(void);
 int RM_RTS_Wanted(void);
+int RM_RTS_Will(const refdef_t *fd);   /* FIX519: Frame traces fd once its scene is built (Frame's own test) */
 void RM_RTS_MapBuilt(const model_t *world);
 void RM_RTS_Frame(const refdef_t *fd, int scene_ready);
 int RM_RTS_Active(void);
