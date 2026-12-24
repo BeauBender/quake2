@@ -47,7 +47,7 @@ No other file in `src/` reads `Cbuf_ExecutingServerText`.
 | --- | --- | --- |
 | `command upscale_textures` | `src/client/cl_main.c`, `Cmd_AddPlayerCommand` | `UPSCALE_SERVER_REFUSAL` (`src/client/header/upscale.h`), the same text |
 | `command import_md5` | `src/client/cl_main.c`, `Cmd_AddPlayerCommand` | `MD5IMPORT_SERVER_REFUSAL` (`src/client/header/md5import.h`), the same text |
-| `subcommand in_probe script` | `src/client/input/sdl3.c` (`IN_Init`), `Cmd_AddPlayerSubcommand` | the same literal |
+| `command in_probe` (since [FIX455](FIX455.md); before, its `script` alone) | `src/client/input/sdl3.c` (`IN_Init`), `Cmd_AddPlayerCommand` | `in_probe: a server may not make up input` |
 | `cvar nextdemo`, `cvar nextserver` | `cvar_playeronly[]` in `src/common/cvar.c` | unchanged (`Cvar_RefusedFromServer`) |
 
 The messages differ per command, so the registry keeps one refusal line per

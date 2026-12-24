@@ -47,7 +47,7 @@ typedef struct cmdalias_s
 	struct cmdalias_s *next;
 	char name[MAX_ALIAS_NAME];
 	char *value;
-	qboolean server; /* a server line wrote value (FIX156) */
+	byte source; /* a server line wrote value (FIX156): its CBUF_*, or CBUF_PLAYER */
 } cmdalias_t;
 
 char retval[256];
@@ -71,9 +71,13 @@ YQ2_STATIC_ASSERT(sizeof(defer_text_buf) > sizeof(cmd_text_buf),
  * CBUF_SERVER for text a server sent with svc_stufftext, for text a
  * server line queues while it runs (an alias it expands, a file it
  * execs) and for the body of an alias a server line defined, whoever
- * runs it (FIX156), CBUF_PLAYER for everything else. An rcon command in
- * a game the client program hosts is a server line too
- * (Cmd_ExecuteServerString, FIX435).
+ * runs it (FIX156), CBUF_PLAYER for everything else.
+ * CBUF_GAME is a server's text as well, for every place that asks
+ * (Cbuf_ExecutingServerText), but of the game that this program runs: what
+ * its module sends the client that plays here, and an rcon command in it
+ * (Cmd_ExecuteServerString, FIX435). Only the commands of
+ * Cmd_AddLocalCommand tell it from the text of a server on another computer
+ * or of a demo, which is CBUF_SERVER (FIX455).
  * CBUF_HELD is for the player's config files when they run again because
  * a server changed the game directory (Cbuf_AddConfigText, FIX454): the
  * player's text in every place that asks (FIX156), but for the player's
@@ -90,6 +94,9 @@ YQ2_STATIC_ASSERT(sizeof(defer_text_buf) > sizeof(cmd_text_buf),
  * too. It says nothing of whose the text is: an exec in such a line asks
  * whether a server is why the game directory is the one it reads from now
  * (Cmd_Exec_f, FIX454).
+ * CBUF_GAME is above every mark of the player's text with it: the higher
+ * of two marks is the one that may do less, and a line of a load that is a
+ * server's, by a value, an alias or a key, has CBUF_LOAD no more (FIX455).
  *
  * CBUF_CONFIG_END and CBUF_CONFIG_START are added to CBUF_PLAYER or
  * CBUF_HELD (FIX491). They say where in a load of the player's config.cfg
@@ -104,11 +111,15 @@ YQ2_STATIC_ASSERT(sizeof(defer_text_buf) > sizeof(cmd_text_buf),
  */
 #define CBUF_PLAYER 0
 #define CBUF_HELD 1
-#define CBUF_SERVER 2
-#define CBUF_LOAD 4
+#define CBUF_LOAD 2
+#define CBUF_GAME 4
+#define CBUF_SERVER 5
 #define CBUF_CONFIG_END 16
 #define CBUF_CONFIG_START 32
 #define CBUF_CONFIG (CBUF_CONFIG_END | CBUF_CONFIG_START)
+
+YQ2_STATIC_ASSERT((CBUF_HELD | CBUF_LOAD) < CBUF_GAME,
+		"a server's text is above every text of the player's");
 
 static byte cmd_text_src[sizeof(cmd_text_buf)];
 static byte defer_text_src[sizeof(defer_text_buf)];
@@ -124,9 +135,10 @@ static qboolean cbuf_dir_held;
 static int cmd_line_depth;
 
 /* Set by Cmd_MacroExpandString when the line it expands takes a value
-   a server line wrote: the line is then the server's (FIX158). The name
-   is the first such cvar's, for a refusal (Cmd_NameServerValue). */
-static qboolean cmd_macro_server;
+   a server line wrote: the line is then the server's (FIX158), of the
+   highest CBUF_* among its values. The name is that of the first cvar that
+   has this one, for a refusal (Cmd_NameServerValue). */
+static byte cmd_macro_source;
 static char cmd_macro_name[64];
 
 /*
@@ -225,12 +237,35 @@ Cbuf_AddServerText(const char *text)
 }
 
 /*
- * Cbuf_AddLine for the binding of key, the server's text if a server
- * bound it. A refusal names the key and not the text, which can hold a
- * password (FIX491).
+ * The same for text of the game that this program runs (CBUF_GAME). In a
+ * line of another server's it stays that server's.
  */
 void
-Cbuf_AddBindingLine(const char *text, qboolean server, const char *key)
+Cbuf_AddGameText(const char *text)
+{
+	byte saved;
+
+	saved = cbuf_source;
+	cbuf_source = Q_max(saved, CBUF_GAME);
+	Cbuf_AddText(text);
+	cbuf_source = saved;
+}
+
+/* The CBUF_* of a TEXT_*: of a value or a binding. */
+static byte
+Cbuf_SourceOf(int whose)
+{
+	return (whose == TEXT_SERVER) ? CBUF_SERVER :
+		(whose == TEXT_GAME) ? CBUF_GAME : CBUF_PLAYER;
+}
+
+/*
+ * Cbuf_AddLine for the binding of key, a server's text if a server bound
+ * it, the one that whose says, a TEXT_*. A refusal names the key and not
+ * the text, which can hold a password (FIX491).
+ */
+void
+Cbuf_AddBindingLine(const char *text, int whose, const char *key)
 {
 	byte saved;
 
@@ -241,12 +276,7 @@ Cbuf_AddBindingLine(const char *text, qboolean server, const char *key)
 	}
 
 	saved = cbuf_source;
-
-	if (server)
-	{
-		cbuf_source = CBUF_SERVER;
-	}
-
+	cbuf_source = Q_max(saved, Cbuf_SourceOf(whose));
 	Cbuf_AddLine(text);
 	cbuf_source = saved;
 }
@@ -279,7 +309,7 @@ Cbuf_AddPlayerText(const char *text)
 qboolean
 Cbuf_ConfigBegins(void)
 {
-	cbuf_dir_held = (cbuf_source & (CBUF_HELD | CBUF_SERVER)) ||
+	cbuf_dir_held = (cbuf_source & ~CBUF_LOAD) != CBUF_PLAYER ||
 		Cvar_ServerWrote("game");
 
 	return cbuf_dir_held;
@@ -339,7 +369,7 @@ Cbuf_StripServer(byte *buf, byte *src, int len)
 
 	for (i = 0; i < len; i++)
 	{
-		if (src[i] != CBUF_SERVER)
+		if ((src[i] & ~CBUF_CONFIG) < CBUF_GAME)
 		{
 			buf[kept] = buf[i];
 			src[kept] = src[i];
@@ -387,7 +417,7 @@ Cbuf_ForgetConfigIn(byte *src, size_t len)
 
 	for (i = 0; i < len; i++)
 	{
-		if (src[i] != CBUF_SERVER)
+		if ((src[i] & ~CBUF_CONFIG) < CBUF_GAME)
 		{
 			/* held or not, as it was */
 			src[i] = (src[i] & ~CBUF_CONFIG) | CBUF_CONFIG_START;
@@ -442,11 +472,21 @@ Cmd_ExecutingLine(void)
  * command that refuses a server's use reads this, so it refuses such a
  * line whatever state the line finds: a level change, a killserver or a
  * demo ending before the line runs does not let it through.
+ * It says which server's (FIX455), for a binding, a cvar and the commands
+ * of Cmd_AddLocalCommand; TEXT_PLAYER is 0.
  */
-qboolean
+int
 Cbuf_ExecutingServerText(void)
 {
-	return cbuf_source == CBUF_SERVER;
+	return (cbuf_source == CBUF_SERVER) ? TEXT_SERVER :
+		(cbuf_source == CBUF_GAME) ? TEXT_GAME : TEXT_PLAYER;
+}
+
+/* The CBUF_* of a cvar's value: whose line it makes, by $ or vstr. */
+static byte
+Cbuf_ValueSource(const char *var_name)
+{
+	return Cbuf_SourceOf(Cvar_ServerWrote(var_name));
 }
 
 /*
@@ -819,7 +859,7 @@ Cmd_Exec_f(void)
 static void
 Cmd_NameServerValue(void)
 {
-	if (cmd_macro_server)
+	if (cmd_macro_source)
 	{
 		Com_Printf("The line counts as a server's: the value of %s counts as one.\n",
 				cmd_macro_name);
@@ -835,7 +875,7 @@ Cmd_NameServerValue(void)
 static qboolean
 Cmd_SecretRefused(void)
 {
-	if (cmd_macro_server || Cbuf_ExecutingServerText())
+	if (cmd_macro_source || Cbuf_ExecutingServerText())
 	{
 		Com_Printf("A server's line may not hold the player's password, discarded.\n");
 		Cmd_NameServerValue();
@@ -878,11 +918,7 @@ Cmd_Vstr_f(void)
 	v = Cvar_VariableString(Cmd_Argv(1));
 
 	saved = cbuf_source;
-
-	if (Cvar_ServerWrote(Cmd_Argv(1)))
-	{
-		cbuf_source = CBUF_SERVER;
-	}
+	cbuf_source = Q_max(saved, Cbuf_ValueSource(Cmd_Argv(1)));
 
 	if (!Cbuf_Insert(va("%s\n", v)))
 	{
@@ -919,7 +955,8 @@ Cmd_Echo_f(void)
  * server's until the player's text defines it again. A server line
  * that writes the body the alias already has leaves its owner as it
  * was, so a server that runs the player's own configuration again does
- * not take over the player's aliases.
+ * not take over the player's aliases. But the game that runs here makes
+ * another server's alias its own so (FIX455).
  */
 static void
 Cmd_Alias_f(void)
@@ -928,7 +965,7 @@ Cmd_Alias_f(void)
 	char cmd[1024];
 	int i, c;
 	char *s;
-	qboolean server;
+	byte source;
 
 	if (Cmd_Argc() == 1)
 	{
@@ -986,20 +1023,20 @@ Cmd_Alias_f(void)
 
 	/* the player's text makes it the player's; the server's makes it
 	   the server's unless the body is the one already there */
-	server = Cbuf_ExecutingServerText();
+	source = Cbuf_ExecutingServerText() ? cbuf_source : CBUF_PLAYER;
 
 	if (a->value)
 	{
-		if (server && !strcmp(a->value, cmd))
+		if (source && !strcmp(a->value, cmd))
 		{
-			server = a->server;
+			source = Q_min(source, a->source);
 		}
 
 		Z_Free(a->value);
 	}
 
 	a->value = CopyString(cmd);
-	a->server = server;
+	a->source = source;
 }
 
 int
@@ -1039,6 +1076,7 @@ Cmd_MacroExpandString(char *text)
 	char temporary[MAX_STRING_CHARS];
 	const char *token;
 	char *start;
+	byte source;
 
 	inquote = false;
 	secret = false;
@@ -1085,9 +1123,11 @@ Cmd_MacroExpandString(char *text)
 
 		/* a value a server line wrote makes the line the server's
 		   (FIX158), as a byte the server sent does */
-		if (!cmd_macro_server && Cvar_ServerWrote(token))
+		source = Cbuf_ValueSource(token);
+
+		if (source > cmd_macro_source)
 		{
-			cmd_macro_server = true;
+			cmd_macro_source = source;
 			Q_strlcpy(cmd_macro_name, token, sizeof(cmd_macro_name));
 		}
 
@@ -1154,7 +1194,7 @@ Cmd_TokenizeString(char *text, qboolean macroExpand)
 
 	cmd_argc = 0;
 	cmd_args[0] = 0;
-	cmd_macro_server = false;
+	cmd_macro_source = CBUF_PLAYER;
 
 	/* macro expand the text */
 	if (macroExpand)
@@ -1284,13 +1324,15 @@ typedef struct cmd_playeronly_s
 	struct cmd_playeronly_s *next;
 	char *name;
 	char *arg1;          /* NULL: the whole command */
+	qboolean local;      /* the text of the game that runs here may, too */
 	char *refusal;
 } cmd_playeronly_t;
 
 static cmd_playeronly_t *cmd_playeronly;
 
 static void
-Cmd_AddPlayerOnly(const char *cmd_name, const char *arg1, const char *refusal)
+Cmd_AddPlayerOnly(const char *cmd_name, const char *arg1, qboolean local,
+		const char *refusal)
 {
 	cmd_playeronly_t *p;
 
@@ -1300,6 +1342,7 @@ Cmd_AddPlayerOnly(const char *cmd_name, const char *arg1, const char *refusal)
 			((!p->arg1 && !arg1) || (p->arg1 && arg1 && !strcmp(p->arg1, arg1))))
 		{
 			Z_Free(p->refusal);
+			p->local = local;
 			p->refusal = CopyString(refusal);
 			return;
 		}
@@ -1308,6 +1351,7 @@ Cmd_AddPlayerOnly(const char *cmd_name, const char *arg1, const char *refusal)
 	p = Z_Malloc(sizeof(*p));
 	p->name = CopyString(cmd_name);
 	p->arg1 = arg1 ? CopyString(arg1) : NULL;
+	p->local = local;
 	p->refusal = CopyString(refusal);
 	p->next = cmd_playeronly;
 	cmd_playeronly = p;
@@ -1355,7 +1399,22 @@ Cmd_AddPlayerCommand(const char *cmd_name, xcommand_t function,
 		const char *refusal)
 {
 	Cmd_AddFunction(cmd_name, function);
-	Cmd_AddPlayerOnly(cmd_name, NULL, refusal);
+	Cmd_AddPlayerOnly(cmd_name, NULL, false, refusal);
+}
+
+/*
+ * The same, but the text of the game that this program runs may use the
+ * command too (CBUF_GAME): one that starts a level here, or loads or saves
+ * a game. Its module asks for that in a text to the client that plays, and
+ * an rcon command does. A server on another computer and a demo have no use
+ * for it but to end the player's game or replace their saves (FIX455).
+ */
+void
+Cmd_AddLocalCommand(const char *cmd_name, xcommand_t function,
+		const char *refusal)
+{
+	Cmd_AddFunction(cmd_name, function);
+	Cmd_AddPlayerOnly(cmd_name, NULL, true, refusal);
 }
 
 /*
@@ -1367,18 +1426,19 @@ void
 Cmd_AddPlayerSubcommand(const char *cmd_name, const char *arg1,
 		const char *refusal)
 {
-	Cmd_AddPlayerOnly(cmd_name, arg1, refusal);
+	Cmd_AddPlayerOnly(cmd_name, arg1, false, refusal);
 }
 
-/* the refusal for cmd_name with arg1, NULL if a server line may run it */
+/* the refusal for cmd_name with arg1, NULL if a line of owner's, TEXT_GAME
+   or TEXT_SERVER, may run it */
 const char *
-Cmd_PlayerOnlyRefusal(const char *cmd_name, const char *arg1)
+Cmd_PlayerOnlyRefusal(const char *cmd_name, const char *arg1, int owner)
 {
 	cmd_playeronly_t *p;
 
 	for (p = cmd_playeronly; p; p = p->next)
 	{
-		if (Q_strcasecmp(p->name, cmd_name))
+		if (Q_strcasecmp(p->name, cmd_name) || (p->local && owner == TEXT_GAME))
 		{
 			continue;
 		}
@@ -1776,10 +1836,7 @@ Cmd_ExecuteLine(char *text)
 	/* a line that expanded a value a server line wrote is the
 	   server's for its run, and so is what it queues and writes
 	   (FIX158). Cmd_ExecuteString restores the source after it. */
-	if (cmd_macro_server)
-	{
-		cbuf_source = CBUF_SERVER;
-	}
+	cbuf_source = Q_max(cbuf_source, cmd_macro_source);
 
 	/* execute the command line */
 	if (!Cmd_Argc())
@@ -1798,12 +1855,13 @@ Cmd_ExecuteLine(char *text)
 	{
 		if (!Q_strcasecmp(cmd_argv[0], cmd->name))
 		{
+			const int owner = Cbuf_ExecutingServerText();
 			const char *refusal;
 
 			/* the player-only registry: the one place a command
 			   refuses a line that holds a server's bytes (TASK284) */
-			if (Cbuf_ExecutingServerText() &&
-				(refusal = Cmd_PlayerOnlyRefusal(cmd->name, Cmd_Argv(1))) != NULL)
+			if (owner != TEXT_PLAYER &&
+				(refusal = Cmd_PlayerOnlyRefusal(cmd->name, Cmd_Argv(1), owner)) != NULL)
 			{
 				Com_Printf("%s", refusal);
 				Cmd_NameServerValue();
@@ -1847,11 +1905,7 @@ Cmd_ExecuteLine(char *text)
 			   server line that names it still queues server text
 			   (FIX156). The text behind it keeps its own source. */
 			saved = cbuf_source;
-
-			if (a->server)
-			{
-				cbuf_source = CBUF_SERVER;
-			}
+			cbuf_source = Q_max(saved, a->source);
 
 			if (!Cbuf_Insert(a->value))
 			{
@@ -1903,7 +1957,8 @@ Cmd_ExecuteString(char *text)
  * Runs one line as a server's text, whatever runs around it (FIX435):
  * what rcon sends to a game the client program hosts. What the line
  * queues, defines and writes is the server's too, as with a line from
- * Cbuf_AddServerText. The line that comes next has its own source, also
+ * Cbuf_AddGameText: whoever sent it knows the password of the game that
+ * runs here (FIX455). The line that comes next has its own source, also
  * when this one ends in Com_Error (Cbuf_ResetSource).
  */
 void
@@ -1912,7 +1967,7 @@ Cmd_ExecuteServerString(char *text)
 	byte saved;
 
 	saved = cbuf_source;
-	cbuf_source = CBUF_SERVER;
+	cbuf_source = Q_max(saved, CBUF_GAME);
 	Cmd_ExecuteString(text);
 	cbuf_source = saved;
 }

@@ -759,6 +759,50 @@ TEST(cvar_borrowed_takes_no_module_text_as_the_players)
 	cs_teardown();
 }
 
+/* FIX455: the mark says which server's text it was. A borrowed value goes back
+   with that; what a menu puts back counts as another server's. */
+TEST(cvar_put_back_says_which_server)
+{
+	cs_setup();
+	Cvar_Get("t_cs_which", "0", 0);
+	Cbuf_AddGameText("set t_cs_which A\n");
+	Cbuf_Execute();
+	T_EQ_INT(Cvar_ServerWrote("t_cs_which"), TEXT_GAME);
+	Cvar_Borrow("t_cs_which", "1");
+	Cvar_GiveBack("t_cs_which");
+	T_EQ_STR(Cvar_VariableString("t_cs_which"), "A");
+	T_EQ_INT(Cvar_ServerWrote("t_cs_which"), TEXT_GAME);
+
+	Cvar_PutBack("t_cs_which", "A", true);
+	T_EQ_INT(Cvar_ServerWrote("t_cs_which"), TEXT_SERVER);
+	Cvar_PutBack("t_cs_which", "A", false);
+	T_EQ_INT(Cvar_ServerWrote("t_cs_which"), TEXT_PLAYER);
+	Cvar_PutBack("t_cs_which", "B", true);
+	T_EQ_INT(Cvar_ServerWrote("t_cs_which"), TEXT_SERVER);
+	cs_teardown();
+}
+
+/* A module's text over the player's that waits, the very one that is in force
+   and the player's: nothing of the module's is left, as with a server's line. */
+TEST(cvar_module_text_over_a_waiting_one)
+{
+	cs_setup();
+	Cvar_Get("t_cs_wait", "", CVAR_LATCH);
+	Com_SetServerState(ss_dead);
+	player_line("set t_cs_wait A\n");
+	Com_SetServerState(ss_cinematic);
+	player_line("set t_cs_wait B\n");
+	Cvar_SetByGame("t_cs_wait", "A", false);
+	T_EQ_INT(Cvar_ServerWrote("t_cs_wait"), TEXT_PLAYER);
+	Cvar_GetLatchedVars();
+	T_EQ_STR(Cvar_VariableString("t_cs_wait"), "A");
+	T_EQ_INT(Cvar_ServerWrote("t_cs_wait"), TEXT_PLAYER);
+	player_line("set t_cs_wait B\n");
+	Cvar_SetByGame("t_cs_wait", "C", false);
+	T_EQ_INT(Cvar_ServerWrote("t_cs_wait"), TEXT_GAME);
+	cs_teardown();
+}
+
 static qboolean cs_back_server;
 
 /* The engine's writes, in the line of whoever types these. */
@@ -868,7 +912,7 @@ TEST(cvar_set_back_keeps_the_owner)
 				server_line("set t_cs_back read\n");
 			}
 
-			T_EQ_INT(Cvar_ServerWrote("t_cs_back"), rows[i].by_server);
+			T_EQ_INT(Cvar_ServerWrote("t_cs_back"), rows[i].by_server ? TEXT_SERVER : TEXT_PLAYER);
 			cs_back_server = rows[i].by_server;
 
 			if (rows[i].server)
@@ -896,7 +940,7 @@ TEST(cvar_set_back_keeps_the_owner)
 
 			T_EQ_STR(Cvar_VariableString("t_cs_back"), "t_cs_probe");
 
-			if (Cvar_ServerWrote("t_cs_back") != rows[i].server_after)
+			if (Cvar_ServerWrote("t_cs_back") != (rows[i].server_after ? TEXT_SERVER : TEXT_PLAYER))
 			{
 				t_fail(__FILE__, __LINE__, "row %d, line %d: the value is %s", i, line,
 					rows[i].server_after ? "the player's" : "a server's");

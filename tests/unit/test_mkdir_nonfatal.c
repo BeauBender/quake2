@@ -525,7 +525,8 @@ TEST(mkdir_record_directory_held_by_a_file)
 typedef struct
 {
 	const char *cmd;
-	int server; /* run it as a server's text, not from the console */
+	int server; /* run it as a server's text, not from the console: 1 for
+	               one on another computer, 2 for the game here (FIX455) */
 } dot_run_t;
 
 static void
@@ -576,7 +577,11 @@ dot_child(void *arg)
 	Q_strlcpy(svs.mapcmd, "t264", sizeof(svs.mapcmd));
 	sv.state = ss_game;
 
-	if (run->server)
+	if (run->server == 2)
+	{
+		Cbuf_AddGameText(va("%s\n", run->cmd));
+	}
+	else if (run->server)
 	{
 		Cbuf_AddServerText(va("%s\n", run->cmd));
 	}
@@ -712,7 +717,8 @@ TEST(dotdir_other_paths)
 }
 
 /* No new slot has a '.' in its name (FIX1), so `save` makes no such directory
-   either. One that an earlier version made loads. */
+   either. One that an earlier version made loads. From the console and as the
+   text of the game here: another server's may do neither (FIX455). */
 TEST(dotdir_save)
 {
 	dot_run_t run = {NULL, 0};
@@ -722,7 +728,7 @@ TEST(dotdir_save)
 	FS_BuildGameSpecificSearchPath(DOT_GAME);
 	Com_sprintf(made, sizeof(made), "%s/save/t264", FS_Gamedir());
 
-	for ( ; run.server < 2; run.server++)
+	for ( ; run.server < 4; run.server += 2)
 	{
 		dot_clear("save/t264.d/server.ssv");
 		/* what a map leaves */
@@ -753,14 +759,15 @@ TEST(dotdir_save)
 }
 
 /* The name of a preset takes neither a '/' nor a '.', so rt_preset save,
-   the optimizer's saves and the menus' make no directory but presets/. */
+   the optimizer's saves and the menus' make no directory but presets/. No
+   server's text may use rt_preset save (FIX455). */
 TEST(dotdir_presets_take_no_directory)
 {
 	static const char *const names[] = {
 		"game.dylib/x", "a/x", "a.b", "a\\b.c/x"
 	};
 	char cmd[64];
-	dot_run_t run = {cmd, 1};
+	dot_run_t run = {cmd, 0};
 	char out[4096];
 	size_t i;
 	int status;

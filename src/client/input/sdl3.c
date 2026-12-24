@@ -4078,12 +4078,11 @@ IN_Init(void)
 #endif
 
 #ifdef YQ2_INPUT_PROBE
-	Cmd_AddCommand("in_probe", IN_Probe_f);
-	/* the script's lines are queued as the player's, so a line the
-	   server sent may not start one (FIX153); the player-only registry
-	   refuses it (TASK284) */
-	Cmd_AddPlayerSubcommand("in_probe", "script",
-		"in_probe: a server may not start a script\n");
+	/* what it makes up counts as the player's input, and the lines of its
+	   script are queued as the player's, so a line a server sent may not
+	   use it (FIX153, FIX455) */
+	Cmd_AddPlayerCommand("in_probe", IN_Probe_f,
+		"in_probe: a server may not make up input\n");
 #endif
 
 	mouse_x = mouse_y = 0;

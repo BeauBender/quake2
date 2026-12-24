@@ -710,6 +710,17 @@ SV_ClearBaselines(void)
 }
 
 /*
+ * True while this program runs a game: a level, or a cinematic or a picture
+ * of one. A demo is none, however it was started: its text is whoever's made
+ * it (FIX455).
+ */
+qboolean
+SV_RunsGame(void)
+{
+	return Com_ServerState() && (Com_ServerState() != ss_demo);
+}
+
+/*
  * Called when each game quits,
  * before Sys_Quit or Sys_Error
  */

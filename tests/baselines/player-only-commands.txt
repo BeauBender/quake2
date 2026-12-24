@@ -16,6 +16,13 @@
 #                            whether the archive flag of game is). Any other
 #                            reader, or another call in one of these, fails:
 #                            a refusal belongs in the registry.
+# local <name> <reason>      Cmd_AddLocalCommand("<name>", ...) (FIX455): the
+#                            text of the game that this program runs may run
+#                            it, rcon to that game included; the text of a
+#                            server on another computer and of a demo may not.
+#                            It starts a level here, or loads or saves a game,
+#                            so it writes the player's saved games. The reason
+#                            is an open line's.
 # open <name> <reason>       (FIX436) a command a server's line may run, by
 #                            decision, with what the handler does. It is not
 #                            an endorsement. The reason of a handler that the
@@ -23,9 +30,8 @@
 #                            starts with "writes" (FIX414). A card in brackets
 #                            at the end is an open one that is to end what the
 #                            command, alone or with another, can cost the
-#                            player: FIX455 (#1505) saves and presets, FIX456
-#                            (#1506) what the console and the player's files
-#                            say.
+#                            player: FIX456 (#1506) what the console and the
+#                            player's files say.
 # write <file> <function> <calls> <whose>
 #                            (FIX454) a function that writes a cvar <calls>
 #                            times with a value that is no constant (a number
@@ -34,19 +40,25 @@
 #                            src/common/cvar.c itself are in the table of
 #                            docs/runbook/FIX454.md.
 #
-# Every command registered in src/ outside src/game has one command line or
-# one open line here. Making an open one player-only is a card of its own:
+# Every command registered in src/ outside src/game has one command, local or
+# open line here. Making an open one player-only is a card of its own:
 # register it with Cmd_AddPlayerCommand (the renderers cannot call it, see
 # ref.h), make its line a command line, and name it at the top of
 # doc/050_commands.md.
 command import_md5
+command in_probe
 command ios_orientation
 command optimize
 command rcon
 command setenv
 command upscale_cancel
 command upscale_textures
-subcommand in_probe script
+subcommand rt_preset save
+local demomap ends the game and the connection, and plays the demo or cinematic, shows the picture or starts the level it names
+local gamemap writes the level it leaves to save/current, or empties that for a new unit, and replaces the autosave, save0 (not on a dedicated server); ends a connection to another server, and starts the level, demo, cinematic or picture it names
+local load writes save/current anew from a save of the player's, sets the latched cvars in it, such as skill, coop and maxclients, and starts it in place of the game and the connection, open to the network in coop and deathmatch (one client too)
+local map writes a new save/current in place of the old, and the same over the autosave, save0 (a dedicated server only empties save/current); ends the game and a connection to another server, and starts the level, demo, cinematic or picture it names
+local save writes a savegame of the game that runs here into save/current and the slot it names; refused when no game runs here
 cvar nextdemo
 cvar nextserver
 cvar vid_preset_saved
@@ -81,6 +93,7 @@ reader src/common/cvar.c Cvar_RefusedFromServer 1
 reader src/common/cvar.c Cvar_SetByPlayer 1
 reader src/common/cvar.c Cvar_Set_f 1
 reader src/common/cvar.c Cvar_Writer 1
+reader src/common/cvar.c Cvar_WriterOwner 1
 
 # The engine's own writes. "carried" is Cvar_SetBack or Cvar_PutBack: the
 # owner the value had when the engine read it.
@@ -121,10 +134,8 @@ write src/server/sv_init.c SV_SpawnServer 1 the name of the level, which holds n
 # Files. A name with ".." is refused by each; a file or save of that name is
 # replaced.
 open condump writes the console text to <name>.txt below the game directory; the name is checked by FS_SafeRelativeName and FS_CreatePathTryNamed, which makes no new directory with a "." in its name [FIX456]
-open load writes save/current anew from a save of the player's, sets the latched cvars in it, such as skill, coop and maxclients, and starts it in place of the game and the connection, open to the network in coop and deathmatch (one client too) [FIX455]
 open record writes a demo, demos/<name>.dm2 below the game directory; the name is checked by FS_SafeRelativeName and FS_CreatePathTryNamed, which makes no new directory with a "." in its name
-open rt_preset writes (save) or lists the player's ray-tracing presets, sets the settings one holds (load), or makes one the B side (ab) [FIX455]
-open save writes a savegame of the game that runs here into save/current and the slot it names; refused when no game runs here [FIX455]
+open rt_preset writes (save, which is the player's alone) or lists the player's ray-tracing presets, sets the settings one holds (load), or makes one the B side (ab)
 open serverrecord writes a demo of the server that runs here, demos/<name>.dm2; the name may hold no slash
 
 # Files, by code in another file, which the check cannot follow.
@@ -141,11 +152,8 @@ open sv hands the line to the game module; the stock game's addip and removeip c
 # the music, and sets game back to the player's.
 open changing shows the loading plaque, stops the sounds and the music, and waits for the next level; does nothing while a file downloads on the way into a level
 open connect ends the game and the connection, and connects to the address it names
-open demomap ends the game and the connection, and plays the demo or cinematic, shows the picture or starts the level it names
 open disconnect ends the game and the connection
-open gamemap writes the level it leaves to save/current, or empties that for a new unit, and replaces the autosave, save0 (not on a dedicated server); ends a connection to another server, and starts the level, demo, cinematic or picture it names [FIX455]
 open killserver ends the game or demo of the server that runs here, with its connections and a recording of serverrecord
-open map writes a new save/current in place of the old, and the same over the autosave, save0 (a dedicated server only empties save/current); ends the game and a connection to another server, and starts the level, demo, cinematic or picture it names [FIX455]
 open precache loads the level the server named, or first asks the server for the files that are missing, which are written as those of download
 open quit ends the program, on a dedicated server too; the client writes config.cfg and the console history
 open reconnect asks the server for the level anew over the same connection, as after changing, or else ends the connection and connects again to the same server; stops the sounds; does nothing while a file downloads on the way into a level
@@ -333,5 +341,4 @@ open vid_listmodes prints the video modes
 open z_stats prints the memory in use
 
 # Only in a build with YQ2_INPUT_PROBE, for tests.
-open in_probe makes up input: a controller, keys, typed text and touches. It counts as the player's own, so it can do all that the player's hands can, player-only commands included; only its script is player-only
 open menu_probe prints the open menu, or walks through every menu with made-up keys and then ends the program

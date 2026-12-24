@@ -1745,7 +1745,7 @@ TEST(optimize_timedemo_put_back_keeps_its_owner)
 		}
 		T_EQ_INT(Optimize_Running(), 0);
 		T_EQ_STR(Cvar_VariableString("timedemo"), "a b");
-		if (Cvar_ServerWrote("timedemo") != server)
+		if (Cvar_ServerWrote("timedemo") != (server ? TEXT_SERVER : TEXT_PLAYER))
 		{
 			t_fail(__FILE__, __LINE__, "way %d: timedemo is %s", way, server ? "the player's" : "a server's");
 		}
@@ -1901,7 +1901,7 @@ CfgEndsChild(void *servers)
 		T_EQ_INT(strstr(cfg_ref, "timedemo") != NULL, !servers);
 		CfgRun(i % END_NUM);
 		T_EQ_STR(Cvar_VariableString("timedemo"), was);
-		T_EQ_INT(Cvar_ServerWrote("timedemo"), servers != NULL);
+		T_EQ_INT(Cvar_ServerWrote("timedemo"), servers ? TEXT_SERVER : TEXT_PLAYER);
 		Restore();
 	}
 	remove(va("%s/config.cfg", FS_Gamedir()));

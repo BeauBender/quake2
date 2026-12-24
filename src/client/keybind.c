@@ -38,9 +38,9 @@
 char *keybindings[K_LAST];
 /* the player's own last binding of each key: what config.cfg saves */
 static char *keybindplayer[K_LAST];
-/* if true, a server line wrote keybindings[] for this key: a press
-   queues it as server text */
-static qboolean keybindserver[K_LAST];
+/* not TEXT_PLAYER if a server line wrote keybindings[] for this key: a
+   press queues it as the text of that server */
+static int keybindserver[K_LAST];
 
 /* Replaces *slot by a copy of binding (which may be *slot itself). */
 static void
@@ -62,7 +62,7 @@ Key_SetBody(char **slot, const char *binding)
 void
 Key_SetBinding(int keynum, const char *binding)
 {
-	qboolean server;
+	int server;
 
 	/* a key number outside the tables, for example a server's
 	   `bind "<0x80>" x` where char is signed, binds nothing */
@@ -80,7 +80,7 @@ Key_SetBinding(int keynum, const char *binding)
 	else if (!strcmp(binding, keybindplayer[keynum] ? keybindplayer[keynum] : ""))
 	{
 		/* the player's own binding: the key is the player's again */
-		server = false;
+		server = TEXT_PLAYER;
 	}
 
 	Key_SetBody(&keybindings[keynum], binding);
@@ -117,7 +117,7 @@ Key_ClearForPlayer(int keynum)
 	{
 		Key_SetBody(&keybindings[keynum],
 				keybindplayer[keynum] ? keybindplayer[keynum] : "");
-		keybindserver[keynum] = false;
+		keybindserver[keynum] = TEXT_PLAYER;
 		return;
 	}
 
@@ -188,7 +188,7 @@ Key_FreeSaved(keysaved_t *saved)
 {
 	Key_CopyBody(&saved->inuse, NULL);
 	Key_CopyBody(&saved->player, NULL);
-	saved->server = false;
+	saved->server = TEXT_PLAYER;
 }
 
 /* Queues text from key's binding as one line, as the server's if a server
@@ -280,7 +280,7 @@ Key_FreeBindings(void)
 			keybindplayer[i] = NULL;
 		}
 
-		keybindserver[i] = false;
+		keybindserver[i] = TEXT_PLAYER;
 	}
 }
 

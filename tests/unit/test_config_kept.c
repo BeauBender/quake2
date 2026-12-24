@@ -995,7 +995,7 @@ static int server_lines;
 static void
 T_CkSource_f(void)
 {
-	server_lines += Cbuf_ExecutingServerText();
+	server_lines += (Cbuf_ExecutingServerText() != TEXT_PLAYER);
 }
 
 /* The end of one directory's file says nothing of the next one's, whose
