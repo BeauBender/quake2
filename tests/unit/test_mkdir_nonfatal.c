@@ -53,6 +53,7 @@ reset_client(void)
 {
 	memset(&cls, 0, sizeof(cls));
 	SZ_Init(&cls.netchan.message, netbuf, sizeof(netbuf));
+	Q_strlcpy(cls.downloaddir, FS_Gamedir(), sizeof(cls.downloaddir));
 }
 
 /* a regular file at path, its parent directories made */

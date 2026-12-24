@@ -52,11 +52,6 @@ static asked_t *precache_asked;
 /* the length of precache_model */
 static int precache_model_len;
 
-/* The file cls.download was opened on, and what it is renamed to. A change of
-   the game directory meanwhile does not move them. */
-static char download_path[MAX_OSPATH];
-static char download_final[MAX_OSPATH];
-
 /* a level goes on after so long without an answer */
 #define DOWNLOAD_WAIT_MS 10000
 
@@ -781,8 +776,10 @@ CL_DownloadFilter(const char *filename)
 		".lib",
 		".so",
 		".a",
-		/* a script the engine runs as commands (exec, and at startup
-		   config.cfg and autoexec.cfg): a download is never run */
+		/* a script that the engine runs by itself (config.cfg and
+		   autoexec.cfg, at startup and when game changes), or that a
+		   server's exec may name. A text with another ending runs as
+		   the server's words, by the player's exec alone (FIX514) */
 		".cfg",
 		/* a container the filesystem mounts (fs_packtypes): its
 		   autoexec.cfg or config.cfg would be run as commands */
@@ -899,20 +896,10 @@ CL_SetDownloadName(const char *filename, char *path, int pathlen)
 	{
 		Q_strlcpy(cls.downloadname, filename, sizeof(cls.downloadname));
 		Q_strlcpy(cls.downloadtempname, temp, sizeof(cls.downloadtempname));
+		Q_strlcpy(cls.downloaddir, FS_Gamedir(), sizeof(cls.downloaddir));
 	}
 
 	return true;
-}
-
-/*
- * The file of the download, open on path
- */
-static void
-CL_DownloadOpened(FILE *fp, const char *path)
-{
-	cls.download = fp;
-	Q_strlcpy(download_path, path, sizeof(download_path));
-	CL_DownloadFileName(download_final, sizeof(download_final), cls.downloadname);
 }
 
 /*
@@ -975,7 +962,7 @@ CL_CheckOrDownloadFile(const char *filename)
 		fseek(fp, 0, SEEK_END);
 		len = ftell(fp);
 
-		CL_DownloadOpened(fp, name);
+		cls.download = fp;
 
 		/* give the server an offset to start the download */
 		Com_Printf("Resuming %s\n", cls.downloadname);
@@ -1060,7 +1047,7 @@ CL_Download_f(void)
 void
 CL_ParseDownload(void)
 {
-	char name[MAX_OSPATH];
+	char name[MAX_OSPATH], final[MAX_OSPATH];
 	int r, percent, size;
 
 	/* read the data */
@@ -1093,6 +1080,15 @@ CL_ParseDownload(void)
 		return;
 	}
 
+	/* It goes where it was asked for or nowhere: the look for a file that is
+	   there already was made for that directory (FIX514) */
+	if (cls.downloadname[0] && strcmp(cls.downloaddir, FS_Gamedir()))
+	{
+		Com_Printf("Stopped downloading %s: the game directory changed.\n",
+				cls.downloadname);
+		CL_StopDownload();
+	}
+
 	/* nothing is asked for, or no longer */
 	if (!cls.downloadname[0])
 	{
@@ -1101,14 +1097,14 @@ CL_ParseDownload(void)
 		return;
 	}
 
+	CL_DownloadFileName(name, sizeof(name), cls.downloadtempname);
+
 	/* open the file if not opened yet */
 	if (!cls.download)
 	{
 		size_t there = 0;
 		qboolean made;
 		FILE *fp;
-
-		CL_DownloadFileName(name, sizeof(name), cls.downloadtempname);
 
 		/* a directory that cannot be made fails the download, as an
 		   open that cannot be done does; either leaves no directory
@@ -1140,13 +1136,24 @@ CL_ParseDownload(void)
 			return;
 		}
 
-		CL_DownloadOpened(fp, name);
+		cls.download = fp;
 	}
 
 	fwrite(net_message.data + net_message.readcount, 1, size, cls.download);
+	fflush(cls.download);
 	net_message.readcount += size;
 
-	if ((percent != 100) && (cl.precache_waits || cl.precache_due))
+	/* Each part, so the half file too, and before it gets its own name (FIX514).
+	   Behind the flush: on exFAT and FAT all empty files have the same number. */
+	if (!FS_ServerFile(cls.download, SENT_MARK))
+	{
+		Com_Printf("Stopped downloading %s: the system does not tell its file from others.\n",
+				cls.downloadname);
+		CL_StopDownload();
+		Sys_Remove(name);
+		CL_RequestNextDownload();
+	}
+	else if ((percent != 100) && (cl.precache_waits || cl.precache_due))
 	{
 		/* what came stays, as after a disconnect */
 		Com_Printf("Stopped downloading %s: the files of this level go first.\n",
@@ -1170,17 +1177,19 @@ CL_ParseDownload(void)
 		cls.download = NULL;
 
 		/* rename the temp file to its final name */
-		if (!download_final[0])
+		CL_DownloadFileName(final, sizeof(final), cls.downloadname);
+
+		if (!final[0])
 		{
 			Com_Printf("failed to rename: name too long.\n");
-			Sys_Remove(download_path);
+			Sys_Remove(name);
 			fp = NULL;
 			r = 1;
 		}
 		else
 		{
 			/* never replace an existing file */
-			fp = Q_fopen(download_final, "rb");
+			fp = Q_fopen(final, "rb");
 			r = 0;
 		}
 
@@ -1192,16 +1201,16 @@ CL_ParseDownload(void)
 		{
 			fclose(fp);
 			Com_Printf("%s already exists, not replacing it.\n", cls.downloadname);
-			Sys_Remove(download_path);
+			Sys_Remove(name);
 		}
 		else
 		{
-			r = Sys_Rename(download_path, download_final);
+			r = Sys_Rename(name, final);
 
 			if (r)
 			{
 				Com_Printf("failed to rename.\n");
-				Sys_Remove(download_path);
+				Sys_Remove(name);
 			}
 		}
 
