@@ -63,7 +63,7 @@ renderer's copy is untouched). The tree is not edited. The summary line gains `,
 
 AR-12 of the card (#1078), and the two review notes of #1459. Comments and documents only.
 
-- `touch.h` (`Touch_ToViddef`) and `rm_safe_area.h` state the precondition: iOS and visionOS, the builds that call
+- `touch.h` (`Touch_ToViddef`) and `rm_safe_area.h` state the precondition: iOS and visionOS, the builds that reach
   `Touch_ToViddef`, come from the Makefile's iOS block, which sets `override STATIC_RENDERER := metal`.
 - Words, not `#error` or a `_Static_assert`: the override leaves no iOS build to refuse.
 - `sdl3.c`, the comment of `IN_TouchOverlay`: `viddef` is presented on the safe rectangle's bottom-left corner,
