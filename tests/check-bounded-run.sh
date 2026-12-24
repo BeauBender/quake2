@@ -172,6 +172,7 @@ marked_list() {
 	cat <<'MARKED_END'
 scripts/bench/core/common.sh the primitive: bench_pid_alive
 scripts/bench/core/lock.sh the lock: a recorded group still has a member; it signals none
+scripts/bench/core/lock.sh the lock: a group that an earlier hold recorded still has a member; it signals none
 scripts/bench/core/lock.sh lock status: the group of a record that could not be read still has a member; it signals none
 scripts/bench/core/lock.sh the lock bridge: the holder group of an older tree still has a member; it signals none
 scripts/bench/core/lock.sh the lock bridge: a record of an older tree names a process of another user; it signals none
@@ -2660,11 +2661,11 @@ for _lm in \
 done
 # A KILL of the supervisor alone (review round 2, security B1): the lock
 # shell lives, and its release keeps the lock while the command's group
-# has a member. Since TASK258 slice 3b-1 the waiters read neither the
-# records nor the group the supervisor named, so a KILL of the lock shell
-# (alone or with its whole group) frees the lock at once, the trade-off
-# docs/runbook/TASK258.md states; its cases (lock kill group, lock kill
-# sv126) and the group-unread mutant went with it. The command says its
+# has a member. Since TASK258 slice 3b-1 the grant's waiters read neither
+# the records nor the group the supervisor named, so a KILL of the lock shell
+# (alone or with its whole group) frees the grant at once; the lock shell of
+# the next lock run reads them before its command starts (FIX425, the lock
+# left cases below). The command says its
 # pid (its group's id) on the FIFO and reads a second FIFO, so it runs
 # until the case writes there.
 # sv_lockkill <root> <mode> [wait] sets lk_why (empty: it held):
@@ -2893,6 +2894,592 @@ if [ -n "$_sw" ]; then
 	fails="$fails lock-kill-stopped"
 else
 	echo "$me: ok   lock kill stopped: a TERM during the wait leaves nothing of the case running"
+fi
+# No command starts beside one that a KILLed hold left running (FIX425,
+# docs/runbook/FIX425.md). The command of every hold records its process
+# group before it starts (bench.sh lock command), and the lock shell of a
+# later lock run waits, within its BENCH_LOCK_WAIT, while a group that an
+# earlier hold recorded has a member (bench_lock_left). The start is lock
+# kill sv's: the command says its pid on the FIFO and reads a second FIFO, so
+# it runs until the case writes there.
+# sv_lockleft <root> <mode> sets lk_why (empty: it held):
+#   grant  the lock run (the grant) alone is KILLed: its watcher ends the
+#          lock shell and the supervisor, and the command runs on
+#   shell  the supervisor alone is KILLed, as in lock kill sv, and then the
+#          lock shell, once it says that it keeps the lock (its record wait;
+#          #1119): the grant frees the units, and the command runs on
+# Either way the lock run exits 137 with the command's group alive. Then a
+# lock run with BENCH_LOCK_WAIT=0 must exit 75 and name the group, with its
+# command not started; and a second one says "waiting for the lock ... while
+# process group <id> still runs" on the FIFO, where the case reads it (an
+# event, no timed wait), sees the group alive and only then lets the first
+# command end: "command-ended" must come before the second's
+# "second-started", and the second exits 0. A second lock run that starts
+# its command first says so on the same FIFO, so both verdicts are lines.
+# Last, lock status: lock=free alone after grant (the second lock shell
+# removed the ended command's record and its directory), and after shell
+# also the stale= line of the untold record, with untold=none.
+sv_lockleft() {
+	_kd=$W/sv-ll-$2-$(basename "$1")
+	lk_why=
+	rm -rf "${_kd:?}"
+	mkdir -p "${_kd:?}/tmp" "${_kd:?}/state" && mkfifo "${_kd:?}/fifo" "${_kd:?}/hold" || { lk_why="cannot set up the case"; return 1; }
+	_kb=$PROC_BOUND
+	PROC_BOUND=60
+	proc_open "$_kd/fifo"
+	_kc='echo "command pid=$$ ppid=$PPID" >> "$0"; read x < "$1"; echo command-ended >> "$0"'
+	env TMPDIR="$_kd/tmp" BENCH_STATE="$_kd/state" BENCH_BOUNDED_TAP="$_kd/fifo" BENCH_STOP_GRACE=1 sh -c 'sh "$@" & echo "lock-run pid=$!"; wait "$!"; echo "lock-shell-exit $?"' \
+		sh "$1/scripts/bench/bench.sh" lock run ll -- sh -c "$_kc" "$_kd/fifo" "$_kd/hold" < /dev/null > "$_kd/fifo" 2>&1 &
+	_kp=$!
+	_kn= _kq= _k2=
+	while { [ -z "$_kg" ] || [ -z "$_kn" ] || [ -z "$_kr" ]; } && proc_await '*'; do
+		case $PROC_LINE in
+		'lock-run pid='*) _kr=${PROC_LINE#*pid=} ;;
+		'lock-shell-exit '*) _kx=1; break ;;
+		'command pid='*)
+			_kg=${PROC_LINE#command pid=}
+			_kq=${_kg##* ppid=}
+			_kg=${_kg%% *}
+			;;
+		'spawned '*) _kn=${PROC_LINE##*pgid=} ;;
+		esac
+	done
+	if [ -z "$_kg" ] || [ -z "$_kn" ] || [ -z "$_kr" ]; then
+		lk_why="the command did not start (command pid [$_kg], group [$_kn])"
+	elif [ "$_kg" != "$_kn" ]; then
+		lk_why="the command $_kg does not lead the group $_kn"
+	fi
+	proc_alone
+	if [ -z "$lk_why" ] && [ "$2" = shell ]; then
+		# the lock shell, lock status's child=; then the supervisor, the
+		# command's parent, is KILLed, and the lock shell at its record wait
+		_kh=$(env BENCH_STATE="$_kd/state" sh "$1/scripts/bench/bench.sh" lock status 2>&1 | sed -n 's/^lock=held .* child=\([0-9][0-9]*\) .*/\1/p')
+		case $_kh:$_kq in
+		*[!0-9:]* | :* | *: | 0* | 1:* | *:0* | *:1) lk_why="lock status named no lock shell, or the command no parent: [$_kh] [$_kq]" ;;
+		*) kill -s KILL "$_kq" 2> /dev/null ;;
+		esac
+		_kz=
+		while [ -z "$lk_why" ] && proc_await '*'; do
+			case $PROC_LINE in
+			'bench: keeping the lock while recorded pid '*)
+				_kz=1
+				break
+				;;
+			'lock-shell-exit '*)
+				_kx=1
+				lk_why="the lock run exited ${PROC_LINE#lock-shell-exit } at its supervisor's KILL with no record wait"
+				;;
+			esac
+		done
+		[ -n "$lk_why" ] || [ -n "$_kz" ] || lk_why="the lock shell did not reach its record wait within $PROC_BOUND s of its supervisor's KILL"
+		[ -n "$lk_why" ] || kill -s KILL "$_kh" 2> /dev/null
+	elif [ -z "$lk_why" ]; then
+		kill -s KILL "$_kr" 2> /dev/null
+	fi
+	if [ -z "$lk_why" ]; then
+		if ! proc_await 'lock-shell-exit *'; then
+			lk_why="the lock run did not exit within $PROC_BOUND s of the KILL"
+		elif _kx=1; [ "$PROC_LINE" != 'lock-shell-exit 137' ]; then
+			lk_why="the lock run exited ${PROC_LINE#lock-shell-exit }, not 137, at the KILL"
+		elif ! kill -0 -- "-$_kg" 2> /dev/null; then
+			lk_why="the command's group $_kg did not outlive the KILL"
+		fi
+	fi
+	# one try: 75, the group named, and its command not started
+	if [ -z "$lk_why" ]; then
+		_ks=0
+		env TMPDIR="$_kd/tmp" BENCH_STATE="$_kd/state" BENCH_LOCK_WAIT=0 sh "$1/scripts/bench/bench.sh" lock run ll2 -- sh -c 'echo started > "$0"' "$_kd/ll2-ran" < /dev/null > "$_kd/ll2" 2>&1 || _ks=$?
+		if [ "$_ks" -ne 75 ] || [ -e "$_kd/ll2-ran" ]; then
+			lk_why="a lock run with no wait exited $_ks, not 75, while the group $_kg of the KILLed hold ran$([ ! -e "$_kd/ll2-ran" ] || echo ', and ran its command beside it')"
+		elif ! grep -q "^bench: process group $_kg, which an earlier hold recorded, still runs after 0 s; giving up\$" "$_kd/ll2"; then
+			lk_why="the lock run that gave up (75) did not name the group $_kg: $(tr '\n' '|' < "$_kd/ll2" | cut -c1-300)"
+		fi
+	fi
+	# the handshake: the second lock run's own waiting line
+	if [ -z "$lk_why" ]; then
+		env TMPDIR="$_kd/tmp" BENCH_STATE="$_kd/state" BENCH_LOCK_WAIT=300 sh -c 'st=0; sh "$@" || st=$?; echo "second-exit $st"' \
+			sh "$1/scripts/bench/bench.sh" lock run ll3 -- sh -c 'echo second-started >> "$0"' "$_kd/fifo" < /dev/null > "$_kd/fifo" 2>&1 &
+		_k2=$!
+		_kz=
+		while [ -z "$lk_why" ] && proc_await '*'; do
+			case $PROC_LINE in
+			'bench: waiting for the lock '*" while process group $_kg still runs, "*)
+				_kz=1
+				break
+				;;
+			second-started) lk_why="a second lock run started its command while the group $_kg of the KILLed hold ran" ;;
+			'second-exit '*) lk_why="a second lock run exited ${PROC_LINE#second-exit } while the group $_kg of the KILLed hold ran" ;;
+			esac
+		done
+		[ -n "$lk_why" ] || [ -n "$_kz" ] || lk_why="no waiting line from the second lock run within $PROC_BOUND s"
+		[ -n "$lk_why" ] || kill -0 -- "-$_kg" 2> /dev/null || lk_why="the group $_kg was gone at the second lock run's waiting line"
+	fi
+	# the first command ends; only then may the second's start
+	exec 7<> "$_kd/hold"
+	echo go >&7
+	exec 7>&-
+	_ko= _kz=
+	while [ -n "$_k2" ] && [ -z "$_kz" ] && proc_await '*'; do
+		case $PROC_LINE in
+		command-ended) _kg= _ko=1 ;;
+		second-started) [ -n "$_ko" ] || lk_why=${lk_why:-"the second lock run started its command before the first's had ended"} ;;
+		'second-exit '*)
+			_kz=1
+			[ "$PROC_LINE" = 'second-exit 0' ] || lk_why=${lk_why:-"the second lock run exited ${PROC_LINE#second-exit }, not 0, once the group was gone"}
+			;;
+		esac
+	done
+	if [ -n "$_k2" ] && [ -z "$_kz" ]; then lk_why=${lk_why:-"the second lock run did not end once the first command had ended"}; fi
+	# the second lock shell removed what the KILLed hold left of its command:
+	# after grant nothing is left to show; after shell the untold record
+	# stays for a person, with no command that may still run
+	if [ -z "$lk_why" ]; then
+		_kl=$(env BENCH_STATE="$_kd/state" sh "$1/scripts/bench/bench.sh" lock status 2>&1)
+		case $2:$_kl in
+		grant:lock=free) ;;
+		shell:"lock=free
+stale="*" untold=none rm -rf '"*) ;;
+		*) lk_why="lock status after the second lock run: $(printf '%s' "$_kl" | tr '\n' '|')" ;;
+		esac
+	fi
+	# end of file: everything the case started has ended
+	if ! proc_eof; then
+		lk_why=${lk_why:-"something held the FIFO $PROC_BOUND s after the command ended"}
+		lk_end
+	fi
+	wait "$_kp" 2> /dev/null
+	if [ -n "$_k2" ]; then wait "$_k2" 2> /dev/null; fi
+	_kg= _kr= _kx= _kp=
+	proc_close
+	PROC_BOUND=$_kb
+}
+for _lm in grant shell; do
+	sv_lockleft "$here" "$_lm"
+	if [ -n "$lk_why" ]; then
+		echo "$me: FAIL: lock left $_lm: $lk_why"
+		fails="$fails lock-left-$_lm"
+	elif [ "$_lm" = grant ]; then
+		echo "$me: ok   lock left grant: after a KILL of the grant alone, a lock run waits for the command's recorded group (75 with no wait) and starts its command only once the group is gone"
+	else
+		echo "$me: ok   lock left shell: after a KILL of the lock shell in its record wait, a lock run waits for the recorded group (75 with no wait) and starts its command only once the group is gone"
+	fi
+done
+# the mutant: the lock shell no longer looks for an earlier hold's live
+# group, so the next lock run reclaims the dead holder and runs beside it
+if sv_stage "$W/stage-left-unread" scripts/bench/core/lock.sh '	if bench_lock_left; then
+		bench_note "waiting' '	if false; then
+		bench_note "waiting'; then
+	for _lm in grant shell; do
+		sv_lockleft "$W/stage-left-unread" "$_lm"
+		case $lk_why in
+		'a lock run with no wait exited 0, not 75, while the group '*', and ran its command beside it') echo "$me: mutant left-unread: refused by lock left $_lm ($lk_why)" ;;
+		*)
+			echo "$me: FAIL: mutant left-unread passed the lock left $_lm case: ${lk_why:-held}"
+			fails="$fails left-unread-$_lm"
+			;;
+		esac
+	done
+elif [ -z "$sv_skip" ]; then
+	echo "$me: FAIL: mutant left-unread does not apply"
+	fails="$fails left-unread"
+fi
+# The two orders that a KILL can leave between the wrapper of the KILLed
+# hold's command ("bench.sh lock command", which has not started the command
+# yet) and the next lock shell (FIX425, review round 1). Nothing is KILLed
+# and nothing waits: each order is put by hand in a state of the case's own.
+# sv_leftorder <root> <mode> sets lk_why (empty: it held):
+#   listed  the next lock shell's bench_lock_left finds only the wrapper's
+#           temporary file, and the wrapper renames it into place while that
+#           lock shell checks (a stand-in ls does the rename once it has
+#           listed): the record must stay, since only the names that were
+#           listed before the check are removed
+#   holder  the next lock shell has taken <state>/lock first, so its holder
+#           file is another hold's: lock command exits 70, its command is not
+#           started and its record is gone; the same with no holder at all
+#           (a token that names no hold); with its own token in the holder
+#           file it starts the command (0)
+sv_leftorder() {
+	_kd=$W/sv-lo-$2-$(basename "$1")
+	lk_why=
+	rm -rf "${_kd:?}"
+	mkdir -p "${_kd:?}/tmp" "${_kd:?}/state/held/aaaaaaaaaaaaaaaa" || { lk_why="cannot set up the case"; return 1; }
+	if [ "$2" = listed ]; then
+		printf 'pid=4000000\nstart=-\nwritten=1\ntoken=aaaaaaaaaaaaaaaa\ngroup=4000000\n' > "$_kd/state/held/aaaaaaaaaaaaaaaa/cmd.tmp.abcdef"
+		_ks=0
+		env TMPDIR="$_kd/tmp" BENCH_STATE="$_kd/state" sh -c 'BENCH_ROOT=$1/scripts/bench
+. "$BENCH_ROOT/core/common.sh"
+. "$BENCH_ROOT/core/lock.sh"
+ls() {
+	command ls "$@" || return
+	if [ -f "$BENCH_STATE/held/aaaaaaaaaaaaaaaa/cmd.tmp.abcdef" ]; then
+		mv "$BENCH_STATE/held/aaaaaaaaaaaaaaaa/cmd.tmp.abcdef" "$BENCH_STATE/held/aaaaaaaaaaaaaaaa/cmd.4000000"
+		echo renamed >> "$BENCH_STATE/order"
+	fi
+}
+bench_lock_init
+BENCH_LOCK_MINE=bbbbbbbbbbbbbbbb
+bench_lock_left
+echo "left $?" >> "$BENCH_STATE/order"' sh "$1" > "$_kd/out" 2>&1 || _ks=$?
+		if [ "$_ks" -ne 0 ] || [ "$(tr '\n' ' ' < "$_kd/state/order" 2> /dev/null)" != 'renamed left 1 ' ]; then
+			lk_why="the order was not put (status $_ks: $(tr '\n' ' ' < "$_kd/state/order" 2> /dev/null): $(tr '\n' '|' < "$_kd/out" | cut -c1-200))"
+		elif [ ! -f "$_kd/state/held/aaaaaaaaaaaaaaaa/cmd.4000000" ]; then
+			lk_why="a record renamed into place after the listing was removed with the names of a second listing"
+		fi
+		return 0
+	fi
+	for _kz in other none own; do
+		rm -rf "${_kd:?}/state/lock" "${_kd:?}/ran"
+		case $_kz in
+		other) mkdir "$_kd/state/lock" && printf 'label=x\npid=1\nchild=1\nstart=x\ntoken=bbbbbbbbbbbbbbbb\n' > "$_kd/state/lock/holder" ;;
+		own) mkdir "$_kd/state/lock" && printf 'label=x\npid=1\nchild=1\nstart=x\ntoken=aaaaaaaaaaaaaaaa\n' > "$_kd/state/lock/holder" ;;
+		esac
+		_ks=0
+		env TMPDIR="$_kd/tmp" BENCH_STATE="$_kd/state" BENCH_LOCK_TOKEN=aaaaaaaaaaaaaaaa sh "$1/scripts/bench/bench.sh" lock command -- sh -c 'echo started > "$0"' "$_kd/ran" < /dev/null > "$_kd/out" 2>&1 || _ks=$?
+		case $_kz:$_ks in
+		own:0)
+			[ -e "$_kd/ran" ] || lk_why="lock command under its own holder exited 0 and did not run its command"
+			;;
+		own:*) lk_why="lock command under its own holder exited $_ks, not 0: $(tr '\n' '|' < "$_kd/out" | cut -c1-200)" ;;
+		*)
+			if [ "$_ks" -ne 70 ] || [ -e "$_kd/ran" ]; then
+				lk_why="lock command exited $_ks, not 70, with the holder of <state>/lock not its own ($_kz)$([ ! -e "$_kd/ran" ] || echo ', and ran its command')"
+			elif [ -d "$_kd/state/held/aaaaaaaaaaaaaaaa" ]; then
+				lk_why="lock command left its record behind at its 70 ($_kz)"
+			fi
+			;;
+		esac
+		[ -z "$lk_why" ] || break
+	done
+	rm -rf "${_kd:?}/state/lock"
+}
+for _lm in listed holder; do
+	sv_leftorder "$here" "$_lm"
+	if [ -n "$lk_why" ]; then
+		echo "$me: FAIL: lock left $_lm: $lk_why"
+		fails="$fails lock-left-$_lm"
+	elif [ "$_lm" = listed ]; then
+		echo "$me: ok   lock left listed: a command's record that is renamed into place while the next lock shell checks the listed names stays"
+	else
+		echo "$me: ok   lock left holder: lock command starts its command only while the holder in <state>/lock is its own hold's (70 otherwise, and with no holder)"
+	fi
+done
+# their mutants: the names are listed again for the removal, and lock
+# command no longer reads the holder
+if sv_stage "$W/stage-left-relisted" scripts/bench/core/lock.sh '	for _cg_f in "$@"; do
+		if [ -d "$_cg_f" ]' '	for _cg_f in "${BENCH_LOCK_HOLD:?}"/cmd.*; do
+		if [ -d "$_cg_f" ]'; then
+	sv_leftorder "$W/stage-left-relisted" listed
+	case $lk_why in
+	'a record renamed into place after the listing was removed '*) echo "$me: mutant left-relisted: refused by lock left listed ($lk_why)" ;;
+	*)
+		echo "$me: FAIL: mutant left-relisted passed the lock left listed case: ${lk_why:-held}"
+		fails="$fails left-relisted"
+		;;
+	esac
+elif [ -z "$sv_skip" ]; then
+	echo "$me: FAIL: mutant left-relisted does not apply"
+	fails="$fails left-relisted"
+fi
+if sv_stage "$W/stage-holder-unread" scripts/bench/core/lock.sh '	if [ "$(bench_kv "$_lc_h" token)" != "$BENCH_LOCK_TOKEN" ]; then' '	if false; then'; then
+	sv_leftorder "$W/stage-holder-unread" holder
+	case $lk_why in
+	'lock command exited 0, not 70, with the holder of <state>/lock not its own (other), and ran its command') echo "$me: mutant holder-unread: refused by lock left holder ($lk_why)" ;;
+	*)
+		echo "$me: FAIL: mutant holder-unread passed the lock left holder case: ${lk_why:-held}"
+		fails="$fails holder-unread"
+		;;
+	esac
+elif [ -z "$sv_skip" ]; then
+	echo "$me: FAIL: mutant holder-unread does not apply"
+	fails="$fails holder-unread"
+fi
+# The lock shell does not wait for the process group that it was itself
+# called from (FIX425 review round 2). The state that a KILL leaves is put
+# with no KILL: a holder file in <state>/lock that names a process that has
+# exited, with the token of the hold, and the hold's command started through
+# "bench.sh lock command" as the leader of a process group of its own (job
+# control), so its record cmd.<pgid> is in place and live. Each lock run
+# below has BENCH_LOCK_WAIT=0, so none waits: it starts its command or
+# exits 75 at once, and says which on the FIFO.
+# sv_leftself <root> <mode> sets lk_why (empty: it held):
+#   self     the recorded command itself calls lock run: 0, its command ran
+#   child    a child of the recorded command, in a process group of its
+#            own, calls lock run: 0 (the ancestry, not the caller's group)
+#   outside  a process that is no descendant of the recorded command (this
+#            check's shell) calls lock run with the dead hold's token in
+#            BENCH_LOCK_TOKEN: 75, its command not started, the group named
+#            (an inherited token is no key)
+#   two      the recorded command writes a second dead holder and starts a
+#            second hold's command the same way, inside itself; that one
+#            calls lock run: 0, though two recorded groups are live
+sv_leftself() {
+	_kd=$W/sv-ls-$2-$(basename "$1")
+	lk_why=
+	rm -rf "${_kd:?}"
+	mkdir -p "${_kd:?}/tmp" "${_kd:?}/state/lock" && mkfifo "${_kd:?}/fifo" "${_kd:?}/hold" || { lk_why="cannot set up the case"; return 1; }
+	_kq=$(sh -c 'echo $$')
+	printf 'label=dead\npid=%s\nchild=%s\nstart=x\ntoken=aaaaaaaaaaaaaaaa\n' "$_kq" "$_kq" > "$_kd/state/lock/holder"
+	_kb=$PROC_BOUND
+	PROC_BOUND=60
+	proc_open "$_kd/fifo"
+	_ki='st=0; sh "$1/scripts/bench/bench.sh" lock run in -- sh -c "echo inner-ran >> \"\$0\"" "$0" > "$2/in" 2>&1 || st=$?; echo "inner-exit $st" >> "$0"'
+	case $2 in
+	self) _kc='echo "command pid=$$" >> "$0"; '"$_ki" ;;
+	child) _kc='echo "command pid=$$" >> "$0"; set -m; ( '"$_ki"' ) & wait "$!"' ;;
+	outside) _kc='echo "command pid=$$" >> "$0"; read x < "$3"' ;;
+	two) _kc='printf "label=dead\npid=%s\nchild=%s\nstart=x\ntoken=bbbbbbbbbbbbbbbb\n" "$4" "$4" > "$2/state/lock/holder"; set -m; BENCH_LOCK_TOKEN=bbbbbbbbbbbbbbbb sh "$1/scripts/bench/bench.sh" lock command -- sh -c '\''echo "command pid=$$" >> "$0"; '"$_ki"\'' "$0" "$1" "$2" & wait "$!"' ;;
+	esac
+	set -m
+	env TMPDIR="$_kd/tmp" BENCH_STATE="$_kd/state" BENCH_LOCK_TOKEN=aaaaaaaaaaaaaaaa BENCH_LOCK_WAIT=0 BENCH_STOP_GRACE=1 \
+		sh "$1/scripts/bench/bench.sh" lock command -- sh -c "$_kc" "$_kd/fifo" "$1" "$_kd" "$_kd/hold" "$_kq" < /dev/null > "$_kd/fifo" 2>&1 &
+	_kp=$!
+	set +m
+	_kg=$_kp _kx=1
+	exec 7<> "$_kd/hold"
+	_kn=
+	if proc_await 'command pid=*'; then _kn=${PROC_LINE#command pid=}; else lk_why="the recorded command did not start: $(tr '\n' '|' < "$_kd/state/lock/holder" | cut -c1-120)"; fi
+	proc_alone
+	if [ -n "$lk_why" ]; then
+		:
+	elif [ "$2" = outside ]; then
+		_ks=0
+		env TMPDIR="$_kd/tmp" BENCH_STATE="$_kd/state" BENCH_LOCK_TOKEN=aaaaaaaaaaaaaaaa BENCH_LOCK_WAIT=0 sh "$1/scripts/bench/bench.sh" lock run out -- sh -c 'echo started > "$0"' "$_kd/ran" < /dev/null > "$_kd/in" 2>&1 || _ks=$?
+		if [ "$_ks" -ne 75 ] || [ -e "$_kd/ran" ]; then
+			lk_why="a lock run from outside the recorded group, with the dead hold's token, exited $_ks, not 75$([ ! -e "$_kd/ran" ] || echo ', and ran its command beside it')"
+		elif ! grep -q "^bench: process group $_kn, which an earlier hold recorded, still runs after 0 s; giving up\$" "$_kd/in"; then
+			lk_why="the lock run that gave up (75) did not name the group $_kn: $(tr '\n' '|' < "$_kd/in" | cut -c1-300)"
+		fi
+	else
+		_ko= _kz=
+		while proc_await '*'; do
+			case $PROC_LINE in
+			inner-ran) _ko=1 ;;
+			'inner-exit '*)
+				_kz=${PROC_LINE#inner-exit }
+				break
+				;;
+			esac
+		done
+		if [ "$_kz" != 0 ] || [ -z "$_ko" ]; then
+			lk_why="a lock run called from the recorded group ($2) exited ${_kz:-with no line}, not 0, or did not run its command: $(tr '\n' '|' < "$_kd/in" 2> /dev/null | cut -c1-300)"
+		fi
+	fi
+	echo go >&7
+	if ! proc_eof; then
+		lk_why=${lk_why:-"something held the FIFO $PROC_BOUND s after the case let the command end"}
+		lk_end
+	fi
+	wait "$_kp" 2> /dev/null
+	exec 7>&-
+	_kg= _kr= _kx= _kp=
+	proc_close
+	PROC_BOUND=$_kb
+}
+for _lm in self child outside two; do
+	sv_leftself "$here" "$_lm"
+	if [ -n "$lk_why" ]; then
+		echo "$me: FAIL: lock left $_lm: $lk_why"
+		fails="$fails lock-left-$_lm"
+	else
+		case $_lm in
+		self) echo "$me: ok   lock left self: the command of a dead hold that calls lock run does not wait for its own process group (0)" ;;
+		child) echo "$me: ok   lock left child: nor does its child in a process group of its own (0)" ;;
+		outside) echo "$me: ok   lock left outside: a caller outside that group waits for it though it carries the dead hold's token (75)" ;;
+		two) echo "$me: ok   lock left two: the command of a dead hold inside another dead hold's command waits for neither group (0)" ;;
+		esac
+	fi
+done
+# the mutants, one for each half of the key (the group of an ancestor, of
+# any ancestor and of nothing else) and one with no key
+if sv_stage "$W/stage-anc-unread" scripts/bench/core/lock.sh '				case " $BENCH_LOCK_ANC " in *" $_lf_i "*) continue ;; esac' '				:'; then
+	sv_leftself "$W/stage-anc-unread" self
+	case $lk_why in
+	'a lock run called from the recorded group (self) exited 75, not 0, '*) echo "$me: mutant anc-unread: refused by lock left self ($(printf '%s' "$lk_why" | cut -c1-80))" ;;
+	*)
+		echo "$me: FAIL: mutant anc-unread passed the lock left self case: ${lk_why:-held}"
+		fails="$fails anc-unread"
+		;;
+	esac
+elif [ -z "$sv_skip" ]; then
+	echo "$me: FAIL: mutant anc-unread does not apply"
+	fails="$fails anc-unread"
+fi
+if sv_stage "$W/stage-anc-parent-only" scripts/bench/core/lock.sh '				p = pp[p]' '				p = 1'; then
+	sv_leftself "$W/stage-anc-parent-only" child
+	case $lk_why in
+	'a lock run called from the recorded group (child) exited 75, not 0, '*) echo "$me: mutant anc-parent-only: refused by lock left child ($(printf '%s' "$lk_why" | cut -c1-80))" ;;
+	*)
+		echo "$me: FAIL: mutant anc-parent-only passed the lock left child case: ${lk_why:-held}"
+		fails="$fails anc-parent-only"
+		;;
+	esac
+elif [ -z "$sv_skip" ]; then
+	echo "$me: FAIL: mutant anc-parent-only does not apply"
+	fails="$fails anc-parent-only"
+fi
+if sv_stage "$W/stage-anc-any-group" scripts/bench/core/lock.sh '		{ pp[$1] = $2; pg[$1] = $3 }' '		{ pp[$1] = $2; pg[$1] = $3; out = out " " $3 }'; then
+	sv_leftself "$W/stage-anc-any-group" outside
+	case $lk_why in
+	"a lock run from outside the recorded group, with the dead hold's token, exited 0, not 75, and ran its command beside it") echo "$me: mutant anc-any-group: refused by lock left outside ($lk_why)" ;;
+	*)
+		echo "$me: FAIL: mutant anc-any-group passed the lock left outside case: ${lk_why:-held}"
+		fails="$fails anc-any-group"
+		;;
+	esac
+elif [ -z "$sv_skip" ]; then
+	echo "$me: FAIL: mutant anc-any-group does not apply"
+	fails="$fails anc-any-group"
+fi
+# What the lock removes and reads in <state>/held is its own (FIX425 review
+# round 2, security N2 and N3). Nothing runs on: each is one call on a state
+# of the case's own.
+# sv_leftown <root> <mode> sets lk_why (empty: it held):
+#   names   beside an ended command's record and a temporary file of its
+#           writer, a file cmd.c in a dead hold's directory: bench_lock_left
+#           removes the first two and leaves cmd.c, and lock status then
+#           shows the directory (stale=)
+#   link    <state>/held is a link to a directory: lock run exits 70, runs
+#           nothing and removes nothing there
+#   recdir  a directory stands under the name of the record that lock
+#           command is about to write (made by the process that then becomes
+#           it): 70, the command not started, nothing left in that directory
+#   holdlink  the hold's own records directory is a link to a directory:
+#           lock command exits 70, the command not started, no record
+#           behind the link
+sv_leftown() {
+	_kd=$W/sv-lw-$2-$(basename "$1")
+	lk_why=
+	rm -rf "${_kd:?}"
+	mkdir -p "${_kd:?}/tmp" "${_kd:?}/state/held/aaaaaaaaaaaaaaaa" "${_kd:?}/real/aaaaaaaaaaaaaaaa" || { lk_why="cannot set up the case"; return 1; }
+	_ks=0
+	case $2 in
+	names)
+		_kh=$_kd/state/held/aaaaaaaaaaaaaaaa
+		printf 'pid=4000000\nstart=-\nwritten=1\ntoken=aaaaaaaaaaaaaaaa\ngroup=4000000\n' > "$_kh/cmd.4000000"
+		: > "$_kh/cmd.tmp.abcdef"
+		: > "$_kh/cmd.c"
+		env TMPDIR="$_kd/tmp" BENCH_STATE="$_kd/state" sh -c 'BENCH_ROOT=$1/scripts/bench
+. "$BENCH_ROOT/core/common.sh"
+. "$BENCH_ROOT/core/lock.sh"
+bench_lock_init
+BENCH_LOCK_MINE=bbbbbbbbbbbbbbbb
+bench_lock_left
+echo "left $?" > "$BENCH_STATE/order"' sh "$1" > "$_kd/out" 2>&1 || _ks=$?
+		_kl=$(env BENCH_STATE="$_kd/state" sh "$1/scripts/bench/bench.sh" lock status 2>&1)
+		if [ "$_ks" -ne 0 ] || [ "$(cat "$_kd/state/order" 2> /dev/null)" != 'left 1' ]; then
+			lk_why="bench_lock_left did not run to its end (status $_ks): $(tr '\n' '|' < "$_kd/out" | cut -c1-200)"
+		elif [ ! -f "$_kh/cmd.c" ]; then
+			lk_why="a file that is no record of the lock's (cmd.c) was removed from a records directory"
+		elif [ -e "$_kh/cmd.4000000" ] || [ -e "$_kh/cmd.tmp.abcdef" ]; then
+			lk_why="an ended command's record, or its writer's temporary file, was not removed"
+		else
+			case $_kl in
+			"lock=free
+stale=aaaaaaaaaaaaaaaa untold=none rm -rf '"*) ;;
+			*) lk_why="lock status does not show the directory that keeps cmd.c: $(printf '%s' "$_kl" | tr '\n' '|')" ;;
+			esac
+		fi
+		;;
+	link)
+		rm -rf "${_kd:?}/state/held"
+		: > "$_kd/real/aaaaaaaaaaaaaaaa/cmd.4000000"
+		ln -s "$_kd/real" "$_kd/state/held" || { lk_why="cannot set up the case"; return 1; }
+		env TMPDIR="$_kd/tmp" BENCH_STATE="$_kd/state" BENCH_LOCK_WAIT=0 sh "$1/scripts/bench/bench.sh" lock run x -- sh -c 'echo started > "$0"' "$_kd/ran" < /dev/null > "$_kd/out" 2>&1 || _ks=$?
+		if [ "$_ks" -ne 70 ] || [ -e "$_kd/ran" ]; then
+			lk_why="a lock run on a state whose held is a link exited $_ks, not 70$([ ! -e "$_kd/ran" ] || echo ', and ran its command')"
+		elif [ ! -f "$_kd/real/aaaaaaaaaaaaaaaa/cmd.4000000" ]; then
+			lk_why="a file behind the link was removed"
+		fi
+		;;
+	recdir)
+		mkdir "$_kd/state/lock" && printf 'label=x\npid=1\nchild=1\nstart=x\ntoken=aaaaaaaaaaaaaaaa\n' > "$_kd/state/lock/holder"
+		env TMPDIR="$_kd/tmp" BENCH_STATE="$_kd/state" BENCH_LOCK_TOKEN=aaaaaaaaaaaaaaaa sh -c 'mkdir "$1/state/held/aaaaaaaaaaaaaaaa/cmd.$$" && echo "$$" > "$1/pid" && exec sh "$2/scripts/bench/bench.sh" lock command -- sh -c "echo started > \"\$0\"" "$1/ran"' sh "$_kd" "$1" < /dev/null > "$_kd/out" 2>&1 || _ks=$?
+		_kq=$(cat "$_kd/pid" 2> /dev/null)
+		if [ "$_ks" -ne 70 ] || [ -e "$_kd/ran" ]; then
+			lk_why="lock command exited $_ks, not 70, with a directory in the place of its record$([ ! -e "$_kd/ran" ] || echo ', and ran its command with no record')"
+		elif [ -n "$(ls "$_kd/state/held/aaaaaaaaaaaaaaaa/cmd.$_kq" 2>&1)" ]; then
+			lk_why="lock command left a file in the directory that stood in the place of its record"
+		fi
+		rm -rf "${_kd:?}/state/lock"
+		;;
+	holdlink)
+		rmdir "$_kd/state/held/aaaaaaaaaaaaaaaa" && ln -s "$_kd/real/aaaaaaaaaaaaaaaa" "$_kd/state/held/aaaaaaaaaaaaaaaa" || { lk_why="cannot set up the case"; return 1; }
+		mkdir "$_kd/state/lock" && printf 'label=x\npid=1\nchild=1\nstart=x\ntoken=aaaaaaaaaaaaaaaa\n' > "$_kd/state/lock/holder"
+		env TMPDIR="$_kd/tmp" BENCH_STATE="$_kd/state" BENCH_LOCK_TOKEN=aaaaaaaaaaaaaaaa sh "$1/scripts/bench/bench.sh" lock command -- sh -c 'echo started > "$0"' "$_kd/ran" < /dev/null > "$_kd/out" 2>&1 || _ks=$?
+		if [ "$_ks" -ne 70 ] || [ -e "$_kd/ran" ]; then
+			lk_why="lock command exited $_ks, not 70, with its records directory a link$([ ! -e "$_kd/ran" ] || echo ', and ran its command')"
+		elif [ -n "$(ls "$_kd/real/aaaaaaaaaaaaaaaa")" ]; then
+			lk_why="lock command left a file behind the link"
+		fi
+		rm -rf "${_kd:?}/state/lock"
+		;;
+	esac
+}
+for _lm in names link recdir holdlink; do
+	sv_leftown "$here" "$_lm"
+	if [ -n "$lk_why" ]; then
+		echo "$me: FAIL: lock left $_lm: $lk_why"
+		fails="$fails lock-left-$_lm"
+	else
+		case $_lm in
+		names) echo "$me: ok   lock left names: only an ended command's record and its writer's temporary file are removed from a records directory" ;;
+		link) echo "$me: ok   lock left link: a records directory that is a link is refused (70), and nothing behind it is removed" ;;
+		recdir) echo "$me: ok   lock left recdir: lock command starts nothing when a directory stands in the place of its record (70)" ;;
+		holdlink) echo "$me: ok   lock left holdlink: lock command starts nothing when its hold's records directory is a link (70)" ;;
+		esac
+	fi
+done
+if sv_stage "$W/stage-hold-link" scripts/bench/core/lock.sh '		[ ! -h "${BENCH_LOCK_HOLD:?}" ]; then' '		:; then'; then
+	sv_leftown "$W/stage-hold-link" holdlink
+	case $lk_why in
+	'lock command exited 0, not 70, with its records directory a link, and ran its command') echo "$me: mutant hold-link: refused by lock left holdlink ($lk_why)" ;;
+	*)
+		echo "$me: FAIL: mutant hold-link passed the lock left holdlink case: ${lk_why:-held}"
+		fails="$fails hold-link"
+		;;
+	esac
+elif [ -z "$sv_skip" ]; then
+	echo "$me: FAIL: mutant hold-link does not apply"
+	fails="$fails hold-link"
+fi
+if sv_stage "$W/stage-names-any" scripts/bench/core/lock.sh '	set -- "${BENCH_LOCK_HOLD:?}"/cmd.[0-9]* "${BENCH_LOCK_HOLD:?}"/cmd.tmp.*' '	set -- "${BENCH_LOCK_HOLD:?}"/cmd.*'; then
+	sv_leftown "$W/stage-names-any" names
+	case $lk_why in
+	'a file that is no record of the lock'*) echo "$me: mutant names-any: refused by lock left names ($lk_why)" ;;
+	*)
+		echo "$me: FAIL: mutant names-any passed the lock left names case: ${lk_why:-held}"
+		fails="$fails names-any"
+		;;
+	esac
+elif [ -z "$sv_skip" ]; then
+	echo "$me: FAIL: mutant names-any does not apply"
+	fails="$fails names-any"
+fi
+if sv_stage "$W/stage-held-link" scripts/bench/core/lock.sh '	[ ! -h "${BENCH_LOCK_HELD:?}" ] || bench_die 70' '	[ ! -h "${BENCH_LOCK_HELD:?}" ] || : 70'; then
+	sv_leftown "$W/stage-held-link" link
+	case $lk_why in
+	'a lock run on a state whose held is a link exited 0, not 70, and ran its command') echo "$me: mutant held-link: refused by lock left link ($lk_why)" ;;
+	*)
+		echo "$me: FAIL: mutant held-link passed the lock left link case: ${lk_why:-held}"
+		fails="$fails held-link"
+		;;
+	esac
+elif [ -z "$sv_skip" ]; then
+	echo "$me: FAIL: mutant held-link does not apply"
+	fails="$fails held-link"
+fi
+if sv_stage "$W/stage-record-untyped" scripts/bench/core/lock.sh '		[ ! -f "${BENCH_LOCK_HOLD:?}/cmd.$$" ] || [ -h "${BENCH_LOCK_HOLD:?}/cmd.$$" ]; then' '		false; then'; then
+	sv_leftown "$W/stage-record-untyped" recdir
+	case $lk_why in
+	'lock command exited 0, not 70, with a directory in the place of its record, and ran its command with no record') echo "$me: mutant record-untyped: refused by lock left recdir ($lk_why)" ;;
+	*)
+		echo "$me: FAIL: mutant record-untyped passed the lock left recdir case: ${lk_why:-held}"
+		fails="$fails record-untyped"
+		;;
+	esac
+elif [ -z "$sv_skip" ]; then
+	echo "$me: FAIL: mutant record-untyped does not apply"
+	fails="$fails record-untyped"
 fi
 # The release that keeps the lock for a recorded command ends only when a
 # read of the record says that the command is gone (FIX329,
@@ -3123,7 +3710,7 @@ for _lm in \
 	set +e^	trap '' INT TERM HUP" \
 	'read^record-unread-gone^scripts/bench/core/lock.sh^			case $_lu_p in 0* | 1 | *[!0-9]*) continue ;; esac^			continue' \
 	'awk^record-by-awk^scripts/bench/core/lock.sh^		bench_lock_kv "$_lu_h" hand^		_kv_v=$(bench_kv "$_lu_h" hand)' \
-	'unlisted^unlisted-empty^scripts/bench/core/lock.sh^ || _lu_l=untold.0^ || _lu_l=' \
+	'unlisted^unlisted-empty^scripts/bench/core/lock.sh^ || _lu_l=$_lu_x.0^ || _lu_l=' \
 	'unreadable^unread-removal-early^scripts/bench/core/lock.sh^				kill -0 -- "-$_ls_y" 2> /dev/null || _ls_m=^				_ls_m=' \
 	"stderr^note-in-shell^scripts/bench/core/common.sh^	(printf 'bench: %s\\n' \"\$*\" >&2) || :^	printf 'bench: %s\\n' \"\$*\" >&2 || :"; do
 	_lmc=${_lm%%^*} _lmr=${_lm#*^}
