@@ -3,6 +3,25 @@
 This list explains all commands added by Yamagi Quake II and inherited by Portmanbeau Quake II. All of the
 original clients (Vanilla Quake II) commands are still in place.
 
+<a id="server-text"></a>**What a server may not run.** A server can send the
+client console commands, and a demo holds such text too. The client runs
+them, but for a few that only the player may give: [import_md5](#import_md5),
+[optimize](#optimize), [setenv](#setenv), [upscale_cancel](#upscale_cancel),
+[upscale_textures](#upscale_textures), on iOS
+[ios_orientation](#ios_orientation) and, in a test build, the `script` of
+[in_probe](#in_probe). Nor may that text set the cvars `gl3_libgl`,
+`logfile`, `log_stats`, `nextdemo`, `nextserver`, `s_sdldriver` and
+`vid_preset_saved`. The refusal is one line in the console, and nothing
+changes. An alias, a key or a cvar's value that a server wrote counts as the
+server's text when the player uses it; the player's own console, keys,
+aliases, config files and menus are not refused in this way (`import_md5` and
+`upscale_textures` have further limits, given there). One exception: a key
+that the client reads while a server's or a demo's line still runs, as during
+the `precache` that loads a level's sounds, counts as that line's. It is
+refused, and works when it is pressed again. The list of these commands, and
+of those a server may run with what each of them does, is in
+`tests/baselines/player-only-commands.txt` in the source.
+
 
 * **cycleweap <weapons>**: Cycles through the given weapons. Can be used
   to bind several weapons on one key. The list is provided as a list of
@@ -22,7 +41,7 @@ original clients (Vanilla Quake II) commands are still in place.
   does not fit is refused as a whole too, with a line that names it. Only
   a game module that sends one command in several parts can lose a part.
 
-* **in_probe <what> [args]**: Only in a test build (compiled with
+* **in_probe <what> [args]**: Only in a test build (compiled with <a id="in_probe"></a>
   `-DYQ2_INPUT_PROBE`, TASK23); a release has no such command. Drives
   input without hands, since a simulator cannot press a controller
   button: `pad` attaches an SDL virtual gamepad, which the engine finds
@@ -109,7 +128,7 @@ original clients (Vanilla Quake II) commands are still in place.
   between `coop`, `dm` and `sp` without having to set three cvars the
   correct way. `?` prints the current mode.
 
-* **import_md5 <pak>**: Copies the MD5 models of your own copy of the
+* **import_md5 <pak>**: Copies the MD5 models of your own copy of the <a id="import_md5"></a>
   Quake II re-release into the write directory, for the Metal
   renderer's MD5 support. `pak` is the path to the re-release's
   `baseq2/pak0.pak` (quote it if it holds spaces). The pak is opened
@@ -140,7 +159,7 @@ original clients (Vanilla Quake II) commands are still in place.
   refused before the command reads it: it prints the refusal and copies
   nothing.
 
-* **ios_orientation <name>**: iOS (iPhone and iPad) only; not registered on tvOS or visionOS. Asks the window
+* **ios_orientation <name>**: <a id="ios_orientation"></a>iOS (iPhone and iPad) only; not registered on tvOS or visionOS. Asks the window
   scene for an interface orientation, the way turning the device does, so
   a test can change the window's size or insets with no hand on the
   device. `name` is `portrait`, `portraitupsidedown`, `landscapeleft`,
@@ -207,11 +226,9 @@ original clients (Vanilla Quake II) commands are still in place.
   or the client program with `dedicated 1`) the command runs as if typed
   at its console. In a game that a player hosts from the client it counts
   as a server's text, whoever sent it, the host included. There `rcon`
-  cannot run `import_md5`, `setenv`, `upscale_textures`,
-  `upscale_cancel` or, in a test build, `in_probe script`, nor set
-  `gl3_libgl`, `logfile`, `log_stats`, `s_sdldriver`, `vid_preset_saved`,
-  `nextserver` or `nextdemo` (so of `map <a>+<b>` only the first level is
-  kept): the sender gets the refusal. Other cvars, bindings and aliases
+  runs and sets nothing of [what a server may not](#server-text) (so of
+  `map <a>+<b>` only the first level is kept, since `nextserver` is one of
+  them): the sender gets the refusal. Other cvars, bindings and aliases
   it sets hold for the session and are not saved in `config.cfg` (a
   savegame keeps the rules of its game, such as `skill`, whoever set
   them): a cvar it changed is left out until the host types another value
@@ -225,13 +242,13 @@ original clients (Vanilla Quake II) commands are still in place.
   as an uncompressed 24-bit TGA. TGA is the only format; the argument is
   optional and, if given, must be `tga`.
 
-* **setenv <name> <value>**: Sets an environment variable of the client
+* **setenv <name> <value>**: Sets an environment variable of the client <a id="setenv"></a>
   process (`setenv <name>` prints it). The value stays for the life of the
   process, so what reads it later (the `MGL_*` variables of the Metal shim,
   say) sees it. It is refused from a server's or a demo's text: a server's
   line that names it prints the refusal and sets nothing.
 
-* **optimize run [name] | cancel | report | undo**: The settings
+* **optimize run [name] | cancel | report | undo**: The settings <a id="optimize"></a>
   optimizer (docs/plans/settings-optimizer.md), Metal renderer only. `run`
   plays the benchmark, `timedemo 1` on `optimize_demo`, which ends the
   current game: once untimed (the probe), once with the player's own
@@ -265,6 +282,9 @@ original clients (Vanilla Quake II) commands are still in place.
   an error while the demo starts, fails the run the same way, with its
   own reason. A run started from the menu ends on its result screen
   (`030_configuration.md`); the console lines are the same either way.
+  A server's or a demo's line that names the command, the benchmark's own
+  demo included, is refused before the command reads it: it prints the
+  refusal and changes nothing.
 
 * **record <name>**: Records the game being played to `demos/<name>.dm2`
   in the write directory. The directories of the name are made, with the
@@ -314,7 +334,7 @@ original clients (Vanilla Quake II) commands are still in place.
 
 * **teleport <x y z>**: Teleports the player to the given coordinates.
 
-* **upscale_cancel**: Ends the `upscale_textures` run under way after
+* **upscale_cancel**: Ends the `upscale_textures` run under way after <a id="upscale_cancel"></a>
   the texture it is on. The files it finished stay, none is left half
   written, and the command without `force` goes on from there. After a
   run with `force`, the files it did not reach keep their earlier
@@ -322,7 +342,7 @@ original clients (Vanilla Quake II) commands are still in place.
   again. A server's or a demo's line that names it is refused before
   the command reads it: it prints the refusal and the run goes on.
 
-* **upscale_textures <2|4> [scale2x|metalfx|vt] [force] [quit]**: Writes PNG
+* **upscale_textures <2|4> [scale2x|metalfx|vt] [force] [quit]**: Writes PNG <a id="upscale_textures"></a>
   versions, twice or four times the size, of the world textures, the
   faces of the skies and the model and player skin images of the game
   data into the write directory, where `r_retexturing 1` loads them.
