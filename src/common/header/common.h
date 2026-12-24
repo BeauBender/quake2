@@ -561,6 +561,9 @@ extern cvar_t *cvar_vars;
 
 cvar_t *Cvar_Get(const char *var_name, const char *value, int flags);
 
+/* the variable, NULL if there is none: registers nothing */
+cvar_t *Cvar_FindVar(const char *var_name);
+
 /* creates the variable if it doesn't exist, or returns the existing one */
 /* if it exists, the value will not be changed, but flags will be ORed in */
 /* that allows variables to be unarchived without needing bitflags */
@@ -597,6 +600,13 @@ qboolean Cvar_ServerWrote(const char *var_name);
 /* true if a server line wrote the value the cvar holds and the */
 /* player's text has not written it since (FIX158): vstr queues it */
 /* as server text, and a line that expands it with $ is the server's. */
+
+const char *Cvar_ServerReplaced(const char *var_name);
+
+/* the value such a server line replaced, the first of them; "" if none */
+/* is known (FIX444): a menu asks it whether the player had the number. */
+/* The string is valid until the next write of that cvar: a caller that */
+/* needs it longer copies it. */
 
 void Cvar_Borrow(const char *var_name, const char *value);
 void Cvar_GiveBack(const char *var_name);

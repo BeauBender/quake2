@@ -2076,22 +2076,85 @@ gfx_row(const char *cvar)
 	return -1;
 }
 
-/* each preset is exactly the card's table: every row it sets, the value, and the rows it leaves alone */
-TEST(vidrules_gfx_presets_are_the_table)
+/* a row of the presets' table in a document: "" for a cell that sets nothing */
+typedef struct
 {
-	static const struct { const char *cvar; int restart; const char *v[VIDGFX_COUNT]; } want[] = {
-		{ "r_presentation", 1, { "0", "3", "3" } },
-		{ "r_metalfx", 0, { "2", "2", "2" } },
-		{ "r_metalfx_scale", 0, { "0.5", "0.5", "0.75" } },
-		{ "r_rt_denoiser", 0, { NULL, "1", "1" } },
-		{ "r_anisotropic", 1, { "16", "16", "16" } },
-		{ "r_md5", 1, { "0", "1", "1" } },
-		{ "r_retexturing", 1, { "0", "1", "1" } },
-		{ "r_hdr", 0, { "0", "0", "0" } },
-	};
+	char cvar[32];
+	int restart;
+	char v[VIDGFX_COUNT][VIDGFX_VALUELEN];
+} gfx_docrow_t;
 
-	T_EQ_INT(VidRules_GfxNum(), (int)(sizeof(want) / sizeof(want[0])));
-	for (size_t k = 0; k < sizeof(want) / sizeof(want[0]); k++)
+#define GFX_DOCROWS 32
+
+/* the text between the first two backticks of the cell that starts at s, "" for none; the next cell, or NULL */
+static const char *
+gfx_doc_cell(const char *s, char *out, size_t len)
+{
+	const char *end = strchr(s, '|');
+	const char *a = strchr(s, '`');
+	const char *b = a ? strchr(a + 1, '`') : NULL;
+
+	out[0] = '\0';
+	if (end && b && b < end)
+	{
+		snprintf(out, len, "%.*s", (int)(b - a - 1), a + 1);
+	}
+	return end ? end + 1 : NULL;
+}
+
+/* the tables of the presets in the document at path, found by their heading row; the rows of the last one */
+static int
+gfx_doc_tables(const char *path, gfx_docrow_t *rows, int *n)
+{
+	char line[1024];
+	int tables = 0, in = 0;
+	FILE *f = fopen(path, "r");
+
+	T_CHECK(f != NULL);
+	while (f && fgets(line, sizeof(line), f))
+	{
+		const char *s = line + strspn(line, " ");
+
+		if (strstr(s, "| Performance | Balanced | Quality |"))
+		{
+			tables++;
+			in = 1;
+			*n = 0;
+		}
+		else if (*s != '|')
+		{
+			in = 0;
+		}
+		else if (in && !strstr(s, "| --- |") && *n < GFX_DOCROWS)
+		{
+			gfx_docrow_t *r = &rows[(*n)++];
+			const char *c = gfx_doc_cell(s + 1, r->cvar, sizeof(r->cvar));
+
+			r->restart = strstr(s, "` (restart) |") != NULL;
+			for (int p = 0; p < VIDGFX_COUNT; p++)
+			{
+				r->v[p][0] = '\0';
+				c = c ? gfx_doc_cell(c, r->v[p], sizeof(r->v[p])) : NULL;
+			}
+		}
+	}
+	if (f)
+	{
+		fclose(f);
+	}
+	return tables;
+}
+
+/* the document holds the presets' table, once, and it is the code's: every row, the restart mark, each value, and the
+   rows that a preset leaves alone */
+TEST(vidrules_gfx_presets_are_the_documented_table)
+{
+	static gfx_docrow_t want[GFX_DOCROWS];
+	int n = 0;
+
+	T_EQ_INT(gfx_doc_tables("doc/040_cvarlist.md", want, &n), 1);
+	T_EQ_INT(n, VidRules_GfxNum());
+	for (int k = 0; k < n; k++)
 	{
 		const int i = gfx_row(want[k].cvar);
 
@@ -2101,11 +2164,7 @@ TEST(vidrules_gfx_presets_are_the_table)
 		{
 			const char *v = VidRules_GfxValue(p, i, 1);
 
-			T_CHECK((v == NULL) == (want[k].v[p] == NULL));
-			if (v && want[k].v[p])
-			{
-				T_EQ_STR(v, want[k].v[p]);
-			}
+			T_EQ_STR(v ? v : "", want[k].v[p]);
 		}
 	}
 	T_CHECK(VidRules_GfxRow(-1) == NULL);

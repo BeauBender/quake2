@@ -56,7 +56,9 @@ the model loader of their renderer (`sw_model.c`, `gl1_model.c`,
 three includes its renderer's `gl1_light.c`, `gl3_light.c` or `sw_light.c`
 for the light point. `test_sw_model.c` also includes what draws a face
 (`sw_poly.c`, `sw_surf.c`, `sw_bsp.c`, `sw_rast.c`, `sw_edge.c` and
-`sw_scan.c`), and draws faces into a small view. The last line says how many tests ran and how many failed; the
+`sw_scan.c`), and draws faces into a small view. `test_gl1_image.c` and
+`test_gl3_image.c` include `gl1_image.c` and `gl3_image.c`, with the calls
+that set a texture's filter noted (FIX444). The last line says how many tests ran and how many failed; the
 exit status is 1 when a test failed and 2 when no test ran at all (a
 name filter that matches nothing, or a usage error), so a run that
 proved nothing never passes. `make clean` removes the build.
@@ -268,8 +270,10 @@ every run, in a scratch copy of the tree, through
 `tests/check-unit-sanitizers.sh`.
 
 `tests/unit/test_gfx_saved.c` includes the real video menu, `videomenu.c`
-and `qmenu.c` (FIX426), and stubs the few things the two use from the
-rest of the client.
+and `qmenu.c` (FIX426), and `cl_keyboard.c` for Alt + Return (FIX444),
+and stubs the few things they use from the rest of the client.
+`tests/unit/test_vidrules.c` reads the table of the graphics presets in
+`doc/040_cvarlist.md` and compares it with the code's.
 
 ## Coverage
 
