@@ -9,7 +9,7 @@
  * =======================================================================
  *
  * The software renderer's own functions over its own tables and frame
- * (FIX437, holding FIX62, FIX63 and FIX282; FIX445; FIX466). The files of src/client/refresh/soft
+ * (FIX437, holding FIX62, FIX63 and FIX282; FIX445; FIX466; FIX476). The files of src/client/refresh/soft
  * are included whole, so each test calls the function the game runs:
  *
  * - SWimp_CreateRender at 480x640 and 640x480, then the code that indexes
@@ -25,7 +25,8 @@
  *   drawing without a clip, with guard rows before and after the frame.
  * - The renderer started by RE_Init, with SCR_UpdateScreen to say which part
  *   of the border is tiled (FIX466): the border and a cinematic's palette
- *   when a setting changes, and the first frame of a start.
+ *   when a setting changes (the brightness: FIX476), and the first frame of
+ *   a start.
  *
  * No window, no SDL library and no game data: what these functions do not
  * call is left out of the test binary by the linker (TEST_LDFLAGS).
@@ -674,29 +675,32 @@ show_frame(void)
 static void
 border_view(void *partial)
 {
+	static const char *const change[] = { NULL, "r_vsync", "vid_gamma", "sw_overbrightbits" };
 	int i;
 
 	Cvar_Set("sw_partialrefresh", partial);
 	start_client();
 
-	for (i = 0; i < 16; i++)
+	for (i = 0; i < 32; i++)
 	{
-		if (i == 8)
+		if (i == 8 || i == 16 || i == 24)
 		{
-			Cvar_Set("r_vsync", "0");
+			Cvar_Set(change[i / 8], (i == 8) ? "0" : "1.3");
 		}
 
 		show_frame();
-		/* no border is drawn for it, and no frame but the first goes over whole */
+		/* no border is drawn for it, and only the first frame and those with
+		   a new brightness go over whole */
 		T_EQ_INT(stub_calls.tiles, (i < 3) ? 4 : 0);
-		T_EQ_INT(sdl_rows, (sw_partialrefresh->value && i) ? scr_vrect.height : H);
+		T_EQ_INT(sdl_rows, (sw_partialrefresh->value && (i % 8 || i == 8)) ? scr_vrect.height : H);
 	}
 
 	T_EQ_INT(sdl_vsync, 0);
 	T_EQ_INT(sdl_contexts, 1);
 }
 
-/* A 256-colour cinematic, whose palette the client sends once. */
+/* A 256-colour cinematic, whose palette the client sends once, and the game
+   after it. */
 static void
 cinematic_palette(void *partial)
 {
@@ -715,15 +719,23 @@ cinematic_palette(void *partial)
 
 	RE_SetPalette(cl.cinematicpalette);
 
-	for (i = 0; i < 4; i++)
+	for (i = 0; i < 8; i++)
 	{
-		if (i == 2)
+		switch (i)
 		{
-			Cvar_Set("r_vsync", "0");
+			case 2: Cvar_Set("r_vsync", "0"); break;
+			/* a gamma table of 1.0, the renderer's shortcut */
+			case 4: Cvar_Set("vid_gamma", "1.1"); break;
+			case 6: Cvar_Set("sw_overbrightbits", "0.7"); break;
 		}
 
 		show_frame();
 	}
+
+	RE_SetPalette(NULL);
+	cl.cinematictime = 0;
+	Cvar_Set("vid_gamma", "1");
+	show_frame();
 
 	T_EQ_INT(sdl_vsync, 0);
 	T_EQ_INT(sdl_contexts, 1);
