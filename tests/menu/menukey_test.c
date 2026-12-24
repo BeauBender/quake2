@@ -35,8 +35,9 @@ static char fake_comment[SAVE_COMMENT_CHARS];
 static cvar_t cvar = { .name = "", .string = "" };
 static char command[256], removed[256];
 
-static float scale_now = SCALE;
-float SCR_GetMenuScale(void) { return scale_now; }
+/* SCR_GetMenuScale is cl_screen.c's own (check-video-menu.sh cuts it out), by this value */
+static cvar_t menuscale = { .name = "r_menuscale", .string = "", .value = SCALE };
+cvar_t *r_menuscale = &menuscale;
 /* FIX207: the sounds, commands, cvar writes and file accesses since the test set it to 0 (menukey_stubs.c too) */
 int effects;
 static int saved_archived; /* TASK354: vid_preset_saved registered with CVAR_ARCHIVE */
@@ -885,9 +886,9 @@ test_init_keeps_preset_save(void)
 }
 
 /*
- * A turn of the device (or a fold, a window resized, r_menuscale set) with a
- * menu open, FIX207: the menu is drawn as if it had been opened at the new
- * size, and the player keeps what was chosen and typed.
+ * A turn of the device (or a fold, a vid_restart at another size, a new
+ * r_menuscale) with a menu open, FIX207: the menu is drawn as if it had been
+ * opened at the new size, and the player keeps what was chosen and typed.
  */
 typedef struct { int w, h; float scale; } screen_t;
 
@@ -908,7 +909,7 @@ Screen(const screen_t *s)
 {
 	viddef.width = s->w;
 	viddef.height = s->h;
-	scale_now = s->scale;
+	menuscale.value = s->scale;
 }
 
 static void
@@ -1171,9 +1172,83 @@ test_turn_with_a_menu_open(void)
 	CHECK(on && (on == (int)strlen(drawn)));
 	M_ForceMenuOff();
 	viddef = was;
-	scale_now = SCALE;
+	menuscale.value = SCALE;
 	cls.realtime = 5000;
 	menukeyitem_bind = false;
+}
+
+/*
+ * FIX458: where the menus with a layout function of their own stand on an
+ * iPhone 17 in landscape. Opening one and following a turn share that
+ * function, so the test above compares it with itself; these numbers are the
+ * code's from before there was one. A row: the function, what opens the
+ * menu, the menu's place, then its items' places in their order.
+ */
+static const struct { const char *layout; void (*open)(void); const char *places; } stands[] = {
+	{"MainMenu_Layout", M_Menu_Main_f,
+		"0,60: 30,81 30,118 335,91 335,131 335,171 335,211 335,251"},
+	{"Multiplayer_Layout", M_Menu_Multiplayer_f,
+		"933,171: 0,0 0,10 0,20 0,30"},
+	{"Stick_Layout", M_Menu_Stick_f,
+		"1125,112: 0,0 144,22 0,36 0,46 0,56 144,78 0,92 0,102 0,112 144,134 0,148"},
+	{"Gyro_Layout", M_Menu_Gyro_f,
+		"1125,113: 0,0 0,10 0,20 0,40 0,50 0,70 0,80 0,100 176,120 176,130 0,145"},
+	{"Options_Layout", M_Menu_Options_f,
+		"1125,133: 0,0 0,10 0,20 0,30 0,50 0,60 0,70 0,80 0,90 0,100 0,110 0,130 0,140 0,150 0,160 0,170"},
+	{"LoadGame_Layout", M_Menu_LoadGame_f,
+		"765,133: 0,0 0,20 0,30 0,40 0,50 0,60 0,70 0,80 0,90 0,100 0,110 0,120 0,130 0,140 0,150"},
+	{"SaveGame_Layout", M_Menu_SaveGame_f,
+		"765,133: 0,0 0,20 0,30 0,40 0,50 0,60 0,70 0,80 0,90 0,100 0,110 0,120 0,130 0,140 0,150"},
+	{"JoinServer_Layout", M_Menu_JoinServer_f,
+		"765,131: 0,0 240,30 0,10 0,40 0,50 0,60 0,70 0,80 0,90 0,100 0,110"},
+	{"StartServer_Layout", M_Menu_StartServer_f,
+		"1125,112: 0,18 0,38 0,56 0,74 0,92 0,110 72,128 72,148"},
+	{"DownloadOptions_Layout", M_Menu_DownloadOptions_f,
+		"1125,151: 144,0 0,20 0,40 0,50 0,60 0,70"},
+	{"AddressBook_Layout", M_Menu_AddressBook_f,
+		"699,133: 0,0 0,18 0,36 0,54 0,72 0,90 0,108 0,126 0,144"},
+	{"PlayerConfig_Layout", M_Menu_PlayerConfig_f,
+		"840,94: 0,0 240,119 -24,60 -168,70 -48,84 -168,94 96,108 -168,118 168,156 -168,166 -72,186"},
+};
+
+/* after the test above, which has filled the lists that these menus read */
+static void
+test_places_of_the_items(void)
+{
+	char rows[1024] = " ";
+
+	for (size_t i = 0; i < ARRLEN(stands); i++)
+	{
+		static places_t drawing;
+		char got[512];
+		const menuframework_s *m = OpenAt(&turns[0][1], stands[i].open, &drawing);
+		int n = snprintf(got, sizeof(got), "%d,%d:", m->x, m->y);
+
+		for (int k = 0; k < m->nitems; k++)
+		{
+			const menucommon_s *c = m->items[k];
+
+			n += snprintf(got + n, sizeof(got) - n, " %d,%d", c->x, c->y);
+		}
+
+		CHECK(!strcmp(got, stands[i].places));
+
+		if (strcmp(got, stands[i].places))
+		{
+			printf("  %s: \"%s\"\n", stands[i].layout, got);
+		}
+
+		snprintf(rows + strlen(rows), sizeof(rows) - strlen(rows), "%s ", stands[i].layout);
+		M_ForceMenuOff();
+	}
+
+	/* LAYOUTS: the layout functions that the menu code sets, from the source (the script), each with its row here */
+	if (strcmp(rows, " " LAYOUTS " "))
+	{
+		printf("  layout functions: %s\n  rows:            %s\n", LAYOUTS, rows);
+	}
+
+	CHECK(!strcmp(rows, " " LAYOUTS " "));
 }
 
 /*
@@ -1314,7 +1389,7 @@ test_turn_with_the_pad_over_a_menu(void)
 
 	M_ForceMenuOff();
 	viddef = was;
-	scale_now = SCALE;
+	menuscale.value = SCALE;
 }
 
 /* FIX435: a map's or a mod's name goes into a command as it is, or not at all: then the menu stays, with a popup */
@@ -1397,6 +1472,18 @@ TouchSync(void)
 	Touch_SetPage(&touch, M_PageNumber());
 }
 
+/* as sdl3.c, whose controls are attached once a test has a window */
+touch_rect_t
+IN_TouchSafe(qboolean now)
+{
+	if (now && glass)
+	{
+		TouchSync();
+	}
+
+	return touch.layout.safe;
+}
+
 /* A finger goes down on the glass over a pixel of the menus, before the next frame: the picture begins where the
    insets end. */
 static void
@@ -1451,17 +1538,18 @@ FingerUp(int id)
 static void
 ItemAt(const menuframework_s *m, int i, float *x, float *y)
 {
+	const float scale = SCR_GetMenuScale();
 	const menucommon_s *c = m->items[i];
 
 	if (c->type == MTYPE_BITMAP)
 	{
-		*x = (c->x + ((const menubitmap_s *)c)->width / 2) * SCALE;
-		*y = (c->y + ((const menubitmap_s *)c)->height / 2) * SCALE;
+		*x = (c->x + ((const menubitmap_s *)c)->width / 2) * scale;
+		*y = (c->y + ((const menubitmap_s *)c)->height / 2) * scale;
 		return;
 	}
 
-	*x = m->x + c->x + ((c->name && !(c->flags & QMF_LEFT_JUSTIFY)) ? LCOLUMN_OFFSET : RCOLUMN_OFFSET) * SCALE + 4 * SCALE;
-	*y = (m->y + c->y + 4) * SCALE;
+	*x = m->x + c->x + ((c->name && !(c->flags & QMF_LEFT_JUSTIFY)) ? LCOLUMN_OFFSET : RCOLUMN_OFFSET) * scale + 4 * scale;
+	*y = (m->y + c->y + 4) * scale;
 }
 
 static qboolean
@@ -2081,18 +2169,211 @@ test_tap_scale_changed(void)
 	M_Menu_Options_f();
 	ItemAt(&s_options_menu, 5, &x, &y);
 	FingerDown(1, x, y);
-	scale_now = SCALE * 0.75f;
+	menuscale.value = SCALE * 0.75f;
 	CHECK(!FingerUp(1) && !set_calls);
 
 	/* and back, with a frame in between */
 	FingerDown(1, x, y);
-	scale_now = SCALE;
+	menuscale.value = SCALE;
 	M_Draw();
-	scale_now = SCALE * 0.75f;
+	menuscale.value = SCALE * 0.75f;
 	CHECK(!FingerUp(1) && !set_calls && M_GetActiveMenu() == &s_options_menu);
-	scale_now = SCALE;
+	menuscale.value = SCALE;
 	CHECK(TapItem(&s_options_menu, 5) && set_calls == 1 && !strcmp(set_name, "cl_run"));
 	M_ForceMenuOff();
+}
+
+/* FIX458: a menu scale that is no number, or infinite, as a config or a server can set it, is 1: the menu stands as
+   it does then, and a tap selects the item under it */
+static void
+test_tap_scale_not_finite(void)
+{
+	static const float values[] = { NAN, INFINITY, -INFINITY };
+	static places_t wanted, got;
+	menuframework_s *const m = &s_multiplayer_menu;
+
+	for (int g = 0; g < NGLASSES; g++)
+	{
+		OnGlass(&glasses[g]);
+		menuscale.value = 1;
+		M_Menu_Multiplayer_f();
+		m->cursor = 0;
+		Frame(&wanted);
+		M_ForceMenuOff();
+
+		for (size_t v = 0; v < ARRLEN(values); v++)
+		{
+			for (int i = 0; i < m->nitems; i++)
+			{
+				/* open when the value is set, or opened after it */
+				menuscale.value = (i & 1) ? values[v] : SCALE;
+				M_Menu_Multiplayer_f();
+				menuscale.value = values[v];
+				m->cursor = 0;
+				Frame(&got);
+				CHECK(SamePlaces(&got, &wanted));
+				CHECK(TapItem(m, i) && m->cursor == i);
+				M_ForceMenuOff();
+			}
+		}
+	}
+
+	menuscale.value = SCALE;
+}
+
+/* the window of FIX207's table, turned to with the fingers where they are; fixed is an r_menuscale of the player's */
+static void
+TurnGlass(const held_t *h, qboolean fixed)
+{
+	static glass_t turned;
+
+	turned = (glass_t){ "", h->w, h->h, h->density, h->safe.x, h->safe.y,
+		h->w - h->safe.x - h->safe.w, h->h - h->safe.y - h->safe.h };
+	glass = &turned;
+	Screen(&h->s);
+	menuscale.value = fixed ? 1 : h->s.scale;
+}
+
+/*
+ * A turn with a finger on the menu (FIX207 places the menu again, TASK358
+ * asks what the finger saw): it selects nothing, whether it was down before
+ * the turn or came between the turn and the first frame that shows the menu
+ * at its new place. Each is where an item is after the turn, and a finger
+ * that comes there after that frame selects it.
+ */
+static void
+test_tap_turned(void)
+{
+	/* the outer display of the iPhone Duo (docs/runbook/FIX207.md), and the same window with other insets */
+	static const glass_t unlike = { "", 678, 466, 3, 18, 18, 84, 34 }, moved[] = {
+		{ "a half turn", 678, 466, 3, 84, 18, 18, 34 },
+		{ "x alone", 678, 466, 3, 19, 18, 83, 34 },
+		{ "y alone", 678, 466, 3, 18, 19, 84, 33 },
+		{ "the width alone", 678, 466, 3, 18, 18, 85, 34 },
+		{ "the height alone", 678, 466, 3, 18, 18, 84, 35 }
+	};
+	menuframework_s *const m = &s_multiplayer_menu;
+
+	for (int t = 0; t < NHOLDS * 2 * 2; t++)
+	{
+		const held_t *from = &holds[t / 4][t & 1], *to = &holds[t / 4][!(t & 1)];
+		const qboolean fixed = (t & 2) != 0;
+		const int before = failed;
+		int held = 0;
+
+		for (int i = 0; i < m->nitems; i++)
+		{
+			float x, y;
+
+			TurnGlass(to, fixed);
+			M_Menu_Multiplayer_f();
+			ItemAt(m, i, &x, &y);
+			M_ForceMenuOff();
+
+			for (int late = 0; late < 4; late++)
+			{
+				float at_x, at_y;
+
+				memset(&touch, 0, sizeof(touch));
+				TurnGlass(from, fixed);
+				M_Menu_Multiplayer_f();
+				m->cursor = !i;
+				M_Draw();
+				TouchSync();
+
+				if (late & 1)
+				{
+					TurnGlass(to, fixed);
+				}
+
+				TouchSync();
+				Touch_Down(&touch, 1, to->safe.x + x / to->density, to->safe.y + y / to->density);
+				held += !(late & 1) && Touch_Tapped(&touch, 1, &at_x, &at_y);
+				TurnGlass(to, fixed);
+
+				if (late & 2)
+				{
+					M_Draw();
+				}
+
+				CHECK(!FingerUp(1) && M_GetActiveMenu() == m && m->cursor == !i);
+				M_Draw();
+				CHECK(TapItem(m, i) && (M_GetActiveMenu() != m || m->cursor == i));
+				M_ForceMenuOff();
+			}
+		}
+
+		/* before the turn too most of these places were no control's: a lift there would have been a tap */
+		CHECK(held > m->nitems);
+
+		if (failed != before)
+		{
+			printf("  a tap, %dx%d to %dx%d, %s\n", from->s.w, from->s.h, to->s.w, to->s.h,
+				fixed ? "r_menuscale 1" : "the window's scale");
+		}
+	}
+
+	/* one side of it alone, as when an inset moves */
+	for (int side = 0; side < 2; side++)
+	{
+		float x, y;
+
+		OnGlass(&glasses[0]);
+		menuscale.value = SCALE;
+		M_Menu_Multiplayer_f();
+		M_Draw();
+		ItemAt(m, 1, &x, &y);
+		*(side ? &viddef.height : &viddef.width) -= 2;
+		FingerDownNow(1, x, y);
+		M_Draw();
+		CHECK(!FingerUp(1) && M_GetActiveMenu() == m);
+		CHECK(TapItem(m, 1) && M_GetActiveMenu() != m);
+		M_ForceMenuOff();
+	}
+
+	/* the safe rectangle alone, the window's size and the scale as they were: first a half turn, from one landscape
+	   to the other with the insets changing sides, then each of its four numbers */
+	for (int n = 0; n < (int)ARRLEN(moved) * 2; n++)
+	{
+		const int before = failed;
+		float x, y;
+
+		OnGlass(&unlike);
+		menuscale.value = 2;
+		M_Menu_Multiplayer_f();
+		m->cursor = 1;
+		ItemAt(m, 2, &x, &y);
+		M_Draw();
+		TouchSync();
+		glass = &moved[n / 2];
+		FingerDownNow(1, x, y);
+
+		if (n & 1)
+		{
+			M_Draw();
+		}
+
+		CHECK(!FingerUp(1) && M_GetActiveMenu() == m && m->cursor == 1);
+
+		/* seen there now, it takes a tap, however many frames the finger stays */
+		FingerDown(1, x, y);
+
+		for (int f = 0; f < 5; f++)
+		{
+			M_Draw();
+			TouchSync();
+		}
+
+		CHECK(FingerUp(1) && (M_GetActiveMenu() != m || m->cursor == 2));
+		M_ForceMenuOff();
+
+		if (failed != before)
+		{
+			printf("  a tap, %s, %s\n", glass->name, (n & 1) ? "a frame before the lift" : "no frame");
+		}
+	}
+
+	menuscale.value = SCALE;
 }
 
 /* two fingers: a tap beside a held control, and two taps, of which one opens a page */
@@ -2156,6 +2437,8 @@ test_taps(void)
 	test_tap_warning((const char *const[]){ "preset actions...", NULL }, "fit to this Mac", "optimize run fitted\n");
 	test_tap_not_shown_yet();
 	test_tap_scale_changed();
+	test_tap_turned();
+	test_tap_scale_not_finite();
 	test_tap_two_fingers();
 	viddef = was;
 
@@ -2197,6 +2480,7 @@ main(void)
 	test_init_keeps_preset_save();
 	test_names_in_commands();
 	test_turn_with_a_menu_open();
+	test_places_of_the_items();
 	test_turn_with_the_pad_over_a_menu();
 	test_taps();
 

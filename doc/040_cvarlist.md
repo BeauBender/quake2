@@ -508,7 +508,8 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   crosshair. The value given is the scale factor, a factor of `1` means
   no scaling. Values greater `1` make the objects bigger, values lower 1
   smaller. The special value `-1` (default) sets the optimal scaling
-  factor for the current resolution. All cvars are set through the
+  factor for the current resolution. A value that is not a finite number
+  (`nan`, `inf`, `-inf`) counts as `1`. All cvars are set through the
   scaling slider in the video menu.
 
 * **crosshair_color_r** / **crosshair_color_g** / **crosshair_color_b**:

@@ -666,7 +666,8 @@ launch)
 	# smoke.cfg's loop (FIX207): the app's window turned to 8x16 and back, and its quit, each when the
 	# script asks, until the script terminates it; noturn: it stays, turnrestart: by a vid_restart,
 	# turnstale: its drawable stays, turnback: the second turn leaves a bottom inset 3 pixels off,
-	# turnnear: 2 pixels off, turntext: a window field that is a command substitution
+	# turnnear: 2 pixels off, turntext: a window field that is a command substitution, turnhang: it hangs
+	# once it is asked for the first turn
 	if [ -n "$smoke" ]; then
 		echo "$4: $$"
 		echo "Metal API Validation Enabled"
@@ -677,7 +678,9 @@ launch)
 			[ "$next" != "$said" ] || continue
 			said=$next
 			case $next in
-			smoke_landscape) w="8x16 pixels, insets left 0 top 2 right 0 bottom 2" d=8x12 ;;
+			smoke_landscape)
+				[ "$sc" != turnhang ] || hang 60
+				w="8x16 pixels, insets left 0 top 2 right 0 bottom 2" d=8x12 ;;
 			smoke_portrait)
 				w="16x8 pixels, insets left 2 top 0 right 2 bottom 1" d=12x7
 				[ "$sc" != turnback ] || w="16x8 pixels, insets left 2 top 0 right 2 bottom 4" d=12x4
@@ -977,17 +980,21 @@ EOF
 		fi
 	}
 	# st_signal <name> <TERM|HUP|INT> (FIX131): the smoke, its first launcher read hung (FAKE_LAUNCHER=hang1),
-	# is sent the signal during that bounded read; it must exit, not 0, its device must be deleted, and the
-	# read's child must be gone 3 s after it exited. A non-interactive bash starts its async children with
-	# SIGINT ignored (docs/runbook/FIX131.md), so for INT the script is started through python3 with SIGINT
-	# reset to the default first, as a terminal's foreground job has it; the case is skipped, with its
-	# reason, only when that reset did not take, and fails when INT was deliverable but never sent. A third
-	# argument is the FAKE_LAUNCHER (hang1 when not given). HUP is not reset: when the selftest was started
-	# with it ignored (under nohup, say), the script cannot trap it, and the case fails at once and says so
-	# (FIX369). It is no skip: tests/check-ios.sh shows nothing of a selftest that passed.
+	# is sent the signal during that bounded read; it must exit, not 0, its device must be shut down and
+	# deleted, and the read's child must be gone 3 s after it exited. A non-interactive bash starts its async
+	# children with SIGINT ignored (docs/runbook/FIX131.md), so for INT the script is started through python3
+	# with SIGINT reset to the default first, as a terminal's foreground job has it; the case is skipped, with
+	# its reason, only when that reset did not take, and fails when INT was deliverable but never sent. A third
+	# argument is the FAKE_LAUNCHER (hang1 when not given), a fourth the FAKE_SCENARIO: turnhang, whose app
+	# hangs in the first turn, so the signal comes in app_turn's wait (FIX458). The smoke's limit is longer
+	# than the 20 s that the script has to end in, so that wait is not over by itself. HUP is not reset: when
+	# the selftest was started with it ignored (under nohup, say), the script cannot trap it, and the case fails
+	# at once and says so (FIX369). It is no skip: tests/check-ios.sh shows nothing of a selftest that passed.
 	st_signal()
 	{
-		local name=$1 sig=$2 launcher=${3:-hang1} d spid hp hcmd w rc=0 why= sent= intdisp=default
+		local name=$1 sig=$2 launcher=${3:-hang1} scenario=${4:-extra} d spid hp hcmd w rc=0 why= sent= intdisp=default
+		local hung="bounded launcher read"
+		[ "$scenario" != turnhang ] || hung="app in its turn"
 		local dfl='import os, signal, sys
 signal.signal(signal.SIGINT, signal.SIG_DFL)
 open(sys.argv[1], "w").write("default\n" if signal.getsignal(signal.SIGINT) == signal.SIG_DFL else "ignored\n")
@@ -1002,8 +1009,8 @@ os.execvp(sys.argv[2], sys.argv[2:])'
 		mkdir -p "${d:?}/state" || die "cannot create $d"
 		printf '%s\n' "11111111-1111-1111-1111-111111111111 Owner iPhone" \
 			"22222222-2222-2222-2222-222222222222 Owner iPad" > "${d:?}/state/devices"
-		set -- env -u IOS_SIM_SDK -u IOS_SIM_BACKGROUND_APP -u IOS_SIM_LAUNCHER_CRASH_OK -u FAKE_DECOY PATH="$sroot/bin:$PATH" FAKE_STATE="$d/state" FAKE_SCENARIO=extra FAKE_LAUNCHER="$launcher" \
-			IOS_SIM_SETTLE_SECONDS=0 IOS_SIM_LIST_SECONDS=20 IOS_SIM_CREATE_SECONDS=20 IOS_SIM_BOOT_SECONDS=10 IOS_SIM_SMOKE_SECONDS=10
+		set -- env -u IOS_SIM_SDK -u IOS_SIM_BACKGROUND_APP -u IOS_SIM_LAUNCHER_CRASH_OK -u FAKE_DECOY PATH="$sroot/bin:$PATH" FAKE_STATE="$d/state" FAKE_SCENARIO="$scenario" FAKE_LAUNCHER="$launcher" \
+			IOS_SIM_SETTLE_SECONDS=0 IOS_SIM_LIST_SECONDS=20 IOS_SIM_CREATE_SECONDS=20 IOS_SIM_BOOT_SECONDS=10 IOS_SIM_SMOKE_SECONDS=60
 		if [ "$sig" = INT ]; then
 			"$@" python3 -I -c "$dfl" "${d:?}/intdisp" bash "$self" smoke --out "${d:?}/out" > "${d:?}/run.log" 2>&1 &
 		else
@@ -1014,7 +1021,7 @@ os.execvp(sys.argv[2], sys.argv[2:])'
 		hp=$(cat "${d:?}/state/hang.pid" 2>/dev/null)
 		[ "$sig" != INT ] || intdisp=$(cat "${d:?}/intdisp" 2>/dev/null)
 		if [ -z "$hp" ]; then
-			why="the first launcher read did not start within 30 s"
+			why="the $hung did not start within 30 s"
 		elif [ "$intdisp" != default ]; then
 			:
 		else
@@ -1033,7 +1040,7 @@ os.execvp(sys.argv[2], sys.argv[2:])'
 			hcmd=$(ps -o command= -p "$hp" 2>/dev/null)
 			if [ "$hcmd" = "$(cat "${d:?}/state/hang.cmd")" ]; then
 				kill -9 "$hp" 2>/dev/null # bounded-run: allowed: selftest: ends the fake hung launcher read it checked
-				[ "$intdisp" != default ] || why="${why:+$why; }the bounded launcher read (pid $hp) still ran 3 s after the script exited on $sig"
+				[ "$intdisp" != default ] || why="${why:+$why; }the $hung (pid $hp) still ran 3 s after the script exited on $sig"
 			elif [ -z "$hcmd" ] && kill -0 "$hp" 2>/dev/null; then # bounded-run: allowed: selftest: a hung launcher read ps cannot name
 				why="${why:+$why; }ps gave no command line for the pid in hang.pid ($hp), which runs"
 			fi
@@ -1045,6 +1052,8 @@ os.execvp(sys.argv[2], sys.argv[2:])'
 				why="the script exited 0 on $sig"
 			elif grep '^AAAAAAAA-' "${d:?}/state/devices" >/dev/null; then
 				why="this run's device is left in the fake's device list"
+			elif ! grep '^simctl shutdown AAAAAAAA-' "${d:?}/state/calls" >/dev/null; then
+				why="this run's device was not shut down"
 			fi
 		fi
 		if [ -n "$why" ]; then
@@ -1458,6 +1467,8 @@ EOF
 	st_signal launcher-term-stops-read TERM
 	st_signal launcher-hup-stops-read HUP
 	st_signal launcher-int-stops-read INT
+	# and one during the wait for a turn, which no bounded call holds, ends the app and the device (FIX458)
+	st_signal turn-term-stops-app TERM ok turnhang
 	# each check of the hung call KILLs the pid in hang.pid only while it runs hang.cmd: a decoy the fake
 	# started, named in hang.pid but running another command, is left running (FIX171)
 	st_case hung-call-decoy hangdecoy ok "launcher: no crash" 30

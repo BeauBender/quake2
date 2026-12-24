@@ -72,10 +72,17 @@ runs. It counts only while that list is on top, and not under a box, where a tap
 
 **The menu scale**, which a server's line can change too, moves the rows under a finger.
 
+**A turn** moves them as well, in the frame after it ([FIX207](FIX207.md)). A finger that was down before loses its tap
+with the safe rectangle. One that comes down between the turn and that frame has not seen the menu where it is about to
+be: `M_PageNumber` compares the window's size too, which the scale alone does not tell when `r_menuscale` is set, and
+the safe rectangle, which a half turn can move alone (`test_tap_turned`, [FIX458](FIX458.md)).
+
 **Looked at and left**, since a press there loses nothing of the player's: a list shows one value and never opens, and
 no page with items scrolls; a field in edit keeps its text; the rows of the upscale pages that go live or grey open a
-page or fetch the model, and "cancel" turns into "back" when a run ends; the video menu is built again after "reset" with
-the same rows, and the optimizer's rows that go live with a result write settings, or a preset, only.
+page or fetch the model, and "cancel" turns into "back" when a run ends, and moves, alone on its page, when the text
+above it takes another number of lines; the video menu is built again after "reset" with the same rows, and the
+optimizer's rows that go live with a result, or move when its text takes another number of lines, write settings, or a
+preset, only.
 
 ## What a tap does
 
