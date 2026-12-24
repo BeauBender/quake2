@@ -58,7 +58,7 @@ stuff/fngen/fnproto.sh|1|grep -rhoP ...|src/game, by hand
 stuff/fngen/fntable.sh|1|grep -rhoP ...|src/game, by hand
 stuff/mmgen/mmproto.sh|1|grep -rzhoP ...|src/game, by hand
 stuff/mmgen/mmtable.sh|1|grep -rzhoP ...|src/game, by hand
-tests/check-bench-quake2.sh|8|cp -R ...|scripts/bench, and copies of it
+tests/check-bench-quake2.sh|9|cp -R ...|scripts/bench, scripts/lib and scripts/metalfx-report, and copies of them
 tests/check-bench-quake2.sh|2|find . -maxdepth 1 -type f|the names at the top before and after the check, against each other
 tests/check-bench.sh|4|cp -R ...|scripts/bench and scripts/lib
 tests/check-bench.sh|5|doc...|a scratch repository
