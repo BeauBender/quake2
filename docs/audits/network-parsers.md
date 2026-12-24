@@ -146,7 +146,7 @@ before the loop's test (D12), that is the bug to look for.
 | `cl_parse.c` `CL_ParseStartSoundPacket` `flags`, volume, attenuation, offset, position | `MSG_ReadByte`, `MSG_ReadPos` | scaled floats and a vector | not indices | ok |
 | `cl_inventory.c` `CL_ParseInventory` `cl.inventory[i]` | `MSG_ReadShort` ×`MAX_ITEMS` | `inventory[i]` | `i` in `0..MAX_ITEMS` loop | ok |
 | `cl_download.c` `CL_ParseDownload` `size`, `percent` | `MSG_ReadShort`, `MSG_ReadByte` | chunk length for `fwrite`; progress | `size == -1` is "no such file"; otherwise `size < 0` or larger than the bytes left in the message → `ERR_DROP` (fixed in TASK1/#8); `percent` is only displayed | ok (fixed by TASK1) |
-| `cl_download.c` `CL_Download_f` `Cmd_Argv(1)` | console token (user, or a server through `svc_stufftext`; at most 1023 characters) | `Com_sprintf` into `filename[MAX_OSPATH]`; `strcpy` into `cls.downloadname[MAX_OSPATH]`; `COM_StripExtension` into `cls.downloadtempname[MAX_OSPATH]`; `strcat(..., ".tmp")` | `CL_DownloadFilter`; the first copy truncates; **the append is unbounded**: where `MAX_OSPATH` is 256 (Windows) a name that fills the buffer with no extension leaves no room for the suffix → Defect D15; the sibling `CL_CheckOrDownloadFile` uses `Q_strlcpy`/`Q_strlcat` for the same steps | defect (D15) |
+| `cl_download.c` `CL_Download_f` `Cmd_Argv(1)` | console token (user, or a server through `svc_stufftext`; at most 1023 characters) | `Com_sprintf` into `filename[MAX_OSPATH]`; `strcpy` into `cls.downloadname[MAX_OSPATH]`; `COM_StripExtension` into `cls.downloadtempname[MAX_OSPATH]`; `strcat(..., ".tmp")` | `CL_DownloadFilter`; the first copy truncates; **the append was unbounded**: where `MAX_OSPATH` is 256 (Windows) a name that fills the buffer with no extension left no room for the suffix → Defect D15; the sibling `CL_CheckOrDownloadFile` used `Q_strlcpy`/`Q_strlcat` for the same steps. Since [FIX263](../runbook/FIX263.md) both call `CL_SetDownloadName`, which makes the temporary name, the whole name plus `.tmp`, with these two in a buffer of its own and refuses a name that does not fit | defect (D15), gone since FIX263 |
 | `cl_download.c` `CL_RequestNextDownload` `strcpy(model, p)`, `strcpy(skin, p)` | `cl.configstrings[CS_PLAYERSKINS + i]` (server) | copies into `char model[MAX_QPATH]`, `skin[MAX_QPATH]` | unbounded copies, in bounds only because `CL_ParseConfigString` refuses a string of `MAX_QPATH` or more characters for every row outside the statusbar range, and `p` and the `skin` source point inside that string | ok |
 | `cl_effects.c` `CL_AddMuzzleFlash` `i` | `MSG_ReadShort` | `CL_AllocEntity(i)` | `i < 1 || i > MAX_CL_ENTNUM` → `Com_Error` | ok |
 | `cl_effects.c` `CL_AddMuzzleFlash` `weapon` | `MSG_ReadByte` | `switch`, no array index | `-1` hits default | ok |
@@ -682,7 +682,10 @@ Fix (client-side only, no protocol change): accept `client_connect` and
 `challenge` only in `ca_connecting` and only when `net_from` equals the
 resolved address of `cls.servername`.
 
-### D15: the `download` command appends `.tmp` past `cls.downloadtempname` where `MAX_OSPATH` is 256 (critical by the scale, medium confidence) [not reachable on the Apple builds (MAX_OSPATH 4096, record 0008); closed without a fix (FIX29, #130)]
+### D15: the `download` command appends `.tmp` past `cls.downloadtempname` where `MAX_OSPATH` is 256 (critical by the scale, medium confidence) [not reachable on the Apple builds (MAX_OSPATH 4096, record 0008); closed without a fix (FIX29, #130), gone since FIX263]
+
+This is the code before [FIX263](../runbook/FIX263.md). Since then `CL_SetDownloadName` makes both names for
+the command and for a precache, and refuses a name for which the `.tmp` does not fit.
 
 `CL_Download_f` (`cl_download.c`) formats `Cmd_Argv(1)` into
 `filename[MAX_OSPATH]` with `Com_sprintf` (truncating), passes it through
@@ -855,7 +858,7 @@ unfixed finding above is on one of them.
 | FIX26 | #127 | D12, D13 | low |
 | FIX27 | #128 | D14 | high |
 | FIX28 | #129 | H1, H2, H4, H6, H7 (H3 declined) | low |
-| FIX29 | #130 | D15 | not reachable on the Apple builds (MAX_OSPATH 4096, record 0008); closed without a fix |
+| FIX29 | #130 | D15 | not reachable on the Apple builds (MAX_OSPATH 4096, record 0008); closed without a fix, gone since FIX263 |
 | FIX30 | #131 | D17 | medium |
 
 Fixed: FIX11 (D1, #136), FIX13 (D3, D4, D8, #137), FIX14 (D5), FIX15 (D6, #138), FIX27 (D14, #139).

@@ -14,8 +14,14 @@ A frame's GPU time is the sum of its `gpu_ms` lines, up to and with the one that
 - `gpu_frames` in `scripts/metalfx-report/mfx.py` takes every frame of the log.
 
 A `gpu_ms` line that is not one as the renderer writes it (no number, cut by another writer) counts in no
-frame. The adapter names the first such line on standard error and its metrics stay those of the other
-lines. The report refuses the log, and the scenario's rows say `error` with the line.
+frame. When it was the line that closes a frame, the lines before it count in the next frame: the adapter
+then has one frame fewer, and one sum of two frames. The adapter names the first such line on standard
+error, and its metrics are those of the other lines. The report refuses the log, and the scenario's rows
+say `error` with the line.
+
+`q2_check_log` in the adapter reads a log line with `Setting mode` as `adapter_metrics` does: where two mode
+lines ran together on one log line, the first counts. Before, the last one did, so the check and
+`metric.fullscreen` could differ.
 
 ## What the recorded logs show
 

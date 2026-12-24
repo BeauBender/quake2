@@ -103,12 +103,13 @@ Each mutant was applied alone and the file restored; names are without `touch_`:
 
 ## In the engine
 
-Not on the iOS simulator: on 2026-12-21, after an update of the host to macOS 27.3.1 (Xcode 27.2), no iOS 27.2 device
+Not at first on the iOS simulator: on 2026-12-21, after an update of the host to macOS 27.3.1 (Xcode 27.2), no iOS 27.2 device
 that `scripts/ios-sim.sh run` created finished its first boot. Three, on both installed runtimes (iPhone 17 and iPhone
 Duo), stayed in the system's data migration ("AddressBookLegacy.migrator") to the limit of 240, 300 and 900 seconds. A
 fourth went on after the process of that migration was ended by hand, reported "Data Migration Failed", and then the app
-printed nothing in 240 seconds, so that run says nothing about the app. What the card asks for on the simulator is still
-to be shown there, with the script that [TASK364](TASK364.md) describes.
+printed nothing in 240 seconds, so that run says nothing about the app. On 2026-12-23, with iOS 27.3, the iPhone 17
+simulator booted, and the script that [TASK364](TASK364.md) describes ran there at `a90ab4b09`: what each tap does is
+in the table of the script.
 
 What was run instead: a throwaway macOS build of this change with the input probe (`-DYQ2_INPUT_PROBE`) in which
 `Touch_Supported` says yes, the first start's bindings are compiled in and the probe's finger goes to the engine's own
@@ -133,6 +134,6 @@ In that build's frames at scale 1, in both windows, mirrored and not, the button
 puts them, and the open inventory and help computer leave the strip free. The strip's left half can lie over the
 console's notify lines when one is longer than about 30 characters; the menu button already did.
 
-Not shown: a finger on a device or on the simulator, the Metal renderer's frames of the three buttons, and the three
+Not shown: a finger on a device or on the simulator's own screen (the script's finger is the probe's), and the three
 in the portrait window of an iPhone, in which the app opens since [FIX207](FIX207.md). The app asks for the whole
 screen (`UIRequiresFullScreen`), so the Split View rows of the tests are made up.

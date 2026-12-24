@@ -134,7 +134,7 @@ A row of a menu is 10 menu pixels high, about 10 points on an iPhone. `r_menusca
 
 ## Proof
 
-Host tests only; no simulator and no device has run it (below).
+Host tests, and real taps in two simulators ("In the simulator"). No device has run it.
 
 | tests | red, e8b189c7a (stubs that do nothing) | with the change, 737badb8f |
 |---|---|---|
@@ -182,21 +182,34 @@ that fails it, 30 more among them. Most need one fault; where several guards hol
 at once: a stick held as a menu opens (the mode, the page and the control, 3), a control held over a change of page
 (2), a turn of the window (2), a greyed slider (2).
 
-## What was not run
+## In the simulator
 
-Real taps in the simulator. New iOS 27.2 devices did not finish booting on the build host on 2026-12-21: `simctl
-bootstatus` stayed at "Waiting on Data Migration", plugin `com.apple.addressbook.migrator`. The one attempt here, an
-iPhone 17, was stopped after 300 s, before the app was installed. The iPad was not tried. The app itself was built
-for the simulator by that run.
+Run on 2026-12-24 at `6249993e6`, the commit of this change on `main`: an iPhone 17 and an iPad Air 11-inch
+(M3), both simulated, iOS 27.3 (24C64), Xcode 27.3 (27C47), in landscape. So the event path of `sdl3.c` has run there:
+SDL's finger events, the window's real safe area, the on-screen keyboard over a text field.
 
-So nothing here has shown the event path of `sdl3.c` running: SDL's finger events, the window's real safe area, the
-on-screen keyboard over a text field. The app opens in portrait since [FIX207](FIX207.md); no tap was run there either.
+Every row of the table below came out as it says, on the iPhone (`in_touch 1`). On the iPad (`in_touch 0`, `in_probe
+nokbd 1`) the first three rows were run, with the same result. The taps were XCUITest presses of 0.15 s. A first run
+on the iPad did not count: the simulated device had not been turned, so the points of XCUITest arrived rotated.
 
-To do it, on an iPhone 17 and on an iPad Air 11-inch (M3), in landscape:
+"customize controls" loses keys where the item has two. `bindlist` stays the same for an item with one key
+("backpedal"). For one with two ("walk forward": the up arrow and `MOUSE3`) both are gone after the wait, and nothing
+is added: `KeyBindingFunc` (`src/client/menu/menu.c`) clears an action that has two keys as the wait begins, so any way
+out of the wait loses them. By the code Enter does the same (read, not run). It is no fault of the tap, but a tap
+elsewhere ends a wait easily. It is a card of its own, FIX526 (#1622).
+
+Not run: the two checks at the end that need a real device, and a tap in portrait, in which the app opens since
+[FIX207](FIX207.md).
+
+An earlier try, on 2026-12-21 with iOS 27.2, ended before the app was installed: new devices did not finish booting on
+the build host (`simctl bootstatus` stayed at "Waiting on Data Migration", plugin `com.apple.addressbook.migrator`).
+
+To run it again, on an iPhone 17 and on an iPad Air 11-inch (M3), in landscape (turn the device first: the app opens as it is
+held, and a new simulator is upright):
 
     CFLAGS="-O2 -Wall -pipe -DYQ2_INPUT_PROBE" IOS_SIM_TYPE="iPhone 17" IOS_SIM_RUN_SECONDS=900 \
       scripts/ios-sim.sh run --out DIR --data DATA \
-      --launch "+set developer 1 +set in_touch 1 +in_probe script watch.txt"
+      --launch "+set developer 1 +set in_touch 1 +set s_initsound 0 +in_probe script watch.txt"
 
 `DATA/baseq2` holds the paks. `watch.txt`, in one of them, is `menu_main`, `wait 60`, then some 500 times `menu_probe
 state`, `sensitivity`, `crosshair`, `cl_run`, `wait 30`, and `quit`. The taps come from an XCUITest that attaches to
@@ -215,7 +228,7 @@ Each tap that counts must log one `Menu tap at ...` line, and the next `menu_pro
 | options, "crosshair", twice | `crosshair` one choice further each time |
 | a drag of 40 points from "always run" | no `Menu tap` line, `cl_run` as before |
 | "always run", held still for 1.5 s | one tap, `cl_run` changed |
-| "customize controls", an item, then another item | `bind mode`, then none, and `bindlist` as before |
+| "customize controls", an item, then another item | `bind mode`, then none, and `bindlist` as before where the item has at most one key |
 | multiplayer, "join network server", "address book", the third field, then the first | the cursor on them, the on-screen keyboard up, and no new `Screen:` line with other insets |
 
 On a device, besides: a finger held on the move stick while someone presses the menu button, then lifted, selects
