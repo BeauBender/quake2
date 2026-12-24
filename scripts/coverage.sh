@@ -1,11 +1,12 @@
 #!/bin/sh
 # Line coverage of the engine code the unit-test suite links (tests/unit,
-# see doc/085_unittests.md), with a floor that only ratchets up.
+# see doc/085_unittests.md), with the floors of scripts/coverage-floor.
 #
 # Builds an instrumented copy of the test binary under build/coverage
 # (make COVERAGE=1), runs the suite, and prints line coverage per source
-# directory, per top-level directory and in total. Uses only what the
-# compiler's own toolchain ships, nothing is installed or downloaded:
+# directory, per top-level directory, for cl_download.c, cl_parse.c and
+# cl_tempentities.c, and in total. Uses only what the compiler's own
+# toolchain ships, nothing is installed or downloaded:
 #   clang on macOS:  -fprofile-instr-generate -fcoverage-mapping,
 #                    xcrun llvm-profdata, xcrun llvm-cov
 #   clang elsewhere: the same, llvm-profdata / llvm-cov from PATH
@@ -17,8 +18,10 @@
 # "gcov N"), because the two count lines differently, and optional
 # per-directory lines ("llvm-cov src/common N"). scripts/coverage-check.sh
 # exits 1 when the total or a listed directory is below its floor for the
-# tool in use (or a listed directory was not measured), and prints the new
-# value to record when one has risen by a whole percent or more.
+# tool in use, when a listed directory was not measured, when a row of the
+# report is not one printed here, and, for llvm-cov, when the total or a
+# listed directory is two points or more above its floor. It prints the line
+# to write when a higher floor holds the measurement.
 #
 # Usage: scripts/coverage.sh            (from anywhere)
 #        CC=gcc scripts/coverage.sh     (pick the compiler, as for make)
@@ -123,17 +126,24 @@ mkdir -p "$outdir/profiles"
 LLVM_PROFILE_FILE="$PWD/$outdir/profiles/yq2test-%m.profraw" \
 	make -B -j"$jobs" COVERAGE=1 CC="$cc" UPDATE_PINS= TEST_ARGS= test
 
+# From here on the awks read and print percents. In a locale with a decimal
+# comma macOS's awk takes gcov's 95.87 for 95.
+LC_ALL=C
+export LC_ALL
+
 # Per-file "<path> <lines> <missed>" for engine sources (not tests/).
 summary="$outdir/profiles/files.txt"
 if [ "$tool" = llvm-cov ]; then
 	"$profdata" merge -sparse -o "$outdir/profiles/merged.profdata" "$outdir"/profiles/*.profraw
+	# To a file first: behind a pipe a failure of llvm-cov would be lost, and
+	# the files it did not get to would only be missing from the report.
 	"$llvmcov" export -format=lcov -summary-only "$outdir/yq2test" \
 		-instr-profile="$outdir/profiles/merged.profdata" \
-		-ignore-filename-regex='(^|/)tests/' |
-		awk -v root="$PWD/" '
-			/^SF:/ { f = substr($0, 4); if (index(f, root) == 1) f = substr(f, length(root) + 1) }
-			/^LF:/ { n = substr($0, 4) }
-			/^LH:/ { if (f ~ /^src\/.*\.c$/) print f, n, n - substr($0, 4) }' > "$summary"
+		-ignore-filename-regex='(^|/)tests/' > "$outdir/profiles/lcov.txt" || fail "llvm-cov export failed"
+	awk -v root="$PWD/" '
+		/^SF:/ { f = substr($0, 4); if (index(f, root) == 1) f = substr(f, length(root) + 1) }
+		/^LF:/ { n = substr($0, 4) }
+		/^LH:/ { if (f ~ /^src\/.*\.c$/) print f, n, n - substr($0, 4) }' "$outdir/profiles/lcov.txt" > "$summary"
 else
 	# One gcov run per object, over the .gcno notes files: an object whose
 	# code never ran still counts (gcov reports it at 0%). LC_ALL=C: gcov's
@@ -142,8 +152,9 @@ else
 	find "$outdir/src" -name '*.gcno' | LC_ALL=C sort | while IFS= read -r gcno; do
 		obj=${gcno%.gcno}
 		src=${obj#"$outdir"/}.c
-		LC_ALL=C "$gcov" -n -o "$(dirname "$gcno")" "$src" 2>/dev/null |
-			awk -v want="$src" -v root="$PWD/" -v q="'" '
+		# To a file first, as above. The fail ends the loop, and set -e the run.
+		LC_ALL=C "$gcov" -n -o "$(dirname "$gcno")" "$src" 2>/dev/null > "$outdir/profiles/gcov.txt" || fail "gcov failed for $src"
+		awk -v want="$src" -v root="$PWD/" -v q="'" '
 				/^File / {
 					f = substr($0, 6); gsub(q, "", f)
 					if (index(f, root) == 1) f = substr(f, length(root) + 1)
@@ -155,14 +166,15 @@ else
 					hit = int(pct * n / 100 + 0.5)
 					print f, n, n - hit
 					f = ""
-				}' >> "$summary"
+				}' "$outdir/profiles/gcov.txt" >> "$summary"
 	done
 fi
 
 [ -s "$summary" ] || fail "no coverage data was produced"
 
-echo
-echo "Line coverage of the code linked into the unit-test binary ($tool):"
+# The report on a summary file. tests/check-coverage-floor.sh takes this
+# function out of the script and runs it on summaries of its own.
+report() {
 awk '
 	function dir(p) { sub(/\/[^\/]*$/, "", p); return p }
 	function top(p,  a) { split(p, a, "/"); return a[1] "/" a[2] }
@@ -172,6 +184,10 @@ awk '
 		tl[t] += $2; tm[t] += $3
 		all += $2; allm += $3
 	}
+	# The three files that read the downloads of a server, its messages and the
+	# temporary entities in them have a row, and a floor, of their own: the
+	# floor of src/client/** may lag by more than all the covered lines of one.
+	$1 ~ /^src\/client\/cl_(download|parse|tempentities)\.c$/ { own[++o] = $1; ol[o] = $2; om[o] = $3 }
 	function pct(l, m) { return l ? 100 * (l - m) / l : 0 }
 	END {
 		printf "  %-28s %8s %8s %8s\n", "directory", "lines", "covered", "percent"
@@ -190,7 +206,14 @@ awk '
 				if (tk[j] < tk[i]) { s = tk[i]; tk[i] = tk[j]; tk[j] = s }
 		for (i = 0; i < n; i++)
 			printf "  %-28s %8d %8d %7.2f%%\n", tk[i] "/**", tl[tk[i]], tl[tk[i]] - tm[tk[i]], pct(tl[tk[i]], tm[tk[i]])
-		printf "TOTAL %.2f%% of %d lines\n", pct(all, allm), all
-	}' "$summary" | tee "$outdir/profiles/report.txt"
+		for (i = 1; i <= o; i++)
+			printf "  %-28s %8d %8d %7.2f%%\n", own[i], ol[i], ol[i] - om[i], pct(ol[i], om[i])
+		printf "  %-28s %8d %8d %7.2f%%\n", "TOTAL", all, all - allm, pct(all, allm)
+	}' "$1"
+}
+
+echo
+echo "Line coverage of the code linked into the unit-test binary ($tool):"
+report "$summary" | tee "$outdir/profiles/report.txt"
 
 sh scripts/coverage-check.sh "$floorfile" "$tool" "$outdir/profiles/report.txt"
