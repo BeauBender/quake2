@@ -242,8 +242,12 @@ which a test calls first to give the cvars a value.
 `cl_main.c`, under other names for the functions that
 `stub_client_full.c` stubs, so the other tests still run against the
 stubs; `stub_client_cmds()` adds the real `condump`, `record` and `stop`
-commands and is called in a forked child, and `stub_clear_state` set to
-`stub_client_clear_state` makes `CL_ClearState` the real one. The file also stubs what the
+commands, `stub_client_local()` all that `CL_InitLocal` registers (FIX454)
+with an empty `snd_restart`, which a new game directory queues, and both are
+called in a forked child; `stub_clear_state` set to
+`stub_client_clear_state` makes `CL_ClearState` the real one. The suite starts
+as the engine starts without a mod: the runner builds no game directory
+(FIX454). The file also stubs what the
 two call that nothing else in the suite defines; such a stub fails the
 test that calls it, unless it set `stub_whole_client` to run the real
 `CL_Frame` and `CL_Shutdown`, as the `jobs_` tests of

@@ -583,9 +583,12 @@ game_export_t *t273_ge;
 
 __attribute__((visibility("default"))) void *GetGameAPI(const void *import);
 
+static game_import_t t454_gi; /* what the engine gave the module */
+
 void *
 GetGameAPI(const void *import)
 {
+	t454_gi = *(const game_import_t *)import;
 	return t273_ge;
 }
 
@@ -1094,6 +1097,9 @@ t273_genuine_child(void *arg)
 	T_CHECK(strcmp(svs.mapcmd, "*t273b.pcx$spot") == 0);
 	T_CHECK(strcmp(Cvar_VariableString("t273late"), longval) == 0);
 	T_CHECK(strcmp(sv.name, "t273b.pcx") == 0);
+	/* the file does not say whose they were (FIX454) */
+	T_CHECK(Cvar_ServerWrote("t273late"));
+	T_CHECK(Cvar_ServerWrote("skill"));
 	t273_print("skill");
 	t273_print("t273info");
 	t273_print("t273spawn");
@@ -1132,6 +1138,157 @@ TEST(sv_load_genuine_save_restores_latched)
 		T_CHECK(!line || (!strncmp(line + 12, "t273client ", 11) &&
 			!strstr(line + 12, "server.ssv: ")));
 	}
+}
+
+/*
+ * What the game module writes into a cvar (FIX454). The text of a level, a
+ * file that a server may have sent, is in it: the stock game sets sv_gravity
+ * from one.
+ */
+static const char *t454_name, *t454_value;
+static qboolean t454_force;
+
+static const cvar_t *
+t454_var(const char *name)
+{
+	const cvar_t *v = cvar_vars;
+
+	while (v && strcmp(v->name, name))
+	{
+		v = v->next;
+	}
+
+	return v;
+}
+
+static void
+T_454Write_f(void)
+{
+	cvar_t *var = (t454_force ? t454_gi.cvar_forceset : t454_gi.cvar_set)(t454_name, t454_value);
+
+	T_REQUIRE(var != NULL);
+	T_EQ_STR(var->name, t454_name);
+	T_CHECK(var == t454_var(t454_name));
+}
+
+static int t454_lines;
+
+static void
+T_454Line_f(void)
+{
+	t454_lines++;
+}
+
+static void
+t454_line(void (*add)(const char *), const char *text)
+{
+	add(text);
+	Cbuf_Execute();
+}
+
+static void
+t454_module_child(void *arg)
+{
+	static const struct
+	{
+		const char *value;
+		qboolean server;
+	} rows[] = {
+		{ "800", false }, { "-0.500000", false }, { "0", false }, { "", false },
+		{ "t_text", true }, { "1 t_text x", true }, { "800 ", true }, { "8 00", true },
+		{ "nan(t)", true }, { "inf", true }, { "-", true }, { "1.2.3", true },
+	};
+	int i, line;
+
+	t273_server();
+	SV_InitGameProgs();
+	Cmd_AddCommand("t454", T_454Write_f);
+	Cmd_AddCommand("t454line", T_454Line_f);
+	Cvar_Get("sv_gravity", "800", 0);
+	Cvar_Get("t454latch", "1", CVAR_LATCH);
+	Cvar_Get("t454noset", "1", CVAR_NOSET);
+	t454_line(Cbuf_AddText, "set rcon_password t_word\n");
+
+	for (i = 0; i < (int)(sizeof(rows) / sizeof(rows[0])) * 2; i++)
+	{
+		t454_name = "sv_gravity";
+		t454_value = rows[i / 2].value;
+		t454_force = i & 1;
+
+		for (line = 0; line < 3; line++)
+		{
+			t454_line(Cbuf_AddText, "set sv_gravity before\n");
+
+			if (line == 0)
+			{
+				T_454Write_f();
+			}
+			else
+			{
+				t454_line(line == 1 ? Cbuf_AddText : Cbuf_AddServerText, "t454\n");
+			}
+
+			T_EQ_STR(Cvar_VariableString("sv_gravity"), t454_value);
+
+			/* a number is of the line that runs, as before */
+			if (Cvar_ServerWrote("sv_gravity") != (rows[i / 2].server || line == 2))
+			{
+				t_fail(__FILE__, __LINE__, "\"%s\", force %d, line %d: whose it is", t454_value, t454_force, line);
+			}
+
+			/* so no line with such a text holds the password */
+			t454_lines = 0;
+			t454_line(Cbuf_AddText, "t454line $rcon_password $sv_gravity\n");
+			T_EQ_INT(t454_lines, !(rows[i / 2].server || line == 2));
+		}
+	}
+
+	/* latched, the text waits, and cvar_forceset writes it at once */
+	t454_name = "t454latch";
+	t454_value = "t_text";
+
+	for (i = 0; i < 2; i++)
+	{
+		Cvar_ForceSet("t454latch", "1");
+		t454_line(Cbuf_AddText, "set t454latch 2\n");
+		t454_force = i;
+		t454_line(Cbuf_AddText, "t454\n");
+		T_EQ_STR(Cvar_VariableString("t454latch"), i ? "t_text" : "1");
+		Cvar_GetLatchedVars();
+		T_EQ_STR(Cvar_VariableString("t454latch"), "t_text");
+		T_CHECK(Cvar_ServerWrote("t454latch"));
+		t454_line(Cbuf_AddText, "set t454latch 3\n");
+		Cvar_GetLatchedVars();
+		T_CHECK(!Cvar_ServerWrote("t454latch"));
+	}
+
+	/* a cvar that the text creates: its default is a server's as well */
+	t454_name = "t454new";
+	t454_line(Cbuf_AddText, "t454\n");
+	T_CHECK(Cvar_ServerWrote("t454new"));
+	t454_line(Cbuf_AddText, "set t454new 1\n");
+	T_CHECK(!Cvar_ServerWrote("t454new"));
+	t454_line(Cbuf_AddText, "reset t454new\n");
+	T_EQ_STR(Cvar_VariableString("t454new"), "t_text");
+	T_CHECK(Cvar_ServerWrote("t454new"));
+
+	/* a refused text is nobody's, and the next write is not a server's */
+	t454_name = "t454noset";
+	t454_force = false;
+	t454_line(Cbuf_AddText, "t454\nset t454next 1\n");
+	T_EQ_STR(Cvar_VariableString("t454noset"), "1");
+	T_CHECK(!Cvar_ServerWrote("t454noset"));
+	T_CHECK(!Cvar_ServerWrote("t454next"));
+	printf("t273 end\n");
+}
+
+/* Text that the module sets counts as a server's, whichever line runs, and a
+   number as before. The import table is the engine's own. */
+TEST(sv_module_text_counts_as_a_servers)
+{
+	char out[16384];
+
+	t273_run(t454_module_child, NULL, out, sizeof(out));
 }
 
 /*

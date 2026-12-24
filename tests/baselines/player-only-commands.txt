@@ -7,8 +7,13 @@
 # cvar <name>                an entry of cvar_playeronly[] in src/common/cvar.c
 # reader <file> <function> <calls>
 #                            a function that calls Cbuf_ExecutingServerText()
-#                            <calls> times: the registry itself, and the
-#                            provenance marks that refuse nothing. Any other
+#                            <calls> times: the registry itself, the one
+#                            refusal of a secret's value in a line
+#                            (Cmd_SecretRefused, FIX454), and the
+#                            provenance marks that refuse nothing (in
+#                            Cvar_Command, whether the game directory it
+#                            notes is the player's own; in Cvar_Set_f,
+#                            whether the archive flag of game is). Any other
 #                            reader, or another call in one of these, fails:
 #                            a refusal belongs in the registry.
 # open <name> <reason>       (FIX436) a command a server's line may run, by
@@ -18,9 +23,16 @@
 #                            starts with "writes" (FIX414). A card in brackets
 #                            at the end is an open one that is to end what the
 #                            command, alone or with another, can cost the
-#                            player: FIX454 (#1503) the rcon password, FIX455
-#                            (#1505) saves and presets, FIX456 (#1506) what the
-#                            console and the player's files say.
+#                            player: FIX455 (#1505) saves and presets, FIX456
+#                            (#1506) what the console and the player's files
+#                            say.
+# write <file> <function> <calls> <whose>
+#                            (FIX454) a function that writes a cvar <calls>
+#                            times with a value that is no constant (a number
+#                            by Cvar_SetValue is not counted), and whose
+#                            the value is afterwards. The writes of
+#                            src/common/cvar.c itself are in the table of
+#                            docs/runbook/FIX454.md.
 #
 # Every command registered in src/ outside src/game has one command line or
 # one open line here. Making an open one player-only is a card of its own:
@@ -30,6 +42,7 @@
 command import_md5
 command ios_orientation
 command optimize
+command rcon
 command setenv
 command upscale_cancel
 command upscale_textures
@@ -41,6 +54,8 @@ cvar s_sdldriver
 cvar gl3_libgl
 cvar logfile
 cvar log_stats
+cvar rcon_password
+cvar rcon_address
 reader src/client/cl_keyboard.c Key_PadAutoBind 1
 reader src/client/cl_keyboard.c Key_PadAutoBindPending 1
 reader src/client/cl_upscale_cmd.c CL_UpscaleTextures_f 1
@@ -60,11 +75,48 @@ reader src/client/menu/videomenu.c GfxLeave 1
 reader src/common/cmdparser.c Cmd_Alias_f 1
 reader src/common/cmdparser.c Cmd_Exec_f 1
 reader src/common/cmdparser.c Cmd_ExecuteLine 1
-reader src/common/cvar.c Cvar_NoteCreated 1
-reader src/common/cvar.c Cvar_NoteWriter 1
+reader src/common/cmdparser.c Cmd_SecretRefused 1
+reader src/common/cvar.c Cvar_Command 1
 reader src/common/cvar.c Cvar_RefusedFromServer 1
 reader src/common/cvar.c Cvar_SetByPlayer 1
-reader src/common/cvar.c Cvar_WaitsForGiveBack 1
+reader src/common/cvar.c Cvar_Set_f 1
+reader src/common/cvar.c Cvar_Writer 1
+
+# The engine's own writes. "carried" is Cvar_SetBack or Cvar_PutBack: the
+# owner the value had when the engine read it.
+write src/client/cl_main.c CL_FixCvarCheats 1 fixed values
+write src/client/cl_parse.c CL_ParseServerData 1 the server's, by Cvar_SetByServer
+write src/client/menu/menu.c M_FieldToCvar 1 carried: the text of a field
+write src/client/menu/menu.c PlayerConfig_MenuClose 1 carried: the skin that was shown; a server's where the model's name is no single word, or the image's holds a $, a ; or a line break
+write src/client/menu/rtpreset.c RTP_Publish 1 the player's or a default: RTPreset_RowValue leaves a server's out
+write src/client/menu/rtpreset.c RTPreset_Load 1 the preset file's, which holds no server's value
+write src/client/menu/rtpreset.c RTPreset_LoadSet 1 the optimizer's own, or a row of the B side
+write src/client/menu/videomenu.c ApplyChanges 1 the player's choice in a list: a fixed name or a number
+write src/client/menu/videomenu.c ApplyFilter 1 a fixed name
+write src/client/menu/videomenu.c AskAnswer 1 the player's: the same choice, which they keep
+write src/client/menu/videomenu.c GfxRefused 2 carried: the settings from before the preset, and vid_preset_saved, which holds none of a server's
+write src/client/menu/videomenu.c GfxSave 1 the player's: a server's values are left out
+write src/client/menu/videomenu.c GfxWrite 1 the player's choice: a number
+write src/client/menu/videomenu.c OptRun 1 a number, with or without "ms"
+write src/client/menu/videomenu.c OptWriteRank 1 fixed words
+write src/client/menu/videomenu.c RTResetDefaults 1 fixed values
+write src/client/menu/videomenu.c ScreenBack 1 carried: the renderer, the mode and fullscreen from before the try
+write src/client/menu/videomenu.c TuneChanged 1 two numbers
+write src/client/menu/videomenu.c VID_MenuHoldScreen 1 carried: the same three, around the write of config.cfg
+write src/client/menu/videomenu.c VID_MenuRestarted 1 the renderer that ran before; one that a server named only over a server's
+write src/client/refresh/metal/rm_fxscene.c RM_FX_Init 1 a number
+write src/client/refresh/metal/rm_fxscene.c RM_FX_Read 1 a number
+write src/client/refresh/metal/rm_main.c RI_EndFrame 2 numbers
+write src/client/refresh/metal/rm_main.c R_HdrHeadroomReport 1 a number
+write src/client/vid/vid.c VID_CheckChanges 1 a fixed name
+write src/client/vid/vid.c VID_ReplaySetCvar 1 the trace file's, in a pin run, which has no connection and saves nothing
+write src/common/cmdparser.c Cbuf_SetCvarHeld 1 the player's: Cvar_RestoreGame
+write src/common/filesystem.c FS_BuildGameSpecificSearchPath 1 as game, whose copy gamedir is
+write src/server/sv_game.c PF_CvarForceSet 1 the game module's: a server's where it is no number, by Cvar_SetByGame
+write src/server/sv_game.c PF_CvarSet 1 the same
+write src/server/sv_init.c SV_InitGame 1 a whole number
+write src/server/sv_init.c SV_Map 3 one quoted gamemap, or nextdemo, which no server writes
+write src/server/sv_init.c SV_SpawnServer 1 the name of the level, which holds no $ and no quote
 
 # Files. A name with ".." is refused by each; a file or save of that name is
 # replaced.
@@ -102,7 +154,6 @@ open reconnect asks the server for the level anew over the same connection, as a
 open cmd sends the rest of the line to the server the client is connected to
 open packet sends one datagram with the text to the address it names
 open pingservers asks the local network and the address book's servers for their info
-open rcon sends the line with rcon_password to the connected server, else to rcon_address [FIX454]
 open cycleweap has no handler: the line is sent to the server
 open drop has no handler: the line is sent to the server
 open give has no handler: the line is sent to the server

@@ -71,32 +71,52 @@ YQ2_STATIC_ASSERT(sizeof(defer_text_buf) > sizeof(cmd_text_buf),
  * CBUF_SERVER for text a server sent with svc_stufftext, for text a
  * server line queues while it runs (an alias it expands, a file it
  * execs) and for the body of an alias a server line defined, whoever
- * runs it (FIX156), CBUF_PLAYER for everything else, the player's
- * config files a server line's game directory change execs among them
- * (Cbuf_AddPlayerText, FIX156). An rcon command in a game the client
- * program hosts is a server line too (Cmd_ExecuteServerString, FIX435).
+ * runs it (FIX156), CBUF_PLAYER for everything else. An rcon command in
+ * a game the client program hosts is a server line too
+ * (Cmd_ExecuteServerString, FIX435).
+ * CBUF_HELD is for the player's config files when they run again because
+ * a server changed the game directory (Cbuf_AddConfigText, FIX454): the
+ * player's text in every place that asks (FIX156), but for the player's
+ * secrets, which Cmd_SecretRefused keeps out of it. What a held line
+ * queues is held too.
  * Cbuf_DropServerText discards the server's bytes when the connection
  * they came from ends, so a command the server queued behind a
  * "disconnect" cannot run while the client is disconnected. The
- * player's bytes are kept. Cbuf_Execute ends a line where the source
- * changes, so every line has one source (FIX461).
+ * player's bytes, held or not, are kept. Cbuf_Execute ends a line where
+ * the source changes, so every line has one source (FIX461).
  *
+ * CBUF_LOAD is added to CBUF_PLAYER or CBUF_HELD in the lines of a load of
+ * the player's config files (Cbuf_AddConfigText), and what they queue has it
+ * too. It says nothing of whose the text is: an exec in such a line asks
+ * whether a server is why the game directory is the one it reads from now
+ * (Cmd_Exec_f, FIX454).
+ *
+ * CBUF_CONFIG_END and CBUF_CONFIG_START are added to CBUF_PLAYER or
+ * CBUF_HELD (FIX491). They say where in a load of the player's config.cfg
+ * the byte stands, and nothing of whose it is: Cbuf_Execute takes them off
+ * the line that it runs, so what that line queues has none.
  * The line end behind the player's config.cfg is CBUF_CONFIG_END
- * (Cmd_Exec_f, FIX491). It is a line of its own for that reason, behind
- * all that the file's last line puts in front of it, and when it is
- * reached the file has been loaded. A line of CBUF_CONFIG_START is the
- * player's, and when it runs the file is not loaded any more: it is of
- * a load that puts the defaults in force, or of another file
- * (Cbuf_ForgetConfig). No text can bring such a byte along.
+ * (Cmd_Exec_f). It is a line of its own for that reason, behind all that
+ * the file's last line puts in front of it, and when it is reached the
+ * file has been loaded. When a line of CBUF_CONFIG_START runs the file is
+ * not loaded any more: it is of a load that puts the defaults in force, or
+ * of another file (Cbuf_ForgetConfig). No text can bring such a byte along.
  */
 #define CBUF_PLAYER 0
-#define CBUF_SERVER 1
-#define CBUF_CONFIG_END 2
-#define CBUF_CONFIG_START 3
+#define CBUF_HELD 1
+#define CBUF_SERVER 2
+#define CBUF_LOAD 4
+#define CBUF_CONFIG_END 16
+#define CBUF_CONFIG_START 32
+#define CBUF_CONFIG (CBUF_CONFIG_END | CBUF_CONFIG_START)
 
 static byte cmd_text_src[sizeof(cmd_text_buf)];
 static byte defer_text_src[sizeof(defer_text_buf)];
 static byte cbuf_source = CBUF_PLAYER;
+
+/* Whether a server is why the game directory is the one that it is: the
+   last answer of Cbuf_ConfigBegins. */
+static qboolean cbuf_dir_held;
 
 /* How many Cmd_ExecuteString calls are running: a cvar write outside
    any of them is the engine's own, and keeps whose value it was
@@ -104,8 +124,10 @@ static byte cbuf_source = CBUF_PLAYER;
 static int cmd_line_depth;
 
 /* Set by Cmd_MacroExpandString when the line it expands takes a value
-   a server line wrote: the line is then the server's (FIX158). */
+   a server line wrote: the line is then the server's (FIX158). The name
+   is the first such cvar's, for a refusal (Cmd_NameServerValue). */
 static qboolean cmd_macro_server;
+static char cmd_macro_name[64];
 
 /*
  * Causes execution of the remainder of the command buffer to be delayed
@@ -231,12 +253,8 @@ Cbuf_AddBindingLine(const char *text, qboolean server, const char *key)
 
 /*
  * Adds the player's own text at the end of the buffer, marked as the
- * player's even while a server line runs: the engine's exec of the
- * player's config files when the game directory changes
- * (Qcommon_ExecConfigs), whichever line changed it (FIX156). The files
- * are the player's, not the server's bytes, and run as the player's
- * text, so the binds in them stay the player's and config.cfg saves
- * them back unchanged.
+ * player's even while a server line runs: the settings optimizer's own
+ * line (FIX436).
  */
 void
 Cbuf_AddPlayerText(const char *text)
@@ -250,17 +268,63 @@ Cbuf_AddPlayerText(const char *text)
 }
 
 /*
- * The same for the lines of a load of the player's config files up to
- * the exec of config.cfg, whenever one of them runs (FIX491).
+ * The game directory has changed, and a load of the player's config files
+ * begins (Qcommon_ExecConfigs). True if a server is why (FIX454): its message
+ * or line named the directory, or the player's own comes back after that
+ * (Cvar_RestoreGame). Asked before the text that waits runs, which can end
+ * the connection: no server names the directory then.
+ * The answer holds for the directory until the next load begins, so an older
+ * load that still waits goes by it as well (Cmd_Exec_f).
+ */
+qboolean
+Cbuf_ConfigBegins(void)
+{
+	cbuf_dir_held = (cbuf_source & (CBUF_HELD | CBUF_SERVER)) ||
+		Cvar_ServerWrote("game");
+
+	return cbuf_dir_held;
+}
+
+/*
+ * Adds the exec of the player's config files at the end of the buffer
+ * (Qcommon_ExecConfigs). It is the player's text, whichever line changed
+ * the game directory (FIX156): the files are the player's, not the
+ * server's bytes, so the binds in them stay the player's and config.cfg
+ * saves them back unchanged. When a server is why they run, the text is
+ * held (FIX454): held is what Cbuf_ConfigBegins said of this load.
+ * start is for the lines of a load up to the exec of config.cfg, whenever
+ * one of them runs (CBUF_CONFIG_START, FIX491).
  */
 void
-Cbuf_AddConfigStart(const char *text)
+Cbuf_AddConfigText(const char *text, qboolean start, qboolean held)
 {
 	byte saved;
 
 	saved = cbuf_source;
-	cbuf_source = CBUF_CONFIG_START;
+	cbuf_source = CBUF_LOAD | (held ? CBUF_HELD : CBUF_PLAYER);
+
+	if (start)
+	{
+		cbuf_source |= CBUF_CONFIG_START;
+	}
+
 	Cbuf_AddText(text);
+	cbuf_source = saved;
+}
+
+/*
+ * Cvar_Set from the engine, in a server's line too: the value is the
+ * player's, but a server is why it is written now, so the config files
+ * that the write may run are held (Cbuf_AddConfigText, FIX454).
+ */
+void
+Cbuf_SetCvarHeld(const char *var_name, const char *value)
+{
+	byte saved;
+
+	saved = cbuf_source;
+	cbuf_source = CBUF_HELD;
+	Cvar_Set(var_name, value);
 	cbuf_source = saved;
 }
 
@@ -316,8 +380,7 @@ Cbuf_ForgetConfigIn(byte *src, size_t len)
 {
 	size_t i;
 
-	while (len > 0 && src[len - 1] != CBUF_CONFIG_END &&
-		   src[len - 1] != CBUF_CONFIG_START)
+	while (len > 0 && !(src[len - 1] & CBUF_CONFIG))
 	{
 		len--;
 	}
@@ -326,7 +389,8 @@ Cbuf_ForgetConfigIn(byte *src, size_t len)
 	{
 		if (src[i] != CBUF_SERVER)
 		{
-			src[i] = CBUF_CONFIG_START;
+			/* held or not, as it was */
+			src[i] = (src[i] & ~CBUF_CONFIG) | CBUF_CONFIG_START;
 		}
 	}
 }
@@ -556,26 +620,25 @@ Cbuf_Execute(void)
 			memmove(cmd_text_src, cmd_text_src + i, cmd_text.cursize);
 		}
 
-		if (linesrc == CBUF_CONFIG_END)
+		if (linesrc & CBUF_CONFIG_END)
 		{
 			Qcommon_ConfigLoaded();
 		}
-		else if (linesrc == CBUF_CONFIG_START)
+		else if (linesrc & CBUF_CONFIG_START)
 		{
 			Qcommon_ConfigNotLoaded();
-			linesrc = CBUF_PLAYER;
 		}
 
 		/* execute the command line. Its source is its own bytes', and
 		   so is that of what it queues while it runs, in a
 		   Cbuf_Execute nested inside a server line too: the player's
 		   text there (queued before that line, or through
-		   Cbuf_AddPlayerText, as the configs a game directory change
+		   Cbuf_AddConfigText, as the configs a game directory change
 		   execs) runs as the player's (FIX156). FIX113 had the nested
 		   lines take the current source, which made the player's own
 		   config files the server's there. */
 		saved = cbuf_source;
-		cbuf_source = linesrc;
+		cbuf_source = linesrc & ~CBUF_CONFIG;
 		Cmd_ExecuteString(line);
 		cbuf_source = saved;
 
@@ -729,6 +792,14 @@ Cmd_Exec_f(void)
 	   it sets are the server's, and are not saved. */
 	own = !Cbuf_ExecutingServerText() && Qcommon_ConfigAsked(f);
 
+	/* A file that a load reads. The load can have waited since a time when
+	   the directory was another one: where a server is why it changed, the
+	   file is held, whatever the load was queued as (FIX454). */
+	if ((cbuf_source & CBUF_LOAD) && cbuf_dir_held)
+	{
+		cbuf_source |= CBUF_HELD; /* until this line ends */
+	}
+
 	if (!Cbuf_Insert(f))
 	{
 		Com_Printf(CBUF_NO_ROOM "%s (none of its settings were loaded)\n",
@@ -736,10 +807,48 @@ Cmd_Exec_f(void)
 	}
 	else if (own)
 	{
-		cmd_text_src[strlen(f) - 1] = CBUF_CONFIG_END;
+		cmd_text_src[strlen(f) - 1] |= CBUF_CONFIG_END;
 	}
 
 	FS_FreeFile(f);
+}
+
+/* Behind a refusal: the cvar that made a line of the player's the
+   server's, by name and never its value. Another value from the player
+   gives the line back. */
+static void
+Cmd_NameServerValue(void)
+{
+	if (cmd_macro_server)
+	{
+		Com_Printf("The line counts as a server's: the value of %s counts as one.\n",
+				cmd_macro_name);
+	}
+}
+
+/*
+ * True, with a line, if a secret of the player's (Cvar_IsSecret) does
+ * not go into the line that runs, nor out with it (rcon), and it is
+ * discarded: a server's line, by its own bytes or by a value it
+ * expanded, or a held one (CBUF_HELD, FIX454).
+ */
+static qboolean
+Cmd_SecretRefused(void)
+{
+	if (cmd_macro_server || Cbuf_ExecutingServerText())
+	{
+		Com_Printf("A server's line may not hold the player's password, discarded.\n");
+		Cmd_NameServerValue();
+		return true;
+	}
+
+	if (cbuf_source & CBUF_HELD)
+	{
+		Com_Printf("Config files that run again because of a server may not use the player's password, discarded.\n");
+		return true;
+	}
+
+	return false;
 }
 
 /*
@@ -758,6 +867,11 @@ Cmd_Vstr_f(void)
 
 	if (Cmd_Argc() != 2) {
 		Com_Printf("vstr <variablename> : execute a variable command\n");
+		return;
+	}
+
+	if (Cvar_IsSecret(Cmd_Argv(1)) && Cmd_SecretRefused())
+	{
 		return;
 	}
 
@@ -919,7 +1033,7 @@ Cmd_MacroExpandString(char *text)
 {
 	size_t len, cur;
 	int i, count;
-	qboolean inquote;
+	qboolean inquote, secret;
 	char *scan;
 	static char expanded[MAX_STRING_CHARS];
 	char temporary[MAX_STRING_CHARS];
@@ -927,6 +1041,7 @@ Cmd_MacroExpandString(char *text)
 	char *start;
 
 	inquote = false;
+	secret = false;
 	scan = text;
 
 	len = strlen(scan);
@@ -970,11 +1085,13 @@ Cmd_MacroExpandString(char *text)
 
 		/* a value a server line wrote makes the line the server's
 		   (FIX158), as a byte the server sent does */
-		if (Cvar_ServerWrote(token))
+		if (!cmd_macro_server && Cvar_ServerWrote(token))
 		{
 			cmd_macro_server = true;
+			Q_strlcpy(cmd_macro_name, token, sizeof(cmd_macro_name));
 		}
 
+		secret |= Cvar_IsSecret(token);
 		token = (char *)Cvar_VariableString(token);
 
 		j = strlen(token);
@@ -1006,6 +1123,13 @@ Cmd_MacroExpandString(char *text)
 	if (inquote)
 	{
 		Com_Printf("Line has unmatched quote, discarded.\n");
+		return NULL;
+	}
+
+	/* asked of the whole line: what makes it the server's may stand
+	   behind the secret (FIX454) */
+	if (secret && Cmd_SecretRefused())
+	{
 		return NULL;
 	}
 
@@ -1348,7 +1472,7 @@ Cmd_NameSpan(const char *name)
    must not put it into the player's line (FIX435). A blank is what it is
    to Cmd_TokenizeString: with a signed char, from 0x80 up too. A '$' is
    refused as well: the line would run with a cvar's value there. */
-static qboolean
+qboolean
 Cmd_NameIsWord(const char *name)
 {
 	const char *c;
@@ -1682,6 +1806,14 @@ Cmd_ExecuteLine(char *text)
 				(refusal = Cmd_PlayerOnlyRefusal(cmd->name, Cmd_Argv(1))) != NULL)
 			{
 				Com_Printf("%s", refusal);
+				Cmd_NameServerValue();
+				return;
+			}
+
+			/* rcon sends a secret of the player's: not from a held
+			   line either (FIX454) */
+			if (!strcmp(cmd->name, "rcon") && Cmd_SecretRefused())
+			{
 				return;
 			}
 

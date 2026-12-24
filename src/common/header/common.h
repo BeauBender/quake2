@@ -404,8 +404,23 @@ void Cbuf_DropServerText(void);
 
 void Cbuf_AddPlayerText(const char *text);
 
-/* Cbuf_AddText, but marked as the player's even inside a server line: */
-/* the player's own config files the engine execs (Qcommon_ExecConfigs). */
+/* Cbuf_AddText, but marked as the player's even inside a server line. */
+
+qboolean Cbuf_ConfigBegins(void);
+void Cbuf_AddConfigText(const char *text, qboolean start, qboolean held);
+
+/* The same for the exec of the player's own config files */
+/* (Qcommon_ExecConfigs). When they run because of a server, their lines */
+/* neither send rcon nor hold a secret's value (FIX454): held is the answer */
+/* of Cbuf_ConfigBegins, asked once for each load, before the text that */
+/* waits runs. start is for the lines of a load up to the exec of */
+/* config.cfg: when one runs, config.cfg is not loaded any more */
+/* (Qcommon_ConfigNotLoaded, FIX491). */
+
+void Cbuf_SetCvarHeld(const char *var_name, const char *value);
+
+/* Cvar_Set of a value of the player's because of a server: the config */
+/* files that it may run are held in the same way (Cvar_RestoreGame). */
 
 qboolean Cbuf_ExecutingServerText(void);
 
@@ -416,11 +431,6 @@ qboolean Cbuf_ExecutingServerText(void);
 
 /* It stays true for the rest of a server line that runs */
 /* Cbuf_DropServerText. */
-
-void Cbuf_AddConfigStart(const char *text);
-
-/* Cbuf_AddPlayerText for the lines of a load up to the exec of config.cfg: */
-/* when one runs, config.cfg is not loaded any more (Qcommon_ConfigNotLoaded). */
 
 void Cbuf_ForgetConfig(void);
 
@@ -538,6 +548,10 @@ size_t Cmd_NameSpan(const char *name);
 /* command: all of it, or up to the first ';', quote or control character */
 /* (FIX435). */
 
+qboolean Cmd_NameIsWord(const char *name);
+
+/* true if a line reads such a name as one word and expands nothing in it */
+
 void Cmd_ExecuteString(char *text);
 
 /* Parses a single line of text into arguments and tries to execute it */
@@ -600,6 +614,27 @@ void Cvar_SetByPlayer(const char *var_name, const char *value);
 /* Cvar_Set for a value the player chose in a menu: it is the player's */
 /* from now on, and saved, also where a server wrote the cvar (FIX426) */
 
+void Cvar_SetByServer(const char *var_name, const char *value);
+
+/* Cvar_Set for a value that a server's message gives, outside every */
+/* line, or for a server's value that the engine puts back: the value is */
+/* the server's (Cvar_ServerWrote, FIX454) */
+
+void Cvar_SetBack(const char *var_name, const char *value, qboolean by_server);
+
+/* Cvar_Set for a value that the engine read out of a cvar earlier and */
+/* writes back: by_server is what Cvar_ServerWrote said of it then, and */
+/* decides alone whose the value is */
+
+cvar_t *Cvar_SetByGame(const char *var_name, const char *value, qboolean force);
+
+/* Cvar_Set or Cvar_ForceSet for the game module: a text that is no */
+/* number counts as a server's, since it may come out of a level */
+
+void Cvar_RestoreGame(void);
+
+/* the game directory of the player again, when a connection ends */
+
 void Cvar_PutBack(const char *var_name, const char *value, qboolean servers);
 
 /* the value the cvar had before, and its writer: a server's line, or not */
@@ -612,11 +647,18 @@ const char *Cvar_VariableString(const char *var_name);
 
 /* returns an empty string if not defined */
 
+qboolean Cvar_IsSecret(const char *var_name);
+
+/* true if the cvar holds a secret of the player's, whose value no line */
+/* of a server's takes (FIX454) */
+
 qboolean Cvar_ServerWrote(const char *var_name);
 
-/* true if a server line wrote the value the cvar holds and the */
-/* player's text has not written it since (FIX158): vstr queues it */
-/* as server text, and a line that expands it with $ is the server's. */
+/* true if a server's line or message wrote the value the cvar holds and */
+/* neither the player's text nor Cvar_SetByPlayer has written it since */
+/* (FIX158): vstr queues it as server text, and a line that expands it */
+/* with $ is the server's. */
+/* This is the one place that says so; gamedir goes with game (FIX454). */
 
 const char *Cvar_ServerReplaced(const char *var_name);
 

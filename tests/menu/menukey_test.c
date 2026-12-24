@@ -65,6 +65,20 @@ void VID_Restart_f(void) { restarts++; }
 static qboolean box_drawn;	/* whether a message box is drawn */
 qboolean R_EndWorldRenderpass(void) { return box_drawn; }
 
+/* FIX454: what every other cvar holds and whose it is, and what a menu wrote back of them */
+static const char *cvar_text = "";
+static qboolean cvar_server;
+static char written[1024];
+qboolean Cvar_ServerWrote(const char *n) { (void)n; return cvar_server; }
+void
+Cvar_SetBack(const char *n, const char *v, qboolean by_server)
+{
+	size_t len = strlen(written);
+
+	effects++;
+	snprintf(written + len, sizeof(written) - len, "%s=%s %s\n", n, v, by_server ? "server" : "player");
+}
+
 const char *
 Cvar_VariableString(const char *n)
 {
@@ -99,7 +113,7 @@ Cvar_VariableString(const char *n)
 		}
 	}
 
-	return "";
+	return cvar_text;
 }
 
 /* no run is on and none has ended; B is no preset */
@@ -232,6 +246,16 @@ const char *Key_KeynumToString_Joy(int k) { return (k == K_BTN_SOUTH) ? "A" : "p
 
 /* cmdparser.c's rule, which tests/unit/test_cmd_playeronly.c holds */
 size_t Cmd_NameSpan(const char *n) { return strcspn(n, ";\"\n"); }
+/* the engine's rule: a blank is a byte that is no more than one with a signed char */
+qboolean
+Cmd_NameIsWord(const char *n)
+{
+	while ((signed char)*n > ' ' && !strchr("$;\"", *n))
+	{
+		n++;
+	}
+	return !*n;
+}
 
 /* TASK332: the optimizer's run as optimize.c says, and its screen's openings */
 static int opt_running, opt_menu_running, optres_shown;
@@ -3431,6 +3455,89 @@ test_taps(void)
 	by_finger = false;
 }
 
+/* FIX454: a menu that writes a cvar's text back when it closes or starts says whose it was when the menu opened,
+   whatever has been written into the cvar since: the console can be over the menu, and a server's line can come */
+static void
+test_text_written_back(void)
+{
+	char map[] = "title\nbase1", model[] = "male", img[] = "grunt", want[64], *maps[] = { map };
+	char *models[] = { model }, *imgs[] = { img };
+
+	for (int server = 0; server < 2; server++)
+	{
+		const char *who = server ? "server" : "player";
+
+		cvar_text = "text";
+		cvar_server = server;
+		written[0] = '\0';
+		M_Menu_AddressBook_f();
+		cvar_server = !server;
+		M_ForceMenuOff();
+
+		for (int i = 0; i < NUM_ADDRESSBOOK_ENTRIES; i++)
+		{
+			snprintf(want, sizeof(want), "adr%d=text %s\n", i, who);
+			CHECK(strstr(written, want) != NULL);
+		}
+
+		cvar_server = server;
+		written[0] = '\0';
+		M_Menu_PlayerConfig_f();
+		cvar_server = !server;
+		s_modelname.data = models;
+		s_skinnames[0].data = imgs;
+		s_modelname.num = s_skinnames[0].num = 1;
+		M_ForceMenuOff();
+		s_modelname.num = s_skinnames[0].num = 0;
+		snprintf(want, sizeof(want), "name=text %s\nskin=male/grunt %s\n", who, who);
+		CHECK(!strcmp(written, want));
+
+		cvar_server = server;
+		written[0] = '\0';
+		maplist.data = maps;
+		maplist.num = 1;
+		s_startmap_list.curvalue = 0;	/* not where the taps of another test left it */
+		M_Menu_StartServer_f();
+		cvar_server = !server;
+		StartServerActionFunc(NULL);
+		maplist.num = 0;
+		snprintf(want, sizeof(want), "hostname=text %s\n", who);
+		CHECK(!strcmp(written, want));
+		M_ForceMenuOff();
+	}
+
+	/* the names of a model and a skin are those of files, which a server can send: a model whose name is no single
+	   word to a line, or a skin's image with a '$', a ';' or a line break in its name, is a server's: a ';' ends a
+	   line too. A blank in the image's name is not: the model's name and the '/' are before it, so it starts no
+	   command */
+	static const struct { char mdl[16], img[16]; const char *who; } skins[] = {
+		{ "male", "gr-unt_1", "player" }, { "male", "agent smith", "player" }, { "male", "a\xc3\xa9t", "player" },
+		{ "male", "$t", "server" }, { "male", "a$t", "server" }, { "male", "a;t", "server" },
+		{ "male", "a\nt", "server" }, { "male", "a\rt", "server" }, { "$t", "grunt", "server" },
+		{ "a$t", "grunt", "server" }, { "a t", "grunt", "server" }, { "a\tt", "grunt", "server" },
+		{ "a\xc3\xa9t", "grunt", "server" },
+	};
+
+	for (size_t i = 0; i < sizeof(skins) / sizeof(skins[0]); i++)
+	{
+		cvar_server = false;
+		written[0] = '\0';
+		M_Menu_PlayerConfig_f();
+		models[0] = (char *)skins[i].mdl;
+		imgs[0] = (char *)skins[i].img;
+		s_modelname.data = models;
+		s_skinnames[0].data = imgs;
+		s_modelname.num = s_skinnames[0].num = 1;
+		M_ForceMenuOff();
+		s_modelname.num = s_skinnames[0].num = 0;
+		snprintf(want, sizeof(want), "name=text player\nskin=%s/%s %s\n", skins[i].mdl, skins[i].img, skins[i].who);
+		CHECK(!strcmp(written, want));
+	}
+
+	cvar_text = "";
+	cvar_server = false;
+}
+
 int
 main(void)
 {
@@ -3474,6 +3581,7 @@ main(void)
 	test_places_of_the_items();
 	test_turn_with_the_pad_over_a_menu();
 	test_taps();
+	test_text_written_back();
 
 	for (int draw = 0; draw < 2; draw++)
 	{

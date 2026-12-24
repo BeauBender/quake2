@@ -93,6 +93,9 @@ extern int stub_whole_client;
 /* Adds the real setenv command if it is not there (stub_client_cmds.c). */
 void stub_client_setenv(void);
 
+/* The client's own cvars and commands, for a test in a child (FIX454). */
+void stub_client_local(void);
+
 /* Adds the real precache command (stub_client_cmds.c); the test removes it. */
 void stub_client_precache(void);
 

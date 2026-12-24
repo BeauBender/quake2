@@ -700,6 +700,7 @@ t_case_cmp(const void *a, const void *b)
    the tests that check a refusal at start-up (FIX173). */
 static char t_startup_text[1024];
 extern char userGivenGame[MAX_QPATH]; /* src/common/frame.c */
+extern char fs_gamedir[MAX_OSPATH];    /* src/common/filesystem.c */
 
 const char *
 t_startup_console(void)

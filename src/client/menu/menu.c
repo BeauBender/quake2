@@ -132,6 +132,25 @@ M_NameFitsCommand(const char *name)
 	return false;
 }
 
+/*
+ * A field that shows a cvar's text and writes it back later: when the menu
+ * closes, by whatever line or message, or when it starts a game. The text
+ * that a server wrote stays the server's then, and the player's the player's,
+ * whoever has written the cvar while the menu was open (FIX454).
+ */
+static void
+M_FieldFromCvar(menufield_s *f, const char *var_name, int len, int vislen)
+{
+	Field_InitState(f, Cvar_VariableString(var_name), len, vislen);
+	f->by_server = Cvar_ServerWrote(var_name);
+}
+
+static void
+M_FieldToCvar(const menufield_s *f, const char *var_name)
+{
+	Cvar_SetBack(var_name, f->buffer, f->by_server);
+}
+
 static void
 M_Banner(const char *name)
 {
@@ -5549,7 +5568,7 @@ StartServerActionFunc(void *self)
 	Cvar_SetValue("maxclients", ClampCvar(0, maxclients, maxclients));
 	Cvar_SetValue("timelimit", ClampCvar(0, timelimit, timelimit));
 	Cvar_SetValue("fraglimit", ClampCvar(0, fraglimit, fraglimit));
-	Cvar_Set("hostname", s_hostname_field.buffer);
+	M_FieldToCvar(&s_hostname_field, "hostname");
 
 	Cvar_SetValue("singleplayer", 0);
 
@@ -5841,8 +5860,7 @@ StartServer_MenuInit(void)
 	s_hostname_field.generic.x = 0;
 	s_hostname_field.generic.y = y;
 	s_hostname_field.generic.statusbar = NULL;
-	Field_InitState(&s_hostname_field,
-		Cvar_VariableString("hostname"), 12, 12);
+	M_FieldFromCvar(&s_hostname_field, "hostname", 12, 12);
 
 	y += 18;
 	s_startserver_dmoptions_action.generic.type = MTYPE_ACTION;
@@ -6538,12 +6556,11 @@ AddressBook_MenuInit(void)
 	for (i = 0; i < NUM_ADDRESSBOOK_ENTRIES; i++)
 	{
 		menufield_s *f;
-		const cvar_t *adr;
 		char buffer[20];
 
 		Com_sprintf(buffer, sizeof(buffer), "adr%d", i);
 
-		adr = Cvar_Get(buffer, "", CVAR_ARCHIVE);
+		Cvar_Get(buffer, "", CVAR_ARCHIVE);
 
 		f = &s_addressbook_fields[i];
 
@@ -6553,7 +6570,7 @@ AddressBook_MenuInit(void)
 		f->generic.x = 0;
 		f->generic.y = i * 18 + 0;
 		f->generic.localdata[0] = i;
-		Field_InitState(f, adr->string, 60, 30);
+		M_FieldFromCvar(f, buffer, 60, 30);
 
 		Menu_AddItem(&s_addressbook_menu, f);
 	}
@@ -6569,7 +6586,7 @@ AddressBook_MenuClose(menuframework_s *m)
 		char buffer[20];
 
 		Com_sprintf(buffer, sizeof(buffer), "adr%d", index);
-		Cvar_Set(buffer, s_addressbook_fields[index].buffer);
+		M_FieldToCvar(&s_addressbook_fields[index], buffer);
 	}
 }
 
@@ -6590,6 +6607,7 @@ M_Menu_AddressBook_f(void)
 
 static menuframework_s s_player_config_menu;
 static menufield_s s_player_name_field;
+static qboolean s_player_skin_by_server; /* whose the skin was when the menu opened */
 static menubitmap_s s_player_icon_bitmap;
 static menulist_s s_player_model_box;
 static menulist_s s_player_skin_box;
@@ -7064,8 +7082,6 @@ PlayerConfig_Layout(menuframework_s *m)
 static qboolean
 PlayerConfig_MenuInit(void)
 {
-	extern cvar_t *name;
-	const extern cvar_t *skin;
 	cvar_t *hand = Cvar_Get( "hand", "0", CVAR_USERINFO | CVAR_ARCHIVE );
 	static const char *handedness[] = { "right", "left", "center", NULL};
 	char mdlname[MAX_QPATH];
@@ -7079,7 +7095,8 @@ PlayerConfig_MenuInit(void)
 			"No player models\nwere found", 3000);
 	}
 
-	Q_strlcpy(mdlname, skin->string, sizeof(mdlname));
+	Q_strlcpy(mdlname, Cvar_VariableString("skin"), sizeof(mdlname));
+	s_player_skin_by_server = Cvar_ServerWrote("skin");
 
 	slash = Q_strchrs(mdlname, "/\\");
 	if (slash)
@@ -7119,7 +7136,7 @@ PlayerConfig_MenuInit(void)
 	s_player_name_field.generic.callback = NULL;
 	s_player_name_field.generic.x = 0;
 	s_player_name_field.generic.y = 0;
-	Field_InitState(&s_player_name_field, name->string, 20, 20);
+	M_FieldFromCvar(&s_player_name_field, "name", 20, 20);
 
 	s_player_icon_bitmap.generic.type = MTYPE_BITMAP;
 	s_player_icon_bitmap.generic.flags = QMF_INACTIVE;
@@ -7336,11 +7353,9 @@ PlayerConfig_MenuDraw(menuframework_s *m)
 static void
 PlayerConfig_MenuClose(menuframework_s *m)
 {
-	const char* name;
 	const char *mdl, *img;
 
-	name = s_player_name_field.buffer;
-	Cvar_Set("name", name);
+	M_FieldToCvar(&s_player_name_field, "name");
 
 	SelectedModelSkin(&mdl, &img);
 	if (mdl && img)
@@ -7349,7 +7364,15 @@ PlayerConfig_MenuClose(menuframework_s *m)
 
 		Com_sprintf(skin, sizeof(skin), "%s/%s", mdl, img);
 
-		Cvar_Set("skin", skin);
+		/* The names are those of files, which a server can send. The
+		   value counts as a server's, whoever picked it, if the model's
+		   name is no single word to a line, or if the image's holds a
+		   '$', a ';' or a line break: a ';' ends a line too. A blank in
+		   the image's name does not matter: the model's name and the '/'
+		   stand before it, so what follows it is never a line's first
+		   word (FIX454). */
+		Cvar_SetBack("skin", skin, s_player_skin_by_server ||
+			!Cmd_NameIsWord(mdl) || strpbrk(img, "$;\n\r"));
 	}
 
 	PlayerModelFree();          // free player skins, models and directories

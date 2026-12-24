@@ -71,10 +71,14 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
 
 * **game**: The game (mod) directory to load, for example `rogue`. The
   empty string (the default) is `baseq2`. It must be a single directory
-  name: a value with a path separator (`/` or `\`), `:`, `..`, a control
+  name: a value with a path separator (`/` or `\`), `:`, `..`, `$`, a control
   byte, or 64 or more characters is refused with a message and the old
   value stays, whoever writes it (console, `config.cfg`, `+set`, a server).
-  Latched, and advertised in the server info.
+  Latched, and advertised in the server info. When a connection ends, the
+  client returns to the directory that you chose, whatever a server set. If a
+  demo or a game still runs on your computer at that moment, the client returns
+  to it when the next one starts there. A server cannot make `game` a setting
+  that `config.cfg` keeps.
 
 * **logfile**: Writes the console output to `qconsole.log` in the game
   directory. `0` writes none, `1` (the default) buffers it, `2` writes
@@ -96,12 +100,30 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   the `1`.
 
 * **name**: The player name, sent to servers. Default `unnamed`. Archived.
+  A name, skin, address or host name that a server wrote is not saved when
+  you edit it in its menu, until you set another value at the console. Nor is
+  a skin of a model whose directory name holds a space: it is used, but not
+  saved.
 
 * **paused**: Set to `1` to pause the game in a single-player game,
   `0` to resume.
 
 * **rate**: The network bandwidth in bytes per second that the client
   asks the server to use. Default `8000`. Archived and sent to servers.
+
+* **rcon_address**: The server that `rcon` talks to while the client is not
+  connected to one. A server cannot set it, nor can `rcon` in a game hosted
+  from the client.
+
+* **rcon_password**: The password that `rcon` sends, and the one that a
+  server started here asks for; empty, the default, refuses every `rcon`. A
+  server cannot set it, make it part of what the client tells servers, or
+  take its value into a line with `$` or `vstr`; nor can `rcon` in a game
+  hosted from the client. While your config files run again because a server
+  changed the game directory, they cannot take its value or send an `rcon`;
+  they can still set it. A copy that you make of it in another cvar has no
+  such guard. `password` is not such a secret: it is the password to join a
+  game, and the client sends it to every server it connects to.
 
 * **sensitivity**: The mouse sensitivity. Default `3`. Archived.
 
@@ -1472,7 +1494,8 @@ is.
   toggle, written by the `rt_ab` and `rt_preset ab` commands and not by
   hand: empty (the default, and at every start) for A, the player's own
   settings, else a label and the tuning settings of the B side (every
-  default, or a preset). The Metal renderer reads each tuning setting
+  default, or a preset; a setting that a server wrote has its default
+  there). The Metal renderer reads each tuning setting
   through it, so B shows without any of those settings being written,
   and prints a line each time it changes. Not saved with the
   configuration. Other renderers do not have it.

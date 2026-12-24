@@ -447,7 +447,7 @@ CL_Disconnect(void)
 	CL_WriteConfiguration();
 
 	// we disconnected, so revert to default game/mod (might have been different mod on MP server)
-	Cvar_Set("game", userGivenGame);
+	Cvar_RestoreGame();
 }
 
 void

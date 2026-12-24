@@ -4,22 +4,29 @@ This list explains all commands added by Yamagi Quake II and inherited by Portma
 original clients (Vanilla Quake II) commands are still in place.
 
 <a id="server-text"></a>**What a server may not run.** A server can send the
-client console commands, and a demo holds such text too. The client runs
-them, but for a few that only the player may give: [import_md5](#import_md5),
-[optimize](#optimize), [setenv](#setenv), [upscale_cancel](#upscale_cancel),
-[upscale_textures](#upscale_textures), on iOS
-[ios_orientation](#ios_orientation) and, in a test build, the `script` of
-[in_probe](#in_probe). Nor may that text set the cvars `gl3_libgl`,
-`logfile`, `log_stats`, `nextdemo`, `nextserver`, `s_sdldriver` and
-`vid_preset_saved`. The refusal is one line in the console, and nothing
-changes. An alias, a key or a cvar's value that a server wrote counts as the
-server's text when the player uses it; the player's own console, keys,
-aliases, config files and menus are not refused in this way (`import_md5` and
-`upscale_textures` have further limits, given there). One exception: a key
-that the client reads while a server's or a demo's line still runs, as during
-the `precache` that loads a level's sounds, counts as that line's. It is
-refused, and works when it is pressed again. The list of these commands, and
-of those a server may run with what each of them does, is in
+client console commands, and a demo holds such text too. The client runs them,
+but for a few that only the player may give: [import_md5](#import_md5),
+[optimize](#optimize), [rcon](#rcon), [setenv](#setenv),
+[upscale_cancel](#upscale_cancel), [upscale_textures](#upscale_textures), on
+iOS [ios_orientation](#ios_orientation) and, in a test build, the `script` of
+[in_probe](#in_probe). Nor may that text set the cvars `gl3_libgl`, `logfile`,
+`log_stats`, `nextdemo`, `nextserver`, `rcon_address`, `rcon_password`,
+`s_sdldriver` and `vid_preset_saved`, or take the value of `rcon_password`: a
+line of a server's that would hold it is discarded. The refusal is one line in
+the console, and nothing changes. When a player-only command, or a line with
+the password, is refused because of a `$` value in the line, a second line
+names that cvar. An alias, a key or a cvar's value that a server wrote counts
+as the server's text when the player uses it, the name of the game directory
+(`game`, `gamedir`) included, and so does a text that a mod writes into a
+cvar; the player's own console, keys, aliases, config files and menus are not
+refused in this way (`import_md5` and `upscale_textures` have further limits,
+given there). Two exceptions. When a server changes the game directory, and
+when yours comes back after that, the config files run again: `rcon` and the
+value of `rcon_password` are refused in them then, and the rest runs as yours.
+And a key that the client reads while a server's or a demo's line still runs,
+as during the `precache` that loads a level's sounds, counts as that line's.
+It is refused, and works when it is pressed again. The list of these commands,
+and of those a server may run with what each of them does, is in
 `tests/baselines/player-only-commands.txt` in the source.
 
 
@@ -201,7 +208,10 @@ of those a server may run with what each of them does, is in
   the current game's maps folder.
 
 * **load <name>**: Loads the single-player savegame `save/<name>` from
-  the write directory. The name of a save that an earlier version made may
+  the write directory. It also sets the latched cvars that the savegame holds
+  (`skill`, for example). The file does not say who chose their values, so one
+  that the load changes counts as [a server's](#server-text) and is not saved to
+  `config.cfg`, until you set another value at the console. The name of a save that an earlier version made may
   have other characters than `save` takes now; put one with a space in
   quotes. A name with `..`, `/` or `\` is refused with `Bad savedir.` An
   empty name (`""`) and `.` are the save that an earlier version wrote
@@ -240,8 +250,11 @@ of those a server may run with what each of them does, is in
   to set a "panic button". E.g. the following will select your best
   shotgun: `prefweap weapon_supershotgun weapon_shotgun`.
 
-* **rcon <command>**: Runs a command on a server: the one the client is
-  connected to, or without a connection the one `rcon_address` names.
+* **rcon <command>**: Runs a command on a server: the one the client is <a id="rcon"></a>
+  connected to, or without a connection the one `rcon_address` names. It
+  sends `rcon_password` there, unencrypted, so only the player may give it:
+  the text of a server or a demo [is refused](#server-text), and so is an
+  `rcon` in your config files while a server is why they run again.
   The server takes it when `rcon_password` is the same on both sides and
   not empty, and sends the output back, with the error's text if the
   command ends in an error; the server's console shows the error too.
@@ -251,7 +264,8 @@ of those a server may run with what each of them does, is in
   as a server's text, whoever sent it, the host included. There `rcon`
   runs and sets nothing of [what a server may not](#server-text) (so of
   `map <a>+<b>` only the first level is kept, since `nextserver` is one of
-  them): the sender gets the refusal. Other cvars, bindings and aliases
+  them, and the host alone changes `rcon_password`): the sender gets the
+  refusal. Other cvars, bindings and aliases
   it sets hold for the session and are not saved in `config.cfg` (a
   savegame keeps the rules of its game, such as `skill`, whoever set
   them): a cvar it changed is left out until the host types another value
@@ -333,11 +347,13 @@ of those a server may run with what each of them does, is in
   `r_hdr_peak` and `r_metalfx_scale`; a preset saved before
   `r_metalfx_scale` was held loads with its current value kept) under a
   comment with the engine version and the date; a setting the renderer
-  has not registered, or whose value holds a quote or one of `;`, `|`
-  and `=`, gets no line. Its first word: save writes the
+  has not registered, or whose value a server wrote or holds a quote or one
+  of `;`, `|` and `=`, gets no line. Its first word: save writes the
   current values, load sets them from the file (only those settings;
   any other line, and an empty value, is passed over) and prints each one it changed, ab
-  makes the preset the B side of `rt_ab` without writing any setting,
+  makes the preset the B side of `rt_ab` without writing any setting (one that
+  the preset has no line for keeps its current value there, or its default if a
+  server wrote it),
   and list names the presets. The name is refused when it is empty,
   longer than 32 characters, holds `..`, a slash or a backslash, starts
   with a dot, or holds a character other than a letter, a digit, `_` or

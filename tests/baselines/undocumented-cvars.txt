@@ -134,8 +134,6 @@ r_palettedtexture
 r_palettedtextures
 r_speeds
 r_validation
-rcon_address
-rcon_password
 run_pitch
 run_roll
 s_ambient
