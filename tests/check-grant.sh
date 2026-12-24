@@ -132,7 +132,7 @@
 #                               lock) frees its grant only once that
 #                               process is gone: a second timing job, asked
 #                               while the first holds, finds the lock free
-#               supervised-escapee  a timing job (--grace 6) whose command
+#               supervised-escapee  a timing job (--grace 30) whose command
 #                               runs the supervisor (supervise.c, --grace
 #                               3) over a process that ignores TERM and
 #                               holds a lock, and is then KILLed: the
@@ -333,8 +333,10 @@ bad() {
 
 # the end of a case, pass or fail: TERM to each process this case started
 # that is still waited for (a holder sends it on to its command), and a
-# "stop" line to the command the kill case left running
+# "stop" line to the command the kill case left running. The file "seen"
+# first: without it a grant of late_grace's never ends its command
 cleanup() {
+	: > "${cd:?}/seen"
 	for _p in "${pids[@]:-}"; do
 		[ -n "$_p" ] || continue
 		kill -s TERM "$_p" 2> /dev/null
@@ -589,23 +591,25 @@ c_cpu_overlap() {
 
 # the count is decided at every decision: a waiter that first decided
 # while no cpu unit was held (counting 2, the default), woken by the grant
-# of an earlier waiter's count 1, takes count 1 and waits for the one unit
-# until its --wait ends, never granted beside it (FIX323)
+# of an earlier waiter's count 1, takes count 1 and waits for the one unit,
+# never granted beside it (FIX323). Its grant here says "busy" at the first
+# two decisions it makes once that earlier waiter has left the queue, the
+# second one GRANT_TICK_MS after the first at the latest (FIX501).
 c_cpu_requeue() {
+	widen 's/^		if (first)$/		static int l; if (why[1] == 117 \&\& l++ < 2) ev("busy"); if (first)/'
 	job 1 display
 	ev 1 "granted display" "a display job was not granted"
 	JC=1 job 2 "display cpu"
 	ev 2 "waiting busy" "a display and cpu job with --cpu 1 did not wait for the display"
-	JW=5 job 3 cpu
+	G=${cd:?}/w.bin job 3 cpu
 	ev 3 "waiting behind" "a cpu job did not wait behind the display and cpu job"
 	end 1
 	ev 2 "granted display cpu" "the display and cpu job was not granted once the display was free"
-	ev 3 timeout "a waiter that first decided on an idle state was granted beside a hold of another count"
-	_st=0
-	wait "${pids[3]}" 2> /dev/null || _st=$?
-	pids[3]=
-	[ "$_st" -eq 75 ] || bad "the waiter that timed out exited $_st, want 75"
+	ev 3 busy "a waiter that first decided on an idle state was granted beside a hold of another count"
+	ev 3 busy "a waiter that did not take a held cpu unit at once was granted it later, beside the hold"
 	end 2
+	ev 3 "granted cpu" "the waiting cpu job was not granted once the hold of 1 ended"
+	end 3
 }
 
 # trees on different commits run different grants on one state (grant.sh
@@ -1043,14 +1047,14 @@ c_escapee() {
 # lock of $cd/held and keeps it until a line comes on its fifo; once it
 # says "held" the command KILLs itself. The grant stops the group: the
 # supervisor takes the TERM and starts its own stop (TERM, its --grace of
-# 3 s, KILL). Given --grace 6, the grant's KILL comes after the
+# 3 s, KILL). Given --grace 30, the grant's KILL comes after the
 # supervisor's, so the process is gone before the timing unit is freed and
 # the second timing job, "lockhold -n", exits 0. A grant that KILLs the
 # group at 2 s ends the supervisor in its grace and the process runs on.
 c_supervised_escapee() {
 	mkfifo "${cd:?}/hq" || fail "cannot make the fifo of the supervised-escapee case"
 	escaped=1
-	JG=6 job 1 timing /bin/sh -c 'exec 9<> "$4"; "$0" --grace 3 -- "$1" sig ign-term "$1" "$2" 0<> "$3" >&9 2> /dev/null & IFS= read -r x <&9; [ "$x" = held ] && kill -KILL $$' \
+	JG=30 job 1 timing /bin/sh -c 'exec 9<> "$4"; "$0" --grace 3 -- "$1" sig ign-term "$1" "$2" 0<> "$3" >&9 2> /dev/null & IFS= read -r x <&9; [ "$x" = held ] && kill -KILL $$' \
 		"$SV" "$LH" "${cd:?}/held" "${cd:?}/c1" "${cd:?}/hq"
 	ev 1 "granted timing" "a timing job was not granted"
 	job 2 timing "$LH" -n "${cd:?}/held"
@@ -1067,16 +1071,20 @@ c_supervised_escapee() {
 }
 
 # a command that is stopped and then continued (FIX314): XNU's waitid
-# reports the stop though the grant asks only for an exit. The command's
-# child stops it (its TERM ignored, so a grant that stops the group at
-# once cannot end it before it speaks), then says the command's pid; the
-# case continues the command, which exits 3. The grant must not free its
-# unit before that end and must exit 3, the command's own status.
+# reports the stop though the grant asks only for an exit. The grant here
+# says "looked" at the first report it takes for no end (FIX501), and only
+# then does the case continue the command, which exits 3: continued
+# sooner, the command could end before the grant sees a stop at all. The
+# grant must not free its unit before that end and must exit 3, the
+# command's own status.
 c_stopped() {
+	widen 's/^			memset(&si2, 0, sizeof(si2));$/			{ static int l; if (!l++) ev("looked"); }&/'
+	G=${cd:?}/w.bin
 	mkfifo "${cd:?}/hq" || fail "cannot make the fifo of the stopped case"
 	exec 9<> "${cd:?}/hq"
-	job 1 cpu /bin/sh -c 'exec 9<> "$0"; /bin/sh -c "trap \"\" TERM; kill -STOP \$PPID; echo \$PPID >&9"; exit 3' "${cd:?}/hq"
+	job 1 cpu /bin/sh -c 'exec 9<> "$0"; echo $$ >&9; kill -STOP $$; exit 3' "${cd:?}/hq"
 	ev 1 "granted cpu" "a cpu job was not granted"
+	ev 1 looked "a grant took its command's stop for the command's end"
 	IFS= read -r -t "$BOUND" _p <&9 || bad "the stopped job's command did not say its pid"
 	kill -CONT "$_p" 2> /dev/null
 	ev 1 freed "the stopped job did not free its grant once continued and ended"
@@ -1350,11 +1358,12 @@ stopend() {
 # every process of its group. The command here is a shell that handles TERM
 # and waits for a child that ends only when it is continued ("lockhold
 # cont"); a STOP to the group, which nothing can ignore, stops both. The
-# TERM must then reach the shell's handler, whose exit status is 3.
+# TERM must then reach the shell's handler, whose exit status is 3 (with a
+# --grace the handler does not need, however busy the host: FIX501).
 c_stop_stopped() {
 	mkfifo "${cd:?}/up" || fail "cannot make the fifo of the stop-stopped case"
 	exec 7<> "${cd:?}/up"
-	job 1 cpu /bin/sh -c 'trap "exit 3" TERM; echo $$ > "$1"; "$0" cont > "$1"; exit 5' "$LH" "${cd:?}/up"
+	JG=$((BOUND / 2)) job 1 cpu /bin/sh -c 'trap "exit 3" TERM; echo $$ > "$1"; "$0" cont > "$1"; exit 5' "$LH" "${cd:?}/up"
 	ev 1 "granted cpu" "a cpu job was not granted"
 	upstop
 	kill -s STOP -- "-$_c" || bad "cannot stop the job's command group"
@@ -1362,10 +1371,22 @@ c_stop_stopped() {
 	stopend 3 "a stopped command that handles TERM did not run its handler"
 }
 
+# late_grace: the grant that job 1 starts next counts its --grace from the
+# moment the case makes the file $T, so a command has its handler run
+# before the KILL, however busy the host is (FIX501); after 400 looks, 80 s
+# at least and more than BOUND, it counts all the same: a signal that ends
+# the check takes the folder away, and nobody is left to make $T
+late_grace() {
+	widen 's/^	if (end == 0)$/	static int looks; if (end == 0 || (looks++ < 400 \&\& access(getenv("T"), F_OK) != 0))/'
+	G=${cd:?}/w.bin T=${cd:?}/seen
+	export T
+}
+
 # the same with a command that its own handler stops again after every CONT
 # ("lockhold on again"), as a write to the terminal under tostop does: the
 # handler has run ("term"), and the --grace ends it
 c_stop_again() {
+	late_grace
 	mkfifo "${cd:?}/up" || fail "cannot make the fifo of the stop-again case"
 	exec 7<> "${cd:?}/up"
 	JG=1
@@ -1375,14 +1396,16 @@ c_stop_again() {
 	upstop
 	kill -s STOP -- "-$_c" || bad "cannot stop the job's command group"
 	kill -s TERM "${pids[1]}"
-	stopend 137 "a command stopped again after its CONT was not ended"
 	line7 term "a command stopped again after its CONT did not run its TERM handler first"
+	: > "$T"
+	stopend 137 "a command stopped again after its CONT was not ended"
 }
 
 # the same with a command that is not stopped, and goes on after its TERM:
 # the --grace ends it, and it was sent nothing but the TERM (the next line
 # on the fifo is this case's own)
 c_stop_ignored() {
+	late_grace
 	mkfifo "${cd:?}/up" || fail "cannot make the fifo of the stop-ignored case"
 	exec 7<> "${cd:?}/up"
 	JG=1
@@ -1392,8 +1415,9 @@ c_stop_ignored() {
 	ev 1 "granted cpu" "a cpu job was not granted"
 	upstop
 	kill -s TERM "${pids[1]}"
-	stopend 137 "a running command that goes on after a TERM was not ended"
 	line7 term "a running command did not get the stop's TERM"
+	: > "$T"
+	stopend 137 "a running command that goes on after a TERM was not ended"
 	echo end >&7
 	line7 end "a command that was not stopped was sent a signal besides the TERM"
 	exec 8>&-
@@ -1861,7 +1885,7 @@ if [ -z "$mskip" ]; then
 		's/^	stop_group(pgid);$/	release(); stop_group(pgid);/' 2
 	mutant grace-ignored supervised-escapee "a second timing job ran while the supervised process still held its lock" \
 		's/^			g_grace_ms = parse_grace(argv\[i + 1\]);$/			(void)parse_grace(argv[i + 1]);/'
-	mutant stop-ends stopped "a job whose command was stopped and continued exited" \
+	mutant stop-ends stopped "a grant took its command's stop for the command's end" \
 		's/^			if (si.si_code == CLD_EXITED || si.si_code == CLD_KILLED || si.si_code == CLD_DUMPED)$/			if (1)/'
 	# a grant that QUIT ends frees the unit at once and its watcher KILLs
 	# the command (FIX314): the second job may then find the lock free, and
@@ -1903,6 +1927,9 @@ if [ -z "$mskip" ]; then
 		's/^	if (!killed \&\& !g_self_stop \&\& over(W_GRACE, end))$/	if (0 \&\& !g_self_stop \&\& over(W_GRACE, end))/'
 	mutant no-stop-tick stop-ignored "a running command that goes on after a TERM was not ended: its unit was not free" \
 		's/^		tick(1); \/\* the stop.s own \*\/$/		(void)0;/'
+	# (its case goes red before it makes the file "seen": cleanup must end it)
+	mutant stop-no-term stop-ignored "a running command did not get the stop's TERM" \
+		's/^		kill(g_child, g_entry\[SIGTERM\].sa_handler == SIG_IGN ? SIGKILL : SIGTERM);$/		kill(g_child, g_entry[SIGTERM].sa_handler == SIG_IGN ? SIGKILL : 0);/'
 	mutant cont-running stop-ignored "a command that was not stopped was sent a signal besides the TERM" \
 		's/^			if (kp\[i\].kp_proc.p_stat == SSTOP)$/			if (1)/'
 	mutant self-stop-killed self-stop "a command under --self-stop was ended by the grant" \
