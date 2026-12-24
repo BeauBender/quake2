@@ -150,8 +150,8 @@
 #     trigger of its own (review round 1, N2). The selector's
 #     mutants mode leaves out the mutants of each of them on a change under
 #     src/, and none with "-", on a fixed path, a "full" path
-#     (scripts/gate-checks.sh, scripts/lib/supervise*, the lock), a path in
-#     no entry, an empty list or one not ended by a NUL; a check's own file
+#     (scripts/gate-checks.sh, scripts/lib/gate-env.sh, scripts/lib/supervise*,
+#     the lock), a path in no entry, an empty list or one not ended by a NUL; a check's own file
 #     and a file its mutants change turn its mutants on; an "all" path does
 #     not; a "mutants" path runs its check too; a "mutants" line for a check
 #     that is not a harness check is refused. check-gate-parallel no longer
@@ -978,7 +978,7 @@ mut_cases() {
 		expect "mut-fixed:$p" "" "$(sel "$s" "$m" mutants "$l")" || cf=1
 	done
 	# rubric item 5: every harness check and every mutant
-	for p in scripts/gate-checks.sh scripts/lib/supervise.c scripts/lib/supervise_group.h scripts/lib/supervise.sh scripts/bench/core/lock.sh; do
+	for p in scripts/gate-checks.sh scripts/lib/gate-env.sh scripts/lib/supervise.c scripts/lib/supervise_group.h scripts/lib/supervise.sh scripts/bench/core/lock.sh; do
 		paths "$l" src/a.c "$p"
 		expect "full:$p" "$HALL" "$(sel "$s" "$m" harness "$l")" || cf=1
 		expect "full-mutants:$p" "" "$(sel "$s" "$m" mutants "$l")" || cf=1
@@ -2239,7 +2239,7 @@ mut "$SEL" '		case $hasmut in *" ${cand[j]} "*) ;; *) continue ;; esac' '		:'
 refused hasmut-ignored sel "case mut-none:"
 # the map: rubric item 5's paths dropped, the narrowed glob put back, a
 # check's own file or a file its mutants change dropped from its triggers
-for p in scripts/gate-checks.sh 'scripts/lib/supervise*' scripts/bench/core/lock.sh; do
+for p in scripts/gate-checks.sh scripts/lib/gate-env.sh 'scripts/lib/supervise*' scripts/bench/core/lock.sh; do
 	mut "$MAP" "full $p" ''
 	refused "full-dropped:$p" selmap "case full"
 done
