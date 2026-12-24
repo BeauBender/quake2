@@ -287,6 +287,18 @@ RM_RTSun_Waits(void)
 	return !r_worldmodel && r_rt_sun && rm_rtsun_wanted(RM_Effect(r_rt_sun), sun_device, 1);
 }
 
+/*
+ * FIX519: 1 when Frame traces fd once its scene is built; a pass not
+ * opened yet is taken to open (as RM_RTDir_Will). Under 2 % sky never:
+ * nothing opens, the view keeps its path, the frame is the effect off's.
+ */
+int
+RM_RTSun_Will(const refdef_t *fd)
+{
+	return r_rt_sun && rm_rtsun_on(RM_Effect(r_rt_sun), sun_device, r_fullbright->value) && fd &&
+		!(fd->rdflags & RDF_NOWORLDMODEL) && RM_RTSun_SkyOk() && !sun_refused;
+}
+
 void
 RM_RTSun_Frame(const refdef_t *fd, int scene_ready)
 {
@@ -303,11 +315,9 @@ RM_RTSun_Frame(const refdef_t *fd, int scene_ready)
 		(void)RM_RTSun_SkyOk();
 	}
 
-	/* under 2 % sky: nothing opens, the view keeps its path, the frame is the effect off's */
-	if (r_rt_sun && rm_rtsun_on(RM_Effect(r_rt_sun), sun_device, r_fullbright->value) && fd &&
-		!(fd->rdflags & RDF_NOWORLDMODEL) && RM_RTSun_SkyOk() && scene_ready)
+	if (RM_RTSun_Will(fd) && scene_ready)
 	{
-		if (!sun_opened && !sun_refused)
+		if (!sun_opened)
 		{
 			char err[256];
 

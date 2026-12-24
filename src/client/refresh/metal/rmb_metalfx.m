@@ -511,7 +511,7 @@ rmb_fx_unready(void)
 int
 rmb_fx_held(void)
 {
-	return fx_mode != RM_FX_OFF;
+	return fx_mode;
 }
 
 void
