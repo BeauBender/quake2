@@ -9,7 +9,7 @@
  * =======================================================================
  *
  * The software renderer's own functions over its own tables and frame
- * (FIX437, holding FIX62, FIX63 and FIX282; FIX445). The files of src/client/refresh/soft
+ * (FIX437, holding FIX62, FIX63 and FIX282; FIX445; FIX466). The files of src/client/refresh/soft
  * are included whole, so each test calls the function the game runs:
  *
  * - SWimp_CreateRender at 480x640 and 640x480, then the code that indexes
@@ -23,6 +23,9 @@
  *   that stands still (FIX445), then RE_RenderFrame over the depth buffer.
  * - RE_Draw_CharScaled at the edges of a small frame, against a plain
  *   drawing without a clip, with guard rows before and after the frame.
+ * - The renderer started by RE_Init, with SCR_UpdateScreen to say which part
+ *   of the border is tiled (FIX466): the border and a cinematic's palette
+ *   when a setting changes, and the first frame of a start.
  *
  * No window, no SDL library and no game data: what these functions do not
  * call is left out of the test binary by the linker (TEST_LDFLAGS).
@@ -41,6 +44,7 @@
 /* the names other test files define too */
 #define ri soft_ri
 #define R_FindImage Soft_FindImage
+#define GetPCXPalette Soft_GetPCXPalette
 #define r_lerpmodels soft_lerpmodels
 
 #include "../../src/client/refresh/soft/header/local.h"
@@ -499,4 +503,282 @@ TEST(soft_depth_is_written_after_a_rebuild)
 	char out[4096];
 
 	T_EQ_INT(t_expect_exit(standing_view, NULL, out, sizeof(out)), 0);
+}
+
+/* ---- a started renderer under the client's screen code (FIX466) ---- */
+
+#include "../../src/client/header/client.h"
+#include "stub_client.h"
+
+/* SDL's renderer in one 640x480 window without high density pixels */
+#define W 640
+#define H 480
+#define THING(type) ((type *)(void *)&sdl_thing)
+static int sdl_thing, sdl_contexts, sdl_vsync;
+static Uint32 sdl_pixels[W * H];        /* what the texture is written through */
+static int sdl_rows;                    /* the rows given out by SDL_LockTexture */
+
+SDL_Renderer *SDL_CreateRenderer(SDL_Window *w, const char *name) { sdl_contexts++; return THING(SDL_Renderer); }
+void SDL_DestroyRenderer(SDL_Renderer *r) { }
+bool SDL_SetRenderVSync(SDL_Renderer *r, int vsync) { sdl_vsync = vsync; return true; }
+void *SDL_GetRenderMetalLayer(SDL_Renderer *r) { return NULL; }
+bool SDL_SetRenderDrawColor(SDL_Renderer *r, Uint8 red, Uint8 g, Uint8 b, Uint8 a) { return true; }
+bool SDL_RenderClear(SDL_Renderer *r) { return true; }
+bool SDL_RenderTexture(SDL_Renderer *r, SDL_Texture *t, const SDL_FRect *s, const SDL_FRect *d) { return true; }
+bool SDL_RenderPresent(SDL_Renderer *r) { return true; }
+bool SDL_GetCurrentRenderOutputSize(SDL_Renderer *r, int *w, int *h) { *w = W; *h = H; return true; }
+bool SDL_SetWindowTitle(SDL_Window *w, const char *title) { return true; }
+SDL_WindowFlags SDL_GetWindowFlags(SDL_Window *w) { return 0; }
+SDL_Texture *SDL_CreateTexture(SDL_Renderer *r, SDL_PixelFormat f, SDL_TextureAccess a, int w, int h) { return THING(SDL_Texture); }
+void SDL_DestroyTexture(SDL_Texture *t) { }
+void SDL_UnlockTexture(SDL_Texture *t) { }
+bool SDL_LockTexture(SDL_Texture *t, const SDL_Rect *r, void **pixels, int *pitch)
+{ *pixels = sdl_pixels + (r ? r->y * W : 0); *pitch = W * 4; sdl_rows += r ? r->h : H; return true; }
+
+/* the game's palette and the one colour of the cinematic's: three channels
+   that differ, so a swapped red and blue shows */
+#define GAME_RGB(i, c) ((byte)((c) == 0 ? (i) : (c) == 1 ? (i) / 2 : (i) * 3))
+static const byte cin_rgb[3] = { 77, 140, 200 };
+
+/* the renderer's files and models: one tile, a palette, no model */
+static byte tile_pixels[64 * 64];
+static image_t tile = { .width = 64, .height = 64, .pixels = { tile_pixels } };
+struct image_s *R_FindPic(const char *name, findimage_t find) { return &tile; }
+struct image_s *R_LoadImage(const char *name, const char *namewe, const char *ext, imagetype_t type, qboolean retex, loadimage_t load) { return NULL; }
+int registration_sequence;
+void SmoothColorImage(unsigned *dst, size_t size, size_t rstep) { }
+qboolean ResizeSTB(const byte *in, int w, int h, byte *out, int ow, int oh) { return false; }
+void Mod_Init(void) { }
+void Mod_FreeAll(void) { }
+void Mod_Modellist_f(void) { }
+static int load_file(const char *name, void **buf) { *buf = calloc(1, 65536); return 65536; }
+static void free_file(void *buf) { free(buf); }
+static qboolean mode_info(int *w, int *h, int mode) { *w = W; *h = H; return true; }
+static void menu_init(void) { }
+static qboolean init_graphics(int fullscreen, int *w, int *h) { return RE_InitContext(THING(SDL_Window)); }
+
+void
+GetPCXPalette(byte **map, unsigned *palette)
+{
+	int i;
+
+	*map = malloc(64 * 256 + 256 * 256);
+
+	for (i = 0; i < 1024; i++)
+	{
+		((byte *)palette)[i] = GAME_RGB(i / 4, i % 4);
+	}
+}
+
+/* VID_LoadRenderer's sequence with the renderer linked in: the first start,
+   and a vid_restart when it runs again. */
+static void
+start_renderer(void)
+{
+	if (sdl_contexts)
+	{
+		RE_Shutdown();
+	}
+
+	ri = (refimport_t){ .Cvar_Get = Cvar_Get, .Cvar_Set = Cvar_Set, .Cvar_SetValue = Cvar_SetValue,
+		.Cmd_AddCommand = Cmd_AddCommand, .Cmd_RemoveCommand = Cmd_RemoveCommand,
+		.FS_LoadFile = load_file, .FS_FreeFile = free_file, .Vid_MenuInit = menu_init,
+		.Vid_GetModeInfo = mode_info, .GLimp_InitGraphics = init_graphics };
+	T_REQUIRE(RE_Init());
+}
+
+/* the client in a game, drawn by the renderer, with a border around the view */
+static void
+start_client(void)
+{
+	memset(tile_pixels, 5, sizeof(tile_pixels));
+	stub_client_cvars();
+	Q_strlcpy(vid_loaded_renderer, "soft", sizeof(vid_loaded_renderer));
+	Cvar_Set("viewsize", "90");
+	Cvar_Set("r_vsync", "1");       /* the tests turn it off; an earlier test may have */
+	memset(&cl, 0, sizeof(cl));
+	memset(&cls, 0, sizeof(cls));
+	viddef.width = W;
+	viddef.height = H;
+	con.initialized = true;
+	cls.state = ca_active;
+	cl.refresh_prepped = true;
+	start_renderer();
+	T_EQ_INT(sdl_vsync, 1);
+	SCR_DirtyScreen();      /* CL_PrepRefresh's, after every start */
+}
+
+/* A channel in the brightness of now, as Draw_BuildGammaTable has it,
+   with its limits and its shortcut for a gamma of 1.0. */
+static int
+corrected(int c)
+{
+	const float over = Q_min(Q_max(sw_overbrightbits->value, 0.5f), 4.0f);
+	const float g = 2.1 - vid_gamma->value;
+	const int v = (g == 1.0f) ? (int)(c * over) :
+		(int)((255 * pow((c + 0.5) / 255.5, g) + 0.5) * over);
+
+	return Q_min(v, 255);
+}
+
+/* Shows a frame: what SCR_UpdateScreen has tiled of the border, and the view
+   in a new colour, so the buffers take turns. Of the pixels shown, none may
+   be another than the frame's own in the palette and the brightness of now,
+   and none around the view another than the tile's. */
+static void
+show_frame(void)
+{
+	static int colour = 100;
+	const pixel_t *frame = vid_buffer;
+	int (*const t)[4] = stub_calls.tile;
+	int i, c, wrong = 0, untiled = 0;
+	Uint32 want[256];
+
+	memset(&stub_calls, 0, sizeof(stub_calls));
+	sdl_rows = 0;
+	RE_BeginFrame(0);
+	SCR_UpdateScreen();
+
+	for (i = 0; i < stub_calls.tiles; i++)
+	{
+		RE_Draw_TileClear(t[i][0], t[i][1], t[i][2], t[i][3], "backtile");
+	}
+
+	RE_Draw_Fill(scr_vrect.x, scr_vrect.y, scr_vrect.width, scr_vrect.height, colour++);
+	RE_EndFrame();
+
+	for (i = 0; i < 256; i++)
+	{
+		want[i] = 0xff;
+
+		for (c = 0; c < 3; c++)
+		{
+			want[i] = (want[i] << 8) | corrected(cl.cinematictime > 0 ? cin_rgb[c] : GAME_RGB(i, c));
+		}
+	}
+
+	for (i = 0; i < W * H; i++)
+	{
+		const int x = i % W - scr_vrect.x, y = i / W - scr_vrect.y;
+
+		wrong += sdl_pixels[i] != want[frame[i]];
+		untiled += (x < 0 || x >= scr_vrect.width || y < 0 || y >= scr_vrect.height) &&
+			sdl_pixels[i] != want[tile_pixels[0]];
+	}
+
+	T_EQ_INT(wrong, 0);
+	T_EQ_INT(untiled, 0);
+}
+
+/* A game with a border around the view, in which a setting changes. */
+static void
+border_view(void *partial)
+{
+	int i;
+
+	Cvar_Set("sw_partialrefresh", partial);
+	start_client();
+
+	for (i = 0; i < 16; i++)
+	{
+		if (i == 8)
+		{
+			Cvar_Set("r_vsync", "0");
+		}
+
+		show_frame();
+		/* no border is drawn for it, and no frame but the first goes over whole */
+		T_EQ_INT(stub_calls.tiles, (i < 3) ? 4 : 0);
+		T_EQ_INT(sdl_rows, (sw_partialrefresh->value && i) ? scr_vrect.height : H);
+	}
+
+	T_EQ_INT(sdl_vsync, 0);
+	T_EQ_INT(sdl_contexts, 1);
+}
+
+/* A 256-colour cinematic, whose palette the client sends once. */
+static void
+cinematic_palette(void *partial)
+{
+	int i;
+
+	Cvar_Set("sw_partialrefresh", partial);
+	start_client();
+	show_frame();
+	scr_vrect = (vrect_t){ .width = W, .height = H };
+	cl.cinematictime = 1;
+
+	for (i = 0; i < 256; i++)
+	{
+		memcpy(&cl.cinematicpalette[i * 3], cin_rgb, sizeof(cin_rgb));
+	}
+
+	RE_SetPalette(cl.cinematicpalette);
+
+	for (i = 0; i < 4; i++)
+	{
+		if (i == 2)
+		{
+			Cvar_Set("r_vsync", "0");
+		}
+
+		show_frame();
+	}
+
+	T_EQ_INT(sdl_vsync, 0);
+	T_EQ_INT(sdl_contexts, 1);
+}
+
+/* A vid_restart keeps the module, and its palette, in a build with
+   STATIC_MODULES=1: the first frame still goes over whole, also its rows
+   that are what the other new buffer holds unwritten, fence_malloc's 0x7f. */
+static void
+first_frame(void *arg)
+{
+	int i;
+
+	(void)arg;
+	Cvar_Set("sw_partialrefresh", "1");
+
+	for (i = 0; i < 2; i++)
+	{
+		start_renderer();
+		RE_BeginFrame(0);
+		RE_Draw_Fill(0, 0, W, H, 0x7f);
+		RE_Draw_Fill(0, 40, W, 400, 9);
+		sdl_rows = 0;
+		RE_EndFrame();
+		T_EQ_INT(sdl_rows, H);
+
+		/* and the frame after it only the rows that changed */
+		RE_BeginFrame(0);
+		RE_Draw_Fill(0, 0, W, H, 0x7f);
+		RE_Draw_Fill(0, 40, W, 401, 9);
+		sdl_rows = 0;
+		RE_EndFrame();
+		T_CHECK(sdl_rows > 0 && sdl_rows < 4);
+	}
+}
+
+TEST(soft_border_stays_when_a_setting_changes)
+{
+	char out[4096];
+
+	T_EQ_INT(t_expect_exit(border_view, "0", out, sizeof(out)), 0);
+	T_EQ_INT(t_expect_exit(border_view, "1", out, sizeof(out)), 0);
+}
+
+TEST(soft_cinematic_keeps_its_palette)
+{
+	char out[4096];
+
+	T_EQ_INT(t_expect_exit(cinematic_palette, "0", out, sizeof(out)), 0);
+	T_EQ_INT(t_expect_exit(cinematic_palette, "1", out, sizeof(out)), 0);
+}
+
+TEST(soft_first_frame_fills_a_new_texture)
+{
+	char out[4096];
+
+	T_EQ_INT(t_expect_exit(first_frame, NULL, out, sizeof(out)), 0);
 }
