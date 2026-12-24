@@ -42,6 +42,35 @@
 #define	PARTICLE_GRAVITY 40
 #define INSTANT_PARTICLE -10000.0
 
+/*
+ * The client time (cl.time, and the server times it follows) is
+ * milliseconds modulo 2^32, held in an int. A server passes 2^31 ms
+ * after about 24.8 days on one map, or at once if it sends a large
+ * frame number. These take the sum and the distance modulo 2^32; below
+ * 2^31 ms they equal the plain forms. Two times 2^31 ms or more apart
+ * compare the wrong way round, so a slot that is free must say so
+ * itself, and not by an old end time.
+ */
+static inline int
+CL_TimeAdd(int a, int b)
+{
+	return (int)((unsigned)a + (unsigned)b);
+}
+
+/* a - b modulo 2^32, as a signed distance. */
+static inline int
+CL_TimeDiff(int a, int b)
+{
+	return (int)((unsigned)a - (unsigned)b);
+}
+
+/* a is before b */
+static inline int
+CL_TimeBefore(int a, int b)
+{
+	return CL_TimeDiff(a, b) < 0;
+}
+
 // Number of entries in server addressbook.
 #define NUM_ADDRESSBOOK_ENTRIES 9
 
@@ -364,9 +393,10 @@ typedef struct
 	vec3_t	color;
 	vec3_t	origin;
 	float	radius;
-	float	die; /* stop lighting after this time */
+	int		die; /* stop lighting after this time */
 	float	decay; /* drop this each second */
 	float	minlight; /* don't add when contributing less */
+	qboolean	inuse; /* false: never used, or over */
 } cdlight_t;
 
 extern	cdlight_t	cl_dlights[MAX_DLIGHTS];

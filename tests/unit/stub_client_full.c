@@ -342,7 +342,6 @@ SDL_Cache(sfx_t *s, wavinfo_t *i, byte *d, short v, int a, int b, int c, int e)
 }
 
 void SDL_ClearBuffer(void) { }
-int SDL_DriftBeginofs(float f) { return 0; }
 void SDL_RawSamples(int s, int r, int w, int c, const byte *d, float v) { }
 void SDL_SoundInfo(void) { }
 void SDL_Spatialize(channel_t *ch) { }

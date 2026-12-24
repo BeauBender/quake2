@@ -83,6 +83,7 @@ One line per card file in this directory, in no required order: git merges this 
 - [TASK60](../runbook/TASK60.md): ref_metal decides its ray-tracing path at start-up; on the VM every effect cvar reads 0 and every pin is unchanged
 - [TASK172](../runbook/TASK172.md): the iPhone Duo: a live fold and unfold, any aspect, asymmetric safe areas
 - [FIX48](../runbook/FIX48.md): the pin harness keeps keyboard and mouse input out of a record, and checks the rendered-frame count
+- [FIX104](../runbook/FIX104.md): the client's effects and sound keep time past 2^31 ms of server time, FIX279's widow and nuke radius with them: times compared modulo 2^32, a free slot says so itself, the sound offset moved to `sound.c`; unit tests over the real functions, red then green, equal to the old code for an effect that ends below 2^24 ms (4.7 hours)
 - [FIX111](../runbook/FIX111.md): the gate-nap-uncut mutant is caught on every run, whatever the load
 - [FIX108](../runbook/FIX108.md): closing a card by any route leaves it with a terminal state label
 - [FIX96](../runbook/FIX96.md): at r_rt_water_hits 1 with r_metalfx 2 at 5120x2880, why main's own pin records differ run to run

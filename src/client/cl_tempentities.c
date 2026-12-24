@@ -40,7 +40,7 @@ typedef struct
 	int frames;
 	float light;
 	vec3_t lightcolor;
-	float start;
+	int start; /* in server time */
 	int baseframe;
 } explosion_t;
 
@@ -67,6 +67,7 @@ typedef struct
 {
 	entity_t ent;
 	int endtime;
+	qboolean inuse; /* false: never used, or over */
 } laser_t;
 
 static laser_t cl_lasers[MAX_LASERS];
@@ -130,7 +131,7 @@ CL_Beams_NextFree(const beam_t *list)
 
 	for (b = list; b < &list[MAX_BEAMS]; b++)
 	{
-		if (!b->model || (b->endtime < cl.time))
+		if (!b->model || CL_TimeBefore(b->endtime, cl.time))
 			return (beam_t *)b;
 	}
 
@@ -200,7 +201,7 @@ static explosion_t *
 CL_AllocExplosion(void)
 {
 	int i;
-	float time;
+	int age;
 	int index;
 
 	for (i = 0; i < MAX_EXPLOSIONS; i++)
@@ -213,14 +214,16 @@ CL_AllocExplosion(void)
 	}
 
 	/* find the oldest explosion */
-	time = (float)cl.time;
+	age = 0;
 	index = 0;
 
 	for (i = 0; i < MAX_EXPLOSIONS; i++)
 	{
-		if (cl_explosions[i].start < time)
+		int a = CL_TimeDiff(cl.time, cl_explosions[i].start);
+
+		if (a > age)
 		{
-			time = cl_explosions[i].start;
+			age = a;
 			index = i;
 		}
 	}
@@ -382,7 +385,7 @@ CL_SmokeAndFlash(vec3_t origin)
 	ex->type = ex_misc;
 	ex->frames = 4;
 	ex->ent.flags = RF_TRANSLUCENT;
-	ex->start = cl.frame.servertime - 100.0f;
+	ex->start = CL_TimeAdd(cl.frame.servertime, -100);
 	ex->ent.model = cl_mod_smoke;
 
 	ex = CL_AllocExplosion();
@@ -390,7 +393,7 @@ CL_SmokeAndFlash(vec3_t origin)
 	ex->type = ex_flash;
 	ex->ent.flags = RF_FULLBRIGHT;
 	ex->frames = 2;
-	ex->start = cl.frame.servertime - 100.0f;
+	ex->start = CL_TimeAdd(cl.frame.servertime, -100);
 	ex->ent.model = cl_mod_flash;
 }
 
@@ -570,7 +573,7 @@ CL_ParseLaser(int colors)
 
 	for (i = 0, l = cl_lasers; i < MAX_LASERS; i++, l++)
 	{
-		if (l->endtime < cl.time)
+		if (!l->inuse || CL_TimeBefore(l->endtime, cl.time))
 		{
 			float alpha = cl_laseralpha->value;
 			if (alpha < 0.0f)
@@ -589,7 +592,8 @@ CL_ParseLaser(int colors)
 			l->ent.skinnum = (colors >> ((randk() % 4) * 8)) & 0xff;
 			l->ent.model = NULL;
 			l->ent.frame = 4;
-			l->endtime = cl.time + 100;
+			l->endtime = CL_TimeAdd(cl.time, 100);
+			l->inuse = true;
 			return;
 		}
 	}
@@ -663,7 +667,7 @@ CL_ParseWidow(void)
 
 	s->id = id;
 	MSG_ReadPos(&net_message, s->org);
-	s->endtime = cl.time + 2100;
+	s->endtime = CL_TimeAdd(cl.time, 2100);
 	s->think = CL_Widowbeamout;
 	s->thinkinterval = 1;
 	s->nextthink = cl.time;
@@ -683,7 +687,7 @@ CL_ParseNuke(void)
 
 	s->id = 21000;
 	MSG_ReadPos(&net_message, s->org);
-	s->endtime = cl.time + 1000;
+	s->endtime = CL_TimeAdd(cl.time, 1000);
 	s->think = CL_Nukeblast;
 	s->thinkinterval = 1;
 	s->nextthink = cl.time;
@@ -877,7 +881,7 @@ CL_ParseTEnt(void)
 
 			ex->type = ex_misc;
 			ex->ent.flags = 0;
-			ex->start = cl.frame.servertime - 100.0f;
+			ex->start = CL_TimeAdd(cl.frame.servertime, -100);
 			ex->light = 150;
 			ex->lightcolor[0] = 1;
 			ex->lightcolor[1] = 1;
@@ -901,7 +905,7 @@ CL_ParseTEnt(void)
 			VectorCopy(pos, ex->ent.origin);
 			ex->type = ex_poly;
 			ex->ent.flags = RF_FULLBRIGHT | RF_NOSHADOW;
-			ex->start = cl.frame.servertime - 100.0f;
+			ex->start = CL_TimeAdd(cl.frame.servertime, -100);
 			ex->light = 350;
 			ex->lightcolor[0] = 1.0;
 			ex->lightcolor[1] = 0.5;
@@ -934,7 +938,7 @@ CL_ParseTEnt(void)
 			VectorCopy(pos, ex->ent.origin);
 			ex->type = ex_poly;
 			ex->ent.flags = RF_FULLBRIGHT | RF_NOSHADOW;
-			ex->start = cl.frame.servertime - 100.0f;
+			ex->start = CL_TimeAdd(cl.frame.servertime, -100);
 			ex->light = 350;
 			ex->lightcolor[0] = 1.0;
 			ex->lightcolor[1] = 0.5;
@@ -979,7 +983,7 @@ CL_ParseTEnt(void)
 			VectorCopy(pos, ex->ent.origin);
 			ex->type = ex_poly;
 			ex->ent.flags = RF_FULLBRIGHT | RF_NOSHADOW;
-			ex->start = cl.frame.servertime - 100.0f;
+			ex->start = CL_TimeAdd(cl.frame.servertime, -100);
 			ex->light = 350;
 			ex->lightcolor[0] = 0.0;
 			ex->lightcolor[1] = 1.0;
@@ -1032,7 +1036,7 @@ CL_ParseTEnt(void)
 			VectorCopy(pos, ex->ent.origin);
 			ex->type = ex_flash;
 			ex->ent.flags = RF_BEAM;
-			ex->start = cl.frame.servertime - 0.1f;
+			ex->start = cl.frame.servertime;
 			ex->light = 100 + (float)(randk() % 75);
 			ex->lightcolor[0] = 1.0f;
 			ex->lightcolor[1] = 1.0f;
@@ -1103,7 +1107,7 @@ CL_ParseTEnt(void)
 				ex->ent.skinnum = 2;
 			}
 
-			ex->start = cl.frame.servertime - 100.0f;
+			ex->start = CL_TimeAdd(cl.frame.servertime, -100);
 			ex->light = 150;
 
 			if (type == TE_BLASTER2)
@@ -1142,7 +1146,7 @@ CL_ParseTEnt(void)
 			VectorCopy(pos, ex->ent.origin);
 			ex->type = ex_poly;
 			ex->ent.flags = RF_FULLBRIGHT | RF_NOSHADOW;
-			ex->start = cl.frame.servertime - 100.0f;
+			ex->start = CL_TimeAdd(cl.frame.servertime, -100);
 			ex->light = 350;
 			ex->lightcolor[0] = 1.0;
 			ex->lightcolor[1] = 0.5;
@@ -1324,7 +1328,7 @@ CalculatePitchYaw(const vec3_t dir, float *pitch, float *yaw)
 static void
 CL_AddBeams(void)
 {
-	const beam_t *b;
+	beam_t *b;
 	vec3_t dist, org;
 	float d;
 	entity_t ent;
@@ -1334,8 +1338,9 @@ CL_AddBeams(void)
 
 	for (b = cl_beams; b < &cl_beams[MAX_BEAMS]; b++)
 	{
-		if (!b->model || (b->endtime < cl.time))
+		if (!b->model || CL_TimeBefore(b->endtime, cl.time))
 		{
+			b->model = NULL; /* over for good, see CL_TimeBefore */
 			continue;
 		}
 
@@ -1484,7 +1489,7 @@ AdjustToWeapon(const vec3_t ofs, float hand_mul, vec3_t out)
 static void
 CL_AddHeatBeams(void)
 {
-	const beam_t *b;
+	beam_t *b;
 	vec3_t dist, org;
 	float d;
 	entity_t ent;
@@ -1499,8 +1504,9 @@ CL_AddHeatBeams(void)
 
 	for (b = cl_heatbeams; b < &cl_heatbeams[MAX_BEAMS]; b++)
 	{
-		if (!b->model || (b->endtime < cl.time))
+		if (!b->model || CL_TimeBefore(b->endtime, cl.time))
 		{
+			b->model = NULL; /* over for good, see CL_TimeBefore */
 			continue;
 		}
 
@@ -1612,7 +1618,7 @@ CL_AddExplosions(void)
 			continue;
 		}
 
-		frac = (cl.time - ex->start) / 100.0;
+		frac = CL_TimeDiff(cl.time, ex->start) / 100.0;
 		f = (int)floor(frac);
 
 		ent = &ex->ent;
@@ -1732,10 +1738,13 @@ CL_AddLasers(void)
 
 	for (i = 0, l = cl_lasers; i < MAX_LASERS; i++, l++)
 	{
-		if (l->endtime >= cl.time)
+		if (!l->inuse || CL_TimeBefore(l->endtime, cl.time))
 		{
-			V_AddEntity(&l->ent);
+			l->inuse = false;
+			continue;
 		}
+
+		V_AddEntity(&l->ent);
 	}
 }
 
@@ -1749,11 +1758,12 @@ CL_ProcessSustain()
 	{
 		if (s->id)
 		{
-			if ((s->endtime >= cl.time) && (cl.time >= s->nextthink))
+			if (!CL_TimeBefore(s->endtime, cl.time) &&
+				!CL_TimeBefore(cl.time, s->nextthink))
 			{
 				s->think(s);
 			}
-			else if (s->endtime < cl.time)
+			else if (CL_TimeBefore(s->endtime, cl.time))
 			{
 				s->id = 0;
 			}
