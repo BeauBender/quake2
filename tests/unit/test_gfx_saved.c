@@ -462,7 +462,16 @@ static void GsClose_f(void) { gs_force_off(); }
 static void GsDrop_f(void) { Cbuf_ResetSource(); gs_force_off(); }
 /* as sdl3.c does with a quit */
 static void GsQuit_f(void) { const cbufline_t line = Cbuf_BeginKey(); gs_force_off(); Cbuf_EndKey(line); }
-static void GsDraw_f(void) { gs_menu->draw(gs_menu); }
+static const char *gs_begins;	/* what the renderer puts in r_anisotropic as that frame begins */
+static void
+GsDraw_f(void)
+{
+	if (gs_begins)
+	{
+		Cvar_Set("r_anisotropic", gs_begins);
+	}
+	gs_menu->draw(gs_menu);
+}
 static void GsActions_f(void) { gs_item("preset actions...", true); }
 
 static void
@@ -1424,14 +1433,22 @@ TEST(vidapply_a_server_value_never_becomes_the_players)
 	gs_line(false, "set vid_renderer gl3\n");
 	gs_set(false, "vid_gamma", "1");
 
-	/* a change at once */
-	gs_server_runs("gl1", "r_anisotropic", "4");
-	gs_item("aniso filtering", false);
-	T_CHECK(Menu_SlideItem(gs_menu, 1));
-	gs_line(false, "set r_anisotropic 2\n");
-	VID_MenuTick();	/* the lines of a frame run before the renderer draws it */
-	gs_menu->draw(gs_menu);
-	T_EQ_STR(gs_saved("r_anisotropic"), "2");
+	/* a change at once; a line with the server's own number is the player's too */
+	gs_commands();
+	for (int n = 2; n <= 4; n += 2)
+	{
+		gs_server_runs("gl1", "r_anisotropic", "4");
+		gs_item("aniso filtering", false);
+		T_CHECK(Menu_SlideItem(gs_menu, 1));
+		gs_line(false, va("set r_anisotropic %d\n", n));
+		if (n == 2)
+		{
+			gs_line(false, "t_gs_draw\n");	/* a line that draws takes it for no refusal */
+		}
+		VID_MenuTick();	/* the lines of a frame run before the renderer draws it */
+		gs_menu->draw(gs_menu);
+		T_EQ_STR(gs_saved("r_anisotropic"), va("%d", n));
+	}
 
 	/* a presentation that does not apply leaves the player's line alone */
 	gs_server_runs("metal", "r_presentation", "1");
@@ -2232,6 +2249,69 @@ TEST(try_the_players_own_line_stands)
 	gs_teardown();
 }
 
+/* FIX504: a server changes the game directory while the question waits, which writes config.cfg with the old three and
+   runs it as the player's text, and the restart that follows starts another renderer or gets no window: the old three
+   come back, and are what is saved all the time */
+TEST(try_the_game_directory_changes_while_it_asks)
+{
+	static const struct { const char *full, *item, *fails; int step; } cases[] = {
+		{ "1", "fullscreen", NULL, 1 }, { "2", "fullscreen", NULL, -1 }, { "1", "video mode", NULL, 1 },
+		{ "1", "renderer", NULL, -1 }, { "1", "renderer", "metal", -1 },
+	};
+
+	for (int c = 0; c < 2 * (int)ARRLEN(cases); c++)
+	{
+		char old[32];
+
+		Q_strlcpy(old, va("metal 6 %s ", cases[c / 2].full), sizeof(old));
+		gs_full = cases[c / 2].full;
+		gs_move(0);
+		gs_full = "0";
+		gs_step(cases[c / 2].item, cases[c / 2].step);
+		gs_item("apply", true);
+		gs_frame();
+		gs_frame();
+		T_CHECK(gs_asks());
+		gs_write();
+		gs_line(false, gs_buf);
+		gs_fails = cases[c / 2].fails;
+		gs_fails_with = "vid_renderer";
+		gs_no_window = true;
+		VID_Restart_f();
+		gs_frame();
+		T_CHECK(gs_asks());
+		T_CHECK(strcmp(gs_screen(false), old));
+		T_EQ_STR(gs_screen(true), old);
+		gs_fails = NULL;
+		if (c & 1)
+		{
+			gs_item(GS_NO, true);
+		}
+		cls.realtime += 60000;
+		gs_frame();
+		T_EQ_STR(gs_screen(false), old);
+		T_EQ_STR(gs_screen(true), old);
+		T_EQ_STR(vid_loaded_renderer, "metal");
+	}
+
+	/* the mode that ran was a server's, and the player types it now: theirs, and saved */
+	gs_move(0);
+	gs_set(true, "r_mode", "8");
+	gs_restart();
+	M_Menu_Video_f();
+	M_Menu_Video_f();
+	gs_step("video mode", 1);
+	gs_item("apply", true);
+	gs_frame();
+	gs_frame();
+	T_CHECK(gs_asks());
+	gs_line(false, "set r_mode 8\n");
+	gs_item(GS_NO, true);
+	gs_frame();
+	T_EQ_STR(gs_screen(true), "metal 8 0 ");
+	gs_teardown();
+}
+
 /* "apply" with nothing changed: no restart, no question, no value written, a server's stays the server's */
 TEST(try_apply_with_nothing_changed)
 {
@@ -2327,15 +2407,78 @@ TEST(try_leftovers_of_slice_d)
 	gs_leave();
 	T_EQ_INT(s_gfx_list.curvalue, VIDGFX_CUSTOM);
 
+	/* FIX504: nor when the frame that the line draws is the one in which the renderer refuses it, which makes what it
+	   writes the player's, the server's old value too; nor where they typed another number before (took is over then,
+	   FIX443). And it is the server's again after a refusal in a server's line, or in the frame after any line. */
+	static const struct { const char *typed, *before, *inside, *after; qboolean server; } rows[] = {
+		{ NULL, "2", NULL, NULL, false }, { NULL, NULL, "4", NULL, false }, { "16", NULL, "4", NULL, false },
+		{ NULL, NULL, "4", NULL, true }, { NULL, NULL, "2", NULL, true },
+		{ NULL, NULL, NULL, "4", false }, { NULL, NULL, NULL, "2", false }, { NULL, NULL, NULL, "4", true },
+	};
+	for (size_t i = 0; i < ARRLEN(rows); i++)
+	{
+		gs_server_runs("gl1", "r_anisotropic", "4");
+		cls.key_dest = key_menu;
+		gs_said[0] = '\0';
+		gs_item("aniso filtering", false);
+		T_CHECK(Menu_SlideItem(gs_menu, 1));
+		if (rows[i].typed)
+		{
+			gs_line(false, va("set r_anisotropic %s\n", rows[i].typed));
+			VID_MenuTick();
+		}
+		if (rows[i].before)
+		{
+			Cvar_Set("r_anisotropic", rows[i].before);	/* the renderer's frame */
+		}
+		gs_begins = rows[i].inside;
+		gs_line(rows[i].server, "t_gs_draw\n");
+		gs_begins = NULL;
+		/* until the page puts it back, the step, and what the renderer made of it in no line, is the player's (FIX443) */
+		T_EQ_STR(gs_saved("r_anisotropic"), rows[i].before ? "2" : rows[i].after ? "8" : GS_UNSAVED);
+		T_EQ_STR(gs_said, "");
+		if (!rows[i].before)
+		{
+			VID_MenuTick();	/* the lines of a frame run before the renderer draws it */
+		}
+		if (rows[i].after)
+		{
+			Cvar_Set("r_anisotropic", rows[i].after);
+		}
+		gs_menu->draw(gs_menu);
+		T_EQ_STR(Cvar_VariableString("r_anisotropic"), "4");
+		T_EQ_STR(gs_saved("r_anisotropic"), GS_UNSAVED);
+		T_EQ_STR(gs_said, "The renderer does not take this.\nThe old setting is back:\naniso filtering");
+		gs_set(false, "r_anisotropic", "0");
+	}
+
+	/* the item moved on and back in one frame: the server's number is the player's choice (FIX443), and no refusal */
 	gs_server_runs("gl1", "r_anisotropic", "4");
 	gs_item("aniso filtering", false);
-	T_CHECK(Menu_SlideItem(gs_menu, 1));
-	Cvar_Set("r_anisotropic", "2");	/* the renderer's frame */
+	T_CHECK(Menu_SlideItem(gs_menu, 1) && Menu_SlideItem(gs_menu, -1));
 	gs_line(false, "t_gs_draw\n");
-	gs_menu->draw(gs_menu);
-	T_EQ_STR(Cvar_VariableString("r_anisotropic"), "4");
-	T_EQ_STR(gs_saved("r_anisotropic"), GS_UNSAVED);
+	T_EQ_STR(gs_saved("r_anisotropic"), "4");
 	gs_set(false, "r_anisotropic", "0");
+
+	/* an old value of the player's own stays theirs; what a server's line draws is theirs again with the next frame */
+	for (int server = 0; server < 2; server++)
+	{
+		gs_open("gl1");
+		gs_leave();
+		gs_set(false, "r_anisotropic", "4");
+		gs_restart();
+		M_Menu_Video_f();
+		gs_item("aniso filtering", false);
+		T_CHECK(Menu_SlideItem(gs_menu, 1));
+		gs_begins = "4";
+		gs_line(server, "t_gs_draw\n");
+		gs_begins = NULL;
+		T_EQ_STR(gs_saved("r_anisotropic"), server ? GS_UNSAVED : "4");
+		VID_MenuTick();
+		gs_menu->draw(gs_menu);
+		T_EQ_STR(gs_saved("r_anisotropic"), "4");
+		gs_set(false, "r_anisotropic", "0");
+	}
 	gs_teardown();
 }
 
