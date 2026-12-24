@@ -38,7 +38,8 @@
 # marker and the records directory, and writes the freed row (the label
 # and the seconds held). The grant frees the set once the lock shell is
 # reaped. Its status is the lock shell's: the command's own, 75 when the
-# wait ran out, 125 when the supervisor could not empty its group, 127
+# wait ran out, 74 when the command stayed stopped (FIX239), 125 when the
+# supervisor could not empty its group, 127
 # when the command cannot be run, and the grant's own 69 (a nested call
 # that needs more than its holder holds, refused at once), 70 (the grant's
 # state cannot be used; the lock's own 70 for a <state>/held that is a
@@ -117,8 +118,19 @@
 # it leads a process group of its own, with every signal at its default,
 # and the supervisor owns its reap. Its standard input is the caller's, or
 # /dev/null when that is a terminal. The group is in the background: a
-# command that uses the terminal is stopped by it, and stays stopped,
-# holding the lock, until a signal stops the lock shell. The supervisor's
+# command that uses the terminal (reads it, sets it with stty, or writes to
+# it under stty tostop) is stopped by it. A stopped command never holds the
+# lock without end (FIX239): the supervisor runs with --stopped
+# BENCH_LOCK_STOPPED (2 s), so a command that a terminal or a stop signal
+# (STOP, TSTP, TTIN, TTOU) stopped, and that nobody continued within that
+# time, is said, its group stopped as on a signal (TERM and CONT, KILL
+# after bench_lock_grace, so no member is left for the next hold to wait
+# for), and lock run exits 74 with the lock freed, as before TASK221 slice
+# 3. One that is continued within the time runs on. Only the command's own
+# stop is seen (the leader's), as the shell watch saw it; a terminal stops
+# the whole group. A Ctrl-Z at the terminal does not reach the command: it
+# stops the grant alone (the header of grant.c), and the command runs on
+# under the lock until fg or bg continues the grant. The supervisor's
 # events file is in TMPDIR, like any bounded run's. If the supervisor
 # alone is KILLed, the lock shell finds its "spawned" event with no
 # "reaped" one and takes it as the supervisor's 126 (bench_bounded_lost):
@@ -267,6 +279,11 @@ BENCH_LOCK_LOG=
 BENCH_LOCK_OWNED=
 BENCH_LOCK_MINE=
 BENCH_LOCK_LABEL=
+# the seconds a command under the lock may stay stopped (FIX239): long
+# enough that a STOP and CONT sent one after the other (a test, a tool
+# that looks at a process) end nothing, short beside any hold; not a
+# setting, so the environment's value is not read
+BENCH_LOCK_STOPPED=2
 BENCH_LOCK_T1=
 BENCH_GRANT=
 BENCH_LOCK_OLD=
@@ -1711,7 +1728,8 @@ bench_lock_run() {
 # Otherwise it holds the lock: it exports BENCH_LOCK_TOKEN, writes the
 # lock.log row "granted", the quiet marker with --quiet, and runs the
 # command under the supervisor (bench_bounded_run, no wall time), then the
-# release (bench_lock_release). Exits with the command's status, 125 when
+# release (bench_lock_release). Exits with the command's status, 74 when
+# the command stayed stopped (FIX239), 125 when
 # the supervisor could not empty its group, 127 when it cannot be run.
 bench_lock_held() {
 	# The lock shell is in a background group (FIX314), where a terminal set
@@ -1793,7 +1811,11 @@ bench_lock_held() {
 	if [ -t 0 ]; then _lh_in=/dev/null; fi
 	_lh_st=0
 	BENCH_BOUNDED_QUIT= BENCH_BOUNDED_UNTIL=
+	# a command that stays stopped is ended, and the lock freed with 74
+	# (FIX239): never a wait without end
+	BENCH_BOUNDED_STOPPED=$BENCH_LOCK_STOPPED
 	bench_bounded_run "" "$(bench_lock_grace)" "$_lh_in" - sh "$BENCH_SELF" lock command -- "$@" || _lh_st=$?
+	BENCH_BOUNDED_STOPPED=
 	# before the EXIT trap, in which an exit (a signal's, a failed fork's)
 	# ends this shell with no release; the EXIT trap then finds it done, or
 	# does it again when it was cut short

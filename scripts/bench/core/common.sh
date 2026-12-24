@@ -288,6 +288,7 @@ BENCH_BOUNDED_TAG=
 BENCH_BOUNDED_UNTIL=
 BENCH_BOUNDED_EV=
 BENCH_BOUNDED_TEE=
+BENCH_BOUNDED_STOPPED=
 BENCH_SV=
 
 # The process supervisor's library (scripts/lib, TASK221): beside this
@@ -352,8 +353,11 @@ bench_sv() {
 # which are told from the supervisor's own by its events
 # (bench_bounded_ours): "exit" (its own status), "wall", "until" or
 # "untold" (125). A stopped command
-# (a stop signal) is no longer told apart: the supervisor's CONT ends the
-# stop at the wall time. Two settings, each empty for none, read at a poll
+# (a stop signal) is not told apart: the supervisor's CONT ends the
+# stop at the wall time. With BENCH_BOUNDED_STOPPED, seconds (the lock run,
+# FIX239), the supervisor runs with --stopped: a command that stays stopped
+# that long is said, its group stopped, and the status is 74 with
+# BENCH_BOUNDED_HOW "stopped". Two settings, each empty for none, read at a poll
 # of the supervisor every second (bench_nap 1) while it runs:
 # BENCH_BOUNDED_QUIT, whole seconds: at that time the supervisor gets TERM
 # once (the group's stop, with its grace), the line
@@ -422,6 +426,7 @@ bench_bounded_run() {
 	else
 		set -- --grace "$_bb_g" --events 9 -- "$@"
 	fi
+	[ -z "${BENCH_BOUNDED_STOPPED:-}" ] || set -- --stopped "$BENCH_BOUNDED_STOPPED" "$@"
 	if [ -z "$_bb_o" ] && [ "$_bb_i" = - ] && { :; } 2> /dev/null 3<&0; then
 		# this shell's standard input, through fd 3 (an asynchronous list
 		# reads /dev/null otherwise); a closed one is /dev/null below
@@ -476,6 +481,10 @@ bench_bounded_run() {
 		_bb_w=$_bb_st
 	elif bench_bounded_lost "$_bb_st"; then
 		_bb_w=126 _bb_l=$_bb_st
+	elif bench_bounded_said stopped; then
+		# it stayed stopped (--stopped, FIX239), and its group is stopped
+		# and reaped (bench_bounded_lost is false)
+		_bb_w=stopped
 	fi
 	case $_bb_n:$_bb_w in
 	*:126)
@@ -510,6 +519,12 @@ bench_bounded_run() {
 		return 124
 		;;
 	*:125) _bb_st=127 ;;
+	*:stopped)
+		bench_bounded_end
+		BENCH_BOUNDED_HOW=stopped
+		bench_note "the command stayed stopped for $BENCH_BOUNDED_STOPPED s (a stop signal, or it used the terminal, which it has only in the background); stopped its process group"
+		return 74
+		;;
 	esac
 	# a stop that began after the command's own exit stopped what it left
 	if [ -f "$BENCH_BOUNDED_EV" ] && awk '$1 == "exited" { e = 1 } $1 == "term-sent" && e { f = 1 } END { exit !f }' "$BENCH_BOUNDED_EV"; then
