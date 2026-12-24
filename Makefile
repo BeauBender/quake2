@@ -2162,6 +2162,7 @@ $(TESTDIR)/tests/unit/test_gl3_model.o $(TESTDIR)/tests/unit/test_gl3_image.o : 
 $(TESTDIR)/tests/unit/test_imgsize.o: src/client/refresh/files/pcx.c src/client/refresh/files/wal.c src/client/refresh/files/imgsize.h
 $(TESTDIR)/tests/unit/test_upscale_half.o: src/client/header/upscale_half.h
 $(TESTDIR)/tests/unit/test_rm_md5load.o: src/client/refresh/metal/rm_md5.c
+$(TESTDIR)/tests/unit/test_vidrules.o: src/client/refresh/metal/rm_metalfx.c
 $(TESTDIR)/tests/unit/test_cl_cinsize.o: src/client/cl_cin.c
 $(TESTDIR)/tests/unit/test_gfx_saved.o: src/client/menu/qmenu.c src/client/menu/videomenu.c
 $(TESTDIR)/tests/unit/test_menu_saved.o: src/client/menu/menu.c

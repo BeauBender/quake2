@@ -143,10 +143,12 @@ chosen for you: until you choose one, nothing is written.
 
 `r_md5` and `r_retexturing` draw the re-release's models and the
 upscaled textures where their files are there, and the stock ones
-where they are not. On a device without ray tracing Balanced and
-Quality use the stock lighting (`r_presentation 0`), and the item says
-so; nothing is greyed for speed. Under another renderer the item is
-greyed with its reason.
+where they are not. On a device without ray tracing or without the
+MetalFX temporal scaler Balanced and Quality use the stock lighting
+(`r_presentation 0`), and without that scaler every preset sets the one
+the GPU has below it: `r_metalfx 1` (spatial), or `0` for none. The
+item's line says so; nothing is greyed for speed. Under another renderer
+the item is greyed with its reason.
 
 Before the first preset is written, your own values of these settings
 are kept in `vid_preset_saved`. "preset actions..." holds "restore my

@@ -47,6 +47,7 @@
 
 #include "header/optsearch.h"
 #include "header/vidrules.h"
+#include "../refresh/metal/common/rm_fx_fallback.h"
 #include "../refresh/metal/common/rm_fx_reader.h"
 #include "../refresh/metal/common/rm_gun_reader.h"
 #include "../refresh/metal/common/rm_pres_table.h"
@@ -420,12 +421,8 @@ Runs(const optinput_t *in, int cv, float v, int effect)
 		case OPT_CV_WATER_HITS:
 			return effect ? v : OPT_UNREAD;
 		case OPT_CV_METALFX:
-			fx = rm_fx_read(v);
-			while (fx > 0 && (!VidRules_ScalerModeAvailable(in->metalfx_modes, fx) || (fx == 3 && !effect)))
-			{
-				fx--;
-			}
-			return (float)fx;
+			fx = rm_fx_fallback(rm_fx_read(v), (unsigned)in->metalfx_modes);
+			return (float)((fx == 3 && !effect) ? rm_fx_fallback(2, (unsigned)in->metalfx_modes) : fx);
 		default:
 			return v;
 	}
@@ -786,7 +783,7 @@ OptSearch_Init(optsearch_t *s, const optinput_t *in)
 	if (dn_ok)
 	{
 		Step(s, OPT_DENOISE, OPT_CV_METALFX, 3);
-		Step(s, OPT_DENOISE, OPT_CV_METALFX, (in->metalfx_modes & 4) ? 2.0f : (in->metalfx_modes & 2) ? 1.0f : 0.0f);
+		Step(s, OPT_DENOISE, OPT_CV_METALFX, (float)rm_fx_fallback(2, (unsigned)in->metalfx_modes));
 	}
 }
 

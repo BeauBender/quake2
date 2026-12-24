@@ -267,7 +267,7 @@ The run files' listing is in `tests/check-bench.sh` (`t_store`).
   aid, Balanced and Quality over the whole demo. Then values for the presets
   that hold a playable rate.
 - The owner's look at a frame of each preset.
-- The video menu's presentation item still greys Ray traced "awaiting
-  review"; a preset writes `r_presentation 3` regardless, as the card's
-  table asks (the owner accepted the Ray traced look on #540). Changing
-  that item is not this card's.
+
+Closed since: the presentation item offers Ray traced, and a preset asks
+that item's rule for its look ([TASK193](TASK193.md)); without the
+temporal scaler it writes the scaler the GPU runs ([FIX439](FIX439.md)).

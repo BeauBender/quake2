@@ -240,12 +240,16 @@ int VidRules_PresentationIndex(float value);
 /*
  * Whether mode can be chosen, and the reason when not; mode -1 is the
  * item itself. Every mode is shown; one that does not apply is greyed
- * with its reason: off Metal "ref_metal only"; Retro and Ray traced
- * "awaiting review" (the owner has not accepted their frames); Enhanced
- * and Ray traced "needs ray tracing" where the device has none
- * (available, r_rt_available 0). An unknown mode is greyed.
+ * with its reason: off Metal "ref_metal only"; Retro "awaiting review"
+ * (the owner has not accepted its frames, #533); Enhanced and Ray traced
+ * "needs ray tracing" where the device has none (available,
+ * r_rt_available 0); Ray traced "needs the MetalFX temporal scaler" on a
+ * GPU without it (modemask, VidRules_ModeMask's; 0 is a mask not
+ * published yet, which greys nothing). An unknown mode is greyed. The
+ * presets (VidRules_GfxValue) and the optimizer's presentation row
+ * (vidopt_in_t's pres_why) ask this rule too.
  */
-vidrule_t VidRules_PresentationMode(int mode, const char *renderer, int available);
+vidrule_t VidRules_PresentationMode(int mode, const char *renderer, int available, int modemask);
 
 /*
  * The ray-tracing screen's switches under the presentation in use (the
@@ -706,10 +710,14 @@ int Optimize_Choose(int choice);
  * reads it as it starts, or as it loads each model or image. The table for
  * players in doc/040_cvarlist.md marks the same ones.
  *
- * VidRules_GfxValue: the value preset p writes to row i on this device:
- * where it has no ray tracing (available 0, r_rt_available) the Ray
- * traced presentation reads as stock (capability is the only limit,
- * decision 0014). VidRules_GfxMatch: the preset whose every value the
+ * VidRules_GfxValue: the value preset p writes to row i on this device
+ * (available, r_rt_available; modemask, VidRules_ModeMask's, 0 when not
+ * published yet): where VidRules_PresentationMode refuses the preset's
+ * presentation it is stock (capability is the only limit, decision
+ * 0014), and r_metalfx is the scaler the GPU runs for the preset's
+ * (common/rm_fx_fallback.h, the renderer's own fallback), so the
+ * renderer writes nothing back and the preset keeps matching (FIX439).
+ * VidRules_GfxMatch: the preset whose every value the
  * cvars hold (values[i] is row i's cvar as a string; numbers compared
  * as numbers), VIDGFX_CUSTOM when none. VidRules_GfxPreset: the item's
  * rule for preset -1, else the note of preset p (greyed only off Metal).
@@ -742,9 +750,9 @@ int VidRules_GfxNum(void);
 const vidgfx_row_t *VidRules_GfxRow(int i);
 /* "Performance" to "Custom" for 0 to VIDGFX_CUSTOM, NULL past it */
 const char *VidRules_GfxName(int p);
-const char *VidRules_GfxValue(int p, int i, int available);
-int VidRules_GfxMatch(const char *const *values, int available);
-vidrule_t VidRules_GfxPreset(int p, const char *renderer, int available);
+const char *VidRules_GfxValue(int p, int i, int available, int modemask);
+int VidRules_GfxMatch(const char *const *values, int available, int modemask);
+vidrule_t VidRules_GfxPreset(int p, const char *renderer, int available, int modemask);
 /* 1 and the text written; 0, nothing written, when it does not fit len */
 int VidRules_GfxSaveText(const char *const *values, char *out, size_t len);
 int VidRules_GfxSavedValue(const char *saved, int i, char *out, size_t len);
