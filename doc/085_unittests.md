@@ -51,9 +51,10 @@ each test (`Cbuf_NewFrame`); a test that plays many frames of a server calls it 
 Two runs may run at once and another program may hold UDP port 27910, so a test writes nothing beside the
 real binary and does not depend on that port being free.
 `tests/unit/test_bspgraph.c` includes the renderers' shared
-BSP loader `src/client/refresh/files/models.c` whole, and the `Makefile`
-names that file as a prerequisite of the test object, since Darwin
-builds track no include dependencies. In the same way
+BSP loader `src/client/refresh/files/models.c` whole. Each compile writes
+down what it included (`-MMD -MP`), so a change of that file builds the
+test object again; the `Makefile` names it as a prerequisite too, from the
+time when macOS builds tracked no includes. In the same way
 `tests/unit/test_sw_draw.c` includes `src/client/refresh/soft/sw_draw.c`,
 and `test_sw_model.c`, `test_gl1_model.c` and `test_gl3_model.c` include
 the model loader of their renderer (`sw_model.c`, `gl1_model.c`,

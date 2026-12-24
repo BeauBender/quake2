@@ -83,6 +83,10 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   to it when the next one starts there. A server cannot make `game` a setting
   that `config.cfg` keeps.
 
+* **gamedir**: The game directory in force, empty for `baseq2`. Set by the
+  engine only, read-only, present from the start. Advertised in the server
+  info. To change the directory, set `game`.
+
 * **logfile**: Writes the console output to `qconsole.log` in the game
   directory. `0` writes none, `1` (the default) buffers it, `2` writes
   each line at once, and `3` does so and appends to the file of the

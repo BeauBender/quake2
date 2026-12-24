@@ -138,7 +138,8 @@ before.
   runs as that server's text, whoever gives the `exec`: what only you may give
   is refused in it, its settings and keys are not saved, and the console says
   `execing <file>, which a server sent: its lines count as a server's.` The
-  file counts and not its name: one of your own in its place is yours. A file
+  file counts and not its name: one of your own in its place is yours (on a
+  FAT32 volume it may be so only after a restart). A file
   that an earlier start of the program got runs as yours too, since nothing in
   it says who sent it.
   The command buffer holds 32 KiB. If the file and the commands
