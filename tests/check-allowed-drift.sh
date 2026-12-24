@@ -176,7 +176,15 @@ first_outside() { # file with changed paths
 	done < "$1"
 	return 0
 }
-git ls-files > "${T:?}/tracked"
+git ls-files > "${T:?}/tracked" || fail "cannot list the tracked files"
+[ -s "${T:?}/tracked" ] || fail "the listing of tracked files is empty"
+# the checks part (e) reads
+ls tests/check-*.sh > "${T:?}/all" || fail "cannot list tests/check-*.sh"
+# grep -v selects no line, and fails, on an empty listing
+grep -vxF -e tests/check-doc-links.sh -e tests/check-allowed-drift.sh "${T:?}/all" > "${T:?}/checks" ||
+	fail "the listing of tests/check-*.sh is empty"
+# nothing to search without the listings
+[ "$fails" -eq 0 ] || exit 1
 
 # (b) the tracked files the list matches (the guard's case matching), then a
 # fixed-string search of each check for each of them (str.find, no pattern),
@@ -269,7 +277,6 @@ searched_files() {
 }
 searched_files "${T:?}/files" > "${T:?}/searched"
 search "${T:?}/matched" "${T:?}/searched" > "${T:?}/named" || fail "the search of tests/, scripts/ and the Makefile failed"
-ls tests/check-*.sh | grep -vxF -e tests/check-doc-links.sh -e tests/check-allowed-drift.sh > "${T:?}/checks"
 while IFS=$'\t' read -r p c; do
 	exempt "$p" "$c" || fail "the list matches $p, which $c names"
 done < "${T:?}/named"
@@ -541,8 +548,9 @@ if [ "$fails" -eq 0 ] && [ -z "$ALLOWED_DRIFT_CONFIG" ]; then
 	# a fourth argument is a sed expression for this check itself, run as a copy
 	mutant() { # name pattern sed-expression [sed-expression for the check]
 		local run="$SELF"
+		# an empty $3 leaves the list alone: the mutation is in the check
 		sed -e "$3" "$CFG" > "${T:?}/m.json"
-		cmp -s "$CFG" "${T:?}/m.json" && { fail "mutant $1 changed nothing"; return; }
+		[ -n "$3" ] && cmp -s "$CFG" "${T:?}/m.json" && { fail "mutant $1 changed nothing"; return; }
 		if [ -n "${4:-}" ]; then
 			run="${T:?}/m.sh"
 			sed -e "$4" "$SELF" > "$run" && chmod +x "$run" || { fail "mutant $1: cannot copy the check"; return; }
@@ -583,6 +591,11 @@ if [ "$fails" -eq 0 ] && [ -z "$ALLOWED_DRIFT_CONFIG" ]; then
 	mutant loose-miscounted 'is there 5 times, the list says 4' 's|"README.md", |"README.md",  |' \
 		"s#:-tests/text-readers.txt}#:-$T/miscounted}#"
 	mutant docs-star 'matches docs/DEPENDENCIES.md' 's|"README.md", |"README.md", "docs/*", |'
+	# each listing the check reads, failing and then empty
+	mutant tracked-fails 'cannot list the tracked files' '' 's|^git ls-files > |false > |'
+	mutant tracked-empty 'the listing of tracked files is empty' '' 's|^git ls-files > |: > |'
+	mutant checks-fails 'cannot list tests/check-*.sh' '' 's|^ls tests/check-\*\.sh |false |'
+	mutant checks-empty 'the listing of tests/check-*.sh is empty' '' 's|^ls tests/check-\*\.sh |: |'
 fi
 
 [ "$fails" -eq 0 ] || exit 1
