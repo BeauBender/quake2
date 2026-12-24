@@ -26,6 +26,7 @@ tests/check-bounded-run.sh timeout 4
 tests/check-gate-parallel.sh date+%s 14
 tests/check-gate-parallel.sh ps 23
 tests/check-gate-parallel.sh sleep 31
+tests/check-gate-quick.sh alarm 3 # FIX469: the text of rt_device.m's own limit, which the case ralarm cuts to 1 s; it waits for the program's end, at most 200 polls
 tests/check-gate-quick.sh date+%s 6
 tests/check-gate-quick.sh ps 2 # FIX333: one listing of test.sh's children at the record step, an event, not a poll
 tests/check-gate-quick.sh sleep 7

@@ -14,7 +14,12 @@
 int
 main(void)
 {
-	signal(SIGALRM, SIG_DFL); /* a caller's SIG_IGN is inherited: the limit would not hold */
+	sigset_t s;
+
+	signal(SIGALRM, SIG_DFL); /* a caller's SIG_IGN is inherited, and so is its mask: the limit would not hold */
+	sigemptyset(&s);
+	sigaddset(&s, SIGALRM);
+	sigprocmask(SIG_UNBLOCK, &s, NULL);
 	alarm(60);
 
 	@autoreleasepool
