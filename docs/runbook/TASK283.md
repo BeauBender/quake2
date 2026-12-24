@@ -29,11 +29,11 @@ that builds it.
 
 | File | Function | Mode | Validator | Why the path is safe |
 | --- | --- | --- | --- | --- |
-| `src/client/cl_console.c` | `Con_Dump_f` | ? | `FS_SafeRelativeName` | `condump <name>`; the mode is `Cmd_WriteMode`'s, `w` or `wx` ([FIX500](FIX500.md)) |
+| `src/client/cl_console.c` | `Con_Dump_f` | w | `FS_SafeRelativeName` | `condump <name>` |
 | `src/client/cl_download.c` | `CL_CheckOrDownloadFile` | r+b | `CL_DownloadFilter` | server-named file, refused by the filter first |
 | `src/client/cl_download.c` | `CL_ParseDownload` | wb | engine-path | the temp name set by the call above after the filter |
 | `src/client/cl_keyboard.c` | `Key_WriteConsoleHistory` | w | fixed-name | `console_history.txt` |
-| `src/client/cl_main.c` | `CL_Record_f` | ? | `FS_SafeRelativeName` | `record <name>`; the mode as for `Con_Dump_f`, `wb` or `wbx` |
+| `src/client/cl_main.c` | `CL_Record_f` | ? | `FS_SafeRelativeName` | `record <name>`; the mode is `Cmd_WriteMode`'s, `wb` or `wbx` ([FIX500](FIX500.md)) |
 | `src/client/cl_main.c` | `CL_WriteConfiguration` | w | fixed-name | `config.cfg` |
 | `src/client/cl_upscale.c` | `CL_UpscaleWriteFile` | open | engine-path | `CL_UpscaleTempPath`, exclusive create, no symlink follow; the name comes from game data, and the callers refuse a bad one first: `CL_UpscaleNameOk` (`src/client/cl_upscale.c:62`, refuses `..` and a leading `/`; called at lines 107 and 1016), the `strstr(path, "..")` refusal (`src/client/cl_upscale_cmd.c:313`) and `FS_SafeRelativeName` (`src/client/cl_md5import.c:134`) |
 | `src/client/menu/rtpreset.c` | `RTP_SaveRows` | w | `RTP_NameOk` | `rt_preset save <name>` |
