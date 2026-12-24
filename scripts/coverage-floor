@@ -25,12 +25,13 @@
 #                          Any other file only its directory holds, and not
 #                          when its test is deleted with it.
 #
-# llvm-cov: measured on 2026-12-23 (FIX305) with Apple clang 21 on macOS
-# arm64: total 61.46% of 63428 lines, src/client 58.44% of 46406, src/common
-# 77.78% of 9902, src/server 71.06% of 4412 (fewer than ten lines above 71%,
-# so 70), cl_download.c 95.87% of 750, cl_parse.c 57.92% of 1136 and
-# cl_tempentities.c 46.53% of 1253. The total is every .c file of src/ that
-# the unit-test binary links: those three directories, and 1408 lines of
+# llvm-cov: measured on 2026-12-24 (FIX305) with Apple clang 21 on macOS
+# arm64: total 67.00% of 65086 lines (three lines below 67%, so 66),
+# src/client 64.62% of 47583, src/common 80.94% of 10313, src/server 72.70%
+# of 4473, cl_download.c 96.33% of 762 and cl_parse.c 63.16% of 1140 (less
+# than half a percent above 96% and 63%, so 95 and 62) and
+# cl_tempentities.c 48.60% of 1253. The total is every .c file of src/ that
+# the unit-test binary links: those three directories, and 1417 lines of
 # src/backends and 1300 of src/game, which have no floor of their own. A file
 # it does not link is not counted, and one it links anew counts with all its
 # lines, so the total can fall with no test lost, and can rise when the test
@@ -43,11 +44,11 @@
 # so any gain over it is only printed. A run on a host with gcc prints the
 # line to write here; with a measured floor, let the two-point rule of
 # scripts/coverage-check.sh hold for gcov too, and add directory floors.
-llvm-cov 61
-llvm-cov src/client 58
+llvm-cov 66
+llvm-cov src/client 64
 llvm-cov src/client/cl_download.c 95
-llvm-cov src/client/cl_parse.c 57
-llvm-cov src/client/cl_tempentities.c 46
-llvm-cov src/common 77
-llvm-cov src/server 70
+llvm-cov src/client/cl_parse.c 62
+llvm-cov src/client/cl_tempentities.c 48
+llvm-cov src/common 80
+llvm-cov src/server 72
 gcov 25
