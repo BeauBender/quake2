@@ -243,7 +243,9 @@ commands and is called in a forked child, and `stub_clear_state` set to
 two call that nothing else in the suite defines; such a stub fails the
 test that calls it, unless it set `stub_whole_client` to run the real
 `CL_Frame` and `CL_Shutdown`, as the `jobs_` tests of
-`tests/unit/test_upscale_cmd.c` do. Three may be called by any test:
+`tests/unit/test_upscale_cmd.c` do. With it `CL_Disconnect` writes the
+real `config.cfg` too, for the `optimize_config_` tests of
+`tests/unit/test_optimize.c`. Three may be called by any test:
 `Draw_StretchPic`, which records its rectangle, and
 `CL_ClearEffects` and `CL_ClearTEnts`, which the real `CL_ClearState` calls
 and which do nothing.

@@ -181,9 +181,10 @@ is saved. But `set timedemo 0 a` gives `timedemo` that flag, and then `CL_Shutdo
 `Optimize_Shutdown` puts the B side and `timedemo` back and says and saves nothing, as these ends did. An upscale run
 that a quit ends is as it was.
 
-**Still open.** `config.cfg` is also written in the middle of a run that goes on: at the disconnect that ends each play,
-at a change of `game`, and when an iOS app goes to the background or is terminated (`sdl3.c`). With an archived
-`timedemo` those files hold 1 until the next write, so a crash, a kill, or iOS ending the app there keeps it.
+`config.cfg` is also written in the middle of a run that goes on: at the disconnect that ends each play, at a change
+of `game`, and when an iOS app goes to the background or is terminated (`sdl3.c`). This slice left the run's
+`timedemo` in those files. [FIX483](FIX483.md) closed that, for every write and every cvar of a run, and with it a
+server's `timedemo` that a run made the player's.
 
 ### Tests and mutants
 
@@ -195,9 +196,12 @@ and no `set timedemo "0"` in `config.cfg`. `vid.c` needs SDL and is not in the s
 | Mutant | Red |
 | --- | --- |
 | `CL_Frame` without either tick, or with the first one twice; both jobs at the first point; both at the draw, the upscale run first; a busy flag that an error leaves set | `jobs_frame_ticks_each_once` |
-| `CL_Shutdown` without `CL_JobsEnd`, or with it after the write; the optimizer not told; `timedemo` or the B side not put back | `jobs_quit_before_config` |
+| `CL_Shutdown` without `CL_JobsEnd`; the optimizer not told; the B side not put back | `jobs_quit_before_config` |
 | a `vid_restart` that ends the optimizer | `jobs_restart_ends_upscale_only` |
 | the upscale run not told; its two reasons swapped | `jobs_quit_before_config` and `jobs_restart_ends_upscale_only` |
+
+Two more were red here until FIX483 and leave this test green now, since `config.cfg` is right without them:
+`CL_JobsEnd` after the write in `CL_Shutdown`, and `timedemo` not put back, which the `optimize_` tests hold.
 
 The B side's mutant passed until the test read `r_rt_ab`. After a mutant, delete the test binary as well as the object:
 `make` compares whole seconds and kept the previous mutant's binary.
