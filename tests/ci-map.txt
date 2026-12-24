@@ -162,6 +162,8 @@ mutants check-bench.sh scripts/bench/bench.sh
 mutants check-bench.sh scripts/bench/core/*
 mutants check-bench.sh scripts/bench/adapters/*
 mutants check-bench.sh scripts/bench/cases/*
+# in the copy of scripts/bench/ too, though no mutant runs it (TASK354)
+mutants check-bench.sh scripts/bench/presets.sh
 # a lint over every file under scripts/ (its guard scans each one for a kill
 # outside the primitive, a .c file too: FIX316), and the probes' tests/lib/proc.sh
 harness check-bounded-run.sh scripts/*

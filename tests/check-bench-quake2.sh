@@ -72,6 +72,19 @@
 #     scenario is the measured commit's; a judge that is missing, fails or
 #     says nothing refuses; a pre-warm piece is not judged; a mutant for each,
 #     and the lines the cases name are the engine's;
+#   - a run that was not what its case asked for (TASK354): with game_mode=1
+#     a run whose pre.game_mode is not on is refused, and says so; a timedemo
+#     line the engine printed at the TERM, for a demo that did not end, is
+#     not the demo's, nor is one of fewer frames than the case's frames=; a
+#     full screen case whose drawable is smaller than its
+#     size fell back to a window; metric=fps, presented_rate or td_seconds
+#     with env.MTL_GPU_TIME=1 is refused in the preflight; a mutant for each
+#     of these rules;
+#   - scripts/bench/presets.sh (TASK354), on the real bench.sh with an adapter
+#     of its own: refused without --take-screen and for a case that is not
+#     there, before anything runs; one hold of the lock; a case with a
+#     baseline left out; the first refused case ends it, named, with
+#     bench.sh's status; the table; a mutant for each but the status;
 #   - mutants: the preflight with its requires check dropped must fail the
 #     refusal test; adapter_build returning at once, the build cache's
 #     privacy check dropped and make run without the environment cleared
@@ -201,10 +214,10 @@ q2h() {
 	)
 }
 
-# mkcase <name> <settings> [requires] [wall]: a case file under T.
+# mkcase <name> <settings> [requires] [wall] [metric]: a case file under T.
 mkcase() {
 	{
-		printf 'adapter=quake2\ntargets=client game ref_metal\nruns=1\nmetric=fps\nabs_tol=1\nrel_tol=0\n'
+		printf 'adapter=quake2\ntargets=client game ref_metal\nruns=1\nmetric=%s\nabs_tol=1\nrel_tol=0\n' "${5:-fps}"
 		printf 'settings=%s\n' "$2"
 		[ -z "${3:-}" ] || printf 'requires=%s\n' "$3"
 		printf 'wall=%s\n' "${4:-40}"
@@ -342,8 +355,11 @@ refuse_set dotdot "$ok_set cvar.r_x=a..b" 'cvar.r_x has a value'
 refuse_set seed "$ok_set seed=01" 'seed has a value'
 refuse_set demo "$ok_set demo=../x.dm2" 'demo has a value'
 refuse_set word "$ok_set novalue" 'is name=value'
+for d in 0 -1 6x 1.5; do refuse_set "frames=$d" "$ok_set frames=$d" 'frames has a value'; done
+refuse_set frames-own "$ok_set frames=688 pace=own" 'frames= needs pace=timedemo'
+refuse_set game_mode-bundle "$ok_set fullscreen=1 game_mode=1" 'game_mode=1 needs bundle=1'
 refuse_set wall "$ok_set" 'leaves less than 20 s' 24
-mkcase gpu "$ok_set env.MTL_GPU_TIME=1"
+mkcase gpu "$ok_set env.MTL_GPU_TIME=1" '' 40 gpu_frame_ms
 q2h "${T:?}/gpu.case" q2_check_settings 2> "${T:?}/good.err" || bad "env.MTL_GPU_TIME=1 refused: $(cat "${T:?}/good.err")"
 refuse_set env-value "$ok_set env.MTL_GPU_TIME=0" 'env.MTL_GPU_TIME has a value'
 refuse_set env-other "$ok_set env.MTL_DEBUG_LAYER=1" 'unknown setting env.MTL_DEBUG_LAYER'
@@ -421,11 +437,20 @@ refuse_pre data "${T:?}/caps-all" '' 'holds no baseq2' BENCH_Q2_BASEDIR=${T:?}/b
 # MTL_GPU_TIME belongs in the case (its hash): a caller's, even 0, is refused
 refuse_pre gpu-time "${T:?}/caps-all" '' 'MTL_GPU_TIME is set' MTL_GPU_TIME=1
 refuse_pre gpu-time-0 "${T:?}/caps-all" '' 'MTL_GPU_TIME is set' MTL_GPU_TIME=0
+# a frame rate is not taken with the aid (TASK354): refused in the preflight, so before a build or a run
+aid_test() { # says the first fault; 1 when there is one
+	for _am in fps presented_rate td_seconds; do
+		mkcase aid "$ok_set env.MTL_GPU_TIME=1" '' 40 "$_am"
+		! with_env BENCH_Q2_CAPS="${T:?}/caps-all" -- q2h "${T:?}/aid.case" adapter_preflight > /dev/null 2> "${T:?}/aid.err" || { echo "metric=$_am with env.MTL_GPU_TIME=1 was accepted"; return 1; }
+		grep -q "env.MTL_GPU_TIME=1 makes every frame wait until the GPU has finished it, so metric=$_am would not be" "${T:?}/aid.err" || { echo "metric=$_am with the aid is refused without saying why: $(cat "${T:?}/aid.err")"; return 1; }
+	done
+}
+aid_test > "${T:?}/aid.why" || bad "$(cat "${T:?}/aid.why")"
 # demo=: from BENCH_Q2_DEMOS, its hash a pre. line, a missing one refused
 mkdir -p "${T:?}/demos"
 printf 'a demo' > "${T:?}/demos/water.dm2"
 want_h=$(printf 'a demo' | shasum -a 256 | awk '{ print $1 }')
-mkcase dm "$ok_set env.MTL_GPU_TIME=1 demo=water.dm2"
+mkcase dm "$ok_set env.MTL_GPU_TIME=1 demo=water.dm2" '' 40 gpu_frame_ms
 with_env BENCH_Q2_CAPS="${T:?}/caps-all" BENCH_Q2_DEMOS="${T:?}/demos" -- q2h "${T:?}/dm.case" adapter_preflight > "${T:?}/dm.out" 2> "${T:?}/dm.err" ||
 	bad "the preflight refused a demo that BENCH_Q2_DEMOS holds: $(cat "${T:?}/dm.err")"
 for l in pre.mtl_gpu_time=on pre.demo=water.dm2 "pre.demo_sha256=$want_h"; do
@@ -495,8 +520,8 @@ trap 'standin_term=1' TERM
 [ -z "${FAKE_EARLY:-}" ] || { read -r e r < "$FAKE_EARLY"; echo "$r" > "$FAKE_EARLY"; [ "$e" != early ] || { rm -f "$FAKE_READY"; trap - TERM; kill -TERM $$; }; }
 for a; do printf 'arg %s\n' "$a"; done
 echo "env MTL_GPU_TIME=${MTL_GPU_TIME-unset}"
-[ -z "${FAKE_FS:-}" ] || echo "Setting mode -1: 640x480 (vid_fullscreen $FAKE_FS)"
-[ -z "${FAKE_TD:-}" ] || echo "689 frames, 12.3 seconds: 56.0 fps"
+[ -z "${FAKE_FS:-}" ] || printf 'Setting mode -1: 640x480 (vid_fullscreen %s)\nDrawable size: %s\n' "$FAKE_FS" "${FAKE_DRAW:-640x480}"
+[ "${FAKE_TD:-}" != 1 ] || echo "689 frames, 12.3 seconds: 56.0 fps"
 [ ! -f "${0%/*}/baseq2/demos/water.dm2" ] || { IFS= read -r d < "${0%/*}/baseq2/demos/water.dm2"; echo "demo water.dm2: $d"; }
 [ ! -f "${0%/*}/baseq2/config.cfg" ] || echo "a saved configuration was read"
 [ -z "${FAKE_SAY:-}" ] || echo "$FAKE_SAY"
@@ -506,6 +531,7 @@ echo "Loading library: game.dylib"
 echo "ref_metal: MetalFX supportsDevice: spatial yes, temporal ${FAKE_TEMPORAL:-yes}, temporal denoised no, frame interpolator no (r_metalfx_modes 7)"
 [ -z "${FAKE_EXIT:-}" ] || exit "$FAKE_EXIT"
 while [ -z "${standin_term:-}" ]; do sleep 0.1; done
+[ "${FAKE_TD:-}" != late ] || echo "543 frames, 57.8 seconds: 9.4 fps"
 echo "ref_metal: metal_stats: 10 frames, 2 without a drawable, 0 skipped, 0 failed command buffers, 0 readbacks"
 EOF
 chmod +x "$B/release/quake2"
@@ -608,18 +634,48 @@ fi
 printf 'a demo' > "${T:?}/demos/water.dm2"
 # a timed run of a timedemo needs the engine's timedemo line before the TERM (FIX248)
 mkcase tdrun 'renderer=metal size=640x480 vsync=0 seconds=1 pace=timedemo'
-run_fake "${T:?}/tdrun.case" FAKE_TD=1 > /dev/null || bad "a timedemo run with its timedemo line was refused: $(cat "${T:?}/run.err")"
+run_fake "${T:?}/tdrun.case" FAKE_TD=1 FAKE_EXIT=0 > /dev/null || bad "a timedemo run with its timedemo line was refused: $(cat "${T:?}/run.err")"
 if run_fake "${T:?}/tdrun.case" > /dev/null; then
 	bad "a timedemo run with no timedemo line before the TERM was accepted"
 elif ! grep -q 'the timedemo did not end before the TERM (seconds=1)' "${T:?}/run.err"; then
 	bad "a timedemo run with no timedemo line is refused without saying so: $(cat "${T:?}/run.err")"
 fi
+# the engine prints the line at a TERM too, for the part it played: that is not the demo's (TASK354)
+if run_fake "${T:?}/tdrun.case" FAKE_TD=late > /dev/null; then
+	bad "a timedemo run whose timedemo line came at the TERM was accepted"
+elif ! grep -q 'the timedemo did not end before the TERM (seconds=1)' "${T:?}/run.err"; then
+	bad "a timedemo line at the TERM is refused without saying so: $(cat "${T:?}/run.err")"
+fi
+# one that ended first is the demo's, though the engine ran on to its TERM and printed another
+printf 'Loading library: ref_metal.dylib\n689 frames, 12.3 seconds: 56.0 fps\nbench: quake2: TERM after 60 s\n9 frames, 9.0 seconds: 1.0 fps\n' > "${T:?}/td.log"
+q2h "${T:?}/tdrun.case" q2_check_log "${T:?}/td.log" 2> "${T:?}/run.err" || bad "a demo that ended before the TERM was refused: $(cat "${T:?}/run.err")"
+# frames= (TASK354): Quit in the menu and a dropped connection end a demo with that line too, before the TERM.
+# Fewer frames than the case's are refused, more are not (engines differ by one), a pre-warm piece is not asked
+mkcase tdlen 'renderer=metal size=640x480 vsync=0 seconds=1 pace=timedemo frames=688'
+for d in 543:1 688:0 689:0 543:0:prewarm; do
+	IFS=: read -r _dn _dw _dk <<- EOF
+		$d
+	EOF
+	printf 'Loading library: ref_metal.dylib\nclientssky  %s frames, 57.8 seconds: 9.4 fps\n' "$_dn" > "${T:?}/td.log"
+	_dr=0
+	q2h "${T:?}/tdlen.case" q2_check_log "${T:?}/td.log" "${_dk:-timed}" 2> "${T:?}/run.err" || _dr=1
+	[ "$_dr" -eq "$_dw" ] || bad "frames=688, ${_dk:-timed}, a demo of $_dn frames: status $_dr, not $_dw: $(cat "${T:?}/run.err")"
+	[ "$_dw" -eq 0 ] || grep -q 'ended after 543 frames, and the case says that the demo has 688' "${T:?}/run.err" || bad "the frames missing are not said: $(cat "${T:?}/run.err")"
+done
 # fullscreen=1: the engine's last mode line must say vid_fullscreen 1; a window, or no line, is refused
 mkcase fsrun 'renderer=metal size=640x480 vsync=0 seconds=1 pace=own fullscreen=1'
 run_fake "${T:?}/fsrun.case" FAKE_FS=1 > /dev/null || bad "a full screen run whose engine made a full screen window failed: $(cat "${T:?}/run.err")"
 run_fake "${T:?}/fsrun.case" FAKE_FS=0 > /dev/null && bad "a full screen case that ran in a window was accepted"
 grep -q 'asks for full screen (vid_fullscreen 1) and the engine.s window was not: its last mode line says vid_fullscreen 0' "${T:?}/run.err" || bad "the window that was not full screen is not said: $(cat "${T:?}/run.err")"
 run_fake "${T:?}/fsrun.case" > /dev/null && bad "a full screen case whose engine printed no mode line was accepted"
+# the mode line comes before the window: a fall back to a window (640x480) shows in the drawable size alone (TASK354)
+mkcase fsrun 'renderer=metal size=2560x1440 vsync=0 seconds=1 pace=own fullscreen=1 hidpi=1'
+run_fake "${T:?}/fsrun.case" FAKE_FS=1 FAKE_DRAW=5120x2880 > /dev/null || bad "a full screen run that drew the whole display failed: $(cat "${T:?}/run.err")"
+for d in 1280x960 5120x960 none; do
+	run_fake "${T:?}/fsrun.case" FAKE_FS=1 FAKE_DRAW=$d > /dev/null && bad "a full screen case of 2560x1440 that drew $d was accepted"
+done
+run_fake "${T:?}/fsrun.case" FAKE_FS=1 FAKE_DRAW=1280x960 > /dev/null || :
+grep -q 'asks for full screen at 2560x1440, and the engine drew 1280x960: it fell back to a window' "${T:?}/run.err" || bad "the smaller window is not said: $(cat "${T:?}/run.err")"
 mkcase fsrun 'renderer=metal size=640x480 vsync=0 seconds=1 pace=own'
 run_fake "${T:?}/fsrun.case" FAKE_FS=0 > /dev/null || bad "a windowed case in a window failed: $(cat "${T:?}/run.err")"
 # a temporal case on an engine without the temporal scaler (which would
@@ -738,6 +794,14 @@ bundle_test() { # says the first fault; 1 when there is one
 	gp_run "${T:?}/gp-on" "${T:?}/nbrun.case" || { echo "a run without the bundle failed: $(cat "${T:?}/run.err")"; return 1; }
 	! grep -qx 'from the bundle' "${T:?}/run.log" || { echo "a case without bundle=1 ran the bundle"; return 1; }
 	! grep -q '^pre\.game_mode=' "${T:?}/run.pre" || { echo "a case without bundle=1 recorded a Game Mode line"; return 1; }
+	# game_mode=1 (TASK354): only a run with Game Mode on counts; a pre-warm piece is not asked
+	gp_run "${T:?}/gp-on" "${T:?}/gmrun.case" || { echo "a run with Game Mode on was refused: $(cat "${T:?}/run.err")"; return 1; }
+	for _bg in off:off paused:unknown; do
+		! gp_run "${T:?}/gp-${_bg%:*}" "${T:?}/gmrun.case" || { echo "a game_mode=1 run was accepted with pre.game_mode=${_bg#*:}"; return 1; }
+		grep -q "asks for Game Mode (game_mode=1) and the run had pre.game_mode=${_bg#*:}" "${T:?}/run.err" || { echo "a run without Game Mode is refused without saying so: $(cat "${T:?}/run.err")"; return 1; }
+	done
+	gp_run "${T:?}/gp-off" "${T:?}/gmrun.case" gp_piece || { echo "a pre-warm piece was asked for Game Mode: $(cat "${T:?}/run.err")"; return 1; }
+	! gp_run "${T:?}/gp-on" "${T:?}/gmnb.case" || { echo "a game_mode=1 run without the bundle was accepted"; return 1; }
 	# bundle=1 with no bundle in the build is refused
 	rm -rf "${T:?}/nobundle"
 	mkdir -p "${T:?}/nobundle/release"
@@ -763,9 +827,16 @@ bundle_test() { # says the first fault; 1 when there is one
 	[ "$_bt" = 0 ] || { echo "a bundle run of a demo replaced after the preflight was accepted"; return 1; }
 	grep -q 'is not the one the preflight hashed' "${T:?}/run.err" || { echo "a bundle's replaced demo is refused without saying so: $(cat "${T:?}/run.err")"; return 1; }
 }
+gp_piece() { # gp_pre's place: a pre-warm piece
+	gp_stub "$1"
+	adapter_prewarm "$2" "$B" "${T:?}/run.log" 1
+}
+mkcase gmrun 'renderer=metal size=640x480 vsync=0 seconds=1 pace=own fullscreen=1 bundle=1 game_mode=1' '' 40
+mkcase gmnb 'renderer=metal size=640x480 vsync=0 seconds=1 pace=own fullscreen=1 game_mode=1' '' 40
 mkcase bdrun 'renderer=metal size=640x480 vsync=0 seconds=1 pace=own fullscreen=1 bundle=1 demo=water.dm2' '' 40
 bundle_test > "${T:?}/bundle.why" || bad "the bundle: $(cat "${T:?}/bundle.why")"
 refuse_set bundle "$ok_set bundle=2" 'bundle has a value'
+refuse_set game_mode "$ok_set game_mode=on" 'game_mode has a value'
 
 # ---- the shader library's target (FIX363) --------------------------------------
 
@@ -1561,6 +1632,62 @@ ${_cd}metallib_target: before=27.2 after=14.0,27.2" || { echo "a set with two va
 }
 compare_test "$REAL" > "${T:?}/cmp.why" || bad "compare: $(cat "${T:?}/cmp.why")"
 
+# ---- scripts/bench/presets.sh (TASK354) ----------------------------------------------
+
+# presets.sh in the scratch repository, beside the real bench.sh, with three
+# cases a, b and c of an adapter of its own: PS_BAD names the case it refuses.
+{
+	printf '#!/bin/sh\n'
+	printf 'printf "%%s\\n" cpu.busy=5 gpu.device=0 gpu.renderer=0 gpu.tiler=0 gpu.mem=1 load=1 mem.free=80 swap.used=0 thermal=none perf=none lowpower=0\n'
+} > "${T:?}/bin/ps-snap"
+printf '#!/bin/sh\ncase $1 in dump) echo "dump.gpu=100 1000:100" ;; *) echo freq.gpu.mhz=1000 ;; esac\n' > "${T:?}/bin/ps-freq"
+chmod +x "${T:?}/bin/ps-snap" "${T:?}/bin/ps-freq"
+cat > "${T:?}/ps-adapter" << 'EOF'
+adapter_preflight() { echo pre.ps=ok; }
+adapter_build() { :; }
+adapter_run() { [ "$BENCH_CASE_NAME" != "preset-5k-${PS_BAD:-}" ] || { echo "ps: not what the case asked for" >&2; return 1; }; }
+adapter_metrics() {
+	set -- 100:40 50:50 80:45
+	shift $((BENCH_RUN_INDEX - 1))
+	printf 'metric.fps=%s\nmetric.presented_rate=%s\nmetric.drawable_w=5120\nmetric.drawable_h=2880\n' "${1%:*}" "${1#*:}"
+}
+EOF
+ps_run() { # <args...>: presets.sh, from another directory
+	(cd / && BENCH_STATE=${T:?}/ps-state BENCH_STORE=${T:?}/ps-store BENCH_LOCK_WAIT=60 BENCH_SNAP_READER=${T:?}/bin/ps-snap \
+		BENCH_FREQ_PROBE=${T:?}/bin/ps-freq "$G/scripts/bench/presets.sh" "$@") > "${T:?}/ps.out" 2> "${T:?}/ps.err" < /dev/null
+}
+ps_row() { # <case>: its row of the table, blanks squeezed
+	awk -v c="$1" '$1 == c { $1 = $1; print }' "${T:?}/ps.out"
+}
+presets_test() { # <bench root>: says the first fault; 1 when there is one
+	rm -rf "$G/scripts/bench" "${T:?}/ps-state" "${T:?}/ps-store"
+	cp -R "$1" "$G/scripts/bench"
+	rm -f "$G"/scripts/bench/cases/*.case
+	cp "${T:?}/ps-adapter" "$G/scripts/bench/adapters/ps.sh"
+	for _pc in a b c; do
+		printf 'adapter=ps\nruns=3\nmetric=fps\nabs_tol=1\nrel_tol=0\nprewarm=0\ngate_hold=0\n' > "$G/scripts/bench/cases/preset-5k-$_pc.case"
+	done
+	_pw='100 50 80 12.50 45 5120x2880 1000'
+	_ps=0; ps_run HEAD a || _ps=$?
+	[ "$_ps" -eq 2 ] && grep -q 'whole screen' "${T:?}/ps.err" || { echo "without --take-screen: status $_ps: $(cat "${T:?}/ps.err")"; return 1; }
+	_ps=0; ps_run --take-screen HEAD a zzq || _ps=$?
+	[ "$_ps" -eq 2 ] || { echo "a case that is not there: status $_ps"; return 1; }
+	[ ! -e "${T:?}/ps-state" ] && [ ! -e "${T:?}/ps-store" ] || { echo "a usage error ran something"; return 1; }
+	_ps=0; with_env PS_BAD=b -- ps_run --take-screen HEAD || _ps=$?
+	[ "$_ps" -eq 3 ] || { echo "a refused case: status $_ps, not 3: $(cat "${T:?}/ps.err")"; return 1; }
+	grep -q '^presets: stopped at the case b: ' "${T:?}/ps.err" || { echo "the refused case is not named: $(cat "${T:?}/ps.err")"; return 1; }
+	[ "$(ps_row a)" = "a $_pw" ] && [ -z "$(ps_row c)" ] || { echo "the table up to the refused case: $(cat "${T:?}/ps.out")"; return 1; }
+	_ps=0; ps_run --take-screen HEAD || _ps=$?
+	[ "$_ps" -eq 0 ] || { echo "the rest of the set: status $_ps: $(cat "${T:?}/ps.err")"; return 1; }
+	for _pc in a b c; do
+		[ "$(ps_row "$_pc")" = "$_pc $_pw" ] || { echo "the table: $(cat "${T:?}/ps.out")"; return 1; }
+	done
+	[ "$(grep -c ' granted label=presets ' "${T:?}/ps-state/lock.log")" -eq 2 ] && [ "$(grep -c ' granted ' "${T:?}/ps-state/lock.log")" -eq 2 ] ||
+		{ echo "not one hold for each run of the script: $(cat "${T:?}/ps-state/lock.log")"; return 1; }
+	ps_run --take-screen HEAD c && [ -z "$(ps_row a)" ] && [ "$(ps_row c)" = "c $_pw" ] || { echo "a named case: $(cat "${T:?}/ps.out" "${T:?}/ps.err")"; return 1; }
+}
+presets_test "$REAL" > "${T:?}/ps.why" || bad "presets.sh: $(cat "${T:?}/ps.why")"
+
 # ---- the mutants ----------------------------------------------------------------
 
 M=${T:?}/mutant
@@ -1647,6 +1774,10 @@ done
 # the refusal mutants (FIX248): the timedemo refusal dropped, the demo hash not compared. Each is
 # run through the cases above that want the refusal.
 for mu in 's/\[ "\${2:-}" != prewarm \] \&\& \[ "\$(q2_word pace)" != own \] \&\&/false \&\&/@the timedemo refusal dropped' \
+	's/{ exit } # past the TERM/{ next }/@the TERM line passed over' \
+	's/\[ "\${_ql_dr%x\*}" -lt .*; then$/false; then/@the drawable size not compared' \
+	's/\[ "\$_ql_td" -lt "\$_ql_n" \]/false/@the frames of the demo not compared' \
+	's/^	1\.fps | 1\.presented_rate | 1\.td_seconds)$/	none)/@a frame rate taken with the aid' \
 	's/\[ -z "\$_qr_want" \] || \[ "\$_qr_h" != "\$_qr_want" \]/false/@the demo hash not compared'; do
 	sed "${mu%%@*}" "$REAL/adapters/quake2.sh" > "$M/adapters/quake2.sh"
 	if cmp -s "$REAL/adapters/quake2.sh" "$M/adapters/quake2.sh"; then
@@ -1657,6 +1788,24 @@ for mu in 's/\[ "\${2:-}" != prewarm \] \&\& \[ "\$(q2_word pace)" != own \] \&\
 	export Q2H_ROOT
 	_mc=0
 	case $mu in
+	*TERM*)
+		_mrc=0
+		run_fake "${T:?}/tdrun.case" FAKE_TD=late > /dev/null 2>&1 || _mrc=$?
+		[ "$_mrc" -ne 0 ] || _mc=1
+		;;
+	*_ql_td*)
+		_mrc=0
+		printf 'Loading library: ref_metal.dylib\n543 frames, 57.8 seconds: 9.4 fps\n' > "${T:?}/td.log"
+		q2h "${T:?}/tdlen.case" q2_check_log "${T:?}/td.log" 2> /dev/null || _mrc=$?
+		[ "$_mrc" -ne 0 ] || _mc=1
+		;;
+	*'the aid'*) aid_test > /dev/null || _mc=1 ;;
+	*drawable*)
+		_mrc=0
+		mkcase fsrun 'renderer=metal size=2560x1440 vsync=0 seconds=1 pace=own fullscreen=1 hidpi=1'
+		run_fake "${T:?}/fsrun.case" FAKE_FS=1 FAKE_DRAW=1280x960 > /dev/null 2>&1 || _mrc=$?
+		[ "$_mrc" -ne 0 ] || _mc=1
+		;;
 	*timedemo*)
 		_mrc=0
 		run_fake "${T:?}/tdrun.case" > /dev/null 2>&1 || _mrc=$?
@@ -1795,6 +1944,10 @@ for mu in 's/_qr_bin=\$_qr_home\/quake2/_qr_bin=$_qr_d\/release\/quake2/@the bun
 	's/grep -v .\^pre\\\.\$1=./cat/@a second verdict appended@more than one pre.game_mode line' \
 	'/case \$_qg_v in on/d@no verdict recorded empty@an empty verdict is not recorded as unknown' \
 	'/q2_gamepolicyd_log "\$1" "\$2" > "\$_qg_f" 2> \/dev\/null || {/{N;N;N;s/ || {.*}$//;}@a failed log read for its lines@a log that failed after an on line is not unknown' \
+	's/\[ "\$_qr_gm" = on \]/:/@game_mode=1 not held@a game_mode=1 run was accepted with pre.game_mode=off' \
+	's/\[ "\$_qr_gm" = on \]/[ "$_qr_gm" != off ]/@an unknown Game Mode held as on@a game_mode=1 run was accepted with pre.game_mode=unknown' \
+	's/\[ "\$_qr_kind" = prewarm \] || \[ "\$(q2_word game_mode)" != 1 \]/[ "$(q2_word game_mode)" != 1 ]/@a pre-warm piece held to Game Mode@a pre-warm piece was asked for Game Mode' \
+	's/ || \[ "\$(q2_word game_mode)" != 1 \]//@every bundle case held to Game Mode@a bundle run failed' \
 	'/_qr_run:?/{n;s/if \[ "\$(q2_word bundle)" = 1 \]/if true/;}@the Game Mode line in every case@a case without bundle=1 recorded a Game Mode line'; do
 	_me=${mu%%@*}
 	_mr=${mu#*@}
@@ -1869,6 +2022,28 @@ for mu in 'adapters/quake2.sh@s/q2_metallib_target "\$_qr_home"/q2_metallib_targ
 		bad "the mutant ($_ml) was caught without saying '$_mw': $(tr '\n' ' ' < "${T:?}/mut.why")"
 	else
 		echo "$me: mutant ($_ml): caught by the library tests ($_mw)"
+	fi
+done
+# the presets.sh mutants (TASK354), <sed>@<what>@<the fault the tests must say>: the word not asked for, a case
+# that is not there found after the lock, the set going on past a refusal, a baseline measured again, a hold for
+# each case, and the middle run taken for the median
+for mu in 's/\[ "\${1:-}" != --take-screen \] || //@the word not asked for@without --take-screen: status' \
+	'/^for c; do bench case /d@the names not checked first@a usage error ran something' \
+	's/ >\&2; break; }/ >\&2; }/@the set going on past a refusal@the table up to the refused case' \
+	's/ \&\& continue$/ || :/@a baseline measured again@the rest of the set: status 1' \
+	's/^if \[ -z "\${PRESETS_LOCKED:-}" \]; then/if false; then/@a hold for each case@not one hold for each run' \
+	's/a\[j - 1\] + 0 > a\[j\] + 0/0/@the middle run taken for the median@the table up to the refused case'; do
+	_mr=${mu#*@}
+	_mw=${_mr#*@}
+	rm -rf "${M:?}"
+	cp -R "$REAL" "$M"
+	sed "${mu%%@*}" "$REAL/presets.sh" > "$M/presets.sh"
+	if cmp -s "$REAL/presets.sh" "$M/presets.sh"; then
+		bad "the presets.sh mutant (${_mr%%@*}) did not apply"
+	elif presets_test "$M" > "${T:?}/mut.why" 2>&1 || ! grep -qF -- "$_mw" "${T:?}/mut.why"; then
+		bad "the presets.sh mutant (${_mr%%@*}) was not caught with '$_mw': $(cat "${T:?}/mut.why")"
+	else
+		echo "$me: mutant (${_mr%%@*}): caught by the presets.sh tests ($_mw)"
 	fi
 done
 # the stand-in mutant (FIX221): the trap moved down one line, below the
