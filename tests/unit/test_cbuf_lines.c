@@ -53,6 +53,7 @@ void SV_GameAddCommandString(const char *text);
 /* what cl_keyboard.c calls and nothing else in the suite defines */
 int abort_cinematic;
 qboolean joy_altselector_pressed;
+qboolean touch_in_use;
 gamepad_labels_t joy_current_lbls;
 void M_Keydown(int key) { UNREACHED; }
 

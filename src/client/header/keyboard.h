@@ -46,6 +46,9 @@
  */
 extern qboolean joy_altselector_pressed;
 
+/* the controller in use is the touch pad (sdl3.c): each K_BTN_x comes from it */
+extern qboolean touch_in_use;
+
 /* these are the key numbers that should be passed to Key_Event
    they must be matched by the low level key event processing! */
 enum QKEYS {
