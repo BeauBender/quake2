@@ -15,6 +15,7 @@
 .claude/.pr-checks/
 .claude/.receipts/
 .claude/signing.local
+.claude/settings.local.json
 /evidence/
 .claude/memory
 /scripts/pins/scenarios/mfxr-*.cfg
