@@ -2,6 +2,8 @@
 
 Status: decided by the owner, 2026-11-13.
 
+See also: [record 0019](0019-owner-decision-sla.md), which limits this record: an owner-gated card with a stated default waits 72 hours, and an excluded decision waits for the owner.
+
 Number 0003 is taken by a record that lands separately.
 
 ## Context
