@@ -26,7 +26,8 @@ the console, and nothing changes. When a player-only command, or a line with
 the password, is refused because of a `$` value in the line, a second line
 names that cvar. An alias, a key or a cvar's value that a server wrote counts
 as that server's text when the player uses it, in a later game of their own
-too, the name of the game directory (`game`, `gamedir`) included, and so does
+too, the name of the game directory (`game`, `gamedir`) included. So does a
+file that it sent, when you run it with [exec](#exec-sent), and
 a text that a mod writes into a cvar, as that of the game that runs here; the
 player's own console, keys, aliases, config files and menus are not refused in
 this way (`import_md5` and `upscale_textures` have further limits, given
@@ -133,6 +134,13 @@ before.
   that ends in `.cfg`, and so may a key, an alias or a `$` value that it
   wrote: no console dump, log or download is run for it. A name that a file
   of yours gives in its own words is not held to that.
+  <a id="exec-sent"></a>A file that a server sent since the program started
+  runs as that server's text, whoever gives the `exec`: what only you may give
+  is refused in it, its settings and keys are not saved, and the console says
+  `execing <file>, which a server sent: its lines count as a server's.` The
+  file counts and not its name: one of your own in its place is yours. A file
+  that an earlier start of the program got runs as yours too, since nothing in
+  it says who sent it.
   The command buffer holds 32 KiB. If the file and the commands
   that wait do not fit in it, none of the file runs and the console says
   `No room in the command buffer, not run: <file> (none of its settings
@@ -238,7 +246,9 @@ before.
   another is under way the command is refused with a message, and works
   again when that one has ended. It is also refused while a new level is
   on its way from the server. When a new level comes, a download the
-  player started stops, and what came of it stays in `<filename>.tmp`.
+  player started stops, and what came of it stays in `<filename>.tmp`. So
+  does a download when the game directory changes under it, with a line in the
+  console: nothing of it is written into the new one.
   The same command asks for the file from its start again; a level that
   needs the file goes on from what is there. If the server never answers a
   request, the command stays refused until `reconnect`, or until the next
