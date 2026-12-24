@@ -384,7 +384,7 @@ fails.
 
 The total must not fall below the floor recorded in
 `scripts/coverage-floor`. A line `<tool> <directory> N` (for example
-`llvm-cov src/common 77`) adds a floor for the top-level directory row of
+`llvm-cov src/common 80`) adds a floor for the top-level directory row of
 that name, and `src/client/cl_download.c`, `src/client/cl_parse.c` and
 `src/client/cl_tempentities.c`, which read a server's downloads, its
 messages and the temporary entities in them, have a row and a floor of
