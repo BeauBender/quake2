@@ -3,12 +3,13 @@
 Status: accepted. The owner approved the policy on 2026-12-20 (TASK355,
 #1440). The bound of the wait in decision 3 and the rule of decision 4 were
 set in that card on 2026-12-21. Decision 6, the lookup for a pull request, is
-TASK365 (#1504), 2026-12-22.
+TASK365 (#1504), 2026-12-22. Decision 7, releases, is TASK356 (#1441), of the
+same day, on the owner's word of 2026-12-20.
 Amends [record 0008](0008-apple-platforms-only.md) in two of its decisions. In
 decision 2, a pull request no longer runs CodeQL, and Cppcheck is no longer a
 job of `codeql.yml` but the workflow `cppcheck.yml`, still on a Linux runner.
 In decision 3, CodeQL no longer triggers on a push to `main`: it runs nightly
-only. The rule for releases is a card of its own.
+only.
 
 ## Context
 
@@ -58,13 +59,20 @@ runner.
    run tested, an error, or more than 4 runs to look at. The job makes at most
    31 API calls, and 9 for the usual push. It looks on the first attempt alone:
    "Re-run all jobs" on a push run runs the macOS jobs.
-5. **CodeQL runs nightly only,** both analyses, on `main`'s tip. The nightly
-   run of `macos.yml` stays the one that runs every check and every mutant.
+5. **CodeQL runs nightly only,** both analyses, on `main`'s tip, as the job
+   `codeql` of the nightly run of `macos.yml`, which stays the one that runs
+   every check and every mutant. So one commit gets every verdict. A
+   workflow with a schedule of its own can start hours before or after that
+   run, on another commit (`docs/runbook/TASK356.md`).
 6. **A pull request does not repeat it either.** On a pull request `same_tree`
    asks whether an earlier run passed the suite on the same tree and the same
    base. If one did, every macOS job is skipped, `gated` with them, so nothing
    waits for a gated ref, and `full_suite_passed` ends as passed and names that
    run. The rule is in "A pull request whose tree already passed" below.
+7. **A release tag goes only on a commit that a nightly run verified in
+   full.** `scripts/release-tag.sh` refuses every other commit and names the
+   newest one that is releasable. The rule is in "Making a release" in
+   `doc/070_packaging.md`.
 
 The queue reads `merge.gatedRef` from the configuration committed on `main`,
 never from a lane, and once for each lane, after it has fetched `main` and
@@ -226,10 +234,9 @@ success or not at all.
   2026-12-21, two started more than 27 hours after the one before. On their
   first attempts, four lost jobs that no runner took (12-16, 12-17, 12-18 and
   12-21), and two more (12-13 and 12-20) ended red on a check.
-  `ci-capacity-rerun.yml` runs such a
-  `macos.yml` run again, but not a CodeQL run. TASK356 (#1441) will keep a tree
-  that the nightly run has not verified from being released. Until it lands,
-  nothing does.
+  `ci-capacity-rerun.yml` runs the lost jobs of such a run again, the CodeQL
+  ones included. Decision 7 keeps a tree that no nightly run verified from
+  being released.
 - Nobody can start CodeQL on the tip of `main` by hand; the next one is the
   nightly run. The whole suite can be started there: "Re-run all jobs" on the
   push run.
