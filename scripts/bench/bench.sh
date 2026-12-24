@@ -15,6 +15,7 @@
 #   bench.sh inputs [--list] <commit> [<case>]
 #   bench.sh case <case>
 #   bench.sh baseline get <case> <commit>
+#   bench.sh baseline runs <case> <commit>    (its run files, a path a line)
 #   bench.sh baseline put [--replace] <case> <commit>
 #   bench.sh drift <case> <commit>
 #   bench.sh compare <case> --before <commit> --after <commit>
@@ -23,8 +24,8 @@
 # <case> is a name (scripts/bench/cases/<name>.case) or a path with a "/".
 # Commits are read in the repository of the current directory.
 #
-# Exit status: 0 done; 1 compare's verdict failed, or baseline get, drift
-# or compare found no baseline, or baseline put found one already; 2 a
+# Exit status: 0 done; 1 compare's verdict failed, or baseline get or runs,
+# drift or compare found no baseline, or baseline put found one already; 2 a
 # usage, case, commit or setting error; 3 the adapter refused or failed;
 # 75 the lock wait ran out; 125 the supervisor of a command run under the
 # lock could not empty its group (the lock is kept while it has a member);
@@ -266,6 +267,13 @@ cmd_baseline_get() {
 	summary "$LIVE"
 }
 
+cmd_baseline_runs() {
+	[ "$#" -eq 2 ] || usage
+	setup "$1" "$2"
+	[ -n "$LIVE" ] || exit 1
+	bench_store_runs "$LIVE"
+}
+
 cmd_baseline_put() {
 	_bp_replace=
 	if [ "${1:-}" = --replace ]; then
@@ -470,6 +478,7 @@ baseline)
 	shift
 	case $_sub in
 	get) cmd_baseline_get "$@" ;;
+	runs) cmd_baseline_runs "$@" ;;
 	put) cmd_baseline_put "$@" ;;
 	*) usage ;;
 	esac
