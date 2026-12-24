@@ -114,6 +114,12 @@ YQ2_STATIC_ASSERT(sizeof(defer_text_buf) > sizeof(cmd_text_buf),
  * not loaded any more: it is of a load that puts the defaults in force, or
  * of another file (Cbuf_ForgetConfig). No text can bring such a byte along.
  *
+ * The two together are CBUF_SLOT, which has nothing to do with a config.cfg
+ * (FIX517): the mark of the lines that a menu's page of saved games queues
+ * (Cbuf_BeginSlots). Such a line names a slot of the game directory in use,
+ * whose games the page shows, and goes when the directory changes
+ * (Cbuf_DropSlots). So whoever asks for one of the two compares both bits.
+ *
  * CBUF_STARTED is added to what a line queues while it runs (FIX507). It says
  * nothing of whose the text is: it is what is dropped when text that starts
  * itself again is stopped (Cbuf_MayStart). What still waits when the next run
@@ -137,6 +143,7 @@ YQ2_STATIC_ASSERT(sizeof(defer_text_buf) > sizeof(cmd_text_buf),
 #define CBUF_CONFIG_END 16
 #define CBUF_CONFIG_START 32
 #define CBUF_CONFIG (CBUF_CONFIG_END | CBUF_CONFIG_START)
+#define CBUF_SLOT CBUF_CONFIG
 #define CBUF_LOAD 64
 #define CBUF_STARTED 128
 
@@ -687,19 +694,64 @@ Cbuf_DropServerText(void)
 	defer_text_buf[len] = 0;
 }
 
+static qboolean
+Cbuf_IsSlot(byte mark)
+{
+	return (mark & CBUF_CONFIG) == CBUF_SLOT;
+}
+
+/* the lines of CBUF_SLOT become empty ones; true if there were some */
+static qboolean
+Cbuf_DropSlotsIn(byte *buf, byte *src, size_t len)
+{
+	qboolean found = false;
+	size_t i;
+
+	for (i = 0; i < len; i++)
+	{
+		if (Cbuf_IsSlot(src[i]))
+		{
+			buf[i] = '\n';
+			src[i] &= ~CBUF_SLOT;
+			found = true;
+		}
+	}
+
+	return found;
+}
+
+/*
+ * The game directory has changed (FS_BuildGameSpecificSearchPath): what
+ * waits to load or to save a game of the old one, by its slot, would do it
+ * to another game now (FIX517).
+ */
+void
+Cbuf_DropSlots(void)
+{
+	const qboolean waits = Cbuf_DropSlotsIn(cmd_text.data, cmd_text_src,
+			cmd_text.cursize);
+	const qboolean deferred = Cbuf_DropSlotsIn((byte *)defer_text_buf,
+			defer_text_src, strlen(defer_text_buf));
+
+	if (waits || deferred)
+	{
+		Com_Printf("The game directory has changed: no game loaded or saved from the menu.\n");
+	}
+}
+
 static void
 Cbuf_ForgetConfigIn(byte *src, size_t len)
 {
 	size_t i;
 
-	while (len > 0 && !(src[len - 1] & CBUF_CONFIG))
+	while (len > 0 && (!(src[len - 1] & CBUF_CONFIG) || Cbuf_IsSlot(src[len - 1])))
 	{
 		len--;
 	}
 
 	for (i = 0; i < len; i++)
 	{
-		if ((src[i] & CBUF_OWNER) < CBUF_GAME)
+		if ((src[i] & CBUF_OWNER) < CBUF_GAME && !Cbuf_IsSlot(src[i]))
 		{
 			/* held or not, as it was */
 			src[i] = (src[i] & ~CBUF_CONFIG) | CBUF_CONFIG_START;
@@ -772,6 +824,20 @@ Cbuf_EndKey(cbufline_t line)
 {
 	cbuf_source = line.source;
 	cmd_line_depth = line.depth;
+}
+
+/*
+ * What is queued from here to Cbuf_EndKey names a saved game by its slot in
+ * the game directory in use, and does not run in another one (CBUF_SLOT).
+ */
+cbufline_t
+Cbuf_BeginSlots(void)
+{
+	const cbufline_t line = {cbuf_source, cmd_line_depth};
+
+	cbuf_source |= CBUF_SLOT;
+
+	return line;
 }
 
 /*
@@ -1018,11 +1084,11 @@ Cbuf_Execute(void)
 			memmove(cmd_text_src, cmd_text_src + i, cmd_text.cursize);
 		}
 
-		if (linesrc & CBUF_CONFIG_END)
+		if ((linesrc & CBUF_CONFIG) == CBUF_CONFIG_END)
 		{
 			Qcommon_ConfigLoaded();
 		}
-		else if (linesrc & CBUF_CONFIG_START)
+		else if ((linesrc & CBUF_CONFIG) == CBUF_CONFIG_START)
 		{
 			Qcommon_ConfigNotLoaded();
 		}
