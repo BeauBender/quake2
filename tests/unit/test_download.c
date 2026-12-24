@@ -39,6 +39,7 @@ reset_client(void)
 	memset(&cls, 0, sizeof(cls));
 	memset(&cl, 0, sizeof(cl));
 	SZ_Init(&cls.netchan.message, netbuf, sizeof(netbuf));
+	Q_strlcpy(cls.downloaddir, FS_Gamedir(), sizeof(cls.downloaddir));
 
 	cl_nodownload_list = Cvar_Get("cl_nodownload_list", "", 0);
 	Cvar_Set("cl_nodownload_list", "");

@@ -1054,6 +1054,11 @@ int FS_LoadFile2(const char *path, void **buffer, int pad);
 int FS_LoadFile(const char *path, void **buffer);
 #define FS_FileExists(path) (FS_LoadFile2(path, NULL, 0) >= 0)
 qboolean FS_FileInGamedir(const char *file);
+/* whether a server sent the file: asks, says so from now on, or no longer */
+typedef enum { SENT_ASK, SENT_MARK, SENT_CLEAR } sentfile_t;
+qboolean FS_ServerFile(FILE *f, sentfile_t what);
+/* whether a server sent the file that FS_FOpenFile found last (FIX514) */
+extern qboolean file_from_server;
 qboolean FS_AddPAKFromGamedir(const char *pak);
 const char* FS_GetNextRawPath(const char* lastRawPath);
 strlist_t FS_ListMods(void);
@@ -1252,6 +1257,7 @@ extern const char *sys_test_binary_dir;
 #endif
 void Sys_Remove(const char *path);
 int Sys_Rename(const char *from, const char *to);
+qboolean Sys_FileId(FILE *f, unsigned long long id[2]);
 void Sys_RemoveDir(const char *path);
 long long Sys_Microseconds(void);
 void Sys_Nanosleep(int);

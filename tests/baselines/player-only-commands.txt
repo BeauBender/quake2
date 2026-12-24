@@ -153,7 +153,7 @@ open rt_preset writes (save, which is the player's alone) or lists the player's 
 open serverrecord writes a demo of the server that runs here, demos/<name>.dm2, and replaces no file that is there; the name may hold no slash
 
 # Files, by code in another file, which the check cannot follow.
-open download asks the server for one file, which is written below the game directory; CL_DownloadFilter checks the name, and CL_ParseDownload replaces no file that is there but the .tmp it writes first
+open download asks the server for one file, which is written below the game directory; CL_DownloadFilter checks the name, and CL_ParseDownload replaces no file that is there but the .tmp it writes first; exec runs the lines of one as a server's own words (FS_ServerFile)
 open screenshot writes a new numbered picture to scrnshot/, replacing none; in every renderer
 open serverstop ends the recording of serverrecord and closes its file
 open stop ends the recording of record: writes its end marker and closes the file
