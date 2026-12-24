@@ -2837,6 +2837,142 @@ c_hello_unread(struct run *r)
 	return want_status(r, 75);
 }
 
+/*
+ * stop_leader: the runner stops the leader of a run started with opts, and
+ * the probe comes once the supervisor has handled what the stop posted
+ * (FIX239). The leader, or NULL.
+ */
+static struct chan *
+stop_leader(struct run *r, const char **opts)
+{
+	struct chan *l;
+	struct timeval t;
+	int i;
+
+	if (start(r, "exec", opts, NULL, NULL) || (l = leader(r)) == NULL)
+	{
+		return NULL;
+	}
+	kill(l->pid, SIGSTOP);
+	for (i = 0; i < 10000000 && look(l->pid, &t) != SSTOP; i++)
+	{
+	}
+	if (look(l->pid, &t) != SSTOP)
+	{
+		(void)fail(r, "the leader did not stop");
+		return NULL;
+	}
+	probe_or_end(r);
+	return l;
+}
+
+/*
+ * --stopped (FIX239): a leader that is stopped when the time (the clock's
+ * Z) ends, as it was when the time began, is said, and its group stopped
+ * as on a TERM; nothing is done before the time ends
+ */
+static int
+c_stopped_end(struct run *r)
+{
+	const char *opts[] = { "--stopped", "100", NULL };
+	struct chan *l = stop_leader(r, opts);
+	const char *s;
+	char want[64];
+
+	if (l == NULL)
+	{
+		return 1;
+	}
+	/* one batch more: what the batch of the stop left to do at the next one is done by now */
+	probe_or_end(r);
+	if (at(r, "stopped") >= 0 || at(r, "term-sent") >= 0)
+	{
+		return fail(r, "a stopped leader was ended before the --stopped time (events: %s)", r->log);
+	}
+	tick(r, 'Z');
+	probe_or_end(r);
+	snprintf(want, sizeof(want), "stopped pid=%d sig=%d", (int)l->pid, SIGSTOP);
+	if (at(r, want) < 0)
+	{
+		return fail(r, "a leader that stayed stopped was not said: no \"%s\" (events: %s)", want, r->log);
+	}
+	if (at(r, "term-sent name=TERM") < 0)
+	{
+		return fail(r, "a leader that stayed stopped: its group was sent no TERM (events: %s)", r->log);
+	}
+	/* the TERM is taken at the CONT: the leader says so, or is gone without a word */
+	s = line(l);
+	if (s != NULL && strcmp(s, "sig=TERM") != 0)
+	{
+		return fail(r, "the stopped leader said %s, want sig=TERM or nothing", s);
+	}
+	if (expect_gone(r, l, "the leader"))
+	{
+		return 1;
+	}
+	if (ev_wait(r, "group-empty") == NULL || ev_wait(r, "reaped") == NULL)
+	{
+		return fail(r, "no group-empty and reaped events: %s", r->log);
+	}
+	finish(r);
+	return want_status(r, 128 + SIGTERM);
+}
+
+/* --stopped: a leader that was continued before the time ends runs on, to its own status */
+static int
+c_stopped_continued(struct run *r)
+{
+	const char *opts[] = { "--stopped", "100", NULL };
+	struct chan *l = stop_leader(r, opts);
+	const char *s;
+
+	if (l == NULL)
+	{
+		return 1;
+	}
+	kill(l->pid, SIGCONT);
+	tick(r, 'Z');
+	probe_or_end(r);
+	if (at(r, "stopped") >= 0 || at(r, "term-sent") >= 0)
+	{
+		return fail(r, "a leader continued within the --stopped time was stopped (events: %s)", r->log);
+	}
+	s = ask(l, "ping");
+	if (s == NULL || strcmp(s, "alive") != 0)
+	{
+		return fail(r, "the continued leader does not answer");
+	}
+	send_line(l, "exit 5\n");
+	finish(r);
+	return want_status(r, 5);
+}
+
+/* without --stopped a stopped leader is waited for: only the deadline ends it (124) */
+static int
+c_stopped_off(struct run *r)
+{
+	const char *opts[] = { "--timeout", "100", NULL };
+	struct chan *l = stop_leader(r, opts);
+
+	if (l == NULL)
+	{
+		return 1;
+	}
+	tick(r, 'Z');
+	probe_or_end(r);
+	if (at(r, "stopped") >= 0 || at(r, "term-sent") >= 0)
+	{
+		return fail(r, "a stopped leader was ended without --stopped (events: %s)", r->log);
+	}
+	tick(r, 'D');
+	if (ev_wait(r, "deadline") == NULL || ev_wait(r, "reaped") == NULL)
+	{
+		return fail(r, "no deadline and reaped events: %s", r->log);
+	}
+	finish(r);
+	return want_status(r, 124);
+}
+
 static const struct
 {
 	const char *name;
@@ -2883,6 +3019,9 @@ static const struct
 	{ "orphan", c_orphan, 0, 0 },
 	{ "parent-race", c_parent_race, 1, 0 },
 	{ "hello-unread", c_hello_unread, 0, 0 },
+	{ "stopped-end", c_stopped_end, 1, 0 },
+	{ "stopped-continued", c_stopped_continued, 1, 0 },
+	{ "stopped-off", c_stopped_off, 1, 0 },
 };
 
 static struct run now;

@@ -19,7 +19,7 @@
 #     A lowercase name that scripts/ writes as a quoted key (\"bench_lock\":,
 #     a JSON field of the gate's record) is also accepted: it is a record
 #     field, not a function, and the docs name it with the same shape.
-# Rule 2. The lock's exit codes from the grant, 69 70 75 78 125, are in all
+# Rule 2. The lock's exit codes, 69 70 74 75 78 125, are in all
 # three of the exit-status passages (doc/085_unittests.md "lock run exits
 # with the command's own status", the scripts/bench/bench.sh header, the
 # scripts/bench/core/lock.sh header), each with its meaning word near it;
@@ -133,7 +133,7 @@ for p in doc bench lock; do
 		continue
 	fi
 	text=$(cat "$tmp/p-$p")
-	for ck in 69:nested 70:state 75:wait 78:BENCH_LOCK_CPU 125:supervisor; do
+	for ck in 69:nested 70:state 74:stopped 75:wait 78:BENCH_LOCK_CPU 125:supervisor; do
 		code=${ck%%:*}; kw=${ck#*:}
 		# the text from the code to the next code of the table (or 100 bytes)
 		seg=$(printf '%s\n' "$text" | awk -v c="$code" '
@@ -142,7 +142,7 @@ for p in doc bench lock; do
 			  r = substr($0, i + 1)
 			  sub(/^[^0-9]*/, "", r)
 			  r = substr(r, length(c) + 1, 100)
-			  if (match(r, /(^| )(69|70|75|78|125) /)) r = substr(r, 1, RSTART)
+			  if (match(r, /(^| )(69|70|74|75|78|125) /)) r = substr(r, 1, RSTART)
 			  print r }')
 		if [ -z "$seg" ]; then
 			bad "the $p list does not list exit code $code ($kw)"
@@ -152,7 +152,7 @@ for p in doc bench lock; do
 	done
 	for n in $(printf '%s\n' "$text" | grep -oE '(^|[^0-9])[0-9]{2,3}([^0-9]|$)' | tr -cd '0-9\n' | sort -u); do
 		[ "$n" -ge 64 ] && [ "$n" -le 125 ] || continue
-		case $n in 69|70|75|78|125) ;; *) bad "the $p list names exit code $n, which the others do not" ;; esac
+		case $n in 69|70|74|75|78|125) ;; *) bad "the $p list names exit code $n, which the others do not" ;; esac
 	done
 done
 
