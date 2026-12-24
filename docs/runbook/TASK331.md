@@ -273,3 +273,54 @@ Each run refused 2 sources and failed on none.
   scale2x's. At 4x the summary line says "4x with vt", and 2430 of its 2432 files differ from scale2x's.
 - Not shown: the model's download with its percentage, since this Mac had the model already, and a `vt` run
   started, cancelled and resumed from the menu.
+
+## A `vt` run from the menu, stopped and gone on with (TASK346)
+
+Run on 2026-12-23 on one Mac (M6, not a virtual machine, macOS 27.3.1) at 6249993e6, a build with
+`CFLAGS="-O2 -Wall -pipe -DYQ2_INPUT_PROBE"`, in a window of 1280x720 with `ref_metal`, on a copy of the stock paks
+with no upscaled texture. The model was on the Mac already. One start of the engine; it ended with status 0.
+
+An `in_probe script` loaded `q2dm1` with `deathmatch 1`, so that the menu does not pause the game, and then sent keys
+alone: the options page, "upscale textures", 4x, "VideoToolbox ML", start. `upscale_textures` was never typed.
+
+| | the page said | the console said at the end |
+|---|---|---|
+| before the first run | `2434 files to make, 4x with vt` | |
+| first run, five samples | 25, 46, 67, 88, 109 of 2434, none skipped | `cancelled after 118 of 2434`, `118 written, 0 skipped, 0 refused, 0 failed` |
+| before the second run | `2316 files to make, 4x with vt` | |
+| second run, three samples | 143, 166, 187 of 2434, 118 skipped | `cancelled after 196 of 2434`, `76 written, 118 skipped, 2 refused, 0 failed` |
+
+- **The game went on drawing.** Each sample is a new `screenshot` of the engine, and the weapon in the view behind the
+  menu stands differently from one to the next. `host_speeds` printed main loop frames of 31 to 100 ms in the samples:
+  one texture or more is made in each.
+- **Escape** ended each run with 118 and then 194 PNG files there and no `*.tmp`. All 194 decode in full (every chunk's
+  CRC, `IEND` last, image data of the right length).
+- **The second run went on**: the 118 files of the first have the same SHA-256 after it.
+- **Not run:** a run to its end, going on after the engine was started again, and the message of the model's download,
+  which needs a Mac without the model.
+- **Found:** after going on, the page's time left starts far too low (`about 25s left` at 143 of 2434, where the first
+  run said 5 minutes at 25 files): FIX527 (#1624).
+
+## The model's download, not seen on a virtual machine either (TASK346)
+
+Run on 2026-12-24 on a virtual machine (macOS 27.3.1) at a089c7532, a build with
+`CFLAGS="-O2 -Wall -pipe -DYQ2_INPUT_PROBE"`, in a window of 1280x720 with `ref_metal` and the stock paks. The message
+"macOS is downloading VideoToolbox's super-resolution model, once" was **not** shown: the model was on this machine
+already. No model file was removed to try again.
+
+- **Since when.** The folder of the asset `com.apple.videoeffect.ISR`, with `isrnet_4x.mlmodelc` in it, was made on
+  2026-11-30 at 20:49:08 and last changed at 20:49:18: the fetch that [FIX261](FIX261.md) describes.
+- **The one press.** Two starts of the engine came before it: one moved to "VideoToolbox ML" at 4x without a press (no
+  line of the system log named the asset), one ran `scale2x` from the menu. In the third, "VideoToolbox ML" was pressed
+  at 10:35:49.2, and at 10:35:49.5 `menu_probe state` gave the confirm page, `screen 'start'`. A `screenshot` of it reads
+  `2434 files to make, 4x with vt`. The console has no line about a download. The system log has the engine's
+  `LOCK_CONTENT` for the asset at 10:35:49.291 and the daemon's answer, `matched on downloaded`.
+- **How it ended.** Start was pressed all the same. No file could be scaled, as FIX261 found on a virtual machine;
+  Escape ended the run with `cancelled after 435 of 2434`, `0 written, 0 skipped, 2 refused, 433 failed`, and the engine
+  ended with status 0.
+- **For the next try**, on a Mac that has never asked for the model:
+  - `/System/Library/AssetsV2/com_apple_MobileAsset_VideoEffect` can be listed first. That asks macOS for nothing.
+  - The press of "VideoToolbox ML" on the upscale page starts the download, not "start" on the page after it. The
+    message is drawn on the upscale page alone, so an Escape there hides it.
+  - The page reads the percentage anew each frame. The console says once that the download begins and never prints a
+    percentage, so only pictures of the page can show it rise.
