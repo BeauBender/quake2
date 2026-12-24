@@ -296,7 +296,7 @@ Key_FreeBindings(void)
  * mapping in its order, gets its default command (PadMap_DefaultFor) as
  * the player's binding where rule consents:
  *
- * PADDEF_FIRST_START, the iOS first start (Key_DefaultPadBinds):
+ * PADDEF_FIRST_START, the iOS first start (Key_PadDefaultsFirstStart):
  *   Touch_WantBind(have_config, the key is bound in effect), so a start
  *   with a config.cfg binds nothing and a bound key is never replaced;
  * PADDEF_AUTOBIND, the autobind (Key_PadDefaultsFill): the player left
@@ -380,4 +380,32 @@ Key_PadDefaultsFill(qboolean physical)
 	Key_PadDefaultsWrite(NULL, 0, PADDEF_AUTOBIND, false);
 
 	Com_Printf("The controller has the default mapping (joy_autobind).\n");
+}
+
+/*
+ * TASK150: the iOS first start. A start with no config.cfg yet binds the
+ * gamepad keys that have no binding (the touch controls and a physical
+ * controller both act through them). A binding that is there, from
+ * the game's configuration files or the user's, is never replaced, and
+ * a start with a config.cfg binds nothing: what was unbound stays so.
+ *
+ * It runs once per start, which *done records: a game directory change
+ * runs the configs again, and the keys are left as they are.
+ */
+void
+Key_PadDefaultsFirstStart(qboolean *done)
+{
+	const int *keys;
+	int nkeys, have_config;
+
+	if (*done)
+	{
+		return;
+	}
+
+	*done = true;
+	have_config = FS_LoadFile("config.cfg", NULL) >= 0;
+
+	nkeys = PadMap_TouchKeys(&keys);
+	Key_PadDefaultsWrite(keys, nkeys, PADDEF_FIRST_START, have_config);
 }
