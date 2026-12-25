@@ -1176,6 +1176,53 @@ TEST(menu_a_touch_in_a_servers_line_is_the_players)
 	Cmd_RemoveCommand("t_tm_tap");
 }
 
+/* FIX526: the key that a wait gets is bound by a line, and one that finds no room in the command buffer binds nothing:
+   the two keys of the action stay then, on each of the four pages. With just the room they go */
+TEST(menu_a_new_key_without_room_leaves_the_old_ones)
+{
+	static const struct { void (*open)(void); int had, key; } pages[] = {
+		{M_Menu_Keys_f, K_F1, 'x'}, {M_Menu_Multiplayer_Keys_f, K_F1, 'x'},
+		{M_Menu_ControllerButtons_f, K_BTN_WEST, K_BTN_EAST}, {M_Menu_ControllerAltButtons_f, K_BTN_WEST_ALT, K_BTN_EAST},
+	};
+
+	for (size_t i = 0; i < ARRLEN(pages); i++)
+	{
+		const char *const command = (i == 0) ? bindnames[0][0] : (i == 1) ? multiplayer_key_bindnames[0][0] :
+			(i == 2) ? controller_bindnames[0][0] : controller_alt_bindnames[0][0];
+		int len = 0;
+
+		/* an empty buffer, one with too little room by a byte, one with just enough */
+		for (int fill = 0; fill < 3; fill++)
+		{
+			const int waits = !fill ? 0 : cmd_text.maxsize - len + (fill == 1);
+
+			Key_SetBinding(pages[i].had, command);
+			Key_SetBinding(pages[i].had + 1, command);
+			M_ForceMenuOff();
+			pages[i].open();
+			M_GetActiveMenu()->cursor = 0;
+			SZ_Clear(&cmd_text);
+			memset(cmd_text.data, ' ', waits);
+			cmd_text.cursize = waits;
+			t_console_reset();
+			M_Keydown(K_ENTER);
+			M_Keydown(pages[i].key);
+			T_EQ_INT(menukeyitem_bind, false);
+			len = fill ? len : cmd_text.cursize;
+			T_CHECK(len > 0);
+			T_EQ_INT(cmd_text.cursize, waits + ((fill == 1) ? 0 : len));
+			T_EQ_INT(strstr(t_console(), "No room") != NULL, fill == 1);
+			T_EQ_STR(keybindings[pages[i].had], (fill == 1) ? command : "");
+			T_EQ_STR(keybindings[pages[i].had + 1], (fill == 1) ? command : "");
+			SZ_Clear(&cmd_text);
+			Key_SetBinding(pages[i].had, "");
+			Key_SetBinding(pages[i].had + 1, "");
+		}
+	}
+
+	M_ForceMenuOff();
+}
+
 /*
  * What a key makes of a server's number is the player's, so nothing of that number may be left in it that the item
  * does not show, or that is no number: the item would save what the player came to mend.

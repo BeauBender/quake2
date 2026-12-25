@@ -173,6 +173,7 @@ strlist_t FS_ListMods(void) { effects++; return (strlist_t){0}; }
 static int unpaused; /* how often the game was let run again */
 cvar_t *Cvar_Set(const char *n, const char *v) { effects++; unpaused += !strcmp(n, "paused") && !strcmp(v, "0"); return &cvar; }
 void Cbuf_AddText(const char *t) { effects++; snprintf(command, sizeof(command), "%s", t); }
+qboolean Cbuf_Fits(size_t n) { (void)n; return true; }	/* a full buffer is tests/unit/test_menu_saved.c's (FIX526) */
 void Cbuf_InsertText(char *t) { effects++; snprintf(command, sizeof(command), "%s", t); }
 void Sys_RemoveDir(const char *n) { snprintf(removed, sizeof(removed), "%s", n); }
 static qboolean fake_named; /* the comment is the name of the slot it is read from */
@@ -5381,6 +5382,254 @@ test_wait_for_an_alternate_button(void)
 	Confirm(0, true, 0);
 }
 
+/* ---- FIX526: a wait for a key or a button that ends without one ---- */
+
+/* a page whose bindings wait for a key, with the third of its actions */
+typedef struct
+{
+	const char *name;
+	void (*open)(void);
+	menuframework_s *menu;
+	const char *command;
+	int had[3];		/* keys of the action */
+	int key, gets;	/* an answer, and the key that is bound for it */
+	int not_taken[8];	/* keys that are none, up to a 0 */
+	const char *asks;	/* the line under the page while it waits */
+} waitpage_t;
+
+#define ALT_OF(k) ((k) + K_JOY_FIRST_BTN_ALT - K_JOY_FIRST_BTN)
+#define SELECTOR K_SHOULDER_LEFT	/* the button that is bound to +joyaltselector */
+
+static const waitpage_t waitpages[] = {
+	{ "keys", M_Menu_Keys_f, &s_keys_menu, "weapprev", { 'w', K_UPARROW, K_MOUSE2 }, K_MOUSE1, K_MOUSE1,
+		{ K_ESCAPE, '`', '^', '~', K_BTN_SOUTH, K_BTN_EAST, ALT_OF(K_BTN_SOUTH) },
+		"press a key or button for this action" },
+	{ "multiplayer keys", M_Menu_Multiplayer_Keys_f, &s_multiplayer_keys_menu, "messagemode2",
+		{ 'w', K_BTN_WEST, ALT_OF(K_BTN_WEST) }, K_MOUSE1, K_MOUSE1, { K_ESCAPE, '`', '^', '~' },
+		"press a key or button for this action" },
+	{ "buttons", M_Menu_ControllerButtons_f, &s_controller_buttons_menu, "+movedown",
+		{ K_BTN_WEST, K_BTN_NORTH, K_DPAD_UP }, K_BTN_EAST, K_BTN_EAST,
+		{ K_ESCAPE, K_ENTER, K_BACKSPACE, K_DEL, K_MOUSE1, 'w', '^' }, "press a button for this action" },
+	{ "alternate buttons", M_Menu_ControllerAltButtons_f, &s_controller_alt_buttons_menu, NULL,
+		{ ALT_OF(K_BTN_WEST), ALT_OF(K_BTN_NORTH), ALT_OF(K_DPAD_UP) }, K_BTN_EAST, ALT_OF(K_BTN_EAST),
+		{ K_ESCAPE, K_ENTER, K_BACKSPACE, K_DEL, K_MOUSE1, 'w', SELECTOR }, "press a button for this action" },
+};
+
+static const char *
+WaitCommand(const waitpage_t *p)
+{
+	return p->command ? p->command : controller_alt_bindnames[2][0];
+}
+
+/* the page is open, it does not wait, and its line says so */
+static qboolean
+AtRest(const waitpage_t *p)
+{
+	return cls.key_dest == key_menu && M_GetActiveMenu() == p->menu && !menukeyitem_bind && p->menu->statusbar &&
+		strncmp(p->menu->statusbar, "press ", 6) && strstr(p->menu->statusbar, " clear");
+}
+
+/* it waits, and its line says so, in the next frame too */
+static qboolean
+Waits(const waitpage_t *p)
+{
+	FrameAfter(16);
+	return M_GetActiveMenu() == p->menu && menukeyitem_bind && !strcmp(p->menu->statusbar, p->asks);
+}
+
+/* the line that the menu queued, as "bind" runs it: a name of no key binds nothing, as '^' does there */
+static void
+RunBind(void)
+{
+	static const int known[] = { 'w', K_UPARROW, K_MOUSE1 };
+	char key[64], cmd[512];
+
+	if (sscanf(command, "bind \"%63[^\"]\" \"%511[^\"]\"", key, cmd) == 2)
+	{
+		for (size_t i = 0; i < ARRLEN(known); i++)
+		{
+			if (!strcmp(key, Key_KeynumToString(known[i])))
+			{
+				Key_SetBinding(known[i], cmd);
+			}
+		}
+
+		for (size_t i = 0; i < ARRLEN(gamepadbtns); i++)
+		{
+			if (!strcmp(key, gamepadbtns[i]))
+			{
+				Key_SetBinding(K_JOY_FIRST_BTN + (int)i, cmd);
+			}
+		}
+	}
+
+	command[0] = '\0';
+}
+
+/* every key's binding, and what config.cfg would get */
+static const char *
+AllBindings(void)
+{
+	static char all[16384];
+	int len = snprintf(all, sizeof(all), "%s", kp_config());
+
+	for (int k = 0; k < K_LAST; k++)
+	{
+		if (keybindings[k] && keybindings[k][0])
+		{
+			len += snprintf(all + len, sizeof(all) - len, "%d %s\n", k, keybindings[k]);
+		}
+	}
+
+	return all;
+}
+
+/* the bindings from before the wait */
+static char bound_before[16384];
+
+/* the page as a player has it, over another one or alone, with n keys on its third action, and the wait begun: that
+   changes no binding */
+static void
+BeginWait(const waitpage_t *p, int n, void (*under)(void))
+{
+	M_ForceMenuOff();
+	menukeyitem_bind = false;	/* as OpenFor has it: a row is its own */
+	Key_FreeBindings();
+	Key_SetBinding(SELECTOR, "+joyaltselector");
+	Key_SetBinding('p', "say hi");
+
+	for (int i = 0; i < n; i++)
+	{
+		Key_SetBinding(p->had[i], WaitCommand(p));
+	}
+
+	snprintf(bound_before, sizeof(bound_before), "%s", AllBindings());
+
+	if (under)
+	{
+		under();
+	}
+
+	p->open();
+	PadRests();
+	CHECK(AtRest(p));
+	p->menu->cursor = 2;
+	command[0] = '\0';
+	M_Keydown(K_ENTER);
+	CHECK(Waits(p) && !command[0] && !strcmp(bound_before, AllBindings()));
+}
+
+/* the action has these keys and no other */
+static qboolean
+HasKeys(const waitpage_t *p, const int *keys, int n)
+{
+	int found = 0, all = 0;
+
+	for (int k = 0; k < K_LAST; k++)
+	{
+		all += keybindings[k] && !strcmp(keybindings[k], WaitCommand(p));
+	}
+
+	for (int i = 0; i < n; i++)
+	{
+		found += keybindings[keys[i]] && !strcmp(keybindings[keys[i]], WaitCommand(p));
+	}
+
+	return all == n && found == n;
+}
+
+/* FIX526: with as many keys as an action can show, and one more, each end of a wait that gives it no new key */
+static void
+test_wait_ends_without_a_key(void)
+{
+	OnGlass(&glasses[0]);
+
+	for (size_t i = 0; i < ARRLEN(waitpages); i++)
+	{
+		const waitpage_t *const p = &waitpages[i];
+
+		for (int n = 0; n <= 3; n++)
+		{
+			for (int end = -4; end < (int)ARRLEN(p->not_taken) && (end < 0 || p->not_taken[end]); end++)
+			{
+				const int before = failed;
+
+				BeginWait(p, n, NULL);
+
+				switch (end)
+				{
+					case -4: CHECK(TapItem(p->menu, 2)); break;
+					case -3: CHECK(TapItem(p->menu, 1)); break;
+					case -2: M_Tap(-1, -1); break;
+					case -1: M_UnseenPress(K_BTN_EAST); break;	/* Back of the touch pad, on a look not shown */
+					default: M_Keydown(p->not_taken[end]); break;
+				}
+
+				RunBind();
+				CHECK(AtRest(p) && p->menu->cursor == 2 && !strcmp(bound_before, AllBindings()) && HasKeys(p, p->had, n));
+
+				if (failed != before)
+				{
+					printf("  %s, %d keys, end %d\n", p->name, n, end < 0 ? end : p->not_taken[end]);
+				}
+			}
+		}
+	}
+
+	M_ForceMenuOff();
+	Key_FreeBindings();
+}
+
+/* a new key takes the place of two and more, and joins one or none; BACKSPACE and DEL clear at once */
+static void
+test_wait_gets_a_key(void)
+{
+	OnGlass(&glasses[0]);
+
+	for (int i = 0; i < (int)ARRLEN(waitpages) * 4 * 4; i++)
+	{
+		const waitpage_t *const p = &waitpages[i / 16];
+		const int n = i / 4 % 4, way = i % 4, before = failed;
+
+		BeginWait(p, n, NULL);
+
+		if (way == 0)
+		{
+			const int both[] = { p->gets, p->had[0] };
+
+			M_Keydown(p->key);
+			RunBind();
+			CHECK(AtRest(p) && HasKeys(p, both, (n == 1) ? 2 : 1));
+		}
+		else if (way == 1)
+		{
+			/* a key that the action has already: of two it is the one that stays */
+			const int again = p->had[0];
+
+			M_Keydown((again >= K_JOY_FIRST_BTN_ALT) ? again - ALT_OF(0) : again);
+			CHECK(strstr(command, va("\"%s\"", Key_KeynumToString(again))));
+			RunBind();
+			CHECK(AtRest(p) && HasKeys(p, &again, 1));
+		}
+		else
+		{
+			M_Keydown(K_ESCAPE);
+			M_Keydown((way == 2) ? K_BACKSPACE : K_DEL);
+			CHECK(AtRest(p) && !command[0] && HasKeys(p, NULL, 0));
+		}
+
+		CHECK(!strcmp(keybindings['p'], "say hi") && !strcmp(keybindings[SELECTOR], "+joyaltselector"));
+
+		if (failed != before)
+		{
+			printf("  %s, %d keys, way %d\n", p->name, n, way);
+		}
+	}
+
+	M_ForceMenuOff();
+	Key_FreeBindings();
+}
+
 /* under the loading picture, or where each frame shows another look: the pad but for Back, and a tap on the current
    item, leave everything as it is */
 static void
@@ -6042,6 +6291,8 @@ test_taps(void)
 	test_pad_does_what_it_is_named();
 	test_pad_and_the_alternate_set();
 	test_wait_for_an_alternate_button();
+	test_wait_ends_without_a_key();
+	test_wait_gets_a_key();
 	test_box_went_by_itself();
 	test_back_on_an_unshown_look();
 	test_page_that_a_server_brings_up();
