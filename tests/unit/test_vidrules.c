@@ -2479,3 +2479,101 @@ TEST(vidrules_gfx_saved_values_round_trip)
 	T_EQ_STR(out, "3");
 	T_CHECK(!VidRules_GfxSavedValue("r_presentation=3", VidRules_GfxNum(), out, sizeof(out)));
 }
+
+/* TASK374: the speed out of the GPU's time for the frames of the measured look, or no result */
+TEST(vidrules_gfx_speed_of_a_measurement)
+{
+	const vidgfx_look_t *l = VidRules_GfxLook(VIDGFX_SPEED_LOOK);
+	const double ms = VidRules_GfxTime(VIDGFX_SPEED_LOOK, 1, VIDGFX_REF_W, VIDGFX_REF_H);
+
+	T_CHECK(l && !strcmp(l->presentation, "1") && !strcmp(l->scale, "0.5") && l->metalfx == 2);
+	/* the table's own time is the table's own speed, at any size */
+	T_CHECK(fabs(VidRules_GfxMeasured(300, 300 * ms, VIDGFX_REF_W, VIDGFX_REF_H) - 1.0) < 1e-9);
+	T_CHECK(fabs(VidRules_GfxMeasured(20, 20 * VidRules_GfxTime(VIDGFX_SPEED_LOOK, 0.25f, 1206, 2622), 1206, 2622) - 0.25) < 1e-9);
+	/* the fewest frames, and the slowest and the fastest that count */
+	T_CHECK(VidRules_GfxMeasured(VIDGFX_SPEED_FRAMES - 1, 19 * ms, VIDGFX_REF_W, VIDGFX_REF_H) == 0.0);
+	T_CHECK(VidRules_GfxMeasured(0, 1, VIDGFX_REF_W, VIDGFX_REF_H) == 0.0);
+	T_CHECK(VidRules_GfxMeasured(100, 100 * ms * 63.9, VIDGFX_REF_W, VIDGFX_REF_H) > 0.0);
+	T_CHECK(VidRules_GfxMeasured(100, 100 * ms * 64.1, VIDGFX_REF_W, VIDGFX_REF_H) == 0.0);
+	T_CHECK(VidRules_GfxMeasured(100, 100 * ms / 63.9, VIDGFX_REF_W, VIDGFX_REF_H) > 0.0);
+	T_CHECK(VidRules_GfxMeasured(100, 100 * ms / 64.1, VIDGFX_REF_W, VIDGFX_REF_H) == 0.0);
+	T_CHECK(VidRules_GfxMeasured(~0ul, 1, 32767, 32767) == 0.0);
+	T_CHECK(VidRules_GfxMeasured(100, 0, 100, 100) == 0.0 && VidRules_GfxMeasured(100, -1, 100, 100) == 0.0);
+	T_CHECK(VidRules_GfxMeasured(100, NAN, 100, 100) == 0.0 && VidRules_GfxMeasured(100, INFINITY, 100, 100) == 0.0);
+	T_CHECK(VidRules_GfxMeasured(100, 100, 0, 100) == 0.0 && VidRules_GfxMeasured(100, 100, 100, -1) == 0.0);
+}
+
+/* TASK374: the measured speed as it is kept: this GPU's alone, and a number that a GPU can have */
+TEST(vidrules_gfx_speed_is_kept_for_its_gpu)
+{
+	static const char *const none[] = { "", " ", "0.5", "0.5 ", " 0.5 9 Apple A19", "0.5  9 Apple A19", "0.5 9 Apple A19 ",
+		"0.5 9 Apple A19 Pro", "0.5 9 Apple A1", "0.5 8 Apple A19", "-0.5 9 Apple A19", "+0.5 9 Apple A19", "nan 9 Apple A19",
+		"inf 9 Apple A19", "0x1 9 Apple A19", "1e0 9 Apple A19", "0 9 Apple A19", "0.0156 9 Apple A19", "64.1 9 Apple A19",
+		"1.2.3 9 Apple A19", ". 9 Apple A19", "99999999999999999999999999 9 Apple A19", "0.50000000000000000 9 Apple A19" };
+	const char *gpu = "9 Apple A19";
+	char text[VIDGFX_SPEED_LEN], small[8], big[300];
+
+	T_CHECK(VidRules_GfxSpeedText(0.4321, gpu, text, sizeof(text)));
+	T_EQ_STR(text, "0.4321 9 Apple A19");
+	T_CHECK(fabs(VidRules_GfxSpeedKept(text, gpu) - 0.4321) < 1e-9);
+	T_CHECK(VidRules_GfxSpeedKept("64 9 Apple A19", gpu) == 64.0 && VidRules_GfxSpeedKept("0.015625 9 Apple A19", gpu) > 0.0);
+	for (int i = 0; i < (int)(sizeof(none) / sizeof(none[0])); i++)
+	{
+		T_CHECK(VidRules_GfxSpeedKept(none[i], gpu) == 0.0);
+	}
+	T_CHECK(VidRules_GfxSpeedKept(NULL, gpu) == 0.0 && VidRules_GfxSpeedKept(text, NULL) == 0.0);
+	T_CHECK(VidRules_GfxSpeedKept("0.5 ", "") == 0.0);
+	T_CHECK(!VidRules_GfxSpeedText(0.5, "", text, sizeof(text)) && !VidRules_GfxSpeedText(0.5, NULL, text, sizeof(text)));
+	T_CHECK(!VidRules_GfxSpeedText(0.5, "9 a\"b", text, sizeof(text)) && !VidRules_GfxSpeedText(0.5, "9 a\nb", text, sizeof(text)));
+	T_CHECK(!VidRules_GfxSpeedText(NAN, gpu, text, sizeof(text)) && !VidRules_GfxSpeedText(0, gpu, text, sizeof(text)));
+	T_CHECK(!VidRules_GfxSpeedText(65, gpu, text, sizeof(text)) && !VidRules_GfxSpeedText(0.5, gpu, small, sizeof(small)));
+	memset(big, 'x', sizeof(big) - 1);
+	big[sizeof(big) - 1] = '\0';
+	T_CHECK(!VidRules_GfxSpeedText(0.5, big, text, sizeof(text)));
+
+	T_EQ_INT(VidRules_GfxGuessed("11 Apple M6"), 0);
+	T_EQ_INT(VidRules_GfxGuessed("11 Apple M6 Pro"), 1);
+	T_EQ_INT(VidRules_GfxGuessed(""), 1);
+}
+
+/* TASK374: which preset has the look of another */
+TEST(vidrules_gfx_presets_that_share_a_look)
+{
+	static const struct { int looks[VIDGFX_COUNT], twin[VIDGFX_COUNT]; } rows[] = {
+		{ { 8, 7, 5 }, { -1, -1, -1 } }, { { 8, 8, 6 }, { 1, 0, -1 } }, { { 8, 4, 4 }, { -1, 2, 1 } },
+		{ { 8, 8, 8 }, { 1, 2, 1 } }, { { 0, 0, 0 }, { 1, 2, 1 } },
+	};
+
+	for (int k = 0; k < (int)(sizeof(rows) / sizeof(rows[0])); k++)
+	{
+		for (int p = 0; p < VIDGFX_COUNT; p++)
+		{
+			T_EQ_INT(VidRules_GfxTwin(p, rows[k].looks), rows[k].twin[p]);
+		}
+	}
+	T_EQ_INT(VidRules_GfxTwin(-1, rows[4].looks), -1);
+	T_EQ_INT(VidRules_GfxTwin(VIDGFX_CUSTOM, rows[4].looks), -1);
+}
+
+/* TASK374: how far a measurement on an M6 may be off before a preset there is another look (docs/runbook/TASK374.md) */
+TEST(vidrules_gfx_speed_error_the_presets_bear)
+{
+	static const struct { int w, h; float low, high; } rows[] = { { 5120, 2880, 0.93f, 1.18f }, { 2560, 1440, 0.94f, 1.12f } };
+
+	for (int k = 0; k < 2; k++)
+	{
+		const int w = rows[k].w, h = rows[k].h;
+		int moved_low = 0, moved_high = 0;
+
+		for (int p = 0; p < VIDGFX_COUNT; p++)
+		{
+			const int look = VidRules_GfxFit(p, 1, w, h, 1, VIDMFX_ALL);
+
+			T_EQ_INT(VidRules_GfxFit(p, rows[k].low, w, h, 1, VIDMFX_ALL), look);
+			T_EQ_INT(VidRules_GfxFit(p, rows[k].high, w, h, 1, VIDMFX_ALL), look);
+			moved_low |= VidRules_GfxFit(p, rows[k].low - 0.02f, w, h, 1, VIDMFX_ALL) != look;
+			moved_high |= VidRules_GfxFit(p, rows[k].high + 0.02f, w, h, 1, VIDMFX_ALL) != look;
+		}
+		T_CHECK(moved_low && moved_high);
+	}
+}
