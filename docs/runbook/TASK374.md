@@ -57,8 +57,8 @@ probably faster than expected here.
 marked so in the table: a third of the M6's speed from Apple family 9 on, and
 4/27 of it below. The step between the two is the one that the renderer's own
 default size already makes (`rm_fx_default_rows`: 1080 lines from family 9 on,
-720 below, so 2.25 times the pixels). The M6 is known by its whole name, not
-by its family, since a phone can have the same family.
+720 below, so 2.25 times the pixels). The M6 is known by its whole name:
+a family is the features a GPU has (`supportsFamily:`), not how fast it is.
 
 ## What the presets give
 
