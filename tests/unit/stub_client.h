@@ -84,6 +84,11 @@ extern stub_sound_t stub_sound;
 /* What CL_Disconnect's CL_WriteConfiguration does: nothing without one. */
 extern qboolean (*stub_write_configuration)(void);
 
+/* True, in a forked child: Com_Error ends the connection with the real CL_Drop,
+   as in the client program (FIX518). Else only the server that runs here ends,
+   as in q2ded. */
+extern qboolean stub_error_ends_connection;
+
 /* Creates the cvar pointers cl_*.c read without checking for NULL. */
 void stub_client_cvars(void);
 

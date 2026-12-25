@@ -1,0 +1,430 @@
+/*
+ * Copyright (C) 2026 Yamagi Quake II contributors
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or (at
+ * your option) any later version.
+ *
+ * =======================================================================
+ *
+ * An error while a connection ends does not end the program (FIX518).
+ *
+ * The real Com_Error, with the real CL_Drop behind it (stub_error_drop), the
+ * real way back to the player's game directory, and the real config files.
+ * Each test runs in a child with a home directory of its own. What the child
+ * prints comes back to the test: the console, or the end of the program.
+ *
+ * =======================================================================
+ */
+
+#include "test.h"
+#include "stub_client.h"
+#include "../../src/client/header/client.h"
+
+extern sizebuf_t cmd_text;             /* src/common/cmdparser.c */
+extern int cmd_wait;                   /* src/common/cmdparser.c */
+extern char datadir[MAX_OSPATH];       /* src/common/filesystem.c */
+extern qboolean no_paks;               /* test_config_kept.c */
+
+void CL_Connect_f(void);               /* src/client/cl_network.c */
+void Key_Init(void);                   /* cl_keyboard.c, in test_cbuf_lines.c */
+qboolean cmds_CL_WriteConfiguration(void); /* cl_main.c, in stub_client_cmds.c */
+
+#define FIRST "t_first: the server is gone"
+#define SECOND "t_second"
+#define FRAMES 60 /* more than any of these tests needs */
+
+/* the lines that the engine runs for a load, and where one can go wrong */
+static const char *const files[] = {
+	"default.cfg", "yq2.cfg", "config.cfg", "autoexec.cfg"
+};
+
+typedef struct
+{
+	int code;           /* of the first error */
+	int file;           /* the file with the error in it, 4: each of them */
+	const char *line;   /* the line that raises it */
+	qboolean full;      /* no room in the buffer for the load */
+	const char *theirs; /* what the server's text made before */
+} ee_case_t;
+
+static int seconds;
+static int plays;
+
+static void
+T_Second_f(void)
+{
+	seconds++;
+	Com_Error(ERR_DROP, SECOND " %d", seconds);
+}
+
+static void
+T_Fatal_f(void)
+{
+	Com_Error(ERR_FATAL, "t_fatal");
+}
+
+static void
+T_Plays_f(void)
+{
+	plays++;
+}
+
+static const char *
+ee_path(const char *game, const char *file)
+{
+	static char path[MAX_OSPATH];
+
+	Com_sprintf(path, sizeof(path), "%s%s/%s", Sys_GetHomeDir(), game, file);
+	return path;
+}
+
+static void
+ee_put(const char *game, const char *file, const char *text)
+{
+	const char *path = ee_path(game, file);
+	FILE *f;
+
+	FS_CreatePath(path);
+	f = fopen(path, "wb");
+	T_REQUIRE(f != NULL);
+	fputs(text, f);
+	fclose(f);
+}
+
+/* Whether the player's config.cfg is what they had */
+static qboolean
+ee_holds(const char *text)
+{
+	char is[4096];
+	FILE *f = fopen(ee_path("t_mine", "config.cfg"), "rb");
+	size_t n;
+
+	T_REQUIRE(f != NULL);
+	n = fread(is, 1, sizeof(is) - 1, f);
+	is[n] = '\0';
+	fclose(f);
+	return !strcmp(is, text);
+}
+
+static qboolean
+ee_error_in(int code)
+{
+	if (YQ2_SETJMP(abortframe) == 0)
+	{
+		Com_Error(code, FIRST);
+	}
+
+	t_rearm_abortframe();
+	return true;
+}
+
+/* What Qcommon_Frame does with the command buffer; true if no error ended it */
+static qboolean
+ee_frame(void)
+{
+	qboolean whole = false;
+
+	if (cmd_wait > 0)
+	{
+		cmd_wait = Sys_Milliseconds() - 17;
+	}
+
+	Cbuf_NewFrame();
+
+	if (YQ2_SETJMP(abortframe) == 0)
+	{
+		Qcommon_ExecDueConfigs();
+		Cbuf_Execute();
+		whole = true;
+	}
+
+	t_rearm_abortframe();
+	return whole;
+}
+
+static void
+ee_frames(void)
+{
+	int n = 0;
+
+	while ((!ee_frame() || cmd_text.cursize) && n < FRAMES)
+	{
+		n++;
+	}
+
+	T_CHECK(n < FRAMES);
+}
+
+/* The player has t_mine, and a server has named t_theirs. */
+static void
+ee_connect(const char *config)
+{
+	static char home[MAX_OSPATH];
+	int i;
+
+	no_paks = true; /* a change of the directory would look for hundreds */
+	t_write_file("ee/.local/share/.keep", "", 0);
+	t_write_file("ee/data/baseq2/.keep", "", 0);
+	Com_sprintf(home, sizeof(home), "%s/ee", t_tmpdir());
+	setenv("HOME", home, 1);
+	unsetenv("XDG_DATA_HOME");
+	is_portable = false;
+	Sys_ForgetHomeDir();
+	FS_ShutdownFilesystem();
+	Com_sprintf(datadir, sizeof(datadir), "%s/data", home);
+	FS_InitFilesystem();
+	stub_client_cvars();
+	Com_SetServerState(0);
+	Key_Init();
+	Cvar_Get("game", "", CVAR_LATCH | CVAR_SERVERINFO);
+	Cmd_AddCommand("t_second", T_Second_f);
+	Cmd_AddCommand("t_fatal", T_Fatal_f);
+	Cmd_AddCommand("t_plays", T_Plays_f);
+	Cmd_AddCommand("disconnect", CL_Disconnect_f);
+
+	for (i = 0; i < 4; i++)
+	{
+		ee_put("t_mine", files[i], "");
+		ee_put("t_theirs", files[i], "");
+		Cvar_Get(va("t_set%d", i), "none", 0);
+	}
+
+	Cvar_Get("t_kept", "0", CVAR_ARCHIVE);
+	ee_put("t_mine", "config.cfg", config);
+	ee_put("t_theirs", "config.cfg", "set t_kept theirs\n");
+	Cbuf_AddText("game t_mine\n");
+	Cbuf_Execute();
+	stub_client_connect();
+	stub_write_configuration = cmds_CL_WriteConfiguration;
+	stub_error_ends_connection = true;
+	T_CHECK(Cvar_SetByServer("game", "t_theirs"));
+	T_EQ_STR(Cvar_VariableString("t_kept"), "theirs");
+}
+
+/* Each file sets a value of its own in front of the line and one behind it. */
+static void
+ee_files(const ee_case_t *c, char *config, size_t size)
+{
+	char text[1024];
+	int i;
+
+	for (i = 0; i < 4; i++)
+	{
+		const qboolean here = (c->file == i || c->file == 4);
+
+		Com_sprintf(text, sizeof(text), "set t_set%d half\n%s\nset t_set%d mine\n%s", i,
+			here ? c->line : "", i, i == 2 ? "seta t_kept mine\n" : "");
+		ee_put("t_mine", files[i], text);
+
+		if (i == 2)
+		{
+			Q_strlcpy(config, text, size);
+		}
+	}
+}
+
+static void
+ee_end_child(void *arg)
+{
+	const ee_case_t *c = arg;
+	char config[1024];
+	int i;
+
+	ee_connect("seta t_kept mine\n");
+	ee_files(c, config, sizeof(config));
+
+	if (c->theirs)
+	{
+		Cbuf_AddServerText(c->theirs);
+		Cbuf_Execute();
+		/* and one that waits as the connection ends */
+		Cbuf_AddServerText("t_plays\n");
+	}
+
+	if (c->full)
+	{
+		/* one short line of the player's behind another, to the last byte
+		   that does not hold the load, and one of them has an error */
+		Cbuf_AddText("t_second\n");
+
+		while (Cbuf_Fits(8))
+		{
+			Cbuf_AddText("echo a\n");
+		}
+	}
+
+	T_CHECK(ee_error_in(c->code));
+	T_EQ_INT(cls.state, ca_disconnected);
+	T_EQ_STR(Cvar_VariableString("game"), "t_mine");
+	T_CHECK(!Cvar_ServerWrote("game"));
+	/* the program may end here or in any later frame */
+	cmds_CL_WriteConfiguration();
+	T_CHECK(ee_holds(config));
+	(void)ee_frame();
+	cmds_CL_WriteConfiguration();
+	T_CHECK(ee_holds(config) || !strcmp(Cvar_VariableString("t_kept"), "mine"));
+	ee_frames();
+
+	for (i = 0; i < 4; i++)
+	{
+		T_EQ_STR(Cvar_VariableString(va("t_set%d", i)), "mine");
+	}
+
+	T_EQ_STR(Cvar_VariableString("t_kept"), "mine");
+	T_EQ_STR(Cvar_VariableString("game"), "t_mine");
+	T_EQ_INT(cls.state, ca_disconnected);
+	T_EQ_INT(plays, 0);
+	/* the settings are the file's again, so it may be written */
+	T_CHECK(cmds_CL_WriteConfiguration());
+	T_CHECK(!ee_holds(config));
+	printf("errors behind the first: %d\n", seconds);
+}
+
+/* Runs a case: the program goes on, the first message comes first, once, and
+   the second is there too. */
+static void
+ee_run(const ee_case_t *c, const char *second)
+{
+	static char out[1 << 17];
+	const int status = t_expect_exit(ee_end_child, (void *)c, out, sizeof(out));
+	const char *first = strstr(out, "ERROR: " FIRST);
+	const char *then = strstr(out, second);
+
+	if (status != 0 || !first || !then || then < first || strstr(first + 1, "ERROR: " FIRST))
+	{
+		const size_t len = strlen(out);
+
+		t_fail(__FILE__, __LINE__, "error %d, \"%s\" in %s%s: exit status %d: %s", c->code, c->line,
+			c->file < 4 ? files[c->file] : "each file", c->full ? ", full buffer" : "", status,
+			out + (len > 300 ? len - 300 : 0));
+	}
+}
+
+/* An error in each file, and in all of them, behind each of the two codes that
+   end a connection. */
+TEST(end_of_connection_with_an_error_in_the_players_files)
+{
+	static const int codes[] = {ERR_DROP, ERR_DISCONNECT};
+	ee_case_t c = {0, 0, "t_second", false, NULL};
+	int i;
+
+	for (i = 0; i < 2; i++)
+	{
+		c.code = codes[i];
+
+		for (c.file = 0; c.file <= 4; c.file++)
+		{
+			ee_run(&c, "ERROR: " SECOND " 1");
+		}
+	}
+}
+
+/* The player's own `disconnect`, and one behind a wait */
+TEST(end_of_connection_with_a_disconnect_in_the_players_files)
+{
+	ee_case_t c = {ERR_DROP, 2, "disconnect", false, NULL};
+
+	ee_run(&c, "ERROR: Disconnected from server");
+	c.line = "wait\ndisconnect\nwait";
+	ee_run(&c, "ERROR: Disconnected from server");
+}
+
+/* The player's files name what the server's text left behind */
+TEST(end_of_connection_with_an_alias_of_the_servers_in_the_players_files)
+{
+	const ee_case_t c = {ERR_DROP, 2, "t_name", false, "alias t_name t_second\n"};
+
+	ee_run(&c, "ERROR: " SECOND " 1");
+}
+
+/* What waits has to run before there is room for the load, and has an error */
+TEST(end_of_connection_with_an_error_and_a_full_buffer)
+{
+	const ee_case_t c = {ERR_DROP, 4, "t_second", true, NULL};
+
+	ee_run(&c, "ERROR: " SECOND " 1");
+}
+
+/* Files that connect and leave again in each load: a server is not why, and
+   every frame ends. */
+static void
+ee_again_child(void *arg)
+{
+	int i;
+
+	ee_connect("");
+	ee_put("t_mine", "config.cfg", "connect 127.0.0.1\nset game t_theirs\ndisconnect\n");
+	Cmd_AddCommand("connect", CL_Connect_f);
+	T_CHECK(ee_error_in(ERR_DROP));
+
+	for (i = 0; i < FRAMES; i++)
+	{
+		(void)ee_frame();
+	}
+
+	T_CHECK(ee_error_in(ERR_DROP));
+	T_EQ_STR(Cvar_VariableString("game"), "t_mine");
+}
+
+TEST(end_of_connection_again_and_again)
+{
+	static char out[1 << 18];
+
+	T_EQ_INT(t_expect_exit(ee_again_child, NULL, out, sizeof(out)), 0);
+}
+
+/* The program ends as before: for a second error at another moment, with the
+   first message, and for an error that ends it on purpose. */
+static void
+ee_reply(int target, char *buffer)
+{
+	Com_Error(ERR_DROP, SECOND);
+}
+
+static void
+ee_other_child(void *arg)
+{
+	static char buffer[1000];
+
+	ee_connect("");
+
+	if (*(const int *)arg == 0)
+	{
+		/* the reply to the command whose error it is */
+		Com_BeginRedirect(1, buffer, sizeof(buffer), ee_reply);
+		(void)ee_error_in(ERR_DROP);
+	}
+	else if (*(const int *)arg == 1)
+	{
+		(void)ee_error_in(ERR_FATAL);
+	}
+	else
+	{
+		ee_put("t_mine", "config.cfg", "t_fatal\n");
+		(void)ee_error_in(ERR_DROP);
+		(void)ee_frame();
+	}
+
+	printf("goes on\n");
+}
+
+TEST(an_error_at_another_moment_ends_the_program)
+{
+	static const char *const says[] = {
+		"recursive error after: " FIRST, "Error: " FIRST, "Error: t_fatal"
+	};
+	static char out[1 << 16];
+	int i;
+
+	for (i = 0; i < 3; i++)
+	{
+		T_EQ_INT(t_expect_exit(ee_other_child, &i, out, sizeof(out)), 1);
+
+		if (!strstr(out, says[i]) || strstr(out, "goes on"))
+		{
+			t_fail(__FILE__, __LINE__, "%s: %s", says[i], out);
+		}
+	}
+}
