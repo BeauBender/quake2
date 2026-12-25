@@ -702,7 +702,7 @@ RM_Why(const char *step, const char *why)
 }
 
 static qboolean
-RI_Start(void)
+RI_Init(void)
 {
 	rmb_caps_t caps, rtcaps;
 	char err[256], families[64], line[256];
@@ -821,11 +821,11 @@ RI_Start(void)
 
 /* The engine takes the last line of a start that fails for the message to the player (VID_LoadRenderer, TASK382) */
 static qboolean
-RI_Init(void)
+RI_Starts(void)
 {
 	rm_why[0] = '\0';
 
-	if (RI_Start())
+	if (RI_Init())
 	{
 		return true;
 	}
@@ -1806,7 +1806,7 @@ GetRefAPI(refimport_t imp)
 	re.api_version = API_VERSION;
 	re.framework_version = RI_GetSDLVersion();
 
-	re.Init = RI_Init;
+	re.Init = RI_Starts;
 	re.Shutdown = RI_Shutdown;
 	re.PrepareForWindow = RI_PrepareForWindow;
 	re.InitContext = RI_InitContext;
