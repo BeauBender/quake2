@@ -3866,7 +3866,7 @@ r_menuscale videomenu.c 1 | the UI scale item compares the scales with each othe
 r_metalfx optimize.c 1 | the settings optimizer's input, through Opt_RowValue and OptSearch_PlayerScaler (optsearch.c), which returns rm_fx_read (FIX254)
 r_metalfx videomenu.c 1 | through VidRules_ScalerIndex, tagged mirror of rm_fx_mode_of, both returning rm_fx_read (FIX247)
 r_metalfx_interp videomenu.c 1 | the on/off item's shown value (!= 0)
-r_metalfx_modes optimize.c 1 | written by the renderer (rm_fxscene.c), read back as the device's scalers
+r_metalfx_modes optimize.c 3 | written by the renderer (rm_fxscene.c), read back as the device's scalers
 r_metalfx_modes videomenu.c 2 | written by the renderer (rm_fxscene.c), read back through VidRules_ModeMask (mirror_exempt)
 r_metalfx_scale optimize.c 1 | the settings optimizer's raw input through Opt_RowValue, the scale preset it starts from
 r_metalfx_scale videomenu.c 2 | VidRules_ScaleIndex (the menu's own presets, mirror_exempt) and MetalFXDecided (rm_pres_fx's copy, held by rm_pres_menu_test.c)
@@ -3878,7 +3878,7 @@ r_rt_ab videomenu.c 4 | the A/B harness's spec string, shown as which side the t
 r_rt_ao videomenu.c 1 | into VidRules_AOOn (FIX270), tagged mirror of rm_rtao_on over RM_Effect's overlays (the A/B side, then the presentation), which reads the result through rm_ao_read
 r_rt_ao_rays videomenu.c 1 | through VidRules_AORaysIndex, tagged mirror of rm_rtao_rays
 r_rt_ao_scale videomenu.c 1 | through VidRules_AOScaleIndex, tagged mirror of rm_rtao_div
-r_rt_available optimize.c 1 | written by the renderer's gate (rm_main.c, "1" or "0"), read back
+r_rt_available optimize.c 2 | written by the renderer's gate (rm_main.c, "1" or "0"), read back
 r_rt_available videomenu.c 14 | written by the renderer's gate (rm_main.c, "1" or "0"), read back to grey the RT items, and by TASK354's GfxAvailable, the presets' stock-lighting fallback without ray tracing
 r_rt_denoiser optimize.c 1 | the settings optimizer's raw input, into VidRules_MetalFXDecidedDn, which reads it with rm_dn_read (FIX474)
 r_rt_denoiser videomenu.c 3 | through VidRules_DenoiserIndex, tagged mirror of rm_dn_of (rm_dn_read), and DenoiserValue's empty-string default

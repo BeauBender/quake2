@@ -150,6 +150,7 @@ static int opt_speed_next;       /* Optimize_SpeedFromMenu: the next optimize sp
 static int opt_speed_shows;      /* the menu asked for it: its page opens again at the end */
 static int opt_speed_over;       /* the demo or its first part ended: the next tick takes what was timed */
 static int opt_speed_restarts;   /* it had to restart the renderer for the look, and does so again on the way back */
+static int opt_speed_asked;      /* the first of them has been asked for */
 static int opt_speed_waits;      /* that second restart has not come yet */
 static int opt_speed_ends;       /* no demo loop was on: its demo ends with it */
 static long long opt_speed_limit;
@@ -400,7 +401,8 @@ Opt_SpeedCvar(int i, const char **value)
 	if (i < VidRules_GfxNum())
 	{
 		/* the files that take a restart (r_md5, r_retexturing) are the player's: they cost nothing that shows */
-		*value = VidRules_GfxRow(i)->restart ? NULL : VidRules_GfxValue(VIDGFX_SPEED_LOOK, i, 0);
+		*value = VidRules_GfxRow(i)->restart ? NULL : VidRules_GfxValue(VIDGFX_SPEED_LOOK, i,
+			VidRules_ModeMask(Cvar_VariableValue("r_metalfx_modes")));
 		return VidRules_GfxRow(i)->cvar;
 	}
 	return VidRules_PresetCvar(i - VidRules_GfxNum(), value);
@@ -656,6 +658,13 @@ Opt_Check(long long us)
 
 	if (opt_state == OPT_STATE_SPEED)
 	{
+		if (opt_speed_restarts && !opt_speed_asked && cl_serverdata_count != opt_played)
+		{
+			/* not before the client has left the old level: the renderer would load that one again, over the
+			   collision model that the play has replaced */
+			opt_speed_asked = 1;
+			Cmd_ExecuteString("vid_restart");
+		}
 		if (opt_speed_restart)
 		{
 			opt_speed_took = us - opt_speed_restart;
@@ -1219,7 +1228,7 @@ Opt_Speed(void)
 	Q_strlcpy(opt_demo, optimize_demo->string, sizeof(opt_demo));
 	opt_run_start = Opt_Now();
 	opt_speed_limit = OPT_SPEED_STOP * 1000000LL;
-	opt_speed_over = opt_speed_waits = opt_show_due = 0;
+	opt_speed_over = opt_speed_waits = opt_speed_asked = opt_show_due = 0;
 	opt_speed_restart = opt_speed_took = 0;
 	memset(opt_speed_n, 0, sizeof(opt_speed_n));
 	memset(opt_speed_ms, 0, sizeof(opt_speed_ms));
@@ -1239,10 +1248,6 @@ Opt_Speed(void)
 	Cvar_Set("metal_gpu_busy", "");
 	opt_pres_last = 0;
 	Opt_SetState(OPT_STATE_SPEED);
-	if (opt_speed_restarts)
-	{
-		Cmd_ExecuteString("vid_restart");   /* now, or the play would hold the line back until its demo runs */
-	}
 	opt_pending = 1;
 	Opt_PlayQueued();
 }
