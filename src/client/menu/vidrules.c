@@ -2417,7 +2417,7 @@ VidRules_GfxSpeedText(double speed, const char *gpu, char *out, size_t len)
 			return 0;
 		}
 	}
-	n = snprintf(out, len, "%.4f %s", speed, gpu);
+	n = snprintf(out, len, "%.6f %s", speed, gpu);   /* six digits: 1/64 is written whole, so all that is sane stays so */
 	return n > 0 && (size_t)n < len;
 }
 

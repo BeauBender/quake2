@@ -736,6 +736,11 @@ Cvar_OwnerOfTwo(int a, int b)
 		TEXT_BOTH : owner;
 }
 
+typedef struct cvar_borrowed_s cvar_borrowed_t;
+static cvar_borrowed_t **Cvar_FindBorrowed(const char *var_name);
+static qboolean cvar_rendering;	/* the renderer writes (Cvar_SetByRenderer) */
+static int cvar_lentwrites;	/* Cvar_LentWrites */
+
 /* the value is the player's from here on */
 static void
 Cvar_ClearServerMark(const char *var_name)
@@ -884,6 +889,11 @@ Cvar_NoteWriter(const cvar_t *var, const char *replaced)
 		return;
 	}
 
+	if (writer == WRITER_SERVER && !cvar_rendering && *Cvar_FindBorrowed(var->name))
+	{
+		cvar_lentwrites++;
+	}
+
 	found = Cvar_FindServerMark(var->name);
 
 	if (writer == WRITER_LINE)
@@ -991,13 +1001,15 @@ Cvar_KeptValue(const char *var_name)
  * owner, and Cvar_WriteVariables, the one place that saves a cvar, writes
  * that one: whatever writes the file, and however the borrower ends.
  */
-typedef struct cvar_borrowed_s
+struct cvar_borrowed_s
 {
 	struct cvar_borrowed_s *next;
 	char *name;
 	char *value;     /* NULL: borrowed for good, never saved */
 	int owner;       /* what Cvar_ServerWrote said of the value, a TEXT_* */
-} cvar_borrowed_t;
+	char *replaced;  /* and the rest of its mark: Cvar_ServerReplaced, */
+	qboolean kept;   /* Cvar_KeptValue */
+};
 
 static cvar_borrowed_t *cvar_borrowed;
 
@@ -1021,7 +1033,15 @@ Cvar_FreeBorrowed(cvar_borrowed_t **b)
 	*b = gone->next;
 	Z_Free(gone->name);
 	Z_Free(gone->value);
+	Z_Free(gone->replaced);
 	Z_Free(gone);
+}
+
+/* how often a server's line has changed a cvar that was borrowed then */
+int
+Cvar_LentWrites(void)
+{
+	return cvar_lentwrites;
 }
 
 void
@@ -1042,6 +1062,8 @@ Cvar_Borrow(const char *var_name, const char *value)
 	{
 		b->value = CopyString(var->string);
 		b->owner = Cvar_ServerWrote(var_name);
+		b->replaced = CopyString(Cvar_ServerReplaced(var_name));
+		b->kept = Cvar_KeptValue(var_name) != NULL;
 		Cvar_SetVar(var, value, true);
 	}
 
@@ -1059,9 +1081,14 @@ Cvar_GiveBack(const char *var_name)
 	{
 		(*b)->value = NULL; /* so that Cvar_WaitsForGiveBack lets it through */
 		Cvar_ForceSet(var_name, value);
-		/* the value the server's replaced is not known any more */
 		Cvar_ClearServerMark(var_name);
-		Cvar_SetServerMark(var_name, (*b)->owner, "");
+
+		if ((*b)->owner != TEXT_PLAYER)
+		{
+			Cvar_AddServerMark(var_name, (*b)->owner, (*b)->replaced);
+			cvar_servermarks->kept = (*b)->kept;
+		}
+
 		Z_Free(value);
 		Cvar_FreeBorrowed(b);
 	}
@@ -1286,7 +1313,11 @@ Cvar_SetByRenderer(const char *var_name, const char *value)
 
 	if (strcmp(var_name, "r_metalfx_modes") && strcmp(var_name, "r_rt_available") && strcmp(var_name, "r_gpu"))
 	{
-		return Cvar_Set(var_name, value);
+		cvar_rendering = true;
+		var = Cvar_Set(var_name, value);
+		cvar_rendering = false;
+
+		return var;
 	}
 
 	line = Cbuf_BeginKey();
@@ -1867,7 +1898,7 @@ Cvar_WriteVariables(const char *path)
 			   engine derived from a server's is the player's still. */
 			if (b ? b->owner : Cvar_ServerWrote(var->name))
 			{
-				value = b ? NULL : Cvar_KeptValue(var->name);
+				value = !b ? Cvar_KeptValue(var->name) : b->kept ? b->replaced : NULL;
 			}
 
 			if (!value) continue;

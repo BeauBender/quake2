@@ -706,6 +706,24 @@ ItemWrite(const menucommon_s *item, const char *cvar, float value)
 	LeaveMark(item, cvar, servers);
 }
 
+static char s_run_line[192];	/* what RunLine keeps for after a restart */
+static qboolean s_restarts;	/* a restart that these pages asked for has not run yet */
+
+/* every page closes and line, the player's, is queued: a play of the optimizer's. Where closing them restarts the
+   renderer, only once that has run (VID_MenuRestarted): the play would end the level under the restart, which loads
+   it again, and borrow the settings that the restart is for */
+static void
+RunLine(const char *line)
+{
+	M_ForceMenuOff();
+	if (s_restarts)
+	{
+		Q_strlcpy(s_run_line, line, sizeof(s_run_line));
+		return;
+	}
+	Cbuf_AddText(line);
+}
+
 /* the one place of these pages that restarts the renderer; it starts at the next frame */
 static void
 LeaveRestart(void)
@@ -724,6 +742,7 @@ LeaveRestart(void)
 	Q_strlcpy(s_leave_renderer, strcmp(vid_renderer->string, s_built_renderer) ? "" : s_built_renderer,
 		sizeof(s_leave_renderer));
 	s_leave_servers = Cvar_ServerWrote("vid_renderer");
+	s_restarts = true;
 	VID_Restart_f();
 }
 
@@ -2084,8 +2103,7 @@ OptRun(void *unused)
 	}
 	Com_sprintf(cmd, sizeof(cmd), "optimize run %s\n", s_opt_name.buffer);
 	Optimize_FromMenu();   /* its end opens the result screen (TASK332) */
-	Cbuf_AddText(cmd);
-	M_ForceMenuOff();
+	RunLine(cmd);
 }
 
 /*
@@ -2786,6 +2804,9 @@ GfxAvailable(void)
 	return Cvar_VariableValue("r_rt_available") != 0;
 }
 
+/* how "measure this device" is stopped: with a tap where there may be no key */
+#define GFX_STOPS ((VID_PLATFORM == VIDPLAT_IOS) ? "a tap stops" : "Esc stops")
+
 /* the speed that was measured on this GPU ("measure this device"), 0 for none */
 static float
 GfxMeasured(void)
@@ -2906,6 +2927,10 @@ GfxNote(int p)
 	for (int i = 0; i < VIDGFX_COUNT; i++)
 	{
 		looks[i] = GfxLookFor(i);
+	}
+	if (GfxChosen() < 0 && p == s_gfx_opened)
+	{
+		looks[p] = s_gfx_look;	/* in force: the look it was picked with, which need not be the one for the size now */
 	}
 	twin = VidRules_GfxTwin(p, looks);
 	if (GfxChosen() >= 0)
@@ -3256,11 +3281,11 @@ GfxMenu_Rules(void)
 		}
 		else if (measured > 0)
 		{
-			snprintf(text, sizeof(text), "%.2f of an M6; again: 15 s, Esc stops", measured);
+			snprintf(text, sizeof(text), "%.2f of an M6; again: 15 s, %s", measured, GFX_STOPS);
 		}
 		else
 		{
-			snprintf(text, sizeof(text), "speed %s; 15 s demo, Esc stops", GfxGuess() ? "guessed" : "of an M6");
+			snprintf(text, sizeof(text), "speed %s; 15 s demo, %s", GfxGuess() ? "guessed" : "of an M6", GFX_STOPS);
 		}
 		RTSetRule(&s_gfx_speed.generic, (vidrule_t){ !why, text });
 	}
@@ -3338,8 +3363,7 @@ GfxFit(void *unused)
 	}
 	Cvar_Set("optimize_rank", "resolution");
 	Optimize_FromMenu();
-	Cbuf_AddText(line);
-	M_ForceMenuOff();
+	RunLine(line);
 }
 
 /* the speed of this device's GPU, by a short demo; the page opens again at its end (M_Menu_GfxSpeed_f) */
@@ -3358,8 +3382,7 @@ GfxMeasure(void *unused)
 	}
 	M_SetArmed(&s_gfx_speed_armed, 0);
 	Optimize_SpeedFromMenu();
-	Cbuf_AddText("optimize speed\n");
-	M_ForceMenuOff();
+	RunLine("optimize speed\n");
 }
 
 static void
@@ -4344,6 +4367,12 @@ VID_MenuRestarted(void)
 	{
 		VID_Restart_f();
 		return;
+	}
+	s_restarts = false;
+	if (s_run_line[0])
+	{
+		Cbuf_AddText(s_run_line);
+		s_run_line[0] = '\0';
 	}
 	if (s_try.state == TRY_START)
 	{

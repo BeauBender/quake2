@@ -1234,3 +1234,27 @@ TEST(cvar_borrow_twice_keeps_the_players_value)
 	Cvar_GiveBack("t_cs40");
 	T_EQ_STR(v->string, "mine");
 }
+
+/* TASK374: the player's value that a server's took the place of is still known once a borrowed cvar is given back */
+TEST(cvar_borrowed_keeps_what_the_server_replaced)
+{
+	for (int line = 0; line < 2; line++)
+	{
+		Cvar_Get("t_cs_back", "80", CVAR_ARCHIVE);
+		Cbuf_AddText("set t_cs_back 81\nset t_cs_back 80\n");
+		Cbuf_Execute();
+		Cbuf_AddServerText("set t_cs_back 30\n");
+		Cbuf_Execute();
+		T_EQ_STR(Cvar_ServerReplaced("t_cs_back"), "80");
+		Cvar_Borrow("t_cs_back", "100");
+		if (line)
+		{
+			Cbuf_AddText("set t_cs_back 60\n");
+			Cbuf_Execute();
+		}
+		Cvar_GiveBack("t_cs_back");
+		T_EQ_STR(Cvar_VariableString("t_cs_back"), line ? "60" : "30");
+		T_CHECK((Cvar_ServerWrote("t_cs_back") == 0) == (line == 1));
+		T_EQ_STR(Cvar_ServerReplaced("t_cs_back"), line ? "" : "80");
+	}
+}
