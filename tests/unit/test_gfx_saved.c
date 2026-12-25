@@ -588,6 +588,7 @@ static menuframework_s gs_main;	/* the page under the video page */
 static menuframework_s gs_other;	/* a page that a line opens over it */
 
 static ref_restart_t restart_state;
+static char vid_why[256];	/* vid.c: why the last renderer did not start */
 static const char *gs_dies;	/* the renderer that ends the engine from inside its own start */
 static const char *gs_screen(qboolean saved);
 
@@ -604,6 +605,7 @@ static qboolean
 VID_LoadRenderer(void)
 {
 	Q_strlcat(gs_loads, va("%s ", vid_renderer->string), sizeof(gs_loads));
+	Com_sprintf(vid_why, sizeof(vid_why), "why %s", vid_renderer->string);
 	vid_loaded_renderer[0] = '\0';
 	if (gs_loads_said)
 	{
@@ -2167,15 +2169,41 @@ TEST(try_the_old_renderer_after_the_last_one)
 	gs_teardown();
 }
 
+/* TASK382: at the engine's start every renderer is tried, Metal first, whichever name the configuration has, and when
+   none starts the message says why, for each */
+static void
+GsNothingStarts(void *name)
+{
+	gs_open("metal");
+	gs_fails = "";
+	vid_loaded_renderer[0] = '\0';
+	Cvar_Set("vid_renderer", name);
+	gs_loads_said = true;
+	gs_restart();
+}
+
+TEST(metal_first_and_why_no_renderer_starts)
+{
+	char out[16384];
+
+	T_CHECK(t_expect_exit(GsNothingStarts, "metal", out, sizeof(out)) > 0);
+	T_CHECK(strstr(out, "\ntried: metal gl3 gl1 soft \n") != NULL);
+	T_CHECK(strstr(out, "No usable renderer found!\nmetal: why metal\ngl3: why gl3\ngl1: why gl1\nsoft: why soft\n") != NULL);
+
+	T_CHECK(t_expect_exit(GsNothingStarts, "vk", out, sizeof(out)) > 0);
+	T_CHECK(strstr(out, "\ntried: vk metal gl3 gl1 soft \n") != NULL);
+	T_CHECK(strstr(out, "No usable renderer found!\nvk: why vk\nmetal: why metal\n") != NULL);
+}
+
 /* the renderer that is to run after a "no" or the end of the time, the old one or the one that the player's line chose
    meanwhile, does not start: the next one runs, and a box says so */
 TEST(try_another_renderer_after_a_no_is_said)
 {
 	static const struct { int mask; const char *line, *fails, *now, *said; } cases[] = {
-		{ 1, NULL, "metal", "gl1 6 0 ", "The renderer is another one now:\ngl1" },
-		{ 2, NULL, "metal", "gl1 6 0 ", "The renderer is another one now:\ngl1" },
-		{ 7, NULL, "metal", "gl1 6 0 ", "The renderer is another one now:\ngl1" },
-		{ 1, "set vid_renderer gl3\n", "gl3", "metal 6 0 ", "The renderer is another one now:\nmetal" },
+		{ 1, NULL, "metal", "gl3 6 0 ", "The renderer is another one now:\ngl3" },
+		{ 2, NULL, "metal", "gl3 6 0 ", "The renderer is another one now:\ngl3" },
+		{ 7, NULL, "metal", "gl3 6 0 ", "The renderer is another one now:\ngl3" },
+		{ 1, "set vid_renderer gl3\n", "gl3", "gl1 6 0 ", "The renderer is another one now:\ngl1" },
 		{ 1, "set vid_renderer gl3\n", NULL, "gl3 6 0 ", "" },
 	};
 

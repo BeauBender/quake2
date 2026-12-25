@@ -264,6 +264,9 @@ int LM_EndBuildingLightmaps(void);
 int LM_UploadSlices(int slices);
 byte *LM_SliceBuffer(int slice);
 
+/* rm_main.c: prints why a step of the start failed, and keeps it for RI_Init's last line */
+void RM_Why(const char *step, const char *why);
+
 /* rm_light.c (gl1_light.c) */
 void R_InitLight(void);
 void R_SetCacheState(msurface_t *surf);

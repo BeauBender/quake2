@@ -792,12 +792,40 @@ VID_ShutdownRenderer(void)
 	ref_active = false;
 }
 
+/* why the last renderer did not start, for the message that none does */
+static char vid_why[256];
+static qboolean vid_starting;	/* a renderer's Init runs */
+
+/* a renderer's print: the last line that it says in its Init is why it did not start, if it does not */
+static void
+VID_RendererSays(int print_level, const char *fmt, va_list argptr)
+{
+	if (vid_starting && print_level == PRINT_ALL)
+	{
+		char line[sizeof(vid_why)];
+		va_list ap;
+
+		va_copy(ap, argptr);
+		vsnprintf(line, sizeof(line), fmt, ap);
+		va_end(ap);
+		line[strcspn(line, "\n")] = '\0';
+
+		if (line[0])
+		{
+			Q_strlcpy(vid_why, line, sizeof(vid_why));
+		}
+	}
+
+	Com_VPrintf(print_level, fmt, argptr);
+}
+
 /*
  * Loads and initializes a renderer.
  */
 static qboolean
 VID_LoadRenderer(void)
 {
+	qboolean started;
 	refimport_t	ri;
 #ifndef STATIC_MODULES
 	GetRefAPI_t	GetRefAPI;
@@ -836,6 +864,7 @@ VID_LoadRenderer(void)
 	if (!VID_HasRenderer(vid_renderer->string))
 	{
         Com_Printf("Library %s cannot be found!\n", reflib_name);
+		Com_sprintf(vid_why, sizeof(vid_why), "%s cannot be found", reflib_name);
 
 		return false;
 	}
@@ -848,6 +877,7 @@ VID_LoadRenderer(void)
 	if (GetRefAPI == NULL)
 	{
 		Com_Printf("Loading %s as renderer lib failed!\n", reflib_name);
+		Com_sprintf(vid_why, sizeof(vid_why), "%s cannot be loaded", reflib_name);
 
 		return false;
 	}
@@ -860,7 +890,7 @@ VID_LoadRenderer(void)
 	ri.Cmd_Argv = Cmd_Argv;
 	ri.Cmd_ExecuteText = Cbuf_ExecuteText;
 	ri.Cmd_RemoveCommand = Cmd_RemoveCommand;
-	ri.Com_VPrintf = Com_VPrintf;
+	ri.Com_VPrintf = VID_RendererSays;
 	ri.Cvar_Get = Cvar_Get;
 	ri.Cvar_Set = Cvar_SetByRenderer;
 	ri.Cvar_SetValue = Cvar_SetValueByRenderer;
@@ -890,6 +920,7 @@ VID_LoadRenderer(void)
 	if (re.api_version != API_VERSION)
 	{
 		Com_Printf("%s has incompatible api_version %d!\n", reflib_name, re.api_version);
+		Com_sprintf(vid_why, sizeof(vid_why), "%s is of another version of the game", reflib_name);
 
 		VID_ShutdownRenderer();
 
@@ -898,6 +929,7 @@ VID_LoadRenderer(void)
 	else if (re.framework_version != GLimp_GetFrameworkVersion())
 	{
 		Com_Printf("%s has incompatible sdl_version %d!\n", reflib_name, re.framework_version);
+		Com_sprintf(vid_why, sizeof(vid_why), "%s is of another version of SDL", reflib_name);
 
 		VID_ShutdownRenderer();
 
@@ -905,7 +937,12 @@ VID_LoadRenderer(void)
 	}
 
 	// Everything seems okay, initialize it.
-	if (!re.Init())
+	Q_strlcpy(vid_why, "it did not say why", sizeof(vid_why));
+	vid_starting = true;
+	started = re.Init();
+	vid_starting = false;
+
+	if (!started)
 	{
 		VID_ShutdownRenderer();
 
@@ -948,11 +985,11 @@ VID_CheckChanges(void)
 		   vid_renderer value falls back to it */
 		STATIC_RENDERER_NAME
 #else
-		"gl3",
 #ifdef __APPLE__
-		/* the native Metal renderer, ahead of gl1 on macOS only (TASK93) */
+		/* the native Metal renderer, the default (TASK382) */
 		"metal",
 #endif
+		"gl3",
 		"gl1",
 		"soft"
 #endif
@@ -981,6 +1018,7 @@ VID_CheckChanges(void)
 	{
 		/* empty at the engine's start */
 		char before[sizeof(vid_loaded_renderer)];
+		char why[1024] = "";	/* a line for each renderer that did not start */
 
 		Q_strlcpy(before, vid_loaded_renderer, sizeof(before));
 
@@ -1008,7 +1046,7 @@ VID_CheckChanges(void)
 
 #ifdef STATIC_MODULES
 			/* one renderer, no fallback: never write vid_renderer */
-			Com_Error(ERR_FATAL, "No usable renderer found!\n");
+			Com_Error(ERR_FATAL, "No usable renderer found!\n%s: %s\n", STATIC_RENDERER_NAME, vid_why);
 			return;
 #endif
 
@@ -1020,6 +1058,8 @@ VID_CheckChanges(void)
 						vid_renderer->string);
 				return;
 			}
+
+			Q_strlcat(why, va("%.32s: %s\n", vid_renderer->string, vid_why), sizeof(why));
 
 			if (strcmp(vid_renderer->string, before) == 0)
 			{
@@ -1039,7 +1079,7 @@ VID_CheckChanges(void)
 
 			if (!next[0])
 			{
-				Com_Error(ERR_FATAL, "No usable renderer found!\n");
+				Com_Error(ERR_FATAL, "No usable renderer found!\n%s", why);
 				return;
 			}
 
@@ -1201,7 +1241,7 @@ VID_Init(void)
 #ifdef STATIC_MODULES
 	vid_renderer = Cvar_Get("vid_renderer", STATIC_RENDERER_NAME, CVAR_ARCHIVE);
 #else
-	vid_renderer = Cvar_Get("vid_renderer", "gl3", CVAR_ARCHIVE);
+	vid_renderer = Cvar_Get("vid_renderer", VID_DEFAULT_RENDERER, CVAR_ARCHIVE);
 #endif
 
 	// Commands

@@ -730,6 +730,11 @@ endif
 
 all: config client server game ref_gl1 ref_gl3 ref_soft
 
+# the default renderer of a Mac (TASK382); METAL_SHADERS=no without the Metal compiler
+ifeq ($(YQ2_OSTYPE), Darwin)
+all: ref_metal
+endif
+
 # ----------
 
 

@@ -687,8 +687,18 @@ RM_RTG_Init(void)
 	RM_RTG_Frame();
 }
 
+/* why the renderer does not start, "" while nothing failed */
+static char rm_why[256];
+
+void
+RM_Why(const char *step, const char *why)
+{
+	Q_strlcpy(rm_why, why, sizeof(rm_why));
+	R_Printf(PRINT_ALL, "%s: %s\n", step, why);
+}
+
 static qboolean
-RI_Init(void)
+RI_Start(void)
 {
 	rmb_caps_t caps, rtcaps;
 	char err[256], families[64], line[256];
@@ -709,7 +719,7 @@ RI_Init(void)
 
 	if (!rmb_open(&caps, err, sizeof(err)))
 	{
-		R_Printf(PRINT_ALL, "ref_metal: %s\n", err);
+		RM_Why("ref_metal", err);
 		return false;
 	}
 
@@ -771,8 +781,9 @@ RI_Init(void)
 		R_Printf(PRINT_ALL, "ref_metal: the device floor (apple%d) is not checked in the simulator\n",
 				RMB_FAMILY_FLOOR);
 #else
-		R_Printf(PRINT_ALL, "ref_metal: the Metal device supports no Apple GPU family from apple%d on; ref_metal needs one\n",
+		snprintf(line, sizeof(line), "the Metal device supports no Apple GPU family from apple%d on; ref_metal needs one",
 				RMB_FAMILY_FLOOR);
+		RM_Why("ref_metal", line);
 		RM_Close();
 		return false;
 #endif
@@ -802,6 +813,21 @@ RI_Init(void)
 
 	ri.Vid_MenuInit();
 	return true;
+}
+
+/* The engine takes the last line of a start that fails for the message to the player (VID_LoadRenderer, TASK382) */
+static qboolean
+RI_Init(void)
+{
+	rm_why[0] = '\0';
+
+	if (RI_Start())
+	{
+		return true;
+	}
+
+	R_Printf(PRINT_ALL, "Metal did not start: %s\n", rm_why[0] ? rm_why : "no window for it could be made");
+	return false;
 }
 
 static void

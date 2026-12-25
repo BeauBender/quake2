@@ -3533,7 +3533,7 @@ VideoMenu_Init(void)
 
 	if (!vid_renderer)
 	{
-		vid_renderer = Cvar_Get("vid_renderer", "gl3", CVAR_ARCHIVE);
+		vid_renderer = Cvar_Get("vid_renderer", VID_DEFAULT_RENDERER, CVAR_ARCHIVE);
 	}
 
 	Q_strlcpy(s_built_renderer, VID_RunningRenderer(), sizeof(s_built_renderer));
@@ -3657,7 +3657,7 @@ VideoMenu_Init(void)
 
 	if (!vid_renderer)
 	{
-		vid_renderer = Cvar_Get("vid_renderer", "gl3", CVAR_ARCHIVE);
+		vid_renderer = Cvar_Get("vid_renderer", VID_DEFAULT_RENDERER, CVAR_ARCHIVE);
 	}
 
 	if (!r_vsync)
