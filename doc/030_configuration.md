@@ -122,14 +122,18 @@ your screen or window:
 So the same preset can be Ray traced in a small window, Enhanced on a large
 screen, and the stock look on a slower GPU, and two presets can be the same
 look. The rate is an estimate, not a promise: only the Apple M6 has been
-measured, and every other GPU starts from a cautious guess. The list of the
+measured, and for every other GPU the speed is a guess, meant to be
+cautious. The list of the
 looks is in [the cvar list](040_cvarlist.md), at `vid_preset_saved`.
 
 A preset keeps the look it had when you chose it. When the window or the
 display has changed since, so that another look would fit, the item's line
 says "pick it again to fit": move the item to another preset and back. A
 video mode that you change in the same "apply" counts from the next time you
-pick the preset.
+pick the preset. A preset picked in an older version may read Custom, or as
+another preset: pick it again. While a server has set the size of the frame
+(the video mode, fullscreen or another cvar that decides it), a preset is
+fitted as for a screen of 5120x2880, not to that size.
 
 Stepping through the presets writes nothing. The one
 shown is written as you leave the page, or as you open "renderer
@@ -181,7 +185,8 @@ applied last is in force, "apply" also takes back a value of it that a
 server wrote over with the same number, so that it is saved; where you
 had set another number before the server did, it does not. "fit to this
 Mac", with a preset in force, runs the settings optimizer (above) on the
-view's size alone: it sets `optimize_rank` to `resolution` for its run
+view's size alone (it is greyed under a preset whose view is drawn at full
+size: there is no other size to time): it sets `optimize_rank` to `resolution` for its run
 (and puts your own rank back once the run has read it, unless a server
 wrote the rank), says first that it ends the game, and on a second
 select, without moving to another item in between, runs `optimize run

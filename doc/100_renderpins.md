@@ -937,17 +937,18 @@ asks for the window, and a fall back to a window of 640x480 prints no second
 one (TASK354). A window as large as the case's size passes both; only
 `game_mode=1` refuses that.
 
-The `preset-5k-*` cases (5, TASK354 and TASK374, `docs/runbook/TASK374.md`)
+The `preset-5k-*` cases (8, TASK354 and TASK374, `docs/runbook/TASK374.md`)
 time the looks that the three graphics presets have on an M6, the stock look
-with nothing on and Enhanced at full size, at 5120x2880 with Game Mode on. One command runs them all and prints a table of the frame rates,
-the frames presented a second, the size drawn and the GPU's clock:
+with nothing on, Enhanced at full size and Ray traced at 2/3, 3/4 and full
+size, at 5120x2880 with Game Mode on. One command runs them all and prints a
+table of the frame rates, the frames presented a second, the size drawn and the GPU's clock:
 
 ```sh
 scripts/bench/presets.sh --take-screen HEAD              # every case
 scripts/bench/presets.sh --take-screen HEAD stock balanced
 ```
 
-It takes the whole screen for about 20 minutes, so it runs nothing without
+It takes the whole screen for about 50 minutes, so it runs nothing without
 `--take-screen`; run it without arguments for its usage. A case that has a
 baseline at the commit is not run again.
 

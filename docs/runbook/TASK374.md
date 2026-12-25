@@ -38,8 +38,10 @@ All of it is in `src/client/menu/vidrules.c`, pure, but for the menu's calls.
 
 Source: the card's comment of 2026-12-24. One Apple M6, 5120x2880, full
 screen, Game Mode on, quiet, without `MTL_GPU_TIME`, `demo1.dm2`, the median
-of three runs, commit eb4b281e5. They are averages over the demo: a heavy
-scene is slower.
+of three runs, commit eb4b281e5, which is 1d13097ba in this history (the same
+change). The Enhanced runs had no committed case, so those rates cannot be
+repeated from that commit; `balanced`, `quality` and `enhanced-1` below are the
+first cases of that presentation. The rates are averages over the demo: a heavy scene is slower.
 
 The two times that are not measured are on the line through the two rates
 beside them (1/2 and 0.67), by the pixels drawn. That is the cautious side:
@@ -54,8 +56,10 @@ scaler's pass, which a smaller output makes shorter, so a small output is
 probably faster than expected here.
 
 **Another GPU.** None but the M6 has been measured. The starts are guesses,
-marked so in the table: a third of the M6's speed from Apple family 9 on, and
-4/27 of it below. The step between the two is the one that the renderer's own
+meant to be cautious and marked so in the table: a third of the M6's speed
+from Apple family 9 on, and 4/27 of it below. The third has no better reason
+than caution: too low a guess costs looks, too high a one costs the rate that
+the preset names, and nothing measured shows that a third is low enough. The step between the two is the one that the renderer's own
 default size already makes (`rm_fx_default_rows`: 1080 lines from family 9 on,
 720 below, so 2.25 times the pixels). The M6 is known by its whole name:
 a family is the features a GPU has (`supportsFamily:`), not how fast it is.
@@ -90,7 +94,9 @@ a family is the features a GPU has (`supportsFamily:`), not how fast it is.
   the M6 too (29.6 ms); a rate that is not measured was not worth a size of
   its own.
 - **No headroom.** A look is taken when its average is within the target.
-  Balanced on the M6 has 65 for 60.
+  Balanced on the M6 at 5120x2880 has 65 for 60. The tightest is Quality on
+  the M6 at 2560x1440, Ray traced at 1/2: 31.0 of the 33.3 ms, expected and
+  not measured, and an average, where the owner's word is "at least 30".
 - **No scaled Stock look.** On the M6 the scaler's pass costs more than the
   whole stock frame (135 fps at 1/2, 2085 at full size).
 - **Upscaled textures, MD5 models and anisotropy 16 are on in all three:**
@@ -117,6 +123,22 @@ values in a new save, and only does not know the preset.
 Two presets can be the same look (every one without ray tracing). The word
 tells them apart; without a save the first that fits is shown.
 
+A preset that was in force under an older build may read Custom, or as another
+preset whose look it happens to hold, until it is picked again: its values are
+another look now.
+
+"fit to this Mac" is greyed under a look at full size: it has no scaler, so
+the optimizer has one size and would end the game to time it.
+
+**A size that a server set.** A server's line can write `r_mode` and restart
+the renderer, and a preset picked in that small frame would be saved as the
+player's, far too heavy for their own size. So while a server wrote one of
+`r_mode`, `r_customwidth`, `r_customheight`, `vid_fullscreen`,
+`vid_highdpiaware`, `vid_displayindex` and `vid_rate`, or had when the renderer
+started, the size counts as not known: the fit takes 5120x2880, and the line
+does not say "pick it again". `vid_rate` is there because it picks between two
+modes of one size in points that may differ in pixels.
+
 **A limit.** A video mode chosen in the same "apply" is not counted: the look
 is for the frame as it is when the preset is written. The line says so
 afterwards.
@@ -127,7 +149,8 @@ afterwards.
 fit over every look, preset, scaler mask, with and without ray tracing, 14
 speeds and 11 sizes, the documented tables, the save's word.
 `tests/unit/test_gfx_saved.c`: `gfxleave_a_preset_stays_when_the_size_changes`
-and `gfxleave_reads_the_save_of_an_older_build`, and the tests of TASK354 to
+`gfxleave_reads_the_save_of_an_older_build` and
+`gfxleave_a_server_does_not_choose_the_size`, and the tests of TASK354 to
 TASK368 with the new looks. `tests/menu/videomenu_test.c`: the page.
 
 `mir_cap` in `tests/check-ref-metal.sh` (the menu's copies of renderer rules)
@@ -139,10 +162,26 @@ renderer's and copy no rule of it, so both are exempt with that reason.
 
 No rate was taken for this change. `scripts/bench/presets.sh --take-screen
 HEAD` times the four looks that matter on the M6 at 5120x2880 and the stock
-look with nothing on: `performance`, `balanced`, `quality`, `enhanced-1` and
-`stock`. Its first run confirms or corrects the two times that are not
+look with nothing on (`performance`, `balanced`, `quality`, `enhanced-1` and
+`stock`), and Ray traced at 2/3, 3/4 and full size (`raytraced-0.67`,
+`raytraced-0.75` and `raytraced-1`). Its first run confirms or corrects the two times that are not
 measured. Nothing times 2560x1440 or another GPU yet, and nobody has looked at
 the frames.
+
+Six of TASK354's nine cases are gone by name, because each timed a value that
+no preset has now:
+
+- `quality-0.67`, `quality-0.75` and `quality-1` are back as `raytraced-*`,
+  with the settings they were measured with (at full size the temporal scaler
+  is on, which the look leaves off): Quality on the M6 is Enhanced at this
+  size, and part 2 needs three drawn heights for the card's first criterion.
+- `performance-spatial` and `performance-a0` (Stock at 1/2, with the spatial
+  scaler and without anisotropy) and `stock-a16` (Stock at full size, only
+  anisotropy 16 on) are dropped: no look is a scaled Stock one, and every
+  preset has the textures, the models and anisotropy 16 on together.
+
+`balanced` kept its name and was Ray traced at 1/2; no case times that look
+now.
 
 ## What part 2 finds ready
 

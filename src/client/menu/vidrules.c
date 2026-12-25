@@ -2056,7 +2056,7 @@ static const vidgfx_row_t gfx_rows[VIDGFX_ROWS] = {
  * at VIDGFX_REF_W x VIDGFX_REF_H on the GPU of speed 1, an Apple M6, and
  * fixed the part of it that does not shrink with the output.
  * Source: the median rates of three runs, demo1.dm2, without MTL_GPU_TIME,
- * commit eb4b281e5 (docs/runbook/TASK374.md): 1000 / fps. fixed is what the
+ * commit 1d13097ba (docs/runbook/TASK374.md): 1000 / fps. fixed is what the
  * line through the rates at 1/2 and at 0.67 leaves at no pixels. The two
  * times marked so are not measured, but on that line.
  *
@@ -2078,9 +2078,9 @@ static const vidgfx_look_t gfx_looks[] = {
 
 /*
  * The speed of a GPU, as a share of the M6's, by r_gpu: its Apple family
- * and its name. Only the M6 is measured. The other two are cautious starts
- * and no measurement: a third of it from family 9 on, and below that as
- * much less as the renderer's own default height has fewer pixels there
+ * and its name. Only the M6 is measured. The other two are guesses, meant to
+ * be cautious: a third of it from family 9 on, and below that as much less
+ * as the renderer's own default height has fewer pixels there
  * (rm_fx_default_rows: 720 lines, not 1080).
  */
 static const struct { const char *name; int family; float speed; } gfx_speeds[] = {
