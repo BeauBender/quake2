@@ -49,7 +49,7 @@ typedef struct asked_s
 
 static asked_t *precache_asked;
 
-/* CL_DownloadOff has said its line on this connection */
+/* CL_Download_f has said its line about a setting on this connection */
 static qboolean download_off_told;
 
 /* the length of precache_model */
