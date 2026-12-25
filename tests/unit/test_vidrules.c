@@ -2514,12 +2514,18 @@ TEST(vidrules_gfx_speed_is_kept_for_its_gpu)
 	char text[VIDGFX_SPEED_LEN], small[8], big[300];
 
 	T_CHECK(VidRules_GfxSpeedText(0.4321, gpu, text, sizeof(text)));
-	T_EQ_STR(text, "0.4321 9 Apple A19");
+	T_EQ_STR(text, "0.432100 9 Apple A19");
 	T_CHECK(fabs(VidRules_GfxSpeedKept(text, gpu) - 0.4321) < 1e-9);
 	T_CHECK(VidRules_GfxSpeedKept("64 9 Apple A19", gpu) == 64.0 && VidRules_GfxSpeedKept("0.015625 9 Apple A19", gpu) > 0.0);
 	for (int i = 0; i < (int)(sizeof(none) / sizeof(none[0])); i++)
 	{
 		T_CHECK(VidRules_GfxSpeedKept(none[i], gpu) == 0.0);
+	}
+	/* each speed that a measurement gives is read back, the smallest and the largest too */
+	for (int i = 0; i <= 1000; i++)
+	{
+		T_CHECK(VidRules_GfxSpeedText(1.0 / 64 + i * 1e-7, gpu, text, sizeof(text)) && VidRules_GfxSpeedKept(text, gpu) > 0.0);
+		T_CHECK(VidRules_GfxSpeedText(64.0 - i * 1e-7, gpu, text, sizeof(text)) && VidRules_GfxSpeedKept(text, gpu) > 0.0);
 	}
 	T_CHECK(VidRules_GfxSpeedKept(NULL, gpu) == 0.0 && VidRules_GfxSpeedKept(text, NULL) == 0.0);
 	T_CHECK(VidRules_GfxSpeedKept("0.5 ", "") == 0.0);
