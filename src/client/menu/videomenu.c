@@ -584,6 +584,7 @@ static struct
 	char want[VIDGFX_ROWS][VIDGFX_VALUELEN];
 } s_gfx_try;
 static unsigned s_gfx_own;	/* a bit for each row whose item the player moved since they moved the preset's list */
+static int s_gfx_moved;	/* they moved that list since the page was built: the preset it opened with can be chosen again */
 
 static int GfxChosen(void);
 static void GfxForPage(void);
@@ -788,6 +789,7 @@ ChoicesBack(const choices_t *c)
 	if (c->gfx >= 0)
 	{
 		s_gfx_list.curvalue = c->gfx;
+		s_gfx_moved = 1;
 		GfxRule();
 	}
 	s_gfx_found = c->found;
@@ -2765,6 +2767,7 @@ OpenRTOptions(void *unused)
 static menuaction_s s_gfx_action;
 static const char *s_gfx_names[VIDGFX_CUSTOM + 2];
 static int s_gfx_opened;   /* what the cvars matched when the page was built */
+static int s_gfx_look;     /* and the look of it that they hold (VidRules_GfxLook), -1 for Custom */
 
 static menuframework_s s_gfx_menu;
 static menuaction_s s_gfx_restore;
@@ -2780,18 +2783,56 @@ GfxAvailable(void)
 	return Cvar_VariableValue("r_rt_available") != 0;
 }
 
-/* the preset the cvars hold now, VIDGFX_CUSTOM for none */
-static int
-GfxInForce(void)
+/* the speed of the GPU, the M6's being 1: by its family and name, as the renderer says (r_gpu). A speed measured on
+   this device goes in here (TASK374's second part), and nowhere else */
+static float
+GfxSpeed(void)
 {
-	const char *vals[32];
-	const int n = VidRules_GfxNum();
+	return VidRules_GfxSpeed(Cvar_VariableString("r_gpu"));
+}
 
-	for (int i = 0; i < n && i < 32; i++)
+/* the look that preset p gives now, at the size of the frame */
+static int
+GfxLookFor(int p)
+{
+	return VidRules_GfxFit(p, GfxSpeed(), viddef.width, viddef.height, GfxAvailable(), MetalModeMask());
+}
+
+/* the preset the cvars hold now, VIDGFX_CUSTOM for none, and its look: the one the player applied last, with the look
+   chosen then, whatever the size is now; else one whose look for this size they hold */
+static int
+GfxInForce(int *look)
+{
+	const char *vals[VIDGFX_ROWS];
+	const int applied = VidRules_GfxApplied(Cvar_VariableString(VIDGFX_SAVED_CVAR), look);
+
+	for (int i = 0; i < VidRules_GfxNum(); i++)
 	{
 		vals[i] = Cvar_VariableString(VidRules_GfxRow(i)->cvar);
 	}
-	return (n <= 32) ? VidRules_GfxMatch(vals, GfxAvailable(), MetalModeMask()) : VIDGFX_CUSTOM;
+	if (*look >= 0 && VidRules_GfxHolds(vals, *look, MetalModeMask()))
+	{
+		return applied;
+	}
+	for (int n = (applied < 0) ? 0 : -1; n < VIDGFX_COUNT; n++)
+	{
+		const int p = (n < 0) ? applied : n;
+
+		*look = GfxLookFor(p);
+		if (VidRules_GfxHolds(vals, *look, MetalModeMask()))
+		{
+			return p;
+		}
+	}
+	*look = -1;
+	return VIDGFX_CUSTOM;
+}
+
+/* the preset in force would be another look now: the size of the frame changed, say */
+static qboolean
+GfxStale(void)
+{
+	return s_gfx_opened < VIDGFX_COUNT && GfxLookFor(s_gfx_opened) != s_gfx_look;
 }
 
 static void
@@ -2803,13 +2844,22 @@ GfxRule(void)
 	RTSetRule(&s_gfx_action.generic, item);
 	if (item.enabled)
 	{
-		static char waits[48];
+		static char text[48];
 		const char *note = VidRules_GfxPreset(s_gfx_list.curvalue, s_built_renderer, GfxAvailable(),
 				MetalModeMask()).text;
 
-		snprintf(waits, sizeof(waits), "%s; on leaving", note);
-		s_gfx_list.generic.statusbar = (GfxChosen() >= 0) ? waits : note;
-		s_gfx_action.generic.statusbar = "restore, fit to this Mac, Quality files";
+		if (GfxChosen() >= 0)
+		{
+			snprintf(text, sizeof(text), "%s; on leaving", note);
+			note = text;
+		}
+		else if (s_gfx_list.curvalue == s_gfx_opened && GfxStale())
+		{
+			snprintf(text, sizeof(text), "aims at %d fps; pick it again to fit", VidRules_GfxTarget(s_gfx_opened));
+			note = text;
+		}
+		s_gfx_list.generic.statusbar = note;
+		s_gfx_action.generic.statusbar = "restore, fit to this Mac, texture files";
 	}
 }
 
@@ -2817,6 +2867,7 @@ static void
 GfxChanged(void *unused)
 {
 	s_gfx_own = 0;   /* the preset is the newer choice */
+	s_gfx_moved = 1;
 	GfxRule();
 }
 
@@ -2824,33 +2875,32 @@ static int
 GfxChosen(void)
 {
 	if ((s_gfx_list.generic.flags & QMF_GRAYED) || s_gfx_list.curvalue < 0 ||
-		s_gfx_list.curvalue >= VIDGFX_COUNT || s_gfx_list.curvalue == s_gfx_opened)
+		s_gfx_list.curvalue >= VIDGFX_COUNT ||
+		(s_gfx_list.curvalue == s_gfx_opened && !(s_gfx_moved && GfxStale())))
 	{
 		return -1;
 	}
 	return s_gfx_list.curvalue;
 }
 
-/* the first word of the save: the preset the player applied last. It is there when nothing was the player's own, so
-   a later preset does not take this one's values for theirs (FIX444) */
-#define GFX_APPLIED "preset="
-
-/* before preset p is written: p, and the player's own values, those once, for the ones already kept stay */
+/* before look look of preset p is written: the first word of the save, the preset the player applied last, and the
+   player's own values, those once, for the ones already kept stay. The word is there when nothing was the player's own,
+   so a later preset does not take this one's values for theirs (FIX444) */
 static void
-GfxSave(int p)
+GfxSave(int p, int look)
 {
-	const char *vals[32];
-	char kept[512], text[GFX_SAVELEN];
+	const char *vals[VIDGFX_ROWS];
+	char kept[512], word[VIDGFX_WORDLEN], text[GFX_SAVELEN];
 	const char *saved = Cvar_VariableString(VIDGFX_SAVED_CVAR);
 	const int n = VidRules_GfxNum();
 
-	if (n > 32)
+	if (!VidRules_GfxWord(p, look, word, sizeof(word)))
 	{
 		return;
 	}
 	if (saved[0])
 	{
-		if (!strncmp(saved, GFX_APPLIED, strlen(GFX_APPLIED)))
+		if (!strncmp(saved, VIDGFX_WORD, strlen(VIDGFX_WORD)))
 		{
 			saved += strcspn(saved, " ");
 			saved += strspn(saved, " ");
@@ -2868,18 +2918,8 @@ GfxSave(int p)
 		}
 		VidRules_GfxSaveText(vals, kept, sizeof(kept));   /* "" when it does not fit */
 	}
-	Com_sprintf(text, sizeof(text), GFX_APPLIED "%d%s%s", p, kept[0] ? " " : "", kept);
+	Com_sprintf(text, sizeof(text), "%s%s%s", word, kept[0] ? " " : "", kept);
 	Cvar_Set(VIDGFX_SAVED_CVAR, text);   /* archived by M_Init, saved with the configuration */
-}
-
-/* the preset the save names; -1 for none: a player can type any text there */
-static int
-GfxApplied(const char *saved)
-{
-	const size_t n = strlen(GFX_APPLIED);
-
-	return (!strncmp(saved, GFX_APPLIED, n) && saved[n] >= '0' && saved[n] < '0' + VIDGFX_COUNT &&
-		(!saved[n + 1] || saved[n + 1] == ' ')) ? saved[n] - '0' : -1;
 }
 
 static qboolean
@@ -2928,12 +2968,15 @@ GfxLeave(void)
 	const int p = GfxChosen();
 	const qboolean first = !s_gfx_try.waits;	/* else one more before the restart: what ran is noted */
 	qboolean restart = false;
+	int look;
 
 	if (p < 0)
 	{
 		return 0;
 	}
+	look = GfxLookFor(p);
 	s_gfx_list.curvalue = s_gfx_opened;	/* written or dropped, it waits no more */
+	s_gfx_moved = 0;
 	if (Cbuf_ExecutingServerText())
 	{
 		return 0;
@@ -2943,11 +2986,11 @@ GfxLeave(void)
 		Q_strlcpy(s_gfx_try.save, Cvar_VariableString(VIDGFX_SAVED_CVAR), sizeof(s_gfx_try.save));
 		s_gfx_try.found = s_gfx_found;
 	}
-	GfxSave(p);
+	GfxSave(p, look);
 	s_gfx_found = p;
 	for (int i = 0; i < VidRules_GfxNum(); i++)
 	{
-		const char *cvar = VidRules_GfxRow(i)->cvar, *v = VidRules_GfxValue(p, i, GfxAvailable(), MetalModeMask());
+		const char *cvar = VidRules_GfxRow(i)->cvar, *v = VidRules_GfxValue(look, i, MetalModeMask());
 
 		if (first)
 		{
@@ -3028,14 +3071,17 @@ static qboolean
 GfxReclaim(void)
 {
 	qboolean restart = false;
+	int look;
 
-	if ((s_gfx_list.generic.flags & QMF_GRAYED) || GfxApplied(Cvar_VariableString(VIDGFX_SAVED_CVAR)) != s_gfx_found)
+	if ((s_gfx_list.generic.flags & QMF_GRAYED) ||
+		VidRules_GfxApplied(Cvar_VariableString(VIDGFX_SAVED_CVAR), &look) != s_gfx_found)
 	{
 		return false;
 	}
+	look = (look < 0) ? GfxLookFor(s_gfx_found) : look;	/* an older build's save has none */
 	for (int i = 0; i < VidRules_GfxNum(); i++)
 	{
-		restart |= GfxWrite(i, VidRules_GfxValue(s_gfx_found, i, GfxAvailable(), MetalModeMask()), true);
+		restart |= GfxWrite(i, VidRules_GfxValue(look, i, MetalModeMask()), true);
 	}
 	return restart;
 }
@@ -3048,7 +3094,8 @@ GfxInit(int y)
 		s_gfx_names[p] = VidRules_GfxName(p);
 	}
 	s_gfx_names[VIDGFX_CUSTOM + 1] = NULL;
-	s_gfx_opened = s_gfx_found = GfxInForce();
+	s_gfx_opened = s_gfx_found = GfxInForce(&s_gfx_look);
+	s_gfx_moved = 0;
 
 	memset(&s_gfx_list, 0, sizeof(s_gfx_list));
 	s_gfx_list.generic.type = MTYPE_SPINCONTROL;
@@ -3072,18 +3119,19 @@ GfxMenu_Rules(void)
 {
 	const int mask = MetalModeMask();
 	const char *saved = Cvar_VariableString(VIDGFX_SAVED_CVAR);
+	int look;
 
 	/* a save of the preset's word alone: not greyed, for the player's values are kept again once it is empty.
 	   A setting with no kept value stays at the preset's, which the next preset then keeps as the player's */
 	RTSetRule(&s_gfx_restore.generic, !saved[0] ? (vidrule_t){ 0, "nothing saved: no preset applied yet" } :
-		(!strncmp(saved, GFX_APPLIED, strlen(GFX_APPLIED)) && !strchr(saved, ' ')) ?
+		(!strncmp(saved, VIDGFX_WORD, strlen(VIDGFX_WORD)) && !strchr(saved, ' ')) ?
 		(vidrule_t){ 1, "none of yours kept: empties the save" } :
 		(vidrule_t){ 1, "brings back your values from before" });
 	if (!(mask & (VIDMFX_SPATIAL | VIDMFX_TEMPORAL)))
 	{
 		RTSetRule(&s_gfx_fit.generic, (vidrule_t){ 0, "no MetalFX scaler on this device" });
 	}
-	else if (GfxInForce() == VIDGFX_CUSTOM)
+	else if (GfxInForce(&look) == VIDGFX_CUSTOM)
 	{
 		RTSetRule(&s_gfx_fit.generic, (vidrule_t){ 0, "choose a preset first" });
 	}
@@ -3092,9 +3140,9 @@ GfxMenu_Rules(void)
 		RTSetRule(&s_gfx_fit.generic, s_gfx_fit_armed ? (vidrule_t){ 1, "ENDS the game: select again to start" } :
 			(vidrule_t){ 1, "times the view sizes; keep or not" });
 	}
-	/* Quality's files; the textures' page alone may fetch VideoToolbox's model (decision 0013) */
+	/* the presets' files; the textures' page alone may fetch VideoToolbox's model (decision 0013) */
 	s_gfx_upscale.generic.statusbar = FS_FileExists("players/male/grunt.png") ?
-		"they are there; makes any missing" : "missing: makes them for Quality";
+		"they are there; makes any missing" : "missing: makes them for the presets";
 	s_gfx_import.generic.statusbar = FS_FileExists("models/monsters/soldier/md5/tris.md5mesh") ?
 		"they are there; imports again" : "missing: type the pak path above";
 }
