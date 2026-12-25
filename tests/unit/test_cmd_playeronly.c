@@ -718,7 +718,7 @@ PO_CHILD(cmd_playeronly_kept_cvar_command_line)
 		"+set", "logfile", "7", "+set", "log_stats", "7",
 		"+set", "rcon_password", "7", "+set", "rcon_address", "7",
 		"+set", "r_metalfx_modes", "7", "+set", "r_rt_available", "7",
-		"+set", "r_gpu", "7" };
+		"+set", "r_gpu", "7", "+set", "vid_gpu_speed", "7" };
 	int i;
 
 	for (i = 0; i < PO_KEPT_N; i++)

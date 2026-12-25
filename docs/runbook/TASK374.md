@@ -1,10 +1,11 @@
 # TASK374: a graphics preset is a target frame rate
 
-Card: #1612, part 1. The owner's rule of 2026-12-24: for a given GPU, Quality
+Card: #1612, parts 1 and 2. The owner's rule of 2026-12-24: for a given GPU, Quality
 aims at the highest fidelity with at least 30 frames a second, Balanced at the
 highest with 60, Performance at the highest with 120. Before it a preset was
-one fixed column of values ([TASK354](TASK354.md)). Part 2, a short
-measurement on the device, is not built.
+one fixed column of values ([TASK354](TASK354.md)). Part 2 is the short
+measurement on the device that takes the place of the guessed speed
+([below](#the-measurement)).
 
 ## What was built
 
@@ -110,6 +111,113 @@ a family is the features a GPU has (`supportsFamily:`), not how fast it is.
   faster (461 fps against 135). Before this Balanced and Quality were Stock
   there.
 
+## The measurement
+
+`optimize speed`, behind "measure this device" of "preset actions...". Its
+result is `vid_gpu_speed`, `<speed> <r_gpu>`, which `GfxSpeed` takes before
+the guess when the name is this GPU's.
+
+**A thin mode of the optimizer**, not a second machine: it uses the
+optimizer's play of the demo, its count of the frames that are the demo's, its
+tick in every connection state and its return to the menu. It does not use
+the search, the probe or the trials, which play the whole demo and so keep no
+bound of 15 seconds.
+
+**The look** is Enhanced at 1/2 (`VIDGFX_SPEED_LOOK`): work per pixel, all
+four traced effects of that presentation and the temporal scaler. One leg, not
+two. Enhanced decides Balanced at 5120x2880, and it is Stock with four
+switches on, so for a player under Stock or Enhanced the renderer does not
+restart. Ray traced would need a restart there and back out of the same 15
+seconds. The look does not depend on the player's settings: every tuning cvar
+is at its default, `viewsize` 100 and `r_vsync` 0. All are borrowed
+(`Cvar_Borrow`), so `config.cfg` holds the player's at every moment. The
+upscaled textures and the MD5 models stay as the player has them: they take a
+restart and cost nothing that shows.
+
+**The time is the GPU's.** `metal_gpu_busy` is the time in which one of the
+renderer's command buffers was on the GPU, by Metal's `GPUStartTime` and
+`GPUEndTime`, over the frames completed. Why it is not a rate that something
+else holds down:
+
+- it is no rate: a frame that waits for the display, `vid_maxfps`, a hidden
+  window or the CPU leaves the GPU idle, and idle time is not in it
+  (`rm_busy_add`; `test_gpu_busy` in `tests/metal/rm_host_test.c`);
+- buffers of two frames overlap on the GPU, so it is the union of their
+  times, not the sum;
+- the copy to the drawable can wait for the display on the GPU
+  ([FIX51](FIX51.md)), so while it measures, the frame's drawing is committed
+  apart from it, as under `MTL_GPU_TIME`, and the copy is left out. Unlike
+  under `MTL_GPU_TIME` no frame waits for the one before.
+
+What it does not take out: a GPU that has little to do lowers its clock, and
+a frame then takes longer. On a Mac the measurement runs without display sync,
+so three frames are always waiting for the GPU. iOS always syncs: a device
+that draws the look faster than its display shows it may read too slow, which
+is the cautious side. Nor is the copy's own cost in it (it is in the M6's
+table). The table's times are 1000 / rate, so they equal the GPU's only where
+the GPU is what holds the rate. For Ray traced at 1/2 the two are 104.2 and
+106.0 ms (TASK354's run 1); for Enhanced nobody has compared them.
+
+**The bound.** The clock starts at the command. After 13 seconds the next
+tick ends it, whatever was drawn; the tick runs on every client frame, in
+every connection state. Where the renderer had to restart, the time of that
+restart is taken off the 13 seconds, for there is one more on the way back,
+and over a demo loop the time of the level's load too. The 2 seconds left are
+for the step that is on when the time is up: one frame, a restart and the load
+of a level each run to their end, and nothing can cut them. So a load of more
+than 15 seconds is not bounded, nor one of more than 2 seconds that begins at
+the end of the 13. `optimize_speed_is_bounded_by_the_clock` runs it with a
+fake clock over frames from 0.1 ms to 2 s and restarts and loads of up to 12
+seconds. No load has been timed on a phone.
+
+The first 60 frames (3 seconds at most) are left out, then up to 300 count;
+under 20, or a speed outside 1/64 to 64, is no result.
+
+**How wrong one number is.** The M6's own rates through it:
+
+- Fed Enhanced at 1/2 (15.4 ms) it gives 1.0, and the presets above: by
+  construction, for the time that it is held against is the same figure.
+- The presets on the M6 stay the same while the speed reads 0.93 to 1.18 at
+  5120x2880, and 0.94 to 1.12 at 2560x1440
+  (`vidrules_gfx_speed_error_the_presets_bear`). **So 7 percent too slow is
+  enough** to turn Balanced from Enhanced at 1/2 to Stock on the M6 at
+  5120x2880, where it has 65 frames for 60. At 1.18 and above Quality is
+  Enhanced at full size there; at 1.12 and above Performance at 2560x1440 is
+  Enhanced at 1/2; under 0.94 there Quality leaves Ray traced for Enhanced at
+  full size and Balanced goes to 3/4.
+- The rates at 0.34, which are no look, check the line through the others:
+  it gives 11.1 ms for Enhanced where 9.2 were measured (109 fps), 21 percent
+  too much, and 51.8 for Ray traced where 50 were, 4 percent. So a small view
+  is faster than the line says, and the speed measured at a small output
+  reads too high by as much. For the look measured, at that output, the two
+  errors cancel: the fit then holds what was timed. For another output size,
+  and for a look far from it, they do not, which is why the document says to
+  measure at the size one plays at.
+- The demo's first 360 frames are timed, not all 688 that the table's rates
+  are over. For Ray traced at 1/2 the first hundred took 91 ms against 106
+  for the run (TASK354), 14 percent less; for Enhanced it is not known. This
+  alone may be more than the 7 percent. A run of `optimize speed` on the M6
+  says what it reads there; if it is not 1.0, the constant to correct is the
+  time that `VidRules_GfxMeasured` divides by.
+- Ray traced against Enhanced on another GPU: a GPU without ray tracing in
+  hardware (before family 9) loses more on Ray traced, so its speed from
+  Enhanced is too high for that. It matters only where Ray traced at 1/2 is
+  within 33 ms at all: at a speed of 0.94 and more at 2560x1440, and in small
+  windows at less.
+
+**After it** the settings are the player's again (the renderer restarts again
+where it had), the demo loop goes on from where the demo is, or the game that
+it ended is gone, as the page had said, and the page opens again on the item.
+Nothing else is written: the presets say "pick it again to fit". The Escape
+key, a controller's menu button, the touch menu button and a tap all reach
+`M_Menu_Main_f`, which stops the measurement in place of opening the menu.
+
+**Warm devices.** The item can be run at any time and says so. The menu does
+not offer it by itself after play below the target: nothing watches the frame
+rate in play today, and a low rate there has other causes (a cap, low power
+mode, a server), so it would need a clock over minutes of play, a rule for
+those causes and a place to say it. That is not a few lines.
+
 ## The menu
 
 The first word of `vid_preset_saved` has the look that was chosen
@@ -148,6 +256,18 @@ between two modes of one size in points that may differ in pixels.
 is for the frame as it is when the preset is written. The line says so
 afterwards.
 
+**After the game was quit** nothing says any more that a server had a hand in
+the size: its `r_mode` is not saved and the player's own from before it is
+gone from `config.cfg` too ([FIX158](FIX158.md)), so the next start has the
+engine's default mode, with no mark. A preset picked then is fitted to that
+frame, which may not be the size that the player had.
+
+**What the lines say.** "30 fps, as Balanced; speed guessed": two presets are
+the same look here, and what the fit rests on. The M6's table counts as
+measured. While a preset is chosen and not written yet, a device without ray
+tracing or the temporal scaler says that in place of the other preset's name:
+the 40 characters do not hold both.
+
 ## Checks
 
 `tests/unit/test_vidrules.c` (`vidrules_gfx_*`): the order of the list, the
@@ -158,9 +278,15 @@ speeds and 11 sizes, the documented tables, the save's word.
 `gfxleave_a_server_does_not_choose_the_size`, the three `gfxleave_a_servers_*`,
 and the tests of TASK354 to TASK368 with the new looks.
 `tests/menu/videomenu_test.c`: the page.
+Part 2: `vidrules_gfx_speed_*` and `vidrules_gfx_presets_that_share_a_look`;
+`optimize_speed_*` in `tests/unit/test_optimize.c` (the look, the restore over
+22 cvars, the bound, every way to stop it, the refusals); the item in
+`tests/menu/videomenu_test.c` (`test_graphics_speed`); the menu key in
+`tests/menu/menukey_test.c`; the union of the GPU's times in
+`tests/metal/rm_host_test.c`.
 
 `mir_cap` in `tests/check-ref-metal.sh` (the menu's copies of renderer rules)
-goes from 27 to 29: `VidRules_GfxTime` and `VidRules_GfxFit` take a float, the
+went from 27 to 29: `VidRules_GfxTime` and `VidRules_GfxFit` take a float, the
 speed of the GPU from the menu's own table. They read no cvar of the
 renderer's and copy no rule of it, so both are exempt with that reason.
 
@@ -169,7 +295,7 @@ renderer's and copy no rule of it, so both are exempt with that reason.
 No rate was taken for this change. `scripts/bench/presets.sh --take-screen
 HEAD` times the four looks that matter on the M6 at 5120x2880 and the stock
 look with nothing on (`performance`, `balanced`, `quality`, `enhanced-1` and
-`stock`), and Ray traced at 2/3, 3/4 and full size (`raytraced-0.67`,
+`stock`), and Ray traced at 1/2, 2/3, 3/4 and full size (`raytraced-0.5`, `raytraced-0.67`,
 `raytraced-0.75` and `raytraced-1`). Its first run confirms or corrects the two
 times that are not measured. Nothing times 2560x1440 or another GPU yet, and nobody has looked at
 the frames.
@@ -186,13 +312,8 @@ no preset has now:
   anisotropy 16 on) are dropped: no look is a scaled Stock one, and every
   preset has the textures, the models and anisotropy 16 on together.
 
-`balanced` kept its name and was Ray traced at 1/2; no case times that look
-now.
+`balanced` kept its name and was Ray traced at 1/2; `raytraced-0.5` times that
+look now.
 
-## What part 2 finds ready
-
-`GfxSpeed` in `videomenu.c` is the one place that says how fast the GPU is. A
-speed that was measured goes in there (the expected time of a look over the
-time it took, `VidRules_GfxTime` at speed 1), and the fit, the item's line and
-the save follow. It has to be kept in a cvar of its own, which a server may
-not write.
+`optimize speed` itself has run on no device with ray tracing: not on the M6,
+an iPhone or an iPad. The development machine is a virtual one without it.
