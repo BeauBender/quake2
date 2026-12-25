@@ -789,4 +789,31 @@ int VidRules_GfxApplied(const char *saved, int *look);
 int VidRules_GfxSaveText(const char *const *values, char *out, size_t len);
 int VidRules_GfxSavedValue(const char *saved, int i, char *out, size_t len);
 
+/*
+ * The speed measured on this device (TASK374, optimize.c's "optimize
+ * speed"): how long the GPU was busy for a frame of one look, against the
+ * time that the table expects of it at that size.
+ *
+ * VidRules_GfxMeasured: the speed out of frames drawn in busy_ms of the GPU's
+ * time at w x h, 0 for no result: under VIDGFX_SPEED_FRAMES of them, or a
+ * speed outside 1/VIDGFX_SPEED_MOST to VIDGFX_SPEED_MOST.
+ * VidRules_GfxSpeedText and VidRules_GfxSpeedKept: the text of
+ * VIDGFX_SPEED_CVAR, "<speed> <r_gpu>", written (0 where it cannot be kept)
+ * and read: 0 for a text that is broken, absurd or another GPU's.
+ * VidRules_GfxGuessed: 1 when VidRules_GfxSpeed has no measured time for gpu.
+ * VidRules_GfxTwin: another preset that has preset p's look, -1 for none;
+ * looks holds the look of each.
+ */
+#define VIDGFX_SPEED_CVAR "vid_gpu_speed"
+#define VIDGFX_SPEED_LOOK 7     /* Enhanced at 1/2: per pixel work, all four traced effects and the scaler */
+#define VIDGFX_SPEED_FRAMES 20
+#define VIDGFX_SPEED_MOST 64
+#define VIDGFX_SPEED_LEN 128
+
+double VidRules_GfxMeasured(unsigned long frames, double busy_ms, int w, int h);
+int VidRules_GfxSpeedText(double speed, const char *gpu, char *out, size_t len);
+double VidRules_GfxSpeedKept(const char *text, const char *gpu);
+int VidRules_GfxGuessed(const char *gpu);
+int VidRules_GfxTwin(int p, const int looks[VIDGFX_COUNT]);
+
 #endif
