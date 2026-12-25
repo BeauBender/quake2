@@ -469,6 +469,11 @@ void Qcommon_ExecConfigs(qboolean gameStartUp)
 #endif
 }
 
+void
+Qcommon_ExecDueConfigs(void)
+{
+}
+
 static qboolean checkForHelp(int argc, char **argv)
 {
 	const char* helpArgs[] = { "--help", "-h", "-help", "-?", "/?" };

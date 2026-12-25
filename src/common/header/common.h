@@ -1187,6 +1187,7 @@ extern int time_after_ref;
 
 void Qcommon_Init(int argc, char **argv);
 void Qcommon_ExecConfigs(qboolean addEarlyCmds);
+void Qcommon_ExecDueConfigs(void);
 void Qcommon_ConfigNotLoaded(void);
 qboolean Qcommon_ConfigAsked(const char *text);
 void Qcommon_ConfigLoaded(void);
