@@ -70,6 +70,7 @@ static void M_Menu_AddressBook_f(void);
 static void M_Menu_StartServer_f(void);
 static void M_Menu_DMOptions_f(void);
 void M_Menu_Video_f(void);
+void M_Menu_GfxSpeed_f(void);         /* videomenu.c: the presets' page after "optimize speed" (TASK374) */
 void M_Menu_OptimizeResult_f(void);   /* videomenu.c: the optimizer's result screen (TASK332) */
 static void M_Menu_Options_f(void);
 static void M_Menu_Keys_f(void);
@@ -847,6 +848,12 @@ M_Main_Draw(menuframework_s *m)
 void
 M_Menu_Main_f(void)
 {
+	/* the menu key, or a tap, during "optimize speed" (TASK374) stops it; its page opens again on the next frame */
+	if (Optimize_StopSpeed())
+	{
+		return;
+	}
+
 	InitMainMenu();
 	s_main.draw = M_Main_Draw;
 	s_main.key  = Default_MenuKey;
@@ -8108,6 +8115,7 @@ M_Init(void)
 	Cmd_AddCommand("playermodels", ListModels_f);
 	RTPreset_Init();   /* rt_preset and rt_ab (TASK195) */
 	Optimize_Init();   /* the settings optimizer's command and cvars (TASK203) */
+	Optimize_SetSpeedShow(M_Menu_GfxSpeed_f);   /* and that of "optimize speed" the presets' page (TASK374) */
 	Optimize_SetShow(M_Menu_OptimizeResult_f);   /* the end of the menu's run opens its result screen (TASK332) */
 
 	Cmd_AddCommand("menu_main", M_Menu_Main_f);
@@ -8150,6 +8158,7 @@ M_Init(void)
 	 * here, at the client's start, so the value config.cfg set is written
 	 * again at quit whether or not the video menu is opened */
 	Cvar_Get("vid_preset_saved", "", CVAR_ARCHIVE);   /* VIDGFX_SAVED_CVAR */
+	Cvar_Get("vid_gpu_speed", "", CVAR_ARCHIVE);      /* VIDGFX_SPEED_CVAR (TASK374), for the same reason */
 
 	// cache the cursor frames
 	for (int i = 0; i < NUM_CURSOR_FRAMES; i++)

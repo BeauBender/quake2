@@ -31,6 +31,13 @@
  * the benchmark closes every menu. Optimize_Choose is the screen's keep,
  * flip and go back; only keep writes a setting.
  *
+ * "optimize speed" (TASK374) is a thin mode of it: one short play of the
+ * same demo in one known look (VIDGFX_SPEED_LOOK), at most OPT_SPEED_MOST
+ * seconds, whose result is the speed of the GPU in VIDGFX_SPEED_CVAR and
+ * nothing else. It takes the renderer's own reading of the GPU's time
+ * (metal_gpu_busy), no frame rate, and the cvars it sets are borrowed
+ * (Cvar_Borrow), so config.cfg keeps the player's while it runs.
+ *
  * The command is the player's alone (Cmd_AddPlayerCommand, FIX436): a line
  * with a server's bytes in it, the demo's own text included, is refused.
  *
@@ -74,8 +81,17 @@ enum
 {
 	OPT_STATE_NONE,
 	OPT_STATE_TRIAL,
-	OPT_STATE_PROBE
+	OPT_STATE_PROBE,
+	OPT_STATE_SPEED
 };
+
+/* optimize speed: the seconds it may take, those after which it stops, which leaves the rest to one frame or a load
+   that is on then and to the way back; and the frames or seconds left out at the start, and the frames timed */
+#define OPT_SPEED_MOST 15
+#define OPT_SPEED_STOP 13
+#define OPT_SPEED_WARM_FRAMES 60
+#define OPT_SPEED_WARM 3
+#define OPT_SPEED_FRAMES 300
 
 static cvar_t *optimize_rank, *optimize_target, *optimize_stat, *optimize_rounds, *optimize_seconds,
 	*optimize_warmup, *optimize_demo;
@@ -127,6 +143,23 @@ static int opt_kept;
 static int opt_rows;
 static char opt_rowa[RTPRESET_MAXROWS][RTPRESET_MAXVALUE];   /* the preset rows before the run (A) */
 static char opt_rowb[RTPRESET_MAXROWS][RTPRESET_MAXVALUE];   /* and in the result */
+
+/* optimize speed */
+static void (*opt_speed_show)(void);
+static int opt_speed_next;       /* Optimize_SpeedFromMenu: the next optimize speed is the menu's */
+static int opt_speed_shows;      /* the menu asked for it: its page opens again at the end */
+static int opt_speed_over;       /* the demo or its first part ended: the next tick takes what was timed */
+static int opt_speed_restarts;   /* it had to restart the renderer for the look, and does so again on the way back */
+static int opt_speed_waits;      /* that second restart has not come yet */
+static int opt_speed_ends;       /* no demo loop was on: its demo ends with it */
+static long long opt_speed_limit;
+static long long opt_speed_restart;  /* when the first restart began, 0 once its time is known */
+static long long opt_speed_took;     /* that time, which the one on the way back takes again */
+static long long opt_speed_first;    /* the time of the first frame counted */
+static unsigned long opt_speed_n[2]; /* the renderer's frames and the GPU's ms, at the end of the warm-up and now */
+static double opt_speed_ms[2];
+static rtpreset_state_t opt_speed_side;
+static char opt_speed_why[OPTSPEED_WHYLEN];   /* why the last one gave no speed, "" when it did or none ran */
 
 static void
 Opt_SetState(int state)
@@ -349,12 +382,160 @@ Opt_SaveResult(void)
 	return 1;
 }
 
+/* the look that the speed is measured in, whatever the player's settings are: every tuning setting at its default, and over
+   that the four effects of Enhanced (which reads them as 1), the look's own row of the presets, and a view of the
+   whole window shown without waiting for the display. NULL past the last; r_presentation is Opt_SpeedLook's */
+static const char *
+Opt_SpeedCvar(int i, const char **value)
+{
+	static const char *const own[][2] = { { "r_rt_shadows", "1" }, { "r_rt_sun", "1" }, { "r_rt_ao", "1" },
+		{ "r_rt_water", "1" }, { "r_vsync", "0" }, { "viewsize", "100" } };
+
+	if (i < ARRLEN(own))
+	{
+		*value = own[i][1];
+		return own[i][0];
+	}
+	i -= ARRLEN(own);
+	if (i < VidRules_GfxNum())
+	{
+		/* the files that take a restart (r_md5, r_retexturing) are the player's: they cost nothing that shows */
+		*value = VidRules_GfxRow(i)->restart ? NULL : VidRules_GfxValue(VIDGFX_SPEED_LOOK, i, 0);
+		return VidRules_GfxRow(i)->cvar;
+	}
+	return VidRules_PresetCvar(i - VidRules_GfxNum(), value);
+}
+
+/* the look on (1), or the player's settings back (0). A borrowed cvar is not borrowed twice, so the first value stands */
+static void
+Opt_SpeedLook(int on)
+{
+	const char *cvar, *value;
+
+	for (int i = 0; (cvar = Opt_SpeedCvar(i, &value)); i++)
+	{
+		if (!on)
+		{
+			Cvar_GiveBack(cvar);
+		}
+		else if (value && strcmp(cvar, "r_presentation"))
+		{
+			Cvar_Borrow(cvar, value);
+		}
+	}
+	if (on)
+	{
+		/* Stock with the four effects on draws what Enhanced does, so neither needs a restart; the others do */
+		const cvar_t *pres = Cvar_FindVar("r_presentation");
+
+		opt_speed_restarts = pres && (pres->modified || (pres->value != 0 && pres->value != 1));
+		if (opt_speed_restarts)
+		{
+			Cvar_Borrow("r_presentation", "1");
+		}
+	}
+	else
+	{
+		Cvar_GiveBack("r_presentation");
+	}
+}
+
+/* the measurement is over: the player's settings back, and a speed out of what was timed; with why, none */
+static void
+Opt_SpeedEnd(const char *why)
+{
+	const double ms = opt_speed_ms[1] - opt_speed_ms[0];
+	const unsigned long n = opt_speed_n[1] - opt_speed_n[0];
+	char text[VIDGFX_SPEED_LEN];
+
+	/* the reason may be va()'s buffer, which the calls below reuse */
+	Q_strlcpy(opt_speed_why, why ? why : "", sizeof(opt_speed_why));
+	Opt_SpeedLook(0);
+	RTPreset_SetState(&opt_speed_side);
+	Cvar_GiveBack("timedemo");
+	opt_pending = 0;
+	Opt_SetState(OPT_STATE_NONE);
+	if (!why)
+	{
+		if (VidRules_GfxSpeedText(VidRules_GfxMeasured(n, ms, viddef.width, viddef.height), Cvar_VariableString("r_gpu"),
+			text, sizeof(text)))
+		{
+			Cvar_Set(VIDGFX_SPEED_CVAR, text);
+			Com_Printf("optimize speed: %lu frames at %.2f ms of the GPU's time, %dx%d: %.2f times an Apple M6\n", n,
+				ms / n, viddef.width, viddef.height, Cvar_VariableValue(VIDGFX_SPEED_CVAR));
+		}
+		else
+		{
+			Q_strlcpy(opt_speed_why, "too few frames in the time", sizeof(opt_speed_why));
+		}
+	}
+	if (opt_speed_why[0])
+	{
+		Com_Printf("optimize speed: no result, nothing changed: %s\n", opt_speed_why);
+	}
+	/* on the next frame, outside whatever called this. The restart first: an error ends the line of the other */
+	if (opt_speed_restarts)
+	{
+		opt_speed_waits = 1;
+		Cbuf_AddPlayerText("vid_restart\n");
+	}
+	if (opt_speed_ends && cls.state != ca_disconnected)
+	{
+		Cbuf_AddPlayerText("disconnect\n");
+	}
+	opt_show_due = opt_speed_shows;
+}
+
+static int Opt_Check(long long us);
+
+/* a frame of the demo was drawn */
+static void
+Opt_SpeedFrame(long long us)
+{
+	unsigned long n;
+	double ms;
+
+	if (opt_nframes++ == 0)
+	{
+		opt_speed_first = us;
+		if (opt_speed_restarts && !opt_speed_ends)
+		{
+			/* the demo loop goes on, so the restart on the way back loads its level again */
+			opt_speed_limit -= us - opt_run_start - opt_speed_took;
+			if (!Opt_Check(us))
+			{
+				return;
+			}
+		}
+	}
+	if (sscanf(Cvar_VariableString("metal_gpu_busy"), "%lu %lf", &n, &ms) != 2)
+	{
+		return;
+	}
+	opt_speed_n[1] = n;
+	opt_speed_ms[1] = ms;
+	if (opt_nframes <= OPT_SPEED_WARM_FRAMES && us - opt_speed_first < OPT_SPEED_WARM * 1000000LL)
+	{
+		opt_speed_n[0] = n;
+		opt_speed_ms[0] = ms;
+	}
+	else if (n - opt_speed_n[0] >= OPT_SPEED_FRAMES)
+	{
+		Opt_SpeedEnd(NULL);
+	}
+}
+
 /* cancel or a failure: the B side and A/B state put back, never a candidate left on B */
 static void
 Opt_Fail(const char *reason)
 {
 	char why[160];
 
+	if (opt_state == OPT_STATE_SPEED)
+	{
+		Opt_SpeedEnd(reason);
+		return;
+	}
 	/* the reason may be va()'s buffer, which the calls below reuse */
 	Q_strlcpy(why, reason, sizeof(why));
 	Com_Printf("optimize: stopped: %s\n", why);
@@ -473,7 +654,22 @@ Opt_Check(long long us)
 {
 	float pres;
 
-	if (us - opt_run_start > (long long)(opt_in.seconds * 1000000.0f))
+	if (opt_state == OPT_STATE_SPEED)
+	{
+		if (opt_speed_restart)
+		{
+			opt_speed_took = us - opt_speed_restart;
+			opt_speed_limit -= opt_speed_took;
+			opt_speed_restart = 0;
+		}
+		/* the demo's end, or the time: what was timed counts, where it is enough */
+		if (opt_speed_over || us - opt_run_start >= opt_speed_limit)
+		{
+			Opt_SpeedEnd(NULL);
+			return 0;
+		}
+	}
+	else if (us - opt_run_start > (long long)(opt_in.seconds * 1000000.0f))
 	{
 		Opt_Fail("the time cap ended it");
 		return 0;
@@ -502,12 +698,15 @@ Optimize_TickAt(long long us)
 {
 	if (!Optimize_Running())
 	{
-		if (opt_show_due)
+		/* the page of a measurement is not opened before the restart that follows it, which would close it */
+		if (opt_show_due && !opt_speed_waits)
 		{
-			opt_show_due = 0;
-			if (opt_show)
+			void (*const show)(void) = opt_speed_shows ? opt_speed_show : opt_show;
+
+			opt_show_due = opt_speed_shows = 0;
+			if (show)
 			{
-				opt_show();
+				show();
 			}
 		}
 		return;
@@ -551,7 +750,17 @@ Optimize_FrameAt(long long us)
 	if (cl_serverdata_count != opt_serverdata)
 	{
 		opt_serverdata = cl_serverdata_count;
+		if (opt_state == OPT_STATE_SPEED && opt_nframes)
+		{
+			opt_speed_over = 1;   /* another level, with its load: the first part is what was timed */
+			return;
+		}
 		opt_nframes = 0;
+	}
+	if (opt_state == OPT_STATE_SPEED)
+	{
+		Opt_SpeedFrame(us);
+		return;
 	}
 	if (opt_nframes < OPT_FRAMES)
 	{
@@ -600,8 +809,26 @@ Opt_Look(void)
 void
 Optimize_Shutdown(int quit)
 {
+	if (!quit)
+	{
+		opt_speed_waits = 0;
+	}
 	if (!Optimize_Running())
 	{
+		return;
+	}
+	if (opt_state == OPT_STATE_SPEED)
+	{
+		if (quit)
+		{
+			Opt_SpeedLook(0);
+			RTPreset_SetState(&opt_speed_side);
+			Opt_Stop();
+		}
+		else if (opt_speed_restarts && !opt_speed_took)
+		{
+			opt_speed_restart = Opt_Now();
+		}
 		return;
 	}
 	if (!quit)
@@ -716,6 +943,11 @@ Optimize_DemoEnd(void)
 	/* inside the play call it is the game the benchmark ended */
 	if (!Optimize_Running() || opt_pending || opt_in_play)
 	{
+		return;
+	}
+	if (opt_state == OPT_STATE_SPEED)
+	{
+		opt_speed_over = 1;   /* the next tick ends it: this may run in the demo's own text, which may write no result */
 		return;
 	}
 	if (!opt_nframes)
@@ -931,6 +1163,119 @@ Opt_Run(const char *name)
 	Opt_Begin(OPT_STATE_PROBE, &first, 1);
 }
 
+/* why the speed cannot be measured, NULL when it can. The menu greys its item by it */
+const char *
+Optimize_SpeedRefusal(void)
+{
+	const char *why;
+
+	if (VidRules_Renderer(VID_RunningRenderer()) != VIDREF_METAL)
+	{
+		return "needs the Metal renderer";
+	}
+	if (!Cvar_VariableValue("r_rt_available"))
+	{
+		return "no ray tracing: one look for all three";
+	}
+	if (!((int)Cvar_VariableValue("r_metalfx_modes") & VIDMFX_TEMPORAL))
+	{
+		return "no temporal scaler on this device";
+	}
+	if (Optimize_Running())
+	{
+		return "a run is on";
+	}
+	why = Optimize_DemoError(optimize_demo->string);
+	return why ? "optimize_demo names no demo" : Opt_Exists(optimize_demo->string) ? NULL :
+		"the demo of optimize_demo is missing";
+}
+
+int
+Optimize_EndsGame(void)
+{
+	return cls.state != ca_disconnected && !cl.attractloop;
+}
+
+static void
+Opt_Speed(void)
+{
+	const rtpreset_state_t a = { 0 };
+	const char *why = Optimize_SpeedRefusal(), *next = Cvar_VariableString("nextserver");
+
+	opt_speed_shows = opt_speed_next;
+	opt_speed_next = 0;
+	if (why)
+	{
+		Com_Printf("optimize speed: refused: %s\n", why);
+		if (!Optimize_Running())
+		{
+			Q_strlcpy(opt_speed_why, why, sizeof(opt_speed_why));
+			opt_show_due = opt_speed_shows;
+		}
+		return;
+	}
+	Com_Printf("optimize speed: plays demos/%s for at most %d seconds; Escape stops it\n", optimize_demo->string,
+		OPT_SPEED_MOST);
+	Q_strlcpy(opt_demo, optimize_demo->string, sizeof(opt_demo));
+	opt_run_start = Opt_Now();
+	opt_speed_limit = OPT_SPEED_STOP * 1000000LL;
+	opt_speed_over = opt_speed_waits = opt_show_due = 0;
+	opt_speed_restart = opt_speed_took = 0;
+	memset(opt_speed_n, 0, sizeof(opt_speed_n));
+	memset(opt_speed_ms, 0, sizeof(opt_speed_ms));
+	opt_probe_frames = opt_in_play = 0;
+	opt_serverdata = cl_serverdata_count;
+	opt_speed_ends = cls.state == ca_disconnected || !cl.attractloop;
+	if (!opt_speed_ends && next[0] && !Cvar_VariableString("nextdemo")[0])
+	{
+		/* the demo loop goes on behind the page where this demo leaves it (SV_Map takes nextdemo for nextserver) */
+		Cvar_Set("nextdemo", next);
+	}
+	RTPreset_GetState(&opt_speed_side);
+	RTPreset_SetState(&a);
+	Opt_SpeedLook(1);
+	Cvar_Borrow("timedemo", "1");
+	Cvar_Set("metal_presented", "0");
+	Cvar_Set("metal_gpu_busy", "");
+	opt_pres_last = 0;
+	Opt_SetState(OPT_STATE_SPEED);
+	if (opt_speed_restarts)
+	{
+		Cmd_ExecuteString("vid_restart");   /* now, or the play would hold the line back until its demo runs */
+	}
+	opt_pending = 1;
+	Opt_PlayQueued();
+}
+
+int
+Optimize_StopSpeed(void)
+{
+	if (opt_state != OPT_STATE_SPEED)
+	{
+		return 0;
+	}
+	Opt_SpeedEnd("stopped");
+	return 1;
+}
+
+const char *
+Optimize_SpeedWhy(void)
+{
+	return opt_speed_why;
+}
+
+void
+Optimize_SetSpeedShow(void (*show)(void))
+{
+	opt_speed_show = show;
+}
+
+void
+Optimize_SpeedFromMenu(void)
+{
+	opt_speed_next = 1;
+}
+
 static void
 Optimize_f(void)
 {
@@ -939,6 +1284,10 @@ Optimize_f(void)
 	if (!strcmp(verb, "run") && Cmd_Argc() <= 3)
 	{
 		Opt_Run((Cmd_Argc() == 3) ? Cmd_Argv(2) : "optimized");
+	}
+	else if (!strcmp(verb, "speed") && Cmd_Argc() == 2)
+	{
+		Opt_Speed();
 	}
 	else if (!strcmp(verb, "cancel") && Cmd_Argc() == 2)
 	{
@@ -978,7 +1327,7 @@ Optimize_f(void)
 	}
 	else
 	{
-		Com_Printf("usage: optimize run [name] | cancel | report | undo\n");
+		Com_Printf("usage: optimize run [name] | speed | cancel | report | undo\n");
 	}
 }
 
@@ -1001,6 +1350,9 @@ Optimize_Init(void)
 	Cvar_Borrow("optimize_state", NULL);
 	Cvar_Borrow("metal_presented", NULL);
 	Cvar_Borrow("metal_rt_cost", NULL);
+	Cvar_Borrow("metal_gpu_busy", NULL);
+	opt_speed_next = opt_speed_shows = opt_speed_over = opt_speed_restarts = opt_speed_waits = 0;
+	opt_speed_why[0] = '\0';
 	opt_pending = 0;
 	opt_have_saved = 0;
 	opt_result[0] = '\0';

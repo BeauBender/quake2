@@ -1263,15 +1263,18 @@ rmb_frame_end(void)
 		/*
 		 * MTL_GPU_TIME (a measuring aid, TASK54): the frame's drawing is
 		 * committed on its own, named, before the copy to the drawable, so
-		 * its GPU time leaves out the wait for a drawable the display holds
+		 * its GPU time leaves out the wait for a drawable the display holds.
+		 * So it is while the GPU's time is measured (TASK374), which waits
+		 * for nothing below
 		 */
-		if (rmb_frame_timing())
+		if (rmb_frame_timing() || rmb_busy_on())
 		{
 			frame_cmd.label = @"ref_metal frame";
 			rmb_upload_flush();
 			rmb_watch(frame_cmd);
 			[frame_cmd commit];
 			frame_cmd = [rmb_queue commandBuffer];
+			frame_cmd.label = @"ref_metal present";
 		}
 
 		drawable = rmb_next_drawable();   /* with display sync off, nil when none is ready (FIX51) */

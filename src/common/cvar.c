@@ -607,6 +607,7 @@ static const char *const cvar_playeronly[] = {
 	"r_metalfx_modes",    /* TASK193: the renderer's answers about the GPU, by which */
 	"r_rt_available",     /* the menu picks what it saves (Cvar_SetByRenderer) */
 	"r_gpu",              /* TASK374: the same */
+	"vid_gpu_speed",      /* TASK374: the speed measured on this device, by which the presets are picked */
 };
 
 qboolean
