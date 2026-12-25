@@ -921,7 +921,9 @@ ee_once_child(void *arg)
 	ee_frames();
 	T_EQ_STR(game->string, "");
 	T_CHECK(!(game->flags & CVAR_ARCHIVE));
+	/* its config.cfg has the line too, from when it was left */
 	ee_put("t_mine", "autoexec.cfg", "");
+	ee_put("t_mine", "config.cfg", "");
 	stub_client_connect();
 	Cbuf_NewFrame();
 	T_CHECK(Cvar_SetByServer("game", "t_theirs"));
