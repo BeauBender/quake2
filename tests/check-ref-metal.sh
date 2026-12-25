@@ -5402,7 +5402,7 @@ else
 			bad "tests/metal/rm_fxskip_test.c refuses the skipped-frame mutant ($m), but not in $want"
 		else
 			fxskip_mut=$((fxskip_mut + 1))
-			[ -n "${RM_CHECK_VERBOSE:-}" ] && printf '  skipped-frame mutant %s: %s\n' "$m" "$(grep -m1 "^FAIL .*$want" "${tmp:?}/out")"
+			[ -n "${RM_CHECK_VERBOSE:-}" ] && printf '  undrawn-frame mutant %s: %s\n' "$m" "$(grep -m1 "^FAIL .*$want" "${tmp:?}/out")"
 		fi
 	done <<-'EOM'
 		path~rm_gbufscene.c~RM_GB_Choose~!rmb_frame_drawing()~0~f.makes == 0
@@ -5412,7 +5412,7 @@ else
 	fi
 	[ "$mskip" = 1 ] || [ "$fxskip_mut" = 3 ] || bad "tests/metal/rm_fxskip_test.c refuses $fxskip_mut of its 3 mutants"
 fi
-seg 5.67 "; skipped frame ${fxskip:-host test}, $fxskip_mut mutants refused"
+seg 5.67 "; undrawn frame ${fxskip:-host test}, $fxskip_mut mutants refused"
 
 # the size of a face's light map (FIX475): tests/metal/rm_extents_test.c runs the real text of rm_model.c's
 # Mod_CalcSurfaceExtents, copied into its extents_body.c, over files/surfbounds.h and rm_pure.c
