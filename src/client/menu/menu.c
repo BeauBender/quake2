@@ -78,6 +78,7 @@ static void M_Menu_Joy_f(void);
 static void M_Menu_ControllerButtons_f(void);
 static void M_Menu_ControllerAltButtons_f(void);
 static void M_Menu_Quit_f(void);
+static void M_EndWait(menuframework_s *m);
 void M_Menu_Credits(void);
 
 qboolean m_entersound; /* play after drawing a frame, so caching won't disrupt the sound */
@@ -348,6 +349,8 @@ M_PushMenu(menuframework_s* menu)
 	{
 		return;
 	}
+
+	M_EndWait(NULL);	/* the page that waits for a key is covered or left */
 
 	if ((Cvar_VariableValue("maxclients") == 1) &&
 			Com_ServerState())
@@ -1005,8 +1008,14 @@ int keys_cursor;
 static int menukeyitem_bind;
 
 static menuframework_s s_keys_menu;
+static menuframework_s s_multiplayer_keys_menu;
+static menuframework_s s_controller_buttons_menu;
+static menuframework_s s_controller_alt_buttons_menu;
 static menuframework_s s_joy_menu;
 static menuaction_s s_keys_actions[ARRLEN(bindnames)];
+
+static const char keys_statusbar[] = "ENTER to change, BACKSPACE to clear";
+static void GamepadMenu_StatusPrompt(menuframework_s *m);
 
 static void
 M_UnbindCommand(char *command, int scope)
@@ -1094,6 +1103,29 @@ M_WaitForKey(menuframework_s *m, const char *statusbar)
 {
 	M_SetArmed(&menukeyitem_bind, true);
 	Menu_SetStatusBar(m, statusbar);
+}
+
+/*
+ * The wait is over, with an answer or without one, and the line under the
+ * page says so. The four pages share the flag, so each gets its line back.
+ * It is their close hook too, and M_PushMenu calls it: a wait ends with its
+ * page, and when another page covers that one (FIX524).
+ */
+static void
+M_EndWait(menuframework_s *m)
+{
+	(void)m;
+
+	if (!menukeyitem_bind)
+	{
+		return;
+	}
+
+	M_SetArmed(&menukeyitem_bind, false);
+	Menu_SetStatusBar(&s_keys_menu, keys_statusbar);
+	Menu_SetStatusBar(&s_multiplayer_keys_menu, keys_statusbar);
+	GamepadMenu_StatusPrompt(&s_controller_buttons_menu);
+	GamepadMenu_StatusPrompt(&s_controller_alt_buttons_menu);
 }
 
 /*
@@ -1208,7 +1240,7 @@ Keys_MenuInit(void)
 		Menu_AddItem(&s_keys_menu, (void *)&s_keys_actions[i]);
 	}
 
-	Menu_SetStatusBar(&s_keys_menu, "ENTER to change, BACKSPACE to clear");
+	Menu_SetStatusBar(&s_keys_menu, keys_statusbar);
 	Menu_Center(&s_keys_menu);
 }
 
@@ -1225,8 +1257,7 @@ Keys_MenuKey(menuframework_s *m, int key)
 			M_BindKey(key, bindnames[item->generic.localdata[0]][0], KEYS_KEYBOARD_MOUSE);
 		}
 
-		Menu_SetStatusBar(m, "ENTER to change, BACKSPACE to clear");
-		M_SetArmed(&menukeyitem_bind, false);
+		M_EndWait(m);
 		return menu_out_sound;
 	}
 
@@ -1251,6 +1282,7 @@ M_Menu_Keys_f(void)
 	Keys_MenuInit();
 	s_keys_menu.draw = Default_MenuDraw;
 	s_keys_menu.key  = Keys_MenuKey;
+	s_keys_menu.close = M_EndWait;
 
 	M_PushMenu(&s_keys_menu);
 }
@@ -1270,7 +1302,6 @@ char *multiplayer_key_bindnames[][2] =
 	{"wave 4", "wave 4"},
 };
 
-static menuframework_s s_multiplayer_keys_menu;
 static menuaction_s s_multiplayer_keys_actions[ARRLEN(multiplayer_key_bindnames)];
 
 static void
@@ -1332,7 +1363,7 @@ MultiplayerKeys_MenuInit(void)
 		Menu_AddItem(&s_multiplayer_keys_menu, (void *)&s_multiplayer_keys_actions[i]);
 	}
 
-	Menu_SetStatusBar(&s_multiplayer_keys_menu, "ENTER to change, BACKSPACE to clear");
+	Menu_SetStatusBar(&s_multiplayer_keys_menu, keys_statusbar);
 	Menu_Center(&s_multiplayer_keys_menu);
 }
 
@@ -1349,8 +1380,7 @@ MultiplayerKeys_MenuKey(menuframework_s *m, int key)
 			M_BindKey(key, multiplayer_key_bindnames[item->generic.localdata[0]][0], KEYS_ALL);
 		}
 
-		Menu_SetStatusBar(m, "ENTER to change, BACKSPACE to clear");
-		M_SetArmed(&menukeyitem_bind, false);
+		M_EndWait(m);
 		return menu_out_sound;
 	}
 
@@ -1375,6 +1405,7 @@ M_Menu_Multiplayer_Keys_f(void)
 	MultiplayerKeys_MenuInit();
 	s_multiplayer_keys_menu.draw = Default_MenuDraw;
 	s_multiplayer_keys_menu.key  = MultiplayerKeys_MenuKey;
+	s_multiplayer_keys_menu.close = M_EndWait;
 
 	M_PushMenu(&s_multiplayer_keys_menu);
 }
@@ -1452,7 +1483,6 @@ char *controller_bindnames[][2] =
 	{"+joyaltselector", "alt buttons modifier"}
 };
 
-static menuframework_s s_controller_buttons_menu;
 static menuaction_s s_controller_buttons_actions[ARRLEN(controller_bindnames)];
 
 static void
@@ -1531,8 +1561,7 @@ ControllerButtons_MenuKey(menuframework_s *m, int key)
 			M_BindKey(key, controller_bindnames[item->generic.localdata[0]][0], KEYS_CONTROLLER);
 		}
 
-		GamepadMenu_StatusPrompt(m);
-		M_SetArmed(&menukeyitem_bind, false);
+		M_EndWait(m);
 		return menu_out_sound;
 	}
 
@@ -1557,6 +1586,7 @@ M_Menu_ControllerButtons_f(void)
 	ControllerButtons_MenuInit();
 	s_controller_buttons_menu.draw = GamepadMenu_Draw;
 	s_controller_buttons_menu.key  = ControllerButtons_MenuKey;
+	s_controller_buttons_menu.close = M_EndWait;
 
 	M_PushMenu(&s_controller_buttons_menu);
 }
@@ -1597,7 +1627,6 @@ char *controller_alt_bindnames[][2] =
 	{"cmd help", "help computer"}
 };
 
-static menuframework_s s_controller_alt_buttons_menu;
 static menuaction_s s_controller_alt_buttons_actions[ARRLEN(controller_alt_bindnames)];
 
 static void
@@ -1683,8 +1712,7 @@ ControllerAltButtons_MenuKey(menuframework_s *m, int key)
 			M_BindKey(key, controller_alt_bindnames[item->generic.localdata[0]][0], KEYS_CONTROLLER_ALT);
 		}
 
-		GamepadMenu_StatusPrompt(m);
-		M_SetArmed(&menukeyitem_bind, false);
+		M_EndWait(m);
 		return menu_out_sound;
 	}
 
@@ -1709,6 +1737,7 @@ M_Menu_ControllerAltButtons_f(void)
 	ControllerAltButtons_MenuInit();
 	s_controller_alt_buttons_menu.draw = GamepadMenu_Draw;
 	s_controller_alt_buttons_menu.key  = ControllerAltButtons_MenuKey;
+	s_controller_alt_buttons_menu.close = M_EndWait;
 
 	M_PushMenu(&s_controller_alt_buttons_menu);
 }

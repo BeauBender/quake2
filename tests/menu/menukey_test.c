@@ -1198,6 +1198,14 @@ CheckTurn(const char *name, void (*open)(void), const screen_t *from, const scre
 	Screen(to);
 	Frame(&got);
 	M_PopMenu(true);
+
+	/* a wait for a key ended with that (FIX524): it begins again, on the page as it is now */
+	if (kept.state[1])
+	{
+		CHECK(!menukeyitem_bind);
+		M_Keydown(K_ENTER);
+	}
+
 	Frame(&got);
 	CHECK(SamePlaces(&got, &wanted));
 	Keep(&after, m);
@@ -5382,7 +5390,7 @@ test_wait_for_an_alternate_button(void)
 	Confirm(0, true, 0);
 }
 
-/* ---- FIX526: a wait for a key or a button that ends without one ---- */
+/* ---- FIX526 and FIX524: a wait for a key or a button that ends without one, and one whose page closes ---- */
 
 /* a page whose bindings wait for a key, with the third of its actions */
 typedef struct
@@ -5623,6 +5631,129 @@ test_wait_gets_a_key(void)
 		if (failed != before)
 		{
 			printf("  %s, %d keys, way %d\n", p->name, n, way);
+		}
+	}
+
+	M_ForceMenuOff();
+	Key_FreeBindings();
+}
+
+/* every way in which a page that waits closes, or goes from the screen: what each of them does to the menus */
+static void
+ByServer(void (*what)(void))
+{
+	as_server = true;
+	what();
+	as_server = false;
+}
+
+static void
+BackToThePage(const waitpage_t *p)
+{
+	for (int i = 0; i < 4 && M_GetActiveMenu() != p->menu; i++)
+	{
+		M_Keydown(K_ESCAPE);
+	}
+}
+
+static void LeaveOff(const waitpage_t *p) { (void)p; M_ForceMenuOff(); }	/* the console, an error, a disconnect, a level's start, a quit */
+static void LeaveOffByServer(const waitpage_t *p) { (void)p; ByServer(M_ForceMenuOff); }
+static void LeaveByItsCommand(const waitpage_t *p) { p->open(); }
+static void LeaveByItsCommandOfAServer(const waitpage_t *p) { ByServer(p->open); }
+static void LeaveByThePageUnder(const waitpage_t *p) { (void)p; M_Menu_Options_f(); }
+static void LeaveByThePageUnderOfAServer(const waitpage_t *p) { (void)p; ByServer(M_Menu_Options_f); }
+static void LeaveUnderAnother(const waitpage_t *p) { M_Menu_Main_f(); BackToThePage(p); }
+static void LeaveUnderAServersPage(const waitpage_t *p) { ByServer(M_Menu_Main_f); BackToThePage(p); }
+static void LeaveUnderAnotherAndOpen(const waitpage_t *p) { M_Menu_Main_f(); p->open(); }
+static void LeaveUnderAnotherAndOff(const waitpage_t *p) { (void)p; M_Menu_Main_f(); M_ForceMenuOff(); }
+
+static void
+LeaveForChat(const waitpage_t *p)
+{
+	(void)p;
+	cls.key_dest = key_message;	/* messagemode, and its end */
+	cls.key_dest = key_game;
+}
+
+static void
+LeaveUnderAnotherWait(const waitpage_t *p)
+{
+	for (size_t i = 0; i < ARRLEN(waitpages); i++)
+	{
+		if (&waitpages[i] != p)
+		{
+			waitpages[i].open();
+			CHECK(AtRest(&waitpages[i]));
+			M_Keydown(K_ENTER);
+			CHECK(Waits(&waitpages[i]));
+		}
+	}
+
+	CHECK(m_menudepth == 5);
+	command[0] = '\0';
+	M_Keydown(K_ESCAPE);	/* the wait of the page on top */
+	BackToThePage(p);
+}
+
+static const struct { const char *name; void (*leave)(const waitpage_t *p); } leaves[] = {
+	{ "every menu closed", LeaveOff },
+	{ "every menu closed by a server's line", LeaveOffByServer },
+	{ "its own command", LeaveByItsCommand },
+	{ "its own command in a server's line", LeaveByItsCommandOfAServer },
+	{ "the page under it opened", LeaveByThePageUnder },
+	{ "the page under it opened by a server's line", LeaveByThePageUnderOfAServer },
+	{ "another page over it, and back", LeaveUnderAnother },
+	{ "a page over it by a server's line, and back", LeaveUnderAServersPage },
+	{ "another page over it, and its command", LeaveUnderAnotherAndOpen },
+	{ "another page over it, and every menu closed", LeaveUnderAnotherAndOff },
+	{ "another page over it, seen no more", LeaveForChat },
+	{ "the three others over it, each with a wait, and back", LeaveUnderAnotherWait },
+};
+
+/* FIX524: whatever closes a page that waits, or covers it, the wait is over, with every binding as it was; and where the
+   page is open again, by the player or by a server's line, its line says so and OK begins a new wait, which binds */
+static void
+test_wait_ends_with_its_page(void)
+{
+	OnGlass(&glasses[0]);
+
+	for (int n = 0; n < (int)(ARRLEN(waitpages) * ARRLEN(leaves)) * 3 * 2; n++)
+	{
+		const waitpage_t *const p = &waitpages[n / 6 / ARRLEN(leaves)];
+		const int way = n / 6 % ARRLEN(leaves), keys = n / 2 % 3, before = failed;
+		const int gets[] = { p->gets, p->had[0] };
+
+		BeginWait(p, keys, M_Menu_Options_f);
+		CHECK(m_menudepth == 2);
+		leaves[way].leave(p);
+		/* over with the page, not only by the time it is open again; behind the chat's line the page has not closed */
+		CHECK(leaves[way].leave == LeaveForChat || !menukeyitem_bind);
+		CHECK(M_GetActiveMenu() != p->menu || cls.key_dest != key_menu || AtRest(p));
+
+		for (int i = 0; i < 2 && (M_GetActiveMenu() != p->menu || cls.key_dest != key_menu); i++)
+		{
+			(n & 1) ? ByServer(p->open) : p->open();
+		}
+
+		CHECK(AtRest(p));
+
+		/* a page that a server's line opened takes no key before it was seen (FIX523) */
+		for (int i = 0; i < 3; i++)
+		{
+			FrameAfter(300);
+		}
+
+		CHECK(AtRest(p) && !command[0] && !strcmp(bound_before, AllBindings()));
+		p->menu->cursor = 2;
+		M_Keydown(K_BTN_SOUTH);
+		CHECK(Waits(p) && !command[0] && !strcmp(bound_before, AllBindings()));
+		M_Keydown(p->key);
+		RunBind();
+		CHECK(AtRest(p) && HasKeys(p, gets, (keys == 1) ? 2 : 1));
+
+		if (failed != before)
+		{
+			printf("  %s, %d keys: %s; opened again by %s\n", p->name, keys, leaves[way].name, (n & 1) ? "a server's line" : "the player");
 		}
 	}
 
@@ -6293,6 +6424,7 @@ test_taps(void)
 	test_wait_for_an_alternate_button();
 	test_wait_ends_without_a_key();
 	test_wait_gets_a_key();
+	test_wait_ends_with_its_page();
 	test_box_went_by_itself();
 	test_back_on_an_unshown_look();
 	test_page_that_a_server_brings_up();
