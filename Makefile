@@ -2188,6 +2188,12 @@ $(TESTDIR)/src/server/sv_save.o: TEST_CFLAGS += -UDEDICATED_ONLY
 $(TESTDIR)/src/common/clientserver.o: TEST_CFLAGS += -UDEDICATED_ONLY \
 	-DCL_Drop=stub_error_drop -DCL_Shutdown=stub_error_shutdown -DCon_Print=stub_print
 
+# So is the change of the game directory, which saves the config.cfg of the one
+# that is left (FIX529). Its lists of music and maps are no part of a test
+$(TESTDIR)/src/common/filesystem.o: TEST_CFLAGS += -UDEDICATED_ONLY \
+	-DOGG_InitTrackList=stub_no_list -DCleanCachedMapsList=stub_no_list \
+	-Dmenu_startdemoloop=stub_no_demoloop
+
 # test_gfx_saved.c runs the engine's own choice of a renderer, which is cut out of vid.c: the rest of it needs SDL
 $(TESTDIR)/tests/unit/test_gfx_saved.o: $(TESTDIR)/vid_checkchanges.inc
 $(TESTDIR)/tests/unit/test_gfx_saved.o: TEST_CFLAGS += -I$(TESTDIR)

@@ -2874,7 +2874,7 @@ FS_InitFilesystem(void)
 	FS_BuildRawPath();
 	FS_BuildGenericSearchPath();
 
-#if defined(FS_CHOSEN_DATADIR) && !defined(DEDICATED_ONLY)
+#if defined(FS_CHOSEN_DATADIR) && !defined(DEDICATED_ONLY) && !defined(YQ2_UNIT_TESTS)
 	FS_ChooseGameData(VID_OpenedByFinder, VID_AskDataDir);
 #endif
 

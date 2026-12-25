@@ -21,7 +21,8 @@ dedicated server `q2ded`, built with the same flags (but for `cmdparser.c` and
 `sv_save.c`, which are built as for the client, without `DEDICATED_ONLY`, so that
 a line it does not know goes to the server, FIX456, and `load` asks what the end
 of the connection changes, FIX482; and but for `clientserver.c`, whose `Com_Error` is the
-client's and ends the connection in a test that sets `stub_error_ends_connection`, FIX518), plus the client
+client's and ends the connection in a test that sets `stub_error_ends_connection`, FIX518; and but for `filesystem.c`, whose change of the
+game directory saves the `config.cfg` of the one that is left, FIX529), plus the client
 files `cl_conback.c`, `cl_download.c`, `cl_parse.c`, `cl_network.c`, `cl_entities.c`, `cl_prediction.c` (FIX232, tested in `tests/unit/test_cl_prediction.c`), `cl_input.c` (FIX236, tested in `tests/unit/test_cl_input.c`),
 `cl_screen.c`, the texture upscaler's checks, decisions and file write `cl_upscale.c`, its run across frames `cl_upscale_run.c` (TASK331, tested in `tests/unit/test_upscale_run.c`), the re-release MD5 import `cl_md5import.c` (TASK269, tested in `tests/unit/test_md5import.c`), the cinematic still's size checks `cl_cinsize.c` (tested in `tests/unit/test_cl_cinsize.c`, which also includes `cl_cin.c` whole for the frame a cinematic draws, FIX432), the sound frontend `sound/sound.c`, the WAV header checks `sound/wave.c` and the window
 code's SDL-free part `vid/glimp_hidpi.c`, the video menu's rules `menu/vidrules.c` (`tests/unit/test_vidrules.c` includes the Metal renderer's pure `rm_metalfx.c` whole, FIX439), the performance display's rule `perfdisplay.c` (TASK343, tested in `tests/unit/test_perfdisplay.c`), the optimizer's in-run text `menu/optdisplay.c`, the settings optimizer `menu/optimize.c`, its search `menu/optsearch.c` and the ray-tracing presets with their A/B side `menu/rtpreset.c` (tested in `tests/unit/test_optimize.c`, `tests/unit/test_optsearch.c` and `tests/unit/test_rtpreset.c`), the input gate `input/ingate.c` (FIX48, tested in `tests/unit/test_ingate.c`), the touch controls `input/touch.c` (tested in `tests/unit/test_touch.c`), the controller's default mapping `input/padmap.c` (TASK333, tested in `tests/unit/test_padmap.c`), the keyboard presets `input/keypreset.c` (TASK337, tested in `tests/unit/test_keypreset.c`), the pointer's rules `input/pointer.c` (FIX374, tested in `tests/unit/test_hidpi.c`), the key bindings and who wrote them `keybind.c` (FIX156, tested in `tests/unit/test_keybind.c`), the effects `cl_effects.c`, `cl_lights.c`, `cl_particles.c` and `cl_tempentities.c` (FIX104, included whole in `tests/unit/test_cl_time.c`), `cl_console.c` and `cl_main.c` for `condump` and `record` (TASK301, included whole in `tests/unit/stub_client_cmds.c`, tested in `tests/unit/test_mkdir_nonfatal.c`) and the console's background (FIX432, tested in `tests/unit/test_cl_screen.c`) (see "Client stubs" below),
@@ -327,7 +328,8 @@ one file fail, and gives `CL_Disconnect` the real writer through
 `stub_write_configuration` (FIX491).
 `tests/unit/test_end_error.c` ends a connection with an error, and has the
 player's config files, which the way back to their game directory loads, raise
-another one (FIX518): the program goes on, with all of the files loaded.
+another one (FIX518): the program goes on, with all of the files loaded, and
+`game` is still a setting that is saved (FIX529).
 
 `tests/unit/test_cbuf_runaway.c` runs text that starts itself again in a
 child with a time limit and a limit of rounds (FIX507): a new way for text to

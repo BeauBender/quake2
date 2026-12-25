@@ -491,6 +491,9 @@ void Qcommon_ExecConfigs(qboolean gameStartUp)
 	config_said = false;
 	Cbuf_ForgetConfig();
 
+	/* Behind the held state above. An error in a file does not come back here. */
+	Cvar_GameChanged();
+
 	config_due = Com_InError();
 	config_due_held = held;
 

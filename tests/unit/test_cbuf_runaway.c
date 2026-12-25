@@ -1967,6 +1967,14 @@ RW_CHILD(server_names_a_directory_as_ever)
    later, hold what they held. */
 qboolean cmds_CL_WriteConfiguration(void); /* cl_main.c, in stub_client_cmds.c */
 
+/* Not while the server names directories: each change would write the long
+   file of the one that is left anew, and a short one would load next. */
+static qboolean
+rw_write_at_the_end(void)
+{
+	return cls.state != ca_disconnected || cmds_CL_WriteConfiguration();
+}
+
 RW_CHILD(server_names_directories_and_the_settings_stay)
 {
 	static const char *const dirs[] = {"a", "b", "t_mine"};
@@ -1974,6 +1982,7 @@ RW_CHILD(server_names_directories_and_the_settings_stay)
 	int i, j, len;
 
 	stub_whole_client = 1;
+	stub_write_configuration = rw_write_at_the_end;
 	rw_dirs_setup();
 	rw_run("game \"\"\nalias t t_round\n", false);
 
