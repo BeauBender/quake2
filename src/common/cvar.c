@@ -696,6 +696,7 @@ static cvar_servermark_t *cvar_servermarks;
 /* The marks of values that the player has written over and the renderer has
    not read yet: it may still refuse the player's (Cvar_SetByRenderer, FIX508). */
 static cvar_servermark_t *cvar_lostmarks;
+static qboolean cvar_holding;	/* those stay as they are (Cvar_HoldMarks) */
 
 static cvar_servermark_t **
 Cvar_FindMarkIn(cvar_servermark_t **m, const char *var_name)
@@ -778,7 +779,15 @@ Cvar_ClearServerMark(const char *var_name)
 static void
 Cvar_LoseServerMark(const char *var_name, float was, qboolean item)
 {
-	cvar_servermark_t **found = Cvar_FindServerMark(var_name);
+	cvar_servermark_t **found;
+
+	if (cvar_holding)
+	{
+		Cvar_ClearServerMark(var_name);
+		return;
+	}
+
+	found = Cvar_FindServerMark(var_name);
 
 	if (found)
 	{
@@ -797,6 +806,12 @@ Cvar_LoseServerMark(const char *var_name, float was, qboolean item)
 	{
 		(*found)->item = item;
 	}
+}
+
+void
+Cvar_HoldMarks(qboolean hold)
+{
+	cvar_holding = hold;
 }
 
 /*
@@ -830,7 +845,7 @@ Cvar_AddServerMark(const char *var_name, int owner, const char *replaced)
 	cvar_servermark_t **lost = Cvar_FindMarkIn(&cvar_lostmarks, var_name);
 	cvar_servermark_t *m;
 
-	if (lost)
+	if (lost && !cvar_holding)
 	{
 		Cvar_FreeMarkIn(lost);
 	}

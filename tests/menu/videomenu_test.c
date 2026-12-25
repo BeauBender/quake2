@@ -168,6 +168,7 @@ Writes(const char *n)
 static char server_wrote[64];	/* TASK354: the cvar whose value a server's line wrote */
 qboolean Cvar_ServerWrote(const char *n) { return server_wrote[0] && !strcmp(n, server_wrote); }
 qboolean Cvar_LoadWrote(const char *n) { (void)n; return false; }
+void Cvar_HoldMarks(qboolean hold) { (void)hold; }
 const char *Cvar_ServerReplaced(const char *n) { (void)n; return ""; }
 float Cvar_OwnNumber(const char *n) { return Cvar_VariableValue(n); }
 /* FIX426: the player's write takes the cvar back (tests/unit/test_gfx_saved.c has the real one) */

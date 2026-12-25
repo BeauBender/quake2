@@ -2592,6 +2592,7 @@ TEST(renderer_a_refusal_with_no_page)
 		{ NULL, "16", "2", "2" },	/* the player's own number, limited: still their setting */
 		{ "1", "16", "2", "2" },
 		{ "1", "4", "2", "2" },	/* they typed the server's own number: theirs, and limited */
+		{ "back", NULL, "2", "2" },	/* the same with the item, one step on and back */
 		{ "1", NULL, "8.0", "8.0" },	/* no refusal: the same number */
 		{ NULL, NULL, "2", GS_UNSAVED },	/* the server's own, limited */
 	};
@@ -2612,6 +2613,10 @@ TEST(renderer_a_refusal_with_no_page)
 			{
 				gs_item("aniso filtering", false);
 				T_CHECK(Menu_SlideItem(gs_menu, 1));
+				if (!strcmp(rows[i].step, "back"))
+				{
+					T_CHECK(Menu_SlideItem(gs_menu, -1));
+				}
 				gs_item("vertical sync", false);	/* a second item in the same frame */
 				T_CHECK(Menu_SlideItem(gs_menu, 1));
 				gs_pop();
@@ -2663,15 +2668,47 @@ TEST(renderer_a_refusal_with_no_page)
 	T_EQ_STR(gs_saved("r_msaa_samples"), GS_UNSAVED);
 	gs_set(false, "r_msaa_samples", "0");
 
-	/* a value of the player's that the renderer takes, or limits, in the line that wrote it */
-	gs_open("gl1");
-	for (int limit = 0; limit < 2; limit++)
+	/* a server's number over the player's, before the renderer has read that one: nothing waits any more, and the next
+	   number that the player types is theirs */
+	gs_server_runs("gl1", "r_anisotropic", "4");
+	gs_line(false, "set r_anisotropic 16\n");
+	gs_set(true, "r_anisotropic", "8");
+	Cvar_SetByRenderer("r_anisotropic", "4");
+	T_EQ_STR(gs_saved("r_anisotropic"), GS_UNSAVED);
+	gs_set(false, "r_anisotropic", "2");
+	T_EQ_STR(gs_saved("r_anisotropic"), "2");
+
+	/* the player's value that config.cfg keeps beside a server's is kept too where the renderer limits the server's */
+	gs_set(true, "t_gs_from", "32");
+	Cvar_SetFrom("r_anisotropic", "32", "t_gs_from");
+	T_EQ_STR(gs_saved("r_anisotropic"), "2");
+	Cvar_SetByRenderer("r_anisotropic", "16");
+	T_EQ_STR(gs_saved("r_anisotropic"), "2");
+	gs_set(false, "r_anisotropic", "0");
+
+	/* a value that the player types, the renderer takes and the same line draws, over a server's and over their own */
+	for (int server = 0; server < 2; server++)
 	{
-		gs_begins = "16";
-		gs_line(false, va("set r_anisotropic %d; %s\n", limit ? 32 : 8, limit ? "t_gs_refuse" : "t_gs_open"));
-		gs_begins = NULL;
-		T_EQ_STR(gs_saved("r_anisotropic"), limit ? "16" : "8");
+		gs_server_runs("gl1", "r_anisotropic", "4");
+		if (!server)
+		{
+			gs_set(false, "r_anisotropic", "2");
+			gs_restart();
+		}
+		T_REQUIRE(gs_menu != NULL);
+		gs_line(false, "set r_anisotropic 8; t_gs_draw\n");
+		Cvar_Get("r_anisotropic", "0", 0)->modified = false;	/* as the renderer leaves it */
+		Cvar_RendererRead(false);
+		T_EQ_STR(Cvar_VariableString("r_anisotropic"), "8");
+		T_EQ_STR(gs_saved("r_anisotropic"), "8");
+		gs_set(false, "r_anisotropic", "0");
 	}
+	/* and one that it limits there */
+	gs_open("gl1");
+	gs_begins = "16";
+	gs_line(false, "set r_anisotropic 32; t_gs_refuse\n");
+	gs_begins = NULL;
+	T_EQ_STR(gs_saved("r_anisotropic"), "16");
 	/* and a line of a server's that draws takes none from them */
 	gs_line(false, "set r_anisotropic 32\n");
 	gs_begins = "16";
@@ -2679,6 +2716,68 @@ TEST(renderer_a_refusal_with_no_page)
 	gs_begins = NULL;
 	T_EQ_STR(gs_saved("r_anisotropic"), "16");
 	gs_set(false, "r_anisotropic", "0");
+	gs_teardown();
+}
+
+/* FIX508: each frame says what the renderer has read. vid.c is not linked here, so its R_EndFrame is read as text */
+TEST(renderer_a_frame_says_what_was_read)
+{
+	const char *at = gs_file("src/client/vid/vid.c");
+
+	T_REQUIRE(at != NULL);
+	at = strstr(at, "\nR_EndFrame(void)\n{");
+	T_REQUIRE(at != NULL);
+	const char *end = strstr(at, "\n}"), *drawn = strstr(at, "\t\tre.EndFrame();\n\t\tCvar_RendererRead(false);\n");
+
+	T_CHECK(drawn && drawn < end);
+}
+
+/* FIX508: config.cfg is written while a mode that the player chose over a server's is not kept yet. That changes
+   nothing about whose a number is that the renderer writes later */
+TEST(try_a_write_of_the_configuration_changes_no_owner)
+{
+	for (int write = 0; write < 2; write++)
+	{
+		/* the renderer has read the player's mode: after the "yes" a later restart with no window is no answer to it */
+		gs_move(0);
+		gs_set(true, "r_mode", "8");
+		gs_restart();
+		M_Menu_Video_f();
+		M_Menu_Video_f();
+		gs_step("video mode", 1);
+		gs_item("apply", true);
+		if (write)
+		{
+			gs_write();	/* and before the renderer reads it */
+		}
+		gs_frame();
+		gs_frame();
+		T_CHECK(gs_asks());
+		if (write)
+		{
+			gs_write();
+		}
+		gs_item(GS_YES, true);
+		gs_no_window = true;
+		gs_restart();
+		T_EQ_STR(Cvar_VariableString("r_mode"), "4");
+		T_EQ_STR(gs_saved("r_mode"), "4");
+
+		/* it has not read it: another number instead of the item's is the server's */
+		gs_move(0);
+		gs_set(true, "r_mode", "8");
+		gs_restart();
+		M_Menu_Video_f();
+		M_Menu_Video_f();
+		gs_step("video mode", 1);
+		gs_item("apply", true);
+		if (write)
+		{
+			gs_write();
+		}
+		Cvar_SetByRenderer("r_mode", "3");
+		T_CHECK(Cvar_ServerWrote("r_mode"));
+	}
 	gs_teardown();
 }
 
@@ -2720,7 +2819,8 @@ TEST(try_a_file_of_the_game_directory_sets_another_value)
 		}
 	}
 
-	/* a mode that the player types after that stands, and so does one from before it, whatever the file says then */
+	/* a mode that the player types after that stands. One that they typed in a frame before it ended the question's say
+	   over the mode, so what the file writes over that one stands too */
 	for (int before = 0; before < 2; before++)
 	{
 		gs_try(2);
@@ -2731,10 +2831,13 @@ TEST(try_a_file_of_the_game_directory_sets_another_value)
 		}
 		Cbuf_AddConfigText("set r_mode 3\n", "\n", true);
 		Cbuf_Execute();
-		gs_line(false, "set r_mode 10\n");
+		if (!before)
+		{
+			gs_line(false, "set r_mode 10\n");
+		}
 		gs_item(GS_NO, true);
 		gs_frame();
-		T_EQ_STR(gs_screen(true), "metal 10 0 ");
+		T_EQ_STR(gs_screen(true), before ? "metal 3 0 " : "metal 10 0 ");
 	}
 
 	/* a file that the player runs is their line */

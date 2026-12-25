@@ -711,6 +711,11 @@ void Cvar_RendererRead(qboolean started);
 /* the client calls it when the renderer has drawn a frame, and when it has */
 /* started: what it has read by then it has not refused (FIX508) */
 
+void Cvar_HoldMarks(qboolean hold);
+
+/* around writes that put another value in a cvar for a moment, and the one */
+/* that was there back: what the renderer has not read yet stays as it was */
+
 qboolean Cvar_LoadWrote(const char *var_name);
 
 /* true if the value came from the config files that the engine ran, at its */

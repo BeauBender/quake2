@@ -1072,25 +1072,24 @@ GLimp_InitGraphics(int fullscreen, int *pwidth, int *pheight)
 			if (!SDL_SetWindowFullscreenMode(window, &closestMode))
 			{
 				Com_Printf("Couldn't set fullscreen modmode: %s\n", SDL_GetError());
-				Cvar_SetValueByRenderer("vid_fullscreen", 0);
 			}
 			else
 			{
 				if (!SDL_SetWindowFullscreen(window, true))
 				{
 					Com_Printf("Couldn't switch to exclusive fullscreen: %s\n", SDL_GetError());
-					Cvar_SetValueByRenderer("vid_fullscreen", 0);
 				}
 				else
 				{
 					if (!SDL_SyncWindow(window))
 					{
 						Com_Printf("Couldn't synchronize window state: %s\n", SDL_GetError());
-						Cvar_SetValueByRenderer("vid_fullscreen", 0);
 					}
 				}
 			}
 
+			/* a failure above writes no 0 first: over a server's 0
+			   this would then not be the player's any more (FIX508) */
 			Cvar_SetValueByRenderer("vid_fullscreen", fullscreen);
 		}
 

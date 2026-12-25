@@ -1075,6 +1075,7 @@ VID_MenuHoldScreen(qboolean hold)
 	static screen_t now[VIDSCREEN_NUM];
 	static qboolean held[VIDSCREEN_NUM];
 
+	Cvar_HoldMarks(true);
 	for (int i = 0; i < VIDSCREEN_NUM; i++)
 	{
 		if (hold && (held[i] = TryHolds(i) ||
@@ -1089,6 +1090,7 @@ VID_MenuHoldScreen(qboolean hold)
 			Cvar_PutBack(VidRules_ScreenCvar(i), s->value, s->servers);
 		}
 	}
+	Cvar_HoldMarks(false);
 }
 
 /* "apply": the renderer, the mode and fullscreen, where the player moved the item; everything else is written as it
