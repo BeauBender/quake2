@@ -1476,6 +1476,14 @@ int rm_particle_count(long n, long *refused);
 int rm_particle_ok(const float *origin, int color, float alpha);
 
 /*
+ * r_particle_fade (TASK382): the q quads of rm_point_quads at v get the soft
+ * edge (rm_fragment_particle), when fade is above 0 and at most
+ * RM_FADE_MAX (more is that) and the point is a smooth one.
+ */
+#define RM_FADE_MAX 100.0f
+void rm_point_fade(rm_avert_t *v, long q, float fade);
+
+/*
  * gl1's colour of a particle (R_DrawParticles, R_DrawParticles2):
  * gammatable of the palette entry's bytes and p->alpha * 255 as a byte,
  * each as the shim reads a colour byte (b / 255.0f). The particle is one

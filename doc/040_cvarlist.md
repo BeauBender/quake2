@@ -1235,6 +1235,14 @@ has) is blended at a quarter, without its lightmap.
   values: any other value is `0`. Other renderers do not have it. Saved with the
   configuration; applies from the next frame.
 
+* **r_particle_fade**: Gives the round particles of the Metal renderer a
+  soft edge: blood, smoke and sparks look like puffs and not like discs.
+  It is how fast a particle fades towards its edge; `1.2` is the look of
+  the OpenGL 3.2 renderer, a higher value a harder edge. `0` (the default)
+  is the hard edge of the OpenGL 1.4 renderer; above `100` it is `100`. Not with
+  `gl1_particle_square 1` or `gl1_pointparameters 0`. Saved with the
+  configuration; applies from the next frame.
+
 The `r_metalfx*` cvars choose the MetalFX upscaler of the Metal
 renderer's 3D view (decision 0011), a development option for comparing
 the scalers. The 3D view is drawn at a smaller size and MetalFX scales it

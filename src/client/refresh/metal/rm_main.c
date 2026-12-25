@@ -123,6 +123,7 @@ cvar_t *gl1_particle_att_c;
 cvar_t *gl1_particle_square;
 cvar_t *metal_particle_cap;
 cvar_t *gl1_pointparameters;
+cvar_t *r_particle_fade;
 
 unsigned long rm_noop_calls;
 
@@ -507,6 +508,7 @@ R_Register(void)
 	gl1_particle_square = ri.Cvar_Get("gl1_particle_square", "0", CVAR_ARCHIVE);
 	metal_particle_cap = ri.Cvar_Get("metal_particle_cap", "0", CVAR_ARCHIVE);
 	gl1_pointparameters = ri.Cvar_Get("gl1_pointparameters", "1", CVAR_ARCHIVE);
+	r_particle_fade = ri.Cvar_Get("r_particle_fade", "0", CVAR_ARCHIVE);
 
 	ri.Cmd_AddCommand("screenshot", R_ScreenShot);
 	ri.Cmd_AddCommand("imagelist", R_ImageList_f);

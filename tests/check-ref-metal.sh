@@ -5989,6 +5989,34 @@ else
 fi
 seg 21.5 "; HDR light ${hdrlight:-host test}, $hl_mutants mutants refused, $hl_pins limit pins, $hl_pmut mutants refused, $hlprobe"
 
+# what the settings from the OpenGL 3.2 renderer draw (TASK382): tests/metal/rmb_look_probe.m, on the GPU with no window
+# and no ray tracing: the real back ends, and rm_rtfx.c with the host's stubs in place of the effects' scenes
+look="GPU probe skipped"
+if [ ! -s "${tmp:?}/tree/release/ref_metal.metallib" ]; then
+	[ "${CHECK_REF_METAL_REQUIRE:-0}" != 1 ] || bad "CHECK_REF_METAL_REQUIRE=1 and the look probe cannot run: no ref_metal.metallib (${skip:-the build failed})"
+	echo "check-ref-metal: the look probe skipped: no ref_metal.metallib (${skip:-the build failed})"
+elif ! cco -c -std=gnu11 -g -O1 ${psan:-} -DRM_RTFX_HOST -I"$rm_dir" -I"$rm_dir/header" -I. -Itests/metal '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' \
+	-o "${tmp:?}/look_rtfx.o" "$rm_dir/rm_rtfx.c" > "${tmp:?}/probe.out" 2>&1 ||
+	! cco -fobjc-arc -std=gnu11 -Wall -Wextra -Werror -g -O1 -fno-strict-aliasing -fwrapv ${psan:-} -I"$rm_dir" -I"$rm_dir/header" -I. \
+	'-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -o "${tmp:?}/rmb_look_probe" tests/metal/rmb_look_probe.m "${tmp:?}/look_rtfx.o" \
+	"$rm_dir"/rmb_*.m "$rm_dir/rm_pure.c" "$rm_dir/rm_gbuf.c" "$rm_dir/rm_rt.c" "$rm_dir/rm_rtao.c" "$rm_dir/rm_rtdir.c" \
+	"$rm_dir/rm_rtshadow.c" "$rm_dir/rm_rttemporal.c" "$rm_dir/rm_rtwater.c" "$rm_dir/rm_rtgate.c" "$rm_dir/rm_metalfx.c" \
+	"$rm_dir/rm_rtsun.c" "$rm_dir/rm_rtmodel.c" "$rm_dir/common/mtl_matrix.c" "$rm_dir/common/mtl_ring.c" src/common/shared/shared.c \
+	-framework Foundation -framework Metal -framework QuartzCore -framework CoreGraphics -weak_framework MetalFX -lm > "${tmp:?}/probe.out" 2>&1; then
+	cat "${tmp:?}/probe.out"
+	bad "tests/metal/rmb_look_probe.m does not compile"
+elif ! ASAN_OPTIONS=symbolize=0:abort_on_error=0 "${tmp:?}/rmb_look_probe" "${tmp:?}/tree/release" > "${tmp:?}/probe.out" 2>&1; then
+	cat "${tmp:?}/probe.out"
+	bad "tests/metal/rmb_look_probe.m failed"
+elif grep -q '^rmb_look_probe: skipped: ' "${tmp:?}/probe.out"; then
+	[ "${CHECK_REF_METAL_DEVICE_REQUIRE:-0}" != 1 ] || bad "CHECK_REF_METAL_DEVICE_REQUIRE=1 and the look probe found no Metal device"
+	echo "check-ref-metal: the look probe skipped: no Metal device"
+else
+	look=$(sed -n 's/^rmb_look_probe: //p' "${tmp:?}/probe.out" | tail -n 1)
+	case $look in *", 0 failed") ;; *) bad "tests/metal/rmb_look_probe.m printed no result line"; look="";; esac
+fi
+seg 21.6 "; look probe $look"
+
 # metal_rate_start is read once, in RI_Init (TASK161): the cvar's value is used nowhere else in
 # rm_main.c, so a per-frame read, which a mid-run set would move, cannot come back. Scratch mutants:
 # a read in RI_EndFrame, and one at close.

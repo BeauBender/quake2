@@ -4609,6 +4609,27 @@ rm_particle_ok(const float *origin, int color, float alpha)
 	return (color >= 0) && (color < 256) && (alpha >= 0.0f) && (alpha <= 1.0f);
 }
 
+void
+rm_point_fade(rm_avert_t *v, long q, float fade)
+{
+	long i;
+
+	if (!(fade > 0.0f))
+	{
+		return;
+	}
+
+	fade = (fade < RM_FADE_MAX) ? fade : RM_FADE_MAX;
+
+	for (i = 0; i < 4 * q; i++)
+	{
+		if (v[i].pad[1] == 1.0f)
+		{
+			v[i].pad[1] = 1.0f + fade;
+		}
+	}
+}
+
 /* from gl1_main.c, R_DrawParticles and R_DrawParticles2: gammatable[colour byte] and p->alpha * 255 as bytes, read as the shim reads them */
 void
 rm_particle_color(const unsigned *palette, const unsigned char *gamma, int color, float alpha, float *rgba)

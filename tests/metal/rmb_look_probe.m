@@ -1,0 +1,165 @@
+/*
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or (at
+ * your option) any later version.
+ *
+ * =======================================================================
+ *
+ * What the settings that came over from the OpenGL 3.2 renderer draw
+ * (TASK382), on the GPU: the real back end and its shader library on a
+ * layer without a window, 64 by 64 pixels read back. Without a Metal
+ * device it says so and passes. It needs no ray tracing.
+ *
+ * Usage: rmb_look_probe <the directory of ref_metal.metallib>. Run by
+ * tests/check-ref-metal.sh.
+ *
+ * =======================================================================
+ */
+
+#import <Metal/Metal.h>
+#import <QuartzCore/QuartzCore.h>
+
+#include <stdio.h>
+#include <string.h>
+
+#include "header/rmb.h"
+#include "common/mtl_matrix.h"
+#include "common/mtl_shader_math.h"
+
+#define SIDE 64
+
+static int checks, failures;
+static unsigned char px[SIDE * SIDE * 4];   /* the frame, blue first */
+static float ident[16];
+static const rm_viewport_t view = { .w = SIDE, .h = SIDE, .zfar = 1 };
+
+#define CHECK(cond) \
+	do { \
+		checks++; \
+		if (!(cond)) \
+		{ \
+			failures++; \
+			printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); \
+		} \
+	} while (0)
+
+/* src/common/shared/shared.c, linked for rm_pure.c, prints through the engine */
+void
+Com_Printf(const char *msg, ...)
+{
+	(void)msg;
+}
+
+/* channel c (0 red, 1 green, 2 blue) of the pixel x, y */
+static int
+at(int x, int y, int c)
+{
+	return px[(y * SIDE + x) * 4 + 2 - c];
+}
+
+static void
+begin(void)
+{
+	static const float black[4] = { 0, 0, 0, 1 };
+
+	CHECK(rmb_frame_begin(SIDE, SIDE, SIDE, SIDE, black));
+}
+
+static void
+end(void)
+{
+	CHECK(rmb_read(px, sizeof(px)));
+	rmb_frame_end();
+}
+
+/* r_particle_fade: a white point of radius 24, its alpha seen on black */
+static void
+particle(float fade)
+{
+	static const unsigned short idx[6] = { 0, 1, 2, 0, 2, 3 };
+	static const float corner[4][2] = { { -1, -1 }, { 1, -1 }, { 1, 1 }, { -1, 1 } };
+	const float r = 24;
+	rmb_alias_draw_t d;
+	rm_avert_t v[4];
+	int i;
+
+	memset(v, 0, sizeof(v));
+
+	for (i = 0; i < 4; i++)
+	{
+		const float e = r + 1;
+
+		v[i].pos[0] = corner[i][0] * e / (SIDE / 2);
+		v[i].pos[1] = corner[i][1] * e / (SIDE / 2);
+		v[i].pos[3] = 1;
+		v[i].uv[0] = corner[i][0] * e;
+		v[i].uv[1] = corner[i][1] * e;
+		v[i].pad[0] = r;
+		v[i].pad[1] = 1;
+		v[i].color[0] = v[i].color[1] = v[i].color[2] = v[i].color[3] = 1;
+	}
+
+	rm_point_fade(v, 1, fade);
+	memset(&d, 0, sizeof(d));
+	d.point = d.blend = 1;
+	d.zfar = 1;
+	begin();
+	rmb_pass_3d(0);
+	CHECK(rmb_draw_alias(v, 4, idx, 6, &d, ident, &view));
+	end();
+}
+
+static void
+particles(void)
+{
+	particle(0);
+	CHECK(at(32, 32, 0) == 255);
+	CHECK(at(32 + 20, 32, 0) == 255);   /* full up to the rim */
+	particle(1.2f);
+	CHECK(at(32, 32, 0) == 255);
+	CHECK((at(32 + 12, 32, 0) > 200) && (at(32 + 12, 32, 0) < 240));   /* 1.2 * (1 - 1/4) */
+	CHECK((at(32 + 20, 32, 0) > 60) && (at(32 + 20, 32, 0) < 110));
+	CHECK(at(32 + 24, 32, 0) == 0);
+}
+
+int
+main(int argc, char **argv)
+{
+	@autoreleasepool
+	{
+		CAMetalLayer *layer = [CAMetalLayer layer];
+		char err[256] = "";
+		rmb_caps_t caps;
+		rmb_stats_t stats;
+		rm_ledger_t ledger;
+
+		if (argc != 2)
+		{
+			return 2;
+		}
+
+		if (!rmb_open(&caps, err, sizeof(err)))
+		{
+			printf("rmb_look_probe: skipped: %s\n", err);
+			return 0;
+		}
+
+		mtl_mat_identity(ident);
+
+		if (!rmb_resources_open(argv[1], err, sizeof(err)) ||
+			!rmb_attach((__bridge void *)layer, 0, err, sizeof(err)))
+		{
+			printf("rmb_look_probe: %s\n", err);
+			return 1;
+		}
+
+		particles();
+		rmb_detach();
+		rmb_resources_close();
+		rmb_close(&stats, &ledger);
+	}
+
+	printf("rmb_look_probe: %d checks, %d failed\n", checks, failures);
+	return failures != 0;
+}

@@ -81,6 +81,19 @@ mtl_point_coverage(float dx, float dy, float r)
 }
 
 /*
+ * r_particle_fade (TASK382), the soft edge of the OpenGL 3.2 renderer: the
+ * alpha falls with the squared distance from the centre, times fade, to
+ * nothing at the rim of radius r. fade 1.2 is what that renderer had.
+ */
+static inline float
+mtl_point_soft(float dx, float dy, float r, float fade)
+{
+	const float d = (dx * dx + dy * dy) / (r * r);
+
+	return (d < 1.0f) ? mtl_clamp01(fade * (1.0f - d)) : 0.0f;
+}
+
+/*
  * ref_metal's lightmapped world (world_lm, N5): gl1's two texture units
  * on its multitexture path as the shim computes them (mgl_texenv_stage
  * of gl1/metal/mgl_texenv.h, the same expressions in the same order, so

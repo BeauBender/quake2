@@ -335,6 +335,7 @@ R_DrawPoints(const rm_view_t *view, int n)
 		return q == 0;  /* every point outside the clip volume: nothing to draw */
 	}
 
+	rm_point_fade(p_verts, q, r_particle_fade->value);
 	memset(&d, 0, sizeof(d));
 	d.point = 1;
 	d.blend = 1;

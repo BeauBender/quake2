@@ -132,6 +132,7 @@ extern cvar_t *gl1_particle_att_c;
 extern cvar_t *metal_particle_cap;
 extern cvar_t *gl1_particle_square;
 extern cvar_t *gl1_pointparameters;
+extern cvar_t *r_particle_fade;  /* a soft edge, as the OpenGL 3.2 renderer had (TASK382) */
 
 /* from gl1's header/local.h, without the GL fields; a scrap image has no texture of its own (texnum RM_TEXNUM_SCRAP) */
 #define MAX_GLTEXTURES 1024

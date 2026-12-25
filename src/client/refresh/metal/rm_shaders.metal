@@ -387,7 +387,11 @@ rm_fragment_particle(rm_varying3d in [[stage_in]])
 {
 	float4 c = saturate(in.color);
 
-	if (in.pt.w > 0.5)
+	if (in.pt.w > 1.0f)
+	{
+		c.a *= mtl_point_soft(in.pt.x, in.pt.y, in.pt.z, in.pt.w - 1.0f);   /* r_particle_fade */
+	}
+	else if (in.pt.w > 0.5)
 	{
 		c.a *= mtl_point_coverage(in.pt.x, in.pt.y, in.pt.z);
 	}
