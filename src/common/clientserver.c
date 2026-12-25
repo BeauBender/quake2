@@ -44,6 +44,7 @@ static int rd_target;
 static char *rd_buffer;
 static int rd_buffersize;
 static void (*rd_flush)(int target, char *buffer);
+static qboolean recursive; /* Com_Error runs */
 
 void
 Com_BeginRedirect(int target, char *buffer, int buffersize, void (*flush)(int, char *))
@@ -284,6 +285,18 @@ Com_PrintError(const char *msg)
 }
 
 /*
+ * True while Com_Error ends the server and the connection, where another
+ * error ends the program. No text of anyone's runs there: the player's config
+ * files, which their own game directory loads again, wait for the next frame
+ * (Qcommon_ExecConfigs, FIX518).
+ */
+qboolean
+Com_InError(void)
+{
+	return recursive;
+}
+
+/*
  * Both client and server can use this, and it will
  * do the apropriate things.
  */
@@ -292,7 +305,6 @@ Com_Error(int code, const char *fmt, ...)
 {
 	va_list argptr;
 	static char msg[MAXPRINTMSG];
-	static qboolean recursive;
 	int redirected;
 
 	if (recursive)
@@ -317,8 +329,8 @@ Com_Error(int code, const char *fmt, ...)
 #endif
 
 	/* The error ends the line that raised it, a server line too: what
-	   the teardown below queues (CL_Disconnect's revert of `game` execs
-	   the player's configs) is the player's, and so is the next frame's
+	   the teardown below queues (CL_Disconnect's revert of `game` has
+	   the player's configs run) is the player's, and so is the next frame's
 	   text. A server line keeps its source only for its run (FIX153). */
 	Cbuf_ResetSource();
 
@@ -332,6 +344,12 @@ Com_Error(int code, const char *fmt, ...)
 	if (redirected || (code == ERR_DROP))
 	{
 		Com_PrintError(msg);
+	}
+	else if (code == ERR_DISCONNECT)
+	{
+		/* no error of the player's: one line, in front of what the end of
+		   the connection prints (FIX518) */
+		Com_Printf("%s", msg);
 	}
 
 	if (redirected)

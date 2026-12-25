@@ -1136,6 +1136,7 @@ void Com_DPrintf(const char *fmt, ...) PRINTF_ATTR(1, 2);
 void Com_VPrintf(int print_level, const char *fmt, va_list argptr); /* print_level is PRINT_ALL or PRINT_DEVELOPER */
 void Com_MDPrintf(const char *fmt, ...) PRINTF_ATTR(1, 2);
 YQ2_ATTR_NORETURN_FUNCPTR void Com_Error(int code, const char *fmt, ...) PRINTF_ATTR(2, 3);
+qboolean Com_InError(void);
 YQ2_ATTR_NORETURN void Com_Quit(void);
 
 /* Ugly work around for unsupported
@@ -1196,6 +1197,7 @@ extern int time_after_ref;
 
 void Qcommon_Init(int argc, char **argv);
 void Qcommon_ExecConfigs(qboolean addEarlyCmds);
+void Qcommon_ExecDueConfigs(void);
 void Qcommon_ConfigNotLoaded(void);
 qboolean Qcommon_ConfigAsked(const char *text);
 void Qcommon_ConfigLoaded(void);

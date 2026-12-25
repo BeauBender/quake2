@@ -36,6 +36,7 @@ cvar_t *dedicated;
 
 extern cvar_t *color_terminal;
 extern cvar_t *logfile_active;
+extern int cmd_wait; /* a wait runs since then, src/common/cmdparser.c */
 extern jmp_buf abortframe; /* an ERR_DROP occured, exit the entire frame */
 
 #ifndef DEDICATED_ONLY
@@ -68,6 +69,7 @@ int curtime;
 void Key_Init(void);
 void CL_PinsLatch(void);
 qboolean CL_PinsRun(void);
+void CL_ConfigNotice(void);
 void Key_DefaultPadBinds(void);
 qboolean CL_PinsReplaying(void);
 void CL_PinsReplay(void);
@@ -394,27 +396,19 @@ Qcommon_ConfigMayBeWritten(void)
 	return false;
 }
 
+/* A load that an error put off until the next frame, and whose it is */
+static qboolean config_due;
+static int config_due_held;
+
 /*
- * The player's own config files run as the player's text, whichever
- * line changed the game directory: a server line's `game <dir>` too
- * (FIX156). They are the player's files, not the server's bytes, and so
- * the binds in them stay the player's and the next config.cfg write
- * leaves that directory's config.cfg as it was. But when they run because
- * of a server, no line of them sends rcon or holds the value of
- * rcon_password (Cbuf_ConfigBegins, FIX454).
+ * Queues the lines of a load and runs them. held: Cbuf_ConfigBegins.
  */
-void Qcommon_ExecConfigs(qboolean gameStartUp)
+static void
+Qcommon_LoadConfigs(qboolean gameStartUp, int held)
 {
 	const char *start = "exec default.cfg\nexec yq2.cfg\nexec config.cfg\n";
 	const char *rest = "exec autoexec.cfg\n";
-	const int held = Cbuf_ConfigBegins();
 	size_t len;
-
-	/* First of all: the engine can end, or change the directory again,
-	   while the files load and while what waits in front of them runs. */
-	Qcommon_ConfigNotLoaded();
-	config_said = false;
-	Cbuf_ForgetConfig();
 
 #ifndef DEDICATED_ONLY
 	/* Pin harness: a pin run depends on its scenario and command line
@@ -437,6 +431,15 @@ void Qcommon_ExecConfigs(qboolean gameStartUp)
 	{
 		Cbuf_Execute();
 	}
+
+	/* An error in what ran just now ends the frame, and the load is due in the
+	   next one still. So it is when a wait keeps the buffer full. */
+	if (config_due && cmd_wait > 0 && !Cbuf_Fits(len))
+	{
+		return;
+	}
+
+	config_due = false;
 
 	/* The lines are one load, queued all of them or none: the two that
 	   put the defaults in force never run without the exec of the
@@ -467,6 +470,53 @@ void Qcommon_ExecConfigs(qboolean gameStartUp)
 	/* iOS only: the gamepad keys a fresh start has no binding for (TASK150) */
 	Key_DefaultPadBinds();
 #endif
+}
+
+/*
+ * The player's own config files run as the player's text, whichever
+ * line changed the game directory: a server line's `game <dir>` too
+ * (FIX156). They are the player's files, not the server's bytes, and so
+ * the binds in them stay the player's and the next config.cfg write
+ * leaves that directory's config.cfg as it was. But when they run because
+ * of a server, no line of them sends rcon or holds the value of
+ * rcon_password (Cbuf_ConfigBegins, FIX454).
+ */
+void Qcommon_ExecConfigs(qboolean gameStartUp)
+{
+	const int held = Cbuf_ConfigBegins();
+
+	/* First of all: the engine can end, or change the directory again,
+	   while the files load and while what waits in front of them runs. */
+	Qcommon_ConfigNotLoaded();
+	config_said = false;
+	Cbuf_ForgetConfig();
+
+	config_due = Com_InError();
+	config_due_held = held;
+
+	if (!config_due)
+	{
+		Qcommon_LoadConfigs(gameStartUp, held);
+	}
+}
+
+/*
+ * The first thing in a frame (Qcommon_Frame): the load that an error put off.
+ * The end of a connection brings the player's game directory back, and its
+ * files can raise an error, as what waits in front of them can. Within
+ * Com_Error that would end the program. Here it ends the line, as anywhere,
+ * and the rest of the files runs in the frames behind it (FIX518).
+ */
+void
+Qcommon_ExecDueConfigs(void)
+{
+	if (config_due)
+	{
+		Qcommon_LoadConfigs(false, config_due_held);
+#ifndef DEDICATED_ONLY
+		CL_ConfigNotice();
+#endif
+	}
 }
 
 static qboolean checkForHelp(int argc, char **argv)
@@ -755,6 +805,8 @@ Qcommon_Frame(int usec)
 	{
 		return;
 	}
+
+	Qcommon_ExecDueConfigs();
 
 
 	/* Pin harness replay: one recorded frame into the renderer and

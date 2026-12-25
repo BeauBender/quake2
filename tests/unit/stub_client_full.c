@@ -260,6 +260,19 @@ CL_WriteConfiguration(void)
 }
 
 void CL_WriteDemoMessage(void) { }
+
+/* What clientserver.c calls for Con_Print, CL_Drop and CL_Shutdown (Makefile). */
+void stub_print(char *text) { }
+qboolean stub_error_ends_connection;
+void stub_error_shutdown(void) { }
+void
+stub_error_drop(void)
+{
+	if (stub_error_ends_connection)
+	{
+		CL_Drop();
+	}
+}
 void CL_ParseStatusMessage(void) { stub_not_reachable("CL_ParseStatusMessage"); }
 void CL_ParseInventory(void) { stub_not_reachable("CL_ParseInventory"); }
 void CL_DrawInventory(void) { }
