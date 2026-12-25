@@ -1981,14 +1981,17 @@ test_graphics_speed(void)
 
 	/* its end: the page again, on the item; the preset offers the new look, and only a pick writes it */
 	SetCv(VIDGFX_SPEED_CVAR, "1.0100 10 Apple M9");
-	nwrites = 0;
+	memset(writes, 0, sizeof(writes));
 	M_Menu_GfxSpeed_f();
 	page = menu;
 	item = page->items[page->cursor];
 	CHECK(!strcmp(item->name, "measure this device") && !strncmp(item->statusbar, "1.01 of an M6", 13) &&
 		strstr(item->statusbar, "again"), "after it: %s: %s", item->name, item->statusbar);
 	CheckStatus("measured", item->statusbar);
-	CHECK(nwrites == 0, "the end of it wrote %d cvars", nwrites);
+	for (int i = 0; i < VidRules_GfxNum(); i++)
+	{
+		CHECK(!Writes(VidRules_GfxRow(i)->cvar), "the end of it wrote %s", VidRules_GfxRow(i)->cvar);
+	}
 	Open("metal", "15");
 	CHECK(!strcmp(Item("graphics preset")->statusbar, "aims at 30 fps; pick it again to fit"), "the new fit says %s",
 		Item("graphics preset")->statusbar);
