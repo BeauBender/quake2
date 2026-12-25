@@ -178,81 +178,6 @@ Mod_LoadSubmodels(gl3model_t *loadmodel, byte *mod_base, lump_t *l)
 extern void
 GL3_SubdivideSurface(msurface_t *fa, gl3model_t* loadmodel);
 
-static int calcTexinfoAndFacesSize(byte *mod_base, const lump_t *fl, const lump_t *tl)
-{
-	dface_t* face_in = (void *)(mod_base + fl->fileofs);
-	texinfo_t* texinfo_in = (void *)(mod_base + tl->fileofs);
-
-	if (fl->filelen % sizeof(*face_in) || tl->filelen % sizeof(*texinfo_in))
-	{
-		// will error out when actually loading it
-		return 0;
-	}
-
-	int ret = 0;
-
-	int face_count = fl->filelen / sizeof(*face_in);
-	int texinfo_count = tl->filelen / sizeof(*texinfo_in);
-
-	{
-		// out = Hunk_Alloc(count * sizeof(*out));
-		int baseSize = face_count * sizeof(msurface_t);
-		baseSize = (baseSize + 31) & ~31;
-		ret += baseSize;
-
-		int ti_size = texinfo_count * sizeof(mtexinfo_t);
-		ti_size = (ti_size + 31) & ~31;
-		ret += ti_size;
-	}
-
-	int numWarpFaces = 0;
-
-	for (int surfnum = 0; surfnum < face_count; surfnum++, face_in++)
-	{
-		int numverts = LittleShort(face_in->numedges);
-		int ti = LittleShort(face_in->texinfo);
-		if ((ti < 0) || (ti >= texinfo_count))
-		{
-			return 0; // will error out
-		}
-		int texFlags = LittleLong(texinfo_in[ti].flags);
-
-		/* set the drawing flags */
-		if (texFlags & SURF_WARP)
-		{
-			// more than 60 edges is refused in GL3_SubdivideSurface(): counted here like the
-			// others, or the hunk is too small to get that far (FIX17)
-
-			// GL3_SubdivideSurface(out, loadmodel); /* cut up polygon for warps */
-			// for each (pot. recursive) call to R_SubdividePolygon():
-			//   sizeof(glpoly_t) + ((numverts - 4) + 2) * sizeof(gl3_3D_vtx_t)
-
-			// this is tricky, how much is allocated depends on the size of the surface
-			// which we don't know (we'd need the vertices etc to know, but we can't load
-			// those without allocating...)
-			// so we just count warped faces and use a generous estimate below
-
-			++numWarpFaces;
-		}
-		else
-		{
-			// GL3_LM_BuildPolygonFromSurface(out);
-			// => poly = Hunk_Alloc(sizeof(glpoly_t) + (numverts - 4) * sizeof(gl3_3D_vtx_t));
-			int polySize = sizeof(glpoly_t) + (numverts - 4) * sizeof(gl3_3D_vtx_t);
-			polySize = (polySize + 31) & ~31;
-			ret += polySize;
-		}
-	}
-
-	// yeah, this is a bit hacky, but it looks like for each warped face
-	// 256-55000 bytes are allocated (usually on the lower end),
-	// so just assume 48k per face to be safe
-	ret += numWarpFaces * 49152;
-	ret += 5000000; // and 5MB extra just in case
-
-	return ret;
-}
-
 static void
 Mod_LoadFaces(gl3model_t *loadmodel, byte *mod_base, lump_t *l)
 {
@@ -503,22 +428,26 @@ Mod_LoadBrushModel(gl3model_t *mod, void *buffer, int modfilelen)
 	}
 
 	// calculate the needed hunksize from the lumps
-	int hunkSize = 0;
+	long long hunkSize = 5000000; // 5MB extra just in case
 	hunkSize += Mod_CalcLumpHunkSize(&header->lumps[LUMP_VERTEXES], sizeof(dvertex_t), sizeof(mvertex_t), 0);
 	hunkSize += Mod_CalcLumpHunkSize(&header->lumps[LUMP_EDGES], sizeof(dedge_t), sizeof(medge_t), 0);
 	hunkSize += sizeof(medge_t) + 31; // for count+1 in Mod_LoadEdges()
-	int surfEdgeCount = (header->lumps[LUMP_SURFEDGES].filelen+sizeof(int)-1)/sizeof(int);
-	if(surfEdgeCount < MAX_MAP_SURFEDGES) // else it errors out later anyway
-		hunkSize += Mod_CalcLumpHunkSize(&header->lumps[LUMP_SURFEDGES], sizeof(int), sizeof(int), 0);
+	hunkSize += Mod_CalcLumpHunkSize(&header->lumps[LUMP_SURFEDGES], sizeof(int), sizeof(int), 0);
 	hunkSize += Mod_CalcLumpHunkSize(&header->lumps[LUMP_LIGHTING], 1, 1, 0);
 	hunkSize += (MOD_LIGHT_ROOM + 31) & ~31;
 	hunkSize += Mod_CalcLumpHunkSize(&header->lumps[LUMP_PLANES], sizeof(dplane_t), sizeof(cplane_t)*2, 0);
-	hunkSize += calcTexinfoAndFacesSize(mod_base, &header->lumps[LUMP_FACES], &header->lumps[LUMP_TEXINFO]);
+	hunkSize += Mod_CalcLumpHunkSize(&header->lumps[LUMP_TEXINFO], sizeof(texinfo_t), sizeof(mtexinfo_t), 0);
+	hunkSize += Mod_CalcFacesHunkSize(mod_base, header, sizeof(msurface_t), sizeof(glpoly_t), sizeof(gl3_3D_vtx_t));
 	hunkSize += Mod_CalcLumpHunkSize(&header->lumps[LUMP_LEAFFACES], sizeof(short), sizeof(msurface_t *), 0); // yes, out is indeed a pointer!
 	hunkSize += Mod_CalcLumpHunkSize(&header->lumps[LUMP_VISIBILITY], 1, 1, 0);
 	hunkSize += Mod_CalcLumpHunkSize(&header->lumps[LUMP_LEAFS], sizeof(dleaf_t), sizeof(mleaf_t), 0);
 	hunkSize += Mod_CalcLumpHunkSize(&header->lumps[LUMP_NODES], sizeof(dnode_t), sizeof(mnode_t), 0);
 	hunkSize += Mod_CalcLumpHunkSize(&header->lumps[LUMP_MODELS], sizeof(dmodel_t), sizeof(gl3model_t), 0);
+
+	if (!Mod_CheckHunkSize(hunkSize, why, sizeof(why)))
+	{
+		Com_Error(ERR_DROP, "%s: %s: %s", __func__, mod->name, why);
+	}
 
 	mod->extradata = Hunk_Begin(hunkSize);
 	mod->type = mod_brush;
@@ -677,7 +606,7 @@ Mod_ForName(const char *name, gl3model_t *parent_model, qboolean crash)
 	Mod_LoadBegin(mod, buf);
 
 	/* call the apropriate loader */
-	switch (LittleLong(*(unsigned *)buf))
+	switch (Mod_FileId(mod->name, buf, modfilelen))
 	{
 		case IDALIASHEADER:
 			{

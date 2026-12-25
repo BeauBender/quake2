@@ -25,52 +25,15 @@
  * =======================================================================
  */
 
-#include <float.h>
-
 #include "header/local.h"
 #include "../files/surfbounds.h"
 
 static void
-R_BoundPoly(int numverts, float *verts, vec3_t mins, vec3_t maxs)
-{
-	int i, j;
-	float *v;
-
-	/* with 9999 here a polygon wholly beyond that was cut at the same place without end */
-	mins[0] = mins[1] = mins[2] = FLT_MAX;
-	maxs[0] = maxs[1] = maxs[2] = -FLT_MAX;
-	v = verts;
-
-	for (i = 0; i < numverts; i++)
-	{
-		for (j = 0; j < 3; j++, v++)
-		{
-			if (*v < mins[j])
-			{
-				mins[j] = *v;
-			}
-
-			if (*v > maxs[j])
-			{
-				maxs[j] = *v;
-			}
-		}
-	}
-}
-
-static const float SUBDIVIDE_SIZE = 64.0f;
-
-static void
 R_SubdividePolygon(int numverts, float *verts, msurface_t *warpface)
 {
-	int i, j, k;
-	vec3_t mins, maxs;
-	float m;
-	float *v;
+	int i;
 	vec3_t front[MOD_MAX_WARP_SPLIT], back[MOD_MAX_WARP_SPLIT];
 	int f, b;
-	float dist[64];
-	float frac;
 	glpoly_t *poly;
 	float s, t;
 	vec3_t total;
@@ -85,73 +48,9 @@ R_SubdividePolygon(int numverts, float *verts, msurface_t *warpface)
 		Com_Error(ERR_DROP, "numverts = %i", numverts);
 	}
 
-	R_BoundPoly(numverts, verts, mins, maxs);
-
-	for (i = 0; i < 3; i++)
+	/* the hunk has room for the pieces that this cut makes */
+	if (Mod_SplitWarp(numverts, verts, front, &f, back, &b))
 	{
-		m = (mins[i] + maxs[i]) * 0.5;
-		m = SUBDIVIDE_SIZE * floor(m / SUBDIVIDE_SIZE + 0.5);
-
-		if (maxs[i] - m < 8)
-		{
-			continue;
-		}
-
-		if (m - mins[i] < 8)
-		{
-			continue;
-		}
-
-		/* cut it */
-		v = verts + i;
-
-		for (j = 0; j < numverts; j++, v += 3)
-		{
-			dist[j] = *v - m;
-		}
-
-		/* wrap cases */
-		dist[j] = dist[0];
-		v -= i;
-		VectorCopy(verts, v);
-
-		f = b = 0;
-		v = verts;
-
-		for (j = 0; j < numverts; j++, v += 3)
-		{
-			if (dist[j] >= 0)
-			{
-				VectorCopy(v, front[f]);
-				f++;
-			}
-
-			if (dist[j] <= 0)
-			{
-				VectorCopy(v, back[b]);
-				b++;
-			}
-
-			if ((dist[j] == 0) || (dist[j + 1] == 0))
-			{
-				continue;
-			}
-
-			if ((dist[j] > 0) != (dist[j + 1] > 0))
-			{
-				/* clip point */
-				frac = dist[j] / (dist[j] - dist[j + 1]);
-
-				for (k = 0; k < 3; k++)
-				{
-					front[f][k] = back[b][k] = v[k] + frac * (v[3 + k] - v[k]);
-				}
-
-				f++;
-				b++;
-			}
-		}
-
 		R_SubdividePolygon(f, front[0], warpface);
 		R_SubdividePolygon(b, back[0], warpface);
 		return;

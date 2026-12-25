@@ -215,7 +215,20 @@ extern void Mod_LoadPlanes (const char *name, cplane_t **planes, int *numplanes,
 	const byte *mod_base, const lump_t *l, int extra);
 extern void Mod_LoadSurfedges (const char *name, int **surfedges, int *numsurfedges,
 	const byte *mod_base, const lump_t *l, int extra);
-extern int Mod_CalcLumpHunkSize(const lump_t *l, int inSize, int outSize, int extra);
+extern long long Mod_CalcLumpHunkSize(const lump_t *l, int inSize, int outSize, int extra);
+
+/*
+ * The most memory a map may take, 256 MB. The largest stock map takes
+ * STOCKMAX. At the limits of the file format (MAX_MAP_*) a map takes about
+ * 50 MB, and what is left is room for a million pieces of warped faces.
+ */
+#define MOD_MAX_HUNK (256 << 20)
+extern qboolean Mod_CheckHunkSize(long long size, char *why, size_t whysize);
+extern long long Mod_CalcFacesHunkSize(const byte *mod_base, const dheader_t *header,
+	int surfsize, int polysize, int vertsize);
+extern qboolean Mod_SplitWarp(int numverts, float *verts, vec3_t *front, int *numfront,
+	vec3_t *back, int *numback);
+extern int Mod_FileId(const char *name, const void *buf, int len);
 /* the BSP checks before any lump is read (FIX118): false with the reason in why */
 extern qboolean Mod_CheckLumps(const byte *mod_base, const dheader_t *header, int len,
 	char *why, size_t whysize);

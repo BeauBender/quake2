@@ -1007,7 +1007,8 @@ Mod_LoadMarksurfaces(model_t *loadmodel, byte *mod_base, lump_t *l)
 static void
 Mod_LoadBrushModel(model_t *mod, void *buffer, int modfilelen)
 {
-	int i, hunkSize = 0;
+	int i;
+	long long hunkSize = 0;
 	dheader_t *header;
 	byte *mod_base;
 	char why[256];
@@ -1064,6 +1065,11 @@ Mod_LoadBrushModel(model_t *mod, void *buffer, int modfilelen)
 	hunkSize += Mod_CalcLumpHunkSize(&header->lumps[LUMP_LEAFS], sizeof(dleaf_t), sizeof(mleaf_t), 0);
 	hunkSize += Mod_CalcLumpHunkSize(&header->lumps[LUMP_NODES], sizeof(dnode_t), sizeof(mnode_t), 0);
 	hunkSize += Mod_CalcLumpHunkSize(&header->lumps[LUMP_MODELS], sizeof(dmodel_t), sizeof(model_t), 0);
+
+	if (!Mod_CheckHunkSize(hunkSize, why, sizeof(why)))
+	{
+		RM_Refuse(mod, "%s", why);
+	}
 
 	mod->extradata = Hunk_Begin(hunkSize);
 	mod->type = mod_brush;

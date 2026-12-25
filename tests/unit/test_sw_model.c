@@ -729,3 +729,23 @@ TEST(light_coords_are_on_the_face_or_on_none)
 {
 	fb_light_coords_cases();
 }
+
+TEST(sw_model_refuses_a_file_without_a_whole_file_id)
+{
+	fb_short_file_cases();
+}
+
+TEST(sw_model_refuses_a_submodel_outside_the_faces_and_nodes)
+{
+	fb_submodel_cases();
+}
+
+TEST(sw_model_refuses_a_map_that_takes_too_much_memory)
+{
+	fb_hunk_cases();
+}
+
+TEST(sw_model_refuses_a_face_without_a_texinfo)
+{
+	fb_texinfo_cases();
+}
