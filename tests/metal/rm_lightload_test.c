@@ -59,6 +59,7 @@ cvar_t *r_modulate = &t_modulate, *r_fixsurfsky = &t_fixsky, *r_lightlevel = &t_
 
 static byte t_file[3 << 20];
 static int t_len;
+static int t_tail;   /* bytes of 0 that the file has behind t_file's */
 static jmp_buf t_drop;
 static char t_why[512];
 
@@ -147,9 +148,9 @@ static int
 t_load(const char *name, void **buf)
 {
 	(void)name;
-	*buf = malloc(t_len);
+	*buf = calloc(1, t_len + t_tail);
 	memcpy(*buf, t_file, t_len);
-	return t_len;
+	return t_len + t_tail;
 }
 
 static void
@@ -1005,6 +1006,76 @@ test_placed(void)
 	}
 }
 
+/* loads t_file as it is now: 1, or 0 when it is refused with this text */
+static int
+t_file_loads(const char *why)
+{
+	static int serial;
+	char name[32];
+
+	snprintf(name, sizeof(name), "damaged%d", serial++);
+	t_why[0] = 0;
+
+	if (setjmp(t_drop))
+	{
+		CHECK(why && strstr(t_why, why));
+		return 0;
+	}
+
+	RI_BeginRegistration(name);
+	RI_EndRegistration();
+	return 1;
+}
+
+/*
+ * FIX17: a submodel outside the map's faces, nodes and leafs, a map that
+ * takes too much memory and a model file without a whole file id are
+ * refused as in the other renderers (tests/unit/facebounds.h).
+ */
+static void
+test_damaged(void)
+{
+	static const t_face_t f = { 0, 64, 100, { 0, 1, 2, 255 } };
+	static const struct { int head, first, num, ok; } subs[] = {
+		{ 0, 0, 1, 1 }, { 0, 1, 0, 1 }, { 0, 1, 1, 0 }, { 0, 0, 2, 0 }, { 0, -1, 1, 0 }, { 0, 0, -1, 0 },
+		{ 1, 0, 1, 0 }, { -2, 0, 0, 1 }, { -3, 0, 0, 0 }, { -1, 0, 1, 0 },
+	};
+	dheader_t *h = (dheader_t *)t_file;
+	dmodel_t *m;
+	int i;
+
+	for (i = 0; i < (int)(sizeof(subs) / sizeof(subs[0])); i++)
+	{
+		CHECK(t_map("whole", &f, 1, 325));
+		m = t_lump(LUMP_MODELS, 2 * sizeof(*m));
+		m[0].numfaces = 1;
+		m[1].headnode = subs[i].head;
+		m[1].firstface = subs[i].first;
+		m[1].numfaces = subs[i].num;
+		CHECK(t_file_loads("submodel 1 ") == subs[i].ok);
+	}
+
+	/* more models than 256 MB hold: refused for the memory, before Mod_LoadSubmodels counts them */
+	CHECK(t_map("whole", &f, 1, 325));
+	t_tail = ((256 << 20) / (int)sizeof(model_t) + 1) * (int)sizeof(*m);
+	h->lumps[LUMP_MODELS].fileofs = t_len;
+	h->lumps[LUMP_MODELS].filelen = t_tail;
+	CHECK(!t_file_loads("bytes of memory, more than"));
+	t_tail = 0;
+
+	for (t_len = 1; t_len < 4; t_len++)
+	{
+		t_why[0] = 0;
+
+		if (!setjmp(t_drop))
+		{
+			RI_RegisterModel("models/short/tris.md2");
+		}
+
+		CHECK(strstr(t_why, "is too short"));
+	}
+}
+
 int
 main(int argc, char **argv)
 {
@@ -1041,6 +1112,7 @@ main(int argc, char **argv)
 	test_point();
 	test_again();
 	test_placed();
+	test_damaged();
 	Mod_FreeAll();
 
 	printf("rm_lightload_test: %d checks, %d failed\n", checks, failures);

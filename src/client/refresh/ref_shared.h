@@ -219,8 +219,9 @@ extern long long Mod_CalcLumpHunkSize(const lump_t *l, int inSize, int outSize, 
 
 /*
  * The most memory a map may take, 256 MB. The largest stock map takes
- * STOCKMAX. At the limits of the file format (MAX_MAP_*) a map takes about
- * 50 MB, and what is left is room for a million pieces of warped faces.
+ * 10 MB (power2 in gl3). At the limits of the file format (MAX_MAP_*) a map
+ * takes about 50 MB, and the rest has room for more than 700,000 pieces of
+ * warped faces: over 20 sheets across the whole world, drawn on both sides.
  */
 #define MOD_MAX_HUNK (256 << 20)
 extern qboolean Mod_CheckHunkSize(long long size, char *why, size_t whysize);

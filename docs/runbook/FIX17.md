@@ -8,9 +8,9 @@ the code each renderer has for itself; what the card still leaves open is at the
 | Defect | Site | Rule |
 |---|---|---|
 | D10 | gl1 `R_SubdivideSurface` (`gl1_warp.c`), gl3 `GL3_SubdivideSurface` (`gl3_warp.c`) | a warped face has 3 to 60 edges, checked before they are copied into `vec3_t verts[64]`; the test in `R_SubdividePolygon` came after the copy |
-| D10 | gl1 and gl3 `calcTexinfoAndFacesSize` | a warped face of more than 60 edges is counted like any other. The function returned 0 for it, so the hunk had no room for the faces and `Hunk_Alloc` ended the program (`Sys_Error`) before the refusal |
+| D10 | gl1 and gl3 `calcTexinfoAndFacesSize` (now `Mod_CalcFacesHunkSize`) | a warped face of more than 60 edges is counted like any other. The function returned 0 for it, so the hunk had no room for the faces and `Hunk_Alloc` ended the program (`Sys_Error`) before the refusal |
 | D10 | gl1 and gl3 `R_SubdividePolygon` | the two sides of a cut have room for 90 vertices, the most that 60 give; a side of more than 60 is refused at the next call, as before |
-| D10 | gl1 and gl3 `R_BoundPoly` | a warped face that lies wholly beyond 9999 units on an axis is cut in the end; it was cut at the same place until the stack was gone |
+| D10 | gl1 and gl3 `R_BoundPoly` (now in `Mod_SplitWarp`) | a warped face that lies wholly beyond 9999 units on an axis is cut in the end; it was cut at the same place until the stack was gone |
 | like D10 | soft `R_BuildPolygonFromSurface`, `R_ClipPolyFace` (`sw_poly.c`) | a translucent face has at most 128 edges, checked before they are copied, and a plane of the view has room for the 192 points it can make of them |
 | like D10 | soft `R_DrawPoly` (`sw_poly.c`) | the two edges of a translucent polygon fill in no more rows than the view has |
 | D12 | gl1, gl3 and soft `Mod_LoadFaces` | `Mod_LightRun` decides what a face's `lightofs` is worth; the rule is in the section after the next |
@@ -345,18 +345,13 @@ On `509bde39`, the merge with the lane ahead (FIX40), which still had the first 
 
 ## What the card still leaves open
 
-- **D7**, open: `Mod_ForName` reads the first 4 bytes of a file that may hold 1 or 2.
+- **D7**, closed: see "A damaged file is refused" below.
 - **D8**, closed on `main`: `Mod_DecompressVis` stops at the row, the buffer and the lump's end (`files/pvs.c`).
 - **D9**, closed on `main` by FIX43: `Mod_CheckNodeTree` refuses a node with two parents.
 - **D11**, closed on `main`: `Mod_CheckFaceEdges` (`files/models.c`) bounds a face's edge count, its `firstedge`, each
   surfedge and each edge's vertices, and all four loaders call it before they read a lump.
 - **D13**, closed on `main`: `Mod_CheckLumps` bounds `nexttexinfo` and refuses a chain that never ends.
-- **D14**, half open: `Mod_CheckNodes` bounds a node's faces and model 0's head node. A submodel's
-  `firstface` and `numfaces`, and a negative `headnode` of a submodel, are still taken as they are.
-- **The hunk size**, open: it is summed in `int` with no limit. `calcTexinfoAndFacesSize` (gl1, gl3) also
-  still returns 0 for a texinfo number out of range, so that map ends the program (`Sys_Error`) where
-  `Mod_LoadFaces` would refuse it. And it counts 49,152 bytes for each warped face, while the number of pieces grows with the
-  area: 64 warped faces of four edges and 2048 units a side end the program too (`Hunk_Alloc: overflow`).
+- **D14** and **the hunk size**, closed: see "A damaged file is refused" below.
 - **A valid map with a face of very many edges**, open: `ericw-tools` can write one (see above). gl1, gl3 and `ref_metal`
   refuse a warped face of more than 60, and gl1 and gl3 a cut that leaves 61, which a convex face of 60 can come to; soft
   refuses a translucent one that keeps more than 68 points after a plane. That was so before the slice.
@@ -372,3 +367,87 @@ On `509bde39`, the merge with the lane ahead (FIX40), which still had the first 
   like any other face, and
   `CalcSurfaceExtents` does not hold a sky face to 256 units, so a wider one seen from close by ended in
   `ERR_FATAL` ("bad cache width", `D_SCAlloc`). A sky face that is translucent too got there from the world as well.
+
+## A damaged file is refused
+
+The last slice: D7, D14 and the memory a map takes. Each rule is one function in `src/client/refresh/files/models.c` that
+the renderers call, and each refusal is an `ERR_DROP` with a message.
+
+| Rule | What is refused | Before |
+|---|---|---|
+| `Mod_FileId` (gl1, gl3, soft; `ref_metal` had the rule) | a model file of 1 to 3 bytes: "is too short". An empty file is still no file: `FS_LoadFile` gives no buffer | a file of 1 or 2 bytes was read past its allocation |
+| `Mod_CheckNodes` (all four) | a model whose faces are not all in the faces lump, whose head is neither a node nor a leaf of the map, or that is a leaf and has faces | they were taken as they were; `ref_metal` checked the faces |
+| `Mod_CheckHunkSize` (all four) | a map that takes more than 256 MB (`MOD_MAX_HUNK`) | the sum was an `int`, which a long lump could wrap |
+| `Mod_CalcFacesHunkSize` (gl1, gl3) | nothing: it counts what `Mod_LoadFaces` will take | 48 KB for each warped face, and 0 for a map with a bad texinfo number, so both could end the program |
+
+**A negative head node** is the leaf -1 - head. The collision model takes one that the map has (`collision.c`, the check of
+`headnode`), and base2 has such a submodel, without faces. Faces hang on nodes, so a compiler writes none for a
+submodel that is one leaf. The renderers mark lights from the head of a submodel they draw, and they draw none
+without faces, so a leaf's number is never used as a node. One that has faces is refused.
+
+**The pieces of a warped face** are counted with the function that cuts them, `Mod_SplitWarp`, which gl1 and gl3 now share.
+So the reserved memory is what the load takes, and the 5 MB that were always added. 64 warped faces of 2048 units a side
+load; they ended the program.
+
+**Why 256 MB.** Largest stock map of each renderer, as `modellist` gives it, without the 5 MB:
+
+| gl3 | gl1 | `ref_metal` | soft |
+|---|---|---|---|
+| 9,923,392 (`power2`) | 8,799,104 (`power2`) | 5,848,768 (`lab`) | 5,197,216 (`lab`) |
+
+A map at every limit of the file format (`MAX_MAP_*`) takes about 50 MB. What is left has room for more than 700,000 pieces of 64
+units, over 20 sheets of water across the whole world of 8192 units, drawn on both sides. The count is exact, so a map
+that fitted before still fits. The one exception is a map that takes more than 256 MB, which up to 2 GB could load
+before; no compiler's limits come near it.
+
+**soft and `ref_metal`** have no polygons on the hunk, so only a very long lump could wrap their sum. They use the same
+64-bit sum and the same bound.
+
+**Tests** (`tests/unit/facebounds.h`, for each of gl1, gl3 and soft, and `test_bspgraph.c`):
+
+- `..._refuses_a_file_without_a_whole_file_id`: 1, 2, 3 and 4 bytes, and an empty file.
+- `..._refuses_a_submodel_outside_the_faces_and_nodes`: the last range and the last head that are taken, one past each, and
+  a leaf with and without a face.
+- `..._refuses_a_map_that_takes_too_much_memory`: the most submodels that fit into 256 MB, and one more.
+- `..._refuses_a_face_without_a_texinfo`.
+- `<gl1|gl3>_model_counts_the_pieces_of_a_warped_face`: faces of 16 to 2048 units leave the 5 MB and less than 128 bytes; from
+  131,072 units on the map is refused.
+- `bspgraph_hunk_size_has_a_bound`, `bspgraph_hunk_size_does_not_wrap`.
+
+Against the loaders before the slice (`47b2591a7`):
+
+```
+file id, all three:      console lacks "models/fb/tris.md2 is too short"
+submodel, all three:     expected Com_Error(ERR_DROP) from Mod_LoadBrushModel (9 of 9)
+memory, all three:       expected Com_Error(ERR_DROP) from Mod_LoadBrushModel
+texinfo, gl1:            Sys_Error: Hunk_Alloc: overflow 108384 > 100047
+texinfo, gl3:            Sys_Error: Hunk_Alloc: overflow 105824 > 100047
+warped faces, gl1:       Sys_Error: Hunk_Alloc: overflow 8255136 > 8255055
+warped faces, gl3:       Sys_Error: Hunk_Alloc: overflow 8252640 > 8252495
+```
+
+`tests/metal/rm_lightload_test.c` (`test_damaged`, run by `tests/check-ref-metal.sh`) has the submodels, the memory and the short
+file for `ref_metal`.
+
+Each of these taken back alone fails its case:
+
+| Taken back | Result |
+|---|---|
+| the file's length, or 3 for 4 | the message is not there |
+| the faces, the node or the leaf bound of a submodel, or the leaf bound by one | no `ERR_DROP`, or another message |
+| a leaf as a head | the legal submodel is refused |
+| a leaf without faces | no `ERR_DROP` |
+| the 256 MB, or `>=` for `>` | no `ERR_DROP`; the last size is refused |
+| the lump's size in `long long` | the longest lump wraps |
+| the pieces, for 48 KB a face, or a piece one vertex shorter | the hunk has not the 5 MB left |
+| the end of the count at the bound | a face of 1e9 units did not end in 45 seconds |
+| the count up to a bad texinfo number | `Sys_Error: Hunk_Alloc: overflow` |
+
+**The same picture as before.** On a host with Apple's software OpenGL and a Metal device without ray tracing:
+
+- Every stock map loaded, one after the other, in a window of 320 by 240: 47 of 47 in soft, gl1, gl3 and `ref_metal`, no refusal.
+  In gl1 the size of each world is the one it had with the renderer before.
+- Renderer pins, scenario `world`, `demo1.dm2`, the renderers of `47b2591a7` against these under the same engine, byte
+  for byte: 23 of 23 frames equal in soft, in gl1 and in `ref_metal`. gl3 has no pins from this run.
+- The old cut and `Mod_SplitWarp` side by side, in a program outside the repository: 200,000 random polygons of 3 to 60
+  corners, 69,223,610 pieces, the same bytes at `-O2` and at `-O0`.
