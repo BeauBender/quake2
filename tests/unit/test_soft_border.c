@@ -170,7 +170,7 @@ R_EndFrame(void)
 		const int x = i % win_w - scr_vrect.x, y = i / win_w - scr_vrect.y;
 
 		untiled += (x < 0 || x >= scr_vrect.width || y < 0 || y >= scr_vrect.height) &&
-			vid_buffer[i] != TILE;
+			vid_buffer[i] != tile_pixels[i / win_w % 64 * 64 + i % win_w % 64];
 	}
 
 	loading += !cl.refresh_prepped && untiled == win_w * win_h - scr_vrect.width * scr_vrect.height;
@@ -273,14 +273,12 @@ typedef struct
 	int draws[4];   /* of the tile in one frame, with each of the huds */
 } small_view_t;
 
+/* the client in a game, drawn by the renderer, with no map loaded yet */
 static void
-loaded_view(void *arg)
+start_client(int w, int h, const char *viewsize)
 {
-	const small_view_t *v = arg;
-	int i, draws;
-
-	win_w = v->w;
-	win_h = v->h;
+	win_w = w;
+	win_h = h;
 	memset(tile_pixels, TILE, sizeof(tile_pixels));
 	memset(other_pixels, OTHER, sizeof(other_pixels));
 	stub_client_cvars();
@@ -292,7 +290,7 @@ loaded_view(void *arg)
 	/* TASK374: there before a view is drawn, for "optimize speed" to hold */
 	T_CHECK(Cvar_FindVar("crosshair_3d") && Cvar_FindVar("crosshair_3d_glow"));
 	set_cvars();
-	Cvar_SetValue("viewsize", v->viewsize);
+	Cvar_Set("viewsize", viewsize);
 
 	ri = (refimport_t){ .Cvar_Get = Cvar_Get, .Cvar_Set = Cvar_Set, .Cvar_SetValue = Cvar_SetValue,
 		.Cmd_AddCommand = Cmd_AddCommand, .Cmd_RemoveCommand = Cmd_RemoveCommand,
@@ -303,6 +301,15 @@ loaded_view(void *arg)
 	cls.state = ca_active;
 	cl.refdef.fov_x = 90;
 	Q_strlcpy(cl.configstrings[CS_MODELS + 1], "maps/test.bsp", sizeof(cl.configstrings[0]));
+}
+
+static void
+loaded_view(void *arg)
+{
+	const small_view_t *v = arg;
+	int i, draws;
+
+	start_client(v->w, v->h, va("%d", v->viewsize));
 
 	for (i = 0; i < 8 && !t_failures(); i++)
 	{
@@ -357,4 +364,124 @@ TEST(soft_border_is_drawn_after_the_loading_screen)
 	{
 		T_EQ_INT(t_expect_exit(loaded_view, &views[i], out, sizeof(out)), 0);
 	}
+}
+
+/* ---- FIX522 ---- */
+
+/* The border and the view for every size a player can choose: the view as
+   it was before FIX522, and the tile, of many colours here, in its place. */
+static void
+every_viewsize(void *arg)
+{
+	int size, i, draws;
+
+	start_client(WIDE_W, WIDE_H, "100");
+	T_EQ_INT(game_frames(4, &draws), 0);
+
+	for (i = 0; i < 64 * 64; i++)
+	{
+		tile_pixels[i] = 10 + i % 241;
+	}
+
+	for (size = 100; size >= 40; size--)
+	{
+		Cvar_SetValue("viewsize", size);
+		/* what of the border is on the screen already is of the old view's */
+		SCR_DirtyScreen();
+		T_EQ_INT(game_frames(3, &draws), 0);
+		T_EQ_INT(scr_vrect.width, WIDE_W * size / 100);
+		T_EQ_INT(scr_vrect.height, WIDE_H * size / 100);
+		T_EQ_INT(scr_vrect.x, (WIDE_W - scr_vrect.width) / 2);
+		T_EQ_INT(scr_vrect.y, (WIDE_H - scr_vrect.height) / 2);
+	}
+}
+
+TEST(soft_border_is_the_tile_at_every_viewsize)
+{
+	char out[4096];
+
+	T_EQ_INT(t_expect_exit(every_viewsize, NULL, out, sizeof(out)), 0);
+}
+
+/* a viewsize that is no number, or none that a player can choose */
+static void
+odd_viewsize(void *arg)
+{
+	static const struct { const char *set; int is; } odd[] = {
+		{ "nan", 40 }, { "-nan", 40 }, { "inf", 100 }, { "-inf", 40 }, { "1e30", 100 }, { "-1e30", 40 }, { "x", 40 } };
+	size_t i;
+	int draws;
+
+	start_client(640, 480, "90");
+
+	for (i = 0; i < ARRLEN(odd); i++)
+	{
+		Cvar_Set("viewsize", odd[i].set);
+		T_EQ_INT(game_frames(4, &draws), 0);
+		T_EQ_INT(scr_vrect.width, 640 * odd[i].is / 100);
+		T_EQ_INT(scr_vrect.height, 480 * odd[i].is / 100);
+		T_EQ_INT((int)scr_viewsize->value, odd[i].is);
+	}
+}
+
+TEST(viewsize_that_is_no_number_gives_a_view)
+{
+	char out[4096];
+
+	T_EQ_INT(t_expect_exit(odd_viewsize, NULL, out, sizeof(out)), 0);
+}
+
+/* Every word of a layout that draws, at places up to and past the ends of
+   the integer range, by every word that sets a place. */
+static void
+far_layout(void *arg)
+{
+	static const char *const at[] = { "-99999999999999999999", "-2147483648", "-2147483500", "-70000", "0",
+		"70000", "2147483100", "2147483647", "4294967296", "99999999999999999999" };
+	static const char *const words[] = { "string \"a word\"", "string2 word", "cstring \"two\nlines\"",
+		"cstring2 word", "stat_string 1", "pic 2", "picn wide", "num 3 1", "hnum", "anum", "rnum" };
+	static const char *const place[][2] = { { "xl", "yt" }, { "xr", "yb" }, { "xv", "yv" } };
+	const int n = ARRLEN(at);
+	size_t w;
+	int i, draws;
+
+	start_client(640, 480, "40");
+	Q_strlcpy(cl.configstrings[1], "text", sizeof(cl.configstrings[0]));
+	Q_strlcpy(cl.configstrings[CS_IMAGES + 1], "wide", sizeof(cl.configstrings[0]));
+	Q_strlcpy(cl.clientinfo[0].name, "player", sizeof(cl.clientinfo[0].name));
+	Q_strlcpy(cl.clientinfo[0].iconname, "wide", sizeof(cl.clientinfo[0].iconname));
+	cl.frame.playerstate.stats[STAT_HEALTH] = 100;
+	cl.frame.playerstate.stats[STAT_AMMO] = 100;
+	cl.frame.playerstate.stats[STAT_ARMOR] = 100;
+	cl.frame.playerstate.stats[STAT_FLASHES] = 7;
+	cl.frame.playerstate.stats[1] = 1;
+	cl.frame.playerstate.stats[2] = 1;
+	game_frames(4, &draws);
+
+	for (i = 0; i < 3 * n * n; i++)
+	{
+		const char *x = at[i / 3 % n], *y = at[i / 3 / n];
+
+		Com_sprintf(cl.configstrings[CS_STATUSBAR], 2 * sizeof(cl.configstrings[0]), "%s %s %s %s ",
+			place[i % 3][0], x, place[i % 3][1], y);
+
+		for (w = 0; w < ARRLEN(words); w++)
+		{
+			Q_strlcat(cl.configstrings[CS_STATUSBAR], va("%s ", words[w]), 8 * sizeof(cl.configstrings[0]));
+		}
+
+		Q_strlcat(cl.configstrings[CS_STATUSBAR], va("client %s %s 0 1 2 3 ctf %s %s 0 1 2", x, y, x, y),
+			8 * sizeof(cl.configstrings[0]));
+		game_frames(1, &draws);
+		/* the frame after it draws the border where the marks are */
+		cl.configstrings[CS_STATUSBAR][0] = '\0';
+		game_frames(1, &draws);
+	}
+}
+
+TEST(soft_border_with_a_layout_far_outside)
+{
+	char out[4096];
+
+	T_EQ_INT(t_expect_exit(far_layout, NULL, out, sizeof(out)), 0);
 }

@@ -17,7 +17,8 @@
  * by zero does not trap, so the refusal is observed by those two calls.
  * FIX284: the right and bottom bounds against a size near INT_MAX, and a
  * tinted picture with no pixels. FIX281: the rows a character reads at a
- * fractional scale, and a scale that is not finite.
+ * fractional scale, and a scale that is not finite. FIX522: the border's
+ * tile and a fill of any place and size.
  *
  * The file is included whole; the few renderer symbols it uses are
  * stubbed here (scale2x is the real one, from imgscale.c), R_FindImage
@@ -1262,4 +1263,75 @@ TEST(sw_draw_stretchpic_transparent_draws_the_one_row_on_the_screen)
 	T_EQ_INT(frame[0 * T_BUF_W + 4], 16);
 	T_EQ_INT(frame[0 * T_BUF_W + 19], 16);
 	T_EQ_INT(frame[1 * T_BUF_W + 4], T_FILL);
+}
+
+/*
+ * The border's tile and a fill (FIX522): whatever their place and size, the
+ * pixels drawn are those of the rectangle that are in the picture, taken
+ * here from sums in 64 bits, and no other byte is written. In a child, as a
+ * write far outside ends the process.
+ */
+static void
+t_rect(void (*draw)(int x, int y, int w, int h), int x, int y, int w, int h, qboolean tile)
+{
+	const pixel_t *frame = t_guarded + T_GUARD;
+	int i, wrong = 0;
+
+	memset(t_guarded + T_GUARD, T_FILL, T_BUF_W * T_BUF_H);
+	draw(x, y, w, h);
+
+	for (i = 0; i < T_BUF_W * T_BUF_H; i++)
+	{
+		const int u = i % T_BUF_W, v = i / T_BUF_W;
+		const qboolean in = u >= x && u < (long long)x + w && v >= y && v < (long long)y + h;
+
+		wrong += frame[i] != (!in ? T_FILL : tile ? t_pixels[v % 16 * 16 + u % 16] : 9);
+	}
+
+	if (wrong || !t_guards_intact())
+	{
+		t_fail(__FILE__, __LINE__, "%s at %d %d, size %d %d: %d pixels wrong, the bytes around the picture %s",
+			tile ? "tile" : "fill", x, y, w, h, wrong, t_guards_intact() ? "intact" : "written");
+	}
+}
+
+static void t_tile(int x, int y, int w, int h) { RE_Draw_TileClear(x, y, w, h, "backtile"); }
+static void t_fill9(int x, int y, int w, int h) { RE_Draw_Fill(x, y, w, h, 9); }
+
+static void
+t_rects(void *tile)
+{
+	static const int at[] = { INT_MAX, INT_MAX - 1, INT_MAX - T_BUF_W, T_BUF_W, T_BUF_W - 1, 20, 1, 0, -1, -T_BUF_W,
+		INT_MIN + 1, INT_MIN };
+	const int n = sizeof(at) / sizeof(at[0]);
+	int i;
+
+	t_guarded_setup();
+
+	for (i = 0; i < 16 * 16; i++)
+	{
+		t_pixels[i] = 10 + i % 97;
+	}
+
+	/* first the one that wrote past the end: its last row is far below the picture */
+	t_rect(tile ? t_tile : t_fill9, 0, 20, T_BUF_W, INT_MAX, tile != NULL);
+
+	for (i = 0; i < n * n * n * n && !t_failures(); i++)
+	{
+		t_rect(tile ? t_tile : t_fill9, at[i % n], at[i / n % n], at[i / n / n % n], at[i / n / n / n], tile != NULL);
+	}
+}
+
+TEST(sw_draw_tileclear_stays_in_the_picture)
+{
+	char out[4096];
+
+	T_EQ_INT(t_expect_exit(t_rects, t_pixels, out, sizeof(out)), 0);
+}
+
+TEST(sw_draw_fill_stays_in_the_picture)
+{
+	char out[4096];
+
+	T_EQ_INT(t_expect_exit(t_rects, NULL, out, sizeof(out)), 0);
 }
