@@ -2518,7 +2518,7 @@ for wk in rm_rtshadowscene.c:RM_RTS_View:rmb_rts rm_rtaoscene.c:RM_RTAO_View:rmb
 	fi
 	rm -f "${tmp:?}/wire/$w_f"
 done
-[ "$wire_pins" -eq 138 ] && [ "$wire_mut" -eq 138 ] || bad "the stage's wiring: $wire_pins of 138 lines pinned, $wire_mut of 138 mutants refused"
+[ "$wire_pins" -eq 140 ] && [ "$wire_mut" -eq 140 ] || bad "the stage's wiring: $wire_pins of 140 lines pinned, $wire_mut of 140 mutants refused"
 seg 10.15 "; shadows', AO's, water's and sun's stage ${rst:-host test}, $rst_mutants mutants refused, $cm_files shader files and $cm_hdrs headers with no copy marker outside the $cm_known_n known and $cm_mut mutants refused, $hp_pins host/shader pins with $hp_mut mutants refused, $ct_pins count pins with $ct_mut mutants refused, $wire_pins wiring pins with $wire_mut mutants refused"
 # FIX362: the Retro pass (TASK201). Its two routes draw the same bytes, so neither a frame nor a build shows an
 # edit of one: the shaders' shared helpers with their calls, and the host's lines that choose the route, make and
