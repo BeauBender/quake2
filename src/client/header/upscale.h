@@ -559,7 +559,8 @@ int CL_UpscaleRunWorld(const upscale_world_t *was, const upscale_world_t *now,
 
 /*
  * The lines a running run shows (with newlines): "N of M (P%)", the
- * counts, the backend and about how long is left at the clock now.
+ * counts, the backend and about how long is left at the clock now, from
+ * the files that were not skipped (not known while there is none).
  * "" when it is not running.
  */
 void CL_UpscaleRunProgress(const upscale_run_t *run, int now, char *out,

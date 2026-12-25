@@ -152,6 +152,80 @@ TEST(upscale_run_progress_counts)
 	T_EQ_INT(run.how, UPSCALE_END_DONE);
 }
 
+/* files more files, one a step, each taking cost ms with this outcome */
+static void
+urs_files(upscale_run_t *run, urs_t *s, int files, upscale_outcome_t outcome,
+		int cost)
+{
+	int i;
+
+	s->outcome = outcome;
+	s->cost = cost;
+
+	for (i = 0; i < files; i++)
+	{
+		CL_UpscaleRunStep(run, &urs_world, 0);
+	}
+}
+
+/* the progress lines at the run's clock say left as the time left */
+static void
+urs_left(const upscale_run_t *run, const urs_t *s, const char *left)
+{
+	char text[512];
+
+	CL_UpscaleRunProgress(run, s->clock, text, sizeof(text));
+	T_EQ_STR(text, va("upscaling textures: %d of %d (%d%%)\n"
+		"%d written, %d skipped, %d refused, %d failed\n"
+		"2x with vt, %s; upscale_cancel stops it\n",
+		run->pos, run->total, run->pos * 100 / run->total, run->n.written,
+		run->n.skipped, run->n.refused, run->n.failed, left));
+}
+
+/* the time left comes from the files that were not skipped (FIX527) */
+TEST(upscale_run_time_left_skipped)
+{
+	upscale_run_t run;
+	urs_t s;
+
+	/* at the start: 100 there, then 10 made in 10 s, 90 more to
+	   make: 90 s, which the line says in whole minutes, rounded up */
+	urs_start(&run, &s, 200, 0, UPSCALE_VT);
+	urs_files(&run, &s, 1, UPSCALE_SKIPPED, 0);
+	urs_left(&run, &s, "time left not known yet");
+	urs_files(&run, &s, 99, UPSCALE_SKIPPED, 0);
+	urs_left(&run, &s, "time left not known yet");
+	urs_files(&run, &s, 10, UPSCALE_WRITTEN, 1000);
+	urs_left(&run, &s, "about 2 min left");
+
+	/* in the middle: a skipped file is one less to do, at the same
+	   pace: 40 s for 40 */
+	urs_files(&run, &s, 50, UPSCALE_SKIPPED, 0);
+	urs_left(&run, &s, "about 40s left");
+
+	/* at the end: the last files are there; the last one ends the run */
+	urs_files(&run, &s, 39, UPSCALE_SKIPPED, 0);
+	urs_left(&run, &s, "about 1s left");
+	urs_files(&run, &s, 1, UPSCALE_SKIPPED, 0);
+	T_EQ_INT(run.pos, 200);
+	T_EQ_INT(run.how, UPSCALE_END_DONE);
+
+	/* nothing to make: no time up to the last file, no division by zero */
+	urs_start(&run, &s, 3, 0, UPSCALE_VT);
+	urs_files(&run, &s, 2, UPSCALE_SKIPPED, 5);
+	urs_left(&run, &s, "time left not known yet");
+	urs_files(&run, &s, 1, UPSCALE_SKIPPED, 5);
+	T_EQ_INT(run.n.skipped, 3);
+	T_EQ_INT(run.state, UPSCALE_RUN_ENDED);
+
+	/* nothing skipped: every file counts, a refused or failed one too */
+	urs_start(&run, &s, 40, 0, UPSCALE_VT);
+	urs_files(&run, &s, 8, UPSCALE_WRITTEN, 1000);
+	urs_files(&run, &s, 1, UPSCALE_REFUSED, 1000);
+	urs_files(&run, &s, 1, UPSCALE_FAILED, 1000);
+	urs_left(&run, &s, "about 30s left");
+}
+
 /* a file slower than the budget: one a step, never none */
 TEST(upscale_run_one_file_minimum)
 {

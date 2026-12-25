@@ -157,6 +157,9 @@ CL_UpscaleRunProgress(const upscale_run_t *run, int now, char *out,
 {
 	char left[64];
 	const upscale_count_t *n = &run->n;
+	/* a file that was there takes next to no time: it says nothing about
+	   the ones to make */
+	const int timed = run->pos - n->skipped;
 
 	if (run->state != UPSCALE_RUN_RUNNING)
 	{
@@ -164,11 +167,11 @@ CL_UpscaleRunProgress(const upscale_run_t *run, int now, char *out,
 		return;
 	}
 
-	if (run->pos > 0)
+	if (timed > 0)
 	{
-		/* the time so far per file, times the files still to do */
+		/* the time so far per file not skipped, times the files still to do */
 		long long ms = (long long)(now - run->started) *
-			(run->total - run->pos) / run->pos;
+			(run->total - run->pos) / timed;
 		long long s = (ms + 999) / 1000;
 
 		if (s < 60)
