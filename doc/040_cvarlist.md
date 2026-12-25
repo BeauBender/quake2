@@ -192,9 +192,12 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   the files that a level needs and for a file that a server tells it to
   fetch, but not for a `download` that you type. One exception: a `players/`
   model that a server lists among the models of its level, a flag that a
-  player carries say, goes by `allow_download_models` in the client.
+  player carries say, and the `players/` skins that a listed model names, go
+  by `allow_download_models` in the client.
   A line that a server sends cannot set any of the five, nor can `rcon` in a
-  game hosted from the client.
+  game hosted from the client. But each game directory has saved settings of
+  its own: a server that uses another directory brings the ones that you have
+  there into force, these five included. Turn a setting off there as well.
 
 * **rcon_address**: The server that `rcon` talks to while the client is not
   connected to one. A server cannot set it, nor can `rcon` in a game hosted

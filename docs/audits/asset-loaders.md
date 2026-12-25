@@ -117,7 +117,8 @@ the client in the integrated engine), `allow_download_models`, `_sounds` and
 `_maps` default to `"1"` and `allow_download_players` to `"0"`; they gate
 only whether a class is fetched, not what is accepted, and since FIX531
 (`docs/runbook/FIX531.md`) also for the names that a server's line asks for,
-and no server can change them. So with stock settings
+and no line of a server's can change them (a server that uses another game
+directory brings the values that the player saved there). So with stock settings
 effectively every format in this audit can arrive over the network from a
 server the user connected to, as a downloaded file that a loader then reads.
 
