@@ -878,7 +878,19 @@ In the menu each setting of this section that the menu has applies at once.
   | `r_anisotropic` | `16` |
   | `r_md5` (restart) | `1` |
   | `r_retexturing` (restart) | `1` |
-  | `r_hdr` | `0` |
+
+  and HDR goes by the preset:
+
+  | Preset | `r_hdr` where the display can show it | elsewhere |
+  | --- | --- | --- |
+  | `Performance` | `0` | `0` |
+  | `Balanced` | `0` | `0` |
+  | `Quality` | `1` | `0` |
+
+  "Can show it": `r_hdr_headroom` is above `1`, on a Mac, an iPhone or an
+  iPad. Once Quality is applied, `r_hdr` counts for it only where the
+  display can show HDR and Quality had turned it on: `0` is Custom there.
+  Balanced and Performance are Custom with `r_hdr 1`, on every display.
 
   "(restart)": the renderer takes the setting at a `vid_restart`, the
   others in the next frames. "Not set": Stock leaves the denoiser as it is.
@@ -888,8 +900,9 @@ In the menu each setting of this section that the menu has applies at once.
   the video menu a preset is written as the page is left, as a page is
   opened from it, or by "apply" with another renderer, video mode or
   fullscreen. The look that was chosen is in the first word of the save,
-  `preset=<number>:<r_presentation>:<r_metalfx_scale>`, so the preset stays
-  in force when the size of the frame changes. An older version wrote
+  `preset=<number>:<r_presentation>:<r_metalfx_scale>`, with `:hdr` after it
+  where Quality turned HDR on, so the preset stays
+  in force when the size of the frame or the display changes. An older version wrote
   `preset=<number>` alone, which is still read.
 
 * **vid_renderer**: Selects the renderer library. Possible options are
@@ -1324,7 +1337,9 @@ again on its way to the screen, and the line does not say so.
   visionOS). Set by the renderer
   each frame its reading differs (the window may move to another
   display), so a value set here lasts until the next frame; it changes
-  no picture, only which items the menu greys. Not saved.
+  no picture, only which items the menu greys and whether the Quality
+  preset turns HDR on. For that a server's line may not write it (it is
+  player-only, as `r_gpu` is). Not saved.
 
 * **r_hdr_peak**: The peak brightness of `r_hdr 1`, as a multiple of SDR
   white: `4` (the default) to show highlights up to four times as bright

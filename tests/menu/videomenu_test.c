@@ -1848,7 +1848,7 @@ static const char *
 GfxWant(int p, int i, int avail)
 {
 	return VidRules_GfxValue(VidRules_GfxFit(p, VidRules_GfxSpeed(Str("r_gpu")), viddef.width, viddef.height, avail,
-			GfxMask()), i, GfxMask());
+			GfxMask()), i, GfxMask(), 0);
 }
 
 /* TASK354: the cvars of the presets' table, set by the test, not written by the menu */
@@ -2050,7 +2050,7 @@ test_graphics_speed(void)
 	speed_refusal = NULL;
 
 	/* every line that a preset can have, on every device, fits the screen */
-	for (int n = 0; n < 32 * 2 * 3 * VIDGFX_COUNT; n++)
+	for (int n = 0; n < 32 * 2 * 3 * VIDGFX_COUNT * 2; n++)
 	{
 		static const char *const speeds[] = { "", "0.6000 10 Apple M9", "2.0000 10 Apple M9" };
 		char modes[8];
@@ -2058,15 +2058,18 @@ test_graphics_speed(void)
 		snprintf(modes, sizeof(modes), "%d", (n % 32) | VIDMFX_OFF);
 		SetCv("r_rt_available", (n / 32) % 2 ? "1" : "0");
 		SetCv(VIDGFX_SPEED_CVAR, speeds[(n / 64) % 3]);
+		SetCv("r_hdr_headroom", (n / 192 / VIDGFX_COUNT) ? "4" : "1");	/* FIX534 */
 		SetCv(VIDGFX_SAVED_CVAR, "");
 		SetCv("r_metalfx_scale", "0.66");
 		Open("metal", modes);
-		GfxChoose(n / 192);
+		GfxChoose(n / 192 % VIDGFX_COUNT);
 		CheckStatus("a chosen preset", Item("graphics preset")->statusbar);
 		Apply();
 		Open("metal", modes);
 		CheckStatus("a preset in force", Item("graphics preset")->statusbar);
 	}
+	SetCv("r_hdr_headroom", "-1");
+	SetCv("r_hdr", "0");
 	SetCv("r_rt_available", "1");
 	SetCv(VIDGFX_SPEED_CVAR, "");
 	SetCv(VIDGFX_SAVED_CVAR, "");

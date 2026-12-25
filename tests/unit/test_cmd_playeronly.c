@@ -299,6 +299,7 @@ static const struct
 	{ "cvar", "r_metalfx_modes", NULL, "r_metalfx_modes may not be set by the server.\n" },
 	{ "cvar", "r_rt_available", NULL, "r_rt_available may not be set by the server.\n" },
 	{ "cvar", "r_gpu", NULL, "r_gpu may not be set by the server.\n" },
+	{ "cvar", "r_hdr_headroom", NULL, "r_hdr_headroom may not be set by the server.\n" },
 	{ "cvar", "vid_gpu_speed", NULL, "vid_gpu_speed may not be set by the server.\n" },
 };
 
@@ -541,6 +542,7 @@ static const struct
 	{ "r_metalfx_modes", "0", "1", 0 },
 	{ "r_rt_available", "0", "1", 0 },
 	{ "r_gpu", "0", "1", 0 },
+	{ "r_hdr_headroom", "0", "1", 0 },
 	{ "vid_gpu_speed", "", "1", CVAR_ARCHIVE },
 };
 
@@ -718,7 +720,8 @@ PO_CHILD(cmd_playeronly_kept_cvar_command_line)
 		"+set", "logfile", "7", "+set", "log_stats", "7",
 		"+set", "rcon_password", "7", "+set", "rcon_address", "7",
 		"+set", "r_metalfx_modes", "7", "+set", "r_rt_available", "7",
-		"+set", "r_gpu", "7", "+set", "vid_gpu_speed", "7" };
+		"+set", "r_gpu", "7", "+set", "r_hdr_headroom", "7",
+		"+set", "vid_gpu_speed", "7" };
 	int i;
 
 	for (i = 0; i < PO_KEPT_N; i++)

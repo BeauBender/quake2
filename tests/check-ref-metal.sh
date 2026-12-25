@@ -3868,7 +3868,7 @@ r_consolescale videomenu.c 1 | the UI scale item compares the scales with each o
 r_gpu optimize.c 1 | written by the renderer (rm_fxscene.c), kept beside the speed that was measured on it (VidRules_GfxSpeedText, TASK374)
 r_gpu videomenu.c 3 | written by the renderer (rm_fxscene.c), read back into VidRules_GfxSpeed, VidRules_GfxGuessed and VidRules_GfxSpeedKept (TASK374)
 r_hdr optimize.c 1 | through Opt_RowValue into VidRules_Hdr (mirror_exempt's reason: its PEAK branch tests hdr != 1.0f itself, the rule of the tagged HdrInForce)
-r_hdr videomenu.c 3 | the HDR item's shown value (== 1), VidRules_HdrInForce (tagged mirror of rm_hdr_mode) and VidRules_Hdr
+r_hdr videomenu.c 4 | the HDR item's shown value (== 1), GfxHdrWaits (!= 1, whether the Quality preset would turn it on, FIX534), VidRules_HdrInForce (tagged mirror of rm_hdr_mode) and VidRules_Hdr
 r_hdr_headroom optimize.c 1 | written by the renderer (rm_main.c), read back as the display's headroom for VidRules_Hdr
 r_hdr_headroom videomenu.c 1 | written by the renderer (rm_main.c), read back as the display's headroom (HdrHeadroom)
 r_hudscale videomenu.c 9 | the UI scale item's shown value, compared with the other scales; no renderer rule

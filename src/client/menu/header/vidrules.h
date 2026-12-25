@@ -733,13 +733,19 @@ int Optimize_Choose(int choice);
  * the time expected of a look's frame, in ms.
  *
  * VidRules_GfxValue: what a look writes to row i, NULL where it leaves the
- * cvar alone. r_metalfx is the scaler the GPU runs for the look's
+ * cvar alone; hdr is what r_hdr is to be, 0, 1 or VIDGFX_HDR_ANY. r_metalfx is the scaler the GPU runs for the look's
  * (common/rm_fx_fallback.h, the renderer's own fallback), so the renderer
  * writes nothing back and the look still matches (FIX439). restart is 1 for
  * a cvar the Metal renderer, the only one with presets, takes whole only at
  * vid_restart: it reads it as it starts, or as it loads each model or image.
  * VidRules_GfxHolds: whether the cvars hold a look (values[i] is row i's
- * cvar as a string; numbers compared as numbers). VidRules_GfxPreset: the
+ * cvar as a string; numbers compared as numbers) with that hdr, any with
+ * VIDGFX_HDR_ANY. VidRules_GfxHdr: the hdr that preset p is in force with
+ * (FIX534), where on says that it turned HDR on when it was applied, and
+ * display that the display here can show it. Quality asks for r_hdr 1 where
+ * both are so, and for nothing else: a value that shows nothing here, or
+ * that Quality left alone, does not make it Custom. The other presets keep
+ * HDR off. VidRules_GfxPreset: the
  * item's rule for preset -1, else the note of preset p, its target (greyed
  * only off Metal).
  *
@@ -747,10 +753,11 @@ int Optimize_Choose(int choice);
  * one string (vid_preset_saved), "<cvar>=<value>" per row, space
  * separated, after the word of the preset applied last (videomenu.c),
  * "preset=<p>:<r_presentation>:<r_metalfx_scale>": with the look that was
- * chosen, so that another output size does not make it Custom.
+ * chosen, so that another output size does not make it Custom, and ":hdr"
+ * after it where Quality turned HDR on.
  * VidRules_GfxWord writes the word; VidRules_GfxApplied reads the preset, -1
- * for no such word, and the look, -1 for the word of an older build, which
- * is "preset=<p>" alone.
+ * for no such word, the look, -1 for the word of an older build, which
+ * is "preset=<p>" alone, and hdr, 1 for one with ":hdr".
  * VidRules_GfxSaveText writes the values; VidRules_GfxSavedValue reads
  * row i's value back, 0 when the text holds none for it or holds one that
  * is not a number (a server cannot set the cvar, but the read-back
@@ -766,6 +773,7 @@ int Optimize_Choose(int choice);
 #define VIDGFX_WORDLEN 32
 #define VIDGFX_VALUELEN 16
 #define VIDGFX_ROWS 8           /* the table's */
+#define VIDGFX_HDR_ANY -1       /* whatever r_hdr holds */
 #define VIDGFX_REF_W 5120       /* the output the times were measured at */
 #define VIDGFX_REF_H 2880
 
@@ -795,11 +803,12 @@ const vidgfx_look_t *VidRules_GfxLook(int look);
 float VidRules_GfxSpeed(const char *gpu);
 double VidRules_GfxTime(int look, float speed, int w, int h);
 int VidRules_GfxFit(int p, float speed, int w, int h, int available, int modemask);
-const char *VidRules_GfxValue(int look, int i, int modemask);
-int VidRules_GfxHolds(const char *const *values, int look, int modemask);
+int VidRules_GfxHdr(int p, int on, int display);
+const char *VidRules_GfxValue(int look, int i, int modemask, int hdr);
+int VidRules_GfxHolds(const char *const *values, int look, int modemask, int hdr);
 vidrule_t VidRules_GfxPreset(int p, const char *renderer, int available, int modemask);
-int VidRules_GfxWord(int p, int look, char *out, size_t len);
-int VidRules_GfxApplied(const char *saved, int *look);
+int VidRules_GfxWord(int p, int look, int hdr, char *out, size_t len);
+int VidRules_GfxApplied(const char *saved, int *look, int *hdr);
 /* 1 and the text written; 0, nothing written, when it does not fit len */
 int VidRules_GfxSaveText(const char *const *values, char *out, size_t len);
 int VidRules_GfxSavedValue(const char *saved, int i, char *out, size_t len);

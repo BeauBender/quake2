@@ -78,6 +78,7 @@ cvar rcon_address
 cvar r_metalfx_modes
 cvar r_rt_available
 cvar r_gpu
+cvar r_hdr_headroom
 cvar vid_gpu_speed
 reader src/client/cl_keyboard.c Key_PadAutoBind 1 defer a controller opened while server text runs gets its default mapping later
 reader src/client/cl_keyboard.c Key_PadAutoBindPending 1 defer the waiting default mapping goes on waiting while server text runs

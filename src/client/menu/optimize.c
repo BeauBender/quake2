@@ -427,9 +427,10 @@ Opt_SpeedCvar(int i, const char **value)
 	i -= ARRLEN(own);
 	if (i < VidRules_GfxNum())
 	{
-		/* the files that take a restart (r_md5, r_retexturing) are the player's: they cost nothing that shows */
+		/* the files that take a restart (r_md5, r_retexturing) are the player's: they cost nothing that shows;
+		   HDR is off, as in the times of the looks (FIX534) */
 		*value = VidRules_GfxRow(i)->restart ? NULL : VidRules_GfxValue(VIDGFX_SPEED_LOOK, i,
-			VidRules_ModeMask(Cvar_VariableValue("r_metalfx_modes")));
+			VidRules_ModeMask(Cvar_VariableValue("r_metalfx_modes")), 0);
 		return VidRules_GfxRow(i)->cvar;
 	}
 	return VidRules_PresetCvar(i - VidRules_GfxNum(), value);
