@@ -261,7 +261,8 @@ CL_WriteConfiguration(void)
 
 void CL_WriteDemoMessage(void) { }
 
-/* What Com_Error calls for CL_Drop and CL_Shutdown (Makefile). */
+/* What clientserver.c calls for Con_Print, CL_Drop and CL_Shutdown (Makefile). */
+void stub_print(char *text) { }
 qboolean stub_error_ends_connection;
 void stub_error_shutdown(void) { }
 void

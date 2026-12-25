@@ -34,7 +34,14 @@ this way (`import_md5` and `upscale_textures` have further limits, given
 there). One exception. When a server changes the game directory, and when
 yours comes back after that, the config files run again: `rcon` and the value
 of `rcon_password` are refused in them then, no line of them is sent to a
-server (below), and the rest runs as yours.
+server (below), and the rest runs as yours. An error in one of them, a
+`disconnect` for one, ends that line and not the game: the console shows it
+behind the message that ended the connection, and the rest of the files runs.
+Commands of a server that still wait when its connection ends are dropped. The
+aliases, keys and values that it made stay until you set others or the game
+ends, since a mod may send them once for many levels and connections; where one
+has a name that your config files or keys use, its text runs there, still as that
+server's.
 The list of these commands, and of those a server may run with what each of
 them does, is in
 `tests/baselines/player-only-commands.txt` in the source.
