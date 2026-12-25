@@ -179,6 +179,16 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   gives them out: all of them, then maps, models, player models and skins,
   and sounds. `1` allows it, `0` does not; all are `1` by default but
   `allow_download_players`, which is `0`. Archived.
+  `allow_download_maps` is for sky and wall textures too, and
+  `allow_download_models` for sprites. The first directory of a file's name
+  says which one it falls under; a file of no such kind, a picture say, goes
+  by `allow_download` alone. They hold for the files that a level needs and
+  for a file that a server asks the client to fetch. A `download` that you
+  type works whatever they say. A `players/` model that a server lists among
+  the models of its level, a flag that a player carries say, goes by
+  `allow_download_models`. A server cannot set any of the five, nor can
+  `rcon` in a game hosted from the client. A download that runs when you turn
+  its setting off goes on to its end.
   In the menu it applies at once, to the next file that is asked for.
 
 * **rcon_address**: The server that `rcon` talks to while the client is not
