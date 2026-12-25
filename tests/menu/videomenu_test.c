@@ -292,6 +292,7 @@ Default_MenuKey(menuframework_s *m, int k)
 void Default_MenuDraw(menuframework_s *m) { (void)m; }
 void M_Menu_Video_f(void);
 void M_Menu_OptimizeResult_f(void);
+void M_Menu_GfxSpeed_f(void);
 
 /* TASK204: the optimizer screen's view of the B side and its save (rtpreset.c), which the test sets and reads */
 static rtpreset_state_t opt_state_b;
@@ -315,6 +316,13 @@ static vidoptres_in_t res_view;
 static const char *res_before[RTPRESET_MAXROWS], *res_after[RTPRESET_MAXROWS];
 static int res_rows, res_from_menu, res_choices[4];
 void Optimize_FromMenu(void) { res_from_menu++; }
+/* TASK374: optimize.c's side of "measure this device" */
+static const char *speed_refusal, *speed_why = "";
+static int speed_ends_game, speed_from_menu;
+const char *Optimize_SpeedRefusal(void) { return speed_refusal; }
+int Optimize_EndsGame(void) { return speed_ends_game; }
+void Optimize_SpeedFromMenu(void) { speed_from_menu++; }
+const char *Optimize_SpeedWhy(void) { return speed_why; }
 int
 Optimize_View(vidoptres_in_t *in, const char *before[RTPRESET_MAXROWS], const char *after[RTPRESET_MAXROWS])
 {
@@ -1913,6 +1921,148 @@ GfxItem(menuframework_s *page, const char *name)
 	printf("FAIL: the presets' page has no item \"%s\"\n", name);
 	failed++;
 	exit(1);
+}
+
+/* TASK374: the measured speed: what picks the looks, the item that takes it, and what the lines say of both */
+static void
+test_graphics_speed(void)
+{
+	static const char *const refusals[] = { "needs the Metal renderer", "no ray tracing: one look for all three",
+		"no temporal scaler on this device", "the demo of optimize_demo is missing" };
+	const int w = viddef.width, h = viddef.height;
+	menuframework_s *page;
+	menucommon_s *item;
+
+	viddef.width = VIDGFX_REF_W;
+	viddef.height = VIDGFX_REF_H;
+	Reset();
+	SetCv("r_rt_available", "1");
+	SetCv("r_gpu", "10 Apple M9");
+	SetCv(VIDGFX_SAVED_CVAR, "");
+	SetCv(VIDGFX_SPEED_CVAR, "");
+	SetCv("r_metalfx_scale", "0.66");
+
+	/* a guess: one look for the three, and the lines say both */
+	Open("metal", "15");
+	GfxChoose(VIDGFX_QUALITY);
+	CHECK(!strcmp(Item("graphics preset")->statusbar, "30 fps, as Balanced; on leaving"), "one look says %s",
+		Item("graphics preset")->statusbar);
+	Apply();
+	Open("metal", "15");
+	CHECK(!strcmp(Item("graphics preset")->statusbar, "30 fps, as Balanced; speed guessed"), "in force it says %s",
+		Item("graphics preset")->statusbar);
+	CHECK(!strcmp(Str("r_presentation"), "0"), "a guessed GPU got presentation %s", Str("r_presentation"));
+
+	/* told first, then the run; nothing written by either */
+	page = GfxPage();
+	item = GfxItem(page, "measure this device");
+	CHECK(!(item->flags & QMF_GRAYED) && strstr(item->statusbar, "guessed") && strstr(item->statusbar, "Esc stops"),
+		"the item says %s", item->statusbar);
+	CheckStatus("measure", item->statusbar);
+	speed_from_menu = 0;
+	cbuf_last[0] = 0;
+	speed_ends_game = 1;
+	Menu_SelectItem(page);
+	CHECK(!cbuf_last[0] && !speed_from_menu, "it ran on the first select: %s", cbuf_last);
+	CHECK(strstr(item->statusbar, "ENDS the game") && strstr(item->statusbar, "select again"), "armed it says %s", item->statusbar);
+	CheckStatus("measure, armed", item->statusbar);
+	/* the cursor away takes it back */
+	page->cursor = 0;
+	page->draw(page);
+	GfxItem(page, "measure this device");
+	speed_ends_game = 0;
+	Menu_SelectItem(page);
+	CHECK(!cbuf_last[0], "it ran after the cursor had left");
+	CHECK(!strstr(item->statusbar, "ENDS") && strstr(item->statusbar, "select again"), "with no game it says %s",
+		item->statusbar);
+	CheckStatus("measure, armed, no game", item->statusbar);
+	Menu_SelectItem(page);
+	CHECK(!strcmp(cbuf_last, "optimize speed\n") && speed_from_menu == 1, "it queued %s", cbuf_last);
+
+	/* its end: the page again, on the item; the preset offers the new look, and only a pick writes it */
+	SetCv(VIDGFX_SPEED_CVAR, "1.0100 10 Apple M9");
+	nwrites = 0;
+	M_Menu_GfxSpeed_f();
+	page = menu;
+	item = page->items[page->cursor];
+	CHECK(!strcmp(item->name, "measure this device") && !strncmp(item->statusbar, "1.01 of an M6", 13) &&
+		strstr(item->statusbar, "again"), "after it: %s: %s", item->name, item->statusbar);
+	CheckStatus("measured", item->statusbar);
+	CHECK(nwrites == 0, "the end of it wrote %d cvars", nwrites);
+	Open("metal", "15");
+	CHECK(!strcmp(Item("graphics preset")->statusbar, "aims at 30 fps; pick it again to fit"), "the new fit says %s",
+		Item("graphics preset")->statusbar);
+	Slide("graphics preset", 1);
+	Slide("graphics preset", -1);
+	Apply();
+	CHECK(!strcmp(Str("r_presentation"), "1") && !strcmp(Str("r_metalfx_scale"), "0.75"), "picked again: %s at %s",
+		Str("r_presentation"), Str("r_metalfx_scale"));
+	Open("metal", "15");
+	CHECK(!strcmp(Item("graphics preset")->statusbar, "aims at 30 fps; GPU speed measured"), "then it says %s",
+		Item("graphics preset")->statusbar);
+
+	/* stopped: the item says so once, and what was measured stands */
+	speed_why = "stopped";
+	M_Menu_GfxSpeed_f();
+	item = menu->items[menu->cursor];
+	CHECK(strstr(item->statusbar, "nothing changed"), "stopped it says %s", item->statusbar);
+	CheckStatus("stopped", item->statusbar);
+	page = GfxPage();
+	CHECK(!strncmp(GfxItem(page, "measure this device")->statusbar, "1.01", 4), "later it says %s",
+		GfxItem(page, "measure this device")->statusbar);
+	speed_why = "";
+
+	/* another device's, or no number: the guess */
+	for (int i = 0; i < 4; i++)
+	{
+		static const char *const bad[] = { "1.0100 10 Apple M8", "nan 10 Apple M9", "9999 10 Apple M9", "10 Apple M9" };
+
+		SetCv(VIDGFX_SPEED_CVAR, bad[i]);
+		Open("metal", "15");
+		page = GfxPage();
+		CHECK(strstr(GfxItem(page, "measure this device")->statusbar, "guessed"), "%s: %s", bad[i],
+			GfxItem(page, "measure this device")->statusbar);
+	}
+
+	/* greyed with the reason, and no select runs it */
+	for (int i = 0; i < 4; i++)
+	{
+		speed_refusal = refusals[i];
+		Open("metal", "15");
+		page = GfxPage();
+		item = GfxItem(page, "measure this device");
+		CHECK((item->flags & QMF_GRAYED) && !strcmp(item->statusbar, refusals[i]), "refused it says %s", item->statusbar);
+		cbuf_last[0] = 0;
+		Menu_SelectItem(page);
+		Menu_SelectItem(page);
+		CHECK(!cbuf_last[0], "greyed it queued %s", cbuf_last);
+	}
+	speed_refusal = NULL;
+
+	/* every line that a preset can have, on every device, fits the screen */
+	for (int n = 0; n < 32 * 2 * 3 * VIDGFX_COUNT; n++)
+	{
+		static const char *const speeds[] = { "", "0.6000 10 Apple M9", "2.0000 10 Apple M9" };
+		char modes[8];
+
+		snprintf(modes, sizeof(modes), "%d", (n % 32) | VIDMFX_OFF);
+		SetCv("r_rt_available", (n / 32) % 2 ? "1" : "0");
+		SetCv(VIDGFX_SPEED_CVAR, speeds[(n / 64) % 3]);
+		SetCv(VIDGFX_SAVED_CVAR, "");
+		SetCv("r_metalfx_scale", "0.66");
+		Open("metal", modes);
+		GfxChoose(n / 192);
+		CheckStatus("a chosen preset", Item("graphics preset")->statusbar);
+		Apply();
+		Open("metal", modes);
+		CheckStatus("a preset in force", Item("graphics preset")->statusbar);
+	}
+	SetCv("r_rt_available", "1");
+	SetCv(VIDGFX_SPEED_CVAR, "");
+	SetCv(VIDGFX_SAVED_CVAR, "");
+	SetCv("r_gpu", "");
+	viddef.width = w;
+	viddef.height = h;
 }
 
 static void
@@ -4462,6 +4612,7 @@ main(void)
 	test_presentation_item();
 	test_perf_display_item();
 	test_graphics_presets();
+	test_graphics_speed();
 	test_rt_screen_under_presentation();
 	test_screens_under_retro();
 	test_rt_screen_under_rtprimary();
