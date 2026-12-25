@@ -16,11 +16,15 @@
  * with the loading screen's frames, and RE_Init to RE_EndFrame.
  *
  * Stand-ins: the window and SDL's calls, the image files, and the 3D
- * view, which is one fill. The menu and the status bar's pictures are
- * the suite's empty stubs and no text is shown in the game's frames but
- * the console's, above the rows that are looked at, so a pixel of the
- * border that is not the tile's was left there by the loading screen. The
- * status bar still marks where it is.
+ * view, which is one fill. In that test the menu is the suite's empty
+ * stub, the status bar's pictures are not drawn and no text is shown in
+ * the game's frames but the console's, above the rows that are looked at,
+ * so a pixel of the border that is not the tile's was left there by the
+ * loading screen. The status bar still marks where it is.
+ *
+ * Below it: the border at every viewsize and beside a layout that is far
+ * outside the picture (FIX522), and after each text and picture that is
+ * drawn over it (FIX520).
  *
  * Starting the renderer and the client is taken from the tests that
  * FIX466 (#1519) adds to test_soft_buffer.c, cut down to what this test
@@ -117,10 +121,24 @@ static image_t tile = { .width = 64, .height = 64, .asset_width = 64, .asset_hei
 	.mip_levels = 1, .pixels = { tile_pixels } };
 static image_t other = { .width = 128, .height = 128, .asset_width = 128, .asset_height = 128,
 	.mip_levels = 1, .pixels = { other_pixels } };
+/* a mod's, or a new skin's: wider than the smallest view at 640x480 */
+static image_t wide = { .width = 300, .height = 32, .asset_width = 300, .asset_height = 32,
+	.mip_levels = 1, .pixels = { other_pixels } };
 
 struct image_s *
 R_FindPic(const char *name, findimage_t find)
 {
+	static const char *const wides[] = { "loading", "pause", "net", "field_3", "wide" };
+	size_t i;
+
+	for (i = 0; i < ARRLEN(wides); i++)
+	{
+		if (!strcmp(name, wides[i]))
+		{
+			return &wide;
+		}
+	}
+
 	return strcmp(name, "backtile") ? &other : &tile;
 }
 
@@ -189,6 +207,27 @@ void R_RenderFrame(refdef_t *fd) { RE_Draw_Fill(fd->x, fd->y, fd->width, fd->hei
 void Draw_Fill(int x, int y, int w, int h, int c) { RE_Draw_Fill(x, y, w, h, c); }
 void Draw_StretchPic(int x, int y, int w, int h, const char *n) { RE_Draw_StretchPic(x, y, w, h, n); }
 void Draw_CharScaled(int x, int y, int num, float scale) { RE_Draw_CharScaled(x, y, num, scale); }
+
+/* the pictures by name, which only the tests that turn them on draw */
+static qboolean pics;
+void Draw_GetPicSize(int *w, int *h, const char *n) { RE_Draw_GetPicSize(w, h, n); }
+
+void
+Draw_PicScaled(int x, int y, const char *n, float scale)
+{
+	if (pics)
+	{
+		RE_Draw_PicScaled(x, y, n, scale);
+	}
+}
+
+/* the menu's and the upscaler's progress texts */
+static qboolean optimizing, upscaling;
+int M_OptimizeText(char lines[M_OPTIMIZE_LINES][M_OPTIMIZE_LINELEN])
+{ Q_strlcpy(lines[0], "a_line_of_the_optimizer", M_OPTIMIZE_LINELEN); return optimizing; }
+int CL_UpscaleProgress(char *out, size_t size)
+{ Q_strlcpy(out, "upscaling_a_texture_with_a_long_name_1_of_5\nesc", size); return upscaling; }
+
 void R_BeginRegistration(const char *map) { }
 void R_EndRegistration(void) { }
 void CL_RegisterTEntModels(void) { }
@@ -444,6 +483,7 @@ far_layout(void *arg)
 	int i, draws;
 
 	start_client(640, 480, "40");
+	pics = true;
 	Q_strlcpy(cl.configstrings[1], "text", sizeof(cl.configstrings[0]));
 	Q_strlcpy(cl.configstrings[CS_IMAGES + 1], "wide", sizeof(cl.configstrings[0]));
 	Q_strlcpy(cl.clientinfo[0].name, "player", sizeof(cl.clientinfo[0].name));
@@ -482,4 +522,153 @@ TEST(soft_border_with_a_layout_far_outside)
 	char out[4096];
 
 	T_EQ_INT(t_expect_exit(far_layout, NULL, out, sizeof(out)), 0);
+}
+
+/* ---- FIX520 ---- */
+
+/* what is drawn over the border: a layout, or one of the others */
+typedef enum { LAYOUT, CENTRE, UPSCALE, OPTIMIZE, PAUSED, NET, LOADING } over_t;
+
+static const struct
+{
+	const char *name;
+	over_t what;
+	const char *layout;
+} overs[] = {
+	{ "centre text", CENTRE },
+	{ "string", LAYOUT, "xl 8 yt 8 string a_word" },
+	{ "string2", LAYOUT, "xr -80 yb -40 string2 a_word" },
+	{ "cstring", LAYOUT, "xv 0 yb -40 cstring \"a_word\nand_a_longer_one_below_it\"" },
+	{ "cstring2", LAYOUT, "xv 0 yb -40 cstring2 a_word" },
+	{ "stat_string", LAYOUT, "xl 8 yb -40 stat_string 1" },
+	{ "client", LAYOUT, "client 60 104 0 1 2 3" },
+	{ "ctf", LAYOUT, "ctf 240 200 0 1234567890 2" },
+	{ "pic", LAYOUT, "xl 8 yt 8 pic 2" },
+	{ "picn", LAYOUT, "xl 8 yb -40 picn wide" },
+	{ "hnum", LAYOUT, "xl 8 yb -40 hnum" },
+	{ "anum", LAYOUT, "xl 8 yb -40 anum" },
+	{ "rnum", LAYOUT, "xl 8 yb -40 rnum" },
+	{ "upscale_textures", UPSCALE },
+	{ "the optimizer", OPTIMIZE },
+	{ "pause", PAUSED },
+	{ "connection", NET },
+	{ "loading", LOADING },
+};
+
+static void
+show_over(over_t what, const char *layout, qboolean on)
+{
+	Q_strlcpy(cl.configstrings[CS_STATUSBAR], (on && what == LAYOUT) ? layout : "", sizeof(cl.configstrings[0]));
+
+	if (what == CENTRE && on)
+	{
+		char text[] = "a_centred_text_that_is_forty_letters_long";
+
+		SCR_CenterPrint(text);
+		Con_ClearNotify();
+	}
+
+	scr_centertime_off = (on && what == CENTRE) ? 1000 : 0;
+	upscaling = on && what == UPSCALE;
+	optimizing = on && what == OPTIMIZE;
+	Cvar_Set(cl_paused->name, (on && what == PAUSED) ? "1" : "0");
+	cls.netchan.outgoing_sequence = (on && what == NET) ? CMD_BACKUP : 0;
+	scr_draw_loading = on && what == LOADING;
+}
+
+static void
+drawn_over(void *arg)
+{
+	const small_view_t *v = arg;
+	size_t i;
+	int over, wrong, after, draws;
+
+	start_client(v->w, v->h, "40");
+	pics = true;
+	Q_strlcpy(cl.configstrings[1], "a_text_of_the_mod", sizeof(cl.configstrings[0]));
+	Q_strlcpy(cl.configstrings[CS_IMAGES + 1], "wide", sizeof(cl.configstrings[0]));
+	Q_strlcpy(cl.clientinfo[0].name, "a_player_with_a_long_name", sizeof(cl.clientinfo[0].name));
+	Q_strlcpy(cl.clientinfo[0].iconname, "wide", sizeof(cl.clientinfo[0].iconname));
+	cl.clientinfo[0].icon = (struct image_s *)&wide;
+	cl.frame.playerstate.stats[STAT_HEALTH] = 100;
+	cl.frame.playerstate.stats[STAT_AMMO] = 100;
+	cl.frame.playerstate.stats[STAT_ARMOR] = 100;
+	cl.frame.playerstate.stats[STAT_FLASHES] = 7;
+	cl.frame.playerstate.stats[1] = 1;
+	cl.frame.playerstate.stats[2] = 1;
+
+	for (i = 0; i < ARRLEN(overs); i++)
+	{
+		SCR_DirtyScreen();
+		T_EQ_INT(game_frames(6, &draws), 0);
+
+		show_over(overs[i].what, overs[i].layout, true);
+		over = game_frames(5, &draws);
+		show_over(overs[i].what, overs[i].layout, false);
+		wrong = game_frames(3, &draws);
+		after = game_frames(20, &draws);
+
+		/* it went over the border, no frame shows what it left, and then
+		   nothing draws the border any more */
+		if (over != 5 || wrong || after || draws)
+		{
+			t_fail(__FILE__, __LINE__, "%dx%d, %s: over the border in %d of 5 frames; after it %d of 23 frames "
+				"wrong, %d pixels in the last; %d tiles drawn when it was gone", win_w, win_h, overs[i].name,
+				over, wrong + after, untiled, draws);
+		}
+	}
+}
+
+TEST(soft_border_keeps_nothing_that_was_drawn_over_it)
+{
+	small_view_t views[] = { { 640, 480 }, { WIDE_W, WIDE_H } };
+	char out[16384];
+	size_t i;
+
+	for (i = 0; i < ARRLEN(views); i++)
+	{
+		T_EQ_INT(t_expect_exit(drawn_over, &views[i], out, sizeof(out)), 0);
+	}
+}
+
+/* What is wholly in the view, wholly outside the picture or hidden has the
+   border drawn no more than nothing at all. */
+static void
+not_over(void *arg)
+{
+	static const struct { const char *hudscale, *layout; } in[] = {
+		{ "-1", "xv 100 yv 100 string a_word string2 a_word stat_string 1 yv 120 ctf 80 130 0 1 2" },
+		{ "-1", "xv 0 yv 100 cstring a_word cstring2 a_word" },
+		{ "-1", "xl -900 yt 8 string a_word xr 8 string2 a_word yb 8 stat_string 1 picn wide" },
+		{ "0", "xl 8 yt 8 string a_word xr -80 yb -8 string2 a_word cstring a_word picn wide pic 2" } };
+	size_t i;
+	int draws;
+
+	start_client(WIDE_W, WIDE_H, "50");
+	pics = true;
+	Q_strlcpy(cl.configstrings[1], "text", sizeof(cl.configstrings[0]));
+	Q_strlcpy(cl.configstrings[CS_IMAGES + 1], "wide", sizeof(cl.configstrings[0]));
+	Q_strlcpy(cl.clientinfo[0].name, "player", sizeof(cl.clientinfo[0].name));
+	cl.frame.playerstate.stats[1] = 1;
+	cl.frame.playerstate.stats[2] = 1;
+	T_EQ_INT(game_frames(4, &draws), 0);
+
+	for (i = 0; i < ARRLEN(in); i++)
+	{
+		Cvar_Set("r_hudscale", in[i].hudscale);
+		Q_strlcpy(cl.configstrings[CS_STATUSBAR], in[i].layout, sizeof(cl.configstrings[0]) * 2);
+		T_EQ_INT(game_frames(10, &draws), 0);
+
+		if (draws)
+		{
+			t_fail(__FILE__, __LINE__, "hud scale %s, \"%s\": %d tiles drawn", in[i].hudscale, in[i].layout, draws);
+		}
+	}
+}
+
+TEST(soft_border_is_not_drawn_for_what_does_not_touch_it)
+{
+	char out[8192];
+
+	T_EQ_INT(t_expect_exit(not_over, NULL, out, sizeof(out)), 0);
 }

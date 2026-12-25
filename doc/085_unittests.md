@@ -277,8 +277,8 @@ When another test includes the
 same product file and the link then fails on names defined twice, `TEST_PRIVATE` in the
 `Makefile` makes the names of one test's object its own.
 `tests/unit/test_soft_border.c` (FIX515) is one: it includes the software renderer and
-the real `cl_screen.c`, `cl_console.c` and `cl_view.c`, so the loading screen and the
-border around a small view are drawn into the renderer's own frame buffers.
+the real `cl_screen.c`, `cl_console.c` and `cl_view.c`, so the loading screen, the
+border around a small view, and what is drawn over it (FIX520, FIX522) go into the renderer's own frame buffers.
 
 A test that crashes (a segfault, an abort) or a run that is
 interrupted prints the name of the running test to stderr, and the
