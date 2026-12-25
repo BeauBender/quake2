@@ -41,6 +41,12 @@ void RM_FX_Reset(void);
 /* the world views need the MOTION path for the scaler or the interpolator (rm_gb_path's motion) */
 int RM_FX_WantsMotion(void);
 
+/* FIX533: 1 when the picture of the view is taken out of several scenes, by the scaler's history or the denoiser's */
+int RM_FX_Settles(void);
+
+/* FIX533: this frame shows a view kept for an open menu, so its end leaves the histories as they are */
+void RM_FX_Still(int on);
+
 /* FIX234: a map's registration ended: the scaler the map's first world view asks for is made now, or none where that cannot be told (FIX245) */
 void RM_FX_MapLoaded(void);
 
