@@ -128,11 +128,43 @@ four traced effects of that presentation and the temporal scaler. One leg, not
 two. Enhanced decides Balanced at 5120x2880, and it is Stock with four
 switches on, so for a player under Stock or Enhanced the renderer does not
 restart. Ray traced would need a restart there and back out of the same 15
-seconds. The look does not depend on the player's settings: every tuning cvar
-is at its default, `viewsize` 100 and `r_vsync` 0. All are borrowed
-(`Cvar_Borrow`), so `config.cfg` holds the player's at every moment. The
-upscaled textures and the MD5 models stay as the player has them: they take a
-restart and cost nothing that shows.
+seconds. The look does not depend on the player's settings: every cvar that
+the cost of a frame hangs on is at its default (the tuning cvars, the effects'
+sizes, the debug views, what is drawn of the scene, the particles' sizes, the
+client's part of the scene and its clock), `viewsize` is 100 and `r_vsync` 0.
+The list is `Opt_SpeedCvar`. All are borrowed (`Cvar_Borrow`), so `config.cfg`
+holds the player's at every moment. The upscaled textures and the MD5 models
+stay as the player has them: they take a restart and cost nothing that shows.
+
+**No server has a part in the result.** What holds:
+
+- Before the measurement: whatever a server's line wrote to a cvar of the
+  look, the look's own value is in force while it runs. The demo is the one
+  that the player's `optimize_demo` names, not one that a server's line put
+  there.
+- During it: a line with a server's or the demo's text in it that changes a
+  borrowed cvar ends the measurement with no result, also when a later line
+  puts the value back. That is one rule in one place (`Cvar_LentWrites`, asked
+  by `Opt_Check`), and it covers the renderer's own reports too
+  (`metal_gpu_busy`, `metal_presented`, `r_rt_ab`), which are borrowed for
+  good. The renderer's writes do not count, nor do a value that was there
+  already, the player's lines and the engine's own writes.
+- After it: the settings have the values, the writers and the player's earlier
+  values that they had before (`Cvar_ServerReplaced`).
+
+The cvars that `ref_metal` registers and the look does not hold are in
+`speed_free` of `tests/unit/test_optimize.c`, each with its reason: read only
+as files load or as the renderer starts, for Retro or Ray traced alone, for
+the 2D part or the colours, or refused from a server.
+`optimize_speed_holds_all_that_the_frame_costs` fails on a new one until it is
+in one of the two lists. The client's cvars were gone through by hand; `fov`,
+`cl_maxfps` and `vid_maxfps` are not held, since a demo has its own field of
+view and idle time is not counted.
+
+What it does not cover: a demo is trusted for its pictures, and for what its
+text draws without writing a cvar. The player
+who has no `demo1.dm2`, and plays one of that name that came from elsewhere,
+measures that one.
 
 **The time is the GPU's.** `metal_gpu_busy` is the time in which one of the
 renderer's command buffers was on the GPU, by Metal's `GPUStartTime` and
@@ -170,13 +202,22 @@ the end of the 13. `optimize_speed_is_bounded_by_the_clock` runs it with a
 fake clock over frames from 0.1 ms to 2 s and restarts and loads of up to 12
 seconds. No load has been timed on a phone.
 
-The first restart waits until the client has left the old level (the first
+**After a change that restarts the renderer.** An item such as "presentation"
+or "brightness" restarts the renderer when the page is left, and starting the
+measurement leaves the page. The measurement begins only once that restart
+has run (`RunLine`), so the renderer starts with the player's new value, says
+so only if it really refuses it, and never loads the level that the play has
+just ended. "fit to this Mac" and the optimizer's own page wait in the same
+way.
+
+The measurement's own first restart waits until the client has left the old level (the first
 tick after the play's `serverdata`). Asked for at the command, it loaded the
 old level again over the collision model that the play had replaced, and a
 game under Retro ended with "CM_InlineModel: bad number" and no result.
 
 The first 60 frames (3 seconds at most) are left out, then up to 300 count;
-under 20, or a speed outside 1/64 to 64, is no result.
+under 20, or a speed outside 1/64 to 64, is no result. Every speed that is
+reported is read back: six digits hold 1/64 whole.
 
 **How wrong one number is.** The M6's own rates through it:
 
@@ -213,6 +254,7 @@ under 20, or a speed outside 1/64 to 64, is no result.
 **After it** the settings are the player's again (the renderer restarts again
 where it had), the demo loop goes on from where the demo is, or the game that
 it ended is gone, as the page had said, and the page opens again on the item.
+A connection or a game that the player began meanwhile is not ended.
 Nothing else is written: the presets say "pick it again to fit". The Escape
 key, a controller's menu button, the touch menu button and a tap all reach
 `M_Menu_Main_f`, which stops the measurement in place of opening the menu.
@@ -283,9 +325,14 @@ speeds and 11 sizes, the documented tables, the save's word.
 `gfxleave_a_server_does_not_choose_the_size`, the three `gfxleave_a_servers_*`,
 and the tests of TASK354 to TASK368 with the new looks.
 `tests/menu/videomenu_test.c`: the page.
-Part 2: `vidrules_gfx_speed_*` and `vidrules_gfx_presets_that_share_a_look`;
+`gfxleave_a_servers_size_names_no_twin`: a preset in force is compared by the
+look it was picked with. Part 2: `vidrules_gfx_speed_*` and `vidrules_gfx_presets_that_share_a_look`;
 `optimize_speed_*` in `tests/unit/test_optimize.c` (the look, the restore over
-22 cvars, the bound, every way to stop it, the refusals); the item in
+22 cvars, the bound, every way to stop it, the refusals, a server's lines
+before and during it, the player's connection);
+`vidapply_a_measurement_waits_for_the_restart` in
+`tests/unit/test_gfx_saved.c`; `cvar_borrowed_keeps_what_the_server_replaced`
+in `tests/unit/test_cvar_source.c`; the item in
 `tests/menu/videomenu_test.c` (`test_graphics_speed`); the menu key in
 `tests/menu/menukey_test.c`; the union of the GPU's times in
 `tests/metal/rm_host_test.c`.

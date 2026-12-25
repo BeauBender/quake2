@@ -448,7 +448,10 @@ before.
   keeps them while it runs, and they are in force again when it ends. When you
   run a presentation other than Stock or Enhanced the renderer restarts before
   and after it. The menu key or `optimize cancel` stops it, and then, as when
-  it draws too few frames, an earlier `vid_gpu_speed` stays. It is refused
+  it draws too few frames, an earlier `vid_gpu_speed` stays. The same holds
+  when a server's or the demo's text changes a setting that the look holds:
+  the measurement ends with no result. A demo that a server's line named is
+  not played, but your own `optimize_demo`. It is refused
   under another renderer, on a device without ray tracing or without
   MetalFX's temporal scaler, and while a run is on.
 

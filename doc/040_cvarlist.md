@@ -2487,7 +2487,8 @@ is.
   `optimize_state` is `3`. The time is Metal's own (`GPUStartTime` and
   `GPUEndTime` of the command buffers), without the copy to the display's
   drawable, which may wait for the display. Not saved, and it means nothing
-  outside a measurement.
+  outside a measurement. A server's line that changes it ends the measurement
+  with no result.
 
 * **metal_presented**: The frames the Metal renderer has presented since
   it started (those without a drawable left out), written by the
