@@ -1299,7 +1299,8 @@ again on its way to the screen, and the line does not say so.
   name, for example `11 Apple M6`. The graphics presets pick by it how much
   the GPU is expected to draw (`vid_preset_saved`). A value written to it is
   put back, and a server's line may not write it (it is player-only, as
-  `nextserver` is). Under other renderers it is not set. Not saved with the
+  `nextserver` is). A server you play on can read it, as it can most cvars.
+  Under other renderers it is not set. Not saved with the
   configuration.
 
 * **r_metalfx_modes**: Read only, set by the Metal renderer when it

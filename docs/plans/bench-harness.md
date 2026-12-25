@@ -155,7 +155,7 @@ The first cases cover what the open cards measured, so their numbers become repr
 - `rt-ao-gpu-*`: TASK57, the same four (4);
 - `metalfx-scaler-*`: TASK111, the spatial and temporal scalers at its three scales and two outputs (12), with display sync off, where TASK111 had it on: at 60 Hz on a quiet host the GPU clocks down between frames, and the pass's time then doubles and varies between runs. TASK111's mode 3 runs as mode 2 without a ray-traced effect, so it has no case.
 
-A set of cases that one card wants in a row has a script of its own beside `bench.sh`, which may name the game, the screen it takes and the columns of its table, none of which `bench.sh` may: `scripts/bench/presets.sh` for the five `preset-5k-*` cases (TASK354, TASK374). It holds the lock once over the set and leaves every measurement, refusal and lookup in the store to `bench.sh`.
+A set of cases that one card wants in a row has a script of its own beside `bench.sh`, which may name the game, the screen it takes and the columns of its table, none of which `bench.sh` may: `scripts/bench/presets.sh` for the eight `preset-5k-*` cases (TASK354, TASK374). It holds the lock once over the set and leaves every measurement, refusal and lookup in the store to `bench.sh`.
 
 A case is one measurement (its name keys the store and the lock label, and `bench.sh` takes no cell parameter), so each cell is its own file, not a key of a family file.
 

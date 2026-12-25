@@ -1,0 +1,21 @@
+# TASK354 (#1423), TASK374 (#1612, docs/runbook/TASK374.md): Ray traced at two thirds of the size; no preset on an M6 at this size.
+# demo1.dm2 as fast as it goes (timedemo 1, display sync off), 2560x1440 full screen with vid_highdpiaware 1
+# (5120x2880 pixels), from the app bundle with Game Mode on. The engine quits when the demo ends (nextdemo quit);
+# seconds= is only the bound, and a run it cuts short is refused, as is one of fewer than the demo's 688 frames.
+# metal_stats 1 gives the presented rate, from 0.1 s after the first frame (metal_rate_start): the stock look plays
+# the whole demo in less than the default 1 s.
+# The upscaled textures and the re-release models are drawn where the game data holds them.
+adapter=quake2
+description=TASK374: Ray traced at two thirds of the size
+targets=client game ref_metal macos-app
+settings=renderer=metal size=2560x1440 fullscreen=1 bundle=1 game_mode=1 hidpi=1 vsync=0 maxfps=999 pace=timedemo frames=688 seconds=600 cvar.metal_stats=1 cvar.metal_rate_start=0.1 cvar.cl_maxfps=1000 cvar.cl_async=0 cvar.nextdemo=quit cvar.vid_pauseonfocuslost=0 cvar.r_presentation=3 cvar.r_metalfx=2 cvar.r_metalfx_scale=0.67 cvar.r_rt_denoiser=1 cvar.r_anisotropic=16 cvar.r_retexturing=1 cvar.r_md5=1 cvar.r_hdr=0
+requires=physical-gpu raytracing metalfx
+runs=3
+warmup=0
+prewarm=60
+wall=640
+metric=fps
+better=higher
+abs_tol=1
+rel_tol=0.05
+accept=0
