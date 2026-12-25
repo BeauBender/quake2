@@ -66,18 +66,44 @@ mtl_gl_clip_z(float z, float w)
 #define MTL_FLOOR floor
 #define MTL_FMIN fmin
 #define MTL_FMAX fmax
+#define MTL_SIN sin
 #else
 #include <math.h>
 #define MTL_SQRT sqrtf
 #define MTL_FLOOR floorf
 #define MTL_FMIN fminf
 #define MTL_FMAX fmaxf
+#define MTL_SIN sinf
 #endif
 
 static inline float
 mtl_point_coverage(float dx, float dy, float r)
 {
 	return mtl_clamp01(r + 0.5f - MTL_SQRT(dx * dx + dy * dy));
+}
+
+/*
+ * r_water_ripple (TASK382), how far the OpenGL 3.2 renderer moves the point
+ * (u, v) of the picture under water: u from the left and v from the bottom,
+ * 0 to 1, time in seconds. At most 1/150 of the picture, and nothing at its
+ * edges, so no point from outside is needed.
+ */
+typedef struct
+{
+	float u, v;
+} mtl_ripple_t;
+
+static inline mtl_ripple_t
+mtl_water_ripple(float u, float v, float time)
+{
+	const float wave = 31.4159265f;   /* five waves over the picture */
+	const float su = 1.0f - ((u < 0.5f) ? 0.5f - u : u - 0.5f) * 2.0f;
+	const float sv = 1.0f - ((v < 0.5f) ? 0.5f - v : v - 0.5f) * 2.0f;
+	mtl_ripple_t d;
+
+	d.u = MTL_SIN(2.0f * time + v * wave) * su * 0.00666f;
+	d.v = MTL_SIN(2.0f * time + u * wave) * sv * 0.00666f;
+	return d;
 }
 
 /*

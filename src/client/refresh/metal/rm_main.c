@@ -100,6 +100,7 @@ cvar_t *gl_znear;
 cvar_t *gl_polyblend;
 cvar_t *r_2D_brightness;
 cvar_t *gl1_waterwarp;
+cvar_t *r_water_ripple;
 cvar_t *r_modulate;
 cvar_t *gl1_minlight;
 cvar_t *gl3_colorlight;
@@ -485,6 +486,7 @@ R_Register(void)
 	gl_znear = ri.Cvar_Get("gl_znear", "4", CVAR_ARCHIVE);
 	r_lockpvs = ri.Cvar_Get("r_lockpvs", "0", 0);
 	gl1_waterwarp = ri.Cvar_Get("gl1_waterwarp", "1.0", CVAR_ARCHIVE);
+	r_water_ripple = ri.Cvar_Get("r_water_ripple", "0", CVAR_ARCHIVE);
 	r_lightlevel = ri.Cvar_Get("r_lightlevel", "0", 0);
 	gl1_overbrightbits = ri.Cvar_Get("gl1_overbrightbits", "0", CVAR_ARCHIVE);
 	r_modulate = ri.Cvar_Get("r_modulate", "1", CVAR_ARCHIVE);
@@ -1226,7 +1228,7 @@ R_SetupGL(void)
 
 	if (!rm_projection(r_view.proj, r_newrefdef.fov_y, r_newrefdef.width, r_newrefdef.height,
 			gl_znear->value, r_farsee->value != 0, (r_newrefdef.rdflags & RDF_UNDERWATER) != 0,
-			r_newrefdef.time, gl1_waterwarp->value))
+			r_newrefdef.time, r_water_ripple->value ? 0.0f : gl1_waterwarp->value))
 	{
 		mtl_mat_identity(r_view.proj);   /* glFrustum refused: the identity glLoadIdentity left */
 	}
@@ -1586,6 +1588,22 @@ R_RetroFinish(const refdef_t *fd)
 }
 
 /*
+ * r_water_ripple (TASK382): the picture ripples under water, as in the
+ * OpenGL 3.2 renderer, over the rectangle of the view fd just drawn and
+ * before the passes on the finished view and the 2D layer.
+ */
+static void
+R_WaterRipple(const refdef_t *fd)
+{
+	rm_viewport_t vp;
+	int tw = 0, th = 0;
+
+	rmb_target_size(&tw, &th);
+	rm_view_rect(fd->x, fd->y, fd->width, fd->height, vid.width, vid.height, &rm_place, fd->rdflags, th, &vp);
+	rmb_ripple_pass((int)vp.x, (int)vp.y, (int)vp.w, (int)vp.h, fd->time);
+}
+
+/*
  * TASK196 (HD3): under r_hdr 1, the tone map over the rectangle of the
  * view fd just drawn, at the Retro pass's seat (R_RetroFinish): after the
  * view and its scaling, before the 2D layer, so the HUD and the console
@@ -1694,6 +1712,11 @@ RI_RenderFrame(refdef_t *fd)
 	if (!(fd->rdflags & RDF_NOWORLDMODEL))
 	{
 		R_ViewSize(&r_view.vp, &r_view_out);
+	}
+
+	if (r_water_ripple->value && ((fd->rdflags & (RDF_UNDERWATER | RDF_NOWORLDMODEL)) == RDF_UNDERWATER))
+	{
+		R_WaterRipple(fd);
 	}
 
 	if (rm_presentation == RM_PRES_RETRO)

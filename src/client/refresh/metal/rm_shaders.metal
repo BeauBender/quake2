@@ -564,3 +564,25 @@ rm_fragment_retro_box(float4 pos [[position]], texture2d<float, access::read> qt
 
 	return rm_retro_out(q, s.a, p[5]);
 }
+
+/*
+ * TASK382: r_water_ripple, over the 3D view's rectangle at the output size:
+ * each pixel is the copy's a little beside it (mtl_water_ripple), between
+ * the texels and never from outside the rectangle.
+ */
+struct rm_ripple
+{
+	float4 rect;   /* x, y, width and height in pixels */
+	float4 time;   /* x: seconds */
+};
+
+fragment float4
+rm_fragment_ripple(float4 pos [[position]], texture2d<float> src [[texture(0)]], constant rm_ripple &r [[buffer(0)]])
+{
+	constexpr sampler s(coord::pixel, address::clamp_to_edge, filter::linear);
+	const float2 uv = (pos.xy - r.rect.xy) / r.rect.zw;
+	const mtl_ripple_t d = mtl_water_ripple(uv.x, 1.0f - uv.y, r.time.x);
+	const float2 at = pos.xy + float2(d.u, -d.v) * r.rect.zw;
+
+	return src.sample(s, clamp(at, r.rect.xy + 0.5f, r.rect.xy + r.rect.zw - 0.5f));
+}

@@ -101,6 +101,7 @@ extern cvar_t *gl_znear;
 extern cvar_t *gl_polyblend;
 extern cvar_t *r_2D_brightness;   /* of the menu, the status bar and videos (TASK382) */
 extern cvar_t *gl1_waterwarp;
+extern cvar_t *r_water_ripple;     /* in place of gl1_waterwarp (TASK382) */
 
 /* the lightmaps (N5), by gl1's names */
 extern cvar_t *r_modulate;

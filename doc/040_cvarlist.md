@@ -1241,6 +1241,11 @@ has) is blended at a quarter, without its lightmap.
   OpenGL 3.2 renderer had, `0` is black, `10` the most. Saved with the
   configuration; applies from the next frame.
 
+* **r_water_ripple**: `1` makes the picture ripple under water in the
+  Metal renderer, as in the OpenGL 3.2 renderer, in place of the slow
+  squeeze of `gl1_waterwarp`. The status bar does not move. `0` is the
+  default. Saved with the configuration; applies from the next frame.
+
 * **r_particle_fade**: Gives the round particles of the Metal renderer a
   soft edge: blood, smoke and sparks look like puffs and not like discs.
   It is how fast a particle fades towards its edge; `1.2` is the look of

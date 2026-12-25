@@ -1724,6 +1724,8 @@ id<MTLRenderPipelineState> rmb_hdr_read_pipe(void);
 
 /* the tone map's pipeline (rm_fragment_tonemap into RGBA16Float, HD3), built at first use */
 id<MTLRenderPipelineState> rmb_tonemap_pipe(void);
+/* r_water_ripple (TASK382), built at its first use */
+id<MTLRenderPipelineState> rmb_ripple_pipe(void);
 #endif
 
 /* Waits (bounded) for the frames on the GPU and releases the layer and the targets. */
@@ -1826,6 +1828,13 @@ int rmb_pass_2d(void);
  * empty rectangle or when a pipeline did not build.
  */
 int rmb_retro_pass(int x, int y, int w, int h, int filter, int curve);
+
+/*
+ * r_water_ripple (TASK382): the rectangle of the frame rippled in place
+ * (rm_fragment_ripple) at time seconds, through a copy of it. 0, the frame
+ * untouched, as rmb_retro_pass.
+ */
+int rmb_ripple_pass(int x, int y, int w, int h, float time);
 
 /*
  * Reads the colour target into bgra (rows top down, w * 4 bytes each,

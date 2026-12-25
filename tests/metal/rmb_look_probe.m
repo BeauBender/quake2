@@ -154,6 +154,36 @@ flat(float bright, int want)
 	CHECK((at(48, 32, 0) == want) && (at(48, 32, 1) == want) && (at(48, 32, 2) == want));
 }
 
+/* r_water_ripple: an upright edge in the rectangle x 0 to 47 is moved by what mtl_water_ripple says, the rest is not */
+static void
+ripple(float time)
+{
+	static const float white[4] = { 1, 1, 1, 1 };
+	/* white from x 24 on (-0.25 in clip coordinates) */
+	static const float quad[12] = { -0.25f, -1, 0, 1, -1, 0, 1, 1, 0, -0.25f, 1, 0 };
+	int y, moved = 0, wrong = 0;
+
+	begin();
+	rmb_pass_3d(0);
+	CHECK(rmb_draw_color(quad, 4, white, ident, &view, 0));
+	CHECK(rmb_ripple_pass(0, 0, 48, SIDE, time));
+	end();
+
+	for (y = 0; y < SIDE; y++)
+	{
+		/* the pixel beside the edge takes as much of the white as it looks to the right */
+		const float d = mtl_water_ripple(23.5f / 48, 1 - (y + 0.5f) / SIDE, time).u * 48;
+		const int want = (int)(((d > 0) ? d : 0) * 255 + 0.5f);
+
+		moved += want > 20;
+		wrong += (at(23, y, 0) < want - 3) || (at(23, y, 0) > want + 3) || (at(60, y, 0) != 255) || (at(5, y, 0) != 0);
+	}
+
+	CHECK(wrong == 0);
+	CHECK(moved > 10);
+	CHECK(at(47, 32, 0) == 255);   /* never from outside the rectangle's far edge */
+}
+
 int
 main(int argc, char **argv)
 {
@@ -186,6 +216,8 @@ main(int argc, char **argv)
 		}
 
 		particles();
+		ripple(0);
+		ripple(3.7f);
 		flat(1, 64);
 		flat(1.5f, 96);
 		flat(10, 255);

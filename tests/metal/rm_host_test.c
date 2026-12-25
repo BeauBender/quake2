@@ -9395,6 +9395,14 @@ test_look_settings(void)
 	CHECK((v[0].pad[1] == 1) && (v[4].pad[1] == 0));
 	rm_point_fade(v, 2, INFINITY);
 	CHECK((v[0].pad[1] == 1 + RM_FADE_MAX) && (v[3].pad[1] == 1 + RM_FADE_MAX) && (v[4].pad[1] == 0));
+	for (i = 0; i <= 20; i++)
+	{
+		const mtl_ripple_t d = mtl_water_ripple(i / 20.0f, 0.3f, 1e6f), e = mtl_water_ripple(i / 20.0f, 1, 5);
+
+		CHECK((fabsf(d.u) <= 0.00666f) && (fabsf(d.v) <= 0.00666f));
+		CHECK(e.v == 0);   /* nothing across an edge */
+	}
+
 	CHECK(mtl_point_soft(0, 0, 5, 1.2f) == 1);
 	CHECK(mtl_point_soft(5, 0, 5, 1.2f) == 0);
 	CHECK(mtl_point_soft(9, 9, 5, 1.2f) == 0);

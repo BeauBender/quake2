@@ -843,6 +843,14 @@ rmb_retro_pass_view(id<MTLTexture> t, int x, int y, int w, int h, int filter, in
 	return rmb_retro_pass_on(t, &retro_view_src, x, y, w, h, filter, curve);
 }
 
+int
+rmb_ripple_pass(int x, int y, int w, int h, float time)
+{
+	const float r[8] = { x, y, w, h, time };
+
+	return rmb_post_pass(color, &retro_src, rmb_ripple_pipe, x, y, w, h, r, sizeof(r));
+}
+
 /* the peak in force under r_hdr 1 (TASK196, HD3), set each frame by rmb_hdr_peak_set: the tone map's and the present's */
 static float rmb_hdr_peak = 1.0f;
 
