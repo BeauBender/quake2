@@ -3,9 +3,10 @@
 TASK335 (#1273), slice B. One row for each item that the menu code builds (`src/client/menu/menu.c` and
 `src/client/menu/videomenu.c`, with the tables of `src/client/menu/vidrules.c`), as the code stood at the head of
 slice A (79b89be6e); a slice that changes how an item applies updates its row (slice C: "touch controls"; slice D: the video, renderer options and tuning pages;
-slice E: the question after "apply"; slice F: the graphics preset).
+slice E: the question after "apply"; slice F: the graphics preset; slice G: the readers of the deathmatch flags).
 `tests/check-menu-audit.sh` compares the **key** column with the items in the code and fails, naming the item, on an
-item without a row or a row without an item; its header says what it can and cannot see.
+item without a row or a row without an item, and on a cvar of the "cvar or command" column whose entry in
+`doc/040_cvarlist.md` does not say when the menu's change applies; its header says what it can and cannot see.
 Slice B changed no menu behaviour: the "should" column is the card's goal, for the slices that follow.
 
 The columns:
@@ -41,10 +42,10 @@ The columns:
 | Main | options | `s_main/s_options` | opens Options | - | at once | no change |
 | Main | video | `s_main/s_video` | opens Video | - | at once | no change |
 | Main | quit | `s_main/s_quit` | opens the quit page | - | at once | no change |
-| Game | easy | `s_game_menu/s_easy_game_action` | `skill 0`, then `loading ; killserver ; wait ; newgame` | `skill`: `game/g_ai.c:M_CheckAttack` and the game module's other readers; `newgame`: not traced | at once (a new game) | no change |
-| Game | medium | `s_game_menu/s_medium_game_action` | `skill 1`, then `loading ; killserver ; wait ; newgame` | `skill`: `game/g_ai.c:M_CheckAttack` and the game module's other readers; `newgame`: not traced | at once (a new game) | no change |
-| Game | hard | `s_game_menu/s_hard_game_action` | `skill 2`, then `loading ; killserver ; wait ; newgame` | `skill`: `game/g_ai.c:M_CheckAttack` and the game module's other readers; `newgame`: not traced | at once (a new game) | no change |
-| Game | hard+ | `s_game_menu/s_hardp_game_action` | `skill 3`, then `loading ; killserver ; wait ; newgame` | `skill`: `game/g_ai.c:M_CheckAttack` and the game module's other readers; `newgame`: not traced | at once (a new game) | no change |
+| Game | easy | `s_game_menu/s_easy_game_action` | `skill 0`, `deathmatch 0`, `coop 0`, then `loading ; killserver ; wait ; newgame` | `skill`: `game/g_ai.c:M_CheckAttack` and the game module's other readers; `newgame`: not traced | at once (a new game) | no change |
+| Game | medium | `s_game_menu/s_medium_game_action` | `skill 1`, `deathmatch 0`, `coop 0`, then `loading ; killserver ; wait ; newgame` | `skill`: `game/g_ai.c:M_CheckAttack` and the game module's other readers; `newgame`: not traced | at once (a new game) | no change |
+| Game | hard | `s_game_menu/s_hard_game_action` | `skill 2`, `deathmatch 0`, `coop 0`, then `loading ; killserver ; wait ; newgame` | `skill`: `game/g_ai.c:M_CheckAttack` and the game module's other readers; `newgame`: not traced | at once (a new game) | no change |
+| Game | hard+ | `s_game_menu/s_hardp_game_action` | `skill 3`, `deathmatch 0`, `coop 0`, then `loading ; killserver ; wait ; newgame` | `skill`: `game/g_ai.c:M_CheckAttack` and the game module's other readers; `newgame`: not traced | at once (a new game) | no change |
 | Game | (blank line) | `s_game_menu/s_blankline` | - | - | not a setting | no change |
 | Game | load game | `s_game_menu/s_load_game_action` | opens Load game | - | at once | no change |
 | Game | save game | `s_game_menu/s_save_game_action` | opens Save game | - | at once | no change |
@@ -64,31 +65,31 @@ The columns:
 | Join server | connect to... | `s_joinserver_menu/s_joinserver_server_title` | - | - | not a setting (heading) | no change |
 | Join server | refresh server list | `s_joinserver_menu/s_joinserver_search_action` | `CL_PingServers_f` (the local network and the address book) | `client/cl_network.c:CL_PingServers_f` | at once | no change |
 | Join server | (server slots) | `s_joinserver_menu/s_joinserver_server_actions[i]` | `connect <address>` | `client/cl_main.c:CL_Connect_f` | at once | no change |
-| Address book | (address fields) | `s_addressbook_menu/f` | `adr0` to `adr8` | `client/cl_network.c:CL_PingServers_f` (refresh server list) | on leaving the page | no change |
+| Address book | (address fields) | `s_addressbook_menu/f` | `adr0`, `adr1`, `adr2`, `adr3`, `adr4`, `adr5`, `adr6`, `adr7`, `adr8` | `client/cl_network.c:CL_PingServers_f` (refresh server list) | on leaving the page | no change |
 | Start server | initial map | `s_startserver_menu/s_startmap_list` | (map for begin) | - | at begin | no change |
 | Start server | capture limit | `s_startserver_menu/s_capturelimit_field` | `capturelimit` | not traced (the CTF game module is not in this repository) | at begin, read at the next map | no change |
-| Start server | rules | `s_startserver_menu/s_rules_box` | `deathmatch`, `coop`, `gamerules` at begin | `game/g_main.c` (game module) | at begin, read at the next map | no change |
+| Start server | rules | `s_startserver_menu/s_rules_box` | `deathmatch`, `coop`, and `singleplayer` to 0, at begin | `server/sv_init.c:SV_InitGame` (latched), then the game module | at begin, read at the next map | no change |
 | Start server | time limit | `s_startserver_menu/s_timelimit_field` | `timelimit` | `game/g_main.c:CheckDMRules` | at begin, each frame of the game | no change |
 | Start server | frag limit | `s_startserver_menu/s_fraglimit_field` | `fraglimit` | `game/g_main.c:CheckDMRules` | at begin, each frame of the game | no change |
 | Start server | max players | `s_startserver_menu/s_maxclients_field` | `maxclients` | `server/sv_init.c:SV_InitGame` | at begin, read at the next map | no change |
 | Start server | hostname | `s_startserver_menu/s_hostname_field` | `hostname` | `server/sv_conless.c:SVC_Info` | at begin | no change |
 | Start server | deathmatch flags | `s_startserver_menu/s_startserver_dmoptions_action` | opens Deathmatch flags | - | at once | no change |
 | Start server | begin | `s_startserver_menu/s_startserver_start_action` | `map <map>` | `server/sv_cmd.c:SV_Map_f` | at once | no change |
-| Deathmatch flags | falling damage | `s_dmoptions_menu/s_falls_box` | `dmflags` | `game/g_main.c:CheckDMRules` and the game module's other readers | at once (the game reads it each frame) | no change |
-| Deathmatch flags | weapons stay | `s_dmoptions_menu/s_weapons_stay_box` | `dmflags` | `game/g_items.c` | at once | no change |
-| Deathmatch flags | instant powerups | `s_dmoptions_menu/s_instant_powerups_box` | `dmflags` | `game/g_items.c` | at once | no change |
-| Deathmatch flags | allow powerups | `s_dmoptions_menu/s_powerups_box` | `dmflags` | `game/g_items.c` | at once (spawned items: next map) | no change |
-| Deathmatch flags | allow health | `s_dmoptions_menu/s_health_box` | `dmflags` | `game/g_items.c` | at once (spawned items: next map) | no change |
-| Deathmatch flags | allow armor | `s_dmoptions_menu/s_armor_box` | `dmflags` | `game/g_items.c` | at once (spawned items: next map) | no change |
+| Deathmatch flags | falling damage | `s_dmoptions_menu/s_falls_box` | `dmflags` | `game/player/view.c:P_FallingDamage` (each fall) | at once | no change |
+| Deathmatch flags | weapons stay | `s_dmoptions_menu/s_weapons_stay_box` | `dmflags` | `game/player/weapon.c:Pickup_Weapon`, `Drop_Weapon` | at once | no change |
+| Deathmatch flags | instant powerups | `s_dmoptions_menu/s_instant_powerups_box` | `dmflags` | `game/g_items.c:Touch_Item` | at once | no change |
+| Deathmatch flags | allow powerups | `s_dmoptions_menu/s_powerups_box` | `dmflags` | `game/g_items.c:SpawnItem` | at the next map | no change |
+| Deathmatch flags | allow health | `s_dmoptions_menu/s_health_box` | `dmflags` | `game/g_items.c:SpawnItem`, `SP_item_health` | at the next map | no change |
+| Deathmatch flags | allow armor | `s_dmoptions_menu/s_armor_box` | `dmflags` | `game/g_items.c:SpawnItem` | at the next map | no change |
 | Deathmatch flags | spawn farthest | `s_dmoptions_menu/s_spawn_farthest_box` | `dmflags` | `game/player/client.c:SelectDeathmatchSpawnPoint` | at once | no change |
 | Deathmatch flags | same map | `s_dmoptions_menu/s_samelevel_box` | `dmflags` | `game/g_main.c:EndDMLevel` | at once | no change |
 | Deathmatch flags | force respawn | `s_dmoptions_menu/s_force_respawn_box` | `dmflags` | `game/player/client.c:ClientBeginServerFrame` | at once | no change |
-| Deathmatch flags | teamplay | `s_dmoptions_menu/s_teamplay_box` | `dmflags` | `game/g_cmds.c` | at once | no change |
-| Deathmatch flags | allow exit | `s_dmoptions_menu/s_allow_exit_box` | `dmflags` | `game/g_main.c` | at once | no change |
-| Deathmatch flags | infinite ammo | `s_dmoptions_menu/s_infinite_ammo_box` | `dmflags` | `game/g_items.c` | at once | no change |
-| Deathmatch flags | fixed FOV | `s_dmoptions_menu/s_fixed_fov_box` | `dmflags` | `game/player/client.c:ClientUserinfoChanged` | at once | no change |
+| Deathmatch flags | teamplay | `s_dmoptions_menu/s_teamplay_box` | `dmflags` | `game/g_cmds.c:OnSameTeam`, `ClientTeam` | at once | no change |
+| Deathmatch flags | allow exit | `s_dmoptions_menu/s_allow_exit_box` | `dmflags` | `game/g_target.c:use_target_changelevel` | at once | no change |
+| Deathmatch flags | infinite ammo | `s_dmoptions_menu/s_infinite_ammo_box` | `dmflags` | `game/player/weapon.c:Pickup_Weapon` and each weapon's fire; `game/g_items.c:SpawnItem` | at once (the ammunition in the map: next map) | no change |
+| Deathmatch flags | fixed FOV | `s_dmoptions_menu/s_fixed_fov_box` | `dmflags` | `game/player/client.c:PutClientInServer`, `ClientUserinfoChanged` | at each player's next spawn or change of a userinfo setting | no change |
 | Deathmatch flags | quad drop | `s_dmoptions_menu/s_quad_drop_box` | `dmflags` | `game/player/client.c:TossClientWeapon` | at once | no change |
-| Deathmatch flags | friendly fire | `s_dmoptions_menu/s_friendlyfire_box` | `dmflags` | not traced (the rogue game module is not in this repository) | at once | no change |
+| Deathmatch flags | friendly fire | `s_dmoptions_menu/s_friendlyfire_box` | `dmflags` | `game/g_combat.c:T_Damage` (the item is shown with rogue, whose module is not in this repository) | at once | no change |
 | Deathmatch flags | remove mines | `s_dmoptions_menu/s_no_mines_box` | `dmflags` | not traced (the rogue and xatrix game modules are not in this repository) | at once | no change |
 | Deathmatch flags | remove nukes | `s_dmoptions_menu/s_no_nukes_box` | `dmflags` | not traced (the rogue and xatrix game modules are not in this repository) | at once | no change |
 | Deathmatch flags | 2x/4x stacking off | `s_dmoptions_menu/s_stack_double_box` | `dmflags` | not traced (the rogue and xatrix game modules are not in this repository) | at once | no change |
@@ -125,7 +126,7 @@ The columns:
 | Options | lookstrafe | `s_options_menu/s_options_lookstrafe_box` | `lookstrafe` | `client/input/sdl3.c:IN_Move` (each frame) | at once | no change |
 | Options | free look | `s_options_menu/s_options_freelook_box` | `freelook` | `client/input/sdl3.c:IN_Move` (each frame) | at once | no change |
 | Options | crosshair | `s_options_menu/s_options_crosshair_box` | `crosshair` | `client/cl_screen.c:SCR_DrawCrosshair` (each frame), `SCR_TouchPics` | at once | no change |
-| Options | crosshair color | `s_options_menu/s_options_crosshair_color_box` | `crosshair_color_r`, `_g`, `_b` | `client/cl_screen.c:SCR_DrawCrosshair` (each frame) | at once | no change |
+| Options | crosshair color | `s_options_menu/s_options_crosshair_color_box` | `crosshair_color_r`, `crosshair_color_g`, `crosshair_color_b` | `client/cl_screen.c:SCR_DrawCrosshair` (each frame) | at once | no change |
 | Options | customize gamepad | `s_options_menu/s_options_customize_joy_action` | opens Gamepad | - | at once | no change |
 | Options | customize controls | `s_options_menu/s_options_customize_options_action` | opens Customize controls | - | at once | no change |
 | Options | presets & defaults | `s_options_menu/s_options_presets_action` | opens Binding presets | - | at once | no change |
@@ -211,7 +212,7 @@ renderer, too, only when it changes one of them, or when one was written since t
 | Video | vertical sync | `s_opengl_menu/s_vsync_list` | `r_vsync` | `client/refresh/metal/rm_main.c:RI_BeginFrame` (on change; gl1, gl3 and soft's too) | at once | no change |
 | Video | aniso filtering | `s_opengl_menu/s_af_list` | `r_anisotropic` | `client/refresh/metal/rm_main.c:RI_BeginFrame` (on change; gl1, gl3 and soft's too) | at once | no change |
 | Video | multisampling | `s_opengl_menu/s_msaa_list` | `r_msaa_samples` | `client/vid/glimp_sdl3.c:GLimp_InitGraphics`; gl1's `R_SetMode`, gl3's `GL3_SetMode` (on `vid_restart`; soft and Metal have none: greyed) | on leaving the page (gl1, gl3) | no change |
-| Video | texture filter | `s_opengl_menu/s_filter_list` | `gl_texturemode` (gl1, gl3, Metal); `sw_texture_filtering` (soft) | `client/refresh/metal/rm_main.c:RI_BeginFrame` (on change); soft's `client/refresh/soft/sw_scan.c:D_DrawSpanFiltered` (each frame) | at once | no change |
+| Video | texture filter | `s_opengl_menu/s_filter_list` | `gl_texturemode` (gl1, gl3, Metal); `sw_texture_filtering` (soft) | `client/refresh/metal/rm_main.c:RI_BeginFrame` (on change); soft's `client/refresh/soft/sw_scan.c:D_DrawSpansPow2` (each frame) | at once | no change |
 | Video | renderer options... | `s_opengl_menu/s_ropts_action` | opens Renderer options | - | at once | no change |
 | Video | ray tracing... | `s_opengl_menu/s_rt_action` | opens Ray tracing | - | at once | no change |
 | Video | presentation | `s_opengl_menu/s_pres_list` | `r_presentation`; a mode that does not apply is shown with its reason and not written | `client/refresh/metal/rm_main.c:RI_Init` (on `vid_restart`) | on leaving the page (Metal) | no change |
@@ -268,7 +269,7 @@ renderer, too, only when it changes one of them, or when one was written since t
 | Tuning | accumulate | `s_tune_menu/rt_tune:accumulate` | `r_rt_temporal` | `client/refresh/metal/rm_rtaoscene.c:RM_RTT_On`, `RM_RTT_ViewFor` (each frame) | at once | no change |
 | Tuning | flat light | `s_tune_menu/rt_tune:flat light` | `r_rt_flatlight` | `client/refresh/metal/rm_gbufscene.c:RM_GB_Begin` (each frame) | at once | no change |
 | Tuning | scaler | `s_tune_menu/rt_tune:scaler` | `r_metalfx` | `client/refresh/metal/rm_fxscene.c:RM_FX_Begin` (each frame, through `RM_FX_Read`) | at once | no change |
-| Tuning | debug view | `s_tune_menu/rt_tune:debug view` | `r_rt_shadows_show` and the other `r_rt_*_show` | `client/refresh/metal/rm_rtshadowscene.c:RM_RTS_View` and the other effects' views (each frame) | at once | no change |
+| Tuning | debug view | `s_tune_menu/rt_tune:debug view` | `r_rt_shadows_show`, `r_rt_sun_show`, `r_rt_ao_show`, `r_rt_water_show`, `r_rt_gbuffer_show` | `client/refresh/metal/rm_rtshadowscene.c:RM_RTS_View` and the other effects' views (each frame) | at once | no change |
 | Tuning | presentation | `s_tune_menu/rt_tune:presentation` | `r_presentation`; a mode that does not apply is stepped over (TASK193) | `client/refresh/metal/rm_main.c:RI_Init` (on `vid_restart`) | on leaving the page (Metal) | no change |
 | Tuning | HDR | `s_tune_menu/rt_tune:HDR` | `r_hdr` | `client/refresh/metal/rm_main.c:R_HdrFrame` (each frame) | at once | no change |
 | Tuning | HDR peak | `s_tune_menu/rt_tune:HDR peak` | `r_hdr_peak` | `client/refresh/metal/rm_main.c:R_HdrFrame` (each frame) | at once | no change |

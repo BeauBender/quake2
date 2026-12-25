@@ -1,13 +1,7 @@
-allow_download
-allow_download_maps
-allow_download_models
-allow_download_players
-allow_download_sounds
 basedir
 bob_pitch
 bob_roll
 bob_up
-capturelimit
 cddir
 cfg_unbindall
 cheats
@@ -21,7 +15,6 @@ cl_noskins
 cl_particles
 cl_pitchspeed
 cl_predict
-cl_run
 cl_showmiss
 cl_shownet
 cl_sidespeed
@@ -44,7 +37,6 @@ crosshair_3d_glow_g
 crosshair_3d_glow_r
 debuggraph
 developer
-dmflags
 exponential_speedup
 filterban
 fixedtime
@@ -52,8 +44,6 @@ flood_msgs
 flood_persecond
 flood_waitdelay
 flushmap
-fraglimit
-freelook
 fs_debug
 g_select_empty
 gamedate
@@ -87,17 +77,14 @@ gun_x
 gun_y
 gun_z
 host_speeds
-hostname
 hostport
 ip
 ip_clientport
 ip_hostport
 ipx_clientport
 ipx_hostport
-lookstrafe
 m_filter
 m_forward
-m_pitch
 m_side
 m_up
 m_yaw
@@ -112,7 +99,6 @@ net_shownet
 netgraph
 noipx
 noudp
-ogg_volume
 password
 port
 protocol
@@ -144,7 +130,6 @@ s_ps_sorting
 s_show
 s_testsound
 s_underwater_gain_hf
-s_volume
 scr_centertime
 scr_conspeed
 scr_drawall
@@ -154,8 +139,6 @@ showclamp
 showdrop
 showpackets
 showtrace
-skill
-skin
 sndbits
 sndchannels
 spectator
@@ -180,11 +163,9 @@ sw_partialrefresh
 sw_polymodelstats
 sw_stipplealpha
 sw_surfcacheoverride
-sw_texture_filtering
 sw_waterwarp
 timedemo
 timegraph
-timelimit
 timeout
 timescale
 version

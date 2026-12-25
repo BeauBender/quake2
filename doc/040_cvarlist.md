@@ -56,10 +56,13 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   
 * **coop**: Set to `1` to start a cooperative game on the next map
   load. Latched, and advertised in the server info.
+  In the menu it applies with the game that "begin" starts; "easy" to
+  "hard+" set it to `0` for their new game.
 
 * **crosshair**: The crosshair shape drawn at the center of the screen.
   `0` (the default) draws none, `1` to `3` pick `ch1` to `ch3`, and a
   higher value is clamped to `3`. Archived.
+  In the menu it applies at once.
 
 * **dedicated**: Set to `1` by the dedicated server (`q2ded`), which has
   no client, and by the client binary started with `+set dedicated 1`,
@@ -68,6 +71,36 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
 
 * **deathmatch**: Set to `1` to start a deathmatch game on the next map
   load. Latched, and advertised in the server info.
+  In the menu it applies with the game that "begin" starts; "easy" to
+  "hard+" set it to `0` for their new game.
+
+* **dmflags**: The rules of a deathmatch, the sum of the numbers of those
+  that are on; the "deathmatch flags" page sets them one by one. Default
+  `16`. Advertised in the server info. `1` no health, `2` no powerups, `4`
+  weapons stay, `8` no falling damage, `16` instant powerups, `32` same
+  map, `64` teams by skin, `128` teams by model, `256` no friendly fire,
+  `512` spawn farthest, `1024` force respawn, `2048` no armor, `4096` allow
+  exit, `8192` infinite ammo, `16384` quad drop, `32768` fixed field of
+  view. A mod can have more.
+  In the menu it applies at once, but for two things: which items lie in
+  the map (health, powerups, armor and, with infinite ammo, ammunition)
+  follows with the next map, and the fixed field of view reaches a player
+  when they next spawn or change a setting of their own that is sent to
+  the server.
+
+* **fraglimit**: The number of frags that ends a deathmatch level, `0` (the
+  default) for none. Advertised in the server info. A running game takes a
+  change at once.
+  In the menu it applies with the game that "begin" starts.
+
+* **timelimit**: The minutes after which a deathmatch level ends, `0` (the
+  default) for no limit. Advertised in the server info. A running game takes
+  a change at once.
+  In the menu it applies with the game that "begin" starts.
+
+* **capturelimit**: The number of captures that ends a level of the Capture
+  the Flag mod, which reads it; the menu shows it with that mod only.
+  In the menu it applies with the game that "begin" starts.
 
 * **game**: The game (mod) directory to load, for example `rogue`. The
   empty string (the default) is `baseq2`. It must be a single directory
@@ -82,6 +115,13 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   demo or a game still runs on your computer at that moment, the client returns
   to it when the next one starts there. A server cannot make `game` a setting
   that `config.cfg` keeps.
+  In the menu it applies with "apply" on the Mods page, which ends the
+  running game.
+
+* **hostname**: The name of the server, as other players see it in their
+  list of servers. Default `noname`. Archived, and advertised in the server
+  info.
+  In the menu it applies with the game that "begin" starts.
 
 * **gamedir**: The game directory in force, empty for `baseq2`. The engine
   sets it when `game` changes; it is read-only from the start, for the
@@ -108,6 +148,7 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   is cut off, and a value below `2`, or one that is no number, becomes `8`
   in a deathmatch and `4` in a coop game. A save that names one client keeps
   the `1`.
+  In the menu it applies with the game that "begin" starts.
 
 * **name**: The player name, sent to servers. Default `unnamed`. Archived.
   A name, address or host name that a server wrote is saved once you edit it
@@ -116,12 +157,39 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   Empty the field and type another text to keep such a one; the server's own
   text typed again is not saved.
   A skin of a model whose directory name holds a space is used, but not saved.
+  In the menu it applies when the page is left.
+
+* **skin**: The player's model and skin as other players see them, as
+  `<model>/<skin>`. Default `male/grunt`. Archived and sent to servers.
+  In the menu it applies when the page is left.
+
+* **skill**: How hard a single-player game is: `0` easy, `1` medium (the
+  default), `2` hard, `3` hard+. Latched: changed in the console during a
+  game, it applies with the next new game, not with the next level.
+  In the menu it applies with the new game that the choice starts.
 
 * **paused**: Set to `1` to pause the game in a single-player game,
   `0` to resume.
 
 * **rate**: The network bandwidth in bytes per second that the client
   asks the server to use. Default `8000`. Archived and sent to servers.
+  This engine's server takes a value below `100` as `100` and one above
+  `15000` as `15000`.
+  In the menu it applies at once.
+
+* **allow_download** / **allow_download_maps** / **allow_download_models** /
+  **allow_download_players** / **allow_download_sounds**: Which missing files
+  of a level the client asks the server for by itself, and which files a
+  server started here gives out. `allow_download` is for all of them, the
+  others are for one kind each: maps (for the client with their sky and wall
+  textures), models, the players' models and skins, and sounds. A player
+  model that the level itself lists counts as a model for the client. `1`
+  allows it, `0` does not; all are `1` by default but
+  `allow_download_players`, which is `0`. Archived.
+  They are a preference, not a protection from a server you do not trust: the
+  `download` command does not look at them, so a file can still arrive with
+  `0`, and a server can change them.
+  In the menu it applies at once, to the next file that is asked for.
 
 * **rcon_address**: The server that `rcon` talks to while the client is not
   connected to one. A server cannot set it, nor can `rcon` in a game hosted
@@ -138,6 +206,24 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   game, and the client sends it to every server it connects to.
 
 * **sensitivity**: The mouse sensitivity. Default `3`. Archived.
+  In the menu it applies at once.
+
+* **m_pitch**: How far the mouse turns the view up and down; a negative
+  value inverts it, which is what "invert mouse" sets. Default `0.022`.
+  Archived.
+  In the menu it applies at once.
+
+* **freelook**: With `1` (the default) the mouse always looks up and down,
+  with `0` only while `+mlook` is held. Archived.
+  In the menu it applies at once.
+
+* **lookstrafe**: With `1` the mouse steps sideways instead of turning while
+  `+mlook` is held. Default `0`. Archived.
+  In the menu it applies at once.
+
+* **cl_run**: With `1` the player always runs, and `+speed` walks; with `0`
+  (the default) it is the other way round. Archived.
+  In the menu it applies at once.
 
 * **busywait**: By default this is set to `1`, causing Quake II to spin
   in a very tight loop until it's time to process the next frame. This
@@ -295,6 +381,7 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   `3` for even more informations. The video menu's "performance
   display" (off, FPS, FPS with details, Metal HUD) writes `0`, `1`, `3`
   and `0` here, and `metal_hud` `1` for the last.
+  In the menu it applies at once.
   
 * **cl_showspeed**:  Shows the players speed. Set to `1` to display both
   overall speed and (horizontal speed) in Quake Units (QU) respectfully
@@ -324,6 +411,8 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   single player mod, where the source code isn't available, inside a
   virtual machine running an old operating system and connect over
   network from another system.
+  The menu has no item for it: "begin" sets it to `0`. In the menu it
+  applies with the game that "begin" starts.
 
 * **coop_pickup_weapons**: In coop a weapon can be picked up only once.
   For example, if the player already has the shotgun they cannot pickup
@@ -416,6 +505,7 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   **adr7**, **adr8**: The nine entries of the server
   address book in the multiplayer menu. Archived; the empty string
   when an entry is unused.
+  In the menu it applies when the page is left.
 
 * **gl_drawflat**, **gl_saturatelighting**: Names in the client's
   table of cheat-protected cvars that no renderer reads here. In
@@ -424,7 +514,16 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
 
 ## Audio
 
-* **ogg_enable**: Enable Ogg/Vorbis music playback.
+In the menu each setting of this section that the menu has applies at once.
+
+* **s_volume**: The volume of the sound effects, from `0` to `2`. Default
+  `0.7`. Archived.
+
+* **ogg_volume**: The volume of the music. Default `0.7`. Archived.
+
+* **ogg_enable**: Enable Ogg/Vorbis music playback. In the console `0` stops
+  the music at once; `1` needs `snd_restart` after it, and the music then
+  begins the next time a level starts a track.
 
 * **ogg_ignoretrack0**: Normally Quake II disables the background music
   if a major objective has been archived by setting the music track to
@@ -513,6 +612,7 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   alpha. Defaults to `1`.
 
 * **fov**: Sets the field of view.
+  In the menu it applies at once.
 
 * **r_gunfov**: The weapons are rendered with a custom field of view,
   independently of the global **fov**, so they are not distorted at high
@@ -523,6 +623,7 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
 * **hand**: Which hand the view weapon is held in: `0` right (the
   default), `1` left (the weapon is drawn mirrored), `2` centered (the
   weapon is then not drawn). It is also sent to the server.
+  In the menu it applies at once.
 
 * **r_drawentities**: If set to `0`, no entity (model, door, platform)
   is drawn. Defaults to `1`.
@@ -555,6 +656,7 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   value is a float between `0` and `1`. Defaults to `1` for all three
   components (white / no tint). Can also be set through the crosshair
   color option in the options menu.
+  In the menu it applies at once.
 
 * **r_customheight** / **r_customwidth**: Specifies a custom resolution,
   the windows will be *r_customheight* pixels high and *r_customwidth*
@@ -638,6 +740,8 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
 
 * **r_retexturing**: If set to `1` (the default) and a retexturing pack
   is installed, the high resolution textures are used.
+  Read as a texture loads. In the menu it applies when the page is left,
+  with a graphics preset that changes it.
 
 * **r_scale8bittextures**: If set to `1`, scale up all 8bit textures.
   The Metal renderer takes it as the OpenGL 1.4 renderer does: an 8bit
@@ -727,6 +831,8 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   measured; set it to `""` to go back to the guess. Saved with the
   configuration. A server's line may not set it (it is player-only, as
   `nextserver` is).
+  In the menu it applies at once: a preset chosen after the measurement
+  goes by the new speed.
 
 * **vid_preset_saved**: The player's own values of the graphics
   presets' settings, kept by the video menu just before it first writes
@@ -741,6 +847,8 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   `1` Balanced, `2` Quality); it is there alone when a server had written
   every setting. After a preset that the renderer does not start with it
   is as it was before that one.
+  In the menu it applies when the page is left with a preset chosen, and
+  "restore my settings" at once.
 
   A preset is a frame rate to aim at: 120 frames a second for
   Performance, 60 for Balanced and 30 for Quality. It sets the first look
@@ -832,6 +940,8 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
 
   Other supported values: `GL_NEAREST_MIPMAP_NEAREST`,
   `GL_NEAREST_MIPMAP_LINEAR`, `GL_LINEAR_MIPMAP_LINEAR`
+
+  In the menu it applies at once.
 
 
 ## Graphics (OpenGL 1.4 only)
@@ -976,6 +1086,11 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   less optimal for the default gun field of view of 80.
 
 * **sw_colorlight**: enable experimental color lighting.
+
+* **sw_texture_filtering**: With `1` the edges of a texture's pixels are
+  softened with a dither pattern, `0` (the default) draws them as they are.
+  Saved with the configuration.
+  In the menu it applies at once.
 
 
 ## Graphics (Metal only)
@@ -1257,6 +1372,8 @@ again on its way to the screen, and the line does not say so.
   Defaults to `0`. Read when a model loads, so a change applies after
   `vid_restart` (or on the next map for a model not yet loaded). Saved
   with the configuration. Other renderers do not have it.
+  In the menu it applies when the page is left, with a graphics preset
+  that changes it.
 
 * **r_metalfx**: The scaler. `0` (the default) is none. `1` is
   `MTLFXSpatialScaler`, which scales the colour of each frame on its own.
@@ -1305,6 +1422,7 @@ again on its way to the screen, and the line does not say so.
   `1` is set back to `0` with a line in the console (on a GPU without the
   interpolator the line says so). Defaults to `0`. Other renderers do not
   have it. Saved with the configuration.
+  In the menu it applies at once.
 
 * **r_gpu**: Read only, set by the Metal renderer when it starts: the
   number of the highest Apple GPU family that the GPU supports, and its
@@ -1894,6 +2012,7 @@ is.
   which it first fails.
   Saved with the configuration.
   Can be set from Video options > Ray tracing (TASK194), live.
+  In the menu it applies at once.
 
 * **r_rt_jitter_x**, **r_rt_jitter_y**: A development setting of the
   Metal renderer: with `r_rt_gbuffer` or `r_rt_motion` on, the 3D view is
@@ -2525,6 +2644,7 @@ is.
   turned). A word left out is not turned. The default is `rt resolution
   hdr upscale denoise presentation`. A word given twice, or one not in
   the list, refuses the run. Saved with the configuration.
+  In the menu it applies with the optimizer's next run.
 
 * **optimize_rounds**: The most timed trials in one `optimize run`, held
   to 1 to 64. Default `10`. Saved with the configuration.
@@ -2554,6 +2674,7 @@ is.
   trial meets it when its `optimize_stat` is at most that frame time.
   Never a gate: the result is a suggestion (decision 0014). Saved with
   the configuration.
+  In the menu it applies with the optimizer's next run.
 
 * **optimize_warmup**: The seconds at the start of each trial whose
   frames are left out of its statistic and its presented rate, held to 0
@@ -2562,6 +2683,8 @@ is.
   with the configuration.
 
 ## Gamepad
+
+In the menu each setting of this section that the menu has applies at once.
 
 * **in_initjoy**: Chooses the preferred gamepad to initialize, starting
   with `1` (default); `0` disables gamepad usage. Can only be set from
@@ -2740,6 +2863,8 @@ is.
   - `1`: Haptic feedback.
 
 ### Touch controls
+
+In the menu each setting of this section that the menu has applies at once.
 
 The touch controls drive a virtual gamepad named "Touch controls" with
 the fingers, so the gamepad cvars above (sticks, deadzones, the
