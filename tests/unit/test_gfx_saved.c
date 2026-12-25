@@ -1691,8 +1691,10 @@ TEST(vidapply_an_optimizer_run_outlives_the_restart)
 			gs_close(&s_opengl_menu);
 			gs_plays = 0;
 			gs_frame();
-			T_EQ_INT(gs_plays, 1);
 			T_EQ_INT(gs_restarts, change);
+			T_EQ_INT(gs_plays, !change);	/* not in the frame of the restart, which would load the old level again */
+			gs_frame();
+			T_EQ_INT(gs_plays, 1);
 			Cvar_Set("metal_presented", change ? "1" : "4001");	/* the frame after */
 			gs_frame();
 			T_EQ_INT(Optimize_Running(), 1);
@@ -1701,6 +1703,50 @@ TEST(vidapply_an_optimizer_run_outlives_the_restart)
 	}
 	Optimize_SetHooks(NULL, NULL);
 	RTPreset_SetDir(NULL);
+	gs_teardown();
+}
+
+/* TASK374: "measure this device" right after an item that restarts the renderer: that restart first, with the player's
+   value, then the measurement; the renderer refuses nothing, and the value stays the player's */
+TEST(vidapply_a_measurement_waits_for_the_restart)
+{
+	static const struct { const char *item, *cvar; int steps; } rows[] = { { "presentation", "r_presentation", 3 },
+		{ "brightness", "vid_gamma", 1 }, { NULL, "r_presentation", 0 } };
+
+	for (int i = 0; i < 3; i++)
+	{
+		char want[64];
+
+		gs_open("metal");
+		gs_leave();
+		Optimize_Init();
+		Optimize_SetHooks(gs_play, gs_there);
+		M_Menu_Video_f();
+		for (int k = 0; k < rows[i].steps; k++)
+		{
+			gs_step(rows[i].item, 1);
+		}
+		Q_strlcpy(want, Cvar_VariableString(rows[i].cvar), sizeof(want));
+		gs_item("preset actions...", true);
+		gs_item("measure this device", true);
+		gs_item("measure this device", true);
+		gs_close(&s_opengl_menu);
+		gs_plays = gs_restarts = 0;
+		gs_frame();
+		T_EQ_INT(gs_restarts, rows[i].item != NULL);
+		T_EQ_INT(gs_plays, !rows[i].item);
+		T_EQ_STR(Cvar_VariableString(rows[i].cvar), want);
+		gs_frame();
+		T_EQ_INT(gs_plays, 1);
+		T_EQ_INT(Optimize_Running(), 1);
+		T_EQ_INT(s_said_due, 0);
+		T_EQ_STR(gs_said, "");
+		T_EQ_INT(Optimize_StopSpeed(), 1);
+		T_EQ_STR(Cvar_VariableString(rows[i].cvar), want);
+		gs_frame();
+		T_EQ_INT(s_said_due, 0);
+	}
+	Optimize_SetHooks(NULL, NULL);
 	gs_teardown();
 }
 
@@ -4413,6 +4459,32 @@ TEST(gfxleave_a_servers_size_asks_for_no_new_pick)
 	T_EQ_STR(s_gfx_list.generic.statusbar, "aims at 30 fps; GPU speed measured");
 	gs_leave();
 	gs_line(false, "set r_mode 7\nset r_mode 4\n");
+	gs_restart();
+	gs_custom_end();
+}
+
+/* the same on a GPU whose looks for that size are all one: the preset in force is not called the same as another */
+TEST(gfxleave_a_servers_size_names_no_twin)
+{
+	Cvar_Get("r_mode", "4", CVAR_ARCHIVE);
+	gs_custom(0);
+	gs_leave();
+	Cvar_Set("r_gpu", "9 Apple A19");
+	viddef.width = 1280;
+	viddef.height = 720;
+	gs_restart();
+	M_Menu_Video_f();
+	gs_choose(VIDGFX_QUALITY);
+	gs_leave();
+	gs_line(false, "set r_mode 7\nset r_mode 2\n");
+	gs_set(true, "r_mode", "0");
+	gs_restart();
+	M_Menu_Video_f();
+	T_EQ_INT(s_gfx_list.curvalue, VIDGFX_QUALITY);
+	T_EQ_STR(s_gfx_list.generic.statusbar, "aims at 30 fps; GPU speed guessed");
+	gs_leave();
+	gs_line(false, "set r_mode 7\nset r_mode 4\n");
+	Cvar_Set("r_gpu", GS_GPU);
 	gs_restart();
 	gs_custom_end();
 }

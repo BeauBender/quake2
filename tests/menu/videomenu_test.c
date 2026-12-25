@@ -1956,7 +1956,12 @@ test_graphics_speed(void)
 	/* told first, then the run; nothing written by either */
 	page = GfxPage();
 	item = GfxItem(page, "measure this device");
-	CHECK(!(item->flags & QMF_GRAYED) && strstr(item->statusbar, "guessed") && strstr(item->statusbar, "Esc stops"),
+#ifdef TEST_IOS
+	CHECK(strstr(item->statusbar, "a tap stops"), "it is stopped by %s", item->statusbar);
+#else
+	CHECK(strstr(item->statusbar, "Esc stops"), "it is stopped by %s", item->statusbar);
+#endif
+	CHECK(!(item->flags & QMF_GRAYED) && strstr(item->statusbar, "guessed"),
 		"the item says %s", item->statusbar);
 	CheckStatus("measure", item->statusbar);
 	speed_from_menu = 0;

@@ -3110,6 +3110,8 @@ test_tap_warning(const char *const *way, const char *name, const char *runs)
 	static const float left[] = { 0, 40, 60 };	/* points */
 	float x, y;
 
+	VID_MenuRestarted();   /* the restarts that the tests before this one asked for: an item waits for one */
+
 	for (int g = 0; g < NGLASSES; g++)
 	{
 		const int before = failed;

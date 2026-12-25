@@ -799,6 +799,7 @@ const char *Cvar_ServerReplaced(const char *var_name);
 
 void Cvar_Borrow(const char *var_name, const char *value);
 void Cvar_GiveBack(const char *var_name);
+int Cvar_LentWrites(void);
 
 /* sets a registered cvar for the engine's use (FIX483). Until GiveBack, */
 /* the configuration has the value from before, and the player's text sets */

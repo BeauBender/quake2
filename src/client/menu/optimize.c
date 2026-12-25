@@ -72,6 +72,7 @@ void SV_Map(qboolean attractloop, char *levelstring, qboolean loadgame, qboolean
 #define OPT_HDRPLAT VIDHDR_MAC
 #endif
 
+#define OPTIMIZE_DEMO_DEFAULT "demo1.dm2"
 #define OPT_MAXDEMO 64
 #define OPT_FRAMES 8192          /* demo1.dm2 draws 689; frames past this are not counted */
 #define OPT_LABEL "optimize"     /* the B side's name during a trial */
@@ -153,6 +154,7 @@ static int opt_speed_restarts;   /* it had to restart the renderer for the look,
 static int opt_speed_asked;      /* the first of them has been asked for */
 static int opt_speed_waits;      /* that second restart has not come yet */
 static int opt_speed_ends;       /* no demo loop was on: its demo ends with it */
+static int opt_speed_lent;       /* Cvar_LentWrites as it began: with another count its look, or the time, is a server's */
 static long long opt_speed_limit;
 static long long opt_speed_restart;  /* when the first restart began, 0 once its time is known */
 static long long opt_speed_took;     /* that time, which the one on the way back takes again */
@@ -383,14 +385,37 @@ Opt_SaveResult(void)
 	return 1;
 }
 
-/* the look that the speed is measured in, whatever the player's settings are: every tuning setting at its default, and over
-   that the four effects of Enhanced (which reads them as 1), the look's own row of the presets, and a view of the
-   whole window shown without waiting for the display. NULL past the last; r_presentation is Opt_SpeedLook's */
+/* the look that the speed is measured in, whatever the player's settings are and whatever a server wrote: every tuning
+   setting at its default, and over that the four effects of Enhanced (which reads them as 1), the look's own row of
+   the presets, a view of the whole window shown without waiting for the display, and all else that a frame's cost
+   hangs on, as the engine starts with it. A server's line that changes one of them in the run ends it (Opt_Check).
+   NULL past the last; r_presentation is Opt_SpeedLook's. What Metal reads and is not here is in speed_free of
+   tests/unit/test_optimize.c, with the reason */
 static const char *
 Opt_SpeedCvar(int i, const char **value)
 {
 	static const char *const own[][2] = { { "r_rt_shadows", "1" }, { "r_rt_sun", "1" }, { "r_rt_ao", "1" },
-		{ "r_rt_water", "1" }, { "r_vsync", "0" }, { "viewsize", "100" } };
+		{ "r_rt_water", "1" }, { "r_vsync", "0" }, { "viewsize", "100" },
+		/* the effects' sizes, the debug views and the passes that nothing but a cvar asks for */
+		{ "r_rt_shadows_scale", "1" }, { "r_rt_sun_scale", "1" }, { "r_rt_water_scale", "1" },
+		{ "r_rt_shadows_show", "0" }, { "r_rt_sun_show", "0" }, { "r_rt_ao_show", "0" }, { "r_rt_water_show", "0" },
+		{ "r_rt_gbuffer_show", "0" }, { "r_rt_direct_show", "0" }, { "r_rt_direct", "0" }, { "r_rt_stage", "0" },
+		{ "r_rt_gbuffer", "0" }, { "r_rt_gbuffer_scale", "1" }, { "r_rt_motion", "0" }, { "r_rt_motion_test", "0" },
+		{ "r_rt_jitter_x", "0" }, { "r_rt_jitter_y", "0" }, { "r_rt_temporal_reference", "0" },
+		{ "r_rt_stats", "0" }, { "metal_stats", "0" }, { "r_metalfx_interp", "0" },
+		/* what is drawn of the scene */
+		{ "r_norefresh", "0" }, { "r_drawworld", "1" }, { "r_drawentities", "1" }, { "r_fullbright", "0" },
+		{ "r_lightmap", "0" }, { "r_novis", "0" }, { "r_lockpvs", "0" }, { "r_cull", "1" }, { "r_clear", "0" },
+		{ "gl_znear", "4" }, { "gl_polyblend", "1" }, { "gl1_dynamic", "1" }, { "gl1_flashblend", "0" },
+		{ "gl1_waterwarp", "1.0" }, { "r_shadows", "0" }, { "gl1_stencilshadow", "0" }, { "metal_lightmap_filter", "0" },
+		{ "gl_texturemode", "GL_LINEAR_MIPMAP_NEAREST" }, { "r_gunfov", "80" }, { "hand", "0" },
+		{ "gl1_particle_min_size", "2" }, { "gl1_particle_max_size", "40" }, { "gl1_particle_size", "40" },
+		{ "gl1_particle_att_a", "0.01" }, { "gl1_particle_att_b", "0.0" }, { "gl1_particle_att_c", "0.01" },
+		{ "gl1_particle_square", "0" }, { "gl1_pointparameters", "1" }, { "metal_particle_cap", "0" },
+		/* and what the client gives the renderer, at the demo's pace */
+		{ "cl_entities", "1" }, { "cl_lights", "1" }, { "cl_particles", "1" }, { "cl_blend", "1" }, { "cl_gun", "2" },
+		{ "cl_testentities", "0" }, { "cl_testlights", "0" }, { "cl_testparticles", "0" }, { "cl_testblend", "0" },
+		{ "horplus", "1" }, { "paused", "0" }, { "timescale", "1" }, { "fixedtime", "0" } };
 
 	if (i < ARRLEN(own))
 	{
@@ -481,7 +506,8 @@ Opt_SpeedEnd(const char *why)
 		opt_speed_waits = 1;
 		Cbuf_AddPlayerText("vid_restart\n");
 	}
-	if (opt_speed_ends && cls.state != ca_disconnected)
+	/* the demo's own connection, not one, or a game, that the player began since */
+	if (opt_speed_ends && cls.state != ca_disconnected && Com_ServerState() && !SV_RunsGame())
 	{
 		Cbuf_AddPlayerText("disconnect\n");
 	}
@@ -658,6 +684,11 @@ Opt_Check(long long us)
 
 	if (opt_state == OPT_STATE_SPEED)
 	{
+		if (Cvar_LentWrites() != opt_speed_lent)
+		{
+			Opt_SpeedEnd("a server's or the demo's text changed a setting");
+			return 0;
+		}
 		if (opt_speed_restarts && !opt_speed_asked && cl_serverdata_count != opt_played)
 		{
 			/* not before the client has left the old level: the renderer would load that one again, over the
@@ -1172,6 +1203,15 @@ Opt_Run(const char *name)
 	Opt_Begin(OPT_STATE_PROBE, &first, 1);
 }
 
+/* the demo for the speed: the player's, not one that a server's line named */
+static const char *
+Opt_SpeedDemo(void)
+{
+	const char *own = Cvar_ServerReplaced("optimize_demo");
+
+	return !Cvar_ServerWrote("optimize_demo") ? Cvar_VariableString("optimize_demo") : own[0] ? own : OPTIMIZE_DEMO_DEFAULT;
+}
+
 /* why the speed cannot be measured, NULL when it can. The menu greys its item by it */
 const char *
 Optimize_SpeedRefusal(void)
@@ -1194,8 +1234,8 @@ Optimize_SpeedRefusal(void)
 	{
 		return "a run is on";
 	}
-	why = Optimize_DemoError(Cvar_VariableString("optimize_demo"));
-	return why ? "optimize_demo names no demo" : Opt_Exists(Cvar_VariableString("optimize_demo")) ? NULL :
+	why = Optimize_DemoError(Opt_SpeedDemo());
+	return why ? "optimize_demo names no demo" : Opt_Exists(Opt_SpeedDemo()) ? NULL :
 		"the demo of optimize_demo is missing";
 }
 
@@ -1223,9 +1263,8 @@ Opt_Speed(void)
 		}
 		return;
 	}
-	Com_Printf("optimize speed: plays demos/%s for at most %d seconds; Escape stops it\n", optimize_demo->string,
-		OPT_SPEED_MOST);
-	Q_strlcpy(opt_demo, optimize_demo->string, sizeof(opt_demo));
+	Q_strlcpy(opt_demo, Opt_SpeedDemo(), sizeof(opt_demo));
+	Com_Printf("optimize speed: plays demos/%s for at most %d seconds; Escape stops it\n", opt_demo, OPT_SPEED_MOST);
 	opt_run_start = Opt_Now();
 	opt_speed_limit = OPT_SPEED_STOP * 1000000LL;
 	opt_speed_over = opt_speed_waits = opt_speed_asked = opt_show_due = 0;
@@ -1247,6 +1286,7 @@ Opt_Speed(void)
 	Cvar_Set("metal_presented", "0");
 	Cvar_Set("metal_gpu_busy", "");
 	opt_pres_last = 0;
+	opt_speed_lent = Cvar_LentWrites();
 	Opt_SetState(OPT_STATE_SPEED);
 	opt_pending = 1;
 	Opt_PlayQueued();
@@ -1347,7 +1387,7 @@ Optimize_Init(void)
 	optimize_rounds = Cvar_Get("optimize_rounds", "10", CVAR_ARCHIVE);
 	optimize_seconds = Cvar_Get("optimize_seconds", "300", CVAR_ARCHIVE);
 	optimize_warmup = Cvar_Get("optimize_warmup", "2", CVAR_ARCHIVE);
-	optimize_demo = Cvar_Get("optimize_demo", "demo1.dm2", CVAR_ARCHIVE);
+	optimize_demo = Cvar_Get("optimize_demo", OPTIMIZE_DEMO_DEFAULT, CVAR_ARCHIVE);
 	/* the client's: the console may not set it */
 	Cvar_Get("optimize_state", OPTIMIZE_STATE_DEFAULT, OPTIMIZE_STATE_FLAGS);
 	Opt_SetState(OPT_STATE_NONE);
