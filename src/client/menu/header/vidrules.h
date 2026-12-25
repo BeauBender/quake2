@@ -697,6 +697,21 @@ enum
 };
 
 void Optimize_FromMenu(void);
+/*
+ * "optimize speed" (TASK374), the measurement behind VIDGFX_SPEED_CVAR.
+ * Optimize_SpeedRefusal: why it cannot run now, in a status line's 40
+ * characters, NULL when it can. Optimize_EndsGame: it would end a game.
+ * Optimize_SpeedFromMenu and Optimize_SetSpeedShow: as Optimize_FromMenu and
+ * Optimize_SetShow. Optimize_StopSpeed: 1 when one was on, which it ended
+ * without a result. Optimize_SpeedWhy: why the last gave none, else "".
+ */
+#define OPTSPEED_WHYLEN 160
+const char *Optimize_SpeedRefusal(void);
+int Optimize_EndsGame(void);
+void Optimize_SpeedFromMenu(void);
+void Optimize_SetSpeedShow(void (*show)(void));
+int Optimize_StopSpeed(void);
+const char *Optimize_SpeedWhy(void);
 void Optimize_SetShow(void (*show)(void));
 int Optimize_View(vidoptres_in_t *in, const char *before[RTPRESET_MAXROWS], const char *after[RTPRESET_MAXROWS]);
 int Optimize_Choose(int choice);

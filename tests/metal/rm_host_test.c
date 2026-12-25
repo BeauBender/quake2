@@ -9335,9 +9335,29 @@ test_hdr_headroom(void)
 	CHECK(mtl_hdr_peak(4.0f, n) == 1.6f && mtl_hdr_peak(1.25f, n) == 1.25f);
 }
 
+/* TASK374: the GPU's time is the union of its command buffers' times, and a frame takes what was counted by then */
+static void
+test_gpu_busy(void)
+{
+	rm_busy_t b;
+
+	memset(&b, 0, sizeof(b));
+	rm_busy_add(&b, 100.0, 100.004, 0);   /* an upload */
+	rm_busy_add(&b, 100.004, 100.010, 1);
+	CHECK(b.frames == 1 && fabs(b.at - 0.010) < 1e-9);
+	rm_busy_add(&b, 100.008, 100.020, 1);   /* the next frame's began on it before this one's ended */
+	CHECK(b.frames == 2 && fabs(b.at - 0.020) < 1e-9);
+	rm_busy_add(&b, 100.012, 100.015, 0);   /* inside what is counted */
+	rm_busy_add(&b, 100.030, 100.031, 0);   /* idle before it: not counted, nor is it the last frame's */
+	CHECK(b.frames == 2 && fabs(b.at - 0.020) < 1e-9 && fabs(b.busy - 0.021) < 1e-9);
+	rm_busy_add(&b, 0.0, 0.0, 1);   /* no times: a frame that cost nothing, and the clock does not go back */
+	CHECK(b.frames == 3 && fabs(b.at - 0.021) < 1e-9 && fabs(b.last - 100.031) < 1e-9);
+}
+
 int
 main(void)
 {
+	test_gpu_busy();
 	test_colorspace_mode();
 	test_hdr();
 	test_hdr_tonemap();
