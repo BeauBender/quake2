@@ -4392,3 +4392,73 @@ TEST(gfxleave_a_server_does_not_choose_the_size)
 	}
 	gs_custom_end();
 }
+
+/* a preset picked at the player's own small window, then a server's line sets the size: nothing asks to pick again */
+TEST(gfxleave_a_servers_size_asks_for_no_new_pick)
+{
+	Cvar_Get("r_mode", "4", CVAR_ARCHIVE);
+	gs_custom(0);
+	gs_leave();
+	viddef.width = 320;
+	viddef.height = 240;
+	gs_restart();
+	M_Menu_Video_f();
+	gs_choose(VIDGFX_QUALITY);
+	gs_leave();
+	gs_line(false, "set r_mode 7\nset r_mode 2\n");
+	gs_set(true, "r_mode", "0");
+	gs_restart();
+	M_Menu_Video_f();
+	T_EQ_INT(s_gfx_list.curvalue, VIDGFX_QUALITY);
+	T_EQ_STR(s_gfx_list.generic.statusbar, "aims at 30 frames a second");
+	gs_leave();
+	gs_line(false, "set r_mode 7\nset r_mode 4\n");
+	gs_restart();
+	gs_custom_end();
+}
+
+/* a server's line that no restart followed: the frame is still the player's, and the preset is the one for it */
+TEST(gfxleave_a_servers_write_alone_leaves_the_size)
+{
+	Cvar_Get("r_mode", "4", CVAR_ARCHIVE);
+	gs_custom(0);
+	gs_leave();
+	viddef.width = GS_W / 2;
+	viddef.height = GS_H / 2;
+	gs_line(false, "set r_mode 7\nset r_mode 4\n");
+	gs_restart();
+	gs_set(true, "r_mode", "0");
+	M_Menu_Video_f();
+	gs_choose(VIDGFX_QUALITY);
+	gs_leave();
+	T_EQ_STR(gs_saved("r_presentation"), "3");	/* Stock or Enhanced on a large frame */
+	gs_line(false, "set r_mode 7\nset r_mode 4\n");
+	gs_restart();
+	gs_custom_end();
+}
+
+/* a frame larger than the reference, with a server's mark on its size: no heavier a look than at the player's own */
+TEST(gfxleave_a_servers_size_on_a_larger_display)
+{
+	Cvar_Get("r_mode", "4", CVAR_ARCHIVE);
+	for (int server = 0; server < 2; server++)
+	{
+		gs_custom(0);
+		gs_leave();
+		viddef.width = 6016;
+		viddef.height = 3384;
+		gs_line(false, "set r_mode 7\nset r_mode 4\n");
+		if (server)
+		{
+			gs_set(true, "r_mode", "0");
+		}
+		gs_restart();
+		M_Menu_Video_f();
+		gs_choose(VIDGFX_BALANCED);
+		gs_leave();
+		T_EQ_STR(gs_saved("r_presentation"), "0");
+		gs_line(false, "set r_mode 7\nset r_mode 4\n");
+		gs_restart();
+		gs_custom_end();
+	}
+}
