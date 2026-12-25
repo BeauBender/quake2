@@ -259,10 +259,6 @@ CL_WriteConfiguration(void)
 	return stub_whole_client ? cmds_CL_WriteConfiguration() : true;
 }
 
-/* what a change of the game directory asks of the client beside that (Makefile) */
-void stub_no_list(void) { }
-qboolean stub_no_demoloop;
-
 void CL_WriteDemoMessage(void) { }
 
 /* What clientserver.c calls for Con_Print, CL_Drop and CL_Shutdown (Makefile). */

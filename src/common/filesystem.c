@@ -2252,12 +2252,16 @@ FS_BuildGenericSearchPath(void)
 // server header. The game reset logic messes with
 // client state, so we need some forwar declarations
 // here.
+// The unit tests save the config as the client does.
+#if !defined(DEDICATED_ONLY) || defined(YQ2_UNIT_TESTS)
+qboolean CL_WriteConfiguration(void);
+#endif
+
 #ifndef DEDICATED_ONLY
 // Variables
 extern qboolean menu_startdemoloop;
 
 // Functions
-qboolean CL_WriteConfiguration(void);
 void CL_ConfigNotice(void);
 #endif
 
@@ -2310,7 +2314,7 @@ FS_BuildGameSpecificSearchPath(const char *dir)
 	int i;
 	fsRawPath_t *search;
 
-#ifndef DEDICATED_ONLY
+#if !defined(DEDICATED_ONLY) || defined(YQ2_UNIT_TESTS)
 	// Write the config. Otherwise changes made by the
 	// current mod are lost.
 	CL_WriteConfiguration();
@@ -2874,7 +2878,7 @@ FS_InitFilesystem(void)
 	FS_BuildRawPath();
 	FS_BuildGenericSearchPath();
 
-#if defined(FS_CHOSEN_DATADIR) && !defined(DEDICATED_ONLY) && !defined(YQ2_UNIT_TESTS)
+#if defined(FS_CHOSEN_DATADIR) && !defined(DEDICATED_ONLY)
 	FS_ChooseGameData(VID_OpenedByFinder, VID_AskDataDir);
 #endif
 
