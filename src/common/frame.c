@@ -323,49 +323,6 @@ Qcommon_ConfigNotLoaded(void)
 	config_loaded[0] = '\0';
 }
 
-#ifdef __APPLE__
-/*
- * A config.cfg names the renderer whether or not the player chose it, and one
- * from before Metal became the default names another (TASK382). cfg_metal_first
- * is 0 while such a file runs, since only a newer one sets it: at its end the
- * renderer is Metal, once. What the player chooses after that, in autoexec.cfg
- * or on the command line stays, and so does a library of their own.
- * A server that changes the game directory has the files run inside its line,
- * which wrote none of this: the writes are the engine's, and are saved. Only
- * the end of a file asks, not the cvar alone, which a server's line may set.
- */
-static qboolean metal_first_due;
-
-static void
-Qcommon_MetalFirst(void)
-{
-	static const char *const others[] = { "gl1", "gl3", "gl4", "vk", "soft" };
-	const qboolean due = metal_first_due;
-	cbufline_t line;
-
-	metal_first_due = false;
-
-	if (!due || Cvar_VariableValue("cfg_metal_first"))
-	{
-		return;
-	}
-
-	line = Cbuf_BeginKey();
-
-	for (int i = 0; i < ARRLEN(others); i++)
-	{
-		if (!strcmp(Cvar_VariableString("vid_renderer"), others[i]))
-		{
-			Cvar_Set("vid_renderer", "metal");
-			break;
-		}
-	}
-
-	Cvar_Set("cfg_metal_first", "1");
-	Cbuf_EndKey(line);
-}
-#endif
-
 /*
  * The player's exec has read text. True when that is the config.cfg of
  * the game directory, which counts as loaded when all of it has run, and
@@ -385,15 +342,6 @@ Qcommon_ConfigAsked(const char *text)
 	Qcommon_ConfigNotLoaded();
 	Cbuf_ForgetConfig();
 	config_sum = sum;
-#ifdef __APPLE__
-	{
-		const cbufline_t line = Cbuf_BeginKey();
-
-		Cvar_Set("cfg_metal_first", "0");
-		Cbuf_EndKey(line);
-		metal_first_due = true;
-	}
-#endif
 
 	return true;
 }
@@ -406,9 +354,6 @@ Qcommon_ConfigLoaded(void)
 {
 	Q_strlcpy(config_loaded, FS_Gamedir(), sizeof(config_loaded));
 	config_said = false;
-#ifdef __APPLE__
-	Qcommon_MetalFirst();
-#endif
 }
 
 /*
@@ -539,10 +484,6 @@ Qcommon_LoadConfigs(qboolean gameStartUp, int held)
 void Qcommon_ExecConfigs(qboolean gameStartUp)
 {
 	const int held = Cbuf_ConfigBegins();
-
-#ifdef __APPLE__
-	Cvar_Get("cfg_metal_first", "1", CVAR_ARCHIVE);
-#endif
 
 	/* First of all: the engine can end, or change the directory again,
 	   while the files load and while what waits in front of them runs. */

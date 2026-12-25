@@ -99,13 +99,9 @@ Paths are under `src/client/refresh/`; the lines are those of the commit that ad
 
 ## Metal is the default
 
-- A new player starts in Metal (`VID_DEFAULT_RENDERER`). After a renderer that does not start the others are
-  tried from the top, each once: `metal`, `gl3`, `gl1`, `soft`. So a chosen or saved one that fails leads to Metal.
-  After `soft` comes the one that ran before, as TASK366 has it.
-- Every old `config.cfg` names a renderer, chosen or not, so the name alone cannot say what the player wants. A new
-  file holds `cfg_metal_first 1`. At the end of a `config.cfg` without it, `gl1`, `gl3`, `gl4`, `vk` and `soft` become
-  `metal` (`Qcommon_MetalFirst`), once. A choice made after that stays, and so do the command line, `autoexec.cfg` and
-  a library of the player's own. A player who had chosen OpenGL 1.4 on purpose has to choose it once more.
+- A new player starts in Metal (`VID_DEFAULT_RENDERER`). A configuration that names another renderer keeps it until
+  that renderer is removed; the removal sends it to Metal with one line of text. The order in which others are tried
+  is the one of TASK366.
 - `make` on macOS builds `ref_metal` too. It needs the Metal compiler; without it, `METAL_SHADERS=no` builds the rest,
   and the CI build uses that.
 - When no renderer starts, the message names each one and its reason. For a renderer that was loaded this is the last
@@ -115,9 +111,7 @@ Paths are under `src/client/refresh/`; the lines are those of the commit that ad
 
 ## Tests
 
-- `config_from_before_metal_starts_in_metal_once` (`tests/unit/test_config_kept.c`): each old name, a library of the
-  player's own, a newer file, `autoexec.cfg`, and that a later choice is kept.
-- `metal_first_and_why_no_renderer_starts` (`tests/unit/test_gfx_saved.c`): the order, and the message.
+- `why_no_renderer_starts` (`tests/unit/test_gfx_saved.c`): the message.
 - `vidrules_renderer_specific_settings`, `vidrules_cvar_names`, `vidapply_each_item_under_each_renderer`: "color light"
   is live under Metal.
 - `tests/metal/rm_lightload_test.c`: with `gl3_colorlight 0` the light under a model and the lightmap have no colour.
@@ -128,7 +122,7 @@ Paths are under `src/client/refresh/`; the lines are those of the commit that ad
 
 Small window, the game's own maps, on one Mac; no picture is kept here.
 
-- A new player, and a configuration with `vid_renderer "gl3"`: Metal runs. OpenGL 1.4 chosen after that stays.
+- A new player: Metal runs. OpenGL 1.4 chosen after that stays.
 - Without the shader library and the other renderers: the game ends, and the message has a reason for each.
 - `gl3_colorlight 0` with `r_lightmap 1`: from 97% to 7% of the pixels have a colour, the weapon and the status bar;
   back at 1 the frame is the one from before, byte for byte.

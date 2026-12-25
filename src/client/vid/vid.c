@@ -973,9 +973,8 @@ VID_LoadRenderer(void)
 
 /*
  * Checks if a renderer changes was requested and executes it.
- * Inclusive fallback through all renderers. :) From the top of the
- * order, each once; the one that ran before comes last, or right after
- * the last of the order, when that is what was chosen (TASK366).
+ * Inclusive fallback through all renderers. :) After the last
+ * of them the one that ran before is tried, once (TASK366).
  */
 void
 VID_CheckChanges(void)
@@ -986,11 +985,11 @@ VID_CheckChanges(void)
 		   vid_renderer value falls back to it */
 		STATIC_RENDERER_NAME
 #else
+		"gl3",
 #ifdef __APPLE__
-		/* the native Metal renderer, the default (TASK382) */
+		/* the native Metal renderer, ahead of gl1 on macOS only (TASK93) */
 		"metal",
 #endif
-		"gl3",
 		"gl1",
 		"soft"
 #endif
@@ -1020,7 +1019,6 @@ VID_CheckChanges(void)
 		/* empty at the engine's start */
 		char before[sizeof(vid_loaded_renderer)];
 		char why[1024] = "";	/* a line for each renderer that did not start */
-		int tried = 0;	/* a bit for each of r_order */
 
 		Q_strlcpy(before, vid_loaded_renderer, sizeof(before));
 
@@ -1043,6 +1041,7 @@ VID_CheckChanges(void)
 		// Mkay, let's try our luck.
 		while (!VID_LoadRenderer())
 		{
+			int next_test = 0;
 			const char *next;
 
 #ifdef STATIC_MODULES
@@ -1071,24 +1070,12 @@ VID_CheckChanges(void)
 			{
 				if (strcmp(vid_renderer->string, r_order[i]) == 0)
 				{
-					tried |= 1 << i;
+					next_test = i + 1;
+					break;
 				}
 			}
 
-			/* the first in the order that was not tried, so a chosen one that fails leads to the default;
-			   after the last of the order the one that ran before */
-			next = before;
-
-			if (!next[0] || strcmp(vid_renderer->string, r_order[r_order_len - 1]) != 0)
-			{
-				for (int i = r_order_len - 1; i >= 0; i--)
-				{
-					if (!(tried & (1 << i)))
-					{
-						next = r_order[i];
-					}
-				}
-			}
+			next = (next_test < r_order_len) ? r_order[next_test] : before;
 
 			if (!next[0])
 			{

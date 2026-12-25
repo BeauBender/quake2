@@ -2242,7 +2242,6 @@ CfgStart(const char *servers)
 	Cvar_Set("optimize_warmup", "0");
 	stub_whole_client = 1;
 	stub_client_connect();
-	Cvar_Get("cfg_metal_first", "1", CVAR_ARCHIVE);	/* as Qcommon_ExecConfigs has it */
 	CfgLine("set timedemo 0 a\nset metal_presented 7 a\nset metal_rt_cost mine a\nset r_rt_ab mine a\n", 0);
 	for (cvar_t *v = cvar_vars; v; v = v->next)
 	{
@@ -2868,7 +2867,7 @@ static const char *const speed_free[][2] = {
 		"windowed_mouse cfg_unbindall", "the player's input" },
 	{ "cl_nodelta cl_timeout cl_nodownload_list rcon_password rcon_address noudp noipx name rate password spectator",
 		"the connection" },
-	{ "modder version dedicated cfg_metal_first", "the program" }
+	{ "modder version dedicated", "the program" }
 };
 
 static int

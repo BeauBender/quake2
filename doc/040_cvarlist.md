@@ -59,13 +59,6 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   In the menu it applies with the game that "begin" starts; "easy" to
   "hard+" set it to `0` for their new game.
 
-* **cfg_metal_first**: Says that this *config.cfg* was written since the
-  Metal renderer became the default on macOS. A file without it is an
-  older one, which names its renderer whether or not the player chose it:
-  when it names `gl1`, `gl3`, `gl4`, `vk` or `soft`, `vid_renderer` becomes
-  `metal`, once. *autoexec.cfg* and the command line come after that and
-  still choose. Archived, and not for changing by hand.
-
 * **crosshair**: The crosshair shape drawn at the center of the screen.
   `0` (the default) draws none, `1` to `3` pick `ch1` to `ch3`, and a
   higher value is clamped to `3`. Archived.
@@ -903,13 +896,12 @@ In the menu each setting of this section that the menu has applies at once.
   `metal` for the native Metal renderer (macOS only, the default there),
   `gl3` for the OpenGL 3.2 renderer (the default elsewhere), `gl1` for the
   original OpenGL 1.4 renderer and `soft` for the software renderer.
-  When the selected renderer fails to load the others
-  are tried, each once, in the order `metal` (macOS only), `gl3`, `gl1`,
-  `soft`, and after `soft` the one that ran before, if one did. When none starts the game ends with a message that says
-  why, for each. A configuration from before Metal was the default starts
-  in Metal, once (`cfg_metal_first`). `gl4` (OpenGL 4.6) and `vk` (Vulkan)
-  of upstream Yamagi Quake II are not built by this fork: no library is
-  found and the order above is tried from its first;
+  When the selected renderer fails to load the next one is tried, in the
+  order `gl3`, `metal` (macOS only), `gl1`, `soft`, and after `soft` the
+  one that ran before, if one did, once. When none starts the game ends
+  with a message that says why, for each that was tried. `gl4` (OpenGL 4.6)
+  and `vk` (Vulkan) of upstream Yamagi Quake II are not built by this fork:
+  no library is found and the order above is tried from `gl3`;
   the video menu shows a name it does not know as `[Custom]`. The library
   is always one in the directory of the game's binary: a value with a
   path in it (`/`, `\`, `:` or `..`) names no renderer, whoever writes

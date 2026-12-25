@@ -1994,8 +1994,8 @@ TEST(try_a_restart_while_it_asks)
 		{ "1", "renderer", -1, 1, NULL, "set r_mode 99\n", NULL, "soft 4 0 " },
 		{ "1", "fullscreen", 1, 1, NULL, "set r_mode 99\n", NULL, "metal 4 0 " },
 		/* the renderer does not start a second time */
-		{ "0", "renderer", -1, 3, NULL, NULL, "gl1", "metal 6 0 " },
-		{ "1", "renderer", -1, 3, NULL, "set vid_renderer gl1\n", "gl1", "metal 6 1 " },
+		{ "0", "renderer", -1, 3, NULL, NULL, "gl1", "soft 6 0 " },
+		{ "1", "renderer", -1, 3, NULL, "set vid_renderer gl1\n", "gl1", "soft 6 1 " },
 	};
 
 	for (int c = 0; c < 2 * (int)ARRLEN(cases); c++)
@@ -2061,8 +2061,8 @@ TEST(try_a_restart_while_it_asks)
 /* the engine ends inside a restart while the question waits */
 static const struct { const char *full, *item; int step, times; qboolean no_window; const char *fails, *dies, *line, *saved; }
 	gs_ending[] = {
-	/* Software waits, and nothing starts */
-	{ "1", "renderer", -1, 1, true, "", NULL, NULL, "metal 6 1 " },
+	/* Software waits, and gets no window */
+	{ "1", "renderer", -1, 1, true, "soft", NULL, NULL, "metal 6 1 " },
 	/* gl1 waits, then it and Software do not start */
 	{ "0", "renderer", -1, 3, false, "", NULL, NULL, "metal 6 0 " },
 	/* the renderer that ran before waits with another mode, and none starts */
@@ -2138,13 +2138,12 @@ GsNoneStarts(void *before)
 	gs_restart();
 }
 
-/* the renderer that ran before is tried after the last one, Software, and then the others from the top (TASK382):
-   each once, and the engine ends when none starts */
+/* the renderer that ran before is tried after the last one, Software, once: the engine ends when that does not start
+   again either, and at its own start, when none ran */
 TEST(try_the_old_renderer_after_the_last_one)
 {
 	/* the one that ran, and what is tried when none starts */
-	static const char *const cases[][2] = { { "gl1", "soft gl1 metal gl3 " }, { "soft", "soft metal gl3 gl1 " },
-		{ NULL, "soft metal gl3 gl1 " } };
+	static const char *const cases[][2] = { { "gl1", "soft gl1 soft " }, { "soft", "soft " }, { NULL, "soft " } };
 	char out[16384];
 
 	gs_open("mylib");	/* a renderer that is not in the order */
@@ -2170,8 +2169,7 @@ TEST(try_the_old_renderer_after_the_last_one)
 	gs_teardown();
 }
 
-/* TASK382: at the engine's start every renderer is tried, Metal first, whichever name the configuration has, and when
-   none starts the message says why, for each */
+/* TASK382: when no renderer starts the message says why, for each that was tried */
 static void
 GsNothingStarts(void *name)
 {
@@ -2183,21 +2181,16 @@ GsNothingStarts(void *name)
 	gs_restart();
 }
 
-TEST(metal_first_and_why_no_renderer_starts)
+TEST(why_no_renderer_starts)
 {
 	char out[16384];
 
 	T_CHECK(t_expect_exit(GsNothingStarts, "metal", out, sizeof(out)) > 0);
-	T_CHECK(strstr(out, "\ntried: metal gl3 gl1 soft \n") != NULL);
-	T_CHECK(strstr(out, "No usable renderer found!\nmetal: why metal\ngl3: why gl3\ngl1: why gl1\nsoft: why soft\n") != NULL);
+	T_CHECK(strstr(out, "\ntried: metal gl1 soft \n") != NULL);
+	T_CHECK(strstr(out, "No usable renderer found!\nmetal: why metal\ngl1: why gl1\nsoft: why soft\n") != NULL);
 
-	T_CHECK(t_expect_exit(GsNothingStarts, "vk", out, sizeof(out)) > 0);
-	T_CHECK(strstr(out, "\ntried: vk metal gl3 gl1 soft \n") != NULL);
-	T_CHECK(strstr(out, "No usable renderer found!\nvk: why vk\nmetal: why metal\n") != NULL);
-
-	/* a chosen one that fails leads to Metal, and none is tried twice */
-	T_CHECK(t_expect_exit(GsNothingStarts, "gl1", out, sizeof(out)) > 0);
-	T_CHECK(strstr(out, "\ntried: gl1 metal gl3 soft \n") != NULL);
+	T_CHECK(t_expect_exit(GsNothingStarts, "mylib", out, sizeof(out)) > 0);
+	T_CHECK(strstr(out, "No usable renderer found!\nmylib: why mylib\ngl3: why gl3\nmetal: why metal\n") != NULL);
 }
 
 /* the renderer that is to run after a "no" or the end of the time, the old one or the one that the player's line chose
@@ -2205,9 +2198,9 @@ TEST(metal_first_and_why_no_renderer_starts)
 TEST(try_another_renderer_after_a_no_is_said)
 {
 	static const struct { int mask; const char *line, *fails, *now, *said; } cases[] = {
-		{ 1, NULL, "metal", "gl3 6 0 ", "The renderer is another one now:\ngl3" },
-		{ 2, NULL, "metal", "gl3 6 0 ", "The renderer is another one now:\ngl3" },
-		{ 7, NULL, "metal", "gl3 6 0 ", "The renderer is another one now:\ngl3" },
+		{ 1, NULL, "metal", "gl1 6 0 ", "The renderer is another one now:\ngl1" },
+		{ 2, NULL, "metal", "gl1 6 0 ", "The renderer is another one now:\ngl1" },
+		{ 7, NULL, "metal", "gl1 6 0 ", "The renderer is another one now:\ngl1" },
 		{ 1, "set vid_renderer gl3\n", "gl3", "metal 6 0 ", "The renderer is another one now:\nmetal" },
 		{ 1, "set vid_renderer gl3\n", NULL, "gl3 6 0 ", "" },
 	};
