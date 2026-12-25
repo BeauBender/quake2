@@ -860,6 +860,29 @@ PO_CHILD(cmd_playeronly_kept_cvar_renderer_in_a_server_line)
 	}
 }
 
+/* FIX508: a value out of a file that a load of the config files reads is the
+   engine's doing, and what the player types, or runs from a file, is not */
+TEST(cmd_load_wrote_the_value)
+{
+	int held;
+
+	for (held = 0; held < 2; held++)
+	{
+		run_player("set t_po_load 1\n");
+		T_CHECK(!Cvar_LoadWrote("t_po_load"));
+		po_write_cfg("t_po_load", "2");
+		Cbuf_AddConfigText("exec t_po.cfg\n", "\n", held);
+		Cbuf_Execute();
+		T_EQ_STR(Cvar_VariableString("t_po_load"), "2");
+		T_CHECK(Cvar_LoadWrote("t_po_load"));
+		run_player("set t_po_load 3\n");
+		T_CHECK(!Cvar_LoadWrote("t_po_load"));
+		run_player("exec t_po.cfg\n");
+		T_EQ_STR(Cvar_VariableString("t_po_load"), "2");
+		T_CHECK(!Cvar_LoadWrote("t_po_load"));
+	}
+}
+
 /* What a name must not hold in a line of command text: asked by the
    download filter, by Tab and by the menus (tests/menu/menukey_test.c). */
 TEST(cmd_playeronly_name_span)
