@@ -7,9 +7,7 @@ have been renamed. The prefixes are:
 
 * No prefix: General stuff.
 * `cl_`: Client.
-* `gl_`: Common to all OpenGL renderers.
-* `gl1_`: OpenGL 1.4 renderer.
-* `gl3_`: OpenGL 3.2 renderer.
+* `gl_`, `gl1_`: Metal renderer; the names are older than it.
 * `metal_`: Metal renderer (macOS).
 * `ogg_`: Ogg/Vorbis music playback.
 * `r_`: Common to all renderers.
@@ -717,9 +715,9 @@ In the menu each setting of this section that the menu has applies at once.
 * **r_msaa_samples**: Full scene anti aliasing samples. The number of
   samples depends on the GPU driver, most drivers support at least `2`,
   `4` and `8` samples. If an invalid value is set, the value is reverted
-  to the highest number of samples supported. Especially on OpenGL 3.2
-  anti aliasing is expensive and can lead to a huge performance hit, so
+  to the highest number of samples supported. Anti aliasing is expensive and can lead to a huge performance hit, so
   try setting it to a lower value if the framerate is too low.
+  Only a renderer library of your own can use it.
   Read as the renderer starts: after a change in the menu it restarts
   by itself when the page is left. The software and the Metal renderer
   do not use it.
@@ -744,7 +742,7 @@ In the menu each setting of this section that the menu has applies at once.
   with a graphics preset that changes it.
 
 * **r_scale8bittextures**: If set to `1`, scale up all 8bit textures.
-  The Metal renderer takes it as the OpenGL 1.4 renderer does: an 8bit
+  In the Metal renderer an 8bit
   image outside the small-picture atlas is scaled by 2, or by 3 when it
   is lerped and the window is at least 720 pixels high, with `scale2x` or
   `scale3x`, and every upload, the atlas of small pictures (the HUD digits
@@ -763,13 +761,11 @@ In the menu each setting of this section that the menu has applies at once.
   has 59.95hz.
 
 * **vid_gamma**: The value used for gamma correction. Higher values look
-  brighter. The OpenGL 3.2 renderer applies this to
-  the window in realtime via shaders (on all platforms). The
-  OpenGL 1.4 renderer requires a
-  `vid_restart` since gamma values are precomputed at renderer start
-  only, and so does the Metal renderer. The brightness slider in the
-  video menu sets it: with those two renderers the renderer restarts by
-  itself when the page is left, with the others it applies at once.
+  brighter. The software renderer takes a change at once. The Metal
+  renderer computes its tables at its start, so it needs a `vid_restart`.
+  The brightness slider in the video menu sets it: the Metal renderer
+  restarts by itself when the page is left, with the others it applies
+  at once.
 
 * **r_mode**: The video mode, by its number in `r_listmodes`; `-1` is
   `r_customwidth` x `r_customheight`, `-2` the size of the desktop. Read
@@ -892,17 +888,14 @@ In the menu each setting of this section that the menu has applies at once.
   in force when the size of the frame changes. An older version wrote
   `preset=<number>` alone, which is still read.
 
-* **vid_renderer**: Selects the renderer library. Possible options are
-  `gl3` (the default) for the OpenGL 3.2 renderer, `gl1` for the
-  original OpenGL 1.4 renderer and `soft` for the software renderer;
-  on macOS also `metal` for the native Metal renderer, when it is built
-  (`make ref_metal`). When the selected renderer fails to load the next
-  one is tried, in the order `gl3`, `gl1`, `soft`; on macOS `gl3`,
-  `metal`, `gl1`, `soft`; and after `soft` the one that ran before, if
-  one did, once. A configuration from upstream Yamagi Quake II
-  may name `gl4` (OpenGL 4.6) or `vk` (Vulkan), which this fork does not
-  build: no library is found and the order above is tried from `gl3`;
-  the video menu shows a name it does not know as `[Custom]`. The library
+* **vid_renderer**: Selects the renderer library: `metal`, the native
+  Metal renderer and the default on macOS, or `soft`, the software
+  renderer (the default elsewhere). Any other name starts Metal, unless a
+  renderer library of that name lies beside the game's binary. When the
+  selected renderer fails to load the next one is tried, in the order
+  `metal` (macOS only), `soft`; and after `soft` the one that ran before,
+  if one did, once. The name that runs is saved. The video menu shows a
+  name it does not know as `[Custom]`. The library
   is always one in the directory of the game's binary: a value with a
   path in it (`/`, `\`, `:` or `..`) names no renderer, whoever writes
   it. The iOS build has `metal` linked in, uses it whatever this cvar
@@ -912,15 +905,12 @@ In the menu each setting of this section that the menu has applies at once.
   it: without a yes in 15 seconds the old one is back.
 
 
-## Graphics (GL renderers only)
+## Graphics (settings of the Metal renderer with older names)
 
-* **gl_zfix**: Sometimes two or even more surfaces overlap and flicker.
-  If this cvar is set to `1` the renderer inserts a small gap between
-  the overlapping surfaces to mitigate the flickering. This may make
-  things better or worse, depending on the map.
+The Metal renderer reads these under the names they had before it.
 
 * **gl_polyblend**: Toggles the palette blending effect, a.k.a. the
-  "flash" you see when getting injured or picking up an item. In GL1 is
+  "flash" you see when getting injured or picking up an item. It is
   also used for looking underwater. Default is `1` (enabled).
 
 * **gl_znear**: Sets the distance to the *near depth clipping plane* of
@@ -944,11 +934,9 @@ In the menu each setting of this section that the menu has applies at once.
   In the menu it applies at once.
 
 
-## Graphics (OpenGL 1.4 only)
-
 * **gl1_intensity**: Sets the color intensity. Must be a floating point
   value, at least `1.0` - default is `2.0`. Applied when textures are
-  loaded, so it needs a `vid_restart` (the Metal renderer takes it too).
+  loaded, so it needs a `vid_restart`.
   After a change in the menu the renderer restarts by itself
   when the page is left.
 
@@ -959,11 +947,6 @@ In the menu each setting of this section that the menu has applies at once.
   After a change in the menu the renderer restarts by itself
   when the page is left.
 
-* **gl1_multitexture**: Enables (`1`, default) the blending of color and
-  light textures on a single drawing pass; disabling this (`0`) does one
-  pass for color and another for light. Requires a `vid_restart` when
-  changed.
-
 * **gl1_overbrightbits**: Enables overbright bits, brightness scaling of
   lightmaps and models. Higher values make shadows less dark. Possible
   values are `0` (no overbright bits), `1` (more correct lighting for
@@ -972,110 +955,42 @@ In the menu each setting of this section that the menu has applies at once.
   In the menu it applies at once.
 
 * **gl1_particle_size**: The size of a particle point at a window
-  height of 480; it is scaled with the height. Defaults to `40`. The
-  Metal renderer takes it too.
+  height of 480; it is scaled with the height. Defaults to `40`.
 
 * **gl1_particle_min_size**, **gl1_particle_max_size**: The smallest
   and the largest size a particle point is given after the distance
   attenuation. Default to `2` and `40`. Taken when the renderer starts,
-  with point parameters only. The Metal renderer takes them too.
+  with point parameters only.
 
 * **gl1_particle_att_a**, **gl1_particle_att_b**,
   **gl1_particle_att_c**: The distance attenuation of the point size,
   `size / sqrt(a + b d + c d^2)` for a distance `d`. Default to `0.01`,
   `0` and `0.01`. Taken when the renderer starts, with point parameters
-  only. The Metal renderer takes them too.
+  only.
 
 * **gl1_particle_square**: If set to `1` particles are rendered as
-  squares (the Metal renderer takes it too).
+  squares.
 
-* **gl1_pointparameters**: If set to `1` (default) and the driver
-  offers point parameters (`glPointParameterf`), particles are drawn as
-  points whose size shrinks with distance. If set to `0`, or the driver
-  lacks them, or `gl1_stereo` is a split-screen mode (`6` or `7`) with
-  a camera separation, particles are drawn as small textured triangles
-  instead. Checked when the renderer starts, so it needs a
-  `vid_restart` (the Metal renderer takes it too).
+* **gl1_pointparameters**: If set to `1` (default), particles are drawn as
+  points whose size shrinks with distance. If set to `0`, particles are
+  drawn as small textured triangles instead. Checked when the renderer
+  starts, so it needs a `vid_restart`.
 
-* **gl1_stencilshadow**: If `gl_shadows` is set to `1`, this makes them
-  look a bit better (no flickering) by using the stencil buffer. Does
-  not work when `gl1_stereo` is `3`, `4` or `5`.
+* **gl1_stencilshadow**: If `r_shadows` is set to `1`, this makes them
+  look a bit better (no flickering) by using the stencil buffer.
 
 * **gl1_flashblend**: With `1`, each dynamic light is drawn as a glowing
   blob instead of being added to the lightmaps of the surfaces it
-  reaches (the Metal renderer takes it too). Defaults to `0`.
+  reaches. Defaults to `0`.
 
 * **gl1_dynamic**: With `0`, the lightmaps are no longer updated after
   the map is loaded: the animated lightstyles and the dynamic lights
-  leave the world as it was built (the Metal renderer takes it too).
+  leave the world as it was built.
   Defaults to `1`.
 
 * **gl1_waterwarp**: Intensity of the "squeeze/stretch" effect on the
   FOV when diving underwater. Can be any floating point number, `0`
   disables it (Vanilla Quake II look). Default `1.0`.
-
-* **gl1_tilerendering**: Available only in GL1, this controls whether
-  the optimizations meant for *tile-based* rendering devices
-  (mainly SBCs) are also applied in GL1. These optimizations may backfire
-  on traditional *immediate mode* GPUs (desktop), so by default this is
-  `0`. Enabling this requires `gl1_multitexture 1` & `vid_restart`.
-
-
-## Graphics (OpenGL 3.2 only)
-
-* **gl3_debugcontext**: Enables the OpenGL 3.2 renderers debug context,
-  e.g. prints warnings and errors emitted by the GPU driver.  Not
-  supported on macOS. This is a pure debug cvar and slows down
-  rendering.
-
-* **gl3_intensity**: Sets the color intensity used for 3D rendering.
-  Similar to OpenGL 1.4 `gl1_intensity`, but more flexible: can be any
-  value between 0.0 (completely dark) and 256.0 (very bright).  Good
-  values are between `1.0` and `2.0`, default is `1.5`.  Applied in
-  realtime via shader, so it does not need a `vid_restart`.
-  In the menu it applies at once.
-
-* **gl3_intensity_2D**: The same for 2D rendering (HUD, menu, console,
-  videos)
-
-* **gl3_libgl**: The OpenGL library the renderer opens, a path or a name
-  the system finds. When it cannot be opened the cvar is emptied and the
-  system's own library is used, as with the empty string (the default).
-  Archived. A server cannot set it, nor can `rcon` in a game hosted from
-  the client, since opening a library runs its code.
-
-* **gl3_overbrightbits**: Enables overbright bits, brightness scaling of
-  lightmaps and models. Higher values make shadows less dark. Similar
-  to OpenGL 1.4 `gl1_overbrightbits`, but allows any floating point
-  number. Default is `1.3`. In the OpenGL 3.2 renderer, no lighting
-  fixes for water are needed, so `1.0` has no special meaning.
-  In the menu it applies at once.
-
-* **gl3_particle_size**: The size of particles - Default is `40`.
-
-* **gl3_particle_fade_factor**: "softness" of particles: higher values
-  look less soft. Defaults to `1.2`. A value of `10` looks similar to
-  the OpenGL 1.4 particles.
-
-* **gl3_particle_square**: If set to `1`, particles are rendered as
-  squares, like in the old software renderer or Quake 1. Default is `0`.
-
-* **gl3_colorlight**: When set to `0`, the lights and lightmaps are
-  colorless (greyscale-only), like in the original soft renderer.
-  Default is `1`.
-  In the menu it applies at once.
-
-* **gl3_usefbo**: When set to `1` (the default), an OpenGL Framebuffer
-  Object is used to implement a warping underwater-effect (like the
-  software renderer has). Set to `0` to disable this, in case you don't
-  like the effect or it's too slow on your machine.
-
-* **gl4_intensity**, **gl4_overbrightbits**, **vk_intensity**,
-  **vk_overbrightbits**: The colour intensity and overbright bits of
-  the OpenGL 4 and Vulkan renderers of upstream Yamagi Quake II, with
-  the meaning of `gl3_intensity` and `gl3_overbrightbits`. This fork
-  builds neither renderer and nothing reads them: a configuration that
-  holds them loads them as unused cvars.
 
 
 ## Graphics (Software only)
@@ -1096,22 +1011,17 @@ In the menu each setting of this section that the menu has applies at once.
 ## Graphics (Metal only)
 
 The native Metal renderer, `vid_renderer metal`, is built on macOS
-only, with `make ref_metal`, and is listed in the video menu there
-when it is built (with the OpenGL 1.4 renderer's settings, which it
-takes). Its frames are judged against the OpenGL 1.4 renderer (see
-`doc/100_renderpins.md`). It draws the 2D elements, cinematics,
+only, where `make` and `make ref_metal` build it, and is listed in the
+video menu there when it is built. It draws the 2D elements, cinematics,
 the screen blend and the world's opaque surfaces with their lightmaps,
 animated lightstyles, `gl1_overbrightbits` and dynamic lights, the sky
 box, the warped water, the translucent and the flowing surfaces, the
 brush entities (doors and platforms), the alias models with their
 shells, shadows and the view weapon, sprites, beams, the flash
-blobs and the particles (`gl1_particle_*`, `gl1_pointparameters`). It takes the OpenGL 1.4 renderer's `r_drawentities`,
+blobs and the particles (`gl1_particle_*`, `gl1_pointparameters`). It takes `r_drawentities`,
 `r_lerpmodels`, `hand`, `r_gunfov`, `r_shadows`, `gl1_stencilshadow`
-and `gl1_flashblend` as that renderer does, and `gl1_dynamic` (`0`
-leaves every lightmap as it was built: no animated lightstyle and no
-dynamic light, as in that renderer). `gl_zfix`, `gl1_ztrick` (the OpenGL 1.4 renderer's alternating depth
-range) and `gl_showbbox` (its outline of each model's bounding box) are
-not taken. A brush entity drawn translucent (which no map of the game
+and `gl1_flashblend`, and `gl1_dynamic` (`0` leaves every lightmap as it
+was built: no animated lightstyle and no dynamic light). A brush entity drawn translucent (which no map of the game
 has) is not drawn.
 
 * **metal_stats**: When set to `1`, the Metal renderer prints one line
@@ -1153,13 +1063,12 @@ has) is not drawn.
   presented a second over a window (see `metal_rate_start`), the frames
   that found every present slot held with display sync off, and the frames
   without a drawable (the frames that found every slot held are among
-  these, so the two counts are not added); the OpenGL 1.4 renderer's Metal shim (`gl1-metal`)
-  reads this cvar once, when its context is made, for that line only.
+  these, so the two counts are not added).
   Defaults to `0`.
 
 * **metal_rate_start**: The seconds after the first frame ended at which
   the window of the presented-rate line of `metal_stats` begins, in the
-  Metal renderer and the OpenGL 1.4 renderer's Metal shim. The first
+  Metal renderer. The first
   frame to end that long after the first frame is the window's first
   sample and the last frame before shutdown its last. A run shorter than
   this has no window. Read once, when the renderer starts. Does nothing
@@ -1245,7 +1154,7 @@ video menu, with the lighting items of each renderer. No item is hidden: one
 that the renderer that runs or the GPU does not have is greyed out, cannot be
 changed, and shows the reason in the status bar when the cursor is on it.
 The items write their cvars at once, and the renderer takes them at the next
-frame, but for "color intensity" and "min. light level" under OpenGL 1.4 and
+frame, but for "color intensity" and "min. light level" under
 Metal, for which it restarts when the page is left. A scaler mode that
 `r_metalfx_modes` lacks is
 marked `(n/a)` and skipped; the scaler of the ray tracing "tuning..." page
@@ -3036,7 +2945,7 @@ them given the engine behaves exactly as before.
   the point of each captured frame, a string table naming the models,
   skins and pics registered, a frame index, and the values of the
   renderer cvars a replay may restore (names starting with `gl1_`,
-  `gl3_`, `gl_`, `r_`, `sw_` or `vid_` that are not write-protected,
+  `gl_`, `r_`, `sw_` or `vid_` that are not write-protected,
   latched, userinfo or serverinfo; no other cvar, so never the player's
   name or the server address book). A renderer restart is not
   recorded again. The file is streamed to disk; a failed write or a
@@ -3074,7 +2983,7 @@ them given the engine behaves exactly as before.
   At the start of the trace the replay restores the renderer cvars the
   live run had (the trace's cvar snapshot), so the replay needs none of
   the scenario's settings on its command line. It sets a cvar only when
-  it exists in this engine, its name starts with `gl1_`, `gl3_`, `gl_`,
+  it exists in this engine, its name starts with `gl1_`, `gl_`,
   `r_`, `sw_` or `vid_`, it is not write-protected, latched, userinfo
   or serverinfo, it does not choose the renderer, the window, the
   display mode or a library (`vid_renderer`, `vid_fullscreen`, `r_mode`
@@ -3138,13 +3047,3 @@ are not cvars. They belong to the Metal renderers.
   `timerefresh 1`, which draws 128 views in one frame, the lines repeat
   the last 32 passes' times. A measuring aid. Read once per renderer
   start.
-
-* **MGL_READBACK_DUMP**: Read once by the OpenGL 1.4 renderer when it
-  runs on the Metal layer. Set to an absolute path of `A-Z`, `a-z`,
-  `0-9`, `_`, `.`, `/` and `-` without `..`, it writes every
-  `glReadPixels` read the renderer makes into that directory as
-  `mgl-readback-<n>.raw` plus a line each in `mgl-readback.txt` (position,
-  size, format, type, pack alignment, byte count), at most 1000 reads per
-  run. The directory must exist and `mgl-readback.txt` must not (nor be a
-  link) before the run, or nothing is written. Any other value is refused
-  with one line on standard error. Unset or empty: nothing is written.

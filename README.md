@@ -54,14 +54,12 @@ it on and where it is documented; cvars are described in
 * **The Metal renderer, `ref_metal`.** A native renderer for macOS, also
   linked into the iOS, iPadOS, tvOS and visionOS builds, where it is the
   only renderer. It draws the world, models, water, sky, sprites, beams and
-  particles, and its frames are checked against the OpenGL 1.4 renderer
+  particles, and its frames are checked against recorded ones
   (record and replay of renderer frames,
-  [doc/100_renderpins.md](doc/100_renderpins.md)). On macOS: `make
-  ref_metal`, then `vid_renderer metal` or the video menu. See "Graphics
+  [doc/100_renderpins.md](doc/100_renderpins.md)). On macOS it is the default
+  renderer. See "Graphics
   (Metal only)" in [doc/040_cvarlist.md](doc/040_cvarlist.md) and the plan
   in [docs/plans/ref-metal-native.md](docs/plans/ref-metal-native.md).
-  `ref_gl1` can also run over an in-tree OpenGL subset on Metal
-  (`WITH_METAL_SHIM=yes`).
 * **Ray tracing.** Hardware-accelerated effects layered on the stock
   lighting, on a GPU that reports ray-tracing support (Apple GPU family 6
   or later; the renderer prints which path it took at start, and
@@ -165,7 +163,8 @@ Removed, to shrink what has to be trusted
 
 * HTTP downloads and libcurl
 * the OpenAL sound backend; SDL audio is the only backend
-* the OpenGL ES renderers
+* the older hardware renderers; Metal is the only one, beside the
+  software renderer
 * zip pack files; packs are `.pak` only
 * CMake and the Windows build scripts; GNU Make is the only build
 * SDL2 support; SDL3 is the only SDL

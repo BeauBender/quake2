@@ -27,10 +27,8 @@ level.
 # -------------------
 
 # Renderer libraries:
-/ref_gl1.dylib
-/ref_gl3.dylib
 /ref_soft.dylib
-# Only from `make ref_metal` (macOS only, not part of `make all`):
+# macOS only:
 /ref_metal.dylib
 /ref_metal.metallib
 

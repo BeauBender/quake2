@@ -8,28 +8,16 @@ with the defaults and the options that can be set through the menu.
 
 ## Choosing a Renderer
 
-Portmanbeau Quake II ships with 3 renderers:
+Portmanbeau Quake II ships with 2 renderers:
 
-* The **OpenGL 3.2** renderer: This renderer was developed for the needs
-  of modern graphics hardware and is usually the best choice for OpenGL
-  3.2 capable graphics cards. It provides a very detailed look and feel,
-  matching the dark and dirty atmosphere on Stroggos. The texture
-  rendering looks mostly the same on all GPU drivers. Depending on the
-  display, the default lighting may be too bright or too dark, it can be
-  adjusted through the menu or through the *vid_gamma* cvar.
-* The **OpenGL 1.4** renderer: This is a slightly enhanced version of
-  the original OpenGL renderer shipped in 1997 with the retail release.
-  It's provided for older graphics cards, not able to run the OpenGL 3.2
-  renderer. The OpenGL 1.4 renderer has some limitations. The look and
-  feel is highly dependent on the GPU driver and the platforms OpenGL
-  implementation, especially the texture rendering may vary to a wide
-  margin. The global lighting may not be rendered correctly, especially
-  liquids may be too dark or too bright.
-* The **Software** renderer: Shipped for historical reasons only.
-  Setting the OpenGL 3.2 renderer to match the software renderers look
-  and feel is often the better choice, since it's faster and provides
-  colored lighting. The software renderer may show some rendering errors
-  on widescreen resolutions.
+* The **Metal** renderer: the default on a Mac, and the only renderer on
+  iPhone, iPad, Apple TV and Apple Vision Pro. If the display looks too
+  bright or too dark, adjust it through the menu or through the
+  *vid_gamma* cvar. When it cannot start, the console says why and the
+  software renderer is tried.
+* The **Software** renderer: Shipped for historical reasons. It may show
+  some rendering errors on widescreen resolutions, and it has no colored
+  lighting.
 
 ### Ray tracing with the Metal renderer
 
@@ -327,33 +315,24 @@ The new sound effects can be disabled with:
 
 ### Renderer
 
-While Portmanbeau Quake II still supports the Software renderer, configuring
-one of the OpenGL renderers to give a classic look and feel is often the
-better choice. The OpenGL renderers are much faster, more reliable and
-support colored lighting.
+While Portmanbeau Quake II still has the Software renderer, configuring the
+Metal renderer to give a classic look and feel is often the better choice.
+It is much faster and supports colored lighting.
 
 General cvars:
 
 * `cl_lights`: Set to `0` to disable the dynamic lighting.
 
-Both OpenGL renderers:
+The Metal renderer:
 * `gl_texturemode`: Set to `GL_NEAREST` to disable the texture
   filtering, giving a classic pixel look. Additionally disabling
   anisostropic filtering makes it look even more authentic.
 
-The OpenGL 1.4 renderer:
-
 * `gl1_pointparameters`: When set to `0` the particles are rendered as
-  blurry octagon. May be already the case if the GPU driver doesn't
-  support point parameters.
+  blurry octagon.
 
-The OpenGL 3.2 renderer:
-
-* `gl3_particle_square`: When set to `1` the particles are rendered as
+* `gl1_particle_square`: When set to `1` the particles are rendered as
   squares.
-
-* `gl3_colorlight`: When set to `0`, the lights and lightmaps are
-  colorless (greyscale-only), like in the original soft renderer.
 
 ## Where the configuration and saves live on iPhone and iPad
 
@@ -583,7 +562,7 @@ before.
   `.tga` has no original: the stock face's size is the one in the
   header of that `.tga`, and with no readable `.tga` there is no stock
   size, so any `.png` is used, at its own size.
-* This applies to every renderer. The OpenGL and Metal renderers upload
+* This applies to every renderer. The Metal renderer uploads
   the `.png` at its own size. The software renderer draws a sky face
   256 texels a row, so it resamples a larger face to the stock face's
   size, as it does for a retextured wall, and the sky looks as it did

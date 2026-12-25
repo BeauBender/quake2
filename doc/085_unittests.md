@@ -58,17 +58,15 @@ down what it included (`-MMD -MP`), so a change of that file builds the
 test object again; the `Makefile` names it as a prerequisite too, from the
 time when macOS builds tracked no includes. In the same way
 `tests/unit/test_sw_draw.c` includes `src/client/refresh/soft/sw_draw.c`,
-and `test_sw_model.c`, `test_gl1_model.c` and `test_gl3_model.c` include
-the model loader of their renderer (`sw_model.c`, `gl1_model.c`,
-`gl3_model.c`), each with the renderer symbols it needs stubbed.
-`test_gl1_model.c` also includes `gl1_warp.c` and `test_gl3_model.c`
-`gl3_warp.c`, which cut a warped face while the map loads, and each of the
-three includes its renderer's `gl1_light.c`, `gl3_light.c` or `sw_light.c`
+and `test_sw_model.c` and `test_rm_model.c` include
+the model loader of their renderer (`sw_model.c`, `rm_model.c`), each
+with the renderer symbols it needs stubbed. `test_rm_model.c` also
+includes `rm_warp.c`, which cuts a warped face while the map loads, and
+each of the two includes its renderer's `rm_light.c` or `sw_light.c`
 for the light point. `test_sw_model.c` also includes what draws a face
 (`sw_poly.c`, `sw_surf.c`, `sw_bsp.c`, `sw_rast.c`, `sw_edge.c` and
-`sw_scan.c`), and draws faces into a small view. `test_gl1_image.c` and
-`test_gl3_image.c` include `gl1_image.c` and `gl3_image.c`, with the calls
-that set a texture's filter noted (FIX444). The last line says how many tests ran and how many failed; the
+`sw_scan.c`), and draws faces into a small view. `test_rm_image.c`
+includes `rm_image.c`, with the call that sets the samplers noted (FIX444). The last line says how many tests ran and how many failed; the
 exit status is 1 when a test failed and 2 when no test ran at all (a
 name filter that matches nothing, or a usage error), so a run that
 proved nothing never passes. `make clean` removes the build. Run it

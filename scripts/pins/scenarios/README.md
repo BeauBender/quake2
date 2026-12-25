@@ -112,9 +112,9 @@ Rules:
   `cl_particles`, `cl_lights`, `cl_blend` and by `r_drawworld`. `cl_blend 0`
   clears the colour of the screen blend but not its alpha, so a pickup still
   darkens the screen; `gl_polyblend 0` (in `hud2d` only) keeps the blend out
-  of `gl1` and `gl3`, not out of `soft`. A pin run neither reads nor writes
+  of `metal`, not out of `soft`. A pin run neither reads nor writes
   `config.cfg` (TASK39), so leaving it out of the other files leaks nothing
-  into their runs, even from `gl3`, which archives it.
+  into their runs.
 - A scenario that cannot be deterministic says so in a `// nondeterministic:`
   line and is accepted at a looser threshold, recorded with the pin, or,
   like `dlights`, is recorded with `PINS_SEED` and judged only seeded.

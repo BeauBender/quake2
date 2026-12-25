@@ -5,7 +5,8 @@
 # docs/decisions/0001-remove-optional-dependencies.md) deleted OpenAL,
 # libcurl, minizip/miniz, stb_image_write, the GLES renderers, the CMake build and SDL2 (and
 # with it the WITH_SDL3 switch); decision 0010 removed stb_image (ImageIO
-# decodes, src/client/refresh/files/imgdecode.c; stb_image_resize.h stays).
+# decodes, src/client/refresh/files/imgdecode.c; stb_image_resize.h stays);
+# record 0020 removed the OpenGL renderers (the last scan below).
 # This fails if any of them comes back into the build: a source directory or
 # file, a Makefile switch, an include, a call or a CI install line. SDL2 is
 # matched case-insensitively for the name SDL2, SDL_VERSION_ATLEAST(2 and a
@@ -30,7 +31,7 @@ grep_status()
 
 for path in src/client/curl src/common/unzip src/client/sound/openal.c src/client/sound/qal.c src/client/vid/header/stb_image_write.h \
 	src/client/refresh/files/stb_image.h \
-	src/client/refresh/gl3/glad-gles3 CMakeLists.txt; do
+	src/client/refresh/gl1 src/client/refresh/gl3 CMakeLists.txt; do
 	if [ -e "$path" ]; then
 		echo "check-removed-deps: $path is back"
 		fail=1
@@ -174,5 +175,83 @@ if [ -n "$(brew_scan_tree "$mut/t")" ]; then
 	echo "check-removed-deps: a nested prose file under doc/ or docs/ was not excluded"
 	fail=1
 fi
-[ "$fail" -eq 0 ] && echo "check-removed-deps: ok"
+
+# The OpenGL renderers and the layer that ran OpenGL on Metal (TASK382, record
+# 0020). In the build: their targets, switches, headers and settings. In what a
+# player or a builder reads (the README, doc/, stuff/, the Makefile, the menus
+# and the strings of the engine): the name of any graphics system this fork
+# does not support. History (docs/, CHANGELOG), the tests that load an old
+# configuration and src/backends/unix/main.c, which clears the variables that
+# name such libraries, are not read.
+gl_build='WITH_METAL_SHIM|REFGL[13]_|ref_gl[0-9]|<OpenGL/|glad/glad\.h|"gl3_[a-z]|"gl4_[a-z]|"vk_[a-z]'
+gl_words='Vulkan|OpenGL|libGL([^a-z]|$)|GLES|ref_gl[0-9]|gl[34]_[a-z]|(^|[^a-z])vk_[a-z]|MGL_'
+# gl_scan DIR: as brew_scan_tree, one line per hit
+gl_scan()
+{
+	(
+		cd "$1"
+		index=
+		[ "$1" = . ] || index=--no-index
+		for part in build words strings; do
+			rc=0
+			case $part in
+			build) git grep $index -I -n -E "$gl_build" -- Makefile .github ':(glob)src/**/*.[chm]' ':(exclude)src/client/refresh/metal' 2>/dev/null || rc=$? ;;
+			words) git grep $index -I -n -E "$gl_words" -- README.md doc stuff Makefile src/client/menu 2>/dev/null || rc=$? ;;
+			strings) git grep $index -I -n -E "\"[^\"]*($gl_words)" -- ':(glob)src/**/*.[chm]' ':(exclude)src/backends/unix/main.c' 2>/dev/null || rc=$? ;;
+			esac
+			if [ "$rc" -gt 1 ]; then
+				echo "check-removed-deps: git grep failed (status $rc): the $part scan did not run"
+			fi
+		done
+	)
+}
+hits=$(gl_scan .)
+if [ -n "$hits" ]; then
+	echo "check-removed-deps: a renderer that was removed, or the name of a graphics system this fork does not support:"
+	echo "$hits" | sed 's/^/  /'
+	fail=1
+fi
+gl_tree()
+{
+	rm -rf "$mut/g"
+	mkdir -p "$mut/g/.github/workflows" "$mut/g/doc" "$mut/g/stuff" "$mut/g/src/client/menu" "$mut/g/src/common" "$mut/g/src/backends/unix" "$mut/g/docs"
+	cp Makefile README.md "$mut/g/"
+	cp doc/040_cvarlist.md "$mut/g/doc/"
+	cp src/client/menu/videomenu.c "$mut/g/src/client/menu/"
+	cp src/common/frame.c "$mut/g/src/common/"
+	cp src/backends/unix/main.c "$mut/g/src/backends/unix/"
+	: > "$mut/g/.github/workflows/x.yml"
+	: > "$mut/g/stuff/x.txt"
+}
+gl_tree
+echo 'OpenGL and Vulkan, as they were' > "$mut/g/docs/history.md"
+if [ -n "$(gl_scan "$mut/g")" ]; then
+	echo "check-removed-deps: the tree without a mutant was refused: $(gl_scan "$mut/g" | head -n 3)"
+	fail=1
+fi
+gl_mutants=0
+while IFS='|' read -r where line; do
+	gl_tree
+	printf '%s\n' "$line" >> "$mut/g/$where"
+	if [ -z "$(gl_scan "$mut/g")" ]; then
+		echo "check-removed-deps: mutant '$line' in $where was not refused"
+		fail=1
+	fi
+	gl_mutants=$((gl_mutants + 1))
+done <<'EOF'
+Makefile|ref_gl1:
+Makefile|WITH_METAL_SHIM := no
+Makefile|#  - Vulkan headers
+Makefile|#  - libGL
+.github/workflows/x.yml|      - run: make ref_gl3
+src/common/frame.c|#include <OpenGL/gl3.h>
+src/common/frame.c|static const char *x = "the OpenGL 3.2 renderer";
+src/common/frame.c|	Cvar_Get("gl3_libgl", "", 0);
+src/client/menu/videomenu.c|/* [Vulkan    ] */
+README.md|* the OpenGL ES renderers
+doc/040_cvarlist.md|* **gl4_intensity**: nothing
+doc/040_cvarlist.md|* **vk_intensity**: nothing
+stuff/x.txt|needs OpenGL 4.6
+EOF
+[ "$fail" -eq 0 ] && echo "check-removed-deps: ok ($gl_mutants renderer mutants refused)"
 exit "$fail"
