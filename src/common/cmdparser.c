@@ -963,6 +963,12 @@ Cbuf_ExecutingServerText(void)
 	return (Cbuf_LineOwner() == CBUF_HELD) ? TEXT_PLAYER : Cbuf_LineOwner();
 }
 
+qboolean
+Cbuf_ExecutingLoad(void)
+{
+	return Cmd_ExecutingLine() && (cbuf_source & CBUF_LOAD);
+}
+
 /*
  * True while a line of the player's runs because of a server: out of a config
  * file that runs again (CBUF_HELD), or named by a server's line (CBUF_MADE).

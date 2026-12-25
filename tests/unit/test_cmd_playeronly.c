@@ -833,11 +833,11 @@ PO_CHILD(cmd_playeronly_kept_cvar_renderer_in_a_server_line)
 
 	t_console_rearm();
 	Cmd_AddCommand("t_po_draw", T_PoDraw_f);
-	Cvar_Set("gl3_libgl", "");
 
 	for (i = 0; i < (int)(sizeof(lines) / sizeof(lines[0])); i++)
 	{
 		run_player("set t_po_drawn 0\n");
+		Cvar_Set("gl3_libgl", "");
 		run_player(lines[i].player);
 		t_console_reset();
 		run_server(lines[i].server);
@@ -852,11 +852,34 @@ PO_CHILD(cmd_playeronly_kept_cvar_renderer_in_a_server_line)
 
 		T_EQ_INT(strstr(t_console(), "r_gpu may not be set by the server.\n") != NULL, i != 1);
 
-		/* what else the renderer writes there is the line's, as before */
-		T_EQ_STR(Cvar_VariableString("gl3_libgl"), "");
-		T_CONSOLE_HAS("gl3_libgl may not be set by the server.\n");
+		/* and so is all else that the renderer writes there: not the line's (FIX508) */
+		T_EQ_STR(Cvar_VariableString("gl3_libgl"), "7");
+		T_CHECK(!strstr(t_console(), "gl3_libgl may not be set by the server.\n"));
 		T_EQ_STR(Cvar_VariableString("t_po_drawn"), "7");
-		T_CHECK(Cvar_ServerWrote("t_po_drawn"));
+		T_CHECK(!Cvar_ServerWrote("t_po_drawn"));
+	}
+}
+
+/* FIX508: a value out of a file that a load of the config files reads is the
+   engine's doing, and what the player types, or runs from a file, is not */
+TEST(cmd_load_wrote_the_value)
+{
+	int held;
+
+	for (held = 0; held < 2; held++)
+	{
+		run_player("set t_po_load 1\n");
+		T_CHECK(!Cvar_LoadWrote("t_po_load"));
+		po_write_cfg("t_po_load", "2");
+		Cbuf_AddConfigText("exec t_po.cfg\n", "\n", held);
+		Cbuf_Execute();
+		T_EQ_STR(Cvar_VariableString("t_po_load"), "2");
+		T_CHECK(Cvar_LoadWrote("t_po_load"));
+		run_player("set t_po_load 3\n");
+		T_CHECK(!Cvar_LoadWrote("t_po_load"));
+		run_player("exec t_po.cfg\n");
+		T_EQ_STR(Cvar_VariableString("t_po_load"), "2");
+		T_CHECK(!Cvar_LoadWrote("t_po_load"));
 	}
 }
 
