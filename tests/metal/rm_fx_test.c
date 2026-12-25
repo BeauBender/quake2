@@ -176,6 +176,20 @@ test_default_rows(void)
 	CHECK(rm_fx_default_rows(0) == 720);
 }
 
+/* TASK374: r_gpu: the highest family, not the count of them, and the name whole */
+static void
+test_gpu_text(void)
+{
+	char buf[64];
+
+	rm_fx_gpu_format(RMB_FAMILY_BIT(5) | RMB_FAMILY_BIT(11), "Apple M6", buf, sizeof(buf));
+	CHECK(!strcmp(buf, "11 Apple M6"));
+	rm_fx_gpu_format(RMB_FAMILY_BIT(1), "x y z", buf, sizeof(buf));
+	CHECK(!strcmp(buf, "1 x y z"));
+	rm_fx_gpu_format(0, "", buf, sizeof(buf));
+	CHECK(!strcmp(buf, "0 "));
+}
+
 /* the scale: asked or the default, clamped to 1 / ratio .. 1, the ratio to 1 .. 3 */
 static void
 test_scale(void)
@@ -1053,6 +1067,7 @@ main(void)
 	test_interp();
 	test_name();
 	test_default_rows();
+	test_gpu_text();
 	test_scale();
 	test_sizes();
 	test_halton();

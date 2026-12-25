@@ -118,6 +118,13 @@ const char *rm_fx_name(int m);
 int rm_fx_default_rows(unsigned families);
 
 /*
+ * r_gpu, what the menu's presets pick a speed by (TASK374): the number of
+ * the highest Apple family in families, 0 for none, a space and the
+ * device's name, "11 Apple M6".
+ */
+void rm_fx_gpu_format(unsigned families, const char *device, char *buf, size_t len);
+
+/*
  * The internal size as a fraction of the output's (r_metalfx_scale v): v,
  * or rows / out_h when v is 0, not finite or below 0; clamped to
  * 1 / ratio to 1, where ratio is the largest output-to-input ratio the

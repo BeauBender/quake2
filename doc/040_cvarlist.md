@@ -726,33 +726,51 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   table value a server wrote is left out of the save. Video options,
   "preset actions...", "restore my settings" writes them back, reading
   only the presets' cvars and only numbers, and empties it. The first
-  word, `preset=<number>`, is the preset applied last (`0` Performance,
+  word, `preset=<number>:...`, is the preset applied last (`0` Performance,
   `1` Balanced, `2` Quality); it is there alone when a server had written
   every setting. After a preset that the renderer does not start with it
-  is as it was before that one. The presets, the first item of Video
-  options (Metal renderer only, see
-  [Graphics presets](030_configuration.md#graphics-presets)), set:
+  is as it was before that one.
 
-  | | Performance | Balanced | Quality |
+  A preset is a frame rate to aim at: 120 frames a second for
+  Performance, 60 for Balanced and 30 for Quality. It sets the first look
+  of this list that is expected to hold its rate on your GPU (`r_gpu`), at
+  the size in pixels of the frame, and the last one when none is (the first
+  item of Video options, Metal renderer only, see
+  [Graphics presets](030_configuration.md#graphics-presets)):
+
+  | The 3D view | `r_presentation` (restart) | `r_metalfx` | `r_metalfx_scale` |
   | --- | --- | --- | --- |
-  | `r_presentation` (restart) | `0` (Stock) | `3` (Ray traced) | `3` (Ray traced) |
-  | `r_metalfx` | `2` (temporal) | `2` | `2` |
-  | `r_metalfx_scale` | `0.5` | `0.5` | `0.75` (until timed) |
-  | `r_rt_denoiser` | not set | `1` (bilateral) | `1` |
-  | `r_anisotropic` | `16` (until timed) | `16` | `16` |
-  | `r_md5` (restart) | `0` | `1` | `1` |
-  | `r_retexturing` (restart) | `0` | `1` | `1` |
-  | `r_hdr` | `0` | `0` | `0` |
+  | Ray traced, full size | `3` | `0` | `1` |
+  | Ray traced, 3/4 of the width | `3` | `2` | `0.75` |
+  | Ray traced, 2/3 | `3` | `2` | `0.6667` |
+  | Ray traced, 1/2 | `3` | `2` | `0.5` |
+  | Enhanced, full size | `1` | `0` | `1` |
+  | Enhanced, 3/4 | `1` | `2` | `0.75` |
+  | Enhanced, 2/3 | `1` | `2` | `0.6667` |
+  | Enhanced, 1/2 | `1` | `2` | `0.5` |
+  | Stock, full size | `0` | `0` | `1` |
+
+  and with each of them:
+
+  | Setting | Every preset |
+  | --- | --- |
+  | `r_rt_denoiser` | `1` (bilateral; not set with Stock) |
+  | `r_anisotropic` | `16` |
+  | `r_md5` (restart) | `1` |
+  | `r_retexturing` (restart) | `1` |
+  | `r_hdr` | `0` |
 
   "(restart)": the renderer takes the setting at a `vid_restart`, the
-  others in the next frames. "Not set": Performance leaves the denoiser
-  as it is. Without ray tracing or the MetalFX temporal scaler Balanced
-  and Quality write `r_presentation 0`, and without that scaler every
-  preset writes the `r_metalfx` the GPU runs in its place (`1`, or `0`
-  for none). The two values marked "until timed" are placeholders until
-  the presets are timed. In the video menu a preset is written as the
-  page is left, as a page is opened from it, or by "apply" with another
-  renderer, video mode or fullscreen.
+  others in the next frames. "Not set": Stock leaves the denoiser as it is.
+  Without ray tracing only Stock is left. Without the MetalFX temporal
+  scaler there is no Ray traced, and the smaller sizes of Enhanced use the
+  spatial one (`r_metalfx 1`); without that one too they are left out. In
+  the video menu a preset is written as the page is left, as a page is
+  opened from it, or by "apply" with another renderer, video mode or
+  fullscreen. The look that was chosen is in the first word of the save,
+  `preset=<number>:<r_presentation>:<r_metalfx_scale>`, so the preset stays
+  in force when the size of the frame changes. An older version wrote
+  `preset=<number>` alone, which is still read.
 
 * **vid_renderer**: Selects the renderer library. Possible options are
   `gl3` (the default) for the OpenGL 3.2 renderer, `gl1` for the
@@ -1275,6 +1293,15 @@ again on its way to the screen, and the line does not say so.
   `1` is set back to `0` with a line in the console (on a GPU without the
   interpolator the line says so). Defaults to `0`. Other renderers do not
   have it. Saved with the configuration.
+
+* **r_gpu**: Read only, set by the Metal renderer when it starts: the
+  number of the highest Apple GPU family that the GPU supports, and its
+  name, for example `11 Apple M6`. The graphics presets pick by it how much
+  the GPU is expected to draw (`vid_preset_saved`). A value written to it is
+  put back, and a server's line may not write it (it is player-only, as
+  `nextserver` is). A server you play on can read it, as it can most cvars.
+  Under other renderers it is not set. Not saved with the
+  configuration.
 
 * **r_metalfx_modes**: Read only, set by the Metal renderer when it
   starts: the modes the GPU supports (MetalFX's `supportsDevice:` for each

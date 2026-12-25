@@ -49,6 +49,8 @@ static cvar_t *r_metalfx;
 static cvar_t *r_metalfx_scale;
 static cvar_t *r_metalfx_interp;
 static cvar_t *r_metalfx_modes;
+static cvar_t *r_gpu;           /* TASK374: the GPU's family and name, for the menu's presets */
+static char fx_gpu[160];
 static cvar_t *r_rt_stats_ref;  /* TASK109: the reset line of both histories */
 static cvar_t *r_rt_denoiser;   /* TASK113: the denoiser of the ray-traced effects */
 static int dn_said = -1;        /* the denoiser last said, as 1 + dn (the fallback line), -1 for none */
@@ -91,6 +93,7 @@ RM_FX_Init(const rmb_caps_t *caps)
 	r_metalfx_scale = ri.Cvar_Get("r_metalfx_scale", "0", CVAR_ARCHIVE);
 	r_metalfx_interp = ri.Cvar_Get("r_metalfx_interp", "0", CVAR_ARCHIVE);
 	r_metalfx_modes = ri.Cvar_Get("r_metalfx_modes", "1", 0);
+	r_gpu = ri.Cvar_Get("r_gpu", "", 0);
 	r_rt_stats_ref = ri.Cvar_Get("r_rt_stats", "0", 0);
 	r_rt_denoiser = ri.Cvar_Get("r_rt_denoiser", "1", CVAR_ARCHIVE);
 
@@ -99,6 +102,9 @@ RM_FX_Init(const rmb_caps_t *caps)
 	snprintf(v, sizeof(v), "%u", (fx_has & RM_FX_HAS_ALL) | RM_FX_HAS(RM_FX_OFF));
 	ri.Cvar_Set("r_metalfx_modes", v);
 	r_metalfx_modes->modified = false;
+	rm_fx_gpu_format(fx_families, caps->device, fx_gpu, sizeof(fx_gpu));
+	ri.Cvar_Set("r_gpu", fx_gpu);
+	r_gpu->modified = false;
 	RM_FX_Say(rm_fx_support_format(fx_has, line, sizeof(line)), line);
 
 	dn_said = dn_last = -1;
@@ -197,12 +203,18 @@ RM_FX_Read(void)
 		return;
 	}
 
-	/* r_metalfx_modes is the renderer's: a value written to it is put back */
+	/* r_metalfx_modes and r_gpu are the renderer's: a value written to one is put back */
 	if (r_metalfx_modes->modified)
 	{
 		snprintf(v, sizeof(v), "%u", (fx_has & RM_FX_HAS_ALL) | RM_FX_HAS(RM_FX_OFF));
 		ri.Cvar_Set("r_metalfx_modes", v);
 		r_metalfx_modes->modified = false;
+	}
+
+	if (r_gpu->modified)
+	{
+		ri.Cvar_Set("r_gpu", fx_gpu);
+		r_gpu->modified = false;
 	}
 
 	/* TASK195: the tuning harness's B side may change the value read without a write; TASK113: an effect turned on or off */

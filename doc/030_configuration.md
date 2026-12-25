@@ -111,9 +111,32 @@ configuration file or by a server is not asked about.
 ### Graphics presets
 
 The first item of Video options, "graphics preset", sets several of the
-Metal renderer's settings together: Performance, Balanced or Quality.
-The table of their values is in [the cvar list](040_cvarlist.md), at
-`vid_preset_saved`. Stepping through the presets writes nothing. The one
+Metal renderer's settings together. Each preset aims at a frame rate, with
+the best look that is expected to hold it on your GPU and at the size of
+your screen or window:
+
+* **Performance**: 120 frames a second.
+* **Balanced**: 60 frames a second.
+* **Quality**: at least 30 frames a second.
+
+So the same preset can be Ray traced in a small window, Enhanced on a large
+screen, and the stock look on a slower GPU, and two presets can be the same
+look. The rate is an estimate, not a promise: only the Apple M6 has been
+measured, and for every other GPU the speed is a guess, meant to be
+cautious. The list of the
+looks is in [the cvar list](040_cvarlist.md), at `vid_preset_saved`.
+
+A preset keeps the look it had when you chose it. When the window or the
+display has changed since, so that another look would fit, the item's line
+says "pick it again to fit": move the item to another preset and back. A
+video mode that you change in the same "apply" counts from the next time you
+pick the preset. A preset picked in an older version may read Custom, or as
+another preset: pick it again. While the renderer runs at a size that a
+server set (the video mode, fullscreen or another cvar that decides it), a
+preset is fitted as for a screen of 5120x2880, or for the frame if that has
+more pixels.
+
+Stepping through the presets writes nothing. The one
 shown is written as you leave the page, or as you open "renderer
 options...", "ray tracing..." or "preset actions..." from it. An item of
 the page that you move after you picked the preset, "aniso filtering" or
@@ -143,11 +166,11 @@ chosen for you: until you choose one, nothing is written.
 
 `r_md5` and `r_retexturing` draw the re-release's models and the
 upscaled textures where their files are there, and the stock ones
-where they are not. On a device without ray tracing or without the
-MetalFX temporal scaler Balanced and Quality use the stock lighting
-(`r_presentation 0`), and without that scaler every preset sets the one
-the GPU has below it: `r_metalfx 1` (spatial), or `0` for none. The
-item's line says so; nothing is greyed for speed. Under another renderer
+where they are not; every preset has them on. On a device without ray
+tracing every preset is the stock look (`r_presentation 0`). Without the
+MetalFX temporal scaler none is Ray traced, and an Enhanced view below the
+full size uses the spatial scaler (`r_metalfx 1`). The item's line says
+what the device lacks; nothing is greyed for speed. Under another renderer
 the item is greyed with its reason.
 
 Before the first preset is written, your own values of these settings
@@ -163,12 +186,13 @@ applied last is in force, "apply" also takes back a value of it that a
 server wrote over with the same number, so that it is saved; where you
 had set another number before the server did, it does not. "fit to this
 Mac", with a preset in force, runs the settings optimizer (above) on the
-view's size alone: it sets `optimize_rank` to `resolution` for its run
+view's size alone (it is greyed under a preset whose view is drawn at full
+size: there is no other size to time): it sets `optimize_rank` to `resolution` for its run
 (and puts your own rank back once the run has read it, unless a server
 wrote the rank), says first that it ends the game, and on a second
 select, without moving to another item in between, runs `optimize run
 fitted`; its result screen keeps the size it found only when you choose
-"keep" (a kept size other than the preset's reads Custom). For Quality,
+"keep" (a kept size other than the preset's reads Custom).
 "upscale textures..." opens the upscale textures page (the only place
 that may fetch VideoToolbox's model), and "import MD5 models" runs
 `import_md5` on the path typed in the "re-release pak0.pak" field; their

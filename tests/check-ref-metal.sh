@@ -188,7 +188,7 @@
 #     declarations (and a "(void)<parameter>;") is RM_RTG_Frame(); RI_Init
 #     calls RM_RT_Init(&rtcaps); and after it RM_RTG_Init();, both before
 #     ri.Vid_MenuInit(); and no *_Init( of the file takes the raw &caps but
-#     RM_FX_Init, which reads only the families. RM_RTG_Init calls
+#     RM_FX_Init, which reads only the families and the name. RM_RTG_Init calls
 #     RM_RTG_Frame too, so a dropped frame call still builds, and &caps for
 #     &rtcaps would build as well. Scratch mutants (the frame call deleted,
 #     moved below another statement; &caps for &rtcaps; RM_RTG_Init deleted,
@@ -3178,6 +3178,7 @@ mirror_exempt() {
 		VidRules_EffectsWanted | VidRules_ViewAsked)
 			echo "TASK266: copies of rm_rtfx_wanted and an effect's _ShowAsked, which read cvars and link the scenes; built of the tagged RTWantedAB, RTEffectWanted and ShowRead, and held against the renderer's readers by rm_reader_parity_test.c's TASK266 block (segment 10.26)" ;;
 		VidRules_EffectsOffByAB) echo "TASK266: a reason line only, VidRules_EffectsWanted with and without the B side; no renderer reader of its own" ;;
+		VidRules_GfxTime | VidRules_GfxFit) echo "TASK374: the float is the speed of a GPU, from the menu's own table by r_gpu; no cvar of the renderer's" ;;
 		PerfDisplay_Values) echo "writes cl_showfps and metal_hud; what the renderer reads back is the tagged PerfIndex's rm_hud_mode" ;;
 		VidRules_Hdr) echo "a display rule over the HDR items; its PEAK branch tests hdr != 1.0f itself, the same rule as the tagged HdrInForce" ;;
 		*) return 1 ;;
@@ -3210,7 +3211,7 @@ mirrorcheck() {
 # becomes a call lowers the number. It is raised for a function that mirrors no reader alone, by one, with the reason in
 # the runbook of the card that adds it. mirrorcap <vidrules.c>: one line when the count is another. Mutants: a tagged copy
 # more (grown), a tag gone (gone). Control: a tagged function more that only calls a reader (call)
-mir_cap=27 # 13 tagged and 14 exempt
+mir_cap=29 # 13 tagged and 16 exempt
 mirrorcap() {
 	mc_calls=$(awk -F'(' '/^[A-Z][A-Za-z]*_/ { f = $1 } /^{/ { n = 0 } /^\t[^\/ ]/ { n += (/^\treturn rm_[a-z_]+\([^()]*\);$/ ? 1 : 2) } /^}/ { if (n == 1) print f; f = "" }' "$1")
 	mc_n=$(mirrorlist "$1" | while read -r kind a b; do
@@ -3851,9 +3852,10 @@ menu_exempt() { # "<cvar> <file under src/client/menu> <reads> | <why it is allo
 (by-name) optimize.c 2 | FIX474: the player's four effect switches (OptSearch_CvarName through Opt_RowValue), into VidRules_EffectsWanted; FIX510: Opt_RowValue's own read, of a cvar that is no preset row, none today
 (by-name) qmenu.c 3 | the generic slider's value, any cvar a slider names (the menu framework; TASK175's press on a slider)
 (by-name) rtpreset.c 6 | the RT presets save, compare, show (RTPreset_RowValue) and print each preset cvar as a string (VidRules_PresetCvar, and TASK332's overrides); no rule is applied
-(by-name) videomenu.c 40 | 14 are the RT and tuning tables' rows (VidRules_RTControl, c->cvar, e->cvar, p->cvar, the debug views, TASK266's VidRules_ViewSwitch and VidRules_ViewCvar into VidRules_ViewAsked, and TASK175's scaler step through VidRules_ScalerIndex): each goes into a VidRules_* function, mirrored ones held by the parity tests (segments 10.25 to 10.27), or is the row's shown value; 1 is the color light row (VidRules_Cvar, a gl3 cvar; TASK335 took out the gl4 and vk bloom and dynamic light rows), the item's shown value, with no ref_metal reader; 13 are TASK335's, a value compared with the one an item wrote, the page opened with or the renderer started with, or kept to be put back (Was, LeaveMark, LeaveRestart, LeavePage, NowCheck, PresentationRule, VID_MenuRestarted, ScreenNow, which has two, and FIX443's PutBack, its text again, VID_MenuTick, two, whether an item's value still stands, and VID_MenuRestarted once more, what the renderer wrote in its place), no rule applied; 12 are TASK354's graphics presets: 3 the preset table's rows (VidRules_GfxRow(i)->cvar, the values GfxInForce matches and GfxSave saves, and GfxWrite's compare, into VidRules_Gfx* functions), 3 TASK368's and FIX443's, a row's string kept to be put back and compared with the one the preset wrote (GfxLeave and GfxRefused) and the value that GfxLeave wrote, noted for LeaveMark's row, no rule applied, 6 the saved-value text (vid_preset_saved through VIDGFX_SAVED_CVAR, not a renderer cvar: GfxSave's once-only test, FIX444's GfxReclaim, the restore item's rule, GfxRestore's copy, and TASK368's, kept by GfxLeave and put back by GfxRefused)
+(by-name) videomenu.c 41 | 14 are the RT and tuning tables' rows (VidRules_RTControl, c->cvar, e->cvar, p->cvar, the debug views, TASK266's VidRules_ViewSwitch and VidRules_ViewCvar into VidRules_ViewAsked, and TASK175's scaler step through VidRules_ScalerIndex): each goes into a VidRules_* function, mirrored ones held by the parity tests (segments 10.25 to 10.27), or is the row's shown value; 1 is the color light row (VidRules_Cvar, a gl3 cvar; TASK335 took out the gl4 and vk bloom and dynamic light rows), the item's shown value, with no ref_metal reader; 13 are TASK335's, a value compared with the one an item wrote, the page opened with or the renderer started with, or kept to be put back (Was, LeaveMark, LeaveRestart, LeavePage, NowCheck, PresentationRule, VID_MenuRestarted, ScreenNow, which has two, and FIX443's PutBack, its text again, VID_MenuTick, two, whether an item's value still stands, and VID_MenuRestarted once more, what the renderer wrote in its place), no rule applied; 13 are TASK354's graphics presets: 3 the preset table's rows (VidRules_GfxRow(i)->cvar, the values GfxInForce matches and GfxSave saves, and GfxWrite's compare, into VidRules_Gfx* functions), 3 TASK368's and FIX443's, a row's string kept to be put back and compared with the one the preset wrote (GfxLeave and GfxRefused) and the value that GfxLeave wrote, noted for LeaveMark's row, no rule applied, 7 the saved-value text (vid_preset_saved through VIDGFX_SAVED_CVAR, not a renderer cvar: TASK374's in GfxInForce, the look that was chosen, GfxSave's once-only test, FIX444's GfxReclaim, the restore item's rule, GfxRestore's copy, and TASK368's, kept by GfxLeave and put back by GfxRefused)
 r_anisotropic videomenu.c 2 | gl_anisotropic: the item's shown value; a gl renderer's cvar, no ref_metal reader
 r_consolescale videomenu.c 1 | the UI scale item compares the scales with each other; no renderer rule
+r_gpu videomenu.c 1 | written by the renderer (rm_fxscene.c), read back into VidRules_GfxSpeed (TASK374)
 r_hdr optimize.c 1 | through Opt_RowValue into VidRules_Hdr (mirror_exempt's reason: its PEAK branch tests hdr != 1.0f itself, the rule of the tagged HdrInForce)
 r_hdr videomenu.c 3 | the HDR item's shown value (== 1), VidRules_HdrInForce (tagged mirror of rm_hdr_mode) and VidRules_Hdr
 r_hdr_headroom optimize.c 1 | written by the renderer (rm_main.c), read back as the display's headroom for VidRules_Hdr
@@ -4080,14 +4082,14 @@ else
 			again) mm_new 'return Cvar_VariableValue ( "r_presentation" );'; mm_more r_presentation 11 ;;
 			getval) mm_f=optimize.c; mm_new 'return Cvar_Get("r_rt_sun", "0", 0)->value;'; mm_one r_rt_sun ;;
 			# a name that is not a literal, with the parentheses of a call in the arguments
-			getname) mm_new 'return Cvar_Get(Name(name), va("%d)", 1), CVAR_ARCHIVE)->value;'; mm_more '(by-name)' 40 ;;
+			getname) mm_new 'return Cvar_Get(Name(name), va("%d)", 1), CVAR_ARCHIVE)->value;'; mm_more '(by-name)' 41 ;;
 			findval) mm_new 'return atof(Cvar_FindVar("r_rt_sun")->string);'; mm_one r_rt_sun ;;
 			derefget) mm_new 'return (*Cvar_Get("r_rt_sun", "0", 0)).value;'; mm_one r_rt_sun ;;
 			indexget) mm_new 'return Cvar_Get("r_rt_sun", "0", 0)[0].value;'; mm_one r_rt_sun ;;
 			cached) mm_new 'return r_vsync->value;'; mm_more r_vsync 1 ;;
 			deref) mm_new 'return (*r_vsync).value;'; mm_more r_vsync 1 ;;
 			member) mm_new 's.cv = Cvar_Get("r_rt_sun", "0", 0); return s.cv->value;'; mm_one r_rt_sun ;;
-			byname) mm_new 'return Cvar_VariableValue(name);'; mm_more '(by-name)' 40 ;;
+			byname) mm_new 'return Cvar_VariableValue(name);'; mm_more '(by-name)' 41 ;;
 			# a reader is its own cvar's alone
 			wrongreader) mm_f=vidrules.c; mm_new 'return rm_fx_read(Cvar_VariableValue("r_rt_denoiser"));'; mm_one r_rt_denoiser ;;
 			# a rule over values (None in READERS) is no cvar's reader, not even of the one it is about (FIX474)
@@ -4712,7 +4714,7 @@ seg 17.5 "; 4 rules of the one render-stage pass over rmb_rt*.m, $only_mut mutan
 #   rtflag   RI_Init sets rtcaps.raytracing = rm_rtg_traces(&rm_rtg); after its rm_rtg_decide( and before
 #            RM_RT_Init(&rtcaps); (without it rtcaps is a copy of caps and the scenes skip the gate)
 #   rawcaps  no *_Init( of the file takes the raw &caps, other than RM_FX_Init: the MetalFX scalers
-#            trace nothing and RM_FX_Init reads only caps.families; every scene that traces takes
+#            trace nothing and RM_FX_Init reads only caps.families and caps.device; every scene that traces takes
 #            rtcaps, whose raytracing is the gate's answer
 seated() {
 	strip "$1" > "${tmp:?}/seat.code" || return 1

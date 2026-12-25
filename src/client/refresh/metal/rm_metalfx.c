@@ -130,6 +130,19 @@ rm_fx_default_rows(unsigned families)
 	return (families & ~(RMB_FAMILY_BIT(9) - 1u)) ? RM_FX_ROWS_APPLE9 : RM_FX_ROWS_OTHER;
 }
 
+void
+rm_fx_gpu_format(unsigned families, const char *device, char *buf, size_t len)
+{
+	int n = RMB_FAMILY_LAST;
+
+	while ((n > 0) && !(families & RMB_FAMILY_BIT(n)))
+	{
+		n--;
+	}
+
+	snprintf(buf, len, "%d %s", n, device);
+}
+
 float
 rm_fx_scale(float v, int rows, int out_h, float ratio)
 {

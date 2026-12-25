@@ -606,6 +606,7 @@ static const char *const cvar_playeronly[] = {
 	"rcon_address",       /* FIX454: where rcon sends it without a connection */
 	"r_metalfx_modes",    /* TASK193: the renderer's answers about the GPU, by which */
 	"r_rt_available",     /* the menu picks what it saves (Cvar_SetByRenderer) */
+	"r_gpu",              /* TASK374: the same */
 };
 
 qboolean
@@ -1269,8 +1270,8 @@ Cvar_Set(const char *var_name, const char *value)
 }
 
 /*
- * Cvar_Set for the renderer (VID_LoadRenderer). r_metalfx_modes and
- * r_rt_available are its answers about the GPU. A server's line may not write
+ * Cvar_Set for the renderer (VID_LoadRenderer). r_metalfx_modes,
+ * r_rt_available and r_gpu are its answers about the GPU. A server's line may not write
  * them, but the renderer puts them back as it draws, and a command of such a
  * line draws while a level loads ("precache"). So its write is in no line, as
  * the player's key is (Cbuf_BeginKey). Any other cvar it writes counts as the
@@ -1282,7 +1283,7 @@ Cvar_SetByRenderer(const char *var_name, const char *value)
 	cbufline_t line;
 	cvar_t *var;
 
-	if (strcmp(var_name, "r_metalfx_modes") && strcmp(var_name, "r_rt_available"))
+	if (strcmp(var_name, "r_metalfx_modes") && strcmp(var_name, "r_rt_available") && strcmp(var_name, "r_gpu"))
 	{
 		return Cvar_Set(var_name, value);
 	}

@@ -6,6 +6,12 @@ against the game yet, and figures taken before it was written, on the M6 on
 2026-12-23, with the same nine cases as they then were. The owner's look at a
 frame of each preset comes later.
 
+**[TASK374](TASK374.md) replaced the presets' values.** A preset is a target
+frame rate now, and its values come from a list of looks. The table, the
+functions `VidRules_GfxMatch` and `VidRules_GfxValue` by preset, the
+fallbacks and the nine cases below are as they were before it; the menu's
+item, its actions, the save and the rules on a run still stand.
+
 ## What was built
 
 - One table, `gfx_rows` in `src/client/menu/vidrules.c`, one row per cvar,

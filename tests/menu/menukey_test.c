@@ -58,7 +58,8 @@ static float speed; /* sensitivity, the slider "mouse speed" */
  * TASK358: videomenu.c is linked too, with two of its names changed (the
  * script), so the stubs of them below stay for the other tests. While a
  * test has its pages open, its cvars are these: Metal with all it can do,
- * and the preset Balanced in force. Else each cvar is empty.
+ * and the preset Balanced in force, picked at a large size: below full size,
+ * so "fit to this Mac" is live on every screen. Else each cvar is empty.
  */
 void Video_Open(void);
 static qboolean video_real;
@@ -89,8 +90,8 @@ const char *
 Cvar_VariableString(const char *n)
 {
 	static const char *const set[][2] = {
-		{ "r_metalfx_modes", "15" }, { "r_rt_available", "1" }, { "optimize_target", "60" },
-		{ "optimize_rank", "rt resolution hdr upscale denoise presentation" }
+		{ "r_metalfx_modes", "15" }, { "r_rt_available", "1" }, { "r_gpu", "11 Apple M6" }, { "optimize_target", "60" },
+		{ "vid_preset_saved", "preset=1:1:0.5" }, { "optimize_rank", "rt resolution hdr upscale denoise presentation" }
 	};
 
 	for (int i = num_video_set - 1; video_real && i >= 0; i--)
@@ -111,7 +112,7 @@ Cvar_VariableString(const char *n)
 
 	for (int i = 0; video_real && i < VidRules_GfxNum(); i++)
 	{
-		const char *v = VidRules_GfxValue(VIDGFX_BALANCED, i, 1, VIDMFX_ALL);
+		const char *v = VidRules_GfxValue(VidRules_GfxFit(VIDGFX_BALANCED, 1, 0, 0, 1, VIDMFX_ALL), i, VIDMFX_ALL);
 
 		if (v && !strcmp(n, VidRules_GfxRow(i)->cvar))
 		{
@@ -3280,14 +3281,14 @@ test_video_left(void)
 			OpenVideoPage((const char *const[]){ NULL });
 			VID_MenuRestarted();
 			Slide("graphics preset", K_LEFTARROW);
-			CHECK(num_video_set == 0 && Cvar_VariableValue("r_md5") == 1);
+			CHECK(num_video_set == 0 && Cvar_VariableValue("r_presentation") != 0);
 			if (page)
 			{
 				Slide("preset actions...", K_ENTER);
-				CHECK(restarts == 1 && Cvar_VariableValue("r_md5") == 0);
+				CHECK(restarts == 1 && Cvar_VariableValue("r_presentation") == 0);
 			}
 			LeaveBy(way);
-			CHECK(restarts == 1 && Cvar_VariableValue("r_md5") == 0);
+			CHECK(restarts == 1 && Cvar_VariableValue("r_presentation") == 0);
 			VID_MenuRestarted();
 			M_ForceMenuOff();
 			CHECK(restarts == 1);
@@ -3441,7 +3442,7 @@ test_video_question(void)
 		CHECK(M_GetActiveMenu() != ask && restarts == (yes ? 1 : 2));
 		M_ForceMenuOff();
 		CHECK(Cvar_VariableValue("r_mode") == (yes ? tried : 6));
-		CHECK(Cvar_VariableValue("r_md5") == !(way & 1));
+		CHECK((Cvar_VariableValue("r_presentation") != 0) == !(way & 1));
 
 		if (failed != before)
 		{
@@ -3498,7 +3499,7 @@ test_video_question_no_room(void)
 	Slide("graphics preset", K_LEFTARROW);
 	Slide("preset actions...", K_ENTER);
 	CHECK(m_menudepth == MAX_MENU_DEPTH && !M_GetActiveMenu());
-	CHECK(restarts == 1 && Cvar_VariableValue("r_md5") == 0);
+	CHECK(restarts == 1 && Cvar_VariableValue("r_presentation") == 0);
 	VID_MenuRestarted();
 	M_ForceMenuOff();
 	CHECK(restarts == 1);
@@ -5911,14 +5912,14 @@ test_touch_in_a_servers_line(void)
 	OpenVideoPage((const char *const[]){ NULL });
 	VID_MenuRestarted();
 	Slide("graphics preset", K_LEFTARROW);
-	CHECK(num_video_set == 0 && Cvar_VariableValue("r_md5") == 1);
+	CHECK(num_video_set == 0 && Cvar_VariableValue("r_presentation") != 0);
 	PadRests();
 	SCR_BeginLoadingPlaque();
 	FingerDownOnNow(2, TZM_BACK);
 	FrameAfter(16);
 	as_server = true;
 	PadEvents();
-	CHECK(as_server && !M_GetActiveMenu() && restarts == 1 && Cvar_VariableValue("r_md5") == 0);
+	CHECK(as_server && !M_GetActiveMenu() && restarts == 1 && Cvar_VariableValue("r_presentation") == 0);
 	as_server = false;
 	SCR_EndLoadingPlaque();
 	VID_MenuRestarted();
@@ -5965,7 +5966,7 @@ test_quit_in_a_servers_line(void)
 		OpenVideoPage((const char *const[]){ NULL });
 		VID_MenuRestarted();
 		Slide("graphics preset", K_LEFTARROW);
-		CHECK(num_video_set == 0 && Cvar_VariableValue("r_md5") == 1);
+		CHECK(num_video_set == 0 && Cvar_VariableValue("r_presentation") != 0);
 		as_server = way > 0;
 
 		if (way < 2)
@@ -5978,7 +5979,7 @@ test_quit_in_a_servers_line(void)
 		}
 
 		CHECK(quits == (way < 2) && as_server == (way > 0) && !M_GetActiveMenu());
-		CHECK(Cvar_VariableValue("r_md5") == (way == 2));
+		CHECK((Cvar_VariableValue("r_presentation") != 0) == (way == 2));
 		as_server = false;
 		VID_MenuRestarted();
 		video_real = false;
