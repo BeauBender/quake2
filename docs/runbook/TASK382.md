@@ -120,6 +120,7 @@ Paths are under `src/client/refresh/`; the lines are those of the commit that ad
 - `metal_first_and_why_no_renderer_starts` (`tests/unit/test_gfx_saved.c`): the order, and the message.
 - `vidrules_renderer_specific_settings`, `vidrules_cvar_names`, `vidapply_each_item_under_each_renderer`: "color light"
   is live under Metal.
+- `tests/metal/rm_lightload_test.c`: with `gl3_colorlight 0` the light under a model and the lightmap have no colour.
 - `tests/metal/rm_host_test.c`: `rm_light_grey` and `rm_trans_bmodel_color`. The drawing itself has no committed test:
   it was looked at in runs of the game, below.
 

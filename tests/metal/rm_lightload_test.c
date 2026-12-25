@@ -53,9 +53,10 @@ int registration_sequence, r_framecount;
 byte gammatable[256];
 vec3_t vup, vpn, vright;
 
-static cvar_t t_zero, t_modulate, t_fixsky, t_level;
+static cvar_t t_zero, t_modulate, t_fixsky, t_level, t_colorlight = { .value = 1 };
 cvar_t *metal_stats = &t_zero, *gl1_flashblend = &t_zero, *gl1_minlight = &t_zero;
 cvar_t *r_modulate = &t_modulate, *r_fixsurfsky = &t_fixsky, *r_lightlevel = &t_level;
+cvar_t *gl3_colorlight = &t_colorlight;
 
 static byte t_file[3 << 20];
 static int t_len;
@@ -568,6 +569,24 @@ test_sky(void)
 		/* the entity over the lit face has its light; over the sky's last luxel nothing outside the data is read */
 		t_point(1, 14, 14, c);
 		CHECK(t_is(c, t_light(672) / 255.0f, t_light(673) / 255.0f, t_light(674) / 255.0f));
+
+		/* gl3_colorlight 0 (TASK382): the same light without its colour, under a model and in the lightmap */
+		{
+			const float grey = (t_light(672) + t_light(673) + t_light(674)) / 3.0f / 255.0f;
+			const byte *lm = LM_SliceBuffer(fa[1].lightmaptexturenum) +
+				(fa[1].light_t * RM_LM_WIDTH + fa[1].light_s) * RM_LM_BYTES;
+
+			CHECK((lm[0] != lm[1]) || (lm[1] != lm[2]));
+			t_colorlight.value = 0;
+			t_point(1, 14, 14, c);
+			CHECK(t_is(c, grey, grey, grey));
+			r_worldmodel->surfaces[1].dirty_lightmap = false;
+			R_LightColorChanged();
+			CHECK(fa[1].dirty_lightmap);
+			CHECK(R_BuildLightMap(&r_worldmodel->surfaces[1], (byte *)lm, RM_LM_WIDTH * RM_LM_BYTES));
+			CHECK((lm[0] == lm[1]) && (lm[1] == lm[2]));
+			t_colorlight.value = 1;
+		}
 		t_point(0, 64, 64, c);
 
 		CHECK(t_map("skyfit", f, 2, fits) && t_data(fits));
