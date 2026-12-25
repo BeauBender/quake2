@@ -1498,6 +1498,270 @@ TEST(download_wait_begin_once)
 	f267_end();
 }
 
+/*
+ * FIX531: a setting that is off holds for a server's "download" line too,
+ * and which setting a name falls under is one rule for every request that
+ * the player did not type.
+ */
+static const char *const f531_cvars[] = { "allow_download",
+	"allow_download_maps", "allow_download_models",
+	"allow_download_players", "allow_download_sounds" };
+
+#define F531_CVARS ((int)(sizeof(f531_cvars) / sizeof(f531_cvars[0])))
+
+/* a name, and which of f531_cvars it falls under, 0 for none but the first */
+static const struct
+{
+	const char *name;
+	int kind;
+} f531_names[] = {
+	{ "maps/f531.bsp", 1 },
+	{ "env/f531rt.tga", 1 },
+	{ "textures/f531/a.wal", 1 },
+	{ "MAPS/f531.bsp", 1 },
+	{ "models/f531/tris.md2", 2 },
+	{ "sprites/f531.sp2", 2 },
+	{ "players/f531/tris.md2", 3 },
+	{ "Players/f531/skin.pcx", 3 },
+	{ "sound/f531/a.wav", 4 },
+	{ "sOund/f531/a.wav", 4 },
+	{ "sound\\f531/a.wav", 4 },
+	{ "pics/f531.pcx", 0 },
+	{ "mapsf/f531.bsp", 0 },
+	{ "video/f531.cin", 0 },
+};
+
+#define F531_NAMES ((int)(sizeof(f531_names) / sizeof(f531_names[0])))
+
+static char f531_was[F531_CVARS][16];
+
+static void
+f531_start(void)
+{
+	int i;
+
+	for (i = 0; i < F531_CVARS; i++)
+	{
+		Q_strlcpy(f531_was[i], Cvar_VariableString(f531_cvars[i]), sizeof(f531_was[i]));
+	}
+
+	f267_start();
+	allow_download_models = Cvar_Get("allow_download_models", "1", 0);
+	allow_download_players = Cvar_Get("allow_download_players", "0", 0);
+	Cmd_AddCommand("download", CL_Download_f);
+}
+
+static void
+f531_end(void)
+{
+	int i;
+
+	Cmd_RemoveCommand("download");
+	f267_end();
+
+	for (i = 0; i < F531_CVARS; i++)
+	{
+		Cvar_Set(f531_cvars[i], f531_was[i]);
+	}
+}
+
+/* all on but one, -1 for none */
+static void
+f531_off(int off)
+{
+	int i;
+
+	for (i = 0; i < F531_CVARS; i++)
+	{
+		Cvar_Set(f531_cvars[i], (i == off) ? "0" : "1");
+	}
+}
+
+/* a new connection, with nothing asked for */
+static void
+f531_connected(void)
+{
+	CL_DownloadConnected();
+	SZ_Clear(&cls.netchan.message);
+	t_console_reset();
+}
+
+static void
+f531_line(qboolean server, const char *line)
+{
+	if (server)
+	{
+		Cbuf_AddServerText(line);
+	}
+	else
+	{
+		Cbuf_AddText(line);
+	}
+
+	Cbuf_Execute();
+}
+
+/* Every setting, off alone and with the four others off, against every kind
+   of name. The server sends the file whatever was asked for. */
+TEST(download_off_server_line)
+{
+	int off, n, server;
+
+	f531_start();
+
+	for (off = -1; off < F531_CVARS; off++)
+	{
+		for (n = 0; n < F531_NAMES; n++)
+		{
+			for (server = 0; server < 2; server++)
+			{
+				const char *name = f531_names[n].name;
+				qboolean refused = server && ((off == 0) ||
+					(off > 0 && off == f531_names[n].kind));
+
+				f531_off(off);
+				remove(f262_path(name));
+				f531_connected();
+				f531_line(server, va("download %s\n", name));
+
+				if (strcmp(f267_requests(), refused ? "" : va("download %s|", name)))
+				{
+					t_fail(__FILE__, __LINE__, "%s, off: %s, a line of %s: refused %d",
+						name, off < 0 ? "none" : f531_cvars[off],
+						server ? "a server's" : "the player's", !refused);
+				}
+
+				f267_answer(100, "abc");
+				f263_holds(name, refused ? "" : "abc");
+				remove(f262_path(name));
+			}
+		}
+	}
+
+	f531_end();
+}
+
+/* A flood of such lines, and through an alias of the server's: one line in
+   the console, which names the setting, and one more on the next connection. */
+TEST(download_off_server_flood)
+{
+	const char *p;
+	int i, lines = 0;
+
+	f531_start();
+	f531_off(1);
+	f531_connected();
+	f531_line(true, "alias t_f531 \"download maps/f531.bsp\"\n");
+
+	for (i = 0; i < 300; i++)
+	{
+		f531_line(true, "download maps/f531.bsp\ndownload \"maps/a;b\"\nt_f531\n");
+		f531_line(false, "t_f531\n");
+	}
+
+	T_EQ_STR(f267_requests(), "");
+	T_CONSOLE_HAS("allow_download_maps is off: the server asked for a file and was refused.");
+
+	for (p = t_console(); (p = strchr(p, '\n')) != NULL; p++)
+	{
+		lines++;
+	}
+
+	T_EQ_INT(lines, 1);
+
+	f531_connected();
+	f531_off(0);
+	f531_line(true, "download sound/f531/a.wav\n");
+	T_CONSOLE_HAS("allow_download is off: the server asked for a file and was refused.");
+	f531_line(false, "unalias t_f531\n");
+	f531_end();
+}
+
+/* The lists of a level: a name of another kind in the list of the models goes
+   by its own setting too. A players/ name there goes by the one for models, as
+   it did: with the settings as they come it would be missing. */
+TEST(download_off_level_lists)
+{
+	static const struct
+	{
+		int off;
+		const char *want;
+	} rows[] = {
+		{ -1, "download sound/f531/m.wav|download maps/f531.bsp|download players/f531/flag.md2|download models/f531/m.md2|begin 7|" },
+		{ 0, "begin 7|" },
+		{ 1, "download sound/f531/m.wav|download players/f531/flag.md2|download models/f531/m.md2|begin 7|" },
+		{ 2, "begin 7|" },
+		{ 3, "download sound/f531/m.wav|download maps/f531.bsp|download players/f531/flag.md2|download models/f531/m.md2|begin 7|" },
+		{ 4, "download maps/f531.bsp|download players/f531/flag.md2|download models/f531/m.md2|begin 7|" },
+	};
+	int i, j;
+
+	f531_start();
+
+	for (i = 0; i < (int)(sizeof(rows) / sizeof(rows[0])); i++)
+	{
+		char got[512] = "";
+
+		f531_connected();
+		cls.state = ca_connected;
+		f267_level("", "");
+		strcpy(cl.configstrings[CS_MODELS + 2], "sound/f531/m.wav");
+		strcpy(cl.configstrings[CS_MODELS + 3], "maps/f531.bsp");
+		strcpy(cl.configstrings[CS_MODELS + 4], "players/f531/flag.md2");
+		strcpy(cl.configstrings[CS_MODELS + 5], "models/f531/m.md2");
+		f531_off(rows[i].off);
+		f267_precache();
+
+		for (j = 0; j < 40 && !strstr(got, "begin"); j++)
+		{
+			const char *req = f267_requests();
+
+			/* the sky, and what a map of another test left, come
+			   behind the lists */
+			if (strncmp(req, "download env/", 13) &&
+				strncmp(req, "download textures/", 18))
+			{
+				Q_strlcat(got, req, sizeof(got));
+			}
+
+			if (cls.downloadout)
+			{
+				f267_answer(-1, "");
+			}
+		}
+
+		T_EQ_STR(got, rows[i].want);
+	}
+
+	f531_end();
+}
+
+/* A setting that is turned off while a file comes: the file comes whole, and
+   the next one is refused. */
+TEST(download_off_while_it_runs)
+{
+	int off;
+
+	f531_start();
+
+	for (off = 0; off < F531_CVARS; off += 4)
+	{
+		f531_off(-1);
+		f531_connected();
+		f263_clear(F267_NAMES);
+		f531_line(true, "download " F267_A "\n");
+		f267_answer(50, "abc");
+		f531_off(off);
+		f267_answer(100, "def");
+		T_EQ_STR(f267_requests(), "download " F267_A "|nextdl|");
+		f263_holds(F267_A, "abcdef");
+		f531_line(true, "download " F267_B "\n");
+		T_EQ_STR(f267_requests(), "");
+	}
+
+	f531_end();
+}
+
 /* Row "a typed download": refused while an answer is out, before the first
    one, after it, and for the same name. What is under way ends as it would,
    and then it can be asked for. */

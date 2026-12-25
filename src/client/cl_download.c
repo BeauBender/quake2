@@ -49,11 +49,16 @@ typedef struct asked_s
 
 static asked_t *precache_asked;
 
+/* CL_DownloadOff has said its line on this connection */
+static qboolean download_off_told;
+
 /* the length of precache_model */
 static int precache_model_len;
 
 /* a level goes on after so long without an answer */
 #define DOWNLOAD_WAIT_MS 10000
+
+static qboolean CL_CheckOrDownload(const char *filename, qboolean allowed);
 
 static const char *env_suf[6] = {"rt", "bk", "lf", "ft", "up", "dn"};
 
@@ -145,6 +150,7 @@ CL_DownloadConnected(void)
 	cl.precache_waits = false;
 	cl.strings_asked = false;
 	cl.held_request[0] = '\0';
+	download_off_told = false;
 	CL_StopDownload();
 	CL_DownloadAnswered();
 }
@@ -240,6 +246,60 @@ CL_CheckDownloadWait(void)
 	}
 }
 
+/*
+ * The one place that says which setting a file falls under, by its first
+ * directory (FIX531): a server's "download" line and the files that a level
+ * needs go by it. NULL is a name of no kind, which allow_download alone
+ * decides. The letter case does not count, as on the volume, and a backslash
+ * ends a directory as in CL_DownloadIntoSave.
+ */
+static cvar_t *
+CL_DownloadSetting(const char *filename)
+{
+	const struct
+	{
+		const char *dir;
+		cvar_t *setting;
+	} kinds[] = {
+		{"maps", allow_download_maps},
+		{"env", allow_download_maps},
+		{"textures", allow_download_maps},
+		{"models", allow_download_models},
+		{"sprites", allow_download_models},
+		{"players", allow_download_players},
+		{"sound", allow_download_sounds},
+	};
+	size_t i, len = strcspn(filename, "/\\");
+
+	for (i = 0; i < sizeof(kinds) / sizeof(kinds[0]); i++)
+	{
+		if ((strlen(kinds[i].dir) == len) &&
+			!Q_strncasecmp(filename, kinds[i].dir, len))
+		{
+			return kinds[i].setting;
+		}
+	}
+
+	return NULL;
+}
+
+/*
+ * The setting that keeps the file from being asked for, NULL if none does.
+ * What the player types does not ask this.
+ */
+static const cvar_t *
+CL_DownloadOff(const char *filename)
+{
+	const cvar_t *setting = CL_DownloadSetting(filename);
+
+	if (!allow_download->value)
+	{
+		return allow_download;
+	}
+
+	return (setting && !setting->value) ? setting : NULL;
+}
+
 /* back to the models, with no model kept for its skins */
 static void
 CL_RewindPrecache(void)
@@ -279,6 +339,19 @@ CL_StartPrecache(void)
 		Z_Free(precache_asked);
 		precache_asked = next;
 	}
+}
+
+/*
+ * CL_CheckOrDownloadFile for the list of a level's models and the skins that
+ * they name. A players/ name there goes by the setting for models, which the
+ * caller asked: mods list models of their own there, a flag that a player
+ * carries, and allow_download_players is off by default.
+ */
+static qboolean
+CL_CheckOrDownloadModel(const char *filename)
+{
+	return CL_CheckOrDownload(filename,
+			CL_DownloadSetting(filename) == allow_download_players);
 }
 
 void
@@ -340,7 +413,7 @@ CL_RequestNextDownload(void)
 
 				if (precache_model_skin == 0)
 				{
-					if (!CL_CheckOrDownloadFile(cl.configstrings[precache_check]))
+					if (!CL_CheckOrDownloadModel(cl.configstrings[precache_check]))
 					{
 						precache_model_skin = 1;
 						return; /* started a download */
@@ -391,7 +464,7 @@ CL_RequestNextDownload(void)
 							(precache_model_skin - 1) * MAX_SKINNAME, MAX_SKINNAME);
 					precache_model_skin++;
 
-					if (memchr(fn, '\0', MAX_SKINNAME) && !CL_CheckOrDownloadFile(fn))
+					if (memchr(fn, '\0', MAX_SKINNAME) && !CL_CheckOrDownloadModel(fn))
 					{
 						return; /* started a download */
 					}
@@ -903,12 +976,13 @@ CL_SetDownloadName(const char *filename, char *path, int pathlen)
 }
 
 /*
- * Returns true if the file exists, or if this precache has asked
- * for it before, otherwise it attempts to start a download from
- * the server, or has the precache wait until it can.
+ * Returns true if the file exists, if a setting keeps it from being
+ * asked for, or if this precache has asked for it before, otherwise it
+ * attempts to start a download from the server, or has the precache wait
+ * until it can. With allowed, the caller has asked the setting.
  */
-qboolean
-CL_CheckOrDownloadFile(const char *filename)
+static qboolean
+CL_CheckOrDownload(const char *filename, qboolean allowed)
 {
 	FILE *fp;
 	char name[MAX_OSPATH];
@@ -921,7 +995,7 @@ CL_CheckOrDownloadFile(const char *filename)
 		*ptr = '/';
 	}
 
-	if (CL_DownloadFilter(filename))
+	if ((!allowed && CL_DownloadOff(filename)) || CL_DownloadFilter(filename))
 	{
 		return true;
 	}
@@ -980,12 +1054,22 @@ CL_CheckOrDownloadFile(const char *filename)
 	return false;
 }
 
+qboolean
+CL_CheckOrDownloadFile(const char *filename)
+{
+	return CL_CheckOrDownload(filename, false);
+}
+
 /*
- * Request a download from the server
+ * Request a download from the server. A line of the player's asks whatever
+ * the settings say. One that a server sent goes by them, and the refusal is
+ * printed once for a connection. It does not hold the name, which no filter
+ * has seen yet.
  */
 void
 CL_Download_f(void)
 {
+	const cvar_t *off;
 	char filename[MAX_OSPATH];
 	char name[MAX_OSPATH];
 
@@ -1001,6 +1085,18 @@ CL_Download_f(void)
 	}
 
 	Com_sprintf(filename, sizeof(filename), "%s", Cmd_Argv(1));
+
+	if (Cbuf_ExecutingServerText() && (off = CL_DownloadOff(filename)) != NULL)
+	{
+		if (!download_off_told)
+		{
+			download_off_told = true;
+			Com_Printf("%s is off: the server asked for a file and was refused. Others are not named.\n",
+					off->name);
+		}
+
+		return;
+	}
 
 	if (CL_DownloadFilter(filename))
 	{
