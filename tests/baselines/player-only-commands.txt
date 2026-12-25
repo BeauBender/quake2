@@ -133,8 +133,8 @@ write src/client/menu/videomenu.c ScreenBack 1 carried: the renderer, the mode a
 write src/client/menu/videomenu.c TuneChanged 1 the player's: two numbers, the other one as it was, or the default's where Metal does not take it
 write src/client/menu/videomenu.c VID_MenuHoldScreen 1 carried: the same three, around the write of config.cfg
 write src/client/menu/videomenu.c VID_MenuRestarted 1 the renderer that ran before; one that a server named only over a server's
-write src/client/refresh/metal/rm_fxscene.c RM_FX_Init 1 a number
-write src/client/refresh/metal/rm_fxscene.c RM_FX_Read 1 a number
+write src/client/refresh/metal/rm_fxscene.c RM_FX_Init 2 a number, and the GPU's family and name
+write src/client/refresh/metal/rm_fxscene.c RM_FX_Read 2 a number, and the GPU's family and name
 write src/client/refresh/metal/rm_main.c RI_EndFrame 2 numbers
 write src/client/refresh/metal/rm_main.c R_HdrHeadroomReport 1 a number
 write src/client/refresh/metal/rm_main.c R_ViewSize 1 four numbers, the sizes of the view, each frame that they differ
