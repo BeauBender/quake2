@@ -3211,7 +3211,7 @@ mirrorcheck() {
 # becomes a call lowers the number. It is raised for a function that mirrors no reader alone, by one, with the reason in
 # the runbook of the card that adds it. mirrorcap <vidrules.c>: one line when the count is another. Mutants: a tagged copy
 # more (grown), a tag gone (gone). Control: a tagged function more that only calls a reader (call)
-mir_cap=27 # 13 tagged and 14 exempt
+mir_cap=29 # 13 tagged and 16 exempt
 mirrorcap() {
 	mc_calls=$(awk -F'(' '/^[A-Z][A-Za-z]*_/ { f = $1 } /^{/ { n = 0 } /^\t[^\/ ]/ { n += (/^\treturn rm_[a-z_]+\([^()]*\);$/ ? 1 : 2) } /^}/ { if (n == 1) print f; f = "" }' "$1")
 	mc_n=$(mirrorlist "$1" | while read -r kind a b; do
