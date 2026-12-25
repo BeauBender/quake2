@@ -9,7 +9,8 @@
  * =======================================================================
  *
  * An error while a connection ends does not end the program (FIX518), nor does
- * it make the engine forget that `game` is a setting to save (FIX529).
+ * it make the engine forget that `game` is a setting to save (FIX529). A server
+ * that names other directories does not either (FIX530).
  *
  * The real Com_Error, with the real CL_Drop behind it (stub_error_drop), the
  * real way back to the player's game directory, and the real config files.
@@ -707,6 +708,232 @@ TEST(set_game_with_an_error_in_its_files_is_saved)
 			t_fail(__FILE__, __LINE__, "error in %s: %s", files[i], out);
 		}
 	}
+}
+
+/* A server puts directories in use, one behind the other (FIX530). */
+typedef struct
+{
+	const char *mine;     /* the player's directory, "" for the base game */
+	const char *flag;     /* " a" if the player has it saved, or "" */
+	const char *names[4]; /* what the server names, up to NULL */
+	const char *typed;    /* the player's line behind that, or NULL */
+	const char *theirs;   /* the player's config.cfg in t_theirs, or NULL */
+	int end;              /* as above, 3: an error */
+	const char *is;       /* the directory in use at the end */
+	qboolean saved;       /* and whether it is saved */
+} ee_moves_t;
+
+/* No config file of a directory holds a line that names one. */
+static void
+ee_no_line_names_a_directory(const char *mine)
+{
+	static const char *const dirs[] = {"t_mine", "t_theirs", "t_else", BASEDIRNAME};
+	int i;
+
+	for (i = 0; i < 4; i++)
+	{
+		/* the player's own directory may name itself */
+		const char *text = strstr(ee_text(dirs[i], "config.cfg"), "set game \"");
+
+		T_CHECK(!text || (!strcmp(dirs[i], mine[0] ? mine : BASEDIRNAME) &&
+			!strncmp(text, va("set game \"%s\"\n", mine), strlen(mine) + 12)));
+	}
+}
+
+static void
+ee_moves_child(void *arg)
+{
+	const ee_moves_t *c = arg;
+	const cvar_t *game;
+	int i;
+
+	ee_connect("");
+	Cmd_AddCommand("connect", CL_Connect_f);
+	Cbuf_AddText(va("game \"%s\"\n", c->mine));
+
+	if (c->flag[0])
+	{
+		Cbuf_AddText(va("set game \"%s\"%s\n", c->mine, c->flag));
+	}
+
+	ee_frames();
+	game = Cvar_Get("game", "", 0);
+	T_EQ_STR(game->string, c->mine);
+	T_EQ_INT((game->flags & CVAR_ARCHIVE) != 0, c->flag[0] != '\0');
+
+	for (i = 0; i < 4; i++)
+	{
+		remove(ee_path(BASEDIRNAME, files[i]));
+	}
+
+	if (c->theirs)
+	{
+		ee_put("t_theirs", "config.cfg", c->theirs);
+	}
+
+	for (i = 0; i < 4 && c->names[i]; i++)
+	{
+		/* by its message and by its line */
+		if (i & 1)
+		{
+			Cbuf_AddServerText(va("set game \"%s\" a\n", c->names[i]));
+		}
+		else
+		{
+			Cbuf_NewFrame();
+			T_CHECK(Cvar_SetByServer("game", c->names[i]));
+		}
+
+		ee_frames();
+
+		if (!c->theirs)
+		{
+			T_EQ_STR(game->string, c->names[i]);
+			(void)cmds_CL_WriteConfiguration();
+			ee_no_line_names_a_directory(c->mine);
+		}
+	}
+
+	if (c->typed)
+	{
+		Cbuf_AddText(c->typed);
+		ee_frames();
+	}
+
+	T_EQ_INT(cls.state, ca_connected);
+	(void)((c->end == 0) ? ee_line_ends("connect 127.0.0.1\n") :
+		(c->end == 1) ? ee_line_ends("disconnect\n") :
+		(c->end == 2) ? ee_timeout() : ee_error_in(ERR_DROP));
+	ee_frames();
+	T_EQ_STR(game->string, c->is);
+	T_CHECK(!Cvar_ServerWrote("game"));
+	T_EQ_INT((game->flags & CVAR_ARCHIVE) != 0, c->saved);
+	T_CHECK(cmds_CL_WriteConfiguration());
+	T_EQ_INT(strstr(ee_text(c->is[0] ? c->is : BASEDIRNAME, "config.cfg"),
+		va("set game \"%s\"\n", c->is)) != NULL, c->saved);
+
+	/* the server of the next connection is a server still, also where it names
+	   the player's own directory */
+	stub_client_connect();
+	Cbuf_NewFrame();
+	T_CHECK(Cvar_SetByServer("game", "t_else"));
+	T_CHECK(Cvar_ServerWrote("game"));
+	T_CHECK(Cvar_SetByServer("game", c->is));
+	T_CHECK(Cvar_ServerWrote("game"));
+	T_CHECK(ee_error_in(ERR_DROP));
+	ee_frames();
+	T_EQ_STR(game->string, c->is);
+	T_CHECK(!Cvar_ServerWrote("game"));
+	T_EQ_INT((game->flags & CVAR_ARCHIVE) != 0, c->saved);
+}
+
+/* each way that a connection ends */
+static void
+ee_moves_run(ee_moves_t c)
+{
+	static const char *const ends[] = {"connect", "disconnect", "timeout", "error"};
+	static char out[1 << 17];
+
+	for (c.end = 0; c.end < 4; c.end++)
+	{
+		if (t_expect_exit(ee_moves_child, &c, out, sizeof(out)) != 0)
+		{
+			const size_t len = strlen(out);
+
+			t_fail(__FILE__, __LINE__, "\"%s\"%s, the server names \"%s\" first, %s: %s", c.mine,
+				c.flag, c.names[0], ends[c.end], out + (len > 300 ? len - 300 : 0));
+		}
+	}
+}
+
+/* The base game, another directory, the player's own, and several in a row: the
+   name is the player's again, saved if it was and not if it was not. */
+TEST(end_of_connection_saves_game_whatever_a_server_named)
+{
+	static const char *const mine[] = {"t_mine", ""};
+	static const char *const names[][4] = {
+		{""}, {"t_theirs"}, {"", "t_mine"}, {"t_theirs", ""}, {"", "t_theirs"},
+		{"", "t_theirs", "", "t_mine"}, {"t_theirs", "", "t_else", ""}
+	};
+	int i, k;
+
+	for (i = 0; i < 4; i++)
+	{
+		for (k = 0; k < (int)(sizeof(names) / sizeof(names[0])); k++)
+		{
+			ee_moves_t c = {mine[i & 1], (i & 2) ? "" : " a", {NULL}, NULL, NULL, 0,
+				mine[i & 1], !(i & 2)};
+
+			memcpy(c.names, names[k], sizeof(c.names));
+
+			/* nothing changes where the server names what is in use */
+			if (strcmp(c.names[0], c.mine))
+			{
+				ee_moves_run(c);
+			}
+		}
+	}
+}
+
+/* The player's config.cfg in the server's directory goes to the base game: a
+   server is why it runs. */
+TEST(end_of_connection_saves_game_over_a_file_of_the_servers_directory)
+{
+	const ee_moves_t c = {"t_mine", " a", {"t_theirs"}, NULL, "set game \"\"\n", 0, "t_mine", true};
+
+	ee_moves_run(c);
+}
+
+/* The player types a line that goes to the base game: it takes the flag, over a
+   directory of a server's and over the base game that a server put in use. */
+TEST(game_typed_for_the_base_game_takes_the_flag_over_a_servers)
+{
+	const ee_moves_t cases[] = {
+		{"t_mine", " a", {"t_theirs"}, "game \"\"\n", NULL, 0, "", false},
+		{"t_mine", " a", {""}, "game \"\"\n", NULL, 0, "", false},
+		{"t_mine", " a", {"", "t_theirs"}, "game \"\"\n", NULL, 0, "", false},
+		{"t_mine", " a", {"t_theirs"}, "set game \"\"\n", NULL, 0, "t_mine", false},
+		{"t_mine", " a", {""}, "game ../x\n", NULL, 0, "t_mine", true}
+	};
+	int i;
+
+	for (i = 0; i < 5; i++)
+	{
+		ee_moves_run(cases[i]);
+	}
+}
+
+/* A game runs here as the connection ends: the player's name waits for the next
+   one, and is saved from then on. */
+static void
+ee_latched_child(void *arg)
+{
+	const char *mine = arg;
+	const cvar_t *game;
+
+	ee_connect("");
+	Cbuf_AddText(va("game \"%s\"\nset game \"%s\" a\n", mine, mine));
+	ee_frames();
+	game = Cvar_Get("game", "", 0);
+	T_CHECK(Cvar_SetByServer("game", "t_theirs"));
+	Com_SetServerState(2);
+	Cvar_RestoreGame();
+	T_EQ_STR(game->string, "t_theirs");
+	T_CHECK(Cvar_ServerWrote("game"));
+	Com_SetServerState(0);
+	Cvar_GetLatchedVars();
+	T_EQ_STR(game->string, mine);
+	T_CHECK(!Cvar_ServerWrote("game"));
+	T_CHECK(game->flags & CVAR_ARCHIVE);
+	T_CHECK(strstr(ee_text("t_theirs", "config.cfg"), "set game") == NULL);
+}
+
+TEST(end_of_connection_saves_a_game_that_waits)
+{
+	static char out[1 << 16];
+
+	T_EQ_INT(t_expect_exit(ee_latched_child, "t_mine", out, sizeof(out)), 0);
+	T_EQ_INT(t_expect_exit(ee_latched_child, "", out, sizeof(out)), 0);
 }
 
 /* The client's frame is no part of the suite, so its call is read as text: the
