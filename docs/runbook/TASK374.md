@@ -130,6 +130,11 @@ speeds and 11 sizes, the documented tables, the save's word.
 and `gfxleave_reads_the_save_of_an_older_build`, and the tests of TASK354 to
 TASK368 with the new looks. `tests/menu/videomenu_test.c`: the page.
 
+`mir_cap` in `tests/check-ref-metal.sh` (the menu's copies of renderer rules)
+goes from 27 to 29: `VidRules_GfxTime` and `VidRules_GfxFit` take a float, the
+speed of the GPU from the menu's own table. They read no cvar of the
+renderer's and copy no rule of it, so both are exempt with that reason.
+
 ## Not measured
 
 No rate was taken for this change. `scripts/bench/presets.sh --take-screen
