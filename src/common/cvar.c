@@ -1409,6 +1409,16 @@ Cvar_SetValue(const char *var_name, float value)
 	Cvar_Set(var_name, val);
 }
 
+/* the same for the renderer (VID_LoadRenderer) */
+void
+Cvar_SetValueByRenderer(const char *var_name, float value)
+{
+	char val[32];
+
+	Cvar_NumberText(val, sizeof(val), value);
+	Cvar_SetByRenderer(var_name, val);
+}
+
 /*
  * A value the cvar had before, with the one who had written it: whose is what
  * Cvar_ServerWrote said of it then. A server's counts as another server's, as

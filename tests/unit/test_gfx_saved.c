@@ -4482,6 +4482,10 @@ TEST(gfxleave_a_servers_size_names_no_twin)
 	M_Menu_Video_f();
 	T_EQ_INT(s_gfx_list.curvalue, VIDGFX_QUALITY);
 	T_EQ_STR(s_gfx_list.generic.statusbar, "aims at 30 fps; GPU speed guessed");
+	/* nor is another preset called the same as the one in force */
+	gs_choose(VIDGFX_BALANCED);
+	T_EQ_STR(s_gfx_list.generic.statusbar, "60 fps, as Performance; on leaving");
+	gs_choose(VIDGFX_QUALITY);
 	gs_leave();
 	gs_line(false, "set r_mode 7\nset r_mode 4\n");
 	Cvar_Set("r_gpu", GS_GPU);
