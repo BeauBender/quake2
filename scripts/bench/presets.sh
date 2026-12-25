@@ -1,8 +1,8 @@
 #!/bin/bash
-# scripts/bench/presets.sh: times the graphics presets (TASK354) and prints one table.
+# scripts/bench/presets.sh: times the graphics presets (TASK354, TASK374) and prints one table.
 #
 # Usage: presets.sh --take-screen <commit> [<case>...]
-#   It takes the whole screen, for about an hour (all nine cases, an estimate; 3.6 hours at most by
+#   It takes the whole screen, for about 20 minutes (all five cases, an estimate; an hour at most by
 #   the bounds of its runs, pre-warms and waits for a quiet Mac, after the build): the game starts and
 #   ends again and again, and nobody may use the keyboard or the mouse. --take-screen says that they know.
 #   <case> is the name of a scripts/bench/cases/preset-5k-<case>.case; with none, every one runs.
