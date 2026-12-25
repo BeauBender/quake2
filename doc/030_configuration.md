@@ -131,9 +131,10 @@ display has changed since, so that another look would fit, the item's line
 says "pick it again to fit": move the item to another preset and back. A
 video mode that you change in the same "apply" counts from the next time you
 pick the preset. A preset picked in an older version may read Custom, or as
-another preset: pick it again. While a server has set the size of the frame
-(the video mode, fullscreen or another cvar that decides it), a preset is
-fitted as for a screen of 5120x2880, not to that size.
+another preset: pick it again. While the renderer runs at a size that a
+server set (the video mode, fullscreen or another cvar that decides it), a
+preset is fitted as for a screen of 5120x2880, or for the frame if that has
+more pixels.
 
 Stepping through the presets writes nothing. The one
 shown is written as you leave the page, or as you open "renderer

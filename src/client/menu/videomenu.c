@@ -2812,20 +2812,23 @@ GfxServersSize(void)
 	return false;
 }
 
-/* the size of the frame is the player's; else it does not choose what is saved as theirs */
+/* the size of the frame is the player's; else it does not choose what is saved as theirs. A server's line that no
+   restart followed leaves the frame as it was */
 static qboolean
 GfxSizeKnown(void)
 {
-	return !s_gfx_servers_size && !GfxServersSize();
+	return !s_gfx_servers_size;
 }
 
-/* the look that preset p gives now, at the size of the frame; 0 x 0 is not known, and taken as a large one */
+/* the look that preset p gives now, at the size of the frame; 0 x 0 is not known, and taken as VIDGFX_REF_W x
+   VIDGFX_REF_H. A frame of more pixels than that counts whoever set its size: the look is only the lighter for it */
 static int
 GfxLookFor(int p)
 {
-	const qboolean known = GfxSizeKnown();
+	const qboolean fits = GfxSizeKnown() ||
+		(double)viddef.width * viddef.height > (double)VIDGFX_REF_W * VIDGFX_REF_H;
 
-	return VidRules_GfxFit(p, GfxSpeed(), known ? viddef.width : 0, known ? viddef.height : 0, GfxAvailable(),
+	return VidRules_GfxFit(p, GfxSpeed(), fits ? viddef.width : 0, fits ? viddef.height : 0, GfxAvailable(),
 		MetalModeMask());
 }
 

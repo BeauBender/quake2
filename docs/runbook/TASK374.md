@@ -134,12 +134,15 @@ the optimizer has one size and would end the game to time it.
 
 **A size that a server set.** A server's line can write `r_mode` and restart
 the renderer, and a preset picked in that small frame would be saved as the
-player's, far too heavy for their own size. So while a server wrote one of
-`r_mode`, `r_customwidth`, `r_customheight`, `vid_fullscreen`,
-`vid_highdpiaware`, `vid_displayindex` and `vid_rate`, or had when the renderer
-started, the size counts as not known: the fit takes 5120x2880, and the line
-does not say "pick it again". `vid_rate` is there because it picks between two
-modes of one size in points that may differ in pixels.
+player's, far too heavy for their own size. So when the renderer started with
+a server's value in one of `r_mode`, `r_customwidth`, `r_customheight`,
+`vid_fullscreen`, `vid_highdpiaware`, `vid_displayindex` and `vid_rate`, the
+size counts as not known until it starts again without one: the fit takes
+5120x2880, or the frame if that has more pixels (at 6016x3384 the M6 does not
+hold 60 with Enhanced at 1/2, which 5120x2880 would give), and the line does
+not say "pick it again". A server's write that no restart followed does not
+count: the frame is still the player's. `vid_rate` is there because it picks
+between two modes of one size in points that may differ in pixels.
 
 **A limit.** A video mode chosen in the same "apply" is not counted: the look
 is for the frame as it is when the preset is written. The line says so
@@ -152,8 +155,9 @@ fit over every look, preset, scaler mask, with and without ray tracing, 14
 speeds and 11 sizes, the documented tables, the save's word.
 `tests/unit/test_gfx_saved.c`: `gfxleave_a_preset_stays_when_the_size_changes`
 `gfxleave_reads_the_save_of_an_older_build` and
-`gfxleave_a_server_does_not_choose_the_size`, and the tests of TASK354 to
-TASK368 with the new looks. `tests/menu/videomenu_test.c`: the page.
+`gfxleave_a_server_does_not_choose_the_size`, the three `gfxleave_a_servers_*`,
+and the tests of TASK354 to TASK368 with the new looks.
+`tests/menu/videomenu_test.c`: the page.
 
 `mir_cap` in `tests/check-ref-metal.sh` (the menu's copies of renderer rules)
 goes from 27 to 29: `VidRules_GfxTime` and `VidRules_GfxFit` take a float, the
