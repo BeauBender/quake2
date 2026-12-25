@@ -666,6 +666,7 @@ typedef struct cvar_servermark_s
 	char *name;
 	qboolean waits; /* the player's value waits latched: the mark goes
 	                   when the cvar takes it (Cvar_GetLatchedVars) */
+	qboolean restored; /* and it is the one that Cvar_RestoreGame left */
 	int owner;      /* which server's: a TEXT_* (FIX455) */
 	char *replaced; /* Cvar_ServerReplaced */
 	qboolean kept;  /* config.cfg has that one (Cvar_SetFrom) */
@@ -922,6 +923,7 @@ Cvar_NoteWriter(const cvar_t *var, const char *replaced)
 		if (found && var->latched_string)
 		{
 			(*found)->waits = true;
+			(*found)->restored = false;
 			return;
 		}
 
@@ -1622,6 +1624,31 @@ Cvar_SetByGame(const char *var_name, const char *value, qboolean force)
 static int game_flags;          /* flags the cvar gets */
 static qboolean game_restored;  /* the change is Cvar_RestoreGame's */
 
+/* The player had `game` saved as a server chose the directory, and gets the
+   flag back when the connection ends (FIX530). */
+static int game_owed;
+
+/*
+ * Another game directory comes into use, the base game if base. That one takes
+ * the flags of the cvar (FS_BuildGameSpecificSearchPath). A server's choice is
+ * for the connection only, and so is what a file does that runs because of it.
+ * The player's own line takes the flag for good.
+ */
+void
+Cvar_GameChanges(qboolean base)
+{
+	const cvar_t *game = Cvar_FindVar("game");
+
+	if (game && Cvar_ServerWrote("game"))
+	{
+		game_owed |= game->flags & CVAR_ARCHIVE;
+	}
+	else if (base && !Cbuf_ExecutingLineForServer())
+	{
+		game_owed = 0;
+	}
+}
+
 /*
  * The directory left is saved and the new one is in use: called before the
  * first line of its files runs (Qcommon_ExecConfigs), so none runs in between,
@@ -1652,6 +1679,7 @@ Cvar_GameChanged(void)
 	if (mark && game->latched_string && strcmp(game->string, game->latched_string))
 	{
 		(*mark)->waits = true;
+		(*mark)->restored = true;
 	}
 	else if (!strcmp(game->string, Q_stricmp(userGivenGame, BASEDIRNAME) ? userGivenGame : ""))
 	{
@@ -1673,7 +1701,8 @@ Cvar_RestoreGame(void)
 {
 	cvar_t *game = Cvar_FindVar("game");
 	cvar_servermark_t **mark = Cvar_FindServerMark("game");
-	const int archive = (game && mark) ? (game->flags & CVAR_ARCHIVE) : 0;
+	const int owed = game_owed;
+	const int archive = owed | ((game && mark) ? (game->flags & CVAR_ARCHIVE) : 0);
 
 	if (!game)
 	{
@@ -1684,6 +1713,7 @@ Cvar_RestoreGame(void)
 	   line with the player's there would lead away from it later. */
 	game->flags &= ~archive;
 	game_flags = archive;
+	game_owed = 0;
 	game_restored = true;
 	cvar_writer = WRITER_PLAYER;
 
@@ -1701,6 +1731,12 @@ Cvar_RestoreGame(void)
 
 	/* a line of the files that went to the base game took the flag */
 	game->flags |= archive;
+
+	/* the player's name waits: the flag goes with it (Cvar_GetLatchedVars) */
+	if (game->latched_string)
+	{
+		game_owed = owed;
+	}
 }
 
 /*
@@ -1724,7 +1760,27 @@ Cvar_GetLatchedVars(void)
 
 		if (found && (*found)->waits)
 		{
+			const qboolean restored = (*found)->restored;
+
 			Cvar_ClearServerMark(var->name);
+
+			if (!strcmp(var->name, "game"))
+			{
+				/* The name that Cvar_RestoreGame left gets the flag as there.
+				   One that the player typed since does what it does at once:
+				   the base game takes the flag, a mod leaves it as it is. */
+				const qboolean base = !var->latched_string[0] ||
+					!Q_stricmp(var->latched_string, BASEDIRNAME);
+				const int has = var->flags & game_owed;
+
+				var->flags &= ~game_owed;
+				game_flags = restored ? game_owed : base ? 0 : has;
+
+				if (restored || base)
+				{
+					game_owed = 0;
+				}
+			}
 		}
 
 		Z_Free(var->string);
@@ -1747,6 +1803,7 @@ Cvar_Command(void)
 {
 	const cvar_serverdefault_t *d;
 	char given[MAX_QPATH];
+	const int owed = game_owed;
 	cvar_t *v;
 
 	/* check variables */
@@ -1789,11 +1846,20 @@ Cvar_Command(void)
 		FS_GameDirValid(Cmd_Argv(1)))
 	{
 		Q_strlcpy(userGivenGame, Cmd_Argv(1), sizeof(userGivenGame));
+
+		/* The player goes to the base game, also where a server has put it in
+		   use, and the line changes nothing: that takes the flag (FIX530). */
+		if (given[0] && Q_stricmp(given, BASEDIRNAME) &&
+			(!userGivenGame[0] || !Q_stricmp(userGivenGame, BASEDIRNAME)))
+		{
+			game_owed = 0;
+		}
 	}
 
 	if (!Cvar_SetVar(v, Cmd_Argv(1), false))
 	{
 		Q_strlcpy(userGivenGame, given, sizeof(userGivenGame));
+		game_owed = owed;
 	}
 
 	return true;

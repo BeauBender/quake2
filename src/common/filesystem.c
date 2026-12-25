@@ -2356,6 +2356,8 @@ FS_BuildGameSpecificSearchPath(const char *dir)
 		Cbuf_AddKeptText("vid_restart\nsnd_restart\n");
 	}
 
+	Cvar_GameChanges(Q_stricmp(dir, BASEDIRNAME) == 0);
+
 	// The game was reset to baseq2. Nothing to do here.
 	if (Q_stricmp(dir, BASEDIRNAME) == 0) {
 		Cvar_FullSet("gamedir", "", CVAR_SERVERINFO | CVAR_NOSET);

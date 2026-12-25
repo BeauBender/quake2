@@ -759,6 +759,11 @@ void Cvar_RestoreGame(void);
 
 /* the game directory of the player again, when a connection ends */
 
+void Cvar_GameChanges(qboolean base);
+
+/* the engine calls it before another game directory comes into use: a server */
+/* that chose it does not make the engine forget to save the cvar (FIX530) */
+
 void Cvar_GameChanged(void);
 
 /* the engine calls it before the config files of a new game directory run: */
