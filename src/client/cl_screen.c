@@ -1936,6 +1936,7 @@ SCR_UpdateScreen(void)
 	/* in the background: no renderer call, no screenshot */
 	if (scr_suspended)
 	{
+		cls.view_stale = true;
 		return;
 	}
 

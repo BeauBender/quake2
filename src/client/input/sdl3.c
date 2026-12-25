@@ -1178,6 +1178,8 @@ IN_TouchEvent(const SDL_TouchFingerEvent *f, Uint32 type)
 {
 	int w, h;
 
+	cls.input_time = cls.realtime;
+
 	if (type == SDL_EVENT_FINGER_UP || type == SDL_EVENT_FINGER_CANCELED)
 	{
 		touch_rect_t at;

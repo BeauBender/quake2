@@ -466,9 +466,147 @@ V_Render3dCrosshair(void)
 	}
 }
 
+/*
+ * The view behind an open menu stands still (FIX533): it is drawn once,
+ * and anew when something that alters the picture has changed. The
+ * renderer keeps the picture, and is told by the marks of RDF_MENU
+ * (shared.h) in the flags of the view; one that does not know them draws
+ * every frame, as ever. The scene is a copy, taken when the menu opens and
+ * at each such change, so that the scenes of a scaler or a denoiser are of
+ * one moment also where the game goes on: a network game's. cl.refdef
+ * follows the game as before, and with it the sound.
+ */
+#define V_STILL_WAIT 150    /* ms without a key or a finger before a scene is drawn that can wait */
+
+static struct
+{
+	qboolean on;
+	unsigned int settings;      /* V_SettingsSum of the scene */
+	refdef_t fd;
+	entity_t entities[MAX_ENTITIES];
+	dlight_t dlights[MAX_DLIGHTS];
+	particle_t particles[MAX_PARTICLES];
+	lightstyle_t lightstyles[MAX_LIGHTSTYLES];
+	byte areabits[MAX_MAP_AREAS / 8];
+} v_still;
+
+/* whether a menu is over a view that may stand still: not one that is measured or recorded */
+static qboolean
+V_IsStill(void)
+{
+	return cls.key_dest == key_menu && !strcmp(VID_RunningRenderer(), "metal") &&
+		!cl_timedemo->value && !gl1_stereo->value && !CL_PinsRun() &&
+		!Cvar_VariableValue("optimize_state");
+}
+
+/* A sum over the values of all cvars but those that alter no picture for sure. One
+   that is not in the list, a mod's too, costs a scene and nothing else. */
+static unsigned int
+V_SettingsSum(void)
+{
+	/* sound and input, by the start of the name, and what the renderer reports */
+	static const char *const none[] = { "s_", "ogg_", "joy_", "in_", "m_", "gyro_", "touch_",
+		"sensitivity", "metal_view_size", "metal_presented", "metal_gpu_busy", "metal_rt_cost" };
+	const cvar_t *var;
+	unsigned int sum = 0;
+
+	for (var = cvar_vars; var; var = var->next)
+	{
+		const char *s;
+		size_t i;
+
+		for (i = 0; i < ARRLEN(none) && strncmp(var->name, none[i], strlen(none[i])); i++)
+		{
+		}
+
+		if (i < ARRLEN(none))
+		{
+			continue;
+		}
+
+		for (s = var->string; *s; s++)
+		{
+			sum = (sum ^ (byte)*s) * 16777619u;
+		}
+
+		sum = (sum ^ 0x100) * 16777619u;
+	}
+
+	return sum;
+}
+
+static void
+V_TakeStill(void)
+{
+	refdef_t *const fd = &v_still.fd;
+
+	*fd = cl.refdef;
+
+	memcpy(v_still.entities, r_entities, fd->num_entities * sizeof(r_entities[0]));
+	memcpy(v_still.dlights, r_dlights, fd->num_dlights * sizeof(r_dlights[0]));
+	memcpy(v_still.particles, r_particles, fd->num_particles * sizeof(r_particles[0]));
+	memcpy(v_still.lightstyles, r_lightstyles, sizeof(r_lightstyles));
+	fd->entities = v_still.entities;
+	fd->dlights = v_still.dlights;
+	fd->particles = v_still.particles;
+	fd->lightstyles = v_still.lightstyles;
+
+	if (fd->areabits)
+	{
+		memcpy(v_still.areabits, fd->areabits, sizeof(v_still.areabits));
+		fd->areabits = v_still.areabits;
+	}
+}
+
+/* The view that is given to the renderer. forced: the models or the level may be others than in the last frame. */
+static refdef_t *
+V_StillView(qboolean forced)
+{
+	unsigned int settings;
+	int marks = RDF_MENU;
+
+	if (!V_IsStill())
+	{
+		v_still.on = false;
+		return &cl.refdef;
+	}
+
+	settings = V_SettingsSum();
+
+	if (v_still.on && (forced || cls.view_stale || settings != v_still.settings))
+	{
+		marks |= RDF_MENU_NEW;
+	}
+
+	if (!v_still.on || (marks & RDF_MENU_NEW))
+	{
+		V_TakeStill();
+	}
+
+	v_still.on = true;
+	v_still.settings = settings;
+	cls.view_stale = false;
+
+	if ((unsigned int)cls.realtime - (unsigned int)cls.input_time < V_STILL_WAIT)
+	{
+		marks |= RDF_MENU_WAIT;
+	}
+
+	/* the size and the place are the window's of now */
+	v_still.fd.x = cl.refdef.x;
+	v_still.fd.y = cl.refdef.y;
+	v_still.fd.width = cl.refdef.width;
+	v_still.fd.height = cl.refdef.height;
+	v_still.fd.fov_y = CalcFov(v_still.fd.fov_x, (float)v_still.fd.width, (float)v_still.fd.height);
+	v_still.fd.rdflags = (v_still.fd.rdflags & ~RDF_MENU_MARKS) | marks;
+	return &v_still.fd;
+}
+
 void
 V_RenderView(float stereo_separation)
 {
+	const qboolean forced = cl.force_refdef;
+
 	if (cls.state != ca_active)
 	{
 		R_EndWorldRenderpass();
@@ -586,7 +724,7 @@ V_RenderView(float stereo_separation)
 		cl.refdef.dlights = r_dlights;
 		cl.refdef.lightstyles = r_lightstyles;
 
-		cl.refdef.rdflags = cl.frame.playerstate.rdflags;
+		cl.refdef.rdflags = cl.frame.playerstate.rdflags & ~RDF_MENU_MARKS;
 
 		/* sort entities for better cache locality */
 		qsort(cl.refdef.entities, cl.refdef.num_entities,
@@ -613,7 +751,7 @@ V_RenderView(float stereo_separation)
 	cl.refdef.fov_y = CalcFov(cl.refdef.fov_x, (float)cl.refdef.width,
 				(float)cl.refdef.height);
 
-	R_RenderFrame(&cl.refdef);
+	R_RenderFrame(V_StillView(forced));
 
 	if (cl_stats->value)
 	{
