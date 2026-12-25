@@ -361,6 +361,12 @@ start and turns in place. `rt-sun` recorded from it with
 `PINS_DEMO=lowsky.dm2` draws `world`'s frames: on `ref_metal`, 7 of 7
 frames byte-identical with `PINS_SEED=1` (`docs/runbook/TASK56.md`).
 
+Added by TASK382: `scripts/pins.sh make-demo arsenal` runs
+`scripts/pins/demos/arsenal.cfg` and leaves `arsenal.dm2`, a demo on
+`waste1` with slime, the BFG's sprite, the hyperblaster's bolts, the
+railgun and the blend of two power-ups over each other. `particles` is
+recorded from it with `PINS_DEMO=arsenal.dm2 PINS_EVERY=15`.
+
 Added by FIX357: `scripts/pins.sh make-demo monster` and `make-demo item`
 run `scripts/pins/demos/monster.cfg` and `item.cfg` and leave
 `monster.dm2` and `item.dm2`: at `base1`'s start an infantry, and a jacket

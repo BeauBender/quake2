@@ -6,6 +6,7 @@
 #   pins.sh record  <renderer> <scenario> [--run N] [--replace]
 #   pins.sh compare <renderer> <scenario> [--ref <renderer>] [--ref-id <dir>]
 #                   [--run N | --cand-id <dir>] [--threshold T] [--bad-threshold B]
+#   pins.sh references <set> [--ref <renderer>] [--scenario <s>] [--record]
 #   pins.sh replay  <renderer> <scenario> [--trace-of <renderer>] [--ref-id <dir>]
 #                   [--run N] [--replace]
 #   pins.sh footprint <scenario> --off <dir|id> --on <dir|id> [--renderer r] [--mask-dir d]
@@ -118,6 +119,18 @@
 # --bad-threshold (default 0.005); both values are printed with the result.
 # Two runs of one renderer: record soft world; record soft world --run 2;
 # compare soft world --run 2 --ref soft.
+#
+# references (TASK382) compares metal with a stored set of reference frames:
+# <set>/sets.txt holds one line for each recording,
+#   <scenario> <renderer> <dir> <demo> <every> <width>x<height> <seed|-> <frames> <score> <bad>
+# whose frames are <set>/<scenario>/<renderer>/<dir>/, <set>/SHA256SUMS the
+# checksum of every file, <set>/demos/ the demos make-demo made for it. The
+# renderer of a line need not exist in this tree: only its stored files are read.
+# Each line (--ref and --scenario narrow them) has its checksums verified and is
+# compared, frame by frame, with the metal record that this checkout has in
+# PINS_STORE for the line's settings, at the line's two thresholds. --record
+# makes a metal record that is not there yet. It ends with one row for each line
+# and exits non-zero when a file is damaged, a record is missing or a frame is over.
 #
 # replay (TASK46) feeds the trace.q2r of a complete record of --trace-of
 # <renderer> (default: the renderer replayed into) to <renderer>, with the
@@ -947,6 +960,7 @@ cmd_record() {
 
 cmd_compare() {
     local renderer=$1 scenario=$2 ref=gl1 threshold=0.02 bad_threshold=0.005 ref_id="" cand_id="" run=1; shift 2
+    # references_dir: cmd_references' alone, a reference outside the store
     check_name renderer "$renderer"; check_name scenario "$scenario"
     while [ $# -gt 0 ]; do
         [ $# -ge 2 ] || die "$1 needs a value"
@@ -970,7 +984,9 @@ cmd_compare() {
     cand="$s/$scenario/$renderer/$cand_id"
     [ -d "$cand" ] || die "no candidate frames at $cand (run: pins.sh record $renderer $scenario, with this engine and these PINS_* settings)"
     [ -f "$cand/complete" ] || die "the candidate $cand is incomplete (no 'complete' marker; record it again)"
-    if [ -n "$ref_id" ]; then
+    if [ -n "${references_dir:-}" ]; then
+        ref_dir=$references_dir
+    elif [ -n "$ref_id" ]; then
         ref_dir="$s/$scenario/$ref/$ref_id"
         [ -d "$ref_dir" ] || die "no reference $ref_dir"
     else
@@ -1014,6 +1030,82 @@ cmd_compare() {
     done
     echo "frames=$total failed=$fails worst=$worst worst_bad=$worst_bad threshold=$threshold bad_threshold=$bad_threshold"
     [ "$fails" -eq 0 ]
+}
+
+# references_dir: the reference directory that cmd_references hands to cmd_compare; never the caller's
+references_dir=""
+# ref_verify <set> <dir> <frames>: the files of one recording of a stored set
+# against SHA256SUMS: every listed file is there and unchanged, every picture
+# there is listed, and there are <frames> of them
+ref_verify() {
+    local set=$1 dir=$2 frames=$3 sums listed f
+    [ -d "$set/$dir" ] || { echo "$dir is not in the set"; return 1; }
+    sums=$(awk -v d="$dir/" 'length($1) == 64 && index(substr($0, 67), d) == 1' "$set/SHA256SUMS")
+    listed=$(printf '%s\n' "$sums" | grep -c '\.tga$' || true)
+    [ "$listed" = "$frames" ] || { echo "SHA256SUMS lists $listed pictures of $dir, sets.txt says $frames"; return 1; }
+    [ "$(frame_count "$set/$dir")" = "$frames" ] || { echo "$dir holds $(frame_count "$set/$dir") pictures, sets.txt says $frames"; return 1; }
+    f=$(cd "$set" && printf '%s\n' "$sums" | shasum -a 256 -c 2>/dev/null | grep -v ': OK$' | head -n 1 || true)
+    [ -z "$f" ] || { echo "damaged or missing: $f"; return 1; }
+}
+cmd_references() {
+    need_tools references awk grep shasum
+    local set=$1 only_ref="" only_scen="" record=0; shift
+    while [ $# -gt 0 ]; do case $1 in
+        --ref) [ $# -ge 2 ] || die "--ref needs a value"; only_ref=$2; check_name reference "$2"; shift 2;;
+        --scenario) [ $# -ge 2 ] || die "--scenario needs a value"; only_scen=$2; check_name scenario "$2"; shift 2;;
+        --record) record=1; shift;;
+        *) die "unknown option $1";; esac; done
+    set=$(cd "$set" 2>/dev/null && pwd) || die "no reference set at $1"
+    [ -f "$set/sets.txt" ] && [ -f "$set/SHA256SUMS" ] || die "$set holds no sets.txt and SHA256SUMS: it is not a reference set"
+    local line n=0 done_=0 bad=0 rows="" scen ref dir demo every size seed frames score badf rest out why verdict made
+    while IFS= read -r line || [ -n "$line" ]; do
+        n=$((n+1))
+        case $line in ''|'#'*) continue;; esac
+        read -r scen ref dir demo every size seed frames score badf rest <<< "$line"
+        [ -n "$badf" ] && [ -z "$rest" ] || die "sets.txt line $n: needs ten fields: $line"
+        check_name scenario "$scen"; check_name renderer "$ref"; check_pin_id "the directory of sets.txt line $n" "$dir"
+        check_demo "$demo"; check_count every "$every"; check_count width "${size%x*}"; check_count height "${size#*x}"
+        check_count frames "$frames"; check_number score "$score"; check_number bad "$badf"
+        if [ "$seed" = - ]; then seed=""; fi
+        if [ -n "$only_ref" ] && [ "$ref" != "$only_ref" ]; then continue; fi
+        if [ -n "$only_scen" ] && [ "$scen" != "$only_scen" ]; then continue; fi
+        done_=$((done_+1)); out=""; verdict=ok
+        echo "== $scen $demo $size: metal against $ref"
+        if ! why=$(ref_verify "$set" "$scen/$ref/$dir" "$frames"); then
+            verdict="REFUSED: $why"
+        else
+            made="$(dirname "${PINS_BIN:-$root/release/quake2}")/baseq2/demos/$demo"
+            if [ -f "$set/demos/$demo" ] && ! cmp -s "$set/demos/$demo" "$made"; then
+                verdict="NOT COMPARED: copy the set's demos/$demo to $made first"
+            else
+                # each in a shell of its own: the line's settings, and a die that ends this line alone
+                out=$(
+                    export PINS_DEMO="$demo" PINS_EVERY="$every" PINS_WIDTH="${size%x*}" PINS_HEIGHT="${size#*x}" PINS_SEED="$seed"
+                    # a cinematic draws as fast as the host can, and its trace, with every picture in it, reaches the
+                    # recorder's limit; it needs no seed either
+                    if [ "${demo%.cin}" != "$demo" ]; then export PINS_TRACE=0; fi
+                    check_seed
+                    id=$(run_id "$scen" 1) || exit 1
+                    if [ "$record" -eq 1 ] && [ ! -f "$(store)/$scen/metal/$id/complete" ]; then
+                        cmd_record metal "$scen" >&2 || exit 1
+                    fi
+                    references_dir="$set/$scen/$ref/$dir"
+                    cmd_compare metal "$scen" --threshold "$score" --bad-threshold "$badf"
+                ) || verdict=OVER
+                [ -z "$out" ] || printf '%s\n' "$out"
+                case $out in *"frames="*" worst="*) ;; *) verdict="NOT COMPARED";; esac
+            fi
+        fi
+        [ "$verdict" = ok ] || bad=$((bad+1))
+        rows="$rows$(printf '%s\n' "$out" | awk -v head="$scen $demo $size $ref" -v v="$verdict" '
+            $1 ~ /\.tga$/ && $2 + 0 >= w + 0 { w = $2; f = $1 }
+            /^frames=/ { split($0, a, " "); for (i in a) { split(a[i], b, "="); t[b[1]] = b[2] } }
+            END { printf "%s frames=%s worst=%s worst_bad=%s at=%s %s", head, t["frames"], t["worst"], t["worst_bad"], f, v }')"$'\n'
+    done < "$set/sets.txt"
+    [ "$done_" -gt 0 ] || die "no line of sets.txt matches"
+    echo "== all"; printf '%s' "$rows"
+    echo "references=$done_ failed=$bad"
+    [ "$bad" -eq 0 ]
 }
 
 # src_define <file> <name>: the number a "#define <name> <n>" of a source
@@ -2909,6 +3001,52 @@ st_two_runs() { # C-B1: two consecutive records coexist and compare
     case $rep in *"ref=$PINS_STORE/world/gl1/$cid"$'\n'*"candidate=$PINS_STORE/world/gl1/$cid-r2"*) ;; *) st_fail "compare --run 2 must take run 1 as reference: $rep"; return 1;; esac
     if (cmd_record gl1 world --run 0) >/dev/null 2>&1; then st_fail "--run 0 must be refused"; return 1; fi
 }
+st_references() { # TASK382: metal against a stored set whose renderer this tree no longer has
+    local s="$tmp/refset" rep id
+    rm -rf "$s" "$PINS_STORE/world"; mkdir -p "$s/world/oldgl/first" "$s/world/oldsoft/first"
+    cp "$tmp/a.tga" "$s/world/oldgl/first/world-000000.tga"; cp "$tmp/a.tga" "$s/world/oldgl/first/world-000001.tga"
+    cp "$tmp/c.tga" "$s/world/oldsoft/first/world-000000.tga"; cp "$tmp/a.tga" "$s/world/oldsoft/first/world-000001.tga"
+    touch "$s/world/oldgl/first/complete" "$s/world/oldgl/first/engine.log" "$s/world/oldsoft/first/complete" "$s/world/oldsoft/first/engine.log"
+    (cd "$s" && find world -type f | sort | xargs shasum -a 256 > SHA256SUMS)
+    printf '%s\n' '# a set' 'world oldgl first demo2.dm2 7 320x240 5 2 0.02 0.005' 'world oldsoft first demo2.dm2 7 320x240 5 2 0.02 0.005' > "$s/sets.txt"
+    # no record of metal yet
+    rep=$(cmd_references "$s" 2>/dev/null) && { st_fail "a set without a metal record must not pass"; return 1; }
+    case $rep in *"NOT COMPARED"*"references=2 failed=2") ;; *) st_fail "a missing metal record must be named: $rep"; return 1;; esac
+    id=$(PINS_DEMO=demo2.dm2 PINS_EVERY=7 PINS_WIDTH=320 PINS_HEIGHT=240 PINS_SEED=5 run_id world 1)
+    fixture metal "$id" "$tmp/b.tga" "$tmp/a.tga"
+    rep=$(cmd_references "$s" --ref oldgl) || st_fail "metal near the stored frames must pass: $rep" || return 1
+    case $rep in *"world-000000.tga"*" ok"*"world-000001.tga"*"at=world-000000.tga ok"*"references=1 failed=0") ;; *) st_fail "every frame and the worst one must be printed: $rep"; return 1;; esac
+    rep=$(cmd_references "$s") && { st_fail "one frame over the limit must fail the set"; return 1; }
+    case $rep in *"world-000000.tga"*OVER*"at=world-000000.tga OVER"*"references=2 failed=1") ;; *) st_fail "the frame over the limit must be named: $rep"; return 1;; esac
+    # a wider limit in the set lets it through
+    sed -i.bak 's/^world oldsoft \(.*\) 0.02 0.005$/world oldsoft \1 1 1/' "$s/sets.txt"
+    cmd_references "$s" >/dev/null || st_fail "the limits of sets.txt must be used" || return 1
+    if (cmd_references "$s" --ref nosuch) >/dev/null 2>&1; then st_fail "a set of which nothing is compared must fail"; return 1; fi
+    # --record makes the missing record, and only that (the stub writes one frame, of the two)
+    rm -rf "$PINS_STORE/world"
+    PINS_BASEDIR="$tmp/gd" PINS_BIN="$tmp/fake-ok" cmd_references "$s" --ref oldgl --record >/dev/null 2>&1 || true
+    [ -d "$PINS_STORE/world/metal/$id" ] || st_fail "--record must record metal with the settings of the set" || return 1
+    [ ! -d "$PINS_STORE/world/oldgl" ] || st_fail "--record must record metal only" || return 1
+    fixture metal "$id" "$tmp/b.tga" "$tmp/a.tga"
+    # another demo of the same name beside the binary
+    mkdir -p "$s/demos"; echo made > "$s/demos/demo2.dm2"
+    rep=$(cmd_references "$s" --ref oldgl) && { st_fail "a demo of the set that is not beside the binary must be refused"; return 1; }
+    case $rep in *"copy the set's demos/demo2.dm2"*) ;; *) st_fail "the missing demo must be named: $rep"; return 1;; esac
+    rm -rf "$s/demos"
+    # damage: a changed picture, one that is gone, one that is not listed
+    cp "$tmp/b.tga" "$s/world/oldgl/first/world-000001.tga"
+    rep=$(cmd_references "$s" --ref oldgl) && { st_fail "a changed reference picture must be refused"; return 1; }
+    case $rep in *"REFUSED: damaged or missing: world/oldgl/first/world-000001.tga"*) ;; *) st_fail "the damaged picture must be named: $rep"; return 1;; esac
+    cp "$tmp/a.tga" "$s/world/oldgl/first/world-000001.tga"; rm "$s/world/oldgl/first/world-000000.tga"
+    if cmd_references "$s" --ref oldgl >/dev/null; then st_fail "a missing reference picture must be refused"; return 1; fi
+    cp "$tmp/a.tga" "$s/world/oldgl/first/world-000000.tga"; cp "$tmp/a.tga" "$s/world/oldgl/first/world-000002.tga"
+    if cmd_references "$s" --ref oldgl >/dev/null; then st_fail "a picture that is not in SHA256SUMS must be refused"; return 1; fi
+    rm "$s/world/oldgl/first/world-000002.tga"
+    printf '%s\n' 'world oldgl first demo2.dm2 7 320x240 5 2 0.02' > "$s/sets.txt"
+    if (cmd_references "$s") >/dev/null 2>&1; then st_fail "a line of nine fields must be refused"; return 1; fi
+    printf '%s\n' 'world oldgl ../first demo2.dm2 7 320x240 5 2 0.02 0.005' > "$s/sets.txt"
+    if (cmd_references "$s") >/dev/null 2>&1; then st_fail "a directory with .. must be refused"; return 1; fi
+}
 st_incomplete() { # C-I1
     fixture gl1 ref "$tmp/a.tga"; fixture metal "$cid" "$tmp/a.tga"
     rm "$PINS_STORE/world/gl1/ref/complete"
@@ -4275,7 +4413,7 @@ cmd_selftest() {
     tver=$(src_define src/client/vid/header/refrecord.h REFREC_VERSION); tapi=$(src_define src/client/vid/header/ref.h API_VERSION)
     [ -n "$tver" ] && [ -n "$tapi" ] || die "selftest: cannot read REFREC_VERSION and API_VERSION"
     local c failed="" cases="framediff framediff_block framediff_mask compare_basic compare_bad_threshold ref_mtime missing_frame self_compare
-        two_runs incomplete record_engine frame_count log_line fallback_line timeout fallback names cmdline thresholds scenarios argcount frame_failed list
+        two_runs references incomplete record_engine frame_count log_line fallback_line timeout fallback names cmdline thresholds scenarios argcount frame_failed list
         scenario_lines store_place fast_fail demo_name replace engine_id metal_shim usage hidpi
         replay_args replay_pick replay_refused replay_header replay_place replay_run replay_keep replay_fail replay_compare
         replay_tools
@@ -4328,6 +4466,7 @@ lock_self() {
 case "${1:-}" in
     record)   [ $# -ge 3 ] || die "usage: pins.sh record <renderer> <scenario> [--run N] [--replace]"; [ -n "${PINS_DRYRUN:-}" ] || lock_self pins-record "$@"; shift; cmd_record "$@";;
     compare)  [ $# -ge 3 ] || die "usage: pins.sh compare <renderer> <scenario> [--ref r] [--ref-id d] [--run N | --cand-id d] [--threshold t] [--bad-threshold b]"; lock_self pins-compare "$@"; shift; cmd_compare "$@";;
+    references) [ $# -ge 2 ] || die "usage: pins.sh references <set> [--ref <renderer>] [--scenario <s>] [--record]"; lock_self pins-references "$@"; shift; cmd_references "$@";;
     replay)   [ $# -ge 3 ] || die "usage: pins.sh replay <renderer> <scenario> [--trace-of r] [--ref-id d] [--run N] [--replace]"; [ -n "${PINS_DRYRUN:-}" ] || lock_self pins-replay "$@"; shift; cmd_replay "$@";;
     footprint) [ $# -ge 4 ] || die "usage: pins.sh footprint <scenario> --off <dir|id> --on <dir|id> [--renderer r] [--mask-dir d] [--delta n] [--band 'metric lo..hi']... [--out dir]"; lock_self pins-footprint "$@"; shift; cmd_footprint "$@";;
     where)    [ $# -ge 4 ] || die "usage: pins.sh where <scenario> --off <dir|id> --on <dir|id> --out <dir> [--renderer r] [--mask-dir d] [--top N] [--delta n]"; lock_self pins-where "$@"; shift; cmd_where "$@";;

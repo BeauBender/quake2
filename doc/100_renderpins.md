@@ -595,6 +595,38 @@ scripts/pins.sh compare soft world --run 2 --ref soft
 reference only when `--ref-id` names it; without it `compare` takes the
 newest live record.
 
+### Comparing with a stored set
+
+```sh
+scripts/pins.sh references <set> [--ref <renderer>] [--scenario <s>] [--record]
+```
+
+`references` compares `metal` with frames that were recorded before a
+renderer left the tree. A set is a directory of files alone; no
+renderer it names has to exist. It holds the frames as
+`<scenario>/<renderer>/<dir>/`, `SHA256SUMS` with the checksum of every
+file, `demos/` with the demos that `make-demo` made for it, and
+`sets.txt` with one line for each recording:
+
+```
+<scenario> <renderer> <dir> <demo> <every> <width>x<height> <seed or -> <frames> <score> <bad>
+```
+
+For each line (`--ref` and `--scenario` choose some) the command checks
+the checksums, takes this checkout's `metal` record for the line's
+settings from `PINS_STORE`, prints the difference of every frame as
+`compare` does, and holds it to the line's last two numbers, `--threshold`
+and `--bad-threshold`. `--record` first makes the `metal` records that
+are not in `PINS_STORE` yet. The last lines sum up each recording with
+its worst score, its worst share of differing pixels and its worst frame.
+The exit status is not 0 when a frame is over its limit, a record is
+missing, or a stored file is damaged, missing or not listed.
+
+Copy the set's `demos/*.dm2` to `baseq2/demos/` beside the binary first;
+the command says so when one is missing there or is another demo. The
+frames show the game: a set stays outside every repository that others
+can read.
+
 ## Footprint of an effect
 
 ```sh
