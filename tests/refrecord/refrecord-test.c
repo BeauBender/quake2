@@ -4165,7 +4165,7 @@ TestCvarRules(void)
 	/* a literal copy: dropping a name from REFREC_CVAR_NEVER fails here */
 	const char *never_lit[] = { "vid_renderer", "vid_fullscreen", "vid_displayindex",
 		"vid_displayrefreshrate", "vid_highdpiaware", "vid_rate", "r_mode", "r_customwidth",
-		"r_customheight", "r_vsync", "r_msaa_samples", "gl3_libgl", "gl3_debugcontext", "gl1_stereo" };
+		"r_customheight", "r_vsync", "r_msaa_samples" };
 	const char *yes[] = { "r_lerpmodels", "gl1_minlight", "gl3_intensity", "gl_polyblend",
 		"sw_waterwarp", "vid_gamma" };
 	/* the player's identity, the address book and the server's name included */

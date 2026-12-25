@@ -255,7 +255,7 @@ TEST(cmd_playeronly_refused_add_still_marks)
  */
 
 /* the lines traced before the change, as the commands printed them;
-   vid_preset_saved (TASK354), s_sdldriver (FIX408) and gl3_libgl, logfile
+   vid_preset_saved (TASK354), s_sdldriver (FIX408) and logfile
    and log_stats (FIX435) are later and print the same cvar line;
    ios_orientation (FIX207) and optimize (FIX436) are later too, and
    test_optimize.c runs the real optimize; so are rcon and its two cvars
@@ -290,7 +290,6 @@ static const struct
 	{ "cvar", "nextserver", NULL, "nextserver may not be set by the server.\n" },
 	{ "cvar", "vid_preset_saved", NULL, "vid_preset_saved may not be set by the server.\n" },
 	{ "cvar", "s_sdldriver", NULL, "s_sdldriver may not be set by the server.\n" },
-	{ "cvar", "gl3_libgl", NULL, "gl3_libgl may not be set by the server.\n" },
 	{ "cvar", "logfile", NULL, "logfile may not be set by the server.\n" },
 	{ "cvar", "log_stats", NULL, "log_stats may not be set by the server.\n" },
 	{ "command", "rcon", NULL, CL_RCON_SERVER_REFUSAL },
@@ -518,7 +517,7 @@ TEST(cmd_playeronly_baseline_equals_before)
 }
 
 /*
- * FIX435: gl3_libgl names the library ref_gl3 opens, and logfile and
+ * FIX435: logfile and
  * log_stats make the engine write a file with no bound on its size, so a
  * server's line may set none of them. Each cvar holds a value of the
  * player's from which every line below would move it (a number, so that
@@ -533,7 +532,6 @@ static const struct
 	const char *name, *def, *held;
 	int flags;
 } po_kept[] = {
-	{ "gl3_libgl", "", "1", CVAR_ARCHIVE },
 	{ "logfile", "1", "0", CVAR_ARCHIVE },
 	{ "log_stats", "0", "1", 0 },
 	{ "rcon_password", "", "1", 0 },
@@ -714,7 +712,7 @@ PO_CHILD(cmd_playeronly_kept_cvar_server_resetall)
 /* +set, as Qcommon_Init runs it, in a child: it replaces the arguments */
 PO_CHILD(cmd_playeronly_kept_cvar_command_line)
 {
-	static char *argv[] = { "quake2", "+set", "gl3_libgl", "7",
+	static char *argv[] = { "quake2", "+set", "s_sdldriver", "7",
 		"+set", "logfile", "7", "+set", "log_stats", "7",
 		"+set", "rcon_password", "7", "+set", "rcon_address", "7",
 		"+set", "r_metalfx_modes", "7", "+set", "r_rt_available", "7",
@@ -780,7 +778,7 @@ PO_CHILD(cmd_playeronly_kept_cvar_running_log)
 	T_CHECK(strstr(po_file_text("qconsole.log"), "off\n") == NULL);
 }
 /* The player's console and config, and the engine's own write (ref_gl3
-   empties gl3_libgl when the library does not open), still set them. */
+   writes a value back), still set them. */
 TEST(cmd_playeronly_kept_cvar_player_can_set)
 {
 	cvar_t *var;
@@ -818,7 +816,7 @@ T_PoDraw_f(void)
 	Cvar_SetByRenderer("r_metalfx_modes", "15");
 	Cvar_SetByRenderer("r_rt_available", "1");
 	Cvar_SetByRenderer("r_gpu", "11 Apple M6");
-	Cvar_SetByRenderer("gl3_libgl", "7");
+	Cvar_SetByRenderer("s_sdldriver", "7");
 	Cvar_SetByRenderer("t_po_drawn", "7");
 }
 
@@ -837,7 +835,7 @@ PO_CHILD(cmd_playeronly_kept_cvar_renderer_in_a_server_line)
 	for (i = 0; i < (int)(sizeof(lines) / sizeof(lines[0])); i++)
 	{
 		run_player("set t_po_drawn 0\n");
-		Cvar_Set("gl3_libgl", "");
+		Cvar_Set("s_sdldriver", "");
 		run_player(lines[i].player);
 		t_console_reset();
 		run_server(lines[i].server);
@@ -853,8 +851,8 @@ PO_CHILD(cmd_playeronly_kept_cvar_renderer_in_a_server_line)
 		T_EQ_INT(strstr(t_console(), "r_gpu may not be set by the server.\n") != NULL, i != 1);
 
 		/* and so is all else that the renderer writes there: not the line's (FIX508) */
-		T_EQ_STR(Cvar_VariableString("gl3_libgl"), "7");
-		T_CHECK(!strstr(t_console(), "gl3_libgl may not be set by the server.\n"));
+		T_EQ_STR(Cvar_VariableString("s_sdldriver"), "7");
+		T_CHECK(!strstr(t_console(), "s_sdldriver may not be set by the server.\n"));
 		T_EQ_STR(Cvar_VariableString("t_po_drawn"), "7");
 		T_CHECK(!Cvar_ServerWrote("t_po_drawn"));
 	}
@@ -973,20 +971,20 @@ po_tab_child(void *arg)
 	{
 		const char *kind, *name, *typed, *game;
 	} tabs[] = {
-		{ "alias", "SE$game", "SE", "T gl3_libgl 7" },
-		{ "set", "SE$game", "SE", "T gl3_libgl 7" },
+		{ "alias", "SE$game", "SE", "T s_sdldriver 7" },
+		{ "set", "SE$game", "SE", "T s_sdldriver 7" },
 		{ "alias", "EXE$game", "EXE", "C t_po.txt" },
 		{ "alias", "SE$t_pov", "SE", "" },
 	};
-	static const char file[] = "set gl3_libgl 7\nt_po\n";
+	static const char file[] = "set s_sdldriver 7\nt_po\n";
 	const char *got;
 	int i = *(const int *)arg;
 
 	po_setup();
 	stub_client_connect();
 	Com_SetServerState(0);
-	Cvar_Get("gl3_libgl", "", CVAR_ARCHIVE);
-	Cvar_Set("gl3_libgl", "");
+	Cvar_Get("s_sdldriver", "", CVAR_ARCHIVE);
+	Cvar_Set("s_sdldriver", "");
 
 	po_server_names(tabs[i].game);
 	SZ_Clear(&cmd_text);
@@ -994,12 +992,12 @@ po_tab_child(void *arg)
 	T_EQ_INT(Cvar_ServerWrote("game"), tabs[i].game[0] ? TEXT_SERVER : TEXT_PLAYER);
 
 	t_write_file("data/C t_po.txt/t_po.txt", file, strlen(file));
-	run_player("set t_pov \"T gl3_libgl 7\"\n");
+	run_player("set t_pov \"T s_sdldriver 7\"\n");
 	run_server(va("%s \"%s\" x\n", tabs[i].kind, tabs[i].name));
 
 	got = Cmd_CompleteCommand(tabs[i].typed);
 	run_player(va("%s \n", got ? got : tabs[i].typed));
-	T_EQ_STR(Cvar_VariableString("gl3_libgl"), "");
+	T_EQ_STR(Cvar_VariableString("s_sdldriver"), "");
 	T_EQ_INT(po_runs, 0);
 }
 
@@ -1054,8 +1052,8 @@ po_host(int is_dedicated)
 	dedicated->value = is_dedicated;
 
 	Cvar_Set("rcon_password", PO_RCON);
-	Cvar_Get("gl3_libgl", "", CVAR_ARCHIVE);
-	Cvar_Set("gl3_libgl", "");
+	Cvar_Get("s_sdldriver", "", CVAR_ARCHIVE);
+	Cvar_Set("s_sdldriver", "");
 	Cvar_FullSet("t_po_arch", "1", CVAR_ARCHIVE);
 	Cmd_AddCommand("bind", T_PoBind_f);
 }
@@ -1093,7 +1091,7 @@ po_rcon_check(void)
 {
 	T_EQ_STR(Cvar_VariableString("t_po_arch"), "7");
 	T_CHECK(Cvar_ServerWrote("t_po_arch"));
-	T_EQ_STR(Cvar_VariableString("gl3_libgl"), "");
+	T_EQ_STR(Cvar_VariableString("s_sdldriver"), "");
 	T_CHECK(!Cbuf_ExecutingServerText());
 }
 
@@ -1102,7 +1100,7 @@ po_rcon_check(void)
 PO_CHILD(cmd_playeronly_rcon_player_key)
 {
 	po_host(0);
-	run_player("bind p \"rcon set gl3_libgl 7\"\n");
+	run_player("bind p \"rcon set s_sdldriver 7\"\n");
 	run_player("bind q \"rcon set t_po_arch 7\"\n");
 	po_press('p');
 	po_press('q');
@@ -1113,7 +1111,7 @@ PO_CHILD(cmd_playeronly_rcon_player_key)
 PO_CHILD(cmd_playeronly_rcon_peer)
 {
 	po_host(0);
-	po_rcon_from(NA_IP, "set gl3_libgl 7");
+	po_rcon_from(NA_IP, "set s_sdldriver 7");
 	po_rcon_from(NA_IP, "set t_po_arch 7");
 	po_rcon_check();
 }
@@ -1276,17 +1274,17 @@ PO_CHILD(cmd_playeronly_rcon_ends_with_the_command)
 
 	po_rcon("t_po");
 	T_EQ_INT(po_runs, 0);
-	run_player("t_po\nset gl3_libgl 8\n");
+	run_player("t_po\nset s_sdldriver 8\n");
 	T_EQ_INT(po_runs, 1);
-	T_EQ_STR(Cvar_VariableString("gl3_libgl"), "8");
+	T_EQ_STR(Cvar_VariableString("s_sdldriver"), "8");
 
 	T_EXPECT_DROP(po_rcon("t_po_error"));
 	t_console_rearm();
 	T_CHECK(!Cbuf_ExecutingServerText());
-	run_player("t_po\nset gl3_libgl 9\n");
+	run_player("t_po\nset s_sdldriver 9\n");
 	T_EQ_INT(po_runs, 2);
-	T_EQ_STR(Cvar_VariableString("gl3_libgl"), "9");
-	T_CHECK(!Cvar_ServerWrote("gl3_libgl"));
+	T_EQ_STR(Cvar_VariableString("s_sdldriver"), "9");
+	T_CHECK(!Cvar_ServerWrote("s_sdldriver"));
 }
 
 /* q2ded, and the client program with `dedicated 1`: rcon as it was */
@@ -1296,13 +1294,13 @@ PO_CHILD(cmd_playeronly_rcon_dedicated)
 	run_player("alias t_pol \"t_po\"\n");
 	po_rcon("t_po");
 	po_rcon("t_pos deny");
-	po_rcon_from(NA_IP, "set gl3_libgl 7");
+	po_rcon_from(NA_IP, "set s_sdldriver 7");
 	po_rcon("t_pol");
 	Cbuf_Execute();
 	T_EQ_INT(po_runs, 2);
 	T_EQ_INT(pos_runs, 1);
-	T_EQ_STR(Cvar_VariableString("gl3_libgl"), "7");
-	T_CHECK(!Cvar_ServerWrote("gl3_libgl"));
+	T_EQ_STR(Cvar_VariableString("s_sdldriver"), "7");
+	T_CHECK(!Cvar_ServerWrote("s_sdldriver"));
 }
 
 /*
@@ -2403,7 +2401,7 @@ TEST(cmd_secret_no_file_that_a_games_line_of_a_load_names)
 PO_CHILD(cmd_secret_config_files_do_the_rest)
 {
 	static const char file[] = "set rcon_password " PO_RCON "\nset t_own 7 a\nset t_dir $game\n"
-		"bind p \"rcon t_a\"\nalias t_mine \"rcon t_a\"\nt_po\nset gl3_libgl 7\n";
+		"bind p \"rcon t_a\"\nalias t_mine \"rcon t_a\"\nt_po\nset s_sdldriver 7\n";
 	const char *text;
 	int way;
 
@@ -2413,7 +2411,7 @@ PO_CHILD(cmd_secret_config_files_do_the_rest)
 
 	for (way = 0; way < SC_WAYS_SERVER; way++)
 	{
-		run_player("game t_home\nset rcon_password t_before\nset gl3_libgl 0\nset t_own 0\nset t_dir 0\n"
+		run_player("game t_home\nset rcon_password t_before\nset s_sdldriver 0\nset t_own 0\nset t_dir 0\n"
 			"bind p 0\nalias t_mine 0\n");
 		cls.state = ca_active;
 		po_runs = 0;
@@ -2427,7 +2425,7 @@ PO_CHILD(cmd_secret_config_files_do_the_rest)
 		T_EQ_STR(Cvar_VariableString("t_dir"), way < SC_END ? "t_mod" : "t_home");
 		/* a line of the player's with the server's directory in it (FIX456) */
 		T_EQ_INT(Cvar_ServerWrote("t_dir"), (way < SC_END) ? TEXT_BOTH : TEXT_PLAYER);
-		T_EQ_STR(Cvar_VariableString("gl3_libgl"), "7");
+		T_EQ_STR(Cvar_VariableString("s_sdldriver"), "7");
 		T_EQ_INT(po_runs, 1);
 		T_CHECK(!Key_BindingIsServer('p'));
 

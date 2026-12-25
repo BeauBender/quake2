@@ -12,8 +12,7 @@
 #
 # (a) soft's SWimp_DrawableInPixels() is found and returns
 #     GLimp_DrawableInPixels(<args>); its <args> are the reference.
-# (b) SetMode_impl() in src/client/refresh/metal/rm_main.c and in
-#     src/client/refresh/gl1/gl1_main.c (both builds of ref_gl1) each
+# (b) SetMode_impl() in src/client/refresh/metal/rm_main.c
 #     calls GLimp_DrawableInPixels() once, with the same <args> as soft,
 #     as the whole condition of the one if that takes the drawable size
 #     (RI_GetDrawableSize(pwidth, pheight), called nowhere else in the
@@ -115,7 +114,7 @@ fi
 
 mutants=0
 if [ -n "$args" ]; then
-	for f in src/client/refresh/metal/rm_main.c src/client/refresh/gl1/gl1_main.c; do
+	for f in src/client/refresh/metal/rm_main.c; do
 		b=$(body "$f" SetMode_impl)
 		if [ -z "$b" ]; then
 			bad "$f: SetMode_impl not found"
@@ -145,6 +144,6 @@ if [ -n "$args" ]; then
 fi
 
 if [ "$fail" = 0 ]; then
-	echo "check-mode-size: ok (metal and gl1 decide with GLimp_DrawableInPixels($args), as soft; $mutants mutants refused)"
+	echo "check-mode-size: ok (metal decides with GLimp_DrawableInPixels($args), as soft; $mutants mutants refused)"
 fi
 exit $fail

@@ -22,13 +22,14 @@
 # The proof is by behaviour, a marker library for each variable, in two runs of
 # the client with SDL's offscreen video driver, which needs no window, no
 # display and no OpenGL context:
-#   gl1    ref_gl1's window asks SDL for OpenGL, and this driver goes through
+#   window a renderer this check builds, which asks SDL for an OpenGL window,
+#          as a renderer library of another's could; this driver goes through
 #          video/SDL_egl.c: it reads SDL_OPENGL_LIBRARY and, only when that
 #          names a library that loads, SDL_EGL_LIBRARY. SDL has no default name
 #          for OpenGL there on macOS, so with no hint the run ends in SDL's
 #          error "Could not initialize OpenGL / GLES library", which the log
 #          must hold: it is set after the load, and nowhere else.
-#   probe  a renderer this check builds, which asks SDL for an OpenGL ES window
+#   probe  another one, which asks SDL for an OpenGL ES window
 #          and for Vulkan. With no hint SDL loads libGLESv2.dylib, libEGL.dylib
 #          and vulkan.framework/vulkan by their default names, and marker
 #          libraries of those names in the working directory must be loaded.
@@ -81,7 +82,7 @@ cp -R Makefile src "${tree:?}/"
 cp third_party/sdl3.make "${tree:?}/third_party/"
 ln -s "$PWD/third_party/SDL3" "${tree:?}/third_party/SDL3"
 
-if ! BENCH_LOCK="${BENCH_LOCK:-0}" make -C "${tree:?}" -j4 QUIET=1 DEBUG= STATIC_MODULES= client ref_gl1 >"$tmp/build.log" 2>&1; then
+if ! BENCH_LOCK="${BENCH_LOCK:-0}" make -C "${tree:?}" -j4 QUIET=1 DEBUG= STATIC_MODULES= client >"$tmp/build.log" 2>&1; then
 	tail -20 "$tmp/build.log"
 	echo "check-sdl-dynapi: FAIL: the client did not build"
 	exit 1
@@ -153,15 +154,22 @@ __attribute__((visibility("default"))) void GetRefAPI(void)
 	_Exit(0);
 }
 CEOF
-cc -dynamiclib -undefined dynamic_lookup -Ithird_party/SDL3/include \
-	-o "${tree:?}/release/ref_probe.dylib" "$tmp/probe.c"
+cat >"$tmp/window.c" <<'CEOF'
+#include <SDL3/SDL.h>
+#include <stdio.h>
+#include <stdlib.h>
+__attribute__((visibility("default"))) void GetRefAPI(void)
+{
+	if (!SDL_CreateWindow("window", 64, 64, SDL_WINDOW_OPENGL)) fprintf(stderr, "%s\n", SDL_GetError());
+	_Exit(0);
+}
+CEOF
+for l in probe window; do
+	cc -dynamiclib -undefined dynamic_lookup -Ithird_party/SDL3/include \
+		-o "${tree:?}/release/ref_$l.dylib" "$tmp/$l.c"
+done
 
 mkdir "$tmp/data"
-# ref_gl1 reads pics/colormap.pcx before it creates its window and loads the
-# OpenGL library, and no game data is present: a 2x2 8-bit PCX with a
-# 768-byte palette stands in for it.
-mkdir -p "$tmp/data/baseq2/pics"
-perl -e 'print pack("CCCC v4 v2 x48 x C v v x58", 10, 5, 1, 8, 0, 0, 1, 1, 72, 72, 1, 2, 1), "\x00" x 4, "\x0c", "\x00" x 768' >"$tmp/data/baseq2/pics/colormap.pcx"
 # SDL's default names, looked for in the working directory
 defaults="libGLESv2.dylib libEGL.dylib vulkan.framework/vulkan"
 mkdir "$tmp/data/vulkan.framework"
@@ -225,10 +233,10 @@ set -- SDL_VIDEO_DRIVER=offscreen
 for v in $hints; do
 	set -- "$@" "$v=$tmp/$v.dylib"
 done
-client gl1 "$@"
+client window "$@"
 client probe "$@"
 
-for run in gl1 probe; do
+for run in window probe; do
 	loaded=0
 	for v in $hints; do
 		if [ -e "$tmp/$run/$v.loaded" ]; then
@@ -241,8 +249,8 @@ for run in gl1 probe; do
 	if [ "$loaded" -eq 1 ]; then
 		continue
 	fi
-	if [ "$run" = gl1 ]; then
-		grep -q 'Could not initialize OpenGL / GLES library' "$tmp/gl1/run.log" ||
+	if [ "$run" = window ]; then
+		grep -q 'Could not initialize OpenGL / GLES library' "$tmp/window/run.log" ||
 			missed="the OpenGL library"
 	else
 		for l in $defaults; do

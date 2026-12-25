@@ -57,7 +57,7 @@ static cvar_t *r_vsync;
 static cvar_t *gl_anisotropic;
 static cvar_t *gl_msaa_samples;
 
-static menuframework_s s_opengl_menu;
+static menuframework_s s_video_menu;
 static menuframework_s s_ropts_menu;
 static menuaction_s s_ropts_action;
 
@@ -73,7 +73,6 @@ static menuslider_s s_fov_slider;
 static menuslider_s s_intensity_slider;
 static menuslider_s s_overbrightbits_slider;
 static menuslider_s s_minlight_slider;
-static menulist_s s_colorlight_list;
 static menulist_s s_mfx_scaler_list;
 static menulist_s s_mfx_scale_list;
 static menuseparator_s s_size_line;    /* TASK375: the size the 3D view is drawn at */
@@ -95,15 +94,14 @@ static menuaction_s s_apply_action;
 
 // --------
 
-// gl1, gl3, soft and, on macOS, metal
-#define MAXRENDERERS 4
+// soft and, on macOS, metal
+#define MAXRENDERERS 2
 
 typedef enum
 {
 	ref_custom,
-	ref_gl1,
-	ref_gl3,
-	ref_soft
+	ref_soft,
+	ref_metal
 } renderer_type;
 
 typedef struct
@@ -119,8 +117,6 @@ static void
 Renderer_FillRenderdef(void)
 {
 	static const renderer fulllist[] = {
-		{"[OpenGL 1.4]", "gl1"},
-		{"[OpenGL 3.2]", "gl3"},
 		{"[Software  ]", "soft"},
 #ifdef __APPLE__
 		// The native Metal renderer, macOS only.
@@ -267,25 +263,14 @@ CurrentRenderer(void)
 {
 	const char *name = VID_RunningRenderer();
 
-	if (Q_stricmp(name, "gl3") == 0)
-	{
-		return ref_gl3;
-	}
-	if (Q_stricmp(name, "gl1") == 0)
-	{
-		return ref_gl1;
-	}
 	if (Q_stricmp(name, "soft") == 0)
 	{
 		return ref_soft;
 	}
-#ifdef __APPLE__
-	// Metal reads gl1's cvars by gl1's names: gl1's settings apply.
 	if (Q_stricmp(name, "metal") == 0)
 	{
-		return ref_gl1;
+		return ref_metal;
 	}
-#endif
 	return ref_custom;
 }
 
@@ -304,8 +289,7 @@ ApplyFilter(void* unused)
 {
 	switch (CurrentRenderer())
 	{
-		case ref_gl3:
-		case ref_gl1:
+		case ref_metal:
 			if (s_filter_list.curvalue < gl_filter_list_len)
 			{
 				Cvar_SetByPlayer("gl_texturemode", gl_filter_list[s_filter_list.curvalue]);
@@ -750,7 +734,7 @@ LeaveRestart(void)
 static void
 LeavePage(menuframework_s *page)
 {
-	const int preset = (page == &s_opengl_menu) ? GfxLeave() : 0;
+	const int preset = (page == &s_video_menu) ? GfxLeave() : 0;
 	qboolean restart = preset > 1;
 
 	for (int i = 0; i < VIDLEAVE_NUM; i++)
@@ -769,7 +753,7 @@ LeavePage(menuframework_s *page)
 		s_gfx_try.waits |= preset > 0;	/* a preset with no restart of its own goes back with the item that has one */
 		LeaveRestart();
 	}
-	if (page == &s_opengl_menu)
+	if (page == &s_video_menu)
 	{
 		s_video_open = false;
 	}
@@ -828,7 +812,7 @@ PagesRefresh(void)
 	ChoicesBack(&c);
 }
 
-/* the frame after a change: the renderer may have put another value there (gl1 and gl3 what the GPU has of
+/* the frame after a change: the renderer may have put another value there (what the GPU has of
    r_anisotropic, R_TextureMode; ref_metal of r_metalfx, rm_fxscene.c) */
 static void
 NowCheck(void)
@@ -3507,7 +3491,7 @@ void
 M_Menu_GfxSpeed_f(void)
 {
 	M_Menu_Video_f();
-	if (M_GetActiveMenu() != &s_opengl_menu || (s_gfx_action.generic.flags & QMF_GRAYED))
+	if (M_GetActiveMenu() != &s_video_menu || (s_gfx_action.generic.flags & QMF_GRAYED))
 	{
 		return;
 	}
@@ -3533,7 +3517,7 @@ VideoMenu_Init(void)
 
 	if (!vid_renderer)
 	{
-		vid_renderer = Cvar_Get("vid_renderer", "gl3", CVAR_ARCHIVE);
+		vid_renderer = Cvar_Get("vid_renderer", VID_DEFAULT_RENDERER, CVAR_ARCHIVE);
 	}
 
 	Q_strlcpy(s_built_renderer, VID_RunningRenderer(), sizeof(s_built_renderer));
@@ -3657,7 +3641,7 @@ VideoMenu_Init(void)
 
 	if (!vid_renderer)
 	{
-		vid_renderer = Cvar_Get("vid_renderer", "gl3", CVAR_ARCHIVE);
+		vid_renderer = Cvar_Get("vid_renderer", VID_DEFAULT_RENDERER, CVAR_ARCHIVE);
 	}
 
 	if (!r_vsync)
@@ -3675,9 +3659,9 @@ VideoMenu_Init(void)
 		gl_msaa_samples = Cvar_Get("r_msaa_samples", "0", CVAR_ARCHIVE);
 	}
 
-	s_opengl_menu.x = viddef.width * 0.50;
-	s_opengl_menu.nitems = 0;
-	s_opengl_menu.banner = "m_banner_video";
+	s_video_menu.x = viddef.width * 0.50;
+	s_video_menu.nitems = 0;
+	s_video_menu.banner = "m_banner_video";
 
 	/* the graphics preset (TASK354) first, its actions' page after it */
 	GfxInit(y);
@@ -3741,7 +3725,6 @@ VideoMenu_Init(void)
 	{
 		const char *rname = s_built_renderer;
 		const vidref_t ref = VidRules_Renderer(rname);
-		const char *cv;
 
 		s_intensity_slider.generic.type = MTYPE_SLIDER;
 		s_intensity_slider.generic.name = "color intensity";
@@ -3764,9 +3747,8 @@ VideoMenu_Init(void)
 		s_overbrightbits_slider.slidestep = 0;
 		s_overbrightbits_slider.printformat = NULL;
 
-		if (ref == VIDREF_GL1 || ref == VIDREF_METAL)
+		if (ref == VIDREF_METAL)
 		{
-			/* gl1's ranges; Metal reads gl1's cvars */
 			s_intensity_slider.minvalue = 1.0f;
 			s_intensity_slider.maxvalue = 10.0f;
 
@@ -3787,33 +3769,9 @@ VideoMenu_Init(void)
 		s_minlight_slider.slidestep = 4;
 		s_minlight_slider.printformat = "%.0f";
 
-		/* color light: gl3 */
-		s_colorlight_list.generic.type = MTYPE_SPINCONTROL;
-		s_colorlight_list.generic.callback = ListChanged;
-		s_colorlight_list.generic.localdata[0] = VIDITEM_COLORLIGHT;
-		s_colorlight_list.generic.name = "color light";
-		s_colorlight_list.generic.x = 0;
-		s_colorlight_list.generic.y = (sy += 10);
-		s_colorlight_list.itemnames = yesno_names;
-		cv = VidRules_Cvar(VIDITEM_COLORLIGHT, rname);
-		s_colorlight_list.curvalue = cv ? (Cvar_Get(cv, "1", CVAR_ARCHIVE)->value != 0) : 0;
-
 		SetRule(&s_intensity_slider.generic, VIDITEM_INTENSITY, 0);
 		SetRule(&s_overbrightbits_slider.generic, VIDITEM_OVERBRIGHT, 0);
 		SetRule(&s_minlight_slider.generic, VIDITEM_MINLIGHT, 0);
-		SetRule(&s_colorlight_list.generic, VIDITEM_COLORLIGHT, 0);
-
-		/* A greyed list shows that it has no value here. */
-		static const char *na_names[] = { "n/a", NULL };
-		menulist_s *lists[] = { &s_colorlight_list };
-		for (int i = 0; i < ARRLEN(lists); i++)
-		{
-			if (lists[i]->generic.flags & QMF_GRAYED)
-			{
-				lists[i]->itemnames = na_names;
-				lists[i]->curvalue = 0;
-			}
-		}
 	}
 
 	s_uiscale_list.generic.type = MTYPE_SPINCONTROL;
@@ -3943,8 +3901,7 @@ VideoMenu_Init(void)
 
 	switch (current_renderer)
 	{
-		case ref_gl3:
-		case ref_gl1:
+		case ref_metal:
 			filter = Cvar_VariableString("gl_texturemode");
 			mode = gl_filter_list_len;	// "custom" by default
 
@@ -4230,33 +4187,33 @@ VideoMenu_Init(void)
 	s_apply_action.generic.y = (y += 10);
 	s_apply_action.generic.callback = ApplyChanges;
 
-	Menu_AddItem(&s_opengl_menu, (void *)&s_gfx_list);
-	Menu_AddItem(&s_opengl_menu, (void *)&s_gfx_action);
-	Menu_AddItem(&s_opengl_menu, (void *)&s_renderer_list);
-	Menu_AddItem(&s_opengl_menu, (void *)&s_mode_list);
+	Menu_AddItem(&s_video_menu, (void *)&s_gfx_list);
+	Menu_AddItem(&s_video_menu, (void *)&s_gfx_action);
+	Menu_AddItem(&s_video_menu, (void *)&s_renderer_list);
+	Menu_AddItem(&s_video_menu, (void *)&s_mode_list);
 
-	Menu_AddItem(&s_opengl_menu, (void *)&s_brightness_slider);
-	Menu_AddItem(&s_opengl_menu, (void *)&s_fov_slider);
-	Menu_AddItem(&s_opengl_menu, (void *)&s_uiscale_list);
-	Menu_AddItem(&s_opengl_menu, (void *)&s_fs_box);
+	Menu_AddItem(&s_video_menu, (void *)&s_brightness_slider);
+	Menu_AddItem(&s_video_menu, (void *)&s_fov_slider);
+	Menu_AddItem(&s_video_menu, (void *)&s_uiscale_list);
+	Menu_AddItem(&s_video_menu, (void *)&s_fs_box);
 	if (VID_PLATFORM == VIDPLAT_IOS)
 	{
-		Menu_AddItem(&s_opengl_menu, (void *)&s_display_list);
+		Menu_AddItem(&s_video_menu, (void *)&s_display_list);
 	}
-	Menu_AddItem(&s_opengl_menu, (void *)&s_vsync_list);
-	Menu_AddItem(&s_opengl_menu, (void *)&s_af_list);
-	Menu_AddItem(&s_opengl_menu, (void *)&s_msaa_list);
-	Menu_AddItem(&s_opengl_menu, (void *)&s_filter_list);
-	Menu_AddItem(&s_opengl_menu, (void *)&s_ropts_action);
-	Menu_AddItem(&s_opengl_menu, (void *)&s_rt_action);
-	Menu_AddItem(&s_opengl_menu, (void *)&s_pres_list);
-	Menu_AddItem(&s_opengl_menu, (void *)&s_perf_list);
-	Menu_AddItem(&s_opengl_menu, (void *)&s_defaults_action);
-	Menu_AddItem(&s_opengl_menu, (void *)&s_apply_action);
+	Menu_AddItem(&s_video_menu, (void *)&s_vsync_list);
+	Menu_AddItem(&s_video_menu, (void *)&s_af_list);
+	Menu_AddItem(&s_video_menu, (void *)&s_msaa_list);
+	Menu_AddItem(&s_video_menu, (void *)&s_filter_list);
+	Menu_AddItem(&s_video_menu, (void *)&s_ropts_action);
+	Menu_AddItem(&s_video_menu, (void *)&s_rt_action);
+	Menu_AddItem(&s_video_menu, (void *)&s_pres_list);
+	Menu_AddItem(&s_video_menu, (void *)&s_perf_list);
+	Menu_AddItem(&s_video_menu, (void *)&s_defaults_action);
+	Menu_AddItem(&s_video_menu, (void *)&s_apply_action);
 
-	Menu_SetStatusBar(&s_opengl_menu, NULL);
-	Menu_Center(&s_opengl_menu);
-	s_opengl_menu.x -= 8;
+	Menu_SetStatusBar(&s_video_menu, NULL);
+	Menu_Center(&s_video_menu);
+	s_video_menu.x -= 8;
 
 	/* the renderer's page */
 	s_ropts_menu.x = viddef.width * 0.50;
@@ -4267,7 +4224,6 @@ VideoMenu_Init(void)
 	Menu_AddItem(&s_ropts_menu, (void *)&s_intensity_slider);
 	Menu_AddItem(&s_ropts_menu, (void *)&s_overbrightbits_slider);
 	Menu_AddItem(&s_ropts_menu, (void *)&s_minlight_slider);
-	Menu_AddItem(&s_ropts_menu, (void *)&s_colorlight_list);
 	Menu_AddItem(&s_ropts_menu, (void *)&s_mfx_scaler_list);
 	Menu_AddItem(&s_ropts_menu, (void *)&s_mfx_scale_list);
 	Menu_AddItem(&s_ropts_menu, (void *)&s_size_line);
@@ -4419,9 +4375,9 @@ M_Menu_Video_f(void)
 		VideoMenu_Init();
 	}
 	s_kept = ChoicesKeep();
-	s_opengl_menu.draw = PageDraw;
-	s_opengl_menu.key  = PageKey;
-	s_opengl_menu.close = LeavePage;
+	s_video_menu.draw = PageDraw;
+	s_video_menu.key  = PageKey;
+	s_video_menu.close = LeavePage;
 
 	if (!s_video_open)
 	{
@@ -4436,7 +4392,7 @@ M_Menu_Video_f(void)
 		}
 		s_now.cvar = NULL;
 	}
-	M_PushMenu(&s_opengl_menu);
-	s_video_open = (M_GetActiveMenu() == &s_opengl_menu);
+	M_PushMenu(&s_video_menu);
+	s_video_open = (M_GetActiveMenu() == &s_video_menu);
 	SayDue();
 }

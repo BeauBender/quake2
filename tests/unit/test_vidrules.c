@@ -25,8 +25,8 @@
 #include "../../src/client/refresh/metal/rm_metalfx.c"   /* the renderer's fallback and write-back, pure */
 #include "../../src/client/menu/header/vidrules.h"
 
-#define NREFS 5
-static const char *refs[NREFS] = { "metal", "gl1", "gl3", "soft", "mylib" };
+#define NREFS 3
+static const char *refs[NREFS] = { "metal", "soft", "mylib" };
 
 static int
 on(viditem_t item, const char *ref, int mask, int scaler)
@@ -59,8 +59,6 @@ tune_row(const char *cvar)
 TEST(vidrules_renderer_names)
 {
 	T_EQ_INT(VidRules_Renderer("metal"), VIDREF_METAL);
-	T_EQ_INT(VidRules_Renderer("gl1"), VIDREF_GL1);
-	T_EQ_INT(VidRules_Renderer("gl3"), VIDREF_GL3);
 	T_EQ_INT(VidRules_Renderer("soft"), VIDREF_SOFT);
 	T_EQ_INT(VidRules_Renderer("SOFT"), VIDREF_SOFT);
 	T_EQ_INT(VidRules_Renderer("softx"), VIDREF_UNKNOWN);
@@ -69,13 +67,13 @@ TEST(vidrules_renderer_names)
 	T_EQ_INT(VidRules_Renderer(NULL), VIDREF_UNKNOWN);
 }
 
-/* TASK335: an old configuration's vid_renderer vk or gl4 is a renderer the
+/* TASK335, TASK382: an old configuration's vid_renderer vk, gl4, gl3 or gl1 is a renderer the
    menu does not know, the same as any other unknown name: every item is
    greyed with a reason and names no cvar, so the menu writes none of the
    old renderers' cvars. */
 TEST(vidrules_old_renderer_names_are_unknown)
 {
-	static const char *old[] = { "vk", "gl4", "VK", "mylib", NULL };
+	static const char *old[] = { "vk", "gl4", "VK", "gl3", "gl1", "GL1", "mylib", NULL };
 
 	for (int r = 0; old[r]; r++)
 	{
@@ -249,7 +247,7 @@ TEST(vidrules_denoiser_overrides_the_scaler_and_the_accumulation)
 	/* Retro keeps its own rule, a gl1 menu has no denoiser */
 	T_EQ_INT(VidRules_MetalFXDecidedDn("metal", 1, 2.0f, 15, 0.0f, 0, 2.0f, 1, &w), 0);
 	T_CHECK(strstr(w, "presentation") != NULL);
-	T_EQ_INT(VidRules_MetalFXDecidedDn("gl1", 1, 1.0f, 15, 0.0f, 0, 2.0f, 1, NULL), -1);
+	T_EQ_INT(VidRules_MetalFXDecidedDn("mylib", 1, 1.0f, 15, 0.0f, 0, 2.0f, 1, NULL), -1);
 
 	/* the accumulation: only the bilateral denoiser runs it, and 2 runs as bilateral without the denoised scaler */
 	T_CHECK(!VidRules_DenoiserAccumOverridden("metal", 15, 1.0f, &w) && w == NULL);
@@ -257,7 +255,7 @@ TEST(vidrules_denoiser_overrides_the_scaler_and_the_accumulation)
 	T_CHECK(VidRules_DenoiserAccumOverridden("metal", 7, 0.0f, &w) && w && strstr(w, "off") != NULL);
 	T_CHECK(VidRules_DenoiserAccumOverridden("metal", 15, 2.0f, &w) && w && strstr(w, "MetalFX") != NULL);
 	T_CHECK(VidRules_DenoiserAccumOverridden("metal", 15, INFINITY, NULL));
-	T_CHECK(!VidRules_DenoiserAccumOverridden("gl1", 15, 2.0f, &w) && w == NULL);
+	T_CHECK(!VidRules_DenoiserAccumOverridden("mylib", 15, 2.0f, &w) && w == NULL);
 	/* TASK260 review B1: denoiser 2 on a GPU without the denoised scaler runs the bilateral pass and the accumulation */
 	w = "";
 	T_CHECK(!VidRules_DenoiserAccumOverridden("metal", 7, 2.0f, &w) && w == NULL);
@@ -291,7 +289,7 @@ TEST(vidrules_an_effect_is_wanted_as_the_renderer_has_it)
 		T_CHECK(!VidRules_RTEffective(k, "metal", 1, 0.0f, INFINITY));
 		T_CHECK(!VidRules_RTEffective(k, "metal", 1, 0.0f, -INFINITY));
 		T_CHECK(!VidRules_RTEffective(k, "metal", 1, 0.0f, NAN));
-		T_CHECK(VidRules_RTEffective(k, "metal", 1, 0.0f, 1.0f) && VidRules_RTEffective(k, "gl1", 1, 0.0f, -1.0f));
+		T_CHECK(VidRules_RTEffective(k, "metal", 1, 0.0f, 1.0f) && VidRules_RTEffective(k, "mylib", 1, 0.0f, -1.0f));
 	}
 	/* the gun shadow (row 4) is not read through rm_rt_wanted: rm_rtscene.c tests RM_Effect(r_rt_gunshadow) != 0 raw,
 	   so a value that is not finite is on there, and the menu shows it as the renderer runs it (FIX247 round 2) */
@@ -375,7 +373,7 @@ TEST(vidrules_a_debug_view_counts_only_while_its_effect_is_wanted)
 	/* the effect's switch read as rm_rt_wanted: not finite is off, and nothing without ray tracing */
 	T_CHECK(!VidRules_ViewAsked(VIDRT_VIEW_SHADOWS, "metal", 1, 0.0f, "", INFINITY, 1.0f, 1));
 	T_CHECK(!VidRules_ViewAsked(VIDRT_VIEW_SHADOWS, "metal", 0, 0.0f, "", 1.0f, 1.0f, 1));
-	T_CHECK(!VidRules_ViewAsked(VIDRT_VIEW_SHADOWS, "gl1", 1, 0.0f, "", 1.0f, 1.0f, 1));
+	T_CHECK(!VidRules_ViewAsked(VIDRT_VIEW_SHADOWS, "mylib", 1, 0.0f, "", 1.0f, 1.0f, 1));
 	/* the presentation's row: Enhanced reads the sun on, Ray traced its shadows off */
 	T_CHECK(VidRules_ViewAsked(VIDRT_VIEW_SUN, "metal", 1, 1.0f, "", 0.0f, 1.0f, 1));
 	T_CHECK(!VidRules_ViewAsked(VIDRT_VIEW_SHADOWS, "metal", 1, 3.0f, "", 1.0f, 1.0f, 1));
@@ -596,20 +594,13 @@ TEST(vidrules_water_hits_needs_metal_and_the_water)
 
 TEST(vidrules_renderer_specific_settings)
 {
-	/* gl1 and metal share gl1's settings */
-	for (int r = 0; r < 2; r++)
-	{
-		T_EQ_INT(on(VIDITEM_INTENSITY, refs[r], 1, 0), 1);
-		T_EQ_INT(on(VIDITEM_OVERBRIGHT, refs[r], 1, 0), 1);
-		T_EQ_INT(on(VIDITEM_MINLIGHT, refs[r], 1, 0), 1);
-		T_EQ_INT(on(VIDITEM_COLORLIGHT, refs[r], 1, 0), 0);
-		T_EQ_INT(on(VIDITEM_FILTER, refs[r], 1, 0), 1);
-	}
+	T_EQ_INT(on(VIDITEM_INTENSITY, "metal", 1, 0), 1);
+	T_EQ_INT(on(VIDITEM_OVERBRIGHT, "metal", 1, 0), 1);
+	T_EQ_INT(on(VIDITEM_MINLIGHT, "metal", 1, 0), 1);
+	T_EQ_INT(on(VIDITEM_FILTER, "metal", 1, 0), 1);
 
-	T_EQ_INT(on(VIDITEM_INTENSITY, "gl3", 1, 0), 1);
-	T_EQ_INT(on(VIDITEM_MINLIGHT, "gl3", 1, 0), 0);
-	T_EQ_INT(on(VIDITEM_COLORLIGHT, "gl3", 1, 0), 1);
-	T_EQ_INT(on(VIDITEM_FILTER, "gl3", 1, 0), 1);
+	T_EQ_INT(on(VIDITEM_MINLIGHT, "soft", 1, 0), 0);
+	T_EQ_STR(why(VIDITEM_MINLIGHT, "soft", 1, 0), "Metal renderer only");
 
 	T_EQ_INT(on(VIDITEM_INTENSITY, "soft", 1, 0), 0);
 	T_EQ_INT(on(VIDITEM_OVERBRIGHT, "soft", 1, 0), 0);
@@ -621,7 +612,6 @@ TEST(vidrules_renderer_specific_settings)
 	T_EQ_INT(on(VIDITEM_FILTER, "mylib", 1, 0), 0);
 	T_EQ_INT(on(VIDITEM_MSAA, "mylib", 1, 0), 1);
 
-	T_EQ_INT(on(VIDITEM_MSAA, "gl1", 1, 0), 1);
 	T_EQ_INT(on(VIDITEM_MSAA, "metal", 31, 0), 0);
 	T_EQ_STR(why(VIDITEM_MSAA, "metal", 31, 0), "no multisampling in the Metal renderer");
 }
@@ -630,40 +620,30 @@ TEST(vidrules_unknown_item_is_greyed)
 {
 	T_EQ_INT(on(VIDITEM_COUNT, "metal", 31, 1), 0);
 	T_EQ_INT(on((viditem_t)-1, "metal", 31, 1), 0);
-	T_EQ_INT(on((viditem_t)100, "gl1", 31, 1), 0);
+	T_EQ_INT(on((viditem_t)100, "mylib", 31, 1), 0);
 	T_CHECK(VidRules_Cvar(VIDITEM_COUNT, "metal") == NULL);
 	T_CHECK(VidRules_Cvar((viditem_t)-1, "metal") == NULL);
 }
 
 TEST(vidrules_cvar_names)
 {
-	T_EQ_STR(VidRules_Cvar(VIDITEM_INTENSITY, "gl1"), "gl1_intensity");
 	T_EQ_STR(VidRules_Cvar(VIDITEM_INTENSITY, "metal"), "gl1_intensity");
-	T_EQ_STR(VidRules_Cvar(VIDITEM_INTENSITY, "gl3"), "gl3_intensity");
 	T_CHECK(VidRules_Cvar(VIDITEM_INTENSITY, "soft") == NULL);
 	T_CHECK(VidRules_Cvar(VIDITEM_INTENSITY, "mylib") == NULL);
-	T_EQ_STR(VidRules_Cvar(VIDITEM_OVERBRIGHT, "gl1"), "gl1_overbrightbits");
 	T_EQ_STR(VidRules_Cvar(VIDITEM_OVERBRIGHT, "metal"), "gl1_overbrightbits");
-	T_EQ_STR(VidRules_Cvar(VIDITEM_OVERBRIGHT, "gl3"), "gl3_overbrightbits");
 	T_CHECK(VidRules_Cvar(VIDITEM_OVERBRIGHT, "soft") == NULL);
 	T_EQ_STR(VidRules_Cvar(VIDITEM_MINLIGHT, "metal"), "gl1_minlight");
-	T_EQ_STR(VidRules_Cvar(VIDITEM_MINLIGHT, "gl1"), "gl1_minlight");
-	T_CHECK(VidRules_Cvar(VIDITEM_MINLIGHT, "gl3") == NULL);
-	T_EQ_STR(VidRules_Cvar(VIDITEM_COLORLIGHT, "gl3"), "gl3_colorlight");
-	T_CHECK(VidRules_Cvar(VIDITEM_COLORLIGHT, "gl1") == NULL);
-	T_EQ_STR(VidRules_Cvar(VIDITEM_MSAA, "gl1"), "r_msaa_samples");
+	T_EQ_STR(VidRules_Cvar(VIDITEM_MSAA, "mylib"), "r_msaa_samples");
 	T_EQ_STR(VidRules_Cvar(VIDITEM_MSAA, "soft"), "r_msaa_samples");
 	T_CHECK(VidRules_Cvar(VIDITEM_MSAA, "metal") == NULL);
-	T_EQ_STR(VidRules_Cvar(VIDITEM_FILTER, "gl1"), "gl_texturemode");
 	T_EQ_STR(VidRules_Cvar(VIDITEM_FILTER, "metal"), "gl_texturemode");
-	T_EQ_STR(VidRules_Cvar(VIDITEM_FILTER, "gl3"), "gl_texturemode");
 	T_EQ_STR(VidRules_Cvar(VIDITEM_FILTER, "soft"), "sw_texture_filtering");
 	T_CHECK(VidRules_Cvar(VIDITEM_FILTER, "mylib") == NULL);
 	T_EQ_STR(VidRules_Cvar(VIDITEM_MFX_SCALER, "metal"), "r_metalfx");
 	T_EQ_STR(VidRules_Cvar(VIDITEM_MFX_SCALE, "metal"), "r_metalfx_scale");
 	T_EQ_STR(VidRules_Cvar(VIDITEM_MFX_INTERP, "metal"), "r_metalfx_interp");
 	T_EQ_STR(VidRules_Cvar(VIDITEM_DENOISER, "metal"), "r_rt_denoiser");
-	T_CHECK(VidRules_Cvar(VIDITEM_MFX_SCALER, "gl1") == NULL);
+	T_CHECK(VidRules_Cvar(VIDITEM_MFX_SCALER, "mylib") == NULL);
 	T_CHECK(VidRules_Cvar(VIDITEM_MFX_SCALE, "soft") == NULL);
 	T_CHECK(VidRules_Cvar(VIDITEM_MFX_INTERP, "mylib") == NULL);
 	T_CHECK(VidRules_Cvar(VIDITEM_DENOISER, NULL) == NULL);
@@ -674,7 +654,7 @@ TEST(vidrules_cvar_and_enabled_agree_for_renderer_items)
 {
 	for (int r = 0; r < NREFS; r++)
 	{
-		for (int i = VIDITEM_INTENSITY; i <= VIDITEM_COLORLIGHT; i++)
+		for (int i = VIDITEM_INTENSITY; i <= VIDITEM_MINLIGHT; i++)
 		{
 			T_EQ_INT(on((viditem_t)i, refs[r], 31, 1),
 				VidRules_Cvar((viditem_t)i, refs[r]) != NULL);
@@ -813,7 +793,7 @@ TEST(vidrules_ao_items_follow_the_renderer_and_r_rt_ao)
 
 	T_EQ_STR(VidRules_Cvar(VIDITEM_AO_SCALE, "metal"), "r_rt_ao_scale");
 	T_EQ_STR(VidRules_Cvar(VIDITEM_AO_RAYS, "metal"), "r_rt_ao_rays");
-	T_CHECK(VidRules_Cvar(VIDITEM_AO_SCALE, "gl1") == NULL);
+	T_CHECK(VidRules_Cvar(VIDITEM_AO_SCALE, "mylib") == NULL);
 	T_CHECK(VidRules_Cvar(VIDITEM_AO_RAYS, "soft") == NULL);
 }
 
@@ -936,8 +916,8 @@ TEST(vidrules_rt_screen_rules)
 	T_CHECK(VidRules_RTControl(n) == NULL);
 
 	T_CHECK(VidRules_RTEntry("metal").enabled);
-	T_CHECK(!VidRules_RTEntry("gl1").enabled);
-	T_EQ_STR(VidRules_RTEntry("gl3").text, "needs the Metal renderer");
+	T_CHECK(!VidRules_RTEntry("mylib").enabled);
+	T_EQ_STR(VidRules_RTEntry("soft").text, "needs the Metal renderer");
 	T_CHECK(!VidRules_RTEntry(NULL).enabled);
 
 	for (int i = -1; i < n; i++)
@@ -1175,18 +1155,18 @@ TEST(vidrules_rt_status_names_the_presentation)
 	T_CHECK(strstr(enh, "Enhanced") != NULL && strstr(enh, "overrides") != NULL);
 	/* where enhanced does not run, it overrides nothing */
 	T_CHECK(strstr(VidRules_RTStatus("metal", 0, 1), "overrides") == NULL);
-	T_CHECK(strstr(VidRules_RTStatus("gl1", 1, 1), "overrides") == NULL);
+	T_CHECK(strstr(VidRules_RTStatus("mylib", 1, 1), "overrides") == NULL);
 	T_CHECK(strstr(VidRules_RTStatus("metal", 1, 2), "overrides") == NULL);
 	T_CHECK(strstr(VidRules_RTStatus("metal", 1, NAN), "overrides") == NULL);
 	/* TASK197: Retro says what it reads off, on any device, and only on Metal */
 	T_CHECK(strstr(VidRules_RTStatus("metal", 0, 2), "Retro") != NULL);
-	T_CHECK(strstr(VidRules_RTStatus("gl1", 1, 2), "Retro") == NULL);
+	T_CHECK(strstr(VidRules_RTStatus("mylib", 1, 2), "Retro") == NULL);
 	/* TASK241: the texts, made from the mode's table, are the ones that were written by hand; enh is still Enhanced's */
 	T_EQ_STR(VidRules_RTStatus("metal", 1, 2), "Retro reads the effects and the scaler as off");
 	T_EQ_STR(VidRules_RTStatus("metal", 1, 3), "Ray traced reads shadows, sun and AO as off, the water on");
 	T_EQ_STR(enh, "Enhanced overrides the switches; your own values shown");
 	T_CHECK(VidRules_RTOverridden(4, "metal", 0, 2) && !VidRules_RTOverridden(4, "metal", 1, 1));
-	T_CHECK(!VidRules_RTOverridden(5, "metal", 1, 2) && !VidRules_RTOverridden(0, "gl1", 1, 2));
+	T_CHECK(!VidRules_RTOverridden(5, "metal", 1, 2) && !VidRules_RTOverridden(0, "mylib", 1, 2));
 	T_CHECK(!VidRules_RTEffective(0, "metal", 1, 2, 1.0f) && VidRules_RTEffective(0, "metal", 1, 1, 0.0f));
 	T_REQUIRE(tune_row("r_metalfx") >= 0 && tune_row("r_rt_flatlight") >= 0 && tune_row("r_rt_temporal") >= 0);
 	/* every row fits the screen (vidrules.c also asserts it at compile time) */
@@ -1218,7 +1198,7 @@ TEST(vidrules_rt_screen_under_rtprimary)
 	{
 		T_CHECK(VidRules_RTOverridden(i, "metal", 1, rtp));
 		T_CHECK(!VidRules_RTOverridden(i, "metal", 0, rtp));
-		T_CHECK(!VidRules_RTOverridden(i, "gl1", 1, rtp));
+		T_CHECK(!VidRules_RTOverridden(i, "mylib", 1, rtp));
 		T_EQ_STR(VidRules_RTRow(i, "metal", 1, rtp, 0.0f).text, "set by the presentation");
 		T_CHECK(!VidRules_RTRow(i, "metal", 1, rtp, 0.0f).enabled);
 	}
@@ -1255,7 +1235,7 @@ TEST(vidrules_rt_screen_under_rtprimary)
 	/* the status bar names the mode where it runs */
 	T_CHECK(strstr(VidRules_RTStatus("metal", 1, rtp), "Ray traced") != NULL);
 	T_CHECK(strstr(VidRules_RTStatus("metal", 0, rtp), "Ray traced") == NULL);
-	T_CHECK(strstr(VidRules_RTStatus("gl1", 1, rtp), "Ray traced") == NULL);
+	T_CHECK(strstr(VidRules_RTStatus("mylib", 1, rtp), "Ray traced") == NULL);
 }
 
 /* TASK183: r_presentation survives a restart, written and read back as config.cfg is */
@@ -1483,7 +1463,7 @@ TEST(vidrules_optimize_priorities_grey_by_capability)
 
 TEST(vidrules_optimize_other_renderers_grey_everything)
 {
-	const char *others[] = { "gl1", "gl3", "soft", "mylib", "", NULL };
+	const char *others[] = { "soft", "mylib", "", NULL };
 
 	for (int r = 0; others[r]; r++)
 	{
@@ -1559,7 +1539,7 @@ TEST(vidrules_optimize_run_cancel_and_result_items)
 
 TEST(vidrules_optimize_no_item_is_hidden)
 {
-	const char *refs_[] = { "metal", "gl1", "gl3", "soft", "mylib", "", NULL };
+	const char *refs_[] = { "metal", "soft", "mylib", "", NULL };
 	const int masks[] = { 0, VIDMFX_OFF, VIDMFX_ALL, VIDMFX_OFF | VIDMFX_SPATIAL };
 	const vidopt_in_t zero = { 0 };
 
@@ -2362,7 +2342,7 @@ TEST(vidrules_gfx_note_names_the_target)
 	}
 	T_CHECK(VidRules_GfxPreset(-1, "metal", 0, VIDMFX_ALL).enabled);
 	T_CHECK(VidRules_GfxPreset(-1, "metal", 1, VIDMFX_ALL).enabled);
-	T_CHECK(!VidRules_GfxPreset(-1, "gl3", 1, VIDMFX_ALL).enabled);
+	T_CHECK(!VidRules_GfxPreset(-1, "soft", 1, VIDMFX_ALL).enabled);
 	T_CHECK(!VidRules_GfxPreset(VIDGFX_BALANCED, "soft", 1, VIDMFX_ALL).enabled);
 }
 

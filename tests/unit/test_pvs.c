@@ -10,7 +10,7 @@
  *
  * The renderers' PVS decompressor (src/client/refresh/files/pvs.c,
  * Mod_DecompressVis, compiled into this file whole because nothing else
- * in the suite links it), used by gl1, gl3 and soft (FIX134).
+ * in the suite links it), used by soft (FIX134).
  *
  * - It reads no byte past the visibility lump: each row is decoded twice,
  *   once from a heap copy of exactly the lump's length, so a read past it

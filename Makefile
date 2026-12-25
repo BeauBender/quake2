@@ -5,14 +5,12 @@
 #  - Client (quake2)                                     #
 #  - Server (q2ded)                                      #
 #  - Quake II Game (baseq2)                              #
-#  - Renderer libraries (gl3, soft)                      #
+#  - Renderer libraries (soft, metal)                    #
 #                                                        #
 # Base dependencies:                                     #
 #  - SDL 3 (vendored in third_party/SDL3 and built      #
 #    statically on OS X; system SDL3 via pkgconf        #
 #    elsewhere)                                         #
-#  - libGL                                               #
-#  - Vulkan headers                                      #
 #                                                        #
 # Optional dependencies:                                 #
 #                                                        #
@@ -708,7 +706,7 @@ endif
 # ----------
 
 # Phony targets
-.PHONY : all client game icon server ref_gl3 ref_soft ref_metal static_modules ios ios_objects macos-app
+.PHONY : all client game icon server ref_soft ref_metal static_modules ios ios_objects macos-app
 
 # ----------
 
@@ -717,7 +715,8 @@ endif
 # targets of its own.
 .DEFAULT_GOAL := all
 
-all: config client server game ref_gl3 ref_soft
+# ref_metal is the default renderer on macOS.
+all: config client server game ref_soft $(if $(filter Darwin,$(YQ2_OSTYPE)),ref_metal)
 
 # ----------
 
@@ -885,47 +884,6 @@ endif
 # ----------
 
 
-# The OpenGL 3.x renderer lib
-
-ifeq ($(YQ2_OSTYPE), Windows)
-
-ref_gl3:
-	@echo "===> Building ref_gl3.dll"
-	$(MAKE) $(BINDIR)/ref_gl3.dll
-
-$(BINDIR)/ref_gl3.dll : GLAD_INCLUDE = -Isrc/client/refresh/gl3/glad/include
-$(BINDIR)/ref_gl3.dll : LDFLAGS += -shared
-
-else ifeq ($(YQ2_OSTYPE), Darwin)
-
-ref_gl3:
-	@echo "===> Building ref_gl3.dylib"
-	$(MAKE) $(BINDIR)/ref_gl3.dylib
-
-$(BINDIR)/ref_gl3.dylib : GLAD_INCLUDE = -Isrc/client/refresh/gl3/glad/include
-$(BINDIR)/ref_gl3.dylib : LDFLAGS += -shared
-
-else # not Windows or Darwin
-
-ref_gl3:
-	@echo "===> Building ref_gl3.so"
-	$(MAKE) $(BINDIR)/ref_gl3.so
-
-$(BINDIR)/ref_gl3.so : GLAD_INCLUDE = -Isrc/client/refresh/gl3/glad/include
-$(BINDIR)/ref_gl3.so : CFLAGS += -fPIC
-$(BINDIR)/ref_gl3.so : LDFLAGS += -shared
-
-endif # OS specific ref_gl3 stuff
-
-$(BUILDDIR)/ref_gl3/%.o: %.c
-	@if [ -z $(QUIET) ]; then\
-		echo "===> CC $<";\
-	fi
-	${Q}mkdir -p $(@D)
-	${Q}$(CC) -c $(CFLAGS) $(SDLCFLAGS) $(INCLUDE) $(GLAD_INCLUDE) -o $@ $<
-
-# ----------
-
 # The soft renderer lib
 
 ifeq ($(YQ2_OSTYPE), Windows)
@@ -964,9 +922,9 @@ $(BUILDDIR)/ref_soft/%.o: %.c
 
 # ----------
 
-# The native Metal renderer lib, macOS only and not part of "all"
+# The native Metal renderer lib, macOS only, where it is part of "all"
 # (docs/plans/ref-metal-native.md, section 10). C and ARC Objective-C;
-# no OpenGL is linked, SDL is the executable's (SDL_DYNAMIC_LOOKUP).
+# SDL is the executable's (SDL_DYNAMIC_LOOKUP).
 
 ifeq ($(YQ2_OSTYPE), Darwin)
 
@@ -1317,44 +1275,6 @@ endif
 
 # ----------
 
-REFGL3_OBJS_ := \
-	src/client/refresh/gl3/gl3_draw.o \
-	src/client/refresh/gl3/gl3_image.o \
-	src/client/refresh/gl3/gl3_light.o \
-	src/client/refresh/gl3/gl3_lightmap.o \
-	src/client/refresh/gl3/gl3_main.o \
-	src/client/refresh/gl3/gl3_mesh.o \
-	src/client/refresh/gl3/gl3_misc.o \
-	src/client/refresh/gl3/gl3_model.o \
-	src/client/refresh/gl3/gl3_sdl.o \
-	src/client/refresh/gl3/gl3_surf.o \
-	src/client/refresh/gl3/gl3_warp.o \
-	src/client/refresh/gl3/gl3_shaders.o \
-	src/client/refresh/files/common.o \
-	src/client/refresh/files/surf.o \
-	src/client/refresh/files/models.o \
-	src/client/refresh/files/pcx.o \
-	src/client/refresh/files/image.o \
-	src/client/refresh/files/imgdecode.o \
-	src/client/refresh/files/imgscale.o \
-	src/client/refresh/files/wal.o \
-	src/client/refresh/files/pvs.o \
-	src/common/shared/shared.o \
-	src/common/md4.o
-
-REFGL3_OBJS_GLADE_ := \
-	src/client/refresh/gl3/glad/src/glad.o
-
-ifeq ($(YQ2_OSTYPE), Windows)
-REFGL3_OBJS_ += \
-	src/backends/windows/shared/hunk.o
-else # not Windows
-REFGL3_OBJS_ += \
-	src/backends/unix/shared/hunk.o
-endif
-
-# ----------
-
 REFSOFT_OBJS_ := \
 	src/client/refresh/soft/sw_aclip.o \
 	src/client/refresh/soft/sw_alias.o \
@@ -1519,8 +1439,6 @@ endif
 
 # Rewrite paths to our object directory.
 CLIENT_OBJS = $(patsubst %,$(BUILDDIR)/client/%,$(CLIENT_OBJS_))
-REFGL3_OBJS = $(patsubst %,$(BUILDDIR)/ref_gl3/%,$(REFGL3_OBJS_))
-REFGL3_OBJS += $(patsubst %,$(BUILDDIR)/ref_gl3/%,$(REFGL3_OBJS_GLADE_))
 REFSOFT_OBJS = $(patsubst %,$(BUILDDIR)/ref_soft/%,$(REFSOFT_OBJS_))
 REFMETAL_OBJS = $(patsubst %,$(BUILDDIR)/ref_metal/%,$(REFMETAL_OBJS_))
 
@@ -1536,7 +1454,6 @@ GAME_OBJS = $(patsubst %,$(BUILDDIR)/baseq2/%,$(GAME_OBJS_))
 # Generate header dependencies.
 CLIENT_DEPS= $(CLIENT_OBJS:.o=.d)
 GAME_DEPS= $(GAME_OBJS:.o=.d)
-REFGL3_DEPS= $(REFGL3_OBJS:.o=.d)
 REFSOFT_DEPS= $(REFSOFT_OBJS:.o=.d)
 REFMETAL_DEPS= $(REFMETAL_OBJS:.o=.d) $(REFMETAL_AIRS:=.d)
 SERVER_DEPS= $(SERVER_OBJS:.o=.d)
@@ -1544,7 +1461,6 @@ SERVER_DEPS= $(SERVER_OBJS:.o=.d)
 # Suck header dependencies in.
 -include $(CLIENT_DEPS)
 -include $(GAME_DEPS)
--include $(REFGL3_DEPS)
 -include $(REFMETAL_DEPS)
 -include $(REFSOFT_DEPS)
 -include $(SERVER_DEPS)
@@ -1745,24 +1661,6 @@ $(BINDIR)/q2ded : $(SERVER_OBJS)
 	@echo "===> LD $@"
 	${Q}mkdir -p $(@D)
 	${Q}$(CC) $(LDFLAGS) $(SERVER_OBJS) $(LDLIBS) -o $@
-endif
-
-# ref_gl3.so
-ifeq ($(YQ2_OSTYPE), Windows)
-$(BINDIR)/ref_gl3.dll : $(REFGL3_OBJS)
-	@echo "===> LD $@"
-	${Q}mkdir -p $(@D)
-	${Q}$(CC) $(LDFLAGS) $(REFGL3_OBJS) $(LDLIBS) $(DLL_SDLLDFLAGS) -o $@
-else ifeq ($(YQ2_OSTYPE), Darwin)
-$(BINDIR)/ref_gl3.dylib : $(REFGL3_OBJS)
-	@echo "===> LD $@"
-	${Q}mkdir -p $(@D)
-	${Q}$(CC) $(LDFLAGS) $(REFGL3_OBJS) $(LDLIBS) $(IMGDECODE_LDLIBS) $(SDL_DYNAMIC_LOOKUP) -o $@
-else
-$(BINDIR)/ref_gl3.so : $(REFGL3_OBJS)
-	@echo "===> LD $@"
-	${Q}mkdir -p $(@D)
-	${Q}$(CC) $(LDFLAGS) $(REFGL3_OBJS) $(LDLIBS) $(SDLLDFLAGS) -o $@
 endif
 
 # ref_soft.so

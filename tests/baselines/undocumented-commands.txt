@@ -54,7 +54,6 @@ echo
 force_centerview
 gamemap
 give
-gl_strings
 god
 gun_model
 gun_next

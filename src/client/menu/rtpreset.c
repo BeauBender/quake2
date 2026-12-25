@@ -307,7 +307,7 @@ RTP_SaveRows(const char *cmd, const char *name, const char *const over[RTP_MAXCV
 			fprintf(f, "set %s \"%s\"\n", cv, over[i]);
 			saved++;
 		}
-		/* unset (gl1 registers few of them), a value a server wrote (FIX168), or not a value a preset may hold: no line */
+		/* unset (soft registers few of them), a value a server wrote (FIX168), or not a value a preset may hold: no line */
 		else if (v[0] && !Cvar_ServerWrote(cv) && RTP_ValueOk(v))
 		{
 			fprintf(f, "set %s \"%s\"\n", cv, v);

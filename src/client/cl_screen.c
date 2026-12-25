@@ -862,12 +862,10 @@ SCR_TileClear(void)
 
 
 	/* This highly complicated pseudo damage tracking is very effective
-	   with the soft render, it gives about 10% speedup. On the GL
-	   renderers the speedup is negligible, but in introduce a bug:
-	   OpenGL requires to redraw the borders after every glClear(),
-	   which the damage tracking doesn't take into account. Fix this
-	   by not using the damage tracking when running somethinge else
-	   than the soft renderer. Just redraw the borders every frame. */
+	   with the soft render, it gives about 10% speedup. A renderer
+	   that clears its frame needs the borders drawn again each time,
+	   which the damage tracking doesn't take into account, so it is
+	   not used with another renderer than the soft one. Just redraw the borders every frame. */
 	if (Q_stricmp(VID_RunningRenderer(), "soft") != 0) {
 		// Top
 		Draw_TileClear(scr_vrect.x, 0, scr_vrect.width, scr_vrect.y, "backtile");
@@ -1764,10 +1762,9 @@ SCR_Framecounter(void)
  * the first rendered frame that shows a newly decoded cinematic frame
  * counts once, so the frames captured do not depend on how fast the
  * host renders.
- * Reading the GL back buffer after the swap is undefined, so this runs
- * before R_EndFrame. gl1 batches 2D quads and flushes them at the end of
- * the frame, so its screenshot command flushes that batch first
- * (R_ScreenShot in gl1_misc.c); gl3 and soft draw 2D immediately.
+ * The frame is read before R_EndFrame shows it. A renderer that batches 2D
+ * quads flushes them in its screenshot command first; soft draws 2D
+ * immediately.
  * The frame lands in the pin store when one was given on the command
  * line (VID_WritePinFrame in vid.c).
  */
@@ -1928,9 +1925,6 @@ SCR_DrawTouch(void)
 void
 SCR_UpdateScreen(void)
 {
-	int numframes;
-	int i;
-	float separation[2] = {0, 0};
 	float scale = SCR_GetMenuScale();
 
 	/* in the background: no renderer call, no screenshot */
@@ -1957,130 +1951,111 @@ SCR_UpdateScreen(void)
 		return; /* not initialized yet */
 	}
 
-	if ( gl1_stereo->value )
+	R_BeginFrame(0);
+
+	if (scr_draw_loading == 2)
 	{
-		numframes = 2;
-		separation[0] = -gl1_stereo_separation->value / 2;
-		separation[1] = +gl1_stereo_separation->value / 2;
+		/* loading plaque over black screen */
+		int w, h;
+
+		R_EndWorldRenderpass();
+		R_SetPalette(NULL);
+
+		scr_draw_loading = false;
+
+		Draw_GetPicSize(&w, &h, "loading");
+		Draw_PicScaled((viddef.width - w * scale) / 2, (viddef.height - h * scale) / 2, "loading", scale);
 	}
-	else
+
+	/* if a cinematic is supposed to be running,
+	   handle menus and console specially */
+	else if (cl.cinematictime > 0)
 	{
-		separation[0] = 0;
-		separation[1] = 0;
-		numframes = 1;
-	}
-
-	for (i = 0; i < numframes; i++)
-	{
-		R_BeginFrame(separation[i]);
-
-		if (scr_draw_loading == 2)
+		if (cls.key_dest == key_menu)
 		{
-			/* loading plaque over black screen */
-			int w, h;
-
-			R_EndWorldRenderpass();
-			if(i == 0){
-				R_SetPalette(NULL);
-			}
-
-			if(i == numframes - 1){
-				scr_draw_loading = false;
-			}
-
-			Draw_GetPicSize(&w, &h, "loading");
-			Draw_PicScaled((viddef.width - w * scale) / 2, (viddef.height - h * scale) / 2, "loading", scale);
-		}
-
-		/* if a cinematic is supposed to be running,
-		   handle menus and console specially */
-		else if (cl.cinematictime > 0)
-		{
-			if (cls.key_dest == key_menu)
-			{
-				if (cl.cinematicpalette_active)
-				{
-					R_SetPalette(NULL);
-					cl.cinematicpalette_active = false;
-				}
-
-				R_EndWorldRenderpass();
-				M_Draw();
-			}
-			else if (cls.key_dest == key_console)
-			{
-				if (cl.cinematicpalette_active)
-				{
-					R_SetPalette(NULL);
-					cl.cinematicpalette_active = false;
-				}
-
-				R_EndWorldRenderpass();
-				SCR_DrawConsole();
-			}
-			else
-			{
-				R_EndWorldRenderpass();
-				SCR_DrawCinematic();
-			}
-		}
-		else
-		{
-			/* make sure the game palette is active */
 			if (cl.cinematicpalette_active)
 			{
 				R_SetPalette(NULL);
 				cl.cinematicpalette_active = false;
 			}
 
-			/* do 3D refresh drawing, and then update the screen */
-			SCR_CalcVrect();
-
-			/* clear any dirty part of the background */
-			SCR_TileClear();
-
-			V_RenderView(separation[i]);
-
-			SCR_DrawStats();
-			SCR_DrawSpeed();
-
-			if (cl.frame.playerstate.stats[STAT_LAYOUTS] & 1)
-			{
-				SCR_DrawLayout();
-			}
-
-			if (cl.frame.playerstate.stats[STAT_LAYOUTS] & 2)
-			{
-				CL_DrawInventory();
-			}
-
-			SCR_DrawNet();
-			SCR_CheckDrawCenterString();
-
-			if (scr_timegraph->value)
-			{
-				SCR_DebugGraph(cls.rframetime * 300, 0);
-			}
-
-			if (scr_debuggraph->value || scr_timegraph->value ||
-				scr_netgraph->value)
-			{
-				SCR_DrawDebugGraph();
-			}
-
-			SCR_DrawPause();
-
-			SCR_DrawOptimize();
-
-			SCR_DrawConsole();
-
+			R_EndWorldRenderpass();
 			M_Draw();
+		}
+		else if (cls.key_dest == key_console)
+		{
+			if (cl.cinematicpalette_active)
+			{
+				R_SetPalette(NULL);
+				cl.cinematicpalette_active = false;
+			}
 
-			SCR_DrawUpscale();
-
-			SCR_DrawLoading();
+			R_EndWorldRenderpass();
+			SCR_DrawConsole();
+		}
+		else
+		{
+			R_EndWorldRenderpass();
+			SCR_DrawCinematic();
 		}
 	}
+	else
+	{
+		/* make sure the game palette is active */
+		if (cl.cinematicpalette_active)
+		{
+			R_SetPalette(NULL);
+			cl.cinematicpalette_active = false;
+		}
+
+		/* do 3D refresh drawing, and then update the screen */
+		SCR_CalcVrect();
+
+		/* clear any dirty part of the background */
+		SCR_TileClear();
+
+		V_RenderView(0);
+
+		SCR_DrawStats();
+		SCR_DrawSpeed();
+
+		if (cl.frame.playerstate.stats[STAT_LAYOUTS] & 1)
+		{
+			SCR_DrawLayout();
+		}
+
+		if (cl.frame.playerstate.stats[STAT_LAYOUTS] & 2)
+		{
+			CL_DrawInventory();
+		}
+
+		SCR_DrawNet();
+		SCR_CheckDrawCenterString();
+
+		if (scr_timegraph->value)
+		{
+			SCR_DebugGraph(cls.rframetime * 300, 0);
+		}
+
+		if (scr_debuggraph->value || scr_timegraph->value ||
+			scr_netgraph->value)
+		{
+			SCR_DrawDebugGraph();
+		}
+
+		SCR_DrawPause();
+
+		SCR_DrawOptimize();
+
+		SCR_DrawConsole();
+
+		M_Draw();
+
+		SCR_DrawUpscale();
+
+		SCR_DrawLoading();
+	}
+
 
 	SCR_DrawTouch();
 

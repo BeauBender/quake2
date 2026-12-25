@@ -62,27 +62,15 @@ static const replacement_t replacements[] = {
 	{"gl_mode", "r_mode"},
 	{"gl_modulate", "r_modulate"},
 	{"gl_overbrightbits", "gl1_overbrightbits"},
-	{"gl_palettedtextures", "r_palettedtextures"},
-	{"gl1_palettedtextures", "r_palettedtextures"},
 	{"gl_particle_min_size", "gl1_particle_min_size"},
 	{"gl_particle_max_size", "gl1_particle_max_size"},
 	{"gl_particle_size", "gl1_particle_size"},
 	{"gl_particle_att_a", "gl1_particle_att_a"},
 	{"gl_particle_att_b", "gl1_particle_att_b"},
 	{"gl_particle_att_c", "gl1_particle_att_c"},
-	{"gl_picmip", "gl1_picmip"},
 	{"gl_pointparameters", "gl1_pointparameters"},
-	{"gl_round_down", "gl1_round_down"},
-	{"gl_saturatelightning", "gl1_saturatelightning"},
 	{"gl_stencilshadows", "gl1_stencilshadows"},
-	{"gl_stereo", "gl1_stereo"},
-	{"gl_stereo_separation", "gl1_stereo_separation"},
-	{"gl_stereo_anaglyph_colors", "gl1_stereo_anaglyph_colors"},
-	{"gl_stereo_convergence", "gl1_stereo_convergence"},
 	{"gl_swapinterval", "r_vsync"},
-	{"gl_texturealphamode", "gl1_texturealphamode"},
-	{"gl_texturesolidmode", "gl1_texturesolidmode"},
-	{"gl_ztrick", "gl1_ztrick"},
 	{"gl_msaa_samples", "r_msaa_samples"},
 	{"gl_nolerp_list", "r_nolerp_list"},
 	{"gl_retexturing", "r_retexturing"},
@@ -599,7 +587,6 @@ static const char *const cvar_playeronly[] = {
 	"nextdemo",
 	"vid_preset_saved",   /* TASK354: the player's values "restore" writes back, archived */
 	"s_sdldriver",        /* FIX408: "disk" writes an unbounded sdlaudio.raw */
-	"gl3_libgl",          /* FIX435: the library ref_gl3 opens */
 	"logfile",            /* FIX435: qconsole.log, with no bound on its size */
 	"log_stats",          /* FIX435: stats.log, the same */
 	"rcon_password",      /* FIX454: a secret of the player's (Cvar_IsSecret) */

@@ -584,7 +584,6 @@ EOF
 	cat > "$fx/$allow" <<'EOF'
 # path|callee|first argument|table|reason
 src/client/cl_main.c|Cvar_Get|cheatvars[n].name|src/client/cl_main.c:cheatvars|the cheat table
-src/client/menu/videomenu.c|Cvar_Get|cv|src/client/menu/vidrules.c:VidRules_Cvar|the video menu
 EOF
 	cp "$here/check-cvar-docs.sh" "$fx/tests/check-cvar-docs.sh"
 	(

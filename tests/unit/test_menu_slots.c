@@ -1069,8 +1069,8 @@ enum { SL_NOTHING, SL_SOUND, SL_RENDERER };
    and Enter in each turn: how long a picture of it had been on the screen
    when the turn before the one that deletes read the keys, for a key that
    acts was pressed after that. The real time goes on in a turn, and
-   cls.realtime is what it was when the turn began (CL_Frame). With two eyes
-   a turn draws two frames (gl1_stereo). */
+   cls.realtime is what it was when the turn began (CL_Frame). A turn may
+   draw two frames (eyes). */
 static int
 sl_turns(int what, int held_turn, int ms, int eyes)
 {

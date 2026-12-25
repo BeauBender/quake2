@@ -86,7 +86,7 @@ static const tm_page_t tm_pages[] = {
 	{"s_downloadoptions_menu", M_Menu_DownloadOptions_f},
 	{"s_addressbook_menu", M_Menu_AddressBook_f},
 	{"s_startserver_menu", M_Menu_StartServer_f, {NULL}, " begin"},
-	{"s_opengl_menu", M_Menu_Video_f, {NULL}, "apply", true},
+	{"s_video_menu", M_Menu_Video_f, {NULL}, "apply", true},
 	{"s_ropts_menu", M_Menu_Video_f, {"renderer options..."}, NULL, true},
 	{"s_rt_menu", M_Menu_Video_f, {"ray tracing..."}, NULL, true},
 	{"s_tune_menu", M_Menu_Video_f, {"ray tracing...", "tuning..."}, NULL, true},
@@ -99,13 +99,13 @@ static const char *const tm_other[] = {
 	"s_dmoptions_menu/",        /* dmflags, not archived: never in config.cfg */
 	"s_keys_menu/", "s_multiplayer_keys_menu/", "s_controller_buttons_menu/",
 	"s_controller_alt_buttons_menu/",   /* bindings: tests/unit/test_keybind.c */
-	"s_opengl_menu/s_gfx_list",         /* gfx_preset_over_a_server_value_is_saved */
-	"s_opengl_menu/s_apply_action",     /* the walk ends with it */
+	"s_video_menu/s_gfx_list",         /* gfx_preset_over_a_server_value_is_saved */
+	"s_video_menu/s_apply_action",     /* the walk ends with it */
 	"s_ask_menu/",                      /* the walk answers it with a "yes" (tm_leave) */
 	"s_loadgame_menu/",                 /* the command load */
 	"s_joy_menu/s_joy_preset_box",      /* writes what sdl3.c says, as the slider in its place does */
 	"s_upscale_menu/",                  /* the command upscale_textures */
-	"s_opengl_menu/s_display_list",     /* iOS only, greyed: writes nothing */
+	"s_video_menu/s_display_list",     /* iOS only, greyed: writes nothing */
 	"s_ropts_menu/s_mfx_interp_list",   /* not built yet, greyed everywhere */
 	"s_rt_menu/s_rt_defaults_action",   /* menu_reset_to_defaults_is_saved */
 	"s_optres_menu/", "s_opt_menu/s_opt_flip", "s_tune_menu/s_tune_ab",   /* the command rt_ab */
@@ -268,8 +268,10 @@ tm_server(const char *name, const char *value)
 {
 	tm_line(false, va("set %s \"%s0\"\n", name, value));
 	tm_line(true, va("set %s \"%s\"\n", name, value));
-	T_EQ_STR(Cvar_VariableString(name), value);
-	T_CHECK(Cvar_ServerWrote(name));
+	if (strcmp(Cvar_VariableString(name), value) || !Cvar_ServerWrote(name))
+	{
+		t_fail(__FILE__, __LINE__, "a server's %s \"%s\" is not there: \"%s\"", name, value, Cvar_VariableString(name));
+	}
 }
 
 /* what config.cfg holds for name if the game writes it now, NULL for no line */
@@ -716,7 +718,7 @@ tm_teardown(void)
 }
 
 static const struct { const char *renderer, *hdr; } tm_runs[] = {
-	{"gl1", "0"}, {"gl3", "0"}, {"soft", "0"}, {"metal", "0"}, {"metal", "1"},   /* HDR and MetalFX off, and on */
+	{"mylib", "0"}, {"soft", "0"}, {"metal", "0"}, {"metal", "1"},   /* HDR and MetalFX off, and on */
 };
 
 /* every item of every page, moved by the player over a server's value: what it changed is saved, and nothing else */
@@ -864,10 +866,10 @@ TEST(menu_opened_and_left_saves_nothing_of_a_servers)
    server wrote it, after "apply" too */
 TEST(menu_an_item_writes_itself_alone)
 {
-	static const tm_page_t video = {"s_opengl_menu", M_Menu_Video_f, {NULL}, "apply"};
+	static const tm_page_t video = {"s_video_menu", M_Menu_Video_f, {NULL}, "apply"};
 
 	tm_setup();
-	tm_reset("gl1", "0");
+	tm_reset("mylib", "0");
 	tm_server("r_anisotropic", "5");
 	tm_server("r_msaa_samples", "5");
 	T_REQUIRE(tm_open(&video) && tm_goto("vertical sync"));
@@ -947,7 +949,7 @@ TEST(menu_text_over_a_servers)
 			continue;   /* a name with a ';' is refused */
 		}
 
-		tm_reset("gl1", "0");
+		tm_reset("mylib", "0");
 		tm_server(cvar, rows[n].server);
 		T_REQUIRE(tm_open(p));
 		M_GetActiveMenu()->cursor = 0;
@@ -981,7 +983,7 @@ TEST(menu_text_over_a_servers)
 	tm_line(false, "unalias t_tm_alias\n");
 
 	/* words of the player's, out of a file that a server had run, stay theirs in a text that is a server's (FIX456) */
-	tm_reset("gl1", "0");
+	tm_reset("mylib", "0");
 	Cvar_SetBack("adr0", "rate 1", TEXT_LINE);
 	T_REQUIRE(tm_open(&tm_pages[6]));
 	M_GetActiveMenu()->cursor = 0;
@@ -1022,7 +1024,7 @@ TEST(menu_over_the_running_games_values)
 		const tm_page_t *p = &tm_pages[rows[n].page];
 		const char *saved;
 
-		tm_reset("gl1", "0");
+		tm_reset("mylib", "0");
 		tm_game(rows[n].cvar, rows[n].game);
 		tm_loading = loading[i % 3];
 		T_REQUIRE(tm_open(p));
@@ -1057,7 +1059,7 @@ TEST(menu_over_the_running_games_values)
 	   game's still, and not another server's own words, which that server could have sent (FIX456) */
 	t_write_file("data/baseq2/players/male/a$b.pcx", "", 0);
 	t_write_file("data/baseq2/players/male/a$b_i.pcx", "", 0);
-	tm_reset("gl1", "0");
+	tm_reset("mylib", "0");
 	tm_loading = TEXT_PLAYER;
 	tm_game("skin", "male/A$B");
 	T_REQUIRE(tm_open(&tm_pages[4]));
@@ -1081,7 +1083,7 @@ TEST(menu_starts_a_level_during_a_servers_line)
 
 	for (size_t i = 0; i < ARRLEN(loading); i++)
 	{
-		tm_reset("gl1", "0");
+		tm_reset("mylib", "0");
 		T_REQUIRE(tm_open(&tm_pages[7]) && tm_goto(" begin"));
 		tm_loading = loading[i];
 		t_console_reset();
@@ -1099,11 +1101,11 @@ TEST(menu_starts_a_level_during_a_servers_line)
    closes */
 TEST(menu_a_pointers_press_is_saved)
 {
-	static const tm_page_t video = {"s_opengl_menu", M_Menu_Video_f, {NULL}, "apply"};
+	static const tm_page_t video = {"s_video_menu", M_Menu_Video_f, {NULL}, "apply"};
 	const char *saved;
 
 	tm_setup();
-	tm_reset("gl1", "0");
+	tm_reset("mylib", "0");
 	tm_server("r_anisotropic", "5");
 	T_REQUIRE(tm_open(&video) && tm_goto("vertical sync"));
 	tm_press();
@@ -1285,7 +1287,7 @@ TEST(menu_a_key_mends_a_servers_number)
 		const tm_page_t *p = &tm_pages[rows[i].page];
 		const char *saved;
 
-		tm_reset(p->by[0] ? "metal" : "gl1", "0");
+		tm_reset(p->by[0] ? "metal" : "mylib", "0");
 		tm_server("gyro_accel_lower_thresh", "1000");
 		tm_server(rows[i].cvar, rows[i].server);
 		T_REQUIRE(tm_open(p) && tm_goto(rows[i].item));
@@ -1326,7 +1328,7 @@ TEST(menu_invert_keeps_the_players_own_speed)
 		const char *cvar = (i % 2) ? "joy_pitchspeed" : "m_pitch", *item = (i % 2) ? "invert pitch" : "invert mouse";
 		const char *saved;
 
-		tm_reset("gl1", "0");
+		tm_reset("mylib", "0");
 		tm_line(false, va("set %s x\nset %s %s\n", cvar, cvar, own[i / 2][0]));
 		T_REQUIRE(tm_open(p) && tm_goto(item));
 		tm_key(K_RIGHTARROW);
@@ -1337,7 +1339,7 @@ TEST(menu_invert_keeps_the_players_own_speed)
 	}
 
 	/* and a slider keeps the sign of the player's own */
-	tm_reset("gl1", "0");
+	tm_reset("mylib", "0");
 	tm_line(false, "set gyro_yawsensitivity x\nset gyro_yawsensitivity -2\n");
 	T_REQUIRE(tm_open(&tm_pages[3]) && tm_goto("yaw sensitivity"));
 	tm_key(K_RIGHTARROW);

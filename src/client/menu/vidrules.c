@@ -36,14 +36,6 @@ VidRules_Renderer(const char *name)
 	{
 		return VIDREF_UNKNOWN;
 	}
-	if (Q_stricmp(name, "gl1") == 0)
-	{
-		return VIDREF_GL1;
-	}
-	if (Q_stricmp(name, "gl3") == 0)
-	{
-		return VIDREF_GL3;
-	}
 	if (Q_stricmp(name, "soft") == 0)
 	{
 		return VIDREF_SOFT;
@@ -132,35 +124,24 @@ HasAnyScaler(int modemask)
 	return (modemask & (VIDMFX_SPATIAL | VIDMFX_TEMPORAL | VIDMFX_DENOISED)) != 0;
 }
 
-/* Metal reads gl1's cvars by gl1's names: gl1's settings apply to it */
-static vidref_t
-SettingsOf(vidref_t r)
-{
-	return (r == VIDREF_METAL) ? VIDREF_GL1 : r;
-}
-
 const char *
 VidRules_Cvar(viditem_t item, const char *renderer)
 {
-	const vidref_t r = SettingsOf(VidRules_Renderer(renderer));
-	const int metal = VidRules_Renderer(renderer) == VIDREF_METAL;
+	const vidref_t r = VidRules_Renderer(renderer);
+	const int metal = (r == VIDREF_METAL);
 
 	switch (item)
 	{
 		case VIDITEM_INTENSITY:
-			return (r == VIDREF_GL1) ? "gl1_intensity" :
-				(r == VIDREF_GL3) ? "gl3_intensity" : NULL;
+			return metal ? "gl1_intensity" : NULL;
 		case VIDITEM_OVERBRIGHT:
-			return (r == VIDREF_GL1) ? "gl1_overbrightbits" :
-				(r == VIDREF_GL3) ? "gl3_overbrightbits" : NULL;
+			return metal ? "gl1_overbrightbits" : NULL;
 		case VIDITEM_MINLIGHT:
-			return (r == VIDREF_GL1) ? "gl1_minlight" : NULL;
-		case VIDITEM_COLORLIGHT:
-			return (r == VIDREF_GL3) ? "gl3_colorlight" : NULL;
+			return metal ? "gl1_minlight" : NULL;
 		case VIDITEM_MSAA:
 			return metal ? NULL : "r_msaa_samples";
 		case VIDITEM_FILTER:
-			return (r == VIDREF_GL1 || r == VIDREF_GL3) ? "gl_texturemode" :
+			return metal ? "gl_texturemode" :
 				(r == VIDREF_SOFT) ? "sw_texture_filtering" : NULL;
 		case VIDITEM_MFX_SCALER:
 			return metal ? "r_metalfx" : NULL;
@@ -192,10 +173,10 @@ VidRules_Cvar(viditem_t item, const char *renderer)
  */
 #define REFBIT(r) (1u << (r))
 static const struct { const char *cvar; unsigned refs; } leave_rows[VIDLEAVE_NUM] = {
-	{ "r_msaa_samples", REFBIT(VIDREF_GL1) | REFBIT(VIDREF_GL3) | REFBIT(VIDREF_UNKNOWN) },
-	{ "vid_gamma", REFBIT(VIDREF_GL1) | REFBIT(VIDREF_METAL) },
-	{ "gl1_intensity", REFBIT(VIDREF_GL1) | REFBIT(VIDREF_METAL) },
-	{ "gl1_minlight", REFBIT(VIDREF_GL1) | REFBIT(VIDREF_METAL) },
+	{ "r_msaa_samples", REFBIT(VIDREF_UNKNOWN) },
+	{ "vid_gamma", REFBIT(VIDREF_METAL) },
+	{ "gl1_intensity", REFBIT(VIDREF_METAL) },
+	{ "gl1_minlight", REFBIT(VIDREF_METAL) },
 	{ "r_presentation", REFBIT(VIDREF_METAL) },
 };
 
@@ -252,32 +233,24 @@ vidrule_t
 VidRules_Item(viditem_t item, const char *renderer, int modemask, int scaler)
 {
 	const vidref_t ref = VidRules_Renderer(renderer);
-	const vidref_t r = SettingsOf(ref);
 	const vidrule_t ok = { 1, VidRules_AppliesText(VidRules_Cvar(item, renderer), renderer) };
 
 	switch (item)
 	{
 		case VIDITEM_INTENSITY:
 		case VIDITEM_OVERBRIGHT:
-			if (r == VIDREF_GL1 || r == VIDREF_GL3)
+			if (ref == VIDREF_METAL)
 			{
 				return ok;
 			}
 			return (vidrule_t){ 0, "not used by this renderer" };
 
 		case VIDITEM_MINLIGHT:
-			if (r == VIDREF_GL1)
+			if (ref == VIDREF_METAL)
 			{
 				return ok;
 			}
-			return (vidrule_t){ 0, "OpenGL 1.4 and Metal only" };
-
-		case VIDITEM_COLORLIGHT:
-			if (r == VIDREF_GL3)
-			{
-				return ok;
-			}
-			return (vidrule_t){ 0, "OpenGL 3.2 only" };
+			return (vidrule_t){ 0, "Metal renderer only" };
 
 		case VIDITEM_MSAA:
 			if (ref == VIDREF_METAL)
@@ -291,7 +264,7 @@ VidRules_Item(viditem_t item, const char *renderer, int modemask, int scaler)
 			return ok;
 
 		case VIDITEM_FILTER:
-			if (r == VIDREF_GL1 || r == VIDREF_GL3 || r == VIDREF_SOFT)
+			if (ref == VIDREF_METAL || ref == VIDREF_SOFT)
 			{
 				return ok;
 			}

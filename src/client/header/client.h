@@ -349,9 +349,6 @@ extern int num_power_sounds;
 extern int abort_cinematic;
 
 /* cvars */
-extern	cvar_t	*gl1_stereo_separation;
-extern	cvar_t	*gl1_stereo_convergence;
-extern	cvar_t	*gl1_stereo;
 extern	cvar_t	*cl_gun;
 extern	cvar_t	*cl_add_blend;
 extern	cvar_t	*cl_add_lights;

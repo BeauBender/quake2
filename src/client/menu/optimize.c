@@ -415,7 +415,7 @@ Opt_SpeedCvar(int i, const char **value)
 		/* and what the client gives the renderer, at the demo's pace */
 		{ "cl_entities", "1" }, { "cl_lights", "1" }, { "cl_particles", "1" }, { "cl_blend", "1" }, { "cl_gun", "2" },
 		{ "cl_testentities", "0" }, { "cl_testlights", "0" }, { "cl_testparticles", "0" }, { "cl_testblend", "0" },
-		{ "horplus", "1" }, { "paused", "0" }, { "timescale", "1" }, { "fixedtime", "0" }, { "gl1_stereo", "0" },
+		{ "horplus", "1" }, { "paused", "0" }, { "timescale", "1" }, { "fixedtime", "0" },
 		{ "crosshair_3d", "0" }, { "crosshair_3d_glow", "0" }, { "netgraph", "0" }, { "timegraph", "0" },
 		{ "debuggraph", "0" } };
 

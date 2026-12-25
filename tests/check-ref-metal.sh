@@ -4530,7 +4530,7 @@ for m in 'glClear(0);' 'x = glGetError ();' 'int y = GL_RGBA;' 'f("GL_NEAREST", 
 	done
 done
 fresh
-ln -s "$PWD/src/client/refresh/gl1/gl1_main.c" "${tmp:?}/mut/hidden.c"
+ln -s "$PWD/tests/metal/rm_host_ref.c" "${tmp:?}/mut/hidden.c"
 mutant "a symbolic link" symlink
 for e in mm cpp inc; do
 	fresh

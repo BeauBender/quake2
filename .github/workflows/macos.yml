@@ -438,7 +438,7 @@ jobs:
         # C and Objective-C sources are compiled, the shaders are not
         # (they are not analysed anyway). CodeQL does not analyse
         # Objective-C, so the .m files are not covered.
-        make -j4 client server game ref_gl1 ref_gl3 ref_soft ref_metal METAL_SHADERS=no
+        make -j4 client server game ref_soft ref_metal METAL_SHADERS=no
     - name: Perform CodeQL Analysis
       uses: github/codeql-action/analyze@b96794f015dfd88f77b49b1c93e0fa7110f94c63 # v4.38.0
       with:

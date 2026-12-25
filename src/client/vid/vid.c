@@ -948,12 +948,9 @@ VID_CheckChanges(void)
 		   vid_renderer value falls back to it */
 		STATIC_RENDERER_NAME
 #else
-		"gl3",
 #ifdef __APPLE__
-		/* the native Metal renderer, ahead of gl1 on macOS only (TASK93) */
 		"metal",
 #endif
-		"gl1",
 		"soft"
 #endif
 	};
@@ -975,6 +972,17 @@ VID_CheckChanges(void)
 	} else {
 		rs = restart_state;
 		restart_state = RESTART_NO;
+	}
+
+	/* The OpenGL renderers are gone (TASK382). A configuration that names
+	   one gets the default, and its library is not looked for: an old one
+	   may still lie beside the program. The new name is saved, so this is
+	   said once. A pin run ends below instead, as with any other name. */
+	if (rs == RESTART_FULL && !CL_PinsRun() &&
+		(!Q_stricmp(vid_renderer->string, "gl1") || !Q_stricmp(vid_renderer->string, "gl3")))
+	{
+		Com_Printf("The renderer %s was removed, using %s.\n", vid_renderer->string, VID_DEFAULT_RENDERER);
+		Cvar_Set("vid_renderer", VID_DEFAULT_RENDERER);
 	}
 
 	if (rs == RESTART_FULL)
@@ -1198,11 +1206,7 @@ VID_Init(void)
 	// Console variables
 	vid_gamma = Cvar_Get("vid_gamma", "1.0", CVAR_ARCHIVE);
 	vid_fullscreen = Cvar_Get("vid_fullscreen", "0", CVAR_ARCHIVE);
-#ifdef STATIC_MODULES
-	vid_renderer = Cvar_Get("vid_renderer", STATIC_RENDERER_NAME, CVAR_ARCHIVE);
-#else
-	vid_renderer = Cvar_Get("vid_renderer", "gl3", CVAR_ARCHIVE);
-#endif
+	vid_renderer = Cvar_Get("vid_renderer", VID_DEFAULT_RENDERER, CVAR_ARCHIVE);
 
 	// Commands
 	Cmd_AddCommand("vid_restart", VID_Restart_f);

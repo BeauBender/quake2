@@ -380,8 +380,8 @@ TEST(cinematic_follows_the_renderer_that_runs)
 {
 	T_EQ_STR(cin_frame("metal", "soft", 8), CIN_OTHER8);
 	T_EQ_STR(cin_frame("metal", "soft", 32), CIN_OTHER32);
-	T_EQ_STR(cin_frame("gl1", "soft", 8), CIN_OTHER8);
-	T_EQ_STR(cin_frame("gl3", "soft", 32), CIN_OTHER32);
+	T_EQ_STR(cin_frame("mylib", "soft", 8), CIN_OTHER8);
+	T_EQ_STR(cin_frame("metal", "soft", 32), CIN_OTHER32);
 	T_EQ_STR(cin_frame("soft", "metal", 8), CIN_SOFT8);
 	T_EQ_STR(cin_frame("soft", "vk", 32), CIN_SOFT32);
 }
