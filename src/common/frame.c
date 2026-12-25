@@ -337,19 +337,11 @@ Qcommon_ConfigNotLoaded(void)
 static qboolean metal_first_due;
 
 static void
-Qcommon_MetalFirstSet(const char *name, const char *value)
-{
-	const cbufline_t line = Cbuf_BeginKey();
-
-	Cvar_Set(name, value);
-	Cbuf_EndKey(line);
-}
-
-static void
 Qcommon_MetalFirst(void)
 {
 	static const char *const others[] = { "gl1", "gl3", "gl4", "vk", "soft" };
 	const qboolean due = metal_first_due;
+	cbufline_t line;
 
 	metal_first_due = false;
 
@@ -358,16 +350,19 @@ Qcommon_MetalFirst(void)
 		return;
 	}
 
+	line = Cbuf_BeginKey();
+
 	for (int i = 0; i < ARRLEN(others); i++)
 	{
 		if (!strcmp(Cvar_VariableString("vid_renderer"), others[i]))
 		{
-			Qcommon_MetalFirstSet("vid_renderer", "metal");
+			Cvar_Set("vid_renderer", "metal");
 			break;
 		}
 	}
 
-	Qcommon_MetalFirstSet("cfg_metal_first", "1");
+	Cvar_Set("cfg_metal_first", "1");
+	Cbuf_EndKey(line);
 }
 #endif
 
@@ -391,8 +386,13 @@ Qcommon_ConfigAsked(const char *text)
 	Cbuf_ForgetConfig();
 	config_sum = sum;
 #ifdef __APPLE__
-	Qcommon_MetalFirstSet("cfg_metal_first", "0");
-	metal_first_due = true;
+	{
+		const cbufline_t line = Cbuf_BeginKey();
+
+		Cvar_Set("cfg_metal_first", "0");
+		Cbuf_EndKey(line);
+		metal_first_due = true;
+	}
 #endif
 
 	return true;
