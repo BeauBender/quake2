@@ -448,6 +448,7 @@ Opt_SpeedEnd(const char *why)
 {
 	const double ms = opt_speed_ms[1] - opt_speed_ms[0];
 	const unsigned long n = opt_speed_n[1] - opt_speed_n[0];
+	const float speed = VidRules_GfxMeasured(n, ms, viddef.width, viddef.height);
 	char text[VIDGFX_SPEED_LEN];
 
 	/* the reason may be va()'s buffer, which the calls below reuse */
@@ -459,12 +460,11 @@ Opt_SpeedEnd(const char *why)
 	Opt_SetState(OPT_STATE_NONE);
 	if (!why)
 	{
-		if (VidRules_GfxSpeedText(VidRules_GfxMeasured(n, ms, viddef.width, viddef.height), Cvar_VariableString("r_gpu"),
-			text, sizeof(text)))
+		if (VidRules_GfxSpeedText(speed, Cvar_VariableString("r_gpu"), text, sizeof(text)))
 		{
 			Cvar_Set(VIDGFX_SPEED_CVAR, text);
 			Com_Printf("optimize speed: %lu frames at %.2f ms of the GPU's time, %dx%d: %.2f times an Apple M6\n", n,
-				ms / n, viddef.width, viddef.height, Cvar_VariableValue(VIDGFX_SPEED_CVAR));
+				ms / n, viddef.width, viddef.height, speed);
 		}
 		else
 		{
