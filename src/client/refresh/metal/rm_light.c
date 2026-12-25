@@ -88,11 +88,28 @@ R_TakeDlights(void)
 			continue;
 		}
 
+		if (!gl3_colorlight->value)
+		{
+			rm_light_grey(l.color, 1);
+		}
+
 		rm_dlights[k++] = l;
 	}
 
 	r_newrefdef.dlights = rm_dlights;
 	r_newrefdef.num_dlights = k;
+}
+
+/* gl3_colorlight changed: each lightmap of the map is built again when its surface is next in view */
+void
+R_LightColorChanged(void)
+{
+	int i;
+
+	for (i = 0; r_worldmodel && (i < r_worldmodel->numsurfaces); i++)
+	{
+		r_worldmodel->surfaces[i].dirty_lightmap = true;
+	}
 }
 
 /* the dynamic lights of the last view left out, into s (metal_stats) */
@@ -208,6 +225,11 @@ R_BuildLightMap(msurface_t *surf, byte *dest, int stride)
 	if (!styled)
 	{
 		return false;
+	}
+
+	if (!gl3_colorlight->value)
+	{
+		rm_light_grey(s_blocklights, smax * tmax);
 	}
 
 	/* add all the dynamic lights (not on a surface without light data: gl1 goes to the store) */
@@ -531,6 +553,11 @@ R_LightPoint(entity_t *currententity, vec3_t p, vec3_t color)
 	else
 	{
 		VectorCopy(pointcolor, color);
+	}
+
+	if (!gl3_colorlight->value)
+	{
+		rm_light_grey(color, 1);
 	}
 
 	/* add dynamic lights */

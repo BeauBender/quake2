@@ -101,6 +101,8 @@ cvar_t *gl_polyblend;
 cvar_t *gl1_waterwarp;
 cvar_t *r_modulate;
 cvar_t *gl1_minlight;
+cvar_t *gl3_colorlight;
+cvar_t *gl_zfix;
 cvar_t *gl1_overbrightbits;
 cvar_t *gl_lightmap;
 cvar_t *gl1_dynamic;
@@ -487,6 +489,8 @@ R_Register(void)
 	gl1_dynamic = ri.Cvar_Get("gl1_dynamic", "1", 0);
 	gl1_flashblend = ri.Cvar_Get("gl1_flashblend", "0", 0);
 	gl1_minlight = ri.Cvar_Get("gl1_minlight", "0", CVAR_ARCHIVE);
+	gl3_colorlight = ri.Cvar_Get("gl3_colorlight", "1", CVAR_ARCHIVE);   /* gl3's, by its name (TASK382) */
+	gl_zfix = ri.Cvar_Get("gl_zfix", "0", 0);
 	r_drawentities = ri.Cvar_Get("r_drawentities", "1", 0);
 	r_lerpmodels = ri.Cvar_Get("r_lerpmodels", "1", 0);
 	r_md5 = ri.Cvar_Get("r_md5", "0", CVAR_ARCHIVE);   /* read at model load (TASK270) */
@@ -920,6 +924,12 @@ RI_BeginFrame(float camera_separation)
 		gl1_overbrightbits->modified = false;
 	}
 
+	if (gl3_colorlight->modified)
+	{
+		gl3_colorlight->modified = false;
+		R_LightColorChanged();
+	}
+
 	/* gl1's RI_BeginFrame: GL_POINT_SMOOTH, or the particle texture without point parameters */
 	if (gl1_particle_square->modified)
 	{
@@ -1123,14 +1133,16 @@ R_DrawEntity(const entity_t *currententity, int *depth_write)
 
 			break;
 		case mod_brush:
-			/* gl1's translucent brush entity depends on its texture units' history; none in stock content (section 22) */
-			if (currententity->flags & RF_TRANSLUCENT)
+			if (!R_DrawBrushModel(currententity, currentmodel, &r_view, *depth_write))
 			{
-				skip_btrans++;
-			}
-			else if (!R_DrawBrushModel(currententity, currentmodel, &r_view))
-			{
-				skip_ent++;
+				if (currententity->flags & RF_TRANSLUCENT)
+				{
+					skip_btrans++;
+				}
+				else
+				{
+					skip_ent++;
+				}
 			}
 
 			break;

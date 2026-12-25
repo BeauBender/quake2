@@ -330,13 +330,30 @@ Qcommon_ConfigNotLoaded(void)
  * is 0 while such a file runs, since only a newer one sets it: at its end the
  * renderer is Metal, once. What the player chooses after that, in autoexec.cfg
  * or on the command line stays, and so does a library of their own.
+ * A server that changes the game directory has the files run inside its line,
+ * which wrote none of this: the writes are the engine's, and are saved. Only
+ * the end of a file asks, not the cvar alone, which a server's line may set.
  */
+static qboolean metal_first_due;
+
+static void
+Qcommon_MetalFirstSet(const char *name, const char *value)
+{
+	const cbufline_t line = Cbuf_BeginKey();
+
+	Cvar_Set(name, value);
+	Cbuf_EndKey(line);
+}
+
 static void
 Qcommon_MetalFirst(void)
 {
 	static const char *const others[] = { "gl1", "gl3", "gl4", "vk", "soft" };
+	const qboolean due = metal_first_due;
 
-	if (Cvar_VariableValue("cfg_metal_first"))
+	metal_first_due = false;
+
+	if (!due || Cvar_VariableValue("cfg_metal_first"))
 	{
 		return;
 	}
@@ -345,12 +362,12 @@ Qcommon_MetalFirst(void)
 	{
 		if (!strcmp(Cvar_VariableString("vid_renderer"), others[i]))
 		{
-			Cvar_Set("vid_renderer", "metal");
+			Qcommon_MetalFirstSet("vid_renderer", "metal");
 			break;
 		}
 	}
 
-	Cvar_Set("cfg_metal_first", "1");
+	Qcommon_MetalFirstSet("cfg_metal_first", "1");
 }
 #endif
 
@@ -374,7 +391,8 @@ Qcommon_ConfigAsked(const char *text)
 	Cbuf_ForgetConfig();
 	config_sum = sum;
 #ifdef __APPLE__
-	Cvar_Set("cfg_metal_first", "0");
+	Qcommon_MetalFirstSet("cfg_metal_first", "0");
+	metal_first_due = true;
 #endif
 
 	return true;

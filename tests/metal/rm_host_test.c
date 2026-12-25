@@ -4386,6 +4386,9 @@ test_trans(void)
 
 	CHECK(rm_inverse_intensity(1, 2) == 0.5f && rm_inverse_intensity(1, 1) == 1 && rm_inverse_intensity(1.5f, 2) == 0.75f);
 	ii = rm_inverse_intensity(1, 2);
+	/* a translucent brush entity: the world's colour at gl1's alpha (TASK382) */
+	rm_trans_bmodel_color(0.5f, rgba);
+	CHECK(rgba[0] == 0.5f && rgba[1] == 0.5f && rgba[2] == 0.5f && rgba[3] == 0.25f);
 	rm_trans_color(ii, 0.33f, rgba);
 	CHECK(rgba[0] == 0.5f && rgba[1] == 0.5f && rgba[2] == 0.5f && rgba[3] == 0.33f);
 	rm_trans_color(ii, 0.66f, rgba);
@@ -6799,6 +6802,17 @@ test_lm_dlight(void)
 		CHECK(out[0][4] == 92 && out[0][5] == 46 && out[0][6] == 23 && out[0][7] == 92 && out[1][4] == 92);
 		/* no light data: 255 everywhere and 1 (gl1 adds no dynamic light then) */
 		CHECK(rm_lm_styles(NULL, 3, 2, 1, one, 1.0f, bl) == 1 && bl[0] == 255 && bl[17] == 255);
+
+		/* gl3_colorlight 0: each colour its own average, and nothing behind the last (TASK382) */
+		{
+			float grey[9] = { 90, 30, 0, 12, 12, 12, 7, 8, 9 };
+
+			rm_light_grey(grey, 2);
+			CHECK(grey[0] == 40 && grey[1] == 40 && grey[2] == 40 && grey[3] == 12 && grey[5] == 12);
+			CHECK(grey[6] == 7 && grey[7] == 8 && grey[8] == 9);
+			rm_light_grey(grey, 0);
+			CHECK(grey[0] == 40 && grey[6] == 7);
+		}
 	}
 
 	/* 120 above: frad 80, the luxels nearer than 16 only: (1, 0) and (1, 1) at 8, 72 each */

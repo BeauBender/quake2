@@ -691,6 +691,33 @@ R_GetBrushesLighting(void)
 }
 
 /*
+ * A surface of a translucent brush entity (TASK382): blended and without
+ * its lightmap, as gl1 draws it with one texture unit; with two, gl1's
+ * picture depends on what the units drew before.
+ */
+static int
+R_DrawTranslucentFace(const rm_world_t *w, const image_t *image, const msurface_t *s, int depth_write)
+{
+	rmb_dyn_t d;
+
+	memset(&d, 0, sizeof(d));
+	d.kind = RM_DYN_TEXC_BLEND;
+	d.tex = image->texnum;
+	d.smp = image->sampler;
+	d.nowrite = !depth_write;
+	rm_trans_bmodel_color(rm_inverse_intensity_value, d.color);
+	RM_DynState(&d);
+	RM_DynSurface();
+
+	if (s->flags & SURF_DRAWTURB)
+	{
+		return RM_EmitWaterPolys(w, s);
+	}
+
+	return RM_DynPoly(w, s, (s->texinfo->flags & SURF_FLOWING) ? rm_flow_scroll(r_newrefdef.time) : 0.0f);
+}
+
+/*
  * from gl1_surf.c, R_DrawInlineBModel on gl1's multitexture path: the
  * surfaces facing the viewer, in model order; the translucent ones join
  * the alpha chain (drawn by R_DrawAlphaSurfaces with the world's matrix,
@@ -700,7 +727,7 @@ R_GetBrushesLighting(void)
  */
 static int
 R_DrawInlineBModel(const entity_t *currententity, const model_t *currentmodel, const rm_view_t *view,
-		const float *emodelorg)
+		const float *emodelorg, int depth_write)
 {
 	rm_world_t *w = r_worldmodel->world;
 	msurface_t *psurf = &r_worldmodel->surfaces[currentmodel->firstmodelsurface];
@@ -732,6 +759,16 @@ R_DrawInlineBModel(const entity_t *currententity, const model_t *currentmodel, c
 
 		if (!image)
 		{
+			continue;
+		}
+
+		if (currententity->flags & RF_TRANSLUCENT)
+		{
+			if (!R_DrawTranslucentFace(w, image, psurf, depth_write))
+			{
+				skip_trans++;
+			}
+
 			continue;
 		}
 
@@ -813,11 +850,11 @@ R_DrawInlineBModel(const entity_t *currententity, const model_t *currentmodel, c
 /*
  * from gl1_surf.c, R_DrawBrushModel: culled by its box, its modelorg
  * turned into the entity's axes, drawn with R_RotateForEntity (pitch and
- * roll turned, as gl1 calls it) on the world's matrix. gl_zfix's polygon
- * offset is not honoured (doc/040_cvarlist.md).
+ * roll turned, as gl1 calls it) on the world's matrix, behind what it
+ * lies on with gl_zfix. A translucent one writes depth where depth_write.
  */
 int
-R_DrawBrushModel(const entity_t *currententity, const model_t *currentmodel, const rm_view_t *view)
+R_DrawBrushModel(const entity_t *currententity, const model_t *currentmodel, const rm_view_t *view, int depth_write)
 {
 	vec3_t mins, maxs, emodelorg, forward, right, up;
 	float a[3];
@@ -856,7 +893,9 @@ R_DrawBrushModel(const entity_t *currententity, const model_t *currentmodel, con
 
 	/* on a MOTION or GBUFFER view, its motion from the matched entity (TASK54) */
 	RM_GB_EntityMotion(currententity, ev.world, 1, NULL);
-	rotated = R_DrawInlineBModel(currententity, currentmodel, &ev, emodelorg);
+	rmb_depth_offset(gl_zfix->value != 0);
+	rotated = R_DrawInlineBModel(currententity, currentmodel, &ev, emodelorg, depth_write);
+	rmb_depth_offset(0);
 	RM_GB_WorldMotion(MTL_GB_MAT_WORLD);
 	return rotated;
 }

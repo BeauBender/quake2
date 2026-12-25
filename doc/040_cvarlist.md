@@ -59,6 +59,13 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   In the menu it applies with the game that "begin" starts; "easy" to
   "hard+" set it to `0` for their new game.
 
+* **cfg_metal_first**: Says that this *config.cfg* was written since the
+  Metal renderer became the default on macOS. A file without it is an
+  older one, which names its renderer whether or not the player chose it:
+  when it names `gl1`, `gl3`, `gl4`, `vk` or `soft`, `vid_renderer` becomes
+  `metal`, once. *autoexec.cfg* and the command line come after that and
+  still choose. Archived, and not for changing by hand.
+
 * **crosshair**: The crosshair shape drawn at the center of the screen.
   `0` (the default) draws none, `1` to `3` pick `ch1` to `ch3`, and a
   higher value is clamped to `3`. Archived.
@@ -893,15 +900,16 @@ In the menu each setting of this section that the menu has applies at once.
   `preset=<number>` alone, which is still read.
 
 * **vid_renderer**: Selects the renderer library. Possible options are
-  `gl3` (the default) for the OpenGL 3.2 renderer, `gl1` for the
-  original OpenGL 1.4 renderer and `soft` for the software renderer;
-  on macOS also `metal` for the native Metal renderer, when it is built
-  (`make ref_metal`). When the selected renderer fails to load the next
-  one is tried, in the order `gl3`, `gl1`, `soft`; on macOS `gl3`,
-  `metal`, `gl1`, `soft`; and after `soft` the one that ran before, if
-  one did, once. A configuration from upstream Yamagi Quake II
-  may name `gl4` (OpenGL 4.6) or `vk` (Vulkan), which this fork does not
-  build: no library is found and the order above is tried from `gl3`;
+  `metal` for the native Metal renderer (macOS only, the default there),
+  `gl3` for the OpenGL 3.2 renderer (the default elsewhere), `gl1` for the
+  original OpenGL 1.4 renderer and `soft` for the software renderer.
+  When the selected renderer fails to load the others
+  are tried, each once, in the order `metal` (macOS only), `gl3`, `gl1`,
+  `soft`, and after `soft` the one that ran before, if one did. When none starts the game ends with a message that says
+  why, for each. A configuration from before Metal was the default starts
+  in Metal, once (`cfg_metal_first`). `gl4` (OpenGL 4.6) and `vk` (Vulkan)
+  of upstream Yamagi Quake II are not built by this fork: no library is
+  found and the order above is tried from its first;
   the video menu shows a name it does not know as `[Custom]`. The library
   is always one in the directory of the game's binary: a value with a
   path in it (`/`, `\`, `:` or `..`) names no renderer, whoever writes
@@ -1062,7 +1070,10 @@ In the menu each setting of this section that the menu has applies at once.
 
 * **gl3_colorlight**: When set to `0`, the lights and lightmaps are
   colorless (greyscale-only), like in the original soft renderer.
-  Default is `1`.
+  Default is `1`. The Metal renderer takes it too, for the lightmaps, the
+  dynamic lights and the light on the models; the light that ray tracing
+  finds by itself (`r_rt_direct`) keeps its color, and with `gl1_dynamic 0`
+  a change waits for the next map.
   In the menu it applies at once.
 
 * **gl3_usefbo**: When set to `1` (the default), an OpenGL Framebuffer
@@ -1096,7 +1107,7 @@ In the menu each setting of this section that the menu has applies at once.
 ## Graphics (Metal only)
 
 The native Metal renderer, `vid_renderer metal`, is built on macOS
-only, with `make ref_metal`, and is listed in the video menu there
+only, by `make` or `make ref_metal`, and is listed in the video menu there
 when it is built (with the OpenGL 1.4 renderer's settings, which it
 takes). Its frames are judged against the OpenGL 1.4 renderer (see
 `doc/100_renderpins.md`). It draws the 2D elements, cinematics,
@@ -1109,10 +1120,11 @@ blobs and the particles (`gl1_particle_*`, `gl1_pointparameters`). It takes the 
 `r_lerpmodels`, `hand`, `r_gunfov`, `r_shadows`, `gl1_stencilshadow`
 and `gl1_flashblend` as that renderer does, and `gl1_dynamic` (`0`
 leaves every lightmap as it was built: no animated lightstyle and no
-dynamic light, as in that renderer). `gl_zfix`, `gl1_ztrick` (the OpenGL 1.4 renderer's alternating depth
+dynamic light, as in that renderer), `gl_zfix`, and the OpenGL 3.2 renderer's
+`gl3_colorlight`. `gl1_ztrick` (the OpenGL 1.4 renderer's alternating depth
 range) and `gl_showbbox` (its outline of each model's bounding box) are
 not taken. A brush entity drawn translucent (which no map of the game
-has) is not drawn.
+has) is blended at a quarter, without its lightmap.
 
 * **metal_stats**: When set to `1`, the Metal renderer prints one line
   per screenshot (so per frame the pin harness captures) and one at
@@ -1131,7 +1143,7 @@ has) is not drawn.
   sprites, beams, null models and models whose draw it refused (a
   position or angle that is not a finite number, no room in the frame
   ring, a missing texture), the particles of the last 3D view it did not
-  draw, and translucent brush models. At shutdown, when a model was drawn
+  draw, and translucent brush models whose draw it refused. At shutdown, when a model was drawn
   from its MD5 (`r_md5`), another line counts the animation frames that
   were skinned, used again, dropped and refused, the most skinning of one
   view and the most memory held, each beside its limit, and the models the

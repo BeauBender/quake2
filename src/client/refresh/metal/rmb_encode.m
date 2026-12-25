@@ -1659,6 +1659,14 @@ rmb_draw_3d_unmark(void)
 	}
 }
 
+static int rmb_offset;   /* gl_zfix, for the draws of a brush entity */
+
+void
+rmb_depth_offset(int on)
+{
+	rmb_offset = on;
+}
+
 /*
  * The state of a 3D draw: the shim's mgl_layer_draw sets the depth state,
  * GL's counter-clockwise front faces and the cull mode, and the viewport
@@ -1698,6 +1706,7 @@ rmb_draw_3d_state(int pipe, int ds, const float *mvp, const float *rgba, const r
 		rmb_ref_marked = 1;
 	}
 
+	[frame_enc setDepthBias:rmb_offset ? 1.0f : 0.0f slopeScale:rmb_offset ? 0.05f : 0.0f clamp:0.0f];
 	[frame_enc setFrontFacingWinding:MTLWindingCounterClockwise];
 	[frame_enc setCullMode:(cull == RMB_CULL_BACK) ? MTLCullModeBack : (cull ? MTLCullModeFront : MTLCullModeNone)];
 	[frame_enc setViewport:(MTLViewport){ vp->x, vp->y, vp->w, vp->h, vp->znear, vp->zfar }];
@@ -1873,7 +1882,7 @@ rmb_draw_world_dyn(const rm_wvert_t *v, unsigned nv, const unsigned *idx, unsign
 
 		if (!t || !ss || (lm && (!lmt || !ls || (lmt.textureType != MTLTextureType2DArray) || (d->lm.slice < 0) ||
 			((NSUInteger)d->lm.slice >= lmt.arrayLength))) ||
-			!rmb_draw_3d_state(pipes[d->kind], RMB_DS_LEQUAL_WRITE, mvp, (d->kind == RM_DYN_TEXC) ||
+			!rmb_draw_3d_state(pipes[d->kind], d->nowrite ? RMB_DS_LEQUAL : RMB_DS_LEQUAL_WRITE, mvp, (d->kind == RM_DYN_TEXC) ||
 				(d->kind == RM_DYN_TEXC_BLEND) ? d->color : white, vp, cull) ||
 			!rmb_gbuf_bind_world(frame_enc, 1, nv))
 		{

@@ -2315,6 +2315,14 @@ static const struct { const char *had, *mark, *autoexec, *want; } metal_cases[] 
 };
 
 static void
+metal_server(const char *line)
+{
+	Cbuf_NewFrame();
+	Cbuf_AddServerText(va("%s\n", line));
+	Cbuf_Execute();
+}
+
+static void
 metal_child(void *arg)
 {
 	ck_setup("metal");
@@ -2339,6 +2347,23 @@ metal_child(void *arg)
 		ck_player("game t_ck_b");
 		T_EQ_STR(Cvar_VariableString("vid_renderer"), "soft");
 		ck_player("game t_ck_a");
+	}
+
+	/* the same when a server names the directory: the load ends inside its line, and the change is still saved */
+	{
+		const char *text = va("%sset vid_renderer \"gl1\"\n", GENERATED);
+
+		t_write_file("ck/metal/.local/share/YamagiQ2/t_ck_b/config.cfg", text, strlen(text));
+		metal_server("game t_ck_b");
+		T_EQ_STR(Cvar_VariableString("vid_renderer"), "metal");
+		T_CHECK(!Cvar_ServerWrote("vid_renderer"));
+		T_CHECK(!Cvar_ServerWrote("cfg_metal_first"));
+
+		/* and a server's line does not bring a chosen renderer to Metal */
+		ck_player("set vid_renderer soft");
+		metal_server("set cfg_metal_first 0");
+		ck_write();
+		T_EQ_STR(Cvar_VariableString("vid_renderer"), "soft");
 	}
 }
 

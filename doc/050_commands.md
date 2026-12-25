@@ -590,10 +590,10 @@ before.
   sounds, shuts the loaded renderer down and loads the one `vid_renderer`
   names, so a change to `vid_renderer` takes effect here; in a game, the
   map's models and images are then registered with it again. If that renderer cannot be
-  loaded, the next one in the order `gl3`, `metal` (macOS only), `gl1`,
+  loaded, the first of the others in the order `metal` (macOS only), `gl3`, `gl1`,
   `soft` is tried and written to `vid_renderer`, and after `soft` the one
-  that ran before the command, once; when none loads, the
-  game stops with "No usable renderer found!". Every cvar a renderer
+  that ran before the command, each once; when none loads, the
+  game stops with "No usable renderer found!" and the reason of each. Every cvar a renderer
   reads only at its start takes a change at this command, among them
   `vid_gamma` under the OpenGL 1.4 and Metal renderers and
   `r_presentation`; `doc/040_cvarlist.md` says which other cvars need

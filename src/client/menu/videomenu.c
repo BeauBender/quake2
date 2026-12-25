@@ -3787,7 +3787,7 @@ VideoMenu_Init(void)
 		s_minlight_slider.slidestep = 4;
 		s_minlight_slider.printformat = "%.0f";
 
-		/* color light: gl3 */
+		/* color light: gl3 and metal */
 		s_colorlight_list.generic.type = MTYPE_SPINCONTROL;
 		s_colorlight_list.generic.callback = ListChanged;
 		s_colorlight_list.generic.localdata[0] = VIDITEM_COLORLIGHT;

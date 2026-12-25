@@ -104,6 +104,8 @@ extern cvar_t *gl1_waterwarp;
 /* the lightmaps (N5), by gl1's names */
 extern cvar_t *r_modulate;
 extern cvar_t *gl1_minlight;
+extern cvar_t *gl3_colorlight;
+extern cvar_t *gl_zfix;
 extern cvar_t *gl1_overbrightbits;
 extern cvar_t *gl_lightmap;     /* r_lightmap */
 extern cvar_t *gl1_dynamic;
@@ -268,6 +270,7 @@ byte *LM_SliceBuffer(int slice);
 void RM_Why(const char *step, const char *why);
 
 /* rm_light.c (gl1_light.c) */
+void R_LightColorChanged(void);
 void R_InitLight(void);
 void R_SetCacheState(msurface_t *surf);
 qboolean R_BuildLightMap(msurface_t *surf, byte *dest, int stride);
@@ -302,7 +305,8 @@ int R_DrawAliasModel(const entity_t *currententity, const model_t *currentmodel,
 #define RM_ALIAS_MODEL 1
 #define RM_ALIAS_SHADOW 2
 void R_AliasPassMode(int mode);
-int R_DrawBrushModel(const entity_t *currententity, const model_t *currentmodel, const rm_view_t *view);
+int R_DrawBrushModel(const entity_t *currententity, const model_t *currentmodel, const rm_view_t *view,
+		int depth_write);
 
 /*
  * rm_light.c, gl1_flashblend's blobs (gl1_light.c), and rm_effects.c

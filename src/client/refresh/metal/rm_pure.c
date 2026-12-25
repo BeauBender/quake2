@@ -2073,6 +2073,24 @@ rm_lm_styles(const unsigned char *samples, int smax, int tmax, int nummaps, cons
 	return 2;
 }
 
+void
+rm_light_grey(float *rgb, int n)
+{
+	int i;
+
+	for (i = 0; i < n; i++, rgb += 3)
+	{
+		rgb[0] = rgb[1] = rgb[2] = (rgb[0] + rgb[1] + rgb[2]) / 3.0f;
+	}
+}
+
+/* the colour of a translucent brush entity's surface: the world's translucent surfaces', at gl1's alpha (TASK382) */
+void
+rm_trans_bmodel_color(float inverse_intensity, float *rgba)
+{
+	rm_trans_color(inverse_intensity, 0.25f, rgba);
+}
+
 /* from gl1_light.c, R_BuildLightMap: the store, after the dynamic lights */
 int
 rm_lm_store(int smax, int tmax, const unsigned char *minlight, const unsigned char *gamma,

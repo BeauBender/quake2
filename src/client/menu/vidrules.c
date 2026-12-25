@@ -156,7 +156,7 @@ VidRules_Cvar(viditem_t item, const char *renderer)
 		case VIDITEM_MINLIGHT:
 			return (r == VIDREF_GL1) ? "gl1_minlight" : NULL;
 		case VIDITEM_COLORLIGHT:
-			return (r == VIDREF_GL3) ? "gl3_colorlight" : NULL;
+			return (r == VIDREF_GL3 || metal) ? "gl3_colorlight" : NULL;
 		case VIDITEM_MSAA:
 			return metal ? NULL : "r_msaa_samples";
 		case VIDITEM_FILTER:
@@ -273,11 +273,11 @@ VidRules_Item(viditem_t item, const char *renderer, int modemask, int scaler)
 			return (vidrule_t){ 0, "OpenGL 1.4 and Metal only" };
 
 		case VIDITEM_COLORLIGHT:
-			if (r == VIDREF_GL3)
+			if (r == VIDREF_GL3 || ref == VIDREF_METAL)
 			{
 				return ok;
 			}
-			return (vidrule_t){ 0, "OpenGL 3.2 only" };
+			return (vidrule_t){ 0, "OpenGL 3.2 and Metal only" };
 
 		case VIDITEM_MSAA:
 			if (ref == VIDREF_METAL)

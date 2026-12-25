@@ -855,6 +855,8 @@ int rm_lm_build(const unsigned char *samples, int smax, int tmax, int nummaps, c
  */
 int rm_lm_styles(const unsigned char *samples, int smax, int tmax, int nummaps, const float (*rgb)[3],
 		float modulate, float *blocklights);
+/* n colours without their colour, as gl3_colorlight 0 shows light: the average of the three (TASK382) */
+void rm_light_grey(float *rgb, int n);
 int rm_lm_store(int smax, int tmax, const unsigned char *minlight, const unsigned char *gamma,
 		unsigned char *dest, long stride, const float *blocklights);
 
@@ -1055,6 +1057,7 @@ float rm_trans_alpha(int texflags);
 
 /* gl1's glColor4f(inverse_intensity x3, alpha) of the alpha chain (GL_MODULATE) */
 void rm_trans_color(float inverse_intensity, float alpha, float *rgba);
+void rm_trans_bmodel_color(float inverse_intensity, float *rgba);
 
 /* gl1_state.inverse_intensity: gl1's R_InitImages divides the gamma by the intensity */
 float rm_inverse_intensity(float gamma, float intensity);
@@ -2287,8 +2290,12 @@ typedef struct
 	int kind;               /* rm_dyn_t */
 	int tex, smp;           /* the diffuse texture and its sampler */
 	float color[4];         /* RM_DYN_TEXC, RM_DYN_TEXC_BLEND */
+	int nowrite;            /* tests the depth and does not write it (a translucent brush entity) */
 	rmb_lm_draw_t lm;       /* RM_DYN_LM: lmtex, slice, env and scale are used; the diffuse is tex and smp above */
 } rmb_dyn_t;
+
+/* gl_zfix, GL's polygon offset 0.05, 1: 1 for the 3D draws from here on, 0 for none */
+void rmb_depth_offset(int on);
 
 /*
  * Draws nv vertices and ni indices (into them) made this frame, as

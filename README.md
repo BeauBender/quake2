@@ -56,8 +56,8 @@ it on and where it is documented; cvars are described in
   only renderer. It draws the world, models, water, sky, sprites, beams and
   particles, and its frames are checked against the OpenGL 1.4 renderer
   (record and replay of renderer frames,
-  [doc/100_renderpins.md](doc/100_renderpins.md)). On macOS: `make
-  ref_metal`, then `vid_renderer metal` or the video menu. See "Graphics
+  [doc/100_renderpins.md](doc/100_renderpins.md)). It is the
+  default on macOS. See "Graphics
   (Metal only)" in [doc/040_cvarlist.md](doc/040_cvarlist.md) and the plan
   in [docs/plans/ref-metal-native.md](docs/plans/ref-metal-native.md).
   `ref_gl1` can also run over an in-tree OpenGL subset on Metal
@@ -258,7 +258,7 @@ iPhone and iPad" in [doc/020_installation.md](doc/020_installation.md)).
 ### Other Apple builds
 
 ```sh
-make ref_metal                       # the Metal renderer; then run with +set vid_renderer metal
+make ref_metal                       # the Metal renderer alone
 make ios                             # iOS simulator app, static, ref_metal
 make ios IOS_SDK=iphoneos            # iPhone and iPad device
 make ios IOS_SDK=appletvsimulator    # Apple TV simulator

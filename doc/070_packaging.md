@@ -23,7 +23,7 @@ So the binary directory should look somehow like this:
   * ref_gl1.dylib
   * ref_gl3.dylib
   * ref_soft.dylib
-  * ref_metal.dylib (and *ref_metal.metallib*, from `make ref_metal`)
+  * ref_metal.dylib (and *ref_metal.metallib*, macOS only)
   * baseq2/
     * game.dylib
   * xatrix/
