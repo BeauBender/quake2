@@ -636,9 +636,18 @@ health", "allow armor" and the ammunition of "infinite ammo" decide what lies in
 starts (`SpawnItem`); "fixed FOV" reaches a player when they next spawn or change a userinfo setting
 (`PutClientInServer`, `ClientUserinfoChanged`). The manual says so.
 
+What a change in the console does is not always what the menu does, and the manual says it for two. `skill` is latched, so
+it waits for the next new game (`Cvar_GetLatchedVars` in `SV_InitGame`). `ogg_enable 0` stops the music at once
+(`OGG_Stream`), but `1` needs `snd_restart`, which starts no track (`OGG_RecoverState` has none saved): the music begins
+with the next `OGG_PlayTrack`, as a level starts. The menu's item starts the level's track itself. The `allow_download`
+settings are read by the client's own requests for a level's files and by a server that gives files out, not by the
+`download` command; the manual says that they are no protection.
+
 `tests/check-menu-audit.sh` holds it: a cvar that a row names and that has no entry, or an entry that does not say when,
-fails, and so does a cvar that `menu.c` or `videomenu.c` writes by its name and that no row names. Its self-tests take the
-entry of `fov` away, take the statement of `crosshair` away and write a cvar that no row names; each is refused. Whether a
+fails, and so does a cvar that `menu.c` or `videomenu.c` writes by its name and that no row names, and a name in a row that
+is neither a cvar nor a command. Its self-tests take the entry of `fov` away, take the statements of `crosshair` and of
+`r_vsync` (behind the Audio section, whose head must not speak for it) away, write a cvar that no row names and misspell
+`r_rt_ao_range` in the table; each is refused. Whether a
 statement is true it cannot see: for the video pages `vidapply_the_documents_say_the_rule` compares it with the code.
 
 Nothing was run in the app for this slice: it is read from the code.

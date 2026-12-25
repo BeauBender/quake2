@@ -56,7 +56,8 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   
 * **coop**: Set to `1` to start a cooperative game on the next map
   load. Latched, and advertised in the server info.
-  In the menu it applies with the game that "begin" starts.
+  In the menu it applies with the game that "begin" starts; "easy" to
+  "hard+" set it to `0` for their new game.
 
 * **crosshair**: The crosshair shape drawn at the center of the screen.
   `0` (the default) draws none, `1` to `3` pick `ch1` to `ch3`, and a
@@ -70,7 +71,8 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
 
 * **deathmatch**: Set to `1` to start a deathmatch game on the next map
   load. Latched, and advertised in the server info.
-  In the menu it applies with the game that "begin" starts.
+  In the menu it applies with the game that "begin" starts; "easy" to
+  "hard+" set it to `0` for their new game.
 
 * **dmflags**: The rules of a deathmatch, the sum of the numbers of those
   that are on; the "deathmatch flags" page sets them one by one. Default
@@ -162,8 +164,8 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   In the menu it applies when the page is left.
 
 * **skill**: How hard a single-player game is: `0` easy, `1` medium (the
-  default), `2` hard, `3` hard+. Read all through a game, but which monsters
-  and items a level holds is settled as it starts.
+  default), `2` hard, `3` hard+. Latched: changed in the console during a
+  game, it applies with the next new game, not with the next level.
   In the menu it applies with the new game that the choice starts.
 
 * **paused**: Set to `1` to pause the game in a single-player game,
@@ -171,14 +173,22 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
 
 * **rate**: The network bandwidth in bytes per second that the client
   asks the server to use. Default `8000`. Archived and sent to servers.
+  This engine's server takes a value below `100` as `100` and one above
+  `15000` as `15000`.
   In the menu it applies at once.
 
 * **allow_download** / **allow_download_maps** / **allow_download_models** /
-  **allow_download_players** / **allow_download_sounds**: Whether files that
-  are missing are downloaded from a server, and whether a server started here
-  gives them out: all of them, then maps, models, player models and skins,
-  and sounds. `1` allows it, `0` does not; all are `1` by default but
+  **allow_download_players** / **allow_download_sounds**: Which missing files
+  of a level the client asks the server for by itself, and which files a
+  server started here gives out. `allow_download` is for all of them, the
+  others are for one kind each: maps (for the client with their sky and wall
+  textures), models, the players' models and skins, and sounds. A player
+  model that the level itself lists counts as a model for the client. `1`
+  allows it, `0` does not; all are `1` by default but
   `allow_download_players`, which is `0`. Archived.
+  They are a preference, not a protection from a server you do not trust: the
+  `download` command does not look at them, so a file can still arrive with
+  `0`, and a server can change them.
   In the menu it applies at once, to the next file that is asked for.
 
 * **rcon_address**: The server that `rcon` talks to while the client is not
@@ -401,7 +411,8 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   single player mod, where the source code isn't available, inside a
   virtual machine running an old operating system and connect over
   network from another system.
-  In the menu it applies with the game that "begin" starts.
+  The menu has no item for it: "begin" sets it to `0`. In the menu it
+  applies with the game that "begin" starts.
 
 * **coop_pickup_weapons**: In coop a weapon can be picked up only once.
   For example, if the player already has the shotgun they cannot pickup
@@ -503,15 +514,16 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
 
 ## Audio
 
-In the menu each setting of this section applies at once.
+In the menu each setting of this section that the menu has applies at once.
 
 * **s_volume**: The volume of the sound effects, from `0` to `2`. Default
   `0.7`. Archived.
 
 * **ogg_volume**: The volume of the music. Default `0.7`. Archived.
 
-* **ogg_enable**: Enable Ogg/Vorbis music playback. Changed in the console
-  it is read when the sound starts again (`snd_restart`).
+* **ogg_enable**: Enable Ogg/Vorbis music playback. In the console `0` stops
+  the music at once; `1` needs `snd_restart` after it, and the music then
+  begins the next time a level starts a track.
 
 * **ogg_ignoretrack0**: Normally Quake II disables the background music
   if a major objective has been archived by setting the music track to
@@ -2672,7 +2684,7 @@ is.
 
 ## Gamepad
 
-In the menu each setting of this section applies at once.
+In the menu each setting of this section that the menu has applies at once.
 
 * **in_initjoy**: Chooses the preferred gamepad to initialize, starting
   with `1` (default); `0` disables gamepad usage. Can only be set from
@@ -2852,7 +2864,7 @@ In the menu each setting of this section applies at once.
 
 ### Touch controls
 
-In the menu each setting of this section applies at once.
+In the menu each setting of this section that the menu has applies at once.
 
 The touch controls drive a virtual gamepad named "Touch controls" with
 the fingers, so the gamepad cvars above (sticks, deadzones, the

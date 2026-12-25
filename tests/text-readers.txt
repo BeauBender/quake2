@@ -86,6 +86,7 @@ tests/check-memory-rules.sh|2|cp rule...|names of cases
 tests/check-memory-rules.sh|7|doc|a scratch file and a label: the rule in CLAUDE.md
 tests/check-memory-rules.sh|4|git ...|scratch repositories
 tests/check-menu-audit.sh|1|cp -RL "$dir" "${tmpd:?}/self"|src/client/menu
+tests/check-menu-audit.sh|1|grep -rhoE '(Cmd_Add[A-Za-z]*\(|stricmp\(cmd, )"[a-z0-9_]+"' src|the names of the commands in src/
 tests/check-menu-audit.sh|1|grep -rhoE '[Cc]var[A-Za-z_]*\("[A-Za-z0-9_]+"' src "$dir"|the names of the cvars in src/
 tests/check-metal-struct-copies.sh|2|cp -R ...|src/client/refresh
 tests/check-metalfx-report.sh|3|cp -R ...|reports of the self-test

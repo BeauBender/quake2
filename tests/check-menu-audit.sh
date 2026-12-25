@@ -72,21 +72,25 @@
 # effect: "In the menu it applies ...", "In the video menu it waits for",
 # "applies from the next frame" or "restarts by itself when the page is left",
 # or, at the head of the entry's section,
-# "In the menu each setting of this section applies ...". The cvars are the
+# "In the menu each setting of this section that the menu has applies ...". The cvars are the
 # names in backticks (the first word of each) of the table's "cvar or command"
 # column that the source knows as cvars, but for the rows that are "not a
 # setting"; and a name that
-# menu.c or videomenu.c writes as a literal must be in that column. What it
-# cannot see: whether the statement is true, and a cvar that the menu writes by
-# a name out of a variable and that no row names.
+# menu.c or videomenu.c writes as a literal must be in that column. A name of
+# small letters, digits and _ in that column that the source knows neither as a
+# cvar nor as a command is refused, so that a misspelled cvar does not drop out.
+# What it cannot see: whether the statement is true, a cvar that the menu writes
+# by a name out of a variable and that no row names, and a misspelling that has
+# a capital letter or is the name of another cvar or of a command.
 #
 # Each run ends with self-tests: eight mutated copies of the menu sources (a
 # second Menu_AddItem(&s_opt_menu, a), a new helper, a Menu_AddItem with a
 # space before its parenthesis, a helper that casts its parameter with
 # (void*), and four flags changed by an assignment) must each fail with their
 # message, and one with correct code about such flags must pass; a cvar written
-# that no row names, a manual without an entry and one with an entry that does
-# not say when must fail too. The copies are
+# that no row names, a table with a misspelled cvar, a manual without an entry
+# and two with an entry that does not say when (one of them behind a section
+# whose head does) must fail too. The copies are
 # made with cp -RL and the appended file is rewritten, so no write follows a
 # symlink into the real sources; the child run is told apart by a value only its
 # parent sets (child-<parent pid>), so a MENU_AUDIT_SELFTEST in the environment
@@ -390,7 +394,18 @@ done
 awk -F'|' '/^\|/ && $4 ~ /`/ && $7 !~ /^ not a setting/ {
 	n = split($5, t, "`")
 	for (i = 2; i <= n; i += 2) { split(t[i], w, " "); print w[1] }
-}' "$table" | sort -u | comm -12 - "$tmpd/cvars" > "$tmpd/changed"
+}' "$table" | sort -u > "$tmpd/named"
+comm -12 "$tmpd/named" "$tmpd/cvars" > "$tmpd/changed"
+# a name that is no cvar is a command's; force is a word of one, rt_controls a table
+{
+	grep -rhoE '(Cmd_Add[A-Za-z]*\(|stricmp\(cmd, )"[a-z0-9_]+"' src | sed 's/"$//; s/^.*"//'
+	printf '%s\n' force rt_controls
+} | sort -u > "$tmpd/commands"
+comm -23 "$tmpd/named" "$tmpd/cvars" | comm -23 - "$tmpd/commands" | grep -xE '[a-z0-9_]+' > "$tmpd/unknown" || :
+if [ -s "$tmpd/unknown" ]; then
+	sed "s|^|check-menu-audit: a name in $table that is neither a cvar nor a command: |" "$tmpd/unknown"
+	bad=1
+fi
 # (paused is the menu's own, no item's)
 grep -hoE '(Cvar_(Set|ForceSet)[A-Za-z]*\(|\.cvar = )"[A-Za-z0-9_]+"|(ItemWrite|M_FieldToCvar)\(.*, "[A-Za-z0-9_]+"' "$dir/menu.c" "$dir/videomenu.c" |
 	sed 's/"$//; s/^.*"//' | sort -u | grep -vx paused | comm -23 - "$tmpd/changed" > "$tmpd/unnamed"
@@ -407,7 +422,7 @@ function flush(  h, i) {
 		print substr(h, RSTART + 2, RLENGTH - 4) "\t" (sect || e ~ says)
 		h = substr(h, RSTART + RLENGTH)
 	}
-	if (!i && e ~ /In the menu each setting of this section applies /) { sect = 1 }
+	if (!i && e ~ /In the menu each setting of this section that the menu has applies /) { sect = 1 }
 	e = ""
 }
 BEGIN { says = "In the menu it applies |In the video menu it waits for |[Aa]pplies from the next frame|by itself when the page is left" }
@@ -433,13 +448,14 @@ selfrun() {
 	cat "${tmpd:?}/self.tmp" > "${tmpd:?}/self/$1"
 	printf '%s\n' "$2" >> "${tmpd:?}/self/$1"
 	rc=0
-	MENU_AUDIT_SELFTEST="child-$$" sh tests/check-menu-audit.sh "$tmpd/self" "$table" "$selfman" > "${tmpd:?}/self.out" 2>&1 || rc=$?
+	MENU_AUDIT_SELFTEST="child-$$" sh tests/check-menu-audit.sh "$tmpd/self" "$selftab" "$selfman" > "${tmpd:?}/self.out" 2>&1 || rc=$?
 }
 
 # selfcase NAME FILE TEXT MESSAGE: a copy of the sources with TEXT appended
 # to FILE must fail with MESSAGE
 nself=0
 selfman=$manual
+selftab=$table
 selfcase() {
 	selfrun "$2" "$3"
 	if [ "$rc" -ne 1 ] || ! grep -qF "$4" "$tmpd/self.out"; then
@@ -472,11 +488,18 @@ if [ "${MENU_AUDIT_SELFTEST:-}" != "child-$PPID" ]; then
 
 	selfcase unnamed-cvar menu.c "${nl}static void${nl}AuditSelfWrite(void *unused)${nl}{${nl}	Cvar_SetValueByPlayer(\"self_new_cvar\", 1);${nl}}" \
 		"a cvar the menu writes that no row of $table names: self_new_cvar"
+	selftab=$tmpd/self-audit.md
+	sed 's/`r_rt_ao_range`/`r_rt_ao_rangee`/' "$table" > "$selftab"
+	selfcase unknown-name menu.c "" "a name in $selftab that is neither a cvar nor a command: r_rt_ao_rangee"
+	selftab=$table
 	selfman=$tmpd/self.md
 	sed 's/^\* \*\*fov\*\*:/* fov:/' "$manual" > "$selfman"
 	selfcase no-entry menu.c "" "a menu setting with no entry in $selfman: fov"
 	awk '/^\* \*\*/ { on = /^\* \*\*crosshair\*\*:/ } !(on && /In the menu it applies/)' "$manual" > "$selfman"
 	selfcase no-statement menu.c "" "an entry in $selfman that does not say when the menu's change applies: crosshair"
+	# r_vsync is behind the Audio section, whose head must not speak for it
+	awk '/^\* \*\*/ { on = /^\* \*\*r_vsync\*\*:/ } !(on && /In the menu it applies/)' "$manual" > "$selfman"
+	selfcase no-statement-after-section menu.c "" "an entry in $selfman that does not say when the menu's change applies: r_vsync"
 	selfman=$manual
 
 	# correct code about such flags passes, where the sources do
