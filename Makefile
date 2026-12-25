@@ -2183,9 +2183,10 @@ $(TESTDIR)/src/common/cmdparser.o: TEST_CFLAGS += -UDEDICATED_ONLY
 $(TESTDIR)/src/server/sv_save.o: TEST_CFLAGS += -UDEDICATED_ONLY
 
 # So is Com_Error, which ends the connection to a server: in a test only if
-# that asks for it (stub_error_ends_connection, FIX518)
+# that asks for it (stub_error_ends_connection, FIX518). What it prints stays
+# out of the console's text
 $(TESTDIR)/src/common/clientserver.o: TEST_CFLAGS += -UDEDICATED_ONLY \
-	-DCL_Drop=stub_error_drop -DCL_Shutdown=stub_error_shutdown
+	-DCL_Drop=stub_error_drop -DCL_Shutdown=stub_error_shutdown -DCon_Print=stub_print
 
 # test_gfx_saved.c runs the engine's own choice of a renderer, which is cut out of vid.c: the rest of it needs SDL
 $(TESTDIR)/tests/unit/test_gfx_saved.o: $(TESTDIR)/vid_checkchanges.inc

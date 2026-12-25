@@ -18,6 +18,8 @@
  * =======================================================================
  */
 
+#include <ctype.h>
+
 #include "test.h"
 #include "stub_client.h"
 #include "../../src/client/header/client.h"
@@ -45,12 +47,13 @@ typedef struct
 	int code;           /* of the first error */
 	int file;           /* the file with the error in it, 4: each of them */
 	const char *line;   /* the line that raises it */
-	qboolean full;      /* no room in the buffer for the load */
+	const char *full;   /* no room in the buffer for the load, and this line waits first */
 	const char *theirs; /* what the server's text made before */
 } ee_case_t;
 
 static int seconds;
 static int plays;
+static int held;
 
 static void
 T_Second_f(void)
@@ -69,6 +72,13 @@ static void
 T_Plays_f(void)
 {
 	plays++;
+}
+
+/* A line of a load that a server is why of (FIX454) */
+static void
+T_Held_f(void)
+{
+	held += Cbuf_ExecutingLineForServer();
 }
 
 static const char *
@@ -113,7 +123,7 @@ ee_error_in(int code)
 {
 	if (YQ2_SETJMP(abortframe) == 0)
 	{
-		Com_Error(code, FIRST);
+		Com_Error(code, FIRST "\n");
 	}
 
 	t_rearm_abortframe();
@@ -182,6 +192,7 @@ ee_connect(const char *config)
 	Cmd_AddCommand("t_second", T_Second_f);
 	Cmd_AddCommand("t_fatal", T_Fatal_f);
 	Cmd_AddCommand("t_plays", T_Plays_f);
+	Cmd_AddCommand("t_held", T_Held_f);
 	Cmd_AddCommand("disconnect", CL_Disconnect_f);
 
 	for (i = 0; i < 4; i++)
@@ -214,8 +225,8 @@ ee_files(const ee_case_t *c, char *config, size_t size)
 	{
 		const qboolean here = (c->file == i || c->file == 4);
 
-		Com_sprintf(text, sizeof(text), "set t_set%d half\n%s\nset t_set%d mine\n%s", i,
-			here ? c->line : "", i, i == 2 ? "seta t_kept mine\n" : "");
+		Com_sprintf(text, sizeof(text), "set t_set%d half\nt_held\n%s\nset t_set%d mine\n%s", i,
+			here ? c->line : "", i, i == 2 ? "set t_kept mine\n" : "");
 		ee_put("t_mine", files[i], text);
 
 		if (i == 2)
@@ -232,7 +243,7 @@ ee_end_child(void *arg)
 	char config[1024];
 	int i;
 
-	ee_connect("seta t_kept mine\n");
+	ee_connect("set t_kept mine\n");
 	ee_files(c, config, sizeof(config));
 
 	if (c->theirs)
@@ -247,7 +258,7 @@ ee_end_child(void *arg)
 	{
 		/* one short line of the player's behind another, to the last byte
 		   that does not hold the load, and one of them has an error */
-		Cbuf_AddText("t_second\n");
+		Cbuf_AddText(c->full);
 
 		while (Cbuf_Fits(8))
 		{
@@ -276,6 +287,7 @@ ee_end_child(void *arg)
 	T_EQ_STR(Cvar_VariableString("game"), "t_mine");
 	T_EQ_INT(cls.state, ca_disconnected);
 	T_EQ_INT(plays, 0);
+	T_EQ_INT(held, 4);
 	/* the settings are the file's again, so it may be written */
 	T_CHECK(cmds_CL_WriteConfiguration());
 	T_CHECK(!ee_holds(config));
@@ -289,10 +301,10 @@ ee_run(const ee_case_t *c, const char *second)
 {
 	static char out[1 << 17];
 	const int status = t_expect_exit(ee_end_child, (void *)c, out, sizeof(out));
-	const char *first = strstr(out, "ERROR: " FIRST);
+	const char *first = strstr(out, FIRST);
 	const char *then = strstr(out, second);
 
-	if (status != 0 || !first || !then || then < first || strstr(first + 1, "ERROR: " FIRST))
+	if (status != 0 || !first || !then || then < first || strstr(first + 1, FIRST))
 	{
 		const size_t len = strlen(out);
 
@@ -307,7 +319,7 @@ ee_run(const ee_case_t *c, const char *second)
 TEST(end_of_connection_with_an_error_in_the_players_files)
 {
 	static const int codes[] = {ERR_DROP, ERR_DISCONNECT};
-	ee_case_t c = {0, 0, "t_second", false, NULL};
+	ee_case_t c = {0, 0, "t_second", NULL, NULL};
 	int i;
 
 	for (i = 0; i < 2; i++)
@@ -324,7 +336,7 @@ TEST(end_of_connection_with_an_error_in_the_players_files)
 /* The player's own `disconnect`, and one behind a wait */
 TEST(end_of_connection_with_a_disconnect_in_the_players_files)
 {
-	ee_case_t c = {ERR_DROP, 2, "disconnect", false, NULL};
+	ee_case_t c = {ERR_DROP, 2, "disconnect", NULL, NULL};
 
 	ee_run(&c, "ERROR: Disconnected from server");
 	c.line = "wait\ndisconnect\nwait";
@@ -334,7 +346,7 @@ TEST(end_of_connection_with_a_disconnect_in_the_players_files)
 /* The player's files name what the server's text left behind */
 TEST(end_of_connection_with_an_alias_of_the_servers_in_the_players_files)
 {
-	const ee_case_t c = {ERR_DROP, 2, "t_name", false, "alias t_name t_second\n"};
+	const ee_case_t c = {ERR_DROP, 2, "t_name", NULL, "alias t_name t_second\n"};
 
 	ee_run(&c, "ERROR: " SECOND " 1");
 }
@@ -342,9 +354,42 @@ TEST(end_of_connection_with_an_alias_of_the_servers_in_the_players_files)
 /* What waits has to run before there is room for the load, and has an error */
 TEST(end_of_connection_with_an_error_and_a_full_buffer)
 {
-	const ee_case_t c = {ERR_DROP, 4, "t_second", true, NULL};
+	ee_case_t c = {ERR_DROP, 4, "t_second", "t_second\n", NULL};
 
 	ee_run(&c, "ERROR: " SECOND " 1");
+	c.full = "wait\nwait\nt_second\n";
+	ee_run(&c, "ERROR: " SECOND " 1");
+}
+
+/* The load has a limit of its own beside what waits of the player's (FIX516),
+   in the next frame too: neither is cut short. */
+static void
+ee_long_child(void *arg)
+{
+	enum { LINES = 3500 };
+	static char text[LINES * 4 + 1];
+	int i;
+
+	for (i = 0; i < LINES; i++)
+	{
+		memcpy(text + i * 4, "t_n\n", 5);
+	}
+
+	ee_connect("");
+	ee_put("t_mine", "config.cfg", text);
+	Cbuf_AddText("alias t_n t_plays\n");
+	Cbuf_Execute();
+	Cbuf_AddText(text);
+	T_CHECK(ee_error_in(ERR_DROP));
+	T_CHECK(ee_frame());
+	T_EQ_INT(plays, 2 * LINES);
+}
+
+TEST(end_of_connection_with_long_files)
+{
+	static char out[1 << 16];
+
+	T_EQ_INT(t_expect_exit(ee_long_child, NULL, out, sizeof(out)), 0);
 }
 
 /* Files that connect and leave again in each load: a server is not why, and
@@ -427,4 +472,42 @@ TEST(an_error_at_another_moment_ends_the_program)
 			t_fail(__FILE__, __LINE__, "%s: %s", says[i], out);
 		}
 	}
+}
+
+/* The client's frame is no part of the suite, so its call is read as text: the
+   load is the first thing behind the jump point of an error. */
+TEST(end_of_connection_load_is_first_in_the_frame)
+{
+	static const char *const want = "static void Qcommon_Frame(int usec) {";
+	static const char *const call =
+		"if (YQ2_SETJMP(abortframe)) { return; } Qcommon_ExecDueConfigs();";
+	static char text[1 << 17];
+	FILE *f = fopen("src/common/frame.c", "r");
+	const char *at, *runs;
+	size_t n = 0;
+	int c, last = ' ';
+
+	T_REQUIRE(f != NULL);
+
+	/* each white space as one blank */
+	while ((c = getc(f)) != EOF && n < sizeof(text) - 1)
+	{
+		c = isspace(c) ? ' ' : c;
+
+		if (c != ' ' || last != ' ')
+		{
+			text[n++] = c;
+		}
+
+		last = c;
+	}
+
+	T_CHECK(feof(f));
+	fclose(f);
+	text[n] = '\0';
+	at = strstr(text, want);
+	T_REQUIRE(at != NULL);
+	runs = strstr(at, call);
+	T_REQUIRE(runs != NULL);
+	T_CHECK(runs < strstr(at, "Cbuf_Execute();"));
 }
