@@ -2095,15 +2095,14 @@ gfx_row(const char *cvar)
 	return -1;
 }
 
-/* a row of the presets' table in a document: "" for a cell that sets nothing */
+/* a row of a table in a document: the first text in backticks of each cell, "" for none */
+#define GFX_DOCROWS 32
+#define GFX_DOCCELLS 4
 typedef struct
 {
-	char cvar[32];
+	char cell[GFX_DOCCELLS][32];
 	int restart;
-	char v[VIDGFX_COUNT][VIDGFX_VALUELEN];
 } gfx_docrow_t;
-
-#define GFX_DOCROWS 32
 
 /* the text between the first two backticks of the cell that starts at s, "" for none; the next cell, or NULL */
 static const char *
@@ -2121,20 +2120,21 @@ gfx_doc_cell(const char *s, char *out, size_t len)
 	return end ? end + 1 : NULL;
 }
 
-/* the tables of the presets in the document at path, found by their heading row; the rows of the last one */
+/* the tables with that heading row in the document at path; the rows of the last one */
 static int
-gfx_doc_tables(const char *path, gfx_docrow_t *rows, int *n)
+gfx_doc_tables(const char *path, const char *heading, gfx_docrow_t *rows, int *n)
 {
 	char line[1024];
 	int tables = 0, in = 0;
 	FILE *f = fopen(path, "r");
 
 	T_CHECK(f != NULL);
+	*n = 0;
 	while (f && fgets(line, sizeof(line), f))
 	{
 		const char *s = line + strspn(line, " ");
 
-		if (strstr(s, "| Performance | Balanced | Quality |"))
+		if (strstr(s, heading))
 		{
 			tables++;
 			in = 1;
@@ -2147,13 +2147,13 @@ gfx_doc_tables(const char *path, gfx_docrow_t *rows, int *n)
 		else if (in && !strstr(s, "| --- |") && *n < GFX_DOCROWS)
 		{
 			gfx_docrow_t *r = &rows[(*n)++];
-			const char *c = gfx_doc_cell(s + 1, r->cvar, sizeof(r->cvar));
+			const char *c = s + 1;
 
 			r->restart = strstr(s, "` (restart) |") != NULL;
-			for (int p = 0; p < VIDGFX_COUNT; p++)
+			for (int k = 0; k < GFX_DOCCELLS; k++)
 			{
-				r->v[p][0] = '\0';
-				c = c ? gfx_doc_cell(c, r->v[p], sizeof(r->v[p])) : NULL;
+				r->cell[k][0] = '\0';
+				c = c ? gfx_doc_cell(c, r->cell[k], sizeof(r->cell[k])) : NULL;
 			}
 		}
 	}
@@ -2164,31 +2164,57 @@ gfx_doc_tables(const char *path, gfx_docrow_t *rows, int *n)
 	return tables;
 }
 
-/* the document holds the presets' table, once, and it is the code's: every row, the restart mark, each value, and the
-   rows that a preset leaves alone */
+static int
+gfx_num_looks(void)
+{
+	int n = 0;
+
+	while (VidRules_GfxLook(n))
+	{
+		n++;
+	}
+	return n;
+}
+
+/* the document holds the looks, in their order, and what every preset sets, each table once, and they are the code's */
 TEST(vidrules_gfx_presets_are_the_documented_table)
 {
 	static gfx_docrow_t want[GFX_DOCROWS];
+	const int looks = gfx_num_looks();
 	int n = 0;
 
-	T_EQ_INT(gfx_doc_tables("doc/040_cvarlist.md", want, &n), 1);
-	T_EQ_INT(n, VidRules_GfxNum());
+	T_EQ_INT(gfx_doc_tables("doc/040_cvarlist.md",
+			"| The 3D view | `r_presentation` (restart) | `r_metalfx` | `r_metalfx_scale` |", want, &n), 1);
+	T_EQ_INT(n, looks);
 	for (int k = 0; k < n; k++)
 	{
-		const int i = gfx_row(want[k].cvar);
+		T_EQ_STR(VidRules_GfxValue(k, gfx_row("r_presentation"), VIDMFX_ALL), want[k].cell[1]);
+		T_EQ_STR(VidRules_GfxValue(k, gfx_row("r_metalfx"), VIDMFX_ALL), want[k].cell[2]);
+		T_EQ_STR(VidRules_GfxValue(k, gfx_row("r_metalfx_scale"), VIDMFX_ALL), want[k].cell[3]);
+	}
+
+	T_EQ_INT(gfx_doc_tables("doc/040_cvarlist.md", "| Setting | Every preset |", want, &n), 1);
+	T_EQ_INT(n, VidRules_GfxNum() - 3);
+	for (int k = 0; k < n; k++)
+	{
+		const int i = gfx_row(want[k].cell[0]);
 
 		T_REQUIRE(i >= 0);
 		T_EQ_INT(VidRules_GfxRow(i)->restart, want[k].restart);
-		for (int p = 0; p < VIDGFX_COUNT; p++)
+		for (int l = 0; l < looks; l++)
 		{
-			const char *v = VidRules_GfxValue(p, i, 1, VIDMFX_ALL);
+			const char *v = VidRules_GfxValue(l, i, VIDMFX_ALL);
 
-			T_EQ_STR(v ? v : "", want[k].v[p]);
+			/* Stock leaves the denoiser alone */
+			T_EQ_STR(v ? v : "", (!strcmp(want[k].cell[0], "r_rt_denoiser") && l == looks - 1) ? "" : want[k].cell[1]);
 		}
 	}
-	T_CHECK(VidRules_GfxRow(-1) == NULL);
-	T_CHECK(VidRules_GfxRow(VidRules_GfxNum()) == NULL);
-	T_CHECK(VidRules_GfxValue(VIDGFX_CUSTOM, 0, 1, VIDMFX_ALL) == NULL);
+	T_CHECK(VidRules_GfxRow(gfx_row("r_presentation"))->restart);
+	T_CHECK(!VidRules_GfxRow(gfx_row("r_metalfx"))->restart && !VidRules_GfxRow(gfx_row("r_metalfx_scale"))->restart);
+	T_CHECK(VidRules_GfxRow(-1) == NULL && VidRules_GfxRow(VidRules_GfxNum()) == NULL);
+	T_CHECK(VidRules_GfxLook(-1) == NULL);
+	T_CHECK(VidRules_GfxValue(-1, gfx_row("r_md5"), VIDMFX_ALL) == NULL);
+	T_CHECK(VidRules_GfxValue(looks, gfx_row("r_md5"), VIDMFX_ALL) == NULL);
 	T_EQ_STR(VidRules_GfxName(VIDGFX_PERFORMANCE), "Performance");
 	T_EQ_STR(VidRules_GfxName(VIDGFX_BALANCED), "Balanced");
 	T_EQ_STR(VidRules_GfxName(VIDGFX_QUALITY), "Quality");
@@ -2196,73 +2222,170 @@ TEST(vidrules_gfx_presets_are_the_documented_table)
 	T_CHECK(VidRules_GfxName(VIDGFX_CUSTOM + 1) == NULL);
 }
 
-/* without ray tracing Balanced and Quality draw stock lighting, and say so; nothing is greyed for it */
-TEST(vidrules_gfx_no_ray_tracing_is_stock_with_the_reason)
+/* TASK374: the list goes from the best look to the plainest: Ray traced, Enhanced, Stock, and in each the larger drawn
+   size first, with a scaler only below the full one; the last look is Stock at full size */
+TEST(vidrules_gfx_looks_are_in_order)
 {
-	const int pres = gfx_row("r_presentation");
+	static const int rank[] = { 0, 1, -1, 2 };	/* by r_presentation; Retro is no preset's */
+	const int looks = gfx_num_looks();
 
-	T_REQUIRE(pres >= 0);
-	for (int p = 0; p < VIDGFX_COUNT; p++)
+	for (int l = 0; l < looks; l++)
 	{
-		const vidrule_t r = VidRules_GfxPreset(p, "metal", 0, VIDMFX_ALL);
+		const vidgfx_look_t *k = VidRules_GfxLook(l), *up = VidRules_GfxLook(l - 1);
+		const int now = rank[atoi(k->presentation)];
 
-		T_EQ_STR(VidRules_GfxValue(p, pres, 0, VIDMFX_ALL), "0");
-		T_CHECK(r.enabled);
-		if (p != VIDGFX_PERFORMANCE)
+		T_CHECK(now >= 0);
+		T_EQ_INT(k->metalfx, atof(k->scale) < 1 ? 2 : 0);
+		T_CHECK(atof(k->scale) >= 0.5 && atof(k->scale) <= 1);
+		T_CHECK(k->fixed >= 0 && k->fixed < k->ms);
+		if (up)
 		{
-			T_REQUIRE(r.text != NULL);
-			T_CHECK(strstr(r.text, "stock light") != NULL);
-			T_CHECK(strstr(r.text, "no ray tracing") != NULL);
-			T_CHECK(strstr(VidRules_GfxPreset(p, "metal", 1, VIDMFX_ALL).text, "no ray tracing") == NULL);
+			const int was = rank[atoi(up->presentation)];
+
+			T_CHECK(now < was || (now == was && atof(k->scale) < atof(up->scale) && k->ms < up->ms));
 		}
 	}
-	T_CHECK(VidRules_GfxPreset(-1, "metal", 0, VIDMFX_ALL).enabled);
-	T_CHECK(VidRules_GfxPreset(-1, "metal", 1, VIDMFX_ALL).enabled);
-	/* capability: another renderer has none of these settings */
-	T_CHECK(!VidRules_GfxPreset(-1, "gl3", 1, VIDMFX_ALL).enabled);
-	T_CHECK(!VidRules_GfxPreset(VIDGFX_BALANCED, "soft", 1, VIDMFX_ALL).enabled);
+	T_EQ_STR(VidRules_GfxLook(looks - 1)->presentation, "0");
+	T_EQ_STR(VidRules_GfxLook(looks - 1)->scale, "1");
 }
 
-/* TASK193: no preset sets a presentation that the presentation item refuses, on any kind of device */
-TEST(vidrules_gfx_presentation_is_one_the_item_offers)
+/* look l as "<presentation> <scale>" */
+static const char *
+gfx_look_text(int l)
 {
-	const int pres = gfx_row("r_presentation");
+	static char text[32];
 
-	T_REQUIRE(pres >= 0);
+	snprintf(text, sizeof(text), "%s %s", VidRules_GfxLook(l)->presentation, VidRules_GfxLook(l)->scale);
+	return text;
+}
+
+/* TASK374: the numbers as they stand: the M6 at two sizes, and a GPU that is not measured */
+TEST(vidrules_gfx_fits_the_measured_gpu)
+{
+	static const struct { const char *gpu; int w, h; const char *look[VIDGFX_COUNT]; } rows[] = {
+		{ "11 Apple M6", 5120, 2880, { "0 1", "1 0.5", "1 0.75" } },
+		{ "11 Apple M6", 2560, 1440, { "0 1", "1 1", "3 0.5" } },
+		{ "11 Another", 5120, 2880, { "0 1", "0 1", "0 1" } },
+		{ "11 Another", 2560, 1440, { "0 1", "0 1", "1 0.6667" } },
+		{ "8 Another", 2560, 1440, { "0 1", "0 1", "0 1" } },
+	};
+
+	for (int k = 0; k < (int)(sizeof(rows) / sizeof(rows[0])); k++)
+	{
+		for (int p = 0; p < VIDGFX_COUNT; p++)
+		{
+			T_EQ_STR(gfx_look_text(VidRules_GfxFit(p, VidRules_GfxSpeed(rows[k].gpu), rows[k].w, rows[k].h, 1, VIDMFX_ALL)),
+				rows[k].look[p]);
+		}
+	}
+	/* the frame is not made yet: the size that was measured */
+	T_EQ_INT(VidRules_GfxFit(VIDGFX_QUALITY, 1, 0, 0, 1, VIDMFX_ALL),
+		VidRules_GfxFit(VIDGFX_QUALITY, 1, VIDGFX_REF_W, VIDGFX_REF_H, 1, VIDMFX_ALL));
+	T_EQ_INT(VidRules_GfxTarget(VIDGFX_PERFORMANCE), 120);
+	T_EQ_INT(VidRules_GfxTarget(VIDGFX_BALANCED), 60);
+	T_EQ_INT(VidRules_GfxTarget(VIDGFX_QUALITY), 30);
+
+	/* the name whole, and no GPU faster for being unknown */
+	T_CHECK(VidRules_GfxSpeed("11 Apple M6") == 1.0f);
+	T_CHECK(VidRules_GfxSpeed("11 Apple M6 Pro") == VidRules_GfxSpeed("9 Another"));
+	T_CHECK(VidRules_GfxSpeed("9 Another") < 1.0f && VidRules_GfxSpeed("8 Another") < VidRules_GfxSpeed("9 Another"));
+	T_CHECK(VidRules_GfxSpeed("") == VidRules_GfxSpeed("8 Another") && VidRules_GfxSpeed("") > 0.0f);
+	T_CHECK(VidRules_GfxSpeed(NULL) == VidRules_GfxSpeed("") && VidRules_GfxSpeed("11") == VidRules_GfxSpeed("9 x"));
+}
+
+/* TASK374: over every device, speed, size and preset: a look that the device runs, within the target or the last one,
+   with no better one that is; more pixels, a slower GPU or a higher target never give a better look */
+TEST(vidrules_gfx_fit_is_monotone)
+{
+	static const float speeds[] = { 0.0f, 0.001f, 4.0f / 27.0f, 0.25f, 1.0f / 3.0f, 0.5f, 0.75f, 1.0f, 1.5f, 2.0f, 4.0f, 8.0f, 16.0f,
+		64.0f };
+	static const int sizes[][2] = { { 1, 1 }, { 320, 240 }, { 1280, 720 }, { 1920, 1080 }, { 1098, 2334 }, { 2560, 1440 },
+		{ 3840, 2160 }, { 5120, 2880 }, { 6016, 3384 }, { 7680, 4320 }, { 32767, 32767 } };
+	enum { SPEEDS = sizeof(speeds) / sizeof(speeds[0]), SIZES = sizeof(sizes) / sizeof(sizes[0]) };
+	const int looks = gfx_num_looks(), pres = gfx_row("r_presentation"), fx = gfx_row("r_metalfx");
+	unsigned seen = 0;
+
+	for (int d = 0; d < 2 * (VIDMFX_ALL + 1); d++)
+	{
+		const int avail = d & 1, mask = d >> 1;
+		static int fit[SPEEDS][SIZES][VIDGFX_COUNT];
+
+		for (int n = 0; n < SPEEDS * SIZES * VIDGFX_COUNT; n++)
+		{
+			const int p = n % VIDGFX_COUNT, z = n / VIDGFX_COUNT % SIZES, v = n / VIDGFX_COUNT / SIZES;
+			const double most = 1000.0 / VidRules_GfxTarget(p);
+			const int l = fit[v][z][p] = VidRules_GfxFit(p, speeds[v], sizes[z][0], sizes[z][1], avail, mask);
+
+			T_REQUIRE(l >= 0 && l < looks);
+			seen |= 1u << l;
+			T_CHECK(l == looks - 1 || VidRules_GfxTime(l, speeds[v], sizes[z][0], sizes[z][1]) <= most);
+			for (int k = 0; k <= l; k++)
+			{
+				const int runs = VidRules_PresentationMode(atoi(VidRules_GfxValue(k, pres, mask)), "metal", avail, mask).enabled &&
+					(atof(VidRules_GfxLook(k)->scale) == 1 || atoi(VidRules_GfxValue(k, fx, mask)));
+
+				T_CHECK((k == l) ? runs : !runs || VidRules_GfxTime(k, speeds[v], sizes[z][0], sizes[z][1]) > most);
+			}
+			/* the presets go from the highest target down */
+			T_CHECK(p == 0 || VidRules_GfxTarget(p) < VidRules_GfxTarget(p - 1));
+			T_CHECK(p == 0 || l <= fit[v][z][p - 1]);
+			T_CHECK(z == 0 || (double)sizes[z][0] * sizes[z][1] < (double)sizes[z - 1][0] * sizes[z - 1][1] ||
+				l >= fit[v][z - 1][p]);
+			T_CHECK(v == 0 || l <= fit[v - 1][z][p]);
+		}
+	}
+	T_EQ_INT(seen, (1 << looks) - 1);	/* no look is there for nothing */
+}
+
+/* the item's note names the target, and what the device lacks for a better look; nothing is greyed but off Metal */
+TEST(vidrules_gfx_note_names_the_target)
+{
 	for (int p = 0; p < VIDGFX_COUNT; p++)
 	{
+		char number[8];
+
+		snprintf(number, sizeof(number), "%d f", VidRules_GfxTarget(p));
 		for (int avail = 0; avail <= 1; avail++)
 		{
 			for (int mask = 0; mask <= VIDMFX_ALL; mask++)
 			{
-				const char *v = VidRules_GfxValue(p, pres, avail, mask);
-				const char *text = VidRules_GfxPreset(p, "metal", avail, mask).text;
-				const int mode = v ? atoi(v) : -1;
+				const vidrule_t r = VidRules_GfxPreset(p, "metal", avail, mask);
 
-				T_CHECK(mode >= 0 && VidRules_PresentationMode(mode, "metal", avail, mask).enabled);
-				/* the table's own look wherever the item offers it, and a text that says ray traced only then */
-				T_EQ_INT(mode, VidRules_PresentationMode(atoi(VidRules_GfxRow(pres)->value[p]), "metal", avail,
-						mask).enabled ? atoi(VidRules_GfxRow(pres)->value[p]) : VIDPRES_STOCK);
-				T_EQ_INT(strncmp(text, "ray traced", 10) == 0, mode == VIDPRES_RTPRIMARY);
+				T_REQUIRE(r.enabled && r.text != NULL);
+				T_CHECK(strstr(r.text, number) != NULL);
+				T_EQ_INT(strstr(r.text, "no ray tracing") != NULL, !avail);
+				T_EQ_INT(strstr(r.text, "no temporal scaler") != NULL, avail && mask && !(mask & VIDMFX_TEMPORAL));
+				/* the menu adds when it is written, and 320 columns hold 40 letters */
+				T_CHECK(strlen(r.text) + strlen("; on leaving") <= 40);
 			}
 		}
 	}
+	T_CHECK(VidRules_GfxPreset(-1, "metal", 0, VIDMFX_ALL).enabled);
+	T_CHECK(VidRules_GfxPreset(-1, "metal", 1, VIDMFX_ALL).enabled);
+	T_CHECK(!VidRules_GfxPreset(-1, "gl3", 1, VIDMFX_ALL).enabled);
+	T_CHECK(!VidRules_GfxPreset(VIDGFX_BALANCED, "soft", 1, VIDMFX_ALL).enabled);
 }
 
-/* the cvars holding a preset's values read as that preset; one changed setting reads Custom */
-TEST(vidrules_gfx_match_and_custom)
+/* the cvars holding a look's values hold it, on every GPU after the renderer's own fallback and write-back
+   (rm_metalfx.c, FIX439), and no other look; one changed setting holds none */
+TEST(vidrules_gfx_holds_one_look)
 {
-	const char *vals[16];
-	char buf[16][VIDGFX_VALUELEN];
+	const int looks = gfx_num_looks(), fx = gfx_row("r_metalfx");
+	const char *vals[VIDGFX_ROWS];
+	char buf[VIDGFX_ROWS][VIDGFX_VALUELEN];
 
-	T_REQUIRE(VidRules_GfxNum() <= 16);
-	for (int avail = 0; avail <= 1; avail++)
+	T_REQUIRE(VidRules_GfxNum() == VIDGFX_ROWS);
+	for (int l = 0; l < looks; l++)
 	{
-		for (int p = 0; p < VIDGFX_COUNT; p++)
+		for (unsigned has = 0; has <= RM_FX_HAS_ALL; has++)
 		{
-			for (int i = 0; i < VidRules_GfxNum(); i++)
+			const int mask = has ? (int)(has | RM_FX_HAS(RM_FX_OFF)) : 0;	/* 0: not published yet */
+			float asked;
+			int got;
+
+			for (int i = 0; i < VIDGFX_ROWS; i++)
 			{
-				const char *v = VidRules_GfxValue(p, i, avail, VIDMFX_ALL);
+				const char *v = VidRules_GfxValue(l, i, mask);
 
 				/* the engine writes a whole number plainly and a fraction as %f */
 				snprintf(buf[i], sizeof(buf[i]), "%s", v ? v : "7");
@@ -2272,87 +2395,56 @@ TEST(vidrules_gfx_match_and_custom)
 				}
 				vals[i] = buf[i];
 			}
-			T_EQ_INT(VidRules_GfxMatch(vals, avail, VIDMFX_ALL), p);
-
-			for (int i = 0; i < VidRules_GfxNum(); i++)
-			{
-				if (!VidRules_GfxValue(p, i, avail, VIDMFX_ALL))
-				{
-					continue;
-				}
-				snprintf(buf[i], sizeof(buf[i]), "%s", "0.25");
-				T_EQ_INT(VidRules_GfxMatch(vals, avail, VIDMFX_ALL), VIDGFX_CUSTOM);
-				snprintf(buf[i], sizeof(buf[i]), "%s", VidRules_GfxValue(p, i, avail, VIDMFX_ALL));
-			}
-		}
-	}
-	/* stock lighting on a device with ray tracing is not Balanced */
-	for (int i = 0; i < VidRules_GfxNum(); i++)
-	{
-		const char *v = VidRules_GfxValue(VIDGFX_BALANCED, i, 0, VIDMFX_ALL);
-
-		vals[i] = v ? v : "1";
-	}
-	T_EQ_INT(VidRules_GfxMatch(vals, 1, VIDMFX_ALL), VIDGFX_CUSTOM);
-}
-
-/*
- * FIX439: every preset on every device. The values the menu writes go through the renderer's own fallback and
- * write-back (rm_metalfx.c), the mask published as RM_FX_Init does; the item then reads that preset, and its text
- * names the scaler that runs. With the temporal scaler the texts are the ones of a GPU with every scaler, and with
- * no mask published yet (0) the values and the texts are too.
- */
-TEST(vidrules_gfx_reads_its_name_after_the_fallback)
-{
-	static const char *const full[2][VIDGFX_COUNT] = {
-		{ "stock light, MetalFX at 1/2", "no ray tracing: stock light", "no ray tracing: stock light" },
-		{ "stock light, MetalFX at 1/2", "ray traced, MetalFX at 1/2", "ray traced, MetalFX 3/4, MD5" },
-	};
-	const int fx = gfx_row("r_metalfx");
-
-	T_REQUIRE(fx >= 0 && VidRules_GfxNum() <= 16);
-	for (int n = 0; n < VIDGFX_COUNT * 2; n++)
-	{
-		const int p = n / 2, avail = n % 2;
-		const char *vals[16];
-
-		for (unsigned has = 0; has <= RM_FX_HAS_ALL; has++)
-		{
-			const int mask = (int)(has | RM_FX_HAS(RM_FX_OFF));
-			const char *text = VidRules_GfxPreset(p, "metal", avail, mask).text;
-			char wrote[8];
-			float asked;
-			int got;
-
-			for (int i = 0; i < VidRules_GfxNum(); i++)
-			{
-				vals[i] = VidRules_GfxValue(p, i, avail, mask);
-				vals[i] = vals[i] ? vals[i] : "7";
-			}
 			asked = (float)atof(vals[fx]);
 			got = rm_fx_supported(rm_fx_mode_of(asked), has);
-			if (rm_fx_writeback(asked, got, 0, NULL))
+			if (mask && rm_fx_writeback(asked, got, 0, NULL))
 			{
-				snprintf(wrote, sizeof(wrote), "%d", got);
-				vals[fx] = wrote;
+				snprintf(buf[fx], sizeof(buf[fx]), "%d", got);
 			}
-			T_EQ_INT(VidRules_GfxMatch(vals, avail, mask), p);
-			T_REQUIRE(text != NULL);
-			T_CHECK((got == RM_FX_TEMPORAL) ? !strcmp(text, full[avail][p]) :
-				strstr(text, got ? rm_fx_name(got) : "no MetalFX") != NULL);
-			/* the menu adds when it is written, and 320 columns hold 40 letters */
-			T_CHECK(strlen(text) + strlen("; on leaving") <= 40);
-		}
+			for (int k = 0; k < looks; k++)
+			{
+				T_EQ_INT(VidRules_GfxHolds(vals, k, mask), k == l);
+			}
+			for (int i = 0; i < VIDGFX_ROWS; i++)
+			{
+				char was[VIDGFX_VALUELEN];
 
-		for (int i = 0; i < VidRules_GfxNum(); i++)
-		{
-			vals[i] = VidRules_GfxValue(p, i, avail, 0);
-			T_CHECK(vals[i] == VidRules_GfxValue(p, i, avail, VIDMFX_ALL));
-			vals[i] = vals[i] ? vals[i] : "7";
+				if (VidRules_GfxValue(l, i, mask))
+				{
+					snprintf(was, sizeof(was), "%s", buf[i]);
+					snprintf(buf[i], sizeof(buf[i]), "%s", "0.25");
+					T_CHECK(!VidRules_GfxHolds(vals, l, mask));
+					snprintf(buf[i], sizeof(buf[i]), "%s", was);
+				}
+			}
 		}
-		T_EQ_INT(VidRules_GfxMatch(vals, avail, 0), p);
-		T_EQ_STR(VidRules_GfxPreset(p, "metal", avail, 0).text, full[avail][p]);
 	}
+	T_CHECK(!VidRules_GfxHolds(vals, -1, VIDMFX_ALL) && !VidRules_GfxHolds(vals, looks, VIDMFX_ALL));
+}
+
+/* TASK374: the save's first word names the preset and the look; an older build's names the preset alone */
+TEST(vidrules_gfx_applied_word_round_trips)
+{
+	const int looks = gfx_num_looks();
+	char word[VIDGFX_WORDLEN], text[128];
+	int look;
+
+	for (int n = 0; n < looks * VIDGFX_COUNT; n++)
+	{
+		T_REQUIRE(VidRules_GfxWord(n % VIDGFX_COUNT, n / VIDGFX_COUNT, word, sizeof(word)));
+		T_CHECK(strchr(word, ' ') == NULL);
+		snprintf(text, sizeof(text), "%s r_hdr=1", word);
+		T_EQ_INT(VidRules_GfxApplied(word, &look), n % VIDGFX_COUNT);
+		T_EQ_INT(look, n / VIDGFX_COUNT);
+		T_EQ_INT(VidRules_GfxApplied(text, &look), n % VIDGFX_COUNT);
+		T_EQ_INT(look, n / VIDGFX_COUNT);
+	}
+	T_EQ_INT(VidRules_GfxApplied("preset=2 r_hdr=1", &look), 2);
+	T_EQ_INT(look, -1);
+	T_EQ_INT(VidRules_GfxApplied("preset=1:1:0.4", &look), -1);	/* no look of the list */
+	T_EQ_INT(VidRules_GfxApplied(NULL, &look), -1);
+	T_EQ_INT(look, -1);
+	T_CHECK(!VidRules_GfxWord(0, looks, word, sizeof(word)) && !VidRules_GfxWord(0, 0, word, 8));
 }
 
 /* the player's own values round-trip; a row the text lacks, or a value that is no number, reads none */

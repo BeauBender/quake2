@@ -188,7 +188,7 @@
 #     declarations (and a "(void)<parameter>;") is RM_RTG_Frame(); RI_Init
 #     calls RM_RT_Init(&rtcaps); and after it RM_RTG_Init();, both before
 #     ri.Vid_MenuInit(); and no *_Init( of the file takes the raw &caps but
-#     RM_FX_Init, which reads only the families. RM_RTG_Init calls
+#     RM_FX_Init, which reads only the families and the name. RM_RTG_Init calls
 #     RM_RTG_Frame too, so a dropped frame call still builds, and &caps for
 #     &rtcaps would build as well. Scratch mutants (the frame call deleted,
 #     moved below another statement; &caps for &rtcaps; RM_RTG_Init deleted,

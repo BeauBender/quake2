@@ -329,11 +329,45 @@ gs_row(const char *cvar)
 	return i;
 }
 
+/* the frame, and the GPU, of these tests: there the three presets are three looks, Stock and two sizes of Enhanced */
+#define GS_W VIDGFX_REF_W
+#define GS_H VIDGFX_REF_H
+#define GS_GPU "11 Apple M6"
+
+/* what preset p sets in row i on it */
+static const char *
+gs_value(int p, int i)
+{
+	return VidRules_GfxValue(VidRules_GfxFit(p, 1, GS_W, GS_H, 1, VIDMFX_ALL), i, VIDMFX_ALL);
+}
+
+/* the first word of the save for it */
+static const char *
+gs_word(int p)
+{
+	static char word[VIDGFX_WORDLEN];
+
+	T_REQUIRE(VidRules_GfxWord(p, VidRules_GfxFit(p, 1, GS_W, GS_H, 1, VIDMFX_ALL), word, sizeof(word)));
+	return word;
+}
+
+static int
+gs_now(void)
+{
+	int look;
+
+	return GfxInForce(&look);
+}
+
 /* the table's cvars archived, as the renderer registers them, and the player's: the values are no preset's */
 static void
 gs_setup(void)
 {
 	stub_client_cvars();
+	viddef.width = GS_W;
+	viddef.height = GS_H;
+	Cvar_Get("r_gpu", GS_GPU, 0);
+	Cvar_Set("r_gpu", GS_GPU);
 	Q_strlcpy(vid_loaded_renderer, "metal", sizeof(vid_loaded_renderer));
 	vid_fullscreen = Cvar_Get("vid_fullscreen", "0", CVAR_ARCHIVE);
 	Cvar_Get("r_rt_available", "1", 0);
@@ -413,7 +447,7 @@ TEST(gfx_preset_over_a_server_value_is_saved)
 		for (int i = 0; i < VidRules_GfxNum(); i++)
 		{
 			const char *cv = VidRules_GfxRow(i)->cvar;
-			const char *want = VidRules_GfxValue(p, i, 1, VIDMFX_ALL);
+			const char *want = gs_value(p, i);
 
 			gs_setup();
 			gs_set(true, cv, "7");
@@ -440,16 +474,16 @@ TEST(gfx_restore_over_a_server_value_is_saved)
 {
 	gs_setup();
 	gs_set(false, "r_metalfx_scale", "0.66");
-	gs_set(false, "r_retexturing", "1");
+	gs_set(false, "r_retexturing", "0");
 	gs_apply(VIDGFX_PERFORMANCE);
 	gs_set(true, "r_metalfx_scale", "0.3");
-	gs_set(true, "r_retexturing", "1");   /* the player's own value, written by the server */
+	gs_set(true, "r_retexturing", "0");   /* the player's own value, written by the server */
 
 	M_Menu_Video_f();
 	gs_item("preset actions...", true);
 	gs_item("restore my settings", true);
 	T_EQ_STR(gs_saved("r_metalfx_scale"), "0.66");
-	T_EQ_STR(gs_saved("r_retexturing"), "1");
+	T_EQ_STR(gs_saved("r_retexturing"), "0");
 	gs_teardown();
 }
 
@@ -659,7 +693,7 @@ static const char *const gs_cvars[][2] = {
 	{ "gl3_overbrightbits", "1" }, { "gl1_minlight", "8" }, { "gl3_colorlight", "0" }, { "r_metalfx", "1" },
 	{ "r_metalfx_scale", "0.5" }, { "r_rt_denoiser", "0" }, { "r_rt_water_hits", "0" }, { "r_rt_ao_scale", "1" },
 	{ "r_rt_ao_rays", "1" }, { "metal_colorspace", "0" }, { "r_rt_ao", "1" }, { "r_rt_water", "1" },
-	{ "r_rt_available", "1" }, { "r_metalfx_modes", "15" }, { "r_hdr", "0" }, { "r_rt_ab", "" }, { "r_mode", "4" },
+	{ "r_rt_available", "1" }, { "r_metalfx_modes", "15" }, { "r_gpu", GS_GPU }, { "r_hdr", "0" }, { "r_rt_ab", "" }, { "r_mode", "4" },
 	{ "vid_fullscreen", "0" }, { "r_md5", "1" }, { "r_retexturing", "1" }
 };
 
@@ -677,8 +711,8 @@ gs_open(const char *renderer)
 	crosshair_scale = Cvar_Get("crosshair_scale", "1", CVAR_ARCHIVE);
 	vid_renderer = Cvar_Get("vid_renderer", renderer, CVAR_ARCHIVE);
 	Cvar_Set("vid_renderer", renderer);
-	viddef.width = 1280;
-	viddef.height = 960;
+	viddef.width = GS_W;
+	viddef.height = GS_H;
 	gs_refused = gs_fails = NULL;
 	gs_fails_with = "r_msaa_samples";
 	gs_fails_at = 0;
@@ -989,12 +1023,12 @@ TEST(vidapply_apply_and_preset_restart_once)
 		{
 		}
 		T_EQ_INT(l->curvalue, p);
-		T_EQ_STR(Cvar_VariableString("r_md5"), "1");
+		T_EQ_STR(Cvar_VariableString("r_presentation"), "0");
 		gs_item("apply", true);
 		gs_close(&s_opengl_menu);
 		gs_frame();
-		T_EQ_INT(gs_restarts, 1);
-		T_EQ_STR(Cvar_VariableString("r_md5"), VidRules_GfxValue(p, 5, 1, VIDMFX_ALL));
+		T_EQ_INT(gs_restarts, p != VIDGFX_PERFORMANCE);	/* whose look is the one that runs */
+		T_EQ_STR(Cvar_VariableString("r_presentation"), gs_value(p, 0));
 	}
 
 	Cvar_Set(VIDGFX_SAVED_CVAR, "");
@@ -1176,7 +1210,7 @@ TEST(vidapply_preset_shown_after_a_mode_that_does_not_apply)
 	gs_leave();
 	for (int i = 0; i < VidRules_GfxNum(); i++)
 	{
-		const char *v = VidRules_GfxValue(VIDGFX_BALANCED, i, 1, VIDMFX_ALL);
+		const char *v = gs_value(VIDGFX_BALANCED, i);
 
 		Cvar_Get(VidRules_GfxRow(i)->cvar, "0", CVAR_ARCHIVE);
 		Cvar_Set(VidRules_GfxRow(i)->cvar, v ? v : "0");
@@ -1185,10 +1219,10 @@ TEST(vidapply_preset_shown_after_a_mode_that_does_not_apply)
 	M_Menu_Video_f();
 	T_EQ_INT(s_gfx_list.curvalue, VIDGFX_BALANCED);
 	gs_step("presentation", -1);
-	gs_step("presentation", -1);
 	T_EQ_INT(s_gfx_list.curvalue, VIDGFX_CUSTOM);
+	gs_step("presentation", 1);
 	gs_step("presentation", 1);	/* Retro, awaiting review */
-	T_EQ_INT(GfxInForce(), VIDGFX_BALANCED);
+	T_EQ_INT(gs_now(), VIDGFX_BALANCED);
 	T_EQ_INT(s_gfx_list.curvalue, VIDGFX_BALANCED);
 	T_EQ_INT(s_pres_list.curvalue, 2);	/* and the mode is still shown */
 	gs_teardown();
@@ -1584,18 +1618,22 @@ TEST(vidapply_an_item_over_a_servers_value_and_back)
 	}
 
 	/* the item, then a preset with a third value, and the renderer does not start: the server's, not the item's */
-	gs_server_runs("metal", "r_presentation", "1");
+	gs_server_runs("metal", "r_presentation", "3");
 	Cvar_Get(VIDGFX_SAVED_CVAR, "", CVAR_ARCHIVE);
 	Cvar_Set(VIDGFX_SAVED_CVAR, "");
-	gs_step("presentation", -1);
+	for (int i = 0; i < 3; i++)
+	{
+		gs_step("presentation", -1);
+	}
+	T_EQ_STR(gs_saved("r_presentation"), "0");
 	gs_choose(VIDGFX_QUALITY);
 	gs_fails = "metal";
 	gs_fails_with = "r_presentation";
-	gs_fails_at = 3;
+	gs_fails_at = 1;
 	gs_restarts = 0;
 	gs_leave();
 	T_EQ_INT(gs_restarts, 2);
-	T_EQ_STR(Cvar_VariableString("r_presentation"), "1");
+	T_EQ_STR(Cvar_VariableString("r_presentation"), "3");
 	T_EQ_STR(gs_saved("r_presentation"), GS_UNSAVED);
 	gs_set(false, "r_presentation", "0");
 	Cvar_Set(VIDGFX_SAVED_CVAR, "");
@@ -1634,7 +1672,7 @@ TEST(vidapply_an_optimizer_run_outlives_the_restart)
 			RTPreset_SetDir(t_tmpdir());
 			for (int i = 0; fit && i < VidRules_GfxNum(); i++)
 			{
-				const char *v = VidRules_GfxValue(VIDGFX_PERFORMANCE, i, 1, VIDMFX_ALL);
+				const char *v = gs_value(VIDGFX_PERFORMANCE, i);
 
 				Cvar_Set(VidRules_GfxRow(i)->cvar, v ? v : "0");
 			}
@@ -2402,7 +2440,7 @@ TEST(try_leftovers_of_slice_d)
 	Cvar_Set("r_hdr_headroom", "4");
 	for (int i = 0; i < VidRules_GfxNum(); i++)
 	{
-		const char *v = VidRules_GfxValue(VIDGFX_BALANCED, i, 1, VIDMFX_ALL);
+		const char *v = gs_value(VIDGFX_BALANCED, i);
 
 		Cvar_Set(VidRules_GfxRow(i)->cvar, v ? v : "0");
 	}
@@ -2511,7 +2549,7 @@ gs_in_force(int p)
 {
 	for (int i = 0; i < VidRules_GfxNum(); i++)
 	{
-		const char *cv = VidRules_GfxRow(i)->cvar, *v = VidRules_GfxValue(p, i, 1, VIDMFX_ALL);
+		const char *cv = VidRules_GfxRow(i)->cvar, *v = gs_value(p, i);
 
 		if (v)
 		{
@@ -2618,8 +2656,8 @@ TEST(gfxleave_in_force_by_every_way_out)
 			T_EQ_INT(gs_restarts, 1);
 			gs_in_force(p);
 			T_EQ_STR(Cvar_VariableString("vid_gamma"), "1.100000");
-			T_EQ_STR(Cvar_VariableString(VIDGFX_SAVED_CVAR), va("preset=%d r_presentation=0 r_metalfx=1 "
-				"r_rt_denoiser=0 r_anisotropic=0 r_md5=0 r_retexturing=1", p));
+			T_EQ_STR(Cvar_VariableString(VIDGFX_SAVED_CVAR), va("%s r_presentation=0 r_metalfx=1 "
+				"r_rt_denoiser=0 r_anisotropic=0 r_md5=0 r_retexturing=1", gs_word(p)));
 			T_EQ_STR(gs_said, "");
 			if (way >= GS_PAGES)
 			{
@@ -2647,7 +2685,7 @@ TEST(gfxleave_in_force_by_every_way_out)
 TEST(gfxleave_a_page_builds_on_it)
 {
 	gs_custom(0);
-	gs_choose(VIDGFX_PERFORMANCE);
+	gs_choose(VIDGFX_BALANCED);
 	gs_item(GS_ROPTS, true);
 	T_EQ_INT(s_mfx_scaler_list.curvalue, 2);
 	gs_frame();
@@ -2742,7 +2780,7 @@ gs_in_force_but(int p, const char *cvar, const char *value)
 	for (int i = 0; i < VidRules_GfxNum(); i++)
 	{
 		const char *cv = VidRules_GfxRow(i)->cvar;
-		const char *v = strcmp(cv, cvar) ? VidRules_GfxValue(p, i, 1, VIDMFX_ALL) : value;
+		const char *v = strcmp(cv, cvar) ? gs_value(p, i) : value;
 
 		if (v)
 		{
@@ -2755,11 +2793,12 @@ gs_in_force_but(int p, const char *cvar, const char *value)
 /* The items of the page that are in a preset's row too. What the player moves after the preset keeps their value, by
    every way out, and the list then reads Custom; a preset that they pick after the item has the item's value too. */
 static const struct { const char *item, *cvar, *one; } gs_own[] = {
-	{ "presentation", "r_presentation", "1" }, { "aniso filtering", "r_anisotropic", "2" }
+	{ "presentation", "r_presentation", "3" }, { "aniso filtering", "r_anisotropic", "2" }
 };
 
 /* each letter a step: the preset that the list is moved to (P, B or Q; C: back to where it opened), the item one on (i)
-   or back (b), and a restart that something else asked for (r) */
+   or back (b), and a restart that something else asked for (r). One on is another value than every preset's: for the
+   presentation Ray traced, three steps from Stock */
 static void
 gs_steps(const char *item, const char *steps)
 {
@@ -2778,7 +2817,10 @@ gs_steps(const char *item, const char *steps)
 		}
 		else
 		{
-			T_CHECK(gs_step(item, (*steps == 'i') ? 1 : -1));
+			for (int n = strcmp(item, "presentation") ? 1 : 3; n > 0; n--)
+			{
+				T_CHECK(gs_step(item, (*steps == 'i') ? 1 : -1));
+			}
 		}
 	}
 }
@@ -2790,7 +2832,7 @@ TEST(gfxleave_an_item_moved_after_it_stands)
 	static const struct { const char *steps; int p, value; } orders[] = {
 		{ "iQ", VIDGFX_QUALITY, -1 }, { "Qi", VIDGFX_QUALITY, 1 }, { "Qib", VIDGFX_QUALITY, 0 },
 		{ "iQb", VIDGFX_QUALITY, 0 }, { "QiB", VIDGFX_BALANCED, -1 }, { "QiPQ", VIDGFX_QUALITY, -1 },
-		{ "QiBib", VIDGFX_BALANCED, 1 }, { "Qir", VIDGFX_QUALITY, 1 }, { "Qri", VIDGFX_QUALITY, 1 },
+		{ "QiBbi", VIDGFX_BALANCED, 1 }, { "Qir", VIDGFX_QUALITY, 1 }, { "Qri", VIDGFX_QUALITY, 1 },
 		{ "irQ", VIDGFX_QUALITY, -1 }, { "Pi", VIDGFX_PERFORMANCE, 1 }
 	};
 
@@ -2902,14 +2944,17 @@ TEST(gfxleave_an_item_moved_after_it_stands)
 
 	/* a presentation that does not apply is shown and never written: the one that the page opened with stays */
 	gs_custom(0);
-	gs_steps("presentation", "Qii");
+	gs_steps("presentation", "Q");
+	gs_step("presentation", 1);
+	gs_step("presentation", 1);
 	T_EQ_INT(s_pres_list.curvalue, 2);
 	gs_leave();
 	gs_in_force_but(VIDGFX_QUALITY, "r_presentation", "0");
 	gs_custom(0);
 	Cvar_Set("r_presentation", "1");
 	gs_restart();
-	gs_steps("presentation", "Qi");
+	gs_steps("presentation", "Q");
+	gs_step("presentation", 1);
 	T_EQ_INT(s_pres_list.curvalue, 2);
 	gs_leave();
 	gs_in_force_but(VIDGFX_QUALITY, "r_presentation", "1");
@@ -2945,7 +2990,7 @@ TEST(gfxleave_back_is_no_change)
 			gs_custom(0);
 			for (int i = 0; p < VIDGFX_CUSTOM && i < VidRules_GfxNum(); i++)
 			{
-				const char *v = VidRules_GfxValue(p, i, 1, VIDMFX_ALL);
+				const char *v = gs_value(p, i);
 
 				gs_line(true, va("set %s %s\n", VidRules_GfxRow(i)->cvar, v ? v : "0"));
 			}
@@ -3137,7 +3182,7 @@ TEST(gfxleave_a_preset_that_fails_is_put_back_and_said)
 	gs_frame();
 	T_EQ_STR(gs_saved("r_md5"), "2");
 	T_EQ_STR(gs_saved("r_metalfx_scale"), "0.7");
-	T_EQ_STR(gs_saved("r_retexturing"), "0");
+	T_EQ_STR(gs_saved("r_retexturing"), "1");
 	T_EQ_STR(Cvar_VariableString("r_presentation"), "0");
 
 	/* a preset with no restart of its own goes back with the item that asked for one: here "presentation", moved after
@@ -3303,7 +3348,7 @@ TEST(gfxleave_two_before_the_restart)
 		}
 		gs_fails = fail ? "metal" : NULL;
 		gs_fails_with = "r_metalfx_scale";
-		gs_fails_at = 0.5;
+		gs_fails_at = 1;
 		gs_pop();
 		gs_frame();
 		T_EQ_INT(gs_restarts, fail ? 2 : 1);
@@ -3441,7 +3486,7 @@ gs_running(int p)
 	gs_setup();
 	for (int i = 0; i < VidRules_GfxNum(); i++)
 	{
-		const char *want = VidRules_GfxValue(p, i, 1, VIDMFX_ALL);
+		const char *want = gs_value(p, i);
 
 		gs_set(false, VidRules_GfxRow(i)->cvar, want ? want : "1");
 	}
@@ -3493,14 +3538,14 @@ TEST(gfx_restart_only_for_a_setting_metal_takes_at_one)
 				want |= !strcmp(cv, at_restart[k]);
 			}
 			/* two values that no preset has */
-			for (int k = 0; k < 2 && VidRules_GfxValue(p, i, 1, VIDMFX_ALL); k++)
+			for (int k = 0; k < 2 && gs_value(p, i); k++)
 			{
 				gs_running(p);
 				gs_set(false, cv, k ? "0.7" : "5");
 				gs_start();
 				gs_apply(p);
 				T_EQ_INT(gs_wants(), want);
-				T_EQ_STR(Cvar_VariableString(cv), VidRules_GfxValue(p, i, 1, VIDMFX_ALL));
+				T_EQ_STR(Cvar_VariableString(cv), gs_value(p, i));
 			}
 		}
 	}
@@ -3645,24 +3690,24 @@ TEST(gfx_kept_settings_are_never_a_presets)
 	{
 		T_CHECK(!VidRules_GfxSavedValue(Cvar_VariableString(VIDGFX_SAVED_CVAR), i, v, sizeof(v)));
 	}
-	T_EQ_STR(Cvar_VariableString(VIDGFX_SAVED_CVAR), "preset=0");
+	T_EQ_STR(Cvar_VariableString(VIDGFX_SAVED_CVAR), gs_word(VIDGFX_PERFORMANCE));
 	M_Menu_Video_f();
 	gs_item("preset actions...", true);
 	T_EQ_STR(gs_item("restore my settings", false)->statusbar, "none of yours kept: empties the save");
 	gs_restore();
-	T_CHECK(GfxInForce() == VIDGFX_PERFORMANCE);
+	T_CHECK(gs_now() == VIDGFX_PERFORMANCE);
 
 	/* restored: the next preset keeps what is there as the player's, a preset's value too where none was kept,
 	   and the one after it the same ones */
 	gs_set(false, "r_hdr", "1");
 	gs_apply(VIDGFX_BALANCED);
 	gs_apply(VIDGFX_QUALITY);
-	T_EQ_STR(Cvar_VariableString(VIDGFX_SAVED_CVAR), "preset=2 r_presentation=0 r_metalfx=2 r_metalfx_scale=0.5 "
-		"r_rt_denoiser=1 r_anisotropic=16 r_md5=0 r_retexturing=0 r_hdr=1");
+	T_EQ_STR(Cvar_VariableString(VIDGFX_SAVED_CVAR), va("%s r_presentation=0 r_metalfx=0 r_metalfx_scale=1 "
+		"r_rt_denoiser=1 r_anisotropic=16 r_md5=1 r_retexturing=1 r_hdr=1", gs_word(VIDGFX_QUALITY)));
 	gs_restore();   /* the text it showed */
 	T_EQ_STR(s_gfx_restore.generic.statusbar, "brings back your values from before");
 	T_EQ_STR(gs_saved("r_hdr"), "1");
-	T_EQ_STR(gs_saved("r_md5"), "0");
+	T_EQ_STR(gs_saved("r_presentation"), "0");
 	gs_teardown();
 }
 
@@ -3698,7 +3743,7 @@ TEST(gfx_apply_reclaims_a_respelled_value)
 		gs_set(true, cv, respelled[k][1]);
 		T_EQ_STR(gs_saved(cv), GS_UNSAVED);
 		gs_apply(VIDGFX_CUSTOM);   /* the item still reads Balanced */
-		T_EQ_STR(gs_saved(cv), VidRules_GfxValue(VIDGFX_BALANCED, gs_row(cv), 1, VIDMFX_ALL));
+		T_EQ_STR(gs_saved(cv), gs_value(VIDGFX_BALANCED, gs_row(cv)));
 	}
 
 	/* in the visit that wrote the preset, for a page that was opened; and the one that ran before, when Metal did not
@@ -3718,9 +3763,9 @@ TEST(gfx_apply_reclaims_a_respelled_value)
 		gs_out(GS_PAGES);
 		gs_leave();
 		T_CHECK(gs_menu == &s_opengl_menu);
-		gs_set(true, "r_metalfx_scale", "0.500");
+		gs_set(true, "r_metalfx_scale", fail ? "1.0" : "0.500");
 		gs_out(4);
-		T_EQ_STR(gs_saved("r_metalfx_scale"), "0.5");
+		T_EQ_STR(gs_saved("r_metalfx_scale"), fail ? "1" : "0.5");
 	}
 	gs_custom_end();
 
@@ -3743,13 +3788,13 @@ TEST(gfx_apply_reclaims_a_respelled_value)
 static void
 gs_left(const char *cv, const char *own)
 {
-	const char *want = VidRules_GfxValue(VIDGFX_BALANCED, gs_row(cv), 1, VIDMFX_ALL);
+	const char *want = gs_value(VIDGFX_BALANCED, gs_row(cv));
 
 	gs_setup();
 	gs_apply(VIDGFX_BALANCED);
 	gs_start();
 	gs_set(false, cv, own);
-	T_CHECK(GfxInForce() == VIDGFX_CUSTOM);
+	T_CHECK(gs_now() == VIDGFX_CUSTOM);
 	gs_set(true, cv, want);
 	gs_apply(VIDGFX_CUSTOM);
 	T_EQ_INT(s_gfx_opened, VIDGFX_BALANCED);
@@ -3790,7 +3835,7 @@ TEST(gfx_apply_leaves_every_row_set_by_hand)
 	}
 	for (int i = 0; i < VidRules_GfxNum(); i++)
 	{
-		gs_set(true, VidRules_GfxRow(i)->cvar, VidRules_GfxValue(VIDGFX_BALANCED, i, 1, VIDMFX_ALL));
+		gs_set(true, VidRules_GfxRow(i)->cvar, gs_value(VIDGFX_BALANCED, i));
 	}
 	gs_apply(VIDGFX_CUSTOM);
 	T_EQ_INT(s_gfx_opened, VIDGFX_BALANCED);
@@ -3836,6 +3881,7 @@ TEST(gfx_apply_leaves_a_console_write)
 /* only "preset=" and the one digit of a preset name one; the player can type any text there */
 TEST(gfx_apply_reads_a_strict_preset_word)
 {
+	int look;
 	static const struct { const char *save; int names; } saves[] = {
 		{ "preset=0", 0 }, { "preset=1", 1 }, { "preset=1 ", 1 }, { "preset=2 r_hdr=1", 2 },
 		{ "preset=", -1 }, { "preset= 1", -1 }, { "preset= r_hdr=1", -1 }, { "preset=3", -1 }, { "preset=99", -1 },
@@ -3845,17 +3891,17 @@ TEST(gfx_apply_reads_a_strict_preset_word)
 
 	for (size_t k = 0; k < ARRLEN(saves); k++)
 	{
-		T_EQ_INT(GfxApplied(saves[k].save), saves[k].names);
+		T_EQ_INT(VidRules_GfxApplied(saves[k].save, &look), saves[k].names);
 		for (int p = 0; p < VIDGFX_COUNT; p++)
 		{
 			gs_running(p);
 			Cvar_Set(VIDGFX_SAVED_CVAR, saves[k].save);
-			gs_line(true, va("set r_anisotropic %s.0\n", VidRules_GfxValue(p, gs_row("r_anisotropic"), 1, VIDMFX_ALL)));
+			gs_line(true, va("set r_anisotropic %s.0\n", gs_value(p, gs_row("r_anisotropic"))));
 			T_EQ_STR(gs_saved("r_anisotropic"), GS_UNSAVED);
 			gs_apply(VIDGFX_CUSTOM);
 			T_EQ_INT(s_gfx_opened, p);
 			T_EQ_STR(gs_saved("r_anisotropic"),
-				(saves[k].names == p) ? VidRules_GfxValue(p, gs_row("r_anisotropic"), 1, VIDMFX_ALL) : GS_UNSAVED);
+				(saves[k].names == p) ? gs_value(p, gs_row("r_anisotropic")) : GS_UNSAVED);
 		}
 	}
 	gs_teardown();
@@ -3877,7 +3923,7 @@ TEST(gfx_apply_takes_no_preset_a_server_wrote)
 			const char *cv = VidRules_GfxRow(i)->cvar;
 
 			gs_line(true, va("set %s 7\n", cv));
-			gs_set(true, cv, VidRules_GfxValue(VIDGFX_BALANCED, i, 1, VIDMFX_ALL));
+			gs_set(true, cv, gs_value(VIDGFX_BALANCED, i));
 		}
 		Q_strlcpy(vid_loaded_renderer, (own == 2) ? "soft" : "metal", sizeof(vid_loaded_renderer));
 		gs_apply(VIDGFX_CUSTOM);
@@ -4117,38 +4163,40 @@ TEST(vidapply_ray_traced_over_a_servers_value)
 	gs_teardown();
 }
 
-/* FIX439: each preset on a GPU with the spatial scaler alone and on one with none, left and opened again after the
-   renderer's fallback: it reads its name, the line under it fits, a server's spelling of it is the player's again with
+/* FIX439: each preset on a GPU with the spatial scaler alone and on one with none, with ray tracing and without, left and
+   opened again after the renderer's fallback: it reads its name, though two of them are the same look then, the line
+   under it says what the GPU lacks and fits, a server's spelling of it is the player's again with
    "apply", the restart is only for what changes, and "fit to this Mac" is live where there is a size to time */
 TEST(gfxleave_a_preset_without_the_temporal_scaler)
 {
 	for (int n = 0; n < VIDGFX_COUNT * 4; n++)
 	{
 		const int p = n / 4, rt = n & 1, mask = (n & 2) ? VIDMFX_OFF : (VIDMFX_OFF | VIDMFX_SPATIAL);
+		const qboolean enhanced = p != VIDGFX_PERFORMANCE && rt && !(n & 2);	/* below full size; else Stock */
 		const char *text;
 
 		gs_custom(0);
 		gs_leave();
 		Cvar_Set("r_rt_available", rt ? "1" : "0");
 		Cvar_Set("r_metalfx_modes", va("%d", mask));
-		gs_set(false, "r_md5", "1");	/* Balanced's and Quality's, as r_retexturing is */
+		gs_set(false, "r_md5", "1");	/* every preset's, as r_retexturing is */
 		gs_restart();
 		M_Menu_Video_f();
 		gs_restarts = 0;
 		gs_choose(p);
 		text = s_gfx_list.generic.statusbar;
-		T_CHECK(strstr(text, (n & 2) ? "no MetalFX; on leaving" : "spatial") != NULL);
+		T_CHECK(strstr(text, rt ? "no temporal scaler" : "no ray tracing") != NULL);
 		T_CHECK(strlen(text) <= 40 && !strcmp(text + strlen(text) - strlen("; on leaving"), "; on leaving"));
 		gs_leave();
-		T_EQ_INT(gs_restarts, p == VIDGFX_PERFORMANCE);
-		T_EQ_STR(gs_saved("r_presentation"), "0");
-		T_EQ_STR(gs_saved("r_metalfx"), (n & 2) ? "0" : "1");
-		T_EQ_INT(rm_fx_fallback(rm_fx_read(Cvar_VariableValue("r_metalfx")), mask), (n & 2) ? 0 : 1);
+		T_EQ_INT(gs_restarts, enhanced);
+		T_EQ_STR(gs_saved("r_presentation"), enhanced ? "1" : "0");
+		T_EQ_STR(gs_saved("r_metalfx"), enhanced ? "1" : "0");
+		T_EQ_INT(rm_fx_fallback(rm_fx_read(Cvar_VariableValue("r_metalfx")), mask), enhanced);
 		M_Menu_Video_f();
 		T_EQ_INT(s_gfx_list.curvalue, p);
-		gs_set(true, "r_metalfx", (n & 2) ? "0.0" : "1.0");
+		gs_set(true, "r_metalfx", enhanced ? "1.0" : "0.0");
 		gs_item("apply", true);
-		T_EQ_STR(gs_saved("r_metalfx"), (n & 2) ? "0" : "1");
+		T_EQ_STR(gs_saved("r_metalfx"), enhanced ? "1" : "0");
 		M_Menu_Video_f();
 		gs_item("preset actions...", true);
 		if (n & 2)
@@ -4159,6 +4207,72 @@ TEST(gfxleave_a_preset_without_the_temporal_scaler)
 	}
 	Cvar_Set("r_rt_available", "1");
 	Cvar_Set("r_metalfx_modes", "15");
+	gs_custom_end();
+}
+
+/* TASK374: the size of the frame changes under a preset in force: it stays, with the look that was chosen, and says that
+   it can be picked again; picked again it takes the look for the new size, and the player's own values stay kept */
+TEST(gfxleave_a_preset_stays_when_the_size_changes)
+{
+	char kept[256];
+
+	gs_custom(0);
+	gs_choose(VIDGFX_BALANCED);
+	T_EQ_STR(s_gfx_list.generic.statusbar, "aims at 60 frames a second; on leaving");
+	gs_leave();
+	gs_in_force(VIDGFX_BALANCED);
+	Q_strlcpy(kept, strchr(Cvar_VariableString(VIDGFX_SAVED_CVAR), ' '), sizeof(kept));
+	M_Menu_Video_f();
+	T_EQ_STR(s_gfx_list.generic.statusbar, "aims at 60 frames a second");
+	gs_leave();
+
+	viddef.width = GS_W / 2;
+	viddef.height = GS_H / 2;
+	gs_restarts = 0;
+	M_Menu_Video_f();
+	T_EQ_INT(s_gfx_list.curvalue, VIDGFX_BALANCED);
+	T_EQ_STR(s_gfx_list.generic.statusbar, "aims at 60 fps; pick it again to fit");
+	T_CHECK(strlen(s_gfx_list.generic.statusbar) <= 40);
+	gs_out(4);	/* "apply" is not a choice of the preset */
+	gs_in_force(VIDGFX_BALANCED);
+	T_EQ_INT(gs_restarts, 0);
+
+	M_Menu_Video_f();
+	gs_choose(VIDGFX_QUALITY);
+	gs_choose(VIDGFX_BALANCED);
+	T_EQ_STR(s_gfx_list.generic.statusbar, "aims at 60 frames a second; on leaving");
+	gs_leave();
+	T_EQ_STR(gs_saved("r_presentation"), "1");
+	T_EQ_STR(gs_saved("r_metalfx"), "0");
+	T_EQ_STR(gs_saved("r_metalfx_scale"), "1");
+	T_EQ_STR(Cvar_VariableString(VIDGFX_SAVED_CVAR), va("preset=1:1:1%s", kept));
+	M_Menu_Video_f();
+	T_EQ_INT(s_gfx_list.curvalue, VIDGFX_BALANCED);
+	T_EQ_STR(s_gfx_list.generic.statusbar, "aims at 60 frames a second");
+	gs_custom_end();
+}
+
+/* the save of an older build, "preset=<number>" with no look: its preset is in force where the cvars hold the one for this
+   size, its values come back, and the next preset keeps them */
+TEST(gfxleave_reads_the_save_of_an_older_build)
+{
+	gs_custom(0);
+	gs_leave();
+	Cvar_Set(VIDGFX_SAVED_CVAR, "preset=1 r_presentation=0 r_metalfx=1 r_md5=0");
+	gs_set(false, "r_presentation", "3");	/* Balanced as it was: Ray traced at 1/2 */
+	M_Menu_Video_f();
+	T_EQ_INT(s_gfx_list.curvalue, VIDGFX_CUSTOM);
+	gs_choose(VIDGFX_BALANCED);
+	gs_leave();
+	gs_in_force(VIDGFX_BALANCED);
+	T_EQ_STR(Cvar_VariableString(VIDGFX_SAVED_CVAR), "preset=1:1:0.5 r_presentation=0 r_metalfx=1 r_md5=0");
+	Cvar_Set(VIDGFX_SAVED_CVAR, "preset=1 r_presentation=0 r_metalfx=1 r_md5=0");
+	T_EQ_INT(gs_now(), VIDGFX_BALANCED);
+	gs_restore();
+	T_EQ_STR(gs_saved("r_presentation"), "0");
+	T_EQ_STR(gs_saved("r_metalfx"), "1");
+	T_EQ_STR(gs_saved("r_md5"), "0");
+	T_EQ_STR(Cvar_VariableString(VIDGFX_SAVED_CVAR), "");
 	gs_custom_end();
 }
 
@@ -4208,15 +4322,16 @@ TEST(gfxleave_a_server_does_not_say_what_the_gpu_has)
 		}
 		for (int i = 0; i < VidRules_GfxNum(); i++)
 		{
-			const char *v = VidRules_GfxValue(VIDGFX_QUALITY, i, Cvar_VariableValue("r_rt_available") != 0, MetalModeMask());
+			const char *v = VidRules_GfxValue(GfxLookFor(VIDGFX_QUALITY), i, MetalModeMask());
 
 			if (v)
 			{
 				T_EQ_STR(gs_saved(VidRules_GfxRow(i)->cvar), v);
 			}
 		}
-		T_EQ_STR(gs_saved("r_presentation"), rows[n / 2].traced ? "3" : "0");
-		T_EQ_STR(gs_saved("r_metalfx"), !strcmp(own, "3") ? "1" : "2");
+		/* Quality is Enhanced: with the spatial scaler where there is no other, Stock without ray tracing */
+		T_EQ_STR(gs_saved("r_presentation"), strcmp(own, "0") ? "1" : "0");
+		T_EQ_STR(gs_saved("r_metalfx"), !strcmp(own, "0") ? "0" : !strcmp(own, "3") ? "1" : "2");
 		M_Menu_Video_f();
 		T_EQ_INT(s_gfx_list.curvalue, VIDGFX_QUALITY);
 	}
