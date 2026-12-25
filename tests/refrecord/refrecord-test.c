@@ -4166,10 +4166,11 @@ TestCvarRules(void)
 	const char *never_lit[] = { "vid_renderer", "vid_fullscreen", "vid_displayindex",
 		"vid_displayrefreshrate", "vid_highdpiaware", "vid_rate", "r_mode", "r_customwidth",
 		"r_customheight", "r_vsync", "r_msaa_samples" };
-	const char *yes[] = { "r_lerpmodels", "gl1_minlight", "gl3_intensity", "gl_polyblend",
+	const char *yes[] = { "r_lerpmodels", "gl1_minlight", "gl_polyblend",
 		"sw_waterwarp", "vid_gamma" };
-	/* the player's identity, the address book and the server's name included */
-	const char *no[] = { "cl_gun", "rate", "r", "gl1", "R_lerpmodels", "xr_lerpmodels", "glx_a",
+	/* the player's identity, the address book and the server's name included, and
+	   a setting of a renderer that was removed (TASK382) */
+	const char *no[] = { "cl_gun", "rate", "r", "gl1", "gl3_intensity", "R_lerpmodels", "xr_lerpmodels", "glx_a",
 		"logfile", "name", "skin", "adr0", "adr8", "hostname", "password", "rcon_password", "" };
 	char longname[REFREC_MAX_STRING + 1];
 	size_t i;

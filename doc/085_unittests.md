@@ -66,7 +66,9 @@ each of the two includes its renderer's `rm_light.c` or `sw_light.c`
 for the light point. `test_sw_model.c` also includes what draws a face
 (`sw_poly.c`, `sw_surf.c`, `sw_bsp.c`, `sw_rast.c`, `sw_edge.c` and
 `sw_scan.c`), and draws faces into a small view. `test_rm_image.c`
-includes `rm_image.c`, with the call that sets the samplers noted (FIX444). The last line says how many tests ran and how many failed; the
+includes `rm_image.c`, with the call that sets the samplers noted (FIX444).
+Both use the rules of `rm_pure.c`, which is linked in, not stubbed, and
+`test_rm_model.c` the matrices of `mtl_matrix.c`. The last line says how many tests ran and how many failed; the
 exit status is 1 when a test failed and 2 when no test ran at all (a
 name filter that matches nothing, or a usage error), so a run that
 proved nothing never passes. `make clean` removes the build. Run it
