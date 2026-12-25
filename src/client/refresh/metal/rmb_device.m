@@ -87,6 +87,10 @@ static CGColorSpaceRef rmb_hdr_cs;
 
 static atomic_ulong rmb_failed;
 static int rmb_sync = 1;
+/* the GPU's time for the frames drawn (rmb.h, TASK374), written by the completed handlers under the lock */
+static os_unfair_lock rmb_busy_lock = OS_UNFAIR_LOCK_INIT;
+static rm_busy_t rmb_busy;
+static int rmb_busy_want;
 static rmb_frames_t rmb_frames;   /* the frame slots a drain gave up on, until rmb_attach (header/rmb_drain.h, FIX84) */
 
 dispatch_time_t
@@ -644,8 +648,21 @@ rmb_watch_until(id<MTLCommandBuffer> cmd, dispatch_group_t done)
 		}];
 	}
 
+	/* not the copies to the drawable, which may wait for the display: the present queue's (done), and the frame's own */
+	const int busy = rmb_busy_want && !done && ![cmd.label isEqualToString:@"ref_metal present"];
+
 	[cmd addCompletedHandler:^(id<MTLCommandBuffer> b) {
 		unsigned long n;
+
+		if (busy && b.status == MTLCommandBufferStatusCompleted)
+		{
+			const double start = b.GPUStartTime, end = b.GPUEndTime;
+			const int frame = [b.label isEqualToString:@"ref_metal frame"];
+
+			os_unfair_lock_lock(&rmb_busy_lock);
+			rm_busy_add(&rmb_busy, start, end, frame);
+			os_unfair_lock_unlock(&rmb_busy_lock);
+		}
 
 		if (timing && b.status == MTLCommandBufferStatusCompleted)
 		{
@@ -1335,6 +1352,34 @@ rmb_rate_counts(unsigned long *frames, unsigned long *no_drawable)
 {
 	*frames = rmb_counts.frames;
 	*no_drawable = rmb_counts.no_drawable;
+}
+
+void
+rmb_busy_set(int on)
+{
+	if (on && !rmb_busy_want)
+	{
+		os_unfair_lock_lock(&rmb_busy_lock);
+		memset(&rmb_busy, 0, sizeof(rmb_busy));
+		os_unfair_lock_unlock(&rmb_busy_lock);
+	}
+
+	rmb_busy_want = on;
+}
+
+int
+rmb_busy_on(void)
+{
+	return rmb_busy_want;
+}
+
+void
+rmb_busy_read(unsigned long *frames, double *ms)
+{
+	os_unfair_lock_lock(&rmb_busy_lock);
+	*frames = rmb_busy.frames;
+	*ms = rmb_busy.at * 1000.0;
+	os_unfair_lock_unlock(&rmb_busy_lock);
 }
 
 void

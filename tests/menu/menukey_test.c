@@ -289,6 +289,16 @@ static int opt_running, opt_menu_running, optres_shown;
 int Optimize_Running(void) { return opt_running; }
 int Optimize_MenuRunning(void) { return opt_menu_running; }
 void M_Menu_OptimizeResult_f(void) { optres_shown++; }
+void M_Menu_GfxSpeed_f(void) { }
+static int opt_speed_on;   /* TASK374: optimize speed is on; the main menu's opening stops it */
+int
+Optimize_StopSpeed(void)
+{
+	const int on = opt_speed_on;
+
+	opt_speed_on = 0;
+	return on;
+}
 
 /* TASK331 slice B: the run as cl_upscale_cmd.c says it */
 static int up_running, up_cancels, up_ended, up_frommenu;
