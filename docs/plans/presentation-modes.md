@@ -63,7 +63,7 @@ because `config.cfg` stores it.
 
 `r_presentation` is one archived integer cvar, read by `ref_metal` only and
 documented in `doc/040_cvarlist.md` by the card that adds it. It applies at
-`vid_restart` (the video menu's Apply runs one), because retro changes the
+`vid_restart` (the video menu restarts the renderer as its page is left), because retro changes the
 texture upload and RT-primary builds a light table at map load. A mode the
 device cannot run reads back `0` with one report line, the same shape as
 TASK60's forcing of the effect cvars, at start-up and in `vid_restart`

@@ -1,6 +1,7 @@
 #!/bin/sh
 # Invariant: the docs name no bench variable or function, and no lock exit
-# code, that the scripts do not define (TASK313, docs/runbook/TASK313.md).
+# code, that the scripts do not define (TASK313, docs/runbook/TASK313.md), and
+# they name every workflow (TASK263).
 #
 # Rule 1. docs/plans/*.md, docs/README.md and doc/085_unittests.md name no
 # BENCH_* variable and no bench_* function that nothing under scripts/
@@ -23,6 +24,8 @@
 # with the command's own status", the scripts/bench/bench.sh header, the
 # scripts/bench/core/lock.sh header), each with its meaning word near it;
 # a code of 64 to 125 that the passage lists and this table lacks fails too.
+# Rule 3. The table of docs/README.md has a row for every workflow file, which
+# starts with "| `<file name>` | ". What the row says is not compared.
 #
 # What it cannot see: a name built at run time ("BENCH_$x"), a name used in
 # a code span but not in the form BENCH_UPPER or bench_lower, a variable
@@ -37,10 +40,10 @@
 # Self-cases: unless DOCNAMES_NOSELF is set, the check ends by running
 # itself on a scratch copy of the tree with one mutation at a time (a
 # stale name, a name exempted by its own clause or not by a neighbour's, a
-# missing exit code, a changed meaning) and fails if a rule did not fire,
-# or fired on a line it must pass. "must fail and passed" can also mean that
-# the sed anchor of a self-case no longer matches the text it edits (a header
-# of bench.sh was reworded): then fix the self-case.
+# missing exit code, a changed meaning, a workflow without its row) and fails
+# if a rule did not fire, or fired on a line it must pass. "must fail and
+# passed" can also mean that the sed anchor of a self-case no longer matches the
+# text it edits (a header of bench.sh was reworded): then fix the self-case.
 #
 # The self-cases never write through a link: the copy dereferences links, and
 # every write replaces the copy's file with a new regular file. A self-case
@@ -153,12 +156,18 @@ for p in doc bench lock; do
 	done
 done
 
+# ---- Rule 3
+for f in .github/workflows/*.y*ml; do
+	grep -qF "| \`${f##*/}\` | " docs/README.md || bad "docs/README.md has no row for $f"
+done
+
 # ---- Self-cases: each mutation of a scratch copy must give the verdict named.
 if [ -z "${DOCNAMES_NOSELF:-}" ]; then
 	root=$(pwd)
 	mkdir "$tmp/copy"
-	mkdir "$tmp/copy/docs" "$tmp/copy/doc"
+	mkdir "$tmp/copy/docs" "$tmp/copy/doc" "$tmp/copy/.github"
 	cp -RL scripts "$tmp/copy/"
+	cp -RL .github/workflows "$tmp/copy/.github/"
 	cp -RL docs/plans docs/README.md "$tmp/copy/docs/"
 	cp -L doc/085_unittests.md "$tmp/copy/doc/"
 	# selfcase <ok|fail> <label> <file> <sed-expr|-> <text|-> <words in the output>:
@@ -206,12 +215,14 @@ BENCH_ZZZ_* is used.' BENCH_NOSUCH bench_nofunc BENCH_NOPE_X BENCH_OTHER_Y BENCH
 	selfcase fail 'exit code 75 changed' scripts/bench/bench.sh 's/^# 75 the lock wait ran out;/# 75 the lock gave out;/' - 'exit code 75 a different meaning'
 	selfcase fail 'extra code' scripts/bench/bench.sh 's/^# 75 the lock wait/# 99 x; 75 the lock wait/' - 'exit code 99'
 	selfcase fail 'anchor phrase moved' scripts/bench/bench.sh 's/Exit status:/Exit codes:/' - 'was not found'
+	selfcase fail 'workflow without its row' docs/README.md '/^| `prune-branches\.yml` | /d' - 'no row for .github/workflows/prune-branches.yml'
 	# a doc that is a symlink is not written through: the victim stays as it was
 	# (the inner run skips this case, DOCNAMES_NOLINK, or it would recurse)
 	if [ -z "${DOCNAMES_NOLINK:-}" ]; then
 	ln_root="$tmp/ln"
-	mkdir "$ln_root" "$ln_root/docs" "$ln_root/doc"
+	mkdir "$ln_root" "$ln_root/docs" "$ln_root/doc" "$ln_root/.github"
 	cp -RL scripts "$ln_root/"
+	cp -RL .github/workflows "$ln_root/.github/"
 	cp -RL docs/plans "$ln_root/docs/"
 	cp -L doc/085_unittests.md "$ln_root/doc/"
 	cat docs/README.md > "$tmp/victim"; cp "$tmp/victim" "$tmp/victim.orig"

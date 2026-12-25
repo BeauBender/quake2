@@ -313,19 +313,42 @@ FindSpawnfield(const char *key)
    src/client/header/client.h, both SHRT_MAX, so the limit is
    SHRT_MAX + 1 edicts. Numbers above 1023 are sent and received (only
    the per-frame visible count is capped, in cl_parse.c). The game
-   cannot see server.h, hence the local constant. */
-#define GAME_MAX_ENTITIES (SHRT_MAX + 1)
+   cannot see server.h, hence GAME_MAX_ENTITIES in local.h. */
+
+/*
+ * A count out of a cvar. The limits come before the conversion: that of a
+ * float outside the range of int, or of not a number, is undefined. What
+ * is over the engine's limit comes out over it, and what is not over zero
+ * as zero, so that InitAllocations writes the cvar back.
+ */
+static int
+CvarCount(float value)
+{
+	if (value > GAME_MAX_ENTITIES)
+	{
+		return GAME_MAX_ENTITIES + 1;
+	}
+
+	return (value > 0) ? (int)value : 0;
+}
 
 static void
 InitAllocations(void)
 {
-	int num_c = maxclients->value;
-	int num_e = maxentities->value;
+	int num_c = CvarCount(maxclients->value);
+	int num_e = CvarCount(maxentities->value);
 
 	if (num_c < 1)
 	{
 		num_c = 1;
 		gi.cvar_forceset("maxclients", "1");
+	}
+
+	/* the world and the clients have to fit into the entities */
+	if (num_c > (GAME_MAX_ENTITIES - 1))
+	{
+		num_c = GAME_MAX_ENTITIES - 1;
+		gi.cvar_forceset("maxclients", va("%d", num_c));
 	}
 
 	if (num_e < (num_c + 1))
@@ -362,6 +385,8 @@ InitAllocations(void)
 void
 InitGame(void)
 {
+	G_ResetUses();
+
 	gi.dprintf("Game is starting up.\n");
 	gi.dprintf("Game is %s built on %s.\n", GAMEVERSION, BUILD_DATE);
 
@@ -961,6 +986,13 @@ SanitizeClientStruct(FILE *f, gclient_t *cl)
 	/* a pointer of the game that saved */
 	cl->chase_target = NULL;
 
+	/* the view and what it is made of, each a run of floats */
+	G_BoundView(&cl->ps);
+	G_BoundAngles(cl->kick_angles, &cl->next_drown_time - cl->kick_angles);
+
+	/* the four timers, in frames: up to 155 days in one level */
+	G_BoundNumbers(&cl->quad_framenum, 4, 1 << 27);
+
 	ValidateSelectedItem(cl);
 	cl->ammo_index = GetWeaponAmmoIndex(cl->pers.weapon);
 	cl->flood_whenhead = 0;
@@ -1313,6 +1345,9 @@ SanitizeLevelStruct(FILE *f)
 
 	level.pic_health = gi.imageindex("i_health");
 
+	G_BoundPosition(level.intermission_origin);
+	G_BoundAngles(level.intermission_angle, 3);
+
 	CheckRange(f, "the body queue's slot", level.body_que, 0, BODY_QUEUE_SIZE - 1);
 
 	/* AI_SetSightClient counts from it to the
@@ -1331,33 +1366,98 @@ ReadLevelLocals(FILE *f)
 }
 
 /*
- * The game follows the links of a team to
- * their end, so a ring of them has to go.
+ * What the game teams, and what is a team of one
+ * without a team: a door and a part of a turret.
+ */
+static qboolean
+NeedsMaster(const edict_t *ent)
+{
+	return ent->team || (ent->blocked == door_blocked) || (ent->blocked == turret_blocked);
+}
+
+/*
+ * The game follows the links of a team to their
+ * end, so each has to lead to one of the same team,
+ * and a ring of them has to go. An item moves its
+ * teamchain into its chain when it drops to the
+ * floor, so the two are one way, and never both.
  */
 static void
-CheckChain(FILE *f, const char *what, size_t ofs)
+CheckTeams(FILE *f)
 {
 	int *seen = gi.TagMalloc(game.maxentities * sizeof(*seen), TAG_LEVEL);
+	edict_t *ent, *next;
 	int i;
+
+	for (i = 0, ent = g_edicts; i < globals.num_edicts; i++, ent++)
+	{
+		const edict_t *master = ent->teammaster;
+
+		if (ent->teamchain && ent->chain)
+		{
+			fclose(f);
+			gi.error("Damaged savegame: entity %d has a teamchain and a chain", i);
+		}
+
+		/* A good save can have these: a killtarget
+		   takes an entity out of its team. */
+		if (master ? (!master->inuse || (master->teammaster != master)) : NeedsMaster(ent))
+		{
+			ent->teammaster = ent;
+		}
+	}
+
+	for (i = 0, ent = g_edicts; i < globals.num_edicts; i++, ent++)
+	{
+		next = ent->teamchain ? ent->teamchain : ent->chain;
+
+		if (next && (!next->inuse || (next->teammaster != ent->teammaster)))
+		{
+			ent->teamchain = ent->chain = NULL;
+		}
+	}
 
 	for (i = 0; i < globals.num_edicts; i++)
 	{
-		edict_t *ent = &g_edicts[i];
-
-		while (ent && !seen[ent - g_edicts])
+		for (ent = &g_edicts[i]; ent && !seen[ent - g_edicts]; ent = next)
 		{
 			seen[ent - g_edicts] = i + 1;
-			ent = *(edict_t **)((byte *)ent + ofs);
+			next = ent->teamchain ? ent->teamchain : ent->chain;
 		}
 
 		if (ent && (seen[ent - g_edicts] == i + 1))
 		{
 			fclose(f);
-			gi.error("Damaged savegame: the %s of entity %d has no end", what, i);
+			gi.error("Damaged savegame: the %s of entity %d has no end",
+				ent->teamchain ? "teamchain" : "chain", i);
 		}
 	}
 
 	gi.TagFree(seen);
+}
+
+/*
+ * The moves of a monster lead to each of these, and
+ * nobody asks there. It has all four since it was
+ * spawned; the driver of a turret has only a stand.
+ */
+static void
+CheckMonsters(FILE *f)
+{
+	const edict_t *ent;
+	int i;
+
+	for (i = 0, ent = g_edicts; i < globals.num_edicts; i++, ent++)
+	{
+		const monsterinfo_t *info = &ent->monsterinfo;
+
+		if (((ent->think == monster_think) || info->walk || info->run || info->checkattack) &&
+			(!info->stand || !info->walk || !info->run || !info->checkattack))
+		{
+			fclose(f);
+			gi.error("Damaged savegame: the monster %d has no stand, walk, run or checkattack", i);
+		}
+	}
 }
 
 /*
@@ -1438,13 +1538,15 @@ ReadLevel(const char *filename)
 			ent->classname = "noclass";
 		}
 
+		G_BoundMotion(ent);
+
 		/* let the server rebuild world links for this ent */
 		memset(&ent->area, 0, sizeof(ent->area));
 		gi.linkentity(ent);
 	}
 
-	CheckChain(f, "teamchain", FOFS(teamchain));
-	CheckChain(f, "chain", FOFS(chain));
+	CheckTeams(f);
+	CheckMonsters(f);
 
 	fclose(f);
 

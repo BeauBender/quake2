@@ -1,15 +1,17 @@
 #!/bin/sh
 # Invariant (FIX162): the call sites in src/client/cl_keyboard.c that FIX156
-# and the key-index fix made safe stay safe. The unit suite cannot link
-# cl_keyboard.c (it needs the input, menu and video layers), so the sites are
+# and the key-index fix made safe stay safe. The unit suite does not link
+# cl_keyboard.c (it needs the input, menu and video layers; only
+# tests/unit/test_cbuf_lines.c includes it), so the sites are
 # held here, as source rules over the real file. Each rule reads a
 # comment-stripped, whitespace-collapsed copy, so a reformat passes and a
 # revert fails:
 #
-#  1. no Cbuf_AddText( keybindings[ ... ) anywhere in the file, and Key_Event
-#     queues bound text only through Key_AddBindingText (the four calls the
-#     file has today are counted, four are required), with no
-#     Cbuf_AddText on kb, cmd or keybindings;
+#  1. no Cbuf_AddText( or Cbuf_AddLine( keybindings[ ... ) anywhere in the file, and Key_Event
+#     queues bound text only through Key_AddBindingText (the three calls the
+#     file has today are counted, three are required; each queues a whole
+#     line, FIX487), with no
+#     Cbuf_AddText or Cbuf_AddLine on kb, cmd or keybindings;
 #  2. Key_WriteBindings calls Key_WriteBindingLines(f) and writes no bind
 #     line itself (no keybindings, no "bind literal, no Key_KeynumToString);
 #  3. Key_Unbindall_f calls Key_UnbindAll();
@@ -22,30 +24,11 @@
 #     its last statement and under no condition (TASK344);
 #     Key_PadAutoBindPending's first statement returns while server text
 #     runs;
-#  7. the iOS first start (TASK342): Key_DefaultPadBinds, compiled only
-#     under TARGET_OS_IPHONE and so reached by no unit test. Every test reads
-#     the whole body, with each string and character literal emptied (the
-#     string "config.cfg" alone is kept):
-#     - it is #if defined(__APPLE__) && TARGET_OS_IPHONE, declarations only
-#       (names, * and commas: no =, call or other operator), then
-#       if (done) { return; }, the rest, #endif;
-#       no other # is in the body (no #ifdef, #if 0 or #define);
-#     - that if and that return are its only if and return; it has no else,
-#       switch, case, ?, goto, for, while or do, and no PadMap_Default call;
-#     - the statements have_config = FS_LoadFile("config.cfg", NULL) >= 0;,
-#       C = PadMap_TouchKeys(&P); and done = true; are each in it once, as
-#       is Key_PadDefaultsWrite(P, C, PADDEF_FIRST_START, have_config);
-#       (keybind.c, unit-tested), the one Key_PadDefaultsWrite in the body;
-#       P and C are read from the body, differ, and neither is
-#       have_config or done; the have_config statement comes before the
-#       count, and the count before the call;
-#     - outside those four statements nothing writes have_config, done, P or
-#       C: no =, compound assignment, ++ or -- (either side), and no &.
-#     What a text rule cannot hold is left to review: a block that shadows
-#     one of the names, a call that never returns (Com_Error) before the
-#     write, a call through a function pointer, and a macro defined outside
-#     the body;
-#
+#  7. the iOS first start (TASK350): Key_DefaultPadBinds, compiled only
+#     under TARGET_OS_IPHONE and so reached by no unit test, holds that #if,
+#     the static flag of this start and the one call
+#     Key_PadDefaultsFirstStart(&done), and nothing else. What the call does
+#     is tested in tests/unit/test_keybind.c;
 #  8. the whole tree under src (FIX418): PadMap_Default, PadMap_DefaultFor,
 #     Key_SetBinding and Key_PadDefaultsWrite are named only in the files and
 #     functions listed at tree() below. So a loop of its own in sdl3.c, which
@@ -125,33 +108,6 @@ body() {
 	flat "${tmpd:?}/body"
 }
 
-# blank: stdin with every string and character literal emptied to "" or '',
-# except the string "config.cfg", which is kept
-blank() {
-	awk '
-	{
-		s = $0
-		n = length(s)
-		out = ""
-		i = 1
-		while (i <= n) {
-			c = substr(s, i, 1)
-			if (c == "\"" || c == "\047") {
-				lit = ""
-				j = i + 1
-				while (j <= n && substr(s, j, 1) != c) {
-					if (substr(s, j, 1) == "\\") { lit = lit substr(s, j, 2); j += 2 } else { lit = lit substr(s, j, 1); j++ }
-				}
-				if (c == "\"" && lit == "config.cfg") { out = out c lit c } else { out = out c c }
-				i = j + 1
-			} else {
-				out = out c; i++
-			}
-		}
-		print out
-	}'
-}
-
 # Rule 8 (FIX418): the whole source tree, not three bodies. The controller's
 # default bindings go only through the consent-guarded writers. Paths are
 # whole, so a file or a function of the same name elsewhere is not listed:
@@ -164,9 +120,9 @@ blank() {
 #    src/client/keybind.c and KeyPreset_Apply of keypreset.c, besides
 #    "void Key_SetBinding" in keybind.c (the definition) and in
 #    src/client/header/keyboard.h (the prototype);
-#  - Key_PadDefaultsWrite only inside its callers Key_DefaultPadBinds of
-#    cl_keyboard.c, Key_PadDefaultsFill of keybind.c and KeyPreset_Apply,
-#    besides its definition and prototype in the same two files.
+#  - Key_PadDefaultsWrite only inside its callers Key_PadDefaultsFirstStart
+#    and Key_PadDefaultsFill of keybind.c and KeyPreset_Apply, besides its
+#    definition and prototype in the same two files.
 # The name alone counts, called or not, so the layout of a use does not
 # matter. A function is the name before the ( ) that a { at file scope
 # follows, up to the brace that closes it; a preprocessor directive is in no
@@ -200,7 +156,7 @@ tree() {
 			writer[kb ":Key_UnbindAll"]
 			writer[kb ":Key_PadDefaultsWrite"]
 			writer["src/client/input/keypreset.c:KeyPreset_Apply"]
-			caller["src/client/cl_keyboard.c:Key_DefaultPadBinds"]
+			caller[kb ":Key_PadDefaultsFirstStart"]
 			caller[kb ":Key_PadDefaultsFill"]
 			caller["src/client/input/keypreset.c:KeyPreset_Apply"]
 		}
@@ -249,8 +205,8 @@ check() { # file: prints a line per broken rule, returns 1 if any
 	bad=0
 	whole=$(flat "$f")
 
-	if printf '%s' "$whole" | grep -qE 'Cbuf_AddText ?\( ?keybindings ?\['; then
-		echo "check-keyboard-sites: $f queues keybindings[] with Cbuf_AddText"
+	if printf '%s' "$whole" | grep -qE 'Cbuf_Add(Text|Line) ?\( ?keybindings ?\['; then
+		echo "check-keyboard-sites: $f queues keybindings[] with Cbuf_AddText or Cbuf_AddLine"
 		bad=1
 	fi
 
@@ -260,8 +216,8 @@ check() { # file: prints a line per broken rule, returns 1 if any
 		bad=1
 	else
 		n=$(printf '%s' "$b" | grep -oE 'Key_AddBindingText ?\(' | wc -l | tr -d ' ')
-		if [ "$n" -lt 4 ]; then
-			echo "check-keyboard-sites: Key_Event has $n Key_AddBindingText calls, wants 4 or more"
+		if [ "$n" -lt 3 ]; then
+			echo "check-keyboard-sites: Key_Event has $n Key_AddBindingText calls, wants 3 or more"
 			bad=1
 		fi
 		k=$(printf '%s' "$b" | grep -oE 'Key_AddBindingText ?\( ?key ?,' | wc -l | tr -d ' ')
@@ -269,8 +225,8 @@ check() { # file: prints a line per broken rule, returns 1 if any
 			echo "check-keyboard-sites: a Key_AddBindingText call in Key_Event does not take key first ($k of $n do)"
 			bad=1
 		fi
-		if printf '%s' "$b" | grep -qE 'Cbuf_AddText ?\( ?(kb|cmd|keybindings)'; then
-			echo "check-keyboard-sites: Key_Event queues bound text with Cbuf_AddText"
+		if printf '%s' "$b" | grep -qE 'Cbuf_Add(Text|Line) ?\( ?(kb|cmd|keybindings)'; then
+			echo "check-keyboard-sites: Key_Event queues bound text with Cbuf_AddText or Cbuf_AddLine"
 			bad=1
 		fi
 	fi
@@ -324,76 +280,9 @@ check() { # file: prints a line per broken rule, returns 1 if any
 		bad=1
 	fi
 
-	# rule 7: every test below reads the whole body, with each string and
-	# character literal emptied ("config.cfg" alone is kept), so text in a
-	# literal is never taken for code
-	t=$(body "$f" Key_DefaultPadBinds | blank)
-	id='[A-Za-z_][A-Za-z0-9_]*'
-	# the head: the #if, declarations alone (no =, call or operator), then
-	# the one guard; the tail: the #endif; no other # anywhere in the body
-	if ! printf '%s' "$t" | grep -qE '^Key_DefaultPadBinds ?\( ?void ?\) ?\{ ?#if defined ?\( ?__APPLE__ ?\) ?&& ?TARGET_OS_IPHONE ( ?[A-Za-z_][A-Za-z0-9_ ,*]*;)* ?if ?\( ?done ?\) ?\{ ?return ?; ?\}' ||
-		! printf '%s' "$t" | grep -qE '#endif ?\} ?$' ||
-		[ "$(printf '%s' "$t" | grep -oE '#' | wc -l | tr -d ' ')" != 2 ]; then
-		echo "check-keyboard-sites: Key_DefaultPadBinds is not #if TARGET_OS_IPHONE, declarations, if (done) { return; }, then the rest and #endif, with no other preprocessor directive"
-		bad=1
-	fi
-	# the guard's if and return are the only ones (#if and #endif are not if)
-	if [ "$(printf '%s' "$t" | grep -oE '(^|[^A-Za-z0-9_#])if([^A-Za-z0-9_]|$)' | wc -l | tr -d ' ')" != 1 ] ||
-		[ "$(printf '%s' "$t" | grep -oE '(^|[^A-Za-z0-9_])return([^A-Za-z0-9_]|$)' | wc -l | tr -d ' ')" != 1 ] ||
-		printf '%s' "$t" | grep -qE '(^|[^A-Za-z0-9_])(else|switch|case|goto)([^A-Za-z0-9_]|$)|\?'; then
-		echo "check-keyboard-sites: Key_DefaultPadBinds has an if, else, switch, case, ?, goto or return besides its leading if (done) { return; }"
-		bad=1
-	fi
-	if printf '%s' "$t" | grep -qE '(^|[^A-Za-z0-9_])(for|while|do)([^A-Za-z0-9_]|$)|PadMap_Default ?\('; then
-		echo "check-keyboard-sites: Key_DefaultPadBinds has a loop of its own or a PadMap_Default call"
-		bad=1
-	fi
-	# the names are read from the body, not fixed: the list pointer and
-	# its count are whatever PadMap_TouchKeys's statement names
-	names=$(printf '%s' "$t" | sed -nE "s/.*[;{}] ?($id) ?= ?PadMap_TouchKeys ?\\( ?& ?($id) ?\\) ?;.*/\\1 \\2/p")
-	nk=${names%% *}
-	kp=${names##* }
-	cfgre='([;{}]) ?have_config ?= ?FS_LoadFile ?\( ?"config.cfg" ?, ?NULL ?\) ?>= ?0 ?;'
-	cntre="([;{}]) ?$nk ?= ?PadMap_TouchKeys ?\\( ?& ?$kp ?\\) ?;"
-	callre="([;{}]) ?Key_PadDefaultsWrite ?\\( ?$kp ?, ?$nk ?, ?PADDEF_FIRST_START ?, ?have_config ?\\) ?;"
-	donere='([;{}]) ?done ?= ?true ?;'
-	# nstmt RE: how many times the statement RE is in the body
-	nstmt() {
-		printf '%s' "$t" | grep -oE "$1" | wc -l | tr -d ' '
-	}
-	# soff RE: the offset of the statement RE in the body
-	soff() {
-		printf '%s' "$t" | grep -boE "$1" | head -n 1 | cut -d: -f1
-	}
-	# the body less the four statements; nothing in it may write a name
-	# they hold (=, +=, <<= and so on, not ==; ++ or --, either side; or
-	# its address taken with &)
-	r=$(printf '%s' "$t" | sed -E -e "s/$cfgre/\\1/" -e "s/$cntre/\\1/" -e "s/$callre/\\1/" -e "s/$donere/\\1/")
-	nwrite() {
-		printf '%s' "$r" | grep -oE "(^|[^A-Za-z0-9_.>])$1 ?([-+*/%&|^]|<<|>>)?= ?([^=]|\$)|(\\+\\+|--) ?$1([^A-Za-z0-9_]|\$)|(^|[^A-Za-z0-9_.>])$1 ?(\\+\\+|--)|(^|[^&])& ?$1([^A-Za-z0-9_]|\$)" | wc -l | tr -d ' '
-	}
-	if [ -z "$names" ] || [ "$nk" = "$kp" ] ||
-		[ "$nk" = have_config ] || [ "$nk" = done ] || [ "$kp" = have_config ] || [ "$kp" = done ] ||
-		[ "$(nstmt "$cntre")" != 1 ] || [ "$(nstmt "$callre")" != 1 ] ||
-		[ "$(printf '%s' "$t" | grep -oE 'Key_PadDefaultsWrite ?\(' | wc -l | tr -d ' ')" != 1 ] ||
-		[ "$(nwrite "$nk")" != 0 ] || [ "$(nwrite "$kp")" != 0 ]; then
-		echo "check-keyboard-sites: Key_DefaultPadBinds does not take PadMap_TouchKeys's list into its count once, write neither again (no =, ++, -- or &), and hand both to its one Key_PadDefaultsWrite call with PADDEF_FIRST_START"
-		bad=1
-	fi
-	if [ "$(nstmt "$cfgre")" != 1 ] || [ "$(nwrite have_config)" != 0 ]; then
-		echo "check-keyboard-sites: Key_DefaultPadBinds does not assign have_config once, as FS_LoadFile(\"config.cfg\", NULL) >= 0;, and write it nowhere else (no =, ++, -- or &)"
-		bad=1
-	fi
-	if [ "$(nstmt "$donere")" != 1 ] || [ "$(nwrite done)" != 0 ]; then
-		echo "check-keyboard-sites: Key_DefaultPadBinds does not set done = true; once and write it nowhere else (no =, ++, -- or &)"
-		bad=1
-	fi
-	ocfg=$(soff "$cfgre")
-	ocnt=$(soff "$cntre")
-	ocall=$(soff "$callre")
-	if [ -z "$ocfg" ] || [ -z "$ocnt" ] || [ -z "$ocall" ] ||
-		[ "$ocfg" -ge "$ocnt" ] || [ "$ocnt" -ge "$ocall" ]; then
-		echo "check-keyboard-sites: Key_DefaultPadBinds does not assign have_config, then the count, then make the call, in that order"
+	b=$(body "$f" Key_DefaultPadBinds)
+	if ! printf '%s' "$b" | grep -qE '^Key_DefaultPadBinds ?\( ?void ?\) ?\{ ?#if defined ?\( ?__APPLE__ ?\) ?&& ?TARGET_OS_IPHONE static qboolean done ?; ?Key_PadDefaultsFirstStart ?\( ?& ?done ?\) ?; ?#endif ?\} ?$'; then
+		echo "check-keyboard-sites: Key_DefaultPadBinds is not #if TARGET_OS_IPHONE, static qboolean done; Key_PadDefaultsFirstStart(&done); and #endif, with nothing else"
 		bad=1
 	fi
 
@@ -438,8 +327,9 @@ if [ -z "${1:-}" ]; then
 mutant press-plain-cbuf 's/Key_AddBindingText(key, kb);/Cbuf_AddText(keybindings[key]);/'
 mutant press-button-cbuf '/"%s %i %i/{n;s/Key_AddBindingText(key, cmd);/Cbuf_AddText(cmd);/;}'
 mutant release-cbuf '/"-%s %i %i/{n;s/Key_AddBindingText(key, cmd);/Cbuf_AddText(cmd);/;}'
-mutant newline-cbuf 's/Key_AddBindingText(key, "\\n");/Cbuf_AddText("\\n");/'
 mutant stray-keybindings-cbuf 's/^Key_WriteBindings(FILE \*f)$/Key_WriteBindingsX(void) { Cbuf_AddText(keybindings[0]); }\nvoid\nKey_WriteBindings(FILE *f)/'
+mutant stray-keybindings-line 's/^Key_WriteBindings(FILE \*f)$/Key_WriteBindingsX(void) { Cbuf_AddLine(keybindings[0]); }\nvoid\nKey_WriteBindings(FILE *f)/'
+mutant press-line-too 's/Key_AddBindingText(key, kb);/Key_AddBindingText(key, kb); Cbuf_AddLine(kb);/'
 mutant writebindings-no-helper 's/Key_WriteBindingLines(f);/fprintf(f, "x\\n");/'
 mutant writebindings-inline 's/Key_WriteBindingLines(f);/fprintf(f, "bind %s %s\\n", Key_KeynumToString(0), keybindings[0]);/'
 mutant unbindall-no-helper 's/^\tKey_UnbindAll();/\t;/'
@@ -459,7 +349,6 @@ mutant bind-no-return "/^Key_Bind_f/,/^}/{/isn't a valid key/{n;s/return *;/;/;}
 mutant unbind-no-return "/^Key_Unbind_f/,/^}/{/isn't a valid key/{n;s/return *;/;/;};}"
 mutant press-key-zero 's/Key_AddBindingText(key, kb);/Key_AddBindingText(0, kb);/'
 mutant release-key-zero '/"-%s %i %i/{n;s/Key_AddBindingText(key, cmd);/Key_AddBindingText(0, cmd);/;}'
-mutant newline-key-zero 's/Key_AddBindingText(key, "\\n");/Key_AddBindingText(0, "\\n");/'
 mutant hidden-by-string-literal 's/Key_AddBindingText(key, kb);/Key_AddBindingText(key, kb); Cbuf_AddText("\/*"); Cbuf_AddText(kb); Cbuf_AddText("*\/");/'
 mutant hidden-by-char-literal "s/Key_AddBindingText(key, kb);/Key_AddBindingText(key, kb); if (key == '\"') {} Cbuf_AddText(\"\/*\"); Cbuf_AddText(kb); Cbuf_AddText(\"*\/\");/"
 mutant autobind-no-defer '/^Key_PadAutoBind(/,/^}/s/if (Cbuf_ExecutingServerText())/if (0)/'
@@ -468,49 +357,10 @@ mutant autobind-fill-first '/^Key_PadAutoBind(/,/^}/s/^{$/{ Key_PadDefaultsFill(
 mutant autobind-no-fill '/^Key_PadAutoBind(/,/^}/s/Key_PadDefaultsFill(physical);/;/'
 mutant autobind-fill-dead '/^Key_PadAutoBind(/,/^}/s/Key_PadDefaultsFill(physical);/if (0) Key_PadDefaultsFill(physical);/'
 mutant pending-no-check '/^Key_PadAutoBindPending(/,/^}/s/ || Cbuf_ExecutingServerText()//'
-mutant first-start-autobind-rule '/^Key_DefaultPadBinds(/,/^}/s/PADDEF_FIRST_START/PADDEF_AUTOBIND/'
-mutant first-start-null-keys '/^Key_DefaultPadBinds(/,/^}/s/Key_PadDefaultsWrite(keys,/Key_PadDefaultsWrite(NULL,/'
-mutant first-start-second-call '/^Key_DefaultPadBinds(/,/^}/s/PADDEF_FIRST_START, have_config);/&\
-\tKey_PadDefaultsWrite(NULL, 0, PADDEF_AUTOBIND, false);/'
-mutant first-start-done-return '/^Key_DefaultPadBinds(/,/^}/s/done = true;/done = true; return;/'
-mutant first-start-have-config-const '/^Key_DefaultPadBinds(/,/^}/s/have_config = FS_LoadFile("config.cfg", NULL) >= 0;/have_config = 1;/'
-mutant first-start-dead-count '/^Key_DefaultPadBinds(/,/^}/s/nkeys = PadMap_TouchKeys/if (0) nkeys = PadMap_TouchKeys/'
-mutant first-start-dead-call '/^Key_DefaultPadBinds(/,/^}/s/Key_PadDefaultsWrite(keys/if (0) Key_PadDefaultsWrite(keys/'
-mutant first-start-braced-dead-call '/^Key_DefaultPadBinds(/,/^}/s/Key_PadDefaultsWrite(keys, nkeys, PADDEF_FIRST_START, have_config);/if (0) { & }/'
-mutant first-start-braced-dead-count '/^Key_DefaultPadBinds(/,/^}/s/nkeys = PadMap_TouchKeys(&keys);/if (0) { & }/'
-mutant first-start-braced-dead-done '/^Key_DefaultPadBinds(/,/^}/s/done = true;/if (0) { done = true; }/'
-mutant first-start-call-if-config '/^Key_DefaultPadBinds(/,/^}/s/Key_PadDefaultsWrite(keys, nkeys, PADDEF_FIRST_START, have_config);/if (have_config) { & }/'
-mutant first-start-have-config-overridden '/^Key_DefaultPadBinds(/,/^}/s/have_config = FS_LoadFile("config.cfg", NULL) >= 0;/& have_config = 1;/'
-mutant first-start-have-config-zeroed '/^Key_DefaultPadBinds(/,/^}/s/nkeys = PadMap_TouchKeys/have_config = 0; &/'
-mutant first-start-have-config-inverted '/^Key_DefaultPadBinds(/,/^}/s/>= 0;/== -1;/'
-mutant first-start-done-return-done '/^Key_DefaultPadBinds(/,/^}/s/done = true;/done = true; return; done = true;/'
-mutant first-start-count-zeroed '/^Key_DefaultPadBinds(/,/^}/s/nkeys = PadMap_TouchKeys(&keys);/& nkeys = 0;/'
-mutant first-start-early-return-before-done '/^Key_DefaultPadBinds(/,/^}/s/done = true;/if (FS_LoadFile("config.cfg", NULL) == -1) return; done = true;/'
-mutant first-start-own-loop '/^Key_DefaultPadBinds(/,/^}/s/PADDEF_FIRST_START, have_config);/PADDEF_FIRST_START, have_config); for (i = 0; PadMap_Default(i, \&k, \&cmd); i++) { Key_SetBinding(k, cmd); }/'
-mutant first-start-second-guard-hides-return '/^Key_DefaultPadBinds(/,/^}/s/if (done)/if (!done) { return; } if (done)/'
-mutant first-start-have-config-increment '/^Key_DefaultPadBinds(/,/^}/s/NULL) >= 0;/& have_config++;/'
-mutant first-start-have-config-decrement '/^Key_DefaultPadBinds(/,/^}/s/NULL) >= 0;/& have_config--;/'
-mutant first-start-have-config-through-address '/^Key_DefaultPadBinds(/,/^}/s/nkeys = PadMap_TouchKeys/*(\&have_config) = 0; &/'
-mutant first-start-nkeys-decrement '/^Key_DefaultPadBinds(/,/^}/s/nkeys = PadMap_TouchKeys(&keys);/& nkeys--;/'
-mutant first-start-nkeys-through-address '/^Key_DefaultPadBinds(/,/^}/s/nkeys = PadMap_TouchKeys(&keys);/& (\&nkeys)[0] = 0;/'
-mutant first-start-nkeys-increment-in-comma '/^Key_DefaultPadBinds(/,/^}/s/nkeys = PadMap_TouchKeys(&keys);/& (void)(nkeys++, 0);/'
-mutant first-start-keys-null-after-count '/^Key_DefaultPadBinds(/,/^}/s/nkeys = PadMap_TouchKeys(&keys);/& keys = NULL;/'
-mutant first-start-ifdef-dead-call '/^Key_DefaultPadBinds(/,/^}/s/^\tKey_PadDefaultsWrite(keys, nkeys, PADDEF_FIRST_START, have_config);$/#ifdef NEVER_DEFINED_X\
-;&\
-#endif/'
-mutant first-start-call-in-string '/^Key_DefaultPadBinds(/,/^}/s/^\tKey_PadDefaultsWrite(keys, nkeys, PADDEF_FIRST_START, have_config);$/\tCom_DPrintf("; Key_PadDefaultsWrite(keys, nkeys, PADDEF_FIRST_START, have_config);");/'
-mutant first-start-call-before-count '/^Key_DefaultPadBinds(/,/^}/{
-s/^\tnkeys = PadMap_TouchKeys(&keys);$/@CALL@/
-s/^\tKey_PadDefaultsWrite(keys, nkeys, PADDEF_FIRST_START, have_config);$/\tnkeys = PadMap_TouchKeys(\&keys);/
-s/^@CALL@$/\tKey_PadDefaultsWrite(keys, nkeys, PADDEF_FIRST_START, have_config);/
-}'
-mutant first-start-done-guard-not-leading '/^Key_DefaultPadBinds(/,/^}/s/^\tif (done)$/\tKey_PadDefaultsWrite(NULL, 0, PADDEF_AUTOBIND, false);\
-&/'
-mutant first-start-loop-before-guard '/^Key_DefaultPadBinds(/,/^}/s/^\tif (done)$/\tfor (int i = 0; PadMap_Default(i, \&k, \&cmd); i++) { Key_SetBinding(k, cmd); }\
-&/'
-mutant first-start-autobind-write-before-2nd-guard '/^Key_DefaultPadBinds(/,/^}/s/^\tdone = true;$/\tKey_PadDefaultsWrite(NULL, 0, PADDEF_AUTOBIND, false);\
-\tif (done) { return; }\
-&/'
+mutant first-start-no-call '/^Key_DefaultPadBinds(/,/^}/s/Key_PadDefaultsFirstStart(&done);/;/'
+mutant first-start-flag-not-static '/^Key_DefaultPadBinds(/,/^}/s/static qboolean done;/qboolean done = false;/'
+mutant first-start-flag-reset '/^Key_DefaultPadBinds(/,/^}/s/Key_PadDefaultsFirstStart(&done);/done = false; &/'
+mutant first-start-every-platform '/^Key_DefaultPadBinds(/,/^}/s/ && TARGET_OS_IPHONE//'
 
 # rule 8: a tree that holds one changed file of src alone. What the rule
 # prints, less the line numbers, must be the text WANT and nothing else, so
@@ -569,6 +419,13 @@ KeyPreset_X(int k)\
 tmutant sdl3-defaults-write client/input/sdl3.c 'Key_PadDefaultsWrite used in IN_X' '$a\
 void\
 IN_X(void)\
+{\
+	Key_PadDefaultsWrite(NULL, 0, PADDEF_RESTORE, false);\
+}'
+# and from one that has the name of a listed caller, in another file
+tmutant sdl3-listed-caller client/input/sdl3.c 'Key_PadDefaultsWrite used in Key_PadDefaultsFirstStart' '$a\
+void\
+Key_PadDefaultsFirstStart(qboolean *done)\
 {\
 	Key_PadDefaultsWrite(NULL, 0, PADDEF_RESTORE, false);\
 }'
@@ -649,6 +506,11 @@ static void KB_X(void) { Key_SetBinding(0, ""); }'
 mkdir -p "${tmpd:?}/tree-empty/src"
 trefuse scan-empty "${tmpd:?}/tree-empty" 'no file under src names PadMap_Default, Key_SetBinding or Key_PadDefaultsWrite'
 trefuse scan-no-tree "${tmpd:?}/tree-none" 'src could not be searched (grep status 2)'
+# nor is a result file that cannot be opened
+rm -f "${tmpd:?}/tree.out"
+mkdir "${tmpd:?}/tree.out"
+trefuse scan-no-result . 'rule 8 could not open its list of files or its result'
+rmdir "${tmpd:?}/tree.out"
 # a listed function and the definition laid out another way still pass, and
 # a brace in a literal is no brace
 tcopy form-listed client/keybind.c '/^void$/{
@@ -663,15 +525,6 @@ fi
 
 # equivalent forms must pass
 accept bounds-unparenthesised "s/$bounds/if (b < 0 || b >= K_LAST)/"
-accept first-start-split-call '/^Key_DefaultPadBinds(/,/^}/{
-s/nkeys = PadMap_TouchKeys(&keys);/nkeys = PadMap_TouchKeys(\&keys);\
-\t\/* the list is written next *\/\
-\t(void)keys;/
-s/Key_PadDefaultsWrite(keys, nkeys, PADDEF_FIRST_START, have_config);/Key_PadDefaultsWrite(keys,\
-\t\tnkeys,\
-\t\tPADDEF_FIRST_START,\
-\t\thave_config);/
-}'
 fi
 
 if [ "$fail" != 0 ]; then

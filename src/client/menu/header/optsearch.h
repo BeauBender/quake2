@@ -80,8 +80,13 @@ typedef struct
 	int metalfx_modes;        /* r_metalfx_modes: bit 2 spatial, 4 temporal, 8 denoised */
 	const char *hdr_why;      /* NULL: "HDR" is enabled; else VidRules_Hdr's reason */
 	int presentation;         /* OPT_PRES_* */
-	float player_metalfx;     /* the player's r_metalfx and r_metalfx_scale (A), read only */
-	float player_scale;
+	float player_metalfx;     /* r_metalfx as B starts: the player's, the default over a server's (FIX510), read only */
+	float player_scale;       /* r_metalfx_scale, the same */
+	float player_rt[4];       /* r_rt_shadows, r_rt_sun, r_rt_ao and r_rt_water, the same */
+	float direct_models;      /* the player's r_rt_direct_models (A): while Ray traced traces the models, r_rt_gunshadow
+	                             is not read (common/rm_gun_reader.h) */
+	float denoiser;           /* the player's r_rt_denoiser (A): 2 runs the denoised scaler while an effect is on */
+	int sun_sky;              /* r_rt_sun_sky: the demo's map has sky, so r_rt_sun is an effect there */
 	float target_ms;          /* the statistic a trial must not exceed */
 	int stat;                 /* OPT_STAT_MEAN or a percentile */
 	int rounds;               /* the most timed trials */
@@ -113,6 +118,7 @@ typedef struct
 typedef struct
 {
 	optinput_t in;
+	float scale;              /* the view's scale where resolution has no step: the presentation's, else the player's */
 	int nsteps[OPT_NPRI];     /* 0: not tried */
 	float steps[OPT_NPRI][OPT_MAXSTEPS][OPT_NCV];   /* the values each position sets */
 	int stepset[OPT_NPRI][OPT_NCV];
@@ -189,6 +195,9 @@ const char *OptSearch_Line(const optsearch_t *s, int i);
 /* a candidate as "name=value" changes from the first candidate, in buf */
 void OptSearch_Describe(const optsearch_t *s, const optcand_t *c, char *buf, size_t len);
 
+/* what a line with a server's bytes prints in place of any optimize command (FIX436; Cmd_AddPlayerCommand) */
+#define OPTIMIZE_SERVER_REFUSAL "optimize: refused from a server's or a demo's text\n"
+
 /*
  * optimize.c (TASK203): the optimize command and the optimize_* cvars.
  * Optimize_Frame is called for each timedemo frame (cl_view.c),
@@ -203,6 +212,10 @@ void Optimize_Init(void);
 void Optimize_Frame(void);
 void Optimize_Tick(void);
 void Optimize_DemoEnd(void);
+/* CL_JobsEnd: quit, the game ends, so a run on puts back what it changed (timedemo, the B side) and says and saves
+   nothing; not quit, a vid_restart, which ends no run here (Optimize_Tick judges the renderer): the run reads
+   r_presentation again, as the renderer is about to */
+void Optimize_Shutdown(int quit);
 int Optimize_Running(void);
 /* TASK332: a run is on and the menu started it (Optimize_FromMenu): only its screen goes over the main menu */
 int Optimize_MenuRunning(void);

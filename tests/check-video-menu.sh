@@ -20,14 +20,20 @@
 # landscape and in portrait with safe-area insets; no key bound, no place kept,
 # and nothing from a finger that was down before a frame had shown what it
 # would select, the warnings of videomenu.c's two items that end the game
-# among it.
+# among it; and the same for a button of the touch pad (FIX505), also where the
+# pad is another one than the last frame drew, with no item under the middle of
+# the pad, behind a message box that has just ended by its time, or under the
+# loading picture. Back alone goes on, and selects nothing in any menu; it and OK
+# do what they are named, whatever "joy_confirm" says and with the alternate set of buttons selected (FIX513).
+# And that visionOS's pinch, through sdl3.c's IN_MenuPointer, does nothing on a
+# page no frame has shown (FIX467).
 # tests/menu/optsearch_pres_test.c links the settings optimizer's search with
-# the Metal renderer's own presentation and scaler rules (FIX449): under Ray
-# traced no two candidates of a search render the same, and what decides that
-# is the renderer's table, whatever its rows are.
+# the Metal renderer's own presentation, scaler, denoiser and weapon's shadow
+# rules (FIX449, FIX474, FIX490): no two candidates of a search render the same, and
+# what decides that is the renderer's table, whatever its rows are.
 #
-# Built with ASAN and UBSAN when the compiler has them. Each of the seven
-# runs (desktop, iOS, menu.c, the search with four tables) has a wall bound
+# Built with ASAN and UBSAN when the compiler has them. Each of the eight
+# runs (desktop, iOS, menu.c, the search with five tables) has a wall bound
 # of VIDEOMENU_CHECK_SECONDS (default 120); a watchdog kills the test it
 # started once the bound has passed and the check fails.
 set -eu
@@ -97,23 +103,31 @@ fi
 # FIX449: the settings optimizer's search under the presentations against the renderer's own rules (rm_rtgate.c and
 # rm_metalfx.c, built for the host as tests/check-ref-metal.sh builds them), once with the shipped overlay table and
 # once with each of these other rows for it, which the search follows with no change of its own: the settings of every
-# kind (with the spatial scaler, which a device may lack), a scaler that is off in a smaller view, and a view kept at
-# full size
+# kind (with the spatial scaler, which a device may lack), a scaler that is off in a smaller view, a view kept at full
+# size, and (FIX474) Retro without its r_metalfx row beside an Enhanced look that draws at half size
 pres_rows='{ "r_rt_direct", 1.0f }, { "r_rt_shadows", 0.0f }, { "r_rt_sun", 0.0f }, { "r_rt_ao", 0.0f }, { "r_rt_water", 1.0f },'
 : > "${tmp:?}/shipped.h"
-printf '%s\n' '#define TEST_ROWS' "#define RM_PRES_RTPRIMARY_ROWS $pres_rows \\" \
+printf '%s\n' '#define TEST_ROWS' '#define TEST_LOOKS 10' "#define RM_PRES_RTPRIMARY_ROWS $pres_rows \\" \
 	'	{ "r_rt_water_hits", 0.0f }, { "r_rt_gunshadow", 0.0f }, { "r_hdr", 1.0f }, { "r_metalfx", 1.0f },' \
 	'#define RM_PRES_ENHANCED_ROWS { "r_rt_sun", 1.0f }, { "r_rt_ao_rays", 1.0f }, { "r_metalfx", 1.0f }, \' \
 	'	{ "r_metalfx_scale", 0.5f },' > "${tmp:?}/many.h"
-echo "#define RM_PRES_RTPRIMARY_ROWS $pres_rows { \"r_metalfx\", 0.0f }," > "${tmp:?}/noscaler.h"
-echo "#define RM_PRES_RTPRIMARY_ROWS $pres_rows { \"r_metalfx\", 2.0f }, { \"r_metalfx_scale\", 1.0f }," > "${tmp:?}/fullsize.h"
-for rows in shipped many noscaler fullsize; do
+printf '%s\n' '#define TEST_LOOKS 8' "#define RM_PRES_RTPRIMARY_ROWS $pres_rows { \"r_metalfx\", 0.0f }," > "${tmp:?}/noscaler.h"
+printf '%s\n' '#define TEST_LOOKS 8' \
+	"#define RM_PRES_RTPRIMARY_ROWS $pres_rows { \"r_metalfx\", 2.0f }, { \"r_metalfx_scale\", 1.0f }," > "${tmp:?}/fullsize.h"
+printf '%s\n' '#define TEST_LOOKS 6' '#define RM_PRES_RETRO_ROWS { "r_rt_shadows", 0.0f }, { "r_rt_sun", 0.0f }, { "r_rt_ao", 0.0f }, \' \
+	'	{ "r_rt_water", 0.0f }, { "r_rt_gunshadow", 0.0f },' \
+	'#define RM_PRES_ENHANCED_ROWS { "r_rt_shadows", 1.0f }, { "r_rt_sun", 1.0f }, { "r_rt_ao", 1.0f }, \' \
+	'	{ "r_rt_water", 1.0f }, { "r_metalfx_scale", 0.5f },' > "${tmp:?}/half.h"
+tables='shipped many noscaler fullsize half'
+for rows in $tables; do
 	# shellcheck disable=SC2086 # sflags, inc and defs are word lists
 	if ! $cc $sflags $inc $defs -DRM_RTFX_HOST -Itests/metal -include "${tmp:?}/$rows.h" -Wno-unused-parameter \
 		-Wno-sign-compare -Wno-missing-field-initializers -o "${tmp:?}/optsearch_pres_test_$rows" \
 		tests/menu/optsearch_pres_test.c src/client/menu/optsearch.c src/client/menu/vidrules.c \
 		src/client/refresh/metal/rm_rtgate.c src/client/refresh/metal/rm_rtfx.c \
-		src/client/refresh/metal/rm_metalfx.c -lm > "${tmp:?}/cc.out" 2>&1; then
+		src/client/refresh/metal/rm_metalfx.c src/client/refresh/metal/rm_rt.c src/client/refresh/metal/rm_pure.c \
+		src/client/refresh/metal/common/mtl_matrix.c src/client/refresh/metal/common/mtl_ring.c \
+		src/common/shared/shared.c -lm > "${tmp:?}/cc.out" 2>&1; then
 		cat "${tmp:?}/cc.out"
 		echo "check-video-menu: the host test of the optimizer's search does not build ($rows)"
 		exit 1
@@ -125,25 +139,43 @@ done
 # them that count
 # FIX458: the test has a row of places for each layout function that a menu is given, by these names
 layouts=$(sed -n 's/.*[.>]layout = \([A-Za-z_0-9]*\);.*/\1/p' src/client/menu/*.c | tr '\n' ' ')
-# FIX458: the menu scale is the engine's own rule. The rest of cl_screen.c needs the whole client, so its functions are
-# cut out by name
+# FIX458: the menu scale is the engine's own rule, and FIX505: so are the start and the end of the loading picture. The
+# rest of cl_screen.c needs the whole client, so its functions are cut out by name
 {
 	printf '#include "src/client/header/client.h"\nstatic const qboolean scr_initialized = true;\n'
-	printf 'extern cvar_t *r_menuscale;\n'
-	awk '/^SCR_(ClampScale|GetDefaultScale|CvarScale|GetMenuScale)\(/ { print type; on = 1 }
+	printf 'extern cvar_t *r_menuscale;\nint scr_draw_loading;\n'
+	awk '/^SCR_(ClampScale|GetDefaultScale|CvarScale|GetMenuScale|BeginLoadingPlaque|EndLoadingPlaque)\(/ { print type; on = 1 }
 		on { print }
 		/^}/ { on = 0 }
 		{ type = $0 }' src/client/cl_screen.c
 } > "${tmp:?}/menukey_scale.c"
+# FIX467: visionOS's way of a pinch into the menus, sdl3.c's IN_MenuPointer, with its platform guard taken for true; and
+# FIX513: which of a controller's two buttons is Enter, IN_GamepadConfirm_Changed. The test includes them and stands in
+# for what they ask of SDL
+awk '/^IN_(MenuPointer|GamepadConfirm_Changed)\(/ { print type; on = 1 }
+	on { print }
+	/^}/ { on = 0 }
+	{ type = $0 }' src/client/input/sdl3.c |
+	sed 's/^#if .*TARGET_OS_VISION$/#if 1/' > "${tmp:?}/menukey_pointer.inc"
+# FIX513: and what IN_Update does with a quit, the last case of its events
+awk '/^\t\t\tcase SDL_EVENT_QUIT :/ { on = 1; next }
+	on && /^\t\t}/ { exit }
+	on { print }' src/client/input/sdl3.c > "${tmp:?}/menukey_quit.inc"
+# FIX513: and what becomes of a button before a menu gets it, where the alternate set of a controller's buttons is selected
+awk '/^Key_(Event|MarkAllUp)\(/ { print type; on = 1 }
+	on { print }
+	/^}/ { on = 0 }
+	{ type = $0 }' src/client/cl_keyboard.c > "${tmp:?}/menukey_event.inc"
+awk '/^static char \*gamepadbtns\[\] =/, /^};/' src/client/cl_keyboard.c > "${tmp:?}/menukey_names.inc"
 # shellcheck disable=SC2086 # sflags, inc and defs are word lists
-if ! { $cc $sflags $inc $defs -Wno-unused-parameter -Wno-sign-compare -DLAYOUTS="\"${layouts% }\"" -c \
+if ! { $cc $sflags $inc $defs -I"${tmp:?}" -Wno-unused-parameter -Wno-sign-compare -DLAYOUTS="\"${layouts% }\"" -c \
 	-o "${tmp:?}/menukey_test.o" tests/menu/menukey_test.c &&
 	$cc -w -fno-builtin -c -o "${tmp:?}/menukey_stubs.o" tests/menu/menukey_stubs.c &&
 	$cc $sflags $inc $defs -Wno-unused-parameter -Wno-sign-compare -DM_Menu_Video_f=Video_Open \
 	-DM_Menu_OptimizeResult_f=Video_Result -c -o "${tmp:?}/menukey_video.o" src/client/menu/videomenu.c &&
 	$cc $sflags $inc $defs -Wno-unused-parameter -Wno-sign-compare -o "${tmp:?}/menukey_test" \
 	"${tmp:?}/menukey_test.o" "${tmp:?}/menukey_stubs.o" "${tmp:?}/menukey_video.o" "${tmp:?}/menukey_scale.c" \
-	src/client/menu/qmenu.c \
+	src/client/menu/qmenu.c src/client/keybind.c src/client/input/keypreset.c src/client/input/padmap.c \
 	src/client/menu/vidrules.c src/client/menu/optsearch.c src/client/perfdisplay.c src/client/input/touch.c -lm; } > "${tmp:?}/cc.out" 2>&1; then
 	cat "${tmp:?}/cc.out"
 	echo "check-video-menu: the host test of menu.c does not build"
@@ -199,7 +231,7 @@ fi
 run_bounded "${tmp:?}/videomenu_test"
 run_bounded "${tmp:?}/videomenu_test_ios"
 run_bounded "${tmp:?}/menukey_test"
-for rows in shipped many noscaler fullsize; do
+for rows in $tables; do
 	run_bounded "${tmp:?}/optsearch_pres_test_$rows"
 done
 

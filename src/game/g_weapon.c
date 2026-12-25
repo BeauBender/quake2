@@ -77,6 +77,7 @@ fire_hit(edict_t *self, vec3_t aim, int damage, int kick)
 	vec3_t point;
 	float range;
 	vec3_t dir;
+	unsigned was, was_hit;
 
 	if (!self)
 	{
@@ -144,8 +145,16 @@ fire_hit(edict_t *self, vec3_t aim, int damage, int kick)
 	VectorSubtract(point, self->enemy->s.origin, dir);
 
 	/* do the damage */
+	was = G_TimesFreed(self);
+	was_hit = G_TimesFreed(tr.ent);
 	T_Damage(tr.ent, self, self, dir, point, vec3_origin, damage,
 			kick / 2, DAMAGE_NO_KNOCKBACK, MOD_HIT);
+
+	/* the targets of what dies can remove either of them */
+	if ((G_TimesFreed(self) != was) || (G_TimesFreed(tr.ent) != was_hit))
+	{
+		return false;
+	}
 
 	if (!(tr.ent->svflags & SVF_MONSTER) && (!tr.ent->client))
 	{
@@ -356,6 +365,7 @@ void
 fire_shotgun(edict_t *self, vec3_t start, vec3_t aimdir, int damage,
 		int kick, int hspread, int vspread, int count, int mod)
 {
+	unsigned was;
 	int i;
 
 	if (!self)
@@ -363,7 +373,10 @@ fire_shotgun(edict_t *self, vec3_t start, vec3_t aimdir, int damage,
 		return;
 	}
 
-	for (i = 0; i < count; i++)
+	was = G_TimesFreed(self);
+
+	/* the targets of what dies can remove who fires */
+	for (i = 0; (i < count) && (G_TimesFreed(self) == was); i++)
 	{
 		fire_lead(self, start, aimdir, damage, kick, TE_SHOTGUN,
 				hspread, vspread, mod);
@@ -874,14 +887,17 @@ fire_rail(edict_t *self, vec3_t start, vec3_t aimdir, int damage, int kick)
 	vec3_t end;
 	trace_t tr;
 	edict_t *ignore;
+	beam_t beam = {0};
 	int mask;
 	qboolean water;
+	unsigned was;
 
 	if (!self)
 	{
 		return;
 	}
 
+	was = G_TimesFreed(self);
 	VectorMA(start, 8192, aimdir, end);
 	VectorCopy(start, from);
 	ignore = self;
@@ -911,8 +927,19 @@ fire_rail(edict_t *self, vec3_t start, vec3_t aimdir, int damage, int kick)
 
 			if ((tr.ent != self) && (tr.ent->takedamage))
 			{
+				if (!G_BeamGoesOn(&beam, tr.ent))
+				{
+					break;
+				}
+
 				T_Damage(tr.ent, self, self, aimdir, tr.endpos, tr.plane.normal,
 						damage, kick, 0, MOD_RAILGUN);
+
+				/* the targets of what dies can remove who fires */
+				if (G_TimesFreed(self) != was)
+				{
+					return;
+				}
 			}
 			else
 			{
@@ -1085,6 +1112,7 @@ bfg_think(edict_t *self)
 {
 	edict_t *ent;
 	edict_t *ignore;
+	beam_t beam;
 	vec3_t point;
 	vec3_t dir;
 	vec3_t start;
@@ -1137,6 +1165,7 @@ bfg_think(edict_t *self)
 		VectorNormalize(dir);
 
 		ignore = self;
+		memset(&beam, 0, sizeof(beam));
 		VectorCopy(self->s.origin, start);
 		VectorMA(start, 2048, dir, end);
 
@@ -1145,7 +1174,7 @@ bfg_think(edict_t *self)
 			tr = gi.trace(start, NULL, NULL, end, ignore,
 					CONTENTS_SOLID | CONTENTS_MONSTER | CONTENTS_DEADMONSTER);
 
-			if (!tr.ent)
+			if (!tr.ent || !G_BeamGoesOn(&beam, tr.ent))
 			{
 				break;
 			}

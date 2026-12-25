@@ -163,6 +163,11 @@ TEST(gl3_model_forname_accepts_a_name_one_shorter_than_the_slot)
 	ri.FS_FreeFile = release;
 }
 
+TEST(gl3_model_loads_a_map_whose_lumps_start_anywhere)
+{
+	fb_placed_cases();
+}
+
 TEST(gl3_model_refuses_light_samples_outside_the_lump)
 {
 	fb_light_cases();
@@ -176,6 +181,16 @@ TEST(gl3_model_loads_a_map_that_was_never_lit)
 TEST(gl3_model_loads_a_sky_face_without_samples)
 {
 	fb_sky_cases();
+}
+
+TEST(gl3_model_gives_a_face_the_light_map_size_of_the_light_tool)
+{
+	fb_size_cases();
+}
+
+TEST(gl3_model_gives_a_face_without_a_finite_range_no_size)
+{
+	fb_endless_cases();
 }
 
 TEST(gl3_model_loads_turned_faces_a_light_tool_rounded_otherwise)

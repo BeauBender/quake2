@@ -316,13 +316,13 @@ SV_StartSound(const vec3_t origin, const edict_t *entity, int channel, int sound
 	qboolean use_phs;
 	multicast_t to;
 
-	if ((volume < 0.0f) || (volume > 1.0f))
+	if (!((volume >= 0.0f) && (volume <= 1.0f)))
 	{
 		Com_DPrintf("%s: volume out of bounds [0-1]: %f\n", __func__, volume);
 		volume = 1.0f;
 	}
 
-	if ((attenuation < 0.0f) || (attenuation > 4.0f))
+	if (!((attenuation >= 0.0f) && (attenuation <= 4.0f)))
 	{
 		Com_DPrintf("%s: attenuation out of bounds [0-4]: %f\n", __func__, attenuation);
 		attenuation = 0.0f;
@@ -516,7 +516,12 @@ SV_DemoCompleted(int how)
 		sv.demofile = 0;
 	}
 
-	SV_Nextserver();
+	/* a client's request, in the message that opened the file or before it,
+	   has asked for its end already (FIX486) */
+	if (!sv.nextserver)
+	{
+		SV_Nextserver();
+	}
 }
 
 /*

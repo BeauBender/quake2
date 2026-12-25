@@ -39,7 +39,7 @@ and stay where they are:
 - `src/common/cvar.c:539` (`Cvar_NoteCreated`) and `src/common/cvar.c:578` (`Cvar_NoteWriter`): the default and the value a server line wrote.
 - `Cvar_ServerWrote` callers: `src/common/cmdparser.c:619` (`vstr`) and `:820` (`$` expansion) run a server-written value as server text; `src/common/cvar.c:1000` (`Cvar_WriteVariables`) and `src/client/menu/rtpreset.c:299` (`rt_preset save`) leave a server-written value out of the player's files. `rtpreset.c` reads no `Cbuf_ExecutingServerText` and refuses no command.
 
-No other file in `src/` reads `Cbuf_ExecutingServerText`.
+Since [FIX415](FIX415.md) the `reader` lines of `tests/baselines/player-only-commands.txt` are the list of the functions that call `Cbuf_ExecutingServerText()`, each with what it does. They are more than these, and some of them refuse or defer. Two of these are no longer among them ([FIX454](FIX454.md), [FIX455](FIX455.md)): `Cvar_NoteWriter` asks `Cvar_Writer` and `Cvar_WriterOwner`, which make the call, and `Cvar_NoteCreated` asks neither, but copies the owner from the mark, if any, that `Cvar_NoteWriter` has just put on the value.
 
 ## After: the registry
 
@@ -47,7 +47,7 @@ No other file in `src/` reads `Cbuf_ExecutingServerText`.
 | --- | --- | --- |
 | `command upscale_textures` | `src/client/cl_main.c`, `Cmd_AddPlayerCommand` | `UPSCALE_SERVER_REFUSAL` (`src/client/header/upscale.h`), the same text |
 | `command import_md5` | `src/client/cl_main.c`, `Cmd_AddPlayerCommand` | `MD5IMPORT_SERVER_REFUSAL` (`src/client/header/md5import.h`), the same text |
-| `subcommand in_probe script` | `src/client/input/sdl3.c` (`IN_Init`), `Cmd_AddPlayerSubcommand` | the same literal |
+| `command in_probe` (since [FIX455](FIX455.md); before, its `script` alone) | `src/client/input/sdl3.c` (`IN_Init`), `Cmd_AddPlayerCommand` | `in_probe: a server may not make up input` |
 | `cvar nextdemo`, `cvar nextserver` | `cvar_playeronly[]` in `src/common/cvar.c` | unchanged (`Cvar_RefusedFromServer`) |
 
 The messages differ per command, so the registry keeps one refusal line per
@@ -286,6 +286,6 @@ still fails (the `cp` fails under `set -e`, and the test keeps its `T_CHECK`).
 client's environment, and a lazy reader of a variable (`MGL_READBACK_DUMP`)
 took it later. The baseline now also holds `open <name> <reason>` lines, the
 commands whose handler writes the environment or a file that a server may still
-run; `tests/check-player-only-commands.sh` requires every such command to be
+run (since [FIX436](FIX436.md), every command that a server may run); `tests/check-player-only-commands.sh` requires every such command to be
 player-only or one of them (`docs/runbook/FIX414.md`). The equality proof
 skips `open` lines as it skips `reader` lines.

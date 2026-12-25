@@ -101,6 +101,8 @@ typedef struct
 	void (*statusbarfunc)(void *self);
 	void (*ownerdraw)(void *self);
 	void (*cursordraw)(void *self);
+
+	qboolean touched; /* a key or a pointer moved the list, or a key edited the field, since the page was built (FIX443) */
 } menucommon_s;
 
 typedef struct
@@ -119,6 +121,8 @@ typedef struct
 	int cursor;
 	int length;
 	int visible_length;
+
+	int by_server; /* a TEXT_*: whose the text is, or a part of it, for M_FieldToCvar (FIX454, FIX443) */
 } menufield_s;
 
 typedef struct
@@ -131,6 +135,8 @@ typedef struct
 	float	slidestep;
 	char *	printformat;
 	qboolean	abs;
+
+	qboolean by_server; /* the value that the last step changed was a server's, for the page's callback (FIX443) */
 } menuslider_s;
 
 typedef struct
@@ -157,6 +163,8 @@ void M_PushMenu(menuframework_s* menu);
 menuframework_s *M_GetActiveMenu(void);
 /* changes a flag by which the next select does another thing than the last one; no other code does */
 void M_SetArmed(int *flag, int on);
+/* a message box over the open page, for videomenu.c; the text is not copied */
+void M_ShowMessage(const char *text);
 
 void Field_InitState(menufield_s *f, const char *s, int len, int vislen);
 void Field_ResetCursor(menuframework_s *m);
@@ -201,7 +209,8 @@ void Menu_DrawPopup(int x, int y, const menupopup_s *pup);
 void Menu_StartPopup(menupopup_s *pup, const char *string, int lifetime);
 
 #define Menu_PopupActive(pup) ((pup)->string && ((pup)->endtime <= 0 || (pup)->endtime >= cls.realtime))
-#define Menu_ClosePopup(pup) (pup)->endtime = cls.realtime - 1
+/* by a press; one that ends by its time keeps its text, which tells M_Draw the two apart (FIX505) */
+#define Menu_ClosePopup(pup) (pup)->string = NULL
 
 float ClampCvar(float min, float max, float value);
 

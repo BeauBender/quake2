@@ -7,6 +7,8 @@
 #
 # One entry per line: <check>|<fixed text of the skip line>|<reason>
 check-bench.sh|SIGINT is ignored where this check runs, so the INT tests are skipped|SIGINT is ignored by the caller (the merge gate starts the gate so); skipping the INT tests is the intended behaviour there
+check-bench.sh|if [ "$WORKER" = cases ]; then|not a skip (PERF8): the file empties WORKER at its top and only its own --worker argument sets it; the branch runs the cases, each with a status that the check reads, and ends the worker
+check-bench.sh|if [ -z "$WORKER" ]; then|not a skip (PERF8): the same variable; the branch is the whole check, every case and every mutant by its workers, and ends it
 check-gate-parallel.sh|SIGINT is ignored where this check runs, so $1 is skipped|SIGINT is ignored by the caller (the merge gate starts the gate so); skipping the SIGINT cases is the intended behaviour there, and the self-test counts them
 check-gate-parallel.sh|skipped as SIGINT is ignored here)|the ok line's count of the SIGINT cases above, not a skip of its own
 check-checkout-current.sh|selftest: case: skipped, the scratch volume is case-sensitive|the case-folding case needs a case-insensitive volume; a case-sensitive one cannot show it, and the rest of the self-test runs
@@ -21,3 +23,4 @@ check-metal-struct-copies.sh|mutant reach-unreadable: skipped (a mode-000 file i
 check-pre-push-hook.sh|"${GATE_PRE_PUSH_IN_IDENTITY_ENV:-}" = 1 ] && [ -x tests/check-identity-env.sh ]|an exit 0 keyed on the environment (FIX307): the gate (scripts/test.sh) sets the variable only when check-identity-env.sh is among the checks it runs, and that check runs every case here under a hostile git environment with the variable unset; CI and a run by hand leave it unset and run every case
 check-image-decoder.sh|"${CHECK_IMAGE_DECODER_REQUIRE:-0}" != 1 ]; then|an exit 0 keyed on the environment (FIX307): the FIX289 leaks skip, whose other branch, the lines after its fi, fails (exit 1) under CHECK_IMAGE_DECODER_REQUIRE=1; its skip line has the entry above
 check-sdl-dynapi.sh|check-sdl-dynapi: skipped, macOS only|CI runs on macOS only (record 0008) and the check needs a Darwin build, so a host that is not Darwin skips it
+check-build-deps.sh|skip the Metal compiler's own .d file|CI's runner has no Metal compiler: a stand-in writes the .d file, so every rule and mutant for the Makefile still runs; only that the compiler itself names mtl_iq_math.h needs a host that has it, where the gate shows it

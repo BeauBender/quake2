@@ -566,7 +566,7 @@ def cmd_selftest(a):
         # and the process supervisor bench_bounded runs the engine under (TASK221), beside the copy
         # of scripts/bench as in a checkout: without it pins.sh's record stops, "cannot find the
         # process supervisor"
-        for f in ("supervise.sh", "supervise.c"):
+        for f in ("supervise.sh", "supervise.c", "supervise_group.h"):
             shutil.copy2(os.path.join(ROOT, "scripts", "lib", f), os.path.join(tree, "scripts", "lib"))
         for f in ("framediff.c", "build-tool.sh", "evidence.py", "rtvar.py"):
             shutil.copy2(os.path.join(HERE, f), os.path.join(tree, "scripts", "pins"))

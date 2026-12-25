@@ -58,7 +58,7 @@ root=${1:-.}
 #allow src/client/cl_keyboard.c | src/client/input/header/padmap.h | the input layer's API, called by the client's frame and key code
 #allow src/client/cl_keyboard.c | src/client/input/header/touch.h | the input layer's API, called by the client's frame and key code
 #allow src/client/cl_main.c | src/client/input/header/input.h | the input layer's API, called by the client's frame and key code
-#allow src/client/cl_main.c | src/client/menu/header/optsearch.h | calls Optimize_Tick, the settings optimizer's frame hook (defined in menu/optimize.c)
+#allow src/client/cl_main.c | src/client/menu/header/optsearch.h | the job seam (AR-08) calls Optimize_Tick and Optimize_Shutdown (defined in menu/optimize.c)
 #allow src/client/cl_network.c | src/client/sound/header/local.h | the S_* calls of the sound layer, whose one header the client files share
 #allow src/client/cl_network.c | src/client/menu/header/optsearch.h | calls Optimize_DemoEnd, the settings optimizer's demo-end hook (defined in menu/optimize.c)
 #allow src/client/cl_parse.c | src/client/input/header/input.h | the input layer's API, called by the client's frame and key code
@@ -75,6 +75,7 @@ root=${1:-.}
 #allow src/client/input/ingate.c | src/client/header/client.h | the client's own API, the one header the layers below the frame code share
 #allow src/client/input/keypreset.c | src/client/header/client.h | the client's own API, the one header the layers below the frame code share
 #allow src/client/input/padmap.c | src/client/header/client.h | the client's own API, the one header the layers below the frame code share
+#allow src/client/input/pointer.c | src/client/header/client.h | the client's own API, the one header the layers below the frame code share
 #allow src/client/input/sdl3.c | src/client/header/keyboard.h | the key names and numbers, shared by the input and video layers
 #allow src/client/input/sdl3.c | src/client/header/client.h | the client's own API, the one header the layers below the frame code share
 #allow src/client/input/sdl3.c | src/client/refresh/metal/common/rm_safe_window.h | the one reader of SDL's safe area with the corner insets, shared with the Metal renderer so that all its readers agree
@@ -83,7 +84,8 @@ root=${1:-.}
 #allow src/client/keybind.c | src/client/input/header/touch.h | the input layer's API, called by the client's frame and key code
 #allow src/client/menu/menu.c | src/client/header/client.h | the client's own API, the one header the layers below the frame code share
 #allow src/client/menu/menu.c | src/client/input/header/gyro.h | the input layer's API, called by the client's frame and key code
-#allow src/client/menu/menu.c | src/client/input/header/input.h | the input layer's API: IN_TouchSafe, where the menus lie on the glass (FIX458)
+#allow src/client/menu/menu.c | src/client/input/header/input.h | the input layer's API: IN_TouchState, where the menus and the touch pad lie on the glass (FIX458, FIX505)
+#allow src/client/menu/menu.c | src/client/input/header/keypreset.h | the input layer's API, called by the client's frame and key code
 #allow src/client/menu/menu.c | src/client/input/header/touch.h | the input layer's API, called by the client's frame and key code
 #allow src/client/menu/menu.c | src/client/sound/header/local.h | the S_* calls of the sound layer, whose one header the client files share
 #allow src/client/menu/menu.c | src/client/header/upscale.h | the texture upscaler's API, which the menu's progress page and options call
@@ -92,6 +94,7 @@ root=${1:-.}
 #allow src/client/menu/optdisplay.c | src/client/header/client.h | the client's own API, the one header the layers below the frame code share
 #allow src/client/menu/optimize.c | src/client/header/client.h | the client's own API, the one header the layers below the frame code share
 #allow src/client/menu/optsearch.c | src/client/refresh/metal/common/rm_fx_reader.h | the Metal renderer's pure value readers, so that the menu reads a cvar as the renderer does (FIX247 parity)
+#allow src/client/menu/optsearch.c | src/client/refresh/metal/common/rm_gun_reader.h | the Metal renderer's rule for the view weapon in the ray-traced scene, so that the optimizer tries no r_rt_gunshadow the renderer ignores (FIX474)
 #allow src/client/menu/optsearch.c | src/client/refresh/metal/common/rm_pres_table.h | the Metal renderer's table of what a presentation decides, so that the optimizer tries no setting the renderer overrides (FIX449)
 #allow src/client/menu/qmenu.c | src/client/header/client.h | the client's own API, the one header the layers below the frame code share
 #allow src/client/menu/videomenu.c | src/client/header/client.h | the client's own API, the one header the layers below the frame code share
@@ -108,7 +111,6 @@ root=${1:-.}
 #allow src/client/vid/glimp_sdl3.c | src/client/refresh/metal/common/rm_safe_window.h | the one reader of SDL's safe area with the corner insets, shared with the Metal renderer so that all its readers agree
 #allow src/client/vid/vid.c | src/client/header/client.h | the client's own API, the one header the layers below the frame code share
 #allow src/client/vid/vid.c | src/client/header/keyboard.h | the key names and numbers, shared by the input and video layers
-#allow src/client/vid/vid.c | src/client/header/upscale.h | VID_CheckChanges calls CL_UpscaleShutdown (TASK331); the vid layer calls a feature until the client job seam of AR-08 lands
 # The calls of a menu-only M_* function from a cl_*.c: #call <file> | <symbol> | <reason>
 # (none)
 

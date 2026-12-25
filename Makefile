@@ -1136,93 +1136,55 @@ ifeq ($(MACOS_APP_MODE),1)
 REFMETAL_MATH_FLAGS += $(MACOS_MIN_FLAGS)
 endif
 
-$(BINDIR)/ref_metal.metallib : $(BUILDDIR)/ref_metal.math-$(REFMETAL_MATH_MODE).mode
+# The shader files, in the order in which the library links them. The compiler
+# writes which headers each one reaches (REFMETAL_DEPS), so none is listed.
+REFMETAL_AIRS_ := \
+	src/client/refresh/metal/rm_shaders.air \
+	src/client/refresh/metal/rm_rt.air \
+	src/client/refresh/metal/rm_gbuf.air \
+	src/client/refresh/metal/rm_rtshadow.air \
+	src/client/refresh/metal/rm_rtshadow_temporal.air \
+	src/client/refresh/metal/rm_rtshadow_lo.air \
+	src/client/refresh/metal/rm_rtshadow_rs.air \
+	src/client/refresh/metal/rm_rtao_rs.air \
+	src/client/refresh/metal/rm_rtao.air \
+	src/client/refresh/metal/rm_rtsun.air \
+	src/client/refresh/metal/rm_rtsun_lo.air \
+	src/client/refresh/metal/rm_rtsun_rs.air \
+	src/client/refresh/metal/rm_rtdenoise.air \
+	src/client/refresh/metal/rm_rtwdenoise.air \
+	src/client/refresh/metal/rm_rtwater.air \
+	src/client/refresh/metal/rm_rtwater_lo.air \
+	src/client/refresh/metal/rm_rtwater_rs.air \
+	src/client/refresh/metal/rm_rtdir.air \
+	src/client/refresh/metal/rm_rtptemporal.air \
+	src/client/refresh/metal/rm_rtpdenoise.air \
+	src/client/refresh/metal/rm_rtmodel.air \
+	src/client/refresh/metal/rm_rtmtemporal.air
+REFMETAL_AIRS := $(patsubst %,$(BUILDDIR)/ref_metal/%,$(REFMETAL_AIRS_))
+
+$(REFMETAL_AIRS) : $(BUILDDIR)/ref_metal.math-$(REFMETAL_MATH_MODE).mode
 
 $(BUILDDIR)/ref_metal.math-$(REFMETAL_MATH_MODE).mode:
 	${Q}mkdir -p $(@D)
 	${Q}rm -f $(BUILDDIR)/ref_metal.math-*.mode
 	${Q}touch $@
 
-$(BINDIR)/ref_metal.metallib : src/client/refresh/metal/rm_shaders.metal \
-		src/client/refresh/metal/rm_rt.metal \
-		src/client/refresh/metal/rm_gbuf.metal \
-		src/client/refresh/metal/rm_rtshadow.metal \
-		src/client/refresh/metal/rm_rtshadow_temporal.metal \
-		src/client/refresh/metal/rm_rtshadow_lo.metal \
-		src/client/refresh/metal/rm_rtshadow_rs.metal \
-		src/client/refresh/metal/rm_rtshadow_rs_count.h \
-		src/client/refresh/metal/rm_rtao.metal \
-		src/client/refresh/metal/rm_rtao_rs.metal \
-		src/client/refresh/metal/rm_rtsun.metal \
-		src/client/refresh/metal/rm_rtsun_lo.metal \
-		src/client/refresh/metal/rm_rtsun_rs.metal \
-		src/client/refresh/metal/rm_rtdenoise.metal \
-		src/client/refresh/metal/rm_rtwdenoise.metal \
-		src/client/refresh/metal/rm_rtwater.metal \
-		src/client/refresh/metal/rm_rtwater_lo.metal \
-		src/client/refresh/metal/rm_rtwater_rs.metal \
-		src/client/refresh/metal/rm_rtdir.metal \
-		src/client/refresh/metal/rm_rtptemporal.metal \
-		src/client/refresh/metal/rm_rtpdenoise.metal \
-		src/client/refresh/metal/rm_rtmodel.metal \
-		src/client/refresh/metal/rm_rtmtemporal.metal \
-		src/client/refresh/metal/common/mtl_shader_math.h \
-		src/client/refresh/metal/common/mtl_gbuf_math.h \
-		src/client/refresh/metal/common/mtl_rts_math.h \
-		src/client/refresh/metal/common/mtl_rtao_math.h \
-		src/client/refresh/metal/common/mtl_rtt_math.h \
-		src/client/refresh/metal/common/mtl_rtd_math.h \
-		src/client/refresh/metal/common/mtl_rtp_math.h \
-		src/client/refresh/metal/common/mtl_rtpd_math.h \
-		src/client/refresh/metal/common/mtl_rtsun_math.h \
-		src/client/refresh/metal/common/mtl_rtup_math.h \
-		src/client/refresh/metal/common/mtl_rtw_math.h \
-		src/client/refresh/metal/common/mtl_rtdir_math.h \
-		src/client/refresh/metal/common/mtl_rtsky_math.h \
-		src/client/refresh/metal/common/mtl_rtm_math.h \
-		src/client/refresh/metal/common/mtl_rtmt_math.h \
-		src/client/refresh/metal/common/mtl_retro_math.h \
-		src/client/refresh/metal/common/mtl_hdr_math.h \
-		src/client/refresh/metal/common/mtl_iq_math.h \
-		src/client/refresh/metal/common/rm_rts_stages.h \
-		src/client/refresh/metal/common/rm_rtao_stages.h
+$(BINDIR)/ref_metal.metallib : $(REFMETAL_AIRS)
+	@echo "===> METALLIB $@"
+	${Q}mkdir -p $(@D)
+	${Q}xcrun -sdk $(METAL_SDK) metallib $(REFMETAL_AIRS) -o $@
+
+# x.air.d, since x.d is that of x.c. The compiler's own module map goes out of
+# it: it lies in the toolchain's mount point, and without that path every
+# shader would be out of date.
+$(BUILDDIR)/ref_metal/%.air: %.metal
 	@echo "===> METAL $<"
 	${Q}command -v xcrun >/dev/null 2>&1 || { echo "ref_metal needs xcrun and the Xcode Metal toolchain" >&2; exit 1; }
 	${Q}xcrun -f metal >/dev/null 2>&1 || { echo "ref_metal needs the Metal compiler (xcrun metal); install the Xcode Metal toolchain" >&2; exit 1; }
-	${Q}mkdir -p $(BUILDDIR)/ref_metal $(@D)
-	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c $< -o $(BUILDDIR)/ref_metal/rm_shaders.air
-	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_rt.metal -o $(BUILDDIR)/ref_metal/rm_rt.air
-	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_gbuf.metal -o $(BUILDDIR)/ref_metal/rm_gbuf.air
-	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_rtshadow.metal -o $(BUILDDIR)/ref_metal/rm_rtshadow.air
-	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_rtshadow_temporal.metal -o $(BUILDDIR)/ref_metal/rm_rtshadow_temporal.air
-	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_rtshadow_lo.metal -o $(BUILDDIR)/ref_metal/rm_rtshadow_lo.air
-	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_rtshadow_rs.metal -o $(BUILDDIR)/ref_metal/rm_rtshadow_rs.air
-	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_rtao.metal -o $(BUILDDIR)/ref_metal/rm_rtao.air
-	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_rtao_rs.metal -o $(BUILDDIR)/ref_metal/rm_rtao_rs.air
-	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_rtsun.metal -o $(BUILDDIR)/ref_metal/rm_rtsun.air
-	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_rtsun_lo.metal -o $(BUILDDIR)/ref_metal/rm_rtsun_lo.air
-	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_rtsun_rs.metal -o $(BUILDDIR)/ref_metal/rm_rtsun_rs.air
-	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_rtdenoise.metal -o $(BUILDDIR)/ref_metal/rm_rtdenoise.air
-	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_rtwdenoise.metal -o $(BUILDDIR)/ref_metal/rm_rtwdenoise.air
-	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_rtwater.metal -o $(BUILDDIR)/ref_metal/rm_rtwater.air
-	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_rtwater_lo.metal -o $(BUILDDIR)/ref_metal/rm_rtwater_lo.air
-	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_rtwater_rs.metal -o $(BUILDDIR)/ref_metal/rm_rtwater_rs.air
-	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_rtdir.metal -o $(BUILDDIR)/ref_metal/rm_rtdir.air
-	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_rtptemporal.metal -o $(BUILDDIR)/ref_metal/rm_rtptemporal.air
-	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_rtpdenoise.metal -o $(BUILDDIR)/ref_metal/rm_rtpdenoise.air
-	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_rtmodel.metal -o $(BUILDDIR)/ref_metal/rm_rtmodel.air
-	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_rtmtemporal.metal -o $(BUILDDIR)/ref_metal/rm_rtmtemporal.air
-	${Q}xcrun -sdk $(METAL_SDK) metallib $(BUILDDIR)/ref_metal/rm_shaders.air $(BUILDDIR)/ref_metal/rm_rt.air \
-		$(BUILDDIR)/ref_metal/rm_gbuf.air $(BUILDDIR)/ref_metal/rm_rtshadow.air \
-		$(BUILDDIR)/ref_metal/rm_rtshadow_temporal.air $(BUILDDIR)/ref_metal/rm_rtshadow_lo.air \
-		$(BUILDDIR)/ref_metal/rm_rtshadow_rs.air $(BUILDDIR)/ref_metal/rm_rtao_rs.air \
-		$(BUILDDIR)/ref_metal/rm_rtao.air $(BUILDDIR)/ref_metal/rm_rtsun.air $(BUILDDIR)/ref_metal/rm_rtsun_lo.air \
-		$(BUILDDIR)/ref_metal/rm_rtsun_rs.air $(BUILDDIR)/ref_metal/rm_rtdenoise.air \
-		$(BUILDDIR)/ref_metal/rm_rtwdenoise.air $(BUILDDIR)/ref_metal/rm_rtwater.air $(BUILDDIR)/ref_metal/rm_rtwater_lo.air \
-		$(BUILDDIR)/ref_metal/rm_rtwater_rs.air \
-		$(BUILDDIR)/ref_metal/rm_rtdir.air $(BUILDDIR)/ref_metal/rm_rtptemporal.air \
-		$(BUILDDIR)/ref_metal/rm_rtpdenoise.air $(BUILDDIR)/ref_metal/rm_rtmodel.air \
-		$(BUILDDIR)/ref_metal/rm_rtmtemporal.air -o $@
+	${Q}mkdir -p $(@D)
+	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -MMD -MP -MF $@.d -c $< -o $@
+	${Q}sed '/\.modulemap/d' $@.d > $@.d.tmp && mv $@.d.tmp $@.d
 
 # Header dependencies: CFLAGS carries -MMD (see above), and
 # the Apple clang this target needs writes them for C and Objective-C
@@ -1402,6 +1364,7 @@ CLIENT_OBJS_ := \
 	src/client/input/ingate.o \
 	src/client/input/keypreset.o \
 	src/client/input/padmap.o \
+	src/client/input/pointer.o \
 	src/client/input/touch.o \
 	src/client/menu/menu.o \
 	src/client/menu/optdisplay.o \
@@ -1755,7 +1718,7 @@ GAME_DEPS= $(GAME_OBJS:.o=.d)
 REFGL1_DEPS= $(REFGL1_OBJS:.o=.d)
 REFGL3_DEPS= $(REFGL3_OBJS:.o=.d)
 REFSOFT_DEPS= $(REFSOFT_OBJS:.o=.d)
-REFMETAL_DEPS= $(REFMETAL_OBJS:.o=.d)
+REFMETAL_DEPS= $(REFMETAL_OBJS:.o=.d) $(REFMETAL_AIRS:=.d)
 SERVER_DEPS= $(SERVER_OBJS:.o=.d)
 
 # Suck header dependencies in.
@@ -2058,6 +2021,7 @@ endif
 # cl_screen, the input gate input/ingate.c, the touch layer input/touch.c,
 # the controller's default mapping and button names input/padmap.c,
 # the keyboard presets' tables input/keypreset.c,
+# the pointer's rules input/pointer.c,
 # the re-release MD5 import cl_md5import,
 # the key bindings and who wrote them keybind.c,
 # the upscaler's checks and pixel arithmetic cl_upscale, its run across
@@ -2067,8 +2031,9 @@ endif
 # are linked against the stubs in tests/unit/stub_client.c
 # and stub_client_full.c, and three renderer objects, refresh/files/imgscale.c, refresh/files/surf.c
 # and soft/sw_view.c, which need only shared.c, and the MD5 parser refresh/files/md5.c, which
-# needs only the C library; none of it includes SDL. Needs no SDL and no game
-# data. `make test` builds and runs it; UPDATE_PINS=1 (exactly 1, any
+# needs only the C library; none of those includes SDL. Two test files include
+# product files that do: the suite needs SDL's headers (vendored on macOS, from
+# the system elsewhere), no SDL library and no game data. `make test` builds and runs it; UPDATE_PINS=1 (exactly 1, any
 # other value is ignored) rewrites the pins under tests/pins/unit/
 # instead of comparing; TEST_ARGS passes options or test-name filters to
 # the runner. scripts/test.sh and scripts/coverage.sh clear both on the
@@ -2088,17 +2053,41 @@ override TESTDIR := $(BUILDDIR)/test
 TEST_COVFLAGS :=
 endif
 
-# YQ2_UNIT_TESTS builds the test-only hooks (Sys_ForgetHomeDir), which
-# no shipped binary holds, and the macOS client's data folder code.
+# YQ2_UNIT_TESTS builds the test-only hooks (Sys_ForgetHomeDir,
+# sys_test_binary_dir and cbuf_test_usec), which no shipped binary holds,
+# and the macOS client's data folder code.
 TEST_CFLAGS := -DDEDICATED_ONLY -DYQ2_UNIT_TESTS -Wno-unused-result $(TEST_COVFLAGS)
 # An undefined-behaviour report ends the test run instead of being printed
 # and passed over. Only the test objects get this, never a shipped binary.
 ifdef UBSAN
-TEST_CFLAGS += -fno-sanitize-recover=undefined
+TEST_CFLAGS += -fno-sanitize-recover=undefined -DT_UBSAN
 endif
 ifeq ($(WITH_XDG),yes)
 TEST_CFLAGS += -DUSE_XDG
 endif
+
+# A test that includes a product file whole calls a few of its functions;
+# the linker drops the others, and with them what only they need (the game
+# functions the savegame tables name, the SDL calls of the renderer).
+ifeq ($(YQ2_OSTYPE), Darwin)
+TEST_LDFLAGS := -Wl,-dead_strip
+TEST_SYM_PREFIX := _
+else
+TEST_CFLAGS += -ffunction-sections -fdata-sections
+TEST_LDFLAGS := -Wl,--gc-sections
+TEST_SYM_PREFIX :=
+endif
+
+# Functions that are looked up in the test binary by name at run time.
+# Nothing calls them, so the linker would drop them; each is a linker root.
+# - GetGameAPI: the dlsym of Sys_GetGameAPI, which test_sv_levelname.c
+#   answers with the test binary (FIX273)
+# - the two default options: the sanitizers' runtime (FIX358)
+TEST_ROOTS := GetGameAPI
+ifneq ($(ASAN)$(UBSAN),)
+TEST_ROOTS += __asan_default_options __ubsan_default_options
+endif
+TEST_LDFLAGS += $(foreach s,$(TEST_ROOTS),-Wl,-u,$(TEST_SYM_PREFIX)$(s))
 
 TEST_SRCS := $(sort $(wildcard tests/unit/*.c))
 TEST_OBJS = $(patsubst %,$(TESTDIR)/%,$(filter-out src/backends/unix/main.o,$(SERVER_OBJS_))) \
@@ -2117,6 +2106,7 @@ TEST_OBJS = $(patsubst %,$(TESTDIR)/%,$(filter-out src/backends/unix/main.o,$(SE
 	$(TESTDIR)/src/client/input/ingate.o \
 	$(TESTDIR)/src/client/input/keypreset.o \
 	$(TESTDIR)/src/client/input/padmap.o \
+	$(TESTDIR)/src/client/input/pointer.o \
 	$(TESTDIR)/src/client/input/touch.o \
 	$(TESTDIR)/src/client/keybind.o \
 	$(TESTDIR)/src/client/perfdisplay.o \
@@ -2153,6 +2143,7 @@ $(TESTDIR)/%.o: %.c
 	fi
 	${Q}mkdir -p $(@D)
 	${Q}$(CC) -c $(CFLAGS) $(TEST_CFLAGS) $(INCLUDE) -o $@ $<
+	$(if $(TEST_PRIVATE),${Q}{ $(TEST_LOCALIZE); } || { rm -f $@ $@.local; false; })
 
 $(patsubst %.c,$(TESTDIR)/%.o,$(TEST_SRCS)) : tests/unit/test.h
 $(TESTDIR)/tests/unit/test_bspgraph.o : src/client/refresh/files/models.c
@@ -2161,8 +2152,10 @@ $(TESTDIR)/tests/unit/test_sw_draw.o : src/client/refresh/soft/sw_draw.c
 $(TESTDIR)/tests/unit/test_sw_model.o : src/client/refresh/soft/sw_model.c
 $(TESTDIR)/tests/unit/test_gl1_model.o : src/client/refresh/gl1/gl1_model.c
 $(TESTDIR)/tests/unit/test_gl3_model.o : src/client/refresh/gl3/gl3_model.c
+$(TESTDIR)/tests/unit/test_gl1_image.o : src/client/refresh/gl1/gl1_image.c
+$(TESTDIR)/tests/unit/test_gl3_image.o : src/client/refresh/gl3/gl3_image.c
 # glad.h, which gl3's local.h includes, wants KHR/khrplatform.h from glad's own include directory
-$(TESTDIR)/tests/unit/test_gl3_model.o : TEST_CFLAGS += -Isrc/client/refresh/gl3/glad/include
+$(TESTDIR)/tests/unit/test_gl3_model.o $(TESTDIR)/tests/unit/test_gl3_image.o : TEST_CFLAGS += -Isrc/client/refresh/gl3/glad/include
 
 # test_imgsize.c includes these whole, and the .d files of these objects do not list them (-MMD tracks the
 # included headers, not the .c files that are included whole)
@@ -2170,24 +2163,91 @@ $(TESTDIR)/tests/unit/test_imgsize.o: src/client/refresh/files/pcx.c src/client/
 $(TESTDIR)/tests/unit/test_upscale_half.o: src/client/header/upscale_half.h
 $(TESTDIR)/tests/unit/test_rm_md5load.o: src/client/refresh/metal/rm_md5.c
 $(TESTDIR)/tests/unit/test_cl_cinsize.o: src/client/cl_cin.c
+$(TESTDIR)/tests/unit/test_gfx_saved.o: src/client/menu/qmenu.c src/client/menu/videomenu.c
+$(TESTDIR)/tests/unit/test_menu_saved.o: src/client/menu/menu.c
+
+# and test_cl_time.c these
+$(TESTDIR)/tests/unit/test_cl_time.o: src/client/cl_effects.c src/client/cl_lights.c src/client/cl_particles.c src/client/cl_tempentities.c
 
 # The same for stub_client_cmds.c. -fcommon: the variables its two files
 # define are the ones of the other stubs, not a second definition
 $(TESTDIR)/tests/unit/stub_client_cmds.o: src/client/cl_console.c src/client/cl_main.c
 $(TESTDIR)/tests/unit/stub_client_cmds.o: TEST_CFLAGS += -fcommon
 
+# The command processor is the client program's: a line that it does not know
+# goes to the server (Cmd_ForwardToServer), which q2ded has no part of (FIX456)
+$(TESTDIR)/src/common/cmdparser.o: TEST_CFLAGS += -UDEDICATED_ONLY
+
+# So is `load`, which asks what the end of the connection changes (FIX482)
+$(TESTDIR)/src/server/sv_save.o: TEST_CFLAGS += -UDEDICATED_ONLY
+
+# test_gfx_saved.c runs the engine's own choice of a renderer, which is cut out of vid.c: the rest of it needs SDL
+$(TESTDIR)/tests/unit/test_gfx_saved.o: $(TESTDIR)/vid_checkchanges.inc
+$(TESTDIR)/tests/unit/test_gfx_saved.o: TEST_CFLAGS += -I$(TESTDIR)
+$(TESTDIR)/vid_checkchanges.inc: src/client/vid/vid.c
+	${Q}mkdir -p $(@D)
+	${Q}sed -n '/^VID_CheckChanges(void)/,/^}/p' $< > $@
+
+# and test_menu_saved.c the speeds of joy_sensitivity, out of sdl3.c: what sets them, and the site in IN_Update
+$(TESTDIR)/tests/unit/test_menu_saved.o: $(TESTDIR)/joy_preset.inc $(TESTDIR)/joy_update.inc
+$(TESTDIR)/tests/unit/test_menu_saved.o: TEST_CFLAGS += -I$(TESTDIR)
+$(TESTDIR)/joy_preset.inc: src/client/input/sdl3.c
+	${Q}mkdir -p $(@D)
+	${Q}sed -n '/^.. The speeds of joy_sensitivity, down to/,/^#undef EQF/p' $< > $@
+$(TESTDIR)/joy_update.inc: src/client/input/sdl3.c
+	${Q}mkdir -p $(@D)
+	${Q}sed -n '/^.if (joy_sensitivity->modified)/,/^.}/p' $< > $@
+
+# test_cbuf_lines.c includes cl_keyboard.c whole; its variables are the
+# ones of the client stubs, as above
+$(TESTDIR)/tests/unit/test_cbuf_lines.o: src/client/cl_keyboard.c
+$(TESTDIR)/tests/unit/test_cbuf_lines.o: TEST_CFLAGS += -fcommon
+
 # test_savegame.c loads the stock game module, the one that ships
 TEST_GAME = $(BINDIR)/baseq2/game.$(if $(filter Darwin,$(YQ2_OSTYPE)),dylib,so)
 $(TESTDIR)/tests/unit/test_savegame.o: TEST_CFLAGS += -DTEST_GAME='"$(TEST_GAME)"'
 test: $(TEST_GAME)
 
-$(TEST_BIN) : $(TEST_OBJS)
+# A change of the link's flags or roots links the binary again, as a change of
+# an object does: the line is kept in a file that is written only when it
+# differs (FIX468). It is one word of the shell there, whatever quotes the
+# flags hold.
+TEST_LINK_LINE = $(CC) $(LDFLAGS) $(TEST_LDFLAGS) $(TEST_COVFLAGS) $(LDLIBS)
+TEST_LINK_QUOTED = '$(subst ','\'',$(TEST_LINK_LINE))'
+TEST_LINK_STAMP = $(TESTDIR)/yq2test.link
+
+.PHONY : test_link_check
+$(TEST_LINK_STAMP): test_link_check
+	${Q}mkdir -p $(@D)
+	${Q}echo $(TEST_LINK_QUOTED) | cmp -s - $@ || echo $(TEST_LINK_QUOTED) > $@
+
+$(TEST_BIN) : $(TEST_OBJS) $(TEST_LINK_STAMP)
 	@echo "===> LD $@"
 	${Q}mkdir -p $(@D)
-	${Q}$(CC) $(LDFLAGS) $(TEST_COVFLAGS) $(TEST_OBJS) $(LDLIBS) -o $@
+	${Q}$(CC) $(LDFLAGS) $(TEST_LDFLAGS) $(TEST_COVFLAGS) $(TEST_OBJS) $(LDLIBS) -o $@
 
 # test_ipfilter.c includes the game's g_svcmds.c whole
 $(TESTDIR)/tests/unit/test_ipfilter.o : src/game/g_svcmds.c
+
+# The same for the tests of FIX437; two of the files they include need
+# SDL's headers (the vendored ones on macOS), and none needs the library.
+$(TESTDIR)/tests/unit/test_game_alloc.o : src/game/savegame/savegame.c
+$(TESTDIR)/tests/unit/test_snd_driver.o : src/client/sound/sdl.c
+$(TESTDIR)/tests/unit/test_soft_buffer.o : $(wildcard src/client/refresh/soft/*.c)
+$(TESTDIR)/tests/unit/test_snd_driver.o $(TESTDIR)/tests/unit/test_soft_buffer.o : TEST_CFLAGS += $(SDLCFLAGS)
+
+# test_soft_buffer.c includes the whole software renderer, of which
+# test_sw_draw.c and test_sw_model.c include parts over stubs of their own.
+# So the names it defines are its own: hidden, then made local ("ld -r" does
+# that to hidden names), and no other object can clash with one or take it.
+# GetRefAPI alone stays, since Q2_DLL_EXPORTED makes it visible.
+ifeq ($(YQ2_OSTYPE), Darwin)
+TEST_LOCALIZE = $(LD) -r -arch $(YQ2_ARCH) $@ -o $@.local && mv $@.local $@
+else
+TEST_LOCALIZE = objcopy --localize-hidden $@
+endif
+$(TESTDIR)/tests/unit/test_soft_buffer.o : TEST_CFLAGS += -fvisibility=hidden
+$(TESTDIR)/tests/unit/test_soft_buffer.o : TEST_PRIVATE = yes
 
 # test_gamemap.c includes the game's g_main.c whole. -fcommon: the variables
 # that the engine has too are the engine's, not a second definition

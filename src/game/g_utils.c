@@ -24,6 +24,8 @@
  * =======================================================================
  */
 
+#include <limits.h>
+
 #include "header/local.h"
 
 #define MAXCHOICES 8
@@ -211,15 +213,11 @@ Think_Delay(edict_t *ent)
  * Search for (string)targetname in all entities that
  * match (string)self.target and call their .use function
  */
-void
-G_UseTargets(edict_t *ent, edict_t *activator)
+static void
+FireTargets(edict_t *ent, edict_t *activator)
 {
+	const unsigned was = G_TimesFreed(ent);
 	edict_t *t;
-
-	if (!ent)
-	{
-		return;
-	}
 
 	/* check for a delay */
 	if (ent->delay)
@@ -284,7 +282,7 @@ G_UseTargets(edict_t *ent, edict_t *activator)
 
 			G_FreeEdict(t);
 
-			if (!ent->inuse)
+			if (G_TimesFreed(ent) != was)
 			{
 				gi.dprintf("entity was removed while using killtargets\n");
 				return;
@@ -319,13 +317,239 @@ G_UseTargets(edict_t *ent, edict_t *activator)
 				}
 			}
 
-			if (!ent->inuse)
+			if (G_TimesFreed(ent) != was)
 			{
 				gi.dprintf("entity was removed while using targets\n");
 				return;
 			}
 		}
 	}
+}
+
+/*
+ * The uses that have not come back yet, the last one first.
+ * Targets that use each other in a circle, with no delay
+ * between them, would never come back. An entity may use its
+ * targets again from within, a trigger_counter ends that, but
+ * not without an end, and one use sets off no more of them
+ * than there can be entities.
+ */
+#define MAX_NESTED_USES 16
+#define MAX_USES MAX_EDICTS
+
+static const use_t *open_uses;
+static int num_uses;
+
+/* an error leaves the uses without a way back */
+void
+G_ResetUses(void)
+{
+	open_uses = NULL;
+}
+
+/* false if there is no end to what it does: the caller goes no further */
+qboolean
+G_OpenUse(use_t *use, const edict_t *ent, const char *what)
+{
+	const use_t *u;
+	int nested = 0;
+
+	if (!open_uses)
+	{
+		num_uses = 0;
+	}
+
+	if (num_uses > MAX_USES)
+	{
+		return false; /* on the way back from a circle */
+	}
+
+	for (u = open_uses; u; u = u->outer)
+	{
+		if (u->ent == ent)
+		{
+			nested++;
+		}
+	}
+
+	if ((++num_uses > MAX_USES) || (nested > MAX_NESTED_USES))
+	{
+		num_uses = MAX_USES + 1;
+		gi.dprintf("%s \"%s\": %s without an end\n",
+				ent->classname, ent->targetname ? ent->targetname : "", what);
+		return false;
+	}
+
+	use->ent = ent;
+	use->outer = open_uses;
+	open_uses = use;
+	return true;
+}
+
+void
+G_CloseUse(const use_t *use)
+{
+	open_uses = use->outer;
+}
+
+void
+G_UseTargets(edict_t *ent, edict_t *activator)
+{
+	use_t use;
+
+	if (!ent || !G_OpenUse(&use, ent, "its targets use each other"))
+	{
+		return;
+	}
+
+	FireTargets(ent, activator);
+	G_CloseUse(&use);
+}
+
+static int
+BeamArmor(const edict_t *ent)
+{
+	const int index = ArmorIndex(ent);
+
+	return index ? ent->client->pers.inventory[index] : 0;
+}
+
+/*
+ * A beam goes on behind what it hits, and passes over only that.
+ * Two that overlap send it back and forth until one of them is
+ * dead: false if it comes back and has hurt neither, nor what
+ * armor they have. What a hit removed was hurt. To be asked
+ * before the hit does its damage.
+ *
+ * A savegame can hold something that is hurt and never dies,
+ * so there is a last hit, too. No two of the game need as many:
+ * the makron has the most, 3000 and 2000 more until it is gone.
+ */
+#define MAX_BEAM_HITS 16384
+
+qboolean
+G_BeamGoesOn(beam_t *beam, const edict_t *hit)
+{
+	const edict_t *last = beam->hit[0];
+
+	if (last && ((last->health < beam->health) || (BeamArmor(last) < beam->armor) ||
+		(G_TimesFreed(last) != beam->was)))
+	{
+		beam->hit[0] = beam->hit[1] = NULL;
+	}
+
+	if ((hit == beam->hit[1]) || (++beam->num_hits > MAX_BEAM_HITS))
+	{
+		return false;
+	}
+
+	beam->hit[1] = beam->hit[0];
+	beam->hit[0] = hit;
+	beam->health = hit->health;
+	beam->armor = BeamArmor(hit);
+	beam->was = G_TimesFreed(hit);
+	return true;
+}
+
+/*
+ * A savegame and a map can hold any float, and the physics
+ * can make one that is no number. These keep a position and
+ * an angle so small that all who read them can take them.
+ * They return true if they had to change something.
+ *
+ * No game gets to the first two by playing. What falls out of
+ * the world, at 2080 units a second, needs 6 days. What turns
+ * at 600 degrees a second, the most in a stock map, needs 20,
+ * and goes no further than 2^30: a float has no room for the step
+ * there. But what a monster dropped got any angle up to 2^31 until
+ * February 2020, and is in the saves of that time. Past it, the
+ * first that overflows is MSG_WriteAngle, at 2^31.5.
+ */
+#define MAX_POSITION (1 << 30)
+#define MAX_TURNED 2147483648.0f /* the angles of an entity */
+#define MAX_ANGLE (1 << 20) /* all others, and what is counted down */
+
+qboolean
+G_BoundNumbers(float *v, int count, float max)
+{
+	qboolean changed = false;
+	int i;
+
+	for (i = 0; i < count; i++)
+	{
+		if (!(fabs(v[i]) <= max))
+		{
+			v[i] = isnan(v[i]) ? 0 : (v[i] < 0) ? -max : max;
+			changed = true;
+		}
+	}
+
+	return changed;
+}
+
+qboolean
+G_BoundPosition(vec3_t pos)
+{
+	return G_BoundNumbers(pos, 3, MAX_POSITION);
+}
+
+static qboolean
+BoundTurns(float *angles, int count, float max)
+{
+	qboolean changed = false;
+	int i;
+
+	for (i = 0; i < count; i++)
+	{
+		if (!(fabs(angles[i]) <= max))
+		{
+			angles[i] = isfinite(angles[i]) ? fmodf(angles[i], 360) : 0;
+			changed = true;
+		}
+	}
+
+	return changed;
+}
+
+qboolean
+G_BoundAngles(float *angles, int count)
+{
+	return BoundTurns(angles, count, MAX_ANGLE);
+}
+
+/*
+ * Where an entity is, its size, and how it moves
+ */
+qboolean
+G_BoundMotion(edict_t *ent)
+{
+	qboolean changed = BoundTurns(ent->s.angles, 3, MAX_TURNED);
+
+	changed |= G_BoundAngles(&ent->yaw_speed, 1);
+	changed |= G_BoundAngles(&ent->ideal_yaw, 1);
+	changed |= G_BoundPosition(ent->s.origin);
+	changed |= G_BoundPosition(ent->s.old_origin);
+	changed |= G_BoundPosition(ent->mins);
+	changed |= G_BoundPosition(ent->maxs);
+	changed |= G_BoundPosition(ent->move_origin);
+	changed |= G_BoundPosition(ent->movedir);
+	changed |= G_BoundNumbers(ent->velocity, 3, MAX_SPEED);
+	changed |= G_BoundNumbers(ent->avelocity, 3, MAX_SPEED);
+	changed |= G_BoundNumbers(&ent->gravity, 1, MAX_SPEED);
+
+	return changed;
+}
+
+/*
+ * What a player sees, from the angles
+ * of the view to those of the weapon
+ */
+void
+G_BoundView(player_state_t *ps)
+{
+	G_BoundAngles(ps->viewangles, (float *)&ps->gunindex - ps->viewangles);
+	G_BoundAngles(ps->blend, 4);
+	G_BoundAngles(&ps->fov, 1);
 }
 
 /*
@@ -576,6 +800,22 @@ G_Spawn(void)
 }
 
 /*
+ * How often each slot was freed. Whoever goes on with something
+ * after a call that can remove it, its step into a trigger say,
+ * asks before and after: another number means that it is gone.
+ * What is in the slot cannot tell, there can be something new,
+ * of the same class even. Nothing else empties a slot in the
+ * middle of a frame: a player stays, and so does the body of one.
+ */
+static unsigned times_freed[GAME_MAX_ENTITIES];
+
+unsigned
+G_TimesFreed(const edict_t *ent)
+{
+	return times_freed[ent - g_edicts];
+}
+
+/*
  * Marks the edict as free
  */
 void
@@ -603,6 +843,7 @@ G_FreeEdict(edict_t *ed)
 		}
 	}
 
+	times_freed[ed - g_edicts]++;
 	memset(ed, 0, sizeof(*ed));
 	ed->classname = "freed";
 	ed->freetime = level.time;
@@ -612,6 +853,7 @@ G_FreeEdict(edict_t *ed)
 void
 G_TouchTriggers(edict_t *ent)
 {
+	unsigned was, was_hit[MAX_EDICTS];
 	int i, num;
 	edict_t *touch[MAX_EDICTS], *hit;
 
@@ -628,14 +870,26 @@ G_TouchTriggers(edict_t *ent)
 
 	num = gi.BoxEdicts(ent->absmin, ent->absmax, touch,
 			MAX_EDICTS, AREA_TRIGGERS);
+	was = G_TimesFreed(ent);
+
+	for (i = 0; i < num; i++)
+	{
+		was_hit[i] = G_TimesFreed(touch[i]);
+	}
 
 	/* be careful, it is possible to have an entity in this
 	   list removed before we get to it (killtriggered) */
 	for (i = 0; i < num; i++)
 	{
+		/* and so can what touches them */
+		if (G_TimesFreed(ent) != was)
+		{
+			return;
+		}
+
 		hit = touch[i];
 
-		if (!hit->inuse)
+		if (!hit->inuse || (G_TimesFreed(hit) != was_hit[i]))
 		{
 			continue;
 		}
@@ -700,12 +954,15 @@ G_TouchSolids(edict_t *ent)
 qboolean
 KillBox(edict_t *ent)
 {
+	unsigned was;
 	trace_t tr;
 
 	if (!ent)
 	{
 		return false;
 	}
+
+	was = G_TimesFreed(ent);
 
 	while (1)
 	{
@@ -721,8 +978,9 @@ KillBox(edict_t *ent)
 		T_Damage(tr.ent, ent, ent, vec3_origin, ent->s.origin, vec3_origin,
 				100000, 0, DAMAGE_NO_PROTECTION, MOD_TELEFRAG);
 
-		/* if we didn't kill it, fail */
-		if (tr.ent->solid)
+		/* if we didn't kill it, fail, and
+		   if its targets removed who did it */
+		if (tr.ent->solid || (G_TimesFreed(ent) != was))
 		{
 			return false;
 		}

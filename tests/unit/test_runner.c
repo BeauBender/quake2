@@ -92,3 +92,74 @@ TEST(runner_starts_with_the_engines_net_message)
 	T_EQ_INT(net_message.maxsize, MAX_MSGLEN);
 	T_EQ_INT(net_message.cursize, 0);
 }
+
+/* Tests make files and directories beside the binary (<bindir>/<mod>),
+   so two runs of one build would meet there (FIX460). */
+TEST(runner_binary_dir_is_its_own)
+{
+	T_CHECK(!strncmp(Sys_GetBinaryDir(), t_tmpdir(), strlen(t_tmpdir())));
+}
+
+/* The other tests get the stand-in above, so this one asks the real
+   function: the running binary is in the directory it returns. */
+TEST(runner_real_binary_dir_holds_the_binary)
+{
+	const char *own = sys_test_binary_dir;
+	char path[MAX_OSPATH];
+	FILE *f;
+
+	sys_test_binary_dir = NULL;
+	snprintf(path, sizeof(path), "%syq2test", Sys_GetBinaryDir());
+	sys_test_binary_dir = own;
+	f = fopen(path, "rb");
+	T_REQUIRE(f != NULL);
+	T_CHECK(fgetc(f) != EOF); /* the stand-in is empty */
+	fclose(f);
+}
+
+/* as a test's own helper does after a command line, then an error */
+static void
+drop_after_a_rearm(void *arg)
+{
+	(void)arg;
+
+	t_rearm_abortframe();
+	Com_Error(ERR_DROP, "made to drop");
+}
+
+static void
+require_fails(void *arg)
+{
+	(void)arg;
+
+	T_REQUIRE(!"made to fail");
+}
+
+/* A child that fails ends there: it never goes back into the runner, where
+   it would run the rest of the suite over the parent's scratch directory
+   and leave that for the parent's tests (FIX468). Red before: each child
+   says "not ok" for this test, as the runner does, and runs the tests after
+   it. */
+TEST(runner_failed_child_ends_there)
+{
+	static char out[1 << 16];
+	int before = t_failures();
+	int dropped, drop_added, drop_back, required, require_added, require_back;
+
+	dropped = t_expect_exit(drop_after_a_rearm, NULL, out, sizeof(out));
+	drop_added = t_failures() - before;
+	drop_back = strstr(out, "not ok ") != NULL;
+	required = t_expect_exit(require_fails, NULL, out, sizeof(out));
+	require_added = t_failures() - before - drop_added;
+	require_back = strstr(out, "not ok ") != NULL;
+
+	/* the failure of the second child is the expected one */
+	t_set_failures(before);
+
+	T_EQ_INT(dropped, 3);
+	T_EQ_INT(drop_added, 0);
+	T_EQ_INT(drop_back, 0);
+	T_EQ_INT(required, 1);
+	T_EQ_INT(require_added, 1);
+	T_EQ_INT(require_back, 0);
+}

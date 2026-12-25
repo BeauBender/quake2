@@ -459,6 +459,21 @@ BecomeExplosion2(edict_t *self)
 /* ===================================================== */
 
 /*
+ * What a corner or a point of combat stops is
+ * a monster, but a savegame can hold anything
+ */
+static void
+StopAt(edict_t *other, float pausetime)
+{
+	other->monsterinfo.pausetime = pausetime;
+
+	if (other->monsterinfo.stand)
+	{
+		other->monsterinfo.stand(other);
+	}
+}
+
+/*
  * QUAKED path_corner (.5 .3 0) (-8 -8 -8) (8 8 8) TELEPORT
  * Target: next path corner
  * Pathtarget: gets used when an entity that has
@@ -470,6 +485,8 @@ path_corner_touch(edict_t *self, edict_t *other, const cplane_t *plane /* unused
 {
 	vec3_t v;
 	edict_t *next;
+	char *target;
+	float wait;
 
 	if (!self || !other)
 	{
@@ -486,19 +503,38 @@ path_corner_touch(edict_t *self, edict_t *other, const cplane_t *plane /* unused
 		return;
 	}
 
+	target = self->target;
+	wait = self->wait;
+
 	if (self->pathtarget)
 	{
-		char *savetarget;
+		const unsigned was = G_TimesFreed(self);
+		const unsigned was_other = G_TimesFreed(other);
 
-		savetarget = self->target;
 		self->target = self->pathtarget;
 		G_UseTargets(self, other);
-		self->target = savetarget;
+
+		/* its targets can remove the corner, and the
+		   way still goes on behind it, with no stop */
+		if (G_TimesFreed(self) == was)
+		{
+			self->target = target;
+		}
+		else
+		{
+			wait = 0;
+		}
+
+		/* or who came here */
+		if (G_TimesFreed(other) != was_other)
+		{
+			return;
+		}
 	}
 
-	if (self->target)
+	if (target)
 	{
-		next = G_PickTarget(self->target);
+		next = G_PickTarget(target);
 	}
 	else
 	{
@@ -517,17 +553,15 @@ path_corner_touch(edict_t *self, edict_t *other, const cplane_t *plane /* unused
 
 	other->goalentity = other->movetarget = next;
 
-	if (self->wait)
+	if (wait)
 	{
-		other->monsterinfo.pausetime = level.time + self->wait;
-		other->monsterinfo.stand(other);
+		StopAt(other, level.time + wait);
 		return;
 	}
 
 	if (!other->movetarget)
 	{
-		other->monsterinfo.pausetime = level.time + 100000000;
-		other->monsterinfo.stand(other);
+		StopAt(other, level.time + 100000000);
 	}
 	else
 	{
@@ -610,9 +644,8 @@ point_combat_touch(edict_t *self, edict_t *other, const cplane_t *plane /* unuse
 	}
 	else if ((self->spawnflags & 1) && !(other->flags & (FL_SWIM | FL_FLY)))
 	{
-		other->monsterinfo.pausetime = level.time + 100000000;
 		other->monsterinfo.aiflags |= AI_STAND_GROUND;
-		other->monsterinfo.stand(other);
+		StopAt(other, level.time + 100000000);
 	}
 
 	if (other->movetarget == self)
@@ -625,6 +658,7 @@ point_combat_touch(edict_t *self, edict_t *other, const cplane_t *plane /* unuse
 
 	if (self->pathtarget)
 	{
+		const unsigned was = G_TimesFreed(self);
 		char *savetarget;
 
 		savetarget = self->target;
@@ -648,7 +682,12 @@ point_combat_touch(edict_t *self, edict_t *other, const cplane_t *plane /* unuse
 		}
 
 		G_UseTargets(self, activator);
-		self->target = savetarget;
+
+		/* its targets can remove it */
+		if (G_TimesFreed(self) == was)
+		{
+			self->target = savetarget;
+		}
 	}
 }
 
@@ -826,6 +865,8 @@ SP_light(edict_t *self)
 void
 func_wall_use(edict_t *self, edict_t *other /* unused */, edict_t *activator /* unused */)
 {
+	unsigned was;
+
 	if (!self)
 	{
 		return;
@@ -835,7 +876,14 @@ func_wall_use(edict_t *self, edict_t *other /* unused */, edict_t *activator /* 
 	{
 		self->solid = SOLID_BSP;
 		self->svflags &= ~SVF_NOCLIENT;
+		was = G_TimesFreed(self);
 		KillBox(self);
+
+		/* who dies there can remove it */
+		if (G_TimesFreed(self) != was)
+		{
+			return;
+		}
 	}
 	else
 	{
@@ -957,6 +1005,8 @@ func_object_release(edict_t *self)
 void
 func_object_use(edict_t *self, edict_t *other /* unused */, edict_t *activator /* unused */)
 {
+	unsigned was;
+
 	if (!self)
 	{
 		return;
@@ -965,7 +1015,15 @@ func_object_use(edict_t *self, edict_t *other /* unused */, edict_t *activator /
 	self->solid = SOLID_BSP;
 	self->svflags &= ~SVF_NOCLIENT;
 	self->use = NULL;
+	was = G_TimesFreed(self);
 	KillBox(self);
+
+	/* who dies there can remove it */
+	if (G_TimesFreed(self) != was)
+	{
+		return;
+	}
+
 	func_object_release(self);
 }
 
@@ -1046,6 +1104,7 @@ func_explosive_explode(edict_t *self, edict_t *inflictor, edict_t *attacker,
 	vec3_t size;
 	int count;
 	int mass;
+	unsigned was;
 
 	if (!self || !inflictor || !attacker)
 	{
@@ -1059,10 +1118,18 @@ func_explosive_explode(edict_t *self, edict_t *inflictor, edict_t *attacker,
 
 	self->takedamage = DAMAGE_NO;
 
+	was = G_TimesFreed(self);
+
 	if (self->dmg)
 	{
 		T_RadiusDamage(self, attacker, self->dmg, NULL,
 				self->dmg + 40, MOD_EXPLOSIVE);
+
+		/* who dies in it can remove it */
+		if (G_TimesFreed(self) != was)
+		{
+			return;
+		}
 	}
 
 	VectorSubtract(self->s.origin, inflictor->s.origin, self->velocity);
@@ -1116,6 +1183,12 @@ func_explosive_explode(edict_t *self, edict_t *inflictor, edict_t *attacker,
 
 	G_UseTargets(self, attacker);
 
+	/* and so can its targets */
+	if (G_TimesFreed(self) != was)
+	{
+		return;
+	}
+
 	if (self->dmg)
 	{
 		BecomeExplosion1(self);
@@ -1135,10 +1208,20 @@ func_explosive_use(edict_t *self, edict_t *other, edict_t *activator)
 void
 func_explosive_spawn(edict_t *self, edict_t *other, edict_t *activator)
 {
+	unsigned was;
+
 	self->solid = SOLID_BSP;
 	self->svflags &= ~SVF_NOCLIENT;
 	self->use = NULL;
+	was = G_TimesFreed(self);
 	KillBox(self);
+
+	/* who dies there can remove it */
+	if (G_TimesFreed(self) != was)
+	{
+		return;
+	}
+
 	gi.linkentity(self);
 }
 
@@ -1236,6 +1319,7 @@ barrel_touch(edict_t *self, edict_t *other, const cplane_t *plane /* unused */, 
 void
 barrel_explode(edict_t *self)
 {
+	unsigned was;
 	vec3_t org;
 	float spd;
 	vec3_t save;
@@ -1245,8 +1329,16 @@ barrel_explode(edict_t *self)
 		return;
 	}
 
+	was = G_TimesFreed(self);
 	T_RadiusDamage(self, self->activator, self->dmg, NULL,
 			self->dmg + 40, MOD_BARREL);
+
+	/* who dies in it can remove it */
+	if (G_TimesFreed(self) != was)
+	{
+		return;
+	}
+
 	VectorCopy(self->s.origin, save);
 	VectorMA(self->absmin, 0.5, self->size, self->s.origin);
 
@@ -1926,15 +2018,31 @@ void
 misc_viper_bomb_touch(edict_t *self, edict_t *other /* unused */, const cplane_t *plane /* unused */,
 		const csurface_t *surf /* unused */)
 {
+	unsigned was;
+
 	if (!self)
 	{
 		return;
 	}
 
+	was = G_TimesFreed(self);
 	G_UseTargets(self, self->activator);
+
+	/* its targets can remove it */
+	if (G_TimesFreed(self) != was)
+	{
+		return;
+	}
 
 	self->s.origin[2] = self->absmin[2] + 1;
 	T_RadiusDamage(self, self, self->dmg, NULL, self->dmg + 40, MOD_BOMB);
+
+	/* and so can who dies in it */
+	if (G_TimesFreed(self) != was)
+	{
+		return;
+	}
+
 	BecomeExplosion2(self);
 }
 
@@ -1985,11 +2093,15 @@ misc_viper_bomb_use(edict_t *self, edict_t *other /* unused */, edict_t *activat
 	self->touch = misc_viper_bomb_touch;
 	self->activator = activator;
 
-	viper = G_Find(NULL, FOFS(classname), "misc_viper");
-	VectorScale(viper->moveinfo.dir, viper->moveinfo.speed, self->velocity);
-
 	self->timestamp = level.time;
-	VectorCopy(viper->moveinfo.dir, self->moveinfo.dir);
+
+	viper = G_Find(NULL, FOFS(classname), "misc_viper");
+
+	if (viper)
+	{
+		VectorScale(viper->moveinfo.dir, viper->moveinfo.speed, self->velocity);
+		VectorCopy(viper->moveinfo.dir, self->moveinfo.dir);
+	}
 }
 
 void
@@ -2495,6 +2607,7 @@ func_clock_think(edict_t *self)
 	{
 		if (self->pathtarget)
 		{
+			const unsigned was = G_TimesFreed(self);
 			char *savetarget;
 			char *savemessage;
 
@@ -2503,6 +2616,13 @@ func_clock_think(edict_t *self)
 			self->target = self->pathtarget;
 			self->message = NULL;
 			G_UseTargets(self, self->activator);
+
+			/* its targets can remove it */
+			if (G_TimesFreed(self) != was)
+			{
+				return;
+			}
+
 			self->target = savetarget;
 			self->message = savemessage;
 		}
@@ -2639,7 +2759,11 @@ teleporter_touch(edict_t *self, edict_t *other, const cplane_t *plane /* unused 
 	other->client->ps.pmove.pm_flags |= PMF_TIME_TELEPORT;
 
 	/* draw the teleport splash at source and on the player */
-	self->owner->s.event = EV_PLAYER_TELEPORT;
+	if (self->owner)
+	{
+		self->owner->s.event = EV_PLAYER_TELEPORT;
+	}
+
 	other->s.event = EV_PLAYER_TELEPORT;
 
 	/* set angles */

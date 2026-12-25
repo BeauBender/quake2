@@ -88,11 +88,12 @@ void IN_TouchMenuKey(qboolean on, qboolean down);
 int IN_TouchOverlay(touch_draw_t *list, int max, float *pixels_per_point);
 
 /*
- * The window's safe rectangle, in points, in which the menus lie (FIX458):
- * read now, or as the last finger or frame read it. All 0 until the touch
- * controls are attached.
+ * The touch layer, for the menu: its layout, with the window's safe rectangle,
+ * in points, in which the menus lie (FIX458), and the keys of the pad, and
+ * whether they are hidden (FIX505). Read now, or as the last finger or frame
+ * read it. All 0 until the touch controls are attached.
  */
-touch_rect_t IN_TouchSafe(qboolean now);
+const touch_t *IN_TouchState(qboolean now);
 
 /* Clipboard get/set */
 

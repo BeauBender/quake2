@@ -122,8 +122,18 @@ static void
 Killed(edict_t *targ, edict_t *inflictor, edict_t *attacker,
 		int damage, vec3_t point)
 {
+	unsigned was;
+
 	if (!targ || !inflictor || !attacker)
 	{
+		return;
+	}
+
+	if (!targ->die)
+	{
+		/* a commander's body has none, and a
+		   damaged savegame can take it away */
+		targ->takedamage = DAMAGE_NO;
 		return;
 	}
 
@@ -160,7 +170,14 @@ Killed(edict_t *targ, edict_t *inflictor, edict_t *attacker,
 	if ((targ->svflags & SVF_MONSTER) && (targ->deadflag != DEAD_DEAD))
 	{
 		targ->touch = NULL;
+		was = G_TimesFreed(targ);
 		monster_death_use(targ);
+
+		/* the blast of its own deathtarget can take it away */
+		if (G_TimesFreed(targ) != was)
+		{
+			return;
+		}
 	}
 
 	targ->die(targ, inflictor, attacker, damage, point);
@@ -672,7 +689,7 @@ T_Damage(edict_t *targ, edict_t *inflictor, edict_t *attacker, vec3_t dir,
 	{
 		M_ReactToDamage(targ, attacker);
 
-		if (!(targ->monsterinfo.aiflags & AI_DUCKED) && (take))
+		if (!(targ->monsterinfo.aiflags & AI_DUCKED) && (take) && targ->pain)
 		{
 			targ->pain(targ, attacker, knockback, take);
 
@@ -719,11 +736,14 @@ T_RadiusDamage(edict_t *inflictor, edict_t *attacker, float damage,
 	edict_t *ent = NULL;
 	vec3_t v;
 	vec3_t dir;
+	unsigned was;
 
 	if (!inflictor || !attacker)
 	{
 		return;
 	}
+
+	was = G_TimesFreed(inflictor);
 
 	while ((ent = findradius(ent, inflictor->s.origin, radius)) != NULL)
 	{
@@ -755,6 +775,12 @@ T_RadiusDamage(edict_t *inflictor, edict_t *attacker, float damage,
 				T_Damage(ent, inflictor, attacker, dir, inflictor->s.origin,
 						vec3_origin, (int)points, (int)points, DAMAGE_RADIUS,
 						mod);
+
+				/* the targets of what dies can remove what blew up */
+				if (G_TimesFreed(inflictor) != was)
+				{
+					return;
+				}
 			}
 		}
 	}

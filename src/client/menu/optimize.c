@@ -31,6 +31,9 @@
  * the benchmark closes every menu. Optimize_Choose is the screen's keep,
  * flip and go back; only keep writes a setting.
  *
+ * The command is the player's alone (Cmd_AddPlayerCommand, FIX436): a line
+ * with a server's bytes in it, the demo's own text included, is refused.
+ *
  * optimize_demo and optimize_rank are untrusted (a server may set client
  * cvars): the demo name is checked as a download path is and goes to the
  * playback as an argument, never into a console line.
@@ -46,6 +49,7 @@
 
 #include "../header/client.h"
 #include "header/vidrules.h"
+#include "header/optimize.h"
 #include "header/optsearch.h"
 
 /* src/server/sv_init.c: what demomap calls */
@@ -91,8 +95,8 @@ static int opt_have_report;
 static char opt_demo[OPT_MAXDEMO];
 static char opt_name[VIDPRESET_MAXNAME + 1];
 static char opt_result[VIDPRESET_MAXNAME + 1];   /* the preset a finished run published, "" until one has */
-static char opt_timedemo[16];
 static float opt_warmup;
+static float opt_headroom;       /* r_hdr_headroom as the run started, -1 for none */
 static long long opt_run_start;
 static long long opt_frames[OPT_FRAMES];
 static int opt_nframes;
@@ -320,7 +324,7 @@ Opt_End(int outcome, const char *why)
 static void
 Opt_Stop(void)
 {
-	Cvar_Set("timedemo", opt_timedemo);
+	Cvar_GiveBack("timedemo");
 	opt_pending = 0;
 	opt_yours = 0;
 	Opt_SetState(OPT_STATE_NONE);
@@ -382,10 +386,7 @@ Opt_KeepRows(void)
 	opt_rows = 0;
 	for (int i = 0; i < VidRules_PresetNum() && i < RTPRESET_MAXROWS; i++)
 	{
-		const char *def;
-		const char *v = Cvar_VariableString(VidRules_PresetCvar(i, &def));
-
-		Q_strlcpy(opt_rowa[i], (v[0] && RTPreset_ValueOk(v)) ? v : def, sizeof(opt_rowa[i]));
+		Q_strlcpy(opt_rowa[i], RTPreset_RowValue(i), sizeof(opt_rowa[i]));
 		Q_strlcpy(opt_rowb[i], st.bvals[i], sizeof(opt_rowb[i]));
 		opt_rows++;
 	}
@@ -437,8 +438,9 @@ Opt_Begin(int state, const optcand_t *c, int now)
 		Opt_PlayQueued();
 		return;
 	}
-	/* a constant line: the demo's name is never in it */
-	Cbuf_AddText("optimize _play\n");
+	/* a constant line: the demo's name is never in it. It is the command's own, so the player's also when a
+	   line of the demo's text ended the connection (its connect after the demo's end marker). */
+	Cbuf_AddPlayerText("optimize _play\n");
 }
 
 static void
@@ -483,9 +485,10 @@ Opt_Check(long long us)
 		Opt_Fail("timedemo is not 1 (the cheat check resets it in a multiplayer game or demo, or the demo's text set it)");
 		return 0;
 	}
-	/* the renderer's count of presented frames starts again from 0 at a vid_restart */
+	/* the renderer's count of presented frames starts again from 0 at a vid_restart. One before the run's first
+	   counted frame is none of its frames: the menu's pages may ask for it as they close (videomenu.c) */
 	pres = Cvar_VariableValue("metal_presented");
-	if (pres < opt_pres_last)
+	if (pres < opt_pres_last && (opt_nframes || opt_probe_frames))
 	{
 		Opt_Fail("the renderer changed (a vid_restart in the run)");
 		return 0;
@@ -566,6 +569,50 @@ Optimize_Frame(void)
 	}
 }
 
+/* FIX510: the value of preset row cvar on the B side where a candidate does not set it (RTPreset_RowValue): the default
+   of one that a server wrote. The search counts on it, so on what a trial draws */
+static float
+Opt_RowValue(const char *cvar)
+{
+	for (int i = 0; i < VidRules_PresetNum(); i++)
+	{
+		if (!strcmp(VidRules_PresetCvar(i, NULL), cvar))
+		{
+			return (float)atof(RTPreset_RowValue(i));
+		}
+	}
+	return Cvar_VariableValue(cvar);   /* no row: the B side has the cvar itself */
+}
+
+/* the look that the trials are drawn with, and what it leaves of HDR: r_presentation as the renderer took it, which reads
+   it as it starts and not again */
+static void
+Opt_Look(void)
+{
+	vidrule_t hdr;
+
+	opt_in.presentation = (int)Cvar_VariableValue("r_presentation");
+	hdr = VidRules_Hdr(VIDHDR_ITEM_ON, "metal", OPT_HDRPLAT, opt_headroom, (float)opt_in.presentation,
+		Opt_RowValue("r_hdr"));
+	opt_in.hdr_why = hdr.enabled ? NULL : hdr.text;
+}
+
+void
+Optimize_Shutdown(int quit)
+{
+	if (!Optimize_Running())
+	{
+		return;
+	}
+	if (!quit)
+	{
+		Opt_Look();   /* the renderer starts again with the settings as they are now (FIX510) */
+		return;
+	}
+	RTPreset_SetState(&opt_saved);
+	Opt_Stop();
+}
+
 /* the probe's cost hints, metal_rt_cost "shadows=<ms> sun=<ms> ao=<ms> water=<ms>" */
 static void
 Opt_ReadHints(void)
@@ -644,6 +691,21 @@ Opt_Measure(optmeasure_t *m)
 	return 1;
 }
 
+/* the settings that the search counts on, as the trials draw them: the ones that the renderer reads at each frame */
+static void
+Opt_Settings(void)
+{
+	opt_in.player_metalfx = OptSearch_PlayerScaler(Opt_RowValue("r_metalfx"));
+	opt_in.player_scale = Opt_RowValue("r_metalfx_scale");
+	for (int i = 0; i < 4; i++)
+	{
+		opt_in.player_rt[i] = Opt_RowValue(OptSearch_CvarName(OPT_CV_SHADOWS + i));
+	}
+	/* no preset rows: the renderer reads these two as they are, on the B side too */
+	opt_in.direct_models = Cvar_VariableValue("r_rt_direct_models");
+	opt_in.denoiser = Cvar_VariableValue("r_rt_denoiser");
+}
+
 void
 Optimize_DemoEnd(void)
 {
@@ -691,6 +753,11 @@ Optimize_DemoEnd(void)
 
 		opt_probe_frames = opt_nframes;
 		Opt_ReadHints();
+		/* the play ended the game: where a server had named its directory, the player's config files have run since,
+		   and the player's own values are back (FIX510) */
+		Opt_Settings();
+		/* the renderer's answer for the map it drew last, the demo's */
+		opt_in.sun_sky = !Cvar_VariableString("r_rt_sun_sky")[0] || (Cvar_VariableValue("r_rt_sun_sky") != 0);
 		opt_in.probe_seconds = (float)(t_end - opt_frames[0]) / 1000000.0f;
 		/* the player's settings next: side A on B, as no candidate publishes it (TASK338) */
 		opt_yours = 1;
@@ -731,7 +798,6 @@ Opt_Inputs(void)
 	static char why[200];
 	char err[160];
 	const char *headroom = Cvar_VariableString("r_hdr_headroom");
-	vidrule_t hdr;
 
 	memset(&opt_in, 0, sizeof(opt_in));
 	if (!OptSearch_ParseRank(optimize_rank->string, opt_in.rank, &opt_in.nrank, err, sizeof(err)))
@@ -747,14 +813,14 @@ Opt_Inputs(void)
 	{
 		return "optimize_stat is mean or p50 to p99";
 	}
+	/* the renderer's own answers, for the device and the display. They are read here alone: a demo's text can leave
+	   another value there, with no frame after it that puts the answer back */
 	opt_in.rt_available = Cvar_VariableValue("r_rt_available") != 0;
 	opt_in.metalfx_modes = (int)Cvar_VariableValue("r_metalfx_modes");
-	opt_in.presentation = (int)Cvar_VariableValue("r_presentation");
-	opt_in.player_metalfx = OptSearch_PlayerScaler(Cvar_VariableValue("r_metalfx"));
-	opt_in.player_scale = Cvar_VariableValue("r_metalfx_scale");
-	hdr = VidRules_Hdr(VIDHDR_ITEM_ON, "metal", OPT_HDRPLAT, headroom[0] ? (float)atof(headroom) : -1.0f,
-		(float)opt_in.presentation, Cvar_VariableValue("r_hdr"));
-	opt_in.hdr_why = hdr.enabled ? NULL : hdr.text;
+	opt_headroom = headroom[0] ? (float)atof(headroom) : -1.0f;
+	Opt_Look();
+	Opt_Settings();
+	opt_in.sun_sky = 1;   /* the probe's map says (Optimize_DemoEnd) */
 	/* atof takes "nan" and "inf", which Q_clamp passes on */
 	if (!isfinite(optimize_rounds->value) || !isfinite(optimize_seconds->value) || !isfinite(optimize_warmup->value))
 	{
@@ -845,8 +911,7 @@ Opt_Run(const char *name)
 	RTPreset_GetState(&opt_saved);
 	opt_have_saved = 1;
 	RTPreset_Save(OPT_BEFORE);
-	Q_strlcpy(opt_timedemo, Cvar_VariableString("timedemo"), sizeof(opt_timedemo));
-	Cvar_Set("timedemo", "1");
+	Cvar_Borrow("timedemo", "1");   /* config.cfg keeps the player's, whenever it is written (FIX483) */
 	opt_have_report = 0;
 	opt_probe_frames = 0;
 	opt_run_start = Opt_Now();   /* the time cap counts from here, whether or not a frame is drawn */
@@ -922,16 +987,20 @@ Optimize_Init(void)
 {
 	static qboolean added;
 
-	optimize_rank = Cvar_Get("optimize_rank", "rt resolution hdr upscale denoise presentation", CVAR_ARCHIVE);
-	optimize_target = Cvar_Get("optimize_target", "60", CVAR_ARCHIVE);
+	optimize_rank = Cvar_Get("optimize_rank", OPTIMIZE_RANK_DEFAULT, OPTIMIZE_RANK_FLAGS);
+	optimize_target = Cvar_Get("optimize_target", OPTIMIZE_TARGET_DEFAULT, OPTIMIZE_TARGET_FLAGS);
 	optimize_stat = Cvar_Get("optimize_stat", "p95", CVAR_ARCHIVE);
 	optimize_rounds = Cvar_Get("optimize_rounds", "10", CVAR_ARCHIVE);
 	optimize_seconds = Cvar_Get("optimize_seconds", "300", CVAR_ARCHIVE);
 	optimize_warmup = Cvar_Get("optimize_warmup", "2", CVAR_ARCHIVE);
 	optimize_demo = Cvar_Get("optimize_demo", "demo1.dm2", CVAR_ARCHIVE);
 	/* the client's: the console may not set it */
-	Cvar_Get("optimize_state", "0", CVAR_NOSET);
+	Cvar_Get("optimize_state", OPTIMIZE_STATE_DEFAULT, OPTIMIZE_STATE_FLAGS);
 	Opt_SetState(OPT_STATE_NONE);
+	/* a run's reports, no settings: never saved, whoever archives one (FIX483) */
+	Cvar_Borrow("optimize_state", NULL);
+	Cvar_Borrow("metal_presented", NULL);
+	Cvar_Borrow("metal_rt_cost", NULL);
 	opt_pending = 0;
 	opt_have_saved = 0;
 	opt_result[0] = '\0';
@@ -943,7 +1012,7 @@ Optimize_Init(void)
 
 	if (!added)
 	{
-		Cmd_AddCommand("optimize", Optimize_f);
+		Cmd_AddPlayerCommand("optimize", Optimize_f, OPTIMIZE_SERVER_REFUSAL);
 		added = true;
 	}
 }

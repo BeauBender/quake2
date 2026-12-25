@@ -46,6 +46,9 @@
  */
 extern qboolean joy_altselector_pressed;
 
+/* the controller in use is the touch pad (sdl3.c): each K_BTN_x comes from it */
+extern qboolean touch_in_use;
+
 /* these are the key numbers that should be passed to Key_Event
    they must be matched by the low level key event processing! */
 enum QKEYS {
@@ -298,7 +301,10 @@ void Key_PadAutoBindPending(qboolean pad, qboolean physical);
 /* keybind.c: who wrote each binding (FIX156) */
 qboolean Key_BindingIsServer(int keynum);
 void Key_ClearForPlayer(int keynum);
-/* the player's own binding of a key, what config.cfg saves, "" for none */
+/* the player's own binding of a key, what config.cfg saves, "" for none.
+   It is the live slot, valid until the key is bound again; copy it first:
+   Key_SetBinding frees the slot before it copies, so never pass this
+   result to it for the same key. */
 const char *Key_PlayerBinding(int keynum);
 /* one key's three slots, copied, so that they can be put back (TASK337);
    a NULL text is a key never bound. Starts zeroed. */
@@ -306,7 +312,7 @@ typedef struct
 {
 	char *inuse;	/* the binding in effect, keybindings[] */
 	char *player;	/* the player's own */
-	qboolean server;	/* a server wrote the one in effect */
+	int server;	/* whose the one in effect is, a TEXT_* */
 } keysaved_t;
 void Key_SaveBinding(int keynum, keysaved_t *saved);
 void Key_RestoreBinding(int keynum, const keysaved_t *saved);
@@ -324,6 +330,7 @@ typedef enum
 } paddef_rule_t;
 void Key_PadDefaultsWrite(const int *keys, int nkeys, paddef_rule_t rule, qboolean have_config);
 void Key_PadDefaultsFill(qboolean physical);
+void Key_PadDefaultsFirstStart(qboolean *done);
 void Key_MarkAllUp(void);
 void Controller_Rumble(const char *name, vec3_t source, qboolean from_player,
 				unsigned int duration, unsigned short int volume);

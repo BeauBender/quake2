@@ -118,10 +118,8 @@ fsSearchPath_t *fs_baseSearchPaths = NULL;
    cannot be made is a message, no longer the end of the engine (FIX266) */
 static qboolean fs_started = false;
 
-/* The first raw path is the folder the player chose (TASK361). */
-static qboolean fs_chosenDataDir = false;
-
-/* That folder is being tried: a broken pak is left out, not fatal. */
+/* The folder the player chose is being tried (TASK361): a broken pak is
+   left out, not fatal. */
 static qboolean fs_tryingDataDir = false;
 
 /* Pack formats / suffixes. */
@@ -285,7 +283,8 @@ FS_MakeDirs(char *dir, size_t from, qboolean nolink, size_t *kept)
 
 	for ( ; (cur = strchr(old + 1, '/')) != NULL; old = cur)
 	{
-		if ((cur - old) == 1)
+		/* an empty component and a "." name no directory of their own */
+		if (((cur - old) == 1) || !strncmp(old, "/./", 3))
 		{
 			continue;
 		}
@@ -479,9 +478,24 @@ FS_RemoveCreatedPath(const char *path, size_t there)
 	/* the file's own name, then the directories */
 	while ((cut = strrchr(dir, '/')) != NULL)
 	{
+		const char *last;
+
 		*cut = '\0';
 
-		if (((size_t)(cut - dir) <= there) || (rmdir(dir) != 0))
+		if ((size_t)(cut - dir) <= there)
+		{
+			return;
+		}
+
+		/* as in FS_MakeDirs: rmdir refuses "a/." */
+		last = strrchr(dir, '/');
+
+		if (last && (!strcmp(last, "/") || !strcmp(last, "/.")))
+		{
+			continue;
+		}
+
+		if (rmdir(dir) != 0)
 		{
 			return;
 		}
@@ -1816,6 +1830,14 @@ FS_Dir_f(void)
 
 	wildcard = (Cmd_Argc() > 1) ? Cmd_Argv(1) : "*.*";
 
+	/* a server's line may give dir: like FS_FOpenFile it stays below
+	   the search paths, whoever asks (FIX456) */
+	if (FS_NameEscapes(wildcard))
+	{
+		Com_Printf("dir: refusing a name with a '..' component.\n");
+		return;
+	}
+
 	for (path = FS_NextPath(NULL); path; path = FS_NextPath(path))
 	{
 		strlist_t dirs;
@@ -2180,12 +2202,13 @@ FS_BuildGenericSearchPath(void)
 extern qboolean menu_startdemoloop;
 
 // Functions
-void CL_WriteConfiguration(void);
+qboolean CL_WriteConfiguration(void);
+void CL_ConfigNotice(void);
 #endif
 
 /*
  * Returns true if name can be a game directory: a single file
- * name, without path separators, ':', '..' or control bytes, and
+ * name, without path separators, ':', '..', '$' or control bytes, and
  * shorter than MAX_QPATH, the size of the buffers it is kept in
  * (userGivenGame, cl.gamedir). The empty string is valid and means
  * baseq2.
@@ -2203,7 +2226,9 @@ FS_GameDirValid(const char *name)
 
 	for (c = (const unsigned char *)name; *c; c++)
 	{
-		if (*c < ' ' || *c == 0x7f || *c == '/' || *c == '\\' || *c == ':')
+		/* a '$' has a meaning in a line of command text, and a server
+		   gives the name (FIX454) */
+		if (*c < ' ' || *c == 0x7f || *c == '/' || *c == '\\' || *c == ':' || *c == '$')
 		{
 			return false;
 		}
@@ -2269,7 +2294,7 @@ FS_BuildGameSpecificSearchPath(const char *dir)
 	// but Quake II doesn't have a better mechanism...
 	if ((dedicated != NULL) && (dedicated->value != 1))
 	{
-		Cbuf_AddText("vid_restart\nsnd_restart\n");
+		Cbuf_AddKeptText("vid_restart\nsnd_restart\n");
 	}
 
 	// The game was reset to baseq2. Nothing to do here.
@@ -2278,12 +2303,12 @@ FS_BuildGameSpecificSearchPath(const char *dir)
 		Cvar_FullSet("game", "", CVAR_LATCH | CVAR_SERVERINFO);
 
 		// fs_gamedir must be reset to the last
-		// dir of the generic search path.
+		// dir of the generic search path: the engine
+		// wrote there at its start, and the next start
+		// reads it first (FIX491).
 		search = fs_rawPath;
 
-		/* Never the folder the player chose: nothing is written
-		   there. The last raw path is the home directory. */
-		while (fs_chosenDataDir && search->next != NULL)
+		while (search->next != NULL)
 		{
 			search = search->next;
 		}
@@ -2333,10 +2358,15 @@ FS_BuildGameSpecificSearchPath(const char *dir)
 		}
 	}
 
+	// a saved game that was chosen in the old gamedir is another one here
+	Cbuf_DropSlots();
+
 	// the gamedir has changed, so read in the corresponding configs
 	Qcommon_ExecConfigs(false);
 
 #ifndef DEDICATED_ONLY
+	CL_ConfigNotice();
+
 	// This function is called whenever the game cvar changes =>
 	// the player wants to switch to another mod. In that case the
 	// list of music tracks needs to be loaded again (=> tracks
@@ -2602,9 +2632,38 @@ FS_RebuildGenericSearchPath(void)
 }
 
 /*
- * Puts dir on the search path, behind every other directory, when it holds
- * a readable baseq2/pak0.pak and the game's data is found with it. Else the
- * search path is what it was.
+ * True when baseq2/pak0.pak of dir is on the search path as a pack: a file
+ * of that name that is no pack file was left out (FS_LoadPAK).
+ */
+static qboolean
+FS_DataDirMounted(const char *dir)
+{
+	char real[MAX_OSPATH], pak[MAX_OSPATH];
+	fsSearchPath_t *search;
+
+	/* a raw path is kept with its links resolved (FS_AddDirToRawPath) */
+	if (!Sys_Realpath(dir, real, sizeof(real)))
+	{
+		return false;
+	}
+
+	Com_sprintf(pak, sizeof(pak), "%s/%s/pak0.pak", real, BASEDIRNAME);
+
+	for (search = fs_searchPaths; search; search = search->next)
+	{
+		if (search->pack && strcmp(search->pack->name, pak) == 0)
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+/*
+ * Puts dir on the search path, behind every other directory, when its
+ * baseq2/pak0.pak is a pack file and the game's data is found with it. Else
+ * the search path is what it was.
  */
 static qboolean
 FS_UseDataDir(const char *dir)
@@ -2628,14 +2687,9 @@ FS_UseDataDir(const char *dir)
 	fs_tryingDataDir = true;
 	FS_AddDirToRawPath(dir, false, false);
 	FS_RebuildGenericSearchPath();
-	found = FS_HasGameData();
+	found = FS_DataDirMounted(dir) && FS_HasGameData();
 
-	if (found)
-	{
-		/* not when it was on the list before, as the home directory is */
-		fs_chosenDataDir = (fs_rawPath != before);
-	}
-	else
+	if (!found)
 	{
 		fs_rawPath = FS_FreeRawPaths(fs_rawPath, before);
 		FS_RebuildGenericSearchPath();
@@ -2747,6 +2801,11 @@ FS_InitFilesystem(void)
 	fs_basedir = Cvar_Get("basedir", ".", CVAR_NOSET);
 	fs_cddir = Cvar_Get("cddir", "", CVAR_NOSET);
 	fs_gamedirvar = Cvar_Get("game", "", CVAR_LATCH | CVAR_SERVERINFO);
+	/* the engine's copy of game (FS_BuildGameSpecificSearchPath): without
+	   a mod too it is there from the start, so no line can make it one of
+	   its own, whose value would count as game's (Cvar_ServerWrote,
+	   FIX454). Empty, it is in no info string. */
+	Cvar_Get("gamedir", "", CVAR_SERVERINFO | CVAR_NOSET);
 	fs_debug = Cvar_Get("fs_debug", "0", 0);
 
 	// Deprecation warning, can be removed at a later time.
@@ -2791,5 +2850,4 @@ FS_ShutdownFilesystem(void)
 
 	fs_baseSearchPaths = NULL;
 	fs_started = false;
-	fs_chosenDataDir = false;
 }

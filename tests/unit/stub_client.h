@@ -58,6 +58,9 @@ typedef struct
 
 extern stub_keys_t stub_keys;
 
+/* What the two do with a key beside counting it, NULL for nothing. */
+extern void (*stub_key_does)(int key);
+
 /* What the CL_PinsRun stub returns: false but in the input gate's test. */
 extern int stub_pins_run;
 
@@ -75,6 +78,9 @@ typedef struct
 
 extern stub_sound_t stub_sound;
 
+/* What CL_Disconnect's CL_WriteConfiguration does: nothing without one. */
+extern qboolean (*stub_write_configuration)(void);
+
 /* Creates the cvar pointers cl_*.c read without checking for NULL. */
 void stub_client_cvars(void);
 
@@ -82,11 +88,24 @@ void stub_client_cvars(void);
    For a forked child: the suite's own commands stay as they are. */
 void stub_client_cmds(void);
 
+/* 1, in a forked child: CL_Frame and CL_Shutdown run (test_upscale_cmd.c), the
+   stubs in stub_client_cmds.c that they call do nothing, and CL_Disconnect and
+   a change of game write the real config.cfg (test_optimize.c). */
+extern int stub_whole_client;
+
 /* Adds the real setenv command if it is not there (stub_client_cmds.c). */
 void stub_client_setenv(void);
 
+/* The client's own cvars and commands, for a test in a child (FIX454). */
+void stub_client_local(void);
+
 /* Adds the real precache command (stub_client_cmds.c); the test removes it. */
 void stub_client_precache(void);
+
+/* What CL_ClearState calls: NULL, nothing, but in a test that sets it to
+   the real one, which stub_client_clear_state calls (stub_client_cmds.c). */
+extern void (*stub_clear_state)(void);
+void stub_client_clear_state(void);
 
 /* A client connected to a remote server, for a file that cannot include
    client.h (server.h has its own client_state_t): an IP address with no

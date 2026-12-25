@@ -1120,7 +1120,8 @@ Mod_LoadSurfedges(const char *name, int **surfedges, int *numsurfedges,
 	const byte *mod_base, const lump_t *l, int extra)
 {
 	int		i, count;
-	int		*in, *out;
+	dsurfedge_t	*in;
+	int		*out;
 
 	in = (void *)(mod_base + l->fileofs);
 
@@ -1137,7 +1138,7 @@ Mod_LoadSurfedges(const char *name, int **surfedges, int *numsurfedges,
 	*numsurfedges = count;
 
 	for ( i=0 ; i<count ; i++)
-		out[i] = LittleLong (in[i]);
+		out[i] = LittleLong (in[i].edge);
 }
 
 /*
@@ -1250,11 +1251,11 @@ Mod_TexinfoNext(const int *next, long i)
 }
 
 /*
- * Every lump inside the file (its offset 4-aligned: the loaders read the
- * records' int and float fields in place), the counts the loaders size
- * their arrays by inside the limits, the lighting inside its limit, the
- * texinfo names terminated and their animation chains bounded
- * (Mod_LoadTexinfo prints the name with %s and walks nexttexinfo).
+ * Every lump inside the file (at any offset: the records are packed,
+ * files.h), the counts the loaders size their arrays by inside the limits,
+ * the lighting inside its limit, the texinfo names terminated and their
+ * animation chains bounded (Mod_LoadTexinfo prints the name with %s and
+ * walks nexttexinfo).
  */
 qboolean
 Mod_CheckLumps(const byte *mod_base, const dheader_t *header, int len,
@@ -1274,7 +1275,7 @@ Mod_CheckLumps(const byte *mod_base, const dheader_t *header, int len,
 	{
 		l = &header->lumps[i];
 
-		if ((l->fileofs & 3) || !Mod_RangeOk(l->fileofs, l->filelen, len))
+		if (!Mod_RangeOk(l->fileofs, l->filelen, len))
 		{
 			snprintf(why, whysize, "lump %ld (%d bytes at %d) is not inside the %d bytes of the file",
 				i, l->filelen, l->fileofs, len);
@@ -1358,7 +1359,7 @@ qboolean
 Mod_CheckVis(const byte *mod_base, const dheader_t *header, char *why, size_t whysize)
 {
 	const lump_t *l = &header->lumps[LUMP_VISIBILITY];
-	const int *ofs;
+	const dvis_t *vis;
 	long numclusters, i;
 
 	if (!l->filelen)
@@ -1372,8 +1373,8 @@ Mod_CheckVis(const byte *mod_base, const dheader_t *header, char *why, size_t wh
 		return false;
 	}
 
-	ofs = (const int *)(mod_base + l->fileofs);
-	numclusters = LittleLong(ofs[0]);
+	vis = (const dvis_t *)(mod_base + l->fileofs);
+	numclusters = LittleLong(vis->numclusters);
 
 	if ((numclusters < 0) || (numclusters > MAX_MAP_LEAFS) ||
 		(numclusters > (l->filelen - 4) / 8))
@@ -1384,7 +1385,7 @@ Mod_CheckVis(const byte *mod_base, const dheader_t *header, char *why, size_t wh
 
 	for (i = 0; i < 2 * numclusters; i++)
 	{
-		long bitofs = LittleLong(ofs[1 + i]);
+		long bitofs = LittleLong(vis->bitofs[i / 2][i % 2]);
 
 		if (!Mod_RangeOk(bitofs, 0, l->filelen))
 		{
@@ -1506,7 +1507,7 @@ Mod_CheckFaceEdges(const byte *mod_base, const dheader_t *header, char *why, siz
 {
 	const lump_t *fl = &header->lumps[LUMP_FACES];
 	const dface_t *in = (const dface_t *)(mod_base + fl->fileofs);
-	const int *surfedges = (const int *)(mod_base + header->lumps[LUMP_SURFEDGES].fileofs);
+	const dsurfedge_t *surfedges = (const dsurfedge_t *)(mod_base + header->lumps[LUMP_SURFEDGES].fileofs);
 	const dedge_t *edges = (const dedge_t *)(mod_base + header->lumps[LUMP_EDGES].fileofs);
 	long numfaces = (long)((size_t)fl->filelen / sizeof(dface_t));
 	long numsurfedges = (long)((size_t)header->lumps[LUMP_SURFEDGES].filelen / sizeof(int));
@@ -1529,7 +1530,7 @@ Mod_CheckFaceEdges(const byte *mod_base, const dheader_t *header, char *why, siz
 
 		for (i = 0; i < n; i++)
 		{
-			long e = LittleLong(surfedges[firstedge + i]);
+			long e = LittleLong(surfedges[firstedge + i].edge);
 			const dedge_t *edge;
 
 			if ((e >= numedges) || (e <= -numedges))
@@ -1573,7 +1574,7 @@ Mod_CheckLeafs(const byte *mod_base, const dheader_t *header, char *why, size_t 
 	   collision model's CMod_CheckLeafClusters does (FIX137) */
 	if (vl->filelen)
 	{
-		numclusters = LittleLong(*(const int *)(mod_base + vl->fileofs));
+		numclusters = LittleLong(((const dvis_t *)(mod_base + vl->fileofs))->numclusters);
 	}
 
 	for (i = 0; i < numleafs; i++)

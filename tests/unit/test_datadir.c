@@ -574,36 +574,12 @@ TEST(datadir_failed_window_is_no_quit)
 	T_CHECK(strstr(out, "no data: went on\n") != NULL);
 }
 
-/* A remembered folder that is not usable: no end of the engine, nothing of
-   it on the search path, and the start may ask. */
+/* Each of dirs, remembered or chosen, is not usable: no end of the engine,
+   nothing of it on the search path, and the start may ask. */
 static void
-unusable_child(void *arg)
+dd_refused(const char *const *dirs)
 {
-	static char *one[] = { "quake2" };
-	static const char *dirs[] = {
-		"dd/gone", "dd/nopak", "dd/pakdir", "dd/notdir", "dd/unreadable",
-		"dd/notapak", "dd/shortpak", "dd/emptypak", "dd/otherpak", NULL
-	};
 	int i;
-
-	(void)arg;
-	COM_InitArgv(1, one);
-	dd_home("unusable");
-
-	/* loose files, and a pak1, but no pak0 */
-	t_write_file("dd/nopak/baseq2/pics/colormap.pcx", "loose", 5);
-	dd_pak("dd/nopak/baseq2/pak1.pak", "pics/colormap.pcx", "pak1");
-	t_write_file("dd/pakdir/baseq2/pak0.pak/x", "", 0);
-	t_write_file("dd/notdir", "x", 1);
-	dd_pak("dd/unreadable/baseq2/pak0.pak", "pics/colormap.pcx", "unreadable");
-	T_CHECK(chmod(dd_path("dd/unreadable/baseq2/pak0.pak"), 0) == 0);
-	t_write_file("dd/notapak/baseq2/pak0.pak", "this is no pack file", 20);
-	t_write_file("dd/shortpak/baseq2/pak0.pak", "PACK", 4);
-	t_write_file("dd/emptypak/baseq2/pak0.pak", "PACK\0\0\0\0\0\0\0\0", 12);
-	/* a good pak that is not the game's */
-	dd_pak("dd/otherpak/baseq2/pak0.pak", "other.txt", "other");
-	t_write_file("dd/notapak/baseq2/half.txt", "half", 4);
-	t_write_file("dd/otherpak/baseq2/half.txt", "half", 4);
 
 	for (i = 0; dirs[i]; i++)
 	{
@@ -628,13 +604,124 @@ unusable_child(void *arg)
 		T_EQ_STR(dd_load("half.txt"), "<missing>");
 		T_EQ_STR(dd_remembered(), "/before\n");
 	}
+}
 
+static void
+unusable_child(void *arg)
+{
+	static char *one[] = { "quake2" };
+	static const char *dirs[] = {
+		"dd/gone", "dd/nopak", "dd/pakdir", "dd/notdir", "dd/unreadable",
+		"dd/notapak", "dd/shortpak", "dd/emptypak", "dd/otherpak", NULL
+	};
+
+	(void)arg;
+	COM_InitArgv(1, one);
+	dd_home("unusable");
+
+	/* loose files, and a pak1, but no pak0 */
+	t_write_file("dd/nopak/baseq2/pics/colormap.pcx", "loose", 5);
+	dd_pak("dd/nopak/baseq2/pak1.pak", "pics/colormap.pcx", "pak1");
+	t_write_file("dd/pakdir/baseq2/pak0.pak/x", "", 0);
+	t_write_file("dd/notdir", "x", 1);
+	dd_pak("dd/unreadable/baseq2/pak0.pak", "pics/colormap.pcx", "unreadable");
+	T_CHECK(chmod(dd_path("dd/unreadable/baseq2/pak0.pak"), 0) == 0);
+	t_write_file("dd/notapak/baseq2/pak0.pak", "this is no pack file", 20);
+	t_write_file("dd/shortpak/baseq2/pak0.pak", "PACK", 4);
+	t_write_file("dd/emptypak/baseq2/pak0.pak", "PACK\0\0\0\0\0\0\0\0", 12);
+	/* a good pak that is not the game's */
+	dd_pak("dd/otherpak/baseq2/pak0.pak", "other.txt", "other");
+	t_write_file("dd/notapak/baseq2/half.txt", "half", 4);
+	t_write_file("dd/otherpak/baseq2/half.txt", "half", 4);
+
+	dd_refused(dirs);
 	chmod(dd_path("dd/unreadable/baseq2/pak0.pak"), 0644);
 }
 
 TEST(datadir_unusable_folder)
 {
 	dd_run(unusable_child);
+}
+
+/* The game's data is in the folder, and its pak0.pak is no pack file. */
+static void
+broken_pak0_child(void *arg)
+{
+	static char *one[] = { "quake2" };
+	static const char *dirs[] = {
+		"dd/junk_loose", "dd/short_loose", "dd/empty_loose", "dd/baddir_loose",
+		"dd/junk_pak1", NULL
+	};
+	int i;
+
+	(void)arg;
+	COM_InitArgv(1, one);
+	dd_home("broken_pak0");
+	t_write_file("dd/junk_loose/baseq2/pak0.pak", "this is no pack file", 20);
+	t_write_file("dd/short_loose/baseq2/pak0.pak", "PACK", 4);
+	t_write_file("dd/empty_loose/baseq2/pak0.pak", "PACK\0\0\0\0\0\0\0\0", 12);
+	/* a directory of one file, past the end */
+	t_write_file("dd/baddir_loose/baseq2/pak0.pak", "PACK\0\1\0\0\100\0\0\0", 12);
+
+	for (i = 0; i < 4; i++)
+	{
+		t_write_file(va("%s/baseq2/pics/colormap.pcx", dirs[i]), "loose", 5);
+	}
+
+	t_write_file("dd/junk_pak1/baseq2/pak0.pak", "this is no pack file", 20);
+	dd_pak("dd/junk_pak1/baseq2/pak1.pak", "pics/colormap.pcx", "pak1");
+	dd_refused(dirs);
+}
+
+TEST(datadir_broken_pak0_beside_the_data)
+{
+	dd_run(broken_pak0_child);
+}
+
+/* A start that finds loose files and no pak at all has its data, wherever
+   the files are: nothing is asked and the remembered folder is not used. */
+static void
+loose_child(void *arg)
+{
+	static char *one[] = { "quake2" };
+
+	(void)arg;
+	COM_InitArgv(1, one);
+	dd_home("loose");
+	dd_pak("dd/chosen/baseq2/pak0.pak", "pics/colormap.pcx", "chosen");
+	t_write_file("dd/chosen/baseq2/only.txt", "chosen", 6);
+	t_write_file("dd/loose_data/baseq2/pics/colormap.pcx", "loose", 5);
+	T_CHECK(FS_WriteDataDir(dd_path("dd/chosen")));
+	dd_finder = true;
+
+	/* the working directory */
+	dd_start_in(dd_path("dd/loose_data"), NULL);
+	FS_ChooseGameData(dd_opened, dd_ask);
+	T_EQ_INT(dd_asked, 0);
+	T_EQ_STR(dd_load("pics/colormap.pcx"), "loose");
+	T_EQ_STR(dd_load("only.txt"), "<missing>");
+
+	/* -datadir */
+	dd_start(dd_path("dd/loose_data"));
+	FS_ChooseGameData(dd_opened, dd_ask);
+	T_EQ_INT(dd_asked, 0);
+	T_EQ_STR(dd_load("pics/colormap.pcx"), "loose");
+	T_EQ_STR(dd_load("only.txt"), "<missing>");
+
+	/* the home directory */
+	dd_start(NULL);
+	T_CHECK(mkdir(va("%s/pics", FS_Gamedir()), 0755) == 0);
+	T_CHECK(rename(dd_path("dd/loose_data/baseq2/pics/colormap.pcx"),
+		va("%s/pics/colormap.pcx", FS_Gamedir())) == 0);
+	FS_ChooseGameData(dd_opened, dd_ask);
+	T_EQ_INT(dd_asked, 0);
+	T_EQ_STR(dd_load("pics/colormap.pcx"), "loose");
+	T_EQ_STR(dd_load("only.txt"), "<missing>");
+}
+
+TEST(datadir_loose_files_need_no_pak)
+{
+	dd_run(loose_child);
 }
 
 /* A good pak0 beside a broken pak: the broken one is left out. At any other
@@ -688,6 +775,7 @@ ask_child(void *arg)
 	T_CHECK(strstr(dd_text, "pak0.pak") != NULL);
 	T_CHECK(strstr(dd_text, "baseq2") != NULL);
 	T_CHECK(strstr(dd_text, "iPhone") == NULL);
+	T_CHECK(strstr(dd_text, " Choose a folder that holds only Quake II") != NULL);
 	T_EQ_STR(dd_remembered(), "<none>");
 
 	/* a folder without data, the baseq2 folder itself, a relative name and
@@ -715,6 +803,17 @@ ask_child(void *arg)
 	T_CHECK(!FS_FindGameData());
 	T_EQ_STR(dd_load("pics/colormap.pcx"), "chosen");
 	T_CHECK(!dd_exists(dd_path("dd/chosen/baseq2/scrnshot")));
+
+	/* a link to the folder, and a good pak0 with the data loose beside it */
+	dd_pak("dd/both/baseq2/pak0.pak", "other.txt", "other");
+	t_write_file("dd/both/baseq2/pics/colormap.pcx", "both", 4);
+	T_CHECK(symlink(dd_path("dd/both"), dd_path("dd/link")) == 0);
+	T_CHECK(unlink(va("%s%s", Sys_GetHomeDir(), DATADIR_FILE)) == 0);
+	dd_start(NULL);
+	dd_answers[0] = dd_path("dd/link");
+	T_EQ_INT(FS_AskGameData(dd_ask), DATADIR_CHOSEN);
+	T_EQ_INT(dd_asked, 1);
+	T_EQ_STR(dd_load("pics/colormap.pcx"), "both");
 }
 
 TEST(datadir_ask)
@@ -814,7 +913,8 @@ TEST(datadir_server_cannot_reach_the_file)
 
 	T_EQ_INT(status, 0);
 	T_CHECK(strstr(out, "leaked") == NULL);
-	T_CHECK(strstr(out, "couldn't exec " DATADIR_FILE) != NULL);
+	/* exec refuses it by its name's ending (FIX456); dd_load shows that no name leads to the file */
+	T_CHECK(strstr(out, "exec: a server may only run a file whose name ends in .cfg.\n") != NULL);
 	T_CHECK(!FS_GameDirValid(DATADIR_FILE));
 	T_CHECK(!FS_GameDirValid("DataDir.Path"));
 	T_CHECK(FS_GameDirValid("datadir"));

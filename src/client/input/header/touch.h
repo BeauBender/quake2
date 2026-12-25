@@ -51,6 +51,7 @@
 #define TOUCH_BTN_NORTH 3
 #define TOUCH_BTN_BACK 4
 #define TOUCH_BTN_START 6
+#define TOUCH_BTN_LEFT_SHOULDER 9
 #define TOUCH_BTN_DPAD_UP 11
 #define TOUCH_BTN_DPAD_DOWN 12
 #define TOUCH_BTN_DPAD_LEFT 13
@@ -75,7 +76,10 @@ typedef enum
 	TZ_JUMP,	/* south */
 	TZ_CROUCH,	/* east */
 	TZ_NEXTWEAP,	/* north */
+	TZ_PREVWEAP,	/* left shoulder */
 	TZ_USE,		/* west */
+	TZ_INVEN,	/* back, the view button */
+	TZ_HELP,	/* dpad up */
 	TZ_MENU,	/* start */
 	TZ_CONSOLE,	/* misc1, in both modes */
 	TZ_COUNT,	/* the zones of the game mode */
@@ -121,9 +125,11 @@ typedef struct
 	touch_finger_t finger[TOUCH_MAX_FINGERS];
 	touch_press_t press[TOUCH_MAX_FINGERS];
 	unsigned page;	/* the page the presses are on (Touch_SetPage) */
+	unsigned pressed_on[TOUCH_NUM_BUTTONS];	/* the page each button was last pressed on (Touch_PressedOn) */
 	int menu;	/* the menu mode: a menu, the console or a message is up */
 	int hidden;	/* the controls are not shown (Touch_SetShown) */
 	int menus_only;	/* the controls are switched off (Touch_SetOn) */
+	int inven;	/* the game has the inventory open (Touch_SetInven) */
 } touch_t;
 
 /*
@@ -159,22 +165,42 @@ void Touch_SetMode(touch_t *t, int menu);
 
 /*
  * A tap in the menu mode (TASK358): a finger that goes down on no control,
- * never gets further than TOUCH_TAP_SLOP points from that place, and lifts,
- * however long that takes. Touch_Tapped is asked for the finger that lifts,
- * before Touch_Up, and gives the place where it went down, in points; for a
- * finger the system took away it is not asked. What lets every finger go
- * (above and below) leaves no tap, nor does a safe rectangle that changed
- * meanwhile, since the picture moved under the finger.
+ * nor between the four keys of the pad (FIX505), never gets further than
+ * TOUCH_TAP_SLOP points from that place, and lifts, however long that takes.
+ * Touch_Tapped is asked for the finger that lifts, before Touch_Up, and gives
+ * the place where it went down, in points; for a finger the system took away
+ * it is not asked. What lets every finger go (above and below) leaves no tap,
+ * nor does a safe rectangle that changed meanwhile, since the picture moved
+ * under the finger.
  */
 #define TOUCH_TAP_SLOP 10.0f
 int Touch_Tapped(const touch_t *t, uint64_t id, float *x, float *y);
 
 /*
  * The page on the screen, a number that is another one when a tap would mean
- * something else. A change leaves no tap of a finger that is down, and
- * holds on to the controls that are pressed.
+ * something else, or the pad is another one than was drawn (M_PageNumber).
+ * A change leaves no tap of a finger that is down, and holds on to the
+ * controls that are pressed.
  */
 void Touch_SetPage(touch_t *t, unsigned page);
+
+/*
+ * Whether a button (TOUCH_BTN_*) was last pressed on this page. The event of
+ * a press reaches the menu a turn of IN_Update later than the finger does: it
+ * is no answer to a page that came in between (FIX505). Where the answer is
+ * no, M_UnseenPress lets Back through, but for one that would end a run of
+ * the upscaler, unless the loading picture is over the menu.
+ */
+int Touch_PressedOn(const touch_t *t, int button, unsigned page);
+
+/*
+ * Whether the game has the inventory open (TASK364). While it has, the
+ * previous and the next weapon's button move the selection in its list
+ * instead, up (d-pad left, invprev) and down (d-pad right, invnext); no
+ * zone moves. A change lets go of a finger on one of those two, which must
+ * lift before it acts again, and of no other.
+ */
+void Touch_SetInven(touch_t *t, int open);
 
 /*
  * Shows or hides the controls (Touch_Shown). Hiding lets every finger go,
@@ -244,6 +270,13 @@ int Touch_LabelScale(const char *label, float w_px, int max_scale);
  * frame's top row as the renderer shows it. An empty rectangle when the
  * density or a size is not above 0, or the frame has no overlap with the
  * window.
+ *
+ * Precondition (TASK309, AR-12): this holds only where ref_metal placed the
+ * picture under the overlay. The callers are on iOS (the touch controls,
+ * Touch_Supported) and visionOS (the menu pointer), and the Makefile's iOS
+ * block, which makes both, sets override STATIC_RENDERER := metal. No build
+ * error checks it; tests/check-ios.sh expects ref_metal's object. A build of
+ * either with another renderer must place by its rule.
  */
 touch_rect_t Touch_ToViddef(touch_rect_t r, touch_rect_t safe, float density, int pw, int ph, int vw, int vh);
 

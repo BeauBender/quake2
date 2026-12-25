@@ -5,10 +5,12 @@ no machine took is cancelled, and its re-run asked for the same image that had n
 
 ## The rule
 
-An odd attempt of a run (1, 3, 5) asks for `macos-latest`, an even one (2, 4, 6) for `macos-15`. So the one
-automatic re-run of PERF9, and each re-run a person starts, asks the other image: a second pool of machines on
-every other attempt, not a free one ("What was measured"). The three jobs
-(`build_macos_aarch64`, the matrix `invariants_macos`, `invariants_macos_harness`) have the same `runs-on:` line:
+On a push and on a pull request an odd attempt of a run (1, 3, 5) asks for `macos-latest`, an even one (2, 4, 6) for
+`macos-15`. So the one automatic re-run of PERF9, and each re-run a person starts, asks the other image: a second pool
+of machines on every other attempt, not a free one ("What was measured"). The nightly run asks for `macos-latest` at
+every attempt ("The nightly run keeps one image"). The three jobs
+(`build_macos_aarch64`, the matrix `invariants_macos`, `invariants_macos_harness`) have the same `runs-on:` line, which
+in the matrix comes after one more choice, a Linux runner for two groups of a change of texts ([PERF16](PERF16.md)):
 
 - `runs-on:` may read the `github` context, and `github.run_attempt` is a string that "begins at 1 for the
   workflow run's first attempt, and increments with each re-run"
@@ -23,16 +25,29 @@ every other attempt, not a free one ("What was measured"). The three jobs
   (`-large`, `-xlarge`) "are not free for public repositories"
   ([prices](https://docs.github.com/en/billing/reference/actions-runner-pricing)).
 
+A fourth macOS job, the C analysis of `codeql` ([TASK356](TASK356.md)), is no part of the suite: it runs on the
+nightly schedule alone and asks for `macos-latest` on every attempt.
+
 A run still cannot repeat without end: PERF9 acts on a first attempt only.
 
-A re-run of a job that failed for a reason of its own also changes the image. So a pass on attempt 2 does not
-show that the failure of attempt 1 was chance: it can be the image or its Xcode. Attempt 3 asks the first image again.
+A re-run of a job that failed for a reason of its own also changes the image, but for a nightly run. So a pass on
+attempt 2 does not show that the failure of attempt 1 was chance: it can be the image or its Xcode. Attempt 3 asks the
+first image again.
+
+## The nightly run keeps one image
+
+A release tag rests on a nightly run that passed ([TASK356](TASK356.md)), whichever attempt passed, and an even attempt
+on `macos-15` proves less (below). PERF9 re-runs a nightly run too, as it did with runs 50874559558 and 51113225429. So
+the line begins with `github.event_name != 'schedule'`; a re-run keeps the event of its run.
+
+This costs nights: the re-run of a nightly run that got no runner asks for the image that had none, so the night can
+stay without a result. The last verified commit, the newest one a release can be made from, is then an older one.
 
 ## The Xcode on macos-15
 
 The image's default is Xcode 16.4. With it the build stops at `VTSuperResolutionScalerConfiguration` in
 `src/client/cl_upscale_vt.m`, a class of the macOS 26 SDK (run 51105158628). The step `Xcode`, right after the
-checkout of each macOS job, runs `.github/scripts/macos-xcode.sh`. On macOS 15 it sets `DEVELOPER_DIR` to
+checkout of each of the three jobs, runs `.github/scripts/macos-xcode.sh`. On macOS 15 it sets `DEVELOPER_DIR` to
 Xcode 26.3 for the later steps, or fails with one line that names the missing Xcode and those the image has (run
 51156325746 shows both). On any other image it chooses nothing. On both it prints the image, the Xcode and the SDK, and
 fails when it cannot read the Xcode or the SDK.
@@ -61,15 +76,14 @@ self-test of `scripts/pins.sh` (one `a\`) have more such texts; the checks that 
 
 ## An even attempt proves less
 
-A check can leave a part out because of macOS 15 or its Xcode and still end ok, so a real defect can be red on attempt 1
-and green on attempt 2:
+This is about pushes and pull requests: no attempt of a nightly run asks for `macos-15`. A check can leave a part out
+because of macOS 15 or its Xcode and still end ok, so a real defect can be red on attempt 1 and green on attempt 2:
 
 - **macOS 15:** `tests/check-upscale-vt.sh` (group `fast`) runs the fake cases of `tests/metal/upscale_vt_test.m`, and
   their mutants, on macOS 26 or later only. On macOS 15 it prints "the fake cases skipped: the backend needs macOS 26".
-  The full gate that every merge needs, on a Mac with macOS 26 or later, always covers them. The nightly run does so only
-  when its `fast` job ran on `macos-latest`: PERF9 re-runs a nightly run too when its jobs found no machine, as it did
-  with runs 50874559558 and 51113225429, and attempt 2 now asks for `macos-15`. **The rule: a pull request that changes
-  a file listed in [`.claude/rules/upscale-vt.md`](../../.claude/rules/upscale-vt.md) needs a pass of
+  The full gate that every merge needs, on a Mac with macOS 26 or later, always covers them, and a nightly run that
+  passed does too, whichever attempt passed. **The rule: a pull request that changes a file listed in
+  [`.claude/rules/upscale-vt.md`](../../.claude/rules/upscale-vt.md) needs a pass of
   `invariants_macos (fast)` on an odd attempt.** After a pass on an even one, re-run that job alone. The job's label or
   the `image:` line of its step `Xcode` shows on which image a pass ran, not the attempt number, because a re-run carries
   passed jobs over with the new number.
@@ -139,16 +153,20 @@ do not show that one image is less busy than the other.
   machine in run 51153277858, attempt 2.
 - That a re-run finds a machine. Both images can be short at once, as they were on 2026-12-22, and an idle image today
   says nothing about tomorrow.
-- An even attempt of `macos.yml` itself: none has run with these lines. The probes were a workflow of their own. The last
-  two commits, b48a92d39 and bcca58a51, had the final `macos-xcode.sh` and a `macos.yml` that differs from the final one
-  in the comment above `jobs:` alone; build, `harness` and `ios` passed on commits before the step existed. After the
-  step itself only `make -j3` has run: the checks had `DEVELOPER_DIR` set for the whole run. The packaging steps of the
-  build job have not run on `macos-15`. The first attempt 2 shows the rest, in the lines of its step `Xcode`.
+- An even attempt of `macos.yml` itself: none has run with these lines. The probes were a workflow of their own. The
+  last two commits, b48a92d39 and bcca58a51, had the final `macos-xcode.sh` and a `macos.yml` that differs from the
+  one this card landed in the comment above `jobs:` alone; build, `harness` and `ios` passed on commits before the
+  step existed. After the step itself only `make -j3` has run: the checks had `DEVELOPER_DIR` set for the whole run.
+  The packaging steps of the build job have not run on `macos-15`. The first attempt 2 shows the rest, in the lines of
+  its step `Xcode`.
 
 ## Tests
 
-`tests/check-ci-map.sh` holds the `runs-on:` line and the place of the step `Xcode` in every macOS job, and runs the
-script on stub tools: the named Xcode there and missing on macOS 15, another macOS, and an `xcrun` that fails. Its
-mutants: the second image switched off and the step missing, each in each job; the images swapped; a third image; a
-larger runner; the step after the build; the step with an `if:`; and five of the script. `tests/check-ci-parity.sh`
-holds the `runs-on:` line of the two jobs that run the checks, with a mutant for each.
+`tests/check-ci-map.sh` holds the `runs-on:` line and the place of the step `Xcode` in the three jobs, and the
+`runs-on:` line and the matrix of `codeql`. It runs the script on stub tools: the named Xcode there and missing on
+macOS 15, another macOS, and an `xcrun` that fails. Its mutants: the second image switched off and the step missing,
+each in each job; the images swapped; a third image; a larger runner; the second image for the nightly run; for
+`codeql` a larger runner in its matrix and in its `runs-on:`, a self-hosted one there, an axis beside `include:` and the
+two languages swapped; the step after the build; the step with an `if:`; and five of the script.
+`tests/check-ci-parity.sh` holds the `runs-on:` line of the two jobs that run the checks, with a mutant for each and
+one for the nightly run.

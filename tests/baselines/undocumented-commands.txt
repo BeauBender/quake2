@@ -34,7 +34,6 @@
 -speed
 -strafe
 -use
-alias
 bind
 bindlist
 centerview
@@ -49,7 +48,6 @@ dec
 demomap
 dir
 disconnect
-download
 drop
 dumpuser
 echo

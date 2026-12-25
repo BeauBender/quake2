@@ -814,7 +814,7 @@ MegaHealth_think(edict_t *self)
 		return;
 	}
 
-	if (self->owner->health > self->owner->max_health)
+	if (self->owner && (self->owner->health > self->owner->max_health))
 	{
 		self->nextthink = level.time + 1;
 		self->owner->health -= 1;
@@ -1128,6 +1128,7 @@ void
 Touch_Item(edict_t *ent, edict_t *other, const cplane_t *plane /* unused */,
 	const csurface_t *surf /* unused */)
 {
+	unsigned was;
 	qboolean taken;
 
 	if (!ent || !other)
@@ -1145,7 +1146,7 @@ Touch_Item(edict_t *ent, edict_t *other, const cplane_t *plane /* unused */,
 		return; /* dead people can't pickup */
 	}
 
-	if (!ent->item->pickup)
+	if (!ent->item || !ent->item->pickup)
 	{
 		return; /* not a grabbable item? */
 	}
@@ -1227,7 +1228,15 @@ Touch_Item(edict_t *ent, edict_t *other, const cplane_t *plane /* unused */,
 
 	if (!(ent->spawnflags & ITEM_TARGETS_USED))
 	{
+		was = G_TimesFreed(ent);
 		G_UseTargets(ent, other);
+
+		/* its targets can remove it */
+		if (G_TimesFreed(ent) != was)
+		{
+			return;
+		}
+
 		ent->spawnflags |= ITEM_TARGETS_USED;
 	}
 
@@ -1390,7 +1399,9 @@ droptofloor(edict_t *ent)
 	vec3_t dest;
 	const float *v;
 
-	if (!ent)
+	/* a savegame can name this for something that is no item,
+	   or carries one, and not every item has a model */
+	if (!ent || !ent->item || (!ent->model && !ent->item->world_model))
 	{
 		return;
 	}

@@ -663,7 +663,8 @@ CL_UpscaleSources(strlist_t *sources, upscale_count_t *n)
 }
 
 /*
- * The refusals, then the run started: 1 when it was. Each refusal says
+ * The refusals, then the run started: 1 when it was, -1 when the refusal
+ * is that a run is under way, 0 for each other one. Each refusal says
  * why in one line; the files are scaled by the frames' steps
  * (CL_UpscaleTick).
  */
@@ -693,7 +694,7 @@ CL_UpscaleStart(int factor, upscale_backend_t backend, int force, int quit,
 	{
 		CL_UpscaleRefuse(va("upscale_textures: a run is under way (%d of %d); upscale_cancel ends it\n",
 			upscale_run.pos, upscale_run.total));
-		return 0;
+		return -1;
 	}
 
 #ifndef __APPLE__
@@ -777,15 +778,9 @@ CL_UpscaleTextures_f(void)
 	const char *argv[5];
 	upscale_backend_t backend;
 	int argc, factor, force, quit, k;
-	/* a server's line never takes or clears the mark: it is not the menu's */
-	const int server = Cbuf_ExecutingServerText();
-	const int menu = upscale_menu_next && !server;
+	const int menu = upscale_menu_next;
 
-	if (!server)
-	{
-		upscale_menu_next = 0;
-	}
-
+	upscale_menu_next = 0;
 	argc = Cmd_Argc();
 	upscale_lines++;
 	upscale_last[0] = '\0';
@@ -800,8 +795,9 @@ CL_UpscaleTextures_f(void)
 	{
 		CL_UpscaleRefuse(UPSCALE_USAGE);
 	}
-	/* a run that does not start ends at once: quit is not left waiting */
-	else if (!CL_UpscaleStart(factor, backend, force, quit, menu) && quit)
+	/* a run that does not start ends at once: quit is not left waiting;
+	   but a quit now would cut short a run under way (AR-13) */
+	else if ((CL_UpscaleStart(factor, backend, force, quit, menu) == 0) && quit)
 	{
 		Cbuf_AddText("quit\n");
 	}

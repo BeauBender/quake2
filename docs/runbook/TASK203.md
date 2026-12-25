@@ -46,7 +46,8 @@ is an acceptance criterion.
   between trials fails the run by name.
 - **A `vid_restart` mid-run** fails it with "the renderer changed": the renderer's presented count
   (`metal_presented`, `rmb_counts`, zeroed when the device starts) goes back. `optimize run` sets the cvar
-  to 0 first, so a stale value from an earlier renderer cannot look like a restart. The one restart this
+  to 0 first, so a stale value from an earlier renderer cannot look like a restart. A restart before the
+  run's first counted frame is allowed: the video menu's pages ask for it as they close (TASK335). The one this
   does not see is one made before the old renderer presented more frames than the new one has at the next
   tick, which a renderer that has drawn the menus and a map load has already passed.
 - **A failure's report** (round 1): `OptSearch_Stop` replays the search to the trial it was waiting for and

@@ -125,6 +125,11 @@ Cmd_ForwardToServer(void)
 		return;
 	}
 
+	if (Cmd_SendRefused(cmd))
+	{
+		return;
+	}
+
 	MSG_WriteByte(&cls.netchan.message, clc_stringcmd);
 
 	SZ_Print(&cls.netchan.message, cmd);
@@ -146,7 +151,8 @@ CL_ForwardToServer_f(void)
 	}
 
 	/* don't forward the first argument */
-	if (Cmd_Argc() > 1)
+	if ((Cmd_Argc() > 1) && !Cmd_SendRefused(Cmd_Argv(1)) &&
+		!CL_HoldRequest(Cmd_Args()))
 	{
 		MSG_WriteByte(&cls.netchan.message, clc_stringcmd);
 		SZ_Print(&cls.netchan.message, Cmd_Args());
@@ -370,7 +376,7 @@ CL_Rcon_f(void)
 	NET_SendPacket(NS_CLIENT, strlen(message) + 1, message, to);
 }
 
-void CL_WriteConfiguration(void);
+qboolean CL_WriteConfiguration(void);
 
 /*
  * Goes from a connected state to full screen
@@ -437,12 +443,7 @@ CL_Disconnect(void)
 
 	CL_ClearState();
 
-	/* stop file download */
-	if (cls.download)
-	{
-		fclose(cls.download);
-		cls.download = NULL;
-	}
+	CL_StopDownload();
 
 	cls.state = ca_disconnected;
 
@@ -452,7 +453,22 @@ CL_Disconnect(void)
 	CL_WriteConfiguration();
 
 	// we disconnected, so revert to default game/mod (might have been different mod on MP server)
-	Cvar_Set("game", userGivenGame);
+	Cvar_RestoreGame();
+}
+
+/*
+ * True if the end of the connection would put another game directory in
+ * use than the one now (Cvar_RestoreGame): a server named this one. `load`
+ * asks, since it would read one half of a save before the end and the
+ * other after it (FIX482).
+ */
+qboolean
+CL_DropChangesGame(void)
+{
+	const char *own = Q_stricmp(userGivenGame, BASEDIRNAME) ? userGivenGame : "";
+
+	return (cls.state > ca_disconnected) &&
+		strcmp(Cvar_VariableString("game"), own);
 }
 
 void
@@ -477,6 +493,11 @@ CL_Packet_f(void)
 	if (Cmd_Argc() != 3)
 	{
 		Com_Printf("packet <destination> <contents>\n");
+		return;
+	}
+
+	if (Cmd_SendRefused(Cmd_Argv(0)))
+	{
 		return;
 	}
 
@@ -529,7 +550,7 @@ CL_Changing_f(void)
 {
 	/* if we are downloading, we don't change!
 	   This so we don't suddenly stop downloading a map */
-	if (cls.download)
+	if (CL_DownloadKeepsLevel())
 	{
 		return;
 	}
@@ -554,7 +575,7 @@ CL_Reconnect_f(void)
 {
 	/* if we are downloading, we don't change!
 	   This so we don't suddenly stop downloading a map */
-	if (cls.download)
+	if (CL_DownloadKeepsLevel())
 	{
 		return;
 	}
@@ -697,6 +718,8 @@ CL_ConnectionlessPacket(void)
 		Netchan_Setup(NS_CLIENT, &cls.netchan, cl_connect_adr, cls.quakePort);
 		CL_ClearConnectAddress();
 
+		CL_DownloadConnected();
+
 		/* Put client into pause mode when connecting to a local server.
 		   This prevents the world from being forwarded while the client
 		   is connecting, loading assets, etc. It's not 100%, there're
@@ -756,8 +779,7 @@ CL_ConnectionlessPacket(void)
 		}
 
 		s = MSG_ReadString(&net_message);
-		Cbuf_AddText(s);
-		Cbuf_AddText("\n");
+		Cbuf_AddLine(s);
 		return;
 	}
 
@@ -839,6 +861,8 @@ CL_ReadPackets(void)
 
 		CL_ParseServerMessage();
 	}
+
+	CL_CheckDownloadWait();
 
 	/* check timeout */
 	if ((cls.state >= ca_connected) &&

@@ -12,9 +12,13 @@
 #     mgl_raster.c behind tests/metal/rm_host_shim.c (its viewport); the
 #     model checks (N7) link files/models.c, the shared MD2 and SP2 loader.
 #     tests/metal/rm_lightload_test.c, a map's light data from the file to
-#     the light maps and the light under an entity (rm_model.c whole, with
-#     rm_light.c, rm_lightmap.c, rm_pure.c and the shared loaders, FIX473),
-#     is compiled and run the same way.
+#     the light maps, the light under an entity and the exposure fit
+#     (rm_model.c whole, with rm_light.c, rm_lightmap.c, rm_pure.c,
+#     rm_rtdir.c, rm_rtshadow.c, rm_rt.c, common/mtl_matrix.c,
+#     common/mtl_ring.c, the shared files/models.c, files/pvs.c and
+#     files/surf.c, and shared.c; FIX473, FIX477), is compiled and run the
+#     same way, and once for each of five reads with the room behind the
+#     light data 3 bytes short, which the address sanitizer must refuse.
 #     tests/metal/rm_rt_test.c, the pure part of the ray tracing (rm_rt.c,
 #     RT1, TASK53), is compiled and run the same way, with rm_pure.c, and
 #     so is tests/metal/rm_md5_test.c, the MD5 models (rm_md5.c as it
@@ -47,6 +51,8 @@
 #     read r_rt_temporal->value directly, and RM_PresBelow's view size
 #     (TASK190 slice 3) with a mutant that drops its early return for the
 #     menu's player model,
+#     tests/metal/rm_extents_test.c, the size of a face's light map
+#     (rm_model.c's Mod_CalcSurfaceExtents over files/surfbounds.h, FIX475),
 #     tests/metal/rm_rtwater_test.c, the pure part of the water reflections
 #     (rm_rtwater.c and common/mtl_rtw_math.h, RT6, TASK58),
 #     tests/metal/rm_rtsun_test.c, the pure part of the sun and sky shadow
@@ -449,12 +455,13 @@ else
 fi
 seg 1 "${host:-host test}"
 
-# a map's light data from the file to the light maps and the light under an entity (FIX473): rm_model.c whole,
+# a map's light data from the file to the light maps and the light under an entity (FIX473, FIX477): rm_model.c whole,
 # with the sign comparison gl1's loader has too (Mod_LoadLeafs)
 lload=""
 # shellcheck disable=SC2086 # flags is a word list
 if ! cco $flags -Wno-sign-compare '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -o "${tmp:?}/rm_lightload_test" \
 	tests/metal/rm_lightload_test.c "$rm_dir/rm_light.c" "$rm_dir/rm_lightmap.c" "$rm_dir/rm_pure.c" \
+	"$rm_dir/rm_rtdir.c" "$rm_dir/rm_rtshadow.c" "$rm_dir/rm_rt.c" \
 	"$rm_dir/common/mtl_matrix.c" "$rm_dir/common/mtl_ring.c" src/client/refresh/files/models.c \
 	src/client/refresh/files/pvs.c src/client/refresh/files/surf.c src/common/shared/shared.c -lm > "${tmp:?}/cc.out" 2>&1; then
 	cat "${tmp:?}/cc.out"
@@ -465,6 +472,14 @@ elif ! UBSAN_OPTIONS=print_stacktrace=1 "${tmp:?}/rm_lightload_test" > "${tmp:?}
 else
 	lload=$(tail -n 1 "${tmp:?}/out" | sed 's/^rm_lightload_test: //')
 	case $lload in *", 0 failed") ;; *) bad "tests/metal/rm_lightload_test.c printed no result line"; lload="";; esac
+	# the control of test_largest: the room ends 3 bytes before the end of what one reader reads
+	for lk in ${psan:+1 2 3 4 5}; do
+		if ASAN_OPTIONS=symbolize=0:abort_on_error=0 "${tmp:?}/rm_lightload_test" "$lk" > "${tmp:?}/out" 2>&1 ||
+			! grep -q 'AddressSanitizer: use-after-poison' "${tmp:?}/out"; then
+			cat "${tmp:?}/out"
+			bad "tests/metal/rm_lightload_test.c does not see reader $lk read past a room 3 bytes short"
+		fi
+	done
 fi
 seg 1.5 "; light data ${lload:-host test}"
 
@@ -907,7 +922,7 @@ if ! rts_unit "$rts_f"; then
 	bad "rm_rtshadow.metal: rm_rts_trace not alone outside RM_RTS_TEMPORAL_TU, or the temporal kernel outside it"
 elif ! grep -qxF '#define RM_RTS_TEMPORAL_TU 1' "$rm_dir/rm_rtshadow_temporal.metal" ||
 	! grep -qxF '#include "rm_rtshadow.metal"' "$rm_dir/rm_rtshadow_temporal.metal" ||
-	[ "$(grep -cF 'ref_metal/rm_rtshadow_temporal.air' Makefile)" != 2 ]; then
+	! grep -qF 'src/client/refresh/metal/rm_rtshadow_temporal.air' Makefile; then
 	bad "rm_rtshadow_temporal.metal does not compile the temporal kernel apart into ref_metal.metallib"
 else
 	rts_pins=$((rts_pins + 1))
@@ -1100,7 +1115,8 @@ if [ -n "$rtdir" ]; then
 fi
 seg 7.6 ", $rtdir_mutants fit mutants, $rtdir_reload reload mutant, $rtdir_sky sky mutants and $rtdir_bounce bounce mutants refused"
 
-# RT-primary's light on alias models (TASK191 slice 1, PM9): rm_rtmodel.c and common/mtl_rtm_math.h, held
+# RT-primary's light on alias models (TASK191 slice 1, PM9): rm_rtmodel.c, common/mtl_rtm_math.h and
+# common/rm_gun_reader.h (the weapon in the scene, which the settings optimizer reads too, FIX474), held
 # to gl1's model colour (rm_pure.c) and to the G-buffer's split (rm_gbuf.c), with rm_rtshadow.c for the
 # weapon's view and rm_rt.c, which it needs
 rtm_tree() { # <dir>: the test, rm_rtmodel.c and the headers, laid out as the test includes them
@@ -1148,6 +1164,7 @@ if [ -n "$rtm" ]; then
 		rtm_tree "${tmp:?}/rtmm"
 		h=${tmp:?}/rtmm/src/client/refresh/metal/common/mtl_rtm_math.h
 		c=${tmp:?}/rtmm/src/client/refresh/metal/rm_rtmodel.c
+		g=${tmp:?}/rtmm/src/client/refresh/metal/common/rm_gun_reader.h
 		case $m in
 			shadedot-twice) sed 's/const float f = dot \* s \* 255.0f;/const float f = dot * dot * s * 255.0f;/' \
 				"$rm_dir/common/mtl_rtm_math.h" > "$h" ;;
@@ -1165,10 +1182,10 @@ if [ -n "$rtm" ]; then
 			weapon-nohack) sed 's/(((flags & RM_RF_DEPTHHACK) != 0) != ((flags & RM_RF_WEAPONMODEL) != 0))/((flags \& RM_RF_DEPTHHACK) \&\& !(flags \& RM_RF_WEAPONMODEL))/' \
 				"$rm_dir/rm_rtmodel.c" > "$c" ;;
 			tag-unflagged) sed 's/ || (rm_rtm_flags(flags) == 0u))$/)/' "$rm_dir/rm_rtmodel.c" > "$c" ;;
-			wants-refused) sed 's/return device \&\& !refused \&\& /return device \&\& (refused >= 0) \&\& /' "$rm_dir/rm_rtmodel.c" > "$c" ;;
+			wants-refused) sed 's/return device \&\& !refused \&\& /return device \&\& (refused >= 0) \&\& /' "$rm_dir/common/rm_gun_reader.h" > "$g" ;;
 			tag-grey) sed 's/v\[i\].color\[3\] = mtl_rtm_tag(c, f).a;/v[i].color[0] = v[i].color[1] = v[i].color[2] = 128 \/ 255.0f; v[i].color[3] = mtl_rtm_tag(c, f).a;/' \
 				"$rm_dir/rm_rtmodel.c" > "$c" ;;
-			gunshadow-kept) sed 's/return gunshadow && !models;/return gunshadow \&\& (models >= 0);/' "$rm_dir/rm_rtmodel.c" > "$c" ;;
+			gunshadow-kept) sed 's/return gunshadow && !models;/return gunshadow \&\& (models >= 0);/' "$rm_dir/common/rm_gun_reader.h" > "$g" ;;
 			weapon-flag) sed 's/p->weapon = (unsigned)rm_rtm_weapon_view(/p->weapon = 1u | (unsigned)rm_rtm_weapon_view(/' \
 				"$rm_dir/rm_rtmodel.c" > "$c" ;;
 			wall-alias) sed 's/return !alias && (mat != MTL_GB_MAT_WATER)/return (alias >= 0) \&\& (mat != MTL_GB_MAT_WATER)/' "$rm_dir/common/mtl_rtm_math.h" > "$h" ;;
@@ -1181,7 +1198,8 @@ if [ -n "$rtm" ]; then
 		esac
 		r=0
 		rtm_run "${tmp:?}/rtmm" || r=$?
-		if cmp -s "$rm_dir/common/mtl_rtm_math.h" "$h" && cmp -s "$rm_dir/rm_rtmodel.c" "$c"; then
+		if cmp -s "$rm_dir/common/mtl_rtm_math.h" "$h" && cmp -s "$rm_dir/rm_rtmodel.c" "$c" &&
+			cmp -s "$rm_dir/common/rm_gun_reader.h" "$g"; then
 			bad "the model-light mutant ($m) changed nothing"
 		elif [ "$r" -eq 1 ]; then
 			cat "${tmp:?}/cc.out"
@@ -1437,8 +1455,10 @@ dn_wiring_ok() { # <dir>: 0 when every needle is in its file under dir
 	done < "${tmp:?}/needles.txt"
 	return $dn_ok
 }
-dn_menu_ok() { # <dir>: the video menu writes r_rt_denoiser from its item, and the rule reads the denoised bit
-	grep -qF 'Cvar_SetValue("r_rt_denoiser", s_denoiser_list.curvalue);' "$1/videomenu.c" &&
+dn_menu_ok() { # <dir>: the video menu's item writes r_rt_denoiser (ListChanged, by its viditem_t), and the rule reads the denoised bit
+	grep -qF 's_denoiser_list.generic.callback = ListChanged;' "$1/videomenu.c" &&
+		grep -qF 's_denoiser_list.generic.localdata[0] = VIDITEM_DENOISER;' "$1/videomenu.c" &&
+		grep -qF 'return metal ? "r_rt_denoiser" : NULL;' "$1/vidrules.c" &&
 		grep -qF 'if (!(modemask & VIDMFX_DENOISED))' "$1/vidrules.c"
 }
 dnw=0
@@ -2565,7 +2585,7 @@ if [ -n "$pm" ]; then
 			mcaps) sed 's/if (!(modemask \& VIDMFX_TEMPORAL))/if (!(modemask | VIDMFX_TEMPORAL))/' src/client/menu/vidrules.c \
 				> "${tmp:?}/pmm/vidrules.c" ;;
 			rsize) sed 's/\&\& !below)/\&\& ((void)below, 0))/' "$rm_dir/rm_rtgate.c" > "${tmp:?}/pmm/rm_rtgate.c" ;;
-			msize) sed 's/else if (!(isfinite(scale) \&\& (scale >= 1.0f)))/else if (!(isfinite(scale) \&\& (scale >= 1.0f)) || 1)/' \
+			msize) sed 's/else if (!rm_fx_full(scale))/else if (!rm_fx_full(scale) || 1)/' \
 				src/client/menu/vidrules.c > "${tmp:?}/pmm/vidrules.c" ;;
 			# TASK266: the view's test moved into VidRules_MetalFXDecided's call of MetalFXDecidedAsked
 			mshow) sed 's/(e >= 0) \&\& VidRules_RTEffective(e, renderer, available, presentation, 1.0f), why);/(e >= 0) \&\& 0 \&\& VidRules_RTEffective(e, renderer, available, presentation, 1.0f), why);/' \
@@ -2595,7 +2615,15 @@ seg 10.2 "; menu and renderer scaler rule ${pm:-host test}, $pm_mutants parity m
 # changed copy of a header included first in one file (its guard keeps the tree's copy out of that file alone),
 # for a row added to RT-primary's table in the renderer's file, the same row in the menu's file, RM_PRES_RETRO
 # changed in the renderer's, VIDPRES_RETRO changed in the menu header the test reads; and the ray-tracing rule
-# of a mode dropped from the renderer's rm_pres_decide, then from the menu's PresInForce
+# of a mode dropped from the renderer's rm_pres_decide, then from the menu's PresInForce.
+# TASK241: the rules that grey the tuning rows, the scaler and the sliders, and the status text, read the table too.
+# Three tuning rows added to RT-primary's table (pptune) in the renderer's file alone (trow), then in the menu's alone
+# (mtrow), are refused. With those rows, and the sun and the scaler off under Enhanced (ppedit), in both files the test
+# must pass (follow): the menu follows the table with no change of its own. Over the same edited table the menu's rules
+# by hand, each of which passes with the tree's, are refused: a tuning rule that does not look for the row's own cvar
+# (mown), a scaler rule that does not look for its row (mscaler), Retro's and Ray traced's sliders (mslider) and
+# Enhanced's switches in the status text (mstatus) as they were before. With the tree's table: the tuning rule without
+# the effect's switch (meffect), without the accumulation's four (maccum), without the scale's scaler (mscale)
 ppbuild() {
 	# shellcheck disable=SC2086 # flags and fxhost are word lists
 	cco $flags $fxhost -Wno-missing-field-initializers -I"$rm_dir" -Isrc/client/menu -o "$4" "$3" "$1/rm_rtgate.c" \
@@ -2603,7 +2631,10 @@ ppbuild() {
 }
 pp=""
 pp_mutants=0
+pp_follow=0
 pptab=$rm_dir/common/rm_pres_table.h
+pptune='s/{ "r_rt_direct", 1\.0f },/{ "r_rt_direct", 1.0f }, { "r_rt_flatlight", 0.5f }, { "r_rt_temporal", 0.5f }, { "r_metalfx_scale", 0.5f },/'
+ppedit='s/{ "r_rt_sun", 1\.0f },/{ "r_rt_sun", 0.0f }, { "r_metalfx", 0.0f },/'
 if ! ppbuild "$rm_dir" src/client/menu/vidrules.c tests/metal/rm_pres_parity_test.c "${tmp:?}/rm_pres_parity_test" \
 	> "${tmp:?}/cc.out" 2>&1; then
 	cat "${tmp:?}/cc.out"
@@ -2618,12 +2649,30 @@ fi
 if [ -n "$pp" ]; then
 	mkdir "${tmp:?}/ppm"
 	if [ "$mskip" != 1 ]; then
-	for ppm in rrow mrow renum menum rneed mneed; do
+	for ppm in rrow mrow renum menum rneed mneed trow mtrow follow mown mscaler meffect maccum mscale mslider mstatus; do
 		cp "$rm_dir/rm_rtgate.c" src/client/menu/vidrules.c tests/metal/rm_pres_parity_test.c "${tmp:?}/ppm/"
-		# hdr: the header whose changed copy (ppm/hdr.h) is included first in the file into; both empty for a source mutant
+		# hdr: the header whose changed copy (ppm/hdr.h) is included first in each file of into; both empty for a source
+		# mutant. rule: the change of a menu rule, which must change the file
 		hdr=""
 		into=""
+		rule=""
 		case $ppm in
+			follow | mown | mscaler | mslider | mstatus) hdr=$pptab
+				into="rm_rtgate.c vidrules.c"
+				sed "$pptune;$ppedit" "$hdr" > "${tmp:?}/ppm/hdr.h" ;;
+		esac
+		case $ppm in
+			trow | mtrow) hdr=$pptab
+				into=rm_rtgate.c
+				[ "$ppm" = mtrow ] && into=vidrules.c
+				sed "$pptune" "$hdr" > "${tmp:?}/ppm/hdr.h" ;;
+			mown) rule='s/if (PresRow(c->cvar, renderer, available, presentation, NULL))/if (0)/' ;;
+			mscaler) rule='s/else if (PresRow("r_metalfx", renderer, available, presentation, &row))/else if ((row = 0.0f, 0))/' ;;
+			mslider) rule='s/(c && PresReadsOff(c->effect, renderer, available, presentation))/(c \&\& (c->effect >= 0) \&\& !on \&\& (RTRetroInForce(renderer, presentation) || RTPrimaryInForce(renderer, available, presentation)))/' ;;
+			mstatus) rule='/^VidRules_RTStatus(/,/^}/s/if (v != 0.0f)/if ((v != 0.0f) || (pres == VIDPRES_ENHANCED))/' ;;
+			meffect) rule='s/^	return PresReadsOff(c->effect, renderer, available, presentation);/	return 0;/' ;;
+			maccum) rule='s/off = off && PresReadsOff(k, renderer, available, presentation);/off = 0;/' ;;
+			mscale) rule='s/return ScalerAlways(renderer, available, presentation) == 0;/return 0;/' ;;
 			rrow | mrow) hdr=$pptab
 				sed 's/{ "r_rt_direct", 1\.0f },/{ "r_rt_direct", 1.0f }, { "r_rt_gunshadow", 0.0f },/' "$hdr" > "${tmp:?}/ppm/hdr.h"
 				into=rm_rtgate.c
@@ -2639,10 +2688,14 @@ if [ -n "$pp" ]; then
 			mneed) sed 's/(available || !rm_pres_needs_rt(pres))/(available || ((void)pres, 1))/' src/client/menu/vidrules.c \
 				> "${tmp:?}/ppm/vidrules.c" ;;
 		esac
-		if [ -n "$into" ]; then
-			{ printf '#include "%s"\n' "${tmp:?}/ppm/hdr.h"; cat "${tmp:?}/ppm/$into"; } > "${tmp:?}/ppm/into.c"
-			mv "${tmp:?}/ppm/into.c" "${tmp:?}/ppm/$into"
+		if [ -n "$rule" ]; then
+			sed "$rule" src/client/menu/vidrules.c > "${tmp:?}/ppm/vidrules.c"
+			! cmp -s src/client/menu/vidrules.c "${tmp:?}/ppm/vidrules.c" || bad "the overlay-parity mutant ($ppm) changed no rule"
 		fi
+		for ppf in $into; do
+			{ printf '#include "%s"\n' "${tmp:?}/ppm/hdr.h"; cat "${tmp:?}/ppm/$ppf"; } > "${tmp:?}/ppm/into.c"
+			mv "${tmp:?}/ppm/into.c" "${tmp:?}/ppm/$ppf"
+		done
 		if [ -n "$hdr" ] && cmp -s "$hdr" "${tmp:?}/ppm/hdr.h"; then
 			bad "the overlay-parity mutant ($ppm) changed nothing"
 		elif [ -z "$hdr" ] && cmp -s "$rm_dir/rm_rtgate.c" "${tmp:?}/ppm/rm_rtgate.c" &&
@@ -2652,6 +2705,13 @@ if [ -n "$pp" ]; then
 			> "${tmp:?}/ppm.out" 2>&1; then
 			cat "${tmp:?}/ppm.out"
 			bad "the overlay-parity mutant ($ppm) does not compile"
+		elif [ "$ppm" = follow ]; then
+			if "${tmp:?}/ppm/t" > "${tmp:?}/ppm.out" 2>&1; then
+				pp_follow=1
+			else
+				cat "${tmp:?}/ppm.out"
+				bad "the menu's rules do not follow a changed row of $pptab"
+			fi
 		elif "${tmp:?}/ppm/t" > "${tmp:?}/ppm.out" 2>&1; then
 			bad "tests/metal/rm_pres_parity_test.c passes the overlay-parity mutant ($ppm)"
 		else
@@ -2660,9 +2720,10 @@ if [ -n "$pp" ]; then
 		rm -f "${tmp:?}/ppm/hdr.h"
 	done
 	fi
-	[ "$mskip" = 1 ] || [ "$pp_mutants" = 6 ] || bad "tests/metal/rm_pres_parity_test.c refuses $pp_mutants of its 6 mutants"
+	[ "$mskip" = 1 ] || [ "$pp_mutants" = 15 ] || bad "tests/metal/rm_pres_parity_test.c refuses $pp_mutants of its 15 mutants"
+	[ "$mskip" = 1 ] || [ "$pp_follow" = 1 ] || bad "tests/metal/rm_pres_parity_test.c did not pass with an edited table in both files"
 fi
-seg 10.25 "; menu and renderer presentation overlay ${pp:-host test}, $pp_mutants one-sided mutants refused"
+seg 10.25 "; menu and renderer presentation overlay ${pp:-host test}, $pp_mutants one-sided mutants refused, $pp_follow edited table followed"
 
 # TASK260: the value readers the menu mirrors (vidrules.c) against the renderer's (rm_metalfx.c, rm_rtwater.c,
 # rm_rtao.c, rm_pure.c, rm_rt.c), one binary, a sweep that includes values that are not finite. rrpbuild
@@ -3155,15 +3216,20 @@ seg 10.27 "; every mirrored reader has a parity check, $mir_mutants mutants refu
 # Cvar_VariableString, every Cvar_Get and Cvar_FindVar whose result's value or string is taken (->value,
 # (*...).value, [0].value), each of an "r_..." name or of a name that is not a literal (counted as "(by-name)": the
 # tables' rows), and the value or string, in the same forms, of a cvar_t * the same file sets from Cvar_Get or
-# Cvar_FindVar("r_..."), a struct's member too. A read that is the whole argument of its cvar's own reader of
-# common/rm_*_reader.h (rm_fx_read of r_metalfx, rm_dn_read of r_rt_denoiser) is the renderer's reader and passes.
+# Cvar_FindVar("r_..."), a struct's member too. A call of a function of VALUEOF, which takes a cvar's name and
+# returns its value (Opt_RowValue, FIX510), counts as a read of that cvar.
+# A read that is the whole argument of its cvar's own reader of common/rm_*_reader.h (rm_fx_read of r_metalfx,
+# rm_dn_read of r_rt_denoiser) is the renderer's reader and passes;
+# a rule over values in those headers (rm_fx_full, None in READERS) is no cvar's reader, so a read in it is counted.
 # Every other read is counted per cvar and file and must match menu_exempt's count, which gives its reason: a new
 # read is refused, and so is a count left above the reads. The runbook lists what it misses. Mutants, each refused
 # by its own line alone: a new cvar read (newcvar), one more read of an exempt cvar (again), Cvar_Get(...)->value
 # (getval), the same of a name that is not a literal (getname), Cvar_FindVar(...)->value (findval),
 # (*Cvar_Get(...)).value (derefget), Cvar_Get(...)[0].value (indexget), a cached cvar_t's ->value (cached), its
 # (*p).value (deref), a member's ->value (member), a by-name read (byname), another cvar through rm_fx_read
-# (wrongreader), a read removed (stale), refused as a count left above, and a cvar and file listed twice (dupkey).
+# (wrongreader), a cvar through a rule over values (rulereader), a read through a function of VALUEOF of a new cvar
+# (valueof) and of a name that is not a literal (valueofname), a read removed (stale), refused as a count left
+# above, and a cvar and file listed twice (dupkey).
 # Controls, which must pass: a read through rm_fx_read (reader), and another file's own variable of a cached name
 # (otherfile).
 cat > "${tmp:?}/rs.py" <<'PYEOF'
@@ -3495,8 +3561,12 @@ def dup(top, known_path, cap, stats):
 			nfn, nrun, len(pairs)))
 
 
-# each reader of common/rm_*_reader.h and the cvar it reads
-READERS = {'rm_fx_read': 'r_metalfx', 'rm_dn_read': 'r_rt_denoiser', 'rm_ao_read': 'r_rt_ao'}
+# each function of common/rm_*_reader.h and the cvar it is the reader of; None: a rule over values, the reader of
+# no cvar, so a cvar read passed to it is counted as every other
+READERS = {'rm_fx_read': 'r_metalfx', 'rm_dn_read': 'r_rt_denoiser', 'rm_ao_read': 'r_rt_ao',
+	'rm_fx_full': None, 'rm_rtdir_on': None, 'rm_rtm_wants': None, 'rm_rtm_gunshadow': None}
+# the functions of src/client/menu that take a cvar's name and return its value, called with an "r_..." name (FIX510)
+VALUEOF = ('Opt_RowValue',)
 # what makes a cvar_t * a read: ->value, or .value of the pointer dereferenced, (*p).value or p[0].value
 FIELD = re.compile(r'[\s)]*(?:\[\s*0\s*\][\s)]*)?(?:->|\.)\s*(?:value|string)\b')
 PAREN = re.compile(r'"(?:[^"\\\n]|\\.)*"|\'(?:[^\'\\\n]|\\.)*\'|[()]')
@@ -3550,6 +3620,9 @@ def menu(top, readers, exempt_path, stats):
 					continue
 				end = f.end()
 			add(m.group(2) or '(by-name)', p, t, m.start(), end)
+		# not at the start of a line: that is the function itself
+		for m in re.finditer(r'(?<!\n)\b(?:' + '|'.join(VALUEOF) + r')\s*\(\s*(?:"(r_[A-Za-z0-9_]*)"|[^")\s])', t):
+			add(m.group(1) or '(by-name)', p, t, m.start(), close(t, t.index('(', m.start())))
 		for name, cv in sorted(cached[p]):   # a member s.cv or s->cv too
 			for m in re.finditer(r'\b' + re.escape(name) + FIELD.pattern, t):
 				add(cv, p, t, m.start(), m.end())
@@ -3630,41 +3703,44 @@ EOF
 dup_cap=40 # dup_known's length: lowered with each line struck off, never raised
 menu_exempt() { # "<cvar> <file under src/client/menu> <reads> | <why it is allowed>"; (by-name) is a name that is not a literal
 	cat <<'EOF'
-(by-name) menu.c 2 | the generic slider's value text, any cvar a slider names
-(by-name) optimize.c 1 | TASK332's result screen shows each preset cvar's string (VidRules_PresetCvar) as the player's side; no rule is applied
+(by-name) menu.c 3 | the generic slider's value text, any cvar a slider names (2), and the text a field of the address book, the player setup or the start server menu shows and writes back (M_FieldFromCvar, FIX454), none a renderer cvar
+(by-name) optimize.c 2 | FIX474: the player's four effect switches (OptSearch_CvarName through Opt_RowValue), into VidRules_EffectsWanted; FIX510: Opt_RowValue's own read, of a cvar that is no preset row, none today
 (by-name) qmenu.c 3 | the generic slider's value, any cvar a slider names (the menu framework; TASK175's press on a slider)
-(by-name) rtpreset.c 7 | the RT presets save, compare and print each preset cvar as a string (VidRules_PresetCvar, and TASK332's overrides); no rule is applied
-(by-name) videomenu.c 24 | 16 are the RT and tuning tables' rows (VidRules_RTControl, c->cvar, e->cvar, p->cvar, the debug views, TASK266's VidRules_ViewSwitch and VidRules_ViewCvar into VidRules_ViewAsked, and TASK175's scaler step through VidRules_ScalerIndex): each goes into a VidRules_* function, mirrored ones held by the parity tests (segments 10.25 to 10.27), or is the row's shown value; 1 is the color light row (VidRules_Cvar, a gl3 cvar; TASK335 took out the gl4 and vk bloom and dynamic light rows), the item's shown value, with no ref_metal reader; 7 are TASK354's graphics presets: 4 the preset table's rows (VidRules_GfxRow(i)->cvar, the values GfxInForce matches and GfxSaveOnce saves, and GfxWrite's compare, two reads, into VidRules_Gfx* functions), 3 the saved-value text (vid_preset_saved through VIDGFX_SAVED_CVAR, not a renderer cvar: GfxSaveOnce's once-only test, the restore item's rule and GfxRestore's copy)
-r_anisotropic videomenu.c 4 | gl_anisotropic: the item's shown value and Apply's compare with it; a gl renderer's cvar, no ref_metal reader
+(by-name) rtpreset.c 6 | the RT presets save, compare, show (RTPreset_RowValue) and print each preset cvar as a string (VidRules_PresetCvar, and TASK332's overrides); no rule is applied
+(by-name) videomenu.c 40 | 14 are the RT and tuning tables' rows (VidRules_RTControl, c->cvar, e->cvar, p->cvar, the debug views, TASK266's VidRules_ViewSwitch and VidRules_ViewCvar into VidRules_ViewAsked, and TASK175's scaler step through VidRules_ScalerIndex): each goes into a VidRules_* function, mirrored ones held by the parity tests (segments 10.25 to 10.27), or is the row's shown value; 1 is the color light row (VidRules_Cvar, a gl3 cvar; TASK335 took out the gl4 and vk bloom and dynamic light rows), the item's shown value, with no ref_metal reader; 13 are TASK335's, a value compared with the one an item wrote, the page opened with or the renderer started with, or kept to be put back (Was, LeaveMark, LeaveRestart, LeavePage, NowCheck, PresentationRule, VID_MenuRestarted, ScreenNow, which has two, and FIX443's PutBack, its text again, VID_MenuTick, two, whether an item's value still stands, and VID_MenuRestarted once more, what the renderer wrote in its place), no rule applied; 12 are TASK354's graphics presets: 3 the preset table's rows (VidRules_GfxRow(i)->cvar, the values GfxInForce matches and GfxSave saves, and GfxWrite's compare, into VidRules_Gfx* functions), 3 TASK368's and FIX443's, a row's string kept to be put back and compared with the one the preset wrote (GfxLeave and GfxRefused) and the value that GfxLeave wrote, noted for LeaveMark's row, no rule applied, 6 the saved-value text (vid_preset_saved through VIDGFX_SAVED_CVAR, not a renderer cvar: GfxSave's once-only test, FIX444's GfxReclaim, the restore item's rule, GfxRestore's copy, and TASK368's, kept by GfxLeave and put back by GfxRefused)
+r_anisotropic videomenu.c 2 | gl_anisotropic: the item's shown value; a gl renderer's cvar, no ref_metal reader
 r_consolescale videomenu.c 1 | the UI scale item compares the scales with each other; no renderer rule
-r_hdr optimize.c 1 | into VidRules_Hdr (mirror_exempt's reason: its PEAK branch tests hdr != 1.0f itself, the rule of the tagged HdrInForce)
+r_hdr optimize.c 1 | through Opt_RowValue into VidRules_Hdr (mirror_exempt's reason: its PEAK branch tests hdr != 1.0f itself, the rule of the tagged HdrInForce)
 r_hdr videomenu.c 3 | the HDR item's shown value (== 1), VidRules_HdrInForce (tagged mirror of rm_hdr_mode) and VidRules_Hdr
 r_hdr_headroom optimize.c 1 | written by the renderer (rm_main.c), read back as the display's headroom for VidRules_Hdr
 r_hdr_headroom videomenu.c 1 | written by the renderer (rm_main.c), read back as the display's headroom (HdrHeadroom)
-r_hudscale videomenu.c 12 | the UI scale item's shown value, copied into the other scales by Apply; no renderer rule
+r_hudscale videomenu.c 9 | the UI scale item's shown value, compared with the other scales; no renderer rule
 r_menuscale videomenu.c 1 | the UI scale item compares the scales with each other; no renderer rule
-r_metalfx optimize.c 1 | the settings optimizer's input, through OptSearch_PlayerScaler (optsearch.c), which returns rm_fx_read (FIX254)
-r_metalfx videomenu.c 2 | through VidRules_ScalerIndex, tagged mirror of rm_fx_mode_of, both returning rm_fx_read (FIX247)
+r_metalfx optimize.c 1 | the settings optimizer's input, through Opt_RowValue and OptSearch_PlayerScaler (optsearch.c), which returns rm_fx_read (FIX254)
+r_metalfx videomenu.c 1 | through VidRules_ScalerIndex, tagged mirror of rm_fx_mode_of, both returning rm_fx_read (FIX247)
 r_metalfx_interp videomenu.c 1 | the on/off item's shown value (!= 0)
 r_metalfx_modes optimize.c 1 | written by the renderer (rm_fxscene.c), read back as the device's scalers
 r_metalfx_modes videomenu.c 2 | written by the renderer (rm_fxscene.c), read back through VidRules_ModeMask (mirror_exempt)
-r_metalfx_scale optimize.c 1 | the settings optimizer's raw input, the scale preset it starts from
-r_metalfx_scale videomenu.c 3 | VidRules_ScaleIndex (the menu's own presets, mirror_exempt) and MetalFXDecided (rm_pres_fx's copy, held by rm_pres_menu_test.c)
+r_metalfx_scale optimize.c 1 | the settings optimizer's raw input through Opt_RowValue, the scale preset it starts from
+r_metalfx_scale videomenu.c 2 | VidRules_ScaleIndex (the menu's own presets, mirror_exempt) and MetalFXDecided (rm_pres_fx's copy, held by rm_pres_menu_test.c)
 r_mode videomenu.c 3 | the mode item's shown value (GetModePos); no renderer rule
-r_msaa_samples videomenu.c 4 | gl_msaa_samples: the item's shown value and Apply's compare with it; a gl renderer's cvar, no ref_metal reader
+r_msaa_samples videomenu.c 2 | gl_msaa_samples: the item's shown value; a gl renderer's cvar, no ref_metal reader
 r_presentation optimize.c 1 | into the optimizer's search and VidRules_Hdr; the presentation's overlay is held by rm_pres_parity_test.c (segment 10.25)
-r_presentation videomenu.c 13 | into VidRules_* functions over the presentation, held by rm_pres_parity_test.c (segment 10.25), VidRules_AOOn (tagged mirror of rm_rtao_on, FIX270), and the tuning page's open value
+r_presentation videomenu.c 11 | into VidRules_* functions over the presentation, held by rm_pres_parity_test.c (segment 10.25), and VidRules_AOOn (tagged mirror of rm_rtao_on, FIX270)
 r_rt_ab videomenu.c 4 | the A/B harness's spec string, shown as which side the tuning page edits, and into VidRules_AOOn (tagged mirror of rm_rtao_on, FIX270), which parses it with the renderer's common/rm_ab_value.h; TASK266: into VidRules_EffectsWanted and VidRules_ViewAsked (the scaler and the accumulation row), which read it as VidRules_AOOn does
 r_rt_ao videomenu.c 1 | into VidRules_AOOn (FIX270), tagged mirror of rm_rtao_on over RM_Effect's overlays (the A/B side, then the presentation), which reads the result through rm_ao_read
-r_rt_ao_rays videomenu.c 2 | through VidRules_AORaysIndex, tagged mirror of rm_rtao_rays
-r_rt_ao_scale videomenu.c 2 | through VidRules_AOScaleIndex, tagged mirror of rm_rtao_div
+r_rt_ao_rays videomenu.c 1 | through VidRules_AORaysIndex, tagged mirror of rm_rtao_rays
+r_rt_ao_scale videomenu.c 1 | through VidRules_AOScaleIndex, tagged mirror of rm_rtao_div
 r_rt_available optimize.c 1 | written by the renderer's gate (rm_main.c, "1" or "0"), read back
 r_rt_available videomenu.c 14 | written by the renderer's gate (rm_main.c, "1" or "0"), read back to grey the RT items, and by TASK354's GfxAvailable, the presets' stock-lighting fallback without ray tracing
-r_rt_denoiser videomenu.c 4 | through VidRules_DenoiserIndex, tagged mirror of rm_dn_of (rm_dn_read), and DenoiserValue's empty-string default
+r_rt_denoiser optimize.c 1 | the settings optimizer's raw input, into VidRules_MetalFXDecidedDn, which reads it with rm_dn_read (FIX474)
+r_rt_denoiser videomenu.c 3 | through VidRules_DenoiserIndex, tagged mirror of rm_dn_of (rm_dn_read), and DenoiserValue's empty-string default
+r_rt_direct_models optimize.c 1 | the settings optimizer's raw input, into the renderer's own rm_rtm_wants (common/rm_gun_reader.h, FIX474)
+r_rt_sun_sky optimize.c 2 | written by the renderer (rm_rtsunscene.c), read back for the demo's map as videomenu.c's SunSky reads it, into VidRules_EffectsWanted (FIX474)
 r_rt_sun_sky videomenu.c 2 | written by the renderer (rm_rtsunscene.c, RM_RTSun_SkyOk for the map in view), read back through SunSky into VidRules_EffectsWanted and VidRules_ViewAsked (FIX416; mirror_exempt)
 r_rt_water videomenu.c 1 | through VidRules_WaterOn, tagged mirror of rm_rtw_on
-r_rt_water_hits videomenu.c 2 | through VidRules_WaterHitsIndex, tagged mirror of rm_rtw_hits
-r_vsync videomenu.c 2 | the vsync item's shown value and Apply's compare with it; no ref_metal rule
+r_rt_water_hits videomenu.c 1 | through VidRules_WaterHitsIndex, tagged mirror of rm_rtw_hits
+r_vsync videomenu.c 1 | the vsync item's shown value; no ref_metal rule
 EOF
 }
 dup_known > "${tmp:?}/dup-known"
@@ -3841,7 +3917,7 @@ else
 	[ "$menu_grep" -eq "$menu_via0" ] || bad "the menu-reader check counts $menu_via0 reads through a reader but a grep of src/client/menu finds $menu_grep"
 	menu_stats="$1 menu files, $2 reads of an r_* cvar or of a name not a literal, $3 through a reader"
 	[ "$2" -ge 100 ] || bad "the menu-reader check found $2 raw reads, fewer than the 100 it should"
-	for mm in newcvar again getval getname findval derefget indexget cached deref member byname wrongreader stale dupkey reader otherfile; do
+	for mm in newcvar again getval getname findval derefget indexget cached deref member byname wrongreader rulereader valueof valueofname stale dupkey reader otherfile; do
 		rm -rf "${tmp:?}/menu"
 		cp -R src/client/menu "${tmp:?}/menu"
 		cp "${tmp:?}/menu-exempt" "${tmp:?}/menu-exempt-mut"
@@ -3857,19 +3933,24 @@ else
 		}
 		case $mm in
 			newcvar) mm_new 'return Cvar_VariableValue("r_rt_sunscale");'; mm_one r_rt_sunscale ;;
-			again) mm_new 'return Cvar_VariableValue ( "r_presentation" );'; mm_more r_presentation 13 ;;
+			again) mm_new 'return Cvar_VariableValue ( "r_presentation" );'; mm_more r_presentation 11 ;;
 			getval) mm_f=optimize.c; mm_new 'return Cvar_Get("r_rt_sun", "0", 0)->value;'; mm_one r_rt_sun ;;
 			# a name that is not a literal, with the parentheses of a call in the arguments
-			getname) mm_new 'return Cvar_Get(Name(name), va("%d)", 1), CVAR_ARCHIVE)->value;'; mm_more '(by-name)' 24 ;;
+			getname) mm_new 'return Cvar_Get(Name(name), va("%d)", 1), CVAR_ARCHIVE)->value;'; mm_more '(by-name)' 40 ;;
 			findval) mm_new 'return atof(Cvar_FindVar("r_rt_sun")->string);'; mm_one r_rt_sun ;;
 			derefget) mm_new 'return (*Cvar_Get("r_rt_sun", "0", 0)).value;'; mm_one r_rt_sun ;;
 			indexget) mm_new 'return Cvar_Get("r_rt_sun", "0", 0)[0].value;'; mm_one r_rt_sun ;;
-			cached) mm_new 'return r_vsync->value;'; mm_more r_vsync 2 ;;
-			deref) mm_new 'return (*r_vsync).value;'; mm_more r_vsync 2 ;;
+			cached) mm_new 'return r_vsync->value;'; mm_more r_vsync 1 ;;
+			deref) mm_new 'return (*r_vsync).value;'; mm_more r_vsync 1 ;;
 			member) mm_new 's.cv = Cvar_Get("r_rt_sun", "0", 0); return s.cv->value;'; mm_one r_rt_sun ;;
-			byname) mm_new 'return Cvar_VariableValue(name);'; mm_more '(by-name)' 24 ;;
+			byname) mm_new 'return Cvar_VariableValue(name);'; mm_more '(by-name)' 40 ;;
 			# a reader is its own cvar's alone
 			wrongreader) mm_f=vidrules.c; mm_new 'return rm_fx_read(Cvar_VariableValue("r_rt_denoiser"));'; mm_one r_rt_denoiser ;;
+			# a rule over values (None in READERS) is no cvar's reader, not even of the one it is about (FIX474)
+			rulereader) mm_f=vidrules.c; mm_new 'return rm_fx_full(Cvar_VariableValue("r_metalfx_scale"));'; mm_one r_metalfx_scale ;;
+			# through the function that takes the name and returns the value (FIX510)
+			valueof) mm_f=optimize.c; mm_new 'return Opt_RowValue("r_rt_temporal");'; mm_one r_rt_temporal ;;
+			valueofname) mm_f=optimize.c; mm_new 'return Opt_RowValue(name);'; mm_more '(by-name)' 2 ;;
 			stale) grep -vF 'Cvar_VariableValue("r_metalfx_interp")' src/client/menu/$mm_f > "${tmp:?}/menu/$mm_f" || :
 				mm_pat='menu: videomenu.c reads r_metalfx_interp 0 times, menu_exempt says 1: lower its count or strike it off' ;;
 			# a cvar and file listed twice (the count one read, as the lines say)
@@ -3911,7 +3992,7 @@ else
 		fi
 	done
 	rm -rf "${tmp:?}/menu"
-	[ "$menu_mut" -eq 14 ] || bad "the menu-reader check refused $menu_mut of its 14 mutants"
+	[ "$menu_mut" -eq 17 ] || bad "the menu-reader check refused $menu_mut of its 17 mutants"
 	[ "$menu_ctl" -eq 2 ] || bad "the menu-reader check passed $menu_ctl of its 2 controls"
 fi
 seg 10.29 "; ${menu_stats:-no menu-reader count}, all on menu_exempt's $menu_exempt_n lines, $menu_mut mutants refused, $menu_ctl controls passed"
@@ -4945,6 +5026,26 @@ else
 fi
 seg 5.65 "; temporal through A/B ${rttab:-host test}, $rttab_mut mutants refused"
 
+# the size of a face's light map (FIX475): tests/metal/rm_extents_test.c runs the real text of rm_model.c's
+# Mod_CalcSurfaceExtents, copied into its extents_body.c, over files/surfbounds.h and rm_pure.c
+ext=""
+mkdir -p "${tmp:?}/ext"
+rttab_fn "$rm_dir/rm_model.c" Mod_CalcSurfaceExtents > "${tmp:?}/ext/extents_body.c"
+# shellcheck disable=SC2086 # flags is a word list
+if ! cco $flags '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -I"${tmp:?}/ext" -o "${tmp:?}/ext/t" \
+	tests/metal/rm_extents_test.c "$rm_dir/rm_pure.c" "$rm_dir/common/mtl_matrix.c" \
+	"$rm_dir/common/mtl_ring.c" src/common/shared/shared.c -lm > "${tmp:?}/cc.out" 2>&1; then
+	cat "${tmp:?}/cc.out"
+	bad "tests/metal/rm_extents_test.c does not compile"
+elif ! UBSAN_OPTIONS=print_stacktrace=1 "${tmp:?}/ext/t" > "${tmp:?}/out" 2>&1; then
+	cat "${tmp:?}/out"
+	bad "tests/metal/rm_extents_test.c failed"
+else
+	ext=$(tail -n 1 "${tmp:?}/out" | sed 's/^rm_extents_test: //')
+	case $ext in *", 0 failed") ;; *) bad "tests/metal/rm_extents_test.c printed no result line"; ext="";; esac
+fi
+seg 5.66 "; light map sizes ${ext:-host test}"
+
 # (f) the colour-space probe. probe_run <dir with rmb_device.m or empty> <exe>: builds
 # tests/metal/rmb_cs_probe.m, which includes rmb_device.m (found in <dir> first, else in
 # $rm_dir) and runs the renderer's own rmb_attach, rmb_colorspace_set and rmb_detach on a
@@ -5413,32 +5514,42 @@ rmb_gbuf.m~rmb_gbuf_resolve~rm_hdr_light_max(rmb_hdr_on());~1.0f;
 rmb_gbuf.m~rmb_gbuf_resolve~rm_hdr_light_max(rmb_hdr_on() && (lt != t_light))~1.0f
 rmb_gbuf.m~rmb_gbuf_resolve~rmb_hdr_on() && (lt != t_light)~rmb_hdr_on()
 EOF
+# hl_note <"ran: ...", "ran ..." or "skipped: <why>">: what became of the probe, for the gate
+# (scripts/test.sh, FIX438), which on a GPU that traces rays passes on a line that starts "ran:" alone
+hl_note() { [ ! -f "${GATE_HDR_PROBE:-}" ] || printf '%s\n' "$1" > "$GATE_HDR_PROBE"; }
 hlprobe="GPU probe skipped"
 if [ ! -s "${tmp:?}/tree/release/ref_metal.metallib" ]; then
 	# the skip's guard in (b), or the build, may have reported the cause already: under REQUIRE=1 this one fails the check too (the guard starts its chain, FIX396)
 	[ "${CHECK_REF_METAL_REQUIRE:-0}" != 1 ] || bad "CHECK_REF_METAL_REQUIRE=1 and the light's GPU probe cannot run: no ref_metal.metallib (${skip:-the build failed})"
 	echo "check-ref-metal: the light's GPU probe skipped: no ref_metal.metallib (${skip:-the build failed})"
+	hl_note "skipped: no ref_metal.metallib (${skip:-the build failed})"
 else
 	rc=0
 	hl_probe "" "${tmp:?}/rmb_light_probe" || rc=$?
 	if [ "$rc" = 99 ]; then
 		cat "${tmp:?}/probe.out"
 		bad "tests/metal/rmb_light_probe.m does not compile"
+		hl_note "skipped: tests/metal/rmb_light_probe.m does not compile"
+		fail=1 # (bad set it; check-ci-parity takes a skip line for a failure only with this one after it)
 	elif [ "$rc" != 0 ]; then
 		cat "${tmp:?}/probe.out"
 		bad "tests/metal/rmb_light_probe.m failed"
+		hl_note "ran and failed (status $rc)"
 	elif grep -q '^rmb_light_probe: skipped: ' "${tmp:?}/probe.out"; then
 		[ "${CHECK_REF_METAL_DEVICE_REQUIRE:-0}" != 1 ] || bad "CHECK_REF_METAL_DEVICE_REQUIRE=1 and the light's GPU probe found no Metal device with ray tracing"
 		echo "check-ref-metal: the light's GPU probe skipped: no Metal device with ray tracing"
+		hl_note "skipped: no Metal device with ray tracing"
 	else
 		hlprobe=$(tail -n 1 "${tmp:?}/probe.out" | sed 's/^rmb_light_probe: //')
 		case $hlprobe in *", 0 failed") ;; *) bad "tests/metal/rmb_light_probe.m printed no result line"; hlprobe="";; esac
+		hl_note "ran: $hlprobe"
 		# the render stage's cases ran, or the probe said why not: their two mutants need them
 		hl_rs=1
 		if grep -q '^rmb_light_probe: the render stage skipped: ' "${tmp:?}/probe.out"; then
 			hl_rs=0
 			[ "${CHECK_REF_METAL_DEVICE_REQUIRE:-0}" != 1 ] || bad "CHECK_REF_METAL_DEVICE_REQUIRE=1 and the light's GPU probe's render stage cannot run: no ray tracing from a render stage"
 			echo "check-ref-metal: the light's GPU probe's render stage skipped: no ray tracing from a render stage"
+			hl_note "ran without its render stage: $hlprobe"
 		fi
 		hl_rows=0 hl_gmut=0
 		if [ "$mskip" != 1 ]; then
@@ -6176,7 +6287,7 @@ if ! awk '/^rmb_rtdir_fx_trace\(/ { b = 1 } b && /^}/ { b = 0 } b { print }' "$r
 	bad "rmb_rtdir.m: rmb_rtdir_fx_trace does not read the accumulated light after the trace"
 fi
 if [ "$(grep -cF 'rmb_rtdir_temporal(RM_RTT_ViewFor(view), (unsigned long)w, (unsigned long)h);' "$rm_dir/rm_rtdirscene.c")" != 1 ] ||
-	[ "$(grep -cF 'ref_metal/rm_rtptemporal.air' Makefile)" != 2 ]; then
+	! grep -qF 'src/client/refresh/metal/rm_rtptemporal.air' Makefile; then
 	bad "the RT-primary accumulation is not stepped by rm_rtdirscene.c or not linked into ref_metal.metallib"
 fi
 seg 7.7 "; RT-primary temporal ${rtp:-host test}, $rtp_mutants rule mutants, ${rtg_pin:+history guards as integer tests with $rtg_mutants float-compare mutants refused,}${rtw_pin:+ the world-pixel test as integer tests with $rtw_mutants float-compare mutants refused by their own lines,} $rtp_kpins kernel pins with $rtp_kmut kernel mutants refused${rtp_metal:+ and compiled}"
@@ -6330,7 +6441,7 @@ done
 [ "$rtk_bpins" = 2 ] && { [ "$mskip" = 1 ] || [ "$rtk_bmut" = 2 ]; } ||
 	bad "rmb_rtmodel.m holds $rtk_bpins of its 2 pins and refuses $rtk_bmut of its 2 mutants"
 # the wiring: the kernel linked into ref_metal.metallib, the back end and the scene built
-if [ "$(grep -cF 'ref_metal/rm_rtmodel.air' Makefile)" != 2 ] || ! grep -qF 'src/client/refresh/metal/rmb_rtmodel.o' Makefile ||
+if ! grep -qF 'src/client/refresh/metal/rm_rtmodel.air' Makefile || ! grep -qF 'src/client/refresh/metal/rmb_rtmodel.o' Makefile ||
 	! grep -qF 'src/client/refresh/metal/rm_rtmodelscene.o' Makefile || ! grep -qF 'src/client/refresh/metal/rm_rtmodel.o' Makefile; then
 	bad "the model pass is not linked into ref_metal.metallib or ref_metal"
 fi
@@ -6581,7 +6692,7 @@ for p in accpipe accbind swap; do
 done
 [ "$rmt_bpins" = 3 ] && { [ "$mskip" = 1 ] || [ "$rmt_bmut" = 3 ]; } ||
 	bad "the back ends hold $rmt_bpins of the model accumulation's 3 pins and refuse $rmt_bmut of their 3 mutants"
-if [ "$(grep -cF 'ref_metal/rm_rtmtemporal.air' Makefile)" != 2 ] || ! grep -qF 'src/client/refresh/metal/rm_rtmtemporal.metal \' Makefile ||
+if ! grep -qF 'src/client/refresh/metal/rm_rtmtemporal.air' Makefile ||
 	[ "$(grep -cF '@"rm_rtm_temporal"' "$rm_dir/rmb_rtmodel.m")" != 1 ]; then
 	bad "the model accumulation is not linked into ref_metal.metallib or its pipeline is not made by rmb_rtmodel.m"
 fi
@@ -6720,7 +6831,7 @@ if ! awk '/^rmb_rtdir_accumulate\(/ { b = 1 } b && /^}/ { b = 0 } b { print }' "
 	tr '\n' ' ' | grep -qF 'setComputePipelineState:tmp_pipe dispatchThreads memoryBarrierWithScope:MTLBarrierScopeTextures setComputePipelineState:dn_pipe dispatchThreads hist_cur = 1 - hist_cur'; then
 	bad "rmb_rtdir.m: rmb_rtdir_accumulate does not dispatch the filter after the accumulation, behind a barrier, before the swap"
 fi
-if [ "$(grep -cF 'ref_metal/rm_rtpdenoise.air' Makefile)" != 2 ] ||
+if ! grep -qF 'src/client/refresh/metal/rm_rtpdenoise.air' Makefile ||
 	[ "$(grep -cF '@"rm_rtp_denoise"' "$rm_dir/rmb_rtdir.m")" != 1 ]; then
 	bad "the RT-primary filter is not linked into ref_metal.metallib or its pipeline is not made by rmb_rtdir.m"
 fi
@@ -6888,7 +6999,7 @@ seg 7.85 "; upsample ${rtup:-host test}, $rtup_mutants rule mutants refused${rtu
 
 # The sun at r_rt_sun_scale (TASK126 slice 3). Its four kernels sit behind RM_RTSUN_LO_TU in
 # rm_rtsun.metal, compiled apart by rm_rtsun_lo.metal into ref_metal.metallib (the stock unit then holds
-# no new caller of the helpers rm_rtsun_trace calls), and the Makefile lists the rule's header. The
+# no new caller of the helpers rm_rtsun_trace calls). The
 # kernels, pinned as text, each with mutants it must refuse: the traced pixel's sample taken at its
 # source pixel (mutant: at the traced pixel itself); RT7's reprojection at the effect size (mutants: the
 # motion not divided, its sign flipped) with the view's reset reaching the rule (mutant: not passed);
@@ -6918,9 +7029,8 @@ sunlo_compile() { # <rm_rtsun.metal>: 0 when it compiles as the Makefile compile
 sunlo_f=$rm_dir/rm_rtsun.metal
 if [ ! -f "$rm_dir/rm_rtsun_lo.metal" ] || ! grep -qxF '#define RM_RTSUN_LO_TU 1' "$rm_dir/rm_rtsun_lo.metal" ||
 	! grep -qxF '#include "rm_rtsun.metal"' "$rm_dir/rm_rtsun_lo.metal" ||
-	[ "$(grep -cF 'ref_metal/rm_rtsun_lo.air' Makefile)" != 2 ] ||
-	! grep -qF 'src/client/refresh/metal/common/mtl_rtup_math.h \' Makefile; then
-	bad "rm_rtsun_lo.metal does not compile the sun's reduced-size kernels apart into ref_metal.metallib with its header listed"
+	! grep -qF 'src/client/refresh/metal/rm_rtsun_lo.air' Makefile; then
+	bad "rm_rtsun_lo.metal does not compile the sun's reduced-size kernels apart into ref_metal.metallib"
 fi
 # the stock kernels before the unit's #else, the four after it
 if [ "$(awk '/^#ifndef RM_RTSUN_LO_TU$/ { s = 1 } /^#else \/\* RM_RTSUN_LO_TU \*\/$/ { s = 2 } /^#endif \/\* RM_RTSUN_LO_TU \*\/$/ { s = 3 }
@@ -7083,8 +7193,7 @@ shlo_lit() { # <file>: 0 when rm_rts_lit is rm_rts_shade's code in its order, wi
 if [ ! -f "$rm_dir/rm_rtshadow_lo.metal" ] || ! grep -qxF '#define RM_RTS_TEMPORAL_TU 1' "$rm_dir/rm_rtshadow_lo.metal" ||
 	! grep -qxF '#define RM_RTS_LO_TU 1' "$rm_dir/rm_rtshadow_lo.metal" ||
 	! grep -qxF '#include "rm_rtshadow.metal"' "$rm_dir/rm_rtshadow_lo.metal" ||
-	[ "$(grep -cF 'ref_metal/rm_rtshadow_lo.air' Makefile)" != 2 ] ||
-	! grep -qF 'src/client/refresh/metal/rm_rtshadow_lo.metal \' Makefile; then
+	! grep -qF 'src/client/refresh/metal/rm_rtshadow_lo.air' Makefile; then
 	bad "rm_rtshadow_lo.metal does not compile the shadows' reduced-size kernels apart into ref_metal.metallib"
 fi
 # the stock temporal kernel before the unit's #else, the reduced-size kernels and rm_rts_lit after it
@@ -7321,15 +7430,13 @@ wlo_macros() { # <file>: 0 when the stock unit's macros are the stock tokens and
 }
 if [ ! -f "$rm_dir/rm_rtwater_lo.metal" ] || ! grep -qxF '#define RM_RTW_LO_TU 1' "$rm_dir/rm_rtwater_lo.metal" ||
 	! grep -qxF '#include "rm_rtwater.metal"' "$rm_dir/rm_rtwater_lo.metal" ||
-	[ "$(grep -cF 'ref_metal/rm_rtwater_lo.air' Makefile)" != 2 ] ||
-	! grep -qF 'src/client/refresh/metal/rm_rtwater_lo.metal \' Makefile; then
+	! grep -qF 'src/client/refresh/metal/rm_rtwater_lo.air' Makefile; then
 	bad "rm_rtwater_lo.metal does not compile the water's reduced-size kernels apart into ref_metal.metallib"
 fi
 # TASK25: the render stage's unit takes the lo unit's macros, without the kernels
 if ! grep -qxF '#define RM_RTW_LO_TU 1' "$rm_dir/rm_rtwater_rs.metal" || ! grep -qxF '#define RM_RTW_RS_TU 1' "$rm_dir/rm_rtwater_rs.metal" ||
 	! grep -qxF '#include "rm_rtwater.metal"' "$rm_dir/rm_rtwater_rs.metal" ||
-	[ "$(grep -cF 'ref_metal/rm_rtwater_rs.air' Makefile)" != 2 ] ||
-	! grep -qF 'src/client/refresh/metal/rm_rtwater_rs.metal \' Makefile; then
+	! grep -qF 'src/client/refresh/metal/rm_rtwater_rs.air' Makefile; then
 	bad "rm_rtwater_rs.metal does not compile the water's render-stage fragments apart into ref_metal.metallib"
 fi
 if ! wlo_macros "$wlo_f"; then

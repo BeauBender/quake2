@@ -36,7 +36,10 @@ static const int zone_button[TZ_ALL] = {
 	[TZ_JUMP] = TOUCH_BTN_SOUTH,
 	[TZ_CROUCH] = TOUCH_BTN_EAST,
 	[TZ_NEXTWEAP] = TOUCH_BTN_NORTH,
+	[TZ_PREVWEAP] = TOUCH_BTN_LEFT_SHOULDER,
 	[TZ_USE] = TOUCH_BTN_WEST,
+	[TZ_INVEN] = TOUCH_BTN_BACK,
+	[TZ_HELP] = TOUCH_BTN_DPAD_UP,
 	[TZ_MENU] = TOUCH_BTN_START,
 	[TZ_CONSOLE] = TOUCH_BTN_MISC1,
 	[TZM_UP] = TOUCH_BTN_DPAD_UP,
@@ -46,6 +49,39 @@ static const int zone_button[TZ_ALL] = {
 	[TZM_OK] = TOUCH_BTN_SOUTH,
 	[TZM_BACK] = TOUCH_BTN_EAST
 };
+
+/*
+ * The buttons that do something else while the inventory is open
+ * (Touch_SetInven): the list is drawn from the top down, and the button of
+ * the previous weapon is above the next one's in both layouts. The labels
+ * are those of the menus' pad.
+ */
+static const struct
+{
+	int zone;
+	int button;
+	const char *label;
+} inven_zones[] = {
+	{ TZ_PREVWEAP, TOUCH_BTN_DPAD_LEFT, "^" },
+	{ TZ_NEXTWEAP, TOUCH_BTN_DPAD_RIGHT, "v" }
+};
+
+/* The zone's row in inven_zones, or -1. */
+static int
+InvenRow(int zone)
+{
+	int i;
+
+	for (i = 0; i < (int)(sizeof(inven_zones) / sizeof(inven_zones[0])); i++)
+	{
+		if (inven_zones[i].zone == zone)
+		{
+			return i;
+		}
+	}
+
+	return -1;
+}
 
 /* A coordinate the layer can use: not a NaN, not infinite. */
 static int
@@ -103,23 +139,23 @@ IsPortrait(touch_rect_t safe)
 }
 
 /*
- * The layout, for landscape: a strip at the top with the menu and the
- * console buttons; below it the move stick on the left half and the
- * look stick up to the buttons; two columns of buttons at the right
- * edge, the fire button at the bottom right.
+ * The layout, for landscape: a strip at the top with the inventory, the
+ * menu, the console and the help computer; below it the move stick on
+ * the left half and the look stick up to the buttons; two columns of
+ * buttons at the right edge, the fire button at the bottom right.
  *
  * In portrait (TASK240): the same strip; the two sticks side by side at
  * the bottom, each half the width, in the lower two fifths at most; on
  * top of them a column of buttons at each edge, fire, jump and use at the
- * right, crouch and next weapon at the left, the middle third of the
- * width left free. A button is held to a width and to a height: two
+ * right, crouch, next and previous weapon at the left, the middle third
+ * of the width left free. A button is held to a width and to a height: two
  * columns and the menu's pad fit side by side (4.1 buttons), and three
  * rows (3.1 buttons) fit between the strip and the sticks.
  */
 void
 Touch_MakeLayout(touch_layout_t *l, touch_rect_t safe, float scale, int swap)
 {
-	float u, top, b, p, right, bottom, cx, depth = 0.0f;
+	float u, top, side, b, p, right, bottom, cx, depth = 0.0f;
 	int i;
 
 	memset(l, 0, sizeof(*l));
@@ -150,8 +186,8 @@ Touch_MakeLayout(touch_layout_t *l, touch_rect_t safe, float scale, int swap)
 
 		/*
 		 * The floor and the scale must leave the layout inside the rectangle:
-		 * the strip's two buttons span 2.5 top and are a quarter of the height
-		 * at most, so of the width too; below the strip the right column and the d-pad span 3.1 b
+		 * the strip's two middle buttons span 2.5 top and are a quarter of the
+		 * height at most, so of the width too; below the strip the right column and the d-pad span 3.1 b
 		 * (2 p + b); and the look zone, 0.5 w - 2 p = 0.5 w - 2.1 b, stays a
 		 * button wide, so b is at most w / 6.2.
 		 */
@@ -193,6 +229,7 @@ Touch_MakeLayout(touch_layout_t *l, touch_rect_t safe, float scale, int swap)
 		l->zone[TZ_USE] = Rect(right - b, y0 - 2.0f * p, b, b);
 		l->zone[TZ_CROUCH] = Rect(safe.x, y0, b, b);
 		l->zone[TZ_NEXTWEAP] = Rect(safe.x, y0 - p, b, b);
+		l->zone[TZ_PREVWEAP] = Rect(safe.x, y0 - 2.0f * p, b, b);
 	}
 	else
 	{
@@ -205,10 +242,21 @@ Touch_MakeLayout(touch_layout_t *l, touch_rect_t safe, float scale, int swap)
 		l->zone[TZ_USE] = Rect(right - b, bottom - 2.0f * p - b, b, b);
 		l->zone[TZ_CROUCH] = Rect(right - p - b, bottom - b, b, b);
 		l->zone[TZ_NEXTWEAP] = Rect(right - p - b, bottom - p - b, b, b);
+		l->zone[TZ_PREVWEAP] = Rect(right - p - b, bottom - 2.0f * p - b, b, b);
 	}
 
 	l->zone[TZ_MENU] = Rect(cx - top - 0.25f * top, safe.y, top, top);
 	l->zone[TZ_CONSOLE] = Rect(cx + 0.25f * top, safe.y, top, top);
+
+	/*
+	 * The inventory and the help computer, outside those two with a gap of
+	 * 0.25 top: 5 top in all. The width has the room for that in portrait
+	 * and in a landscape window at least 440 points wide; in a smaller one
+	 * these two get narrower, not below half of top.
+	 */
+	side = fminf(top, 0.5f * safe.w - 1.5f * top);
+	l->zone[TZ_INVEN] = Rect(cx - 1.5f * top - side, safe.y, side, top);
+	l->zone[TZ_HELP] = Rect(cx + 1.5f * top, safe.y, side, top);
 
 	/*
 	 * The menu mode: a d-pad in a cross at the bottom left, OK and Back
@@ -243,6 +291,21 @@ static int
 Inside(touch_rect_t r, float x, float y)
 {
 	return x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
+}
+
+/*
+ * What lies between the four keys of the menus' pad, on its two bars: from
+ * the first key of each to the last. A thumb there has missed a key, and
+ * means no item that is drawn under it (FIX505).
+ */
+static int
+BetweenKeys(const touch_rect_t *zone, float x, float y)
+{
+	const touch_rect_t l = zone[TZM_LEFT], r = zone[TZM_RIGHT], u = zone[TZM_UP], d = zone[TZM_DOWN];
+
+	/* mirrored (Touch_MakeLayout, swap), the right key is the first one */
+	return Inside(Rect(fminf(l.x, r.x), l.y, fabsf(r.x - l.x), l.h), x, y) ||
+		Inside(Rect(u.x, u.y, u.w, d.y - u.y), x, y);
 }
 
 /* No finger that is down can become a tap any more. */
@@ -409,7 +472,7 @@ Touch_Down(touch_t *t, uint64_t id, float x, float y)
 
 	if (zone < 0)
 	{
-		if (t->menu && Usable(x, y))
+		if (t->menu && Usable(x, y) && !BetweenKeys(t->layout.zone, x, y))
 		{
 			AddPress(t, id, x, y);
 		}
@@ -446,6 +509,11 @@ Touch_Down(touch_t *t, uint64_t id, float x, float y)
 	f->zone = zone;
 	f->ox = f->x = x;
 	f->oy = f->y = y;
+
+	if (zone_button[zone] >= 0)
+	{
+		t->pressed_on[zone_button[zone]] = t->page;
+	}
 }
 
 void
@@ -566,9 +634,15 @@ Touch_Output(const touch_t *t, int *axes, uint32_t *buttons)
 			{
 				axes[TOUCH_AXIS_RTRIG] = TOUCH_AXIS_MAX;
 			}
-			else if (zone_button[f->zone] >= 0 && zone_button[f->zone] < TOUCH_NUM_BUTTONS)
+			else
 			{
-				*buttons |= 1u << zone_button[f->zone];
+				const int row = t->inven ? InvenRow(f->zone) : -1;
+				const int button = row < 0 ? zone_button[f->zone] : inven_zones[row].button;
+
+				if (button >= 0 && button < TOUCH_NUM_BUTTONS)
+				{
+					*buttons |= 1u << button;
+				}
 			}
 		}
 	}
@@ -583,6 +657,29 @@ Touch_SetMode(touch_t *t, int menu)
 	{
 		Touch_Reset(t);
 		t->menu = menu;
+	}
+}
+
+void
+Touch_SetInven(touch_t *t, int open)
+{
+	int i;
+
+	open = open != 0;
+
+	if (t->inven == open)
+	{
+		return;
+	}
+
+	t->inven = open;
+
+	for (i = 0; i < TOUCH_MAX_FINGERS; i++)
+	{
+		if (InvenRow(t->finger[i].zone) >= 0)
+		{
+			memset(&t->finger[i], 0, sizeof(t->finger[i]));
+		}
 	}
 }
 
@@ -617,6 +714,12 @@ Touch_SetPage(touch_t *t, unsigned page)
 		DropPresses(t);
 		t->page = page;
 	}
+}
+
+int
+Touch_PressedOn(const touch_t *t, int button, unsigned page)
+{
+	return button >= 0 && button < TOUCH_NUM_BUTTONS && t->pressed_on[button] == page;
 }
 
 int
@@ -756,7 +859,8 @@ typedef struct
 
 static const button_def_t game_buttons[] = {
 	{ TZ_FIRE, "Fire" }, { TZ_JUMP, "Jump" }, { TZ_USE, "Use" }, { TZ_CROUCH, "Duck" },
-	{ TZ_NEXTWEAP, "Next" }, { TZ_MENU, "Menu" }, { TZ_CONSOLE, "Con" }
+	{ TZ_NEXTWEAP, "Next" }, { TZ_PREVWEAP, "Prev" }, { TZ_INVEN, "Inv" }, { TZ_MENU, "Menu" },
+	{ TZ_CONSOLE, "Con" }, { TZ_HELP, "Help" }
 };
 
 static const button_def_t menu_buttons[] = {
@@ -764,12 +868,12 @@ static const button_def_t menu_buttons[] = {
 	{ TZM_OK, "OK" }, { TZM_BACK, "Back" }, { TZ_CONSOLE, "Con" }
 };
 
-#define NUM_BUTTONS_SHOWN 7
-
 int
 Touch_Drawables(const touch_t *t, touch_draw_t *out, int max)
 {
 	const button_def_t *set = t->menu ? menu_buttons : game_buttons;
+	const int nset = (int)(t->menu ? sizeof(menu_buttons) / sizeof(menu_buttons[0])
+			: sizeof(game_buttons) / sizeof(game_buttons[0]));
 	int i, n = 0;
 
 	if (t->hidden || !out || !(t->layout.safe.w > 0))
@@ -783,16 +887,18 @@ Touch_Drawables(const touch_t *t, touch_draw_t *out, int max)
 		n = AddStick(t, TZ_LOOK, out, n, max);
 	}
 
-	for (i = 0; i < NUM_BUTTONS_SHOWN; i++)
+	for (i = 0; i < nset; i++)
 	{
 		const touch_finger_t *f = HeldIn(t, set[i].zone);
+		const int row = t->inven ? InvenRow(set[i].zone) : -1;
 
 		if (!ZoneOn(t, set[i].zone))
 		{
 			continue;
 		}
 
-		n = AddDraw(out, n, max, t->layout.zone[set[i].zone], set[i].label, f != NULL && !f->off, TD_BUTTON);
+		n = AddDraw(out, n, max, t->layout.zone[set[i].zone],
+				row < 0 ? set[i].label : inven_zones[row].label, f != NULL && !f->off, TD_BUTTON);
 	}
 
 	return n;

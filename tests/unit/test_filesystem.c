@@ -222,8 +222,7 @@ TEST(fs_read_handles)
 	T_EQ_STR(buf, "456789");
 	FS_FCloseFile(f);
 
-	/* gamedir_only: the pak lives in the mod's data dir, which is not
-	   fs_gamedir (the binary's directory, last in the raw path). */
+	/* gamedir_only looks into no pak, that of fs_gamedir neither. */
 	T_EQ_INT(FS_FOpenFile("data.bin", &f, true), -1);
 	T_EQ_INT(f, 0);
 
@@ -606,6 +605,59 @@ TEST(fs_name_escape)
 		T_EQ_INT(FS_FOpenFile(valid[i], &f, false), 1);
 		FS_FCloseFile(f);
 	}
+}
+
+/*
+ * dir and exec in a server's line name nothing outside the search paths
+ * (FIX456): the file t_outside.cfg stands one level above baseq2. A name
+ * that begins with a '/' and one with a ':' stay below it, and what dir
+ * lists there it lists as before.
+ */
+TEST(fs_dir_and_exec_stay_in_the_search_paths)
+{
+	static const char *const outside[] = {
+		"../*", "../t_out*", "sub/../../*", "./../*", ".//../*", "/../*",
+		"..\\*", "sub\\..\\..\\*", "../data/t_*", "..//*", "/data/t_*", ":t_*",
+	};
+	static const char *const inside[] = {
+		"", "*", "*.cfg", "t_in*", "/t_in*", "./t_in*", "sub/*", "sub//t_in*", "..sub/*", "t_in..x*",
+	};
+	size_t i;
+
+	FS_BuildGameSpecificSearchPath("");
+	t_write_file("data/t_outside.cfg", "echo t_ran\n", 11);
+	t_write_file("data/baseq2/t_inside.cfg", "", 0);
+	t_write_file("data/baseq2/t_in..x", "", 0);
+	t_write_file("data/baseq2/sub/t_inside", "", 0);
+	t_write_file("data/baseq2/..sub/t_inside", "", 0);
+
+	for (i = 0; i < sizeof(outside) / sizeof(outside[0]); i++)
+	{
+		t_console_reset();
+		Cbuf_AddServerText(va("dir \"%s\"\n", outside[i]));
+		Cbuf_Execute();
+
+		if (strstr(t_console(), "t_outside"))
+		{
+			t_fail(__FILE__, __LINE__, "dir %s: \"%s\"", outside[i], t_console());
+		}
+	}
+
+	for (i = 0; i < sizeof(inside) / sizeof(inside[0]); i++)
+	{
+		t_console_reset();
+		Cbuf_AddServerText(va("dir %s\n", inside[i]));
+		Cbuf_Execute();
+		T_CONSOLE_HAS("\nt_in");
+	}
+
+	t_console_reset();
+	Cbuf_AddServerText("exec ../t_outside.cfg\nexec sub/../../t_outside.cfg\nexec /../t_outside.cfg\n"
+		"exec \"..\\t_outside.cfg\"\n");
+	Cbuf_Execute();
+	T_CHECK(!strstr(t_console(), "t_ran"));
+	T_CHECK(!strstr(t_console(), "execing"));
+	remove(va("%s/data/t_outside.cfg", t_tmpdir()));
 }
 
 /*

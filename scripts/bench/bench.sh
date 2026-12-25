@@ -15,6 +15,7 @@
 #   bench.sh inputs [--list] <commit> [<case>]
 #   bench.sh case <case>
 #   bench.sh baseline get <case> <commit>
+#   bench.sh baseline runs <case> <commit>    (its run files, a path a line)
 #   bench.sh baseline put [--replace] <case> <commit>
 #   bench.sh drift <case> <commit>
 #   bench.sh compare <case> --before <commit> --after <commit>
@@ -23,8 +24,8 @@
 # <case> is a name (scripts/bench/cases/<name>.case) or a path with a "/".
 # Commits are read in the repository of the current directory.
 #
-# Exit status: 0 done; 1 compare's verdict failed, or baseline get, drift
-# or compare found no baseline, or baseline put found one already; 2 a
+# Exit status: 0 done; 1 compare's verdict failed, or baseline get or runs,
+# drift or compare found no baseline, or baseline put found one already; 2 a
 # usage, case, commit or setting error; 3 the adapter refused or failed;
 # 75 the lock wait ran out; 125 the supervisor of a command run under the
 # lock could not empty its group (the lock is kept while it has a member);
@@ -36,7 +37,8 @@
 # run under the lock otherwise exits with its own status. lock run's
 # WORDS (a blank apart) name the resources it holds: timing, display,
 # simulator, cpu, exclusive; none asks for cpu, and --quiet adds timing.
-# lock held is lock run's own command (core/lock.sh).
+# lock held is lock run's own command, and lock command the lock shell's
+# (core/lock.sh).
 #
 # Environment: BENCH_STATE (lock state directory), BENCH_STORE (result
 # store), BENCH_LOCK_WAIT (seconds, default 3600), BENCH_LOCK_CPU (the
@@ -265,6 +267,13 @@ cmd_baseline_get() {
 	summary "$LIVE"
 }
 
+cmd_baseline_runs() {
+	[ "$#" -eq 2 ] || usage
+	setup "$1" "$2"
+	[ -n "$LIVE" ] || exit 1
+	bench_store_runs "$LIVE"
+}
+
 cmd_baseline_put() {
 	_bp_replace=
 	if [ "${1:-}" = --replace ]; then
@@ -455,6 +464,7 @@ lock)
 	case $_sub in
 	run) bench_lock_run "$@" ;;
 	held) bench_lock_held "$@" ;;
+	command) bench_lock_command "$@" ;;
 	status) [ "$#" -eq 0 ] || usage; bench_lock_status ;;
 	*) usage ;;
 	esac
@@ -468,6 +478,7 @@ baseline)
 	shift
 	case $_sub in
 	get) cmd_baseline_get "$@" ;;
+	runs) cmd_baseline_runs "$@" ;;
 	put) cmd_baseline_put "$@" ;;
 	*) usage ;;
 	esac

@@ -2,7 +2,16 @@
  * tests/supervise/supervise_test.c -- the cases of scripts/lib/supervise.c
  * (TASK218), run by tests/check-supervise.sh.
  *
- *   supervise_test [--no-clock] <supervise> <fake> <shell> [case...]
+ *   supervise_test [--pids FILE] [--bound S] [--no-clock] [--grant DIR]
+ *                  <supervise> <fake> <shell> [case...]
+ *   supervise_test [--bound S] --left FILE
+ *
+ * With --grant the program is the heavy-job lock's grant
+ * (scripts/lib/grant.c), and the cases are those marked "both" in the
+ * table: how a command's process group is stopped is one rule of the two
+ * programs (scripts/lib/supervise_group.h, TASK372). Each case then has a
+ * state directory of its own under DIR, and asks for the timing unit, whose
+ * lock tells whether a second exclusive job could start.
  *
  * Each case starts <shell> -c '... exec "$@"' with the supervisor and
  * tests/supervise/fake.c under it, so the caller is a real bash 3.2 or sh.
@@ -15,20 +24,33 @@
  * (SUPERVISE_TEST_CLOCK_FD, 4), written only when the supervisor cannot
  * go on without it, and the byte P is a barrier: its "probe" event comes
  * once the supervisor has handled everything the kernel posted before it.
- * Nothing waits on time and nothing reads ps. A case that fails closes the
- * channels, and every fake exits when its channel closes, so a failure
- * ends too. With --no-clock (the release build) the cases that need the
- * clock are skipped. Prints "ok <case> (<shell>)" or "FAIL <case>
- * (<shell>): <reason>"; exits 1 when any case failed.
+ * Nothing waits on time and nothing reads ps. With --no-clock (the release
+ * build) the cases that need the clock are skipped. Prints "ok <case>
+ * (<shell>)" or "FAIL <case> (<shell>): <reason>"; exits 1 when any case
+ * failed.
+ *
+ * What a case started ends with it. A fake exits when its channel closes.
+ * After a case that failed, and after one that is not done within --bound
+ * seconds (60), which ends the runner, the program, the command's group and
+ * every fake are KILLed and waited for (end_run), so a program that never
+ * ends is not left either. Each process that a case started is known by its
+ * pid and its start time, so no later process of the same pid is taken for
+ * it. With --pids they are added to FILE, and --left says which processes of
+ * FILE still run --bound seconds on, ends those and exits 1:
+ * tests/check-supervise.sh asks it last.
  */
 
 #include <sys/types.h>
 #include <sys/event.h>
+#include <sys/file.h>
 #include <sys/socket.h>
+#include <sys/sysctl.h>
+#include <sys/time.h>
 #include <sys/uio.h>
 #include <sys/wait.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <libproc.h>
 #include <poll.h>
 #include <signal.h>
 #include <stdarg.h>
@@ -38,6 +60,14 @@
 #include <unistd.h>
 
 #define MAXCH 32
+#define MAXPR 128
+
+/* a process that a case started: its start time tells it from a later one of the same pid */
+struct proc
+{
+	pid_t pid;
+	struct timeval start;
+};
 
 struct chan
 {
@@ -62,6 +92,8 @@ struct run
 	struct chan ch[MAXCH];
 	int nch;
 	pid_t pgid;
+	struct proc pr[MAXPR];
+	int npr;
 	int status;
 	char errtxt[4096];
 	size_t errlen;
@@ -71,7 +103,13 @@ struct run
 
 static const char *sv_bin, *fake_bin, *shell;
 static int use_clock = 1;
+static int bound = 60;
 static const char *cur;
+/* --grant: the program is the grant, and its state directories are made under this one */
+static const char *grant_dir;
+static char state[1024];
+/* --pids: every process that a case started, one struct proc after the other */
+static int pids_fd = -1;
 
 static int
 fail(struct run *r, const char *fmt, ...)
@@ -102,6 +140,204 @@ rd(int fd, void *b, size_t n)
 	{
 	}
 	return r;
+}
+
+/* look: the start of the process pid into *start, and its state (p_stat); 0 when there is none */
+static int
+look(pid_t pid, struct timeval *start)
+{
+	int mib[4] = { CTL_KERN, KERN_PROC, KERN_PROC_PID, pid };
+	struct kinfo_proc kp;
+	size_t len = sizeof(kp);
+
+	if (pid <= 0 || sysctl(mib, 4, &kp, &len, NULL, 0) < 0 || len == 0)
+	{
+		return 0;
+	}
+	*start = kp.kp_proc.p_starttime;
+	return kp.kp_proc.p_stat;
+}
+
+/* there: the process p still has its pid: its state, SZOMB for one that has ended and is not reaped; else 0 */
+static int
+there(const struct proc *p)
+{
+	struct timeval t;
+	int st = look(p->pid, &t);
+
+	return st != 0 && t.tv_sec == p->start.tv_sec && t.tv_usec == p->start.tv_usec ? st : 0;
+}
+
+static int
+runs(const struct proc *p)
+{
+	int st = there(p);
+
+	return st != 0 && st != SZOMB;
+}
+
+/*
+ * note: pid is a process of the case; one that has gone already needs no
+ * note. The parent that a fake names is launchd (1) when its program has
+ * gone, which is no process of the case.
+ */
+static void
+note(struct run *r, pid_t pid)
+{
+	struct proc p = { pid, { 0, 0 } };
+	int i;
+
+	if (pid <= 1 || pid == getpid() || r->npr >= MAXPR || look(pid, &p.start) == 0)
+	{
+		return;
+	}
+	for (i = 0; i < r->npr; i++)
+	{
+		if (r->pr[i].pid == pid && there(&r->pr[i]))
+		{
+			return;
+		}
+	}
+	r->pr[r->npr++] = p;
+	if (pids_fd >= 0)
+	{
+		(void)!write(pids_fd, &p, sizeof(p));
+	}
+}
+
+/* note_group: the members of the command's group, the grant's watcher among them, which says no hello */
+static void
+note_group(struct run *r)
+{
+	pid_t m[64];
+	int i, n = proc_listpgrppids(r->pgid, m, (int)sizeof(m));
+
+	for (i = 0; i < n; i++)
+	{
+		note(r, m[i]);
+	}
+}
+
+/* all_gone: until none of the n processes of p runs, at most --bound seconds; how many still do */
+static int
+all_gone(const struct proc *p, int n)
+{
+	struct timespec left = { 0, 0 };
+	struct timeval now, end;
+	struct kevent ev;
+	int i, k, kq = kqueue();
+
+	gettimeofday(&end, NULL);
+	end.tv_sec += bound;
+	for (;;)
+	{
+		for (i = k = 0; i < n; i++)
+		{
+			if (runs(&p[i]))
+			{
+				EV_SET(&ev, p[i].pid, EVFILT_PROC, EV_ADD, NOTE_EXIT, 0, NULL);
+				/* ESRCH: it ended just now */
+				k += kq < 0 || kevent(kq, &ev, 1, NULL, 0, NULL) == 0 || errno != ESRCH;
+			}
+		}
+		gettimeofday(&now, NULL);
+		left.tv_sec = end.tv_sec - now.tv_sec;
+		left.tv_nsec = (end.tv_usec - now.tv_usec) * 1000L;
+		if (left.tv_nsec < 0)
+		{
+			left.tv_sec--;
+			left.tv_nsec += 1000000000L;
+		}
+		if (k == 0 || kq < 0 || left.tv_sec < 0 || (kevent(kq, NULL, 0, &ev, 1, &left) < 0 && errno != EINTR))
+		{
+			break;
+		}
+	}
+	if (kq >= 0)
+	{
+		close(kq);
+	}
+	return k;
+}
+
+/*
+ * end_run: ends what the case started and waits for it: KILL to the
+ * command's group while the leader still holds its id, so before the KILL
+ * of the program, which reaps the leader; and to each process of the case.
+ * How many still run. Only calls of the kernel, since on_alarm calls it.
+ */
+static int
+end_run(struct run *r)
+{
+	struct proc lead = { 0, { 0, 0 } };
+	pid_t kids[64];
+	int i, n;
+
+	/* a program that has said nothing yet is the shell (noted first), or its child */
+	n = r->npr > 0 && there(&r->pr[0]) ? proc_listchildpids(r->pr[0].pid, kids, (int)sizeof(kids)) : 0;
+	for (i = 0; i < n; i++)
+	{
+		note(r, kids[i]);
+	}
+	for (i = 0; i < r->npr; i++)
+	{
+		if (r->pr[i].pid == r->pgid)
+		{
+			lead = r->pr[i];
+		}
+	}
+	if (r->pgid > 1 && r->pgid != getpgrp() && there(&lead))
+	{
+		note_group(r);
+		(void)kill(-r->pgid, SIGKILL);
+	}
+	for (i = 0; i < r->npr; i++)
+	{
+		if (runs(&r->pr[i]))
+		{
+			(void)kill(r->pr[i].pid, SIGKILL);
+		}
+	}
+	return all_gone(r->pr, r->npr);
+}
+
+/* left_over: --left: the processes of the file that still run after the bound are said and ended; 1 when there was one, 2 when it cannot tell */
+static int
+left_over(const char *file)
+{
+	static struct proc p[8192];
+	ssize_t n, got = 0;
+	int i, st, fd = open(file, O_RDONLY | O_CLOEXEC);
+
+	while (fd >= 0 && (n = read(fd, (char *)p + got, sizeof(p) - (size_t)got)) > 0)
+	{
+		got += n;
+	}
+	if (fd < 0 || got == 0 || got == (ssize_t)sizeof(p) || got % (ssize_t)sizeof(p[0]) != 0)
+	{
+		printf("left: %s does not say which processes were started\n", file);
+		return 2;
+	}
+	close(fd);
+	n = got / (ssize_t)sizeof(p[0]);
+	st = all_gone(p, (int)n) != 0;
+	for (i = 0; i < n; i++)
+	{
+		if (runs(&p[i]))
+		{
+			printf("left: the process %d still runs\n", (int)p[i].pid);
+			(void)kill(p[i].pid, SIGKILL);
+		}
+	}
+	if (st == 0)
+	{
+		printf("left: none of %d processes\n", (int)n);
+	}
+	else if (all_gone(p, (int)n) != 0)
+	{
+		printf("left: a KILL did not end it\n");
+	}
+	return st;
 }
 
 /* start: the caller shell with the supervisor and the fake (or cmd) under it */
@@ -135,9 +371,11 @@ start(struct run *r, const char *form, const char **opts, const char *cmd, const
 		/*
 		 * the caller gone before the supervisor starts: the shell exits at
 		 * once and is reaped, its subshell waits for a line on the clock
-		 * pipe (4), then execs the supervisor, re-parented (orphan)
+		 * pipe (4), then execs the supervisor, re-parented (orphan).
+		 * Nothing else tells the runner the subshell's pid, so the shell
+		 * says it
 		 */
-		script = "(read x <&4; exec \"$@\") & exit 0";
+		script = "(read x <&4; exec \"$@\") & echo \"orphan pid=$!\" >&3; exit 0";
 	}
 	else if (strcmp(form, "sandbox") == 0)
 	{
@@ -153,6 +391,14 @@ start(struct run *r, const char *form, const char **opts, const char *cmd, const
 	argv[n++] = sv_bin;
 	argv[n++] = "--events";
 	argv[n++] = "3";
+	if (grant_dir != NULL)
+	{
+		snprintf(state, sizeof(state), "%s/%s", grant_dir, cur);
+		argv[n++] = "--dir";
+		argv[n++] = state;
+		argv[n++] = "--needs";
+		argv[n++] = "timing";
+	}
 	for (i = 0; opts != NULL && opts[i] != NULL; i++)
 	{
 		argv[n++] = opts[i];
@@ -224,6 +470,7 @@ start(struct run *r, const char *form, const char **opts, const char *cmd, const
 		signal(SIGINT, SIG_DFL);
 		signal(SIGTERM, SIG_DFL);
 		signal(SIGHUP, SIG_DFL);
+		signal(SIGQUIT, SIG_DFL);
 		if (chldign)
 		{
 			signal(SIGCHLD, SIG_IGN);
@@ -241,6 +488,7 @@ start(struct run *r, const char *form, const char **opts, const char *cmd, const
 		execv(direct ? sv_bin : shell, (char *const *)argv);
 		_exit(121);
 	}
+	note(r, r->shell);
 	close(evp[1]);
 	close(clkp[0]);
 	close(errp[1]);
@@ -298,17 +546,24 @@ ev_line(struct run *r)
 	return 1;
 }
 
-/* ev_wait: the next event line that starts with the word w (logging every line), or NULL at end of file */
-static const char *
-ev_wait(struct run *r, const char *w)
+/* is_ev: the event line l starts with the word w */
+static int
+is_ev(const char *l, const char *w)
 {
-	size_t wl = strlen(w);
+	size_t n = strlen(w);
 
+	return strncmp(l, w, n) == 0 && (l[n] == ' ' || l[n] == '\0');
+}
+
+/* ev_first: the next event line that starts with the word a or b (logging every line), or NULL at end of file */
+static const char *
+ev_first(struct run *r, const char *a, const char *b)
+{
 	for (;;)
 	{
 		while (ev_line(r))
 		{
-			if (strncmp(r->last, w, wl) == 0 && (r->last[wl] == ' ' || r->last[wl] == '\0'))
+			if (is_ev(r->last, a) || is_ev(r->last, b))
 			{
 				return r->last;
 			}
@@ -318,6 +573,13 @@ ev_wait(struct run *r, const char *w)
 			return NULL;
 		}
 	}
+}
+
+/* ev_wait: the next event line that starts with the word w, or NULL at end of file */
+static const char *
+ev_wait(struct run *r, const char *w)
+{
+	return ev_first(r, w, w);
 }
 
 /* at: the offset in the log of the first line that is (or starts with) s, or -1 */
@@ -419,6 +681,7 @@ take(struct run *r, struct chan *c)
 	c->pid = p != NULL ? (pid_t)atoi(p + 5) : 0;
 	p = strstr(c->hello, " ppid=");
 	c->ppid = p != NULL ? (pid_t)atoi(p + 6) : 0;
+	note(r, c->pid);
 	send_line(c, "+");
 	return 0;
 }
@@ -733,19 +996,19 @@ finish(struct run *r)
 	}
 }
 
-/* stderr_only_own: every line of the output is the supervisor's */
+/* stderr_only_own: every line of the output is the program's */
 static int
 stderr_only_own(struct run *r)
 {
-	const char *p = r->errtxt;
+	const char *p = r->errtxt, *own = grant_dir != NULL ? "grant: " : "supervise: ";
 
 	while (*p != '\0')
 	{
 		const char *nl = strchr(p, '\n');
 
-		if (strncmp(p, "supervise: ", 11) != 0)
+		if (strncmp(p, own, strlen(own)) != 0)
 		{
-			return fail(r, "the output holds a line that is not the supervisor's: %.*s",
+			return fail(r, "the output holds a line that is not the program's: %.*s",
 				(int)(nl != NULL ? nl - p : (long)strlen(p)), p);
 		}
 		if (nl == NULL)
@@ -779,7 +1042,8 @@ leader(struct run *r)
 		fail(r, "no hello from the command");
 		return NULL;
 	}
-	if ((s = ev_wait(r, "spawned")) == NULL)
+	/* the grant names no group: the command says its own */
+	if ((s = grant_dir != NULL ? c->hello : ev_wait(r, "spawned")) == NULL)
 	{
 		fail(r, "no spawned event");
 		return NULL;
@@ -791,6 +1055,8 @@ leader(struct run *r)
 		fail(r, "the command %d does not lead the group %d", (int)c->pid, (int)r->pgid);
 		return NULL;
 	}
+	note(r, c->ppid);
+	note_group(r);
 	return c;
 }
 
@@ -969,23 +1235,105 @@ c_term_ignored(struct run *r)
 	return want_status(r, 124);
 }
 
-static int
-c_signal(struct run *r, int sig, const char *name)
+/* over_event: what the program says once it holds nothing of the command any more */
+static const char *
+over_event(void)
 {
-	struct chan *l;
-	char want[64];
+	return grant_dir != NULL ? "freed" : "reaped";
+}
 
-	if (start(r, "exec", NULL, NULL, NULL) || (l = leader(r)) == NULL)
+/*
+ * group_ended: the program has said that the command is over, and nothing
+ * of its group runs. A live member answers 0; a zombie launchd has not
+ * reaped yet answers EPERM, an empty group ESRCH.
+ */
+static int
+group_ended(struct run *r)
+{
+	if (!seen(r, over_event()))
+	{
+		return fail(r, "no %s event: %s", over_event(), r->log);
+	}
+	if (kill(-r->pgid, 0) == 0 || (errno != ESRCH && errno != EPERM))
+	{
+		return fail(r, "something of the group %d is left", (int)r->pgid);
+	}
+	return 0;
+}
+
+/*
+ * c_signal's grant: the leader gets TERM, and the member TERM once the
+ * leader has ended. Then nothing of the group runs, and the leader is a
+ * zombie, since the grant reaps it only once the group is gone. The bytes G
+ * and A end the grant's two waits, so a grant that a zombie holds says what
+ * it takes to be left rather than wait for it. The status is the command's
+ * own, which its TERM ended.
+ */
+static int
+grant_signal(struct run *r, struct chan *l, struct chan *m, int sig, const char *name)
+{
+	int kl = -1, km = -1;
+	const char *a;
+
+	if (use_clock && ((kl = watch_exit(r, l->pid)) < 0 || (km = watch_exit(r, m->pid)) < 0))
 	{
 		return 1;
 	}
 	kill(l->ppid, sig);
-	snprintf(want, sizeof(want), "term-sent name=%s", name);
+	if ((a = line(l)) == NULL || strcmp(a, "sig=TERM") != 0)
+	{
+		return fail(r, "%s to the grant was not sent on (the leader said %s)", name, a != NULL ? a : "nothing");
+	}
+	if (expect_gone(r, l, "the leader") || expect_line(r, m, "sig=TERM", "the member") ||
+		expect_gone(r, m, "the member"))
+	{
+		return 1;
+	}
 	if (use_clock)
 	{
-		char sw[64];
+		if (wait_exit(r, kl, "the leader") || wait_exit(r, km, "the member"))
+		{
+			return 1;
+		}
+		tick(r, 'G');
+		tick(r, 'A');
+	}
+	if ((a = ev_first(r, "freed", "group-left")) == NULL || strcmp(a, "freed") != 0)
+	{
+		return fail(r, "a group whose processes had all ended was taken to run (events: %s)", r->log);
+	}
+	if (group_ended(r))
+	{
+		return 1;
+	}
+	finish(r);
+	return want_status(r, 128 + SIGTERM);
+}
 
-		snprintf(sw, sizeof(sw), "signal name=%s", name);
+/*
+ * One of the forwarded signals to the program, with a member beside the
+ * leader. The supervisor sends the same signal to the group; for the grant
+ * see grant_signal.
+ */
+static int
+c_signal(struct run *r, int sig, const char *name)
+{
+	struct chan *l, *m;
+	char want[64], sw[64];
+
+	if (start(r, "exec", NULL, NULL, NULL) || (l = leader(r)) == NULL || (m = fork_fake(r, l, "member")) == NULL)
+	{
+		return 1;
+	}
+	if (grant_dir != NULL)
+	{
+		return grant_signal(r, l, m, sig, name);
+	}
+	kill(l->ppid, sig);
+	snprintf(want, sizeof(want), "term-sent name=%s", name);
+	snprintf(sw, sizeof(sw), "signal name=%s", name);
+	if (use_clock)
+	{
 		/* the supervisor may have ended before the probe: its events say what it did */
 		probe_or_end(r);
 		if (at(r, sw) < 0 || at(r, want) < 0)
@@ -998,13 +1346,10 @@ c_signal(struct run *r, int sig, const char *name)
 		return fail(r, "%s to the supervisor was not forwarded (events: %s)", name, r->log);
 	}
 	snprintf(want, sizeof(want), "sig=%s", name);
-	if (expect_line(r, l, want, "the leader") || expect_gone(r, l, "the leader"))
+	if (expect_line(r, l, want, "the leader") || expect_gone(r, l, "the leader") ||
+		expect_line(r, m, want, "the member") || expect_gone(r, m, "the member") || group_ended(r))
 	{
 		return 1;
-	}
-	if (!seen(r, "group-empty") || !seen(r, "reaped"))
-	{
-		return fail(r, "no group-empty and reaped events: %s", r->log);
 	}
 	finish(r);
 	return want_status(r, 128 + sig);
@@ -1026,6 +1371,510 @@ static int
 c_signal_hup(struct run *r)
 {
 	return c_signal(r, SIGHUP, "HUP");
+}
+
+static int
+c_signal_quit(struct run *r)
+{
+	return c_signal(r, SIGQUIT, "QUIT");
+}
+
+/* clock_bytes: bytes for the test clock, on it before anything else is done; the supervisor has taken them on return */
+static int
+clock_bytes(struct run *r, const char *b)
+{
+	for (; *b != '\0'; b++)
+	{
+		tick(r, *b);
+	}
+	if (grant_dir == NULL && !probe(r))
+	{
+		return fail(r, "the test clock's bytes were not taken (events: %s)", r->log);
+	}
+	return 0;
+}
+
+/* unit_held: the timing unit of the case's grant is locked, so no second exclusive job could start */
+static int
+unit_held(void)
+{
+	char p[1100];
+	int fd, held;
+
+	snprintf(p, sizeof(p), "%s/u.timing.0", state);
+	if ((fd = open(p, O_RDONLY | O_CLOEXEC)) < 0)
+	{
+		return -1;
+	}
+	held = flock(fd, LOCK_SH | LOCK_NB) != 0 && errno == EWOULDBLOCK;
+	close(fd);
+	return held;
+}
+
+/* a leader and a member that ignores TERM */
+static int
+stubborn(struct run *r, struct chan **l, struct chan **m)
+{
+	const char *a;
+
+	if (start(r, "exec", NULL, NULL, NULL) || (*l = leader(r)) == NULL || (*m = fork_fake(r, *l, "member")) == NULL)
+	{
+		return 1;
+	}
+	if ((a = ask(*m, "ignore-term")) == NULL || strcmp(a, "ok") != 0)
+	{
+		return fail(r, "ignore-term was not answered ok by the member");
+	}
+	return 0;
+}
+
+/*
+ * TASK372: a refusal (EPERM) of the stop's TERM while a member still runs.
+ * It is said, and it is no proof that the group is gone: the program goes on
+ * to the KILL, and holds what it holds until the member has gone.
+ */
+static int
+c_eperm_member(struct run *r)
+{
+	struct chan *l, *m;
+	const char *a;
+
+	if (stubborn(r, &l, &m) || clock_bytes(r, "E"))
+	{
+		return 1;
+	}
+	send_line(l, "exit 5\n");
+	if (expect_line(r, m, "sig=TERM ignored", "the member"))
+	{
+		return 1;
+	}
+	tick(r, 'G');
+	if (!seen(r, over_event()))
+	{
+		return fail(r, "no %s event: %s", over_event(), r->log);
+	}
+	if ((a = ask(m, "ping")) != NULL)
+	{
+		return fail(r, "a refused signal was taken for the end of the group: a member still ran (it said %s)", a);
+	}
+	if (group_ended(r))
+	{
+		return 1;
+	}
+	finish(r);
+	if (strstr(r->errtxt, ": Operation not permitted (members:") == NULL)
+	{
+		return fail(r, "a refused signal to a group that runs was not said: %s", r->errtxt);
+	}
+	return want_status(r, 5);
+}
+
+/*
+ * said_left: once the grace and the wait after the KILL are over (the
+ * clock's G and A), the program says that a process outlived the KILL.
+ * The supervisor has then ended (126), and its caller keeps what it holds;
+ * the grant goes on holding the timing unit itself. With looks, it is asked
+ * for another look at the group, and left inside it.
+ */
+static int
+said_left(struct run *r, struct chan *c, int looks)
+{
+	const char *a;
+
+	tick(r, 'G');
+	tick(r, 'A');
+	if ((a = ev_first(r, "group-left", over_event())) == NULL)
+	{
+		return fail(r, "the program ended beside what outlived the KILL (events: %s)", r->log);
+	}
+	if (!is_ev(a, "group-left"))
+	{
+		return fail(r, "what outlived the KILL was not said (events: %s)", r->log);
+	}
+	if (looks)
+	{
+		/* it looks at the group again, so it has freed nothing: held inside that look, for the checks below */
+		tick(r, 'H');
+		if (ev_wait(r, "held") == NULL)
+		{
+			return fail(r, "the units were freed while a process that outlived the KILL ran (events: %s)", r->log);
+		}
+	}
+	if (grant_dir != NULL && unit_held() != 1)
+	{
+		return fail(r, "the timing unit was free while a process that outlived the KILL ran");
+	}
+	if ((a = ask(c, "ping")) == NULL || strcmp(a, "alive") != 0)
+	{
+		return fail(r, "the process was not there after the KILL that it outlives (it said %s)", a != NULL ? a : "nothing");
+	}
+	return 0;
+}
+
+/* left_ends: the end of a case whose process outlived the KILL: want is the grant's status */
+static int
+left_ends(struct run *r, int want)
+{
+	if (grant_dir != NULL && (group_ended(r) || unit_held() != 0))
+	{
+		return fail(r, "the units were not free once the group was gone");
+	}
+	finish(r);
+	if (strstr(r->errtxt, " ms after the KILL: ") == NULL || strstr(r->errtxt, "it may still run") == NULL)
+	{
+		return fail(r, "no line says that a process outlived the KILL: %s", r->errtxt);
+	}
+	return want_status(r, grant_dir != NULL ? want : 126);
+}
+
+/*
+ * TASK372: a member that outlives the KILL (the clock's K withholds it). The
+ * grant KILLs it again while it holds the unit: K lets KILLs through, A ends
+ * the wait after the last one, so the next look (H) finds one more sent; the
+ * member is gone, and the unit is free.
+ */
+static int
+c_kill_member(struct run *r)
+{
+	struct chan *l, *m;
+	const char *a;
+
+	if (stubborn(r, &l, &m) || clock_bytes(r, "K"))
+	{
+		return 1;
+	}
+	send_line(l, "exit 5\n");
+	if (expect_line(r, m, "sig=TERM ignored", "the member") || said_left(r, m, grant_dir != NULL))
+	{
+		return 1;
+	}
+	if (grant_dir != NULL)
+	{
+		clock_bytes(r, "KAHL");
+		if (ev_wait(r, "held") == NULL || (a = ask(m, "ping")) != NULL)
+		{
+			return fail(r, "a member that outlived the KILL was not KILLed again (events: %s)", r->log);
+		}
+		tick(r, 'L');
+	}
+	return left_ends(r, 5);
+}
+
+/*
+ * The same with the command itself, after a stop: the grant's status is the
+ * command's own once it ends, by itself here. The member then outlives the
+ * KILL of the group too: of the grant's next three looks the last comes
+ * after that was found, and it is not said a second time. But with unread
+ * the process table cannot be read by then (the clock's U), which the first
+ * line, said before any look at the group, does not know: a second one does.
+ */
+static int
+kill_leader(struct run *r, int unread)
+{
+	struct chan *l, *m;
+	const char *a;
+	int i;
+
+	if (stubborn(r, &l, &m))
+	{
+		return 1;
+	}
+	if ((a = ask(l, "ignore-term")) == NULL || strcmp(a, "ok") != 0)
+	{
+		return fail(r, "ignore-term was not answered ok by the leader");
+	}
+	if (clock_bytes(r, unread ? "KU" : "K"))
+	{
+		return 1;
+	}
+	kill(l->ppid, SIGTERM);
+	if (expect_line(r, l, "sig=TERM ignored", "the leader") || said_left(r, l, 0))
+	{
+		return 1;
+	}
+	if (grant_dir != NULL)
+	{
+		send_line(l, "exit 7\n");
+		if (expect_line(r, m, "sig=TERM ignored", "the member"))
+		{
+			return 1;
+		}
+		clock_bytes(r, "GAHHH");
+		for (i = 0; i < 3; i++)
+		{
+			if (i > 0)
+			{
+				tick(r, 'L');
+			}
+			if (ev_wait(r, "held") == NULL)
+			{
+				return fail(r, "the units were freed while a member that outlived the KILL ran (events: %s)", r->log);
+			}
+		}
+		for (i = 0, a = r->log; (a = strstr(a, "group-left")) != NULL; a++)
+		{
+			i++;
+		}
+		if (i != 1 + unread)
+		{
+			return fail(r, "%s (events: %s)", unread ? "that the process table cannot be read was not said" :
+				"what outlived the KILL was said twice for one hold", r->log);
+		}
+		clock_bytes(r, unread ? "KUAL" : "KAL");
+	}
+	return left_ends(r, 7);
+}
+
+static int
+c_kill_leader(struct run *r)
+{
+	return kill_leader(r, 0);
+}
+
+static int
+c_leader_unread(struct run *r)
+{
+	if (kill_leader(r, 1))
+	{
+		return 1;
+	}
+	if (grant_dir != NULL && strstr(r->errtxt, " until a KILL of this grant (pid ") == NULL)
+	{
+		return fail(r, "no line says that only a KILL of the grant ends the hold: %s", r->errtxt);
+	}
+	return 0;
+}
+
+/*
+ * alone: until every process of the group but pid has ended (is gone or a
+ * zombie), at most ALONE_LOOKS looks at the group; 0 when one still runs
+ * then. A listing that fails, or is empty, shows nothing.
+ */
+#define ALONE_LOOKS 200000
+static int
+alone(struct run *r, pid_t pid)
+{
+	pid_t g[64];
+	struct timeval t;
+	int i, j, k, n, st;
+
+	for (i = 0; i < ALONE_LOOKS; i++)
+	{
+		n = proc_listpgrppids(r->pgid, g, (int)sizeof(g));
+		for (j = k = 0; j < n; j++)
+		{
+			st = look(g[j], &t);
+			k += g[j] != pid && st != 0 && st != SZOMB;
+		}
+		if (n > 0 && k == 0)
+		{
+			return 1;
+		}
+	}
+	return 0;
+}
+
+/*
+ * TASK372: a member that stops between the stop's signal and its CONT (the
+ * clock's S), once every other process of the group has ended: an exit that
+ * orphans the group makes the kernel continue a stopped member (POSIX, _exit)
+ * in place of the CONT. That is the leader's exit, or in launchd's session the
+ * grant's watcher's, whose parent is launchd. At the first look after the CONT
+ * (H) the member goes on.
+ */
+static int
+c_stopped_member(struct run *r)
+{
+	struct chan *l, *m;
+	struct timeval t;
+	int i;
+
+	if (stubborn(r, &l, &m) || clock_bytes(r, "S"))
+	{
+		return 1;
+	}
+	send_line(l, "exit 5\n");
+	if (ev_wait(r, "held-stop") == NULL)
+	{
+		return fail(r, "no held-stop event: %s", r->log);
+	}
+	if (expect_line(r, m, "sig=TERM ignored", "the member"))
+	{
+		return 1;
+	}
+	if (!alone(r, m->pid))
+	{
+		return fail(r, "another process of the group had not ended before the member was stopped");
+	}
+	kill(m->pid, SIGSTOP);
+	for (i = 0; i < 10000000 && look(m->pid, &t) != SSTOP; i++)
+	{
+	}
+	if (look(m->pid, &t) != SSTOP)
+	{
+		return fail(r, "the member did not stop");
+	}
+	tick(r, 'L');
+	tick(r, 'H');
+	if (ev_wait(r, "held") == NULL)
+	{
+		return fail(r, "no held event: %s", r->log);
+	}
+	if (look(m->pid, &t) == SSTOP)
+	{
+		return fail(r, "a stopped member was not continued by the stop");
+	}
+	tick(r, 'L');
+	tick(r, 'G');
+	if (group_ended(r))
+	{
+		return 1;
+	}
+	finish(r);
+	return want_status(r, 5);
+}
+
+/*
+ * TASK372: a group that is not known to be gone. The clock's byte b makes
+ * the listing of the group fail (N) or the read of each member (U), and K
+ * withholds the KILL, so a member runs on. It is taken to run: the
+ * supervisor ends with 126, and the grant holds the unit until the group
+ * can be read again.
+ */
+static int
+unknown(struct run *r, char b, const char *what)
+{
+	struct chan *l, *m;
+	const char *a;
+	char bytes[4] = { 'K', b, '\0', '\0' };
+
+	/* the supervisor reads a member only after a refusal (E); its count goes by the exits it has seen */
+	bytes[2] = b == 'U' ? 'E' : '\0';
+	if (stubborn(r, &l, &m) || clock_bytes(r, bytes))
+	{
+		return 1;
+	}
+	send_line(l, "exit 5\n");
+	/* a supervisor that takes the group to be gone sends no stop */
+	a = grant_dir != NULL ? "term-sent" : ev_first(r, "term-sent", over_event());
+	if (a != NULL && is_ev(a, "term-sent"))
+	{
+		if (expect_line(r, m, "sig=TERM ignored", "the member"))
+		{
+			return 1;
+		}
+		tick(r, 'G');
+		tick(r, 'A');
+		a = ev_first(r, "group-left", over_event());
+	}
+	if (a == NULL || !is_ev(a, "group-left"))
+	{
+		return fail(r, "%s was taken to have ended (events: %s)", what, r->log);
+	}
+	if (grant_dir != NULL && unit_held() != 1)
+	{
+		return fail(r, "the timing unit was free while a member ran: %s", what);
+	}
+	if ((a = ask(m, "ping")) == NULL || strcmp(a, "alive") != 0)
+	{
+		return fail(r, "the member was not there after the KILL that was withheld");
+	}
+	bytes[2] = '\0';
+	if (grant_dir != NULL)
+	{
+		/* the same bytes again: the KILL goes through, and the group can be read */
+		clock_bytes(r, bytes);
+		tick(r, 'A');
+	}
+	return left_ends(r, 5);
+}
+
+/* the line says that the process table cannot be read, and the grant's how the hold ends */
+static int
+c_unlisted(struct run *r)
+{
+	if (unknown(r, 'N', "a group that cannot be listed"))
+	{
+		return 1;
+	}
+	if (strstr(r->errtxt, "the process table cannot be read, so it may still run") == NULL ||
+		(grant_dir != NULL && strstr(r->errtxt, " until a KILL of this grant (pid ") == NULL))
+	{
+		return fail(r, "the line does not say that the process table cannot be read: %s", r->errtxt);
+	}
+	return 0;
+}
+
+static int
+c_unread(struct run *r)
+{
+	if (unknown(r, 'U', "a process that cannot be read"))
+	{
+		return 1;
+	}
+	if (strstr(r->errtxt, "cannot signal the group ") == NULL || strstr(r->errtxt, " unread") == NULL)
+	{
+		return fail(r, "a process that cannot be read was taken to have ended: the refusal was not said: %s", r->errtxt);
+	}
+	return 0;
+}
+
+/*
+ * TASK372: a member forks between the listing of the group and its read,
+ * and exits: nothing of the listing runs, and its child does. (The
+ * supervisor's own count has this case as term-trap, with the leader
+ * stopped by the deadline.)
+ */
+static int
+c_fork_late(struct run *r)
+{
+	struct chan *l, *m, *c;
+	const char *a;
+	int km;
+
+	if (stubborn(r, &l, &m) || (km = watch_exit(r, m->pid)) < 0)
+	{
+		return 1;
+	}
+	send_line(l, "exit 5\n");
+	if (grant_dir == NULL && ev_wait(r, "term-sent") == NULL)
+	{
+		return fail(r, "no term-sent event: %s", r->log);
+	}
+	if (expect_line(r, m, "sig=TERM ignored", "the member"))
+	{
+		return 1;
+	}
+	tick(r, 'H');
+	if (ev_wait(r, "held") == NULL)
+	{
+		return fail(r, "no held event: %s", r->log);
+	}
+	if ((c = fork_fake(r, m, "late")) == NULL)
+	{
+		return 1;
+	}
+	send_line(m, "exit 0\n");
+	if (wait_exit(r, km, "the member"))
+	{
+		return 1;
+	}
+	tick(r, 'L');
+	tick(r, 'G');
+	if (!seen(r, over_event()))
+	{
+		return fail(r, "no %s event: %s", over_event(), r->log);
+	}
+	if ((a = ask(c, "ping")) != NULL)
+	{
+		return fail(r, "a process forked after the listing still ran (it said %s)", a);
+	}
+	if (group_ended(r))
+	{
+		return 1;
+	}
+	finish(r);
+	return want_status(r, 5);
 }
 
 /*
@@ -1248,11 +2097,12 @@ c_pending_term(struct run *r)
 	return want_status(r, 128 + SIGTERM);
 }
 
-/* the merge gate's launch: SIGINT ignored at entry, the supervisor a background job of the caller */
+/* the merge gate's launch: SIGINT and SIGQUIT ignored at entry, the supervisor a background job of the caller */
 static int
-c_int_ignored(struct run *r)
+entry_ignored(struct run *r, int sig, const char *name)
 {
 	const char *opts[] = { "--timeout", "100", NULL };
+	char want[64];
 	struct chan *l;
 
 	if (start(r, "intign", use_clock ? opts : NULL, NULL, NULL) || (l = leader(r)) == NULL)
@@ -1263,10 +2113,11 @@ c_int_ignored(struct run *r)
 	{
 		return fail(r, "the command did not get INT at its default: %s", l->hello);
 	}
-	kill(l->ppid, SIGINT);
-	if (ev_wait(r, "ignored") == NULL || at(r, "ignored name=INT") < 0)
+	kill(l->ppid, sig);
+	snprintf(want, sizeof(want), "ignored name=%s", name);
+	if (ev_wait(r, "ignored") == NULL || at(r, want) < 0)
 	{
-		return fail(r, "an INT ignored at entry was not seen as ignored: %s", r->log);
+		return fail(r, "%s ignored at entry was not seen as ignored: %s", name, r->log);
 	}
 	if (use_clock)
 	{
@@ -1290,6 +2141,18 @@ c_int_ignored(struct run *r)
 	}
 	finish(r);
 	return want_status(r, use_clock ? 124 : 128 + SIGTERM);
+}
+
+static int
+c_int_ignored(struct run *r)
+{
+	return entry_ignored(r, SIGINT, "INT");
+}
+
+static int
+c_quit_ignored(struct run *r)
+{
+	return entry_ignored(r, SIGQUIT, "QUIT");
 }
 
 /* the leader exits while a member lives: the member is stopped, and the leader reaped after group-empty */
@@ -1829,7 +2692,7 @@ no_run(struct run *r, const char *said)
 static int
 c_orphan(struct run *r)
 {
-	const char *args[] = { "exit", "0", NULL };
+	const char *args[] = { "exit", "0", NULL }, *a;
 	int st;
 
 	if (start(r, "orphan", NULL, NULL, args))
@@ -1840,6 +2703,11 @@ c_orphan(struct run *r)
 	{
 	}
 	r->shell = 0;
+	if ((a = ev_wait(r, "orphan")) == NULL)
+	{
+		return fail(r, "the shell did not say its subshell's pid");
+	}
+	note(r, (pid_t)atoi(a + strlen("orphan pid=")));
 	tick(r, '\n');
 	return no_run(r, ": the caller is gone already\n");
 }
@@ -1974,37 +2842,62 @@ static const struct
 	const char *name;
 	int (*fn)(struct run *);
 	int clock;
+	int both; /* a case of the grant too (--grant) */
 } cases[] = {
-	{ "exit0", c_exit0, 0 },
-	{ "exit3", c_exit3, 0 },
-	{ "chld-ignored", c_chld_ignored, 0 },
-	{ "deadline", c_deadline, 1 },
-	{ "term-ignored", c_term_ignored, 1 },
-	{ "signal-int", c_signal_int, 0 },
-	{ "signal-term", c_signal_term, 0 },
-	{ "signal-hup", c_signal_hup, 0 },
-	{ "term-race", c_term_race, 1 },
-	{ "eperm-live", c_eperm_live, 1 },
-	{ "eperm-exiting", c_eperm_exiting, 1 },
-	{ "pending-term", c_pending_term, 1 },
-	{ "int-ignored", c_int_ignored, 0 },
-	{ "leader-first", c_leader_first, 0 },
-	{ "escaped", c_escaped, 1 },
-	{ "cap", c_cap, 1 },
-	{ "term-trap", c_term_trap, 1 },
-	{ "untracked", c_untracked, 1 },
-	{ "closed-std", c_closed_std, 0 },
-	{ "stuck", c_stuck, 1 },
-	{ "stderr", c_stderr, 0 },
-	{ "stderr-escape", c_stderr_escape, 0 },
-	{ "events-twice", c_events_twice, 0 },
-	{ "parent-gone", c_parent_gone, 1 },
-	{ "parent-gone-late", c_parent_gone_late, 1 },
-	{ "signal-term-late", c_signal_term_late, 1 },
-	{ "orphan", c_orphan, 0 },
-	{ "parent-race", c_parent_race, 1 },
-	{ "hello-unread", c_hello_unread, 0 },
+	{ "exit0", c_exit0, 0, 0 },
+	{ "exit3", c_exit3, 0, 0 },
+	{ "chld-ignored", c_chld_ignored, 0, 0 },
+	{ "deadline", c_deadline, 1, 0 },
+	{ "term-ignored", c_term_ignored, 1, 0 },
+	{ "signal-int", c_signal_int, 0, 1 },
+	{ "signal-term", c_signal_term, 0, 1 },
+	{ "signal-hup", c_signal_hup, 0, 1 },
+	{ "signal-quit", c_signal_quit, 0, 1 },
+	{ "eperm-member", c_eperm_member, 1, 1 },
+	{ "kill-member", c_kill_member, 1, 1 },
+	{ "kill-leader", c_kill_leader, 1, 1 },
+	{ "leader-unread", c_leader_unread, 1, 1 },
+	{ "fork-late", c_fork_late, 1, 1 },
+	{ "stopped-member", c_stopped_member, 1, 1 },
+	{ "unlisted", c_unlisted, 1, 1 },
+	{ "unread", c_unread, 1, 1 },
+	{ "term-race", c_term_race, 1, 0 },
+	{ "eperm-live", c_eperm_live, 1, 0 },
+	{ "eperm-exiting", c_eperm_exiting, 1, 0 },
+	{ "pending-term", c_pending_term, 1, 0 },
+	{ "int-ignored", c_int_ignored, 0, 0 },
+	{ "quit-ignored", c_quit_ignored, 0, 0 },
+	{ "leader-first", c_leader_first, 0, 0 },
+	{ "escaped", c_escaped, 1, 0 },
+	{ "cap", c_cap, 1, 0 },
+	{ "term-trap", c_term_trap, 1, 0 },
+	{ "untracked", c_untracked, 1, 0 },
+	{ "closed-std", c_closed_std, 0, 0 },
+	{ "stuck", c_stuck, 1, 0 },
+	{ "stderr", c_stderr, 0, 0 },
+	{ "stderr-escape", c_stderr_escape, 0, 0 },
+	{ "events-twice", c_events_twice, 0, 0 },
+	{ "parent-gone", c_parent_gone, 1, 0 },
+	{ "parent-gone-late", c_parent_gone_late, 1, 0 },
+	{ "signal-term-late", c_signal_term_late, 1, 0 },
+	{ "orphan", c_orphan, 0, 0 },
+	{ "parent-race", c_parent_race, 1, 0 },
+	{ "hello-unread", c_hello_unread, 0, 0 },
 };
+
+static struct run now;
+
+/* on_alarm: a case that waits for what never comes (only calls of the kernel) */
+static void
+on_alarm(int sig)
+{
+	(void)sig;
+	(void)!write(1, "FAIL ", 5);
+	(void)!write(1, cur, strlen(cur));
+	(void)!write(1, ": not done within its bound\n", 28);
+	(void)end_run(&now);
+	_exit(1);
+}
 
 int
 main(int argc, char **argv)
@@ -2012,15 +2905,43 @@ main(int argc, char **argv)
 	int i, j, failed = 0, ran = 0;
 
 	signal(SIGPIPE, SIG_IGN);
+	signal(SIGALRM, on_alarm);
+	if (argc > 2 && strcmp(argv[1], "--pids") == 0)
+	{
+		if ((pids_fd = open(argv[2], O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0600)) < 0)
+		{
+			fprintf(stderr, "supervise_test: cannot write %s\n", argv[2]);
+			return 2;
+		}
+		argc -= 2;
+		argv += 2;
+	}
+	if (argc > 2 && strcmp(argv[1], "--bound") == 0)
+	{
+		bound = atoi(argv[2]);
+		argc -= 2;
+		argv += 2;
+	}
+	if (argc == 3 && strcmp(argv[1], "--left") == 0)
+	{
+		return left_over(argv[2]);
+	}
 	if (argc > 1 && strcmp(argv[1], "--no-clock") == 0)
 	{
 		use_clock = 0;
 		argc--;
 		argv++;
 	}
+	if (argc > 2 && strcmp(argv[1], "--grant") == 0)
+	{
+		grant_dir = argv[2];
+		argc -= 2;
+		argv += 2;
+	}
 	if (argc < 4)
 	{
-		fprintf(stderr, "usage: supervise_test [--no-clock] <supervise> <fake> <shell> [case...]\n");
+		fprintf(stderr, "usage: supervise_test [--pids FILE] [--bound S] [--no-clock] [--grant DIR] <supervise> <fake> <shell> [case...]\n"
+			"       supervise_test [--bound S] --left FILE\n");
 		return 2;
 	}
 	sv_bin = argv[1];
@@ -2028,8 +2949,8 @@ main(int argc, char **argv)
 	shell = argv[3];
 	for (i = 0; i < (int)(sizeof(cases) / sizeof(cases[0])); i++)
 	{
-		static struct run r;
-		int bad;
+		struct run *r = &now;
+		int bad, stay = 0;
 
 		if (argc > 4)
 		{
@@ -2041,20 +2962,41 @@ main(int argc, char **argv)
 				continue;
 			}
 		}
+		if (grant_dir != NULL && !cases[i].both)
+		{
+			continue;
+		}
 		if (cases[i].clock && !use_clock)
 		{
 			printf("skip %s (%s): needs the test clock\n", cases[i].name, shell);
 			continue;
 		}
 		cur = cases[i].name;
-		bad = cases[i].fn(&r);
-		finish(&r);
-		bad |= stderr_only_own(&r);
+		alarm((unsigned)bound);
+		bad = cases[i].fn(r);
+		if (bad)
+		{
+			/* the program may never end by itself: what the case started is ended first, in a bound of its own */
+			alarm(0);
+			stay = end_run(r);
+			alarm((unsigned)bound);
+		}
+		if (stay == 0)
+		{
+			finish(r);
+		}
+		alarm(0);
+		bad |= stderr_only_own(r);
 		ran++;
 		if (bad)
 		{
-			printf("FAIL %s (%s): %s\n", cur, shell, r.why[0] != '\0' ? r.why : "no reason given");
+			printf("FAIL %s (%s): %s\n", cur, shell, r->why[0] != '\0' ? r->why : "no reason given");
 			failed++;
+			if (stay != 0)
+			{
+				printf("FAIL %s (%s): %d of its processes did not end\n", cur, shell, stay);
+				return 1;
+			}
 		}
 		else
 		{

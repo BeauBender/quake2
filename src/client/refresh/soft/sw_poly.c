@@ -1121,7 +1121,13 @@ R_BuildPolygonFromSurface(const entity_t *currententity, const model_t *currentm
 		VectorSubtract( vec3_origin, r_polydesc.vpn, r_polydesc.vpn );
 	}
 
-	if ( fa->texinfo->flags & (SURF_WARP|SURF_FLOWING) )
+	if ( fa->texinfo->flags & SURF_SKY )
+	{
+		r_polydesc.pixels       = D_SkyTexels(fa->texinfo->image);
+		r_polydesc.pixel_width  = 64;
+		r_polydesc.pixel_height = 64;
+	}
+	else if ( fa->texinfo->flags & (SURF_WARP|SURF_FLOWING) )
 	{
 		r_polydesc.pixels       = fa->texinfo->image->pixels[0];
 		r_polydesc.pixel_width  = fa->texinfo->image->width;
@@ -1278,13 +1284,16 @@ R_DrawAlphaSurfaces(const entity_t *currententity)
 
 	while ( s )
 	{
+		// drawn from the texture, not from the surface cache
+		const int fromtexture = s->texinfo->flags & (SURF_WARP|SURF_FLOWING|SURF_SKY);
+
 		R_BuildPolygonFromSurface(currententity, currentmodel, s);
 
 		// pass down all the texinfo flags, not just SURF_WARP.
 		if (s->texinfo->flags & SURF_TRANS66)
-			R_ClipAndDrawPoly( 0.60f, (s->texinfo->flags & (SURF_WARP|SURF_FLOWING)), true );
+			R_ClipAndDrawPoly( 0.60f, fromtexture, true );
 		else
-			R_ClipAndDrawPoly( 0.30f, (s->texinfo->flags & (SURF_WARP|SURF_FLOWING)), true );
+			R_ClipAndDrawPoly( 0.30f, fromtexture, true );
 
 		s = s->nextalphasurface;
 	}

@@ -11,6 +11,7 @@ check-bench.sh
 check-bounded-run.sh
 check-bsp-loader.sh
 check-build-deps.sh
+check-call-sites.sh
 check-capacity-rerun.sh
 check-capacity-split.sh
 check-card-acceptance.sh
@@ -64,6 +65,7 @@ check-qfopen-sites.sh
 check-readers-of.sh
 check-ref-metal.sh
 check-refrecord.sh
+check-release-tag.sh
 check-removed-deps.sh
 check-require-guards.sh
 check-rt-variations.sh
@@ -79,6 +81,7 @@ check-sdl-dynapi.sh
 check-static-modules.sh
 check-stop-invariants.sh
 check-supervise.sh
+check-text-only.sh
 check-title-fit.sh
 check-tool-builds.sh
 check-tvos.sh

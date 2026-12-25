@@ -45,7 +45,7 @@ second set, and a set can be saved as a preset Claude can turn into a default or
 | `rtpreset_ab_writes_no_tuning_cvar` | same | B stock and B preset change no tuning cvar; `r_rt_ab` holds the B values; back to A it is empty |
 | `rtpreset_cvars_are_the_look` | same | each preset cvar once, no `*_show`, no `r_presentation` |
 | `test_ab_overlay` | `tests/metal/rm_rtgate_test.c` | the overlay gives the B value on B and none on A or for a near name; the report lines |
-| `test_tuning_screen` | `tests/menu/videomenu_test.c` | the 15 items, the greying reasons, the pair rows, one debug view at a time, the A/B and preset commands (a bad name queues none), apply (restart) only after the presentation changed, every row greyed off Metal |
+| `test_tuning_screen` | `tests/menu/videomenu_test.c` | the 15 items, the greying reasons, the pair rows, one debug view at a time, the A/B and preset commands (a bad name queues none), a restart as the page is left only after the presentation changed (TASK335), every row greyed off Metal |
 
 The ray-tracing screen's own test now counts 14 items (the "tuning..." entry).
 

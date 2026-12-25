@@ -109,6 +109,7 @@ ai_move(edict_t *self, float dist)
 void
 ai_stand(edict_t *self, float dist)
 {
+	unsigned was;
 	vec3_t v;
 
 	if (!self)
@@ -118,7 +119,14 @@ ai_stand(edict_t *self, float dist)
 
 	if (dist)
 	{
+		was = G_TimesFreed(self);
 		M_walkmove(self, self->s.angles[YAW], dist);
+
+		/* a trigger can remove it */
+		if (G_TimesFreed(self) != was)
+		{
+			return;
+		}
 	}
 
 	if (self->monsterinfo.aiflags & AI_STAND_GROUND)
@@ -179,12 +187,20 @@ ai_stand(edict_t *self, float dist)
 void
 ai_walk(edict_t *self, float dist)
 {
+	unsigned was;
+
 	if (!self)
 	{
 		return;
 	}
 
+	was = G_TimesFreed(self);
 	M_MoveToGoal(self, dist);
+
+	if (G_TimesFreed(self) != was)
+	{
+		return;
+	}
 
 	/* check for noticing a player */
 	if (FindTarget(self))
@@ -221,12 +237,12 @@ ai_charge(edict_t *self, float dist)
 		return;
 	}
 
-	if(self->enemy)
+	if (self->enemy)
 	{
 		VectorSubtract(self->enemy->s.origin, self->s.origin, v);
+		self->ideal_yaw = vectoyaw(v);
 	}
 
-	self->ideal_yaw = vectoyaw(v);
 	M_ChangeYaw(self);
 
 	if (dist)
@@ -407,7 +423,7 @@ HuntTarget(edict_t *self)
 	{
 		self->monsterinfo.stand(self);
 	}
-	else
+	else if (self->monsterinfo.run)
 	{
 		self->monsterinfo.run(self);
 	}
@@ -485,8 +501,11 @@ FoundTarget(edict_t *self)
 	combatpoint->targetname = NULL;
 	self->goalentity = self->movetarget = combatpoint;
 
-	/* run for it */
-	self->monsterinfo.run(self);
+	/* run for it, a turret_driver cannot */
+	if (self->monsterinfo.run)
+	{
+		self->monsterinfo.run(self);
+	}
 }
 
 /*
@@ -513,7 +532,8 @@ FindTarget(edict_t *self)
 	qboolean heardit;
 	int r;
 
-	if (!self)
+	/* a trigger can kill and remove a monster in its own step */
+	if (!self || !self->inuse)
 	{
 		return false;
 	}
@@ -596,7 +616,8 @@ FindTarget(edict_t *self)
 	}
 	else if (heardit)
 	{
-		if (client->owner->flags & FL_NOTARGET)
+		/* a medic takes the owner of what it hunts, a noise too */
+		if (!client->owner || (client->owner->flags & FL_NOTARGET))
 		{
 			return false;
 		}
@@ -1126,11 +1147,14 @@ ai_run(edict_t *self, float dist)
 	vec3_t v_forward, v_right;
 	float left, center, right;
 	vec3_t left_target, right_target;
+	unsigned was;
 
 	if (!self)
 	{
 		return;
 	}
+
+	was = G_TimesFreed(self);
 
 	/* if we're going to a combat point, just proceed */
 	if (self->monsterinfo.aiflags & AI_COMBAT_POINT)
@@ -1162,7 +1186,7 @@ ai_run(edict_t *self, float dist)
 
 		M_MoveToGoal(self, dist);
 
-		if (!FindTarget(self))
+		if ((G_TimesFreed(self) != was) || !FindTarget(self))
 		{
 			return;
 		}
@@ -1182,6 +1206,12 @@ ai_run(edict_t *self, float dist)
 	if (enemy_vis)
 	{
 		M_MoveToGoal(self, dist);
+
+		if (G_TimesFreed(self) != was)
+		{
+			return;
+		}
+
 		self->monsterinfo.aiflags &= ~AI_LOST_SIGHT;
 		VectorCopy(self->enemy->s.origin, self->monsterinfo.last_sighting);
 		self->monsterinfo.trail_time = level.time;
@@ -1192,7 +1222,12 @@ ai_run(edict_t *self, float dist)
 		(level.time > (self->monsterinfo.search_time + 20)))
 	{
 		M_MoveToGoal(self, dist);
-		self->monsterinfo.search_time = 0;
+
+		if (G_TimesFreed(self) == was)
+		{
+			self->monsterinfo.search_time = 0;
+		}
+
 		return;
 	}
 
@@ -1332,5 +1367,8 @@ ai_run(edict_t *self, float dist)
 
 	G_FreeEdict(tempgoal);
 
-	self->goalentity = save;
+	if (G_TimesFreed(self) == was)
+	{
+		self->goalentity = save;
+	}
 }

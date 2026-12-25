@@ -144,6 +144,7 @@ static void
 SV_Impact(edict_t *e1, trace_t *trace)
 {
 	edict_t *e2;
+	unsigned was1, was2;
 
 	if (!e1 || !trace)
 	{
@@ -151,10 +152,20 @@ SV_Impact(edict_t *e1, trace_t *trace)
 	}
 
 	e2 = trace->ent;
+	was1 = G_TimesFreed(e1);
+	was2 = G_TimesFreed(e2);
 
 	if (e1->touch && (e1->solid != SOLID_NOT))
 	{
 		e1->touch(e1, e2, &trace->plane, trace->surface);
+	}
+
+	/* either can be gone now. An empty slot is still named to the
+	   second one: a grenade that a rocket hits makes its sound.
+	   What is new in it did not meet anybody */
+	if ((G_TimesFreed(e2) != was2) || ((G_TimesFreed(e1) != was1) && e1->inuse))
+	{
+		return;
 	}
 
 	if (e2->touch && (e2->solid != SOLID_NOT))
@@ -228,12 +239,14 @@ SV_FlyMove(edict_t *ent, float time, int mask)
 	vec3_t end;
 	float time_left;
 	int blocked;
+	unsigned was;
 
 	if (!ent)
 	{
 		return 0;
 	}
 
+	was = G_TimesFreed(ent);
 	numbumps = 4;
 
 	blocked = 0;
@@ -295,7 +308,7 @@ SV_FlyMove(edict_t *ent, float time, int mask)
 		/* run the impact function */
 		SV_Impact(ent, &trace);
 
-		if (!ent->inuse)
+		if (G_TimesFreed(ent) != was)
 		{
 			break; /* removed by the impact function */
 		}
@@ -510,6 +523,8 @@ SV_PushEntity(edict_t *ent, vec3_t push)
 	vec3_t start;
 	vec3_t end;
 	int mask;
+	unsigned hit;
+	const unsigned was = G_TimesFreed(ent);
 
 	VectorCopy(ent->s.origin, start);
 	VectorAdd(start, push, end);
@@ -559,11 +574,12 @@ retry:
 
 	if (trace.fraction != 1.0)
 	{
+		hit = G_TimesFreed(trace.ent);
 		SV_Impact(ent, &trace);
 
 		/* if the pushed entity went away
 		   and the pusher is still there */
-		if (!trace.ent->inuse && ent->inuse)
+		if ((G_TimesFreed(trace.ent) != hit) && (G_TimesFreed(ent) == was))
 		{
 			/* move the pusher back and try again */
 			VectorCopy(start, ent->s.origin);
@@ -572,7 +588,7 @@ retry:
 		}
 	}
 
-	if (ent->inuse)
+	if (G_TimesFreed(ent) == was)
 	{
 		G_TouchTriggers(ent);
 	}
@@ -586,6 +602,7 @@ retry:
 typedef struct
 {
 	edict_t *ent;
+	unsigned was; /* its G_TimesFreed: the triggers can remove it */
 	vec3_t origin;
 	vec3_t angles;
 } pushed_t;
@@ -607,6 +624,7 @@ Pushed_Append(edict_t *e)
 	}
 
 	pushed_p->ent = e;
+	pushed_p->was = G_TimesFreed(e);
 	VectorCopy(e->s.origin, pushed_p->origin);
 	VectorCopy(e->s.angles, pushed_p->angles);
 
@@ -633,6 +651,11 @@ Pushed_Undo(void)
 	   twice, it goes back to the original position */
 	for (p = pushed_p - 1; p >= pushed; p--)
 	{
+		if (G_TimesFreed(p->ent) != p->was)
+		{
+			continue;
+		}
+
 		VectorCopy(p->origin, p->ent->s.origin);
 		VectorCopy(p->angles, p->ent->s.angles);
 
@@ -649,7 +672,10 @@ Pushed_TouchTriggers(void)
 
 	for (p = pushed_p - 1; p >= pushed; p--)
 	{
-		G_TouchTriggers(p->ent);
+		if (G_TimesFreed(p->ent) == p->was)
+		{
+			G_TouchTriggers(p->ent);
+		}
 	}
 }
 
@@ -935,16 +961,18 @@ SV_Physics_Toss(edict_t *ent)
 	qboolean wasinwater;
 	qboolean isinwater;
 	vec3_t old_origin;
+	unsigned was;
 
 	if (!ent)
 	{
 		return;
 	}
 
+	was = G_TimesFreed(ent);
 	SV_RunThink(ent);
 
 	/* entities are very often freed during thinking */
-	if (!ent->inuse)
+	if (G_TimesFreed(ent) != was)
 	{
 		return;
 	}
@@ -994,7 +1022,7 @@ SV_Physics_Toss(edict_t *ent)
 	VectorScale(ent->velocity, FRAMETIME, move);
 	trace = SV_PushEntity(ent, move);
 
-	if (!ent->inuse)
+	if (G_TimesFreed(ent) != was)
 	{
 		return;
 	}
@@ -1124,11 +1152,14 @@ SV_Physics_Step(edict_t *ent)
 	int mask;
 	vec3_t oldorig;
 	trace_t tr;
+	unsigned was;
 
 	if (!ent)
 	{
 		return;
 	}
+
+	was = G_TimesFreed(ent);
 
 	/* airborn monsters should always check for ground */
 	if (!ent->groundentity)
@@ -1252,6 +1283,11 @@ SV_Physics_Step(edict_t *ent)
 		VectorCopy(ent->s.origin, oldorig);
 		SV_FlyMove(ent, FRAMETIME, mask);
 
+		if (G_TimesFreed(ent) != was)
+		{
+			return;
+		}
+
 		/* Evil hack to work around dead parasites (and maybe other monster)
 		   falling through the worldmodel into the void. We copy the current
 		   origin (see above) and after the SV_FlyMove() was performend we
@@ -1270,7 +1306,7 @@ SV_Physics_Step(edict_t *ent)
 		gi.linkentity(ent);
 		G_TouchTriggers(ent);
 
-		if (!ent->inuse)
+		if (G_TimesFreed(ent) != was)
 		{
 			return;
 		}

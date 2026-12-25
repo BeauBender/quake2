@@ -332,65 +332,6 @@ Mod_LoadSubmodels (model_t *loadmodel, byte *mod_base, lump_t *l)
 	}
 }
 
-/*
- * Fills in s->texturemins[] and s->extents[]
- */
-static void
-Mod_CalcSurfaceExtents(model_t *loadmodel, msurface_t *s)
-{
-	float mins[2], maxs[2], val;
-	int i, j, e;
-	mvertex_t *v;
-	mtexinfo_t *tex;
-	int bmins[2], bmaxs[2];
-
-	mins[0] = mins[1] = 999999;
-	maxs[0] = maxs[1] = -99999;
-
-	tex = s->texinfo;
-
-	for (i = 0; i < s->numedges; i++)
-	{
-		e = loadmodel->surfedges[s->firstedge + i];
-
-		if (e >= 0)
-		{
-			v = &loadmodel->vertexes[loadmodel->edges[e].v[0]];
-		}
-		else
-		{
-			v = &loadmodel->vertexes[loadmodel->edges[-e].v[1]];
-		}
-
-		for (j = 0; j < 2; j++)
-		{
-			val = v->position[0] * tex->vecs[j][0] +
-				  v->position[1] * tex->vecs[j][1] +
-				  v->position[2] * tex->vecs[j][2] +
-				  tex->vecs[j][3];
-
-			if (val < mins[j])
-			{
-				mins[j] = val;
-			}
-
-			if (val > maxs[j])
-			{
-				maxs[j] = val;
-			}
-		}
-	}
-
-	for (i = 0; i < 2; i++)
-	{
-		bmins[i] = floor(mins[i] / 16);
-		bmaxs[i] = ceil(maxs[i] / 16);
-
-		s->texturemins[i] = bmins[i] * 16;
-		s->extents[i] = (bmaxs[i] - bmins[i]) * 16;
-	}
-}
-
 static int calcTexinfoAndFacesSize(byte *mod_base, const lump_t *fl, const lump_t *tl)
 {
 	dface_t* face_in = (void *)(mod_base + fl->fileofs);
@@ -524,7 +465,8 @@ Mod_LoadFaces(model_t *loadmodel, byte *mod_base, lump_t *l)
 
 		out->texinfo = loadmodel->texinfo + ti;
 
-		Mod_CalcSurfaceExtents(loadmodel, out);
+		Mod_SurfaceExtents(loadmodel->surfedges + out->firstedge, out->numedges, loadmodel->edges,
+				loadmodel->vertexes, out->texinfo, out->texturemins, out->extents);
 
 		/* lighting info */
 		for (i = 0; i < MAXLIGHTMAPS; i++)
@@ -637,7 +579,7 @@ static void
 Mod_LoadMarksurfaces(model_t *loadmodel, byte *mod_base, lump_t *l)
 {
 	int i, j, count;
-	short *in;
+	dleafface_t *in;
 	msurface_t **out;
 
 	in = (void *)(mod_base + l->fileofs);
@@ -656,7 +598,7 @@ Mod_LoadMarksurfaces(model_t *loadmodel, byte *mod_base, lump_t *l)
 
 	for (i = 0; i < count; i++)
 	{
-		j = LittleShort(in[i]);
+		j = LittleShort(in[i].face);
 
 		if ((j < 0) || (j >= loadmodel->numsurfaces))
 		{

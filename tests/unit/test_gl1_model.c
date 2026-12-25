@@ -218,6 +218,11 @@ TEST(gl1_model_forname_accepts_a_name_one_shorter_than_the_slot)
 	ri.FS_FreeFile = release;
 }
 
+TEST(gl1_model_loads_a_map_whose_lumps_start_anywhere)
+{
+	fb_placed_cases();
+}
+
 TEST(gl1_model_refuses_light_samples_outside_the_lump)
 {
 	fb_light_cases();
@@ -231,6 +236,16 @@ TEST(gl1_model_loads_a_map_that_was_never_lit)
 TEST(gl1_model_loads_a_sky_face_without_samples)
 {
 	fb_sky_cases();
+}
+
+TEST(gl1_model_gives_a_face_the_light_map_size_of_the_light_tool)
+{
+	fb_size_cases();
+}
+
+TEST(gl1_model_gives_a_face_without_a_finite_range_no_size)
+{
+	fb_endless_cases();
 }
 
 TEST(gl1_model_loads_turned_faces_a_light_tool_rounded_otherwise)
@@ -266,4 +281,29 @@ TEST(gl1_model_loads_sky_and_narrow_faces_in_one_lit_map)
 TEST(gl1_model_refuses_a_warped_face_of_too_many_edges)
 {
 	fb_warp_cases();
+}
+
+/* the light map that soft's surface cache is held to in test_sw_model.c (FIX480) */
+TEST(gl1_light_map_holds_the_light_of_a_turned_wall_of_240_units)
+{
+	byte dest[6][18][4];
+	int s, t;
+
+	fb_build_turned_wall();
+	fb_light_world();
+	T_EQ_INT(r_worldmodel->surfaces[0].extents[0], 272);
+	T_EQ_INT(r_worldmodel->surfaces[0].extents[1], 80);
+	R_BuildLightMap(&r_worldmodel->surfaces[0], dest[0][0], sizeof(dest[0]));
+
+	for (t = 0; t < 6; t++)
+	{
+		for (s = 0; s < 18; s++)
+		{
+			/* the alpha is the brightest colour, before the gamma table */
+			T_EQ_INT(dest[t][s][3], fb_turned_wall_light(s, t));
+		}
+	}
+
+	r_worldmodel = NULL;
+	fb_free();
 }

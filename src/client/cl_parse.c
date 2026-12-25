@@ -960,6 +960,7 @@ CL_ParseServerData(void)
 
 	/* wipe the client_state_t struct */
 	CL_ClearState();
+	CL_DownloadServerData();
 	cls.state = ca_connected;
 
 	/* parse protocol version number */
@@ -997,7 +998,12 @@ CL_ParseServerData(void)
 		  strcmp(fs_gamedirvar->string, str))) ||
 		(!*str && (fs_gamedirvar->string && !*fs_gamedirvar->string)))
 	{
-		Cvar_Set("game", str);
+		if (!Cvar_SetByServer("game", str))
+		{
+			/* each change loads the player's config files (FIX516) */
+			Com_Error(ERR_DROP, "Server changed the game directory too often in one frame, last to %s", str);
+			return;
+		}
 	}
 
 	/* parse player entity number */
@@ -1026,6 +1032,7 @@ CL_ParseServerData(void)
 
 		/* need to prep refresh at next oportunity */
 		cl.refresh_prepped = false;
+		cl.precache_due = true;
 	}
 }
 
@@ -1442,6 +1449,15 @@ CL_ParseStartSoundPacket(void)
 void
 CL_ParseServerMessage(void)
 {
+	/* whose text the message holds: the game's that runs here, or another
+	   server's. Asked once, since svc_serverdata can run a line of the
+	   player's that starts a game (a demo's message is left then, FIX486),
+	   and of the address too, since a client can be connected elsewhere
+	   while a game runs here (FIX455) */
+	const qboolean local = NET_IsLocalAddress(cls.netchan.remote_address);
+	const qboolean here = SV_RunsGame() && local;
+	const qboolean demo = Com_ServerState() && !SV_RunsGame() && local;
+	const qboolean up = (cls.state >= ca_connected);
 	int cmd;
 	char *s;
 	int i;
@@ -1494,12 +1510,7 @@ CL_ParseServerMessage(void)
 			case svc_reconnect:
 				Com_Printf("Server disconnected, reconnecting\n");
 
-				if (cls.download)
-				{
-					/* close download */
-					fclose(cls.download);
-					cls.download = NULL;
-				}
+				CL_StopDownload();
 
 				/* the connection ends here without CL_Disconnect:
 				   the server's text must not outlive it (FIX113) */
@@ -1537,7 +1548,16 @@ CL_ParseServerMessage(void)
 				/* below ca_connected only after an svc_reconnect
 				   earlier in this message: the connection the text
 				   came from has ended (FIX113) */
-				if (cls.state >= ca_connected)
+				if (cls.state < ca_connected)
+				{
+					break;
+				}
+
+				if (here)
+				{
+					Cbuf_AddGameText(s);
+				}
+				else
 				{
 					Cbuf_AddServerText(s);
 				}
@@ -1546,7 +1566,30 @@ CL_ParseServerMessage(void)
 
 			case svc_serverdata:
 				Cbuf_Execute();  /* make sure any stuffed commands are done */
-				CL_ParseServerData();
+
+				/* a line in the buffer ended the demo, for a game here
+				   or for none: the rest of the demo's message would load
+				   its map over the level, and its text would outlive it
+				   (FIX486) */
+				if (demo && (SV_RunsGame() || !Com_ServerState()))
+				{
+					return;
+				}
+
+				if (!up || (cls.state >= ca_connected))
+				{
+					CL_ParseServerData();
+				}
+
+				/* a line in the buffer, or in a config file of the
+				   new game directory, ended this connection, as the
+				   start of a game does: so does the message, or it
+				   would bring the connection back (FIX455) */
+				if (cls.state < ca_connected)
+				{
+					return;
+				}
+
 				break;
 
 			case svc_configstring:

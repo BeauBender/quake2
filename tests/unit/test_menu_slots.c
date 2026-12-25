@@ -1,0 +1,1082 @@
+/*
+ * Copyright (C) 2026 Yamagi Quake II contributors
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or (at
+ * your option) any later version.
+ *
+ * =======================================================================
+ *
+ * FIX517: what the player chooses on the page for loading or for saving is
+ * done to the game that the page shows, and to no other, also when the game
+ * directory changes. The pages are the real ones (menu.c, in
+ * test_menu_saved.c), opened by their commands and worked with keys; the
+ * command buffer, `load`, `save`, `game` and the saved games on the disk are
+ * the engine's own. Two directories hold other games under the same slots.
+ *
+ * Each test runs in a forked child, which keeps the server and the menu to
+ * itself.
+ *
+ * =======================================================================
+ */
+
+#include <dirent.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include "test.h"
+#include "stub_client.h"
+#include "../../src/client/header/client.h"
+#include "../../src/client/input/header/input.h"
+#include "../../src/client/menu/header/qmenu.h"
+/* both headers name a client_state_t, of which this file uses client.h's */
+#define client_state_t sv_client_state_t
+#include "../../src/server/header/server.h"
+#undef client_state_t
+
+#ifdef __APPLE__
+#define SL_LIB "game.dylib"
+#else
+#define SL_LIB "game.so"
+#endif
+
+/* the path that dlopen answers with this binary, and the game that its
+   GetGameAPI gives (test_sv_levelname.c) */
+extern char t273_lib[MAX_OSPATH];
+extern game_export_t *t273_ge;
+int t272_build_map(byte *buf, const char *ents, int axis);
+
+extern sizebuf_t cmd_text;  /* src/common/cmdparser.c */
+extern int cmd_wait;
+
+/* menu.c's, by the names that test_menu_saved.c gives them */
+void tm_Init(void);
+void tm_Draw(void);
+
+/* what a frame of the menu asks sdl3.c */
+const touch_t *
+IN_TouchState(qboolean frame)
+{
+	static const touch_t none;
+
+	return &none;
+}
+
+/* the player's own directory and a mod's */
+static const char *const sl_dirs[2] = {"", "t517mod"};
+
+static const char *const sl_slots[] = {"save0", "save1", "save2", "quick", "current"};
+#define SL_SLOTS ((int)ARRLEN(sl_slots))
+#define SL_CURRENT (SL_SLOTS - 1)
+
+/* rows of both pages: the quick save is the first, then save0, save1, ... */
+#define SL_QUICK 0
+#define SL_SAVE1 2
+
+static char sl_root[MAX_OSPATH];
+static char *sl_was[2][SL_SLOTS];
+
+static const char *
+sl_path(int d, const char *slot)
+{
+	static char path[MAX_OSPATH];
+
+	snprintf(path, sizeof(path), "%s/%s/save/%s", sl_root,
+		sl_dirs[d][0] ? sl_dirs[d] : BASEDIRNAME, slot);
+
+	return path;
+}
+
+/* the directory in use */
+static int
+sl_dir(void)
+{
+	return !strcmp(strrchr(FS_Gamedir(), '/') + 1, sl_dirs[1]);
+}
+
+/* each file of a slot, by name, with all its bytes */
+static char *
+sl_read(int d, int slot)
+{
+	t_text_t t = {0};
+	struct dirent **list;
+	char dir[MAX_OSPATH], path[MAX_OSPATH + 256];
+	static byte data[1 << 18]; /* a level holds all the strings of its server */
+	const int n = scandir(strcpy(dir, sl_path(d, sl_slots[slot])), &list, NULL, alphasort);
+
+	t_text_printf(&t, "%s\n", n < 0 ? "no slot" : "slot");
+
+	for (int i = 0; i < n; i++)
+	{
+		FILE *f;
+
+		snprintf(path, sizeof(path), "%s/%s", dir, list[i]->d_name);
+
+		if (list[i]->d_name[0] != '.' && (f = fopen(path, "rb")) != NULL)
+		{
+			const size_t len = fread(data, 1, sizeof(data), f);
+
+			T_REQUIRE(len < sizeof(data));
+			t_text_printf(&t, "%s:\n", list[i]->d_name);
+			t_text_hex(&t, data, len);
+			fclose(f);
+		}
+
+		free(list[i]);
+	}
+
+	if (n >= 0)
+	{
+		free(list);
+	}
+
+	return t.data;
+}
+
+/* what the slots hold now is what sl_changed compares with */
+static void
+sl_note(void)
+{
+	for (int i = 0; i < 2 * SL_SLOTS; i++)
+	{
+		free(sl_was[i / SL_SLOTS][i % SL_SLOTS]);
+		sl_was[i / SL_SLOTS][i % SL_SLOTS] = sl_read(i / SL_SLOTS, i % SL_SLOTS);
+	}
+}
+
+/* the slots of one directory that are not as sl_note found them */
+static const char *
+sl_changed(int d)
+{
+	static char names[2][128];
+
+	names[d][0] = '\0';
+
+	for (int i = 0; i < SL_SLOTS; i++)
+	{
+		char *now = sl_read(d, i);
+
+		if (strcmp(now, sl_was[d][i]))
+		{
+			Q_strlcat(names[d], sl_slots[i], sizeof(names[d]));
+			Q_strlcat(names[d], " ", sizeof(names[d]));
+		}
+
+		free(now);
+	}
+
+	return names[d];
+}
+
+static qboolean
+sl_same(int d, const char *a, const char *b)
+{
+	char *text[2] = {NULL, NULL};
+	qboolean same;
+
+	for (int i = 0; i < SL_SLOTS; i++)
+	{
+		if (!strcmp(sl_slots[i], a) || !strcmp(sl_slots[i], b))
+		{
+			text[strcmp(sl_slots[i], a) != 0] = sl_read(d, i);
+		}
+	}
+
+	same = !strcmp(text[0], text[1]);
+	free(text[0]);
+	free(text[1]);
+
+	return same;
+}
+
+/* every slot of both directories anew: a game that can be loaded, with a
+   name, files and a level of its own; save2 is the mod's alone */
+static void
+sl_make(void)
+{
+	static const char *const files[] = {"server.ssv", "game.ssv", "old.sav", "old.sv2"};
+
+	for (int i = 0; i < 2 * SL_SLOTS; i++)
+	{
+		const int d = i / SL_SLOTS;
+		const char *slot = sl_slots[i % SL_SLOTS];
+
+		for (char *old = Sys_FindFirst(va("%s/*.s*", sl_path(d, slot)), 0, 0); old; old = Sys_FindNext(0, 0))
+		{
+			Sys_Remove(old);
+		}
+
+		Sys_FindClose();
+
+		for (size_t k = 0; k < ARRLEN(files) && (d || strcmp(slot, "save2")); k++)
+		{
+			char path[MAX_OSPATH], text[32 + MAX_SAVE_TOKEN_CHARS] = {0};
+			FILE *f;
+
+			/* server.ssv: a name and a level (SV_WriteServerFile) */
+			snprintf(text, 32, "12:00 12/23  %s %s", d ? "mod" : "own", slot);
+			snprintf(text + 32, MAX_SAVE_TOKEN_CHARS, "t517%s%s.pcx", d ? "mod" : "own", slot);
+			snprintf(path, sizeof(path), "%s/%s", sl_path(d, slot), files[k]);
+			FS_CreatePath(path);
+			f = fopen(path, "wb");
+			T_REQUIRE(f != NULL);
+			fwrite(text, 1, k ? 32 + k : sizeof(text), f);
+			fclose(f);
+		}
+	}
+
+	sl_note();
+}
+
+/* A game module that spawns nothing and saves the name of a file, and a live player. */
+static void sl_spawn(const char *mapname, char *entities, const char *spawnpoint) { }
+static void sl_void(void) { }
+static void sl_write_game(const char *filename, qboolean autosave) { }
+static void sl_file(const char *filename) { }
+
+static void
+sl_write_level(const char *filename)
+{
+	FILE *f = fopen(filename, "wb");
+
+	T_REQUIRE(f != NULL);
+	fputs("level\n", f);
+	fclose(f);
+}
+
+static void
+sl_module(void)
+{
+	static edict_t edicts[MAX_CLIENTS + 1];
+	static gclient_t player;
+	static game_export_t api;
+
+	player.ps.stats[STAT_HEALTH] = 100;
+	edicts[1].client = &player;
+	api.apiversion = GAME_API_VERSION;
+	api.Init = api.Shutdown = api.RunFrame = sl_void;
+	api.SpawnEntities = sl_spawn;
+	api.WriteGame = sl_write_game;
+	api.WriteLevel = sl_write_level;
+	api.ReadGame = api.ReadLevel = sl_file;
+	api.edicts = edicts;
+	api.edict_size = sizeof(edict_t);
+	api.num_edicts = api.max_edicts = MAX_CLIENTS + 1;
+	t273_ge = &api;
+	snprintf(t273_lib, sizeof(t273_lib), "%s/" SL_LIB, FS_Gamedir());
+}
+
+/* what waits runs, as a frame runs it: also what waited for a level to begin */
+static void
+sl_run(void)
+{
+	for (int i = 0; i < 2; i++)
+	{
+		/* what a server's text may start is counted for each frame (FIX507) */
+		Cbuf_NewFrame();
+
+		if (YQ2_SETJMP(abortframe) == 0)
+		{
+			cmd_wait = 0;
+			Cbuf_Execute();
+			Cbuf_InsertFromDefer();
+		}
+
+		t_rearm_abortframe();
+	}
+}
+
+static void
+sl_line(const char *text)
+{
+	Cbuf_AddText(text);
+	sl_run();
+}
+
+/* a key as IN_KeyEvent hands it on */
+static void
+sl_key(int key)
+{
+	const cbufline_t line = Cbuf_BeginKey();
+
+	M_Keydown(key);
+	Cbuf_EndKey(line);
+}
+
+typedef enum { SL_DELETE, SL_LOAD, SL_SAVE, SL_ACTS } sl_act_t;
+
+static const char *const sl_acts[] = {"a delete", "a load", "a save"};
+
+/* the ways in which the game directory changes under an open menu */
+typedef enum
+{
+	SL_PLAYER,   /* a line of the player's, a function key's say, with no connection */
+	SL_SERVER,   /* `game` in a line of the server that the client is connected to */
+	SL_MESSAGE,  /* the connect message of that server */
+	SL_END,      /* the end of that connection, which brings the player's own back */
+	SL_LEVEL,    /* `game` and `map`, as rcon runs them, in the player's own game */
+	SL_WAYS
+} sl_way_t;
+
+static const char *const sl_ways[] = {
+	"the player's line", "a server's line", "a server's message", "the end of a connection", "a level's start"
+};
+
+typedef enum { SL_FIRST, SL_ASKED, SL_QUEUED, SL_WHENS } sl_when_t;
+
+static const char *const sl_whens[] = {"in front of the choice", "in front of the \"yes\"", "behind the choice"};
+
+/* the client, the server and the directory as they are when the page opens */
+static void
+sl_begin(sl_way_t way, int from)
+{
+	const qboolean server = way == SL_SERVER || way == SL_MESSAGE || way == SL_END;
+
+	M_ForceMenuOff();
+	Cbuf_InsertFromDefer();
+	SZ_Clear(&cmd_text);
+	SV_Shutdown("", false);
+	sv.state = ss_dead;
+	Com_SetServerState(ss_dead);
+	stub_client_connect();
+	cls.state = ca_disconnected;
+	sl_line(va("game \"%s\"\n", sl_dirs[server ? !from : from]));
+
+	if (server)
+	{
+		cls.state = ca_connected;
+		Cvar_SetByServer("game", sl_dirs[from]);
+	}
+	else if (way == SL_LEVEL)
+	{
+		sl_line("map t517m\n");
+		T_EQ_INT(Com_ServerState(), ss_game);
+	}
+
+	T_EQ_INT(sl_dir(), from);
+	sl_make();
+}
+
+/* The change, but for a line, which is only queued: true for that. With text
+   nothing else is done. */
+static qboolean
+sl_change(sl_way_t way, int to, qboolean text)
+{
+	static byte buf[256];
+
+	switch (way)
+	{
+		case SL_PLAYER:
+			Cbuf_AddText(va("game \"%s\"\n", sl_dirs[to]));
+			return true;
+
+		case SL_SERVER:
+			Cbuf_AddServerText(va("game \"%s\"\n", sl_dirs[to]));
+			return true;
+
+		case SL_MESSAGE:
+			if (!text)
+			{
+				SZ_Init(&net_message, buf, sizeof(buf));
+				MSG_WriteByte(&net_message, svc_serverdata);
+				MSG_WriteLong(&net_message, PROTOCOL_VERSION);
+				MSG_WriteLong(&net_message, 1);
+				MSG_WriteByte(&net_message, 0);
+				MSG_WriteString(&net_message, sl_dirs[to]);
+				MSG_WriteShort(&net_message, 0);
+				MSG_WriteString(&net_message, "level");
+				MSG_BeginReading(&net_message);
+				CL_ParseServerMessage();
+			}
+
+			return false;
+
+		case SL_LEVEL:
+			if (!text)
+			{
+				/* the first waits for the game that the second starts */
+				Cmd_ExecuteServerString(va("game \"%s\"", sl_dirs[to]));
+				Cmd_ExecuteServerString("map t517m");
+			}
+
+			return false;
+
+		default:
+			if (!text)
+			{
+				CL_Disconnect();
+			}
+
+			return false;
+	}
+}
+
+/* what the page has on the screen: the saves of a directory, and no question */
+static qboolean
+sl_shows(int d)
+{
+	const menuframework_s *m = M_GetActiveMenu();
+
+	return m && m->nitems > SL_SAVE1 && !strstr(m->statusbar, "delete") &&
+		strstr(((const menucommon_s *)m->items[SL_SAVE1])->name, d ? "mod save1" : "own save1");
+}
+
+static void
+sl_open(const char *page, int row)
+{
+	sl_line(va("%s\n", page));
+	T_REQUIRE(M_GetActiveMenu() != NULL);
+	tm_Draw();
+	T_CHECK(sl_shows(sl_dir()));
+	M_GetActiveMenu()->cursor = row;
+}
+
+/* the player's keys for it on the current row */
+static void
+sl_act(sl_act_t act)
+{
+	if (act == SL_DELETE)
+	{
+		sl_key(K_DEL);
+		sl_key('y');
+	}
+	else
+	{
+		sl_key(K_ENTER);
+	}
+}
+
+/* what it does to the slots of its directory, and to no other */
+static const char *const sl_does[] = {"save1 ", "current ", "save1 current "};
+
+static void
+sl_done(int line, sl_act_t act, int d, const char *what)
+{
+	const char *other = sl_changed(!d), *mine = sl_changed(d);
+
+	if (strcmp(mine, sl_does[act]) || other[0] ||
+		(act == SL_LOAD && Com_ServerState() != ss_pic) ||
+		(act != SL_DELETE && !sl_same(d, "save1", "current")))
+	{
+		t_fail(__FILE__, line, "%s: changed \"%s\" there and \"%s\" in the other directory, state %d",
+			what, mine, other, Com_ServerState());
+	}
+}
+
+/* One change of the directory at one moment of one choice on a page. With
+   again its command comes twice behind the change, which closes the page and
+   opens it in the other directory: a server's text can do that. */
+static void
+sl_case(const char *page, sl_act_t act, sl_way_t way, sl_when_t when, int from, qboolean again)
+{
+	const int to = !from;
+	char what[256];
+	server_state_t state;
+
+	if (way == SL_MESSAGE && !sl_dirs[to][0])
+	{
+		/* a server that plays in baseq2 leaves the client's directory as it is (CL_ParseServerData) */
+		return;
+	}
+
+	snprintf(what, sizeof(what), "%s, %s %s (%s to %s)", page, sl_ways[way], sl_whens[when],
+		from ? "mod" : "own", to ? "mod" : "own");
+	snprintf(what + strlen(what), sizeof(what) - strlen(what), ", %s%s", sl_acts[act],
+		again ? ", the page opened again" : "");
+	sl_begin(way, from);
+	sl_open(page, SL_SAVE1);
+	state = Com_ServerState();
+
+	if (when == SL_QUEUED)
+	{
+		/* a line of the change stands in front of the choice; anything
+		   else comes while a `wait` holds the choice back */
+		if (!sl_change(way, to, true))
+		{
+			Cbuf_AddText("wait\n");
+			Cbuf_Execute();
+		}
+
+		sl_act(act);
+
+		if (!cmd_wait)
+		{
+			Cbuf_Execute();
+			sl_run();
+		}
+		else
+		{
+			Cbuf_Execute();
+			sl_change(way, to, false);
+			sl_run();
+		}
+	}
+	else
+	{
+		if (when == SL_ASKED)
+		{
+			sl_key(K_DEL);
+		}
+
+		sl_change(way, to, false);
+
+		if (again && (way == SL_SERVER || way == SL_MESSAGE))
+		{
+			Cbuf_AddServerText(va("%s\n%s\n", page, page));
+		}
+		else if (again)
+		{
+			Cbuf_AddText(va("%s\n%s\n", page, page));
+		}
+
+		sl_run();
+		T_CHECK(way == SL_END || M_GetActiveMenu() != NULL);
+	}
+
+	if (sl_dir() != to)
+	{
+		t_fail(__FILE__, __LINE__, "%s: the directory did not change", what);
+		return;
+	}
+
+	/* The level's start empties save/current, which holds no game that the
+	   player saved, and may do so in both directories (FIX482). What the
+	   choice puts there is not empty. */
+	for (int d = 0; d < 2 && way == SL_LEVEL; d++)
+	{
+		char *now = sl_read(d, SL_CURRENT);
+
+		if (!strcmp(now, "slot\n"))
+		{
+			free(sl_was[d][SL_CURRENT]);
+			sl_was[d][SL_CURRENT] = now;
+		}
+		else
+		{
+			free(now);
+		}
+	}
+
+	if (when != SL_QUEUED)
+	{
+		/* no frame has shown the other saves yet */
+		if (when == SL_ASKED)
+		{
+			/* the "yes", and a choice where no question is open */
+			sl_key(K_ENTER);
+		}
+		else
+		{
+			sl_act(act);
+			sl_act(act);
+		}
+
+		sl_run();
+	}
+
+	if (sl_changed(0)[0] || sl_changed(1)[0] || Com_ServerState() != state)
+	{
+		t_fail(__FILE__, __LINE__, "%s: changed \"%s\" and \"%s\", state %d to %d", what,
+			sl_changed(0), sl_changed(1), state, Com_ServerState());
+		return;
+	}
+
+	if (when == SL_QUEUED || way == SL_END)
+	{
+		T_CHECK(M_GetActiveMenu() == NULL);
+		return;
+	}
+
+	/* the next frame shows them, with no question left, and then the same keys act on one of them */
+	tm_Draw();
+
+	if (!sl_shows(to))
+	{
+		t_fail(__FILE__, __LINE__, "%s: the page shows \"%s\", \"%s\"", what,
+			((menucommon_s *)M_GetActiveMenu()->items[SL_SAVE1])->name, M_GetActiveMenu()->statusbar);
+		return;
+	}
+
+	T_EQ_INT(M_GetActiveMenu()->cursor, SL_SAVE1);
+	sl_act(act);
+	sl_run();
+	sl_done(__LINE__, act, to, what);
+}
+
+static void
+sl_start(void)
+{
+	tm_Init();
+	stub_client_cvars();
+	Cvar_ForceSet("deathmatch", "0");
+	Cvar_ForceSet("coop", "0");
+	Cvar_ForceSet("singleplayer", "1");
+	snprintf(sl_root, sizeof(sl_root), "%s", FS_Gamedir());
+	*strrchr(sl_root, '/') = '\0';
+	sl_module();
+}
+
+static void
+sl_changes_child(void *arg)
+{
+	sl_start();
+
+	/* the first page of all opens in another directory than that of the start */
+	sl_begin(SL_PLAYER, 1);
+	sl_line("menu_loadgame\n");
+	T_REQUIRE(M_GetActiveMenu() != NULL);
+	M_GetActiveMenu()->cursor = SL_SAVE1;
+	sl_act(SL_DELETE);
+	sl_act(SL_LOAD);
+	sl_run();
+	T_EQ_STR(sl_changed(0), "");
+	T_EQ_STR(sl_changed(1), "");
+	tm_Draw();
+	sl_act(SL_DELETE);
+	sl_done(__LINE__, SL_DELETE, 1, "the first page, after a frame");
+
+	for (int i = 0; i < 2 * SL_WHENS * SL_WAYS * 2; i++)
+	{
+		const sl_when_t when = i / (SL_WAYS * 2) % SL_WHENS;
+		const sl_way_t way = i / 2 % SL_WAYS;
+		const qboolean again = i >= SL_WHENS * SL_WAYS * 2;
+
+		if (again && (when == SL_QUEUED || way == SL_END))
+		{
+			/* no page is open then */
+			continue;
+		}
+
+		if (when != SL_QUEUED)
+		{
+			/* the delete is done with the key, so nothing of it waits */
+			sl_case("menu_loadgame", SL_DELETE, way, when, i & 1, again);
+		}
+
+		if (when != SL_ASKED)
+		{
+			sl_case("menu_loadgame", SL_LOAD, way, when, i & 1, again);
+		}
+
+		if (way == SL_LEVEL)
+		{
+			/* the page for saving opens in a game of the player's alone */
+			if (when != SL_QUEUED)
+			{
+				sl_case("menu_savegame", SL_DELETE, way, when, i & 1, again);
+			}
+
+			if (when != SL_ASKED)
+			{
+				sl_case("menu_savegame", SL_SAVE, way, when, i & 1, again);
+			}
+		}
+	}
+
+	/* a "no" and the way out wait for no frame */
+	sl_begin(SL_PLAYER, 0);
+	sl_open("menu_loadgame", SL_SAVE1);
+	sl_key(K_DEL);
+	sl_change(SL_PLAYER, 1, false);
+	sl_run();
+	sl_key(K_ESCAPE);
+	T_CHECK(sl_shows(0));
+	sl_key(K_ESCAPE);
+	T_CHECK(M_GetActiveMenu() == NULL);
+	T_EQ_STR(sl_changed(0), "");
+	T_EQ_STR(sl_changed(1), "");
+	printf("slots end\n");
+}
+
+static const char *
+sl_test(void (*fn)(void *))
+{
+	static byte map[4096];
+	static char out[1 << 18];
+	const int len = t272_build_map(map, "{\n\"classname\" \"worldspawn\"\n}\n", 0);
+
+	t_write_file("data/baseq2/maps/t517m.bsp", map, len);
+	t_write_file("data/baseq2/" SL_LIB, "x", 1);
+	T_EQ_INT(t_expect_exit(fn, NULL, out, sizeof(out)), 0);
+	T_CHECK(strstr(out, "slots end") != NULL);
+	Sys_Remove(va("%s/data/baseq2/" SL_LIB, t_tmpdir()));
+
+	return out;
+}
+
+/* The directory changes with the page open, in each way that there is, in
+   front of the choice, between the question and the "yes", and before the
+   queued line of the choice has run, and the page can be closed and opened
+   again behind the change, or be the first to open: nothing is deleted, loaded or written
+   over in either directory. The next frame shows the games of the new one,
+   and there the same keys work. */
+TEST(menu_slots_of_another_directory_are_left_alone)
+{
+	sl_test(sl_changes_child);
+}
+
+/* the page opens and its keys come with no frame in between, as from a player who is quicker than one */
+static void
+sl_at_once(int line, const char *page, sl_act_t act, int d)
+{
+	sl_line(va("%s\n", page));
+	T_REQUIRE(M_GetActiveMenu() != NULL);
+	M_GetActiveMenu()->cursor = SL_SAVE1;
+	sl_act(act);
+	sl_run();
+	sl_done(line, act, d, page);
+	M_ForceMenuOff();
+	sl_make();
+}
+
+static void
+sl_no_change_child(void *arg)
+{
+	sl_start();
+
+	/* before the first frame of either page */
+	sl_begin(SL_PLAYER, 0);
+	sl_at_once(__LINE__, "menu_loadgame", SL_DELETE, 0);
+	sl_at_once(__LINE__, "menu_loadgame", SL_LOAD, 0);
+	sl_begin(SL_LEVEL, 0);
+	sl_at_once(__LINE__, "menu_savegame", SL_DELETE, 0);
+	sl_at_once(__LINE__, "menu_savegame", SL_SAVE, 0);
+
+	for (int d = 0; d < 2; d++)
+	{
+		for (int save = 0; save < 2; save++)
+		{
+			const char *page = save ? "menu_savegame" : "menu_loadgame";
+			const sl_act_t act = save ? SL_SAVE : SL_LOAD;
+
+			sl_begin(save ? SL_LEVEL : SL_PLAYER, d);
+			sl_open(page, SL_SAVE1);
+
+			/* any other key is a "no", and Esc leaves the page */
+			sl_key(K_DEL);
+			T_CHECK(!sl_shows(d));
+			sl_key('n');
+			T_CHECK(sl_shows(d));
+			sl_key(K_DEL);
+			sl_key(K_ESCAPE);
+			T_CHECK(sl_shows(d));
+			sl_key(K_ESCAPE);
+			T_CHECK(M_GetActiveMenu() == NULL);
+			sl_run();
+			T_EQ_STR(sl_changed(0), "");
+			T_EQ_STR(sl_changed(1), "");
+
+			/* the delete is done with the key */
+			sl_open(page, SL_SAVE1);
+			sl_act(SL_DELETE);
+			sl_done(__LINE__, SL_DELETE, d, page);
+			T_CHECK(!sl_shows(d) && M_GetActiveMenu() != NULL);
+			sl_make();
+			M_ForceMenuOff();
+			sl_open(page, SL_QUICK);
+			sl_act(SL_DELETE);
+			T_EQ_STR(sl_changed(d), "quick ");
+			T_EQ_STR(sl_changed(!d), "");
+
+			/* and the other choice with the line that it queues */
+			sl_make();
+			M_ForceMenuOff();
+			sl_open(page, SL_SAVE1);
+			sl_act(act);
+			T_CHECK(M_GetActiveMenu() == NULL);
+			T_EQ_STR(sl_changed(d), "");
+			sl_run();
+			sl_done(__LINE__, act, d, page);
+
+			/* one that was on the screen before */
+			sl_begin(save ? SL_LEVEL : SL_PLAYER, d);
+			sl_at_once(__LINE__, page, SL_DELETE, d);
+			sl_at_once(__LINE__, page, act, d);
+			T_EQ_INT(sl_dir(), d);
+		}
+	}
+
+	printf("slots end\n");
+}
+
+/* Without a change of the directory a delete, a load and a save do what they
+   did, in the player's own directory and in a mod. */
+TEST(menu_slots_work_without_a_change)
+{
+	sl_test(sl_no_change_child);
+}
+
+/* as a `load` that ends a connection does: it queues, and the directory changes while it runs */
+static void
+sl_go(void)
+{
+	Cbuf_AddText("set t517_d 1\n");
+	Cbuf_ExecuteText(EXEC_NOW, va("game \"%s\"", sl_dirs[1]));
+}
+
+static void
+sl_buffer_child(void *arg)
+{
+	cbufline_t line;
+
+	sl_start();
+
+	/* A load that waits for a level to begin, and the directory changes in that
+	   time, or once the level has begun; with other text around it. The one in
+	   front is the longer, so that no half of the marks is enough. */
+	for (int i = 0; i < 2; i++)
+	{
+		sl_begin(SL_PLAYER, 0);
+		sl_open("menu_loadgame", SL_SAVE1);
+		Cbuf_AddText(i ? "set t517_a a_second_word_that_is_longer_than_all_the_rest\n" :
+			"set t517_a a_first_word_that_is_longer_than_all_the_rest\n");
+		sl_act(SL_LOAD);
+		Cbuf_AddText(i ? "set t517_b 2\n" : "set t517_b 1\n");
+
+		Cbuf_CopyToDefer();
+
+		if (i)
+		{
+			Cbuf_InsertFromDefer();
+			Cbuf_InsertText(va("game \"%s\"\n", sl_dirs[1]));
+		}
+		else
+		{
+			Cbuf_AddText(va("game \"%s\"\n", sl_dirs[1]));
+		}
+
+		sl_run();
+		T_EQ_INT(sl_dir(), 1);
+		T_EQ_STR(sl_changed(0), "");
+		T_EQ_STR(sl_changed(1), "");
+		T_CHECK(!strncmp(Cvar_VariableString("t517_a"), i ? "a_second_" : "a_first_", 8));
+		T_EQ_STR(Cvar_VariableString("t517_b"), i ? "2" : "1");
+	}
+
+	/* the mark is the line's, not that of what it queues */
+	sl_begin(SL_PLAYER, 0);
+	Cmd_AddCommand("t517_go", sl_go);
+	line = Cbuf_BeginSlots();
+	Cbuf_AddText("t517_go\n");
+	Cbuf_EndKey(line);
+	sl_run();
+	T_EQ_INT(sl_dir(), 1);
+	T_EQ_STR(Cvar_VariableString("t517_d"), "1");
+
+	/* nor is it on the text after the key */
+	Cbuf_AddText("set t517_e 1\n");
+	Cbuf_DropSlots();
+	sl_run();
+	T_EQ_STR(Cvar_VariableString("t517_e"), "1");
+	printf("slots end\n");
+}
+
+/* A change of the directory takes the choice of a game out of what waits, in
+   both buffers, and nothing else. */
+TEST(menu_slots_leave_the_other_lines)
+{
+	sl_test(sl_buffer_child);
+}
+
+/* the player's keys for a load, in the middle of a line: the client reads them in a server's "precache" */
+static void
+sl_keys(void)
+{
+	sl_act(SL_LOAD);
+}
+
+static void
+sl_error(void)
+{
+	Com_Error(ERR_DROP, "t517");
+}
+
+/* how a load gets into the buffer, and what then happens to the run */
+static const struct { const char *name, *text; qboolean server; } sl_runs[] = {
+	{"a key in a server's line", "t517_keys\n", true},
+	{"a key in the player's line", "t517_keys\n", false},
+	{"a run that is stopped", "t517_keys; t517_loop\n", false},
+	{"a run that ends in an error", "t517_keys; t517_error\n", false},
+	{"a server's line that ends in an error", "t517_keys; t517_error\n", true},
+};
+
+static void
+sl_runs_child(void *arg)
+{
+	sl_start();
+	Cmd_AddCommand("t517_keys", sl_keys);
+	Cmd_AddCommand("t517_error", sl_error);
+	sl_line("alias t517_loop t517_loop\n");
+
+	for (int i = 0; i < 2 * (int)ARRLEN(sl_runs); i++)
+	{
+		char what[128];
+
+		snprintf(what, sizeof(what), "%s, %s", sl_runs[i / 2].name,
+			(i & 1) ? "then another directory" : "and no change");
+		sl_begin(SL_PLAYER, 0);
+		sl_open("menu_loadgame", SL_SAVE1);
+		Cbuf_NewFrame();
+
+		if (sl_runs[i / 2].server)
+		{
+			Cbuf_AddServerText(sl_runs[i / 2].text);
+		}
+		else
+		{
+			Cbuf_AddText(sl_runs[i / 2].text);
+		}
+
+		/* the line alone: a `wait` holds back what the key queued */
+		Cbuf_AddText("wait\n");
+
+		if (YQ2_SETJMP(abortframe) == 0)
+		{
+			Cbuf_Execute();
+		}
+
+		t_rearm_abortframe();
+		T_CHECK(M_GetActiveMenu() == NULL);
+
+		if (sl_changed(0)[0])
+		{
+			t_fail(__FILE__, __LINE__, "%s: the load did not wait", what);
+		}
+
+		/* in front of the load */
+		if (i & 1)
+		{
+			Cbuf_InsertText(va("game \"%s\"\n", sl_dirs[1]));
+		}
+
+		sl_run();
+		T_EQ_INT(sl_dir(), i & 1);
+
+		if (!(i & 1))
+		{
+			sl_done(__LINE__, SL_LOAD, 0, what);
+		}
+		else if (sl_changed(0)[0] || sl_changed(1)[0])
+		{
+			t_fail(__FILE__, __LINE__, "%s: changed \"%s\" and \"%s\"", what, sl_changed(0), sl_changed(1));
+		}
+	}
+
+	/* an error in the key itself: the next text has no mark of it */
+	sl_begin(SL_PLAYER, 0);
+
+	if (YQ2_SETJMP(abortframe) == 0)
+	{
+		Cbuf_BeginSlots();
+		sl_error();
+	}
+
+	t_rearm_abortframe();
+	sl_line(va("game \"%s\"; set t517_f 1\n", sl_dirs[1]));
+	T_EQ_INT(sl_dir(), 1);
+	Cbuf_AddText("set t517_g 1\n");
+	Cbuf_DropSlots();
+	sl_run();
+	T_EQ_STR(Cvar_VariableString("t517_f"), "1");
+	T_EQ_STR(Cvar_VariableString("t517_g"), "1");
+	printf("slots end\n");
+}
+
+/* What a key on the page queues is the player's, whatever line runs then, and
+   is no text that this line started (FIX507): it is done if the run is
+   stopped or ends in an error, but not in another directory. */
+TEST(menu_slots_of_a_key_in_a_line)
+{
+	const char *out = sl_test(sl_runs_child);
+
+	T_CHECK(strstr(out, "Stopped at \"t517_loop\"") != NULL);
+	T_CHECK(strstr(out, "ERROR: t517") != NULL);
+}
+
+/* a load of the player's from the page, which waits */
+static void
+sl_load_waits(void)
+{
+	static const char own[] = "set t517_c 1\nwait\nset t517_c 2\n", mod[] = "set t517_m 1\n";
+
+	sl_begin(SL_PLAYER, 0);
+	t_write_file("data/baseq2/config.cfg", own, sizeof(own) - 1);
+	t_write_file("data/t517mod/config.cfg", mod, sizeof(mod) - 1);
+	sl_line("exec config.cfg\n");
+	T_CHECK(Qcommon_ConfigMayBeWritten());
+	sl_open("menu_loadgame", SL_SAVE1);
+	Cbuf_AddText("set t517_h 1\n");
+	sl_act(SL_LOAD);
+}
+
+static void
+sl_config_child(void *arg)
+{
+	sl_start();
+
+	/* the line of the page runs: what was loaded stays loaded, and what was not does not become it */
+	for (int i = 0; i < 2; i++)
+	{
+		sl_load_waits();
+
+		if (i)
+		{
+			Qcommon_ConfigNotLoaded();
+		}
+
+		sl_run();
+		sl_done(__LINE__, SL_LOAD, 0, "a load behind a config.cfg");
+		T_EQ_INT(Qcommon_ConfigMayBeWritten(), !i);
+	}
+
+	/* the file is loaded again in front of it: what waits before the line is none of a load's */
+	sl_load_waits();
+	Cbuf_InsertText("exec config.cfg\n");
+	sl_run();
+	sl_done(__LINE__, SL_LOAD, 0, "a config.cfg in front of a load");
+	T_CHECK(Qcommon_ConfigMayBeWritten());
+
+	/* a level began, so the line is in front of the rest of a file, which is
+	   loaded again; and then the directory changes */
+	sl_load_waits();
+	Cbuf_CopyToDefer();
+	Cbuf_AddText("exec config.cfg\n");
+	cmd_wait = 0;
+	Cbuf_Execute();
+	T_EQ_STR(Cvar_VariableString("t517_c"), "1");
+	Cbuf_InsertFromDefer();
+	Cbuf_InsertText(va("exec config.cfg; game \"%s\"\n", sl_dirs[1]));
+	sl_run();
+	T_EQ_INT(sl_dir(), 1);
+	T_EQ_STR(sl_changed(0), "");
+	T_EQ_STR(sl_changed(1), "");
+
+	/* another file is loaded in front of the rest of this one, which has the
+	   mark of a load then; the directory changes, and the rest still runs */
+	sl_load_waits();
+	Cbuf_InsertText("exec config.cfg\n");
+	cmd_wait = 0;
+	Cbuf_Execute();
+	T_EQ_STR(Cvar_VariableString("t517_c"), "1");
+	t_write_file("data/baseq2/config.cfg", "set t517_c 3\n", 13);
+	Cbuf_InsertText(va("exec config.cfg; game \"%s\"\n", sl_dirs[1]));
+	sl_run();
+	T_EQ_INT(sl_dir(), 1);
+	T_EQ_STR(Cvar_VariableString("t517_c"), "2");
+	T_EQ_STR(Cvar_VariableString("t517_m"), "1");
+	T_EQ_STR(sl_changed(0), "");
+	T_EQ_STR(sl_changed(1), "");
+
+	Sys_Remove(va("%s/config.cfg", FS_Gamedir()));
+	Sys_Remove(va("%s/%s/config.cfg", sl_root, BASEDIRNAME));
+	printf("slots end\n");
+}
+
+/* The mark of the page's line is made of the two of a config.cfg's load
+   (CBUF_SLOT). Neither is taken for the other: such a line loads and forgets
+   no config.cfg, and a line of a load is not dropped with it (FIX491). */
+TEST(menu_slots_are_no_config)
+{
+	sl_test(sl_config_child);
+}

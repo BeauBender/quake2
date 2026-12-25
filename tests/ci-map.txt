@@ -28,7 +28,8 @@
 # runs every harness check and every mutant. A glob is a case pattern over
 # the whole path: "*" matches "/" too, and letter case is ignored. Every
 # check of tests/ci-checks.txt is in one group; a check no line names runs
-# in the fast job.
+# in the fast job. A change of texts only runs the checks that
+# scripts/text-select.sh names, in the fast job, and no other (PERF16).
 #
 # Added lines (PERF5, docs/runbook/PERF5.md): a change that only adds lines
 # to this map and to tests/ci-checks.txt selects what the map at its base
@@ -158,6 +159,8 @@ mutants check-bench.sh scripts/bench/bench.sh
 mutants check-bench.sh scripts/bench/core/*
 mutants check-bench.sh scripts/bench/adapters/*
 mutants check-bench.sh scripts/bench/cases/*
+# in the copy of scripts/bench/ too, though no mutant runs it (TASK354)
+mutants check-bench.sh scripts/bench/presets.sh
 # a lint over every file under scripts/ (its guard scans each one for a kill
 # outside the primitive, a .c file too: FIX316), and the probes' tests/lib/proc.sh
 harness check-bounded-run.sh scripts/*
@@ -192,8 +195,9 @@ harness check-gate-parallel.sh scripts/test.sh
 harness check-gate-parallel.sh scripts/bench/*
 harness check-gate-parallel.sh tests/lib/*
 # its mutants change scripts/test.sh, scripts/gate-checks.sh,
-# scripts/lib/supervise.c (a "full" path) and this self-test's own lines
-# (TASK305), and the cases run them beside scripts/bench/core/common.sh,
+# scripts/lib/supervise.c and its header ("full" paths) and this
+# self-test's own lines (TASK305), and the cases run them beside
+# scripts/bench/core/common.sh,
 # scripts/lib/supervise.* (a "full" path) and tests/lib/proc.sh
 mutants check-gate-parallel.sh tests/check-gate-parallel.sh
 mutants check-gate-parallel.sh scripts/test.sh
@@ -267,12 +271,14 @@ mutants check-ref-metal.sh third_party/sdl3.make
 mutants check-ref-metal.sh Makefile
 mutants check-ref-metal.sh scripts/rt/*
 # check-ci-map: its mutants edit the selector, scripts/ci-checks.sh and the
-# workflows (all fixed paths), the map (under tests/), scripts/test.sh, and run in
+# workflows (all fixed paths), the map (under tests/), scripts/test.sh, read
+# the list of scripts/text-select.sh (PERF16), and run in
 # trees that copy every tests/check-*.sh and the files the mutants of the
 # other checks change
 mutants check-ci-map.sh tests/check-ci-map.sh
 mutants check-ci-map.sh tests/*
 mutants check-ci-map.sh scripts/test.sh
+mutants check-ci-map.sh scripts/text-select.sh
 mutants check-ci-map.sh scripts/bench/core/common.sh
 # check-ios: its mutants are scratch objects, plists and make arguments, run
 # through the assertions of the check itself (refused, mk_refused): they read
@@ -316,6 +322,7 @@ fast check-autorelease-pool.sh
 fast2 check-bench-quake2.sh
 fast check-bsp-loader.sh
 fast check-build-deps.sh
+fast check-call-sites.sh
 fast check-capacity-rerun.sh
 fast check-capacity-split.sh
 fast check-card-acceptance.sh
@@ -334,14 +341,17 @@ fast check-evidence.sh
 fast check-full-suite.sh
 fast check-gate-quick.sh
 fast check-grant.sh
-# its 33 mutants change scripts/lib/grant.c (tests/check-ci-map.sh reads them
+# its mutants change scripts/lib/grant.c (tests/check-ci-map.sh reads them
 # from the check, FAST_MUTFILES); any other change runs the plain cases (15 s
 # against 94 s; FIX316). No mutant reads scripts/lib/grant.sh, which its
 # helper cases run on every change: that line is cost alone, kept so that a
 # change to how the grant is built runs the whole check. grant.* has no "full"
 # rule: the checks that copy and run the grant (check-bench, check-bench-entry,
 # check-bounded-run, check-metalfx-report) map it with their mutants, and
-# "full" would run every check
+# "full" would run every check. The header it includes, supervise_group.h, is
+# a "full" path (scripts/lib/supervise*), and check-supervise.sh, which runs
+# its cases of the group's stop against the grant too, runs on every change
+# with all its mutants (TASK372)
 mutants check-grant.sh tests/check-grant.sh
 mutants check-grant.sh scripts/lib/grant.c
 mutants check-grant.sh scripts/lib/grant.sh
@@ -379,6 +389,7 @@ fast check-qfopen-sites.sh
 fast check-readers-of.sh
 fast check-ref-metal.sh
 fast check-refrecord.sh
+fast check-release-tag.sh
 fast check-removed-deps.sh
 fast check-rt-variations.sh
 fast check-runbook-dedupe.sh
@@ -393,6 +404,7 @@ fast check-sdl-dynapi.sh
 fast check-static-modules.sh
 fast check-stop-invariants.sh
 fast check-supervise.sh
+fast check-text-only.sh
 fast check-title-fit.sh
 fast check-tool-builds.sh
 fast2 check-tvos.sh
