@@ -801,6 +801,10 @@ void Cvar_Borrow(const char *var_name, const char *value);
 void Cvar_GiveBack(const char *var_name);
 int Cvar_LentWrites(void);
 
+/* how often a line with a server's bytes in it, a demo's text too, has */
+/* changed the value of a cvar that was borrowed then. What the renderer */
+/* writes in such a line does not count (TASK374). */
+
 /* sets a registered cvar for the engine's use (FIX483). Until GiveBack, */
 /* the configuration has the value from before, and the player's text sets */
 /* that one; a server's text and the engine still set the cvar itself. */

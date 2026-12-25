@@ -200,7 +200,7 @@ The first select says what it will do, and that it ends the game if one is
 on; the second starts it. It plays a demo as fast as it goes for at most 15
 seconds, in one look of its own, and then opens the page again with the
 result ("0.43 of an M6"). Escape, the menu button of a controller or of the
-touch controls, or a tap stops it; then nothing has changed. It writes none of
+touch controls, or a tap stops it; then none of your settings has changed. It writes none of
 your settings: where a preset would be another look now, its line says "pick
 it again to fit". A phone or a tablet is slower when it is warm, so measure
 again after you have played for a while if the frame rate has dropped; the
