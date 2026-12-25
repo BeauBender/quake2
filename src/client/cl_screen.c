@@ -296,10 +296,11 @@ SCR_DrawCenterString(void)
 		}
 
 		x = ((viddef.width / scale) - (l * char_unscaled_width)) / 2;
-		SCR_DirtyRect(x * scale, y * scale, l * char_unscaled_width * scale, char_unscaled_height * scale);
 
 		for (j = 0; j < l; j++, x += char_unscaled_width)
 		{
+			/* each letter where it is drawn: at a fractional scale the last can end right of the line's scaled width */
+			SCR_DirtyRect(x * scale, y * scale, char_unscaled_width * scale, char_unscaled_height * scale);
 			Draw_CharScaled(x * scale, y * scale, start[j], scale);
 
 			if (!remaining--)
@@ -1100,9 +1101,6 @@ SCR_DrawFieldScaled(int x, int y, int color, int width, int value, float factor)
 		width = 5;
 	}
 
-	SCR_AddDirtyPoint(x, y);
-	SCR_AddDirtyPoint(x + (width * CHARACTER_WIDTH + 2) * factor, y + factor * 24);
-
 	Com_sprintf(num, sizeof(num), "%i", value);
 	l = (int)strlen(num);
 
@@ -1127,7 +1125,7 @@ SCR_DrawFieldScaled(int x, int y, int color, int width, int value, float factor)
 			frame = *ptr - '0';
 		}
 
-		Draw_PicScaled(x, y, sb_nums[color][frame], factor);
+		SCR_DrawPicOver(x, y, sb_nums[color][frame], factor);
 		x += CHARACTER_WIDTH * factor;
 		ptr++;
 		l--;

@@ -124,6 +124,9 @@ static image_t other = { .width = 128, .height = 128, .asset_width = 128, .asset
 /* a mod's, or a new skin's: wider than the smallest view at 640x480 */
 static image_t wide = { .width = 300, .height = 32, .asset_width = 300, .asset_height = 32,
 	.mip_levels = 1, .pixels = { other_pixels } };
+/* a digit of a status bar; a mod's, larger than the game's 16x24 */
+static image_t digit = { .width = 20, .height = 30, .asset_width = 20, .asset_height = 30,
+	.mip_levels = 1, .pixels = { other_pixels } };
 
 struct image_s *
 R_FindPic(const char *name, findimage_t find)
@@ -137,6 +140,11 @@ R_FindPic(const char *name, findimage_t find)
 		{
 			return &wide;
 		}
+	}
+
+	if (!strncmp(name, "num_", 4) || !strncmp(name, "anum_", 5))
+	{
+		return &digit;
 	}
 
 	return strcmp(name, "backtile") ? &other : &tile;
@@ -298,8 +306,8 @@ set_cvars(void)
 	log_stats = Cvar_Get("log_stats", "0", 0);
 }
 
-/* a game's status bar, the same one hidden, a mod that has none, and that
-   mod with the console down */
+/* a game's status bar, the same one hidden (it marks nothing), a mod that
+   has none, and that mod with the console down */
 static const struct
 {
 	const char *hudscale, *layout;
@@ -349,6 +357,8 @@ loaded_view(void *arg)
 	int i, draws;
 
 	start_client(v->w, v->h, va("%d", v->viewsize));
+	/* three digits, so that the number begins left of the smallest view */
+	cl.frame.playerstate.stats[STAT_HEALTH] = 100;
 
 	for (i = 0; i < 8 && !t_failures(); i++)
 	{
@@ -393,9 +403,9 @@ TEST(soft_border_is_drawn_after_the_loading_screen)
 	   bar begins left of the smallest view, so it takes two calls, and so
 	   does the console, which is wider than any view */
 	small_view_t views[] = {
-		{ 640, 480, 40, { 2, 1, 0, 2 } }, { 640, 480, 90, { 1, 1, 0, 2 } }, { 640, 480, 99, { 1, 1, 0, 2 } },
-		{ WIDE_W, WIDE_H, 40, { 2, 1, 0, 2 } }, { WIDE_W, WIDE_H, 90, { 1, 1, 0, 2 } },
-		{ WIDE_W, WIDE_H, 99, { 1, 1, 0, 2 } } };
+		{ 640, 480, 40, { 2, 0, 0, 2 } }, { 640, 480, 90, { 1, 0, 0, 2 } }, { 640, 480, 99, { 1, 0, 0, 2 } },
+		{ WIDE_W, WIDE_H, 40, { 2, 0, 0, 2 } }, { WIDE_W, WIDE_H, 90, { 1, 0, 0, 2 } },
+		{ WIDE_W, WIDE_H, 99, { 1, 0, 0, 2 } } };
 	char out[4096];
 	size_t i;
 
@@ -550,6 +560,7 @@ static const struct
 	{ "hnum", LAYOUT, "xl 8 yb -40 hnum" },
 	{ "anum", LAYOUT, "xl 8 yb -40 anum" },
 	{ "rnum", LAYOUT, "xl 8 yb -40 rnum" },
+	{ "num", LAYOUT, "xl 8 yb -40 num 3 1" },
 	{ "upscale_textures", UPSCALE },
 	{ "the optimizer", OPTIMIZE },
 	{ "pause", PAUSED },
@@ -578,14 +589,11 @@ show_over(over_t what, const char *layout, qboolean on)
 	scr_draw_loading = on && what == LOADING;
 }
 
+/* a client with a text, a picture or a number for every one of them */
 static void
-drawn_over(void *arg)
+start_drawn_over(int w, int h)
 {
-	const small_view_t *v = arg;
-	size_t i;
-	int over, wrong, after, draws;
-
-	start_client(v->w, v->h, "40");
+	start_client(w, h, "40");
 	pics = true;
 	Q_strlcpy(cl.configstrings[1], "a_text_of_the_mod", sizeof(cl.configstrings[0]));
 	Q_strlcpy(cl.configstrings[CS_IMAGES + 1], "wide", sizeof(cl.configstrings[0]));
@@ -598,6 +606,16 @@ drawn_over(void *arg)
 	cl.frame.playerstate.stats[STAT_FLASHES] = 7;
 	cl.frame.playerstate.stats[1] = 1;
 	cl.frame.playerstate.stats[2] = 1;
+}
+
+static void
+drawn_over(void *arg)
+{
+	const small_view_t *v = arg;
+	size_t i;
+	int over, wrong, after, draws;
+
+	start_drawn_over(v->w, v->h);
 
 	for (i = 0; i < ARRLEN(overs); i++)
 	{
@@ -630,6 +648,67 @@ TEST(soft_border_keeps_nothing_that_was_drawn_over_it)
 	for (i = 0; i < ARRLEN(views); i++)
 	{
 		T_EQ_INT(t_expect_exit(drawn_over, &views[i], out, sizeof(out)), 0);
+	}
+}
+
+typedef struct
+{
+	int w, h;
+	const char *scales[8];
+} scales_t;
+
+/* The same at scales that are not whole, where a place and a size are cut to
+   whole pixels one by one: two frames of each thing, one for each of the
+   renderer's buffers, and the three after them. */
+static void
+drawn_over_scaled(void *arg)
+{
+	const scales_t *v = arg;
+	size_t i, k;
+	int over, wrong, draws;
+
+	start_drawn_over(v->w, v->h);
+	T_EQ_INT(game_frames(4, &draws), 0);
+
+	for (k = 0; v->scales[k]; k++)
+	{
+		Cvar_Set("r_consolescale", v->scales[k]);
+		Cvar_Set("r_hudscale", v->scales[k]);
+		Cvar_Set("r_menuscale", v->scales[k]);
+
+		for (i = 0; i < ARRLEN(overs); i++)
+		{
+			show_over(overs[i].what, overs[i].layout, true);
+			over = game_frames(2, &draws);
+			show_over(overs[i].what, overs[i].layout, false);
+			wrong = game_frames(3, &draws);
+
+			/* soft draws no picture that does not fit beside its place,
+			   as the wide one of the connection in the smaller window */
+			if ((over != 2 && overs[i].what != NET) || wrong)
+			{
+				t_fail(__FILE__, __LINE__, "%dx%d, scale %s, %s: over the border in %d of 2 frames; after it %d "
+					"of 3 frames wrong, %d pixels in the last", win_w, win_h, v->scales[k], overs[i].name,
+					over, wrong, untiled);
+				SCR_DirtyScreen();
+				game_frames(3, &draws);
+			}
+		}
+	}
+}
+
+TEST(soft_border_keeps_nothing_at_a_scale_that_is_not_whole)
+{
+	/* up to the most that each window allows; the centre text's last letter
+	   ends right of the whole line's width at 1.04, 1.09 and 2.03 */
+	scales_t sizes[] = { { 640, 480, { "1.04", "1.09", "1.5", "1.99" } },
+		{ WIDE_W, WIDE_H, { "2.03", "2.13", "2.25" } } };
+	char out[16384];
+	size_t i;
+
+	for (i = 0; i < ARRLEN(sizes); i++)
+	{
+		T_EQ_INT(t_expect_exit(drawn_over_scaled, &sizes[i], out, sizeof(out)), 0);
 	}
 }
 
