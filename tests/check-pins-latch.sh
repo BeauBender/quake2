@@ -121,7 +121,7 @@ for g in 'src/common/clientserver.c:if ((code == ERR_DROP) && CL_PinsRun())' \
 done
 # config.cfg's two guards, and the writer's question to the second: each is a
 # line of its own function (FIX491), since the same text can stand elsewhere
-for g in 'src/common/frame.c:Qcommon_ExecConfigs:if (CL_PinsRun())' \
+for g in 'src/common/frame.c:Qcommon_LoadConfigs:if (CL_PinsRun())' \
 	'src/client/cl_main.c:CL_ConfigMayBeWritten:return (cls.state != ca_uninitialized) && !CL_PinsRun() &&' \
 	'src/client/cl_main.c:CL_WriteConfiguration:if (!CL_ConfigMayBeWritten())'; do
 	f=${g%%:*}
