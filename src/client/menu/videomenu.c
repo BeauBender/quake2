@@ -2791,11 +2791,42 @@ GfxSpeed(void)
 	return VidRules_GfxSpeed(Cvar_VariableString("r_gpu"));
 }
 
-/* the look that preset p gives now, at the size of the frame */
+static qboolean s_gfx_servers_size;	/* the renderer started at a size that a server's line had a part in */
+
+/* a server's line wrote one of the cvars that decide the size of the frame: SetMode of the renderer and
+   GLimp_InitGraphics read them, vid_displayindex picks the screen, and vid_rate one of two modes of the same size in
+   points that may differ in pixels */
+static qboolean
+GfxServersSize(void)
+{
+	static const char *const cvars[] = { "r_mode", "r_customwidth", "r_customheight", "vid_fullscreen",
+		"vid_highdpiaware", "vid_displayindex", "vid_rate" };
+
+	for (int i = 0; i < ARRLEN(cvars); i++)
+	{
+		if (Cvar_ServerWrote(cvars[i]))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+/* the size of the frame is the player's; else it does not choose what is saved as theirs */
+static qboolean
+GfxSizeKnown(void)
+{
+	return !s_gfx_servers_size && !GfxServersSize();
+}
+
+/* the look that preset p gives now, at the size of the frame; 0 x 0 is not known, and taken as a large one */
 static int
 GfxLookFor(int p)
 {
-	return VidRules_GfxFit(p, GfxSpeed(), viddef.width, viddef.height, GfxAvailable(), MetalModeMask());
+	const qboolean known = GfxSizeKnown();
+
+	return VidRules_GfxFit(p, GfxSpeed(), known ? viddef.width : 0, known ? viddef.height : 0, GfxAvailable(),
+		MetalModeMask());
 }
 
 /* the preset the cvars hold now, VIDGFX_CUSTOM for none, and its look: the one the player applied last, with the look
@@ -2828,11 +2859,12 @@ GfxInForce(int *look)
 	return VIDGFX_CUSTOM;
 }
 
-/* the preset in force would be another look now: the size of the frame changed, say */
+/* the preset in force would be another look now: the size of the frame changed, say. Not while that size is not known:
+   there is nothing to fit it to */
 static qboolean
 GfxStale(void)
 {
-	return s_gfx_opened < VIDGFX_COUNT && GfxLookFor(s_gfx_opened) != s_gfx_look;
+	return GfxSizeKnown() && s_gfx_opened < VIDGFX_COUNT && GfxLookFor(s_gfx_opened) != s_gfx_look;
 }
 
 static void
@@ -3134,6 +3166,11 @@ GfxMenu_Rules(void)
 	else if (GfxInForce(&look) == VIDGFX_CUSTOM)
 	{
 		RTSetRule(&s_gfx_fit.generic, (vidrule_t){ 0, "choose a preset first" });
+	}
+	else if (!VidRules_GfxLook(look)->metalfx)
+	{
+		/* no scaler: the optimizer has one size, and would end the game to time it */
+		RTSetRule(&s_gfx_fit.generic, (vidrule_t){ 0, "this preset draws at full size" });
 	}
 	else
 	{
@@ -4196,6 +4233,7 @@ VID_MenuInit(void)
 			var->modified = false;
 		}
 	}
+	s_gfx_servers_size = GfxServersSize();
 	VideoMenu_Init();
 }
 

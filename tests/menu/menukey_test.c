@@ -58,7 +58,8 @@ static float speed; /* sensitivity, the slider "mouse speed" */
  * TASK358: videomenu.c is linked too, with two of its names changed (the
  * script), so the stubs of them below stay for the other tests. While a
  * test has its pages open, its cvars are these: Metal with all it can do,
- * and the preset Balanced in force. Else each cvar is empty.
+ * and the preset Balanced in force, picked at a large size: below full size,
+ * so "fit to this Mac" is live on every screen. Else each cvar is empty.
  */
 void Video_Open(void);
 static qboolean video_real;
@@ -90,7 +91,7 @@ Cvar_VariableString(const char *n)
 {
 	static const char *const set[][2] = {
 		{ "r_metalfx_modes", "15" }, { "r_rt_available", "1" }, { "r_gpu", "11 Apple M6" }, { "optimize_target", "60" },
-		{ "optimize_rank", "rt resolution hdr upscale denoise presentation" }
+		{ "vid_preset_saved", "preset=1:1:0.5" }, { "optimize_rank", "rt resolution hdr upscale denoise presentation" }
 	};
 
 	for (int i = num_video_set - 1; video_real && i >= 0; i--)
@@ -111,7 +112,7 @@ Cvar_VariableString(const char *n)
 
 	for (int i = 0; video_real && i < VidRules_GfxNum(); i++)
 	{
-		const char *v = VidRules_GfxValue(VidRules_GfxFit(VIDGFX_BALANCED, 1, viddef.width, viddef.height, 1, VIDMFX_ALL), i, VIDMFX_ALL);
+		const char *v = VidRules_GfxValue(VidRules_GfxFit(VIDGFX_BALANCED, 1, 0, 0, 1, VIDMFX_ALL), i, VIDMFX_ALL);
 
 		if (v && !strcmp(n, VidRules_GfxRow(i)->cvar))
 		{
