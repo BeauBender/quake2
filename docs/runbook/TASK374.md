@@ -170,6 +170,11 @@ the end of the 13. `optimize_speed_is_bounded_by_the_clock` runs it with a
 fake clock over frames from 0.1 ms to 2 s and restarts and loads of up to 12
 seconds. No load has been timed on a phone.
 
+The first restart waits until the client has left the old level (the first
+tick after the play's `serverdata`). Asked for at the command, it loaded the
+old level again over the collision model that the play had replaced, and a
+game under Retro ended with "CM_InlineModel: bad number" and no result.
+
 The first 60 frames (3 seconds at most) are left out, then up to 300 count;
 under 20, or a speed outside 1/64 to 64, is no result.
 
@@ -317,3 +322,9 @@ look now.
 
 `optimize speed` itself has run on no device with ray tracing: not on the M6,
 an iPhone or an iPad. The development machine is a virtual one without it.
+There a scratch build with the ray tracing and scaler refusals taken out ran
+it in a window, to see it start, stop and restore, not for its rates (without
+ray tracing the look is drawn as Stock): from the demo loop, over a game,
+under Retro with both restarts, and stopped with Escape. The settings came
+back each time, and so did the page. A demo loop went on, and a stopped run
+kept the earlier speed.
