@@ -182,7 +182,9 @@ uses the same pattern, with three names this plan confirms:
 
 - `optimize_state`, set by the client (`optimize.c`), read only, put back
   when written: `0` no run, `1` a timed play (a trial, or the player's
-  own settings, TASK338), `2` the probe. The renderer
+  own settings, TASK338), `2` the probe, `3` the measurement of `optimize
+  speed` ([TASK374](../runbook/TASK374.md)), for which the renderer writes
+  `metal_gpu_busy`. The renderer
   reads it; it changes nothing in the renderer while `0`.
 - `metal_presented`, set by `ref_metal` in `RI_EndFrame` while
   `optimize_state` is not `0`: the frames presented since the renderer
@@ -518,7 +520,8 @@ search tolerates that in two ways:
 
 - The command: `optimize run [name]`, `optimize cancel`, `optimize report`,
   `optimize undo`. `undo` is added to the card's proposal for the undo of
-  section 6.
+  section 6. `optimize speed` came later
+  ([TASK374](../runbook/TASK374.md)).
 - The cvars: `optimize_rank`, `optimize_target`, `optimize_stat`,
   `optimize_rounds`, `optimize_seconds`, `optimize_warmup` and
   `optimize_demo`, each saved with the configuration (`CVAR_ARCHIVE`), and
