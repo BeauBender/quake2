@@ -995,7 +995,12 @@ CL_CheckOrDownload(const char *filename, qboolean allowed)
 		*ptr = '/';
 	}
 
-	if ((!allowed && CL_DownloadOff(filename)) || CL_DownloadFilter(filename))
+	if (!allowed && CL_DownloadOff(filename))
+	{
+		return true;
+	}
+
+	if (CL_DownloadFilter(filename))
 	{
 		return true;
 	}
