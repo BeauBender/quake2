@@ -82,7 +82,8 @@
 # also skips a line holding "echo", so a one-line "git ls-files | while read f;
 # do echo ..." goes unflagged there; (g) sees it.
 # The known readers of an allowed path's content are check-doc-links.sh (every
-# *.md), check-removed-deps.sh (the package-manager scan),
+# *.md), check-removed-deps.sh (the package-manager scan, and in
+# README.md and doc/ the scan for removed renderers),
 # check-doc-names.sh (a glob read of docs/plans/*.md, plus docs/README.md and
 # doc/085_unittests.md), check-unittest-doc.sh (doc/085_unittests.md),
 # check-license-entries.sh (docs/README.md, in a mutant),
@@ -145,6 +146,8 @@ exempt() { # path check
 	"tests/check-doc-names.sh doc/085_unittests.md" | "tests/check-doc-names.sh docs/README.md" | \
 		"tests/check-unittest-doc.sh doc/085_unittests.md" | \
 		"tests/check-license-entries.sh docs/README.md") reads "$2"; return 0 ;;
+	# a real read (TASK382): the names of the renderers that were removed
+	"tests/check-removed-deps.sh README.md") reads "$2"; return 0 ;;
 	esac
 	return 1
 }
