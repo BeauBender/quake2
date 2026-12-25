@@ -2385,7 +2385,13 @@ static int speed_restarts, speed_drops, speed_width, speed_height;
 static void SpeedRestart(void) { speed_restarts++; }
 static void SpeedDrop(void) { speed_drops++; cls.state = ca_disconnected; }
 /* "precache" draws while a level loads, and the renderer reports in it */
-static void SpeedDraws(void) { Cvar_SetByRenderer("metal_presented", "1"); Cvar_SetByRenderer("metal_gpu_busy", "1 0.5"); }
+static void
+SpeedDraws(void)
+{
+	Cvar_SetByRenderer("metal_presented", "1");
+	Cvar_SetByRenderer("metal_gpu_busy", "1 0.5");
+	Cvar_SetValueByRenderer("r_metalfx", 1);
+}
 
 /* a device with settings of the player's own; state and attract: what is behind the page */
 static void
@@ -2508,6 +2514,7 @@ TEST(optimize_speed_measures_the_known_look)
 	T_EQ_INT(Optimize_Running(), 0);
 	speed = VidRules_GfxSpeedKept(Cvar_VariableString(VIDGFX_SPEED_CVAR), SPEED_GPU);
 	T_CHECK(fabs(speed - 0.25) < 0.001);
+	T_CHECK(!Cvar_FindVar("r_presentation")->modified);   /* held as it was: the next one needs no restart either */
 	T_EQ_STR(Optimize_SpeedWhy(), "");
 	SpeedUnchanged();
 	T_EQ_INT(shows, 0);
@@ -2737,7 +2744,8 @@ TEST(optimize_speed_a_servers_line_in_the_run_ends_it)
 {
 	static const char *const lines[] = { "set r_drawworld 0\n", "set gl_znear 4000 a\n", "set r_norefresh 1\nset r_norefresh 0\n",
 		"toggle r_drawentities\n", "viewsize 40\n", "set paused 1\n", "set r_rt_ab \"b r_rt_ao=0\"\n",
-		"set metal_gpu_busy \"1000 7200\"\n", "set r_metalfx_scale 0.34\n", "timedemo 0\ntimedemo 1\n" };
+		"set metal_gpu_busy \"1000 7200\"\n", "set r_metalfx_scale 0.34\n", "timedemo 0\ntimedemo 1\n",
+		"set gl1_stereo 1\n", "set crosshair_3d 1\n", "set crosshair_3d_glow 1\n" };
 
 	for (int i = 0; i < (int)(sizeof(lines) / sizeof(lines[0])); i++)
 	{
@@ -2747,6 +2755,9 @@ TEST(optimize_speed_a_servers_line_in_the_run_ends_it)
 		Cvar_Get("r_norefresh", "0", 0);
 		Cvar_Get("r_drawentities", "1", 0);
 		Cvar_Get("paused", "0", 0);
+		Cvar_Get("gl1_stereo", "0", CVAR_ARCHIVE);
+		Cvar_Get("crosshair_3d", "0", CVAR_ARCHIVE);
+		Cvar_Get("crosshair_3d_glow", "0", CVAR_ARCHIVE);
 		Cvar_Borrow("r_rt_ab", NULL);   /* as RTPreset_Init */
 		Cmd_ExecuteString("optimize speed");
 		OPT_REQUIRE(Optimize_Running());
@@ -2780,6 +2791,29 @@ TEST(optimize_speed_a_servers_line_in_the_run_ends_it)
 	SpeedRestore();
 }
 
+/* the same for "presentation", whatever it is at: the demo's first text comes before a frame is counted, and a restart
+   that it asks for would put the renderer in another look for the whole measurement */
+TEST(optimize_speed_holds_the_presentation_in_every_look)
+{
+	static const char *const looks[] = { "0", "1", "2", "3" };
+
+	for (int i = 0; i < 4; i++)
+	{
+		SpeedFresh(looks[i], ca_active, false);
+		Cmd_ExecuteString("optimize speed");
+		OPT_REQUIRE(Optimize_Running());
+		Server(va("set r_presentation %d\nvid_restart\n", (i == 2) ? 3 : 2));
+		SpeedFrames(1000, 16667, 10);
+		T_EQ_INT(Optimize_Running(), 0);
+		if (Cvar_VariableString(VIDGFX_SPEED_CVAR)[0])
+		{
+			t_fail(__FILE__, __LINE__, "from presentation %s a speed is saved", looks[i]);
+		}
+		SpeedUnchanged();
+		SpeedRestore();
+	}
+}
+
 /* the demo is the player's, not one that a server's line named */
 TEST(optimize_speed_no_server_picks_the_demo)
 {
@@ -2795,10 +2829,10 @@ TEST(optimize_speed_no_server_picks_the_demo)
 	SpeedRestore();
 }
 
-/* every cvar that the Metal renderer registers is held by the look, whoever wrote it, or is here with the reason why it
-   is not. A new one fails here until somebody has decided */
+/* every cvar that the Metal renderer, the client's own files, the window's or the frame loop's register is held by the
+   look, whoever wrote it, or is here with the reason why it is not. A new one fails here until somebody has decided */
 static const char *const speed_free[][2] = {
-	{ "r_presentation", "held apart: a restart, unless it is Stock or Enhanced" },
+	{ "r_presentation", "held apart (Opt_SpeedLook): at Stock or Enhanced as it is, else at Enhanced" },
 	{ "r_md5 r_retexturing r_scale8bittextures r_validation r_nolerp_list r_lerp_list r_fixsurfsky gl1_intensity flushmap",
 		"read as files load; the first two made no difference in the table's rates" },
 	{ "r_mode r_customwidth r_customheight vid_fullscreen", "read as the renderer starts; the size measured is the one drawn" },
@@ -2809,7 +2843,31 @@ static const char *const speed_free[][2] = {
 	{ "r_lerpmodels r_farsee r_lightlevel r_rt_ao_seed", "the same picture's work: a blend, the far plane, a number, a seed" },
 	{ "r_rt_sun_sky metal_view_size metal_rate_start", "the renderer's own answers, and where its rate report starts" },
 	{ "metal_rt_cost metal_presented metal_gpu_busy", "its counts: a server's line that writes one ends the run" },
-	{ "r_rt_available r_metalfx_modes r_gpu optimize_state", "refused from a server" }
+	{ "r_rt_available r_metalfx_modes r_gpu optimize_state", "refused from a server" },
+	/* the client's */
+	{ "timedemo", "held apart (Opt_Speed)" },
+	{ "gl1_stereo_separation gl1_stereo_convergence", "with gl1_stereo alone" },
+	{ "crosshair_3d_glow_r crosshair_3d_glow_g crosshair_3d_glow_b", "with crosshair_3d_glow alone" },
+	{ "graphheight graphscale graphshift", "with the three graphs alone" },
+	{ "crosshair crosshair_scale crosshair_color_r crosshair_color_g crosshair_color_b cl_showfps cl_showspeed r_hudscale "
+		"r_consolescale r_menuscale scr_conspeed scr_centertime scr_showturtle scr_showpause scr_drawall con_notifytime "
+		"con_backaspect", "the 2D part: letters and pictures" },
+	{ "cl_showmiss cl_shownet showclamp cl_stats host_speeds log_stats showtrace developer logfile colorterminal",
+		"lines of text on the console or in a file" },
+	{ "cl_kickangles cl_predict fov", "where the camera looks: a demo has its own field of view, and freezes the prediction" },
+	{ "cl_laseralpha cl_r1q2_lightstyle", "colours: a beam is blended at any alpha, a rocket has its light either way" },
+	{ "cl_vwep cl_noskins skin gender gender_auto game", "which file a model or a skin is" },
+	{ "cl_maxfps vid_maxfps cl_async busywait vid_displayrefreshrate", "the pace: idle time is not counted" },
+	{ "vid_renderer vid_rate vid_displayindex vid_highdpiaware r_msaa_samples",
+		"read as the renderer starts or opens its window, and r_msaa_samples not by Metal" },
+	{ "cl_loadpaused cl_audiopaused cl_unpaused_scvis", "the pause of a game's load, and what goes on in a pause" },
+	{ "cl_footsteps cl_limitsparksounds", "sounds" },
+	{ "cin_force43", "cinematics" },
+	{ "cl_run cl_upspeed cl_forwardspeed cl_sidespeed cl_yawspeed cl_pitchspeed cl_anglespeedkey cl_centertime "
+		"windowed_mouse cfg_unbindall", "the player's input" },
+	{ "cl_nodelta cl_timeout cl_nodownload_list rcon_password rcon_address noudp noipx name rate password spectator",
+		"the connection" },
+	{ "modder version dedicated", "the program" }
 };
 
 static int
@@ -2833,13 +2891,18 @@ SpeedFree(const char *name)
 static void
 SpeedHeldChild(void *arg)
 {
-	static char names[256][64];
+	static char names[512][64];
+	static const char *const sources[] = { "src/client/refresh/metal/rm_*.c", "src/client/cl_*.c", "src/client/vid/*.c",
+		"src/common/frame.c" };
 	glob_t g;
 	int n = 0;
 
 	(void)arg;
 	SpeedFresh("0", ca_active, false);
-	T_REQUIRE(glob("src/client/refresh/metal/rm_*.c", 0, NULL, &g) == 0);
+	for (int i = 0; i < 4; i++)
+	{
+		T_REQUIRE(glob(sources[i], i ? GLOB_APPEND : 0, NULL, &g) == 0);
+	}
 	for (size_t i = 0; i < g.gl_pathc; i++)
 	{
 		char line[1024], *p;
@@ -2848,15 +2911,15 @@ SpeedHeldChild(void *arg)
 		T_REQUIRE(f != NULL);
 		while (fgets(line, sizeof(line), f))
 		{
-			if ((p = strstr(line, "ri.Cvar_Get(\"")) && n < 256 && sscanf(p + 13, "%63[^\"]", names[n]) == 1)
+			if ((p = strstr(line, "Cvar_Get(")) && sscanf(p + 9, " \"%63[^\"]", names[n]) == 1)
 			{
-				n++;
+				T_REQUIRE(++n < 512);
 			}
 		}
 		fclose(f);
 	}
 	globfree(&g);
-	T_CHECK(n > 100);
+	T_CHECK(n > 200);
 	for (int i = 0; i < n; i++)
 	{
 		if (!SpeedFree(names[i]))

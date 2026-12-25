@@ -389,8 +389,8 @@ Opt_SaveResult(void)
    setting at its default, and over that the four effects of Enhanced (which reads them as 1), the look's own row of
    the presets, a view of the whole window shown without waiting for the display, and all else that a frame's cost
    hangs on, as the engine starts with it. A server's line that changes one of them in the run ends it (Opt_Check).
-   NULL past the last; r_presentation is Opt_SpeedLook's. What Metal reads and is not here is in speed_free of
-   tests/unit/test_optimize.c, with the reason */
+   NULL past the last; r_presentation is Opt_SpeedLook's. What Metal or the client reads and is not here is in
+   speed_free of tests/unit/test_optimize.c, with the reason */
 static const char *
 Opt_SpeedCvar(int i, const char **value)
 {
@@ -415,7 +415,9 @@ Opt_SpeedCvar(int i, const char **value)
 		/* and what the client gives the renderer, at the demo's pace */
 		{ "cl_entities", "1" }, { "cl_lights", "1" }, { "cl_particles", "1" }, { "cl_blend", "1" }, { "cl_gun", "2" },
 		{ "cl_testentities", "0" }, { "cl_testlights", "0" }, { "cl_testparticles", "0" }, { "cl_testblend", "0" },
-		{ "horplus", "1" }, { "paused", "0" }, { "timescale", "1" }, { "fixedtime", "0" } };
+		{ "horplus", "1" }, { "paused", "0" }, { "timescale", "1" }, { "fixedtime", "0" }, { "gl1_stereo", "0" },
+		{ "crosshair_3d", "0" }, { "crosshair_3d_glow", "0" }, { "netgraph", "0" }, { "timegraph", "0" },
+		{ "debuggraph", "0" } };
 
 	if (i < ARRLEN(own))
 	{
@@ -452,13 +454,14 @@ Opt_SpeedLook(int on)
 	}
 	if (on)
 	{
-		/* Stock with the four effects on draws what Enhanced does, so neither needs a restart; the others do */
+		/* Stock with the four effects on draws what Enhanced does, so neither needs a restart; the others do. Held
+		   in all of them: the demo's text may write it and ask for a restart */
 		const cvar_t *pres = Cvar_FindVar("r_presentation");
 
 		opt_speed_restarts = pres && (pres->modified || (pres->value != 0 && pres->value != 1));
-		if (opt_speed_restarts)
+		if (pres)
 		{
-			Cvar_Borrow("r_presentation", "1");
+			Cvar_Borrow("r_presentation", opt_speed_restarts ? "1" : pres->string);
 		}
 	}
 	else

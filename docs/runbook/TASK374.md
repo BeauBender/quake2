@@ -131,7 +131,9 @@ restart. Ray traced would need a restart there and back out of the same 15
 seconds. The look does not depend on the player's settings: every cvar that
 the cost of a frame hangs on is at its default (the tuning cvars, the effects'
 sizes, the debug views, what is drawn of the scene, the particles' sizes, the
-client's part of the scene and its clock), `viewsize` is 100 and `r_vsync` 0.
+client's part of the scene, its clock, the second view of `gl1_stereo`, the 3D
+crosshair and the graphs), `viewsize` is 100 and `r_vsync` 0.
+`r_presentation` is held too, at Stock or Enhanced as it is.
 The list is `Opt_SpeedCvar`. All are borrowed (`Cvar_Borrow`), so `config.cfg`
 holds the player's at every moment. The upscaled textures and the MD5 models
 stay as the player has them: they take a restart and cost nothing that shows.
@@ -152,14 +154,14 @@ stay as the player has them: they take a restart and cost nothing that shows.
 - After it: the settings have the values, the writers and the player's earlier
   values that they had before (`Cvar_ServerReplaced`).
 
-The cvars that `ref_metal` registers and the look does not hold are in
-`speed_free` of `tests/unit/test_optimize.c`, each with its reason: read only
-as files load or as the renderer starts, for Retro or Ray traced alone, for
-the 2D part or the colours, or refused from a server.
+The cvars that `ref_metal`, the client's `cl_*.c`, its `vid/` or `frame.c`
+register and the look does not hold are in `speed_free` of
+`tests/unit/test_optimize.c`, each with its reason: read only as files load or
+as the renderer starts, for Retro or Ray traced alone, for the 2D part, the
+colours, the camera, the input or the connection, or refused from a server.
 `optimize_speed_holds_all_that_the_frame_costs` fails on a new one until it is
-in one of the two lists. The client's cvars were gone through by hand; `fov`,
-`cl_maxfps` and `vid_maxfps` are not held, since a demo has its own field of
-view and idle time is not counted.
+in one of the two lists. `fov`, `cl_maxfps` and `vid_maxfps` are not held,
+since a demo has its own field of view and idle time is not counted.
 
 What it does not cover: a demo is trusted for its pictures, and for what its
 text draws without writing a cvar. The player
