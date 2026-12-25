@@ -2521,6 +2521,9 @@ TEST(optimize_speed_restarts_and_ends_the_game)
 	Optimize_SpeedFromMenu();
 	Cmd_ExecuteString("optimize speed");
 	OPT_REQUIRE(Optimize_Running());
+	T_EQ_INT(speed_restarts, 0);   /* not in the old level, whose collision model is gone */
+	Optimize_TickAt(now_us);
+	Optimize_TickAt(now_us);
 	T_EQ_INT(speed_restarts, 1);
 	T_EQ_STR(Cvar_VariableString("r_presentation"), "1");
 	Optimize_Shutdown(0);
@@ -2559,6 +2562,8 @@ TEST(optimize_speed_is_bounded_by_the_clock)
 		OPT_REQUIRE(Optimize_Running());
 		if (restart)
 		{
+			Optimize_TickAt(now_us);
+			T_EQ_INT(speed_restarts, 1);
 			Optimize_Shutdown(0);
 			now_us += restart;
 			Optimize_TickAt(now_us);
@@ -2688,6 +2693,13 @@ TEST(optimize_speed_refusals)
 	T_CONSOLE_HAS("a run is on");
 	T_EQ_INT(Optimize_StopSpeed(), 0);
 	Cmd_ExecuteString("optimize cancel");
+
+	/* a scaler that the renderer would write over with another is not asked for */
+	Cvar_Set("r_metalfx_modes", "7");
+	Cmd_ExecuteString("optimize speed");
+	T_EQ_STR(Cvar_VariableString("r_metalfx"), "2");
+	T_EQ_INT(Optimize_StopSpeed(), 1);
+	Cvar_Set("r_metalfx_modes", "15");
 	/* nor by a server */
 	Server("optimize speed\n");
 	T_EQ_INT(Optimize_Running(), 0);
