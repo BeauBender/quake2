@@ -1050,6 +1050,7 @@ VID_CheckChanges(void)
 		// Unblock the client.
 		cls.disable_screen = false;
 
+		Cvar_RendererRead(true);
 		VID_MenuRestarted();
 	}
 
@@ -1575,6 +1576,7 @@ R_EndFrame(void)
 		}
 
 		re.EndFrame();
+		Cvar_RendererRead(false);
 	}
 }
 

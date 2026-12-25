@@ -640,7 +640,7 @@ CreateSDLWindow(SDL_WindowFlags flags, int fullscreen, int w, int h)
 					   one here either. */
 					if (SDL_GetClosestFullscreenDisplayMode(displays[last_display], w, h, 0, true, &closestMode) == true)
 					{
-						Cvar_SetValue("vid_rate", -1);
+						Cvar_SetValueByRenderer("vid_rate", -1);
 					}
 					else
 					{
@@ -1006,7 +1006,7 @@ GLimp_InitGraphics(int fullscreen, int *pwidth, int *pheight)
 
 		if (GLimp_OwnScreenOnly("uikit", &fullscreen, &own_mode))
 		{
-			Cvar_SetValue("r_mode", own_mode);
+			Cvar_SetValueByRenderer("r_mode", own_mode);
 		}
 	}
 #endif
@@ -1021,7 +1021,7 @@ GLimp_InitGraphics(int fullscreen, int *pwidth, int *pheight)
 	   (GLimp_DrawableInPixels()). Nothing restarts on this
 	   write: vid_fullscreen->modified is read only while no
 	   renderer was loaded yet (VID_CheckChanges()). */
-	Cvar_SetValue("vid_fullscreen", fullscreen);
+	Cvar_SetValueByRenderer("vid_fullscreen", fullscreen);
 
 	if (fullscreen == FULLSCREEN_EXCLUSIVE || fullscreen == FULLSCREEN_DESKTOP)
 	{
@@ -1053,7 +1053,7 @@ GLimp_InitGraphics(int fullscreen, int *pwidth, int *pheight)
 
 						if (SDL_GetClosestFullscreenDisplayMode(displays[last_display], width, height, 0, false, &closestMode) == true)
 						{
-							Cvar_SetValue("vid_rate", 0);
+							Cvar_SetValueByRenderer("vid_rate", 0);
 						}
 						else
 						{
@@ -1072,26 +1072,26 @@ GLimp_InitGraphics(int fullscreen, int *pwidth, int *pheight)
 			if (!SDL_SetWindowFullscreenMode(window, &closestMode))
 			{
 				Com_Printf("Couldn't set fullscreen modmode: %s\n", SDL_GetError());
-				Cvar_SetValue("vid_fullscreen", 0);
+				Cvar_SetValueByRenderer("vid_fullscreen", 0);
 			}
 			else
 			{
 				if (!SDL_SetWindowFullscreen(window, true))
 				{
 					Com_Printf("Couldn't switch to exclusive fullscreen: %s\n", SDL_GetError());
-					Cvar_SetValue("vid_fullscreen", 0);
+					Cvar_SetValueByRenderer("vid_fullscreen", 0);
 				}
 				else
 				{
 					if (!SDL_SyncWindow(window))
 					{
 						Com_Printf("Couldn't synchronize window state: %s\n", SDL_GetError());
-						Cvar_SetValue("vid_fullscreen", 0);
+						Cvar_SetValueByRenderer("vid_fullscreen", 0);
 					}
 				}
 			}
 
-			Cvar_SetValue("vid_fullscreen", fullscreen);
+			Cvar_SetValueByRenderer("vid_fullscreen", fullscreen);
 		}
 
 		/* Are we now? */
@@ -1159,7 +1159,7 @@ GLimp_InitGraphics(int fullscreen, int *pwidth, int *pheight)
 					        msaa_samples);
 
 				/* Try to recover */
-				Cvar_SetValue("r_msaa_samples", msaa_samples);
+				Cvar_SetValueByRenderer("r_msaa_samples", msaa_samples);
 
 				SDL_GL_SetAttribute(SDL_GL_MULTISAMPLEBUFFERS,
 					msaa_samples > 0 ? 1 : 0);
@@ -1173,9 +1173,9 @@ GLimp_InitGraphics(int fullscreen, int *pwidth, int *pheight)
 
 				/* Try to recover. vid_fullscreen keeps the
 				   value the window is made with (see above). */
-				Cvar_SetValue("r_mode", 4);
-				Cvar_SetValue("vid_fullscreen", 0);
-				Cvar_SetValue("vid_rate", -1);
+				Cvar_SetValueByRenderer("r_mode", 4);
+				Cvar_SetValueByRenderer("vid_fullscreen", 0);
+				Cvar_SetValueByRenderer("vid_rate", -1);
 
 				fullscreen = FULLSCREEN_OFF;
 				*pwidth = width = 640;

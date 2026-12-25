@@ -503,7 +503,7 @@ GsDraw_f(void)
 {
 	if (gs_begins)
 	{
-		Cvar_Set("r_anisotropic", gs_begins);
+		Cvar_SetByRenderer("r_anisotropic", gs_begins);
 	}
 	gs_menu->draw(gs_menu);
 }
@@ -611,8 +611,8 @@ VID_LoadRenderer(void)
 	}
 	if (gs_no_window)
 	{
-		Cvar_SetValue("r_mode", 4);
-		Cvar_SetValue("vid_fullscreen", 0);
+		Cvar_SetValueByRenderer("r_mode", 4);
+		Cvar_SetValueByRenderer("vid_fullscreen", 0);
 		gs_no_window = false;
 	}
 	if (gs_fails && (!gs_fails[0] || (!strcmp(vid_renderer->string, gs_fails) &&
@@ -623,7 +623,7 @@ VID_LoadRenderer(void)
 	Q_strlcpy(vid_loaded_renderer, vid_renderer->string, sizeof(vid_loaded_renderer));
 	if (gs_refused && Cvar_VariableValue(gs_refused))
 	{
-		Cvar_Set(gs_refused, gs_instead);
+		Cvar_SetByRenderer(gs_refused, gs_instead);
 		gs_refused = NULL;	/* once: it takes the old value */
 	}
 	if (gs_dies && !strcmp(gs_dies, vid_renderer->string))
@@ -1593,7 +1593,7 @@ TEST(vidapply_an_item_over_a_servers_value_and_back)
 		T_CHECK(!twice || Menu_SlideItem(gs_menu, 1));
 		T_EQ_STR(gs_saved("r_anisotropic"), twice ? "16" : "8");
 		VID_MenuTick();
-		Cvar_Set("r_anisotropic", "2");
+		Cvar_SetByRenderer("r_anisotropic", "2");
 		gs_menu->draw(gs_menu);
 		T_EQ_STR(Cvar_VariableString("r_anisotropic"), "4");
 		T_EQ_STR(gs_saved("r_anisotropic"), GS_UNSAVED);
@@ -2522,13 +2522,13 @@ TEST(try_leftovers_of_slice_d)
 		}
 		if (rows[i].before)
 		{
-			Cvar_Set("r_anisotropic", rows[i].before);	/* the renderer's frame */
+			Cvar_SetByRenderer("r_anisotropic", rows[i].before);	/* the renderer's frame */
 		}
 		gs_begins = rows[i].inside;
 		gs_line(rows[i].server, "t_gs_draw\n");
 		gs_begins = NULL;
-		/* until the page puts it back, the step, and what the renderer made of it in no line, is the player's (FIX443) */
-		T_EQ_STR(gs_saved("r_anisotropic"), rows[i].before ? "2" : rows[i].after ? "8" : GS_UNSAVED);
+		/* until the renderer refuses it, the step is the player's (FIX443) */
+		T_EQ_STR(gs_saved("r_anisotropic"), rows[i].after ? "8" : GS_UNSAVED);
 		T_EQ_STR(gs_said, "");
 		if (!rows[i].before)
 		{
@@ -2536,7 +2536,7 @@ TEST(try_leftovers_of_slice_d)
 		}
 		if (rows[i].after)
 		{
-			Cvar_Set("r_anisotropic", rows[i].after);
+			Cvar_SetByRenderer("r_anisotropic", rows[i].after);
 		}
 		gs_menu->draw(gs_menu);
 		T_EQ_STR(Cvar_VariableString("r_anisotropic"), "4");
@@ -2553,7 +2553,7 @@ TEST(try_leftovers_of_slice_d)
 	T_EQ_STR(gs_saved("r_anisotropic"), "4");
 	gs_set(false, "r_anisotropic", "0");
 
-	/* an old value of the player's own stays theirs; what a server's line draws is theirs again with the next frame */
+	/* an old value of the player's own stays theirs, whosever line draws */
 	for (int server = 0; server < 2; server++)
 	{
 		gs_open("gl1");
@@ -2566,12 +2566,183 @@ TEST(try_leftovers_of_slice_d)
 		gs_begins = "4";
 		gs_line(server, "t_gs_draw\n");
 		gs_begins = NULL;
-		T_EQ_STR(gs_saved("r_anisotropic"), server ? GS_UNSAVED : "4");
+		T_EQ_STR(gs_saved("r_anisotropic"), "4");
 		VID_MenuTick();
 		gs_menu->draw(gs_menu);
 		T_EQ_STR(gs_saved("r_anisotropic"), "4");
 		gs_set(false, "r_anisotropic", "0");
 	}
+	gs_teardown();
+}
+
+/*
+ * FIX508: the renderer refuses a value of the player's over a server's 4 with
+ * no page to put the old one back. How the player wrote it, in what line the
+ * renderer draws, what it writes, and what is saved then.
+ */
+static void GsRefuse_f(void) { Cvar_SetByRenderer("r_anisotropic", gs_begins); }
+
+TEST(renderer_a_refusal_with_no_page)
+{
+	static const struct { const char *step, *typed, *writes, *saved; } rows[] = {
+		{ "1", NULL, "4", GS_UNSAVED },	/* the server's number after a step */
+		{ "1", NULL, "2", GS_UNSAVED },	/* a third one, as where the page puts the server's back */
+		{ "1", "16", "4", GS_UNSAVED },	/* typed over the step */
+		{ NULL, "16", "4", GS_UNSAVED },	/* typed alone */
+		{ NULL, "16", "2", "2" },	/* the player's own number, limited: still their setting */
+		{ "1", "16", "2", "2" },
+		{ "1", "4", "2", "2" },	/* they typed the server's own number: theirs, and limited */
+		{ "1", NULL, "8.0", "8.0" },	/* no refusal: the same number */
+		{ NULL, NULL, "2", GS_UNSAVED },	/* the server's own, limited */
+	};
+
+	gs_commands();
+	if (!Cmd_Exists("t_gs_refuse"))
+	{
+		Cmd_AddCommand("t_gs_refuse", GsRefuse_f);
+	}
+	for (size_t i = 0; i < ARRLEN(rows); i++)
+	{
+		for (int line = 0; line < 3; line++)	/* in none, the player's and a server's */
+		{
+			const int fails = t_failures();
+
+			gs_server_runs("gl1", "r_anisotropic", "4");
+			if (rows[i].step)
+			{
+				gs_item("aniso filtering", false);
+				T_CHECK(Menu_SlideItem(gs_menu, 1));
+				gs_item("vertical sync", false);	/* a second item in the same frame */
+				T_CHECK(Menu_SlideItem(gs_menu, 1));
+				gs_pop();
+			}
+			if (rows[i].typed)
+			{
+				gs_line(false, va("set r_anisotropic %s\n", rows[i].typed));
+			}
+			gs_begins = rows[i].writes;
+			if (line)
+			{
+				gs_line(line == 2, "t_gs_refuse\n");
+			}
+			else
+			{
+				GsRefuse_f();
+			}
+			gs_begins = NULL;
+			T_EQ_STR(Cvar_VariableString("r_anisotropic"), rows[i].writes);
+			T_EQ_STR(gs_saved("r_anisotropic"), rows[i].saved);
+			if (t_failures() != fails)
+			{
+				printf("  row %d, line %d\n", (int)i, line);
+			}
+			gs_set(false, "r_anisotropic", "0");
+			gs_set(false, "r_vsync", "0");
+		}
+	}
+
+	/* a value that the renderer has read stands: what it writes later is no answer to it */
+	for (int started = 0; started < 2; started++)
+	{
+		gs_server_runs("gl1", "r_anisotropic", "4");
+		gs_line(false, "set r_anisotropic 2\n");
+		Cvar_Get("r_anisotropic", "0", 0)->modified = started;	/* as the renderer leaves it */
+		Cvar_RendererRead(started);
+		gs_line(false, "set r_anisotropic 32\n");
+		Cvar_SetByRenderer("r_anisotropic", "4");
+		T_EQ_STR(gs_saved("r_anisotropic"), "4");
+		gs_set(false, "r_anisotropic", "0");
+	}
+	/* one that waits for a restart is not read in a frame */
+	gs_server_runs("gl1", "r_msaa_samples", "2");
+	gs_line(false, "set r_msaa_samples 8\n");
+	Cvar_RendererRead(false);
+	gs_refused = "r_msaa_samples";
+	gs_instead = "2";
+	gs_restart();
+	T_EQ_STR(gs_saved("r_msaa_samples"), GS_UNSAVED);
+	gs_set(false, "r_msaa_samples", "0");
+
+	/* a value of the player's that the renderer takes, or limits, in the line that wrote it */
+	gs_open("gl1");
+	for (int limit = 0; limit < 2; limit++)
+	{
+		gs_begins = "16";
+		gs_line(false, va("set r_anisotropic %d; %s\n", limit ? 32 : 8, limit ? "t_gs_refuse" : "t_gs_open"));
+		gs_begins = NULL;
+		T_EQ_STR(gs_saved("r_anisotropic"), limit ? "16" : "8");
+	}
+	/* and a line of a server's that draws takes none from them */
+	gs_line(false, "set r_anisotropic 32\n");
+	gs_begins = "16";
+	gs_line(true, "t_gs_refuse\n");
+	gs_begins = NULL;
+	T_EQ_STR(gs_saved("r_anisotropic"), "16");
+	gs_set(false, "r_anisotropic", "0");
+	gs_teardown();
+}
+
+/* FIX508: a server changes the game directory while the question waits, and the files that the engine runs then set the
+   three to values that are neither the old nor the tried ones: the old three come back, and are what is saved */
+TEST(try_a_file_of_the_game_directory_sets_another_value)
+{
+	static const char *const files[] = {
+		"set r_mode 3\n", "set vid_fullscreen 2\n", "set vid_renderer gl1\n",
+		"set r_mode 3\nset vid_fullscreen 2\nset vid_renderer gl1\n",
+	};
+
+	for (int c = 0; c < 8 * (int)ARRLEN(files); c++)
+	{
+		const char *file = files[c / 8];
+		const int fails = t_failures();
+
+		gs_try((c & 1) ? 7 : 2);
+		Cbuf_AddConfigText(file, "set r_vsync 0\n", (c & 2) != 0);	/* config.cfg, and held where a server is why */
+		Cbuf_Execute();
+		T_EQ_STR(gs_screen(true), GS_OLD);
+		gs_no_window = (c & 4) != 0;
+		VID_Restart_f();
+		gs_frame();
+		T_CHECK(gs_asks());
+		T_EQ_STR(gs_screen(true), GS_OLD);
+		if (c & 1)
+		{
+			gs_item(GS_NO, true);
+		}
+		cls.realtime += 60000;
+		gs_frame();
+		T_EQ_STR(gs_screen(false), GS_OLD);
+		T_EQ_STR(gs_screen(true), GS_OLD);
+		T_EQ_STR(vid_loaded_renderer, "metal");
+		if (t_failures() != fails)
+		{
+			printf("  case %d\n", c);
+		}
+	}
+
+	/* a mode that the player types after that stands, and so does one from before it, whatever the file says then */
+	for (int before = 0; before < 2; before++)
+	{
+		gs_try(2);
+		if (before)
+		{
+			gs_line(false, "set r_mode 9\n");
+			gs_frame();
+		}
+		Cbuf_AddConfigText("set r_mode 3\n", "\n", true);
+		Cbuf_Execute();
+		gs_line(false, "set r_mode 10\n");
+		gs_item(GS_NO, true);
+		gs_frame();
+		T_EQ_STR(gs_screen(true), "metal 10 0 ");
+	}
+
+	/* a file that the player runs is their line */
+	gs_try(2);
+	gs_line(false, "set r_mode 3\n");
+	gs_item(GS_NO, true);
+	gs_frame();
+	T_EQ_STR(gs_screen(true), "metal 3 0 ");
 	gs_teardown();
 }
 
