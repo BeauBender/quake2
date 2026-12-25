@@ -1727,6 +1727,33 @@ void rmb_stats(rmb_stats_t *stats, rm_ledger_t *ledger);
 void rmb_rate_counts(unsigned long *frames, unsigned long *no_drawable);
 
 /*
+ * The GPU's own time for the frames drawn (TASK374, "optimize speed"): the
+ * time in which at least one of the renderer's command buffers was on the
+ * GPU, by Metal's GPUStartTime and GPUEndTime. Buffers of one frame and of
+ * the next overlap there, so it is the union of their times and not the sum.
+ * rm_busy_add takes them as they complete; frame: it was a frame's last one
+ * for its drawing, and at is busy as it was then, so frames and at go
+ * together. Seconds.
+ */
+typedef struct
+{
+	double busy, last;      /* the time so far, and the latest end */
+	double at;
+	unsigned long frames;
+} rm_busy_t;
+
+void rm_busy_add(rm_busy_t *b, double start, double end, int frame);
+
+/*
+ * While on, each frame's drawing is committed apart from its copy to the
+ * drawable, whose time can hold a wait for the display, and only the
+ * drawing and what it needs is counted. Turned on, the count starts from 0.
+ */
+void rmb_busy_set(int on);
+int rmb_busy_on(void);
+void rmb_busy_read(unsigned long *frames, double *ms);
+
+/*
  * Takes a frame slot and a command buffer, sizes the targets to w by h
  * (the mode's size, rm_frame_size) and the layer's drawable to dw by dh
  * (the window's pixels; w by h when either is not positive), making again

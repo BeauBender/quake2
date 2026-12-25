@@ -20,8 +20,8 @@ the console. Such a server changes the level and reconnects you with commands
 that it still may give (`changing`, `reconnect`, `precache`). None of these
 texts may set the cvars `gl3_libgl`, `logfile`,
 `log_stats`, `nextdemo`, `nextserver`, `r_gpu`, `r_metalfx_modes`, `r_rt_available`,
-`rcon_address`, `rcon_password`, `s_sdldriver` and `vid_preset_saved`, or take
-the value of `rcon_password`: a line of a server's that would hold it is
+`rcon_address`, `rcon_password`, `s_sdldriver`, `vid_gpu_speed` and
+`vid_preset_saved`, or take the value of `rcon_password`: a line of a server's that would hold it is
 discarded. The refusal is one line in the console, and nothing changes. When a player-only command, or a line with
 the password, is refused because of a `$` value in the line, a second line
 names that cvar. An alias, a key or a cvar's value that a server wrote counts
@@ -396,7 +396,7 @@ before.
   say) sees it. It is refused from a server's or a demo's text: a server's
   line that names it prints the refusal and sets nothing.
 
-* **optimize run [name] | cancel | report | undo**: The settings <a id="optimize"></a>
+* **optimize run [name] | speed | cancel | report | undo**: The settings <a id="optimize"></a>
   optimizer (docs/plans/settings-optimizer.md), Metal renderer only. `run`
   plays the benchmark, `timedemo 1` on `optimize_demo`, which ends the
   current game: once untimed (the probe), once with the player's own
@@ -438,6 +438,22 @@ before.
   A server's or a demo's line that names the command, the benchmark's own
   demo included, is refused before the command reads it: it prints the
   refusal and changes nothing.
+
+  `speed` measures how fast the GPU is, for the graphics presets ("measure
+  this device" in [Graphics presets](030_configuration.md#graphics-presets)):
+  it plays `optimize_demo` in one fixed look, whatever your settings are, for
+  at most 15 seconds, reads the GPU's own time for each frame
+  (`metal_gpu_busy`), and writes `vid_gpu_speed`. It ends a game that is on;
+  a demo loop goes on after it. Your settings are never written: `config.cfg`
+  keeps them while it runs, and they are in force again when it ends. When you
+  run a presentation other than Stock or Enhanced the renderer restarts before
+  and after it. The menu key or `optimize cancel` stops it, and then, as when
+  it draws too few frames, an earlier `vid_gpu_speed` stays. The same holds
+  when a server's or the demo's text changes a setting that the look holds:
+  the measurement ends with no result. A demo that a server's line named is
+  not played, but your own `optimize_demo`. It is refused
+  under another renderer, on a device without ray tracing or without
+  MetalFX's temporal scaler, and while a run is on.
 
 * **record <name>**: Records the game being played to `demos/<name>.dm2`
   in the write directory. The directories of the name are made, with the

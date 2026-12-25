@@ -697,6 +697,10 @@ cvar_t *Cvar_SetByRenderer(const char *var_name, const char *value);
 /* r_rt_available and r_gpu, goes in also while a server's line runs, which may not */
 /* write them itself (TASK193) */
 
+void Cvar_SetValueByRenderer(const char *var_name, float value);
+
+/* the same for a number, written as Cvar_SetValue writes it (TASK374) */
+
 cvar_t *Cvar_ForceSet(const char *var_name, const char *value);
 
 /* will set the variable even if NOSET or LATCH */
@@ -799,6 +803,11 @@ const char *Cvar_ServerReplaced(const char *var_name);
 
 void Cvar_Borrow(const char *var_name, const char *value);
 void Cvar_GiveBack(const char *var_name);
+int Cvar_LentWrites(void);
+
+/* how often a line with a server's bytes in it, a demo's text too, has */
+/* changed the value of a cvar that was borrowed then. What the renderer */
+/* writes in such a line does not count (TASK374). */
 
 /* sets a registered cvar for the engine's use (FIX483). Until GiveBack, */
 /* the configuration has the value from before, and the player's text sets */

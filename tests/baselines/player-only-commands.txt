@@ -78,6 +78,7 @@ cvar rcon_address
 cvar r_metalfx_modes
 cvar r_rt_available
 cvar r_gpu
+cvar vid_gpu_speed
 reader src/client/cl_keyboard.c Key_PadAutoBind 1 defer a controller opened while server text runs gets its default mapping later
 reader src/client/cl_keyboard.c Key_PadAutoBindPending 1 defer the waiting default mapping goes on waiting while server text runs
 reader src/client/input/keypreset.c KeyPreset_Apply 1 refuse server text applies no key preset
@@ -116,6 +117,9 @@ write src/client/cl_parse.c CL_ParseServerData 1 the server's, by Cvar_SetByServ
 write src/client/input/sdl3.c IN_JoySensitivityChanged 1 the player's: the speed that a server's write replaced (FIX482)
 write src/client/menu/menu.c M_FieldToCvar 1 carried: the text of a field, the player's once they edited it, if it does nothing in a line (Cmd_TextIsPlain, FIX443)
 write src/client/menu/menu.c PlayerConfig_MenuClose 1 carried: the skin that was shown, or the player's once they picked one (FIX443); a server's where the model's name is no single word, or the image's holds a $, a ; or a line break
+write src/client/menu/optimize.c Opt_Speed 1 the player's: nextserver, which a server may not write, into nextdemo, which none may either
+write src/client/menu/optimize.c Opt_SpeedEnd 1 the player's: the speed measured and the GPU's name out of r_gpu, never in a server's line
+write src/client/menu/optimize.c Opt_SpeedLook 2 fixed values, or for r_presentation the one it has, borrowed (Cvar_Borrow): the old value and its owner come back
 write src/client/menu/rtpreset.c RTP_Publish 1 the player's or a default: RTPreset_RowValue leaves a server's out
 write src/client/menu/rtpreset.c RTPreset_Load 1 the preset file's, which holds no server's value
 write src/client/menu/rtpreset.c RTPreset_LoadSet 1 the player's, "keep": the optimizer's own, or a row of the B side
@@ -135,7 +139,7 @@ write src/client/menu/videomenu.c VID_MenuHoldScreen 1 carried: the same three, 
 write src/client/menu/videomenu.c VID_MenuRestarted 1 the renderer that ran before; one that a server named only over a server's
 write src/client/refresh/metal/rm_fxscene.c RM_FX_Init 2 a number, and the GPU's family and name
 write src/client/refresh/metal/rm_fxscene.c RM_FX_Read 2 a number, and the GPU's family and name
-write src/client/refresh/metal/rm_main.c RI_EndFrame 2 numbers
+write src/client/refresh/metal/rm_main.c RI_EndFrame 3 numbers
 write src/client/refresh/metal/rm_main.c R_HdrHeadroomReport 1 a number
 write src/client/refresh/metal/rm_main.c R_ViewSize 1 four numbers, the sizes of the view, each frame that they differ
 write src/client/vid/vid.c VID_CheckChanges 1 a fixed name

@@ -289,6 +289,15 @@ static int opt_running, opt_menu_running, optres_shown;
 int Optimize_Running(void) { return opt_running; }
 int Optimize_MenuRunning(void) { return opt_menu_running; }
 void M_Menu_OptimizeResult_f(void) { optres_shown++; }
+static int opt_speed_on;   /* TASK374: optimize speed is on; the main menu's opening stops it */
+int
+Optimize_StopSpeed(void)
+{
+	const int on = opt_speed_on;
+
+	opt_speed_on = 0;
+	return on;
+}
 
 /* TASK331 slice B: the run as cl_upscale_cmd.c says it */
 static int up_running, up_cancels, up_ended, up_frommenu;
@@ -499,6 +508,11 @@ test_optimizer_over_main(void)
 	M_Menu_Main_f();
 	CHECK(optres_shown == 1);
 	M_ForceMenuOff();
+	/* TASK374: during optimize speed the menu key stops it, and opens nothing itself */
+	M_ForceMenuOff();
+	opt_speed_on = 1;
+	M_Menu_Main_f();
+	CHECK(!opt_speed_on && M_GetActiveMenu() == NULL);
 	opt_running = opt_menu_running = 0;
 }
 
@@ -3095,6 +3109,8 @@ test_tap_warning(const char *const *way, const char *name, const char *runs)
 {
 	static const float left[] = { 0, 40, 60 };	/* points */
 	float x, y;
+
+	VID_MenuRestarted();   /* the restarts that the tests before this one asked for: an item waits for one */
 
 	for (int g = 0; g < NGLASSES; g++)
 	{

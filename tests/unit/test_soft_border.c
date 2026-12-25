@@ -289,6 +289,8 @@ loaded_view(void *arg)
 	Q_strlcpy(vid_loaded_renderer, "soft", sizeof(vid_loaded_renderer));
 	SCR_Init();
 	V_Init();
+	/* TASK374: there before a view is drawn, for "optimize speed" to hold */
+	T_CHECK(Cvar_FindVar("crosshair_3d") && Cvar_FindVar("crosshair_3d_glow"));
 	set_cvars();
 	Cvar_SetValue("viewsize", v->viewsize);
 

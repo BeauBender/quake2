@@ -2058,10 +2058,11 @@ static const vidgfx_row_t gfx_rows[VIDGFX_ROWS] = {
  * Source: the median rates of three runs, demo1.dm2, without MTL_GPU_TIME,
  * commit 1d13097ba (docs/runbook/TASK374.md): 1000 / fps. fixed is what the
  * line through the rates at 1/2 and at 0.67 leaves at no pixels. The two
- * times marked so are not measured, but on that line.
+ * times marked so are not measured, but on that line; Ray traced at full
+ * size was measured with the temporal scaler on, which the look leaves off.
  *
- * The order is the owner's to change: no look is drawn below 1/2 of the
- * output's width, for there Stock at full size looks better.
+ * The order, and that no look is drawn below 1/2 of the output's width, is
+ * a judgement, for which no frames were compared; the owner's to change.
  */
 static const vidgfx_look_t gfx_looks[] = {
 	/* presentation, scaler, scale, ms, fixed */
@@ -2123,8 +2124,9 @@ VidRules_GfxLook(int look)
 	return (look < 0 || look >= ARRSIZE(gfx_looks)) ? NULL : &gfx_looks[look];
 }
 
-float
-VidRules_GfxSpeed(const char *gpu)
+/* the row of gfx_speeds for r_gpu, the last one for a GPU that is not known */
+static int
+GfxSpeedRow(const char *gpu)
 {
 	const int family = gpu ? atoi(gpu) : 0;
 	const char *name = gpu ? strchr(gpu, ' ') : NULL;
@@ -2133,10 +2135,22 @@ VidRules_GfxSpeed(const char *gpu)
 	{
 		if (gfx_speeds[i].name ? (name && !strcmp(name + 1, gfx_speeds[i].name)) : family >= gfx_speeds[i].family)
 		{
-			return gfx_speeds[i].speed;
+			return i;
 		}
 	}
-	return gfx_speeds[ARRSIZE(gfx_speeds) - 1].speed;
+	return ARRSIZE(gfx_speeds) - 1;
+}
+
+float
+VidRules_GfxSpeed(const char *gpu)
+{
+	return gfx_speeds[GfxSpeedRow(gpu)].speed;
+}
+
+int
+VidRules_GfxGuessed(const char *gpu)
+{
+	return gfx_speeds[GfxSpeedRow(gpu)].name == NULL;
 }
 
 double
@@ -2364,4 +2378,77 @@ VidRules_GfxSavedValue(const char *saved, int i, char *out, size_t len)
 		}
 	}
 	return 0;
+}
+
+/* a speed that a GPU can have; not true of a NaN */
+static int
+GfxSpeedSane(double speed)
+{
+	return speed >= 1.0 / VIDGFX_SPEED_MOST && speed <= VIDGFX_SPEED_MOST;
+}
+
+double
+VidRules_GfxMeasured(unsigned long frames, double busy_ms, int w, int h)
+{
+	double speed;
+
+	if (frames < VIDGFX_SPEED_FRAMES || !(busy_ms > 0.0) || w <= 0 || h <= 0)
+	{
+		return 0.0;
+	}
+	speed = VidRules_GfxTime(VIDGFX_SPEED_LOOK, 1.0f, w, h) * (double)frames / busy_ms;
+	return GfxSpeedSane(speed) ? speed : 0.0;
+}
+
+int
+VidRules_GfxSpeedText(double speed, const char *gpu, char *out, size_t len)
+{
+	int n;
+
+	if (!GfxSpeedSane(speed) || !gpu || !*gpu)
+	{
+		return 0;
+	}
+	for (const char *c = gpu; *c; c++)
+	{
+		/* what the line of config.cfg cannot hold */
+		if (*c == '"' || (unsigned char)*c < ' ')
+		{
+			return 0;
+		}
+	}
+	n = snprintf(out, len, "%.6f %s", speed, gpu);   /* six digits: 1/64 is written whole, so all that is sane stays so */
+	return n > 0 && (size_t)n < len;
+}
+
+double
+VidRules_GfxSpeedKept(const char *text, const char *gpu)
+{
+	const size_t n = text ? strspn(text, "0123456789.") : 0;
+	char num[VIDGFX_VALUELEN];
+	double v;
+
+	if (!n || n >= sizeof(num) || text[n] != ' ' || !gpu || !*gpu || strcmp(text + n + 1, gpu))
+	{
+		return 0.0;
+	}
+	memcpy(num, text, n);
+	num[n] = '\0';
+	return (GfxNumber(num, &v) && GfxSpeedSane(v)) ? v : 0.0;
+}
+
+int
+VidRules_GfxTwin(int p, const int looks[VIDGFX_COUNT])
+{
+	/* the nearest: the one above, then the one below, then the rest */
+	const int order[] = { p + 1, p - 1, p + 2, p - 2 };
+
+	for (int i = 0; p >= 0 && p < VIDGFX_COUNT && i < ARRSIZE(order); i++)
+	{
+		if (order[i] >= 0 && order[i] < VIDGFX_COUNT && looks[order[i]] == looks[p])
+		{
+			return order[i];
+		}
+	}
+	return -1;
 }

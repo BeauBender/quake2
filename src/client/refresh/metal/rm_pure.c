@@ -209,6 +209,27 @@ rm_ledger_format(const rm_ledger_t *l, char *buf, size_t len)
 	return ok;
 }
 
+void
+rm_busy_add(rm_busy_t *b, double start, double end, int frame)
+{
+	if (start < b->last)
+	{
+		start = b->last;
+	}
+
+	if (end > start)
+	{
+		b->busy += end - start;
+		b->last = end;
+	}
+
+	if (frame)
+	{
+		b->frames++;
+		b->at = b->busy;
+	}
+}
+
 int
 rm_stats_format(const rmb_stats_t *s, const rm_ledger_t *l, char *buf, size_t len)
 {

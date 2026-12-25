@@ -430,10 +430,6 @@ V_Render3dCrosshair(void)
 	trace_t crosshair_trace;
 	vec3_t end;
 
-	crosshair_3d = Cvar_Get("crosshair_3d", "0", CVAR_ARCHIVE);
-	crosshair_3d_glow = Cvar_Get("crosshair_3d_glow", "0", CVAR_ARCHIVE);
-
-
 	if(crosshair_3d->value || crosshair_3d_glow->value){
 		VectorMA(cl.refdef.vieworg, 8192, cl.v_forward,end);
 		crosshair_trace = CL_PMTrace(cl.refdef.vieworg, vec3_origin, vec3_origin, end);
@@ -658,6 +654,8 @@ V_Init(void)
 	Cmd_AddCommand("viewpos", V_Viewpos_f);
 
 	crosshair = Cvar_Get("crosshair", "0", CVAR_ARCHIVE);
+	crosshair_3d = Cvar_Get("crosshair_3d", "0", CVAR_ARCHIVE);
+	crosshair_3d_glow = Cvar_Get("crosshair_3d_glow", "0", CVAR_ARCHIVE);
 	crosshair_scale = Cvar_Get("crosshair_scale", "-1", CVAR_ARCHIVE);
 	crosshair_color_r = Cvar_Get("crosshair_color_r", "1", CVAR_ARCHIVE);
 	crosshair_color_g = Cvar_Get("crosshair_color_g", "1", CVAR_ARCHIVE);

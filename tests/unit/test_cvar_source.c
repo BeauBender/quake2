@@ -1234,3 +1234,61 @@ TEST(cvar_borrow_twice_keeps_the_players_value)
 	Cvar_GiveBack("t_cs40");
 	T_EQ_STR(v->string, "mine");
 }
+
+/* TASK374: the player's value that a server's took the place of is still known once a borrowed cvar is given back */
+TEST(cvar_borrowed_keeps_what_the_server_replaced)
+{
+	char path[512], text[1024];
+
+	for (int line = 0; line < 2; line++)
+	{
+		Cvar_Get("t_cs_back", "80", CVAR_ARCHIVE);
+		Cbuf_AddText("set t_cs_back 81\nset t_cs_back 80\n");
+		Cbuf_Execute();
+		Cbuf_AddServerText("set t_cs_back 30\n");
+		Cbuf_Execute();
+		T_EQ_STR(Cvar_ServerReplaced("t_cs_back"), "80");
+		Cvar_Borrow("t_cs_back", "100");
+		if (line)
+		{
+			Cbuf_AddText("set t_cs_back 60\n");
+			Cbuf_Execute();
+		}
+		Cvar_GiveBack("t_cs_back");
+		T_EQ_STR(Cvar_VariableString("t_cs_back"), line ? "60" : "30");
+		T_CHECK((Cvar_ServerWrote("t_cs_back") == 0) == (line == 1));
+		T_EQ_STR(Cvar_ServerReplaced("t_cs_back"), line ? "" : "80");
+	}
+
+	/* and that config.cfg has it, where the engine derived the value from a server's (Cvar_SetFrom) */
+	Cvar_Get("t_cs_from", "1", CVAR_ARCHIVE);
+	Cvar_Get("t_cs_derived", "mine", CVAR_ARCHIVE);
+	Cbuf_AddServerText("set t_cs_from 2\n");
+	Cbuf_Execute();
+	Cvar_SetFrom("t_cs_derived", "theirs", "t_cs_from");
+	snprintf(path, sizeof(path), "%s/t_cs_derived.cfg", t_tmpdir());
+	for (int lent = 0; lent < 3; lent++)
+	{
+		FILE *f;
+		int found = 0;
+
+		if (lent == 1)
+		{
+			Cvar_Borrow("t_cs_derived", "lent");
+		}
+		else if (lent == 2)
+		{
+			Cvar_GiveBack("t_cs_derived");
+			T_EQ_STR(Cvar_VariableString("t_cs_derived"), "theirs");
+		}
+		remove(path);
+		Cvar_WriteVariables(path);
+		T_REQUIRE((f = fopen(path, "r")) != NULL);
+		while (fgets(text, sizeof(text), f))
+		{
+			found |= !strcmp(text, "set t_cs_derived \"mine\"\n");
+		}
+		fclose(f);
+		T_CHECK(found);
+	}
+}
