@@ -115,7 +115,9 @@ through `svc_stufftext`. `allow_download` is created with default `"1"`
 (`Cvar_Get("allow_download", "1", CVAR_ARCHIVE)` in `sv_main.c`, shared with
 the client in the integrated engine), `allow_download_models`, `_sounds` and
 `_maps` default to `"1"` and `allow_download_players` to `"0"`; they gate
-only whether a class is fetched, not what is accepted. So with stock settings
+only whether a class is fetched, not what is accepted, and since FIX531
+(`docs/runbook/FIX531.md`) also for the names that a server's line asks for,
+and no server can change them. So with stock settings
 effectively every format in this audit can arrive over the network from a
 server the user connected to, as a downloaded file that a loader then reads.
 

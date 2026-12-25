@@ -259,6 +259,9 @@ before.
   player started stops, and what came of it stays in `<filename>.tmp`. So
   does a download when the game directory changes under it, with a line in the
   console: nothing of it is written into the new one.
+  A `download` that you type asks whatever the `allow_download` settings say;
+  one that a server sends asks only for what they allow, and a refusal is said
+  once for a connection.
   The same command asks for the file from its start again; a level that
   needs the file goes on from what is there. If the server never answers a
   request, the command stays refused until `reconnect`, or until the next

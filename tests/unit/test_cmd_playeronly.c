@@ -300,6 +300,11 @@ static const struct
 	{ "cvar", "r_rt_available", NULL, "r_rt_available may not be set by the server.\n" },
 	{ "cvar", "r_gpu", NULL, "r_gpu may not be set by the server.\n" },
 	{ "cvar", "vid_gpu_speed", NULL, "vid_gpu_speed may not be set by the server.\n" },
+	{ "cvar", "allow_download", NULL, "allow_download may not be set by the server.\n" },
+	{ "cvar", "allow_download_maps", NULL, "allow_download_maps may not be set by the server.\n" },
+	{ "cvar", "allow_download_models", NULL, "allow_download_models may not be set by the server.\n" },
+	{ "cvar", "allow_download_players", NULL, "allow_download_players may not be set by the server.\n" },
+	{ "cvar", "allow_download_sounds", NULL, "allow_download_sounds may not be set by the server.\n" },
 };
 
 #define PO_BEFORE_N ((int)(sizeof(po_before) / sizeof(po_before[0])))
@@ -526,6 +531,8 @@ TEST(cmd_playeronly_baseline_equals_before)
  * FIX454: rcon_password and rcon_address say what rcon sends and where.
  * TASK193: r_metalfx_modes and r_rt_available are the renderer's, and the
  * menu picks by them what a graphics preset saves.
+ * FIX531: the five allow_download settings are the player's word on what a
+ * server may put on their disk.
  * The engine has no command named cycle: toggle with values is it.
  */
 static const struct
@@ -542,6 +549,11 @@ static const struct
 	{ "r_rt_available", "0", "1", 0 },
 	{ "r_gpu", "0", "1", 0 },
 	{ "vid_gpu_speed", "", "1", CVAR_ARCHIVE },
+	{ "allow_download", "1", "0", CVAR_ARCHIVE },
+	{ "allow_download_maps", "1", "0", CVAR_ARCHIVE },
+	{ "allow_download_models", "1", "0", CVAR_ARCHIVE },
+	{ "allow_download_players", "0", "1", CVAR_ARCHIVE },
+	{ "allow_download_sounds", "1", "0", CVAR_ARCHIVE },
 };
 
 #define PO_KEPT_N ((int)(sizeof(po_kept) / sizeof(po_kept[0])))
@@ -718,7 +730,11 @@ PO_CHILD(cmd_playeronly_kept_cvar_command_line)
 		"+set", "logfile", "7", "+set", "log_stats", "7",
 		"+set", "rcon_password", "7", "+set", "rcon_address", "7",
 		"+set", "r_metalfx_modes", "7", "+set", "r_rt_available", "7",
-		"+set", "r_gpu", "7", "+set", "vid_gpu_speed", "7" };
+		"+set", "r_gpu", "7", "+set", "vid_gpu_speed", "7",
+		"+set", "allow_download", "7", "+set", "allow_download_maps", "7",
+		"+set", "allow_download_models", "7",
+		"+set", "allow_download_players", "7",
+		"+set", "allow_download_sounds", "7" };
 	int i;
 
 	for (i = 0; i < PO_KEPT_N; i++)
@@ -1297,6 +1313,10 @@ PO_CHILD(cmd_playeronly_rcon_dedicated)
 	po_rcon("t_po");
 	po_rcon("t_pos deny");
 	po_rcon_from(NA_IP, "set gl3_libgl 7");
+	po_rcon_from(NA_IP, "set allow_download_maps 0"); /* what it gives out, FIX531 */
+	T_EQ_STR(Cvar_VariableString("allow_download_maps"), "0");
+	run_player("set allow_download_maps 1\n"); /* its own config */
+	T_EQ_STR(Cvar_VariableString("allow_download_maps"), "1");
 	po_rcon("t_pol");
 	Cbuf_Execute();
 	T_EQ_INT(po_runs, 2);
