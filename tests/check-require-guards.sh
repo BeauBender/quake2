@@ -48,7 +48,7 @@
 #    which fails only when the variable is unset;
 #  - check-autorelease-pool.sh's guard replaced by a one-line
 #    "if [ ... ]; then exit 1; fi" on the line after the skip's message;
-#  - check-metal-shim.sh's "|| bad" inside a piped while loop, whose
+#  - check-ref-metal.sh's "|| bad" inside a piped while loop, whose
 #    fail=1 is lost with the loop's subshell;
 #  - check-ref-metal.sh's guard probe honoured for any value of
 #    CHECK_REF_METAL_GUARD_PROBE again, without its nonce.
@@ -125,7 +125,6 @@ printf '%s\n' \
 	'CHECK_BENCH_REQUIRE|check-bench.sh|noarchive|1|t_lock_bridge' \
 	'CHECK_CVAR_DOCS_SELFTEST_REQUIRE|check-cvar-docs-selftest.sh|nocatfile|1|' \
 	'CHECK_REF_METAL_REQUIRE|check-ref-metal.sh|linux|1|' \
-	'CHECK_METAL_SHIM_REQUIRE|check-metal-shim.sh|nometal|1|' \
 	'CHECK_IMAGE_DECODER_REQUIRE|check-image-decoder.sh|noleaks|1|' \
 	> "${tmp:?}/cases"
 
@@ -154,7 +153,7 @@ printf '%s\n' \
 # fails when the checks the other mutants copy are not MUTANT_TREES; the
 # unforced checks come from their table and the rest from account()'s own
 # glob, so the list cannot drift from the mutants.
-MUTANT_TREES="check-bench.sh check-evidence.sh check-autorelease-pool.sh check-metal-shim.sh check-ref-metal.sh"
+MUTANT_TREES="check-bench.sh check-evidence.sh check-autorelease-pool.sh check-ref-metal.sh"
 if [ "${1:-}" = --mutant-inputs ]; then
 	[ "$#" -eq 1 ] || { echo "$me: --mutant-inputs takes no other argument" >&2; exit 2; }
 	{
@@ -658,12 +657,12 @@ else
 fi
 
 _d=${tmp:?}/m.piped-while
-tree "$_d" check-metal-shim.sh
-sed '/\${CHECK_METAL_SHIM_REQUIRE:-0}" != 1 ] || bad /s/|| bad \(.*\)$/|| echo x | while read -r _l; do bad \1; done/' "$_d/tests/check-metal-shim.sh.orig" > "$_d/tests/check-metal-shim.sh"
-if mutated "$_d" check-metal-shim.sh; then
-	refused "piped-while" "$_d" check-metal-shim.sh nometal CHECK_METAL_SHIM_REQUIRE
+tree "$_d" check-ref-metal.sh
+sed '/\${CHECK_REF_METAL_REQUIRE:-0}" != 1 ] || bad /s/|| bad \(.*\)$/|| echo x | while read -r _l; do bad \1; done/' "$_d/tests/check-ref-metal.sh.orig" > "$_d/tests/check-ref-metal.sh"
+if mutated "$_d" check-ref-metal.sh; then
+	refused "piped-while" "$_d" check-ref-metal.sh nometal CHECK_REF_METAL_REQUIRE
 else
-	bad "mutant piped-while does not apply to check-metal-shim.sh"
+	bad "mutant piped-while does not apply to check-ref-metal.sh"
 fi
 
 # The probe honoured for any value again (FIX241's shape): the plain nonce
@@ -762,11 +761,11 @@ trees_listed() {
 }
 _o=$(trees_listed "$MUTANT_TREES") || bad "$_o"
 # the comparison itself (review round, I3): MUTANT_TREES without
-# check-metal-shim.sh, whose mutant piped-while still copies it, is refused
+# check-ref-metal.sh, whose mutant piped-while still copies it, is refused
 nmut=$((nmut + 1))
 # shellcheck disable=SC2086 # a list of names
-if _o=$(trees_listed "$(printf '%s\n' $MUTANT_TREES | grep -vx check-metal-shim.sh)"); then
-	bad "mutant trees-dropped: MUTANT_TREES without check-metal-shim.sh is accepted"
+if _o=$(trees_listed "$(printf '%s\n' $MUTANT_TREES | grep -vx check-ref-metal.sh)"); then
+	bad "mutant trees-dropped: MUTANT_TREES without check-ref-metal.sh is accepted"
 else
 	case $_o in
 	*"the checks the mutants copy are"*) echo "$me: mutant trees-dropped refused: $_o" ;;

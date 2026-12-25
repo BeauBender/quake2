@@ -24,10 +24,7 @@
 #   pins.sh evidence-publish <manifest> [file...]   upload one evidence set to the pr-evidence pre-release
 #   pins.sh evidence-selftest                  the evidence encoder and the publish refusals, offline
 #
-# Names (renderer, scenario) match [a-z0-9_][a-z0-9_-]*, e.g. gl1-metal, rt-ao.
-# The renderer gl1-metal is ref_gl1 built with "make ref_gl1 WITH_METAL_SHIM=yes":
-# the engine runs it as vid_renderer gl1, and record checks that the module
-# it loaded was the shim build (and, for gl1, that it was not).
+# Names (renderer, scenario) match [a-z0-9_][a-z0-9_-]*, e.g. metal, rt-ao.
 #
 # Environment:
 #   PINS_STORE    the pin store, never inside this repository or any other
@@ -136,7 +133,7 @@
 # and a directory without replay.txt never. compare takes a replay as the
 # candidate by --cand-id and as the reference only by --ref-id, and prints
 # whether each side is live or a replay. From one trace, across renderers:
-# record gl1-metal world; replay soft world --trace-of gl1-metal;
+# record metal world; replay soft world --trace-of metal;
 # compare soft world --cand-id <the printed id> --ref soft.
 #
 # A scenario is a list of "set <cvar> <value>" lines
@@ -307,29 +304,17 @@ engine_sha() {
     if [ -n "${PINS_BIN:-}" ]; then sha="$sha-b$(cksum < "$PINS_BIN" 2>/dev/null | awk '{print $1}')"; fi
     echo "$sha"
 }
-# A pin renderer name that is a build of another engine renderer (TASK47):
-# gl1-metal is ref_gl1 built with "make ref_gl1 WITH_METAL_SHIM=yes", which
-# the engine loads as vid_renderer gl1 and which names itself in its
-# GL_RENDERER string as "(gl1-metal)".
-engine_renderer() { case $1 in gl1-metal) echo gl1;; *) echo "$1";; esac; }
-shim_marker='^GL_RENDERER: .*(gl1-metal)'
-# shim_build <log>: true when the first GL_RENDERER line of the engine log
-# names the shim. Only the first counts: the renderer prints it at init,
-# before the demo starts, and a demo's svc_print can put later lines of the
-# same shape into the log.
-shim_build() { grep -m1 '^GL_RENDERER: ' "$1" | grep -q "$shim_marker"; }
 # stale_engine <bin> <renderer>: names the binary or renderer module of this
 # checkout that "make -q" says is out of date with its sources, or that is
 # older than a header under src/, empty when the build is current (or make is
-# missing). For gl1-metal it asks make about the WITH_METAL_SHIM=yes build.
+# missing).
 stale_engine() {
-    local m r; r=$(engine_renderer "$2")
-    local build=(); [ "$2" = gl1-metal ] && build=(WITH_METAL_SHIM=yes)
+    local m r=$2
     command -v make >/dev/null 2>&1 || return 0
     for m in "$1" "$(dirname "$1")/ref_$r".so "$(dirname "$1")/ref_$r".dylib "$(dirname "$1")/ref_$r".dll; do
         [ -f "$m" ] || continue
         case $m in "$root"/*) ;; *) continue;; esac
-        if ! make -C "$root" -q ${build[@]+"${build[@]}"} "${m#"$root"/}" >/dev/null 2>&1; then echo "${m#"$root"/} is out of date"; return; fi
+        if ! make -C "$root" -q "${m#"$root"/}" >/dev/null 2>&1; then echo "${m#"$root"/} is out of date"; return; fi
         # the Makefile has no header dependencies on macOS, so make -q cannot see a header edit
         if [ -n "$(find "$root/src" -name '*.h' -newer "$m" -print 2>/dev/null | head -n 1)" ]; then
             echo "${m#"$root"/} is older than a header under src/"; return
@@ -511,7 +496,7 @@ build_args() {
         set +f
     fi
     local hd; hd=$(hidpi) || exit 1
-    engine_args+=(+set vid_renderer "$(engine_renderer "$renderer")" +set vid_fullscreen 0 +set r_mode -1
+    engine_args+=(+set vid_renderer "$renderer" +set vid_fullscreen 0 +set r_mode -1
         +set r_customwidth "${PINS_WIDTH:-640}" +set r_customheight "${PINS_HEIGHT:-480}"
         +set con_notifytime -1
         +set s_initsound 0 +set vid_highdpiaware "$hd"
@@ -601,15 +586,8 @@ judge_pin() {
     elif ! is_count "$nman"; then reason="the lines of manifest.txt could not be counted (got '$nman')"
     elif [ "$nman" -ne "$n" ]; then reason="manifest.txt does not list the $n frames"
     else
-        bad=$(awk -v r="$(engine_renderer "$renderer")" '$2 != r {print $2; exit}' "$out/manifest.txt")
+        bad=$(awk -v r="$renderer" '$2 != r {print $2; exit}' "$out/manifest.txt")
         [ -z "$bad" ] || reason="frames were rendered by '$bad', not '$renderer' (renderer fallback)"
-    fi
-    # gl1 and gl1-metal are one module name: the GL_RENDERER line tells which build ran
-    if [ -z "$reason" ] && [ "$renderer" = gl1-metal ]; then
-        shim_build "$out/engine.log" ||
-            reason="the engine did not load the Metal shim build of ref_gl1 (the first GL_RENDERER line of engine.log does not end in '(gl1-metal)'; build it with make ref_gl1 WITH_METAL_SHIM=yes)"
-    elif [ -z "$reason" ] && [ "$renderer" = gl1 ] && shim_build "$out/engine.log"; then
-        reason="the frames came from the Metal shim build of ref_gl1; record them as gl1-metal"
     fi
 }
 # ---- what a scenario's header expects of a run (FIX48, FIX357) ----
@@ -946,7 +924,7 @@ cmd_record() {
 }
 
 cmd_compare() {
-    local renderer=$1 scenario=$2 ref=gl1 threshold=0.02 bad_threshold=0.005 ref_id="" cand_id="" run=1; shift 2
+    local renderer=$1 scenario=$2 ref=metal threshold=0.02 bad_threshold=0.005 ref_id="" cand_id="" run=1; shift 2
     check_name renderer "$renderer"; check_name scenario "$scenario"
     while [ $# -gt 0 ]; do
         [ $# -ge 2 ] || die "$1 needs a value"
@@ -1160,7 +1138,7 @@ cmd_replay() {
             die "a complete replay already exists at $out; replay with --run N for another run, or --replace to overwrite it"
         fi
     fi
-    engine_args=(-datadir "${PINS_BASEDIR:-}" -portable +set vid_renderer "$(engine_renderer "$renderer")" +set vid_fullscreen 0
+    engine_args=(-datadir "${PINS_BASEDIR:-}" -portable +set vid_renderer "$renderer" +set vid_fullscreen 0
         +set r_mode -1 +set r_customwidth "${PINS_WIDTH:-640}" +set r_customheight "${PINS_HEIGHT:-480}" +set s_initsound 0
         +set vid_highdpiaware 0
         +set pins_dir "$out" +set pins_scenario "$scenario" +set pins_capture "${PINS_EVERY:-30}" +set pins_replay "$trace")
@@ -1564,7 +1542,7 @@ cmd_evidence() (
         return
     fi
     [ $# -ge 2 ] || die "usage: pins.sh evidence <renderer> <scenario> [--ref r] [--ref-id d] [--run N | --cand-id d] [--card ID]"
-    local renderer=$1 scenario=$2 ref=gl1; shift 2
+    local renderer=$1 scenario=$2 ref=metal; shift 2
     check_name renderer "$renderer"; check_name scenario "$scenario"
     local cmp_args=()
     while [ $# -gt 0 ]; do
@@ -1768,7 +1746,7 @@ ev_st_publish_ok() {
         ev_fail "publish must say where, how much and that it cannot be recalled: $(cat "$tmp/err")" || return 1
     cmp -s "$tmp/got/$p-evidence.txt" "$m" || ev_fail "the regenerated manifest must equal the one evidence wrote" || return 1
     local u="https://github.com/example/repo/releases/download/pr-evidence/$p" line
-    for line in '### Evidence: `world` on `soft`' "Reference \`world/gl1/ref-1\`, candidate \`world/soft/" '; `frames=2 failed=' \
+    for line in '### Evidence: `world` on `soft`' "Reference \`world/metal/ref-1\`, candidate \`world/soft/" '; `frames=2 failed=' \
         "](${u}-still.png)" "![world: clip, 2 frames at 500 ms each](${u}-clip.png)" "[$p-clip.gif](${u}-clip.gif)" \
         '| `world-000001.tga` | 0.' "[$p-evidence.txt](${u}-evidence.txt)"; do
         case $rep in *"$line"*) ;; *) ev_fail "the Markdown must hold '$line': $rep"; return 1;; esac
@@ -1785,7 +1763,7 @@ ev_st_card_only() {
     local o; o=$(ls -d "$tmp/tpl/build"/*); o="$o/${o##*/}"
     [ -f "$o-still.png" ] && [ -f "$o-clip.png" ] && [ -f "$o-clip.gif" ] || ev_fail "evidence with only --card must write the still, the clip and the GIF" || return 1
     grep -q '^worst-frame world-000001.tga$' "$o-evidence.txt" || ev_fail "the still must show the worst frame" || return 1
-    grep -q '^reference world/gl1/ref-1$' "$o-evidence.txt" || ev_fail "the default reference must be gl1" || return 1
+    grep -q '^reference world/metal/ref-1$' "$o-evidence.txt" || ev_fail "the default reference must be metal" || return 1
     grep -q "^candidate world/soft/$(run_id world 1)\$" "$o-evidence.txt" || ev_fail "the default candidate must be this checkout's run" || return 1
 }
 ev_st_args() {
@@ -1969,8 +1947,8 @@ ev_st_manifest() {
         '^(file \S+ )\d+' '\g<1>x' 'not a line evidence writes' \
         '^card .*\n' '\g<0>\g<0>' 'not a line evidence writes' \
         '^ref-caption .*' 'ref-caption REFERENCE soft' 'do not agree' \
-        '^cand-caption .*' 'cand-caption CANDIDATE gl1' 'do not agree' \
-        '^candidate world/soft/' 'candidate world/gl1/' 'do not agree' \
+        '^cand-caption .*' 'cand-caption CANDIDATE metal' 'do not agree' \
+        '^candidate world/soft/' 'candidate world/metal/' 'do not agree' \
         '^candidate world/' 'candidate skywater/' 'do not agree' \
         '^reference world/' 'reference skywater/' 'do not agree' \
         '^frames 2$' 'frames 3' 'do not agree' \
@@ -1981,7 +1959,7 @@ ev_st_manifest() {
         '^budget .*' 'budget exempt: a size-limit probe' 'do not agree' \
         ' --card T1$' ' --card T2' 'do not agree' \
         '^card T1$' 'card T2' 'do not agree' \
-        '^command pins.sh evidence soft world' 'command pins.sh evidence gl1 world' 'do not agree' \
+        '^command pins.sh evidence soft world' 'command pins.sh evidence metal world' 'do not agree' \
         '^command pins.sh evidence soft world' 'command pins.sh evidence soft skywater' 'do not agree' \
         '^command .*' '\g<0> --ref soft' 'do not agree' \
         '^command .*' '\g<0> --cand-id other' 'do not agree' \
@@ -2131,17 +2109,17 @@ cmd_evidence_selftest() {
         "echo \"\$1 \$2\" > '$tmp/upload-args'; shift 3" "for f; do echo \"\$f\" >> '$tmp/uploaded'; cp \"\$f\" '$tmp/got/'; done" > "$tmp/fake-upload"
     chmod +x "$tmp/fake-upload"
     # the templates: a synthetic set, and a built set from "evidence" with no option beyond --card,
-    # over a fixture store holding the default reference (gl1) and this checkout's candidate
+    # over a fixture store holding the default reference (metal) and this checkout's candidate
     local diff="$tmp/framediff" id i a b q=T1-c0ffee000000-synthetic-pattern
     sh "$root/scripts/pins/build-tool.sh" "$diff" "$root/scripts/pins/framediff.c" || die "cannot build framediff"
-    id=$(run_id world 1); a="$PINS_STORE/world/gl1/ref-1"; b="$PINS_STORE/world/soft/$id"
+    id=$(run_id world 1); a="$PINS_STORE/world/metal/ref-1"; b="$PINS_STORE/world/soft/$id"
     mkdir -p "$a" "$b" "$tmp/tpl/build" "$tmp/tpl/synth"
     for i in 0 1; do "$diff" --gen "$a/world-00000$i.tga" 32 24 "$i"; cp "$a/world-00000$i.tga" "$b/"; done
     "$diff" --perturb "$a/world-000001.tga" "$b/world-000001.tga" 40
     touch "$a/complete" "$b/complete" "$a/engine.log" "$b/engine.log"
     cmd_evidence soft world --card T1 >/dev/null || die "evidence selftest failed: card_only (evidence soft world --card T1)"
     mv "$PINS_EVIDENCE_DIR"/* "$tmp/tpl/build/"
-    rm -rf "${PINS_STORE:?}/world/gl1" "${b:?}"
+    rm -rf "${PINS_STORE:?}/world/metal" "${b:?}"
     ev_py synth --out "$tmp/tpl/synth/$q" --prefix "$q" --size 96x64x4 --meta card=T1 --meta commit=c0ffee000000 \
         --meta 'command=pins.sh evidence --synthetic --card T1' >/dev/null
     q=T1-c0ffee000000-synthetic-noise1000
@@ -2853,43 +2831,43 @@ st_content_tags() { # TASK133: every scenario has its tags, and one without enti
     ct_fx "fxa.cfg: a footprint line is" '// fxa' '//footprint darker 0..0.05' 'set timedemo 1' 'set r_drawworld 1' 'set cl_entities 0' 'set cl_particles 0' 'set cl_lights 0' -- "${fxb[@]}" || return 1
 }
 st_compare_basic() {
-    fixture gl1 ref "$tmp/a.tga"; fixture metal "$cid" "$tmp/b.tga"
-    cmd_compare metal world --ref gl1 >/dev/null || st_fail "compare must pass on a near-identical frame" || return 1
-    local rep; rep=$(cmd_compare metal world --ref gl1)
-    case $rep in *"ref=$PINS_STORE/world/gl1/ref"*) ;; *) st_fail "compare must print the chosen reference path"; return 1;; esac
+    fixture base ref "$tmp/a.tga"; fixture metal "$cid" "$tmp/b.tga"
+    cmd_compare metal world --ref base >/dev/null || st_fail "compare must pass on a near-identical frame" || return 1
+    local rep; rep=$(cmd_compare metal world --ref base)
+    case $rep in *"ref=$PINS_STORE/world/base/ref"*) ;; *) st_fail "compare must print the chosen reference path"; return 1;; esac
     case $rep in *"threshold=0.02 bad_threshold=0.005"*) ;; *) st_fail "compare must print both thresholds: $rep"; return 1;; esac
     fixture metal zzzz-1 "$tmp/c.tga"
-    cmd_compare metal world --ref gl1 >/dev/null || st_fail "compare must use the candidate of this engine and scenario, not the lexically last directory" || return 1
+    cmd_compare metal world --ref base >/dev/null || st_fail "compare must use the candidate of this engine and scenario, not the lexically last directory" || return 1
     fixture metal "$cid" "$tmp/c.tga"
-    if cmd_compare metal world --ref gl1 >/dev/null; then st_fail "compare must fail on a far frame"; return 1; fi
+    if cmd_compare metal world --ref base >/dev/null; then st_fail "compare must fail on a far frame"; return 1; fi
     rm -rf "$PINS_STORE/world/metal/$cid"
-    if (cmd_compare metal world --ref gl1) >/dev/null 2>&1; then st_fail "compare must fail when this engine has no recorded candidate"; return 1; fi
+    if (cmd_compare metal world --ref base) >/dev/null 2>&1; then st_fail "compare must fail when this engine has no recorded candidate"; return 1; fi
     fixture metal "$cid" "$tmp/a.tga"
-    rep=$(cmd_compare metal world --ref gl1)
+    rep=$(cmd_compare metal world --ref base)
     case $rep in *"worst=0 "*) ;; *) st_fail "compare must print worst=0 when every score is 0: $rep"; return 1;; esac
     case $rep in *"world-000000.tga"*"0.000000 "*" ok"*) ;; *) st_fail "score column must hold the number: $rep"; return 1;; esac
     case $rep in *"max="*frame*|*"score=0.000000 max"*) st_fail "score column carries the comparator line"; return 1;; esac
 }
 st_compare_bad_threshold() { # C-I3: compare gates on the bad fraction and passes --bad-threshold through
-    fixture gl1 ref "$tmp/big.tga"; fixture metal "$cid" "$tmp/bigblock.tga"
-    if cmd_compare metal world --ref gl1 >/dev/null; then st_fail "compare must fail on a large localized defect"; return 1; fi
-    local rep; rep=$(cmd_compare metal world --ref gl1 --bad-threshold 0.05) || st_fail "--bad-threshold 0.05 must reach the comparator" || return 1
+    fixture base ref "$tmp/big.tga"; fixture metal "$cid" "$tmp/bigblock.tga"
+    if cmd_compare metal world --ref base >/dev/null; then st_fail "compare must fail on a large localized defect"; return 1; fi
+    local rep; rep=$(cmd_compare metal world --ref base --bad-threshold 0.05) || st_fail "--bad-threshold 0.05 must reach the comparator" || return 1
     case $rep in *"bad_threshold=0.05"*) ;; *) st_fail "compare must print the bad threshold it used: $rep"; return 1;; esac
 }
 st_ref_mtime() { # C-I2a: the mtime-newest reference sorts neither first nor last
     fixture metal "$cid" "$tmp/a.tga"
-    fixture gl1 aaa-old "$tmp/a.tga"; fixture gl1 mmm-new "$tmp/c.tga"; fixture gl1 zzz-old "$tmp/a.tga"
-    touch -t 202001010000 "$PINS_STORE/world/gl1/aaa-old" "$PINS_STORE/world/gl1/zzz-old"; touch -t 202101010000 "$PINS_STORE/world/gl1/mmm-new"
-    local rep; rep=$(cmd_compare metal world --ref gl1) && { st_fail "compare must default to the most recently modified reference (mmm-new, far)"; return 1; }
-    case $rep in *"ref=$PINS_STORE/world/gl1/mmm-new"*) ;; *) st_fail "default reference must be mmm-new: $rep"; return 1;; esac
-    cmd_compare metal world --ref gl1 --ref-id aaa-old >/dev/null || st_fail "--ref-id must select that reference" || return 1
-    if (cmd_compare metal world --ref gl1 --ref-id nosuch) >/dev/null 2>&1; then st_fail "an unknown --ref-id must fail"; return 1; fi
+    fixture base aaa-old "$tmp/a.tga"; fixture base mmm-new "$tmp/c.tga"; fixture base zzz-old "$tmp/a.tga"
+    touch -t 202001010000 "$PINS_STORE/world/base/aaa-old" "$PINS_STORE/world/base/zzz-old"; touch -t 202101010000 "$PINS_STORE/world/base/mmm-new"
+    local rep; rep=$(cmd_compare metal world --ref base) && { st_fail "compare must default to the most recently modified reference (mmm-new, far)"; return 1; }
+    case $rep in *"ref=$PINS_STORE/world/base/mmm-new"*) ;; *) st_fail "default reference must be mmm-new: $rep"; return 1;; esac
+    cmd_compare metal world --ref base --ref-id aaa-old >/dev/null || st_fail "--ref-id must select that reference" || return 1
+    if (cmd_compare metal world --ref base --ref-id nosuch) >/dev/null 2>&1; then st_fail "an unknown --ref-id must fail"; return 1; fi
 }
 st_missing_frame() { # C-I2b
-    fixture gl1 ref "$tmp/a.tga" "$tmp/a.tga"; fixture metal "$cid" "$tmp/a.tga" "$tmp/a.tga"
-    cmd_compare metal world --ref gl1 --ref-id ref >/dev/null || st_fail "equal two-frame pins must pass" || return 1
+    fixture base ref "$tmp/a.tga" "$tmp/a.tga"; fixture metal "$cid" "$tmp/a.tga" "$tmp/a.tga"
+    cmd_compare metal world --ref base --ref-id ref >/dev/null || st_fail "equal two-frame pins must pass" || return 1
     mv "$PINS_STORE/world/metal/$cid/world-000001.tga" "$PINS_STORE/world/metal/$cid/world-000009.tga"
-    local rep; rep=$(cmd_compare metal world --ref gl1 --ref-id ref) && { st_fail "a reference frame missing from the candidate must fail"; return 1; }
+    local rep; rep=$(cmd_compare metal world --ref base --ref-id ref) && { st_fail "a reference frame missing from the candidate must fail"; return 1; }
     case $rep in *"world-000001.tga"*MISSING*) ;; *) st_fail "the missing frame must be reported: $rep"; return 1;; esac
 }
 st_self_compare() { # C-B1: the candidate is never its own reference
@@ -2901,90 +2879,90 @@ st_self_compare() { # C-B1: the candidate is never its own reference
     case $rep in *"ref=$PINS_STORE/world/soft/$cid-r2"*) ;; *) st_fail "default reference must skip the candidate: $rep"; return 1;; esac
 }
 st_two_runs() { # C-B1: two consecutive records coexist and compare
-    rm -rf "$PINS_STORE/world/gl1"
-    PINS_BASEDIR="$tmp/gd" PINS_BIN="$tmp/fake-ok" cmd_record gl1 world >/dev/null || st_fail "first record must pass" || return 1
-    PINS_BASEDIR="$tmp/gd" PINS_BIN="$tmp/fake-ok" cmd_record gl1 world --run 2 >/dev/null || st_fail "record --run 2 must pass" || return 1
-    [ -f "$PINS_STORE/world/gl1/$cid/complete" ] && [ -f "$PINS_STORE/world/gl1/$cid-r2/complete" ] || st_fail "both runs must be kept, complete" || return 1
-    local rep; rep=$(cmd_compare gl1 world --run 2 --ref gl1) || st_fail "run 2 against run 1 must pass: $rep" || return 1
-    case $rep in *"ref=$PINS_STORE/world/gl1/$cid"$'\n'*"candidate=$PINS_STORE/world/gl1/$cid-r2"*) ;; *) st_fail "compare --run 2 must take run 1 as reference: $rep"; return 1;; esac
-    if (cmd_record gl1 world --run 0) >/dev/null 2>&1; then st_fail "--run 0 must be refused"; return 1; fi
+    rm -rf "$PINS_STORE/world/base"
+    PINS_BASEDIR="$tmp/gd" PINS_BIN="$tmp/fake-ok" cmd_record base world >/dev/null || st_fail "first record must pass" || return 1
+    PINS_BASEDIR="$tmp/gd" PINS_BIN="$tmp/fake-ok" cmd_record base world --run 2 >/dev/null || st_fail "record --run 2 must pass" || return 1
+    [ -f "$PINS_STORE/world/base/$cid/complete" ] && [ -f "$PINS_STORE/world/base/$cid-r2/complete" ] || st_fail "both runs must be kept, complete" || return 1
+    local rep; rep=$(cmd_compare base world --run 2 --ref base) || st_fail "run 2 against run 1 must pass: $rep" || return 1
+    case $rep in *"ref=$PINS_STORE/world/base/$cid"$'\n'*"candidate=$PINS_STORE/world/base/$cid-r2"*) ;; *) st_fail "compare --run 2 must take run 1 as reference: $rep"; return 1;; esac
+    if (cmd_record base world --run 0) >/dev/null 2>&1; then st_fail "--run 0 must be refused"; return 1; fi
 }
 st_incomplete() { # C-I1
-    fixture gl1 ref "$tmp/a.tga"; fixture metal "$cid" "$tmp/a.tga"
-    rm "$PINS_STORE/world/gl1/ref/complete"
-    if (cmd_compare metal world --ref gl1 --ref-id ref) >/dev/null 2>&1; then st_fail "an incomplete reference must be refused"; return 1; fi
-    rm -rf "$PINS_STORE/world/gl1"/*; fixture gl1 ref "$tmp/a.tga"
+    fixture base ref "$tmp/a.tga"; fixture metal "$cid" "$tmp/a.tga"
+    rm "$PINS_STORE/world/base/ref/complete"
+    if (cmd_compare metal world --ref base --ref-id ref) >/dev/null 2>&1; then st_fail "an incomplete reference must be refused"; return 1; fi
+    rm -rf "$PINS_STORE/world/base"/*; fixture base ref "$tmp/a.tga"
     rm "$PINS_STORE/world/metal/$cid/complete"
-    if (cmd_compare metal world --ref gl1) >/dev/null 2>&1; then st_fail "an incomplete candidate must be refused"; return 1; fi
+    if (cmd_compare metal world --ref base) >/dev/null 2>&1; then st_fail "an incomplete candidate must be refused"; return 1; fi
     fixture metal "$cid" "$tmp/a.tga" "$tmp/a.tga"
-    local rep; rep=$(cmd_compare metal world --ref gl1) && { st_fail "a candidate with more frames than the reference must fail"; return 1; }
+    local rep; rep=$(cmd_compare metal world --ref base) && { st_fail "a candidate with more frames than the reference must fail"; return 1; }
     case $rep in *"frame count differs"*) ;; *) st_fail "the frame count mismatch must be printed: $rep"; return 1;; esac
-    if (PINS_BASEDIR="$tmp/gd" PINS_BIN="$tmp/fake-crash" cmd_record gl1 world) >/dev/null 2>&1; then st_fail "record must fail when the engine crashes after a frame"; return 1; fi
+    if (PINS_BASEDIR="$tmp/gd" PINS_BIN="$tmp/fake-crash" cmd_record base world) >/dev/null 2>&1; then st_fail "record must fail when the engine crashes after a frame"; return 1; fi
     local crash; crash=$(PINS_BIN="$tmp/fake-crash" run_id world 1)
-    [ ! -f "$PINS_STORE/world/gl1/$crash/complete" ] && [ -f "$PINS_STORE/world/gl1/$crash/incomplete" ] || st_fail "a failed record must leave 'incomplete' and no 'complete'" || return 1
+    [ ! -f "$PINS_STORE/world/base/$crash/complete" ] && [ -f "$PINS_STORE/world/base/$crash/incomplete" ] || st_fail "a failed record must leave 'incomplete' and no 'complete'" || return 1
 }
 st_record_engine() {
-    PINS_BASEDIR="$tmp/gd" PINS_BIN="$tmp/fake-ok" cmd_record gl1 world >/dev/null || st_fail "record must pass with an engine that exits 0" || return 1
+    PINS_BASEDIR="$tmp/gd" PINS_BIN="$tmp/fake-ok" cmd_record base world >/dev/null || st_fail "record must pass with an engine that exits 0" || return 1
     # FIX157: an engine that exits 0 but wrote no trace is refused (it was not text-checked), unless no trace was asked for
-    if (FAKE_NOTRACE=1 PINS_BASEDIR="$tmp/gd" PINS_BIN="$tmp/fake-ok" cmd_record gl1 world --replace) >/dev/null 2>&1; then st_fail "record must fail when the engine wrote no trace.q2r"; return 1; fi
-    grep -q 'no trace.q2r' "$PINS_STORE/world/gl1/$cid/incomplete" || st_fail "the reason must say the engine wrote no trace.q2r" || return 1
-    [ ! -f "$PINS_STORE/world/gl1/$cid/complete" ] || st_fail "a record with no trace must not be complete" || return 1
-    FAKE_NOTRACE=1 PINS_TRACE=0 PINS_BASEDIR="$tmp/gd" PINS_BIN="$tmp/fake-ok" cmd_record gl1 world --replace >/dev/null || st_fail "PINS_TRACE=0 asks for no trace, so none is not a refusal" || return 1
+    if (FAKE_NOTRACE=1 PINS_BASEDIR="$tmp/gd" PINS_BIN="$tmp/fake-ok" cmd_record base world --replace) >/dev/null 2>&1; then st_fail "record must fail when the engine wrote no trace.q2r"; return 1; fi
+    grep -q 'no trace.q2r' "$PINS_STORE/world/base/$cid/incomplete" || st_fail "the reason must say the engine wrote no trace.q2r" || return 1
+    [ ! -f "$PINS_STORE/world/base/$cid/complete" ] || st_fail "a record with no trace must not be complete" || return 1
+    FAKE_NOTRACE=1 PINS_TRACE=0 PINS_BASEDIR="$tmp/gd" PINS_BIN="$tmp/fake-ok" cmd_record base world --replace >/dev/null || st_fail "PINS_TRACE=0 asks for no trace, so none is not a refusal" || return 1
     cp "$tmp/ok.q2r" "$tmp/trunc.q2r"; printf '\001' | dd of="$tmp/trunc.q2r" bs=1 seek=16 count=1 conv=notrunc 2>/dev/null
-    if (FAKE_TRACE="$tmp/trunc.q2r" PINS_BASEDIR="$tmp/gd" PINS_BIN="$tmp/fake-ok" cmd_record gl1 world --replace) >/dev/null 2>&1; then st_fail "record must fail on a truncated trace"; return 1; fi
-    local rep; rep=$( (PINS_BIN="$tmp/no-such-engine" cmd_record gl1 world) 2>&1 ) && { st_fail "record must refuse without an engine binary"; return 1; }
+    if (FAKE_TRACE="$tmp/trunc.q2r" PINS_BASEDIR="$tmp/gd" PINS_BIN="$tmp/fake-ok" cmd_record base world --replace) >/dev/null 2>&1; then st_fail "record must fail on a truncated trace"; return 1; fi
+    local rep; rep=$( (PINS_BIN="$tmp/no-such-engine" cmd_record base world) 2>&1 ) && { st_fail "record must refuse without an engine binary"; return 1; }
     case $rep in "pins: no engine binary at $tmp/no-such-engine"*) ;; *) st_fail "a missing PINS_BIN must give the clean error, got: $rep"; return 1;; esac
-    rep=$( (PINS_BIN="$tmp/no-such-engine" PINS_DRYRUN=1 cmd_record gl1 world) 2>&1 ) && { st_fail "a dry run must refuse a missing PINS_BIN too"; return 1; }
-    if (PINS_BASEDIR="$tmp/gd" PINS_BIN="$tmp/fake-ok" PINS_TIMEOUT=abc cmd_record gl1 world) >/dev/null 2>&1; then st_fail "a non-numeric PINS_TIMEOUT must be refused"; return 1; fi
+    rep=$( (PINS_BIN="$tmp/no-such-engine" PINS_DRYRUN=1 cmd_record base world) 2>&1 ) && { st_fail "a dry run must refuse a missing PINS_BIN too"; return 1; }
+    if (PINS_BASEDIR="$tmp/gd" PINS_BIN="$tmp/fake-ok" PINS_TIMEOUT=abc cmd_record base world) >/dev/null 2>&1; then st_fail "a non-numeric PINS_TIMEOUT must be refused"; return 1; fi
 }
 st_frame_count() { # FIX48: a run whose rendered-frame count is not the scenario's fails, in one line
     local rep id d line
-    id=$(run_id world 1); d="$PINS_STORE/world/gl1/$id"
+    id=$(run_id world 1); d="$PINS_STORE/world/base/$id"
     # the count a key press gave (TASK83: 9560, 794, 1064 where demo1.dm2 renders 689)
-    rep=$( (PINS_BASEDIR="$tmp/gd" FAKE_FRAMES=9560 cmd_record gl1 world) 2>&1 ) && { st_fail "a record of 9560 rendered frames where world expects 689 must fail"; return 1; }
+    rep=$( (PINS_BASEDIR="$tmp/gd" FAKE_FRAMES=9560 cmd_record base world) 2>&1 ) && { st_fail "a record of 9560 rendered frames where world expects 689 must fail"; return 1; }
     [ "$rep" = "pins: the engine rendered 9560 frames, world.cfg expects 689 for demo1.dm2 (input reached the run, or the demo paused); the pin in $d is incomplete (see $d/engine.log)" ] ||
         st_fail "the mismatch must be one line naming both counts, got: $rep" || return 1
     [ -f "$d/incomplete" ] && [ ! -f "$d/complete" ] || st_fail "a record of the wrong count must be left incomplete" || return 1
-    if (PINS_BASEDIR="$tmp/gd" FAKE_FRAMES=688 cmd_record gl1 world) >/dev/null 2>&1; then st_fail "one frame short must fail too"; return 1; fi
-    rep=$( (PINS_BASEDIR="$tmp/gd" FAKE_FRAMES=none cmd_record gl1 world) 2>&1 ) && { st_fail "a record with no rendered-frame count must fail when the scenario expects one"; return 1; }
+    if (PINS_BASEDIR="$tmp/gd" FAKE_FRAMES=688 cmd_record base world) >/dev/null 2>&1; then st_fail "one frame short must fail too"; return 1; fi
+    rep=$( (PINS_BASEDIR="$tmp/gd" FAKE_FRAMES=none cmd_record base world) 2>&1 ) && { st_fail "a record with no rendered-frame count must fail when the scenario expects one"; return 1; }
     case $rep in *"printed no rendered-frame count"*"expects 689 for demo1.dm2"*) ;; *) st_fail "a missing count must be named, got: $rep"; return 1;; esac
     # a count [ cannot compare, or one the engine's %i never prints, is no count (r1 security N1)
     for line in 99999999999999999999 0689 1234567890; do
-        rep=$( (PINS_BASEDIR="$tmp/gd" FAKE_FRAMES=$line cmd_record gl1 world) 2>&1 ) && { st_fail "a count of '$line' frames must fail, not pass"; return 1; }
+        rep=$( (PINS_BASEDIR="$tmp/gd" FAKE_FRAMES=$line cmd_record base world) 2>&1 ) && { st_fail "a count of '$line' frames must fail, not pass"; return 1; }
         case $rep in *"printed no rendered-frame count"*) ;; *) st_fail "a count of '$line' frames must be no count, got: $rep"; return 1;; esac
     done
     # two count lines are not one count
     fake_engine "$tmp/fake-twice" - 'echo "689 frames, 0.3 seconds: 2296.7 fps"; exit 0'
-    if (PINS_BASEDIR="$tmp/gd" PINS_BIN="$tmp/fake-twice" cmd_record gl1 world) >/dev/null 2>&1; then st_fail "two rendered-frame counts must fail"; return 1; fi
+    if (PINS_BASEDIR="$tmp/gd" PINS_BIN="$tmp/fake-twice" cmd_record base world) >/dev/null 2>&1; then st_fail "two rendered-frame counts must fail"; return 1; fi
     # the expected count passes, and the demo played is written beside the frames
-    rep=$( (PINS_BASEDIR="$tmp/gd" FAKE_FRAMES=689 cmd_record gl1 world) 2>&1 ) || { st_fail "a record of 689 frames must pass: $rep"; return 1; }
+    rep=$( (PINS_BASEDIR="$tmp/gd" FAKE_FRAMES=689 cmd_record base world) 2>&1 ) || { st_fail "a record of 689 frames must pass: $rep"; return 1; }
     [ -f "$d/complete" ] && grep -qx 'demo demo1.dm2' "$d/settings.txt" || st_fail "settings.txt must name the demo played" || return 1
     # a replay checks the record it replays: one whose count is not the scenario's is not replayed
-    trace_fixture gl1 rec1
-    printf '%s\n' 'hidpi 0' 'demo demo1.dm2' > "$PINS_STORE/world/gl1/rec1/settings.txt"
-    printf '%s\n\n' '794 frames, 0.4 seconds: 1985.0 fps' > "$PINS_STORE/world/gl1/rec1/timedemo.txt"
-    replay_no "the record world/gl1/rec1 rendered 794 frames, world.cfg expects 689 for demo1.dm2" soft world --trace-of gl1 --ref-id rec1 || return 1
-    printf '%s\n\n' '689 frames, 0.4 seconds: 1722.5 fps' > "$PINS_STORE/world/gl1/rec1/timedemo.txt"
-    PINS_BASEDIR="$tmp/gd" replay_ok soft world --trace-of gl1 --ref-id rec1 || return 1
+    trace_fixture base rec1
+    printf '%s\n' 'hidpi 0' 'demo demo1.dm2' > "$PINS_STORE/world/base/rec1/settings.txt"
+    printf '%s\n\n' '794 frames, 0.4 seconds: 1985.0 fps' > "$PINS_STORE/world/base/rec1/timedemo.txt"
+    replay_no "the record world/base/rec1 rendered 794 frames, world.cfg expects 689 for demo1.dm2" soft world --trace-of base --ref-id rec1 || return 1
+    printf '%s\n\n' '689 frames, 0.4 seconds: 1722.5 fps' > "$PINS_STORE/world/base/rec1/timedemo.txt"
+    PINS_BASEDIR="$tmp/gd" replay_ok soft world --trace-of base --ref-id rec1 || return 1
     # replay.txt says whether the count was checked, and against what (r1 I1)
-    local rp; rp="$PINS_STORE/world/soft/$(engine_sha)-replay-gl1-rec1/replay.txt"
+    local rp; rp="$PINS_STORE/world/soft/$(engine_sha)-replay-base-rec1/replay.txt"
     grep -qx 'frames-check demo1.dm2 against world.cfg (689)' "$rp" ||
         st_fail "a checked replay must say so with the count, got: $(grep frames-check "$rp")" || return 1
-    printf '%s\n' 'hidpi 0' 'demo water.dm2' > "$PINS_STORE/world/gl1/rec1/settings.txt"
-    PINS_BASEDIR="$tmp/gd" replay_ok soft world --trace-of gl1 --ref-id rec1 --replace || return 1
+    printf '%s\n' 'hidpi 0' 'demo water.dm2' > "$PINS_STORE/world/base/rec1/settings.txt"
+    PINS_BASEDIR="$tmp/gd" replay_ok soft world --trace-of base --ref-id rec1 --replace || return 1
     grep -qx 'frames-check unchecked: world.cfg names no count for water.dm2' "$rp" ||
         st_fail "a replay of a demo world.cfg has no count for must say it was not checked, got: $(grep frames-check "$rp")" || return 1
     # a record that names no demo: stderr gives its own count (r1 security N2)
-    printf '%s\n' 'hidpi 0' > "$PINS_STORE/world/gl1/rec1/settings.txt"
-    printf '%s\n\n' '794 frames, 0.4 seconds: 1985.0 fps' > "$PINS_STORE/world/gl1/rec1/timedemo.txt"
-    rep=$( (PINS_BASEDIR="$tmp/gd" cmd_replay soft world --trace-of gl1 --ref-id rec1 --replace) 2>&1 >/dev/null ) || { st_fail "a record that names no demo must replay: $rep"; return 1; }
-    case $rep in *"the record world/gl1/rec1 names no demo (made before FIX48); its 794 rendered frames are not checked"*) ;; *) st_fail "an unchecked record must give its count on stderr, got: $rep"; return 1;; esac
+    printf '%s\n' 'hidpi 0' > "$PINS_STORE/world/base/rec1/settings.txt"
+    printf '%s\n\n' '794 frames, 0.4 seconds: 1985.0 fps' > "$PINS_STORE/world/base/rec1/timedemo.txt"
+    rep=$( (PINS_BASEDIR="$tmp/gd" cmd_replay soft world --trace-of base --ref-id rec1 --replace) 2>&1 >/dev/null ) || { st_fail "a record that names no demo must replay: $rep"; return 1; }
+    case $rep in *"the record world/base/rec1 names no demo (made before FIX48); its 794 rendered frames are not checked"*) ;; *) st_fail "an unchecked record must give its count on stderr, got: $rep"; return 1;; esac
     grep -qx 'frames-check unchecked: the record names no demo (made before FIX48)' "$rp" ||
         st_fail "a replay of a record that names no demo must say it was not checked, got: $(grep frames-check "$rp")" || return 1
     # a scenario with no count for the demo played: nothing checks it, and stderr says so
     mkdir -p "$tmp/scen"; local scen_dir="$tmp/scen"
     grep -v '^// frames ' "$root/scripts/pins/scenarios/world.cfg" > "$tmp/scen/world.cfg"
-    rep=$( (PINS_BASEDIR="$tmp/gd" FAKE_FRAMES=1234 cmd_record gl1 world --run 2) 2>&1 >/dev/null ) || { st_fail "a scenario with no frames line must record: $rep"; return 1; }
+    rep=$( (PINS_BASEDIR="$tmp/gd" FAKE_FRAMES=1234 cmd_record base world --run 2) 2>&1 >/dev/null ) || { st_fail "a scenario with no frames line must record: $rep"; return 1; }
     case $rep in *"world.cfg names no rendered-frame count for demo1.dm2"*"1234 rendered frames are not checked"*) ;; *) st_fail "an unchecked count must be said on stderr, got: $rep"; return 1;; esac
     # a frames line that does not parse is an error, never skipped
     for line in '// frames demo1.dm2' '// frames demo1.dm2 0' '// frames demo1.dm2 68x' '//frames demo1.dm2 689' '// frames  demo1.dm2 689' '// frames ../x.dm2 689' \
@@ -3393,59 +3371,59 @@ ${d/gi: /ao: }the trace is not ready, skipping a frame of it\"$line" ] || st_fai
     rm -f "$tmp/scen/world.cfg"
 }
 st_timeout() { # C-I2c: fake-hang exits 0 on TERM, like the engine; only the timeout flag can fail the record
-    if (PINS_BASEDIR="$tmp/gd" PINS_BIN="$tmp/fake-hang" PINS_TIMEOUT=2 cmd_record gl1 world) >/dev/null 2>&1; then st_fail "record must fail when the engine hangs until PINS_TIMEOUT"; return 1; fi
+    if (PINS_BASEDIR="$tmp/gd" PINS_BIN="$tmp/fake-hang" PINS_TIMEOUT=2 cmd_record base world) >/dev/null 2>&1; then st_fail "record must fail when the engine hangs until PINS_TIMEOUT"; return 1; fi
 }
 st_frame_failed() { # R3-N3: a failed frame write is a FAILED manifest line; record must not complete
     fake_engine "$tmp/fake-failed" - 'echo "FAILED $s-000001.tga" >> "$d/manifest.txt"; exit 0'
-    if (PINS_BASEDIR="$tmp/gd" PINS_BIN="$tmp/fake-failed" cmd_record gl1 world) >/dev/null 2>&1; then st_fail "record must fail when manifest.txt holds a FAILED line"; return 1; fi
+    if (PINS_BASEDIR="$tmp/gd" PINS_BIN="$tmp/fake-failed" cmd_record base world) >/dev/null 2>&1; then st_fail "record must fail when manifest.txt holds a FAILED line"; return 1; fi
     local fid; fid=$(PINS_BIN="$tmp/fake-failed" run_id world 1)
-    [ ! -f "$PINS_STORE/world/gl1/$fid/complete" ] && grep -q 'FAILED' "$PINS_STORE/world/gl1/$fid/incomplete" || st_fail "the pin must be marked incomplete, naming the failed frame" || return 1
+    [ ! -f "$PINS_STORE/world/base/$fid/complete" ] && grep -q 'FAILED' "$PINS_STORE/world/base/$fid/incomplete" || st_fail "the pin must be marked incomplete, naming the failed frame" || return 1
     # the manifest itself unwritable: the frame exists but no line was appended
     fake_engine "$tmp/fake-nomanifest" - 'rm -f "$d/manifest.txt"; exit 0'
-    if (PINS_BASEDIR="$tmp/gd" PINS_BIN="$tmp/fake-nomanifest" cmd_record gl1 world) >/dev/null 2>&1; then st_fail "record must fail when the manifest is missing"; return 1; fi
+    if (PINS_BASEDIR="$tmp/gd" PINS_BIN="$tmp/fake-nomanifest" cmd_record base world) >/dev/null 2>&1; then st_fail "record must fail when the manifest is missing"; return 1; fi
     # a frame of two where the manifest line of the first is missing: the counts disagree
     fake_engine "$tmp/fake-shifted" - 'cp "$d/$s-000000.tga" "$d/$s-000001.tga"; exit 0'
-    if (PINS_BASEDIR="$tmp/gd" PINS_BIN="$tmp/fake-shifted" cmd_record gl1 world) >/dev/null 2>&1; then st_fail "record must fail when a frame has no manifest line"; return 1; fi
+    if (PINS_BASEDIR="$tmp/gd" PINS_BIN="$tmp/fake-shifted" cmd_record base world) >/dev/null 2>&1; then st_fail "record must fail when a frame has no manifest line"; return 1; fi
 }
 st_list() { # R3-N2: the store path is data, whatever characters it holds
-    local d="$tmp/s|a&b"; mkdir -p "$d/world/gl1/x"; touch "$d/world/gl1/x/a.tga" "$d/world/gl1/x/b.tga"
+    local d="$tmp/s|a&b"; mkdir -p "$d/world/base/x"; touch "$d/world/base/x/a.tga" "$d/world/base/x/b.tga"
     local rep; rep=$(PINS_STORE="$d" cmd_list 2>&1) || st_fail "list must work with a store path holding | and &: $rep" || return 1
-    case $rep in *"2 world/gl1/x"*) ;; *) st_fail "list must count the frames under the store: $rep"; return 1;; esac
+    case $rep in *"2 world/base/x"*) ;; *) st_fail "list must count the frames under the store: $rep"; return 1;; esac
 }
 st_fallback() { # C-B2
-    if (PINS_BASEDIR="$tmp/gd" PINS_BIN="$tmp/fake-other" cmd_record gl1 world) >/dev/null 2>&1; then st_fail "record must fail when the frames were rendered by another renderer"; return 1; fi
+    if (PINS_BASEDIR="$tmp/gd" PINS_BIN="$tmp/fake-other" cmd_record base world) >/dev/null 2>&1; then st_fail "record must fail when the frames were rendered by another renderer"; return 1; fi
 }
 st_names() { # C-I4
     if (PINS_BASEDIR="$tmp/gd" PINS_BIN="$tmp/fake-ok" cmd_record ../evil world) >/dev/null 2>&1; then st_fail "a renderer with .. must be refused"; return 1; fi
-    if (PINS_BASEDIR="$tmp/gd" PINS_BIN="$tmp/fake-ok" cmd_record gl1 ../world) >/dev/null 2>&1; then st_fail "a scenario with .. must be refused"; return 1; fi
+    if (PINS_BASEDIR="$tmp/gd" PINS_BIN="$tmp/fake-ok" cmd_record base ../world) >/dev/null 2>&1; then st_fail "a scenario with .. must be refused"; return 1; fi
     if (cmd_compare 'a/b' world) >/dev/null 2>&1; then st_fail "compare must refuse a renderer with a slash"; return 1; fi
     if (cmd_compare -x world) >/dev/null 2>&1; then st_fail "a leading - must be refused"; return 1; fi
-    (PINS_BASEDIR="$tmp/gd" PINS_BIN="$tmp/fake-shim" cmd_record gl1-metal world) >/dev/null 2>&1 || st_fail "renderer gl1-metal must be accepted" || return 1
-    fixture gl1 ref "$tmp/a.tga"; fixture gl1-metal "$cid" "$tmp/a.tga"
-    (cmd_compare gl1-metal world --ref gl1) >/dev/null 2>&1 || st_fail "compare gl1-metal world --ref gl1 must parse and pass" || return 1
+    (PINS_BASEDIR="$tmp/gd" PINS_BIN="$tmp/fake-ok" cmd_record base-two world) >/dev/null 2>&1 || st_fail "renderer base-two must be accepted" || return 1
+    fixture base ref "$tmp/a.tga"; fixture base-two "$cid" "$tmp/a.tga"
+    (cmd_compare base-two world --ref base) >/dev/null 2>&1 || st_fail "compare base-two world --ref base must parse and pass" || return 1
     (check_name scenario rt-ao) || st_fail "scenario rt-ao must be accepted" || return 1
     if (check_name scenario World) >/dev/null 2>&1; then st_fail "an upper-case name must be refused"; return 1; fi
 }
 st_cmdline() { # C-I5: what the engine's command line cannot carry is refused
     local p
     for p in "$tmp/a b" "$tmp/a;quit" "$tmp/a\"b" "$tmp/a+quit" "$tmp/a\$b"; do
-        if (PINS_STORE="$p" PINS_DRYRUN=1 cmd_record gl1 world) >/dev/null 2>&1; then st_fail "store path '$p' must be refused"; return 1; fi
+        if (PINS_STORE="$p" PINS_DRYRUN=1 cmd_record base world) >/dev/null 2>&1; then st_fail "store path '$p' must be refused"; return 1; fi
     done
-    if (PINS_STORE="$tmp/x/../y" PINS_DRYRUN=1 cmd_record gl1 world) >/dev/null 2>&1; then st_fail "store path with .. must be refused"; return 1; fi
-    if (PINS_BASEDIR="$tmp/g+quit" PINS_DRYRUN=1 cmd_record gl1 world) >/dev/null 2>&1; then st_fail "PINS_BASEDIR with + must be refused"; return 1; fi
-    if (PINS_DEMO='demo1.dm2;quit' PINS_DRYRUN=1 cmd_record gl1 world) >/dev/null 2>&1; then st_fail "PINS_DEMO with ; must be refused"; return 1; fi
-    if (PINS_EVERY=x PINS_DRYRUN=1 cmd_record gl1 world) >/dev/null 2>&1; then st_fail "PINS_EVERY=x must be refused"; return 1; fi
-    (PINS_STORE="$tmp/ok.dir/s-1_2" PINS_DRYRUN=1 cmd_record gl1 world) >/dev/null 2>&1 || st_fail "a plain store path must be accepted" || return 1
+    if (PINS_STORE="$tmp/x/../y" PINS_DRYRUN=1 cmd_record base world) >/dev/null 2>&1; then st_fail "store path with .. must be refused"; return 1; fi
+    if (PINS_BASEDIR="$tmp/g+quit" PINS_DRYRUN=1 cmd_record base world) >/dev/null 2>&1; then st_fail "PINS_BASEDIR with + must be refused"; return 1; fi
+    if (PINS_DEMO='demo1.dm2;quit' PINS_DRYRUN=1 cmd_record base world) >/dev/null 2>&1; then st_fail "PINS_DEMO with ; must be refused"; return 1; fi
+    if (PINS_EVERY=x PINS_DRYRUN=1 cmd_record base world) >/dev/null 2>&1; then st_fail "PINS_EVERY=x must be refused"; return 1; fi
+    (PINS_STORE="$tmp/ok.dir/s-1_2" PINS_DRYRUN=1 cmd_record base world) >/dev/null 2>&1 || st_fail "a plain store path must be accepted" || return 1
 }
 st_thresholds() { # C-N1
-    fixture gl1 ref "$tmp/a.tga"; fixture metal "$cid" "$tmp/a.tga"
+    fixture base ref "$tmp/a.tga"; fixture metal "$cid" "$tmp/a.tga"
     local t
     for t in abc -1 1e3 '' 0.1.2 0x1; do
-        if (cmd_compare metal world --ref gl1 --threshold "$t") >/dev/null 2>&1; then st_fail "--threshold '$t' must be refused"; return 1; fi
-        if (cmd_compare metal world --ref gl1 --bad-threshold "$t") >/dev/null 2>&1; then st_fail "--bad-threshold '$t' must be refused"; return 1; fi
+        if (cmd_compare metal world --ref base --threshold "$t") >/dev/null 2>&1; then st_fail "--threshold '$t' must be refused"; return 1; fi
+        if (cmd_compare metal world --ref base --bad-threshold "$t") >/dev/null 2>&1; then st_fail "--bad-threshold '$t' must be refused"; return 1; fi
     done
     for t in 0 0.02 1 .5 2.; do
-        (cmd_compare metal world --ref gl1 --threshold "$t" --bad-threshold "$t") >/dev/null 2>&1 || st_fail "threshold '$t' must be accepted" || return 1
+        (cmd_compare metal world --ref base --threshold "$t" --bad-threshold "$t") >/dev/null 2>&1 || st_fail "threshold '$t' must be accepted" || return 1
     done
 }
 st_scenarios() {
@@ -3468,25 +3446,25 @@ st_scenarios() {
     for name in pins_dir pins_scenario pins_capture pins_record pins_seed; do
         grep -qF "\"$name\"" "$root/src/client/cl_pins.c" || st_fail "the driver passes $name, which CL_PinsLatch in src/client/cl_pins.c does not read" || return 1
     done
-    local line; line=$(PINS_DRYRUN=1 cmd_record gl1 world)
+    local line; line=$(PINS_DRYRUN=1 cmd_record base world)
     for name in '-portable' '+set r_customwidth 640' '+set pins_capture 30' '+set pins_record trace.q2r' '+set cl_entities 0' '+set timedemo 1' '+demomap demo1.dm2'; do
         case $line in *"$name"*) ;; *) st_fail "record command line lacks: $name"; return 1;; esac
     done
     # the trace lands in the pin directory beside the frames, and PINS_TRACE=0 records none
-    case $line in *"+set pins_dir $PINS_STORE/world/gl1/"*" +set pins_record trace.q2r +demomap "*) ;; *) st_fail "the trace must be pins_record inside pins_dir: $line"; return 1;; esac
-    line=$(PINS_TRACE=0 PINS_DRYRUN=1 cmd_record gl1 world)
+    case $line in *"+set pins_dir $PINS_STORE/world/base/"*" +set pins_record trace.q2r +demomap "*) ;; *) st_fail "the trace must be pins_record inside pins_dir: $line"; return 1;; esac
+    line=$(PINS_TRACE=0 PINS_DRYRUN=1 cmd_record base world)
     case $line in *pins_record*) st_fail "PINS_TRACE=0 must not pass pins_record"; return 1;; esac
     # PINS_SEED passes pins_seed beside pins_record, and is part of the pin id
-    case $(PINS_SEED=42 PINS_DRYRUN=1 cmd_record gl1 world) in *"+set pins_record trace.q2r +set pins_seed 42 +demomap "*) ;;
+    case $(PINS_SEED=42 PINS_DRYRUN=1 cmd_record base world) in *"+set pins_record trace.q2r +set pins_seed 42 +demomap "*) ;;
         *) st_fail "PINS_SEED=42 must pass pins_seed 42 after pins_record"; return 1;; esac
     case $line in *pins_seed*) st_fail "pins_seed passed without PINS_SEED"; return 1;; esac
     [ "$(scenario_hash world)" != "$(PINS_SEED=42 scenario_hash world)" ] || st_fail "PINS_SEED must change the pin id" || return 1
     [ "$(PINS_SEED=1 scenario_hash world)" != "$(PINS_SEED=2 scenario_hash world)" ] || st_fail "two seeds must have two pin ids" || return 1
     local sd
     for sd in x -1 1234567890 '1 2' '4;quit' 01 00 007; do
-        if (PINS_SEED="$sd" PINS_DRYRUN=1 cmd_record gl1 world) >/dev/null 2>&1; then st_fail "PINS_SEED='$sd' must be refused"; return 1; fi
+        if (PINS_SEED="$sd" PINS_DRYRUN=1 cmd_record base world) >/dev/null 2>&1; then st_fail "PINS_SEED='$sd' must be refused"; return 1; fi
     done
-    if (PINS_SEED=1 PINS_TRACE=0 PINS_DRYRUN=1 cmd_record gl1 world) >/dev/null 2>&1; then st_fail "PINS_SEED with PINS_TRACE=0 must be refused"; return 1; fi
+    if (PINS_SEED=1 PINS_TRACE=0 PINS_DRYRUN=1 cmd_record base world) >/dev/null 2>&1; then st_fail "PINS_SEED with PINS_TRACE=0 must be refused"; return 1; fi
     [ "$(HOME=/h/x PINS_STORE= store)" = "/h/x/.quake2-pins" ] || st_fail "store default must be \$HOME/.quake2-pins, whatever .claude/dev-loop.json holds" || return 1
 }
 
@@ -3497,7 +3475,7 @@ st_argcount() { # R3-B1: the engine refuses an argv longer than MAX_NUM_ARGVS (s
     for s in "$scen_dir"/*.cfg; do
         d=demo1.dm2; [ "$(basename "$s" .cfg)" != cinematic ] || d=idlog.cin
         # seeded, as tests/check-scenario-parsers.sh counts it (t_argcount, which compares the two): the most the driver adds
-        line=$(PINS_SEED=1 PINS_DEMO=$d PINS_BASEDIR="$tmp/gd" PINS_DRYRUN=1 cmd_record gl1 "$(basename "$s" .cfg)") || st_fail "dry run failed for $(basename "$s")" || return 1
+        line=$(PINS_SEED=1 PINS_DEMO=$d PINS_BASEDIR="$tmp/gd" PINS_DRYRUN=1 cmd_record base "$(basename "$s" .cfg)") || st_fail "dry run failed for $(basename "$s")" || return 1
         set -f; set -- $line; set +f
         n=$#   # the binary is argv[0], the rest are the arguments
         # a dry run that prints nothing counts 0 and would pass the limit: a real record line is never this short
@@ -3512,10 +3490,10 @@ st_argcount() { # R3-B1: the engine refuses an argv longer than MAX_NUM_ARGVS (s
 st_scenario_lines() { # TASK39 (b, c): only "set <cvar> <value>", never a driver-owned cvar
     mkdir -p "$tmp/scen"; local scen_dir="$tmp/scen" bad
     printf '%s\n' '// ok' 'set timedemo 1' 'set cl_gun 0' > "$tmp/scen/good.cfg"
-    local line; line=$(PINS_DRYRUN=1 cmd_record gl1 good) || st_fail "a plain scenario must pass" || return 1
+    local line; line=$(PINS_DRYRUN=1 cmd_record base good) || st_fail "a plain scenario must pass" || return 1
     case $line in *"+set cl_gun 0 "*"+set pins_dir "*"+set pins_capture 30 +set pins_record trace.q2r +demomap demo1.dm2") ;; *) st_fail "the driver's own arguments must follow the scenario's: $line"; return 1;; esac
     printf '%s\n' 'set timedemo 1' 'set cl_gun -1' 'set cl_gun -0.5' 'set cl_gun -.5' > "$tmp/scen/neg.cfg"
-    PINS_DRYRUN=1 cmd_record gl1 neg >/dev/null || st_fail "negative numbers must be accepted" || return 1
+    PINS_DRYRUN=1 cmd_record base neg >/dev/null || st_fail "negative numbers must be accepted" || return 1
     # the cases every reader of the format is held to (tests/check-scenario-parsers.sh)
     local cases="$root/scripts/pins/scenario-cases.txt" c verdict nr=0 na=0
     [ -f "$cases" ] || st_fail "no $cases" || return 1
@@ -3524,29 +3502,29 @@ st_scenario_lines() { # TASK39 (b, c): only "set <cvar> <value>", never a driver
         printf '%s\n' 'set timedemo 1' "${c#*$'\t'}" > "$tmp/scen/case.cfg"
         if [ "$verdict" = refuse ]; then
             nr=$((nr+1))
-            if (PINS_DRYRUN=1 cmd_record gl1 case) >/dev/null 2>&1; then st_fail "scenario line '${c#*$'\t'}' must be refused"; return 1; fi
+            if (PINS_DRYRUN=1 cmd_record base case) >/dev/null 2>&1; then st_fail "scenario line '${c#*$'\t'}' must be refused"; return 1; fi
         else
             na=$((na+1))
-            (PINS_DRYRUN=1 cmd_record gl1 case) >/dev/null 2>&1 || st_fail "scenario line '${c#*$'\t'}' must be accepted" || return 1
+            (PINS_DRYRUN=1 cmd_record base case) >/dev/null 2>&1 || st_fail "scenario line '${c#*$'\t'}' must be accepted" || return 1
         fi
     done < "$cases"
     [ "$nr" -ge 30 ] && [ "$na" -ge 1 ] || st_fail "scenario-cases.txt holds $nr refuse and $na accept cases, too few" || return 1
     # scenario-args, the reader the other harness scripts call, says the same
-    [ "$(PINS_DRYRUN=1 cmd_record gl1 good | sed 's/.* -portable //; s/ +set vid_renderer .*//')" = "+set timedemo 1 +set cl_gun 0" ] ||
+    [ "$(PINS_DRYRUN=1 cmd_record base good | sed 's/.* -portable //; s/ +set vid_renderer .*//')" = "+set timedemo 1 +set cl_gun 0" ] ||
         st_fail "record must pass on the scenario's own lines" || return 1
     [ "$(scenario_sets "$tmp/scen/good.cfg" good)" = "timedemo 1
 cl_gun 0" ] || st_fail "scenario_sets must print '<cvar> <value>' a line" || return 1
     if (scenario_sets "$tmp/scen/no-such.cfg" x) >/dev/null 2>&1; then st_fail "a scenario that cannot be read must be refused"; return 1; fi
 }
 st_store_place() { # TASK39 (d): the store is never inside this repository or another work tree
-    if (PINS_STORE="$root/pins-store" PINS_DRYRUN=1 cmd_record gl1 world) >/dev/null 2>&1; then st_fail "a store inside the repository must be refused"; return 1; fi
-    if (PINS_STORE="$root" PINS_DRYRUN=1 cmd_record gl1 world) >/dev/null 2>&1; then st_fail "the repository itself must be refused as the store"; return 1; fi
+    if (PINS_STORE="$root/pins-store" PINS_DRYRUN=1 cmd_record base world) >/dev/null 2>&1; then st_fail "a store inside the repository must be refused"; return 1; fi
+    if (PINS_STORE="$root" PINS_DRYRUN=1 cmd_record base world) >/dev/null 2>&1; then st_fail "the repository itself must be refused as the store"; return 1; fi
     ln -s "$root/scripts" "$tmp/into-repo"
-    if (PINS_STORE="$tmp/into-repo/x" PINS_DRYRUN=1 cmd_record gl1 world) >/dev/null 2>&1; then st_fail "a store reached through a link into the repository must be refused"; return 1; fi
-    local rep; rep=$( (PINS_STORE="$root/pins-store" cmd_compare metal world --ref gl1) 2>&1 ) && { st_fail "compare must refuse a store inside the repository"; return 1; }
+    if (PINS_STORE="$tmp/into-repo/x" PINS_DRYRUN=1 cmd_record base world) >/dev/null 2>&1; then st_fail "a store reached through a link into the repository must be refused"; return 1; fi
+    local rep; rep=$( (PINS_STORE="$root/pins-store" cmd_compare metal world --ref base) 2>&1 ) && { st_fail "compare must refuse a store inside the repository"; return 1; }
     case $rep in *"inside this repository"*|*"inside a git work tree"*) ;; *) st_fail "compare must refuse the store for its place, got: $rep"; return 1;; esac
     mkdir -p "$tmp/lnkstore"; ln -s "$root/newstore" "$tmp/lnkstore/dangling"
-    rep=$( (PINS_STORE="$tmp/lnkstore/dangling" PINS_DRYRUN=1 cmd_record gl1 world) 2>&1 ) && { st_fail "a store that is a dangling link must be refused"; return 1; }
+    rep=$( (PINS_STORE="$tmp/lnkstore/dangling" PINS_DRYRUN=1 cmd_record base world) 2>&1 ) && { st_fail "a store that is a dangling link must be refused"; return 1; }
     case $rep in *dangling*) ;; *) st_fail "the dangling link must be named, got: $rep"; return 1;; esac
     mkdir -p "$tmp/subst"; ln -s "$root/scripts" "$tmp/subst/world"
     rep=$( (PINS_STORE="$tmp/subst" PINS_DRYRUN=1 cmd_record soft world) 2>&1 ) && { st_fail "a scenario directory linked into the repository must be refused"; return 1; }
@@ -3556,45 +3534,45 @@ st_store_place() { # TASK39 (d): the store is never inside this repository or an
     if command -v git >/dev/null 2>&1; then
         git init -q "$tmp/other-repo"
         git -C "$tmp/other-repo" config maintenance.auto false
-        if (PINS_STORE="$tmp/other-repo/a/b" PINS_DRYRUN=1 cmd_record gl1 world) >/dev/null 2>&1; then st_fail "a store inside another git work tree must be refused"; return 1; fi
+        if (PINS_STORE="$tmp/other-repo/a/b" PINS_DRYRUN=1 cmd_record base world) >/dev/null 2>&1; then st_fail "a store inside another git work tree must be refused"; return 1; fi
     fi
-    (PINS_STORE="$tmp/not-yet/made" PINS_DRYRUN=1 cmd_record gl1 world) >/dev/null 2>&1 || st_fail "a store outside any repository must be accepted" || return 1
+    (PINS_STORE="$tmp/not-yet/made" PINS_DRYRUN=1 cmd_record base world) >/dev/null 2>&1 || st_fail "a store outside any repository must be accepted" || return 1
 }
 st_fast_fail() { # TASK39 (f): an engine that exits non-zero at once (a demo it cannot open) fails the record at once
     local t0=$SECONDS
-    if (PINS_BASEDIR="$tmp/gd" PINS_BIN="$tmp/fake-drop" PINS_TIMEOUT=60 cmd_record gl1 world) >/dev/null 2>&1; then st_fail "record must fail when the engine exits 1"; return 1; fi
+    if (PINS_BASEDIR="$tmp/gd" PINS_BIN="$tmp/fake-drop" PINS_TIMEOUT=60 cmd_record base world) >/dev/null 2>&1; then st_fail "record must fail when the engine exits 1"; return 1; fi
     [ $((SECONDS - t0)) -lt 10 ] || st_fail "record must not wait for PINS_TIMEOUT when the engine exits at once" || return 1
-    grep -q 'status 1' "$PINS_STORE/world/gl1/$(PINS_BIN="$tmp/fake-drop" run_id world 1)/incomplete" || st_fail "the reason must name the exit status" || return 1
+    grep -q 'status 1' "$PINS_STORE/world/base/$(PINS_BIN="$tmp/fake-drop" run_id world 1)/incomplete" || st_fail "the reason must name the exit status" || return 1
 }
 st_demo_name() { # TASK39 (g): PINS_DEMO is a demo file name the engine keeps
     local d
     for d in -x.dm2 -demo1.dm2 .hidden.dm2 a/demo1.dm2 ../demo1.dm2 demo1 demo1.dm2x 'demo 1.dm2' 'x..dm2' .dm2 \
         .cin -idlog.cin video/idlog.cin ../idlog.cin idlog.cinx 'x..cin' idlog.pcx 'idlog.cin;quit'; do
-        if (PINS_DEMO="$d" PINS_DRYRUN=1 cmd_record gl1 world) >/dev/null 2>&1; then st_fail "PINS_DEMO '$d' must be refused"; return 1; fi
+        if (PINS_DEMO="$d" PINS_DRYRUN=1 cmd_record base world) >/dev/null 2>&1; then st_fail "PINS_DEMO '$d' must be refused"; return 1; fi
     done
     for d in demo2.dm2 my_demo-1.dm2 X.dm2; do
-        (PINS_DEMO="$d" PINS_DRYRUN=1 cmd_record gl1 world) >/dev/null 2>&1 || st_fail "PINS_DEMO '$d' must be accepted" || return 1
+        (PINS_DEMO="$d" PINS_DRYRUN=1 cmd_record base world) >/dev/null 2>&1 || st_fail "PINS_DEMO '$d' must be accepted" || return 1
     done
     for d in idlog.cin eou1_.cin; do
-        (PINS_DEMO="$d" PINS_DRYRUN=1 cmd_record gl1 cinematic) >/dev/null 2>&1 || st_fail "PINS_DEMO '$d' must be accepted for cinematic" || return 1
-        if (PINS_DEMO="$d" PINS_DRYRUN=1 cmd_record gl1 world) >/dev/null 2>&1; then st_fail "a cinematic '$d' must be refused for world"; return 1; fi
+        (PINS_DEMO="$d" PINS_DRYRUN=1 cmd_record base cinematic) >/dev/null 2>&1 || st_fail "PINS_DEMO '$d' must be accepted for cinematic" || return 1
+        if (PINS_DEMO="$d" PINS_DRYRUN=1 cmd_record base world) >/dev/null 2>&1; then st_fail "a cinematic '$d' must be refused for world"; return 1; fi
     done
     # the cinematic scenario needs a .cin: the default demo and a named demo are refused
-    if (PINS_DRYRUN=1 cmd_record gl1 cinematic) >/dev/null 2>&1; then st_fail "cinematic with the default demo must be refused"; return 1; fi
-    if (PINS_DEMO=demo2.dm2 PINS_DRYRUN=1 cmd_record gl1 cinematic) >/dev/null 2>&1; then st_fail "cinematic with a .dm2 must be refused"; return 1; fi
+    if (PINS_DRYRUN=1 cmd_record base cinematic) >/dev/null 2>&1; then st_fail "cinematic with the default demo must be refused"; return 1; fi
+    if (PINS_DEMO=demo2.dm2 PINS_DRYRUN=1 cmd_record base cinematic) >/dev/null 2>&1; then st_fail "cinematic with a .dm2 must be refused"; return 1; fi
     # a cinematic is played the same way as a demo: +demomap, last on the line
-    local line; line=$(PINS_DEMO=idlog.cin PINS_DRYRUN=1 cmd_record gl1 cinematic) || st_fail "a dry run of the cinematic scenario must pass" || return 1
+    local line; line=$(PINS_DEMO=idlog.cin PINS_DRYRUN=1 cmd_record base cinematic) || st_fail "a dry run of the cinematic scenario must pass" || return 1
     case $line in *" +demomap idlog.cin") ;; *) st_fail "PINS_DEMO=idlog.cin must reach +demomap: $line"; return 1;; esac
 }
 st_replace() { # TASK39 (h): a complete pin is never replaced silently
-    PINS_BASEDIR="$tmp/gd" cmd_record gl1 world >/dev/null || st_fail "first record must pass" || return 1
-    echo keep > "$PINS_STORE/world/gl1/$cid/marker"
-    if (PINS_BASEDIR="$tmp/gd" cmd_record gl1 world) >/dev/null 2>&1; then st_fail "recording the same id over a complete pin must be refused"; return 1; fi
-    [ -f "$PINS_STORE/world/gl1/$cid/marker" ] || st_fail "the refused record must leave the pin untouched" || return 1
-    PINS_BASEDIR="$tmp/gd" cmd_record gl1 world --replace >/dev/null || st_fail "--replace must overwrite the pin" || return 1
-    [ ! -f "$PINS_STORE/world/gl1/$cid/marker" ] && [ -f "$PINS_STORE/world/gl1/$cid/complete" ] || st_fail "--replace must leave a fresh complete pin" || return 1
-    rm "$PINS_STORE/world/gl1/$cid/complete"; echo failed > "$PINS_STORE/world/gl1/$cid/incomplete"
-    PINS_BASEDIR="$tmp/gd" cmd_record gl1 world >/dev/null || st_fail "an incomplete pin must be re-recorded without --replace" || return 1
+    PINS_BASEDIR="$tmp/gd" cmd_record base world >/dev/null || st_fail "first record must pass" || return 1
+    echo keep > "$PINS_STORE/world/base/$cid/marker"
+    if (PINS_BASEDIR="$tmp/gd" cmd_record base world) >/dev/null 2>&1; then st_fail "recording the same id over a complete pin must be refused"; return 1; fi
+    [ -f "$PINS_STORE/world/base/$cid/marker" ] || st_fail "the refused record must leave the pin untouched" || return 1
+    PINS_BASEDIR="$tmp/gd" cmd_record base world --replace >/dev/null || st_fail "--replace must overwrite the pin" || return 1
+    [ ! -f "$PINS_STORE/world/base/$cid/marker" ] && [ -f "$PINS_STORE/world/base/$cid/complete" ] || st_fail "--replace must leave a fresh complete pin" || return 1
+    rm "$PINS_STORE/world/base/$cid/complete"; echo failed > "$PINS_STORE/world/base/$cid/incomplete"
+    PINS_BASEDIR="$tmp/gd" cmd_record base world >/dev/null || st_fail "an incomplete pin must be re-recorded without --replace" || return 1
 }
 st_engine_id() { # TASK39 (h): the id sees uncommitted source, untracked source and another binary
     command -v git >/dev/null 2>&1 || { echo "       engine_id: no git, skipped"; return 0; }
@@ -3615,55 +3593,29 @@ st_engine_id() { # TASK39 (h): the id sees uncommitted source, untracked source 
     command -v make >/dev/null 2>&1 || { echo "       stale build: no make, skipped"; return 0; }
     local m="$tmp/mk" rep
     mkdir -p "$m/src"; printf 'int a;\n' > "$m/src/a.c"; printf 'int r;\n' > "$m/src/r.c"
-    printf 'quake2: src/a.c\n\ttouch quake2\nref_gl1.so: src/r.c\n\ttouch ref_gl1.so\n' > "$m/Makefile"
-    printf 'x' > "$m/quake2"; printf 'x' > "$m/ref_gl1.so"
-    touch -t 202001010000 "$m/quake2" "$m/ref_gl1.so"
-    [ -n "$(root="$m" stale_engine "$m/quake2" gl1)" ] || st_fail "a binary older than its sources must be stale" || return 1
+    printf 'quake2: src/a.c\n\ttouch quake2\nref_base.so: src/r.c\n\ttouch ref_base.so\n' > "$m/Makefile"
+    printf 'x' > "$m/quake2"; printf 'x' > "$m/ref_base.so"
+    touch -t 202001010000 "$m/quake2" "$m/ref_base.so"
+    [ -n "$(root="$m" stale_engine "$m/quake2" base)" ] || st_fail "a binary older than its sources must be stale" || return 1
     touch -t 203001010000 "$m/quake2"
-    [ -n "$(root="$m" stale_engine "$m/quake2" gl1)" ] || st_fail "a renderer module older than its sources must be stale" || return 1
-    touch -t 203001010000 "$m/ref_gl1.so"
-    [ -z "$(root="$m" stale_engine "$m/quake2" gl1)" ] || st_fail "a current build must not be stale" || return 1
-    touch -t 202501010000 "$m/src/a.c"; touch -t 202601010000 "$m/ref_gl1.so"; touch -t 202801010000 "$m/src/r.c" "$m/quake2"
-    [ -n "$(root="$m" stale_engine "$m/quake2" gl1)" ] || st_fail "the module's own source newer than the module must be stale" || return 1
+    [ -n "$(root="$m" stale_engine "$m/quake2" base)" ] || st_fail "a renderer module older than its sources must be stale" || return 1
+    touch -t 203001010000 "$m/ref_base.so"
+    [ -z "$(root="$m" stale_engine "$m/quake2" base)" ] || st_fail "a current build must not be stale" || return 1
+    touch -t 202501010000 "$m/src/a.c"; touch -t 202601010000 "$m/ref_base.so"; touch -t 202801010000 "$m/src/r.c" "$m/quake2"
+    [ -n "$(root="$m" stale_engine "$m/quake2" base)" ] || st_fail "the module's own source newer than the module must be stale" || return 1
     # a header the Makefile does not list: make -q calls the build current, the header test must not
-    touch -t 202501010000 "$m/src/a.c" "$m/src/r.c"; touch -t 203001010000 "$m/quake2" "$m/ref_gl1.so"
+    touch -t 202501010000 "$m/src/a.c" "$m/src/r.c"; touch -t 203001010000 "$m/quake2" "$m/ref_base.so"
     printf 'int h;\n' > "$m/src/h.h"; touch -t 202501010000 "$m/src/h.h"
-    [ -z "$(root="$m" stale_engine "$m/quake2" gl1)" ] || st_fail "a build newer than every source and header must not be stale" || return 1
+    [ -z "$(root="$m" stale_engine "$m/quake2" base)" ] || st_fail "a build newer than every source and header must not be stale" || return 1
     touch -t 203501010000 "$m/src/h.h"
-    [ -n "$(root="$m" stale_engine "$m/quake2" gl1)" ] || st_fail "a binary older than a header under src/ must be stale" || return 1
+    [ -n "$(root="$m" stale_engine "$m/quake2" base)" ] || st_fail "a binary older than a header under src/ must be stale" || return 1
     # record reaches that check when PINS_BIN is not set (root points at the toy tree)
     mkdir -p "$m/release"; printf 'release/quake2: src/a.c\n\ttouch release/quake2\n' > "$m/Makefile"
     fake_engine "$m/release/quake2" - 'exit 0'; touch -t 203001010000 "$m/release/quake2"
-    rep=$( (root="$m" PINS_BIN= PINS_BASEDIR="$tmp/gd" cmd_record gl1 world) 2>&1 ) && { st_fail "record must refuse a binary older than a header"; return 1; }
+    rep=$( (root="$m" PINS_BIN= PINS_BASEDIR="$tmp/gd" cmd_record base world) 2>&1 ) && { st_fail "record must refuse a binary older than a header"; return 1; }
     case $rep in *"the build is out of date"*"older than a header"*) ;; *) st_fail "record must report the stale build, got: $rep"; return 1;; esac
     touch -t 203601010000 "$m/release/quake2"
-    (root="$m" PINS_TRACE=0 PINS_BIN= PINS_BASEDIR="$tmp/gd" cmd_record gl1 world) >/dev/null 2>&1 || st_fail "record must pass with a build newer than every header" || return 1
-}
-st_metal_shim() { # TASK47: gl1-metal is ref_gl1 built with WITH_METAL_SHIM=yes
-    local rep id m="$tmp/mkm"
-    rep=$(PINS_DRYRUN=1 cmd_record gl1-metal world) || st_fail "a dry run of gl1-metal must work" || return 1
-    case $rep in *"+set vid_renderer gl1 "*) ;; *) st_fail "gl1-metal must start the engine with vid_renderer gl1: $rep"; return 1;; esac
-    (PINS_BASEDIR="$tmp/gd" PINS_BIN="$tmp/fake-shim" cmd_record gl1-metal world) >/dev/null 2>&1 || st_fail "gl1-metal must record from an engine whose ref_gl1 is the shim build" || return 1
-    id=$(PINS_BIN="$tmp/fake-shim" run_id world 1)
-    [ -f "$PINS_STORE/world/gl1-metal/$id/complete" ] || st_fail "the gl1-metal pin must land under world/gl1-metal" || return 1
-    if (PINS_BASEDIR="$tmp/gd" PINS_BIN="$tmp/fake-ok" cmd_record gl1-metal world --run 2) >/dev/null 2>&1; then st_fail "gl1-metal must refuse frames from a ref_gl1 without the shim"; return 1; fi
-    if (PINS_BASEDIR="$tmp/gd" PINS_BIN="$tmp/fake-shim" cmd_record gl1 world) >/dev/null 2>&1; then st_fail "gl1 must refuse frames from the shim build"; return 1; fi
-    # only the first GL_RENDERER line counts: a demo can print later lines of the same shape
-    if (PINS_BASEDIR="$tmp/gd" PINS_BIN="$tmp/fake-spoof-shim" cmd_record gl1-metal world --run 3) >/dev/null 2>&1; then st_fail "gl1-metal must judge the first GL_RENDERER line, not a later one naming the shim"; return 1; fi
-    (PINS_BASEDIR="$tmp/gd" PINS_BIN="$tmp/fake-spoof-shim" cmd_record gl1 world --run 4) >/dev/null 2>&1 || st_fail "gl1 must record when only a later GL_RENDERER line names the shim" || return 1
-    (PINS_BASEDIR="$tmp/gd" PINS_BIN="$tmp/fake-spoof-gl" cmd_record gl1-metal world --run 5) >/dev/null 2>&1 || st_fail "gl1-metal must record when the first GL_RENDERER line names the shim and a later one does not" || return 1
-    # the staleness check asks make about the shim build of the module
-    command -v make >/dev/null 2>&1 || { echo "       metal_shim: no make, stale build skipped"; return 0; }
-    mkdir -p "$m/src"; printf 'int a;\n' > "$m/src/old.c"; printf 'int b;\n' > "$m/src/new.c"
-    printf 'ifeq ($(WITH_METAL_SHIM),yes)\nref_gl1.dylib: src/old.c\n\ttouch ref_gl1.dylib\nelse\nref_gl1.dylib: src/new.c\n\ttouch ref_gl1.dylib\nendif\n' > "$m/Makefile"
-    printf 'x' > "$m/quake2"; printf 'x' > "$m/ref_gl1.dylib"
-    touch -t 203001010000 "$m/quake2" "$m/ref_gl1.dylib"
-    touch -t 203501010000 "$m/src/old.c"; touch -t 202001010000 "$m/src/new.c"
-    [ -n "$(root="$m" stale_engine "$m/quake2" gl1-metal)" ] || st_fail "ref_gl1 older than a source of the shim build must be stale for gl1-metal" || return 1
-    [ -z "$(root="$m" stale_engine "$m/quake2" gl1)" ] || st_fail "the same module must not be stale for gl1, whose sources are older" || return 1
-    touch -t 202001010000 "$m/src/old.c"; touch -t 203501010000 "$m/src/new.c"
-    [ -z "$(root="$m" stale_engine "$m/quake2" gl1-metal)" ] || st_fail "a shim build newer than the shim's sources must not be stale" || return 1
-    [ -n "$(root="$m" stale_engine "$m/quake2" gl1)" ] || st_fail "the same module must be stale for gl1, whose build differs" || return 1
+    (root="$m" PINS_TRACE=0 PINS_BIN= PINS_BASEDIR="$tmp/gd" cmd_record base world) >/dev/null 2>&1 || st_fail "record must pass with a build newer than every header" || return 1
 }
 st_usage() { # the usage text is the whole header comment, its last line included
     local out last
@@ -3698,52 +3650,52 @@ replay_no() {
     case $rep in "pins: "*"$why"*) ;; *) st_fail "replay $* must be refused with '$why', got: $rep"; return 1;; esac
 }
 st_replay_args() { # TASK46: what replay passes to the engine
-    trace_fixture gl1 rec1
-    local line t; t="$(phys_dir "$PINS_STORE")/world/gl1/rec1/trace.q2r"
-    line=$(PINS_DRYRUN=1 cmd_replay soft world --trace-of gl1) || st_fail "a dry run of replay must pass" || return 1
-    case $line in "${tmp:?}/fake-ok -datadir  -portable +set vid_renderer soft +set vid_fullscreen 0 +set r_mode -1 +set r_customwidth 640 +set r_customheight 480 +set s_initsound 0 +set vid_highdpiaware 0 +set pins_dir $(phys_dir "$PINS_STORE")/world/soft/$(engine_sha)-replay-gl1-rec1 +set pins_scenario world +set pins_capture 30 +set pins_replay $t") ;;
+    trace_fixture base rec1
+    local line t; t="$(phys_dir "$PINS_STORE")/world/base/rec1/trace.q2r"
+    line=$(PINS_DRYRUN=1 cmd_replay soft world --trace-of base) || st_fail "a dry run of replay must pass" || return 1
+    case $line in "${tmp:?}/fake-ok -datadir  -portable +set vid_renderer soft +set vid_fullscreen 0 +set r_mode -1 +set r_customwidth 640 +set r_customheight 480 +set s_initsound 0 +set vid_highdpiaware 0 +set pins_dir $(phys_dir "$PINS_STORE")/world/soft/$(engine_sha)-replay-base-rec1 +set pins_scenario world +set pins_capture 30 +set pins_replay $t") ;;
         *) st_fail "the replay command line is not the expected one: $line"; return 1;; esac
-    case $(PINS_SEED=7 PINS_DRYRUN=1 cmd_replay soft world --trace-of gl1) in *"/world/soft/$(engine_sha)-replay-gl1-rec1-s7 "*"+set pins_replay $t +set pins_seed 7") ;; *) st_fail "PINS_SEED=7 must pass pins_seed 7 and name the replay -s7"; return 1;; esac
-    case $(PINS_SEED=7 PINS_DRYRUN=1 cmd_replay soft world --trace-of gl1 --run 2) in *"-replay-gl1-rec1-s7-r2 "*) ;; *) st_fail "PINS_SEED=7 --run 2 must name the replay -s7-r2"; return 1;; esac
+    case $(PINS_SEED=7 PINS_DRYRUN=1 cmd_replay soft world --trace-of base) in *"/world/soft/$(engine_sha)-replay-base-rec1-s7 "*"+set pins_replay $t +set pins_seed 7") ;; *) st_fail "PINS_SEED=7 must pass pins_seed 7 and name the replay -s7"; return 1;; esac
+    case $(PINS_SEED=7 PINS_DRYRUN=1 cmd_replay soft world --trace-of base --run 2) in *"-replay-base-rec1-s7-r2 "*) ;; *) st_fail "PINS_SEED=7 --run 2 must name the replay -s7-r2"; return 1;; esac
     local sd; for sd in x -1 1234567890 01 '4;quit'; do
-        if (PINS_SEED="$sd" PINS_DRYRUN=1 cmd_replay soft world --trace-of gl1) >/dev/null 2>&1; then st_fail "PINS_SEED='$sd' must be refused"; return 1; fi
+        if (PINS_SEED="$sd" PINS_DRYRUN=1 cmd_replay soft world --trace-of base) >/dev/null 2>&1; then st_fail "PINS_SEED='$sd' must be refused"; return 1; fi
     done
-    case $(PINS_DRYRUN=1 cmd_replay soft world --trace-of gl1 --run 2) in *"-replay-gl1-rec1-r2 "*) ;; *) st_fail "--run 2 must add -r2 to the replay id"; return 1;; esac
-    trace_fixture gl1-metal rec2
-    case $(PINS_DRYRUN=1 cmd_replay gl1-metal world) in *"+set vid_renderer gl1 "*"world/gl1-metal/rec2/trace.q2r") ;; *) st_fail "gl1-metal must replay its own trace as vid_renderer gl1"; return 1;; esac
+    case $(PINS_DRYRUN=1 cmd_replay soft world --trace-of base --run 2) in *"-replay-base-rec1-r2 "*) ;; *) st_fail "--run 2 must add -r2 to the replay id"; return 1;; esac
+    trace_fixture base-two rec2
+    case $(PINS_DRYRUN=1 cmd_replay base-two world) in *"+set vid_renderer base-two "*"world/base-two/rec2/trace.q2r") ;; *) st_fail "base-two must replay its own trace as vid_renderer base"; return 1;; esac
 }
 st_replay_pick() { # TASK46: the default trace is the newest complete record with a trace
-    trace_fixture gl1 old; trace_fixture gl1 new; trace_fixture gl1 nocomplete; trace_fixture gl1 isreplay; fixture gl1 notrace "${tmp:?}/a.tga"
-    rm "${PINS_STORE:?}/world/gl1/nocomplete/complete"; echo x > "${PINS_STORE:?}/world/gl1/isreplay/replay.txt"
-    touch -t 202001010000 "${PINS_STORE:?}/world/gl1/old"; touch -t 202101010000 "${PINS_STORE:?}/world/gl1/new"
-    touch -t 203001010000 "${PINS_STORE:?}/world/gl1/nocomplete" "${PINS_STORE:?}/world/gl1/isreplay" "${PINS_STORE:?}/world/gl1/notrace"
-    case $(PINS_DRYRUN=1 cmd_replay soft world --trace-of gl1) in *"/world/gl1/new/trace.q2r") ;; *) st_fail "the default trace must be the newest complete record with one (new)"; return 1;; esac
-    case $(PINS_DRYRUN=1 cmd_replay soft world --trace-of gl1 --ref-id old) in *"/world/gl1/old/trace.q2r") ;; *) st_fail "--ref-id must select that record"; return 1;; esac
+    trace_fixture base old; trace_fixture base new; trace_fixture base nocomplete; trace_fixture base isreplay; fixture base notrace "${tmp:?}/a.tga"
+    rm "${PINS_STORE:?}/world/base/nocomplete/complete"; echo x > "${PINS_STORE:?}/world/base/isreplay/replay.txt"
+    touch -t 202001010000 "${PINS_STORE:?}/world/base/old"; touch -t 202101010000 "${PINS_STORE:?}/world/base/new"
+    touch -t 203001010000 "${PINS_STORE:?}/world/base/nocomplete" "${PINS_STORE:?}/world/base/isreplay" "${PINS_STORE:?}/world/base/notrace"
+    case $(PINS_DRYRUN=1 cmd_replay soft world --trace-of base) in *"/world/base/new/trace.q2r") ;; *) st_fail "the default trace must be the newest complete record with one (new)"; return 1;; esac
+    case $(PINS_DRYRUN=1 cmd_replay soft world --trace-of base --ref-id old) in *"/world/base/old/trace.q2r") ;; *) st_fail "--ref-id must select that record"; return 1;; esac
 }
 st_replay_refused() { # TASK46: options, and records that are not a finished live record
-    replay_no "no complete record of gl1 world with a trace" soft world --trace-of gl1 || return 1
-    trace_fixture gl1 rec1
-    local v; for v in ../x a/b .x '-x' 'a b' '$(x)'; do replay_no "--ref-id must be a pin directory name" soft world --trace-of gl1 --ref-id "$v" || return 1; done
+    replay_no "no complete record of base world with a trace" soft world --trace-of base || return 1
+    trace_fixture base rec1
+    local v; for v in ../x a/b .x '-x' 'a b' '$(x)'; do replay_no "--ref-id must be a pin directory name" soft world --trace-of base --ref-id "$v" || return 1; done
     for v in ../x A 'a/b' -x; do replay_no "--trace-of must match" soft world --trace-of "$v" || return 1; done
-    replay_no "no record world/gl1/nosuch" soft world --trace-of gl1 --ref-id nosuch || return 1
-    if [ -d "${PINS_STORE:?}/world/gl1/REC1" ]; then
-        replay_no "the same name in another letter case" soft world --trace-of gl1 --ref-id REC1 || return 1
+    replay_no "no record world/base/nosuch" soft world --trace-of base --ref-id nosuch || return 1
+    if [ -d "${PINS_STORE:?}/world/base/REC1" ]; then
+        replay_no "the same name in another letter case" soft world --trace-of base --ref-id REC1 || return 1
     else echo "       replay_refused: a case-sensitive volume, the letter case is skipped"; fi
-    replay_no "unknown option --bogus" soft world --trace-of gl1 --bogus || return 1
+    replay_no "unknown option --bogus" soft world --trace-of base --bogus || return 1
     replay_no "renderer must match" ../x world || return 1
     replay_no "no scenario nosuch" soft nosuch || return 1
-    for v in x 1.5 -1; do PINS_TIMEOUT=$v replay_no "PINS_TIMEOUT must be a number" soft world --trace-of gl1 || return 1; done
-    rm "${PINS_STORE:?}/world/gl1/rec1/complete"; replay_no "is incomplete; its trace is not replayed" soft world --trace-of gl1 --ref-id rec1 || return 1
-    trace_fixture gl1 rec1; echo failed > "${PINS_STORE:?}/world/gl1/rec1/incomplete"
-    replay_no "is incomplete; its trace is not replayed" soft world --trace-of gl1 --ref-id rec1 || return 1
-    trace_fixture gl1 rec1; echo x > "${PINS_STORE:?}/world/gl1/rec1/replay.txt"
-    replay_no "is a replay, not a record" soft world --trace-of gl1 --ref-id rec1 || return 1
-    trace_fixture gl1 rec1; rm "${PINS_STORE:?}/world/gl1/rec1/trace.q2r"
-    replay_no "holds no trace.q2r" soft world --trace-of gl1 --ref-id rec1 || return 1
-    mkdir -p "${PINS_STORE:?}/world/gl1/rec1/trace.q2r"; replay_no "holds no trace.q2r" soft world --trace-of gl1 --ref-id rec1 || return 1
+    for v in x 1.5 -1; do PINS_TIMEOUT=$v replay_no "PINS_TIMEOUT must be a number" soft world --trace-of base || return 1; done
+    rm "${PINS_STORE:?}/world/base/rec1/complete"; replay_no "is incomplete; its trace is not replayed" soft world --trace-of base --ref-id rec1 || return 1
+    trace_fixture base rec1; echo failed > "${PINS_STORE:?}/world/base/rec1/incomplete"
+    replay_no "is incomplete; its trace is not replayed" soft world --trace-of base --ref-id rec1 || return 1
+    trace_fixture base rec1; echo x > "${PINS_STORE:?}/world/base/rec1/replay.txt"
+    replay_no "is a replay, not a record" soft world --trace-of base --ref-id rec1 || return 1
+    trace_fixture base rec1; rm "${PINS_STORE:?}/world/base/rec1/trace.q2r"
+    replay_no "holds no trace.q2r" soft world --trace-of base --ref-id rec1 || return 1
+    mkdir -p "${PINS_STORE:?}/world/base/rec1/trace.q2r"; replay_no "holds no trace.q2r" soft world --trace-of base --ref-id rec1 || return 1
 }
 st_replay_header() { # TASK46: the trace header is checked before an engine starts
-    trace_fixture gl1 rec1; PINS_DRYRUN=1 replay_ok soft world --trace-of gl1 || return 1
+    trace_fixture base rec1; PINS_DRYRUN=1 replay_ok soft world --trace-of base || return 1
     local c
     for c in "2 $tapi 0 100 3 640 480 30 Q2REFREC:format version" "257 $tapi 0 100 3 640 480 30 Q2REFREC:format version" \
         "$tver 7 0 100 3 640 480 30 Q2REFREC:renderer API" \
@@ -3751,46 +3703,46 @@ st_replay_header() { # TASK46: the trace header is checked before an engine star
         "$tver $tapi 0 100 0 640 480 30 Q2REFREC:no frame" "$tver $tapi 0 100 3 320 480 30 Q2REFREC:PINS_WIDTH" \
         "$tver $tapi 0 100 3 640 240 30 Q2REFREC:PINS_WIDTH" "$tver $tapi 0 100 3 640 480 15 Q2REFREC:PINS_EVERY" \
         "$tver $tapi 0 100 3 640 480 30 Q2REFRED:magic"; do
-        set -f; trace_fixture gl1 rec1 ${c%%:*}; set +f
-        local rep; rep=$( (PINS_DRYRUN=1 cmd_replay soft world --trace-of gl1) 2>&1 ) && { st_fail "a trace with header '${c%%:*}' must be refused"; return 1; }
+        set -f; trace_fixture base rec1 ${c%%:*}; set +f
+        local rep; rep=$( (PINS_DRYRUN=1 cmd_replay soft world --trace-of base) 2>&1 ) && { st_fail "a trace with header '${c%%:*}' must be refused"; return 1; }
         case $rep in *"${c#*:}"*) ;; *) st_fail "the refusal must name '${c#*:}': $rep"; return 1;; esac
     done
     # a refusal of the default record for its size or cadence says how to name another; one named by --ref-id does not
     local why; for why in "$tver $tapi 0 100 3 320 480 30" "$tver $tapi 0 100 3 640 480 15"; do
-        set -f; trace_fixture gl1 rec1 $why; set +f
-        rep=$( (PINS_DRYRUN=1 cmd_replay soft world --trace-of gl1) 2>&1 ) && { st_fail "a trace with header '$why' must be refused"; return 1; }
-        case $rep in *"newest record of gl1 world with a trace, name another with --ref-id") ;; *) st_fail "the refusal of the newest record must point to --ref-id: $rep"; return 1;; esac
-        rep=$( (PINS_DRYRUN=1 cmd_replay soft world --trace-of gl1 --ref-id rec1) 2>&1 ) && { st_fail "a trace with header '$why' must be refused by --ref-id too"; return 1; }
+        set -f; trace_fixture base rec1 $why; set +f
+        rep=$( (PINS_DRYRUN=1 cmd_replay soft world --trace-of base) 2>&1 ) && { st_fail "a trace with header '$why' must be refused"; return 1; }
+        case $rep in *"newest record of base world with a trace, name another with --ref-id") ;; *) st_fail "the refusal of the newest record must point to --ref-id: $rep"; return 1;; esac
+        rep=$( (PINS_DRYRUN=1 cmd_replay soft world --trace-of base --ref-id rec1) 2>&1 ) && { st_fail "a trace with header '$why' must be refused by --ref-id too"; return 1; }
         case $rep in *"--ref-id"*) st_fail "a record named by --ref-id needs no hint: $rep"; return 1;; esac
     done
-    trace_fixture gl1 rec1; head -c 63 "${PINS_STORE:?}/world/gl1/rec1/trace.q2r" > "${tmp:?}/short"; cp "${tmp:?}/short" "${PINS_STORE:?}/world/gl1/rec1/trace.q2r"
-    local rep; rep=$( (PINS_DRYRUN=1 cmd_replay soft world --trace-of gl1) 2>&1 ) && { st_fail "a 63-byte trace must be refused"; return 1; }
+    trace_fixture base rec1; head -c 63 "${PINS_STORE:?}/world/base/rec1/trace.q2r" > "${tmp:?}/short"; cp "${tmp:?}/short" "${PINS_STORE:?}/world/base/rec1/trace.q2r"
+    local rep; rep=$( (PINS_DRYRUN=1 cmd_replay soft world --trace-of base) 2>&1 ) && { st_fail "a 63-byte trace must be refused"; return 1; }
     case $rep in *"shorter than its 64-byte header"*) ;; *) st_fail "the short trace must be named: $rep"; return 1;; esac
     # every byte of a u32 counts: a string table at 65536, 707 frames
-    trace_fixture gl1 rec1 "$tver" "$tapi" 0 65536 707; PINS_DRYRUN=1 replay_ok soft world --trace-of gl1 || return 1
+    trace_fixture base rec1 "$tver" "$tapi" 0 65536 707; PINS_DRYRUN=1 replay_ok soft world --trace-of base || return 1
     # the 320x240 trace replays at PINS_WIDTH=320 PINS_HEIGHT=240, every 15 at PINS_EVERY=15
-    trace_fixture gl1 rec1 "$tver" "$tapi" 0 100 3 320 240 15
-    case $(PINS_WIDTH=320 PINS_HEIGHT=240 PINS_EVERY=15 PINS_DRYRUN=1 cmd_replay soft world --trace-of gl1) in
+    trace_fixture base rec1 "$tver" "$tapi" 0 100 3 320 240 15
+    case $(PINS_WIDTH=320 PINS_HEIGHT=240 PINS_EVERY=15 PINS_DRYRUN=1 cmd_replay soft world --trace-of base) in
         *"+set r_customwidth 320 +set r_customheight 240 "*"+set pins_capture 15 "*) ;; *) st_fail "a 320x240 trace must replay at PINS_WIDTH=320"; return 1;; esac
 }
 st_replay_place() { # TASK46: the trace is read and the frames written only inside the store, by physical path
-    trace_fixture gl1 rec1
-    mkdir -p "${tmp:?}/outside/rec2"; cp -R "${PINS_STORE:?}/world/gl1/rec1/." "${tmp:?}/outside/rec2/"
-    ln -s "${tmp:?}/outside/rec2" "${PINS_STORE:?}/world/gl1/rec2"
-    replay_no "leaves the pin store through a symbolic link" soft world --trace-of gl1 --ref-id rec2 || return 1
-    rm "${PINS_STORE:?}/world/gl1/rec2"; mkdir "${PINS_STORE:?}/world/gl1/rec2"; cp "${PINS_STORE:?}/world/gl1/rec1/complete" "${PINS_STORE:?}/world/gl1/rec2/"
-    ln -s "${tmp:?}/outside/rec2/trace.q2r" "${PINS_STORE:?}/world/gl1/rec2/trace.q2r"
-    replay_no "holds no trace.q2r (a regular file, not a link)" soft world --trace-of gl1 --ref-id rec2 || return 1
-    rm "${PINS_STORE:?}/world/gl1/rec2/trace.q2r"; ln -s ../rec1/trace.q2r "${PINS_STORE:?}/world/gl1/rec2/trace.q2r"
-    replay_no "holds no trace.q2r (a regular file, not a link)" soft world --trace-of gl1 --ref-id rec2 || return 1
-    rm -rf "${PINS_STORE:?}/world/gl1/rec2"
+    trace_fixture base rec1
+    mkdir -p "${tmp:?}/outside/rec2"; cp -R "${PINS_STORE:?}/world/base/rec1/." "${tmp:?}/outside/rec2/"
+    ln -s "${tmp:?}/outside/rec2" "${PINS_STORE:?}/world/base/rec2"
+    replay_no "leaves the pin store through a symbolic link" soft world --trace-of base --ref-id rec2 || return 1
+    rm "${PINS_STORE:?}/world/base/rec2"; mkdir "${PINS_STORE:?}/world/base/rec2"; cp "${PINS_STORE:?}/world/base/rec1/complete" "${PINS_STORE:?}/world/base/rec2/"
+    ln -s "${tmp:?}/outside/rec2/trace.q2r" "${PINS_STORE:?}/world/base/rec2/trace.q2r"
+    replay_no "holds no trace.q2r (a regular file, not a link)" soft world --trace-of base --ref-id rec2 || return 1
+    rm "${PINS_STORE:?}/world/base/rec2/trace.q2r"; ln -s ../rec1/trace.q2r "${PINS_STORE:?}/world/base/rec2/trace.q2r"
+    replay_no "holds no trace.q2r (a regular file, not a link)" soft world --trace-of base --ref-id rec2 || return 1
+    rm -rf "${PINS_STORE:?}/world/base/rec2"
     # the renderer directory written into, linked elsewhere
     mkdir -p "${tmp:?}/outside/soft"; ln -s "${tmp:?}/outside/soft" "${PINS_STORE:?}/world/soft"
-    replay_no "is a symbolic link; nothing is written through it" soft world --trace-of gl1 || return 1
+    replay_no "is a symbolic link; nothing is written through it" soft world --trace-of base || return 1
     rm "${PINS_STORE:?}/world/soft"
-    local rep; rep=$( (PINS_STORE="$root/pins-store" cmd_replay soft world --trace-of gl1) 2>&1 ) && { st_fail "a store inside the repository must be refused"; return 1; }
+    local rep; rep=$( (PINS_STORE="$root/pins-store" cmd_replay soft world --trace-of base) 2>&1 ) && { st_fail "a store inside the repository must be refused"; return 1; }
     case $rep in *"inside this repository"*) ;; *) st_fail "replay must refuse the store for its place: $rep"; return 1;; esac
-    mkdir -p "${tmp:?}/a b"; rep=$( (PINS_STORE="${tmp:?}/a b" PINS_DRYRUN=1 cmd_replay soft world --trace-of gl1) 2>&1 ) && { st_fail "a store path with a space must be refused"; return 1; }
+    mkdir -p "${tmp:?}/a b"; rep=$( (PINS_STORE="${tmp:?}/a b" PINS_DRYRUN=1 cmd_replay soft world --trace-of base) 2>&1 ) && { st_fail "a store path with a space must be refused"; return 1; }
     case $rep in *"engine re-joins its command line"*) ;; *) st_fail "the store path must be refused for its characters: $rep"; return 1;; esac
     # the paths the engine forms must fit its smallest MAX_OSPATH (256): a store
     # of 200 to 209 bytes fits the trace path but not the frame paths, one of
@@ -3799,111 +3751,110 @@ st_replay_place() { # TASK46: the trace is read and the frames written only insi
     for what in "frame paths would be over 255" "trace path is"; do
         while [ ${#deep} -lt 200 ]; do deep="$deep/aaaaaaaaa"; done
         [ "$what" = "frame paths would be over 255" ] || while [ ${#deep} -lt 235 ]; do deep="$deep/aaaaaaaaa"; done
-        mkdir -p "$deep"; PINS_STORE=$deep; trace_fixture gl1 rec1; PINS_STORE=$s
-        rep=$( (PINS_STORE="$deep" PINS_DRYRUN=1 cmd_replay soft world --trace-of gl1) 2>&1 ) && { st_fail "a store of ${#deep} bytes must be refused ($what)"; return 1; }
+        mkdir -p "$deep"; PINS_STORE=$deep; trace_fixture base rec1; PINS_STORE=$s
+        rep=$( (PINS_STORE="$deep" PINS_DRYRUN=1 cmd_replay soft world --trace-of base) 2>&1 ) && { st_fail "a store of ${#deep} bytes must be refused ($what)"; return 1; }
         case $rep in *"$what"*) ;; *) st_fail "a store of ${#deep} bytes must be refused for '$what': $rep"; return 1;; esac
     done
 }
 st_replay_run() { # TASK46: a replay is a pin of its own, with its manifest, complete like a record
-    trace_fixture gl1 rec1
-    local rid out; rid="$(engine_sha)-replay-gl1-rec1"; out="$(phys_dir "$PINS_STORE")/world/soft/$rid"
-    PINS_BASEDIR="${tmp:?}/gd" replay_ok soft world --trace-of gl1 || return 1
+    trace_fixture base rec1
+    local rid out; rid="$(engine_sha)-replay-base-rec1"; out="$(phys_dir "$PINS_STORE")/world/soft/$rid"
+    PINS_BASEDIR="${tmp:?}/gd" replay_ok soft world --trace-of base || return 1
     [ -f "$out/complete" ] && [ ! -e "$out/incomplete" ] || st_fail "the replay must be complete" || return 1
-    grep -qx 'replay of world/gl1/rec1/trace.q2r' "$out/replay.txt" && grep -qx 'game-module absent' "$out/replay.txt" &&
-        grep -qx "trace-cksum $(cksum < "${PINS_STORE:?}/world/gl1/rec1/trace.q2r" | awk '{print $1}')" "$out/replay.txt" ||
+    grep -qx 'replay of world/base/rec1/trace.q2r' "$out/replay.txt" && grep -qx 'game-module absent' "$out/replay.txt" &&
+        grep -qx "trace-cksum $(cksum < "${PINS_STORE:?}/world/base/rec1/trace.q2r" | awk '{print $1}')" "$out/replay.txt" ||
         st_fail "replay.txt must name the trace, its checksum and the absent game module: $(cat "$out/replay.txt")" || return 1
-    [ ! -e "${PINS_STORE:?}/world/gl1/rec1/replay.txt" ] && [ "$(ls "${PINS_STORE:?}/world/gl1/rec1" | wc -l | tr -d ' ')" -eq 4 ] ||
+    [ ! -e "${PINS_STORE:?}/world/base/rec1/replay.txt" ] && [ "$(ls "${PINS_STORE:?}/world/base/rec1" | wc -l | tr -d ' ')" -eq 4 ] ||
         st_fail "the record replayed must be left as it was" || return 1
     mkdir -p "${tmp:?}/baseq2"; : > "${tmp:?}/baseq2/game.dylib"
-    PINS_BASEDIR="${tmp:?}/gd" replay_ok soft world --trace-of gl1 --run 2 || return 1
+    PINS_BASEDIR="${tmp:?}/gd" replay_ok soft world --trace-of base --run 2 || return 1
     rm -rf "${tmp:?}/baseq2"
     grep -qx 'game-module present' "$out-r2/replay.txt" || st_fail "a game module beside the binary must be reported present" || return 1
     [ -f "$out/complete" ] || st_fail "--run 2 must keep the first replay" || return 1
 }
 st_replay_keep() { # TASK46: nothing complete is replaced silently, and a directory that is not a replay never
-    trace_fixture gl1 rec1
-    local out; out="$(phys_dir "$PINS_STORE")/world/soft/$(engine_sha)-replay-gl1-rec1"
-    PINS_BASEDIR="${tmp:?}/gd" replay_ok soft world --trace-of gl1 || return 1
+    trace_fixture base rec1
+    local out; out="$(phys_dir "$PINS_STORE")/world/soft/$(engine_sha)-replay-base-rec1"
+    PINS_BASEDIR="${tmp:?}/gd" replay_ok soft world --trace-of base || return 1
     echo keep > "$out/marker"
-    replay_no "a complete replay already exists" soft world --trace-of gl1 || return 1
-    if (PINS_BASEDIR="${tmp:?}/gd" cmd_replay soft world --trace-of gl1) >/dev/null 2>&1; then st_fail "a replay over a complete one must be refused"; return 1; fi
+    replay_no "a complete replay already exists" soft world --trace-of base || return 1
+    if (PINS_BASEDIR="${tmp:?}/gd" cmd_replay soft world --trace-of base) >/dev/null 2>&1; then st_fail "a replay over a complete one must be refused"; return 1; fi
     [ -f "$out/marker" ] || st_fail "the refused replay must leave the pin untouched" || return 1
-    PINS_BASEDIR="${tmp:?}/gd" replay_ok soft world --trace-of gl1 --replace || return 1
+    PINS_BASEDIR="${tmp:?}/gd" replay_ok soft world --trace-of base --replace || return 1
     [ ! -e "$out/marker" ] && [ -f "$out/complete" ] || st_fail "--replace must leave a fresh complete replay" || return 1
     rm -rf "${out:?}"; mkdir -p "$out"; echo keep > "$out/marker"
-    replay_no "exists and is not a replay; it is never replaced" soft world --trace-of gl1 --replace || return 1
-    if (PINS_BASEDIR="${tmp:?}/gd" cmd_replay soft world --trace-of gl1 --replace) >/dev/null 2>&1; then st_fail "--replace over a directory that is not a replay must be refused"; return 1; fi
+    replay_no "exists and is not a replay; it is never replaced" soft world --trace-of base --replace || return 1
+    if (PINS_BASEDIR="${tmp:?}/gd" cmd_replay soft world --trace-of base --replace) >/dev/null 2>&1; then st_fail "--replace over a directory that is not a replay must be refused"; return 1; fi
     [ -f "$out/marker" ] || st_fail "a directory without replay.txt must never be replaced" || return 1
     echo x > "${tmp:?}/outside-replay.txt"; ln -s "${tmp:?}/outside-replay.txt" "$out/replay.txt"
-    replay_no "exists and is not a replay; it is never replaced" soft world --trace-of gl1 --replace || return 1
-    if (PINS_BASEDIR="${tmp:?}/gd" cmd_replay soft world --trace-of gl1 --replace) >/dev/null 2>&1; then st_fail "--replace over a replay.txt that is a link must be refused"; return 1; fi
+    replay_no "exists and is not a replay; it is never replaced" soft world --trace-of base --replace || return 1
+    if (PINS_BASEDIR="${tmp:?}/gd" cmd_replay soft world --trace-of base --replace) >/dev/null 2>&1; then st_fail "--replace over a replay.txt that is a link must be refused"; return 1; fi
     [ -f "$out/marker" ] && [ -L "$out/replay.txt" ] || st_fail "a directory whose replay.txt is a link must never be replaced" || return 1
     rm -rf "${out:?}"; ln -s "${tmp:?}/gd" "$out"
-    replay_no "is not a directory; nothing is written there" soft world --trace-of gl1 --replace || return 1
+    replay_no "is not a directory; nothing is written there" soft world --trace-of base --replace || return 1
     [ -d "${tmp:?}/gd/baseq2" ] || st_fail "the link's target must be left alone" || return 1
     rm "${out:?}"
     # two seeds are two replays: neither collides with the other, nor --replace of one with the other
-    PINS_SEED=7 PINS_BASEDIR="${tmp:?}/gd" replay_ok soft world --trace-of gl1 || return 1
-    PINS_SEED=8 PINS_BASEDIR="${tmp:?}/gd" replay_ok soft world --trace-of gl1 || return 1
+    PINS_SEED=7 PINS_BASEDIR="${tmp:?}/gd" replay_ok soft world --trace-of base || return 1
+    PINS_SEED=8 PINS_BASEDIR="${tmp:?}/gd" replay_ok soft world --trace-of base || return 1
     echo keep > "$out-s8/marker"
-    PINS_SEED=7 PINS_BASEDIR="${tmp:?}/gd" replay_ok soft world --trace-of gl1 --replace || return 1
+    PINS_SEED=7 PINS_BASEDIR="${tmp:?}/gd" replay_ok soft world --trace-of base --replace || return 1
     [ -f "$out-s7/complete" ] && [ -f "$out-s8/marker" ] && grep -qx 'seed 8' "$out-s8/replay.txt" ||
         st_fail "a replay with PINS_SEED=7 must never touch the one with PINS_SEED=8" || return 1
 }
 st_replay_fail() { # TASK46: a failed replay is left incomplete, never looking complete
-    trace_fixture gl1 rec1
+    trace_fixture base rec1
     local out; out="$(phys_dir "$PINS_STORE")/world/soft"
-    local e r id; for e in fake-crash:soft fake-drop:soft fake-other:gl1; do
-        r=${e#*:}; e=${e%%:*}; id="$(PINS_BIN="${tmp:?}/$e" engine_sha)-replay-gl1-rec1"
-        if (PINS_BASEDIR="${tmp:?}/gd" PINS_BIN="${tmp:?}/$e" cmd_replay "$r" world --trace-of gl1) >/dev/null 2>&1; then st_fail "replay into $r with $e must fail"; return 1; fi
+    local e r id; for e in fake-crash:soft fake-drop:soft fake-other:base; do
+        r=${e#*:}; e=${e%%:*}; id="$(PINS_BIN="${tmp:?}/$e" engine_sha)-replay-base-rec1"
+        if (PINS_BASEDIR="${tmp:?}/gd" PINS_BIN="${tmp:?}/$e" cmd_replay "$r" world --trace-of base) >/dev/null 2>&1; then st_fail "replay into $r with $e must fail"; return 1; fi
         [ ! -e "$out/../$r/$id/complete" ] && [ -s "$out/../$r/$id/incomplete" ] && [ -f "$out/../$r/$id/replay.txt" ] || st_fail "a replay with $e must be left incomplete" || return 1
     done
-    id="$(PINS_BIN="${tmp:?}/fake-hang" engine_sha)-replay-gl1-rec1"
-    if (PINS_BASEDIR="${tmp:?}/gd" PINS_BIN="${tmp:?}/fake-hang" PINS_TIMEOUT=2 cmd_replay soft world --trace-of gl1) >/dev/null 2>&1; then st_fail "a replay that hangs must fail"; return 1; fi
+    id="$(PINS_BIN="${tmp:?}/fake-hang" engine_sha)-replay-base-rec1"
+    if (PINS_BASEDIR="${tmp:?}/gd" PINS_BIN="${tmp:?}/fake-hang" PINS_TIMEOUT=2 cmd_replay soft world --trace-of base) >/dev/null 2>&1; then st_fail "a replay that hangs must fail"; return 1; fi
     grep -q 'timed out' "$out/$id/incomplete" && [ ! -e "$out/$id/complete" ] || st_fail "the timeout must leave the replay incomplete" || return 1
     # fewer frames than the record (two here, the fake engine writes one)
-    fixture gl1 rec2 "${tmp:?}/a.tga" "${tmp:?}/a.tga"; cp "${PINS_STORE:?}/world/gl1/rec1/trace.q2r" "${PINS_STORE:?}/world/gl1/rec2/"
-    if (PINS_BASEDIR="${tmp:?}/gd" cmd_replay soft world --trace-of gl1 --ref-id rec2) >/dev/null 2>&1; then st_fail "a replay with fewer frames than its record must fail"; return 1; fi
-    grep -q 'wrote 1 frames, the record of the trace holds 2' "$out/$(engine_sha)-replay-gl1-rec2/incomplete" || st_fail "the frame count must be named" || return 1
-    if (PINS_BASEDIR="${tmp:?}/gd" PINS_BIN="${tmp:?}/fake-ok" cmd_replay gl1-metal world --trace-of gl1) >/dev/null 2>&1; then st_fail "gl1-metal must refuse a replay without the shim build"; return 1; fi
+    fixture base rec2 "${tmp:?}/a.tga" "${tmp:?}/a.tga"; cp "${PINS_STORE:?}/world/base/rec1/trace.q2r" "${PINS_STORE:?}/world/base/rec2/"
+    if (PINS_BASEDIR="${tmp:?}/gd" cmd_replay soft world --trace-of base --ref-id rec2) >/dev/null 2>&1; then st_fail "a replay with fewer frames than its record must fail"; return 1; fi
+    grep -q 'wrote 1 frames, the record of the trace holds 2' "$out/$(engine_sha)-replay-base-rec2/incomplete" || st_fail "the frame count must be named" || return 1
     # an engine that is not executable, and no game data, are refused before an engine runs
     local rep; cp "${tmp:?}/fake-ok" "${tmp:?}/noexec"; chmod -x "${tmp:?}/noexec"
-    rep=$( (PINS_BASEDIR="${tmp:?}/gd" PINS_BIN="${tmp:?}/noexec" cmd_replay soft world --trace-of gl1 --ref-id rec1) 2>&1 ) && { st_fail "a replay with an engine that is not executable must fail"; return 1; }
+    rep=$( (PINS_BASEDIR="${tmp:?}/gd" PINS_BIN="${tmp:?}/noexec" cmd_replay soft world --trace-of base --ref-id rec1) 2>&1 ) && { st_fail "a replay with an engine that is not executable must fail"; return 1; }
     case $rep in "pins: no engine binary at ${tmp:?}/noexec"*) ;; *) st_fail "a binary that is not executable must be named: $rep"; return 1;; esac
     rm -rf "${out:?}"/*
     mkdir -p "${tmp:?}/nogd"; local bd
     for bd in "" "${tmp:?}/nogd"; do
-        rep=$( (PINS_BASEDIR="$bd" cmd_replay soft world --trace-of gl1 --ref-id rec1) 2>&1 ) && { st_fail "a replay with PINS_BASEDIR='$bd' must fail"; return 1; }
+        rep=$( (PINS_BASEDIR="$bd" cmd_replay soft world --trace-of base --ref-id rec1) 2>&1 ) && { st_fail "a replay with PINS_BASEDIR='$bd' must fail"; return 1; }
         case $rep in "pins: PINS_BASEDIR must hold baseq2/"*) ;; *) st_fail "PINS_BASEDIR='$bd' must be refused for the game data: $rep"; return 1;; esac
-        [ ! -e "$out/$(engine_sha)-replay-gl1-rec1" ] || st_fail "a replay refused for PINS_BASEDIR must write nothing" || return 1
+        [ ! -e "$out/$(engine_sha)-replay-base-rec1" ] || st_fail "a replay refused for PINS_BASEDIR must write nothing" || return 1
     done
 }
 st_replay_compare() { # TASK46: compare names replays and takes one as a reference only by --ref-id
-    trace_fixture gl1-metal rec1; fixture soft live1 "${tmp:?}/a.tga"; touch -t 202001010000 "${PINS_STORE:?}/world/soft/live1"
-    PINS_BASEDIR="${tmp:?}/gd" replay_ok soft world --trace-of gl1-metal || return 1
-    local rid rep; rid="$(engine_sha)-replay-gl1-metal-rec1"
+    trace_fixture base-two rec1; fixture soft live1 "${tmp:?}/a.tga"; touch -t 202001010000 "${PINS_STORE:?}/world/soft/live1"
+    PINS_BASEDIR="${tmp:?}/gd" replay_ok soft world --trace-of base-two || return 1
+    local rid rep; rid="$(engine_sha)-replay-base-two-rec1"
     rep=$(cmd_compare soft world --cand-id "$rid" --ref soft) || st_fail "the replay must compare against the live soft pin: $rep" || return 1
     case $rep in *"ref=$PINS_STORE/world/soft/live1"*"ref-kind=live"*"candidate-kind=replay"*) ;; *) st_fail "compare must name live and replay: $rep"; return 1;; esac
-    rep=$(cmd_compare soft world --cand-id "$rid" --ref gl1-metal) || st_fail "the replay must compare against the gl1-metal record: $rep" || return 1
-    fixture gl1 "$cid" "${tmp:?}/a.tga"
-    rep=$(cmd_compare gl1 world --ref soft) || st_fail "compare gl1 against soft must pass: $rep" || return 1
+    rep=$(cmd_compare soft world --cand-id "$rid" --ref base-two) || st_fail "the replay must compare against the base-two record: $rep" || return 1
+    fixture base "$cid" "${tmp:?}/a.tga"
+    rep=$(cmd_compare base world --ref soft) || st_fail "compare base against soft must pass: $rep" || return 1
     case $rep in *"ref=$PINS_STORE/world/soft/live1"*) ;; *) st_fail "the default reference must skip the newer replay: $rep"; return 1;; esac
-    rep=$(cmd_compare gl1 world --ref soft --ref-id "$rid") || st_fail "--ref-id must take a replay as the reference: $rep" || return 1
+    rep=$(cmd_compare base world --ref soft --ref-id "$rid") || st_fail "--ref-id must take a replay as the reference: $rep" || return 1
     case $rep in *"ref-kind=replay"*"candidate-kind=live"*) ;; *) st_fail "compare must name the replay reference: $rep"; return 1;; esac
     # an incomplete record holding a trace is no trace coverage
-    trace_fixture gl1-metal inc; rm "${PINS_STORE:?}/world/gl1-metal/inc/complete"
+    trace_fixture base-two inc; rm "${PINS_STORE:?}/world/base-two/inc/complete"
     rep=$(cmd_list)
-    printf '%s\n' "$rep" | sed -n '/^traces/,/^replays/p' | grep -qxE ' *1 world/gl1-metal' &&
+    printf '%s\n' "$rep" | sed -n '/^traces/,/^replays/p' | grep -qxE ' *1 world/base-two' &&
         printf '%s\n' "$rep" | sed -n '/^replays/,$p' | grep -qxE ' *1 world/soft' || st_fail "list must show trace coverage and replays: $rep" || return 1
 }
 st_replay_tools() { # TASK46: a missing tool, or one that prints nothing, never leaves a complete pin
-    trace_fixture gl1 rec1
+    trace_fixture base rec1
     local t u d rep f
     no_complete() { for f in "${PINS_STORE:?}"/world/soft/*/complete; do [ ! -e "$f" ] || { st_fail "$1 left $f"; return 1; }; done; }
     for t in cksum wc grep od; do
         d="${tmp:?}/path-no-$t"; rm -rf "${d:?}"; mkdir "$d"
         for u in $pins_tools od sed cp; do [ "$u" = "$t" ] || ln -s "$(command -v "$u")" "$d/$u"; done
-        rep=$( (PATH="$d" PINS_BASEDIR="${tmp:?}/gd" cmd_replay soft world --trace-of gl1) 2>&1 ) && { st_fail "replay without $t must fail"; return 1; }
+        rep=$( (PATH="$d" PINS_BASEDIR="${tmp:?}/gd" cmd_replay soft world --trace-of base) 2>&1 ) && { st_fail "replay without $t must fail"; return 1; }
         case $rep in "pins: replay needs $t, which is not on PATH"*) ;; *) st_fail "replay without $t must say so, got: $rep"; return 1;; esac
         no_complete "replay without $t" || return 1
         [ "$t" != od ] || continue
@@ -3912,11 +3863,11 @@ st_replay_tools() { # TASK46: a missing tool, or one that prints nothing, never 
         no_complete "record without $t" || return 1
     done
     # a tool that is there but prints nothing: an empty count or checksum is a failure, never zero
-    if (frame_count() { :; }; PINS_BASEDIR="${tmp:?}/gd" cmd_replay soft world --trace-of gl1) >/dev/null 2>&1; then st_fail "replay must fail when the frames cannot be counted"; return 1; fi
+    if (frame_count() { :; }; PINS_BASEDIR="${tmp:?}/gd" cmd_replay soft world --trace-of base) >/dev/null 2>&1; then st_fail "replay must fail when the frames cannot be counted"; return 1; fi
     no_complete "an uncounted replay" || return 1
-    if (cksum() { :; }; PINS_BASEDIR="${tmp:?}/gd" cmd_replay soft world --trace-of gl1) >/dev/null 2>&1; then st_fail "replay must fail without the trace checksum"; return 1; fi
+    if (cksum() { :; }; PINS_BASEDIR="${tmp:?}/gd" cmd_replay soft world --trace-of base) >/dev/null 2>&1; then st_fail "replay must fail without the trace checksum"; return 1; fi
     no_complete "a replay without a checksum" || return 1
-    if (wc() { :; }; PINS_BASEDIR="${tmp:?}/gd" cmd_replay soft world --trace-of gl1) >/dev/null 2>&1; then st_fail "replay must fail when wc prints nothing"; return 1; fi
+    if (wc() { :; }; PINS_BASEDIR="${tmp:?}/gd" cmd_replay soft world --trace-of base) >/dev/null 2>&1; then st_fail "replay must fail when wc prints nothing"; return 1; fi
     no_complete "a replay without wc output" || return 1
     if (wc() { :; }; PINS_BASEDIR="${tmp:?}/gd" cmd_record soft world) >/dev/null 2>&1; then st_fail "record must fail when wc prints nothing"; return 1; fi
     no_complete "a record without wc output" || return 1
@@ -4192,10 +4143,10 @@ scratch_outside_git() {
 
 st_hidpi() { # TASK118: vid_highdpiaware 0 unless PINS_HIDPI=1, which alone changes the pin id
     local line v d1
-    line=$(PINS_DRYRUN=1 cmd_record gl1 world) || st_fail "a dry run of record must pass" || return 1
+    line=$(PINS_DRYRUN=1 cmd_record base world) || st_fail "a dry run of record must pass" || return 1
     case $line in *" +set s_initsound 0 +set vid_highdpiaware 0 +set pins_dir "*) ;; *) st_fail "record must pass vid_highdpiaware 0 without PINS_HIDPI: $line"; return 1;; esac
-    case $(PINS_HIDPI=0 PINS_DRYRUN=1 cmd_record gl1 world) in *" +set vid_highdpiaware 0 +set pins_dir "*) ;; *) st_fail "PINS_HIDPI=0 must pass vid_highdpiaware 0"; return 1;; esac
-    case $(PINS_HIDPI=1 PINS_DRYRUN=1 cmd_record gl1 world) in *" +set vid_highdpiaware 1 +set pins_dir "*) ;; *) st_fail "PINS_HIDPI=1 must pass vid_highdpiaware 1"; return 1;; esac
+    case $(PINS_HIDPI=0 PINS_DRYRUN=1 cmd_record base world) in *" +set vid_highdpiaware 0 +set pins_dir "*) ;; *) st_fail "PINS_HIDPI=0 must pass vid_highdpiaware 0"; return 1;; esac
+    case $(PINS_HIDPI=1 PINS_DRYRUN=1 cmd_record base world) in *" +set vid_highdpiaware 1 +set pins_dir "*) ;; *) st_fail "PINS_HIDPI=1 must pass vid_highdpiaware 1"; return 1;; esac
     # a pin made before PINS_HIDPI keeps its id: the hash input is the old one unless PINS_HIDPI=1
     [ "$(scenario_hash world)" = "$( { cat "$scen_dir/world.cfg"; echo "demo1.dm2 640x480 every=30"; demo_sum; } | cksum | awk '{print $1}')" ] ||
         st_fail "without PINS_HIDPI the pin id must be the one made before it" || return 1
@@ -4203,12 +4154,12 @@ st_hidpi() { # TASK118: vid_highdpiaware 0 unless PINS_HIDPI=1, which alone chan
         st_fail "PINS_HIDPI=0 or empty must keep the pin id" || return 1
     [ "$(PINS_HIDPI=1 scenario_hash world)" != "$(scenario_hash world)" ] || st_fail "PINS_HIDPI=1 must change the pin id" || return 1
     for v in 2 yes true -1 01 00 ' 1' '1 ' '1;quit'; do
-        if (PINS_HIDPI="$v" PINS_DRYRUN=1 cmd_record gl1 world) >/dev/null 2>&1; then st_fail "PINS_HIDPI='$v' must be refused by record"; return 1; fi
+        if (PINS_HIDPI="$v" PINS_DRYRUN=1 cmd_record base world) >/dev/null 2>&1; then st_fail "PINS_HIDPI='$v' must be refused by record"; return 1; fi
         # hidpi fails closed by itself, for a caller that skips check_hidpi
         if (PINS_HIDPI="$v" hidpi) >/dev/null 2>&1; then st_fail "hidpi must die on PINS_HIDPI='$v'"; return 1; fi
         if (PINS_HIDPI="$v" scenario_hash world) >/dev/null 2>&1; then st_fail "scenario_hash must die on PINS_HIDPI='$v'"; return 1; fi
         if (PINS_HIDPI="$v" run_id world 1) >/dev/null 2>&1; then st_fail "run_id must die on PINS_HIDPI='$v'"; return 1; fi
-        if (PINS_HIDPI="$v" build_args gl1 world /x; echo "${engine_args[*]}") >/dev/null 2>&1; then
+        if (PINS_HIDPI="$v" build_args base world /x; echo "${engine_args[*]}") >/dev/null 2>&1; then
             st_fail "build_args must die on PINS_HIDPI='$v'"; return 1; fi
         if (PINS_HIDPI="$v" build_demo_args water; echo "${engine_args[*]}") >/dev/null 2>&1; then
             st_fail "build_demo_args must die on PINS_HIDPI='$v'"; return 1; fi
@@ -4216,27 +4167,27 @@ st_hidpi() { # TASK118: vid_highdpiaware 0 unless PINS_HIDPI=1, which alone chan
     [ "$(PINS_HIDPI= hidpi)" = 0 ] && [ "$(PINS_HIDPI=0 hidpi)" = 0 ] && [ "$(PINS_HIDPI=1 hidpi)" = 1 ] &&
         [ "$(unset PINS_HIDPI; hidpi)" = 0 ] || st_fail "hidpi must give 0 unset, empty or 0 and 1 for 1" || return 1
     # the record writes the value beside its frames, the id tells the two apart
-    PINS_BASEDIR="$tmp/gd" cmd_record gl1 world >/dev/null || st_fail "record must pass" || return 1
-    PINS_HIDPI=1 PINS_BASEDIR="$tmp/gd" cmd_record gl1 world >/dev/null || st_fail "record with PINS_HIDPI=1 must pass" || return 1
-    d1="$PINS_STORE/world/gl1/$(PINS_HIDPI=1 run_id world 1)"
-    grep -qx "hidpi 0" "$PINS_STORE/world/gl1/$cid/settings.txt" && grep -qx "hidpi 1" "$d1/settings.txt" &&
-        [ -f "$PINS_STORE/world/gl1/$cid/complete" ] && [ -f "$d1/complete" ] ||
+    PINS_BASEDIR="$tmp/gd" cmd_record base world >/dev/null || st_fail "record must pass" || return 1
+    PINS_HIDPI=1 PINS_BASEDIR="$tmp/gd" cmd_record base world >/dev/null || st_fail "record with PINS_HIDPI=1 must pass" || return 1
+    d1="$PINS_STORE/world/base/$(PINS_HIDPI=1 run_id world 1)"
+    grep -qx "hidpi 0" "$PINS_STORE/world/base/$cid/settings.txt" && grep -qx "hidpi 1" "$d1/settings.txt" &&
+        [ -f "$PINS_STORE/world/base/$cid/complete" ] && [ -f "$d1/complete" ] ||
         st_fail "settings.txt must hold hidpi 0 and hidpi 1 in two complete pins" || return 1
     # compare finds the candidate of these settings, and refuses a value it cannot place
     fixture soft ref "$tmp/a.tga"
-    (cmd_compare gl1 world --ref soft --ref-id ref) >/dev/null 2>&1 || st_fail "compare without PINS_HIDPI must pass" || return 1
-    (PINS_HIDPI=1 cmd_compare gl1 world --ref soft --ref-id ref) >/dev/null 2>&1 || st_fail "compare with PINS_HIDPI=1 must pass" || return 1
+    (cmd_compare base world --ref soft --ref-id ref) >/dev/null 2>&1 || st_fail "compare without PINS_HIDPI must pass" || return 1
+    (PINS_HIDPI=1 cmd_compare base world --ref soft --ref-id ref) >/dev/null 2>&1 || st_fail "compare with PINS_HIDPI=1 must pass" || return 1
     for v in 2 yes ' 1'; do
-        if (PINS_HIDPI="$v" cmd_compare gl1 world --ref soft --ref-id ref) >/dev/null 2>&1; then st_fail "PINS_HIDPI='$v' must be refused by compare"; return 1; fi
+        if (PINS_HIDPI="$v" cmd_compare base world --ref soft --ref-id ref) >/dev/null 2>&1; then st_fail "PINS_HIDPI='$v' must be refused by compare"; return 1; fi
     done
     # replay: never PINS_HIDPI=1, always vid_highdpiaware 0, and says so in replay.txt
-    trace_fixture gl1 rec1
-    PINS_HIDPI=1 replay_no "replay takes no PINS_HIDPI=1" soft world --trace-of gl1 || return 1
-    PINS_HIDPI=2 replay_no "PINS_HIDPI must be 0 or 1" soft world --trace-of gl1 || return 1
-    case $(PINS_HIDPI=0 PINS_DRYRUN=1 cmd_replay soft world --trace-of gl1) in *" +set s_initsound 0 +set vid_highdpiaware 0 +set pins_dir "*) ;;
+    trace_fixture base rec1
+    PINS_HIDPI=1 replay_no "replay takes no PINS_HIDPI=1" soft world --trace-of base || return 1
+    PINS_HIDPI=2 replay_no "PINS_HIDPI must be 0 or 1" soft world --trace-of base || return 1
+    case $(PINS_HIDPI=0 PINS_DRYRUN=1 cmd_replay soft world --trace-of base) in *" +set s_initsound 0 +set vid_highdpiaware 0 +set pins_dir "*) ;;
         *) st_fail "replay must pass vid_highdpiaware 0"; return 1;; esac
-    PINS_BASEDIR="$tmp/gd" cmd_replay soft world --trace-of gl1 >/dev/null || st_fail "the replay must pass" || return 1
-    grep -qx 'hidpi 0' "$(phys_dir "$PINS_STORE")/world/soft/$(engine_sha)-replay-gl1-rec1/replay.txt" || st_fail "replay.txt must say hidpi 0" || return 1
+    PINS_BASEDIR="$tmp/gd" cmd_replay soft world --trace-of base >/dev/null || st_fail "the replay must pass" || return 1
+    grep -qx 'hidpi 0' "$(phys_dir "$PINS_STORE")/world/soft/$(engine_sha)-replay-base-rec1/replay.txt" || st_fail "replay.txt must say hidpi 0" || return 1
     # make-demo passes the same value
     case $(PINS_BASEDIR="$tmp/gd" PINS_DRYRUN=1 cmd_make_demo water) in *" +set s_initsound 0 +set vid_highdpiaware 0 +set vid_pauseonfocuslost 0 "*) ;;
         *) st_fail "make-demo must pass vid_highdpiaware 0 without PINS_HIDPI"; return 1;; esac
@@ -4267,16 +4218,13 @@ cmd_selftest() {
     fake_engine "$tmp/fake-other" soft 'exit 0'
     fake_engine "$tmp/fake-hang" - 'trap "exit 0" TERM; while :; do sleep 1; done'
     fake_engine "$tmp/fake-drop" - 'echo "Error: Couldn'"'"'t open demos/x.dm2"; exit 1'
-    fake_engine "$tmp/fake-shim" - 'echo "GL_RENDERER: Metal shim on a test device (gl1-metal)"; exit 0'
-    fake_engine "$tmp/fake-spoof-shim" - 'echo "GL_RENDERER: Test OpenGL Engine"; echo "GL_RENDERER: hello (gl1-metal)"; exit 0'
-    fake_engine "$tmp/fake-spoof-gl" - 'echo "GL_RENDERER: Metal shim on a test device (gl1-metal)"; echo "GL_RENDERER: Test OpenGL Engine"; exit 0'
     export PINS_BIN="$tmp/fake-ok"
     cid=$(run_id world 1)
     tver=$(src_define src/client/vid/header/refrecord.h REFREC_VERSION); tapi=$(src_define src/client/vid/header/ref.h API_VERSION)
     [ -n "$tver" ] && [ -n "$tapi" ] || die "selftest: cannot read REFREC_VERSION and API_VERSION"
     local c failed="" cases="framediff framediff_block framediff_mask compare_basic compare_bad_threshold ref_mtime missing_frame self_compare
         two_runs incomplete record_engine frame_count log_line fallback_line timeout fallback names cmdline thresholds scenarios argcount frame_failed list
-        scenario_lines store_place fast_fail demo_name replace engine_id metal_shim usage hidpi
+        scenario_lines store_place fast_fail demo_name replace engine_id usage hidpi
         replay_args replay_pick replay_refused replay_header replay_place replay_run replay_keep replay_fail replay_compare
         replay_tools
         make_demo_args make_demo_script make_demo_run make_demo_place make_demo_case demo_sum

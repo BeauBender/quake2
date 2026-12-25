@@ -54,7 +54,7 @@
 # The case keys it reads:
 #   targets      make targets, for example "client game ref_metal"
 #   build_flags  make variables, NAME=value words, for example
-#                WITH_METAL_SHIM=yes (part of the inputs id)
+#                METAL_FAST_MATH=no (part of the inputs id)
 #   requires     capabilities, words: physical-gpu, raytracing, metalfx,
 #                display-hz>=<n>. Read from the system (quake2-caps.m, which
 #                asks Metal and the display what ref_metal asks) or
@@ -70,8 +70,7 @@
 #                asks for is not drawn, or is drawn another way, and the case
 #                is for that (q2_judge_log); the log need not hold them
 #   settings     words name=value, each at most once:
-#     renderer=metal|gl1-metal   required; gl1-metal is ref_gl1 built with
-#                                WITH_METAL_SHIM=yes, checked in the log
+#     renderer=metal             required
 #     size=<w>x<h>               required; r_mode -1 and the custom size
 #     vsync=0|1                  required; r_vsync
 #     seconds=<n>                required; the engine gets TERM n seconds
@@ -146,14 +145,12 @@
 #   fps, td_frames, td_seconds   the timedemo line ("<n> frames, <s>
 #                                seconds: <f> fps")
 #   frames, no_drawable, presented, skipped, failed
-#                                the totals at the renderer's close (metal_stats
-#                                in ref_metal, the shim's "mgl:" line);
+#                                the totals at the renderer's close (metal_stats);
 #                                presented is frames less no_drawable
 #   presented_rate, rate_window_s, rate_presented, held
 #                                the presented frames a second over a window
 #                                (metal_stats, TASK161: ref_metal's
-#                                "metal_rate:" line, the shim's "mgl: rate:"
-#                                line), its length, the frames presented in
+#                                "metal_rate:" line), its length, the frames presented in
 #                                it, and the frames over the run that found
 #                                every present slot held; only with a window
 #                                longer than 0 s (cvar.metal_rate_start is
@@ -296,7 +293,7 @@ q2_check_settings() {
 		_qs_seen="$_qs_seen$_qs_n "
 		_qs_ok=1
 		case $_qs_n in
-		renderer) case $_qs_v in metal | gl1-metal) ;; *) _qs_ok=0 ;; esac ;;
+		renderer) case $_qs_v in metal) ;; *) _qs_ok=0 ;; esac ;;
 		size) printf '%s\n' "$_qs_v" | grep -E -q '^[1-9][0-9]{1,4}x[1-9][0-9]{1,4}$' || _qs_ok=0 ;;
 		vsync | fullscreen | hidpi | bundle | game_mode) case $_qs_v in 0 | 1) ;; *) _qs_ok=0 ;; esac ;;
 		pace) case $_qs_v in timedemo | own) ;; *) _qs_ok=0 ;; esac ;;
@@ -874,12 +871,6 @@ q2_check_log() {
 	_ql_lib=$(sed -n 's/.*Loading library: \(ref_[A-Za-z0-9_]*\).*/\1/p' "$1" | sed -n '$p')
 	case $_ql_r.$_ql_lib in
 	metal.ref_metal) ;;
-	gl1-metal.ref_gl1)
-		grep -m1 '^GL_RENDERER: ' "$1" | grep -q '(gl1-metal)' || {
-			q2_say "the engine did not load the Metal shim build of ref_gl1 (build it with WITH_METAL_SHIM=yes)"
-			return 1
-		}
-		;;
 	*)
 		q2_say "the engine ran the renderer '${_ql_lib:-none}', not $_ql_r"
 		return 1
@@ -1019,8 +1010,7 @@ q2_pre_set() {
 # bytes are "MTLB" (tests/check-macos-app.sh reads the same). unknown for a
 # file that is missing, cut short or no Metal library.
 q2_metallib_target() {
-	case $(q2_word renderer) in gl1-metal) _qk_f=$1/ref_gl1.metallib ;; *) _qk_f=$1/ref_metal.metallib ;; esac
-	{ od -An -v -tu1 -N16 "$_qk_f" 2> /dev/null || true; } | awk '
+	{ od -An -v -tu1 -N16 "$1/ref_$(q2_word renderer).metallib" 2> /dev/null || true; } | awk '
 		{ for (i = 1; i <= NF; i++) b[++n] = $i }
 		END {
 			if (n == 16 && b[1] == 77 && b[2] == 84 && b[3] == 76 && b[4] == 66) printf "%d.%d\n", b[13] + 256 * b[14], b[15] + 256 * b[16]
@@ -1092,7 +1082,6 @@ q2_run() {
 	fi
 	_qr_size=$(q2_word size)
 	_qr_r=$(q2_word renderer)
-	case $_qr_r in gl1-metal) _qr_r=gl1 ;; esac
 	_qr_td=1
 	[ "$(q2_word pace)" != own ] || _qr_td=0
 	_qr_fs=$(q2_word fullscreen)
@@ -1207,7 +1196,7 @@ adapter_metrics() {
 	mkdir -p "$_qm_d"
 	# A line is found by its prefix anywhere on a log line: the engine's
 	# console text does not always end in a newline before the next print,
-	# and the shim writes to standard error, unbuffered, between them.
+	# and what writes to standard error, unbuffered, comes between them.
 	_qm_after=$(q2_word after_frame)
 	# the one reader of the gpu_ms lines (gpu_ms_frame, gpu_ms_why; TASK267)
 	_qm_gpu=$(cat "${BENCH_SV_DIR:?}/gpu_ms.awk") || return 1
@@ -1234,19 +1223,8 @@ adapter_metrics() {
 			if (++fx > skip + 0 && match(s, /, scaler [0-9]+(\.[0-9]+)? ms$/))
 				print substr(s, RSTART + 9, RLENGTH - 12) > (d "/scaler_ms")
 		}
-		{ s = from("mgl: ") }
-		s ~ /^mgl: [0-9]+ frames, [0-9]+ without a drawable, [0-9]+ skipped/ {
-			split(s, f, " ")
-			st = 1; fr = f[2]; nd = f[4]; sk = f[8]
-		}
-		s ~ /^mgl: [0-9]+ command buffers failed/ { split(s, f, " "); fl = f[2] }
 		{ s = from("ref_metal: metal_rate: ") }
 		s ~ /^ref_metal: metal_rate: [0-9]+(\.[0-9]+)? presented a second over [0-9]+(\.[0-9]+)? s from [0-9]+(\.[0-9]+)? s, [0-9]+ presented, [0-9]+ with every present slot held, [0-9]+ without a drawable/ {
-			split(s, f, " ")
-			rt = 1; rr = f[3]; rw = f[8]; rp = f[13]; rh = f[15]
-		}
-		{ s = from("mgl: rate: ") }
-		s ~ /^mgl: rate: [0-9]+(\.[0-9]+)? presented a second over [0-9]+(\.[0-9]+)? s from [0-9]+(\.[0-9]+)? s, [0-9]+ presented, [0-9]+ with every present slot held, [0-9]+ without a drawable/ {
 			split(s, f, " ")
 			rt = 1; rr = f[3]; rw = f[8]; rp = f[13]; rh = f[15]
 		}

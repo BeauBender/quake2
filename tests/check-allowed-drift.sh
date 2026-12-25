@@ -247,8 +247,8 @@ for c in open(sys.argv[2]).read().split("\n")[:-1]:
                 break' "$1" "$2"
 }
 # The files part (b) leaves out of its search, each with its reason. A gate
-# check also reads files through helpers it runs (tests/metal/shim-coverage.sh
-# for tests/check-metal-shim.sh), so every tracked file under tests/ and
+# check also reads files through helpers it runs (tests/text-readers.py
+# for this one), so every tracked file under tests/ and
 # scripts/ and the Makefile is searched, not only tests/check-*.sh.
 not_searched() { # file
 	case "$1" in
@@ -575,10 +575,9 @@ if [ "$fails" -eq 0 ] && [ -z "$ALLOWED_DRIFT_CONFIG" ]; then
 	mutant doc-md 'matches doc/040_cvarlist.md' 's|"doc/0\[!45\]\*\.md"|"doc/*.md"|'
 	mutant star-md 'matches CLAUDE.md' 's|"README.md"|"*.md"|'
 	mutant no-readme 'lacks README.md' 's|"README.md", ||'
-	# a reader through a helper: tests/check-metal-shim.sh names the plan only
-	# in comments, tests/metal/shim-coverage.sh reads it
-	mutant plans-md 'which tests/metal/shim-coverage.sh names' 's|"docs/plans/metal-\[!sS\]\*\.md"|"docs/plans/*.md"|' \
-		's|^	"tests/check-ci-map.sh README.md" |	"tests/check-ci-map.sh docs/plans/metal-shim-design.md" \| &|'
+	# a reader that is no check, planted in the list of the files to search
+	mutant plans-md 'docs/plans/metal-shim-design.md, which' 's|"docs/plans/metal-\[!sS\]\*\.md"|"docs/plans/*.md"|' \
+		's|^echo Makefile >> .*|&; echo "cat docs/plans/metal-shim-design.md" > "${T:?}/planted.sh"; echo "${T:?}/planted.sh" >> "${T:?}/files"|'
 	mutant images-any 'matches docs/images/x.md' 's|"docs/images/\*\.png"|"docs/images/*"|'
 	# (g), with a change of the list that says the same
 	mutant reader-not-short 'tests/check-doc-names.sh reads a text, and scripts/text-select.sh does not name it' \

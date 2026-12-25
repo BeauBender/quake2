@@ -4,12 +4,12 @@
 # speaks no OpenGL, and, where the toolchain is there, still builds.
 #
 # (a) Always, on every OS: tests/metal/rm_host_test.c is compiled with the
-#     system compiler against rm_pure.c and common/ (the arithmetic shared
-#     with the shim), with ASAN and UBSAN when the
+#     system compiler against rm_pure.c and common/ (the arithmetic a
+#     shader and the host share), with ASAN and UBSAN when the
 #     compiler has them, and run. No SDL, no Metal, no game data. The
 #     world's cases (N4) also link files/surf.c with src/common/shared/
-#     shared.c (what ref_metal takes from them unchanged) and the shim's
-#     mgl_raster.c behind tests/metal/rm_host_shim.c (its viewport); the
+#     shared.c (what ref_metal takes from them unchanged) and
+#     tests/metal/rm_host_ref.c (OpenGL's viewport, texture units and points, kept to compare with); the
 #     model checks (N7) link files/models.c, the shared MD2 and SP2 loader.
 #     tests/metal/rm_lightload_test.c, a map's light data from the file to
 #     the light maps, the light under an entity and the exposure fit
@@ -444,9 +444,8 @@ mtl_wait() {
 
 host=""
 # the world's tests (N4) also run what ref_metal takes from files/surf.c (with shared.c, which it
-# calls), hold the model checks to files/models.c (N7), and compare the 3D viewport with the shim's
-# mgl_compute_raster (gl1/metal/mgl_raster.c, behind tests/metal/rm_host_shim.c) and the point arithmetic
-# of the particles (mgl_point_size and mgl_point_quads of mgl_draw.c, with mgl_state.c and mgl_tex.c); the engine headers
+# calls), hold the model checks to files/models.c (N7), and compare the 3D viewport, the
+# texture units and the point arithmetic of the particles with OpenGL's (tests/metal/rm_host_ref.c); the engine headers
 # need the two names the Makefile defines. files/models.c is the shared loader, not ref_metal's code:
 # its one -Wextra finding (a sign comparison) is not this module's
 # shellcheck disable=SC2086 # flags is a word list
@@ -456,10 +455,9 @@ if ! $cc $flags -Wno-sign-compare '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -c -o 
 	bad "src/client/refresh/files/models.c does not compile for the host test"
 # shellcheck disable=SC2086 # flags is a word list
 elif ! cco $flags '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -o "${tmp:?}/rm_host_test" \
-	tests/metal/rm_host_test.c tests/metal/rm_host_shim.c \
+	tests/metal/rm_host_test.c tests/metal/rm_host_ref.c \
 	"$rm_dir/rm_pure.c" "$rm_dir/common/mtl_matrix.c" "$rm_dir/common/mtl_ring.c" \
-	src/client/refresh/gl1/metal/mgl_raster.c src/client/refresh/gl1/metal/mgl_state.c \
-	src/client/refresh/gl1/metal/mgl_tex.c src/client/refresh/gl1/metal/mgl_draw.c src/client/refresh/files/surf.c "${tmp:?}/models.o" \
+	src/client/refresh/files/surf.c "${tmp:?}/models.o" \
 	src/common/shared/shared.c -lm > "${tmp:?}/cc.out" 2>&1; then
 	cat "${tmp:?}/cc.out"
 	bad "tests/metal/rm_host_test.c does not compile"

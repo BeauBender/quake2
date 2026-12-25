@@ -301,10 +301,6 @@ for f in "$REAL"/cases/*.case; do
 	case " $tg " in *" game "*) ;; *) bad "$c: the targets do not build the game" ;; esac
 	case " $s " in
 	*" renderer=metal "*) case " $tg " in *" ref_metal "*) ;; *) bad "$c: renderer=metal without the ref_metal target" ;; esac ;;
-	*" renderer=gl1-metal "*)
-		case " $tg " in *" ref_gl1 "*) ;; *) bad "$c: renderer=gl1-metal without the ref_gl1 target" ;; esac
-		case " $fl " in *" WITH_METAL_SHIM=yes "*) ;; *) bad "$c: renderer=gl1-metal without WITH_METAL_SHIM=yes" ;; esac
-		;;
 	esac
 	case " $s " in *" cvar.r_rt_stats="*) case " $rq " in *" raytracing "*) ;; *) bad "$c: r_rt_stats without requires raytracing" ;; esac ;; esac
 	case " $s " in *" cvar.r_metalfx="*) case " $rq " in *" metalfx "*) ;; *) bad "$c: r_metalfx without requires metalfx" ;; esac ;; esac
@@ -349,7 +345,7 @@ refuse_set renderer 'renderer=soft size=640x480 vsync=0 seconds=5' 'renderer has
 refuse_set size "renderer=metal size=640 vsync=0 seconds=5" 'size has a value'
 refuse_set twice "$ok_set vsync=1" 'vsync is given twice'
 refuse_set missing 'renderer=metal size=640x480 seconds=5' 'have no vsync'
-refuse_set reserved "$ok_set cvar.vid_renderer=gl1" 'cvar.vid_renderer has a value'
+refuse_set reserved "$ok_set cvar.vid_renderer=soft" 'cvar.vid_renderer has a value'
 refuse_set directory "$ok_set cvar.basedir=x" 'cvar.basedir has a value'
 refuse_set dotdot "$ok_set cvar.r_x=a..b" 'cvar.r_x has a value'
 refuse_set seed "$ok_set seed=01" 'seed has a value'
@@ -594,8 +590,8 @@ if run_fake "${T:?}/run.case"; then
 else
 	bad "a run of the stand-in engine failed: $(cat "${T:?}/run.err")"
 fi
-run_fake "${T:?}/run.case" FAKE_LIB=ref_gl1.dylib && bad "a run on another renderer was accepted"
-grep -q "ran the renderer 'ref_gl1', not metal" "${T:?}/run.err" || bad "a wrong renderer is not named: $(cat "${T:?}/run.err")"
+run_fake "${T:?}/run.case" FAKE_LIB=ref_soft.dylib && bad "a run on another renderer was accepted"
+grep -q "ran the renderer 'ref_soft', not metal" "${T:?}/run.err" || bad "a wrong renderer is not named: $(cat "${T:?}/run.err")"
 # an engine that names no renderer is refused as 'none', by its first run that was up (FIX348): never tried again
 rm -f "${T:?}/standin.ready.all"
 run_fake "${T:?}/run.case" FAKE_NOLIB=1 && bad "a run whose engine names no renderer was accepted"
@@ -856,7 +852,7 @@ lib_twice() { # a run whose preflight file holds a line of an earlier run
 lib_test() { # says the first fault; 1 when there is one
 	lib_file "$BA/ref_metal.metallib" 016 000
 	lib_file "$B/release/ref_metal.metallib" 033 002
-	lib_file "$B/release/ref_gl1.metallib" 032 001
+	lib_file "$B/release/ref_other.metallib" 032 001
 	bundle_run "${T:?}/gp-on" || { echo "a bundle run failed: $(cat "${T:?}/run.err")"; return 1; }
 	lib_pre 14.0 || { echo "a bundle run's library is not 14.0: $(cat "${T:?}/run.pre")"; return 1; }
 	gp_run "${T:?}/gp-on" "${T:?}/nbrun.case" || { echo "a run without the bundle failed: $(cat "${T:?}/run.err")"; return 1; }
@@ -865,9 +861,8 @@ lib_test() { # says the first fault; 1 when there is one
 	gp_run "${T:?}/gp-on" "${T:?}/nbrun.case" lib_twice || { echo "a second run failed after $_bk tries: $(cat "${T:?}/run.err")"; return 1; }
 	lib_pre 27.2 || { echo "a second run's line did not replace the first's: $(tr '\n' ' ' < "${T:?}/run.pre")"; return 1; }
 	# the renderer's own library
-	mkcase glib 'renderer=gl1-metal size=640x480 vsync=0 seconds=1'
-	_lt=$(q2h "${T:?}/glib.case" q2_metallib_target "$B/release") || true
-	[ "$_lt" = 26.1 ] || { echo "the target of ref_gl1's library is not 26.1: $_lt"; return 1; }
+	_lt=$(q2h "${T:?}/nbrun.case" q2_metallib_target "$B/release") || true
+	[ "$_lt" = 27.2 ] || { echo "the target of ref_metal's library is not 27.2: $_lt"; return 1; }
 	# what is no library, cut short or missing is unknown
 	mkdir -p "${T:?}/lib"
 	lib_file "${T:?}/lib/ref_metal.metallib" 016 000 130
@@ -956,8 +951,8 @@ late_test() {
 	grep -q 'metal_stats: 10 frames' "$_ll" || { echo "the stand-in did not tear down"; return 1; }
 	[ "$1" = run ] || return 0
 	# the card's own case: the wrong renderer is named
-	! run_fake "${T:?}/run.case" FAKE_LATE=1 FAKE_LIB=ref_gl1.dylib || { echo "a run on another renderer was accepted"; return 1; }
-	grep -q "ran the renderer 'ref_gl1', not metal" "${T:?}/run.err" || { echo "a wrong renderer is not named: $(cat "${T:?}/run.err")"; return 1; }
+	! run_fake "${T:?}/run.case" FAKE_LATE=1 FAKE_LIB=ref_soft.dylib || { echo "a run on another renderer was accepted"; return 1; }
+	grep -q "ran the renderer 'ref_soft', not metal" "${T:?}/run.err" || { echo "a wrong renderer is not named: $(cat "${T:?}/run.err")"; return 1; }
 }
 for lp in run bundle prewarm; do
 	late_test "$lp" > "${T:?}/late.why" || bad "a TERM before the stand-in's lines ($lp): $(cat "${T:?}/late.why")"
@@ -1114,17 +1109,17 @@ q2h "${T:?}/m3.case" adapter_metrics "${T:?}/m3.case" "$L" > "${T:?}/m3.out" 2> 
 for l in metric.rts_ms=1.75 metric.rts_ms_n=4 metric.rts_traced_ms_n=4 metric.rtao_ms=3.75 metric.rtao_ms_n=2 metric.scaler_ms=0.95 metric.scaler_ms_n=4; do
 	grep -qx "$l" "${T:?}/m3.out" || bad "after_frame=3: no $l in $(tr '\n' ' ' < "${T:?}/m3.out")"
 done
-L=${T:?}/mgl.log
-printf 'mgl: 500 frames, 20 without a drawable, 0 skipped, 0 draws past the vertex ring\nmgl: 2 command buffers failed\n' > "$L"
+L=${T:?}/totals.log
+printf 'ref_metal: metal_stats: 500 frames, 20 without a drawable, 0 skipped, 2 failed command buffers\n' > "$L"
 q2h "${T:?}/m.case" adapter_metrics "${T:?}/m.case" "$L" > "${T:?}/m.out" 2> /dev/null || true
 printf 'metric.frames=500\nmetric.no_drawable=20\nmetric.presented=480\nmetric.skipped=0\nmetric.failed=2\n' | cmp -s - "${T:?}/m.out" ||
-	bad "the shim's totals: $(tr '\n' ' ' < "${T:?}/m.out")"
-# the shim's rate line (TASK161); a window of 0 s has no rate
-printf 'mgl: 500 frames, 20 without a drawable, 0 skipped, 0 draws past the vertex ring\nmgl: rate: 3967.0 presented a second over 7.00 s from 1.00 s, 27769 presented, 4 with every present slot held, 20 without a drawable\n' > "$L"
+	bad "the totals on their own: $(tr '\n' ' ' < "${T:?}/m.out")"
+# the rate line (TASK161); a window of 0 s has no rate
+printf 'ref_metal: metal_stats: 500 frames, 20 without a drawable, 0 skipped, 0 failed command buffers\nref_metal: metal_rate: 3967.0 presented a second over 7.00 s from 1.00 s, 27769 presented, 4 with every present slot held, 20 without a drawable\n' > "$L"
 q2h "${T:?}/m.case" adapter_metrics "${T:?}/m.case" "$L" > "${T:?}/m.out" 2> /dev/null || true
 printf 'metric.frames=500\nmetric.no_drawable=20\nmetric.presented=480\nmetric.skipped=0\nmetric.failed=0\nmetric.presented_rate=3967.0\nmetric.rate_window_s=7.00\nmetric.rate_presented=27769\nmetric.held=4\n' | cmp -s - "${T:?}/m.out" ||
-	bad "the shim's rate line: $(tr '\n' ' ' < "${T:?}/m.out")"
-printf 'mgl: rate: 0.0 presented a second over 0.00 s from 1.00 s, 0 presented, 0 with every present slot held, 3 without a drawable\n' > "$L"
+	bad "the rate line: $(tr '\n' ' ' < "${T:?}/m.out")"
+printf 'ref_metal: metal_rate: 0.0 presented a second over 0.00 s from 1.00 s, 0 presented, 0 with every present slot held, 3 without a drawable\n' > "$L"
 q2h "${T:?}/m.case" adapter_metrics "${T:?}/m.case" "$L" > "${T:?}/m.out" 2> /dev/null || true
 ! grep -q 'presented_rate\|rate_window_s\|held' "${T:?}/m.out" || bad "a rate line with no window gave a rate: $(tr '\n' ' ' < "${T:?}/m.out")"
 
@@ -1397,12 +1392,9 @@ fmt src/client/vid/vid.c 'Com_Printf("Loading library: %s\n", reflib_name);'
 fmt src/client/refresh/metal/rm_main.c '"Metal supportsRaytracing: %s, supportsRaytracingFromRender: %s\n"'
 fmt src/client/refresh/metal/rm_pure.c '"ref_metal: metal_stats: %lu frames, %lu without a drawable, "'
 fmt src/client/refresh/metal/rm_pure.c '"%lu skipped, %lu failed command buffers, "'
-fmt src/client/refresh/gl1/metal/mgl_layer.m '"mgl: %lu frames, %lu without a drawable, %lu skipped, '
-fmt src/client/refresh/gl1/metal/mgl_layer.m '"mgl: %lu command buffers failed\n"'
 fmt src/client/refresh/metal/common/mtl_rate.h '%s %.1f presented a second over %.2f s from %.2f s, %lu presented, '
 fmt src/client/refresh/metal/common/mtl_rate.h '%lu with every present slot held, %lu without a drawable'
 fmt src/client/refresh/metal/rm_main.c '"ref_metal: metal_rate:"'
-fmt src/client/refresh/gl1/metal/mgl_layer.m '"mgl: rate:"'
 fmt src/client/refresh/metal/rm_metalfx.c '"ref_metal: metal_stats: metalfx %s: input %dx%d, output %dx%d at %d,%d, reset"'
 fmt src/client/refresh/metal/rm_metalfx.c '", scaler %.3f ms"'
 fmt src/client/refresh/metal/rm_metalfx.c '"ref_metal: MetalFX supportsDevice: spatial %s, temporal %s, "'
@@ -1464,7 +1456,7 @@ git -C "$G" -c core.hooksPath=/dev/null -c commit.gpgsign=false -c user.name=ben
 GC=$(git -C "$G" rev-parse HEAD)
 printf 'set cl_lights 0\n' > "$G/scripts/pins/scenarios/world.cfg"
 {
-	printf 'adapter=quake2\ntargets=client game ref_gl1\nbuild_flags=WITH_METAL_SHIM=yes\nruns=1\nmetric=fps\nabs_tol=1\nrel_tol=0\n'
+	printf 'adapter=quake2\ntargets=client game ref_metal\nbuild_flags=METAL_FAST_MATH=no\nruns=1\nmetric=fps\nabs_tol=1\nrel_tol=0\n'
 	printf 'settings=%s scenario=world\n' "$ok_set"
 } > "${T:?}/bld.case"
 # qb <inputs id> <build dir> <targets...>: adapter_build of GC from the
@@ -1494,17 +1486,17 @@ build_test() {
 	mkdir -p "${T:?}/bd1" "${T:?}/bd2/release"
 	echo old > "${T:?}/bd2/release/stale"
 	# a caller whose environment would change the build
-	BLD_ENV="CFLAGS=-DPOLLUTED CPPFLAGS=-DPOLLUTED LDFLAGS=-lpolluted CC=polluted-cc DEBUG=1 ASAN=1 UBSAN=1 WITH_XDG=no WITH_METAL_SHIM=no MAKEFLAGS=DEBUG=1 MACOS_BUNDLE_ID=polluted.id MACOS_MIN=1.0 BENCH_Q2_JOBS=3"
-	qb i-0123456789ab "${T:?}/bd1" client game ref_gl1 2> "${T:?}/bld.err" || { echo "the build failed: $(cat "${T:?}/bld.err")"; return 1; }
+	BLD_ENV="CFLAGS=-DPOLLUTED CPPFLAGS=-DPOLLUTED LDFLAGS=-lpolluted CC=polluted-cc DEBUG=1 ASAN=1 UBSAN=1 WITH_XDG=no METAL_FAST_MATH=yes MAKEFLAGS=DEBUG=1 MACOS_BUNDLE_ID=polluted.id MACOS_MIN=1.0 BENCH_Q2_JOBS=3"
+	qb i-0123456789ab "${T:?}/bd1" client game ref_metal 2> "${T:?}/bld.err" || { echo "the build failed: $(cat "${T:?}/bld.err")"; return 1; }
 	[ -f "$E/exported" ] && [ -f "$E/tree/Makefile" ] || { echo "no export with its exported marker in the build cache"; return 1; }
 	[ ! -e "$E/tree.tar" ] || { echo "the export's tree.tar was left behind"; return 1; }
 	grep -qx "commit=$GC" "$E/exported" || { echo "the exported marker does not name the commit"; return 1; }
 	[ "$(cat "${T:?}/bd1/release/quake2" 2> /dev/null)" = built ] || { echo "release/ was not copied into the build directory"; return 1; }
 	[ "$(cat "${T:?}/bd1/scenario.cfg" 2> /dev/null)" = 'set cl_lights 1' ] || { echo "the scenario is not the commit's own"; return 1; }
 	tr '\n' ' ' < "${T:?}/make.log" > "${T:?}/make.args"
-	[ "$(cat "${T:?}/make.args")" = "-C $E/tree -j3 WITH_METAL_SHIM=yes client game ref_gl1 " ] ||
+	[ "$(cat "${T:?}/make.args")" = "-C $E/tree -j3 METAL_FAST_MATH=no client game ref_metal " ] ||
 		{ echo "make's arguments: $(cat "${T:?}/make.args")"; return 1; }
-	for _bv in CFLAGS CPPFLAGS LDFLAGS CC DEBUG ASAN UBSAN WITH_XDG WITH_METAL_SHIM MAKEFLAGS MACOS_BUNDLE_ID MACOS_MIN; do
+	for _bv in CFLAGS CPPFLAGS LDFLAGS CC DEBUG ASAN UBSAN WITH_XDG METAL_FAST_MATH MAKEFLAGS MACOS_BUNDLE_ID MACOS_MIN; do
 		! grep -q "^$_bv=" "${T:?}/make.log.env" || { echo "make saw the caller's $_bv"; return 1; }
 	done
 	# a second build of the same inputs reuses the export, replaces release/
@@ -1976,13 +1968,13 @@ for mu in 's/_qr_bin=\$_qr_home\/quake2/_qr_bin=$_qr_d\/release\/quake2/@the bun
 done
 # the library mutants (FIX363), <file under scripts/bench>@<sed>@<what>@<the
 # fault the tests must say>: release/'s library read for a bundle run,
-# ref_metal's read for ref_gl1, the magic not asked, a short file read, the
+# another library than the renderer's, the magic not asked, a short file read, the
 # words read as bytes 8 and 10, the line appended to an earlier one; and in
 # compare: the notes not printed, printed on the standard error, a note for
 # equal sides, a run without the line passed over, the before side's names not
 # read, only a set's first run read
 for mu in 'adapters/quake2.sh@s/q2_metallib_target "\$_qr_home"/q2_metallib_target "$_qr_d\/release"/@the library of release read for the bundle@library is not 14.0' \
-	'adapters/quake2.sh@s/ref_gl1\.metallib/ref_metal.metallib/@the library of ref_metal read for ref_gl1@library is not 26.1' \
+	'adapters/quake2.sh@s/ref_\$(q2_word renderer)\.metallib/ref_other.metallib/@another library than the renderer has@library is not 14.0' \
 	'adapters/quake2.sh@s/ \&\& b\[1\] == 77//@the magic not asked@no Metal library is not unknown' \
 	'adapters/quake2.sh@s/n == 16 \&\& //@a short library read@cut short is not unknown' \
 	'adapters/quake2.sh@s/b\[13\] + 256 \* b\[14\]/b[9] + 256 * b[10]/@another word read@library is not 14.0' \

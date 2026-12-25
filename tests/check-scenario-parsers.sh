@@ -119,7 +119,7 @@ readers() {
 		_s=$_t/scripts/pins/scenarios/zzqcase.cfg
 		rm -f "$_s"
 		[ ! -f "$_f" ] || cp "$_f" "$_s"
-		if PINS_BIN="$_o/eng" PINS_STORE="$_o/store" PINS_DRYRUN=1 /bin/bash "$_t/scripts/pins.sh" record gl1 zzqcase > "$_o/p" 2> "$_o/e"; then
+		if PINS_BIN="$_o/eng" PINS_STORE="$_o/store" PINS_DRYRUN=1 /bin/bash "$_t/scripts/pins.sh" record soft zzqcase > "$_o/p" 2> "$_o/e"; then
 			{
 				echo ok
 				awk '{ for (i = 1; i <= NF && $i != "-portable"; i++) ;
@@ -340,7 +340,7 @@ t_argcount() {
 		_d=demo1.dm2
 		[ "$_s" != cinematic ] || _d=idlog.cin
 		if ! PINS_BIN="$_a/eng" PINS_STORE="$_a/store" PINS_BASEDIR="$_a/gd" PINS_DEMO=$_d PINS_SEED=1 PINS_DRYRUN=1 \
-			/bin/bash "$1/scripts/pins.sh" record gl1 "$_s" > "$_a/line" 2> "$_a/err"; then
+			/bin/bash "$1/scripts/pins.sh" record soft "$_s" > "$_a/line" 2> "$_a/err"; then
 			fail "the dry run of $_s failed: $(head -n 1 "$_a/err")"
 			continue
 		fi
