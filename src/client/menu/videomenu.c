@@ -2928,9 +2928,10 @@ GfxNote(int p)
 	{
 		looks[i] = GfxLookFor(i);
 	}
-	if (GfxChosen() < 0 && p == s_gfx_opened)
+	if (s_gfx_opened < VIDGFX_COUNT && GfxChosen() != s_gfx_opened)
 	{
-		looks[p] = s_gfx_look;	/* in force: the look it was picked with, which need not be the one for the size now */
+		/* in force: the look it was picked with, which need not be the one for the size now, on every line */
+		looks[s_gfx_opened] = s_gfx_look;
 	}
 	twin = VidRules_GfxTwin(p, looks);
 	if (GfxChosen() >= 0)
