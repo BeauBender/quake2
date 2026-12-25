@@ -1518,7 +1518,8 @@ TEST(menu_reset_to_defaults_is_saved)
 		}
 		else
 		{
-			T_CHECK(saved == NULL || Cvar_IsPlayerOnly(tm_cvars[i].name));
+			/* what tm_server left of a player-only one is the player's own value */
+			T_EQ_STR(saved ? saved : "(no line)", Cvar_IsPlayerOnly(tm_cvars[i].name) ? tm_cvars[i].was : "(no line)");
 		}
 	}
 

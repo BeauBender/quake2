@@ -1601,8 +1601,7 @@ f531_line(qboolean server, const char *line)
 	Cbuf_Execute();
 }
 
-/* Every setting, off alone and with the four others off, against every kind
-   of name. The server sends the file whatever was asked for. */
+/* No setting off, then each one alone, against every kind of name. The server sends the file whatever was asked for. */
 TEST(download_off_server_line)
 {
 	int off, n, server;
@@ -1677,6 +1676,37 @@ TEST(download_off_server_flood)
 	f531_end();
 }
 
+/* The precache of the level asks for these and is over, when the server has
+   none of them. */
+static void
+f531_asks(const char *want)
+{
+	char got[512] = "";
+	int j;
+
+	f267_precache();
+
+	for (j = 0; j < 40 && !strstr(got, "begin"); j++)
+	{
+		const char *req = f267_requests();
+
+		/* the sky, and what a map of another test left, come
+		   behind the lists */
+		if (strncmp(req, "download env/", 13) &&
+			strncmp(req, "download textures/", 18))
+		{
+			Q_strlcat(got, req, sizeof(got));
+		}
+
+		if (cls.downloadout)
+		{
+			f267_answer(-1, "");
+		}
+	}
+
+	T_EQ_STR(got, want);
+}
+
 /* The lists of a level: a name of another kind in the list of the models goes
    by its own setting too. A players/ name there goes by the one for models, as
    it did: with the settings as they come it would be missing. */
@@ -1694,14 +1724,12 @@ TEST(download_off_level_lists)
 		{ 3, "download sound/f531/m.wav|download maps/f531.bsp|download players/f531/flag.md2|download models/f531/m.md2|begin 7|" },
 		{ 4, "download maps/f531.bsp|download players/f531/flag.md2|download models/f531/m.md2|begin 7|" },
 	};
-	int i, j;
+	int i;
 
 	f531_start();
 
 	for (i = 0; i < (int)(sizeof(rows) / sizeof(rows[0])); i++)
 	{
-		char got[512] = "";
-
 		f531_connected();
 		cls.state = ca_connected;
 		f267_level("", "");
@@ -1710,29 +1738,48 @@ TEST(download_off_level_lists)
 		strcpy(cl.configstrings[CS_MODELS + 4], "players/f531/flag.md2");
 		strcpy(cl.configstrings[CS_MODELS + 5], "models/f531/m.md2");
 		f531_off(rows[i].off);
-		f267_precache();
-
-		for (j = 0; j < 40 && !strstr(got, "begin"); j++)
-		{
-			const char *req = f267_requests();
-
-			/* the sky, and what a map of another test left, come
-			   behind the lists */
-			if (strncmp(req, "download env/", 13) &&
-				strncmp(req, "download textures/", 18))
-			{
-				Q_strlcat(got, req, sizeof(got));
-			}
-
-			if (cls.downloadout)
-			{
-				f267_answer(-1, "");
-			}
-		}
-
-		T_EQ_STR(got, rows[i].want);
+		f531_asks(rows[i].want);
 	}
 
+	f531_end();
+}
+
+/* The players/ skins of the models in the list, which are on the disk: they go
+   by the setting for models as the models do, whichever directory the model is
+   of. */
+TEST(download_off_model_skins)
+{
+#define F531_SKINS "download players/f531/a.pcx|download players/f531/b.pcx|begin 7|"
+	static const char *const want[F531_CVARS + 1] = {
+		F531_SKINS, "begin 7|", F531_SKINS, "begin 7|", F531_SKINS, F531_SKINS };
+	static const char *const models[] = { "models/f531/m.md2", "players/f531/flag.md2" };
+	struct { dmdl_t header; char skin[MAX_SKINNAME]; } model = {
+		{IDALIASHEADER, ALIAS_VERSION}, "players/f531/a.pcx"};
+	int i, off;
+
+	f531_start();
+	model.header.num_skins = 1;
+	model.header.ofs_skins = sizeof(dmdl_t);
+
+	for (i = 0; i < 2; i++)
+	{
+		model.skin[13] = 'a' + i;
+		t_write_file(va("data/baseq2/%s", models[i]), &model, sizeof(model));
+	}
+
+	for (off = -1; off < F531_CVARS; off++)
+	{
+		f531_connected();
+		cls.state = ca_connected;
+		f267_level("", "");
+		strcpy(cl.configstrings[CS_MODELS + 2], models[0]);
+		strcpy(cl.configstrings[CS_MODELS + 3], models[1]);
+		f531_off(off);
+		f531_asks(want[off + 1]);
+	}
+
+	remove(f262_path(models[0]));
+	remove(f262_path(models[1]));
 	f531_end();
 }
 
