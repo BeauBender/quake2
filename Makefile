@@ -5,7 +5,7 @@
 #  - Client (quake2)                                     #
 #  - Server (q2ded)                                      #
 #  - Quake II Game (baseq2)                              #
-#  - Renderer libraries (gl1, gl3, soft)                 #
+#  - Renderer libraries (gl3, soft)                      #
 #                                                        #
 # Base dependencies:                                     #
 #  - SDL 3 (vendored in third_party/SDL3 and built      #
@@ -68,7 +68,7 @@
 #   ref_*.dylib, GetGameAPI and GetRefAPI are resolved at link time.
 #   Builds only the client (make STATIC_MODULES=1 client).
 # STATIC_RENDERER
-#   The renderer linked in by STATIC_MODULES=1: soft (default), gl1
+#   The renderer linked in by STATIC_MODULES=1: soft (default)
 #   or metal.
 # STATIC_ROOT
 #   Where a STATIC_MODULES=1 build writes its objects (STATIC_ROOT/obj-<renderer>)
@@ -677,10 +677,10 @@ ifneq ($(YQ2_OSTYPE), Darwin)
 $(error STATIC_MODULES=1 is for macOS only)
 endif
 ifneq ($(words $(STATIC_RENDERER)),1)
-$(error STATIC_RENDERER must be exactly one of soft, gl1 or metal, not "$(STATIC_RENDERER)")
+$(error STATIC_RENDERER must be soft or metal, not "$(STATIC_RENDERER)")
 endif
-ifeq ($(filter $(STATIC_RENDERER),soft gl1 metal),)
-$(error STATIC_RENDERER must be exactly one of soft, gl1 or metal, not "$(STATIC_RENDERER)")
+ifeq ($(filter $(STATIC_RENDERER),soft metal),)
+$(error STATIC_RENDERER must be soft or metal, not "$(STATIC_RENDERER)")
 endif
 # Only the client is built. The recursive "make <bindir>/quake2" of the
 # client target passes the executable as its goal.
@@ -708,7 +708,7 @@ endif
 # ----------
 
 # Phony targets
-.PHONY : all client game icon server ref_gl1 ref_gl3 ref_soft ref_metal static_modules ios ios_objects macos-app
+.PHONY : all client game icon server ref_gl3 ref_soft ref_metal static_modules ios ios_objects macos-app
 
 # ----------
 
@@ -717,7 +717,7 @@ endif
 # targets of its own.
 .DEFAULT_GOAL := all
 
-all: config client server game ref_gl1 ref_gl3 ref_soft
+all: config client server game ref_gl3 ref_soft
 
 # ----------
 
@@ -884,48 +884,6 @@ endif
 
 # ----------
 
-
-# The OpenGL 1.x renderer lib
-
-ifeq ($(YQ2_OSTYPE), Windows)
-
-ref_gl1:
-	@echo "===> Building ref_gl1.dll"
-	$(MAKE) $(BINDIR)/ref_gl1.dll
-
-$(BINDIR)/ref_gl1.dll : LDFLAGS += -shared
-$(BINDIR)/ref_gl1.dll : LDLIBS += -lopengl32
-
-else ifeq ($(YQ2_OSTYPE), Darwin)
-
-ref_gl1:
-	@echo "===> Building ref_gl1.dylib"
-	${Q}mkdir -p $(BINDIR)
-	$(MAKE) $(BINDIR)/ref_gl1.dylib
-
-$(BINDIR)/ref_gl1.dylib : LDFLAGS += -shared -framework OpenGL
-
-else # not Windows or Darwin
-
-ref_gl1:
-	@echo "===> Building ref_gl1.so"
-	$(MAKE) $(BINDIR)/ref_gl1.so
-
-
-$(BINDIR)/ref_gl1.so : CFLAGS += -fPIC
-$(BINDIR)/ref_gl1.so : LDFLAGS += -shared
-$(BINDIR)/ref_gl1.so : LDLIBS += -lGL
-
-endif # OS specific ref_gl1 stuff
-
-$(BUILDDIR)/ref_gl1/%.o: %.c
-	@if [ -z $(QUIET) ]; then\
-		echo "===> CC $<";\
-	fi
-	${Q}mkdir -p $(@D)
-	${Q}$(CC) -c $(CFLAGS) $(SDLCFLAGS) $(INCLUDE) -o $@ $<
-
-# ----------
 
 # The OpenGL 3.x renderer lib
 
@@ -1359,44 +1317,6 @@ endif
 
 # ----------
 
-REFGL1_OBJS_ := \
-	src/client/refresh/gl1/qgl.o \
-	src/client/refresh/gl1/gl1_draw.o \
-	src/client/refresh/gl1/gl1_image.o \
-	src/client/refresh/gl1/gl1_light.o \
-	src/client/refresh/gl1/gl1_lightmap.o \
-	src/client/refresh/gl1/gl1_main.o \
-	src/client/refresh/gl1/gl1_mesh.o \
-	src/client/refresh/gl1/gl1_misc.o \
-	src/client/refresh/gl1/gl1_model.o \
-	src/client/refresh/gl1/gl1_scrap.o \
-	src/client/refresh/gl1/gl1_surf.o \
-	src/client/refresh/gl1/gl1_warp.o \
-	src/client/refresh/gl1/gl1_sdl.o \
-	src/client/refresh/gl1/gl1_buffer.o \
-	src/client/refresh/files/common.o \
-	src/client/refresh/files/surf.o \
-	src/client/refresh/files/models.o \
-	src/client/refresh/files/pcx.o \
-	src/client/refresh/files/image.o \
-	src/client/refresh/files/imgdecode.o \
-	src/client/refresh/files/imgscale.o \
-	src/client/refresh/files/wal.o \
-	src/client/refresh/files/pvs.o \
-	src/client/vid/glimp_hidpi.o \
-	src/common/shared/shared.o \
-	src/common/md4.o
-
-ifeq ($(YQ2_OSTYPE), Windows)
-REFGL1_OBJS_ += \
-	src/backends/windows/shared/hunk.o
-else # not Windows
-REFGL1_OBJS_ += \
-	src/backends/unix/shared/hunk.o
-endif
-
-# ----------
-
 REFGL3_OBJS_ := \
 	src/client/refresh/gl3/gl3_draw.o \
 	src/client/refresh/gl3/gl3_image.o \
@@ -1599,7 +1519,6 @@ endif
 
 # Rewrite paths to our object directory.
 CLIENT_OBJS = $(patsubst %,$(BUILDDIR)/client/%,$(CLIENT_OBJS_))
-REFGL1_OBJS = $(patsubst %,$(BUILDDIR)/ref_gl1/%,$(REFGL1_OBJS_))
 REFGL3_OBJS = $(patsubst %,$(BUILDDIR)/ref_gl3/%,$(REFGL3_OBJS_))
 REFGL3_OBJS += $(patsubst %,$(BUILDDIR)/ref_gl3/%,$(REFGL3_OBJS_GLADE_))
 REFSOFT_OBJS = $(patsubst %,$(BUILDDIR)/ref_soft/%,$(REFSOFT_OBJS_))
@@ -1617,7 +1536,6 @@ GAME_OBJS = $(patsubst %,$(BUILDDIR)/baseq2/%,$(GAME_OBJS_))
 # Generate header dependencies.
 CLIENT_DEPS= $(CLIENT_OBJS:.o=.d)
 GAME_DEPS= $(GAME_OBJS:.o=.d)
-REFGL1_DEPS= $(REFGL1_OBJS:.o=.d)
 REFGL3_DEPS= $(REFGL3_OBJS:.o=.d)
 REFSOFT_DEPS= $(REFSOFT_OBJS:.o=.d)
 REFMETAL_DEPS= $(REFMETAL_OBJS:.o=.d) $(REFMETAL_AIRS:=.d)
@@ -1626,7 +1544,6 @@ SERVER_DEPS= $(SERVER_OBJS:.o=.d)
 # Suck header dependencies in.
 -include $(CLIENT_DEPS)
 -include $(GAME_DEPS)
--include $(REFGL1_DEPS)
 -include $(REFGL3_DEPS)
 -include $(REFMETAL_DEPS)
 -include $(REFSOFT_DEPS)
@@ -1652,9 +1569,6 @@ ifeq ($(STATIC_MODULES),1)
 STATIC_GAME_OBJ := $(BUILDDIR)/static/game.o
 ifeq ($(STATIC_RENDERER),soft)
 STATIC_REF_OBJS := $(REFSOFT_OBJS)
-else ifeq ($(STATIC_RENDERER),gl1)
-STATIC_REF_OBJS := $(REFGL1_OBJS)
-STATIC_LDLIBS += -framework OpenGL
 else
 STATIC_REF_OBJS := $(REFMETAL_OBJS)
 STATIC_LDLIBS += -framework Metal -framework QuartzCore -framework Foundation $(METALFX_LDLIBS)
@@ -1833,24 +1747,6 @@ $(BINDIR)/q2ded : $(SERVER_OBJS)
 	${Q}$(CC) $(LDFLAGS) $(SERVER_OBJS) $(LDLIBS) -o $@
 endif
 
-# ref_gl1.so
-ifeq ($(YQ2_OSTYPE), Windows)
-$(BINDIR)/ref_gl1.dll : $(REFGL1_OBJS)
-	@echo "===> LD $@"
-	${Q}mkdir -p $(@D)
-	${Q}$(CC) $(LDFLAGS) $(REFGL1_OBJS) $(LDLIBS) $(DLL_SDLLDFLAGS) -o $@
-else ifeq ($(YQ2_OSTYPE), Darwin)
-$(BINDIR)/ref_gl1.dylib : $(REFGL1_OBJS)
-	@echo "===> LD $@"
-	${Q}mkdir -p $(@D)
-	${Q}$(CC) $(LDFLAGS) $(REFGL1_OBJS) $(LDLIBS) $(IMGDECODE_LDLIBS) $(SDL_DYNAMIC_LOOKUP) -o $@
-else
-$(BINDIR)/ref_gl1.so : $(REFGL1_OBJS)
-	@echo "===> LD $@"
-	${Q}mkdir -p $(@D)
-	${Q}$(CC) $(LDFLAGS) $(REFGL1_OBJS) $(LDLIBS) $(SDLLDFLAGS) -o $@
-endif
-
 # ref_gl3.so
 ifeq ($(YQ2_OSTYPE), Windows)
 $(BINDIR)/ref_gl3.dll : $(REFGL3_OBJS)
@@ -2022,8 +1918,10 @@ TEST_OBJS = $(patsubst %,$(TESTDIR)/%,$(filter-out src/backends/unix/main.o,$(SE
 	$(TESTDIR)/src/client/vid/glimp_hidpi.o \
 	$(TESTDIR)/src/client/refresh/files/imgscale.o \
 	$(TESTDIR)/src/client/refresh/files/md5.o \
+	$(TESTDIR)/src/client/refresh/metal/common/mtl_matrix.o \
 	$(TESTDIR)/src/client/refresh/metal/rm_md5cache.o \
 	$(TESTDIR)/src/client/refresh/metal/rm_md5pure.o \
+	$(TESTDIR)/src/client/refresh/metal/rm_pure.o \
 	$(TESTDIR)/src/client/refresh/files/surf.o \
 	$(TESTDIR)/src/client/refresh/soft/sw_view.o \
 	$(patsubst %.c,$(TESTDIR)/%.o,$(TEST_SRCS))
@@ -2052,12 +1950,8 @@ $(TESTDIR)/tests/unit/test_bspgraph.o : src/client/refresh/files/models.c
 $(TESTDIR)/tests/unit/test_pvs.o : src/client/refresh/files/pvs.c
 $(TESTDIR)/tests/unit/test_sw_draw.o : src/client/refresh/soft/sw_draw.c
 $(TESTDIR)/tests/unit/test_sw_model.o : src/client/refresh/soft/sw_model.c
-$(TESTDIR)/tests/unit/test_gl1_model.o : src/client/refresh/gl1/gl1_model.c
-$(TESTDIR)/tests/unit/test_gl3_model.o : src/client/refresh/gl3/gl3_model.c
-$(TESTDIR)/tests/unit/test_gl1_image.o : src/client/refresh/gl1/gl1_image.c
-$(TESTDIR)/tests/unit/test_gl3_image.o : src/client/refresh/gl3/gl3_image.c
-# glad.h, which gl3's local.h includes, wants KHR/khrplatform.h from glad's own include directory
-$(TESTDIR)/tests/unit/test_gl3_model.o $(TESTDIR)/tests/unit/test_gl3_image.o : TEST_CFLAGS += -Isrc/client/refresh/gl3/glad/include
+$(TESTDIR)/tests/unit/test_rm_model.o : src/client/refresh/metal/rm_model.c src/client/refresh/metal/rm_warp.c src/client/refresh/metal/rm_light.c
+$(TESTDIR)/tests/unit/test_rm_image.o : src/client/refresh/metal/rm_image.c
 
 # test_imgsize.c includes these whole, and the .d files of these objects do not list them (-MMD tracks the
 # included headers, not the .c files that are included whole)
