@@ -41,7 +41,8 @@ screen, Game Mode on, quiet, without `MTL_GPU_TIME`, `demo1.dm2`, the median
 of three runs, commit eb4b281e5, which is 1d13097ba in this history (the same
 change). The Enhanced runs had no committed case, so those rates cannot be
 repeated from that commit; `balanced`, `quality` and `enhanced-1` below are the
-first cases of that presentation. The rates are averages over the demo: a heavy scene is slower.
+first cases of that presentation. The rates are averages over the demo: a
+heavy scene is slower.
 
 The two times that are not measured are on the line through the two rates
 beside them (1/2 and 0.67), by the pixels drawn. That is the cautious side:
@@ -59,7 +60,8 @@ probably faster than expected here.
 meant to be cautious and marked so in the table: a third of the M6's speed
 from Apple family 9 on, and 4/27 of it below. The third has no better reason
 than caution: too low a guess costs looks, too high a one costs the rate that
-the preset names, and nothing measured shows that a third is low enough. The step between the two is the one that the renderer's own
+the preset names, and nothing measured shows that a third is low enough. The
+step between the two is the one that the renderer's own
 default size already makes (`rm_fx_default_rows`: 1080 lines from family 9 on,
 720 below, so 2.25 times the pixels). The M6 is known by its whole name:
 a family is the features a GPU has (`supportsFamily:`), not how fast it is.
@@ -164,8 +166,8 @@ No rate was taken for this change. `scripts/bench/presets.sh --take-screen
 HEAD` times the four looks that matter on the M6 at 5120x2880 and the stock
 look with nothing on (`performance`, `balanced`, `quality`, `enhanced-1` and
 `stock`), and Ray traced at 2/3, 3/4 and full size (`raytraced-0.67`,
-`raytraced-0.75` and `raytraced-1`). Its first run confirms or corrects the two times that are not
-measured. Nothing times 2560x1440 or another GPU yet, and nobody has looked at
+`raytraced-0.75` and `raytraced-1`). Its first run confirms or corrects the two
+times that are not measured. Nothing times 2560x1440 or another GPU yet, and nobody has looked at
 the frames.
 
 Six of TASK354's nine cases are gone by name, because each timed a value that
