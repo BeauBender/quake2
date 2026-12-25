@@ -348,8 +348,8 @@ SCR_CalcVrect(void)
 {
 	int size;
 
-	/* bound viewsize */
-	if (scr_viewsize->value < 40)
+	/* bound viewsize; one that is no number fails this comparison */
+	if (!(scr_viewsize->value >= 40))
 	{
 		Cvar_Set("viewsize", "40");
 	}
@@ -1144,6 +1144,19 @@ SCR_TouchPics(void)
 	}
 }
 
+/*
+ * The next word of a layout as a place. A layout comes from the server, so
+ * the number can be any: one far outside every screen stays there, near
+ * enough that scaling it and adding a size to it always fits an int.
+ */
+static int
+SCR_LayoutPlace(char **s)
+{
+	const long place = strtol(COM_Parse(s), (char **)NULL, 10);
+
+	return (place < -65536) ? -65536 : (place > 65536) ? 65536 : (int)place;
+}
+
 static void
 SCR_ExecuteLayoutString(char *s)
 {
@@ -1173,43 +1186,37 @@ SCR_ExecuteLayoutString(char *s)
 
 		if (!strcmp(token, "xl"))
 		{
-			token = COM_Parse(&s);
-			x = scale * (int)strtol(token, (char **)NULL, 10);
+			x = scale * SCR_LayoutPlace(&s);
 			continue;
 		}
 
 		if (!strcmp(token, "xr"))
 		{
-			token = COM_Parse(&s);
-			x = viddef.width + scale * (int)strtol(token, (char **)NULL, 10);
+			x = viddef.width + scale * SCR_LayoutPlace(&s);
 			continue;
 		}
 
 		if (!strcmp(token, "xv"))
 		{
-			token = COM_Parse(&s);
-			x = viddef.width / 2 - scale * 160 + scale * (int)strtol(token, (char **)NULL, 10);
+			x = viddef.width / 2 - scale * 160 + scale * SCR_LayoutPlace(&s);
 			continue;
 		}
 
 		if (!strcmp(token, "yt"))
 		{
-			token = COM_Parse(&s);
-			y = scale * (int)strtol(token, (char **)NULL, 10);
+			y = scale * SCR_LayoutPlace(&s);
 			continue;
 		}
 
 		if (!strcmp(token, "yb"))
 		{
-			token = COM_Parse(&s);
-			y = viddef.height + scale * (int)strtol(token, (char **)NULL, 10);
+			y = viddef.height + scale * SCR_LayoutPlace(&s);
 			continue;
 		}
 
 		if (!strcmp(token, "yv"))
 		{
-			token = COM_Parse(&s);
-			y = viddef.height / 2 - scale * 120 + scale * (int)strtol(token, (char **)NULL, 10);
+			y = viddef.height / 2 - scale * 120 + scale * SCR_LayoutPlace(&s);
 			continue;
 		}
 
@@ -1258,10 +1265,8 @@ SCR_ExecuteLayoutString(char *s)
 			int score, ping, time, value;
 			clientinfo_t *ci;
 
-			token = COM_Parse(&s);
-			x = viddef.width / 2 - scale * 160 + scale * (int)strtol(token, (char **)NULL, 10);
-			token = COM_Parse(&s);
-			y = viddef.height / 2 - scale * 120 + scale * (int)strtol(token, (char **)NULL, 10);
+			x = viddef.width / 2 - scale * 160 + scale * SCR_LayoutPlace(&s);
+			y = viddef.height / 2 - scale * 120 + scale * SCR_LayoutPlace(&s);
 			SCR_AddDirtyPoint(x, y);
 			SCR_AddDirtyPoint(x + scale * 159, y + scale * 31);
 
@@ -1307,10 +1312,8 @@ SCR_ExecuteLayoutString(char *s)
 			clientinfo_t *ci;
 			char block[80];
 
-			token = COM_Parse(&s);
-			x = viddef.width / 2 - scale * 160 + scale*(int)strtol(token, (char **)NULL, 10);
-			token = COM_Parse(&s);
-			y = viddef.height / 2 - scale * 120 + scale*(int)strtol(token, (char **)NULL, 10);
+			x = viddef.width / 2 - scale * 160 + scale * SCR_LayoutPlace(&s);
+			y = viddef.height / 2 - scale * 120 + scale * SCR_LayoutPlace(&s);
 			SCR_AddDirtyPoint(x, y);
 			SCR_AddDirtyPoint(x + scale * 159, y + scale * 31);
 

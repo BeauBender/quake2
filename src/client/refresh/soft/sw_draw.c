@@ -636,6 +636,49 @@ RE_Draw_PicScaledCol(int x, int y, const char *name, float scale, const float co
 
 /*
 =============
+RE_Draw_ClipRect
+
+Cuts a rectangle to the buffer; false when nothing of it is left. The place
+can come from a server's layout, so x + w and y + h are never taken: they
+wrap near INT_MAX (FIX522). A size above 0 is only added to a place below 0,
+and only a place that is not below 0 is taken from the buffer's size.
+=============
+*/
+static qboolean
+RE_Draw_ClipRect(int *x, int *y, int *w, int *h)
+{
+	if (*w <= 0 || *h <= 0)
+	{
+		return false;
+	}
+
+	if (*x < 0)
+	{
+		*w += *x;
+		*x = 0;
+	}
+
+	if (*y < 0)
+	{
+		*h += *y;
+		*y = 0;
+	}
+
+	if (*w > vid_buffer_width - *x)
+	{
+		*w = vid_buffer_width - *x;
+	}
+
+	if (*h > vid_buffer_height - *y)
+	{
+		*h = vid_buffer_height - *y;
+	}
+
+	return *w > 0 && *h > 0;
+}
+
+/*
+=============
 RE_Draw_TileClear
 
 This repeats a 64*64 tile graphic to fill the screen around a sized down
@@ -651,21 +694,7 @@ RE_Draw_TileClear (int x, int y, int w, int h, const char *name)
 	image_t		*pic;
 	int			x2;
 
-	if (x < 0)
-	{
-		w += x;
-		x = 0;
-	}
-	if (y < 0)
-	{
-		h += y;
-		y = 0;
-	}
-	if (x + w > vid_buffer_width)
-		w = vid_buffer_width - x;
-	if (y + h > vid_buffer_height)
-		h = vid_buffer_height - y;
-	if (w <= 0 || h <= 0)
+	if (!RE_Draw_ClipRect(&x, &y, &w, &h))
 		return;
 
 	VID_DamageBuffer(x, y);
@@ -701,23 +730,7 @@ RE_Draw_Fill (int x, int y, int w, int h, int c)
 	pixel_t	*dest;
 	int	v;
 
-	if (x+w > vid_buffer_width)
-		w = vid_buffer_width - x;
-	if (y+h > vid_buffer_height)
-		h = vid_buffer_height - y;
-
-	if (x < 0)
-	{
-		w += x;
-		x = 0;
-	}
-	if (y < 0)
-	{
-		h += y;
-		y = 0;
-	}
-
-	if (w < 0 || h < 0)
+	if (!RE_Draw_ClipRect(&x, &y, &w, &h))
 		return;
 
 	VID_DamageBuffer(x, y);
