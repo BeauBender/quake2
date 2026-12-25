@@ -903,6 +903,41 @@ TEST(game_typed_for_the_base_game_takes_the_flag_over_a_servers)
 	}
 }
 
+/* The flag comes back once. The player's file takes it behind a `disconnect`, and
+   the end of the next connection does not give it. */
+static void
+ee_once_child(void *arg)
+{
+	const cvar_t *game;
+
+	ee_connect("");
+	Cbuf_AddText("game t_mine\nset game t_mine a\n");
+	ee_frames();
+	game = Cvar_Get("game", "", 0);
+	T_CHECK(Cvar_SetByServer("game", "t_theirs"));
+	ee_put("t_mine", "autoexec.cfg", "set game \"\"\n");
+	T_CHECK(ee_line_ends("disconnect\n"));
+	T_CHECK(game->flags & CVAR_ARCHIVE);
+	ee_frames();
+	T_EQ_STR(game->string, "");
+	T_CHECK(!(game->flags & CVAR_ARCHIVE));
+	ee_put("t_mine", "autoexec.cfg", "");
+	stub_client_connect();
+	Cbuf_NewFrame();
+	T_CHECK(Cvar_SetByServer("game", "t_theirs"));
+	T_CHECK(ee_line_ends("disconnect\n"));
+	ee_frames();
+	T_EQ_STR(game->string, "t_mine");
+	T_CHECK(!(game->flags & CVAR_ARCHIVE));
+}
+
+TEST(end_of_connection_gives_the_flag_of_game_back_once)
+{
+	static char out[1 << 16];
+
+	T_EQ_INT(t_expect_exit(ee_once_child, NULL, out, sizeof(out)), 0);
+}
+
 /* A game runs here as the connection ends: the player's name waits for the next
    one, and is saved from then on. */
 static void
