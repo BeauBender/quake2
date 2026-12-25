@@ -863,7 +863,7 @@ VID_LoadRenderer(void)
 	ri.Com_VPrintf = Com_VPrintf;
 	ri.Cvar_Get = Cvar_Get;
 	ri.Cvar_Set = Cvar_SetByRenderer;
-	ri.Cvar_SetValue = Cvar_SetValue;
+	ri.Cvar_SetValue = Cvar_SetValueByRenderer;
 	ri.FS_FreeFile = FS_FreeFile;
 	ri.FS_Gamedir = FS_Gamedir;
 	ri.FS_LoadFile = FS_LoadFile;

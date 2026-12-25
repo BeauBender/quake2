@@ -7,12 +7,15 @@
  * and A/B state; the demo name is refused as a download path is.
  */
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <setjmp.h>
 #include <string.h>
 
 #include "test.h"
+#include <glob.h>
+
 #include "../../src/client/header/client.h"
 #include "../../src/client/menu/header/vidrules.h"
 #include "../../src/client/menu/header/optsearch.h"
@@ -2364,4 +2367,603 @@ TEST(optimize_config_lines_in_a_run)
 	char out[65536];
 
 	T_EQ_INT(t_expect_exit(CfgLinesChild, NULL, out, sizeof(out)), 0);
+}
+
+/* TASK374: optimize speed: one short play in a known look, by the renderer's reading of the GPU's time */
+#define SPEED_GPU "9 Apple A19"
+
+static const char *const speed_cvars[] = { "r_presentation", "r_metalfx", "r_metalfx_scale", "r_rt_denoiser", "r_anisotropic",
+	"r_md5", "r_retexturing", "r_hdr", "r_rt_shadows", "r_rt_sun", "r_rt_ao", "r_rt_water", "r_rt_ao_rays", "r_rt_ao_scale",
+	"r_vsync", "viewsize", "timedemo", "nextserver", "nextdemo", "r_rt_ab", "r_gpu", VIDGFX_SPEED_CVAR };
+#define SPEED_NCV ((int)(sizeof(speed_cvars) / sizeof(speed_cvars[0])))
+
+static char speed_before[SPEED_NCV][1024];
+static unsigned long speed_frames;
+static double speed_ms;
+static int speed_restarts, speed_drops, speed_width, speed_height;
+
+static void SpeedRestart(void) { speed_restarts++; }
+static void SpeedDrop(void) { speed_drops++; cls.state = ca_disconnected; }
+/* "precache" draws while a level loads, and the renderer reports in it */
+static void
+SpeedDraws(void)
+{
+	Cvar_SetByRenderer("metal_presented", "1");
+	Cvar_SetByRenderer("metal_gpu_busy", "1 0.5");
+	Cvar_SetValueByRenderer("r_metalfx", 1);
+}
+
+/* a device with settings of the player's own; state and attract: what is behind the page */
+static void
+SpeedFresh(const char *presentation, connstate_t state, qboolean attract)
+{
+	Fresh();
+	Cvar_Get("r_presentation", "0", CVAR_ARCHIVE);
+	Cvar_Set("r_presentation", presentation);
+	Cvar_FindVar("r_presentation")->modified = false;
+	Cvar_Get("r_rt_denoiser", "2", CVAR_ARCHIVE);
+	Cvar_Get("r_anisotropic", "4", CVAR_ARCHIVE);
+	Cvar_Get("r_md5", "0", CVAR_ARCHIVE);
+	Cvar_Get("r_retexturing", "0", CVAR_ARCHIVE);
+	Cvar_Get("r_vsync", "1", CVAR_ARCHIVE);
+	Cvar_Get("viewsize", "70", CVAR_ARCHIVE);
+	Cvar_Get("nextserver", "", 0);
+	Cvar_Get("nextdemo", "", 0);
+	Cvar_Get("metal_gpu_busy", "", 0);
+	Cvar_Get("r_gpu", SPEED_GPU, 0);
+	Cvar_Get(VIDGFX_SPEED_CVAR, "", CVAR_ARCHIVE);
+	Cvar_Set("r_rt_ao_rays", "1");
+	speed_width = viddef.width;
+	speed_height = viddef.height;
+	viddef.width = 2622;
+	viddef.height = 1206;
+	cls.state = state;
+	cl.attractloop = attract;
+	Com_SetServerState(ss_demo);
+	speed_frames = 0;
+	speed_ms = 0;
+	speed_restarts = speed_drops = shows = 0;
+	Cmd_AddCommand("vid_restart", SpeedRestart);
+	Cmd_RemoveCommand("disconnect");   /* the engine's, where a test before this one added it */
+	Cmd_AddCommand("disconnect", SpeedDrop);
+	Optimize_SetSpeedShow(Show);
+	for (int i = 0; i < SPEED_NCV; i++)
+	{
+		snprintf(speed_before[i], sizeof(speed_before[i]), "%s", Cvar_VariableString(speed_cvars[i]));
+	}
+}
+
+static void
+SpeedRestore(void)
+{
+	Cbuf_Execute();
+	Optimize_SetSpeedShow(NULL);
+	Cmd_RemoveCommand("vid_restart");
+	Cmd_RemoveCommand("disconnect");
+	viddef.width = speed_width;
+	viddef.height = speed_height;
+	cls.state = ca_disconnected;
+	Com_SetServerState(ss_dead);
+	cl.attractloop = false;
+	Restore();
+}
+
+/* n client frames of step_us, each one of the GPU's of ms */
+static void
+SpeedFrames(int n, int step_us, double ms)
+{
+	for (int i = 0; i < n && Optimize_Running(); i++)
+	{
+		now_us += step_us;
+		Optimize_TickAt(now_us);
+		if (Optimize_Running())
+		{
+			Cvar_Set("metal_gpu_busy", va("%lu %.3f", speed_frames, speed_ms));
+			Optimize_FrameAt(now_us);
+			speed_frames++;
+			speed_ms += ms;
+		}
+	}
+}
+
+/* every cvar as before, but for the result */
+static void
+SpeedUnchanged(void)
+{
+	for (int i = 0; i < SPEED_NCV - 1; i++)
+	{
+		T_EQ_STR(Cvar_VariableString(speed_cvars[i]), speed_before[i]);
+	}
+	T_EQ_STR(Cvar_VariableString("optimize_state"), "0");
+}
+
+TEST(optimize_speed_measures_the_known_look)
+{
+	const double expected = VidRules_GfxTime(VIDGFX_SPEED_LOOK, 1, 2622, 1206);
+	double speed;
+
+	/* over the demo loop: no game ends and no restart, and the loop goes on after it */
+	SpeedFresh("0", ca_active, true);
+	Cvar_Set("nextserver", "d2");
+	snprintf(speed_before[17], sizeof(speed_before[17]), "d2");
+	T_EQ_INT(Optimize_EndsGame(), 0);
+	Optimize_SpeedFromMenu();
+	Cmd_ExecuteString("optimize speed");
+	OPT_REQUIRE(Optimize_Running() && plays == 1);
+	T_EQ_STR(Cvar_VariableString("nextdemo"), "d2");
+	Cvar_Set("nextdemo", "");   /* SV_Map takes it */
+	T_EQ_STR(Cvar_VariableString("optimize_state"), "3");
+	T_EQ_STR(Cvar_VariableString("timedemo"), "1");
+	/* the look, whatever the player has */
+	T_EQ_STR(Cvar_VariableString("r_metalfx"), "2");
+	T_EQ_STR(Cvar_VariableString("r_metalfx_scale"), "0.5");
+	T_EQ_STR(Cvar_VariableString("r_rt_denoiser"), "1");
+	T_EQ_STR(Cvar_VariableString("r_rt_shadows"), "1");
+	T_EQ_STR(Cvar_VariableString("r_rt_sun"), "1");
+	T_EQ_STR(Cvar_VariableString("r_rt_ao"), "1");
+	T_EQ_STR(Cvar_VariableString("r_rt_water"), "1");
+	T_EQ_STR(Cvar_VariableString("r_rt_ao_rays"), "2");
+	T_EQ_STR(Cvar_VariableString("r_vsync"), "0");
+	T_EQ_STR(Cvar_VariableString("viewsize"), "100");
+	T_EQ_STR(Cvar_VariableString("r_presentation"), "0");
+	T_EQ_STR(Cvar_VariableString("r_md5"), "0");
+
+	/* the warm-up's frames cost ten times as much and do not count; the frames come slower than the GPU draws them */
+	SpeedFrames(59, 16667, 40 * expected);
+	SpeedFrames(1000, 16667, 4 * expected);
+	T_EQ_INT(Optimize_Running(), 0);
+	speed = VidRules_GfxSpeedKept(Cvar_VariableString(VIDGFX_SPEED_CVAR), SPEED_GPU);
+	T_CHECK(fabs(speed - 0.25) < 0.001);
+	T_CHECK(!Cvar_FindVar("r_presentation")->modified);   /* held as it was: the next one needs no restart either */
+	T_EQ_STR(Optimize_SpeedWhy(), "");
+	SpeedUnchanged();
+	T_EQ_INT(shows, 0);
+	Cbuf_Execute();
+	Optimize_TickAt(now_us);
+	Optimize_TickAt(now_us);
+	T_EQ_INT(shows, 1);
+	T_EQ_INT(speed_restarts, 0);
+	T_EQ_INT(speed_drops, 0);
+	SpeedRestore();
+}
+
+/* a look that needs a restart gets one, and one on the way back, before which the page is not opened; a game ends */
+TEST(optimize_speed_restarts_and_ends_the_game)
+{
+	SpeedFresh("3", ca_active, false);
+	T_EQ_INT(Optimize_EndsGame(), 1);
+	Optimize_SpeedFromMenu();
+	Cmd_ExecuteString("optimize speed");
+	OPT_REQUIRE(Optimize_Running());
+	T_EQ_INT(speed_restarts, 0);   /* not in the old level, whose collision model is gone */
+	Optimize_TickAt(now_us);
+	Optimize_TickAt(now_us);
+	T_EQ_INT(speed_restarts, 1);
+	T_EQ_STR(Cvar_VariableString("r_presentation"), "1");
+	Optimize_Shutdown(0);
+	SpeedFrames(1000, 16667, 10);
+	T_EQ_INT(Optimize_Running(), 0);
+	T_CHECK(Cvar_VariableString(VIDGFX_SPEED_CVAR)[0]);
+	SpeedUnchanged();
+	Cbuf_Execute();
+	T_EQ_INT(speed_restarts, 2);
+	T_EQ_INT(speed_drops, 1);
+	Optimize_TickAt(now_us);
+	T_EQ_INT(shows, 0);
+	Optimize_Shutdown(0);
+	Optimize_TickAt(now_us);
+	T_EQ_INT(shows, 1);
+	SpeedRestore();
+}
+
+/* TASK374: at most 15 seconds by the clock: whatever a frame takes up to two seconds, with a restart and a load of
+   up to 12 together, and a way back that takes as long as the way there. One step is not cut: over that it is longer */
+TEST(optimize_speed_is_bounded_by_the_clock)
+{
+	static const int steps[] = { 100, 1000, 16667, 100000, 700000, 2000000 };
+	/* the restart, the load of the level */
+	static const int loads[][2] = { { 0, 0 }, { 0, 1000000 }, { 0, 12000000 }, { 500000, 500000 }, { 1000000, 3000000 },
+		{ 3000000, 3000000 }, { 5000000, 1000000 }, { 7000000, 1000000 } };
+
+	for (int k = 0; k < 2 * 6 * 8; k++)
+	{
+		const int step = steps[(k / 2) % 6], restart = loads[k / 12][0], load = loads[k / 12][1], loop = k % 2;
+		long long start, back;
+
+		SpeedFresh(restart ? "2" : "1", loop ? ca_active : ca_disconnected, loop);
+		start = now_us;
+		Cmd_ExecuteString("optimize speed");
+		OPT_REQUIRE(Optimize_Running());
+		if (restart)
+		{
+			Optimize_TickAt(now_us);
+			T_EQ_INT(speed_restarts, 1);
+			Optimize_Shutdown(0);
+			now_us += restart;
+			Optimize_TickAt(now_us);
+		}
+		if (Optimize_Running())
+		{
+			now_us += load;
+		}
+		for (int guard = 0; Optimize_Running() && guard < 200000; guard++)
+		{
+			/* a GPU whose counter stands still: nothing but the clock ends it */
+			SpeedFrames(1, step, 0);
+			speed_frames = 0;
+		}
+		T_EQ_INT(Optimize_Running(), 0);
+		back = restart ? restart + (loop ? load : 0) : 0;
+		if (now_us - start + back > 15 * 1000000LL)
+		{
+			t_fail(__FILE__, __LINE__, "frames of %d us, a restart of %d, a load of %d us, loop %d: %lld us", step, restart,
+				load, loop, now_us - start + back);
+		}
+		T_EQ_STR(Cvar_VariableString(VIDGFX_SPEED_CVAR), "");
+		T_CHECK(Optimize_SpeedWhy()[0]);
+		SpeedUnchanged();
+		SpeedRestore();
+	}
+
+	/* no frame at all */
+	SpeedFresh("0", ca_active, false);
+	Cmd_ExecuteString("optimize speed");
+	now_us += 12999999;
+	Optimize_TickAt(now_us);
+	T_EQ_INT(Optimize_Running(), 1);
+	now_us += 1;
+	Optimize_TickAt(now_us);
+	T_EQ_INT(Optimize_Running(), 0);
+	SpeedUnchanged();
+	SpeedRestore();
+
+	/* a slow device: cut by the clock, with a result out of what it drew */
+	SpeedFresh("0", ca_active, false);
+	Cmd_ExecuteString("optimize speed");
+	SpeedFrames(1000, 200000, 200);
+	T_EQ_INT(Optimize_Running(), 0);
+	T_CHECK(VidRules_GfxSpeedKept(Cvar_VariableString(VIDGFX_SPEED_CVAR), SPEED_GPU) > 0);
+	SpeedRestore();
+}
+
+/* every way to stop it, and every refusal, changes nothing, a speed that was measured before included */
+TEST(optimize_speed_stopped_changes_nothing)
+{
+	for (int way = 0; way < 6; way++)
+	{
+		SpeedFresh((way & 1) ? "3" : "1", ca_active, false);
+		Cvar_Set(VIDGFX_SPEED_CVAR, "0.5000 " SPEED_GPU);
+		RTPreset_AB();   /* the B side in use */
+		snprintf(speed_before[19], sizeof(speed_before[19]), "%s", Cvar_VariableString("r_rt_ab"));
+		T_CHECK(speed_before[19][0]);
+		Optimize_SpeedFromMenu();
+		Cmd_ExecuteString("optimize speed");
+		OPT_REQUIRE(Optimize_Running());
+		T_EQ_STR(Cvar_VariableString("r_rt_ab"), "");
+		T_EQ_INT(Optimize_MenuRunning(), 0);
+		SpeedFrames(70, 16667, 10);
+		switch (way)
+		{
+			case 0:
+			case 1:
+				T_EQ_INT(Optimize_StopSpeed(), 1);
+				break;
+			case 2:
+				Cmd_ExecuteString("optimize cancel");
+				break;
+			case 3:   /* the demo ended too soon, by its own text: judged on the next tick */
+				Optimize_DemoEnd();
+				T_EQ_INT(Optimize_Running(), 1);
+				Optimize_TickAt(now_us);
+				break;
+			case 4:
+				Cvar_Set("timedemo", "0");
+				Optimize_TickAt(now_us);
+				break;
+			case 5:
+				Optimize_Shutdown(1);
+				break;
+		}
+		T_EQ_INT(Optimize_Running(), 0);
+		T_EQ_INT(Optimize_StopSpeed(), 0);
+		SpeedUnchanged();
+		T_EQ_STR(Cvar_VariableString(VIDGFX_SPEED_CVAR), "0.5000 " SPEED_GPU);
+		T_CHECK((way == 5) == !Optimize_SpeedWhy()[0]);
+		RTPreset_AB();
+		SpeedRestore();
+	}
+}
+
+TEST(optimize_speed_refusals)
+{
+	static const struct { const char *cvar, *value, *back; } rows[] = { { "vid_renderer", "soft", "metal" },
+		{ "r_rt_available", "0", "1" }, { "r_metalfx_modes", "3", "15" }, { "optimize_demo", "../x.dm2", "demo1.dm2" } };
+
+	SpeedFresh("0", ca_active, false);
+	T_CHECK(!Optimize_SpeedRefusal());
+	for (int i = 0; i < 5; i++)
+	{
+		demo_exists = i != 4;
+		if (i < 4)
+		{
+			Cvar_Set(rows[i].cvar, rows[i].value);
+		}
+		T_CHECK(Optimize_SpeedRefusal() && strlen(Optimize_SpeedRefusal()) <= 40);
+		Cmd_ExecuteString("optimize speed");
+		T_EQ_INT(Optimize_Running(), 0);
+		T_EQ_INT(plays, 0);
+		if (i < 4)
+		{
+			Cvar_Set(rows[i].cvar, rows[i].back);
+		}
+	}
+	demo_exists = 1;
+	SpeedUnchanged();
+
+	/* not during a run, which goes on */
+	Cmd_ExecuteString("optimize run mine");
+	Cmd_ExecuteString("optimize speed");
+	T_EQ_STR(Cvar_VariableString("optimize_state"), "2");
+	T_CONSOLE_HAS("a run is on");
+	T_EQ_INT(Optimize_StopSpeed(), 0);
+	Cmd_ExecuteString("optimize cancel");
+
+	/* a scaler that the renderer would write over with another is not asked for */
+	Cvar_Set("r_metalfx_modes", "7");
+	Cmd_ExecuteString("optimize speed");
+	T_EQ_STR(Cvar_VariableString("r_metalfx"), "2");
+	T_EQ_INT(Optimize_StopSpeed(), 1);
+	Cvar_Set("r_metalfx_modes", "15");
+	/* nor by a server */
+	Server("optimize speed\n");
+	T_EQ_INT(Optimize_Running(), 0);
+	SpeedRestore();
+}
+
+/* the play has begun and the client has not left the old level yet: the renderer is not restarted there */
+static void PlayStays(const char *demo) { (void)demo; plays++; }
+
+TEST(optimize_speed_restart_waits_for_the_old_level)
+{
+	SpeedFresh("3", ca_active, false);
+	Optimize_SetHooks(PlayStays, Exists);
+	Cmd_ExecuteString("optimize speed");
+	OPT_REQUIRE(Optimize_Running());
+	Optimize_TickAt(now_us);
+	T_EQ_INT(speed_restarts, 0);
+	cl_serverdata_count++;
+	Optimize_TickAt(now_us);
+	T_EQ_INT(speed_restarts, 1);
+	Optimize_StopSpeed();
+	SpeedRestore();
+}
+
+/* TASK374: no line of a server's or of the demo's has a part in the speed: one in the run that changes what the look
+   holds, or the renderer's count, ends it with no result, also where it puts the value back */
+TEST(optimize_speed_a_servers_line_in_the_run_ends_it)
+{
+	static const char *const lines[] = { "set r_drawworld 0\n", "set gl_znear 4000 a\n", "set r_norefresh 1\nset r_norefresh 0\n",
+		"toggle r_drawentities\n", "viewsize 40\n", "set paused 1\n", "set r_rt_ab \"b r_rt_ao=0\"\n",
+		"set metal_gpu_busy \"1000 7200\"\n", "set r_metalfx_scale 0.34\n", "timedemo 0\ntimedemo 1\n",
+		"set gl1_stereo 1\n", "set crosshair_3d 1\n", "set crosshair_3d_glow 1\n" };
+
+	for (int i = 0; i < (int)(sizeof(lines) / sizeof(lines[0])); i++)
+	{
+		SpeedFresh("0", ca_active, false);
+		Cvar_Get("r_drawworld", "1", 0);
+		Cvar_Get("gl_znear", "4", CVAR_ARCHIVE);
+		Cvar_Get("r_norefresh", "0", 0);
+		Cvar_Get("r_drawentities", "1", 0);
+		Cvar_Get("paused", "0", 0);
+		Cvar_Get("gl1_stereo", "0", CVAR_ARCHIVE);
+		Cvar_Get("crosshair_3d", "0", CVAR_ARCHIVE);
+		Cvar_Get("crosshair_3d_glow", "0", CVAR_ARCHIVE);
+		Cvar_Borrow("r_rt_ab", NULL);   /* as RTPreset_Init */
+		Cmd_ExecuteString("optimize speed");
+		OPT_REQUIRE(Optimize_Running());
+		SpeedFrames(70, 16667, 10);
+		Server(lines[i]);
+		SpeedFrames(1, 16667, 10);
+		if (Optimize_Running())
+		{
+			t_fail(__FILE__, __LINE__, "it goes on after %s", lines[i]);
+		}
+		SpeedFrames(1000, 16667, 10);
+		T_EQ_STR(Cvar_VariableString(VIDGFX_SPEED_CVAR), "");
+		T_CHECK(Optimize_SpeedWhy()[0]);
+		SpeedUnchanged();
+		T_EQ_STR(Cvar_VariableString("gl_znear"), "4");
+		SpeedRestore();
+	}
+
+	/* what no look holds, a value that is there, the renderer's own writes in such a line, and the player's lines do not */
+	SpeedFresh("0", ca_active, false);
+	Cvar_Get("r_drawworld", "1", 0);
+	Cmd_ExecuteString("optimize speed");
+	Server("set t_speed_other 1\nset r_drawworld 1\n");
+	Cmd_AddCommand("t_speed_draws", SpeedDraws);
+	Server("t_speed_draws\n");
+	Player("set r_drawworld 0\n");
+	SpeedFrames(1000, 16667, 10);
+	T_CHECK(Cvar_VariableString(VIDGFX_SPEED_CVAR)[0]);
+	T_EQ_STR(Cvar_VariableString("r_drawworld"), "0");
+	Cmd_RemoveCommand("t_speed_draws");
+	SpeedRestore();
+}
+
+/* the same for "presentation", whatever it is at: the demo's first text comes before a frame is counted, and a restart
+   that it asks for would put the renderer in another look for the whole measurement */
+TEST(optimize_speed_holds_the_presentation_in_every_look)
+{
+	static const char *const looks[] = { "0", "1", "2", "3" };
+
+	for (int i = 0; i < 4; i++)
+	{
+		SpeedFresh(looks[i], ca_active, false);
+		Cmd_ExecuteString("optimize speed");
+		OPT_REQUIRE(Optimize_Running());
+		Server(va("set r_presentation %d\nvid_restart\n", (i == 2) ? 3 : 2));
+		SpeedFrames(1000, 16667, 10);
+		T_EQ_INT(Optimize_Running(), 0);
+		if (Cvar_VariableString(VIDGFX_SPEED_CVAR)[0])
+		{
+			t_fail(__FILE__, __LINE__, "from presentation %s a speed is saved", looks[i]);
+		}
+		SpeedUnchanged();
+		SpeedRestore();
+	}
+}
+
+/* the demo is the player's, not one that a server's line named */
+TEST(optimize_speed_no_server_picks_the_demo)
+{
+	SpeedFresh("0", ca_disconnected, false);
+	Player("set optimize_demo mine.dm2\n");
+	Server("set optimize_demo evil.dm2\n");
+	Cmd_ExecuteString("optimize speed");
+	OPT_REQUIRE(Optimize_Running());
+	T_EQ_STR(played, "mine.dm2");
+	Optimize_StopSpeed();
+	Player("set optimize_demo demo1.dm2\n");
+	T_CHECK(!Cvar_ServerWrote("optimize_demo"));
+	SpeedRestore();
+}
+
+/* every cvar that the Metal renderer, the client's own files, the window's or the frame loop's register is held by the
+   look, whoever wrote it, or is here with the reason why it is not. A new one fails here until somebody has decided */
+static const char *const speed_free[][2] = {
+	{ "r_presentation", "held apart (Opt_SpeedLook): at Stock or Enhanced as it is, else at Enhanced" },
+	{ "r_md5 r_retexturing r_scale8bittextures r_validation r_nolerp_list r_lerp_list r_fixsurfsky gl1_intensity flushmap",
+		"read as files load; the first two made no difference in the table's rates" },
+	{ "r_mode r_customwidth r_customheight vid_fullscreen", "read as the renderer starts; the size measured is the one drawn" },
+	{ "r_retro_filter r_retro_gamma", "Retro alone" },
+	{ "r_rt_direct_exposure r_rt_direct_sky r_rt_direct_seed r_rt_direct_bounce r_rt_direct_models", "Ray traced alone" },
+	{ "r_2D_unfiltered r_videos_unfiltered metal_2d_sharp metal_colorspace metal_hud", "the 2D and the window" },
+	{ "vid_gamma gl1_overbrightbits gl1_minlight r_modulate r_hdr_peak r_hdr_headroom", "colours, the same work" },
+	{ "r_lerpmodels r_farsee r_lightlevel r_rt_ao_seed", "the same picture's work: a blend, the far plane, a number, a seed" },
+	{ "r_rt_sun_sky metal_view_size metal_rate_start", "the renderer's own answers, and where its rate report starts" },
+	{ "metal_rt_cost metal_presented metal_gpu_busy", "its counts: a server's line that writes one ends the run" },
+	{ "r_rt_available r_metalfx_modes r_gpu optimize_state", "refused from a server" },
+	/* the client's */
+	{ "timedemo", "held apart (Opt_Speed)" },
+	{ "gl1_stereo_separation gl1_stereo_convergence", "with gl1_stereo alone" },
+	{ "crosshair_3d_glow_r crosshair_3d_glow_g crosshair_3d_glow_b", "with crosshair_3d_glow alone" },
+	{ "graphheight graphscale graphshift", "with the three graphs alone" },
+	{ "crosshair crosshair_scale crosshair_color_r crosshair_color_g crosshair_color_b cl_showfps cl_showspeed r_hudscale "
+		"r_consolescale r_menuscale scr_conspeed scr_centertime scr_showturtle scr_showpause scr_drawall con_notifytime "
+		"con_backaspect", "the 2D part: letters and pictures" },
+	{ "cl_showmiss cl_shownet showclamp cl_stats host_speeds log_stats showtrace developer logfile colorterminal",
+		"lines of text on the console or in a file" },
+	{ "cl_kickangles cl_predict fov", "where the camera looks: a demo has its own field of view, and freezes the prediction" },
+	{ "cl_laseralpha cl_r1q2_lightstyle", "colours: a beam is blended at any alpha, a rocket has its light either way" },
+	{ "cl_vwep cl_noskins skin gender gender_auto game", "which file a model or a skin is" },
+	{ "cl_maxfps vid_maxfps cl_async busywait vid_displayrefreshrate", "the pace: idle time is not counted" },
+	{ "vid_renderer vid_rate vid_displayindex vid_highdpiaware r_msaa_samples",
+		"read as the renderer starts or opens its window, and r_msaa_samples not by Metal" },
+	{ "cl_loadpaused cl_audiopaused cl_unpaused_scvis", "the pause of a game's load, and what goes on in a pause" },
+	{ "cl_footsteps cl_limitsparksounds", "sounds" },
+	{ "cin_force43", "cinematics" },
+	{ "cl_run cl_upspeed cl_forwardspeed cl_sidespeed cl_yawspeed cl_pitchspeed cl_anglespeedkey cl_centertime "
+		"windowed_mouse cfg_unbindall", "the player's input" },
+	{ "cl_nodelta cl_timeout cl_nodownload_list rcon_password rcon_address noudp noipx name rate password spectator",
+		"the connection" },
+	{ "modder version dedicated", "the program" }
+};
+
+static int
+SpeedFree(const char *name)
+{
+	const size_t len = strlen(name);
+
+	for (int i = 0; i < (int)(sizeof(speed_free) / sizeof(speed_free[0])); i++)
+	{
+		for (const char *p = speed_free[i][0]; (p = strstr(p, name)); p += len)
+		{
+			if ((p == speed_free[i][0] || p[-1] == ' ') && (!p[len] || p[len] == ' '))
+			{
+				return 1;
+			}
+		}
+	}
+	return 0;
+}
+
+static void
+SpeedHeldChild(void *arg)
+{
+	static char names[512][64];
+	static const char *const sources[] = { "src/client/refresh/metal/rm_*.c", "src/client/cl_*.c", "src/client/vid/*.c",
+		"src/common/frame.c" };
+	glob_t g;
+	int n = 0;
+
+	(void)arg;
+	SpeedFresh("0", ca_active, false);
+	for (int i = 0; i < 4; i++)
+	{
+		T_REQUIRE(glob(sources[i], i ? GLOB_APPEND : 0, NULL, &g) == 0);
+	}
+	for (size_t i = 0; i < g.gl_pathc; i++)
+	{
+		char line[1024], *p;
+		FILE *f = fopen(g.gl_pathv[i], "r");
+
+		T_REQUIRE(f != NULL);
+		while (fgets(line, sizeof(line), f))
+		{
+			if ((p = strstr(line, "Cvar_Get(")) && sscanf(p + 9, " \"%63[^\"]", names[n]) == 1)
+			{
+				T_REQUIRE(++n < 512);
+			}
+		}
+		fclose(f);
+	}
+	globfree(&g);
+	T_CHECK(n > 200);
+	for (int i = 0; i < n; i++)
+	{
+		if (!SpeedFree(names[i]))
+		{
+			Cvar_Get(names[i], "7", 0);
+			Cvar_ForceSet(names[i], "7");
+		}
+	}
+	Cmd_ExecuteString("optimize speed");
+	T_REQUIRE(Optimize_Running());
+	for (int i = 0; i < n; i++)
+	{
+		if (!SpeedFree(names[i]) && !strcmp(Cvar_VariableString(names[i]), "7"))
+		{
+			t_fail(__FILE__, __LINE__, "%s is not held", names[i]);
+		}
+	}
+}
+
+TEST(optimize_speed_holds_all_that_the_frame_costs)
+{
+	char out[65536];
+
+	T_EQ_INT(t_expect_exit(SpeedHeldChild, NULL, out, sizeof(out)), 0);
+}
+
+/* the connection that the player made in the run, or a game they started, is theirs; the demo's own ends */
+TEST(optimize_speed_leaves_the_players_connection)
+{
+	static const struct { connstate_t state; int server, drops; } rows[] = { { ca_connecting, ss_dead, 0 },
+		{ ca_active, ss_game, 0 }, { ca_connected, ss_demo, 1 } };
+
+	for (int i = 0; i < 3; i++)
+	{
+		SpeedFresh("0", ca_disconnected, false);
+		Cmd_ExecuteString("optimize speed");
+		OPT_REQUIRE(Optimize_Running());
+		cls.state = rows[i].state;
+		Com_SetServerState(rows[i].server);
+		Optimize_DemoEnd();
+		Optimize_TickAt(now_us);
+		Cbuf_Execute();
+		T_EQ_INT(Optimize_Running(), 0);
+		T_EQ_INT(speed_drops, rows[i].drops);
+		SpeedRestore();
+	}
 }

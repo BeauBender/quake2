@@ -697,6 +697,21 @@ enum
 };
 
 void Optimize_FromMenu(void);
+/*
+ * "optimize speed" (TASK374), the measurement behind VIDGFX_SPEED_CVAR.
+ * Optimize_SpeedRefusal: why it cannot run now, in a status line's 40
+ * characters, NULL when it can. Optimize_EndsGame: it would end a game.
+ * Optimize_SpeedFromMenu and Optimize_SetSpeedShow: as Optimize_FromMenu and
+ * Optimize_SetShow. Optimize_StopSpeed: 1 when one was on, which it ended
+ * without a result. Optimize_SpeedWhy: why the last gave none, else "".
+ */
+#define OPTSPEED_WHYLEN 160
+const char *Optimize_SpeedRefusal(void);
+int Optimize_EndsGame(void);
+void Optimize_SpeedFromMenu(void);
+void Optimize_SetSpeedShow(void (*show)(void));
+int Optimize_StopSpeed(void);
+const char *Optimize_SpeedWhy(void);
 void Optimize_SetShow(void (*show)(void));
 int Optimize_View(vidoptres_in_t *in, const char *before[RTPRESET_MAXROWS], const char *after[RTPRESET_MAXROWS]);
 int Optimize_Choose(int choice);
@@ -788,5 +803,32 @@ int VidRules_GfxApplied(const char *saved, int *look);
 /* 1 and the text written; 0, nothing written, when it does not fit len */
 int VidRules_GfxSaveText(const char *const *values, char *out, size_t len);
 int VidRules_GfxSavedValue(const char *saved, int i, char *out, size_t len);
+
+/*
+ * The speed measured on this device (TASK374, optimize.c's "optimize
+ * speed"): how long the GPU was busy for a frame of one look, against the
+ * time that the table expects of it at that size.
+ *
+ * VidRules_GfxMeasured: the speed out of frames drawn in busy_ms of the GPU's
+ * time at w x h, 0 for no result: under VIDGFX_SPEED_FRAMES of them, or a
+ * speed outside 1/VIDGFX_SPEED_MOST to VIDGFX_SPEED_MOST.
+ * VidRules_GfxSpeedText and VidRules_GfxSpeedKept: the text of
+ * VIDGFX_SPEED_CVAR, "<speed> <r_gpu>", written (0 where it cannot be kept)
+ * and read: 0 for a text that is broken, absurd or another GPU's.
+ * VidRules_GfxGuessed: 1 when VidRules_GfxSpeed has no measured time for gpu.
+ * VidRules_GfxTwin: another preset that has preset p's look, -1 for none;
+ * looks holds the look of each.
+ */
+#define VIDGFX_SPEED_CVAR "vid_gpu_speed"
+#define VIDGFX_SPEED_LOOK 7     /* Enhanced at 1/2: per pixel work, all four traced effects and the scaler */
+#define VIDGFX_SPEED_FRAMES 20
+#define VIDGFX_SPEED_MOST 64
+#define VIDGFX_SPEED_LEN 128
+
+double VidRules_GfxMeasured(unsigned long frames, double busy_ms, int w, int h);
+int VidRules_GfxSpeedText(double speed, const char *gpu, char *out, size_t len);
+double VidRules_GfxSpeedKept(const char *text, const char *gpu);
+int VidRules_GfxGuessed(const char *gpu);
+int VidRules_GfxTwin(int p, const int looks[VIDGFX_COUNT]);
 
 #endif

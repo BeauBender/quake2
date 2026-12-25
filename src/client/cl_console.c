@@ -39,23 +39,31 @@ extern int key_linepos;
 void
 DrawStringScaled(int x, int y, const char *s, float factor)
 {
+	const int left = x;
+
 	while (*s)
 	{
 		Draw_CharScaled(x, y, *s, factor);
 		x += 8*factor;
 		s++;
 	}
+
+	SCR_DirtyRect(left, y, x - left, 8*factor);
 }
 
 void
 DrawAltStringScaled(int x, int y, const char *s, float factor)
 {
+	const int left = x;
+
 	while (*s)
 	{
 		Draw_CharScaled(x, y, *s ^ 0x80, factor);
 		x += 8*factor;
 		s++;
 	}
+
+	SCR_DirtyRect(left, y, x - left, 8*factor);
 }
 
 void

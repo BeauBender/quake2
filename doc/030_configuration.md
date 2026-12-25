@@ -121,9 +121,11 @@ your screen or window:
 
 So the same preset can be Ray traced in a small window, Enhanced on a large
 screen, and the stock look on a slower GPU, and two presets can be the same
-look. The rate is an estimate, not a promise: only the Apple M6 has been
-measured, and for every other GPU the speed is a guess, meant to be
-cautious. The list of the
+look; the item's line then names the other one ("30 fps, as Balanced"). The
+rate is an estimate, not a promise: only the Apple M6 has been measured, and
+for every other GPU the speed is a guess, meant to be cautious, until you
+measure your own device (below). The line says which of the two it is
+("speed guessed" or "speed measured"). The list of the
 looks is in [the cvar list](040_cvarlist.md), at `vid_preset_saved`.
 
 A preset keeps the look it had when you chose it. When the window or the
@@ -193,6 +195,18 @@ wrote the rank), says first that it ends the game, and on a second
 select, without moving to another item in between, runs `optimize run
 fitted`; its result screen keeps the size it found only when you choose
 "keep" (a kept size other than the preset's reads Custom).
+"measure this device" replaces the guess about your GPU by a measurement.
+The first select says what it will do, and that it ends the game if one is
+on; the second starts it. It plays a demo as fast as it goes for at most 15
+seconds, in one look of its own, and then opens the page again with the
+result ("0.43 of an M6"). Escape, the menu button of a controller or of the
+touch controls, or a tap stops it; then none of your settings has changed. It writes none of
+your settings: where a preset would be another look now, its line says "pick
+it again to fit". A phone or a tablet is slower when it is warm, so measure
+again after you have played for a while if the frame rate has dropped; the
+last result counts. Measure at the screen or window size that you play at.
+It is greyed on a device without ray tracing, where all three presets are the
+stock look, and without MetalFX's temporal scaler.
 "upscale textures..." opens the upscale textures page (the only place
 that may fetch VideoToolbox's model), and "import MD5 models" runs
 `import_md5` on the path typed in the "re-release pak0.pak" field; their

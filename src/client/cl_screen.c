@@ -296,10 +296,11 @@ SCR_DrawCenterString(void)
 		}
 
 		x = ((viddef.width / scale) - (l * char_unscaled_width)) / 2;
-		SCR_AddDirtyPoint(x, y);
 
 		for (j = 0; j < l; j++, x += char_unscaled_width)
 		{
+			/* each letter where it is drawn: at a fractional scale the last can end right of the line's scaled width */
+			SCR_DirtyRect(x * scale, y * scale, char_unscaled_width * scale, char_unscaled_height * scale);
 			Draw_CharScaled(x * scale, y * scale, start[j], scale);
 
 			if (!remaining--)
@@ -307,8 +308,6 @@ SCR_DrawCenterString(void)
 				return;
 			}
 		}
-
-		SCR_AddDirtyPoint(x, y + char_unscaled_height);
 
 		y += char_unscaled_height;
 
@@ -348,8 +347,8 @@ SCR_CalcVrect(void)
 {
 	int size;
 
-	/* bound viewsize */
-	if (scr_viewsize->value < 40)
+	/* bound viewsize; one that is no number fails this comparison */
+	if (!(scr_viewsize->value >= 40))
 	{
 		Cvar_Set("viewsize", "40");
 	}
@@ -475,6 +474,17 @@ SCR_Init(void)
 	scr_initialized = true;
 }
 
+/* a picture that may be over the border */
+static void
+SCR_DrawPicOver(int x, int y, const char *name, float scale)
+{
+	int w, h;
+
+	Draw_GetPicSize(&w, &h, name);
+	SCR_DirtyRect(x, y, w * scale, h * scale);
+	Draw_PicScaled(x, y, name, scale);
+}
+
 static void
 SCR_DrawNet(void)
 {
@@ -485,7 +495,7 @@ SCR_DrawNet(void)
 		return;
 	}
 
-	Draw_PicScaled(scr_vrect.x + 64 * scale, scr_vrect.y, "net", scale);
+	SCR_DrawPicOver(scr_vrect.x + 64 * scale, scr_vrect.y, "net", scale);
 }
 
 static void
@@ -505,7 +515,7 @@ SCR_DrawPause(void)
 	}
 
 	Draw_GetPicSize(&w, &h, "pause");
-	Draw_PicScaled((viddef.width - w * scale) / 2, viddef.height / 2 + 8 * scale, "pause", scale);
+	SCR_DrawPicOver((viddef.width - w * scale) / 2, viddef.height / 2 + 8 * scale, "pause", scale);
 }
 
 /* an upscale_textures run's progress, centred (TASK331); the menu's progress page draws its own */
@@ -573,7 +583,7 @@ SCR_DrawLoading(void)
 	}
 
 	Draw_GetPicSize(&w, &h, "loading");
-	Draw_PicScaled((viddef.width - w * scale) / 2, (viddef.height - h * scale) / 2, "loading", scale);
+	SCR_DrawPicOver((viddef.width - w * scale) / 2, (viddef.height - h * scale) / 2, "loading", scale);
 }
 
 /*
@@ -809,6 +819,23 @@ SCR_DirtyScreen(void)
 }
 
 /*
+ * Marks what is drawn over the border, so that it is tiled again (FIX520).
+ * What is not on the screen marks nothing.
+ */
+void
+SCR_DirtyRect(int x, int y, int w, int h)
+{
+	const int x1 = Q_max(x, 0), x2 = Q_min(x + w, viddef.width) - 1;
+	const int y1 = Q_max(y, 0), y2 = Q_min(y + h, viddef.height) - 1;
+
+	if (x1 <= x2 && y1 <= y2)
+	{
+		SCR_AddDirtyPoint(x1, y1);
+		SCR_AddDirtyPoint(x2, y2);
+	}
+}
+
+/*
  * Clear any parts of the tiled background that were drawn on last frame
  */
 static void
@@ -1002,7 +1029,7 @@ SizeHUDString(char *string, int *w, int *h)
 static void
 DrawHUDStringScaled(const char *string, int x, int y, int centerwidth, int xor, float factor)
 {
-	int margin;
+	int margin, left;
 	int i;
 
 	margin = x;
@@ -1032,11 +1059,15 @@ DrawHUDStringScaled(const char *string, int x, int y, int centerwidth, int xor, 
 			x = margin;
 		}
 
+		left = x;
+
 		for (i = 0; i < width; i++)
 		{
 			Draw_CharScaled(x, y, line[i] ^ xor, factor);
 			x += 8*factor;
 		}
+
+		SCR_DirtyRect(left, y, x - left, CHAR_SIZE * factor);
 
 		if (*string)
 		{
@@ -1070,9 +1101,6 @@ SCR_DrawFieldScaled(int x, int y, int color, int width, int value, float factor)
 		width = 5;
 	}
 
-	SCR_AddDirtyPoint(x, y);
-	SCR_AddDirtyPoint(x + (width * CHARACTER_WIDTH + 2) * factor, y + factor * 24);
-
 	Com_sprintf(num, sizeof(num), "%i", value);
 	l = (int)strlen(num);
 
@@ -1097,7 +1125,7 @@ SCR_DrawFieldScaled(int x, int y, int color, int width, int value, float factor)
 			frame = *ptr - '0';
 		}
 
-		Draw_PicScaled(x, y, sb_nums[color][frame], factor);
+		SCR_DrawPicOver(x, y, sb_nums[color][frame], factor);
 		x += CHARACTER_WIDTH * factor;
 		ptr++;
 		l--;
@@ -1144,6 +1172,19 @@ SCR_TouchPics(void)
 	}
 }
 
+/*
+ * The next word of a layout as a place. A layout comes from the server, so
+ * the number can be any: one far outside every screen stays there, near
+ * enough that scaling it and adding a size to it always fits an int.
+ */
+static int
+SCR_LayoutPlace(char **s)
+{
+	const long place = strtol(COM_Parse(s), (char **)NULL, 10);
+
+	return (place < -65536) ? -65536 : (place > 65536) ? 65536 : (int)place;
+}
+
 static void
 SCR_ExecuteLayoutString(char *s)
 {
@@ -1173,43 +1214,37 @@ SCR_ExecuteLayoutString(char *s)
 
 		if (!strcmp(token, "xl"))
 		{
-			token = COM_Parse(&s);
-			x = scale * (int)strtol(token, (char **)NULL, 10);
+			x = scale * SCR_LayoutPlace(&s);
 			continue;
 		}
 
 		if (!strcmp(token, "xr"))
 		{
-			token = COM_Parse(&s);
-			x = viddef.width + scale * (int)strtol(token, (char **)NULL, 10);
+			x = viddef.width + scale * SCR_LayoutPlace(&s);
 			continue;
 		}
 
 		if (!strcmp(token, "xv"))
 		{
-			token = COM_Parse(&s);
-			x = viddef.width / 2 - scale * 160 + scale * (int)strtol(token, (char **)NULL, 10);
+			x = viddef.width / 2 - scale * 160 + scale * SCR_LayoutPlace(&s);
 			continue;
 		}
 
 		if (!strcmp(token, "yt"))
 		{
-			token = COM_Parse(&s);
-			y = scale * (int)strtol(token, (char **)NULL, 10);
+			y = scale * SCR_LayoutPlace(&s);
 			continue;
 		}
 
 		if (!strcmp(token, "yb"))
 		{
-			token = COM_Parse(&s);
-			y = viddef.height + scale * (int)strtol(token, (char **)NULL, 10);
+			y = viddef.height + scale * SCR_LayoutPlace(&s);
 			continue;
 		}
 
 		if (!strcmp(token, "yv"))
 		{
-			token = COM_Parse(&s);
-			y = viddef.height / 2 - scale * 120 + scale * (int)strtol(token, (char **)NULL, 10);
+			y = viddef.height / 2 - scale * 120 + scale * SCR_LayoutPlace(&s);
 			continue;
 		}
 
@@ -1239,14 +1274,7 @@ SCR_ExecuteLayoutString(char *s)
 
 			if (cl.configstrings[CS_IMAGES + value][0] != '\0')
 			{
-				const char *text;
-				int w, h;
-
-				text = cl.configstrings[CS_IMAGES + value];
-				Draw_GetPicSize(&w, &h, text);
-				SCR_AddDirtyPoint(x, y);
-				SCR_AddDirtyPoint(x + (w - 1) * scale, y + (h - 1) * scale);
-				Draw_PicScaled(x, y, text, scale);
+				SCR_DrawPicOver(x, y, cl.configstrings[CS_IMAGES + value], scale);
 			}
 
 			continue;
@@ -1258,12 +1286,8 @@ SCR_ExecuteLayoutString(char *s)
 			int score, ping, time, value;
 			clientinfo_t *ci;
 
-			token = COM_Parse(&s);
-			x = viddef.width / 2 - scale * 160 + scale * (int)strtol(token, (char **)NULL, 10);
-			token = COM_Parse(&s);
-			y = viddef.height / 2 - scale * 120 + scale * (int)strtol(token, (char **)NULL, 10);
-			SCR_AddDirtyPoint(x, y);
-			SCR_AddDirtyPoint(x + scale * 159, y + scale * 31);
+			x = viddef.width / 2 - scale * 160 + scale * SCR_LayoutPlace(&s);
+			y = viddef.height / 2 - scale * 120 + scale * SCR_LayoutPlace(&s);
 
 			token = COM_Parse(&s);
 			value = (int)strtol(token, (char **)NULL, 10);
@@ -1296,7 +1320,7 @@ SCR_ExecuteLayoutString(char *s)
 				ci = &cl.baseclientinfo;
 			}
 
-			Draw_PicScaled(x, y, ci->iconname, scale);
+			SCR_DrawPicOver(x, y, ci->iconname, scale);
 			continue;
 		}
 
@@ -1307,12 +1331,8 @@ SCR_ExecuteLayoutString(char *s)
 			clientinfo_t *ci;
 			char block[80];
 
-			token = COM_Parse(&s);
-			x = viddef.width / 2 - scale * 160 + scale*(int)strtol(token, (char **)NULL, 10);
-			token = COM_Parse(&s);
-			y = viddef.height / 2 - scale * 120 + scale*(int)strtol(token, (char **)NULL, 10);
-			SCR_AddDirtyPoint(x, y);
-			SCR_AddDirtyPoint(x + scale * 159, y + scale * 31);
+			x = viddef.width / 2 - scale * 160 + scale * SCR_LayoutPlace(&s);
+			y = viddef.height / 2 - scale * 120 + scale * SCR_LayoutPlace(&s);
 
 			token = COM_Parse(&s);
 			value = (int)strtol(token, (char **)NULL, 10);
@@ -1353,14 +1373,9 @@ SCR_ExecuteLayoutString(char *s)
 
 		if (!strcmp(token, "picn"))
 		{
-			int w, h;
-
 			/* draw a pic from a name */
 			token = COM_Parse(&s);
-			Draw_GetPicSize(&w, &h, token);
-			SCR_AddDirtyPoint(x, y);
-			SCR_AddDirtyPoint(x + scale * (w - 1), y + scale * (h - 1));
-			Draw_PicScaled(x, y, token, scale);
+			SCR_DrawPicOver(x, y, token, scale);
 			continue;
 		}
 
@@ -1409,7 +1424,7 @@ SCR_ExecuteLayoutString(char *s)
 
 			if (cl.frame.playerstate.stats[STAT_FLASHES] & 1)
 			{
-				Draw_PicScaled(x, y, "field_3", scale);
+				SCR_DrawPicOver(x, y, "field_3", scale);
 			}
 
 			SCR_DrawFieldScaled(x, y, color, width, value, scale);
@@ -1439,7 +1454,7 @@ SCR_ExecuteLayoutString(char *s)
 
 			if (cl.frame.playerstate.stats[STAT_FLASHES] & 4)
 			{
-				Draw_PicScaled(x, y, "field_3", scale);
+				SCR_DrawPicOver(x, y, "field_3", scale);
 			}
 
 			SCR_DrawFieldScaled(x, y, color, width, value, scale);
@@ -1463,7 +1478,7 @@ SCR_ExecuteLayoutString(char *s)
 
 			if (cl.frame.playerstate.stats[STAT_FLASHES] & 2)
 			{
-				Draw_PicScaled(x, y, "field_3", scale);
+				SCR_DrawPicOver(x, y, "field_3", scale);
 			}
 
 			SCR_DrawFieldScaled(x, y, color, width, value, scale);

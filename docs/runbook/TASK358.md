@@ -194,9 +194,8 @@ on the iPad did not count: the simulated device had not been turned, so the poin
 
 "customize controls" loses keys where the item has two. `bindlist` stays the same for an item with one key
 ("backpedal"). For one with two ("walk forward": the up arrow and `MOUSE3`) both are gone after the wait, and nothing
-is added: `KeyBindingFunc` (`src/client/menu/menu.c`) clears an action that has two keys as the wait begins, so any way
-out of the wait loses them. By the code Enter does the same (read, not run). It is no fault of the tap, but a tap
-elsewhere ends a wait easily. It is a card of its own, FIX526 (#1622).
+is added: the menu cleared an action that had two keys as the wait began, so any way out of the wait lost them. It was
+no fault of the tap. Since [FIX526](FIX526.md) they stay until the new key is there.
 
 Not run: the two checks at the end that need a real device, and a tap in portrait, in which the app opens since
 [FIX207](FIX207.md).

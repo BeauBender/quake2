@@ -299,6 +299,7 @@ static const struct
 	{ "cvar", "r_metalfx_modes", NULL, "r_metalfx_modes may not be set by the server.\n" },
 	{ "cvar", "r_rt_available", NULL, "r_rt_available may not be set by the server.\n" },
 	{ "cvar", "r_gpu", NULL, "r_gpu may not be set by the server.\n" },
+	{ "cvar", "vid_gpu_speed", NULL, "vid_gpu_speed may not be set by the server.\n" },
 };
 
 #define PO_BEFORE_N ((int)(sizeof(po_before) / sizeof(po_before[0])))
@@ -540,6 +541,7 @@ static const struct
 	{ "r_metalfx_modes", "0", "1", 0 },
 	{ "r_rt_available", "0", "1", 0 },
 	{ "r_gpu", "0", "1", 0 },
+	{ "vid_gpu_speed", "", "1", CVAR_ARCHIVE },
 };
 
 #define PO_KEPT_N ((int)(sizeof(po_kept) / sizeof(po_kept[0])))
@@ -716,7 +718,7 @@ PO_CHILD(cmd_playeronly_kept_cvar_command_line)
 		"+set", "logfile", "7", "+set", "log_stats", "7",
 		"+set", "rcon_password", "7", "+set", "rcon_address", "7",
 		"+set", "r_metalfx_modes", "7", "+set", "r_rt_available", "7",
-		"+set", "r_gpu", "7" };
+		"+set", "r_gpu", "7", "+set", "vid_gpu_speed", "7" };
 	int i;
 
 	for (i = 0; i < PO_KEPT_N; i++)
@@ -1633,14 +1635,14 @@ sc_config_names_game(void)
 static qboolean sc_mod_names_game;
 static int sc_saves;
 
-/* A command of the player's autoexec.cfg, which runs while the directory
-   changes back: a client saves the config of the one it leaves in the same
-   call (FS_BuildGameSpecificSearchPath; a dedicated server saves none). */
-static void
-T_ScSaves_f(void)
+/* The client saves the config of the directory it leaves, as the connection ends
+   and within the change of the directory (FS_BuildGameSpecificSearchPath). */
+static qboolean
+sc_write_configuration(void)
 {
 	sc_mod_names_game |= sc_config_names_game();
 	sc_saves++;
+	return true;
 }
 
 /* A server's line has no config file of the player's name a directory: the
@@ -1650,14 +1652,14 @@ PO_CHILD(cmd_secret_game_directory_not_saved)
 	static const char *const lines[] = {
 		"set game t_mod a\n", "set game t_plain a\n", "set game t_mod a\nset game t_plain\n",
 	};
-	static const char autoexec[] = "t_saves\nset t_own $game\n";
+	static const char autoexec[] = "set t_own $game\n";
 	int i;
 
 	po_host(0);
 	Com_SetServerState(0);
-	Cmd_AddCommand("t_saves", T_ScSaves_f);
 	t_write_file("data/t_plain/autoexec.cfg", autoexec, strlen(autoexec));
 	run_player("game t_plain\n");
+	stub_write_configuration = sc_write_configuration;
 
 	for (i = 0; i < 3; i++)
 	{
@@ -1693,7 +1695,7 @@ PO_CHILD(cmd_secret_game_directory_not_saved)
 		}
 
 		T_EQ_STR(Cvar_VariableString("game"), "t_plain");
-		T_CHECK(sc_saves > 0);
+		T_EQ_INT(sc_saves, 2);
 
 		/* in the player's files that run then the name is the player's */
 		T_EQ_STR(Cvar_VariableString("t_own"), "t_plain");

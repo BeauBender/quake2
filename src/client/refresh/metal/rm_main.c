@@ -64,6 +64,7 @@ cvar_t *vid_fullscreen;
 cvar_t *metal_stats;
 /* TASK203: optimize_state (the client's, read only here) and metal_presented, the frames presented while a run is on */
 static cvar_t *rm_optimize_state, *metal_presented;
+static cvar_t *metal_gpu_busy;     /* TASK374: "<frames> <ms>", the GPU's own time for the frames drawn, while optimize_state is 3 */
 static cvar_t *metal_view_size;    /* TASK375: read only, the sizes of the world view, for the video menu */
 /* TASK203: metal_rt_cost, the probe's cost hints: each effect's GPU ms summed over its timed frames, from the probe's start */
 static cvar_t *metal_rt_cost;
@@ -435,6 +436,7 @@ R_Register(void)
 	/* the settings optimizer (TASK203): its run state, the client's; and the frames presented, written only during a run */
 	rm_optimize_state = ri.Cvar_Get("optimize_state", "0", 0);
 	metal_presented = ri.Cvar_Get("metal_presented", "0", 0);
+	metal_gpu_busy = ri.Cvar_Get("metal_gpu_busy", "", 0);
 	metal_view_size = ri.Cvar_Get("metal_view_size", "", 0);
 	metal_rt_cost = ri.Cvar_Get("metal_rt_cost", "", 0);
 	metal_rate_start = ri.Cvar_Get("metal_rate_start", "1", 0);
@@ -1699,6 +1701,20 @@ RI_EndFrame(void)
 		rmb_rate_counts(&frames, &no_drawable);
 		snprintf(text, sizeof(text), "%lu", frames - no_drawable);
 		ri.Cvar_Set("metal_presented", text);
+	}
+
+	/* the speed of the GPU is measured (TASK374): its own time for the frames drawn; never otherwise */
+	rmb_busy_set(rm_optimize_state && metal_gpu_busy && (rm_optimize_state->value == 3));
+
+	if (rmb_busy_on())
+	{
+		unsigned long frames;
+		double ms;
+		char text[64];
+
+		rmb_busy_read(&frames, &ms);
+		snprintf(text, sizeof(text), "%lu %.3f", frames, ms);
+		ri.Cvar_Set("metal_gpu_busy", text);
 	}
 
 	/* the probe's cost hints (TASK203): from the probe's first frame, written each frame while it runs; never otherwise */

@@ -70,6 +70,7 @@ static void M_Menu_AddressBook_f(void);
 static void M_Menu_StartServer_f(void);
 static void M_Menu_DMOptions_f(void);
 void M_Menu_Video_f(void);
+void M_Menu_GfxSpeed_f(void);         /* videomenu.c: the presets' page after "optimize speed" (TASK374) */
 void M_Menu_OptimizeResult_f(void);   /* videomenu.c: the optimizer's result screen (TASK332) */
 static void M_Menu_Options_f(void);
 static void M_Menu_Keys_f(void);
@@ -77,6 +78,7 @@ static void M_Menu_Joy_f(void);
 static void M_Menu_ControllerButtons_f(void);
 static void M_Menu_ControllerAltButtons_f(void);
 static void M_Menu_Quit_f(void);
+static void M_EndWait(menuframework_s *m);
 void M_Menu_Credits(void);
 
 qboolean m_entersound; /* play after drawing a frame, so caching won't disrupt the sound */
@@ -347,6 +349,8 @@ M_PushMenu(menuframework_s* menu)
 	{
 		return;
 	}
+
+	M_EndWait(NULL);	/* the page that waits for a key is covered or left */
 
 	if ((Cvar_VariableValue("maxclients") == 1) &&
 			Com_ServerState())
@@ -847,6 +851,12 @@ M_Main_Draw(menuframework_s *m)
 void
 M_Menu_Main_f(void)
 {
+	/* the menu key, or a tap, during "optimize speed" (TASK374) stops it; its page opens again on the next frame */
+	if (Optimize_StopSpeed())
+	{
+		return;
+	}
+
 	InitMainMenu();
 	s_main.draw = M_Main_Draw;
 	s_main.key  = Default_MenuKey;
@@ -998,8 +1008,14 @@ int keys_cursor;
 static int menukeyitem_bind;
 
 static menuframework_s s_keys_menu;
+static menuframework_s s_multiplayer_keys_menu;
+static menuframework_s s_controller_buttons_menu;
+static menuframework_s s_controller_alt_buttons_menu;
 static menuframework_s s_joy_menu;
 static menuaction_s s_keys_actions[ARRLEN(bindnames)];
+
+static const char keys_statusbar[] = "ENTER to change, BACKSPACE to clear";
+static void GamepadMenu_StatusPrompt(menuframework_s *m);
 
 static void
 M_UnbindCommand(char *command, int scope)
@@ -1081,6 +1097,65 @@ M_FindKeysForCommand(char *command, int *twokeys, int scope)
 	}
 }
 
+/* the next key or button is the answer: until it comes the action keeps the keys it has (FIX526) */
+static void
+M_WaitForKey(menuframework_s *m, const char *statusbar)
+{
+	M_SetArmed(&menukeyitem_bind, true);
+	Menu_SetStatusBar(m, statusbar);
+}
+
+/*
+ * The wait is over, with an answer or without one, and the line under the
+ * page says so. The four pages share the flag, so each gets its line back.
+ * It is their close hook too, and M_PushMenu calls it: a wait ends with its
+ * page, and when another page covers that one (FIX524).
+ */
+static void
+M_EndWait(menuframework_s *m)
+{
+	(void)m;
+
+	if (!menukeyitem_bind)
+	{
+		return;
+	}
+
+	M_SetArmed(&menukeyitem_bind, false);
+	Menu_SetStatusBar(&s_keys_menu, keys_statusbar);
+	Menu_SetStatusBar(&s_multiplayer_keys_menu, keys_statusbar);
+	GamepadMenu_StatusPrompt(&s_controller_buttons_menu);
+	GamepadMenu_StatusPrompt(&s_controller_alt_buttons_menu);
+}
+
+/*
+ * The answer: the key is bound to command, in the place of the keys that
+ * command has in scope if it has two. They stay where there is no new one:
+ * "bind" refuses '^' and '~', and says so, and a line that finds no room in
+ * the command buffer does not run. The last byte of the buffer may be used
+ * here (Cbuf_InsertText), which Cbuf_Fits leaves free.
+ */
+static void
+M_BindKey(int key, char *command, int scope)
+{
+	char cmd[1024];
+	int keys[2];
+
+	Com_sprintf(cmd, sizeof(cmd), "bind \"%s\" \"%s\"\n", Key_KeynumToString(key), command);
+
+	if ((key != '^') && (key != '~') && Cbuf_Fits(strlen(cmd) - 1))
+	{
+		M_FindKeysForCommand(command, keys, scope);
+
+		if (keys[1] != -1)
+		{
+			M_UnbindCommand(command, scope);
+		}
+	}
+
+	Cbuf_InsertText(cmd);
+}
+
 static void
 KeyCursorDrawFunc(menuframework_s *menu)
 {
@@ -1144,24 +1219,6 @@ DrawKeyBindingFunc(void *self)
 }
 
 static void
-KeyBindingFunc(void *self)
-{
-	menuaction_s *a = (menuaction_s *)self;
-	int keys[2];
-
-	M_FindKeysForCommand(bindnames[a->generic.localdata[0]][0], keys, KEYS_KEYBOARD_MOUSE);
-
-	if (keys[1] != -1)
-	{
-		M_UnbindCommand(bindnames[a->generic.localdata[0]][0], KEYS_KEYBOARD_MOUSE);
-	}
-
-	M_SetArmed(&menukeyitem_bind, true);
-
-	Menu_SetStatusBar(&s_keys_menu, "press a key or button for this action");
-}
-
-static void
 Keys_MenuInit(void)
 {
 	int i;
@@ -1183,7 +1240,7 @@ Keys_MenuInit(void)
 		Menu_AddItem(&s_keys_menu, (void *)&s_keys_actions[i]);
 	}
 
-	Menu_SetStatusBar(&s_keys_menu, "ENTER to change, BACKSPACE to clear");
+	Menu_SetStatusBar(&s_keys_menu, keys_statusbar);
 	Menu_Center(&s_keys_menu);
 }
 
@@ -1197,15 +1254,10 @@ Keys_MenuKey(menuframework_s *m, int key)
 		// Any key/button except from the game controller and escape keys
 		if ((key != K_ESCAPE) && (key != '`') && (key < K_JOY_FIRST_BTN))
 		{
-			char cmd[1024];
-
-			Com_sprintf(cmd, sizeof(cmd), "bind \"%s\" \"%s\"\n",
-						Key_KeynumToString(key), bindnames[item->generic.localdata[0]][0]);
-			Cbuf_InsertText(cmd);
+			M_BindKey(key, bindnames[item->generic.localdata[0]][0], KEYS_KEYBOARD_MOUSE);
 		}
 
-		Menu_SetStatusBar(m, "ENTER to change, BACKSPACE to clear");
-		M_SetArmed(&menukeyitem_bind, false);
+		M_EndWait(m);
 		return menu_out_sound;
 	}
 
@@ -1213,7 +1265,7 @@ Keys_MenuKey(menuframework_s *m, int key)
 	switch (key)
 	{
 	case K_ENTER:
-		KeyBindingFunc(item);
+		M_WaitForKey(m, "press a key or button for this action");
 		return menu_in_sound;
 	case K_DEL:
 	case K_BACKSPACE: /* delete bindings */
@@ -1230,6 +1282,7 @@ M_Menu_Keys_f(void)
 	Keys_MenuInit();
 	s_keys_menu.draw = Default_MenuDraw;
 	s_keys_menu.key  = Keys_MenuKey;
+	s_keys_menu.close = M_EndWait;
 
 	M_PushMenu(&s_keys_menu);
 }
@@ -1249,7 +1302,6 @@ char *multiplayer_key_bindnames[][2] =
 	{"wave 4", "wave 4"},
 };
 
-static menuframework_s s_multiplayer_keys_menu;
 static menuaction_s s_multiplayer_keys_actions[ARRLEN(multiplayer_key_bindnames)];
 
 static void
@@ -1290,24 +1342,6 @@ MultiplayerDrawKeyBindingFunc(void *self)
 }
 
 static void
-MultiplayerKeyBindingFunc(void *self)
-{
-	menuaction_s *a = (menuaction_s *)self;
-	int keys[2];
-
-	M_FindKeysForCommand(multiplayer_key_bindnames[a->generic.localdata[0]][0], keys, KEYS_ALL);
-
-	if (keys[1] != -1)
-	{
-		M_UnbindCommand(multiplayer_key_bindnames[a->generic.localdata[0]][0], KEYS_ALL);
-	}
-
-	M_SetArmed(&menukeyitem_bind, true);
-
-	Menu_SetStatusBar(&s_multiplayer_keys_menu, "press a key or button for this action");
-}
-
-static void
 MultiplayerKeys_MenuInit(void)
 {
 	int i;
@@ -1329,7 +1363,7 @@ MultiplayerKeys_MenuInit(void)
 		Menu_AddItem(&s_multiplayer_keys_menu, (void *)&s_multiplayer_keys_actions[i]);
 	}
 
-	Menu_SetStatusBar(&s_multiplayer_keys_menu, "ENTER to change, BACKSPACE to clear");
+	Menu_SetStatusBar(&s_multiplayer_keys_menu, keys_statusbar);
 	Menu_Center(&s_multiplayer_keys_menu);
 }
 
@@ -1343,15 +1377,10 @@ MultiplayerKeys_MenuKey(menuframework_s *m, int key)
 		// Any key/button but the escape ones
 		if ((key != K_ESCAPE) && (key != '`'))
 		{
-			char cmd[1024];
-
-			Com_sprintf(cmd, sizeof(cmd), "bind \"%s\" \"%s\"\n",
-						Key_KeynumToString(key), multiplayer_key_bindnames[item->generic.localdata[0]][0]);
-			Cbuf_InsertText(cmd);
+			M_BindKey(key, multiplayer_key_bindnames[item->generic.localdata[0]][0], KEYS_ALL);
 		}
 
-		Menu_SetStatusBar(m, "ENTER to change, BACKSPACE to clear");
-		M_SetArmed(&menukeyitem_bind, false);
+		M_EndWait(m);
 		return menu_out_sound;
 	}
 
@@ -1359,7 +1388,7 @@ MultiplayerKeys_MenuKey(menuframework_s *m, int key)
 	switch (key)
 	{
 	case K_ENTER:
-		MultiplayerKeyBindingFunc(item);
+		M_WaitForKey(m, "press a key or button for this action");
 		return menu_in_sound;
 	case K_DEL:
 	case K_BACKSPACE: /* delete bindings */
@@ -1376,6 +1405,7 @@ M_Menu_Multiplayer_Keys_f(void)
 	MultiplayerKeys_MenuInit();
 	s_multiplayer_keys_menu.draw = Default_MenuDraw;
 	s_multiplayer_keys_menu.key  = MultiplayerKeys_MenuKey;
+	s_multiplayer_keys_menu.close = M_EndWait;
 
 	M_PushMenu(&s_multiplayer_keys_menu);
 }
@@ -1453,7 +1483,6 @@ char *controller_bindnames[][2] =
 	{"+joyaltselector", "alt buttons modifier"}
 };
 
-static menuframework_s s_controller_buttons_menu;
 static menuaction_s s_controller_buttons_actions[ARRLEN(controller_bindnames)];
 
 static void
@@ -1494,24 +1523,6 @@ DrawControllerButtonBindingFunc(void *self)
 }
 
 static void
-ControllerButtonBindingFunc(void *self)
-{
-	menuaction_s *a = (menuaction_s *)self;
-	int keys[2];
-
-	M_FindKeysForCommand(controller_bindnames[a->generic.localdata[0]][0], keys, KEYS_CONTROLLER);
-
-	if (keys[1] != -1)
-	{
-		M_UnbindCommand(controller_bindnames[a->generic.localdata[0]][0], KEYS_CONTROLLER);
-	}
-
-	M_SetArmed(&menukeyitem_bind, true);
-
-	Menu_SetStatusBar(&s_controller_buttons_menu, "press a button for this action");
-}
-
-static void
 ControllerButtons_MenuInit(void)
 {
 	int i;
@@ -1547,15 +1558,10 @@ ControllerButtons_MenuKey(menuframework_s *m, int key)
 		// Only controller buttons allowed
 		if (key >= K_JOY_FIRST_BTN)
 		{
-			char cmd[1024];
-
-			Com_sprintf(cmd, sizeof(cmd), "bind \"%s\" \"%s\"\n",
-					Key_KeynumToString(key), controller_bindnames[item->generic.localdata[0]][0]);
-			Cbuf_InsertText(cmd);
+			M_BindKey(key, controller_bindnames[item->generic.localdata[0]][0], KEYS_CONTROLLER);
 		}
 
-		GamepadMenu_StatusPrompt(m);
-		M_SetArmed(&menukeyitem_bind, false);
+		M_EndWait(m);
 		return menu_out_sound;
 	}
 
@@ -1563,7 +1569,7 @@ ControllerButtons_MenuKey(menuframework_s *m, int key)
 	switch (key)
 	{
 		case K_ENTER:
-			ControllerButtonBindingFunc(item);
+			M_WaitForKey(m, "press a button for this action");
 			return menu_in_sound;
 		case K_DEL:
 		case K_BACKSPACE:
@@ -1580,6 +1586,7 @@ M_Menu_ControllerButtons_f(void)
 	ControllerButtons_MenuInit();
 	s_controller_buttons_menu.draw = GamepadMenu_Draw;
 	s_controller_buttons_menu.key  = ControllerButtons_MenuKey;
+	s_controller_buttons_menu.close = M_EndWait;
 
 	M_PushMenu(&s_controller_buttons_menu);
 }
@@ -1620,7 +1627,6 @@ char *controller_alt_bindnames[][2] =
 	{"cmd help", "help computer"}
 };
 
-static menuframework_s s_controller_alt_buttons_menu;
 static menuaction_s s_controller_alt_buttons_actions[ARRLEN(controller_alt_bindnames)];
 
 static void
@@ -1661,24 +1667,6 @@ DrawControllerAltButtonBindingFunc(void *self)
 }
 
 static void
-ControllerAltButtonBindingFunc(void *self)
-{
-	menuaction_s *a = (menuaction_s *)self;
-	int keys[2];
-
-	M_FindKeysForCommand(controller_alt_bindnames[a->generic.localdata[0]][0], keys, KEYS_CONTROLLER_ALT);
-
-	if (keys[1] != -1)
-	{
-		M_UnbindCommand(controller_alt_bindnames[a->generic.localdata[0]][0], KEYS_CONTROLLER_ALT);
-	}
-
-	M_SetArmed(&menukeyitem_bind, true);
-
-	Menu_SetStatusBar(&s_controller_alt_buttons_menu, "press a button for this action");
-}
-
-static void
 ControllerAltButtons_MenuInit(void)
 {
 	int i;
@@ -1714,8 +1702,6 @@ ControllerAltButtons_MenuKey(menuframework_s *m, int key)
 		// Only controller buttons allowed, different from the alt buttons modifier
 		if (key >= K_JOY_FIRST_BTN && (keybindings[key] == NULL || strcmp(keybindings[key], "+joyaltselector") != 0))
 		{
-			char cmd[1024];
-
 			// else Key_Event has done it. The modifier does not tell: also while it is held, a button
 			// that has a binding, and whose alternate has none, comes as itself
 			if (key < K_JOY_FIRST_BTN_ALT)
@@ -1723,13 +1709,10 @@ ControllerAltButtons_MenuKey(menuframework_s *m, int key)
 				key = key + (K_JOY_FIRST_BTN_ALT - K_JOY_FIRST_BTN);   // change input to its ALT mode
 			}
 
-			Com_sprintf(cmd, sizeof(cmd), "bind \"%s\" \"%s\"\n",
-					Key_KeynumToString(key), controller_alt_bindnames[item->generic.localdata[0]][0]);
-			Cbuf_InsertText(cmd);
+			M_BindKey(key, controller_alt_bindnames[item->generic.localdata[0]][0], KEYS_CONTROLLER_ALT);
 		}
 
-		GamepadMenu_StatusPrompt(m);
-		M_SetArmed(&menukeyitem_bind, false);
+		M_EndWait(m);
 		return menu_out_sound;
 	}
 
@@ -1737,7 +1720,7 @@ ControllerAltButtons_MenuKey(menuframework_s *m, int key)
 	switch (key)
 	{
 		case K_ENTER:
-			ControllerAltButtonBindingFunc(item);
+			M_WaitForKey(m, "press a button for this action");
 			return menu_in_sound;
 		case K_DEL:
 		case K_BACKSPACE:
@@ -1754,6 +1737,7 @@ M_Menu_ControllerAltButtons_f(void)
 	ControllerAltButtons_MenuInit();
 	s_controller_alt_buttons_menu.draw = GamepadMenu_Draw;
 	s_controller_alt_buttons_menu.key  = ControllerAltButtons_MenuKey;
+	s_controller_alt_buttons_menu.close = M_EndWait;
 
 	M_PushMenu(&s_controller_alt_buttons_menu);
 }
@@ -7929,6 +7913,7 @@ Walk_Screen(int depth)
 		if (binding)
 		{
 			grayed = false;
+			binds = Walk_Bindings();
 		}
 		else if (it->flags & QMF_GRAYED)
 		{
@@ -7972,8 +7957,7 @@ Walk_Screen(int depth)
 
 		if (binding)
 		{
-			/* select on a binding item enters bind mode (an item with two
-			   keys bound is cleared first, by design), and back leaves it
+			/* select on a binding item enters bind mode, and back leaves it
 			   binding nothing: no binding changes and nothing is queued */
 			if (!Walk_On(m, depth) || !menukeyitem_bind)
 			{
@@ -7983,7 +7967,6 @@ Walk_Screen(int depth)
 			}
 			else
 			{
-				binds = Walk_Bindings();
 				queued = cmd_text.cursize;
 				Walk_Key(K_ESCAPE);
 
@@ -8108,6 +8091,7 @@ M_Init(void)
 	Cmd_AddCommand("playermodels", ListModels_f);
 	RTPreset_Init();   /* rt_preset and rt_ab (TASK195) */
 	Optimize_Init();   /* the settings optimizer's command and cvars (TASK203) */
+	Optimize_SetSpeedShow(M_Menu_GfxSpeed_f);   /* and that of "optimize speed" the presets' page (TASK374) */
 	Optimize_SetShow(M_Menu_OptimizeResult_f);   /* the end of the menu's run opens its result screen (TASK332) */
 
 	Cmd_AddCommand("menu_main", M_Menu_Main_f);
@@ -8150,6 +8134,7 @@ M_Init(void)
 	 * here, at the client's start, so the value config.cfg set is written
 	 * again at quit whether or not the video menu is opened */
 	Cvar_Get("vid_preset_saved", "", CVAR_ARCHIVE);   /* VIDGFX_SAVED_CVAR */
+	Cvar_Get("vid_gpu_speed", "", CVAR_ARCHIVE);      /* VIDGFX_SPEED_CVAR (TASK374), for the same reason */
 
 	// cache the cursor frames
 	for (int i = 0; i < NUM_CURSOR_FRAMES; i++)

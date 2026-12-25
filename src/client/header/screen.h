@@ -57,6 +57,7 @@ extern	cvar_t		*crosshair;
 extern	vrect_t		scr_vrect; /* position of render window */
 
 void SCR_AddDirtyPoint(int x, int y);
+void SCR_DirtyRect(int x, int y, int w, int h);
 void SCR_DirtyScreen(void);
 
 void SCR_LoadImageWithPalette(char *filename, byte **pic, byte **palette,

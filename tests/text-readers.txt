@@ -116,3 +116,4 @@ tests/unit/main.c|1|opendir(path)|the suite's scratch directory
 tests/unit/test_md5import.c|1|opendir(dir)|the suite's scratch directory
 scripts/bench/core/lock.sh|1|for _ls_x in "$_ls_d"/*|the state of the lock
 tests/unit/test_menu_slots.c|1|scandir(...|the suite's scratch directory
+tests/unit/test_optimize.c|1|glob(sources[i], i ? GLOB_APPEND : 0, NULL, &g)|C sources of src/client and src/common, for the cvars they register

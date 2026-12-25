@@ -697,6 +697,10 @@ cvar_t *Cvar_SetByRenderer(const char *var_name, const char *value);
 /* r_rt_available and r_gpu, goes in also while a server's line runs, which may not */
 /* write them itself (TASK193) */
 
+void Cvar_SetValueByRenderer(const char *var_name, float value);
+
+/* the same for a number, written as Cvar_SetValue writes it (TASK374) */
+
 cvar_t *Cvar_ForceSet(const char *var_name, const char *value);
 
 /* will set the variable even if NOSET or LATCH */
@@ -755,6 +759,11 @@ void Cvar_RestoreGame(void);
 
 /* the game directory of the player again, when a connection ends */
 
+void Cvar_GameChanged(void);
+
+/* the engine calls it before the config files of a new game directory run: */
+/* what the change of the cvar still owes is done, whatever they do (FIX529) */
+
 qboolean Cvar_Exists(const char *var_name);
 
 /* is there a cvar of that name, as a line would find it */
@@ -799,6 +808,11 @@ const char *Cvar_ServerReplaced(const char *var_name);
 
 void Cvar_Borrow(const char *var_name, const char *value);
 void Cvar_GiveBack(const char *var_name);
+int Cvar_LentWrites(void);
+
+/* how often a line with a server's bytes in it, a demo's text too, has */
+/* changed the value of a cvar that was borrowed then. What the renderer */
+/* writes in such a line does not count (TASK374). */
 
 /* sets a registered cvar for the engine's use (FIX483). Until GiveBack, */
 /* the configuration has the value from before, and the player's text sets */
@@ -1127,6 +1141,7 @@ void Com_DPrintf(const char *fmt, ...) PRINTF_ATTR(1, 2);
 void Com_VPrintf(int print_level, const char *fmt, va_list argptr); /* print_level is PRINT_ALL or PRINT_DEVELOPER */
 void Com_MDPrintf(const char *fmt, ...) PRINTF_ATTR(1, 2);
 YQ2_ATTR_NORETURN_FUNCPTR void Com_Error(int code, const char *fmt, ...) PRINTF_ATTR(2, 3);
+qboolean Com_InError(void);
 YQ2_ATTR_NORETURN void Com_Quit(void);
 
 /* Ugly work around for unsupported
@@ -1187,6 +1202,7 @@ extern int time_after_ref;
 
 void Qcommon_Init(int argc, char **argv);
 void Qcommon_ExecConfigs(qboolean addEarlyCmds);
+void Qcommon_ExecDueConfigs(void);
 void Qcommon_ConfigNotLoaded(void);
 qboolean Qcommon_ConfigAsked(const char *text);
 void Qcommon_ConfigLoaded(void);
