@@ -2033,26 +2033,63 @@ VidRules_OptimizeCursor(const vidoptres_in_t *in)
 }
 
 /*
- * The graphics presets (TASK354, vidrules.h): one row per cvar, one column
- * per preset, the card's "Proposed settings" table. A timing run changes
- * the numbers here and nothing else. NULL: the preset leaves the cvar as
- * it is (Performance draws no ray-traced effect, so its denoiser is the
- * player's). r_retexturing is "upscaled textures": it loads the PNGs
- * upscale_textures writes, where they are.
+ * The graphics presets (TASK354, TASK374, vidrules.h): the cvars a preset
+ * sets. A value here is every preset's: upscaled textures (r_retexturing
+ * loads the PNGs upscale_textures writes, where they are), MD5 models and
+ * anisotropy 16 cost nothing that shows (docs/runbook/TASK374.md). NULL:
+ * the look's own (gfx_looks).
  */
 static const vidgfx_row_t gfx_rows[VIDGFX_ROWS] = {
-	/* cvar               restart  Performance  Balanced  Quality */
-	{ "r_presentation",   1,     { "0",       "3",      "3" } },
-	{ "r_metalfx",        0,     { "2",       "2",      "2" } },
-	/* Quality's 0.75 is a placeholder: it waits for the timing of TASK354's first acceptance criterion */
-	{ "r_metalfx_scale",  0,     { "0.5",     "0.5",    "0.75" } },
-	{ "r_rt_denoiser",    0,     { NULL,      "1",      "1" } },
-	/* Performance's 16 is a placeholder: it waits for the timing of TASK354's first acceptance criterion */
-	{ "r_anisotropic",    0,     { "16",      "16",     "16" } },
-	{ "r_md5",            1,     { "0",       "1",      "1" } },
-	{ "r_retexturing",    1,     { "0",       "1",      "1" } },
-	{ "r_hdr",            0,     { "0",       "0",      "0" } },
+	/* cvar               restart  value */
+	{ "r_presentation",   1,     NULL },
+	{ "r_metalfx",        0,     NULL },
+	{ "r_metalfx_scale",  0,     NULL },
+	{ "r_rt_denoiser",    0,     NULL },
+	{ "r_anisotropic",    0,     "16" },
+	{ "r_md5",            1,     "1" },
+	{ "r_retexturing",    1,     "1" },
+	{ "r_hdr",            0,     "0" },
 };
+
+/*
+ * The looks, the best first, and the time of a frame of each: ms is the one
+ * at VIDGFX_REF_W x VIDGFX_REF_H on the GPU of speed 1, an Apple M6, and
+ * fixed the part of it that does not shrink with the output.
+ * Source: the median rates of three runs, demo1.dm2, without MTL_GPU_TIME,
+ * commit eb4b281e5 (docs/runbook/TASK374.md): 1000 / fps. fixed is what the
+ * line through the rates at 1/2 and at 0.67 leaves at no pixels. The two
+ * times marked so are not measured, but on that line.
+ *
+ * The order is the owner's to change: no look is drawn below 1/2 of the
+ * output's width, for there Stock at full size looks better.
+ */
+static const vidgfx_look_t gfx_looks[] = {
+	/* presentation, scaler, scale, ms, fixed */
+	{ "3", 0, "1",      400.0, 6.6 },
+	{ "3", 2, "0.75",   227.3, 6.6 },
+	{ "3", 2, "0.6667", 181.8, 6.6 },
+	{ "3", 2, "0.5",    104.2, 6.6 },
+	{ "1", 0, "1",       39.4, 7.4 },	/* not measured */
+	{ "1", 2, "0.75",    25.4, 7.4 },	/* not measured */
+	{ "1", 2, "0.6667",  21.7, 7.4 },
+	{ "1", 2, "0.5",     15.4, 7.4 },
+	{ "0", 0, "1",       0.48, 0.0 },
+};
+
+/*
+ * The speed of a GPU, as a share of the M6's, by r_gpu: its Apple family
+ * and its name. Only the M6 is measured. The other two are cautious starts
+ * and no measurement: a third of it from family 9 on, and below that as
+ * much less as the renderer's own default height has fewer pixels there
+ * (rm_fx_default_rows: 720 lines, not 1080).
+ */
+static const struct { const char *name; int family; float speed; } gfx_speeds[] = {
+	{ "Apple M6", 0, 1.0f },
+	{ NULL, 9, 1.0f / 3.0f },	/* not measured */
+	{ NULL, 0, 4.0f / 27.0f },	/* not measured */
+};
+
+static const int gfx_targets[VIDGFX_COUNT] = { 120, 60, 30 };
 
 int
 VidRules_GfxNum(void)
@@ -2074,29 +2111,92 @@ VidRules_GfxName(int p)
 	return (p < 0 || p > VIDGFX_CUSTOM) ? NULL : names[p];
 }
 
-const char *
-VidRules_GfxValue(int p, int i, int available, int modemask)
+int
+VidRules_GfxTarget(int p)
 {
+	return (p < 0 || p >= VIDGFX_COUNT) ? 0 : gfx_targets[p];
+}
+
+const vidgfx_look_t *
+VidRules_GfxLook(int look)
+{
+	return (look < 0 || look >= ARRSIZE(gfx_looks)) ? NULL : &gfx_looks[look];
+}
+
+float
+VidRules_GfxSpeed(const char *gpu)
+{
+	const int family = gpu ? atoi(gpu) : 0;
+	const char *name = gpu ? strchr(gpu, ' ') : NULL;
+
+	for (int i = 0; i < ARRSIZE(gfx_speeds) - 1; i++)
+	{
+		if (gfx_speeds[i].name ? (name && !strcmp(name + 1, gfx_speeds[i].name)) : family >= gfx_speeds[i].family)
+		{
+			return gfx_speeds[i].speed;
+		}
+	}
+	return gfx_speeds[ARRSIZE(gfx_speeds) - 1].speed;
+}
+
+double
+VidRules_GfxTime(int look, float speed, int w, int h)
+{
+	const vidgfx_look_t *l = VidRules_GfxLook(look);
+	const double share = (w > 0 && h > 0) ? (double)w * h / ((double)VIDGFX_REF_W * VIDGFX_REF_H) : 1.0;
+
+	return (l && speed > 0.0f) ? (l->fixed + (l->ms - l->fixed) * share) / speed : HUGE_VAL;
+}
+
+/* capability, never speed (decision 0014): the presentation's own item offers it, and a smaller view has a scaler; a
+   mask of 0 is not known */
+static int
+GfxRuns(const vidgfx_look_t *l, int available, int modemask)
+{
+	return VidRules_PresentationMode(atoi(l->presentation), "metal", available, modemask).enabled &&
+		(!l->metalfx || !modemask || rm_fx_fallback(l->metalfx, (unsigned)modemask));
+}
+
+int
+VidRules_GfxFit(int p, float speed, int w, int h, int available, int modemask)
+{
+	const double most = 1000.0 / ((p < 0 || p >= VIDGFX_COUNT) ? gfx_targets[0] : gfx_targets[p]);
+	int look = 0;
+
+	while (look < ARRSIZE(gfx_looks) - 1 && (!GfxRuns(&gfx_looks[look], available, modemask) ||
+		VidRules_GfxTime(look, speed, w, h) > most))
+	{
+		look++;
+	}
+	return look;
+}
+
+const char *
+VidRules_GfxValue(int look, int i, int modemask)
+{
+	static const char *const modes[] = { "0", "1", "2", "3" };
 	const vidgfx_row_t *r = VidRules_GfxRow(i);
+	const vidgfx_look_t *l = VidRules_GfxLook(look);
 
-	if (!r || p < 0 || p >= VIDGFX_COUNT)
+	if (!r || !l || r->value)
 	{
-		return NULL;
+		return (r && l) ? r->value : NULL;
 	}
-	/* capability is the only limit (decision 0014): a look its own item refuses here is stock lighting (TASK193) */
-	if (!strcmp(r->cvar, "r_presentation") && r->value[p] &&
-		!VidRules_PresentationMode(atoi(r->value[p]), "metal", available, modemask).enabled)
+	if (!strcmp(r->cvar, "r_presentation"))
 	{
-		return "0";
+		return l->presentation;
 	}
-	/* the scaler this GPU runs for the one asked (FIX439): the renderer writes nothing back; a mask of 0 is not known */
-	if (modemask && !strcmp(r->cvar, "r_metalfx") && r->value[p])
+	if (!strcmp(r->cvar, "r_metalfx"))
 	{
-		static const char *const modes[] = { "0", "1", "2", "3" };
-
-		return modes[rm_fx_fallback(rm_fx_read((float)atof(r->value[p])), (unsigned)modemask)];
+		/* the scaler this GPU runs for the one asked (FIX439): the renderer writes nothing back */
+		return modes[modemask ? rm_fx_fallback(l->metalfx, (unsigned)modemask) : l->metalfx];
 	}
-	return r->value[p];
+	if (!strcmp(r->cvar, "r_metalfx_scale"))
+	{
+		return l->scale;
+	}
+	/* the denoiser: Stock draws no ray-traced effect, so it is the player's */
+	return strcmp(l->presentation, "0") ? "1" : NULL;
 }
 
 /* a cvar's text as a number: 0 and no number for "" or trailing text */
@@ -2114,46 +2214,28 @@ GfxNumber(const char *s, double *v)
 }
 
 int
-VidRules_GfxMatch(const char *const *values, int available, int modemask)
+VidRules_GfxHolds(const char *const *values, int look, int modemask)
 {
-	for (int p = 0; p < VIDGFX_COUNT; p++)
+	for (int i = 0; i < ARRSIZE(gfx_rows); i++)
 	{
-		int i;
+		const char *want = VidRules_GfxValue(look, i, modemask);
+		double a, b;
 
-		for (i = 0; i < ARRSIZE(gfx_rows); i++)
+		if (want && (!GfxNumber(values[i], &a) || !GfxNumber(want, &b) || fabs(a - b) > 1e-4))
 		{
-			const char *want = VidRules_GfxValue(p, i, available, modemask);
-			double a, b;
-
-			if (!want)
-			{
-				continue;
-			}
-			if (!GfxNumber(values[i], &a) || !GfxNumber(want, &b) || fabs(a - b) > 1e-4)
-			{
-				break;
-			}
-		}
-		if (i == ARRSIZE(gfx_rows))
-		{
-			return p;
+			return 0;
 		}
 	}
-	return VIDGFX_CUSTOM;
+	return VidRules_GfxLook(look) != NULL;
 }
 
 vidrule_t
 VidRules_GfxPreset(int p, const char *renderer, int available, int modemask)
 {
-	static const char *notes[VIDGFX_COUNT] = {
-		"stock light, MetalFX at 1/2",
-		"ray traced, MetalFX at 1/2",
-		"ray traced, MetalFX 3/4, MD5",
-	};
-	/* without the temporal scaler no preset is ray traced (VidRules_PresentationMode) and the spatial one runs */
-	static const char *spatial[2][VIDGFX_COUNT] = {
-		{ "stock light, spatial at 1/2", "no ray tracing, spatial 1/2", "no ray tracing, spatial 3/4" },
-		{ "stock light, spatial at 1/2", "stock light, spatial at 1/2", "stock light, spatial at 3/4" },
+	static const char *const notes[3][VIDGFX_COUNT] = {
+		{ "aims at 120 frames a second", "aims at 60 frames a second", "aims at 30 frames a second" },
+		{ "120 fps, no ray tracing", "60 fps, no ray tracing", "30 fps, no ray tracing" },
+		{ "120 fps, no temporal scaler", "60 fps, no temporal scaler", "30 fps, no temporal scaler" },
 	};
 
 	if (p < -1 || p > VIDGFX_CUSTOM)
@@ -2172,16 +2254,46 @@ VidRules_GfxPreset(int p, const char *renderer, int available, int modemask)
 	{
 		return (vidrule_t){ 1, "your own settings" };
 	}
-	if (modemask && !(modemask & VIDMFX_TEMPORAL))
+	/* what the device lacks for the better looks */
+	return (vidrule_t){ 1, notes[!available ? 1 : (modemask && !(modemask & VIDMFX_TEMPORAL)) ? 2 : 0][p] };
+}
+
+int
+VidRules_GfxWord(int p, int look, char *out, size_t len)
+{
+	const vidgfx_look_t *l = VidRules_GfxLook(look);
+	const int n = l ? snprintf(out, len, VIDGFX_WORD "%d:%s:%s", p, l->presentation, l->scale) : -1;
+
+	return n > 0 && (size_t)n < len;
+}
+
+int
+VidRules_GfxApplied(const char *saved, int *look)
+{
+	const size_t n = strlen(VIDGFX_WORD), len = saved ? strcspn(saved, " ") : 0;
+	int p;
+
+	*look = -1;
+	if (len <= n || strncmp(saved, VIDGFX_WORD, n) || saved[n] < '0' || saved[n] >= '0' + VIDGFX_COUNT)
 	{
-		return (vidrule_t){ 1, (modemask & VIDMFX_SPATIAL) ? spatial[available != 0][p] :
-			(p != VIDGFX_PERFORMANCE && !available) ? "no ray tracing, no MetalFX" : "stock light, no MetalFX" };
+		return -1;
 	}
-	if (p != VIDGFX_PERFORMANCE && !available)
+	p = saved[n] - '0';
+	if (len == n + 1)
 	{
-		return (vidrule_t){ 1, "no ray tracing: stock light" };
+		return p;	/* an older build's */
 	}
-	return (vidrule_t){ 1, notes[p] };
+	for (int l = 0; l < ARRSIZE(gfx_looks); l++)
+	{
+		char word[VIDGFX_WORDLEN];
+
+		if (VidRules_GfxWord(p, l, word, sizeof(word)) && strlen(word) == len && !strncmp(saved, word, len))
+		{
+			*look = l;
+			return p;
+		}
+	}
+	return -1;
 }
 
 int

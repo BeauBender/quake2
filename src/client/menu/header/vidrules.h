@@ -246,7 +246,7 @@ int VidRules_PresentationIndex(float value);
  * r_rt_available 0); Ray traced "needs the MetalFX temporal scaler" on a
  * GPU without it (modemask, VidRules_ModeMask's; 0 is a mask not
  * published yet, which greys nothing). An unknown mode is greyed. The
- * presets (VidRules_GfxValue) and the optimizer's presentation row
+ * presets (VidRules_GfxFit) and the optimizer's presentation row
  * (vidopt_in_t's pres_why) ask this rule too.
  */
 vidrule_t VidRules_PresentationMode(int mode, const char *renderer, int available, int modemask);
@@ -702,29 +702,40 @@ int Optimize_View(vidoptres_in_t *in, const char *before[RTPRESET_MAXROWS], cons
 int Optimize_Choose(int choice);
 
 /*
- * The graphics presets (TASK354): Performance, Balanced and Quality, the
- * first item of the video menu. One table in vidrules.c, a row per cvar
- * and a column per preset, is every value a preset sets; a NULL cell is a
- * cvar that preset leaves alone. restart is 1 for a cvar the Metal
- * renderer, the only one with presets, takes whole only at vid_restart: it
- * reads it as it starts, or as it loads each model or image. The table for
- * players in doc/040_cvarlist.md marks the same ones.
+ * The graphics presets (TASK354, TASK374): Performance, Balanced and
+ * Quality, the first item of the video menu. A preset is a target, 120, 60
+ * and 30 frames a second (the owner's rule, 2026-12-24), and its values are
+ * a look's: the best one of the ordered list in vidrules.c that is expected
+ * to hold the target on this GPU at this output size. A look is given by its
+ * index in the list, 0 the best.
  *
- * VidRules_GfxValue: the value preset p writes to row i on this device
- * (available, r_rt_available; modemask, VidRules_ModeMask's, 0 when not
- * published yet): where VidRules_PresentationMode refuses the preset's
- * presentation it is stock (capability is the only limit, decision
- * 0014), and r_metalfx is the scaler the GPU runs for the preset's
- * (common/rm_fx_fallback.h, the renderer's own fallback), so the
- * renderer writes nothing back and the preset keeps matching (FIX439).
- * VidRules_GfxMatch: the preset whose every value the
- * cvars hold (values[i] is row i's cvar as a string; numbers compared
- * as numbers), VIDGFX_CUSTOM when none. VidRules_GfxPreset: the item's
- * rule for preset -1, else the note of preset p (greyed only off Metal).
+ * VidRules_GfxFit: the look for preset p on a GPU of that speed
+ * (VidRules_GfxSpeed's for r_gpu, "<Apple family> <name>"; 1 is an Apple
+ * M6), at an output of w x h pixels (the size the times were measured at
+ * when it is not known), on this device (available, r_rt_available;
+ * modemask, VidRules_ModeMask's, 0 when not published yet). It never fails:
+ * the last look, Stock at full size, is the last answer. VidRules_GfxTime is
+ * the time expected of a look's frame, in ms.
+ *
+ * VidRules_GfxValue: what a look writes to row i, NULL where it leaves the
+ * cvar alone. r_metalfx is the scaler the GPU runs for the look's
+ * (common/rm_fx_fallback.h, the renderer's own fallback), so the renderer
+ * writes nothing back and the look still matches (FIX439). restart is 1 for
+ * a cvar the Metal renderer, the only one with presets, takes whole only at
+ * vid_restart: it reads it as it starts, or as it loads each model or image.
+ * VidRules_GfxHolds: whether the cvars hold a look (values[i] is row i's
+ * cvar as a string; numbers compared as numbers). VidRules_GfxPreset: the
+ * item's rule for preset -1, else the note of preset p, its target (greyed
+ * only off Metal).
  *
  * The player's own values, kept before a preset is first applied, are
  * one string (vid_preset_saved), "<cvar>=<value>" per row, space
- * separated, after "preset=<p>", the preset applied last (videomenu.c).
+ * separated, after the word of the preset applied last (videomenu.c),
+ * "preset=<p>:<r_presentation>:<r_metalfx_scale>": with the look that was
+ * chosen, so that another output size does not make it Custom.
+ * VidRules_GfxWord writes the word; VidRules_GfxApplied reads the preset, -1
+ * for no such word, and the look, -1 for the word of an older build, which
+ * is "preset=<p>" alone.
  * VidRules_GfxSaveText writes the values; VidRules_GfxSavedValue reads
  * row i's value back, 0 when the text holds none for it or holds one that
  * is not a number (a server cannot set the cvar, but the read-back
@@ -736,23 +747,44 @@ int Optimize_Choose(int choice);
 #define VIDGFX_CUSTOM 3
 #define VIDGFX_COUNT 3          /* the presets; VIDGFX_CUSTOM is the menu's fourth entry */
 #define VIDGFX_SAVED_CVAR "vid_preset_saved"
+#define VIDGFX_WORD "preset="
+#define VIDGFX_WORDLEN 32
 #define VIDGFX_VALUELEN 16
 #define VIDGFX_ROWS 8           /* the table's */
+#define VIDGFX_REF_W 5120       /* the output the times were measured at */
+#define VIDGFX_REF_H 2880
 
 typedef struct
 {
 	const char *cvar;
 	int restart;
-	const char *value[VIDGFX_COUNT];
+	const char *value;      /* every look's; NULL: the look's own */
 } vidgfx_row_t;
+
+typedef struct
+{
+	const char *presentation;
+	int metalfx;            /* the scaler asked for; 0 at full size */
+	const char *scale;
+	double ms, fixed;
+} vidgfx_look_t;
 
 int VidRules_GfxNum(void);
 const vidgfx_row_t *VidRules_GfxRow(int i);
 /* "Performance" to "Custom" for 0 to VIDGFX_CUSTOM, NULL past it */
 const char *VidRules_GfxName(int p);
-const char *VidRules_GfxValue(int p, int i, int available, int modemask);
-int VidRules_GfxMatch(const char *const *values, int available, int modemask);
+/* the frames a second preset p aims at */
+int VidRules_GfxTarget(int p);
+/* NULL past the last */
+const vidgfx_look_t *VidRules_GfxLook(int look);
+float VidRules_GfxSpeed(const char *gpu);
+double VidRules_GfxTime(int look, float speed, int w, int h);
+int VidRules_GfxFit(int p, float speed, int w, int h, int available, int modemask);
+const char *VidRules_GfxValue(int look, int i, int modemask);
+int VidRules_GfxHolds(const char *const *values, int look, int modemask);
 vidrule_t VidRules_GfxPreset(int p, const char *renderer, int available, int modemask);
+int VidRules_GfxWord(int p, int look, char *out, size_t len);
+int VidRules_GfxApplied(const char *saved, int *look);
 /* 1 and the text written; 0, nothing written, when it does not fit len */
 int VidRules_GfxSaveText(const char *const *values, char *out, size_t len);
 int VidRules_GfxSavedValue(const char *saved, int i, char *out, size_t len);

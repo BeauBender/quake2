@@ -298,6 +298,7 @@ static const struct
 	{ "cvar", "rcon_address", NULL, "rcon_address may not be set by the server.\n" },
 	{ "cvar", "r_metalfx_modes", NULL, "r_metalfx_modes may not be set by the server.\n" },
 	{ "cvar", "r_rt_available", NULL, "r_rt_available may not be set by the server.\n" },
+	{ "cvar", "r_gpu", NULL, "r_gpu may not be set by the server.\n" },
 };
 
 #define PO_BEFORE_N ((int)(sizeof(po_before) / sizeof(po_before[0])))
@@ -538,6 +539,7 @@ static const struct
 	{ "rcon_address", "", "1", 0 },
 	{ "r_metalfx_modes", "0", "1", 0 },
 	{ "r_rt_available", "0", "1", 0 },
+	{ "r_gpu", "0", "1", 0 },
 };
 
 #define PO_KEPT_N ((int)(sizeof(po_kept) / sizeof(po_kept[0])))
@@ -713,7 +715,8 @@ PO_CHILD(cmd_playeronly_kept_cvar_command_line)
 	static char *argv[] = { "quake2", "+set", "gl3_libgl", "7",
 		"+set", "logfile", "7", "+set", "log_stats", "7",
 		"+set", "rcon_password", "7", "+set", "rcon_address", "7",
-		"+set", "r_metalfx_modes", "7", "+set", "r_rt_available", "7" };
+		"+set", "r_metalfx_modes", "7", "+set", "r_rt_available", "7",
+		"+set", "r_gpu", "7" };
 	int i;
 
 	for (i = 0; i < PO_KEPT_N; i++)
@@ -812,6 +815,7 @@ T_PoDraw_f(void)
 {
 	Cvar_SetByRenderer("r_metalfx_modes", "15");
 	Cvar_SetByRenderer("r_rt_available", "1");
+	Cvar_SetByRenderer("r_gpu", "11 Apple M6");
 	Cvar_SetByRenderer("gl3_libgl", "7");
 	Cvar_SetByRenderer("t_po_drawn", "7");
 }
@@ -819,9 +823,9 @@ T_PoDraw_f(void)
 PO_CHILD(cmd_playeronly_kept_cvar_renderer_in_a_server_line)
 {
 	static const struct { const char *player, *server; } lines[] = {
-		{ "\n", "set r_metalfx_modes 1; set r_rt_available 0; t_po_draw\n" },
-		{ "set r_metalfx_modes 1; set r_rt_available 0\n", "t_po_draw\n" },
-		{ "\n", "t_po_draw; set r_metalfx_modes 1; set r_rt_available 0\n" },
+		{ "\n", "set r_metalfx_modes 1; set r_rt_available 0; set r_gpu 1; t_po_draw\n" },
+		{ "set r_metalfx_modes 1; set r_rt_available 0; set r_gpu 1\n", "t_po_draw\n" },
+		{ "\n", "t_po_draw; set r_metalfx_modes 1; set r_rt_available 0; set r_gpu 1\n" },
 	};
 	int i;
 
@@ -837,10 +841,14 @@ PO_CHILD(cmd_playeronly_kept_cvar_renderer_in_a_server_line)
 		run_server(lines[i].server);
 		T_EQ_STR(Cvar_VariableString("r_metalfx_modes"), "15");
 		T_EQ_STR(Cvar_VariableString("r_rt_available"), "1");
+		T_EQ_STR(Cvar_VariableString("r_gpu"), "11 Apple M6");
+		T_CHECK(!Cvar_ServerWrote("r_gpu"));
 		T_CHECK(!Cvar_ServerWrote("r_metalfx_modes"));
 		T_CHECK(!Cvar_ServerWrote("r_rt_available"));
 		T_EQ_INT(strstr(t_console(), "r_metalfx_modes may not be set by the server.\n") != NULL, i != 1);
 		T_EQ_INT(strstr(t_console(), "r_rt_available may not be set by the server.\n") != NULL, i != 1);
+
+		T_EQ_INT(strstr(t_console(), "r_gpu may not be set by the server.\n") != NULL, i != 1);
 
 		/* what else the renderer writes there is the line's, as before */
 		T_EQ_STR(Cvar_VariableString("gl3_libgl"), "");

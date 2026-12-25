@@ -693,8 +693,8 @@ cvar_t *Cvar_Set(const char *var_name, const char *value);
 
 cvar_t *Cvar_SetByRenderer(const char *var_name, const char *value);
 
-/* Cvar_Set for the renderer: what it says of the GPU, r_metalfx_modes and */
-/* r_rt_available, goes in also while a server's line runs, which may not */
+/* Cvar_Set for the renderer: what it says of the GPU, r_metalfx_modes, */
+/* r_rt_available and r_gpu, goes in also while a server's line runs, which may not */
 /* write them itself (TASK193) */
 
 cvar_t *Cvar_ForceSet(const char *var_name, const char *value);
