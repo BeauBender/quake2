@@ -666,6 +666,7 @@ typedef struct cvar_servermark_s
 	char *name;
 	qboolean waits; /* the player's value waits latched: the mark goes
 	                   when the cvar takes it (Cvar_GetLatchedVars) */
+	qboolean restored; /* and it is the one that Cvar_RestoreGame left */
 	int owner;      /* which server's: a TEXT_* (FIX455) */
 	char *replaced; /* Cvar_ServerReplaced */
 	qboolean kept;  /* config.cfg has that one (Cvar_SetFrom) */
@@ -922,6 +923,7 @@ Cvar_NoteWriter(const cvar_t *var, const char *replaced)
 		if (found && var->latched_string)
 		{
 			(*found)->waits = true;
+			(*found)->restored = false;
 			return;
 		}
 
@@ -1677,6 +1679,7 @@ Cvar_GameChanged(void)
 	if (mark && game->latched_string && strcmp(game->string, game->latched_string))
 	{
 		(*mark)->waits = true;
+		(*mark)->restored = true;
 	}
 	else if (!strcmp(game->string, Q_stricmp(userGivenGame, BASEDIRNAME) ? userGivenGame : ""))
 	{
@@ -1757,14 +1760,26 @@ Cvar_GetLatchedVars(void)
 
 		if (found && (*found)->waits)
 		{
+			const qboolean restored = (*found)->restored;
+
 			Cvar_ClearServerMark(var->name);
 
 			if (!strcmp(var->name, "game"))
 			{
-				/* as in Cvar_RestoreGame */
+				/* The name that Cvar_RestoreGame left gets the flag as there.
+				   One that the player typed since does what it does at once:
+				   the base game takes the flag, a mod leaves it as it is. */
+				const qboolean base = !var->latched_string[0] ||
+					!Q_stricmp(var->latched_string, BASEDIRNAME);
+				const int has = var->flags & game_owed;
+
 				var->flags &= ~game_owed;
-				game_flags = game_owed;
-				game_owed = 0;
+				game_flags = restored ? game_owed : base ? 0 : has;
+
+				if (restored || base)
+				{
+					game_owed = 0;
+				}
 			}
 		}
 
