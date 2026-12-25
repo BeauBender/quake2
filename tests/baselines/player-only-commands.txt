@@ -119,7 +119,7 @@ write src/client/menu/menu.c M_FieldToCvar 1 carried: the text of a field, the p
 write src/client/menu/menu.c PlayerConfig_MenuClose 1 carried: the skin that was shown, or the player's once they picked one (FIX443); a server's where the model's name is no single word, or the image's holds a $, a ; or a line break
 write src/client/menu/optimize.c Opt_Speed 1 the player's: nextserver, which a server may not write, into nextdemo, which none may either
 write src/client/menu/optimize.c Opt_SpeedEnd 1 the player's: the speed measured and the GPU's name out of r_gpu, never in a server's line
-write src/client/menu/optimize.c Opt_SpeedLook 1 fixed values, borrowed (Cvar_Borrow): the old value and its owner come back
+write src/client/menu/optimize.c Opt_SpeedLook 2 fixed values, or for r_presentation the one it has, borrowed (Cvar_Borrow): the old value and its owner come back
 write src/client/menu/rtpreset.c RTP_Publish 1 the player's or a default: RTPreset_RowValue leaves a server's out
 write src/client/menu/rtpreset.c RTPreset_Load 1 the preset file's, which holds no server's value
 write src/client/menu/rtpreset.c RTPreset_LoadSet 1 the player's, "keep": the optimizer's own, or a row of the B side
