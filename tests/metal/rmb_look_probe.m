@@ -123,6 +123,37 @@ particles(void)
 	CHECK(at(32 + 24, 32, 0) == 0);
 }
 
+/* r_2D_brightness: a grey fill, as the status bar and the menu are drawn, and the 3D view beside it */
+static void
+flat(float bright, int want)
+{
+	static const float grey[4] = { 0.25f, 0.25f, 0.25f, 1 };
+	static const float quad[12] = { -1, -1, 0, 0, -1, 0, 0, 1, 0, -1, 1, 0 };
+	rmb_vert2d_t v[4];
+	int i;
+
+	memset(v, 0, sizeof(v));
+
+	for (i = 0; i < 4; i++)
+	{
+		v[i].pos[0] = ((i == 1) || (i == 2)) ? 1 : 0;
+		v[i].pos[1] = (i < 2) ? -1 : 1;
+		v[i].pos[3] = 1;
+		memcpy(v[i].color, grey, sizeof(grey));
+	}
+
+	begin();
+	rmb_2d_bright_set(rm_2d_bright(bright, 1));
+	rmb_pass_3d(0);
+	CHECK(rmb_draw_color(quad, 4, grey, ident, &view, 0));
+	rmb_pass_2d();
+	CHECK(rmb_draw_2d(rm_pipe_2d(RM_TEXENV_UNTEXTURED, 1, 0), 0, 0, 0, v, 4, ident));
+	end();
+	rmb_2d_bright_set(1);
+	CHECK(at(16, 32, 0) == 64);
+	CHECK((at(48, 32, 0) == want) && (at(48, 32, 1) == want) && (at(48, 32, 2) == want));
+}
+
 int
 main(int argc, char **argv)
 {
@@ -155,6 +186,10 @@ main(int argc, char **argv)
 		}
 
 		particles();
+		flat(1, 64);
+		flat(1.5f, 96);
+		flat(10, 255);
+		flat(0, 0);
 		rmb_detach();
 		rmb_resources_close();
 		rmb_close(&stats, &ledger);

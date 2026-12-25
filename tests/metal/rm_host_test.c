@@ -9368,6 +9368,38 @@ test_gpu_busy(void)
 	CHECK(b.frames == 3 && fabs(b.at - 0.021) < 1e-9 && fabs(b.last - 100.031) < 1e-9);
 }
 
+/* TASK382: the brightness of the 2D pictures, and which particles get a soft edge */
+static void
+test_look_settings(void)
+{
+	rm_avert_t v[8];
+	int i;
+
+	CHECK(rm_2d_bright(1, 1.2f) == 1);
+	CHECK(rm_2d_bright(NAN, 1.2f) == 1);
+	CHECK(rm_2d_bright(-3, 1) == 0);
+	CHECK(rm_2d_bright(INFINITY, 1) == RM_2D_BRIGHT_MAX);
+	CHECK(fabsf(rm_2d_bright(1.5f, 2) - sqrtf(1.5f)) < 1e-6f);
+	CHECK(isfinite(rm_2d_bright(10, 0)));
+
+	memset(v, 0, sizeof(v));
+
+	for (i = 0; i < 4; i++)
+	{
+		v[i].pad[1] = 1;   /* a round point; the second is square */
+	}
+
+	rm_point_fade(v, 2, 0);
+	CHECK((v[0].pad[1] == 1) && (v[4].pad[1] == 0));
+	rm_point_fade(v, 2, NAN);
+	CHECK((v[0].pad[1] == 1) && (v[4].pad[1] == 0));
+	rm_point_fade(v, 2, INFINITY);
+	CHECK((v[0].pad[1] == 1 + RM_FADE_MAX) && (v[3].pad[1] == 1 + RM_FADE_MAX) && (v[4].pad[1] == 0));
+	CHECK(mtl_point_soft(0, 0, 5, 1.2f) == 1);
+	CHECK(mtl_point_soft(5, 0, 5, 1.2f) == 0);
+	CHECK(mtl_point_soft(9, 9, 5, 1.2f) == 0);
+}
+
 int
 main(void)
 {
@@ -9400,6 +9432,7 @@ main(void)
 	test_raw8();
 	test_fan();
 	test_pipe_2d();
+	test_look_settings();
 	test_texture_mode();
 	test_image_sampler();
 	test_dir_of();

@@ -55,10 +55,12 @@ struct rm_uniforms2d
 	float4x4 mvp;
 };
 
-/* the fragment function's: x is 1 for a picture drawn with the sharp-bilinear coordinate (metal_2d_sharp), 0 otherwise; the rest is padding */
+/* the fragment function's: sharp is 1 for a picture drawn with the sharp-bilinear coordinate (metal_2d_sharp), 0 otherwise */
 struct rm_params2d
 {
-	float4 sharp;
+	float sharp;
+	float bright;   /* r_2D_brightness through rm_2d_bright, 1 the default */
+	float2 pad;
 };
 
 struct rm_varying2d
@@ -93,7 +95,7 @@ rm_fragment_2d(rm_varying2d in [[stage_in]],
 	float2 uv = in.uv;
 
 	/* metal_2d_sharp: the position in texels, and the texels a pixel covers, per axis (mtl_sharp_coord) */
-	if ((rm_texenv != 2) && (params.sharp.x != 0.0f))
+	if ((rm_texenv != 2) && (params.sharp != 0.0f))
 	{
 		const float2 size = float2(tex.get_width(), tex.get_height());
 		const float2 t = uv * size;
@@ -117,6 +119,7 @@ rm_fragment_2d(rm_varying2d in [[stage_in]],
 		discard_fragment();
 	}
 
+	c.rgb = min(c.rgb * params.bright, 1.0f);
 	return c;
 }
 

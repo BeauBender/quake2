@@ -98,6 +98,7 @@ cvar_t *r_fixsurfsky;
 cvar_t *r_farsee;
 cvar_t *gl_znear;
 cvar_t *gl_polyblend;
+cvar_t *r_2D_brightness;
 cvar_t *gl1_waterwarp;
 cvar_t *r_modulate;
 cvar_t *gl1_minlight;
@@ -479,6 +480,7 @@ R_Register(void)
 	r_novis = ri.Cvar_Get("r_novis", "0", 0);
 	r_cull = ri.Cvar_Get("r_cull", "1", 0);
 	gl_polyblend = ri.Cvar_Get("gl_polyblend", "1", 0);
+	r_2D_brightness = ri.Cvar_Get("r_2D_brightness", "1", CVAR_ARCHIVE);
 	r_fixsurfsky = ri.Cvar_Get("r_fixsurfsky", "0", CVAR_ARCHIVE);
 	gl_znear = ri.Cvar_Get("gl_znear", "4", CVAR_ARCHIVE);
 	r_lockpvs = ri.Cvar_Get("r_lockpvs", "0", 0);
@@ -968,6 +970,8 @@ RI_BeginFrame(float camera_separation)
 		}
 	}
 #endif
+
+	rmb_2d_bright_set(rm_2d_bright(r_2D_brightness->value, rm_sw_gamma));
 
 	/* the mode's size, as gl1 draws and reads it; the window's pixels for the drawable (FIX45) */
 	{

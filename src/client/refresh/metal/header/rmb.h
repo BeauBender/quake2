@@ -362,6 +362,15 @@ int rm_pipe_2d(rm_texenv_t env, int alpha_test, int blend);
 int rm_pipe_2d_textured(int pipe);
 
 /*
+ * The scale of a 2D picture's colour for r_2D_brightness v (TASK382): the
+ * OpenGL 3.2 renderer has the picture times v and the gamma after it; here
+ * the picture has its gamma already, so v gets the same. v is held to 0 to
+ * RM_2D_BRIGHT_MAX; one that is not a number is 1. gamma is vid_gamma.
+ */
+#define RM_2D_BRIGHT_MAX 10.0f
+float rm_2d_bright(float v, float gamma);
+
+/*
  * gl_texturemode (gl1's names, R_TextureMode in gl1_image.c) to the
  * minifying filter (0 to 5: GL_NEAREST, GL_LINEAR, then the four mipmap
  * filters in GL's enum order) and the magnifying one (0 nearest, 1
@@ -1790,6 +1799,9 @@ void rmb_present_inset_set(const rm_inset_t *in);
  * NULL or all 0 (the default) is the whole frame.
  */
 void rmb_2d_place_set(const rm_inset_t *place);
+
+/* r_2D_brightness (TASK382): the colour of each 2D draw from here on times scale (rm_2d_bright), 1 the default */
+void rmb_2d_bright_set(float scale);
 
 /*
  * Ends the open pass and opens the 3D pass on the colour target and its

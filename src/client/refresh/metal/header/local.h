@@ -99,6 +99,7 @@ extern cvar_t *r_fixsurfsky;
 extern cvar_t *r_farsee;
 extern cvar_t *gl_znear;
 extern cvar_t *gl_polyblend;
+extern cvar_t *r_2D_brightness;   /* of the menu, the status bar and videos (TASK382) */
 extern cvar_t *gl1_waterwarp;
 
 /* the lightmaps (N5), by gl1's names */

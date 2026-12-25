@@ -538,6 +538,18 @@ rm_pipe_2d(rm_texenv_t env, int alpha_test, int blend)
 	return ((int)env * 2 + (alpha_test ? 1 : 0)) * 2 + (blend ? 1 : 0);
 }
 
+float
+rm_2d_bright(float v, float gamma)
+{
+	if (v != v)
+	{
+		return 1.0f;
+	}
+
+	v = (v < 0.0f) ? 0.0f : ((v > RM_2D_BRIGHT_MAX) ? RM_2D_BRIGHT_MAX : v);
+	return (v == 1.0f) ? 1.0f : powf(v, 1.0f / ((gamma > 0.1f) ? gamma : 0.1f));
+}
+
 int
 rm_pipe_2d_textured(int pipe)
 {

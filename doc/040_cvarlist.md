@@ -1235,6 +1235,12 @@ has) is blended at a quarter, without its lightmap.
   values: any other value is `0`. Other renderers do not have it. Saved with the
   configuration; applies from the next frame.
 
+* **r_2D_brightness**: The brightness of the menu, the status bar, the
+  console and videos in the Metal renderer, apart from the 3D view. `1`
+  (the default) leaves them as `vid_gamma` makes them, `1.5` is what the
+  OpenGL 3.2 renderer had, `0` is black, `10` the most. Saved with the
+  configuration; applies from the next frame.
+
 * **r_particle_fade**: Gives the round particles of the Metal renderer a
   soft edge: blood, smoke and sparks look like puffs and not like discs.
   It is how fast a particle fades towards its edge; `1.2` is the look of
