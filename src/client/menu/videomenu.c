@@ -838,15 +838,9 @@ NowCheck(void)
 	const qboolean other = cvar && Differs(now, s_now.want);
 
 	/* in a line that draws, the loading plaque's say, the line may have written the value itself: the next frame puts the
-	   old one back or not (took). But what the renderer wrote in a line of the player's is theirs now: the server's old
-	   value is the server's again at once (FIX504), also where took is over, since a typed one looks the same. Not where
-	   the item itself went back to it: the player chose it (FIX443). */
+	   old one back or not (took). Whose the renderer's own number is, cvar.c knows (Cvar_SetByRenderer, FIX508). */
 	if (Cmd_ExecutingLine())
 	{
-		if (other && s_now.old.servers && !Differs(now, s_now.old.value))
-		{
-			PutBack(cvar, s_now.old, true);
-		}
 		return;
 	}
 	s_now.cvar = NULL;
@@ -1043,12 +1037,17 @@ ScreenNow(int i)
 /* whether the try still decides the cvar: a line of the player's since the page was opened is their newer choice.
    What the engine writes in a restart meanwhile, another mode or renderer, is not (VID_MenuRestarted). Nor is the old
    value of the player's: config.cfg has it until the yes, and a change of the game directory runs the first config.cfg
-   on the new search path, which can be that file. Any other value that it sets is taken for a newer choice (FIX504). */
+   on the new search path, which can be that file (FIX504). Nor is any value that the files of such a change wrote over
+   one that the try decided until then: it is what a "no" ends from here on (FIX508). */
 static qboolean
 TryHolds(int i)
 {
 	const screen_t now = ScreenNow(i);
 
+	if (s_try.state == TRY_ASK && s_try.held[i] && !now.servers && Cvar_LoadWrote(VidRules_ScreenCvar(i)))
+	{
+		Q_strlcpy(s_try.want[i], now.value, sizeof(s_try.want[i]));
+	}
 	return s_try.state == TRY_START || (s_try.state == TRY_ASK && (now.servers || !strcmp(now.value, s_try.want[i]) ||
 		(!s_try.old[i].servers && !strcmp(now.value, s_try.old[i].value))));
 }
@@ -1316,6 +1315,7 @@ AskOpen(void)
 	for (int i = 0; i < VIDSCREEN_NUM; i++)
 	{
 		Q_strlcpy(s_try.want[i], ScreenNow(i).value, sizeof(s_try.want[i]));
+		s_try.held[i] = true;
 	}
 	M_PushMenu(&s_ask_menu);
 	if (M_GetActiveMenu() != &s_ask_menu)
