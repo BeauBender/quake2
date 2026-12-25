@@ -219,7 +219,7 @@ Mod_ForName(const char *name, model_t *parent_model, qboolean crash)
 
 	// call the apropriate loader
 
-	switch (LittleLong(*(unsigned *)buf))
+	switch (Mod_FileId(mod->name, buf, modfilelen))
 	{
 	case IDALIASHEADER:
 		{
@@ -637,12 +637,10 @@ Mod_LoadBrushModel(model_t *mod, void *buffer, int modfilelen)
 	}
 
 	// calculate the needed hunksize from the lumps
-	int hunkSize = 0;
+	long long hunkSize = 0;
 	hunkSize += Mod_CalcLumpHunkSize(&header->lumps[LUMP_VERTEXES], sizeof(dvertex_t), sizeof(mvertex_t), 8);
 	hunkSize += Mod_CalcLumpHunkSize(&header->lumps[LUMP_EDGES], sizeof(dedge_t), sizeof(medge_t), 13);
-	float surfEdgeCount = (float)header->lumps[LUMP_SURFEDGES].filelen / sizeof(int);
-	if(surfEdgeCount < MAX_MAP_SURFEDGES) // else it errors out later anyway
-		hunkSize += Mod_CalcLumpHunkSize(&header->lumps[LUMP_SURFEDGES], sizeof(int), sizeof(int), 24);
+	hunkSize += Mod_CalcLumpHunkSize(&header->lumps[LUMP_SURFEDGES], sizeof(int), sizeof(int), 24);
 
 	// lighting is a special case, because we keep only 1 byte out of 3
 	// (=> no colored lighting in soft renderer by default)
@@ -663,6 +661,11 @@ Mod_LoadBrushModel(model_t *mod, void *buffer, int modfilelen)
 	hunkSize += Mod_CalcLumpHunkSize(&header->lumps[LUMP_MODELS], sizeof(dmodel_t), sizeof(model_t), 0);
 
 	hunkSize += 1048576; // 1MB extra just in case
+
+	if (!Mod_CheckHunkSize(hunkSize, why, sizeof(why)))
+	{
+		Com_Error(ERR_DROP, "%s: %s: %s", __func__, mod->name, why);
+	}
 
 	mod->extradata = Hunk_Begin(hunkSize);
 

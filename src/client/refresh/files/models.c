@@ -24,7 +24,10 @@
  * =======================================================================
  */
 
+#include <float.h>
+
 #include "../ref_shared.h"
+#include "surfbounds.h"
 
 /*
  * The model load in progress (FIX135). Mod_ForName names a slot and loads
@@ -1143,14 +1146,14 @@ Mod_LoadSurfedges(const char *name, int **surfedges, int *numsurfedges,
 
 /*
 =================
-Mod_LoadSurfedges
+Mod_CalcLumpHunkSize
 
 calculate the size that Hunk_Alloc(), called by Mod_Load*() from Mod_LoadBrushModel(),
 will use (=> includes its padding), so we'll know how big the hunk needs to be
 extra is used for skybox, which adds 6 surfaces
 =================
 */
-int
+long long
 Mod_CalcLumpHunkSize(const lump_t *l, int inSize, int outSize, int extra)
 {
 	if (l->filelen % inSize)
@@ -1161,12 +1164,262 @@ Mod_CalcLumpHunkSize(const lump_t *l, int inSize, int outSize, int extra)
 		return 0;
 	}
 
-	int count = l->filelen / inSize + extra;
-	int size = count * outSize;
+	// a lump can be as long as the file, so an int does not hold every size (FIX17)
+	long long count = l->filelen / inSize + extra;
+	long long size = count * outSize;
 
 	// round to cacheline, like Hunk_Alloc() does
 	size = (size + 31) & ~31;
 	return size;
+}
+
+/*
+ * Cuts a warped polygon in two along an axial 64 unit boundary, when one
+ * leaves more than 8 units of it on both sides. False when it is a piece
+ * already. verts has room for one vertex more than numverts, at most
+ * MOD_MAX_WARP_EDGES; front and back have room for MOD_MAX_WARP_SPLIT.
+ * gl1 and gl3 cut with it, and Mod_CalcFacesHunkSize counts with it, so
+ * that the hunk has room for exactly the pieces they make (FIX17).
+ */
+qboolean
+Mod_SplitWarp(int numverts, float *verts, vec3_t *front, int *numfront,
+	vec3_t *back, int *numback)
+{
+	const float side = 64.0f;
+	/* with 9999 here a polygon wholly beyond that was cut at the same place without end */
+	vec3_t mins = {FLT_MAX, FLT_MAX, FLT_MAX}, maxs = {-FLT_MAX, -FLT_MAX, -FLT_MAX};
+	float dist[MOD_MAX_WARP_EDGES + 1];
+	float m, frac;
+	float *v;
+	int i, j, k, f, b;
+
+	for (i = 0, v = verts; i < numverts; i++)
+	{
+		for (j = 0; j < 3; j++, v++)
+		{
+			if (*v < mins[j])
+			{
+				mins[j] = *v;
+			}
+
+			if (*v > maxs[j])
+			{
+				maxs[j] = *v;
+			}
+		}
+	}
+
+	for (i = 0; i < 3; i++)
+	{
+		m = (mins[i] + maxs[i]) * 0.5;
+		m = side * floor(m / side + 0.5);
+
+		if (maxs[i] - m < 8)
+		{
+			continue;
+		}
+
+		if (m - mins[i] < 8)
+		{
+			continue;
+		}
+
+		/* cut it */
+		v = verts + i;
+
+		for (j = 0; j < numverts; j++, v += 3)
+		{
+			dist[j] = *v - m;
+		}
+
+		/* wrap cases */
+		dist[j] = dist[0];
+		v -= i;
+		VectorCopy(verts, v);
+
+		f = b = 0;
+		v = verts;
+
+		for (j = 0; j < numverts; j++, v += 3)
+		{
+			if (dist[j] >= 0)
+			{
+				VectorCopy(v, front[f]);
+				f++;
+			}
+
+			if (dist[j] <= 0)
+			{
+				VectorCopy(v, back[b]);
+				b++;
+			}
+
+			if ((dist[j] == 0) || (dist[j + 1] == 0))
+			{
+				continue;
+			}
+
+			if ((dist[j] > 0) != (dist[j + 1] > 0))
+			{
+				/* clip point */
+				frac = dist[j] / (dist[j] - dist[j + 1]);
+
+				for (k = 0; k < 3; k++)
+				{
+					front[f][k] = back[b][k] = v[k] + frac * (v[3 + k] - v[k]);
+				}
+
+				f++;
+				b++;
+			}
+		}
+
+		*numfront = f;
+		*numback = b;
+		return true;
+	}
+
+	return false;
+}
+
+/* what Mod_CalcFacesHunkSize counts */
+typedef struct
+{
+	int polysize, vertsize;
+	long long size;
+	qboolean refused; /* the loader refuses the map at this face */
+} modfaces_t;
+
+/* a glpoly_t has room for 4 vertices; rounded as Hunk_Alloc does */
+static void
+Mod_CountPoly(modfaces_t *c, int numverts)
+{
+	c->size += (c->polysize + (long long)(numverts - 4) * c->vertsize + 31) & ~31;
+}
+
+/* the pieces of a warped face, in the order R_SubdividePolygon makes them */
+static void
+Mod_CountWarp(modfaces_t *c, int numverts, float *verts)
+{
+	vec3_t front[MOD_MAX_WARP_SPLIT], back[MOD_MAX_WARP_SPLIT];
+	int f, b;
+
+	if (numverts > MOD_MAX_WARP_EDGES)
+	{
+		c->refused = true;
+	}
+
+	/* enough is counted, and a face can have pieces without number */
+	if (c->refused || (c->size > MOD_MAX_HUNK))
+	{
+		return;
+	}
+
+	if (Mod_SplitWarp(numverts, verts, front, &f, back, &b))
+	{
+		Mod_CountWarp(c, f, front[0]);
+		Mod_CountWarp(c, b, back[0]);
+		return;
+	}
+
+	/* one more in the center, and the first again as the last */
+	Mod_CountPoly(c, numverts + 2);
+}
+
+/*
+ * The part of the hunk that Mod_LoadFaces takes in gl1 and gl3: the
+ * surfaces, and a polygon for each face or for each piece of a warped one.
+ * It stops at a face that Mod_LoadFaces refuses, and past MOD_MAX_HUNK. After
+ * Mod_CheckFaceEdges. (Until FIX17 a warped face was taken for 48 KB.)
+ */
+long long
+Mod_CalcFacesHunkSize(const byte *mod_base, const dheader_t *header, int surfsize,
+	int polysize, int vertsize)
+{
+	const lump_t *fl = &header->lumps[LUMP_FACES], *tl = &header->lumps[LUMP_TEXINFO];
+	const dface_t *in = (const dface_t *)(mod_base + fl->fileofs);
+	const texinfo_t *tex = (const texinfo_t *)(mod_base + tl->fileofs);
+	const dsurfedge_t *surfedges = (const dsurfedge_t *)(mod_base + header->lumps[LUMP_SURFEDGES].fileofs);
+	const dedge_t *edges = (const dedge_t *)(mod_base + header->lumps[LUMP_EDGES].fileofs);
+	const dvertex_t *vertexes = (const dvertex_t *)(mod_base + header->lumps[LUMP_VERTEXES].fileofs);
+	int count = fl->filelen / sizeof(*in), numtexinfo = tl->filelen / sizeof(*tex);
+	modfaces_t c = {polysize, vertsize, Mod_CalcLumpHunkSize(fl, sizeof(*in), surfsize, 0), false};
+	int i, j;
+
+	if (fl->filelen % sizeof(*in))
+	{
+		return 0; /* refused before anything is taken for it */
+	}
+
+	for (; (count > 0) && !c.refused && (c.size <= MOD_MAX_HUNK); count--, in++)
+	{
+		vec3_t verts[MOD_MAX_WARP_EDGES + 1];
+		int numedges = LittleShort(in->numedges);
+		int ti = LittleShort(in->texinfo);
+
+		if ((ti < 0) || (ti >= numtexinfo))
+		{
+			break;
+		}
+
+		if (!(LittleLong(tex[ti].flags) & SURF_WARP))
+		{
+			Mod_CountPoly(&c, numedges);
+			continue;
+		}
+
+		if (!Mod_WarpEdgesOk(numedges))
+		{
+			break;
+		}
+
+		for (i = 0; i < numedges; i++)
+		{
+			int e = LittleLong(surfedges[LittleLong(in->firstedge) + i].edge);
+			int v = (unsigned short)LittleShort((e > 0) ? edges[e].v[0] : edges[-e].v[1]);
+
+			for (j = 0; j < 3; j++)
+			{
+				verts[i][j] = LittleFloat(vertexes[v].point[j]);
+			}
+		}
+
+		Mod_CountWarp(&c, numedges, verts[0]);
+	}
+
+	return c.size;
+}
+
+/*
+ * The sum of a map's hunk is one that Hunk_Begin may be asked for, or
+ * false with why: it ends the program when it cannot have the memory.
+ */
+qboolean
+Mod_CheckHunkSize(long long size, char *why, size_t whysize)
+{
+	if (size > MOD_MAX_HUNK)
+	{
+		snprintf(why, whysize, "the map takes %lld bytes of memory, more than %d", size, MOD_MAX_HUNK);
+		return false;
+	}
+
+	return true;
+}
+
+/*
+ * The first 4 bytes of a model file, which say what it is. FS_LoadFile
+ * gives a buffer of the file's length and one byte, so a shorter file is
+ * refused here (FIX17, D7); of an empty one it gives none.
+ */
+int
+Mod_FileId(const char *name, const void *buf, int len)
+{
+	if (len < (int)sizeof(int))
+	{
+		Com_Error(ERR_DROP, "%s: %s is too short", __func__, name);
+	}
+
+	return LittleLong(*(const int *)buf);
 }
 
 /*
@@ -1404,6 +1657,13 @@ Mod_CheckVis(const byte *mod_base, const dheader_t *header, char *why, size_t wh
  * at most: Mod_SetParent and Mod_NumberLeafs recurse through them and the
  * draw would chain a node's surfaces once per visit), and each node's
  * faces inside the face lump and in that node only.
+ *
+ * And each model's faces inside the face lump, and its head a node or a
+ * leaf of the map, as the collision model has it (FIX17, D14). A negative
+ * head is the leaf -1 - head: compilers write it for a submodel whose tree
+ * is that one leaf. Faces hang on nodes, so it has none, and the
+ * renderers, which mark lights from the head node of what they draw, never
+ * use the head of a submodel without faces.
  */
 qboolean
 Mod_CheckNodes(const byte *mod_base, const dheader_t *header, char *why, size_t whysize)
@@ -1428,6 +1688,24 @@ Mod_CheckNodes(const byte *mod_base, const dheader_t *header, char *why, size_t 
 		snprintf(why, whysize, "%ld nodes and %ld models, model 0 at node %ld",
 			numnodes, nummodels, headnode);
 		return false;
+	}
+
+	for (i = 0; i < nummodels; i++)
+	{
+		const dmodel_t *m = (const dmodel_t *)(mod_base + header->lumps[LUMP_MODELS].fileofs) + i;
+		long first = LittleLong(m->firstface);
+		long count = LittleLong(m->numfaces);
+
+		headnode = LittleLong(m->headnode);
+
+		if (!Mod_RangeOk(first, count, numfaces) || (headnode >= numnodes) ||
+			(headnode < -numleafs) || ((headnode < 0) && (count > 0)))
+		{
+			snprintf(why, whysize, "submodel %ld has %ld faces from %ld and head node %ld, "
+				"the map has %ld faces, %ld nodes and %ld leafs",
+				i, count, first, headnode, numfaces, numnodes, numleafs);
+			return false;
+		}
 	}
 
 	memset(seen, 0, (size_t)numnodes);

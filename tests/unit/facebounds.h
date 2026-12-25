@@ -46,6 +46,7 @@ typedef struct
 } fb_kind_t;
 
 static _Alignas(8) byte fb_map[16384];
+extern size_t maxhunksize; /* of hunk.c: what the last Hunk_Begin reserved */
 static int fb_len;
 
 static void
@@ -731,6 +732,209 @@ fb_light_point_far_cases(void)
 	fb_light_point_corner(t, 0);
 }
 #endif
+
+/*
+ * D7: a model file of 1 to 3 bytes has no file id to read. The file is
+ * allocated to its length here, so a read past it is one past the
+ * allocation. An empty one is no file (FS_LoadFile gives no buffer).
+ */
+static int fb_filelen;
+
+static int
+fb_shortfile(const char *name, void **buf)
+{
+	(void)name;
+	*buf = fb_filelen ? malloc(fb_filelen) : NULL;
+
+	if (*buf)
+	{
+		memset(*buf, 'x', fb_filelen);
+	}
+
+	return fb_filelen;
+}
+
+static void
+fb_short_file_cases(void)
+{
+	int (*load)(const char *, void **) = ri.FS_LoadFile;
+	void (*release)(void *) = ri.FS_FreeFile;
+
+	ri.FS_LoadFile = fb_shortfile;
+	ri.FS_FreeFile = free;
+
+	for (fb_filelen = 1; fb_filelen <= 4; fb_filelen++)
+	{
+		T_EXPECT_DROP(Mod_ForName("models/fb/tris.md2", NULL, false));
+		T_CONSOLE_HAS(fb_filelen < 4 ? "models/fb/tris.md2 is too short" : "unknown fileid");
+	}
+
+	fb_filelen = 0;
+	T_CHECK(Mod_ForName("models/fb/tris.md2", NULL, false) == NULL);
+
+	ri.FS_LoadFile = load;
+	ri.FS_FreeFile = release;
+}
+
+/*
+ * D14: a map of FB_FACES faces, one node and two leafs, with a submodel of
+ * these faces under this head: a node, or -1 - leaf for a submodel that is
+ * one leaf, which has no face (qbsp3 writes them, base2 has one).
+ */
+static void
+fb_submodel(int headnode, int firstface, int numfaces, const char *why)
+{
+	static const fb_kind_t kind = {0, 4, 1, -1, -1};
+	dmodel_t models[2] = {{{0}, {0}, {0}, 0, 0, FB_FACES}, {{0}, {0}, {0}, headnode, firstface, numfaces}};
+
+	fb_build(&kind, 1, 0);
+	fb_lump(LUMP_MODELS, models, sizeof(models));
+
+	if (why)
+	{
+		fb_built_refused(why);
+	}
+	else
+	{
+		fb_built_loads(&kind, 1);
+	}
+}
+
+static void
+fb_submodel_cases(void)
+{
+	static const char why[] = "submodel 1 ";
+
+	fb_submodel(0, 0, FB_FACES, NULL);
+	fb_submodel(0, FB_FACES - 1, 1, NULL);
+	fb_submodel(0, FB_FACES, 0, NULL);
+	fb_submodel(0, FB_FACES, 1, why);
+	fb_submodel(0, 0, FB_FACES + 1, why);
+	fb_submodel(0, FB_FACES + 1, 0, why);
+	fb_submodel(0, -1, 1, why);
+	fb_submodel(0, 1, -1, why);
+	fb_submodel(0, INT_MAX, INT_MAX, why);
+
+	fb_submodel(1, 0, 1, why);
+	fb_submodel(-1, 0, 0, NULL);
+	fb_submodel(-2, FB_FACES, 0, NULL);
+	fb_submodel(-3, 0, 0, why);
+	fb_submodel(INT_MIN, 0, 0, why);
+	/* a leaf has no node to hang a face on */
+	fb_submodel(-1, 0, 1, why);
+}
+
+/*
+ * The memory a map takes is counted before it is loaded: the largest that
+ * is taken, and one submodel more. The models lump is the one whose
+ * records grow the most, and one of zeroes is valid.
+ */
+static void
+fb_hunk_cases(void)
+{
+	static const fb_kind_t kind = {0, 4, 1, -1, -1};
+	const size_t most = 256 << 20, own = sizeof(size_t) + 32;
+	dheader_t *h;
+	byte *map;
+	size_t one;
+	int n, more;
+
+	fb_build(&kind, 1, 0);
+	fb_built_loads(&kind, 1);
+	one = maxhunksize - own;
+	n = 1 + (most - one) / sizeof(mod_known[0]);
+
+	for (more = 0; more < 2; more++)
+	{
+		int len;
+
+		fb_build(&kind, 1, 0);
+		len = fb_len + (n + more) * sizeof(dmodel_t);
+		map = calloc(1, len);
+		T_REQUIRE(map != NULL);
+		memcpy(map, fb_map, fb_len);
+		h = (dheader_t *)map;
+		h->lumps[LUMP_MODELS].fileofs = fb_len;
+		h->lumps[LUMP_MODELS].filelen = (n + more) * sizeof(dmodel_t);
+
+		if (more)
+		{
+			T_EXPECT_DROP(Mod_LoadBrushModel(&mod_known[0], map, len));
+			T_CONSOLE_HAS("bytes of memory, more than");
+		}
+		else
+		{
+			Mod_LoadBrushModel(&mod_known[0], map, len);
+			Hunk_End();
+			T_EQ_INT(mod_known[0].numsubmodels, n);
+			/* less than a model of room is left */
+			T_CHECK(maxhunksize - own <= most);
+			T_CHECK(maxhunksize - own + sizeof(mod_known[0]) + 32 > most);
+		}
+
+		fb_free();
+		free(map);
+	}
+}
+
+/* a face whose texinfo the map has not is the loader's refusal, and no end of the program */
+static void
+fb_texinfo_cases(void)
+{
+	static const fb_kind_t kind = {0, 4, 1, -1, -1};
+	static const short bad[] = {1, -1, 32767, -32768};
+	int i;
+
+	for (i = 0; i < (int)ARRLEN(bad); i++)
+	{
+		fb_build(&kind, 1, 0);
+		((dface_t *)(fb_map + ((dheader_t *)fb_map)->lumps[LUMP_FACES].fileofs))[FB_FACES - 1].texinfo = bad[i];
+		fb_built_refused("texinfo");
+	}
+
+	/* nor is a faces lump of no whole number of faces */
+	fb_build(&kind, 1, 0);
+	((dheader_t *)fb_map)->lumps[LUMP_FACES].filelen++;
+	fb_built_refused("funny lump size");
+}
+
+/*
+ * The pieces of a warped face are counted, not guessed: what gl1 and gl3
+ * reserve is what the load takes and the 5 MB they add, whatever the size
+ * of the faces is. A sheet that needs more than the bound is refused.
+ */
+static inline void
+fb_warp_memory_cases(void)
+{
+	static const fb_kind_t kind = {SURF_WARP, 4, 1, -1, -1};
+	static const float vecs[2][4] = {{1, 0, 0, 0}, {0, 1, 0, 0}};
+	static const float sides[] = {16, 71, 72, 1000, 2048};
+	static const float huge[] = {131072, 1e9f, 1e30f, 3e38f};
+	int i;
+
+	for (i = 0; i < (int)(ARRLEN(sides) + ARRLEN(huge)); i++)
+	{
+		int taken = i < (int)ARRLEN(sides);
+		float a = taken ? sides[i] : huge[i - ARRLEN(sides)];
+		/* turned, so that pieces have 3 to 8 corners */
+		const float corners[4][3] = {{0, 0, 0}, {a, a / 2, 0}, {a / 2, a + a / 2, 0}, {-a / 2, a, 0}};
+		size_t left;
+
+		fb_build(&kind, 1, 0);
+		fb_shape(corners, vecs);
+
+		if (!taken)
+		{
+			fb_built_refused("bytes of memory, more than");
+			continue;
+		}
+
+		Mod_LoadBrushModel(&mod_known[0], fb_map, fb_len);
+		left = maxhunksize - Hunk_End();
+		T_CHECK(left >= 5000000 && left < 5000000 + 128);
+		fb_free();
+	}
+}
 
 /*
  * D10: gl1 and gl3 cut a warped face of 60 edges at most, and copy them

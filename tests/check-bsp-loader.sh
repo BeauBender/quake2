@@ -103,7 +103,7 @@ check_tree() { # root: 0 when the tree keeps the invariant, 1 with the reasons p
 		# with its live code only (strip_dead)
 		body=$(sed -n '/^Mod_LoadBrushModel[[:space:]]*(/,/^}/p' "$r/$f" | strip_dead)
 		first_read=$(printf '%s\n' "$body" |
-			grep -nE '(Mod_Load[A-Za-z0-9_]*|Mod_CalcLumpHunkSize|calcTexinfoAndFacesSize)[[:space:]]*\(' |
+			grep -nE '(Mod_Load[A-Za-z0-9_]*|Mod_CalcLumpHunkSize|Mod_CalcFacesHunkSize)[[:space:]]*\(' |
 			grep -vE ':Mod_LoadBrushModel' | head -n 1 | cut -d: -f1)
 
 		for c in $checks; do

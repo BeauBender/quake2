@@ -307,3 +307,28 @@ TEST(gl1_light_map_holds_the_light_of_a_turned_wall_of_240_units)
 	r_worldmodel = NULL;
 	fb_free();
 }
+
+TEST(gl1_model_refuses_a_file_without_a_whole_file_id)
+{
+	fb_short_file_cases();
+}
+
+TEST(gl1_model_refuses_a_submodel_outside_the_faces_and_nodes)
+{
+	fb_submodel_cases();
+}
+
+TEST(gl1_model_refuses_a_map_that_takes_too_much_memory)
+{
+	fb_hunk_cases();
+}
+
+TEST(gl1_model_refuses_a_face_without_a_texinfo)
+{
+	fb_texinfo_cases();
+}
+
+TEST(gl1_model_counts_the_pieces_of_a_warped_face)
+{
+	fb_warp_memory_cases();
+}
