@@ -759,6 +759,11 @@ void Cvar_RestoreGame(void);
 
 /* the game directory of the player again, when a connection ends */
 
+void Cvar_GameChanged(void);
+
+/* the engine calls it before the config files of a new game directory run: */
+/* what the change of the cvar still owes is done, whatever they do (FIX529) */
+
 qboolean Cvar_Exists(const char *var_name);
 
 /* is there a cvar of that name, as a line would find it */

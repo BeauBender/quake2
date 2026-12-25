@@ -1615,6 +1615,51 @@ Cvar_SetByGame(const char *var_name, const char *value, qboolean force)
 }
 
 /*
+ * What a change of the game directory still owes to `game`, put in force by
+ * Cvar_GameChanged. The change runs the player's config files, and an error in
+ * one never comes back to the function that made it (FIX529).
+ */
+static int game_flags;          /* flags the cvar gets */
+static qboolean game_restored;  /* the change is Cvar_RestoreGame's */
+
+/*
+ * The directory left is saved and the new one is in use: called before the
+ * first line of its files runs (Qcommon_ExecConfigs), so none runs in between,
+ * and behind a write that loaded none. A second call does nothing.
+ */
+void
+Cvar_GameChanged(void)
+{
+	cvar_t *game = Cvar_FindVar("game");
+	cvar_servermark_t **mark = Cvar_FindServerMark("game");
+	const qboolean restored = game_restored;
+
+	if (!game)
+	{
+		return;
+	}
+
+	game->flags |= game_flags;
+	game_flags = 0;
+	game_restored = false;
+
+	if (!restored)
+	{
+		return;
+	}
+
+	/* a write that changed nothing noted no writer */
+	if (mark && game->latched_string && strcmp(game->string, game->latched_string))
+	{
+		(*mark)->waits = true;
+	}
+	else if (!strcmp(game->string, Q_stricmp(userGivenGame, BASEDIRNAME) ? userGivenGame : ""))
+	{
+		Cvar_ClearServerMark("game");
+	}
+}
+
+/*
  * The player's own game directory again when a connection ends, by
  * whoever's line or message (CL_Disconnect). userGivenGame is only ever
  * the player's, so the name is no longer a server's. Where the one in
@@ -1638,6 +1683,8 @@ Cvar_RestoreGame(void)
 	/* The write below first saves the config of the server's directory. A
 	   line with the player's there would lead away from it later. */
 	game->flags &= ~archive;
+	game_flags = archive;
+	game_restored = true;
 	cvar_writer = WRITER_PLAYER;
 
 	if (mark)
@@ -1650,21 +1697,10 @@ Cvar_RestoreGame(void)
 	}
 
 	cvar_writer = WRITER_LINE;
+	Cvar_GameChanged();
+
+	/* a line of the files that went to the base game took the flag */
 	game->flags |= archive;
-
-	/* A write that changed nothing noted no writer. A line of the config files
-	   that ran within the write can have changed the name again: that one has
-	   the owner of the line (FIX456). */
-	mark = Cvar_FindServerMark("game");
-
-	if (mark && game->latched_string && strcmp(game->string, game->latched_string))
-	{
-		(*mark)->waits = true;
-	}
-	else if (!strcmp(game->string, Q_stricmp(userGivenGame, BASEDIRNAME) ? userGivenGame : ""))
-	{
-		Cvar_ClearServerMark("game");
-	}
 }
 
 /*
@@ -1830,15 +1866,25 @@ Cvar_Set_f(void)
 		   the latch and gains the flag */
 		if (var && (var->flags & CVAR_LATCH))
 		{
+			const qboolean game = !strcmp(var->name, "game");
+
 			/* the name of the game directory changes back when the
 			   connection ends, and a server's flag would stay on
 			   the player's (Cvar_RestoreGame, FIX454) */
-			if (Cvar_SetVar(var, Cmd_Argv(2), false) &&
-				(strcmp(var->name, "game") || !Cbuf_ExecutingServerText()))
+			if (game && Cbuf_ExecutingServerText())
+			{
+				flags = 0;
+			}
+
+			/* an error in the files of that directory does not come back */
+			game_flags = game ? flags : 0;
+
+			if (Cvar_SetVar(var, Cmd_Argv(2), false))
 			{
 				var->flags |= flags;
 			}
 
+			game_flags = 0;
 			return;
 		}
 
