@@ -1672,7 +1672,7 @@ TEST(vidapply_an_optimizer_run_outlives_the_restart)
 			RTPreset_SetDir(t_tmpdir());
 			for (int i = 0; fit && i < VidRules_GfxNum(); i++)
 			{
-				const char *v = gs_value(VIDGFX_PERFORMANCE, i);
+				const char *v = gs_value(VIDGFX_BALANCED, i);	/* below full size: there are sizes to time */
 
 				Cvar_Set(VidRules_GfxRow(i)->cvar, v ? v : "0");
 			}
@@ -4199,11 +4199,9 @@ TEST(gfxleave_a_preset_without_the_temporal_scaler)
 		T_EQ_STR(gs_saved("r_metalfx"), enhanced ? "1" : "0");
 		M_Menu_Video_f();
 		gs_item("preset actions...", true);
-		if (n & 2)
-		{
-			T_EQ_STR(gs_item("fit to this Mac", false)->statusbar, "no MetalFX scaler on this device");
-		}
-		T_EQ_INT((gs_item("fit to this Mac", false)->flags & QMF_GRAYED) != 0, (n & 2) != 0);
+		T_EQ_STR(gs_item("fit to this Mac", false)->statusbar, (n & 2) ? "no MetalFX scaler on this device" :
+			enhanced ? "times the view sizes; keep or not" : "this preset draws at full size");
+		T_EQ_INT((gs_item("fit to this Mac", false)->flags & QMF_GRAYED) != 0, !enhanced);
 	}
 	Cvar_Set("r_rt_available", "1");
 	Cvar_Set("r_metalfx_modes", "15");
@@ -4337,5 +4335,60 @@ TEST(gfxleave_a_server_does_not_say_what_the_gpu_has)
 	}
 	Cvar_Set("r_rt_available", "1");
 	Cvar_Set("r_metalfx_modes", "15");
+	gs_custom_end();
+}
+
+/* the review of TASK374: a server's line sets the size of the frame, each cvar that does, and restarts the renderer: the
+   preset that the player picks there is the one for the size that is not known, also when the player has set the cvar
+   again and the frame is still the server's; nothing asks to pick it again until the renderer runs at a size of theirs */
+TEST(gfxleave_a_server_does_not_choose_the_size)
+{
+	static const char *const cvars[] = { "r_mode", "r_customwidth", "r_customheight", "vid_fullscreen",
+		"vid_highdpiaware", "vid_displayindex", "vid_rate" };
+
+	for (size_t n = 0; n < ARRLEN(cvars) * 2; n++)
+	{
+		const char *cvar = cvars[n / 2];
+		char old[32];
+
+		Q_strlcpy(old, Cvar_Get(cvar, "1", CVAR_ARCHIVE)->string, sizeof(old));
+		gs_custom(0);
+		gs_leave();
+		gs_line(false, va("set %s 7\nset %s 2\n", cvar, cvar));
+		gs_set(true, cvar, "0");
+		viddef.width = 320;
+		viddef.height = 240;
+		gs_restart();
+		if (n & 1)
+		{
+			gs_set(false, cvar, "2");
+		}
+		M_Menu_Video_f();
+		gs_choose(VIDGFX_PERFORMANCE);
+		gs_leave();
+		gs_in_force(VIDGFX_PERFORMANCE);
+		T_CHECK(strstr(Cvar_VariableString(VIDGFX_SAVED_CVAR), gs_word(VIDGFX_PERFORMANCE)) != NULL);
+		T_CHECK(VidRules_GfxTime(VidRules_GfxFit(VIDGFX_PERFORMANCE, 1, 320, 240, 1, VIDMFX_ALL), 1, GS_W, GS_H) >
+			1000.0 / 30);	/* what the server's size would have given */
+
+		if (!(n & 1))	/* else the preset's restart was at the player's size */
+		{
+			M_Menu_Video_f();
+			T_EQ_INT(s_gfx_list.curvalue, VIDGFX_PERFORMANCE);
+			T_EQ_STR(s_gfx_list.generic.statusbar, "aims at 120 frames a second");
+			gs_choose(VIDGFX_QUALITY);
+			gs_choose(VIDGFX_PERFORMANCE);
+			T_EQ_STR(s_gfx_list.generic.statusbar, "aims at 120 frames a second");
+			gs_leave();
+
+			gs_line(false, va("set %s 7\nset %s 1\n", cvar, cvar));
+			gs_restart();
+			M_Menu_Video_f();
+			T_EQ_STR(s_gfx_list.generic.statusbar, "aims at 120 fps; pick it again to fit");
+			gs_leave();
+		}
+		gs_line(false, va("set %s %s\n", cvar, old));
+		gs_restart();
+	}
 	gs_custom_end();
 }

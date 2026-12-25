@@ -2098,10 +2098,14 @@ test_graphics_presets(void)
 	res_from_menu = 0;   /* the optimizer's own test counts from none */
 
 	/* 9b: FIX439: on every GPU with an upscaler, with and without ray tracing: a preset applied, r_metalfx written back
-	   by the renderer's fallback, reads its name, says what the GPU lacks, and "fit" can be used */
+	   by the renderer's fallback, reads its name, says what the GPU lacks; "fit" can be used where its look is drawn below
+	   full size, and is greyed with the reason under one at full size, which has no size to time (TASK374) */
+	int lives = 0;
+
 	for (int n = 0; n < 32 * 2 * VIDGFX_COUNT; n++)
 	{
 		const int mask = n % 32, p = n / 64;
+		int below;
 		char modes[8], fx[8];
 
 		if (!(mask & VIDMFX_OFF) || !(mask & (VIDMFX_SPATIAL | VIDMFX_TEMPORAL)))
@@ -2123,8 +2127,14 @@ test_graphics_presets(void)
 		CHECK(!strcmp(Shown("graphics preset"), VidRules_GfxName(p)), "preset %d on scalers %d reads %s", p, mask,
 			Shown("graphics preset"));
 		page = GfxPage();
-		CHECK(!(GfxItem(page, "fit to this Mac")->flags & QMF_GRAYED), "fit greyed: preset %d on scalers %d", p, mask);
+		below = Cvar_VariableValue("r_metalfx_scale") < 1;
+		lives += below;
+		CHECK(!(GfxItem(page, "fit to this Mac")->flags & QMF_GRAYED) == below, "fit: preset %d on scalers %d, scale %s",
+			p, mask, Str("r_metalfx_scale"));
+		CHECK(below || !strcmp(GfxItem(page, "fit to this Mac")->statusbar, "this preset draws at full size"),
+			"fit at full size says %s", GfxItem(page, "fit to this Mac")->statusbar);
 	}
+	CHECK(lives > 0, "no preset below full size");
 	SetCv("r_rt_available", "1");
 
 	/* 10: Quality's offers: a press opens the upscale page (which alone fetches VideoToolbox's model); the import runs
