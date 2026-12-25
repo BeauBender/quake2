@@ -670,6 +670,8 @@ typedef struct cvar_servermark_s
 	int owner;      /* which server's: a TEXT_* (FIX455) */
 	char *replaced; /* Cvar_ServerReplaced */
 	qboolean kept;  /* config.cfg has that one (Cvar_SetFrom) */
+	float was;      /* in cvar_lostmarks: the server's number, */
+	qboolean item;  /* and that a menu's item wrote over it last */
 } cvar_servermark_t;
 
 /*
@@ -691,12 +693,15 @@ static cvar_serverdefault_t *cvar_serverdefaults;
 
 static cvar_servermark_t *cvar_servermarks;
 
-static cvar_servermark_t **
-Cvar_FindServerMark(const char *var_name)
-{
-	cvar_servermark_t **m;
+/* The marks of values that the player has written over and the renderer has
+   not read yet: it may still refuse the player's (Cvar_SetByRenderer, FIX508). */
+static cvar_servermark_t *cvar_lostmarks;
+static qboolean cvar_holding;	/* those stay as they are (Cvar_HoldMarks) */
 
-	for (m = &cvar_servermarks; *m; m = &(*m)->next)
+static cvar_servermark_t **
+Cvar_FindMarkIn(cvar_servermark_t **m, const char *var_name)
+{
+	for (; *m; m = &(*m)->next)
 	{
 		if (!strcmp((*m)->name, var_name))
 		{
@@ -707,12 +712,27 @@ Cvar_FindServerMark(const char *var_name)
 	return NULL;
 }
 
+static cvar_servermark_t **
+Cvar_FindServerMark(const char *var_name)
+{
+	return Cvar_FindMarkIn(&cvar_servermarks, var_name);
+}
+
 static void
 Cvar_FreeServerMark(cvar_servermark_t *m)
 {
 	Z_Free(m->name);
 	Z_Free(m->replaced);
 	Z_Free(m);
+}
+
+static void
+Cvar_FreeMarkIn(cvar_servermark_t **m)
+{
+	cvar_servermark_t *gone = *m;
+
+	*m = gone->next;
+	Cvar_FreeServerMark(gone);
 }
 
 /* The owner of a value that the engine writes back: that of the game that
@@ -750,17 +770,85 @@ Cvar_ClearServerMark(const char *var_name)
 
 	if (found)
 	{
+		Cvar_FreeMarkIn(found);
+	}
+}
+
+/* The same for a value that the player writes, or a menu's item for them, over
+   the number was: a mark waits until the renderer has read the new one. */
+static void
+Cvar_LoseServerMark(const char *var_name, float was, qboolean item)
+{
+	cvar_servermark_t **found;
+
+	if (cvar_holding)
+	{
+		Cvar_ClearServerMark(var_name);
+		return;
+	}
+
+	found = Cvar_FindServerMark(var_name);
+
+	if (found)
+	{
 		cvar_servermark_t *m = *found;
 
 		*found = m->next;
-		Cvar_FreeServerMark(m);
+		m->waits = false;
+		m->was = was;
+		m->next = cvar_lostmarks;
+		cvar_lostmarks = m;
+	}
+
+	found = Cvar_FindMarkIn(&cvar_lostmarks, var_name);
+
+	if (found)
+	{
+		(*found)->item = item;
+	}
+}
+
+void
+Cvar_HoldMarks(qboolean hold)
+{
+	cvar_holding = hold;
+}
+
+/*
+ * The renderer has drawn a frame, or it has started. What it has read by then
+ * it has taken, and a number that it writes later is no answer to it. It reads
+ * a cvar as it starts, or in a frame, and says so with the modified flag.
+ */
+void
+Cvar_RendererRead(qboolean started)
+{
+	cvar_servermark_t **m = &cvar_lostmarks;
+
+	while (*m)
+	{
+		const cvar_t *var = Cvar_FindVar((*m)->name);
+
+		if (started || !var || !var->modified)
+		{
+			Cvar_FreeMarkIn(m);
+		}
+		else
+		{
+			m = &(*m)->next;
+		}
 	}
 }
 
 static void
 Cvar_AddServerMark(const char *var_name, int owner, const char *replaced)
 {
+	cvar_servermark_t **lost = Cvar_FindMarkIn(&cvar_lostmarks, var_name);
 	cvar_servermark_t *m;
+
+	if (lost && !cvar_holding)
+	{
+		Cvar_FreeMarkIn(lost);
+	}
 
 	m = Z_Malloc(sizeof(*m));
 	m->name = CopyString(var_name);
@@ -770,17 +858,13 @@ Cvar_AddServerMark(const char *var_name, int owner, const char *replaced)
 	cvar_servermarks = m;
 }
 
-/* the value is owner's, a TEXT_*, from here on */
+/* the value is a server's from here on: owner is a TEXT_*, not the player */
 static void
 Cvar_SetServerMark(const char *var_name, int owner, const char *replaced)
 {
 	cvar_servermark_t **found = Cvar_FindServerMark(var_name);
 
-	if (owner == TEXT_PLAYER)
-	{
-		Cvar_ClearServerMark(var_name);
-	}
-	else if (found)
+	if (found)
 	{
 		(*found)->owner = owner;
 	}
@@ -790,16 +874,76 @@ Cvar_SetServerMark(const char *var_name, int owner, const char *replaced)
 	}
 }
 
+/*
+ * The cvars whose value a load of the player's config files wrote
+ * (Cbuf_ExecutingLoad), by name, as above: the engine ran the files, and the
+ * player has not typed that value (FIX508).
+ */
+typedef struct cvar_loaded_s
+{
+	struct cvar_loaded_s *next;
+	char *name;
+} cvar_loaded_t;
+
+static cvar_loaded_t *cvar_loaded;
+
+static cvar_loaded_t **
+Cvar_FindLoaded(const char *var_name)
+{
+	cvar_loaded_t **l;
+
+	for (l = &cvar_loaded; *l && strcmp((*l)->name, var_name); l = &(*l)->next)
+	{
+	}
+
+	return l;
+}
+
+static void
+Cvar_NoteLoaded(const char *var_name)
+{
+	cvar_loaded_t **l = Cvar_FindLoaded(var_name);
+	cvar_loaded_t *gone = *l;
+
+	if (Cbuf_ExecutingLoad() && !gone)
+	{
+		*l = Z_Malloc(sizeof(**l));
+		(*l)->name = CopyString(var_name);
+	}
+	else if (!Cbuf_ExecutingLoad() && gone)
+	{
+		*l = gone->next;
+		Z_Free(gone->name);
+		Z_Free(gone);
+	}
+}
+
+qboolean
+Cvar_LoadWrote(const char *var_name)
+{
+	return *Cvar_FindLoaded(var_name) != NULL;
+}
+
 static void
 Cvar_FreeServerMarks(void)
 {
-	cvar_servermark_t *m;
-
 	while (cvar_servermarks)
 	{
-		m = cvar_servermarks;
-		cvar_servermarks = m->next;
-		Cvar_FreeServerMark(m);
+		Cvar_FreeMarkIn(&cvar_servermarks);
+	}
+
+	while (cvar_lostmarks)
+	{
+		Cvar_FreeMarkIn(&cvar_lostmarks);
+	}
+
+	while (cvar_loaded)
+	{
+		cvar_loaded_t *l = cvar_loaded;
+
+		cvar_loaded = l->next;
+		Z_Free(l->name);
+		Z_Free(l);
 	}
 
 	while (cvar_serverdefaults)
@@ -890,7 +1034,9 @@ Cvar_NoteWriter(const cvar_t *var, const char *replaced)
 		return;
 	}
 
-	if (writer == WRITER_SERVER && !cvar_rendering && *Cvar_FindBorrowed(var->name))
+	Cvar_NoteLoaded(var->name);
+
+	if (writer == WRITER_SERVER && *Cvar_FindBorrowed(var->name))
 	{
 		cvar_lentwrites++;
 	}
@@ -900,8 +1046,9 @@ Cvar_NoteWriter(const cvar_t *var, const char *replaced)
 	if (writer == WRITER_LINE)
 	{
 		/* a menu's write, say, over the server's: the server's next
-		   line does not replace the value that is kept */
-		if (found)
+		   line does not replace the value that is kept. What the renderer
+		   makes of the server's number is no such choice (FIX508) */
+		if (found && !cvar_rendering)
 		{
 			(*found)->replaced[0] = '\0';
 		}
@@ -927,7 +1074,7 @@ Cvar_NoteWriter(const cvar_t *var, const char *replaced)
 			return;
 		}
 
-		Cvar_ClearServerMark(var->name);
+		Cvar_LoseServerMark(var->name, var->value, false);
 	}
 	else if (!found)
 	{
@@ -1304,27 +1451,40 @@ Cvar_Set(const char *var_name, const char *value)
  * r_rt_available and r_gpu are its answers about the GPU. A server's line may not write
  * them, but the renderer puts them back as it draws, and a command of such a
  * line draws while a level loads ("precache"). So its write is in no line, as
- * the player's key is (Cbuf_BeginKey). Any other cvar it writes counts as the
- * running line's, as before (TASK193).
+ * the player's key is (Cbuf_BeginKey, TASK193).
+ * So is every other write of its own (FIX508): whichever line draws has not
+ * chosen the number, and the value stays whose it was. A number of the
+ * player's that it limits is still their setting. But where theirs went over a
+ * server's, and this is the answer to it, the server's number is the server's
+ * again, and over a menu's item any other one is too, as where the page puts
+ * the old value back (videomenu.c).
  */
 cvar_t *
 Cvar_SetByRenderer(const char *var_name, const char *value)
 {
-	cbufline_t line;
+	const float before = Cvar_VariableValue(var_name);
+	const cbufline_t line = Cbuf_BeginKey();
+	cvar_servermark_t **lost;
 	cvar_t *var;
 
-	if (strcmp(var_name, "r_metalfx_modes") && strcmp(var_name, "r_rt_available") && strcmp(var_name, "r_gpu"))
-	{
-		cvar_rendering = true;
-		var = Cvar_Set(var_name, value);
-		cvar_rendering = false;
-
-		return var;
-	}
-
-	line = Cbuf_BeginKey();
+	cvar_rendering = true;
 	var = Cvar_Set(var_name, value);
+	cvar_rendering = false;
 	Cbuf_EndKey(line);
+
+	lost = var ? Cvar_FindMarkIn(&cvar_lostmarks, var->name) : NULL;
+
+	/* not where it writes the same number in another spelling, or the player
+	   had chosen the server's number themselves */
+	if (lost && var->value != before && before != (*lost)->was &&
+		((*lost)->item || var->value == (*lost)->was))
+	{
+		cvar_servermark_t *m = *lost;
+
+		*lost = m->next;
+		m->next = cvar_servermarks;
+		cvar_servermarks = m;
+	}
 
 	return var;
 }
@@ -1429,15 +1589,31 @@ Cvar_SetValueByRenderer(const char *var_name, float value)
  * changes no owner. So it is not for a latched cvar: a server's value that has
  * to wait counts as the player's once the cvar takes it.
  */
-void
-Cvar_PutBack(const char *var_name, const char *value, int whose)
+static void
+Cvar_PutBackFor(const char *var_name, const char *value, int whose, qboolean item)
 {
+	const float was = Cvar_VariableValue(var_name);
 	const cvar_t *var = Cvar_Set(var_name, value);
 
-	if (var && !strcmp(var->string, value))
+	if (!var || strcmp(var->string, value))
+	{
+		return;
+	}
+
+	if (whose == TEXT_PLAYER)
+	{
+		Cvar_LoseServerMark(var->name, was, item);
+	}
+	else
 	{
 		Cvar_SetServerMark(var->name, Cvar_KeptOwner(whose), "");
 	}
+}
+
+void
+Cvar_PutBack(const char *var_name, const char *value, int whose)
+{
+	Cvar_PutBackFor(var_name, value, whose, false);
 }
 
 /*
@@ -1466,7 +1642,7 @@ Cvar_SetByPlayer(const char *var_name, const char *value)
 	}
 	else
 	{
-		Cvar_PutBack(var_name, value, TEXT_PLAYER);
+		Cvar_PutBackFor(var_name, value, TEXT_PLAYER, true);
 	}
 }
 
