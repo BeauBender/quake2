@@ -1285,17 +1285,17 @@ sl_pages_child(void *arg)
 
 	cls.realtime = 100000;
 
-	/* a wait for a button, which a server's line covers and uncovers: the way out ends it, and is not bound */
+	/* a wait for a button, which a server's line covers and uncovers: that ended it (FIX524), and the way out, which
+	   is not bound, leaves the page */
 	M_ForceMenuOff();
 	sl_line("menu_buttons\n");
 	tm_Draw();
 	sl_key(K_ENTER);
 	Cbuf_AddServerText("menu_main\nmenu_main\n");
 	sl_run();
-	sl_key(K_BTN_EAST);
-	T_EQ_INT(cmd_text.cursize, 0);
 	T_CHECK(M_GetActiveMenu() != NULL);
 	sl_key(K_BTN_EAST);
+	T_EQ_INT(cmd_text.cursize, 0);
 	T_CHECK(M_GetActiveMenu() == NULL);
 
 	/* a tap beside the question before a delete is a "no", but not to one that is not on the screen */
