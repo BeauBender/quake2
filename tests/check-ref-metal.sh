@@ -64,6 +64,10 @@
 #     mutant each (the registration's call, the lines the test's first view
 #     models, and the back end's three that keep a scaler, free it and say
 #     the one held),
+#     tests/metal/rm_fxskip_test.c, a frame that the renderer skips under a
+#     scaler (FIX521): the real text of RM_GB_Choose, RM_FX_Read,
+#     RM_FX_Begin and RM_FX_EndFrame over rm_metalfx.c and a recording back
+#     end, with three mutants and two wiring pins, a mutant each,
 #     tests/metal/rm_rtwater_test.c, the pure part of the water reflections
 #     (rm_rtwater.c and common/mtl_rtw_math.h, RT6, TASK58),
 #     tests/metal/rm_rtsun_test.c, the pure part of the sun and sky shadow
@@ -2088,7 +2092,7 @@ for wk in rtstaken rtsset aotaken aoset aorule join aocall \
 	rtsdrewlo rtsdrewres rtsjoinset rtsjoined aodrewlo aodrewres sundrew watdrew \
 	rtsdue aodue sundue watdue rtssaid aosaid sunsaid watsaid drawnorder \
 	rtsget aoget sunget watget rtsmask aomask sunmask watmask aojoinset ringopen ringhold \
-	md5drawn md5map fxmapload fxsizes fxbelow fxrts fxao fxsun fxwater fxdir fxscene fxkeep fxfree fxheld \
+	md5drawn md5map fxmapload fxsizes fxbelow fxrts fxao fxsun fxwater fxdir fxscene fxkeep fxfree fxheld fxdrawing fxendframe \
 	fxrtsact fxaoact fxsunact fxwateract fxdiract; do
 	w_fn= w_next= w_from=
 	case $wk in
@@ -2374,6 +2378,12 @@ for wk in rtstaken rtsset aotaken aoset aorule join aocall \
 			w_line='const int was_refused = rm_fx_refused(&fx_refusal, mode, s);'; w_next='rmb_fx_free();'
 			w_from=$w_line; w_to="$w_line if (was_refused)" ;;
 		fxheld) w_f=rmb_metalfx.m; w_fn=rmb_fx_held; w_line='return fx_mode;'; w_to='return fx_mode != RM_FX_OFF;' ;;
+		# FIX521: a frame is drawn while it has a command buffer (fxdrawing), which the scaler's end of a frame asks while
+		# the frame is still open (fxendframe: after rmb_frame_end every frame would read as skipped)
+		fxdrawing) w_f=rmb_encode.m; w_fn=rmb_frame_drawing
+			w_line='return frame_open && !frame_skipped && (frame_cmd != nil);'; w_to='return frame_open;' ;;
+		fxendframe) w_f=rm_main.c; w_fn=RI_EndFrame; w_line='RM_FX_EndFrame();'; w_next='rmb_frame_end();'
+			w_from=$w_line; w_to='' ;;
 		# FIX519: and each says it is active wherever its pass is open, right after the block that ends with "}": the
 		# mutant keeps the line and puts a test of the view before it
 		fxrtsact) w_f=rm_rtshadowscene.c; w_fn=RM_RTS_Frame; w_next='rts_active = rts_opened;' ;;
@@ -5342,6 +5352,67 @@ else
 	[ "$mskip" = 1 ] || [ "$fxmap_mut" = 15 ] || bad "tests/metal/rm_fxmap_test.c refuses $fxmap_mut of its 15 mutants"
 fi
 seg 5.66 "; map-load scaler ${fxmap:-host test}, $fxmap_mut mutants refused"
+# FIX521: a frame that the renderer skips asks the back end for no scaler and leaves the scaler's history, its jitter
+# and a change of r_metalfx to the next drawn one. tests/metal/rm_fxskip_test.c runs the real text of the functions of
+# fxskip_fns, copied into its fxskip_body.c by rttab_fn, over the real rm_metalfx.c.
+fxskip_fns="rm_fxscene.c:RM_FX_EffectOn rm_fxscene.c:RM_FX_EffectWaits rm_fxscene.c:RM_FX_Reset rm_fxscene.c:RM_FX_Read
+	rm_fxscene.c:RM_FX_WantsMotion rm_fxscene.c:RM_FX_Sizes rm_fxscene.c:RM_FX_Begin rm_fxscene.c:RM_FX_EndFrame
+	rm_gbuf.c:rm_gb_on rm_gbuf.c:rm_gb_path rm_gbufscene.c:RM_GB_Choose"
+fxskip_build() { # <dir> [<file>]: 0 when the test builds in <dir> from the renderer's files, <file> in the place of the one of its name
+	rm -rf "${1:?}"
+	mkdir -p "$1"
+	for fxskip_f in $fxskip_fns; do
+		fxskip_src=$rm_dir/${fxskip_f%%:*}
+		[ "${2##*/}" != "${fxskip_f%%:*}" ] || fxskip_src=$2
+		rttab_fn "$fxskip_src" "${fxskip_f#*:}" > "$1/fn"
+		[ -s "$1/fn" ] || { echo "no ${fxskip_f#*:} in ${fxskip_f%%:*}" > "${tmp:?}/cc.out"; return 1; }
+		cat "$1/fn" >> "$1/fxskip_body.c"
+	done
+	# shellcheck disable=SC2086 # flags and fxhost are word lists
+	cco $flags $fxhost -I"$1" -o "$1/t" tests/metal/rm_fxskip_test.c "$rm_dir/rm_metalfx.c" -lm \
+		> "${tmp:?}/cc.out" 2>&1
+}
+fxskip="" fxskip_mut=0
+if ! fxskip_build "${tmp:?}/fxskip"; then
+	cat "${tmp:?}/cc.out"
+	bad "tests/metal/rm_fxskip_test.c does not build"
+elif ! UBSAN_OPTIONS=print_stacktrace=1 "${tmp:?}/fxskip/t" > "${tmp:?}/out" 2>&1; then
+	head -n 20 "${tmp:?}/out"
+	tail -n 1 "${tmp:?}/out"
+	bad "tests/metal/rm_fxskip_test.c fails on the real files"
+else
+	fxskip=$(tail -n 1 "${tmp:?}/out" | sed 's/^rm_fxskip_test: //')
+	case $fxskip in *", 0 failed") ;; *) bad "tests/metal/rm_fxskip_test.c printed no result line"; fxskip="";; esac
+	if [ "$mskip" != 1 ]; then
+	mkdir -p "${tmp:?}/fxskips"
+	# mutants, a line each: name~file~function~from~to~what a FAIL line holds. A skipped frame takes the scaler's path;
+	# its end forgets the last view; and no frame's end forgets it, a drawn one's with no view neither
+	while IFS='~' read -r m m_f m_fn m_from m_to want; do
+		if [ "$(fn_sub "$rm_dir/$m_f" "$m_fn" "$m_from" "$m_to" "${tmp:?}/fxskips/$m_f")" != 1 ]; then
+			bad "the skipped-frame mutant ($m)'s target is not there once: $m_from"
+		elif cmp -s "$rm_dir/$m_f" "${tmp:?}/fxskips/$m_f"; then
+			bad "the skipped-frame mutant ($m) changed nothing"
+		elif ! fxskip_build "${tmp:?}/fxskipm" "${tmp:?}/fxskips/$m_f"; then
+			cat "${tmp:?}/cc.out"
+			bad "the skipped-frame mutant ($m) does not build, so it tests nothing"
+		elif UBSAN_OPTIONS=print_stacktrace=1 "${tmp:?}/fxskipm/t" > "${tmp:?}/out" 2>&1; then
+			bad "tests/metal/rm_fxskip_test.c passes the skipped-frame mutant ($m)"
+		elif ! grep -q "^FAIL .*$want" "${tmp:?}/out"; then
+			head -n 20 "${tmp:?}/out"
+			bad "tests/metal/rm_fxskip_test.c refuses the skipped-frame mutant ($m), but not in $want"
+		else
+			fxskip_mut=$((fxskip_mut + 1))
+			[ -n "${RM_CHECK_VERBOSE:-}" ] && printf '  skipped-frame mutant %s: %s\n' "$m" "$(grep -m1 "^FAIL .*$want" "${tmp:?}/out")"
+		fi
+	done <<-'EOM'
+		path~rm_gbufscene.c~RM_GB_Choose~!rmb_frame_drawing()~0~f.makes == 0
+		forget~rm_fxscene.c~RM_FX_EndFrame~if (rmb_frame_drawing())~if (1)~got\[0\].reset == 0
+		keep~rm_fxscene.c~RM_FX_EndFrame~if (rmb_frame_drawing())~if (0)~ test_no_view: f\[0\].reset == 1
+	EOM
+	fi
+	[ "$mskip" = 1 ] || [ "$fxskip_mut" = 3 ] || bad "tests/metal/rm_fxskip_test.c refuses $fxskip_mut of its 3 mutants"
+fi
+seg 5.67 "; skipped frame ${fxskip:-host test}, $fxskip_mut mutants refused"
 
 # the size of a face's light map (FIX475): tests/metal/rm_extents_test.c runs the real text of rm_model.c's
 # Mod_CalcSurfaceExtents, copied into its extents_body.c, over files/surfbounds.h and rm_pure.c

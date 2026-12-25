@@ -104,6 +104,16 @@ RM_GB_Choose(const refdef_t *fd)
 		return RM_GB_PATH_FORWARD;
 	}
 
+	/*
+	 * FIX521: a skipped frame draws nothing and traces no effect. Its view must not choose the scaler or the
+	 * attachments by that: both would be freed and made again for the next frame. The scaler's cvars, its jitter
+	 * and its reset wait for that frame too (RM_FX_WantsMotion and RM_FX_Begin are not reached)
+	 */
+	if (!rmb_frame_drawing())
+	{
+		return RM_GB_PATH_FORWARD;
+	}
+
 	/* a ray-traced effect on (RT3's shadows, RM_RTS_Frame; RT5's AO, RM_RTAO_Frame; RT6's water reflections,
 	   RM_RTW_Frame; RT4's sun, RM_RTSun_Frame, never on a map under 2 % sky) takes the G-buffer;
 	   a MetalFX scaler asks for the motion path (TASK111) */

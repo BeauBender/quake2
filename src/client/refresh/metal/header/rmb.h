@@ -1818,6 +1818,13 @@ int rmb_read(unsigned char *bgra, size_t len);
 void rmb_target_size(int *w, int *h);
 
 /*
+ * FIX521: 1 from rmb_frame_begin to rmb_frame_end of a frame that is
+ * drawn; 0 in one that is skipped (rmb_frame_begin gave 0) and outside a
+ * frame.
+ */
+int rmb_frame_drawing(void);
+
+/*
  * TASK126 slice 6, review round 1: the smallest frame number a frame
  * that hands out its compute command buffer from now on can carry
  * (rmb_frame_compute's): the open frame's while it can still hand it

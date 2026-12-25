@@ -463,6 +463,14 @@ RM_FX_End(void)
 void
 RM_FX_EndFrame(void)
 {
-	rm_fx_frame_end(&fx_state);
+	/*
+	 * FIX521: a skipped frame is not one that drew no world view: the scaler's last view and the G-buffer's previous
+	 * one (rm_gbufscene.c) both stay the last that was drawn, so the next view's motion fits the scaler's history
+	 */
+	if (rmb_frame_drawing())
+	{
+		rm_fx_frame_end(&fx_state);
+	}
+
 	RM_RTT_EndFrame();
 }
