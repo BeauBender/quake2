@@ -617,7 +617,7 @@ R_PolysetDrawSpans8_66(const entity_t *currententity, spanpackage_t *pspanpackag
 				// damaged only current line
 				VID_DamageZBuffer(pspanpackage->u, pspanpackage->v);
 				VID_DamageZBuffer(
-					pspanpackage->u + d_aspancount - pspanpackage->count,
+					pspanpackage->u + (lpz - d_pzbuffer) - pos_shift,
 					pspanpackage->v);
 			}
 		}
@@ -758,7 +758,7 @@ R_PolysetDrawSpans8_Opaque (const entity_t *currententity, spanpackage_t *pspanp
 				// damaged only current line
 				VID_DamageZBuffer(pspanpackage->u, pspanpackage->v);
 				VID_DamageZBuffer(
-					pspanpackage->u + d_aspancount - pspanpackage->count,
+					pspanpackage->u + (lpz - d_pzbuffer) - pos_shift,
 					pspanpackage->v);
 			}
 		}

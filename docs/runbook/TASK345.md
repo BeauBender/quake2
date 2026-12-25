@@ -98,28 +98,29 @@ asking `CL_UpscaleRunning()` in place of the -1.
 
 The file is opened, written and renamed in one function, `CL_UpscaleWriteFile` (`src/client/cl_upscale.c`). Its calls:
 
-| Line | Call | How it can leave |
-| --- | --- | --- |
-| 1215 | `CL_UpscaleTempPath` (`snprintf`), `getpid` | before the open: returns 0, no file |
-| 1221 | `open` with `O_CREAT`, `O_EXCL` | on failure returns 0: this call made no file |
-| 1231 | `write`, in a loop | `EINTR` goes on; another error or 0 bytes breaks to 1247 |
-| 1247 | `fsync` | a failure clears `ok` |
-| 1249 | `close` | always reached; a failure clears `ok` |
-| 1254 | `rename` | a failure clears `ok` |
-| 1261 | `unlink(tmp)` when `ok` is 0 | then the one `return`, at 1264 |
+| Call, in this order | How it can leave |
+| --- | --- |
+| `CL_UpscaleTempPath` (`snprintf`), `getpid` | before the open: returns 0, no file |
+| `open` with `O_CREAT`, `O_EXCL` | on failure returns 0: this call made no file |
+| `write`, in a loop | `EINTR` goes on; another error or 0 bytes ends the loop |
+| `fsync`, when all bytes are written | a failure clears `ok`, as a byte that is missing does |
+| `close` | always reached; a failure clears `ok` |
+| `rename`, when `ok` is 1 | a failure clears `ok` |
+| `unlink(tmp)` when `ok` is 0 | then the last `return` |
 
-From the open on all are system calls, none the engine's own, so none reaches `Com_Error`. The relocations of the compiled
-function name the same calls and nothing else but `__error` (`errno`) and the compiler's stack checks. Once the file is
-open, the one `return` is at 1264. A file's other steps (`CL_UpscaleWriteOut`: the entry, the directory, the git check,
-loading and scaling at 1314) have returned before `steps->write` (1322) opens the file, and its message (1325) comes
-after, so a `Com_Error` in any of them (a fatal one ends the game, any other the run, with `UPSCALE_END_ERROR`)
+From the open on all are system calls, none the engine's own, so none reaches `Com_Error`. The relocations of the
+compiled function name the same calls and nothing else but `__error` (`errno`) and the compiler's stack checks. Once the
+file is open, the last `return` is the only one. A file's other steps (`CL_UpscaleWriteOut`: the entry, the directory,
+the git check, loading and scaling in `steps->make`) have returned before `steps->write` opens the file, and its message
+comes after, so a `Com_Error` in any of them (a fatal one ends the game, any other the run, with `UPSCALE_END_ERROR`)
 finds no temporary file.
 
 The stops of the game:
 
-- `quit`, a change of `game` and `vid_restart` (`VID_CheckChanges`, `cl_main.c:1097`) run on the same thread as
-  `CL_UpscaleTick` (`cl_main.c:1107`, through the seam of slice C), at another point of the frame, never inside a write.
-- `SIGINT` and `SIGTERM` only set `quitnextframe` (`signalhandler.c:122`), which the next frame reads.
+- `quit`, a change of `game` and `vid_restart` (`VID_CheckChanges`) run on the same thread as `CL_UpscaleTick` (both
+  from `CL_Frame` in `cl_main.c`, the second through the seam of slice C), at another point of the frame, never inside a
+  write.
+- `SIGINT` and `SIGTERM` only set `quitnextframe` (`terminate` in `signalhandler.c`), which the next frame reads.
 - A crash, a kill or a power cut in the middle of a write leaves `<path>.<process id>.tmp`. So does an `unlink` that
   fails: its answer is not read.
 
@@ -255,7 +256,7 @@ FIX374 put `GLimp_GrabWanted`, `GLimp_PointerChanged`, `GLimp_LookMove` and `GLi
 
 ### The experiment
 
-At c1a37f32c, before any change: `scripts/bench/bench.sh lock run build -- make -j4 ref_soft`, then
+Before any change of this slice: `scripts/bench/bench.sh lock run build -- make -j4 ref_soft`, then
 `nm -m release/ref_soft.dylib` for the four names:
 
 ```
@@ -273,7 +274,8 @@ renderer, not a second interface.
 The four functions and their comments moved to `src/client/input/pointer.c`, byte for byte (a `diff` of the old
 tail of `glimp_hidpi.c` with the new file's). The client and the unit suite link it. No renderer does, and the
 iOS, tvOS, visionOS and static builds take the client's one list. The names are unchanged, and the declarations
-and `glimp_look_t` stay in `vid/header/vid.h`, which both callers already include through `header/client.h`. The one
+and `glimp_look_t` stay in `vid/header/vid.h`, which `sdl3.c` includes through `header/client.h` and `glimp_sdl3.c`
+through `header/ref.h`. `GLimp_RelativeMouseWanted` and `GLimp_RelativeMouseReport` stay in `glimp_hidpi.c`. The one
 new include edge is `input/pointer.c` to `header/client.h`, as in `ingate.c` and `padmap.c`. The tests stay in
 `tests/unit/test_hidpi.c`.
 

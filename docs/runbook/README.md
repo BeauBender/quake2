@@ -55,3 +55,12 @@ After a merge to `main` that left the row twice, the repair is
 (`origin/main` itself holds both rows, so with no argument it refuses); the
 case, the scan's reach and the list's other readers are in
 [`FIX233.md`](FIX233.md).
+
+## What a runbook holds
+
+A file under `docs/runbook/` records what was decided and why, what was
+measured and on which commit, the limits of the result, and what is left
+open. It does not record the history of its review: which review found what,
+rounds of rework, reworded sentences or who said what. That history is in the
+pull request and its commits. When a finding changes the result, correct the
+text so that it states the result as it now is, with the reason.

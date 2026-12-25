@@ -813,7 +813,7 @@ rm_effect_overlaid(int pres_mode, const char *ab_spec, const char *name)
 int
 rm_ab_format(const char *spec, char *buf, size_t len)
 {
-	const char *bar = spec ? strchr(spec, '|') : NULL;
+	const char *bar = rm_ab_bar(spec);
 	int n = 0;
 
 	if (!bar)

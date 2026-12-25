@@ -40,6 +40,7 @@
 #include "header/rm_rtaoscene.h"
 #include "header/rm_rtfx.h"
 #include "header/rm_rtsunscene.h"
+#include "header/rm_rtscene.h"
 
 /* a metal_stats line every this many scaled views, and on each that resets */
 #define RM_FX_STATS_EVERY 60
@@ -270,12 +271,88 @@ RM_FX_WantsMotion(void)
 	return rm_fx_wants_motion(fx_mode, fx_interp);
 }
 
+/* the sizes of the scaler of mode run for a world view at out (frame pixels), r_metalfx_scale's; 0 for none */
+static int
+RM_FX_Sizes(const rm_viewport_t *out, int run, rm_fx_size_t *s)
+{
+	const float scale = rm_fx_scale(RM_Effect(r_metalfx_scale), rm_fx_default_rows(fx_families), (int)out->h,
+			rmb_fx_max_ratio(run));
+
+	return rm_fx_sizes(out, scale, s);
+}
+
+/*
+ * FIX234: the scaler a full-screen world view runs, made at the end of a
+ * map's registration, behind the loading plaque, and not in the map's
+ * first view. Making one costs CPU time that grows with its output: about
+ * 100 to 140 ms for the temporal scaler at 5120x2880, which was the first
+ * view's frame time, and the first frame of a timedemo. Not when the
+ * back end holds one of the kind that view runs: it survives a map
+ * change, and the view judges its size, as before. A held one of another
+ * kind the view would free (FIX519: the maps differ in what an effect
+ * needs), so it is freed here and the view's made: never two at once.
+ * The mode and the sizes are RM_FX_Begin's, read without
+ * RM_FX_Read, so no cvar of the scaler's is written here (the sun's
+ * r_rt_sun_sky may be: RM_Effect(r_metalfx) asks RM_RTSun_SkyOk); the
+ * view's own RM_FX_Read still runs. RM_Effect(r_metalfx) also reads
+ * RM_FX_Denoiser, whose fallback line (r_rt_denoiser asking for a
+ * denoiser the device lacks) can print here; it prints at most once while
+ * that value is asked (dn_said), so the first view does not print it
+ * again. The first view finds the scaler of
+ * its mode and sizes and keeps it: its history resets for the map load
+ * (RM_FX_Reset), as it did. A view of another mode or size makes its own
+ * there, as before. FIX245: r_metalfx and the rectangle are read as that
+ * first view will have them (RM_PresFirstView, rm_main.c), so RT-primary's
+ * own scaler is the one made, and nothing is made where the view cannot
+ * be told from here (docs/runbook/FIX245.md lists the cases). FIX519:
+ * whether that view traces an effect, so runs the denoised scaler and not
+ * the temporal one, is what each effect's own test says of a view of the
+ * world (rm_rtfx_will) once the map's structures stand; nothing in it
+ * depends on what is in sight (docs/runbook/FIX519.md has the table).
+ */
+void
+RM_FX_MapLoaded(void)
+{
+	static const refdef_t view;   /* a view of the world, all that rm_rtfx_will reads of one */
+	rm_viewport_t out;
+	rm_fx_size_t s;
+	float v;
+	int rt, run;
+
+	if (!r_metalfx || (RM_PresentationMode() == RM_PRES_RETRO))
+	{
+		return;
+	}
+
+	/* FIX245: r_metalfx and the rectangle as the map's first view will have them; nothing where it cannot be told */
+	if (!RM_PresFirstView(r_metalfx, &out, &v))
+	{
+		return;
+	}
+
+	rt = RM_FX_EffectOn();
+	run = rm_fx_run(rm_fx_view_mode(v, fx_has, rt), RM_RT_MapLoaded() && rm_rtfx_will(&view), fx_has);
+
+	/* off is the view's to free; a scaler of this kind held from an earlier map is kept for the view to judge */
+	if ((run == RM_FX_OFF) || (run == rmb_fx_held()))
+	{
+		return;
+	}
+
+	if (RM_FX_Sizes(&out, run, &s))
+	{
+		rmb_fx_prepare(run, &s, 0.0f, 0.0f, 1);
+	}
+
+	rmb_fx_unready();   /* made, not prepared: the view prepares it with its own jitter */
+}
+
 int
 RM_FX_Begin(const rm_viewport_t *out, const float *vieworg, int *rw, int *rh, rm_viewport_t *in, float *jitter)
 {
 	rm_fx_size_t s;
 	unsigned reset;
-	float scale, org[3];
+	float org[3];
 	int run;
 
 	fx_view = 0;
@@ -299,10 +376,8 @@ RM_FX_Begin(const rm_viewport_t *out, const float *vieworg, int *rw, int *rh, rm
 	/* TASK113: the denoised scaler needs the G-buffer's normals and albedo, which only a view with an effect traced has */
 	run = rm_fx_run(fx_mode, rm_rtfx_active(), fx_has);
 	fx_ran = run;
-	scale = rm_fx_scale(RM_Effect(r_metalfx_scale), rm_fx_default_rows(fx_families), (int)out->h,
-			rmb_fx_max_ratio(run));
 
-	if (!rm_fx_sizes(out, scale, &s))
+	if (!RM_FX_Sizes(out, run, &s))
 	{
 		return 0;
 	}

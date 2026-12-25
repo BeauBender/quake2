@@ -31,16 +31,12 @@
 #include "header/rm_rtdir.h"
 #include "header/rm_rtgate.h"
 #include "header/rm_rtshadow.h"
+#include "common/rm_show_reader.h"
 
 int
 rm_rtdir_show(float v)
 {
-	if (!isfinite(v) || !(v > 0))
-	{
-		return 0;
-	}
-
-	return (v >= RM_RTDIR_SHOW_MAX) ? RM_RTDIR_SHOW_MAX : (int)v;
+	return rm_show_read(v, RM_RTDIR_SHOW_MAX);
 }
 
 long

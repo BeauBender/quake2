@@ -595,9 +595,8 @@ preset chosen, a preset over a server's values or closed by a server, a server t
 open, a controller (`menukey_test`), fullscreen, iOS.
 
 Known: after an item was moved over the preset, "fit to this Mac" asks for a preset first, since the row is none's.
-On a device without the temporal scaler Metal turns `r_metalfx` 2 to 1 in its next frame, as it did after "apply":
-the item then reads Custom, and "fit to this Mac" is greyed with "choose a preset first" though one was chosen; nothing is
-put back for it. A preset whose values are in force when the page opens or is built again is not written, so where a
+On a device without the temporal scaler a preset now writes the scaler that Metal runs, so the item keeps its name
+([FIX439](FIX439.md)); when this slice was built Metal turned 2 to 1 in its next frame and the item read Custom. A preset whose values are in force when the page opens or is built again is not written, so where a
 server wrote those values they stay the server's (FIX426), but for those that "apply" takes back (FIX444). A build with one renderer (iOS) ends when that does not
 start, as in slice D. With eight pages open the last takes no key (older): a page opened from the video page can be that one, with the preset in force.
 

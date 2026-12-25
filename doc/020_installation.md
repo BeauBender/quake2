@@ -766,7 +766,11 @@ scripts/ios-device.sh deploy --renew-profile
 step out, and can be given together: `--skip build --skip sign --skip
 install` copies the data alone. An option goes before the environment, and
 the environment before *config.mk*; `--bundle-id`, `--team` and `--data` are
-the options of the three values above. The script does not print the values.
+the options of the three values above. The script does not print the values,
+and because a folder may be named after one, for an app outside
+*build/ios-iphoneos/release/* and *debug/* it prints only `Quake2.app`, or
+"the app" when the name is another one, and `<path>` for such a folder in the
+error lines of `make`.
 `--app DIR` (`IOS_APP`) signs and installs an app that is built already, and
 leaves the build out. With `--skip build` and no `--app` the script takes
 *build/ios-iphoneos/release/Quake2.app*, whatever `DEBUG`, `ASAN`, `UBSAN` and
@@ -868,7 +872,7 @@ first), and makes a text field the current one. A tap beside the items does
 nothing, and neither does one between the four keys of the d-pad, or a
 finger that moves more than 10 points before it lifts. A finger that was
 down before the page was shown, or before a warning that the item ends the
-game was, does nothing either, on an item or on the d-pad or OK. While a
+game or a new list of a key preset was, does nothing either, on an item or on the d-pad or OK. While a
 message box is up a tap closes it and does nothing else, and a finger that was
 down when it opened or went does nothing. After a box has gone by itself the
 menu takes no touch for a quarter of a second, and none while the loading

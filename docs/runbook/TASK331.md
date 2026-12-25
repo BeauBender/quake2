@@ -2,7 +2,8 @@
 
 Reported by the owner: after "ML VideoToolbox" was chosen the game seemed to freeze, with no way out. It was
 not stuck: `upscale_textures` did all of its 2,432 files inside one frame, so nothing was drawn and no key was
-read until the last one was written. The card is done in three slices (#1269); this runbook has slices A, B and C.
+read until the last one was written. The card is done in three slices (#1269); this runbook has slices A, B and C,
+and the comparison of the files written before and after them on a Mac where `vt` runs (TASK346).
 
 ## Slice A: the run across frames
 
@@ -49,7 +50,8 @@ read until the last one was written. The card is done in three slices (#1269); t
   unchanged; new `upscale_cmd_progress_spans_frames`, `upscale_cmd_cancel_keeps_finished` (no second PNG, no
   `*.tmp`), `upscale_cmd_resume_after_cancel` ("1 written, 1 skipped"), `upscale_cmd_second_run_refused`,
   `upscale_cmd_gamedir_change_ends`, `upscale_cmd_shutdown_ends`; added by the rework `upscale_cmd_refused_quits`,
-  `upscale_cmd_refused_under_way_quits`, `upscale_cmd_usage_no_quit` and `upscale_cmd_cancel_force_text`.
+  `upscale_cmd_refused_under_way_goes_on` (TASK345; `..._quits` until then), `upscale_cmd_usage_no_quit` and
+  `upscale_cmd_cancel_force_text`.
 - `tests/unit/test_cl_upscale.c`: `upscale_parse_args_quit`.
 
 ## Proof
@@ -226,7 +228,8 @@ Run on macOS (a virtual machine), every `make` under `scripts/bench/bench.sh loc
   first card's figure to the byte) and `metalfx` `2432 written, 0 skipped, 2 refused, 0 failed, 163007343
   bytes, 2x with metalfx`, on both; the SHA-256 of every PNG, by name, is the same in both trees for
   both backends. `vt` was not run: this host is a virtual machine, where its session cannot start
-  (`kern.hv_vmm_present` 1), and its status read can make macOS fetch the model (FIX261).
+  (`kern.hv_vmm_present` 1), and its status read can make macOS fetch the model (FIX261). The last section
+  has a run on another Mac, `vt` included.
 
 ### Slice C review round 1
 
@@ -247,3 +250,77 @@ Run on macOS (a virtual machine), every `make` under `scripts/bench/bench.sh loc
   no line once the fetch is idle. Red: with the draw block removed from `Upscale_MenuDraw`,
   `menukey_test: 193 checks, 2 failed`; with the line drawn at `m->y + 40` (over the items) or on the
   status bar, `1 failed`.
+
+## The files before and after the three slices (TASK346)
+
+Measured on 2026-12-23 on one Mac (M6), not a virtual machine, with VideoToolbox's model present and the stock
+game data: `scripts/upscale-report.sh run --runs 1 --backends scale2x,metalfx,vt` at 7beaf922a (the commit before
+slice A) and at eb37582fe (slice C), once with `--factor 2` and once with `--factor 4`. Then the lists of the
+SHA-256 of every PNG were diffed.
+
+| Factor | Backend asked for   | Files before | Files after | Files that differ | Bytes, before and after |
+|--------|---------------------|-------------:|------------:|------------------:|------------------------:|
+| 2x     | scale2x             | 2432         | 2432        | 0                 | 50227150                |
+| 2x     | metalfx             | 2432         | 2432        | 0                 | 163007343               |
+| 2x     | vt (ran as scale2x) | 2432         | 2432        | 0                 | 50227150                |
+| 4x     | scale2x             | 2432         | 2432        | 0                 | 99604894                |
+| 4x     | metalfx             | 2432         | 2432        | 0                 | 547438118               |
+| 4x     | vt                  | 2432         | 2432        | 0                 | 516772162               |
+
+Each run refused 2 sources and failed on none.
+
+- At 2x the comparison says nothing about `vt`: it has no 2x there, the log says "using scale2x", and its files are
+  scale2x's. At 4x the summary line says "4x with vt", and 2430 of its 2432 files differ from scale2x's.
+- Not shown: the model's download with its percentage, since this Mac had the model already. A `vt` run started,
+  stopped and gone on with from the menu came later: the next section.
+
+## A `vt` run from the menu, stopped and gone on with (TASK346)
+
+Run on 2026-12-23 on one Mac (M6, not a virtual machine, macOS 27.3.1) at 6249993e6, a build with
+`CFLAGS="-O2 -Wall -pipe -DYQ2_INPUT_PROBE"`, in a window of 1280x720 with `ref_metal`, on a copy of the stock paks
+with no upscaled texture. The model was on the Mac already. One start of the engine; it ended with status 0.
+
+An `in_probe script` loaded `q2dm1` with `deathmatch 1`, so that the menu does not pause the game, and then sent keys
+alone: the options page, "upscale textures", 4x, "VideoToolbox ML", start. `upscale_textures` was never typed.
+
+| | the page said | the console said at the end |
+|---|---|---|
+| before the first run | `2434 files to make, 4x with vt` | |
+| first run, five samples | 25, 46, 67, 88, 109 of 2434, none skipped | `cancelled after 118 of 2434`, `118 written, 0 skipped, 0 refused, 0 failed` |
+| before the second run | `2316 files to make, 4x with vt` | |
+| second run, three samples | 143, 166, 187 of 2434, 118 skipped | `cancelled after 196 of 2434`, `76 written, 118 skipped, 2 refused, 0 failed` |
+
+- **The game went on drawing.** Each sample is a new `screenshot` of the engine, and the weapon in the view behind the
+  menu stands differently from one to the next. `host_speeds` printed main loop frames of 31 to 100 ms in the samples:
+  one texture or more is made in each.
+- **Escape** ended each run with 118 and then 194 PNG files there and no `*.tmp`. All 194 decode in full (every chunk's
+  CRC, `IEND` last, image data of the right length).
+- **The second run went on**: the 118 files of the first have the same SHA-256 after it.
+- **Not run:** a run to its end, going on after the engine was started again, and the message of the model's download,
+  which needs a Mac without the model.
+- **Found:** after going on, the page's time left starts far too low (`about 25s left` at 143 of 2434, where the first
+  run said 5 minutes at 25 files): FIX527 (#1624).
+
+## The model's download, not seen on a virtual machine either (TASK346)
+
+Run on 2026-12-24 on a virtual machine (macOS 27.3.1) at a089c7532, a build with
+`CFLAGS="-O2 -Wall -pipe -DYQ2_INPUT_PROBE"`, in a window of 1280x720 with `ref_metal` and the stock paks. The message
+"macOS is downloading VideoToolbox's super-resolution model, once" was **not** shown: the model was on this machine
+already. No model file was removed to try again.
+
+- **Since when.** The folder of the asset `com.apple.videoeffect.ISR`, with `isrnet_4x.mlmodelc` in it, was made on
+  2026-11-30 at 20:49:08 and last changed at 20:49:18: the fetch that [FIX261](FIX261.md) describes.
+- **The one press.** Two starts of the engine came before it: one moved to "VideoToolbox ML" at 4x without a press (no
+  line of the system log named the asset), one ran `scale2x` from the menu. In the third, "VideoToolbox ML" was pressed
+  at 10:35:49.2, and at 10:35:49.5 `menu_probe state` gave the confirm page, `screen 'start'`. A `screenshot` of it reads
+  `2434 files to make, 4x with vt`. The console has no line about a download. The system log has the engine's
+  `LOCK_CONTENT` for the asset at 10:35:49.291 and the daemon's answer, `matched on downloaded`.
+- **How it ended.** Start was pressed all the same. No file could be scaled, as FIX261 found on a virtual machine;
+  Escape ended the run with `cancelled after 435 of 2434`, `0 written, 0 skipped, 2 refused, 433 failed`, and the engine
+  ended with status 0.
+- **For the next try**, on a Mac that has never asked for the model:
+  - `/System/Library/AssetsV2/com_apple_MobileAsset_VideoEffect` can be listed first. That asks macOS for nothing.
+  - The press of "VideoToolbox ML" on the upscale page starts the download, not "start" on the page after it. The
+    message is drawn on the upscale page alone, so an Escape there hides it.
+  - The page reads the percentage anew each frame. The console says once that the download begins and never prints a
+    percentage, so only pictures of the page can show it rise.

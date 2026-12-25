@@ -36,6 +36,7 @@
 #include "../header/perfdisplay.h"
 #include "header/optimize.h"
 #include "header/optsearch.h"
+#include "../refresh/metal/common/rm_ab_value.h"
 
 extern void M_ForceMenuOff(void);
 extern const char *Default_MenuKey(menuframework_s *m, int key);
@@ -75,6 +76,7 @@ static menuslider_s s_minlight_slider;
 static menulist_s s_colorlight_list;
 static menulist_s s_mfx_scaler_list;
 static menulist_s s_mfx_scale_list;
+static menuseparator_s s_size_line;    /* TASK375: the size the 3D view is drawn at */
 static menulist_s s_mfx_interp_list;
 static menulist_s s_denoiser_list;
 static menulist_s s_colorspace_list;   /* TASK121: metal_colorspace */
@@ -325,10 +327,14 @@ ApplyFilter(void* unused)
 }
 
 /*
- * The modes of MetalFX the GPU has, r_metalfx_modes. A cvar a user or a
- * server can write, read again each time the menu opens, and only
- * advisory: it greys items, the renderer decides what it runs. A value
- * that is not a mask counts as none.
+ * The modes of MetalFX the GPU has, r_metalfx_modes, as the renderer
+ * says, read each time that it is asked for. It greys items, and it picks
+ * what a preset, the scaler's step and "presentation" write and save as
+ * the player's. So a server's line may write neither it nor
+ * r_rt_available (cvar_playeronly); over the player's the renderer puts
+ * its own back as it draws. A value that is not a mask counts as none (0,
+ * which no renderer publishes: the presentation and the presets read it as
+ * not known).
  */
 static int
 MetalModeMask(void)
@@ -807,14 +813,23 @@ static void
 NowCheck(void)
 {
 	const char *cvar = s_now.cvar;
+	const float now = cvar ? Cvar_VariableValue(cvar) : 0;
+	const qboolean other = cvar && Differs(now, s_now.want);
 
-	/* a line that draws, the loading plaque's say, would make what is put back its own: the next frame does it */
+	/* in a line that draws, the loading plaque's say, the line may have written the value itself: the next frame puts the
+	   old one back or not (took). But what the renderer wrote in a line of the player's is theirs now: the server's old
+	   value is the server's again at once (FIX504), also where took is over, since a typed one looks the same. Not where
+	   the item itself went back to it: the player chose it (FIX443). */
 	if (Cmd_ExecutingLine())
 	{
+		if (other && s_now.old.servers && !Differs(now, s_now.old.value))
+		{
+			PutBack(cvar, s_now.old, true);
+		}
 		return;
 	}
 	s_now.cvar = NULL;
-	if (cvar && Differs(Cvar_VariableValue(cvar), s_now.want) && PutBack(cvar, s_now.old, s_now.took))
+	if (other && PutBack(cvar, s_now.old, s_now.took))
 	{
 		Say("The renderer does not take this.", va("\n%s", s_now.label));
 		PagesRefresh();
@@ -822,11 +837,59 @@ NowCheck(void)
 	}
 }
 
+/*
+ * TASK375: the size the 3D view under the page was drawn at and the one it is
+ * shown at, as the running renderer has them, and no rule of its own: ref_metal
+ * writes both as it draws the view (metal_view_size, rm_main.c), the others
+ * draw it at the size it is shown at. The view is drawn first in each frame,
+ * so they are this frame's; whether there is one is V_RenderView's test.
+ * Centred, for the longest one is nearly as wide as the narrowest screen.
+ */
+static void
+SizeLine(void)
+{
+	static char text[64];
+	int w = (cls.state == ca_active && cl.refresh_prepped) ? cl.refdef.width : 0, h = cl.refdef.height, sw = w, sh = h;
+
+	if (w > 0 && VidRules_Renderer(s_built_renderer) == VIDREF_METAL &&
+		sscanf(Cvar_VariableString("metal_view_size"), "%dx%d %dx%d", &w, &h, &sw, &sh) != 4)
+	{
+		w = 0;
+	}
+
+	if (w <= 0)
+	{
+		snprintf(text, sizeof(text), "no 3D view is drawn now");
+	}
+	else if (w == sw && h == sh)
+	{
+		snprintf(text, sizeof(text), "drawn and shown at %dx%d", w, h);
+	}
+	else
+	{
+		snprintf(text, sizeof(text), "drawn at %dx%d, shown at %dx%d", w, h, sw, sh);
+	}
+	s_size_line.generic.name = text;
+	s_size_line.generic.x = 8 + ((int)strlen(text) - 2) * 4 * SCR_GetMenuScale();	/* its last letter */
+}
+
 static void
 PageDraw(menuframework_s *m)
 {
 	NowCheck();
+	SizeLine();
 	Default_MenuDraw(m);
+}
+
+/* Enter, and what stands for it on a mouse or a gamepad, moves no list and no slider: there it is no key, which only
+   closes a message box, so that an item's callback runs for a move alone (FIX504) */
+static const char *
+PageKey(menuframework_s *m, int key)
+{
+	const menucommon_s *item = Menu_ItemAtCursor(m);
+	const qboolean moves = item && (item->type == MTYPE_SPINCONTROL || item->type == MTYPE_SLIDER);
+
+	return Default_MenuKey(m, (moves && Key_GetMenuKey(key) == K_ENTER) ? 0 : key);
 }
 
 static int s_mfx_scaler_prev;
@@ -957,12 +1020,16 @@ ScreenNow(int i)
 }
 
 /* whether the try still decides the cvar: a line of the player's since the page was opened is their newer choice.
-   What the engine writes in a restart meanwhile, another mode or renderer, is not (VID_MenuRestarted) */
+   What the engine writes in a restart meanwhile, another mode or renderer, is not (VID_MenuRestarted). Nor is the old
+   value of the player's: config.cfg has it until the yes, and a change of the game directory runs the first config.cfg
+   on the new search path, which can be that file. Any other value that it sets is taken for a newer choice (FIX504). */
 static qboolean
 TryHolds(int i)
 {
-	return s_try.state == TRY_START || (s_try.state == TRY_ASK &&
-		(Cvar_ServerWrote(VidRules_ScreenCvar(i)) || !strcmp(ScreenNow(i).value, s_try.want[i])));
+	const screen_t now = ScreenNow(i);
+
+	return s_try.state == TRY_START || (s_try.state == TRY_ASK && (now.servers || !strcmp(now.value, s_try.want[i]) ||
+		(!s_try.old[i].servers && !strcmp(now.value, s_try.old[i].value))));
 }
 
 /* the end of a try that is not kept; the caller restarts the renderer */
@@ -1331,7 +1398,7 @@ OpenRendererOptions(void *unused)
 	GfxForPage();
 	PagesRefresh();   /* a change on the tuning screen or the console shows here */
 	s_ropts_menu.draw = PageDraw;
-	s_ropts_menu.key = Default_MenuKey;
+	s_ropts_menu.key = PageKey;
 	s_ropts_menu.close = LeavePage;
 
 	M_PushMenu(&s_ropts_menu);
@@ -1508,9 +1575,9 @@ static const char *
 TuneSide(void)
 {
 	const char *spec = Cvar_VariableString("r_rt_ab");
-	const char *bar = strchr(spec, '|');
+	const char *bar = rm_ab_bar(spec);
 
-	if (!spec[0] || !bar)
+	if (!bar)
 	{
 		return "A: your settings";
 	}
@@ -1617,14 +1684,33 @@ TuneChanged(void *self)
 	if (!strcmp(c->cvar, "r_metalfx"))
 	{
 		/* a mode the GPU lacks is skipped, as on the renderer's page: the renderer would put back a lower
-		   one at the next frame, and a step up would never get past it (TASK175) */
+		   one at the next frame, and a step up would never get past it (TASK175). Where there is no other one
+		   that way, nothing is written: a value between two steps stays (FIX504), and a server's mode, maybe
+		   one the GPU lacks, stays the server's (FIX443). A mode that the list was moved to is written, also
+		   where a server has written it since the page was drawn. */
 		const int was = VidRules_ScalerIndex(Cvar_VariableValue(c->cvar)), want = l->curvalue;
 
 		l->curvalue = VidRules_ScalerStep(MetalModeMask(), was, want);
 
 		if (l->curvalue == was && want != was)
 		{
-			return;   /* there is no other: a server's mode, maybe one the GPU lacks, stays the server's (FIX443) */
+			return;
+		}
+	}
+	else if (c->restart)
+	{
+		/* a presentation that does not apply is stepped over, never chosen: Ray traced is past Retro (TASK193) */
+		const int was = TuneIndex(c, Cvar_VariableValue(c->cvar)), dir = (l->curvalue < was) ? -1 : 1;
+
+		while (l->curvalue >= 0 && l->curvalue < VIDPRES_COUNT && !VidRules_PresentationMode(l->curvalue,
+				s_built_renderer, Cvar_VariableValue("r_rt_available") != 0, MetalModeMask()).enabled)
+		{
+			l->curvalue += dir;
+		}
+		if (l->curvalue < 0 || l->curvalue >= VIDPRES_COUNT)
+		{
+			l->curvalue = was;
+			return;
 		}
 	}
 	v = c->min + c->step * (float)l->curvalue;
@@ -1643,12 +1729,6 @@ TuneChanged(void *self)
 		}
 		/* TASK190 slice 3: Ray traced's scaler row reads off while a view it draws is chosen, and shows it */
 		TuneMenu_Values();
-	}
-	else if (c->restart && !VidRules_PresentationMode(l->curvalue, s_built_renderer,
-				Cvar_VariableValue("r_rt_available") != 0).enabled)
-	{
-		/* a mode that does not apply is shown, never chosen */
-		l->curvalue = VidRules_PresentationIndex(Cvar_VariableValue(c->cvar));
 	}
 	else
 	{
@@ -1788,7 +1868,7 @@ OpenTuning(void *unused)
 {
 	TuneMenu_Init();
 	s_tune_menu.draw = TuneDraw;
-	s_tune_menu.key = Default_MenuKey;
+	s_tune_menu.key = PageKey;
 	s_tune_menu.close = LeavePage;
 
 	M_PushMenu(&s_tune_menu);
@@ -1900,7 +1980,7 @@ OptMenu_Rules(void)
 	const int avail = (Cvar_VariableValue("r_rt_available") != 0);
 	const vidrule_t hdr = HdrRule(VIDHDR_ITEM_ON, s_built_renderer, s_opt_hdr_why, sizeof(s_opt_hdr_why));
 	const vidrule_t pres = VidRules_PresentationMode(
-		VidRules_PresentationIndex(Cvar_VariableValue("r_presentation")), s_built_renderer, avail);
+		VidRules_PresentationIndex(Cvar_VariableValue("r_presentation")), s_built_renderer, avail, MetalModeMask());
 	const char *nameerr = VidRules_PresetNameError(s_opt_name.buffer);
 	float ms;
 	vidopt_in_t in;
@@ -2536,12 +2616,13 @@ static void
 PresentationRule(void)
 {
 	const int avail = (Cvar_VariableValue("r_rt_available") != 0);
-	const vidrule_t item = VidRules_PresentationMode(-1, s_built_renderer, avail);
+	const vidrule_t item = VidRules_PresentationMode(-1, s_built_renderer, avail, MetalModeMask());
 
 	RTSetRule(&s_pres_list.generic, item);
 	if (item.enabled)
 	{
-		const vidrule_t mode = VidRules_PresentationMode(s_pres_list.curvalue, s_built_renderer, avail);
+		const vidrule_t mode = VidRules_PresentationMode(s_pres_list.curvalue, s_built_renderer, avail,
+				MetalModeMask());
 
 		s_pres_list.generic.statusbar = (mode.enabled &&
 			Differs(Cvar_VariableValue(VidRules_Presentation()->cvar), LeaveRow("r_presentation")->running.value)) ?
@@ -2555,7 +2636,7 @@ PresentationChanged(void *unused)
 {
 	const char *cvar = VidRules_Presentation()->cvar;
 	const vidrule_t mode = VidRules_PresentationMode(s_pres_list.curvalue, s_built_renderer,
-			Cvar_VariableValue("r_rt_available") != 0);
+			Cvar_VariableValue("r_rt_available") != 0, MetalModeMask());
 
 	if (mode.enabled)
 	{
@@ -2584,7 +2665,7 @@ PresentationInit(int y)
 
 	for (int m = 0; m < VIDPRES_COUNT; m++)
 	{
-		const vidrule_t r = VidRules_PresentationMode(m, s_built_renderer, avail);
+		const vidrule_t r = VidRules_PresentationMode(m, s_built_renderer, avail, MetalModeMask());
 
 		/* every mode shown; one that does not apply carries its reason */
 		if (r.enabled || VidRules_Renderer(s_built_renderer) != VIDREF_METAL)
@@ -2710,20 +2791,21 @@ GfxInForce(void)
 	{
 		vals[i] = Cvar_VariableString(VidRules_GfxRow(i)->cvar);
 	}
-	return (n <= 32) ? VidRules_GfxMatch(vals, GfxAvailable()) : VIDGFX_CUSTOM;
+	return (n <= 32) ? VidRules_GfxMatch(vals, GfxAvailable(), MetalModeMask()) : VIDGFX_CUSTOM;
 }
 
 static void
 GfxRule(void)
 {
-	const vidrule_t item = VidRules_GfxPreset(-1, s_built_renderer, GfxAvailable());
+	const vidrule_t item = VidRules_GfxPreset(-1, s_built_renderer, GfxAvailable(), MetalModeMask());
 
 	RTSetRule(&s_gfx_list.generic, item);
 	RTSetRule(&s_gfx_action.generic, item);
 	if (item.enabled)
 	{
 		static char waits[48];
-		const char *note = VidRules_GfxPreset(s_gfx_list.curvalue, s_built_renderer, GfxAvailable()).text;
+		const char *note = VidRules_GfxPreset(s_gfx_list.curvalue, s_built_renderer, GfxAvailable(),
+				MetalModeMask()).text;
 
 		snprintf(waits, sizeof(waits), "%s; on leaving", note);
 		s_gfx_list.generic.statusbar = (GfxChosen() >= 0) ? waits : note;
@@ -2865,7 +2947,7 @@ GfxLeave(void)
 	s_gfx_found = p;
 	for (int i = 0; i < VidRules_GfxNum(); i++)
 	{
-		const char *cvar = VidRules_GfxRow(i)->cvar, *v = VidRules_GfxValue(p, i, GfxAvailable());
+		const char *cvar = VidRules_GfxRow(i)->cvar, *v = VidRules_GfxValue(p, i, GfxAvailable(), MetalModeMask());
 
 		if (first)
 		{
@@ -2953,7 +3035,7 @@ GfxReclaim(void)
 	}
 	for (int i = 0; i < VidRules_GfxNum(); i++)
 	{
-		restart |= GfxWrite(i, VidRules_GfxValue(s_gfx_found, i, GfxAvailable()), true);
+		restart |= GfxWrite(i, VidRules_GfxValue(s_gfx_found, i, GfxAvailable(), MetalModeMask()), true);
 	}
 	return restart;
 }
@@ -3694,6 +3776,10 @@ VideoMenu_Init(void)
 		s_mfx_scale_list.itemnames = s_scale_na_names;
 		s_mfx_scale_list.curvalue = 0;
 
+		s_size_line.generic.type = MTYPE_SEPARATOR;
+		s_size_line.generic.y = (sy += 10);
+		SizeLine();
+
 		s_mfx_interp_list.generic.type = MTYPE_SPINCONTROL;
 		s_mfx_interp_list.generic.callback = ListChanged;
 		s_mfx_interp_list.generic.localdata[0] = VIDITEM_MFX_INTERP;
@@ -3935,6 +4021,7 @@ VideoMenu_Init(void)
 	Menu_AddItem(&s_ropts_menu, (void *)&s_colorlight_list);
 	Menu_AddItem(&s_ropts_menu, (void *)&s_mfx_scaler_list);
 	Menu_AddItem(&s_ropts_menu, (void *)&s_mfx_scale_list);
+	Menu_AddItem(&s_ropts_menu, (void *)&s_size_line);
 	Menu_AddItem(&s_ropts_menu, (void *)&s_mfx_interp_list);
 	Menu_AddItem(&s_ropts_menu, (void *)&s_denoiser_list);
 	Menu_AddItem(&s_ropts_menu, (void *)&s_rtw_hits_list);
@@ -4077,7 +4164,7 @@ M_Menu_Video_f(void)
 	}
 	s_kept = ChoicesKeep();
 	s_opengl_menu.draw = PageDraw;
-	s_opengl_menu.key  = Default_MenuKey;
+	s_opengl_menu.key  = PageKey;
 	s_opengl_menu.close = LeavePage;
 
 	if (!s_video_open)

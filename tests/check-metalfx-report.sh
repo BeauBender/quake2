@@ -253,7 +253,9 @@ mkfake eng-noexec yes 0 yes noexec
   # a device without the denoised scaler (FIX365): the engine says so and leaves r_rt_denoiser at 2
   echo 'if [ -n "${MFX_NO_DENOISER:-}" ] && grep -q "^set r_rt_denoiser \"2\"" "$d/baseq2/config.cfg.n"; then echo "$MFX_NO_DENOISER"; fi'
   echo 'echo "689 frames, 6.0 seconds: 114.9 fps"'
-  echo 'echo "ref_metal: gpu_ms 1.250 frame"'
+  # one frame in two command buffers (TASK267), and with MFX_GPU_CUT a line that another writer cut
+  echo 'echo "ref_metal: gpu_ms 1.0000"; echo "ref_metal: gpu_ms 0.2500 frame"'
+  echo '[ -z "${MFX_GPU_CUT:-}" ] || echo "ref_metal: gpu_ms 0.25Map: base1"'
   echo 'mv "$d/baseq2/config.cfg.n" "$d/baseq2/config.cfg"'
   echo 'exit 0'; } > "$tmp/eng-cfg"
 printf '#!/bin/sh\nexec sleep 60\n' > "$tmp/eng-slow"
@@ -321,10 +323,11 @@ INTDFL='import os, signal, sys; signal.signal(signal.SIGINT, signal.SIG_DFL); os
 # writes and deletes nothing in the caller's checkout
 mktree() { # <tree> <mfx.py>: the generator imports the Python bounded-run primitive (scripts/lib/bounded.py) of its
     # own tree, copied from the tree <mfx.py> is in, so that a mutant of it reaches every tree made from its generator,
-    # and the process supervisor it runs commands under (supervise.sh, supervise.c and its header, TASK225)
+    # the process supervisor it runs commands under (supervise.sh, supervise.c and its header, TASK225) and the reader
+    # of the gpu_ms lines (gpu_ms.awk, TASK267)
     mkdir -p "$1/scripts/metalfx-report" "$1/scripts/pins" "$1/scripts/lib" || return 1
     cp "$(dirname "$2")/../lib/bounded.py" "$(dirname "$2")/../lib/outpath.py" "$(dirname "$2")/../lib/supervise.sh" \
-        "$(dirname "$2")/../lib/supervise.c" "$(dirname "$2")/../lib/supervise_group.h" "$1/scripts/lib/" || return 1
+        "$(dirname "$2")/../lib/supervise.c" "$(dirname "$2")/../lib/supervise_group.h" "$(dirname "$2")/../lib/gpu_ms.awk" "$1/scripts/lib/" || return 1
     cp "$SRC/options.tsv" "$1/scripts/metalfx-report/"; cp "$2" "$1/scripts/metalfx-report/mfx.py"
     cp -R "$root/scripts/pins/scenarios" "$1/scripts/pins/scenarios"; cp "$tmp/pins-stub" "$1/scripts/pins.sh"
 }
@@ -671,7 +674,7 @@ limit" "$out"
     export MFX_NATIVE_TGA="$tmp/a.tga" MFX_OPT_TGA="$tmp/other.tga"
     # (TASK306) setup of its own: build-unknown and run-lock-scen run the binary outside a build tree
     mkeng "$w/loose" "$tmp/eng-cfg"
-    if on build-stale build-commit build-family e2e-run e2e-restored e2e-leak e2e-status e2e-quality e2e-crop e2e-index rdir-exists crops-stale; then
+    if on build-stale build-commit build-family e2e-run e2e-restored e2e-leak e2e-status e2e-gpu e2e-quality e2e-crop e2e-index rdir-exists crops-stale; then
     mkeng "$w/ft/release" "$tmp/eng-cfg"; mkdir -p "$w/ft/src"; touch "$w/ft/Makefile"
     git -C "$w/ft" init -q && git -C "$w/ft" config maintenance.auto false && git -C "$w/ft" -c user.name=t -c user.email=t@t commit -q --allow-empty -m x || ko build-commit "fixture"
     want=$(git -C "$w/ft" rev-parse --short=8 HEAD)
@@ -694,6 +697,15 @@ limit" "$out"
     want_has e2e-quality "ssim_less_than_one yes" "$out"
     want_has e2e-crop "crop_differs yes" "$out"
     want_has e2e-index "index frame 120 " "$out"
+    # the GPU column is the whole frame, both of its command buffers, not the last one (TASK267)
+    out=$(awk -F'\t' '$1 == "fx1-s75" && $2 == "world" { print $7 }' "$rd/results.tsv" 2>/dev/null)
+    [ "$out" = 1.2500 ] || ko e2e-gpu "the GPU column is '$out', not the 1.2500 ms of the frame's two command buffers"
+    fi
+    # a gpu_ms line that another writer cut: the scenario ends in an error that names the line, not in a number
+    if on e2e-gpu-cut; then
+    mkeng "$w/gc" "$tmp/eng-cfg"; mkdir -p "$w/ogc"
+    out=$(MFX_GPU_CUT=1 e2e "$w/gc/quake2" "$w/ogc" 2>&1)
+    want_has e2e-gpu-cut "fx1-s75	world	error	1 gpu_ms line(s) cannot be read, the first: ref_metal: gpu_ms 0.25Map: base1" "$(cut -f1-3,18 "$w"/ogc/metalfx-t1-*/results.tsv 2>/dev/null)"
     fi
     # the same day again: refused, then replaced, with the earlier crops gone
     if on rdir-exists crops-stale e2e-leak e2e-restored; then
@@ -814,7 +826,8 @@ limit" "$out"
     fi
     # the ways out during record(), each of which ends the run under the lock, the grandchild included,
     # and leaves the lock free:
-    #   timeout  sh_group alone (no hold of its own), so the stub pins.sh is the lock shell of its own hold:
+    #   timeout  sh_group alone (no hold of its own), so the stub pins.sh is the lock shell of its own hold
+    #            (20 s, the time that a busy host has to build the lock's tools and to start the stub: FIX501):
     #            the stop must be TERM, which the lock shell's trap passes on to its command's group (a KILL
     #            first ends the lock shell alone), and KILL only after the lock's grace;
     #   TERM, INT  to the generator, which is the lock shell of its own hold by then (a Ctrl-C reaches the
@@ -837,8 +850,8 @@ limit" "$out"
             bash -c 'c=0; trap "c=\$((c+1)); [ \$c -lt 2 ] || exit 0" TERM; : > "$0"; n=0; while [ $n -lt 200 ]; do sleep 0.1; n=$((n+1)); done' "$w/tt-ready" &
         fi
         tp=$!
-        n=0; while [ ! -e "$w/tt-ready" ] && [ $n -lt 50 ]; do sleep 0.1; n=$((n+1)); done
-        [ -e "$w/tt-ready" ] || ko e2e-lock-term2 "$how: the process did not start within 5 s"
+        n=0; while [ ! -e "$w/tt-ready" ] && [ $n -lt 300 ]; do sleep 0.1; n=$((n+1)); done
+        [ -e "$w/tt-ready" ] || ko e2e-lock-term2 "$how: the process did not start within 30 s"
         tt=0; term_twice "$tp" "$(start_of "$tp")" || tt=$?
         if [ $how = exec ]; then
             [ $tt = 2 ] || ko e2e-lock-term2 "a process that ran another program on the first SIGTERM was not seen changed (status $tt)"
@@ -861,7 +874,7 @@ limit" "$out"
               BENCH_STOP_GRACE=$g MFX_STUB_SH="$w/lt-sh" MFX_STUB_CHILD="$w/lt-child" MFX_STUB_PARENT="$w/lt-parent"
               MFX_STUB_DEAF=$deaf PINS_STORE="$w/lt-store-$how" PATH="$tmp/maketrue:$PATH")
         if [ $how = timeout ]; then
-            "${lenv[@]}" python3 -I "$HELP" "$lt/scripts/metalfx-report" group-timeout "$lt" 5 > "$w/lt-$how.log" 2>&1 &
+            "${lenv[@]}" python3 -I "$HELP" "$lt/scripts/metalfx-report" group-timeout "$lt" 20 > "$w/lt-$how.log" 2>&1 &
         else
             mkeng "$w/lt-eng-$how" "$tmp/eng-cfg"; mkdir -p "$w/lt-out-$how"
             "${lenv[@]}" python3 -I -c "$INTDFL" "$lt/scripts/metalfx-report/mfx.py" run --out "$w/lt-out-$how" --basedir "$tmp/basedir" \
@@ -899,8 +912,8 @@ limit" "$out"
                 esac
                 kill -0 "$ppid" 2>/dev/null || ko e2e-lock "TERM2: a second SIGTERM cut the stop short (the generator was gone 1 s later)";;
         esac
-        n=0; while kill -0 $pid 2>/dev/null && [ $n -lt 200 ]; do sleep 0.1; n=$((n+1)); done
-        if kill -0 $pid 2>/dev/null; then kill -KILL $pid 2>/dev/null; ko e2e-lock "$how: the generator did not end within 20 s"; fi
+        n=0; while kill -0 $pid 2>/dev/null && [ $n -lt 600 ]; do sleep 0.1; n=$((n+1)); done
+        if kill -0 $pid 2>/dev/null; then kill -KILL $pid 2>/dev/null; ko e2e-lock "$how: the generator did not end within 60 s"; fi
         wait $pid 2>/dev/null
         [ $how != timeout ] || want_has e2e-lock "timed out" "$(cat "$w/lt-$how.log")"
         [ -z "$decoys" ] || standin "$w/sd-lock"
@@ -935,7 +948,7 @@ limit" "$out"
     "${lenv[@]}" sh "$bsh" lock run gate -- sleep 10 > "$w/lk-holder.log" 2>&1 &
     hp=$!
     n=0; until BENCH_STATE="$st" sh "$bsh" lock status 2>/dev/null | grep -q '^lock=held label=gate '; do
-        [ $n -lt 50 ] || { ko e2e-lock-wait "the holder did not take the lock"; break; }; sleep 0.1; n=$((n+1)); done
+        [ $n -lt 300 ] || { ko e2e-lock-wait "the holder did not take the lock"; break; }; sleep 0.1; n=$((n+1)); done
     mkeng "$w/lk-eng" "$tmp/eng-lockseen"; mkdir -p "$w/lk-out"
     out=$("${lenv[@]}" LC_ALL=POSIX MFX_STUB_LABEL="$w/lk-labels" MFX_ENG_LABEL="$w/lk-eng-labels" MFX_BENCH="$bsh" python3 -I "$lk/scripts/metalfx-report/mfx.py" \
         run --out "$w/lk-out" --basedir "$tmp/basedir" --host-name t1 --runs 1 --gpu-runs 1 --scenarios world --only fx1-s75 --timeout 20 \
@@ -1607,6 +1620,8 @@ mutant recover-off cfg-recover py 'belongs to a run that was killed
 mutant pair-by-name frames-pair py 'k = f[:-4].rsplit("-", 1)[-1]' 'k = f'
 mutant order-by-string frames-order py 'return sorted(frames, key=int)' 'return sorted(frames)'
 mutant stats-one-word stats-multi py 'reset [a-z ]+, scaler' 'reset \w+, scaler'
+mutant gpu-last-buffer e2e-gpu py '(ms = gpu_ms_frame($0)) >= 0 { printf "%.10g\\n", ms }' '/ frame$/ { printf "%s\\n", $3 }'
+mutant gpu-cut-line-dropped e2e-gpu-cut py '; exit 1 } }' ' } }'
 mutant stats-timed-only stats-multi py 'scaler (?:([0-9.]+) ms|not timed)' 'scaler ([0-9.]+) ms'
 mutant probe-failure-ends probe-skip py 'except RuntimeError as e:
             skipped.append((oid' 'except ZeroDivisionError as e:

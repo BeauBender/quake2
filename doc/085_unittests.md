@@ -23,7 +23,7 @@ a line it does not know goes to the server, FIX456, and `load` asks what the end
 of the connection changes, FIX482), plus the client
 files `cl_conback.c`, `cl_download.c`, `cl_parse.c`, `cl_network.c`, `cl_entities.c`, `cl_prediction.c` (FIX232, tested in `tests/unit/test_cl_prediction.c`), `cl_input.c` (FIX236, tested in `tests/unit/test_cl_input.c`),
 `cl_screen.c`, the texture upscaler's checks, decisions and file write `cl_upscale.c`, its run across frames `cl_upscale_run.c` (TASK331, tested in `tests/unit/test_upscale_run.c`), the re-release MD5 import `cl_md5import.c` (TASK269, tested in `tests/unit/test_md5import.c`), the cinematic still's size checks `cl_cinsize.c` (tested in `tests/unit/test_cl_cinsize.c`, which also includes `cl_cin.c` whole for the frame a cinematic draws, FIX432), the sound frontend `sound/sound.c`, the WAV header checks `sound/wave.c` and the window
-code's SDL-free part `vid/glimp_hidpi.c`, the video menu's rules `menu/vidrules.c`, the performance display's rule `perfdisplay.c` (TASK343, tested in `tests/unit/test_perfdisplay.c`), the optimizer's in-run text `menu/optdisplay.c`, the settings optimizer `menu/optimize.c`, its search `menu/optsearch.c` and the ray-tracing presets with their A/B side `menu/rtpreset.c` (tested in `tests/unit/test_optimize.c`, `tests/unit/test_optsearch.c` and `tests/unit/test_rtpreset.c`), the input gate `input/ingate.c` (FIX48, tested in `tests/unit/test_ingate.c`), the touch controls `input/touch.c` (tested in `tests/unit/test_touch.c`), the controller's default mapping `input/padmap.c` (TASK333, tested in `tests/unit/test_padmap.c`), the keyboard presets `input/keypreset.c` (TASK337, tested in `tests/unit/test_keypreset.c`), the pointer's rules `input/pointer.c` (FIX374, tested in `tests/unit/test_hidpi.c`), the key bindings and who wrote them `keybind.c` (FIX156, tested in `tests/unit/test_keybind.c`), the effects `cl_effects.c`, `cl_lights.c`, `cl_particles.c` and `cl_tempentities.c` (FIX104, included whole in `tests/unit/test_cl_time.c`), `cl_console.c` and `cl_main.c` for `condump` and `record` (TASK301, included whole in `tests/unit/stub_client_cmds.c`, tested in `tests/unit/test_mkdir_nonfatal.c`) and the console's background (FIX432, tested in `tests/unit/test_cl_screen.c`) (see "Client stubs" below),
+code's SDL-free part `vid/glimp_hidpi.c`, the video menu's rules `menu/vidrules.c` (`tests/unit/test_vidrules.c` includes the Metal renderer's pure `rm_metalfx.c` whole, FIX439), the performance display's rule `perfdisplay.c` (TASK343, tested in `tests/unit/test_perfdisplay.c`), the optimizer's in-run text `menu/optdisplay.c`, the settings optimizer `menu/optimize.c`, its search `menu/optsearch.c` and the ray-tracing presets with their A/B side `menu/rtpreset.c` (tested in `tests/unit/test_optimize.c`, `tests/unit/test_optsearch.c` and `tests/unit/test_rtpreset.c`), the input gate `input/ingate.c` (FIX48, tested in `tests/unit/test_ingate.c`), the touch controls `input/touch.c` (tested in `tests/unit/test_touch.c`), the controller's default mapping `input/padmap.c` (TASK333, tested in `tests/unit/test_padmap.c`), the keyboard presets `input/keypreset.c` (TASK337, tested in `tests/unit/test_keypreset.c`), the pointer's rules `input/pointer.c` (FIX374, tested in `tests/unit/test_hidpi.c`), the key bindings and who wrote them `keybind.c` (FIX156, tested in `tests/unit/test_keybind.c`), the effects `cl_effects.c`, `cl_lights.c`, `cl_particles.c` and `cl_tempentities.c` (FIX104, included whole in `tests/unit/test_cl_time.c`), `cl_console.c` and `cl_main.c` for `condump` and `record` (TASK301, included whole in `tests/unit/stub_client_cmds.c`, tested in `tests/unit/test_mkdir_nonfatal.c`) and the console's background (FIX432, tested in `tests/unit/test_cl_screen.c`) (see "Client stubs" below),
 the shared renderer files `src/client/refresh/files/surf.c` and
 `src/client/refresh/files/imgscale.c` (`scale2x`, `R_FloodFillSkin` and
 `R_Convert8to32`, shared by the client and every renderer and tested in
@@ -51,9 +51,10 @@ each test (`Cbuf_NewFrame`); a test that plays many frames of a server calls it 
 Two runs may run at once and another program may hold UDP port 27910, so a test writes nothing beside the
 real binary and does not depend on that port being free.
 `tests/unit/test_bspgraph.c` includes the renderers' shared
-BSP loader `src/client/refresh/files/models.c` whole, and the `Makefile`
-names that file as a prerequisite of the test object, since Darwin
-builds track no include dependencies. In the same way
+BSP loader `src/client/refresh/files/models.c` whole. Each compile writes
+down what it included (`-MMD -MP`), so a change of that file builds the
+test object again; the `Makefile` names it as a prerequisite too, from the
+time when macOS builds tracked no includes. In the same way
 `tests/unit/test_sw_draw.c` includes `src/client/refresh/soft/sw_draw.c`,
 and `test_sw_model.c`, `test_gl1_model.c` and `test_gl3_model.c` include
 the model loader of their renderer (`sw_model.c`, `gl1_model.c`,
@@ -145,9 +146,11 @@ The fields, in this order:
   above (a red one is a `fail`). `signal` means that a signal
   ended the run: TERM, INT or HUP through the gate's stop path (while the
   checks run), one at a moment with no trap of its own (the selection, the
-  makes), or one that killed the scheduler or a make.
+  makes), or one that killed the scheduler or a make. A gate that ended
+  because it could not source `scripts/lib/rt-device.sh` is recorded so too,
+  though it exits 1. One without `scripts/lib/gate-env.sh` writes no line.
 - `status`: the gate's exit status, or `null` when a signal with no trap of
-  its own ended the run. bash 3.2 then hands the gate the status of the
+  its own, or a missing `rt-device.sh`, ended the run. bash 3.2 then hands the gate the status of the
   command before the signal, not the signal's, so the gate cannot know it.
 - `wall_s`: whole seconds from the gate's clock start (after the host lock
   is granted) to the line.
@@ -156,15 +159,17 @@ The fields, in this order:
   failed without naming a check, for example when it refused its
   arguments), `HDR GPU probe` (every check passed, but this Mac's GPU traces
   rays and the probe did not run whole: it did not run, or it ran without its
-  render stage on a GPU that has one) or `tests/metal/rt_device.m` (the GPU
-  gave no answer to that question). Empty on a pass. On a signal, the checks
+  render stage on a GPU that has one), `tests/metal/rt_device.m` (the GPU
+  gave no answer to that question) or `mktemp` (there was no directory for
+  the program that asks it). Empty on a pass. On a signal, the checks
   that had failed before it, if any.
 - `selection`: the selection lines the gate printed (`every check runs:
   ...`, `harness checks left out ...`, `mutants not run ...`, or `the short
   check: ...` alone), and last, on
   every outcome, what became of `tests/metal/rmb_light_probe.m`: `test.sh:
   HDR GPU probe: ` and one of `ran: <n> checks, 0 failed`, `ran without its
-  render stage: <n> checks, 0 failed`, `ran and failed (status <n>)`,
+  render stage: <n> checks, 0 failed`, `ran without its fallback cases: <n>
+  checks, 0 failed`, `ran and failed (status <n>)`,
   `skipped: no Metal device with ray tracing`, `skipped: no
   ref_metal.metallib (<why>)`, `skipped: tests/metal/rmb_light_probe.m does
   not compile`, `skipped: tests/check-ref-metal.sh recorded nothing` or, for
@@ -249,26 +254,31 @@ fails: a `T_REQUIRE` or a `Com_Error(ERR_DROP)` that nothing in it catches
 never goes back into the runner (FIX468). `t_pin(name, text)` compares against a pin.
 A new `test_*.c` file is picked up by the Makefile automatically.
 `tests/unit/level_server.c` is a server for one client of `tests/unit/test_download_dirs.c`: the real functions of `sv_user.c` and `sv_send.c` and a real netchan over the loopback, with a level and two files of its own (FIX267).
-`tests/unit/test_savegame.c` (FIX450, FIX472, FIX488) loads the game module that ships, as the
+`tests/unit/test_savegame.c` (FIX1, FIX450, FIX472, FIX488) loads the game module that ships, as the
 engine does, so `make test` builds that first.
-`tests/unit/test_ipfilter.c` includes the game module's `src/game/g_svcmds.c` whole, with a fake `gi` and `filterban`, to test the IP filter.
+`tests/unit/test_ipfilter.c` includes the game module's `src/game/g_svcmds.c` whole, with a fake `gi` and `filterban`, to test the IP filter; the `cmd_write_` tests of `tests/unit/test_cmd_playeronly.c` run its `ServerCommand` (FIX500).
 `tests/unit/test_gamemap.c` includes `src/game/g_main.c` in the same way, with small stand-ins for the rest of the game, to test the end of a level.
 Three more tests include product files whole (FIX437): `tests/unit/test_soft_buffer.c`
-the software renderer's `src/client/refresh/soft/*.c` (its tables and its scaled
-character), `tests/unit/test_game_alloc.c` the game's `src/game/savegame/savegame.c`
+the software renderer's `src/client/refresh/soft/*.c` (its tables, its depth
+buffer (the `soft_depth_` cases: which values a frame writes again), its
+scaled character and, under `cl_screen.c`, its frames after a start), `tests/unit/test_game_alloc.c` the game's `src/game/savegame/savegame.c`
 (`maxentities` and `maxclients`), and `tests/unit/test_snd_driver.c` the sound backend
 `src/client/sound/sdl.c` (the audio driver), with stand-ins for the SDL calls.
-`test_soft_buffer.c` and `test_snd_driver.c` read SDL's headers (on macOS the
-vendored ones); `test_game_alloc.c` does not. None of them links SDL. Such a test needs
+`test_soft_buffer.c`, `test_snd_driver.c` and `test_soft_border.c` read SDL's headers (on
+macOS the vendored ones); `test_game_alloc.c` does not. None of them links SDL. Such a test needs
 no stub for what it does not call: the linker drops unused functions from the test
 binary (`TEST_LDFLAGS` in the `Makefile`) and reports a missing symbol only when
-something that is kept uses it. A function that is only looked up by name at run
+something that is kept uses it. In the same way, a name that two test files define is
+an error only when something that is kept uses it. A function that is only looked up by name at run
 time (`dlsym`, a runtime's hook) is dropped too: add it to `TEST_ROOTS` in the
 `Makefile`, with a comment that says who asks for it. A change of the link's
 flags or roots links the binary again (`yq2test.link` beside it holds the line).
 When another test includes the
 same product file and the link then fails on names defined twice, `TEST_PRIVATE` in the
 `Makefile` makes the names of one test's object its own.
+`tests/unit/test_soft_border.c` (FIX515) is one: it includes the software renderer and
+the real `cl_screen.c`, `cl_console.c` and `cl_view.c`, so the loading screen and the
+border around a small view are drawn into the renderer's own frame buffers.
 
 A test that crashes (a segfault, an abort) or a run that is
 interrupted prints the name of the running test to stderr, and the
@@ -318,7 +328,8 @@ one file fail, and gives `CL_Disconnect` the real writer through
 child with a time limit and a limit of rounds (FIX507): a new way for text to
 run text gets its row there. It also has a server's messages that name a game
 directory (FIX516). A change of the game directory by a level start
-is in `tests/unit/test_sv_levelname.c`, which has a game that starts levels. A test sets up
+is in `tests/unit/test_sv_levelname.c`, which has a game that starts levels, and the
+autosave of the first level after it in `tests/unit/test_first_level.c` (FIX525). A test sets up
 `cls`, `cl` and `net_message` itself and reaches static functions
 through the public ones (`CL_ParseServerMessage`, `CL_ReadPackets`,
 `SCR_UpdateScreen`, `SV_ExecuteUserCommand`). Run `make ASAN=1
@@ -352,7 +363,8 @@ Its tests set `stub_real_menus`, so that the video menu of
 It reads `docs/menus/AUDIT.md`, so a new menu item that writes a cvar
 needs its row there and a key of the test that reaches it.
 `tests/unit/test_menu_slots.c` opens that menu's pages of saved games over
-two game directories on the disk (FIX517).
+two game directories on the disk (FIX517), and every page that has a
+command as a server's line does (FIX523).
 `tests/unit/test_vidrules.c` reads the table of the graphics presets in
 `doc/040_cvarlist.md` and compares it with the code's.
 
@@ -365,21 +377,51 @@ scripts/coverage.sh
 builds an instrumented copy of the suite in an emptied `build/coverage`
 (so that every run starts from the same state), runs
 it and prints the percentage of source lines it executed, per
-directory and in total. It uses only the tools that come with the
-compiler: `llvm-cov` and `llvm-profdata` (through `xcrun` on macOS) for
-clang, `gcov` for gcc. It fails when one of them is missing.
+directory, for three files and in total. It uses only the tools that come
+with the compiler: `llvm-cov` and `llvm-profdata` (through `xcrun` on
+macOS) for clang, `gcov` for gcc. It fails when one of them is missing or
+fails.
 
 The total must not fall below the floor recorded in
-`scripts/coverage-floor`. When it rises by a whole percent the script
-prints the new value; raise the floor in the same change so that it only
-ever goes up.
-A line `<tool> <directory> N` (for example `llvm-cov src/common 61`) adds a
-floor for the top-level directory row of that name; a directory with no
-line is not checked, and a line naming a directory the run did not measure
-fails, so a typo cannot disable a floor. The script prints a RATCHET hint
-for a directory that has risen a whole percent above its floor. It
-validates the whole floor file, for both tools, before the instrumented
-build starts, so a malformed file fails at once.
+`scripts/coverage-floor`. A line `<tool> <directory> N` (for example
+`llvm-cov src/common 80`) adds a floor for the top-level directory row of
+that name, and `src/client/cl_download.c`, `src/client/cl_parse.c` and
+`src/client/cl_tempentities.c`, which read a server's downloads, its
+messages and the temporary entities in them, have a row and a floor of
+their own. A row with no line is not checked, and a line naming a
+directory or file the run did not measure fails, so a typo cannot disable
+a floor.
+
+The floors compare the covered lines, not the printed percent: 806 of
+4243 lines print as 19.00% and are below a floor of 19. The floor to
+write is the measured percent rounded down, or one less when the
+measurement is fewer than ten lines above that (in a file of less than
+2000 lines, less than half a percent): two runs of the same sources can
+differ by a few lines. When it is higher than the floor in
+`scripts/coverage-floor`, the script prints `RATCHET` and the line to
+write there. At two points or more above a floor it also fails, and the
+change that crosses the two points raises the floor, also when earlier
+changes brought most of the gain. In a small file two points are few
+lines: 15 of 750, 25 of 1250. To raise the floors, replace each line that
+the output names and commit; the output holds the lines of every floor to
+raise, so one run is enough. Only the `gcov` floor, which nobody has
+measured yet, never fails for being too low.
+
+Below a floor the script prints `below its floor of N%` and fails. If the
+change lost tests, bring them back; if it adds code that no test runs,
+add tests. A change that links another source file into the suite counts
+all lines of that file and can fall below a floor with no test lost: only
+then lower each floor that the output names, in the same change, to the
+measured percent rounded down (or one less, by the rule above), worked out
+from the lines the output names and not from its percent, which is rounded,
+and say so in the commit message. CI runs this check (the step Coverage);
+`scripts/test.sh` does not.
+
+The script validates the whole floor file, for both tools, before the
+instrumented build starts, so a malformed file fails at once. A row of
+the report that does not have the shape the script prints fails too, with
+the row in the message (`tests/check-coverage-floor.sh` tests all of
+this without a build).
 
 ## Benchmarks and the host lock
 
@@ -442,7 +484,8 @@ scripts/bench/bench.sh compare null-sleep --before HEAD~1 --after HEAD
   conditions for removing the bridge (meetings only, not every use: see
   record 0017). `<state>/lock.log` (`<state>` is
   `BENCH_STATE`) gets one line when a hold is granted (label, needs,
-  seconds waited) and one when it is freed (label, seconds held). The
+  seconds waited) and one when it is freed (label, seconds held), or, when
+  that path is a link or no regular file, standard error gets them. The
   command runs in its own process group: on Ctrl-C, Ctrl-\, TERM or HUP
   (`lock run` then exits 143 for each; one that lands while the lock
   shell is being started may give that signal's own status, 130 for
@@ -454,7 +497,7 @@ scripts/bench/bench.sh compare null-sleep --before HEAD~1 --after HEAD
   the same way after 1 to 2 s. A group that could not be stopped is
   recorded in `<state>/held/<token>/`, and `lock run` keeps the lock
   until it is gone, or, when no group was named, until the record is
-  removed by hand with the `rm -f` line it prints. A process of the lock
+  removed by hand with the `rm` line it prints. A process of the lock
   shell's own group (its helpers, not the command) that not even a KILL
   ends keeps the lock too: `lock run` says so once (once more if only then
   the process table cannot be read), naming the group, and
@@ -474,16 +517,25 @@ scripts/bench/bench.sh compare null-sleep --before HEAD~1 --after HEAD
   Being in the background of the terminal, the command gets `/dev/null`
   as standard input when that is a terminal, and a command that uses the
   terminal (reads it, sets it with `stty`, or writes to it under
-  `stty tostop`) is stopped by it and stays stopped, holding the lock,
-  until a signal (TERM or HUP) to `lock run` ends it and frees the lock,
-  so run anything that prompts without the lock. A command run under the
+  `stty tostop`) is stopped by it. A command that stays stopped for 2 s,
+  by the terminal or by a stop signal to it (STOP, TSTP, TTIN, TTOU), no
+  longer holds the lock: `lock run` says so, stops the command's whole
+  group as on a signal (TERM and CONT, then KILL), and exits 74 with the
+  lock freed; one that is continued within the 2 s runs on (FIX239).
+  Only the command's own process is looked at: a process that it started
+  and that is stopped alone still holds the lock while the command waits
+  for it. So run anything that prompts without the lock. A Ctrl-Z at the terminal
+  does not stop the command: it stops `lock run` alone, the command runs
+  on under the lock, and `fg` waits for it again. A command run under the
   lock gets `BENCH_LOCK_TOKEN`, so a `bench.sh` it starts runs straight
   through when it needs no more than its holder holds, and is refused at
   once (69) when it needs more, instead of waiting for itself.
   `lock run` exits with the command's own status, except: 75 the wait ran
-  out; 125 the supervisor could not empty the command's group (the lock is
+  out; 74 the command stayed stopped; 125 the supervisor could not empty the command's group (the lock is
   kept while it has a member); 143 a stop by TERM, HUP, Ctrl-C or Ctrl-\
-  (or that signal's own status, when it lands during the start; a signal
+  (or that signal's own status, when it lands during the start; one that
+  lands once the release of the lock has begun is dropped, and the status
+  is the command's own; a signal
   that was ignored when `lock run` started does nothing); 137 a HUP, a
   Ctrl-C or a Ctrl-\ to a `lock run` that was started with TERM ignored
   (a TERM does nothing then): the grant KILLs the lock shell, which frees
@@ -496,6 +548,21 @@ scripts/bench/bench.sh compare null-sleep --before HEAD~1 --after HEAD
   from the count the state records, 127 the grant refused to run a command
   whose process group it cannot watch (it says so; 127 is also a command
   that cannot be run).
+- `lock status` prints lines of these kinds alone, in this order, each when
+  there is something to say (`t_lock_status_grammar` in
+  `tests/check-bench.sh` holds it to them):
+  1. `bridge=held ...`: an older tree's holder of `<state>/lock`;
+  2. `lock=held ...` or `lock=waiting ...` for each grant, or `lock=free`
+     when there is neither a grant nor an older tree's holder;
+  3. `waiter=<n> ...` for each waiter, in the order they are served;
+  4. `cpu=<count> held=<units>` while cpu units are held;
+  5. `stale=<token> ...` for each hold that ended without its release and
+     whose command may still run, or whose records a person has to remove;
+  6. `bridge-older=<UTC>`.
+
+  Right after a line of 1 or 2, `hand=<id> rm -f '<path>'` gives the removal
+  of each record that is kept until a person removes it, and after a line of
+  2 `unread=<id> ...` names each record that could not be read.
 - `host` prints the host token (`h-` and 12 hex digits) and the class
   line (CPU, GPU, OS version, physical or VM). Both come from system facts
   only and hold no host name, user name or home path, so they may be

@@ -54,7 +54,12 @@
 #     water passes' times and the render stage flags; env.MTL_GPU_TIME=1
 #     reaches the engine and a caller's own is refused; demo= comes from
 #     BENCH_Q2_DEMOS with its hash a pre. line, and a missing demo is
-#     refused; mutants: the frame cut, the timedemo cut, skip and p95;
+#     refused; mutants: the timedemo cut, skip and p95;
+#   - one reader (TASK267): the adapter and the MetalFX report (its
+#     gpu_frames, python3) give the same frames for one log of split frames
+#     and joined lines; a gpu_ms line that cannot be read is said by the
+#     adapter, whose numbers stay, and refused by the report; a joined mode
+#     line is read alike by the log's check and the metrics; a mutant for each;
 #   - the inputs paths name the case's pin scenario;
 #   - the shader library's target (FIX363): each run records the version in
 #     the header of the library beside the engine that ran, and bench.sh
@@ -221,9 +226,10 @@ mkcase() {
 
 # ---- a key read from a long text (FIX441) ------------------------------------
 
-# kv_test <bench root>: bench_kv, q2_word and q2_quiet give their answers, a 0
-# and nothing on the standard error when the line they look for is the first of
-# a text longer than a pipe holds (64 KB). In both shells below a write to a pipe
+# kv_test <bench root>: bench_kv, q2_word, q2_quiet, null_setting and bench_therm
+# give their answers, a 0 and nothing on the standard error when the line they
+# look for is one of the first two of a text longer than a pipe holds (64 KB;
+# FIX441, the last two FIX469). In both shells below a write to a pipe
 # whose reader has left fails and is reported, rather than ending the writer: one
 # ignores SIGPIPE, the other has an EXIT trap, as bench.sh has (bash 3.2 then
 # catches SIGPIPE itself).
@@ -241,8 +247,16 @@ v=$(bench_kv "$t" pid) && echo "kv $v"
 v=$(bench_kv "$t" none) && echo "none $v"
 v=$(q2_word pid) && echo "word $v"
 v=$(q2_quiet) && echo "quiet" $v
+. "$1/adapters/null.sh"
+. "$1/core/snap.sh"
+v=$(null_setting pid) && echo "null $v"
+t="Note: No thermal warning level has been recorded
+Performance Warning Level = 2
+$t"
+v=$(bench_therm thermal "$t") && echo "thermal $v"
+v=$(bench_therm performance "$t") && echo "perf $v"
 EOF
-printf '%s\n' 'kv 1st' 'none ' 'word 1st' 'quiet pre.screen=unlocked pre.engines=0' > "${T:?}/kv.want"
+printf '%s\n' 'kv 1st' 'none ' 'word 1st' 'quiet pre.screen=unlocked pre.engines=0' 'null 1st' 'thermal none' 'perf 2' > "${T:?}/kv.want"
 kv_test() {
 	for _kt in "trap '' PIPE" 'trap : EXIT'; do
 		{ printf '%s\n' "$_kt"; cat "${T:?}/kv.body"; } > "${T:?}/kv.sh"
@@ -252,9 +266,10 @@ kv_test() {
 	done
 }
 kv_test "$REAL" > "${T:?}/kv.why" || bad "a key read from a long text: $(cat "${T:?}/kv.why")"
-# a mutant for each of the three: the awk leaves at the match again, and the match by a grep -q
+# a mutant for each of the six: the awk leaves at the match again, and the match by a grep -q
 cp -R "$REAL" "${T:?}/kvm"
 for mu in 'core/common.sh@s/n = 1 }/exit }/' 'adapters/quake2.sh@s/n = 1 }/exit }/' \
+	'adapters/null.sh@s/n = 1 }/exit }/' 'core/snap.sh@s/print "none"; n = 1 }/print "none"; exit }/' 'core/snap.sh@s/print $i; n = 1; break/print $i; exit/' \
 	'adapters/quake2.sh@s/^	case $1 in \*"$2"\*) return 0 ;; esac$/	printf "%s\\n" "$1" | grep -qF -e "$2" \&\& return 0/'; do
 	_mf=${mu%%@*}
 	sed "${mu#*@}" "$REAL/$_mf" > "${T:?}/kvm/$_mf"
@@ -1285,6 +1300,94 @@ grep -v 'rt shadows: frame' "${T:?}/split.log" > "${T:?}/split-none.log"
 q2h "${T:?}/sp.case" adapter_metrics "${T:?}/sp.case" "${T:?}/split-none.log" > "${T:?}/sp.out" 2> /dev/null || true
 ! grep -q 'lit' "${T:?}/sp.out" || bad "a log without shadow lines gave a split: $(tr '\n' ' ' < "${T:?}/sp.out")"
 
+# One reader of the gpu_ms lines (TASK267, scripts/lib/gpu_ms.awk): the adapter
+# and the MetalFX report give the same frames for one log. Frames, by hand:
+# 1 + 2 + 3 = 6, 4 and 5 + 6 = 11; the last line closes no frame. A line that
+# cannot be read (each of the list at the end, put first in the log) counts in
+# no frame: the adapter's numbers are the same without it, and it says so on
+# the standard error; the report refuses the log.
+{
+	echo 'ref_metal: gpu_ms 1.0000'
+	echo 'Map: base1ref_metal: gpu_ms 2.0000'
+	echo 'ref_metal: gpu_ms 3.0000 frame'
+	echo 'ref_metal: gpu_ms 4.0000 frame'
+	echo 'ref_metal: gpu_ms 5.0000'
+	echo 'Drawable size: 640x480'
+	echo 'ref_metal: gpu_ms 6.0000 frame'
+	echo 'ref_metal: gpu_ms 100.0000'
+} > "${T:?}/same.log"
+printf 'metric.gpu_frame_ms%s\n' =6 _p90=11 _p95=11 _n=3 > "${T:?}/same.want"
+mkcase same "$ok_set skip=0"
+gpu_same() { # <scripts directory>: says what is wrong
+	_gs_l=
+	while :; do
+		{ [ -z "$_gs_l" ] || printf '%s\n' "$_gs_l"; cat "${T:?}/same.log"; } > "${T:?}/same1.log"
+		_gs_e=
+		_gs_r='frames 6.0 4.0 11.0'
+		if [ -n "$_gs_l" ]; then
+			_gs_e="1 gpu_ms line(s) cannot be read, the first: $_gs_l"
+			_gs_r="refused: $_gs_e"
+			_gs_e="quake2: $_gs_e"
+		fi
+		Q2H_ROOT=$1/bench
+		export Q2H_ROOT
+		q2h "${T:?}/same.case" adapter_metrics "${T:?}/same.case" "${T:?}/same1.log" > "${T:?}/same.out" 2> "${T:?}/same.err" || echo "exit $?" >> "${T:?}/same.err"
+		unset Q2H_ROOT
+		grep '^metric.gpu_frame_ms' "${T:?}/same.out" | cmp -s "${T:?}/same.want" - || { echo "the adapter's frames with the line '$_gs_l': $(tr '\n' ' ' < "${T:?}/same.out")"; return 1; }
+		_gs_o=$(python3 -I "$ROOT/tests/metalfx-report-helper.py" "$1/metalfx-report" gpu-frames "${T:?}/same1.log" 2>&1) || :
+		[ "$_gs_o" = "$_gs_r" ] || { echo "the report's frames with the line '$_gs_l': $_gs_o"; return 1; }
+		[ "$(cat "${T:?}/same.err")" = "$_gs_e" ] || { echo "the adapter said of the line '$_gs_l': $(cat "${T:?}/same.err")"; return 1; }
+		read -r _gs_l || break
+	done << 'EOF'
+ref_metal: gpu_ms 9.0000 frame trailing
+ref_metal: gpu_ms 9.00Map: base1
+ref_metal: gpu_ms nan frame
+ref_metal: gpu_ms 1.2.3 frame
+ref_metal: gpu_ms
+al: gpu_ms 9.0000 frame
+EOF
+}
+gpu_same "$ROOT/scripts" > "${T:?}/same.why" || bad "one reader of the gpu_ms lines: $(cat "${T:?}/same.why")"
+# Two mode lines run together on one log line: q2_check_log and the metrics both
+# take the first, so a case that asks for full screen passes with
+# metric.fullscreen=1 (TASK267; the check took the last one, a window).
+printf 'Loading library: ref_metal.dylib\n689 frames, 0.1 seconds: 6890.0 fps\nSetting mode -1: 640x480 (vid_fullscreen 1) Setting mode 4: 640x480 (vid_fullscreen 0)\nDrawable size: 640x480\n' > "${T:?}/mode.log"
+mkcase mode "$ok_set fullscreen=1"
+mode_same() { # <scripts directory>: says what is wrong
+	Q2H_ROOT=$1/bench
+	export Q2H_ROOT
+	_ms_c=refused
+	q2h "${T:?}/mode.case" q2_check_log "${T:?}/mode.log" 2> "${T:?}/mode.err" && _ms_c=passed
+	q2h "${T:?}/mode.case" adapter_metrics "${T:?}/mode.case" "${T:?}/mode.log" > "${T:?}/mode.out" 2>&1 || :
+	unset Q2H_ROOT
+	grep -qx metric.fullscreen=1 "${T:?}/mode.out" || { echo "the metrics of the joined mode line: $(tr '\n' ' ' < "${T:?}/mode.out")"; return 1; }
+	[ "$_ms_c" = passed ] || { echo "the log's check read the joined mode line otherwise: $(cat "${T:?}/mode.err")"; return 1; }
+}
+mode_same "$ROOT/scripts" > "${T:?}/same.why" || bad "one reading of the mode line: $(cat "${T:?}/same.why")"
+# each mutant, "<file>@<sed>@<test>@<what the test says of it>", in a copy of the three directories
+mkdir -p "${T:?}/same/scripts"
+while IFS=@ read -r _mf _ms _mt _mw; do
+	rm -rf "${T:?}/same/scripts/bench" "${T:?}/same/scripts/lib" "${T:?}/same/scripts/metalfx-report"
+	cp -R "$REAL" "$ROOT/scripts/lib" "$ROOT/scripts/metalfx-report" "${T:?}/same/scripts/"
+	sed "$_ms" "$ROOT/scripts/$_mf" > "${T:?}/same/scripts/$_mf"
+	if cmp -s "$ROOT/scripts/$_mf" "${T:?}/same/scripts/$_mf"; then
+		bad "the mutant '$_ms' of $_mf did not apply"
+	elif "$_mt" "${T:?}/same/scripts" > "${T:?}/same.why"; then
+		bad "the mutant '$_ms' of $_mf passed $_mt"
+	elif ! grep -qF -- "$_mw" "${T:?}/same.why"; then
+		bad "the mutant '$_ms' of $_mf was refused for another reason than '$_mw': $(cat "${T:?}/same.why")"
+	else
+		echo "$me: mutant ($_mf: $_ms): caught by $_mt: $(cat "${T:?}/same.why")"
+	fi
+done << 'EOF'
+lib/gpu_ms.awk@s/gpu_ms_sum += f/gpu_ms_sum = f/@gpu_same@the adapter's frames with the line ''
+lib/gpu_ms.awk@s/( frame)?\$/( frame)?/@gpu_same@the adapter's frames with the line 'ref_metal: gpu_ms 9.0000 frame trailing'
+lib/gpu_ms.awk@s/!index(line, "gpu_ms")/!index(line, "ref_metal: gpu_ms ")/@gpu_same@the report's frames with the line 'ref_metal: gpu_ms': frames
+bench/adapters/quake2.sh@s/if (gpu_ms_why() != "") print .*//@gpu_same@the adapter said of the line 'ref_metal: gpu_ms 9.0000 frame trailing':
+metalfx-report/mfx.py@s/; exit 1 } }/ } }/@gpu_same@the report's frames with the line 'ref_metal: gpu_ms 9.0000 frame trailing': frames
+bench/adapters/quake2.sh@s/{ i = index(\$0, "Setting mode ");/{ sub(".*Setting mode ", "Setting mode "); i = index($0, "Setting mode ");/@mode_same@the log's check read the joined mode line otherwise
+EOF
+
 # The engine still prints the lines the adapter reads.
 fmt() { # <file> <fixed text>
 	grep -qF -- "$2" "$ROOT/$1" || bad "$1 no longer prints: $2"
@@ -1644,12 +1747,11 @@ for mu in 's/fits(n, 18)/n == 18/@the divisor-2 shadows line dropped' \
 	fi
 	unset Q2H_ROOT
 done
-# the frame mutants (TASK243): the frame's lines not summed (the last alone), the
+# the frame mutants (TASK243; the sum itself is gpu_ms.awk's, whose mutants are above): the
 # frames after the timedemo line counted, skip= ignored, p95 as p90, the render
 # stage line read as compute, and skip= ignored for the model pass, must each change the
 # synthetic log's metrics
-for mu in 's/g += f\[3\]/g = f[3]/@the frame cut to its last line' \
-	's/!td \&\& s ~ \/^ref_metal: gpu_ms/s ~ \/^ref_metal: gpu_ms/@the frames after the timedemo line counted' \
+for mu in 's/!td \&\& (g = gpu_ms_frame/(g = gpu_ms_frame/@the frames after the timedemo line counted' \
 	's/++gf > skip + 0/++gf > 0/@skip= ignored for the frames' \
 	's/int((19 \* n + 19) \/ 20)/int((9 * n + 9) \/ 10)/@p95 as p90' \
 	's/{ sts = 1 }/{ sts = 0 }/@the render stage line read as the compute dispatch' \

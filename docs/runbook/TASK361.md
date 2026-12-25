@@ -113,8 +113,10 @@ listing of the data folder did not change.
 holds one line. A file that is empty, longer than a path, relative, or holds
 a control character or a second line is ignored as a whole.
 
-The commands that write a file and that a server's line may run, with the
-names they can make:
+The commands that write a file and that a server's line could run on the day of
+this card, with the names they can make (`tests/baselines/player-only-commands.txt`
+has today's list, without `condump`, [FIX511](FIX511.md), and `sv writeip`,
+[FIX500](FIX500.md), and more):
 
 | command | name |
 |---|---|
@@ -125,11 +127,11 @@ names they can make:
 | `screenshot` | `<game directory>/scrnshot/q2_<number>.tga` |
 | `download` and the server's own downloads | `<game directory>/<path>`, through `CL_DownloadFilter` |
 | `game`, `disconnect`, `quit` | `<game directory>/config.cfg`; `quit` also `console_history.txt` in the home directory |
-| `set logfile`, `set log_stats` | `<game directory>/qconsole.log`; `stats.log` in the working directory |
 | `sv writeip` | `<game>/listip.cfg` in the working directory |
 
 `import_md5`, `upscale_textures`, `setenv` and `in_probe script` are refused
-from a server. None of the names is `datadir.path`, and the game directory is
+from a server, and since [FIX435](FIX435.md) `set logfile` and `set log_stats`
+are too. None of the names is `datadir.path`, and the game directory is
 a directory below the home directory. Two ways to the file were left, and
 were closed:
 

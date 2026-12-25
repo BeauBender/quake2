@@ -2,7 +2,7 @@
  * scripts/lib/supervise.c -- the harness's process supervisor (TASK218).
  *
  *   supervise [--timeout S] [--grace S] [--after-kill S] [--events FD]
- *             [--name LABEL] -- cmd args...
+ *             [--name LABEL] [--stopped S] -- cmd args...
  *
  * Runs cmd as the leader of a process group of its own (posix_spawn with
  * POSIX_SPAWN_SETPGROUP, every signal at its default, an empty mask) and
@@ -29,9 +29,23 @@
  * exit starts a stop as a TERM does (parent-gone, TASK221), so a caller
  * that is KILLed leaves nothing of the group running.
  *
+ * A stopped command (FIX239). With --stopped S (none by default: a stopped
+ * command is waited for like any other), SIGCHLD is watched too
+ * (EVFILT_SIGNAL, set before the spawn). At each one, while the command
+ * runs and no stop is due, the leader is asked whether it is stopped now
+ * (waitid with WSTOPPED, WNOHANG and WNOWAIT, which leaves the report), and
+ * if so a timer of S seconds starts, anew at each such look. When it ends
+ * and the leader is stopped then too, "stopped" is said and a stop starts
+ * as a TERM does. So a leader that is continued within S seconds of its
+ * last stop is left alone (a CONT posts no SIGCHLD here; the look at the
+ * end tells), and one that stays stopped holds its caller no longer than
+ * S seconds and the stop. Only the leader is asked: a stop of another
+ * member alone is not seen (a terminal's stop goes to the whole group).
+ *
  * Status: the command's own (128+n when a signal this program did not send
  * ended it); 124 when the deadline stopped it; 128+n when a forwarded
- * signal n stopped it; 125 when it cannot be run (or the usage is wrong,
+ * signal n stopped it; 143 when it stayed stopped (--stopped; the event
+ * tells it from a TERM); 125 when it cannot be run (or the usage is wrong,
  * or its caller is gone before the command starts: re-parented, or gone
  * before its exit is watched; nothing is run then);
  * 126 when the group is not empty --after-kill seconds after the KILL, or
@@ -41,7 +55,8 @@
  * Events, with --events FD, one line each: "spawned pid=P pgid=P",
  * "exited status=S" (the leader's exit, seen), "deadline",
  * "signal name=N", "ignored name=N", "term-sent name=N", "grace-end",
- * "kill-sent", "escaped pid=Q", "parent-gone pid=Q", "group-empty",
+ * "kill-sent", "escaped pid=Q", "parent-gone pid=Q", "stopped pid=P sig=N" (N the stop
+ * signal's number), "group-empty",
  * "group-left count=K" and
  * "reaped status=S". On standard error it writes only its own lines, each
  * starting "supervise: " (a control byte in an argument it names is
@@ -51,7 +66,7 @@
  *
  * The test build (-DSUPERVISE_TEST) reads the timers from the descriptor
  * SUPERVISE_TEST_CLOCK_FD when it is set: the byte D ends the deadline, G
- * the grace and A the after-kill wait (a byte that comes before its timer
+ * the grace, A the after-kill wait and Z the --stopped time (a byte that comes before its timer
  * is set is kept for it), and P answers "probe" once everything the kernel
  * posted before it has been handled; a probe only observes, so a batch of
  * probes alone does not count the group again. The other bytes, which hold a
@@ -96,14 +111,14 @@ extern char **environ;
 #endif
 #define SV_DEADLINE 124
 
-enum { T_DEADLINE, T_GRACE, T_AFTER, T_COUNT };
+enum { T_DEADLINE, T_GRACE, T_AFTER, T_STOPPED, T_COUNT };
 enum { PH_RUN, PH_GRACE, PH_AFTER };
 
 static char sv_label[65] = "supervise";
 static int sv_events = -1;
 static int sv_kq = -1;
 static pid_t sv_leader;
-static long long sv_ms[T_COUNT] = { 0, 10000, 2000 };
+static long long sv_ms[T_COUNT] = { 0, 10000, 2000, 0 };
 static int sv_has_timeout;
 static int sv_fired[T_COUNT];
 static int sv_ignored[NSIG];
@@ -114,6 +129,7 @@ static int sv_status;      /* and its status: the exit code, or 128+n */
 static int sv_lost;        /* the errno of a failed peek at the leader's exit */
 static int sv_woke = 1;    /* the last batch held more than probes: the state is looked at again */
 static pid_t sv_parent;    /* the caller, watched for its exit; 0 once gone (TASK221) */
+static int sv_restopped;   /* this batch saw the leader stopped: its --stopped time begins anew */
 
 /* the processes watched: the leader and the members seen; gone once their exit is seen */
 static pid_t sv_known[SV_MAXPIDS];
@@ -718,7 +734,7 @@ sv_tick(void)
 static void
 sv_byte(char c)
 {
-	int t = c == 'D' ? T_DEADLINE : c == 'G' ? T_GRACE : c == 'A' ? T_AFTER : -1;
+	int t = c == 'D' ? T_DEADLINE : c == 'G' ? T_GRACE : c == 'A' ? T_AFTER : c == 'Z' ? T_STOPPED : -1;
 
 	if (c == 'P')
 	{
@@ -743,6 +759,27 @@ sv_byte(char c)
 }
 
 #endif
+
+/*
+ * sv_stopped: the signal that has the leader stopped now, 0 when it is not
+ * (or has exited: without WEXITED an exit is not reported here). WNOWAIT
+ * leaves the report for the next look, WNOHANG does not wait (FIX239).
+ */
+static int
+sv_stopped(void)
+{
+	siginfo_t si;
+
+	memset(&si, 0, sizeof(si));
+	while (waitid(P_PID, (id_t)sv_leader, &si, WSTOPPED | WNOHANG | WNOWAIT) < 0)
+	{
+		if (errno != EINTR)
+		{
+			return 0;
+		}
+	}
+	return (si.si_pid == sv_leader && si.si_code == CLD_STOPPED) ? si.si_status : 0;
+}
 
 /* sv_signal: one of sg_forward to this program; the first one, while the command runs, starts a stop */
 static void
@@ -816,6 +853,11 @@ sv_batch(const struct kevent *evs, int n)
 					sv_lost = errno;
 				}
 			}
+			else if (pass == 1 && e->filter == EVFILT_SIGNAL && (int)e->ident == SIGCHLD)
+			{
+				/* --stopped: the time runs from the leader's last stop */
+				sv_restopped = sv_phase == PH_RUN && !sv_exited && sv_why == 0 && sv_stopped() != 0;
+			}
 			else if (pass == 1 && e->filter == EVFILT_SIGNAL)
 			{
 				sv_signal((int)e->ident);
@@ -835,6 +877,25 @@ sv_batch(const struct kevent *evs, int n)
 #endif
 		}
 	}
+	if (sv_restopped)
+	{
+		/* a time that ended in this batch was the stop before's */
+		sv_restopped = 0;
+		sv_fired[T_STOPPED] = 0;
+		sv_arm(T_STOPPED);
+	}
+	else if (sv_fired[T_STOPPED])
+	{
+		int sig = 0;
+
+		sv_fired[T_STOPPED] = 0;
+		if (sv_phase == PH_RUN && !sv_exited && sv_why == 0 && (sig = sv_stopped()) != 0)
+		{
+			/* stopped for the whole --stopped time: the group is stopped as on a TERM */
+			sv_emit("stopped pid=%d sig=%d", (int)sv_leader, sig);
+			sv_why = 128 + SIGTERM;
+		}
+	}
 	if (sv_fired[T_DEADLINE])
 	{
 		sv_fired[T_DEADLINE] = 0;
@@ -849,7 +910,7 @@ sv_batch(const struct kevent *evs, int n)
 static int
 sv_usage(const char *why)
 {
-	sv_say("%s; usage: supervise [--timeout S] [--grace S] [--after-kill S] [--events FD] [--name LABEL] -- cmd args...", why);
+	sv_say("%s; usage: supervise [--timeout S] [--grace S] [--after-kill S] [--events FD] [--name LABEL] [--stopped S] -- cmd args...", why);
 	return 125;
 }
 
@@ -899,6 +960,10 @@ main(int argc, char **argv)
 		else if (strcmp(argv[i], "--after-kill") == 0)
 		{
 			ms = &sv_ms[T_AFTER];
+		}
+		else if (strcmp(argv[i], "--stopped") == 0)
+		{
+			ms = &sv_ms[T_STOPPED];
 		}
 		else if (strcmp(argv[i], "--events") == 0)
 		{
@@ -988,6 +1053,20 @@ main(int argc, char **argv)
 		if (kevent(sv_kq, &ev, 1, NULL, 0, NULL) < 0)
 		{
 			sv_say("cannot watch %s: %s", sg_signame(sg_forward[i]), strerror(errno));
+			return 125;
+		}
+	}
+	/*
+	 * --stopped: SIGCHLD, at its default (above) and never blocked, is
+	 * watched before the spawn, so no stop of the leader comes before the
+	 * watch (FIX239)
+	 */
+	if (sv_ms[T_STOPPED] > 0)
+	{
+		EV_SET(&ev, SIGCHLD, EVFILT_SIGNAL, EV_ADD, 0, 0, NULL);
+		if (kevent(sv_kq, &ev, 1, NULL, 0, NULL) < 0)
+		{
+			sv_say("cannot watch CHLD: %s", strerror(errno));
 			return 125;
 		}
 	}

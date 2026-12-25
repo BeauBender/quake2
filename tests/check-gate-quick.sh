@@ -74,10 +74,20 @@
 #           line that says "ran", or "skipped" and why. A question with no
 #           answer is red before any check starts, and the real program
 #           answers in the form the gate reads. In every row the record
-#           names the step that failed, a GATE_HDR_PROBE of the caller's is
+#           names the step that failed (with no directory for the program,
+#           mktemp, FIX469), a GATE_HDR_PROBE of the caller's is
 #           not read, and nothing is left in TMPDIR (CC="cc -g"). A red gate
 #           keeps its status and its record holds the line when standard
-#           output is closed, or is a pipe with no reader;
+#           output is closed, or is a pipe with no reader. A helper that is
+#           missing or broken is red too, before any check (FIX469);
+#   ralarm  the real rt_device.m, waiting where it asks the driver, ends by
+#           its own limit (cut to 1 s) when its caller blocked SIGALRM
+#           (FIX469);
+#   setup   scripts/setup.sh says that the Metal compiler is missing where
+#           that GPU traces rays and one kernel does not compile, whatever
+#           "xcrun -f metal" says, and changes no status; it says nothing of
+#           it on another GPU or system, or without the developer tools, and
+#           it wires the hooks with a missing or broken helper too (FIX469);
 #   rfull   SIGTERM, before a check runs and in the makes, to a gate whose
 #           standard output and standard error are one full pipe that its
 #           reader holds open and does not read: the signal line is written
@@ -106,7 +116,11 @@
 # taken for its answer, the line left out of the record, the caller's
 # GATE_HDR_PROBE kept, either step's name left out of "failed", a PIPE
 # that ends the exit trap, the line printed or the probe's directory removed
-# before the record is written, and a last print that changes the status.
+# before the record is written, a last print that changes the status, and
+# rt_device.m blamed for a directory that is missing, and status 0 for a
+# helper that cannot be sourced; for the case ralarm,
+# SIGALRM left blocked; and for setup, the compiler looked up by name, asked
+# for on any GPU or before the developer tools, or a status that changes.
 #
 # Every run here has a wall bound (60 s); a run that outlives it fails its
 # case and is stopped (SIGTERM, which the gate and its scheduler pass to
@@ -133,6 +147,8 @@ fail=0
 quiet=0
 TESTSH=$top/scripts/test.sh
 SCHED=$top/scripts/gate-checks.sh
+RTLIB=$top/scripts/lib/rt-device.sh
+SETUP=$top/scripts/setup.sh
 RECWRITER=$top/scripts/gate-times.sh
 say() { [ "$quiet" = 1 ] || echo "$me: $*"; }
 
@@ -352,6 +368,7 @@ rlay() {
 	cp "${RECW:-$RECWRITER}" "$d/tree/scripts/gate-times.sh"
 	cp scripts/bench/core/common.sh "$d/tree/scripts/bench/core/common.sh"
 	cp scripts/lib/supervise.sh scripts/lib/supervise.c scripts/lib/supervise_group.h "$d/tree/scripts/lib/"
+	cp "$RTLIB" "$d/tree/scripts/lib/rt-device.sh"
 	chmod +x "$d/tree/scripts/test.sh" "$d/tree/scripts/gate-checks.sh"
 	case ${2:-0} in term) _rlm='kill -s TERM $$; exit 1' ;; *) _rlm="exit ${2:-0}" ;; esac
 	printf '#!/bin/sh\necho "make $*" >> "$GQ_EVENTS"\ncase "$*" in *" server game") %s ;; esac\nexit 0\n' "$_rlm" > "$d/bin/make"
@@ -867,6 +884,71 @@ EOF
 		[ "$(grep -cF '"test.sh: HDR GPU probe: skipped: tests/check-ref-metal.sh recorded nothing"]' "$rf")" = "$_hn" ] ||
 			{ say "$_hc: no record that holds the probe's line"; return 1; }
 	done
+	printf '#!/bin/sh\ncase $* in *gate-hdr*) echo "mktemp: $*" >&2; exit 1 ;; esac\nexec /usr/bin/mktemp "$@"\n' > "$d/bin/mktemp"
+	chmod +x "$d/bin/mktemp"
+	rrun
+	[ "$rc" -eq 1 ] || { say "rhdr: no directory for the GPU's question: the gate gave status $rc, not 1"; return 1; }
+	{ grep -q '^test\.sh: mktemp ' "$d/out" && ! grep -q -F -e rt_device.m -e "$d/td" "$d/out" && tail -n 1 "$rf" | grep -qF '"failed":["mktemp"],'; } ||
+		{ say "rhdr: no directory for the GPU's question: the message or the record does not name mktemp alone"; return 1; }
+	rm -f "${d:?}/bin/mktemp"
+	for _ho in missing broken; do
+		if [ "$_ho" = missing ]; then rm -f "${d:?}/tree/scripts/lib/rt-device.sh"; else echo fi > "${d:?}/tree/scripts/lib/rt-device.sh"; fi
+		rrun
+		case $rc in 1 | 2) [ ! -f "$d/events" ] ;; *) false ;; esac || { say "rhdr: the helper rt-device.sh is $_ho: the gate gave status $rc, or ran a check"; return 1; }
+	done
+}
+
+# ralarm: the driver's answer is a wait here, and the 60 s are 1 s; perl
+# blocks SIGALRM, as a caller may, and kills a program that is there after 20 s
+c_ralarm() {
+	d=$(newcase)
+	sed -e 's/alarm(60)/alarm(1)/' -e 's/= MTLCreateSystemDefaultDevice()/= (pause(), nil)/' "${RTDEV:-tests/metal/rt_device.m}" > "$d/rt.m"
+	[ "$(grep -c -e 'alarm(1)' -e '(pause(), nil)' "$d/rt.m")" -eq 2 ] || { say "ralarm: the wait and the limit are not in rt_device.m"; return 1; }
+	${CC:-cc} -fobjc-arc -o "$d/rt" "$d/rt.m" -framework Foundation -framework Metal -framework CoreGraphics || return 1
+	rc=0
+	perl -MPOSIX -e '
+		sigprocmask(SIG_BLOCK, POSIX::SigSet->new(SIGALRM));
+		my $p = fork;
+		if (!$p) { exec { $ARGV[0] } @ARGV; }
+		for (1 .. 200) { exit($? & 127) if waitpid($p, WNOHANG); select(undef, undef, undef, 0.1); }
+		kill KILL => $p; waitpid($p, 0); exit 99;' "$d/rt" || rc=$?
+	[ "$rc" -eq 14 ] || { say "ralarm: with SIGALRM blocked the program's own limit did not end it (status $rc)"; return 1; }
+}
+
+# setup: per row <uname -s>|<the GPU's answer>|<status of xcode-select -p>|<of
+# a compile>|<the line's start, or nothing>|<the helper: missing, broken, or
+# nothing>. The stand-in xcrun knows every tool's path, and every other tool is
+# there, so the status is 0; every row wires the hooks
+c_setup() {
+	while IFS='|' read -r _us _ua _ux _uc _ul _uh; do
+		rlay
+		case $_uh in missing) rm -f "${d:?}/tree/scripts/lib/rt-device.sh" ;; broken) echo fi > "${d:?}/tree/scripts/lib/rt-device.sh" ;; esac
+		cp "$SETUP" "$d/tree/scripts/setup.sh"
+		mkdir "$d/tree/tests/metal"
+		: > "$d/tree/tests/metal/rmb_light_probe.m"
+		echo "int puts(const char *); int main(void) { puts(\"$_ua\"); return 0; }" > "$d/tree/tests/metal/rt_device.m"
+		printf '#!/bin/sh\necho %s\n' "$_us" > "$d/bin/uname"
+		printf '#!/bin/sh\nexit %s\n' "$_ux" > "$d/bin/xcode-select"
+		printf '#!/bin/sh\ncase $1 in -f) echo "/x/$2" ;; *) exit %s ;; esac\n' "$_uc" > "$d/bin/xcrun"
+		printf '#!/bin/sh\n' > "$d/bin/gh"
+		chmod +x "$d/bin"/*
+		bounded 60 "$d" env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR PATH="$d/bin:$PATH" TMPDIR="$d/td" sh "$d/tree/scripts/setup.sh"
+		_uw="setup: $_us, the GPU says '$_ua', a compile gives $_uc${_uh:+, the helper is $_uh}"
+		[ "$rc" -eq 0 ] || { say "$_uw: status $rc"; return 1; }
+		_ug=$(grep -i metal "$d/out" || :)
+		case $_ug in "${_ul:-none}"*) ;; *) [ -z "$_ul$_ug" ] || { say "$_uw: it says '$_ug', not '$_ul'"; return 1; } ;; esac
+		[ "$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR git -C "$d/tree" config core.hooksPath)" = .githooks ] || { say "$_uw: the hooks are not wired"; return 1; }
+		[ -z "$(ls -A "$d/td")" ] || { say "$_uw: it left a temporary file"; return 1; }
+	done << 'EOF'
+Darwin|compute=1 render=1|0|1|setup: miss the Metal compiler
+Darwin|compute=1 render=0|0|1|setup: miss the Metal compiler
+Darwin|compute=1 render=1|0|0|setup: ok   the Metal compiler
+Darwin|compute=0 render=0|0|1|
+Darwin|compute=1 render=1|2|1|
+Linux|compute=1 render=1|0|1|
+Darwin|compute=1 render=1|0|1||missing
+Darwin|compute=1 render=1|0|1||broken
+EOF
 }
 
 # rfull_run <where>: the gate on the layout made before, its standard output and
@@ -936,7 +1018,7 @@ c_rleft() {
 }
 
 RED_WALL=
-for c in list whole union noleak nested red overlap rpass rfail rterm rsig rwatch rrefuse rtimes rjson rreader rhdr rfull rleft; do
+for c in list whole union noleak nested red overlap rpass rfail rterm rsig rwatch rrefuse rtimes rjson rreader rhdr ralarm setup rfull rleft; do
 	if "c_$c"; then echo "  ok   $c"; else echo "  FAIL $c"; fail=1; fi
 done
 [ -z "$RED_WALL" ] || echo "$me: red: the gate failed in $RED_WALL s with a red quick check beside 90 s slow ones"
@@ -1005,13 +1087,20 @@ mutant t0-one-pattern rreader RECW "$RECWRITER" \
 	"case \$3 in '' | *[!0-9]* | 0?*) ;; *) case \$gt_now in '' | *[!0-9]* | 0?*) ;; *) GT_WALL=\$((gt_now - \$3)) ;; esac ;; esac" \
 	'case $3:$gt_now in *[!0-9:]* | :* | *: | 0?*:*) ;; *) GT_WALL=$((gt_now - $3)) ;; esac'
 # the HDR light's GPU probe (FIX438)
-mutant hdr-not-needed rhdr RTEST "$TESTSH" '"compute=1 render=1") gate_need=ran: ;;' '"compute=1 render=1") ;;'
-mutant hdr-stage-lost rhdr RTEST "$TESTSH" '"compute=1 render=1") gate_need=ran: ;;' '"compute=1 render=1") gate_need=ran ;;'
-mutant hdr-no-answer rhdr RTEST "$TESTSH" '/rt_device") || gate_rt=' '/rt_device") || :'
+mutant hdr-not-needed rhdr RTLIB "$RTLIB" '"compute=1 render=1") rt_need=ran: ;;' '"compute=1 render=1") ;;'
+mutant hdr-stage-lost rhdr RTLIB "$RTLIB" '"compute=1 render=1") rt_need=ran: ;;' '"compute=1 render=1") rt_need=ran ;;'
+mutant hdr-no-answer rhdr RTLIB "$RTLIB" '/rt_device") || return 1' '/rt_device") || :'
 mutant hdr-unrecorded rhdr RTEST "$TESTSH" '	gate_say "test.sh: HDR GPU probe: $gate_hdr"' '	: "test.sh: HDR GPU probe: $gate_hdr"'
 mutant hdr-inherited rhdr RTEST "$TESTSH" 'unset GATE_HDR_PROBE' ':'
 mutant hdr-probe-unnamed rhdr RTEST "$TESTSH" 'gate_step="HDR GPU probe"' ':'
 mutant hdr-question-unnamed rhdr RTEST "$TESTSH" 'echo "test.sh: tests/metal/rt_device.m gives' 'gate_step=; echo "test.sh: tests/metal/rt_device.m gives'
+mutant hdr-no-directory rhdr RTEST "$TESTSH" 'if [ -z "$gate_hdrd" ]; then' 'if false; then'
+mutant hdr-source-lost rhdr RTEST "$TESTSH" '[ "$_gx" -ne 0 ] || exit 1' ':'
+mutant alarm-blocked ralarm RTDEV "$top/tests/metal/rt_device.m" 'sigprocmask(SIG_UNBLOCK' 'sigprocmask(SIG_BLOCK'
+mutant setup-by-name setup SETUP "$SETUP" 'xcrun -sdk macosx metal -c' 'xcrun -f metal'
+mutant setup-any-gpu setup SETUP "$SETUP" '[ -n "$rt_need" ]' 'true'
+mutant setup-status setup SETUP "$SETUP" '	) || :' '	); missing=1'
+mutant setup-no-tools setup SETUP "$SETUP" 'xcode-select -p > /dev/null 2>&1' 'true'
 mutant hdr-pipe rhdr RTEST "$TESTSH" "trap '' PIPE # (a reader" ': # (a reader'
 mutant hdr-print-first rfull RTEST "$TESTSH" '	gate_say "test.sh: HDR GPU probe: $gate_hdr"' \
 	'	echo "test.sh: HDR GPU probe: $gate_hdr" || :; gate_say "test.sh: HDR GPU probe: $gate_hdr"'
@@ -1023,4 +1112,4 @@ if [ "$fail" -ne 0 ]; then
 	echo "$me: FAILED"
 	exit 1
 fi
-echo "$me: ok (list, whole, union, noleak, nested, red, overlap, rpass, rfail, rterm, rsig, rwatch, rrefuse, rtimes, rjson, rreader, rhdr, rfull, rleft; $mutants mutants caught)"
+echo "$me: ok (list, whole, union, noleak, nested, red, overlap, rpass, rfail, rterm, rsig, rwatch, rrefuse, rtimes, rjson, rreader, rhdr, ralarm, setup, rfull, rleft; $mutants mutants caught)"

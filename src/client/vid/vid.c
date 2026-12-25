@@ -862,7 +862,7 @@ VID_LoadRenderer(void)
 	ri.Cmd_RemoveCommand = Cmd_RemoveCommand;
 	ri.Com_VPrintf = Com_VPrintf;
 	ri.Cvar_Get = Cvar_Get;
-	ri.Cvar_Set = Cvar_Set;
+	ri.Cvar_Set = Cvar_SetByRenderer;
 	ri.Cvar_SetValue = Cvar_SetValue;
 	ri.FS_FreeFile = FS_FreeFile;
 	ri.FS_Gamedir = FS_Gamedir;
@@ -998,6 +998,7 @@ VID_CheckChanges(void)
 
 		// More or less blocks the client.
 		cls.disable_screen = true;
+		M_Covered();
 
 		// Mkay, let's try our luck.
 		while (!VID_LoadRenderer())

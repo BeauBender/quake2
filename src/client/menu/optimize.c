@@ -813,8 +813,8 @@ Opt_Inputs(void)
 	{
 		return "optimize_stat is mean or p50 to p99";
 	}
-	/* the renderer's own answers, for the device and the display. They are read here alone: a demo's text can leave
-	   another value there, with no frame after it that puts the answer back */
+	/* the renderer's own answers, for the device and the display. They are read here alone: a line of the player's, or
+	   for r_hdr_headroom a demo's, can leave another value there, with no frame after it that puts the answer back */
 	opt_in.rt_available = Cvar_VariableValue("r_rt_available") != 0;
 	opt_in.metalfx_modes = (int)Cvar_VariableValue("r_metalfx_modes");
 	opt_headroom = headroom[0] ? (float)atof(headroom) : -1.0f;

@@ -27,6 +27,7 @@
  */
 
 #include <ctype.h>
+#include <errno.h>
 
 #include "header/common.h"
 
@@ -69,7 +70,8 @@ YQ2_STATIC_ASSERT(sizeof(defer_text_buf) > sizeof(cmd_text_buf),
  * Where each byte of cmd_text_buf and defer_text_buf came from (FIX113):
  * CBUF_SERVER for text a server sent with svc_stufftext, for text a
  * server line queues while it runs and for the body of an alias a server
- * line defined, whoever runs it (FIX156), CBUF_PLAYER for everything else.
+ * line defined or a file a server sent, whoever runs it (FIX156, FIX514),
+ * CBUF_PLAYER for everything else.
  * CBUF_GAME is a server's text as well, for every place that asks
  * (Cbuf_ExecutingServerText), but of the game that this program runs: what
  * its module sends the client that plays here, and an rcon command in it
@@ -1376,9 +1378,9 @@ Cmd_NameServerValue(void)
 /*
  * True, with a line, if exec does not run a file of this name: one that does
  * not end in .cfg, named by a line with a server's own words in it (FIX456).
- * A server can have any other file written, with words of its choice: a text
- * of condump or the log, which also hold what the console printed, and a
- * download. None of these is a .cfg. A name in the player's own words is not
+ * A server's words can be in any other file: the player's console dump and the
+ * log, which hold what the console printed, and a download, which is all its
+ * own. None of these is a .cfg. A name in the player's own words is not
  * refused, also where a server made the line run, nor one in the text of the
  * game that runs here.
  */
@@ -1408,7 +1410,7 @@ Cmd_Exec_f(void)
 	char *f;
 	int len;
 	byte saved;
-	qboolean own, may;
+	qboolean own, may, sent;
 
 	if (Cmd_Argc() != 2)
 	{
@@ -1429,6 +1431,9 @@ Cmd_Exec_f(void)
 		return;
 	}
 
+	/* A server's own words, whoever runs them (FIX514) */
+	sent = file_from_server;
+
 	saved = cbuf_source;
 
 	/* A file that a load reads. The load can have waited since a time when
@@ -1441,7 +1446,7 @@ Cmd_Exec_f(void)
 		cbuf_source |= (Cbuf_LineOwner() < CBUF_GAME) ? CBUF_HELD : CBUF_MADE;
 	}
 
-	cbuf_source = Cbuf_SourceWith(TEXT_PLAYER, false);
+	cbuf_source = Cbuf_SourceWith(sent ? TEXT_SERVER : TEXT_PLAYER, sent);
 	/* a larger file finds no room: it is refused below, and does not use up
 	   what the lines behind it may start */
 	may = Cbuf_MayStart("exec", Cmd_Argv(1),
@@ -1449,14 +1454,15 @@ Cmd_Exec_f(void)
 
 	if (may)
 	{
-		Com_Printf("execing %s.\n", Cmd_Argv(1));
+		Com_Printf(sent ? "execing %s, which a server sent: its lines count as a server's.\n" :
+				"execing %s.\n", Cmd_Argv(1));
 
 		f[len] = '\n'; // make sure last line has a newline
 		f[len+1] = '\0';
 
 		/* A server's exec loads nothing of the player's: the binds and cvars
 		   it sets are the server's, and are not saved. */
-		own = !Cbuf_ExecutingServerText() && Qcommon_ConfigAsked(f);
+		own = !sent && !Cbuf_ExecutingServerText() && Qcommon_ConfigAsked(f);
 
 		if (!Cbuf_Insert(f))
 		{
@@ -1522,6 +1528,41 @@ Cmd_SendRefused(const char *what)
 	}
 
 	return true;
+}
+
+/*
+ * The mode for the Q_fopen of record and serverrecord: mode, "wb", which
+ * replaces a file that is there, and with an "x" behind it in a line that
+ * holds a server's text, which may not (FIX500). The open then makes
+ * the file or fails (C11 7.21.5.3, O_EXCL), so the volume says which names are
+ * the same, and a link counts as a file, also one to nothing. On Windows, no
+ * target (record 0008), Microsoft documents the "x" of _wfopen from Visual
+ * Studio 2015 on; the page for 2013 does not list it, so an older runtime may
+ * not know it. errno is for Cmd_WriteFailed: Q_fopen may fail and set none.
+ */
+const char *
+Cmd_WriteMode(const char *mode)
+{
+	errno = 0;
+	return Cbuf_ExecutingServerText() ? va("%sx", mode) : mode;
+}
+
+/*
+ * Says why that Q_fopen opened nothing. The command's argument is the name.
+ */
+void
+Cmd_WriteFailed(void)
+{
+	if (errno == EEXIST)
+	{
+		Com_Printf("%s: %s is there already, and a server may not replace it. To replace it, type the command and the name yourself.\n",
+				Cmd_Argv(0), Cmd_Argv(1));
+		Cmd_NameServerValue();
+	}
+	else
+	{
+		Com_Printf("ERROR: couldn't open.\n");
+	}
 }
 
 /*
@@ -2047,7 +2088,7 @@ Cmd_AddPlayerOnly(const char *cmd_name, const char *arg1, qboolean local,
 	for (p = cmd_playeronly; p; p = p->next)
 	{
 		if (!Q_strcasecmp(p->name, cmd_name) &&
-			((!p->arg1 && !arg1) || (p->arg1 && arg1 && !strcmp(p->arg1, arg1))))
+			((!p->arg1 && !arg1) || (p->arg1 && arg1 && !Q_stricmp(p->arg1, arg1))))
 		{
 			Z_Free(p->refusal);
 			p->local = local;
@@ -2126,9 +2167,11 @@ Cmd_AddLocalCommand(const char *cmd_name, xcommand_t function,
 }
 
 /*
- * The same for one first argument of cmd_name, compared exactly: the
- * command's other uses stay open to a server's line. The command itself
- * is registered with Cmd_AddCommand; removing it removes this.
+ * The same for one first argument of cmd_name: the command's other uses stay
+ * open to a server's line. The letter case of the argument does not count, by
+ * the function that the game compares the words of sv with (FIX500), so a
+ * handler that takes one spelling alone is refused in the others too. The
+ * command itself is registered with Cmd_AddCommand; removing it removes this.
  */
 void
 Cmd_AddPlayerSubcommand(const char *cmd_name, const char *arg1,
@@ -2151,7 +2194,7 @@ Cmd_PlayerOnlyRefusal(const char *cmd_name, const char *arg1, int owner)
 			continue;
 		}
 
-		if (!p->arg1 || (arg1 && !strcmp(p->arg1, arg1)))
+		if (!p->arg1 || (arg1 && !Q_stricmp(p->arg1, arg1)))
 		{
 			return p->refusal;
 		}

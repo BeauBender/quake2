@@ -614,21 +614,21 @@ SV_ServerRecord_f(void)
 	/* open the demo file */
 	Com_sprintf(name, sizeof(name), "%s/demos/%s.dm2", FS_Gamedir(), Cmd_Argv(1));
 
-	Com_Printf("recording to %s.\n", name);
-
 	if (!FS_CreatePathTry(name))
 	{
 		Com_Printf("ERROR: couldn't make the directory.\n");
 		return;
 	}
 
-	svs.demofile = Q_fopen(name, "wb");
+	svs.demofile = Q_fopen(name, Cmd_WriteMode("wb"));
 
 	if (!svs.demofile)
 	{
-		Com_Printf("ERROR: couldn't open.\n");
+		Cmd_WriteFailed();
 		return;
 	}
+
+	Com_Printf("recording to %s.\n", name);
 
 	/* setup a buffer to catch all multicasts */
 	SZ_Init(&svs.demo_multicast, svs.demo_multicast_buf,
@@ -704,7 +704,7 @@ SV_KillServer_f(void)
 	}
 
 	SV_Shutdown("Server was killed.\n", false);
-	NET_Config(false);   /* close network sockets */
+	SV_CloseSockets();
 }
 
 /*
@@ -831,5 +831,9 @@ SV_InitOperatorCommands(void)
 	Cmd_AddCommand("killserver", SV_KillServer_f);
 
 	Cmd_AddCommand("sv", SV_ServerCommand_f);
+
+	/* the stock game replaces the player's listip.cfg with it (FIX500) */
+	Cmd_AddPlayerSubcommand("sv", "writeip",
+		"sv writeip: refused from a server's or a demo's text\n");
 }
 

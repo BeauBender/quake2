@@ -64,6 +64,7 @@ cvar_t *vid_fullscreen;
 cvar_t *metal_stats;
 /* TASK203: optimize_state (the client's, read only here) and metal_presented, the frames presented while a run is on */
 static cvar_t *rm_optimize_state, *metal_presented;
+static cvar_t *metal_view_size;    /* TASK375: read only, the sizes of the world view, for the video menu */
 /* TASK203: metal_rt_cost, the probe's cost hints: each effect's GPU ms summed over its timed frames, from the probe's start */
 static cvar_t *metal_rt_cost;
 static double rm_cost_sum[4];
@@ -127,6 +128,7 @@ static unsigned long skip_sprite, skip_beam, skip_null, skip_btrans, skip_ent;
 
 /* the view of the current frame (R_SetupGL) */
 static rm_view_t r_view;
+static rm_viewport_t r_view_out;   /* its rectangle in the frame, which RM_GB_Begin draws smaller (TASK375) */
 rm_inset_t rm_place;
 
 static qboolean rm_opened;
@@ -172,6 +174,7 @@ static int rm_pres_temporal;
 static unsigned rm_pres_families;
 static int rm_pres_below;
 static cvar_t *r_metalfx_scale_ref;
+static cvar_t *scr_viewsize_ref;   /* FIX245: the client's viewsize, read only (RM_PresFirstView) */
 
 int
 RM_PresentationMode(void)
@@ -432,6 +435,7 @@ R_Register(void)
 	/* the settings optimizer (TASK203): its run state, the client's; and the frames presented, written only during a run */
 	rm_optimize_state = ri.Cvar_Get("optimize_state", "0", 0);
 	metal_presented = ri.Cvar_Get("metal_presented", "0", 0);
+	metal_view_size = ri.Cvar_Get("metal_view_size", "", 0);
 	metal_rt_cost = ri.Cvar_Get("metal_rt_cost", "", 0);
 	metal_rate_start = ri.Cvar_Get("metal_rate_start", "1", 0);
 	r_presentation = ri.Cvar_Get("r_presentation", "0", CVAR_ARCHIVE);
@@ -439,6 +443,7 @@ R_Register(void)
 	r_retro_gamma = ri.Cvar_Get("r_retro_gamma", "0", CVAR_ARCHIVE);
 	r_rt_ab = ri.Cvar_Get("r_rt_ab", "", 0);
 	r_metalfx_scale_ref = ri.Cvar_Get("r_metalfx_scale", "0", CVAR_ARCHIVE);
+	scr_viewsize_ref = ri.Cvar_Get("viewsize", "100", CVAR_ARCHIVE);   /* as the client registers it (cl_screen.c) */
 	r_rt_ab->modified = false;   /* the report line is for a flip, not for the start */
 	metal_lightmap_filter = ri.Cvar_Get("metal_lightmap_filter", "0", CVAR_ARCHIVE);
 
@@ -1171,6 +1176,7 @@ R_SetupGL(void)
 			vid.width, vid.height, &rm_place, r_newrefdef.rdflags, th, &r_view.vp);
 	rm_view_ext(r_newrefdef.x, r_newrefdef.y, r_newrefdef.width, r_newrefdef.height,
 			vid.width, vid.height, &rm_place, r_newrefdef.rdflags, &r_view.ext);
+	r_view_out = r_view.vp;
 
 	if (!rm_projection(r_view.proj, r_newrefdef.fov_y, r_newrefdef.width, r_newrefdef.height,
 			gl_znear->value, r_farsee->value != 0, (r_newrefdef.rdflags & RDF_UNDERWATER) != 0,
@@ -1210,6 +1216,49 @@ RM_PresBelow(const refdef_t *fd)
 	rm_view_rect(fd->x, fd->y, fd->width, fd->height, vid.width, vid.height, &rm_place, fd->rdflags, th, &vp);
 	rm_pres_below = rm_fx_scale(RM_Effect(r_metalfx_scale_ref), rm_fx_default_rows(rm_pres_families), (int)vp.h,
 			rmb_fx_max_ratio(RM_FX_TEMPORAL)) < 1.0f;
+}
+
+/*
+ * FIX245: what the first world view of a map just loaded reads for fx
+ * (r_metalfx), and its rectangle in out, asked at the end of the map's
+ * registration, where RM_FX_MapLoaded makes that view's scaler. The view
+ * is the client's full-screen one (SCR_CalcVrect at viewsize 100), and
+ * its "below" state is set by RM_PresBelow itself, on that refdef, so
+ * RT-primary reads its temporal scaler here as the view will, and not
+ * the user's value that the state of an earlier view or of the
+ * renderer's start gives. The state is put back before returning: the
+ * view sets its own, and no frame drawn before it (the loading plaque, a
+ * cinematic, a menu) reads this one. 0, with nothing written, where the
+ * view cannot be told from here: before the first frame (no target yet),
+ * with viewsize below 100 (the client's rectangle, not the renderer's to
+ * compute), and when the next frame switches r_hdr's float16 path
+ * (R_HdrFrame), which a scaler made now, in this frame's format, would
+ * not survive.
+ */
+int
+RM_PresFirstView(const cvar_t *fx, rm_viewport_t *out, float *v)
+{
+	const int was = rm_pres_below;
+	int tw = 0, th = 0;
+	refdef_t fd;
+
+	rmb_target_size(&tw, &th);
+
+	if ((tw < 1) || (th < 1) || ((int)scr_viewsize_ref->value < 100) ||
+		((rm_hdr_active(rm_hdr_mode(RM_Effect(r_hdr)), rm_presentation == RM_PRES_RETRO) && !rmb_hdr_failed()) !=
+		rm_hdr_applied))
+	{
+		return 0;
+	}
+
+	memset(&fd, 0, sizeof(fd));
+	fd.width = vid.width;
+	fd.height = vid.height;
+	rm_view_rect(fd.x, fd.y, fd.width, fd.height, vid.width, vid.height, &rm_place, fd.rdflags, th, out);
+	RM_PresBelow(&fd);
+	*v = RM_Effect(fx);
+	rm_pres_below = was;
+	return 1;
 }
 
 /* from gl1_main.c: the screen blend, the 3D pass's last draw (design section 11) */
@@ -1518,6 +1567,24 @@ R_HdrToneMap(const refdef_t *fd)
 	rmb_tonemap_pass((int)vp.x, (int)vp.y, (int)vp.w, (int)vp.h);
 }
 
+/*
+ * TASK375: metal_view_size, the size the world view was drawn at (in) and
+ * the one it is shown at (out), for the video menu, which is drawn over it
+ * in the same frame. What anything else wrote there is written over.
+ */
+static void
+R_ViewSize(const rm_viewport_t *in, const rm_viewport_t *out)
+{
+	char text[64];
+
+	snprintf(text, sizeof(text), "%dx%d %dx%d", (int)in->w, (int)in->h, (int)out->w, (int)out->h);
+
+	if (metal_view_size && strcmp(metal_view_size->string, text))
+	{
+		ri.Cvar_Set("metal_view_size", text);
+	}
+}
+
 static void
 RI_RenderFrame(refdef_t *fd)
 {
@@ -1577,6 +1644,11 @@ RI_RenderFrame(refdef_t *fd)
 	}
 
 	RM_MD5_ViewEnd();
+
+	if (!(fd->rdflags & RDF_NOWORLDMODEL))
+	{
+		R_ViewSize(&r_view.vp, &r_view_out);
+	}
 
 	if (rm_presentation == RM_PRES_RETRO)
 	{

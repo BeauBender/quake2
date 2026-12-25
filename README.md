@@ -79,9 +79,10 @@ it on and where it is documented; cvars are described in
   16-bit 3dfx Voodoo-class look, needs no ray tracing) and `3` Ray traced
   (RT-primary), which replaces the lightmap with direct light from the
   map's lights, sky light, the sun and one bounce of indirect light, one
-  ray each. Enhanced and Ray traced need ray tracing. Retro and Ray traced
-  are greyed in the video menu, "awaiting review", until the owner accepts
-  the look; the console still sets them. See `r_presentation` in
+  ray each. Enhanced and Ray traced need ray tracing, and the menu offers
+  Ray traced only on a GPU with the MetalFX temporal scaler. Retro is
+  greyed in the video menu, "awaiting review", until the owner accepts the
+  look; the console still sets it. See `r_presentation` in
   [doc/040_cvarlist.md](doc/040_cvarlist.md).
 * **MetalFX upscaling and denoising.** `r_metalfx 1` is the spatial
   scaler, `2` the temporal scaler and `3` the temporal denoised scaler;
@@ -189,8 +190,7 @@ decision. None of this is described as working.
   app opens in portrait and follows a turn on the simulators ([#795](https://github.com/BeauBender/quake2/issues/795)), and
   the touch controls have a portrait layout ([#800](https://github.com/BeauBender/quake2/issues/800)); neither has been run
   on a device.
-* RT-primary: reviewing the final look ([#540](https://github.com/BeauBender/quake2/issues/540)); the Retro presentation:
-  reference frames ([#533](https://github.com/BeauBender/quake2/issues/533)).
+* The Retro presentation: reference frames ([#533](https://github.com/BeauBender/quake2/issues/533)).
 * The ray-tracing cost tables on the Mac ([#835](https://github.com/BeauBender/quake2/issues/835)), the denoiser's follow-ups
   ([#905](https://github.com/BeauBender/quake2/issues/905), [#914](https://github.com/BeauBender/quake2/issues/914)) and the settings optimizer's follow-up ([#1361](https://github.com/BeauBender/quake2/issues/1361)).
 * Render-stage ray queries on a GPU of Apple family 9 or later, as

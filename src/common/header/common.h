@@ -571,7 +571,7 @@ void Cmd_AddLocalCommand(const char *cmd_name, xcommand_t function,
 /* the player-only registry (TASK284): Cmd_AddPlayerCommand registers */
 /* a command that a line holding a server's bytes */
 /* (Cbuf_ExecutingServerText) may not run, Cmd_AddPlayerSubcommand */
-/* the same for one first argument of a command (compared exactly), */
+/* the same for one first argument of a command (in any letter case), */
 /* Cmd_AddLocalCommand the same but for the text of the game that this */
 /* program runs, which may run it (TEXT_GAME, FIX455). */
 /* Cmd_ExecuteString prints the refusal and does not run the command. */
@@ -648,6 +648,13 @@ qboolean Cmd_SendRefused(const char *what);
 /* not go into a message (Cbuf_ExecutingLineForServer, FIX456): a command */
 /* that sends them asks it first. what is the command that is not sent. */
 
+const char *Cmd_WriteMode(const char *mode);
+void Cmd_WriteFailed(void);
+
+/* For a command that opens the file its argument names, by a server's text */
+/* too: the mode for Q_fopen, "wb" in mode, in which such a text */
+/* replaces no file, and the line in the console for a failure (FIX500). */
+
 void Cmd_ForwardToServer(void);
 
 /* adds the current command line as a clc_stringcmd to the client message. */
@@ -683,6 +690,12 @@ cvar_t *Cvar_FindVar(const char *var_name);
 cvar_t *Cvar_Set(const char *var_name, const char *value);
 
 /* will create the variable if it doesn't exist */
+
+cvar_t *Cvar_SetByRenderer(const char *var_name, const char *value);
+
+/* Cvar_Set for the renderer: what it says of the GPU, r_metalfx_modes and */
+/* r_rt_available, goes in also while a server's line runs, which may not */
+/* write them itself (TASK193) */
 
 cvar_t *Cvar_ForceSet(const char *var_name, const char *value);
 
@@ -1047,6 +1060,11 @@ int FS_LoadFile2(const char *path, void **buffer, int pad);
 int FS_LoadFile(const char *path, void **buffer);
 #define FS_FileExists(path) (FS_LoadFile2(path, NULL, 0) >= 0)
 qboolean FS_FileInGamedir(const char *file);
+/* whether a server sent the file: asks, says so from now on, or no longer */
+typedef enum { SENT_ASK, SENT_MARK, SENT_CLEAR } sentfile_t;
+qboolean FS_ServerFile(FILE *f, sentfile_t what);
+/* whether a server sent the file that FS_FOpenFile found last (FIX514) */
+extern qboolean file_from_server;
 qboolean FS_AddPAKFromGamedir(const char *pak);
 const char* FS_GetNextRawPath(const char* lastRawPath);
 strlist_t FS_ListMods(void);
@@ -1245,6 +1263,7 @@ extern const char *sys_test_binary_dir;
 #endif
 void Sys_Remove(const char *path);
 int Sys_Rename(const char *from, const char *to);
+qboolean Sys_FileId(FILE *f, unsigned long long id[2]);
 void Sys_RemoveDir(const char *path);
 long long Sys_Microseconds(void);
 void Sys_Nanosleep(int);

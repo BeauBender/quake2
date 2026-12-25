@@ -30,10 +30,13 @@
 #include "src/client/menu/header/qmenu.h"
 #include "src/client/menu/header/vidrules.h"
 #include "src/client/menu/header/optsearch.h"
+#include "src/client/refresh/metal/common/rm_fx_fallback.h"
+#include "src/client/refresh/metal/header/rm_metalfx.h"
 
 /* ---- stubs the two files link against ---- */
 
 client_static_t cls;
+client_state_t cl;
 viddef_t viddef;
 qboolean keydown[K_LAST];
 cvar_t *vid_fullscreen, *vid_renderer;
@@ -175,7 +178,8 @@ qboolean Cmd_ExecutingLine(void) { return false; }
 qboolean Cbuf_ExecutingServerText(void) { return false; }
 static int restarts;	/* the restarts of the renderer asked for */
 void VID_Restart_f(void) { restarts++; }
-void M_ShowMessage(const char *t) { (void)t; }
+static int messages;
+void M_ShowMessage(const char *t) { (void)t; messages++; }
 static char cbuf_last[128];	/* TASK195: the last command queued */
 void Cbuf_AddText(const char *t) { if (t) { snprintf(cbuf_last, sizeof(cbuf_last), "%s", t); } }
 void Com_Printf(const char *f, ...) { (void)f; }
@@ -270,7 +274,21 @@ void M_PushMenu(menuframework_s *m) { if (!push_refused) { menu = m; } }
 menuframework_s *M_GetActiveMenu(void) { return menu; }
 void M_ForceMenuOff(void);
 void M_SetArmed(int *flag, int on) { *flag = on; }   /* menu.c's; menukey_test.c has the real one */
-const char *Default_MenuKey(menuframework_s *m, int k) { (void)m; (void)k; return NULL; }
+/* menu.c's two, for a list and a slider: the keys and buttons that select, and one step (FIX504); menukey_test.c has
+   the real ones */
+int
+Key_GetMenuKey(int k)
+{
+	return (k == K_KP_ENTER || k == K_BTN_SOUTH || (k >= K_MOUSE1 && k <= K_MOUSE5)) ? K_ENTER :
+		(k == K_DPAD_LEFT) ? K_LEFTARROW : (k == K_DPAD_RIGHT) ? K_RIGHTARROW : k;
+}
+const char *
+Default_MenuKey(menuframework_s *m, int k)
+{
+	k = Key_GetMenuKey(k);
+	return ((k == K_ENTER) ? Menu_SelectItem(m) : (k == K_LEFTARROW) ? Menu_SlideItem(m, -1) :
+		(k == K_RIGHTARROW) ? Menu_SlideItem(m, 1) : false) ? menu_move_sound : NULL;
+}
 void Default_MenuDraw(menuframework_s *m) { (void)m; }
 void M_Menu_Video_f(void);
 void M_Menu_OptimizeResult_f(void);
@@ -1710,7 +1728,7 @@ test_presentation_item(void)
 	menulist_s *l;
 	int before[4];
 
-	/* 1: Metal with ray tracing: Stock, Enhanced, and the later slices' modes with their reason */
+	/* 1: Metal with ray tracing and every scaler: all but Retro can be chosen */
 	SetCv("r_presentation", "0");
 	SetCv("r_rt_available", "1");
 	Open("metal", "7");
@@ -1720,7 +1738,7 @@ test_presentation_item(void)
 	CHECK(NumChoices(l) == 4, "presentation has %d choices", NumChoices(l));
 	CHECK(!strcmp(l->itemnames[0], "Stock") && !strcmp(l->itemnames[1], "Enhanced") &&
 		!strcmp(l->itemnames[2], "Retro (awaiting review)") &&
-		!strcmp(l->itemnames[3], "Ray traced (awaiting review)"), "presentation names %s, %s, %s, %s",
+		!strcmp(l->itemnames[3], "Ray traced"), "presentation names %s, %s, %s, %s",
 		l->itemnames[0], l->itemnames[1], l->itemnames[2], l->itemnames[3]);
 	CHECK(l->curvalue == 0, "presentation shows %d at r_presentation 0", l->curvalue);
 
@@ -1756,6 +1774,40 @@ test_presentation_item(void)
 	Apply();
 	CHECK(!strcmp(Str("r_presentation"), "0"), "Retro wrote r_presentation %s", Str("r_presentation"));
 
+	/* 4b: TASK193: Ray traced, applied: r_presentation 3, one restart, and no r_rt_* written */
+	restarts = 0;
+	Open("metal", "7");
+	menu = main_menu;
+	for (int i = 0; i < 3; i++)
+	{
+		Slide("presentation", 1);
+	}
+	Apply();
+	CHECK(restarts == 1 && !strcmp(Str("r_presentation"), "3"), "Apply to Ray traced: r_presentation %s, %d vid_restart",
+		Str("r_presentation"), restarts);
+	for (int i = 0; i < 4; i++)
+	{
+		CHECK(Writes(rt[i]) == before[i], "Ray traced wrote %s", rt[i]);
+	}
+
+	/* 4c: without the temporal scaler it carries its reason and is not written; a mask not published yet greys nothing */
+	SetCv("r_presentation", "0");
+	Open("metal", "3");
+	menu = main_menu;
+	l = List("presentation");
+	CHECK(!strcmp(l->itemnames[3], "Ray traced (needs the MetalFX temporal scaler)"), "Ray traced without the scaler is %s",
+		l->itemnames[3]);
+	for (int i = 0; i < 3; i++)
+	{
+		Slide("presentation", 1);
+	}
+	Apply();
+	CHECK(!strcmp(Str("r_presentation"), "0"), "Apply wrote r_presentation %s without the scaler", Str("r_presentation"));
+	Open("metal", "");
+	menu = main_menu;
+	CHECK(!strcmp(List("presentation")->itemnames[3], "Ray traced"), "Ray traced with no mask yet is %s",
+		List("presentation")->itemnames[3]);
+
 	/* 5: no ray tracing on the device: Enhanced carries its reason, and is not written */
 	SetCv("r_rt_available", "0");
 	Open("metal", "7");
@@ -1775,13 +1827,19 @@ test_presentation_item(void)
 	SetCv("r_rt_available", "1");
 }
 
+static int
+GfxMask(void)
+{
+	return VidRules_ModeMask(Cvar_VariableValue("r_metalfx_modes"));
+}
+
 /* TASK354: the cvars of the presets' table, set by the test, not written by the menu */
 static void
 GfxSet(int p, int avail)
 {
 	for (int i = 0; i < VidRules_GfxNum(); i++)
 	{
-		const char *v = VidRules_GfxValue(p, i, avail);
+		const char *v = VidRules_GfxValue(p, i, avail, GfxMask());
 
 		SetCv(VidRules_GfxRow(i)->cvar, v ? v : "0");
 	}
@@ -1793,7 +1851,7 @@ GfxHolds(int p, int avail)
 {
 	for (int i = 0; i < VidRules_GfxNum(); i++)
 	{
-		const char *v = VidRules_GfxValue(p, i, avail);
+		const char *v = VidRules_GfxValue(p, i, avail, GfxMask());
 
 		if (v && fabs(atof(Str(VidRules_GfxRow(i)->cvar)) - atof(v)) > 1e-4)
 		{
@@ -2024,6 +2082,35 @@ test_graphics_presets(void)
 	CHECK(res_from_menu == 1, "fit's end does not open the result screen");
 	CHECK(!strcmp(Str("optimize_rank"), "resolution"), "fit ranks %s", Str("optimize_rank"));
 	res_from_menu = 0;   /* the optimizer's own test counts from none */
+
+	/* 9b: FIX439: on every GPU with an upscaler, with and without ray tracing: a preset applied, r_metalfx written back
+	   by the renderer's fallback, reads its name, names the scaler that runs, and "fit" can be used */
+	for (int n = 0; n < 32 * 2 * VIDGFX_COUNT; n++)
+	{
+		const int mask = n % 32, p = n / 64;
+		char modes[8], fx[8];
+
+		if (!(mask & VIDMFX_OFF) || !(mask & (VIDMFX_SPATIAL | VIDMFX_TEMPORAL)))
+		{
+			continue;
+		}
+		snprintf(modes, sizeof(modes), "%d", mask);
+		SetCv("r_rt_available", (n / 32) % 2 ? "1" : "0");
+		SetCv("r_metalfx_scale", "0.66");
+		Open("metal", modes);
+		GfxChoose(p);
+		CHECK((mask & VIDMFX_TEMPORAL) || strstr(Item("graphics preset")->statusbar, "spatial"),
+			"preset %d on scalers %d says %s", p, mask, Item("graphics preset")->statusbar);
+		Apply();
+		snprintf(fx, sizeof(fx), "%d", rm_fx_fallback(rm_fx_read(Cvar_VariableValue("r_metalfx")), (unsigned)mask));
+		SetCv("r_metalfx", fx);
+		Open("metal", modes);
+		CHECK(!strcmp(Shown("graphics preset"), VidRules_GfxName(p)), "preset %d on scalers %d reads %s", p, mask,
+			Shown("graphics preset"));
+		page = GfxPage();
+		CHECK(!(GfxItem(page, "fit to this Mac")->flags & QMF_GRAYED), "fit greyed: preset %d on scalers %d", p, mask);
+	}
+	SetCv("r_rt_available", "1");
 
 	/* 10: Quality's offers: a press opens the upscale page (which alone fetches VideoToolbox's model); the import runs
 	   on a press with a path */
@@ -2589,6 +2676,18 @@ test_optimizer_screen(void)
 		Str("optimize_rank"));
 	CHECK(Writes("optimize_rank") == 0, "a greyed priority wrote optimize_rank");
 	SetCv("r_rt_available", "1");
+
+	/* TASK193: the presentation's row asks the presentation item's rule: live under Ray traced, greyed without the
+	   temporal scaler */
+	SetCv("r_presentation", "3");
+	om->draw(om);
+	CHECK(!(OptItem(om, "presentation")->flags & QMF_GRAYED), "the presentation's row greyed under Ray traced");
+	SetCv("r_metalfx_modes", "3");
+	om->draw(om);
+	CHECK((OptItem(om, "presentation")->flags & QMF_GRAYED) &&
+		!strcmp(OptItem(om, "presentation")->statusbar, "needs the MetalFX temporal scaler"), "the row without the scaler");
+	SetCv("r_metalfx_modes", "15");
+	SetCv("r_presentation", "0");
 	om->draw(om);
 
 	/* ranking: denoising up one place writes optimize_rank and only it */
@@ -3447,12 +3546,34 @@ test_pointer_cycles_every_spin_control(void)
 
 		for (int p = 0; p < VIDPRES_COUNT; p++)
 		{
-			mask |= (unsigned)(VidRules_PresentationMode(p, "metal", avail).enabled != 0) << p;
+			mask |= (unsigned)(VidRules_PresentationMode(p, "metal", avail, GfxMask()).enabled != 0) << p;
 		}
 
 		rt_menu = tm;
-		CHECK(mask == (avail ? 3 : 1), "the modes that apply: %x", mask);
+		CHECK(mask == (avail ? 0xb : 1), "the modes that apply: %x", mask);
 		CheckCycle("tuning presentation", tm, (menulist_s *)RTItem("presentation"), mask, TuneFrame);
+	}
+
+	/* and Ray traced is one that does not apply without the temporal scaler, also where the GPU traces rays: a press past
+	   the last one that does moves and writes nothing, and leaving asks for no restart */
+	for (int k = 0; k < 2; k++)
+	{
+		menuframework_s *tm = OpenTune("1", k ? "7" : "3");
+		const int before = restarts;
+
+		SetCv("r_presentation", "1");
+		VID_MenuRestarted();
+		tm->draw(tm);
+		rt_menu = tm;
+		RTItem("presentation");
+		Menu_SlideItem(tm, 1);
+		CHECK(!strcmp(Str("r_presentation"), k ? "3" : "1"), "tuning, Ray traced %s the temporal scaler: r_presentation %s",
+			k ? "with" : "without", Str("r_presentation"));
+		tm->close(tm);
+		CHECK(restarts == before + k, "tuning, Ray traced %s the temporal scaler: %d restarts", k ? "with" : "without",
+			restarts - before);
+		SetCv("r_presentation", "0");
+		VID_MenuRestarted();
 	}
 
 	/* the optimizer's priorities: each place there is, then off */
@@ -3786,6 +3907,505 @@ test_turn_with_a_screen_open(void)
 	test_scale = 1;
 }
 
+/*
+ * FIX504: a press that does not move a list, a toggle or a slider writes no
+ * cvar, restarts nothing and says nothing, also as the page is left. Every one
+ * that the video, renderer options and tuning pages hold is found in the
+ * page's own table, and the cvars of a list by what its steps write, so a new
+ * item needs no line here. Each of its cvars is put between two of its steps,
+ * and past the last one, before the page is opened and while it is open. A
+ * greyed item takes no press, so each must be live in one of the walks.
+ */
+#define NM_PRESSES 10
+static const int nm_keys[NM_PRESSES] = { K_ENTER, K_KP_ENTER, K_BTN_SOUTH, K_MOUSE1, K_LEFTARROW, K_RIGHTARROW,
+	K_DPAD_LEFT, K_DPAD_RIGHT };	/* then a pointer or a finger (Menu_PointerPress) on its name and on its value */
+#define NM_SELECTS 4	/* the first ones, which move nothing */
+typedef struct { int n; char s[sizeof(pool) / sizeof(pool[0])][600]; } nmcvars_t;
+static nmcvars_t nm_base, nm_was;
+static const char *nm_modes;	/* r_metalfx_modes */
+static char nm_values[64][2][64];	/* a cvar and a value of it */
+static int nm_nvalues;
+
+static void
+NmKeep(nmcvars_t *k)
+{
+	k->n = npool;
+	for (int i = 0; i < npool; i++)
+	{
+		snprintf(k->s[i], sizeof(k->s[0]), "%s", pool[i].string);
+		writes[i] = 0;
+	}
+}
+
+/* the page with every cvar as in nm_base */
+static menuframework_s *
+NmOpen(const char *renderer, int page)
+{
+	EndTry();	/* a restart that the press before asked for is over */
+	for (int i = 0; i < nm_base.n; i++)
+	{
+		if (strcmp(pool[i].string, nm_base.s[i]))
+		{
+			SetCv(pool[i].name, nm_base.s[i]);
+		}
+	}
+	Open(renderer, nm_modes);
+	if (page == PAGE_TUNE)
+	{
+		Cursor("ray tracing...");
+		Menu_SelectItem(menu);
+		menu->cursor = menu->nitems - 2;	/* "tuning..." */
+		Menu_SelectItem(menu);
+		return menu;
+	}
+	return (page == PAGE_VIDEO) ? main_menu : sub_menu;
+}
+
+static void
+NmClose(menuframework_s *m)
+{
+	if (m != main_menu && m != sub_menu)
+	{
+		m->close(m);
+	}
+	M_ForceMenuOff();
+}
+
+/* a + t * (b - a), of a number or a pair; a text that is neither is no choice's */
+static void
+NmBetween(const char *cv, const char *a, const char *b, float t)
+{
+	float x[2], y[2];
+	const int n = sscanf(a, "%f %f", &x[0], &x[1]);
+	char *v = nm_values[nm_nvalues][1];
+
+	CHECK(nm_nvalues < 63, "too many values");
+	snprintf(nm_values[nm_nvalues][0], sizeof(nm_values[0][0]), "%s", cv);
+	if (n < 1 || sscanf(b, "%f %f", &y[0], &y[1]) != n)
+	{
+		snprintf(v, sizeof(nm_values[0][1]), "%.60sx", b);
+	}
+	else if (n == 1)
+	{
+		snprintf(v, sizeof(nm_values[0][1]), "%g", x[0] + t * (y[0] - x[0]));
+	}
+	else
+	{
+		snprintf(v, sizeof(nm_values[0][1]), "%g %g", x[0] + t * (y[0] - x[0]), x[1] + t * (y[1] - x[1]));
+	}
+	nm_nvalues += (nm_nvalues < 63);
+}
+
+/* nm_values from the steps of item i, the first one as it is */
+static void
+NmValues(const char *renderer, int page, int i)
+{
+	static char first[128][2][64], last[128][2][64];
+	int steps[128] = { 0 };
+	menuframework_s *m = NmOpen(renderer, page);
+	const menucommon_s *c = m->items[i];
+
+	nm_nvalues = 1;
+	menu = m;
+	m->cursor = i;
+	if (c->type == MTYPE_SLIDER && ((const menuslider_s *)c)->cvar)
+	{
+		const menuslider_s *s = (const menuslider_s *)c;
+		const float step = s->slidestep ? s->slidestep : 0.1f;
+		char a[32], b[32];
+
+		snprintf(a, sizeof(a), "%g", s->maxvalue - step);
+		snprintf(b, sizeof(b), "%g", s->maxvalue);
+		NmBetween(s->cvar, a, b, 0.5f);
+		NmBetween(s->cvar, a, b, 2);
+	}
+	else if (c->type == MTYPE_SPINCONTROL)
+	{
+		const menulist_s *l = (const menulist_s *)c;
+
+		for (int n = 0; n < 100 && Menu_SlideItem(m, -1); n++)
+		{
+		}
+		NmKeep(&nm_was);
+		for (int n = 0, at = -1; n < 100 && l->curvalue != at && (at = l->curvalue, Menu_SlideItem(m, 1)); n++)
+		{
+			for (int k = 0; k < npool; k++)
+			{
+				if (writes[k] && !(c->flags & QMF_GRAYED))
+				{
+					snprintf(last[k][0], sizeof(last[0][0]), "%s", steps[k] ? last[k][1] : k < nm_was.n ? nm_was.s[k] : "0");
+					snprintf(last[k][1], sizeof(last[0][0]), "%s", pool[k].string);
+					if (!steps[k]++)
+					{
+						memcpy(first[k], last[k], sizeof(first[0]));
+					}
+				}
+				writes[k] = 0;
+			}
+		}
+		for (int k = 0; k < npool; k++)
+		{
+			if (steps[k])
+			{
+				NmBetween(pool[k].name, first[k][0], first[k][1], 0.5f);
+				NmBetween(pool[k].name, last[k][0], last[k][1], 0.5f);
+				NmBetween(pool[k].name, last[k][0], last[k][1], 2);
+			}
+		}
+	}
+	NmClose(m);
+}
+
+/* what the item shows: a list's choice, a slider's value */
+static const char *
+NmShown(const menucommon_s *c)
+{
+	static char text[2][64];
+	static int k;
+	const menulist_s *l = (const menulist_s *)c;
+	const menuslider_s *s = (const menuslider_s *)c;
+
+	k ^= 1;
+	snprintf(text[k], sizeof(text[0]), "%s", (c->type == MTYPE_SPINCONTROL) ? l->itemnames[l->curvalue] :
+		s->cvar ? Str(s->cvar) : "");
+	return text[k];
+}
+
+static void
+test_a_press_that_moves_nothing(void)
+{
+	/* Metal without the third scaler, which the tuning page's scaler steps over, then with what "denoiser" and
+	   "HDR peak" need */
+	static const char *const renderers[] = { "gl1", "gl3", "soft", "metal", "metal" };
+	static const int pages[] = { PAGE_VIDEO, PAGE_RENDERER, PAGE_TUNE };
+	static const char *const never[] = {	/* live in no walk */
+		"frame generation",	/* it is not built yet (VidRules_Item) */
+#ifdef TEST_IOS
+		"video mode", "fullscreen", "display", "vertical sync", "renderer",	/* test_screen_items has the reasons */
+#endif
+	};
+	static struct { const char *name; int page; qboolean pressed; } items[3 * MAXMENUITEMS];
+	int live = 0, compared = 0, nitems = 0;
+
+	OpenPage(PAGE_TUNE);
+	SetCv("r_metalfx", "1");
+	SetCv("r_rt_denoiser", "1");
+	SetCv("r_rt_ao", "1");
+	SetCv("r_rt_sun", "1");
+	SetCv("r_rt_water", "1");
+	SetCv("r_hdr", "0");
+	NmKeep(&nm_base);
+
+	for (int r = 0; r < (int)ARRLEN(renderers); r++)
+	{
+		nm_modes = (r < 4) ? "3" : "15";
+		snprintf(nm_base.s[FindIndex("r_hdr")], sizeof(nm_base.s[0]), "%d", r == 4);
+		for (int p = (r < 3) ? 1 : 2; p >= 0; p--)	/* the tuning page is Metal's */
+		{
+			const int n_page = NmOpen(renderers[r], pages[p])->nitems;
+
+			for (int i = 0; i < n_page; i++)
+			{
+				const menucommon_s *c = NmOpen(renderers[r], pages[p])->items[i];
+				int at = 0;
+
+				if (c->type != MTYPE_SPINCONTROL && c->type != MTYPE_SLIDER)
+				{
+					continue;
+				}
+				live += !(c->flags & QMF_GRAYED);
+				while (at < nitems && (items[at].page != pages[p] || strcmp(items[at].name, c->name)))
+				{
+					at++;
+				}
+				nitems += (at == nitems);
+				items[at].name = c->name;
+				items[at].page = pages[p];
+				NmValues(renderers[r], pages[p], i);
+				for (int n = 0; n < nm_nvalues * 2 * NM_PRESSES; n++)
+				{
+					const int press = n % NM_PRESSES, open = (n / NM_PRESSES) & 1, v = n / NM_PRESSES / 2;
+					const char *const cv = nm_values[v][0], *before, *after;
+					menuframework_s *m;
+					char kept[600];
+
+					if (v && !open)
+					{
+						snprintf(kept, sizeof(kept), "%s", nm_base.s[FindIndex(cv)]);
+						snprintf(nm_base.s[FindIndex(cv)], sizeof(nm_base.s[0]), "%s", nm_values[v][1]);
+					}
+					m = NmOpen(renderers[r], pages[p]);
+					if (v && !open)
+					{
+						snprintf(nm_base.s[FindIndex(cv)], sizeof(nm_base.s[0]), "%s", kept);
+					}
+					else if (v)
+					{
+						SetCv(cv, nm_values[v][1]);
+					}
+					menu = m;
+					m->cursor = i;
+					m->draw(m);
+					NmKeep(&nm_was);
+					restarts = messages = 0;
+					before = NmShown(c);
+					items[at].pressed |= press < NM_SELECTS && !(c->flags & QMF_GRAYED);
+					if (press < NM_PRESSES - 2)
+					{
+						m->key(m, nm_keys[press]);
+					}
+					else
+					{
+						Menu_PointerPress(m, m->x + c->x + ((press & 1) ? 20 : -12), m->y + c->y + 4);
+					}
+					m->draw(m);
+					after = NmShown(c);
+					CHECK(press >= NM_SELECTS || !strcmp(before, after), "%s, %s, \"%s\": Enter moves it from %s to %s",
+						renderers[r], page_names[pages[p]], c->name, before, after);
+					NmClose(m);
+					if (strcmp(before, after))
+					{
+						continue;
+					}
+					compared++;
+					CHECK(!restarts && !messages, "%s, %s, \"%s\" at %s, %s %s, press %d: %d restarts, %d messages",
+						renderers[r], page_names[pages[p]], c->name, before, cv, nm_values[v][1], press, restarts, messages);
+					for (int k = 0; k < npool; k++)
+					{
+						CHECK(!writes[k] && (k >= nm_was.n || !strcmp(pool[k].string, nm_was.s[k])),
+							"%s, %s, \"%s\" at %s, %s %s, press %d: %s from %s to %s", renderers[r], page_names[pages[p]],
+							c->name, before, cv, nm_values[v][1], press, pool[k].name, nm_was.s[k], pool[k].string);
+					}
+				}
+			}
+		}
+	}
+	for (int i = 0; i < nitems; i++)
+	{
+		qboolean greyed = false;
+
+		for (int n = 0; n < (int)ARRLEN(never); n++)
+		{
+			greyed |= !strcmp(items[i].name, never[n]);
+		}
+		CHECK(items[i].pressed == !greyed, "%s, \"%s\": %s", page_names[items[i].page], items[i].name,
+			greyed ? "it is live now" : "Enter was never pressed while it was live");
+	}
+	/* the smaller numbers of the two builds */
+	CHECK(nitems >= 39 && live >= 86 && compared >= 5877, "%d items, %d live, %d presses", nitems, live, compared);
+	printf("videomenu_test: presses that move nothing: %d items, %d times live, %d presses\n", nitems, live, compared);
+
+	/* nor is one on the preset's list a newer choice than the item moved after it */
+	NmOpen("metal", PAGE_VIDEO);
+	SetCv("r_anisotropic", "16");	/* every preset's */
+	SetCv(VIDGFX_SAVED_CVAR, "");
+	M_Menu_Video_f();
+	CHECK(Slide("graphics preset", -1) && Slide("aniso filtering", -1), "they do not move");
+	Cursor("graphics preset");
+	menu->key(menu, K_ENTER);
+	NmClose(menu);
+	CHECK(Str(VIDGFX_SAVED_CVAR)[0] && !strcmp(Str("r_anisotropic"), "8"), "r_anisotropic %s, saved %s",
+		Str("r_anisotropic"), Str(VIDGFX_SAVED_CVAR));
+}
+
+/*
+ * TASK375: the line under the MetalFX scale. SizeFrame is one frame of
+ * ref_metal with the page over it: the view sized from the cvars as they are,
+ * by the renderer's own rules (rm_metalfx.c), and published as R_ViewSize does;
+ * tests/metal/rm_fxmap_test.c holds the renderer's side, with the real
+ * RM_FX_Begin and R_ViewSize.
+ */
+static rm_fx_size_t size_now;	/* the sizes of the last frame */
+
+static const menucommon_s *
+SizeItem(void)
+{
+	for (int i = 0; i < sub_menu->nitems; i++)
+	{
+		const menucommon_s *c = sub_menu->items[i];
+
+		if (c->type == MTYPE_SEPARATOR)
+		{
+			CHECK(!strcmp(((const menucommon_s *)sub_menu->items[i - 1])->name, "MetalFX scale"), "it is not under the scale");
+			return c;
+		}
+	}
+	printf("FAIL: the renderer options page has no line with the view's size\n");
+	exit(1);
+}
+
+static const char *
+SizeLine(void)
+{
+	sub_menu->draw(sub_menu);
+	return SizeItem()->name;
+}
+
+static const char *
+SizeFrame(void)
+{
+	const unsigned has = (unsigned)Cvar_VariableValue("r_metalfx_modes");
+	const rm_viewport_t out = { .w = viddef.width, .h = viddef.height };
+	const int mode = rm_fx_run(rm_fx_view_mode(Cvar_VariableValue("r_metalfx"), has, 1), 1, has);
+
+	rm_fx_sizes(&out, (mode == RM_FX_OFF) ? 1.0f : rm_fx_scale(Cvar_VariableValue("r_metalfx_scale"),
+		rm_fx_default_rows(RMB_FAMILY_BIT(9)), viddef.height, RM_FX_RATIO_MAX), &size_now);
+	SetCv("metal_view_size", va("%dx%d %dx%d", size_now.iw, size_now.ih, size_now.ow, size_now.oh));
+	cl.refdef.width = viddef.width;	/* V_RenderView's */
+	cl.refdef.height = viddef.height;
+	return SizeLine();
+}
+
+/* the frame's line says the sizes of its view */
+static void
+SizeCheck(const char *what)
+{
+	char want[64];
+	const char *line = SizeFrame();
+
+	if (size_now.iw == size_now.ow && size_now.ih == size_now.oh)
+	{
+		snprintf(want, sizeof(want), "drawn and shown at %dx%d", size_now.ow, size_now.oh);
+	}
+	else
+	{
+		snprintf(want, sizeof(want), "drawn at %dx%d, shown at %dx%d", size_now.iw, size_now.ih, size_now.ow, size_now.oh);
+	}
+	CHECK(!strcmp(line, want), "%s: \"%s\", not \"%s\"", what, line, want);
+}
+
+static void
+test_view_size_line(void)
+{
+	/* 640x480 and its smallest virtual size, the iPhone 17 and the iPad Pro 11-inch both ways (docs/runbook/FIX207.md), and
+	   the largest numbers, at r_menuscale auto and on the narrowest virtual screen, 320 */
+	static const screen_t windows[] = {
+		{ 640, 480, 1 }, { 640, 480, 2 }, { 1098, 2334, 1 }, { 1098, 2334, 1098 / 320.0f }, { 2250, 1146, 3 },
+		{ 1632, 2362, 2 }, { 1632, 2362, 1632 / 320.0f }, { 2384, 1630, 3 }, { 5120, 2880, 8 }, { 5120, 2880, 12 },
+		{ 5120, 3840, 16 }, { 2880, 5120, 9 },
+	};
+	/* what ref_metal wrote, and the line: no size, and a view that is smaller on one side alone */
+	static const char *const texts[][2] = {
+		{ "1280x720", "no 3D view is drawn now" },
+		{ "1280x1440 2560x1440", "drawn at 1280x1440, shown at 2560x1440" },
+		{ "2560x720 2560x1440", "drawn at 2560x720, shown at 2560x1440" },
+	};
+	char was[64];
+
+	SetCv("r_presentation", "0");
+	cls.state = ca_active;
+	cl.refresh_prepped = true;
+	viddef.width = 2560;
+	viddef.height = 1440;
+
+	/* at once with the scaler, the scale and a preset, which the page takes as it is opened */
+	Reset();
+	Open("metal", "15");
+	SizeCheck("no scaler");
+	CHECK(!strcmp(SizeLine(), "drawn and shown at 2560x1440"), "%s", SizeLine());
+	CHECK(Slide("MetalFX scaler", 1), "scaler Right");
+	SizeCheck("the scaler moved");
+	CHECK(!strcmp(SizeLine(), "drawn at 1280x720, shown at 2560x1440"), "%s", SizeLine());
+	CHECK(Slide("MetalFX scale", 1), "scale Right");
+	SizeCheck("the scale moved");
+	CHECK(size_now.iw > 1280 && size_now.iw < 2560, "%d", size_now.iw);
+	for (int p = 0; p < VIDGFX_COUNT; p++)
+	{
+		Reset();
+		Open("metal", "15");
+		menu = main_menu;
+		while (List("graphics preset")->curvalue != p && Slide("graphics preset", -1))
+		{
+		}
+		CHECK(!strcmp(Shown("graphics preset"), VidRules_GfxName(p)), "%s", Shown("graphics preset"));
+		Cursor("renderer options...");
+		Menu_SelectItem(menu);
+		SizeCheck(VidRules_GfxName(p));
+		CHECK(size_now.iw < size_now.ow, "preset %d draws at full size", p);
+	}
+
+	/* what waits for a restart or for "apply" changes no size before it: the line is the running renderer's */
+	Reset();
+	SetCv("r_metalfx", "2");
+	SetCv("r_presentation", "0");
+	SetCv("r_rt_available", "1");
+	Open("metal", "15");
+	snprintf(was, sizeof(was), "%s", SizeFrame());
+	CHECK(Slide("presentation", 1) && Cvar_VariableValue("r_presentation"), "the presentation does not move");
+#ifndef TEST_IOS
+	CHECK(PickRenderer("Software"), "no other renderer");
+#endif
+	CHECK(!strcmp(SizeLine(), was), "\"%s\" before the restart, not \"%s\"", SizeLine(), was);
+	SetCv("vid_renderer", "soft");	/* in the console, with no vid_restart */
+	CHECK(!strcmp(SizeLine(), was), "\"%s\" before vid_restart, not \"%s\"", SizeLine(), was);
+	SetCv("vid_renderer", "metal");
+	SetCv("r_presentation", "0");
+
+	/* no view is drawn: not connected, a map that is still loading, a cinematic, which leaves no refdef */
+	cls.state = ca_disconnected;
+	CHECK(!strcmp(SizeLine(), "no 3D view is drawn now"), "%s", SizeLine());
+	cls.state = ca_active;
+	cl.refresh_prepped = false;
+	CHECK(!strcmp(SizeLine(), "no 3D view is drawn now"), "%s", SizeLine());
+	cl.refresh_prepped = true;
+	cl.refdef.width = 0;
+	CHECK(!strcmp(SizeLine(), "no 3D view is drawn now"), "%s", SizeLine());
+	cl.refdef.width = viddef.width;
+	for (int i = 0; i < (int)ARRLEN(texts); i++)
+	{
+		SetCv("metal_view_size", texts[i][0]);
+		CHECK(!strcmp(SizeLine(), texts[i][1]), "\"%s\": \"%s\"", texts[i][0], SizeLine());
+	}
+
+	/* the other renderers enlarge nothing: the client's view (viewsize 90), whatever ref_metal left there */
+	SetCv("metal_view_size", "1280x720 2560x1440");
+	for (int r = 0; r < 3; r++)
+	{
+		static const char *const names[] = { "gl1", "gl3", "soft" };
+
+		Open(names[r], "15");
+		cl.refdef.width = 1152;
+		cl.refdef.height = 864;
+		CHECK(!strcmp(SizeLine(), "drawn and shown at 1152x864"), "%s: %s", names[r], SizeLine());
+	}
+
+	/* it fits: every letter in the window, as far from its left edge as from its right one, on a row of its own */
+	for (int i = 0; i < (int)ARRLEN(windows); i++)
+	{
+		const float vh = windows[i].h / windows[i].scale;
+		const menucommon_s *c;
+		int left = windows[i].w, right = 0, n = 0;
+
+		TurnScreen(&windows[i]);
+		Reset();
+		SetCv("r_metalfx", "2");
+		SetCv("r_metalfx_scale", "0.99");	/* as many digits on the left */
+		Open("metal", "15");
+		SizeFrame();
+		CHECK(strlen(SizeLine()) >= 33, "%s", SizeLine());
+		c = SizeItem();
+		TurnFrame(sub_menu);
+		for (int k = 0; k < num_drawn; k++)
+		{
+			if (drawn[k].y == (int)((sub_menu->y + c->y) * test_scale))
+			{
+				left = (drawn[k].x < left) ? drawn[k].x : left;
+				right = (drawn[k].x + 8 * test_scale > right) ? drawn[k].x + 8 * test_scale : right;
+				n++;
+			}
+		}
+		printf("%dx%d scale %g: \"%s\" from %d to %d\n", windows[i].w, windows[i].h, test_scale, SizeLine(), left, right);
+		CHECK(n == (int)strlen(SizeLine()), "%d letters on its row", n);
+		CHECK(left >= 0 && right <= windows[i].w && abs(left - (windows[i].w - right)) <= 8 * test_scale,
+			"%dx%d scale %g: from %d to %d", windows[i].w, windows[i].h, test_scale, left, right);
+		CHECK(sub_menu->y + c->y >= vh / 2 - 110 + 32 && sub_menu->y + c->y + 10 <= vh - 8, "over the banner or the status line");
+	}
+	viddef.width = 640;
+	viddef.height = 480;
+	test_scale = 1;
+	cls.state = ca_uninitialized;
+}
+
 int
 main(void)
 {
@@ -3830,6 +4450,8 @@ main(void)
 	test_pointer_cycles_every_spin_control();
 	test_tuning_scaler_keys();
 	test_turn_with_a_screen_open();
+	test_a_press_that_moves_nothing();
+	test_view_size_line();
 
 	printf("videomenu_test: %d checks, %d failed\n", checks, failed);
 

@@ -66,9 +66,9 @@
 #  4. Nightly, and a main push that runs the suite, only: those mutants
 #     when no "mutants" glob matched.
 #  5. Everything, mutants included: a change to scripts/lib/supervise*,
-#     scripts/bench/core/lock.sh or scripts/gate-checks.sh ("full"), as to
-#     the selector, its lists (but for added lines, above) and .github/, and
-#     on any doubt.
+#     scripts/lib/gate-env.sh, scripts/bench/core/lock.sh or
+#     scripts/gate-checks.sh ("full"), as to the selector, its lists (but
+#     for added lines, above) and .github/, and on any doubt.
 # Accepted risk: a guard that rotted with no edit to a file its mutants read
 # is caught by the next complete nightly run, normally within about a day,
 # not before the merge.
@@ -97,6 +97,7 @@ all scripts/bench/*
 all scripts/test.sh
 # rubric item 5: where the record's real catches came from
 full scripts/gate-checks.sh
+full scripts/lib/gate-env.sh
 full scripts/lib/supervise*
 full scripts/bench/core/lock.sh
 
@@ -111,6 +112,7 @@ harness check-metalfx-report.sh scripts/pins/*
 # and run (FIX316, docs/runbook/FIX316.md)
 harness check-metalfx-report.sh scripts/lib/bounded.py
 harness check-metalfx-report.sh scripts/lib/outpath.py
+harness check-metalfx-report.sh scripts/lib/gpu_ms.awk
 harness check-metalfx-report.sh scripts/lib/grant*
 harness check-metalfx-report.sh scripts/bench/*
 harness check-metalfx-report.sh tests/metalfx-report-helper.py
@@ -128,6 +130,7 @@ mutants check-metalfx-report.sh tests/metalfx-report-helper.py
 mutants check-metalfx-report.sh scripts/metalfx-report/*
 mutants check-metalfx-report.sh scripts/lib/bounded.py
 mutants check-metalfx-report.sh scripts/lib/outpath.py
+mutants check-metalfx-report.sh scripts/lib/gpu_ms.awk
 # its six lock mutants (pins-kill-first, stop-unheld, stop-wait-outlives-lock,
 # lock-self-off, lock-lc-all-lost, lock-off-silent) run the e2e-lock cases,
 # whose trees copy grant.sh and grant.c and run the real lock, which builds
@@ -148,6 +151,8 @@ mutants check-metalfx-report.sh scripts/pins/scenarios/models.cfg
 # 3b-2)
 harness check-bench.sh scripts/bench/*
 harness check-bench.sh scripts/lib/grant*
+# the rule that every case is in its list (TASK320)
+harness check-bench.sh tests/lib/cases.sh
 # its mutants change scripts/bench/bench.sh, scripts/bench/core/ and
 # scripts/lib/supervise.sh (a "full" path), each in a copy of all of
 # scripts/bench/, whose adapters and cases they run (t_drift runs
@@ -171,6 +176,7 @@ mutants check-bounded-run.sh tests/check-bounded-run.sh
 mutants check-bounded-run.sh tests/lib/*
 mutants check-bounded-run.sh scripts/lib/bounded.py
 mutants check-bounded-run.sh scripts/lib/outpath.py
+mutants check-bounded-run.sh scripts/lib/gpu_ms.awk
 # its lock-run cases run the grant in each copy of scripts/ (FIX316)
 mutants check-bounded-run.sh scripts/lib/grant*
 mutants check-bounded-run.sh scripts/bench/bench.sh
@@ -179,6 +185,7 @@ mutants check-bounded-run.sh scripts/bench/adapters/quake2.sh
 mutants check-bounded-run.sh scripts/ios-device.sh
 mutants check-bounded-run.sh scripts/ios-sim.sh
 mutants check-bounded-run.sh scripts/lib/ios-data.sh
+mutants check-bounded-run.sh scripts/lib/rt-device.sh
 mutants check-bounded-run.sh scripts/metalfx-report/mfx.py
 mutants check-bounded-run.sh scripts/pins.sh
 mutants check-bounded-run.sh scripts/pins/evidence.py

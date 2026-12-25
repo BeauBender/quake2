@@ -844,7 +844,8 @@ r_rt_gunshadow|puts the weapon into the traced scene, whose own lines are in fal
 r_rt_shadows_show|read by the pass of r_rt_shadows alone
 r_rt_sun_show r_rt_sunfloor r_rt_sunscale|read by the pass of r_rt_sun alone
 r_rt_temporal_reference|read by the accumulation of r_rt_temporal alone
-r_rt_water_normal r_rt_water_reflect r_rt_water_show|read by the pass of r_rt_water alone'
+r_rt_water_normal r_rt_water_reflect r_rt_water_show|read by the pass of r_rt_water alone
+viewsize|the view rectangle, computed by the client; ref_metal reads it at a map load, where below 100 it leaves the scaler to the first view and logs nothing'
 # check_fallback_cvars <scenario dir>: each cvar that a scenario there sets and
 # the source of the renderers or of the client's video code names is in
 # fallback_lines or feature_lines, or else in no_fallback, and in one of the two
@@ -3207,6 +3208,7 @@ ref_metal: a frame is still on the GPU after %d ms, not presented|about the wind
 ref_metal: a command buffer failed|about the GPU, not about something a cvar turns on|refuse
 ref_metal: the GPU still holds every frame slot after %ld ms, skipping a frame|about the GPU, not about something a cvar turns on|refuse
 ref_metal: MTL_RETRO_TIME: this device samples no timestamps |a time that a developer asks for in the environment; it draws nothing|ok
+ref_metal: MTL_RT_STAGE_FAIL takes all, shadows, ao, sun or water; |a test switch that a developer sets, told of a value it does not know; it leaves nothing out of the frame|ok
 ref_metal: no alpha pass (|about the window, not the captured frame|ok
 ref_metal: the retro pass %s: its %s pipeline was not built|the retro scenarios name the line of the pass that drew (feature_lines); retro-filter never uses the first pipeline|ok
 ref_metal: metalfx: no denoised scaler input kernel|the line "the view is stretched" follows it|ok'

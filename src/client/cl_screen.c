@@ -636,6 +636,9 @@ SCR_DrawConsole(void)
 		/* connected, but can't render */
 		Con_DrawConsole(0.5);
 		Draw_Fill(0, viddef.height / 2, viddef.width, viddef.height / 2, 0);
+
+		/* over the border too, so the game's first frames draw it again */
+		SCR_DirtyScreen();
 		return;
 	}
 
@@ -736,6 +739,7 @@ SCR_TimeRefresh_f(void)
 		return;
 	}
 
+	M_Covered();	/* these pictures have no menu */
 	start = Sys_Milliseconds();
 
 	if (Cmd_Argc() == 2)
@@ -1804,6 +1808,7 @@ void
 SCR_SetSuspended(qboolean suspended)
 {
 	scr_suspended = suspended ? true : false;
+	M_Covered();
 }
 
 qboolean

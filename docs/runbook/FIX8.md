@@ -26,4 +26,5 @@ With the cvar empty, the old call was `Netchan_OutOfBandPrint(NS_SERVER, adr, "c
 
 ## Docs
 
-`git grep -n 'downloadserver\|dlserver' -- src doc` returns nothing; `doc/040_cvarlist.md` never held the name.
+`git grep -n 'downloadserver\|dlserver' -- src doc` returned nothing at this change; `doc/040_cvarlist.md` never held the
+name. Since then `doc/060_multiplayer.md` says that the server reads it no more.

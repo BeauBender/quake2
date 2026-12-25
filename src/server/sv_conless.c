@@ -428,6 +428,22 @@ SVC_RemoteCommand(void)
 }
 
 /*
+ * Closes the network's sockets. When the command of an rcon does that, the
+ * way to its sender ends here: they get what it printed so far, and the rest
+ * is the console's (FIX502). A sender on this computer needs no socket.
+ */
+void
+SV_CloseSockets(void)
+{
+	if (net_from.type != NA_LOOPBACK)
+	{
+		Com_EndRedirect();
+	}
+
+	NET_Config(false);
+}
+
+/*
  * A connectionless packet has four leading 0xff
  * characters to distinguish it from a game channel.
  * Clients that are in the game can still send

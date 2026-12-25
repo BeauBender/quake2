@@ -57,7 +57,6 @@ freelook
 fs_debug
 g_select_empty
 gamedate
-gamedir
 gamename
 gender
 gender_auto

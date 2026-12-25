@@ -246,21 +246,21 @@ CL_Record_f(void)
 
 	Com_sprintf(name, sizeof(name), "%s/demos/%s.dm2", FS_Gamedir(), Cmd_Argv(1));
 
-	Com_Printf("recording to %s.\n", name);
-
 	if (!FS_CreatePathTryNamed(name, NULL))
 	{
 		Com_Printf("ERROR: couldn't make the directory.\n");
 		return;
 	}
 
-	cls.demofile = Q_fopen(name, "wb");
+	cls.demofile = Q_fopen(name, Cmd_WriteMode("wb"));
 
 	if (!cls.demofile)
 	{
-		Com_Printf("ERROR: couldn't open.\n");
+		Cmd_WriteFailed();
 		return;
 	}
+
+	Com_Printf("recording to %s.\n", name);
 
 	cls.demorecording = true;
 
@@ -775,6 +775,10 @@ CL_WriteConfiguration(void)
 	Key_WriteBindings(f);
 
 	fflush(f);
+
+	/* The player's, whatever file had its number before. No download has this
+	   name, and what a server wrote is not saved in it (FIX514). */
+	FS_ServerFile(f, SENT_CLEAR);
 	fclose(f);
 
 	/* a renderer, mode or fullscreen that the player has not said yes to is not saved: the one before it is */

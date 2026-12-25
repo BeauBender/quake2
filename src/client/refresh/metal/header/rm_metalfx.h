@@ -55,7 +55,7 @@
 /* the mode r_metalfx's v asks for: v clamped to 0 to RM_FX_MAX, then truncated; 0 when not finite (common/rm_fx_reader.h) */
 int rm_fx_mode_of(float v);
 
-/* the best mode at or below m that has (RM_FX_HAS bits) holds; off when none does or m is out of range */
+/* the best mode at or below m that has (RM_FX_HAS bits) holds (rm_fx_fallback); off when none does or m is out of range */
 int rm_fx_supported(int m, unsigned has);
 
 /*
@@ -387,6 +387,9 @@ int rmb_fx_ready(void);
 
 /* no scaler is prepared: every view begins with it (RM_FX_Begin), so none is left from an earlier one */
 void rmb_fx_unready(void);
+
+/* FIX234: the mode of the scaler held (made and not freed since), whatever its sizes; RM_FX_OFF for none */
+int rmb_fx_held(void);
 
 /*
  * The back end's last note (RM_FX_NOTE_*), with its mode and sizes, taken

@@ -177,8 +177,9 @@ qboolean R_ImageHasFreeSpace(void) { return true; }
 void R_FreeUnusedImages(void) { }
 int RM_SubdivideSurface(model_t *m, rm_world_t *w, msurface_t *fa) { (void)m; (void)w; (void)fa; return 1; }
 void RM_FX_Reset(void) { }
+void RM_FX_MapLoaded(void) { }
 void RM_GB_Reset(void) { }
-void RM_RT_MapLoaded(void) { }
+int RM_RT_MapLoaded(void) { return 0; }
 void RM_RT_ModelFree(const struct model_s *m) { (void)m; }
 void RM_RTD_MapLoaded(void) { }
 void RM_RTD_BrushLoaded(const char *n, const byte *b, const dheader_t *h) { (void)n; (void)b; (void)h; }

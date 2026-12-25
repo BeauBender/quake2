@@ -8,7 +8,9 @@
 # was built for; a greyed item cannot be changed by Left, Right or Enter; the
 # scale item's "custom" entry is not a step; built for iOS (TASK147), the
 # mode, fullscreen, display, vertical sync and renderer are greyed with their
-# reasons, never hidden, and apply writes none of them. No SDL, no engine, no game data.
+# reasons, never hidden, and apply writes none of them; the line with the size
+# the view is drawn at says what the Metal renderer's own scaler rules
+# (rm_metalfx.c) give, and fits every window (TASK375). No SDL, no engine, no game data.
 # tests/menu/menukey_test.c links the real menu.c with qmenu.c and holds what
 # a press at a place answers there (TASK175): the delete question is yes only
 # on the save it is about, a popup closes, a waiting key binding takes the
@@ -83,7 +85,8 @@ fi
 # shellcheck disable=SC2086 # sflags, inc and defs are word lists
 if ! $cc $sflags $inc $defs -Wno-unused-parameter -Wno-sign-compare -o "${tmp:?}/videomenu_test" \
 	tests/menu/videomenu_test.c src/client/menu/videomenu.c src/client/menu/qmenu.c \
-	src/client/menu/vidrules.c src/client/menu/optsearch.c src/client/perfdisplay.c -lm > "${tmp:?}/cc.out" 2>&1; then
+	src/client/menu/vidrules.c src/client/menu/optsearch.c src/client/perfdisplay.c \
+	src/client/refresh/metal/rm_metalfx.c -lm > "${tmp:?}/cc.out" 2>&1; then
 	cat "${tmp:?}/cc.out"
 	echo "check-video-menu: the host test does not build"
 	exit 1
@@ -94,7 +97,8 @@ fi
 if ! $cc $sflags $inc $defs -DTEST_IOS=1 -DVID_PLATFORM=VIDPLAT_IOS -Wno-unused-parameter -Wno-sign-compare \
 	-o "${tmp:?}/videomenu_test_ios" \
 	tests/menu/videomenu_test.c src/client/menu/videomenu.c src/client/menu/qmenu.c \
-	src/client/menu/vidrules.c src/client/menu/optsearch.c src/client/perfdisplay.c -lm > "${tmp:?}/cc.out" 2>&1; then
+	src/client/menu/vidrules.c src/client/menu/optsearch.c src/client/perfdisplay.c \
+	src/client/refresh/metal/rm_metalfx.c -lm > "${tmp:?}/cc.out" 2>&1; then
 	cat "${tmp:?}/cc.out"
 	echo "check-video-menu: the host test does not build for iOS"
 	exit 1

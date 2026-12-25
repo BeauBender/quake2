@@ -53,6 +53,17 @@
 #     menu's player model,
 #     tests/metal/rm_extents_test.c, the size of a face's light map
 #     (rm_model.c's Mod_CalcSurfaceExtents over files/surfbounds.h, FIX475),
+#     tests/metal/rm_fxmap_test.c, the scaler made at the end of a map's
+#     registration (FIX234, FIX245, FIX519): the real text of
+#     RM_FX_MapLoaded, of RM_Effect, RM_PresBelow and RM_PresFirstView
+#     (rm_main.c), of each effect's _Will and of what they call, over the
+#     real rm_rtgate.c, rm_rtfx.c and rm_metalfx.c and a recording back end,
+#     under every presentation, r_metalfx, effect and kind of map, with
+#     fourteen mutants; the sizes said for the video menu (TASK375,
+#     RM_FX_Begin's under R_ViewSize), with one; and seventeen wiring pins, a
+#     mutant each (the registration's call, the lines the test's first view
+#     models, and the back end's three that keep a scaler, free it and say
+#     the one held),
 #     tests/metal/rm_rtwater_test.c, the pure part of the water reflections
 #     (rm_rtwater.c and common/mtl_rtw_math.h, RT6, TASK58),
 #     tests/metal/rm_rtsun_test.c, the pure part of the sun and sky shadow
@@ -213,7 +224,9 @@
 #     statements repeats in the shader sources, local names ignored, outside dup_known,
 #     a list that only shrinks (dup_cap); and no file under src/client/menu/ reads a
 #     renderer cvar (r_*) other than through a common/rm_*_reader.h reader, outside
-#     menu_exempt's counts. Each with mutants it must refuse.
+#     menu_exempt's counts. FIX419: no two rm_*_show functions of the renderer have one body,
+#     and no menu file splits an r_rt_ab spec by hand in the forms segment 10.291 names. Each
+#     with mutants it must refuse.
 set -eu
 cd "$(dirname "$0")/.."
 # a sanitizer's report names no frame, so it never waits for atos (FIX358)
@@ -1381,13 +1394,17 @@ if [ -n "$fxg" ]; then
 		case $fgm in
 			forceon) sed 's/return rm_fx_run(rm_fx_supported(rm_fx_mode_of(asked_v), has), rt_effect, has);/return rm_fx_run(rm_fx_supported(rm_fx_mode_of(asked_v) | RM_FX_TEMPORAL, has), rt_effect, has);/' \
 				"$rm_dir/rm_metalfx.c" > "${tmp:?}/fxg/rm_metalfx.c" ;;
-			fallbackdrop) sed 's/if (has & RM_FX_HAS(m))/if (has || 1)/' "$rm_dir/rm_metalfx.c" > "${tmp:?}/fxg/rm_metalfx.c" ;;
+			fallbackdrop)   # the shared fallback, changed in a copy beside the copy of rm_metalfx.c, which includes it first
+				mkdir "${tmp:?}/fxg/common"
+				cp "$rm_dir/common/rm_fx_reader.h" "${tmp:?}/fxg/common/"
+				sed 's/if (has & (1u << m))/if (has || 1)/' "$rm_dir/common/rm_fx_fallback.h" > "${tmp:?}/fxg/common/rm_fx_fallback.h" ;;
 			rtpclampdrop) sed 's/if ((mode == RM_PRES_RTPRIMARY) \&\& (!temporal || show))/if ((mode == RM_PRES_RTPRIMARY) \&\& (!temporal \&\& show))/' \
 				"$rm_dir/rm_rtgate.c" > "${tmp:?}/fxg/rm_rtgate.c" ;;
 			nortdrop) sed 's/else if (rm_pres_needs_rt((int)requested) \&\& (path == RM_RTG_NONE))/else if (rm_pres_needs_rt((int)requested) \&\& (path < RM_RTG_NONE))/' \
 				"$rm_dir/rm_rtgate.c" > "${tmp:?}/fxg/rm_rtgate.c" ;;
 		esac
-		if cmp -s "$rm_dir/rm_metalfx.c" "${tmp:?}/fxg/rm_metalfx.c" && cmp -s "$rm_dir/rm_rtgate.c" "${tmp:?}/fxg/rm_rtgate.c"; then
+		if cmp -s "$rm_dir/rm_metalfx.c" "${tmp:?}/fxg/rm_metalfx.c" && cmp -s "$rm_dir/rm_rtgate.c" "${tmp:?}/fxg/rm_rtgate.c" &&
+			{ [ "$fgm" != fallbackdrop ] || cmp -s "$rm_dir/common/rm_fx_fallback.h" "${tmp:?}/fxg/common/rm_fx_fallback.h"; }; then
 			bad "the scaler-decision mutant ($fgm) changed nothing"
 		# shellcheck disable=SC2086 # flags and fxhost are word lists
 		elif ! cco $flags $fxhost -I"$rm_dir" -o "${tmp:?}/fxg/t" tests/metal/rm_fxgate_test.c "${tmp:?}/fxg/rm_metalfx.c" \
@@ -1399,7 +1416,7 @@ if [ -n "$fxg" ]; then
 		else
 			fxg_mutants=$((fxg_mutants + 1))
 		fi
-		rm -f "${tmp:?}/fxg/t"
+		rm -f "${tmp:?}/fxg/t" "${tmp:?}/fxg/common/rm_fx_fallback.h"
 	done
 	fi
 	[ "$mskip" = 1 ] || [ "$fxg_mutants" -eq 4 ] || bad "tests/metal/rm_fxgate_test.c refused $fxg_mutants of the 4 scaler-decision mutants"
@@ -2025,9 +2042,9 @@ fi
 wire_n() { # <file> <line>: how many lines of file are line, leading whitespace dropped
 	sed -E 's/^[[:space:]]+//' "$1" | grep -cxF "$2"
 }
-wire_pair_n() { # <file> <function> <line> <next>: how many times line is followed by next in the function, "{" skipped
+wire_pair_n() { # <file> <function> <line> <next>: how many times line is followed by next in the function, "{" and blank lines skipped
 	ao_fn_lines "$1" "$2" "${tmp:?}/wire-fn"
-	awk -v a="$3" -v b="$4" '$0 == "{" { next } p && ($0 == b) { n++ } { p = ($0 == a) } END { print n + 0 }' "${tmp:?}/wire-fn"
+	awk -v a="$3" -v b="$4" '$0 == "{" || $0 == "" { next } p && ($0 == b) { n++ } { p = ($0 == a) } END { print n + 0 }' "${tmp:?}/wire-fn"
 }
 wire_body_n() { # <file> <function> <line>: 1 when the function's body is that line and no other (FIX362)
 	ao_fn_lines "$1" "$2" "${tmp:?}/wire-fn"
@@ -2071,7 +2088,8 @@ for wk in rtstaken rtsset aotaken aoset aorule join aocall \
 	rtsdrewlo rtsdrewres rtsjoinset rtsjoined aodrewlo aodrewres sundrew watdrew \
 	rtsdue aodue sundue watdue rtssaid aosaid sunsaid watsaid drawnorder \
 	rtsget aoget sunget watget rtsmask aomask sunmask watmask aojoinset ringopen ringhold \
-	md5drawn md5map; do
+	md5drawn md5map fxmapload fxsizes fxbelow fxrts fxao fxsun fxwater fxdir fxscene fxkeep fxfree fxheld \
+	fxrtsact fxaoact fxsunact fxwateract fxdiract; do
 	w_fn= w_next= w_from=
 	case $wk in
 		rtstaken) w_f=rm_rtshadowscene.c; w_line='const int stage = rm_rtg_stage_taken(asked, ready, &why);'
@@ -2147,7 +2165,7 @@ for wk in rtstaken rtsset aotaken aoset aorule join aocall \
 			esac
 			w_from='rmb_rt_stage_begin(&stage);' ;;
 		wattrace) w_f=rmb_rtwater.m
-			w_line='rs = asked ? rmb_rtw_trace_rs(cmd, fno, slot, timed, ws, target, depth, normal, material) : 0;'; w_to='rs = 0;' ;;
+			w_line='rs = asked ? rmb_rtw_trace_rs(cmd, fno, slot, ws, target, depth, normal, material) : 0;'; w_to='rs = 0;' ;;
 		watslot) w_f=rmb_rtwater.m; w_line='slot_rs[slot] = (stage.ran == RM_RTG_STAGE_RENDER);'; w_to='slot_rs[slot] = 0;' ;;
 		rtsfrag) w_f=rmb_rtshadow.m; w_line='.fs = { @"rm_fragment_resolve_rts_rs", @"rm_fragment_rts_lo_rs" },'
 			w_to='.fs = { @"rm_fragment_rts_lo_rs", @"rm_fragment_resolve_rts_rs" },' ;;
@@ -2264,7 +2282,7 @@ for wk in rtstaken rtsset aotaken aoset aorule join aocall \
 		# the pass's own arguments: the scene at 2, 3 and the effect's two (passscene), and each effect's pipeline,
 		# samples and that slot (the sun's: sunpipe, sunout1), and the upsample's end sample (rtsup, watup)
 		passscene) w_f=rmb_rt.m
-			w_line='if (!rmb_fmt_bind(re, s->pipe[i]) || !rmb_rt_bind_scene_fragment(re, fno, 2, 3, trans_at, trans_at + 1))'
+			w_line='if (!rmb_fmt_bind(re, s->pipe[i]) || !rmb_rt_bind_scene_fragment(re, fno, 2, 3, trans_at, trans_at + 1) ||'
 			w_from='2, 3, trans_at, trans_at + 1'; w_to='3, 2, trans_at, trans_at + 1' ;;
 		rtspass) w_f=rmb_rtshadow.m
 			w_line='id<MTLRenderCommandEncoder> re = rmb_rt_stage_pass(&stage, 1, cmd, fno, t_out_lo, nil, samples, first,'
@@ -2280,9 +2298,9 @@ for wk in rtstaken rtsset aotaken aoset aorule join aocall \
 			w_to='id<MTLComputeCommandEncoder> ce = rmb_rt_stage_up(cmd, samples, sofs);' ;;
 		rtsclose|aoclose|sunclose|watclose) w_line='rmb_rt_stage_close(&stage);'; w_to=''
 			case $wk in rts*) w_f=rmb_rtshadow.m ;; ao*) w_f=rmb_rtao.m ;; sun*) w_f=rmb_rtsun.m ;; *) w_f=rmb_rtwater.m ;; esac ;;
-		rtsscene) w_f=rmb_rtshadow.m; w_fn=rmb_rts_trace_rs; w_line='if (!rmb_rt_scene_ok(fno))'; w_next='return 0;'
+		rtsscene) w_f=rmb_rtshadow.m; w_fn=rmb_rts_trace_rs; w_line='if (!rmb_rt_stage_scene(&stage, fno))'; w_next='return 0;'
 			w_from=$w_line; w_to='if (0)' ;;
-		aoscene) w_f=rmb_rtao.m; w_line='if (asked && (view.div <= 1) && rmb_rt_scene_ok(fno))'; w_to='if (asked && (view.div <= 1))' ;;
+		aoscene) w_f=rmb_rtao.m; w_line='if (asked && (view.div <= 1) && rmb_rt_stage_scene(&stage, fno))'; w_to='if (asked && (view.div <= 1))' ;;
 		aofollow) w_f=rmb_rtao.m; w_fn=rmb_rtao_trace; w_line='if ((view.div <= 1) && (rmb_rts_ran() == RM_RTG_STAGE_COMPUTE))'
 			w_next='asked = 0;'; w_from=$w_line; w_to='if (0)' ;;
 		# the helper's (rmb_rt.m): what a binding asks is what rmb_rt_scene_ok says (bindok); a closed pass is its
@@ -2321,7 +2339,50 @@ for wk in rtstaken rtsset aotaken aoset aorule join aocall \
 			w_next='RM_MD5_Drawn(currentmodel);'; w_from='if (ok && md5)'; w_to='if (md5)' ;;
 		md5map) w_f=rm_model.c; w_fn=RI_BeginRegistration; w_line='r_oldviewcluster = -1; /* force markleafs */'
 			w_next='RM_MD5_Map(); /* the map'\''s own line on a frame ring without room (FIX362) */'; w_from='RM_MD5_Map();'; w_to='' ;;
+		# FIX234, FIX245: a map's registration makes the scaler (fxmapload), and the lines
+		# tests/metal/rm_fxmap_test.c's model of the first view stands for: RM_FX_Begin's sizes
+		# (fxsizes; its mode run is a needle of dn_wiring_ok) and RI_RenderFrame's "below" state (fxbelow)
+		fxmapload) w_f=rm_model.c; w_fn=RI_EndRegistration
+			w_line='RM_FX_Reset(); /* nor for the MetalFX scaler'\''s history (TASK111) */'
+			w_next='RM_FX_MapLoaded(); /* the scaler made now, behind the loading plaque, not in the first view (FIX234) */'
+			w_from='RM_FX_MapLoaded();'; w_to='' ;;
+		fxsizes) w_f=rm_fxscene.c; w_fn=RM_FX_Begin; w_line='if (!RM_FX_Sizes(out, run, &s))'; w_next='return 0;'
+			w_from=$w_line; w_to='if (!RM_FX_Sizes(out, RM_FX_SPATIAL, &s))' ;;
+		fxbelow) w_f=rm_main.c; w_fn=RI_RenderFrame; w_line='RM_PresBelow(fd);'
+			w_next='RM_MD5_View(fd); /* before the scene and the raster ask what each entity is drawn from (TASK270) */'
+			w_from=$w_line; w_to='' ;;
+		# FIX519: each effect's frame traces by its _Will, which the load asks (fxrts, fxao, fxsun, fxwater, fxdir), over the
+		# scene that RM_RT_MapLoaded says stands (fxscene); the back end keeps a scaler of the mode, sizes and format
+		# asked for (fxkeep) and frees any other before it makes one (fxfree), so it never holds two, and says the mode
+		# of the one it holds, by which the load decides (fxheld)
+		fxrts) w_f=rm_rtshadowscene.c; w_fn=RM_RTS_Frame; w_line='if (RM_RTS_Will(fd) && scene_ready)'
+			w_next='if (!rts_opened)'; w_from='RM_RTS_Will(fd)'; w_to='RM_RTS_Wanted()' ;;
+		fxao) w_f=rm_rtaoscene.c; w_fn=RM_RTAO_Frame; w_line='if (RM_RTAO_Will(fd) && scene_ready)'
+			w_next='if (!ao_opened)'; w_from='RM_RTAO_Will(fd)'; w_to='RM_RTAO_Wanted()' ;;
+		fxsun) w_f=rm_rtsunscene.c; w_fn=RM_RTSun_Frame; w_line='if (RM_RTSun_Will(fd) && scene_ready)'
+			w_next='if (!sun_opened)'; w_from='RM_RTSun_Will(fd)'; w_to='RM_RTSun_Wanted()' ;;
+		fxwater) w_f=rm_rtwaterscene.c; w_fn=RM_RTW_Frame; w_line='if (RM_RTW_Will(fd) && scene_ready)'
+			w_next='if (!rtw_opened)'; w_from='RM_RTW_Will(fd)'; w_to='RM_RTW_Wanted()' ;;
+		fxdir) w_f=rm_rtdirscene.c; w_fn=RM_RTDir_Frame; w_line='if (RM_RTDir_Will(fd) && scene_ready)'
+			w_next='if (!dir_opened && !dir_refused)'; w_from='RM_RTDir_Will(fd)'; w_to='RM_RTDir_Wanted()' ;;
+		fxscene) w_f=rm_rtscene.c; w_fn=RM_RT_Frame
+			w_line='if (!fd || (fd->rdflags & RDF_NOWORLDMODEL) || !RM_RT_MapLoaded())'; w_next='return;'
+			w_from=' || !RM_RT_MapLoaded()'; w_to='' ;;
+		fxkeep) w_f=rmb_metalfx.m
+			w_line='if ((mode != fx_mode) || !rm_fx_same_size(s, &fx_size) || (f != fx_fmt))'; w_to='if (1)' ;;
+		fxfree) w_f=rmb_metalfx.m; w_fn=rmb_fx_prepare
+			w_line='const int was_refused = rm_fx_refused(&fx_refusal, mode, s);'; w_next='rmb_fx_free();'
+			w_from=$w_line; w_to="$w_line if (was_refused)" ;;
+		fxheld) w_f=rmb_metalfx.m; w_fn=rmb_fx_held; w_line='return fx_mode;'; w_to='return fx_mode != RM_FX_OFF;' ;;
+		# FIX519: and each says it is active wherever its pass is open, right after the block that ends with "}": the
+		# mutant keeps the line and puts a test of the view before it
+		fxrtsact) w_f=rm_rtshadowscene.c; w_fn=RM_RTS_Frame; w_next='rts_active = rts_opened;' ;;
+		fxaoact) w_f=rm_rtaoscene.c; w_fn=RM_RTAO_Frame; w_next='ao_active = ao_opened;' ;;
+		fxsunact) w_f=rm_rtsunscene.c; w_fn=RM_RTSun_Frame; w_next='sun_active = sun_opened;' ;;
+		fxwateract) w_f=rm_rtwaterscene.c; w_fn=RM_RTW_Frame; w_next='rtw_active = rtw_opened;' ;;
+		fxdiract) w_f=rm_rtdirscene.c; w_fn=RM_RTDir_Frame; w_next='dir_active = dir_opened;' ;;
 	esac
+	case $wk in fx*act) w_line='}'; w_from=$w_next; w_to="if (fd->num_dlights)\n$w_next" ;; esac
 	[ -n "$w_from" ] || w_from=$w_line
 	# a pin of a function has its mutant made in that function alone (FIX364)
 	if [ -n "$w_fn" ]; then
@@ -2447,7 +2508,7 @@ for wk in rm_rtshadowscene.c:RM_RTS_View:rmb_rts rm_rtaoscene.c:RM_RTAO_View:rmb
 	fi
 	rm -f "${tmp:?}/wire/$w_f"
 done
-[ "$wire_pins" -eq 121 ] && [ "$wire_mut" -eq 121 ] || bad "the stage's wiring: $wire_pins of 121 lines pinned, $wire_mut of 121 mutants refused"
+[ "$wire_pins" -eq 138 ] && [ "$wire_mut" -eq 138 ] || bad "the stage's wiring: $wire_pins of 138 lines pinned, $wire_mut of 138 mutants refused"
 seg 10.15 "; shadows', AO's, water's and sun's stage ${rst:-host test}, $rst_mutants mutants refused, $cm_files shader files and $cm_hdrs headers with no copy marker outside the $cm_known_n known and $cm_mut mutants refused, $hp_pins host/shader pins with $hp_mut mutants refused, $ct_pins count pins with $ct_mut mutants refused, $wire_pins wiring pins with $wire_mut mutants refused"
 # FIX362: the Retro pass (TASK201). Its two routes draw the same bytes, so neither a frame nor a build shows an
 # edit of one: the shaders' shared helpers with their calls, and the host's lines that choose the route, make and
@@ -3122,7 +3183,7 @@ mirror_exempt() {
 		*) return 1 ;;
 	esac
 }
-mirrorcheck() {
+mirrorlist() { # <vidrules.c>: "T <function> <reader>" a tagged one, "U <function>" one with a float and no tag, "O <reader>" a tag on none
 	awk '
 		/^\/\* mirror: [a-z0-9_]+ \*\/$/ { tag = $3; next }
 		/^}/ { if (tag != "") { print "O " tag }; tag = "" }
@@ -3131,7 +3192,10 @@ mirrorcheck() {
 			while (sig !~ /\)/) { if ((getline l) <= 0) { break }; sig = sig l }
 			if (tag != "") { print "T " name " " tag } else if (sig ~ /float/) { print "U " name }
 			tag = ""
-		}' "$1" | while read -r kind a b; do
+		}' "$1"
+}
+mirrorcheck() {
+	mirrorlist "$1" | while read -r kind a b; do
 		case $kind in
 			T) grep -q "$a(" "$2" || echo "$a has a mirror tag and no parity check in $2"
 				grep -q "$b(" "$2" || echo "$a: the renderer reader $b is not called in $2"
@@ -3141,7 +3205,33 @@ mirrorcheck() {
 		esac
 	done
 }
+# FIX419: the tagged functions and the exempt ones are exactly mir_cap, but for those whose whole body is one call of a
+# common/ reader (return rm_...(...);, the only rm_* functions the menu can call): they copy nothing. So a copy that
+# becomes a call lowers the number. It is raised for a function that mirrors no reader alone, by one, with the reason in
+# the runbook of the card that adds it. mirrorcap <vidrules.c>: one line when the count is another. Mutants: a tagged copy
+# more (grown), a tag gone (gone). Control: a tagged function more that only calls a reader (call)
+mir_cap=27 # 13 tagged and 14 exempt
+mirrorcap() {
+	mc_calls=$(awk -F'(' '/^[A-Z][A-Za-z]*_/ { f = $1 } /^{/ { n = 0 } /^\t[^\/ ]/ { n += (/^\treturn rm_[a-z_]+\([^()]*\);$/ ? 1 : 2) } /^}/ { if (n == 1) print f; f = "" }' "$1")
+	mc_n=$(mirrorlist "$1" | while read -r kind a b; do
+		if [ "$kind" = T ] || { [ "$kind" = U ] && mirror_exempt "$a" > /dev/null; }; then echo "$a"; fi
+	done | grep -cvxF -e "$mc_calls") || :
+	[ "$mc_n" = "$mir_cap" ] || echo "mirror: $mc_n tagged and exempt functions that are more than a call of a common/ reader, not mir_cap's $mir_cap: call the renderer's rule in a common/ header instead of a copy and lower mir_cap with each copy that goes; a function that mirrors no reader raises it by one, with the reason in its card's runbook"
+}
 cat src/client/menu/vidrules.c src/client/perfdisplay.c > "${tmp:?}/mirsrc.c"
+mc=$(mirrorcap "${tmp:?}/mirsrc.c")
+[ -z "$mc" ] || { printf '%s\n' "$mc"; bad "the menu's copies of renderer rules are not mir_cap (the line above)"; }
+for mm in "grown $((mir_cap + 1))" "gone $((mir_cap - 1))" "call $mir_cap"; do
+	case $mm in
+		call*) { cat "${tmp:?}/mirsrc.c"; printf '\n/* mirror: rm_dn_of */\nint\nVidRules_Fresh(float value)\n{\n\t/* no copy */\n\treturn rm_dn_read(value);\n}\n'; } ;;
+		grown*) { cat "${tmp:?}/mirsrc.c"; printf '\n/* mirror: rm_dn_of */\nint\nVidRules_Fresh(float value)\n{\n\treturn value > 0.0f;\n}\n'; } ;;
+		*) sed '/^\/\* mirror: rm_rtw_on \*\/$/d' "${tmp:?}/mirsrc.c" ;;
+	esac > "${tmp:?}/mircap.c"
+	case "${mm% *}: $(mirrorcap "${tmp:?}/mircap.c")" in
+		"call: " | "g"*": mirror: ${mm#* } tagged and exempt functions that "*) ;;
+		*) bad "the mirror count passes a mutant or refuses its control (${mm% *})" ;;
+	esac
+done
 mir=$(mirrorcheck "${tmp:?}/mirsrc.c" tests/metal/rm_reader_parity_test.c)
 mir_mutants=0
 if [ -n "$mir" ]; then
@@ -3176,7 +3266,7 @@ else
 	fi
 	[ "$mskip" = 1 ] || [ "$mir_mutants" = 6 ] || bad "the mirror-tag check refuses $mir_mutants of its 6 mutants"
 fi
-seg 10.27 "; every mirrored reader has a parity check, $mir_mutants mutants refused"
+seg 10.27 "; every mirrored reader has a parity check, $mir_mutants mutants refused, $mir_cap copies in the menu (mir_cap)"
 
 # TASK273 (architecture review AR-43): a second copy of a renderer rule, found by its structure and not by its
 # spelling. TASK262's marker check (cm_known) passes an unmarked copy, and FIX247's mirror check reads only the
@@ -3564,7 +3654,7 @@ def dup(top, known_path, cap, stats):
 # each function of common/rm_*_reader.h and the cvar it is the reader of; None: a rule over values, the reader of
 # no cvar, so a cvar read passed to it is counted as every other
 READERS = {'rm_fx_read': 'r_metalfx', 'rm_dn_read': 'r_rt_denoiser', 'rm_ao_read': 'r_rt_ao',
-	'rm_fx_full': None, 'rm_rtdir_on': None, 'rm_rtm_wants': None, 'rm_rtm_gunshadow': None}
+	'rm_show_read': None, 'rm_fx_full': None, 'rm_rtdir_on': None, 'rm_rtm_wants': None, 'rm_rtm_gunshadow': None}
 # the functions of src/client/menu that take a cvar's name and return its value, called with an "r_..." name (FIX510)
 VALUEOF = ('Opt_RowValue',)
 # what makes a cvar_t * a read: ->value, or .value of the pointer dereferenced, (*p).value or p[0].value
@@ -3651,8 +3741,62 @@ def menu(top, readers, exempt_path, stats):
 		fh.write('%d %d %d %d\n' % (len(files), nread, nvia, len(exempt)))
 
 
+LIT = re.compile(r'"(?:[^"\\\n]|\\.)*"|\'(?:[^\'\\\n]|\\.)*\'')
+SPLIT = re.compile(r'\b(?:(?:Q_)?(?:str|mem)\w*|sscanf)\s*\(')
+BARS = {'rtpreset.c': 1}   # RTP_ValueOk refuses the '|' in a value; also the proof that the files are read
+
+
+def under(top, ends):
+	"""the files under top with one of these endings, by their path from it"""
+	return sorted(os.path.relpath(os.path.join(d, f), top) for d, _, fs in os.walk(top) for f in fs if f.endswith(ends))
+
+
+def seam(metal, menudir, stats):
+	seen, nshow = {}, 0
+	for p in under(metal, ('.c', '.h', '.m')):
+		for name, pars, body in scan(tokens(strip(read(os.path.join(metal, p)), True)[0]))[0]:
+			shared = p == 'common/rm_show_reader.h' and name == 'rm_show_read'
+			if not shared and (p.startswith('common/') or not re.match(r'rm_\w+_show$', name)):
+				continue
+			nshow += 1
+			ren = dict(zip(pars[0], ('$v', 'MAX')))
+			own = ' '.join(ren.get(x[0], x[0]) for x in body)
+			text = re.sub(r'\bRM_\w+_SHOW_MAX\b', 'MAX', own)
+			if text == 'return rm_show_read ( $v , MAX ) ;':
+				text = own   # a call of rm_show_read: two are one body when they name one maximum
+			if text in seen:
+				print('seam: %s:%s and %s have one body: call rm_show_read (common/rm_show_reader.h), each with its own '
+					'maximum' % (p, name, seen[text]))
+			seen.setdefault(text, '%s:%s' % (p, name))
+	hits, nmenu, nvia = {}, 0, 0
+	for p in under(menudir, ('.c', '.h')):
+		t = strip(read(os.path.join(menudir, p)), False)[0]
+		nmenu += 1
+		nvia += len(re.findall(r'\brm_ab_\w+\s*\(', t))
+		hit = hits[p] = {t.count('\n', 0, m.start()) + 1 for m in LIT.finditer(t) if m.group(0) == "'|'"}
+		line = 1
+		for fn in re.split(r'(?<=\n)(?=})', t):   # a function ends at a } in column 0: its variables are its own
+			specs = re.compile(r'\b(?:%s)\b' % '|'.join(
+				['ab_spec'] + re.findall(r'\b(\w+)\s*=\s*Cvar_VariableString\s*\(\s*"r_rt_ab"', fn)))
+			for m in SPLIT.finditer(fn):
+				args = fn[m.end():close(fn, m.end() - 1)]
+				if (specs.search(LIT.sub('', args)) or re.search(r'Cvar_VariableString\s*\(\s*"r_rt_ab"', args)
+						or any('|' in s for s in LIT.findall(args))):
+					hit.add(line + fn.count('\n', 0, m.start()))
+			line += fn.count('\n')
+	for p in sorted(set(hits) | set(BARS)):
+		hit = hits.get(p, ())
+		if len(hit) != BARS.get(p, 0):
+			print("seam: %s looks for a '|' or reads into an r_rt_ab spec on %d line%s (%s), %d known: common/rm_ab_value.h is "
+				'its one parser' % (p, len(hit), '' if len(hit) == 1 else 's', ', '.join(map(str, sorted(hit))), BARS.get(p, 0)))
+	with open(stats, 'w') as fh:
+		fh.write('%d %d %d\n' % (nshow, nmenu, nvia))
+
+
 if sys.argv[1] == 'dup':
 	dup(sys.argv[2], sys.argv[3], int(sys.argv[4]), sys.argv[5])
+elif sys.argv[1] == 'seam':
+	seam(sys.argv[2], sys.argv[3], sys.argv[4])
 else:
 	menu(sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5])
 PYEOF
@@ -3997,6 +4141,86 @@ else
 fi
 seg 10.29 "; ${menu_stats:-no menu-reader count}, all on menu_exempt's $menu_exempt_n lines, $menu_mut mutants refused, $menu_ctl controls passed"
 
+# (3) FIX419: the readers of common/rm_show_reader.h and common/rm_ab_value.h are called, not written again (rs.py's seam).
+# The show reader, in the .c, .h and .m files under src/client/refresh/metal/: no two functions rm_*_show outside common/
+# have one body, whatever their parameter is, and none has rm_show_read's; comments, spacing, the parameter's name and the
+# name of the RM_*_SHOW_MAX do not count. A function that only calls rm_show_read is one with another when both name one
+# maximum. Not seen: a copy spelled another way, and one in the menu, which the parity test holds to the same answers.
+# The A/B spec, under src/client/menu/: the character constant '|' is on one line alone, in rtpreset.c (RTP_ValueOk's), and
+# no str*, Q_str*, mem* or sscanf call takes Cvar_VariableString("r_rt_ab"), a variable that the same function sets from
+# just that, a name ab_spec, or a literal with a '|'. Not seen, among others: a '|' written as a number or held in a
+# variable, and the text of r_rt_ab taken through a cvar_t, a cast or a conditional, or handed on under another name.
+# Neither passes on nothing: seven show functions, RTP_ValueOk's '|' and one call of rm_ab_* must be read. Mutants: two
+# equal bodies of two parameter types, one copy of rm_show_read, one maximum twice, a split by each of strchr, strstr,
+# strtok, sscanf, memchr on a variable (var) and a loop, and no rtpreset.c. Controls, which must pass: an rm_*_show with a
+# rule of its own (own), a call of rm_ab_bar (bar).
+rs_seam() { # <metal dir> <menu dir> <out>
+	rm -f "${tmp:?}/rs-seam-stats"
+	python3 -I "${tmp:?}/rs.py" seam "$1" "$2" "${tmp:?}/rs-seam-stats" > "$3"
+}
+seam_mut=0 seam_ctl=0 seam_stats=""
+if ! command -v python3 > /dev/null 2>&1; then
+	: # reported above
+elif ! rs_seam "$rm_dir" src/client/menu "${tmp:?}/seam.out"; then
+	bad "the shared-rule check (rs.py seam) failed to run"
+elif [ -s "${tmp:?}/seam.out" ]; then
+	cat "${tmp:?}/seam.out"
+	bad "an rm_*_show function repeats a body, or a menu file splits an r_rt_ab spec by hand (lines above)"
+else
+	# shellcheck disable=SC2046 # the three counts; a missing or short file leaves zeros, refused below
+	set -- $(cat "${tmp:?}/rs-seam-stats" 2> /dev/null || :)
+	[ $# -eq 3 ] || { bad "the shared-rule check wrote no statistics (3 counts)"; set -- 0 0 0; }
+	seam_stats="$1 show functions, $2 menu files with $3 calls of rm_ab_value.h"
+	[ "$1" -ge 7 ] && [ "$3" -ge 1 ] || bad "the shared-rule check read $1 show functions and $3 calls of rm_ab_*, fewer than the 7 and 1 it should"
+	sm_show() { # <function(parameter)> <body>: a show function at the end of the mutant's rm_rtao.c
+		printf '\nint\n%s\n{\n%s\n}\n' "$1" "$2" >> "${tmp:?}/seam/rm_rtao.c"
+	}
+	sm_ab() { # <statements>: a function of them at the end of the mutant's vidrules.c
+		printf '\nstatic void\nFresh(const char *ab_spec, char *buf)\n{\n\t%s\n}\n' "$1" >> "${tmp:?}/seam-menu/vidrules.c"
+	}
+	for sm in two one max strchr strstr strtok sscanf var loop unread own bar; do
+		rm -rf "${tmp:?}/seam" "${tmp:?}/seam-menu"
+		cp -R "$rm_dir" "${tmp:?}/seam"
+		cp -R src/client/menu "${tmp:?}/seam-menu"
+		sm_pat="seam: vidrules.c looks for a '|' or reads into an r_rt_ab spec on 1 line (*), 0 known: *"
+		case $sm in
+			# shellcheck disable=SC2016 # no expansion: C text
+			two) sm_show 'rm_new_show(float x)' '	return (x < (float)RM_NEW_SHOW_MAX) ? 1 : RM_NEW_SHOW_MAX;'
+				sm_show 'rm_newer_show(double x)' '	return (x < (float)RM_NEWER_SHOW_MAX) ? 1 : RM_NEWER_SHOW_MAX; /* a copy */'
+				sm_pat="seam: rm_rtao.c:rm_newer_show and rm_rtao.c:rm_new_show have one body: *" ;;
+			one) sm_show 'rm_new_show(float x)' '	if (!isfinite(x) || !(x > 0)) { return 0; }
+	return (x >= RM_NEW_SHOW_MAX) ? RM_NEW_SHOW_MAX : (int)x;'
+				sm_pat="seam: rm_rtao.c:rm_new_show and common/rm_show_reader.h:rm_show_read have one body: *" ;;
+			max) sm_show 'rm_new_show(float x)' '	return rm_show_read(x, RM_RTAO_SHOW_MAX);'
+				sm_pat="seam: rm_rtao.c:rm_new_show and rm_rtao.c:rm_rtao_show have one body: *" ;;
+			strchr) sm_ab "buf[0] = *strchr(ab_spec, '|');" ;;
+			strstr) sm_ab 'buf[0] = strstr(ab_spec, "r_rt_water=0") != NULL;' ;;
+			strtok) sm_ab 'buf = strtok(buf, "|");' ;;
+			sscanf) sm_ab 'sscanf(Cvar_VariableString("r_rt_ab"), "%s", buf);' ;;
+			var) sm_ab 'const char *mine = Cvar_VariableString("r_rt_ab"); buf[0] = memchr(mine, 59, 4) != NULL;' ;;
+			loop) sm_ab "while (*buf && *buf != '|') { buf++; }" ;;
+			unread) rm "${tmp:?}/seam-menu/rtpreset.c"
+				sm_pat="seam: rtpreset.c *" ;;
+			own) sm_show 'rm_new_show(float x)' '	return x == 3;'; sm_pat="" ;;
+			bar) sm_ab 'buf[0] = *rm_ab_bar(ab_spec);'; sm_pat="" ;;
+		esac
+		if ! rs_seam "${tmp:?}/seam" "${tmp:?}/seam-menu" "${tmp:?}/seam-mut.out"; then
+			bad "the shared-rule check failed to run on the mutant ($sm)"
+			continue
+		fi
+		# shellcheck disable=SC2254 # sm_pat is a pattern
+		case $(cat "${tmp:?}/seam-mut.out") in
+			$sm_pat) if [ -n "$sm_pat" ]; then seam_mut=$((seam_mut + 1)); else seam_ctl=$((seam_ctl + 1)); fi
+				[ -n "${RM_CHECK_VERBOSE:-}" ] && printf '  shared-rule mutant %s: %s\n' "$sm" "$(cat "${tmp:?}/seam-mut.out")" ;;
+			*) cat "${tmp:?}/seam-mut.out"
+				bad "the shared-rule check does not answer the mutant ($sm) with its own line, or refuses a control" ;;
+		esac
+	done
+	rm -rf "${tmp:?}/seam" "${tmp:?}/seam-menu"
+	[ "$seam_mut" -eq 10 ] && [ "$seam_ctl" -eq 2 ] || bad "the shared-rule check refused $seam_mut of its 10 mutants and passed $seam_ctl of its 2 controls"
+fi
+seg 10.291 "; ${seam_stats:-no shared-rule count}, $seam_mut mutants refused, $seam_ctl controls passed"
+
 # the effect table (TASK179): tests/metal/rm_rtfx_test.c over rm_rtfx.c and rm_rtgate.c, the order every walk
 # takes, each row's switch against the gate's table, and the pipeline rule of rmb_gbuf_pipe3d. fxbuild <dir>
 # <out>: the test built over rm_rtfx.c and rm_rtgate.c of <dir> (a scratch copy finds the headers by -I)
@@ -4022,11 +4246,12 @@ seg 11 ", effect table ${rtfx:-host test}"
 # entries swapped; the water's frame entry NULL; the post walk emptied; the resolve walk going on past
 # the first yes (the AO's resolve called after the shadows' drew); the wanted walk going on past the first yes
 # FIX362: the walk of the stage lines emptied, and the water's left out of it
+# FIX519: the direct light left out of the walk that asks whether a frame will trace a view
 fxh_mutants=0
 if [ -n "$rtfx" ]; then
 	mkdir "${tmp:?}/fxm"
 	if [ "$mskip" != 1 ]; then
-	for fxm in order tablesw gatesw surf forward aoswap wframe postempty resolvego wantedgo drawnempty wdrawn; do
+	for fxm in order tablesw gatesw surf forward aoswap wframe dirwill postempty resolvego wantedgo drawnempty wdrawn; do
 		cp "$rm_dir/rm_rtfx.c" "$rm_dir/rm_rtgate.c" "${tmp:?}/fxm/"
 		case $fxm in
 			order) sed 's/RM_RTFX_DIRECT, RM_RTFX_MODELS, RM_RTFX_SHADOWS, RM_RTFX_AO, RM_RTFX_SUN, RM_RTFX_WATER/RM_RTFX_DIRECT, RM_RTFX_MODELS, RM_RTFX_SHADOWS, RM_RTFX_SUN, RM_RTFX_AO, RM_RTFX_WATER/' \
@@ -4040,6 +4265,7 @@ if [ -n "$rtfx" ]; then
 			aoswap) sed 's/FX(rmb_rtao_fx_trace), FX(rmb_rtao_fx_resolve), FX(rmb_rtao_fx_show), NULL,/FX(rmb_rtao_fx_trace), FX(rmb_rtao_fx_resolve), NULL, FX(rmb_rtao_fx_show),/' \
 				"$rm_dir/rm_rtfx.c" > "${tmp:?}/fxm/rm_rtfx.c" ;;
 			wframe) sed 's/FX(RM_RTW_Frame)/NULL/' "$rm_dir/rm_rtfx.c" > "${tmp:?}/fxm/rm_rtfx.c" ;;
+			dirwill) sed 's/FX(RM_RTDir_Will)/NULL/' "$rm_dir/rm_rtfx.c" > "${tmp:?}/fxm/rm_rtfx.c" ;;
 			postempty) awk '/^rm_rtfx_post\(/ { f = 1 } { print } f && /^\tint k;$/ { print "\n\treturn;"; f = 0 }' \
 				"$rm_dir/rm_rtfx.c" > "${tmp:?}/fxm/rm_rtfx.c" ;;
 			drawnempty) awk '/^rm_rtfx_drawn\(/ { f = 1 } { print } f && /^\tint k;$/ { print "\n\treturn;"; f = 0 }' \
@@ -5025,6 +5251,94 @@ else
 	[ "$mskip" = 1 ] || [ "$rttab_mut" = 3 ] || bad "tests/metal/rm_rttab_test.c refuses $rttab_mut of its 3 mutants"
 fi
 seg 5.65 "; temporal through A/B ${rttab:-host test}, $rttab_mut mutants refused"
+# FIX234, FIX245, FIX519: the scaler made at the end of a map's registration (RM_FX_MapLoaded, rm_fxscene.c): the one
+# the map's first world view asks for, under every presentation, with every effect, on a map with and without what an
+# effect needs, unless the back end holds one of that kind. tests/metal/rm_fxmap_test.c runs the real text of the
+# functions of fxmap_fns, copied into its fxmap_body.c by rttab_fn, over the real rm_rtgate.c, rm_rtfx.c (the host's
+# stubs) and rm_metalfx.c and a recording back end. TASK375: with them RM_FX_Begin and R_ViewSize (rm_main.c), the
+# sizes said for the video menu.
+fxmap_fns="rm_pure.c:rm_hdr_mode rm_pure.c:rm_hdr_active rm_pure.c:rm_view_ext rm_pure.c:rm_view_rect
+	rm_rt.c:rm_rt_wanted rm_rtshadow.c:rm_rts_on rm_rtao.c:rm_rtao_on rm_rtsun.c:rm_rtsun_on rm_rtsun.c:rm_rtsun_wanted
+	rm_rtwater.c:rm_rtw_on rm_main.c:RM_Effect rm_main.c:RM_PresBelow rm_main.c:RM_PresFirstView rm_main.c:R_ViewSize
+	rm_rtshadowscene.c:RM_RTS_Wanted rm_rtshadowscene.c:RM_RTS_Will rm_rtaoscene.c:RM_RTAO_Wanted
+	rm_rtaoscene.c:RM_RTAO_Will rm_rtsunscene.c:RM_RTSun_Wanted rm_rtsunscene.c:RM_RTSun_Will
+	rm_rtwaterscene.c:RM_RTW_Wanted rm_rtwaterscene.c:RM_RTW_Will rm_rtdirscene.c:RM_RTDir_Wanted
+	rm_rtdirscene.c:RM_RTDir_Will rm_rtscene.c:RM_RT_Wanted rm_rtscene.c:RM_RT_MapLoaded
+	rm_fxscene.c:RM_FX_EffectOn rm_fxscene.c:RM_FX_Sizes rm_fxscene.c:RM_FX_MapLoaded rm_fxscene.c:RM_FX_Begin"
+fxmap_tree() { # <dir> [<file>]: fxmap_body.c in <dir> from the renderer's files, <file> in the place of the one of its name
+	rm -rf "${1:?}"
+	mkdir -p "$1"
+	for fxmap_f in $fxmap_fns; do
+		fxmap_src=$rm_dir/${fxmap_f%%:*}
+		[ "${2##*/}" != "${fxmap_f%%:*}" ] || fxmap_src=$2
+		rttab_fn "$fxmap_src" "${fxmap_f#*:}" > "$1/fn"
+		[ -s "$1/fn" ] || { echo "no ${fxmap_f#*:} in ${fxmap_f%%:*}"; return 1; }
+		cat "$1/fn" >> "$1/fxmap_body.c"
+	done
+}
+fxmap_build() { # <dir>: 0 when the test builds over the dir's fxmap_body.c
+	# shellcheck disable=SC2086 # flags and fxhost are word lists
+	cco $flags $fxhost -I"$1" -o "$1/t" tests/metal/rm_fxmap_test.c "$rm_dir/rm_rtgate.c" "$rm_dir/rm_rtfx.c" \
+		"$rm_dir/rm_metalfx.c" -lm > "${tmp:?}/cc.out" 2>&1
+}
+fxmap_run() { # <dir>: 0 when the test builds and passes
+	fxmap_build "$1" && UBSAN_OPTIONS=print_stacktrace=1 "$1/t" > "${tmp:?}/out" 2>&1
+}
+fxmap="" fxmap_mut=0
+if ! fxmap_tree "${tmp:?}/fxmap"; then
+	bad "a function tests/metal/rm_fxmap_test.c runs was not found"
+elif ! fxmap_run "${tmp:?}/fxmap"; then
+	cat "${tmp:?}/cc.out"
+	head -n 40 "${tmp:?}/out"
+	tail -n 1 "${tmp:?}/out"
+	bad "tests/metal/rm_fxmap_test.c fails on the real files"
+else
+	fxmap=$(tail -n 1 "${tmp:?}/out" | sed 's/^rm_fxmap_test: //')
+	case $fxmap in *", 0 failed") ;; *) bad "tests/metal/rm_fxmap_test.c printed no result line"; fxmap="";; esac
+	if [ "$mskip" != 1 ]; then
+	mkdir -p "${tmp:?}/fxmaps"
+	# Mutants, a line each: name~file~function~from~to~what its FAIL line holds. FIX234's early return for a held scaler
+	# dropped; FIX245's prediction without RM_PresBelow, and at half the height; FIX519's: an effect wanted taken as
+	# traced, the map's structures not asked, a held scaler of any kind kept, and in each effect's _Will what the map or
+	# a cvar must give left out and a pass that failed to open taken to trace. TASK375's: the width drawn is the one shown
+	while IFS='~' read -r m m_f m_fn m_from m_to want; do
+		if [ "$(fn_sub "$rm_dir/$m_f" "$m_fn" "$m_from" "$m_to" "${tmp:?}/fxmaps/$m_f")" != 1 ]; then
+			bad "the map-load scaler mutant ($m)'s target is not there once: $m_from"
+		elif cmp -s "$rm_dir/$m_f" "${tmp:?}/fxmaps/$m_f"; then
+			bad "the map-load scaler mutant ($m) changed nothing"
+		elif ! fxmap_tree "${tmp:?}/fxmapm" "${tmp:?}/fxmaps/$m_f" || ! fxmap_build "${tmp:?}/fxmapm"; then
+			cat "${tmp:?}/cc.out"
+			bad "the map-load scaler mutant ($m) does not build, so it tests nothing"
+		elif fxmap_run "${tmp:?}/fxmapm"; then
+			bad "tests/metal/rm_fxmap_test.c passes the map-load scaler mutant ($m)"
+		elif ! grep -q "^FAIL .*$want" "${tmp:?}/out"; then
+			head -n 40 "${tmp:?}/out"
+			bad "tests/metal/rm_fxmap_test.c refuses the map-load scaler mutant ($m), but not in $want"
+		else
+			fxmap_mut=$((fxmap_mut + 1))
+			[ -n "${RM_CHECK_VERBOSE:-}" ] && printf '  map-load scaler mutant %s: %s\n' "$m" "$(grep -m1 "^FAIL .*$want" "${tmp:?}/out")"
+		fi
+	done <<-'EOM'
+		held~rm_fxscene.c~RM_FX_MapLoaded~(run == rmb_fx_held())~0~ test_held: prepares == 0
+		heldany~rm_fxscene.c~RM_FX_MapLoaded~(run == rmb_fx_held())~rmb_fx_held()~(map change 3 to no-water)
+		nobelow~rm_main.c~RM_PresFirstView~RM_PresBelow(&fd);~~ row: .*(pres 3
+		halfsize~rm_main.c~RM_PresFirstView~fd.height = vid.height;~fd.height = vid.height / 2;~ row: .*(pres
+		wanted~rm_fxscene.c~RM_FX_MapLoaded~rm_rtfx_will(&view)~(rt || rm_rtfx_will(&view))~effects 8 map bare
+		scene~rm_fxscene.c~RM_FX_MapLoaded~RM_RT_MapLoaded() && ~~effects 1 map refused
+		dynamic~rm_rtshadowscene.c~RM_RTS_Will~gl1_dynamic->value~gl1_dynamic->value + 1~(gl1_dynamic)
+		aobright~rm_rtaoscene.c~RM_RTAO_Will~r_fullbright->value~0~(r_fullbright ao)
+		sky~rm_rtsunscene.c~RM_RTSun_Will~RM_RTSun_SkyOk()~(RM_RTSun_SkyOk() || 1)~effects 12 map bare
+		water~rm_rtwaterscene.c~RM_RTW_Will~rmb_rt_map_water()~rmb_rt_map_water() + 1~effects 8 map no-water
+		norts~rm_rtshadowscene.c~RM_RTS_Will~ && !rts_refused~~(refused shadows)
+		noao~rm_rtaoscene.c~RM_RTAO_Will~ && !ao_refused~~(refused ao)
+		nosun~rm_rtsunscene.c~RM_RTSun_Will~ && !sun_refused~~(refused sun)
+		nowater~rm_rtwaterscene.c~RM_RTW_Will~ && !rtw_refused~~(refused water)
+		viewsize~rm_main.c~R_ViewSize~(int)in->w, ~(int)out->w, ~ sized_view: !strcmp(size_text, want)
+	EOM
+	fi
+	[ "$mskip" = 1 ] || [ "$fxmap_mut" = 15 ] || bad "tests/metal/rm_fxmap_test.c refuses $fxmap_mut of its 15 mutants"
+fi
+seg 5.66 "; map-load scaler ${fxmap:-host test}, $fxmap_mut mutants refused"
 
 # the size of a face's light map (FIX475): tests/metal/rm_extents_test.c runs the real text of rm_model.c's
 # Mod_CalcSurfaceExtents, copied into its extents_body.c, over files/surfbounds.h and rm_pure.c
@@ -5314,7 +5628,9 @@ seg 24 "; $build"
 #   3. tests/metal/rmb_light_probe.m, on the GPU with no window: the real back ends trace and resolve a sunlit pixel
 #      at r_hdr 0, 1, 0, 1, above 1 and at most 1 in turn, with every light and pipeline of the format in force;
 #      with mutants of each format site, of the live switch and of the limit, which it must fail. It reads the
-#      metallib section (b) built, so it is skipped where the Metal compiler is missing.
+#      metallib section (b) built, so it is skipped where the Metal compiler is missing. FIX379: with MTL_RT_STAGE_FAIL
+#      it also draws the shadows, the AO, the sun and the water behind a refused render-stage pass, equal to the
+#      compute path's view to the byte; one mutant for each effect drops the dispatch that takes the pass's place.
 # The tables' fields are parted by "~": file, function, (the pinned line,) what the mutant takes out, what it puts in.
 hl_build() { # <dir>: 0 when the test builds against the headers and rm_pure.c of <dir>
 	# shellcheck disable=SC2086 # flags is a word list
@@ -5479,14 +5795,14 @@ done < "${tmp:?}/hl/pins"
 
 hl_probe() { # <a directory searched first, or empty> <exe>: the probe built and run, its output in $tmp/probe.out; 99 when it does not build
 	hl_src=""
-	for hl_f in rmb_rt.m rmb_rtsun.m rmb_rtao.m rmb_rtdir.m rmb_rtshadow.m; do
+	for hl_f in rmb_rt.m rmb_rtsun.m rmb_rtao.m rmb_rtdir.m rmb_rtshadow.m rmb_rtwater.m; do
 		if [ -n "$1" ] && [ -f "$1/$hl_f" ]; then hl_src="$hl_src $1/$hl_f"; else hl_src="$hl_src $rm_dir/$hl_f"; fi
 	done
 	# shellcheck disable=SC2086 # flags is a word list
 	if ! cco -fobjc-arc -std=gnu11 -Wall -Wextra -Werror -g -O1 -fno-strict-aliasing -fwrapv ${psan:-} -I"${1:-$rm_dir}" -I"$rm_dir" -I"$rm_dir/header" -I. \
 		'-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -o "$2" tests/metal/rmb_light_probe.m $hl_src "$rm_dir/rm_pure.c" "$rm_dir/rm_gbuf.c" \
-		"$rm_dir/rm_rt.c" "$rm_dir/rm_rtao.c" "$rm_dir/rm_rtshadow.c" "$rm_dir/rm_rttemporal.c" "$rm_dir/common/mtl_matrix.c" \
-		"$rm_dir/common/mtl_ring.c" src/common/shared/shared.c \
+		"$rm_dir/rm_rt.c" "$rm_dir/rm_rtao.c" "$rm_dir/rm_rtshadow.c" "$rm_dir/rm_rttemporal.c" "$rm_dir/rm_rtwater.c" \
+		"$rm_dir/rm_rtgate.c" "$rm_dir/common/mtl_matrix.c" "$rm_dir/common/mtl_ring.c" src/common/shared/shared.c \
 		-framework Foundation -framework Metal -framework QuartzCore -framework CoreGraphics -lm > "${tmp:?}/probe.out" 2>&1; then
 		return 99
 	fi
@@ -5498,8 +5814,6 @@ cat > "${tmp:?}/hl/sites" <<'EOF'
 rmb_rtsun.m~rmb_rtsun_prepare~d.pixelFormat = lf;~d.pixelFormat = MTLPixelFormatRGBA16Unorm;
 rmb_rtsun.m~rmb_rtsun_prepare~(t_light.pixelFormat != lf)~(lf == MTLPixelFormatInvalid)
 rmb_rtsun.m~rmb_rtsun_prepare~rm_rtt_hist_reset(&thist);~(void)0;
-rmb_rtsun.m~rmb_rtsun_set_stage~rm_hdr_light_format(rmb_hdr_on())~rm_hdr_light_format(0)
-rmb_rt.m~rmb_rt_stage_format~RMB_RT_SET(s->pipe[i], nil);~(void)i;
 rmb_rtsun.m~rmb_rtsun_set_view~rm_hdr_light_max(rmb_hdr_on())~1.0f
 rmb_rtsun.m~rmb_rtsun_trace~memcpy(dv.sun, view.sun, sizeof(dv.sun));~memcpy(dv.sun, view.sun, 3 * sizeof(float)); dv.sun[3] = 1.0f;
 rmb_rtao.m~rmb_rtao_prepare~d.pixelFormat = lf;~d.pixelFormat = MTLPixelFormatRGBA16Unorm;
@@ -5514,14 +5828,27 @@ rmb_gbuf.m~rmb_gbuf_resolve~rm_hdr_light_max(rmb_hdr_on());~1.0f;
 rmb_gbuf.m~rmb_gbuf_resolve~rm_hdr_light_max(rmb_hdr_on() && (lt != t_light))~1.0f
 rmb_gbuf.m~rmb_gbuf_resolve~rmb_hdr_on() && (lt != t_light)~rmb_hdr_on()
 EOF
+# those only the render stage's cases refuse: the light's format there, and FIX379's: the switch dead, and each
+# effect's compute dispatch dropped where its render-stage pass is refused
+cat > "${tmp:?}/hl/sites-rs" <<'EOF'
+rmb_rtsun.m~rmb_rtsun_set_stage~rm_hdr_light_format(rmb_hdr_on())~rm_hdr_light_format(0)
+rmb_rt.m~rmb_rt_stage_format~RMB_RT_SET(s->pipe[i], nil);~(void)i;
+rmb_rt.m~rmb_rt_stage_fails~return stage_fail &&~return !s && stage_fail &&
+rmb_rtshadow.m~rmb_rts_trace~if (timed)~if (asked) { return 0; } if (timed)
+rmb_rtao.m~rmb_rtao_trace~if (timed)~if (asked) { return nil; } if (timed)
+rmb_rtsun.m~rmb_rtsun_trace~if (timed)~if (asked) { return nil; } if (timed)
+rmb_rtwater.m~rmb_rtw_trace~if ((rs < 0) ||~if ((rs < 0) || (asked && !rs) ||
+EOF
 # hl_note <"ran: ...", "ran ..." or "skipped: <why>">: what became of the probe, for the gate
 # (scripts/test.sh, FIX438), which on a GPU that traces rays passes on a line that starts "ran:" alone
 hl_note() { [ ! -f "${GATE_HDR_PROBE:-}" ] || printf '%s\n' "$1" > "$GATE_HDR_PROBE"; }
+# the note's own words for a probe without its fallback cases: that path needs a broken probe to run (FIX379)
+grep -qx '[[:space:]]*hl_ran="ran without its fallback cases"' tests/check-ref-metal.sh || bad "the gate's note for a probe without its fallback cases is gone (FIX379)"
 hlprobe="GPU probe skipped"
 if [ ! -s "${tmp:?}/tree/release/ref_metal.metallib" ]; then
 	# the skip's guard in (b), or the build, may have reported the cause already: under REQUIRE=1 this one fails the check too (the guard starts its chain, FIX396)
 	[ "${CHECK_REF_METAL_REQUIRE:-0}" != 1 ] || bad "CHECK_REF_METAL_REQUIRE=1 and the light's GPU probe cannot run: no ref_metal.metallib (${skip:-the build failed})"
-	echo "check-ref-metal: the light's GPU probe skipped: no ref_metal.metallib (${skip:-the build failed})"
+	echo "check-ref-metal: the light's GPU probe skipped, with the render stage's fallback (FIX379): no ref_metal.metallib (${skip:-the build failed})"
 	hl_note "skipped: no ref_metal.metallib (${skip:-the build failed})"
 else
 	rc=0
@@ -5537,24 +5864,31 @@ else
 		hl_note "ran and failed (status $rc)"
 	elif grep -q '^rmb_light_probe: skipped: ' "${tmp:?}/probe.out"; then
 		[ "${CHECK_REF_METAL_DEVICE_REQUIRE:-0}" != 1 ] || bad "CHECK_REF_METAL_DEVICE_REQUIRE=1 and the light's GPU probe found no Metal device with ray tracing"
-		echo "check-ref-metal: the light's GPU probe skipped: no Metal device with ray tracing"
+		echo "check-ref-metal: the light's GPU probe skipped, with the render stage's fallback for the shadows, the AO, the sun and the water (FIX379): no Metal device with ray tracing"
 		hl_note "skipped: no Metal device with ray tracing"
 	else
 		hlprobe=$(tail -n 1 "${tmp:?}/probe.out" | sed 's/^rmb_light_probe: //')
 		case $hlprobe in *", 0 failed") ;; *) bad "tests/metal/rmb_light_probe.m printed no result line"; hlprobe="";; esac
-		hl_note "ran: $hlprobe"
-		# the render stage's cases ran, or the probe said why not: their two mutants need them
-		hl_rs=1
-		if grep -q '^rmb_light_probe: the render stage skipped: ' "${tmp:?}/probe.out"; then
-			hl_rs=0
+		# the render stage's cases ran, or the probe said why not: their mutants need them
+		# (and the gate's note starts "ran:" only where FIX379's 8 fallback cases were drawn)
+		hl_ran="ran without its render stage"
+		if grep -q '^rmb_light_probe: the render stage skipped, ' "${tmp:?}/probe.out"; then
 			[ "${CHECK_REF_METAL_DEVICE_REQUIRE:-0}" != 1 ] || bad "CHECK_REF_METAL_DEVICE_REQUIRE=1 and the light's GPU probe's render stage cannot run: no ray tracing from a render stage"
-			echo "check-ref-metal: the light's GPU probe's render stage skipped: no ray tracing from a render stage"
-			hl_note "ran without its render stage: $hlprobe"
+			echo "check-ref-metal: the light's GPU probe's render stage skipped, with its fallback for the shadows, the AO, the sun and the water (FIX379): no ray tracing from a render stage"
+		else
+			hl_ran="ran without its fallback cases"
+			if [ "$(grep -c '^rmb_light_probe: fallback, ' "${tmp:?}/probe.out")" = 8 ]; then
+				hl_ran="ran"
+			else
+				bad "the light's GPU probe neither drew the render stage's 8 fallback cases nor said it skipped them (FIX379)"
+			fi
+			[ "$(grep -c '^ref_metal: MTL_RT_STAGE_FAIL takes all, shadows, ao, sun or water; ' "${tmp:?}/probe.out")" = 1 ] || bad "the light's GPU probe's odd values of MTL_RT_STAGE_FAIL were not told of exactly once (FIX379)"
+			cat "${tmp:?}/hl/sites-rs" >> "${tmp:?}/hl/sites"
 		fi
+		hl_note "$hl_ran: $hlprobe"
 		hl_rows=0 hl_gmut=0
 		if [ "$mskip" != 1 ]; then
 		while IFS='~' read -r h_f h_fn h_from h_to; do
-			case $hl_rs$h_fn in 0rmb_rtsun_set_stage|0rmb_rt_stage_format) continue ;; esac
 			hl_rows=$((hl_rows + 1))
 			rm -rf "${tmp:?}/hlm"
 			mkdir "${tmp:?}/hlm"

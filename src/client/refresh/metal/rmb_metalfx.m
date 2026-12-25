@@ -508,6 +508,12 @@ rmb_fx_unready(void)
 	fx_ready = 0;
 }
 
+int
+rmb_fx_held(void)
+{
+	return fx_mode;
+}
+
 void
 rmb_fx_set_timing(int on)
 {
@@ -792,6 +798,12 @@ rmb_fx_ready(void)
 void
 rmb_fx_unready(void)
 {
+}
+
+int
+rmb_fx_held(void)
+{
+	return 0;
 }
 
 int

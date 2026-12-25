@@ -270,7 +270,7 @@ files, is in both too; the old check did not count it, and the ok line does now.
 
 The version that lands has 55 cases and 145 mutants. It leaves out the case `t_drift_waits` and the
 mutants `bridge-any-token` and `covers-any-caller` of FIX301, and the mutant `other-not-asked` of
-FIX492 with its records `eperm0` to `eperm3`. The lanes behind it add theirs, in the shape of parts.
+FIX492 with its records `eperm0` to `eperm3`. The lanes behind it add theirs.
 Its whole run names the other 125 mutants, each refused by the same test, and the 20.
 
 For each of the 127 the test that refuses it is the same as before the slice. The first failure the test said, with pids, times, tokens and paths

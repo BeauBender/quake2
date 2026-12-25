@@ -258,6 +258,14 @@ RM_RTS_BuildTables(const model_t *wm)
 	}
 }
 
+/* FIX519: 1 when Frame traces fd once its scene is built; a pass not opened yet is taken to open (as RM_RTDir_Will) */
+int
+RM_RTS_Will(const refdef_t *fd)
+{
+	return r_rt_shadows && rm_rts_on(RM_Effect(r_rt_shadows), rts_device, r_fullbright->value, gl1_dynamic->value,
+			gl1_flashblend->value) && fd && !(fd->rdflags & RDF_NOWORLDMODEL) && !rts_refused;
+}
+
 void
 RM_RTS_Frame(const refdef_t *fd, int scene_ready)
 {
@@ -266,10 +274,9 @@ RM_RTS_Frame(const refdef_t *fd, int scene_ready)
 
 	rts_active = 0;
 
-	if (r_rt_shadows && rm_rts_on(RM_Effect(r_rt_shadows), rts_device, r_fullbright->value, gl1_dynamic->value,
-			gl1_flashblend->value) && scene_ready && fd && !(fd->rdflags & RDF_NOWORLDMODEL))
+	if (RM_RTS_Will(fd) && scene_ready)
 	{
-		if (!rts_opened && !rts_refused)
+		if (!rts_opened)
 		{
 			char err[256];
 

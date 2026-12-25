@@ -29,6 +29,8 @@
 # usage, case, commit or setting error; 3 the adapter refused or failed;
 # 75 the lock wait ran out; 125 the supervisor of a command run under the
 # lock could not empty its group (the lock is kept while it has a member);
+# 74 a command run under the lock stayed stopped (its group is stopped and
+# the lock freed, FIX239);
 # from the lock's grant (scripts/lib/grant.c): 69 a nested lock run that
 # needs more than its holder holds, 70 the grant's state cannot be used,
 # 78 BENCH_LOCK_CPU differs from the count in force, which is the record
@@ -80,8 +82,12 @@ BENCH_SELF=$BENCH_ROOT/bench.sh
 . "$BENCH_ROOT/core/snap.sh"
 . "$BENCH_ROOT/core/measure.sh"
 
+# bench_on_exit: a signal from here on is dropped, since a trap's exit would
+# end this shell with its temporary directory left (FIX499). The release of
+# the lock shell has that rule itself (bench_lock_release).
 bench_on_exit() {
 	_oe_st=$?
+	trap '' INT TERM HUP
 	bench_lock_release
 	if [ -n "${BENCH_TMP:-}" ]; then rm -rf "${BENCH_TMP:?}"; fi
 	exit "$_oe_st"

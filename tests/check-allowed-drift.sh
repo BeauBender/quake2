@@ -130,7 +130,8 @@ exempt() { # path check
 	"scripts/card-acceptance.sh docs/decisions/0015-acceptance-verdicts.md" | \
 		".github/scripts/macos-xcode.sh docs/runbook/PERF15.md" | \
 		"scripts/metalfx-report/mfx.py docs/plans/bench-harness.md" | \
-		"scripts/upscale-report/report.py docs/plans/high-resolution.md") return 0 ;;
+		"scripts/upscale-report/report.py docs/plans/high-resolution.md" | \
+		"scripts/coverage-check.sh doc/085_unittests.md" | "tests/check-coverage-floor.sh doc/085_unittests.md") return 0 ;;
 	"tests/check-image-decoder-selftest.sh docs/runbook/FIX201.md" | \
 		"tests/check-metal-struct-copies.sh docs/runbook/TASK328.md" | "tests/check-require-guards.sh docs/runbook/FIX115.md" | \
 		"tests/check-ref-metal.sh docs/plans/hdr-output.md" | "tests/check-ref-metal.sh docs/runbook/FIX367.md" | \
@@ -290,7 +291,7 @@ whole_tree_reason() { # check
 	case "$1" in
 	tests/check-removed-deps.sh) reads "$1"; echo "Package-manager scan of every tracked text file, line by line" ;;
 	tests/check-no-local-identity.sh) reads "$1"; echo "scan of every blob for the host and account names, blob by blob" ;;
-	tests/check-no-tracked-memory.sh) reads "$1"; echo "index paths and modes only" ;;
+	tests/check-no-tracked-memory.sh) reads "$1"; echo "index paths and modes; two pages that differ only in letter case, one from main and one from the lane, are red only on main" ;;
 	tests/check-runbook-index.sh) reads "$1"; echo "file names only, for the union-merge attribute" ;;
 	tests/check-text-only.sh) echo "file names only, for a glob that matches none" ;;
 	tests/check-ci-map.sh | tests/check-pre-commit-hook.sh) echo "a scratch repository or the text of a mutant" ;;

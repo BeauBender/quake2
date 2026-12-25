@@ -381,6 +381,18 @@ mutant orphan-runs supervise.c orphan "a supervisor whose caller is gone ran its
 	's/^	if (sv_parent <= 1)$/	if (sv_parent < 1)/'
 mutant parent-race-runs supervise.c parent-race "a supervisor whose caller is gone ran its command" \
 	'/the caller %d is gone, or cannot be watched/{n;s/return 125;/;/;}'
+# FIX239, --stopped: a stopped leader ended at the first look, with no time
+# for a CONT; one ended when the time ends though it was continued; the
+# time begun at the first stop only, so a later stop is waited for without
+# end; and the time on with no --stopped
+mutant stopped-at-once supervise.c stopped-end "a stopped leader was ended before the --stopped time" \
+	's/^		sv_arm(T_STOPPED);$/		sv_fired[T_STOPPED] = 1;/'
+mutant stopped-no-look supervise.c stopped-continued "a leader continued within the --stopped time was stopped" \
+	's/(sig = sv_stopped()) != 0)$/(sig = SIGSTOP) != 0)/'
+mutant stopped-once supervise.c stopped-again "a leader that stopped again after a CONT was not said" \
+	's/^		sv_arm(T_STOPPED);$/		{ static int once; if (once++ == 0) sv_arm(T_STOPPED); }/'
+mutant stopped-always supervise.c stopped-off "a stopped leader was ended without --stopped" \
+	's/^static long long sv_ms\[T_COUNT\] = { 0, 10000, 2000, 0 };$/static long long sv_ms[T_COUNT] = { 0, 10000, 2000, 1 };/'
 # TASK221 slice 3 round 7: a zombie taken to run, so the EPERM of a group
 # whose stop's TERM ended every member before its CONT is said (the CI
 # runner's t_lock_stop line)

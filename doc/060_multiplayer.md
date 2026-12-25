@@ -31,6 +31,13 @@ and port it was given, so a server that answers from a different address
 
 
 
+## Downloads
+
+`sv_downloadserver` is no longer read; the server does not advertise an
+HTTP download address.
+
+
+
 ## Map rotation
 
 Map rotations are configured through the `sv_maplist` CVar added with
