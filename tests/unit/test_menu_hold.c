@@ -113,8 +113,8 @@ static void
 start(const char *renderer)
 {
 	static const char *const zero[] = { "crosshair", "netgraph", "timegraph", "debuggraph", "cl_stats", "log_stats",
-		"cl_predict", "r_metalfx" };
-	cvar_t **const stubs[] = { &cl_paused, &cl_showfps, &cl_showspeed, &cl_timedemo, &gl1_stereo };
+		"r_metalfx" };
+	cvar_t **const stubs[] = { &cl_paused, &cl_showfps, &cl_showspeed, &cl_timedemo, &gl1_stereo, &cl_predict };
 	size_t i;
 
 	stub_client_cvars();
@@ -134,6 +134,7 @@ start(const char *renderer)
 	for (i = 0; i < ARRLEN(stubs); i++)
 	{
 		Cvar_Set((*stubs[i])->name, "0");
+		(*stubs[i])->value = 0;    /* another test may have set the number alone */
 	}
 
 	Cvar_Get("optimize_state", "0", 0);
@@ -297,7 +298,7 @@ events(void *arg)
 	cl.force_refdef = true;
 	cl.frame.playerstate.pmove.origin[0] = 4000;
 	T_EQ_INT(frames(1, 16), 1);
-	T_CHECK(seen.org > 490 && seen.org < 510);
+	T_EQ_INT((int)seen.org, 501);   /* 4000 and one step of 8, in eighths */
 	T_EQ_INT(frames(100, 16), 0);
 
 	/* the game ends: nothing of it is left behind the menu */
