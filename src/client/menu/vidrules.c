@@ -2058,10 +2058,11 @@ static const vidgfx_row_t gfx_rows[VIDGFX_ROWS] = {
  * Source: the median rates of three runs, demo1.dm2, without MTL_GPU_TIME,
  * commit 1d13097ba (docs/runbook/TASK374.md): 1000 / fps. fixed is what the
  * line through the rates at 1/2 and at 0.67 leaves at no pixels. The two
- * times marked so are not measured, but on that line.
+ * times marked so are not measured, but on that line; Ray traced at full
+ * size was measured with the temporal scaler on, which the look leaves off.
  *
- * The order is the owner's to change: no look is drawn below 1/2 of the
- * output's width, for there Stock at full size looks better.
+ * The order, and that no look is drawn below 1/2 of the output's width, is
+ * a judgement, for which no frames were compared; the owner's to change.
  */
 static const vidgfx_look_t gfx_looks[] = {
 	/* presentation, scaler, scale, ms, fixed */

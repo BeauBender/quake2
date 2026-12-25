@@ -4221,7 +4221,7 @@ TEST(gfxleave_a_preset_stays_when_the_size_changes)
 	gs_in_force(VIDGFX_BALANCED);
 	Q_strlcpy(kept, strchr(Cvar_VariableString(VIDGFX_SAVED_CVAR), ' '), sizeof(kept));
 	M_Menu_Video_f();
-	T_EQ_STR(s_gfx_list.generic.statusbar, "aims at 60 frames a second");
+	T_EQ_STR(s_gfx_list.generic.statusbar, "aims at 60 fps; GPU speed measured");
 	gs_leave();
 
 	viddef.width = GS_W / 2;
@@ -4246,7 +4246,7 @@ TEST(gfxleave_a_preset_stays_when_the_size_changes)
 	T_EQ_STR(Cvar_VariableString(VIDGFX_SAVED_CVAR), va("preset=1:1:1%s", kept));
 	M_Menu_Video_f();
 	T_EQ_INT(s_gfx_list.curvalue, VIDGFX_BALANCED);
-	T_EQ_STR(s_gfx_list.generic.statusbar, "aims at 60 frames a second");
+	T_EQ_STR(s_gfx_list.generic.statusbar, "aims at 60 fps; GPU speed measured");
 	gs_custom_end();
 }
 
@@ -4375,10 +4375,10 @@ TEST(gfxleave_a_server_does_not_choose_the_size)
 		{
 			M_Menu_Video_f();
 			T_EQ_INT(s_gfx_list.curvalue, VIDGFX_PERFORMANCE);
-			T_EQ_STR(s_gfx_list.generic.statusbar, "aims at 120 frames a second");
+			T_EQ_STR(s_gfx_list.generic.statusbar, "aims at 120 fps; GPU speed measured");
 			gs_choose(VIDGFX_QUALITY);
 			gs_choose(VIDGFX_PERFORMANCE);
-			T_EQ_STR(s_gfx_list.generic.statusbar, "aims at 120 frames a second");
+			T_EQ_STR(s_gfx_list.generic.statusbar, "aims at 120 fps; GPU speed measured");
 			gs_leave();
 
 			gs_line(false, va("set %s 7\nset %s 1\n", cvar, cvar));
@@ -4410,7 +4410,7 @@ TEST(gfxleave_a_servers_size_asks_for_no_new_pick)
 	gs_restart();
 	M_Menu_Video_f();
 	T_EQ_INT(s_gfx_list.curvalue, VIDGFX_QUALITY);
-	T_EQ_STR(s_gfx_list.generic.statusbar, "aims at 30 frames a second");
+	T_EQ_STR(s_gfx_list.generic.statusbar, "aims at 30 fps; GPU speed measured");
 	gs_leave();
 	gs_line(false, "set r_mode 7\nset r_mode 4\n");
 	gs_restart();

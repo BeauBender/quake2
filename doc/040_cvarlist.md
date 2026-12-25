@@ -717,6 +717,17 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   in the background. Setting it as `2` is the same as `0`, but the game
   will unpause right when its window gets back to being on focus.
 
+* **vid_gpu_speed**: How fast this device's GPU is, measured by "measure this
+  device" of Video options, "preset actions..." (`optimize speed`), as
+  `<speed> <r_gpu>`: `1` is an Apple M6, and the rest is the name of the GPU
+  that it was measured on. The graphics presets pick their look by it
+  (`vid_preset_saved`). A value of another GPU, one that is no number, or a
+  speed under 1/64 or over 64 counts as none, so a configuration copied to
+  another device goes by the guess there. Empty (the default) until it is
+  measured; set it to `""` to go back to the guess. Saved with the
+  configuration. A server's line may not set it (it is player-only, as
+  `nextserver` is).
+
 * **vid_preset_saved**: The player's own values of the graphics
   presets' settings, kept by the video menu just before it first writes
   a preset, as its page is left (TASK354), as `<cvar>=<value>` words. It
@@ -733,7 +744,8 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
 
   A preset is a frame rate to aim at: 120 frames a second for
   Performance, 60 for Balanced and 30 for Quality. It sets the first look
-  of this list that is expected to hold its rate on your GPU (`r_gpu`), at
+  of this list that is expected to hold its rate on your GPU (by
+  `vid_gpu_speed`, or a guess from `r_gpu` when it is empty), at
   the size in pixels of the frame, and the last one when none is (the first
   item of Video options, Metal renderer only, see
   [Graphics presets](030_configuration.md#graphics-presets)):
@@ -2469,6 +2481,14 @@ is.
 
 ### The settings optimizer
 
+* **metal_gpu_busy**: `<frames> <milliseconds>`: the frames that the GPU has
+  drawn since `optimize speed` began and the time that it worked on them,
+  written by the Metal renderer at the end of each frame only while
+  `optimize_state` is `3`. The time is Metal's own (`GPUStartTime` and
+  `GPUEndTime` of the command buffers), without the copy to the display's
+  drawable, which may wait for the display. Not saved, and it means nothing
+  outside a measurement.
+
 * **metal_presented**: The frames the Metal renderer has presented since
   it started (those without a drawable left out), written by the
   renderer at the end of each frame only while `optimize_state` is not
@@ -2523,7 +2543,8 @@ is.
 
 * **optimize_state**: The settings optimizer's run, read only: `0` no
   run, `1` a timed play (a trial, or the play of the player's own
-  settings after the probe), `2` the probe (the first, untimed play). The
+  settings after the probe), `2` the probe (the first, untimed play), `3` the
+  measurement of `optimize speed`. The
   console cannot set it. The Metal renderer reads it and changes nothing
   while it is `0`. Not saved.
 
