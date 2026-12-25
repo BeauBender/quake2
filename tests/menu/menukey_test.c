@@ -289,7 +289,6 @@ static int opt_running, opt_menu_running, optres_shown;
 int Optimize_Running(void) { return opt_running; }
 int Optimize_MenuRunning(void) { return opt_menu_running; }
 void M_Menu_OptimizeResult_f(void) { optres_shown++; }
-void M_Menu_GfxSpeed_f(void) { }
 static int opt_speed_on;   /* TASK374: optimize speed is on; the main menu's opening stops it */
 int
 Optimize_StopSpeed(void)
@@ -509,6 +508,11 @@ test_optimizer_over_main(void)
 	M_Menu_Main_f();
 	CHECK(optres_shown == 1);
 	M_ForceMenuOff();
+	/* TASK374: during optimize speed the menu key stops it, and opens nothing itself */
+	M_ForceMenuOff();
+	opt_speed_on = 1;
+	M_Menu_Main_f();
+	CHECK(!opt_speed_on && M_GetActiveMenu() == NULL);
 	opt_running = opt_menu_running = 0;
 }
 

@@ -222,6 +222,7 @@ renderer, too, only when it changes one of them, or when one was written since t
 | Video question | yes, keep it | `s_ask_menu/s_ask_yes` | - (what "apply" wrote stays, and is saved from now on) | - | at once | no change |
 | Preset actions | restore my settings | `s_gfx_menu/s_gfx_restore` | the values in `vid_preset_saved` (the table's cvars only), then `vid_preset_saved` emptied, then `vid_restart` when needed | as the graphics preset | at once | no change |
 | Preset actions | fit to this Mac | `s_gfx_menu/s_gfx_fit` | `optimize_rank resolution`, then `optimize run fitted` (asked twice, as the optimizer's run) | `client/menu/optimize.c:Optimize_f`; its result screen keeps the scale or not | at once | no change |
+| Preset actions | measure this device | `s_gfx_menu/s_gfx_speed` | `optimize speed` (asked twice); its end opens this page again, with a speed in `vid_gpu_speed` or none (TASK374) | `client/menu/optimize.c:Optimize_f`, `client/menu/videomenu.c:GfxMeasured` | at once | no change |
 | Preset actions | upscale textures... | `s_gfx_menu/s_gfx_upscale` | opens Upscale textures | - | at once | no change |
 | Preset actions | re-release pak0.pak | `s_gfx_menu/s_gfx_pak` | (the path for import) | - | at once | no change |
 | Preset actions | import MD5 models | `s_gfx_menu/s_gfx_import` | `import_md5 "<path>"` | `client/cl_md5import.c:CL_MD5Import_f` | at once | no change |

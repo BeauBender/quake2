@@ -1185,8 +1185,8 @@ Optimize_SpeedRefusal(void)
 	{
 		return "a run is on";
 	}
-	why = Optimize_DemoError(optimize_demo->string);
-	return why ? "optimize_demo names no demo" : Opt_Exists(optimize_demo->string) ? NULL :
+	why = Optimize_DemoError(Cvar_VariableString("optimize_demo"));
+	return why ? "optimize_demo names no demo" : Opt_Exists(Cvar_VariableString("optimize_demo")) ? NULL :
 		"the demo of optimize_demo is missing";
 }
 
