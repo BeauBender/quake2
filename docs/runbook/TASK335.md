@@ -612,7 +612,33 @@ start, as in slice D. With eight pages open the last takes no key (older): a pag
   number over it (`GfxReclaim`), if that preset was in force as the page was opened or was written in this visit. When the
   renderer did not start with it, it is the one before (`s_gfx_found`). `gfx_apply_reclaims_a_respelled_value` is red without either.
 
-## Slices still to come
+## Slice G: the manual says when each menu setting applies
 
-- `doc/040_cvarlist.md`: when a setting applies, for the settings of the other pages, and for field of view, texture
-  filter, performance display and frame generation.
+`doc/040_cvarlist.md` has an entry for each cvar that a menu item changes, and the entry, or the head of its section
+(sound, gamepad, touch controls), says when a change takes effect. 19 of them had no entry (`skill`, `dmflags`, `s_volume`,
+`freelook`, `sw_texture_filtering` and others) and left `tests/baselines/undocumented-cvars.txt`.
+
+Each was traced to the code that reads it. All apply at once, but for:
+
+| Settings | When |
+| --- | --- |
+| `name`, `skin`, `adr0` to `adr8`, the graphics preset's (`r_md5` and `r_retexturing` among them) | as the page is left |
+| `vid_gamma`, `gl1_intensity`, `gl1_minlight`, `r_msaa_samples`, `r_presentation` | as the page is left, where the renderer reads them as it starts (slice D) |
+| `vid_renderer`, `r_mode`, `vid_fullscreen`, `game` | with "apply" |
+| `deathmatch`, `coop`, `singleplayer`, `maxclients`, `hostname`, `timelimit`, `fraglimit`, `capturelimit` | with the game that "begin" starts |
+| `skill` | with the new game that the choice starts |
+| `optimize_rank`, `optimize_target` | with the optimizer's next run |
+
+The audit was wrong about the "rules" item (it writes no `gamerules`, which nothing in this repository reads, but it sets
+`singleplayer` to 0), about the texture filter's reader in the software renderer, and about several of the deathmatch flags.
+Two kinds of flag apply later than the page lets a player think, and are left as they are: "allow powerups", "allow
+health", "allow armor" and the ammunition of "infinite ammo" decide what lies in the map, which is settled as the map
+starts (`SpawnItem`); "fixed FOV" reaches a player when they next spawn or change a userinfo setting
+(`PutClientInServer`, `ClientUserinfoChanged`). The manual says so.
+
+`tests/check-menu-audit.sh` holds it: a cvar that a row names and that has no entry, or an entry that does not say when,
+fails, and so does a cvar that `menu.c` or `videomenu.c` writes by its name and that no row names. Its self-tests take the
+entry of `fov` away, take the statement of `crosshair` away and write a cvar that no row names; each is refused. Whether a
+statement is true it cannot see: for the video pages `vidapply_the_documents_say_the_rule` compares it with the code.
+
+Nothing was run in the app for this slice: it is read from the code.
