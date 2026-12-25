@@ -2195,6 +2195,12 @@ rmb_frame_cmd(void)
 	return (frame_open && !frame_skipped) ? frame_cmd : nil;
 }
 
+int
+rmb_frame_drawing(void)
+{
+	return frame_open && !frame_skipped && (frame_cmd != nil);
+}
+
 unsigned long
 rmb_frame_next(void)
 {

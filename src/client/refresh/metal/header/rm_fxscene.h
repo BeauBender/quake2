@@ -56,7 +56,7 @@ int RM_FX_Begin(const rm_viewport_t *out, const float *vieworg, int *rw, int *rh
 /* the view ended (RM_GB_End): the metal_stats line of a scaled view */
 void RM_FX_End(void);
 
-/* the frame ended (RI_EndFrame): one that drew no world view with a scaler resets the next one */
+/* the frame ends (RI_EndFrame, before rmb_frame_end): one drawn without a scaled world view resets the next one; a skipped one does not (FIX521) */
 void RM_FX_EndFrame(void);
 
 #endif
