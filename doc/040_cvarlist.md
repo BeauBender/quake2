@@ -1260,7 +1260,10 @@ with the heaviest settings as with the lightest. The view is drawn anew when a
 setting that alters the picture changes, a moment (0.15 seconds) after the last
 key or touch, and again when the window changes its size or turns. A scaler
 or a denoiser needs several pictures to settle, so with one the view gets
-clearer over the next 32, which wait while the menu is used. A timed demo and the
+clearer over the next 32, which wait while the menu is used. The picture is of
+one moment with all that was on the screen then: a flash of damage or the tint
+of being under water stays in it until the view is drawn anew. In a network game
+a new `fov` shows when the server has answered. A timed demo and the
 settings optimizer draw every frame, and so do the other renderers.
 
 Under the scale the page says the size the 3D view is drawn at and the size
