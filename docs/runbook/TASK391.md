@@ -61,13 +61,15 @@ with a retired word, a typed one among them, are shown to be faults there.
 | the player changed settings between the run and the page | `optimize_keep_after_the_consoles_run_and_a_change` |
 | "save the result" after the page was left | `optimize_save_the_result_after_its_page` |
 | a result, `before-optimize` and the ranking of the build before slice 1 (283814b00) | `rtpreset_and_result_of_the_build_before_the_new_menus` (`tests/unit/test_rtpreset.c`); the text is written out in the test after that build's `RTPreset_SaveSet`, which has not changed since |
-| the rows of the page by key, gamepad, tap and mouse; a typed name stays | `test_advanced_page` (`tests/menu/videomenu_test.c`) |
+| the rows of the page on each platform, their lines, and the commands that they queue | `test_advanced_page` (`tests/menu/videomenu_test.c`) |
 | both pages on the four platforms, and their letters inside the window | the walk (`tests/menu/menuwalk.h`) |
 | both pages and the longest result beside the view | `test_preview_places` (`tests/menu/menupreview.h`) |
 | no setting without a row | `tests/check-menu-audit.sh` |
 | the manual names each row of the pages | `vidpage_the_manual_names_its_rows` (`tests/unit/test_gfx_saved.c`) |
 
-RED_LINE
+Red on a copy of `optimize.c` without the repair, one copy for each: the page not compared anew while B holds the result
+(three of the tests), a kept result that cannot be kept again, a refused run that hides the result before it, and "save the
+result" from side B alone (one test each).
 
 ## Not shown
 
