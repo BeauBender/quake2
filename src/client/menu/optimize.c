@@ -113,6 +113,7 @@ static int opt_have_saved;
 /* TASK332: what the result screen shows */
 static void (*opt_show)(void);
 static int opt_menu_next;        /* Optimize_FromMenu: the next optimize run is the menu's */
+static int opt_fit_next;         /* Optimize_FitFromMenu: and it turns the size of the view alone */
 static int opt_menu_run;         /* the run on is the menu's */
 static int opt_show_due;         /* the menu's run ended: the screen opens on the next tick */
 static int opt_outcome;          /* VIDOPTRES_*, of the last run */
@@ -1052,16 +1053,16 @@ Optimize_DemoEnd(void)
 	Opt_Begin(OPT_STATE_TRIAL, &next, 0);
 }
 
-/* the player's inputs; NULL, else the reason when one does not parse */
+/* the player's inputs, but for the rank in a fit; NULL, else the reason when one does not parse */
 static const char *
-Opt_Inputs(void)
+Opt_Inputs(int fit)
 {
 	static char why[200];
 	char err[160];
 	const char *headroom = Cvar_VariableString("r_hdr_headroom");
 
 	memset(&opt_in, 0, sizeof(opt_in));
-	if (!OptSearch_ParseRank(optimize_rank->string, opt_in.rank, &opt_in.nrank, err, sizeof(err)))
+	if (!OptSearch_ParseRank(fit ? "resolution" : optimize_rank->string, opt_in.rank, &opt_in.nrank, err, sizeof(err)))
 	{
 		snprintf(why, sizeof(why), "optimize_rank: %s", err);
 		return why;
@@ -1113,11 +1114,11 @@ Opt_Refuse(int menu, const char *reason)
 static void
 Opt_Run(const char *name)
 {
-	const int menu = opt_menu_next;
+	const int menu = opt_menu_next, fit = opt_fit_next;
 	const char *why;
 	optcand_t first;
 
-	opt_menu_next = 0;
+	opt_menu_next = opt_fit_next = 0;
 	if (Optimize_Running())
 	{
 		Com_Printf("optimize run: refused: a run is on (optimize cancel stops it)\n");
@@ -1149,7 +1150,7 @@ Opt_Run(const char *name)
 		Opt_Refuse(menu, va("the demo demos/%s is missing", optimize_demo->string));
 		return;
 	}
-	if ((why = Opt_Inputs()))
+	if ((why = Opt_Inputs(fit)))
 	{
 		Opt_Refuse(menu, why);
 		return;
@@ -1391,7 +1392,7 @@ Optimize_Init(void)
 	opt_pending = 0;
 	opt_have_saved = 0;
 	opt_result[0] = '\0';
-	opt_menu_next = opt_menu_run = opt_show_due = 0;
+	opt_menu_next = opt_fit_next = opt_menu_run = opt_show_due = 0;
 	opt_outcome = VIDOPTRES_NONE;
 	opt_why[0] = '\0';
 	opt_failsave[0] = '\0';
@@ -1408,6 +1409,13 @@ void
 Optimize_FromMenu(void)
 {
 	opt_menu_next = 1;
+	opt_fit_next = 0;
+}
+
+void
+Optimize_FitFromMenu(void)
+{
+	opt_menu_next = opt_fit_next = 1;
 }
 
 void

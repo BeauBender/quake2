@@ -583,8 +583,8 @@ before.
   nothing is written inside a git work tree, and the command is refused
   while a demo plays or while connected to a remote server (a server
   that first ends the connection itself can still start it). The
-  page "Textures and models" of the menu runs it (Video options, "preset
-  actions...", "fine textures..."). The run goes on
+  page "Textures and models" of the menu runs it (the video page,
+  "fine textures..."). The run goes on
   across frames, about 12 ms of each (one file at least), so the game
   keeps drawing and reading keys; it shows how many files are done, of
   how many, and about how long is left (once: on the menu's progress
@@ -614,7 +614,7 @@ before.
   reads only at its start takes a change at this command, among them
   `vid_gamma` and
   `r_presentation`; `doc/040_cvarlist.md` says which other cvars need
-  it. The Video menu restarts the renderer in the same way: at "apply"
+  it. The video page restarts the renderer in the same way: at "apply"
   (the mode or fullscreen), again when they are not kept,
   at "go back to" when it needs one, and by itself, once, when a page is left on which such a cvar was
   changed, or when the video page is left, or a page is opened from it,

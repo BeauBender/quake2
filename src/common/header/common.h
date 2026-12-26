@@ -696,11 +696,16 @@ cvar_t *Cvar_Set(const char *var_name, const char *value);
 
 /* will create the variable if it doesn't exist */
 
+cvar_t *Cvar_SetByNobody(const char *var_name, const char *value);
+
+/* Cvar_Set for a value that nobody chose, a limit say, whatever line runs: */
+/* it stays whose it was, and the player's own one stays under a server's */
+/* (TASK379) */
+
 cvar_t *Cvar_SetByRenderer(const char *var_name, const char *value);
 
-/* Cvar_Set for the renderer, outside every line, whatever line runs (TASK193, */
-/* FIX508): the value stays whose it was. Where it refuses one that the player */
-/* wrote over a server's, the value is the server's again */
+/* the same for the renderer (TASK193, FIX508). Where it refuses a value that */
+/* the player wrote over a server's, the value is the server's again */
 
 void Cvar_SetValueByRenderer(const char *var_name, float value);
 
@@ -801,6 +806,19 @@ qboolean Cvar_IsPlayerOnly(const char *var_name);
 void Cvar_PutBack(const char *var_name, const char *value, int whose);
 
 /* the value the cvar had before, and its writer: a server's line, or not */
+
+typedef struct
+{
+	char value[64]; /* "" if none is known */
+	qboolean saved; /* config.cfg has it, and not the server's */
+} cvar_own_t;
+
+cvar_own_t Cvar_OwnUnder(const char *var_name);
+void Cvar_PutBackWhole(const char *var_name, const char *value, int whose,
+		const cvar_own_t *own);
+
+/* the player's own value under a server's, read together with the value and */
+/* its writer, and Cvar_PutBack of all three (TASK379) */
 
 float Cvar_VariableValue(const char *var_name);
 

@@ -449,6 +449,9 @@ CL_Disconnect(void)
 
 	snd_is_underwater = false;
 
+	/* before config files run, whose lines would have to wait for it */
+	CL_GiveBackCheats();
+
 	// save config for old game/mod
 	CL_WriteConfiguration();
 

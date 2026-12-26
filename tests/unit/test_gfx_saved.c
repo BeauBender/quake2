@@ -1421,6 +1421,25 @@ gs_file(const char *path)
 	return text;
 }
 
+/* the text of a manual with one space for each gap, for a name may stand on two lines; the caller frees it */
+static char *
+gs_manual(const char *path)
+{
+	char *text = gs_file(path), *to = text;
+
+	for (const char *from = text; *from; from++)
+	{
+		const char c = isspace((unsigned char)*from) ? ' ' : *from;
+
+		if (c != ' ' || to == text || to[-1] != ' ')
+		{
+			*to++ = c;
+		}
+	}
+	*to = '\0';
+	return text;
+}
+
 /* the "applied today" cell of the item key in the audit table, the third after the key's, begins with cell */
 static void
 gs_audit_says(const char *audit, const char *item, const char *cell)
@@ -4510,19 +4529,8 @@ gs_manual_entry(const char *manual, const char *cvar, const char *row, const cha
 /* TASK388: every row and page of ray tracing, and each choice of its row, as the menu writes them */
 TEST(vidapply_the_manual_names_the_rows_of_ray_tracing)
 {
-	char *manual = gs_file("doc/040_cvarlist.md"), *to = manual, page[64];
+	char *manual = gs_manual("doc/040_cvarlist.md"), page[64];
 	int rows = 0, settings = 0;
-
-	for (const char *from = manual; *from; from++)
-	{
-		const char c = isspace((unsigned char)*from) ? ' ' : *from;
-
-		if (c != ' ' || to == manual || to[-1] != ' ')
-		{
-			*to++ = c;
-		}
-	}
-	*to = '\0';
 
 	gs_open("metal");
 	gs_manual_has(manual, s_rt_list.generic.name);
@@ -5124,6 +5132,140 @@ TEST(gfxleave_the_running_games_value_comes_back_as_no_servers_own)
 	T_EQ_INT(Cvar_ServerWrote("r_metalfx_scale"), TEXT_BOTH);
 	T_EQ_STR(gs_saved("r_metalfx_scale"), GS_UNSAVED);
 	gs_custom_end();
+}
+
+/* a server's value is there again, and under it the player's own one, as before the choice */
+static void
+gs_own_under(const char *what, const char *cvar, const char *servers, const char *own)
+{
+	if (strcmp(Cvar_VariableString(cvar), servers) || Cvar_ServerWrote(cvar) != TEXT_SERVER ||
+		strcmp(Cvar_ServerReplaced(cvar), own))
+	{
+		t_fail(__FILE__, __LINE__, "%s: %s is %s, writer %d, own \"%s\"; want %s, writer %d, own \"%s\"", what, cvar,
+			Cvar_VariableString(cvar), Cvar_ServerWrote(cvar), Cvar_ServerReplaced(cvar), servers, TEXT_SERVER, own);
+	}
+}
+
+/* what a page puts back over a server's value: a mode or fullscreen that is not kept, one that config.cfg is written
+   without, an item that the renderer does not take in its frame or in a restart, a preset that it does not start with. The
+   player's own value under the server's is still there (TASK379) */
+TEST(gfxleave_the_players_own_value_stays_under_a_servers)
+{
+	/* the player's own mode is 6 (gs_move) */
+	for (int typed = 0; typed < 2; typed++)
+	{
+		gs_move(0);
+		gs_set(true, "r_mode", "8");
+		gs_restart();
+		if (typed)
+		{
+			/* since the renderer started they had another one, which a server then wrote over */
+			gs_set(false, "r_mode", "5");
+			gs_set(true, "r_mode", "9");
+			M_Menu_Video_f();	/* the page as it is now */
+			M_Menu_Video_f();
+		}
+		gs_step("resolution", 1);
+		gs_item("apply", true);
+		gs_frame();
+		gs_frame();
+		T_CHECK(gs_asks());
+		gs_item(GS_NO, true);
+		gs_frame();
+		gs_own_under(typed ? "a \"no\", another own one since" : "a \"no\"", "r_mode", "8", typed ? "5" : "6");
+	}
+
+	/* config.cfg is written while the question for fullscreen waits: the mode goes back for it, and is there again */
+	gs_move(0);
+	gs_set(true, "r_mode", "8");
+	gs_restart();
+	gs_step("fullscreen", 1);
+	gs_item("apply", true);
+	gs_frame();
+	gs_frame();
+	T_CHECK(gs_asks());
+	gs_set(true, "r_mode", "9");
+	gs_write();
+	gs_own_under("config.cfg written", "r_mode", "9", "6");
+	gs_item(GS_NO, true);
+	gs_frame();
+	gs_own_under("a \"no\" after it", "r_mode", "8", "6");
+
+	/* in the renderer's frame */
+	gs_open("mylib");
+	gs_leave();
+	gs_set(false, "r_anisotropic", "2");
+	gs_set(true, "r_anisotropic", "4");
+	M_Menu_Video_f();
+	gs_aniso();
+	T_CHECK(Menu_SlideItem(gs_menu, 1));
+	VID_MenuTick();
+	Cvar_SetByRenderer("r_anisotropic", "1");
+	gs_menu->draw(gs_menu);
+	gs_own_under("refused in a frame", "r_anisotropic", "4", "2");
+	while (gs_menu)
+	{
+		gs_leave();
+	}
+	gs_own_under("refused in a frame, and the pages left", "r_anisotropic", "4", "2");	/* no choice of theirs (MineLeave) */
+	gs_line(false, "set r_anisotropic 0\n");
+
+	/* in a restart */
+	gs_open("metal");
+	gs_set(false, "vid_gamma", "1.2");
+	gs_set(true, "vid_gamma", "1.500000");
+	gs_restart();
+	gs_step("brightness", 1);
+	gs_refused = "vid_gamma";
+	gs_instead = "2";
+	gs_leave();
+	gs_own_under("refused in a restart", "vid_gamma", "1.500000", "1.2");
+	gs_line(false, "set vid_gamma 1\n");
+
+	/* in the restart of a page behind the video page, which is left after it */
+	gs_open("metal");
+	gs_set(false, "gl1_intensity", "1.2");
+	gs_set(true, "gl1_intensity", "1.500000");
+	gs_restart();
+	gs_item("advanced...", true);
+	gs_step("color intensity", 1);
+	gs_refused = "gl1_intensity";
+	gs_instead = "2";
+	gs_leave();
+	T_CHECK(gs_menu == &s_video_menu);
+	gs_own_under("refused behind the video page", "gl1_intensity", "1.500000", "1.2");
+	gs_leave();
+	gs_own_under("refused behind the video page, and that left", "gl1_intensity", "1.500000", "1.2");
+	T_EQ_STR(gs_saved("gl1_intensity"), GS_UNSAVED);
+	gs_line(false, "set gl1_intensity 1\n");
+
+	/* a preset, over a value that a server named, and over one that was derived from a server's: config.cfg has the own one
+	   there (FIX482), and still has it */
+	for (int derived = 0; derived < 2; derived++)
+	{
+		gs_custom(0);
+		gs_set(false, "r_metalfx_scale", "0.9");
+		if (derived)
+		{
+			Cvar_Get("t_gs_from", "0", 0);
+			gs_set(true, "t_gs_from", "1");
+			Cvar_SetFrom("r_metalfx_scale", "0.3", "t_gs_from");
+			gs_line(false, "set t_gs_from 0\n");
+		}
+		else
+		{
+			gs_set(true, "r_metalfx_scale", "0.3");
+		}
+		T_EQ_STR(gs_saved("r_metalfx_scale"), derived ? "0.9" : GS_UNSAVED);
+		gs_choose(VIDGFX_BALANCED);
+		gs_named = "metal";
+		gs_fails_with = "r_rt_sun";
+		gs_leave();
+		T_CHECK(strstr(gs_said, "did not start") != NULL);
+		gs_own_under("a preset", "r_metalfx_scale", "0.3", "0.9");
+		T_EQ_STR(gs_saved("r_metalfx_scale"), derived ? "0.9" : GS_UNSAVED);
+		gs_custom_end();
+	}
 }
 
 /* two presets before the restart comes: one restart, and what ran before the first is what comes back */
@@ -5827,17 +5969,22 @@ gs_action(const char *name)
 	return text;
 }
 
-/* "fit 3D resolution" puts the player's rank back after its run, and never a server's */
-TEST(gfx_fit_writes_back_no_rank_of_a_server)
+/* "fit 3D resolution" does not touch the player's rank, nor a server's: the game may end before the run has begun (TASK379) */
+TEST(gfx_fit_leaves_the_rank_alone)
 {
 	gs_running(VIDGFX_BALANCED);
 	Cvar_Get("optimize_rank", "rt", CVAR_ARCHIVE);
 	gs_line(false, "set optimize_rank x\n");
 	gs_set(false, "optimize_rank", "hdr");
-	T_EQ_STR(gs_action("fit 3D resolution"), "optimize run fitted\nset optimize_rank \"hdr\"\n");
+	T_EQ_STR(gs_action("fit 3D resolution"), "optimize run fitted\n");
+	T_EQ_STR(Cvar_VariableString("optimize_rank"), "hdr");
+	T_EQ_STR(gs_saved("optimize_rank"), "hdr");
 
 	gs_set(true, "optimize_rank", "upscale");
 	T_EQ_STR(gs_action("fit 3D resolution"), "optimize run fitted\n");
+	T_EQ_STR(Cvar_VariableString("optimize_rank"), "upscale");
+	T_CHECK(Cvar_ServerWrote("optimize_rank"));
+	T_EQ_STR(Cvar_ServerReplaced("optimize_rank"), "hdr");
 	gs_line(false, "set optimize_rank rt\n");
 	gs_teardown();
 }
@@ -8070,7 +8217,7 @@ TEST(vidpage_a_step_shows_before_it_is_written)
 	gs_video_end();
 }
 
-/* the rows of these pages, but for the four of a preset's that have their own tests above */
+/* rows for the ways to build the page anew; vidpage_every_row_keeps_the_players_choice finds all of them itself */
 static const struct { const char *page, *item, *cvar; } gs_page_rows[] = {
 	{ NULL, GS_HDR, "r_hdr" }, { NULL, GS_MFX, "r_metalfx" }, { NULL, GS_TEXTURES, "r_retexturing" },
 	{ NULL, "brightness", "vid_gamma" }, { NULL, "field of view", "fov" }, { NULL, "interface size", "r_hudscale" },
@@ -8159,26 +8306,487 @@ TEST(vidpage_a_servers_line_before_leaving)
 	gs_video_end();
 }
 
+/*
+ * TASK389: every row of every page behind "Video", found by walking them as each platform: what a step or a press of it
+ * wrote is the player's again after a server's line, whether config.cfg keeps it or not. A new row that writes a setting
+ * and does not say so (MineNote) is red, and so is one that writes nothing, or is grey here, and is not in this table.
+ */
+static const struct { const char *item, *why; vidplat_t only; } gs_no_rows[] = {	/* only: on that platform, but for 0 */
+	{ "scaler", "one scaler is there, so there is no step", VIDPLAT_VISIONOS },
+	{ "graphics preset", "waits until the page is left, and \"apply\" takes its values back: the gfxleave_ and gfx_ tests" },
+	{ "go back to", "grey without a preset: vidpage_go_back_to_and_a_servers_line" },
+	{ "resolution", "waits for \"apply\"" }, { "fullscreen", "waits for \"apply\"" },
+	{ "apply", "writes as every page closes" }, { "measure speed", "a run" }, { "fit 3D resolution", "a run" },
+	{ "copy size", "for the next run, in no setting" }, { "write again", "for the next run, in no setting" },
+	{ "scale2x", "a run" }, { "MetalFX spatial", "a run" }, { "VideoToolbox ML", "a run" },
+	{ "re-release pak0", "the text for \"import models\"" }, { "import models", "a run" },
+	{ "A/B: A: yours", "a command, for the side that is drawn" }, { "B: stock", "a command, for side B" },
+	{ "preset name", "the text for the commands beside it" }, { "save preset", "writes a file" },
+	{ "load preset", "a command, whose settings are a file's" }, { "preset as B", "a command, for side B" },
+	{ "target", "a text that \"run\" writes as every page closes" },
+	{ "run", "a run" }, { "cancel", "a command" }, { "review", "a command" }, { "flip A and B", "a command" },
+	{ "save result", "writes a file" }, { "accept", "a command, whose settings are a file's" },
+};
+static int gs_no_seen[ARRLEN(gs_no_rows)];
+
+typedef struct { int n, at[4]; char title[48]; } gs_path_t;	/* the doors from the video page to a page, by their places */
+static struct { char *name, *value; } gs_were[2048];	/* every setting, as gs_walk_open left it */
+static int gs_nwere;
+
+static qboolean
+gs_no_row(const menucommon_s *it)
+{
+	for (size_t i = 0; i < ARRLEN(gs_no_rows); i++)
+	{
+		if (it->name && !strcmp(it->name, gs_no_rows[i].item) &&
+			(!gs_no_rows[i].only || gs_no_rows[i].only == VidRules_Platform()))
+		{
+			gs_no_seen[i]++;
+			return true;
+		}
+	}
+	return false;
+}
+
+static qboolean gs_walk_hdr = true;	/* HDR is on: "HDR peak" is live, and "color space" is not */
+
+/* the video page as platform, every setting of the pages the player's, and every row that can be live is */
+static void
+gs_walk_open(vidplat_t platform)
+{
+	const char *const hdr = gs_walk_hdr ? "1" : "0";
+	static const char *const own[][2] = {
+		{ "fov", "90" }, { "cl_showfps", "0" }, { "metal_hud", "0" }, { "r_hdr_peak", "4" }, { "gl_texturemode", "GL_LINEAR" },
+		{ "optimize_rank", "rt resolution hdr upscale denoise presentation" }, { "optimize_state", "0" },
+		{ "r_presentation", "0" }, { "r_rt_denoiser", "1" }, { "r_rt_ab", "" }
+	};
+
+	extern cvar_t *cvar_vars;
+
+	gs_video(platform, "15", "4");
+	for (int i = 0; i < VidRules_RTNum() + VidRules_TuneNum(); i++)
+	{
+		const vidrt_control_t *c = (i < VidRules_RTNum()) ? VidRules_RTControl(i) : VidRules_TuneControl(i - VidRules_RTNum());
+
+		if (c->at >= VIDAT_RT && c->part != VIDTUNE_PART_DEBUG)
+		{
+			Cvar_Get(c->cvar, c->def, c->flags);
+			Cvar_SetByPlayer(c->cvar, (i < VIDRT_SWITCHES) ? "1" : c->def);
+		}
+	}
+	for (int i = 1; i < VidRules_NumDebugViews(); i++)
+	{
+		Cvar_Get(VidRules_DebugView(i), "0", 0);
+		Cvar_SetByPlayer(VidRules_DebugView(i), "0");
+	}
+	for (size_t i = 0; i < ARRLEN(own); i++)
+	{
+		Cvar_Get(own[i][0], own[i][1], CVAR_ARCHIVE);
+		Cvar_SetByPlayer(own[i][0], own[i][1]);
+	}
+	Cvar_SetByPlayer("r_hdr", hdr);
+	VID_Restart_f();
+	gs_frame();
+	gs_menu->draw(gs_menu);
+
+	for (gs_nwere = 0; gs_nwere < 2048 && gs_were[gs_nwere].name; gs_nwere++)
+	{
+		free(gs_were[gs_nwere].name);
+		free(gs_were[gs_nwere].value);
+		gs_were[gs_nwere].name = NULL;
+	}
+	gs_nwere = 0;
+	for (const cvar_t *v = cvar_vars; v; v = v->next)
+	{
+		T_REQUIRE(gs_nwere < 2047);
+		gs_were[gs_nwere].name = strdup(v->name);
+		gs_were[gs_nwere++].value = strdup(v->string);
+	}
+}
+
+static void
+gs_walk_to(const gs_path_t *p)
+{
+	for (int i = 0; i < p->n; i++)
+	{
+		gs_menu->cursor = p->at[i];
+		ApplyRule();
+		Menu_SelectItem(gs_menu);
+		gs_frame();
+		gs_menu->draw(gs_menu);
+	}
+}
+
+/* what the player's steps changed is written over by a server's line, with the value from before, and every page is left:
+   each is as the player chose it. The number of them; 0 where the steps wrote nothing. restart: the renderer starts again
+   after the line */
+static int
+gs_walk_check(const char *what, qboolean restart)
+{
+	static char want[2048][64];
+	static qboolean theirs[2048];
+	int n = 0;
+
+	for (int i = 0; i < gs_nwere; i++)
+	{
+		Q_strlcpy(want[i], Cvar_VariableString(gs_were[i].name), sizeof(want[i]));
+		theirs[i] = strcmp(want[i], gs_were[i].value) != 0;
+	}
+	for (int i = 0; i < gs_nwere; i++)
+	{
+		if (theirs[i])
+		{
+			gs_line(true, va("set %s \"%s\"\n", gs_were[i].name, gs_were[i].value));
+			theirs[i] = Cvar_ServerWrote(gs_were[i].name) == TEXT_SERVER;	/* else no server may */
+			n += theirs[i];
+		}
+	}
+	if (restart)
+	{
+		VID_Restart_f();
+		gs_frame();
+	}
+	gs_menu->draw(gs_menu);
+	while (gs_menu)
+	{
+		gs_leave();
+	}
+	for (int i = 0; i < gs_nwere; i++)
+	{
+		const cvar_t *v = theirs[i] ? Cvar_FindVar(gs_were[i].name) : NULL;
+
+		if (v && (strcmp(v->string, want[i]) || Cvar_ServerWrote(v->name) ||
+				((v->flags & CVAR_ARCHIVE) && strcmp(gs_saved(v->name), want[i]))))
+		{
+			t_fail(__FILE__, __LINE__, "%s: the player chose %s %s; in force %s, saved %s", what, v->name, want[i],
+				v->string, gs_saved(v->name));
+		}
+	}
+	for (int i = 0; i < gs_nwere; i++)
+	{
+		if (strcmp(Cvar_VariableString(gs_were[i].name), gs_were[i].value))
+		{
+			Cvar_SetByPlayer(gs_were[i].name, gs_were[i].value);
+		}
+	}
+	return n;
+}
+
+static const vidplat_t gs_plats[] = { VIDPLAT_MAC, VIDPLAT_IOS, VIDPLAT_TVOS, VIDPLAT_VISIONOS };
+
+/* the pages behind the video page, each once, and the video page itself first */
+static int
+gs_walk_pages(vidplat_t platform, gs_path_t pages[16])
+{
+	int num = 1;
+
+	gs_walk_open(platform);
+	pages[0] = (gs_path_t){ .n = 0 };
+	Q_strlcpy(pages[0].title, "Video", sizeof(pages[0].title));
+	for (int p = 0; p < num; p++)
+	{
+		int items;
+
+		gs_walk_open(platform);
+		gs_walk_to(&pages[p]);
+		items = gs_menu->nitems;
+		for (int i = 0; i < items; i++)
+		{
+			const int depth = gs_depth;
+			const menuframework_s *const page = gs_menu;
+			const menucommon_s *it = gs_menu->items[i];
+			int k = 0;
+
+			if ((it->type != MTYPE_ACTION && !it->open) || gs_no_row(it))
+			{
+				continue;
+			}
+			gs_menu->cursor = i;
+			ApplyRule();
+			Menu_SelectItem(gs_menu);
+			if (gs_depth == depth + 1)
+			{
+				T_REQUIRE(gs_menu->title != NULL);
+				while (k < num && strcmp(pages[k].title, gs_menu->title))
+				{
+					k++;
+				}
+				if (k == num)
+				{
+					T_REQUIRE(num < 16 && pages[p].n < 4);
+					pages[num] = pages[p];
+					pages[num].at[pages[num].n++] = i;
+					Q_strlcpy(pages[num++].title, gs_menu->title, sizeof(pages[0].title));
+				}
+			}
+			if (gs_menu != page || gs_depth != depth)
+			{
+				gs_walk_open(platform);
+				gs_walk_to(&pages[p]);
+			}
+		}
+	}
+	return num;
+}
+
+TEST(vidpage_every_row_keeps_the_players_choice)
+{
+	static gs_path_t pages[16];
+	int rows = 0;
+
+	memset(gs_no_seen, 0, sizeof(gs_no_seen));
+	for (size_t t = 0; t < ARRLEN(gs_plats) * 2; t++)
+	{
+		const vidplat_t plat = gs_plats[t / 2];
+		const int num = gs_walk_pages(plat, pages);
+
+		T_EQ_INT(num, (plat == VIDPLAT_MAC || plat == VIDPLAT_IOS) ? 9 : 8);	/* no page "HDR" */
+		for (int p = 0; p < num; p++)
+		{
+			for (int i = 0, items = 1; i < items; i++)
+			{
+				const menucommon_s *it;
+				char what[128];
+				int depth;
+
+				gs_walk_open(plat);
+				gs_walk_to(&pages[p]);
+				items = gs_menu->nitems;
+				depth = gs_depth;
+				it = gs_menu->items[i];
+				if (it->type == MTYPE_SEPARATOR || gs_no_row(it))
+				{
+					continue;
+				}
+				snprintf(what, sizeof(what), "platform %d, \"%s\" of \"%s\"%s", plat, it->name, pages[p].title,
+					(t & 1) ? ", with a restart" : "");
+				if ((it->flags & QMF_GRAYED) && gs_walk_hdr)
+				{
+					gs_walk_hdr = false;	/* once more, with HDR off */
+					i--;
+					continue;
+				}
+				gs_walk_hdr = true;
+				if (it->flags & QMF_GRAYED)
+				{
+					t_fail(__FILE__, __LINE__, "%s is grey here: %s", what, it->statusbar);
+					continue;
+				}
+				gs_menu->cursor = i;
+				if (it->type == MTYPE_ACTION)
+				{
+					Menu_SelectItem(gs_menu);
+					if (gs_depth == depth + 1)
+					{
+						continue;	/* a door */
+					}
+					Menu_SelectItem(gs_menu);	/* the first press may only ask */
+				}
+				else if (it->type != MTYPE_FIELD && !Menu_SlideItem(gs_menu, -1))
+				{
+					Menu_SlideItem(gs_menu, 1);
+				}
+				gs_frame();
+				if (gs_menu && gs_menu->draw)
+				{
+					gs_menu->draw(gs_menu);	/* the frame that the renderer takes it in (NowCheck) */
+				}
+				if (!gs_menu)
+				{
+					t_fail(__FILE__, __LINE__, "%s closed the menu", what);
+					continue;
+				}
+				if (!gs_walk_check(what, t & 1))
+				{
+					t_fail(__FILE__, __LINE__, "%s wrote no setting", what);
+				}
+				rows++;
+			}
+		}
+	}
+	for (size_t i = 0; i < ARRLEN(gs_no_rows); i++)
+	{
+		if (!gs_no_seen[i])
+		{
+			t_fail(__FILE__, __LINE__, "no page has the row \"%s\"", gs_no_rows[i].item);
+		}
+	}
+	T_CHECK(rows > 300);
+	gs_video_end();
+}
+
+/* the same with every row of every page moved in one visit: the list of what they moved has room for all */
+TEST(vidpage_every_row_in_one_visit)
+{
+	static gs_path_t pages[16];
+
+	for (size_t t = 0; t < ARRLEN(gs_plats); t++)
+	{
+		const int num = gs_walk_pages(gs_plats[t], pages);
+		int n;
+
+		gs_walk_open(gs_plats[t]);
+		/* the last first: the video page's own rows and the switches grey those that belong to them */
+		for (int p = num - 1; p >= 0; p--)
+		{
+			gs_walk_to(&pages[p]);
+			for (int i = gs_menu->nitems - 1; i >= 0; i--)
+			{
+				const menucommon_s *it = gs_menu->items[i];
+
+				if ((it->type != MTYPE_SLIDER && it->type != MTYPE_SPINCONTROL) || (it->flags & QMF_GRAYED) || gs_no_row(it))
+				{
+					continue;
+				}
+				gs_menu->cursor = i;
+				if (!Menu_SlideItem(gs_menu, -1))
+				{
+					Menu_SlideItem(gs_menu, 1);
+				}
+				gs_frame();
+				gs_menu->draw(gs_menu);
+			}
+			for (int i = 0; i < pages[p].n; i++)
+			{
+				gs_leave();
+			}
+		}
+		T_CHECK(s_nmine < (int)ARRLEN(s_mine));
+		n = gs_walk_check(va("platform %d, all rows", gs_plats[t]), false);
+		if (n < 35)
+		{
+			t_fail(__FILE__, __LINE__, "platform %d: only %d settings were moved", gs_plats[t], n);
+		}
+	}
+	gs_video_end();
+}
+
+/* the sun's two numbers are one setting: a server's line before, between or after two steps leaves both the player's */
+TEST(vidpage_the_suns_pair_and_a_servers_line)
+{
+	for (int at = 0; at < 3; at++)
+	{
+		gs_walk_open(VIDPLAT_MAC);
+		Cvar_SetByPlayer("r_rt_sun_angles", "10 20");
+		gs_item(GS_RT, true);
+		gs_item("amounts...", true);
+		for (int k = 0; k < 3; k++)
+		{
+			if (k == at)
+			{
+				gs_line(true, "set r_rt_sun_angles \"60 200\"\n");
+				gs_menu->draw(gs_menu);
+			}
+			if (k < 2)
+			{
+				T_CHECK(gs_step(k ? "sun direction" : "sun height", 1));
+			}
+		}
+		while (gs_menu)
+		{
+			gs_leave();
+		}
+		/* a step starts from the number that is shown, and the half that did not move is the player's */
+		T_EQ_STR(gs_saved("r_rt_sun_angles"), (at == 0) ? "65 25" : (at == 1) ? "15 205" : "15 25");
+		T_EQ_INT(Cvar_ServerWrote("r_rt_sun_angles"), TEXT_PLAYER);
+	}
+	Cvar_SetByPlayer("r_rt_sun_angles", "55 45");
+	gs_video_end();
+}
+
+/* "go back to" brought the player's own settings back, and the page stays open: a server's line after it does not take them */
+TEST(vidpage_go_back_to_and_a_servers_line)
+{
+	char own[VIDGFX_ROWS][64];
+	int moved = 0;
+
+	gs_walk_open(VIDPLAT_MAC);
+	for (int i = 0; i < VidRules_GfxNum(); i++)
+	{
+		Q_strlcpy(own[i], Cvar_VariableString(VidRules_GfxRow(i)->cvar), sizeof(own[i]));
+	}
+	gs_choose(VIDGFX_PERFORMANCE);
+	gs_leave();
+	M_Menu_Video_f();
+	gs_menu->draw(gs_menu);
+	T_CHECK(!(gs_back()->flags & QMF_GRAYED));
+	for (int i = 0; i < gs_menu->nitems; i++)
+	{
+		if (gs_menu->items[i] == (void *)gs_back())
+		{
+			gs_menu->cursor = i;
+		}
+	}
+	Menu_SelectItem(gs_menu);
+	gs_frame();
+	for (int i = 0; i < VidRules_GfxNum(); i++)
+	{
+		const char *const cv = VidRules_GfxRow(i)->cvar;
+
+		T_CHECK(atof(Cvar_VariableString(cv)) == atof(own[i]));
+		gs_line(true, va("set %s %s\n", cv, atof(own[i]) ? "0" : "1"));
+	}
+	while (gs_menu)
+	{
+		gs_leave();
+	}
+	for (int i = 0; i < VidRules_GfxNum(); i++)
+	{
+		const char *const cv = VidRules_GfxRow(i)->cvar;
+
+		if (atof(gs_saved(cv)) != atof(own[i]) || !strcmp(gs_saved(cv), GS_UNSAVED) || Cvar_ServerWrote(cv))
+		{
+			t_fail(__FILE__, __LINE__, "%s: own %s, in force %s, saved %s", cv, own[i], Cvar_VariableString(cv), gs_saved(cv));
+		}
+		moved++;
+	}
+	T_CHECK(moved > 5);
+	gs_video_end();
+}
+
+/* no manual names a page or a row that is gone, nor sends the player to a page by a name that it does not have.
+   The manual of the configuration may change without a gate, so it is read by hand: the runbook page of the ticket says so. */
+TEST(vidpage_the_manual_names_no_page_that_is_gone)
+{
+	static const char *const manuals[] = { "doc/040_cvarlist.md", "doc/050_commands.md" };
+	static const char *const gone[] = { "Video options", "video options", "preset actions", "renderer options", "render options",
+		"\"frame generation\"", "\"presentation\" item", "Video menu" };
+
+	for (size_t m = 0; m < ARRLEN(manuals); m++)
+	{
+		char *text = gs_manual(manuals[m]);
+
+		T_CHECK(strlen(text) > 10000);
+		for (size_t i = 0; i < ARRLEN(gone); i++)
+		{
+			const char *at = strstr(text, gone[i]);
+
+			if (at)
+			{
+				t_fail(__FILE__, __LINE__, "%s has %s: ...%.60s", manuals[m], gone[i], at);
+			}
+		}
+		free(text);
+	}
+	/* the way to the page that upscale_textures names, by the names of its door and its title */
+	{
+		char *text = gs_manual("doc/050_commands.md");
+
+		gs_video(VIDPLAT_MAC, "15", "4");
+		gs_item(GS_TEXTURES, true);
+		T_CHECK(strstr(text, va("page \"%s\" of the menu runs it (the video page, \"%s\")", gs_menu->title,
+			s_tex_switch.generic.name)) != NULL);
+		free(text);
+	}
+	gs_video_end();
+}
+
 /* the manual has each row of these pages by the name that the menu draws */
 TEST(vidpage_the_manual_names_its_rows)
 {
 	static const vidplat_t plats[] = { VIDPLAT_MAC, VIDPLAT_IOS, VIDPLAT_VISIONOS };
-	static char text[1 << 20];
-	FILE *f = fopen("doc/040_cvarlist.md", "r");
-	size_t n = 0;
-	int c, rows = 0;
-
-	T_REQUIRE(f != NULL);
-	while ((c = fgetc(f)) != EOF && n + 1 < sizeof(text))
-	{
-		if (!isspace(c) || (n && text[n - 1] != ' '))
-		{
-			text[n++] = isspace(c) ? ' ' : (char)c;
-		}
-	}
-	fclose(f);
-	T_CHECK(n + 1 < sizeof(text));
-	text[n] = '\0';
+	char *text = gs_manual("doc/040_cvarlist.md");
+	int rows = 0;
 
 	for (size_t p = 0; p < ARRLEN(plats); p++)
 	{
@@ -8202,5 +8810,6 @@ TEST(vidpage_the_manual_names_its_rows)
 		T_CHECK(strstr(text, va("\"%s\"", s_adv_menu.title)) && strstr(text, "\"HDR\"") && strstr(text, "\"MetalFX\""));
 	}
 	T_CHECK(rows > 50);
+	free(text);
 	gs_video_end();
 }

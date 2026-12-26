@@ -860,11 +860,11 @@ SDL_UpdateScaletable(void)
 
 	if (s_volume->value > 2.0f)
 	{
-		Cvar_Set("s_volume", "2");
+		Cvar_SetByNobody("s_volume", "2");
 	}
 	else if (s_volume->value < 0)
 	{
-		Cvar_Set("s_volume", "0");
+		Cvar_SetByNobody("s_volume", "0");
 	}
 
 	s_volume->modified = false;

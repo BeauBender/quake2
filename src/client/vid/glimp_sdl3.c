@@ -113,7 +113,7 @@ ClampDisplayIndexCvar(void)
 
 	if (vid_displayindex->value < 0 || vid_displayindex->value >= num_displays)
 	{
-		Cvar_SetValue("vid_displayindex", 0);
+		Cvar_SetByNobody("vid_displayindex", "0");
 	}
 }
 

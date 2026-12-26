@@ -220,7 +220,7 @@ renderer, too, only when it changes one of them, or when one was written since t
 | MetalFX | scaler | `s_mfx_menu/s_mfx_scaler_list` | `r_metalfx` | `client/refresh/metal/rm_fxscene.c:RM_FX_Begin` (each frame, through `RM_FX_Read`) | at once | no change |
 | MetalFX | 3D resolution | `s_mfx_menu/s_mfx_scale_list` | `r_metalfx_scale` | `client/refresh/metal/rm_fxscene.c:RM_FX_Begin` (each frame) | at once | no change |
 | MetalFX | drawn at ..., shown at ... | `s_mfx_menu/s_size_line` | - | `client/menu/videomenu.c:SizeLine` (each frame: `metal_view_size` with Metal, else the client's view) | not a setting (a line to read) | no change |
-| MetalFX | fit 3D resolution | `s_mfx_menu/s_gfx_fit` | `optimize_rank resolution`, then `optimize run fitted` (asked twice, as the optimizer's run) | `client/menu/optimize.c:Optimize_f`; its result screen keeps the scale or not | at once | no change |
+| MetalFX | fit 3D resolution | `s_mfx_menu/s_gfx_fit` | `optimize run fitted`, on the size of the view alone (asked twice, as the optimizer's run) | `client/menu/optimize.c:Optimize_f`; its result screen keeps the scale or not | at once | no change |
 | Video: advanced | performance info | `s_adv_menu/s_perf_list` | `cl_showfps`, `metal_hud` | `client/cl_screen.c:SCR_Framecounter` (each frame); `client/refresh/metal/rm_main.c:RI_BeginFrame` (on change) | at once | no change |
 | Video: advanced | color intensity | `s_adv_menu/s_intensity_slider` | `gl1_intensity` (Metal) | `client/refresh/metal/rm_image.c:R_InitImages` (on `vid_restart`) | on leaving the page (Metal) | no change |
 | Video: advanced | overbrights | `s_adv_menu/s_overbrightbits_slider` | `gl1_overbrightbits` (Metal) | `client/refresh/metal/rm_main.c:RI_BeginFrame` (on change) | at once | no change |

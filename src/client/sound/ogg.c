@@ -273,6 +273,18 @@ OGG_InitTrackList(void)
 // --------
 
 /*
+ * Closes the current file. ogg_file is NULL
+ * wherever no track plays or is paused.
+ */
+static void
+OGG_CloseFile(void)
+{
+	stb_vorbis_close(ogg_file);
+	ogg_file = NULL;
+	ogg_status = STOP;
+}
+
+/*
  * Play a portion of the currently opened file.
  */
 void
@@ -298,8 +310,7 @@ static OGG_Read(void)
 		// just set the OGG state to stop and open a new file. The new
 		// files content is added to the sample queue after the remaining
 		// samples from the old file.
-		stb_vorbis_close(ogg_file);
-		ogg_status = STOP;
+		OGG_CloseFile();
 		ogg_numsamples = 0;
 
 		OGG_PlayTrack(va("%d", ogg_curfile), false, false);
@@ -345,8 +356,10 @@ OGG_Stream(void)
 				/* Read that number samples into the buffer, that
 				   were played since the last call to this function.
 				   This keeps the buffer at all times at an "optimal"
-				   fill level. */
-				while (paintedtime + MAX_RAW_SAMPLES - 2048 > s_rawend)
+				   fill level. A track that ends with none to
+				   follow stops the music (TASK379). */
+				while (ogg_status == PLAY &&
+					paintedtime + MAX_RAW_SAMPLES - 2048 > s_rawend)
 				{
 					OGG_Read();
 				}
@@ -428,16 +441,13 @@ OGG_PlayTrack(const char *track, qboolean cdtrack, qboolean immediate)
 			continue;
 		}
 
-		/* Check running music. */
-		if (ogg_status == PLAY)
-		{
-			OGG_Stop();
-		}
+		/* Stop running or paused music. */
+		OGG_Stop();
 
 		// fclose is not required on error with close_on_free=true
 		ogg_file = stb_vorbis_open_file(f, true, &res, NULL);
 
-		if (res != 0)
+		if (ogg_file == NULL)
 		{
 			Com_Printf("%s: '%s' is not a valid Ogg Vorbis file (error %i).\n",
 				__func__, name, res);
@@ -579,10 +589,13 @@ OGG_PlayTrack(const char *track, qboolean cdtrack, qboolean immediate)
 
 	int res = 0;
 
+	/* Paused music is still open. */
+	OGG_Stop();
+
 	// fclose is not required on error with close_on_free=true
 	ogg_file = stb_vorbis_open_file(f, true, &res, NULL);
 
-	if (res != 0)
+	if (ogg_file == NULL)
 	{
 		Com_Printf("%s: '%s' is not a valid Ogg Vorbis file (error %i).\n",
 			__func__, ogg_tracks[trackNo], res);
@@ -657,9 +670,7 @@ OGG_Stop(void)
 		return;
 	}
 
-
-	stb_vorbis_close(ogg_file);
-	ogg_status = STOP;
+	OGG_CloseFile();
 }
 
 /*
@@ -772,17 +783,18 @@ OGG_RecoverState(void)
 		return;
 	}
 
-	// Mkay, ultra evil hack to recover the state in case of
-	// shuffled playback. OGG_PlayTrack() does the shuffeling,
-	// so switch it of before and enable after state recovery.
-	int shuffle_state = ogg_shuffle->value;
-	Cvar_SetValue("ogg_shuffle", 0);
-
+	// The track is asked for at once (immediate), so OGG_PlayTrack()
+	// does no shuffling, and ogg_shuffle stays as it is (TASK379).
 	OGG_PlayTrack(va("%d", ogg_saved_state.curfile), false, true);
+
+	// No track was opened: ogg_file is NULL.
+	if (ogg_status != PLAY)
+	{
+		return;
+	}
+
 	stb_vorbis_seek_frame(ogg_file, ogg_saved_state.numsamples);
 	ogg_numsamples = ogg_saved_state.numsamples;
-
-	Cvar_SetValue("ogg_shuffle", shuffle_state);
 }
 
 /*

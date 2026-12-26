@@ -1799,6 +1799,20 @@ $(TESTDIR)/in_devices.inc: src/client/input/sdl3.c
 	${Q}mkdir -p $(@D)
 	${Q}sed -n '/^IN_Devices(void)/,/^}/{s/^IN_/td_/;p;}' $< > $@
 
+# and test_engine_writes.c what the client writes into a setting by itself, out of files that need SDL
+$(TESTDIR)/tests/unit/test_engine_writes.o: $(TESTDIR)/engine_writes.inc
+$(TESTDIR)/tests/unit/test_engine_writes.o: TEST_CFLAGS += -I$(TESTDIR)
+$(TESTDIR)/engine_writes.inc: src/client/cl_screen.c src/client/sound/sdl.c src/client/sound/ogg.c src/client/vid/glimp_sdl3.c
+	${Q}mkdir -p $(@D)
+	${Q}sed -n -E '/^(SCR_CalcVrect|SDL_UpdateScaletable|OGG_RecoverState|ClampDisplayIndexCvar)\(void\)/,/^}/{s/^[A-Z].*\(void\)/static void &/;p;}' $^ > $@
+$(TESTDIR)/tests/unit/test_engine_writes.o: $(TESTDIR)/frame_limits.inc $(TESTDIR)/hand_limit.inc
+$(TESTDIR)/frame_limits.inc: src/common/frame.c
+	${Q}mkdir -p $(@D)
+	${Q}sed -n '/^.if (vid_maxfps->value > 999/,/^.}/p;/^.if (cl_maxfps->value > 250/,/^.}/p' $< > $@
+$(TESTDIR)/hand_limit.inc: src/client/menu/menu.c
+	${Q}mkdir -p $(@D)
+	${Q}sed -n '/^.if (hand->value < 0/,/^.}/p' $< > $@
+
 # test_cbuf_lines.c includes cl_keyboard.c whole; its variables are the
 # ones of the client stubs, as above
 $(TESTDIR)/tests/unit/test_cbuf_lines.o: src/client/cl_keyboard.c
@@ -1850,6 +1864,11 @@ endif
 $(TESTDIR)/tests/unit/test_menu_hold.o : src/client/cl_screen.c src/client/cl_view.c src/client/refresh/metal/rm_hold.c
 $(TESTDIR)/tests/unit/test_menu_hold.o : TEST_CFLAGS += -fvisibility=hidden
 $(TESTDIR)/tests/unit/test_menu_hold.o : TEST_PRIVATE = yes
+
+# test_ogg.c (TASK379) includes ogg.c whole; the stubs of the client have its names
+$(TESTDIR)/tests/unit/test_ogg.o : src/client/sound/ogg.c
+$(TESTDIR)/tests/unit/test_ogg.o : TEST_CFLAGS += -fvisibility=hidden
+$(TESTDIR)/tests/unit/test_ogg.o : TEST_PRIVATE = yes
 
 # test_gamemap.c includes the game's g_main.c whole. -fcommon: the variables
 # that the engine has too are the engine's, not a second definition

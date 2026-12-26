@@ -200,17 +200,6 @@ TEST(vidrules_metal_scale_needs_a_scaler)
 	T_EQ_STR(why(VIDITEM_MFX_SCALE, "metal", 1, 0), "this GPU has no MetalFX");
 }
 
-TEST(vidrules_metal_frame_generation_is_greyed_whatever_bit_16_says)
-{
-	/* the renderer does not build it yet: bit 16 does not enable it */
-	for (int m = 0; m <= 31; m++)
-	{
-		for (int sc = 0; sc <= 3; sc++)
-		{
-		}
-	}
-}
-
 /*
  * TASK260: what the denoiser overlays on the scaler and the accumulation
  * (RM_Effect reads r_metalfx as 3 at r_rt_denoiser 2 while an effect is

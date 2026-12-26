@@ -86,6 +86,20 @@ stub_client_local(void)
 	Cmd_AddCommand("snd_restart", Stub_SndRestart_f);
 }
 
+/* What CL_Frame does for the fixed values of a multiplayer game (TASK379). */
+void
+stub_client_cheats(void)
+{
+	CL_FixCvarCheats();
+}
+
+/* as in a program that has been in no such game yet */
+void
+stub_client_cheats_anew(void)
+{
+	numcheatvars = 0;
+}
+
 /* The real precache command (FIX263); the test removes it again. */
 void
 stub_client_precache(void)

@@ -106,6 +106,8 @@ void stub_client_setenv(void);
 
 /* The client's own cvars and commands, for a test in a child (FIX454). */
 void stub_client_local(void);
+void stub_client_cheats(void);
+void stub_client_cheats_anew(void);
 
 /* Adds the real precache command (stub_client_cmds.c); the test removes it. */
 void stub_client_precache(void);

@@ -174,7 +174,9 @@ float Cvar_PlayersNumber(const char *n) { return Cvar_VariableValue(n); }
 /* FIX426: the player's write takes the cvar back (tests/unit/test_gfx_saved.c has the real one) */
 void Cvar_SetByPlayer(const char *n, const char *v) { Cvar_Set(n, v); if (Cvar_ServerWrote(n)) { server_wrote[0] = 0; } }
 void Cvar_SetValueByPlayer(const char *n, float v) { Cvar_SetValue(n, v); if (Cvar_ServerWrote(n)) { server_wrote[0] = 0; } }
-void Cvar_PutBack(const char *n, const char *v, int whose) { (void)whose; Cvar_Set(n, v); }
+/* the player's own value under a server's (TASK379): tests/unit/test_gfx_saved.c has the real two */
+cvar_own_t Cvar_OwnUnder(const char *n) { (void)n; return (cvar_own_t){ "", false }; }
+void Cvar_PutBackWhole(const char *n, const char *v, int whose, const cvar_own_t *own) { (void)whose; (void)own; Cvar_Set(n, v); }
 void Cvar_SetBack(const char *n, const char *v, int whose) { (void)whose; Cvar_Set(n, v); }
 qboolean Cmd_ExecutingLine(void) { return false; }
 qboolean Cbuf_ExecutingServerText(void) { return false; }
@@ -324,8 +326,9 @@ Optimize_Result(char *name, size_t len)
 /* TASK332: optimize.c's side of the result screen, which the test sets and reads */
 static vidoptres_in_t res_view;
 static const char *res_before[RTPRESET_MAXROWS], *res_after[RTPRESET_MAXROWS];
-static int res_rows, res_from_menu, res_choices[4];
+static int res_rows, res_from_menu, res_fits, res_choices[4];
 void Optimize_FromMenu(void) { res_from_menu++; }
+void Optimize_FitFromMenu(void) { res_from_menu++; res_fits++; }
 /* TASK374: optimize.c's side of "measure speed" */
 static const char *speed_refusal, *speed_why = "";
 static int speed_ends_game, speed_from_menu;
@@ -2367,11 +2370,11 @@ test_graphics_presets(void)
 	CHECK(GfxItem(page, "fit 3D resolution")->flags & QMF_GRAYED, "fit live under Custom");
 	SetCv(VIDGFX_SAVED_CVAR, "");	/* the one that is named was applied last, or none was */
 	GfxSet(VIDGFX_BALANCED, 1);
-	SetCv("optimize_rank", "hdr rt \"resolution\x01");   /* the player's own; a quote and a control byte stripped */
+	SetCv("optimize_rank", "hdr rt \"resolution\x01");	/* the player's own, of whatever text */
 	Open("metal", "15");
 	page = FitPage();
 	CHECK(!(GfxItem(page, "fit 3D resolution")->flags & QMF_GRAYED), "fit greyed under Balanced");
-	res_from_menu = 0;
+	res_from_menu = res_fits = 0;
 	cbuf_last[0] = 0;
 	Menu_SelectItem(page);
 	CHECK(!cbuf_last[0] && res_from_menu == 0, "fit ran on its first select: %s", cbuf_last);
@@ -2379,11 +2382,12 @@ test_graphics_presets(void)
 		((menucommon_s *)page->items[page->cursor])->statusbar &&
 		strstr(((menucommon_s *)page->items[page->cursor])->statusbar, "ENDS"), "fit does not warn first");
 	Menu_SelectItem(page);
-	/* the run reads the rank when it starts; the player's rank is put back by the line after it */
-	CHECK(!strcmp(cbuf_last, "optimize run fitted\nset optimize_rank \"hdr rt resolution\"\n"), "fit queued %s",
-		cbuf_last);
+	/* the run turns the size alone and leaves the rank */
+	CHECK(!strcmp(cbuf_last, "optimize run fitted\n"), "fit queued %s", cbuf_last);
 	CHECK(res_from_menu == 1, "fit's end does not open the result screen");
-	/* TASK389: where the console's buffer has no room for the whole command, nothing is written, and the line says so */
+	CHECK(res_fits == 1, "fit's run does not turn the size alone");
+	CHECK(!strcmp(Str("optimize_rank"), "hdr rt \"resolution\x01"), "fit wrote the rank: %s", Str("optimize_rank"));	/* TASK379 */
+	/* TASK389: where the console's buffer has no room for the whole command, no run is announced, and the line says so */
 	SetCv("optimize_rank", "rt hdr");
 	Open("metal", "15");
 	page = FitPage();
@@ -2393,7 +2397,7 @@ test_graphics_presets(void)
 	Menu_SelectItem(page);
 	Menu_SelectItem(page);
 	page->draw(page);
-	CHECK(!cbuf_last[0] && !strcmp(Str("optimize_rank"), "rt hdr") && !strcmp(line_drawn, "not started: try again in a moment"),
+	CHECK(!cbuf_last[0] && res_fits == 1 && !strcmp(Str("optimize_rank"), "rt hdr") && !strcmp(line_drawn, "not started: try again in a moment"),
 		"fit in a full buffer: queued %s, ranks %s, says %s", cbuf_last, Str("optimize_rank"), line_drawn);
 	page = GfxPage();
 	GfxItem(page, "measure speed");
@@ -2408,8 +2412,6 @@ test_graphics_presets(void)
 	CHECK(!cbuf_last[0], "it ran without a new warning");
 	Menu_SelectItem(page);
 	CHECK(!strcmp(cbuf_last, "optimize speed\n"), "with room it queued %s", cbuf_last);
-	SetCv("optimize_rank", "resolution");
-	CHECK(!strcmp(Str("optimize_rank"), "resolution"), "fit ranks %s", Str("optimize_rank"));
 	res_from_menu = 0;   /* the optimizer's own test counts from none */
 
 	/* 9b: FIX439: on every GPU with an upscaler, with and without ray tracing: a preset applied, r_metalfx written back
