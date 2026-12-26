@@ -35,7 +35,9 @@
 # than docs/menus/STRUCTURE.md allows, every letter is inside the window, also
 # after an item was pressed that asks or warns first, and opening and closing a
 # page writes nothing. Only a page that shows the same letters twice is walked
-# once.
+# once. tests/menu/menurows.h and menupads.h use the rows by key, gamepad,
+# a pinch and a tap: those with a page behind them, and those of a gamepad, with
+# what it lacks greyed (IN_Devices, which tests/unit/test_menu_saved.c tests).
 # tests/menu/optsearch_pres_test.c links the settings optimizer's search with
 # the Metal renderer's own presentation, scaler, denoiser and weapon's shadow
 # rules (FIX449, FIX474, FIX490): no two candidates of a search render the same, and
@@ -268,6 +270,9 @@ run_bounded()
 # where the player turned them off: menu.c asks IN_Devices, which tells the
 # three apart (TASK384).
 refuse "menu.c reads show_gamepad, which is set for the touch sticks too: ask IN_Devices" 'show_gamepad' \
+	src/client/menu/menu.c
+# and of what a gamepad has, a motor and a gyro, one place says it too, asked at every drawing
+refuse "menu.c reads what a gamepad has from sdl3.c's own flags: ask IN_Devices" 'show_(haptic|gyro)' \
 	src/client/menu/menu.c
 
 # the desktop build first, then iOS, then menu.c, then the optimizer's search, each under the bound
