@@ -257,6 +257,44 @@ wall(int n, float z, float gamma, unsigned char lm, int wrongside)
 	CHECK(wrong == 0);
 }
 
+/* gl_zfix: a red face in the very place of a green one is drawn over it, or stays behind it with the offset */
+static void
+zfix(int on)
+{
+	static const unsigned idx[6] = { 0, 1, 2, 0, 2, 3 };
+	static const float corner[4][2] = { { -1, -1 }, { 1, -1 }, { 1, 1 }, { -1, 1 } };
+	static const unsigned char white[4] = { 255, 255, 255, 255 };
+	rm_wvert_t v[4];
+	rmb_dyn_t d;
+	int i;
+
+	memset(v, 0, sizeof(v));
+	memset(&d, 0, sizeof(d));
+
+	for (i = 0; i < 4; i++)
+	{
+		v[i].pos[0] = corner[i][0];
+		v[i].pos[1] = corner[i][1];
+		v[i].pos[2] = 0.1f * corner[i][0];
+		v[i].pos[3] = 1;
+	}
+
+	d.kind = RM_DYN_TEXC;
+	d.tex = rmb_texture_upload(0, white, 1, 1, 0, 0);
+	d.color[1] = d.color[3] = 1;
+	begin();
+	rmb_pass_3d(0);
+	CHECK(rmb_draw_world_dyn(v, 4, idx, 6, &d, ident, &view, 0));
+	d.color[0] = 1;
+	d.color[1] = 0;
+	rmb_depth_offset(on);
+	CHECK(rmb_draw_world_dyn(v, 4, idx, 6, &d, ident, &view, 0));
+	rmb_depth_offset(0);
+	end();
+	rmb_texture_free(d.tex);
+	CHECK((at(32, 32, 0) == (on ? 0 : 255)) && (at(32, 32, 1) == (on ? 255 : 0)));
+}
+
 int
 main(int argc, char **argv)
 {
@@ -289,6 +327,8 @@ main(int argc, char **argv)
 		}
 
 		particles();
+		zfix(0);
+		zfix(1);
 		wall(0, 20, 1, 40, 0);
 		wall(1, 20, 1, 0, 0);
 		CHECK((at(32, 32, 0) > 120) && (at(2, 32, 0) < 40));

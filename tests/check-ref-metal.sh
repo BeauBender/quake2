@@ -5988,6 +5988,41 @@ else
 fi
 seg 21.5 "; HDR light ${hdrlight:-host test}, $hl_mutants mutants refused, $hl_pins limit pins, $hl_pmut mutants refused, $hlprobe"
 
+# a door on the host (TASK382): rm_surf.c and rm_warp.c whole, and a back end that counts the draws of a translucent
+# one and sees where gl_zfix is on; four scratch mutants of rm_surf.c must fail it
+door="" door_mut=0
+door_test() { # <rm_surf.c>: builds and runs it; 99 when it does not compile
+	# shellcheck disable=SC2086 # flags is a word list
+	cco $flags -Wno-sign-compare '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -I"$rm_dir" -o "${tmp:?}/rm_door_test" tests/metal/rm_door_test.c \
+		"$1" "$rm_dir/rm_warp.c" "$rm_dir/rm_light.c" "$rm_dir/rm_lightmap.c" "$rm_dir/rm_pure.c" "$rm_dir/rm_gbuf.c" \
+		"$rm_dir/common/mtl_matrix.c" "$rm_dir/common/mtl_ring.c" src/client/refresh/files/surf.c src/common/shared/shared.c \
+		-lm > "${tmp:?}/out" 2>&1 || return 99
+	ASAN_OPTIONS=symbolize=0:abort_on_error=0 "${tmp:?}/rm_door_test" > "${tmp:?}/out" 2>&1
+}
+if ! door_test "$rm_dir/rm_surf.c"; then
+	cat "${tmp:?}/out"
+	bad "tests/metal/rm_door_test.c failed or does not compile"
+else
+	door=$(sed -n 's/^rm_door_test: //p' "${tmp:?}/out" | tail -n 1)
+	case $door in *", 0 failed") ;; *) bad "tests/metal/rm_door_test.c printed no result line"; door="";; esac
+	if [ "$mskip" != 1 ]; then
+	for door_m in 's/!R_DrawTranslucentFace(w, /0 \&\& &/' 's/d.nowrite = !depth_write;/d.nowrite = depth_write * 0;/' \
+		's/rmb_depth_offset(gl_zfix->value != 0);/;/' 's/rmb_depth_offset(0);/;/'; do
+		sed "$door_m" "$rm_dir/rm_surf.c" > "${tmp:?}/rm_surf_door.c"
+		rc=0
+		door_test "${tmp:?}/rm_surf_door.c" || rc=$?
+		if cmp -s "$rm_dir/rm_surf.c" "${tmp:?}/rm_surf_door.c" || [ "$rc" = 99 ]; then
+			bad "the door's mutant ($door_m) changes nothing or does not compile"
+		elif [ "$rc" = 0 ]; then
+			bad "tests/metal/rm_door_test.c passes a mutant ($door_m)"
+		else
+			door_mut=$((door_mut + 1))
+		fi
+	done
+	fi
+fi
+seg 21.55 "; door ${door:-host test}, $door_mut mutants refused"
+
 # what the settings from the OpenGL 3.2 renderer draw (TASK382): tests/metal/rmb_look_probe.m, on the GPU with no window
 # and no ray tracing: the real back ends, and rm_rtfx.c with the host's stubs in place of the effects' scenes
 look="GPU probe skipped"
