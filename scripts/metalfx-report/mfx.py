@@ -58,7 +58,7 @@ GATING_PREFIXES = ("r_rt_", "r_metalfx")  # the cvars whose absence stops a scen
 # frame draws characters that scripts/pins/text/<demo>-every<N>.txt does not declare, and no such file declares none, so
 # a cadence with no text file for the demo fails a record as soon as a captured frame holds any text: the default is one that has it (demo1.dm2: 1 and 30).
 DEFAULT_EVERY = 30
-MAX_ENGINE_ARGS = 127  # the engine refuses an argc over 128 (argproc.c MAX_NUM_ARGVS), its own name being the first
+MAX_ENGINE_ARGS = 143  # the engine refuses an argc over 144 (argproc.c MAX_NUM_ARGVS), its own name being the first
 MAX_MODE = 30  # r_metalfx_modes is a bit set, one bit per mode
 
 
@@ -149,7 +149,7 @@ def default_cvars(base_cv, noset, options, scenarios, archived):
     """cvar -> its default, set first by every engine run: the cvars an option sets, those a scenario
     sets that gate a feature, and the gating cvars the probe's cvarlist marks as archived (the only
     ones config.cfg could carry from a run to the next). Every other cvar starts at its default in a
-    new engine process, and each +set costs three of the engine's 128 arguments. Only a cvar the
+    new engine process, and each +set costs three of the engine's 144 arguments. Only a cvar the
     engine reports and lets be set."""
     names = set(c for c in base_cv if c.startswith(GATING_PREFIXES) and c in archived)
     for o in options:
@@ -550,12 +550,15 @@ def load1():
 
 # The cvars every run sets itself, on the command line because the window, the renderer and the sound
 # read them before any console script runs. Every other cvar a run sets, however many, goes through
-# RUN_CFG: the engine stops at 128 arguments (argproc.c) and each +set would cost three of them.
+# RUN_CFG: the engine stops at 144 arguments (argproc.c) and each +set would cost three of them.
 # RUN_CFG runs after the renderer is loaded, so a cvar the engine reads only at init, or one that is
 # latched, must stay on the command line (here), never go in the script.
 FIXED_SETS = (("vid_renderer", "metal"), ("vid_fullscreen", "0"), ("r_mode", "-1"), ("s_initsound", "0"),
               ("vid_highdpiaware", "0"), ("r_vsync", "0"))
 FIXED_NAMES = frozenset([k for k, _ in FIXED_SETS] + ["r_customwidth", "r_customheight"])
+# on by default in ref_metal and off here, as scripts/pins.sh records a scenario (original_look, TASK382); a scenario's
+# or an option's own value comes later and wins
+ORIGINAL_LOOK = {"r_pixel_dlights": "0", "r_particle_fade": "0", "r_water_ripple": "0"}
 RUN_CFG = "mfx-run.cfg"  # written into <binary dir>/baseq2 for one run (where pins.sh puts a demo script), removed after it
 
 
@@ -580,7 +583,7 @@ def run_cfg_text(ctx, scenario_sets, extra_sets):
     be one console token is refused with its cvar name: the engine splits a line at a quote, a
     semicolon or a newline, and a value with a space is two."""
     lines = ["// scratch console script of scripts/metalfx-report.sh, deleted when the run ends"]
-    for k, v in sorted(ctx.defaults.items()) + list(scenario_sets) + list(extra_sets):
+    for k, v in sorted({**ctx.defaults, **ORIGINAL_LOOK}.items()) + list(scenario_sets) + list(extra_sets):
         check_console_set(k, v)
         lines.append("set %s %s" % (k, v))
     return "\n".join(lines) + "\n"
@@ -855,9 +858,9 @@ def diff_frames(ctx, a, b):
 
 
 # The words of one `scripts/pins.sh record` engine command line besides the scenario's own: its name, -datadir
-# and -portable with the path (3), the eleven driver `+set` pairs (33, con_notifytime among them), pins_record trace.q2r (3), pins_seed (3)
+# and -portable with the path (3), the original look (9, ORIGINAL_LOOK), the eleven driver `+set` pairs (33, con_notifytime among them), pins_record trace.q2r (3), pins_seed (3)
 # and +demomap with the demo (2). Each `set` line of the scratch scenario adds three more (build_args).
-PINS_FIXED_WORDS = 1 + 3 + 33 + 3 + 3 + 2
+PINS_FIXED_WORDS = 1 + 3 + 9 + 33 + 3 + 3 + 2
 
 
 # what the engine logs when r_metalfx 3 runs as 2, no ray-traced effect being wanted (RM_FX_Read), and the
@@ -935,7 +938,7 @@ RECORD_LIMIT = MAX_ENGINE_ARGS + 1  # the most words (the engine's own name incl
 
 def check_records(scen_dir, options, names):
     """The record of a scenario with no option puts every cvar of the scratch scenario on the engine's command line
-    (pins.sh passes each as a +set pair, which this generator cannot change): when even that one is over the engine's 128
+    (pins.sh passes each as a +set pair, which this generator cannot change): when even that one is over the engine's 144
     arguments the scenario cannot be measured and the run is refused, naming the scenario. An option's record that is over
     it is not: that row alone is skipped, and the (option, scenario, reason) of each is returned. So is a row for
     which runs_as_two holds while its scenario names another line: the record would have to name both (FIX368)."""

@@ -28,6 +28,7 @@
 
 #include "../../src/client/refresh/metal/rm_model.c"
 #include "../../src/client/refresh/metal/header/rm_rtdir.h"
+#include "../../src/client/refresh/metal/common/rm_pres_table.h"
 #define PM_WORLD
 #include "../unit/placedmap.h"
 
@@ -53,9 +54,13 @@ int registration_sequence, r_framecount;
 byte gammatable[256];
 vec3_t vup, vpn, vright;
 
-static cvar_t t_zero, t_modulate, t_fixsky, t_level;
+static cvar_t t_zero, t_modulate, t_fixsky, t_level, t_colorlight = { .value = 1 };
 cvar_t *metal_stats = &t_zero, *gl1_flashblend = &t_zero, *gl1_minlight = &t_zero;
 cvar_t *r_modulate = &t_modulate, *r_fixsurfsky = &t_fixsky, *r_lightlevel = &t_level;
+cvar_t *gl3_colorlight = &t_colorlight;
+static cvar_t t_pixel = { .name = "r_pixel_dlights" }, t_dynamic = { .value = 1 };
+cvar_t *r_pixel_dlights = &t_pixel, *gl1_dynamic = &t_dynamic;
+float rm_sw_gamma = 1;
 
 static byte t_file[3 << 20];
 static int t_len;
@@ -193,6 +198,19 @@ void rmb_buffer_free(int id) { (void)id; }
 int rmb_texture_array(int slices) { (void)slices; return 1; }
 void rmb_texture_free(int id) { (void)id; }
 
+static rm_plights_t t_lights;   /* the last that the front end sent; a count of 0 is none */
+
+void
+rmb_draw_lights(const rm_plights_t *l)
+{
+	memset(&t_lights, 0, sizeof(t_lights));
+
+	if (l)
+	{
+		t_lights = *l;
+	}
+}
+
 int
 rmb_texture_region(int id, int slice, int x, int y, int w, int h, const unsigned char *rgba, long stride)
 {
@@ -219,6 +237,16 @@ rmb_draw_alias(const rm_avert_t *v, unsigned nv, const unsigned short *idx, unsi
 	(void)mvp;
 	(void)vp;
 	return 1;
+}
+
+static int t_pres = RM_PRES_STOCK;
+
+float
+RM_Effect(const cvar_t *cv)
+{
+	float v;
+
+	return rm_pres_row(t_pres, cv->name ? cv->name : "", &v) ? v : cv->value;
 }
 
 /* ---- a map ---- */
@@ -569,6 +597,24 @@ test_sky(void)
 		/* the entity over the lit face has its light; over the sky's last luxel nothing outside the data is read */
 		t_point(1, 14, 14, c);
 		CHECK(t_is(c, t_light(672) / 255.0f, t_light(673) / 255.0f, t_light(674) / 255.0f));
+
+		/* gl3_colorlight 0 (TASK382): the same light without its colour, under a model and in the lightmap */
+		{
+			const float grey = (t_light(672) + t_light(673) + t_light(674)) / 3.0f / 255.0f;
+			const byte *lm = LM_SliceBuffer(fa[1].lightmaptexturenum) +
+				(fa[1].light_t * RM_LM_WIDTH + fa[1].light_s) * RM_LM_BYTES;
+
+			CHECK((lm[0] != lm[1]) || (lm[1] != lm[2]));
+			t_colorlight.value = 0;
+			t_point(1, 14, 14, c);
+			CHECK(t_is(c, grey, grey, grey));
+			r_worldmodel->surfaces[1].dirty_lightmap = false;
+			R_LightColorChanged();
+			CHECK(fa[1].dirty_lightmap);
+			CHECK(R_BuildLightMap(&r_worldmodel->surfaces[1], (byte *)lm, RM_LM_WIDTH * RM_LM_BYTES));
+			CHECK((lm[0] == lm[1]) && (lm[1] == lm[2]));
+			t_colorlight.value = 1;
+		}
 		t_point(0, 64, 64, c);
 
 		CHECK(t_map("skyfit", f, 2, fits) && t_data(fits));
@@ -1006,6 +1052,127 @@ test_placed(void)
 	}
 }
 
+/* TASK382, r_pixel_dlights: the lights go to the draws, in a turned door's own space for the door, and into no lightmap */
+static void
+test_pixel_lights(void)
+{
+	static dlight_t dl[MAX_DLIGHTS + 8];
+	entity_t door;
+	int i;
+
+	for (i = 0; i < MAX_DLIGHTS + 8; i++)
+	{
+		dl[i].origin[0] = 100;
+		dl[i].origin[1] = 50 + i;
+		dl[i].intensity = 200;
+		dl[i].color[1] = 0.5f;
+	}
+
+	memset(&door, 0, sizeof(door));
+	door.origin[0] = 100;
+	door.angles[1] = 90;   /* its x axis is the world's y */
+	r_newrefdef.dlights = dl;
+	r_newrefdef.num_dlights = 1;
+	r_newrefdef.vieworg[0] = 100;
+	r_newrefdef.vieworg[1] = 20;
+
+	R_PixelLightsView(1);
+	R_PixelLights(NULL);
+	CHECK(t_lights.count == 0);   /* off */
+
+	t_pixel.value = 1;
+	R_PixelLightsView(0);
+	R_PixelLights(NULL);
+	CHECK(t_lights.count == 0);   /* a resolve lights the walls */
+
+	R_PixelLightsView(1);
+	R_PixelLights(NULL);
+	CHECK((t_lights.count == 1) && (t_lights.eye[0] == 100) && (t_lights.eye[1] == 20));
+	CHECK((t_lights.light[0][0] == 0) && (t_lights.light[0][1] == 30) && (t_lights.light[0][3] == 200));
+	CHECK((t_lights.color[0][0] == 0) && (t_lights.color[0][1] == 0.5f) && (t_lights.gamma == rm_sw_gamma));
+
+	t_pres = RM_PRES_RETRO;   /* Retro reads the setting as 0 */
+	R_PixelLightsView(1);
+	R_PixelLights(NULL);
+	CHECK(t_lights.count == 0);
+	t_pres = RM_PRES_STOCK;
+	R_PixelLightsView(1);
+
+	R_PixelLights(&door);
+	CHECK((fabsf(t_lights.eye[0] - 20) < 0.001f) && (fabsf(t_lights.eye[1]) < 0.001f));
+	CHECK((fabsf(t_lights.light[0][0] - 30) < 0.001f) && (fabsf(t_lights.light[0][1]) < 0.001f));
+
+	r_newrefdef.num_dlights = MAX_DLIGHTS + 8;
+	R_PixelLights(NULL);
+	CHECK((t_lights.count == RM_PLIGHTS) && (t_lights.light[RM_PLIGHTS - 1][1] == 30 + RM_PLIGHTS - 1));
+
+	t_dynamic.value = 0;
+	R_PixelLightsView(1);
+	R_PixelLights(NULL);
+	CHECK(t_lights.count == 0);
+	t_dynamic.value = 1;
+	t_pixel.value = 0;
+	R_PixelLightsView(1);
+	r_newrefdef.num_dlights = 0;
+	VectorClear(r_newrefdef.vieworg);
+}
+
+/* TASK382: with r_pixel_dlights 1 no surface is marked for a light, of the world or of a door, so no lightmap has it too */
+static void
+test_pixel_marks(void)
+{
+	static const t_face_t f = { 0, 64, 0, { 0, 255, 255, 255 } };
+	static dlight_t dl = { .origin = { 32, 32, 20 }, .color = { 1, 0.5f, 0 }, .intensity = 200 };
+	model_t door;
+	int on, i;
+
+	CHECK(t_map("marks", &f, 1, 75));
+	door = *r_worldmodel;   /* its nodes are the world's, as a door's are */
+	r_newrefdef.dlights = &dl;
+	r_newrefdef.num_dlights = 1;
+
+	for (on = 0; on < 2; on++)
+	{
+		msurface_t *s = r_worldmodel->surfaces;
+
+		t_pixel.value = on;
+		R_PixelLightsView(1);
+		r_framecount += 10;
+		s->dlightframe = 0;
+		R_PushDlights();
+		CHECK((s->dlightframe == r_framecount + 1) == !on);
+		CHECK(on || s->dlightbits);
+		s->dlightframe = 0;
+		R_MarkBrushLights(&door);
+		CHECK((s->dlightframe != 0) == !on);
+	}
+
+	t_pixel.value = 0;
+	R_PixelLightsView(1);
+
+	/* gl3_colorlight 0: a light has no colour either, where it is taken for the frame, and the client's own stays */
+	for (on = 0; on < 2; on++)
+	{
+		const float *c;
+
+		t_colorlight.value = on;
+		r_newrefdef.dlights = &dl;
+		r_newrefdef.num_dlights = 1;
+		R_TakeDlights();
+		CHECK(r_newrefdef.num_dlights == 1);
+		c = r_newrefdef.dlights[0].color;
+		CHECK(on ? ((c[0] == 1) && (c[1] == 0.5f) && (c[2] == 0)) : ((c[0] > 0) && (c[0] == c[1]) && (c[1] == c[2])));
+
+		for (i = 0; i < 3; i++)
+		{
+			CHECK(dl.color[i] == 1 - 0.5f * i);
+		}
+	}
+
+	r_newrefdef.dlights = NULL;
+	r_newrefdef.num_dlights = 0;
+}
+
 int
 main(int argc, char **argv)
 {
@@ -1042,6 +1209,8 @@ main(int argc, char **argv)
 	test_point();
 	test_again();
 	test_placed();
+	test_pixel_lights();
+	test_pixel_marks();
 	Mod_FreeAll();
 
 	printf("rm_lightload_test: %d checks, %d failed\n", checks, failures);

@@ -396,6 +396,13 @@ extern	cvar_t	*vid_fullscreen;
 extern  cvar_t  *vid_renderer;
 extern  char    vid_loaded_renderer[32];
 
+/* the renderer of a player who has chosen none */
+#ifdef __APPLE__
+#define VID_DEFAULT_RENDERER "metal"
+#else
+#define VID_DEFAULT_RENDERER "gl3"
+#endif
+
 /* The name of the renderer that runs: the loaded one, or vid_renderer while
    none is loaded. The two differ where vid_renderer was changed with no
    vid_restart since, and in a static build, which runs its one renderer and

@@ -299,6 +299,7 @@ static const struct
 	{ "cvar", "r_metalfx_modes", NULL, "r_metalfx_modes may not be set by the server.\n" },
 	{ "cvar", "r_rt_available", NULL, "r_rt_available may not be set by the server.\n" },
 	{ "cvar", "r_gpu", NULL, "r_gpu may not be set by the server.\n" },
+	{ "cvar", "vid_gl3_taken", NULL, "vid_gl3_taken may not be set by the server.\n" },
 	{ "cvar", "r_hdr_headroom", NULL, "r_hdr_headroom may not be set by the server.\n" },
 	{ "cvar", "vid_gpu_speed", NULL, "vid_gpu_speed may not be set by the server.\n" },
 	{ "cvar", "allow_download", NULL, "allow_download may not be set by the server.\n" },

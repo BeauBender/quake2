@@ -2857,6 +2857,7 @@ static const char *const speed_free[][2] = {
 	{ "cl_maxfps vid_maxfps cl_async busywait vid_displayrefreshrate", "the pace: idle time is not counted" },
 	{ "vid_renderer vid_rate vid_displayindex vid_highdpiaware r_msaa_samples",
 		"read as the renderer starts or opens its window, and r_msaa_samples not by Metal" },
+	{ "vid_gl3_taken", "a mark, read once as the engine starts" },
 	{ "cl_loadpaused cl_audiopaused cl_unpaused_scvis", "the pause of a game's load, and what goes on in a pause" },
 	{ "cl_footsteps cl_limitsparksounds", "sounds" },
 	{ "cin_force43", "cinematics" },

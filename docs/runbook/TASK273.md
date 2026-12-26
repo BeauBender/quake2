@@ -152,7 +152,7 @@ On the tree the shape rule changes nothing: both `rs.py`s count 22 shader files 
 1770 runs of 8, 41 repeated pairs (measured at the merge of FIX260 into TASK266; 20 and 30, 233 and 1835, 44 when
 FIX260 came in).
 
-### The allowlist: 40 pairs, `dup_cap` 40
+### The allowlist: 39 pairs, `dup_cap` 39
 
 The pairs found when the check came in were 44. Main's TASK25 then folded the sun's lightmap gate into the shared
 `rm_rtsun_px_trace`, which struck its three pairs (for `rm_rtsun_trace` and `rm_rtsun_trace_lo`; `rm_rtsun_up` still
@@ -161,13 +161,15 @@ keeps its own copy of the gate, at about :641-652 of `rm_rtsun.metal`, which mat
 of 8, so it is not found) (`dup_cap` 44 to 41), and moved the water's two trace loops out
 of `rm_rtw_trace` and `rm_rtw_trace_ws` into `rm_rtw_ss_px` and `rm_rtw_ws_px`, where its three pairs are listed
 now under the new names with the same reasons. TASK196 (HD6) put the term and the resolve of the two render-stage
-shadow resolves into one shared call, `mtl_rts_resolve`, which struck their pair (41 to 40). In `dup_known` today:
+shadow resolves into one shared call, `mtl_rts_resolve`, which struck their pair (41 to 40). TASK382 gave the stock world vertex functions one body of
+their own, `rm_world_vary`, which struck row 7 below (40 to 39); `world` and `particles` kept every byte. In
+`dup_known` today:
 
 - 10 are the five render-stage position helpers that AR-16 and AR-21 own. AR-46 counts six: the water's
   position helper takes the pixel coordinates as an argument, so its body differs and it is not detected.
 - 6 are the four float4-to-`mtl_rgba_t` adapters.
 - 3 are the stock shadow trace and its two copies, kept apart on purpose by TASK59 slice 1b.
-- 21 are other copies: kernels at the drawn and the traced size, upsample taps, and helpers whose comment names
+- 20 are other copies: kernels at the drawn and the traced size, upsample taps, and helpers whose comment names
   the function they follow.
 
 Folding any of them into a `common/` header changes what the compiler inlines, and TASK262 found that this can

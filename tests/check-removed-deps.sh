@@ -79,7 +79,7 @@ if [ -n "$hits" ]; then
 	fail=1
 fi
 # Homebrew: the owner has not approved it anywhere, CI included, and macOS
-# needs nothing beyond Xcode's toolchain. The scan covers every tracked file,
+# needs nothing beyond Xcode's toolchain and its Metal compiler. The scan covers every tracked file,
 # so every place CI can run something from (workflows, local actions wherever
 # they live, scripts, tests, the Makefile) and a symlink's target is scanned
 # as itself; untracked files are ignored, like the rest of this check. Only

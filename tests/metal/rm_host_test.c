@@ -4386,6 +4386,9 @@ test_trans(void)
 
 	CHECK(rm_inverse_intensity(1, 2) == 0.5f && rm_inverse_intensity(1, 1) == 1 && rm_inverse_intensity(1.5f, 2) == 0.75f);
 	ii = rm_inverse_intensity(1, 2);
+	/* a translucent brush entity: the world's colour at gl1's alpha (TASK382) */
+	rm_trans_bmodel_color(0.5f, rgba);
+	CHECK(rgba[0] == 0.5f && rgba[1] == 0.5f && rgba[2] == 0.5f && rgba[3] == 0.25f);
 	rm_trans_color(ii, 0.33f, rgba);
 	CHECK(rgba[0] == 0.5f && rgba[1] == 0.5f && rgba[2] == 0.5f && rgba[3] == 0.33f);
 	rm_trans_color(ii, 0.66f, rgba);
@@ -6799,6 +6802,17 @@ test_lm_dlight(void)
 		CHECK(out[0][4] == 92 && out[0][5] == 46 && out[0][6] == 23 && out[0][7] == 92 && out[1][4] == 92);
 		/* no light data: 255 everywhere and 1 (gl1 adds no dynamic light then) */
 		CHECK(rm_lm_styles(NULL, 3, 2, 1, one, 1.0f, bl) == 1 && bl[0] == 255 && bl[17] == 255);
+
+		/* gl3_colorlight 0: each colour its own average, and nothing behind the last (TASK382) */
+		{
+			float grey[9] = { 90, 30, 0, 12, 12, 12, 7, 8, 9 };
+
+			rm_light_grey(grey, 2);
+			CHECK(grey[0] == 40 && grey[1] == 40 && grey[2] == 40 && grey[3] == 12 && grey[5] == 12);
+			CHECK(grey[6] == 7 && grey[7] == 8 && grey[8] == 9);
+			rm_light_grey(grey, 0);
+			CHECK(grey[0] == 40 && grey[6] == 7);
+		}
 	}
 
 	/* 120 above: frad 80, the luxels nearer than 16 only: (1, 0) and (1, 1) at 8, 72 each */
@@ -9354,6 +9368,63 @@ test_gpu_busy(void)
 	CHECK(b.frames == 3 && fabs(b.at - 0.021) < 1e-9 && fabs(b.last - 100.031) < 1e-9);
 }
 
+/* TASK382: the brightness of the 2D pictures, and which particles get a soft edge */
+static void
+test_look_settings(void)
+{
+	rm_avert_t v[8];
+	int i;
+
+	CHECK(rm_2d_bright(1, 1.2f) == 1);
+	CHECK(rm_2d_bright(NAN, 1.2f) == 1);
+	CHECK(rm_2d_bright(-3, 1) == 0);
+	CHECK(rm_2d_bright(INFINITY, 1) == RM_2D_BRIGHT_MAX);
+	CHECK(fabsf(rm_2d_bright(1.5f, 2) - sqrtf(1.5f)) < 1e-6f);
+	CHECK(isfinite(rm_2d_bright(10, 0)));
+
+	memset(v, 0, sizeof(v));
+
+	for (i = 0; i < 4; i++)
+	{
+		v[i].pad[1] = 1;   /* a round point; the second is square */
+	}
+
+	rm_point_fade(v, 2, 0);
+	CHECK((v[0].pad[1] == 1) && (v[4].pad[1] == 0));
+	rm_point_fade(v, 2, NAN);
+	CHECK((v[0].pad[1] == 1) && (v[4].pad[1] == 0));
+	rm_point_fade(v, 2, INFINITY);
+	CHECK((v[0].pad[1] == RM_POINT_SOFT + RM_FADE_MAX) && (v[3].pad[1] == RM_POINT_SOFT + RM_FADE_MAX) && (v[4].pad[1] == 0));
+	for (i = 0; i <= 20; i++)
+	{
+		const mtl_ripple_t d = mtl_water_ripple(i / 20.0f, 0.3f, 1e6f), e = mtl_water_ripple(i / 20.0f, 1, 5);
+
+		CHECK((fabsf(d.u) <= 0.00666f) && (fabsf(d.v) <= 0.00666f));
+		CHECK(e.v == 0);   /* nothing across an edge */
+	}
+
+	/* a light of intensity 308 in the wall gives a whole step of the lightmap at its foot, and ends at 256 units */
+	CHECK(fabsf(mtl_pixel_light(0, 0, 0, 0, 0, 1, 308) - 1) < 1e-6f);
+	CHECK(mtl_pixel_light(0, 0, -1, 0, 0, 1, 308) == 0);
+	CHECK(mtl_pixel_light(256, 0, 0, 0, 0, 1, 308) == 0);
+	CHECK(mtl_pixel_light(0, 0, 5, 0, 0, 1, 40) == 0);
+	CHECK(mtl_pixel_light(0, 0, 5, 0, 0, 1, NAN) == 0);
+	CHECK(mtl_pixel_light(NAN, 0, 5, 0, 0, 1, 300) == 0);
+	/* off the axis, by hand from the comment's rule: the way (30, 0, 40) is 50 long and 40 of it off the wall, so
+	   200 - 52 - 50 = 98 are left; the place 32 units higher is (30, 0, 72), 78 away, and its angle is 72 / 78:
+	   98 * 72 / 78 / 256 = 0.353365 (0.3828 without the angle, 0.3678 from 64 units higher, 0.3062 from the light) */
+	CHECK(fabsf(mtl_pixel_light(30, 0, 40, 0, 0, 1, 200) - 0.353365f) < 1e-5f);
+	/* a light in the wall's plane: (60, 0, 0) is 60 long, 300 - 52 - 60 = 188, (60, 0, 32) is 68: 188 * 32 / 68 / 256 */
+	CHECK(fabsf(mtl_pixel_light(60, 0, 0, 0, 0, 1, 300) - 0.345588f) < 1e-5f);
+	/* a wall that faces x: (24, 7, 0) is 25 long, 205 - 52 - 25 = 128, (56, 7, 0) is 56.435804: 0.5 * 56 / 56.435804 */
+	CHECK(fabsf(mtl_pixel_light(24, 7, 0, 1, 0, 0, 205) - 0.496139f) < 1e-5f);
+	CHECK(mtl_pixel_light_add(0.25f, 0.5f, 1) == 0.75f);
+	CHECK(fabsf(mtl_pixel_light_add(0.5f, 0.75f, 2) - 1) < 1e-6f);
+	CHECK(mtl_point_soft(0, 0, 5, 1.2f) == 1);
+	CHECK(mtl_point_soft(5, 0, 5, 1.2f) == 0);
+	CHECK(mtl_point_soft(9, 9, 5, 1.2f) == 0);
+}
+
 int
 main(void)
 {
@@ -9386,6 +9457,7 @@ main(void)
 	test_raw8();
 	test_fan();
 	test_pipe_2d();
+	test_look_settings();
 	test_texture_mode();
 	test_image_sampler();
 	test_dir_of();

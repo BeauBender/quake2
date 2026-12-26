@@ -308,7 +308,7 @@ t_shared() {
 # with "argc > MAX_NUM_ARGVS" when argc, the binary included, is above
 # MAX_NUM_ARGVS; the record passes three words for each set line on top of its
 # own. Each scenario is counted as a seeded dry run with the trace on, the
-# most the driver adds (pins_record and pins_seed), from the words of the
+# most the driver adds (pins_record and pins_seed; under Metal the original look too, TASK382), from the words of the
 # command line the dry run prints (no word of it holds a space: a scenario
 # value cannot, and the scratch paths here hold none)
 # ARGC_FLOOR: the fewest words of any real record line, rounded down. The driver's
@@ -340,7 +340,7 @@ t_argcount() {
 		_d=demo1.dm2
 		[ "$_s" != cinematic ] || _d=idlog.cin
 		if ! PINS_BIN="$_a/eng" PINS_STORE="$_a/store" PINS_BASEDIR="$_a/gd" PINS_DEMO=$_d PINS_SEED=1 PINS_DRYRUN=1 \
-			/bin/bash "$1/scripts/pins.sh" record gl1 "$_s" > "$_a/line" 2> "$_a/err"; then
+			/bin/bash "$1/scripts/pins.sh" record metal "$_s" > "$_a/line" 2> "$_a/err"; then
 			fail "the dry run of $_s failed: $(head -n 1 "$_a/err")"
 			continue
 		fi
@@ -514,9 +514,9 @@ mutant argc-restated-defaults pins/scenarios/rt-all-metalfx2.cfg 'set r_rt_tempo
 mutant argc-dryrun-silent pins.sh 'if [ -n "${PINS_DRYRUN:-}" ]; then echo "$bin ${engine_args[*]}"; return 0; fi' \
 	'if [ -n "${PINS_DRYRUN:-}" ]; then return 0; fi' t_argcount
 mutant argc-st-unseeded pins.sh 'line=$(PINS_SEED=1 PINS_DEMO=$d' 'line=$(PINS_DEMO=$d' t_argsame
-mutant argc-limit-moved ../src/common/argproc.c '#define MAX_NUM_ARGVS 128' '#define MAX_NUM_ARGVS 130' t_mfxlimit
-mutant mfx-limit-doubled metalfx-report/mfx.py 'MAX_ENGINE_ARGS = 127' "$(printf '%s\n' 'MAX_ENGINE_ARGS = 127' 'MAX_ENGINE_ARGS = 127')" t_mfxlimit
-mutant argc-limit-doubled ../src/common/argproc.c '#define MAX_NUM_ARGVS 128' "$(printf '%s\n' '#define MAX_NUM_ARGVS 128' '#define MAX_NUM_ARGVS 128')" t_mfxlimit
+mutant argc-limit-moved ../src/common/argproc.c '#define MAX_NUM_ARGVS 144' '#define MAX_NUM_ARGVS 146' t_mfxlimit
+mutant mfx-limit-doubled metalfx-report/mfx.py 'MAX_ENGINE_ARGS = 143' "$(printf '%s\n' 'MAX_ENGINE_ARGS = 143' 'MAX_ENGINE_ARGS = 143')" t_mfxlimit
+mutant argc-limit-doubled ../src/common/argproc.c '#define MAX_NUM_ARGVS 144' "$(printf '%s\n' '#define MAX_NUM_ARGVS 144' '#define MAX_NUM_ARGVS 144')" t_mfxlimit
 # FIX357: the log-line key
 mutant logline-record-passes pins.sh 'if [ -z "$reason" ]; then judge_log "$out/engine.log" "$scenario" "the engine"; fi' ':' t_logline
 mutant logline-reference-unread pins.sh 'judge_log "$ref_dir/engine.log" "$scenario" "the reference $ref_dir"' ':' t_logline
