@@ -55,6 +55,7 @@ typedef struct
 
 static _Alignas(8) byte fb_map[16384];
 static int fb_len;
+extern size_t maxhunksize;	/* of hunk.c: what the last Hunk_Begin reserved */
 
 static void
 fb_lump(int lump, const void *data, int len)
@@ -814,6 +815,199 @@ fb_light_point_past_cases(void)
 	}
 }
 #endif
+
+/*
+ * D14: a map of FB_FACES faces, one node and two leafs, with a submodel of
+ * these faces under this head: a node, or -1 - leaf for a submodel that is
+ * one leaf (qbsp3 writes them without a face, base2 has one).
+ */
+static void
+fb_submodel(int headnode, int firstface, int numfaces, int ok)
+{
+	static const fb_kind_t kind = {0, 4, 1, -1, -1};
+	dmodel_t models[2] = {{{0}, {0}, {0}, 0, 0, FB_FACES}, {{0}, {0}, {0}, headnode, firstface, numfaces}};
+
+	fb_build(&kind, 1, 0);
+	fb_lump(LUMP_MODELS, models, sizeof(models));
+
+	if (ok)
+	{
+		fb_built_loads(&kind, 1);
+	}
+	else
+	{
+		fb_built_refused("submodel 1 ");
+	}
+}
+
+static void
+fb_submodel_cases(void)
+{
+	fb_submodel(0, 0, FB_FACES, 1);
+	fb_submodel(0, FB_FACES - 1, 1, 1);
+	fb_submodel(0, FB_FACES, 0, 1);
+	fb_submodel(0, FB_FACES, 1, 0);
+	fb_submodel(0, 0, FB_FACES + 1, 0);
+	fb_submodel(0, FB_FACES + 1, 0, 0);
+	fb_submodel(0, -1, 1, 0);
+	fb_submodel(0, 1, -1, 0);
+	fb_submodel(0, INT_MAX, INT_MAX, 0);
+
+	fb_submodel(1, 0, 1, 0);
+	fb_submodel(INT_MAX, 0, 0, 0);
+	fb_submodel(-1, 0, 0, 1);
+	fb_submodel(-2, FB_FACES, 0, 1);
+	fb_submodel(-3, 0, 0, 0);
+	fb_submodel(INT_MIN, 0, 0, 0);
+	/* no compiler writes a face under a leaf, and it does no harm: no lights are marked from there */
+	fb_submodel(-1, 0, 1, 1);
+}
+
+/*
+ * A map of numfaces faces that share their edges: each has numedges of
+ * them, and the last face has lastedges. It loads, or is refused for the
+ * reason why. A last face that is broken names an edge the map has not.
+ */
+static void
+fb_shared(int numfaces, int numedges, int lastedges, int broken, const char *why)
+{
+	static const fb_kind_t kind = {SURF_SKY, 4, 0, -1, -1};
+	const int numsurfedges = numedges + lastedges;
+	const int facelen = numfaces * sizeof(dface_t), edgelen = numsurfedges * sizeof(int);
+	byte *map = calloc(1, sizeof(fb_map) + facelen + edgelen);
+	dheader_t *h = (dheader_t *)map;
+	dface_t *faces;
+	int *surfedges;
+	int i;
+
+	T_REQUIRE(map != NULL);
+	fb_build(&kind, 1, 0);
+	memcpy(map, fb_map, fb_len);
+	faces = (dface_t *)(map + fb_len);
+	surfedges = (int *)(map + fb_len + facelen);
+
+	for (i = 0; i < numfaces; i++)
+	{
+		faces[i] = *(const dface_t *)(fb_map + h->lumps[LUMP_FACES].fileofs);
+		faces[i].numedges = numedges;
+	}
+
+	faces[numfaces - 1].firstedge = numedges;
+	faces[numfaces - 1].numedges = lastedges;
+
+	for (i = 0; i < numsurfedges; i++)
+	{
+		surfedges[i] = 1 + (i % 4);
+	}
+
+	surfedges[numsurfedges - 1] = broken ? 5 : 1;
+	h->lumps[LUMP_FACES].fileofs = fb_len;
+	h->lumps[LUMP_FACES].filelen = facelen;
+	h->lumps[LUMP_SURFEDGES].fileofs = fb_len + facelen;
+	h->lumps[LUMP_SURFEDGES].filelen = edgelen;
+
+	if (why)
+	{
+		T_EXPECT_DROP(Mod_LoadBrushModel(&mod_known[0], map, fb_len + facelen + edgelen));
+		T_CONSOLE_HAS(why);
+	}
+	else
+	{
+		Mod_LoadBrushModel(&mod_known[0], map, fb_len + facelen + edgelen);
+		Hunk_End();
+		T_EQ_INT(mod_known[0].numsurfaces, numfaces);
+		T_EQ_INT(mod_known[0].surfaces[numfaces - 1].numedges, lastedges);
+	}
+
+	fb_free();
+	free(map);
+}
+
+/*
+ * The faces, and the edges of all of them together, are held to their
+ * limits while the edges are walked, so a map past one is refused at once.
+ * There the last face names an edge the map has not, and the reason tells
+ * that the walk did not come to it.
+ */
+static void
+fb_shared_cases(void)
+{
+	_Static_assert(FB_FACES * 4000 == MAX_MAP_SURFEDGES, "the faces of the cases below are at the limit");
+
+	/* the faces at their limit, and one more */
+	fb_shared(MAX_MAP_FACES, 3, 3, 0, NULL);
+	fb_shared(MAX_MAP_FACES + 1, 3, 3, 1, "65537 faces, more than 65536");
+
+	/* their edges at the limit, and one more */
+	fb_shared(FB_FACES, 4000, 4000, 0, NULL);
+	fb_shared(FB_FACES, 4000, 4000, 1, "face 63 names edge 5");
+	fb_shared(FB_FACES, 4000, 4001, 1, "the first 64 faces have 256001 edges, more than 256000");
+
+	/* the walk ends at the face that passes the limit, not at the last one */
+	fb_shared(MAX_MAP_FACES, 32767, 3, 1, "the first 8 faces have 262136 edges, more than 256000");
+}
+
+/*
+ * The memory a map takes is counted before any of it is asked for. The models
+ * lump is one that no earlier check bounds: with as many models as fit into
+ * the bound the map is refused for their number, with one more for the
+ * memory, and with so many that an int cannot hold the sum for that too.
+ */
+static void
+fb_hunk_cases(void)
+{
+	static const fb_kind_t kind = {0, 4, 1, -1, -1};
+	lump_t models = {0, sizeof(dmodel_t)};
+	long long rest;
+	int i, most;
+
+	/* what the bound leaves for the models: they are counted as the loader counts them, in whole blocks */
+	fb_build(&kind, 1, 0);
+	fb_built_loads(&kind, 1);
+	rest = MOD_MAX_HUNK - (long long)(maxhunksize - sizeof(size_t) - 32) +
+		Mod_CalcLumpHunkSize(&models, sizeof(dmodel_t), sizeof(model_t), 0);
+	most = rest / sizeof(model_t);
+	models.filelen = most * sizeof(dmodel_t);
+
+	if (Mod_CalcLumpHunkSize(&models, sizeof(dmodel_t), sizeof(model_t), 0) > rest)
+	{
+		most--;
+	}
+
+	for (i = 0; i < 3; i++)
+	{
+		const int counts[] = {most, most + 1, INT_MAX / (int)sizeof(model_t) + 1};
+		const int size = counts[i] * sizeof(dmodel_t);
+		byte *map = calloc(1, sizeof(fb_map) + size);
+		dheader_t *h = (dheader_t *)map;
+
+		T_REQUIRE(map != NULL);
+		fb_build(&kind, 1, 0);
+		memcpy(map, fb_map, fb_len);
+		h->lumps[LUMP_MODELS].fileofs = fb_len;
+		h->lumps[LUMP_MODELS].filelen = size;
+		T_EXPECT_DROP(Mod_LoadBrushModel(&mod_known[0], map, fb_len + size));
+		T_CONSOLE_HAS(i ? "bytes of memory, more than" : "models, more than");
+		fb_free();
+		free(map);
+	}
+}
+
+/* a face whose texinfo the map has not */
+static void
+fb_texinfo_cases(void)
+{
+	static const fb_kind_t kind = {0, 4, 1, -1, -1};
+	static const short bad[] = {1, 32767, -1, -32768};
+	int i;
+
+	for (i = 0; i < (int)ARRLEN(bad); i++)
+	{
+		fb_build(&kind, 1, 0);
+		((dface_t *)(fb_map + ((dheader_t *)fb_map)->lumps[LUMP_FACES].fileofs))[FB_FACES - 1].texinfo = bad[i];
+		fb_built_refused("bad texinfo number");
+	}
+}
 
 /*
  * D10: a renderer that cuts a warped face cuts one of 60 edges at most, and

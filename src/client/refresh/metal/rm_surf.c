@@ -668,7 +668,7 @@ R_GetBrushesLighting(void)
 		/* from R_DrawInlineBModel() */
 		R_MarkBrushLights(currentmodel);
 
-		/* the range is inside the world's surfaces (Mod_LoadSubmodels, rm_range_ok) */
+		/* the range is inside the world's surfaces (Mod_CheckNodes) */
 		surf = &r_worldmodel->surfaces[currentmodel->firstmodelsurface];
 
 		for (k = 0; k < currentmodel->nummodelsurfaces; k++, surf++)

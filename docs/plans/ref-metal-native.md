@@ -1040,11 +1040,11 @@ data, each through a plain function of `rm_pure.c`:
   `MAX_MAP_LEAFS` and the hunk size cannot overflow;
 - a texinfo's texture name terminated within its 32 bytes and every
   `nexttexinfo` chain inside the lump and ending or returning to its start
-  (`rm_texinfo_chains_ok`; `Mod_LoadTexinfo` follows them unchecked and
+  (`Mod_CheckLumps`; `Mod_LoadTexinfo` follows them unchecked and
   counts each chain in a loop that never ends on a cycle that misses its
   start);
 - the visibility header's offsets inside the lump before
-  `Mod_LoadVisibility` swaps them in place (`rm_vis_header_ok`), and every
+  `Mod_LoadVisibility` swaps them in place (`Mod_CheckVis`), and every
   PVS and PHS offset inside it after; the PVS row is decompressed by
   `rm_decompress_vis`, bounded at both ends, instead of `files/pvs.c`'s
   `Mod_DecompressVis`, which reads and writes unbounded; a leaf's
@@ -1053,23 +1053,23 @@ data, each through a plain function of `rm_pure.c`:
   (`rm_leaf_contents_ok`: `Mod_SetParent`, `Mod_PointInLeaf` and the walk
   would take the leaf for a node and its marksurface fields for children);
 - a world with at least one node and a model 0 whose head node is one of
-  them (`rm_world_head_ok`), before `Mod_LoadNodes` (an empty node lump
+  them (`Mod_CheckNodes`), before `Mod_LoadNodes` (an empty node lump
   left the node array empty and aliased by the next hunk allocation);
 - the raw node lump a tree from node 0 before `Mod_LoadNodes` links it
-  (`rm_node_tree_ok`): node 0 is no node's child, every other node is a
+  (`Mod_CheckNodes`): node 0 is no node's child, every other node is a
   child at most once, every node child is below the node count and every
   leaf child below the leaf count. The nodes reachable from node 0 are
   then a tree, visited once each by `Mod_SetParent`, `Mod_NumberLeafs`
   and the walk (a node named twice chained its surfaces twice, which made
   the chain a loop);
 - a face's edges (at least 3, inside the surfedges), each surfedge's edge
-  and both of its vertices (`rm_face_edges_ok`, `rm_surfedge_ok`), before
+  and both of its vertices (`Mod_CheckFaceEdges`), before
   `Mod_CalcSurfaceExtents`;
-- a node's surfaces inside the map and in no other node (`rm_mark_once`:
+- a node's surfaces inside the map and in no other node (`Mod_CheckNodes`:
   a surface in two nodes would make its texture chain a loop; the second
   loop of `R_DrawTextureChains` is bounded by the surface count as well,
   as the first is by the index capacity, in defence in depth), a
-  submodel's faces inside the map (`rm_range_ok`); a negative headnode is
+  submodel's faces inside the map (`Mod_CheckNodes`); a negative headnode is
   a leaf and is accepted as gl1 accepts it (base2's `*15`; N8 must not
   mark lights from it);
 - the buffers' counts and bytes (`rm_world_add`: surfaces, vertices and
@@ -1201,12 +1201,13 @@ cut into two slices: the measurement that set the vertex layout needed
 the drawing, and both halves were done when the size was counted.
 
 Bounds the later cards must add before the first use (security review of
-N4): a submodel's negative head node is a leaf, `-1 - headnode`, and is
-bounded here from above only (`firstnode < numnodes`); N7 and N8, which
-read `firstnode`, must check `-1 - headnode < numleafs` first (FIX40,
-#185). `Mod_CalcSurfaceExtents` (gl1's code) converts an unbounded float
-to `int`, so a surface's `extents` are not bounded; N5 must bound them
-before they size a lightmap. (As built by N5: bounded in
+N4): a submodel's negative head node is a leaf, `-1 - headnode`. (As
+built: `Mod_CheckNodes` refuses a head that is neither a node nor a leaf
+of the map before a lump is loaded, FIX17, and no lights are marked from
+a leaf, `rm_bmodel_headnode`, FIX40, #185.) `Mod_CalcSurfaceExtents`
+(gl1's code) converts an unbounded float to `int`, so a surface's
+`extents` are not bounded; N5 must bound them before they size a
+lightmap. (As built by N5: bounded in
 `Mod_CalcSurfaceExtents` and again before a lightmap is sized: see
 section 20.)
 

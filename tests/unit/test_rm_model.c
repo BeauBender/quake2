@@ -292,6 +292,7 @@ TEST(rm_model_a_refused_load_leaves_no_slot)
 	const int known = mod_numknown;
 	int (*load)(const char *, void **) = ri.FS_LoadFile;
 	void (*release)(void *) = ri.FS_FreeFile;
+	int i;
 
 	ri.FS_LoadFile = t_servefile;
 	ri.FS_FreeFile = t_dropfile;
@@ -299,7 +300,14 @@ TEST(rm_model_a_refused_load_leaves_no_slot)
 	/* no file, a file of no kind, one that is cut off */
 	t_refused_load("maps/gone.bsp", NULL, 0, "not found");
 	t_refused_load("maps/junk.bsp", junk, sizeof(junk), "unknown fileid");
-	t_refused_load("maps/short.bsp", junk, 3, "too short");
+
+	/* the kind of a file is its first 4 bytes (D7): one of fewer has none */
+	for (i = 1; i < 4; i++)
+	{
+		t_refused_load("maps/short.bsp", junk, i, "too short");
+	}
+
+	t_refused_load("maps/four.bsp", junk, 4, "unknown fileid");
 
 	/* a map that is refused inside its loader */
 	fb_build(&past_light, 1, 32);
@@ -446,6 +454,43 @@ TEST(rm_model_loads_all_unlit_faces_of_a_map_that_was_never_lit)
 TEST(rm_model_loads_sky_and_narrow_faces_in_one_lit_map)
 {
 	fb_mixed_lit_cases();
+}
+
+TEST(rm_model_refuses_a_submodel_outside_the_faces_and_nodes)
+{
+	fb_submodel_cases();
+}
+
+/* the world's own faces, model 0 */
+TEST(rm_model_refuses_a_world_outside_the_faces)
+{
+	static const fb_kind_t kind = {0, 4, 1, -1, -1};
+	static const int bad[][2] = {{0, FB_FACES + 1}, {1, FB_FACES}, {-1, 1}, {0, -1}};
+	int i;
+
+	for (i = 0; i < (int)ARRLEN(bad); i++)
+	{
+		const dmodel_t world = {{0}, {0}, {0}, 0, bad[i][0], bad[i][1]};
+
+		fb_build(&kind, 1, 0);
+		fb_lump(LUMP_MODELS, &world, sizeof(world));
+		fb_built_refused("submodel 0 ");
+	}
+}
+
+TEST(rm_model_holds_the_faces_and_their_edges_to_the_limits)
+{
+	fb_shared_cases();
+}
+
+TEST(rm_model_refuses_a_map_that_takes_too_much_memory)
+{
+	fb_hunk_cases();
+}
+
+TEST(rm_model_refuses_a_face_without_a_texinfo)
+{
+	fb_texinfo_cases();
 }
 
 TEST(rm_model_refuses_a_warped_face_of_too_many_edges)

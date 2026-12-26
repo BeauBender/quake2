@@ -1047,14 +1047,14 @@ Mod_LoadSurfedges(const char *name, int **surfedges, int *numsurfedges,
 
 /*
 =================
-Mod_LoadSurfedges
+Mod_CalcLumpHunkSize
 
 calculate the size that Hunk_Alloc(), called by Mod_Load*() from Mod_LoadBrushModel(),
 will use (=> includes its padding), so we'll know how big the hunk needs to be
 extra is used for skybox, which adds 6 surfaces
 =================
 */
-int
+long long
 Mod_CalcLumpHunkSize(const lump_t *l, int inSize, int outSize, int extra)
 {
 	if (l->filelen % inSize)
@@ -1065,12 +1065,29 @@ Mod_CalcLumpHunkSize(const lump_t *l, int inSize, int outSize, int extra)
 		return 0;
 	}
 
-	int count = l->filelen / inSize + extra;
-	int size = count * outSize;
+	// a lump can be as long as the file, so an int does not hold every size (FIX17)
+	long long count = l->filelen / inSize + extra;
+	long long size = count * outSize;
 
 	// round to cacheline, like Hunk_Alloc() does
 	size = (size + 31) & ~31;
 	return size;
+}
+
+/*
+ * The sum of a map's hunk is one that Hunk_Begin may be asked for, or
+ * false with why: it ends the program when it cannot have the memory.
+ */
+qboolean
+Mod_CheckHunkSize(long long size, char *why, size_t whysize)
+{
+	if (size > MOD_MAX_HUNK)
+	{
+		snprintf(why, whysize, "the map takes %lld bytes of memory, more than %d", size, MOD_MAX_HUNK);
+		return false;
+	}
+
+	return true;
 }
 
 /*
@@ -1192,7 +1209,8 @@ Mod_CheckLumps(const byte *mod_base, const dheader_t *header, int len,
 		!Mod_LumpCountOk(header, LUMP_VERTEXES, sizeof(dvertex_t), MAX_MAP_VERTS, "vertices", why, whysize) ||
 		!Mod_LumpCountOk(header, LUMP_EDGES, sizeof(dedge_t), MAX_MAP_EDGES, "edges", why, whysize) ||
 		!Mod_LumpCountOk(header, LUMP_SURFEDGES, sizeof(int), MAX_MAP_SURFEDGES, "surfedges", why, whysize) ||
-		!Mod_LumpCountOk(header, LUMP_LEAFFACES, sizeof(short), MAX_MAP_LEAFFACES, "leaf faces", why, whysize))
+		!Mod_LumpCountOk(header, LUMP_LEAFFACES, sizeof(short), MAX_MAP_LEAFFACES, "leaf faces", why, whysize) ||
+		!Mod_LumpCountOk(header, LUMP_FACES, sizeof(dface_t), MAX_MAP_FACES, "faces", why, whysize))
 	{
 		return false;
 	}
@@ -1308,6 +1326,11 @@ Mod_CheckVis(const byte *mod_base, const dheader_t *header, char *why, size_t wh
  * at most: Mod_SetParent and Mod_NumberLeafs recurse through them and the
  * draw would chain a node's surfaces once per visit), and each node's
  * faces inside the face lump and in that node only.
+ *
+ * And each model's faces inside the face lump, and its head a node or a
+ * leaf of the map, as the collision model has it (FIX17, D14). A negative
+ * head is the leaf -1 - head: compilers write it for a submodel whose tree
+ * is that one leaf (base2 has one).
  */
 qboolean
 Mod_CheckNodes(const byte *mod_base, const dheader_t *header, char *why, size_t whysize)
@@ -1332,6 +1355,23 @@ Mod_CheckNodes(const byte *mod_base, const dheader_t *header, char *why, size_t 
 		snprintf(why, whysize, "%ld nodes and %ld models, model 0 at node %ld",
 			numnodes, nummodels, headnode);
 		return false;
+	}
+
+	for (i = 0; i < nummodels; i++)
+	{
+		const dmodel_t *m = (const dmodel_t *)(mod_base + header->lumps[LUMP_MODELS].fileofs) + i;
+		long first = LittleLong(m->firstface);
+		long count = LittleLong(m->numfaces);
+
+		headnode = LittleLong(m->headnode);
+
+		if (!Mod_RangeOk(first, count, numfaces) || (headnode >= numnodes) || (headnode < -numleafs))
+		{
+			snprintf(why, whysize, "submodel %ld has %ld faces from %ld and head node %ld, "
+				"the map has %ld faces, %ld nodes and %ld leafs",
+				i, count, first, headnode, numfaces, numnodes, numleafs);
+			return false;
+		}
 	}
 
 	memset(seen, 0, (size_t)numnodes);
@@ -1405,6 +1445,10 @@ Mod_CheckNodes(const byte *mod_base, const dheader_t *header, char *why, size_t 
  * Every face's edges: at least 3, inside the surfedge lump; every
  * surfedge names an edge, and both vertices of that edge exist (the
  * extents and the polygon builders index them unchecked).
+ *
+ * Faces may share surfedges, so the limits of the lumps do not bound this
+ * walk. The renderer takes MAX_MAP_SURFEDGES edges for all faces together,
+ * and the walk ends at the face that passes that (FIX17).
  */
 qboolean
 Mod_CheckFaceEdges(const byte *mod_base, const dheader_t *header, char *why, size_t whysize)
@@ -1417,6 +1461,7 @@ Mod_CheckFaceEdges(const byte *mod_base, const dheader_t *header, char *why, siz
 	long numsurfedges = (long)((size_t)header->lumps[LUMP_SURFEDGES].filelen / sizeof(int));
 	long numedges = (long)((size_t)header->lumps[LUMP_EDGES].filelen / sizeof(dedge_t));
 	long numvertexes = (long)((size_t)header->lumps[LUMP_VERTEXES].filelen / sizeof(dvertex_t));
+	long total = 0;
 	long f, i;
 
 	for (f = 0; f < numfaces; f++)
@@ -1429,6 +1474,15 @@ Mod_CheckFaceEdges(const byte *mod_base, const dheader_t *header, char *why, siz
 		{
 			snprintf(why, whysize, "face %ld has %ld edges from %ld, the map has %ld",
 				f, n, firstedge, numsurfedges);
+			return false;
+		}
+
+		total += n;
+
+		if (total > MAX_MAP_SURFEDGES)
+		{
+			snprintf(why, whysize, "the first %ld faces have %ld edges, more than %d",
+				f + 1, total, MAX_MAP_SURFEDGES);
 			return false;
 		}
 
