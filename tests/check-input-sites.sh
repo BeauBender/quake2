@@ -76,7 +76,7 @@
 #     owner of joy_sensitivity (Cvar_SetValueFrom), so a server's number
 #     leaves the player's speeds in config.cfg, and takes the sign of
 #     joy_pitchspeed from the player's own number, never from a server's,
-#     which "look sensitivity" does not show. That item (IN_ApplyJoyPreset)
+#     which the menu's "gamepad..." does not show. That item (IN_ApplyJoyPreset)
 #     first makes joy_sensitivity the player's where it is a server's, and
 #     IN_Update hands a changed one to IN_JoySensitivityChanged, which
 #     applies a server's. What they do is held by the unit tests joy_*;

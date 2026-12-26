@@ -439,9 +439,9 @@ TEST(vidrules_the_accumulation_row_names_the_ab_side_that_reads_the_effects_off)
 	const float none[VIDTUNE_ACCUM_ROWS] = { 0.0f, 0.0f, 0.0f, 0.0f };
 
 	T_EQ_STR(VidRules_EffectsOffByAB("metal", 1, 0.0f, "x|r_rt_shadows=0;", shadows, 1),
-		"effects off: set by the A/B side (r_rt_ab)");
+		"off in B of the A/B comparison");
 	T_EQ_STR(VidRules_EffectsOffByAB("metal", 1, 0.0f, "x|r_rt_shadows=nan;", shadows, 1),
-		"effects off: set by the A/B side (r_rt_ab)");
+		"off in B of the A/B comparison");
 	/* the B side leaves an effect on, or there is none */
 	T_CHECK(!VidRules_EffectsOffByAB("metal", 1, 0.0f, "", shadows, 1));
 	T_CHECK(!VidRules_EffectsOffByAB("metal", 1, 0.0f, NULL, shadows, 1));
@@ -494,6 +494,16 @@ TEST(vidrules_without_ab_and_views_the_effects_read_as_before)
 TEST(vidrules_denoiser_follows_ray_tracing_and_the_denoised_scaler)
 {
 	static const int masks[] = { 1, 3, 7, 15, 31 };
+
+	/* TASK384: a Vision Pro has the spatial scaler at the most; its list is "off" and "bilateral", and both run there */
+	VidRules_SetPlatform(VIDPLAT_VISIONOS);
+	for (int m = 1; m <= 3; m += 2)
+	{
+		T_EQ_STR(why(VIDITEM_DENOISER, "metal", m, 1), "applies at once");
+		T_EQ_INT(on(VIDITEM_DENOISER, "metal", m, 1), 1);
+		T_EQ_STR(why(VIDITEM_DENOISER, "metal", m, 0), "needs ray tracing");
+	}
+	VidRules_SetPlatform(VIDPLAT_MAC);
 
 	for (int m = 0; m < 5; m++)
 	{
@@ -844,56 +854,35 @@ TEST(vidrules_ao_settings)
 }
 
 /*
- * TASK147: the items of the video menu that a screen of its own does not
- * have. On iOS the window is the whole screen at its own size: the mode,
- * fullscreen, the display, vertical sync and the renderer are greyed with
- * their reasons, never hidden; on the desktop every one keeps its state.
+ * TASK384: what each platform has. Mac, iPhone and iPad, Apple TV, Vision
+ * Pro; tests/menu/menuwalk.h opens every page as each of them.
  */
-TEST(vidrules_screen_items_on_ios_are_greyed_with_a_reason)
+TEST(vidrules_what_each_platform_has)
 {
-	static const char *const reason[VIDSCR_COUNT] = {
-		"the screen's own size",    /* mode */
-		"always the whole screen",  /* fullscreen */
-		"one screen",               /* display */
-		"always on"                /* vsync */
+	static const char *const has[PLATITEM_COUNT] = {
+		[PLATITEM_QUIT] = "1000", [PLATITEM_SCREEN] = "1000", [PLATITEM_TOUCH] = "0100",
+		[PLATITEM_ADDRESSBOOK] = "1101", [PLATITEM_FILESCALERS] = "1000", [PLATITEM_HDR] = "1100",
+		[PLATITEM_TEMPORAL] = "1110", [PLATITEM_EMPTYBAR] = "1011"
 	};
+	const vidplat_t built = VidRules_Platform();
 
-	for (int i = 0; i < VIDSCR_COUNT; i++)
+	T_EQ_INT(built, VIDPLAT_MAC);	/* the suite runs on no other */
+	for (int p = 0; p < VIDPLAT_COUNT; p++)
 	{
-		vidrule_t v = VidRules_Screen(VIDPLAT_IOS, (vidscr_t)i);
-
-		T_EQ_INT(v.enabled, 0);
-		T_REQUIRE(v.text != NULL);
-		T_CHECK(strcmp(v.text, reason[i]) == 0);
-		T_CHECK(strlen(v.text) <= 40);
+		VidRules_SetPlatform((vidplat_t)p);
+		T_EQ_INT(VidRules_Platform(), p);
+		for (int i = 0; i < PLATITEM_COUNT; i++)
+		{
+			T_EQ_INT(VidRules_PlatformHas((vidplat_t)p, (platitem_t)i), has[i][p] == '1');
+			T_EQ_INT(VidRules_Has((platitem_t)i), has[i][p] == '1');
+			T_EQ_INT(VidRules_Row((platitem_t)i, 10), (has[i][p] == '1') ? 10 : 0);
+		}
 	}
-}
-
-TEST(vidrules_screen_items_on_the_desktop_keep_their_state)
-{
-	for (int i = 0; i < VIDSCR_COUNT; i++)
-	{
-		vidrule_t v = VidRules_Screen(VIDPLAT_DESKTOP, (vidscr_t)i);
-
-		T_EQ_INT(v.enabled, 1);
-		T_CHECK(v.text == NULL);
-	}
-}
-
-TEST(vidrules_screen_unknown_inputs_are_greyed)
-{
-	vidrule_t v = VidRules_Screen(VIDPLAT_IOS, VIDSCR_COUNT);
-
-	T_EQ_INT(v.enabled, 0);
-	T_REQUIRE(v.text != NULL);
-	v = VidRules_Screen(VIDPLAT_DESKTOP, VIDSCR_COUNT);
-	T_EQ_INT(v.enabled, 0);
-	T_REQUIRE(v.text != NULL);
-	v = VidRules_Screen(VIDPLAT_DESKTOP, (vidscr_t)-1);
-	T_EQ_INT(v.enabled, 0);
-	v = VidRules_Screen((vidplat_t)99, VIDSCR_MODE);
-	T_EQ_INT(v.enabled, 0);
-	T_REQUIRE(v.text != NULL);
+	VidRules_SetPlatform(built);
+	T_EQ_INT(VidRules_PlatformHas((vidplat_t)-1, PLATITEM_QUIT), 0);
+	T_EQ_INT(VidRules_PlatformHas(VIDPLAT_COUNT, PLATITEM_QUIT), 0);
+	T_EQ_INT(VidRules_PlatformHas(VIDPLAT_MAC, (platitem_t)-1), 0);
+	T_EQ_INT(VidRules_PlatformHas(VIDPLAT_MAC, PLATITEM_COUNT), 0);
 }
 
 /* The ray-tracing screen (TASK194): its rows, their greying and reasons. */
@@ -918,7 +907,7 @@ TEST(vidrules_rt_screen_rules)
 		/* every row greyed, with the reason, off metal and without ray tracing */
 		T_EQ_STR(VidRules_RTItem(i, "mylib", 1, 1).text, "needs the Metal renderer");
 		T_CHECK(!VidRules_RTItem(i, "metal", 0, 1).enabled);
-		T_EQ_STR(VidRules_RTItem(i, "metal", 0, 1).text, "ray tracing is not available on this device");
+		T_EQ_STR(VidRules_RTItem(i, "metal", 0, 1).text, "no ray tracing on this device");
 		T_CHECK(VidRules_RTItem(i, "metal", 1, 1).enabled);
 
 		if (!c)
@@ -1143,19 +1132,19 @@ TEST(vidrules_rt_status_names_the_presentation)
 
 	T_REQUIRE(stock && enh);
 	T_CHECK(strstr(stock, "Enhanced") == NULL);
-	T_CHECK(strstr(enh, "Enhanced") != NULL && strstr(enh, "overrides") != NULL);
-	/* where enhanced does not run, it overrides nothing */
-	T_CHECK(strstr(VidRules_RTStatus("metal", 0, 1), "overrides") == NULL);
-	T_CHECK(strstr(VidRules_RTStatus("mylib", 1, 1), "overrides") == NULL);
-	T_CHECK(strstr(VidRules_RTStatus("metal", 1, 2), "overrides") == NULL);
-	T_CHECK(strstr(VidRules_RTStatus("metal", 1, NAN), "overrides") == NULL);
+	T_CHECK(strstr(enh, "Enhanced") != NULL && strstr(enh, "decides") != NULL);
+	/* where enhanced does not run, it decides nothing */
+	T_CHECK(strstr(VidRules_RTStatus("metal", 0, 1), "decides") == NULL);
+	T_CHECK(strstr(VidRules_RTStatus("mylib", 1, 1), "decides") == NULL);
+	T_CHECK(strstr(VidRules_RTStatus("metal", 1, 2), "decides") == NULL);
+	T_CHECK(strstr(VidRules_RTStatus("metal", 1, NAN), "decides") == NULL);
 	/* TASK197: Retro says what it reads off, on any device, and only on Metal */
 	T_CHECK(strstr(VidRules_RTStatus("metal", 0, 2), "Retro") != NULL);
 	T_CHECK(strstr(VidRules_RTStatus("mylib", 1, 2), "Retro") == NULL);
 	/* TASK241: the texts, made from the mode's table, are the ones that were written by hand; enh is still Enhanced's */
-	T_EQ_STR(VidRules_RTStatus("metal", 1, 2), "Retro reads the effects and the scaler as off");
-	T_EQ_STR(VidRules_RTStatus("metal", 1, 3), "Ray traced reads shadows, sun and AO as off, the water on");
-	T_EQ_STR(enh, "Enhanced overrides the switches; your own values shown");
+	T_EQ_STR(VidRules_RTStatus("metal", 1, 2), "Retro: the effects and the scaler off");
+	T_EQ_STR(VidRules_RTStatus("metal", 1, 3), "Ray traced: shadows, sun and AO off");
+	T_EQ_STR(enh, "Enhanced decides; your values are shown");
 	T_CHECK(VidRules_RTOverridden(4, "metal", 0, 2) && !VidRules_RTOverridden(4, "metal", 1, 1));
 	T_CHECK(!VidRules_RTOverridden(5, "metal", 1, 2) && !VidRules_RTOverridden(0, "mylib", 1, 2));
 	T_CHECK(!VidRules_RTEffective(0, "metal", 1, 2, 1.0f) && VidRules_RTEffective(0, "metal", 1, 1, 0.0f));
@@ -1274,7 +1263,7 @@ TEST(vidrules_presentation_persists)
 
 /* TASK196 (HD5): the HDR items, each reason in the plan's order (docs/plans/hdr-output.md, sections 3 and 4) */
 static vidrule_t
-hdr(int item, const char *ref, vidhdrplat_t plat, float headroom, float pres, float on)
+hdr(int item, const char *ref, vidplat_t plat, float headroom, float pres, float on)
 {
 	return VidRules_Hdr(item, ref, plat, headroom, pres, on);
 }
@@ -1288,25 +1277,25 @@ TEST(vidrules_hdr_greying_and_reasons)
 		/* every other renderer, whatever the display */
 		for (int r = 1; r < NREFS; r++)
 		{
-			T_EQ_INT(hdr(item, refs[r], VIDHDR_MAC, 16.0f, 0, 1).enabled, 0);
-			T_EQ_STR(hdr(item, refs[r], VIDHDR_MAC, 16.0f, 0, 1).text, "HDR is a Metal renderer feature");
+			T_EQ_INT(hdr(item, refs[r], VIDPLAT_MAC, 16.0f, 0, 1).enabled, 0);
+			T_EQ_STR(hdr(item, refs[r], VIDPLAT_MAC, 16.0f, 0, 1).text, "HDR is a Metal renderer feature");
 		}
-		T_EQ_STR(hdr(item, NULL, VIDHDR_MAC, 16.0f, 0, 1).text, "HDR is a Metal renderer feature");
+		T_EQ_STR(hdr(item, NULL, VIDPLAT_MAC, 16.0f, 0, 1).text, "HDR is a Metal renderer feature");
 
 		/* Apple TV and visionOS: greyed whatever they read (call H7) */
-		T_EQ_INT(hdr(item, "metal", VIDHDR_TVOS, 16.0f, 0, 1).enabled, 0);
-		T_EQ_STR(hdr(item, "metal", VIDHDR_TVOS, 16.0f, 0, 1).text, "not built for Apple TV yet");
-		T_EQ_INT(hdr(item, "metal", VIDHDR_VISIONOS, 16.0f, 0, 1).enabled, 0);
-		T_EQ_STR(hdr(item, "metal", VIDHDR_VISIONOS, 16.0f, 0, 1).text, "no headroom reading on visionOS");
-		T_EQ_INT(hdr(item, "metal", (vidhdrplat_t)99, 16.0f, 0, 1).enabled, 0);
+		T_EQ_INT(hdr(item, "metal", VIDPLAT_TVOS, 16.0f, 0, 1).enabled, 0);
+		T_EQ_STR(hdr(item, "metal", VIDPLAT_TVOS, 16.0f, 0, 1).text, "no HDR on this platform");
+		T_EQ_INT(hdr(item, "metal", VIDPLAT_VISIONOS, 16.0f, 0, 1).enabled, 0);
+		T_EQ_STR(hdr(item, "metal", VIDPLAT_VISIONOS, 16.0f, 0, 1).text, "no HDR on this platform");
+		T_EQ_INT(hdr(item, "metal", (vidplat_t)99, 16.0f, 0, 1).enabled, 0);
 
 		/* Retro overrides HDR on a display with headroom (call H5) */
-		T_EQ_INT(hdr(item, "metal", VIDHDR_MAC, 16.0f, VIDPRES_RETRO, 1).enabled, 0);
-		T_EQ_STR(hdr(item, "metal", VIDHDR_MAC, 16.0f, VIDPRES_RETRO, 1).text, "Retro is a 16-bit SDR look");
-		T_EQ_STR(hdr(item, "metal", VIDHDR_IOS, 0.0f, 2.5f, 1).text, "Retro is a 16-bit SDR look");
+		T_EQ_INT(hdr(item, "metal", VIDPLAT_MAC, 16.0f, VIDPRES_RETRO, 1).enabled, 0);
+		T_EQ_STR(hdr(item, "metal", VIDPLAT_MAC, 16.0f, VIDPRES_RETRO, 1).text, "Retro is a 16-bit SDR look");
+		T_EQ_STR(hdr(item, "metal", VIDPLAT_IOS, 0.0f, 2.5f, 1).text, "Retro is a 16-bit SDR look");
 
 		/* no reading, and a display with no extended range */
-		for (int p = VIDHDR_MAC; p <= VIDHDR_IOS; p++)
+		for (int p = VIDPLAT_MAC; p <= VIDPLAT_IOS; p++)
 		{
 			T_EQ_INT(hdr(item, "metal", p, -1.0f, 0, 1).enabled, 0);
 			T_EQ_STR(hdr(item, "metal", p, -1.0f, 0, 1).text, "the display's headroom is unavailable");
@@ -1325,16 +1314,16 @@ TEST(vidrules_hdr_greying_and_reasons)
 	}
 
 	/* the switch is live with headroom whatever r_hdr is; the peak only while r_hdr is 1 */
-	T_EQ_INT(hdr(VIDHDR_ITEM_ON, "metal", VIDHDR_MAC, 4.0f, 0, 0).enabled, 1);
-	T_EQ_INT(hdr(VIDHDR_ITEM_PEAK, "metal", VIDHDR_MAC, 4.0f, 0, 0).enabled, 0);
-	T_EQ_STR(hdr(VIDHDR_ITEM_PEAK, "metal", VIDHDR_MAC, 4.0f, 0, 0).text, "HDR is off");
-	T_EQ_STR(hdr(VIDHDR_ITEM_PEAK, "metal", VIDHDR_MAC, 4.0f, 0, 2).text, "HDR is off");
-	T_EQ_STR(hdr(VIDHDR_ITEM_PEAK, "metal", VIDHDR_MAC, 4.0f, 0, nan_).text, "HDR is off");
+	T_EQ_INT(hdr(VIDHDR_ITEM_ON, "metal", VIDPLAT_MAC, 4.0f, 0, 0).enabled, 1);
+	T_EQ_INT(hdr(VIDHDR_ITEM_PEAK, "metal", VIDPLAT_MAC, 4.0f, 0, 0).enabled, 0);
+	T_EQ_STR(hdr(VIDHDR_ITEM_PEAK, "metal", VIDPLAT_MAC, 4.0f, 0, 0).text, "HDR is off");
+	T_EQ_STR(hdr(VIDHDR_ITEM_PEAK, "metal", VIDPLAT_MAC, 4.0f, 0, 2).text, "HDR is off");
+	T_EQ_STR(hdr(VIDHDR_ITEM_PEAK, "metal", VIDPLAT_MAC, 4.0f, 0, nan_).text, "HDR is off");
 	/* with r_hdr 0 on a display with no range, the display's reason, not "HDR is off" */
-	T_EQ_STR(hdr(VIDHDR_ITEM_PEAK, "metal", VIDHDR_MAC, 1.0f, 0, 0).text, "this display reports no extended range");
+	T_EQ_STR(hdr(VIDHDR_ITEM_PEAK, "metal", VIDPLAT_MAC, 1.0f, 0, 0).text, "this display reports no extended range");
 
-	T_EQ_INT(hdr(2, "metal", VIDHDR_MAC, 16.0f, 0, 1).enabled, 0);
-	T_EQ_INT(hdr(-1, "metal", VIDHDR_MAC, 16.0f, 0, 1).enabled, 0);
+	T_EQ_INT(hdr(2, "metal", VIDPLAT_MAC, 16.0f, 0, 1).enabled, 0);
+	T_EQ_INT(hdr(-1, "metal", VIDPLAT_MAC, 16.0f, 0, 1).enabled, 0);
 }
 
 TEST(vidrules_hdr_items_in_tuning_and_presets)
@@ -1418,7 +1407,7 @@ TEST(vidrules_optimize_priorities_grey_by_capability)
 	T_EQ_INT(opt(VIDOPT_UPSCALE, "metal", &in).enabled, 0);
 	T_EQ_STR(opt(VIDOPT_UPSCALE, "metal", &in).text, "no MetalFX upscaler on this device");
 	T_EQ_INT(opt(VIDOPT_DENOISE, "metal", &in).enabled, 0);
-	T_EQ_STR(opt(VIDOPT_DENOISE, "metal", &in).text, "no MetalFX denoised scaler on this device");
+	T_EQ_STR(opt(VIDOPT_DENOISE, "metal", &in).text, "no denoised scaler on this device");
 	T_EQ_INT(opt(VIDOPT_RT, "metal", &in).enabled, 1);
 
 	/* the spatial one alone: resolution and upscale live, denoise not */
@@ -1437,9 +1426,9 @@ TEST(vidrules_optimize_priorities_grey_by_capability)
 	in = opt_caps();
 	in.rt_available = 0;
 	T_EQ_INT(opt(VIDOPT_RT, "metal", &in).enabled, 0);
-	T_EQ_STR(opt(VIDOPT_RT, "metal", &in).text, "ray tracing is not available on this device");
+	T_EQ_STR(opt(VIDOPT_RT, "metal", &in).text, "no ray tracing on this device");
 	T_EQ_INT(opt(VIDOPT_DENOISE, "metal", &in).enabled, 0);
-	T_EQ_STR(opt(VIDOPT_DENOISE, "metal", &in).text, "ray tracing is not available on this device");
+	T_EQ_STR(opt(VIDOPT_DENOISE, "metal", &in).text, "no ray tracing on this device");
 	T_EQ_INT(opt(VIDOPT_UPSCALE, "metal", &in).enabled, 1);
 
 	/* HDR and the presentation say VidRules_Hdr's and PresentationMode's own reasons */
@@ -1464,7 +1453,7 @@ TEST(vidrules_optimize_other_renderers_grey_everything)
 		for (int i = 0; i < VIDOPT_COUNT; i++)
 		{
 			T_EQ_INT(opt(i, others[r], &in).enabled, 0);
-			T_EQ_STR(opt(i, others[r], &in).text, "the optimizer turns the Metal renderer's settings");
+			T_EQ_STR(opt(i, others[r], &in).text, "the optimizer needs the Metal renderer");
 		}
 	}
 }
@@ -1511,7 +1500,7 @@ TEST(vidrules_optimize_run_cancel_and_result_items)
 
 	/* a target or a name that does not parse greys what uses it, with its own reason */
 	in = opt_caps();
-	in.target_err = "the target is a frame rate (60) or a frame time (12ms)";
+	in.target_err = "a frame rate (60) or a frame time (12ms)";
 	T_EQ_INT(opt(VIDOPT_RUN, "metal", &in).enabled, 0);
 	T_EQ_STR(opt(VIDOPT_RUN, "metal", &in).text, in.target_err);
 	T_EQ_INT(opt(VIDOPT_TARGET, "metal", &in).enabled, 1);   /* the field stays live: it is how it is fixed */
@@ -1642,21 +1631,21 @@ TEST(vidrules_optimize_result_text_met)
 
 	T_EQ_INT(res_text(&in, l), 4);
 	T_EQ_STR(l[0], "target 60 fps (16.7 ms, p95): met");
-	T_EQ_STR(l[1], "before: 25.0 ms (40 fps), your settings");
+	T_EQ_STR(l[1], "before: 25.0 ms (40 fps)");
 	T_EQ_STR(l[2], "result: 12.5 ms (80 fps)");
-	T_EQ_STR(l[3], "it changes 2 settings; in use: the result (after)");
+	T_EQ_STR(l[3], "changes 2 settings; in use: the result");
 
 	in.side = 0;
 	in.nchanges = 1;
 	in.stat = 0;
 	T_EQ_INT(res_text(&in, l), 4);
 	T_EQ_STR(l[0], "target 60 fps (16.7 ms, mean): met");
-	T_EQ_STR(l[3], "it changes 1 setting; in use: your settings (before)");
+	T_EQ_STR(l[3], "changes 1 setting; in use: yours");
 
 	/* kept: the player's settings are the result now */
 	in.kept = 1;
 	T_EQ_INT(res_text(&in, l), 4);
-	T_EQ_STR(l[3], "kept; the preset before-optimize undoes it");
+	T_EQ_STR(l[3], "kept; undo: load preset before-optimize");
 
 	/* your settings not timed: that line is left out */
 	in = res_in(VIDOPTRES_MET);
@@ -1672,8 +1661,8 @@ TEST(vidrules_optimize_result_text_not_met)
 
 	in.result_ms = 20.0f;
 	T_EQ_INT(res_text(&in, l), 4);
-	T_EQ_STR(l[0], "target 60 fps (16.7 ms, p95): not met; the closest");
-	T_EQ_STR(l[2], "result: 20.0 ms (50 fps)");
+	T_EQ_STR(l[0], "target 60 fps (16.7 ms, p95): not met");
+	T_EQ_STR(l[2], "closest: 20.0 ms (50 fps)");
 }
 
 TEST(vidrules_optimize_result_text_nothing_to_change)
@@ -1683,7 +1672,7 @@ TEST(vidrules_optimize_result_text_nothing_to_change)
 
 	in.nchanges = 0;
 	T_EQ_INT(res_text(&in, l), 4);
-	T_EQ_STR(l[3], "nothing to change: the result is your settings");
+	T_EQ_STR(l[3], "nothing to change: it is your settings");
 }
 
 TEST(vidrules_optimize_result_text_failed_and_cancelled)
@@ -1699,10 +1688,11 @@ TEST(vidrules_optimize_result_text_failed_and_cancelled)
 
 	/* a long reason is wrapped at a space, nothing lost */
 	in.why = "timedemo is not 1 (the cheat check resets it in a multiplayer game or demo, or the demo's text set it)";
-	T_EQ_INT(res_text(&in, l), 4);
-	T_EQ_STR(l[1], "timedemo is not 1 (the cheat check resets it in a multiplayer");
-	T_EQ_STR(l[2], "game or demo, or the demo's text set it)");
-	T_EQ_STR(l[3], "your settings are as they were");
+	T_EQ_INT(res_text(&in, l), 5);
+	T_EQ_STR(l[1], "timedemo is not 1 (the cheat check");
+	T_EQ_STR(l[2], "resets it in a multiplayer game or demo,");
+	T_EQ_STR(l[3], "or the demo's text set it)");
+	T_EQ_STR(l[4], "your settings are as they were");
 
 	/* no reason given */
 	in.why = NULL;
@@ -1725,13 +1715,13 @@ TEST(vidrules_optimize_result_text_running)
 	vidoptres_in_t in = res_in(VIDOPTRES_RUNNING);
 
 	T_EQ_INT(res_text(&in, l), 2);
-	T_EQ_STR(l[0], "optimizer: the probe, then your settings and at most 10 trials");
-	T_EQ_STR(l[1], "to stop it: Esc, then cancel the run; nothing changes");
+	T_EQ_STR(l[0], "test run, yours, then up to 10 trials");
+	T_EQ_STR(l[1], "to stop it: Esc, then cancel the run");
 	/* TASK338: your settings, timed after the probe; as many lines as a trial, which pays the same for them */
 	in.yours = 1;
 	T_EQ_INT(res_text(&in, l), 2);
-	T_EQ_STR(l[0], "optimizer: your settings (timed), then at most 10 trials");
-	T_EQ_STR(l[1], "to stop it: Esc, then cancel the run; nothing changes");
+	T_EQ_STR(l[0], "your settings, then at most 10 trials");
+	T_EQ_STR(l[1], "to stop it: Esc, then cancel the run");
 	in.yours = 0;
 	in.trial = 3;
 	T_EQ_INT(res_text(&in, l), 2);
@@ -1754,25 +1744,25 @@ TEST(vidrules_optimize_result_your_settings_meet_the_target)
 	/* equal meets */
 	in.start_ms = 12.0f;
 	T_EQ_INT(res_text(&in, l), 4);
-	T_EQ_STR(l[1], "before: 12.0 ms (83 fps), your settings: they meet the target");
-	T_EQ_STR(l[3], "no change is recommended; in use: the result (after)");
+	T_EQ_STR(l[1], "before: 12.0 ms (83 fps): meets it");
+	T_EQ_STR(l[3], "no change advised; in use: the result");
 	T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_KEEP, &in).enabled, 1);
 	T_EQ_INT(VidRules_OptimizeCursor(&in), VIDOPTRES_BACK);
 	in.side = 0;
 	T_EQ_INT(res_text(&in, l), 4);
-	T_EQ_STR(l[3], "no change is recommended; in use: your settings (before)");
+	T_EQ_STR(l[3], "no change advised; in use: yours");
 
 	/* a hundredth over misses */
 	in.start_ms = 12.01f;
 	T_EQ_INT(res_text(&in, l), 4);
-	T_EQ_STR(l[1], "before: 12.0 ms (83 fps), your settings");
-	T_EQ_STR(l[3], "it changes 2 settings; in use: your settings (before)");
+	T_EQ_STR(l[1], "before: 12.0 ms (83 fps)");
+	T_EQ_STR(l[3], "changes 2 settings; in use: yours");
 	T_EQ_INT(VidRules_OptimizeCursor(&in), VIDOPTRES_KEEP);
 
 	/* not timed: no claim */
 	in.start_ms = 0;
 	T_EQ_INT(res_text(&in, l), 3);
-	T_EQ_STR(l[2], "it changes 2 settings; in use: your settings (before)");
+	T_EQ_STR(l[2], "changes 2 settings; in use: yours");
 	T_EQ_INT(VidRules_OptimizeCursor(&in), VIDOPTRES_KEEP);
 
 	/* not met by the result: your settings still meet it, and the screen still says so */
@@ -1781,22 +1771,22 @@ TEST(vidrules_optimize_result_your_settings_meet_the_target)
 	in.start_ms = 11.0f;
 	in.result_ms = 13.0f;
 	T_EQ_INT(res_text(&in, l), 4);
-	T_EQ_STR(l[1], "before: 11.0 ms (91 fps), your settings: they meet the target");
-	T_EQ_STR(l[3], "no change is recommended; in use: the result (after)");
+	T_EQ_STR(l[1], "before: 11.0 ms (91 fps): meets it");
+	T_EQ_STR(l[3], "no change advised; in use: the result");
 	T_EQ_INT(VidRules_OptimizeCursor(&in), VIDOPTRES_BACK);
 
 	/* after a keep: the time was of the settings before it; nothing left to recommend */
 	in.kept = 1;
 	T_EQ_INT(res_text(&in, l), 4);
-	T_EQ_STR(l[1], "before: 11.0 ms (91 fps), your settings: they meet the target");
-	T_EQ_STR(l[3], "kept; the preset before-optimize undoes it");
+	T_EQ_STR(l[1], "before: 11.0 ms (91 fps): meets it");
+	T_EQ_STR(l[3], "kept; undo: load preset before-optimize");
 	T_EQ_INT(VidRules_OptimizeCursor(&in), VIDOPTRES_BACK);
 
 	/* nothing to change */
 	in.kept = 0;
 	in.nchanges = 0;
 	T_EQ_INT(res_text(&in, l), 4);
-	T_EQ_STR(l[3], "nothing to change: the result is your settings");
+	T_EQ_STR(l[3], "nothing to change: it is your settings");
 	T_EQ_INT(VidRules_OptimizeCursor(&in), VIDOPTRES_BACK);
 }
 
@@ -1821,9 +1811,9 @@ TEST(vidrules_optimize_run_states_the_added_play)
 {
 	vidopt_in_t in = opt_caps();
 
-	T_EQ_STR(opt(VIDOPT_RUN, "metal", &in).text, "ends the game; one more play, as long as a trial, times your settings");
-	T_EQ_STR(VIDOPT_ARMED, "ENDS the game; one more play, as long as a trial: select run again to start");
-	T_CHECK(strlen(VIDOPT_ARMED) <= 76);
+	T_EQ_STR(opt(VIDOPT_RUN, "metal", &in).text, "ends the game; times your settings first");
+	T_EQ_STR(VIDOPT_ARMED, "ENDS the game: select again to start");
+	T_CHECK(strlen(VIDOPT_ARMED) <= VIDRULE_MAXTEXT);
 	T_CHECK(strlen(opt(VIDOPT_RUN, "metal", &in).text) <= 76);
 }
 
@@ -1907,7 +1897,7 @@ TEST(vidrules_optimize_result_choices)
 	T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_KEEP, &in).enabled, 1);
 	T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_FLIP, &in).enabled, 1);
 	T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_BACK, &in).enabled, 1);
-	T_EQ_STR(VidRules_OptimizeChoice(VIDOPTRES_BACK, &in).text, "puts back your settings as before the run");
+	T_EQ_STR(VidRules_OptimizeChoice(VIDOPTRES_BACK, &in).text, "puts back the settings before the run");
 	T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_CANCEL, &in).enabled, 0);
 	T_EQ_STR(VidRules_OptimizeChoice(VIDOPTRES_CANCEL, &in).text, "no run is on");
 	in.outcome = VIDOPTRES_NOTMET;
@@ -1922,7 +1912,7 @@ TEST(vidrules_optimize_result_choices)
 	in = res_in(VIDOPTRES_MET);
 	in.kept = 1;
 	T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_KEEP, &in).enabled, 0);
-	T_EQ_STR(VidRules_OptimizeChoice(VIDOPTRES_KEEP, &in).text, "kept; the preset before-optimize undoes it");
+	T_EQ_STR(VidRules_OptimizeChoice(VIDOPTRES_KEEP, &in).text, "kept; undo: load preset before-optimize");
 	T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_FLIP, &in).enabled, 0);
 	T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_BACK, &in).enabled, 1);
 	T_EQ_STR(VidRules_OptimizeChoice(VIDOPTRES_BACK, &in).text, "closes this screen");
@@ -2005,7 +1995,7 @@ TEST(vidrules_optimize_result_video_menu_names)
 	b[fx] = "3";
 	b[scale] = "0";
 	T_EQ_INT(VidRules_OptimizeChanges(b, a, n, l, 2), 2);
-	T_EQ_STR(l[0], "MetalFX scaler: temporal denoised -> spatial");
+	T_EQ_STR(l[0], "MetalFX scaler: denoised -> spatial");
 	T_EQ_STR(l[1], "MetalFX scale: auto -> full");
 	b[scale] = "0.6";
 	T_EQ_INT(VidRules_OptimizeChanges(b, a, n, l, 2), 2);
@@ -2015,7 +2005,7 @@ TEST(vidrules_optimize_result_video_menu_names)
 		T_CHECK(VidRules_ScaleName(i) != NULL);
 	}
 	T_CHECK(VidRules_ScaleName(VidRules_NumScales()) == NULL);
-	T_EQ_STR(VidRules_ScalerName(3), "temporal denoised");
+	T_EQ_STR(VidRules_ScalerName(3), "denoised");
 	T_CHECK(VidRules_ScalerName(4) == NULL);
 }
 
@@ -2048,7 +2038,7 @@ TEST(vidrules_optimize_result_text_failed_saved)
 	in.saved = "optimized";
 	T_EQ_INT(res_text(&in, l), 4);
 	T_EQ_STR(l[1], "the time cap ended it");
-	T_EQ_STR(l[2], "the closest result is saved as preset optimized");
+	T_EQ_STR(l[2], "the closest is saved as preset optimized");
 	T_EQ_STR(l[3], "your settings are as they were");
 }
 
@@ -2068,7 +2058,7 @@ gfx_row(const char *cvar)
 
 /* a row of a table in a document: the first text in backticks of each cell, "" for none */
 #define GFX_DOCROWS 32
-#define GFX_DOCCELLS 4
+#define GFX_DOCCELLS 5
 typedef struct
 {
 	char cell[GFX_DOCCELLS][32];
@@ -2152,7 +2142,7 @@ TEST(vidrules_gfx_presets_are_the_documented_table)
 {
 	static gfx_docrow_t want[GFX_DOCROWS];
 	const int looks = gfx_num_looks();
-	int n = 0;
+	int n = 0, effects = 0;
 
 	T_EQ_INT(gfx_doc_tables("doc/040_cvarlist.md",
 			"| The 3D view | `r_presentation` (restart) | `r_metalfx` | `r_metalfx_scale` |", want, &n), 1);
@@ -2162,10 +2152,22 @@ TEST(vidrules_gfx_presets_are_the_documented_table)
 		T_EQ_STR(VidRules_GfxValue(k, gfx_row("r_presentation"), VIDMFX_ALL, 0), want[k].cell[1]);
 		T_EQ_STR(VidRules_GfxValue(k, gfx_row("r_metalfx"), VIDMFX_ALL, 0), want[k].cell[2]);
 		T_EQ_STR(VidRules_GfxValue(k, gfx_row("r_metalfx_scale"), VIDMFX_ALL, 0), want[k].cell[3]);
+		for (int i = 0; i < VidRules_GfxNum(); i++)
+		{
+			const char *v = VidRules_GfxValue(k, i, VIDMFX_ALL, 0);
+
+			/* the gun shadow is off in every preset (below) */
+			if (VidRules_GfxRow(i)->effect && i != gfx_row("r_rt_gunshadow"))
+			{
+				T_EQ_STR(v ? v : "", want[k].cell[4]);
+				effects++;
+			}
+		}
 	}
+	T_EQ_INT(effects, 4 * looks);
 
 	T_EQ_INT(gfx_doc_tables("doc/040_cvarlist.md", "| Setting | Every preset |", want, &n), 1);
-	T_EQ_INT(n, VidRules_GfxNum() - 4);	/* the look's three, and r_hdr, the preset's */
+	T_EQ_INT(n, VidRules_GfxNum() - 8);	/* the look's three and four switches, and r_hdr, the preset's */
 	for (int k = 0; k < n; k++)
 	{
 		const int i = gfx_row(want[k].cell[0]);
@@ -2412,7 +2414,7 @@ TEST(vidrules_gfx_fit_is_monotone)
 		64.0f };
 	const int (*const sizes)[2] = gfx_sizes;
 	enum { SPEEDS = sizeof(speeds) / sizeof(speeds[0]), SIZES = sizeof(gfx_sizes) / sizeof(gfx_sizes[0]) };
-	const int looks = gfx_num_looks(), pres = gfx_row("r_presentation"), fx = gfx_row("r_metalfx");
+	const int looks = gfx_num_looks(), fx = gfx_row("r_metalfx");
 	unsigned seen = 0;
 
 	for (int d = 0; d < 2 * (VIDMFX_ALL + 1); d++)
@@ -2432,7 +2434,7 @@ TEST(vidrules_gfx_fit_is_monotone)
 			T_CHECK(l == looks - 1 || VidRules_GfxTime(l, speeds[v], sizes[z][0], sizes[z][1], p == VIDGFX_QUALITY) <= most);
 			for (int k = 0; k <= l; k++)
 			{
-				const int runs = VidRules_PresentationMode(atoi(VidRules_GfxValue(k, pres, mask, 0)), "metal", avail, mask).enabled &&
+				const int runs = VidRules_PresentationMode(atoi(VidRules_GfxLook(k)->presentation), "metal", avail, mask).enabled &&
 					(atof(VidRules_GfxLook(k)->scale) == 1 || atoi(VidRules_GfxValue(k, fx, mask, 0)));
 
 				T_CHECK((k == l) ? runs : !runs ||
@@ -2515,7 +2517,7 @@ TEST(vidrules_gfx_holds_one_look)
 			}
 			for (int k = 0; k < looks; k++)
 			{
-				T_EQ_INT(VidRules_GfxHolds(vals, k, mask, 0), k == l);
+				T_EQ_INT(VidRules_GfxHolds(vals, k, 1, mask, 0), k == l);
 			}
 			for (int i = 0; i < VIDGFX_ROWS; i++)
 			{
@@ -2524,14 +2526,113 @@ TEST(vidrules_gfx_holds_one_look)
 				if (VidRules_GfxValue(l, i, mask, 0))
 				{
 					snprintf(was, sizeof(was), "%s", buf[i]);
-					snprintf(buf[i], sizeof(buf[i]), "%s", "0.25");
-					T_CHECK(!VidRules_GfxHolds(vals, l, mask, 0));
+					snprintf(buf[i], sizeof(buf[i]), "%s", (VidRules_GfxRow(i)->restart && VidRules_GfxRow(i)->value) ? "0" : "0.25");
+					T_CHECK(!VidRules_GfxHolds(vals, l, 1, mask, 0));
 					snprintf(buf[i], sizeof(buf[i]), "%s", was);
 				}
 			}
 		}
 	}
-	T_CHECK(!VidRules_GfxHolds(vals, -1, VIDMFX_ALL, 0) && !VidRules_GfxHolds(vals, looks, VIDMFX_ALL, 0));
+	T_CHECK(!VidRules_GfxHolds(vals, -1, 1, VIDMFX_ALL, 0) && !VidRules_GfxHolds(vals, looks, 1, VIDMFX_ALL, 0));
+}
+
+/* TASK385: what a preset has to do with each value, for each look with its values and with one of them changed */
+TEST(vidrules_gfx_marks_what_the_preset_chose)
+{
+	const int looks = gfx_num_looks(), pres = gfx_row("r_presentation");
+	const char *vals[VIDGFX_ROWS];
+	int left = 0, decided = 0;
+
+	for (int l = 0; l < looks; l++)
+	{
+		const int light = atoi(VidRules_GfxLook(l)->presentation);
+
+		for (int older = 0; older < ((light == VIDPRES_ENHANCED) ? 2 : 1); older++)
+		{
+			/* r_presentation 1 of an older build: the switches that it reads as on may hold anything */
+			for (int i = 0; i < VIDGFX_ROWS; i++)
+			{
+				const char *v = VidRules_GfxHeld(l, i, VIDMFX_ALL, VIDGFX_HDR_ANY, older ? "1" : "0");
+
+				vals[i] = v ? v : "7";
+			}
+			T_EQ_STR(vals[pres], older ? "1" : (light == VIDPRES_ENHANCED) ? "0" : VidRules_GfxLook(l)->presentation);
+			T_CHECK(VidRules_GfxHolds(vals, l, 1, VIDMFX_ALL, VIDGFX_HDR_ANY));
+			for (int i = 0; i < VIDGFX_ROWS; i++)
+			{
+				const vidgfx_row_t *r = VidRules_GfxRow(i);
+				const char *was = vals[i];
+				const int mark = VidRules_GfxMark(vals, l, i, 1, VIDMFX_ALL, VIDGFX_HDR_ANY);
+				const int own = strcmp(was, "7") != 0;	/* the look sets it */
+
+				/* a switch that the light in force decides is the preset's, whatever the cvar has */
+				T_EQ_INT(mark, own || r->effect);
+				left += !mark;
+				decided += mark && !own;
+				/* a switch is on with any number but 0 (r_md5, r_retexturing) */
+				if (r->value && r->restart)
+				{
+					vals[i] = "2";
+					T_EQ_INT(VidRules_GfxMark(vals, l, i, 1, VIDMFX_ALL, VIDGFX_HDR_ANY), 1);
+				}
+				vals[i] = (r->value && r->restart) ? "0" : "0.25";
+				T_EQ_INT(VidRules_GfxMark(vals, l, i, 1, VIDMFX_ALL, VIDGFX_HDR_ANY), own ? -1 : mark);
+				T_EQ_INT(VidRules_GfxHolds(vals, l, 1, VIDMFX_ALL, VIDGFX_HDR_ANY), !own);
+				/* on a device that traces no rays a switch shows nothing */
+				T_EQ_INT(VidRules_GfxMark(vals, l, i, 0, VIDMFX_ALL, VIDGFX_HDR_ANY), !own ? mark : r->effect ? 0 : -1);
+				vals[i] = was;
+			}
+		}
+	}
+	/* r_hdr as Quality left it in each, and the denoiser with Stock; four switches with each Ray traced and each older one */
+	T_EQ_INT(left, looks + 4 + 1);
+	T_EQ_INT(decided, 4 * (4 + 4));
+	T_EQ_INT(VidRules_GfxMark(vals, 0, -1, 1, VIDMFX_ALL, 0), 0);
+	T_EQ_INT(VidRules_GfxMark(vals, -1, 0, 1, VIDMFX_ALL, 0), 0);
+}
+
+/* TASK385: the line that names what was changed, each setting once, whatever cvars it has; 40 characters */
+TEST(vidrules_gfx_but_for_names_the_change)
+{
+	char text[64];
+
+	for (int m = 0; m < 1 << VIDGFX_ROWS; m++)
+	{
+		int marks[VIDGFX_ROWS], n = 0, got;
+
+		for (int i = 0; i < VIDGFX_ROWS; i++)
+		{
+			int first = 1;
+
+			marks[i] = ((m >> i) & 1) ? -1 : i % 2;
+			for (int k = 0; k < i; k++)
+			{
+				first &= !((m >> k) & 1) || strcmp(VidRules_GfxRow(k)->label, VidRules_GfxRow(i)->label);
+			}
+			n += ((m >> i) & 1) && first;
+		}
+		snprintf(text, sizeof(text), "as it was");
+		got = VidRules_GfxButFor(m % VIDGFX_COUNT, marks, text, sizeof(text));
+		if (got != n || strlen(text) > VIDRULE_MAXTEXT || (m == 0) != !strcmp(text, "as it was") ||
+			(n > 1) != (strstr(text, " settings") != NULL))
+		{
+			T_EQ_INT(got, n);
+			T_EQ_STR(text, "(the line)");
+			return;
+		}
+		if (m && !(m & (m - 1)))
+		{
+			char want[64];
+			int i = 0;
+
+			while (!((m >> i) & 1))
+			{
+				i++;
+			}
+			snprintf(want, sizeof(want), "%s but for: %s", VidRules_GfxName(m % VIDGFX_COUNT), VidRules_GfxRow(i)->label);
+			T_EQ_STR(text, want);
+		}
+	}
 }
 
 /* TASK374: the save's first word names the preset and the look; an older build's names the preset alone */
@@ -2558,7 +2659,18 @@ TEST(vidrules_gfx_applied_word_round_trips)
 		T_EQ_INT(VidRules_GfxApplied(text, &look, &hdr), n % VIDGFX_COUNT);
 		T_EQ_INT(look, n / VIDGFX_COUNT);
 		T_EQ_INT(hdr, 0);
+		T_CHECK(!VidRules_GfxOlder(word) && !VidRules_GfxOlder(text));
+
+		/* TASK385: the word of a build before it, with r_presentation's number, reads the same, and is told apart */
+		snprintf(text, sizeof(text), "preset=%d:%s:%s%s r_hdr=1", n % VIDGFX_COUNT, VidRules_GfxLook(n / VIDGFX_COUNT)->presentation,
+			VidRules_GfxLook(n / VIDGFX_COUNT)->scale, (n % VIDGFX_COUNT == VIDGFX_QUALITY) ? ":hdr" : "");
+		T_EQ_INT(VidRules_GfxApplied(text, &look, &hdr), n % VIDGFX_COUNT);
+		T_EQ_INT(look, n / VIDGFX_COUNT);
+		T_EQ_INT(hdr, n % VIDGFX_COUNT == VIDGFX_QUALITY);
+		T_CHECK(VidRules_GfxOlder(text));
 	}
+	T_CHECK(VidRules_GfxOlder("preset=2 r_hdr=1") && VidRules_GfxOlder("preset=2") && VidRules_GfxOlder("r_hdr=1"));
+	T_CHECK(!VidRules_GfxOlder("") && !VidRules_GfxOlder(NULL));
 	T_EQ_INT(VidRules_GfxApplied("preset=2 r_hdr=1", &look, &hdr), 2);
 	T_EQ_INT(look, -1);
 	T_EQ_INT(VidRules_GfxApplied("preset=1:1:0.4", &look, &hdr), -1);	/* no look of the list */
@@ -2582,7 +2694,7 @@ TEST(vidrules_gfx_hdr_counts_where_it_shows)
 	}
 	for (int l = 0; l < gfx_num_looks(); l++)
 	{
-		T_CHECK(VidRules_Hdr(VIDHDR_ITEM_ON, "metal", VIDHDR_IOS, 2, (float)atof(VidRules_GfxLook(l)->presentation), 0).enabled);
+		T_CHECK(VidRules_Hdr(VIDHDR_ITEM_ON, "metal", VIDPLAT_IOS, 2, (float)atof(VidRules_GfxLook(l)->presentation), 0).enabled);
 		T_CHECK(VidRules_GfxValue(l, gfx_row("r_hdr"), VIDMFX_ALL, VIDGFX_HDR_ANY) == NULL);
 		for (int on = 0; on < 2; on++)
 		{
@@ -2593,8 +2705,8 @@ TEST(vidrules_gfx_hdr_counts_where_it_shows)
 
 				vals[i] = v ? v : "7";
 			}
-			T_CHECK(VidRules_GfxHolds(vals, l, VIDMFX_ALL, on) && !VidRules_GfxHolds(vals, l, VIDMFX_ALL, !on));
-			T_CHECK(VidRules_GfxHolds(vals, l, VIDMFX_ALL, VIDGFX_HDR_ANY));
+			T_CHECK(VidRules_GfxHolds(vals, l, 1, VIDMFX_ALL, on) && !VidRules_GfxHolds(vals, l, 1, VIDMFX_ALL, !on));
+			T_CHECK(VidRules_GfxHolds(vals, l, 1, VIDMFX_ALL, VIDGFX_HDR_ANY));
 		}
 	}
 }

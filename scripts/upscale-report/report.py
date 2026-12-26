@@ -256,8 +256,9 @@ def run(a):
             if b == "vt" and any(ln.startswith(VT_NO_MODEL) and ln.endswith(VT_NOTHING)
                                  for ln in got):
                 die("vt: VideoToolbox's model is not on this machine. The report never "
-                    "fetches it: fetch it once from the client's menu (Options, upscale "
-                    "textures, VideoToolbox ML), or leave vt out of --backends", 1)
+                    "fetches it: fetch it once from the client's menu (Video, preset "
+                    "actions, fine textures, VideoToolbox ML), or leave vt out of "
+                    "--backends", 1)
             times.setdefault(b, []).append(wall)
             rcs.setdefault(b, []).append(rc)
             if k == 0:

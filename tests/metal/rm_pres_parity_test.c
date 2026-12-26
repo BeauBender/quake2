@@ -24,12 +24,21 @@
  * tests/check-ref-metal.sh also builds the test with other rows in both
  * files' table: the menu has to follow them with no rule of its own.
  *
+ * TASK385: a graphics preset writes the ray-traced effects as switches
+ * under Stock, where it wrote r_presentation 1 before. Every cvar that one
+ * of the two modes decides, every row of the menu's screens and the
+ * scaler's request read the same under both, so the two run the same work
+ * and draw the same picture. The build with other rows in the table, where
+ * Enhanced decides the scaler too, which a preset writes itself, is told so
+ * by an argument and leaves this out.
+ *
  * The test includes its headers as "header/..." found through -I, so the
  * check can build a scratch copy of it (the enum mutants).
  */
 
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <strings.h>
 
@@ -113,13 +122,17 @@ renderer_decides(int mode, const vidrt_control_t *c)
 
 /*
  * TASK241: the status text s, "<mode> reads <names> as off, <names> on", against what the renderer reads; "the
- * effects" are all the switches
+ * effects" are all the switches. One of more than 40 letters is made shorter (TASK384), and what it still says holds:
+ * "<mode>: <names> on, the rest off", or "<mode>: <names> off", which says nothing of what is on, or "<mode> turns some
+ * of these off", which names none
  */
 static void
 check_status(int mode, const char *s)
 {
 	static const char *const names[] = { "shadows", "sun", "AO", "the water", "the gun shadow" };
-	const char *end = strstr(s, " as off");
+	const int rest = strstr(s, " on, the rest off") != NULL, some = strstr(s, " turns some of these off") != NULL;
+	const int brief = strstr(s, ": ") && !rest;
+	const char *end = strstr(s, brief ? " off" : " as off");
 	const int fx = scaler_decided(mode, 1);
 	char off[256];
 	int noff = 0, non = 0;
@@ -135,25 +148,102 @@ check_status(int mode, const char *s)
 			CHECK(VidRules_RTControl(i)->effect >= 0, "the switch %s has no name here", cvar);
 			continue;
 		}
+		noff += ro;
+		non += rn;
+		if (some)
+		{
+			continue;
+		}
+		if (rest)
+		{
+			CHECK((strstr(s, names[i]) != NULL) == rn && ro == !rn, "mode %d, %s: the renderer reads it %s, the status says "
+				"\"%s\"", mode, cvar, ro ? "off" : rn ? "on" : "as the user set it", s);
+			continue;
+		}
 		CHECK((strstr(off, names[i]) || strstr(off, "the effects")) == ro, "mode %d, %s: the renderer %s, the status says "
 			"\"%s\"", mode, cvar, ro ? "reads it off" : "does not read it off", s);
 		/* a mode that reads none off says that it overrides the switches, and names none */
-		CHECK(!end || ((strstr(end, names[i]) != NULL) == rn), "mode %d, %s: the renderer %s, the status says \"%s\"",
+		CHECK(!end || ((strstr(end, names[i]) != NULL) == (rn && !brief)), "mode %d, %s: the renderer %s, the status says \"%s\"",
 			mode, cvar, rn ? "reads it on" : "does not read it on", s);
-		noff += ro;
-		non += rn;
 	}
-	CHECK((strstr(off, "the scaler") != NULL) == fx, "mode %d, the scaler: the renderer %s, the status says \"%s\"", mode,
+	CHECK(strlen(s) <= VIDRULE_MAXTEXT, "mode %d: %d letters: \"%s\"", mode, (int)strlen(s), s);
+	CHECK(rest || some || (strstr(off, "the scaler") != NULL) == fx, "mode %d, the scaler: the renderer %s, the status says \"%s\"", mode,
 		fx ? "reads it off" : "does not read it off", s);
-	CHECK((end != NULL) == (noff || fx), "mode %d reads %d switches off, the status says \"%s\"", mode, noff, s);
-	CHECK((strstr(s, " overrides the switches") != NULL) == (non && !noff && !fx), "mode %d reads %d switches on and %d "
+	CHECK((end || rest || some) == (noff || fx), "mode %d reads %d switches off, the status says \"%s\"", mode, noff, s);
+	CHECK((strstr(s, " decides; your values are shown") != NULL) == (non && !noff && !fx), "mode %d reads %d switches on and %d "
 		"off, the status says \"%s\"", mode, non, noff, s);
 	CHECK(!strncasecmp(s, rm_pres_name(mode), strlen(rm_pres_name(mode))) == (noff || non || fx), "mode %d (%s): the "
 		"status says \"%s\"", mode, rm_pres_name(mode), s);
 }
 
+/* TASK385: whether the renderer reads cvar the same with what look l of a preset writes, w (NULL: the user's stays), as it
+   did under the presentation Enhanced with every value a user can have there */
+static void
+check_effects(int l, const char *cvar, const char *w)
+{
+	const float users[] = { 0.0f, 1.0f, 0.5f, 2.0f, 16.0f };
+
+	for (size_t u = 0; u < sizeof(users) / sizeof(users[0]); u++)
+	{
+		/* a cvar that the presets wrote before too has their value in both */
+		const float was = rm_pres_value(RM_PRES_ENHANCED, cvar, w && !rm_effect_overlaid(RM_PRES_ENHANCED, "", cvar) ?
+			(float)atof(w) : users[u]);
+		const float is = rm_pres_value(RM_PRES_STOCK, cvar, w ? (float)atof(w) : users[u]);
+
+		CHECK(was == is, "look %d, %s with the user's %g: %g under Enhanced, %g with the preset's switches", l, cvar,
+			users[u], was, is);
+	}
+}
+
+static void
+check_presets(void)
+{
+	int looks = 0, switches = 0;
+
+	for (int l = 0; VidRules_GfxLook(l); l++)
+	{
+		if (atoi(VidRules_GfxLook(l)->presentation) != RM_PRES_ENHANCED)
+		{
+			continue;
+		}
+		looks++;
+		for (int i = 0; i < VidRules_GfxNum(); i++)
+		{
+			const char *cvar = VidRules_GfxRow(i)->cvar, *v = VidRules_GfxValue(l, i, VIDMFX_ALL, 0);
+
+			if (!strcmp(cvar, "r_presentation"))
+			{
+				CHECK(v && atoi(v) == RM_PRES_STOCK, "look %d writes r_presentation %s", l, v ? v : "(none)");
+				continue;
+			}
+			check_effects(l, cvar, v);
+			switches += rm_effect_overlaid(RM_PRES_ENHANCED, "", cvar);
+		}
+		for (int i = 0; i < VidRules_RTNum() + VidRules_TuneNum(); i++)
+		{
+			const char *cvar = (i < VidRules_RTNum()) ? VidRules_RTControl(i)->cvar :
+				VidRules_TuneControl(i - VidRules_RTNum())->cvar;
+			const char *w = NULL;
+
+			for (int k = 0; k < VidRules_GfxNum(); k++)
+			{
+				w = strcmp(cvar, VidRules_GfxRow(k)->cvar) ? w : VidRules_GfxValue(l, k, VIDMFX_ALL, 0);
+			}
+			check_effects(l, cvar, w);
+		}
+		for (int k = 0; k < 8 * 4; k++)
+		{
+			const float fx = (float)(k / 8);
+
+			CHECK(rm_pres_fx(RM_PRES_ENHANCED, fx, k & 1, (k >> 1) & 1, (k >> 2) & 1) ==
+				rm_pres_fx(RM_PRES_STOCK, fx, k & 1, (k >> 1) & 1, (k >> 2) & 1), "r_metalfx %g is read otherwise", fx);
+		}
+	}
+	CHECK(looks > 0 && switches == 4 * looks, "%d looks with effects, %d switches", looks, switches);
+}
+
 int
-main(void)
+main(int argc, char **argv)
 {
 	const float pres[] = { 0.0f, 1.0f, 2.0f, 3.0f, 0.5f, 1.5f, 2.9f, 3.5f, 3.999f, -0.5f, -1.0f, 4.0f, 7.0f,
 		1e9f, NAN, INFINITY, -INFINITY };
@@ -161,6 +251,12 @@ main(void)
 	const float users[] = { 0.0f, 1.0f, 0.5f, 2.0f, -1.0f, NAN, INFINITY, -INFINITY };
 	const char *const others[] = { "gl1", "soft", "mylib", "", NULL };
 	int decided = 0, rows = 0;
+
+	(void)argv;
+	if (argc < 2)
+	{
+		check_presets();
+	}
 
 	/* the enums: the same value for each mode, and as many modes */
 	CHECK(VIDPRES_STOCK == RM_PRES_STOCK, "VIDPRES_STOCK %d, RM_PRES_STOCK %d", VIDPRES_STOCK, RM_PRES_STOCK);

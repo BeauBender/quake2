@@ -222,7 +222,8 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   In the menu it applies at once.
 
 * **m_pitch**: How far the mouse turns the view up and down; a negative
-  value inverts it, which is what "invert mouse" sets. Default `0.022`.
+  value inverts it, which is what "invert look" of the page "Mouse and keys"
+  sets. Default `0.022`.
   Archived.
   In the menu it applies at once.
 
@@ -392,7 +393,7 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
 
 * **cl_showfps**: Shows the framecounter. Set to `2` for more and to
   `3` for even more informations. The video menu's "performance
-  display" (off, FPS, FPS with details, Metal HUD) writes `0`, `1`, `3`
+  info" (off, FPS, FPS with details, Metal HUD) writes `0`, `1`, `3`
   and `0` here, and `metal_hud` `1` for the last.
   In the menu it applies at once.
   
@@ -532,11 +533,13 @@ In the menu each setting of this section that the menu has applies at once.
 * **s_volume**: The volume of the sound effects, from `0` to `2`. Default
   `0.7`. Archived.
 
-* **ogg_volume**: The volume of the music. Default `0.7`. Archived.
+* **ogg_volume**: The volume of the music. Default `0.7`. Archived. The
+  "music volume" of the options menu.
 
 * **ogg_enable**: Enable Ogg/Vorbis music playback. In the console `0` stops
   the music at once; `1` needs `snd_restart` after it, and the music then
-  begins the next time a level starts a track.
+  begins the next time a level starts a track. In the options menu "music"
+  is `off` for `0`, and any other choice there sets `1` and starts it at once.
 
 * **ogg_ignoretrack0**: Normally Quake II disables the background music
   if a major objective has been archived by setting the music track to
@@ -551,6 +554,10 @@ In the menu each setting of this section that the menu has applies at once.
   - `1`: Play the current track once, then stop.
   - `2`: Play all available tracks in a linear sequence.
   - `3`: Shuffle through the available tracks.
+
+  In the options menu they are the choices of "music": `default`, `play once`,
+  `sequential` and `random`. The one that you have stands next to `off`, so
+  one step turns the music off and one step turns it on in the same order.
 
 * **s_muteonfocusloss**: If set to `1` (the default) all sounds are
   muted when the game looses focus. Sound are unmuted when the game
@@ -695,8 +702,8 @@ In the menu each setting of this section that the menu has applies at once.
   `2`), `vid_displayindex` (one screen), `vid_highdpiaware` (always on)
   and `r_vsync` (a layer is always presented in step with the display)
   have no effect: the engine sets the first two itself when it starts
-  the video, and the video menu shows the mode, fullscreen, display
-  and vertical sync items greyed with their reasons. A change
+  the video, and the video menu has no item for the mode, fullscreen
+  and vertical sync. A change
   of the window's size or of the safe area, as in a turn of the device,
   is followed on the next frame, with no restart of the video.
 
@@ -749,8 +756,10 @@ In the menu each setting of this section that the menu has applies at once.
 
 * **r_retexturing**: If set to `1` (the default) and a retexturing pack
   is installed, the high resolution textures are used.
-  Read as a texture loads. In the menu it applies when the page is left,
-  with a graphics preset that changes it.
+  Read as a texture loads. In the menu, "fine textures..." of Video
+  options, "preset actions...", switches it.
+  In the menu it applies when the page is left, as with a graphics preset
+  that changes it.
 
 * **r_scale8bittextures**: If set to `1`, scale up all 8bit textures.
   In the Metal renderer an 8bit
@@ -828,8 +837,8 @@ In the menu each setting of this section that the menu has applies at once.
   in the background. Setting it as `2` is the same as `0`, but the game
   will unpause right when its window gets back to being on focus.
 
-* **vid_gpu_speed**: How fast this device's GPU is, measured by "measure this
-  device" of Video options, "preset actions..." (`optimize speed`), as
+* **vid_gpu_speed**: How fast this device's GPU is, measured by "measure
+  speed" of Video options, "preset actions..." (`optimize speed`), as
   `<speed> v2 <r_gpu>`: `1` is an Apple M6, `v2` says which measured times the
   speed was worked out from, and the rest is the name of the GPU
   that it was measured on. The graphics presets pick their look by it
@@ -849,18 +858,19 @@ In the menu each setting of this section that the menu has applies at once.
   a preset, as its page is left (TASK354), as `<cvar>=<value>` words. It
   exists from the start of the client and is saved with the configuration;
   it is empty (the default) when nothing is kept. A server's line may not
-  set it (it is player-only, as `nextserver` and `nextdemo` are), and a
-  table value a server wrote is left out of the save. Video options,
-  "preset actions...", "restore my settings" writes them back, reading
-  only the presets' cvars and only numbers, and empties it. The first
+  set it (it is player-only, as `nextserver` and `nextdemo` are). For a
+  setting that a server wrote it has your own value from before that, or
+  nothing where that one is not known any more. Video options,
+  "preset actions...", "go back to: my own settings" writes them back,
+  reading only the presets' cvars and only numbers, and empties it. The first
   word, `preset=<number>:...`, is the preset applied last (`0` Performance,
-  `1` Balanced, `2` Quality); it is there alone when a server had written
-  every setting. When another library than Metal runs after a preset, one
+  `1` Balanced, `2` Quality); it is there alone when none of your own values
+  is known. When another library than Metal runs after a preset, one
   that `vid_renderer` named meanwhile, the settings and this are as they were before
   that preset. Where Metal itself does not start the game ends, and the
   preset and this stay in the configuration.
   In the menu it applies when the page is left with a preset chosen, and
-  "restore my settings" at once.
+  "go back to" at once.
 
   A preset is a frame rate to aim at: 120 frames a second for
   Performance, 60 for Balanced and 30 for Quality. It sets the first look
@@ -871,19 +881,23 @@ In the menu each setting of this section that the menu has applies at once.
   item of Video options, Metal renderer only, see
   [Graphics presets](030_configuration.md#graphics-presets)):
 
-  | The 3D view | `r_presentation` (restart) | `r_metalfx` | `r_metalfx_scale` |
-  | --- | --- | --- | --- |
-  | Ray traced, full size | `3` | `0` | `1` |
-  | Ray traced, 3/4 of the width | `3` | `2` | `0.75` |
-  | Ray traced, 2/3 | `3` | `2` | `0.6667` |
-  | Ray traced, 1/2 | `3` | `2` | `0.5` |
-  | Enhanced, full size | `1` | `0` | `1` |
-  | Enhanced, 3/4 | `1` | `2` | `0.75` |
-  | Enhanced, 2/3 | `1` | `2` | `0.6667` |
-  | Enhanced, 1/2 | `1` | `2` | `0.5` |
-  | Stock, full size | `0` | `0` | `1` |
+  | The 3D view | `r_presentation` (restart) | `r_metalfx` | `r_metalfx_scale` | The four effects |
+  | --- | --- | --- | --- | --- |
+  | Ray traced, full size | `3` | `0` | `1` | its own |
+  | Ray traced, 3/4 of the width | `3` | `2` | `0.75` | its own |
+  | Ray traced, 2/3 | `3` | `2` | `0.6667` | its own |
+  | Ray traced, 1/2 | `3` | `2` | `0.5` | its own |
+  | Enhanced, full size | `0` | `0` | `1` | `1` |
+  | Enhanced, 3/4 | `0` | `2` | `0.75` | `1` |
+  | Enhanced, 2/3 | `0` | `2` | `0.6667` | `1` |
+  | Enhanced, 1/2 | `0` | `2` | `0.5` | `1` |
+  | Stock, full size | `0` | `0` | `1` | `0` |
 
-  and with each of them:
+  "The four effects" are `r_rt_shadows`, `r_rt_sun`, `r_rt_ao` and
+  `r_rt_water`. Enhanced is Stock with the four on; `r_presentation 1`,
+  which the presets of an older version wrote, draws the same and counts as
+  the same. Ray traced decides the four by itself, so they are left as they
+  are. With each of the looks:
 
   | Setting | Every preset |
   | --- | --- |
@@ -891,6 +905,7 @@ In the menu each setting of this section that the menu has applies at once.
   | `r_anisotropic` | `16` |
   | `r_md5` (restart) | `1` |
   | `r_retexturing` (restart) | `1` |
+  | `r_rt_gunshadow` | `0` |
 
   and HDR goes by the preset:
 
@@ -917,10 +932,15 @@ In the menu each setting of this section that the menu has applies at once.
   the video menu a preset is written as the page is left, as a page is
   opened from it, or by "apply" with another video mode or
   fullscreen. The look that was chosen is in the first word of the save,
-  `preset=<number>:<r_presentation>:<r_metalfx_scale>`, with `:hdr` after it
+  `preset=<number>:<ray tracing>:<r_metalfx_scale>`, with `:hdr` after it
   where Quality turned HDR on, so the preset stays
-  in force when the size of the frame or the display changes. An older version wrote
-  `preset=<number>` alone, which is still read.
+  in force when the size of the frame or the display changes. The ray tracing
+  is `off` (Stock), `effects` (Enhanced) or `all` (Ray traced). An older
+  version wrote the number of `r_presentation` there, or `preset=<number>`
+  alone; both are still read. Its presets did not set the five switches: the
+  first preset chosen after it keeps yours in the save with the rest. An older
+  version that reads the new word finds no preset in it, and still brings
+  your own values of its eight settings back.
 
 * **vid_renderer**: Selects the renderer library: `metal`, the Metal
   renderer, the default and the only one of the game. Any other name
@@ -1165,7 +1185,7 @@ game has) is blended at a quarter, without its lightmap.
   resolution and frame timings, so it appears in screenshots the system
   takes of the window and in streams or recordings of it. The engine's
   `screenshot` command and the pins read the renderer's own colour
-  target, and pins taken with it on showed no change. The video menu's "performance display" and the
+  target, and pins taken with it on showed no change. The video menu's "performance info" and the
   `perfdisplay_next` command set it together with `cl_showfps`.
 
 * **metal_particle_cap**: How the Metal renderer limits the size of a
@@ -1221,7 +1241,7 @@ game has) is blended at a quarter, without its lightmap.
   each game directory that has a `config.cfg` of its own has it done once for
   that file, when the game starts there; a file without the line that is
   loaded by a change of `game` in a running game goes on with the settings
-  that run, and with their `1`. `resetall` and "reset defaults" leave it as it
+  that run, and with their `1`. `resetall` and "reset to defaults" leave it as it
   is. A server's line may not set it (it is player-only, as `nextserver` is).
 
 * **r_particle_fade**: Gives the round particles of the Metal renderer a
@@ -1241,7 +1261,7 @@ With every mode off (the default) nothing of MetalFX is made and the
 picture is the same as before these cvars existed.
 
 The video menu has an item for each of them (the scaler, its scale, frame
-generation and the denoiser), on the "renderer options..." page of the
+generation and the denoiser), on the "render options..." page of the
 video menu, with the lighting items. No item is hidden: one
 that the renderer that runs or the GPU does not have is greyed out, cannot be
 changed, and shows the reason in the status bar when the cursor is on it.
@@ -1314,14 +1334,14 @@ again on its way to the screen, and the line does not say so.
   until the next renderer start (`vid_restart`), which tries the 16-bit
   path again. Saved with the configuration; applies from
   the next frame. `metal_hdr_info` prints the layer's state.
-  The video menu has an item for it, "HDR", on the "renderer options..."
+  The video menu has an item for it, "HDR", on the "render options..."
   page after the colour space, and the tuning screen of the ray-tracing
   screen has the same row; both write the cvar at once (no `apply`), and
   a preset (`rt_preset`) and the A/B toggle (`rt_ab`) hold it with the
-  other tuning settings. The item is always shown, and greyed with its
-  reason where it does not apply: another renderer ("HDR is a Metal
-  renderer feature"), Apple TV ("not built for Apple TV yet"), visionOS
-  ("no headroom reading on visionOS"), the *Retro* presentation ("Retro
+  other tuning settings. An Apple TV and a Vision Pro do not have the
+  item: the game reads no headroom there. Elsewhere it is always shown,
+  and greyed with its reason where it does not apply: another renderer
+  ("HDR is a Metal renderer feature"), the *Retro* presentation ("Retro
   is a 16-bit SDR look"), no headroom reading (`r_hdr_headroom` below
   `0`: "the display's headroom is unavailable") and a display whose
   headroom is `1` or less ("this display reports no extended range").
@@ -1352,7 +1372,8 @@ again on its way to the screen, and the line does not say so.
   The Metal renderer only; no effect while `r_hdr` is `0` or under the
   *Retro* presentation. Saved with the configuration; applies from the
   next frame. `metal_hdr_info` prints the peak in force. The video menu's
-  "HDR peak" slider, after "HDR" and on the tuning screen, sets it live
+  "HDR peak" slider, after "HDR" and on the tuning screen (a Mac, an
+  iPhone or an iPad; an Apple TV and a Vision Pro have neither item), sets it live
   from `1` to `16` in steps of `0.5` and shows the display's headroom in
   the status bar; it is greyed with "HDR is off" while `r_hdr` is not
   `1`, and with `r_hdr`'s reasons. Held by a preset and the A/B toggle.
@@ -1386,7 +1407,8 @@ again on its way to the screen, and the line does not say so.
   Defaults to `0`. Read when a model loads, so a change applies after
   `vid_restart` (or on the next map for a model not yet loaded). Saved
   with the configuration.
-  In the menu it applies when the page is left, with a graphics preset
+  In the menu it is "fine models" of "Textures and models".
+  In the menu it applies when the page is left, as with a graphics preset
   that changes it.
 
 * **r_metalfx**: The scaler. `0` (the default) is none. `1` is
@@ -1478,7 +1500,7 @@ again on its way to the screen, and the line does not say so.
   not enlarged, and with a scaler they are the input and the output of its
   `metal_stats` line. On a Mac with an `r_mode` below the window's pixels the
   frame is enlarged again on its way to the screen, which is not in it. The
-  line of the video menu's renderer options is made from it. A value written
+  line of the video menu's render options is made from it. A value written
   to it is replaced as the next view is drawn; `r_norefresh 1` draws none.
   Empty before the first map; not saved. Not set under another renderer.
 
@@ -1487,12 +1509,14 @@ again on its way to the screen, and the line does not say so.
   and of the Tuning screen, after which the renderer restarts by itself
   when the page is left. `0` (the default) is *Stock*: the
   renderer as it is, each `r_rt_*` effect switch doing what it is set to.
-  `1` is *Enhanced*: the stock lighting with the ray-traced effects on,
+  `1` is *Enhanced*: the stock light and the ray-traced effects,
   `r_rt_shadows`, `r_rt_sun`, `r_rt_ao` and `r_rt_water` read as `1`
   while every other setting (`r_rt_ao_scale`, `vid_gamma` and the rest)
   keeps its own value. A presentation is an overlay: it writes no other
   cvar, so the configuration keeps your own `r_rt_*` values, and `0`
-  brings them back. *Stock* and *Enhanced* draw the three effects
+  brings them back. Only the item of the video menu does: with all four
+  of them turned on by you or by a preset, its step to *Stock* turns
+  them off. *Stock* and *Enhanced* draw the three effects
   `r_pixel_dlights`, `r_particle_fade` and `r_water_ripple` as they are set,
   and they are on by default. `2` is *Retro*, the look of a 16-bit 3dfx
   Voodoo-class board: after the world and the models, the 3D view is
@@ -1662,7 +1686,7 @@ is.
 * **r_rt_ao_rays**: How many rays each traced pixel of `r_rt_ao` sends:
   `2` (the default) or `1`, which costs less and makes the darkening
   grainier. A value below `1.5` counts as `1`, one above as `2`, one that
-  is not a finite number as `2`. In the video menu's renderer options as
+  is not a finite number as `2`. In the video menu's render options as
   "AO rays", greyed under another renderer and while `r_rt_ao` is `0` as the
   renderer runs it (the presentation's or the A/B harness's B side's
   value where one decides it, with that as the reason). Saved
@@ -1679,9 +1703,9 @@ is.
   at, so with a MetalFX scaler (`r_metalfx`) it applies to the scaler's
   input. A value is taken as the nearest of the three (`1` for `0.67` and
   above, `0.33` below `0.4`); `0`, a negative value or one that is not a
-  finite number counts as `0.5`. In the video menu's renderer options as
+  finite number counts as `0.5`. In the video menu's render options as
   "AO trace size" and on the Ray tracing screen as "AO scale", a choice
-  of full, 1/2 or 1/3 (the three sizes the renderer tells apart), greyed under another renderer and while `r_rt_ao` is `0`. In the renderer options the list follows `r_rt_ao` as the renderer runs it: greyed, with the reason, where the presentation (`r_presentation`) or the A/B harness's B side (`r_rt_ab`) reads it as `0`, and live where one reads it as `1`.
+  of full, 1/2 or 1/3 (the three sizes the renderer tells apart), greyed under another renderer and while `r_rt_ao` is `0`. In the render options the list follows `r_rt_ao` as the renderer runs it: greyed, with the reason, where the presentation (`r_presentation`) or the A/B harness's B side (`r_rt_ab`) reads it as `0`, and live where one reads it as `1`.
   Saved with the configuration; applies from the next frame.
   Can be set from Video options > Ray tracing (TASK194), live. Where the device has no ray tracing it does nothing, and the renderer says so at its start (and again after a `vid_restart`):
   `ref_metal: ray tracing: none on this device: the effect scales do nothing`.
@@ -1721,7 +1745,7 @@ is.
   starts: `1` where the device traces rays (its start-up line
   `ref_metal: ray tracing:` names a path), `0` where it does not. The
   video menu's Video options > Ray tracing screen reads it to grey every
-  item, with "ray tracing is not available on this device", where it is
+  item, with "no ray tracing on this device", where it is
   `0`. The renderer puts the value back every frame, so a value written
   to it lasts to the next frame only (it is not read only in the sense of
   the cvar flag); a server's line may not write it (it is player-only, as
@@ -1743,7 +1767,8 @@ is.
   what was set and return to it when the mode is left. Where the device
   lacks the denoised scaler, `2` reads as `1` and one line says so, and
   the video menu's item is greyed with that reason (it is also greyed
-  without ray tracing). The menu shows what the denoiser overrides: at `2`
+  without ray tracing). A Vision Pro has no such scaler at all: there the
+  item offers "off" and "bilateral" and can be used. The menu shows what the denoiser overrides: at `2`
   while an effect is on, the MetalFX scaler item shows the denoised scaler
   and is greyed "set by the denoiser: denoised", and the accumulation row
   of the ray-tracing tuning screen is greyed at `0`, and at `2` where the
@@ -2571,7 +2596,7 @@ is.
   where the renderer cannot build what `1` needs, the console says so
   once and `1` draws as `0`.
   A value of `1` or more counts as `1`, a value below `1` or not a
-  finite number as `0`. In the video menu's renderer options as "water
+  finite number as `0`. In the video menu's render options as "water
   reflections" (greyed while `r_rt_water` is off). Saved with the
   configuration; applies from the next frame.
   In the menu it applies at once.
@@ -2731,8 +2756,8 @@ In the menu each setting of this section that the menu has applies at once.
   is filled. To get the defaults back,
   unbind the controller buttons (`unbind` each, or delete their `bind`
   lines from `config.cfg`), set `joy_autobind 1` and connect the
-  controller again. Or choose "presets & defaults" in the controls menu,
-  then "the controller's defaults", then "apply". The iOS touch controls do not count as a
+  controller again. Or choose "mouse speed..." in the options menu,
+  then "gamepad's own", then "apply". The iOS touch controls do not count as a
   controller.
 
 * **joy_confirm**: Style of a controller's *confirm* and *cancel* buttons
@@ -2747,19 +2772,26 @@ In the menu each setting of this section that the menu has applies at once.
   Changing this applies a preset that adjusts the advanced cvars listed
   below. When a server changes it, its preset is in force for the session,
   and `config.cfg` keeps your own values of those cvars. Default `3`.
+  In the options menu it is "gamepad...", which is also the look speed of the
+  touch controls. Where you set the cvars below one by one it says "custom",
+  also while a server's preset is in force, and asks before a step puts a
+  preset in their place. The menu has them on the page "Stick tuning"
+  ("gamepad...", "stick tuning..."), by the names in quotes:
+  - **joy_yawspeed**: "turn speed". How quickly the view turns left or right
+    in degrees per second. Default `160`.
+  - **joy_pitchspeed**: "pitch speed". How quickly the view looks up or down in
+    degrees per second. Default `120`. A value below 0 turns up and down
+    round: "invert look" of the page "Gamepad".
+  - **joy_extra_yawspeed**: "extra turn speed". Additional yaw speed that
+    is applied when the stick is fully deflected. Default `220`.
+  - **joy_extra_pitchspeed**: "extra pitch speed". Additional pitch speed
+    that is applied when the stick is fully deflected. Default `0`.
+  - **joy_ramp_time**: "ramp time". Ramp-up time required for any extra yaw
+    or pitch speed to be fully applied. Default `0.35` (350 milliseconds).
 
-* **joy_advanced**: Show or hide the following advanced sensitivity
-  cvars in the menu:
-  - **joy_yawspeed**: How quickly the view turns left or right in
-    degrees per second. Default `160`.
-  - **joy_pitchspeed**: How quickly the view looks up or down in
-    degrees per second. Default `120`.
-  - **joy_extra_yawspeed**: Additional yaw speed that is applied when
-    the stick is fully deflected. Default `220`.
-  - **joy_extra_pitchspeed**: Additional pitch speed that is applied
-    when the stick is fully deflected. Default `0`.
-  - **joy_ramp_time**: Ramp-up time required for any extra yaw or pitch
-    speed to be fully applied. Default `0.35` (350 milliseconds).
+* **joy_advanced**: Has no effect. It showed the five cvars above in the
+  menu, which has them on a page of their own now; a `config.cfg` keeps its
+  line. Default `0`.
 
 * **joy_layout**: Allows to select the stick layout of the gamepad.
   - `0`: *Default*, left stick moves, right aims
@@ -2770,6 +2802,10 @@ In the menu each setting of this section that the menu has applies at once.
   - `4`: *Flick Stick*, left stick moves, right checks your surroundings
          in 360º, gyro required for looking up/down
   - `5`: *Flick Stick Southpaw*, swapped sticks version of last one
+
+  In the menu it is "stick layout" of the page "Gamepad". Without a gyro in
+  the gamepad it lists Flick Stick as "(n/a)", which cannot be chosen, unless
+  one of the two is in force already.
 
 * **joy_forwardsensitivity**: Ramp-up proportion for moving forward and
   backward; affected axis depends on `joy_layout` value. Default `1.0`.
@@ -2813,7 +2849,9 @@ In the menu each setting of this section that the menu has applies at once.
   work nicely with a value between `4` and `16`. Default `16`.
 
 * **gyro_mode**: Operation mode for the gyroscope sensor of the game
-  controller. Options are `0` = always off, `1` = off with the
+  controller. The game takes a gyroscope only with an acceleration sensor in
+  the same controller; without the two "gyro..." is grey in the menu, with the
+  reason. Options are `0` = always off, `1` = off with the
   `+gyroaction` bind to enable, `2` = on with `+gyroaction` to
   disable (default), `3` = always on.
 
@@ -2822,7 +2860,8 @@ In the menu each setting of this section that the menu has applies at once.
   `2` = world space.
 
 * **gyro_local_roll**: How gyro roll contributes to turning when using
-  local space. `0` = off, `1` = on (default), `2` = inverted.
+  local space. `0` = off, `1` = on (default), `2` = inverted. In the menu it
+  is grey in the other two spaces.
 
 * **gyro_yawsensitivity**: How quickly the view turns left or right. A
   value of 1.0 means one full rotation of the controller rotates the
@@ -2841,7 +2880,8 @@ In the menu each setting of this section that the menu has applies at once.
   Default `0.125`.
 
 * **gyro_acceleration**: Toggles the use of gyro acceleration.
-  `0` = off (default), `1` = on.
+  `0` = off (default), `1` = on. In the menu the multiplier and the two
+  thresholds below are grey while it is off.
 
 * **gyro_accel_multiplier**: Multiplier that increases gyro sensitivity
   when rotating the controller quickly. Applied linearly, ramping up
@@ -2858,10 +2898,11 @@ In the menu each setting of this section that the menu has applies at once.
   which helps it reach true "zero movement", complete stillness. These
   values are wrong if you see your in-game view "drift" when leaving
   the controller alone. As these vary by device, it's better to use
-  'calibrate' in the 'gamepad' -> 'gyro' menu to set them.
+  "calibrate" of the options menu's "gamepad...", "gyro..." to set them.
 
 * **joy_haptic_magnitude**: Haptic magnitude value, By default this cvar
-  is `0.0` or disabled. Valid values are positive, e.g. 0..2.0.
+  is `0.0` or disabled. Valid values are positive, e.g. 0..2.0. In the menu
+  it is "rumble" of the page "Gamepad", grey where the gamepad has no motor.
 
 * **joy_haptic_filter**: List of sound file names produced haptic
   feedback separated by space. `*` could be used for replace part of
@@ -2939,20 +2980,19 @@ gamepad hides the controls (`in_touch`).
   disconnected. Hidden controls take no touch. On iOS touches are never mouse
   clicks, whatever its value. Where there is no touch screen (everywhere but iOS) it does
   nothing: a `1` is said once in the console and the controls stay off.
-  The "touch controls" item of the controller page shows it, greyed with
-  "no touch screen" there. That page is reached by "customize gamepad" of
-  the controls menu, which is always offered, with or without a gamepad,
-  so that touch controls turned off can be turned on again.
+  The row "touch controls..." of the options menu is there on an iPhone
+  and iPad only, with or without a gamepad, so that touch controls turned off
+  can be turned on again. Its name opens the page with the two settings below.
 
 * **in_touch_scale**: Size of the buttons and the stick radius, from
   `0.5` to `2`; a value outside is held to the range. Default `1`. The
-  "touch size" item of the controller page. On a phone held upright the
+  "touch size" of the page "Touch controls". On a phone held upright the
   buttons are never smaller than 44 points, so there only the stick radius
   changes below about `0.9`, and only the buttons grow above about `1.1`.
 
 * **in_touch_swap**: `1` mirrors the layout, the move stick on the right
-  and the buttons on the left. Default `0`. The "left-handed" item of
-  the controller page.
+  and the buttons on the left. Default `0`. "left-handed" of the page
+  "Touch controls".
 
 On iOS, tvOS and visionOS, a first start (no `config.cfg` yet) binds the
 gamepad keys that are not bound, once per start (a change of the game
@@ -2966,8 +3006,8 @@ the menu key. A `config.cfg` written before `DP_UP` was in this list
 leaves it unbound, unless the player or the first connected controller
 bound it, and the help computer's button then only prints that the key
 is unbound ("DP_UP (258) is unbound, hit F4 to set."): bind it with
-`bind DP_UP "cmd help"` in the console, or by touch on the controller
-page's "customize buttons" ("help computer", OK, then the d-pad's up).
+`bind DP_UP "cmd help"` in the console, or by touch on the gamepad
+page's "buttons..." ("help computer", OK, then the d-pad's up).
 The same goes for `DP_LEFT` and `DP_RIGHT`, which move the selection in
 the open inventory, by touch and on a controller: bind them with `bind
 DP_LEFT "invprev"` and `bind DP_RIGHT "invnext"`, or on that page ("prev

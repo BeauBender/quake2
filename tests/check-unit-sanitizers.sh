@@ -83,6 +83,9 @@ cp -R tests/baselines "${tree:?}/tests/"
 mkdir -p "${tree:?}/doc" "${tree:?}/docs/menus"
 cp doc/040_cvarlist.md "${tree:?}/doc/"
 cp docs/menus/AUDIT.md "${tree:?}/docs/menus/"
+# and the configuration that menu_reset_gives_the_buttons_back runs (TASK384)
+mkdir -p "${tree:?}/stuff"
+cp stuff/yq2.cfg "${tree:?}/stuff/"
 
 # A string in the unit tests that names a file of the checkout which the tree
 # above lacks would fail its test below with no word of why: name it here.

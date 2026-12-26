@@ -297,8 +297,9 @@ Key_FreeBindings(void)
  * PADDEF_AUTOBIND, the autobind (Key_PadDefaultsFill): the player left
  *   the key unbound and the server does not own it now; have_config is
  *   not read;
- * PADDEF_RESTORE, the player's "restore defaults" (KeyPreset_Apply): every
- *   key given, whoever bound it; have_config is not read.
+ * PADDEF_RESTORE, the player's "restore defaults" (KeyPreset_Apply), and the
+ *   end of "reset to defaults" (Key_PadDefaultsUnbound): every key given,
+ *   whoever bound it; have_config is not read.
  *
  * Who calls it keeps its own trigger: when it runs, and what else it does.
  */
@@ -375,6 +376,30 @@ Key_PadDefaultsFill(qboolean physical)
 	Key_PadDefaultsWrite(NULL, 0, PADDEF_AUTOBIND, false);
 
 	Com_Printf("The controller has the default mapping (joy_autobind).\n");
+}
+
+/*
+ * TASK384: the command bind_gamepad, the last line of the options menu's
+ * "reset to defaults". It waits in the command buffer behind the exec lines
+ * of the two files, so it runs when they have, however long a "wait" holds
+ * them back. A button that they bound keeps that; one that the player has no
+ * binding for gets its default as the player's own, also where a server has
+ * bound it meanwhile. It asks nothing about the line that it runs in: the
+ * registry refuses a server's (Cmd_AddPlayerCommand in Key_Init).
+ */
+void
+Key_PadDefaultsUnbound(void)
+{
+	const char *cmd;
+	int i, k;
+
+	for (i = 0; PadMap_Default(i, &k, &cmd); i++)
+	{
+		if (!Key_PlayerBinding(k)[0])
+		{
+			Key_PadDefaultsWrite(&k, 1, PADDEF_RESTORE, false);
+		}
+	}
 }
 
 /*

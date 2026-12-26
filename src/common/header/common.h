@@ -766,6 +766,7 @@ const char *Cvar_StricterOf(const char *a, const char *b);
 /* do less */
 
 float Cvar_OwnNumber(const char *var_name);
+float Cvar_PlayersNumber(const char *var_name);
 
 /* the player's own number, also while a server's is in force: the one that */
 /* config.cfg keeps, or else the default */
@@ -1088,6 +1089,7 @@ strlist_t FS_ListFiles(const char *findname,
 		unsigned musthave, unsigned canthave);
 strlist_t FS_ListFiles2(const char *findname,
 		unsigned musthave, unsigned canthave);
+qboolean FS_AnyInPacks(int (*wanted)(const char *name));
 
 void FS_InitFilesystem(void);
 void FS_ShutdownFilesystem(void);

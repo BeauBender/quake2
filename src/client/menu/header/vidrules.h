@@ -64,31 +64,44 @@ typedef struct
 	const char *text;
 } vidrule_t;
 
+#define VIDRULE_MAXTEXT 40	/* the letters of a line at the bottom of the smallest panel, 320 units wide */
+#define VIDRULE_MAXNAME 18	/* of a name left of the cursor, */
+#define VIDRULE_MAXVALUE 19	/* and of a value right of it */
+
 /*
- * The platform input of the screen's items (TASK147): the desktop (a
- * window of a mode on a display, fullscreen or not, with a swap
- * interval) or iOS (the whole screen at its own size, always in step
- * with the display, the one renderer linked in). The menu takes it from
- * its build; the unit tests give either.
+ * The platforms the menus are drawn for (TASK384). The menus ask here, and
+ * nowhere else, what the platform has: an item it does not have is not
+ * added to its page and leaves no gap (VidRules_Row). One that it has and
+ * this device cannot do is greyed, with the reason as its help line.
  */
 typedef enum
 {
-	VIDPLAT_DESKTOP,
-	VIDPLAT_IOS
+	VIDPLAT_MAC,	/* and every other desktop */
+	VIDPLAT_IOS,	/* iPhone and iPad */
+	VIDPLAT_TVOS,
+	VIDPLAT_VISIONOS,
+	VIDPLAT_COUNT
 } vidplat_t;
 
-/* The items of the video menu that depend on the screen, not on the renderer. */
+/* the items, values and lines of the menus that not every platform has */
 typedef enum
 {
-	VIDSCR_MODE,
-	VIDSCR_FULLSCREEN,
-	VIDSCR_DISPLAY,
-	VIDSCR_VSYNC,
-	VIDSCR_COUNT
-} vidscr_t;
+	PLATITEM_QUIT,	/* the main menu's quit */
+	PLATITEM_SCREEN,	/* video mode, fullscreen, vertical sync and the "apply" they wait for */
+	PLATITEM_TOUCH,	/* touch controls, their size, left-handed */
+	PLATITEM_ADDRESSBOOK,	/* the address book, typed */
+	PLATITEM_FILESCALERS,	/* MetalFX and VideoToolbox as makers of texture files */
+	PLATITEM_HDR,	/* HDR and its peak, and HDR as a thing the optimizer ranks */
+	PLATITEM_TEMPORAL,	/* the scalers "temporal" and "denoised", the denoiser "MetalFX", and "denoising" as a rank */
+	PLATITEM_EMPTYBAR,	/* the black bar where no help line is */
+	PLATITEM_COUNT
+} platitem_t;
 
-/* enabled and the reason of a screen item; an unknown platform or item is greyed */
-vidrule_t VidRules_Screen(vidplat_t plat, vidscr_t item);
+vidplat_t VidRules_Platform(void);	/* the platform of the build, or what a test has set */
+void VidRules_SetPlatform(vidplat_t plat);	/* for the tests: nothing in the game calls it */
+int VidRules_PlatformHas(vidplat_t plat, platitem_t item);	/* 0 for one that is not known */
+int VidRules_Has(platitem_t item);	/* on VidRules_Platform's */
+int VidRules_Row(platitem_t item, int height);	/* the height of the item's row: 0 where it is not there */
 
 vidref_t VidRules_Renderer(const char *name);
 
@@ -122,7 +135,7 @@ typedef enum
 	VIDAPPLY_APPLY
 } vidapply_t;
 
-#define VIDLEAVE_NUM 4
+#define VIDLEAVE_NUM 6
 /* the cvars that are APPLY, by number */
 enum { VIDSCREEN_RENDERER, VIDSCREEN_MODE, VIDSCREEN_FULLSCREEN, VIDSCREEN_NUM };
 
@@ -132,7 +145,7 @@ const char *VidRules_AppliesText(const char *cvar, const char *renderer);
 const char *VidRules_LeaveCvar(int i);
 const char *VidRules_ScreenCvar(int i);
 
-/* whether the GPU has scaler mode 0 (off) to 3 (temporal denoised) */
+/* whether the GPU has scaler mode 0 (off) to 3 (denoised) */
 int VidRules_ScalerModeAvailable(int modemask, int mode);
 
 /* The scaler list was moved from index prev to index cur: cur when the GPU
@@ -146,7 +159,7 @@ int VidRules_NumScales(void);
 float VidRules_ScaleValue(int index);
 int VidRules_ScaleIndex(float value);
 /* TASK332: the names the Video options menu gives the scale steps (auto to full) and the scalers (off to
-   temporal denoised); NULL past the last */
+   denoised); NULL past the last */
 const char *VidRules_ScaleName(int index);
 const char *VidRules_ScalerName(int index);
 
@@ -455,11 +468,11 @@ const char *VidRules_PresetNameError(const char *name);
  * The HDR items (TASK196, HD5; docs/plans/hdr-output.md, sections 3 and
  * 4): "HDR" (r_hdr) and "HDR peak" (r_hdr_peak), on the renderer's page
  * of the video menu after the colour space, and on the tuning screen,
- * whose presets and A/B hold them. Always shown; VidRules_Hdr greys an
- * item with its reason, in this order: another renderer ("HDR is a Metal
- * renderer feature"), Apple TV ("not built for Apple TV yet"), visionOS
- * ("no headroom reading on visionOS"), Retro ("Retro is a 16-bit SDR
- * look"), no headroom reading ("the display's headroom is unavailable"),
+ * whose presets and A/B hold them. Not there on an Apple TV and a Vision
+ * Pro (PLATITEM_HDR), where the game reads no headroom; elsewhere always
+ * shown, and VidRules_Hdr greys an item with its reason, in this order:
+ * another renderer ("HDR is a Metal renderer feature"), Retro ("Retro is
+ * a 16-bit SDR look"), no headroom reading ("the display's headroom is unavailable"),
  * a potential headroom of 1.0 or less ("this display reports no extended
  * range"), and for the peak, r_hdr not 1 ("HDR is off"). headroom is
  * r_hdr_headroom, the display's potential headroom as ref_metal reads it,
@@ -467,21 +480,13 @@ const char *VidRules_PresetNameError(const char *name);
  * r_presentation. The console still takes either cvar where the item is
  * greyed (plan section 3).
  */
-typedef enum
-{
-	VIDHDR_MAC,
-	VIDHDR_IOS,       /* iPhone and iPad */
-	VIDHDR_TVOS,
-	VIDHDR_VISIONOS
-} vidhdrplat_t;
-
 #define VIDHDR_ITEM_ON 0
 #define VIDHDR_ITEM_PEAK 1
 #define VIDHDR_PEAK_MIN 1.0f
 #define VIDHDR_PEAK_MAX 16.0f
 #define VIDHDR_PEAK_STEP 0.5f
 
-vidrule_t VidRules_Hdr(int item, const char *renderer, vidhdrplat_t plat, float headroom,
+vidrule_t VidRules_Hdr(int item, const char *renderer, vidplat_t plat, float headroom,
 	float presentation, float hdr);
 /* VIDHDR_ITEM_ON for "r_hdr", VIDHDR_ITEM_PEAK for "r_hdr_peak", -1 for any other name */
 int VidRules_HdrItem(const char *cvar);
@@ -522,7 +527,7 @@ typedef struct
  * The settings optimizer's screen (TASK204; docs/plans/settings-optimizer.md),
  * under Video options. Fourteen items, always shown, each live or greyed
  * with its reason, never hidden (the house rule above, and the item count
- * is the same under every renderer and capability). The first six are the
+ * is the same whatever runs and whatever it can do). The first six are the
  * priorities, numbered as optsearch.h's optpri_t (videomenu.c asserts it);
  * a priority's row is a choice of its place in optimize_rank, 1st to 6th,
  * or "off" (not turned).
@@ -565,9 +570,9 @@ typedef enum
 
 #define VIDOPT_NPRI 6   /* the priorities: the first VIDOPT_NPRI items */
 
-/* TASK338: run's warning after its first select (videomenu.c), at most 76 characters: the run plays the demo once
-   more than the probe and the trials, to time the player's own settings */
-#define VIDOPT_ARMED "ENDS the game; one more play, as long as a trial: select run again to start"
+/* the warning after the first select of "run" and of "fit to this Mac" (videomenu.c), at most VIDRULE_MAXTEXT letters:
+   what ends, and what to press. That a run times the player's own settings too (TASK338) is in the help line of "run" */
+#define VIDOPT_ARMED "ENDS the game: select again to start"
 
 typedef struct
 {
@@ -642,7 +647,7 @@ typedef enum
 } vidoptres_choice_t;
 
 #define VIDOPTRES_LINES 8
-#define VIDOPTRES_LINELEN 64
+#define VIDOPTRES_LINELEN (VIDRULE_MAXTEXT + 1)
 
 typedef struct
 {
@@ -733,14 +738,27 @@ int Optimize_Choose(int choice);
  * time that a smaller output does not take off.
  *
  * VidRules_GfxValue: what a look writes to row i, NULL where it leaves the
- * cvar alone; hdr is what r_hdr is to be, 0, 1 or VIDGFX_HDR_ANY. r_metalfx is the scaler the GPU runs for the look's
+ * cvar alone; hdr is what r_hdr is to be, 0, 1 or VIDGFX_HDR_ANY. A look
+ * with the traced effects over the stock light is r_presentation 0 and the
+ * four switches on, not r_presentation 1. r_metalfx is the scaler the GPU runs for the look's
  * (common/rm_fx_fallback.h, the renderer's own fallback), so the renderer
  * writes nothing back and the look still matches (FIX439). restart is 1 for
  * a cvar the Metal renderer, the only one with presets, takes whole only at
  * vid_restart: it reads it as it starts, or as it loads each model or image.
+ * VidRules_GfxHeld: the value that row i has where the look is in force, NULL
+ * for any: GfxValue's, but that r_presentation (pres is its text) may have
+ * the 1 of an older build, which reads the four switches as on itself.
+ * VidRules_GfxMark: what the preset with that look has to do with row i:
+ * 1 it chose the value that is there (the "*" of docs/menus/STRUCTURE.md),
+ * -1 the value is another one now, 0 it leaves the row alone. A switch that
+ * Ray traced decides is the preset's; one that differs on a device that
+ * traces no rays shows nothing, and is no change.
  * VidRules_GfxHolds: whether the cvars hold a look (values[i] is row i's
  * cvar as a string; numbers compared as numbers) with that hdr, any with
- * VIDGFX_HDR_ANY. VidRules_GfxHdr: the hdr that preset p is in force with
+ * VIDGFX_HDR_ANY: no row is at -1. VidRules_GfxButFor: the line for preset p
+ * where some are, "Quality but for: HDR", with the number of settings, as
+ * the player knows them (label), in place of a name for more than one;
+ * returns that number, and writes nothing for 0. VidRules_GfxHdr: the hdr that preset p is in force with
  * (FIX534), where on says that it turned HDR on when it was applied, and
  * display that the display here can show it. Quality asks for r_hdr 1 where
  * both are so, and for nothing else: a value that shows nothing here, or
@@ -752,12 +770,15 @@ int Optimize_Choose(int choice);
  * The player's own values, kept before a preset is first applied, are
  * one string (vid_preset_saved), "<cvar>=<value>" per row, space
  * separated, after the word of the preset applied last (videomenu.c),
- * "preset=<p>:<r_presentation>:<r_metalfx_scale>": with the look that was
+ * "preset=<p>:<off, effects or all>:<r_metalfx_scale>": with the look that was
  * chosen, so that another output size does not make it Custom, and ":hdr"
  * after it where Quality turned HDR on.
  * VidRules_GfxWord writes the word; VidRules_GfxApplied reads the preset, -1
- * for no such word, the look, -1 for the word of an older build, which
- * is "preset=<p>" alone, and hdr, 1 for one with ":hdr".
+ * for no such word, the look, -1 for a word without one, and hdr, 1 for one
+ * with ":hdr". It reads the words of older builds too: "preset=<p>" alone,
+ * and one with r_presentation's number for the look's light.
+ * VidRules_GfxOlder: 1 for a save that has no word of this build's: its
+ * presets wrote none of the five switches, so those are the player's still.
  * VidRules_GfxSaveText writes the values; VidRules_GfxSavedValue reads
  * row i's value back, 0 when the text holds none for it or holds one that
  * is not a number (a server cannot set the cvar, but the read-back
@@ -772,7 +793,7 @@ int Optimize_Choose(int choice);
 #define VIDGFX_WORD "preset="
 #define VIDGFX_WORDLEN 32
 #define VIDGFX_VALUELEN 16
-#define VIDGFX_ROWS 8           /* the table's */
+#define VIDGFX_ROWS 13          /* the table's */
 #define VIDGFX_HDR_ANY -1       /* whatever r_hdr holds */
 #define VIDGFX_REF_W 5120       /* the output the times were measured at */
 #define VIDGFX_REF_H 2880
@@ -782,11 +803,13 @@ typedef struct
 	const char *cvar;
 	int restart;
 	const char *value;      /* every look's; NULL: the look's own */
+	const char *label;      /* the setting that it is a part of, for a line of the menu */
+	int effect;             /* one of the five ray tracing switches */
 } vidgfx_row_t;
 
 typedef struct
 {
-	const char *presentation;
+	const char *presentation;       /* its light, by r_presentation's values; what is written: VidRules_GfxValue */
 	int metalfx;            /* the scaler asked for; 0 at full size */
 	const char *scale;
 	double ms;              /* a frame at VIDGFX_REF_W x VIDGFX_REF_H on an Apple M6 */
@@ -807,10 +830,14 @@ double VidRules_GfxTime(int look, float speed, int w, int h, int hdr);
 int VidRules_GfxFit(int p, float speed, int w, int h, int available, int modemask);
 int VidRules_GfxHdr(int p, int on, int display);
 const char *VidRules_GfxValue(int look, int i, int modemask, int hdr);
-int VidRules_GfxHolds(const char *const *values, int look, int modemask, int hdr);
+const char *VidRules_GfxHeld(int look, int i, int modemask, int hdr, const char *pres);
+int VidRules_GfxMark(const char *const *values, int look, int i, int available, int modemask, int hdr);
+int VidRules_GfxHolds(const char *const *values, int look, int available, int modemask, int hdr);
+int VidRules_GfxButFor(int p, const int *marks, char *out, size_t len);
 vidrule_t VidRules_GfxPreset(int p, const char *renderer, int available, int modemask);
 int VidRules_GfxWord(int p, int look, int hdr, char *out, size_t len);
 int VidRules_GfxApplied(const char *saved, int *look, int *hdr);
+int VidRules_GfxOlder(const char *saved);
 /* 1 and the text written; 0, nothing written, when it does not fit len */
 int VidRules_GfxSaveText(const char *const *values, char *out, size_t len);
 int VidRules_GfxSavedValue(const char *saved, int i, char *out, size_t len);

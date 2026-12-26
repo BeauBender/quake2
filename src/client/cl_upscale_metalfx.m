@@ -157,7 +157,7 @@ CL_UpscaleMetalFXBegin(char *reason, size_t size)
 			if (![MTLFXSpatialScalerDescriptor supportsDevice:mfx_device])
 			{
 				return CL_UpscaleMetalFXRefuse(reason, size,
-					"the Metal device has no MetalFX spatial scaler");
+					"no MetalFX spatial scaler on this device");
 			}
 		}
 

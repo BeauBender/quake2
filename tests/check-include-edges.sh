@@ -99,6 +99,7 @@ root=${1:-.}
 #allow src/client/menu/optsearch.c | src/client/refresh/metal/common/rm_pres_table.h | the Metal renderer's table of what a presentation decides, so that the optimizer tries no setting the renderer overrides (FIX449)
 #allow src/client/menu/qmenu.c | src/client/header/client.h | the client's own API, the one header the layers below the frame code share
 #allow src/client/menu/videomenu.c | src/client/header/client.h | the client's own API, the one header the layers below the frame code share
+#allow src/client/menu/videomenu.c | src/client/header/upscale.h | the texture upscaler's API, as menu.c has it: whether a copy is there and whether a run is on (TASK387)
 #allow src/client/menu/videomenu.c | src/client/header/perfdisplay.h | the performance display's pure rule (TASK343), shared by the menu's item and perfdisplay_next
 #allow src/client/menu/videomenu.c | src/client/refresh/metal/common/rm_ab_value.h | the one parser of the A/B harness's spec, whose label the tuning page shows (FIX419)
 #allow src/client/menu/vidrules.c | src/client/refresh/metal/common/rm_ab_value.h | the Metal renderer's pure value readers, so that the menu reads a cvar as the renderer does (FIX247 parity)
