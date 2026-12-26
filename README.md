@@ -70,7 +70,7 @@ it on and where it is documented; cvars are described in
   accumulation and a bilateral denoiser (`r_rt_temporal`,
   `r_rt_denoiser 1`). The design is in
   [docs/plans/metal-raytracing-design.md](docs/plans/metal-raytracing-design.md).
-* **Presentations.** `r_presentation` (video menu, "presentation") selects
+* **Presentations.** `r_presentation` (video menu, "ray tracing...") selects
   the look of the whole picture: `0` Stock, the default, `1` Enhanced (the
   stock lighting with the four ray-traced effects above on), `2` Retro (a
   16-bit 3dfx Voodoo-class look, needs no ray tracing) and `3` Ray traced
@@ -78,7 +78,7 @@ it on and where it is documented; cvars are described in
   map's lights, sky light, the sun and one bounce of indirect light, one
   ray each. Enhanced and Ray traced need ray tracing, and the menu offers
   Ray traced only on a GPU with the MetalFX temporal scaler. Retro is
-  greyed in the video menu, "awaiting review", until the owner accepts the
+  not a choice in the video menu until the owner accepts the
   look; the console still sets it. See `r_presentation` in
   [doc/040_cvarlist.md](doc/040_cvarlist.md).
 * **MetalFX upscaling and denoising.** `r_metalfx 1` is the spatial

@@ -71,7 +71,7 @@ A server's line can write each of these cvars. No number of it is saved as the p
 ## The tables, and what a saved set holds
 
 `rt_controls` and `rt_tune` are also the list of what `rt_preset save` writes and `rt_ab` compares. So a row keeps its place
-in them, and its field `at` says on which page the menu shows it: `VIDAT_RT`, `VIDAT_AMOUNTS` or `VIDAT_TUNE` and its number
+in them, and its field `at` says on which page the menu shows it: `VIDAT_RT`, `VIDAT_AMOUNTS` or `VIDAT_ADVANCED` and its number
 there, or `VIDAT_ELSEWHERE` for `r_metalfx`, `r_metalfx_scale`, `r_hdr` and `r_hdr_peak`, whose rows are on other pages.
 `r_presentation` was never in a set and has left the table. A set has the same 21 names in the same order as before
 (`rtpreset_of_an_earlier_build`), so an earlier build reads one that this build wrote. That was read in its code, not run.

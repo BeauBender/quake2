@@ -606,7 +606,10 @@ The rows of the menu page "Video", in their order: "graphics preset", "go back t
 "HDR...", "MetalFX...", "fine textures...", "brightness", "field of view", "interface size", then on a Mac "resolution",
 "fullscreen", "apply" and "vertical sync", and "advanced...". The page "HDR" has "HDR peak" and "color space"; "MetalFX" has
 "scaler", "3D resolution" and "fit 3D resolution"; "Video: advanced" has "performance info", "color intensity",
-"overbrights", "minimum light" and "color light". On an Apple TV and a Vision Pro there is no page "HDR", and "color space" is
+"overbrights", "minimum light" and "color light", then "debug view" (the cvars `r_rt_*_show`), "flat light" (`r_rt_flatlight`), and the
+rows for a second set of values, side B of `rt_ab`, and for saved sets, `rt_preset`: "showing A" (on the other side "showing
+B", or the set's name), "B is the default", "set name", "save set", "load set" and "set as B"; "optimizer..." opens the page
+"Optimizer" (see [The settings optimizer](#the-settings-optimizer)). On an Apple TV and a Vision Pro there is no page "HDR", and "color space" is
 on "Video: advanced". Beside the rows of these pages stands the game's view, not dimmed, with a line that says what it
 shows: "The picture beside the rows" in [`030_configuration.md`](030_configuration.md).
 
@@ -1272,9 +1275,7 @@ The video menu has a row for each of them: "MetalFX..." on the video page
 turns the best scaler of the GPU on, and off; the page "MetalFX" behind it has
 the "scaler" and the "3D resolution", its scale; and
 the denoiser is on the page behind "ray tracing...", "Ray tracing". That page
-has "amounts..." for the numbers of the effects, "tuning..." for the debug
-views and the comparison of two sets of values, "optimizer..." and "reset
-ray tracing", which asks first and then puts every row of the page and of
+has "amounts..." for the numbers of the effects and "reset ray tracing", which asks first and then puts every row of the page and of
 its amounts back to its default. No item is hidden: one
 that the renderer that runs or the GPU does not have is greyed out, cannot be
 changed, and shows the reason in the status bar when the cursor is on it.
@@ -1524,7 +1525,10 @@ again on its way to the screen, and the line does not say so.
   says "some effects", a choice that then stays in the list and brings those switches back; "all light" leaves them as you had them.
   With `2` it says "Retro", which cannot be chosen there. An old `1` reads
   "effects", and the first switch that is moved in the menu writes it as
-  `0` and the switches that it had on. `0` (the default) is *Stock*: the
+  `0` and the switches that it had on. The console, the log and this
+  manual call the numbers *Stock*, *Enhanced*, *Retro* and *Ray traced*; the
+  menus say "off" for *Stock*, "effects" for *Enhanced* and for *Stock* with
+  the effects switched on, and "all light" for *Ray traced*. `0` (the default) is *Stock*: the
   renderer as it is, each `r_rt_*` effect switch doing what it is set to.
   `1` is *Enhanced*: the stock light and the ray-traced effects,
   `r_rt_shadows`, `r_rt_sun`, `r_rt_ao` and `r_rt_water` read as `1`
@@ -1588,8 +1592,8 @@ again on its way to the screen, and the line does not say so.
   `0` too, so the view is drawn unscaled. The video menu's "MetalFX
   scaler" item is then greyed with
   the value in use ("all light uses temporal", "off: no
-  temporal scaler on this GPU", or, with the "Tuning" page's water debug
-  view chosen, "off: the debug view is drawn unscaled"). The menu does
+  temporal scaler on this GPU", or, with the water chosen in "debug view" of
+  "Video: advanced", "off: the debug view is drawn unscaled"). The menu does
   not see the 3D view's height and counts the default scale as below
   it, so in a small window or at a `viewsize` that shrinks the view to
   the default rows or fewer it says "temporal" while `r_metalfx` is
@@ -2670,6 +2674,23 @@ is.
 
 
 ### The settings optimizer
+
+The rows of the menu page "Optimizer" ("advanced..." on the page "Video", then "optimizer...") and what each is here. The
+first six rank a word of `optimize_rank`:
+
+| Row | Here |
+|---|---|
+| "3D resolution" | `resolution`: `r_metalfx_scale` |
+| "ray tracing" | `rt`: the ray-traced effects and their costs |
+| "HDR" | `hdr`: `r_hdr` |
+| "scaler" | `upscale`: `r_metalfx` 1 and 2 |
+| "denoised scaler" | `denoise`: `r_metalfx` 3 |
+| "all light" | `presentation`: `r_presentation`, reported only |
+| "target" | `optimize_target` |
+| "set name" | the name in `optimize run <name>` |
+| "run", "cancel" | `optimize run`, `optimize cancel` |
+| "see the result" | opens the page "Optimizer result", where "keep the result" writes what the result changes |
+| "save the result" | writes the result as a set under "set name", as `optimize run` does under its own name |
 
 * **metal_gpu_busy**: `<frames> <milliseconds>`: the frames that the GPU has
   drawn since `optimize speed` began and the time that it worked on them,

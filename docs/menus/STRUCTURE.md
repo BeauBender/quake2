@@ -1,14 +1,12 @@
 # The order of the settings menus
 
-**Agreed: this is the order that the settings menus get, in nine slices (the table under "The slices").** Built so far:
-slice 1, "Titles, widths, heights; what the platform lacks is not there", slice 2, "The row that switches and opens;
-Options, Mouse and keys, Touch controls", slice 3, "Gamepad, Buttons, Stick tuning, Gyro", slice 4, "What a preset
-sets", slice 5, "Ray tracing" and its amounts, slice 6, "Textures and models", slice 7, "Video", "HDR" and "MetalFX", and
-slice 8, "The preview". Slice 9 is not built: until it is, its menus are as
-[`AUDIT.md`](AUDIT.md) lists them. [`TASK384.md`](../runbook/TASK384.md) says what slices 1 and 2 did and what they left,
-[`TASK386.md`](../runbook/TASK386.md) the same of slice 3, [`TASK385.md`](../runbook/TASK385.md) of slice 4, and
-[`TASK388.md`](../runbook/TASK388.md) of slice 5, [`TASK387.md`](../runbook/TASK387.md) of slice 6, [`TASK389.md`](../runbook/TASK389.md) of slice 7 and
-[`TASK390.md`](../runbook/TASK390.md) of slice 8.
+**Built: this is the order that the settings menus have, made in nine slices (the table under "The slices").** The drawings
+and tables below are the plan as it was agreed; "What is not as planned", at the end, has in one place what was decided
+differently while it was built, and what is left. [`AUDIT.md`](AUDIT.md) lists the menus as they are. What each slice did:
+[`TASK384.md`](../runbook/TASK384.md) (slices 1 and 2), [`TASK386.md`](../runbook/TASK386.md) (3),
+[`TASK385.md`](../runbook/TASK385.md) (4), [`TASK388.md`](../runbook/TASK388.md) (5), [`TASK387.md`](../runbook/TASK387.md) (6),
+[`TASK389.md`](../runbook/TASK389.md) (7), [`TASK390.md`](../runbook/TASK390.md) (8) and
+[`TASK391.md`](../runbook/TASK391.md) (9).
 
 TASK382 (#1654), step 5, second round. It takes the menus of
 [`AUDIT.md`](AUDIT.md) with the Metal renderer as the only one, which it is since step 4 of the card. "Today" is commit
@@ -191,7 +189,7 @@ Leaving the page, or opening another from it, applies what waits, as today (`Gfx
 As built (TASK390): a step of the preset writes nothing, whether it needs a restart or not (TASK389), so "Enter shows
 Quality" is there for every preset that waits, and the picture follows with that Enter, not with the step. Two lines more:
 "as set now; the rest on leaving", and "Enter ends the run for Quality". An iPad whose touch pad reaches under the panel has
-it down to the pad's keys. The optimizer's pages are left to slice 9.
+it down to the pad's keys. The optimizer's pages have it since slice 9.
 
 What it cannot show: motion, and speed. The preset's line has the frame rate it aims at.
 
@@ -440,6 +438,8 @@ The phone in landscape, with the touch pad and the clear view on both sides:
 ```
 
 ### Advanced; Mouse and keys
+
+As built, "B is stock" is "B is the default", for "Stock" is a retired word, and the page has "color light" too.
 
 ```text
  Advanced: the same on Mac, iPhone, iPad     Mouse and keys: the same on all three
@@ -751,7 +751,7 @@ included. Every slice updates its rows of `AUDIT.md` and the menu paths in `doc/
 | 6 (built) | Textures and models | 450 | no VideoToolbox and no MetalFX spatial off the Mac; the line says when the files are missing |
 | 7 (built) | Video; HDR; MetalFX; "preset actions..." and "renderer options..." go | 800 | the three states, each mark; a preset changes the four rows before it is written; a stale Quality is fitted by Enter |
 | 8 (built) | The preview, on FIX533 | 500 | the panel clear of the touch pad at phone sizes in both directions; dimmed where there is no room; the line for each moment; one scene for one change |
-| 9 | Advanced and the optimizer; the retired words | 650 | "keep the result" does all that "accept" did; no text of the menus says "presentation", "Enhanced" or "preset" for another thing |
+| 9 (built) | Advanced and the optimizer; the retired words | 650 | "keep the result" does all that "accept" did; no text of the menus says "presentation", "Enhanced" or "preset" for another thing |
 
 To know before building:
 
@@ -760,7 +760,28 @@ To know before building:
 - Slice 5: `rt_tune` is also the list of what a saved set holds and the A/B side compares. A row that leaves the page stays
   in the list, with a mark.
 - Slice 8 needs a renderer that draws the still view under 2D, which FIX533 has. It adds nothing to the renderer's API.
-- Slice 9: leaving the result page puts the B side back (`OptResClose`); trace what "save the result" finds after it.
+- Slice 9: leaving the result page puts the B side back (`OptResClose`); trace what "save the result" finds after it. (It found nothing; it writes the result itself now.)
+
+## What is not as planned
+
+Decided differently while it was built:
+
+| plan | as built | why | where |
+|---|---|---|---|
+| "B is stock" | "B is the default" | "Stock" is a retired word | TASK391 |
+| "showing A" and "showing B" | with a saved set as B its name stands there, 10 letters of it | two sets could not be told apart | TASK391 |
+| "color light" is left out with OpenGL | a row of "Video: advanced" | Metal reads it now | TASK384 |
+| "some effects" is only shown | it can be chosen again until the game ends | a step past it would lose the player's own mix | TASK388 |
+| a preset that needs no restart is written as the list moves | each preset waits for Enter, a tap on the picture, or the page being left | no step writes anything that the player did not choose | TASK389, TASK390 |
+| "gamepad..." is grey on an iPhone without a gamepad | only where the touch controls are off too | the touch sticks reach the game as a gamepad | TASK384 |
+
+Left:
+
+- "reflection source" is "reflection" in the optimizer's result: the longer name does not fit its line of 40 letters.
+- A set that was put on B between a run and the opening of its result is not there after "go back" ([TASK391](../runbook/TASK391.md)).
+- A mouse click on a Mac has no place: it is Enter on the row of the cursor. No slice was to change that.
+- The time of a frame with the panel is not measured ([TASK390](../runbook/TASK390.md), "Open").
+- Nothing of the nine slices was tried on an iPhone, an iPad, an Apple TV or a Vision Pro.
 
 ## Questions for the owner
 
@@ -778,6 +799,6 @@ question about frame generation is answered by the new rule.
 ## What this does not show
 
 The pages are drawn by a script from one list of names, values and help lines, which refused any that was too long and any
-row of `AUDIT.md` that was forgotten. They are not pictures of the game, slices 1 to 8 alone are built, and nobody has tried them. The
+row of `AUDIT.md` that was forgotten. They are not pictures of the game, and nobody has tried the pages on a device. The
 space beside the panel is worked out from the code, not measured on a phone or an iPad. That "effects" as switches look like
 Enhanced is shown by a test of what the renderer reads (slice 4), not by a frame of each. A row under a finger is as tall as today.

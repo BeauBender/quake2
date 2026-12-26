@@ -438,7 +438,9 @@ before.
   ...: meets` or `misses`, printed too when they are timed), each trial,
   each change and why, and when nothing met the target, what limits it. It never writes a setting: accepting
   the result is the player's own `rt_preset load <name>`, and
-  `rt_preset load before-optimize` undoes that. `cancel`, or a play that
+  `rt_preset load before-optimize` undoes that. In the menu "keep the result"
+  on the page "Optimizer result" accepts it: it writes only the settings that
+  the result changes. `cancel`, or a play that
   fails (the renderer changed or restarted once the run has counted its
   first frame, a disconnect before the demo's end, a demo that ends with no
   frame drawn or is gone, `timedemo` reset by the engine, a server or the
@@ -496,13 +498,15 @@ before.
   its default ("B: stock", the default), or a preset given with
   `rt_preset ab`. B is an overlay (`r_rt_ab`): no setting is written, and
   flipping back shows the player's values. The console and the page
-  "Tuning" behind "ray tracing..." show which side is on screen. `rt_ab stock` makes B the
+  "Video: advanced" ("showing A") show which side is on screen. `rt_ab stock` makes B the
   defaults again without flipping. Bindable to a key.
 
 * **rt_preset save|load|ab <name>, rt_preset list**: The ray-tracing
-  tuning presets, `<writedir>/presets/rt-<name>.cfg`: plain `set` lines
+  tuning presets, which the menus call sets ("Video: advanced": "save set",
+  "load set", "set as B"), so that a preset there is a graphics preset only:
+  `<writedir>/presets/rt-<name>.cfg`: plain `set` lines
   for every tuning setting (those of the pages "Ray tracing", but for the
-  denoiser, "Ray tracing: amounts" and "Tuning", without the debug views and the presentation, with `r_hdr`,
+  denoiser, "Ray tracing: amounts" and "MetalFX", and "flat light", without the debug views and the presentation, with `r_hdr`,
   `r_hdr_peak` and `r_metalfx_scale`; a preset saved before
   `r_metalfx_scale` was held loads with its current value kept) under a
   comment with the engine version and the date; a setting the renderer
