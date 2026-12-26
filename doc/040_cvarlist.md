@@ -178,18 +178,28 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   In the menu it applies at once.
 
 * **allow_download** / **allow_download_maps** / **allow_download_models** /
-  **allow_download_players** / **allow_download_sounds**: Which missing files
-  of a level the client asks the server for by itself, and which files a
-  server started here gives out. `allow_download` is for all of them, the
-  others are for one kind each: maps (for the client with their sky and wall
-  textures), models, the players' models and skins, and sounds. A player
-  model that the level itself lists counts as a model for the client. `1`
-  allows it, `0` does not; all are `1` by default but
+  **allow_download_players** / **allow_download_sounds**: Which files the
+  client asks a server for, and which files a server started here gives out.
+  `1` allows it, `0` does not; all are `1` by default but
   `allow_download_players`, which is `0`. Archived.
-  They are a preference, not a protection from a server you do not trust: the
-  `download` command does not look at them, so a file can still arrive with
-  `0`, and a server can change them.
-  In the menu it applies at once, to the next file that is asked for.
+  In the menu it applies at once, to the next file that is asked for; a
+  download that is running goes on to its end.
+  `allow_download` is for all files, the others are for one kind each: maps
+  (for the client with their sky and wall textures), models (for the client
+  with sprites), the players' models and skins, and sounds. The first
+  directory of a file's name says which kind it is; a file of no such kind, a
+  picture say, goes by `allow_download` alone. For the client they hold for
+  the files that a level needs and for a file that a server tells it to
+  fetch, but not for a `download` that you type. One exception: a `players/`
+  model that a server lists among the models of its level, a flag that a
+  player carries say, and the `players/` skins that a listed model names, go
+  by `allow_download_models` in the client.
+  A line that a server sends cannot set any of the five, nor can `rcon` in a
+  game hosted from the client. But each game directory has saved settings of
+  its own: a server that uses another directory brings the ones that you have
+  there into force, these five included. A directory without saved settings
+  takes those of `baseq2`. So a setting that is to stay off must be off in
+  `baseq2` and in every game directory that you use.
 
 * **rcon_address**: The server that `rcon` talks to while the client is not
   connected to one. A server cannot set it, nor can `rcon` in a game hosted
@@ -612,7 +622,8 @@ In the menu each setting of this section that the menu has applies at once.
   alpha. Defaults to `1`.
 
 * **fov**: Sets the field of view.
-  In the menu it applies at once.
+  In the menu it applies at once, but in a paused game the view shows it when
+  the menu closes.
 
 * **r_gunfov**: The weapons are rendered with a custom field of view,
   independently of the global **fov**, so they are not distorted at high
@@ -878,7 +889,23 @@ In the menu each setting of this section that the menu has applies at once.
   | `r_anisotropic` | `16` |
   | `r_md5` (restart) | `1` |
   | `r_retexturing` (restart) | `1` |
-  | `r_hdr` | `0` |
+
+  and HDR goes by the preset:
+
+  | Preset | `r_hdr` where the display can show it | elsewhere |
+  | --- | --- | --- |
+  | `Performance` | `0` | `0` |
+  | `Balanced` | `0` | `0` |
+  | `Quality` | `1` | `0` |
+
+  "Can show it": `r_hdr_headroom` is above `1`, on a Mac, an iPhone or an
+  iPad. Once Quality is applied, `r_hdr` counts for it only where the
+  display can show HDR and Quality had turned it on: with `0` the item reads
+  Custom there, or Balanced or Performance where all the values are that
+  preset's.
+  Balanced and Performance are Custom with `r_hdr 1`, on every display, also
+  where Quality is the same look: settings changed by hand are another preset
+  than the one applied last only with `r_hdr 0`.
 
   "(restart)": the renderer takes the setting at a `vid_restart`, the
   others in the next frames. "Not set": Stock leaves the denoiser as it is.
@@ -888,8 +915,9 @@ In the menu each setting of this section that the menu has applies at once.
   the video menu a preset is written as the page is left, as a page is
   opened from it, or by "apply" with another renderer, video mode or
   fullscreen. The look that was chosen is in the first word of the save,
-  `preset=<number>:<r_presentation>:<r_metalfx_scale>`, so the preset stays
-  in force when the size of the frame changes. An older version wrote
+  `preset=<number>:<r_presentation>:<r_metalfx_scale>`, with `:hdr` after it
+  where Quality turned HDR on, so the preset stays
+  in force when the size of the frame or the display changes. An older version wrote
   `preset=<number>` alone, which is still read.
 
 * **vid_renderer**: Selects the renderer library. Possible options are
@@ -1160,6 +1188,9 @@ has) is blended at a quarter, without its lightmap.
   these, so the two counts are not added); the OpenGL 1.4 renderer's Metal shim (`gl1-metal`)
   reads this cvar once, when its context is made, for that line only.
   Defaults to `0`.
+  At shutdown one more line, `ref_metal: menu: N scenes drawn, M frames
+  without one`, counts the 3D views drawn behind an open menu and the menu's
+  frames that showed the picture of the last one, when a menu was open.
 
 * **metal_rate_start**: The seconds after the first frame ended at which
   the window of the presented-rate line of `metal_stats` begins, in the
@@ -1305,11 +1336,24 @@ Metal, for which it restarts when the page is left. A scaler mode that
 marked `(n/a)` and skipped; the scaler of the ray tracing "tuning..." page
 skips it too.
 
+With the Metal renderer the 3D view behind an open menu is a still picture,
+in a network game too, where the game itself goes on. So the effects that are
+turned on are not drawn again for each frame of a menu. The view is drawn anew when a
+setting that alters the picture changes, a moment (0.15 seconds) after the last
+key or touch, and again when the window changes its size or turns. A scaler
+or a denoiser needs several pictures to settle, so with one the view gets
+clearer over the next 32, which wait while the menu is used. The picture is of
+one moment with all that was on the screen then: a flash of damage or the tint
+of being under water stays in it until the view is drawn anew. In a network game
+a new `fov` shows when the server has answered. In a paused game a new `fov`,
+or the field of view that a new window shape gives, shows when the menu closes. A timed demo and the
+settings optimizer draw every frame, and so do the other renderers.
+
 Under the scale the page says the size the 3D view is drawn at and the size
 it is shown at, in pixels: "drawn at 1280x720, shown at 2560x1440", or
 "drawn and shown at 2560x1440" where nothing is enlarged, with the other
 renderers too. The sizes are those of the frame behind the menu, so a change
-of the scale or the scaler shows at once, and one that waits for a restart
+of the scale or the scaler shows as soon as the view is drawn anew (above), and one that waits for a restart
 shows after it. Without a map there is no 3D view, and the line says so.
 With the debug cvar `r_norefresh 1` the line keeps the last view's size. On a
 Mac with an `r_mode` below the window's pixels the frame itself is enlarged
@@ -1378,7 +1422,9 @@ again on its way to the screen, and the line does not say so.
   visionOS). Set by the renderer
   each frame its reading differs (the window may move to another
   display), so a value set here lasts until the next frame; it changes
-  no picture, only which items the menu greys. Not saved.
+  no picture, only which items the menu greys and whether the Quality
+  preset turns HDR on. For that a server's line may not write it (it is
+  player-only, as `r_gpu` is). Not saved.
 
 * **r_hdr_peak**: The peak brightness of `r_hdr 1`, as a multiple of SDR
   white: `4` (the default) to show highlights up to four times as bright

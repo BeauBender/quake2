@@ -36,7 +36,7 @@
 #   engine-path          a path the engine built itself (savegame, pin frame),
 #                        or a name every setter checked in another function
 #                        (CL_ParseDownload: the temp name is set only after
-#                        CL_DownloadFilter, in CL_CheckOrDownloadFile and
+#                        CL_DownloadFilter, in CL_CheckOrDownload and
 #                        CL_Download_f)
 #   wrapper              Q_fopen itself, passing its caller's path and mode on;
 #                        every caller is its own site. The call-name list is

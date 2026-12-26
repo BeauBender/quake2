@@ -82,6 +82,7 @@ static id<MTLTexture> own;       /* the frame's own colour target, private */
 static id<MTLTexture> depth;     /* depth32Float_stencil8, private */
 static id<MTLTexture> retro_src; /* TASK184: the scratch target of the Retro pass over the frame (TASK201) and the tone map's copy, made at its first use */
 static id<MTLTexture> retro_view_src; /* TASK185: the Retro pass's scratch target over a view's render-size target at its seat in the view */
+static id<MTLTexture> keep;      /* FIX533: the last view behind an open menu, private; made at its first use */
 static id<MTLBuffer> readbuf;    /* shared, for rmb_read */
 static id<MTLTexture> hdr_read;  /* TASK196: rmb_read's 8-bit copy of a float16 frame, made at its first use */
 static int color_defined;        /* a pass has written color since it was made */
@@ -875,6 +876,106 @@ rmb_tonemap_pass(int x, int y, int w, int h)
 }
 
 /*
+ * FIX533: the view kept for an open menu. A scene that the GPU did not
+ * finish (an app that left the screen may not draw) leaves nothing to
+ * show, so each kept view has a number, and its completion marks it as
+ * done or as failed; the completion of an earlier one says nothing of it.
+ */
+static unsigned keep_n;                 /* the number of the kept view */
+static atomic_uint keep_done;           /* the last one the GPU is through with */
+static atomic_uint keep_failed;         /* the last one it did not draw */
+
+/* the whole of from into to, in the frame's command buffer; the next draw opens a pass that loads the target */
+static void
+rmb_keep_copy(id<MTLTexture> from, id<MTLTexture> to)
+{
+	@autoreleasepool
+	{
+		id<MTLBlitCommandEncoder> blit;
+
+		rmb_end_encoder();
+		blit = [frame_cmd blitCommandEncoder];
+		[blit copyFromTexture:from sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(0, 0, 0)
+				sourceSize:MTLSizeMake(from.width, from.height, 1) toTexture:to destinationSlice:0
+				destinationLevel:0 destinationOrigin:MTLOriginMake(0, 0, 0)];
+		[blit endEncoding];
+	}
+}
+
+static int
+rmb_keep_fits(void)
+{
+	return keep && color && (keep.width == color.width) && (keep.height == color.height) &&
+		(keep.pixelFormat == color.pixelFormat);
+}
+
+int
+rmb_keep_take(void)
+{
+	unsigned n;
+
+	if (!rmb_frame_drawing() || !color || !color_defined)
+	{
+		return 0;
+	}
+
+	if (!rmb_keep_fits())
+	{
+		rmb_set_texture(&keep, nil);
+		rmb_set_texture(&keep, rmb_new_target(color.pixelFormat, (int)color.width, (int)color.height,
+				MTLTextureUsageShaderRead));
+
+		if (!keep)
+		{
+			return 0;
+		}
+	}
+
+	rmb_keep_copy(color, keep);
+	n = ++keep_n;
+	[frame_cmd addCompletedHandler:^(id<MTLCommandBuffer> b) {
+		if (b.status != MTLCommandBufferStatusCompleted)
+		{
+			atomic_store(&keep_failed, n);
+		}
+
+		atomic_store(&keep_done, n);
+	}];
+	return 1;
+}
+
+int
+rmb_keep_show(void)
+{
+	if (!rmb_frame_drawing() || !rmb_keep_held())
+	{
+		return 0;
+	}
+
+	rmb_keep_copy(keep, color);
+	return 1;
+}
+
+int
+rmb_keep_held(void)
+{
+	return rmb_keep_fits() && (atomic_load(&keep_failed) != keep_n);
+}
+
+int
+rmb_keep_busy(void)
+{
+	return keep && (atomic_load(&keep_done) != keep_n);
+}
+
+void
+rmb_keep_drop(void)
+{
+	rmb_set_texture(&keep, nil);
+	keep_n++;   /* what is still in flight is of no kept view */
+}
+
+/*
  * metal_hdr_probe (TASK196, HD3): one pixel of the drawable, read after
  * the present has written it and before it is presented, into probe_buf.
  * probe_word holds the probe's generation and state together
@@ -1449,6 +1550,7 @@ rmb_encode_release(void)
 		rmb_set_texture(&retro_src, nil);
 		rmb_set_texture(&retro_view_src, nil);
 		rmb_set_texture(&hdr_read, nil);
+		rmb_keep_drop();
 
 		/* MTL_RETRO_TIME's, asked again on the next device */
 		if (retro_samples)

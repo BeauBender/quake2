@@ -339,7 +339,7 @@ gs_row(const char *cvar)
 static const char *
 gs_value(int p, int i)
 {
-	return VidRules_GfxValue(VidRules_GfxFit(p, 1, GS_W, GS_H, 1, VIDMFX_ALL), i, VIDMFX_ALL);
+	return VidRules_GfxValue(VidRules_GfxFit(p, 1, GS_W, GS_H, 1, VIDMFX_ALL), i, VIDMFX_ALL, 0);
 }
 
 /* the first word of the save for it */
@@ -348,7 +348,7 @@ gs_word(int p)
 {
 	static char word[VIDGFX_WORDLEN];
 
-	T_REQUIRE(VidRules_GfxWord(p, VidRules_GfxFit(p, 1, GS_W, GS_H, 1, VIDMFX_ALL), word, sizeof(word)));
+	T_REQUIRE(VidRules_GfxWord(p, VidRules_GfxFit(p, 1, GS_W, GS_H, 1, VIDMFX_ALL), 0, word, sizeof(word)));
 	return word;
 }
 
@@ -4109,8 +4109,8 @@ TEST(gfx_restart_only_for_a_setting_metal_takes_at_one)
 			{
 				want |= !strcmp(cv, at_restart[k]);
 			}
-			/* two values that no preset has */
-			for (int k = 0; k < 2 && gs_value(p, i); k++)
+			/* two values that no preset has; without a display for HDR Quality is in force with any r_hdr (FIX534) */
+			for (int k = 0; k < 2 && gs_value(p, i) && !(p == VIDGFX_QUALITY && !strcmp(cv, "r_hdr")); k++)
 			{
 				gs_running(p);
 				gs_set(false, cv, k ? "0.7" : "5");
@@ -4453,7 +4453,7 @@ TEST(gfx_apply_leaves_a_console_write)
 /* only "preset=" and the one digit of a preset name one; the player can type any text there */
 TEST(gfx_apply_reads_a_strict_preset_word)
 {
-	int look;
+	int look, hdr;
 	static const struct { const char *save; int names; } saves[] = {
 		{ "preset=0", 0 }, { "preset=1", 1 }, { "preset=1 ", 1 }, { "preset=2 r_hdr=1", 2 },
 		{ "preset=", -1 }, { "preset= 1", -1 }, { "preset= r_hdr=1", -1 }, { "preset=3", -1 }, { "preset=99", -1 },
@@ -4463,7 +4463,7 @@ TEST(gfx_apply_reads_a_strict_preset_word)
 
 	for (size_t k = 0; k < ARRLEN(saves); k++)
 	{
-		T_EQ_INT(VidRules_GfxApplied(saves[k].save, &look), saves[k].names);
+		T_EQ_INT(VidRules_GfxApplied(saves[k].save, &look, &hdr), saves[k].names);
 		for (int p = 0; p < VIDGFX_COUNT; p++)
 		{
 			gs_running(p);
@@ -4892,7 +4892,7 @@ TEST(gfxleave_a_server_does_not_say_what_the_gpu_has)
 		}
 		for (int i = 0; i < VidRules_GfxNum(); i++)
 		{
-			const char *v = VidRules_GfxValue(GfxLookFor(VIDGFX_QUALITY), i, MetalModeMask());
+			const char *v = VidRules_GfxValue(GfxLookFor(VIDGFX_QUALITY), i, MetalModeMask(), 0);
 
 			if (v)
 			{
@@ -5063,4 +5063,350 @@ TEST(gfxleave_a_servers_size_on_a_larger_display)
 		gs_restart();
 		gs_custom_end();
 	}
+}
+
+/* FIX534: the renderer's reading of the display: 1 has no extended range, below 0 is no reading */
+static void
+gs_headroom(const char *v)
+{
+	Cvar_Get("r_hdr_headroom", "-1", 0);
+	Cvar_SetByRenderer("r_hdr_headroom", v);
+}
+
+/* the video page opened: the preset it reads, and left */
+static int
+gs_reads(void)
+{
+	int p;
+
+	M_Menu_Video_f();
+	p = s_gfx_list.curvalue;
+	gs_leave();
+	return p;
+}
+
+static void
+gs_pick(int p)
+{
+	M_Menu_Video_f();
+	gs_choose(p);
+	gs_leave();
+}
+
+static const char *const gs_no_hdr[] = { "1", "0.5", "0", "-1", "nan", "inf" };
+
+/* Quality alone turns HDR on, where the display has headroom for it, and each preset is then in force */
+TEST(gfxhdr_quality_turns_it_on_where_the_display_can)
+{
+	static const char *const headrooms[] = { "1.01", "2", "16" };
+
+	for (int n = 0; n < ARRLEN(headrooms) * VIDGFX_COUNT; n++)
+	{
+		const int p = n % VIDGFX_COUNT;
+
+		gs_custom(0);
+		gs_leave();
+		gs_set(false, "r_hdr", "7");	/* another value first: the player's whoever had it */
+		gs_set(false, "r_hdr", (p == VIDGFX_QUALITY) ? "0" : "1");
+		gs_headroom(headrooms[n / VIDGFX_COUNT]);
+		gs_pick(p);
+		T_EQ_STR(gs_saved("r_hdr"), (p == VIDGFX_QUALITY) ? "1" : "0");
+		T_EQ_INT(gs_reads(), p);
+		/* the other value, by hand, is Custom */
+		gs_set(false, "r_hdr", (p == VIDGFX_QUALITY) ? "0" : "1");
+		T_EQ_INT(gs_reads(), VIDGFX_CUSTOM);
+		gs_restore();
+		T_EQ_STR(gs_saved("r_hdr"), (p == VIDGFX_QUALITY) ? "0" : "1");
+	}
+	gs_headroom("-1");
+	gs_custom_end();
+}
+
+/* without headroom, or with no reading yet, Quality leaves it off; it stays Quality whatever the display turns into,
+   and says when another pick would turn HDR on */
+TEST(gfxhdr_quality_stays_when_the_display_changes)
+{
+	for (int n = 0; n < ARRLEN(gs_no_hdr); n++)
+	{
+		gs_custom(0);
+		gs_leave();
+		gs_set(false, "r_hdr", "1");
+		gs_headroom(gs_no_hdr[n]);
+		gs_pick(VIDGFX_QUALITY);
+		T_EQ_STR(gs_saved("r_hdr"), "0");
+		T_EQ_INT(gs_reads(), VIDGFX_QUALITY);
+
+		/* the window moves to a display with it, or the reading comes */
+		gs_headroom("4");
+		M_Menu_Video_f();
+		T_EQ_INT(s_gfx_list.curvalue, VIDGFX_QUALITY);
+		T_EQ_STR(s_gfx_list.generic.statusbar, "aims at 30 fps; pick it again to fit");
+		gs_leave();
+		T_EQ_STR(gs_saved("r_hdr"), "0");
+		gs_set(false, "r_hdr", "1");	/* on by hand is what Quality is there, */
+		T_EQ_INT(gs_reads(), VIDGFX_QUALITY);
+		gs_set(false, "r_hdr", "0");	/* and off again is as it left it */
+		T_EQ_INT(gs_reads(), VIDGFX_QUALITY);
+		M_Menu_Video_f();
+		gs_choose(VIDGFX_BALANCED);
+		gs_choose(VIDGFX_QUALITY);
+		gs_leave();
+		T_EQ_STR(gs_saved("r_hdr"), "1");
+		M_Menu_Video_f();
+		T_EQ_INT(s_gfx_list.curvalue, VIDGFX_QUALITY);
+		T_EQ_STR(s_gfx_list.generic.statusbar, "aims at 30 fps; GPU speed measured");
+		gs_leave();
+
+		/* and back: what r_hdr holds shows nothing there, so it does not count */
+		for (int k = 0; k < ARRLEN(gs_no_hdr); k++)
+		{
+			gs_headroom(gs_no_hdr[k]);
+			T_EQ_INT(gs_reads(), VIDGFX_QUALITY);
+			T_EQ_STR(gs_saved("r_hdr"), "1");
+			M_Menu_Video_f();
+			T_EQ_STR(s_gfx_list.generic.statusbar, "aims at 30 fps; GPU speed measured");
+			gs_leave();
+		}
+	}
+	gs_headroom("-1");
+	gs_custom_end();
+}
+
+/* Balanced and Performance turn it off on every display, as before */
+TEST(gfxhdr_the_other_presets_keep_it_off)
+{
+	for (int n = 0; n < ARRLEN(gs_no_hdr) * VIDGFX_QUALITY; n++)
+	{
+		const int p = n % VIDGFX_QUALITY;
+
+		gs_custom(0);
+		gs_leave();
+		gs_set(false, "r_hdr", "1");
+		gs_headroom(gs_no_hdr[n / VIDGFX_QUALITY]);
+		gs_pick(p);
+		T_EQ_STR(gs_saved("r_hdr"), "0");
+		gs_headroom("4");
+		T_EQ_INT(gs_reads(), p);
+		gs_headroom(gs_no_hdr[n / VIDGFX_QUALITY]);
+		gs_set(false, "r_hdr", "1");
+		T_EQ_INT(gs_reads(), VIDGFX_CUSTOM);
+	}
+	gs_headroom("-1");
+	gs_custom_end();
+}
+
+/* the configuration of a Quality from before, which had turned HDR off: Quality on every display, and nothing written */
+TEST(gfxhdr_the_old_quality_is_quality)
+{
+	static const char *const saves[] = { "preset=2:1:0.75 r_hdr=0", "preset=2:1:0.75", "preset=2 r_hdr=1", "" };
+
+	for (int n = 0; n < ARRLEN(saves) * (ARRLEN(gs_no_hdr) + 1); n++)
+	{
+		const int k = n / ARRLEN(saves);
+
+		gs_custom(0);
+		gs_leave();
+		gs_headroom("1");
+		gs_pick(VIDGFX_QUALITY);
+		gs_set(false, "r_hdr", "0");
+		Cvar_Set(VIDGFX_SAVED_CVAR, saves[n % ARRLEN(saves)]);
+		gs_headroom((k < ARRLEN(gs_no_hdr)) ? gs_no_hdr[k] : "4");
+		T_EQ_INT(gs_reads(), VIDGFX_QUALITY);
+		M_Menu_Video_f();
+		gs_out(4);	/* "apply" */
+		T_EQ_STR(gs_saved("r_hdr"), "0");
+		T_EQ_STR(Cvar_VariableString(VIDGFX_SAVED_CVAR), saves[n % ARRLEN(saves)]);
+		T_EQ_INT(gs_reads(), VIDGFX_QUALITY);
+	}
+	gs_headroom("-1");
+	gs_custom_end();
+}
+
+/* a server's line chooses nothing here: not what the display is, and no r_hdr of its own becomes the player's */
+TEST(gfxhdr_a_server_gains_nothing)
+{
+	for (int on = 0; on < 2; on++)
+	{
+		gs_custom(0);
+		gs_leave();
+		gs_headroom(on ? "4" : "1");
+		M_Menu_Video_f();
+		gs_choose(VIDGFX_QUALITY);
+		gs_line(true, on ? "set r_hdr_headroom 1\n" : "set r_hdr_headroom 4\n");
+		gs_leave();
+		T_EQ_STR(gs_saved("r_hdr"), on ? "1" : "0");
+		T_EQ_STR(Cvar_VariableString("r_hdr_headroom"), on ? "4" : "1");
+
+		gs_set(true, "r_hdr", on ? "0" : "1");
+		T_EQ_INT(gs_reads(), on ? VIDGFX_CUSTOM : VIDGFX_QUALITY);
+		M_Menu_Video_f();
+		gs_out(4);
+		T_EQ_STR(gs_saved("r_hdr"), GS_UNSAVED);
+		gs_headroom("4");
+		M_Menu_Video_f();
+		gs_out(4);
+		T_EQ_STR(gs_saved("r_hdr"), GS_UNSAVED);
+	}
+	gs_headroom("-1");
+	gs_custom_end();
+}
+
+/* where Quality and Balanced are one look, HDR is what sets them apart, and the lines say so */
+TEST(gfxhdr_the_lines_name_it)
+{
+	gs_custom(0);
+	gs_leave();
+	Cvar_Set("r_gpu", "9 Apple A19");
+	gs_headroom("4");
+	M_Menu_Video_f();
+	gs_choose(VIDGFX_QUALITY);
+	T_EQ_STR(s_gfx_list.generic.statusbar, "30 fps, Balanced+HDR; on leaving");
+	gs_choose(VIDGFX_BALANCED);
+	T_EQ_STR(s_gfx_list.generic.statusbar, "60 fps, as Performance; on leaving");
+	gs_choose(VIDGFX_QUALITY);
+	gs_leave();
+	M_Menu_Video_f();
+	T_EQ_INT(s_gfx_list.curvalue, VIDGFX_QUALITY);
+	T_EQ_STR(s_gfx_list.generic.statusbar, "30 fps, Balanced+HDR; speed guessed");
+	gs_leave();
+	/* off by hand, every value is Balanced's */
+	gs_set(false, "r_hdr", "0");
+	T_CHECK(gs_reads() != VIDGFX_QUALITY);
+	gs_headroom("1");
+	gs_pick(VIDGFX_PERFORMANCE);
+	M_Menu_Video_f();
+	gs_choose(VIDGFX_QUALITY);
+	T_EQ_STR(s_gfx_list.generic.statusbar, "30 fps, as Balanced; on leaving");
+	gs_leave();
+	Cvar_Set("r_gpu", GS_GPU);
+	gs_headroom("-1");
+	gs_custom_end();
+}
+
+/* where presets share a look, Balanced and Performance with HDR on by hand are no Quality, on any display; nor is it
+   where the looks differ. Only the preset applied last, or one with no word in the save, goes by Quality's rule */
+TEST(gfxhdr_a_twin_with_hdr_by_hand_is_custom)
+{
+	static const char *const gpus[] = { "9 Apple A19", "0 Nobody's", GS_GPU };
+	static const char *const headrooms[] = { "4", "1", "-1" };
+
+	for (int n = 0; n < ARRLEN(gpus) * ARRLEN(headrooms) * VIDGFX_QUALITY; n++)
+	{
+		const int p = n % VIDGFX_QUALITY, k = n / VIDGFX_QUALITY;
+		const qboolean twins = k / ARRLEN(headrooms) < 2;
+
+		gs_custom(0);
+		gs_leave();
+		Cvar_Set("r_gpu", gpus[k / ARRLEN(headrooms)]);
+		gs_headroom(headrooms[k % ARRLEN(headrooms)]);
+		T_EQ_INT(GfxLookFor(VIDGFX_QUALITY) == GfxLookFor(VIDGFX_BALANCED), twins);
+		gs_pick(p);
+		T_EQ_INT(gs_reads(), p);
+		gs_set(false, "r_hdr", "1");
+		T_EQ_INT(gs_reads(), VIDGFX_CUSTOM);
+		/* the word of an older build */
+		Cvar_Set(VIDGFX_SAVED_CVAR, va("preset=%d", p));
+		T_EQ_INT(gs_reads(), VIDGFX_CUSTOM);
+		gs_set(false, "r_hdr", "0");
+		T_EQ_INT(gs_reads(), p);
+		/* no word, so no preset applied last: the values are Quality's where it has that look */
+		Cvar_Set(VIDGFX_SAVED_CVAR, "");
+		gs_set(false, "r_hdr", "1");
+		T_EQ_INT(gs_reads(), twins ? VIDGFX_QUALITY : VIDGFX_CUSTOM);
+
+		/* Quality applied last, HDR off by hand: the other preset with its look, if one has it, where HDR counts */
+		gs_pick(VIDGFX_BALANCED);
+		gs_pick(VIDGFX_QUALITY);
+		T_EQ_INT(gs_reads(), VIDGFX_QUALITY);
+		gs_set(false, "r_hdr", "7");
+		gs_set(false, "r_hdr", "0");
+		if (k % ARRLEN(headrooms))
+		{
+			T_EQ_INT(gs_reads(), VIDGFX_QUALITY);
+		}
+		else if (twins)
+		{
+			T_CHECK(gs_reads() < VIDGFX_QUALITY);
+		}
+		else
+		{
+			T_EQ_INT(gs_reads(), VIDGFX_CUSTOM);
+		}
+	}
+	Cvar_Set("r_gpu", GS_GPU);
+	gs_headroom("-1");
+	gs_custom_end();
+}
+
+/* a server wrote the number that Quality had set: "apply" makes it the player's again, and it is saved (FIX444) */
+TEST(gfxhdr_apply_takes_a_servers_rewrite_back)
+{
+	gs_custom(0);
+	gs_leave();
+	gs_headroom("4");
+	gs_pick(VIDGFX_QUALITY);
+	gs_set(true, "r_hdr", "1.0");
+	T_EQ_STR(gs_saved("r_hdr"), GS_UNSAVED);
+	M_Menu_Video_f();
+	gs_out(4);
+	T_EQ_STR(gs_saved("r_hdr"), "1");
+	gs_headroom("-1");
+	gs_custom_end();
+}
+
+/* a size that a server set hides no wait for HDR, which goes by the display alone; the second pick turns HDR on and
+   keeps the look, which there is no size to fit to */
+TEST(gfxhdr_a_servers_size_does_not_hide_the_wait)
+{
+	static const struct { int w, h; const char *gpu, *line, *chosen; } at[] = {
+		{ 320, 240, GS_GPU, "aims at 30 fps; GPU speed measured", "aims at 30 frames a second; on leaving" },
+		{ GS_W, GS_H, GS_GPU, "aims at 30 fps; GPU speed measured", "aims at 30 frames a second; on leaving" },
+		{ GS_W, GS_H, "9 Apple A19", "30 fps, as Balanced; speed guessed", "30 fps, Balanced+HDR; on leaving" } };
+
+	Cvar_Get("r_mode", "4", CVAR_ARCHIVE);
+	for (int n = 0; n < ARRLEN(at); n++)
+	{
+		char look[2][16];
+
+		gs_custom(0);
+		gs_leave();
+		Cvar_Set("r_gpu", at[n].gpu);
+		viddef.width = at[n].w;
+		viddef.height = at[n].h;
+		gs_line(false, "set r_mode 7\nset r_mode 2\n");
+		gs_restart();
+		gs_headroom("1");
+		gs_pick(VIDGFX_QUALITY);
+		T_EQ_STR(gs_saved("r_hdr"), "0");
+		Q_strlcpy(look[0], gs_saved("r_presentation"), sizeof(look[0]));
+		Q_strlcpy(look[1], gs_saved("r_metalfx_scale"), sizeof(look[1]));
+		gs_set(true, "r_mode", "0");
+		gs_restart();
+		T_CHECK(!GfxSizeKnown());
+
+		/* no HDR to wait for: the size asks for no new pick */
+		M_Menu_Video_f();
+		T_EQ_STR(s_gfx_list.generic.statusbar, at[n].line);
+		gs_leave();
+		gs_headroom("4");
+		M_Menu_Video_f();
+		T_EQ_INT(s_gfx_list.curvalue, VIDGFX_QUALITY);
+		T_EQ_STR(s_gfx_list.generic.statusbar, "aims at 30 fps; pick it again to fit");
+		gs_choose(VIDGFX_BALANCED);
+		gs_choose(VIDGFX_QUALITY);
+		T_EQ_STR(s_gfx_list.generic.statusbar, at[n].chosen);
+		gs_leave();
+		T_EQ_STR(gs_saved("r_hdr"), "1");
+		T_EQ_STR(gs_saved("r_presentation"), look[0]);
+		T_EQ_STR(gs_saved("r_metalfx_scale"), look[1]);
+		T_EQ_INT(gs_reads(), VIDGFX_QUALITY);
+		M_Menu_Video_f();
+		T_CHECK(!strstr(s_gfx_list.generic.statusbar, "again"));
+		gs_leave();
+		gs_line(false, "set r_mode 7\nset r_mode 4\n");
+		gs_restart();
+	}
+	Cvar_Set("r_gpu", GS_GPU);
+	gs_headroom("-1");
+	gs_custom_end();
 }

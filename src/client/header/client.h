@@ -293,6 +293,10 @@ typedef struct
 	float		rframetime; /* seconds since last render frame */
 	float		nframetime; /* network frame time */
 
+	/* the view behind an open menu stands still (V_RenderView, FIX533) */
+	int			input_time; /* realtime of the last key, button or finger */
+	qboolean	view_stale; /* its picture is to be drawn anew: the app was in the background */
+
 	/* screen rendering information */
 	float		disable_screen; /* showing loading plaque between levels */
 								/* or changing rendering dlls */

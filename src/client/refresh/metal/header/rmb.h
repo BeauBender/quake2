@@ -1683,6 +1683,20 @@ void rmb_hdr_peak_set(float peak);
 int rmb_tonemap_pass(int x, int y, int w, int h);
 
 /*
+ * FIX533: a copy of the frame as it is now, the finished view with no 2D
+ * over it, for the frames of an open menu (rm_hold.h). _take makes it, and
+ * is 0 when it could not; _show puts it into this frame; _held is 1 while
+ * there is one of this frame's size and format whose scene the GPU has not
+ * failed to draw; _busy while the GPU has not finished that scene; _drop
+ * frees it.
+ */
+int rmb_keep_take(void);
+int rmb_keep_show(void);
+int rmb_keep_held(void);
+int rmb_keep_busy(void);
+void rmb_keep_drop(void);
+
+/*
  * metal_hdr_probe: asks for the pixel (x, y) of the next drawable that is
  * presented (held to its size), read after the present wrote it; a
  * negative x or y cancels. rmb_hdr_probe_take gives it once read: 1 with

@@ -2037,7 +2037,8 @@ VidRules_OptimizeCursor(const vidoptres_in_t *in)
  * sets. A value here is every preset's: upscaled textures (r_retexturing
  * loads the PNGs upscale_textures writes, where they are), MD5 models and
  * anisotropy 16 cost nothing that shows (docs/runbook/TASK374.md). NULL:
- * the look's own (gfx_looks).
+ * the look's own (gfx_looks), and for r_hdr Quality's on a display that can
+ * show it (FIX534).
  */
 static const vidgfx_row_t gfx_rows[VIDGFX_ROWS] = {
 	/* cvar               restart  value */
@@ -2048,7 +2049,7 @@ static const vidgfx_row_t gfx_rows[VIDGFX_ROWS] = {
 	{ "r_anisotropic",    0,     "16" },
 	{ "r_md5",            1,     "1" },
 	{ "r_retexturing",    1,     "1" },
-	{ "r_hdr",            0,     "0" },
+	{ "r_hdr",            0,     NULL },
 };
 
 /*
@@ -2185,8 +2186,14 @@ VidRules_GfxFit(int p, float speed, int w, int h, int available, int modemask)
 	return look;
 }
 
+int
+VidRules_GfxHdr(int p, int on, int display)
+{
+	return (p != VIDGFX_QUALITY) ? 0 : (on && display) ? 1 : VIDGFX_HDR_ANY;
+}
+
 const char *
-VidRules_GfxValue(int look, int i, int modemask)
+VidRules_GfxValue(int look, int i, int modemask, int hdr)
 {
 	static const char *const modes[] = { "0", "1", "2", "3" };
 	const vidgfx_row_t *r = VidRules_GfxRow(i);
@@ -2209,6 +2216,10 @@ VidRules_GfxValue(int look, int i, int modemask)
 	{
 		return l->scale;
 	}
+	if (!strcmp(r->cvar, "r_hdr"))
+	{
+		return (hdr == VIDGFX_HDR_ANY) ? NULL : modes[hdr != 0];
+	}
 	/* the denoiser: Stock draws no ray-traced effect, so it is the player's */
 	return strcmp(l->presentation, "0") ? "1" : NULL;
 }
@@ -2228,11 +2239,11 @@ GfxNumber(const char *s, double *v)
 }
 
 int
-VidRules_GfxHolds(const char *const *values, int look, int modemask)
+VidRules_GfxHolds(const char *const *values, int look, int modemask, int hdr)
 {
 	for (int i = 0; i < ARRSIZE(gfx_rows); i++)
 	{
-		const char *want = VidRules_GfxValue(look, i, modemask);
+		const char *want = VidRules_GfxValue(look, i, modemask, hdr);
 		double a, b;
 
 		if (want && (!GfxNumber(values[i], &a) || !GfxNumber(want, &b) || fabs(a - b) > 1e-4))
@@ -2273,21 +2284,22 @@ VidRules_GfxPreset(int p, const char *renderer, int available, int modemask)
 }
 
 int
-VidRules_GfxWord(int p, int look, char *out, size_t len)
+VidRules_GfxWord(int p, int look, int hdr, char *out, size_t len)
 {
 	const vidgfx_look_t *l = VidRules_GfxLook(look);
-	const int n = l ? snprintf(out, len, VIDGFX_WORD "%d:%s:%s", p, l->presentation, l->scale) : -1;
+	const int n = l ? snprintf(out, len, VIDGFX_WORD "%d:%s:%s%s", p, l->presentation, l->scale, hdr ? ":hdr" : "") : -1;
 
 	return n > 0 && (size_t)n < len;
 }
 
 int
-VidRules_GfxApplied(const char *saved, int *look)
+VidRules_GfxApplied(const char *saved, int *look, int *hdr)
 {
 	const size_t n = strlen(VIDGFX_WORD), len = saved ? strcspn(saved, " ") : 0;
 	int p;
 
 	*look = -1;
+	*hdr = 0;
 	if (len <= n || strncmp(saved, VIDGFX_WORD, n) || saved[n] < '0' || saved[n] >= '0' + VIDGFX_COUNT)
 	{
 		return -1;
@@ -2297,13 +2309,16 @@ VidRules_GfxApplied(const char *saved, int *look)
 	{
 		return p;	/* an older build's */
 	}
-	for (int l = 0; l < ARRSIZE(gfx_looks); l++)
+	/* each look, and for Quality each with HDR turned on */
+	for (int k = 0; k < ARRSIZE(gfx_looks) * ((p == VIDGFX_QUALITY) ? 2 : 1); k++)
 	{
+		const int l = k % ARRSIZE(gfx_looks), on = k / ARRSIZE(gfx_looks);
 		char word[VIDGFX_WORDLEN];
 
-		if (VidRules_GfxWord(p, l, word, sizeof(word)) && strlen(word) == len && !strncmp(saved, word, len))
+		if (VidRules_GfxWord(p, l, on, word, sizeof(word)) && strlen(word) == len && !strncmp(saved, word, len))
 		{
 			*look = l;
+			*hdr = on;
 			return p;
 		}
 	}

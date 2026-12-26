@@ -1226,6 +1226,8 @@ Key_Shutdown(void)
 void
 Char_Event(int key)
 {
+	cls.input_time = cls.realtime;
+
 	switch (cls.key_dest)
 	{
 		/* Chat */
@@ -1273,6 +1275,8 @@ Key_Event(int key, qboolean down, qboolean special)
 	{
 		return;
 	}
+
+	cls.input_time = cls.realtime;
 
 	// evil hack for the joystick key altselector, which turns K_BTN_x into K_BTN_x_ALT
 	// but not in a menu for the touch pad, whose buttons are drawn as what they do there, nor

@@ -41,6 +41,7 @@
 #include "header/rm_rtaoscene.h"
 #include "header/rm_gbufscene.h"
 #include "header/rm_fxscene.h"
+#include "header/rm_hold.h"
 #include "header/rm_rtgate.h"
 #include "header/rm_rtmodel.h"
 #include "header/rm_rtmodelscene.h"
@@ -137,6 +138,14 @@ static unsigned long skip_sprite, skip_beam, skip_null, skip_btrans, skip_ent;
 static rm_view_t r_view;
 static rm_viewport_t r_view_out;   /* its rectangle in the frame, which RM_GB_Begin draws smaller (TASK375) */
 rm_inset_t rm_place;
+
+/*
+ * FIX533: the view behind an open menu (header/rm_hold.h). rm_hold_fd is
+ * the view the kept picture was drawn for, with its place in the frame.
+ */
+static rm_hold_t rm_hold;
+static refdef_t rm_hold_fd;
+static rm_inset_t rm_hold_place;
 
 static qboolean rm_opened;
 static int rm_prev_mode = 4;
@@ -614,6 +623,15 @@ RM_Close(void)
 	{
 		R_Printf(PRINT_ALL, "%s\n", line);
 	}
+
+	/* the frames of an open menu, and the scenes drawn for them (FIX533) */
+	if (metal_stats && metal_stats->value && rm_hold.scenes)
+	{
+		R_Printf(PRINT_ALL, "ref_metal: menu: %lu scenes drawn, %lu frames without one\n",
+			rm_hold.scenes, rm_hold.shows);
+	}
+
+	memset(&rm_hold, 0, sizeof(rm_hold));
 
 	RM_MD5_Stats(metal_stats && metal_stats->value);   /* the skinned MD5 frames (TASK270), when there were any */
 
@@ -1652,9 +1670,57 @@ R_ViewSize(const rm_viewport_t *in, const rm_viewport_t *out)
 	}
 }
 
+/* what a view of the world with the client's marks does, a RM_HOLD_*; the kept picture is in the frame after RM_HOLD_SHOW */
+static int
+R_HoldBegin(const refdef_t *fd, int marks)
+{
+	const rm_hold_in_t in = {
+		.menu = (marks & RDF_MENU) != 0,
+		.renew = (marks & RDF_MENU_NEW) != 0,
+		.wait = (marks & RDF_MENU_WAIT) != 0,
+		.drawing = rmb_frame_drawing(),
+		.have = rmb_keep_held() && !memcmp(&rm_hold_place, &rm_place, sizeof(rm_place)) &&
+			(rm_hold_fd.x == fd->x) && (rm_hold_fd.y == fd->y) &&
+			(rm_hold_fd.width == fd->width) && (rm_hold_fd.height == fd->height),
+		.busy = rmb_keep_busy()
+	};
+	int reset, what;
+
+	what = rm_hold_step(&rm_hold, &in, &reset);
+
+	if (reset)
+	{
+		RM_GB_Reset();
+		RM_FX_Reset();
+	}
+
+	if (what == RM_HOLD_SHOW)
+	{
+		rmb_keep_show();
+		RM_FX_Still(1);
+	}
+	else if ((what == RM_HOLD_LIVE) && in.drawing)
+	{
+		rmb_keep_drop();
+	}
+
+	return what;
+}
+
+/* the scene of a RM_HOLD_DRAW is drawn: its picture is kept */
+static void
+R_HoldEnd(const refdef_t *fd)
+{
+	rm_hold_fd = *fd;
+	rm_hold_place = rm_place;
+	rm_hold_drew(&rm_hold, rmb_keep_take(), RM_FX_Settles());
+}
+
 static void
 RI_RenderFrame(refdef_t *fd)
 {
+	refdef_t view = *fd;
+	int hold = RM_HOLD_LIVE;
 	int path;
 
 	RM_Flush2D();   /* menu rendering when needed */
@@ -1663,6 +1729,16 @@ RI_RenderFrame(refdef_t *fd)
 	{
 		return;
 	}
+
+	/* the client's marks are for here alone (FIX533) */
+	view.rdflags &= ~RDF_MENU_MARKS;
+
+	if (!(fd->rdflags & RDF_NOWORLDMODEL) && ((hold = R_HoldBegin(fd, fd->rdflags)) == RM_HOLD_SHOW))
+	{
+		return;
+	}
+
+	fd = &view;
 
 	RM_PresBelow(fd);
 	RM_MD5_View(fd);   /* before the scene and the raster ask what each entity is drawn from (TASK270) */
@@ -1737,6 +1813,11 @@ RI_RenderFrame(refdef_t *fd)
 	{
 		R_HdrToneMap(fd);
 	}
+
+	if (hold == RM_HOLD_DRAW)
+	{
+		R_HoldEnd(fd);
+	}
 }
 
 static qboolean
@@ -1750,6 +1831,13 @@ static void
 RI_EndFrame(void)
 {
 	RM_Flush2D();   /* to draw buffered 2D text */
+
+	/* no view of the world in this frame: the kept one is of a game that is over, or of another level (FIX533) */
+	if (rm_hold_frame_end(&rm_hold))
+	{
+		rmb_keep_drop();
+	}
+
 	RM_FX_EndFrame();
 	rmb_frame_end();
 

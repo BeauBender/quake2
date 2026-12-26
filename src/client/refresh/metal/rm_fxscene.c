@@ -72,6 +72,7 @@ static int fx_view;
 static unsigned fx_resets;
 static rm_fx_size_t fx_size;
 static unsigned long fx_views;
+static int fx_still;            /* FIX533: this frame shows the view kept for an open menu (RM_FX_Still) */
 
 static void RM_FX_Read(void);
 
@@ -461,8 +462,28 @@ RM_FX_End(void)
 }
 
 void
+RM_FX_Still(int on)
+{
+	fx_still = on;
+}
+
+int
+RM_FX_Settles(void)
+{
+	return (RM_PresentationMode() != RM_PRES_RETRO) &&
+		(RM_FX_WantsMotion() || (RM_RTT_On() && rm_rtfx_active()));
+}
+
+void
 RM_FX_EndFrame(void)
 {
+	/* FIX533: nor is one that shows the kept view: the picture behind the menu goes on settling where it was */
+	if (fx_still)
+	{
+		fx_still = 0;
+		return;
+	}
+
 	/*
 	 * FIX521: a skipped frame is not one that drew no world view: the scaler's last view and the G-buffer's previous
 	 * one (rm_gbufscene.c) both stay the last that was drawn, so the next view's motion fits the scaler's history
