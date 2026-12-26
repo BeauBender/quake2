@@ -5,57 +5,80 @@ aims at the highest fidelity with at least 30 frames a second, Balanced at the
 highest with 60, Performance at the highest with 120. Before it a preset was
 one fixed column of values ([TASK354](TASK354.md)). Part 2 is the short
 measurement on the device that takes the place of the guessed speed
-([below](#the-measurement)).
+([below](#the-measurement)). FIX536 (#1662) put in the times measured at a
+second output size, and HDR's.
 
 ## What was built
 
 All of it is in `src/client/menu/vidrules.c`, pure, but for the menu's calls.
 
 - `gfx_looks`: the looks, the best first, each with the time expected of a
-  frame. `gfx_rows`: the cvars a preset sets, with the values that every look
+  frame: every number that was measured is in this one table. `gfx_rows`: the cvars a preset sets, with the values that every look
   shares. `gfx_speeds`: the speed of a GPU as a share of the M6's.
 - `VidRules_GfxFit`: preset, speed, output size and capabilities in, look
   out: the first of the list that the device can run and whose time is within
   1000 / target ms. The last look is the answer when none is. Times only grow
   with the pixels and shrink with the speed, so more pixels, a slower GPU or a
-  higher target never give a better look.
+  higher target never give a better look. Quality's time has HDR's in it.
 - `r_gpu`: the renderer says the highest Apple family and the device's name,
   as it says `r_metalfx_modes`: written at start, put back when changed, and
   not a server's to write.
 
 ## The list of looks
 
-| Look | ms at 5120x2880 on the M6 | Source |
-| --- | --- | --- |
-| Ray traced, full size, no scaler | 400 | 2.5 fps, with the temporal scaler on |
-| Ray traced, 3/4 | 227.3 | 4.4 fps |
-| Ray traced, 2/3 | 181.8 | 5.5 fps at 0.67 |
-| Ray traced, 1/2 | 104.2 | 9.6 fps |
-| Enhanced, full size, no scaler | 39.4 | **not measured** |
-| Enhanced, 3/4 | 25.4 | **not measured** |
-| Enhanced, 2/3 | 21.7 | 46 fps at 0.67 |
-| Enhanced, 1/2 | 15.4 | 65 fps |
-| Stock, full size, no scaler | 0.48 | 2085 fps, before upscaled textures and MD5 models |
+All on one Apple M6, full screen, Game Mode on, display sync off, quiet, without
+`MTL_GPU_TIME`, `demo1.dm2`, the median of three runs: frames a second, and
+1000 / that in ms. The last two columns are ms at 5120x2880.
 
-Source: the card's comment of 2026-12-24. One Apple M6, 5120x2880, full
-screen, Game Mode on, quiet, without `MTL_GPU_TIME`, `demo1.dm2`, the median
-of three runs, commit eb4b281e5, which is 1d13097ba in this history (the same
-change). The Enhanced runs had no committed case, so those rates cannot be
-repeated from that commit; `balanced`, `quality` and `enhanced-1` below are the
-first cases of that presentation. The rates are averages over the demo: a
-heavy scene is slower.
+| Look | 5120x2880 | 2560x1440 | Does not shrink | HDR adds |
+| --- | --- | --- | --- | --- |
+| Ray traced, full size, no scaler | 2.5, 400 (a) | **not measured** | 1.5, taken | 2.1, taken |
+| Ray traced, 3/4 | 4.4, 227.3 (a) | 17.4, 57.5 | 0.9 | 3.8, taken |
+| Ray traced, 2/3 | 5.5, 181.8 (a, at 0.67) | **not measured** | 1.5, taken | 3.8, taken |
+| Ray traced, 1/2 | 9.6, 104.2 (a) | 36.8, 27.2 | 1.5 | 3.8, taken |
+| Enhanced, full size, no scaler | 34.0, 29.4 | 131.8, 7.59 | 0.3 | 2.1 (31.7 fps) |
+| Enhanced, 3/4 | 39.6, 25.3 | **not measured** | 0.3, taken | 3.8 (34.4 fps) |
+| Enhanced, 2/3 | 46, 21.7 (a, at 0.67) | **not measured** | 0.3, taken | 3.8, taken |
+| Enhanced, 1/2 | 65, 15.4 (a) | the GPU's time, 3.77 | 0.0 | 3.8, taken |
+| Stock, full size, no scaler | 1525, 0.66 | **not measured** | 0.0, taken | 2.1, taken |
 
-The two times that are not measured are on the line through the two rates
-beside them (1/2 and 0.67), by the pixels drawn. That is the cautious side:
-the step from 0.34 (109 fps) to 1/2 costs more for each pixel than the one
-from 1/2 to 0.67, so the real curve bends down. At full size there is no
-scaler's pass either, which the line does not take off.
+(a) is the card's comment of 2026-12-24, commit eb4b281e5, which is 1d13097ba
+in this history (the same change); Ray traced at full size had the temporal
+scaler on. The rest is from 2026-12-26, commit 1ef35a729, which is not in this
+history: its content is that of the tag `last-four-renderers` (tree d324dcf70).
+So the two rates of a Ray traced row are from two commits. The rates are
+averages over the demo: a heavy scene is slower.
 
-**Another output size.** The part of a look's time that the same line leaves
-at no pixels (7.4 ms Enhanced, 6.6 Ray traced) stays; the rest goes with the
-number of pixels. No other size has been measured. Some of the 7.4 ms is the
-scaler's pass, which a smaller output makes shorter, so a small output is
-probably faster than expected here.
+Enhanced at 1/2 was measured again on 1ef35a729: 68.8 frames a second, 14.5 ms.
+The table keeps the slower 15.4, the cautious side for Balanced. It is also the
+nearer one to what `optimize speed` reads there, 15.0 to 15.2 ms.
+
+**The part that does not shrink.** With a quarter of the pixels, a look that
+costs only pixels takes a quarter of the time. What is left over is the part
+that stays: from the times at two output sizes it is (4 x small - large) / 3.
+For Enhanced at full size: (4 x 7.59 - 29.4) / 3 = 0.3 ms. For Enhanced at 1/2
+both times are the GPU's own (15.0 and 3.77 ms, 0.03 ms). A look with no time
+at the small size takes the largest part of its presentation, which makes it
+slower than it probably is ("taken" above). For Stock it does not matter: it is
+the last look, and the answer whatever its time.
+
+Before FIX536 this part was 7.4 ms for Enhanced and 6.6 for Ray traced: what the
+line through two render scales, 1/2 and 0.67, left at no pixels, at one output
+size. Few drawn pixels leave the scaler's pass and the other work at the size of
+the output, and that does shrink with the output. So a small output was
+expected to be far slower than it is. On the M6 itself at 2560x1440
+`optimize speed` read 2.49 times an M6 once on 1ef35a729, and 2.39 once on
+6360f9bfd, the `main` before it. With either speed Quality took Ray traced at
+3/4 there, 17 frames a second for 30, and Balanced Ray traced at 1/2, 37 for 60.
+Above 5120x2880 the same part made a frame look too fast.
+
+**HDR.** Quality turns it on where the display can show it ([FIX534](FIX534.md)),
+so its look has to hold 30 with HDR's time in it. The time is counted for
+Quality on every display, also one that shows no HDR: the fit does not know the
+display, and the look stays the same when the window moves to another one. It is
+taken to shrink with the output, for all of it is work per pixel; nobody has
+measured it at the small size. If it did not, Quality at 2560x1440 would still
+have 27.2 + 3.8 = 31.0 of its 33.3 ms.
 
 **Another GPU.** None but the M6 has been measured. The starts are guesses,
 meant to be cautious and marked so in the table: a third of the M6's speed
@@ -67,17 +90,35 @@ default size already makes (`rm_fx_default_rows`: 1080 lines from family 9 on,
 720 below, so 2.25 times the pixels). The M6 is known by its whole name:
 a family is the features a GPU has (`supportsFamily:`), not how fast it is.
 
+With a guess, a small output keeps the larger part that does not shrink, 7.4 and
+6.6 ms (`guess` in `gfx_looks`; `VidRules_GfxSpeed` gives a guess a sign, a
+speed below 0). With the M6's parts a guess of a third would have given Balanced
+Enhanced in place of Stock from 2560x1440 down, on GPUs that nobody has timed.
+Enhanced at full size keeps 8.5, since its time fell from 39.4, which was on a
+line, to the 29.4 measured: with 7.4 Quality would have taken it at 1920x1080,
+where it took 3/4. So no preset has a heavier look on such a GPU than before, at
+any size (`vidrules_gfx_a_guess_gives_no_heavier_look_than_before`), and where
+HDR's time does not fit, Quality has a lighter one: Enhanced at 1/2 in place of
+2/3 at 2560x1440, 2/3 in place of 3/4 at 1098x2334, Stock in place of 1/2 at
+2752x2064. A measurement on the device ends the guess, and with it this part.
+
 ## What the presets give
 
 | GPU, output | Performance | Balanced | Quality |
 | --- | --- | --- | --- |
-| M6, 5120x2880 | Stock, full | Enhanced, 1/2 | Enhanced, 3/4 |
-| M6, 2560x1440 | Stock, full | Enhanced, full | Ray traced, 1/2 |
+| M6, 5120x2880 | Stock, full | Enhanced, 1/2 | Enhanced, full |
+| M6, 2560x1440 | Enhanced, full | Enhanced, full | Ray traced, 1/2 |
 | not measured, family 9 on, 5120x2880 | Stock, full | Stock, full | Stock, full |
-| not measured, family 9 on, 2560x1440 | Stock, full | Stock, full | Enhanced, 2/3 |
+| not measured, family 9 on, 2560x1440 | Stock, full | Stock, full | Enhanced, 1/2 |
+| not measured, family 9 on, 1920x1080 | Stock, full | Stock, full | Enhanced, 3/4 |
 | not measured, below family 9 | Stock, full | Stock, full | Stock, full |
 
-`vidrules_gfx_fits_the_measured_gpu` holds these.
+`vidrules_gfx_fits_the_measured_gpu` holds these. On the M6 they are the same
+with the speed that `optimize speed` measures at that size, and
+`vidrules_gfx_presets_hold_their_rate_on_the_m6` holds each of the six against
+the measured rate: 1525, 65 and 31.7 (with HDR) at 5120x2880, 131.8, 131.8 and
+36.8 at 2560x1440. The last is without HDR; with it 28.1 ms are expected, 35 frames a
+second, not measured.
 
 ## Decisions, the owner's to change
 
@@ -93,15 +134,16 @@ a family is the features a GPU has (`supportsFamily:`), not how fast it is.
   presentations is the owner's; that it holds down to 1/2 is part of the same
   judgement.
 - **The sizes are the menu's own** (1/2, 2/3, 3/4, full), so a preset's size
-  has a name on the MetalFX scale item. By the numbers 5/6 would hold 30 on
-  the M6 too (29.6 ms); a rate that is not measured was not worth a size of
-  its own.
+  has a name on the MetalFX scale item.
 - **No headroom.** A look is taken when its average is within the target.
-  Balanced on the M6 at 5120x2880 has 65 for 60. The tightest is Quality on
-  the M6 at 2560x1440, Ray traced at 1/2: 31.0 of the 33.3 ms, expected and
-  not measured, and an average, where the owner's word is "at least 30".
+  Balanced on the M6 at 5120x2880 has 65 for 60. Of the two sizes that were
+  measured the tightest is Quality on the M6 at 5120x2880 with HDR, Enhanced at
+  full size: 31.7 for 30, 31.5 of the 33.3 ms, and an average, where the owner's
+  word is "at least 30". Before FIX536 it was Enhanced at 3/4, 34.4 with HDR.
+  A size that was not measured can be tighter: at 1920x1080 Quality is Ray
+  traced at 3/4, 33.27 of the 33.33 ms by the table, HDR's time in it.
 - **No scaled Stock look.** On the M6 the scaler's pass costs more than the
-  whole stock frame (135 fps at 1/2, 2085 at full size).
+  whole stock frame (135 fps at 1/2, 2085 at full size, on eb4b281e5).
 - **Upscaled textures, MD5 models and anisotropy 16 are on in all three:**
   135.5 frames a second with the first two against 135.1 without, and
   TASK354's figures for the third. Where the files are missing the stock ones
@@ -114,8 +156,20 @@ a family is the features a GPU has (`supportsFamily:`), not how fast it is.
 ## The measurement
 
 `optimize speed`, behind "measure this device" of "preset actions...". Its
-result is `vid_gpu_speed`, `<speed> <r_gpu>`, which `GfxSpeed` takes before
+result is `vid_gpu_speed`, `<speed> v2 <r_gpu>`, which `GfxSpeed` takes before
 the guess when the name is this GPU's.
+
+**A speed of before FIX536** has no `v2`. It was worked out by the old part that
+does not shrink, and is up to 2.5 times too high at a small output. The text
+does not say at which size it was taken, so it cannot be worked out anew: it is
+put aside, as another GPU's is. The presets go by the M6's times or by the guess
+until the device is measured again, and the item says "speed guessed" on a GPU
+that is not in the table. An older build does not read the new text either, and
+goes by its guess. The mark stands for the time and the part of
+`VIDGFX_SPEED_LOOK`: when one of the two changes, it has to
+(`vidrules_gfx_a_speed_of_the_old_table_is_put_aside` fails until both do). A
+preset that was picked with such a speed stays in force until it is picked
+again; its line says "pick it again to fit".
 
 **A thin mode of the optimizer**, not a second machine: it uses the
 optimizer's play of the demo, its count of the frames that are the demo's, its
@@ -190,7 +244,8 @@ that draws the look faster than its display shows it may read too slow, which
 is the cautious side. Nor is the copy's own cost in it (it is in the M6's
 table). The table's times are 1000 / rate, so they equal the GPU's only where
 the GPU is what holds the rate. For Ray traced at 1/2 the two are 104.2 and
-106.0 ms (TASK354's run 1); for Enhanced nobody has compared them.
+106.0 ms (TASK354's run 1); for Enhanced at 1/2 14.5 and 15.0 to 15.2, the second
+over the demo's first 360 frames.
 
 **The bound.** The clock starts at the command. After 13 seconds the next
 tick ends it, whatever was drawn; the tick runs on every client frame, in
@@ -223,35 +278,31 @@ reported is read back: six digits hold 1/64 whole.
 
 **How wrong one number is.** The M6's own rates through it:
 
-- Fed Enhanced at 1/2 (15.4 ms) it gives 1.0, and the presets above: by
-  construction, for the time that it is held against is the same figure.
-- The presets on the M6 stay the same while the speed reads 0.93 to 1.18 at
-  5120x2880, and 0.94 to 1.12 at 2560x1440
-  (`vidrules_gfx_speed_error_the_presets_bear`). **So 7 percent too slow is
-  enough** to turn Balanced from Enhanced at 1/2 to Stock on the M6 at
-  5120x2880, where it has 65 frames for 60. At 1.18 and above Quality is
-  Enhanced at full size there; at 1.12 and above Performance at 2560x1440 is
-  Enhanced at 1/2; under 0.94 there Quality leaves Ray traced for Enhanced at
-  full size and Balanced goes to 3/4.
-- The rates at 0.34, which are no look, check the line through the others:
-  it gives 11.1 ms for Enhanced where 9.2 were measured (109 fps), 21 percent
-  too much, and 51.8 for Ray traced where 50 were, 4 percent. So a small view
-  is faster than the line says, and the speed measured at a small output
-  reads too high by as much. For the look measured, at that output, the two
-  errors cancel: the fit then holds what was timed. For another output size,
-  and for a look far from it, they do not, which is why the document says to
-  measure at the size one plays at.
+- Measured on the M6: 15.23, 15.04 and 14.96 ms at 5120x2880, so 1.01, 1.02 and
+  1.03; 3.77 ms at 2560x1440, once, so 1.02. On the commit before (6360f9bfd)
+  14.95, 15.01 and 15.53 ms, 1.03 to 0.99. The time that
+  `VidRules_GfxMeasured` divides by, 15.4 ms, needs no correction.
+  `vidrules_gfx_speed_of_the_m6_is_one_at_both_sizes` holds each between 0.85
+  and 1.2.
+- The presets on the M6 stay the same while the speed reads 0.95 to 1.30 at
+  5120x2880, and 0.91 to 1.42 at 2560x1440
+  (`vidrules_gfx_speed_error_the_presets_bear`). Under 0.95 Quality is
+  Enhanced at 3/4 at 5120x2880, and under 0.92 Balanced is Stock there, where
+  it has 65 frames for 60; over 1.30 Balanced goes to 2/3. At 2560x1440
+  Performance leaves Enhanced at full size under 0.91, Quality leaves Ray traced
+  under 0.84 and goes to 2/3 over 1.42.
+- For the look measured, at the output it was measured at, the fit holds what
+  was timed. For another look or another output it rests on the M6's times,
+  which is why the document says to measure at the size one plays at.
 - The demo's first 360 frames are timed, not all 688 that the table's rates
   are over. For Ray traced at 1/2 the first hundred took 91 ms against 106
-  for the run (TASK354), 14 percent less; for Enhanced it is not known. This
-  alone may be more than the 7 percent. A run of `optimize speed` on the M6
-  says what it reads there; if it is not 1.0, the constant to correct is the
-  time that `VidRules_GfxMeasured` divides by.
+  for the run (TASK354), 14 percent less; for Enhanced the 360 take no less
+  than the rate says (above).
 - Ray traced against Enhanced on another GPU: a GPU without ray tracing in
   hardware (before family 9) loses more on Ray traced, so its speed from
   Enhanced is too high for that. It matters only where Ray traced at 1/2 is
-  within 33 ms at all: at a speed of 0.94 and more at 2560x1440, and in small
-  windows at less.
+  within 33 ms at all, HDR's time in it: at a speed of 0.85 and more at
+  2560x1440, and in small windows at less.
 
 **After it** the settings are the player's again (the renderer restarts again
 where it had), the demo loop goes on from where the demo is, or the game that
@@ -332,7 +383,9 @@ and the tests of TASK354 to TASK368 with the new looks.
 look it was picked with. Part 2: `vidrules_gfx_speed_*` and `vidrules_gfx_presets_that_share_a_look`;
 `optimize_speed_*` in `tests/unit/test_optimize.c` (the look, the restore over
 22 cvars, the bound, every way to stop it, the refusals, a server's lines
-before and during it, the player's connection);
+before and during it, the player's connection). FIX536, in
+`tests/unit/test_vidrules.c`: `vidrules_gfx_times_are_the_measured_ones`, the
+table against the rates at both sizes and with HDR, and the tests named above;
 `vidapply_a_measurement_waits_for_the_restart` in
 `tests/unit/test_gfx_saved.c`; `cvar_borrowed_keeps_what_the_server_replaced`
 in `tests/unit/test_cvar_source.c`; the item in
@@ -347,13 +400,16 @@ renderer's and copy no rule of it, so both are exempt with that reason.
 
 ## Not measured
 
-No rate was taken for this change. `scripts/bench/presets.sh --take-screen
+No rate was taken for TASK374 itself; the rates of 2026-12-26 are in
+[the list](#the-list-of-looks), and what has none is marked there.
+`scripts/bench/presets.sh --take-screen
 HEAD` times the four looks that matter on the M6 at 5120x2880 and the stock
 look with nothing on (`performance`, `balanced`, `quality`, `enhanced-1` and
 `stock`), and Ray traced at 1/2, 2/3, 3/4 and full size (`raytraced-0.5`, `raytraced-0.67`,
-`raytraced-0.75` and `raytraced-1`). Its first run confirms or corrects the two
-times that are not measured. Nothing times 2560x1440 or another GPU yet, and nobody has looked at
-the frames.
+`raytraced-0.75` and `raytraced-1`). Its `quality` is Enhanced at 3/4, which was
+Quality on the M6 at this size before FIX536 and is `enhanced-1` now. Other than
+at these two sizes nothing was timed on the M6, and no other GPU was, no phone
+or tablet among them (#1612). Nobody has looked at the frames.
 
 Six of TASK354's nine cases are gone by name, because each timed a value that
 no preset has now:
@@ -370,8 +426,8 @@ no preset has now:
 `balanced` kept its name and was Ray traced at 1/2; `raytraced-0.5` times that
 look now.
 
-`optimize speed` itself has run on no device with ray tracing: not on the M6,
-an iPhone or an iPad. The development machine is a virtual one without it.
+`optimize speed` itself has run on one device with ray tracing, the M6, and on no
+iPhone or iPad. The development machine is a virtual one without it.
 There a scratch build with the ray tracing and scaler refusals taken out ran
 it in a window, to see it start, stop and restore, not for its rates (without
 ray tracing the look is drawn as Stock): from the demo loop, over a game,

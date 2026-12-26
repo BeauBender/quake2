@@ -93,7 +93,9 @@ Cvar_VariableString(const char *n)
 {
 	static const char *const set[][2] = {
 		{ "r_metalfx_modes", "15" }, { "r_rt_available", "1" }, { "r_gpu", "11 Apple M6" }, { "optimize_target", "60" },
-		{ "vid_preset_saved", "preset=1:1:0.5" }, { "optimize_rank", "rt resolution hdr upscale denoise presentation" }
+		{ "vid_preset_saved", "preset=1:1:0.5" }, { "optimize_rank", "rt resolution hdr upscale denoise presentation" },
+		/* so slow that Performance is Stock in the small frames here, and picking it restarts the renderer (FIX536) */
+		{ "vid_gpu_speed", "0.02 v2 11 Apple M6" }
 	};
 
 	for (int i = num_video_set - 1; video_real && i >= 0; i--)

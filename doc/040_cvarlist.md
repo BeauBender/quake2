@@ -834,11 +834,14 @@ In the menu each setting of this section that the menu has applies at once.
 
 * **vid_gpu_speed**: How fast this device's GPU is, measured by "measure this
   device" of Video options, "preset actions..." (`optimize speed`), as
-  `<speed> <r_gpu>`: `1` is an Apple M6, and the rest is the name of the GPU
+  `<speed> v2 <r_gpu>`: `1` is an Apple M6, `v2` says which measured times the
+  speed was worked out from, and the rest is the name of the GPU
   that it was measured on. The graphics presets pick their look by it
   (`vid_preset_saved`). A value of another GPU, one that is no number, or a
   speed under 1/64 or over 64 counts as none, so a configuration copied to
-  another device goes by the guess there. Empty (the default) until it is
+  another device goes by the guess there. So does a value without `v2`, which
+  an older version wrote: on a small screen it was too high, and the presets
+  too heavy. Measure the device again to replace it. Empty (the default) until it is
   measured; set it to `""` to go back to the guess. Saved with the
   configuration. A server's line may not set it (it is player-only, as
   `nextserver` is).
@@ -865,7 +868,8 @@ In the menu each setting of this section that the menu has applies at once.
   Performance, 60 for Balanced and 30 for Quality. It sets the first look
   of this list that is expected to hold its rate on your GPU (by
   `vid_gpu_speed`, or a guess from `r_gpu` when it is empty), at
-  the size in pixels of the frame, and the last one when none is (the first
+  the size in pixels of the frame, for Quality with the time that HDR takes,
+  and the last one when none is (the first
   item of Video options, Metal renderer only, see
   [Graphics presets](030_configuration.md#graphics-presets)):
 

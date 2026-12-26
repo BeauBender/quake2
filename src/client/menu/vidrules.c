@@ -2053,29 +2053,40 @@ static const vidgfx_row_t gfx_rows[VIDGFX_ROWS] = {
 };
 
 /*
- * The looks, the best first, and the time of a frame of each: ms is the one
- * at VIDGFX_REF_W x VIDGFX_REF_H on the GPU of speed 1, an Apple M6, and
- * fixed the part of it that does not shrink with the output.
- * Source: the median rates of three runs, demo1.dm2, without MTL_GPU_TIME,
- * commit 1d13097ba (docs/runbook/TASK374.md): 1000 / fps. fixed is what the
- * line through the rates at 1/2 and at 0.67 leaves at no pixels. The two
- * times marked so are not measured, but on that line; Ray traced at full
- * size was measured with the temporal scaler on, which the look leaves off.
+ * The looks, the best first, and the time of a frame of each, all measured
+ * on one Apple M6, the GPU of speed 1: ms is the time at VIDGFX_REF_W x
+ * VIDGFX_REF_H, fixed the part of it that does not shrink with the output,
+ * and hdr what r_hdr 1 adds to ms. Every number that was measured for the
+ * presets is here; docs/runbook/TASK374.md has the rates and their source.
+ *
+ * fixed is worked out from the times at two outputs, small at a quarter of
+ * the pixels of large: (4 * small - large) / 3 (FIX536). A row marked "no
+ * small" has no time at the smaller output, and takes the largest fixed of
+ * its presentation: a longer time, so the cautious side.
+ *
+ * guess stands for fixed on a GPU whose speed is a guess (below). No such
+ * GPU was timed at any size, so it keeps the larger part that the line
+ * through two render scales at one output once gave, and at full size as
+ * much more as keeps a guess from a heavier look than it gave before ms
+ * went from 39.4 to 29.4 there.
+ *
+ * hdr is measured for Enhanced at full size and at 3/4; the others have the
+ * cost of the one that is like them, with a scaler or without.
  *
  * The order, and that no look is drawn below 1/2 of the output's width, is
  * a judgement, for which no frames were compared; the owner's to change.
  */
 static const vidgfx_look_t gfx_looks[] = {
-	/* presentation, scaler, scale, ms, fixed */
-	{ "3", 0, "1",      400.0, 6.6 },
-	{ "3", 2, "0.75",   227.3, 6.6 },
-	{ "3", 2, "0.6667", 181.8, 6.6 },
-	{ "3", 2, "0.5",    104.2, 6.6 },
-	{ "1", 0, "1",       39.4, 7.4 },	/* not measured */
-	{ "1", 2, "0.75",    25.4, 7.4 },	/* not measured */
-	{ "1", 2, "0.6667",  21.7, 7.4 },
-	{ "1", 2, "0.5",     15.4, 7.4 },
-	{ "0", 0, "1",       0.48, 0.0 },
+	/* presentation, scaler, scale, ms, fixed, guess, hdr */
+	{ "3", 0, "1",      400.0, 1.5, 6.6, 2.1 },	/* no small; ms with the temporal scaler on, which the look leaves off */
+	{ "3", 2, "0.75",   227.3, 0.9, 6.6, 3.8 },
+	{ "3", 2, "0.6667", 181.8, 1.5, 6.6, 3.8 },	/* no small */
+	{ "3", 2, "0.5",    104.2, 1.5, 6.6, 3.8 },
+	{ "1", 0, "1",       29.4, 0.3, 8.5, 2.1 },
+	{ "1", 2, "0.75",    25.3, 0.3, 7.4, 3.8 },	/* no small */
+	{ "1", 2, "0.6667",  21.7, 0.3, 7.4, 3.8 },	/* no small */
+	{ "1", 2, "0.5",     15.4, 0.0, 7.4, 3.8 },	/* fixed by the GPU's time in "optimize speed" */
+	{ "0", 0, "1",       0.66, 0.0, 0.0, 2.1 },	/* no small; it is the last answer whatever its time */
 };
 
 /*
@@ -2145,7 +2156,9 @@ GfxSpeedRow(const char *gpu)
 float
 VidRules_GfxSpeed(const char *gpu)
 {
-	return gfx_speeds[GfxSpeedRow(gpu)].speed;
+	const float speed = gfx_speeds[GfxSpeedRow(gpu)].speed;
+
+	return VidRules_GfxGuessed(gpu) ? -speed : speed;
 }
 
 int
@@ -2155,12 +2168,18 @@ VidRules_GfxGuessed(const char *gpu)
 }
 
 double
-VidRules_GfxTime(int look, float speed, int w, int h)
+VidRules_GfxTime(int look, float speed, int w, int h, int hdr)
 {
 	const vidgfx_look_t *l = VidRules_GfxLook(look);
 	const double share = (w > 0 && h > 0) ? (double)w * h / ((double)VIDGFX_REF_W * VIDGFX_REF_H) : 1.0;
+	double fixed;
 
-	return (l && speed > 0.0f) ? (l->fixed + (l->ms - l->fixed) * share) / speed : HUGE_VAL;
+	if (!l || !(fabsf(speed) > 0.0f))	/* a NaN too */
+	{
+		return HUGE_VAL;
+	}
+	fixed = (speed < 0.0f) ? l->guess : l->fixed;
+	return (fixed + (l->ms - fixed + (hdr ? l->hdr : 0.0)) * share) / fabsf(speed);
 }
 
 /* capability, never speed (decision 0014): the presentation's own item offers it, and a smaller view has a scaler; a
@@ -2179,7 +2198,7 @@ VidRules_GfxFit(int p, float speed, int w, int h, int available, int modemask)
 	int look = 0;
 
 	while (look < ARRSIZE(gfx_looks) - 1 && (!GfxRuns(&gfx_looks[look], available, modemask) ||
-		VidRules_GfxTime(look, speed, w, h) > most))
+		VidRules_GfxTime(look, speed, w, h, p == VIDGFX_QUALITY) > most))
 	{
 		look++;
 	}
@@ -2411,7 +2430,7 @@ VidRules_GfxMeasured(unsigned long frames, double busy_ms, int w, int h)
 	{
 		return 0.0;
 	}
-	speed = VidRules_GfxTime(VIDGFX_SPEED_LOOK, 1.0f, w, h) * (double)frames / busy_ms;
+	speed = VidRules_GfxTime(VIDGFX_SPEED_LOOK, 1.0f, w, h, 0) * (double)frames / busy_ms;
 	return GfxSpeedSane(speed) ? speed : 0.0;
 }
 
@@ -2432,18 +2451,21 @@ VidRules_GfxSpeedText(double speed, const char *gpu, char *out, size_t len)
 			return 0;
 		}
 	}
-	n = snprintf(out, len, "%.6f %s", speed, gpu);   /* six digits: 1/64 is written whole, so all that is sane stays so */
+	/* six digits: 1/64 is written whole, so all that is sane stays so */
+	n = snprintf(out, len, "%.6f " VIDGFX_SPEED_MARK " %s", speed, gpu);
 	return n > 0 && (size_t)n < len;
 }
 
 double
 VidRules_GfxSpeedKept(const char *text, const char *gpu)
 {
+	static const char mark[] = " " VIDGFX_SPEED_MARK " ";
 	const size_t n = text ? strspn(text, "0123456789.") : 0;
 	char num[VIDGFX_VALUELEN];
 	double v;
 
-	if (!n || n >= sizeof(num) || text[n] != ' ' || !gpu || !*gpu || strcmp(text + n + 1, gpu))
+	if (!n || n >= sizeof(num) || strncmp(text + n, mark, sizeof(mark) - 1) || !gpu || !*gpu ||
+		strcmp(text + n + sizeof(mark) - 1, gpu))
 	{
 		return 0.0;
 	}
