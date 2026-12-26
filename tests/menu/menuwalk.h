@@ -44,7 +44,7 @@ static const struct { const char *page, *item; const char *has; } differs[] = {
 	{ "HDR", "*", "1100" },
 	{ "Video: advanced", "color space", "0011" },	/* it has no page "HDR" there */
 	{ "Optimizer", "HDR", "1100" },
-	{ "Optimizer", "denoising", "1110" },
+	{ "Optimizer", "denoised scaler", "1110" },
 };
 
 static qboolean walk_quiet;	/* a fault made on purpose is counted, and not said */

@@ -1867,7 +1867,7 @@ TEST(vidapply_an_optimizer_run_outlives_the_restart)
 			}
 			if (!fit)
 			{
-				gs_item("ray tracing...", true);
+				gs_item(GS_ADV, true);
 			}
 			gs_item(fit ? GS_MFX : "optimizer...", true);
 			gs_item(last, true);
@@ -4318,7 +4318,7 @@ gs_rt_control(int k)
 {
 	const vidrt_control_t *c = (k < VidRules_RTNum()) ? VidRules_RTControl(k) : VidRules_TuneControl(k - VidRules_RTNum());
 
-	return (c && c->at > VIDAT_RT && c->at < VIDAT_TUNE) ? c : NULL;
+	return (c && c->at > VIDAT_RT && c->at < VIDAT_ADVANCED) ? c : NULL;
 }
 
 /* a number for it, the player's or a server's, with every effect on; the text lasts for one more call */

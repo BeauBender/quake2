@@ -14,7 +14,7 @@
 
 static const char *const preview_pages[][3] = {
 	{ NULL }, { "HDR..." }, { "MetalFX..." }, { "fine textures..." }, { "advanced..." }, { "ray tracing..." },
-	{ "ray tracing...", "amounts..." }, { "ray tracing...", "tuning..." }
+	{ "ray tracing...", "amounts..." }, { "advanced...", "optimizer..." }
 };
 
 /* the Mac's have no pad. panel: where it is at the automatic menu size and the usual pad: at the left, down to the pad's

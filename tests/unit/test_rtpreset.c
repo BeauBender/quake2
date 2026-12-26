@@ -358,6 +358,66 @@ TEST(rtpreset_of_an_earlier_build)
 	Restore();
 }
 
+/* TASK391: what a build from before the menus' new order (commit 283814b00) left behind loads as before: the result of its
+   optimizer, saved as a set with the line that it wrote first, the copy that undoes it, and the ranking in config.cfg */
+TEST(rtpreset_and_result_of_the_build_before_the_new_menus)
+{
+	static const char *const files[][2] = {
+		{ "optimized", "// rt preset optimized: Yamagi Quake II 8.61pre, 2026-12-20 21:14\n"
+			"set r_rt_shadows \"1\"\nset r_rt_sun \"0\"\nset r_rt_ao \"0\"\nset r_rt_water \"1\"\nset r_rt_gunshadow \"0\"\n"
+			"set r_rt_sunfloor \"0.5\"\nset r_rt_sunscale \"0.35\"\nset r_rt_ao_range \"128\"\nset r_rt_ao_min \"0.4\"\n"
+			"set r_rt_ao_scale \"0.5\"\nset r_rt_water_reflect \"0.5\"\nset r_rt_water_normal \"0.08\"\n"
+			"set r_rt_sun_angles \"55 45\"\nset r_rt_ao_rays \"2\"\nset r_rt_water_hits \"1\"\nset r_rt_temporal \"0.9\"\n"
+			"set r_rt_flatlight \"0\"\nset r_metalfx \"2\"\nset r_hdr \"0\"\nset r_hdr_peak \"4\"\nset r_metalfx_scale \"0.75\"\n" },
+		{ "before-optimize", "// rt preset before-optimize: Yamagi Quake II 8.61pre, 2026-12-20 21:09\n"
+			"set r_rt_shadows \"1\"\nset r_rt_sun \"1\"\nset r_rt_ao \"1\"\nset r_rt_water \"1\"\nset r_metalfx \"0\"\n"
+			"set r_metalfx_scale \"1\"\n" },
+	};
+	int rank[OPT_NPRI], n = 0;
+	char err[64], path[MAX_OSPATH];
+	rtpreset_state_t st;
+
+	FreshTable(1);
+	Cvar_Get("r_rt_ab", "", 0);
+	for (int i = 0; i < 2; i++)
+	{
+		FILE *f;
+
+		snprintf(path, sizeof(path), "%s/presets/rt-%s.cfg", t_tmpdir(), files[i][0]);
+		FS_CreatePath(path);
+		f = fopen(path, "w");
+		RTP_REQUIRE(f != NULL);
+		fputs(files[i][1], f);
+		fclose(f);
+	}
+	for (int i = 0; i < 2; i++)
+	{
+		int lines = 0;
+
+		T_EQ_INT(RTPreset_Load(files[i][0]), 1);
+		for (const char *at = strstr(files[i][1], "set "); at; at = strstr(at + 1, "\nset ") ? strstr(at + 1, "\nset ") + 1 : NULL)
+		{
+			char cvar[64], value[64];
+
+			T_EQ_INT(sscanf(at, "set %63s \"%63[^\"]\"", cvar, value), 2);
+			T_EQ_STR(Cvar_VariableString(cvar), value);
+			lines++;
+		}
+		T_EQ_INT(lines, i ? 6 : VidRules_PresetNum());
+	}
+	/* and as B, which writes no setting */
+	T_EQ_INT(RTPreset_LoadAB("optimized"), 1);
+	RTPreset_GetState(&st);
+	T_EQ_STR(st.bname, "optimized");
+	T_EQ_STR(Cvar_VariableString("r_rt_ao"), "1");
+	/* the ranking that it saved: the words are the console's, whatever the rows are called */
+	T_EQ_INT(OptSearch_ParseRank("rt resolution hdr upscale denoise presentation", rank, &n, err, sizeof(err)), 1);
+	T_EQ_INT(n, OPT_NPRI);
+	T_EQ_INT(rank[0], OPT_RT);
+	T_EQ_INT(rank[5], OPT_PRESENTATION);
+	Restore();
+}
+
 /* TASK203: the 3D view's scale is a preset row; a preset without its line keeps the current value */
 TEST(rtpreset_scale_row)
 {

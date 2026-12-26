@@ -1361,6 +1361,174 @@ TEST(optimize_keep_and_save_over_a_servers_values)
 	Restore();
 }
 
+/* the player's values of every row of a set, in one text */
+static void
+Rows(char *out, size_t size)
+{
+	out[0] = '\0';
+	for (int i = 0; i < VidRules_PresetNum(); i++)
+	{
+		Q_strlcat(out, va("%s ", Cvar_VariableString(VidRules_PresetCvar(i, NULL))), (int)size);
+	}
+}
+
+/*
+ * TASK391: "accept" on the optimizer's page is gone; it was rt_preset load of the result, live while that was on B. "keep the
+ * result" writes the same, however the run was started and whatever was done with its page between. n: 0 the page opened
+ * after a run from the console, 1 left and opened again, 2 the same after a run from the menu, 3 left, and a run refused
+ * since, whose reason was shown, 4 the same after the console's run with the page never opened
+ */
+TEST(optimize_keep_does_what_accept_did)
+{
+	vidoptres_in_t in;
+	const char *b[RTPRESET_MAXROWS], *a[RTPRESET_MAXROWS];
+	char yours[1024], accepted[1024], kept[1024];
+	int guard;
+
+	for (int n = 0; n < 5; n++)
+	{
+		Fresh();
+		Rows(yours, sizeof(yours));
+		if (n == 2)
+		{
+			Optimize_FromMenu();
+		}
+		Cmd_ExecuteString("optimize run best");
+		for (guard = 0; Optimize_Running() && guard < 40; guard++)
+		{
+			Demo(100);
+		}
+		OPT_REQUIRE(!Optimize_Running());
+
+		/* what accept did, and undone */
+		T_EQ_INT(RTPreset_Load("best"), 1);
+		Rows(accepted, sizeof(accepted));
+		T_CHECK(strcmp(yours, accepted));
+		T_EQ_INT(RTPreset_Load("before-optimize"), 1);
+		Rows(kept, sizeof(kept));
+		T_EQ_STR(kept, yours);
+
+		if (n < 4)
+		{
+			T_EQ_INT(Optimize_Choose(OPTCHOICE_OPEN), 1);
+		}
+		if (n == 1 || n == 2 || n == 3)
+		{
+			T_EQ_INT(Optimize_Choose(OPTCHOICE_BACK), 1);
+			Rows(kept, sizeof(kept));
+			T_EQ_STR(kept, yours);
+		}
+		if (n >= 3)
+		{
+			demo_exists = 0;
+			Optimize_FromMenu();
+			Cmd_ExecuteString("optimize run other");
+			demo_exists = 1;
+			Optimize_View(&in, b, a);
+			T_EQ_INT(in.outcome, VIDOPTRES_FAILED);
+			T_EQ_INT(Optimize_Choose(OPTCHOICE_OPEN), 0);
+			Optimize_Choose(OPTCHOICE_BACK);	/* its page is closed */
+		}
+		if (n)
+		{
+			T_EQ_INT(Optimize_Choose(OPTCHOICE_OPEN), 1);
+		}
+		Optimize_View(&in, b, a);
+		T_EQ_INT(in.outcome, VIDOPTRES_MET);
+		T_CHECK(in.nchanges > 0 && !in.kept);
+		T_EQ_INT(Optimize_Choose(OPTCHOICE_KEEP), 1);
+		Rows(kept, sizeof(kept));
+		T_EQ_STR(kept, accepted);
+
+		/* accept could be pressed again once it was undone, while the result was on B; so can keep */
+		Optimize_View(&in, b, a);
+		T_EQ_INT(in.kept, 1);
+		T_EQ_INT(Optimize_Choose(OPTCHOICE_OPEN), 0);
+		T_EQ_INT(RTPreset_Load("before-optimize"), 1);
+		T_EQ_INT(Optimize_Choose(OPTCHOICE_OPEN), 1);
+		Optimize_View(&in, b, a);
+		T_CHECK(in.nchanges > 0 && !in.kept);
+		T_EQ_INT(Optimize_Choose(OPTCHOICE_KEEP), 1);
+		Rows(kept, sizeof(kept));
+		T_EQ_STR(kept, accepted);
+		T_EQ_INT(RTPreset_Load("before-optimize"), 1);
+		Restore();
+	}
+}
+
+/* TASK391: a run from the console leaves its result on B, and the player changes a setting before the page is opened: it
+   compares with the setting as it is now, so "keep" is there where accept was, and the side that shows stays */
+TEST(optimize_keep_after_the_consoles_run_and_a_change)
+{
+	vidoptres_in_t in;
+	const char *b[RTPRESET_MAXROWS], *a[RTPRESET_MAXROWS];
+
+	Fresh();
+	Cvar_Set("r_rt_ao", "0");
+	RunToEnd();
+	OPT_REQUIRE(!Optimize_Running());
+	Optimize_View(&in, b, a);
+	T_EQ_INT(in.outcome, VIDOPTRES_MET);
+	T_EQ_INT(Listed("ambient occlusion"), 0);
+	Cvar_Set("r_rt_ao", "1");
+	Cvar_Set("r_rt_temporal", "0.5");
+	RTPreset_AB();	/* the player looks at A */
+	T_EQ_INT(Optimize_Choose(OPTCHOICE_OPEN), 1);
+	Optimize_View(&in, b, a);
+	T_EQ_INT(in.side, 0);
+	T_CHECK(in.nchanges > 0);
+	T_EQ_INT(Listed("ambient occlusion"), 1);
+	T_EQ_INT(Listed("accumulate"), 0);
+	T_EQ_INT(Optimize_Choose(OPTCHOICE_KEEP), 1);
+	T_EQ_STR(Cvar_VariableString("r_rt_ao"), "0");
+	T_EQ_STR(Cvar_VariableString("r_rt_temporal"), "0.5");
+	Cvar_Set("r_rt_ao", "1");
+	Cvar_Set("r_rt_temporal", "0.9");
+	Restore();
+}
+
+/* TASK391: "save the result" writes the result under another name also when its page was left, which takes it off B: the
+   same lines as the run's own set, but for the first, which has the name and the time */
+TEST(optimize_save_the_result_after_its_page)
+{
+	static const char *const sets[] = { "best", "mine" };
+	char path[MAX_OSPATH], line[256], text[2][4096] = { "", "" };
+
+	Fresh();
+	T_EQ_INT(Optimize_HasResult(), 0);
+	T_EQ_INT(Optimize_SaveResult("mine"), 0);
+	Cmd_ExecuteString("optimize run best");
+	T_EQ_INT(Optimize_HasResult(), 0);
+	for (int guard = 0; Optimize_Running() && guard < 40; guard++)
+	{
+		Demo(100);
+	}
+	OPT_REQUIRE(!Optimize_Running());
+	T_EQ_INT(Optimize_Choose(OPTCHOICE_OPEN), 1);
+	T_EQ_INT(Optimize_Choose(OPTCHOICE_BACK), 1);
+	T_EQ_INT(Optimize_HasResult(), 1);
+	T_EQ_INT(Optimize_SaveResult("mine"), 1);
+	T_EQ_INT(Optimize_SaveResult("a/b"), 0);
+	for (int i = 0; i < 2; i++)
+	{
+		FILE *f;
+
+		snprintf(path, sizeof(path), "%s/presets/rt-%s.cfg", t_tmpdir(), sets[i]);
+		f = fopen(path, "r");
+		OPT_REQUIRE(f != NULL);
+		while (fgets(line, sizeof(line), f))
+		{
+			Q_strlcat(text[i], strncmp(line, "//", 2) ? line : "", sizeof(text[i]));
+		}
+		fclose(f);
+		remove(path);
+	}
+	T_CHECK(strstr(text[0], "set r_rt_ao \"0\"\n") != NULL);
+	T_EQ_STR(text[1], text[0]);
+	CheckNoTuningCvarWritten();
+	Restore();
+}
+
 /* "keep" where a server has written the very number of the result already: the player chose it too (FIX443) */
 TEST(optimize_keep_of_a_servers_own_number)
 {

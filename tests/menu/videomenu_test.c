@@ -308,19 +308,17 @@ void M_Menu_GfxSpeed_f(void);
 /* TASK204: the optimizer screen's view of the B side and its save (rtpreset.c), which the test sets and reads */
 static rtpreset_state_t opt_state_b;
 static char opt_saved_name[VIDPRESET_MAXNAME + 1];
-static char opt_saved_vals[RTPRESET_MAXROWS][RTPRESET_MAXVALUE];
 static int opt_saves;
 void RTPreset_GetState(rtpreset_state_t *st) { *st = opt_state_b; }
-/* optimize.c's result: the name a finished run published, "" until one has */
-static char opt_result[VIDPRESET_MAXNAME + 1];
+/* the last run ended with a result (optimize.c) */
+static int opt_result;
+int Optimize_HasResult(void) { return opt_result; }
 int
-Optimize_Result(char *name, size_t len)
+Optimize_SaveResult(const char *name)
 {
-	if (name && len)
-	{
-		snprintf(name, len, "%s", opt_result);
-	}
-	return opt_result[0] != '\0';
+	opt_saves++;
+	snprintf(opt_saved_name, sizeof(opt_saved_name), "%s", name);
+	return 1;
 }
 /* TASK332: optimize.c's side of the result screen, which the test sets and reads */
 static vidoptres_in_t res_view;
@@ -346,19 +344,6 @@ Optimize_View(vidoptres_in_t *in, const char *before[RTPRESET_MAXROWS], const ch
 	return res_rows;
 }
 int Optimize_Choose(int choice) { res_choices[choice]++; return 1; }
-int
-RTPreset_SaveSet(const char *name, const char *const *names, const char *const *vals, int n)
-{
-	(void)names;
-	opt_saves++;
-	snprintf(opt_saved_name, sizeof(opt_saved_name), "%s", name);
-	for (int i = 0; i < n && i < RTPRESET_MAXROWS; i++)
-	{
-		snprintf(opt_saved_vals[i], sizeof(opt_saved_vals[i]), "%s", vals[i]);
-	}
-	return 1;
-}
-
 /* TASK387: the files that the textures' page looks for, how often it looked, and the upscaler's rows (menu.c): one here */
 static int fs_md5_there, copies_there, fs_looks, run_on, run_lines, says_at;
 static menuaction_s scale2x_row;
@@ -1195,7 +1180,7 @@ OpenRT(const char *avail)
 static const char *const rt_sw[] = { "shadows", "sun", "ambient occlusion", "water reflections", "gun shadow" };
 static const char *const rt_swcv[] = { "r_rt_shadows", "r_rt_sun", "r_rt_ao", "r_rt_water", "r_rt_gunshadow" };
 static const char *const rt_page[] = { "shadows", "sun", "ambient occlusion", "water reflections", "gun shadow", "denoiser",
-	"AO rays", "AO size", "reflection source", "accumulate", "amounts...", "tuning...", "optimizer...", "reset ray tracing" };
+	"AO rays", "AO size", "reflection source", "accumulate", "amounts...", "reset ray tracing" };
 static const char *const rt_amounts[] = { "sun height", "sun direction", "sun floor", "sun scale", "AO range", "AO minimum",
 	"reflection amount", "water ripple" };
 
@@ -1492,7 +1477,7 @@ test_ray_tracing_reset(void)
 	{
 		const vidrt_control_t *c = (i < VidRules_RTNum()) ? VidRules_RTControl(i) : VidRules_TuneControl(i - VidRules_RTNum());
 
-		if (c->at >= VIDAT_RT && c->at < VIDAT_TUNE)
+		if (c->at >= VIDAT_RT && c->at < VIDAT_ADVANCED)
 		{
 			CHECK(!strcmp(Str(c->cvar), c->def), "%s is %s after the reset, not %s", c->cvar, Str(c->cvar), c->def);
 		}
@@ -1675,11 +1660,7 @@ test_ray_tracing_on_every_platform(void)
 				const menucommon_s *c = RTItem(rt_page[i]);
 
 				CHECK(c->statusbar && c->statusbar[0] && strlen(c->statusbar) <= 40, "%s has no line", c->name);
-				if (!strcmp(c->name, "optimizer..."))
-				{
-					CHECK(!(c->flags & QMF_GRAYED), "the optimizer's door is grey; its page greys its own rows");
-				}
-				else if (!avail)
+				if (!avail)
 				{
 					const float at = (c->type == MTYPE_SPINCONTROL) ? ((const menulist_s *)c)->curvalue : 0;
 
@@ -1713,13 +1694,30 @@ test_ray_tracing_on_every_platform(void)
 	RTSwitches("00000");
 }
 
-/* TASK195, TASK388: what is left on the tuning page until slice 9: flat light, one debug view at a time, and the A/B side and
-   the sets, whose rows queue their commands */
-static void
-test_tuning_screen(void)
+/* "Video: advanced", opened as a player does; RTItem and the like act on it */
+static menuframework_s *
+AdvPage(const char *renderer, const char *modes)
 {
-	static const char *const items[] = { "flat light", "debug view", "A/B: A: yours", "B: stock", "preset name",
-		"save preset", "load preset", "preset as B" };
+	Open(renderer, modes);
+	menu = main_menu;
+	Cursor("advanced...");
+	Menu_SelectItem(menu);
+	CHECK(menu != main_menu, "\"advanced...\" opened no page");
+	return sub_menu = rt_menu = menu;
+}
+
+/* TASK195, TASK391: the rows of "Video: advanced" on each platform: one debug view at a time, flat light, and the A/B side
+   and the sets, whose rows queue their commands */
+static void
+test_advanced_page(void)
+{
+	static const char *const items[] = { "performance info", "color intensity", "overbrights", "minimum light", "color light",
+		"debug view", "flat light", "showing A", "B is the default", "set name", "save set", "load set", "set as B",
+		"optimizer..." };
+	static const char *const no_hdr[] = { "performance info", "color intensity", "overbrights", "minimum light", "color light",
+		"color space", "debug view", "flat light", "showing A", "B is the default", "set name", "save set", "load set",
+		"set as B", "optimizer..." };
+	const vidplat_t was = VidRules_Platform();
 	menuframework_s *tm;
 
 	for (int v = 1; v < VidRules_NumDebugViews(); v++)
@@ -1727,14 +1725,32 @@ test_tuning_screen(void)
 		SetCv(VidRules_DebugView(v), "0");
 	}
 	SetCv("r_rt_ab", "");
+	for (int p = 0; p < VIDPLAT_COUNT; p++)
+	{
+		VidRules_SetPlatform((vidplat_t)p);
+		for (int avail = 0; avail < 2; avail++)
+		{
+			SetCv("r_rt_available", avail ? "1" : "0");
+			AdvPage("metal", "15");
+			if (VidRules_Has(PLATITEM_HDR))
+			{
+				RTHas(items, ARRLEN(items));
+			}
+			else
+			{
+				RTHas(no_hdr, ARRLEN(no_hdr));
+			}
+			RTSays("flat light", avail, avail ? "grey in place of the lightmaps" : "this device traces no rays");
+			RTSays("debug view", avail, avail ? "one effect alone, while it is on" : "this device traces no rays");
+			RTSays("showing A", 1, "your settings; Enter flips to B");
+			RTSays("save set", 0, "the name is empty");
+			RTSays("optimizer...", 1, "finds settings that hold a frame rate");
+		}
+	}
+	VidRules_SetPlatform(was);
 	OpenRT("1");
-	RTSays("tuning...", 1, "debug view, flat light, A/B and sets");
-	tm = RTOpen("tuning...");
-	CHECK(tm->keepview, "the tuning page dims the view");
-	RTHas(items, ARRLEN(items));
-	RTSays("flat light", 1, "grey in place of the lightmaps");
-	RTSays("debug view", 1, "one effect alone, while it is on");
-	RTSays("save preset", 0, "the name is empty");
+	CHECK(rt_menu->keepview, "the page of ray tracing dims the view");
+	tm = AdvPage("metal", "15");
 	restarts = 0;
 	tm->close(tm);
 	CHECK(!restarts, "left with nothing changed, %d restarts", restarts);
@@ -1754,33 +1770,48 @@ test_tuning_screen(void)
 	SetCv("r_rt_flatlight", "0");
 
 	/* A/B and the sets queue their commands; a bad name queues nothing */
-	RTItem("A/B: A: yours");
+	RTItem("showing A");
 	Menu_SelectItem(tm);
 	CHECK(!strcmp(cbuf_last, "rt_ab\n"), "A/B queued %s", cbuf_last);
 	SetCv("r_rt_ab", "B: stock|r_rt_ao=0;");
 	tm->draw(tm);
-	RTItem("A/B: B: stock");
-	/* TASK384: ten letters of a preset's name, so that two of them are told apart */
+	RTSays("showing B", 1, "B, all at the default; Enter flips to A");
+	/* TASK384: ten letters of a set's name, so that two of them are told apart */
 	SetCv("r_rt_ab", "B: preset night1|r_rt_ao=0;");
 	tm->draw(tm);
-	RTItem("A/B: B: night1");
+	RTSays("showing night1", 1, "B, a saved set; Enter flips to A");
 	SetCv("r_rt_ab", "B: preset abcdefghijklmnop|r_rt_ao=0;");
 	tm->draw(tm);
-	RTItem("A/B: B: abcdefghij");
-	snprintf(((menufield_s *)RTItem("preset name"))->buffer, 80, "%s", "x;quit");
+	RTItem("showing abcdefghij");
+	RTItem("B is the default");
+	Menu_SelectItem(tm);
+	CHECK(!strcmp(cbuf_last, "rt_ab stock\n"), "B is the default queued %s", cbuf_last);
+	snprintf(((menufield_s *)RTItem("set name"))->buffer, 80, "%s", "x;quit");
 	tm->draw(tm);
 	cbuf_last[0] = '\0';
-	RTItem("save preset");
+	RTItem("save set");
 	Menu_SelectItem(tm);
-	CHECK(RTGreyed("save preset") && !cbuf_last[0], "a bad name queued %s", cbuf_last);
-	snprintf(((menufield_s *)RTItem("preset name"))->buffer, 80, "%s", "mine");
+	CHECK(RTGreyed("save set") && !cbuf_last[0], "a bad name queued %s", cbuf_last);
+	snprintf(((menufield_s *)RTItem("set name"))->buffer, 80, "%s", "mine");
 	tm->draw(tm);
-	RTItem("save preset");
+	RTItem("save set");
 	Menu_SelectItem(tm);
 	CHECK(!strcmp(cbuf_last, "rt_preset save mine\n"), "save queued %s", cbuf_last);
+	/* the page is built anew by a choice and by the renderer's start: the name stays */
+	RTStep("color light", 1);
+	VID_MenuInit();
+	tm->draw(tm);
+	RTItem("load set");
+	Menu_SelectItem(tm);
+	CHECK(!strcmp(cbuf_last, "rt_preset load mine\n"), "load queued %s", cbuf_last);
+	RTItem("set as B");
+	Menu_SelectItem(tm);
+	CHECK(!strcmp(cbuf_last, "rt_preset ab mine\n"), "set as B queued %s", cbuf_last);
+	((menufield_s *)RTItem("set name"))->buffer[0] = '\0';
+	RTStep("color light", -1);
 	SetCv("r_rt_ab", "");
 
-	/* off Metal (the page drawn under a menu built for another renderer) every row is shown, greyed */
+	/* off Metal every row is shown, greyed */
 	Open("mylib", "7");
 	tm->draw(tm);
 	RTSays("flat light", 0, "needs the Metal renderer");
@@ -2654,45 +2685,31 @@ OpenOpt(const char *renderer, const char *avail, const char *modes)
 	menucommon_s *e;
 
 	SetCv("r_rt_available", avail);
-	Open(renderer, modes);
-	menu = main_menu;
-	Cursor("ray tracing...");
-	Menu_SelectItem(menu);
-	if (menu == main_menu)
-	{
-		/* greyed off Metal: the screen is still built, so the test calls the entry's own callback */
-		menu = NULL;
-		M_Menu_Video_f();
-		main_menu = menu;
-		Cursor("ray tracing...");
-		((menucommon_s *)main_menu->items[main_menu->cursor])->flags &= ~(QMF_GRAYED | QMF_SHUT);
-		Menu_SelectItem(menu);
-	}
-	rt_menu = menu;
+	AdvPage(renderer, modes);
 	e = OptItem(rt_menu, "optimizer...");
 	CHECK(!(e->flags & QMF_GRAYED), "the optimizer's entry is greyed");
 	Menu_SelectItem(rt_menu);
-	CHECK(menu != rt_menu && menu->keepview, "the optimizer's screen did not open");
+	CHECK(menu != rt_menu && menu->keepview && menu->preview, "the optimizer's screen did not open");
 	return menu;
 }
 
 static void
 test_optimizer_screen(void)
 {
-	static const char *const names[] = { "resolution", "ray tracing", "HDR", "AI upscaling", "denoising",
-		"presentation", "target", "preset name", "run", "cancel", "review", "flip A and B", "save result", "accept" };
+	static const char *const names[] = { "3D resolution", "ray tracing", "HDR", "scaler", "denoised scaler",
+		"all light", "target", "set name", "run", "cancel", "see the result", "save the result" };
 	static const char *const refs[] = { "metal", "mylib" };
 	menuframework_s *om;
 	menufield_s *name;
 
-	/* the same fourteen items under every renderer and capability; another renderer greys them all */
+	/* the same twelve items under every renderer and capability; another renderer greys them all */
 	for (size_t r = 0; r < sizeof(refs) / sizeof(refs[0]); r++)
 	{
 		for (int a = 0; a < 2; a++)
 		{
 			opt_state_b.bname[0] = '\0';
 			om = OpenOpt(refs[r], a ? "1" : "0", r ? "1" : "15");
-			CHECK(om->nitems == 14, "%s ray tracing %d: the optimizer screen has %d items", refs[r], a, om->nitems);
+			CHECK(om->nitems == 12, "%s ray tracing %d: the optimizer screen has %d items", refs[r], a, om->nitems);
 			for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++)
 			{
 				const menucommon_s *c = OptItem(om, names[i]);
@@ -2720,11 +2737,11 @@ test_optimizer_screen(void)
 	SetCv("r_hdr_headroom", "4");
 	opt_state_b.bname[0] = '\0';
 	om = OpenOpt("metal", "1", "15");
-	CHECK(!(OptItem(om, "resolution")->flags & QMF_GRAYED), "resolution greyed");
+	CHECK(!(OptItem(om, "3D resolution")->flags & QMF_GRAYED), "resolution greyed");
 	CHECK(!(OptItem(om, "run")->flags & QMF_GRAYED), "run greyed: %s", OptItem(om, "run")->statusbar);
 	CHECK((OptItem(om, "cancel")->flags & QMF_GRAYED) && !strcmp(OptItem(om, "cancel")->statusbar, "no run is on"),
 		"cancel is live with no run");
-	for (int i = 10; i < 14; i++)
+	for (int i = 10; i < 12; i++)
 	{
 		CHECK(OptItem(om, names[i])->flags & QMF_GRAYED, "%s live with no result", names[i]);
 	}
@@ -2734,7 +2751,7 @@ test_optimizer_screen(void)
 	om->draw(om);
 	CHECK((OptItem(om, "ray tracing")->flags & QMF_GRAYED) &&
 		!strcmp(OptItem(om, "ray tracing")->statusbar, "no ray tracing on this device"), "rt rule");
-	CHECK(OptItem(om, "denoising")->flags & QMF_GRAYED, "denoising live without ray tracing");
+	CHECK(OptItem(om, "denoised scaler")->flags & QMF_GRAYED, "the denoised scaler live without ray tracing");
 	(void)OptItem(om, "ray tracing");
 	Menu_SlideItem(om, -1);
 	Menu_SlideItem(om, 1);
@@ -2747,17 +2764,17 @@ test_optimizer_screen(void)
 	   temporal scaler */
 	SetCv("r_presentation", "3");
 	om->draw(om);
-	CHECK(!(OptItem(om, "presentation")->flags & QMF_GRAYED), "the presentation's row greyed under Ray traced");
+	CHECK(!(OptItem(om, "all light")->flags & QMF_GRAYED), "the presentation's row greyed under Ray traced");
 	SetCv("r_metalfx_modes", "3");
 	om->draw(om);
-	CHECK((OptItem(om, "presentation")->flags & QMF_GRAYED) &&
-		!strcmp(OptItem(om, "presentation")->statusbar, "needs the MetalFX temporal scaler"), "the row without the scaler");
+	CHECK((OptItem(om, "all light")->flags & QMF_GRAYED) &&
+		!strcmp(OptItem(om, "all light")->statusbar, "needs the MetalFX temporal scaler"), "the row without the scaler");
 	SetCv("r_metalfx_modes", "15");
 	SetCv("r_presentation", "0");
 	om->draw(om);
 
 	/* ranking: denoising up one place writes optimize_rank and only it */
-	(void)OptItem(om, "denoising");
+	(void)OptItem(om, "denoised scaler");
 	Menu_SlideItem(om, -1);
 	CHECK(!strcmp(Str("optimize_rank"), "rt resolution hdr denoise upscale presentation"), "rank is %s",
 		Str("optimize_rank"));
@@ -2765,7 +2782,7 @@ test_optimizer_screen(void)
 
 	/* run: the first select tells, the second runs; the target is written at the run, never before */
 	cbuf_last[0] = '\0';
-	name = (menufield_s *)OptItem(om, "preset name");
+	name = (menufield_s *)OptItem(om, "set name");
 	CHECK(!strcmp(name->buffer, "optimized"), "the name field holds %s", name->buffer);
 	(void)OptItem(om, "run");
 	Menu_SelectItem(om);
@@ -2788,7 +2805,7 @@ test_optimizer_screen(void)
 	CHECK(!strcmp(cbuf_last, "optimize cancel\n"), "cancel queued %s", cbuf_last);
 	SetCv("optimize_state", "0");
 
-	/* a result: review, flip, save and accept live; none writes a tuning setting */
+	/* a result: see and save live; neither writes a tuning setting */
 	int tune_writes = 0;
 
 	for (int i = 0; i < VidRules_PresetNum(); i++)
@@ -2797,14 +2814,10 @@ test_optimizer_screen(void)
 	}
 	opt_state_b.side = 1;
 	snprintf(opt_state_b.bname, sizeof(opt_state_b.bname), "optimized");
-	for (int i = 0; i < RTPRESET_MAXROWS; i++)
-	{
-		snprintf(opt_state_b.bvals[i], sizeof(opt_state_b.bvals[i]), "v%d", i);
-	}
 	/* a preset the player loaded into B (rt_preset ab) is no result: no run has finished */
-	opt_result[0] = '\0';
+	opt_result = 0;
 	om = OpenOpt("metal", "1", "15");
-	for (int i = 10; i < 14; i++)
+	for (int i = 10; i < 12; i++)
 	{
 		const menucommon_s *c = OptItem(om, names[i]);
 
@@ -2816,7 +2829,7 @@ test_optimizer_screen(void)
 	snprintf(opt_state_b.bname, sizeof(opt_state_b.bname), "optimize");
 	SetCv("optimize_state", "1");
 	om = OpenOpt("metal", "1", "15");
-	for (int i = 10; i < 14; i++)
+	for (int i = 10; i < 12; i++)
 	{
 		const menucommon_s *c = OptItem(om, names[i]);
 
@@ -2825,38 +2838,35 @@ test_optimizer_screen(void)
 			c->statusbar ? c->statusbar : "(none)");
 	}
 	/* a result left by an earlier run, and a new run on: still greyed */
-	snprintf(opt_result, sizeof(opt_result), "optimized");
+	opt_result = 1;
 	snprintf(opt_state_b.bname, sizeof(opt_state_b.bname), "optimized");
 	om = OpenOpt("metal", "1", "15");
-	for (int i = 10; i < 14; i++)
+	for (int i = 10; i < 12; i++)
 	{
 		CHECK(OptItem(om, names[i])->flags & QMF_GRAYED, "%s live mid-run with an old result", names[i]);
 	}
-	/* the run finished and published its result to B: live */
+	/* the run finished: live, also with its result off B, as the page of the result leaves it (TASK391) */
 	SetCv("optimize_state", "0");
+	opt_state_b.bname[0] = '\0';
 	om = OpenOpt("metal", "1", "15");
-	for (int i = 10; i < 14; i++)
+	for (int i = 10; i < 12; i++)
 	{
 		CHECK(!(OptItem(om, names[i])->flags & QMF_GRAYED), "%s greyed with a result", names[i]);
 	}
-	/* TASK332: review opens the result screen, and its result on B again */
+	/* TASK332: "see the result" opens the result screen, and its result on B again */
 	cbuf_last[0] = '\0';
-	(void)OptItem(om, "review");
+	(void)OptItem(om, "see the result");
 	Menu_SelectItem(om);
 	CHECK(menu != om && !cbuf_last[0] && res_choices[OPTCHOICE_OPEN] == 1, "review: %s, open %d", cbuf_last,
 		res_choices[OPTCHOICE_OPEN]);
 	menu->close(menu);
 	menu = om;
-	(void)OptItem(om, "flip A and B");
-	Menu_SelectItem(om);
-	CHECK(!strcmp(cbuf_last, "rt_ab\n"), "flip queued %s", cbuf_last);
 
-	name = (menufield_s *)OptItem(om, "preset name");
+	name = (menufield_s *)OptItem(om, "set name");
 	snprintf(name->buffer, sizeof(name->buffer), "mine");
-	(void)OptItem(om, "save result");
+	(void)OptItem(om, "save the result");
 	Menu_SelectItem(om);
-	CHECK(opt_saves == 1 && !strcmp(opt_saved_name, "mine") && !strcmp(opt_saved_vals[0], "v0"),
-		"save: %d saves, name %s, first value %s", opt_saves, opt_saved_name, opt_saved_vals[0]);
+	CHECK(opt_saves == 1 && !strcmp(opt_saved_name, "mine"), "save: %d saves, name %s", opt_saves, opt_saved_name);
 	/* TASK384: the longest name is saved whole, and the line that says so is cut at its end */
 	om->draw(om);
 	CHECK(!strcmp(om->statusbar, "saved the result as mine"), "saved: %s", om->statusbar);
@@ -2870,16 +2880,13 @@ test_optimizer_screen(void)
 	{
 		tune_writes -= Writes(VidRules_PresetCvar(i, NULL));
 	}
-	CHECK(tune_writes == 0, "the screen wrote a tuning setting before accept");
-	(void)OptItem(om, "accept");
-	Menu_SelectItem(om);
-	CHECK(!strcmp(cbuf_last, "rt_preset load optimized\n"), "accept queued %s", cbuf_last);
+	CHECK(tune_writes == 0, "the page wrote a tuning setting");
 
 	/* a name that is no name greys run and save, with the rule's reason */
 	snprintf(name->buffer, sizeof(name->buffer), "a/b");
 	om->draw(om);
 	(void)OptItem(om, "run");
-	CHECK(OptItem(om, "run")->flags & QMF_GRAYED && OptItem(om, "save result")->flags & QMF_GRAYED, "a bad name");
+	CHECK(OptItem(om, "run")->flags & QMF_GRAYED && OptItem(om, "save the result")->flags & QMF_GRAYED, "a bad name");
 	opt_state_b.bname[0] = '\0';
 	opt_state_b.side = 0;
 }
@@ -3028,7 +3035,7 @@ test_optimizer_result_lists_every_change(void)
 		{ "r_rt_water_hits", "1", "0", "reflection: map surfaces -> picture only" },
 		{ "r_hdr", "1", "0", "HDR: on -> off" },
 		{ "r_metalfx", "2", "1", "MetalFX scaler: temporal -> spatial" },
-		{ "r_metalfx_scale", "1", "0.5", "MetalFX scale: full -> 1/2" },
+		{ "r_metalfx_scale", "1", "0.5", "3D resolution: full -> 1/2" },
 	};
 	static const struct { int w, h; float scale; } screens[] = {
 		{ 320, 240, 1 },
@@ -3383,7 +3390,7 @@ CheckDrawnIsHit(const char *page, menuframework_s *m, float scale)
 }
 
 /* every menu videomenu.c builds */
-enum { PAGE_VIDEO, PAGE_METALFX, PAGE_HDR, PAGE_ADVANCED, PAGE_RT, PAGE_AMOUNTS, PAGE_TUNE, PAGE_OPT, PAGE_TEXTURES, NUM_PAGES };
+enum { PAGE_VIDEO, PAGE_METALFX, PAGE_HDR, PAGE_ADVANCED, PAGE_RT, PAGE_AMOUNTS, PAGE_OPT, PAGE_TEXTURES, NUM_PAGES };
 static const char *const page_names[NUM_PAGES] = { "video", "MetalFX", "HDR", "advanced", "ray tracing", "amounts", "tuning", "optimizer",
 	"textures and models" };
 
@@ -3411,11 +3418,10 @@ OpenPage(int page)
 	{
 		case PAGE_RT:
 		case PAGE_AMOUNTS:
-		case PAGE_TUNE:
 			OpenRT("1");
 			RTSwitches("11110");
 			rt_menu->draw(rt_menu);
-			return (page == PAGE_RT) ? rt_menu : RTOpen((page == PAGE_AMOUNTS) ? "amounts..." : "tuning...");
+			return (page == PAGE_RT) ? rt_menu : RTOpen("amounts...");
 		case PAGE_OPT:
 			return OpenOpt("metal", "1", "15");
 		default:
@@ -4008,13 +4014,13 @@ NmOpen(const char *renderer, int page)
 		}
 	}
 	Open(renderer, nm_modes);
-	if (page == PAGE_RT || page == PAGE_AMOUNTS || page == PAGE_TUNE)
+	if (page == PAGE_RT || page == PAGE_AMOUNTS)
 	{
 		menuframework_s *const under = sub_menu;
 
 		RTPage(renderer, nm_modes);
 		sub_menu = under;
-		return (page == PAGE_RT) ? rt_menu : RTOpen((page == PAGE_AMOUNTS) ? "amounts..." : "tuning...");
+		return (page == PAGE_RT) ? rt_menu : RTOpen("amounts...");
 	}
 	if (page == PAGE_TEXTURES)
 	{
@@ -4146,11 +4152,11 @@ test_a_press_that_moves_nothing(void)
 	/* Metal without the third scaler, which "scaler" steps over, then with what "denoiser" and
 	   "HDR peak" need */
 	static const char *const renderers[] = { "mylib", "metal", "metal" };
-	static const int pages[] = { PAGE_VIDEO, PAGE_ADVANCED, PAGE_TEXTURES, PAGE_METALFX, PAGE_HDR, PAGE_RT, PAGE_AMOUNTS, PAGE_TUNE };
+	static const int pages[] = { PAGE_VIDEO, PAGE_ADVANCED, PAGE_TEXTURES, PAGE_METALFX, PAGE_HDR, PAGE_RT, PAGE_AMOUNTS };
 	static struct { const char *name; int page; qboolean pressed; } items[8 * MAXMENUITEMS];
 	int live = 0, compared = 0, nitems = 0;
 
-	OpenPage(PAGE_TUNE);
+	OpenPage(PAGE_AMOUNTS);
 	SetCv("r_metalfx", "1");
 	SetCv("r_rt_denoiser", "1");
 	SetCv("r_rt_ab", "");
@@ -4717,7 +4723,7 @@ main(void)
 	test_graphics_presets();
 	test_graphics_speed();
 	test_metalfx_under_rtprimary();
-	test_tuning_screen();
+	test_advanced_page();
 	test_hdr_items();
 	test_colorspace_choice_and_hdr();
 	test_optimizer_screen();

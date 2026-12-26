@@ -549,8 +549,8 @@ VidRules_RTControl(int i)
 
 /* TASK204: the settings optimizer's screen */
 static const char *const opt_labels[VIDOPT_COUNT] = {
-	"resolution", "ray tracing", "HDR", "AI upscaling", "denoising", "presentation",
-	"target", "preset name", "run", "cancel", "review", "flip A and B", "save result", "accept"
+	"3D resolution", "ray tracing", "HDR", "scaler", "denoised scaler", "all light",
+	"target", "set name", "run", "cancel", "see the result", "save the result"
 };
 
 int
@@ -632,13 +632,7 @@ VidRules_Optimize(vidopt_t item, const char *renderer, const vidopt_in_t *in)
 			{
 				return busy;
 			}
-			return (in->have_result || in->have_ended) ? (vidrule_t){ 1, "opens the last run's result screen" } : none;
-		case VIDOPT_FLIP:
-			if (in->running)
-			{
-				return busy;
-			}
-			return in->have_result ? (vidrule_t){ 1, "only shows yours (A) or the result (B)" } : none;
+			return (in->have_result || in->have_ended) ? (vidrule_t){ 1, "what the last run found; keep it there" } : none;
 		case VIDOPT_SAVE:
 			if (in->running)
 			{
@@ -650,13 +644,6 @@ VidRules_Optimize(vidopt_t item, const char *renderer, const vidopt_in_t *in)
 			}
 			return in->name_err ? (vidrule_t){ 0, in->name_err } :
 				(vidrule_t){ 1, "saves the result; your settings stay" };
-		case VIDOPT_ACCEPT:
-			if (in->running)
-			{
-				return busy;
-			}
-			return in->have_result ? (vidrule_t){ 1, "keeps the result as your settings" } :
-				none;
 		default:
 			break;
 	}
@@ -1231,10 +1218,10 @@ VidRules_ViewAsked(int view, const char *renderer, int available, float presenta
 }
 
 /* TASK183: the names in the order of r_presentation's values, never renumbered */
-static const char *const pres_names[VIDPRES_COUNT + 1] = { "Stock", "Enhanced", "Retro", "Ray traced", NULL };
+static const char *const pres_names[VIDPRES_COUNT + 1] = { "off", "effects", "Retro", "all light", NULL };
 
 static const vidrt_control_t pres_control = {
-	"r_presentation", "presentation", "0", CVAR_ARCHIVE, -1, 0, 0, 0, NULL, pres_names
+	"r_presentation", "ray tracing", "0", CVAR_ARCHIVE, -1, 0, 0, 0, NULL, pres_names
 };
 
 const vidrt_control_t *
@@ -1287,7 +1274,7 @@ VidRules_PresentationMode(int mode, const char *renderer, int available, int mod
 	}
 	if (mode == VIDPRES_ENHANCED)
 	{
-		return (vidrule_t){ 1, "stock light and the ray-traced effects" };
+		return (vidrule_t){ 1, "the light of 1997 and traced effects" };
 	}
 	return (vidrule_t){ 1, "the original look; your own settings" };
 }
@@ -1434,17 +1421,17 @@ static const vidrt_control_t rt_tune[] = {
 	   up to the renderer's RM_RTT_ALPHA_MAX (0.98), in steps that hold the default 0.9 */
 	{ "r_rt_temporal", "accumulate", "0.9", CVAR_ARCHIVE, VIDTUNE_EFFECT_ACCUM, 0.0f, 0.98f, 0.02f, "%.2f", NULL, 0,
 		VIDAT_RT + 10, "blends the last frames' rays; 0 off" },
-	{ "r_rt_flatlight", "flat light", "0", 0, -1, 0.0f, 1.0f, 0.05f, "%.2f", NULL, 0, VIDAT_TUNE + 1,
+	{ "r_rt_flatlight", "flat light", "0", 0, -1, 0.0f, 1.0f, 0.05f, "%.2f", NULL, 0, VIDAT_ADVANCED + 2,
 		"grey in place of the lightmaps" },
 	{ "r_metalfx", "scaler", "0", CVAR_ARCHIVE, -1, 0.0f, 3.0f, 1.0f, NULL, tune_fx_names, 0, VIDAT_ELSEWHERE, NULL },
 	{ "r_rt_shadows_show", "debug view", "0", 0, -1, 0.0f, 5.0f, 1.0f, NULL, tune_debug_names, VIDTUNE_PART_DEBUG,
-		VIDAT_TUNE + 2, "one effect alone, while it is on" },
+		VIDAT_ADVANCED + 1, "one effect alone, while it is on" },
 	/* TASK196 (HD5) */
 	{ "r_hdr", "HDR", "0", CVAR_ARCHIVE, -1, 0.0f, 1.0f, 1.0f, NULL, hdr_names, 0, VIDAT_ELSEWHERE, NULL },
 	{ "r_hdr_peak", "HDR peak", "4", CVAR_ARCHIVE, -1, VIDHDR_PEAK_MIN, VIDHDR_PEAK_MAX, VIDHDR_PEAK_STEP, "%.1f", NULL, 0,
 		VIDAT_ELSEWHERE, NULL },
 	/* TASK203: the 3D view's size under a scaler (the settings optimizer turns it) */
-	{ "r_metalfx_scale", "MetalFX scale", "0", CVAR_ARCHIVE, -1, 0.0f, 1.0f, 0.05f, "%.2f", NULL, 0, VIDAT_ELSEWHERE, NULL },
+	{ "r_metalfx_scale", "3D resolution", "0", CVAR_ARCHIVE, -1, 0.0f, 1.0f, 0.05f, "%.2f", NULL, 0, VIDAT_ELSEWHERE, NULL },
 };
 
 int
@@ -1774,7 +1761,7 @@ VidRules_OptimizeText(const vidoptres_in_t *in, char lines[VIDOPTRES_LINES][VIDO
 			OptResLine(lines, &n, buf);
 			if (in->kept)
 			{
-				OptResLine(lines, &n, "kept; undo: load preset before-optimize");
+				OptResLine(lines, &n, "kept; undo: load set before-optimize");
 			}
 			else if (!in->nchanges)
 			{
@@ -1798,7 +1785,7 @@ VidRules_OptimizeText(const vidoptres_in_t *in, char lines[VIDOPTRES_LINES][VIDO
 			OptResLine(lines, &n, in->why);
 			if (in->saved)
 			{
-				snprintf(buf, sizeof(buf), "the closest is saved as preset %s", in->saved);
+				snprintf(buf, sizeof(buf), "the closest is saved as set %s", in->saved);
 				OptResLine(lines, &n, buf);
 			}
 			OptResLine(lines, &n, "your settings are as they were");
@@ -1969,7 +1956,7 @@ VidRules_OptimizeChoice(int choice, const vidoptres_in_t *in)
 	}
 	if (in->kept)
 	{
-		return (vidrule_t){ 0, "kept; undo: load preset before-optimize" };
+		return (vidrule_t){ 0, "kept; undo: load set before-optimize" };
 	}
 	if (!in->nchanges)
 	{

@@ -97,13 +97,12 @@ static const tm_page_t tm_pages[] = {
 	{"s_video_menu", M_Menu_Video_f, {NULL}, "apply", true},
 	{"s_adv_menu", M_Menu_Video_f, {"advanced..."}, NULL, true},
 	{"s_rt_menu", M_Menu_Video_f, {"ray tracing..."}, NULL, true},
-	{"s_tune_menu", M_Menu_Video_f, {"ray tracing...", "tuning..."}, NULL, true},
-	{"s_opt_menu", M_Menu_Video_f, {"ray tracing...", "optimizer..."}, "run", true},	/* 12 */
+	{"s_opt_menu", M_Menu_Video_f, {"advanced...", "optimizer..."}, "run", true},	/* 11 */
 	{"s_mousekeys_menu", M_Menu_Options_f, {"mouse speed..."}},
 	{"s_touch_menu", M_Menu_Options_f, {"touch controls..."}},
-	{"s_mfx_menu", M_Menu_Video_f, {"MetalFX..."}, NULL, true},	/* 15 */
+	{"s_mfx_menu", M_Menu_Video_f, {"MetalFX..."}, NULL, true},	/* 14 */
 	{"s_tex_menu", M_Menu_Video_f, {"fine textures..."}, NULL, true},
-	{"s_amounts_menu", M_Menu_Video_f, {"ray tracing...", "amounts..."}, NULL, true},	/* 17 */
+	{"s_amounts_menu", M_Menu_Video_f, {"ray tracing...", "amounts..."}, NULL, true},	/* 16 */
 	{"s_hdr_menu", M_Menu_Video_f, {"HDR..."}, NULL, true},
 };
 
@@ -122,8 +121,8 @@ static const char *const tm_other[] = {
 	"s_options_menu/s_options_joy_box", /* writes what sdl3.c says, as the slider in its place does */
 	"s_tex_menu/s_upscale_",            /* the command upscale_textures */
 	"s_rt_menu/s_rt_defaults_action",   /* menu_reset_to_defaults_is_saved */
-	"s_optres_menu/", "s_opt_menu/s_opt_flip", "s_tune_menu/s_tune_ab",   /* the command rt_ab */
-	"s_tune_menu/s_tune_restart", "s_startserver_menu/s_startserver_start_action",
+	"s_optres_menu/", "s_adv_menu/s_tune_ab",   /* the command rt_ab */
+	"s_startserver_menu/s_startserver_start_action",
 };
 
 /* no archive flag in the engine, so never in config.cfg, whoever wrote them (menu_unsaved_cvars_are_not_archived) */
@@ -133,7 +132,7 @@ static const char *const tm_unsaved[] = {
 
 /* items that hold a choice for another item, or write a cvar of tm_unsaved */
 static const char *const tm_no_cvar[] = {
-	"initial map", "preset name", "rules", "time limit", "frag limit", "max players",
+	"initial map", "set name", "rules", "time limit", "frag limit", "max players",
 	"copy size", "write again", "re-release pak0",
 };
 
@@ -932,10 +931,10 @@ TEST(menu_an_item_writes_itself_alone)
 	T_CHECK(tm_saved("r_hudscale", false) == NULL);
 
 	/* the item moved and moved back: the player chose what it shows */
-	T_REQUIRE(tm_open(&tm_pages[16]) && tm_goto("anisotropy"));
+	T_REQUIRE(tm_open(&tm_pages[15]) && tm_goto("anisotropy"));
 	tm_key(K_RIGHTARROW);
 	tm_key(K_LEFTARROW);
-	tm_leave(&tm_pages[16], false);
+	tm_leave(&tm_pages[15], false);
 	T_EQ_STR(tm_saved("r_anisotropic", true), "4");
 
 	/* and a line of a server's own takes a value back */
@@ -1746,7 +1745,7 @@ TEST(menu_the_optimizers_target_keeps_its_owner)
 		{false, "60", true, "30", "60"},
 		{false, "60", false, "45", "60"},
 	};
-	const tm_page_t *p = &tm_pages[12];
+	const tm_page_t *p = &tm_pages[11];
 
 	tm_setup();
 

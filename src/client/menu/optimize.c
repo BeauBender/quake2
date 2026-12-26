@@ -127,6 +127,7 @@ static float opt_target_ms;      /* the last run's target and statistic: a refus
 static int opt_stat;
 static int opt_onb;              /* the result was put on B and not taken off by a choice */
 static int opt_kept;
+static int opt_refused_over;     /* the outcome that a refused run's reason stands before, VIDOPTRES_NONE for none */
 static int opt_rows;
 static char opt_rowa[RTPRESET_MAXROWS][RTPRESET_MAXVALUE];   /* the preset rows before the run (A) */
 static char opt_rowb[RTPRESET_MAXROWS][RTPRESET_MAXVALUE];   /* and in the result */
@@ -252,14 +253,11 @@ Optimize_MenuRunning(void)
 	return Optimize_Running() && opt_menu_run;
 }
 
+/* the last run that started ended with a result, on B or not */
 int
-Optimize_Result(char *name, size_t len)
+Optimize_HasResult(void)
 {
-	if (name && len)
-	{
-		Q_strlcpy(name, opt_result, (int)len);
-	}
-	return opt_result[0] != '\0';
+	return !Optimize_Running() && opt_result[0] != '\0';
 }
 
 /* the candidate's cvars as a set for rtpreset.c */
@@ -330,6 +328,13 @@ Opt_PrintReport(void)
 	{
 		Com_Printf("%s\n", OptSearch_Line(&opt_s, i));
 	}
+}
+
+/* the last run ended with a result that the screen can show */
+static int
+Opt_Ended(void)
+{
+	return opt_result[0] && (opt_outcome == VIDOPTRES_MET || opt_outcome == VIDOPTRES_NOTMET);
 }
 
 /* how the run ended, for the screen; the menu's run shows it on the next tick */
@@ -613,7 +618,7 @@ Opt_Finish(void)
 	}
 	RTPreset_SetState(&opt_saved);
 	Opt_Stop();
-	Opt_End(VIDOPTRES_FAILED, r ? "the result could not be saved as a preset (the console says why)" :
+	Opt_End(VIDOPTRES_FAILED, r ? "the result could not be saved as a set (the console says why)" :
 		"no trial was measured");
 }
 
@@ -1106,6 +1111,11 @@ Opt_Refuse(int menu, const char *reason)
 	if (menu)
 	{
 		opt_menu_run = 1;
+		/* the screen says why, once: a result from before is there again when it is closed (TASK391) */
+		if (Opt_Ended())
+		{
+			opt_refused_over = opt_outcome;
+		}
 		Opt_End(VIDOPTRES_FAILED, why);
 	}
 }
@@ -1158,6 +1168,7 @@ Opt_Run(const char *name)
 	Q_strlcpy(opt_demo, optimize_demo->string, sizeof(opt_demo));
 	Q_strlcpy(opt_name, name, sizeof(opt_name));
 	opt_result[0] = '\0';
+	opt_refused_over = VIDOPTRES_NONE;
 	opt_menu_run = menu;
 	opt_show_due = 0;
 	opt_outcome = VIDOPTRES_RUNNING;
@@ -1392,7 +1403,7 @@ Optimize_Init(void)
 	opt_have_saved = 0;
 	opt_result[0] = '\0';
 	opt_menu_next = opt_menu_run = opt_show_due = 0;
-	opt_outcome = VIDOPTRES_NONE;
+	opt_outcome = opt_refused_over = VIDOPTRES_NONE;
 	opt_why[0] = '\0';
 	opt_failsave[0] = '\0';
 	opt_onb = opt_kept = opt_rows = 0;
@@ -1442,6 +1453,33 @@ Opt_OnB(void)
 	return opt_onb && opt_result[0] && !strcmp(st.bname, opt_result);
 }
 
+/* the player's settings are candidate c's */
+static int
+Opt_InForce(const optcand_t *c)
+{
+	const char *names[OPT_NCV];
+	char vals[OPT_NCV][16];
+	const int n = Opt_Set(c, names, vals);
+
+	for (int i = 0; i < n; i++)
+	{
+		if (fabsf(Cvar_VariableValue(names[i]) - (float)atof(vals[i])) >= 1e-4f)
+		{
+			return 0;
+		}
+	}
+	return 1;
+}
+
+int
+Optimize_SaveResult(const char *name)
+{
+	const optcand_t *r;
+	int met;
+
+	return Optimize_HasResult() && (r = OptSearch_Result(&opt_s, &met)) && Opt_Save(name, r);
+}
+
 int
 Optimize_View(vidoptres_in_t *in, const char *before[RTPRESET_MAXROWS], const char *after[RTPRESET_MAXROWS])
 {
@@ -1478,20 +1516,43 @@ int
 Optimize_Choose(int choice)
 {
 	const optcand_t *r;
-	int met;
+	rtpreset_state_t st;
+	int met, onb;
 
-	if (Optimize_Running() || !opt_result[0] || (opt_outcome != VIDOPTRES_MET && opt_outcome != VIDOPTRES_NOTMET))
+	if (choice == OPTCHOICE_BACK && opt_refused_over != VIDOPTRES_NONE)
+	{
+		opt_outcome = opt_refused_over;
+		opt_refused_over = VIDOPTRES_NONE;
+		opt_why[0] = '\0';
+		return 0;
+	}
+	if (Optimize_Running() || !Opt_Ended())
 	{
 		return 0;
 	}
 	if (choice == OPTCHOICE_OPEN)
 	{
-		/* not over a keep: A holds the result then */
-		if (opt_kept || Opt_OnB() || !(r = OptSearch_Result(&opt_s, &met)) || !Opt_Publish(opt_result, r))
+		/* not over a keep: A holds the result then. But one that was undone since, or changed, can be kept again */
+		if (!(r = OptSearch_Result(&opt_s, &met)) || (opt_kept && Opt_InForce(r)))
 		{
 			return 0;
 		}
+		/* on B already after a run from the console: made anew all the same, for the player may have changed a setting
+		   since. The side that shows stays */
+		onb = Opt_OnB();
+		RTPreset_GetState(&st);
+		if (!Opt_Publish(opt_result, r))
+		{
+			return 0;
+		}
+		if (onb && !st.side)
+		{
+			RTPreset_GetState(&st);
+			st.side = 0;
+			RTPreset_SetState(&st);
+		}
 		opt_onb = 1;
+		opt_kept = 0;
 		Opt_KeepRows();   /* the player may have changed a setting since the run */
 		return 1;
 	}

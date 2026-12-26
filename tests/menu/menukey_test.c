@@ -1468,7 +1468,7 @@ static void OpenVideoPage(const char *const *way);
 static void
 OpenOptimizer(void)
 {
-	OpenVideoPage((const char *const[]){ "ray tracing...", "optimizer...", NULL });
+	OpenVideoPage((const char *const[]){ "advanced...", "optimizer...", NULL });
 }
 
 /*
@@ -6100,7 +6100,7 @@ OpenBox(void)
 static void
 OpenRunWarning(void)
 {
-	OpenVideoPage((const char *const[]){ "ray tracing...", "optimizer...", NULL });
+	OpenVideoPage((const char *const[]){ "advanced...", "optimizer...", NULL });
 	M_GetActiveMenu()->cursor = ItemNamed("run");
 	M_Keydown(K_ENTER);
 	CHECK(Warned(M_GetActiveMenu()->cursor));
@@ -6681,7 +6681,7 @@ test_taps(void)
 	test_tap_from_before();
 	test_tap_message_box();
 	test_tap_server_found();
-	test_tap_warning((const char *const[]){ "ray tracing...", "optimizer...", NULL }, "run", "optimize run optimized\n");
+	test_tap_warning((const char *const[]){ "advanced...", "optimizer...", NULL }, "run", "optimize run optimized\n");
 	test_tap_warning((const char *const[]){ "MetalFX...", NULL }, "fit 3D resolution", "optimize run fitted\n");
 	test_tap_not_shown_yet();
 	test_tap_scale_changed();
@@ -6690,7 +6690,7 @@ test_taps(void)
 	test_tap_scale_not_finite();
 	test_tap_two_fingers();
 	test_pad_before_the_page();
-	test_pad_before_the_warning((const char *const[]){ "ray tracing...", "optimizer...", NULL }, "run", "optimize run optimized\n");
+	test_pad_before_the_warning((const char *const[]){ "advanced...", "optimizer...", NULL }, "run", "optimize run optimized\n");
 	test_pad_before_the_warning((const char *const[]){ "MetalFX...", NULL }, "fit 3D resolution", "optimize run fitted\n");
 	test_pad_before_the_question();
 	test_pad_from_the_game();
