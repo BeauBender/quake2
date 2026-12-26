@@ -5085,3 +5085,19 @@ TEST(gfxhdr_a_twin_with_hdr_by_hand_is_custom)
 	gs_headroom("-1");
 	gs_custom_end();
 }
+
+/* a server wrote the number that Quality had set: "apply" makes it the player's again, and it is saved (FIX444) */
+TEST(gfxhdr_apply_takes_a_servers_rewrite_back)
+{
+	gs_custom(0);
+	gs_leave();
+	gs_headroom("4");
+	gs_pick(VIDGFX_QUALITY);
+	gs_set(true, "r_hdr", "1.0");
+	T_EQ_STR(gs_saved("r_hdr"), GS_UNSAVED);
+	M_Menu_Video_f();
+	gs_out(4);
+	T_EQ_STR(gs_saved("r_hdr"), "1");
+	gs_headroom("-1");
+	gs_custom_end();
+}
