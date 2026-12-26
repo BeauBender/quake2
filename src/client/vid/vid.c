@@ -819,6 +819,16 @@ VID_RendererSays(int print_level, const char *fmt, va_list argptr)
 	Com_VPrintf(print_level, fmt, argptr);
 }
 
+/* what Metal takes over: its name and default, and the old renderer's */
+static const struct { const char *name, *new_default, *old; float old_default; } taken[] = {
+	{ "gl1_particle_size", "40", "gl3_particle_size", 40 },
+	{ "gl1_particle_square", "0", "gl3_particle_square", 0 },
+	{ "r_particle_fade", "1.2", "gl3_particle_fade_factor", 1.2f },
+	{ "r_water_ripple", "1", "gl3_usefbo", 1 },	/* all that it did was the picture under water */
+	{ "gl1_intensity", "2", "gl3_intensity", 1.5f },
+	{ "r_2d_brightness", "1", "gl3_intensity_2D", 1.5f },
+};
+
 /*
  * The Metal renderer takes over what a player had set for the OpenGL 3.2
  * renderer, under the names that it reads (TASK382). That is once:
@@ -832,15 +842,6 @@ VID_RendererSays(int print_level, const char *fmt, va_list argptr)
 static void
 VID_TakeOverGL3(const char *renderer)
 {
-	static const struct { const char *old; float old_default; const char *name, *new_default; } taken[] = {
-		{ "gl3_particle_size", 40, "gl1_particle_size", "40" },
-		{ "gl3_particle_square", 0, "gl1_particle_square", "0" },
-		{ "gl3_particle_fade_factor", 1.2f, "r_particle_fade", "1.2" },
-		{ "gl3_usefbo", 1, "r_water_ripple", "1" },	/* all that it did was the picture under water */
-		{ "gl3_intensity", 1.5f, "gl1_intensity", "2" },
-		{ "gl3_intensity_2D", 1.5f, "r_2d_brightness", "1" },
-	};
-
 	const qboolean done = Cvar_Get("vid_gl3_taken", "0", CVAR_ARCHIVE)->value != 0;
 
 	if (!done && strcmp(renderer, "metal"))
