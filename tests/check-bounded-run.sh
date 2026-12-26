@@ -540,7 +540,7 @@ probe_one() {
 	case $2 in
 	pins)
 		set -- "$1" "$2" "$3" env BENCH_LOCK=0 PINS_BIN="$_p_d/bin/standin" PINS_BASEDIR="$_p_d/gd" PINS_STORE="$_p_d/store" \
-			PINS_TIMEOUT="$_p_lim" /bin/bash "$1/scripts/pins.sh" record gl1 world
+			PINS_TIMEOUT="$_p_lim" /bin/bash "$1/scripts/pins.sh" record soft world
 		;;
 	ios-device)
 		cp "$_p_d/bin/standin" "$_p_d/bin/xcrun"

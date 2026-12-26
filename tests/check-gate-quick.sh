@@ -83,11 +83,13 @@
 #   ralarm  the real rt_device.m, waiting where it asks the driver, ends by
 #           its own limit (cut to 1 s) when its caller blocked SIGALRM
 #           (FIX469);
-#   setup   scripts/setup.sh says that the Metal compiler is missing where
-#           that GPU traces rays and one kernel does not compile, whatever
-#           "xcrun -f metal" says, and changes no status; it says nothing of
-#           it on another GPU or system, or without the developer tools, and
-#           it wires the hooks with a missing or broken helper too (FIX469);
+#   setup   scripts/setup.sh says on every Mac that the Metal compiler is
+#           missing where one kernel does not compile, whatever
+#           "xcrun -f metal" says, since make needs it (TASK382), and that the
+#           gate needs it too where that GPU traces rays, and changes no
+#           status; it says nothing of it on another system or without the
+#           developer tools, and with a missing or broken helper it still says
+#           it for make and wires the hooks (FIX469);
 #   rfull   SIGTERM, before a check runs and in the makes, to a gate whose
 #           standard output and standard error are one full pipe that its
 #           reader holds open and does not read: the signal line is written
@@ -940,14 +942,15 @@ c_setup() {
 		[ "$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR git -C "$d/tree" config core.hooksPath)" = .githooks ] || { say "$_uw: the hooks are not wired"; return 1; }
 		[ -z "$(ls -A "$d/td")" ] || { say "$_uw: it left a temporary file"; return 1; }
 	done << 'EOF'
-Darwin|compute=1 render=1|0|1|setup: miss the Metal compiler
-Darwin|compute=1 render=0|0|1|setup: miss the Metal compiler
-Darwin|compute=1 render=1|0|0|setup: ok   the Metal compiler
-Darwin|compute=0 render=0|0|1|
+Darwin|compute=1 render=1|0|1|setup: miss the Metal compiler -- the gate needs it
+Darwin|compute=1 render=0|0|1|setup: miss the Metal compiler -- the gate needs it
+Darwin|compute=1 render=1|0|0|setup: ok   the Metal compiler (the gate needs it
+Darwin|compute=0 render=0|0|1|setup: miss the Metal compiler -- make needs it
+Darwin|compute=0 render=0|0|0|setup: ok   the Metal compiler (make needs it
 Darwin|compute=1 render=1|2|1|
 Linux|compute=1 render=1|0|1|
-Darwin|compute=1 render=1|0|1||missing
-Darwin|compute=1 render=1|0|1||broken
+Darwin|compute=1 render=1|0|1|setup: miss the Metal compiler -- make needs it|missing
+Darwin|compute=1 render=1|0|1|setup: miss the Metal compiler -- make needs it|broken
 EOF
 }
 

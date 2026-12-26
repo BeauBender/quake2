@@ -1,4 +1,9 @@
-# TASK382, step 1: what the OpenGL and software renderers do that Metal does not
+# TASK382: Metal takes over from the OpenGL renderers, which are removed
+
+Three parts, in the order of the steps: what Metal took over, then the removal, then Metal beside the stored frames
+and on the maps of the game.
+
+# Step 1: what the OpenGL and software renderers do that Metal does not
 
 Card: TASK382 (#1654). Decided by the owner on 2026-12-25: Metal is to be the only renderer. This file holds the
 first of its five steps. No renderer is removed here.
@@ -6,8 +11,8 @@ first of its five steps. No renderer is removed here.
 ## Was the move complete?
 
 Nearly. Metal has every entry point of the renderer interface and draws every kind of thing the game has. The
-comparison found 10 entries that were missing. 9 are here now; the last one, anti-aliasing, has a ticket of its own
-(#1471). Nothing else of this list stands in the way of the removal.
+comparison found 10 entries that were missing. 9 are here now; the last one, anti-aliasing, is left out (below).
+Nothing of this list stands in the way of the removal.
 
 What a player sees who comes from the OpenGL 3.2 renderer, the default until now: Metal has the look of the OpenGL 1.4
 renderer with three effects of OpenGL 3.2 on by default, each a setting, below. What the player had changed for the particles
@@ -16,7 +21,7 @@ and the brightness in OpenGL 3.2 is taken over once, the first time the game is 
 ## The list
 
 Paths are under `src/client/refresh/`; the lines are those of the commit that adds this file, and a name in
-place of a line came later. Verdicts: 30 the same, 5 better in Metal, 9 brought over, 1 to bring over, 9 left out.
+place of a line came later. Verdicts: 30 the same, 5 better in Metal, 9 brought over, 10 left out.
 
 ### Entry points
 
@@ -55,7 +60,7 @@ place of a line came later. Verdicts: 30 the same, 5 better in Metal, 9 brought 
 | The flash of the screen, `gl_polyblend` | `gl1/gl1_main.c:593` | `metal/rm_main.c:1306` | the same |
 | Fog | none of the three has it | none | the same |
 | Flicker of surfaces that lie on each other, `gl_zfix` | `gl1/gl1_surf.c:935`, `gl3/gl3_surf.c:526` | `metal/rmb_encode.m:1665` | **brought over** |
-| Anti-aliasing, `r_msaa_samples` | `gl1/gl1_sdl.c:97`, `gl3/gl3_sdl.c` | none in the classic view; `r_metalfx 2` smooths edges over time | **to bring over**, ticket #1471, about 400 lines |
+| Anti-aliasing, `r_msaa_samples` | `gl1/gl1_sdl.c:97`, `gl3/gl3_sdl.c` | none in the classic view; MetalFX (`r_metalfx 2`) smooths edges over time | left out: `r_msaa_samples` was the multisampling of OpenGL and goes with those renderers. MetalFX is what smooths edges in Metal, but only on a GPU with its temporal scaler: a device without that has no anti-aliasing at all. Ticket #1471 stays open for it |
 | Two pictures for 3D glasses, `gl1_stereo` and its three settings | `gl1/gl1_main.c:1156` | `metal/rm_main.c:859` | left out: made for glasses and displays that no Apple device drives; red and cyan glasses would work, about 300 lines, if somebody asks |
 
 ### Brightness, textures and pictures
@@ -129,8 +134,9 @@ default. `r_2d_brightness` stays at 1, which changes nothing. What they cost on 
 ## What is taken over, and when
 
 `VID_TakeOverGL3` runs at each start of the engine and does its work once, at the first one with Metal. `vid_gl3_taken`
-is `1` from then on, also when there was nothing to take. It is saved in the same `config.cfg` as the values, whichever
-renderer runs.
+is `1` from then on, also when there was nothing to take. The mark and the values
+under Metal's names are registered as saved at every start, so they stay in the same `config.cfg` also where Metal does
+not start and another renderer runs (`old_renderers_settings_are_saved_where_metal_does_not_start`).
 
 - Until this mark was there, a visit to OpenGL 3.2 had its settings saved again, and an `autoexec.cfg` set them again,
   so the next start undid what the player had set for Metal.
@@ -189,8 +195,8 @@ renderer runs.
 - `tests/metal/rm_lightload_test.c`, `test_pixel_marks`: no surface of the world or of a door is marked for a light with
   `r_pixel_dlights 1`, and with `gl3_colorlight 0` a dynamic light has no colour.
 - `a_new_player_starts_in_metal` (`tests/unit/test_gfx_saved.c`): with an empty `config.cfg` the renderer that is tried,
-  runs and is saved is Metal, and one that names `gl1` keeps it. `vid.c` is not linked, so that `VID_Init` registers
-  the setting with the same line is read from the source. With `gl3` as the default in `client.h` or in `VID_Init` it fails.
+  runs and is saved is Metal, and one that names another renderer that is there keeps it. `vid.c` is not linked, so that `VID_Init` registers
+  the setting with the same line is read from the source. With `gl3` as the default in the header (`vid.h`) or in `VID_Init` it fails.
 - `old_renderers_effects_are_on_by_default` (`tests/unit/test_gfx_saved.c`): the three defaults in the source and in the
   manual, and that Retro alone reads them as 0.
 - `tests/metal/rmb_look_probe.m` also has a hard particle whose mark is a little more than 1, as a GPU may interpolate it.
@@ -214,3 +220,179 @@ Small window, the game's own maps, on one Mac; no picture is kept here.
 - `r_particle_fade 1.2`: 16 of 23 frames of `demo1.dm2` differ, those with particles.
 - `r_2d_brightness 1.5`: the status bar is brighter. The menu and a video were not looked at apart; they are drawn by the
   same function.
+
+# Step 4: the OpenGL renderers are removed
+
+Decision: [record 0020](../decisions/0020-metal-only.md).
+
+## Where the tests went
+
+| Was | Is |
+|---|---|
+| `tests/unit/test_gl1_model.c`, `test_gl3_model.c`: the cases of `facebounds.h`, the slot's name, the light point, the light map of a turned wall | `tests/unit/test_rm_model.c`, on `rm_model.c`, `rm_warp.c` and `rm_light.c`. The Metal loader refuses a face without a finite range, where the others gave it no size; the two cases that reach such a face expect the refusal |
+| `tests/unit/test_gl1_image.c`, `test_gl3_image.c`: every anisotropy reaches the loaded textures | `tests/unit/test_rm_image.c`, on `rm_image.c` |
+| `tests/metal/mgl_host_test.c`: the matrices, the perspective, the ring | `tests/metal/rm_host_test.c` |
+| the comparison of `ref_metal`'s viewport, texture units and points with the layer's code | the same comparison, with that arithmetic kept in `tests/metal/rm_host_ref.c` |
+| the menu tests under `gl1` and `gl3` | the same tests under `metal`, `soft` or `mylib`, a library of the player's own |
+| the `gl1` run of `tests/check-sdl-dynapi.sh` | a small renderer library that the check builds, which asks for the same window |
+
+What tested only code that is gone went with it: the layer's own calls and
+its coverage list, and the stereo modes. The menu's "color light" stays: it is a setting of Metal now (part one).
+
+One thing that the old tests of the anisotropy held has no test now: a picture without smaller copies keeps the value 1. On
+Metal that is `rmb_samplers_set` in `src/client/refresh/metal/rmb_resource.m`, which sets the anisotropy only for textures
+with smaller copies. `test_rm_image.c` has a function of its own in its place.
+
+## An old configuration
+
+`VID_CheckChanges` turns `gl1` and `gl3` into the default renderer before it
+looks for a library, so an old library beside the program is not loaded. It
+does not do so in a pin run, where a renderer that is not there ends the run
+(`renderer_a_removed_one_ends_a_pin_run`).
+Settings only the removed renderers read stay in `config.cfg` only as
+unused cvars that nothing registers, so they are not saved again. What a player
+had set there comes over to Metal first: the old name is turned into `metal`
+before the take-over of part one, which is for Metal alone
+(`a_player_from_the_removed_renderer_keeps_their_settings`). The stereo settings were read by the engine
+too, which drew every frame twice under any renderer; that code is gone.
+
+28 settings were registered by the removed renderers alone. The list is in the test `every_old_setting_does_no_harm`
+(`tests/unit/test_gfx_saved.c`), taken from the sources of the tag `last-four-renderers`. It starts the game twice with a
+`config.cfg` that has all of them, none at its default, and `gl1` or `gl3` as the renderer, and compares both with two starts
+without them: the second start prints the same text, no old name is saved again, and of the other saved settings only the
+six that Metal takes over differ.
+
+A static build (`STATIC_MODULES=1`, and the iOS app) leaves `vid_renderer` as it is, `gl1` and `gl3` too, and says that this
+renderer is not in the build. The configuration may be shared with the normal build, which then finds the old name and
+starts Metal. The take-over of the settings needs no new name: it asks for the renderer that is linked in. With Metal linked
+in, as on iOS, the old values are taken at the first start. With the software renderer linked in nothing is taken and the mark
+stays `0`; the old lines are not saved again, as with any start of the software renderer, so the normal build finds none after
+it (`a_static_build_leaves_the_saved_renderer`).
+
+## Comments in `refresh/metal/`
+
+The sources of the Metal renderer say of many functions which file of the
+OpenGL 1.4 renderer they follow ("from gl1_main.c"), or what the layer that
+ran it on Metal did ("the shim"). Those files are in the commit with the tag
+`last-four-renderers`.
+
+## One change to what Metal draws
+
+A light that takes light away (some effects of the game have one, with a colour below 0) on a wall that is darker than that:
+with `r_pixel_dlights 1`, the default, and a `vid_gamma` other than 1 the shader took a power of a number below 0, which is
+no number. It ends at black now (`mtl_pixel_light_add`, `tests/metal/rm_host_test.c`). This is an exception to "the same
+frames as before", and the stored frames cannot show it, because the driver records them with `r_pixel_dlights 0`.
+
+## After the merge with the work of 2026-12-25
+
+- Without the Metal compiler (`make METAL_SHADERS=no`, and so in the test build that CI packs) the software renderer
+  runs and is saved as the choice. Until this step that was OpenGL 1.4.
+- The view that stands still behind a menu ([FIX533](FIX533.md)) asked for the stereo setting; that setting is gone, and
+  so is the question. Its test takes the software renderer for "another renderer than Metal".
+- "multisampling" is out of the video menu. No renderer here reads `r_msaa_samples`; only a renderer library of the
+  player's own can. The setting stays for the console and `config.cfg`. With it went the only item that waited for the
+  end of the page under such a library, so the tests of a change that the renderer refuses, or does not start with, use
+  the brightness under Metal.
+- A server's name for the renderer, a removed one or one that does not start, ends in another renderer. The engine
+  writes that name outside every line, so the value stays the server's and is not saved as the player's
+  (`renderer_in_place_of_a_servers_is_not_the_players`).
+- A render trace keeps `gl3_colorlight` and a replay sets it, since Metal draws by it. The removal had taken every `gl3_`
+  name off that list (`REFREC_CVAR_PREFIXES`), so a trace made with `gl3_colorlight 0` would have been replayed in
+  colour without a word. `TestCvarRules` in `tests/refrecord/refrecord-test.c` holds it.
+
+# Step 5: Metal beside the stored frames, and the maps of the game
+
+Run on 2026-12-25 with commit 50f62ca04, tree 42ad88eb7, on one Mac, a virtual one; the maps with the build of the commit
+before it, 0203c5eb4, from which it differs in this file and its line of the index alone. 50f62ca04 is not in this history:
+the change that came to main joins it with the work of four other tickets (FIX536, FIX537, PERF17, TASK357) and with the
+repairs after its own review. In `src`, compared line by line, the tickets changed `vidrules.c` and its header (FIX536: what a
+graphics preset sets), and `cl_download.c`, `filesystem.c`, `common.h` and `sv_user.c` (FIX537: which files a server gives
+out). The repairs touched eight more files there: seven in comments alone, among them three headers in
+`src/client/refresh/metal/common/`, and `vid.c`, so that a static build leaves a saved renderer's name alone. None of these
+changes draws anything.
+
+The commit with the tag `last-four-renderers` (4a702ec51, tree d324dcf70) was run before the removal, with seed 1: each
+of its four renderers drew `demo1.dm2`, 23 frames, in the scenes `world` and `particles`, compared with a limit of 0 with
+the recordings of a248112ce and of an earlier state of the tagged commit. `soft` and `metal`, with the three effects at 0, are equal
+to the byte. So are `gl1` and `gl3`, but for frame 0, which comes out in more than one form from run to run: each form that it
+drew is also in an earlier recording.
+
+## The stored frames
+
+```sh
+PINS_BASEDIR=<game data> scripts/pins.sh references <set> --record
+```
+
+The set was recorded before the work of this card, at a248112ce, the head of the pull request that main has as
+1c824bfcf (the engine's source is the same in both): 67 recordings, 1396 frames, of `gl1`, `gl1-metal` (the OpenGL 1.4
+renderer over the Metal layer), `gl3`, `soft` and `metal`, in 12 scenes from 5 demos and a video. How the command works is
+in [the manual](../../doc/100_renderpins.md), "Comparing with a stored set".
+
+Result: `references=67 failed=0`, in 58 seconds. The worst score and the worst share of differing pixels of each
+recording are the ones of a248112ce, to the last digit. No limit was changed.
+
+| Metal beside | Worst score | Worst share of differing pixels |
+|---|---|---|
+| its own frames of a248112ce, 261 frames | 0 | 0 |
+| `gl1-metal` | 0.00004 | 0.0006 |
+| `gl1` | 0.235 | 0.940 |
+| `gl3` | 0.265 | 1.000 |
+| `soft` | 0.465 | 0.998 |
+
+What this does not show:
+
+- The Mac has no GPU of its own for OpenGL, so a software driver drew the frames of `gl1` and `gl3`. It loses large
+  triangles near the eye. Those two rows hold the driver's faults, and a fault of Metal of the same size would not stand
+  out in them. `gl1-metal` is the row to go by.
+- `soft` has the 256 colours of the palette and no filter, so its row only says that nothing changed since a248112ce.
+- The driver starts Metal with `r_pixel_dlights`, `r_particle_fade` and `r_water_ripple` at 0, so the three effects of step
+  1 are not in these frames.
+- Menus, the console, the loading screen, player skins, the shells round models, MD5 models, HDR, Retro, MetalFX and
+  ray tracing are not in the set, nor are the mission packs.
+- The limits of 0 for Metal hold on the GPU that made the set.
+- The pictures show the game and are not in this repository.
+
+## The maps
+
+The engine's `listmaps` names 47 maps in the game's data. Each was loaded in Metal with the default
+settings, the three effects on, in a window of 640 x 480 without sound:
+
+```sh
+release/quake2 -datadir <game data> -portable +set vid_renderer metal +set vid_fullscreen 0 +set r_mode -1 \
+	+set r_customwidth 640 +set r_customheight 480 +set s_initsound 0 +set metal_stats 1 \
+	+set pins_dir <dir> +set pins_scenario <map> +set pins_capture 1000000 +exec <script>
+```
+
+The script is `map <map>`, 60 times `wait`, `screenshot tga`, 60 times `wait`, `screenshot tga`, `quit`. `pins_capture` makes
+it a pin run: a game that is dropped ends the engine with an error, and no other renderer takes over.
+
+| Run | Maps | Failed | Time |
+|---|---|---|---|
+| an engine for each map | 47 | 0 | 114 s |
+| one engine through all of them | 47 | 0 | 106 s |
+| main before this card (c3f8870f6), an engine for each map | 47 | 0 | 115 s |
+
+How we know that a map was drawn: Metal says which map's world it loaded (`metal_stats`), and that is the map asked for.
+Between the two pictures it drew at least 73 frames, with 1095 draws or more, no failed command buffer, no skipped
+frame and nothing left out. The 94 pictures of a run all differ. Above the status bar each has more than 1300 colours,
+and the most frequent one covers 10.2% at most. A sheet of 47 of them was looked at: each shows a place of a map, the weapon and the
+status bar. A map that is not there ends the engine with status 0, so the status alone was not taken as proof.
+
+The log has the same lines as main's, apart from numbers. Two things in it sound like a warning, in both: there is no
+`yq2.cfg`, and in 17 maps two skins of the tank with `..` in their path are not asked for. After the run through all maps
+Metal had freed what it made: 4296 of 4296 textures, 146 of 146 buffers.
+
+What this does not show: only the view from the start of each map was drawn, for about two seconds, and nobody moved. The
+mission packs and CTF were not run, and no iPhone or iPad.
+
+# The next step: the software renderer
+
+It goes in a later change (record 0020). To be done there, from the reviews of this one:
+
+- `tests/check-bsp-loader.sh` holds the rules of a load that was refused on `soft/sw_model.c` alone: it leaves no named slot
+  ([FIX135](FIX135.md)), and it is taken back before the next lookup (FIX140). Most of the check's mutants are of that file.
+  They would go with it. `ref_metal` takes back such a load with a function of its own, `RM_FreeUnfinished`, which that check
+  does not read: it gets a check first, with mutants.
+- `Word_Count` in `src/common/shared/shared.c` has no caller any more; the OpenGL 1.4 renderer was the last. It stays until
+  then, with its test, since GitHub's code scan lists the old alerts of each scanned file that a change of this size touches
+  as new.

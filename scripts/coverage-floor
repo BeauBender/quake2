@@ -25,17 +25,20 @@
 #                          Any other file only its directory holds, and not
 #                          when its test is deleted with it.
 #
-# llvm-cov: measured on 2026-12-24 (FIX305) with Apple clang 21 on macOS
-# arm64: total 67.00% of 65086 lines (three lines below 67%, so 66),
-# src/client 64.62% of 47583, src/common 80.94% of 10313, src/server 72.70%
-# of 4473, cl_download.c 96.33% of 762 and cl_parse.c 63.16% of 1140 (less
+# llvm-cov: measured on 2026-12-26 (TASK382) with Apple clang 21 on macOS
+# arm64: total 66.21% of 67314 lines, src/client 63.37% of 49522, src/common
+# 81.76% of 10609 (its floor is still the 80 of FIX305), src/server 72.88%
+# of 4466, cl_download.c 96.43% of 784 and cl_parse.c 63.16% of 1140 (less
 # than half a percent above 96% and 63%, so 95 and 62) and
-# cl_tempentities.c 48.60% of 1253. The total is every .c file of src/ that
-# the unit-test binary links: those three directories, and 1417 lines of
-# src/backends and 1300 of src/game, which have no floor of their own. A file
-# it does not link is not counted, and one it links anew counts with all its
-# lines, so the total can fall with no test lost, and can rise when the test
-# that includes a file is deleted.
+# cl_tempentities.c 48.60% of 1253. The floor of src/client went from 64 to
+# 63 with no test lost: the tests of the removed OpenGL renderers now run on
+# the Metal renderer's files, which bring 5434 lines (rm_pure.c alone 3288)
+# in place of 4242, and the suite runs 1010 of them where it ran 1245. The
+# total is every .c file of src/ that the unit-test binary links: those three
+# directories, and 1417 lines of src/backends and 1300 of src/game, which
+# have no floor of their own. A file it does not link is not counted, and one
+# it links anew counts with all its lines, so the total can fall with no test
+# lost, and can rise when the test that includes a file is deleted.
 # gcov: NOT measured. TASK29 was written on a host without gcc, and the
 # Linux CI job was removed (record 0008), so this floor is now measured
 # only when scripts/coverage.sh is run by hand on a host with gcc. 25 is a
@@ -45,7 +48,7 @@
 # line to write here; with a measured floor, let the two-point rule of
 # scripts/coverage-check.sh hold for gcov too, and add directory floors.
 llvm-cov 66
-llvm-cov src/client 64
+llvm-cov src/client 63
 llvm-cov src/client/cl_download.c 95
 llvm-cov src/client/cl_parse.c 62
 llvm-cov src/client/cl_tempentities.c 48

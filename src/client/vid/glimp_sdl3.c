@@ -1115,7 +1115,7 @@ GLimp_InitGraphics(int fullscreen, int *pwidth, int *pheight)
 		SDL_GL_ResetAttributes();
 	}
 
-	/* Let renderer prepare things (set OpenGL attributes).
+	/* Let renderer prepare things (window attributes).
 	   FIXME: This is no longer necessary, the renderer
 	   could and should pass the flags when calling this
 	   function. */

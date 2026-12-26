@@ -20,8 +20,6 @@ So the binary directory should look somehow like this:
 * /path/to/quake2/
   * quake2
   * q2ded
-  * ref_gl1.dylib
-  * ref_gl3.dylib
   * ref_soft.dylib
   * ref_metal.dylib (and *ref_metal.metallib*, macOS only)
   * baseq2/

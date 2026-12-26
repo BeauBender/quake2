@@ -384,7 +384,7 @@ TEST(perfdisplay_next_cycles)
 	perf_step(0, 0);
 
 	/* off ref_metal the HUD is skipped, and a HUD set there steps to off */
-	Cvar_Set("vid_renderer", "gl3");
+	Cvar_Set("vid_renderer", "soft");
 	Cvar_SetValue(cl_showfps->name, 2);
 	perf_step(0, 0);
 	Cvar_Set("metal_hud", "1");
@@ -477,10 +477,10 @@ TEST(running_renderer_is_the_loaded_one)
 {
 	run_renderer("metal", "vk");
 	T_EQ_STR(VID_RunningRenderer(), "metal");
-	run_renderer("gl3", "gl1");
-	T_EQ_STR(VID_RunningRenderer(), "gl3");
-	run_renderer("", "gl1");
-	T_EQ_STR(VID_RunningRenderer(), "gl1");
+	run_renderer("metal", "mylib");
+	T_EQ_STR(VID_RunningRenderer(), "metal");
+	run_renderer("", "mylib");
+	T_EQ_STR(VID_RunningRenderer(), "mylib");
 	run_renderer("", "0");
 }
 
@@ -537,11 +537,11 @@ border_same(const char *running, const char *wanted)
 TEST(border_follows_the_renderer_that_runs)
 {
 	border_same("metal", "soft");
-	border_same("gl1", "soft");
-	border_same("gl3", "soft");
+	border_same("mylib", "soft");
+	border_same("mylib2", "soft");
 	border_same("metal", "vk");
 	border_same("soft", "metal");
-	border_same("soft", "gl3");
+	border_same("soft", "mylib");
 }
 
 /* What each kind of renderer gets, as before: soft only the part touched in the last three frames, the others all of it. */
@@ -582,13 +582,13 @@ TEST(border_of_each_renderer)
 /* The Metal HUD can be reached while ref_metal runs, and only then. */
 TEST(perfdisplay_next_follows_the_renderer_that_runs)
 {
-	run_renderer("metal", "gl3");
+	run_renderer("metal", "soft");
 	Cvar_SetValue(cl_showfps->name, 3);
 	Cvar_Set("metal_hud", "0");
 	perf_step(0, 1);
 	perf_step(0, 0);
 
-	run_renderer("gl3", "metal");
+	run_renderer("mylib", "soft");
 	Cvar_SetValue(cl_showfps->name, 3);
 	perf_step(0, 0);
 
@@ -621,7 +621,7 @@ console_width(const char *running, const char *wanted)
 TEST(console_background_follows_the_renderer_that_runs)
 {
 	T_EQ_INT(console_width("metal", "soft"), 800);
-	T_EQ_INT(console_width("gl1", "soft"), 800);
+	T_EQ_INT(console_width("mylib", "soft"), 800);
 	T_EQ_INT(console_width("soft", "metal"), 300);
 	T_EQ_INT(console_width("", "soft"), 300);
 }

@@ -276,7 +276,8 @@ void RefRec_Control(refrec_type_t t, float arg);
  * REC_CVARS (TASK45). At session open vid.c hands RefRec_Cvars every
  * cvar with its flags; the recorder keeps those RefRec_CvarRecorded
  * accepts, the ones a replay could restore: a renderer prefix
- * (REFREC_CVAR_PREFIXES) and none of CVAR_NOSET, CVAR_LATCH,
+ * (REFREC_CVAR_PREFIXES; gl3_colorlight is whole, the one setting of that
+ * name that a renderer still reads) and none of CVAR_NOSET, CVAR_LATCH,
  * CVAR_USERINFO, CVAR_SERVERINFO (flags -1: no such cvar). CVAR_ARCHIVE
  * alone does not qualify, so the player's name, the address book and the
  * other archived client and server cvars are never stored.
@@ -288,14 +289,13 @@ void RefRec_Control(refrec_type_t t, float arg);
  * CVAR_LATCH, CVAR_USERINFO, CVAR_SERVERINFO, it is not one of the
  * cvars that pick the renderer, the window, the display mode, the
  * context's buffers or a library (REFREC_CVAR_NEVER, read only when a
- * window or context is made; a change to gl1_stereo asks for a
- * vid_restart), and its value is printable ASCII without '"'. Anything else in
+ * window or context is made), and its value is printable ASCII without '"'. Anything else in
  * the trace is skipped and counted (stats.cvars_skipped), never refused.
  */
-#define REFREC_CVAR_PREFIXES	"gl1_", "gl3_", "gl_", "r_", "sw_", "vid_"
+#define REFREC_CVAR_PREFIXES	"gl1_", "gl3_colorlight", "gl_", "r_", "sw_", "vid_"
 #define REFREC_CVAR_NEVER	"vid_renderer", "vid_fullscreen", "vid_displayindex", "vid_displayrefreshrate", \
 	"vid_highdpiaware", "vid_rate", "r_mode", "r_customwidth", "r_customheight", \
-	"r_vsync", "r_msaa_samples", "gl3_libgl", "gl3_debugcontext", "gl1_stereo"
+	"r_vsync", "r_msaa_samples"
 qboolean RefRec_CvarRecorded(const char *name, int flags);
 qboolean RefRec_CvarRestorable(const char *name, const char *value, int flags);	/* flags -1: no such cvar */
 void RefRec_Cvars(int count, const char *const *names, const char *const *values, const int *flags);

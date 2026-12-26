@@ -12,7 +12,7 @@
  * with the lumps at other places in the file (FIX496): each lump alone at
  * each remainder of 4, all of them at the same one, and all of them at
  * different ones. The file is an allocation of exactly its length, so the
- * address sanitizer sees a read past it. test_gl1_model.c, test_gl3_model.c
+ * address sanitizer sees a read past it. test_rm_model.c
  * and test_sw_model.c (through facebounds.h), tests/metal/rm_lightload_test.c
  * and test_bspgraph.c hand the maps to the loaders. The includer has the
  * types of src/common/header/files.h, and defines PM_WORLD when it has a

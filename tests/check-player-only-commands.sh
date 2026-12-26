@@ -800,10 +800,6 @@ mutant nonliteral fail src/client/cl_main.c '
 mutant cvar-dropped fail src/common/cvar.c '
 !/^\t"nextdemo",$/ { print }'
 
-# gl3_libgl dropped from the cvar table (FIX435)
-mutant libgl-dropped fail src/common/cvar.c '
-!/^\t"gl3_libgl",/ { print }'
-
 # the renderer name no longer held to a file name (FIX435)
 mutant renderer-any-name fail src/client/vid/vid.c '
 { sub(/if \(!FS_GameDirValid\(renderer\)\)/, "if (!renderer[0])"); print }'
