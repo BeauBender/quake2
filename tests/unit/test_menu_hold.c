@@ -282,6 +282,40 @@ TEST(menu_view_follows_a_setting)
 	run(setting);
 }
 
+/* TASK381: what is declared of each cvar in which the renderer reports is what the engine does */
+static void
+reports(void *arg)
+{
+	start("metal");
+	open_menu(true);
+
+	for (int i = 0; i < (int)ARRLEN(cvar_reports); i++)
+	{
+		const cvar_report_t *r = &cvar_reports[i];
+
+		Cvar_Get(r->name, "", 0);
+		frames(100, 16);
+		Cvar_SetByRenderer(r->name, "12345");
+
+		if (frames(100, 16) != !r->still)
+		{
+			t_fail(__FILE__, __LINE__, "%s: declared still %d, and the view behind a menu does not go by it",
+				r->name, r->still);
+		}
+
+		if (Cvar_IsPlayerOnly(r->name) != r->server)
+		{
+			t_fail(__FILE__, __LINE__, "%s: declared server %d, and cvar_playeronly (cvar.c) says %d",
+				r->name, r->server, Cvar_IsPlayerOnly(r->name));
+		}
+	}
+}
+
+TEST(menu_view_and_what_the_renderer_reports)
+{
+	run(reports);
+}
+
 /* TASK382: the settings that Metal took over from the OpenGL 3.2 renderer. The ripple under water moves with the
    view's time: that stands still with the view, so the picture settles in a game that goes on, too */
 static int

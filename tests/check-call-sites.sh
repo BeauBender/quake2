@@ -45,6 +45,18 @@
 # caught: which of its pictures has the menu, and a call through a macro or
 # through the renderer's own table (re.EndFrame).
 #
+# And two rules on the cvars that the renderer's side writes (TASK381):
+#   window   src/client/vid/glimp_sdl3.c calls no function of cvar.c but
+#            Cvar_Get, Cvar_Variable* and the two that write for the renderer
+#            (Cvar_SetByRenderer, Cvar_SetValueByRenderer), so what the window
+#            corrects is no line's (FIX508); Cvar_SetValue("vid_displayindex",
+#            the client's own correction, is the one exception.
+#   reports  each cvar that a file of src/client/refresh/metal writes by its
+#            name is declared in src/common/header/cvar_reports.h, or is one of
+#            the settings in $corrected, not both; and each one declared there
+#            is written. NOT caught: a name that is no string in the call (the
+#            ray tracing switches), a call broken before the name.
+#
 # Usage: tests/check-call-sites.sh [root]
 #   With a root (a scratch copy of the tree) the rows and the rule are checked
 #   there and no mutant runs.
@@ -72,7 +84,13 @@ src/client/refresh/metal/rm_main.c@R_SetupGL@TASK375@-@&r_view.vp); ... &r_view.
 src/client/refresh/metal/rm_main.c@RI_RenderFrame@TASK375@-@RM_MD5_ViewEnd(); if (!(fd->rdflags & RDF_NOWORLDMODEL)) { R_ViewSize(&r_view.vp, &r_view_out); }
 src/client/vid/vid.c@VID_CheckChanges@FIX523@#ifndef STATIC_MODULES;#ifdef STATIC_MODULES;#else;#ifdef STATIC_MODULES;#else@cls.disable_screen = true; M_Covered(); while (!VID_LoadRenderer()) {
 src/client/vid/vid.c@VID_LoadRenderer@TASK193@#ifndef STATIC_MODULES;#ifndef STATIC_MODULES;#ifdef STATIC_MODULES;#else;#ifdef STATIC_MODULES;#else@ri.Cvar_Get = Cvar_Get; ri.Cvar_Set = Cvar_SetByRenderer; ri.Cvar_SetValue = Cvar_SetValueByRenderer;
+src/client/input/sdl3.c@IN_TouchEvent@FIX533@-@int w, h; cls.input_time = cls.realtime; if (type == SDL_EVENT_FINGER_UP
+src/client/refresh/metal/rm_main.c@R_HoldBegin@FIX533@-@if (what == RM_HOLD_SHOW) { rmb_keep_show(); RM_FX_Still(1); }
+src/client/vid/vid.c@VID_CheckChanges@FIX508@#ifndef STATIC_MODULES;#ifdef STATIC_MODULES;#else;#ifdef STATIC_MODULES;#else@cls.disable_screen = false; Cvar_RendererRead(true); VID_MenuRestarted();
 EOF
+
+# the settings of the player's that the Metal renderer corrects; what else it writes is a report
+corrected="gl1_intensity gl1_overbrightbits r_anisotropic r_metalfx r_metalfx_interp r_mode"
 
 # file@function@why it may show a picture with no menu in it
 cat > "${tmpd:?}/shown" <<'EOF'
@@ -232,8 +250,55 @@ shown() {
 	[ ! -s "${tmpd:?}/wrong" ]
 }
 
+# window ROOT: what the window's code writes, it writes as the renderer
+window() {
+	f=src/client/vid/glimp_sdl3.c
+	[ -f "$1/$f" ] || { echo "$me: FIX508: $f: the file is gone"; return 1; }
+	awk -f "${tmpd:?}/strip.awk" -f /dev/stdin "$1/$f" > "${tmpd:?}/wrong" <<'EOF'
+{
+	line = strip($0)
+	sub(/Cvar_SetValue\("vid_displayindex",/, "", line)
+	while (match(line, /Cvar_[A-Za-z0-9_]+/)) {
+		name = substr(line, RSTART, RLENGTH); line = substr(line, RSTART + RLENGTH)
+		if (name !~ /^Cvar_(Get|Variable[A-Za-z]*|SetByRenderer|SetValueByRenderer)$/)
+			print FNR ": " name
+	}
+}
+EOF
+	sed "s|^|$me: FIX508: $f: line |;s|\$|: a plain write counts as the running line's: use Cvar_SetByRenderer or Cvar_SetValueByRenderer|" "${tmpd:?}/wrong"
+	[ ! -s "${tmpd:?}/wrong" ]
+}
+
+# reports ROOT: what the Metal renderer writes is declared as a report or is a setting that it corrects
+reports() {
+	h=src/common/header/cvar_reports.h
+	sed -n 's/^[[:space:]]*{ "\([a-z0-9_]*\)", [01], [01] },$/\1/p' "$1/$h" | sort > "${tmpd:?}/may"
+	(cd "$1" && find src/client/refresh/metal -name '*.[cmh]' -exec awk -f "${tmpd:?}/strip.awk" -f /dev/stdin {} + <<'EOF'
+FNR == 1 { incom = 0 }
+{
+	line = strip($0)
+	while (match(line, /ri\.Cvar_Set(Value)?[ \t]*\([ \t]*"[^"]*"/)) {
+		name = substr(line, RSTART, RLENGTH); line = substr(line, RSTART + RLENGTH)
+		sub(/^[^"]*"/, "", name); sub(/"$/, "", name); print name
+	}
+}
+EOF
+	) | sort -u > "${tmpd:?}/got"
+	printf '%s\n' $corrected | sort > "${tmpd:?}/own"
+	{
+		comm -23 "${tmpd:?}/got" "${tmpd:?}/may" | comm -23 - "${tmpd:?}/own" | sed "s|\$|: the renderer writes it, and it is not declared in $h|"
+		comm -13 "${tmpd:?}/got" "${tmpd:?}/may" | sed "s|\$|: declared in $h, and the renderer does not write it|"
+		comm -12 "${tmpd:?}/may" "${tmpd:?}/own" | sed "s|\$|: declared in $h, and a setting that the renderer corrects|"
+	} | sed "s|^|$me: TASK381: |" > "${tmpd:?}/wrong"
+	cat "${tmpd:?}/wrong"
+	[ -s "${tmpd:?}/may" ] || { echo "$me: TASK381: $h: declares nothing"; return 1; }
+	[ ! -s "${tmpd:?}/wrong" ]
+}
+
 rows "${tmpd:?}/table" "${1:-.}" || exit 1
 shown "${1:-.}" || exit 1
+window "${1:-.}" || exit 1
+reports "${1:-.}" || exit 1
 if [ -n "${1:-}" ]; then
 	echo "$me: ok, rules only"
 	exit 0
@@ -446,6 +511,35 @@ SCR_Other(void)\
 pictures another-in-one-line "$screen" '$a\
 void SCR_Other(void) { R_EndFrame(); }' "(no function)$alone"
 pictures listed-for-nothing src/client/menu/menu.c '/^SearchLocalGames(/,/^}/s/R_EndFrame();//' "SearchLocalGames: is listed"
+
+# writes NAME RULE FILE SCRIPT REASON: the rule refuses the sed script's change of FILE
+writes() {
+	rm -rf "${mut:?}"
+	mkdir -p "$mut/src/client/vid" "$mut/src/client/refresh" "$mut/src/common/header"
+	cp -R src/client/refresh/metal "$mut/src/client/refresh/"
+	cp src/client/vid/glimp_sdl3.c "$mut/src/client/vid/"
+	cp src/common/header/cvar_reports.h "$mut/src/common/header/"
+	"$2" "$mut" || { echo "$me: the rule $2 refused an unchanged copy"; fail=1; }
+	sed -e "$4" "$3" > "$mut/$3"
+	unrowed "$1" "$5" "$("$2" "$mut" && echo accepted)"
+}
+glimp=src/client/vid/glimp_sdl3.c
+for name in vid_rate r_mode vid_fullscreen r_msaa_samples; do
+	writes "window-plain-$name" window "$glimp" "s/Cvar_SetValueByRenderer(\"$name\"/Cvar_SetValue(\"$name\"/" "FIX508: $glimp: line "
+done
+writes window-plain-set window "$glimp" '$a\
+void X(void) { Cvar_Set("r_mode", "4"); }' "FIX508: $glimp: line "
+writes window-another-name window "$glimp" 's/Cvar_SetValue("vid_displayindex"/Cvar_SetValue("vid_display"/' "FIX508: $glimp: line "
+rmain=src/client/refresh/metal/rm_main.c
+decl=src/common/header/cvar_reports.h
+writes report-undeclared reports "$rmain" '$a\
+void X(void) { ri.Cvar_Set("metal_new", "1"); }' "TASK381: metal_new: the renderer writes it"
+writes report-row-gone reports "$decl" '/"metal_gpu_busy"/d' "TASK381: metal_gpu_busy: the renderer writes it"
+writes report-for-nothing reports "$decl" 's/^\(.*\)"r_gpu"\(.*\)$/&\
+\1"r_gone"\2/' "TASK381: r_gone: declared in"
+writes report-and-setting reports "$decl" 's/^\(.*\)"r_gpu"\(.*\)$/&\
+\1"r_mode"\2/' "TASK381: r_mode: declared in"
+writes report-none reports "$decl" '/^\t{ "/d' "TASK381: "
 
 [ "$fail" = 0 ] || exit 1
 echo "$me: ok, $(grep -c . "${tmpd:?}/table") rows, $m mutants refused"

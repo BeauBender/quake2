@@ -556,3 +556,27 @@ TEST(cbuf_defer_in_a_full_buffer)
 {
 	ln_child(defer_child, NULL, "defer");
 }
+
+/* TASK381: each key and each character notes its time, which the view behind a menu waits for (FIX533) */
+static void
+input_time_child(void *arg)
+{
+	ln_setup();
+	cls.state = ca_active;
+	cls.key_dest = key_game;
+	cls.realtime = 5000;
+	cls.input_time = 0;
+	kbd_Char_Event('a');
+	T_EQ_INT(cls.input_time, 5000);
+	cls.realtime = 6000;
+	kbd_Key_Event('a', true, false);
+	T_EQ_INT(cls.input_time, 6000);
+	cls.realtime = 7000;
+	kbd_Key_Event('a', false, false);
+	T_EQ_INT(cls.input_time, 7000);
+}
+
+TEST(key_notes_the_time_of_the_last_input)
+{
+	ln_child(input_time_child, NULL, "input time");
+}
