@@ -1087,6 +1087,10 @@ q2_run() {
 	mkdir -p "$_qr_run"
 	Q2_ARGS=${BENCH_TMP:?}/quake2-args
 	printf '%s\n' -datadir "$_qr_base" -portable > "$Q2_ARGS"
+	# TASK382: on by default in ref_metal; off here, so that a run compares with the stored ones from
+	# before them. The scenario's and the case's own values come later and win.
+	[ "$(q2_word renderer)" != metal ] ||
+		printf '+set\n%s\n0\n' r_pixel_dlights r_particle_fade r_water_ripple >> "$Q2_ARGS"
 	if [ -n "$(q2_word scenario)" ]; then
 		q2_scenario_args "$_qr_d/scenario.cfg" || return 1
 	fi

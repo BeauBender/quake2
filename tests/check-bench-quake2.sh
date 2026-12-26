@@ -588,7 +588,7 @@ if run_fake "${T:?}/run.case"; then
 	grep -q 'metal_stats: 10 frames' "${T:?}/run.log" || bad "the engine's teardown line is not in the log"
 	grep -q 'a saved configuration was read' "${T:?}/run.log" && bad "the run kept the previous saved configuration"
 	sed -n 's/^arg //p' "${T:?}/run.log" | tr '\n' ' ' > "${T:?}/args"
-	want="-datadir ${T:?}/data -portable +set timedemo 1 +set cl_lights 1 +set vid_renderer metal +set vid_fullscreen 0 +set r_mode -1 +set r_customwidth 1920 +set r_customheight 1080 +set vid_highdpiaware 0 +set r_vsync 1 +set s_initsound 0 +set timedemo 0 +set r_rt_stats 2 +set pins_dir $B/run-run-1 +set pins_record trace.q2r +set pins_seed 7 +demomap demo1.dm2 "
+	want="-datadir ${T:?}/data -portable +set r_pixel_dlights 0 +set r_particle_fade 0 +set r_water_ripple 0 +set timedemo 1 +set cl_lights 1 +set vid_renderer metal +set vid_fullscreen 0 +set r_mode -1 +set r_customwidth 1920 +set r_customheight 1080 +set vid_highdpiaware 0 +set r_vsync 1 +set s_initsound 0 +set timedemo 0 +set r_rt_stats 2 +set pins_dir $B/run-run-1 +set pins_record trace.q2r +set pins_seed 7 +demomap demo1.dm2 "
 	[ "$(cat "${T:?}/args")" = "$want" ] || bad "the engine's arguments: $(cat "${T:?}/args")"
 	[ ! -e "$B/run-run-1" ] || bad "the run's scratch directory (the trace) was left behind"
 else
