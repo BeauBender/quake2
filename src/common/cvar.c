@@ -1765,6 +1765,19 @@ Cvar_OwnNumber(const char *var_name)
 }
 
 /*
+ * The number that the player gave a cvar, or the default: also one that a
+ * server's line named, which config.cfg does not have then and Cvar_OwnNumber
+ * does not say. For what a step of a menu's item would write over (TASK384).
+ */
+float
+Cvar_PlayersNumber(const char *var_name)
+{
+	const char *replaced = Cvar_ServerReplaced(var_name);
+
+	return replaced[0] ? (float)strtod(replaced, (char **)NULL) : Cvar_OwnNumber(var_name);
+}
+
+/*
  * Cvar_Set, or with force Cvar_ForceSet, for the game module. It may take
  * the text out of a level, a file that a server can send, and does not say
  * so: one that is no number counts as a server's, whatever line runs

@@ -67,6 +67,19 @@ void In_FlushQueue(void);
  * to Key_Event and Char_Event only while it is true.
  */
 qboolean IN_InputOpen(void);
+
+/*
+ * What is connected now, for the rows of the menus that do nothing without
+ * it (TASK384); asked at every use, so what comes and goes is seen. None in
+ * a pin run. The touch sticks of the game (iPhone and iPad) reach the engine
+ * as a gamepad does: its look speed, its layout and its buttons are theirs.
+ */
+#define INDEV_KEYBOARD 1
+#define INDEV_MOUSE 2
+#define INDEV_GAMEPAD 4
+#define INDEV_TOUCHSTICKS 8
+int IN_Devices(void);
+
 void IN_KeyEvent(int key, qboolean down, qboolean special);
 void IN_CharEvent(int key);
 

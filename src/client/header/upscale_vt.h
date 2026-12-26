@@ -155,11 +155,12 @@ CL_UpscaleVTPercentOf(float f)
 /*
  * What the menu's vt item shows: 1 when it may be pressed, else 0
  * (greyed); its status-bar line into status. available and why are
- * CL_UpscaleVTAvailable's at the selected factor, fetch and fetchwhy
- * CL_UpscaleVTFetchState's. In cl_upscale.c.
+ * CL_UpscaleVTAvailable's at the selected factor, fetch is
+ * CL_UpscaleVTFetchState's, whose reason for a failed download has no room
+ * in the line: the menu prints it in the console. In cl_upscale.c.
  */
 int CL_UpscaleVTItem(int available, const char *why, upscale_vt_fetch_t fetch,
-		const char *fetchwhy, char *status, size_t size);
+		char *status, size_t size);
 
 /* Starts a run at factor (2 or 4): 1, or 0 and a one-line reason. */
 int CL_UpscaleVTBegin(int factor, char *reason, size_t size);
@@ -179,8 +180,8 @@ void CL_UpscaleVTEnd(void);
 
 /* a vt run's refusal when the model is missing, or being downloaded */
 #define UPSCALE_VT_NO_MODEL "VideoToolbox's super-resolution model is not on " \
-	"this machine: fetch it from the menu (Options, upscale textures, " \
-	"VideoToolbox ML)"
+	"this machine: fetch it from the menu (Video, preset actions, " \
+	"fine textures, VideoToolbox ML)"
 #define UPSCALE_VT_FETCHING "VideoToolbox's super-resolution model is being " \
 	"downloaded: run again when the menu says it is ready"
 

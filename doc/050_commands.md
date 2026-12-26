@@ -5,7 +5,8 @@ original clients (Vanilla Quake II) commands are still in place.
 
 <a id="server-text"></a>**What a server may not run.** A server can send the
 client console commands, and a demo holds such text too. The client runs them,
-but for a few that only the player may give: [condump](#condump),
+but for a few that only the player may give: [bind_gamepad](#bind_gamepad),
+[condump](#condump),
 [import_md5](#import_md5), [optimize](#optimize), [rcon](#rcon), [setenv](#setenv),
 [upscale_cancel](#upscale_cancel), [upscale_textures](#upscale_textures), the
 `save` of `rt_preset`, the `writeip` of `sv`, which replaces your `listip.cfg`,
@@ -216,7 +217,8 @@ before.
   not all reached with down and with up or that back does not leave,
   fails a binding item (on the four key and controller binding screens)
   where select does not enter bind mode or back does not leave it binding
-  nothing, and any other greyed item that select changes, prints how many
+  nothing, and any other greyed item that select changes (but for one whose
+  name ends in three dots, which select opens), prints how many
   binding items passed, then `menu_probe: walk ok` or `walk FAIL` with the
   counts, drops the
   commands the selects queued and quits.
@@ -245,6 +247,14 @@ before.
   in force above 1.0, so a display with extended range. When no frame is
   shown within 60 frames (the display off or asleep, the window hidden)
   it says so and reads nothing. It changes nothing.
+
+* **bind_gamepad**: Gives each gamepad button of the table in <a id="bind_gamepad"></a>
+  [020_installation.md](020_installation.md#controllers) that you have bound to
+  nothing its command there, as your own binding; the others stay as they are.
+  "reset to defaults" of the options menu runs it behind `default.cfg` and
+  `yq2.cfg`. Only you may give it: from a server's or a demo's text, or in an
+  alias or a key that such a text wrote or used, it does nothing but print one
+  line.
 
 * **condump <name>**: Writes the console's text to `<name>.txt` in the <a id="condump"></a>
   write directory. The directories of the name are made, but a name that
@@ -361,8 +371,8 @@ before.
   number of files and every directory, in the order they are searched,
   then the raw search paths, then the files that are open.
 
-* **perfdisplay_next**: Steps the performance display, the video menu's
-  item, to its next value: off, FPS, FPS with details, Metal HUD, then
+* **perfdisplay_next**: Steps "performance info", an item of the video
+  menu, to its next value: off, FPS, FPS with details, Metal HUD, then
   off again. It writes `cl_showfps` and `metal_hud`; the Metal HUD is
   skipped unless the renderer that runs is `metal`, whatever
   `vid_renderer` names until the next `vid_restart`. Bind a key or a
@@ -454,7 +464,7 @@ before.
   refusal and changes nothing.
 
   `speed` measures how fast the GPU is, for the graphics presets ("measure
-  this device" in [Graphics presets](030_configuration.md#graphics-presets)):
+  speed" in [Graphics presets](030_configuration.md#graphics-presets)):
   it plays `optimize_demo` in one fixed look, whatever your settings are, for
   at most 15 seconds, reads the GPU's own time for each frame
   (`metal_gpu_busy`), and writes `vid_gpu_speed`. It ends a game that is on;
@@ -555,8 +565,8 @@ before.
   colour) or, on macOS, `metalfx` (MetalFX's spatial scaler) or `vt`
   (VideoToolbox's machine-learning super-resolution scaler, macOS 26 or
   later). `vt` needs a model that macOS downloads once from Apple. Only
-  the menu item fetches it (Options, "upscale textures", "VideoToolbox
-  ML"; a key press, which a server's stuffed commands cannot make): a
+  the menu item fetches it (Video, "preset actions...", "fine textures...",
+  "VideoToolbox ML"; a key press, which a server's stuffed commands cannot make): a
   first press says so in one line and starts the fetch, which runs
   while the game stays responsive, the item greyed until it is done;
   meanwhile the page says that macOS is downloading the model, with how
@@ -573,7 +583,7 @@ before.
   nothing is written inside a git work tree, and the command is refused
   while a demo plays or while connected to a remote server (a server
   that first ends the connection itself can still start it). The
-  Options menu's "upscale textures" page runs it. The run goes on
+  page "fine textures..." of the video menu's "preset actions..." runs it. The run goes on
   across frames, about 12 ms of each (one file at least), so the game
   keeps drawing and reading keys; it shows how many files are done, of
   how many, and about how long is left (once: on the menu's progress
@@ -605,7 +615,7 @@ before.
   `r_presentation`; `doc/040_cvarlist.md` says which other cvars need
   it. The Video menu restarts the renderer in the same way: at "apply"
   (the mode or fullscreen), again when they are not kept,
-  at "restore my settings" when it needs one, and by itself, once, when a page is left on which such a cvar was
+  at "restore settings" when it needs one, and by itself, once, when a page is left on which such a cvar was
   changed, or when the video page is left, or a page is opened from it,
   with a graphics preset chosen that needs it.
 

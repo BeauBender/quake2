@@ -1209,6 +1209,8 @@ Key_Init(void)
 	Cmd_AddCommand("unbind", Key_Unbind_f);
 	Cmd_AddCommand("unbindall", Key_Unbindall_f);
 	Cmd_AddCommand("bindlist", Key_Bindlist_f);
+	Cmd_AddPlayerCommand("bind_gamepad", Key_PadDefaultsUnbound,
+		"bind_gamepad: refused from a server's or a demo's text. To give the gamepad's free buttons their commands, type it yourself.\n");
 }
 
 void

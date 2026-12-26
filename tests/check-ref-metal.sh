@@ -1479,7 +1479,7 @@ dn_menu_ok() { # <dir>: the video menu's item writes r_rt_denoiser (ListChanged,
 	grep -qF 's_denoiser_list.generic.callback = ListChanged;' "$1/videomenu.c" &&
 		grep -qF 's_denoiser_list.generic.localdata[0] = VIDITEM_DENOISER;' "$1/videomenu.c" &&
 		grep -qF 'return metal ? "r_rt_denoiser" : NULL;' "$1/vidrules.c" &&
-		grep -qF 'if (!(modemask & VIDMFX_DENOISED))' "$1/vidrules.c"
+		grep -qF 'if (!(modemask & VIDMFX_DENOISED) && VidRules_Has(PLATITEM_TEMPORAL))' "$1/vidrules.c"
 }
 dnw=0
 dn_needles > "${tmp:?}/needles.txt"

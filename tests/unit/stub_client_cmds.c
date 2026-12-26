@@ -147,7 +147,7 @@ void Key_WriteConsoleHistory(void) { UNREACHED; kbd_Key_WriteConsoleHistory(); }
 void M_AddToServerList(netadr_t adr, char *info) { UNREACHED; }
 void M_Free(void) { UNREACHED; }
 void M_Init(void) { UNREACHED; }
-void OGG_InitTrackList(void) { UNREACHED; }
+void OGG_InitTrackList(void) { }	/* "music" of the options menu comes on (TASK384) */
 void OGG_RecoverState(void) { UNREACHED; }
 void OGG_SaveState(void) { UNREACHED; }
 int OGG_Status(void) { UNREACHED; return 0; }

@@ -355,7 +355,8 @@ over a stand-in for the loading of a renderer.
 `tests/unit/test_menu_saved.c` includes the other menus, `menu.c`
 (FIX443), and stubs the few things it uses from the rest of the client.
 The Makefile cuts the speeds of `joy_sensitivity` out of `input/sdl3.c` for
-its `joy_*` tests (FIX482).
+its `joy_*` tests (FIX482), and `IN_Devices`, which says what is connected,
+for `devices_are_what_sdl_and_in_touch_say` (TASK384).
 Its tests set `stub_real_menus`, so that the video menu of
 `tests/unit/test_gfx_saved.c` opens its pages in that file's stack too.
 It reads `docs/menus/AUDIT.md`, so a new menu item that writes a cvar
