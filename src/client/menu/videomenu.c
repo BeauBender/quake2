@@ -2121,15 +2121,17 @@ TuneSide(void)
 {
 	const char *spec = Cvar_VariableString("r_rt_ab");
 	const char *bar = rm_ab_bar(spec);
+	char side[64];
 
 	if (!bar)
 	{
 		Q_strlcpy(s_tune_ab_text, "showing A", sizeof(s_tune_ab_text));
 		return "your settings; Enter flips to B";
 	}
-	if (!strncmp(spec, "B: preset ", 10))
+	snprintf(side, sizeof(side), "%.*s", (int)(bar - spec), spec);
+	if (!strncmp(side, "B: preset ", 10))
 	{
-		snprintf(s_tune_ab_text, sizeof(s_tune_ab_text), "showing %.*s", Q_min((int)(bar - spec) - 10, 10), spec + 10);
+		snprintf(s_tune_ab_text, sizeof(s_tune_ab_text), "showing %.10s", side + 10);
 		return "B, a saved set; Enter flips to A";
 	}
 	Q_strlcpy(s_tune_ab_text, "showing B", sizeof(s_tune_ab_text));
@@ -2883,13 +2885,19 @@ static menulist_s s_perf_list;
 static char s_perf_text[VIDPERF_COUNT][48];
 static const char *s_perf_names[VIDPERF_COUNT + 1];
 
+static const char *
+PerfDisplayHelp(const char *why)
+{
+	return why ? why : "frame rate and times on the screen";
+}
+
 static void
 PerfDisplayChanged(void *unused)
 {
 	const perfmode_t r = PerfDisplay_Mode(s_perf_list.curvalue, s_built_renderer);
 	float showfps, hud;
 
-	s_perf_list.generic.statusbar = r.text;
+	s_perf_list.generic.statusbar = PerfDisplayHelp(r.text);
 	if (r.enabled)
 	{
 		PerfDisplay_Values(s_perf_list.curvalue, &showfps, &hud);
@@ -2922,7 +2930,7 @@ PerfDisplayInit(int y)
 	s_perf_list.itemnames = s_perf_names;
 	s_perf_list.curvalue = PerfDisplay_Index(Cvar_VariableValue("cl_showfps"),
 			Cvar_VariableValue("metal_hud"));
-	s_perf_list.generic.statusbar = PerfDisplay_Mode(s_perf_list.curvalue, s_built_renderer).text;
+	s_perf_list.generic.statusbar = PerfDisplayHelp(PerfDisplay_Mode(s_perf_list.curvalue, s_built_renderer).text);
 }
 
 /*

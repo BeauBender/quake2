@@ -1743,6 +1743,10 @@ test_advanced_page(void)
 			RTSays("flat light", avail, avail ? "grey in place of the lightmaps" : "this device traces no rays");
 			RTSays("debug view", avail, avail ? "one effect alone, while it is on" : "this device traces no rays");
 			RTSays("showing A", 1, "your settings; Enter flips to B");
+			RTSays("performance info", 1, "frame rate and times on the screen");
+			RTStep("performance info", 1);
+			RTSays("performance info", 1, "frame rate and times on the screen");
+			RTStep("performance info", -1);
 			RTSays("save set", 0, "the name is empty");
 			RTSays("optimizer...", 1, "finds settings that hold a frame rate");
 		}
