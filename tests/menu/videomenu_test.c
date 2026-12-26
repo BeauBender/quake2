@@ -2370,7 +2370,7 @@ test_graphics_presets(void)
 	CHECK(GfxItem(page, "fit 3D resolution")->flags & QMF_GRAYED, "fit live under Custom");
 	SetCv(VIDGFX_SAVED_CVAR, "");	/* the one that is named was applied last, or none was */
 	GfxSet(VIDGFX_BALANCED, 1);
-	SetCv("optimize_rank", "hdr rt \"resolution\x01");   /* the player's own; a quote and a control byte stripped */
+	SetCv("optimize_rank", "hdr rt \"resolution\x01");	/* the player's own, of whatever text */
 	Open("metal", "15");
 	page = FitPage();
 	CHECK(!(GfxItem(page, "fit 3D resolution")->flags & QMF_GRAYED), "fit greyed under Balanced");
@@ -2382,9 +2382,8 @@ test_graphics_presets(void)
 		((menucommon_s *)page->items[page->cursor])->statusbar &&
 		strstr(((menucommon_s *)page->items[page->cursor])->statusbar, "ENDS"), "fit does not warn first");
 	Menu_SelectItem(page);
-	/* the run turns the size alone and leaves the rank; the line after it sets the same rank again */
-	CHECK(!strcmp(cbuf_last, "optimize run fitted\nset optimize_rank \"hdr rt resolution\"\n"), "fit queued %s",
-		cbuf_last);
+	/* the run turns the size alone and leaves the rank */
+	CHECK(!strcmp(cbuf_last, "optimize run fitted\n"), "fit queued %s", cbuf_last);
 	CHECK(res_from_menu == 1, "fit's end does not open the result screen");
 	CHECK(res_fits == 1, "fit's run does not turn the size alone");
 	CHECK(!strcmp(Str("optimize_rank"), "hdr rt \"resolution\x01"), "fit wrote the rank: %s", Str("optimize_rank"));	/* TASK379 */

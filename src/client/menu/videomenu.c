@@ -165,6 +165,7 @@ GetCustomValue(menulist_s *list)
 }
 
 static void VideoMenu_Init(void);
+static void LeaveMark(const menucommon_s *item, const char *cvar, qboolean servers);
 static const char *Shown(const char *cvar);
 
 /* the same as a number */
@@ -192,7 +193,10 @@ ApplyFilter(void* unused)
 {
 	if (VidRules_Renderer(VID_RunningRenderer()) == VIDREF_METAL && s_filter_list.curvalue < gl_filter_list_len)
 	{
+		const qboolean servers = Cvar_ServerWrote("gl_texturemode");
+
 		Cvar_SetByPlayer("gl_texturemode", gl_filter_list[s_filter_list.curvalue]);
+		LeaveMark(&s_filter_list.generic, "gl_texturemode", servers);
 	}
 }
 
@@ -452,8 +456,10 @@ Was(const char *cvar)
 	return (was_t){ Cvar_VariableValue(cvar), Cvar_ServerWrote(cvar), Cvar_OwnUnder(cvar) };
 }
 
-/* the settings that the player moved since the video page was opened, on it and on the pages behind it */
-static struct { const char *cvar; const menucommon_s *item; } s_mine[48];
+/* the settings that the player moved since the video page was opened, on it and on the pages behind it. Each row that writes
+   one notes it (MineNote): vidpage_every_row_keeps_the_players_choice finds a row that does not, and
+   vidpage_every_row_in_one_visit that there is room for all */
+static struct { const char *cvar; const menucommon_s *item; } s_mine[64];
 static int s_nmine;
 
 /* the server's value is there again in the place of what the player moved cvar to: as if they had not moved it, so that leaving
@@ -2005,7 +2011,7 @@ RTMenu_Show(void)
 		(vidrule_t){ 1, "again: every row here and the amounts" } : all);
 }
 
-/* a row was moved: a slider has written its own cvar */
+/* a row was moved: a slider has written its own cvar, or its half of the pair */
 static void
 RowChanged(void *self)
 {
@@ -2015,6 +2021,7 @@ RowChanged(void *self)
 
 	if (g->type != MTYPE_SPINCONTROL)
 	{
+		LeaveMark(g, r->c->cvar, r->slider.by_server);
 		RTMenu_Show();
 		return;
 	}
@@ -2030,6 +2037,7 @@ RowChanged(void *self)
 		for (int i = 1; i < VidRules_NumDebugViews(); i++)
 		{
 			Cvar_SetValueByPlayer(VidRules_DebugView(i), (i == step) ? 1.0f : 0.0f);
+			MineNote(g, VidRules_DebugView(i));
 		}
 	}
 	else
@@ -2427,6 +2435,7 @@ OptRankChanged(void *self)
 	if (VidRules_OptimizeMove(rank, &n, l->generic.localdata[0], l->curvalue))
 	{
 		OptWriteRank(rank, n);
+		MineNote(&l->generic, "optimize_rank");
 	}
 	OptMenu_Values();
 	OptMenu_Rules();
@@ -3928,6 +3937,7 @@ GfxRestore(void *unused)
 		if (VidRules_GfxSavedValue(saved, i, v, sizeof(v)))
 		{
 			restart |= GfxWrite(i, v, false);
+			MineNote(&s_gfx_restore.generic, VidRules_GfxRow(i)->cvar);
 			if (VidRules_GfxRow(i)->effect)
 			{
 				s_light_wrote = -1;	/* the player's again, also where the row had written the same */
@@ -3947,8 +3957,6 @@ GfxRestore(void *unused)
 static void
 GfxFit(void *unused)
 {
-	char line[160];
-
 	if (s_gfx_fit.generic.flags & QMF_GRAYED)
 	{
 		return;
@@ -3961,35 +3969,14 @@ GfxFit(void *unused)
 		return;
 	}
 	M_SetArmed(&s_gfx_fit_armed, 0);
-	/* the line after the run sets the player's rank again, which changes nothing any more: the run leaves it alone
-	   (Optimize_FitFromMenu, TASK379). A quote or a control byte is dropped so the value stays one quoted argument. A
-	   rank a server wrote is not written back as the player's (FIX158). */
-	if (Cvar_ServerWrote("optimize_rank"))
-	{
-		Q_strlcpy(line, "optimize run fitted\n", sizeof(line));
-	}
-	else
-	{
-		const char *old = Cvar_VariableString("optimize_rank");
-		size_t n = (size_t)snprintf(line, sizeof(line), "optimize run fitted\nset optimize_rank \"");
-
-		for (; *old && n < sizeof(line) - 3; old++)
-		{
-			if (*old != '"' && (unsigned char)*old >= ' ')
-			{
-				line[n++] = *old;
-			}
-		}
-		Q_strlcpy(line + n, "\"\n", sizeof(line) - n);
-	}
-	if (!Cbuf_Fits(strlen(line) + 1))
+	if (!Cbuf_Fits(strlen("optimize run fitted\n") + 1))
 	{
 		s_gfx_full = &s_gfx_fit;	/* no run is announced that the line would not start */
 		GfxFitRule();
 		return;
 	}
-	Optimize_FitFromMenu();
-	RunLine(line);
+	Optimize_FitFromMenu();	/* the player's optimize_rank stays as it is (TASK379) */
+	RunLine("optimize run fitted\n");
 }
 
 /* the speed of this device's GPU, by a short demo; the page opens again at its end (M_Menu_GfxSpeed_f) */

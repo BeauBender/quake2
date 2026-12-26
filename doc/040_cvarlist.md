@@ -889,7 +889,7 @@ on "Video: advanced".
   `vid_gpu_speed`, or a guess from `r_gpu` when it is empty), at
   the size in pixels of the frame, for Quality with the time that HDR takes,
   and the last one when none is (the first
-  item of Video options, Metal renderer only, see
+  item of the video page, Metal renderer only, see
   [Graphics presets](030_configuration.md#graphics-presets)):
 
   | The 3D view | `r_presentation` (restart) | `r_metalfx` | `r_metalfx_scale` | The four effects |

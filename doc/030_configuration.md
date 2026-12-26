@@ -138,7 +138,7 @@ configuration file or by a server is not asked about.
 
 ### Graphics presets
 
-The first item of Video options, "graphics preset", sets several of the
+The first item of the video page, "graphics preset", sets several of the
 Metal renderer's settings together. Each preset aims at a frame rate, with
 the best look that is expected to hold it on your GPU and at the size of
 your screen or window:

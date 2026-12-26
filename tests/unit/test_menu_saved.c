@@ -110,7 +110,7 @@ static const tm_page_t tm_pages[] = {
 static const char *const tm_other[] = {
 	"s_video_menu/s_gfx_restore",      /* gfx_restore_over_a_server_value_is_saved */
 	"s_video_menu/s_gfx_speed",        /* the command optimize */
-	"s_mfx_menu/s_gfx_fit",            /* the command optimize; gfx_fit_writes_back_no_rank_of_a_server */
+	"s_mfx_menu/s_gfx_fit",            /* the command optimize; gfx_fit_leaves_the_rank_alone */
 	"s_dmoptions_menu/",        /* dmflags, not archived: never in config.cfg */
 	"s_keys_menu/", "s_multiplayer_keys_menu/", "s_controller_buttons_menu/",
 	/* bindings: tests/unit/test_keybind.c */

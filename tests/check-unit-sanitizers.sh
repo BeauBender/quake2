@@ -9,7 +9,7 @@
 # copy of Makefile, third_party/sdl3.make and the directories src/,
 # tests/unit/, tests/pins/unit/ and tests/baselines/, each copied whole so
 # that a new file a unit test reads there needs no edit here, and of
-# doc/040_cvarlist.md
+# doc/040_cvarlist.md and doc/050_commands.md
 # (third_party/SDL3 is linked, not copied; the suite does not build it). So
 # build/, release/ and debug/ of this checkout, and the objects of "make
 # test", are not touched, and no config.mk of the checkout changes the flags. UPDATE_PINS= TEST_ARGS= on the make command line: it
@@ -79,9 +79,10 @@ cp -R tests/unit "${tree:?}/tests/"
 cp -R tests/pins/unit "${tree:?}/tests/pins/"
 cp -R tests/baselines "${tree:?}/tests/"
 # the documents that vidrules_gfx_presets_are_the_documented_table (FIX444) and
-# vidapply_the_documents_say_the_rule (TASK335) compare with the code
+# vidapply_the_documents_say_the_rule (TASK335) compare with the code, and those that
+# vidpage_the_manual_names_no_page_that_is_gone (TASK389) reads
 mkdir -p "${tree:?}/doc" "${tree:?}/docs/menus"
-cp doc/040_cvarlist.md "${tree:?}/doc/"
+cp doc/040_cvarlist.md doc/050_commands.md "${tree:?}/doc/"
 cp docs/menus/AUDIT.md "${tree:?}/docs/menus/"
 # and the configuration that menu_reset_gives_the_buttons_back runs (TASK384)
 mkdir -p "${tree:?}/stuff"

@@ -1,8 +1,8 @@
 # TASK379: who owns a console line and a setting
 
-Card #1651. The first change is a record and touches no code:
-[record 0021](../decisions/0021-who-owns-a-line-and-a-setting.md) has the model, the
-faults and the slices that follow. This page says how the tables of the record were
+Card #1651. [Record 0021](../decisions/0021-who-owns-a-line-and-a-setting.md) has the model, the
+faults and the slices. The record, its slices 2, 3 and 5 and the repair of two crashes of
+the music landed together, as one change. This page says how the tables of the record were
 made, and which slices are built.
 
 ## What was read
@@ -145,8 +145,11 @@ only values of the player's go through it alone.
 - No game with a real server or a real renderer was run for the slices. The functions of
   `sdl.c`, `frame.c`, `glimp_sdl3.c` and `vid.c` run in the tests as text cut out of
   their files.
-- The 238 existing tests of ownership were not run for this page, since no code
-  changed. They are in `test_cvar_source.c`, `test_cmd_playeronly.c`,
+- The 238 existing tests of ownership were not run when the tables above were made,
+  since no code had changed then. They ran unchanged and passed with slices 2, 3 and 5,
+  in the whole unit suite, but for
+  `gfx_fit_writes_back_no_rank_of_a_server`, which went later with the line that it held.
+  They are in `test_cvar_source.c`, `test_cmd_playeronly.c`,
   `test_menu_saved.c`, `test_gfx_saved.c`, `test_end_error.c`, `test_cbuf_source.c` and
   `test_alias_source.c` under `tests/unit/`.
 - Aliases and bindings keep an owner of their own by the same words. They were read

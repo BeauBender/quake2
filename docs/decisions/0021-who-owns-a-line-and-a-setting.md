@@ -235,6 +235,8 @@ order to find out whose a line is.
 Each slice is a change of its own with at most 300 lines, tests included. In none do
 `cvar_t`, the module APIs, the protocol, the savegames or an existing test of
 ownership change. The first had to wait for the new menus, so 2, 3 and 5 came before it.
+Those three did not keep to that size: they landed together with this record and the
+repair of two crashes of the music, as one change.
 
 | | What | Files | The test that is red first |
 |---|---|---|---|
@@ -273,8 +275,7 @@ registers them as saved, as the game module does. On another computer's server n
 module is loaded here, and `config.cfg` left them out. `optimize_rank` is not lent, for
 the engine does not write it any more. The run of "fit 3D resolution" takes the word
 `resolution` itself (`Optimize_FitFromMenu`). A lent rank would have waited for a run
-that may never start. The line that sets the old rank after the run is still there,
-because a test holds it, and changes nothing.
+that may never start. The line that set the old rank again after the run is gone.
 
 **Slice 5, built.** The limits of fault 5 use the write of slice 2. For fault 7 a caller
 keeps one thing more beside the value and its owner: `cvar_own_t`, the player's own
@@ -380,5 +381,6 @@ Each is the answer that can be taken back, and the owner of the repository may c
 
 ## How to go back
 
-Each slice can be reverted alone, but for 9 on 8 and 10 on 6. The record itself
+Each slice can be reverted alone, but for 9 on 8 and 10 on 6, and for 2, 3 and 5, which
+are one commit with the record. The record itself
 changes no behaviour.

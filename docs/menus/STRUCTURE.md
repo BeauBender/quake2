@@ -3,10 +3,12 @@
 **Agreed: this is the order that the settings menus get, in nine slices (the table under "The slices").** Built so far:
 slice 1, "Titles, widths, heights; what the platform lacks is not there", slice 2, "The row that switches and opens;
 Options, Mouse and keys, Touch controls", slice 3, "Gamepad, Buttons, Stick tuning, Gyro", slice 4, "What a preset
-sets", slice 5, "Ray tracing" and its amounts, and slice 6, "Textures and models". Slices 7 to 9 are not built: until each is, the menus are as
+sets", slice 5, "Ray tracing" and its amounts, slice 6, "Textures and models", and slice 7, "Video" with the pages "HDR" and
+"MetalFX". Slices 8 and 9 are not built: until each is, the menus are as
 [`AUDIT.md`](AUDIT.md) lists them. [`TASK384.md`](../runbook/TASK384.md) says what slices 1 and 2 did and what they left,
-[`TASK386.md`](../runbook/TASK386.md) the same of slice 3, [`TASK385.md`](../runbook/TASK385.md) of slice 4, and
-[`TASK388.md`](../runbook/TASK388.md) of slice 5, [`TASK387.md`](../runbook/TASK387.md) of slice 6.
+[`TASK386.md`](../runbook/TASK386.md) the same of slice 3, [`TASK385.md`](../runbook/TASK385.md) of slice 4,
+[`TASK388.md`](../runbook/TASK388.md) of slice 5, [`TASK387.md`](../runbook/TASK387.md) of slice 6, and
+[`TASK389.md`](../runbook/TASK389.md) of slice 7.
 
 TASK382 (#1654), step 5, second round. It takes the menus of
 [`AUDIT.md`](AUDIT.md) with the Metal renderer as the only one, which it is since step 4 of the card. "Today" is commit
