@@ -119,7 +119,7 @@ readers() {
 		_s=$_t/scripts/pins/scenarios/zzqcase.cfg
 		rm -f "$_s"
 		[ ! -f "$_f" ] || cp "$_f" "$_s"
-		if PINS_BIN="$_o/eng" PINS_STORE="$_o/store" PINS_DRYRUN=1 /bin/bash "$_t/scripts/pins.sh" record gl1 zzqcase > "$_o/p" 2> "$_o/e"; then
+		if PINS_BIN="$_o/eng" PINS_STORE="$_o/store" PINS_DRYRUN=1 /bin/bash "$_t/scripts/pins.sh" record soft zzqcase > "$_o/p" 2> "$_o/e"; then
 			{
 				echo ok
 				awk '{ for (i = 1; i <= NF && $i != "-portable"; i++) ;

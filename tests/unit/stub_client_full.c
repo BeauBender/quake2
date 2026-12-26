@@ -101,7 +101,7 @@ cvar_t *cl_gun, *cl_kickangles, *cl_laseralpha, *cl_loadpaused, *cl_noskins;
 cvar_t *cl_paused, *cl_predict, *cl_r1q2_lightstyle, *cl_showclamp, *cl_showmiss;
 cvar_t *cl_showfps, *cl_shownet, *cl_showspeed, *cl_timedemo, *cl_timeout;
 cvar_t *cl_vwep, *crosshair, *crosshair_color_b, *crosshair_color_g;
-cvar_t *crosshair_color_r, *crosshair_scale, *gl1_stereo, *gl1_stereo_separation;
+cvar_t *crosshair_color_r, *crosshair_scale;
 cvar_t *cl_lightlevel;
 cvar_t *horplus, *rcon_address, *rcon_client_password, *vid_renderer;
 
@@ -113,7 +113,7 @@ stub_client_cvars(void)
 		&cl_noskins, &cl_paused, &cl_predict, &cl_r1q2_lightstyle, &cl_showclamp, &cl_showmiss,
 		&cl_showfps, &cl_shownet, &cl_showspeed, &cl_timedemo, &cl_timeout,
 		&cl_vwep, &crosshair, &crosshair_color_b, &crosshair_color_g,
-		&crosshair_color_r, &crosshair_scale, &gl1_stereo, &gl1_stereo_separation,
+		&crosshair_color_r, &crosshair_scale,
 		&cl_lightlevel, &horplus, &rcon_address, &rcon_client_password, &vid_renderer };
 	size_t i;
 

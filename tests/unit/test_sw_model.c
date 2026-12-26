@@ -30,7 +30,7 @@
  */
 
 #include "test.h"
-/* test_rm_md5load.c, test_sw_draw.c and test_gl1_model.c have one of their own */
+/* test_rm_md5load.c, test_sw_draw.c and test_rm_model.c have one of their own */
 #define R_FindImage t_swm_FindImage
 #define vid_buffer_width t_swm_buffer_width
 #define r_origin t_swm_origin
@@ -75,7 +75,7 @@ qboolean R_ImageHasFreeSpace(void) { return false; }
 void t_swm_InitSkyBox(model_t *loadmodel) { (void)loadmodel; }
 void R_NewMap(void) {}
 
-/* and sw_light.c (r_newrefdef and r_modulate are test_gl1_model.c's) */
+/* and sw_light.c (r_newrefdef and r_modulate are test_rm_model.c's) */
 cvar_t *r_fullbright, *r_colorlight;
 int r_framecount;
 qboolean r_outoflights;

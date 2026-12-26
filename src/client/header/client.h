@@ -353,9 +353,6 @@ extern int num_power_sounds;
 extern int abort_cinematic;
 
 /* cvars */
-extern	cvar_t	*gl1_stereo_separation;
-extern	cvar_t	*gl1_stereo_convergence;
-extern	cvar_t	*gl1_stereo;
 extern	cvar_t	*cl_gun;
 extern	cvar_t	*cl_add_blend;
 extern	cvar_t	*cl_add_lights;
@@ -395,13 +392,6 @@ extern	cvar_t	*cin_force43;
 extern	cvar_t	*vid_fullscreen;
 extern  cvar_t  *vid_renderer;
 extern  char    vid_loaded_renderer[32];
-
-/* the renderer of a player who has chosen none */
-#ifdef __APPLE__
-#define VID_DEFAULT_RENDERER "metal"
-#else
-#define VID_DEFAULT_RENDERER "gl3"
-#endif
 
 /* The name of the renderer that runs: the loaded one, or vid_renderer while
    none is loaded. The two differ where vid_renderer was changed with no

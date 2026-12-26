@@ -163,7 +163,7 @@ typedef struct
 	// window size due to high dpi awareness.
 	void	(EXPORT *GetDrawableSize)(int* width, int* height);
 
-	// shuts down rendering (OpenGL) context.
+	// shuts down rendering context.
 	void	(EXPORT *ShutdownContext)(void);
 
 	// returns true if vsync is active, else false

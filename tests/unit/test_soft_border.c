@@ -293,7 +293,7 @@ set_cvars(void)
 {
 	static const char *const zero[] = { "r_mode", "vid_fullscreen", "sw_partialrefresh", "con_backaspect",
 		"crosshair", "netgraph", "timegraph", "debuggraph", "cl_stats", "log_stats" };
-	cvar_t *const stubs[] = { cl_paused, cl_showfps, cl_showspeed, cl_timedemo, gl1_stereo, cl_noskins, cl_vwep };
+	cvar_t *const stubs[] = { cl_paused, cl_showfps, cl_showspeed, cl_timedemo, cl_noskins, cl_vwep };
 	size_t i;
 
 	for (i = 0; i < ARRLEN(zero); i++)

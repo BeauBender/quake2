@@ -230,7 +230,7 @@ TEST(rtpreset_cvars_are_the_look)
 }
 
 /*
- * Under gl1 most tuning cvars are not registered: a save writes no line
+ * Under soft most tuning cvars are not registered: a save writes no line
  * for them (nor for a value a preset may not hold), a load creates none,
  * an empty value in a file is no setting, and the B side reads the row's
  * default where the current value is unset or may not reach r_rt_ab.

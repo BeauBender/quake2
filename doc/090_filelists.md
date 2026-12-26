@@ -27,8 +27,6 @@ level.
 # -------------------
 
 # Renderer libraries:
-/ref_gl1.dylib
-/ref_gl3.dylib
 /ref_soft.dylib
 # macOS only:
 /ref_metal.dylib

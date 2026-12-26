@@ -19,16 +19,15 @@
  *
  * =======================================================================
  *
- * The matrix arithmetic shared by ref_metal and the OpenGL-subset shim
- * (src/client/refresh/gl1/metal/), moved here from the shim's
+ * The matrix arithmetic of ref_metal, moved here from the OpenGL-subset
+ * shim (src/client/refresh/gl1/metal/, removed by TASK382), its
  * mgl_raster.c (mgl_mat_mul) and mgl_state.c (glRotatef, glTranslatef,
  * glScalef, glOrtho, glFrustum) by TASK85
  * (docs/plans/ref-metal-native.md, section 8). Column-major 4x4 as GL
  * keeps them. The product is a float sum per element; the rotation is
  * built in double and stored as float, as are the frustum and ortho
  * matrices from their double parameters; translate and scale are float.
- * Both renderers' position and depth values depend on this rounding, so
- * there is one copy.
+ * The position and depth values of a frame depend on this rounding.
  *
  * =======================================================================
  */

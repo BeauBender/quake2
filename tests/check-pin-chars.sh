@@ -21,7 +21,7 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/pinchars.XXXXXX")
 trap 'rm -rf "${tmp:?}"' EXIT
 export PINS_STORE="$tmp/store" BENCH_LOCK=0
 
-line=$(PINS_DRYRUN=1 /bin/bash scripts/pins.sh record gl1 world) || bad "the record dry run failed"
+line=$(PINS_DRYRUN=1 /bin/bash scripts/pins.sh record soft world) || bad "the record dry run failed"
 case $line in
 	*" +set con_notifytime -1 "*) ;;
 	*) bad "the record command line must pass +set con_notifytime -1: $line" ;;

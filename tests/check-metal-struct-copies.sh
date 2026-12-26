@@ -26,7 +26,7 @@
 # 3. Pairs (TASK328). A struct X that a .metal file or a header it reaches
 #    defines is paired with each struct named X, X_t, or either with rmb_ for
 #    rm_ in the headers, .c and .m files under every directory of src/ that
-#    holds a shader (ref_metal's and the shim's today). Each needs a literal
+#    holds a shader (ref_metal's today; the scratch copies have a second one). Each needs a literal
 #    sizeof assertion beside it, in the shader's file, and one for the host's
 #    in any of those files, with one value; EXCEPT names the pairs that are
 #    left out. A pair whose names differ otherwise has a row in ASSERTS. A
@@ -44,7 +44,7 @@ set -eu
 cd "$(dirname "$0")/.."
 
 MDIR=src/client/refresh/metal
-SHIM=src/client/refresh/gl1/metal
+SECOND=src/second
 
 # key file assertion-start: the rows of one key hold one value after "=="
 ASSERTS='
@@ -327,12 +327,14 @@ verdict()
 	pairs "$1"
 }
 
-# scratch ROOT: a copy of the shader directories under ROOT
+# scratch ROOT: a copy of the shader directory under ROOT, and a second
+# directory with a shader and its host header, one pair of 16 bytes
 scratch()
 {
-	mkdir -p "${1:?}/$MDIR" "${1:?}/$SHIM"
+	mkdir -p "${1:?}/$MDIR" "${1:?}/$SECOND"
 	cp -R "$MDIR/." "${1:?}/$MDIR"
-	cp -R "$SHIM/." "${1:?}/$SHIM"
+	printf '%s\n' 'struct two_view' '{' '	float4 a;' '};' 'static_assert(sizeof(two_view) == 16, "");' > "${1:?}/$SECOND/two.metal"
+	printf '%s\n' 'typedef struct' '{' '	float a[4];' '} two_view_t;' '_Static_assert(sizeof(two_view_t) == 16, "");' > "${1:?}/$SECOND/two.h"
 }
 
 fail=0
@@ -458,10 +460,10 @@ mutant pair-in-header common/rm_rts_stages.h "struct rm_rts_lo is $MDIR/rmb_rtsh
 mutant pair-new rm_rtao.metal "struct rm_surfrec is $MDIR/header/rmb.h's rm_surfrec_t, with no static_assert" '$a\
 struct rm_surfrec { uint4 w[3]; };
 '
-# the shim's shader, one float4 larger than the host's block
-mutant pair-shim ../gl1/metal/shaders.metal "mgl_uniforms is 112 bytes, $SHIM/mgl_internal.h says mgl_uniforms_t is 96" '/^	float rgb_scale1;$/a\
+# the second directory's shader, one float4 larger than the host's block
+mutant pair-second ../../../second/two.metal "two_view is 32 bytes, $SECOND/two.h says two_view_t is 16" '/^	float4 a;$/a\
 	float4 extra;
-s/static_assert(sizeof(mgl_uniforms) == 96/static_assert(sizeof(mgl_uniforms) == 112/' 2
+s/static_assert(sizeof(two_view) == 16/static_assert(sizeof(two_view) == 32/' 2
 mutant host-twice rm_rt.c "rm_rt.c: rm_gb_avx_t is $MDIR/rm_gbuf.metal's rm_gb_avx, and $MDIR/header/rm_gbuf.h defines rm_gb_avx_t too" '$a\
 typedef struct { float prev[4]; } rm_gb_avx_t;
 '
