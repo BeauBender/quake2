@@ -2195,6 +2195,37 @@ TEST(renderer_a_removed_one_is_the_default)
 	gs_teardown();
 }
 
+/* TASK382: a server's name for the renderer, removed or one that does not start: what runs in its place is as little the
+   player's choice as that was, and is not saved as theirs */
+TEST(renderer_in_place_of_a_servers_is_not_the_players)
+{
+	static const struct { const char *name, *fails, *runs; } cases[] = {
+		{ "gl1", NULL, VID_DEFAULT_RENDERER },
+		{ "gl3", NULL, VID_DEFAULT_RENDERER },
+		{ "vk", "vk", VID_DEFAULT_RENDERER },
+		{ "gl3", "metal", "soft" },	/* and the one after the default */
+	};
+
+	for (int i = 0; i < 2 * (int)ARRLEN(cases); i++)
+	{
+		const char *own = (i & 1) ? "soft" : "mylib";
+
+		gs_open(own);
+		gs_leave();
+		gs_line(false, va("set vid_renderer 9\nset vid_renderer %s\n", own));
+		T_EQ_STR(gs_saved("vid_renderer"), own);
+		gs_set(true, "vid_renderer", cases[i / 2].name);
+		gs_fails = cases[i / 2].fails;
+		gs_fails_with = "vid_renderer";
+		gs_restart();
+		T_EQ_STR(vid_loaded_renderer, cases[i / 2].runs);
+		T_EQ_STR(Cvar_VariableString("vid_renderer"), cases[i / 2].runs);
+		T_EQ_STR(gs_saved("vid_renderer"), GS_UNSAVED);
+		gs_line(false, "set vid_renderer 9\nset vid_renderer soft\n");
+	}
+	gs_teardown();
+}
+
 /* the renderer that is to run after a "no" or the end of the time, the old one or the one that the player's line chose
    meanwhile, does not start: the next one runs, and a box says so */
 TEST(try_another_renderer_after_a_no_is_said)
