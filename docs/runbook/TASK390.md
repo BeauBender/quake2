@@ -68,6 +68,7 @@ that is left alone writes no cvar, and nothing else asks for a scene. A server's
 | no level, loading, a film, a lost connection with the page open | `test_preview_without_a_game` |
 | 300 frames of each page write nothing | `test_preview_left_alone` |
 | a preset's 13 cvars at once: one scene, or 32; then none in 1000 frames | `menu_view_follows_a_preset_once` (`tests/unit/test_menu_hold.c`) |
+| the word "pause" is not over the picture | the same |
 | another level and a lost connection: no view handed over, then the new one | `menu_view_of_another_level` |
 
 Seen red while it was built: with the pad at twice its size the d-pad's upper key was taken for the console's, and letters lay

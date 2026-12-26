@@ -417,6 +417,18 @@ preset(void *arg)
 		T_EQ_INT(frames(1000, 16), 0);
 	}
 	stub_preview_shown = false;
+
+	/* the word "pause" stands over a paused game, and not over the picture beside a page */
+	start("metal");
+	Cvar_Set("scr_showpause", "1");
+	open_menu(true);
+	stub_calls.pics = 0;
+	frames(10, 16);
+	T_EQ_INT(stub_calls.pics, 10);
+	stub_preview_shown = true;
+	frames(10, 16);
+	T_EQ_INT(stub_calls.pics, 10);
+	stub_preview_shown = false;
 }
 
 TEST(menu_view_follows_a_preset_once)
