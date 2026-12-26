@@ -1612,7 +1612,7 @@ TEST(optimize_searches_the_look_that_is_drawn)
 /*
  * FIX510: the renderer writes what the device and the display can do into three cvars, and a line can write over
  * them with no frame after it that puts them back: the search keeps the answers that the run started with. A server's
- * or a demo's writes only the last of them (TASK193), so before the run, too, it says nothing of the device.
+ * or a demo's writes none of them (TASK193, FIX534), so before the run, too, it says nothing of the device.
  */
 TEST(optimize_searches_with_the_renderers_answers)
 {
@@ -1642,13 +1642,10 @@ TEST(optimize_searches_with_the_renderers_answers)
 			T_EQ_STR(got, want);
 			Cvar_Set(answers[i].cvar, answers[i].own);
 
-			if (strcmp(answers[i].cvar, "r_hdr_headroom"))
-			{
-				Cmd_ExecuteServerString(line);
-				SearchedRun(searched_ranks[r], NULL, got, sizeof(got));
-				T_EQ_STR(got, want);
-				Cvar_Set(answers[i].cvar, answers[i].own);
-			}
+			Cmd_ExecuteServerString(line);
+			SearchedRun(searched_ranks[r], NULL, got, sizeof(got));
+			T_EQ_STR(got, want);
+			Cvar_Set(answers[i].cvar, answers[i].own);
 		}
 	}
 

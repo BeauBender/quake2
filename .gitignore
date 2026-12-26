@@ -23,3 +23,4 @@
 *.a
 *.metallib
 *.dSYM/
+.DS_Store
