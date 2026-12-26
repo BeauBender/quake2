@@ -40,6 +40,11 @@
 #             decision and the reason, and appends it to
 #             $GITHUB_STEP_SUMMARY; a run id that is not digits only is
 #             refused (status 2) with no gh call;
+#   earlier   at attempt 2 the one unsuccessful job was lost, and the same job
+#             failed on a runner in attempt 1, before somebody started the
+#             run again: a re-run call. Only the latest result of a job
+#             counts, by choice (docs/runbook/PERF17.md). The stub serves the
+#             older failure to whoever asks for all attempts or for that one;
 #   limit     cap1 one attempt after the last allowed one, and far above it:
 #             skip, and the line names the limit;
 #   race      somebody else starts the run again while the script reads:
@@ -58,7 +63,7 @@
 #             attempt only, one with no limit, one whose limit is one lower or
 #             one higher, one that does not look at the attempt again before
 #             the call or after a refused one, and one that leaves the attempt
-#             out of its line.
+#             out of its line, and one that reads the jobs of all attempts.
 #
 # Every write stays under one mktemp -d directory, removed on exit.
 # Needs sh, jq, grep, sed, cmp and mktemp (no network, no real gh).
@@ -104,7 +109,21 @@ api)
 		esac
 	done
 	case $url in
-	repos/o/r/actions/runs/*/jobs\?*) f=jobs.json ;;
+	repos/o/r/actions/runs/*/attempts/*/jobs*)
+		f=jobs.json
+		if [ -f "$FIX/jobs-all.json" ]; then
+			# One attempt's jobs, out of the listing of all.
+			n=${url#*/attempts/}
+			jq ".jobs |= map(select(.run_attempt == ${n%%/*}))" "$FIX/jobs-all.json" | jq -r "$filter"
+			exit
+		fi
+		;;
+	repos/o/r/actions/runs/*/jobs\?*)
+		f=jobs.json
+		case $url in
+		*filter=all*) [ ! -f "$FIX/jobs-all.json" ] || f=jobs-all.json ;;
+		esac
+		;;
 	repos/o/r/actions/runs/*) f=run.json ;;
 	repos/o/r/actions/workflows/*/runs\?*) f=runs.json ;;
 	repos/o/r/check-runs/*/annotations\?*)
@@ -207,6 +226,7 @@ cases()
 		expect "$1" cap1 skip "the limit of $max restarts is reached"
 	done
 	att=2
+	expect "$1" earlier rerun "1 job(s) not acquired by a hosted runner, no steps; restart 2 of $max"
 	race=read
 	expect "$1" cap1 skip "the run is now at attempt 3"
 	race=call
@@ -333,6 +353,7 @@ mutant_sed no-look-after-refusal 'if [ "${now:-0}" -gt "$attempt" ]; then' \
 	'if \[ "${now:-0}" -gt "$attempt" \]; then'
 mutant_sed_jq no-attempt-in-line 'line="$me: run $id attempt $attempt: ' \
 	'line="$me: run $id attempt $attempt: ' 'line="$me: run $id: '
+mutant_sed_jq all-attempts 'jobs?filter=latest&' 'jobs?filter=latest&' 'jobs?filter=all\&'
 mutant_sed rerun-any-failure "$step_plain" "$step_test" "$ann_plain" "$ann_test"
 
 if [ "$fails" -ne 0 ]; then

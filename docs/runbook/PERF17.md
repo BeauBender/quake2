@@ -15,8 +15,12 @@ reasons and the proof.
   ([re-runs](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs)).
 - **What stops it** is read from the latest attempt. A job that passed in an earlier attempt is listed there again, with
   its runner and its steps. A job whose latest result is a failure on a runner stops the restarts, on any attempt.
-  When a person starts a run again after such a failure, the new result of that job replaces the old one: if it
-  then finds no runner, the workflow asks again.
+- **After a real failure, a person's restart counts.** An attempt after which the latest result of any job is a failure
+  on a runner is never started again by the workflow. If a person restarts a run after such a failure and the job then
+  finds no runner, the workflow asks again. This is a choice: the person already asked for a new result, and stopping
+  there would leave every further restart to a person. Run 51399657592 is an example: a job failed on a runner in attempt
+  4, attempt 5 was started from a person's account, and there the same job found no runner. The case `earlier` of the
+  check holds the choice.
 - **A cancel by a person** stops it too: the job then has the annotation "The run was canceled by", not the runner's.
 - **Two restarts at once:** the script reads the attempt first and again just before its call, and does nothing when it
   changed. When somebody comes between that look and the call, GitHub has to refuse the second call; the script then
@@ -51,8 +55,9 @@ gh api repos/OWNER/REPO/actions/runs/RUN/attempts/N --jq '[.run_attempt, .trigge
 
 `tests/check-capacity-rerun.sh` runs one and two lost jobs, a failed job, a mix, a job that ran and carries the marker, a
 missing annotation and an unreadable listing at attempts 1, 2 and 10; attempts 11 and 40; a restart by somebody else before
-and at the call; and a refused call. Seven new mutants: the first attempt only, no limit, a limit one lower or one higher,
-no second look, no look after a refusal, no attempt in the line.
+and at the call; a refused call; and a run whose job failed on a runner in attempt 1 and found none in attempt 2. Eight
+new mutants: the first attempt only, no limit, a limit one lower or one higher, no second look, no look after a refusal,
+no attempt in the line, the jobs of all attempts instead of the latest.
 
 The script was also run, reading only, on all 293 attempts of the 67 runs above, with the listing of newer runs and
 the restart itself replaced:
