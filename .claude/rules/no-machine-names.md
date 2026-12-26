@@ -26,9 +26,10 @@ on or the account it runs under.
 - **The plugin version this needs.** The loop's settings are in
   `.claude/maxine-agents.json`. Versions 0.33.7 and 0.38.0 of the plugin read
   that name. Version 0.30.1 does not: it takes this repository for one that
-  does not use the loop, and prints nothing about it. If the installed `maxine-agents` plugin is older than 0.33.7
-  (`claude plugin list` shows the version), do not claim, push or merge
-  anything: tell the owner to update it with
+  does not use the loop, and prints nothing about it. If the installed
+  `maxine-agents` plugin is older than 0.33.7 (`claude plugin list` shows the
+  version), do not claim, push or merge anything: tell the owner to update it
+  with
   `claude plugin update maxine-agents@<marketplace>`, then `/reload-plugins`.
 - **How to check.** Compare against `hostname -s` and `whoami`, read at the
   time you check, with the shim off `PATH`. Never write the values down.
