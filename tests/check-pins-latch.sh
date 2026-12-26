@@ -46,8 +46,8 @@ expect_seed() {
 off='dir=|scenario=pin|capture=0|invalid=0|record=|replay='
 refused_pin='dir=|scenario=pin|capture=0|invalid=1|record=|replay='
 expect "$off"
-expect 'dir=/s/w/gl1/x|scenario=world|capture=30|invalid=0|record=|replay=' \
-	+set pins_dir /s/w/gl1/x +set pins_scenario world +set pins_capture 30
+expect 'dir=/s/w/soft/x|scenario=world|capture=30|invalid=0|record=|replay=' \
+	+set pins_dir /s/w/soft/x +set pins_scenario world +set pins_capture 30
 expect 'dir=/s|scenario=rt-ao|capture=5|invalid=0|record=|replay=' \
 	+set pins_dir /s +set pins_scenario rt-ao +set pins_capture 5
 expect 'dir=/b|scenario=pin|capture=7|invalid=0|record=|replay=' \
@@ -210,7 +210,7 @@ for cfg in scripts/pins/scenarios/*.cfg; do
 	scen=$(basename "$cfg" .cfg)
 	demo=demo1.dm2
 	[ "$scen" != cinematic ] || demo=idlog.cin # record pairs the cinematic scenario with a .cin
-	line=$(PINS_DEMO=$demo PINS_DRYRUN=1 PINS_STORE=/s PINS_BASEDIR=/b bash scripts/pins.sh record gl1 "$scen")
+	line=$(PINS_DEMO=$demo PINS_DRYRUN=1 PINS_STORE=/s PINS_BASEDIR=/b bash scripts/pins.sh record soft "$scen")
 	set -f
 	# shellcheck disable=SC2086
 	set -- $line
@@ -219,7 +219,7 @@ for cfg in scripts/pins/scenarios/*.cfg; do
 	got=$("$tmp/latch" "$@") || bad "scenario $scen: the engine refuses its command line ($# arguments)"
 	got=$(printf '%s\n' "$got" | sed -n 1p)
 	case $got in
-		"dir=/s/$scen/gl1/"*"|scenario=$scen|capture=30|invalid=0|record=trace.q2r|replay=") ;;
+		"dir=/s/$scen/soft/"*"|scenario=$scen|capture=30|invalid=0|record=trace.q2r|replay=") ;;
 		*) bad "scenario $scen: latched '$got'" ;;
 	esac
 done

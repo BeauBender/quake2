@@ -8,8 +8,6 @@ src/client/cl_main.c	CL_Record_f	?	FS_SafeRelativeName
 src/client/cl_main.c	CL_WriteConfiguration	w	fixed-name
 src/client/cl_upscale.c	CL_UpscaleWriteFile	open	engine-path
 src/client/menu/rtpreset.c	RTP_SaveRows	w	RTP_NameOk
-src/client/refresh/gl1/metal/mgl_frame.c	mgl_dump_open	open	engine-path
-src/client/refresh/gl1/metal/mgl_frame.c	mgl_dump_open	?	engine-path
 src/client/vid/refrecord.c	Rec_StartRecord	wb	engine-path
 src/client/vid/vid.c	VID_PinManifest	ab	engine-path
 src/client/vid/vid.c	VID_WriteTGA	wb	engine-path

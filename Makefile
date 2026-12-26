@@ -5,14 +5,12 @@
 #  - Client (quake2)                                     #
 #  - Server (q2ded)                                      #
 #  - Quake II Game (baseq2)                              #
-#  - Renderer libraries (gl1, gl3, soft)                 #
+#  - Renderer libraries (soft, metal)                    #
 #                                                        #
 # Base dependencies:                                     #
 #  - SDL 3 (vendored in third_party/SDL3 and built      #
 #    statically on OS X; system SDL3 via pkgconf        #
 #    elsewhere)                                         #
-#  - libGL                                               #
-#  - Vulkan headers                                      #
 #                                                        #
 # Optional dependencies:                                 #
 #                                                        #
@@ -68,7 +66,7 @@
 #   ref_*.dylib, GetGameAPI and GetRefAPI are resolved at link time.
 #   Builds only the client (make STATIC_MODULES=1 client).
 # STATIC_RENDERER
-#   The renderer linked in by STATIC_MODULES=1: soft (default), gl1
+#   The renderer linked in by STATIC_MODULES=1: soft (default)
 #   or metal.
 # STATIC_ROOT
 #   Where a STATIC_MODULES=1 build writes its objects (STATIC_ROOT/obj-<renderer>)
@@ -110,16 +108,8 @@ WITH_SYSTEMDIR:=""
 # Enable XDG directories support
 WITH_XDG:=yes
 
-# WITH_METAL_SHIM
-# macOS only. Builds ref_gl1 against the in-tree OpenGL subset on
-# Metal (src/client/refresh/gl1/metal/) instead of Apple's OpenGL
-# framework, for Macs where OpenGL is unavailable. Needs the Xcode
-# Metal toolchain (xcrun metal); writes ref_gl1.metallib next to
-# ref_gl1.dylib. Work in progress: see doc/100_renderpins.md.
-WITH_METAL_SHIM:=no
-
 # METAL_SHADERS
-# macOS only, for ref_metal and the WITH_METAL_SHIM ref_gl1. "yes"
+# macOS only, for ref_metal. "yes"
 # compiles the shaders to a .metallib with xcrun metal. "no" builds the
 # C and Objective-C objects and the dylibs only, without the shader
 # compile and its toolchain check, so the build runs on a machine that
@@ -685,18 +675,15 @@ ifneq ($(YQ2_OSTYPE), Darwin)
 $(error STATIC_MODULES=1 is for macOS only)
 endif
 ifneq ($(words $(STATIC_RENDERER)),1)
-$(error STATIC_RENDERER must be exactly one of soft, gl1 or metal, not "$(STATIC_RENDERER)")
+$(error STATIC_RENDERER must be soft or metal, not "$(STATIC_RENDERER)")
 endif
-ifeq ($(filter $(STATIC_RENDERER),soft gl1 metal),)
-$(error STATIC_RENDERER must be exactly one of soft, gl1 or metal, not "$(STATIC_RENDERER)")
+ifeq ($(filter $(STATIC_RENDERER),soft metal),)
+$(error STATIC_RENDERER must be soft or metal, not "$(STATIC_RENDERER)")
 endif
 # Only the client is built. The recursive "make <bindir>/quake2" of the
 # client target passes the executable as its goal.
 ifneq ($(filter-out client static_modules ios ios_objects config clean cleanall %/bin/quake2,$(if $(MAKECMDGOALS),$(MAKECMDGOALS),all)),)
 $(error STATIC_MODULES=1 builds only the client: make STATIC_MODULES=1 client (or static_modules, config, clean), not "$(if $(MAKECMDGOALS),$(MAKECMDGOALS),all)")
-endif
-ifeq ($(WITH_METAL_SHIM)$(STATIC_RENDERER), yesgl1)
-$(error STATIC_MODULES=1 with STATIC_RENDERER=gl1 needs WITH_METAL_SHIM=no)
 endif
 STATIC_ROOT ?= $(BUILDDIR)/static-$(STATIC_RENDERER)
 override BINDIR := $(STATIC_ROOT)/bin
@@ -719,7 +706,7 @@ endif
 # ----------
 
 # Phony targets
-.PHONY : all client game icon server ref_gl1 ref_gl3 ref_soft ref_metal static_modules ios ios_objects macos-app
+.PHONY : all client game icon server ref_soft ref_metal static_modules ios ios_objects macos-app
 
 # ----------
 
@@ -728,7 +715,8 @@ endif
 # targets of its own.
 .DEFAULT_GOAL := all
 
-all: config client server game ref_gl1 ref_gl3 ref_soft
+# ref_metal is the default renderer on macOS.
+all: config client server game ref_soft $(if $(filter Darwin,$(YQ2_OSTYPE)),ref_metal)
 
 # the default renderer of a Mac (TASK382); METAL_SHADERS=no without the Metal compiler
 ifeq ($(YQ2_OSTYPE), Darwin)
@@ -746,7 +734,6 @@ config:
 	@echo "WITH_SYSTEMWIDE = $(WITH_SYSTEMWIDE)"
 	@echo "WITH_SYSTEMDIR = $(WITH_SYSTEMDIR)"
 	@echo "WITH_XDG = $(WITH_XDG)"
-	@echo "WITH_METAL_SHIM = $(WITH_METAL_SHIM)"
 	@echo "METAL_SHADERS = $(METAL_SHADERS)"
 	@echo "METAL_FAST_MATH = $(METAL_FAST_MATH)"
 	@echo "STATIC_MODULES = $(STATIC_MODULES), STATIC_RENDERER = $(STATIC_RENDERER)"
@@ -902,162 +889,6 @@ endif
 # ----------
 
 
-# The OpenGL 1.x renderer lib
-
-ifeq ($(YQ2_OSTYPE), Windows)
-
-ref_gl1:
-	@echo "===> Building ref_gl1.dll"
-	$(MAKE) $(BINDIR)/ref_gl1.dll
-
-$(BINDIR)/ref_gl1.dll : LDFLAGS += -shared
-$(BINDIR)/ref_gl1.dll : LDLIBS += -lopengl32
-
-else ifeq ($(YQ2_OSTYPE), Darwin)
-
-ref_gl1:
-	@echo "===> Building ref_gl1.dylib"
-	${Q}mkdir -p $(BINDIR)
-	$(MAKE) $(BINDIR)/ref_gl1.dylib
-
-
-ifeq ($(WITH_METAL_SHIM), yes)
-# The OpenGL subset on Metal: no OpenGL framework is linked.
-$(BINDIR)/ref_gl1.dylib : LDFLAGS += -shared -framework Metal -framework QuartzCore -framework Foundation
-else
-$(BINDIR)/ref_gl1.dylib : LDFLAGS += -shared -framework OpenGL
-endif
-
-# Both builds write release/ref_gl1.dylib from different objects: a
-# stamp per build relinks it whenever WITH_METAL_SHIM changes. Switching
-# to the OpenGL build also removes the shim's ref_gl1.metallib, which
-# that build does not use.
-REFGL1_MODE := $(if $(filter yes,$(WITH_METAL_SHIM)),metal,gl)
-
-$(BINDIR)/ref_gl1.dylib : $(BUILDDIR)/ref_gl1.$(REFGL1_MODE).mode
-
-$(BUILDDIR)/ref_gl1.$(REFGL1_MODE).mode:
-	${Q}mkdir -p $(@D)
-	${Q}rm -f $(BUILDDIR)/ref_gl1.*.mode
-	$(if $(filter gl,$(REFGL1_MODE)),${Q}rm -f $(BINDIR)/ref_gl1.metallib)
-	${Q}touch $@
-
-ifeq ($(WITH_METAL_SHIM), yes)
-MGL_DIR := src/client/refresh/gl1/metal
-MGL_OBJDIR := $(BUILDDIR)/ref_gl1_metal
-MGL_CFLAGS := -DMGL_RENDERER_SUFFIX=\"gl1-metal\"
-
-ifeq ($(METAL_SHADERS), yes)
-$(BINDIR)/ref_gl1.dylib : $(BINDIR)/ref_gl1.metallib
-endif
-
-# The shaders, loaded from next to the dylib at context creation.
-$(BINDIR)/ref_gl1.metallib : $(MGL_DIR)/shaders.metal $(MGL_DIR)/mgl_texenv.h \
-		src/client/refresh/metal/common/mtl_shader_math.h
-	@echo "===> METAL $<"
-	${Q}command -v xcrun >/dev/null 2>&1 || { echo "WITH_METAL_SHIM=yes needs xcrun and the Xcode Metal toolchain" >&2; exit 1; }
-	${Q}xcrun -f metal >/dev/null 2>&1 || { echo "WITH_METAL_SHIM=yes needs the Metal compiler (xcrun metal); install the Xcode Metal toolchain" >&2; exit 1; }
-	${Q}mkdir -p $(MGL_OBJDIR) $(@D)
-	${Q}xcrun -sdk macosx metal -c $< -o $(MGL_OBJDIR)/shaders.air
-	${Q}xcrun -sdk macosx metallib $(MGL_OBJDIR)/shaders.air -o $@
-
-# The shim's own sources (C, and ARC Objective-C in mgl_layer.m), without the remap.
-$(MGL_OBJDIR)/$(MGL_DIR)/%.o: $(MGL_DIR)/%.c
-	@if [ -z $(QUIET) ]; then\
-		echo "===> CC $<";\
-	fi
-	${Q}mkdir -p $(@D)
-	${Q}$(CC) -c $(CFLAGS) $(MGL_CFLAGS) $(SDLCFLAGS) $(INCLUDE) -o $@ $<
-
-$(MGL_OBJDIR)/$(MGL_DIR)/%.o: $(MGL_DIR)/%.m
-	@if [ -z $(QUIET) ]; then\
-		echo "===> CC $<";\
-	fi
-	${Q}mkdir -p $(@D)
-	${Q}$(CC) -c -fobjc-arc $(CFLAGS) $(MGL_CFLAGS) $(SDLCFLAGS) $(INCLUDE) -o $@ $<
-
-# The arithmetic shared with ref_metal (src/client/refresh/metal/common/,
-# TASK85): plain C, no shim header and no remap.
-$(MGL_OBJDIR)/src/client/refresh/metal/common/%.o: src/client/refresh/metal/common/%.c
-	@if [ -z $(QUIET) ]; then\
-		echo "===> CC $<";\
-	fi
-	${Q}mkdir -p $(@D)
-	${Q}$(CC) -c $(CFLAGS) $(INCLUDE) -o $@ $<
-
-# gl1 and the rest of ref_gl1, unchanged: <OpenGL/gl.h> resolves to the
-# shim's subset header and shim_sdl.h remaps the SDL OpenGL calls.
-$(MGL_OBJDIR)/%.o: %.c
-	@if [ -z $(QUIET) ]; then\
-		echo "===> CC $<";\
-	fi
-	${Q}mkdir -p $(@D)
-	${Q}$(CC) -c $(CFLAGS) -I$(MGL_DIR)/include -include $(MGL_DIR)/shim_sdl.h $(SDLCFLAGS) $(INCLUDE) -o $@ $<
-endif
-
-else # not Windows or Darwin
-
-ref_gl1:
-	@echo "===> Building ref_gl1.so"
-	$(MAKE) $(BINDIR)/ref_gl1.so
-
-
-$(BINDIR)/ref_gl1.so : CFLAGS += -fPIC
-$(BINDIR)/ref_gl1.so : LDFLAGS += -shared
-$(BINDIR)/ref_gl1.so : LDLIBS += -lGL
-
-endif # OS specific ref_gl1 stuff
-
-$(BUILDDIR)/ref_gl1/%.o: %.c
-	@if [ -z $(QUIET) ]; then\
-		echo "===> CC $<";\
-	fi
-	${Q}mkdir -p $(@D)
-	${Q}$(CC) -c $(CFLAGS) $(SDLCFLAGS) $(INCLUDE) -o $@ $<
-
-# ----------
-
-# The OpenGL 3.x renderer lib
-
-ifeq ($(YQ2_OSTYPE), Windows)
-
-ref_gl3:
-	@echo "===> Building ref_gl3.dll"
-	$(MAKE) $(BINDIR)/ref_gl3.dll
-
-$(BINDIR)/ref_gl3.dll : GLAD_INCLUDE = -Isrc/client/refresh/gl3/glad/include
-$(BINDIR)/ref_gl3.dll : LDFLAGS += -shared
-
-else ifeq ($(YQ2_OSTYPE), Darwin)
-
-ref_gl3:
-	@echo "===> Building ref_gl3.dylib"
-	$(MAKE) $(BINDIR)/ref_gl3.dylib
-
-$(BINDIR)/ref_gl3.dylib : GLAD_INCLUDE = -Isrc/client/refresh/gl3/glad/include
-$(BINDIR)/ref_gl3.dylib : LDFLAGS += -shared
-
-else # not Windows or Darwin
-
-ref_gl3:
-	@echo "===> Building ref_gl3.so"
-	$(MAKE) $(BINDIR)/ref_gl3.so
-
-$(BINDIR)/ref_gl3.so : GLAD_INCLUDE = -Isrc/client/refresh/gl3/glad/include
-$(BINDIR)/ref_gl3.so : CFLAGS += -fPIC
-$(BINDIR)/ref_gl3.so : LDFLAGS += -shared
-
-endif # OS specific ref_gl3 stuff
-
-$(BUILDDIR)/ref_gl3/%.o: %.c
-	@if [ -z $(QUIET) ]; then\
-		echo "===> CC $<";\
-	fi
-	${Q}mkdir -p $(@D)
-	${Q}$(CC) -c $(CFLAGS) $(SDLCFLAGS) $(INCLUDE) $(GLAD_INCLUDE) -o $@ $<
-
-# ----------
-
 # The soft renderer lib
 
 ifeq ($(YQ2_OSTYPE), Windows)
@@ -1096,9 +927,9 @@ $(BUILDDIR)/ref_soft/%.o: %.c
 
 # ----------
 
-# The native Metal renderer lib, macOS only and not part of "all"
+# The native Metal renderer lib, macOS only, where it is part of "all"
 # (docs/plans/ref-metal-native.md, section 10). C and ARC Objective-C;
-# no OpenGL is linked, SDL is the executable's (SDL_DYNAMIC_LOOKUP).
+# SDL is the executable's (SDL_DYNAMIC_LOOKUP).
 
 ifeq ($(YQ2_OSTYPE), Darwin)
 
@@ -1112,15 +943,14 @@ $(BINDIR)/ref_metal.dylib : LDFLAGS += -shared -framework Metal -framework Quart
 $(BINDIR)/ref_metal.dylib : LDFLAGS += -weak_framework MetalFX
 
 # The shaders, loaded from next to the dylib when the context is made,
-# compiled with the shim's xcrun metal flags (design section 4).
+# compiled with xcrun metal.
 ifeq ($(METAL_SHADERS), yes)
 $(BINDIR)/ref_metal.dylib : $(BINDIR)/ref_metal.metallib
 endif
 
 # METAL_FAST_MATH as the compiler's math mode (TASK261). The default, yes,
 # passes no option, so the commands are the ones it always ran. A stamp per
-# mode rebuilds the metallib whenever the mode changes, as ref_gl1's mode
-# stamp relinks its dylib.
+# mode rebuilds the metallib whenever the mode changes.
 ifeq ($(METAL_FAST_MATH), yes)
 REFMETAL_MATH_MODE := fast
 REFMETAL_MATH_FLAGS :=
@@ -1450,82 +1280,6 @@ endif
 
 # ----------
 
-REFGL1_OBJS_ := \
-	src/client/refresh/gl1/qgl.o \
-	src/client/refresh/gl1/gl1_draw.o \
-	src/client/refresh/gl1/gl1_image.o \
-	src/client/refresh/gl1/gl1_light.o \
-	src/client/refresh/gl1/gl1_lightmap.o \
-	src/client/refresh/gl1/gl1_main.o \
-	src/client/refresh/gl1/gl1_mesh.o \
-	src/client/refresh/gl1/gl1_misc.o \
-	src/client/refresh/gl1/gl1_model.o \
-	src/client/refresh/gl1/gl1_scrap.o \
-	src/client/refresh/gl1/gl1_surf.o \
-	src/client/refresh/gl1/gl1_warp.o \
-	src/client/refresh/gl1/gl1_sdl.o \
-	src/client/refresh/gl1/gl1_buffer.o \
-	src/client/refresh/files/common.o \
-	src/client/refresh/files/surf.o \
-	src/client/refresh/files/models.o \
-	src/client/refresh/files/pcx.o \
-	src/client/refresh/files/image.o \
-	src/client/refresh/files/imgdecode.o \
-	src/client/refresh/files/imgscale.o \
-	src/client/refresh/files/wal.o \
-	src/client/refresh/files/pvs.o \
-	src/client/vid/glimp_hidpi.o \
-	src/common/shared/shared.o \
-	src/common/md4.o
-
-ifeq ($(YQ2_OSTYPE), Windows)
-REFGL1_OBJS_ += \
-	src/backends/windows/shared/hunk.o
-else # not Windows
-REFGL1_OBJS_ += \
-	src/backends/unix/shared/hunk.o
-endif
-
-# ----------
-
-REFGL3_OBJS_ := \
-	src/client/refresh/gl3/gl3_draw.o \
-	src/client/refresh/gl3/gl3_image.o \
-	src/client/refresh/gl3/gl3_light.o \
-	src/client/refresh/gl3/gl3_lightmap.o \
-	src/client/refresh/gl3/gl3_main.o \
-	src/client/refresh/gl3/gl3_mesh.o \
-	src/client/refresh/gl3/gl3_misc.o \
-	src/client/refresh/gl3/gl3_model.o \
-	src/client/refresh/gl3/gl3_sdl.o \
-	src/client/refresh/gl3/gl3_surf.o \
-	src/client/refresh/gl3/gl3_warp.o \
-	src/client/refresh/gl3/gl3_shaders.o \
-	src/client/refresh/files/common.o \
-	src/client/refresh/files/surf.o \
-	src/client/refresh/files/models.o \
-	src/client/refresh/files/pcx.o \
-	src/client/refresh/files/image.o \
-	src/client/refresh/files/imgdecode.o \
-	src/client/refresh/files/imgscale.o \
-	src/client/refresh/files/wal.o \
-	src/client/refresh/files/pvs.o \
-	src/common/shared/shared.o \
-	src/common/md4.o
-
-REFGL3_OBJS_GLADE_ := \
-	src/client/refresh/gl3/glad/src/glad.o
-
-ifeq ($(YQ2_OSTYPE), Windows)
-REFGL3_OBJS_ += \
-	src/backends/windows/shared/hunk.o
-else # not Windows
-REFGL3_OBJS_ += \
-	src/backends/unix/shared/hunk.o
-endif
-
-# ----------
-
 REFSOFT_OBJS_ := \
 	src/client/refresh/soft/sw_aclip.o \
 	src/client/refresh/soft/sw_alias.o \
@@ -1691,21 +1445,6 @@ endif
 
 # Rewrite paths to our object directory.
 CLIENT_OBJS = $(patsubst %,$(BUILDDIR)/client/%,$(CLIENT_OBJS_))
-ifeq ($(WITH_METAL_SHIM), yes)
-ifneq ($(YQ2_OSTYPE), Darwin)
-$(error WITH_METAL_SHIM=yes is for macOS only)
-endif
-# The shim build keeps its objects apart, they are compiled with other flags.
-REFGL1_OBJS = $(patsubst %,$(BUILDDIR)/ref_gl1_metal/%,$(REFGL1_OBJS_)) \
-	$(patsubst %,$(BUILDDIR)/ref_gl1_metal/src/client/refresh/gl1/metal/%,\
-		mgl_state.o mgl_draw.o mgl_tex.o mgl_raster.o mgl_frame.o mgl_layer.o) \
-	$(patsubst %,$(BUILDDIR)/ref_gl1_metal/src/client/refresh/metal/common/%,\
-		mtl_matrix.o mtl_ring.o)
-else
-REFGL1_OBJS = $(patsubst %,$(BUILDDIR)/ref_gl1/%,$(REFGL1_OBJS_))
-endif
-REFGL3_OBJS = $(patsubst %,$(BUILDDIR)/ref_gl3/%,$(REFGL3_OBJS_))
-REFGL3_OBJS += $(patsubst %,$(BUILDDIR)/ref_gl3/%,$(REFGL3_OBJS_GLADE_))
 REFSOFT_OBJS = $(patsubst %,$(BUILDDIR)/ref_soft/%,$(REFSOFT_OBJS_))
 REFMETAL_OBJS = $(patsubst %,$(BUILDDIR)/ref_metal/%,$(REFMETAL_OBJS_))
 
@@ -1721,8 +1460,6 @@ GAME_OBJS = $(patsubst %,$(BUILDDIR)/baseq2/%,$(GAME_OBJS_))
 # Generate header dependencies.
 CLIENT_DEPS= $(CLIENT_OBJS:.o=.d)
 GAME_DEPS= $(GAME_OBJS:.o=.d)
-REFGL1_DEPS= $(REFGL1_OBJS:.o=.d)
-REFGL3_DEPS= $(REFGL3_OBJS:.o=.d)
 REFSOFT_DEPS= $(REFSOFT_OBJS:.o=.d)
 REFMETAL_DEPS= $(REFMETAL_OBJS:.o=.d) $(REFMETAL_AIRS:=.d)
 SERVER_DEPS= $(SERVER_OBJS:.o=.d)
@@ -1730,8 +1467,6 @@ SERVER_DEPS= $(SERVER_OBJS:.o=.d)
 # Suck header dependencies in.
 -include $(CLIENT_DEPS)
 -include $(GAME_DEPS)
--include $(REFGL1_DEPS)
--include $(REFGL3_DEPS)
 -include $(REFMETAL_DEPS)
 -include $(REFSOFT_DEPS)
 -include $(SERVER_DEPS)
@@ -1756,9 +1491,6 @@ ifeq ($(STATIC_MODULES),1)
 STATIC_GAME_OBJ := $(BUILDDIR)/static/game.o
 ifeq ($(STATIC_RENDERER),soft)
 STATIC_REF_OBJS := $(REFSOFT_OBJS)
-else ifeq ($(STATIC_RENDERER),gl1)
-STATIC_REF_OBJS := $(REFGL1_OBJS)
-STATIC_LDLIBS += -framework OpenGL
 else
 STATIC_REF_OBJS := $(REFMETAL_OBJS)
 STATIC_LDLIBS += -framework Metal -framework QuartzCore -framework Foundation $(METALFX_LDLIBS)
@@ -1937,42 +1669,6 @@ $(BINDIR)/q2ded : $(SERVER_OBJS)
 	${Q}$(CC) $(LDFLAGS) $(SERVER_OBJS) $(LDLIBS) -o $@
 endif
 
-# ref_gl1.so
-ifeq ($(YQ2_OSTYPE), Windows)
-$(BINDIR)/ref_gl1.dll : $(REFGL1_OBJS)
-	@echo "===> LD $@"
-	${Q}mkdir -p $(@D)
-	${Q}$(CC) $(LDFLAGS) $(REFGL1_OBJS) $(LDLIBS) $(DLL_SDLLDFLAGS) -o $@
-else ifeq ($(YQ2_OSTYPE), Darwin)
-$(BINDIR)/ref_gl1.dylib : $(REFGL1_OBJS)
-	@echo "===> LD $@"
-	${Q}mkdir -p $(@D)
-	${Q}$(CC) $(LDFLAGS) $(REFGL1_OBJS) $(LDLIBS) $(IMGDECODE_LDLIBS) $(SDL_DYNAMIC_LOOKUP) -o $@
-else
-$(BINDIR)/ref_gl1.so : $(REFGL1_OBJS)
-	@echo "===> LD $@"
-	${Q}mkdir -p $(@D)
-	${Q}$(CC) $(LDFLAGS) $(REFGL1_OBJS) $(LDLIBS) $(SDLLDFLAGS) -o $@
-endif
-
-# ref_gl3.so
-ifeq ($(YQ2_OSTYPE), Windows)
-$(BINDIR)/ref_gl3.dll : $(REFGL3_OBJS)
-	@echo "===> LD $@"
-	${Q}mkdir -p $(@D)
-	${Q}$(CC) $(LDFLAGS) $(REFGL3_OBJS) $(LDLIBS) $(DLL_SDLLDFLAGS) -o $@
-else ifeq ($(YQ2_OSTYPE), Darwin)
-$(BINDIR)/ref_gl3.dylib : $(REFGL3_OBJS)
-	@echo "===> LD $@"
-	${Q}mkdir -p $(@D)
-	${Q}$(CC) $(LDFLAGS) $(REFGL3_OBJS) $(LDLIBS) $(IMGDECODE_LDLIBS) $(SDL_DYNAMIC_LOOKUP) -o $@
-else
-$(BINDIR)/ref_gl3.so : $(REFGL3_OBJS)
-	@echo "===> LD $@"
-	${Q}mkdir -p $(@D)
-	${Q}$(CC) $(LDFLAGS) $(REFGL3_OBJS) $(LDLIBS) $(SDLLDFLAGS) -o $@
-endif
-
 # ref_soft.so
 ifeq ($(YQ2_OSTYPE), Windows)
 $(BINDIR)/ref_soft.dll : $(REFSOFT_OBJS)
@@ -2126,8 +1822,10 @@ TEST_OBJS = $(patsubst %,$(TESTDIR)/%,$(filter-out src/backends/unix/main.o,$(SE
 	$(TESTDIR)/src/client/vid/glimp_hidpi.o \
 	$(TESTDIR)/src/client/refresh/files/imgscale.o \
 	$(TESTDIR)/src/client/refresh/files/md5.o \
+	$(TESTDIR)/src/client/refresh/metal/common/mtl_matrix.o \
 	$(TESTDIR)/src/client/refresh/metal/rm_md5cache.o \
 	$(TESTDIR)/src/client/refresh/metal/rm_md5pure.o \
+	$(TESTDIR)/src/client/refresh/metal/rm_pure.o \
 	$(TESTDIR)/src/client/refresh/files/surf.o \
 	$(TESTDIR)/src/client/refresh/soft/sw_view.o \
 	$(patsubst %.c,$(TESTDIR)/%.o,$(TEST_SRCS))
@@ -2156,12 +1854,8 @@ $(TESTDIR)/tests/unit/test_bspgraph.o : src/client/refresh/files/models.c
 $(TESTDIR)/tests/unit/test_pvs.o : src/client/refresh/files/pvs.c
 $(TESTDIR)/tests/unit/test_sw_draw.o : src/client/refresh/soft/sw_draw.c
 $(TESTDIR)/tests/unit/test_sw_model.o : src/client/refresh/soft/sw_model.c
-$(TESTDIR)/tests/unit/test_gl1_model.o : src/client/refresh/gl1/gl1_model.c
-$(TESTDIR)/tests/unit/test_gl3_model.o : src/client/refresh/gl3/gl3_model.c
-$(TESTDIR)/tests/unit/test_gl1_image.o : src/client/refresh/gl1/gl1_image.c
-$(TESTDIR)/tests/unit/test_gl3_image.o : src/client/refresh/gl3/gl3_image.c
-# glad.h, which gl3's local.h includes, wants KHR/khrplatform.h from glad's own include directory
-$(TESTDIR)/tests/unit/test_gl3_model.o $(TESTDIR)/tests/unit/test_gl3_image.o : TEST_CFLAGS += -Isrc/client/refresh/gl3/glad/include
+$(TESTDIR)/tests/unit/test_rm_model.o : src/client/refresh/metal/rm_model.c src/client/refresh/metal/rm_warp.c src/client/refresh/metal/rm_light.c
+$(TESTDIR)/tests/unit/test_rm_image.o : src/client/refresh/metal/rm_image.c
 
 # test_imgsize.c includes these whole, and the .d files of these objects do not list them (-MMD tracks the
 # included headers, not the .c files that are included whole)
@@ -2194,12 +1888,12 @@ $(TESTDIR)/src/server/sv_save.o: TEST_CFLAGS += -UDEDICATED_ONLY
 $(TESTDIR)/src/common/clientserver.o: TEST_CFLAGS += -UDEDICATED_ONLY \
 	-DCL_Drop=stub_error_drop -DCL_Shutdown=stub_error_shutdown -DCon_Print=stub_print
 
-# test_gfx_saved.c runs the engine's own choice of a renderer, two functions, which are cut out of vid.c: the rest of it needs SDL
+# test_gfx_saved.c runs the engine's own choice of a renderer, two functions and the table of one, which are cut out of vid.c: the rest of it needs SDL
 $(TESTDIR)/tests/unit/test_gfx_saved.o: $(TESTDIR)/vid_checkchanges.inc
 $(TESTDIR)/tests/unit/test_gfx_saved.o: TEST_CFLAGS += -I$(TESTDIR)
 $(TESTDIR)/vid_checkchanges.inc: src/client/vid/vid.c
 	${Q}mkdir -p $(@D)
-	${Q}sed -n -E '/^VID_(TakeOverGL3\(const char|CheckChanges\(void\))/,/^}/{s/^VID_/static void VID_/;p;}' $< > $@
+	${Q}sed -n -E '/^static const struct .* taken_over\[\]/,/^};/p;/^VID_(TakeOverGL3\(const char|CheckChanges\(void\))/,/^}/{s/^VID_/static void VID_/;p;}' $< > $@
 
 # and test_menu_saved.c the speeds of joy_sensitivity, out of sdl3.c: what sets them, and the site in IN_Update
 $(TESTDIR)/tests/unit/test_menu_saved.o: $(TESTDIR)/joy_preset.inc $(TESTDIR)/joy_update.inc

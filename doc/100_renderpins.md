@@ -138,7 +138,7 @@ scenario plays `PINS_DEMO`, so all of them follow the same camera path.
 | `item-md5` | one item drawn from its MD5 (`r_md5 1`): a jacket armor turning on the floor, the camera as in `monster-md5`; needs `PINS_DEMO=item.dm2` from `make-demo item`; recorded with `PINS_SEED`; its log must hold the armor's line `drawn from its MD5` (FIX357) |
 | `weapon-md5` | one view weapon drawn from its MD5 (`r_md5 1`): the blaster in its idle while the player turns in place; needs `PINS_DEMO=lowsky.dm2` from `make-demo lowsky`; recorded with `PINS_SEED`; its log must hold the blaster's line `drawn from its MD5` (FIX357) |
 | `particles` | everything, including particles, dynamic lights and the screen blend |
-| `hud2d` | 2D only: status bar, crosshair, console text; the OpenGL renderers draw no screen blend there (`gl_polyblend 0`), the software renderer still darkens the screen on a pickup |
+| `hud2d` | 2D only: status bar, crosshair, console text; the Metal renderer draws no screen blend there (`gl_polyblend 0`), the software renderer still darkens the screen on a pickup |
 | `skywater` | world surfaces and sky, with the sky and water-warp settings fixed |
 | `cinematic` | a cinematic stretched over the screen; `record` needs `PINS_DEMO` naming a `.cin`, and refuses a `.cin` for any other scenario |
 
@@ -160,8 +160,8 @@ lightstyles. `particles` is judged the same way, seeded only, at
 `--threshold 0.005 --bad-threshold 0.001`: at its unseeded run-to-run
 values (`--threshold 0.02 --bad-threshold 0.25`, kept in its file as
 data) a build that draws no particles at all passes every frame. The others were identical from run to run, observed on one
-host with the software renderer (`world-fullbright` with the Metal shim
-build of gl1). `skywater` played from `water.dm2` (below) is also
+host with the software renderer (`world-fullbright` with a
+renderer that was removed, `gl1-metal`). `skywater` played from `water.dm2` (below) is also
 marked nondeterministic: the water warp follows the client's clock, and
 in a timedemo that clock follows the host whenever a frame takes longer
 than 100 ms, so a record made while the host stalls differs a little on
@@ -186,7 +186,7 @@ scripts/pins.sh record <renderer> <scenario> [--run N] [--replace]
 ```
 
 `record` starts the engine with the scenario's settings, the renderer
-(`soft`, `gl1`, `gl3`, `gl1-metal` or `metal`, see below), a fixed window size and sound off, plays
+(`soft` or `metal`), a fixed window size and sound off, plays
 `PINS_DEMO` and quits by itself when it ends. The frames land in
 `<store>/<scenario>/<renderer>/<id>/`, where `<id>` names the engine
 commit and a hash of the scenario and the `PINS_*` settings. With
@@ -210,7 +210,7 @@ the same names, and quits after the last frame. No server, demo, sound
 or input runs, so the game module may be absent. A replay is a pin run
 even without `pins_capture`: no configuration file is read or written,
 and an error stops the engine. The replay first restores the renderer
-cvars the live run had (`r_*`, `gl_*`, `gl1_*`, `gl3_*`, `sw_*`,
+cvars the live run had (`r_*`, `gl_*`, `gl1_*`, `gl3_colorlight`, `sw_*`,
 `vid_*`, from the trace), so it needs none of the scenario's settings on
 its command line; the cvars that choose the renderer, the window or the
 display mode are never changed, and nothing is saved. The trace stores
@@ -287,8 +287,8 @@ must log, in its header comment:
   `replay` fails the same way on the replayed run's log. `compare` reads the
   log beside the reference's frames and then the one beside the candidate's,
   and refuses the pair when either lacks it.
-- The rule is the same for every renderer. `gl1`, `gl3` and `soft` draw no
-  MD5, so they cannot record a scenario that names one, and a host without the
+- The rule is the same for every renderer. `soft` draws no
+  MD5, so it cannot record a scenario that names one, and a host without the
   imported files cannot either: the failure says which line is missing. Each
   `record` is a command of its own, so the other scenarios of a round are not
   affected. To run these, import the files first (`import_md5`,
@@ -388,6 +388,11 @@ One caveat: a latched renderer cvar (in this tree only `r_farsee`) is
 neither stored in the trace nor restored, so a replay uses the value of
 the replaying process. Record and replay with the same `r_farsee`.
 
+The names `gl1` and `gl1-metal` in the measurements of this page are of
+renderers that were removed (TASK382,
+[record 0020](../docs/decisions/0020-metal-only.md)); the last commit that
+builds them is tagged.
+
 Measured (TASK45) on Apple silicon, load average 1.8 to 6.0 while the
 runs went, 640x480, every 30th frame of `demo1.dm2` (23 frames;
 `cinematic` 3 frames of `idlog.cin`), `framediff` with both thresholds
@@ -410,7 +415,7 @@ measurement build only) differed on all 23 frames (worst score
 review on the same host: `world`, `hud2d`, and `particles` with
 `PINS_SEED=1`, each recorded and replayed, 23 of 23 frames identical
 each. An earlier run
-in which `gl1` could not create an OpenGL context was an environment
+in which `gl1` could not start was an environment
 condition of that host at the time, not a property of the engine.
 A live record taken while the host stalls for more than 100 ms a frame
 could differ from another live record (see `skywater` above) before
@@ -467,38 +472,6 @@ trace obtained from someone else is not supported. The checks the
 replay makes on every call are defence in depth, not a sandbox; the
 renderers' own missing bounds checks are tracked on FIX40 (issue #185).
 
-### The Metal shim build of gl1
-
-On macOS `ref_gl1` can be built against an OpenGL subset on Metal that
-lives in this tree, instead of Apple's OpenGL framework, for Macs where
-OpenGL does not work. The switch is a build variable and needs the
-Xcode Metal toolchain (`xcrun metal`):
-
-```sh
-make client game ref_gl1 WITH_METAL_SHIM=yes
-scripts/pins.sh record gl1-metal world
-```
-
-The build writes `ref_gl1.metallib` next to `ref_gl1.dylib`. The
-engine still loads it as `gl1`; the pin harness records it as
-`gl1-metal`. `record gl1-metal` asks `make` whether the shim build is
-current and checks that the module the engine loaded is that build (its
-`GL_RENDERER` string ends in `(gl1-metal)`); `record gl1` refuses frames
-from it. The shim is being built up step by step: until it draws, a
-frame from it is the cleared screen.
-
-With the environment variable `MGL_READBACK_DUMP` set to an absolute
-directory (characters `A-Z a-z 0-9 _ . / -`, no `..`), the shim also
-writes every `glReadPixels` result there, byte for byte as the renderer
-received it (bottom row first), as `mgl-readback-NNNNNN.raw`, with one
-line per read in `mgl-readback.txt`. That is the way to check a
-captured frame against the shim's own readback. Every file is created
-new and no symbolic link is followed: use an empty directory per run, as
-one that already holds a `mgl-readback.txt` turns the hook off for that
-run. At most 1000 reads are written per run; later reads are not, and
-the shim says so once on stderr. Like the frames, these files come from
-the game data and stay on the machine that made them.
-
 ### The native Metal renderer
 
 `ref_metal` is a renderer module of its own that draws with Metal
@@ -513,9 +486,8 @@ scripts/pins.sh record metal hud2d
 ```
 
 The engine loads it as `vid_renderer metal` and the pin harness records
-it as `metal`. It draws everything `gl1` draws in the scenarios above,
-and is judged against `gl1-metal` (the shim build of `gl1` on the same
-GPU), recorded with `MTL_DEBUG_LAYER=1` (Metal's validation layer) at
+it as `metal`. It is judged against a record of its
+own from before the change, with `MTL_DEBUG_LAYER=1` (Metal's validation layer) at
 `--threshold 0.005 --bad-threshold 0.001`; `models` unseeded and
 `skywater` from `water.dm2` at the values in their files, `dlights` and
 `particles` seeded only. The values and the last sweep of every scenario
@@ -530,40 +502,24 @@ with its effects off, byte for byte on the VM
 ([`docs/runbook/TASK60.md`](../docs/runbook/TASK60.md)); its pin there
 says nothing about the effect. It refuses a device older than the apple5 family. At each shutdown it
 prints its Metal objects created and destroyed, by kind, which must read
-`0 live objects`. Its frames have the size the mode asks for, as `gl1`'s
-do, also in fullscreen when the window has another size.
+`0 live objects`. Its frames have the size the mode asks for, also in fullscreen when the window has another size.
 
-### The gl1 frames on a host without accelerated OpenGL
+### Recording references
 
-`ref_gl1` first asks for an accelerated OpenGL context. If the system
-refuses it, the renderer tries once more without that requirement and
-prints `No accelerated OpenGL context available, using an unaccelerated
-one.` in the engine log. On such a host (a macOS virtual machine, for
-example) the `gl1` frames come from the system's software OpenGL
-renderer, not from a graphics card. The `GL_RENDERER` line of
-`engine.log` in the pin's directory tells which one drew them; on the
-build host it reads `Apple Software Renderer`. In this mode the renderer
-does not wait for the display to sync, as that wait does not end on a
-host that never shows the window. A machine where the accelerated
-request succeeds is not affected.
-
-### Recording the gl1 references
-
-A reference is a `gl1` record of each scenario, made once per engine
-commit on a machine where `ref_gl1` renders:
+A reference is a `metal` record of each scenario, made once per engine
+commit, before the change that is judged:
 
 ```sh
-for s in world hud2d models particles; do scripts/pins.sh record gl1 $s; done
-PINS_DEMO=water.dm2 scripts/pins.sh record gl1 skywater   # after make-demo water
-PINS_DEMO=idlog.cin PINS_EVERY=7 scripts/pins.sh record gl1 cinematic
+for s in world hud2d models particles; do scripts/pins.sh record metal $s; done
+PINS_DEMO=water.dm2 scripts/pins.sh record metal skywater   # after make-demo water
+PINS_DEMO=idlog.cin PINS_EVERY=7 scripts/pins.sh record metal cinematic
 ```
 
-To know how much two `gl1` records differ by themselves, record a scenario
+To know how much two records differ by themselves, record a scenario
 a few times (`--run 2`, `--run 3`) and compare them with each other as
-shown under *Comparing*. `soft` and `gl1` do not draw the same picture
+shown under *Comparing*. `soft` and `metal` do not draw the same picture
 (palette against true colour, filtering, lighting), so a candidate is
-judged against `gl1`, not `soft`. The measured numbers, the host and the
-renderer string are in `docs/runbook/TASK41.md`.
+judged against a record of its own renderer.
 
 ## Comparing
 
@@ -574,7 +530,7 @@ scripts/pins.sh compare <renderer> <scenario> [--ref <renderer>] [--ref-id <dir>
 The candidate is the record of this build and these `PINS_*` settings
 (run N with `--run`). The reference is the directory `--ref-id` names,
 or else the most recently modified complete record of the `--ref`
-renderer (default `gl1`) other than the candidate. `compare` prints one line per frame with its mean difference,
+renderer (default `metal`) other than the candidate. `compare` prints one line per frame with its mean difference,
 the fraction of pixels that differ by more than 8/255, and `ok` or
 `OVER`, then a summary with both thresholds (defaults 0.02 and 0.005),
 and exits non-zero when any frame is over, missing, or the frame counts
@@ -596,6 +552,38 @@ scripts/pins.sh compare soft world --run 2 --ref soft
 `replay` for a pin `replay` wrote, `live` for a record. A replay is the
 reference only when `--ref-id` names it; without it `compare` takes the
 newest live record.
+
+### Comparing with a stored set
+
+```sh
+scripts/pins.sh references <set> [--ref <renderer>] [--scenario <s>] [--record]
+```
+
+`references` compares `metal` with frames that were recorded before a
+renderer left the tree. A set is a directory of files alone; no
+renderer it names has to exist. It holds the frames as
+`<scenario>/<renderer>/<dir>/`, `SHA256SUMS` with the checksum of every
+file, `demos/` with the demos that `make-demo` made for it, and
+`sets.txt` with one line for each recording:
+
+```
+<scenario> <renderer> <dir> <demo> <every> <width>x<height> <seed or -> <frames> <score> <bad>
+```
+
+For each line (`--ref` and `--scenario` choose some) the command checks
+the checksums, takes this checkout's `metal` record for the line's
+settings from `PINS_STORE`, prints the difference of every frame as
+`compare` does, and holds it to the line's last two numbers, `--threshold`
+and `--bad-threshold`. `--record` first makes the `metal` records that
+are not in `PINS_STORE` yet. The last lines sum up each recording with
+its worst score, its worst share of differing pixels and its worst frame.
+The exit status is not 0 when a frame is over its limit, a record is
+missing, or a stored file is damaged, missing or not listed.
+
+Copy the set's `demos/*.dm2` to `baseq2/demos/` beside the binary first;
+the command says so when one is missing there or is another demo. The
+frames show the game: a set stays outside every repository that others
+can read.
 
 ## Footprint of an effect
 
@@ -701,8 +689,8 @@ how many replays there are.
 One trace, two renderers:
 
 ```sh
-scripts/pins.sh record gl1-metal world
-scripts/pins.sh replay soft world --trace-of gl1-metal
+scripts/pins.sh record metal world
+scripts/pins.sh replay soft world --trace-of metal
 scripts/pins.sh compare soft world --cand-id <the id replay printed> --ref soft
 ```
 
@@ -905,7 +893,7 @@ that inputs id exports and builds it again.
 
 | Cases | From | Metric | Settings |
 |---|---|---|---|
-| `present-<renderer>-<size>-vsync<0 or 1>`: 12, `metal` and `gl1-metal`, 640x480 and 1920x1080 windowed, 5120x2880 `vid_fullscreen 1` | FIX51 | `fps`, the timedemo's rendered rate; also `presented` and `no_drawable` over the run | stock settings, a timedemo of `demo1.dm2`, `metal_stats 1` |
+| `present-<renderer>-<size>-vsync<0 or 1>`: 6, `metal`, 640x480 and 1920x1080 windowed, 5120x2880 `vid_fullscreen 1` | FIX51 | `fps`, the timedemo's rendered rate; also `presented` and `no_drawable` over the run | stock settings, a timedemo of `demo1.dm2`, `metal_stats 1` |
 | `rt-shadows-gpu-<size>[-entities]`: 4 | TASK131 | `rts_ms`, the shadow pass's GPU time, median of the frames numbered past 100 | scenario `rt-shadows` or `rt-shadows-entities`, `pins_seed 1`, timedemo, `r_rt_stats 2` |
 | `rt-ao-gpu-<size>[-entities]`: 4 | TASK57 | `rtao_ms`, the AO pass's GPU time, past the first 100 lines | scenario `rt-ao` or `rt-ao-entities`, `pins_seed 1`, timedemo, `r_rt_stats 2` |
 | `metalfx-scaler-<size>-<spatial or temporal>-<scale>`: 12, 1920x1080 windowed and 5120x2880 fullscreen, scales 0.75, 0.5 and 0.34 | TASK111 | `scaler_ms`, the scaler pass's GPU time per view, past the first 60 lines | scenario `world`, the engine's own pace, display sync off, `vid_maxfps 300`, `metal_stats 2` |

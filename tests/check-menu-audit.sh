@@ -472,9 +472,9 @@ if [ "${MENU_AUDIT_SELFTEST:-}" != "child-$PPID" ]; then
 		'a second Menu_AddItem(&s_opt_menu, a)'
 	selfcase new-helper videomenu.c "${nl}static void${nl}TuneAddSlider(menuaction_s *x, int y)${nl}{${nl}	Menu_AddItem(&s_tune_menu, (void *)x);${nl}}" \
 		'a helper the check does not know: TuneAddSlider adds its parameter x'
-	selfcase space videomenu.c "${nl}static void${nl}AuditSelfSpace(void)${nl}{${nl}	Menu_AddItem (&s_opengl_menu, (void *)&s_new_box);${nl}}" \
+	selfcase space videomenu.c "${nl}static void${nl}AuditSelfSpace(void)${nl}{${nl}	Menu_AddItem (&s_video_menu, (void *)&s_new_box);${nl}}" \
 		'not a Menu_AddItem statement or helper call it can read'
-	selfcase cast videomenu.c "${nl}static void${nl}AuditSelfCast(menuaction_s *a, int y)${nl}{${nl}	Menu_AddItem(&s_opengl_menu, (void*)a);${nl}}" \
+	selfcase cast videomenu.c "${nl}static void${nl}AuditSelfCast(menuaction_s *a, int y)${nl}{${nl}	Menu_AddItem(&s_video_menu, (void*)a);${nl}}" \
 		'a helper the check does not know: AuditSelfCast adds its parameter a'
 	unarmed='a flag changed without M_SetArmed'
 	selfcase armed-flag videomenu.c "${nl}static int s_self_armed;${nl}${nl}static void${nl}AuditSelfArm(void *unused)${nl}{${nl}	s_self_armed = 1;${nl}}" \

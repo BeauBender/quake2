@@ -385,12 +385,13 @@ and infinities, `no` is IEEE-safe math; changing it rebuilds
 
 Clone the source from https://github.com/BeauBender/quake2.git, change
 into the *quake2/* source directory and type *make*. This builds the client,
-the dedicated server, the game library and the *ref_gl1*, *ref_gl3* and
-*ref_soft* renderers into *release/*, and on macOS the Metal renderer, the
-default there: *release/ref_metal.dylib* and *release/ref_metal.metallib*
+the dedicated server, the game library and the *ref_soft*
+renderer into *release/*, and on macOS the Metal renderer, the default
+there: *release/ref_metal.dylib* and *release/ref_metal.metallib*
 (`make ref_metal` builds it alone). After `make METAL_SHADERS=no` the Metal
-renderer does not start: the OpenGL 1.4 renderer is used, and saved as the
-choice (`vid_renderer`). A subset can be built by naming the targets, for example `make client game ref_soft`; `make config` prints what the build
+renderer does not start: the software renderer is used, and saved as the
+choice (`vid_renderer`). A subset can be built by naming the targets, for
+example `make client game ref_soft`; `make config` prints what the build
 resolved. Run it against your game data with:
 
 ```
@@ -412,7 +413,7 @@ Quake II installation.
 *quake2* executable that contains the game and one renderer. There is no
 *game.dylib* and no *ref_\*.dylib*, and the executable never calls
 `dlopen` for either: `GetGameAPI` and `GetRefAPI` are resolved by the
-linker. `STATIC_RENDERER` is `soft` (the default), `gl1` or `metal`;
+linker. `STATIC_RENDERER` is `soft` (the default) or `metal`;
 `STATIC_ROOT` sets where the objects (*obj-<renderer>/*) and the executable (*bin/*)
 go, by default `build/release/static-<renderer>/`, never *release/*. The
 default build, with its libraries, is unchanged. This is the layout the
@@ -434,7 +435,7 @@ In this build:
   game library search), so no library is opened as a module. Only the
   client is built: `make STATIC_MODULES=1 client`; any other goal
   (`all`, `server`, `game`) is an error. `STATIC_RENDERER` must be
-  exactly one of `soft`, `gl1`, `metal`.
+  `soft` or `metal`.
 * `STATIC_RENDERER=metal` needs *ref_metal.metallib* beside the
   executable (the build writes it there).
 
@@ -611,8 +612,7 @@ run.
 `make ios IOS_SDK=xrsimulator` builds the same app for the Apple Vision Pro
 simulator (`arm64-apple-xros1.0-simulator`, Xcode's visionOS platform
 needed), with its own *Info.plist* (*stuff/ios/Info-visionos.plist.in*,
-the Apple Vision device family). It runs in a window, on `ref_metal`
-(visionOS has no OpenGL), and is the iPhone build with the touch overlay,
+the Apple Vision device family). It runs in a window, on `ref_metal`, and is the iPhone build with the touch overlay,
 the on-screen keyboard and the iPhone's window hints left out (the
 on-screen keyboard is back, below). The game data goes where it does on an
 iPhone: the app's *Documents* is meant to show in the Files app under

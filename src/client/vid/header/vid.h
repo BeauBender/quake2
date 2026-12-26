@@ -29,6 +29,15 @@
 
 #include "../../../common/header/common.h"
 
+/* the renderer of a new configuration, and of one that names a renderer that was removed */
+#ifdef STATIC_MODULES
+#define VID_DEFAULT_RENDERER STATIC_RENDERER_NAME
+#elif defined(__APPLE__)
+#define VID_DEFAULT_RENDERER "metal"
+#else
+#define VID_DEFAULT_RENDERER "soft"
+#endif
+
 // FIXME: Remove it, it's unused.
 typedef struct vrect_s {
 	int				x,y,width,height;

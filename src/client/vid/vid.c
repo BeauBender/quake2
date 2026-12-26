@@ -819,6 +819,16 @@ VID_RendererSays(int print_level, const char *fmt, va_list argptr)
 	Com_VPrintf(print_level, fmt, argptr);
 }
 
+/* what Metal takes over: its name and default, and the old renderer's */
+static const struct { const char *name, *new_default, *old; float old_default; } taken_over[] = {
+	{ "gl1_particle_size", "40", "gl3_particle_size", 40 },
+	{ "gl1_particle_square", "0", "gl3_particle_square", 0 },
+	{ "r_particle_fade", "1.2", "gl3_particle_fade_factor", 1.2f },
+	{ "r_water_ripple", "1", "gl3_usefbo", 1 },	/* all that it did was the picture under water */
+	{ "gl1_intensity", "2", "gl3_intensity", 1.5f },
+	{ "r_2d_brightness", "1", "gl3_intensity_2D", 1.5f },
+};
+
 /*
  * The Metal renderer takes over what a player had set for the OpenGL 3.2
  * renderer, under the names that it reads (TASK382). That is once:
@@ -832,30 +842,32 @@ VID_RendererSays(int print_level, const char *fmt, va_list argptr)
 static void
 VID_TakeOverGL3(const char *renderer)
 {
-	static const struct { const char *old; float old_default; const char *name; float new_default; } taken[] = {
-		{ "gl3_particle_size", 40, "gl1_particle_size", 40 },
-		{ "gl3_particle_square", 0, "gl1_particle_square", 0 },
-		{ "gl3_particle_fade_factor", 1.2f, "r_particle_fade", 1.2f },
-		{ "gl3_usefbo", 1, "r_water_ripple", 1 },	/* all that it did was the picture under water */
-		{ "gl3_intensity", 1.5f, "gl1_intensity", 2 },
-		{ "gl3_intensity_2D", 1.5f, "r_2d_brightness", 1 },
-	};
+	const qboolean done = Cvar_Get("vid_gl3_taken", "0", CVAR_ARCHIVE)->value != 0;
 
-	if (Cvar_Get("vid_gl3_taken", "0", CVAR_ARCHIVE)->value || strcmp(renderer, "metal"))
+	if (!done && strcmp(renderer, "metal"))
 	{
 		return;
 	}
 	Cvar_Set("vid_gl3_taken", "1");
 
-	for (int i = 0; i < ARRLEN(taken); i++)
+	for (int i = 0; i < ARRLEN(taken_over); i++)
 	{
-		const cvar_t *was = Cvar_FindVar(taken[i].old), *now = Cvar_FindVar(taken[i].name);
+		const cvar_t *was = done ? NULL : Cvar_FindVar(taken_over[i].old), *now = Cvar_FindVar(taken_over[i].name);
+		const qboolean take = was && isfinite(was->value) && (was->value != taken_over[i].old_default) &&
+			(!now || (now->value == (float)strtod(taken_over[i].new_default, NULL)));
 
-		if (was && isfinite(was->value) && (was->value != taken[i].old_default) &&
-			(!now || (now->value == taken[i].new_default)))
+		/* Metal registers these as saved. Where it does not start, this time
+		   or later, they are saved all the same, as the mark is, or they
+		   would be gone when it starts again. */
+		if (take || now)
+		{
+			Cvar_Get(taken_over[i].name, taken_over[i].new_default, CVAR_ARCHIVE);
+		}
+
+		if (take)
 		{
 			/* a server's value stays the server's, and is not saved */
-			Cvar_SetFrom(taken[i].name, was->string, taken[i].old);
+			Cvar_SetFrom(taken_over[i].name, was->string, taken_over[i].old);
 		}
 	}
 }
@@ -1026,12 +1038,9 @@ VID_CheckChanges(void)
 		   vid_renderer value falls back to it */
 		STATIC_RENDERER_NAME
 #else
-		"gl3",
 #ifdef __APPLE__
-		/* the native Metal renderer, ahead of gl1 on macOS only (TASK93) */
 		"metal",
 #endif
-		"gl1",
 		"soft"
 #endif
 	};
@@ -1053,6 +1062,19 @@ VID_CheckChanges(void)
 	} else {
 		rs = restart_state;
 		restart_state = RESTART_NO;
+	}
+
+	/* The OpenGL renderers are gone (TASK382). A configuration that names
+	   one gets the default, and its library is not looked for: an old one
+	   may still lie beside the program. The new name is saved, so this is
+	   said once. This comes before VID_TakeOverGL3 below, which gives a player's
+	   settings to Metal alone. A pin run ends below instead, as with any
+	   other name. */
+	if (rs == RESTART_FULL && !CL_PinsRun() &&
+		(!Q_stricmp(vid_renderer->string, "gl1") || !Q_stricmp(vid_renderer->string, "gl3")))
+	{
+		Com_Printf("The renderer %s was removed, using %s.\n", vid_renderer->string, VID_DEFAULT_RENDERER);
+		Cvar_Set("vid_renderer", VID_DEFAULT_RENDERER);
 	}
 
 	if (rs == RESTART_FULL)
@@ -1288,11 +1310,7 @@ VID_Init(void)
 	// Console variables
 	vid_gamma = Cvar_Get("vid_gamma", "1.0", CVAR_ARCHIVE);
 	vid_fullscreen = Cvar_Get("vid_fullscreen", "0", CVAR_ARCHIVE);
-#ifdef STATIC_MODULES
-	vid_renderer = Cvar_Get("vid_renderer", STATIC_RENDERER_NAME, CVAR_ARCHIVE);
-#else
 	vid_renderer = Cvar_Get("vid_renderer", VID_DEFAULT_RENDERER, CVAR_ARCHIVE);
-#endif
 
 	// Commands
 	Cmd_AddCommand("vid_restart", VID_Restart_f);

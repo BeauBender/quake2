@@ -196,29 +196,28 @@ The columns:
 the page or on "apply"; the test `vidapply_the_documents_say_the_rule` compares the "applied today" cells with it.
 An "apply" with none of them changed restarts nothing, except for a preset whose restart values the renderer does not
 run, or one chosen after an `r_mode` typed in the console (FIX444). A preset written as the page is left restarts the
-renderer, too, only when it changes one of them, or when one was written since the renderer started. Metal reads gl1's cvars by gl1's names (`VidRules_Cvar`).
+renderer, too, only when it changes one of them, or when one was written since the renderer started. The `gl1_` names are Metal's, kept from a renderer that was removed (`VidRules_Cvar`).
 
 | page | item label | key | cvar or command | read | applied today | should |
 |---|---|---|---|---|---|---|
-| Video | graphics preset | `s_opengl_menu/s_gfx_list` | the look that fits the preset's frame rate: `r_presentation`, `r_metalfx`, `r_metalfx_scale`, `r_rt_denoiser`, `r_anisotropic`, `r_md5`, `r_retexturing`, `r_hdr` (TASK354, TASK374; the scaler as this GPU runs it, FIX439; `vid_preset_saved` first), also as a page is opened from Video | `client/refresh/metal/rm_main.c:RI_Init` (on `vid_restart`, for the presentation, `r_md5` and `r_retexturing`); the others as their own items | on leaving the page (Metal) | no change |
-| Video | preset actions... | `s_opengl_menu/s_gfx_action` | opens Preset actions | - | at once | no change |
-| Video | renderer | `s_opengl_menu/s_renderer_list` | `vid_renderer` | `client/vid/vid.c:VID_CheckChanges`, `VID_LoadRenderer` | apply | no change |
-| Video | video mode | `s_opengl_menu/s_mode_list` | `r_mode` | `client/refresh/metal/rm_main.c:R_SetMode` (and gl1, gl3, soft's) on `vid_restart` | apply | no change |
-| Video | brightness | `s_opengl_menu/s_brightness_slider` | `vid_gamma` | `client/refresh/gl1/gl1_main.c:RI_BeginFrame` and `client/refresh/metal/rm_main.c:RI_BeginFrame` (on `vid_restart`, through `R_InitImages`); gl3's `GL3_BeginFrame`, soft's `RE_BeginFrame` (on change) | on leaving the page (gl1, Metal); at once (gl3, soft) | no change |
-| Video | field of view | `s_opengl_menu/s_fov_slider` | `fov` | `game/player/client.c:ClientUserinfoChanged` (userinfo, sent by `client/cl_input.c:CL_SendCmd`) | at once | no change |
-| Video | ui scale | `s_opengl_menu/s_uiscale_list` | `r_hudscale`, `r_consolescale`, `r_menuscale`, `crosshair_scale` | `client/cl_screen.c:SCR_GetHUDScale`, `SCR_GetConsoleScale`, `SCR_GetMenuScale` (each frame) | at once | no change |
-| Video | fullscreen | `s_opengl_menu/s_fs_box` | `vid_fullscreen` | `client/vid/vid.c:VID_CheckChanges` (on change: `vid_restart`) | apply | no change |
-| Video | display (iOS only, greyed) | `s_opengl_menu/s_display_list` | - (`vid_displayindex` on the desktop, not a menu item there) | `client/vid/glimp_sdl3.c:CreateSDLWindow` | not a setting (greyed: one screen) | no change |
-| Video | vertical sync | `s_opengl_menu/s_vsync_list` | `r_vsync` | `client/refresh/metal/rm_main.c:RI_BeginFrame` (on change; gl1, gl3 and soft's too) | at once | no change |
-| Video | aniso filtering | `s_opengl_menu/s_af_list` | `r_anisotropic` | `client/refresh/metal/rm_main.c:RI_BeginFrame` (on change; gl1, gl3 and soft's too) | at once | no change |
-| Video | multisampling | `s_opengl_menu/s_msaa_list` | `r_msaa_samples` | `client/vid/glimp_sdl3.c:GLimp_InitGraphics`; gl1's `R_SetMode`, gl3's `GL3_SetMode` (on `vid_restart`; soft and Metal have none: greyed) | on leaving the page (gl1, gl3) | no change |
-| Video | texture filter | `s_opengl_menu/s_filter_list` | `gl_texturemode` (gl1, gl3, Metal); `sw_texture_filtering` (soft) | `client/refresh/metal/rm_main.c:RI_BeginFrame` (on change); soft's `client/refresh/soft/sw_scan.c:D_DrawSpansPow2` (each frame) | at once | no change |
-| Video | renderer options... | `s_opengl_menu/s_ropts_action` | opens Renderer options | - | at once | no change |
-| Video | ray tracing... | `s_opengl_menu/s_rt_action` | opens Ray tracing | - | at once | no change |
-| Video | presentation | `s_opengl_menu/s_pres_list` | `r_presentation`; a mode that does not apply is shown with its reason and not written | `client/refresh/metal/rm_main.c:RI_Init` (on `vid_restart`) | on leaving the page (Metal) | no change |
-| Video | performance display | `s_opengl_menu/s_perf_list` | `cl_showfps`, `metal_hud` | `client/cl_screen.c:SCR_Framecounter` (each frame); `client/refresh/metal/rm_main.c:RI_BeginFrame` (on change) | at once | no change |
-| Video | reset to default | `s_opengl_menu/s_defaults_action` | - (rebuilds the page from the cvars) | - | at once | no change |
-| Video | apply | `s_opengl_menu/s_apply_action` | `ApplyChanges` (the renderer, the mode and fullscreen, where the player changed them), then a restart and the question; the preset as by any way out | `client/vid/vid.c:VID_Restart_f` | at once | no change |
+| Video | graphics preset | `s_video_menu/s_gfx_list` | the look that fits the preset's frame rate: `r_presentation`, `r_metalfx`, `r_metalfx_scale`, `r_rt_denoiser`, `r_anisotropic`, `r_md5`, `r_retexturing`, `r_hdr` (TASK354, TASK374; the scaler as this GPU runs it, FIX439; `vid_preset_saved` first), also as a page is opened from Video | `client/refresh/metal/rm_main.c:RI_Init` (on `vid_restart`, for the presentation, `r_md5` and `r_retexturing`); the others as their own items | on leaving the page (Metal) | no change |
+| Video | preset actions... | `s_video_menu/s_gfx_action` | opens Preset actions | - | at once | no change |
+| Video | renderer | `s_video_menu/s_renderer_list` | `vid_renderer` | `client/vid/vid.c:VID_CheckChanges`, `VID_LoadRenderer` | apply | no change |
+| Video | video mode | `s_video_menu/s_mode_list` | `r_mode` | `client/refresh/metal/rm_main.c:R_SetMode` (and soft's) on `vid_restart` | apply | no change |
+| Video | brightness | `s_video_menu/s_brightness_slider` | `vid_gamma` | `client/refresh/metal/rm_main.c:RI_BeginFrame` (on `vid_restart`, through `R_InitImages`); soft's `RE_BeginFrame` (on change) | on leaving the page (Metal); at once (another renderer, soft) | no change |
+| Video | field of view | `s_video_menu/s_fov_slider` | `fov` | `game/player/client.c:ClientUserinfoChanged` (userinfo, sent by `client/cl_input.c:CL_SendCmd`) | at once | no change |
+| Video | ui scale | `s_video_menu/s_uiscale_list` | `r_hudscale`, `r_consolescale`, `r_menuscale`, `crosshair_scale` | `client/cl_screen.c:SCR_GetHUDScale`, `SCR_GetConsoleScale`, `SCR_GetMenuScale` (each frame) | at once | no change |
+| Video | fullscreen | `s_video_menu/s_fs_box` | `vid_fullscreen` | `client/vid/vid.c:VID_CheckChanges` (on change: `vid_restart`) | apply | no change |
+| Video | display (iOS only, greyed) | `s_video_menu/s_display_list` | - (`vid_displayindex` on the desktop, not a menu item there) | `client/vid/glimp_sdl3.c:CreateSDLWindow` | not a setting (greyed: one screen) | no change |
+| Video | vertical sync | `s_video_menu/s_vsync_list` | `r_vsync` | `client/refresh/metal/rm_main.c:RI_BeginFrame` (on change; soft's too) | at once | no change |
+| Video | aniso filtering | `s_video_menu/s_af_list` | `r_anisotropic` | `client/refresh/metal/rm_main.c:RI_BeginFrame` (on change; soft's too) | at once | no change |
+| Video | texture filter | `s_video_menu/s_filter_list` | `gl_texturemode` (Metal); `sw_texture_filtering` (soft) | `client/refresh/metal/rm_main.c:RI_BeginFrame` (on change); soft's `client/refresh/soft/sw_scan.c:D_DrawSpansPow2` (each frame) | at once | no change |
+| Video | renderer options... | `s_video_menu/s_ropts_action` | opens Renderer options | - | at once | no change |
+| Video | ray tracing... | `s_video_menu/s_rt_action` | opens Ray tracing | - | at once | no change |
+| Video | presentation | `s_video_menu/s_pres_list` | `r_presentation`; a mode that does not apply is shown with its reason and not written | `client/refresh/metal/rm_main.c:RI_Init` (on `vid_restart`) | on leaving the page (Metal) | no change |
+| Video | performance display | `s_video_menu/s_perf_list` | `cl_showfps`, `metal_hud` | `client/cl_screen.c:SCR_Framecounter` (each frame); `client/refresh/metal/rm_main.c:RI_BeginFrame` (on change) | at once | no change |
+| Video | reset to default | `s_video_menu/s_defaults_action` | - (rebuilds the page from the cvars) | - | at once | no change |
+| Video | apply | `s_video_menu/s_apply_action` | `ApplyChanges` (the renderer, the mode and fullscreen, where the player changed them), then a restart and the question; the preset as by any way out | `client/vid/vid.c:VID_Restart_f` | at once | no change |
 | Video question | no, go back | `s_ask_menu/s_ask_no` | the `vid_renderer`, `r_mode` and `vid_fullscreen` that ran before, then a restart; closing the page or 15 s without an answer do the same | `client/vid/vid.c:VID_Restart_f` | at once | no change |
 | Video question | yes, keep it | `s_ask_menu/s_ask_yes` | - (what "apply" wrote stays, and is saved from now on) | - | at once | no change |
 | Preset actions | restore my settings | `s_gfx_menu/s_gfx_restore` | the values in `vid_preset_saved` (the table's cvars only), then `vid_preset_saved` emptied, then `vid_restart` when needed | as the graphics preset | at once | no change |
@@ -227,10 +226,10 @@ renderer, too, only when it changes one of them, or when one was written since t
 | Preset actions | upscale textures... | `s_gfx_menu/s_gfx_upscale` | opens Upscale textures | - | at once | no change |
 | Preset actions | re-release pak0.pak | `s_gfx_menu/s_gfx_pak` | (the path for import) | - | at once | no change |
 | Preset actions | import MD5 models | `s_gfx_menu/s_gfx_import` | `import_md5 "<path>"` | `client/cl_md5import.c:CL_MD5Import_f` | at once | no change |
-| Renderer options | color intensity | `s_ropts_menu/s_intensity_slider` | `gl1_intensity` (gl1, Metal), `gl3_intensity` (gl3) | `client/refresh/metal/rm_image.c:R_InitImages` and gl1's (on `vid_restart`); gl3's `GL3_BeginFrame` (on change) | on leaving the page (gl1, Metal); at once (gl3) | no change |
-| Renderer options | overbrights | `s_ropts_menu/s_overbrightbits_slider` | `gl1_overbrightbits` (gl1, Metal), `gl3_overbrightbits` (gl3) | `client/refresh/metal/rm_main.c:RI_BeginFrame` (on change; gl1's and gl3's too) | at once | no change |
-| Renderer options | min. light level | `s_ropts_menu/s_minlight_slider` | `gl1_minlight` (gl1, Metal) | `client/refresh/metal/rm_light.c:R_InitLight`, gl1's `R_InitImages` (on `vid_restart`) | on leaving the page (gl1, Metal) | no change |
-| Renderer options | color light | `s_ropts_menu/s_colorlight_list` | `gl3_colorlight` (gl3 and metal) | `client/refresh/gl3/gl3_main.c:GL3_BeginFrame`, `client/refresh/metal/rm_main.c:RI_BeginFrame` (on change) | at once | no change |
+| Renderer options | color intensity | `s_ropts_menu/s_intensity_slider` | `gl1_intensity` (Metal) | `client/refresh/metal/rm_image.c:R_InitImages` (on `vid_restart`) | on leaving the page (Metal) | no change |
+| Renderer options | overbrights | `s_ropts_menu/s_overbrightbits_slider` | `gl1_overbrightbits` (Metal) | `client/refresh/metal/rm_main.c:RI_BeginFrame` (on change) | at once | no change |
+| Renderer options | min. light level | `s_ropts_menu/s_minlight_slider` | `gl1_minlight` (Metal) | `client/refresh/metal/rm_light.c:R_InitLight` (on `vid_restart`) | on leaving the page (Metal) | no change |
+| Renderer options | color light | `s_ropts_menu/s_colorlight_list` | `gl3_colorlight` (Metal) | `client/refresh/metal/rm_main.c:RI_BeginFrame` (on change) | at once | no change |
 | Renderer options | MetalFX scaler | `s_ropts_menu/s_mfx_scaler_list` | `r_metalfx` | `client/refresh/metal/rm_fxscene.c:RM_FX_Begin` (each frame, through `RM_FX_Read`) | at once | no change |
 | Renderer options | MetalFX scale | `s_ropts_menu/s_mfx_scale_list` | `r_metalfx_scale` | `client/refresh/metal/rm_fxscene.c:RM_FX_Begin` (each frame) | at once | no change |
 | Renderer options | drawn at ..., shown at ... | `s_ropts_menu/s_size_line` | - | `client/menu/videomenu.c:SizeLine` (each frame: `metal_view_size` with Metal, else the client's view) | not a setting (a line to read) | no change |

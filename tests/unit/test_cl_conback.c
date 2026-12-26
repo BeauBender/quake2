@@ -176,8 +176,8 @@ TEST(conback_degenerate_sizes_are_stretched)
 TEST(conback_keep43_decision)
 {
 	T_EQ_INT(Con_BackKeep43(1.0f, "metal"), 1);
-	T_EQ_INT(Con_BackKeep43(1.0f, "gl1"), 1);
-	T_EQ_INT(Con_BackKeep43(1.0f, "gl3"), 1);
+	T_EQ_INT(Con_BackKeep43(1.0f, "mylib"), 1);
+	T_EQ_INT(Con_BackKeep43(1.0f, "metal"), 1);
 	T_EQ_INT(Con_BackKeep43(1.0f, ""), 1);
 	T_EQ_INT(Con_BackKeep43(1.0f, NULL), 1);
 	T_EQ_INT(Con_BackKeep43(1.0f, "soft"), 0);
