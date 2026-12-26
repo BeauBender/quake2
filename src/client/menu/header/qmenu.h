@@ -49,6 +49,7 @@ extern const char *menu_out_sound;
 #define QMF_NUMBERSONLY         0x00000004
 #define QMF_HIGHLIGHT_IF_FOCUS  0x00000008
 #define QMF_INACTIVE            0x00000010
+#define QMF_SHUT                0x00000020	/* a row with a page behind it: every row there is grey, and the name opens nothing */
 
 enum {
 	KEYS_ALL	= 0,
@@ -66,6 +67,8 @@ typedef struct _tag_menuframework
 	void *items[64];
 
 	const char *banner;
+	const char *title;	/* a line of text above the first row, on a page with no banner */
+	int titlegap;	/* the units from it to the first row, where the page has more between them; 0: Menu_TitleGap's */
 	const char *statusbar;
 
 	void (*draw)(struct _tag_menuframework *m);
@@ -98,6 +101,7 @@ typedef struct
 	const char *statusbar;
 
 	void (*callback)(void *self);
+	void (*open)(void *self);	/* a slider or a list whose name ends in three dots: opens the page behind it */
 	void (*statusbarfunc)(void *self);
 	void (*ownerdraw)(void *self);
 	void (*cursordraw)(void *self);
@@ -174,6 +178,11 @@ void Menu_AddItem(menuframework_s *menu, void *item);
 void Menu_AdjustCursor(menuframework_s *menu, int dir);
 void Menu_Center(menuframework_s *menu);
 void Menu_Layout(menuframework_s *menu);
+/* layout functions for a page of names and values: with its middle where 18 letters of a name and 19 of a value fit the
+   smallest panel, and as far left as that allows, the view beside it left clear */
+void Menu_LayoutColumns(menuframework_s *menu);
+void Menu_LayoutLeft(menuframework_s *menu);
+int Menu_TitleGap(const menuframework_s *menu);
 void Menu_FollowWindow(menuframework_s *menu);
 void Menu_Draw(menuframework_s *menu);
 void *Menu_ItemAtCursor(menuframework_s *m);

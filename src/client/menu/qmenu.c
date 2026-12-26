@@ -26,11 +26,9 @@
 
 #include <string.h>
 #include <ctype.h>
-#if defined(__APPLE__)
-#include <TargetConditionals.h>
-#endif
 #include "../header/client.h"
 #include "header/qmenu.h"
+#include "header/vidrules.h"
 
 void IN_GetClipboardText(char *out, size_t n);
 int IN_SetClipboardText(const char *s);
@@ -478,14 +476,57 @@ Menu_Placed(menuframework_s *menu)
 void
 Menu_Center(menuframework_s *menu)
 {
+	const int gap = Menu_TitleGap(menu), top = gap ? ((menucommon_s *)menu->items[0])->y : 0;
 	int height;
 	float scale = SCR_GetMenuScale();
 
 	height = ((menucommon_s *)menu->items[menu->nitems - 1])->y;
-	height += 10;
+	height += 10 - top + gap;
 
-	menu->y = (VID_HEIGHT / scale - height) / 2;
+	menu->y = (int)((VID_HEIGHT / scale - height) / 2) + gap - top;
 	Menu_Placed(menu);
+}
+
+/*
+ * The units from the top of the page's title to its first row, 0 for a page
+ * without one: a blank row between them, less where the rows and the title
+ * would take more than 220 of the smallest panel's 240
+ */
+int
+Menu_TitleGap(const menuframework_s *menu)
+{
+	if (!menu->title || !menu->nitems)
+	{
+		return 0;
+	}
+
+	if (menu->titlegap)
+	{
+		return menu->titlegap;
+	}
+
+	return (((const menucommon_s *)menu->items[menu->nitems - 1])->y + 8 -
+		((const menucommon_s *)menu->items[0])->y + 20 <= 220) ? 20 : 12;
+}
+
+/*
+ * A name has 18 letters and ends 8 units left of the cursor, a value has 19
+ * and starts 16 right of it: 320 units with the cursor 8 left of the middle
+ */
+void
+Menu_LayoutColumns(menuframework_s *menu)
+{
+	menu->x = (int)(VID_WIDTH / 2 - 8 * SCR_GetMenuScale());
+	Menu_Center(menu);
+}
+
+void
+Menu_LayoutLeft(menuframework_s *menu)
+{
+	const int least = (int)(152 * SCR_GetMenuScale()), x = (int)(VID_WIDTH * 0.30f);
+
+	menu->x = (x > least) ? x : least;
+	Menu_Center(menu);
 }
 
 /*
@@ -537,6 +578,12 @@ Menu_Draw(menuframework_s *menu)
 	int i;
 	menucommon_s *item;
 	float scale = SCR_GetMenuScale();
+
+	if (menu->title && menu->nitems)
+	{
+		Menu_DrawString((int)((VID_WIDTH - (int)strlen(menu->title) * 8 * scale) / 2),
+			menu->y + ((menucommon_s *)menu->items[0])->y - Menu_TitleGap(menu), menu->title);
+	}
 
 	/* draw contents */
 	for (i = 0; i < menu->nitems; i++)
@@ -630,13 +677,11 @@ Menu_DrawStatusBar(const char *string)
 		Draw_Fill(0, VID_HEIGHT - 8 * scale, VID_WIDTH, 8 * scale, 4);
 		Menu_DrawString(col, VID_HEIGHT / scale - 8, string);
 	}
-#if !defined(__APPLE__) || !TARGET_OS_IOS
 	/* on iPhone and iPad the dimmed world goes on below the menu's rectangle: the empty bar was a black line over it (FIX421) */
-	else
+	else if (VidRules_Has(PLATITEM_EMPTYBAR))
 	{
 		Draw_Fill(0, VID_HEIGHT - 8 * scale, VID_WIDTH, 8 * scale, 0);
 	}
-#endif
 }
 
 /*
@@ -873,10 +918,35 @@ Menu_ItemAtCursor(menuframework_s *m)
 	return m->items[m->cursor];
 }
 
+/*
+ * The row whose name ends in three dots (TASK384): a slider or a list with
+ * a page behind it. Left and Right, and a press on the value, change the
+ * value as on any other row; Enter, the controller's A and a press on the
+ * name come here and open the page. A grey value (QMF_GRAYED) does not shut
+ * that door, QMF_SHUT does.
+ */
+static qboolean
+Menu_OpenRow(menucommon_s *item)
+{
+	if (item->flags & QMF_SHUT)
+	{
+		return false;
+	}
+
+	item->open(item);
+
+	return true;
+}
+
 qboolean
 Menu_SelectItem(menuframework_s *s)
 {
 	menucommon_s *item = (menucommon_s *)Menu_ItemAtCursor(s);
+
+	if (item && item->open)
+	{
+		return Menu_OpenRow(item);
+	}
 
 	/* A greyed item does nothing: it only shows its value and reason. */
 	if (!item || (item->flags & QMF_GRAYED))
@@ -955,6 +1025,25 @@ MenuList_Draw(menulist_s *l)
 
 		n++;
 		y += 10 * scale;
+	}
+}
+
+/* the name of a slider or a list: light as an action's where it opens a page, dark where it does not */
+static void
+RowName_Draw(const menucommon_s *item, int x, int y)
+{
+	if (!item->name)
+	{
+		return;
+	}
+
+	if (item->open && !(item->flags & QMF_SHUT))
+	{
+		Menu_DrawStringR2L(x, y, item->name);
+	}
+	else
+	{
+		Menu_DrawStringR2LDark(x, y, item->name);
 	}
 }
 
@@ -1039,11 +1128,7 @@ Slider_Draw(menuslider_s *s)
 	x_rcol = x + (RCOLUMN_OFFSET * scale);
 	y = s->generic.parent->y + s->generic.y;
 
-	if (s->generic.name)
-	{
-		Menu_DrawStringR2LDark(x + (LCOLUMN_OFFSET * scale),
-			y, s->generic.name);
-	}
+	RowName_Draw(&s->generic, x + (LCOLUMN_OFFSET * scale), y);
 
 	Draw_CharScaled(x_rcol,
 		y * scale, 128, scale);
@@ -1162,11 +1247,7 @@ SpinControl_Draw(menulist_s *s)
 	x = s->generic.parent->x + s->generic.x;
 	y = s->generic.parent->y + s->generic.y;
 
-	if (s->generic.name)
-	{
-		Menu_DrawStringR2LDark(x + (LCOLUMN_OFFSET * scale),
-			y, s->generic.name);
-	}
+	RowName_Draw(&s->generic, x + (LCOLUMN_OFFSET * scale), y);
 
 	item = GetSelectedItem(s);
 	nl = strchr(item, '\n');
@@ -1374,7 +1455,8 @@ Menu_PointerSpin(menulist_s *l)
 
 /*
  * A press on a slider is Left or Right, whichever moves the knob towards
- * it, and nothing on the slider's name.
+ * it, and nothing on the slider's name, unless that opens a page
+ * (Menu_PointerPress).
  */
 static qboolean
 Menu_PointerSlide(menuframework_s *m, menucommon_s *item, float px, float scale)
@@ -1430,7 +1512,9 @@ Menu_PointerPress(menuframework_s *m, float px, float py)
 		m->cursor = hit;
 	}
 
-	if (item->type == MTYPE_SLIDER || item->type == MTYPE_SPINCONTROL)
+	/* left of the value is the name, which is Enter where it opens a page (Menu_OpenRow) */
+	if ((item->type == MTYPE_SLIDER || item->type == MTYPE_SPINCONTROL) &&
+		!(item->open && px < m->x + item->x + RCOLUMN_OFFSET * scale))
 	{
 		return Menu_PointerSlide(m, item, px, scale) ? menu_move_sound : sound;
 	}

@@ -77,6 +77,10 @@ reflections, are yours again once the search has turned that effect off.
 
 ### Another video mode or fullscreen
 
+A Mac's video menu has the items "video mode", "fullscreen",
+"vertical sync" and "apply". An iPhone, an iPad, an Apple TV and a Vision
+Pro have one screen at its own size, and none of them.
+
 The video mode and fullscreen can leave you without a
 picture, so Video options changes them only at "apply", which restarts the renderer and then asks whether to keep
 what you see. "yes, keep it" keeps it. "no, go back", Escape, or no answer
@@ -126,7 +130,7 @@ more pixels; the preset in force keeps its look, also when you pick it again
 for HDR (below).
 
 Quality also turns HDR on (`r_hdr 1`) where the display can show it: where
-the item "HDR" of "renderer options..." can be used. Balanced and
+the item "HDR" of "render options..." can be used. Balanced and
 Performance turn HDR off. On a display that cannot show it, or while the
 game does not know yet whether it can, Quality leaves HDR off and is
 Quality all the same, and it stays Quality when the window moves to another
@@ -139,7 +143,7 @@ where all the values are that preset's. Where Quality is another preset's
 look with HDR, its line says so ("30 fps, Balanced+HDR").
 
 Stepping through the presets writes nothing. The one
-shown is written as you leave the page, or as you open "renderer
+shown is written as you leave the page, or as you open "render
 options...", "ray tracing..." or "preset actions..." from it. An item of
 the page that you move after you picked the preset, "aniso filtering" or
 "presentation", keeps your value: the rest of the preset is in force, and
@@ -176,17 +180,20 @@ what the device lacks; nothing is greyed for speed. Under another renderer
 the item is greyed with its reason.
 
 Before the first preset is written, your own values of these settings
-are kept in `vid_preset_saved`. "preset actions..." holds "restore my
+are kept in `vid_preset_saved`. "preset actions..." holds "restore
 settings", which writes them back (and a `vid_restart` if one is needed)
 and empties the save, so the next preset keeps your values again. A
 value a server had written is not yours and is not kept, so that setting
 stays at the preset's value, also when that is every one of them:
-"restore my settings" then says that none of yours was kept, and only
+"restore settings" then says that none of yours was kept, and only
 empties the save. The next preset after a restore then keeps that value
 as yours; your own was already lost to the server. While the preset you
 applied last is in force, "apply" also takes back a value of it that a
 server wrote over with the same number, so that it is saved; where you
-had set another number before the server did, it does not. "fit to this
+had set another number before the server did, it does not. An iPhone, an
+iPad, an Apple TV and a Vision Pro have no "apply": there you take such a
+value back by leaving the video menu, which does not restart the renderer
+for it. "fit to this
 Mac", with a preset in force, runs the settings optimizer (above) on the
 view's size alone (it is greyed under a preset whose view is drawn at full
 size: there is no other size to time): it sets `optimize_rank` to `resolution` for its run
@@ -195,7 +202,7 @@ wrote the rank), says first that it ends the game, and on a second
 select, without moving to another item in between, runs `optimize run
 fitted`; its result screen keeps the size it found only when you choose
 "keep" (a kept size other than the preset's reads Custom).
-"measure this device" replaces the guess about your GPU by a measurement.
+"measure speed" replaces the guess about your GPU by a measurement.
 The first select says what it will do, and that it ends the game if one is
 on; the second starts it. It plays a demo as fast as it goes for at most 15
 seconds, in one look of its own, and then opens the page again with the
@@ -207,9 +214,9 @@ again after you have played for a while if the frame rate has dropped; the
 last result counts. Measure at the screen or window size that you play at.
 It is greyed on a device without ray tracing, where all three presets are the
 stock look, and without MetalFX's temporal scaler.
-"upscale textures..." opens the upscale textures page (the only place
-that may fetch VideoToolbox's model), and "import MD5 models" runs
-`import_md5` on the path typed in the "re-release pak0.pak" field; their
+"fine textures..." opens the page that upscales textures (on a Mac the only
+place that may fetch VideoToolbox's model), and "import MD5 models" runs
+`import_md5` on the path typed in the "re-release pak0" field; their
 status lines say whether the files are there.
 
 ## Choosing a Sound System
@@ -461,7 +468,7 @@ model and player skin (`.pcx` under `models/` and `players/`, not the
 `_i.pcx` icons) into the write directory, the one the startup line
 "Using '...' for writing." names, under the same name with `.png`. With
 `r_retexturing 1` the renderer loads them at the original's size, as
-they load a texture pack.
+it loads a texture pack.
 
 The palette indices are scaled with scale2x (EPX), once per doubling,
 and converted with the game's palette as the renderer converts an 8-bit
@@ -489,9 +496,10 @@ record which one made it, so a run with the other backend skips the
 files already there unless `force` is given; the summary line names
 the backend when it is `metalfx`.
 
-The Options menu's "upscale textures" page runs the command: the
+The page "fine textures..." of the video menu's "preset actions..." runs the command: the
 factor, whether files already there are written again, and one item
-per backend. `MetalFX spatial` is greyed, with its reason, where it is
+per backend (an iPhone, an iPad, an Apple TV and a Vision Pro have
+`scale2x` alone). On a Mac `MetalFX spatial` is greyed, with its reason, where it is
 not available; the menu finds that out without making a Metal or
 MetalFX object, so on a machine where a run then finds it unsupported,
 the item is greyed with that run's reason afterwards.

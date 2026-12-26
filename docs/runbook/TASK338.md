@@ -44,7 +44,8 @@ open words are INFORM30 (#1305).
   pays the same for the in-run line.
 - **Before the start.** The run item reads "ends the game; one more play, as long as a trial, times your
   settings". Its warning (`VIDOPT_ARMED`, 75 characters) reads "ENDS the game; one more play, as long as a
-  trial: select run again to start". The console line at the start says the same.
+  trial: select run again to start". The console line at the start says the same. Both texts of the menu are shorter
+  since [TASK384](TASK384.md): a help line has 40 letters.
 - **Docs.** The plan (3.1, 3.3, 5.2 step 4, 5.4, 10), `doc/030_configuration.md`, `doc/040_cvarlist.md`
   (`optimize_state` 1) and `doc/050_commands.md` (`run` and `report`).
 
