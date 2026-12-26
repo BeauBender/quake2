@@ -8,7 +8,7 @@ Yamagi Quake II (yquake2): a GPL-2 Quake II engine descended from id Software's 
 
 ## Build
 
-GNU Make (`Makefile`) is the only build system. On macOS the client and renderers need nothing beyond Xcode's toolchain: SDL3 is built from the vendored source in `third_party/SDL3/` into a static `libSDL3.a` (`third_party/sdl3.make`), with no Homebrew or `pkgconf`. Linux, the BSDs and Windows still need the system SDL3 (found by `pkgconf`). The dedicated server and game module need nothing beyond the system toolchain.
+GNU Make (`Makefile`) is the only build system. On macOS the client and renderers need Xcode's toolchain and, for the shaders of `ref_metal`, Apple's Metal compiler, a separate Xcode component (`xcodebuild -downloadComponent MetalToolchain`; `METAL_SHADERS=no` builds without it), and nothing else: SDL3 is built from the vendored source in `third_party/SDL3/` into a static `libSDL3.a` (`third_party/sdl3.make`), with no Homebrew or `pkgconf`. Linux, the BSDs and Windows still need the system SDL3 (found by `pkgconf`). The dedicated server and game module need nothing beyond the system toolchain.
 
 ```sh
 make                      # all: client, server, game, ref_gl1, ref_gl3, ref_soft and, on macOS, ref_metal -> release/
