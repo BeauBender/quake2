@@ -1063,6 +1063,12 @@ Separator_Draw(menuseparator_s *s)
 	}
 }
 
+static float
+Slider_Value(const menuslider_s *s)
+{
+	return s->read ? s->read(s) : Cvar_VariableValue(s->cvar);
+}
+
 static qboolean
 Slider_DoSlide(menuslider_s *s, int dir)
 {
@@ -1075,7 +1081,7 @@ Slider_DoSlide(menuslider_s *s, int dir)
 		return false;
 	}
 
-	value = Cvar_VariableValue(s->cvar);
+	value = Slider_Value(s);
 
 	if (s->abs)	// absolute value treatment
 	{
@@ -1094,7 +1100,16 @@ Slider_DoSlide(menuslider_s *s, int dir)
 
 	value += dir * step;
 	s->by_server = Cvar_ServerWrote(s->cvar) != TEXT_PLAYER;
-	Cvar_SetValueByPlayer(s->cvar, ClampCvar(s->minvalue, s->maxvalue, value) * sign);
+	value = ClampCvar(s->minvalue, s->maxvalue, value) * sign;
+
+	if (s->write)
+	{
+		s->write(s, value);
+	}
+	else
+	{
+		Cvar_SetValueByPlayer(s->cvar, value);
+	}
 
 	if (s->generic.callback)
 	{
@@ -1147,7 +1162,7 @@ Slider_Draw(menuslider_s *s)
 		float value;
 		char buffer[5];
 
-		value = Cvar_VariableValue(s->cvar);
+		value = Slider_Value(s);
 		if (s->abs && value < 0)
 		{
 			value = -value;
@@ -1480,7 +1495,7 @@ Menu_PointerSlide(menuframework_s *m, menucommon_s *item, float px, float scale)
 		return false;
 	}
 
-	value = Cvar_VariableValue(s->cvar);
+	value = Slider_Value(s);
 
 	if (s->abs && value < 0)
 	{

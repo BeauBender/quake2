@@ -53,9 +53,10 @@ A restart ends a run of `upscale_textures`. So:
 
 | row | its line in a run |
 |---|---|
-| changed, and its page restarts as it is left: "brightness", "presentation", "color intensity", "min. light level", "fine models", "fine textures...", the tuning page's "presentation" | leaving restarts and ends the run |
+| changed, and its page restarts as it is left: "brightness", "ray tracing...", "color intensity", "min. light level", "fine models", "fine textures...", and a switch or "reset ray tracing" of Ray tracing after an older build's `r_presentation 1` | leaving restarts and ends the run |
 | "graphics preset" with a preset that waits and needs a restart | 30 fps, as Balanced; ends the run |
 | each action of Video with such a preset, for it is written as a page opens; "go back to" where what it writes needs a restart | this restarts and ends the run |
+| "ray tracing..." when a row of Video waits, "amounts..." and "tuning..." when one of Ray tracing does: they apply it as they open | this restarts and ends the run |
 | "apply" with none | if this restarts, it ends the run |
 
 A preset that needs no restart keeps "on leaving". Not covered: the question after a new video mode, whose "no, go back" restarts
@@ -101,7 +102,7 @@ For slice 7: `PageKey` turns Enter on a list into nothing, which would shut the 
 
 Red before the repairs of the panel: a restart ended the run after a change of "brightness" on Video; a directory `dir.png` or a dead
 link `dead.png` counted as a copy; and with "MetalFX spatial" made live on a Mac without it no test failed. Red before the
-last repairs: "graphics preset", "color intensity", "min. light level", the tuning page's "presentation", "go back to", "apply" and
+last repairs: "graphics preset", "color intensity", "min. light level", "go back to", "apply" and
 Video's three doors with a preset that waits ended a run and did not say so; "no copies yet" stood at the door after the end of a
 run whose first file came once the page behind it was left.
 

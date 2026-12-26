@@ -19,7 +19,8 @@
 #                            loop, whose label is the last
 #                            string of an entry), the ray tracing and tuning
 #                            tables of vidrules.c (rt_controls, rt_tune, whose
-#                            label is the second string of a row), the
+#                            label is the second string of a row; the row's
+#                            place, VIDAT_*, says on which of three pages), the
 #                            optimizer's opt_labels (its first VIDOPT_NPRI) and
 #                            optres_labels;
 #   <page>/<item>            an item a helper adds (TuneAddAction,
@@ -84,12 +85,23 @@
 # by a name out of a variable and that no row names, and a misspelling that has
 # a capital letter or is the name of another cvar or of a command.
 #
+# And one about the settings (TASK388): one setting, one row. A cvar that the
+# "cvar or command" column names in more than one row fails, but for the rows
+# in the list tworows, each with its reason; an exception that no row needs
+# fails too. What it cannot see: a row that changes a cvar which its cell does
+# not name.
+#
+# No setting lost (TASK388): each name of the list at the table's end, the
+# settings that the pages had before slice 5, is still in that column of some
+# row.
+#
 # Each run ends with self-tests: eight mutated copies of the menu sources (a
 # second Menu_AddItem(&s_opt_menu, a), a new helper, a Menu_AddItem with a
 # space before its parenthesis, a helper that casts its parameter with
 # (void*), and four flags changed by an assignment) must each fail with their
 # message, and one with correct code about such flags must pass; a cvar written
-# that no row names, a table with a misspelled cvar, a manual without an entry
+# that no row names, a table with a misspelled cvar, two with a second row for a
+# setting, one that leaves an exception without its row and one that lost a setting, a manual without an entry
 # and two with an entry that does not say when (one of them behind a section
 # whose head does) must fail too. The copies are
 # made with cp -RL and the appended file is rewritten, so no write follows a
@@ -133,17 +145,22 @@ bindlabels() {
 	}' "$dir/menu.c"
 }
 
-# rtlabels NAME: the label (second string) of each row of vidrules.c's NAME[]
+# rtlabels NAME PLACE: the label (second string) of each row of vidrules.c's NAME[] whose place is PLACE
+# (VIDAT_RT, VIDAT_AMOUNTS, VIDAT_TUNE), which may be on a later line of the row
 rtlabels() {
-	awk -v name="$1" '
+	awk -v name="$1" -v place="$2" '
+	function flush() { if (label != "" && row ~ (place "[^A-Z_]")) { print label } label = "" }
 	$0 ~ "^static const vidrt_control_t " name "\\[\\] = \\{" { on = 1; next }
-	on && /^};/ { on = 0 }
+	on && /^};/ { flush(); on = 0 }
 	on && /^[ \t]*\{ *"[^"]*", *"[^"]*"/ {
+		flush()
 		s = $0
 		sub(/^[ \t]*\{ *"[^"]*", *"/, "", s)
 		sub(/".*$/, "", s)
-		print s
-	}' "$dir/vidrules.c"
+		label = s
+		row = ""
+	}
+	on { row = row " " $0 }' "$dir/vidrules.c"
 }
 
 # strlabels NAME [N]: the strings of vidrules.c's const char *const NAME[...],
@@ -232,7 +249,7 @@ printf '%s\t%s\n' \
 	s_keys_menu '&s_keys_actions[i]' \
 	s_multiplayer_keys_menu '&s_multiplayer_keys_actions[i]' \
 	s_controller_buttons_menu '&s_controller_buttons_actions[i]' \
-	s_rt_menu g s_tune_menu g s_opt_menu l s_optres_menu a \
+	s_rt_menu g s_amounts_menu g s_tune_menu g s_opt_menu l s_optres_menu a \
 	s_tune_menu a s_opt_menu a s_opt_menu f > "$tmpd/special"
 cut -f1,2 "$tmpd/stmts" | sort | uniq -d | grep -Fx -f "$tmpd/special" > "$tmpd/dup" || :
 while IFS='	' read -r page arg; do
@@ -287,10 +304,15 @@ cut -f1,2 "$tmpd/stmts" | while IFS='	' read -r page arg; do
 	"s_controller_buttons_menu|&s_controller_buttons_actions[i]")
 		bindlabels controller_bindnames | sed 's/^/controller_bindnames:/' | addkeys "$page"
 		bindlabels controller_alt_bindnames | sed 's/^/controller_alt_bindnames:/' | addkeys "$page" ;;
-	"s_rt_menu|g")
-		rtlabels rt_controls | sed 's/^/rt_controls:/' | addkeys "$page" ;;
-	"s_tune_menu|g")
-		rtlabels rt_tune | sed 's/^/rt_tune:/' | addkeys "$page" ;;
+	"s_rt_menu|g" | "s_amounts_menu|g" | "s_tune_menu|g")
+		case "$page" in
+		s_rt_menu) place=VIDAT_RT ;;
+		s_amounts_menu) place=VIDAT_AMOUNTS ;;
+		*) place=VIDAT_TUNE ;;
+		esac
+		for t in rt_controls rt_tune; do
+			rtlabels "$t" "$place" | sed "s/^/$t:/" | addkeys "$page"
+		done ;;
 	"s_opt_menu|l")
 		strlabels opt_labels "$npri" | sed 's/^/opt_labels:/' | addkeys "$page" ;;
 	"s_optres_menu|a")
@@ -395,6 +417,71 @@ awk -F'|' '/^\|/ && $4 ~ /`/ && $7 !~ /^ not a setting/ {
 	for (i = 2; i <= n; i += 2) { split(t[i], w, " "); print w[1] }
 }' "$table" | sort -u > "$tmpd/named"
 comm -12 "$tmpd/named" "$tmpd/cvars" > "$tmpd/changed"
+# TASK388: no setting lost: the list under this heading, against the rows
+awk '/^## / { on = /^## Every setting that the pages could change before slice 5$/ } on && /^```/ { in_list = !in_list; next } on && in_list' \
+	"$table" | tr -s ' ' '\n' | sort -u > "$tmpd/before"
+if [ ! -s "$tmpd/before" ] || [ -n "$(comm -23 "$tmpd/before" "$tmpd/changed")" ]; then
+	comm -23 "$tmpd/before" "$tmpd/changed" | sed "s|^|check-menu-audit: a setting that no row of $table changes any more: |"
+	[ -s "$tmpd/before" ] || echo "check-menu-audit: $table has no list of the settings that the pages had"
+	bad=1
+fi
+# TASK388: one setting, one row. A cvar that more than one row names fails, but for the rows that tworows lists
+tworows() {
+	for c in r_presentation r_rt_shadows r_rt_sun r_rt_ao r_rt_water r_rt_gunshadow r_rt_denoiser r_hdr r_metalfx \
+		r_metalfx_scale r_retexturing r_md5 r_anisotropic; do
+		echo "$c|s_video_menu/s_gfx_list|a preset sets it; its own row is another"
+	done
+	for c in r_rt_shadows r_rt_sun r_rt_ao r_rt_water r_rt_gunshadow; do
+		echo "$c|s_video_menu/s_rt_list|the summary row of Video: it sets the five switches together"
+	done
+	for c in skill deathmatch coop; do
+		echo "$c|s_game_menu/*|each skill of a new game writes its own value"
+	done
+	cat << 'EOF'
+r_rt_sun_angles|s_amounts_menu/rt_tune:sun direction|the second of its two numbers
+vid_preset_saved|s_gfx_menu/s_gfx_restore|the values from before a preset: "go back to" empties what the preset kept
+r_mode|s_ask_menu/s_ask_no|the question after "apply" puts the old value back
+vid_fullscreen|s_ask_menu/s_ask_no|the question after "apply" puts the old value back
+dmflags|s_dmoptions_menu/*|each box is one bit of the number
+skin|s_player_config_menu/s_player_skin_box|a model and its skin are the two halves of one name
+optimize_rank|s_opt_menu/opt_labels:*|each row is one place of the ranking
+optimize_target|s_opt_menu/s_opt_run|"run" starts with the target that its own row holds
+joy_pitchspeed|s_joy_menu/s_joy_invertpitch_box|its sign; the speed is on Stick tuning
+joy_sensitivity|s_options_menu/s_options_joy_box|in place of the slider, where the speeds of the sticks match none of its steps
+EOF
+}
+tworows > "$tmpd/tworows"
+awk -F'|' -v excf="$tmpd/tworows" -v cvf="$tmpd/changed" -v table="$table" '
+BEGIN {
+	while ((getline l < cvf) > 0) { known[l] = 1 }
+	while ((getline l < excf) > 0) { split(l, e, "|"); ne++; ec[ne] = e[1]; ek[ne] = e[2]; if (e[3] == "") { print "check-menu-audit: an exception with no reason: " l } }
+}
+/^\|/ && $4 ~ /`/ && $7 !~ /^ not a setting/ {
+	k = $4
+	sub(/^[^`]*`/, "", k)
+	sub(/`.*$/, "", k)
+	n = split($5, t, "`")
+	split("", seen)
+	for (i = 2; i <= n; i += 2) {
+		split(t[i], w, " ")
+		if (!(w[1] in known) || (w[1] in seen)) { continue }
+		seen[w[1]] = 1
+		free = 0
+		for (j = 1; j <= ne; j++) {
+			p = ek[j]
+			if (ec[j] == w[1] && (p == k || (sub(/\*$/, "", p) && index(k, p) == 1))) { free = used[j] = 1 }
+		}
+		if (!free) { rows[w[1]] = rows[w[1]] (count[w[1]]++ ? ", " : "") k }
+	}
+}
+END {
+	for (c in count) { if (count[c] > 1) { print "check-menu-audit: a setting with two rows in " table ": " c " (" rows[c] ")" } }
+	for (j = 1; j <= ne; j++) { if (!used[j]) { print "check-menu-audit: an exception that no row of " table " needs: " ec[j] " in " ek[j] } }
+}' "$table" | sort > "$tmpd/two"
+if [ -s "$tmpd/two" ]; then
+	cat "$tmpd/two"
+	bad=1
+fi
 # a name that is no cvar is a command's; force is a word of one, rt_controls a table
 {
 	grep -rhoE '(Cmd_Add[A-Za-z]*\(|stricmp\(cmd, )"[a-z0-9_]+"' src | sed 's/"$//; s/^.*"//'
@@ -490,6 +577,15 @@ if [ "${MENU_AUDIT_SELFTEST:-}" != "child-$PPID" ]; then
 	selftab=$tmpd/self-audit.md
 	sed 's/`r_rt_ao_range`/`r_rt_ao_rangee`/' "$table" > "$selftab"
 	selfcase unknown-name menu.c "" "a name in $selftab that is neither a cvar nor a command: r_rt_ao_rangee"
+	# TASK388: a second row for a setting, one of them the row that slice 5 took off "Render options"; an exception with no row
+	awk -F'|' -v OFS='|' '$4 ~ /`s_ropts_menu\/s_hdr_list`/ { $5 = " `r_hdr`, `r_rt_ao_rays` " } { print }' "$table" > "$selftab"
+	selfcase two-rows menu.c "" "a setting with two rows in $selftab: r_rt_ao_rays ("
+	awk -F'|' -v OFS='|' '$4 ~ /`s_ropts_menu\/s_hdr_list`/ { $5 = " `r_hdr`, `r_rt_sun` " } { print }' "$table" > "$selftab"
+	selfcase two-rows-beside-the-exceptions menu.c "" "a setting with two rows in $selftab: r_rt_sun ("
+	awk -F'|' -v OFS='|' '$4 ~ /`s_player_config_menu\/s_player_skin_box`/ { gsub(/`skin/, "`name", $5) } { print }' "$table" > "$selftab"
+	selfcase exception-with-no-row menu.c "" "an exception that no row of $selftab needs: skin in s_player_config_menu/s_player_skin_box"
+	sed 's/`r_rt_flatlight`/`rt_ab`/' "$table" > "$selftab"
+	selfcase setting-lost menu.c "" "a setting that no row of $selftab changes any more: r_rt_flatlight"
 	selftab=$table
 	selfman=$tmpd/self.md
 	sed 's/^\* \*\*fov\*\*:/* fov:/' "$manual" > "$selfman"

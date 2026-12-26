@@ -1,7 +1,7 @@
 /*
  * TASK260, FIX247: the value readers the menu mirrors, against the renderer's, in one
  * host binary built by tests/check-ref-metal.sh: src/client/menu/vidrules.c
- * (VidRules_ScalerIndex, VidRules_DenoiserIndex, VidRules_WaterOn, VidRules_WaterHitsIndex,
+ * (VidRules_ScalerIndex, VidRules_DenoiserIndex, VidRules_WaterHitsIndex,
  * VidRules_AOScaleIndex, VidRules_AORaysIndex, VidRules_HdrInForce) over
  * rm_metalfx.c (rm_fx_mode_of, rm_dn_of), rm_rtwater.c (rm_rtw_on, rm_rtw_hits),
  * rm_rtao.c (rm_rtao_div, rm_rtao_rays) and rm_pure.c (rm_hdr_mode; rm_hud_mode
@@ -387,8 +387,8 @@ main(void)
 		CHECK(rm_rtao_on(v, 1, 0) == rm_rt_wanted(v, 1), "r_rt_ao %g: rm_rtao_on %d, rm_rt_wanted %d", v,
 			rm_rtao_on(v, 1, 0), rm_rt_wanted(v, 1));
 		CHECK(rm_rtao_on(v, 0, 0) == 0, "r_rt_ao %g: on a device without ray tracing, %d", v, rm_rtao_on(v, 0, 0));
-		CHECK(rm_rtw_on(v, 1, 1) == VidRules_WaterOn(v), "r_rt_water %g: renderer %d, menu %d", v,
-			rm_rtw_on(v, 1, 1), VidRules_WaterOn(v));
+		CHECK(rm_rtw_on(v, 1, 1) == rm_rt_wanted(v, 1), "r_rt_water %g: rm_rtw_on %d, rm_rt_wanted %d", v,
+			rm_rtw_on(v, 1, 1), rm_rt_wanted(v, 1));
 		CHECK(rm_rtw_hits(v) == VidRules_WaterHitsIndex(v), "r_rt_water_hits %g: renderer %d, menu %d", v,
 			rm_rtw_hits(v), VidRules_WaterHitsIndex(v));
 		CHECK(rm_rtao_div(v) == VidRules_AOScaleIndex(v) + 1, "r_rt_ao_scale %g: renderer divisor %d, menu row %d", v,
