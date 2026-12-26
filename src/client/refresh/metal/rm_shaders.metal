@@ -60,7 +60,7 @@ struct rm_uniforms2d
 struct rm_params2d
 {
 	float sharp;
-	float bright;   /* r_2D_brightness through rm_2d_bright, 1 the default */
+	float bright;   /* r_2d_brightness through rm_2d_bright, 1 the default */
 	float2 pad;
 };
 

@@ -362,7 +362,7 @@ int rm_pipe_2d(rm_texenv_t env, int alpha_test, int blend);
 int rm_pipe_2d_textured(int pipe);
 
 /*
- * The scale of a 2D picture's colour for r_2D_brightness v (TASK382): the
+ * The scale of a 2D picture's colour for r_2d_brightness v (TASK382): the
  * OpenGL 3.2 renderer has the picture times v and the gamma after it; here
  * the picture has its gamma already, so v gets the same. v is held to 0 to
  * RM_2D_BRIGHT_MAX; one that is not a number is 1. gamma is vid_gamma.
@@ -1802,7 +1802,7 @@ void rmb_present_inset_set(const rm_inset_t *in);
  */
 void rmb_2d_place_set(const rm_inset_t *place);
 
-/* r_2D_brightness (TASK382): the colour of each 2D draw from here on times scale (rm_2d_bright), 1 the default */
+/* r_2d_brightness (TASK382): the colour of each 2D draw from here on times scale (rm_2d_bright), 1 the default */
 void rmb_2d_bright_set(float scale);
 
 /*

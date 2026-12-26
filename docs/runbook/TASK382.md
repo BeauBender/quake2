@@ -6,17 +6,17 @@ first of its five steps. No renderer is removed here.
 ## Was the move complete?
 
 Nearly. Metal has every entry point of the renderer interface and draws every kind of thing the game has. The
-comparison found 4 entries that were missing and small, which are here now, and 6 that are larger and wait for a
-plan. Step 4, the removal, must not start before those are brought over or left out by the owner's word.
+comparison found 10 entries that were missing. 9 are here now; the last one, anti-aliasing, has a ticket of its own
+(#1471). Nothing else of this list stands in the way of the removal.
 
 What a player sees who comes from the OpenGL 3.2 renderer, the default until now: Metal has the look of the OpenGL 1.4
-renderer. The dynamic lights have coarser edges, particles a harder one, and the picture under water squeezes and does
-not ripple. The brightness settings of OpenGL 3.2 have names of their own and are not taken over.
+renderer, and the look of OpenGL 3.2 is a choice, four settings below. What the player had changed for the particles
+and the brightness in OpenGL 3.2 is taken over at the first start.
 
 ## The list
 
-Paths are under `src/client/refresh/`; the lines are those of the commit that adds this file. Verdicts: 30 the same,
-5 better in Metal, 4 brought over, 6 to bring over, 9 left out.
+Paths are under `src/client/refresh/`; the lines are those of the commit that adds this file, and a name in
+place of a line came later. Verdicts: 30 the same, 5 better in Metal, 9 brought over, 1 to bring over, 9 left out.
 
 ### Entry points
 
@@ -37,11 +37,11 @@ Paths are under `src/client/refresh/`; the lines are those of the commit that ad
 | Lightmaps, lightstyles, `r_modulate`, `gl1_overbrightbits`, `gl1_minlight` | `gl1/gl1_light.c:444` | `metal/rm_light.c:191` | the same |
 | Light without colour, `gl3_colorlight 0` (the software renderer's only light until `sw_colorlight`) | `gl3/gl3_shaders.c:693`, `gl3/gl3_mesh.c:164`, `soft/sw_surf.c:43` | `metal/rm_light.c:105`, and each use of `gl3_colorlight` in that file | **brought over** |
 | Dynamic lights on walls, in the lightmap | `gl1/gl1_light.c:335` | `metal/rm_light.c:162` | the same |
-| Dynamic lights on walls, worked out for each pixel: a round spot in place of one with the lightmap's coarse steps | `gl3/gl3_shaders.c:589` | only with `r_rt_shadows 1` on a GPU that traces rays | **to bring over**, about 250 lines |
+| Dynamic lights on walls, worked out for each pixel: a round spot in place of one with the lightmap's coarse steps | `gl3/gl3_shaders.c:589` | `r_pixel_dlights 1`: `R_PixelLights` in `metal/rm_light.c`, `metal/common/mtl_pixel_lights.h`; with ray tracing on, `r_rt_shadows 1` | **brought over** |
 | Flash blobs, `gl1_flashblend` | `gl1/gl1_light.c:72` | `metal/rm_light.c:358` | the same |
 | Water, slime, translucent surfaces | `gl1/gl1_warp.c:292`, `gl1/gl1_surf.c:477` | `metal/rm_warp.c:469`, `metal/rm_surf.c:562` | the same |
 | The view under water: the squeeze of the picture, `gl1_waterwarp` | `gl1/gl1_main.c:735` | `metal/rm_main.c:1210` | the same |
-| The view under water: the ripple of the picture, `gl3_usefbo`, `sw_waterwarp` | `gl3/gl3_main.c:1658`, `soft/sw_scan.c:47` | nothing; the squeeze only | **to bring over**, about 200 lines |
+| The view under water: the ripple of the picture, `gl3_usefbo`, `sw_waterwarp` | `gl3/gl3_main.c:1658`, `soft/sw_scan.c:47` | `r_water_ripple 1`: `R_WaterRipple` in `metal/rm_main.c`, `rm_fragment_ripple` in `metal/rm_shaders.metal` | **brought over** |
 | Sky box, turning skies, `r_farsee`, `r_fixsurfsky` | `gl1/gl1_warp.c:655` | `metal/rm_warp.c:185` | the same |
 | Doors, lifts and other brush entities | `gl1/gl1_surf.c:900`, `gl3/gl3_surf.c:488` | `metal/rm_surf.c:857` | the same |
 | A translucent brush entity: no stock map has one, a mod can | `gl1/gl1_surf.c:842`, `gl3/gl3_surf.c:446` | `metal/rm_surf.c:699`; it was not drawn at all | **brought over** |
@@ -50,7 +50,7 @@ Paths are under `src/client/refresh/`; the lines are those of the commit that ad
 | Shadows, `r_shadows`, `gl1_stencilshadow` | `gl1/gl1_mesh.c:236` | `metal/rm_mesh.c:104` | the same |
 | Sprites, beams, models that are missing | `gl1/gl1_main.c:164`, `gl1/gl1_main.c:1956`, `gl1/gl1_main.c:264` | `metal/rm_effects.c:54`, `metal/rm_effects.c:134`, `metal/rm_effects.c:186` | the same |
 | Particles, round or square, by size and distance | `gl1/gl1_main.c:424` | `metal/rm_effects.c:350` | the same |
-| Particles with a soft edge, `gl3_particle_fade_factor` | `gl3/gl3_shaders.c:878` | a hard edge, as OpenGL 1.4 | **to bring over**, about 60 lines |
+| Particles with a soft edge, `gl3_particle_fade_factor` | `gl3/gl3_shaders.c:878` | `r_particle_fade`: `rm_point_fade` in `metal/rm_pure.c`, `mtl_point_soft` | **brought over** |
 | Shapes of particles, `sw_custom_particles` | `soft/sw_part.c:43` | `gl1_particle_square` | left out: an experiment of the software renderer, off by default |
 | The flash of the screen, `gl_polyblend` | `gl1/gl1_main.c:593` | `metal/rm_main.c:1306` | the same |
 | Fog | none of the three has it | none | the same |
@@ -64,8 +64,8 @@ Paths are under `src/client/refresh/`; the lines are those of the commit that ad
 |---|---|---|---|
 | `vid_gamma`, `gl1_intensity` | `gl1/gl1_image.c:1201` | `metal/rm_image.c:708`; the menu restarts the renderer when its page is left | the same |
 | `gl3_intensity`, `gl3_overbrightbits`, `sw_overbrightbits`: any number, at once | `gl3/gl3_main.c:2116`, `soft/sw_main.c:441` | `gl1_intensity`, `gl1_overbrightbits` (0, 1, 2 or 4) | left out: the same purpose under the OpenGL 1.4 name |
-| Brightness of the menu, the status bar and videos apart, `gl3_intensity_2D` | `gl3/gl3_shaders.c:216` | `vid_gamma` changes both | **to bring over**, about 60 lines |
-| What a saved `gl3_particle_size`, `gl3_particle_square` or `gl3_intensity` said | `gl3/gl3_main.c:256` | `gl1_particle_size`, `gl1_particle_square`, `gl1_intensity`: the saved numbers are not taken over | **to bring over**, about 40 lines |
+| Brightness of the menu, the status bar and videos apart, `gl3_intensity_2D` | `gl3/gl3_shaders.c:216` | `r_2d_brightness`: `rm_2d_bright` in `metal/rm_pure.c` | **brought over** |
+| What a saved `gl3_particle_size`, `gl3_particle_square` or `gl3_intensity` said, and `gl3_particle_fade_factor` and `gl3_intensity_2D` | `gl3/gl3_main.c:256` | `gl1_particle_size`, `gl1_particle_square`, `gl1_intensity`, `r_particle_fade`, `r_2d_brightness`: taken over once, `VID_TakeOverGL3` in `src/client/vid/vid.c` | **brought over** |
 | Filters: `gl_texturemode`, `r_anisotropic`, `r_nolerp_list`, `r_lerp_list`, `r_2D_unfiltered`, `r_videos_unfiltered` | `gl1/gl1_image.c:222`, `gl3/gl3_image.c:131` | `metal/rm_image.c:103` | the same |
 | `sw_texture_filtering`, a dither pattern | `soft/sw_scan.c:563` | `gl_texturemode` | left out: a way round the missing filter of a renderer without a GPU |
 | Replaced textures (TGA, PNG, JPEG), `r_retexturing`, `r_validation`, `r_scale8bittextures` | `gl1/gl1_image.c:1069`, `gl3/gl3_image.c:592`, `soft/sw_image.c:505` | `metal/rm_image.c:576`: the loaders in `files/` are shared | the same |
@@ -97,6 +97,19 @@ Paths are under `src/client/refresh/`; the lines are those of the commit that ad
 | A second display, a window that moves there | `src/client/vid/glimp_sdl3.c` for all | the same file; the HDR headroom is read again for each frame | the same |
 | Another size of the window | `vid_restart` for all | the same on a Mac; on iPhone and iPad the frame follows the window (`metal/rm_main.c:950`) | better in Metal |
 
+## The four settings
+
+Each is off by default, and with all of them off the frames are the ones from before, byte for byte. They are not in
+the menu yet. The cost is the time of a command buffer on the GPU at 1280 x 960, two runs off and two on, on one Mac
+(a virtual one, so the numbers say little about others); two equal runs differ by up to 0.05 ms in the median.
+
+| Setting | What a player gains | What a frame costs |
+|---|---|---|
+| `r_pixel_dlights 1` | the light of a shot is a round, even spot, also on doors and lifts, and walls that the lightmap's steps left dark are lit | nothing without a light; with lights the slowest tenth of the frames goes from 0.49 to 0.55 and 0.60 ms; the median does not move (0.24, 0.25). The processor no longer writes lightmaps for the lights |
+| `r_water_ripple 1` | the picture moves in waves under water; it does not squeeze | one pass over the view, under water only: the slowest tenth from 0.49 to 0.56 and 0.61 ms, the median inside the difference of equal runs |
+| `r_particle_fade 1.2` | blood, smoke and sparks have a soft edge | none that could be measured (0.24 and 0.25 ms off, 0.24 and 0.26 on) |
+| `r_2d_brightness 1.5` | menu, status bar and videos as bright as the player wants, apart from the game | none that could be measured |
+
 ## Metal is the default
 
 - A new player starts in Metal (`VID_DEFAULT_RENDERER`). A configuration that names another renderer keeps it until
@@ -115,8 +128,17 @@ Paths are under `src/client/refresh/`; the lines are those of the commit that ad
 - `vidrules_renderer_specific_settings`, `vidrules_cvar_names`, `vidapply_each_item_under_each_renderer`: "color light"
   is live under Metal.
 - `tests/metal/rm_lightload_test.c`: with `gl3_colorlight 0` the light under a model and the lightmap have no colour.
-- `tests/metal/rm_host_test.c`: `rm_light_grey` and `rm_trans_bmodel_color`. The drawing itself has no committed test:
-  it was looked at in runs of the game, below.
+- `tests/metal/rm_host_test.c`: `rm_light_grey` and `rm_trans_bmodel_color`; `test_look_settings` has the arithmetic of
+  the four settings with values that are no number, too large or negative.
+- `tests/metal/rm_door_test.c`: the renderer's own `rm_surf.c` and `rm_warp.c` draw a door, and the back end counts what
+  comes: a translucent one is drawn, once for each face that is seen, and `gl_zfix` is on for the entity alone. Four
+  mutants of `rm_surf.c` fail it, one of them the renderer as it was, which left the door out.
+- `tests/metal/rmb_look_probe.m`: what the four settings and `gl_zfix` draw, on the GPU without a window, read back and
+  compared with the arithmetic. It needs a Metal device and no ray tracing. With the shader library from before each
+  setting its cases fail; without the depth bias the case of `gl_zfix` does.
+- `tests/metal/rm_lightload_test.c`, `test_pixel_lights`: the lights in the space of a turned door, at most 32 of them,
+  and none where a resolve lights the walls.
+- `old_renderers_settings_are_taken_over` (`tests/unit/test_gfx_saved.c`).
 
 ## Seen in the game
 
@@ -130,3 +152,10 @@ Small window, the game's own maps, on one Mac; no picture is kept here.
   the entities out changes the frame. `metal_stats` counts none as left out. It is not the same picture as OpenGL
   1.4, which has the door darker or brighter by what was drawn before it (section 22 of the plan).
 - `gl_zfix 1`: the game runs with it, and the frame changes a little. No map with flicker was looked for.
+- `r_pixel_dlights 1`: 29 of 89 frames of `demo2.dm2` differ, those with a light, and a frame of `demo1.dm2` beside the
+  one of the OpenGL 3.2 renderer has the same spot. Through the motion vectors' pipeline (`r_rt_motion 1`) 23 frames are
+  the same but for 5 pixels, by one step. MetalFX itself was not run: this Mac does not have it.
+- `r_water_ripple 1`: the two frames under water differ, the two above it do not, and the status bar stays still.
+- `r_particle_fade 1.2`: 16 of 23 frames of `demo1.dm2` differ, those with particles.
+- `r_2d_brightness 1.5`: the status bar is brighter. The menu and a video were not looked at apart; they are drawn by the
+  same function.

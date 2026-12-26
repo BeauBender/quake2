@@ -2200,7 +2200,7 @@ gs_start_with(const char *renderer, const char *lines)
 	/* each at its default, as a player leaves it who never touched it */
 	gs_line(false, "set gl3_particle_size 40\nset gl3_particle_square 0\nset gl3_particle_fade_factor 1.2\n"
 			"set gl3_intensity 1.5\nset gl3_intensity_2D 1.5\nset gl1_particle_size 40\nset gl1_particle_square 0\n"
-			"set r_particle_fade 0\nset gl1_intensity 2\nset r_2D_brightness 1\n");
+			"set r_particle_fade 0\nset gl1_intensity 2\nset r_2d_brightness 1\n");
 	gs_line(false, lines);
 	vid_loaded_renderer[0] = '\0';
 	Cvar_Set("vid_renderer", renderer);
@@ -2217,7 +2217,7 @@ TEST(old_renderers_settings_are_taken_over)
 	T_EQ_STR(Cvar_VariableString("gl1_particle_square"), "1");
 	T_EQ_STR(Cvar_VariableString("r_particle_fade"), "3");
 	T_EQ_STR(Cvar_VariableString("gl1_intensity"), "1.8");
-	T_EQ_STR(Cvar_VariableString("r_2D_brightness"), "2");
+	T_EQ_STR(Cvar_VariableString("r_2d_brightness"), "2");
 
 	/* not again when the renderer restarts: the player's choice for Metal stays */
 	gs_line(false, "set gl1_particle_size 40\n");
@@ -2231,7 +2231,7 @@ TEST(old_renderers_settings_are_taken_over)
 	T_EQ_STR(Cvar_VariableString("gl1_particle_square"), "0");
 	T_EQ_STR(Cvar_VariableString("r_particle_fade"), "0");
 	T_EQ_STR(Cvar_VariableString("gl1_intensity"), "2");
-	T_EQ_STR(Cvar_VariableString("r_2D_brightness"), "1");
+	T_EQ_STR(Cvar_VariableString("r_2d_brightness"), "1");
 	gs_start_with("metal", "set gl3_particle_size 60\nset gl1_particle_size 50\n");
 	T_EQ_STR(Cvar_VariableString("gl1_particle_size"), "50");
 

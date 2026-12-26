@@ -123,7 +123,7 @@ particles(void)
 	CHECK(at(32 + 24, 32, 0) == 0);
 }
 
-/* r_2D_brightness: a grey fill, as the status bar and the menu are drawn, and the 3D view beside it */
+/* r_2d_brightness: a grey fill, as the status bar and the menu are drawn, and the 3D view beside it */
 static void
 flat(float bright, int want)
 {

@@ -1607,7 +1607,7 @@ rmb_draw_2d_idx(int pipe, int tex, int smp, int sharp, const rmb_vert2d_t *v, in
 		[frame_enc setVertexBytes:mvp length:16 * sizeof(float) atIndex:1];
 
 		{
-			/* rm_params2d: the sharp-bilinear switch (metal_2d_sharp), the brightness (r_2D_brightness), padding */
+			/* rm_params2d: the sharp-bilinear switch (metal_2d_sharp), the brightness (r_2d_brightness), padding */
 			const float params[4] = { sharp ? 1.0f : 0.0f, rmb_2d_bright, 0, 0 };
 
 			[frame_enc setFragmentBytes:params length:sizeof(params) atIndex:0];
