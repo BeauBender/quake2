@@ -8,8 +8,11 @@ with the defaults and the options that can be set through the menu.
 
 ## Choosing a Renderer
 
-Portmanbeau Quake II ships with 3 renderers:
+Portmanbeau Quake II ships with 4 renderers:
 
+* The **Metal** renderer: The default on a Mac, and the only renderer on
+  iPhone, iPad, Apple TV and Apple Vision Pro. It has the look of the
+  OpenGL 1.4 renderer, and can add upscaling and ray tracing.
 * The **OpenGL 3.2** renderer: This renderer was developed for the needs
   of modern graphics hardware and is usually the best choice for OpenGL
   3.2 capable graphics cards. It provides a very detailed look and feel,
@@ -366,8 +369,8 @@ The OpenGL 3.2 renderer:
 * `gl3_particle_square`: When set to `1` the particles are rendered as
   squares.
 
-* `gl3_colorlight`: When set to `0`, the lights and lightmaps are
-  colorless (greyscale-only), like in the original soft renderer.
+* `gl3_colorlight` (the Metal renderer too): When set to `0`, the lights
+  and lightmaps are colorless (greyscale-only), like in the original soft renderer.
 
 ## Where the configuration and saves live on iPhone and iPad
 

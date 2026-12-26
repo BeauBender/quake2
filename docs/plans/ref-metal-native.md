@@ -278,7 +278,7 @@ against gl1's source:
 | Cvar | In `ref_metal` | Why |
 |---|---|---|
 | `gl1_ztrick` | dropped (depth is cleared every frame, gl1's default 0) | `R_Clear` (`gl1_main.c`) alternates depth ranges to skip the depth clear; on Metal the depth clear is a load action, so the trick saves nothing and the default path is kept |
-| `gl_zfix` | copied; as built by N7: not taken | polygon offset around brush models (`R_Clear`, `R_DrawBrushModel` in `gl1_surf.c`), raster state the back end has. Not taken (section 22): its default is 0 and no scenario or demo sets it, so gl1 with the default draws what ref_metal draws; taking it means a depth bias on every brush-entity draw whose factor and units match the shim's conversion of the `glPolygonOffset(0.05, 1)` that `R_Clear` sets for a 32-bit float depth buffer, parity that no pin shows today |
+| `gl_zfix` | copied, since TASK382 (what follows is why N7 did not) | polygon offset around brush models (`R_Clear`, `R_DrawBrushModel` in `gl1_surf.c`), raster state the back end has. Not taken (section 22): its default is 0 and no scenario or demo sets it, so gl1 with the default draws what ref_metal draws; taking it means a depth bias on every brush-entity draw whose factor and units match the shim's conversion of the `glPolygonOffset(0.05, 1)` that `R_Clear` sets for a 32-bit float depth buffer, parity that no pin shows today |
 | `gl1_dynamic` | copied | it gates the dynamic-lightmap update in `gl1_surf.c`, code N5 and N8 copy anyway |
 | `gl1_saturatelighting` | dropped | read only by `R_BlendLightmaps` (`gl1_surf.c`), the classic two-pass lightmap path that is left out |
 | `gl1_picmip`, `gl1_round_down` | dropped | read only by `R_Upload32Soft` (`gl1_image.c`), the power-of-two path gl1 does not take on the shim (section 5) |
@@ -344,9 +344,9 @@ group N.
   are; `ref_metal.metallib` written next to the dylib by a rule that fails
   loudly without `xcrun` or the Metal compiler. No OpenGL framework is
   linked. On every other OS `make ref_metal` fails with one line saying the
-  target is for macOS. `ref_metal` is not added to `all` in group N (see
-  "Decisions taken at filing"), so `make`, CI and every other platform build exactly
-  what they build today.
+  target is for macOS. `ref_metal` was not added to `all` in group N (see
+  "Decisions taken at filing"); TASK382 added it on macOS, where `make` needs
+  the Metal compiler or `METAL_SHADERS=no`.
 - **Gate.** `tests/check-ref-metal.sh`, run by `scripts/test.sh` like every
   `tests/check-*.sh`: (a) on every OS, compile and run
   `tests/metal/rm_host_test.c` against `rm_pure.c` and `common/` with ASAN
@@ -506,13 +506,19 @@ intersection performance (RT9, RT10) only.
    for `ref_metal` and keeps `gl1` working on macOS (which the card's
    scope also asks for "until the owner decides otherwise"). Removing it
    from the build is a later decision of the owner, not part of group N.
-3. **Build and CI.** `ref_metal` is not part of `make all`; since TASK96
+3. **Build and CI.** `ref_metal` was not part of `make all` until TASK382,
+   which made it the default on macOS; since TASK96
    the CodeQL `c-cpp` job builds it on macOS for analysis with
    `METAL_SHADERS=no` (C and Objective-C compiled, shaders not: the hosted
-   runner has no Metal shader compiler); the macOS test build does not. `tests/check-ref-metal.sh` in the local gate builds
+   runner has no Metal shader compiler), and since TASK382 the macOS test build
+   builds it in the same way. `tests/check-ref-metal.sh` in the local gate builds
    it where the Metal toolchain exists.
 4. **Fallback order (N10).** On macOS `metal` goes ahead of `gl1` only; the
-   default `vid_renderer` does not change.
+   default `vid_renderer` does not change. (TASK382: `metal` is the default
+   on macOS; the order in which others are tried is unchanged, `docs/runbook/TASK382.md`. Three effects
+   of the OpenGL 3.2 renderer are on by default there: `r_pixel_dlights`,
+   `r_particle_fade` and `r_water_ripple`; with all three at 0 the picture is
+   gl1's, as this plan has it, and the pins are recorded so.)
 5. **The reference on this host.** Departs from the card: TASK28's goal
    says every frame pin passes "against the `ref_gl1` references". On
    this host the `gl1` references come from Apple's software OpenGL
@@ -550,7 +556,7 @@ intersection performance (RT9, RT10) only.
 
 ### N1: the skeleton (TASK84)
 
-What exists: `make ref_metal` (Darwin only, not in `all`; elsewhere it
+What exists: `make ref_metal` (Darwin only, in `all` there since TASK382; elsewhere it
 fails with one line naming macOS) links `release/ref_metal.dylib`
 against Metal, QuartzCore and Foundation, with no OpenGL and the
 executable's SDL (`SDL_DYNAMIC_LOOKUP`). The files are those of
@@ -1657,7 +1663,8 @@ gl1 behaviours kept that look like defects:
 Deviations from gl1, each only on input gl1 cannot handle or content the
 game does not have:
 
-- **A translucent brush entity is not drawn** (counted). On gl1's
+- **A translucent brush entity is not drawn** (counted; drawn since
+  TASK382). On gl1's
   multitexture path its look depends on the history of the texture units
   (whether the previous draw left multitexturing on decides whether unit
   0 modulates with the 0.25 alpha or replaces it, and the lightmap's
@@ -1686,7 +1693,8 @@ game does not have:
   is not drawn (counted); an alpha or a light outside what gl1's casts
   define is saturated. Everywhere else the arithmetic is gl1's, bit for
   bit (the host test's differentials).
-- Not taken: `gl_showbbox`, `gl_zfix`, `gl1_ztrick` (`doc/040_cvarlist.md`).
+- Not taken: `gl_showbbox`, `gl1_ztrick` (`doc/040_cvarlist.md`), and until
+  TASK382 `gl_zfix`.
   `gl_zfix` was planned as copied (section 7): it is gl1's polygon offset
   around each inline model (`R_DrawBrushModel` turns
   `GL_POLYGON_OFFSET_FILL` on and off around `R_DrawInlineBModel`, with
@@ -1817,7 +1825,7 @@ Handed over to N8 (TASK91, #202):
 - The per-entity ring region: a frame of many large models can exhaust
   `RMB_RING_BYTES` (8 MiB, shared with the world's indices); such a draw
   is skipped and counted (`draws skipped`). `demo1.dm2` never comes near.
-- A translucent brush entity is counted, not drawn (above).
+- A translucent brush entity is counted, not drawn (above; until TASK382).
 
 Handed over to N9 (TASK92, #203):
 

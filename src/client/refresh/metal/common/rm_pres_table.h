@@ -79,7 +79,9 @@ typedef struct
  * it read every ray-traced layer, the gun shadow and r_metalfx as 0, so no
  * layer or scaler smears or relights the quantized view. r_rt_direct is
  * not a row and keeps the user's value: that switch runs nothing outside
- * RT-primary (rm_rtdir_on).
+ * RT-primary (rm_rtdir_on). TASK382: the three effects of the OpenGL 3.2
+ * renderer are on by default, and such a board had none of them, so they
+ * read as 0 too. Stock has no row for them: it draws what is set.
  */
 #ifndef RM_PRES_RETRO_ROWS
 #define RM_PRES_RETRO_ROWS \
@@ -88,7 +90,10 @@ typedef struct
 	{ "r_rt_ao", 0.0f }, \
 	{ "r_rt_water", 0.0f }, \
 	{ "r_rt_gunshadow", 0.0f }, \
-	{ "r_metalfx", 0.0f },
+	{ "r_metalfx", 0.0f }, \
+	{ "r_pixel_dlights", 0.0f }, \
+	{ "r_particle_fade", 0.0f }, \
+	{ "r_water_ripple", 0.0f },
 #endif
 
 /*

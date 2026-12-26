@@ -602,13 +602,14 @@ TEST(vidrules_renderer_specific_settings)
 		T_EQ_INT(on(VIDITEM_INTENSITY, refs[r], 1, 0), 1);
 		T_EQ_INT(on(VIDITEM_OVERBRIGHT, refs[r], 1, 0), 1);
 		T_EQ_INT(on(VIDITEM_MINLIGHT, refs[r], 1, 0), 1);
-		T_EQ_INT(on(VIDITEM_COLORLIGHT, refs[r], 1, 0), 0);
 		T_EQ_INT(on(VIDITEM_FILTER, refs[r], 1, 0), 1);
 	}
 
 	T_EQ_INT(on(VIDITEM_INTENSITY, "gl3", 1, 0), 1);
 	T_EQ_INT(on(VIDITEM_MINLIGHT, "gl3", 1, 0), 0);
 	T_EQ_INT(on(VIDITEM_COLORLIGHT, "gl3", 1, 0), 1);
+	T_EQ_INT(on(VIDITEM_COLORLIGHT, "metal", 1, 0), 1);	/* TASK382 */
+	T_EQ_INT(on(VIDITEM_COLORLIGHT, "gl1", 1, 0), 0);
 	T_EQ_INT(on(VIDITEM_FILTER, "gl3", 1, 0), 1);
 
 	T_EQ_INT(on(VIDITEM_INTENSITY, "soft", 1, 0), 0);
@@ -650,6 +651,7 @@ TEST(vidrules_cvar_names)
 	T_EQ_STR(VidRules_Cvar(VIDITEM_MINLIGHT, "gl1"), "gl1_minlight");
 	T_CHECK(VidRules_Cvar(VIDITEM_MINLIGHT, "gl3") == NULL);
 	T_EQ_STR(VidRules_Cvar(VIDITEM_COLORLIGHT, "gl3"), "gl3_colorlight");
+	T_EQ_STR(VidRules_Cvar(VIDITEM_COLORLIGHT, "metal"), "gl3_colorlight");
 	T_CHECK(VidRules_Cvar(VIDITEM_COLORLIGHT, "gl1") == NULL);
 	T_EQ_STR(VidRules_Cvar(VIDITEM_MSAA, "gl1"), "r_msaa_samples");
 	T_EQ_STR(VidRules_Cvar(VIDITEM_MSAA, "soft"), "r_msaa_samples");
