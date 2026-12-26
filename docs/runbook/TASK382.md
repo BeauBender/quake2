@@ -30,3 +30,15 @@ too, which drew every frame twice under any renderer; that code is gone.
 The sources of the Metal renderer say of many functions which file of the
 OpenGL 1.4 renderer they follow ("from gl1_main.c"). Those files are in the
 tagged commit.
+
+## After the merge with the work of 2026-12-25
+
+- The view that stands still behind a menu ([FIX533](FIX533.md)) asked for the stereo setting; that setting is gone, and
+  so is the question. Its test takes the software renderer for "another renderer than Metal".
+- "multisampling" is out of the video menu. No renderer here reads `r_msaa_samples`; only a renderer library of the
+  player's own can. The setting stays for the console and `config.cfg`. With it went the only item that waited for the
+  end of the page under such a library, so the tests of a change that the renderer refuses, or does not start with, use
+  the brightness under Metal.
+- A server's name for the renderer, a removed one or one that does not start, ends in another renderer. The engine
+  writes that name outside every line, so the value stays the server's and is not saved as the player's
+  (`renderer_in_place_of_a_servers_is_not_the_players`).
