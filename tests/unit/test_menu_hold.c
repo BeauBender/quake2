@@ -40,13 +40,14 @@ static int scenes, resets, several;
 static int gpu;                 /* frames that the GPU still needs for the last scene */
 static int cost;                /* and what each scene takes */
 static int marks;               /* of the last view */
+static int drawing;             /* 0 is a frame that the renderer skips */
 
 void
 R_RenderFrame(refdef_t *fd)
 {
 	const rm_hold_in_t in = {
 		.menu = (fd->rdflags & RDF_MENU) != 0, .renew = (fd->rdflags & RDF_MENU_NEW) != 0,
-		.wait = (fd->rdflags & RDF_MENU_WAIT) != 0, .drawing = 1,
+		.wait = (fd->rdflags & RDF_MENU_WAIT) != 0, .drawing = drawing,
 		.have = have && kept.w == viddef.width && kept.h == viddef.height, .busy = gpu > 0
 	};
 	int reset;
@@ -54,6 +55,12 @@ R_RenderFrame(refdef_t *fd)
 
 	marks = fd->rdflags;
 	resets += reset;
+
+	if (!drawing)
+	{
+		T_CHECK(what != RM_HOLD_DRAW);
+		return;
+	}
 
 	if (what == RM_HOLD_SHOW)
 	{
@@ -140,6 +147,8 @@ start(const char *renderer)
 	Cvar_Get("optimize_state", "0", 0);
 	Cvar_ForceSet("optimize_state", "0");
 	Cvar_Set("viewsize", "100");
+	Cvar_Set(horplus->name, "0");
+	horplus->value = 0;
 	log_stats = Cvar_Get("log_stats", "0", 0);
 	cl_add_entities = cl_add_particles = cl_add_lights = cl_add_blend = Cvar_Get("t_menu_hold_add", "1", 0);
 	CL_AllocEntity(0);
@@ -152,6 +161,7 @@ start(const char *renderer)
 	cl.frame.valid = true;
 	cl.frame.playerstate.fov = 90;
 	have = false;
+	drawing = 1;
 	several = gpu = cost = resets = 0;
 	T_EQ_INT(frames(20, 16), 20);
 	T_EQ_INT(marks & RDF_MENU_MARKS, 0);
@@ -359,6 +369,187 @@ network(void *arg)
 TEST(menu_view_of_a_network_game)
 {
 	run(network);
+}
+
+/* the field of view of the kept view and of the game's, in thousandths of a degree */
+#define FOV_IS_THE_GAMES() \
+	T_EQ_INT((int)(v_still.fd.fov_x * 1000), (int)(cl.refdef.fov_x * 1000)); \
+	T_EQ_INT((int)(v_still.fd.fov_y * 1000), (int)(cl.refdef.fov_y * 1000))
+
+/* the slider writes fov, and the server's answer (the player's state) is there some frames later */
+static void
+late_fov(void *arg)
+{
+	int i, n;
+
+	start("metal");
+	Cvar_Get("fov", "90", 0);
+	open_menu(false);
+	frames(50, 16);
+	key();
+	Cvar_Set("fov", "110");
+	frames(3, 16);
+	cl.frame.playerstate.fov = 110;
+	n = frames(300, 16);
+	T_EQ_INT((int)cl.refdef.fov_x, 110);
+	FOV_IS_THE_GAMES();
+	T_CHECK(n == 1 || n == 2);      /* the setting's own scene, if the answer comes after it */
+
+	/* later than the scene of the setting: one more, and no more than one */
+	Cvar_Set("fov", "100");
+	T_EQ_INT(frames(20, 16), 1);
+	cl.frame.playerstate.fov = 100;
+	T_EQ_INT(frames(300, 16), 1);
+	T_EQ_INT((int)v_still.fd.fov_x, 100);
+
+	/* one that moves by itself in each frame, or in each frame of the server, a zoom: no scene until it rests */
+	for (i = 0, n = 0; i < 600; i++)
+	{
+		if ((i < 300) || !(i % 6))
+		{
+			cl.frame.playerstate.fov = 40 + (i % 50);
+		}
+
+		n += frames(1, 16);
+	}
+
+	T_EQ_INT(n, 0);
+	T_EQ_INT(frames(300, 16), 1);
+	FOV_IS_THE_GAMES();
+}
+
+TEST(menu_view_follows_a_late_field_of_view)
+{
+	run(late_fov);
+}
+
+/* with horplus the field of view goes by the shape of the view, and the client has it a frame after the shape */
+static void
+shape(void *arg)
+{
+	start("metal");
+	Cvar_Set(horplus->name, "1");
+	horplus->value = 1;
+	viddef.width = 1280;
+	viddef.height = 591;
+	open_menu(false);
+	frames(50, 16);
+	FOV_IS_THE_GAMES();
+	viddef.width = 591;
+	viddef.height = 1280;
+	T_EQ_INT(frames(1, 16), 1);
+	T_EQ_INT(frames(300, 16), 1);
+	FOV_IS_THE_GAMES();
+
+	/* the view size of the menu is a shape too */
+	Cvar_Set("viewsize", "70");
+	T_CHECK(frames(300, 16) <= 2);
+	T_CHECK(cl.refdef.width < 591);
+	FOV_IS_THE_GAMES();
+}
+
+TEST(menu_view_has_the_field_of_view_of_its_shape)
+{
+	run(shape);
+}
+
+/* frames that the renderer skips: no scene, and what they were asked is not forgotten */
+static void
+skipped(void *arg)
+{
+	int n;
+
+	/* at the opening: the view goes on from the last frame, histories and all */
+	start("metal");
+	several = 1;
+	open_menu(true);
+	drawing = 0;
+	T_EQ_INT(frames(3, 16), 0);
+	drawing = 1;
+	T_EQ_INT(frames(100, 16), 1);
+	T_EQ_INT(resets, 0);
+
+	/* at a change */
+	Cvar_Set("r_metalfx", "1");
+	drawing = 0;
+	T_EQ_INT(frames(3, 16), 0);
+	T_EQ_INT(resets, 0);
+	drawing = 1;
+	n = frames(10, 16);
+	T_EQ_INT(n, 10);
+	T_EQ_INT(resets, 1);
+
+	/* while the picture settles */
+	drawing = 0;
+	T_EQ_INT(frames(5, 16), 0);
+	drawing = 1;
+	T_EQ_INT(n + frames(300, 16), RM_HOLD_SETTLE);
+	T_EQ_INT(resets, 1);
+
+	/* a skipped frame does not say that the picture is lost */
+	drawing = 0;
+	have = false;
+	frames(1, 16);
+	drawing = 1;
+	have = true;
+	T_EQ_INT(frames(100, 16), 0);
+
+	/* at the close: the histories start again with the first frame that is drawn */
+	resets = 0;
+	cls.key_dest = key_game;
+	Cvar_Set(cl_paused->name, "0");
+	drawing = 0;
+	frames(3, 16);
+	T_EQ_INT(resets, 0);
+	drawing = 1;
+	T_EQ_INT(frames(1, 16), 1);
+	T_EQ_INT(resets, 1);
+	T_EQ_INT(frames(10, 16), 10);
+	T_EQ_INT(resets, 1);
+
+	/* closed for skipped frames alone, and open again: the histories are still old ones */
+	open_menu(true);
+	frames(100, 16);
+	resets = 0;
+	cls.key_dest = key_game;
+	drawing = 0;
+	frames(3, 16);
+	cls.key_dest = key_menu;
+	drawing = 1;
+	T_EQ_INT(frames(300, 16), RM_HOLD_SETTLE);
+	T_EQ_INT(resets, 1);
+}
+
+TEST(menu_view_and_frames_that_are_skipped)
+{
+	run(skipped);
+}
+
+/* the GPU did not draw the picture: a new one at once, though it is busy and a key was just there */
+static void
+lost(void *arg)
+{
+	start("metal");
+	several = 1;
+	cost = 25;
+	open_menu(true);
+	T_EQ_INT(frames(1, 16), 1);
+	T_EQ_INT(frames(5, 16), 0);
+	T_EQ_INT(resets, 0);
+	have = false;
+	key();
+	T_EQ_INT(frames(1, 16), 1);
+	T_EQ_INT(seen.w, 640);
+	T_EQ_INT(resets, 1);
+	T_EQ_INT(frames(24, 16), 0);
+	cost = 0;
+	T_EQ_INT(frames(300, 16), RM_HOLD_SETTLE - 1);
+	T_EQ_INT(resets, 1);
+}
+
+TEST(menu_view_that_the_gpu_lost)
+{
+	run(lost);
 }
 
 static void

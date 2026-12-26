@@ -476,12 +476,14 @@ V_Render3dCrosshair(void)
  * one moment also where the game goes on: a network game's. cl.refdef
  * follows the game as before, and with it the sound.
  */
-#define V_STILL_WAIT 150    /* ms without a key or a finger before a scene is drawn that can wait */
+#define V_STILL_WAIT 150    /* ms without a key or a finger before a scene is drawn that can wait; more than a server's frame */
 
 static struct
 {
 	qboolean on;
 	unsigned int settings;      /* V_SettingsSum of the scene */
+	float fov_x;                /* cl.refdef's in the last frame, */
+	unsigned int fov_time;      /* and cls.realtime when it last changed */
 	refdef_t fd;
 	entity_t entities[MAX_ENTITIES];
 	dlight_t dlights[MAX_DLIGHTS];
@@ -563,6 +565,7 @@ static refdef_t *
 V_StillView(qboolean forced)
 {
 	unsigned int settings;
+	qboolean fov;
 	int marks = RDF_MENU;
 
 	if (!V_IsStill())
@@ -573,7 +576,17 @@ V_StillView(qboolean forced)
 
 	settings = V_SettingsSum();
 
-	if (v_still.on && (forced || cls.view_stale || settings != v_still.settings))
+	/* The field of view follows its setting later: it is the server's answer, and goes by the
+	   shape of the last frame's view. It counts once it rests, for a mod's zoom can move it in each frame. */
+	if (cl.refdef.fov_x != v_still.fov_x)
+	{
+		v_still.fov_x = cl.refdef.fov_x;
+		v_still.fov_time = cls.realtime;
+	}
+
+	fov = v_still.fov_x != v_still.fd.fov_x && (unsigned int)cls.realtime - v_still.fov_time >= V_STILL_WAIT;
+
+	if (v_still.on && (forced || cls.view_stale || settings != v_still.settings || fov))
 	{
 		marks |= RDF_MENU_NEW;
 	}
