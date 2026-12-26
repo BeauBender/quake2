@@ -55,9 +55,11 @@ gh api repos/OWNER/REPO/actions/runs/RUN/attempts/N --jq '[.run_attempt, .trigge
 
 `tests/check-capacity-rerun.sh` runs one and two lost jobs, a failed job, a mix, a job that ran and carries the marker, a
 missing annotation and an unreadable listing at attempts 1, 2 and 10; attempts 11 and 40; a restart by somebody else before
-and at the call; a refused call; and a run whose job failed on a runner in attempt 1 and found none in attempt 2. Eight
-new mutants: the first attempt only, no limit, a limit one lower or one higher, no second look, no look after a refusal,
-no attempt in the line, the jobs of all attempts instead of the latest.
+and at the call; a refused call; a run whose job failed on a runner in attempt 1 and found none in attempt 2; and, at
+attempt 2, a failed read of the run, the annotations, the newer runs and the second look, each of which starts nothing.
+Twelve new mutants: the first attempt only, no limit, a limit one lower or one higher, no second look, no look after a
+refusal, no attempt in the line, the jobs of all attempts instead of the latest, and the failure of each of those four
+reads ignored.
 
 The script was also run, reading only, on all 293 attempts of the 67 runs above, with the listing of newer runs and
 the restart itself replaced:

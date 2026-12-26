@@ -51,6 +51,10 @@
 #             skip, no re-run call; at the moment of its call, which GitHub
 #             refuses: skip, status 0; a call refused with no newer attempt:
 #             status 1;
+#   unread    cap1 at attempt 2, and one read of the API fails: the run, the
+#             annotations, the newer runs, or the second look at the attempt.
+#             The stub prints the good answer and then fails, so only the
+#             read's status tells: skip, no re-run call (the jobs: apifail);
 #   workflow  .github/workflows/ci-capacity-rerun.yml names the workflow of
 #             .github/workflows/macos.yml and has no condition on the
 #             attempt; its header says the script's limit, which is from 6 to
@@ -63,7 +67,8 @@
 #             attempt only, one with no limit, one whose limit is one lower or
 #             one higher, one that does not look at the attempt again before
 #             the call or after a refused one, and one that leaves the attempt
-#             out of its line, and one that reads the jobs of all attempts.
+#             out of its line, one that reads the jobs of all attempts, and four
+#             that each ignore the failure of one read of "unread".
 #
 # Every write stays under one mktemp -d directory, removed on exit.
 # Needs sh, jq, grep, sed, cmp and mktemp (no network, no real gh).
@@ -97,6 +102,14 @@ mkdir "${tmp:?}/bin"
 cat > "${tmp:?}/bin/gh" << 'EOF'
 #!/bin/sh
 printf '%s\n' "$*" >> "$GHLOG"
+# answer FILTER FILE READ: the answer, then a failure when READ is the one
+# that has to fail (FAIL).
+answer()
+{
+	jq -r "$1" "$2" || exit 1
+	[ "$3" != "$FAIL" ] || { echo "gh: HTTP 502: Bad Gateway" >&2; exit 1; }
+	exit 0
+}
 case $1 in
 api)
 	shift
@@ -138,14 +151,15 @@ api)
 		# started it: after the first read (RACE=read), or when the
 		# script's own call was made (RACE=call).
 		n=$ATT
+		read=run
+		[ "$(grep -c '^api repos/o/r/actions/runs/[0-9]* ' "$GHLOG")" -gt 1 ] && read=look
 		case $RACE in
-		read) [ "$(grep -c '^api repos/o/r/actions/runs/[0-9]* ' "$GHLOG")" -gt 1 ] && n=$((n + 1)) ;;
+		read) [ "$read" = look ] && n=$((n + 1)) ;;
 		call) grep -q '^run rerun' "$GHLOG" && n=$((n + 1)) ;;
 		esac
-		jq ".run_attempt = $n" "$FIX/$f" | jq -r "$filter"
-		exit
+		answer ".run_attempt = $n | $filter" "$FIX/$f" "$read"
 	fi
-	jq -r "$filter" "$FIX/$f"
+	answer "$filter" "$FIX/$f" "${f%%[-.]*}"
 	;;
 run)
 	[ "$2" = rerun ] || exit 1
@@ -167,17 +181,18 @@ esac
 { [ "$max" -ge 6 ] && [ "$max" -le 50 ]; } || bad "limit: max_restarts is $max, want 6 to 50"
 
 # run SCRIPT CASE ID: run the script against the case's fixtures, the run at
-# attempt $att, with $race (see the stub); sets rc,
+# attempt $att, with $race and the failing read $fail (see the stub); sets rc,
 # out (stdout), log (the gh calls) and sum (the step summary).
 att=1
 race=none
+fail=none
 run()
 {
 	: > "${tmp:?}/log"
 	: > "${tmp:?}/sum"
 	rc=0
 	PATH="$tmp/bin:$PATH" GHLOG="$tmp/log" FIX="$fix/$2" GH_REPO=o/r \
-		ATT="$att" RACE="$race" \
+		ATT="$att" RACE="$race" FAIL="$fail" \
 		GITHUB_STEP_SUMMARY="$tmp/sum" TMPDIR="$tmp" \
 		sh "$1" "$3" > "${tmp:?}/out" 2> "${tmp:?}/err" || rc=$?
 	out=$(cat "$tmp/out")
@@ -191,12 +206,13 @@ reruns()
 	grep -c "^run rerun $1 --failed\$" "$tmp/log" || true
 }
 
-# expect SCRIPT CASE DECISION REASON: the case's line, status and re-runs.
+# expect SCRIPT CASE DECISION REASON [ATTEMPT]: the case's line (which says
+# ATTEMPT, $att if absent), status and re-runs.
 expect()
 {
 	id=48612686288
 	run "$1" "$2" "$id"
-	want="capacity-rerun: run $id attempt $att: $3: $4"
+	want="capacity-rerun: run $id attempt ${5:-$att}: $3: $4"
 	[ "$rc" -eq 0 ] || bad "$2 at attempt $att: status $rc, want 0"
 	[ "$out" = "$want" ] || bad "$2 at attempt $att: printed '$out', want '$want'"
 	[ "$sum" = "$want" ] || bad "$2 at attempt $att: step summary '$sum', want '$want'"
@@ -213,6 +229,7 @@ expect()
 cases()
 {
 	race=none
+	fail=none
 	for att in 1 2 "$max"; do
 		expect "$1" cap1 rerun "1 job(s) not acquired by a hosted runner, no steps; restart $att of $max"
 		expect "$1" cap2 rerun "2 job(s) not acquired by a hosted runner, no steps; restart $att of $max"
@@ -240,6 +257,15 @@ cases()
 	[ "$out" = "capacity-rerun: run 48612686288 attempt 2: skip: gh run rerun failed" ] ||
 		bad "refused call: printed '$out'"
 	race=none
+	fail=run
+	expect "$1" cap1 skip "the run could not be read" unknown
+	fail=annotations
+	expect "$1" cap1 skip "job 11: its annotations could not be read"
+	fail=runs
+	expect "$1" cap1 skip "the newer runs could not be read"
+	fail=look
+	expect "$1" cap1 skip "the run is now at attempt unknown"
+	fail=none
 	att=1
 	expect "$1" elsewhere skip "job 81 failed without the runner annotation"
 	expect "$1" superseded skip "superseded by run 48612686300"
@@ -354,6 +380,15 @@ mutant_sed no-look-after-refusal 'if [ "${now:-0}" -gt "$attempt" ]; then' \
 mutant_sed_jq no-attempt-in-line 'line="$me: run $id attempt $attempt: ' \
 	'line="$me: run $id attempt $attempt: ' 'line="$me: run $id: '
 mutant_sed_jq all-attempts 'jobs?filter=latest&' 'jobs?filter=latest&' 'jobs?filter=all\&'
+# The status of each read ignored ("! gh ... && false" is never true).
+mutant_sed_jq unread-run '> "$tmp/run" < /dev/null; then' '> "$tmp\/run" < \/dev\/null; then' \
+	'> "$tmp\/run" < \/dev\/null \&\& false; then'
+mutant_sed_jq unread-annotations '> "$tmp/ann" < /dev/null; then' '> "$tmp\/ann" < \/dev\/null; then' \
+	'> "$tmp\/ann" < \/dev\/null \&\& false; then'
+mutant_sed_jq unread-runs '> "$tmp/runs" < /dev/null; then' '> "$tmp\/runs" < \/dev\/null; then' \
+	'> "$tmp\/runs" < \/dev\/null \&\& false; then'
+mutant_sed_jq unread-look '--jq .run_attempt < /dev/null' '--jq .run_attempt < \/dev\/null' \
+	'--jq .run_attempt < \/dev\/null || :'
 mutant_sed rerun-any-failure "$step_plain" "$step_test" "$ann_plain" "$ann_test"
 
 if [ "$fails" -ne 0 ]; then
