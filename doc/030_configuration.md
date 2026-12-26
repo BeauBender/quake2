@@ -147,7 +147,28 @@ shown is written as you leave the page, or as you open "render
 options...", "ray tracing..." or "preset actions..." from it. An item of
 the page that you move after you picked the preset, "aniso filtering" or
 "presentation", keeps your value: the rest of the preset is in force, and
-the preset's item then reads Custom.
+the preset's item then reads Custom, unless what you chose is what the
+preset draws.
+
+"presentation" says what is drawn. Under a preset with an Enhanced look it
+reads "Enhanced"; a step to "Stock" turns the four effects of the next
+paragraph off, or, where a server turned them on, gives your own switches
+back, and a step to "Enhanced" turns them on. "Stock" with the line
+"stock light; effects by their switches" means that you have some of them on.
+
+A preset sets the ray tracing switches too: "shadows", "sun", "ambient
+occlusion" and "water reflections" are on in an Enhanced look and off in the
+stock one, and "gun shadow" is off in all of them. So Performance turns off a
+shadow that you had on. The effects are switches, so a step between two
+presets restarts the renderer only to or from a Ray traced look.
+
+When you change a setting of the preset by hand, the item reads Custom and
+its line names the change: "Quality but for: HDR", or "Quality but for 3
+settings". "preset actions...", "go back to" then has the preset's name beside
+it and chooses that preset again. With a preset in force it says "my own
+settings", which are the values from before the first preset. A Ray traced
+look decides the four effects by itself, so a switch of them that you move
+under it changes neither the picture nor the preset.
 
 The renderer then restarts by itself, once and only when it is needed, and
 the game goes on: for a value marked "restart" in the table that changed,
@@ -180,14 +201,13 @@ what the device lacks; nothing is greyed for speed. Under another renderer
 the item is greyed with its reason.
 
 Before the first preset is written, your own values of these settings
-are kept in `vid_preset_saved`. "preset actions..." holds "restore
-settings", which writes them back (and a `vid_restart` if one is needed)
+are kept in `vid_preset_saved`. "preset actions...", "go back to: my own
+settings" writes them back (and a `vid_restart` if one is needed)
 and empties the save, so the next preset keeps your values again. A
-value a server had written is not yours and is not kept, so that setting
-stays at the preset's value, also when that is every one of them:
-"restore settings" then says that none of yours was kept, and only
-empties the save. The next preset after a restore then keeps that value
-as yours; your own was already lost to the server. While the preset you
+value a server had written is not yours and is not kept; your own from
+before that is. Where that one is not known any more the setting stays at
+the preset's value, also when that is every one of them: "go back to" then
+says that none of yours was kept, and only empties the save. While the preset you
 applied last is in force, "apply" also takes back a value of it that a
 server wrote over with the same number, so that it is saved; where you
 had set another number before the server did, it does not. An iPhone, an

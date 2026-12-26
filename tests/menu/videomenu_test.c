@@ -1929,8 +1929,8 @@ test_graphics_speed(void)
 	Slide("graphics preset", 1);
 	Slide("graphics preset", -1);
 	Apply();
-	CHECK(!strcmp(Str("r_presentation"), "1") && !strcmp(Str("r_metalfx_scale"), "1"), "picked again: %s at %s",
-		Str("r_presentation"), Str("r_metalfx_scale"));
+	CHECK(!strcmp(Str("r_presentation"), "0") && !strcmp(Str("r_rt_sun"), "1") && !strcmp(Str("r_metalfx_scale"), "1"),
+		"picked again: %s, sun %s, at %s", Str("r_presentation"), Str("r_rt_sun"), Str("r_metalfx_scale"));
 	Open("metal", "15");
 	CHECK(!strcmp(Item("graphics preset")->statusbar, "aims at 30 fps; GPU speed measured"), "then it says %s",
 		Item("graphics preset")->statusbar);
@@ -2075,9 +2075,18 @@ test_graphics_presets(void)
 	Open("metal", "15");
 	CHECK(!strcmp(Shown("graphics preset"), "Custom"), "a changed scale reads %s", Shown("graphics preset"));
 
-	/* 5: "restore settings" brings back the player's own values, once, and the save is spent */
+	CHECK(!strcmp(Item("graphics preset")->statusbar, "Quality but for: MetalFX"), "a changed scale says %s",
+		Item("graphics preset")->statusbar);
+	CheckStatus("changed by hand", Item("graphics preset")->statusbar);
+
+	/* 5: "go back to" is the preset that was changed, and the page stays; then it brings back the player's own values,
+	   once, and the save is spent */
 	page = GfxPage();
-	CHECK(!(GfxItem(page, "restore settings")->flags & QMF_GRAYED), "restore greyed with a save");
+	CHECK(!(GfxItem(page, "go back to")->flags & QMF_GRAYED), "restore greyed with a save");
+	CheckStatus("go back to the preset", GfxItem(page, "go back to")->statusbar);
+	Menu_SelectItem(page);
+	CHECK(menu == page && GfxHolds(VIDGFX_QUALITY, 1), "it did not go back to the preset");
+	CheckStatus("go back to the player's", GfxItem(page, "go back to")->statusbar);
 	Menu_SelectItem(page);
 	for (int i = 0; i < VidRules_GfxNum(); i++)
 	{
@@ -2087,13 +2096,13 @@ test_graphics_presets(void)
 	CHECK(!Str(VIDGFX_SAVED_CVAR)[0], "the save stays after restore: %s", Str(VIDGFX_SAVED_CVAR));
 	Open("metal", "15");
 	page = GfxPage();
-	CHECK(GfxItem(page, "restore settings")->flags & QMF_GRAYED, "restore live with nothing saved");
+	CHECK(GfxItem(page, "go back to")->flags & QMF_GRAYED, "restore live with nothing saved");
 
 	/* 6: a saved text with more in it writes no cvar outside the table */
 	SetCv(VIDGFX_SAVED_CVAR, "r_hdr=1 rcon_password=x r_presentation=3;quit");
 	Open("metal", "15");
 	page = GfxPage();
-	Menu_SelectItem((GfxItem(page, "restore settings"), page));
+	Menu_SelectItem((GfxItem(page, "go back to"), page));
 	CHECK(FindIndex("rcon_password") < 0, "restore wrote rcon_password");
 	CHECK(!strcmp(Str("r_hdr"), "1") && !strcmp(Str("r_presentation"), "0"), "restore read r_hdr %s r_presentation %s",
 		Str("r_hdr"), Str("r_presentation"));
@@ -2144,7 +2153,14 @@ test_graphics_presets(void)
 	GfxChoose(VIDGFX_PERFORMANCE);
 	restarts = 0;
 	Apply();
-	CHECK(restarts == 1, "Balanced to Performance queued %d vid_restart", restarts);
+	CHECK(restarts == 0, "Balanced to Performance (the effects are switches) queued %d vid_restart", restarts);
+	SetCv("r_md5", "0");
+	VID_MenuInit();
+	Open("metal", "15");
+	GfxChoose(VIDGFX_BALANCED);
+	restarts = 0;
+	Apply();
+	CHECK(restarts == 1, "Balanced, with its models, queued %d vid_restart", restarts);
 
 	/* FIX426: a restart value a server wrote, the preset's own: written, so it is the player's, and no restart for it,
 	   for the renderer started with it */
