@@ -1378,3 +1378,49 @@ TEST(fs_safe_relative_name)
 	Com_sprintf(path, sizeof(path), "%s/fix154/escaped.txt", t_tmpdir());
 	T_CHECK(access(path, F_OK) == 0);
 }
+
+/* The kind of a file goes by the directory in which FS_FOpenFile looks for
+   it (FIX537). */
+TEST(fs_download_kind)
+{
+	static const struct
+	{
+		const char *name;
+		dlkind_t kind;
+	} table[] = {
+		{ "maps/a.bsp", DL_MAP },
+		{ "env/a.tga", DL_MAPART },
+		{ "textures/a.wal", DL_MAPART },
+		{ "models/a.md2", DL_MODEL },
+		{ "sprites/a.sp2", DL_MODEL },
+		{ "players/a.pcx", DL_PLAYER },
+		{ "sound/a.wav", DL_SOUND },
+		{ "pics/a.pcx", DL_OTHER },
+		{ "MAPS/a.bsp", DL_MAP },
+		{ "/maps/a.bsp", DL_MAP },
+		{ "./maps/a.bsp", DL_MAP },
+		{ ".//./maps//a.bsp", DL_MAP },
+		{ "maps", DL_MAP },
+		{ "ma\xc3\xa9/a.bsp", DL_UNSURE },
+		{ "pics/\xc3\xa9.pcx", DL_OTHER },
+		{ "map/a.bsp", DL_OTHER },
+		{ "mapss/a.bsp", DL_OTHER },
+		{ ".maps/a.bsp", DL_OTHER },
+		{ "a/maps/a.bsp", DL_OTHER },
+		{ "", DL_OTHER },
+		{ ".", DL_OTHER },
+		{ "/", DL_OTHER },
+	};
+	size_t i;
+
+	for (i = 0; i < ARRLEN(table); i++)
+	{
+		dlkind_t kind = FS_DownloadKind(table[i].name);
+
+		if (kind != table[i].kind)
+		{
+			t_fail(__FILE__, __LINE__, "\"%s\": kind %d, want %d",
+				table[i].name, (int)kind, (int)table[i].kind);
+		}
+	}
+}

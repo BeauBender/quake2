@@ -1104,6 +1104,21 @@ typedef enum { SENT_ASK, SENT_MARK, SENT_CLEAR } sentfile_t;
 qboolean FS_ServerFile(FILE *f, sentfile_t what);
 /* whether a server sent the file that FS_FOpenFile found last (FIX514) */
 extern qboolean file_from_server;
+
+/* The kind of a file, for the allow_download settings (FIX537) */
+typedef enum
+{
+	DL_OTHER,  /* a picture, say: allow_download alone decides */
+	DL_MAP,
+	DL_MAPART, /* the sky and the wall textures, which go with the maps */
+	DL_MODEL,  /* the sprites too */
+	DL_PLAYER,
+	DL_SOUND,
+	DL_UNSURE  /* the volume decides which of them it is */
+} dlkind_t;
+
+dlkind_t FS_DownloadKind(const char *name);
+const char *FS_DownloadOff(const char *name);
 qboolean FS_AddPAKFromGamedir(const char *pak);
 const char* FS_GetNextRawPath(const char* lastRawPath);
 strlist_t FS_ListMods(void);
