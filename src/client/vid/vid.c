@@ -820,7 +820,7 @@ VID_RendererSays(int print_level, const char *fmt, va_list argptr)
 }
 
 /* what Metal takes over: its name and default, and the old renderer's */
-static const struct { const char *name, *new_default, *old; float old_default; } taken[] = {
+static const struct { const char *name, *new_default, *old; float old_default; } taken_over[] = {
 	{ "gl1_particle_size", "40", "gl3_particle_size", 40 },
 	{ "gl1_particle_square", "0", "gl3_particle_square", 0 },
 	{ "r_particle_fade", "1.2", "gl3_particle_fade_factor", 1.2f },
@@ -852,22 +852,22 @@ VID_TakeOverGL3(const char *renderer)
 
 	for (int i = 0; i < ARRLEN(taken_over); i++)
 	{
-		const cvar_t *was = done ? NULL : Cvar_FindVar(taken[i].old), *now = Cvar_FindVar(taken[i].name);
-		const qboolean take = was && isfinite(was->value) && (was->value != taken[i].old_default) &&
-			(!now || (now->value == (float)strtod(taken[i].new_default, NULL)));
+		const cvar_t *was = done ? NULL : Cvar_FindVar(taken_over[i].old), *now = Cvar_FindVar(taken_over[i].name);
+		const qboolean take = was && isfinite(was->value) && (was->value != taken_over[i].old_default) &&
+			(!now || (now->value == (float)strtod(taken_over[i].new_default, NULL)));
 
 		/* Metal registers these as saved. Where it does not start, this time
 		   or later, they are saved all the same, as the mark is, or they
 		   would be gone when it starts again. */
 		if (take || now)
 		{
-			Cvar_Get(taken[i].name, taken[i].new_default, CVAR_ARCHIVE);
+			Cvar_Get(taken_over[i].name, taken_over[i].new_default, CVAR_ARCHIVE);
 		}
 
 		if (take)
 		{
 			/* a server's value stays the server's, and is not saved */
-			Cvar_SetFrom(taken[i].name, was->string, taken[i].old);
+			Cvar_SetFrom(taken_over[i].name, was->string, taken_over[i].old);
 		}
 	}
 }
