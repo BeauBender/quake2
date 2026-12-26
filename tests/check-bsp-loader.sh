@@ -1,25 +1,25 @@
 #!/bin/sh
 # Invariant: every renderer's BSP loader runs the shared checks (FIX118).
 #
-# The four renderers (gl1, gl3, soft, metal) each fork Mod_LoadBrushModel.
+# The two renderers (soft, metal) each fork Mod_LoadBrushModel.
 # The lump, visibility, node, face-edge and leaf checks live once, in
 # src/client/refresh/files/models.c (Mod_CheckLumps, Mod_CheckVis,
 # Mod_CheckNodes, Mod_CheckFaceEdges, and FIX134's Mod_CheckLeafs), so a
-# hostile map is refused the same way by all four. This fails when
+# hostile map is refused the same way by both. This fails when
 # - a Mod_LoadBrushModel body does not call all five checks, or calls one
 #   after its first lump read (a Mod_Load* or Mod_CalcLumpHunkSize call),
 #   or discards a check's result (a call that is not !Mod_Check...(), such
 #   as (void)Mod_CheckNodes(...) or a bare statement);
 # - a Mod_LoadBrushModel, Mod_LoadFaces or Mod_LoadLeafs definition appears
-#   outside the four known loader files (a fifth fork would skip the checks);
+#   outside the two known loader files (a third fork would skip the checks);
 # - the shared checks are not defined in models.c.
 # Calls in comments (one line or several) and in #if 0 regions do not count.
 #
-# It also requires gl1, gl3 and soft to use the shared load-in-progress
+# It also requires soft to use the shared load-in-progress
 # helpers of models.c (FIX135), so a refused map leaves no named empty slot.
 #
 # Then it proves itself on scratch copies: a copy with one renderer's call
-# dropped, one with a check moved after a lump read, one with a fifth
+# dropped, one with a check moved after a lump read, one with a third
 # loader, one with a call inside a multi-line comment, one with a call under
 # #if 0 and one with a (void) call must each be refused.
 #
@@ -30,8 +30,7 @@ export LC_ALL=C
 here=$(cd "$(dirname "$0")/.." && pwd)
 root=${1:-$here}
 
-loaders="src/client/refresh/gl1/gl1_model.c src/client/refresh/gl3/gl3_model.c
-src/client/refresh/soft/sw_model.c src/client/refresh/metal/rm_model.c"
+loaders="src/client/refresh/soft/sw_model.c src/client/refresh/metal/rm_model.c"
 checks="Mod_CheckLumps Mod_CheckVis Mod_CheckNodes Mod_CheckFaceEdges Mod_CheckLeafs"
 shared=src/client/refresh/files/models.c
 
@@ -125,11 +124,10 @@ check_tree() { # root: 0 when the tree keeps the invariant, 1 with the reasons p
 		done
 	done
 
-	# a refused map leaves no named slot (FIX135): gl1, gl3 and soft record
-	# each load and take back an unfinished one in Mod_ForName and
+	# a refused map leaves no named slot (FIX135): soft records
+	# each load and takes back an unfinished one in Mod_ForName and
 	# Mod_FreeAll (ref_metal frees its own, RM_FreeUnfinished)
-	for f in src/client/refresh/gl1/gl1_model.c src/client/refresh/gl3/gl3_model.c \
-		src/client/refresh/soft/sw_model.c; do
+	for f in src/client/refresh/soft/sw_model.c; do
 		if [ ! -f "$r/$f" ]; then
 			echo "check-bsp-loader: $f is missing"
 			bad=1
@@ -146,16 +144,15 @@ check_tree() { # root: 0 when the tree keeps the invariant, 1 with the reasons p
 
 	# the reclaim runs first (FIX140): in Mod_ForName before the cached-name
 	# lookup (else a refused load's named slot is returned as a cache hit),
-	# in Mod_FreeAll before the free loop (gl3 names it GL3_Mod_FreeAll)
-	for f in src/client/refresh/gl1/gl1_model.c src/client/refresh/gl3/gl3_model.c \
-		src/client/refresh/soft/sw_model.c; do
+	# in Mod_FreeAll before the free loop
+	for f in src/client/refresh/soft/sw_model.c; do
 		[ -f "$r/$f" ] || continue
 		live=$(strip_dead < "$r/$f")
 		for fn in Mod_ForName:'strcmp[[:space:]]*\(' Mod_FreeAll:'for[[:space:]]*\('; do
 			name=${fn%%:*}
 			first=${fn#*:}
 			body=$(printf '%s\n' "$live" |
-				sed -n "/^\(GL3_\)\{0,1\}$name[[:space:]]*(/,/^}/p")
+				sed -n "/^$name[[:space:]]*(/,/^}/p")
 			rec=$(printf '%s\n' "$body" | grep -nE '(^|[^A-Za-z0-9_])Mod_ReclaimUnfinished[[:space:]]*\(' |
 				head -n 1 | cut -d: -f1)
 			look=$(printf '%s\n' "$body" | grep -nE "$first" | head -n 1 | cut -d: -f1)
@@ -171,11 +168,10 @@ check_tree() { # root: 0 when the tree keeps the invariant, 1 with the reasons p
 	# (else a refusal before the read, a missing file with crash set, leaves
 	# a named empty slot nothing reclaims) and Mod_LoadEnd between that
 	# FS_LoadFile and the miss branch's return NULL
-	for f in src/client/refresh/gl1/gl1_model.c src/client/refresh/gl3/gl3_model.c \
-		src/client/refresh/soft/sw_model.c; do
+	for f in src/client/refresh/soft/sw_model.c; do
 		[ -f "$r/$f" ] || continue
 		body=$(strip_dead < "$r/$f" |
-			sed -n '/^\(GL3_\)\{0,1\}Mod_ForName[[:space:]]*(/,/^}/p')
+			sed -n '/^Mod_ForName[[:space:]]*(/,/^}/p')
 		load=$(printf '%s\n' "$body" | grep -nE '(^|[^A-Za-z0-9_])FS_LoadFile[[:space:]]*\(' |
 			head -n 1 | cut -d: -f1)
 		begin=$(printf '%s\n' "$body" | grep -nE '(^|[^A-Za-z0-9_])Mod_LoadBegin[[:space:]]*\(' |
@@ -193,13 +189,13 @@ check_tree() { # root: 0 when the tree keeps the invariant, 1 with the reasons p
 		fi
 	done
 
-	# no definition of the forked loaders outside the four known files
+	# no definition of the forked loaders outside the two known files
 	extra=$(cd "$r" && grep -rlE '^Mod_Load(BrushModel|Faces|Leafs)[[:space:]]*\(' src | sort)
 	for x in $extra; do
 		case " $(echo $loaders) " in
 		*" $x "*) ;;
 		*)
-			echo "check-bsp-loader: $x defines a BSP loader outside the four known files"
+			echo "check-bsp-loader: $x defines a BSP loader outside the two known files"
 			bad=1
 			;;
 		esac
@@ -244,9 +240,9 @@ fi
 
 copy "${tmp:?}/dropped"
 sed 's/!Mod_CheckNodes(mod_base, header, why, sizeof(why)) ||//' \
-	"$root/src/client/refresh/gl3/gl3_model.c" > "${tmp:?}/dropped/src/client/refresh/gl3/gl3_model.c"
-expect_refused "gl3 without Mod_CheckNodes" "${tmp:?}/dropped"
-grep -q "gl3_model.c: Mod_LoadBrushModel does not call Mod_CheckNodes" "${tmp:?}/out" ||
+	"$root/src/client/refresh/soft/sw_model.c" > "${tmp:?}/dropped/src/client/refresh/soft/sw_model.c"
+expect_refused "soft without Mod_CheckNodes" "${tmp:?}/dropped"
+grep -q "sw_model.c: Mod_LoadBrushModel does not call Mod_CheckNodes" "${tmp:?}/out" ||
 	{ echo "check-bsp-loader: selftest: wrong reason: $(cat "${tmp:?}/out")"; exit 1; }
 
 copy "${tmp:?}/late"
@@ -258,13 +254,13 @@ expect_refused "soft reading a lump before the checks" "${tmp:?}/late"
 
 copy "${tmp:?}/noslot"
 sed 's/Mod_ReclaimUnfinished(/Mod_Other(/' \
-	"$root/src/client/refresh/gl1/gl1_model.c" > "${tmp:?}/noslot/src/client/refresh/gl1/gl1_model.c"
-expect_refused "gl1 without Mod_ReclaimUnfinished" "${tmp:?}/noslot"
+	"$root/src/client/refresh/soft/sw_model.c" > "${tmp:?}/noslot/src/client/refresh/soft/sw_model.c"
+expect_refused "soft without Mod_ReclaimUnfinished" "${tmp:?}/noslot"
 
-copy "${tmp:?}/fifth"
-mkdir -p "${tmp:?}/fifth/src/client/refresh/vk"
-printf 'static void\nMod_LoadFaces(model_t *m, byte *b, lump_t *l)\n{\n}\n' > "${tmp:?}/fifth/src/client/refresh/vk/vk_model.c"
-expect_refused "a fifth loader" "${tmp:?}/fifth"
+copy "${tmp:?}/third"
+mkdir -p "${tmp:?}/third/src/client/refresh/vk"
+printf 'static void\nMod_LoadFaces(model_t *m, byte *b, lump_t *l)\n{\n}\n' > "${tmp:?}/third/src/client/refresh/vk/vk_model.c"
+expect_refused "a third loader" "${tmp:?}/third"
 
 # mutate file in a copy at dir: the Mod_CheckNodes line of its condition
 # replaced by the lines of repl, and before printed ahead of the
@@ -287,10 +283,10 @@ expect_reason() { # what reason
 
 # the call inside a comment that spans two lines
 copy "${tmp:?}/comment"
-mutate "${tmp:?}/comment" src/client/refresh/gl1/gl1_model.c \
+mutate "${tmp:?}/comment" src/client/refresh/soft/sw_model.c \
 	"$(printf '\t\t/* no node check:\n\t\t!Mod_CheckNodes(mod_base, header, why, sizeof(why)) */')" ""
-expect_refused "gl1 with Mod_CheckNodes in a multi-line comment" "${tmp:?}/comment"
-expect_reason "the multi-line comment" "gl1_model.c: Mod_LoadBrushModel does not call Mod_CheckNodes"
+expect_refused "soft with Mod_CheckNodes in a multi-line comment" "${tmp:?}/comment"
+expect_reason "the multi-line comment" "sw_model.c: Mod_LoadBrushModel does not call Mod_CheckNodes"
 
 # the call inside #if 0, after a nested #ifdef ... #endif
 copy "${tmp:?}/ifzero"
@@ -306,36 +302,36 @@ mutate "${tmp:?}/void" src/client/refresh/metal/rm_model.c "" \
 expect_refused "metal discarding Mod_CheckNodes" "${tmp:?}/void"
 expect_reason "(void)" "rm_model.c: Mod_LoadBrushModel discards the result of Mod_CheckNodes"
 
-# the reclaim moved below the cached-name lookup of gl1's Mod_ForName
+# the reclaim moved below the cached-name lookup of soft's Mod_ForName
 copy "${tmp:?}/late-reclaim"
 awk '/^Mod_ForName/ { inb = 1 }
 	inb && /^\tMod_ReclaimUnfinished\(/ { held = $0; next }
 	inb && /^\t\/\* find a free model slot spot \*\// && held != "" { print held; held = ""; inb = 0 }
-	{ print }' "$root/src/client/refresh/gl1/gl1_model.c" > "${tmp:?}/late-reclaim/src/client/refresh/gl1/gl1_model.c"
-cmp -s "$root/src/client/refresh/gl1/gl1_model.c" "${tmp:?}/late-reclaim/src/client/refresh/gl1/gl1_model.c" &&
+	{ print }' "$root/src/client/refresh/soft/sw_model.c" > "${tmp:?}/late-reclaim/src/client/refresh/soft/sw_model.c"
+cmp -s "$root/src/client/refresh/soft/sw_model.c" "${tmp:?}/late-reclaim/src/client/refresh/soft/sw_model.c" &&
 	{ echo "check-bsp-loader: selftest: the late-reclaim mutant changed nothing"; exit 1; }
-expect_refused "gl1 reclaiming after the cached-name lookup" "${tmp:?}/late-reclaim"
-expect_reason "late reclaim" "gl1_model.c: Mod_ForName must call Mod_ReclaimUnfinished before"
+expect_refused "soft reclaiming after the cached-name lookup" "${tmp:?}/late-reclaim"
+expect_reason "late reclaim" "sw_model.c: Mod_ForName must call Mod_ReclaimUnfinished before"
 
-# Mod_ForName's early record dropped from gl1 (FIX140)
+# Mod_ForName's early record dropped from soft (FIX140)
 copy "${tmp:?}/nobegin"
 awk '/^Mod_ForName/ { inb = 1 }
 	inb && /^\tMod_LoadBegin\(mod, NULL\);/ { inb = 0; next }
-	{ print }' "$root/src/client/refresh/gl1/gl1_model.c" > "${tmp:?}/nobegin/src/client/refresh/gl1/gl1_model.c"
-cmp -s "$root/src/client/refresh/gl1/gl1_model.c" "${tmp:?}/nobegin/src/client/refresh/gl1/gl1_model.c" &&
+	{ print }' "$root/src/client/refresh/soft/sw_model.c" > "${tmp:?}/nobegin/src/client/refresh/soft/sw_model.c"
+cmp -s "$root/src/client/refresh/soft/sw_model.c" "${tmp:?}/nobegin/src/client/refresh/soft/sw_model.c" &&
 	{ echo "check-bsp-loader: selftest: the no-begin mutant changed nothing"; exit 1; }
-expect_refused "gl1 without the early Mod_LoadBegin" "${tmp:?}/nobegin"
-expect_reason "no begin" "gl1_model.c: Mod_ForName must call Mod_LoadBegin before"
+expect_refused "soft without the early Mod_LoadBegin" "${tmp:?}/nobegin"
+expect_reason "no begin" "sw_model.c: Mod_ForName must call Mod_LoadBegin before"
 
-# Mod_LoadEnd dropped from the miss branch of gl3's Mod_ForName (FIX140)
+# Mod_LoadEnd dropped from the miss branch of soft's Mod_ForName (FIX140)
 copy "${tmp:?}/noend"
 awk '/^Mod_ForName/ { inb = 1 }
 	inb && /^\t\tMod_LoadEnd\(\);/ { inb = 0; next }
-	{ print }' "$root/src/client/refresh/gl3/gl3_model.c" > "${tmp:?}/noend/src/client/refresh/gl3/gl3_model.c"
-cmp -s "$root/src/client/refresh/gl3/gl3_model.c" "${tmp:?}/noend/src/client/refresh/gl3/gl3_model.c" &&
+	{ print }' "$root/src/client/refresh/soft/sw_model.c" > "${tmp:?}/noend/src/client/refresh/soft/sw_model.c"
+cmp -s "$root/src/client/refresh/soft/sw_model.c" "${tmp:?}/noend/src/client/refresh/soft/sw_model.c" &&
 	{ echo "check-bsp-loader: selftest: the no-end mutant changed nothing"; exit 1; }
-expect_refused "gl3 without Mod_LoadEnd on the miss" "${tmp:?}/noend"
-expect_reason "no end" "gl3_model.c: Mod_ForName must call Mod_LoadEnd between"
+expect_refused "soft without Mod_LoadEnd on the miss" "${tmp:?}/noend"
+expect_reason "no end" "sw_model.c: Mod_ForName must call Mod_LoadEnd between"
 
 # a renderer's loader file missing
 copy "${tmp:?}/nofile"
@@ -343,4 +339,4 @@ rm "${tmp:?}/nofile/src/client/refresh/soft/sw_model.c"
 expect_refused "a missing loader file" "${tmp:?}/nofile"
 expect_reason "missing file" "sw_model.c is missing"
 
-echo "check-bsp-loader: OK (4 loaders call the shared checks first; 10 mutants refused)"
+echo "check-bsp-loader: OK (2 loaders call the shared checks first; 10 mutants refused)"

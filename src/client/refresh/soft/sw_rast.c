@@ -519,7 +519,7 @@ R_SurfaceFlags
 
 How D_DrawSurfaces draws a surface. A sky surface that gets here is one of
 an entity's model. It is drawn from its texture like a flowing one, so
-without light and not from the surface cache: OpenGL draws it like that too.
+without light and not from the surface cache.
 ================
 */
 static int

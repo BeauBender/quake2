@@ -55,15 +55,10 @@ vendored()
 }
 
 # wanted PATH: the lines its notice must hold: the copyright or author lines of the file, or of a
-# directory's licence file; written out here for the two paths that do not hold LICENSE's lines
+# directory's licence file; written out here for the path that does not hold LICENSE's lines
 wanted()
 {
 	case $1 in
-	*/glad)
-		printf '%s\n' 'Copyright (c) 2013-2022 David Herberth' 'Copyright (c) 2013-2020 The Khronos Group Inc.' \
-			'Copyright (c) 2007-2016 The Khronos Group Inc.'
-		return
-		;;
 	*/miniz.h) echo 'Copyright 2010-2014 Rich Geldreich and Tenacious Software LLC'; return ;;
 	esac
 	for f in "$1" "$1/LICENSE-bsd.txt" "$1/LICENSE.txt" "$1/LICENSE"; do
@@ -152,12 +147,14 @@ mutant no-file LICENSE 'names third_party/unzip/unzip.h, which is not in the tre
 mutant no-path LICENSE 'the entry "- Info-ZIP" names no path' '/^- miniz/i\
 - Info-ZIP
 '
-mutant no-entry LICENSE 'no entry names src/client/refresh/gl3/header/DG_dynarr.h' '/^- DG_dynarr/d'
-mutant no-notice LICENSE 'no notice names HandmadeMath.h' '/^HandmadeMath.h (/d'
+mutant no-entry LICENSE 'no entry names src/client/input/gyro.c' '/^- Gyro/d'
+mutant no-notice LICENSE 'no notice names gyro.h' '/^Gyro source code (/d'
 mutant newly-vendored CLAUDE.md 'no entry names src/client/new/thing.c' \
 	'/^- \*\*Vendored third-party code/s|lives in |lives in `src/client/new/thing.c`, |'
+mutant vendored-back CLAUDE.md 'no entry names src/client/refresh/gl3/glad' \
+	'/^- \*\*Vendored third-party code/s|lives in |lives in `src/client/refresh/gl3/glad/`, |'
 mutant list-renamed CLAUDE.md 'no path found in its "Vendored' 's/^- \*\*Vendored third-party code/- **Third-party code/'
-mutant line-lost LICENSE 'lacks its line "(C) 2016 Daniel Gibson"' '/^    (C) 2016 Daniel Gibson$/d'
+mutant line-lost LICENSE 'lacks its line "Copyright (c) 2025 ceski"' '/^    Copyright (c) 2025 ceski$/d'
 mutant no-line LICENSE 'no copyright line found for docs/README.md' '/^- miniz/i\
 - Docs (docs/README.md)
 '
@@ -185,4 +182,4 @@ while IFS= read -r p; do
 done < "${tmp:?}/named"
 
 [ "$fail" = 0 ] || exit 1
-echo "check-license-entries: ok ($(wc -l < "${tmp:?}/entries" | tr -d ' ') entries, 8 mutants and $((n - 1)) notices without a body refused)"
+echo "check-license-entries: ok ($(wc -l < "${tmp:?}/entries" | tr -d ' ') entries, 9 mutants and $((n - 1)) notices without a body refused)"

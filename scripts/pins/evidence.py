@@ -870,7 +870,7 @@ def parse_manifest(data):
         cs, cr, cid = re.fullmatch(PIN_RE, fields['candidate']).groups()
         opt = _command_options(words[2:], BUILD_OPTS)
         scored = [s[0] for s in scores if s[1] != '-']
-        if (words[:2] != [renderer, scenario] or opt.get('--card', 'adhoc') != card or opt.get('--ref', 'gl1') != rr
+        if (words[:2] != [renderer, scenario] or opt.get('--card', 'adhoc') != card or opt.get('--ref', 'metal') != rr
                 or opt.get('--ref-id', rid) != rid or opt.get('--cand-id', cid) != cid
                 or (rs, cs, cr) != (scenario, scenario, renderer)
                 or fields['ref-caption'] != 'REFERENCE ' + rr or fields['cand-caption'] != 'CANDIDATE ' + renderer
@@ -1242,8 +1242,8 @@ def _selftest(t):
         cmd_build({'ref-dir': os.path.join(t, 'ref'), 'cand-dir': os.path.join(t, 'cand'), 'compare': cmp_path,
                    'out': os.path.join(t, 'out'), 'prefix': 'X1-abc-soft-world',
                    'meta': ['card=X1', 'commit=nogit', 'command=pins.sh evidence soft world --cand-id abc-1 --card X1',
-                            'renderer=soft', 'scenario=world', 'reference=world/gl1/r1', 'candidate=world/soft/abc-1',
-                            'compare-exit=1', 'ref-caption=REFERENCE gl1', 'cand-caption=CANDIDATE soft']})
+                            'renderer=soft', 'scenario=world', 'reference=world/metal/r1', 'candidate=world/soft/abc-1',
+                            'compare-exit=1', 'ref-caption=REFERENCE metal', 'cand-caption=CANDIDATE soft']})
     finally:
         sys.stdout.close()
         sys.stdout = old
@@ -1313,8 +1313,8 @@ def _selftest(t):
         cmd_build({'ref-dir': os.path.join(t, 'ref50'), 'cand-dir': os.path.join(t, 'cand50'), 'compare': cmp_path,
                    'out': os.path.join(t, 'out50'), 'prefix': 'X1-abc-soft-world',
                    'meta': ['card=X1', 'commit=nogit', 'command=pins.sh evidence soft world --card X1',
-                            'renderer=soft', 'scenario=world', 'reference=world/gl1/r1', 'candidate=world/soft/abc-1',
-                            'compare-exit=0', 'ref-caption=REFERENCE gl1', 'cand-caption=CANDIDATE soft']})
+                            'renderer=soft', 'scenario=world', 'reference=world/metal/r1', 'candidate=world/soft/abc-1',
+                            'compare-exit=0', 'ref-caption=REFERENCE metal', 'cand-caption=CANDIDATE soft']})
     finally:
         sys.stdout.close()
         sys.stdout = old

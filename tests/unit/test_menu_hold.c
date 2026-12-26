@@ -125,7 +125,7 @@ start(const char *renderer)
 {
 	static const char *const zero[] = { "crosshair", "netgraph", "timegraph", "debuggraph", "cl_stats", "log_stats",
 		"r_metalfx" };
-	cvar_t **const stubs[] = { &cl_paused, &cl_showfps, &cl_showspeed, &cl_timedemo, &gl1_stereo, &cl_predict };
+	cvar_t **const stubs[] = { &cl_paused, &cl_showfps, &cl_showspeed, &cl_timedemo, &cl_predict };
 	size_t i;
 
 	stub_client_cvars();
@@ -605,15 +605,14 @@ exempt(void *arg)
 {
 	int i;
 
-	for (i = 0; i < 5; i++)
+	for (i = 0; i < 4; i++)
 	{
-		start((i == 3) ? "gl1" : "metal");
+		start((i == 3) ? "soft" : "metal");
 		open_menu(true);
 		Cvar_Set(cl_timedemo->name, (i == 0) ? "1" : "0");
 		Cvar_ForceSet("optimize_state", (i == 1) ? "3" : "0");
 		stub_pins_run = i == 2;
-		Cvar_Set(gl1_stereo->name, (i == 4) ? "1" : "0");
-		T_EQ_INT(frames(50, 16), (i == 4) ? 100 : 50);
+		T_EQ_INT(frames(50, 16), 50);
 		T_EQ_INT(marks & RDF_MENU_MARKS, 0);
 	}
 

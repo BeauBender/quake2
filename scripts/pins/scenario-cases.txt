@@ -16,7 +16,7 @@ refuse	set pins_capture 1
 refuse	set pins_dir /tmp/x
 refuse	set pins_seed 7
 refuse	set pins_record x
-refuse	set vid_renderer gl1
+refuse	set vid_renderer soft
 refuse	set vid_fullscreen 1
 refuse	set r_mode 3
 refuse	set r_customwidth 9
