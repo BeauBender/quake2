@@ -330,16 +330,18 @@ gs_row(const char *cvar)
 	return i;
 }
 
-/* the frame, and the GPU, of these tests: there the three presets are three looks, Stock and two sizes of Enhanced */
+/* the frame, the GPU and its measured speed, of these tests: there the three presets are three looks, Stock and two sizes
+   of Enhanced below the full one (at a speed of 1 Quality is Enhanced at full size, FIX536) */
 #define GS_W VIDGFX_REF_W
 #define GS_H VIDGFX_REF_H
 #define GS_GPU "11 Apple M6"
+#define GS_SPEED 0.94f
 
 /* what preset p sets in row i on it */
 static const char *
 gs_value(int p, int i)
 {
-	return VidRules_GfxValue(VidRules_GfxFit(p, 1, GS_W, GS_H, 1, VIDMFX_ALL), i, VIDMFX_ALL, 0);
+	return VidRules_GfxValue(VidRules_GfxFit(p, GS_SPEED, GS_W, GS_H, 1, VIDMFX_ALL), i, VIDMFX_ALL, 0);
 }
 
 /* the first word of the save for it */
@@ -348,7 +350,7 @@ gs_word(int p)
 {
 	static char word[VIDGFX_WORDLEN];
 
-	T_REQUIRE(VidRules_GfxWord(p, VidRules_GfxFit(p, 1, GS_W, GS_H, 1, VIDMFX_ALL), 0, word, sizeof(word)));
+	T_REQUIRE(VidRules_GfxWord(p, VidRules_GfxFit(p, GS_SPEED, GS_W, GS_H, 1, VIDMFX_ALL), 0, word, sizeof(word)));
 	return word;
 }
 
@@ -364,7 +366,12 @@ gs_now(void)
 static void
 gs_setup(void)
 {
+	char speed[VIDGFX_SPEED_LEN];
+
 	stub_client_cvars();
+	T_REQUIRE(VidRules_GfxSpeedText(GS_SPEED, GS_GPU, speed, sizeof(speed)));
+	Cvar_Get(VIDGFX_SPEED_CVAR, "", CVAR_ARCHIVE);
+	Cvar_Set(VIDGFX_SPEED_CVAR, speed);
 	viddef.width = GS_W;
 	viddef.height = GS_H;
 	Cvar_Get("r_gpu", GS_GPU, 0);
@@ -4861,7 +4868,7 @@ TEST(gfxleave_a_preset_stays_when_the_size_changes)
 	T_EQ_STR(s_gfx_list.generic.statusbar, "aims at 60 fps; GPU speed measured");
 	gs_leave();
 
-	viddef.width = GS_W / 2;
+	viddef.width = GS_W / 2;	/* Enhanced at full size, for Performance too */
 	viddef.height = GS_H / 2;
 	gs_restarts = 0;
 	M_Menu_Video_f();
@@ -4875,7 +4882,7 @@ TEST(gfxleave_a_preset_stays_when_the_size_changes)
 	M_Menu_Video_f();
 	gs_choose(VIDGFX_QUALITY);
 	gs_choose(VIDGFX_BALANCED);
-	T_EQ_STR(s_gfx_list.generic.statusbar, "aims at 60 frames a second; on leaving");
+	T_EQ_STR(s_gfx_list.generic.statusbar, "60 fps, as Performance; on leaving");
 	gs_leave();
 	T_EQ_STR(gs_saved("r_presentation"), "1");
 	T_EQ_STR(gs_saved("r_metalfx"), "0");
@@ -4883,7 +4890,7 @@ TEST(gfxleave_a_preset_stays_when_the_size_changes)
 	T_EQ_STR(Cvar_VariableString(VIDGFX_SAVED_CVAR), va("preset=1:1:1%s", kept));
 	M_Menu_Video_f();
 	T_EQ_INT(s_gfx_list.curvalue, VIDGFX_BALANCED);
-	T_EQ_STR(s_gfx_list.generic.statusbar, "aims at 60 fps; GPU speed measured");
+	T_EQ_STR(s_gfx_list.generic.statusbar, "60 fps, as Performance; speed measured");
 	gs_custom_end();
 }
 
@@ -5005,7 +5012,7 @@ TEST(gfxleave_a_server_does_not_choose_the_size)
 		gs_leave();
 		gs_in_force(VIDGFX_PERFORMANCE);
 		T_CHECK(strstr(Cvar_VariableString(VIDGFX_SAVED_CVAR), gs_word(VIDGFX_PERFORMANCE)) != NULL);
-		T_CHECK(VidRules_GfxTime(VidRules_GfxFit(VIDGFX_PERFORMANCE, 1, 320, 240, 1, VIDMFX_ALL), 1, GS_W, GS_H) >
+		T_CHECK(VidRules_GfxTime(VidRules_GfxFit(VIDGFX_PERFORMANCE, GS_SPEED, 320, 240, 1, VIDMFX_ALL), GS_SPEED, GS_W, GS_H, 0) >
 			1000.0 / 30);	/* what the server's size would have given */
 
 		if (!(n & 1))	/* else the preset's restart was at the player's size */

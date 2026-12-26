@@ -2476,7 +2476,7 @@ SpeedUnchanged(void)
 
 TEST(optimize_speed_measures_the_known_look)
 {
-	const double expected = VidRules_GfxTime(VIDGFX_SPEED_LOOK, 1, 2622, 1206);
+	const double expected = VidRules_GfxTime(VIDGFX_SPEED_LOOK, 1, 2622, 1206, 0);
 	double speed;
 
 	/* over the demo loop: no game ends and no restart, and the loop goes on after it */
@@ -2629,7 +2629,7 @@ TEST(optimize_speed_stopped_changes_nothing)
 	for (int way = 0; way < 6; way++)
 	{
 		SpeedFresh((way & 1) ? "3" : "1", ca_active, false);
-		Cvar_Set(VIDGFX_SPEED_CVAR, "0.5000 " SPEED_GPU);
+		Cvar_Set(VIDGFX_SPEED_CVAR, "0.500000 " VIDGFX_SPEED_MARK " " SPEED_GPU);
 		RTPreset_AB();   /* the B side in use */
 		snprintf(speed_before[19], sizeof(speed_before[19]), "%s", Cvar_VariableString("r_rt_ab"));
 		T_CHECK(speed_before[19][0]);
@@ -2664,7 +2664,7 @@ TEST(optimize_speed_stopped_changes_nothing)
 		T_EQ_INT(Optimize_Running(), 0);
 		T_EQ_INT(Optimize_StopSpeed(), 0);
 		SpeedUnchanged();
-		T_EQ_STR(Cvar_VariableString(VIDGFX_SPEED_CVAR), "0.5000 " SPEED_GPU);
+		T_EQ_STR(Cvar_VariableString(VIDGFX_SPEED_CVAR), "0.500000 " VIDGFX_SPEED_MARK " " SPEED_GPU);
 		T_CHECK((way == 5) == !Optimize_SpeedWhy()[0]);
 		RTPreset_AB();
 		SpeedRestore();

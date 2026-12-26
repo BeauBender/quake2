@@ -128,7 +128,9 @@ look; the item's line then names the other one ("30 fps, as Balanced"). The
 rate is an estimate, not a promise: only the Apple M6 has been measured, and
 for every other GPU the speed is a guess, meant to be cautious, until you
 measure your own device (below). The line says which of the two it is
-("speed guessed" or "speed measured"). The list of the
+("speed guessed" or "speed measured"). A speed that an older version measured
+no longer counts, since it was too high on a small screen: measure the device
+again. The list of the
 looks is in [the cvar list](040_cvarlist.md), at `vid_preset_saved`.
 
 A preset keeps the look it had when you chose it. When the window or the
