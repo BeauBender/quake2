@@ -850,7 +850,7 @@ VID_TakeOverGL3(const char *renderer)
 	}
 	Cvar_Set("vid_gl3_taken", "1");
 
-	for (int i = 0; i < ARRLEN(taken); i++)
+	for (int i = 0; i < ARRLEN(taken_over); i++)
 	{
 		const cvar_t *was = done ? NULL : Cvar_FindVar(taken[i].old), *now = Cvar_FindVar(taken[i].name);
 		const qboolean take = was && isfinite(was->value) && (was->value != taken[i].old_default) &&
