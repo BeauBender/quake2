@@ -22,7 +22,7 @@ texts may set the cvars `allow_download`, `allow_download_maps`,
 `allow_download_models`, `allow_download_players`, `allow_download_sounds`,
 `gl3_libgl`, `logfile`, `log_stats`, `nextdemo`, `nextserver`, `r_gpu`,
 `r_hdr_headroom`, `r_metalfx_modes`, `r_rt_available`, `rcon_address`, `rcon_password`,
-`s_sdldriver`, `vid_gpu_speed` and
+`s_sdldriver`, `vid_gl3_taken`, `vid_gpu_speed` and
 `vid_preset_saved`, or take the value of `rcon_password`: a line of a server's that would hold it is
 discarded. The refusal is one line in the console, and nothing changes. When a player-only command, or a line with
 the password, is refused because of a `$` value in the line, a second line
@@ -598,7 +598,7 @@ before.
   loaded, the next one in the order `gl3`, `metal` (macOS only), `gl1`,
   `soft` is tried and written to `vid_renderer`, and after `soft` the one
   that ran before the command, once; when none loads, the
-  game stops with "No usable renderer found!". Every cvar a renderer
+  game stops with "No usable renderer found!" and why each did not start. Every cvar a renderer
   reads only at its start takes a change at this command, among them
   `vid_gamma` under the OpenGL 1.4 and Metal renderers and
   `r_presentation`; `doc/040_cvarlist.md` says which other cvars need

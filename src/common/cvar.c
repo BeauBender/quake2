@@ -607,6 +607,7 @@ static const char *const cvar_playeronly[] = {
 	"r_metalfx_modes",    /* TASK193: the renderer's answers about the GPU, by which */
 	"r_rt_available",     /* the menu picks what it saves (Cvar_SetByRenderer) */
 	"r_gpu",              /* TASK374: the same */
+	"vid_gl3_taken",      /* TASK382: at 0 the next start writes the player's settings for Metal again */
 	"r_hdr_headroom",     /* FIX534: the same about the display */
 	"vid_gpu_speed",      /* TASK374: the speed measured on this device, by which the presets are picked */
 	"allow_download",     /* FIX531: which files of a server's the player takes */
@@ -2449,7 +2450,9 @@ Cvar_Reset_f(void)
 
 /*
  * Resets all known cvar (with the exception of `game') to
- * their default values.
+ * their default values. vid_gl3_taken is no setting but says what has
+ * been done (TASK382): at its default, the next start would put the old
+ * renderer's values in the place of the defaults again.
  */
 static void
 Cvar_ResetAll_f(void)
@@ -2462,7 +2465,7 @@ Cvar_ResetAll_f(void)
 		{
 			continue;
 		}
-		else if (strcmp(var->name, "game") == 0)
+		else if ((strcmp(var->name, "game") == 0) || (strcmp(var->name, "vid_gl3_taken") == 0))
 		{
 			continue;
 		}

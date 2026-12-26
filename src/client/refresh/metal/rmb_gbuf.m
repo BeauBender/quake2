@@ -295,6 +295,10 @@ rmb_gbuf_stock_names(int which, NSString **vs, NSString **fs)
 			*vs = @"rm_vertex_world";
 			*fs = @"rm_fragment_world_lm";
 			break;
+		case RM_PIPE_WORLD_LIT:
+			*vs = @"rm_vertex_world_lit";
+			*fs = @"rm_fragment_world_lit";
+			break;
 		case RM_PIPE_WORLD_TEXC:
 		case RM_PIPE_WORLD_TEXC_BLEND:
 			*vs = @"rm_vertex_world";
@@ -445,6 +449,10 @@ rmb_gbuf_new_motion(int which, NSError **e)
 				break;
 			case RM_PIPE_WORLD_LM:
 				kind = 1;
+				world = 1;
+				break;
+			case RM_PIPE_WORLD_LIT:
+				kind = 4;
 				world = 1;
 				break;
 			case RM_PIPE_WORLD_TEXC:

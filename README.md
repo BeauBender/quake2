@@ -56,8 +56,8 @@ it on and where it is documented; cvars are described in
   only renderer. It draws the world, models, water, sky, sprites, beams and
   particles, and its frames are checked against the OpenGL 1.4 renderer
   (record and replay of renderer frames,
-  [doc/100_renderpins.md](doc/100_renderpins.md)). On macOS: `make
-  ref_metal`, then `vid_renderer metal` or the video menu. See "Graphics
+  [doc/100_renderpins.md](doc/100_renderpins.md)). It is the
+  default on macOS. See "Graphics
   (Metal only)" in [doc/040_cvarlist.md](doc/040_cvarlist.md) and the plan
   in [docs/plans/ref-metal-native.md](docs/plans/ref-metal-native.md).
   `ref_gl1` can also run over an in-tree OpenGL subset on Metal
@@ -145,8 +145,11 @@ it on and where it is documented; cvars are described in
   system's Game Mode apply. See
   [doc/020_installation.md](doc/020_installation.md).
 * **No package manager, no system SDL.** On macOS the client builds SDL3 from the
-  vendored source in `third_party/SDL3/` into a static library, so Xcode's
-  toolchain is all the build needs. PNG, JPEG and TGA textures are decoded
+  vendored source in `third_party/SDL3/` into a static library. The build
+  needs Xcode's toolchain and Apple's Metal compiler, a separate Xcode
+  component (`xcodebuild -downloadComponent MetalToolchain`), or
+  `make METAL_SHADERS=no`, which builds without that compiler and leaves the
+  Metal renderer unable to start. PNG, JPEG and TGA textures are decoded
   with Apple's ImageIO. See [CLAUDE.md](CLAUDE.md) and
   [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md).
 * **Static modules.** `make STATIC_MODULES=1 STATIC_RENDERER=metal client`
@@ -258,7 +261,7 @@ iPhone and iPad" in [doc/020_installation.md](doc/020_installation.md)).
 ### Other Apple builds
 
 ```sh
-make ref_metal                       # the Metal renderer; then run with +set vid_renderer metal
+make ref_metal                       # the Metal renderer alone
 make ios                             # iOS simulator app, static, ref_metal
 make ios IOS_SDK=iphoneos            # iPhone and iPad device
 make ios IOS_SDK=appletvsimulator    # Apple TV simulator
@@ -279,7 +282,10 @@ Windows are unmaintained (see
 [docs/decisions/0008-apple-platforms-only.md](docs/decisions/0008-apple-platforms-only.md)).
 
 On macOS the client builds SDL3 from its own source in `third_party/SDL3`, so
-nothing is installed. The dedicated server and the game module need only the
+no library is installed. `make` also compiles the shaders of the Metal
+renderer, which needs Apple's Metal compiler, a separate Xcode component
+(`xcodebuild -downloadComponent MetalToolchain`), or
+`METAL_SHADERS=no`. The dedicated server and the game module need only the
 Xcode toolchain.
 
 CI builds and tests on macOS only. It builds the default targets, links the

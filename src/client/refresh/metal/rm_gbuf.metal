@@ -48,6 +48,7 @@
 using namespace metal;
 
 #include "common/mtl_shader_math.h"
+#include "common/mtl_pixel_lights.h"
 #include "common/mtl_gbuf_math.h"
 #include "common/mtl_rtp_math.h"   /* FIX219: the G-buffer depth and normal tests (mtl_rtp_below1, mtl_rtp_above_half) */
 #include "common/mtl_iq_math.h"    /* TASK110 slice 3a: the region and linear depth views */
@@ -57,7 +58,8 @@ constant int rm_gb_kind [[function_constant(2)]];
 constant bool rm_gb_normals [[function_constant(3)]];   /* the world's per-vertex normals at buffer 2 */
 constant bool rm_gb_atest [[function_constant(4)]];     /* gl1's alpha test, GL_GREATER 0.666 */
 constant bool rm_gb_surf [[function_constant(5)]];      /* TASK131: the surface attachment at colour 5 (the raster while the shadows trace) */
-constant bool rm_gb_lm = (rm_gb_kind == 1);
+constant bool rm_gb_lit = (rm_gb_kind == 4);     /* 1 with the dynamic lights for each pixel (TASK382), the motion path alone */
+constant bool rm_gb_lm = (rm_gb_kind == 1) || rm_gb_lit;
 constant bool rm_gb_tex = (rm_gb_kind != 3);
 
 /* rm_wvert_t, rm_avert_t, rm_gb_avx_t, rmb_uniforms3d_t, rmb_uniforms_lm_t, rm_gb_uniforms_t, rm_gb_resolve_t */
@@ -197,7 +199,8 @@ rm_vertex_world_gb(uint vid [[vertex_id]],
 		constant rm_uniforms3d &u [[buffer(1)]],
 		const device float4 *n [[buffer(2), function_constant(rm_gb_normals)]],
 		constant rm_uniforms_mv &m [[buffer(3)]],
-		constant uint &tag [[buffer(4), function_constant(rm_gb_surf)]])
+		constant uint &tag [[buffer(4), function_constant(rm_gb_surf)]],
+		constant rm_plights &pl [[buffer(5), function_constant(rm_gb_lit)]])
 {
 	rm_varying_gb out;
 	float4 p = u.mvp * v[vid].pos;
@@ -212,6 +215,11 @@ rm_vertex_world_gb(uint vid [[vertex_id]],
 	out.cur = m.cur * v[vid].pos;
 	out.prev = m.prev * v[vid].pos;
 	out.normal = float3(0.0f);
+
+	if (rm_gb_lit)
+	{
+		out.pt = float4(v[vid].pos.xyz - pl.eye.xyz, 0.0f);
+	}
 
 	if (rm_gb_normals)
 	{
@@ -318,6 +326,7 @@ fragment rm_mv_out
 rm_fragment_mv(rm_varying_gb in [[stage_in]],
 		constant rm_uniforms_lm &l [[buffer(1), function_constant(rm_gb_lm)]],
 		constant rm_uniforms_mv &m [[buffer(3)]],
+		constant rm_plights &pl [[buffer(5), function_constant(rm_gb_lit)]],
 		texture2d<float> tex [[texture(0), function_constant(rm_gb_tex)]],
 		sampler smp [[sampler(0), function_constant(rm_gb_tex)]],
 		texture2d_array<float> lm [[texture(1), function_constant(rm_gb_lm)]],
@@ -332,8 +341,19 @@ rm_fragment_mv(rm_varying_gb in [[stage_in]],
 	}
 	else if (rm_gb_lm)
 	{
-		c = rm_gb_f4(mtl_world_lm(rm_gb_rgba(tex.sample(smp, in.uv)),
-				rm_gb_rgba(rm_gb_lm_sample(lm, lsmp, in.lmuv, l.slice, in.lmrect, l.filter)), l.env, l.scale));
+		float4 light = rm_gb_lm_sample(lm, lsmp, in.lmuv, l.slice, in.lmrect, l.filter);
+
+		if (rm_gb_lit)
+		{
+			light = rm_pixel_lights(light, in.pt.xyz, pl);
+		}
+
+		c = rm_gb_f4(mtl_world_lm(rm_gb_rgba(tex.sample(smp, in.uv)), rm_gb_rgba(light), l.env, l.scale));
+
+		if (rm_gb_lit)
+		{
+			c = saturate(c);
+		}
 	}
 	else if (rm_gb_kind == 2)
 	{

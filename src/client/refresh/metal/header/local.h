@@ -99,14 +99,19 @@ extern cvar_t *r_fixsurfsky;
 extern cvar_t *r_farsee;
 extern cvar_t *gl_znear;
 extern cvar_t *gl_polyblend;
+extern cvar_t *r_2d_brightness;   /* of the menu, the status bar and videos (TASK382) */
 extern cvar_t *gl1_waterwarp;
+extern cvar_t *r_water_ripple;     /* in place of gl1_waterwarp (TASK382) */
 
 /* the lightmaps (N5), by gl1's names */
 extern cvar_t *r_modulate;
 extern cvar_t *gl1_minlight;
+extern cvar_t *gl3_colorlight;
+extern cvar_t *gl_zfix;
 extern cvar_t *gl1_overbrightbits;
 extern cvar_t *gl_lightmap;     /* r_lightmap */
 extern cvar_t *gl1_dynamic;
+extern cvar_t *r_pixel_dlights;    /* the dynamic lights for each pixel, not in the lightmaps (TASK382) */
 extern cvar_t *gl1_flashblend;
 extern cvar_t *r_lightlevel;
 
@@ -130,6 +135,7 @@ extern cvar_t *gl1_particle_att_c;
 extern cvar_t *metal_particle_cap;
 extern cvar_t *gl1_particle_square;
 extern cvar_t *gl1_pointparameters;
+extern cvar_t *r_particle_fade;  /* a soft edge, as the OpenGL 3.2 renderer had (TASK382) */
 
 /* from gl1's header/local.h, without the GL fields; a scrap image has no texture of its own (texnum RM_TEXNUM_SCRAP) */
 #define MAX_GLTEXTURES 1024
@@ -264,7 +270,11 @@ int LM_EndBuildingLightmaps(void);
 int LM_UploadSlices(int slices);
 byte *LM_SliceBuffer(int slice);
 
+/* rm_main.c: prints why a step of the start failed, and keeps it for RI_Init's last line */
+void RM_Why(const char *step, const char *why);
+
 /* rm_light.c (gl1_light.c) */
+void R_LightColorChanged(void);
 void R_InitLight(void);
 void R_SetCacheState(msurface_t *surf);
 qboolean R_BuildLightMap(msurface_t *surf, byte *dest, int stride);
@@ -277,6 +287,10 @@ void RM_DlightSkips(rmb_stats_t *s);
 extern qboolean r_dlight_term;
 /* marks the frame's dynamic lights on a brush entity's surfaces (gl1's R_GetBrushesLighting) */
 void R_MarkBrushLights(const model_t *currentmodel);
+/* r_pixel_dlights for the view that starts; forward: its walls are lit as they are drawn, not by a resolve */
+void R_PixelLightsView(int forward);
+/* its lights for the draws to come: the world's (NULL) or a brush entity's */
+void R_PixelLights(const entity_t *e);
 /* gl1's lightspot: where the last R_LightPoint met a node (the alias shadows) */
 const float *R_LightSpot(void);
 void R_LightPoint(entity_t *currententity, vec3_t p, vec3_t color);
@@ -299,7 +313,8 @@ int R_DrawAliasModel(const entity_t *currententity, const model_t *currentmodel,
 #define RM_ALIAS_MODEL 1
 #define RM_ALIAS_SHADOW 2
 void R_AliasPassMode(int mode);
-int R_DrawBrushModel(const entity_t *currententity, const model_t *currentmodel, const rm_view_t *view);
+int R_DrawBrushModel(const entity_t *currententity, const model_t *currentmodel, const rm_view_t *view,
+		int depth_write);
 
 /*
  * rm_light.c, gl1_flashblend's blobs (gl1_light.c), and rm_effects.c
