@@ -586,9 +586,6 @@ int rm_world_bytes(const rm_world_size_t *s, size_t cap, size_t *vbytes, size_t 
  */
 long rm_world_fan(unsigned long base, long n, unsigned *idx, unsigned long cap);
 
-/* [first, first + count) inside [0, total]: 1, or 0 for a negative value or an end past total (no overflow). */
-int rm_range_ok(long first, long count, long total);
-
 /*
  * A leaf's cluster and area: the cluster -1 or below numclusters when the
  * map has visibility (R_MarkLeaves indexes the PVS row by it), the area

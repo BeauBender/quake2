@@ -1052,6 +1052,63 @@ test_placed(void)
 	}
 }
 
+/* loads t_file as it is now: 1, or 0 when it is refused for this */
+static int
+t_loads(const char *why)
+{
+	static int serial;
+	char name[32];
+
+	snprintf(name, sizeof(name), "damaged%d", serial++);
+	t_why[0] = 0;
+
+	if (setjmp(t_drop))
+	{
+		CHECK(strstr(t_why, why));
+		return 0;
+	}
+
+	RI_BeginRegistration(name);
+	RI_EndRegistration();
+	return 1;
+}
+
+/*
+ * FIX17: a submodel outside the map's faces, nodes and leafs, and a face
+ * with a texinfo that the map has not, are refused before the number is an
+ * index: here the address sanitizer sees a read past either array.
+ */
+static void
+test_damaged(void)
+{
+	static const t_face_t f = { 0, 64, 100, { 0, 1, 2, 255 } };
+	static const struct { int head, first, num, ok; } subs[] = {
+		{ 0, 0, 1, 1 }, { 0, 1, 0, 1 }, { 0, 1, 1, 0 }, { 0, 0, 2, 0 }, { 0, -1, 1, 0 }, { 0, 0, -1, 0 },
+		{ 1, 0, 1, 0 }, { -2, 0, 0, 1 }, { -3, 0, 0, 0 },
+	};
+	static const short tex[] = { 1, 32767, -1, -32768 };
+	dmodel_t *m;
+	int i;
+
+	for (i = 0; i < (int)(sizeof(subs) / sizeof(subs[0])); i++)
+	{
+		CHECK(t_map("whole", &f, 1, 325));
+		m = t_lump(LUMP_MODELS, 2 * sizeof(*m));
+		m[0].numfaces = 1;
+		m[1].headnode = subs[i].head;
+		m[1].firstface = subs[i].first;
+		m[1].numfaces = subs[i].num;
+		CHECK(t_loads("submodel 1 ") == subs[i].ok);
+	}
+
+	for (i = 0; i < (int)(sizeof(tex) / sizeof(tex[0])); i++)
+	{
+		CHECK(t_map("whole", &f, 1, 325));
+		((dface_t *)(t_file + ((dheader_t *)t_file)->lumps[LUMP_FACES].fileofs))->texinfo = tex[i];
+		CHECK(!t_loads("bad texinfo number"));
+	}
+}
+
 /* TASK382, r_pixel_dlights: the lights go to the draws, in a turned door's own space for the door, and into no lightmap */
 static void
 test_pixel_lights(void)
@@ -1313,6 +1370,7 @@ main(int argc, char **argv)
 	test_point();
 	test_again();
 	test_placed();
+	test_damaged();
 	test_pixel_lights();
 	test_pixel_marks();
 	test_level();

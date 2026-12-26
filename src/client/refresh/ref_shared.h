@@ -206,7 +206,14 @@ extern void Mod_LoadPlanes (const char *name, cplane_t **planes, int *numplanes,
 	const byte *mod_base, const lump_t *l, int extra);
 extern void Mod_LoadSurfedges (const char *name, int **surfedges, int *numsurfedges,
 	const byte *mod_base, const lump_t *l, int extra);
-extern int Mod_CalcLumpHunkSize(const lump_t *l, int inSize, int outSize, int extra);
+extern long long Mod_CalcLumpHunkSize(const lump_t *l, int inSize, int outSize, int extra);
+
+/*
+ * The most memory a map may take on the hunk, 256 MB. At every limit of the
+ * file format (MAX_MAP_*) a map takes 28 MB, and the largest stock map 5.5.
+ */
+#define MOD_MAX_HUNK (256 << 20)
+extern qboolean Mod_CheckHunkSize(long long size, char *why, size_t whysize);
 /* the BSP checks before any lump is read (FIX118): false with the reason in why */
 extern qboolean Mod_CheckLumps(const byte *mod_base, const dheader_t *header, int len,
 	char *why, size_t whysize);

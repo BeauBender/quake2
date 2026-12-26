@@ -2173,3 +2173,23 @@ TEST(bspcheck_records_have_no_alignment)
 	P_RECORD(darea_t, 8);
 #undef P_RECORD
 }
+
+/* the bound on a map's hunk (FIX17): the last size that is taken and the first that is not */
+TEST(bspgraph_hunk_size_has_a_bound)
+{
+	char why[256];
+
+	T_EQ_INT(Mod_CheckHunkSize(MOD_MAX_HUNK, why, sizeof(why)), true);
+	T_EQ_INT(Mod_CheckHunkSize((long long)MOD_MAX_HUNK + 1, why, sizeof(why)), false);
+	T_CHECK(strstr(why, "268435457 bytes") != NULL);
+	/* what an int took for 0 */
+	T_EQ_INT(Mod_CheckHunkSize(1LL << 32, why, sizeof(why)), false);
+}
+
+/* a lump as long as a file can be is counted without a wrap (FIX17) */
+TEST(bspgraph_hunk_size_does_not_wrap)
+{
+	const lump_t longest = {0, INT_MAX - INT_MAX % 28};
+
+	T_CHECK(Mod_CalcLumpHunkSize(&longest, 28, 256, 0) == (INT_MAX / 28) * 256LL);
+}

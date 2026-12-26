@@ -1414,12 +1414,6 @@ rm_world_fan(unsigned long base, long n, unsigned *idx, unsigned long cap)
 }
 
 int
-rm_range_ok(long first, long count, long total)
-{
-	return (first >= 0) && (count >= 0) && (total >= 0) && (first <= total) && (count <= total - first);
-}
-
-int
 rm_leaf_ok(long cluster, long area, long numclusters, int has_vis)
 {
 	if ((area < 0) || (area >= RM_MAX_MAP_AREAS))

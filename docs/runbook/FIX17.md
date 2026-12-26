@@ -3,6 +3,9 @@
 Card: FIX17 (#115), audit record `docs/audits/asset-loaders.md`, defects D10 and D12. This slice is
 the code each renderer has for itself; what the card still leaves open is at the end.
 
+The parts up to "The last slice" are of the time of slice 1. gl1, gl3 and soft, which they name, have left the tree since
+([TASK382](TASK382.md)); Metal is the only renderer.
+
 ## What is bounded, and where
 
 | Defect | Site | Rule |
@@ -345,6 +348,8 @@ On `509bde39`, the merge with the lane ahead (FIX40), which still had the first 
 
 ## What the card still leaves open
 
+As of slice 1. D7, D14 and the hunk size are closed now: see "The last slice" below.
+
 - **D7**, open: `Mod_ForName` reads the first 4 bytes of a file that may hold 1 or 2.
 - **D8**, closed on `main`: `Mod_DecompressVis` stops at the row, the buffer and the lump's end (`files/pvs.c`).
 - **D9**, closed on `main` by FIX43: `Mod_CheckNodeTree` refuses a node with two parents.
@@ -372,3 +377,99 @@ On `509bde39`, the merge with the lane ahead (FIX40), which still had the first 
   like any other face, and
   `CalcSurfaceExtents` does not hold a sky face to 256 units, so a wider one seen from close by ended in
   `ERR_FATAL` ("bad cache width", `D_SCAlloc`). A sky face that is translucent too got there from the world as well.
+
+## The last slice: Metal alone
+
+It was made for four renderers and landed when Metal was the only one, so it is what Metal needs. New are three
+rules in `src/client/refresh/files/models.c`; each refusal is an `ERR_DROP` with a message, before a lump is loaded:
+
+- `Mod_CheckNodes` refuses a submodel whose faces are not all in the faces lump, or whose head is neither a node nor a leaf of
+  the map. Metal had a check of the faces and of a head past the last node, made when most of the map was loaded; this one
+  takes its place. A negative head was not checked. The collision model, which loads the map first, refuses one that is no
+  leaf of the map, so no map that loaded before is lost.
+- `Mod_CheckHunkSize` refuses a map that takes more than 256 MB (`MOD_MAX_HUNK`). The sum is made in 64 bits. In an `int` it
+  could wrap, and the program ended ("unable to virtual allocate").
+- **The faces and their edges** are held to their limits by the shared checks. `Mod_CheckLumps` counts the faces with the
+  other records (`MAX_MAP_FACES`), and `Mod_CheckFaceEdges` stops at the face that brings the edges of all faces together
+  past `MAX_MAP_SURFEDGES`. Metal refused such a map before too, in `Mod_LoadFaces` and `rm_world_add`, which
+  have the same two limits, but only after all edges were walked, so no map that loaded before is lost.
+
+**A negative head** is the leaf -1 - head. base2 has such a submodel, without faces. Metal marks no lights from a leaf, so
+one that has faces loads too, as before.
+
+**Why 256 MB.** The largest stock map takes 5.5 MB (`lab`), and a map at every limit of the file format (`MAX_MAP_*`) 28 MB.
+Only the leafs and the models are not yet held to their limits when the sum is made, so only a lump that is refused
+for its count anyway can pass the bound. What a map takes beside the hunk has bounds of its own: `rm_world_bytes` for the
+buffers of the world, `RM_LM_MAX_SLICES` for the light maps, `RM_WARP_MAP_MAX_OUT` for the pieces of its water.
+
+### Where each defect is checked
+
+`rm_*` is in `src/client/refresh/metal/`, `Mod_Check*` in `src/client/refresh/files/models.c`. `Mod_LoadBrushModel` (`rm_model.c`) calls the
+five `Mod_Check*` functions of a map before it reads a lump. Where a test is named alone, it is in `tests/unit/`.
+
+| Defect | The check | The test that fails without it |
+|---|---|---|
+| D7, a file too short for its kind | `Mod_ForName` (`rm_model.c`), before the first 4 bytes are read | `rm_model_a_refused_load_leaves_no_slot`: 1, 2, 3 and 4 bytes |
+| D8, the visibility row | `Mod_CheckVis`: the clusters and their offsets; `Mod_ClusterPVS` (`rm_model.c`): the cluster; `rm_decompress_vis` (`rm_pure.c`): the row, the buffer and the end of the lump | `rm_model_cluster_out_of_range_sees_everything`, `bspcheck_vis_header_bounds`, `bspcheck_vis_offset_past_lump`, `tests/metal/rm_host_test.c` |
+| D9, nodes that share children | `Mod_CheckNodes`, and `Mod_CheckNodeTree` in `Mod_LoadNodes` | `bspcheck_node_tree` |
+| D10, the edges of a warped face | `RM_SubdivideSurface` (`rm_warp.c`), before the copy; `rm_warp_subdivide` (`rm_pure.c`): the coordinates, the depth, the pieces | `rm_model_refuses_a_warped_face_of_too_many_edges`, `tests/metal/rm_host_test.c` |
+| D11, faces and edges | `Mod_CheckFaceEdges` | `bspcheck_face_edge_ranges` |
+| the number of faces, and of their edges together | `Mod_CheckLumps`, `Mod_CheckFaceEdges` | `rm_model_holds_the_faces_and_their_edges_to_the_limits` |
+| D12, the light samples | `Mod_LoadFaces` (`rm_model.c`) with `Mod_LightRun`; a light point with `Mod_LightCoords` (`rm_light.c`) | `rm_model_refuses_light_samples_outside_the_lump`, `test_refused` in `tests/metal/rm_lightload_test.c`; `light_coords_are_on_the_face_or_on_none` |
+| D13, the chain of texinfos | `Mod_CheckLumps` | `bspcheck_texinfo_chains` |
+| D14, the faces of a node | `Mod_CheckNodes` | `bspcheck_node_faces_once`, `bspcheck_node_faces_past_32k` |
+| D14, a submodel | `Mod_CheckNodes` | `rm_model_refuses_a_submodel_outside_the_faces_and_nodes`, `test_damaged` in `tests/metal/rm_lightload_test.c`; the world's own faces: `rm_model_refuses_a_world_outside_the_faces` |
+| the hunk size | `Mod_CheckHunkSize` | `rm_model_refuses_a_map_that_takes_too_much_memory`, `bspgraph_hunk_size_has_a_bound`, `bspgraph_hunk_size_does_not_wrap` |
+| the texinfo of a face | `Mod_LoadFaces` (`rm_model.c`), before it is an index | `rm_model_refuses_a_face_without_a_texinfo`, `test_damaged` |
+
+The checks of D7 and of the texinfo are Metal's own and older than this slice. They had no test that could fail for a file
+of 1 or 2 bytes, or for a negative texinfo.
+
+A warped triangle with corners near the largest `float` ended gl1 and gl3 (a cut that made no piece smaller). Metal
+refuses a coordinate past 16,777,216 (`RM_WARP_COORD_MAX`) before the first cut.
+
+### The time to a refusal
+
+A map past one of the two limits of faces and edges, read by the real `Mod_LoadBrushModel` on a virtual Mac, an optimised build
+without a sanitizer, one run each:
+
+| Map | Before | Now |
+|---|---|---|
+| the worst one measured, a file of 1.4 MB | 15.4 s | 0.0004 s |
+| a file of 3.0 MB, past the limit of faces | 7.3 s | 0.0002 s |
+| at the limit of faces, which loads | 0.005 s | 0.003 s |
+| at the limit of edges, which loads | 0.004 s | 0.003 s |
+
+Past the limit of faces the time grew with the file, so one of 100 MB would have taken about 4 minutes (reckoned from the
+second row, not run). Now the walk is never longer than `MAX_MAP_SURFEDGES` edges, whatever the file.
+
+### Mutants
+
+Each was made alone in a copy of the tree. The light test and the host test ran with the address sanitizer.
+
+| Taken back | Result |
+|---|---|
+| D7: the length, or 3 or 5 for 4 | the console lacks "too short", or "unknown fileid" for 4 bytes |
+| a submodel's faces | no `ERR_DROP`; `use-after-poison` in the light test |
+| the check of the world's own faces (the loop over the models from 1) | no `ERR_DROP` |
+| the limit of the faces, or of their edges together | the console lacks "more than 65536", or "more than 256000": a later face is named |
+| either limit by one, less or more | the map at the limit is refused, or the one past it is refused for another reason |
+| the node bound of its head, or the leaf bound | no `ERR_DROP`, in both tests |
+| the leaf bound by one, or no leaf at all as a head | the legal submodel is refused, in both tests |
+| `>=` for `>` at 256 MB, or 512 MB | `got 0, want 1`; the message lacks "268435457 bytes" |
+| a lump's size in an `int` | the longest lump wraps |
+| the sum in an `int`, or no call of the check | `unable to virtual allocate -2147373309 bytes`, the end of the program |
+| the lower bound of a face's texinfo, or `>` for `>=` | `Segmentation fault`; `heap-buffer-overflow` and `use-after-poison` in the light test |
+| D8, a cluster past the last, the clusters the lump has room for, the end of the row, the buffer or the lump; D9; D10, the count of edges or the bound of a coordinate; D11; D12, the refusal or the end of the face for a light point; D13, a number past the lump; D14, a node's faces | a test in the table above |
+
+### The stock maps
+
+On a virtual Mac without ray tracing, the renderer of the tree before this slice (a8612c562) against this one, under the same
+engine:
+
+- The 47 maps of the engine's `listmaps`, as [TASK382](TASK382.md) loads them: an engine for each, in a window of 640 x 480, without
+  sound. All 47 load and draw with both, no refusal, no failed command buffer. Each world takes the same memory, vertices
+  and light maps as before.
+- Renderer pins, scenario `world`, `demo1.dm2`: 23 of 23 frames are the same bytes.
+
+Not run: ray tracing, an iPhone or iPad, the mission packs, and a map beyond its first seconds.
