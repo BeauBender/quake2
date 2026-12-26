@@ -11,10 +11,10 @@ with the defaults and the options that can be set through the menu.
 Portmanbeau Quake II ships with 2 renderers:
 
 * The **Metal** renderer: the default on a Mac, and the only renderer on
-  iPhone, iPad, Apple TV and Apple Vision Pro. If the display looks too
-  bright or too dark, adjust it through the menu or through the
-  *vid_gamma* cvar. When it cannot start, the console says why and the
-  software renderer is tried.
+  iPhone, iPad, Apple TV and Apple Vision Pro. It can add upscaling and
+  ray tracing. If the display looks too bright or too dark, adjust it
+  through the menu or through the *vid_gamma* cvar. When it cannot start,
+  the console says why and the software renderer is tried.
 * The **Software** renderer: Shipped for historical reasons. It may show
   some rendering errors on widescreen resolutions, and it has no colored
   lighting.
@@ -347,6 +347,10 @@ The Metal renderer:
 
 * `gl1_particle_square`: When set to `1` the particles are rendered as
   squares.
+
+* `gl3_colorlight` (Metal renderer): When set to `0`, the lights and
+  lightmaps are colorless (greyscale-only), like in the original soft
+  renderer.
 
 ## Where the configuration and saves live on iPhone and iPad
 

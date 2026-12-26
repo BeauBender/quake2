@@ -72,6 +72,7 @@ static menuslider_s s_fov_slider;
 static menuslider_s s_intensity_slider;
 static menuslider_s s_overbrightbits_slider;
 static menuslider_s s_minlight_slider;
+static menulist_s s_colorlight_list;
 static menulist_s s_mfx_scaler_list;
 static menulist_s s_mfx_scale_list;
 static menuseparator_s s_size_line;    /* TASK375: the size the 3D view is drawn at */
@@ -3801,9 +3802,29 @@ VideoMenu_Init(void)
 		s_minlight_slider.slidestep = 4;
 		s_minlight_slider.printformat = "%.0f";
 
+		/* color light: metal */
+		s_colorlight_list.generic.type = MTYPE_SPINCONTROL;
+		s_colorlight_list.generic.callback = ListChanged;
+		s_colorlight_list.generic.localdata[0] = VIDITEM_COLORLIGHT;
+		s_colorlight_list.generic.name = "color light";
+		s_colorlight_list.generic.x = 0;
+		s_colorlight_list.generic.y = (sy += 10);
+		s_colorlight_list.itemnames = yesno_names;
+		s_colorlight_list.curvalue = VidRules_Cvar(VIDITEM_COLORLIGHT, rname) &&
+			(Cvar_Get("gl3_colorlight", "1", CVAR_ARCHIVE)->value != 0);
+
 		SetRule(&s_intensity_slider.generic, VIDITEM_INTENSITY, 0);
 		SetRule(&s_overbrightbits_slider.generic, VIDITEM_OVERBRIGHT, 0);
 		SetRule(&s_minlight_slider.generic, VIDITEM_MINLIGHT, 0);
+		SetRule(&s_colorlight_list.generic, VIDITEM_COLORLIGHT, 0);
+
+		/* A greyed list shows that it has no value here. */
+		static const char *na_names[] = { "n/a", NULL };
+		if (s_colorlight_list.generic.flags & QMF_GRAYED)
+		{
+			s_colorlight_list.itemnames = na_names;
+			s_colorlight_list.curvalue = 0;
+		}
 	}
 
 	s_uiscale_list.generic.type = MTYPE_SPINCONTROL;
@@ -4225,6 +4246,7 @@ VideoMenu_Init(void)
 	Menu_AddItem(&s_ropts_menu, (void *)&s_intensity_slider);
 	Menu_AddItem(&s_ropts_menu, (void *)&s_overbrightbits_slider);
 	Menu_AddItem(&s_ropts_menu, (void *)&s_minlight_slider);
+	Menu_AddItem(&s_ropts_menu, (void *)&s_colorlight_list);
 	Menu_AddItem(&s_ropts_menu, (void *)&s_mfx_scaler_list);
 	Menu_AddItem(&s_ropts_menu, (void *)&s_mfx_scale_list);
 	Menu_AddItem(&s_ropts_menu, (void *)&s_size_line);

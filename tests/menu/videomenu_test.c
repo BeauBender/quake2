@@ -568,6 +568,7 @@ Reset(void)
 	SetCv("r_metalfx", "0");
 	SetCv("r_metalfx_scale", "0.5");
 	SetCv("r_metalfx_interp", "0");
+	SetCv("gl3_colorlight", "1");
 	SetCv("r_rt_ao", "0");
 }
 
@@ -671,7 +672,7 @@ static void
 test_old_renderer_names(void)
 {
 	static const char *names[] = { "vk", "gl4", "gl3", "gl1", "mylib" };
-	static const char *items[] = { "color intensity", "overbrights", "min. light level" };
+	static const char *items[] = { "color intensity", "overbrights", "min. light level", "color light" };
 
 	for (size_t n = 0; n < sizeof(names) / sizeof(names[0]); n++)
 	{
@@ -705,7 +706,6 @@ test_old_renderer_names(void)
 		}
 
 		CHECK(!HasItem("bloom"), "%s: a bloom item", names[n]);
-		CHECK(!HasItem("color light"), "%s: a color light item", names[n]);
 		CHECK(!HasItem("dynamic light"), "%s: a dynamic light item", names[n]);
 
 		Apply();
@@ -724,7 +724,7 @@ static void
 test_items_follow_the_loaded_renderer(void)
 {
 	static const char *names[] = { "vk", "gl4", "soft" };
-	static const char *items[] = { "color intensity", "overbrights", "min. light level" };
+	static const char *items[] = { "color intensity", "overbrights", "min. light level", "color light" };
 
 	for (size_t n = 0; n < sizeof(names) / sizeof(names[0]); n++)
 	{
@@ -904,7 +904,7 @@ static void
 test_greyed_items_cannot_be_changed(void)
 {
 	static const char *const names[] = {
-		"color intensity", "min. light level", "overbrights",
+		"color intensity", "min. light level", "overbrights", "color light",
 		"MetalFX scaler", "MetalFX scale", "frame generation", "denoiser",
 		"water reflections",
 		"AO trace size", "AO rays", "colour space"
@@ -4382,7 +4382,7 @@ test_a_press_that_moves_nothing(void)
 			greyed ? "it is live now" : "Enter was never pressed while it was live");
 	}
 	/* the smaller numbers of the two builds */
-	CHECK(nitems >= 37 && live >= 71 && compared >= 4736, "%d items, %d live, %d presses", nitems, live, compared);
+	CHECK(nitems >= 38 && live >= 72 && compared >= 4736, "%d items, %d live, %d presses", nitems, live, compared);
 	printf("videomenu_test: presses that move nothing: %d items, %d times live, %d presses\n", nitems, live, compared);
 
 	/* nor is one on the preset's list a newer choice than the item moved after it */

@@ -138,6 +138,8 @@ VidRules_Cvar(viditem_t item, const char *renderer)
 			return metal ? "gl1_overbrightbits" : NULL;
 		case VIDITEM_MINLIGHT:
 			return metal ? "gl1_minlight" : NULL;
+		case VIDITEM_COLORLIGHT:
+			return metal ? "gl3_colorlight" : NULL;
 		case VIDITEM_FILTER:
 			return metal ? "gl_texturemode" :
 				(r == VIDREF_SOFT) ? "sw_texture_filtering" : NULL;
@@ -242,6 +244,7 @@ VidRules_Item(viditem_t item, const char *renderer, int modemask, int scaler)
 			return (vidrule_t){ 0, "not used by this renderer" };
 
 		case VIDITEM_MINLIGHT:
+		case VIDITEM_COLORLIGHT:
 			if (ref == VIDREF_METAL)
 			{
 				return ok;

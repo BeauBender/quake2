@@ -77,6 +77,7 @@ cvar rcon_address
 cvar r_metalfx_modes
 cvar r_rt_available
 cvar r_gpu
+cvar vid_gl3_taken
 cvar r_hdr_headroom
 cvar vid_gpu_speed
 cvar allow_download

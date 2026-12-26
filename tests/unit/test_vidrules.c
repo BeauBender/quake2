@@ -595,9 +595,12 @@ TEST(vidrules_renderer_specific_settings)
 	T_EQ_INT(on(VIDITEM_OVERBRIGHT, "metal", 1, 0), 1);
 	T_EQ_INT(on(VIDITEM_MINLIGHT, "metal", 1, 0), 1);
 	T_EQ_INT(on(VIDITEM_FILTER, "metal", 1, 0), 1);
+	T_EQ_INT(on(VIDITEM_COLORLIGHT, "metal", 1, 0), 1);
 
 	T_EQ_INT(on(VIDITEM_MINLIGHT, "soft", 1, 0), 0);
 	T_EQ_STR(why(VIDITEM_MINLIGHT, "soft", 1, 0), "Metal renderer only");
+	T_EQ_INT(on(VIDITEM_COLORLIGHT, "soft", 1, 0), 0);
+	T_EQ_STR(why(VIDITEM_COLORLIGHT, "soft", 1, 0), "Metal renderer only");
 
 	T_EQ_INT(on(VIDITEM_INTENSITY, "soft", 1, 0), 0);
 	T_EQ_INT(on(VIDITEM_OVERBRIGHT, "soft", 1, 0), 0);
@@ -624,6 +627,8 @@ TEST(vidrules_cvar_names)
 	T_EQ_STR(VidRules_Cvar(VIDITEM_OVERBRIGHT, "metal"), "gl1_overbrightbits");
 	T_CHECK(VidRules_Cvar(VIDITEM_OVERBRIGHT, "soft") == NULL);
 	T_EQ_STR(VidRules_Cvar(VIDITEM_MINLIGHT, "metal"), "gl1_minlight");
+	T_EQ_STR(VidRules_Cvar(VIDITEM_COLORLIGHT, "metal"), "gl3_colorlight");
+	T_CHECK(VidRules_Cvar(VIDITEM_COLORLIGHT, "soft") == NULL);
 	T_EQ_STR(VidRules_Cvar(VIDITEM_FILTER, "metal"), "gl_texturemode");
 	T_EQ_STR(VidRules_Cvar(VIDITEM_FILTER, "soft"), "sw_texture_filtering");
 	T_CHECK(VidRules_Cvar(VIDITEM_FILTER, "mylib") == NULL);
@@ -642,7 +647,7 @@ TEST(vidrules_cvar_and_enabled_agree_for_renderer_items)
 {
 	for (int r = 0; r < NREFS; r++)
 	{
-		for (int i = VIDITEM_INTENSITY; i <= VIDITEM_MINLIGHT; i++)
+		for (int i = VIDITEM_INTENSITY; i <= VIDITEM_COLORLIGHT; i++)
 		{
 			T_EQ_INT(on((viditem_t)i, refs[r], 31, 1),
 				VidRules_Cvar((viditem_t)i, refs[r]) != NULL);

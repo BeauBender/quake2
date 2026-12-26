@@ -257,7 +257,7 @@ iPhone and iPad" in [doc/020_installation.md](doc/020_installation.md)).
 ### Other Apple builds
 
 ```sh
-make ref_metal                       # the Metal renderer; then run with +set vid_renderer metal
+make ref_metal                       # the Metal renderer alone
 make ios                             # iOS simulator app, static, ref_metal
 make ios IOS_SDK=iphoneos            # iPhone and iPad device
 make ios IOS_SDK=appletvsimulator    # Apple TV simulator

@@ -384,9 +384,12 @@ and infinities, `no` is IEEE-safe math; changing it rebuilds
 Clone the source from https://github.com/BeauBender/quake2.git, change
 into the *quake2/* source directory and type *make*. This builds the client,
 the dedicated server, the game library and the *ref_soft*
-renderer into *release/*, and on macOS the Metal renderer, the default one
-(*release/ref_metal.dylib* and *release/ref_metal.metallib*, which
-`make ref_metal` builds alone). The `vid_renderer` cvar selects one. A subset can be built by naming the targets, for
+renderer into *release/*, and on macOS the Metal renderer, the default
+there: *release/ref_metal.dylib* and *release/ref_metal.metallib*
+(`make ref_metal` builds it alone). It needs the Metal compiler of Xcode;
+`make METAL_SHADERS=no` builds without it, and then the Metal renderer does
+not start and the software renderer is used. The `vid_renderer` cvar
+selects one. A subset can be built by naming the targets, for
 example `make client game ref_soft`; `make config` prints what the build
 resolved. Run it against your game data with:
 

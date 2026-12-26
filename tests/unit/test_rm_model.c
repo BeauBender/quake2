@@ -81,6 +81,8 @@ void R_FreeUnusedImages(void) {}
 qboolean R_ImageHasFreeSpace(void) { return false; }
 static cvar_t t_off;
 cvar_t *metal_stats = &t_off, *r_farsee = &t_off;
+static cvar_t t_colored = { .value = 1 };	/* its default */
+cvar_t *gl3_colorlight = &t_colored;
 refdef_t r_newrefdef;
 image_t gltextures[MAX_GLTEXTURES];
 qboolean LM_BeginBuildingLightmaps(void) { return true; }

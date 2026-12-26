@@ -229,6 +229,7 @@ renderer, too, only when it changes one of them, or when one was written since t
 | Renderer options | color intensity | `s_ropts_menu/s_intensity_slider` | `gl1_intensity` (Metal) | `client/refresh/metal/rm_image.c:R_InitImages` (on `vid_restart`) | on leaving the page (Metal) | no change |
 | Renderer options | overbrights | `s_ropts_menu/s_overbrightbits_slider` | `gl1_overbrightbits` (Metal) | `client/refresh/metal/rm_main.c:RI_BeginFrame` (on change) | at once | no change |
 | Renderer options | min. light level | `s_ropts_menu/s_minlight_slider` | `gl1_minlight` (Metal) | `client/refresh/metal/rm_light.c:R_InitLight` (on `vid_restart`) | on leaving the page (Metal) | no change |
+| Renderer options | color light | `s_ropts_menu/s_colorlight_list` | `gl3_colorlight` (Metal) | `client/refresh/metal/rm_main.c:RI_BeginFrame` (on change) | at once | no change |
 | Renderer options | MetalFX scaler | `s_ropts_menu/s_mfx_scaler_list` | `r_metalfx` | `client/refresh/metal/rm_fxscene.c:RM_FX_Begin` (each frame, through `RM_FX_Read`) | at once | no change |
 | Renderer options | MetalFX scale | `s_ropts_menu/s_mfx_scale_list` | `r_metalfx_scale` | `client/refresh/metal/rm_fxscene.c:RM_FX_Begin` (each frame) | at once | no change |
 | Renderer options | drawn at ..., shown at ... | `s_ropts_menu/s_size_line` | - | `client/menu/videomenu.c:SizeLine` (each frame: `metal_view_size` with Metal, else the client's view) | not a setting (a line to read) | no change |

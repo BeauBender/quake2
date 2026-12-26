@@ -483,11 +483,19 @@ scenario_sets() {
     printf '%s' "$sets"
 }
 
+# original_look <renderer>: the settings that ref_metal has on by default and
+# the original renderers lack (TASK382), off, as "<cvar> <value>" lines. The
+# recorded references are without them. A scenario's own lines come after
+# these, so one can turn them on. Not part of the pin id: a run without these
+# lines, of an engine from before the settings, draws the same.
+original_look() { if [ "$1" = metal ]; then printf '%s\n' 'r_pixel_dlights 0' 'r_particle_fade 0' 'r_water_ripple 0'; fi; }
+
 # Fills the global array engine_args for <renderer> <scenario> <outdir>.
 build_args() {
     local renderer=$1 scenario=$2 out=$3 sets name value
     engine_args=(-datadir "${PINS_BASEDIR:-}" -portable)
     sets=$(scenario_sets "$scen_dir/$scenario.cfg" "$scenario.cfg") || exit 1
+    sets=$(original_look "$renderer"; printf '%s' "$sets")
     if [ -n "$sets" ]; then
         set -f
         while read -r name value; do
@@ -688,6 +696,7 @@ r_rt_sun_angles|(0 to 90, 0 to 360);
 r_rt_water r_rt_water_scale|no water reflections
 r_rt_water_hits|no world-space shading
 r_rt_water_hits|r_rt_water_hits 1 refused
+r_water_ripple|r_water_ripple is off: its pipeline was not built
 r_rt_temporal|no reflection blur pipeline
 r_rt_temporal|cannot make the reflection blur
 r_rt_temporal|rt temporal: no
@@ -1142,6 +1151,10 @@ cmd_replay() {
         +set r_mode -1 +set r_customwidth "${PINS_WIDTH:-640}" +set r_customheight "${PINS_HEIGHT:-480}" +set s_initsound 0
         +set vid_highdpiaware 0
         +set pins_dir "$out" +set pins_scenario "$scenario" +set pins_capture "${PINS_EVERY:-30}" +set pins_replay "$trace")
+    local lk lv
+    while read -r lk lv; do
+        if [ -n "$lk" ]; then engine_args+=(+set "$lk" "$lv"); fi
+    done <<< "$(original_look "$renderer")"
     if [ -n "${PINS_SEED:-}" ]; then engine_args+=(+set pins_seed "$PINS_SEED"); fi
     if [ -n "${PINS_DRYRUN:-}" ]; then echo "$bin ${engine_args[*]}"; return 0; fi
     [ -x "$bin" ] || die "no engine binary at $bin (build the client, or set PINS_BIN)"
@@ -3131,6 +3144,7 @@ fallback_said='3 ref_metal: the MetalFX temporal scaler from 320x240 to 640x480 
 2 ref_metal: rt water: no pipeline; no water reflections
 1 ref_metal: rt water: maps/base1.bsp: no world-space shading (-1 images)
 1 ref_metal: rt water: no kernel; r_rt_water_hits 1 refused, its hits shaded as 0'"'"'s
+1 ref_metal: r_water_ripple is off: its pipeline was not built
 1 ref_metal: rt water: no reflection blur pipeline
 1 ref_metal: rt water: cannot make the reflection blur'"'"'s 640x480 output
 7 ref_metal: rt temporal: no sun denoise pipeline
@@ -3476,7 +3490,7 @@ st_argcount() { # R3-B1: the engine refuses an argv longer than MAX_NUM_ARGVS (s
     for s in "$scen_dir"/*.cfg; do
         d=demo1.dm2; [ "$(basename "$s" .cfg)" != cinematic ] || d=idlog.cin
         # seeded, as tests/check-scenario-parsers.sh counts it (t_argcount, which compares the two): the most the driver adds
-        line=$(PINS_SEED=1 PINS_DEMO=$d PINS_BASEDIR="$tmp/gd" PINS_DRYRUN=1 cmd_record base "$(basename "$s" .cfg)") || st_fail "dry run failed for $(basename "$s")" || return 1
+        line=$(PINS_SEED=1 PINS_DEMO=$d PINS_BASEDIR="$tmp/gd" PINS_DRYRUN=1 cmd_record metal "$(basename "$s" .cfg)") || st_fail "dry run failed for $(basename "$s")" || return 1
         set -f; set -- $line; set +f
         n=$#   # the binary is argv[0], the rest are the arguments
         # a dry run that prints nothing counts 0 and would pass the limit: a real record line is never this short
@@ -3495,6 +3509,10 @@ st_scenario_lines() { # TASK39 (b, c): only "set <cvar> <value>", never a driver
     case $line in *"+set cl_gun 0 "*"+set pins_dir "*"+set pins_capture 30 +set pins_record trace.q2r +demomap demo1.dm2") ;; *) st_fail "the driver's own arguments must follow the scenario's: $line"; return 1;; esac
     printf '%s\n' 'set timedemo 1' 'set cl_gun -1' 'set cl_gun -0.5' 'set cl_gun -.5' > "$tmp/scen/neg.cfg"
     PINS_DRYRUN=1 cmd_record base neg >/dev/null || st_fail "negative numbers must be accepted" || return 1
+    # TASK382: Metal is recorded without the effects that it has on by default, ahead of the scenario's lines, which win
+    local look='+set r_pixel_dlights 0 +set r_particle_fade 0 +set r_water_ripple 0'
+    case $(PINS_DRYRUN=1 cmd_record metal good) in *" -portable $look +set timedemo 1 +set cl_gun 0 +set vid_renderer metal "*) ;; *) st_fail "metal must be recorded with the original look"; return 1;; esac
+    case $line in *r_pixel_dlights*|*r_particle_fade*|*r_water_ripple*) st_fail "another renderer has none of the settings: $line"; return 1;; esac
     # the cases every reader of the format is held to (tests/check-scenario-parsers.sh)
     local cases="$root/scripts/pins/scenario-cases.txt" c verdict nr=0 na=0
     [ -f "$cases" ] || st_fail "no $cases" || return 1

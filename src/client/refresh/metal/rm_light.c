@@ -88,11 +88,28 @@ R_TakeDlights(void)
 			continue;
 		}
 
+		if (!gl3_colorlight->value)
+		{
+			rm_light_grey(l.color, 1);
+		}
+
 		rm_dlights[k++] = l;
 	}
 
 	r_newrefdef.dlights = rm_dlights;
 	r_newrefdef.num_dlights = k;
+}
+
+/* gl3_colorlight changed: each lightmap of the map is built again when its surface is next in view */
+void
+R_LightColorChanged(void)
+{
+	int i;
+
+	for (i = 0; r_worldmodel && (i < r_worldmodel->numsurfaces); i++)
+	{
+		r_worldmodel->surfaces[i].dirty_lightmap = true;
+	}
 }
 
 /* the dynamic lights of the last view left out, into s (metal_stats) */
@@ -121,6 +138,60 @@ const byte *
 R_Minlight(void)
 {
 	return minlight_set ? minlight : NULL;
+}
+
+static qboolean pixel_lights;
+
+void
+R_PixelLightsView(int forward)
+{
+	pixel_lights = forward && RM_Effect(r_pixel_dlights) && gl1_dynamic->value && !gl1_flashblend->value;
+	rmb_draw_lights(NULL);
+}
+
+void
+R_PixelLights(const entity_t *e)
+{
+	rm_plights_t l;
+	vec3_t eye, axis[3], pos;
+	int i, k = 0, rotated = 0, n = rm_dlight_count(r_newrefdef.num_dlights);
+
+	if (!pixel_lights || (n <= 0))
+	{
+		return;
+	}
+
+	memset(&l, 0, sizeof(l));
+	VectorCopy(r_newrefdef.vieworg, eye);
+
+	if (e)
+	{
+		rotated = e->angles[0] || e->angles[1] || e->angles[2];
+		AngleVectors(e->angles, axis[0], axis[1], axis[2]);
+		rm_brush_modelorg(r_newrefdef.vieworg, e->origin, rotated, axis[0], axis[1], axis[2], eye);
+	}
+
+	for (i = 0; (i < n) && (k < RM_PLIGHTS); i++)
+	{
+		const dlight_t *dl = &r_newrefdef.dlights[i];
+
+		VectorCopy(dl->origin, pos);
+
+		if (e)
+		{
+			rm_brush_modelorg(dl->origin, e->origin, rotated, axis[0], axis[1], axis[2], pos);
+		}
+
+		VectorSubtract(pos, eye, l.light[k]);
+		l.light[k][3] = dl->intensity;
+		VectorCopy(dl->color, l.color[k]);
+		k++;
+	}
+
+	VectorCopy(eye, l.eye);
+	l.count = (float)k;
+	l.gamma = rm_sw_gamma;
+	rmb_draw_lights(&l);
 }
 
 /* from gl1_light.c */
@@ -210,6 +281,11 @@ R_BuildLightMap(msurface_t *surf, byte *dest, int stride)
 		return false;
 	}
 
+	if (!gl3_colorlight->value)
+	{
+		rm_light_grey(s_blocklights, smax * tmax);
+	}
+
 	/* add all the dynamic lights (not on a surface without light data: gl1 goes to the store) */
 	if ((styled == 2) && r_dlight_term && (surf->dlightframe == r_framecount))
 	{
@@ -271,7 +347,8 @@ R_PushDlights(void)
 	int i, n;
 	dlight_t *l;
 
-	if (gl1_flashblend->value || !r_worldmodel || (r_newrefdef.rdflags & RDF_NOWORLDMODEL))
+	/* with r_pixel_dlights no lightmap takes a light, so no surface is marked */
+	if (gl1_flashblend->value || pixel_lights || !r_worldmodel || (r_newrefdef.rdflags & RDF_NOWORLDMODEL))
 	{
 		return;
 	}
@@ -303,7 +380,7 @@ R_MarkBrushLights(const model_t *currentmodel)
 	long head;
 	dlight_t *lt;
 
-	if (!r_worldmodel || !currentmodel || (currentmodel->nodes != r_worldmodel->nodes))
+	if (pixel_lights || !r_worldmodel || !currentmodel || (currentmodel->nodes != r_worldmodel->nodes))
 	{
 		return;
 	}
@@ -531,6 +608,11 @@ R_LightPoint(entity_t *currententity, vec3_t p, vec3_t color)
 	else
 	{
 		VectorCopy(pointcolor, color);
+	}
+
+	if (!gl3_colorlight->value)
+	{
+		rm_light_grey(color, 1);
 	}
 
 	/* add dynamic lights */

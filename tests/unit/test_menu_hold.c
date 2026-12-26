@@ -41,6 +41,8 @@ static int gpu;                 /* frames that the GPU still needs for the last 
 static int cost;                /* and what each scene takes */
 static int marks;               /* of the last view */
 static int drawing;             /* 0 is a frame that the renderer skips */
+static float drawn_time;        /* the last scene's, by which the water moves, */
+static int times;               /* and how often it was another one than before */
 
 void
 R_RenderFrame(refdef_t *fd)
@@ -69,6 +71,8 @@ R_RenderFrame(refdef_t *fd)
 	}
 
 	scenes++;
+	times += fd->time != drawn_time;
+	drawn_time = fd->time;
 	gpu = cost;
 	seen = (picture_t){ fd->vieworg[0], viddef.width, viddef.height };
 
@@ -272,6 +276,50 @@ setting(void *arg)
 TEST(menu_view_follows_a_setting)
 {
 	run(setting);
+}
+
+/* TASK382: the settings that Metal took over from the OpenGL 3.2 renderer. The ripple under water moves with the
+   view's time: that stands still with the view, so the picture settles in a game that goes on, too */
+static int
+frames_of_a_server(int n)
+{
+	int drawn = 0;
+
+	while (n-- > 0)
+	{
+		cl.frame.servertime = cl.time + 16;	/* its clock, which the view's follows */
+		drawn += frames(1, 16);
+	}
+
+	return drawn;
+}
+
+static void
+taken_over(void *arg)
+{
+	static const char *const names[] = { "r_pixel_dlights", "r_particle_fade", "r_water_ripple", "r_2d_brightness",
+		"gl1_waterwarp", "gl3_colorlight" };
+
+	for (int i = 0; i < 2 * (int)ARRLEN(names); i++)
+	{
+		const char *name = names[i / 2];
+
+		Cvar_Get(name, "1", 0);
+		Cvar_Set(name, "1");
+		start("metal");
+		several = i & 1;
+		open_menu(false);
+		frames_of_a_server(100);
+		times = 0;
+		Cvar_Set(name, "0");
+		T_EQ_INT(frames_of_a_server(1000), several ? RM_HOLD_SETTLE : 1);
+		T_EQ_INT(times, 1);	/* one new moment, however many scenes it takes */
+	}
+}
+
+TEST(menu_view_follows_the_settings_taken_over)
+{
+	run(taken_over);
 }
 
 static void

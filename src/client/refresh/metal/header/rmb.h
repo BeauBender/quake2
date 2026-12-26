@@ -362,6 +362,15 @@ int rm_pipe_2d(rm_texenv_t env, int alpha_test, int blend);
 int rm_pipe_2d_textured(int pipe);
 
 /*
+ * The scale of a 2D picture's colour for r_2d_brightness v (TASK382): the
+ * OpenGL 3.2 renderer has the picture times v and the gamma after it; here
+ * the picture has its gamma already, so v gets the same. v is held to 0 to
+ * RM_2D_BRIGHT_MAX; one that is not a number is 1. gamma is vid_gamma.
+ */
+#define RM_2D_BRIGHT_MAX 10.0f
+float rm_2d_bright(float v, float gamma);
+
+/*
  * gl_texturemode (gl1's names, R_TextureMode in gl1_image.c) to the
  * minifying filter (0 to 5: GL_NEAREST, GL_LINEAR, then the four mipmap
  * filters in GL's enum order) and the magnifying one (0 nearest, 1
@@ -855,6 +864,8 @@ int rm_lm_build(const unsigned char *samples, int smax, int tmax, int nummaps, c
  */
 int rm_lm_styles(const unsigned char *samples, int smax, int tmax, int nummaps, const float (*rgb)[3],
 		float modulate, float *blocklights);
+/* n colours without their colour, as gl3_colorlight 0 shows light: the average of the three (TASK382) */
+void rm_light_grey(float *rgb, int n);
 int rm_lm_store(int smax, int tmax, const unsigned char *minlight, const unsigned char *gamma,
 		unsigned char *dest, long stride, const float *blocklights);
 
@@ -1055,6 +1066,7 @@ float rm_trans_alpha(int texflags);
 
 /* gl1's glColor4f(inverse_intensity x3, alpha) of the alpha chain (GL_MODULATE) */
 void rm_trans_color(float inverse_intensity, float alpha, float *rgba);
+void rm_trans_bmodel_color(float inverse_intensity, float *rgba);
 
 /* gl1_state.inverse_intensity: gl1's R_InitImages divides the gamma by the intensity */
 float rm_inverse_intensity(float gamma, float intensity);
@@ -1473,6 +1485,15 @@ int rm_particle_count(long n, long *refused);
 int rm_particle_ok(const float *origin, int color, float alpha);
 
 /*
+ * r_particle_fade (TASK382): the q quads of rm_point_quads at v get the soft
+ * edge (rm_fragment_particle), when fade is above 0 and at most
+ * RM_FADE_MAX (more is that) and the point is a smooth one.
+ */
+#define RM_FADE_MAX 100.0f
+#define RM_POINT_SOFT 2.0f   /* a quad's pad[1]: 0 a square point, 1 a smooth one, from here on one with a soft edge (rm_shaders.metal) */
+void rm_point_fade(rm_avert_t *v, long q, float fade);
+
+/*
  * gl1's colour of a particle (R_DrawParticles, R_DrawParticles2):
  * gammatable of the palette entry's bytes and p->alpha * 255 as a byte,
  * each as the shim reads a colour byte (b / 255.0f). The particle is one
@@ -1718,6 +1739,8 @@ id<MTLRenderPipelineState> rmb_hdr_read_pipe(void);
 
 /* the tone map's pipeline (rm_fragment_tonemap into RGBA16Float, HD3), built at first use */
 id<MTLRenderPipelineState> rmb_tonemap_pipe(void);
+/* r_water_ripple (TASK382), built at its first use */
+id<MTLRenderPipelineState> rmb_ripple_pipe(void);
 #endif
 
 /* Waits (bounded) for the frames on the GPU and releases the layer and the targets. */
@@ -1794,6 +1817,9 @@ void rmb_present_inset_set(const rm_inset_t *in);
  */
 void rmb_2d_place_set(const rm_inset_t *place);
 
+/* r_2d_brightness (TASK382): the colour of each 2D draw from here on times scale (rm_2d_bright), 1 the default */
+void rmb_2d_bright_set(float scale);
+
 /*
  * Ends the open pass and opens the 3D pass on the colour target and its
  * depth32Float_stencil8 attachment: colour loaded, depth cleared to 1,
@@ -1817,6 +1843,13 @@ int rmb_pass_2d(void);
  * empty rectangle or when a pipeline did not build.
  */
 int rmb_retro_pass(int x, int y, int w, int h, int filter, int curve);
+
+/*
+ * r_water_ripple (TASK382): the rectangle of the frame rippled in place
+ * (rm_fragment_ripple) at time seconds, through a copy of it. 0, the frame
+ * untouched, as rmb_retro_pass.
+ */
+int rmb_ripple_pass(int x, int y, int w, int h, float time);
 
 /*
  * Reads the colour target into bgra (rows top down, w * 4 bytes each,
@@ -2162,6 +2195,7 @@ typedef enum
 	RM_PIPE_ALIAS_ATEST,    /* alias with gl1's alpha test (GL_GREATER 0.666): a sprite of alpha 1 (N8) */
 	RM_PIPE_ALIAS_SHELL_ADD,    /* alias, untextured, blended GL_ONE, GL_ONE: the flash blobs (gl1_flashblend, N8) */
 	RM_PIPE_PARTICLE,       /* particle: the vertex colour, a smooth point's coverage on its alpha, blended (N9) */
+	RM_PIPE_WORLD_LIT,      /* world_lm with the dynamic lights for each pixel (r_pixel_dlights, TASK382) */
 	RM_PIPE_3D_COUNT
 } rm_pipe3d_t;
 
@@ -2301,8 +2335,26 @@ typedef struct
 	int kind;               /* rm_dyn_t */
 	int tex, smp;           /* the diffuse texture and its sampler */
 	float color[4];         /* RM_DYN_TEXC, RM_DYN_TEXC_BLEND */
+	int nowrite;            /* tests the depth and does not write it (a translucent brush entity) */
 	rmb_lm_draw_t lm;       /* RM_DYN_LM: lmtex, slice, env and scale are used; the diffuse is tex and smp above */
 } rmb_dyn_t;
+
+/* the dynamic lights of the lightmapped draws from here on (r_pixel_dlights, TASK382), in the draws' own space */
+#define RM_PLIGHTS 32
+
+typedef struct
+{
+	float eye[4];
+	float count, gamma, pad[2];     /* gamma: vid_gamma, which the lightmaps have */
+	float light[RM_PLIGHTS][4];     /* the place from the eye, and the intensity */
+	float color[RM_PLIGHTS][4];
+} rm_plights_t;
+
+/* NULL or a count of 0: none, and the stock pipeline. Never in the G-buffer's raster, whose light is resolved later */
+void rmb_draw_lights(const rm_plights_t *l);
+
+/* gl_zfix, GL's polygon offset 0.05, 1: 1 for the 3D draws from here on, 0 for none */
+void rmb_depth_offset(int on);
 
 /*
  * Draws nv vertices and ni indices (into them) made this frame, as

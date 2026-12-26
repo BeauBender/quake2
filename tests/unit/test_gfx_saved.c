@@ -36,6 +36,7 @@
 #include "../../src/client/header/upscale.h"
 #include "../../src/client/menu/header/vidrules.h"
 #include "../../src/client/refresh/metal/common/rm_fx_fallback.h"
+#include "../../src/client/refresh/metal/common/rm_pres_table.h"
 #define Char_Event gs_Char_Event
 #define Key_Event gs_Key_Event
 #define Key_KeynumToString gs_Key_KeynumToString
@@ -588,6 +589,7 @@ static menuframework_s gs_main;	/* the page under the video page */
 static menuframework_s gs_other;	/* a page that a line opens over it */
 
 static ref_restart_t restart_state;
+static char vid_why[256];	/* vid.c: why the last renderer did not start */
 static const char *gs_dies;	/* the renderer that ends the engine from inside its own start */
 static const char *gs_screen(qboolean saved);
 
@@ -604,6 +606,7 @@ static qboolean
 VID_LoadRenderer(void)
 {
 	Q_strlcat(gs_loads, va("%s ", vid_renderer->string), sizeof(gs_loads));
+	Com_sprintf(vid_why, sizeof(vid_why), "why %s", vid_renderer->string);
 	vid_loaded_renderer[0] = '\0';
 	if (gs_loads_said)
 	{
@@ -635,7 +638,6 @@ VID_LoadRenderer(void)
 }
 
 #define VID_CheckChanges gs_check_changes
-static void
 #include "vid_checkchanges.inc"
 #undef VID_CheckChanges
 #undef Com_Error
@@ -690,7 +692,7 @@ static const char *const gs_cvars[][2] = {
 	{ "r_vsync", "0" }, { "r_anisotropic", "0" }, { "r_hudscale", "1" }, { "r_consolescale", "1" },
 	{ "r_menuscale", "1" }, { "crosshair_scale", "1" }, { "vid_gamma", "1" },
 	{ "r_presentation", "0" }, { "gl1_intensity", "2" }, { "gl1_overbrightbits", "1" },
-	{ "gl1_minlight", "8" }, { "r_metalfx", "1" },
+	{ "gl1_minlight", "8" }, { "gl3_colorlight", "0" }, { "r_metalfx", "1" },
 	{ "r_metalfx_scale", "0.5" }, { "r_rt_denoiser", "0" }, { "r_rt_water_hits", "0" }, { "r_rt_ao_scale", "1" },
 	{ "r_rt_ao_rays", "1" }, { "metal_colorspace", "0" }, { "r_rt_ao", "1" }, { "r_rt_water", "1" },
 	{ "r_rt_available", "1" }, { "r_metalfx_modes", "15" }, { "r_gpu", GS_GPU }, { "r_hdr", "0" }, { "r_rt_ab", "" }, { "r_mode", "4" },
@@ -768,6 +770,7 @@ static const struct { const char *page, *item, *row, *cvar, *how; } gs_items[] =
 	{ GS_ROPTS, "color intensity", "s_ropts_menu/s_intensity_slider", "gl1_intensity", "--L" },
 	{ GS_ROPTS, "overbrights", "s_ropts_menu/s_overbrightbits_slider", "gl1_overbrightbits", "--N" },
 	{ GS_ROPTS, "min. light level", "s_ropts_menu/s_minlight_slider", "gl1_minlight", "--L" },
+	{ GS_ROPTS, "color light", "s_ropts_menu/s_colorlight_list", "gl3_colorlight", "--N" },
 	{ GS_ROPTS, "MetalFX scaler", "s_ropts_menu/s_mfx_scaler_list", "r_metalfx", "--N" },
 	{ GS_ROPTS, "MetalFX scale", "s_ropts_menu/s_mfx_scale_list", "r_metalfx_scale", "--N" },
 	{ GS_ROPTS, "denoiser", "s_ropts_menu/s_denoiser_list", "r_rt_denoiser", "--N" },
@@ -2224,6 +2227,298 @@ TEST(renderer_in_place_of_a_servers_is_not_the_players)
 		gs_line(false, "set vid_renderer 9\nset vid_renderer soft\n");
 	}
 	gs_teardown();
+}
+
+
+/* TASK382: when no renderer starts the message says why, for each that was tried */
+static void
+GsNothingStarts(void *name)
+{
+	gs_open("metal");
+	gs_fails = "";
+	vid_loaded_renderer[0] = '\0';
+	Cvar_Set("vid_renderer", name);
+	gs_loads_said = true;
+	gs_restart();
+}
+
+TEST(why_no_renderer_starts)
+{
+	char out[16384];
+
+	T_CHECK(t_expect_exit(GsNothingStarts, "metal", out, sizeof(out)) > 0);
+	T_CHECK(strstr(out, "\ntried: metal soft \n") != NULL);
+	T_CHECK(strstr(out, "No usable renderer found!\nmetal: why metal\nsoft: why soft\n") != NULL);
+
+	T_CHECK(t_expect_exit(GsNothingStarts, "mylib", out, sizeof(out)) > 0);
+	T_CHECK(strstr(out, "No usable renderer found!\nmylib: why mylib\nmetal: why metal\nsoft: why soft\n") != NULL);
+}
+
+/* TASK382: what config.cfg has for the OpenGL 3.2 renderer is Metal's too, once, where the player chose it */
+static void
+gs_start_with(const char *renderer, const char *lines)
+{
+	gs_open(renderer);
+	/* each at its default, as a player leaves it who never touched it */
+	gs_line(false, "set gl3_particle_size 40\nset gl3_particle_square 0\nset gl3_particle_fade_factor 1.2\n"
+			"set gl3_intensity 1.5\nset gl3_intensity_2D 1.5\nset gl1_particle_size 40\nset gl1_particle_square 0\n"
+			"set r_particle_fade 1.2\nset gl1_intensity 2\nset r_2d_brightness 1\nset gl3_usefbo 1\nset r_water_ripple 1\n");
+	Cvar_Get("vid_gl3_taken", "0", CVAR_ARCHIVE);
+	Cvar_Set("vid_gl3_taken", "0");	/* a configuration from before it */
+	gs_line(false, lines);
+	vid_loaded_renderer[0] = '\0';
+	Cvar_Set("vid_renderer", renderer);
+	gs_restart();
+}
+
+TEST(old_renderers_settings_are_taken_over)
+{
+	static const char *chosen = "set gl3_particle_size 60\nset gl3_particle_square 1\nset gl3_particle_fade_factor 3\n"
+			"set gl3_intensity 1.8\nset gl3_intensity_2D 2\n";
+
+	gs_start_with("metal", chosen);
+	T_EQ_STR(Cvar_VariableString("gl1_particle_size"), "60");
+	T_EQ_STR(Cvar_VariableString("gl1_particle_square"), "1");
+	T_EQ_STR(Cvar_VariableString("r_particle_fade"), "3");
+	T_EQ_STR(Cvar_VariableString("gl1_intensity"), "1.8");
+	T_EQ_STR(Cvar_VariableString("r_2d_brightness"), "2");
+
+	/* not again when the renderer restarts: the player's choice for Metal stays */
+	gs_line(false, "set gl1_particle_size 40\n");
+	gs_restart();
+	T_EQ_STR(Cvar_VariableString("gl1_particle_size"), "40");
+
+	/* nor at the next start of the engine, where a visit to the old renderer has its settings saved again */
+	Cvar_Get("gl3_particle_size", "40", CVAR_ARCHIVE);
+	vid_loaded_renderer[0] = '\0';
+	Cvar_Set("vid_renderer", "metal");
+	gs_restart();
+	T_EQ_STR(Cvar_VariableString("gl1_particle_size"), "40");
+
+	/* the old renderer's defaults, what is no number, and a choice for Metal move nothing */
+	gs_start_with("metal", "set gl3_particle_size 40\nset gl3_particle_square 0\nset gl3_particle_fade_factor 1.2\n"
+			"set gl3_intensity 1.50\nset gl3_intensity_2D nan\n");
+	T_EQ_STR(Cvar_VariableString("gl1_particle_size"), "40");
+	T_EQ_STR(Cvar_VariableString("gl1_particle_square"), "0");
+	T_EQ_STR(Cvar_VariableString("r_particle_fade"), "1.2");
+	T_EQ_STR(Cvar_VariableString("r_water_ripple"), "1");
+	T_EQ_STR(Cvar_VariableString("gl1_intensity"), "2");
+	T_EQ_STR(Cvar_VariableString("r_2d_brightness"), "1");
+	gs_start_with("metal", "set gl3_particle_size 60\nset gl1_particle_size 50\n");
+	T_EQ_STR(Cvar_VariableString("gl1_particle_size"), "50");
+
+	/* what the player had turned off stays off, and a value of their own for Metal stays, 0 too */
+	gs_start_with("metal", "set gl3_usefbo 0\nset gl3_particle_fade_factor 0\n");
+	T_EQ_STR(Cvar_VariableString("r_water_ripple"), "0");
+	T_EQ_STR(Cvar_VariableString("r_particle_fade"), "0");
+	gs_start_with("metal", "set gl3_particle_fade_factor 3\nset r_particle_fade 0\nset r_water_ripple 0\n");
+	T_EQ_STR(Cvar_VariableString("r_water_ripple"), "0");
+	T_EQ_STR(Cvar_VariableString("r_particle_fade"), "0");
+
+	/* nothing moves for a renderer that is not Metal */
+	gs_start_with("soft", chosen);
+	T_EQ_STR(Cvar_VariableString("gl1_particle_size"), "40");
+	T_EQ_STR(Cvar_VariableString("gl1_intensity"), "2");
+	gs_start_with("metal", "");
+	gs_teardown();
+}
+
+/* the three effects of the OpenGL 3.2 renderer are on by default in Metal, where the source, the manual and the take-over
+   say the same; Stock draws them as they are set, Retro reads each as 0, and so each is read through the presentation */
+TEST(old_renderers_effects_are_on_by_default)
+{
+	static const struct { const char *name, *value, *doc; } on[] = {
+		{ "r_pixel_dlights", "1", "`1` (the default) makes" },
+		{ "r_water_ripple", "1", "`1` (the default) makes" },
+		{ "r_particle_fade", "1.2", "`1.2` (the default)" },
+	};
+	static const char *const files[] = { "rm_main.c", "rm_light.c", "rm_effects.c" };
+	char *const doc = gs_file("doc/040_cvarlist.md");
+
+	for (int i = 0; i < ARRLEN(on); i++)
+	{
+		const char *entry = strstr(doc, va("\n* **%s**: ", on[i].name)), *end;
+		int reads = 0;
+		float v = 9;
+
+		T_REQUIRE(entry != NULL);
+		end = strstr(entry, "\n\n");
+		T_CHECK(strstr(entry, on[i].doc) && strstr(entry, on[i].doc) < end);
+		for (int k = 0; k < ARRLEN(files); k++)
+		{
+			char *const text = gs_file(va("src/client/refresh/metal/%s", files[k]));
+
+			if (!k)
+			{
+				T_CHECK(strstr(text, va("ri.Cvar_Get(\"%s\", \"%s\", CVAR_ARCHIVE)", on[i].name, on[i].value)) != NULL);
+			}
+			T_CHECK(!strstr(text, va("%s->value", on[i].name)));
+			reads += strstr(text, va("RM_Effect(%s)", on[i].name)) != NULL;
+			free(text);
+		}
+		T_EQ_INT(reads, 1);
+		T_CHECK(!rm_pres_row(RM_PRES_STOCK, on[i].name, NULL) && !rm_pres_row(RM_PRES_ENHANCED, on[i].name, NULL));
+		T_CHECK(rm_pres_row(RM_PRES_RETRO, on[i].name, &v) && v == 0);
+	}
+	free(doc);
+}
+
+/* the same through a config.cfg on the disk: each start is a process of its own, which loads the file as the engine does,
+   and writes it at its end; visit: an older version of the game shares the file, and its OpenGL 3.2 renderer has
+   registered what is its own; no renderer: the one that the file names, and removed: the start says that it is gone */
+typedef struct { const char *renderer, *lines, *want; qboolean visit, removed; } gsrun_t;
+qboolean cmds_CL_WriteConfiguration(void);	/* cl_main.c, in stub_client_cmds.c */
+#undef Key_Init
+void Key_Init(void);	/* the suite's keys, whose binds it writes, and not this file's */
+extern char datadir[MAX_OSPATH];
+extern qboolean is_portable;
+
+static void
+GsEngineRun(void *arg)
+{
+	static const char *const names[][2] = { { "gl3_particle_size", "40" }, { "gl3_intensity", "1.5" },
+		{ "gl1_particle_size", "40" }, { "gl1_intensity", "2" }, { "vid_gl3_taken", "0" } };
+	const gsrun_t *run = arg;
+	char home[MAX_OSPATH];
+
+	/* a process that has nothing of these but what the files say: as if a line creates them, none is saved yet */
+	gs_open("soft");
+	for (int i = 0; i < ARRLEN(names); i++)
+	{
+		Cvar_Get(names[i][0], names[i][1], 0)->flags = 0;
+		Cvar_Set(names[i][0], names[i][1]);
+	}
+	t_write_file("gs_run/.local/share/.keep", "", 0);
+	t_write_file("gs_run/data/baseq2/.keep", "", 0);
+	Com_sprintf(home, sizeof(home), "%s/gs_run", t_tmpdir());
+	setenv("HOME", home, 1);
+	unsetenv("XDG_DATA_HOME");
+	is_portable = false;
+	Sys_ForgetHomeDir();
+	FS_ShutdownFilesystem();
+	Com_sprintf(datadir, sizeof(datadir), "%s/data", home);
+	FS_InitFilesystem();
+	Key_Init();
+	cls.state = ca_disconnected;
+	Qcommon_ExecConfigs(true);
+	T_CHECK(Qcommon_ConfigMayBeWritten());
+
+	/* the renderer that starts registers its own */
+	vid_loaded_renderer[0] = '\0';
+	if (run->renderer)
+	{
+		Cvar_Set("vid_renderer", run->renderer);
+	}
+	gs_restart();
+	Cvar_Get("gl1_particle_size", "40", CVAR_ARCHIVE);
+	Cvar_Get("gl1_intensity", "2", CVAR_ARCHIVE);
+	if (run->visit)
+	{
+		Cvar_Get("gl3_particle_size", "40", CVAR_ARCHIVE);
+		Cvar_Get("gl3_intensity", "1.5", CVAR_ARCHIVE);
+	}
+	T_EQ_STR(va("%s %s", Cvar_VariableString("gl1_particle_size"), Cvar_VariableString("gl1_intensity")), run->want);
+	if (run->lines)
+	{
+		gs_line(false, run->lines);
+	}
+	T_CHECK(cmds_CL_WriteConfiguration());
+}
+
+static void
+gs_runs(const gsrun_t *runs, int n)
+{
+	char out[16384];
+
+	for (int i = 0; i < n; i++)
+	{
+		const int status = t_expect_exit(GsEngineRun, (void *)&runs[i], out, sizeof(out));
+
+		if (status)
+		{
+			t_fail(__FILE__, __LINE__, "run %d: exit status %d: %s", i, status, out);
+		}
+		T_EQ_INT(strstr(out, "was removed") != NULL, runs[i].removed);
+	}
+}
+
+static void
+gs_run_file(const char *name, const char *text)
+{
+	t_write_file(va("gs_run/data/baseq2/%s", name), text, (int)strlen(text));
+}
+
+TEST(old_renderers_settings_are_taken_over_once)
+{
+	/* the player puts one back, visits the OpenGL 3.2 renderer of an older version, resets, starts with another: nothing
+	   comes again */
+	static const gsrun_t visits[] = {
+		{ "metal", "set gl1_particle_size 40\n", "60 1.8", true },
+		{ "metal", NULL, "40 1.8", true },
+		{ "soft", "set gl3_particle_size 70\n", "40 1.8", true },
+		{ "soft", NULL, "40 1.8", true },
+		{ "metal", "resetall\n", "40 1.8", true },
+		{ "metal", NULL, "40 2", true },
+		{ "metal", "set vid_gl3_taken 0\nset gl3_particle_size 80\n", "40 2", true },
+		{ "metal", NULL, "80 2", false },	/* the player asked for it */
+	};
+	/* an autoexec.cfg sets them at every start */
+	static const gsrun_t autoexec[] = {
+		{ "metal", "set gl1_particle_size 40\n", "60 2", false }, { "metal", "resetall\n", "40 2", false },
+		{ "metal", NULL, "40 2", false },
+	};
+	/* nothing to take at the first start is an end of it too */
+	static const gsrun_t none[] = {
+		{ "metal", "set gl3_particle_size 60\n", "40 2", true }, { "metal", NULL, "40 2", false },
+	};
+	const char *const home = "gs_run/.local/share/YamagiQ2/baseq2/config.cfg";
+
+	gs_run_file("config.cfg", "set gl3_particle_size \"60\"\nset gl3_intensity \"1.8\"\n");
+	gs_runs(visits, ARRLEN(visits));
+
+	T_CHECK(!remove(va("%s/%s", t_tmpdir(), home)));
+	gs_run_file("config.cfg", "");
+	gs_run_file("autoexec.cfg", "set gl3_particle_size 60\n");
+	gs_runs(autoexec, ARRLEN(autoexec));
+
+	T_CHECK(!remove(va("%s/%s", t_tmpdir(), home)));
+	gs_run_file("autoexec.cfg", "");
+	gs_runs(none, ARRLEN(none));
+}
+
+/* TASK382: a player straight from a version whose renderer was OpenGL 3.2. The config.cfg names it and has its settings:
+   Metal starts and has them, the player is told once, and the next config.cfg has neither the old name nor an old line.
+   In VID_CheckChanges the new name comes before the take-over, which is for Metal alone. */
+TEST(a_player_from_the_removed_renderer_keeps_their_settings)
+{
+	static const gsrun_t starts[] = {
+		{ NULL, NULL, "60 1.8", false, true },
+		{ NULL, "set gl1_particle_size 40\n", "60 1.8", false, false },
+		{ NULL, NULL, "40 1.8", false, false },
+	};
+	const char *const home = "gs_run/.local/share/YamagiQ2/baseq2/config.cfg";
+
+	remove(va("%s/%s", t_tmpdir(), home));
+	gs_run_file("autoexec.cfg", "");
+	gs_run_file("config.cfg", "set vid_renderer \"gl3\"\nset gl3_particle_size \"60\"\nset gl3_intensity \"1.8\"\n");
+	for (int i = 0; i < (int)ARRLEN(starts); i++)
+	{
+		static char text[65536];
+		FILE *f;
+		size_t n;
+
+		gs_runs(&starts[i], 1);
+		f = fopen(va("%s/%s", t_tmpdir(), home), "r");
+		T_REQUIRE(f != NULL);
+		n = fread(text, 1, sizeof(text) - 1, f);
+		text[n] = '\0';
+		fclose(f);
+		T_CHECK(strstr(text, "set vid_renderer \"metal\"") != NULL);
+		T_CHECK(strstr(text, "set gl1_intensity \"1.8\"") != NULL);
+		T_CHECK(strstr(text, "set vid_gl3_taken \"1\"") != NULL);
+		T_CHECK(!strstr(text, "gl3_particle_size") && !strstr(text, "gl3_intensity"));
+	}
+	remove(va("%s/%s", t_tmpdir(), home));
 }
 
 /* the renderer that is to run after a "no" or the end of the time, the old one or the one that the player's line chose

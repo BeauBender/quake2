@@ -921,7 +921,8 @@ In the menu each setting of this section that the menu has applies at once.
   renderer library of that name lies beside the game's binary. When the
   selected renderer fails to load the next one is tried, in the order
   `metal` (macOS only), `soft`; and after `soft` the one that ran before,
-  if one did, once. The name that runs is saved. The video menu shows a
+  if one did, once. The name that runs is saved. When none starts the
+  game ends with a message that says why, for each that was tried. The video menu shows a
   name it does not know as `[Custom]`. The library
   is always one in the directory of the game's binary: a value with a
   path in it (`/`, `\`, `:` or `..`) names no renderer, whoever writes
@@ -935,6 +936,19 @@ In the menu each setting of this section that the menu has applies at once.
 ## Graphics (settings of the Metal renderer with older names)
 
 The Metal renderer reads these under the names they had before it.
+
+* **gl_zfix**: Sometimes two or even more surfaces overlap and flicker.
+  If this cvar is set to `1` the renderer inserts a small gap between
+  the overlapping surfaces to mitigate the flickering. This may make
+  things better or worse, depending on the map.
+
+* **gl3_colorlight**: When set to `0`, the lights and lightmaps of the Metal
+  renderer are colorless (greyscale-only), like in the original soft renderer.
+  Default is `1`. It covers the lightmaps, the dynamic lights and the light on
+  the models; the light that ray tracing finds by itself (`r_rt_direct`) keeps
+  its color, and with `gl1_dynamic 0` a change waits for the next map. Saved
+  with the configuration.
+  In the menu it applies at once.
 
 * **gl_polyblend**: Toggles the palette blending effect, a.k.a. the
   "flash" you see when getting injured or picking up an item. It is
@@ -1048,8 +1062,9 @@ shells, shadows and the view weapon, sprites, beams, the flash
 blobs and the particles (`gl1_particle_*`, `gl1_pointparameters`). It takes `r_drawentities`,
 `r_lerpmodels`, `hand`, `r_gunfov`, `r_shadows`, `gl1_stencilshadow`
 and `gl1_flashblend`, and `gl1_dynamic` (`0` leaves every lightmap as it
-was built: no animated lightstyle and no dynamic light). A brush entity drawn translucent (which no map of the game
-has) is not drawn.
+was built: no animated lightstyle and no dynamic light), `gl_zfix` and
+`gl3_colorlight`. A brush entity drawn translucent (which no map of the
+game has) is blended at a quarter, without its lightmap.
 
 * **metal_stats**: When set to `1`, the Metal renderer prints one line
   per screenshot (so per frame the pin harness captures) and one at
@@ -1068,7 +1083,7 @@ has) is not drawn.
   sprites, beams, null models and models whose draw it refused (a
   position or angle that is not a finite number, no room in the frame
   ring, a missing texture), the particles of the last 3D view it did not
-  draw, and translucent brush models. At shutdown, when a model was drawn
+  draw, and translucent brush models whose draw it refused. At shutdown, when a model was drawn
   from its MD5 (`r_md5`), another line counts the animation frames that
   were skinned, used again, dropped and refused, the most skinning of one
   view and the most memory held, each beside its limit, and the models the
@@ -1168,6 +1183,55 @@ has) is not drawn.
   squares). Without point parameters (`gl1_pointparameters 0`) particles
   are triangles and have no limit. Only `1` and `0` are
   values: any other value is `0`. Other renderers do not have it. Saved with the
+  configuration; applies from the next frame.
+
+* **r_2d_brightness**: The brightness of the menu, the status bar, the
+  console and videos in the Metal renderer, apart from the 3D view. `1`
+  (the default) leaves them as `vid_gamma` makes them, `1.5` is what the
+  earlier default renderer had, `0` is black, `10` the most. Saved with the
+  configuration; applies from the next frame.
+
+* **r_pixel_dlights**: `1` (the default) makes the Metal renderer work out
+  the light of rockets, muzzle flashes and explosions on walls for each pixel:
+  a round, even spot. `0` puts it into the lightmaps, whose points are 16
+  units apart, as the game of 1997 did, so the edge of the light has steps. With ray tracing on,
+  walls keep the light that it has (`r_rt_shadows` works it out for each
+  pixel too). No effect with `gl1_flashblend 1` or `gl1_dynamic 0`, and
+  *Retro* (`r_presentation 2`) reads it as `0`. With `0` here and in
+  `r_particle_fade` and `r_water_ripple` the picture is close to that of
+  the game of 1997. What the three cost on a phone has not been measured. Saved
+  with the configuration; applies from the next frame.
+
+* **r_water_ripple**: `1` (the default) makes the picture ripple under water
+  in the Metal renderer, in place of the slow
+  squeeze of `gl1_waterwarp`, which `0` brings back. The status bar does not
+  move. With `gl1_waterwarp 0` there is neither. *Retro* reads it as `0`. Saved with the configuration; applies from the next frame.
+
+* The Metal renderer takes over what a player had set for the renderer
+  `gl3` of an earlier version, once (`vid_gl3_taken`), at the first start with it: `gl3_particle_size` and
+  `gl3_particle_square` as `gl1_particle_size` and `gl1_particle_square`,
+  `gl3_particle_fade_factor` as `r_particle_fade`, `gl3_intensity` as
+  `gl1_intensity`, `gl3_intensity_2D` as `r_2d_brightness`, `gl3_usefbo` as
+  `r_water_ripple` (so a player who had the effect off keeps it off). Only values that
+  the player had changed, and none that is set for Metal already.
+
+* **vid_gl3_taken**: `1` once the Metal renderer has taken over the settings
+  of the renderer `gl3` (above), whether there were any or not; `0` (the
+  default) before that. With `1` they are never taken again, whatever an
+  earlier version that shares the file or an `autoexec.cfg` sets. Set it to `0` to have it
+  done again at the next start with Metal. Saved with the configuration, so
+  each game directory that has a `config.cfg` of its own has it done once for
+  that file, when the game starts there; a file without the line that is
+  loaded by a change of `game` in a running game goes on with the settings
+  that run, and with their `1`. `resetall` and "reset defaults" leave it as it
+  is. A server's line may not set it (it is player-only, as `nextserver` is).
+
+* **r_particle_fade**: Gives the round particles of the Metal renderer a
+  soft edge: blood, smoke and sparks look like puffs and not like discs.
+  It is how fast a particle fades towards its edge; `1.2` (the default) is the
+  look of the earlier default renderer, a higher value a harder edge. `0`
+  is a hard edge; above `100` it is `100`. Not with
+  `gl1_particle_square 1` or `gl1_pointparameters 0`, and *Retro* reads it as `0`. Saved with the
   configuration; applies from the next frame.
 
 The `r_metalfx*` cvars choose the MetalFX upscaler of the Metal
@@ -1433,7 +1497,9 @@ again on its way to the screen, and the line does not say so.
   while every other setting (`r_rt_ao_scale`, `vid_gamma` and the rest)
   keeps its own value. A presentation is an overlay: it writes no other
   cvar, so the configuration keeps your own `r_rt_*` values, and `0`
-  brings them back. `2` is *Retro*, the look of a 16-bit 3dfx
+  brings them back. *Stock* and *Enhanced* draw the three effects
+  `r_pixel_dlights`, `r_particle_fade` and `r_water_ripple` as they are set,
+  and they are on by default. `2` is *Retro*, the look of a 16-bit 3dfx
   Voodoo-class board: after the world and the models, the 3D view is
   quantized to RGB565 (5, 6 and 5 bits) with a 4 x 4 ordered dither,
   optionally box-filtered (`r_retro_filter`), through one gamma curve
@@ -1450,7 +1516,8 @@ again on its way to the screen, and the line does not say so.
   drawn at the same fraction of those 480 lines), quantized there, and
   enlarged to its rectangle with a bilinear blit. Retro reads
   `r_rt_shadows`, `r_rt_sun`, `r_rt_ao`, `r_rt_water`, `r_rt_gunshadow`
-  and `r_metalfx` as `0` (no cvar is written, and the Ray tracing and
+  and `r_metalfx`, and `r_pixel_dlights`, `r_particle_fade` and
+  `r_water_ripple`, as `0` (no cvar is written, and the Ray tracing and
   Tuning screens grey those rows "set by the presentation"), so no
   ray-traced layer and no MetalFX scaler runs. The player model of the menu is quantized at the window's size. The pictures
   of the 2D layer are not changed. It needs no ray tracing and runs on
@@ -2935,7 +3002,8 @@ like.
 
 * **reset <cvar>**: Reset the given cvar to its default value.
 
-* **resetall**: Reset all known cvar to their default values.
+* **resetall**: Reset all known cvar to their default values, but for `game`
+  and `vid_gl3_taken`.
 
 * **toggle <cvar> [val0] [val1]**: Toggle the given cvar between `0` and
   `1`. If the optional arguments `val0` and `val1` are given, the cvar

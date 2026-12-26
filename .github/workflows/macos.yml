@@ -163,8 +163,8 @@ jobs:
       run: sh .github/scripts/macos-xcode.sh
     - name: Build
       run: |
-        # Public runners come with 3 CPUs.
-        make -j3
+        # Public runners come with 3 CPUs, and no Metal shader compiler.
+        make -j3 METAL_SHADERS=no
     - name: Static modules
       run: |
         # The STATIC_MODULES=1 client (game and soft renderer linked in, no

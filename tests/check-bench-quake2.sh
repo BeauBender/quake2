@@ -590,6 +590,15 @@ if run_fake "${T:?}/run.case"; then
 else
 	bad "a run of the stand-in engine failed: $(cat "${T:?}/run.err")"
 fi
+# a commit that has the three effects on by default (TASK382) is run without them, before the scenario's own lines
+: > "$B/original-look"
+run_fake "${T:?}/run.case" || bad "a run with the original look failed: $(cat "${T:?}/run.err")"
+sed -n 's/^arg //p' "${T:?}/run.log" | tr '\n' ' ' > "${T:?}/args"
+case $(cat "${T:?}/args") in
+"-datadir ${T:?}/data -portable +set r_pixel_dlights 0 +set r_particle_fade 0 +set r_water_ripple 0 +set timedemo 1 +set cl_lights 1 +set vid_renderer metal "*) ;;
+*) bad "the original look is not set first: $(cat "${T:?}/args")" ;;
+esac
+rm -f "${B:?}/original-look"
 run_fake "${T:?}/run.case" FAKE_LIB=ref_soft.dylib && bad "a run on another renderer was accepted"
 grep -q "ran the renderer 'ref_soft', not metal" "${T:?}/run.err" || bad "a wrong renderer is not named: $(cat "${T:?}/run.err")"
 # an engine that names no renderer is refused as 'none', by its first run that was up (FIX348): never tried again
@@ -1395,6 +1404,7 @@ fmt src/client/refresh/metal/rm_pure.c '"%lu skipped, %lu failed command buffers
 fmt src/client/refresh/metal/common/mtl_rate.h '%s %.1f presented a second over %.2f s from %.2f s, %lu presented, '
 fmt src/client/refresh/metal/common/mtl_rate.h '%lu with every present slot held, %lu without a drawable'
 fmt src/client/refresh/metal/rm_main.c '"ref_metal: metal_rate:"'
+fmt src/client/refresh/metal/rm_main.c 'ri.Cvar_Get("r_water_ripple", "1", CVAR_ARCHIVE);'   # the adapter's original-look
 fmt src/client/refresh/metal/rm_metalfx.c '"ref_metal: metal_stats: metalfx %s: input %dx%d, output %dx%d at %d,%d, reset"'
 fmt src/client/refresh/metal/rm_metalfx.c '", scaler %.3f ms"'
 fmt src/client/refresh/metal/rm_metalfx.c '"ref_metal: MetalFX supportsDevice: spatial %s, temporal %s, "'

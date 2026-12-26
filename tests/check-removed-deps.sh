@@ -182,7 +182,11 @@ fi
 # and the strings of the engine): the name of any graphics system this fork
 # does not support. History (docs/, CHANGELOG), the tests that load an old
 # configuration and src/backends/unix/main.c, which clears the variables that
-# name such libraries, are not read.
+# name such libraries, are not read. Some settings of the OpenGL 3.2 renderer
+# live on under their names: Metal reads gl3_colorlight, and takes the others
+# over once from an old configuration (VID_TakeOverGL3). Those names are taken
+# out of a line before it is judged.
+gl_kept='vid_gl3_taken|gl3_(colorlight|particle_size|particle_square|particle_fade_factor|intensity_2D|intensity|usefbo)'
 gl_build='WITH_METAL_SHIM|REFGL[13]_|ref_gl[0-9]|<OpenGL/|glad/glad\.h|"gl3_[a-z]|"gl4_[a-z]|"vk_[a-z]'
 gl_words='Vulkan|OpenGL|libGL([^a-z]|$)|GLES|ref_gl[0-9]|gl[34]_[a-z]|(^|[^a-z])vk_[a-z]|MGL_'
 # gl_scan DIR: as brew_scan_tree, one line per hit
@@ -194,11 +198,14 @@ gl_scan()
 		[ "$1" = . ] || index=--no-index
 		for part in build words strings; do
 			rc=0
-			case $part in
-			build) git grep $index -I -n -E "$gl_build" -- Makefile .github ':(glob)src/**/*.[chm]' ':(exclude)src/client/refresh/metal' 2>/dev/null || rc=$? ;;
-			words) git grep $index -I -n -E "$gl_words" -- README.md doc stuff Makefile src/client/menu 2>/dev/null || rc=$? ;;
-			strings) git grep $index -I -n -E "\"[^\"]*($gl_words)" -- ':(glob)src/**/*.[chm]' ':(exclude)src/backends/unix/main.c' 2>/dev/null || rc=$? ;;
-			esac
+			lines=$(case $part in
+			(build) git grep $index -I -n -E "$gl_build" -- Makefile .github ':(glob)src/**/*.[chm]' ':(exclude)src/client/refresh/metal' 2>/dev/null ;;
+			(words) git grep $index -I -n -E "$gl_words" -- README.md doc stuff Makefile src/client/menu 2>/dev/null ;;
+			(strings) git grep $index -I -n -E "\"[^\"]*($gl_words)" -- ':(glob)src/**/*.[chm]' ':(exclude)src/backends/unix/main.c' 2>/dev/null ;;
+			esac) || rc=$?
+			[ -z "$lines" ] || printf '%s\n' "$lines" | GL_KEPT="$gl_kept" GL_ANY="$gl_build|$gl_words" awk '
+				{ l = $0; gsub(ENVIRON["GL_KEPT"], "", l) }
+				l ~ ENVIRON["GL_ANY"]'
 			if [ "$rc" -gt 1 ]; then
 				echo "check-removed-deps: git grep failed (status $rc): the $part scan did not run"
 			fi
@@ -250,6 +257,7 @@ src/common/frame.c|	Cvar_Get("gl3_libgl", "", 0);
 src/client/menu/videomenu.c|/* [Vulkan    ] */
 README.md|* the OpenGL ES renderers
 doc/040_cvarlist.md|* **gl4_intensity**: nothing
+doc/040_cvarlist.md|* **gl3_libgl**: with `gl3_colorlight`, nothing
 doc/040_cvarlist.md|* **vk_intensity**: nothing
 stuff/x.txt|needs OpenGL 4.6
 EOF

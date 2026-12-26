@@ -54,7 +54,7 @@ RI_InitContext(void *win)
 
 	if (win == NULL)
 	{
-		R_Printf(PRINT_ALL, "%s: no window\n", __func__);
+		RM_Why(__func__, "no window");
 		return false;
 	}
 
@@ -65,7 +65,7 @@ RI_InitContext(void *win)
 
 	if (!view)
 	{
-		R_Printf(PRINT_ALL, "%s: SDL_Metal_CreateView failed: %s\n", __func__, SDL_GetError());
+		RM_Why(__func__, va("SDL_Metal_CreateView failed: %s", SDL_GetError()));
 		window = NULL;
 		return false;
 	}
@@ -74,7 +74,7 @@ RI_InitContext(void *win)
 
 	if (!rmb_attach(SDL_Metal_GetLayer(view), r_vsync->value != 0, err, sizeof(err)))
 	{
-		R_Printf(PRINT_ALL, "%s: %s\n", __func__, err);
+		RM_Why(__func__, err);
 		RI_ShutdownContext();
 		return false;
 	}
@@ -84,7 +84,7 @@ RI_InitContext(void *win)
 	/* the shader library, the pipeline table and the samplers (section 4) */
 	if (!RM_ModuleDir(dir, sizeof(dir)) || !rmb_resources_open(dir, err, sizeof(err)))
 	{
-		R_Printf(PRINT_ALL, "%s: %s\n", __func__, dir[0] ? err : "cannot find the directory of ref_metal");
+		RM_Why(__func__, dir[0] ? err : "cannot find the directory of ref_metal");
 		RI_ShutdownContext();
 		return false;
 	}
