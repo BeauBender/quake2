@@ -406,7 +406,7 @@ Opt_SpeedCvar(int i, const char **value)
 		/* what is drawn of the scene */
 		{ "r_norefresh", "0" }, { "r_drawworld", "1" }, { "r_drawentities", "1" }, { "r_fullbright", "0" },
 		{ "r_lightmap", "0" }, { "r_novis", "0" }, { "r_lockpvs", "0" }, { "r_cull", "1" }, { "r_clear", "0" },
-		{ "gl_znear", "4" }, { "gl_polyblend", "1" }, { "gl1_dynamic", "1" }, { "gl1_flashblend", "0" },
+		{ "gl_znear", "4" }, { "gl_polyblend", "1" }, { "gl1_dynamic", "1" }, { "r_pixel_dlights", "0" }, { "gl1_flashblend", "0" },
 		{ "gl1_waterwarp", "1.0" }, { "r_water_ripple", "0" }, { "gl3_colorlight", "1" }, { "gl_zfix", "0" }, { "r_shadows", "0" }, { "gl1_stencilshadow", "0" }, { "metal_lightmap_filter", "0" },
 		{ "gl_texturemode", "GL_LINEAR_MIPMAP_NEAREST" }, { "r_gunfov", "80" }, { "hand", "0" },
 		{ "gl1_particle_min_size", "2" }, { "gl1_particle_max_size", "40" }, { "gl1_particle_size", "40" },

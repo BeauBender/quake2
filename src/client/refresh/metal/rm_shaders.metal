@@ -34,6 +34,7 @@
 using namespace metal;
 
 #include "common/mtl_shader_math.h"
+#include "common/mtl_pixel_lights.h"
 #include "common/mtl_retro_math.h"
 #include "common/mtl_hdr_math.h"
 
@@ -163,23 +164,30 @@ struct rm_varying3d
 	float4 lmrect [[flat]];     /* TASK120: the face's lightmap rectangle, 0 where there is none */
 };
 
+/* a world vertex, for both vertex functions below */
+static rm_varying3d
+rm_world_vary(const device rm_wvert &v, constant rm_uniforms3d &u, float4 pt)
+{
+	rm_varying3d out;
+	float4 p = u.mvp * v.pos;
+
+	p.z = mtl_gl_clip_z(p.z, p.w);
+	out.position = p;
+	out.uv = v.uv;
+	out.lmuv = v.lmuv;
+	out.lmrect = v.lmrect;
+	out.color = u.color;
+	out.pt = pt;
+	return out;
+}
+
 /* world_tex: the diffuse texel alone, gl1's GL_REPLACE with the lightmap unit off (r_fullbright) */
 vertex rm_varying3d
 rm_vertex_world(uint vid [[vertex_id]],
 		const device rm_wvert *v [[buffer(0)]],
 		constant rm_uniforms3d &u [[buffer(1)]])
 {
-	rm_varying3d out;
-	float4 p = u.mvp * v[vid].pos;
-
-	p.z = mtl_gl_clip_z(p.z, p.w);
-	out.position = p;
-	out.uv = v[vid].uv;
-	out.lmuv = v[vid].lmuv;
-	out.lmrect = v[vid].lmrect;
-	out.color = u.color;
-	out.pt = float4(0.0f);
-	return out;
+	return rm_world_vary(v[vid], u, float4(0.0f));
 }
 
 fragment float4
@@ -297,6 +305,31 @@ rm_fragment_world_lm(rm_varying3d in [[stage_in]],
 			u.env, u.scale);
 
 	return float4(c.r, c.g, c.b, c.a);
+}
+
+/* world_lm with the dynamic lights for each pixel (r_pixel_dlights, TASK382); pt is the place from the eye */
+vertex rm_varying3d
+rm_vertex_world_lit(uint vid [[vertex_id]],
+		const device rm_wvert *v [[buffer(0)]],
+		constant rm_uniforms3d &u [[buffer(1)]],
+		constant rm_plights &l [[buffer(5)]])
+{
+	return rm_world_vary(v[vid], u, float4(v[vid].pos.xyz - l.eye.xyz, 0.0f));
+}
+
+fragment float4
+rm_fragment_world_lit(rm_varying3d in [[stage_in]],
+		constant rm_uniforms_lm &u [[buffer(1)]],
+		constant rm_plights &l [[buffer(5)]],
+		texture2d<float> tex [[texture(0)]],
+		sampler smp [[sampler(0)]],
+		texture2d_array<float> lm [[texture(1)]],
+		sampler lsmp [[sampler(1)]])
+{
+	const float4 light = rm_pixel_lights(rm_lm_sample_cubic(lm, lsmp, in.lmuv, u.slice, in.lmrect, u.filter), in.pt.xyz, l);
+	const mtl_rgba_t c = mtl_world_lm(rm_rgba(tex.sample(smp, in.uv)), rm_rgba(light), u.env, u.scale);
+
+	return saturate(float4(c.r, c.g, c.b, c.a));
 }
 
 /*

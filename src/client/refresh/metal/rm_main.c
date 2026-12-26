@@ -108,6 +108,7 @@ cvar_t *gl_zfix;
 cvar_t *gl1_overbrightbits;
 cvar_t *gl_lightmap;
 cvar_t *gl1_dynamic;
+cvar_t *r_pixel_dlights;
 cvar_t *gl1_flashblend;
 cvar_t *r_lightlevel;
 cvar_t *r_drawentities;
@@ -492,6 +493,7 @@ R_Register(void)
 	r_modulate = ri.Cvar_Get("r_modulate", "1", CVAR_ARCHIVE);
 	gl_lightmap = ri.Cvar_Get("r_lightmap", "0", 0);
 	gl1_dynamic = ri.Cvar_Get("gl1_dynamic", "1", 0);
+	r_pixel_dlights = ri.Cvar_Get("r_pixel_dlights", "0", CVAR_ARCHIVE);
 	gl1_flashblend = ri.Cvar_Get("gl1_flashblend", "0", 0);
 	gl1_minlight = ri.Cvar_Get("gl1_minlight", "0", CVAR_ARCHIVE);
 	gl3_colorlight = ri.Cvar_Get("gl3_colorlight", "1", CVAR_ARCHIVE);   /* gl3's, by its name (TASK382) */
@@ -1652,6 +1654,8 @@ R_ViewSize(const rm_viewport_t *in, const rm_viewport_t *out)
 static void
 RI_RenderFrame(refdef_t *fd)
 {
+	int path;
+
 	RM_Flush2D();   /* menu rendering when needed */
 
 	if (r_norefresh->value)
@@ -1695,7 +1699,10 @@ RI_RenderFrame(refdef_t *fd)
 	 * bits), and no 2D draw writes depth or stencil before the view, so a
 	 * clear here gives the same.
 	 */
-	if (RM_GB_Choose(fd) != RM_GB_PATH_FORWARD)
+	path = RM_GB_Choose(fd);
+	R_PixelLightsView(path != RM_GB_PATH_GBUFFER);
+
+	if (path != RM_GB_PATH_FORWARD)
 	{
 		R_RenderViewGB(fd, (gl_shadows->value && gl1_stencilshadow->value) ? 1 : 0);
 		R_SetLightLevel(NULL);

@@ -3819,7 +3819,6 @@ rm_gbuf.metal:rm_gb_rgba = rm_rtshadow.metal:rm_rts_rgba | a float4 to mtl_rgba_
 rm_gbuf.metal:rm_gb_rgba = rm_rtwater.metal:rm_rtw_rgba | the float4 to mtl_rgba_t adapter of two units (as rm_gb_rgba = rm_rts_rgba)
 rm_gbuf.metal:rm_gb_rgba = rm_shaders.metal:rm_rgba | the float4 to mtl_rgba_t adapter of two units (as rm_gb_rgba = rm_rts_rgba)
 rm_gbuf.metal:rm_vertex_alias_gb = rm_shaders.metal:rm_vertex_alias | the G-buffer pass's alias vertex function starts with the stock one's position and varyings (its comment names rm_vertex_alias), then adds the motion vectors' positions; the two passes must place a vertex alike
-rm_gbuf.metal:rm_vertex_world_gb = rm_shaders.metal:rm_vertex_world | the G-buffer pass's world vertex function starts with the stock one's position and varyings (its comment names rm_vertex_world), then adds the motion vectors' positions
 rm_rtao.metal:rm_rtao_count = rm_rtao.metal:rm_rtao_trace | the AO's frame counts: the stock kernel rm_rtao_trace keeps its own text, while the kernels added later call rm_rtao_count; folding it changes the stock kernel's compiled code, so it moves with a pin run (TASK262)
 rm_rtao.metal:rm_rtao_position = rm_rtdir.metal:rm_rtdir_position | a render stage's position helper, copied from rm_rts_unproject under its marker (cm_known): AR-16 and AR-21 own the six
 rm_rtao.metal:rm_rtao_position = rm_rtptemporal.metal:rm_rtp_position | a render stage's position helper (cm_known): AR-16 and AR-21 own the six
@@ -3855,7 +3854,7 @@ rm_rtwater.metal:rm_rtw_ss_at = rm_rtwater.metal:rm_rtw_ws_px | the screen posit
 rm_rtwater.metal:rm_rtw_ss_px = rm_rtwater.metal:rm_rtw_ws_px | r_rt_water_hits 0 and 1: rm_rtw_ws_px is rm_rtw_ss_px's loop with world-space shading of a hit the picture does not show; segment (e) pins each loop's helpers; TASK25 moved both loops out of rm_rtw_trace and rm_rtw_trace_ws
 EOF
 }
-dup_cap=40 # dup_known's length: lowered with each line struck off, never raised
+dup_cap=39 # dup_known's length: lowered with each line struck off, never raised
 menu_exempt() { # "<cvar> <file under src/client/menu> <reads> | <why it is allowed>"; (by-name) is a name that is not a literal
 	cat <<'EOF'
 (by-name) menu.c 3 | the generic slider's value text, any cvar a slider names (2), and the text a field of the address book, the player setup or the start server menu shows and writes back (M_FieldFromCvar, FIX454), none a renderer cvar

@@ -67,6 +67,7 @@ mtl_gl_clip_z(float z, float w)
 #define MTL_FMIN fmin
 #define MTL_FMAX fmax
 #define MTL_SIN sin
+#define MTL_POW pow
 #else
 #include <math.h>
 #define MTL_SQRT sqrtf
@@ -74,12 +75,53 @@ mtl_gl_clip_z(float z, float w)
 #define MTL_FMIN fminf
 #define MTL_FMAX fmaxf
 #define MTL_SIN sinf
+#define MTL_POW powf
 #endif
 
 static inline float
 mtl_point_coverage(float dx, float dy, float r)
 {
 	return mtl_clamp01(r + 0.5f - MTL_SQRT(dx * dx + dy * dy));
+}
+
+/*
+ * r_pixel_dlights (TASK382), what a dynamic light gives a point of a wall
+ * in the OpenGL 3.2 renderer, in units of the lightmap: t the way from the
+ * point to the light, n the wall's normal, radius the light's intensity.
+ * It falls evenly with the distance and ends 52 units before the radius.
+ * The angle is taken from a place 32 units above the light, or a rocket
+ * close to the wall would light nothing. A light behind the wall gives 0.
+ */
+static inline float
+mtl_pixel_light(float tx, float ty, float tz, float nx, float ny, float nz, float radius)
+{
+	const float side = tx * nx + ty * ny + tz * nz;
+	const float fact = radius - 52.0f - MTL_SQRT(tx * tx + ty * ty + tz * tz);
+
+	if (!(side >= 0.0f) || !(fact > 0.0f))
+	{
+		return 0.0f;
+	}
+
+	tx += nx * 32.0f;
+	ty += ny * 32.0f;
+	tz += nz * 32.0f;
+	return fact * (side + 32.0f) / MTL_SQRT(tx * tx + ty * ty + tz * tz) / 256.0f;
+}
+
+/*
+ * The channel l of a lightmap with the light add on it. The lightmap has the
+ * gamma of vid_gamma already, which the light gets with it.
+ */
+static inline float
+mtl_pixel_light_add(float l, float add, float gamma)
+{
+	if (gamma == 1.0f)
+	{
+		return l + add;
+	}
+
+	return MTL_POW(MTL_POW(l, gamma) + add, 1.0f / gamma);
 }
 
 /*

@@ -57,6 +57,9 @@ static cvar_t t_zero, t_modulate, t_fixsky, t_level, t_colorlight = { .value = 1
 cvar_t *metal_stats = &t_zero, *gl1_flashblend = &t_zero, *gl1_minlight = &t_zero;
 cvar_t *r_modulate = &t_modulate, *r_fixsurfsky = &t_fixsky, *r_lightlevel = &t_level;
 cvar_t *gl3_colorlight = &t_colorlight;
+static cvar_t t_pixel, t_dynamic = { .value = 1 };
+cvar_t *r_pixel_dlights = &t_pixel, *gl1_dynamic = &t_dynamic;
+float rm_sw_gamma = 1;
 
 static byte t_file[3 << 20];
 static int t_len;
@@ -192,6 +195,19 @@ int rmb_buffer_static(const void *data, size_t size) { (void)data; (void)size; r
 void rmb_buffer_free(int id) { (void)id; }
 int rmb_texture_array(int slices) { (void)slices; return 1; }
 void rmb_texture_free(int id) { (void)id; }
+
+static rm_plights_t t_lights;   /* the last that the front end sent; a count of 0 is none */
+
+void
+rmb_draw_lights(const rm_plights_t *l)
+{
+	memset(&t_lights, 0, sizeof(t_lights));
+
+	if (l)
+	{
+		t_lights = *l;
+	}
+}
 
 int
 rmb_texture_region(int id, int slice, int x, int y, int w, int h, const unsigned char *rgba, long stride)
@@ -1024,6 +1040,64 @@ test_placed(void)
 	}
 }
 
+/* TASK382, r_pixel_dlights: the lights go to the draws, in a turned door's own space for the door, and into no lightmap */
+static void
+test_pixel_lights(void)
+{
+	static dlight_t dl[MAX_DLIGHTS + 8];
+	entity_t door;
+	int i;
+
+	for (i = 0; i < MAX_DLIGHTS + 8; i++)
+	{
+		dl[i].origin[0] = 100;
+		dl[i].origin[1] = 50 + i;
+		dl[i].intensity = 200;
+		dl[i].color[1] = 0.5f;
+	}
+
+	memset(&door, 0, sizeof(door));
+	door.origin[0] = 100;
+	door.angles[1] = 90;   /* its x axis is the world's y */
+	r_newrefdef.dlights = dl;
+	r_newrefdef.num_dlights = 1;
+	r_newrefdef.vieworg[0] = 100;
+	r_newrefdef.vieworg[1] = 20;
+
+	R_PixelLightsView(1);
+	R_PixelLights(NULL);
+	CHECK(t_lights.count == 0);   /* off */
+
+	t_pixel.value = 1;
+	R_PixelLightsView(0);
+	R_PixelLights(NULL);
+	CHECK(t_lights.count == 0);   /* a resolve lights the walls */
+
+	R_PixelLightsView(1);
+	R_PixelLights(NULL);
+	CHECK((t_lights.count == 1) && (t_lights.eye[0] == 100) && (t_lights.eye[1] == 20));
+	CHECK((t_lights.light[0][0] == 0) && (t_lights.light[0][1] == 30) && (t_lights.light[0][3] == 200));
+	CHECK((t_lights.color[0][0] == 0) && (t_lights.color[0][1] == 0.5f) && (t_lights.gamma == rm_sw_gamma));
+
+	R_PixelLights(&door);
+	CHECK((fabsf(t_lights.eye[0] - 20) < 0.001f) && (fabsf(t_lights.eye[1]) < 0.001f));
+	CHECK((fabsf(t_lights.light[0][0] - 30) < 0.001f) && (fabsf(t_lights.light[0][1]) < 0.001f));
+
+	r_newrefdef.num_dlights = MAX_DLIGHTS + 8;
+	R_PixelLights(NULL);
+	CHECK((t_lights.count == RM_PLIGHTS) && (t_lights.light[RM_PLIGHTS - 1][1] == 30 + RM_PLIGHTS - 1));
+
+	t_dynamic.value = 0;
+	R_PixelLightsView(1);
+	R_PixelLights(NULL);
+	CHECK(t_lights.count == 0);
+	t_dynamic.value = 1;
+	t_pixel.value = 0;
+	R_PixelLightsView(1);
+	r_newrefdef.num_dlights = 0;
+	VectorClear(r_newrefdef.vieworg);
+}
+
 int
 main(int argc, char **argv)
 {
@@ -1060,6 +1134,7 @@ main(int argc, char **argv)
 	test_point();
 	test_again();
 	test_placed();
+	test_pixel_lights();
 	Mod_FreeAll();
 
 	printf("rm_lightload_test: %d checks, %d failed\n", checks, failures);

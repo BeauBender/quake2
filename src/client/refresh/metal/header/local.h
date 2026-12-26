@@ -111,6 +111,7 @@ extern cvar_t *gl_zfix;
 extern cvar_t *gl1_overbrightbits;
 extern cvar_t *gl_lightmap;     /* r_lightmap */
 extern cvar_t *gl1_dynamic;
+extern cvar_t *r_pixel_dlights;    /* the dynamic lights for each pixel, not in the lightmaps (TASK382) */
 extern cvar_t *gl1_flashblend;
 extern cvar_t *r_lightlevel;
 
@@ -286,6 +287,10 @@ void RM_DlightSkips(rmb_stats_t *s);
 extern qboolean r_dlight_term;
 /* marks the frame's dynamic lights on a brush entity's surfaces (gl1's R_GetBrushesLighting) */
 void R_MarkBrushLights(const model_t *currentmodel);
+/* r_pixel_dlights for the view that starts; forward: its walls are lit as they are drawn, not by a resolve */
+void R_PixelLightsView(int forward);
+/* its lights for the draws to come: the world's (NULL) or a brush entity's */
+void R_PixelLights(const entity_t *e);
 /* gl1's lightspot: where the last R_LightPoint met a node (the alias shadows) */
 const float *R_LightSpot(void);
 void R_LightPoint(entity_t *currententity, vec3_t p, vec3_t color);

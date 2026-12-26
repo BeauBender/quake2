@@ -1241,6 +1241,15 @@ has) is blended at a quarter, without its lightmap.
   OpenGL 3.2 renderer had, `0` is black, `10` the most. Saved with the
   configuration; applies from the next frame.
 
+* **r_pixel_dlights**: `1` makes the Metal renderer work out the light of
+  rockets, muzzle flashes and explosions on walls for each pixel, as the
+  OpenGL 3.2 renderer does: a round, even spot. `0` (the default) puts it
+  into the lightmaps, whose points are 16 units apart, as the OpenGL 1.4
+  renderer does, so the edge of the light has steps. With ray tracing on,
+  walls keep the light that it has (`r_rt_shadows` works it out for each
+  pixel too). No effect with `gl1_flashblend 1` or `gl1_dynamic 0`. Saved
+  with the configuration; applies from the next frame.
+
 * **r_water_ripple**: `1` makes the picture ripple under water in the
   Metal renderer, as in the OpenGL 3.2 renderer, in place of the slow
   squeeze of `gl1_waterwarp`. The status bar does not move. `0` is the

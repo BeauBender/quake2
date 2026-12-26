@@ -2180,6 +2180,7 @@ typedef enum
 	RM_PIPE_ALIAS_ATEST,    /* alias with gl1's alpha test (GL_GREATER 0.666): a sprite of alpha 1 (N8) */
 	RM_PIPE_ALIAS_SHELL_ADD,    /* alias, untextured, blended GL_ONE, GL_ONE: the flash blobs (gl1_flashblend, N8) */
 	RM_PIPE_PARTICLE,       /* particle: the vertex colour, a smooth point's coverage on its alpha, blended (N9) */
+	RM_PIPE_WORLD_LIT,      /* world_lm with the dynamic lights for each pixel (r_pixel_dlights, TASK382) */
 	RM_PIPE_3D_COUNT
 } rm_pipe3d_t;
 
@@ -2322,6 +2323,20 @@ typedef struct
 	int nowrite;            /* tests the depth and does not write it (a translucent brush entity) */
 	rmb_lm_draw_t lm;       /* RM_DYN_LM: lmtex, slice, env and scale are used; the diffuse is tex and smp above */
 } rmb_dyn_t;
+
+/* the dynamic lights of the lightmapped draws from here on (r_pixel_dlights, TASK382), in the draws' own space */
+#define RM_PLIGHTS 32
+
+typedef struct
+{
+	float eye[4];
+	float count, gamma, pad[2];     /* gamma: vid_gamma, which the lightmaps have */
+	float light[RM_PLIGHTS][4];     /* the place from the eye, and the intensity */
+	float color[RM_PLIGHTS][4];
+} rm_plights_t;
+
+/* NULL or a count of 0: none, and the stock pipeline. Never in the G-buffer's raster, whose light is resolved later */
+void rmb_draw_lights(const rm_plights_t *l);
 
 /* gl_zfix, GL's polygon offset 0.05, 1: 1 for the 3D draws from here on, 0 for none */
 void rmb_depth_offset(int on);

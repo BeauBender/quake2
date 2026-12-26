@@ -184,6 +184,79 @@ ripple(float time)
 	CHECK(at(47, 32, 0) == 255);   /* never from outside the rectangle's far edge */
 }
 
+/*
+ * r_pixel_dlights: a wall in the plane z 0, 256 units wide, that the eye sees from z 100, with a red light of
+ * intensity 200 at height z over its middle. gamma as vid_gamma. n 0: no light, the stock pipeline.
+ */
+static void
+wall(int n, float z, float gamma, unsigned char lm, int wrongside)
+{
+	static const unsigned idx[6] = { 0, 1, 2, 0, 2, 3 };
+	static const float corner[4][2] = { { -128, -128 }, { 128, -128 }, { 128, 128 }, { -128, 128 } };
+	static const unsigned char white[4] = { 255, 255, 255, 255 };
+	unsigned char texel[4 * 4 * 4];
+	rm_wvert_t v[4];
+	rm_plights_t l;
+	rmb_dyn_t d;
+	float mvp[16];
+	int i, x, wrong = 0;
+
+	memset(v, 0, sizeof(v));
+	memset(&l, 0, sizeof(l));
+	memset(&d, 0, sizeof(d));
+	memcpy(mvp, ident, sizeof(mvp));
+	mvp[0] = mvp[5] = 1.0f / 128;
+	mvp[10] = -1.0f / 1000;   /* nearer to the eye is less deep */
+	mvp[14] = 0.5f;
+
+	for (i = 0; i < 4; i++)
+	{
+		v[i].pos[0] = corner[i][0];
+		v[i].pos[1] = corner[i][1];
+		v[i].pos[3] = 1;
+		v[i].lmuv[0] = v[i].lmuv[1] = 2.0f / RM_LM_WIDTH;
+	}
+
+	for (i = 0; i < 4 * 4; i++)
+	{
+		texel[4 * i] = texel[4 * i + 1] = texel[4 * i + 2] = lm;
+		texel[4 * i + 3] = 255;
+	}
+
+	l.count = n;
+	l.gamma = gamma;
+	l.eye[2] = 100;
+	l.light[0][2] = z - 100;
+	l.light[0][3] = 200;
+	l.color[0][0] = 1;
+
+	d.kind = RM_DYN_LM;
+	d.tex = rmb_texture_upload(0, white, 1, 1, 0, 0);
+	d.lm.lmtex = rmb_texture_array(1);
+	d.lm.env = MTL_LM_MODULATE;
+	d.lm.scale = 1;
+	begin();
+	CHECK(rmb_texture_region(d.lm.lmtex, 0, 0, 0, 4, 4, texel, 16));
+	rmb_pass_3d(0);
+	rmb_draw_lights(&l);
+	CHECK(rmb_draw_world_dyn(v, 4, idx, 6, &d, mvp, &view, 0));
+	rmb_draw_lights(NULL);
+	end();
+	rmb_texture_free(d.tex);
+	rmb_texture_free(d.lm.lmtex);
+
+	for (x = 0; x < SIDE; x++)
+	{
+		const float wx = (x + 0.5f) * 4 - 128, wy = -2;   /* row 32 */
+		const float add = (n && !wrongside) ? mtl_pixel_light(-wx, -wy, z, 0, 0, 1, 200) : 0;
+		const int want = (int)(mtl_clamp01(mtl_pixel_light_add(lm / 255.0f, add, gamma)) * 255 + 0.5f);
+
+		wrong += (at(x, 32, 0) < want - 1) || (at(x, 32, 0) > want + 1) || (at(x, 32, 1) != lm) || (at(x, 32, 2) != lm);
+	}
+
+	CHECK(wrong == 0);
+}
+
 int
 main(int argc, char **argv)
 {
@@ -216,6 +289,11 @@ main(int argc, char **argv)
 		}
 
 		particles();
+		wall(0, 20, 1, 40, 0);
+		wall(1, 20, 1, 0, 0);
+		CHECK((at(32, 32, 0) > 120) && (at(2, 32, 0) < 40));
+		wall(1, 20, 1.4f, 40, 0);
+		wall(1, -20, 1, 40, 1);   /* a light behind the wall */
 		ripple(0);
 		ripple(3.7f);
 		flat(1, 64);

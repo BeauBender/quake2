@@ -9403,6 +9403,15 @@ test_look_settings(void)
 		CHECK(e.v == 0);   /* nothing across an edge */
 	}
 
+	/* a light of intensity 308 in the wall gives a whole step of the lightmap at its foot, and ends at 256 units */
+	CHECK(fabsf(mtl_pixel_light(0, 0, 0, 0, 0, 1, 308) - 1) < 1e-6f);
+	CHECK(mtl_pixel_light(0, 0, -1, 0, 0, 1, 308) == 0);
+	CHECK(mtl_pixel_light(256, 0, 0, 0, 0, 1, 308) == 0);
+	CHECK(mtl_pixel_light(0, 0, 5, 0, 0, 1, 40) == 0);
+	CHECK(mtl_pixel_light(0, 0, 5, 0, 0, 1, NAN) == 0);
+	CHECK(mtl_pixel_light(NAN, 0, 5, 0, 0, 1, 300) == 0);
+	CHECK(mtl_pixel_light_add(0.25f, 0.5f, 1) == 0.75f);
+	CHECK(fabsf(mtl_pixel_light_add(0.5f, 0.75f, 2) - 1) < 1e-6f);
 	CHECK(mtl_point_soft(0, 0, 5, 1.2f) == 1);
 	CHECK(mtl_point_soft(5, 0, 5, 1.2f) == 0);
 	CHECK(mtl_point_soft(9, 9, 5, 1.2f) == 0);

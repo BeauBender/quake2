@@ -893,9 +893,11 @@ R_DrawBrushModel(const entity_t *currententity, const model_t *currentmodel, con
 
 	/* on a MOTION or GBUFFER view, its motion from the matched entity (TASK54) */
 	RM_GB_EntityMotion(currententity, ev.world, 1, NULL);
+	R_PixelLights(currententity);
 	rmb_depth_offset(gl_zfix->value != 0);
 	rotated = R_DrawInlineBModel(currententity, currentmodel, &ev, emodelorg, depth_write);
 	rmb_depth_offset(0);
+	R_PixelLights(NULL);
 	RM_GB_WorldMotion(MTL_GB_MAT_WORLD);
 	return rotated;
 }
@@ -928,6 +930,7 @@ R_DrawWorld(const rm_view_t *view)
 	R_RecursiveWorldNode(&ent, r_worldmodel->nodes);
 	R_GetBrushesLighting();
 	R_RegenAllLightmaps();
+	R_PixelLights(NULL);
 	R_DrawTextureChains(view);
 	skip_sky += (unsigned long)RM_DrawSkyBox(view);
 }

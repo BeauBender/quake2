@@ -370,6 +370,11 @@ rmb_new_pipe_3d(rm_pipe3d_t which, NSError **e)
 		vf = [library newFunctionWithName:@"rm_vertex_world"];
 		ff = [library newFunctionWithName:@"rm_fragment_world_lm"];
 	}
+	else if (which == RM_PIPE_WORLD_LIT)
+	{
+		vf = [library newFunctionWithName:@"rm_vertex_world_lit"];
+		ff = [library newFunctionWithName:@"rm_fragment_world_lit"];
+	}
 	else if ((which == RM_PIPE_WORLD_TEXC) || (which == RM_PIPE_WORLD_TEXC_BLEND))
 	{
 		vf = [library newFunctionWithName:@"rm_vertex_world"];
