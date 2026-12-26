@@ -49,7 +49,6 @@ static const struct { const char *page, *item; const char *has; } differs[] = {
 	{ "Optimizer", "denoising", "1110" },
 };
 
-extern qboolean show_haptic;	/* rumble; and show_gyro of menu.c: the Gamepad page has a row for each */
 static qboolean walk_quiet;	/* a fault made on purpose is counted, and not said */
 static struct { char page[40], item[64]; int on; } walk_seen[WALK_MOST];
 static int walk_nseen, walk_plat, walk_pages, walk_faults;
@@ -190,11 +189,13 @@ WalkLetters(menuframework_s *m, const screen_t *size)
 	m->cursor = cursor;
 }
 
-/* the pages of keys and buttons: each row is dark by design, a list of what a key does, and takes its key all the same */
+/* an action of the pages of keys and buttons: dark by design, in a list of what a key does, and it takes its key all the
+   same; what it waits for, or why it takes none, is the line of its page. Any other row there needs its own reason */
 static qboolean
-WalkKeys(const menuframework_s *m)
+WalkKeys(const menuframework_s *m, const menucommon_s *c)
 {
-	return m == &s_keys_menu || m == &s_multiplayer_keys_menu || m == &s_controller_buttons_menu || m == &s_controller_alt_buttons_menu;
+	return (m == &s_keys_menu || m == &s_multiplayer_keys_menu || m == &s_controller_buttons_menu) &&
+		c->type == MTYPE_ACTION && m->statusbar && m->statusbar[0];
 }
 
 static void
@@ -261,7 +262,7 @@ WalkCheck(menuframework_s *m, qboolean full)
 			WalkFault(m, c->name, "name", "", (int)strlen(c->name));
 		}
 
-		if ((c->flags & QMF_GRAYED) && (!c->statusbar || !c->statusbar[0]) && !WalkKeys(m))
+		if ((c->flags & QMF_GRAYED) && (!c->statusbar || !c->statusbar[0]) && !WalkKeys(m, c))
 		{
 			WalkFault(m, c->name, "grey without a reason", "", c->y);
 		}
@@ -370,8 +371,8 @@ WalkDots(const menuframework_s *m, const menucommon_s *c, const menuframework_s 
 	const size_t n = strlen(c->name);
 	const qboolean dots = n > 3 && !strcmp(c->name + n - 3, "...");
 
-	/* a picture, and the text over "calibrate", two rows of it (slice 3) */
-	if (c->type == MTYPE_BITMAP || c == &s_calibrating_text[1].generic)
+	/* a picture */
+	if (c->type == MTYPE_BITMAP)
 	{
 		return;
 	}
@@ -602,7 +603,7 @@ test_walk_of_every_platform(void)
 			const qboolean full = state != 1;
 
 			walk_bare = !full;
-			show_haptic = show_gyro = full;
+			devices = ALL_DEVICES;	/* with a motor and a gyro */
 			walk_saved = state == 2;
 			WalkForget();
 			WalkPage(M_Menu_Main_f, way, 0, full);
@@ -625,11 +626,27 @@ test_walk_of_every_platform(void)
 		/* the questions that another key than Enter asks: a step from "custom", and a saved game that is to be deleted */
 		WalkReasonMutant();
 		walk_bare = 0;
-		show_haptic = show_gyro = false;
 		walk_saved = false;
 		joy_custom = true;
 		WalkAsk(M_Menu_Options_f, "gamepad...", K_RIGHTARROW, &s_options_joy_armed);
 		joy_custom = false;
+
+		/* the pages of a gamepad that lacks something, and of the touch sticks (TASK386) */
+		for (int i = 0; i < 4; i++)
+		{
+			static const int pads[] = { INDEV_GAMEPAD, INDEV_GAMEPAD | INDEV_GYRO_ALONE, INDEV_TOUCHSTICKS, ALL_DEVICES };
+
+			devices = pads[i];
+			uncalibrated = (i == 3);
+			WalkForget();
+			WalkPage(M_Menu_Joy_f, way, 0, true);
+			CHECK(walk_pages == ((i < 3) ? 3 : 4));	/* "gyro..." is shut without one */
+			WalkPage(M_Menu_Gyro_f, way, 0, true);
+			pages += walk_pages;
+		}
+
+		devices = ALL_DEVICES;
+		uncalibrated = false;
 		fake_state = SAVE_GOOD;
 		WalkAsk(M_Menu_LoadGame_f, NULL, K_DEL, &menukeyitem_delete);
 		WalkAsk(M_Menu_SaveGame_f, NULL, K_DEL, &menukeyitem_delete);

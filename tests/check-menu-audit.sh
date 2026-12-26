@@ -15,7 +15,8 @@
 #   <page>/<table>:<label>   an item a loop builds from one entry of a table:
 #                            the key and binding tables of menu.c (bindnames,
 #                            multiplayer_key_bindnames, controller_bindnames,
-#                            controller_alt_bindnames, whose label is the last
+#                            controller_alt_bindnames, the last two for one
+#                            loop, whose label is the last
 #                            string of an entry), the ray tracing and tuning
 #                            tables of vidrules.c (rt_controls, rt_tune, whose
 #                            label is the second string of a row), the
@@ -231,7 +232,6 @@ printf '%s\t%s\n' \
 	s_keys_menu '&s_keys_actions[i]' \
 	s_multiplayer_keys_menu '&s_multiplayer_keys_actions[i]' \
 	s_controller_buttons_menu '&s_controller_buttons_actions[i]' \
-	s_controller_alt_buttons_menu '&s_controller_alt_buttons_actions[i]' \
 	s_rt_menu g s_tune_menu g s_opt_menu l s_optres_menu a \
 	s_tune_menu a s_opt_menu a s_opt_menu f > "$tmpd/special"
 cut -f1,2 "$tmpd/stmts" | sort | uniq -d | grep -Fx -f "$tmpd/special" > "$tmpd/dup" || :
@@ -285,8 +285,7 @@ cut -f1,2 "$tmpd/stmts" | while IFS='	' read -r page arg; do
 	"s_multiplayer_keys_menu|&s_multiplayer_keys_actions[i]")
 		bindlabels multiplayer_key_bindnames | sed 's/^/multiplayer_key_bindnames:/' | addkeys "$page" ;;
 	"s_controller_buttons_menu|&s_controller_buttons_actions[i]")
-		bindlabels controller_bindnames | sed 's/^/controller_bindnames:/' | addkeys "$page" ;;
-	"s_controller_alt_buttons_menu|&s_controller_alt_buttons_actions[i]")
+		bindlabels controller_bindnames | sed 's/^/controller_bindnames:/' | addkeys "$page"
 		bindlabels controller_alt_bindnames | sed 's/^/controller_alt_bindnames:/' | addkeys "$page" ;;
 	"s_rt_menu|g")
 		rtlabels rt_controls | sed 's/^/rt_controls:/' | addkeys "$page" ;;

@@ -53,7 +53,7 @@ void stub_video_restarts(void);
 /* what sdl3.c, vid.c, cl_view.c and the upscaler give menu.c */
 int Touch_Supported(void) { return 1; }
 cvar_t *freelook, *gyro_mode, *joy_layout, *joy_pitchspeed, *lookstrafe, *m_pitch;
-qboolean japanese_confirm, show_gyro = true, show_haptic = true;
+qboolean japanese_confirm;
 float CalcFov(float fov_x, float w, float h) { return fov_x; }
 int CL_UpscaleMetalFXAvailable(char *reason, size_t len) { return 0; }
 int CL_UpscaleVTAvailable(int factor, char *reason, size_t len) { return 0; }
@@ -66,10 +66,14 @@ void tj_ApplyJoyPreset(void);
 qboolean tj_MatchJoyPreset(void);
 void IN_ApplyJoyPreset(void) { if (tj_real) { tj_ApplyJoyPreset(); } }
 qboolean IN_MatchJoyPreset(void) { return tj_real ? tj_MatchJoyPreset() : true; }
-int IN_Devices(void) { return INDEV_KEYBOARD | INDEV_MOUSE | INDEV_GAMEPAD; }
+#define TM_DEVICES (INDEV_KEYBOARD | INDEV_MOUSE | INDEV_GAMEPAD | INDEV_RUMBLE | INDEV_GYRO)
+static int tm_devices = TM_DEVICES;
+static qboolean tm_uncalibrated;
+int IN_Devices(void) { return tm_devices; }
 qboolean IN_NumpadIsOn(void) { return false; }
-qboolean IsCalibrationZero(void) { return false; }
-void StartCalibration(void) { }
+qboolean IsCalibrationZero(void) { return tm_uncalibrated; }
+static int tm_calibrations;
+void StartCalibration(void) { tm_calibrations++; }
 
 typedef struct
 {
@@ -103,7 +107,7 @@ static const char *const tm_other[] = {
 	"s_gfx_menu/",              /* gfx_restore_over_a_server_value_is_saved */
 	"s_dmoptions_menu/",        /* dmflags, not archived: never in config.cfg */
 	"s_keys_menu/", "s_multiplayer_keys_menu/", "s_controller_buttons_menu/",
-	"s_controller_alt_buttons_menu/",   /* bindings: tests/unit/test_keybind.c */
+	/* bindings: tests/unit/test_keybind.c */
 	"s_video_menu/s_gfx_list",         /* gfx_preset_over_a_server_value_is_saved */
 	"s_video_menu/s_apply_action",     /* the walk ends with it */
 	"s_ask_menu/",                      /* the walk answers it with a "yes" (tm_leave) */
@@ -266,17 +270,32 @@ tm_line(qboolean server, const char *text)
 	SZ_Clear(&cmd_text);
 }
 
-/* value into name as a server's line writes it, whatever it held; one that a server may not write
+/* the player's own number is the default's, or where that is value itself another one: a write of it is a change then */
+static void
+tm_own(const char *name, const char *value)
+{
+	tm_line(false, va("set %s \"%s0\"\n", name, value));
+
+	for (const cvar_t *var = cvar_vars; var; var = var->next)
+	{
+		if (!strcmp(var->name, name) && strcmp(var->default_string, value))
+		{
+			tm_line(false, va("set %s \"%s\"\n", name, var->default_string));
+		}
+	}
+}
+
+/* value into name as a server's line writes it, over the player's own; one that a server may not write
    (the allow_download settings, FIX531) keeps the player's, and has it from the player */
 static void
 tm_server(const char *name, const char *value)
 {
-	tm_line(false, va("set %s \"%s0\"\n", name, value));
+	tm_own(name, value);
 	tm_line(true, va("set %s \"%s\"\n", name, value));
 
 	if (Cvar_IsPlayerOnly(name))
 	{
-		T_EQ_STR(Cvar_VariableString(name), va("%s0", value));
+		T_CHECK(strcmp(Cvar_VariableString(name), value));
 		tm_line(false, va("set %s \"%s\"\n", name, value));
 		T_EQ_STR(Cvar_VariableString(name), value);
 		T_CHECK(!Cvar_ServerWrote(name));
@@ -357,7 +376,7 @@ tm_reset(const char *renderer, const char *hdr)
 static void
 tm_game(const char *name, const char *value)
 {
-	tm_line(false, va("set %s \"%s0\"\n", name, value));
+	tm_own(name, value);
 	Cbuf_AddGameText(va("set %s \"%s\"\n", name, value));
 	Cbuf_Execute();
 	T_EQ_STR(Cvar_VariableString(name), value);
@@ -450,7 +469,7 @@ tm_item(const void *item)
 	return i;
 }
 
-/* "invert look" and "invert pitch" say yes for a speed below 0, and no for any other */
+/* both rows "invert look" say yes for a speed below 0, and no for any other */
 static void
 tm_shows_its_sign(const char *name, const char *cvar)
 {
@@ -1017,7 +1036,7 @@ TEST(menu_over_the_running_games_values)
 {
 	static const struct { int page; const char *item, *cvar, *game; int key; const char *saved; int owner; } rows[] = {
 		{0, "mouse speed...", "sensitivity", "5", K_RIGHTARROW, "5.500000", TEXT_PLAYER},
-		{3, "yaw sensitivity", "gyro_yawsensitivity", "-2", K_RIGHTARROW, "2.100000", TEXT_PLAYER},
+		{3, "turn speed", "gyro_yawsensitivity", "-2", K_RIGHTARROW, "2.100000", TEXT_PLAYER},
 		{13, "invert look", "m_pitch", "5000", K_RIGHTARROW, "-1", TEXT_PLAYER},
 		{8, "vertical sync", "r_vsync", "1", K_LEFTARROW, "0", TEXT_PLAYER},
 		{8, "vertical sync", "r_anisotropic", "5", K_LEFTARROW, NULL, TEXT_GAME},   /* shown rounded, not moved */
@@ -1215,7 +1234,7 @@ TEST(menu_a_new_key_without_room_leaves_the_old_ones)
 			Key_SetBinding(pages[i].had + 1, command);
 			M_ForceMenuOff();
 			pages[i].open();
-			M_GetActiveMenu()->cursor = 0;
+			M_GetActiveMenu()->cursor = (i > 1);	/* the first action: the buttons have a row above it */
 			SZ_Clear(&cmd_text);
 			memset(cmd_text.data, ' ', waits);
 			cmd_text.cursize = waits;
@@ -1250,25 +1269,25 @@ TEST(menu_a_key_mends_a_servers_number)
 		{0, "mouse speed...", "sensitivity", "nan", K_LEFTARROW, "0"},
 		{0, "mouse speed...", "sensitivity", "inf", K_RIGHTARROW, "11"},
 		{0, "effects volume", "s_volume", "nan", K_RIGHTARROW, "0"},
-		{1, "pitch speed", "joy_pitchspeed", "nan", K_RIGHTARROW, "0"},
+		{2, "pitch speed", "joy_pitchspeed", "nan", K_RIGHTARROW, "0"},
 		/* the size that the item does not show is the default's: 1 here */
 		{13, "invert look", "m_pitch", "0", K_RIGHTARROW, "-1"},
 		{13, "invert look", "m_pitch", "nan", K_RIGHTARROW, "-1"},
 		{13, "invert look", "m_pitch", "5000", K_RIGHTARROW, "-1"},
 		{13, "invert look", "m_pitch", "-5000", K_LEFTARROW, "1"},
-		{1, "invert pitch", "joy_pitchspeed", "0", K_RIGHTARROW, "-1"},
-		{1, "invert pitch", "joy_pitchspeed", "nan", K_RIGHTARROW, "-1"},
-		{1, "invert pitch", "joy_pitchspeed", "5000", K_RIGHTARROW, "-1"},
-		{1, "invert pitch", "joy_pitchspeed", "-5000", K_LEFTARROW, "1"},
+		{1, "invert look", "joy_pitchspeed", "0", K_RIGHTARROW, "-1"},
+		{1, "invert look", "joy_pitchspeed", "nan", K_RIGHTARROW, "-1"},
+		{1, "invert look", "joy_pitchspeed", "5000", K_RIGHTARROW, "-1"},
+		{1, "invert look", "joy_pitchspeed", "-5000", K_LEFTARROW, "1"},
 		/* and so is the sign that a slider does not show */
-		{3, "yaw sensitivity", "gyro_yawsensitivity", "-2", K_RIGHTARROW, "2.100000"},
-		{3, "pitch sensitivity", "gyro_pitchsensitivity", "-2", K_LEFTARROW, "1.900000"},
+		{3, "turn speed", "gyro_yawsensitivity", "-2", K_RIGHTARROW, "2.100000"},
+		{3, "pitch speed", "gyro_pitchsensitivity", "-2", K_LEFTARROW, "1.900000"},
 		/* the lower threshold pushes the upper one no further than that slider goes */
-		{3, "upper thresh", "gyro_accel_upper_thresh", "1000", K_LEFTARROW, "300"},
+		{3, "upper threshold", "gyro_accel_upper_thresh", "1000", K_LEFTARROW, "300"},
 		/* a list writes a number of its own */
 		{0, "crosshair", "crosshair", "nan", K_RIGHTARROW, "1"},
 		{13, "always run", "cl_run", "nan", K_LEFTARROW, "0"},
-		{0, "music", "ogg_shuffle", "nan", K_RIGHTARROW, "1"},
+		{0, "music", "ogg_shuffle", "nan", K_LEFTARROW, "3"},   /* it plays as 0, the last of the list after the own 1 */
 		{8, "vertical sync", "r_vsync", "nan", K_LEFTARROW, "0"},
 		{8, "fullscreen", "vid_fullscreen", "nan", K_RIGHTARROW, "1"},
 		{8, "aniso filtering", "r_anisotropic", "nan", K_RIGHTARROW, "2"},
@@ -1338,7 +1357,7 @@ TEST(menu_invert_keeps_the_players_own_speed)
 	for (size_t i = 0; i < ARRLEN(own) * 2; i++)
 	{
 		const tm_page_t *p = &tm_pages[(i % 2) ? 1 : 13];
-		const char *cvar = (i % 2) ? "joy_pitchspeed" : "m_pitch", *item = (i % 2) ? "invert pitch" : "invert look";
+		const char *cvar = (i % 2) ? "joy_pitchspeed" : "m_pitch", *item = "invert look";
 		const char *saved;
 
 		tm_reset("mylib", "0");
@@ -1354,11 +1373,253 @@ TEST(menu_invert_keeps_the_players_own_speed)
 	/* and a slider keeps the sign of the player's own */
 	tm_reset("mylib", "0");
 	tm_line(false, "set gyro_yawsensitivity x\nset gyro_yawsensitivity -2\n");
-	T_REQUIRE(tm_open(&tm_pages[3]) && tm_goto("yaw sensitivity"));
+	T_REQUIRE(tm_open(&tm_pages[3]) && tm_goto("turn speed"));
 	tm_key(K_RIGHTARROW);
 	tm_leave(&tm_pages[3], false);
 	T_EQ_STR(tm_saved("gyro_yawsensitivity", true), "-2.100000");
+
+	/* TASK386: so it is while a server's line has named the number: what the row does not show is the player's own, which
+	   the key would lose otherwise, and not the default's */
+	for (int i = 0; i < 2 * 5; i++)
+	{
+		static const struct { int page; const char *item, *cvar, *own, *server; int key; const char *saved; } rows[] = {
+			{13, "invert look", "m_pitch", "0.05", "5000", K_RIGHTARROW, "-0.050000"},
+			{1, "invert look", "joy_pitchspeed", "240", "500", K_RIGHTARROW, "-240"},
+			{1, "invert look", "joy_pitchspeed", "-240", "-500", K_LEFTARROW, "240"},
+			{2, "pitch speed", "joy_pitchspeed", "-240", "500", K_RIGHTARROW, "-510"},
+			{3, "turn speed", "gyro_yawsensitivity", "-2", "1.5", K_LEFTARROW, "-1.400000"},
+		};
+		const tm_page_t *p = &tm_pages[rows[i / 2].page];
+
+		tm_reset("mylib", "0");
+		tm_line(false, va("set %s x\nset %s %s\n", rows[i / 2].cvar, rows[i / 2].cvar, rows[i / 2].own));
+
+		if (i % 2)
+		{
+			tm_line(true, va("set %s %s\n", rows[i / 2].cvar, rows[i / 2].server));
+			T_REQUIRE(tm_open(p) && tm_goto(rows[i / 2].item));
+		}
+		else
+		{
+			T_REQUIRE(tm_open(p) && tm_goto(rows[i / 2].item));
+			tm_line(true, va("set %s %s\n", rows[i / 2].cvar, rows[i / 2].server));
+			tm_see();
+		}
+
+		tm_key(rows[i / 2].key);
+		tm_leave(p, false);
+		T_EQ_STR(tm_saved(rows[i / 2].cvar, true), rows[i / 2].saved);
+	}
+
 	tm_teardown();
+}
+
+/*
+ * TASK386: "lower threshold" of Gyro takes the upper one with it only past the player's own number, not past the lower
+ * one that a server's line put in its place, which would write over what the player saved.
+ */
+TEST(menu_gyro_keeps_the_players_upper_threshold)
+{
+	static const struct { const char *lower, *server; int steps; const char *want_lower; int want_upper; const char *saved; } rows[] = {
+		{"20", NULL, 1, "25", 200, "200"},
+		{"20", "5", 1, "25", 200, NULL},	/* config.cfg has no line for a cvar while a server's value is in it */
+		{"20", "150", 1, "25", 200, NULL},
+		{"195", "5", 2, "205", 205, "205"},	/* past the player's own: it goes along, and is theirs */
+	};
+
+	tm_setup();
+
+	for (size_t i = 0; i < ARRLEN(rows); i++)
+	{
+		const tm_page_t *p = &tm_pages[3];
+		const char *saved;
+
+		tm_reset("mylib", "0");
+		tm_line(false, va("set gyro_accel_lower_thresh %s\n", rows[i].lower));
+		tm_line(false, "set gyro_accel_upper_thresh 200\n");
+		tm_line(true, rows[i].server ? va("set gyro_accel_upper_thresh %s\n", rows[i].server) : "");
+		T_REQUIRE(tm_open(p) && tm_goto("lower threshold"));
+
+		for (int k = 0; k < rows[i].steps; k++)
+		{
+			tm_key(K_RIGHTARROW);
+		}
+
+		tm_leave(p, false);
+		saved = tm_saved("gyro_accel_upper_thresh", true);
+
+		if (Cvar_PlayersNumber("gyro_accel_upper_thresh") != rows[i].want_upper || (saved != NULL) != (rows[i].saved != NULL) ||
+			(saved && strcmp(saved, rows[i].saved)))
+		{
+			t_fail(__FILE__, __LINE__, "a server's %s: the player's upper threshold 200 is %g, and is saved as %s", rows[i].server ?
+				rows[i].server : "nothing", Cvar_PlayersNumber("gyro_accel_upper_thresh"), saved ? saved : "(no line)");
+		}
+
+		saved = tm_saved("gyro_accel_lower_thresh", false);
+		T_EQ_STR(saved ? saved : "(no line)", rows[i].want_lower);
+	}
+
+	tm_teardown();
+}
+
+/* TASK386: what the gamepad lacks is greyed with the reason, on the pages behind "gamepad...", also when it goes while
+   the page is open; no key on such a row saves, opens or calibrates anything, and the row comes back */
+TEST(menu_what_the_gamepad_lacks_saves_nothing)
+{
+	static const struct { int devices; const char *rumble, *gyro; } pads[] = {
+		{INDEV_GAMEPAD | INDEV_GYRO, "this gamepad has no rumble", NULL},
+		{INDEV_GAMEPAD | INDEV_RUMBLE, NULL, "this gamepad has no gyro"},
+		{INDEV_GAMEPAD | INDEV_RUMBLE | INDEV_GYRO_ALONE, NULL, "this gamepad has no acceleration sensor"},
+		{INDEV_TOUCHSTICKS, "connect a gamepad with rumble", "connect a gamepad with a gyro"},
+		{0, "connect a gamepad", "connect a gamepad"},
+	};
+	static const int keys[] = {K_LEFTARROW, K_RIGHTARROW, K_ENTER};
+	static char before[sizeof(tm_file)];
+
+	tm_setup();
+	tm_reset("mylib", "0");
+	tm_line(false, "set joy_layout 9\nset joy_layout 3\nset gyro_space 9\nset gyro_space 0\n");
+	tm_calibrations = 0;
+
+	for (size_t i = 0; i < ARRLEN(pads); i++)
+	{
+		for (int page = 1; page <= 3; page++)
+		{
+			menuframework_s *m;
+			int greyed = 0;
+
+			T_REQUIRE(tm_open(&tm_pages[page]));
+			m = M_GetActiveMenu();
+			tm_devices = pads[i].devices;
+			tm_see();
+			tm_saved("joy_layout", true);
+			strcpy(before, tm_file);
+
+			for (int n = 0; n < m->nitems; n++)
+			{
+				const menucommon_s *c = m->items[n];
+
+				if (c->type == MTYPE_SEPARATOR || !(c->flags & QMF_GRAYED))
+				{
+					continue;
+				}
+
+				greyed++;
+				T_EQ_STR(c->statusbar, (c == &s_joy_haptic_slider.generic) ? pads[i].rumble :
+					(page == 3 || c == &s_joy_gyro_action.generic) ? pads[i].gyro : "connect a gamepad");
+
+				for (size_t k = 0; k < ARRLEN(keys); k++)
+				{
+					m->cursor = n;
+					tm_key(keys[k]);
+					T_CHECK(M_GetActiveMenu() == m && m->cursor == n);
+				}
+			}
+
+			T_EQ_INT(greyed, !pads[i].devices ? ((page == 1) ? 6 : 12) : (page == 1) ? (pads[i].rumble != NULL) + (pads[i].gyro != NULL) :
+				(page == 3 && pads[i].gyro) ? 12 : 0);
+			tm_saved("joy_layout", true);
+			T_EQ_STR(tm_file, before);
+			T_EQ_INT(tm_calibrations, 0);
+
+			/* a gamepad with all of it */
+			tm_devices = TM_DEVICES;
+			tm_see();
+
+			for (int n = 0; n < m->nitems; n++)
+			{
+				T_CHECK(!(((const menucommon_s *)m->items[n])->flags & QMF_GRAYED));
+			}
+
+			tm_leave(&tm_pages[page], false);
+		}
+	}
+
+	/* flick stick without a gyro: listed, and not written */
+	tm_devices = INDEV_GAMEPAD;
+	T_REQUIRE(tm_open(&tm_pages[1]) && tm_goto("stick layout"));
+	tm_key(K_RIGHTARROW);
+	tm_see();
+	T_EQ_STR(s_joy_layout_box.itemnames[s_joy_layout_box.curvalue], "flick stick (n/a)");
+	T_EQ_STR(s_joy_layout_box.generic.statusbar, "needs a gyro, to look up and down");
+	T_EQ_STR(tm_saved("joy_layout", true), "3");
+	T_REQUIRE(tm_goto("invert look"));
+	tm_see();
+	T_EQ_INT(s_joy_layout_box.curvalue, 3);
+	tm_leave(&tm_pages[1], false);
+
+	/* a gyro that waits to be calibrated says so on the row that starts it */
+	tm_devices = TM_DEVICES;
+	tm_uncalibrated = true;
+	T_REQUIRE(tm_open(&tm_pages[3]) && tm_goto("calibrate"));
+	tm_see();
+	T_EQ_STR(s_gyro_mode_box.generic.statusbar, "calibrate the gyro first, at the bottom");
+	T_EQ_STR(s_calibrate_gyro.generic.statusbar, "not done yet; takes a few seconds");
+	tm_key(K_ENTER);
+	T_EQ_INT(tm_calibrations, 1);
+	tm_uncalibrated = false;
+	M_ForceMenuOff();
+	tm_teardown();
+}
+
+/* TASK386: both sets of buttons are on one page. Clearing an action in one leaves it in the other, a wait ends with the
+   gamepad, and without one no row waits or clears */
+TEST(menu_the_two_sets_of_buttons_share_a_page)
+{
+	const char *const command = "weapnext";
+
+	tm_devices = TM_DEVICES;
+
+	for (int alt = 0; alt < 2; alt++)
+	{
+		const int own = alt ? K_BTN_WEST_ALT : K_BTN_WEST, other = alt ? K_BTN_WEST : K_BTN_WEST_ALT;
+
+		M_ForceMenuOff();
+		Key_SetBinding(own, command);
+		Key_SetBinding(own + 1, command);
+		Key_SetBinding(other, command);
+
+		/* the command of the one over the page with the other shows this one, on one page */
+		(alt ? M_Menu_ControllerButtons_f : M_Menu_ControllerAltButtons_f)();
+		(alt ? M_Menu_ControllerAltButtons_f : M_Menu_ControllerButtons_f)();
+		T_EQ_INT(m_menudepth, 1);
+		T_REQUIRE(M_GetActiveMenu() == &s_controller_buttons_menu);
+		T_EQ_INT(s_controller_set_box.curvalue, alt);
+		T_EQ_INT(s_controller_buttons_menu.nitems, 21);
+		tm_see();	/* two buttons are drawn beside the action */
+
+		tm_goto("next weapon");
+		tm_devices = INDEV_KEYBOARD;
+		tm_key(K_ENTER);
+		tm_key(K_DEL);
+		T_EQ_INT(menukeyitem_bind, false);
+		T_EQ_STR(keybindings[own], command);
+
+		tm_devices = TM_DEVICES;
+		tm_key(K_ENTER);
+		T_EQ_INT(menukeyitem_bind, true);
+		tm_devices = INDEV_KEYBOARD;
+		tm_see();
+		T_EQ_INT(menukeyitem_bind, false);
+		T_EQ_STR(s_controller_buttons_menu.statusbar, "connect a gamepad");
+
+		tm_devices = TM_DEVICES;
+		tm_see();
+		tm_key(K_DEL);
+		T_EQ_STR(keybindings[own], "");
+		T_EQ_STR(keybindings[own + 1], "");
+		T_EQ_STR(keybindings[other], command);
+
+		/* "showing" shows the other set, for as long as the page is open */
+		s_controller_buttons_menu.cursor = 0;
+		tm_key(alt ? K_LEFTARROW : K_RIGHTARROW);
+		T_EQ_INT(s_controller_set_box.curvalue, !alt);
+		tm_goto(alt ? "attack" : "quad damage");
+		T_EQ_INT(s_controller_buttons_menu.cursor, alt ? 1 : 19);
+		Key_SetBinding(other, "");
+	}
+
+	M_ForceMenuOff();
 }
 
 /*
@@ -1588,7 +1849,6 @@ tj_setup(void)
 	joy_extra_yawspeed = Cvar_Get("joy_extra_yawspeed", "220", CVAR_ARCHIVE);
 	joy_extra_pitchspeed = Cvar_Get("joy_extra_pitchspeed", "0", CVAR_ARCHIVE);
 	joy_ramp_time = Cvar_Get("joy_ramp_time", "0.35", CVAR_ARCHIVE);
-	tm_line(false, "set joy_advanced x\nset joy_advanced 1\n");
 	Cmd_AddCommand("t_tj_update", tj_update);
 	Cmd_AddCommand("t_tj_page", M_Menu_Options_f);
 }
@@ -1974,8 +2234,11 @@ TEST(joy_page_leaves_the_players_sensitivity)
 	tj_update();
 	T_REQUIRE(tm_open(p) && tm_goto("gamepad..."));
 	tm_key(K_ENTER);
-	T_REQUIRE(tm_goto("yaw speed"));
+	T_REQUIRE(tm_goto("stick tuning..."));
+	tm_key(K_ENTER);
+	T_REQUIRE(tm_goto("turn speed"));
 	tm_key(K_RIGHTARROW);
+	tm_key(K_ESCAPE);
 	tm_key(K_ESCAPE);
 	T_CHECK(tj_row() == &s_options_joy_box);
 	tm_key(K_RIGHTARROW);
@@ -2004,9 +2267,9 @@ TEST(joy_page_leaves_the_players_sensitivity)
 		tj_start(&tj_owns[1]);
 		tm_line(true, "set joy_sensitivity 7\n");
 		tj_update();
-		T_REQUIRE(tm_open(&tm_pages[1]) && tm_goto(i ? "invert pitch" : "pitch speed"));
+		T_REQUIRE(tm_open(&tm_pages[i ? 1 : 2]) && tm_goto(i ? "invert look" : "pitch speed"));
 		tm_key(K_LEFTARROW);
-		tm_leave(&tm_pages[1], false);
+		tm_leave(&tm_pages[i ? 1 : 2], false);
 		saved = tm_saved("joy_pitchspeed", true);
 		T_EQ_STR(saved ? saved : "(no line)", i ? "240" : "-490");
 		saved = tm_saved("joy_yawspeed", false);
@@ -2430,13 +2693,20 @@ TEST(menu_reset_step_is_refused_to_a_server)
 	tr_teardown();
 }
 
-/* what sdl3.c says is connected (IN_Devices, cut out of it as the speeds are): each of the 64 states */
-static qboolean td_open, td_keyboard, td_mouse, td_pad, td_touch;
+/* what sdl3.c says is connected (IN_Devices, cut out of it as the speeds are), and what the gamepad has: each of the 1024
+   states. Without show_gamepad it says nothing of a motor or a gyro */
+static qboolean td_open, td_keyboard, td_mouse, td_pad, td_touch, td_rumble, td_gyro;
+static int td_sensors;    /* of the gamepad: 1 a gyro, 2 an acceleration sensor */
 static cvar_t td_in_touch;
 #define IN_InputOpen() td_open
 #define SDL_HasKeyboard() td_keyboard
 #define SDL_HasMouse() td_mouse
+#define SDL_GamepadHasSensor(pad, sensor) ((td_sensors & (sensor)) != 0)
+#define SDL_SENSOR_GYRO 1
+#define SDL_SENSOR_ACCEL 2
 #define show_gamepad td_pad
+#define show_haptic td_rumble
+#define show_gyro td_gyro
 #define touch_in_use td_touch
 #define in_touch (&td_in_touch)
 static int
@@ -2444,13 +2714,18 @@ static int
 #undef IN_InputOpen
 #undef SDL_HasKeyboard
 #undef SDL_HasMouse
+#undef SDL_GamepadHasSensor
+#undef SDL_SENSOR_GYRO
+#undef SDL_SENSOR_ACCEL
 #undef show_gamepad
+#undef show_haptic
+#undef show_gyro
 #undef touch_in_use
 #undef in_touch
 
 TEST(devices_are_what_sdl_and_in_touch_say)
 {
-	for (int n = 0; n < 64; n++)
+	for (int n = 0; n < 1024; n++)
 	{
 		int want = 0;
 
@@ -2460,12 +2735,18 @@ TEST(devices_are_what_sdl_and_in_touch_say)
 		td_pad = (n & 8) != 0;       /* a gamepad, or the touch sticks in its place */
 		td_touch = (n & 16) != 0;    /* they are */
 		td_in_touch.value = (n & 32) != 0;
+		td_rumble = (n & 64) != 0;
+		td_gyro = (n & 128) != 0;    /* the game took both sensors */
+		td_sensors = n >> 8;
 
 		if (td_open)
 		{
 			want = (td_keyboard ? INDEV_KEYBOARD : 0) | (td_mouse ? INDEV_MOUSE : 0);
 			want |= (td_pad && !td_touch) ? INDEV_GAMEPAD : 0;
 			want |= (td_pad && td_touch && td_in_touch.value) ? INDEV_TOUCHSTICKS : 0;
+			want |= (td_pad && td_rumble) ? INDEV_RUMBLE : 0;
+			/* both sensors, and yet not taken: they would not be turned on */
+			want |= !td_pad ? 0 : td_gyro ? INDEV_GYRO : (td_sensors == 1) ? INDEV_GYRO_ALONE : 0;
 		}
 
 		T_EQ_INT(td_Devices(), want);
