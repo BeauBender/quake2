@@ -86,11 +86,8 @@ TEST(vidrules_old_renderer_names_are_unknown)
 			T_EQ_INT(v.enabled, u.enabled);
 			T_CHECK((v.text == NULL) == (u.text == NULL));
 			T_CHECK(!v.text || !strcmp(v.text, u.text));
-			if (i != VIDITEM_MSAA)
-			{
-				T_EQ_INT(v.enabled, 0);
-				T_CHECK(VidRules_Cvar((viditem_t)i, old[r]) == NULL);
-			}
+			T_EQ_INT(v.enabled, 0);
+			T_CHECK(VidRules_Cvar((viditem_t)i, old[r]) == NULL);
 		}
 	}
 }
@@ -605,15 +602,9 @@ TEST(vidrules_renderer_specific_settings)
 	T_EQ_INT(on(VIDITEM_INTENSITY, "soft", 1, 0), 0);
 	T_EQ_INT(on(VIDITEM_OVERBRIGHT, "soft", 1, 0), 0);
 	T_EQ_INT(on(VIDITEM_FILTER, "soft", 1, 0), 1);
-	T_EQ_INT(on(VIDITEM_MSAA, "soft", 1, 0), 0);
-	T_EQ_STR(why(VIDITEM_MSAA, "soft", 1, 0), "not used by this renderer");	/* it never reads r_msaa_samples (TASK335) */
 
 	T_EQ_INT(on(VIDITEM_INTENSITY, "mylib", 1, 0), 0);
 	T_EQ_INT(on(VIDITEM_FILTER, "mylib", 1, 0), 0);
-	T_EQ_INT(on(VIDITEM_MSAA, "mylib", 1, 0), 1);
-
-	T_EQ_INT(on(VIDITEM_MSAA, "metal", 31, 0), 0);
-	T_EQ_STR(why(VIDITEM_MSAA, "metal", 31, 0), "no multisampling in the Metal renderer");
 }
 
 TEST(vidrules_unknown_item_is_greyed)
@@ -633,9 +624,6 @@ TEST(vidrules_cvar_names)
 	T_EQ_STR(VidRules_Cvar(VIDITEM_OVERBRIGHT, "metal"), "gl1_overbrightbits");
 	T_CHECK(VidRules_Cvar(VIDITEM_OVERBRIGHT, "soft") == NULL);
 	T_EQ_STR(VidRules_Cvar(VIDITEM_MINLIGHT, "metal"), "gl1_minlight");
-	T_EQ_STR(VidRules_Cvar(VIDITEM_MSAA, "mylib"), "r_msaa_samples");
-	T_EQ_STR(VidRules_Cvar(VIDITEM_MSAA, "soft"), "r_msaa_samples");
-	T_CHECK(VidRules_Cvar(VIDITEM_MSAA, "metal") == NULL);
 	T_EQ_STR(VidRules_Cvar(VIDITEM_FILTER, "metal"), "gl_texturemode");
 	T_EQ_STR(VidRules_Cvar(VIDITEM_FILTER, "soft"), "sw_texture_filtering");
 	T_CHECK(VidRules_Cvar(VIDITEM_FILTER, "mylib") == NULL);

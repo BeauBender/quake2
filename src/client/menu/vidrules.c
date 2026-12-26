@@ -138,8 +138,6 @@ VidRules_Cvar(viditem_t item, const char *renderer)
 			return metal ? "gl1_overbrightbits" : NULL;
 		case VIDITEM_MINLIGHT:
 			return metal ? "gl1_minlight" : NULL;
-		case VIDITEM_MSAA:
-			return metal ? NULL : "r_msaa_samples";
 		case VIDITEM_FILTER:
 			return metal ? "gl_texturemode" :
 				(r == VIDREF_SOFT) ? "sw_texture_filtering" : NULL;
@@ -165,15 +163,13 @@ VidRules_Cvar(viditem_t item, const char *renderer)
 }
 
 /*
- * What a renderer reads only as it starts, and which: the samples of the
- * window's framebuffer (GL); the gamma and the intensity table that the
- * textures are uploaded with (R_InitImages, gl1_image.c and ref_metal's) and
+ * What a renderer reads only as it starts, and which: the gamma and the
+ * intensity table that the textures are uploaded with (R_InitImages) and
  * the light table (R_InitLight); the presentation (rm_main.c's RI_Init). An
- * unknown renderer is taken to be a GL one, as its items are.
+ * unknown renderer has no item that waits.
  */
 #define REFBIT(r) (1u << (r))
 static const struct { const char *cvar; unsigned refs; } leave_rows[VIDLEAVE_NUM] = {
-	{ "r_msaa_samples", REFBIT(VIDREF_UNKNOWN) },
 	{ "vid_gamma", REFBIT(VIDREF_METAL) },
 	{ "gl1_intensity", REFBIT(VIDREF_METAL) },
 	{ "gl1_minlight", REFBIT(VIDREF_METAL) },
@@ -251,17 +247,6 @@ VidRules_Item(viditem_t item, const char *renderer, int modemask, int scaler)
 				return ok;
 			}
 			return (vidrule_t){ 0, "Metal renderer only" };
-
-		case VIDITEM_MSAA:
-			if (ref == VIDREF_METAL)
-			{
-				return (vidrule_t){ 0, "no multisampling in the Metal renderer" };
-			}
-			if (ref == VIDREF_SOFT)
-			{
-				return (vidrule_t){ 0, "not used by this renderer" };
-			}
-			return ok;
 
 		case VIDITEM_FILTER:
 			if (ref == VIDREF_METAL || ref == VIDREF_SOFT)

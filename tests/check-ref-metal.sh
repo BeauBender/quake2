@@ -3896,7 +3896,6 @@ r_metalfx_modes videomenu.c 2 | written by the renderer (rm_fxscene.c), read bac
 r_metalfx_scale optimize.c 1 | the settings optimizer's raw input through Opt_RowValue, the scale preset it starts from
 r_metalfx_scale videomenu.c 2 | VidRules_ScaleIndex (the menu's own presets, mirror_exempt) and MetalFXDecided (rm_pres_fx's copy, held by rm_pres_menu_test.c)
 r_mode videomenu.c 3 | the mode item's shown value (GetModePos); no renderer rule
-r_msaa_samples videomenu.c 2 | gl_msaa_samples: the item's shown value; a gl renderer's cvar, no ref_metal reader
 r_presentation optimize.c 4 | into the optimizer's search and VidRules_Hdr; the presentation's overlay is held by rm_pres_parity_test.c (segment 10.25); 3 are TASK374's, whether the renderer runs Stock or Enhanced as it is, so that the measured look needs no restart, and the value it is then held at
 r_presentation videomenu.c 11 | into VidRules_* functions over the presentation, held by rm_pres_parity_test.c (segment 10.25), and VidRules_AOOn (tagged mirror of rm_rtao_on, FIX270)
 r_rt_ab videomenu.c 4 | the A/B harness's spec string, shown as which side the tuning page edits, and into VidRules_AOOn (tagged mirror of rm_rtao_on, FIX270), which parses it with the renderer's common/rm_ab_value.h; TASK266: into VidRules_EffectsWanted and VidRules_ViewAsked (the scaler and the accumulation row), which read it as VidRules_AOOn does

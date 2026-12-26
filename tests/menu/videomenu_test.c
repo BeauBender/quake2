@@ -4382,7 +4382,7 @@ test_a_press_that_moves_nothing(void)
 			greyed ? "it is live now" : "Enter was never pressed while it was live");
 	}
 	/* the smaller numbers of the two builds */
-	CHECK(nitems >= 38 && live >= 72 && compared >= 4842, "%d items, %d live, %d presses", nitems, live, compared);
+	CHECK(nitems >= 37 && live >= 71 && compared >= 4736, "%d items, %d live, %d presses", nitems, live, compared);
 	printf("videomenu_test: presses that move nothing: %d items, %d times live, %d presses\n", nitems, live, compared);
 
 	/* nor is one on the preset's list a newer choice than the item moved after it */

@@ -55,7 +55,6 @@ extern cvar_t *vid_fullscreen;
 extern cvar_t *vid_renderer;
 static cvar_t *r_vsync;
 static cvar_t *gl_anisotropic;
-static cvar_t *gl_msaa_samples;
 
 static menuframework_s s_video_menu;
 static menuframework_s s_ropts_menu;
@@ -87,7 +86,6 @@ static menulist_s s_ao_rays_list;
 static menulist_s s_fs_box;
 static menulist_s s_vsync_list;
 static menulist_s s_af_list;
-static menulist_s s_msaa_list;
 static menulist_s s_filter_list;
 static menuaction_s s_defaults_action;
 static menuaction_s s_apply_action;
@@ -966,7 +964,7 @@ MetalScalerChanged(void *self)
 	PagesRefresh();
 }
 
-/* the other lists, by the viditem_t in localdata[0]: the value of a step is its number, but for three */
+/* the other lists, by the viditem_t in localdata[0]: the value of a step is its number, but for two */
 static void
 ListChanged(void *self)
 {
@@ -975,8 +973,7 @@ ListChanged(void *self)
 	const int step = list->curvalue;
 
 	ItemWrite(&list->generic, VidRules_Cvar(id, s_built_renderer),
-		(id == VIDITEM_AO_SCALE) ? VidRules_AOScaleValue(step) : (id == VIDITEM_AO_RAYS) ? step + 1 :
-		(id == VIDITEM_MSAA && step) ? (1 << step) : step);
+		(id == VIDITEM_AO_SCALE) ? VidRules_AOScaleValue(step) : (id == VIDITEM_AO_RAYS) ? step + 1 : step);
 	PagesRefresh();   /* the denoiser decides the scaler's item */
 }
 
@@ -3694,11 +3691,6 @@ VideoMenu_Init(void)
 		gl_anisotropic = Cvar_Get("r_anisotropic", "0", CVAR_ARCHIVE);
 	}
 
-	if (!gl_msaa_samples)
-	{
-		gl_msaa_samples = Cvar_Get("r_msaa_samples", "0", CVAR_ARCHIVE);
-	}
-
 	s_video_menu.x = viddef.width * 0.50;
 	s_video_menu.nitems = 0;
 	s_video_menu.banner = "m_banner_video";
@@ -3894,36 +3886,6 @@ VideoMenu_Init(void)
 		} while (pow2_names[s_af_list.curvalue] &&
 				pow(2, s_af_list.curvalue) <= gl_anisotropic->value);
 		s_af_list.curvalue--;
-	}
-
-	s_msaa_list.generic.type = MTYPE_SPINCONTROL;
-	s_msaa_list.generic.callback = ListChanged;
-	s_msaa_list.generic.localdata[0] = VIDITEM_MSAA;
-	s_msaa_list.generic.name = "multisampling";
-	s_msaa_list.generic.x = 0;
-	s_msaa_list.generic.y = (y += 10);
-	s_msaa_list.itemnames = pow2_names;
-	s_msaa_list.curvalue = 0;
-	if (gl_msaa_samples->value)
-	{
-		do
-		{
-			s_msaa_list.curvalue++;
-		} while (pow2_names[s_msaa_list.curvalue] &&
-				pow(2, s_msaa_list.curvalue) <= gl_msaa_samples->value);
-		s_msaa_list.curvalue--;
-	}
-
-	/* ref_metal and ref_soft have no MSAA: greyed with the reason, with a single choice */
-	s_msaa_list.generic.flags = 0;
-	s_msaa_list.generic.statusbar = NULL;
-	SetRule(&s_msaa_list.generic, VIDITEM_MSAA, 0);
-	if (s_msaa_list.generic.flags & QMF_GRAYED)
-	{
-		static const char *msaa_off_names[] = {"off", NULL};
-
-		s_msaa_list.itemnames = msaa_off_names;
-		s_msaa_list.curvalue = 0;
 	}
 
 	s_filter_list.generic.type = MTYPE_SPINCONTROL;
@@ -4242,7 +4204,6 @@ VideoMenu_Init(void)
 	}
 	Menu_AddItem(&s_video_menu, (void *)&s_vsync_list);
 	Menu_AddItem(&s_video_menu, (void *)&s_af_list);
-	Menu_AddItem(&s_video_menu, (void *)&s_msaa_list);
 	Menu_AddItem(&s_video_menu, (void *)&s_filter_list);
 	Menu_AddItem(&s_video_menu, (void *)&s_ropts_action);
 	Menu_AddItem(&s_video_menu, (void *)&s_rt_action);

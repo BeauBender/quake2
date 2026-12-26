@@ -127,7 +127,7 @@ static const char *const tm_base[][2] = {
 	{"name", "someone"}, {"skin", "male/grunt"}, {"hostname", "a server"}, {"rate", "5000"},
 	{"r_mode", "4"}, {"gl_texturemode", "GL_LINEAR"}, {"optimize_rank", ""}, {"optimize_target", "60"},
 	{"r_rt_sun_angles", "10 20"}, {"r_presentation", "0"}, {"gyro_space", "0"}, {"r_anisotropic", "2"},
-	{"r_msaa_samples", "2"}, {"adr0", "10.0.0.1:27910"}, {"adr8", "10.0.0.8:27910"},
+	{"adr0", "10.0.0.1:27910"}, {"adr8", "10.0.0.8:27910"},
 };
 
 #define TM_MAXCVARS 160
@@ -821,7 +821,7 @@ TEST(menu_unsaved_cvars_are_not_archived)
 /* values that the pages show cut, rounded or as something else */
 static const char *const tm_odd[][2] = {
 	{"name", "a name longer than the field for it is"}, {"hostname", "a host name longer than its field"},
-	{"skin", "nobody/nothing"}, {"hand", "7"}, {"rate", "1234"}, {"r_anisotropic", "5"}, {"r_msaa_samples", "5"},
+	{"skin", "nobody/nothing"}, {"hand", "7"}, {"rate", "1234"}, {"r_anisotropic", "5"},
 	{"r_mode", "99"}, {"fov", "91.5"}, {"r_hudscale", "1.25"}, {"r_vsync", "3"}, {"gyro_mode", "9"},
 	{"optimize_rank", "hdr hdr"}, {"optimize_target", "a target longer than its field"},
 	{"adr0", "$rcon_password"}, {"adr8", "a.name.of.a.server.that.is.very.long.example.org:27910"},
@@ -883,7 +883,7 @@ TEST(menu_an_item_writes_itself_alone)
 	tm_setup();
 	tm_reset("mylib", "0");
 	tm_server("r_anisotropic", "5");
-	tm_server("r_msaa_samples", "5");
+	tm_server("r_hudscale", "1.25");
 	T_REQUIRE(tm_open(&video) && tm_goto("vertical sync"));
 	tm_key(K_LEFTARROW);
 	tm_leave(&video, true);
@@ -892,8 +892,8 @@ TEST(menu_an_item_writes_itself_alone)
 	T_EQ_STR(tm_saved("r_vsync", false), "0");
 	T_EQ_STR(Cvar_VariableString("r_anisotropic"), "5");
 	T_CHECK(tm_saved("r_anisotropic", false) == NULL);
-	T_EQ_STR(Cvar_VariableString("r_msaa_samples"), "5");
-	T_CHECK(tm_saved("r_msaa_samples", false) == NULL);
+	T_EQ_STR(Cvar_VariableString("r_hudscale"), "1.25");
+	T_CHECK(tm_saved("r_hudscale", false) == NULL);
 
 	/* the item moved and moved back: the player chose what it shows */
 	T_REQUIRE(tm_open(&video) && tm_goto("aniso filtering"));

@@ -211,7 +211,6 @@ renderer, too, only when it changes one of them, or when one was written since t
 | Video | display (iOS only, greyed) | `s_video_menu/s_display_list` | - (`vid_displayindex` on the desktop, not a menu item there) | `client/vid/glimp_sdl3.c:CreateSDLWindow` | not a setting (greyed: one screen) | no change |
 | Video | vertical sync | `s_video_menu/s_vsync_list` | `r_vsync` | `client/refresh/metal/rm_main.c:RI_BeginFrame` (on change; soft's too) | at once | no change |
 | Video | aniso filtering | `s_video_menu/s_af_list` | `r_anisotropic` | `client/refresh/metal/rm_main.c:RI_BeginFrame` (on change; soft's too) | at once | no change |
-| Video | multisampling | `s_video_menu/s_msaa_list` | `r_msaa_samples` | `client/vid/glimp_sdl3.c:GLimp_InitGraphics` (on `vid_restart`; soft and Metal have none: greyed, for a renderer library of the player's own only) | on leaving the page (another renderer) | no change |
 | Video | texture filter | `s_video_menu/s_filter_list` | `gl_texturemode` (Metal); `sw_texture_filtering` (soft) | `client/refresh/metal/rm_main.c:RI_BeginFrame` (on change); soft's `client/refresh/soft/sw_scan.c:D_DrawSpansPow2` (each frame) | at once | no change |
 | Video | renderer options... | `s_video_menu/s_ropts_action` | opens Renderer options | - | at once | no change |
 | Video | ray tracing... | `s_video_menu/s_rt_action` | opens Ray tracing | - | at once | no change |

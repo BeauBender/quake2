@@ -728,10 +728,9 @@ In the menu each setting of this section that the menu has applies at once.
   `4` and `8` samples. If an invalid value is set, the value is reverted
   to the highest number of samples supported. Anti aliasing is expensive and can lead to a huge performance hit, so
   try setting it to a lower value if the framerate is too low.
-  Only a renderer library of your own can use it.
-  Read as the renderer starts: after a change in the menu it restarts
-  by itself when the page is left. The software and the Metal renderer
-  do not use it.
+  Only a renderer library of your own can use it, so it is not in the
+  menu. Read as the renderer starts, so a change needs `vid_restart`.
+  The software and the Metal renderer do not use it.
 
 * **r_videos_unfiltered**: If set to `1`, don't use bilinear texture
   filtering on videos (defaults to `0`).

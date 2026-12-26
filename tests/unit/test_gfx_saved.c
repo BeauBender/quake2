@@ -688,7 +688,7 @@ gs_frame(void)
 /* every setting of the pages, and what makes its item live, as a player with none of them changed has them */
 static const char *const gs_cvars[][2] = {
 	{ "r_vsync", "0" }, { "r_anisotropic", "0" }, { "r_hudscale", "1" }, { "r_consolescale", "1" },
-	{ "r_menuscale", "1" }, { "crosshair_scale", "1" }, { "r_msaa_samples", "0" }, { "vid_gamma", "1" },
+	{ "r_menuscale", "1" }, { "crosshair_scale", "1" }, { "vid_gamma", "1" },
 	{ "r_presentation", "0" }, { "gl1_intensity", "2" }, { "gl1_overbrightbits", "1" },
 	{ "gl1_minlight", "8" }, { "r_metalfx", "1" },
 	{ "r_metalfx_scale", "0.5" }, { "r_rt_denoiser", "0" }, { "r_rt_water_hits", "0" }, { "r_rt_ao_scale", "1" },
@@ -714,7 +714,7 @@ gs_open(const char *renderer)
 	viddef.width = GS_W;
 	viddef.height = GS_H;
 	gs_refused = gs_fails = NULL;
-	gs_fails_with = "r_msaa_samples";
+	gs_fails_with = "vid_gamma";
 	gs_fails_at = 0;
 	gs_asked = false;
 	s_try.state = TRY_NONE;
@@ -763,7 +763,6 @@ static const struct { const char *page, *item, *row, *cvar, *how; } gs_items[] =
 	{ NULL, "vertical sync", "s_video_menu/s_vsync_list", "r_vsync", "NNN" },
 	{ NULL, "aniso filtering", "s_video_menu/s_af_list", "r_anisotropic", "NNN" },
 	{ NULL, "ui scale", "s_video_menu/s_uiscale_list", "r_hudscale", "NNN" },
-	{ NULL, "multisampling", "s_video_menu/s_msaa_list", "r_msaa_samples", "L--" },
 	{ NULL, "brightness", "s_video_menu/s_brightness_slider", "vid_gamma", "NNL" },
 	{ NULL, "presentation", "s_video_menu/s_pres_list", "r_presentation", "--L" },
 	{ GS_ROPTS, "color intensity", "s_ropts_menu/s_intensity_slider", "gl1_intensity", "--L" },
@@ -912,10 +911,10 @@ TEST(vidapply_undone_is_no_restart)
 /* two items changed: one restart; a page opened on the video page is not leaving it */
 TEST(vidapply_two_items_one_restart)
 {
-	gs_open("mylib");
+	gs_open("metal");
 	gs_step("brightness", 1);
 	gs_step("brightness", 1);
-	gs_step("multisampling", 1);
+	gs_step("presentation", 1);
 	gs_leave();
 	T_EQ_INT(gs_restarts, 1);
 
@@ -1086,36 +1085,36 @@ TEST(vidapply_restart_keeps_the_choices_for_apply)
 /* the renderer does not take the value: the old one is back, and the menu says so */
 TEST(vidapply_a_refused_value_is_put_back_and_said)
 {
-	/* it says 0 itself, which was the old value: no second restart */
-	gs_open("mylib");
-	gs_step("multisampling", 1);
-	gs_refused = "r_msaa_samples";
-	gs_instead = "0";
+	/* it says 1 itself, which was the old value: no second restart */
+	gs_open("metal");
+	gs_step("brightness", 1);
+	gs_refused = "vid_gamma";
+	gs_instead = "1";
 	cls.key_dest = key_menu;
 	gs_leave();
 	T_EQ_INT(gs_restarts, 1);
-	T_EQ_STR(Cvar_VariableString("r_msaa_samples"), "0");
-	T_CHECK(strstr(gs_said, "multisampling") != NULL);
+	T_EQ_STR(Cvar_VariableString("vid_gamma"), "1");
+	T_CHECK(strstr(gs_said, "brightness") != NULL);
 	gs_frame();
 	T_EQ_INT(gs_restarts, 1);
 
 	/* a third one: the old value and the renderer started with it, once; in the game, so the menu says it when opened */
-	gs_open("mylib");
-	Cvar_Set("r_msaa_samples", "2");
+	gs_open("metal");
+	Cvar_Set("vid_gamma", "1.5");
 	gs_restart();
 	gs_restarts = 0;
-	gs_step("multisampling", 1);
-	T_EQ_STR(Cvar_VariableString("r_msaa_samples"), "4");
-	gs_refused = "r_msaa_samples";
-	gs_instead = "8";
+	gs_step("brightness", 1);
+	T_EQ_STR(Cvar_VariableString("vid_gamma"), "1.600000");
+	gs_refused = "vid_gamma";
+	gs_instead = "2";
 	cls.key_dest = key_game;
 	gs_leave();
 	T_EQ_INT(gs_restarts, 2);
-	T_EQ_STR(Cvar_VariableString("r_msaa_samples"), "2");
+	T_EQ_STR(Cvar_VariableString("vid_gamma"), "1.500000");
 	T_EQ_STR(gs_said, "");
 	cls.key_dest = key_menu;
 	M_Menu_Video_f();
-	T_CHECK(strstr(gs_said, "multisampling") != NULL);
+	T_CHECK(strstr(gs_said, "brightness") != NULL);
 	gs_said[0] = '\0';
 	gs_leave();
 	M_Menu_Video_f();
@@ -1127,16 +1126,17 @@ TEST(vidapply_a_refused_value_is_put_back_and_said)
 /* the renderer does not start with it and another one runs: it is back, with the old value */
 TEST(vidapply_a_restart_that_fails_is_undone_and_said)
 {
-	gs_open("mylib");
-	gs_step("multisampling", 1);
-	gs_fails = "mylib";
+	gs_open("metal");
+	gs_step("brightness", 1);
+	gs_fails = "metal";
+	gs_fails_at = Cvar_VariableValue("vid_gamma");
 	cls.key_dest = key_menu;
 	gs_leave();
 	T_EQ_INT(gs_restarts, 2);
-	T_EQ_STR(vid_loaded_renderer, "mylib");
-	T_EQ_STR(Cvar_VariableString("vid_renderer"), "mylib");
-	T_EQ_STR(Cvar_VariableString("r_msaa_samples"), "0");
-	T_CHECK(strstr(gs_said, "did not start") && strstr(gs_said, "multisampling"));
+	T_EQ_STR(vid_loaded_renderer, "metal");
+	T_EQ_STR(Cvar_VariableString("vid_renderer"), "metal");
+	T_EQ_STR(Cvar_VariableString("vid_gamma"), "1");
+	T_CHECK(strstr(gs_said, "did not start") && strstr(gs_said, "brightness"));
 	cls.key_dest = key_game;
 	gs_teardown();
 }
@@ -1348,7 +1348,8 @@ TEST(vidapply_apply_is_for_the_screen_alone)
 		}
 	}
 	T_EQ_INT(VidRules_Applies(NULL, "metal"), VIDAPPLY_NOW);
-	T_EQ_INT(VidRules_Applies("r_msaa_samples", "mylib"), VIDAPPLY_LEAVE);
+	T_EQ_INT(VidRules_Applies("vid_gamma", "metal"), VIDAPPLY_LEAVE);
+	T_EQ_INT(VidRules_Applies("vid_gamma", "mylib"), VIDAPPLY_NOW);
 }
 
 /* the page closed with a change, and opened again before the renderer starts: "menu_video" twice in a server's line */
@@ -1498,7 +1499,7 @@ TEST(vidapply_a_server_value_never_becomes_the_players)
 
 	/* the renderer itself */
 	gs_server_runs("mylib", "vid_renderer", "metal");
-	gs_step("multisampling", 1);
+	gs_step("brightness", 1);
 	gs_close(&s_video_menu);
 	gs_line(false, "set vid_renderer soft\n");
 	gs_frame();
@@ -1513,17 +1514,17 @@ static void gs_choose(int p);
 TEST(vidapply_an_item_over_a_servers_value_and_back)
 {
 	static const struct { const char *moves, *line, *runs; float fails; const char *left, *saved; } rows[] = {
-		{ "+", NULL, "4", 4, "2", GS_UNSAVED },
-		{ "++", NULL, "8", 8, "2", GS_UNSAVED },
-		{ "+", "set r_msaa_samples 8\n", "8", 8, "8", "8" },
-		{ "+-", NULL, "2", 0, "2", "2" },	/* no restart */
-		{ "+-+", NULL, "4", 4, "2", "2" },
-		{ "+-|+", NULL, "4", 4, "2", "2" },	/* the page left and opened again */
+		{ "+", NULL, "1.600000", 1.6f, "1.500000", GS_UNSAVED },
+		{ "++", NULL, "1.700000", 1.7f, "1.500000", GS_UNSAVED },
+		{ "+", "set vid_gamma 1.7\n", "1.7", 1.7f, "1.7", "1.7" },
+		{ "+-", NULL, "1.500000", 0, "1.500000", "1.500000" },	/* no restart */
+		{ "+-+", NULL, "1.600000", 1.6f, "1.500000", "1.500000" },
+		{ "+-|+", NULL, "1.600000", 1.6f, "1.500000", "1.500000" },	/* the page left and opened again */
 	};
 
 	for (size_t i = 0; i < ARRLEN(rows); i++)
 	{
-		gs_server_runs("mylib", "r_msaa_samples", "2");
+		gs_server_runs("metal", "vid_gamma", "1.500000");
 		for (const char *m = rows[i].moves; *m; m++)
 		{
 			if (*m == '|')
@@ -1532,40 +1533,39 @@ TEST(vidapply_an_item_over_a_servers_value_and_back)
 				M_Menu_Video_f();
 				continue;
 			}
-			gs_step("multisampling", (*m == '+') ? 1 : -1);
-			T_EQ_STR(gs_saved("r_msaa_samples"), Cvar_VariableString("r_msaa_samples"));
+			gs_step("brightness", (*m == '+') ? 1 : -1);
+			T_EQ_STR(gs_saved("vid_gamma"), Cvar_VariableString("vid_gamma"));
 		}
 		if (rows[i].line)
 		{
 			gs_line(false, rows[i].line);
 		}
-		T_EQ_STR(Cvar_VariableString("r_msaa_samples"), rows[i].runs);
+		T_EQ_STR(Cvar_VariableString("vid_gamma"), rows[i].runs);
 		gs_restarts = 0;
-		gs_fails = rows[i].fails ? "mylib" : NULL;
+		gs_fails = rows[i].fails ? "metal" : NULL;
 		gs_fails_at = rows[i].fails;
 		gs_leave();
 		T_EQ_INT(gs_restarts > 0, rows[i].fails > 0);
-		T_EQ_STR(Cvar_VariableString("r_msaa_samples"), rows[i].left);
-		T_EQ_STR(gs_saved("r_msaa_samples"), rows[i].saved);
+		T_EQ_STR(Cvar_VariableString("vid_gamma"), rows[i].left);
+		T_EQ_STR(gs_saved("vid_gamma"), rows[i].saved);
 	}
 
 	/* moved with the video mode, and no window is made with either: before "apply" is refused with a second restart, the
 	   renderer has written numbers of its own over both. A server's value is the server's again, a player's theirs. */
-	for (int own = 0; own < 4; own++)
+	for (int own = 0; own < 2; own++)
 	{
-		const qboolean gamma = own > 1;	/* the second row of the page's settings, as the first */
-		const char *cvar = gamma ? "vid_gamma" : "r_msaa_samples", *was = gamma ? "1.500000" : "2";
+		const char *cvar = "vid_gamma", *was = "1.500000";
 
-		gs_server_runs(gamma ? "metal" : "mylib", cvar, was);
+		gs_server_runs("metal", cvar, was);
 		gs_leave();
 		gs_line(false, "set r_mode 10\n");
 		gs_line(false, (own & 1) ? va("set %s 9\nset %s %s\n", cvar, cvar, was) : "\n");
 		gs_restart();
 		M_Menu_Video_f();
-		gs_step(gamma ? "brightness" : "multisampling", 1);
-		gs_step(gamma ? "brightness" : "multisampling", 1);
+		gs_step("brightness", 1);
+		gs_step("brightness", 1);
 		gs_step("video mode", 1);
-		T_EQ_STR(Cvar_VariableString(cvar), gamma ? "1.700000" : "8");
+		T_EQ_STR(Cvar_VariableString(cvar), "1.700000");
 		gs_no_window = true;
 		gs_refused = cvar;
 		gs_instead = "0";
@@ -2493,22 +2493,23 @@ TEST(try_apply_twice_in_one_frame)
 TEST(try_leftovers_of_slice_d)
 {
 	gs_commands();
-	gs_server_runs("soft", "vid_renderer", "mylib");
-	cls.key_dest = key_menu;
-	gs_step("multisampling", 1);
-	gs_fails = "mylib";
-	gs_leave();
-	T_CHECK(strstr(gs_said, "multisampling") != NULL);
-	gs_server_runs("mylib", "r_msaa_samples", "2");
+	gs_server_runs("soft", "vid_renderer", "metal");
 	cls.key_dest = key_menu;
 	gs_step("brightness", 1);
-	gs_step("multisampling", 1);
-	gs_line(false, "set r_msaa_samples 8\n");   /* the player's: the server's old value is not put back */
-	gs_fails = "mylib";
+	gs_fails = "metal";
+	gs_fails_at = Cvar_VariableValue("vid_gamma");
 	gs_leave();
-	T_EQ_STR(vid_loaded_renderer, "metal");
-	T_EQ_STR(gs_said, "The renderer is another one now:\nmetal");
-	gs_set(false, "r_msaa_samples", "0");
+	T_CHECK(strstr(gs_said, "brightness") != NULL);
+	gs_server_runs("metal", "vid_gamma", "1.5");
+	cls.key_dest = key_menu;
+	gs_step("brightness", 1);
+	gs_line(false, "set vid_gamma 2\n");   /* the player's: the server's old value is not put back */
+	gs_fails = "metal";
+	gs_fails_at = 2;
+	gs_leave();
+	T_EQ_STR(vid_loaded_renderer, "soft");
+	T_EQ_STR(gs_said, "The renderer is another one now:\nsoft");
+	gs_set(false, "vid_gamma", "1");
 
 	gs_open("metal");
 	Cvar_Set("r_hdr_headroom", "4");
@@ -2687,14 +2688,14 @@ TEST(renderer_a_refusal_with_no_page)
 		gs_set(false, "r_anisotropic", "0");
 	}
 	/* one that waits for a restart is not read in a frame */
-	gs_server_runs("mylib", "r_msaa_samples", "2");
-	gs_line(false, "set r_msaa_samples 8\n");
+	gs_server_runs("metal", "vid_gamma", "2");
+	gs_line(false, "set vid_gamma 3\n");
 	Cvar_RendererRead(false);
-	gs_refused = "r_msaa_samples";
+	gs_refused = "vid_gamma";
 	gs_instead = "2";
 	gs_restart();
-	T_EQ_STR(gs_saved("r_msaa_samples"), GS_UNSAVED);
-	gs_set(false, "r_msaa_samples", "0");
+	T_EQ_STR(gs_saved("vid_gamma"), GS_UNSAVED);
+	gs_set(false, "vid_gamma", "1");
 
 	/* a server's number over the player's, before the renderer has read that one: nothing waits any more, and the next
 	   number that the player types is theirs */
@@ -3596,11 +3597,12 @@ TEST(gfxleave_a_preset_that_fails_is_put_back_and_said)
 	gs_line(false, "set vid_renderer mylib\n");
 	gs_restart();
 	T_EQ_STR(vid_loaded_renderer, "mylib");
-	gs_step("multisampling", 1);
+	gs_step("video mode", 1);
 	gs_fails = "mylib";
 	gs_fails_with = "vid_renderer";
-	gs_leave();
-	T_CHECK(strstr(gs_said, "multisampling") && !strstr(gs_said, "graphics preset"));
+	gs_item("apply", true);
+	gs_frame();
+	T_CHECK(strstr(gs_said, "video mode") && !strstr(gs_said, "graphics preset"));
 	gs_in_force(VIDGFX_BALANCED);
 	gs_custom_end();
 }
