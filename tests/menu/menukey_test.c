@@ -114,7 +114,7 @@ Cvar_VariableString(const char *n)
 
 	for (int i = 0; video_real && i < VidRules_GfxNum(); i++)
 	{
-		const char *v = VidRules_GfxValue(VidRules_GfxFit(VIDGFX_BALANCED, 1, 0, 0, 1, VIDMFX_ALL), i, VIDMFX_ALL);
+		const char *v = VidRules_GfxValue(VidRules_GfxFit(VIDGFX_BALANCED, 1, 0, 0, 1, VIDMFX_ALL), i, VIDMFX_ALL, 0);
 
 		if (v && !strcmp(n, VidRules_GfxRow(i)->cvar))
 		{
