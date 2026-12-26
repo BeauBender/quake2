@@ -2297,6 +2297,7 @@ TEST(old_renderers_effects_are_on_by_default)
 		}
 		T_EQ_INT(reads, 1);
 		T_CHECK(!rm_pres_row(RM_PRES_STOCK, on[i].name, NULL) && !rm_pres_row(RM_PRES_ENHANCED, on[i].name, NULL));
+		T_CHECK(!rm_pres_row(RM_PRES_RTPRIMARY, on[i].name, NULL));
 		T_CHECK(rm_pres_row(RM_PRES_RETRO, on[i].name, &v) && v == 0);
 	}
 	free(doc);
@@ -2311,21 +2312,12 @@ void Key_Init(void);	/* the suite's keys, whose binds it writes, and not this fi
 extern char datadir[MAX_OSPATH];
 extern qboolean is_portable;
 
+/* an engine's start up to its configuration, from gs_run/data and with gs_run as the home directory */
 static void
-GsEngineRun(void *arg)
+gs_engine_files(void)
 {
-	static const char *const names[][2] = { { "gl3_particle_size", "40" }, { "gl3_intensity", "1.5" },
-		{ "gl1_particle_size", "40" }, { "gl1_intensity", "2" }, { "vid_gl3_taken", "0" } };
-	const gsrun_t *run = arg;
 	char home[MAX_OSPATH];
 
-	/* a process that has nothing of these but what the files say: as if a line creates them, none is saved yet */
-	gs_open("gl1");
-	for (int i = 0; i < ARRLEN(names); i++)
-	{
-		Cvar_Get(names[i][0], names[i][1], 0)->flags = 0;
-		Cvar_Set(names[i][0], names[i][1]);
-	}
 	t_write_file("gs_run/.local/share/.keep", "", 0);
 	t_write_file("gs_run/data/baseq2/.keep", "", 0);
 	Com_sprintf(home, sizeof(home), "%s/gs_run", t_tmpdir());
@@ -2340,6 +2332,23 @@ GsEngineRun(void *arg)
 	cls.state = ca_disconnected;
 	Qcommon_ExecConfigs(true);
 	T_CHECK(Qcommon_ConfigMayBeWritten());
+}
+
+static void
+GsEngineRun(void *arg)
+{
+	static const char *const names[][2] = { { "gl3_particle_size", "40" }, { "gl3_intensity", "1.5" },
+		{ "gl1_particle_size", "40" }, { "gl1_intensity", "2" }, { "vid_gl3_taken", "0" } };
+	const gsrun_t *run = arg;
+
+	/* a process that has nothing of these but what the files say: as if a line creates them, none is saved yet */
+	gs_open("gl1");
+	for (int i = 0; i < ARRLEN(names); i++)
+	{
+		Cvar_Get(names[i][0], names[i][1], 0)->flags = 0;
+		Cvar_Set(names[i][0], names[i][1]);
+	}
+	gs_engine_files();
 
 	/* the renderer that starts registers its own */
 	vid_loaded_renderer[0] = '\0';
@@ -2417,6 +2426,62 @@ TEST(old_renderers_settings_are_taken_over_once)
 	T_CHECK(!remove(va("%s/%s", t_tmpdir(), home)));
 	gs_run_file("autoexec.cfg", "");
 	gs_runs(none, ARRLEN(none));
+}
+
+/* TASK382: a process where nothing but config.cfg can have named a renderer: want is the one that starts */
+static void
+GsFirstStart(void *want)
+{
+	gs_open("soft");
+	for (cvar_t **at = &cvar_vars; *at; at = &(*at)->next)
+	{
+		if (*at == vid_renderer)
+		{
+			*at = vid_renderer->next;
+			break;
+		}
+	}
+	T_REQUIRE(Cvar_FindVar("vid_renderer") == NULL);
+	gs_engine_files();
+	vid_loaded_renderer[0] = '\0';
+	vid_renderer = Cvar_Get("vid_renderer", VID_DEFAULT_RENDERER, CVAR_ARCHIVE);	/* as VID_Init */
+	gs_restart();
+	T_EQ_STR(gs_loads, va("%s ", (const char *)want));
+	T_EQ_STR(vid_loaded_renderer, want);
+	T_EQ_STR(gs_saved("vid_renderer"), want);
+}
+
+/* a new player has Metal on a Mac, and a config.cfg that names another renderer keeps it */
+TEST(a_new_player_starts_in_metal)
+{
+#ifdef __APPLE__
+	static char want[] = "metal";
+#else
+	static char want[] = "gl3";
+#endif
+	static const char line[] = "vid_renderer = Cvar_Get(\"vid_renderer\", VID_DEFAULT_RENDERER, CVAR_ARCHIVE);";
+	char out[16384];
+	char *const text = gs_file("src/client/vid/vid.c");
+	const char *at = strstr(text, "\nVID_Init(void)\n{"), *reg;
+
+	remove(va("%s/gs_run/.local/share/YamagiQ2/baseq2/config.cfg", t_tmpdir()));
+	gs_run_file("autoexec.cfg", "");
+	gs_run_file("config.cfg", "");
+	if (t_expect_exit(GsFirstStart, want, out, sizeof(out)))
+	{
+		t_fail(__FILE__, __LINE__, "no configuration: %s", out);
+	}
+	gs_run_file("config.cfg", "set vid_renderer \"gl1\"\n");
+	if (t_expect_exit(GsFirstStart, "gl1", out, sizeof(out)))
+	{
+		t_fail(__FILE__, __LINE__, "gl1 in config.cfg: %s", out);
+	}
+
+	/* vid.c is not linked: that VID_Init registers it with the line used above, before the renderer starts, is read */
+	T_REQUIRE(at != NULL);
+	reg = strstr(at, line);
+	T_CHECK(reg && reg < strstr(at, "\tVID_CheckChanges();") && strstr(at, "\tVID_CheckChanges();") < strstr(at, "\n}"));
+	free(text);
 }
 
 /* the renderer that is to run after a "no" or the end of the time, the old one or the one that the player's line chose
