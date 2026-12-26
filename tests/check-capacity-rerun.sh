@@ -1,10 +1,11 @@
 #!/bin/sh
-# Invariant (PERF9): .github/scripts/capacity-rerun.sh re-runs a CI run only
+# Invariant (PERF9, PERF17): .github/scripts/capacity-rerun.sh re-runs a CI run only
 # when every failed or cancelled job of it failed because no hosted runner
 # took it (no steps, no runner, the "was not acquired by Runner" annotation
-# at path ".github" of level failure), the run is still at attempt 1 and no
-# newer run of its workflow, branch and event exists, and then exactly
-# once; any other failure, and any doubt, is not re-run.
+# at path ".github" of level failure), the run had fewer restarts than the
+# script's max_restarts and no newer run of its workflow, branch and event
+# exists, and then with exactly one call; any other failure, and any doubt,
+# is not re-run, on any attempt.
 #
 #   cases     against a stub gh first on PATH, which serves the API reads
 #             from tests/fixtures/capacity-rerun/<case>/ through the
@@ -20,7 +21,6 @@
 #                         path .github and elsewhere): skip
 #               elsewhere the marker at another path or level only: skip
 #               noann     a failed job without the annotation: skip
-#               attempt2  the run is already at attempt 2: skip
 #               superseded a newer run of the branch and event: skip (and
 #                         the branch "feature/x" reaches the URL as
 #                         feature%2Fx)
@@ -34,16 +34,31 @@
 #                         and a runner (gh run rerun --failed re-runs it): skip
 #               nofailed  no failed or cancelled job: skip
 #               apifail   the jobs cannot be read: skip
-#             each prints one line with the run id, the decision and the
-#             reason, and appends it to $GITHUB_STEP_SUMMARY; a run id that
-#             is not digits only is refused (status 2) with no gh call;
+#             cap1, cap2, step, mix, ran, noann and apifail run at the first,
+#             the second and the last allowed attempt; the others at the
+#             first. Each prints one line with the run id, the attempt, the
+#             decision and the reason, and appends it to
+#             $GITHUB_STEP_SUMMARY; a run id that is not digits only is
+#             refused (status 2) with no gh call;
+#   limit     cap1 one attempt after the last allowed one, and far above it:
+#             skip, and the line names the limit;
+#   race      somebody else starts the run again while the script reads:
+#             skip, no re-run call; at the moment of its call, which GitHub
+#             refuses: skip, status 0; a call refused with no newer attempt:
+#             status 1;
 #   workflow  .github/workflows/ci-capacity-rerun.yml names the workflow of
-#             .github/workflows/macos.yml and runs on attempt 1 only;
+#             .github/workflows/macos.yml and has no condition on the
+#             attempt; its header says the script's limit, which is from 6 to
+#             50 (GitHub's own);
 #   mutants   copies of the script with the runner clause or the conclusion
 #             clause of the job test removed, or with the runner and step test, the
 #             annotation test, both (re-run any failure), or the own-id test of the listing removed,
 #             or the job filter narrowed back to failure and cancelled, must
-#             each fail a case.
+#             each fail a case. So must (PERF17) a copy that acts on the first
+#             attempt only, one with no limit, one whose limit is one lower or
+#             one higher, one that does not look at the attempt again before
+#             the call or after a refused one, and one that leaves the attempt
+#             out of its line.
 #
 # Every write stays under one mktemp -d directory, removed on exit.
 # Needs sh, jq, grep, sed, cmp and mktemp (no network, no real gh).
@@ -99,24 +114,51 @@ api)
 	*) echo "gh: unexpected api path" >&2; exit 1 ;;
 	esac
 	[ -f "$FIX/$f" ] || { echo "gh: HTTP 404: Not Found" >&2; exit 1; }
+	if [ "$f" = run.json ]; then
+		# The run is at attempt ATT, and one further once somebody else
+		# started it: after the first read (RACE=read), or when the
+		# script's own call was made (RACE=call).
+		n=$ATT
+		case $RACE in
+		read) [ "$(grep -c '^api repos/o/r/actions/runs/[0-9]* ' "$GHLOG")" -gt 1 ] && n=$((n + 1)) ;;
+		call) grep -q '^run rerun' "$GHLOG" && n=$((n + 1)) ;;
+		esac
+		jq ".run_attempt = $n" "$FIX/$f" | jq -r "$filter"
+		exit
+	fi
 	jq -r "$filter" "$FIX/$f"
 	;;
 run)
 	[ "$2" = rerun ] || exit 1
+	case $RACE in
+	call | refused) echo "gh: the run cannot be started again" >&2; exit 1 ;;
+	esac
 	;;
 *) exit 1 ;;
 esac
 EOF
 chmod +x "${tmp:?}/bin/gh"
 
-# run SCRIPT CASE ID: run the script against the case's fixtures; sets rc,
+# The limit, read from the script: attempt $max is the last one that it may
+# start again.
+max=$(sed -n 's/^max_restarts=\([0-9][0-9]*\)$/\1/p' "$script")
+case $max in
+'' | *[!0-9]*) echo "$me: no single max_restarts=N in $script" >&2; exit 1 ;;
+esac
+{ [ "$max" -ge 6 ] && [ "$max" -le 50 ]; } || bad "limit: max_restarts is $max, want 6 to 50"
+
+# run SCRIPT CASE ID: run the script against the case's fixtures, the run at
+# attempt $att, with $race (see the stub); sets rc,
 # out (stdout), log (the gh calls) and sum (the step summary).
+att=1
+race=none
 run()
 {
 	: > "${tmp:?}/log"
 	: > "${tmp:?}/sum"
 	rc=0
 	PATH="$tmp/bin:$PATH" GHLOG="$tmp/log" FIX="$fix/$2" GH_REPO=o/r \
+		ATT="$att" RACE="$race" \
 		GITHUB_STEP_SUMMARY="$tmp/sum" TMPDIR="$tmp" \
 		sh "$1" "$3" > "${tmp:?}/out" 2> "${tmp:?}/err" || rc=$?
 	out=$(cat "$tmp/out")
@@ -135,30 +177,51 @@ expect()
 {
 	id=48612686288
 	run "$1" "$2" "$id"
-	want="capacity-rerun: run $id: $3: $4"
-	[ "$rc" -eq 0 ] || bad "$2: status $rc, want 0"
-	[ "$out" = "$want" ] || bad "$2: printed '$out', want '$want'"
-	[ "$sum" = "$want" ] || bad "$2: step summary '$sum', want '$want'"
+	want="capacity-rerun: run $id attempt $att: $3: $4"
+	[ "$rc" -eq 0 ] || bad "$2 at attempt $att: status $rc, want 0"
+	[ "$out" = "$want" ] || bad "$2 at attempt $att: printed '$out', want '$want'"
+	[ "$sum" = "$want" ] || bad "$2 at attempt $att: step summary '$sum', want '$want'"
 	n=$(reruns "$id")
 	case $3 in
-	rerun) [ "$n" -eq 1 ] || bad "$2: $n re-run calls, want 1" ;;
-	*) [ "$n" -eq 0 ] || bad "$2: $n re-run calls, want 0" ;;
+	rerun) [ "$n" -eq 1 ] || bad "$2 at attempt $att: $n re-run calls, want 1" ;;
+	*) [ "$n" -eq 0 ] || bad "$2 at attempt $att: $n re-run calls, want 0" ;;
 	esac
-	grep -q '^run' "$tmp/log" && [ "$n" -eq 0 ] && bad "$2: a gh run call without a re-run decision"
+	grep -q '^run' "$tmp/log" && [ "$n" -eq 0 ] && bad "$2 at attempt $att: a gh run call without a re-run decision"
 	return 0
 }
 
 # cases SCRIPT: every case against SCRIPT.
 cases()
 {
-	expect "$1" cap1 rerun "1 job(s) not acquired by a hosted runner, no steps"
-	expect "$1" cap2 rerun "2 job(s) not acquired by a hosted runner, no steps"
-	expect "$1" step skip "job 31 got a runner or has steps"
-	expect "$1" mix skip "job 42 got a runner or has steps"
-	expect "$1" ran skip "job 71 got a runner or has steps"
+	race=none
+	for att in 1 2 "$max"; do
+		expect "$1" cap1 rerun "1 job(s) not acquired by a hosted runner, no steps; restart $att of $max"
+		expect "$1" cap2 rerun "2 job(s) not acquired by a hosted runner, no steps; restart $att of $max"
+		expect "$1" step skip "job 31 got a runner or has steps"
+		expect "$1" mix skip "job 42 got a runner or has steps"
+		expect "$1" ran skip "job 71 got a runner or has steps"
+		expect "$1" noann skip "job 51 failed without the runner annotation"
+		expect "$1" apifail skip "the jobs could not be read"
+	done
+	for att in $((max + 1)) $((max + 30)); do
+		expect "$1" cap1 skip "the limit of $max restarts is reached"
+	done
+	att=2
+	race=read
+	expect "$1" cap1 skip "the run is now at attempt 3"
+	race=call
+	run "$1" cap1 48612686288
+	[ "$rc" -eq 0 ] || bad "race at the call: status $rc, want 0"
+	[ "$out" = "capacity-rerun: run 48612686288 attempt 2: skip: somebody else started attempt 3" ] ||
+		bad "race at the call: printed '$out'"
+	race=refused
+	run "$1" cap1 48612686288
+	[ "$rc" -eq 1 ] || bad "refused call: status $rc, want 1"
+	[ "$out" = "capacity-rerun: run 48612686288 attempt 2: skip: gh run rerun failed" ] ||
+		bad "refused call: printed '$out'"
+	race=none
+	att=1
 	expect "$1" elsewhere skip "job 81 failed without the runner annotation"
-	expect "$1" noann skip "job 51 failed without the runner annotation"
-	expect "$1" attempt2 skip "the run is at attempt 2"
 	expect "$1" superseded skip "superseded by run 48612686300"
 	grep -Fq '/workflows/7001/runs?branch=feature%2Fx&event=pull_request&' "$tmp/log" ||
 		bad "superseded: the branch did not reach the URL encoded: $log"
@@ -169,7 +232,6 @@ cases()
 	expect "$1" queued skip "job 102 got a runner or has steps"
 	expect "$1" timedout skip "job 92 got a runner or has steps"
 	expect "$1" nofailed skip "no failed or cancelled job"
-	expect "$1" apifail skip "the jobs could not be read"
 	for id in 12a -1 '' '1;x' ' 1' 0x10; do
 		run "$1" cap1 "$id"
 		[ "$rc" -eq 2 ] || bad "run id '$id': status $rc, want 2 (refused)"
@@ -183,7 +245,8 @@ cases "$script"
 # ── workflow ────────────────────────────────────────────────────────────
 name=$(sed -n 's/^name: //p' .github/workflows/macos.yml)
 grep -Fxq "    workflows: [$name]" "$wf" || bad "workflow: $wf does not name '$name' of macos.yml"
-grep -Fq 'github.event.workflow_run.run_attempt == 1 &&' "$wf" || bad "workflow: $wf does not limit itself to attempt 1"
+grep -q '^[^#]*run_attempt' "$wf" && bad "workflow: $wf has a condition on the attempt; the script holds the limit"
+grep -Eq "^#.* at most $max times " "$wf" || bad "limit: the header of $wf does not say 'at most $max times'"
 grep -q 'pull_request_target' "$wf" && bad "workflow: $wf runs on pull_request_target"
 
 # ── mutants ─────────────────────────────────────────────────────────────
@@ -258,6 +321,18 @@ mutant_sed_jq no-runner-clause ' and (.runner_id // 0) == 0 and (.runner_name //
 	' and (.runner_id \/\/ 0) == 0 and (.runner_name \/\/ "") == ""' ''
 mutant_sed_jq no-conclusion-clause '(.conclusion // "") != "" and ((.steps' \
 	'(.conclusion \/\/ "") != "" and ((.steps' '((.steps'
+# PERF17: the limit, the second looks at the attempt, the log line.
+limit_plain='if ! [ "$attempt" -le "$max_restarts" ]; then'
+limit_pat='if ! \[ "$attempt" -le "$max_restarts" \]; then'
+mutant_sed no-limit "$limit_plain" "$limit_pat"
+mutant_sed_jq first-attempt-only "$limit_plain" "$limit_pat" 'if [ "$attempt" -ne 1 ]; then'
+mutant_sed_jq limit-one-lower "$limit_plain" "$limit_pat" 'if ! [ "$attempt" -lt "$max_restarts" ]; then'
+mutant_sed_jq limit-one-higher "$limit_plain" "$limit_pat" 'if ! [ "$attempt" -le $((max_restarts + 1)) ]; then'
+mutant_sed no-second-look 'if [ "$now" != "$attempt" ]; then' 'if \[ "$now" != "$attempt" \]; then'
+mutant_sed no-look-after-refusal 'if [ "${now:-0}" -gt "$attempt" ]; then' \
+	'if \[ "${now:-0}" -gt "$attempt" \]; then'
+mutant_sed_jq no-attempt-in-line 'line="$me: run $id attempt $attempt: ' \
+	'line="$me: run $id attempt $attempt: ' 'line="$me: run $id: '
 mutant_sed rerun-any-failure "$step_plain" "$step_test" "$ann_plain" "$ann_test"
 
 if [ "$fails" -ne 0 ]; then
