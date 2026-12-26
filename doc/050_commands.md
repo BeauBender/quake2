@@ -18,10 +18,11 @@ server you joined and of a demo may not. Such text runs no file but one whose
 name ends in `.cfg`: `exec` refuses any other name from it, with one line in
 the console. Such a server changes the level and reconnects you with commands
 that it still may give (`changing`, `reconnect`, `precache`). None of these
-texts may set the cvars `gl3_libgl`, `logfile`,
-`log_stats`, `nextdemo`, `nextserver`, `r_gpu`, `r_hdr_headroom`,
-`r_metalfx_modes`, `r_rt_available`,
-`rcon_address`, `rcon_password`, `s_sdldriver`, `vid_gpu_speed` and
+texts may set the cvars `allow_download`, `allow_download_maps`,
+`allow_download_models`, `allow_download_players`, `allow_download_sounds`,
+`gl3_libgl`, `logfile`, `log_stats`, `nextdemo`, `nextserver`, `r_gpu`,
+`r_hdr_headroom`, `r_metalfx_modes`, `r_rt_available`, `rcon_address`, `rcon_password`,
+`s_sdldriver`, `vid_gpu_speed` and
 `vid_preset_saved`, or take the value of `rcon_password`: a line of a server's that would hold it is
 discarded. The refusal is one line in the console, and nothing changes. When a player-only command, or a line with
 the password, is refused because of a `$` value in the line, a second line
@@ -265,6 +266,9 @@ before.
   request, the command stays refused until `reconnect`, or until the next
   level of a server that has the client ask for the level's strings, as
   this engine's does; after 10 seconds the message names `reconnect`.
+  A `download` that you type asks whatever the `allow_download` settings say;
+  one that a server sends asks only for what they allow, and a refusal is said
+  once for a connection.
 
 * **gamemode <mode>**: Provides a convenient way to switch the game mode
   between `coop`, `dm` and `sp` without having to set three cvars the

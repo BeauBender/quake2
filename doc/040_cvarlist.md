@@ -178,18 +178,28 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   In the menu it applies at once.
 
 * **allow_download** / **allow_download_maps** / **allow_download_models** /
-  **allow_download_players** / **allow_download_sounds**: Which missing files
-  of a level the client asks the server for by itself, and which files a
-  server started here gives out. `allow_download` is for all of them, the
-  others are for one kind each: maps (for the client with their sky and wall
-  textures), models, the players' models and skins, and sounds. A player
-  model that the level itself lists counts as a model for the client. `1`
-  allows it, `0` does not; all are `1` by default but
+  **allow_download_players** / **allow_download_sounds**: Which files the
+  client asks a server for, and which files a server started here gives out.
+  `1` allows it, `0` does not; all are `1` by default but
   `allow_download_players`, which is `0`. Archived.
-  They are a preference, not a protection from a server you do not trust: the
-  `download` command does not look at them, so a file can still arrive with
-  `0`, and a server can change them.
-  In the menu it applies at once, to the next file that is asked for.
+  In the menu it applies at once, to the next file that is asked for; a
+  download that is running goes on to its end.
+  `allow_download` is for all files, the others are for one kind each: maps
+  (for the client with their sky and wall textures), models (for the client
+  with sprites), the players' models and skins, and sounds. The first
+  directory of a file's name says which kind it is; a file of no such kind, a
+  picture say, goes by `allow_download` alone. For the client they hold for
+  the files that a level needs and for a file that a server tells it to
+  fetch, but not for a `download` that you type. One exception: a `players/`
+  model that a server lists among the models of its level, a flag that a
+  player carries say, and the `players/` skins that a listed model names, go
+  by `allow_download_models` in the client.
+  A line that a server sends cannot set any of the five, nor can `rcon` in a
+  game hosted from the client. But each game directory has saved settings of
+  its own: a server that uses another directory brings the ones that you have
+  there into force, these five included. A directory without saved settings
+  takes those of `baseq2`. So a setting that is to stay off must be off in
+  `baseq2` and in every game directory that you use.
 
 * **rcon_address**: The server that `rcon` talks to while the client is not
   connected to one. A server cannot set it, nor can `rcon` in a game hosted

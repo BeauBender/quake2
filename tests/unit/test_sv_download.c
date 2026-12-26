@@ -304,3 +304,54 @@ TEST(sv_download_percent_of_large_file)
 
 	teardown();
 }
+
+/* What a server gives out goes by its own five settings, whatever a client
+   that asks has set (FIX531): each kind by its own, and all by the first. */
+TEST(sv_download_own_settings)
+{
+	static const char *cvars[] = { "allow_download", "allow_download_maps",
+		"allow_download_models", "allow_download_players",
+		"allow_download_sounds" };
+	static const char *names[] = { "pics/f531.pcx", "maps/f531.bsp",
+		"models/f531.md2", "players/f531.pcx", "sound/f531.wav" };
+	char was[5][16];
+	int off, i;
+
+	setup();
+
+	for (i = 0; i < 5; i++)
+	{
+		Q_strlcpy(was[i], Cvar_VariableString(cvars[i]), sizeof(was[i]));
+		t_write_file(va("data/baseq2/%s", names[i]), "\x01\x08\x0f", 3);
+	}
+
+	for (off = -1; off < 5; off++)
+	{
+		for (i = 0; i < 5; i++)
+		{
+			Cvar_Set(cvars[i], (i == off) ? "0" : "1");
+		}
+
+		for (i = 0; i < 5; i++)
+		{
+			run(va("download %s", names[i]));
+
+			if (off == 0 || off == i)
+			{
+				expect_refusal();
+			}
+			else
+			{
+				expect_chunk(0, 3);
+			}
+		}
+	}
+
+	for (i = 0; i < 5; i++)
+	{
+		Cvar_Set(cvars[i], was[i]);
+		remove(va("%s/data/baseq2/%s", t_tmpdir(), names[i]));
+	}
+
+	teardown();
+}

@@ -98,6 +98,10 @@
 #     the list; that what a line says is true is the reviewer's and the unit
 #     tests'.
 #
+#  9. the cvars that doc/050_commands.md says these texts may not set ("may set
+#     the cvars ... , or take the value") are not those of cvar_playeronly[]
+#     (FIX531).
+#
 # It then copies src/ to a scratch directory, applies each mutant below to
 # the copy, requires the check to refuse it, restores the file and requires
 # the check to pass again (the revert proof). Four harmless ones must pass: a
@@ -110,6 +114,7 @@ cd "$(dirname "$0")/.."
 export LC_ALL=C
 
 baseline=tests/baselines/player-only-commands.txt
+manual=doc/050_commands.md
 
 if [ ! -f "$baseline" ] || [ ! -d src ]; then
 	echo "check-player-only-commands: $baseline or src/ is missing"
@@ -642,6 +647,17 @@ check() {
 		rc=1
 	fi
 
+	# 9: the manual's list of the cvars; none found is a difference too
+	sed -n 's/^cvar //p' "${tmpd:?}/found" > "${tmpd:?}/cvars"
+	tr '\n' ' ' < "$manual" | sed -n 's/.* may set the cvars \(.*\), or take the value of .*/\1/p' |
+		grep -o '`[^`]*`' | tr -d '`' | sort > "${tmpd:?}/listed" || true
+
+	if ! cmp -s "${tmpd:?}/cvars" "${tmpd:?}/listed"; then
+		comm -23 "${tmpd:?}/cvars" "${tmpd:?}/listed" | sed "s|^|  a player-only cvar that $manual does not list: |"
+		comm -13 "${tmpd:?}/cvars" "${tmpd:?}/listed" | sed "s|^|  $manual lists a cvar that is not player-only: |"
+		rc=1
+	fi
+
 	if grep '^error ' "${tmpd:?}/found"; then
 		rc=1
 	fi
@@ -661,7 +677,7 @@ facts . "${tmpd:?}/facts-base"
 scandir . "${tmpd:?}/scan-base"
 
 if ! check . "$baseline" "${tmpd:?}/facts-base" "${tmpd:?}/scan-base"; then
-	echo "check-player-only-commands: FAIL: src/ and $baseline differ (see TASK284: a command that refuses server text is registered with Cmd_AddPlayerCommand; FIX436: every other command has an open line with what it does; FIX454: a function that writes a cvar with a value that is no constant has a write line with their number and whose the value is)"
+	echo "check-player-only-commands: FAIL: src/ and $baseline, or $manual, differ (see TASK284: a command that refuses server text is registered with Cmd_AddPlayerCommand; FIX436: every other command has an open line with what it does; FIX454: a function that writes a cvar with a value that is no constant has a write line with their number and whose the value is)"
 	exit 1
 fi
 
@@ -1049,6 +1065,24 @@ baseline two-lines 'two lines for one command: optimize' '
 { print } END { print "open optimize prints" }'
 baseline two-readers 'two reader lines for one function: src/client/keybind.c Key_SetBinding' '
 { print } $1 == "reader" && $3 == "Key_SetBinding" { $5 = "refuse"; print }'
+
+# listed NAME LINE SEDPROG: the manual changed by SEDPROG is refused with LINE (FIX531)
+listed() {
+	mutants=$((mutants + 1))
+	sed "$3" "$manual" > "${tmpd:?}/manual"
+	manual=${tmpd:?}/manual
+	if check . "$baseline" "${tmpd:?}/facts-base" "${tmpd:?}/scan-base" > "${tmpd:?}/out" 2>&1 ||
+		! grep -q -- "$2" "${tmpd:?}/out"; then
+		echo "check-player-only-commands: selftest: manual $1: want \"$2\", got:"
+		cat "${tmpd:?}/out"
+		failed=1
+	fi
+	manual=doc/050_commands.md
+}
+
+listed cvar-missing 'does not list: allow_download_maps$' 's/`allow_download_maps`,//'
+listed cvar-extra 'lists a cvar that is not player-only: t_extra$' 's/may set the cvars /&`t_extra`, /'
+listed list-gone 'does not list: nextserver$' 's/may set the cvars/may write the cvars/'
 
 if [ "$failed" -ne 0 ]; then
 	echo "check-player-only-commands: FAIL: selftest"
