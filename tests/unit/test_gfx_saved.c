@@ -2365,8 +2365,9 @@ TEST(old_renderers_effects_are_on_by_default)
 
 /* the same through a config.cfg on the disk: each start is a process of its own, which loads the file as the engine does,
    and writes it at its end; visit: an older version of the game shares the file, and its OpenGL 3.2 renderer has
-   registered what is its own; no renderer: the one that the file names, and removed: the start says that it is gone */
-typedef struct { const char *renderer, *lines, *want; qboolean visit, removed; } gsrun_t;
+   registered what is its own; no renderer: the one that the file names, and removed: the start says that it is gone;
+   fails: the renderer that does not start */
+typedef struct { const char *renderer, *lines, *want; qboolean visit, removed; const char *fails; } gsrun_t;
 qboolean cmds_CL_WriteConfiguration(void);	/* cl_main.c, in stub_client_cmds.c */
 #undef Key_Init
 void Key_Init(void);	/* the suite's keys, whose binds it writes, and not this file's */
@@ -2377,7 +2378,8 @@ static void
 GsEngineRun(void *arg)
 {
 	static const char *const names[][2] = { { "gl3_particle_size", "40" }, { "gl3_intensity", "1.5" },
-		{ "gl1_particle_size", "40" }, { "gl1_intensity", "2" }, { "vid_gl3_taken", "0" } };
+		{ "gl1_particle_size", "40" }, { "gl1_intensity", "2" }, { "vid_gl3_taken", "0" },
+		{ "r_particle_fade", "1.2" }, { "r_2d_brightness", "1" }, { "r_water_ripple", "1" } };
 	const gsrun_t *run = arg;
 	char home[MAX_OSPATH];
 
@@ -2409,6 +2411,8 @@ GsEngineRun(void *arg)
 	{
 		Cvar_Set("vid_renderer", run->renderer);
 	}
+	gs_fails = run->fails;
+	gs_fails_with = "vid_renderer";
 	gs_restart();
 	Cvar_Get("gl1_particle_size", "40", CVAR_ARCHIVE);
 	Cvar_Get("gl1_intensity", "2", CVAR_ARCHIVE);
@@ -2486,6 +2490,50 @@ TEST(old_renderers_settings_are_taken_over_once)
 	gs_runs(none, ARRLEN(none));
 }
 
+/* the config.cfg that the last run wrote */
+static const char *
+gs_run_saved(void)
+{
+	static char text[65536];
+	FILE *f = fopen(va("%s/gs_run/.local/share/YamagiQ2/baseq2/config.cfg", t_tmpdir()), "r");
+
+	T_REQUIRE(f != NULL);
+	text[fread(text, 1, sizeof(text) - 1, f)] = '\0';
+	fclose(f);
+	return text;
+}
+
+/* TASK382: Metal does not start at the one start that takes the settings over, nor is it asked for at the next: they are
+   saved all the same, and are there when it starts again */
+TEST(old_renderers_settings_are_saved_where_metal_does_not_start)
+{
+	static const gsrun_t starts[] = {
+		{ NULL, NULL, "60 2", false, true, "metal" },
+		{ NULL, NULL, "60 2", false, false, NULL },	/* the software renderer, which the first one saved */
+		{ "metal", NULL, "60 2", false, false, NULL },
+	};
+	static const char *const want[] = { "set r_particle_fade \"3\"", "set r_2d_brightness \"2\"",
+		"set r_water_ripple \"0\"", "set gl1_particle_size \"60\"", "set vid_gl3_taken \"1\"" };
+	const char *const home = "gs_run/.local/share/YamagiQ2/baseq2/config.cfg";
+
+	remove(va("%s/%s", t_tmpdir(), home));
+	gs_run_file("autoexec.cfg", "");
+	gs_run_file("config.cfg", "set vid_renderer \"gl3\"\nset gl3_particle_size \"60\"\n"
+			"set gl3_particle_fade_factor \"3\"\nset gl3_intensity_2D \"2\"\nset gl3_usefbo \"0\"\n");
+	for (int i = 0; i < (int)ARRLEN(starts); i++)
+	{
+		gs_runs(&starts[i], 1);
+		for (int k = 0; k < (int)ARRLEN(want); k++)
+		{
+			if (!strstr(gs_run_saved(), want[k]))
+			{
+				t_fail(__FILE__, __LINE__, "start %d: not saved: %s", i, want[k]);
+			}
+		}
+	}
+	remove(va("%s/%s", t_tmpdir(), home));
+}
+
 /* TASK382: a player straight from a version whose renderer was OpenGL 3.2. The config.cfg names it and has its settings:
    Metal starts and has them, the player is told once, and the next config.cfg has neither the old name nor an old line.
    In VID_CheckChanges the new name comes before the take-over, which is for Metal alone. */
@@ -2503,16 +2551,10 @@ TEST(a_player_from_the_removed_renderer_keeps_their_settings)
 	gs_run_file("config.cfg", "set vid_renderer \"gl3\"\nset gl3_particle_size \"60\"\nset gl3_intensity \"1.8\"\n");
 	for (int i = 0; i < (int)ARRLEN(starts); i++)
 	{
-		static char text[65536];
-		FILE *f;
-		size_t n;
+		const char *text;
 
 		gs_runs(&starts[i], 1);
-		f = fopen(va("%s/%s", t_tmpdir(), home), "r");
-		T_REQUIRE(f != NULL);
-		n = fread(text, 1, sizeof(text) - 1, f);
-		text[n] = '\0';
-		fclose(f);
+		text = gs_run_saved();
 		T_CHECK(strstr(text, "set vid_renderer \"metal\"") != NULL);
 		T_CHECK(strstr(text, "set gl1_intensity \"1.8\"") != NULL);
 		T_CHECK(strstr(text, "set vid_gl3_taken \"1\"") != NULL);

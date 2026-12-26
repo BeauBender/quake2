@@ -832,16 +832,18 @@ VID_RendererSays(int print_level, const char *fmt, va_list argptr)
 static void
 VID_TakeOverGL3(const char *renderer)
 {
-	static const struct { const char *old; float old_default; const char *name; float new_default; } taken[] = {
-		{ "gl3_particle_size", 40, "gl1_particle_size", 40 },
-		{ "gl3_particle_square", 0, "gl1_particle_square", 0 },
-		{ "gl3_particle_fade_factor", 1.2f, "r_particle_fade", 1.2f },
-		{ "gl3_usefbo", 1, "r_water_ripple", 1 },	/* all that it did was the picture under water */
-		{ "gl3_intensity", 1.5f, "gl1_intensity", 2 },
-		{ "gl3_intensity_2D", 1.5f, "r_2d_brightness", 1 },
+	static const struct { const char *old; float old_default; const char *name, *new_default; } taken[] = {
+		{ "gl3_particle_size", 40, "gl1_particle_size", "40" },
+		{ "gl3_particle_square", 0, "gl1_particle_square", "0" },
+		{ "gl3_particle_fade_factor", 1.2f, "r_particle_fade", "1.2" },
+		{ "gl3_usefbo", 1, "r_water_ripple", "1" },	/* all that it did was the picture under water */
+		{ "gl3_intensity", 1.5f, "gl1_intensity", "2" },
+		{ "gl3_intensity_2D", 1.5f, "r_2d_brightness", "1" },
 	};
 
-	if (Cvar_Get("vid_gl3_taken", "0", CVAR_ARCHIVE)->value || strcmp(renderer, "metal"))
+	const qboolean done = Cvar_Get("vid_gl3_taken", "0", CVAR_ARCHIVE)->value != 0;
+
+	if (!done && strcmp(renderer, "metal"))
 	{
 		return;
 	}
@@ -849,10 +851,19 @@ VID_TakeOverGL3(const char *renderer)
 
 	for (int i = 0; i < ARRLEN(taken); i++)
 	{
-		const cvar_t *was = Cvar_FindVar(taken[i].old), *now = Cvar_FindVar(taken[i].name);
+		const cvar_t *was = done ? NULL : Cvar_FindVar(taken[i].old), *now = Cvar_FindVar(taken[i].name);
+		const qboolean take = was && isfinite(was->value) && (was->value != taken[i].old_default) &&
+			(!now || (now->value == (float)strtod(taken[i].new_default, NULL)));
 
-		if (was && isfinite(was->value) && (was->value != taken[i].old_default) &&
-			(!now || (now->value == taken[i].new_default)))
+		/* Metal registers these as saved. Where it does not start, this time
+		   or later, they are saved all the same, as the mark is, or they
+		   would be gone when it starts again. */
+		if (take || now)
+		{
+			Cvar_Get(taken[i].name, taken[i].new_default, CVAR_ARCHIVE);
+		}
+
+		if (take)
 		{
 			/* a server's value stays the server's, and is not saved */
 			Cvar_SetFrom(taken[i].name, was->string, taken[i].old);

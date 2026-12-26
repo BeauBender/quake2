@@ -133,8 +133,9 @@ default. `r_2d_brightness` stays at 1, which changes nothing. What they cost on 
 ## What is taken over, and when
 
 `VID_TakeOverGL3` runs at each start of the engine and does its work once, at the first one with Metal. `vid_gl3_taken`
-is `1` from then on, also when there was nothing to take. It is saved in the same `config.cfg` as the values, whichever
-renderer runs.
+is `1` from then on, also when there was nothing to take. The mark and the values
+under Metal's names are registered as saved at every start, so they stay in the same `config.cfg` also where Metal does
+not start and another renderer runs (`old_renderers_settings_are_saved_where_metal_does_not_start`).
 
 - Until this mark was there, a visit to OpenGL 3.2 had its settings saved again, and an `autoexec.cfg` set them again,
   so the next start undid what the player had set for Metal.
