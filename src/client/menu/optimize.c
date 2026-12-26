@@ -50,10 +50,6 @@
 
 #include <math.h>
 
-#ifdef __APPLE__
-#include <TargetConditionals.h>
-#endif
-
 #include "../header/client.h"
 #include "header/vidrules.h"
 #include "header/optimize.h"
@@ -61,16 +57,6 @@
 
 /* src/server/sv_init.c: what demomap calls */
 void SV_Map(qboolean attractloop, char *levelstring, qboolean loadgame, qboolean isautosave);
-
-#if defined(__APPLE__) && defined(TARGET_OS_TV) && TARGET_OS_TV
-#define OPT_HDRPLAT VIDHDR_TVOS
-#elif defined(__APPLE__) && defined(TARGET_OS_VISION) && TARGET_OS_VISION
-#define OPT_HDRPLAT VIDHDR_VISIONOS
-#elif defined(__APPLE__) && TARGET_OS_IPHONE
-#define OPT_HDRPLAT VIDHDR_IOS
-#else
-#define OPT_HDRPLAT VIDHDR_MAC
-#endif
 
 #define OPTIMIZE_DEMO_DEFAULT "demo1.dm2"
 #define OPT_MAXDEMO 64
@@ -845,7 +831,7 @@ Opt_Look(void)
 	vidrule_t hdr;
 
 	opt_in.presentation = (int)Cvar_VariableValue("r_presentation");
-	hdr = VidRules_Hdr(VIDHDR_ITEM_ON, "metal", OPT_HDRPLAT, opt_headroom, (float)opt_in.presentation,
+	hdr = VidRules_Hdr(VIDHDR_ITEM_ON, "metal", VidRules_Platform(), opt_headroom, (float)opt_in.presentation,
 		Opt_RowValue("r_hdr"));
 	opt_in.hdr_why = hdr.enabled ? NULL : hdr.text;
 }

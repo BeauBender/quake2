@@ -65,32 +65,44 @@ typedef struct
 	const char *text;
 } vidrule_t;
 
+#define VIDRULE_MAXTEXT 40	/* the letters of a line at the bottom of the smallest panel, 320 units wide */
+#define VIDRULE_MAXNAME 18	/* of a name left of the cursor, */
+#define VIDRULE_MAXVALUE 19	/* and of a value right of it */
+
 /*
- * The platform input of the screen's items (TASK147): the desktop (a
- * window of a mode on a display, fullscreen or not, with a swap
- * interval) or iOS (the whole screen at its own size, always in step
- * with the display, the one renderer linked in). The menu takes it from
- * its build; the unit tests give either.
+ * The platforms the menus are drawn for (TASK382). The menus ask here, and
+ * nowhere else, what the platform has: an item it does not have is not
+ * added to its page and leaves no gap (VidRules_Row). One that it has and
+ * this device cannot do is greyed, with the reason as its help line.
  */
 typedef enum
 {
-	VIDPLAT_DESKTOP,
-	VIDPLAT_IOS
+	VIDPLAT_MAC,	/* and every other desktop */
+	VIDPLAT_IOS,	/* iPhone and iPad */
+	VIDPLAT_TVOS,
+	VIDPLAT_VISIONOS,
+	VIDPLAT_COUNT
 } vidplat_t;
 
-/* The items of the video menu that depend on the screen, not on the renderer. */
+/* the items, values and lines of the menus that not every platform has */
 typedef enum
 {
-	VIDSCR_MODE,
-	VIDSCR_FULLSCREEN,
-	VIDSCR_DISPLAY,
-	VIDSCR_VSYNC,
-	VIDSCR_RENDERER,
-	VIDSCR_COUNT
-} vidscr_t;
+	PLATITEM_QUIT,	/* the main menu's quit */
+	PLATITEM_SCREEN,	/* renderer, video mode, fullscreen, vertical sync and the "apply" they wait for */
+	PLATITEM_TOUCH,	/* touch controls, their size, left-handed */
+	PLATITEM_ADDRESSBOOK,	/* the address book, typed */
+	PLATITEM_FILESCALERS,	/* MetalFX and VideoToolbox as makers of texture files */
+	PLATITEM_HDR,	/* HDR and its peak, and HDR as a thing the optimizer ranks */
+	PLATITEM_TEMPORAL,	/* the scalers "temporal" and "denoised", the denoiser "MetalFX", and "denoising" as a rank */
+	PLATITEM_EMPTYBAR,	/* the black bar where no help line is */
+	PLATITEM_COUNT
+} platitem_t;
 
-/* enabled and the reason of a screen item; an unknown platform or item is greyed */
-vidrule_t VidRules_Screen(vidplat_t plat, vidscr_t item);
+vidplat_t VidRules_Platform(void);	/* the platform of the build, or what a test has set */
+void VidRules_SetPlatform(vidplat_t plat);	/* for the tests: nothing in the game calls it */
+int VidRules_PlatformHas(vidplat_t plat, platitem_t item);	/* 0 for one that is not known */
+int VidRules_Has(platitem_t item);	/* on VidRules_Platform's */
+int VidRules_Row(platitem_t item, int height);	/* the height of the item's row: 0 where it is not there */
 
 vidref_t VidRules_Renderer(const char *name);
 
@@ -134,7 +146,7 @@ const char *VidRules_AppliesText(const char *cvar, const char *renderer);
 const char *VidRules_LeaveCvar(int i);
 const char *VidRules_ScreenCvar(int i);
 
-/* whether the GPU has scaler mode 0 (off) to 3 (temporal denoised) */
+/* whether the GPU has scaler mode 0 (off) to 3 (denoised) */
 int VidRules_ScalerModeAvailable(int modemask, int mode);
 
 /* The scaler list was moved from index prev to index cur: cur when the GPU
@@ -148,7 +160,7 @@ int VidRules_NumScales(void);
 float VidRules_ScaleValue(int index);
 int VidRules_ScaleIndex(float value);
 /* TASK332: the names the Video options menu gives the scale steps (auto to full) and the scalers (off to
-   temporal denoised); NULL past the last */
+   denoised); NULL past the last */
 const char *VidRules_ScaleName(int index);
 const char *VidRules_ScalerName(int index);
 
@@ -469,21 +481,13 @@ const char *VidRules_PresetNameError(const char *name);
  * r_presentation. The console still takes either cvar where the item is
  * greyed (plan section 3).
  */
-typedef enum
-{
-	VIDHDR_MAC,
-	VIDHDR_IOS,       /* iPhone and iPad */
-	VIDHDR_TVOS,
-	VIDHDR_VISIONOS
-} vidhdrplat_t;
-
 #define VIDHDR_ITEM_ON 0
 #define VIDHDR_ITEM_PEAK 1
 #define VIDHDR_PEAK_MIN 1.0f
 #define VIDHDR_PEAK_MAX 16.0f
 #define VIDHDR_PEAK_STEP 0.5f
 
-vidrule_t VidRules_Hdr(int item, const char *renderer, vidhdrplat_t plat, float headroom,
+vidrule_t VidRules_Hdr(int item, const char *renderer, vidplat_t plat, float headroom,
 	float presentation, float hdr);
 /* VIDHDR_ITEM_ON for "r_hdr", VIDHDR_ITEM_PEAK for "r_hdr_peak", -1 for any other name */
 int VidRules_HdrItem(const char *cvar);
@@ -644,7 +648,7 @@ typedef enum
 } vidoptres_choice_t;
 
 #define VIDOPTRES_LINES 8
-#define VIDOPTRES_LINELEN 64
+#define VIDOPTRES_LINELEN (VIDRULE_MAXTEXT + 1)
 
 typedef struct
 {

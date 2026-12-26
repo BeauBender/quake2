@@ -608,23 +608,19 @@ CL_UpscaleVTState(const upscale_vt_facts_t *facts, int factor, char *reason,
 	}
 	else if (!facts->os)
 	{
-		snprintf(reason, size, "this OS has no VideoToolbox super-resolution "
-			"scaler (macOS 26 or later)");
+		snprintf(reason, size, "needs macOS 26 or later");
 	}
 	else if (!facts->supported)
 	{
-		snprintf(reason, size, "VideoToolbox's super-resolution scaler is not "
-			"supported on this device");
+		snprintf(reason, size, "no VideoToolbox scaler on this device");
 	}
 	else if (!facts->factor || ((factor != 2) && (factor != 4)))
 	{
-		snprintf(reason, size, "VideoToolbox's super-resolution scaler has no "
-			"%dx", factor);
+		snprintf(reason, size, "VideoToolbox's scaler has no %dx", factor);
 	}
 	else if (!facts->config)
 	{
-		snprintf(reason, size, "VideoToolbox refused a super-resolution "
-			"configuration at %dx", factor);
+		snprintf(reason, size, "VideoToolbox's scaler refused %dx", factor);
 	}
 	else if ((facts->model == UPSCALE_VT_MODEL_DOWNLOAD) ||
 		(facts->model == UPSCALE_VT_MODEL_DOWNLOADING))
@@ -640,8 +636,7 @@ CL_UpscaleVTState(const upscale_vt_facts_t *facts, int factor, char *reason,
 	}
 	else
 	{
-		snprintf(reason, size, "the super-resolution model's status is "
-			"unknown (%d)", facts->model);
+		snprintf(reason, size, "the model's status is unknown (%d)", facts->model);
 	}
 
 	return UPSCALE_VT_UNSUPPORTED;
@@ -662,29 +657,28 @@ CL_UpscaleVTItem(int available, const char *why, upscale_vt_fetch_t fetch,
 
 	if (!available)
 	{
-		snprintf(status, size, "greyed: %s", (why && why[0]) ? why : "unsupported");
+		snprintf(status, size, "%s", (why && why[0]) ? why : "unsupported");
 		ok = 0;
 	}
 	else if (fetch == UPSCALE_VT_FETCH_RUNNING)
 	{
-		snprintf(status, size, "greyed: macOS is downloading the model; "
-			"it can be pressed once that is done");
+		snprintf(status, size, "macOS is downloading the model");
 		ok = 0;
 	}
 	else if (fetch == UPSCALE_VT_FETCH_FAILED)
 	{
+		/* a help line has 40 letters; the menu prints a longer reason in the console */
 		snprintf(status, size, "%s; press to try again",
-			(fetchwhy && fetchwhy[0]) ? fetchwhy : "the model's download failed");
+			(fetchwhy && fetchwhy[0] && (strlen(fetchwhy) <= 18)) ? fetchwhy : "the download failed");
 	}
 	else if (fetch == UPSCALE_VT_FETCH_DONE)
 	{
-		snprintf(status, size, "Apple's ML scaler; its model is downloaded");
+		snprintf(status, size, "Apple's ML scaler; the model is there");
 	}
 	else
 	{
 		/* true with the model there (a press runs) and without (it fetches) */
-		snprintf(status, size, "Apple's ML scaler; a press first has macOS "
-			"download its model if it is missing");
+		snprintf(status, size, "Apple's ML scaler; may fetch its model");
 	}
 
 	return ok;

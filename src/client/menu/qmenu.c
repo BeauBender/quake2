@@ -26,11 +26,9 @@
 
 #include <string.h>
 #include <ctype.h>
-#if defined(__APPLE__)
-#include <TargetConditionals.h>
-#endif
 #include "../header/client.h"
 #include "header/qmenu.h"
+#include "header/vidrules.h"
 
 void IN_GetClipboardText(char *out, size_t n);
 int IN_SetClipboardText(const char *s);
@@ -478,14 +476,57 @@ Menu_Placed(menuframework_s *menu)
 void
 Menu_Center(menuframework_s *menu)
 {
+	const int gap = Menu_TitleGap(menu), top = gap ? ((menucommon_s *)menu->items[0])->y : 0;
 	int height;
 	float scale = SCR_GetMenuScale();
 
 	height = ((menucommon_s *)menu->items[menu->nitems - 1])->y;
-	height += 10;
+	height += 10 - top + gap;
 
-	menu->y = (VID_HEIGHT / scale - height) / 2;
+	menu->y = (int)((VID_HEIGHT / scale - height) / 2) + gap - top;
 	Menu_Placed(menu);
+}
+
+/*
+ * The units from the top of the page's title to its first row, 0 for a page
+ * without one: a blank row between them, less where the rows and the title
+ * would take more than 220 of the smallest panel's 240
+ */
+int
+Menu_TitleGap(const menuframework_s *menu)
+{
+	if (!menu->title || !menu->nitems)
+	{
+		return 0;
+	}
+
+	if (menu->titlegap)
+	{
+		return menu->titlegap;
+	}
+
+	return (((const menucommon_s *)menu->items[menu->nitems - 1])->y + 8 -
+		((const menucommon_s *)menu->items[0])->y + 20 <= 220) ? 20 : 12;
+}
+
+/*
+ * A name has 18 letters and ends 8 units left of the cursor, a value has 19
+ * and starts 16 right of it: 320 units with the cursor 8 left of the middle
+ */
+void
+Menu_LayoutColumns(menuframework_s *menu)
+{
+	menu->x = (int)(VID_WIDTH / 2 - 8 * SCR_GetMenuScale());
+	Menu_Center(menu);
+}
+
+void
+Menu_LayoutLeft(menuframework_s *menu)
+{
+	const int least = (int)(152 * SCR_GetMenuScale()), x = (int)(VID_WIDTH * 0.30f);
+
+	menu->x = (x > least) ? x : least;
+	Menu_Center(menu);
 }
 
 /*
@@ -537,6 +578,12 @@ Menu_Draw(menuframework_s *menu)
 	int i;
 	menucommon_s *item;
 	float scale = SCR_GetMenuScale();
+
+	if (menu->title && menu->nitems)
+	{
+		Menu_DrawString((int)((VID_WIDTH - (int)strlen(menu->title) * 8 * scale) / 2),
+			menu->y + ((menucommon_s *)menu->items[0])->y - Menu_TitleGap(menu), menu->title);
+	}
 
 	/* draw contents */
 	for (i = 0; i < menu->nitems; i++)
@@ -630,13 +677,11 @@ Menu_DrawStatusBar(const char *string)
 		Draw_Fill(0, VID_HEIGHT - 8 * scale, VID_WIDTH, 8 * scale, 4);
 		Menu_DrawString(col, VID_HEIGHT / scale - 8, string);
 	}
-#if !defined(__APPLE__) || !TARGET_OS_IOS
 	/* on iPhone and iPad the dimmed world goes on below the menu's rectangle: the empty bar was a black line over it (FIX421) */
-	else
+	else if (VidRules_Has(PLATITEM_EMPTYBAR))
 	{
 		Draw_Fill(0, VID_HEIGHT - 8 * scale, VID_WIDTH, 8 * scale, 0);
 	}
-#endif
 }
 
 /*

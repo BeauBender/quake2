@@ -318,7 +318,7 @@ static vidoptres_in_t res_view;
 static const char *res_before[RTPRESET_MAXROWS], *res_after[RTPRESET_MAXROWS];
 static int res_rows, res_from_menu, res_choices[4];
 void Optimize_FromMenu(void) { res_from_menu++; }
-/* TASK374: optimize.c's side of "measure this device" */
+/* TASK374: optimize.c's side of "measure speed" */
 static const char *speed_refusal, *speed_why = "";
 static int speed_ends_game, speed_from_menu;
 const char *Optimize_SpeedRefusal(void) { return speed_refusal; }
@@ -486,6 +486,11 @@ Slide(const char *name, int dir)
 static void
 Apply(void)
 {
+#ifdef TEST_IOS
+	/* it is not there, nor is an item that waits for it: the rest is taken as the page is left */
+	main_menu->close(main_menu);
+	return;
+#endif
 	Cursor("apply");
 	Menu_SelectItem(menu);
 }
@@ -516,16 +521,17 @@ Open(const char *renderer, const char *modes)
 	main_menu = menu;
 
 	/* into the renderer's page, as a player does with Enter */
-	Cursor("renderer options...");
+	Cursor("render options...");
 	if (!Menu_SelectItem(menu) || menu == main_menu)
 	{
-		printf("FAIL: \"renderer options...\" did not open its page\n");
+		printf("FAIL: \"render options...\" did not open its page\n");
 		exit(1);
 	}
 	sub_menu = menu;
 
-	/* "apply" is the video page's last item, and nothing of the renderer's page waits for one (TASK335) */
-	CHECK(!strcmp(((const menucommon_s *)main_menu->items[main_menu->nitems - 1])->name, "apply"),
+	/* "apply" is the video page's last item where the platform has one, and nothing of the renderer's page waits for one
+	   (TASK335) */
+	CHECK(!VidRules_Has(PLATITEM_SCREEN) || !strcmp(((const menucommon_s *)main_menu->items[main_menu->nitems - 1])->name, "apply"),
 		"the video page does not end with apply");
 	for (int i = 0; i < sub_menu->nitems; i++)
 	{
@@ -540,6 +546,9 @@ Open(const char *renderer, const char *modes)
 static int
 PickRenderer(const char *want)
 {
+#ifdef TEST_IOS
+	return 0;	/* no such row */
+#endif
 	menulist_s *l = List("renderer");
 
 	for (int dir = -1; dir <= 1; dir += 2)
@@ -629,7 +638,7 @@ test_apply_uses_the_built_renderer(void)
 	CHECK(Slide("overbrights", 1), "overbrights Right");
 
 #ifdef TEST_IOS
-	/* the renderer is greyed on iOS: there is no other to pick */
+	/* no renderer to pick on iOS */
 	return;
 #endif
 	/* then the software renderer, which has no overbrights */
@@ -671,6 +680,7 @@ HasItem(const char *name)
 static void
 test_old_renderer_names(void)
 {
+#ifndef TEST_IOS	/* it has no renderer to pick */
 	static const char *names[] = { "vk", "gl4", "gl3", "gl1", "mylib" };
 	static const char *items[] = { "color intensity", "overbrights", "min. light level", "color light" };
 
@@ -685,14 +695,8 @@ test_old_renderer_names(void)
 		count = NumChoices(l);
 
 		CHECK(l->curvalue == count - 1, "%s: renderer index %d of %d", names[n], l->curvalue, count);
-#ifdef TEST_IOS
-		/* greyed, with the one renderer linked in */
-		CHECK(Greyed("renderer") && !strcmp(Shown("renderer"), "metal"), "%s: renderer shows %s",
-			names[n], Shown("renderer"));
-#else
 		CHECK(!strcmp(Shown("renderer"), "[Custom    ]"), "%s: renderer shows %s", names[n],
 			Shown("renderer"));
-#endif
 
 		for (int i = 0; i < count; i++)
 		{
@@ -715,6 +719,7 @@ test_old_renderer_names(void)
 			Writes("gl4_colorlight") == 0 && Writes("vk_dynamic") == 0 && Writes("r_bloom") == 0,
 			"%s: apply wrote an old renderer's cvar", names[n]);
 	}
+#endif
 }
 
 /* TASK335: a static build (iOS) runs its one renderer and keeps the archived
@@ -841,7 +846,7 @@ test_apply_reads_r_metalfx_as_an_index(void)
 	Reset();
 	SetCv("r_metalfx", "1e30");
 	Open("metal", "15");
-	CHECK(!strcmp(Shown("MetalFX scaler"), "temporal denoised"), "1e30 shows %s", Shown("MetalFX scaler"));
+	CHECK(!strcmp(Shown("MetalFX scaler"), "denoised"), "1e30 shows %s", Shown("MetalFX scaler"));
 	Apply();
 	CHECK(Writes("r_metalfx") == 0, "r_metalfx written for an unchanged 1e30");
 
@@ -1206,18 +1211,15 @@ test_the_banner_is_clear_of_the_items(void)
 }
 
 /*
- * TASK147: the screen's own items. Built for the desktop (the default)
- * nothing is greyed and there is no display row; built with
- * -DTEST_IOS=1 -DVID_PLATFORM=VIDPLAT_IOS (check-video-menu.sh builds
- * both) the mode, fullscreen, display, vertical sync and renderer are
- * greyed with their reasons, never hidden, cannot be changed, and apply
- * writes none of their cvars even where the cvars say otherwise.
+ * TASK382: the screen's own items and the "apply" that they wait for. A Mac
+ * has them; an iPhone or iPad (-DTEST_IOS=1; check-video-menu.sh builds
+ * both) has none of them, and nothing there writes one of their cvars, even
+ * where the cvars say otherwise. The other platforms are menuwalk.h's.
  */
 static void
 test_screen_items(void)
 {
-	static const char *const names[] = { "video mode", "fullscreen", "vertical sync", "renderer" };
-	static const char *const reasons[] = { "the screen's own size", "always the whole screen", "always on", "metal is linked in" };
+	static const char *const names[] = { "video mode", "fullscreen", "vertical sync", "renderer", "apply" };
 	static const char *const cvars[] = { "r_mode", "vid_fullscreen", "r_vsync", "vid_renderer" };
 
 	Reset();
@@ -1226,55 +1228,34 @@ test_screen_items(void)
 	SetCv("vid_fullscreen", "1");
 	SetCv("r_vsync", "1");
 	Open("metal", "15");
+	CHECK(!HasItem("display"), "a display row, with nothing to choose");
 
-	for (int i = 0; i < 4; i++)
+	for (int i = 0; i < 5; i++)
 	{
 #ifdef TEST_IOS
-		CHECK(Greyed(names[i]), "%s is not greyed on iOS", names[i]);
-		CHECK(Item(names[i])->statusbar && !strcmp(Item(names[i])->statusbar, reasons[i]),
-			"%s: status \"%s\"", names[i], Item(names[i])->statusbar ? Item(names[i])->statusbar : "(none)");
-		CHECK(!Slide(names[i], 1) && !Slide(names[i], -1), "%s changed on iOS", names[i]);
+		CHECK(!HasItem(names[i]), "%s on iOS", names[i]);
 #else
-		CHECK(!Greyed(names[i]), "%s is greyed on the desktop", names[i]);
-		(void)reasons;
+		CHECK(HasItem(names[i]) && !Greyed(names[i]), "%s is greyed or missing on the Mac", names[i]);
 #endif
 	}
-
-#ifdef TEST_IOS
-	CHECK(Greyed("display"), "display is not greyed on iOS");
-	CHECK(Item("display")->statusbar && !strcmp(Item("display")->statusbar, "one screen"), "display status");
-	CHECK(!Slide("display", 1) && !Slide("display", -1), "display changed on iOS");
-#else
-	{
-		int found = 0;
-
-		for (int i = 0; i < main_menu->nitems; i++)
-		{
-			const menucommon_s *c = main_menu->items[i];
-
-			found |= (c->name && !strcmp(c->name, "display"));
-		}
-
-		CHECK(!found, "the desktop menu has a display row");
-	}
-#endif
 
 	Apply();
+	main_menu->close(main_menu);
 
 	/* none was moved */
 	for (int i = 0; i < 4; i++)
 	{
-		CHECK(Writes(cvars[i]) == 0, "apply wrote %s", cvars[i]);
+		CHECK(Writes(cvars[i]) == 0, "%s was written", cvars[i]);
 	}
 
-#ifdef TEST_IOS
 	CHECK(!strcmp(Str("r_mode"), "3") && !strcmp(Str("vid_fullscreen"), "1"), "r_mode %s, vid_fullscreen %s",
 		Str("r_mode"), Str("vid_fullscreen"));
-#else
-	/* the desktop writes the one that was */
+#ifndef TEST_IOS
+	/* the one that was */
+	Open("metal", "15");
 	Slide("video mode", 1);
 	Apply();
-	CHECK(Writes("r_mode") > 0, "apply wrote no r_mode on the desktop");
+	CHECK(Writes("r_mode") > 0, "apply wrote no r_mode");
 #endif
 }
 
@@ -1414,7 +1395,7 @@ test_ray_tracing_screen(void)
 			continue;
 		}
 		CHECK((c->flags & QMF_GRAYED) && c->statusbar &&
-			!strcmp(c->statusbar, "ray tracing is not available on this device"),
+			!strcmp(c->statusbar, "no ray tracing on this device"),
 			"item %d %s: greyed %d, %s", i, c->name ? c->name : "?", (c->flags & QMF_GRAYED) != 0,
 			c->statusbar ? c->statusbar : "(none)");
 	}
@@ -1747,7 +1728,7 @@ test_presentation_item(void)
 	l = List("presentation");
 	CHECK(NumChoices(l) == 4, "presentation has %d choices", NumChoices(l));
 	CHECK(!strcmp(l->itemnames[0], "Stock") && !strcmp(l->itemnames[1], "Enhanced") &&
-		!strcmp(l->itemnames[2], "Retro (awaiting review)") &&
+		!strcmp(l->itemnames[2], "Retro (n/a)") &&
 		!strcmp(l->itemnames[3], "Ray traced"), "presentation names %s, %s, %s, %s",
 		l->itemnames[0], l->itemnames[1], l->itemnames[2], l->itemnames[3]);
 	CHECK(l->curvalue == 0, "presentation shows %d at r_presentation 0", l->curvalue);
@@ -1805,7 +1786,7 @@ test_presentation_item(void)
 	Open("metal", "3");
 	menu = main_menu;
 	l = List("presentation");
-	CHECK(!strcmp(l->itemnames[3], "Ray traced (needs the MetalFX temporal scaler)"), "Ray traced without the scaler is %s",
+	CHECK(!strcmp(l->itemnames[3], "Ray traced (n/a)"), "Ray traced without the scaler is %s",
 		l->itemnames[3]);
 	for (int i = 0; i < 3; i++)
 	{
@@ -1823,7 +1804,7 @@ test_presentation_item(void)
 	Open("metal", "7");
 	menu = main_menu;
 	l = List("presentation");
-	CHECK(!strcmp(l->itemnames[1], "Enhanced (needs ray tracing)"), "Enhanced without RT is %s", l->itemnames[1]);
+	CHECK(!strcmp(l->itemnames[1], "Enhanced (n/a)"), "Enhanced without RT is %s", l->itemnames[1]);
 	Slide("presentation", 1);
 	Apply();
 	CHECK(!strcmp(Str("r_presentation"), "0"), "Enhanced without RT wrote r_presentation %s", Str("r_presentation"));
@@ -1957,7 +1938,7 @@ test_graphics_speed(void)
 
 	/* told first, then the run; nothing written by either */
 	page = GfxPage();
-	item = GfxItem(page, "measure this device");
+	item = GfxItem(page, "measure speed");
 #ifdef TEST_IOS
 	CHECK(strstr(item->statusbar, "a tap stops"), "it is stopped by %s", item->statusbar);
 #else
@@ -1976,7 +1957,7 @@ test_graphics_speed(void)
 	/* the cursor away takes it back */
 	page->cursor = 0;
 	page->draw(page);
-	GfxItem(page, "measure this device");
+	GfxItem(page, "measure speed");
 	speed_ends_game = 0;
 	Menu_SelectItem(page);
 	CHECK(!cbuf_last[0], "it ran after the cursor had left");
@@ -1992,7 +1973,7 @@ test_graphics_speed(void)
 	M_Menu_GfxSpeed_f();
 	page = menu;
 	item = page->items[page->cursor];
-	CHECK(!strcmp(item->name, "measure this device") && !strncmp(item->statusbar, "1.01 of an M6", 13) &&
+	CHECK(!strcmp(item->name, "measure speed") && !strncmp(item->statusbar, "1.01 of an M6", 13) &&
 		strstr(item->statusbar, "again"), "after it: %s: %s", item->name, item->statusbar);
 	CheckStatus("measured", item->statusbar);
 	for (int i = 0; i < VidRules_GfxNum(); i++)
@@ -2018,8 +1999,8 @@ test_graphics_speed(void)
 	CHECK(strstr(item->statusbar, "nothing changed"), "stopped it says %s", item->statusbar);
 	CheckStatus("stopped", item->statusbar);
 	page = GfxPage();
-	CHECK(!strncmp(GfxItem(page, "measure this device")->statusbar, "1.01", 4), "later it says %s",
-		GfxItem(page, "measure this device")->statusbar);
+	CHECK(!strncmp(GfxItem(page, "measure speed")->statusbar, "1.01", 4), "later it says %s",
+		GfxItem(page, "measure speed")->statusbar);
 	speed_why = "";
 
 	/* another device's, no number, or an older build's, worked out by another table (FIX536): the guess */
@@ -2031,8 +2012,8 @@ test_graphics_speed(void)
 		SetCv(VIDGFX_SPEED_CVAR, bad[i]);
 		Open("metal", "15");
 		page = GfxPage();
-		CHECK(strstr(GfxItem(page, "measure this device")->statusbar, "guessed"), "%s: %s", bad[i],
-			GfxItem(page, "measure this device")->statusbar);
+		CHECK(strstr(GfxItem(page, "measure speed")->statusbar, "guessed"), "%s: %s", bad[i],
+			GfxItem(page, "measure speed")->statusbar);
 	}
 
 	/* greyed with the reason, and no select runs it */
@@ -2041,7 +2022,7 @@ test_graphics_speed(void)
 		speed_refusal = refusals[i];
 		Open("metal", "15");
 		page = GfxPage();
-		item = GfxItem(page, "measure this device");
+		item = GfxItem(page, "measure speed");
 		CHECK((item->flags & QMF_GRAYED) && !strcmp(item->statusbar, refusals[i]), "refused it says %s", item->statusbar);
 		cbuf_last[0] = 0;
 		Menu_SelectItem(page);
@@ -2151,9 +2132,9 @@ test_graphics_presets(void)
 	Open("metal", "15");
 	CHECK(!strcmp(Shown("graphics preset"), "Custom"), "a changed scale reads %s", Shown("graphics preset"));
 
-	/* 5: "restore my settings" brings back the player's own values, once, and the save is spent */
+	/* 5: "my own settings" brings back the player's own values, once, and the save is spent */
 	page = GfxPage();
-	CHECK(!(GfxItem(page, "restore my settings")->flags & QMF_GRAYED), "restore greyed with a save");
+	CHECK(!(GfxItem(page, "my own settings")->flags & QMF_GRAYED), "restore greyed with a save");
 	Menu_SelectItem(page);
 	for (int i = 0; i < VidRules_GfxNum(); i++)
 	{
@@ -2163,13 +2144,13 @@ test_graphics_presets(void)
 	CHECK(!Str(VIDGFX_SAVED_CVAR)[0], "the save stays after restore: %s", Str(VIDGFX_SAVED_CVAR));
 	Open("metal", "15");
 	page = GfxPage();
-	CHECK(GfxItem(page, "restore my settings")->flags & QMF_GRAYED, "restore live with nothing saved");
+	CHECK(GfxItem(page, "my own settings")->flags & QMF_GRAYED, "restore live with nothing saved");
 
 	/* 6: a saved text with more in it writes no cvar outside the table */
 	SetCv(VIDGFX_SAVED_CVAR, "r_hdr=1 rcon_password=x r_presentation=3;quit");
 	Open("metal", "15");
 	page = GfxPage();
-	Menu_SelectItem((GfxItem(page, "restore my settings"), page));
+	Menu_SelectItem((GfxItem(page, "my own settings"), page));
 	CHECK(FindIndex("rcon_password") < 0, "restore wrote rcon_password");
 	CHECK(!strcmp(Str("r_hdr"), "1") && !strcmp(Str("r_presentation"), "0"), "restore read r_hdr %s r_presentation %s",
 		Str("r_hdr"), Str("r_presentation"));
@@ -2306,8 +2287,8 @@ test_graphics_presets(void)
 	fs_md5_there = fs_png_there = 0;
 	Open("metal", "15");
 	page = GfxPage();
-	CHECK(strstr(GfxItem(page, "upscale textures...")->statusbar, "missing"), "the textures' status %s",
-		GfxItem(page, "upscale textures...")->statusbar);
+	CHECK(strstr(GfxItem(page, "upscale textures")->statusbar, "missing"), "the textures' status %s",
+		GfxItem(page, "upscale textures")->statusbar);
 	upscale_opened = 0;
 	Menu_SelectItem(page);
 	CHECK(upscale_opened == 1, "the upscale page opened %d times", upscale_opened);
@@ -2317,11 +2298,11 @@ test_graphics_presets(void)
 	cbuf_last[0] = 0;
 	Menu_SelectItem(page);
 	CHECK(!cbuf_last[0], "import ran with no path: %s", cbuf_last);
-	snprintf(((menufield_s *)GfxItem(page, "re-release pak0.pak"))->buffer, 80, "%s", "/a b/baseq2/pak0.pak");
+	snprintf(((menufield_s *)GfxItem(page, "re-release pak0"))->buffer, 80, "%s", "/a b/baseq2/pak0.pak");
 	Menu_SelectItem((GfxItem(page, "import MD5 models"), page));
 	CHECK(!strcmp(cbuf_last, "import_md5 \"/a b/baseq2/pak0.pak\"\n"), "import queued %s", cbuf_last);
 	cbuf_last[0] = 0;
-	snprintf(((menufield_s *)GfxItem(page, "re-release pak0.pak"))->buffer, 80, "%s", "x\";quit;\"");
+	snprintf(((menufield_s *)GfxItem(page, "re-release pak0"))->buffer, 80, "%s", "x\";quit;\"");
 	Menu_SelectItem((GfxItem(page, "import MD5 models"), page));
 	CHECK(!cbuf_last[0], "import ran with a quote in the path: %s", cbuf_last);
 	fs_md5_there = fs_png_there = 1;
@@ -2351,41 +2332,41 @@ test_perf_display_item(void)
 	SetCv("metal_hud", "0");
 	Open("metal", "7");
 	menu = main_menu;
-	CHECK(!Greyed("performance display"), "performance display greyed under Metal");
-	l = List("performance display");
+	CHECK(!Greyed("performance info"), "performance display greyed under Metal");
+	l = List("performance info");
 	CHECK(NumChoices(l) == 4 && !strcmp(l->itemnames[3], "Metal HUD"), "performance display under Metal: %d, %s",
 		NumChoices(l), l->itemnames[3]);
 	CHECK(l->curvalue == 0, "performance display shows %d at off", l->curvalue);
 
 	/* live, no apply: FPS, FPS with details, then the HUD with cl_showfps back at 0 */
-	Slide("performance display", 1);
+	Slide("performance info", 1);
 	CHECK(!strcmp(Str("cl_showfps"), "1") && !strcmp(Str("metal_hud"), "0"), "FPS wrote %s, %s",
 		Str("cl_showfps"), Str("metal_hud"));
-	Slide("performance display", 1);
+	Slide("performance info", 1);
 	CHECK(!strcmp(Str("cl_showfps"), "3"), "FPS with details wrote cl_showfps %s", Str("cl_showfps"));
-	Slide("performance display", 1);
+	Slide("performance info", 1);
 	CHECK(!strcmp(Str("cl_showfps"), "0") && !strcmp(Str("metal_hud"), "1"), "Metal HUD wrote %s, %s",
 		Str("cl_showfps"), Str("metal_hud"));
 
 	/* opened again, it shows what the cvars hold */
 	Open("metal", "7");
 	menu = main_menu;
-	CHECK(List("performance display")->curvalue == 3, "Metal HUD reads back as %d",
-		List("performance display")->curvalue);
+	CHECK(List("performance info")->curvalue == 3, "Metal HUD reads back as %d",
+		List("performance info")->curvalue);
 
 	/* off Metal the HUD is shown with its reason, and choosing it writes nothing */
 	SetCv("cl_showfps", "3");
 	SetCv("metal_hud", "0");
 	Open("soft", "7");
 	menu = main_menu;
-	CHECK(!Greyed("performance display"), "performance display greyed off Metal");
-	l = List("performance display");
-	CHECK(!strcmp(l->itemnames[3], "Metal HUD (ref_metal only)"), "the HUD off Metal is %s", l->itemnames[3]);
+	CHECK(!Greyed("performance info"), "performance display greyed off Metal");
+	l = List("performance info");
+	CHECK(!strcmp(l->itemnames[3], "Metal HUD (n/a)"), "the HUD off Metal is %s", l->itemnames[3]);
 	CHECK(l->curvalue == 2, "cl_showfps 3 shows %d", l->curvalue);
-	Slide("performance display", 1);
-	CHECK(Item("performance display")->statusbar &&
-		!strcmp(Item("performance display")->statusbar, "ref_metal only"), "the HUD off Metal says %s",
-		Item("performance display")->statusbar);
+	Slide("performance info", 1);
+	CHECK(Item("performance info")->statusbar &&
+		!strcmp(Item("performance info")->statusbar, "ref_metal only"), "the HUD off Metal says %s",
+		Item("performance info")->statusbar);
 	CHECK(!strcmp(Str("cl_showfps"), "3") && !strcmp(Str("metal_hud"), "0"), "the HUD off Metal wrote %s, %s",
 		Str("cl_showfps"), Str("metal_hud"));
 	SetCv("cl_showfps", "0");
@@ -2398,7 +2379,7 @@ static void
 test_tuning_screen(void)
 {
 	static const char *const items[] = { "sun elevation", "sun azimuth", "AO rays", "water hits", "accumulate",
-		"flat light", "scaler", "debug view", "presentation", "HDR", "HDR peak", "MetalFX scale", "A/B: A: your settings", "B: stock", "preset name",
+		"flat light", "scaler", "debug view", "presentation", "HDR", "HDR peak", "MetalFX scale", "A/B: A: yours", "B: stock", "preset name",
 		"save preset", "load preset", "preset as B" };
 	menuframework_s *tm;
 	int before;
@@ -2457,7 +2438,7 @@ test_tuning_screen(void)
 
 	/* TASK59 slice 2b: any one effect makes the accumulation's row live; a step writes the cvar */
 	CHECK(!RTGreyed("accumulate") &&
-		!strcmp(RTItem("accumulate")->statusbar, "blends the last frames' rays; 0 off; next frame"),
+		!strcmp(RTItem("accumulate")->statusbar, "blends the last frames' rays; 0 off"),
 		"accumulate with sun on says %s", RTItem("accumulate")->statusbar);
 	CHECK(RTItem("accumulate")->type == MTYPE_SLIDER, "accumulate is not a slider");
 	Menu_SlideItem(tm, -1);
@@ -2477,7 +2458,7 @@ test_tuning_screen(void)
 	/* the A/B side reads the water off: the row says whose switch did it */
 	SetCv("r_rt_ab", "x|r_rt_water=0;");
 	tm->draw(tm);
-	CHECK(RTGreyed("accumulate") && !strcmp(RTItem("accumulate")->statusbar, "effects off: set by the A/B side (r_rt_ab)"),
+	CHECK(RTGreyed("accumulate") && !strcmp(RTItem("accumulate")->statusbar, "off by the A/B side (r_rt_ab)"),
 		"accumulate under B says %s", RTItem("accumulate")->statusbar);
 	SetCv("r_rt_ab", "");
 	SetCv("r_rt_water", "0");
@@ -2493,7 +2474,7 @@ test_tuning_screen(void)
 	SetCv("r_presentation", "3");
 	tm->draw(tm);
 	CHECK(!RTGreyed("accumulate") &&
-		!strcmp(RTItem("accumulate")->statusbar, "blends the last frames' rays; 0 off; next frame"),
+		!strcmp(RTItem("accumulate")->statusbar, "blends the last frames' rays; 0 off"),
 		"accumulate under RT-primary says %s", RTItem("accumulate")->statusbar);
 	SetCv("r_rt_sun", "1");
 	SetCv("r_rt_water", "1");
@@ -2520,7 +2501,7 @@ test_tuning_screen(void)
 		Cvar_VariableValue("r_rt_sun_show"));
 
 	/* 5: A/B and the presets queue their commands; a bad name queues nothing */
-	RTItem("A/B: A: your settings");
+	RTItem("A/B: A: yours");
 	Menu_SelectItem(tm);
 	CHECK(!strcmp(cbuf_last, "rt_ab\n"), "A/B queued %s", cbuf_last);
 	SetCv("r_rt_ab", "B: stock|r_rt_ao=0;");
@@ -2679,7 +2660,7 @@ test_colorspace_choice_and_hdr(void)
 
 	/* close and re-open the renderer options page */
 	menu = main_menu;
-	Cursor("renderer options...");
+	Cursor("render options...");
 	Menu_SelectItem(menu);
 	menu = sub_menu;
 	CHECK(!strcmp(Shown("colour space"), "sRGB"), "re-opened page lost the choice: %s", Shown("colour space"));
@@ -2825,7 +2806,7 @@ test_optimizer_screen(void)
 				if (r)
 				{
 					CHECK((c->flags & QMF_GRAYED) && c->statusbar &&
-						!strcmp(c->statusbar, "the optimizer turns the Metal renderer's settings"),
+						!strcmp(c->statusbar, "it turns the Metal renderer's settings"),
 						"%s: %s greyed %d, %s", refs[r], names[i], (c->flags & QMF_GRAYED) != 0,
 						c->statusbar ? c->statusbar : "(none)");
 				}
@@ -2858,7 +2839,7 @@ test_optimizer_screen(void)
 	SetCv("r_rt_available", "0");
 	om->draw(om);
 	CHECK((OptItem(om, "ray tracing")->flags & QMF_GRAYED) &&
-		!strcmp(OptItem(om, "ray tracing")->statusbar, "ray tracing is not available on this device"), "rt rule");
+		!strcmp(OptItem(om, "ray tracing")->statusbar, "no ray tracing on this device"), "rt rule");
 	CHECK(OptItem(om, "denoising")->flags & QMF_GRAYED, "denoising live without ray tracing");
 	(void)OptItem(om, "ray tracing");
 	Menu_SlideItem(om, -1);
@@ -3208,17 +3189,17 @@ test_optimizer_result_lists_every_change(void)
 		const size_t s = v % (sizeof(screens) / sizeof(screens[0]));
 		const int meets = v >= sizeof(screens) / sizeof(screens[0]);
 		const float vh = screens[s].h / screens[s].scale;
-		int bw, bh, n, found_header = 0, last_line = -1;
-		float banner_bottom, first_item, last_bottom;
+		int n, found_header = 0, last_line = -1;
+		float title_bottom, first_item, last_bottom;
 
 		res_view.start_ms = meets ? 12.0f : 20.0f;
 		if (meets)
 		{
-			snprintf(header, sizeof(header), "no change is recommended; in use: the result (after)");
+			snprintf(header, sizeof(header), "no change advised; in use: the result");
 		}
 		else
 		{
-			snprintf(header, sizeof(header), "it changes %d settings; in use: the result (after)", OPT_NCV);
+			snprintf(header, sizeof(header), "changes %d settings; in use: the result", OPT_NCV);
 		}
 		viddef.width = screens[s].w;
 		viddef.height = screens[s].h;
@@ -3226,8 +3207,8 @@ test_optimizer_result_lists_every_change(void)
 		num_drawn = 0;
 		rm->draw(rm);
 		n = DrawnLines(lines, ys, test_scale);
-		Draw_GetPicSize(&bw, &bh, "m_banner_video");
-		banner_bottom = vh / 2 - 110 + bh;
+		title_bottom = rm->y + ((const menucommon_s *)rm->items[0])->y - Menu_TitleGap(rm) + 8;
+		CHECK(rm->title && title_bottom >= 8, "%dx%d: the title ends at %g", screens[s].w, screens[s].h, title_bottom);
 		first_item = rm->y + ((const menucommon_s *)rm->items[0])->y;
 		last_bottom = rm->y + ((const menucommon_s *)rm->items[rm->nitems - 1])->y + 10;
 
@@ -3256,12 +3237,12 @@ test_optimizer_result_lists_every_change(void)
 				last_line = at;
 			}
 		}
-		printf("%dx%d scale %g, result screen: %d lines, banner bottom %g, first line %g, last line %g, "
+		printf("%dx%d scale %g, result screen: %d lines, title bottom %g, first line %g, last line %g, "
 			"first item %g, last item bottom %g of %g (status bar at %g)\n", screens[s].w, screens[s].h,
-			test_scale, n, banner_bottom, n ? ys[0] : 0.0f, (last_line >= 0) ? ys[last_line] : 0.0f, first_item,
+			test_scale, n, title_bottom, n ? ys[0] : 0.0f, (last_line >= 0) ? ys[last_line] : 0.0f, first_item,
 			last_bottom, vh, vh - 8);
-		CHECK(n > 0 && ys[0] >= banner_bottom, "%dx%d: the first line (%g) is over the banner (bottom %g)",
-			screens[s].w, screens[s].h, n ? ys[0] : 0.0f, banner_bottom);
+		CHECK(n > 0 && ys[0] >= title_bottom, "%dx%d: the first line (%g) is over the title (bottom %g)",
+			screens[s].w, screens[s].h, n ? ys[0] : 0.0f, title_bottom);
 		CHECK(last_line >= 0 && ys[last_line] + 10 <= first_item, "%dx%d: the items (%g) are over the list",
 			screens[s].w, screens[s].h, first_item);
 		CHECK(last_bottom <= vh - 8, "%dx%d: the last item ends at %g, over the status bar at %g", screens[s].w,
@@ -3460,6 +3441,7 @@ CheckDrawnIsHit(const char *page, menuframework_s *m, float scale)
 		one.items[0] = m->items[i];
 		one.cursor = -1;
 		one.statusbar = NULL;
+		one.title = NULL;	/* no item's */
 		drawn_item = i;
 		Menu_Draw(&one);
 	}
@@ -4084,7 +4066,7 @@ test_turn_with_a_screen_open(void)
 				TurnScreen(to);
 				TurnFrame(under);
 				menu = under;
-				Cursor("renderer options...");
+				Cursor("render options...");
 				Menu_SelectItem(menu);
 				m->cursor = m->nitems - 1;
 				CHECK(menu == m && TurnFrame(m) == nwanted && !memcmp(wanted, drawn, sizeof(drawn)),
@@ -4271,9 +4253,6 @@ test_a_press_that_moves_nothing(void)
 	static const int pages[] = { PAGE_VIDEO, PAGE_RENDERER, PAGE_TUNE };
 	static const char *const never[] = {	/* live in no walk */
 		"frame generation",	/* it is not built yet (VidRules_Item) */
-#ifdef TEST_IOS
-		"video mode", "fullscreen", "display", "vertical sync", "renderer",	/* test_screen_items has the reasons */
-#endif
 	};
 	static struct { const char *name; int page; qboolean pressed; } items[3 * MAXMENUITEMS];
 	int live = 0, compared = 0, nitems = 0;
@@ -4382,8 +4361,12 @@ test_a_press_that_moves_nothing(void)
 		CHECK(items[i].pressed == !greyed, "%s, \"%s\": %s", page_names[items[i].page], items[i].name,
 			greyed ? "it is live now" : "Enter was never pressed while it was live");
 	}
-	/* the smaller numbers of the two builds */
-	CHECK(nitems >= 38 && live >= 72 && compared >= 4736, "%d items, %d live, %d presses", nitems, live, compared);
+	/* iOS has no mode, fullscreen, vertical sync, renderer and apply */
+#ifdef TEST_IOS
+	CHECK(nitems >= 34 && live >= 73 && compared >= 4576, "%d items, %d live, %d presses", nitems, live, compared);
+#else
+	CHECK(nitems >= 38 && live >= 89 && compared >= 4872, "%d items, %d live, %d presses", nitems, live, compared);
+#endif
 	printf("videomenu_test: presses that move nothing: %d items, %d times live, %d presses\n", nitems, live, compared);
 
 	/* nor is one on the preset's list a newer choice than the item moved after it */
@@ -4509,7 +4492,7 @@ test_view_size_line(void)
 		{
 		}
 		CHECK(!strcmp(Shown("graphics preset"), VidRules_GfxName(p)), "%s", Shown("graphics preset"));
-		Cursor("renderer options...");
+		Cursor("render options...");
 		Menu_SelectItem(menu);
 		SizeCheck(VidRules_GfxName(p));
 		/* the look that fits this frame, as the preset has it */
@@ -4605,6 +4588,9 @@ main(void)
 	vid_fullscreen = Cvar_Get("vid_fullscreen", "0", 0);
 	vid_renderer = Cvar_Get("vid_renderer", "metal", 0);
 	Cvar_Get("r_mode", "4", 0);
+#ifdef TEST_IOS
+	VidRules_SetPlatform(VIDPLAT_IOS);
+#endif
 
 	test_screen_items();
 	test_scale_item_follows_the_scaler();

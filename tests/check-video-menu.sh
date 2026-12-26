@@ -6,9 +6,9 @@
 # item gets its choices back when a scaler is turned on and apply writes only
 # a scale the player chose; apply names every cvar under the renderer the menu
 # was built for; a greyed item cannot be changed by Left, Right or Enter; the
-# scale item's "custom" entry is not a step; built for iOS (TASK147), the
-# mode, fullscreen, display, vertical sync and renderer are greyed with their
-# reasons, never hidden, and apply writes none of them; the line with the size
+# scale item's "custom" entry is not a step; on iOS (TASK147, TASK382) the
+# mode, fullscreen, vertical sync, renderer and "apply" are not there, and
+# nothing writes a cvar of theirs; the line with the size
 # the view is drawn at says what the Metal renderer's own scaler rules
 # (rm_metalfx.c) give, and fits every window (TASK375). No SDL, no engine, no game data.
 # tests/menu/menukey_test.c links the real menu.c with qmenu.c and holds what
@@ -29,6 +29,11 @@
 # do what they are named, whatever "joy_confirm" says and with the alternate set of buttons selected (FIX513).
 # And that visionOS's pinch, through sdl3.c's IN_MenuPointer, does nothing on a
 # page no frame has shown (FIX467).
+# tests/menu/menuwalk.h, in menukey_test, opens every page as a Mac, an iPhone,
+# an Apple TV and a Vision Pro draw it (TASK382): each item and value is there
+# or not as its table says, names, values, help lines and pages are no longer
+# than docs/menus/STRUCTURE.md allows, every letter is inside the window, and
+# opening and closing a page writes nothing.
 # tests/menu/optsearch_pres_test.c links the settings optimizer's search with
 # the Metal renderer's own presentation, scaler, denoiser and weapon's shadow
 # rules (FIX449, FIX474, FIX490): no two candidates of a search render the same, and
@@ -46,6 +51,21 @@ cd "$(dirname "$0")/.."
 if grep -nE '(^|[^-])(<=|<|>=|>)[[:space:]]*(in->|s->in\.|opt_)target_ms|(in->|s->in\.|opt_)target_ms[[:space:]]*(<=|<|>=|>)' \
 	$(ls src/client/menu/*.c | grep -v '/optsearch\.c$'); then
 	echo "check-video-menu: a comparison with target_ms outside optsearch.c; call OptSearch_Meets (FIX389)"
+	exit 1
+fi
+
+# TASK382: a help line has 40 letters at the most, all that the smallest panel holds. The walk of menukey_test sees the
+# lines that a page shows in its two states; this sees each one written in the source in one of these ways: as a rule's
+# text, as an item's statusbar and as a page's; and the reasons that the scalers of files give. A line made with a format, or chosen by a "?", is not seen here.
+long_help='(statusbar = |SetStatusBar\([^"]*|(Say|Refuse)\(reason, size, |\{ *[01], *)"[^"]{41,}"'
+if ! printf '%s\n' 'x.statusbar = "twelve words of a help line that is too long";' 'return (vidrule_t){ 0, "twelve words of a help line that is too long" };' \
+	'Menu_SetStatusBar(&menu, "twelve words of a help line that is too long");' | grep -cE "$long_help" | grep -qx 3; then
+	echo "check-video-menu: the search for long help lines does not find one"
+	exit 1
+fi
+if grep -nE "$long_help" src/client/menu/*.c src/client/cl_upscale.c src/client/cl_upscale_metalfx.m \
+	src/client/cl_upscale_vt.m; then
+	echo "check-video-menu: a help line of more than 40 letters; the smallest panel cuts it (TASK382)"
 	exit 1
 fi
 
@@ -94,7 +114,7 @@ fi
 
 # TASK147: the same menu built for iOS, where the screen's own items are greyed with their reasons
 # shellcheck disable=SC2086 # sflags, inc and defs are word lists
-if ! $cc $sflags $inc $defs -DTEST_IOS=1 -DVID_PLATFORM=VIDPLAT_IOS -Wno-unused-parameter -Wno-sign-compare \
+if ! $cc $sflags $inc $defs -DTEST_IOS=1 -Wno-unused-parameter -Wno-sign-compare \
 	-o "${tmp:?}/videomenu_test_ios" \
 	tests/menu/videomenu_test.c src/client/menu/videomenu.c src/client/menu/qmenu.c \
 	src/client/menu/vidrules.c src/client/menu/optsearch.c src/client/perfdisplay.c \
@@ -142,7 +162,7 @@ done
 # TASK358: with videomenu.c, whose items a tap arms. Two of its names are other ones here, for the test has stubs of
 # them that count
 # FIX458: the test has a row of places for each layout function that a menu is given, by these names
-layouts=$(sed -n 's/.*[.>]layout = \([A-Za-z_0-9]*\);.*/\1/p' src/client/menu/*.c | tr '\n' ' ')
+layouts=$(sed -n 's/.*[.>]layout = \([A-Za-z_0-9]*\);.*/\1/p' src/client/menu/*.c | awk '!seen[$0]++' | tr '\n' ' ')
 # FIX458: the menu scale is the engine's own rule, and FIX505: so are the start and the end of the loading picture. The
 # rest of cl_screen.c needs the whole client, so its functions are cut out by name
 {
@@ -223,11 +243,11 @@ run_bounded()
 }
 
 # The controls menu offers "customize gamepad" with or without a gamepad: the
-# page holds the touch controls, which must be reachable (iOS) or shown greyed
-# with the reason (everywhere else), never hidden. No host test opens that
-# menu, so the rule is held here: no gamepad flag in menu.c.
+# page holds the touch controls of an iPhone and iPad, which must be reachable
+# there. The walk has a gamepad's cvars as they are at a start, so the rule is
+# held here: no gamepad flag in menu.c.
 if grep -n 'show_gamepad' src/client/menu/menu.c; then
-	echo "check-video-menu: menu.c gates the controller page on a gamepad again (the touch controls would be hidden)"
+	echo "check-video-menu: menu.c gates the controller page on a gamepad again (an iPhone's touch controls would be out of reach)"
 	exit 1
 fi
 

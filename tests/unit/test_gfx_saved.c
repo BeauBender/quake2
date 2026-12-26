@@ -478,7 +478,7 @@ TEST(gfx_preset_over_a_server_value_is_saved)
 	gs_teardown();
 }
 
-/* "restore my settings" after a server wrote over the preset: the player's own value, theirs again and saved */
+/* "my own settings" after a server wrote over the preset: the player's own value, theirs again and saved */
 TEST(gfx_restore_over_a_server_value_is_saved)
 {
 	gs_setup();
@@ -490,7 +490,7 @@ TEST(gfx_restore_over_a_server_value_is_saved)
 
 	M_Menu_Video_f();
 	gs_item("preset actions...", true);
-	gs_item("restore my settings", true);
+	gs_item("my own settings", true);
 	T_EQ_STR(gs_saved("r_metalfx_scale"), "0.66");
 	T_EQ_STR(gs_saved("r_retexturing"), "0");
 	gs_teardown();
@@ -800,7 +800,7 @@ gs_step(const char *item, int dir)
 	return moved;
 }
 
-#define GS_ROPTS "renderer options..."
+#define GS_ROPTS "render options..."
 
 /*
  * Each item: its page, its row in docs/menus/AUDIT.md and the cvar it
@@ -1750,7 +1750,7 @@ TEST(vidapply_an_optimizer_run_outlives_the_restart)
 	gs_teardown();
 }
 
-/* TASK374: "measure this device" right after an item that restarts the renderer: that restart first, with the player's
+/* TASK374: "measure speed" right after an item that restarts the renderer: that restart first, with the player's
    value, then the measurement; the renderer refuses nothing, and the value stays the player's */
 TEST(vidapply_a_measurement_waits_for_the_restart)
 {
@@ -1772,8 +1772,8 @@ TEST(vidapply_a_measurement_waits_for_the_restart)
 		}
 		Q_strlcpy(want, Cvar_VariableString(rows[i].cvar), sizeof(want));
 		gs_item("preset actions...", true);
-		gs_item("measure this device", true);
-		gs_item("measure this device", true);
+		gs_item("measure speed", true);
+		gs_item("measure speed", true);
 		gs_close(&s_video_menu);
 		gs_plays = gs_restarts = 0;
 		gs_frame();
@@ -3687,7 +3687,7 @@ TEST(gfxleave_in_force_by_every_way_out)
 }
 
 /* a page opened from the video page builds on the preset: what is changed there stands, "fit to this Mac" is live, and
-   "restore my settings" brings the values from before the first preset */
+   "my own settings" brings the values from before the first preset */
 TEST(gfxleave_a_page_builds_on_it)
 {
 	gs_custom(0);
@@ -3707,7 +3707,7 @@ TEST(gfxleave_a_page_builds_on_it)
 	gs_choose(VIDGFX_QUALITY);
 	gs_item("preset actions...", true);
 	T_CHECK(!(gs_item("fit to this Mac", false)->flags & QMF_GRAYED));
-	gs_item("restore my settings", true);
+	gs_item("my own settings", true);
 	gs_frame();
 	T_CHECK(gs_menu == NULL);
 	T_EQ_STR(gs_table(), "0 1 0.75 0 0 0 1 0 ");   /* the server's scale and HDR are nobody's to restore */
@@ -4151,7 +4151,7 @@ TEST(gfxleave_a_preset_that_fails_is_put_back_and_said)
 			T_CHECK(strstr(gs_said, "did not start") && strstr(gs_said, "\ngraphics preset"));
 			if (way == 7)
 			{
-				T_CHECK(gs_item("restore my settings", false)->flags & QMF_GRAYED);
+				T_CHECK(gs_item("my own settings", false)->flags & QMF_GRAYED);
 				T_CHECK(gs_item("fit to this Mac", false)->flags & QMF_GRAYED);
 			}
 			gs_restarts = 0;
@@ -4212,14 +4212,14 @@ TEST(gfxleave_a_preset_that_fails_is_put_back_and_said)
 	T_EQ_STR(gs_table(), row);
 	T_CHECK(strstr(gs_said, "\ngraphics preset") && strstr(gs_said, "\npresentation"));
 
-	/* "restore my settings" in the frame of the preset: the save that it emptied stays so */
+	/* "my own settings" in the frame of the preset: the save that it emptied stays so */
 	gs_custom(0);
 	gs_choose(VIDGFX_PERFORMANCE);
 	gs_leave();
 	M_Menu_Video_f();
 	gs_choose(VIDGFX_BALANCED);
 	gs_item("preset actions...", true);
-	gs_item("restore my settings", true);
+	gs_item("my own settings", true);
 	gs_fails = "metal";
 	gs_fails_with = "r_metalfx";
 	gs_fails_at = 1;
@@ -4524,7 +4524,7 @@ gs_restore(void)
 {
 	M_Menu_Video_f();
 	gs_item("preset actions...", true);
-	gs_item("restore my settings", true);
+	gs_item("my own settings", true);
 }
 
 /* one setting of the table is not the preset's, set before the renderer started: the preset asks for a restart when
@@ -4594,7 +4594,7 @@ TEST(gfx_restart_of_the_mode_item)
 		}
 		else if (waits)
 		{
-			gs_item("renderer options...", true);
+			gs_item("render options...", true);
 			Menu_SlideItem((gs_item("color intensity", false), gs_menu), 1);
 		}
 		gs_apply(VIDGFX_QUALITY);
@@ -4640,7 +4640,7 @@ TEST(gfx_restart_for_a_mode_typed_after_the_start)
 }
 
 /* a restart setting that a server, or the player, wrote after the renderer started with another value: the preset
-   that holds the same value, or "restore my settings", asks for the restart that was not made */
+   that holds the same value, or "my own settings", asks for the restart that was not made */
 TEST(gfx_restart_for_a_value_the_renderer_does_not_run)
 {
 	for (int server = 0; server < 2; server++)
@@ -4700,7 +4700,7 @@ TEST(gfx_kept_settings_are_never_a_presets)
 	T_EQ_STR(Cvar_VariableString(VIDGFX_SAVED_CVAR), gs_word(VIDGFX_PERFORMANCE));
 	M_Menu_Video_f();
 	gs_item("preset actions...", true);
-	T_EQ_STR(gs_item("restore my settings", false)->statusbar, "none of yours kept: empties the save");
+	T_EQ_STR(gs_item("my own settings", false)->statusbar, "none of yours kept: empties the save");
 	gs_restore();
 	T_CHECK(gs_now() == VIDGFX_PERFORMANCE);
 
@@ -4992,7 +4992,7 @@ TEST(gfx_import_refuses_a_control_character)
 		menucommon_s *item;
 
 		gs_action("import MD5 models");
-		Q_strlcpy(((menufield_s *)gs_item("re-release pak0.pak", false))->buffer, paths[k], sizeof(s_gfx_pak.buffer));
+		Q_strlcpy(((menufield_s *)gs_item("re-release pak0", false))->buffer, paths[k], sizeof(s_gfx_pak.buffer));
 		item = gs_item("import MD5 models", true);
 		if (k + 1 < ARRLEN(paths))
 		{
@@ -5007,16 +5007,16 @@ TEST(gfx_import_refuses_a_control_character)
 	gs_teardown();
 }
 
-/* the greyed "restore my settings", picked all the same: it does nothing */
+/* the greyed "my own settings", picked all the same: it does nothing */
 TEST(gfx_restore_greyed_does_nothing)
 {
 	gs_running(VIDGFX_BALANCED);
 	M_Menu_Video_f();
 	gs_item("preset actions...", true);
-	T_CHECK(gs_item("restore my settings", false)->flags & QMF_GRAYED);
+	T_CHECK(gs_item("my own settings", false)->flags & QMF_GRAYED);
 	/* a save made while the page is open: the item is greyed until the page is drawn anew */
 	Cvar_Set(VIDGFX_SAVED_CVAR, "r_md5=0");
-	gs_item("restore my settings", true);
+	gs_item("my own settings", true);
 	s_gfx_restore.generic.callback(&s_gfx_restore);   /* the item's own refusal, behind Menu_SelectItem's */
 	T_EQ_INT(gs_wants(), 0);
 	T_EQ_STR(Cvar_VariableString(VIDGFX_SAVED_CVAR), "r_md5=0");

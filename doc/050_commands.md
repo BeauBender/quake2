@@ -604,7 +604,7 @@ before.
   `r_presentation`; `doc/040_cvarlist.md` says which other cvars need
   it. The Video menu restarts the renderer in the same way: at "apply"
   (the renderer, the mode or fullscreen), again when they are not kept,
-  at "restore my settings" when it needs one, and by itself, once, when a page is left on which such a cvar was
+  at "my own settings" when it needs one, and by itself, once, when a page is left on which such a cvar was
   changed, or when the video page is left, or a page is opened from it,
   with a graphics preset chosen that needs it.
 

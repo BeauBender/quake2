@@ -856,14 +856,14 @@ In the menu each setting of this section that the menu has applies at once.
   it is empty (the default) when nothing is kept. A server's line may not
   set it (it is player-only, as `nextserver` and `nextdemo` are), and a
   table value a server wrote is left out of the save. Video options,
-  "preset actions...", "restore my settings" writes them back, reading
+  "preset actions...", "my own settings" writes them back, reading
   only the presets' cvars and only numbers, and empties it. The first
   word, `preset=<number>:...`, is the preset applied last (`0` Performance,
   `1` Balanced, `2` Quality); it is there alone when a server had written
   every setting. After a preset that the renderer does not start with it
   is as it was before that one.
   In the menu it applies when the page is left with a preset chosen, and
-  "restore my settings" at once.
+  "my own settings" at once.
 
   A preset is a frame rate to aim at: 120 frames a second for
   Performance, 60 for Balanced and 30 for Quality. It sets the first look
@@ -1182,7 +1182,7 @@ game has) is blended at a quarter, without its lightmap.
   resolution and frame timings, so it appears in screenshots the system
   takes of the window and in streams or recordings of it. The engine's
   `screenshot` command and the pins read the renderer's own colour
-  target, and pins taken with it on showed no change. The video menu's "performance display" and the
+  target, and pins taken with it on showed no change. The video menu's "performance info" and the
   `perfdisplay_next` command set it together with `cl_showfps`.
 
 * **metal_particle_cap**: How the Metal renderer limits the size of a
@@ -1258,7 +1258,7 @@ With every mode off (the default) nothing of MetalFX is made and the
 picture is the same as before these cvars existed.
 
 The video menu has an item for each of them (the scaler, its scale, frame
-generation and the denoiser), on the "renderer options..." page of the
+generation and the denoiser), on the "render options..." page of the
 video menu, with the lighting items of each renderer. No item is hidden: one
 that the renderer that runs or the GPU does not have is greyed out, cannot be
 changed, and shows the reason in the status bar when the cursor is on it.
@@ -1333,7 +1333,7 @@ again on its way to the screen, and the line does not say so.
   path again. Other
   renderers do not have it. Saved with the configuration; applies from
   the next frame. `metal_hdr_info` prints the layer's state.
-  The video menu has an item for it, "HDR", on the "renderer options..."
+  The video menu has an item for it, "HDR", on the "render options..."
   page after the colour space, and the tuning screen of the ray-tracing
   screen has the same row; both write the cvar at once (no `apply`), and
   a preset (`rt_preset`) and the A/B toggle (`rt_ab`) hold it with the
@@ -1371,7 +1371,8 @@ again on its way to the screen, and the line does not say so.
   The Metal renderer only; no effect while `r_hdr` is `0` or under the
   *Retro* presentation. Saved with the configuration; applies from the
   next frame. `metal_hdr_info` prints the peak in force. The video menu's
-  "HDR peak" slider, after "HDR" and on the tuning screen, sets it live
+  "HDR peak" slider, after "HDR" and on the tuning screen (a Mac, an
+  iPhone or an iPad; an Apple TV and a Vision Pro have neither item), sets it live
   from `1` to `16` in steps of `0.5` and shows the display's headroom in
   the status bar; it is greyed with "HDR is off" while `r_hdr` is not
   `1`, and with `r_hdr`'s reasons. Held by a preset and the A/B toggle.
@@ -1507,7 +1508,7 @@ again on its way to the screen, and the line does not say so.
   and of the Tuning screen, after which the renderer restarts by itself
   when the page is left. `0` (the default) is *Stock*: the
   renderer as it is, each `r_rt_*` effect switch doing what it is set to.
-  `1` is *Enhanced*: the stock lighting with the ray-traced effects on,
+  `1` is *Enhanced*: the stock light and the ray-traced effects,
   `r_rt_shadows`, `r_rt_sun`, `r_rt_ao` and `r_rt_water` read as `1`
   while every other setting (`r_rt_ao_scale`, `vid_gamma` and the rest)
   keeps its own value. A presentation is an overlay: it writes no other
@@ -1742,7 +1743,7 @@ is.
   starts: `1` where the device traces rays (its start-up line
   `ref_metal: ray tracing:` names a path), `0` where it does not. The
   video menu's Video options > Ray tracing screen reads it to grey every
-  item, with "ray tracing is not available on this device", where it is
+  item, with "no ray tracing on this device", where it is
   `0`. The renderer puts the value back every frame, so a value written
   to it lasts to the next frame only (it is not read only in the sense of
   the cvar flag); a server's line may not write it (it is player-only, as
@@ -1789,7 +1790,7 @@ is.
   `metal_stats`
   on, a `metal_stats: denoiser`
   line names the denoiser that ran, and at `2` the `metalfx` line names
-  the `temporal denoised` scaler.
+  the `denoised` scaler.
   In the menu it applies at once.
 
 * **r_rt_direct**: The switch of the Metal renderer's direct light under
@@ -2960,8 +2961,8 @@ gamepad hides the controls (`in_touch`).
   disconnected. Hidden controls take no touch. On iOS touches are never mouse
   clicks, whatever its value. Where there is no touch screen (everywhere but iOS) it does
   nothing: a `1` is said once in the console and the controls stay off.
-  The "touch controls" item of the controller page shows it, greyed with
-  "no touch screen" there. That page is reached by "customize gamepad" of
+  The "touch controls" item of the controller page is there on an iPhone
+  and iPad only, as are the two items under it. That page is reached by "customize gamepad" of
   the controls menu, which is always offered, with or without a gamepad,
   so that touch controls turned off can be turned on again.
 

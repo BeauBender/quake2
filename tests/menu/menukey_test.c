@@ -76,6 +76,8 @@ qboolean R_EndWorldRenderpass(void) { return box_drawn; }
 static const char *cvar_text = "";
 static qboolean cvar_server;
 static char written[1024];
+static int written_other;	/* of them, those with another value or another writer than the cvar has */
+const char *Cvar_VariableString(const char *n);
 qboolean Cvar_ServerWrote(const char *n) { (void)n; return cvar_server; }
 qboolean Cvar_LoadWrote(const char *n) { (void)n; return false; }
 void Cvar_HoldMarks(qboolean hold) { (void)hold; }
@@ -85,12 +87,19 @@ Cvar_SetBack(const char *n, const char *v, int whose)
 	size_t len = strlen(written);
 
 	effects++;
+	written_other += strcmp(v, Cvar_VariableString(n)) || (whose != 0) != (cvar_server != 0);
 	snprintf(written + len, sizeof(written) - len, "%s=%s %s\n", n, v, whose ? "server" : "player");
 }
+
+static int walk_bare = -1;	/* menuwalk.h's: -1 while it does not run */
 
 const char *
 Cvar_VariableString(const char *n)
 {
+	static const char *const able[][3] = {
+		{ "r_metalfx_modes", "15", "1" }, { "r_rt_available", "1", "0" }, { "r_hdr_headroom", "4", "1" },
+		{ "r_mode", "4", "4" }, { "skin", "one/one", "one/one" }
+	};
 	static const char *const set[][2] = {
 		{ "r_metalfx_modes", "15" }, { "r_rt_available", "1" }, { "r_gpu", "11 Apple M6" }, { "optimize_target", "60" },
 		{ "vid_preset_saved", "preset=1:1:0.5" }, { "optimize_rank", "rt resolution hdr upscale denoise presentation" },
@@ -103,6 +112,15 @@ Cvar_VariableString(const char *n)
 		if (!strcmp(n, video_set[i].name))
 		{
 			return video_set[i].value;
+		}
+	}
+
+	/* TASK382: a device that has no scaler, no ray tracing and a display with no headroom, or all of them */
+	for (size_t i = 0; walk_bare >= 0 && i < ARRLEN(able); i++)
+	{
+		if (!strcmp(n, able[i][0]))
+		{
+			return able[i][1 + walk_bare];
 		}
 	}
 
@@ -228,6 +246,8 @@ Z_Free(void *v)
 	zone_blocks--;
 	free((size_t *)v - 2);
 }
+static int bottom_black;	/* the empty bar where a help line would be */
+void Draw_Fill(int x, int y, int w, int h, int c) { (void)x; bottom_black += !c && y + h == viddef.height && w == viddef.width; }
 void Draw_GetPicSize(int *w, int *h, const char *n) { (void)n; *w = 150; *h = 32; }
 static qboolean fake_same; /* every name is the one looked for */
 int Q_stricmp(const char *a, const char *b) { return fake_same ? 0 : strcasecmp(a, b); }
@@ -877,7 +897,7 @@ test_upscale_pages(void)
 	CHECK(strstr(s_upscale_confirm_text, "7 files to make, 2x with scale2x\nabout 3072 MB needed, 1024 MB free\n") == s_upscale_confirm_text);
 	CHECK(strstr(s_upscale_confirm_text, "can take minutes") != NULL);
 	CHECK(s_upscale_start_action.generic.flags & QMF_GRAYED);
-	CHECK(!strcmp(s_upscale_start_action.generic.statusbar, "greyed: about 3072 MB are needed and 1024 MB are free"));
+	CHECK(!strcmp(s_upscale_start_action.generic.statusbar, "needs 3072 MB, 1024 MB are free"));
 	command[0] = '\0';
 	s_upscale_confirm_menu.cursor = 0;
 	M_Keydown(K_ENTER);
@@ -1100,7 +1120,7 @@ Keep(kept_t *k, const menuframework_s *m)
 {
 	memset(k, 0, sizeof(*k));
 	memcpy(&k->m, m, sizeof(*m));
-	k->m.x = k->m.y = k->m.placed_width = k->m.placed_height = 0;
+	k->m.x = k->m.y = k->m.titlegap = k->m.placed_width = k->m.placed_height = 0;
 	k->m.placed_scale = 0;
 
 	for (int i = 0; i < m->nitems; i++)
@@ -1329,11 +1349,20 @@ test_turn_with_a_menu_open(void)
 	num_video_set = 0;
 }
 
+static void OpenVideoPage(const char *const *way);
+
+static void
+OpenRayTracing(void)
+{
+	OpenVideoPage((const char *const[]){ "ray tracing...", NULL });
+}
+
 /*
  * FIX458: where the menus with a layout function of their own stand on an
  * iPhone 17 in landscape. Opening one and following a turn share that
  * function, so the test above compares it with itself; these numbers are the
- * code's from before there was one. A row: the function, what opens the
+ * code's from before there was one, but for the pages that TASK382 gave a
+ * title or moved to the middle of the columns. A row: the function, what opens the
  * menu, the menu's place, then its items' places in their order.
  */
 static const struct { const char *layout; void (*open)(void); const char *places; } stands[] = {
@@ -1341,16 +1370,18 @@ static const struct { const char *layout; void (*open)(void); const char *places
 		"0,60: 30,81 30,118 335,91 335,131 335,171 335,211 335,251"},
 	{"Multiplayer_Layout", M_Menu_Multiplayer_f,
 		"933,171: 0,0 0,10 0,20 0,30"},
+	{"Menu_LayoutColumns", M_Menu_DownloadOptions_f,
+		"1101,171: 0,0 0,20 0,30 0,40 0,50"},
 	{"Stick_Layout", M_Menu_Stick_f,
-		"1125,112: 0,0 144,22 0,36 0,46 0,56 144,78 0,92 0,102 0,112 144,134 0,148"},
+		"1101,122: 0,0 144,22 0,36 0,46 0,56 144,78 0,92 0,102 0,112 144,134 0,148"},
 	{"Gyro_Layout", M_Menu_Gyro_f,
-		"1125,113: 0,0 0,10 0,20 0,40 0,50 0,70 0,80 0,100 176,120 176,130 0,145"},
+		"1101,123: 0,0 0,10 0,20 0,40 0,50 0,70 0,80 0,100 324,120 240,130 0,145"},
 	{"KeyPresetConfirm_Layout", OpenKeyPresetConfirm,
 		"1125,326: 0,0 0,10 0,20 0,30"},
 	{"KeyPresets_Layout", OpenKeyPresets,
-		"1125,166: -312,0 -312,10 -312,20 -312,40"},
+		"1125,176: -312,0 -312,10 -312,20 -312,40"},
 	{"Options_Layout", M_Menu_Options_f,
-		"1125,123: 0,0 0,10 0,20 0,30 0,50 0,60 0,70 0,80 0,90 0,100 0,110 0,130 0,140 0,150 0,160 0,170 0,180"},
+		"1101,119: 0,0 0,10 0,20 0,30 0,45 0,55 0,65 0,75 0,85 0,95 0,105 0,120 0,130 0,140 0,150 0,160 0,170"},
 	{"LoadGame_Layout", M_Menu_LoadGame_f,
 		"765,133: 0,0 0,20 0,30 0,40 0,50 0,60 0,70 0,80 0,90 0,100 0,110 0,120 0,130 0,140 0,150"},
 	{"SaveGame_Layout", M_Menu_SaveGame_f,
@@ -1359,14 +1390,14 @@ static const struct { const char *layout; void (*open)(void); const char *places
 		"765,131: 0,0 240,30 0,10 0,40 0,50 0,60 0,70 0,80 0,90 0,100 0,110"},
 	{"StartServer_Layout", M_Menu_StartServer_f,
 		"1125,112: 0,18 0,38 0,56 0,74 0,92 0,110 72,128 72,148"},
-	{"DownloadOptions_Layout", M_Menu_DownloadOptions_f,
-		"1125,151: 144,0 0,20 0,40 0,50 0,60 0,70"},
 	{"AddressBook_Layout", M_Menu_AddressBook_f,
 		"699,133: 0,0 0,18 0,36 0,54 0,72 0,90 0,108 0,126 0,144"},
 	{"PlayerConfig_Layout", M_Menu_PlayerConfig_f,
 		"840,94: 0,0 240,119 -24,60 -168,70 -48,84 -168,94 96,108 -168,118 168,156 -168,166 -72,186"},
 	{"AskLayout", OpenQuestion,
 		"957,206: 0,0 0,10"},
+	{"Menu_LayoutLeft", OpenRayTracing,
+		"675,106: 0,10 0,20 0,30 0,40 0,50 0,70 0,80 0,90 0,100 0,110 0,120 0,130 0,150 0,160 0,170"},
 };
 
 /* after the test above, which has filled the lists that these menus read */
@@ -1670,7 +1701,7 @@ test_keypresets(void)
 	kp_open(KEYPRESET_WASD);
 	n = s_keypreset_shown.num;
 	CHECK(n == 19 && strstr(kp_draw(), ": 19 changes,"));
-	CHECK(strstr(drawn, "w: now unbound, then +forward") && strstr(drawn, "changes 1 to "));
+	CHECK(strstr(drawn, ": now unbound, then ") && strstr(drawn, "changes 1 to "));
 	CHECK(s_keypreset_earlier_action.generic.flags & QMF_GRAYED);
 
 	for (seen = screens = 0; screens < 5; screens++)
@@ -2352,7 +2383,7 @@ test_keypreset_under_controls(void)
 		}
 	}
 
-	/* no touch controls, as on a Mac: the first line stays where it was */
+	/* no touch controls, as on a Mac: the title is where the first line was, and the items are drawn after the text */
 	glass = NULL;
 	viddef.height = height;
 	viddef.width = width;
@@ -2360,7 +2391,7 @@ test_keypreset_under_controls(void)
 	Key_FreeBindings();
 	kp_open(KEYPRESET_WASD);
 	kp_draw();
-	CHECK(drawn_y[0] == 16 * SCALE);
+	CHECK(drawn_y[0] == 28 * SCALE && s_keypreset_confirm_menu.y - Menu_TitleGap(&s_keypreset_confirm_menu) == 16);
 	M_ForceMenuOff();
 	Key_FreeBindings();
 	CHECK(zone_bytes == 0 && zone_blocks == 0);
@@ -3273,7 +3304,7 @@ test_video_left(void)
 		CHECK(num_video_set == 2 && restarts == 0 && M_GetActiveMenu() == video);
 
 		/* a page opened over it, and closed again: the video page is not left */
-		Slide("renderer options...", K_ENTER);
+		Slide("render options...", K_ENTER);
 		CHECK(M_GetActiveMenu() != video && restarts == 0);
 		M_Keydown(K_ESCAPE);
 		CHECK(M_GetActiveMenu() == video && restarts == 0);
@@ -6544,6 +6575,8 @@ test_text_written_back(void)
 	cvar_server = false;
 }
 
+#include "menuwalk.h"
+
 int
 main(void)
 {
@@ -6592,6 +6625,8 @@ main(void)
 	test_turn_with_the_pad_over_a_menu();
 	test_taps();
 	test_text_written_back();
+	test_walk_of_every_platform();
+	walk_bare = -1;
 
 	for (int draw = 0; draw < 2; draw++)
 	{

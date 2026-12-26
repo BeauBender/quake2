@@ -113,13 +113,17 @@ renderer_decides(int mode, const vidrt_control_t *c)
 
 /*
  * TASK241: the status text s, "<mode> reads <names> as off, <names> on", against what the renderer reads; "the
- * effects" are all the switches
+ * effects" are all the switches. One of more than 40 letters is made shorter (TASK382), and what it still says holds:
+ * "<mode>: <names> on, the rest off", or "<mode>: <names> off", which says nothing of what is on, or "<mode> turns some
+ * of these off", which names none
  */
 static void
 check_status(int mode, const char *s)
 {
 	static const char *const names[] = { "shadows", "sun", "AO", "the water", "the gun shadow" };
-	const char *end = strstr(s, " as off");
+	const int rest = strstr(s, " on, the rest off") != NULL, some = strstr(s, " turns some of these off") != NULL;
+	const int brief = strstr(s, ": ") && !rest;
+	const char *end = strstr(s, brief ? " off" : " as off");
 	const int fx = scaler_decided(mode, 1);
 	char off[256];
 	int noff = 0, non = 0;
@@ -135,18 +139,29 @@ check_status(int mode, const char *s)
 			CHECK(VidRules_RTControl(i)->effect >= 0, "the switch %s has no name here", cvar);
 			continue;
 		}
+		noff += ro;
+		non += rn;
+		if (some)
+		{
+			continue;
+		}
+		if (rest)
+		{
+			CHECK((strstr(s, names[i]) != NULL) == rn && ro == !rn, "mode %d, %s: the renderer reads it %s, the status says "
+				"\"%s\"", mode, cvar, ro ? "off" : rn ? "on" : "as the user set it", s);
+			continue;
+		}
 		CHECK((strstr(off, names[i]) || strstr(off, "the effects")) == ro, "mode %d, %s: the renderer %s, the status says "
 			"\"%s\"", mode, cvar, ro ? "reads it off" : "does not read it off", s);
 		/* a mode that reads none off says that it overrides the switches, and names none */
-		CHECK(!end || ((strstr(end, names[i]) != NULL) == rn), "mode %d, %s: the renderer %s, the status says \"%s\"",
+		CHECK(!end || ((strstr(end, names[i]) != NULL) == (rn && !brief)), "mode %d, %s: the renderer %s, the status says \"%s\"",
 			mode, cvar, rn ? "reads it on" : "does not read it on", s);
-		noff += ro;
-		non += rn;
 	}
-	CHECK((strstr(off, "the scaler") != NULL) == fx, "mode %d, the scaler: the renderer %s, the status says \"%s\"", mode,
+	CHECK(strlen(s) <= VIDRULE_MAXTEXT, "mode %d: %d letters: \"%s\"", mode, (int)strlen(s), s);
+	CHECK(rest || some || (strstr(off, "the scaler") != NULL) == fx, "mode %d, the scaler: the renderer %s, the status says \"%s\"", mode,
 		fx ? "reads it off" : "does not read it off", s);
-	CHECK((end != NULL) == (noff || fx), "mode %d reads %d switches off, the status says \"%s\"", mode, noff, s);
-	CHECK((strstr(s, " overrides the switches") != NULL) == (non && !noff && !fx), "mode %d reads %d switches on and %d "
+	CHECK((end || rest || some) == (noff || fx), "mode %d reads %d switches off, the status says \"%s\"", mode, noff, s);
+	CHECK((strstr(s, " overrides; yours are shown") != NULL) == (non && !noff && !fx), "mode %d reads %d switches on and %d "
 		"off, the status says \"%s\"", mode, non, noff, s);
 	CHECK(!strncasecmp(s, rm_pres_name(mode), strlen(rm_pres_name(mode))) == (noff || non || fx), "mode %d (%s): the "
 		"status says \"%s\"", mode, rm_pres_name(mode), s);

@@ -33,10 +33,7 @@
 #       SDL_IOS_HIDE_HOME_INDICATOR; menu.o holds the address book's tvOS
 #       reason (greyed, TASK23 slice 2a). The iOS simulator's object of each
 #       of those files is the positive control: it holds what tvOS lacks,
-#       needs what tvOS does not, and lacks the remote's hint and the
-#       address book's reason. A menu.c whose address book guard is widened
-#       to "#ifdef TARGET_OS_TV" (true on every Apple target) is compiled
-#       for the iOS simulator as the mutant that control must refuse.
+#       needs what tvOS does not, and lacks the remote's hint.
 #   (d2) the two sites that are iPhone, iPad and visionOS (the keyboard's
 #       follow-up in IN_Update, its Enter hint in IN_Init): the guard line is
 #       evaluated with cc -E under the macros of iOS and visionOS (true) and
@@ -45,6 +42,11 @@
 #       the visionOS only site, where the menus are told the place of a press
 #       (IN_MenuPointer, TASK175 slice 2c-3): true on visionOS alone. It
 #       runs everywhere, before the skips.
+#       So is the platform that the menus are drawn for (PLATFORM_BUILT,
+#       vidrules.c, TASK382), whose table leaves the address book out of an
+#       Apple TV's: tvOS, iOS, visionOS and macOS each give their own, and
+#       a guard widened to "#ifdef TARGET_OS_TV", true on every Apple
+#       target, is refused.
 #   (d) also takes only a bare true test: a chain of && of names, !names
 #       and defined()s with TARGET_OS_IOS alone among them (TASK23 slice 2).
 # It does not compare the iOS build with an earlier one; that comparison is
@@ -237,6 +239,28 @@ sets_vision='-DTARGET_OS_IPHONE=1 -DTARGET_OS_IOS=0 -DTARGET_OS_TV=0 -DTARGET_OS
 sets_none='-DTARGET_OS_IPHONE=1 -DTARGET_OS_IOS=0 -DTARGET_OS_TV=1 -DTARGET_OS_VISION=0 -DTARGET_OS_SIMULATOR=0
 -DTARGET_OS_IPHONE=1 -DTARGET_OS_IOS=0 -DTARGET_OS_TV=1 -DTARGET_OS_VISION=0 -DTARGET_OS_SIMULATOR=1
 -DTARGET_OS_IPHONE=0 -DTARGET_OS_IOS=0 -DTARGET_OS_TV=0 -DTARGET_OS_VISION=0 -DTARGET_OS_OSX=1 -DTARGET_OS_SIMULATOR=0'
+
+# menu_platforms FILE: 0 if vidrules.c's PLATFORM_BUILT is each platform's own
+menu_platforms()
+{
+	{ sed -n '/^#if.*TARGET_OS_TV/,/^#endif$/p' "$1"; echo 'built PLATFORM_BUILT'; } > "${tmp:?}/plat.c"
+	{
+		printf '%s\n' "$sets_ios" | sed 's/^/VIDPLAT_IOS /'
+		printf '%s\n' "$sets_vision" | sed 's/^/VIDPLAT_VISIONOS /'
+		printf '%s\n' "$sets_none" | sed '/OS_TV=1/s/^/VIDPLAT_TVOS /; /OS_OSX=1/s/^/VIDPLAT_MAC /'
+	} > "${tmp:?}/plats"
+	[ "$(wc -l < "${tmp:?}/plats")" -eq 7 ] || return 1
+	while read -r want set; do
+		# shellcheck disable=SC2086
+		cc -E -P -U__APPLE__ -D__APPLE__=1 -UTARGET_OS_IPHONE -UTARGET_OS_IOS -UTARGET_OS_TV -UTARGET_OS_VISION -UTARGET_OS_OSX \
+			-UTARGET_OS_SIMULATOR $set "${tmp:?}/plat.c" 2> /dev/null < /dev/null | grep -qx "built $want" || return 1
+	done < "${tmp:?}/plats"
+}
+menu_platforms src/client/menu/vidrules.c || bad "(d2) vidrules.c does not give each platform its own menus (PLATFORM_BUILT)"
+sed 's/^#if defined(__APPLE__) && TARGET_OS_TV$/#ifdef TARGET_OS_TV/' src/client/menu/vidrules.c > "${tmp:?}/plat_mut.c"
+if cmp -s src/client/menu/vidrules.c "${tmp:?}/plat_mut.c" || menu_platforms "${tmp:?}/plat_mut.c"; then
+	bad "mutant: PLATFORM_BUILT's guard widened to #ifdef TARGET_OS_TV passed (d2)"
+fi
 
 # assert_meaning <file> <start> <anchor> <ios|vision>: that guard is true on
 # iOS and visionOS (ios) or on visionOS alone (vision), and false elsewhere
@@ -764,36 +788,6 @@ if [ "$n" != 1 ] || ! grep -F -q 'SDL_SetHint(SDL_HINT_TV_REMOTE_AS_JOYSTICK, "0
 fi
 pin lacks glimp_sdl3.o src/client/vid/glimp_sdl3.c SDL_ORIENTATIONS "the orientation hint is compiled into the tvOS build"
 pin lacks glimp_sdl3.o src/client/vid/glimp_sdl3.c SDL_IOS_HIDE_HOME_INDICATOR "the home indicator hint is compiled into the tvOS build"
-reason="typing an address needs a keyboard, which tvOS does not have"
-pin holds menu.o src/client/menu/menu.c "$reason" "the address book is not greyed with its reason in the tvOS build"
-# the mutant of that pin's control: the address book's guard widened to
-# "#ifdef TARGET_OS_TV", true on every Apple target (the name is always
-# defined, 0 or 1), greys it for macOS and iOS players; compiled for the iOS
-# simulator with the command pin just ran ($tmp/cmd), it must be refused
-guard='#if defined(__APPLE__) && TARGET_OS_TV'
-n=$(grep -c -x -F -e "$guard" src/client/menu/menu.c) || :
-if [ "$n" != 1 ]; then
-	bad "(e) menu.c has $n lines '$guard', not the address book's one: the mutant has no site"
-else
-	mkdir -p "${tmp:?}/mut"
-	awk -v g="$guard" '$0 == g { $0 = "#ifdef TARGET_OS_TV" } { print }' src/client/menu/menu.c > "${tmp:?}/mut/menu.c"
-	awk -v s=src/client/menu/menu.c -v m="${tmp:?}/mut/menu.c" -v o="${tmp:?}/mut/menu.o" '{
-		for (i = 2; i <= NF; i++) {
-			if ($i == s) $i = m
-			else if ($(i - 1) == "-o") $i = o
-			else if ($(i - 1) == "-MF") $i = o ".d"
-		}
-		print $0 " -Isrc/client/menu"
-	}' "${tmp:?}/cmd" > "${tmp:?}/mut/cmd"
-	if ! grep -F -q -e "${tmp:?}/mut/menu.c" "${tmp:?}/mut/cmd"; then
-		bad "(e) the mutant's compile does not name the mutated menu.c"
-	elif ! sh "${tmp:?}/mut/cmd" > "${tmp:?}/mut/cc.log" 2>&1; then
-		tail -n 5 "${tmp:?}/mut/cc.log"
-		bad "(e) the widened-guard mutant of menu.c does not compile for the iOS simulator"
-	elif assert_lacks "${tmp:?}/mut/menu.o" "$reason" > "${tmp:?}/o" 2>&1; then
-		bad "mutant: the address book's guard widened to #ifdef TARGET_OS_TV passed (e)'s control"
-	fi
-fi
 
 # TASK23 slice 3: the missing-data text. An Apple TV has no Files app: the tvOS
 # system.o holds its own words and not the iPhone's, and the iOS simulator's

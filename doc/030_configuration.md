@@ -81,8 +81,12 @@ reflections, are yours again once the search has turned that effect off.
 
 ### Another renderer, video mode or fullscreen
 
-These three can leave you without a picture, so Video options changes them
-only at "apply", which restarts the renderer and then asks whether to keep
+A Mac's video menu has the items "renderer", "video mode", "fullscreen",
+"vertical sync" and "apply". An iPhone, an iPad, an Apple TV and a Vision
+Pro have one renderer and one screen at its own size, and none of them.
+
+The renderer, the video mode and fullscreen can leave you without a
+picture, so Video options changes them only at "apply", which restarts the renderer and then asks whether to keep
 what you see. "yes, keep it" keeps it. "no, go back", Escape, or no answer
 for 15 seconds brings back the renderer, video mode and fullscreen that ran
 before, with one more restart. If the old renderer does not start again,
@@ -130,7 +134,7 @@ more pixels; the preset in force keeps its look, also when you pick it again
 for HDR (below).
 
 Quality also turns HDR on (`r_hdr 1`) where the display can show it: where
-the item "HDR" of "renderer options..." can be used. Balanced and
+the item "HDR" of "render options..." can be used. Balanced and
 Performance turn HDR off. On a display that cannot show it, or while the
 game does not know yet whether it can, Quality leaves HDR off and is
 Quality all the same, and it stays Quality when the window moves to another
@@ -185,7 +189,7 @@ settings", which writes them back (and a `vid_restart` if one is needed)
 and empties the save, so the next preset keeps your values again. A
 value a server had written is not yours and is not kept, so that setting
 stays at the preset's value, also when that is every one of them:
-"restore my settings" then says that none of yours was kept, and only
+"my own settings" then says that none of yours was kept, and only
 empties the save. The next preset after a restore then keeps that value
 as yours; your own was already lost to the server. While the preset you
 applied last is in force, "apply" also takes back a value of it that a
@@ -199,7 +203,7 @@ wrote the rank), says first that it ends the game, and on a second
 select, without moving to another item in between, runs `optimize run
 fitted`; its result screen keeps the size it found only when you choose
 "keep" (a kept size other than the preset's reads Custom).
-"measure this device" replaces the guess about your GPU by a measurement.
+"measure speed" replaces the guess about your GPU by a measurement.
 The first select says what it will do, and that it ends the game if one is
 on; the second starts it. It plays a demo as fast as it goes for at most 15
 seconds, in one look of its own, and then opens the page again with the
@@ -211,9 +215,9 @@ again after you have played for a while if the frame rate has dropped; the
 last result counts. Measure at the screen or window size that you play at.
 It is greyed on a device without ray tracing, where all three presets are the
 stock look, and without MetalFX's temporal scaler.
-"upscale textures..." opens the upscale textures page (the only place
-that may fetch VideoToolbox's model), and "import MD5 models" runs
-`import_md5` on the path typed in the "re-release pak0.pak" field; their
+"upscale textures" opens the upscale textures page (on a Mac the only
+place that may fetch VideoToolbox's model), and "import MD5 models" runs
+`import_md5` on the path typed in the "re-release pak0" field; their
 status lines say whether the files are there.
 
 ## Choosing a Sound System
@@ -499,7 +503,8 @@ the backend when it is `metalfx`.
 
 The Options menu's "upscale textures" page runs the command: the
 factor, whether files already there are written again, and one item
-per backend. `MetalFX spatial` is greyed, with its reason, where it is
+per backend (an iPhone, an iPad, an Apple TV and a Vision Pro have
+`scale2x` alone). On a Mac `MetalFX spatial` is greyed, with its reason, where it is
 not available; the menu finds that out without making a Metal or
 MetalFX object, so on a machine where a run then finds it unsupported,
 the item is greyed with that run's reason afterwards.

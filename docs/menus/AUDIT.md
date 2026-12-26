@@ -3,7 +3,8 @@
 TASK335 (#1273), slice B. One row for each item that the menu code builds (`src/client/menu/menu.c` and
 `src/client/menu/videomenu.c`, with the tables of `src/client/menu/vidrules.c`), as the code stood at the head of
 slice A (79b89be6e); a slice that changes how an item applies updates its row (slice C: "touch controls"; slice D: the video, renderer options and tuning pages;
-slice E: the question after "apply"; slice F: the graphics preset; slice G: the readers of the deathmatch flags).
+slice E: the question after "apply"; slice F: the graphics preset; slice G: the readers of the deathmatch flags; and of
+TASK382's new order, [`STRUCTURE.md`](STRUCTURE.md), slice 1: shorter names, and the items that a platform does not have).
 `tests/check-menu-audit.sh` compares the **key** column with the items in the code and fails, naming the item, on an
 item without a row or a row without an item, and on a cvar of the "cvar or command" column whose entry in
 `doc/040_cvarlist.md` does not say when the menu's change applies; its header says what it can and cannot see.
@@ -12,6 +13,10 @@ Slice B changed no menu behaviour: the "should" column is the card's goal, for t
 The columns:
 
 - **page**: the page as the player sees it, with the C name of its `menuframework_s` in the key.
+- **item label**: the item's name; in brackets, the platforms that have it where not all four do (a Mac; an iPhone or
+  iPad; an Apple TV; a Vision Pro). Elsewhere it is not there; `VidRules_PlatformHas` is the table, and
+  `tests/menu/menuwalk.h` opens every page as each of the four. An item that the device or the renderer cannot do is there,
+  greyed, with the reason as its help line.
 - **key**: `<page>/<item>`, the item's C name; `<page>/<table>:<label>` for an item a loop builds from one entry of
   a table; `<page>/<expression>` for a loop that builds slots (saves, servers, addresses), one row for the loop.
 - **cvar or command**: what the item writes or runs. A dash: it writes nothing (a heading, a page link).
@@ -41,7 +46,7 @@ The columns:
 | Main | multiplayer | `s_main/s_multiplayer` | opens Multiplayer | - | at once | no change |
 | Main | options | `s_main/s_options` | opens Options | - | at once | no change |
 | Main | video | `s_main/s_video` | opens Video | - | at once | no change |
-| Main | quit | `s_main/s_quit` | opens the quit page | - | at once | no change |
+| Main | quit (a Mac only) | `s_main/s_quit` | opens the quit page | - | at once | no change |
 | Game | easy | `s_game_menu/s_easy_game_action` | `skill 0`, `deathmatch 0`, `coop 0`, then `loading ; killserver ; wait ; newgame` | `skill`: `game/g_ai.c:M_CheckAttack` and the game module's other readers; `newgame`: not traced | at once (a new game) | no change |
 | Game | medium | `s_game_menu/s_medium_game_action` | `skill 1`, `deathmatch 0`, `coop 0`, then `loading ; killserver ; wait ; newgame` | `skill`: `game/g_ai.c:M_CheckAttack` and the game module's other readers; `newgame`: not traced | at once (a new game) | no change |
 | Game | hard | `s_game_menu/s_hard_game_action` | `skill 2`, `deathmatch 0`, `coop 0`, then `loading ; killserver ; wait ; newgame` | `skill`: `game/g_ai.c:M_CheckAttack` and the game module's other readers; `newgame`: not traced | at once (a new game) | no change |
@@ -61,11 +66,11 @@ The columns:
 | Multiplayer | start network server | `s_multiplayer_menu/s_start_network_server_action` | opens Start server | - | at once | no change |
 | Multiplayer | player setup | `s_multiplayer_menu/s_player_setup_action` | opens Player setup | - | at once | no change |
 | Multiplayer | customize controls | `s_multiplayer_menu/s_customize_options_action` | opens Multiplayer controls | - | at once | no change |
-| Join server | address book | `s_joinserver_menu/s_joinserver_address_book_action` | opens Address book | - | at once | no change |
+| Join server | address book (not on an Apple TV) | `s_joinserver_menu/s_joinserver_address_book_action` | opens Address book | - | at once | no change |
 | Join server | connect to... | `s_joinserver_menu/s_joinserver_server_title` | - | - | not a setting (heading) | no change |
 | Join server | refresh server list | `s_joinserver_menu/s_joinserver_search_action` | `CL_PingServers_f` (the local network and the address book) | `client/cl_network.c:CL_PingServers_f` | at once | no change |
 | Join server | (server slots) | `s_joinserver_menu/s_joinserver_server_actions[i]` | `connect <address>` | `client/cl_main.c:CL_Connect_f` | at once | no change |
-| Address book | (address fields) | `s_addressbook_menu/f` | `adr0`, `adr1`, `adr2`, `adr3`, `adr4`, `adr5`, `adr6`, `adr7`, `adr8` | `client/cl_network.c:CL_PingServers_f` (refresh server list) | on leaving the page | no change |
+| Address book | (address fields) (not on an Apple TV) | `s_addressbook_menu/f` | `adr0`, `adr1`, `adr2`, `adr3`, `adr4`, `adr5`, `adr6`, `adr7`, `adr8` | `client/cl_network.c:CL_PingServers_f` (refresh server list) | on leaving the page | no change |
 | Start server | initial map | `s_startserver_menu/s_startmap_list` | (map for begin) | - | at begin | no change |
 | Start server | capture limit | `s_startserver_menu/s_capturelimit_field` | `capturelimit` | not traced (the CTF game module is not in this repository) | at begin, read at the next map | no change |
 | Start server | rules | `s_startserver_menu/s_rules_box` | `deathmatch`, `coop`, and `singleplayer` to 0, at begin | `server/sv_init.c:SV_InitGame` (latched), then the game module | at begin, read at the next map | no change |
@@ -105,10 +110,9 @@ The columns:
 | Player setup | connect speed | `s_player_config_menu/s_player_rate_title` | - | - | not a setting (heading) | no change |
 | Player setup | (connect speed list) | `s_player_config_menu/s_player_rate_box` | `rate` | `server/sv_main.c:SV_UserinfoChanged` | at once | no change |
 | Player setup | download options | `s_player_config_menu/s_player_download_action` | opens Download options | - | at once | no change |
-| Download options | Download Options | `s_downloadoptions_menu/s_download_title` | - | - | not a setting (heading) | no change |
 | Download options | allow downloading | `s_downloadoptions_menu/s_allow_download_box` | `allow_download` | `client/cl_download.c:CL_RequestNextDownload`; `server/sv_user.c:SV_BeginDownload_f` | at once | no change |
 | Download options | maps | `s_downloadoptions_menu/s_allow_download_maps_box` | `allow_download_maps` | `client/cl_download.c:CL_RequestNextDownload` | at once | no change |
-| Download options | player models/skins | `s_downloadoptions_menu/s_allow_download_players_box` | `allow_download_players` | `client/cl_download.c:CL_RequestNextDownload` | at once | no change |
+| Download options | players and skins | `s_downloadoptions_menu/s_allow_download_players_box` | `allow_download_players` | `client/cl_download.c:CL_RequestNextDownload` | at once | no change |
 | Download options | models | `s_downloadoptions_menu/s_allow_download_models_box` | `allow_download_models` | `client/cl_download.c:CL_RequestNextDownload` | at once | no change |
 | Download options | sounds | `s_downloadoptions_menu/s_allow_download_sounds_box` | `allow_download_sounds` | `client/cl_download.c:CL_RequestNextDownload` | at once | no change |
 
@@ -146,10 +150,10 @@ The columns:
 | Gamepad | sticks config | `s_joy_menu/s_joy_stickcfg_action` | opens Sticks | - | at once | no change |
 | Gamepad | gyro options | `s_joy_menu/s_joy_gyro_action` | opens Gyro | - | at once | no change |
 | Gamepad | customize buttons | `s_joy_menu/s_joy_customize_buttons_action` | opens Gamepad buttons | - | at once | no change |
-| Gamepad | custom. alt buttons | `s_joy_menu/s_joy_customize_alt_buttons_action` | opens Gamepad alt buttons | - | at once | no change |
-| Gamepad | touch controls | `s_joy_menu/s_joy_touch_box` | `in_touch` | `client/input/sdl3.c:IN_TouchShown` (each frame and each touch event) | at once | no change |
-| Gamepad | touch size | `s_joy_menu/s_joy_touch_scale_slider` | `in_touch_scale` | `client/input/sdl3.c:IN_TouchSync` (each touch event) | at once | no change |
-| Gamepad | left-handed | `s_joy_menu/s_joy_touch_swap_box` | `in_touch_swap` | `client/input/sdl3.c:IN_TouchSync` (each touch event) | at once | no change |
+| Gamepad | alt buttons... | `s_joy_menu/s_joy_customize_alt_buttons_action` | opens Gamepad alt buttons | - | at once | no change |
+| Gamepad | touch controls (an iPhone or iPad only) | `s_joy_menu/s_joy_touch_box` | `in_touch` | `client/input/sdl3.c:IN_TouchShown` (each frame and each touch event) | at once | no change |
+| Gamepad | touch size (an iPhone or iPad only) | `s_joy_menu/s_joy_touch_scale_slider` | `in_touch_scale` | `client/input/sdl3.c:IN_TouchSync` (each touch event) | at once | no change |
+| Gamepad | left-handed (an iPhone or iPad only) | `s_joy_menu/s_joy_touch_swap_box` | `in_touch_swap` | `client/input/sdl3.c:IN_TouchSync` (each touch event) | at once | no change |
 | Sticks | layout | `s_sticks_config_menu/s_stk_layout_box` | `joy_layout` | `client/input/sdl3.c:IN_GamepadMove` (each frame) | at once | no change |
 | Sticks | left stick | `s_sticks_config_menu/s_stk_title_text[0]` | - | - | not a setting (heading) | no change |
 | Sticks | expo (left) | `s_sticks_config_menu/s_stk_expo_slider[0]` | `joy_left_expo` | `client/input/sdl3.c:IN_GamepadMove` (each frame) | at once | no change |
@@ -178,8 +182,8 @@ The columns:
 | Upscale textures | factor | `s_upscale_menu/s_upscale_factor_list` | (the factor of `upscale_textures`) | - | at start of the run | no change |
 | Upscale textures | write again | `s_upscale_menu/s_upscale_force_box` | (the `force` of `upscale_textures`) | - | at start of the run | no change |
 | Upscale textures | scale2x | `s_upscale_menu/s_upscale_scale2x_action` | opens the confirm page (scale2x) | - | at once | no change |
-| Upscale textures | MetalFX spatial | `s_upscale_menu/s_upscale_metalfx_action` | opens the confirm page (MetalFX) | - | at once | no change |
-| Upscale textures | VideoToolbox ML | `s_upscale_menu/s_upscale_vt_action` | opens the confirm page (VideoToolbox) | - | at once | no change |
+| Upscale textures | MetalFX spatial (a Mac only) | `s_upscale_menu/s_upscale_metalfx_action` | opens the confirm page (MetalFX) | - | at once | no change |
+| Upscale textures | VideoToolbox ML (a Mac only) | `s_upscale_menu/s_upscale_vt_action` | opens the confirm page (VideoToolbox) | - | at once | no change |
 | Upscale confirm | start | `s_upscale_confirm_menu/s_upscale_start_action` | `upscale_textures <factor> <backend> [force]` | `CL_UpscaleTextures_f` (registered in `client/cl_main.c`) | at once | no change |
 | Upscale confirm | back | `s_upscale_confirm_menu/s_upscale_back_action` | - | - | at once | no change |
 | Binding presets | WASD with mouse look, classic Quake II, the controller's defaults | `s_keypresets_menu/s_keypresets_actions[i]` | opens the confirm page with the preset's plan (`KeyPreset_Plan`); writes nothing | - | at once | no change |
@@ -202,29 +206,28 @@ renderer, too, only when it changes one of them, or when one was written since t
 |---|---|---|---|---|---|---|
 | Video | graphics preset | `s_video_menu/s_gfx_list` | the look that fits the preset's frame rate: `r_presentation`, `r_metalfx`, `r_metalfx_scale`, `r_rt_denoiser`, `r_anisotropic`, `r_md5`, `r_retexturing`, `r_hdr` (TASK354, TASK374; the scaler as this GPU runs it, FIX439; `vid_preset_saved` first), also as a page is opened from Video | `client/refresh/metal/rm_main.c:RI_Init` (on `vid_restart`, for the presentation, `r_md5` and `r_retexturing`); the others as their own items | on leaving the page (Metal) | no change |
 | Video | preset actions... | `s_video_menu/s_gfx_action` | opens Preset actions | - | at once | no change |
-| Video | renderer | `s_video_menu/s_renderer_list` | `vid_renderer` | `client/vid/vid.c:VID_CheckChanges`, `VID_LoadRenderer` | apply | no change |
-| Video | video mode | `s_video_menu/s_mode_list` | `r_mode` | `client/refresh/metal/rm_main.c:R_SetMode` (and soft's) on `vid_restart` | apply | no change |
+| Video | renderer (a Mac only) | `s_video_menu/s_renderer_list` | `vid_renderer` | `client/vid/vid.c:VID_CheckChanges`, `VID_LoadRenderer` | apply | no change |
+| Video | video mode (a Mac only) | `s_video_menu/s_mode_list` | `r_mode` | `client/refresh/metal/rm_main.c:R_SetMode` (and soft's) on `vid_restart` | apply | no change |
 | Video | brightness | `s_video_menu/s_brightness_slider` | `vid_gamma` | `client/refresh/metal/rm_main.c:RI_BeginFrame` (on `vid_restart`, through `R_InitImages`); soft's `RE_BeginFrame` (on change) | on leaving the page (Metal); at once (another renderer, soft) | no change |
 | Video | field of view | `s_video_menu/s_fov_slider` | `fov` | `game/player/client.c:ClientUserinfoChanged` (userinfo, sent by `client/cl_input.c:CL_SendCmd`) | at once | no change |
 | Video | ui scale | `s_video_menu/s_uiscale_list` | `r_hudscale`, `r_consolescale`, `r_menuscale`, `crosshair_scale` | `client/cl_screen.c:SCR_GetHUDScale`, `SCR_GetConsoleScale`, `SCR_GetMenuScale` (each frame) | at once | no change |
-| Video | fullscreen | `s_video_menu/s_fs_box` | `vid_fullscreen` | `client/vid/vid.c:VID_CheckChanges` (on change: `vid_restart`) | apply | no change |
-| Video | display (iOS only, greyed) | `s_video_menu/s_display_list` | - (`vid_displayindex` on the desktop, not a menu item there) | `client/vid/glimp_sdl3.c:CreateSDLWindow` | not a setting (greyed: one screen) | no change |
-| Video | vertical sync | `s_video_menu/s_vsync_list` | `r_vsync` | `client/refresh/metal/rm_main.c:RI_BeginFrame` (on change; soft's too) | at once | no change |
+| Video | fullscreen (a Mac only) | `s_video_menu/s_fs_box` | `vid_fullscreen` | `client/vid/vid.c:VID_CheckChanges` (on change: `vid_restart`) | apply | no change |
+| Video | vertical sync (a Mac only) | `s_video_menu/s_vsync_list` | `r_vsync` | `client/refresh/metal/rm_main.c:RI_BeginFrame` (on change; soft's too) | at once | no change |
 | Video | aniso filtering | `s_video_menu/s_af_list` | `r_anisotropic` | `client/refresh/metal/rm_main.c:RI_BeginFrame` (on change; soft's too) | at once | no change |
 | Video | texture filter | `s_video_menu/s_filter_list` | `gl_texturemode` (Metal); `sw_texture_filtering` (soft) | `client/refresh/metal/rm_main.c:RI_BeginFrame` (on change); soft's `client/refresh/soft/sw_scan.c:D_DrawSpansPow2` (each frame) | at once | no change |
-| Video | renderer options... | `s_video_menu/s_ropts_action` | opens Renderer options | - | at once | no change |
+| Video | render options... | `s_video_menu/s_ropts_action` | opens Renderer options | - | at once | no change |
 | Video | ray tracing... | `s_video_menu/s_rt_action` | opens Ray tracing | - | at once | no change |
 | Video | presentation | `s_video_menu/s_pres_list` | `r_presentation`; a mode that does not apply is shown with its reason and not written | `client/refresh/metal/rm_main.c:RI_Init` (on `vid_restart`) | on leaving the page (Metal) | no change |
-| Video | performance display | `s_video_menu/s_perf_list` | `cl_showfps`, `metal_hud` | `client/cl_screen.c:SCR_Framecounter` (each frame); `client/refresh/metal/rm_main.c:RI_BeginFrame` (on change) | at once | no change |
+| Video | performance info | `s_video_menu/s_perf_list` | `cl_showfps`, `metal_hud` | `client/cl_screen.c:SCR_Framecounter` (each frame); `client/refresh/metal/rm_main.c:RI_BeginFrame` (on change) | at once | no change |
 | Video | reset to default | `s_video_menu/s_defaults_action` | - (rebuilds the page from the cvars) | - | at once | no change |
-| Video | apply | `s_video_menu/s_apply_action` | `ApplyChanges` (the renderer, the mode and fullscreen, where the player changed them), then a restart and the question; the preset as by any way out | `client/vid/vid.c:VID_Restart_f` | at once | no change |
-| Video question | no, go back | `s_ask_menu/s_ask_no` | the `vid_renderer`, `r_mode` and `vid_fullscreen` that ran before, then a restart; closing the page or 15 s without an answer do the same | `client/vid/vid.c:VID_Restart_f` | at once | no change |
-| Video question | yes, keep it | `s_ask_menu/s_ask_yes` | - (what "apply" wrote stays, and is saved from now on) | - | at once | no change |
-| Preset actions | restore my settings | `s_gfx_menu/s_gfx_restore` | the values in `vid_preset_saved` (the table's cvars only), then `vid_preset_saved` emptied, then `vid_restart` when needed | as the graphics preset | at once | no change |
+| Video | apply (a Mac only) | `s_video_menu/s_apply_action` | `ApplyChanges` (the renderer, the mode and fullscreen, where the player changed them), then a restart and the question; the preset as by any way out | `client/vid/vid.c:VID_Restart_f` | at once | no change |
+| Video question | no, go back (a Mac only) | `s_ask_menu/s_ask_no` | the `vid_renderer`, `r_mode` and `vid_fullscreen` that ran before, then a restart; closing the page or 15 s without an answer do the same | `client/vid/vid.c:VID_Restart_f` | at once | no change |
+| Video question | yes, keep it (a Mac only) | `s_ask_menu/s_ask_yes` | - (what "apply" wrote stays, and is saved from now on) | - | at once | no change |
+| Preset actions | my own settings | `s_gfx_menu/s_gfx_restore` | the values in `vid_preset_saved` (the table's cvars only), then `vid_preset_saved` emptied, then `vid_restart` when needed | as the graphics preset | at once | no change |
 | Preset actions | fit to this Mac | `s_gfx_menu/s_gfx_fit` | `optimize_rank resolution`, then `optimize run fitted` (asked twice, as the optimizer's run) | `client/menu/optimize.c:Optimize_f`; its result screen keeps the scale or not | at once | no change |
-| Preset actions | measure this device | `s_gfx_menu/s_gfx_speed` | `optimize speed` (asked twice); its end opens this page again, with a speed in `vid_gpu_speed` or none (TASK374) | `client/menu/optimize.c:Optimize_f`, `client/menu/videomenu.c:GfxMeasured` | at once | no change |
-| Preset actions | upscale textures... | `s_gfx_menu/s_gfx_upscale` | opens Upscale textures | - | at once | no change |
-| Preset actions | re-release pak0.pak | `s_gfx_menu/s_gfx_pak` | (the path for import) | - | at once | no change |
+| Preset actions | measure speed | `s_gfx_menu/s_gfx_speed` | `optimize speed` (asked twice); its end opens this page again, with a speed in `vid_gpu_speed` or none (TASK374) | `client/menu/optimize.c:Optimize_f`, `client/menu/videomenu.c:GfxMeasured` | at once | no change |
+| Preset actions | upscale textures | `s_gfx_menu/s_gfx_upscale` | opens Upscale textures | - | at once | no change |
+| Preset actions | re-release pak0 | `s_gfx_menu/s_gfx_pak` | (the path for import) | - | at once | no change |
 | Preset actions | import MD5 models | `s_gfx_menu/s_gfx_import` | `import_md5 "<path>"` | `client/cl_md5import.c:CL_MD5Import_f` | at once | no change |
 | Renderer options | color intensity | `s_ropts_menu/s_intensity_slider` | `gl1_intensity` (Metal) | `client/refresh/metal/rm_image.c:R_InitImages` (on `vid_restart`) | on leaving the page (Metal) | no change |
 | Renderer options | overbrights | `s_ropts_menu/s_overbrightbits_slider` | `gl1_overbrightbits` (Metal) | `client/refresh/metal/rm_main.c:RI_BeginFrame` (on change) | at once | no change |
@@ -239,8 +242,8 @@ renderer, too, only when it changes one of them, or when one was written since t
 | Renderer options | AO trace size | `s_ropts_menu/s_ao_scale_list` | `r_rt_ao_scale` | `client/refresh/metal/rm_rtaoscene.c:RM_RTAO_View` (each frame) | at once | no change |
 | Renderer options | AO rays | `s_ropts_menu/s_ao_rays_list` | `r_rt_ao_rays` | `client/refresh/metal/rm_rtaoscene.c:RM_RTAO_View` (each frame) | at once | no change |
 | Renderer options | colour space | `s_ropts_menu/s_colorspace_list` | `metal_colorspace` | `client/refresh/metal/rm_main.c:RI_BeginFrame` (on change) | at once | no change |
-| Renderer options | HDR | `s_ropts_menu/s_hdr_list` | `r_hdr` | `client/refresh/metal/rm_main.c:R_HdrFrame` (each frame) | at once | no change |
-| Renderer options | HDR peak | `s_ropts_menu/s_hdr_peak_slider` | `r_hdr_peak` | `client/refresh/metal/rm_main.c:R_HdrFrame` (each frame) | at once | no change |
+| Renderer options | HDR (not on an Apple TV or a Vision Pro) | `s_ropts_menu/s_hdr_list` | `r_hdr` | `client/refresh/metal/rm_main.c:R_HdrFrame` (each frame) | at once | no change |
+| Renderer options | HDR peak (not on an Apple TV or a Vision Pro) | `s_ropts_menu/s_hdr_peak_slider` | `r_hdr_peak` | `client/refresh/metal/rm_main.c:R_HdrFrame` (each frame) | at once | no change |
 
 ## Ray tracing, tuning and optimizer pages (Metal)
 
@@ -270,8 +273,8 @@ renderer, too, only when it changes one of them, or when one was written since t
 | Tuning | scaler | `s_tune_menu/rt_tune:scaler` | `r_metalfx` | `client/refresh/metal/rm_fxscene.c:RM_FX_Begin` (each frame, through `RM_FX_Read`) | at once | no change |
 | Tuning | debug view | `s_tune_menu/rt_tune:debug view` | `r_rt_shadows_show`, `r_rt_sun_show`, `r_rt_ao_show`, `r_rt_water_show`, `r_rt_gbuffer_show` | `client/refresh/metal/rm_rtshadowscene.c:RM_RTS_View` and the other effects' views (each frame) | at once | no change |
 | Tuning | presentation | `s_tune_menu/rt_tune:presentation` | `r_presentation`; a mode that does not apply is stepped over (TASK193) | `client/refresh/metal/rm_main.c:RI_Init` (on `vid_restart`) | on leaving the page (Metal) | no change |
-| Tuning | HDR | `s_tune_menu/rt_tune:HDR` | `r_hdr` | `client/refresh/metal/rm_main.c:R_HdrFrame` (each frame) | at once | no change |
-| Tuning | HDR peak | `s_tune_menu/rt_tune:HDR peak` | `r_hdr_peak` | `client/refresh/metal/rm_main.c:R_HdrFrame` (each frame) | at once | no change |
+| Tuning | HDR (not on an Apple TV or a Vision Pro) | `s_tune_menu/rt_tune:HDR` | `r_hdr` | `client/refresh/metal/rm_main.c:R_HdrFrame` (each frame) | at once | no change |
+| Tuning | HDR peak (not on an Apple TV or a Vision Pro) | `s_tune_menu/rt_tune:HDR peak` | `r_hdr_peak` | `client/refresh/metal/rm_main.c:R_HdrFrame` (each frame) | at once | no change |
 | Tuning | MetalFX scale | `s_tune_menu/rt_tune:MetalFX scale` | `r_metalfx_scale` | `client/refresh/metal/rm_fxscene.c:RM_FX_Begin` (each frame) | at once | no change |
 | Tuning | (A/B flip) | `s_tune_menu/s_tune_ab` | `rt_ab` | `client/menu/rtpreset.c:RTAB_f` | at once | no change |
 | Tuning | B: stock | `s_tune_menu/s_tune_stock` | `rt_ab stock` | `client/menu/rtpreset.c:RTAB_f` | at once | no change |
@@ -281,9 +284,9 @@ renderer, too, only when it changes one of them, or when one was written since t
 | Tuning | preset as B | `s_tune_menu/s_tune_asb` | `rt_preset ab <name>` | `client/menu/rtpreset.c:RTPreset_f` | at once | no change |
 | Optimizer | resolution | `s_opt_menu/opt_labels:resolution` | `optimize_rank` | `client/menu/optimize.c:Opt_Inputs` (at run) | at once (read at the next run) | no change |
 | Optimizer | ray tracing | `s_opt_menu/opt_labels:ray tracing` | `optimize_rank` | `client/menu/optimize.c:Opt_Inputs` (at run) | at once (read at the next run) | no change |
-| Optimizer | HDR | `s_opt_menu/opt_labels:HDR` | `optimize_rank` | `client/menu/optimize.c:Opt_Inputs` (at run) | at once (read at the next run) | no change |
+| Optimizer | HDR (not on an Apple TV or a Vision Pro) | `s_opt_menu/opt_labels:HDR` | `optimize_rank` | `client/menu/optimize.c:Opt_Inputs` (at run) | at once (read at the next run) | no change |
 | Optimizer | AI upscaling | `s_opt_menu/opt_labels:AI upscaling` | `optimize_rank` | `client/menu/optimize.c:Opt_Inputs` (at run) | at once (read at the next run) | no change |
-| Optimizer | denoising | `s_opt_menu/opt_labels:denoising` | `optimize_rank` | `client/menu/optimize.c:Opt_Inputs` (at run) | at once (read at the next run) | no change |
+| Optimizer | denoising (not on a Vision Pro) | `s_opt_menu/opt_labels:denoising` | `optimize_rank` | `client/menu/optimize.c:Opt_Inputs` (at run) | at once (read at the next run) | no change |
 | Optimizer | presentation | `s_opt_menu/opt_labels:presentation` | `optimize_rank` | `client/menu/optimize.c:Opt_Inputs` (at run) | at once (read at the next run) | no change |
 | Optimizer | target | `s_opt_menu/s_opt_target` | `optimize_target` | `client/menu/optimize.c:Opt_Inputs` (at run) | at run | no change |
 | Optimizer | preset name | `s_opt_menu/s_opt_name` | (the name for save and accept) | - | at once | no change |
@@ -341,10 +344,10 @@ Each row binds a command to a key or a button: the menu calls `Key_SetBinding` (
 | Gamepad buttons | down / crouch | `s_controller_buttons_menu/controller_bindnames:down / crouch` | `+movedown` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
 | Gamepad buttons | next weapon | `s_controller_buttons_menu/controller_bindnames:next weapon` | `weapnext` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
 | Gamepad buttons | previous weapon | `s_controller_buttons_menu/controller_bindnames:previous weapon` | `weapprev` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
-| Gamepad buttons | long range: quickswitch 1 | `s_controller_buttons_menu/controller_bindnames:long range: quickswitch 1` | `cycleweap weapon_plasmabeam weapon_boomer weapon_chaingun weapon_etf_rifle weapon_machinegun weapon_blaster` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
-| Gamepad buttons | close range: quickswitch 2 | `s_controller_buttons_menu/controller_bindnames:close range: quickswitch 2` | `cycleweap weapon_supershotgun weapon_shotgun weapon_chainfist` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
-| Gamepad buttons | explosives: quickswitch 3 | `s_controller_buttons_menu/controller_bindnames:explosives: quickswitch 3` | `cycleweap weapon_phalanx weapon_rocketlauncher weapon_proxlauncher weapon_grenadelauncher ammo_grenades` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
-| Gamepad buttons | special: quickswitch 4 | `s_controller_buttons_menu/controller_bindnames:special: quickswitch 4` | `cycleweap weapon_bfg weapon_disintegrator weapon_railgun weapon_hyperblaster ammo_tesla ammo_trap` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
+| Gamepad buttons | long range weapon | `s_controller_buttons_menu/controller_bindnames:long range weapon` | `cycleweap weapon_plasmabeam weapon_boomer weapon_chaingun weapon_etf_rifle weapon_machinegun weapon_blaster` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
+| Gamepad buttons | close range weapon | `s_controller_buttons_menu/controller_bindnames:close range weapon` | `cycleweap weapon_supershotgun weapon_shotgun weapon_chainfist` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
+| Gamepad buttons | explosive weapon | `s_controller_buttons_menu/controller_bindnames:explosive weapon` | `cycleweap weapon_phalanx weapon_rocketlauncher weapon_proxlauncher weapon_grenadelauncher ammo_grenades` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
+| Gamepad buttons | special weapon | `s_controller_buttons_menu/controller_bindnames:special weapon` | `cycleweap weapon_bfg weapon_disintegrator weapon_railgun weapon_hyperblaster ammo_tesla ammo_trap` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
 | Gamepad buttons | best safe weapon | `s_controller_buttons_menu/controller_bindnames:best safe weapon` | `prefweap weapon_railgun weapon_plasmabeam weapon_boomer weapon_hyperblaster weapon_chaingun weapon_supershotgun weapon_etf_rifle weapon_machinegun weapon_shotgun weapon_blaster` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
 | Gamepad buttons | best unsafe weapon | `s_controller_buttons_menu/controller_bindnames:best unsafe weapon` | `prefweap weapon_bfg weapon_disintegrator weapon_phalanx weapon_railgun weapon_rocketlauncher weapon_plasmabeam weapon_boomer weapon_hyperblaster weapon_grenadelauncher weapon_chaingun weapon_proxlauncher ammo_grenades weapon_supershotgun` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
 | Gamepad buttons | center view | `s_controller_buttons_menu/controller_bindnames:center view` | `centerview` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
@@ -355,13 +358,13 @@ Each row binds a command to a key or a button: the menu calls `Key_SetBinding` (
 | Gamepad buttons | next item | `s_controller_buttons_menu/controller_bindnames:next item` | `invnext` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
 | Gamepad buttons | help computer | `s_controller_buttons_menu/controller_bindnames:help computer` | `cmd help` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
 | Gamepad buttons | gyro off / on | `s_controller_buttons_menu/controller_bindnames:gyro off / on` | `+gyroaction` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
-| Gamepad buttons | alt buttons modifier | `s_controller_buttons_menu/controller_bindnames:alt buttons modifier` | `+joyaltselector` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
+| Gamepad buttons | hold for alt set | `s_controller_buttons_menu/controller_bindnames:hold for alt set` | `+joyaltselector` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
 | Gamepad alt buttons | next weapon | `s_controller_alt_buttons_menu/controller_alt_bindnames:next weapon` | `weapnext` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
 | Gamepad alt buttons | previous weapon | `s_controller_alt_buttons_menu/controller_alt_bindnames:previous weapon` | `weapprev` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
-| Gamepad alt buttons | long range: quickswitch 1 | `s_controller_alt_buttons_menu/controller_alt_bindnames:long range: quickswitch 1` | `cycleweap weapon_plasmabeam weapon_boomer weapon_chaingun weapon_etf_rifle weapon_machinegun weapon_blaster` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
-| Gamepad alt buttons | close range: quickswitch 2 | `s_controller_alt_buttons_menu/controller_alt_bindnames:close range: quickswitch 2` | `cycleweap weapon_supershotgun weapon_shotgun weapon_chainfist` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
-| Gamepad alt buttons | explosives: quickswitch 3 | `s_controller_alt_buttons_menu/controller_alt_bindnames:explosives: quickswitch 3` | `cycleweap weapon_phalanx weapon_rocketlauncher weapon_proxlauncher weapon_grenadelauncher ammo_grenades` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
-| Gamepad alt buttons | special: quickswitch 4 | `s_controller_alt_buttons_menu/controller_alt_bindnames:special: quickswitch 4` | `cycleweap weapon_bfg weapon_disintegrator weapon_railgun weapon_hyperblaster ammo_tesla ammo_trap` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
+| Gamepad alt buttons | long range weapon | `s_controller_alt_buttons_menu/controller_alt_bindnames:long range weapon` | `cycleweap weapon_plasmabeam weapon_boomer weapon_chaingun weapon_etf_rifle weapon_machinegun weapon_blaster` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
+| Gamepad alt buttons | close range weapon | `s_controller_alt_buttons_menu/controller_alt_bindnames:close range weapon` | `cycleweap weapon_supershotgun weapon_shotgun weapon_chainfist` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
+| Gamepad alt buttons | explosive weapon | `s_controller_alt_buttons_menu/controller_alt_bindnames:explosive weapon` | `cycleweap weapon_phalanx weapon_rocketlauncher weapon_proxlauncher weapon_grenadelauncher ammo_grenades` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
+| Gamepad alt buttons | special weapon | `s_controller_alt_buttons_menu/controller_alt_bindnames:special weapon` | `cycleweap weapon_bfg weapon_disintegrator weapon_railgun weapon_hyperblaster ammo_tesla ammo_trap` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
 | Gamepad alt buttons | best safe weapon | `s_controller_alt_buttons_menu/controller_alt_bindnames:best safe weapon` | `prefweap weapon_railgun weapon_plasmabeam weapon_boomer weapon_hyperblaster weapon_chaingun weapon_supershotgun weapon_etf_rifle weapon_machinegun weapon_shotgun weapon_blaster` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
 | Gamepad alt buttons | best unsafe weapon | `s_controller_alt_buttons_menu/controller_alt_bindnames:best unsafe weapon` | `prefweap weapon_bfg weapon_disintegrator weapon_phalanx weapon_railgun weapon_rocketlauncher weapon_plasmabeam weapon_boomer weapon_hyperblaster weapon_grenadelauncher weapon_chaingun weapon_proxlauncher ammo_grenades weapon_supershotgun` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
 | Gamepad alt buttons | center view | `s_controller_alt_buttons_menu/controller_alt_bindnames:center view` | `centerview` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
@@ -370,9 +373,9 @@ Each row binds a command to a key or a button: the menu calls `Key_SetBinding` (
 | Gamepad alt buttons | drop item | `s_controller_alt_buttons_menu/controller_alt_bindnames:drop item` | `invdrop` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
 | Gamepad alt buttons | prev item | `s_controller_alt_buttons_menu/controller_alt_bindnames:prev item` | `invprev` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
 | Gamepad alt buttons | next item | `s_controller_alt_buttons_menu/controller_alt_bindnames:next item` | `invnext` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
-| Gamepad alt buttons | use invulnerability | `s_controller_alt_buttons_menu/controller_alt_bindnames:use invulnerability` | `use invulnerability` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
-| Gamepad alt buttons | use rebreather | `s_controller_alt_buttons_menu/controller_alt_bindnames:use rebreather` | `use rebreather` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
-| Gamepad alt buttons | use environment suit | `s_controller_alt_buttons_menu/controller_alt_bindnames:use environment suit` | `use environment suit` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
-| Gamepad alt buttons | use power shield | `s_controller_alt_buttons_menu/controller_alt_bindnames:use power shield` | `use power shield` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
-| Gamepad alt buttons | use quad damage | `s_controller_alt_buttons_menu/controller_alt_bindnames:use quad damage` | `use quad damage` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
+| Gamepad alt buttons | invulnerability | `s_controller_alt_buttons_menu/controller_alt_bindnames:invulnerability` | `use invulnerability` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
+| Gamepad alt buttons | rebreather | `s_controller_alt_buttons_menu/controller_alt_bindnames:rebreather` | `use rebreather` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
+| Gamepad alt buttons | environment suit | `s_controller_alt_buttons_menu/controller_alt_bindnames:environment suit` | `use environment suit` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
+| Gamepad alt buttons | power shield | `s_controller_alt_buttons_menu/controller_alt_bindnames:power shield` | `use power shield` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
+| Gamepad alt buttons | quad damage | `s_controller_alt_buttons_menu/controller_alt_bindnames:quad damage` | `use quad damage` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
 | Gamepad alt buttons | help computer | `s_controller_alt_buttons_menu/controller_alt_bindnames:help computer` | `cmd help` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |

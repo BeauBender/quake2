@@ -87,7 +87,7 @@ static const tm_page_t tm_pages[] = {
 	{"s_addressbook_menu", M_Menu_AddressBook_f},
 	{"s_startserver_menu", M_Menu_StartServer_f, {NULL}, " begin"},
 	{"s_video_menu", M_Menu_Video_f, {NULL}, "apply", true},
-	{"s_ropts_menu", M_Menu_Video_f, {"renderer options..."}, NULL, true},
+	{"s_ropts_menu", M_Menu_Video_f, {"render options..."}, NULL, true},
 	{"s_rt_menu", M_Menu_Video_f, {"ray tracing..."}, NULL, true},
 	{"s_tune_menu", M_Menu_Video_f, {"ray tracing...", "tuning..."}, NULL, true},
 	{"s_opt_menu", M_Menu_Video_f, {"ray tracing...", "optimizer..."}, "run", true},
@@ -744,6 +744,8 @@ TEST(menu_every_item_over_a_server_value_is_saved)
 		int items = 1;
 
 		tm_loading = (n % 2) ? TEXT_BOTH : TEXT_PLAYER;
+		/* the touch controls are an iPhone's (TASK382) */
+		VidRules_SetPlatform(!strcmp(p->page, "s_joy_menu") ? VIDPLAT_IOS : VIDPLAT_MAC);
 
 		if (!p->video && (n / 2) % ARRLEN(tm_runs))
 		{
@@ -793,6 +795,8 @@ TEST(menu_every_item_over_a_server_value_is_saved)
 			}
 		}
 	}
+
+	VidRules_SetPlatform(VIDPLAT_MAC);
 
 	for (int r = 0; r < tm_nrows; r++)
 	{

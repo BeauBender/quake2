@@ -25,10 +25,6 @@
  * =======================================================================
  */
 
-#if defined(__APPLE__)
-#include <TargetConditionals.h>
-#endif
-
 #include "../../client/header/client.h"
 #include "../../client/menu/header/qmenu.h"
 #include "header/qmenu.h"
@@ -63,7 +59,6 @@ static menuaction_s s_ropts_action;
 static menulist_s s_gfx_list;   /* the graphics preset (TASK354) */
 static menulist_s s_renderer_list;
 static menulist_s s_mode_list;
-static menulist_s s_display_list;   /* in the menu on iOS only (VID_PLATFORM) */
 static menulist_s s_uiscale_list;
 static menuslider_s s_brightness_slider;
 static menuslider_s s_fov_slider;
@@ -458,37 +453,6 @@ SetRule(menucommon_s *item, viditem_t id, int scaler)
 }
 
 /*
- * The screen's own items (TASK147): where the window is the whole screen
- * (iOS) they are greyed with their reason (vidrules.c), never hidden;
- * where it is not, the item is left as it is.
- */
-#ifndef VID_PLATFORM   /* the menu test builds this file for the other one too */
-#if defined(__APPLE__) && TARGET_OS_IPHONE
-#define VID_PLATFORM VIDPLAT_IOS
-#else
-#define VID_PLATFORM VIDPLAT_DESKTOP
-#endif
-#endif
-
-static void
-SetScreenRule(menucommon_s *item, vidscr_t id, const char **names)
-{
-	const vidrule_t rule = VidRules_Screen(VID_PLATFORM, id);
-
-	if (!rule.enabled)
-	{
-		menulist_s *list = (menulist_s *)item;
-
-		item->flags |= QMF_GRAYED;
-		item->statusbar = rule.text;
-
-		/* a greyed list shows the one value it has */
-		list->itemnames = names;
-		list->curvalue = 0;
-	}
-}
-
-/*
  * TASK335 slice D: how a change on these pages reaches the renderer.
  * VidRules_Applies decides it for each cvar. A list writes its cvar through
  * ItemWrite as it moves, a slider writes its own and calls SliderChanged.
@@ -598,7 +562,7 @@ Was(const char *cvar)
 	return (was_t){ Cvar_VariableValue(cvar), Cvar_ServerWrote(cvar) };
 }
 
-/* The value with its writer. A server's is not put back over one that is the player's by now ("restore my settings", a
+/* The value with its writer. A server's is not put back over one that is the player's by now ("my own settings", a
    line of their own), only over an item's that took the cvar from the server: took (FIX158, FIX443). */
 static qboolean
 PutBack(const char *cvar, was_t old, qboolean took)
@@ -868,7 +832,7 @@ SizeLine(void)
 		snprintf(text, sizeof(text), "drawn at %dx%d, shown at %dx%d", w, h, sw, sh);
 	}
 	s_size_line.generic.name = text;
-	s_size_line.generic.x = 8 + ((int)strlen(text) - 2) * 4 * SCR_GetMenuScale();	/* its last letter */
+	s_size_line.generic.x = (int)strlen(text) * 4 * SCR_GetMenuScale();	/* its last letter */
 }
 
 static void
@@ -1453,18 +1417,6 @@ RTSetRule(menucommon_s *item, vidrule_t rule)
  * (r_hdr_headroom; empty, below 0 or not finite is no reading), and the
  * peak's note with that headroom beside it.
  */
-#ifndef VID_HDRPLAT   /* the menu test builds this file for the Mac */
-#if defined(__APPLE__) && defined(TARGET_OS_TV) && TARGET_OS_TV
-#define VID_HDRPLAT VIDHDR_TVOS
-#elif defined(__APPLE__) && defined(TARGET_OS_VISION) && TARGET_OS_VISION
-#define VID_HDRPLAT VIDHDR_VISIONOS
-#elif defined(__APPLE__) && TARGET_OS_IPHONE
-#define VID_HDRPLAT VIDHDR_IOS
-#else
-#define VID_HDRPLAT VIDHDR_MAC
-#endif
-#endif
-
 static float
 HdrHeadroom(void)
 {
@@ -1476,7 +1428,7 @@ HdrHeadroom(void)
 static vidrule_t
 HdrRule(int item, const char *renderer, char *note, size_t len)
 {
-	const vidrule_t rule = VidRules_Hdr(item, renderer, VID_HDRPLAT, HdrHeadroom(),
+	const vidrule_t rule = VidRules_Hdr(item, renderer, VidRules_Platform(), HdrHeadroom(),
 			Cvar_VariableValue("r_presentation"), Cvar_VariableValue("r_hdr"));
 
 	if (rule.enabled && item == VIDHDR_ITEM_PEAK)
@@ -1485,6 +1437,49 @@ HdrRule(int item, const char *renderer, char *note, size_t len)
 		return (vidrule_t){ 1, note };
 	}
 	return rule;
+}
+
+/* the value i of a list, or the list's last one: a saved value that the platform lacks shows what runs in its place */
+static int
+ListedValue(const char *const *names, int i)
+{
+	int n = 0;
+
+	while (n < i && names[n + 1])
+	{
+		n++;
+	}
+	return n;
+}
+
+static const char *const *
+DenoiserNames(void)
+{
+	static const char *const names[] = { "off", "bilateral", "MetalFX", NULL };
+	static const char *const spatial_only[] = { "off", "bilateral", NULL };
+
+	return VidRules_Has(PLATITEM_TEMPORAL) ? names : spatial_only;
+}
+
+/* whether the platform has a row of the tuning page, and the values that its list shows there */
+static qboolean
+TuneThere(const vidrt_control_t *c)
+{
+	return VidRules_HdrItem(c->cvar) < 0 || VidRules_Has(PLATITEM_HDR);
+}
+
+static const char *const *
+TuneChoices(const vidrt_control_t *c)
+{
+	static const char *spatial_only[3];
+
+	if (strcmp(c->cvar, "r_metalfx") || VidRules_Has(PLATITEM_TEMPORAL))
+	{
+		return c->choices;
+	}
+	spatial_only[0] = c->choices[0];
+	spatial_only[1] = c->choices[1];
+	return spatial_only;
 }
 
 /*
@@ -1570,7 +1565,7 @@ TuneMenu_Values(void)
 			/* an overridden row shows the value in use: Retro reads r_metalfx as 0, Ray traced as its scaler */
 			const int fx = !strcmp(c->cvar, "r_metalfx") ? MetalFXDecided(NULL) : -1;
 
-			l->curvalue = TuneIndex(c, (fx >= 0) ? (float)fx : Cvar_VariableValue(c->cvar));
+			l->curvalue = ListedValue(l->itemnames, TuneIndex(c, (fx >= 0) ? (float)fx : Cvar_VariableValue(c->cvar)));
 		}
 	}
 }
@@ -1584,7 +1579,7 @@ TuneSide(void)
 
 	if (!bar)
 	{
-		return "A: your settings";
+		return "A: yours";
 	}
 	snprintf(s_tune_status, sizeof(s_tune_status), "%.*s", (int)(bar - spec), spec);
 	return s_tune_status;
@@ -1660,10 +1655,10 @@ TuneMenu_Rules(void)
 		RTSetRule(s_tune_items[i], rule);
 	}
 
-	snprintf(s_tune_ab_text, sizeof(s_tune_ab_text), "A/B: %s", TuneSide());
+	snprintf(s_tune_ab_text, sizeof(s_tune_ab_text), "A/B: %.13s", TuneSide());	/* 18 letters: a long name of a preset is cut */
 	RTSetRule(&s_tune_ab.generic, metal ? (vidrule_t){ 1, "Enter flips A and B; bind a key to rt_ab" } : norule);
 	RTSetRule(&s_tune_stock.generic, metal ? (vidrule_t){ 1, "B is every setting at its default" } : norule);
-	RTSetRule(&s_tune_name.generic, (vidrule_t){ 1, "a preset's name: letters, digits, '_' and '-'" });
+	RTSetRule(&s_tune_name.generic, (vidrule_t){ 1, "letters, digits, '_' and '-'" });
 	RTSetRule(&s_tune_save.generic, nameerr ? (vidrule_t){ 0, nameerr } :
 		(vidrule_t){ 1, "saves to presets/rt-<name>.cfg" });
 	RTSetRule(&s_tune_load.generic, nameerr ? (vidrule_t){ 0, nameerr } :
@@ -1671,7 +1666,7 @@ TuneMenu_Rules(void)
 	RTSetRule(&s_tune_asb.generic, !metal ? norule : nameerr ? (vidrule_t){ 0, nameerr } :
 		(vidrule_t){ 1, "the preset as B; writes no setting" });
 
-	Menu_SetStatusBar(&s_tune_menu, "Esc: back; each change shows on the next frame");
+	Menu_SetStatusBar(&s_tune_menu, "Esc: back; changes show at once");
 }
 
 static void
@@ -1790,7 +1785,7 @@ TuneMenu_Init(void)
 	int y = 0, nl = 0, ns = 0;
 
 	memset(&s_tune_menu, 0, sizeof(s_tune_menu));
-	s_tune_menu.banner = "m_banner_video";
+	s_tune_menu.title = "Tuning";
 	s_tune_menu.keepview = 1;
 	s_tune_rows = 0;
 
@@ -1809,7 +1804,7 @@ TuneMenu_Init(void)
 			memset(l, 0, sizeof(*l));
 			l->generic.type = MTYPE_SPINCONTROL;
 			l->generic.callback = TuneChanged;
-			l->itemnames = (const char **)c->choices;
+			l->itemnames = (const char **)(c->choices ? TuneChoices(c) : NULL);
 			if (c->part == 1 || c->part == 2)
 			{
 				int k = 0;
@@ -1840,10 +1835,13 @@ TuneMenu_Init(void)
 
 		g->name = c->label;
 		g->x = 0;
-		g->y = (y += 10);
+		g->y = (y += TuneThere(c) ? 10 : 0);
 		g->localdata[0] = i;
 		s_tune_items[s_tune_rows++] = g;
-		Menu_AddItem(&s_tune_menu, (void *)g);
+		if (TuneThere(c))
+		{
+			Menu_AddItem(&s_tune_menu, (void *)g);
+		}
 	}
 
 	TuneAddAction(&s_tune_ab, s_tune_ab_text, (y += 20), TuneAB);
@@ -1864,8 +1862,8 @@ TuneMenu_Init(void)
 
 	TuneMenu_Values();
 	TuneMenu_Rules();
-	Menu_Center(&s_tune_menu);
-	s_tune_menu.x = (int)(viddef.width * 0.30f);
+	s_tune_menu.layout = Menu_LayoutLeft;
+	Menu_Layout(&s_tune_menu);
 }
 
 static void
@@ -2004,7 +2002,7 @@ OptMenu_Rules(void)
 	in.pres_why = pres.enabled ? NULL : pres.text;
 	if (!OptSearch_ParseTarget(s_opt_target.buffer, &ms))
 	{
-		snprintf(s_opt_target_err, sizeof(s_opt_target_err), "the target is a frame rate (60) or a frame time (12ms)");
+		snprintf(s_opt_target_err, sizeof(s_opt_target_err), "a frame rate (60) or a frame time (12ms)");
 		in.target_err = s_opt_target_err;
 	}
 	if (nameerr)
@@ -2120,25 +2118,17 @@ static int s_optres_open;
 _Static_assert(sizeof(s_optres_lines) / sizeof(s_optres_lines[0]) >= VIDOPTRES_LINES + OPT_NCV,
 	"the result screen lists every setting a result may set");
 
-/* the screen's place, in the menu's units: the lines, a blank row and the items, centred, but never over the
-   banner (M_Banner: 110 above the middle, as tall as its picture) and ending above the status bar, the last 8;
-   without the blank row where it would not fit. Returns the rows from the first line to the first item */
+/* the screen's place, in the menu's units: the title, the lines, a blank row and the items, centred, ending
+   above the status bar, the last 8; closer together where it would not fit. Returns the rows from the first line to the first item */
 static int
 OptResPlace(menuframework_s *m, int nlines)
 {
 	const float vh = viddef.height / SCR_GetMenuScale();
-	int bw = 0, bh = 0, gap = 1, h;
-	float y, top;
+	const int fits = 20 + 10 * (nlines + 1 + VIDOPTRES_NCHOICES) <= vh - 8, gap = fits ? 1 : 0, title = fits ? 20 : 12;
+	const float y = (vh - 10 * (nlines + gap + VIDOPTRES_NCHOICES) - title) / 2;
 
-	Draw_GetPicSize(&bw, &bh, m->banner);
-	top = vh / 2 - 110 + bh;
-	if (top + 10 * (nlines + 1 + VIDOPTRES_NCHOICES) > vh - 8)
-	{
-		gap = 0;
-	}
-	h = 10 * (nlines + gap + VIDOPTRES_NCHOICES);
-	y = (vh - h) / 2;
-	m->y = (int)((y < top) ? top : y);
+	m->y = (int)((y > 0) ? y : 0) + title;
+	m->titlegap = 10 * (nlines + gap) + title;	/* from it to the first item, with the lines between them */
 	return nlines + gap;
 }
 
@@ -2233,7 +2223,7 @@ M_Menu_OptimizeResult_f(void)
 		return;   /* shown already: it draws the run as it is now */
 	}
 	memset(&s_optres_menu, 0, sizeof(s_optres_menu));
-	s_optres_menu.banner = "m_banner_video";
+	s_optres_menu.title = "Optimizer result";
 	for (int i = 0; i < VIDOPTRES_NCHOICES; i++)
 	{
 		menuaction_s *a = &s_optres_items[i];
@@ -2354,7 +2344,7 @@ OptMenu_Init(void)
 	int y = 0;
 
 	memset(&s_opt_menu, 0, sizeof(s_opt_menu));
-	s_opt_menu.banner = "m_banner_video";
+	s_opt_menu.title = "Optimizer";
 	s_opt_menu.keepview = 1;
 	M_SetArmed(&s_opt_armed, 0);
 	s_opt_note[0] = '\0';
@@ -2367,16 +2357,21 @@ OptMenu_Init(void)
 	for (int p = 0; p < VIDOPT_NPRI; p++)
 	{
 		menulist_s *l = &s_opt_pri[p];
+		const qboolean there = (p == VIDOPT_HDR) ? VidRules_Has(PLATITEM_HDR) :
+			(p == VIDOPT_DENOISE) ? VidRules_Has(PLATITEM_TEMPORAL) : true;
 
 		memset(l, 0, sizeof(*l));
 		l->generic.type = MTYPE_SPINCONTROL;
 		l->generic.name = VidRules_OptimizeLabel(p);
 		l->generic.x = 0;
-		l->generic.y = (y += 10);
+		l->generic.y = (y += there ? 10 : 0);
 		l->generic.localdata[0] = p;
 		l->generic.callback = OptRankChanged;
 		l->itemnames = s_opt_places;
-		Menu_AddItem(&s_opt_menu, (void *)l);
+		if (there)
+		{
+			Menu_AddItem(&s_opt_menu, (void *)l);
+		}
 	}
 
 	OptAddField(&s_opt_target, VidRules_OptimizeLabel(VIDOPT_TARGET), Cvar_VariableString("optimize_target"), 12,
@@ -2392,8 +2387,8 @@ OptMenu_Init(void)
 
 	OptMenu_Values();
 	OptMenu_Rules();
-	Menu_Center(&s_opt_menu);
-	s_opt_menu.x = (int)(viddef.width * 0.30f);
+	s_opt_menu.layout = Menu_LayoutLeft;
+	Menu_Layout(&s_opt_menu);
 }
 
 static void
@@ -2429,7 +2424,7 @@ RTMenu_Rules(void)
 		vidrule_t r = VidRules_RTItem(-1, s_built_renderer, available, 1);
 
 		RTSetRule(&s_rt_tune_action.generic,
-			r.enabled ? (vidrule_t){ 1, "every other setting, A/B and presets, live" } : r);
+			r.enabled ? (vidrule_t){ 1, "the other settings, A/B and presets" } : r);
 	}
 }
 
@@ -2535,7 +2530,7 @@ RTMenu_Init(void)
 	int y = 0, nsw = 0, nsl = 0;
 
 	memset(&s_rt_menu, 0, sizeof(s_rt_menu));
-	s_rt_menu.banner = "m_banner_video";
+	s_rt_menu.title = "Ray tracing";
 	s_rt_menu.keepview = 1;
 	s_rt_rows = 0;
 
@@ -2606,13 +2601,13 @@ RTMenu_Init(void)
 	s_rt_opt_action.generic.x = 0;
 	s_rt_opt_action.generic.y = (y += 10);
 	s_rt_opt_action.generic.callback = OpenOptimizer;
-	s_rt_opt_action.generic.statusbar = "ranks what to give up for a target; nothing is applied without accept";
+	s_rt_opt_action.generic.statusbar = "what to give up for a target frame rate";
 	Menu_AddItem(&s_rt_menu, (void *)&s_rt_opt_action);
 
 	RTMenu_Show();
-	Menu_Center(&s_rt_menu);
 	/* the items on the left, the view to their right left clear to judge */
-	s_rt_menu.x = (int)(viddef.width * 0.30f);
+	s_rt_menu.layout = Menu_LayoutLeft;
+	Menu_Layout(&s_rt_menu);
 }
 
 /* the presentation's status bar: the rule of the mode the list shows, or that it waits for the page to be left */
@@ -2671,14 +2666,14 @@ PresentationInit(int y)
 	{
 		const vidrule_t r = VidRules_PresentationMode(m, s_built_renderer, avail, MetalModeMask());
 
-		/* every mode shown; one that does not apply carries its reason */
+		/* every mode shown; one that does not apply is marked, its reason is the help line */
 		if (r.enabled || VidRules_Renderer(s_built_renderer) != VIDREF_METAL)
 		{
 			snprintf(s_pres_text[m], sizeof(s_pres_text[m]), "%s", p->choices[m]);
 		}
 		else
 		{
-			snprintf(s_pres_text[m], sizeof(s_pres_text[m]), "%s (%s)", p->choices[m], r.text);
+			snprintf(s_pres_text[m], sizeof(s_pres_text[m]), "%s (n/a)", p->choices[m]);
 		}
 		s_pres_names[m] = s_pres_text[m];
 	}
@@ -2697,8 +2692,8 @@ PresentationInit(int y)
 
 /*
  * The performance display (TASK334, vidrules.h): live, never at apply.
- * Every value is shown; the Metal HUD off ref_metal carries its reason in
- * its name and the status bar, and choosing it writes nothing.
+ * Every value is shown; the Metal HUD off ref_metal is marked,
+ * with the reason in the status bar, and choosing it writes nothing.
  */
 static menulist_s s_perf_list;
 static char s_perf_text[VIDPERF_COUNT][48];
@@ -2726,15 +2721,15 @@ PerfDisplayInit(int y)
 	{
 		const perfmode_t r = PerfDisplay_Mode(m, s_built_renderer);
 
-		snprintf(s_perf_text[m], sizeof(s_perf_text[m]), r.enabled ? "%s" : "%s (%s)",
-			PerfDisplay_Name(m), r.text);
+		snprintf(s_perf_text[m], sizeof(s_perf_text[m]), r.enabled ? "%s" : "%s (n/a)",
+			PerfDisplay_Name(m));
 		s_perf_names[m] = s_perf_text[m];
 	}
 	s_perf_names[VIDPERF_COUNT] = NULL;
 
 	memset(&s_perf_list, 0, sizeof(s_perf_list));
 	s_perf_list.generic.type = MTYPE_SPINCONTROL;
-	s_perf_list.generic.name = "performance display";
+	s_perf_list.generic.name = "performance info";
 	s_perf_list.generic.x = 0;
 	s_perf_list.generic.y = y;
 	s_perf_list.generic.callback = PerfDisplayChanged;
@@ -2788,10 +2783,10 @@ GfxAvailable(void)
 	return Cvar_VariableValue("r_rt_available") != 0;
 }
 
-/* how "measure this device" is stopped: with a tap where there may be no key */
-#define GFX_STOPS ((VID_PLATFORM == VIDPLAT_IOS) ? "a tap stops" : "Esc stops")
+/* how "measure speed" is stopped: with a tap where there may be no key */
+#define GFX_STOPS ((VidRules_Platform() == VIDPLAT_MAC) ? "Esc stops" : "a tap stops")
 
-/* the speed that was measured on this GPU ("measure this device"), 0 for none */
+/* the speed that was measured on this GPU ("measure speed"), 0 for none */
 static float
 GfxMeasured(void)
 {
@@ -2862,7 +2857,7 @@ GfxDisplayHdr(int look)
 {
 	const vidgfx_look_t *l = VidRules_GfxLook(look);
 
-	return l && VidRules_Hdr(VIDHDR_ITEM_ON, s_built_renderer, VID_HDRPLAT, HdrHeadroom(),
+	return l && VidRules_Hdr(VIDHDR_ITEM_ON, s_built_renderer, VidRules_Platform(), HdrHeadroom(),
 		(float)atof(l->presentation), 0.0f).enabled;
 }
 
@@ -3196,7 +3191,7 @@ GfxRefused(qboolean failed)
 	if (back)
 	{
 		s_kept.found = s_gfx_try.found;
-		if (Cvar_VariableString(VIDGFX_SAVED_CVAR)[0])	/* else "restore my settings" has emptied it since */
+		if (Cvar_VariableString(VIDGFX_SAVED_CVAR)[0])	/* else "my own settings" has emptied it since */
 		{
 			Cvar_Set(VIDGFX_SAVED_CVAR, s_gfx_try.save);
 		}
@@ -3457,19 +3452,19 @@ GfxMenu_Init(void)
 	int y = 0;
 
 	memset(&s_gfx_menu, 0, sizeof(s_gfx_menu));
-	s_gfx_menu.banner = "m_banner_video";
+	s_gfx_menu.title = "Preset actions";
 	M_SetArmed(&s_gfx_fit_armed, 0);
 	M_SetArmed(&s_gfx_speed_armed, 0);
 	s_gfx_speed_ended = false;
 
-	GfxAction(&s_gfx_restore, "restore my settings", (y += 10), GfxRestore);
+	GfxAction(&s_gfx_restore, "my own settings", (y += 10), GfxRestore);
 	GfxAction(&s_gfx_fit, "fit to this Mac", (y += 10), GfxFit);
-	GfxAction(&s_gfx_speed, "measure this device", (y += 10), GfxMeasure);
-	GfxAction(&s_gfx_upscale, "upscale textures...", (y += 20), GfxUpscale);
+	GfxAction(&s_gfx_speed, "measure speed", (y += 10), GfxMeasure);
+	GfxAction(&s_gfx_upscale, "upscale textures", (y += 20), GfxUpscale);
 
 	memset(&s_gfx_pak, 0, sizeof(s_gfx_pak));
 	s_gfx_pak.generic.type = MTYPE_FIELD;
-	s_gfx_pak.generic.name = "re-release pak0.pak";
+	s_gfx_pak.generic.name = "re-release pak0";
 	s_gfx_pak.generic.flags = QMF_LEFT_JUSTIFY;
 	s_gfx_pak.generic.x = 0;
 	s_gfx_pak.generic.y = (y += 10);
@@ -3485,9 +3480,8 @@ GfxMenu_Init(void)
 	Menu_AddItem(&s_gfx_menu, (void *)&s_gfx_import);
 
 	GfxMenu_Rules();
-	Menu_Center(&s_gfx_menu);
-	/* at a virtual width of 320 the labels (19 characters at most) and the field end on the screen */
-	s_gfx_menu.x = (int)(viddef.width * 0.55f);
+	s_gfx_menu.layout = Menu_LayoutColumns;
+	Menu_Layout(&s_gfx_menu);
 }
 
 static void
@@ -3610,12 +3604,6 @@ VideoMenu_Init(void)
 		NULL
 	};
 
-	/* what a greyed screen item shows (SetScreenRule) */
-	static const char *on_names[] = { "on", NULL };
-	static const char *whole_names[] = { "the whole screen", NULL };
-	static const char *native_names[] = { "native", NULL };
-	static const char *metal_names[] = { "metal", NULL };
-
 	static const char *fullscreen_names[] = {
 		"no",
 		"native fullscreen",
@@ -3692,20 +3680,22 @@ VideoMenu_Init(void)
 		gl_anisotropic = Cvar_Get("r_anisotropic", "0", CVAR_ARCHIVE);
 	}
 
-	s_video_menu.x = viddef.width * 0.50;
+	s_video_menu.layout = Menu_LayoutColumns;
 	s_video_menu.nitems = 0;
 	s_video_menu.banner = "m_banner_video";
 
 	/* the graphics preset (TASK354) first, its actions' page after it */
 	GfxInit(y);
 	s_gfx_action.generic.callback = OpenGfxActions;
-	y += 20;
+	y += 10;
 
+	/* the screen's own items: built on every platform, since "apply" compares what they hold, and on the page where
+	   the platform has them */
 	s_renderer_list.generic.type = MTYPE_SPINCONTROL;
 	s_renderer_list.generic.statusbar = VidRules_AppliesText("vid_renderer", s_built_renderer);
 	s_renderer_list.generic.name = "renderer";
 	s_renderer_list.generic.x = 0;
-	s_renderer_list.generic.y = y;
+	s_renderer_list.generic.y = (y += VidRules_Row(PLATITEM_SCREEN, 10));
 	s_renderer_list.itemnames = renderers;
 	s_renderer_list.curvalue = Renderer_GetRenderer();
 
@@ -3713,7 +3703,7 @@ VideoMenu_Init(void)
 	s_mode_list.generic.statusbar = VidRules_AppliesText("r_mode", s_built_renderer);
 	s_mode_list.generic.name = "video mode";
 	s_mode_list.generic.x = 0;
-	s_mode_list.generic.y = (y += 10);
+	s_mode_list.generic.y = (y += VidRules_Row(PLATITEM_SCREEN, 10));
 	s_mode_list.itemnames = resolutions;
 
 	if (r_mode->value >= 0)
@@ -3859,37 +3849,19 @@ VideoMenu_Init(void)
 	s_fs_box.generic.statusbar = VidRules_AppliesText("vid_fullscreen", s_built_renderer);
 	s_fs_box.generic.name = "fullscreen";
 	s_fs_box.generic.x = 0;
-	s_fs_box.generic.y = (y += 10);
+	s_fs_box.generic.y = (y += VidRules_Row(PLATITEM_SCREEN, 10));
 	s_fs_box.itemnames = fullscreen_names;
 	s_fs_box.curvalue = isfinite(vid_fullscreen->value) ? (int)vid_fullscreen->value : 0;
-
-	/* iOS has one screen: the display is shown greyed with its reason (the desktop menu has no such row, its display is a cvar) */
-	if (VID_PLATFORM == VIDPLAT_IOS)
-	{
-		static const char *display_names[] = { "this screen", NULL };
-
-		s_display_list.generic.type = MTYPE_SPINCONTROL;
-		s_display_list.generic.name = "display";
-		s_display_list.generic.x = 0;
-		s_display_list.generic.y = (y += 10);
-		s_display_list.itemnames = display_names;
-		s_display_list.curvalue = 0;
-		SetScreenRule(&s_display_list.generic, VIDSCR_DISPLAY, display_names);
-	}
 
 	s_vsync_list.generic.type = MTYPE_SPINCONTROL;
 	s_vsync_list.generic.callback = VsyncChanged;
 	s_vsync_list.generic.statusbar = VidRules_AppliesText("r_vsync", s_built_renderer);
 	s_vsync_list.generic.name = "vertical sync";
 	s_vsync_list.generic.x = 0;
-	s_vsync_list.generic.y = (y += 10);
+	s_vsync_list.generic.y = (y += VidRules_Row(PLATITEM_SCREEN, 10));
 	s_vsync_list.itemnames = yesno_names;
 	s_vsync_list.curvalue = (r_vsync->value != 0);
-	SetScreenRule(&s_vsync_list.generic, VIDSCR_VSYNC, on_names);
 
-	SetScreenRule(&s_fs_box.generic, VIDSCR_FULLSCREEN, whole_names);
-	SetScreenRule(&s_mode_list.generic, VIDSCR_MODE, native_names);
-	SetScreenRule(&s_renderer_list.generic, VIDSCR_RENDERER, metal_names);
 
 	s_af_list.generic.type = MTYPE_SPINCONTROL;
 	s_af_list.generic.callback = AnisoChanged;
@@ -3966,7 +3938,6 @@ VideoMenu_Init(void)
 		float v = Cvar_VariableValue("r_metalfx");
 		static char scaler_text[4][40];
 		static const char *scaler_names[5];
-		static const char *denoiser_names[] = { "off", "bilateral", "MetalFX", NULL };
 		static const char *hits_names[] = { "screen space", "world space", NULL };
 		static const char *na_names[] = { "n/a", NULL };
 		/* read without creating it: the ray-tracing code owns it */
@@ -3974,7 +3945,10 @@ VideoMenu_Init(void)
 		const float hits = Cvar_VariableValue("r_rt_water_hits");
 		const int water = VidRules_WaterOn(Cvar_VariableValue("r_rt_water"));
 
-		for (int i = 0; i < 4; i++)
+		/* the platform's: a saved one that it lacks shows the one that runs in its place */
+		const int scalers = VidRules_Has(PLATITEM_TEMPORAL) ? 4 : 2;
+
+		for (int i = 0; i < scalers; i++)
 		{
 			if (VidRules_ScalerModeAvailable(mask, i))
 			{
@@ -3986,7 +3960,7 @@ VideoMenu_Init(void)
 				scaler_names[i] = scaler_text[i];
 			}
 		}
-		scaler_names[4] = NULL;
+		scaler_names[scalers] = NULL;
 
 		s_mfx_scaler_list.generic.type = MTYPE_SPINCONTROL;
 		s_mfx_scaler_list.generic.name = "MetalFX scaler";
@@ -3994,7 +3968,7 @@ VideoMenu_Init(void)
 		s_mfx_scaler_list.generic.y = (sy += 20);
 		s_mfx_scaler_list.generic.callback = MetalScalerChanged;
 		s_mfx_scaler_list.itemnames = scaler_names;
-		s_mfx_scaler_list.curvalue = VidRules_ScalerIndex(v);
+		s_mfx_scaler_list.curvalue = ListedValue(scaler_names, VidRules_ScalerIndex(v));
 		s_mfx_scaler_prev = s_mfx_scaler_list.curvalue;
 
 		s_mfx_scale_list.generic.type = MTYPE_SPINCONTROL;
@@ -4024,8 +3998,8 @@ VideoMenu_Init(void)
 		s_denoiser_list.generic.name = "denoiser";
 		s_denoiser_list.generic.x = 0;
 		s_denoiser_list.generic.y = (sy += 10);
-		s_denoiser_list.itemnames = denoiser_names;
-		s_denoiser_list.curvalue = VidRules_DenoiserIndex(dn);
+		s_denoiser_list.itemnames = (const char **)DenoiserNames();
+		s_denoiser_list.curvalue = ListedValue(s_denoiser_list.itemnames, VidRules_DenoiserIndex(dn));
 
 		s_rtw_hits_list.generic.type = MTYPE_SPINCONTROL;
 		s_rtw_hits_list.generic.callback = ListChanged;
@@ -4178,7 +4152,7 @@ VideoMenu_Init(void)
 	/* The renderer's own settings are a page of their own, with
 	   every item in it always shown. */
 	s_ropts_action.generic.type = MTYPE_ACTION;
-	s_ropts_action.generic.name = "renderer options...";
+	s_ropts_action.generic.name = "render options...";
 	s_ropts_action.generic.x = 0;
 	s_ropts_action.generic.y = (y += 10);
 	s_ropts_action.generic.callback = OpenRendererOptions;
@@ -4207,23 +4181,25 @@ VideoMenu_Init(void)
 	s_apply_action.generic.type = MTYPE_ACTION;
 	s_apply_action.generic.name = "apply";
 	s_apply_action.generic.x = 0;
-	s_apply_action.generic.y = (y += 10);
+	s_apply_action.generic.y = (y += VidRules_Row(PLATITEM_SCREEN, 10));
 	s_apply_action.generic.callback = ApplyChanges;
 
 	Menu_AddItem(&s_video_menu, (void *)&s_gfx_list);
 	Menu_AddItem(&s_video_menu, (void *)&s_gfx_action);
-	Menu_AddItem(&s_video_menu, (void *)&s_renderer_list);
-	Menu_AddItem(&s_video_menu, (void *)&s_mode_list);
+	if (VidRules_Has(PLATITEM_SCREEN))
+	{
+		Menu_AddItem(&s_video_menu, (void *)&s_renderer_list);
+		Menu_AddItem(&s_video_menu, (void *)&s_mode_list);
+	}
 
 	Menu_AddItem(&s_video_menu, (void *)&s_brightness_slider);
 	Menu_AddItem(&s_video_menu, (void *)&s_fov_slider);
 	Menu_AddItem(&s_video_menu, (void *)&s_uiscale_list);
-	Menu_AddItem(&s_video_menu, (void *)&s_fs_box);
-	if (VID_PLATFORM == VIDPLAT_IOS)
+	if (VidRules_Has(PLATITEM_SCREEN))
 	{
-		Menu_AddItem(&s_video_menu, (void *)&s_display_list);
+		Menu_AddItem(&s_video_menu, (void *)&s_fs_box);
+		Menu_AddItem(&s_video_menu, (void *)&s_vsync_list);
 	}
-	Menu_AddItem(&s_video_menu, (void *)&s_vsync_list);
 	Menu_AddItem(&s_video_menu, (void *)&s_af_list);
 	Menu_AddItem(&s_video_menu, (void *)&s_filter_list);
 	Menu_AddItem(&s_video_menu, (void *)&s_ropts_action);
@@ -4231,17 +4207,19 @@ VideoMenu_Init(void)
 	Menu_AddItem(&s_video_menu, (void *)&s_pres_list);
 	Menu_AddItem(&s_video_menu, (void *)&s_perf_list);
 	Menu_AddItem(&s_video_menu, (void *)&s_defaults_action);
-	Menu_AddItem(&s_video_menu, (void *)&s_apply_action);
+	if (VidRules_Has(PLATITEM_SCREEN))
+	{
+		Menu_AddItem(&s_video_menu, (void *)&s_apply_action);
+	}
 
 	Menu_SetStatusBar(&s_video_menu, NULL);
-	Menu_Center(&s_video_menu);
-	s_video_menu.x -= 8;
+	Menu_Layout(&s_video_menu);
 
 	/* the renderer's page */
-	s_ropts_menu.x = viddef.width * 0.50;
+	s_ropts_menu.layout = Menu_LayoutColumns;
 	s_ropts_menu.nitems = 0;
 	s_ropts_menu.cursor = 0;
-	s_ropts_menu.banner = "m_banner_video";
+	s_ropts_menu.title = "Renderer options";
 
 	Menu_AddItem(&s_ropts_menu, (void *)&s_intensity_slider);
 	Menu_AddItem(&s_ropts_menu, (void *)&s_overbrightbits_slider);
@@ -4256,12 +4234,14 @@ VideoMenu_Init(void)
 	Menu_AddItem(&s_ropts_menu, (void *)&s_ao_scale_list);
 	Menu_AddItem(&s_ropts_menu, (void *)&s_ao_rays_list);
 	Menu_AddItem(&s_ropts_menu, (void *)&s_colorspace_list);
-	Menu_AddItem(&s_ropts_menu, (void *)&s_hdr_list);
-	Menu_AddItem(&s_ropts_menu, (void *)&s_hdr_peak_slider);
+	if (VidRules_Has(PLATITEM_HDR))
+	{
+		Menu_AddItem(&s_ropts_menu, (void *)&s_hdr_list);
+		Menu_AddItem(&s_ropts_menu, (void *)&s_hdr_peak_slider);
+	}
 
 	Menu_SetStatusBar(&s_ropts_menu, "Esc: back to the video menu");
-	Menu_Center(&s_ropts_menu);
-	s_ropts_menu.x -= 8;
+	Menu_Layout(&s_ropts_menu);
 
 	s_built = (choices_t){ s_gfx_opened, s_gfx_found, s_renderer_list.curvalue, s_mode_list.curvalue, s_fs_box.curvalue, 0 };
 }
