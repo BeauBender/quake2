@@ -1564,6 +1564,61 @@ TEST(game_open_for_days)
 	T_CHECK(unlink(va("%s/%s", FS_Gamedir(), T450_LIB)) == 0);
 }
 
+/* A kick far out of every range, and the view that the server sends after the
+   frame (FIX472). */
+static void
+t380_view_child(void *arg)
+{
+	static const float kicks[] = {1e10f, -1e10f, 3e38f, -3e38f};
+	gclient_t *client;
+	int i, j;
+
+	t450_start();
+	client = ge->edicts[1].client;
+
+	for (i = 0; i < (int)ARRLEN(kicks); i++)
+	{
+		for (j = 0; j < 3; j++)
+		{
+			client->kick_angles[j] = kicks[i];
+		}
+
+		ge->RunFrame();
+
+		/* the frame has used the kick up */
+		T_CHECK(client->kick_angles[PITCH] == 0);
+
+		for (j = 0; j < 3; j++)
+		{
+			T_CHECK(fabs(client->ps.kick_angles[j]) <= (1 << 20));
+		}
+	}
+
+	/* a kick of a gun stays what it is */
+	client->kick_angles[PITCH] = -2;
+	ge->RunFrame();
+	T_CHECK(fabs(client->ps.kick_angles[PITCH] + 2) < 0.5);
+	printf("t450 end\n");
+}
+
+/* Kills: G_BoundView not called at the end of a player's frame. */
+TEST(game_view_that_is_sent_is_in_range)
+{
+	static char out[16384];
+
+	/* no monsters: a hit would kick the view, too */
+	t450_map("{\n\"classname\" \"worldspawn\"\n}\n"
+		"{\n\"classname\" \"info_player_start\"\n\"origin\" \"0 0 32\"\n}\n");
+	t450_module();
+
+	if ((t_expect_exit(t380_view_child, NULL, out, sizeof(out)) != 0) || !strstr(out, "t450 end"))
+	{
+		t_fail(__FILE__, __LINE__, "%s", (strlen(out) > 400) ? out + strlen(out) - 400 : out);
+	}
+
+	T_CHECK(unlink(va("%s/%s", FS_Gamedir(), T450_LIB)) == 0);
+}
+
 static edict_t *
 t488_class(const char *class)
 {
