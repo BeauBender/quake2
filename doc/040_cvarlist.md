@@ -756,8 +756,10 @@ In the menu each setting of this section that the menu has applies at once.
 
 * **r_retexturing**: If set to `1` (the default) and a retexturing pack
   is installed, the high resolution textures are used.
-  Read as a texture loads. In the menu it applies when the page is left,
-  with a graphics preset that changes it.
+  Read as a texture loads. In the menu, "fine textures..." of Video
+  options, "preset actions...", switches it.
+  In the menu it applies when the page is left, as with a graphics preset
+  that changes it.
 
 * **r_scale8bittextures**: If set to `1`, scale up all 8bit textures.
   In the Metal renderer an 8bit
@@ -1405,7 +1407,8 @@ again on its way to the screen, and the line does not say so.
   Defaults to `0`. Read when a model loads, so a change applies after
   `vid_restart` (or on the next map for a model not yet loaded). Saved
   with the configuration.
-  In the menu it applies when the page is left, with a graphics preset
+  In the menu it is "fine models" of "Textures and models".
+  In the menu it applies when the page is left, as with a graphics preset
   that changes it.
 
 * **r_metalfx**: The scaler. `0` (the default) is none. `1` is

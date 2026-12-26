@@ -71,7 +71,7 @@ done
 d=$(cd "$(dirname "$0")" && pwd -P)
 by=" with $b"
 if [ "$b" = vt ] && [ -n "${FAKE_VT_NO_MODEL:-}" ]; then
-	echo "upscale_textures: vt: VideoToolbox's super-resolution model is not on this machine: fetch it from the menu (Video, preset actions, fine textures, VideoToolbox ML); nothing written"
+	echo "upscale_textures: vt: VideoToolbox's super-resolution model is not on this machine: fetch it from the menu (Textures and models, VideoToolbox ML); nothing written"
 	exit 0
 fi
 if [ "$b" = vt ]; then

@@ -997,6 +997,84 @@ CL_UpscalePlan(int factor, int force, upscale_plan_t *plan)
 	StrList_Free(&sources);
 }
 
+/*
+ * CL_UpscaleAnyCopy for the loose files of dir in the search path base, and
+ * of the directories below it. *left is how many names may be looked at yet.
+ */
+static int
+CL_UpscaleAnyLoose(const char *base, const char *dir, int *left)
+{
+	const size_t skip = strlen(base) + 1;
+	strlist_t dirs;
+	int d, any = 0;
+
+	StrList_Init(&dirs, 0);
+	StrList_Append(&dirs, dir);
+
+	/* CL_UpscaleListDir keeps dirs.num at most UPSCALE_MAX_DIRS */
+	for (d = 0; !any && (d < dirs.num); d++)
+	{
+		char pattern[MAX_OSPATH];
+		const char *path;
+
+		Com_sprintf(pattern, sizeof(pattern), "%s/%s/*", base, dirs.data[d]);
+
+		for (path = Sys_FindFirst(pattern, 0, 0); path && (*left > 0); path = Sys_FindNext(0, 0))
+		{
+			int cut, refused = 0;
+
+			(*left)--;
+
+			/* a directory or a dead link can have a picture's name */
+			if (CL_UpscaleIsCopy(path + skip) && Sys_IsFile(path))
+			{
+				any = 1;
+				break;
+			}
+
+			if (Sys_IsDir(path))
+			{
+				CL_UpscaleListDir(&dirs, path + skip, &cut, &refused);
+			}
+		}
+
+		Sys_FindClose();
+	}
+
+	StrList_Free(&dirs);
+
+	return any;
+}
+
+int
+CL_UpscaleAnyCopy(void)
+{
+	const char *first = FS_NextPath(NULL), *base;
+	int left = UPSCALE_MAX_FILES;
+
+	/* a file of a pak is one, and its name is in memory */
+	if (FS_AnyInPacks(CL_UpscaleIsCopy))
+	{
+		return 1;
+	}
+
+	/* the game directory, where a run writes, comes first, and once more in its place */
+	for (base = first; base; base = FS_NextPath(base))
+	{
+		int k;
+
+		for (k = 0; (k < UPSCALE_KINDS) && ((base == first) || strcmp(base, first)); k++)
+		{
+			if (CL_UpscaleAnyLoose(base, CL_UpscaleKind(k)->dir, &left))
+			{
+				return 1;
+			}
+		}
+	}
+
+	return 0;
+}
+
 int
 CL_UpscaleLast(char *out, size_t size)
 {

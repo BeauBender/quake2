@@ -2,10 +2,11 @@
 
 **Agreed: this is the order that the settings menus get, in nine slices (the table under "The slices").** Built so far:
 slice 1, "Titles, widths, heights; what the platform lacks is not there", slice 2, "The row that switches and opens;
-Options, Mouse and keys, Touch controls", slice 3, "Gamepad, Buttons, Stick tuning, Gyro", and slice 4, "What a preset
-sets". Slices 5 to 9 are not built: until each is, the menus are as [`AUDIT.md`](AUDIT.md) lists them.
-[`TASK384.md`](../runbook/TASK384.md) says what slices 1 and 2 did and what they left, [`TASK386.md`](../runbook/TASK386.md)
-the same of slice 3, and [`TASK385.md`](../runbook/TASK385.md) of slice 4.
+Options, Mouse and keys, Touch controls", slice 3, "Gamepad, Buttons, Stick tuning, Gyro", slice 4, "What a preset
+sets", and slice 6, "Textures and models". Slices 5 and 7 to 9 are not built: until each is, the menus are as
+[`AUDIT.md`](AUDIT.md) lists them. [`TASK384.md`](../runbook/TASK384.md) says what slices 1 and 2 did and what they left,
+[`TASK386.md`](../runbook/TASK386.md) the same of slice 3, [`TASK385.md`](../runbook/TASK385.md) of slice 4, and
+[`TASK387.md`](../runbook/TASK387.md) of slice 6.
 
 TASK382 (#1654), step 5, second round. It takes the menus of
 [`AUDIT.md`](AUDIT.md) with the Metal renderer as the only one, which it is since step 4 of the card. "Today" is commit
@@ -101,8 +102,8 @@ Main menu
 | `r_rt_denoiser` | Ray tracing: denoiser |
 | `r_hdr` (Quality: on where the display can) | Video: HDR... |
 | `r_metalfx`, `r_metalfx_scale` | Video: MetalFX...; MetalFX: scaler, 3D resolution |
-| `r_retexturing` | Video: fine textures... (no item shows it today) |
-| `r_md5` | Textures and models: fine models (no item shows it today) |
+| `r_retexturing` | Video: fine textures... (Preset actions until slice 7) |
+| `r_md5` | Textures and models: fine models |
 | `r_anisotropic` | Textures and models: anisotropy |
 
 **The mark.** A `*` before a value: the preset chose it and it is still so. A setting without a mark is the player's; a
@@ -639,8 +640,8 @@ info).
 | (drawn at, shown at) | Renderer options: drawn at ..., shown at ... | both | never | a line to read |
 | fit 3D resolution | Preset actions: fit to this Mac | both | MetalFX is off, or no preset is in force: `videomenu.c:3255`; "choose a preset first"; or the size is full | ENDS the game; times the sizes |
 | **Textures and models** | | | | |
-| fine models | new | both | never | the monsters of the re-release |
-| texture filter | Video: texture filter | both | never | pixelated: the look of 1997 |
+| fine models | new | both | under a library of the player's own; "Metal renderer only" | the monsters of the re-release |
+| texture filter | Video: texture filter | both | under a library of the player's own; "not available in this renderer" | pixelated: the look of 1997 |
 | anisotropy | Video: aniso filtering | both | never | keeps floors sharp far away |
 | copy size | Upscale textures: factor | both | never | the size of the copies made below |
 | write again | Upscale textures: write again | both | never | yes: replaces the files there |
@@ -729,7 +730,7 @@ it once, and because the first look of Video is then the same on every device.
 
 ## The slices
 
-They come after step 4 of the card, which is done. Slices 1 and 2 are TASK384 (#1672), slice 3 is TASK386 (#1674), slice 4 is TASK385 (#1673). Each leaves every setting reachable. Line counts are estimates, tests and documents
+They come after step 4 of the card, which is done. Slices 1 and 2 are TASK384 (#1672), slice 3 is TASK386 (#1674), slice 4 is TASK385 (#1673), slice 6 is TASK387 (#1676). Each leaves every setting reachable. Line counts are estimates, tests and documents
 included. Every slice updates its rows of `AUDIT.md` and the menu paths in `doc/030_configuration.md` and
 `doc/040_cvarlist.md`, and passes `tests/check-menu-audit.sh`, `tests/check-video-menu.sh` and `make test`.
 
@@ -740,7 +741,7 @@ included. Every slice updates its rows of `AUDIT.md` and the menu paths in `doc/
 | 3 (built) | Gamepad, Buttons, Stick tuning, Gyro | 650 | the same rows with and without rumble, gyro, local space, acceleration; both sets of buttons bind what they bound |
 | 4 (built) | What a preset sets: the five switches; "effects" as switches; which values are the preset's; Custom and its line | 600 | `test_gfx_saved.c`: a switch on before Performance is off after it and back after "go back to"; saves of older builds, with `r_presentation 1` too; FIX534's tests stay |
 | 5 | Ray tracing and its amounts | 750 | the table "what wins", a case for each row; a new rule of `check-menu-audit.sh`: a cvar has one row, with a list of exceptions |
-| 6 | Textures and models | 450 | no VideoToolbox and no MetalFX spatial off the Mac; the line says when the files are missing |
+| 6 (built) | Textures and models | 450 | no VideoToolbox and no MetalFX spatial off the Mac; the line says when the files are missing |
 | 7 | Video; HDR; MetalFX; "preset actions..." and "renderer options..." go | 800 | the three states, each mark; a preset changes the four rows before it is written; a stale Quality is fitted by Enter |
 | 8 | The preview, on FIX533 | 500 | the panel clear of the touch pad at phone sizes in both directions; dimmed where there is no room; the line for each moment; one scene for one change |
 | 9 | Advanced and the optimizer; the retired words | 650 | "keep the result" does all that "accept" did; no text of the menus says "presentation", "Enhanced" or "preset" for another thing |
@@ -770,6 +771,6 @@ question about frame generation is answered by the new rule.
 ## What this does not show
 
 The pages are drawn by a script from one list of names, values and help lines, which refused any that was too long and any
-row of `AUDIT.md` that was forgotten. They are not pictures of the game, slices 1 to 4 alone are built, and nobody has tried them. The
+row of `AUDIT.md` that was forgotten. They are not pictures of the game, slices 1 to 4 and 6 alone are built, and nobody has tried them. The
 space beside the panel is worked out from the code, not measured on a phone or an iPad. That "effects" as switches look like
 Enhanced is shown by a test of what the renderer reads (slice 4), not by a frame of each. A row under a finger is as tall as today.

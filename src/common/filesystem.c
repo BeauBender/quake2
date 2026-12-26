@@ -1851,6 +1851,30 @@ FS_ListFiles2(const char *findname,
 }
 
 /*
+ * Whether a file of a pak that is searched has a name that wanted takes. It
+ * ends at the first, where FS_ListFiles2 lists them all.
+ */
+qboolean
+FS_AnyInPacks(int (*wanted)(const char *name))
+{
+	const fsSearchPath_t *search;
+	int i;
+
+	for (search = fs_searchPaths; search; search = search->next)
+	{
+		for (i = 0; search->pack && (i < search->pack->numFiles); i++)
+		{
+			if (wanted(search->pack->files[i].name))
+			{
+				return true;
+			}
+		}
+	}
+
+	return false;
+}
+
+/*
  * Comparator for mod sorting
  */
 static int

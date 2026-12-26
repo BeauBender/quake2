@@ -13,7 +13,7 @@ extern int effects;
 #define E(name) long name(void); long name(void) { effects++; return 0; }
 
 F(CalcFov) F(Cbuf_Execute) F(CL_Disconnect) E(CL_PingServers_f) F(CL_Quit_f)
-F(CL_UpscaleMetalFXAvailable) F(CL_UpscaleVTAvailable)
+F(CL_UpscaleVTAvailable)
 F(CL_UpscaleVTFacts) F(CL_UpscaleVTFetchStart)
 F(CL_UpscaleVTState) F(COM_Parse)
 F(Com_Printf) F(COM_StripExtension2) F(Con_ClearNotify)
