@@ -2757,11 +2757,12 @@ ConsoleFunc(void *unused)
 }
 
 /*
- * UPSCALE TEXTURES MENU (TASK124): upscale_textures from the menu. The
- * factor, whether files already there are written again, and one item
- * per backend, which opens its confirm page (below). A backend that
- * is not available here is shown greyed with its reason, never hidden.
- * Opening the page makes no Metal or MetalFX object (decision 0012): it
+ * UPSCALE TEXTURES (TASK124): upscale_textures from the menu, as rows of
+ * the page "Textures and models" (TASK387, videomenu.c). The size of the
+ * copies, whether files already there are written again, and one item
+ * per backend, which opens its confirm page (below). A backend that the
+ * platform has and this device cannot use is greyed with its reason.
+ * Adding the rows makes no Metal or MetalFX object (decision 0012): it
  * asks CL_UpscaleMetalFXAvailable, and a run finds the rest out itself.
  * The vt item (TASK167) likewise asks CL_UpscaleVTAvailable, at the
  * selected factor, and CL_UpscaleVTFetchState, each frame; neither makes
@@ -2769,7 +2770,6 @@ ConsoleFunc(void *unused)
  * make, is the one thing that starts the model's download (decision
  * 0013): it runs on its own while the item shows that it is fetching.
  */
-static menuframework_s s_upscale_menu;
 static menulist_s s_upscale_factor_list;
 static menulist_s s_upscale_force_box;
 static menuaction_s s_upscale_scale2x_action;
@@ -2789,7 +2789,7 @@ static char s_upscale_vt_reason[192];
  * started from the console opens no page. While a run is under way the
  * backend items are greyed with that reason.
  */
-#define UPSCALE_SAY_BUSY "a run is under way"
+#define UPSCALE_SAY_BUSY "a run is on"
 
 static menuframework_s s_upscale_confirm_menu;
 static menuaction_s s_upscale_start_action;
@@ -2956,7 +2956,7 @@ UpscaleStartFunc(void *unused)
 	s_upscale_progress_menu.draw = UpscaleProgress_MenuDraw;
 	s_upscale_progress_menu.key = UpscaleProgress_MenuKey;
 
-	/* the confirm page goes; Back from the progress page is the upscale page */
+	/* the confirm page goes; Back from the progress page is the page of the rows */
 	M_PopMenu(true);
 	M_PushMenu(&s_upscale_progress_menu);
 }
@@ -2983,6 +2983,7 @@ UpscaleRun(upscale_backend_t backend)
 	upscale_plan_t plan;
 	char freetext[64];
 
+	M_TexturesApply();	/* a restart that comes later would end the run */
 	CL_UpscalePlan(factor, s_upscale_force_box.curvalue, &plan);
 	s_upscale_backend = backend;
 
@@ -3139,12 +3140,12 @@ UpscaleItemsUpdate(void)
 	}
 
 	s_upscale_scale2x_action.generic.flags &= ~QMF_GRAYED;
-	s_upscale_scale2x_action.generic.statusbar = "keeps pixel-art edges, adds no detail";
+	s_upscale_scale2x_action.generic.statusbar = "makes them; keeps pixel edges";
 
 	if (s_upscale_metalfx_ok)
 	{
 		s_upscale_metalfx_action.generic.flags &= ~QMF_GRAYED;
-		s_upscale_metalfx_action.generic.statusbar = "Apple's scaler; scale2x if unsupported";
+		s_upscale_metalfx_action.generic.statusbar = "makes them with Apple's scaler";
 	}
 	else
 	{
@@ -3153,39 +3154,40 @@ UpscaleItemsUpdate(void)
 	}
 }
 
-static void
-Upscale_MenuDraw(menuframework_s *m)
+/* the rows as they are now: at each drawing of their page, and it reads no file */
+void
+M_UpscaleRowsRules(void)
+{
+	UpscaleItemsUpdate();
+}
+
+/* the model's download, once, from y down: its own message, with its progress if macOS reports it */
+void
+M_UpscaleRowsSay(int y)
 {
 	char text[256], why[8];
 
-	UpscaleItemsUpdate();
-	Default_MenuDraw(m);
-
-	/* the model's download, once: its own message, with its progress if macOS reports it */
 	if (CL_UpscaleVTFetchText(CL_UpscaleVTFetchState(why, sizeof(why)),
 		CL_UpscaleVTFetchPercent(), text, sizeof(text)))
 	{
-		UpscaleDrawLines(text, m->y + 70);
+		UpscaleDrawLines(text, y);
 	}
 }
 
-static void
-Upscale_MenuInit(void)
+/* adds the rows to the page, from y down, as many as the platform has; the y of the last one. Their choices stay from one
+   opening to the next */
+int
+M_UpscaleRows(int y)
 {
 	static const char *factor_names[] = { "2x", "4x", NULL };
 	static const char *again_names[] = { "no", "yes", NULL };
 	char reason[128] = "";
-	int y = 0;
-
-	s_upscale_menu.x = viddef.width / 2;
-	s_upscale_menu.nitems = 0;
-	s_upscale_menu.title = "Fine textures";
 
 	s_upscale_factor_list.generic.type = MTYPE_SPINCONTROL;
 	s_upscale_factor_list.generic.x = 0;
 	s_upscale_factor_list.generic.y = y;
-	s_upscale_factor_list.generic.name = "factor";
-	s_upscale_factor_list.generic.statusbar = "the size of the copies";
+	s_upscale_factor_list.generic.name = "copy size";
+	s_upscale_factor_list.generic.statusbar = "the size of the copies made below";
 	s_upscale_factor_list.itemnames = factor_names;
 
 	s_upscale_force_box.generic.type = MTYPE_SPINCONTROL;
@@ -3195,58 +3197,39 @@ Upscale_MenuInit(void)
 	s_upscale_force_box.generic.statusbar = "yes: replaces the files there";
 	s_upscale_force_box.itemnames = again_names;
 
-	y += 10;
 	s_upscale_scale2x_action.generic.type = MTYPE_ACTION;
 	s_upscale_scale2x_action.generic.x = 0;
 	s_upscale_scale2x_action.generic.y = (y += 10);
 	s_upscale_scale2x_action.generic.name = "scale2x";
 	s_upscale_scale2x_action.generic.callback = UpscaleScale2xFunc;
 
-	s_upscale_metalfx_action.generic.type = MTYPE_ACTION;
-	s_upscale_metalfx_action.generic.x = 0;
-	s_upscale_metalfx_action.generic.y = (y += 10);
-	s_upscale_metalfx_action.generic.name = "MetalFX spatial";
-	s_upscale_metalfx_action.generic.callback = UpscaleMetalFXFunc;
+	Menu_AddItem(&s_tex_menu, (void *)&s_upscale_factor_list);
+	Menu_AddItem(&s_tex_menu, (void *)&s_upscale_force_box);
+	Menu_AddItem(&s_tex_menu, (void *)&s_upscale_scale2x_action);
 
 	s_upscale_metalfx_ok = CL_UpscaleMetalFXAvailable(reason, sizeof(reason));
 
-	s_upscale_vt_action.generic.type = MTYPE_ACTION;
-	s_upscale_vt_action.generic.x = 0;
-	s_upscale_vt_action.generic.y = (y += 10);
-	s_upscale_vt_action.generic.name = "VideoToolbox ML";
-	s_upscale_vt_action.generic.callback = UpscaleVTFunc;
-
-	/* greyed with its reason where this Mac lacks it */
-	UpscaleItemsUpdate();
-
-	Menu_AddItem(&s_upscale_menu, (void *)&s_upscale_factor_list);
-	Menu_AddItem(&s_upscale_menu, (void *)&s_upscale_force_box);
-	Menu_AddItem(&s_upscale_menu, (void *)&s_upscale_scale2x_action);
 	if (VidRules_Has(PLATITEM_FILESCALERS))
 	{
-		Menu_AddItem(&s_upscale_menu, (void *)&s_upscale_metalfx_action);
-		Menu_AddItem(&s_upscale_menu, (void *)&s_upscale_vt_action);
+		s_upscale_metalfx_action.generic.type = MTYPE_ACTION;
+		s_upscale_metalfx_action.generic.x = 0;
+		s_upscale_metalfx_action.generic.y = (y += 10);
+		s_upscale_metalfx_action.generic.name = "MetalFX spatial";
+		s_upscale_metalfx_action.generic.callback = UpscaleMetalFXFunc;
+
+		s_upscale_vt_action.generic.type = MTYPE_ACTION;
+		s_upscale_vt_action.generic.x = 0;
+		s_upscale_vt_action.generic.y = (y += 10);
+		s_upscale_vt_action.generic.name = "VideoToolbox ML";
+		s_upscale_vt_action.generic.callback = UpscaleVTFunc;
+
+		Menu_AddItem(&s_tex_menu, (void *)&s_upscale_metalfx_action);
+		Menu_AddItem(&s_tex_menu, (void *)&s_upscale_vt_action);
 	}
 
-	Menu_SetStatusBar(&s_upscale_menu, NULL);
-	Menu_Center(&s_upscale_menu);
-}
+	UpscaleItemsUpdate();
 
-static void
-UpscaleTexturesFunc(void *unused)
-{
-	Upscale_MenuInit();
-	s_upscale_menu.draw = Upscale_MenuDraw;
-	s_upscale_menu.key = Default_MenuKey;
-
-	M_PushMenu(&s_upscale_menu);
-}
-
-/* the page from the video menu's preset actions too (TASK354, videomenu.c) */
-void
-M_Menu_UpscaleTextures_f(void)
-{
-	UpscaleTexturesFunc(NULL);
+	return y;
 }
 
 /*

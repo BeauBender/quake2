@@ -830,9 +830,372 @@ test_row_go_back(void)
 	num_video_set = 0;
 }
 
+/* the page of the presets' actions, or the one behind its door, "fine textures..." (TASK387); cvars keep what is
+   written */
+static menuframework_s *
+Textures(vidplat_t platform, qboolean door)
+{
+	VidRules_SetPlatform(platform);
+	OnGlass(&glasses[0]);
+	M_ForceMenuOff();
+	video_real = true;
+	num_video_set = 0;
+	VideoSet("r_md5", "0");
+	VideoSet("r_retexturing", "0");
+	VideoSet("r_anisotropic", "2");
+	VideoSet("gl_texturemode", "GL_NEAREST");
+	OpenVideoPage(door ? (const char *const[]){ "preset actions...", NULL } :
+		(const char *const[]){ "preset actions...", "fine textures...", NULL });
+	VID_MenuRestarted();
+	kp_draw();
+	set_calls = restarts = 0;
+	command[0] = '\0';
+	return M_GetActiveMenu();
+}
+
+static void
+TexturesEnd(void)
+{
+	M_ForceMenuOff();
+	VID_MenuRestarted();
+	VidRules_SetPlatform(VIDPLAT_MAC);
+	video_real = false;
+	num_video_set = 0;
+	up_running = up_ended = 0;
+}
+
+/* every row of the page and its door by key, gamepad, a pinch and a tap, as a Mac and as an iPhone */
+static void
+test_textures_page(void)
+{
+	static const vidplat_t plats[] = { VIDPLAT_MAC, VIDPLAT_IOS };
+	static const struct { const char *name, *cvar, *to; } rows[] = {
+		{ "fine models", "r_md5", "1" }, { "texture filter", "gl_texturemode", "GL_LINEAR" },
+		{ "anisotropy", "r_anisotropic", "4" }, { "copy size", NULL, "4x" }, { "write again", NULL, "yes" },
+	};
+
+	for (int n = 0; n < NUM_WAYS * (int)ARRLEN(plats); n++)
+	{
+		const int way = n % NUM_WAYS, before = failed;
+		const vidplat_t plat = plats[n / NUM_WAYS];
+		menuframework_s *m = Textures(plat, true), *page;
+		int i = ItemNamed("fine textures...");
+
+		/* the door says how it is opened here, where there are no copies */
+		m->cursor = i;
+		CHECK(strstr(kp_draw(), (plat == VIDPLAT_IOS) ? "no copies yet: tap name to make them" : "no copies yet: open this to make them"));
+
+		/* the door: its value is switched and the page stays; its name opens the page behind it, after the restart that
+		   the change waits for, and Back is on it */
+		Change(m, i, way);
+		CHECK(M_GetActiveMenu() == m && Cvar_VariableValue("r_retexturing") == 1 && !restarts);
+		Open(m, i, way);
+		CHECK(OnTextures() && restarts == 1);
+		VID_MenuRestarted();
+		M_Keydown(K_ESCAPE);
+		CHECK(M_GetActiveMenu() == m && m->cursor == i && restarts == 1);
+
+		/* each list */
+		page = Textures(plat, false);
+
+		for (size_t r = 0; r < ARRLEN(rows); r++)
+		{
+			i = ItemNamed(rows[r].name);
+			Change(page, i, way);
+			CHECK(M_GetActiveMenu() == page && !strcmp(rows[r].cvar ? Cvar_VariableString(rows[r].cvar) :
+				((menulist_s *)page->items[i])->itemnames[((menulist_s *)page->items[i])->curvalue], rows[r].to));
+			M_Keydown(K_LEFTARROW);	/* and back, for the next way */
+		}
+
+		/* the import, with no path */
+		Open(page, ItemNamed("import models"), way);
+		CHECK(M_GetActiveMenu() == page && !command[0] && strstr(kp_draw(), "type the path above"));
+
+		/* and with one: gfx_import_refuses_a_control_character (tests/unit/test_gfx_saved.c) types it */
+		Q_strlcpy(((menufield_s *)page->items[ItemNamed("re-release pak0")])->buffer, "x", 2);
+		kp_draw();
+		Open(page, ItemNamed("import models"), way);
+		CHECK(!M_GetActiveMenu() && !strcmp(command, "import_md5 \"x\"\n"));
+
+		/* a run: what waits for a restart gets it before the page that asks, and none comes in the run */
+		up_plan = (upscale_plan_t){ 7, 1ull << 30, 2ull << 30, 1 };
+		VID_MenuRestarted();
+		restarts = 0;
+		page = Textures(plat, false);
+		Change(page, ItemNamed("fine models"), way);
+		CHECK(Cvar_VariableValue("r_md5") == 1 && !restarts);
+		Open(page, ItemNamed("scale2x"), way);
+		CHECK(M_GetActiveMenu() == &s_upscale_confirm_menu && restarts == 1);
+		VID_MenuRestarted();
+		Open(&s_upscale_confirm_menu, 0, way);
+		CHECK(M_UpscalePageShown() && strstr(command, "upscale_textures ") == command);
+		up_running = 1;
+
+		/* left by the game, and opened again: the run goes on, and nothing starts another */
+		M_ForceMenuOff();
+		up_cancels = 0;
+		page = Textures(plat, false);
+		command[0] = '\0';
+
+		for (int k = 0; k < ((plat == VIDPLAT_MAC) ? 3 : 1); k++)
+		{
+			static const char *const makes[] = { "scale2x", "MetalFX spatial", "VideoToolbox ML" };
+
+			Open(page, ItemNamed(makes[k]), way);
+			CHECK(M_GetActiveMenu() == page && !command[0] && strstr(kp_draw(), "a run is on"));
+		}
+
+		CHECK(!restarts && !up_cancels && up_running);
+		M_Keydown(K_ESCAPE);
+		CHECK(!strcmp(M_GetActiveMenu()->title, "Preset actions") && !restarts && up_running);
+		TexturesEnd();
+
+		/* and what was changed on Video, two pages under the one that asks */
+		VidRules_SetPlatform(plat);
+		video_real = true;
+		VideoSet("vid_gamma", "1");
+		VideoSet("vid_gpu_speed", "1 v2 11 Apple M6");
+		OpenVideoPage((const char *const[]){ NULL });
+		VID_MenuRestarted();
+		page = M_GetActiveMenu();
+		page->cursor = ItemNamed("brightness");
+		restarts = 0;
+		M_Keydown(K_RIGHTARROW);
+		CHECK(!restarts && Cvar_VariableValue("vid_gamma") != 1 && strstr(kp_draw(), "the renderer restarts when you leave"));
+		Open(page, ItemNamed("preset actions..."), way);
+		page = M_GetActiveMenu();
+		Open(page, ItemNamed("fine textures..."), way);
+		page = M_GetActiveMenu();
+		Open(page, ItemNamed("scale2x"), way);
+		CHECK(M_GetActiveMenu() == &s_upscale_confirm_menu && restarts == 1);
+		VID_MenuRestarted();
+		Open(&s_upscale_confirm_menu, 0, way);
+		up_running = 1;
+		M_ForceMenuOff();
+		CHECK(restarts == 1 && up_running);
+
+		/* changed there in a run, the row says what leaving ends, and no longer so once the run is over */
+		OpenVideoPage((const char *const[]){ NULL });
+		page = M_GetActiveMenu();
+		page->cursor = ItemNamed("brightness");
+		CHECK(!strstr(kp_draw(), "ends the run"));
+		M_Keydown(K_RIGHTARROW);
+		CHECK(strstr(kp_draw(), "leaving restarts and ends the run"));
+		up_running = 0;
+		CHECK(strstr(kp_draw(), "the renderer restarts when you leave"));
+		TexturesEnd();
+
+		/* Apple's scaler: grey with the reason on a Mac that has not got it, and not there on an iPhone */
+		for (up_metalfx = 0; (plat == VIDPLAT_MAC) && (up_metalfx < 2); up_metalfx++)
+		{
+			page = Textures(plat, false);
+			page->cursor = i = ItemNamed("MetalFX spatial");
+			CHECK(!strstr(kp_draw(), "no MetalFX spatial scaler on this device") == up_metalfx);
+			CHECK(!(((menucommon_s *)page->items[i])->flags & QMF_GRAYED) == up_metalfx);
+			Open(page, i, way);
+			CHECK((M_GetActiveMenu() == &s_upscale_confirm_menu) == up_metalfx);
+			TexturesEnd();
+		}
+
+		up_metalfx = 0;
+
+		if (failed != before)
+		{
+			printf("  the textures' page, way %d, platform %d\n", way, plat);
+		}
+	}
+}
+
+/*
+ * TASK387: a restart ends a run of upscale_textures, so while one is on each row that asks for a restart says so, and no
+ * other row does. Every row of every page behind Video is found by its doors, stepped both ways and pressed, as each
+ * platform: a row that comes later is held too.
+ */
+enum { ENDS_NOTHING, ENDS_BY_HAND, ENDS_OWN, ENDS_PRESET, ENDS_MODE, ENDS_BRIGHTNESS, ENDS_NUM };	/* what is there before */
+static char ends_rows[1024];	/* the rows that restarted */
+static int ends_cases;
+
+static menuframework_s *
+EndsOpen(const char **way, int before)
+{
+	/* the rows that wait, moved on Video before another one is used */
+	static const char *const first[ENDS_NUM] = { [ENDS_PRESET] = "graphics preset", [ENDS_MODE] = "video mode",
+		[ENDS_BRIGHTNESS] = "brightness" };
+	menuframework_s *m;
+
+	/* what the case before asked for: its restart, the question after a mode, and the restart of the no */
+	for (int i = 0; i < 3; i++)
+	{
+		M_ForceMenuOff();
+		VID_MenuRestarted();
+	}
+
+	M_ForceMenuOff();
+	up_running = num_video_set = 0;
+	VideoSet("vid_gamma", "1");
+	VideoSet("gl1_intensity", "2");
+	VideoSet("gl1_minlight", "8");
+
+	if (before == ENDS_BY_HAND || before == ENDS_OWN)
+	{
+		/* "go back to" a preset, or to the player's own settings, with a value that the renderer reads as it starts */
+		VideoSet("vid_gpu_speed", "1 v2 11 Apple M6");
+		VideoSet("r_presentation", "0");
+		VideoSet("vid_preset_saved", "preset=1:effects:0.5 r_md5=0");
+
+		if (before == ENDS_BY_HAND)
+		{
+			VideoSet("r_md5", "0");
+		}
+	}
+
+	VID_MenuRestarted();
+	OpenVideoPage(way);
+	m = M_GetActiveMenu();
+	up_running = 1;
+	restarts = 0;
+
+	if (first[before])
+	{
+		m->cursor = ItemNamed(first[before]);
+		M_Keydown(K_LEFTARROW);
+		CHECK(!restarts && M_GetActiveMenu() == m);
+	}
+
+	return m;
+}
+
+/* what the row at the cursor says, drawn */
+static qboolean
+EndsSays(const char *what)
+{
+	return strstr(kp_draw(), what) != NULL;
+}
+
+static void
+EndsRow(const char **way, int deep, int before, int i, int key, int steps)
+{
+	menuframework_s *const m = EndsOpen(way, before);
+	const char *const name = ((menucommon_s *)m->items[i])->name;
+	char row[64];
+	qboolean says, surely;
+
+	snprintf(row, sizeof(row), "%s/%s, ", deep ? way[deep - 1] : "Video", name);
+	ends_cases++;
+	m->cursor = i;
+	says = EndsSays("ends the run");
+	surely = EndsSays("this restarts and ends the run");
+
+	for (int k = 0; k < steps; k++)
+	{
+		M_Keydown(key);
+	}
+
+	if (key != K_ENTER)
+	{
+		/* a step restarts nothing yet; the page is left then */
+		CHECK(!restarts && M_GetActiveMenu() == m);
+		says = surely = EndsSays("ends the run");
+		up_running = 0;
+		CHECK(!EndsSays("ends the run"));
+		up_running = 1;
+		M_Keydown(K_ESCAPE);
+	}
+
+	if (restarts ? !says : surely)
+	{
+		printf("  %s, platform %d, before %d, key %d x %d: %d restarts, and it %s so\n", row, VidRules_Platform(), before, key,
+			steps, restarts, says ? "says" : "does not say");
+		CHECK(!"a row says what ends the run");
+	}
+
+	if (restarts && !strstr(ends_rows, row))
+	{
+		snprintf(ends_rows + strlen(ends_rows), sizeof(ends_rows) - strlen(ends_rows), "%s", row);
+	}
+}
+
+static void
+EndsPage(const char **way, int deep, int before)
+{
+	const int num = EndsOpen(way, before)->nitems;
+
+	for (int i = 0; i < num; i++)
+	{
+		const menucommon_s *const c = EndsOpen(way, before)->items[i];
+		const size_t n = c->name ? strlen(c->name) : 0;
+
+		if (!n || c->type == MTYPE_SEPARATOR)
+		{
+			continue;
+		}
+
+		/* where a row waits already its own line says so, and only a press of another one asks for a restart itself */
+		for (int k = 1; k <= 3 && before < ENDS_PRESET && (c->type == MTYPE_SPINCONTROL || c->type == MTYPE_SLIDER); k++)
+		{
+			EndsRow(way, deep, before, i, K_LEFTARROW, k);
+			EndsRow(way, deep, before, i, K_RIGHTARROW, k);
+		}
+
+		EndsRow(way, deep, before, i, K_ENTER, 1);
+
+		if (n > 3 && !strcmp(c->name + n - 3, "...") && !(c->flags & (QMF_GRAYED | QMF_SHUT)) && before < ENDS_PRESET)
+		{
+			CHECK(deep + 1 < WALK_DEEP);
+			way[deep] = c->name;
+			way[deep + 1] = NULL;
+			EndsPage(way, deep + 1, before);
+			way[deep] = NULL;
+		}
+	}
+}
+
+static void
+test_every_row_that_ends_a_run(void)
+{
+	/* that the walk gets there: each of these restarts */
+	static const char *const rows[] = { "Video/graphics preset", "Video/brightness", "Video/presentation", "Video/apply",
+		"Video/preset actions...", "Video/render options...", "Video/ray tracing...", "render options.../color intensity",
+		"render options.../min. light level", "tuning.../presentation", "preset actions.../go back to",
+		"preset actions.../fine textures...", "fine textures.../fine models" };
+	static const char *way[WALK_DEEP + 1];
+
+	OnGlass(&glasses[0]);
+	ends_rows[0] = '\0';
+	ends_cases = 0;
+
+	for (int plat = 0; plat < VIDPLAT_COUNT; plat++)
+	{
+		VidRules_SetPlatform((vidplat_t)plat);
+
+		for (int before = 0; before < ENDS_NUM; before++)
+		{
+			if (before != ENDS_MODE || VidRules_Has(PLATITEM_SCREEN))
+			{
+				EndsPage(way, 0, before);
+			}
+		}
+	}
+
+	for (size_t k = 0; k < ARRLEN(rows); k++)
+	{
+		if (!strstr(ends_rows, va("%s, ", rows[k])))
+		{
+			printf("  %s: never restarted the renderer\n", rows[k]);
+			CHECK(!"the walk reaches each row that restarts");
+		}
+	}
+
+	printf("menukey_test: what ends a run, %d cases: %s\n", ends_cases, ends_rows);
+	(void)EndsOpen(way, ENDS_NOTHING);
+	TexturesEnd();
+}
+
 static void
 test_rows(void)
 {
+	test_every_row_that_ends_a_run();
+	test_textures_page();
 	test_row_switches_and_opens();
 	test_a_macs_click_is_enter();
 	test_row_grey_with_an_open_door();

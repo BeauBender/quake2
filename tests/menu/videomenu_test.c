@@ -291,7 +291,13 @@ Default_MenuKey(menuframework_s *m, int k)
 	return ((k == K_ENTER) ? Menu_SelectItem(m) : (k == K_LEFTARROW) ? Menu_SlideItem(m, -1) :
 		(k == K_RIGHTARROW) ? Menu_SlideItem(m, 1) : false) ? menu_move_sound : NULL;
 }
-void Default_MenuDraw(menuframework_s *m) { (void)m; }
+static const char *line_drawn;	/* the help line of the last page drawn */
+void Default_MenuDraw(menuframework_s *m)
+{
+	const menucommon_s *c = Menu_ItemAtCursor(m);
+
+	line_drawn = (c && c->statusbar) ? c->statusbar : "";
+}
 void M_Menu_Video_f(void);
 void M_Menu_OptimizeResult_f(void);
 void M_Menu_GfxSpeed_f(void);
@@ -350,21 +356,31 @@ RTPreset_SaveSet(const char *name, const char *const *names, const char *const *
 	return 1;
 }
 
-/* TASK354: the upscale textures page (menu.c) and the files the presets' page looks for */
-static int upscale_opened;
-static int fs_md5_there, fs_png_there;
-void M_Menu_UpscaleTextures_f(void) { upscale_opened++; }
+/* TASK387: the files that the textures' page looks for, how often it looked, and the upscaler's rows (menu.c): one here */
+static int fs_md5_there, copies_there, fs_looks, run_on, run_lines, says_at;
+static menuaction_s scale2x_row;
 int
 FS_LoadFile2(const char *path, void **buffer, int pad)
 {
 	(void)buffer;
 	(void)pad;
-	if (strstr(path, ".md5mesh"))
-	{
-		return fs_md5_there ? 1 : -1;
-	}
-	return (strstr(path, ".png") && fs_png_there) ? 1 : -1;
+	fs_looks++;
+	return (strstr(path, ".md5mesh") && fs_md5_there) ? 1 : -1;
 }
+int CL_UpscaleAnyCopy(void) { fs_looks++; return copies_there; }
+int CL_UpscaleRunning(void) { return run_on; }
+int CL_UpscaleLast(char *out, size_t size) { (void)out; (void)size; return run_lines; }
+int
+M_UpscaleRows(int y)
+{
+	scale2x_row.generic.type = MTYPE_ACTION;
+	scale2x_row.generic.name = "scale2x";
+	scale2x_row.generic.y = y;
+	Menu_AddItem(&s_tex_menu, &scale2x_row);
+	return y;
+}
+void M_UpscaleRowsRules(void) { }
+void M_UpscaleRowsSay(int y) { says_at = y; }
 
 /* ---- helpers ---- */
 
@@ -693,7 +709,6 @@ test_items_follow_the_loaded_renderer(void)
 		}
 
 		CHECK(!Greyed("MetalFX scaler"), "%s, metal runs: MetalFX scaler is greyed", names[n]);
-		CHECK(NumChoices(List("texture filter")) > 1, "%s, metal runs: texture filter has no choice", names[n]);
 		Apply();
 		CHECK(!strcmp(Str("vid_renderer"), names[n]), "%s: apply set vid_renderer %s", names[n],
 			Str("vid_renderer"));
@@ -1831,6 +1846,41 @@ GfxPage(void)
 	return menu;
 }
 
+/*
+ * TASK387: "Textures and models", behind "fine textures..." of the page of
+ * the presets' actions.
+ */
+static menuframework_s *
+DoorPage(void)
+{
+	return sub_menu = GfxPage();
+}
+
+/* the preset that the video page shows */
+static int
+GfxNow(void)
+{
+	for (int i = 0; i < main_menu->nitems; i++)
+	{
+		if (!strcmp(((menucommon_s *)main_menu->items[i])->name, "graphics preset"))
+		{
+			return ((menulist_s *)main_menu->items[i])->curvalue;
+		}
+	}
+	return -1;
+}
+
+static menuframework_s *
+TexPage(void)
+{
+	menuframework_s *door = DoorPage();
+
+	Cursor("fine textures...");
+	menu->key(menu, K_ENTER);
+	CHECK(menu != door && menu->title && !strcmp(menu->title, "Textures and models"), "\"fine textures...\" opened no page");
+	return sub_menu = menu;
+}
+
 static menucommon_s *
 GfxItem(menuframework_s *page, const char *name)
 {
@@ -2240,35 +2290,6 @@ test_graphics_presets(void)
 	}
 	CHECK(lives > 0, "no preset below full size");
 	SetCv("r_rt_available", "1");
-
-	/* 10: Quality's offers: a press opens the upscale page (which alone fetches VideoToolbox's model); the import runs
-	   on a press with a path */
-	fs_md5_there = fs_png_there = 0;
-	Open("metal", "15");
-	page = GfxPage();
-	CHECK(strstr(GfxItem(page, "fine textures...")->statusbar, "missing"), "the textures' status %s",
-		GfxItem(page, "fine textures...")->statusbar);
-	upscale_opened = 0;
-	Menu_SelectItem(page);
-	CHECK(upscale_opened == 1, "the upscale page opened %d times", upscale_opened);
-	page = GfxPage();
-	CHECK(strstr(GfxItem(page, "import MD5 models")->statusbar, "missing"), "the models' status %s",
-		GfxItem(page, "import MD5 models")->statusbar);
-	cbuf_last[0] = 0;
-	Menu_SelectItem(page);
-	CHECK(!cbuf_last[0], "import ran with no path: %s", cbuf_last);
-	snprintf(((menufield_s *)GfxItem(page, "re-release pak0"))->buffer, 80, "%s", "/a b/baseq2/pak0.pak");
-	Menu_SelectItem((GfxItem(page, "import MD5 models"), page));
-	CHECK(!strcmp(cbuf_last, "import_md5 \"/a b/baseq2/pak0.pak\"\n"), "import queued %s", cbuf_last);
-	cbuf_last[0] = 0;
-	snprintf(((menufield_s *)GfxItem(page, "re-release pak0"))->buffer, 80, "%s", "x\";quit;\"");
-	Menu_SelectItem((GfxItem(page, "import MD5 models"), page));
-	CHECK(!cbuf_last[0], "import ran with a quote in the path: %s", cbuf_last);
-	fs_md5_there = fs_png_there = 1;
-	page = GfxPage();
-	CHECK(strstr(GfxItem(page, "import MD5 models")->statusbar, "there"), "the models' status %s",
-		GfxItem(page, "import MD5 models")->statusbar);
-	fs_md5_there = fs_png_there = 0;
 
 	/* 11: off Metal every item is shown, greyed with its reason */
 	Open("mylib", "15");
@@ -3469,8 +3490,9 @@ OpenTune(const char *avail, const char *modes)
 }
 
 /* every menu videomenu.c builds */
-enum { PAGE_VIDEO, PAGE_RENDERER, PAGE_RT, PAGE_TUNE, PAGE_OPT, NUM_PAGES };
-static const char *const page_names[NUM_PAGES] = { "video", "render options", "ray tracing", "tuning", "optimizer" };
+enum { PAGE_VIDEO, PAGE_RENDERER, PAGE_RT, PAGE_TUNE, PAGE_OPT, PAGE_TEXTURES, NUM_PAGES };
+static const char *const page_names[NUM_PAGES] = { "video", "render options", "ray tracing", "tuning", "optimizer",
+	"textures and models" };
 
 static menuframework_s *
 OpenPage(int page)
@@ -3492,7 +3514,7 @@ OpenPage(int page)
 		default:
 			SetCv("r_rt_available", "1");
 			Open("metal", "15");
-			return (page == PAGE_VIDEO) ? main_menu : sub_menu;
+			return (page == PAGE_VIDEO) ? main_menu : (page == PAGE_TEXTURES) ? TexPage() : sub_menu;
 	}
 }
 
@@ -4105,6 +4127,10 @@ NmOpen(const char *renderer, int page)
 		Menu_SelectItem(menu);
 		return menu;
 	}
+	if (page == PAGE_TEXTURES)
+	{
+		return TexPage();
+	}
 	return (page == PAGE_VIDEO) ? main_menu : sub_menu;
 }
 
@@ -4221,14 +4247,15 @@ NmShown(const menucommon_s *c)
 static void
 test_a_press_that_moves_nothing(void)
 {
+	char own[32];	/* what the item moved after the preset wrote */
 	/* Metal without the third scaler, which the tuning page's scaler steps over, then with what "denoiser" and
 	   "HDR peak" need */
 	static const char *const renderers[] = { "mylib", "metal", "metal" };
-	static const int pages[] = { PAGE_VIDEO, PAGE_RENDERER, PAGE_TUNE };
+	static const int pages[] = { PAGE_VIDEO, PAGE_RENDERER, PAGE_TEXTURES, PAGE_TUNE };
 	static const char *const never[] = {	/* live in no walk */
 		"frame generation",	/* it is not built yet (VidRules_Item) */
 	};
-	static struct { const char *name; int page; qboolean pressed; } items[3 * MAXMENUITEMS];
+	static struct { const char *name; int page; qboolean pressed; } items[4 * MAXMENUITEMS];
 	int live = 0, compared = 0, nitems = 0;
 
 	OpenPage(PAGE_TUNE);
@@ -4244,7 +4271,7 @@ test_a_press_that_moves_nothing(void)
 	{
 		nm_modes = (r < 2) ? "3" : "15";
 		snprintf(nm_base.s[FindIndex("r_hdr")], sizeof(nm_base.s[0]), "%d", r == 2);
-		for (int p = (r < 1) ? 1 : 2; p >= 0; p--)	/* the tuning page is Metal's */
+		for (int p = (r < 1) ? 2 : 3; p >= 0; p--)	/* the tuning page is Metal's */
 		{
 			const int n_page = NmOpen(renderers[r], pages[p])->nitems;
 
@@ -4337,23 +4364,242 @@ test_a_press_that_moves_nothing(void)
 	}
 	/* iOS has no mode, fullscreen, vertical sync and apply */
 #ifdef TEST_IOS
-	CHECK(nitems >= 34 && live >= 67 && compared >= 3839, "%d items, %d live, %d presses", nitems, live, compared);
+	CHECK(nitems >= 35 && live >= 69 && compared >= 3955, "%d items, %d live, %d presses", nitems, live, compared);
 #else
-	CHECK(nitems >= 37 && live >= 76 && compared >= 4031, "%d items, %d live, %d presses", nitems, live, compared);
+	CHECK(nitems >= 38 && live >= 78 && compared >= 4147, "%d items, %d live, %d presses", nitems, live, compared);
 #endif
 	printf("videomenu_test: presses that move nothing: %d items, %d times live, %d presses\n", nitems, live, compared);
 
 	/* nor is one on the preset's list a newer choice than the item moved after it */
 	NmOpen("metal", PAGE_VIDEO);
-	SetCv("r_anisotropic", "16");	/* every preset's */
+	SetCv("r_presentation", "0");
 	SetCv(VIDGFX_SAVED_CVAR, "");
 	M_Menu_Video_f();
-	CHECK(Slide("graphics preset", -1) && Slide("aniso filtering", -1), "they do not move");
+	CHECK(Slide("graphics preset", -1) && Slide("presentation", 1), "they do not move");
+	snprintf(own, sizeof(own), "%s", Str("r_presentation"));
 	Cursor("graphics preset");
 	menu->key(menu, K_ENTER);
 	NmClose(menu);
-	CHECK(Str(VIDGFX_SAVED_CVAR)[0] && !strcmp(Str("r_anisotropic"), "8"), "r_anisotropic %s, saved %s",
-		Str("r_anisotropic"), Str(VIDGFX_SAVED_CVAR));
+	CHECK(Str(VIDGFX_SAVED_CVAR)[0] && atof(own) != 0 && !strcmp(Str("r_presentation"), own), "r_presentation %s, not %s, saved %s",
+		Str("r_presentation"), own, Str(VIDGFX_SAVED_CVAR));
+}
+
+/* what the item of the page on top says, once it is drawn */
+static const char *
+TexSays(const char *name)
+{
+	Cursor(name);
+	menu->draw(menu);
+	return line_drawn;
+}
+
+static void
+test_textures_and_models(void)
+{
+	static const char *const order[] = { "fine models", "texture filter", "anisotropy", "scale2x", "re-release pak0",
+		"import models" };
+	menuframework_s *page, *door;
+	int looks;
+
+	/* 1: the rows, in their order, with a gap before what makes copies and before the import */
+	Reset();
+	Open("metal", "15");
+	page = TexPage();
+	CHECK(page->nitems == (int)ARRLEN(order), "the page has %d items", page->nitems);
+	for (int i = 0; i < page->nitems && i < (int)ARRLEN(order); i++)
+	{
+		const menucommon_s *c = page->items[i], *before = i ? page->items[i - 1] : NULL;
+
+		CHECK(c->name && !strcmp(c->name, order[i]), "item %d is \"%s\", not \"%s\"", i, c->name, order[i]);
+		CHECK(!before || c->y - before->y == ((i == 3 || i == 4) ? 20 : 10), "\"%s\" is %d under the one before it",
+			c->name, before ? c->y - before->y : 0);
+	}
+
+	/* 2: the files are looked for as a page opens, and never as it is drawn; the lines say what is missing */
+	for (int n = 0; n < 6; n++)
+	{
+		const int there = n % 2, ran = n / 2;	/* 1: a run while the page is open, 2: one that was on before */
+		const int again = !there && ran;
+		const char *none = (VidRules_Platform() == VIDPLAT_IOS) ? "no copies yet: tap name to make them" :
+			"no copies yet: open this to make them";
+
+		fs_md5_there = copies_there = there;
+		run_on = (ran == 2);
+		Open("metal", "15");
+		fs_looks = 0;
+		door = DoorPage();
+		CHECK(fs_looks == 1, "the door's page looked %d times", fs_looks);
+		CHECK(!strcmp(TexSays("fine textures..."), there ? "sharper copies of the textures" :
+			none), "the door, %d: %s", there, TexSays("fine textures..."));
+		fs_looks = 0;
+		page = TexPage();
+		looks = fs_looks;
+		CHECK(looks >= 1 && looks <= 2, "opening the two pages looked %d times", looks);
+		CHECK(!strcmp(TexSays("fine models"), there ? "the monsters of the re-release" :
+			"no models yet: import them below"), "the models, %d: %s", there, TexSays("fine models"));
+		for (int i = 0; i < 100; i++)
+		{
+			page->draw(page);
+		}
+		CHECK(fs_looks == looks, "100 drawings looked %d times", fs_looks - looks);
+		/* a run can have made some while the page was open: the door says it when it is on top again, after one look.
+		   It looks no second time with no run, or where there were some before */
+		copies_there = !there;
+		run_lines += (ran == 1);
+		page->close(page);
+		sub_menu = menu = door;
+		looks = fs_looks;
+		CHECK(!strcmp(TexSays("fine textures..."), (there || again) ? "sharper copies of the textures" :
+			none), "the door again, %d, %d: %s", there, ran, TexSays("fine textures..."));
+		for (int i = 0; i < 100; i++)
+		{
+			door->draw(door);
+		}
+		CHECK(fs_looks == looks + again, "the door's page on top again, %d, %d, looked %d times", there, ran, fs_looks - looks);
+	}
+
+	/* the page is left while a run has no file yet: the door looks once more as the run ends, and no more */
+	fs_md5_there = copies_there = run_on = 0;
+	Open("metal", "15");
+	door = DoorPage();
+	page = TexPage();
+	run_on = 1;
+	run_lines++;
+	page->close(page);
+	sub_menu = menu = door;
+	CHECK(strstr(TexSays("fine textures..."), "no copies yet"), "in the run: %s", TexSays("fine textures..."));
+	looks = fs_looks;
+	copies_there = 1;
+	CHECK(strstr(TexSays("fine textures..."), "no copies yet") && fs_looks == looks, "it looked in the run");
+	run_on = 0;
+	for (int i = 0; i < 100; i++)
+	{
+		CHECK(!strcmp(TexSays("fine textures..."), "sharper copies of the textures"), "the run is over: %s", TexSays("fine textures..."));
+	}
+	CHECK(fs_looks == looks + 1, "after the run it looked %d times", fs_looks - looks);
+	fs_md5_there = copies_there = 1;
+	run_on = 0;
+
+	/* 3: each switch writes its cvar as it moves; the renderer starts again once, as the page is left or, for the door,
+	   as the page behind it is opened; the line says that it waits, and that a restart ends a run. Set back, it is no
+	   change */
+	for (int k = 0; k < 3; k++)
+	{
+		const qboolean textures = k > 0;
+		const char *name = textures ? "fine textures..." : "fine models", *cvar = textures ? "r_retexturing" : "r_md5";
+
+		Reset();
+		SetCv(cvar, "0");
+		Open("metal", "15");
+		VID_MenuRestarted();
+		restarts = 0;
+		page = textures ? DoorPage() : TexPage();
+		CHECK(Slide(name, 1) && Cvar_VariableValue(cvar) == 1 && !restarts, "%s: %s is %g, %d restarts", name, cvar, Cvar_VariableValue(cvar), restarts);
+		CHECK(strstr(TexSays(name), "restarts when you leave"), "%s waits: %s", name, TexSays(name));
+		run_on = 1;
+		CHECK(!strcmp(TexSays(name), "leaving restarts and ends the run"), "%s in a run: %s", name, TexSays(name));
+		if (k == 2)
+		{
+			/* the page behind the door opened in a run: the run goes on, and the restart waits for the next one */
+			menu->key(menu, K_ENTER);
+			CHECK(!restarts, "opening the page ended the run");
+			run_on = 0;
+			M_TexturesApply();
+			CHECK(restarts == 1, "a new run starts with %d restarts", restarts);
+			M_TexturesApply();
+			CHECK(restarts == 1, "%d restarts for one change", restarts);
+			continue;
+		}
+		run_on = 0;
+		CHECK(Slide(name, -1) && Cvar_VariableValue(cvar) == 0, "%s does not go back", name);
+		CHECK(!strstr(TexSays(name), "restart"), "%s set back: %s", name, TexSays(name));
+		CHECK(Slide(name, 1), "%s does not move again", name);
+		if (textures)
+		{
+			Cursor(name);
+			menu->key(menu, K_ENTER);
+			CHECK(menu != page, "the door stays shut");
+		}
+		else
+		{
+			page->close(page);
+		}
+		CHECK(restarts == 1, "%s: %d restarts", name, restarts);
+		VID_MenuRestarted();
+		sub_menu = page;
+		CHECK(!strstr(TexSays(name), "restart"), "%s after the restart: %s", name, TexSays(name));
+	}
+
+	/* 4: a change of each of the three that a preset sets makes the preset "Custom", and back it is in force again */
+	for (int k = 0; k < 3; k++)
+	{
+		static const char *const names[] = { "fine models", "anisotropy", "fine textures..." };
+
+		Reset();
+		SetCv("r_rt_available", "1");
+		Open("metal", "15");
+		GfxChoose(VIDGFX_BALANCED);
+		CHECK(DoorPage() != main_menu, "no page of the presets' actions");
+		VID_MenuRestarted();
+		CHECK(GfxNow() == VIDGFX_BALANCED, "%s: the preset is %d", names[k], GfxNow());
+		page = (k < 2) ? TexPage() : DoorPage();
+		CHECK(Slide(names[k], -1) && GfxNow() == VIDGFX_CUSTOM, "%s moved: the preset is %d", names[k], GfxNow());
+		CHECK(Slide(names[k], 1) && GfxNow() == VIDGFX_BALANCED, "%s back: the preset is %d", names[k], GfxNow());
+	}
+
+	/* 5: the import: greyed with no path and with one that the command line cannot take; else it is queued */
+	{
+		static const struct { const char *path, *says; } paths[] = { { "", "type the path above" },
+			{ "x\";quit;\"", "a quote or control character is in it" }, { "/a\nb", "a quote or control character is in it" },
+			{ "/a b/baseq2/pak0.pak", "copies the finer models from it" } };
+
+		Reset();
+		Open("metal", "15");
+		page = TexPage();
+		for (int i = 0; i < (int)ARRLEN(paths); i++)
+		{
+			const qboolean good = i == (int)ARRLEN(paths) - 1;
+
+			snprintf(((menufield_s *)Item("re-release pak0"))->buffer, 80, "%s", paths[i].path);
+			CHECK(!strcmp(TexSays("import models"), paths[i].says), "path %d: %s", i, TexSays("import models"));
+			CHECK(Greyed("import models") == !good, "path %d: greyed %d", i, Greyed("import models"));
+			cbuf_last[0] = 0;
+			menu->key(menu, K_ENTER);
+			CHECK(!strcmp(cbuf_last, good ? "import_md5 \"/a b/baseq2/pak0.pak\"\n" : ""), "path %d queued %s", i, cbuf_last);
+		}
+	}
+
+	/* 6: under a library of the player's own the way is open, for the copies need no Metal; what does is greyed, "go back
+	   to" too, drawn and pressed, with a preset saved that a value was changed of */
+	Reset();
+	SetCv(VIDGFX_SAVED_CVAR, "preset=1:effects:0.5 r_anisotropic=4");
+	SetCv("r_anisotropic", "2");
+	Open("mylib", "15");
+	door = DoorPage();
+	door->draw(door);
+	CHECK(Greyed("go back to") && Greyed("fit to this Mac") && Greyed("measure speed"), "a preset's action is live");
+	CHECK(strstr(TexSays("go back to"), "Metal"), "\"go back to\" off Metal: %s", TexSays("go back to"));
+	menu->key(menu, K_ENTER);
+	CHECK(!strcmp(Str("r_anisotropic"), "2") && Str(VIDGFX_SAVED_CVAR)[0], "\"go back to\" off Metal wrote %s", Str("r_anisotropic"));
+	CHECK(Slide("fine textures...", -1) && Cvar_VariableValue("r_retexturing") == 0, "the textures do not switch off Metal");
+	page = TexPage();
+	CHECK(!Greyed("scale2x") && !Greyed("anisotropy"), "scale2x or anisotropy is greyed off Metal");
+	CHECK(Greyed("fine models") && strstr(TexSays("fine models"), "Metal"), "the models off Metal: %s", TexSays("fine models"));
+	CHECK(Greyed("texture filter"), "the filter off Metal is live");
+	CHECK(NumChoices(List("texture filter")) == 1 && NumChoices(List("fine models")) == 1, "a greyed list has choices");
+
+	/* 7: each value of the filter; one of the console's is "custom", which is shown and writes nothing */
+	Reset();
+	SetCv("gl_texturemode", "GL_NEAREST");
+	Open("metal", "15");
+	TexPage();
+	for (int i = 0; i < 4; i++)
+	{
+		CHECK(List("texture filter")->curvalue == i, "the filter shows %d, not %d", List("texture filter")->curvalue, i);
+		CHECK(Slide("texture filter", 1), "the filter does not move");
+	}
+	CHECK(!strcmp(Str("gl_texturemode"), "GL_LINEAR_MIPMAP_LINEAR"), "custom wrote %s", Str("gl_texturemode"));
+	fs_md5_there = copies_there = 0;
 }
 
 /*
@@ -4598,6 +4844,7 @@ main(void)
 	test_turn_with_a_screen_open();
 	test_a_press_that_moves_nothing();
 	test_view_size_line();
+	test_textures_and_models();
 
 	printf("videomenu_test: %d checks, %d failed\n", checks, failed);
 

@@ -180,8 +180,8 @@ void CL_UpscaleVTEnd(void);
 
 /* a vt run's refusal when the model is missing, or being downloaded */
 #define UPSCALE_VT_NO_MODEL "VideoToolbox's super-resolution model is not on " \
-	"this machine: fetch it from the menu (Video, preset actions, " \
-	"fine textures, VideoToolbox ML)"
+	"this machine: fetch it from the menu (Textures and models, " \
+	"VideoToolbox ML)"
 #define UPSCALE_VT_FETCHING "VideoToolbox's super-resolution model is being " \
 	"downloaded: run again when the menu says it is ready"
 

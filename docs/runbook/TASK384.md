@@ -108,7 +108,8 @@ Not held by the rule of 18 letters: an action that stands to the right of the mi
 19: a value made of the player's own words, such as two keys bound to one action, a map, a mod, a model.
 
 "upscale textures" of Preset actions is "fine textures..." now, the plan's name for it: with three dots the old one had 19
-letters. Its page has that title.
+letters. The page behind it, which had that title, is "Textures and models" since [TASK387](TASK387.md); the pages of a run
+have it still.
 
 "color light" keeps its row in the later slices: the plan left it out because OpenGL 3.2 alone read it, and Metal reads it now.
 
@@ -173,8 +174,8 @@ layouts, whose page of their own is gone. Touch controls, behind "touch controls
   one it says "custom", also while a server's `joy_sensitivity` is in force for the session: what a step would write over is
   the player's own five.
 - "fine textures..." is reached from the video menu's "preset actions..." alone until slice 7 puts it on Video. Under a
-  renderer library of the player's own that page is grey, and with it this door, although `scale2x` needs no Metal: there
-  the command `upscale_textures` is the way until slice 7.
+  renderer library of the player's own that page was grey, and with it this door, although `scale2x` needs no Metal; since
+  [TASK387](TASK387.md) the page opens there too.
 - A page has the name of its door: "Key bindings" was "Customize controls", "Chat and wave keys" was "Multiplayer
   controls", "Fine textures" was "Upscale textures". Those behind the Gamepad page are slice 3's.
 - `IN_Devices()` (`src/client/input/sdl3.c`) says what is connected. Both pages ask it at every drawing, so a row greys and

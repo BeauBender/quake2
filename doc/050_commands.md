@@ -565,8 +565,8 @@ before.
   colour) or, on macOS, `metalfx` (MetalFX's spatial scaler) or `vt`
   (VideoToolbox's machine-learning super-resolution scaler, macOS 26 or
   later). `vt` needs a model that macOS downloads once from Apple. Only
-  the menu item fetches it (Video, "preset actions...", "fine textures...",
-  "VideoToolbox ML"; a key press, which a server's stuffed commands cannot make): a
+  the menu item fetches it ("Textures and models", "VideoToolbox
+  ML"; a key press, which a server's stuffed commands cannot make): a
   first press says so in one line and starts the fetch, which runs
   while the game stays responsive, the item greyed until it is done;
   meanwhile the page says that macOS is downloading the model, with how
@@ -583,7 +583,8 @@ before.
   nothing is written inside a git work tree, and the command is refused
   while a demo plays or while connected to a remote server (a server
   that first ends the connection itself can still start it). The
-  page "fine textures..." of the video menu's "preset actions..." runs it. The run goes on
+  page "Textures and models" of the menu runs it (Video options, "preset
+  actions...", "fine textures..."). The run goes on
   across frames, about 12 ms of each (one file at least), so the game
   keeps drawing and reading keys; it shows how many files are done, of
   how many, and about how long is left (once: on the menu's progress

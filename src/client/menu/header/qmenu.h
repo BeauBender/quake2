@@ -169,6 +169,14 @@ menuframework_s *M_GetActiveMenu(void);
 void M_SetArmed(int *flag, int on);
 /* a message box over the open page, for videomenu.c; the text is not copied */
 void M_ShowMessage(const char *text);
+/* the rows of upscale_textures (menu.c) on the page "Textures and models" (videomenu.c): added, as they are now, and
+   the line of a download */
+int M_UpscaleRows(int y);
+void M_UpscaleRowsRules(void);
+void M_UpscaleRowsSay(int y);
+extern menuframework_s s_tex_menu;	/* that page */
+/* what the player changed there and waits for the renderer applies now, before a run that a restart would end */
+void M_TexturesApply(void);
 
 void Field_InitState(menufield_s *f, const char *s, int len, int vislen);
 void Field_ResetCursor(menuframework_s *m);

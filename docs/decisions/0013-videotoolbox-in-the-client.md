@@ -32,7 +32,7 @@ owner's call.
    (2026-12-12: since FIX356 `make macos-app` sets one, `MACOS_MIN`, 14.0
    by default, so the app bundle is such a build.)
 3. **Who starts the model's download.** Only a press of the menu item
-   (Options, "upscale textures", "VideoToolbox ML") starts it, after a
+   ("Textures and models", "VideoToolbox ML") starts it, after a
    line that says the operating system will download the model. A key
    press in the menu is a user action that stuffed text cannot make: a
    server can run console commands on a client by design

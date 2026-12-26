@@ -100,11 +100,13 @@ static const tm_page_t tm_pages[] = {
 	{"s_opt_menu", M_Menu_Video_f, {"ray tracing...", "optimizer..."}, "run", true},	/* 12 */
 	{"s_mousekeys_menu", M_Menu_Options_f, {"mouse speed..."}},
 	{"s_touch_menu", M_Menu_Options_f, {"touch controls..."}},
+	{"s_gfx_menu", M_Menu_Video_f, {"preset actions..."}, NULL, true},	/* 15 */
+	{"s_tex_menu", M_Menu_Video_f, {"preset actions...", "fine textures..."}, NULL, true},
 };
 
 /* pages of the table that tm_walk does not open, and rows of it that name something else than a cvar */
 static const char *const tm_other[] = {
-	"s_gfx_menu/",              /* gfx_restore_over_a_server_value_is_saved */
+	"s_gfx_menu/s_gfx_",        /* gfx_restore_over_a_server_value_is_saved */
 	"s_dmoptions_menu/",        /* dmflags, not archived: never in config.cfg */
 	"s_keys_menu/", "s_multiplayer_keys_menu/", "s_controller_buttons_menu/",
 	/* bindings: tests/unit/test_keybind.c */
@@ -113,7 +115,7 @@ static const char *const tm_other[] = {
 	"s_ask_menu/",                      /* the walk answers it with a "yes" (tm_leave) */
 	"s_loadgame_menu/",                 /* the command load */
 	"s_options_menu/s_options_joy_box", /* writes what sdl3.c says, as the slider in its place does */
-	"s_upscale_menu/",                  /* the command upscale_textures */
+	"s_tex_menu/s_upscale_",            /* the command upscale_textures */
 	"s_ropts_menu/s_mfx_interp_list",   /* not built yet, greyed everywhere */
 	"s_rt_menu/s_rt_defaults_action",   /* menu_reset_to_defaults_is_saved */
 	"s_optres_menu/", "s_opt_menu/s_opt_flip", "s_tune_menu/s_tune_ab",   /* the command rt_ab */
@@ -128,6 +130,7 @@ static const char *const tm_unsaved[] = {
 /* items that hold a choice for another item, or write a cvar of tm_unsaved */
 static const char *const tm_no_cvar[] = {
 	"initial map", "preset name", "rules", "time limit", "frag limit", "max players",
+	"copy size", "write again", "re-release pak0",
 };
 
 /* a value for a cvar that the menu's items can move from; any other starts at 1 */
@@ -925,10 +928,10 @@ TEST(menu_an_item_writes_itself_alone)
 	T_CHECK(tm_saved("r_hudscale", false) == NULL);
 
 	/* the item moved and moved back: the player chose what it shows */
-	T_REQUIRE(tm_open(&video) && tm_goto("aniso filtering"));
+	T_REQUIRE(tm_open(&tm_pages[16]) && tm_goto("anisotropy"));
 	tm_key(K_RIGHTARROW);
 	tm_key(K_LEFTARROW);
-	tm_leave(&video, false);
+	tm_leave(&tm_pages[16], false);
 	T_EQ_STR(tm_saved("r_anisotropic", true), "4");
 
 	/* and a line of a server's own takes a value back */
@@ -1290,7 +1293,7 @@ TEST(menu_a_key_mends_a_servers_number)
 		{0, "music", "ogg_shuffle", "nan", K_LEFTARROW, "3"},   /* it plays as 0, the last of the list after the own 1 */
 		{8, "vertical sync", "r_vsync", "nan", K_LEFTARROW, "0"},
 		{8, "fullscreen", "vid_fullscreen", "nan", K_RIGHTARROW, "1"},
-		{8, "aniso filtering", "r_anisotropic", "nan", K_RIGHTARROW, "2"},
+		{16, "anisotropy", "r_anisotropic", "nan", K_RIGHTARROW, "2"},
 		/* the other half of a pair stays, but for one that is no number or that Metal does not take */
 		{11, "sun elevation", "r_rt_sun_angles", "nan nan", K_RIGHTARROW, "60 45"},
 		{11, "sun azimuth", "r_rt_sun_angles", "nan nan", K_RIGHTARROW, "55 50"},

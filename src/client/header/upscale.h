@@ -270,6 +270,13 @@ const upscale_kind_t *CL_UpscaleKind(int k);
  */
 int CL_UpscaleIsSource(const upscale_kind_t *kind, const char *name);
 
+/*
+ * 1 when name is one that r_retexturing 1 draws in the place of a source:
+ * a .png, .tga or .jpg in a kind's dir (case ignored), but no sky in .tga or
+ * .jpg, as the game's own are, and no skin of import_md5, under md5/.
+ */
+int CL_UpscaleIsCopy(const char *name);
+
 /* the most directories walked and names taken from the listings */
 #define UPSCALE_MAX_DIRS 4096
 #define UPSCALE_MAX_FILES 65536
@@ -613,6 +620,17 @@ typedef struct
  * written, and a run under way is not touched.
  */
 void CL_UpscalePlan(int factor, int force, upscale_plan_t *plan);
+
+/*
+ * 1 when a file is there that r_retexturing 1 draws in the place of a
+ * texture, a sky or a skin: a copy that upscale_textures made, or one of a
+ * retexturing pack. Not one of the game's own skies in .tga, and no skin
+ * that import_md5 wrote. It ends at the first one that is a file. Where
+ * there is none it has looked at every loose name of those directories, up
+ * to UPSCALE_MAX_FILES of them, so the menu asks as a page opens (TASK387),
+ * never as it draws.
+ */
+int CL_UpscaleAnyCopy(void);
 
 /*
  * The upscale_textures lines run so far; into out (when not NULL) what

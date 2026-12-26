@@ -2102,8 +2102,8 @@ TEST(upscale_vt_state)
 	f.model = UPSCALE_VT_MODEL_DOWNLOAD;
 	T_EQ_INT(CL_UpscaleVTState(&f, 2, reason, sizeof(reason)), UPSCALE_VT_FETCH);
 	T_EQ_STR(reason, "VideoToolbox's super-resolution model is not on this "
-		"machine: fetch it from the menu (Video, preset actions, "
-		"fine textures, VideoToolbox ML)");
+		"machine: fetch it from the menu (Textures and models, "
+		"VideoToolbox ML)");
 	f.model = UPSCALE_VT_MODEL_DOWNLOADING;
 	T_EQ_INT(CL_UpscaleVTState(&f, 2, reason, sizeof(reason)), UPSCALE_VT_FETCH);
 	T_EQ_STR(reason, "VideoToolbox's super-resolution model is being "
@@ -2172,12 +2172,12 @@ TEST(upscale_vt_item)
 	 * idle: true where the model is there (the M6: a press runs) and
 	 * where it is not (a press fetches it first)
 	 */
-	T_EQ_STR(s, "Apple's ML scaler; may fetch its model");
+	T_EQ_STR(s, "the best detail; may fetch a model");
 
 	T_EQ_INT(CL_UpscaleVTItem(1, "", UPSCALE_VT_FETCH_RUNNING, s, sizeof(s)), 0);
 	T_EQ_STR(s, "macOS is downloading the model");
 	T_EQ_INT(CL_UpscaleVTItem(1, "", UPSCALE_VT_FETCH_DONE, s, sizeof(s)), 1);
-	T_EQ_STR(s, "Apple's ML scaler; the model is there");
+	T_EQ_STR(s, "the best detail; the model is there");
 
 	/* a failure or the bound is shown, not remembered as unsupported; the reason is the console's */
 	T_EQ_INT(CL_UpscaleVTItem(1, "", UPSCALE_VT_FETCH_FAILED, s, sizeof(s)), 1);

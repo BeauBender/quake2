@@ -135,7 +135,7 @@ typedef enum
 	VIDAPPLY_APPLY
 } vidapply_t;
 
-#define VIDLEAVE_NUM 4
+#define VIDLEAVE_NUM 6
 /* the cvars that are APPLY, by number */
 enum { VIDSCREEN_RENDERER, VIDSCREEN_MODE, VIDSCREEN_FULLSCREEN, VIDSCREEN_NUM };
 

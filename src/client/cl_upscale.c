@@ -672,12 +672,12 @@ CL_UpscaleVTItem(int available, const char *why, upscale_vt_fetch_t fetch,
 	}
 	else if (fetch == UPSCALE_VT_FETCH_DONE)
 	{
-		snprintf(status, size, "Apple's ML scaler; the model is there");
+		snprintf(status, size, "the best detail; the model is there");
 	}
 	else
 	{
 		/* true with the model there (a press runs) and without (it fetches) */
-		snprintf(status, size, "Apple's ML scaler; may fetch its model");
+		snprintf(status, size, "the best detail; may fetch a model");
 	}
 
 	return ok;
@@ -982,6 +982,34 @@ CL_UpscaleIsSource(const upscale_kind_t *kind, const char *name)
 	}
 
 	return !kind->notsuffix || !CL_UpscaleEndsWith(name, kind->notsuffix);
+}
+
+int
+CL_UpscaleIsCopy(const char *name)
+{
+	int k;
+
+	for (k = 0; k < UPSCALE_KINDS; k++)
+	{
+		const char *dir = upscale_kinds[k].dir;
+		const size_t d = strlen(dir);
+
+		if (Q_strncasecmp(name, dir, (int)d) || (name[d] != '/'))
+		{
+			continue;
+		}
+
+		if (Q_strcasestr(name, "/md5/"))
+		{
+			return 0;
+		}
+
+		/* the game's own skies are there in .tga too */
+		return CL_UpscaleEndsWith(name, ".png") ||
+			(strcmp(dir, "env") && (CL_UpscaleEndsWith(name, ".tga") || CL_UpscaleEndsWith(name, ".jpg")));
+	}
+
+	return 0;
 }
 
 int
