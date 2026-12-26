@@ -199,24 +199,34 @@ renderer, too, only when it changes one of them, or when one was written since t
 | page | item label | key | cvar or command | read | applied today | should |
 |---|---|---|---|---|---|---|
 | Video | graphics preset | `s_video_menu/s_gfx_list` | the look that fits the preset's frame rate: `r_presentation`, `r_metalfx`, `r_metalfx_scale`, `r_rt_denoiser`, `r_anisotropic`, `r_md5`, `r_retexturing`, `r_hdr`, `r_rt_shadows`, `r_rt_sun`, `r_rt_ao`, `r_rt_water`, `r_rt_gunshadow` (TASK354, TASK374, TASK385; the scaler as this GPU runs it, FIX439; `vid_preset_saved` first), also as a page is opened from Video | `client/refresh/metal/rm_main.c:RI_Init` (on `vid_restart`, for the presentation, `r_md5` and `r_retexturing`); the others as their own items | on leaving the page (Metal) | no change |
-| Video | preset actions... | `s_video_menu/s_gfx_action` | opens Preset actions | - | at once | no change |
-| Video | video mode (a Mac only) | `s_video_menu/s_mode_list` | `r_mode` | `client/refresh/metal/rm_main.c:R_SetMode` on `vid_restart` | apply | no change |
+| Video | go back to | `s_video_menu/s_gfx_restore` | the preset that was changed by hand: the graphics preset's cvars; else "my own settings": the values in `vid_preset_saved` (the table's cvars only), then `vid_preset_saved` emptied, then `vid_restart` when needed | as the graphics preset | at once | no change |
+| Video | measure speed | `s_video_menu/s_gfx_speed` | `optimize speed` (asked twice); its end opens the page again, with the cursor on the row, with a speed in `vid_gpu_speed` or none (TASK374) | `client/menu/optimize.c:Optimize_f`, `client/menu/videomenu.c:GfxMeasured` | at once | no change |
+| Video | ray tracing... | `s_video_menu/s_rt_list` | `r_presentation` and the five switches `r_rt_shadows`, `r_rt_sun`, `r_rt_ao`, `r_rt_water`, `r_rt_gunshadow`: "off" and "effects" write all six, "some effects" the player's own mix again, once they had one, "all light" `r_presentation` and the switches as they were before the row wrote them; Retro is shown and not chosen; opens Ray tracing | the switches: as the rows of Ray tracing; `client/refresh/metal/rm_main.c:RI_Init` (on `vid_restart`) | on leaving the page (Metal) | no change |
+| Video | HDR... (not on an Apple TV or a Vision Pro) | `s_video_menu/s_hdr_list` | `r_hdr`; its name opens HDR | `client/refresh/metal/rm_main.c:R_HdrFrame` (each frame) | at once | no change |
+| Video | MetalFX... | `s_video_menu/s_mfx_list` | `r_metalfx`: "on" writes the best scaler of this GPU, "off" 0; its name opens MetalFX | `client/refresh/metal/rm_fxscene.c:RM_FX_Begin` (each frame, through `RM_FX_Read`) | at once | no change |
+| Video | fine textures... | `s_video_menu/s_tex_switch` | `r_retexturing`; its name opens Textures and models | `client/refresh/metal/rm_image.c:R_FindImage` (as a texture loads) | on leaving the page (another renderer, Metal) | no change |
 | Video | brightness | `s_video_menu/s_brightness_slider` | `vid_gamma` | `client/refresh/metal/rm_main.c:RI_BeginFrame` (on `vid_restart`, through `R_InitImages`) | on leaving the page (Metal); at once (another renderer) | no change |
 | Video | field of view | `s_video_menu/s_fov_slider` | `fov` | `game/player/client.c:ClientUserinfoChanged` (userinfo, sent by `client/cl_input.c:CL_SendCmd`) | at once | no change |
-| Video | ui scale | `s_video_menu/s_uiscale_list` | `r_hudscale`, `r_consolescale`, `r_menuscale`, `crosshair_scale` | `client/cl_screen.c:SCR_GetHUDScale`, `SCR_GetConsoleScale`, `SCR_GetMenuScale` (each frame) | at once | no change |
+| Video | interface size | `s_video_menu/s_uiscale_list` | `r_hudscale`, `r_consolescale`, `r_menuscale`, `crosshair_scale` | `client/cl_screen.c:SCR_GetHUDScale`, `SCR_GetConsoleScale`, `SCR_GetMenuScale` (each frame) | at once | no change |
+| Video | resolution (a Mac only) | `s_video_menu/s_mode_list` | `r_mode` | `client/refresh/metal/rm_main.c:R_SetMode` on `vid_restart` | apply | no change |
 | Video | fullscreen (a Mac only) | `s_video_menu/s_fs_box` | `vid_fullscreen` | `client/vid/vid.c:VID_CheckChanges` (on change: `vid_restart`) | apply | no change |
+| Video | apply (a Mac only) | `s_video_menu/s_apply_action` | `ApplyChanges` (the mode and fullscreen, where the player changed them), then a restart and the question; the preset as by any way out; grey where nothing waits | `client/vid/vid.c:VID_Restart_f` | at once | no change |
 | Video | vertical sync (a Mac only) | `s_video_menu/s_vsync_list` | `r_vsync` | `client/refresh/metal/rm_main.c:RI_BeginFrame` (on change) | at once | no change |
-| Video | render options... | `s_video_menu/s_ropts_action` | opens Render options | - | at once | no change |
-| Video | ray tracing... | `s_video_menu/s_rt_list` | `r_presentation` and the five switches `r_rt_shadows`, `r_rt_sun`, `r_rt_ao`, `r_rt_water`, `r_rt_gunshadow`: "off" and "effects" write all six, "some effects" the player's own mix again, once they had one, "all light" `r_presentation` and the switches as they were before the row wrote them; Retro is shown and not chosen; opens Ray tracing | the switches: as the rows of Ray tracing; `client/refresh/metal/rm_main.c:RI_Init` (on `vid_restart`) | on leaving the page (Metal) | no change |
-| Video | performance info | `s_video_menu/s_perf_list` | `cl_showfps`, `metal_hud` | `client/cl_screen.c:SCR_Framecounter` (each frame); `client/refresh/metal/rm_main.c:RI_BeginFrame` (on change) | at once | no change |
-| Video | reset to default | `s_video_menu/s_defaults_action` | - (rebuilds the page from the cvars) | - | at once | no change |
-| Video | apply (a Mac only) | `s_video_menu/s_apply_action` | `ApplyChanges` (the mode and fullscreen, where the player changed them), then a restart and the question; the preset as by any way out | `client/vid/vid.c:VID_Restart_f` | at once | no change |
+| Video | advanced... | `s_video_menu/s_adv_action` | opens Video: advanced | - | at once | no change |
 | Video question | no, go back (a Mac only) | `s_ask_menu/s_ask_no` | the `vid_renderer`, `r_mode` and `vid_fullscreen` that ran before, then a restart; closing the page or 15 s without an answer do the same | `client/vid/vid.c:VID_Restart_f` | at once | no change |
 | Video question | yes, keep it (a Mac only) | `s_ask_menu/s_ask_yes` | - (what "apply" wrote stays, and is saved from now on) | - | at once | no change |
-| Preset actions | go back to | `s_gfx_menu/s_gfx_restore` | the preset that was changed by hand: the graphics preset's cvars; else "my own settings": the values in `vid_preset_saved` (the table's cvars only), then `vid_preset_saved` emptied, then `vid_restart` when needed | as the graphics preset | at once | no change |
-| Preset actions | fit to this Mac | `s_gfx_menu/s_gfx_fit` | `optimize_rank resolution`, then `optimize run fitted` (asked twice, as the optimizer's run) | `client/menu/optimize.c:Optimize_f`; its result screen keeps the scale or not | at once | no change |
-| Preset actions | measure speed | `s_gfx_menu/s_gfx_speed` | `optimize speed` (asked twice); its end opens this page again, with a speed in `vid_gpu_speed` or none (TASK374) | `client/menu/optimize.c:Optimize_f`, `client/menu/videomenu.c:GfxMeasured` | at once | no change |
-| Preset actions | fine textures... | `s_gfx_menu/s_tex_switch` | `r_retexturing`; its name opens Textures and models | `client/refresh/metal/rm_image.c:R_FindImage` (as a texture loads) | on leaving the page (another renderer, Metal) | no change |
+| HDR (not on an Apple TV or a Vision Pro) | HDR peak | `s_hdr_menu/s_hdr_peak_slider` | `r_hdr_peak` | `client/refresh/metal/rm_main.c:R_HdrFrame` (each frame) | at once | no change |
+| HDR (not on an Apple TV or a Vision Pro) | color space | `s_hdr_menu/s_colorspace_list` | `metal_colorspace` | `client/refresh/metal/rm_main.c:RI_BeginFrame` (on change) | at once | no change |
+| MetalFX | scaler | `s_mfx_menu/s_mfx_scaler_list` | `r_metalfx` | `client/refresh/metal/rm_fxscene.c:RM_FX_Begin` (each frame, through `RM_FX_Read`) | at once | no change |
+| MetalFX | 3D resolution | `s_mfx_menu/s_mfx_scale_list` | `r_metalfx_scale` | `client/refresh/metal/rm_fxscene.c:RM_FX_Begin` (each frame) | at once | no change |
+| MetalFX | drawn at ..., shown at ... | `s_mfx_menu/s_size_line` | - | `client/menu/videomenu.c:SizeLine` (each frame: `metal_view_size` with Metal, else the client's view) | not a setting (a line to read) | no change |
+| MetalFX | fit 3D resolution | `s_mfx_menu/s_gfx_fit` | `optimize_rank resolution`, then `optimize run fitted` (asked twice, as the optimizer's run) | `client/menu/optimize.c:Optimize_f`; its result screen keeps the scale or not | at once | no change |
+| Video: advanced | performance info | `s_adv_menu/s_perf_list` | `cl_showfps`, `metal_hud` | `client/cl_screen.c:SCR_Framecounter` (each frame); `client/refresh/metal/rm_main.c:RI_BeginFrame` (on change) | at once | no change |
+| Video: advanced | color intensity | `s_adv_menu/s_intensity_slider` | `gl1_intensity` (Metal) | `client/refresh/metal/rm_image.c:R_InitImages` (on `vid_restart`) | on leaving the page (Metal) | no change |
+| Video: advanced | overbrights | `s_adv_menu/s_overbrightbits_slider` | `gl1_overbrightbits` (Metal) | `client/refresh/metal/rm_main.c:RI_BeginFrame` (on change) | at once | no change |
+| Video: advanced | minimum light | `s_adv_menu/s_minlight_slider` | `gl1_minlight` (Metal) | `client/refresh/metal/rm_light.c:R_InitLight` (on `vid_restart`) | on leaving the page (Metal) | no change |
+| Video: advanced | color light | `s_adv_menu/s_colorlight_list` | `gl3_colorlight` (Metal) | `client/refresh/metal/rm_main.c:RI_BeginFrame` (on change) | at once | no change |
+| Video: advanced (an Apple TV or a Vision Pro) | color space | `s_adv_menu/s_colorspace_list` | `metal_colorspace` | `client/refresh/metal/rm_main.c:RI_BeginFrame` (on change) | at once | no change |
 | Textures and models | fine models | `s_tex_menu/s_tex_models_list` | `r_md5` | `client/refresh/metal/rm_md5.c:RM_MD5_Load` (as a model loads) | on leaving the page (Metal) | no change |
 | Textures and models | texture filter | `s_tex_menu/s_filter_list` | `gl_texturemode` (Metal) | `client/refresh/metal/rm_main.c:RI_BeginFrame` (on change) | at once | no change |
 | Textures and models | anisotropy | `s_tex_menu/s_af_list` | `r_anisotropic` | `client/refresh/metal/rm_main.c:RI_BeginFrame` (on change) | at once | no change |
@@ -227,17 +237,6 @@ renderer, too, only when it changes one of them, or when one was written since t
 | Textures and models | VideoToolbox ML (a Mac only) | `s_tex_menu/s_upscale_vt_action` | opens the confirm page (VideoToolbox) | - | at once | no change |
 | Textures and models | re-release pak0 | `s_tex_menu/s_tex_pak` | (the path for import) | - | at once | no change |
 | Textures and models | import models | `s_tex_menu/s_tex_import` | `import_md5 "<path>"` | `client/cl_md5import.c:CL_MD5Import_f` | at once | no change |
-| Render options | color intensity | `s_ropts_menu/s_intensity_slider` | `gl1_intensity` (Metal) | `client/refresh/metal/rm_image.c:R_InitImages` (on `vid_restart`) | on leaving the page (Metal) | no change |
-| Render options | overbrights | `s_ropts_menu/s_overbrightbits_slider` | `gl1_overbrightbits` (Metal) | `client/refresh/metal/rm_main.c:RI_BeginFrame` (on change) | at once | no change |
-| Render options | min. light level | `s_ropts_menu/s_minlight_slider` | `gl1_minlight` (Metal) | `client/refresh/metal/rm_light.c:R_InitLight` (on `vid_restart`) | on leaving the page (Metal) | no change |
-| Render options | color light | `s_ropts_menu/s_colorlight_list` | `gl3_colorlight` (Metal) | `client/refresh/metal/rm_main.c:RI_BeginFrame` (on change) | at once | no change |
-| Render options | MetalFX scaler | `s_ropts_menu/s_mfx_scaler_list` | `r_metalfx` | `client/refresh/metal/rm_fxscene.c:RM_FX_Begin` (each frame, through `RM_FX_Read`) | at once | no change |
-| Render options | MetalFX scale | `s_ropts_menu/s_mfx_scale_list` | `r_metalfx_scale` | `client/refresh/metal/rm_fxscene.c:RM_FX_Begin` (each frame) | at once | no change |
-| Render options | drawn at ..., shown at ... | `s_ropts_menu/s_size_line` | - | `client/menu/videomenu.c:SizeLine` (each frame: `metal_view_size` with Metal, else the client's view) | not a setting (a line to read) | no change |
-| Render options | frame generation | `s_ropts_menu/s_mfx_interp_list` | `r_metalfx_interp` | `client/refresh/metal/rm_fxscene.c:RM_FX_Begin` (each frame, through `RM_FX_Read`) | at once | no change |
-| Render options | colour space | `s_ropts_menu/s_colorspace_list` | `metal_colorspace` | `client/refresh/metal/rm_main.c:RI_BeginFrame` (on change) | at once | no change |
-| Render options | HDR (not on an Apple TV or a Vision Pro) | `s_ropts_menu/s_hdr_list` | `r_hdr` | `client/refresh/metal/rm_main.c:R_HdrFrame` (each frame) | at once | no change |
-| Render options | HDR peak (not on an Apple TV or a Vision Pro) | `s_ropts_menu/s_hdr_peak_slider` | `r_hdr_peak` | `client/refresh/metal/rm_main.c:R_HdrFrame` (each frame) | at once | no change |
 
 ## Ray tracing, tuning and optimizer pages (Metal)
 
@@ -388,7 +387,7 @@ joy_extra_yawspeed joy_haptic_magnitude joy_layout joy_left_deadzone joy_left_ex
 joy_outer_threshold joy_pitchspeed joy_ramp_time joy_right_deadzone joy_right_expo joy_right_snapaxis
 joy_sensitivity joy_yawspeed lookstrafe m_pitch maxclients metal_colorspace metal_hud name ogg_enable ogg_shuffle
 ogg_volume optimize_rank optimize_target r_anisotropic r_consolescale r_hdr r_hdr_peak r_hudscale r_md5 r_menuscale
-r_metalfx r_metalfx_interp r_metalfx_scale r_mode r_presentation r_retexturing r_rt_ao r_rt_ao_min r_rt_ao_range
+r_metalfx r_metalfx_scale r_mode r_presentation r_retexturing r_rt_ao r_rt_ao_min r_rt_ao_range
 r_rt_ao_rays r_rt_ao_scale r_rt_ao_show r_rt_denoiser r_rt_flatlight r_rt_gbuffer_show r_rt_gunshadow r_rt_shadows
 r_rt_shadows_show r_rt_sun r_rt_sun_angles r_rt_sun_show r_rt_sunfloor r_rt_sunscale r_rt_temporal r_rt_water
 r_rt_water_hits r_rt_water_normal r_rt_water_reflect r_rt_water_show r_vsync rate s_volume sensitivity singleplayer
