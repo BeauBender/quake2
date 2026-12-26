@@ -66,18 +66,99 @@ mtl_gl_clip_z(float z, float w)
 #define MTL_FLOOR floor
 #define MTL_FMIN fmin
 #define MTL_FMAX fmax
+#define MTL_SIN sin
+#define MTL_POW pow
 #else
 #include <math.h>
 #define MTL_SQRT sqrtf
 #define MTL_FLOOR floorf
 #define MTL_FMIN fminf
 #define MTL_FMAX fmaxf
+#define MTL_SIN sinf
+#define MTL_POW powf
 #endif
 
 static inline float
 mtl_point_coverage(float dx, float dy, float r)
 {
 	return mtl_clamp01(r + 0.5f - MTL_SQRT(dx * dx + dy * dy));
+}
+
+/*
+ * r_pixel_dlights (TASK382), what a dynamic light gives a point of a wall
+ * in the OpenGL 3.2 renderer, in units of the lightmap: t the way from the
+ * point to the light, n the wall's normal, radius the light's intensity.
+ * It falls evenly with the distance and ends 52 units before the radius.
+ * The angle is taken from a place 32 units above the light, or a rocket
+ * close to the wall would light nothing. A light behind the wall gives 0.
+ */
+static inline float
+mtl_pixel_light(float tx, float ty, float tz, float nx, float ny, float nz, float radius)
+{
+	const float side = tx * nx + ty * ny + tz * nz;
+	const float fact = radius - 52.0f - MTL_SQRT(tx * tx + ty * ty + tz * tz);
+
+	if (!(side >= 0.0f) || !(fact > 0.0f))
+	{
+		return 0.0f;
+	}
+
+	tx += nx * 32.0f;
+	ty += ny * 32.0f;
+	tz += nz * 32.0f;
+	return fact * (side + 32.0f) / MTL_SQRT(tx * tx + ty * ty + tz * tz) / 256.0f;
+}
+
+/*
+ * The channel l of a lightmap with the light add on it. The lightmap has the
+ * gamma of vid_gamma already, which the light gets with it.
+ */
+static inline float
+mtl_pixel_light_add(float l, float add, float gamma)
+{
+	if (gamma == 1.0f)
+	{
+		return l + add;
+	}
+
+	return MTL_POW(MTL_POW(l, gamma) + add, 1.0f / gamma);
+}
+
+/*
+ * r_water_ripple (TASK382), how far the OpenGL 3.2 renderer moves the point
+ * (u, v) of the picture under water: u from the left and v from the bottom,
+ * 0 to 1, time in seconds. At most 1/150 of the picture, and nothing at its
+ * edges, so no point from outside is needed.
+ */
+typedef struct
+{
+	float u, v;
+} mtl_ripple_t;
+
+static inline mtl_ripple_t
+mtl_water_ripple(float u, float v, float time)
+{
+	const float wave = 31.4159265f;   /* five waves over the picture */
+	const float su = 1.0f - ((u < 0.5f) ? 0.5f - u : u - 0.5f) * 2.0f;
+	const float sv = 1.0f - ((v < 0.5f) ? 0.5f - v : v - 0.5f) * 2.0f;
+	mtl_ripple_t d;
+
+	d.u = MTL_SIN(2.0f * time + v * wave) * su * 0.00666f;
+	d.v = MTL_SIN(2.0f * time + u * wave) * sv * 0.00666f;
+	return d;
+}
+
+/*
+ * r_particle_fade (TASK382), the soft edge of the OpenGL 3.2 renderer: the
+ * alpha falls with the squared distance from the centre, times fade, to
+ * nothing at the rim of radius r. fade 1.2 is what that renderer had.
+ */
+static inline float
+mtl_point_soft(float dx, float dy, float r, float fade)
+{
+	const float d = (dx * dx + dy * dy) / (r * r);
+
+	return (d < 1.0f) ? mtl_clamp01(fade * (1.0f - d)) : 0.0f;
 }
 
 /*

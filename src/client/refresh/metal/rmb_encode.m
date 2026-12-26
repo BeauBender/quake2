@@ -844,6 +844,14 @@ rmb_retro_pass_view(id<MTLTexture> t, int x, int y, int w, int h, int filter, in
 	return rmb_retro_pass_on(t, &retro_view_src, x, y, w, h, filter, curve);
 }
 
+int
+rmb_ripple_pass(int x, int y, int w, int h, float time)
+{
+	const float r[8] = { x, y, w, h, time };
+
+	return rmb_post_pass(color, &retro_src, rmb_ripple_pipe, x, y, w, h, r, sizeof(r));
+}
+
 /* the peak in force under r_hdr 1 (TASK196, HD3), set each frame by rmb_hdr_peak_set: the tone map's and the present's */
 static float rmb_hdr_peak = 1.0f;
 
@@ -1617,6 +1625,14 @@ rmb_2d_place_set(const rm_inset_t *place)
 	rmb_2d_place = place ? *place : none;
 }
 
+static float rmb_2d_bright = 1.0f;
+
+void
+rmb_2d_bright_set(float scale)
+{
+	rmb_2d_bright = scale;
+}
+
 void
 rmb_clear(const float *rgba)
 {
@@ -1693,8 +1709,8 @@ rmb_draw_2d_idx(int pipe, int tex, int smp, int sharp, const rmb_vert2d_t *v, in
 		[frame_enc setVertexBytes:mvp length:16 * sizeof(float) atIndex:1];
 
 		{
-			/* rm_params2d: x is the sharp-bilinear switch (metal_2d_sharp), the rest padding */
-			const float params[4] = { sharp ? 1.0f : 0.0f, 0, 0, 0 };
+			/* rm_params2d: the sharp-bilinear switch (metal_2d_sharp), the brightness (r_2d_brightness), padding */
+			const float params[4] = { sharp ? 1.0f : 0.0f, rmb_2d_bright, 0, 0 };
 
 			[frame_enc setFragmentBytes:params length:sizeof(params) atIndex:0];
 		}
@@ -1761,6 +1777,49 @@ rmb_draw_3d_unmark(void)
 	}
 }
 
+/* r_pixel_dlights (TASK382) */
+static rm_plights_t rmb_lights;
+
+_Static_assert(sizeof(rm_plights_t) == 1056, "rm_plights's 1056 bytes (common/mtl_pixel_lights.h)");
+
+void
+rmb_draw_lights(const rm_plights_t *l)
+{
+	if (l && (l->count > 0.0f))
+	{
+		rmb_lights = *l;
+	}
+	else
+	{
+		rmb_lights.count = 0.0f;
+	}
+}
+
+/* the lightmapped draw's pipeline, and what the one with lights reads beside the stock one */
+static int
+rmb_lm_pipe(void)
+{
+	return (rmb_lights.count > 0.0f) ? RM_PIPE_WORLD_LIT : RM_PIPE_WORLD_LM;
+}
+
+static void
+rmb_bind_lights(void)
+{
+	if (rmb_lights.count > 0.0f)
+	{
+		[frame_enc setVertexBytes:&rmb_lights length:sizeof(rmb_lights) atIndex:5];
+		[frame_enc setFragmentBytes:&rmb_lights length:sizeof(rmb_lights) atIndex:5];
+	}
+}
+
+static int rmb_offset;   /* gl_zfix, for the draws of a brush entity */
+
+void
+rmb_depth_offset(int on)
+{
+	rmb_offset = on;
+}
+
 /*
  * The state of a 3D draw: the shim's mgl_layer_draw sets the depth state,
  * GL's counter-clockwise front faces and the cull mode, and the viewport
@@ -1800,6 +1859,7 @@ rmb_draw_3d_state(int pipe, int ds, const float *mvp, const float *rgba, const r
 		rmb_ref_marked = 1;
 	}
 
+	[frame_enc setDepthBias:rmb_offset ? 1.0f : 0.0f slopeScale:rmb_offset ? 0.05f : 0.0f clamp:0.0f];
 	[frame_enc setFrontFacingWinding:MTLWindingCounterClockwise];
 	[frame_enc setCullMode:(cull == RMB_CULL_BACK) ? MTLCullModeBack : (cull ? MTLCullModeFront : MTLCullModeNone)];
 	[frame_enc setViewport:(MTLViewport){ vp->x, vp->y, vp->w, vp->h, vp->znear, vp->zfar }];
@@ -1896,7 +1956,7 @@ rmb_draw_world_lm(int vbuf, const unsigned *idx, unsigned long count, const rmb_
 		/* the slice must be one of the array's: a draw outside it is a skip */
 		if (!vb || !t || !lm || !ss || !ls || (lm.textureType != MTLTextureType2DArray) || (d->slice < 0) ||
 			((NSUInteger)d->slice >= lm.arrayLength) ||
-			!rmb_draw_3d_state(RM_PIPE_WORLD_LM, RMB_DS_LEQUAL_WRITE, mvp, white, vp, cull) ||
+			!rmb_draw_3d_state(rmb_lm_pipe(), RMB_DS_LEQUAL_WRITE, mvp, white, vp, cull) ||
 			!rmb_gbuf_bind_world(frame_enc, 0, 0))
 		{
 			rmb_counts.draw_skips++;
@@ -1925,6 +1985,7 @@ rmb_draw_world_lm(int vbuf, const unsigned *idx, unsigned long count, const rmb_
 		[frame_enc setFragmentTexture:lm atIndex:1];
 		[frame_enc setFragmentSamplerState:ls atIndex:1];
 		[frame_enc setFragmentBytes:&u length:sizeof(u) atIndex:1];
+		rmb_bind_lights();
 		[frame_enc drawIndexedPrimitives:MTLPrimitiveTypeTriangle
 				indexCount:(NSUInteger)count
 				indexType:MTLIndexTypeUInt32
@@ -1975,7 +2036,7 @@ rmb_draw_world_dyn(const rm_wvert_t *v, unsigned nv, const unsigned *idx, unsign
 
 		if (!t || !ss || (lm && (!lmt || !ls || (lmt.textureType != MTLTextureType2DArray) || (d->lm.slice < 0) ||
 			((NSUInteger)d->lm.slice >= lmt.arrayLength))) ||
-			!rmb_draw_3d_state(pipes[d->kind], RMB_DS_LEQUAL_WRITE, mvp, (d->kind == RM_DYN_TEXC) ||
+			!rmb_draw_3d_state(lm ? rmb_lm_pipe() : pipes[d->kind], d->nowrite ? RMB_DS_LEQUAL : RMB_DS_LEQUAL_WRITE, mvp, (d->kind == RM_DYN_TEXC) ||
 				(d->kind == RM_DYN_TEXC_BLEND) ? d->color : white, vp, cull) ||
 			!rmb_gbuf_bind_world(frame_enc, 1, nv))
 		{
@@ -2008,6 +2069,7 @@ rmb_draw_world_dyn(const rm_wvert_t *v, unsigned nv, const unsigned *idx, unsign
 			[frame_enc setFragmentTexture:lmt atIndex:1];
 			[frame_enc setFragmentSamplerState:ls atIndex:1];
 			[frame_enc setFragmentBytes:&u length:sizeof(u) atIndex:1];
+			rmb_bind_lights();
 		}
 
 		[frame_enc drawIndexedPrimitives:MTLPrimitiveTypeTriangle

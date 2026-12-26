@@ -3573,7 +3573,7 @@ VideoMenu_Init(void)
 
 	if (!vid_renderer)
 	{
-		vid_renderer = Cvar_Get("vid_renderer", "gl3", CVAR_ARCHIVE);
+		vid_renderer = Cvar_Get("vid_renderer", VID_DEFAULT_RENDERER, CVAR_ARCHIVE);
 	}
 
 	Q_strlcpy(s_built_renderer, VID_RunningRenderer(), sizeof(s_built_renderer));
@@ -3697,7 +3697,7 @@ VideoMenu_Init(void)
 
 	if (!vid_renderer)
 	{
-		vid_renderer = Cvar_Get("vid_renderer", "gl3", CVAR_ARCHIVE);
+		vid_renderer = Cvar_Get("vid_renderer", VID_DEFAULT_RENDERER, CVAR_ARCHIVE);
 	}
 
 	if (!r_vsync)
@@ -3827,7 +3827,7 @@ VideoMenu_Init(void)
 		s_minlight_slider.slidestep = 4;
 		s_minlight_slider.printformat = "%.0f";
 
-		/* color light: gl3 */
+		/* color light: gl3 and metal */
 		s_colorlight_list.generic.type = MTYPE_SPINCONTROL;
 		s_colorlight_list.generic.callback = ListChanged;
 		s_colorlight_list.generic.localdata[0] = VIDITEM_COLORLIGHT;

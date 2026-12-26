@@ -34,6 +34,7 @@
 using namespace metal;
 
 #include "common/mtl_shader_math.h"
+#include "common/mtl_pixel_lights.h"
 #include "common/mtl_retro_math.h"
 #include "common/mtl_hdr_math.h"
 
@@ -55,10 +56,12 @@ struct rm_uniforms2d
 	float4x4 mvp;
 };
 
-/* the fragment function's: x is 1 for a picture drawn with the sharp-bilinear coordinate (metal_2d_sharp), 0 otherwise; the rest is padding */
+/* the fragment function's: sharp is 1 for a picture drawn with the sharp-bilinear coordinate (metal_2d_sharp), 0 otherwise */
 struct rm_params2d
 {
-	float4 sharp;
+	float sharp;
+	float bright;   /* r_2d_brightness through rm_2d_bright, 1 the default */
+	float2 pad;
 };
 
 struct rm_varying2d
@@ -93,7 +96,7 @@ rm_fragment_2d(rm_varying2d in [[stage_in]],
 	float2 uv = in.uv;
 
 	/* metal_2d_sharp: the position in texels, and the texels a pixel covers, per axis (mtl_sharp_coord) */
-	if ((rm_texenv != 2) && (params.sharp.x != 0.0f))
+	if ((rm_texenv != 2) && (params.sharp != 0.0f))
 	{
 		const float2 size = float2(tex.get_width(), tex.get_height());
 		const float2 t = uv * size;
@@ -117,6 +120,7 @@ rm_fragment_2d(rm_varying2d in [[stage_in]],
 		discard_fragment();
 	}
 
+	c.rgb = min(c.rgb * params.bright, 1.0f);
 	return c;
 }
 
@@ -160,23 +164,30 @@ struct rm_varying3d
 	float4 lmrect [[flat]];     /* TASK120: the face's lightmap rectangle, 0 where there is none */
 };
 
+/* a world vertex, for both vertex functions below */
+static rm_varying3d
+rm_world_vary(const device rm_wvert &v, constant rm_uniforms3d &u, float4 pt)
+{
+	rm_varying3d out;
+	float4 p = u.mvp * v.pos;
+
+	p.z = mtl_gl_clip_z(p.z, p.w);
+	out.position = p;
+	out.uv = v.uv;
+	out.lmuv = v.lmuv;
+	out.lmrect = v.lmrect;
+	out.color = u.color;
+	out.pt = pt;
+	return out;
+}
+
 /* world_tex: the diffuse texel alone, gl1's GL_REPLACE with the lightmap unit off (r_fullbright) */
 vertex rm_varying3d
 rm_vertex_world(uint vid [[vertex_id]],
 		const device rm_wvert *v [[buffer(0)]],
 		constant rm_uniforms3d &u [[buffer(1)]])
 {
-	rm_varying3d out;
-	float4 p = u.mvp * v[vid].pos;
-
-	p.z = mtl_gl_clip_z(p.z, p.w);
-	out.position = p;
-	out.uv = v[vid].uv;
-	out.lmuv = v[vid].lmuv;
-	out.lmrect = v[vid].lmrect;
-	out.color = u.color;
-	out.pt = float4(0.0f);
-	return out;
+	return rm_world_vary(v[vid], u, float4(0.0f));
 }
 
 fragment float4
@@ -296,6 +307,31 @@ rm_fragment_world_lm(rm_varying3d in [[stage_in]],
 	return float4(c.r, c.g, c.b, c.a);
 }
 
+/* world_lm with the dynamic lights for each pixel (r_pixel_dlights, TASK382); pt is the place from the eye */
+vertex rm_varying3d
+rm_vertex_world_lit(uint vid [[vertex_id]],
+		const device rm_wvert *v [[buffer(0)]],
+		constant rm_uniforms3d &u [[buffer(1)]],
+		constant rm_plights &l [[buffer(5)]])
+{
+	return rm_world_vary(v[vid], u, float4(v[vid].pos.xyz - l.eye.xyz, 0.0f));
+}
+
+fragment float4
+rm_fragment_world_lit(rm_varying3d in [[stage_in]],
+		constant rm_uniforms_lm &u [[buffer(1)]],
+		constant rm_plights &l [[buffer(5)]],
+		texture2d<float> tex [[texture(0)]],
+		sampler smp [[sampler(0)]],
+		texture2d_array<float> lm [[texture(1)]],
+		sampler lsmp [[sampler(1)]])
+{
+	const float4 light = rm_pixel_lights(rm_lm_sample_cubic(lm, lsmp, in.lmuv, u.slice, in.lmrect, u.filter), in.pt.xyz, l);
+	const mtl_rgba_t c = mtl_world_lm(rm_rgba(tex.sample(smp, in.uv)), rm_rgba(light), u.env, u.scale);
+
+	return saturate(float4(c.r, c.g, c.b, c.a));
+}
+
 /*
  * alias (N7): the vertices gl1 lerps and lights on the CPU, in the shim's
  * layout (rm_avert_t: the position with w = 1, the texture coordinate and
@@ -387,7 +423,12 @@ rm_fragment_particle(rm_varying3d in [[stage_in]])
 {
 	float4 c = saturate(in.color);
 
-	if (in.pt.w > 0.5)
+	/* 0, 1, or 2 (RM_POINT_SOFT) and the fade, alike at the four corners: an interpolated 1 may be a little more than 1 */
+	if (in.pt.w > 1.5f)
+	{
+		c.a *= mtl_point_soft(in.pt.x, in.pt.y, in.pt.z, in.pt.w - 2.0f);   /* r_particle_fade */
+	}
+	else if (in.pt.w > 0.5)
 	{
 		c.a *= mtl_point_coverage(in.pt.x, in.pt.y, in.pt.z);
 	}
@@ -556,4 +597,26 @@ rm_fragment_retro_box(float4 pos [[position]], texture2d<float, access::read> qt
 	}
 
 	return rm_retro_out(q, s.a, p[5]);
+}
+
+/*
+ * TASK382: r_water_ripple, over the 3D view's rectangle at the output size:
+ * each pixel is the copy's a little beside it (mtl_water_ripple), between
+ * the texels and never from outside the rectangle.
+ */
+struct rm_ripple
+{
+	float4 rect;   /* x, y, width and height in pixels */
+	float4 time;   /* x: seconds */
+};
+
+fragment float4
+rm_fragment_ripple(float4 pos [[position]], texture2d<float> src [[texture(0)]], constant rm_ripple &r [[buffer(0)]])
+{
+	constexpr sampler s(coord::pixel, address::clamp_to_edge, filter::linear);
+	const float2 uv = (pos.xy - r.rect.xy) / r.rect.zw;
+	const mtl_ripple_t d = mtl_water_ripple(uv.x, 1.0f - uv.y, r.time.x);
+	const float2 at = pos.xy + float2(d.u, -d.v) * r.rect.zw;
+
+	return src.sample(s, clamp(at, r.rect.xy + 0.5f, r.rect.xy + r.rect.zw - 0.5f));
 }

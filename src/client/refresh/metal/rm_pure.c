@@ -538,6 +538,18 @@ rm_pipe_2d(rm_texenv_t env, int alpha_test, int blend)
 	return ((int)env * 2 + (alpha_test ? 1 : 0)) * 2 + (blend ? 1 : 0);
 }
 
+float
+rm_2d_bright(float v, float gamma)
+{
+	if (v != v)
+	{
+		return 1.0f;
+	}
+
+	v = (v < 0.0f) ? 0.0f : ((v > RM_2D_BRIGHT_MAX) ? RM_2D_BRIGHT_MAX : v);
+	return (v == 1.0f) ? 1.0f : powf(v, 1.0f / ((gamma > 0.1f) ? gamma : 0.1f));
+}
+
 int
 rm_pipe_2d_textured(int pipe)
 {
@@ -2071,6 +2083,24 @@ rm_lm_styles(const unsigned char *samples, int smax, int tmax, int nummaps, cons
 
 	/* gl1 adds the dynamic lights here (R_AddDynamicLights): rm_lm_dlight, a step of its own (N8) */
 	return 2;
+}
+
+void
+rm_light_grey(float *rgb, int n)
+{
+	int i;
+
+	for (i = 0; i < n; i++, rgb += 3)
+	{
+		rgb[0] = rgb[1] = rgb[2] = (rgb[0] + rgb[1] + rgb[2]) / 3.0f;
+	}
+}
+
+/* the colour of a translucent brush entity's surface: the world's translucent surfaces', at gl1's alpha (TASK382) */
+void
+rm_trans_bmodel_color(float inverse_intensity, float *rgba)
+{
+	rm_trans_color(inverse_intensity, 0.25f, rgba);
 }
 
 /* from gl1_light.c, R_BuildLightMap: the store, after the dynamic lights */
@@ -4589,6 +4619,27 @@ rm_particle_ok(const float *origin, int color, float alpha)
 	}
 
 	return (color >= 0) && (color < 256) && (alpha >= 0.0f) && (alpha <= 1.0f);
+}
+
+void
+rm_point_fade(rm_avert_t *v, long q, float fade)
+{
+	long i;
+
+	if (!(fade > 0.0f))
+	{
+		return;
+	}
+
+	fade = (fade < RM_FADE_MAX) ? fade : RM_FADE_MAX;
+
+	for (i = 0; i < 4 * q; i++)
+	{
+		if (v[i].pad[1] == 1.0f)
+		{
+			v[i].pad[1] = RM_POINT_SOFT + fade;
+		}
+	}
 }
 
 /* from gl1_main.c, R_DrawParticles and R_DrawParticles2: gammatable[colour byte] and p->alpha * 255 as bytes, read as the shim reads them */

@@ -792,12 +792,81 @@ VID_ShutdownRenderer(void)
 	ref_active = false;
 }
 
+/* why the last renderer did not start, for the message that none does */
+static char vid_why[256];
+static qboolean vid_starting;	/* a renderer's Init runs */
+
+/* a renderer's print: the last line that it says in its Init is why it did not start, if it does not */
+static void
+VID_RendererSays(int print_level, const char *fmt, va_list argptr)
+{
+	if (vid_starting && print_level == PRINT_ALL)
+	{
+		char line[sizeof(vid_why)];
+		va_list ap;
+
+		va_copy(ap, argptr);
+		vsnprintf(line, sizeof(line), fmt, ap);
+		va_end(ap);
+		line[strcspn(line, "\n")] = '\0';
+
+		if (line[0])
+		{
+			Q_strlcpy(vid_why, line, sizeof(vid_why));
+		}
+	}
+
+	Com_VPrintf(print_level, fmt, argptr);
+}
+
+/*
+ * The Metal renderer takes over what a player had set for the OpenGL 3.2
+ * renderer, under the names that it reads (TASK382). That is once:
+ * vid_gl3_taken is saved with what was taken, in the same config.cfg, so
+ * neither a visit to the old renderer, which saves its settings again, nor
+ * an autoexec.cfg that sets them brings them back. A setting at the old
+ * renderer's default is no choice, and one that the player has made for
+ * Metal stays. Called at the engine's start whichever renderer comes, or
+ * the mark would not be saved again after a start with another one.
+ */
+static void
+VID_TakeOverGL3(const char *renderer)
+{
+	static const struct { const char *old; float old_default; const char *name; float new_default; } taken[] = {
+		{ "gl3_particle_size", 40, "gl1_particle_size", 40 },
+		{ "gl3_particle_square", 0, "gl1_particle_square", 0 },
+		{ "gl3_particle_fade_factor", 1.2f, "r_particle_fade", 1.2f },
+		{ "gl3_usefbo", 1, "r_water_ripple", 1 },	/* all that it did was the picture under water */
+		{ "gl3_intensity", 1.5f, "gl1_intensity", 2 },
+		{ "gl3_intensity_2D", 1.5f, "r_2d_brightness", 1 },
+	};
+
+	if (Cvar_Get("vid_gl3_taken", "0", CVAR_ARCHIVE)->value || strcmp(renderer, "metal"))
+	{
+		return;
+	}
+	Cvar_Set("vid_gl3_taken", "1");
+
+	for (int i = 0; i < ARRLEN(taken); i++)
+	{
+		const cvar_t *was = Cvar_FindVar(taken[i].old), *now = Cvar_FindVar(taken[i].name);
+
+		if (was && isfinite(was->value) && (was->value != taken[i].old_default) &&
+			(!now || (now->value == taken[i].new_default)))
+		{
+			/* a server's value stays the server's, and is not saved */
+			Cvar_SetFrom(taken[i].name, was->string, taken[i].old);
+		}
+	}
+}
+
 /*
  * Loads and initializes a renderer.
  */
 static qboolean
 VID_LoadRenderer(void)
 {
+	qboolean started;
 	refimport_t	ri;
 #ifndef STATIC_MODULES
 	GetRefAPI_t	GetRefAPI;
@@ -836,6 +905,7 @@ VID_LoadRenderer(void)
 	if (!VID_HasRenderer(vid_renderer->string))
 	{
         Com_Printf("Library %s cannot be found!\n", reflib_name);
+		Com_sprintf(vid_why, sizeof(vid_why), "%s cannot be found", reflib_name);
 
 		return false;
 	}
@@ -848,6 +918,7 @@ VID_LoadRenderer(void)
 	if (GetRefAPI == NULL)
 	{
 		Com_Printf("Loading %s as renderer lib failed!\n", reflib_name);
+		Com_sprintf(vid_why, sizeof(vid_why), "%s cannot be loaded", reflib_name);
 
 		return false;
 	}
@@ -860,7 +931,7 @@ VID_LoadRenderer(void)
 	ri.Cmd_Argv = Cmd_Argv;
 	ri.Cmd_ExecuteText = Cbuf_ExecuteText;
 	ri.Cmd_RemoveCommand = Cmd_RemoveCommand;
-	ri.Com_VPrintf = Com_VPrintf;
+	ri.Com_VPrintf = VID_RendererSays;
 	ri.Cvar_Get = Cvar_Get;
 	ri.Cvar_Set = Cvar_SetByRenderer;
 	ri.Cvar_SetValue = Cvar_SetValueByRenderer;
@@ -890,6 +961,7 @@ VID_LoadRenderer(void)
 	if (re.api_version != API_VERSION)
 	{
 		Com_Printf("%s has incompatible api_version %d!\n", reflib_name, re.api_version);
+		Com_sprintf(vid_why, sizeof(vid_why), "%s is of another version of the game", reflib_name);
 
 		VID_ShutdownRenderer();
 
@@ -898,6 +970,7 @@ VID_LoadRenderer(void)
 	else if (re.framework_version != GLimp_GetFrameworkVersion())
 	{
 		Com_Printf("%s has incompatible sdl_version %d!\n", reflib_name, re.framework_version);
+		Com_sprintf(vid_why, sizeof(vid_why), "%s is of another version of SDL", reflib_name);
 
 		VID_ShutdownRenderer();
 
@@ -905,7 +978,12 @@ VID_LoadRenderer(void)
 	}
 
 	// Everything seems okay, initialize it.
-	if (!re.Init())
+	Q_strlcpy(vid_why, "it did not say why", sizeof(vid_why));
+	vid_starting = true;
+	started = re.Init();
+	vid_starting = false;
+
+	if (!started)
 	{
 		VID_ShutdownRenderer();
 
@@ -981,6 +1059,7 @@ VID_CheckChanges(void)
 	{
 		/* empty at the engine's start */
 		char before[sizeof(vid_loaded_renderer)];
+		char why[1024] = "";	/* a line for each renderer that did not start */
 
 		Q_strlcpy(before, vid_loaded_renderer, sizeof(before));
 
@@ -996,6 +1075,15 @@ VID_CheckChanges(void)
 		cl.refresh_prepped = false;
 		cl.cinematicpalette_active = false;
 
+		if (!before[0])
+		{
+#ifdef STATIC_MODULES
+			VID_TakeOverGL3(STATIC_RENDERER_NAME);
+#else
+			VID_TakeOverGL3(vid_renderer->string);
+#endif
+		}
+
 		// More or less blocks the client.
 		cls.disable_screen = true;
 		M_Covered();
@@ -1008,7 +1096,7 @@ VID_CheckChanges(void)
 
 #ifdef STATIC_MODULES
 			/* one renderer, no fallback: never write vid_renderer */
-			Com_Error(ERR_FATAL, "No usable renderer found!\n");
+			Com_Error(ERR_FATAL, "No usable renderer found!\n%s: %s\n", STATIC_RENDERER_NAME, vid_why);
 			return;
 #endif
 
@@ -1020,6 +1108,8 @@ VID_CheckChanges(void)
 						vid_renderer->string);
 				return;
 			}
+
+			Q_strlcat(why, va("%.32s: %s\n", vid_renderer->string, vid_why), sizeof(why));
 
 			if (strcmp(vid_renderer->string, before) == 0)
 			{
@@ -1039,7 +1129,7 @@ VID_CheckChanges(void)
 
 			if (!next[0])
 			{
-				Com_Error(ERR_FATAL, "No usable renderer found!\n");
+				Com_Error(ERR_FATAL, "No usable renderer found!\n%s", why);
 				return;
 			}
 
@@ -1201,7 +1291,7 @@ VID_Init(void)
 #ifdef STATIC_MODULES
 	vid_renderer = Cvar_Get("vid_renderer", STATIC_RENDERER_NAME, CVAR_ARCHIVE);
 #else
-	vid_renderer = Cvar_Get("vid_renderer", "gl3", CVAR_ARCHIVE);
+	vid_renderer = Cvar_Get("vid_renderer", VID_DEFAULT_RENDERER, CVAR_ARCHIVE);
 #endif
 
 	// Commands

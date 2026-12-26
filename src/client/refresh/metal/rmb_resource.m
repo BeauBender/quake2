@@ -106,6 +106,8 @@ static NSMapTable *fmt_descs;      /* pipeline -> a copy of its descriptor */
 static NSMapTable *fmt_variants;   /* pipeline -> its RGBA16Float variant, NSNull when it was not built */
 static id<MTLRenderPipelineState> present_hdr_pipe, hdr_read_pipe, tonemap_pipe;
 static int present_hdr_tried, hdr_read_tried, tonemap_tried;
+static id<MTLRenderPipelineState> ripple_pipe;   /* r_water_ripple (TASK382) */
+static int ripple_tried;
 /* a test seam (FIX133): tests/metal/rmb_cs_probe.m, which includes this file, sets it to refuse every variant build */
 static int fmt_refuse;
 
@@ -367,6 +369,11 @@ rmb_new_pipe_3d(rm_pipe3d_t which, NSError **e)
 	{
 		vf = [library newFunctionWithName:@"rm_vertex_world"];
 		ff = [library newFunctionWithName:@"rm_fragment_world_lm"];
+	}
+	else if (which == RM_PIPE_WORLD_LIT)
+	{
+		vf = [library newFunctionWithName:@"rm_vertex_world_lit"];
+		ff = [library newFunctionWithName:@"rm_fragment_world_lit"];
 	}
 	else if ((which == RM_PIPE_WORLD_TEXC) || (which == RM_PIPE_WORLD_TEXC_BLEND))
 	{
@@ -690,6 +697,8 @@ rmb_resources_close(void)
 		present_hdr_pipe = nil;
 		hdr_read_pipe = nil;
 		tonemap_pipe = nil;
+		RMB_SET_STATE(ripple_pipe, nil);
+		ripple_tried = 0;
 		present_hdr_tried = hdr_read_tried = tonemap_tried = 0;
 		rmb_hdr_retry();   /* with the caches above, never apart from them (FIX133) */
 
@@ -1158,6 +1167,39 @@ rmb_retro_pipe(int which)
 	}
 
 	return retro_pipes[which];
+}
+
+/* TASK382: the ripple of the view under water, tried once until the pipelines are released */
+id<MTLRenderPipelineState>
+rmb_ripple_pipe(void)
+{
+	if (!ripple_pipe && !ripple_tried && library && rmb_device)
+	{
+		MTLRenderPipelineDescriptor *d = [MTLRenderPipelineDescriptor new];
+		NSError *e = nil;
+
+		ripple_tried = 1;
+		d.vertexFunction = [library newFunctionWithName:@"rm_vertex_alpha"];
+		d.fragmentFunction = [library newFunctionWithName:@"rm_fragment_ripple"];
+		d.colorAttachments[0].pixelFormat = MTLPixelFormatBGRA8Unorm;
+
+		if (d.vertexFunction && d.fragmentFunction)
+		{
+			RMB_SET_STATE(ripple_pipe, rmb_new_render_pipe(d, &e));
+		}
+
+		if (ripple_pipe)
+		{
+			rmb_counts.pipelines++;
+		}
+		else
+		{
+			fprintf(stderr, "ref_metal: r_water_ripple is off: its pipeline was not built%s%s\n", e ? ": " : "",
+					e ? e.localizedDescription.UTF8String : "");
+		}
+	}
+
+	return ripple_pipe;
 }
 
 id<MTLSamplerState>
