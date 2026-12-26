@@ -246,60 +246,6 @@ CL_CheckDownloadWait(void)
 	}
 }
 
-/*
- * The one place that says which setting a file falls under, by its first
- * directory (FIX531): a server's "download" line and the files that a level
- * needs go by it. NULL is a name of no kind, which allow_download alone
- * decides. The letter case does not count, as on the volume, and a backslash
- * ends a directory as in CL_DownloadIntoSave.
- */
-static cvar_t *
-CL_DownloadSetting(const char *filename)
-{
-	const struct
-	{
-		const char *dir;
-		cvar_t *setting;
-	} kinds[] = {
-		{"maps", allow_download_maps},
-		{"env", allow_download_maps},
-		{"textures", allow_download_maps},
-		{"models", allow_download_models},
-		{"sprites", allow_download_models},
-		{"players", allow_download_players},
-		{"sound", allow_download_sounds},
-	};
-	size_t i, len = strcspn(filename, "/\\");
-
-	for (i = 0; i < sizeof(kinds) / sizeof(kinds[0]); i++)
-	{
-		if ((strlen(kinds[i].dir) == len) &&
-			!Q_strncasecmp(filename, kinds[i].dir, len))
-		{
-			return kinds[i].setting;
-		}
-	}
-
-	return NULL;
-}
-
-/*
- * The setting that keeps the file from being asked for, NULL if none does.
- * What the player types does not ask this.
- */
-static const cvar_t *
-CL_DownloadOff(const char *filename)
-{
-	const cvar_t *setting = CL_DownloadSetting(filename);
-
-	if (!allow_download->value)
-	{
-		return allow_download;
-	}
-
-	return (setting && !setting->value) ? setting : NULL;
-}
-
 /* back to the models, with no model kept for its skins */
 static void
 CL_RewindPrecache(void)
@@ -351,7 +297,7 @@ static qboolean
 CL_CheckOrDownloadModel(const char *filename)
 {
 	return CL_CheckOrDownload(filename,
-			CL_DownloadSetting(filename) == allow_download_players);
+			FS_DownloadKind(filename) == DL_PLAYER);
 }
 
 void
@@ -995,7 +941,7 @@ CL_CheckOrDownload(const char *filename, qboolean allowed)
 		*ptr = '/';
 	}
 
-	if (!allowed && CL_DownloadOff(filename))
+	if (!allowed && FS_DownloadOff(filename))
 	{
 		return true;
 	}
@@ -1074,7 +1020,7 @@ CL_CheckOrDownloadFile(const char *filename)
 void
 CL_Download_f(void)
 {
-	const cvar_t *off;
+	const char *off;
 	char filename[MAX_OSPATH];
 	char name[MAX_OSPATH];
 
@@ -1091,13 +1037,13 @@ CL_Download_f(void)
 
 	Com_sprintf(filename, sizeof(filename), "%s", Cmd_Argv(1));
 
-	if (Cbuf_ExecutingServerText() && (off = CL_DownloadOff(filename)) != NULL)
+	if (Cbuf_ExecutingServerText() && (off = FS_DownloadOff(filename)) != NULL)
 	{
 		if (!download_off_told)
 		{
 			download_off_told = true;
 			Com_Printf("%s is off: the server asked for a file and was refused. Others are not named.\n",
-					off->name);
+					off);
 		}
 
 		return;

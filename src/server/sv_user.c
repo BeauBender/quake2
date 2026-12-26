@@ -442,11 +442,6 @@ static void
 SV_BeginDownload_f(void)
 {
 	char *name;
-	extern cvar_t *allow_download;
-	extern cvar_t *allow_download_players;
-	extern cvar_t *allow_download_models;
-	extern cvar_t *allow_download_sounds;
-	extern cvar_t *allow_download_maps;
 	extern qboolean file_from_protected_pak;
 	long parsed = 0;
 	int offset;
@@ -473,20 +468,14 @@ SV_BeginDownload_f(void)
 	offset = (int)parsed;
 
 	/* hacked by zoid to allow more conrol over download
-	   first off, no .. or global allow check */
-	if (strstr(name, "..") || strstr(name, "\\") || strstr(name, ":") || !allow_download->value
+	   first off, no .. */
+	if (strstr(name, "..") || strstr(name, "\\") || strstr(name, ":")
 		/* leading dot is no good */
 		|| (*name == '.')
 		/* leading slash bad as well, must be in subdir */
 		|| (*name == '/')
-		/* next up, skin check */
-		|| ((strncmp(name, "players/", 8) == 0) && !allow_download_players->value)
-		/* now models */
-		|| ((strncmp(name, "models/", 7) == 0) && !allow_download_models->value)
-		/* now sounds */
-		|| ((strncmp(name, "sound/", 6) == 0) && !allow_download_sounds->value)
-		/* now maps (note special case for maps, must not be in pak) */
-		|| ((strncmp(name, "maps/", 5) == 0) && !allow_download_maps->value)
+		/* next up, the settings: all files, and the file's kind (FIX537) */
+		|| FS_DownloadOff(name)
 		/* MUST be in a subdirectory */
 		|| !strstr(name, "/"))
 	{
@@ -509,7 +498,9 @@ SV_BeginDownload_f(void)
 		sv_client->downloadcount = sv_client->downloadsize;
 	}
 
-	if (!sv_client->download || ((strncmp(name, "maps/", 5) == 0) && file_from_protected_pak))
+	/* note special case for maps, must not be in a protected pak */
+	if (!sv_client->download ||
+		(file_from_protected_pak && (FS_DownloadKind(name) == DL_MAP)))
 	{
 		Com_DPrintf("Couldn't download %s to %s\n", name, sv_client->name);
 

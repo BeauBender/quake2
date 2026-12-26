@@ -42,6 +42,10 @@ void ls_level(void);
 void ls_read(void); /* the packets that came, as SV_ReadPackets does */
 void ls_send(void); /* what is due to the client, but no frame of the game */
 
+/* whether a server gives the file out to a client that asks for it (FIX537);
+   needs no ls_start */
+int ls_gives(const char *name);
+
 int ls_begun(void);    /* the client has begun the level */
 int ls_ignored(void);  /* it has not asked for the level, or for more of it, in
                           1000 sends: nothing will bring it in */

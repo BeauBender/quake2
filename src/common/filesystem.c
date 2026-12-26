@@ -791,6 +791,98 @@ FS_ServerFile(FILE *f, sentfile_t what)
 }
 
 /*
+ * The one place that says which kind of file a name is, by its first
+ * directory: the client asks it before a download (FIX531) and the server
+ * before it gives a file out (FIX537). It holds for every name by which
+ * FS_FOpenFile finds the file, so a change of what that function takes needs
+ * one here. A first directory with a byte outside ASCII is DL_UNSURE, since
+ * only the volume knows which one it is; no stock directory has one. A
+ * backslash ends a directory as in CL_DownloadIntoSave.
+ */
+dlkind_t
+FS_DownloadKind(const char *name)
+{
+	static const struct
+	{
+		const char *dir;
+		dlkind_t kind;
+	} kinds[] = {
+		{"maps", DL_MAP},
+		{"env", DL_MAPART},
+		{"textures", DL_MAPART},
+		{"models", DL_MODEL},
+		{"sprites", DL_MODEL},
+		{"players", DL_PLAYER},
+		{"sound", DL_SOUND},
+	};
+	size_t i, len;
+
+	while ((name[0] == '/') || ((name[0] == '.') && (name[1] == '/')))
+	{
+		name++;
+	}
+
+	len = strcspn(name, "/\\");
+
+	for (i = 0; i < len; i++)
+	{
+		if ((unsigned char)name[i] >= 0x80)
+		{
+			return DL_UNSURE;
+		}
+	}
+
+	for (i = 0; i < ARRLEN(kinds); i++)
+	{
+		if ((strlen(kinds[i].dir) == len) &&
+			!Q_strncasecmp(name, kinds[i].dir, len))
+		{
+			return kinds[i].kind;
+		}
+	}
+
+	return DL_OTHER;
+}
+
+/*
+ * The name of the setting that keeps the file from being downloaded, NULL
+ * if none does. A file whose kind is not sure needs all of them.
+ */
+const char *
+FS_DownloadOff(const char *name)
+{
+	static const struct
+	{
+		const char *setting;
+		dlkind_t kind;
+	} settings[] = {
+		{"allow_download_maps", DL_MAP},
+		{"allow_download_maps", DL_MAPART},
+		{"allow_download_models", DL_MODEL},
+		{"allow_download_players", DL_PLAYER},
+		{"allow_download_sounds", DL_SOUND},
+	};
+	const dlkind_t kind = FS_DownloadKind(name);
+	size_t i;
+
+	if (!Cvar_VariableValue("allow_download"))
+	{
+		return "allow_download";
+	}
+
+	for (i = 0; i < ARRLEN(settings); i++)
+	{
+		if (((kind == settings[i].kind) || (kind == DL_UNSURE)) &&
+			!Cvar_VariableValue(settings[i].setting))
+		{
+			return settings[i].setting;
+		}
+	}
+
+	return NULL;
+}
+
+/*
  * Finds the file in the search path. Returns filesize and an open FILE *. Used
  * for streaming data out of either a pak file or a seperate file.
  */

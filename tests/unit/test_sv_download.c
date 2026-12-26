@@ -12,11 +12,14 @@
  * src/server/sv_user.c), reached through the public
  * SV_ExecuteUserCommand with a fake client: a negative resume offset is
  * refused, and the read position stays inside the loaded file. Run under
- * ASAN, an out-of-bounds read of the file buffer fails the test.
+ * ASAN, an out-of-bounds read of the file buffer fails the test. What the
+ * allow_download settings keep a server from giving out is here too (FIX531,
+ * FIX537).
  *
  * =======================================================================
  */
 
+#include <ctype.h>
 #include <limits.h>
 
 #include "test.h"
@@ -354,4 +357,280 @@ TEST(sv_download_own_settings)
 	}
 
 	teardown();
+}
+
+/*
+ * FIX537: a setting that is off holds for every request that the file lookup
+ * would answer with a file of its kind, from a pak and from a loose file. The
+ * number is the place of the kind's setting in f537_cvars, 0 for none but the
+ * first.
+ */
+static const char *const f537_cvars[] = { "allow_download",
+	"allow_download_maps", "allow_download_models",
+	"allow_download_players", "allow_download_sounds" };
+
+#define F537_CVARS ((int)(sizeof(f537_cvars) / sizeof(f537_cvars[0])))
+
+static const struct
+{
+	const char *name;
+	int kind;
+} f537_names[] = {
+	{ "maps/f537.bsp", 1 },
+	{ "env/f537rt.tga", 1 },
+	{ "textures/f537/a.wal", 1 },
+	{ "models/f537/tris.md2", 2 },
+	{ "sprites/f537.sp2", 2 },
+	{ "players/f537/skin.pcx", 3 },
+	{ "sound/f537/a.wav", 4 },
+	{ "pics/f537.pcx", 0 },
+	{ "mapsf/f537.bsp", 0 },
+};
+
+#define F537_NAMES ((int)(sizeof(f537_names) / sizeof(f537_names[0])))
+#define F537_DATA "\x01\x08\x0f" /* as expect_chunk has them */
+
+static char f537_was[F537_CVARS][16];
+
+/* The forms of a name that are asked for. The file is found by each of the
+   first F537_PLAIN on every volume, and by the last on some; NULL when the
+   name has no such form. */
+#define F537_PLAIN 5
+#define F537_SPELLINGS 6
+
+static const char *
+f537_spelling(const char *name, int way)
+{
+	static char out[MAX_QPATH];
+	const char *rest = strchr(name, '/');
+	int len = (int)(rest - name);
+	const char *s;
+	int i;
+
+	Q_strlcpy(out, name, sizeof(out));
+
+	switch (way)
+	{
+		case 1:
+			out[0] = toupper((unsigned char)out[0]);
+			break;
+		case 2:
+			for (i = 0; i < len; i++)
+			{
+				out[i] = toupper((unsigned char)out[i]);
+			}
+
+			break;
+		case 3:
+			Com_sprintf(out, sizeof(out), "%.*s/%s", len, name, rest);
+			break;
+		case 4:
+			Com_sprintf(out, sizeof(out), "%.*s/.%s", len, name, rest);
+			break;
+		case 5:
+			s = memchr(name, 's', len);
+
+			if (!s)
+			{
+				return NULL;
+			}
+
+			Com_sprintf(out, sizeof(out), "%.*s\xc5\xbf%s", (int)(s - name),
+				name, s + 1);
+			break;
+		default:
+			break;
+	}
+
+	return out;
+}
+
+/* a pak with every one of f537_names */
+static void
+f537_write_pak(const char *relpath)
+{
+	static byte buf[12 + F537_NAMES * 3 + F537_NAMES * 64];
+	int head[3] = { 0, LittleLong(12 + F537_NAMES * 3), LittleLong(F537_NAMES * 64) };
+	int i;
+
+	memset(buf, 0, sizeof(buf));
+	memcpy(buf, head, sizeof(head));
+	memcpy(buf, "PACK", 4);
+
+	for (i = 0; i < F537_NAMES; i++)
+	{
+		byte *entry = buf + 12 + F537_NAMES * 3 + i * 64;
+		int at[2] = { LittleLong(12 + i * 3), LittleLong(3) };
+
+		memcpy(buf + 12 + i * 3, F537_DATA, 3);
+		Q_strlcpy((char *)entry, f537_names[i].name, 56);
+		memcpy(entry + 56, at, sizeof(at));
+	}
+
+	t_write_file(relpath, buf, sizeof(buf));
+}
+
+/* all on but one, -1 for none */
+static void
+f537_off(int off)
+{
+	int i;
+
+	for (i = 0; i < F537_CVARS; i++)
+	{
+		Cvar_Set(f537_cvars[i], (i == off) ? "0" : "1");
+	}
+}
+
+static void
+f537_start(const char *mod)
+{
+	int i;
+
+	setup();
+
+	for (i = 0; i < F537_CVARS; i++)
+	{
+		Q_strlcpy(f537_was[i], Cvar_VariableString(f537_cvars[i]), sizeof(f537_was[i]));
+	}
+
+	FS_BuildGameSpecificSearchPath(mod);
+	f537_off(-1);
+}
+
+static void
+f537_end(void)
+{
+	int i;
+
+	for (i = 0; i < F537_CVARS; i++)
+	{
+		Cvar_Set(f537_cvars[i], f537_was[i]);
+	}
+
+	FS_BuildGameSpecificSearchPath("");
+	teardown();
+}
+
+/* Asks for the file, and holds the answer to be it or the refusal. */
+static void
+f537_ask(const char *name, qboolean refused, const char *when)
+{
+	const sizebuf_t *m = &sv_client->netchan.message;
+	const byte *want = (const byte *)(refused ? "\xff\xff\x00" : "\x03\x00\x64" F537_DATA);
+	int len = refused ? 3 : 6;
+
+	/* in quotes, so that every name arrives whole */
+	run(va("download \"%s\"", name));
+
+	if ((m->cursize != len + 1) || (m->data[0] != svc_download) ||
+		memcmp(m->data + 1, want, len) || sv_client->download)
+	{
+		t_fail(__FILE__, __LINE__, "%s, %s: not %s", name, when,
+			refused ? "refused" : "given out");
+	}
+}
+
+/* Each kind with no setting off, then with each one off. */
+static void
+f537_every_kind(const char *mod, const char *where)
+{
+	char when[64];
+	int off, n, way;
+
+	f537_start(mod);
+
+	for (off = -1; off < F537_CVARS; off++)
+	{
+		for (n = 0; n < F537_NAMES; n++)
+		{
+			for (way = 0; way < F537_SPELLINGS; way++)
+			{
+				const char *name = f537_spelling(f537_names[n].name, way);
+				qboolean found, refused;
+
+				if (!name)
+				{
+					continue;
+				}
+
+				found = FS_LoadFile(name, NULL) == 3;
+				T_CHECK(found || way >= F537_PLAIN);
+
+				/* the last form counts as every kind */
+				refused = !found || (off == 0) || (off > 0 &&
+					(off == f537_names[n].kind || way >= F537_PLAIN));
+
+				f537_off(off);
+				Com_sprintf(when, sizeof(when), "%s, off: %s", where,
+					off < 0 ? "none" : f537_cvars[off]);
+				f537_ask(name, refused, when);
+			}
+		}
+	}
+
+	f537_end();
+}
+
+TEST(sv_download_off_every_kind_in_a_pak)
+{
+	f537_write_pak("data/t_f537pak/f537.pak");
+	f537_every_kind("t_f537pak", "from a pak");
+}
+
+TEST(sv_download_off_every_kind_loose)
+{
+	int i;
+
+	for (i = 0; i < F537_NAMES; i++)
+	{
+		t_write_file(va("data/t_f537loose/%s", f537_names[i].name), F537_DATA, 3);
+	}
+
+	f537_every_kind("t_f537loose", "a loose file");
+}
+
+/* A protected pak, one with a number, gives out no map with all settings on,
+   and every other file. */
+TEST(sv_download_no_map_of_a_protected_pak)
+{
+	int n, way;
+
+	f537_write_pak("data/t_f537prot/pak0.pak");
+	f537_start("t_f537prot");
+
+	for (n = 0; n < F537_NAMES; n++)
+	{
+		for (way = 0; way < F537_PLAIN; way++)
+		{
+			f537_ask(f537_spelling(f537_names[n].name, way),
+				!strcmp(f537_names[n].name, "maps/f537.bsp"), "from a protected pak");
+		}
+	}
+
+	f537_end();
+}
+
+/* The refusals that no setting decides: with all settings on, and the files
+   there. */
+TEST(sv_download_refused_whatever_the_settings)
+{
+	static const char *const names[] = { "./maps/f537.bsp", "/maps/f537.bsp",
+		".//maps/f537.bsp", "maps/../maps/f537.bsp", "maps/a\\f537.bsp",
+		"maps/a:f537.bsp", "f537.txt" };
+	int i;
+
+	t_write_file("data/t_f537other/maps/f537.bsp", F537_DATA, 3);
+	t_write_file("data/t_f537other/maps/a\\f537.bsp", F537_DATA, 3);
+	t_write_file("data/t_f537other/maps/a:f537.bsp", F537_DATA, 3);
+	t_write_file("data/t_f537other/f537.txt", F537_DATA, 3);
+	f537_start("t_f537other");
+	f537_ask("maps/f537.bsp", false, "all on");
+
+	for (i = 0; i < (int)(sizeof(names) / sizeof(names[0])); i++)
+	{
+		f537_ask(names[i], true, "all on");
+	}
+
+	f537_end();
 }

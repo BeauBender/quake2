@@ -1640,6 +1640,69 @@ TEST(download_off_server_line)
 	f531_end();
 }
 
+/* removes the file, and its directories when nothing else is in them */
+static void
+f537_remove(const char *name)
+{
+	char rel[MAX_QPATH];
+	char *slash;
+
+	remove(f262_path(name));
+	Q_strlcpy(rel, name, sizeof(rel));
+
+	while ((slash = strrchr(rel, '/')) != NULL)
+	{
+		*slash = '\0';
+		rmdir(f262_path(rel));
+	}
+}
+
+/* A file is of one kind for both sides (FIX537): whatever is off, the client
+   does not ask for it where a server would not give it out, and the other way
+   round. The names have every directory with a kind and some with none. */
+TEST(download_kind_same_on_both_sides)
+{
+	static const char *const more[] = { "ENV/f531rt.tga", "Textures/f531/a.wal",
+		"models//f531/tris.md2", "Sprites/f531.sp2", "players/./f531/tris.md2",
+		"demos/f531.dm2", "music/f531.ogg", "scripts/f531.txt" };
+	int off, n;
+
+	f531_start();
+
+	for (off = -1; off < F531_CVARS; off++)
+	{
+		for (n = 0; n < F531_NAMES + (int)(sizeof(more) / sizeof(more[0])); n++)
+		{
+			const char *name = (n < F531_NAMES) ? f531_names[n].name : more[n - F531_NAMES];
+			int asks, gives;
+
+			if (strchr(name, '\\'))
+			{
+				continue; /* a server gives out no such name */
+			}
+
+			f531_off(off);
+			remove(f262_path(name));
+			f531_connected();
+			f531_line(true, va("download %s\n", name));
+			asks = f267_requests()[0] != '\0';
+			f267_answer(-1, "");
+
+			t_write_file(va("data/baseq2/%s", name), "abc", 3);
+			gives = ls_gives(name);
+			f537_remove(name);
+
+			if (asks != gives || (off < 0 && !gives))
+			{
+				t_fail(__FILE__, __LINE__, "%s, off: %s: the client asks %d, the server gives %d",
+					name, off < 0 ? "none" : f531_cvars[off], asks, gives);
+			}
+		}
+	}
+
+	f531_end();
+}
+
 /* A flood of such lines, and through an alias of the server's: one line in
    the console, which names the setting, and one more on the next connection. */
 TEST(download_off_server_flood)

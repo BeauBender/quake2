@@ -185,15 +185,21 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   In the menu it applies at once, to the next file that is asked for; a
   download that is running goes on to its end.
   `allow_download` is for all files, the others are for one kind each: maps
-  (for the client with their sky and wall textures), models (for the client
-  with sprites), the players' models and skins, and sounds. The first
-  directory of a file's name says which kind it is; a file of no such kind, a
-  picture say, goes by `allow_download` alone. For the client they hold for
-  the files that a level needs and for a file that a server tells it to
-  fetch, but not for a `download` that you type. One exception: a `players/`
-  model that a server lists among the models of its level, a flag that a
-  player carries say, and the `players/` skins that a listed model names, go
-  by `allow_download_models` in the client.
+  with their sky and wall textures, models with sprites, the players' models
+  and skins, and sounds. The first directory of a file's name says which kind
+  it is, `maps/`, `env/` and `textures/`, `models/` and `sprites/`,
+  `players/`, or `sound/`, in any letter case; a file of no such kind, a
+  picture say, goes by `allow_download` alone. A first directory whose name
+  is not plain ASCII counts as every kind.
+  A server gives out no file of a kind that is turned off, wherever it has
+  the file from. Whatever the settings say, it gives out no map from a
+  numbered pak (`pak0.pak` to `pak99.pak`).
+  For the client they hold for the files that a level needs and for a file
+  that a server tells it to fetch, but not for a `download` that you type.
+  One exception: a `players/` model that a server lists among the models of
+  its level, a flag that a player carries say, and the `players/` skins that
+  a listed model names, go by `allow_download_models` in the client. A server
+  gives them out by `allow_download_players`, as every `players/` file.
   A line that a server sends cannot set any of the five, nor can `rcon` in a
   game hosted from the client. But each game directory has saved settings of
   its own: a server that uses another directory brings the ones that you have

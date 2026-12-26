@@ -153,6 +153,41 @@ ls_stop(void)
 	remove(va("%s/sound/f267x", FS_Gamedir()));
 }
 
+int
+ls_gives(const char *name)
+{
+	static client_t client;
+	static byte buf[MAX_MSGLEN];
+	client_t *was_clients = svs.clients, *was_client = sv_client;
+	game_export_t *was_ge = ge;
+	char line[MAX_OSPATH + 16];
+	int size;
+
+	memset(&client, 0, sizeof(client));
+	SZ_Init(&client.netchan.message, buf, sizeof(buf));
+	ls_ge.edicts = ls_edicts;
+	ls_ge.edict_size = sizeof(ls_edicts[0]);
+	ge = &ls_ge;
+	svs.clients = sv_client = &client;
+
+	Com_sprintf(line, sizeof(line), "download \"%s\"", name);
+	SV_ExecuteUserCommand(line);
+
+	MSG_BeginReading(&client.netchan.message);
+	T_EQ_INT(MSG_ReadByte(&client.netchan.message), svc_download);
+	size = MSG_ReadShort(&client.netchan.message);
+
+	if (client.download)
+	{
+		FS_FreeFile(client.download);
+	}
+
+	ge = was_ge;
+	svs.clients = was_clients;
+	sv_client = was_client;
+	return size >= 0;
+}
+
 void
 ls_changing(void)
 {
