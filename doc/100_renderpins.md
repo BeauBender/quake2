@@ -503,7 +503,9 @@ the game data and stay on the machine that made them.
 
 `ref_metal` is a renderer module of its own that draws with Metal
 directly (design: `docs/plans/ref-metal-native.md`). It is built on
-macOS only and is not part of `make`:
+macOS only, by `make` or alone, and needs Apple's Metal compiler, a separate
+Xcode component (`xcodebuild -downloadComponent MetalToolchain`; with
+`METAL_SHADERS=no` it is built without its shaders and does not start):
 
 ```sh
 make client game ref_metal

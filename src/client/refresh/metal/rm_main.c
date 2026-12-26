@@ -99,12 +99,17 @@ cvar_t *r_fixsurfsky;
 cvar_t *r_farsee;
 cvar_t *gl_znear;
 cvar_t *gl_polyblend;
+cvar_t *r_2d_brightness;
 cvar_t *gl1_waterwarp;
+cvar_t *r_water_ripple;
 cvar_t *r_modulate;
 cvar_t *gl1_minlight;
+cvar_t *gl3_colorlight;
+cvar_t *gl_zfix;
 cvar_t *gl1_overbrightbits;
 cvar_t *gl_lightmap;
 cvar_t *gl1_dynamic;
+cvar_t *r_pixel_dlights;
 cvar_t *gl1_flashblend;
 cvar_t *r_lightlevel;
 cvar_t *r_drawentities;
@@ -122,6 +127,7 @@ cvar_t *gl1_particle_att_c;
 cvar_t *gl1_particle_square;
 cvar_t *metal_particle_cap;
 cvar_t *gl1_pointparameters;
+cvar_t *r_particle_fade;
 
 unsigned long rm_noop_calls;
 
@@ -485,17 +491,22 @@ R_Register(void)
 	r_novis = ri.Cvar_Get("r_novis", "0", 0);
 	r_cull = ri.Cvar_Get("r_cull", "1", 0);
 	gl_polyblend = ri.Cvar_Get("gl_polyblend", "1", 0);
+	r_2d_brightness = ri.Cvar_Get("r_2d_brightness", "1", CVAR_ARCHIVE);
 	r_fixsurfsky = ri.Cvar_Get("r_fixsurfsky", "0", CVAR_ARCHIVE);
 	gl_znear = ri.Cvar_Get("gl_znear", "4", CVAR_ARCHIVE);
 	r_lockpvs = ri.Cvar_Get("r_lockpvs", "0", 0);
 	gl1_waterwarp = ri.Cvar_Get("gl1_waterwarp", "1.0", CVAR_ARCHIVE);
+	r_water_ripple = ri.Cvar_Get("r_water_ripple", "1", CVAR_ARCHIVE);
 	r_lightlevel = ri.Cvar_Get("r_lightlevel", "0", 0);
 	gl1_overbrightbits = ri.Cvar_Get("gl1_overbrightbits", "0", CVAR_ARCHIVE);
 	r_modulate = ri.Cvar_Get("r_modulate", "1", CVAR_ARCHIVE);
 	gl_lightmap = ri.Cvar_Get("r_lightmap", "0", 0);
 	gl1_dynamic = ri.Cvar_Get("gl1_dynamic", "1", 0);
+	r_pixel_dlights = ri.Cvar_Get("r_pixel_dlights", "1", CVAR_ARCHIVE);
 	gl1_flashblend = ri.Cvar_Get("gl1_flashblend", "0", 0);
 	gl1_minlight = ri.Cvar_Get("gl1_minlight", "0", CVAR_ARCHIVE);
+	gl3_colorlight = ri.Cvar_Get("gl3_colorlight", "1", CVAR_ARCHIVE);   /* gl3's, by its name (TASK382) */
+	gl_zfix = ri.Cvar_Get("gl_zfix", "0", 0);
 	r_drawentities = ri.Cvar_Get("r_drawentities", "1", 0);
 	r_lerpmodels = ri.Cvar_Get("r_lerpmodels", "1", 0);
 	r_md5 = ri.Cvar_Get("r_md5", "0", CVAR_ARCHIVE);   /* read at model load (TASK270) */
@@ -512,6 +523,7 @@ R_Register(void)
 	gl1_particle_square = ri.Cvar_Get("gl1_particle_square", "0", CVAR_ARCHIVE);
 	metal_particle_cap = ri.Cvar_Get("metal_particle_cap", "0", CVAR_ARCHIVE);
 	gl1_pointparameters = ri.Cvar_Get("gl1_pointparameters", "1", CVAR_ARCHIVE);
+	r_particle_fade = ri.Cvar_Get("r_particle_fade", "1.2", CVAR_ARCHIVE);
 
 	ri.Cmd_AddCommand("screenshot", R_ScreenShot);
 	ri.Cmd_AddCommand("imagelist", R_ImageList_f);
@@ -705,6 +717,16 @@ RM_RTG_Init(void)
 	RM_RTG_Frame();
 }
 
+/* why the renderer does not start, "" while nothing failed */
+static char rm_why[256];
+
+void
+RM_Why(const char *step, const char *why)
+{
+	Q_strlcpy(rm_why, why, sizeof(rm_why));
+	R_Printf(PRINT_ALL, "%s: %s\n", step, why);
+}
+
 static qboolean
 RI_Init(void)
 {
@@ -727,7 +749,7 @@ RI_Init(void)
 
 	if (!rmb_open(&caps, err, sizeof(err)))
 	{
-		R_Printf(PRINT_ALL, "ref_metal: %s\n", err);
+		RM_Why("ref_metal", err);
 		return false;
 	}
 
@@ -789,8 +811,10 @@ RI_Init(void)
 		R_Printf(PRINT_ALL, "ref_metal: the device floor (apple%d) is not checked in the simulator\n",
 				RMB_FAMILY_FLOOR);
 #else
-		R_Printf(PRINT_ALL, "ref_metal: the Metal device supports no Apple GPU family from apple%d on; ref_metal needs one\n",
+		/* the whole line in one literal: the pins look for it in the source (fallback_may, scripts/pins.sh) */
+		snprintf(line, sizeof(line), "ref_metal: the Metal device supports no Apple GPU family from apple%d on; ref_metal needs one",
 				RMB_FAMILY_FLOOR);
+		RM_Why("ref_metal", line + strlen("ref_metal: "));
 		RM_Close();
 		return false;
 #endif
@@ -820,6 +844,21 @@ RI_Init(void)
 
 	ri.Vid_MenuInit();
 	return true;
+}
+
+/* The engine takes the last line of a start that fails for the message to the player (VID_LoadRenderer, TASK382) */
+static qboolean
+RI_Starts(void)
+{
+	rm_why[0] = '\0';
+
+	if (RI_Init())
+	{
+		return true;
+	}
+
+	R_Printf(PRINT_ALL, "Metal did not start: %s\n", rm_why[0] ? rm_why : "no window for it could be made");
+	return false;
 }
 
 static void
@@ -912,6 +951,12 @@ RI_BeginFrame(float camera_separation)
 		gl1_overbrightbits->modified = false;
 	}
 
+	if (gl3_colorlight->modified)
+	{
+		gl3_colorlight->modified = false;
+		R_LightColorChanged();
+	}
+
 	/* gl1's RI_BeginFrame: GL_POINT_SMOOTH, or the particle texture without point parameters */
 	if (gl1_particle_square->modified)
 	{
@@ -948,6 +993,8 @@ RI_BeginFrame(float camera_separation)
 		}
 	}
 #endif
+
+	rmb_2d_bright_set(rm_2d_bright(r_2d_brightness->value, rm_sw_gamma));
 
 	/* the mode's size, as gl1 draws and reads it; the window's pixels for the drawable (FIX45) */
 	{
@@ -1115,14 +1162,16 @@ R_DrawEntity(const entity_t *currententity, int *depth_write)
 
 			break;
 		case mod_brush:
-			/* gl1's translucent brush entity depends on its texture units' history; none in stock content (section 22) */
-			if (currententity->flags & RF_TRANSLUCENT)
+			if (!R_DrawBrushModel(currententity, currentmodel, &r_view, *depth_write))
 			{
-				skip_btrans++;
-			}
-			else if (!R_DrawBrushModel(currententity, currentmodel, &r_view))
-			{
-				skip_ent++;
+				if (currententity->flags & RF_TRANSLUCENT)
+				{
+					skip_btrans++;
+				}
+				else
+				{
+					skip_ent++;
+				}
 			}
 
 			break;
@@ -1200,7 +1249,7 @@ R_SetupGL(void)
 
 	if (!rm_projection(r_view.proj, r_newrefdef.fov_y, r_newrefdef.width, r_newrefdef.height,
 			gl_znear->value, r_farsee->value != 0, (r_newrefdef.rdflags & RDF_UNDERWATER) != 0,
-			r_newrefdef.time, gl1_waterwarp->value))
+			r_newrefdef.time, RM_Effect(r_water_ripple) ? 0.0f : gl1_waterwarp->value))
 	{
 		mtl_mat_identity(r_view.proj);   /* glFrustum refused: the identity glLoadIdentity left */
 	}
@@ -1560,6 +1609,22 @@ R_RetroFinish(const refdef_t *fd)
 }
 
 /*
+ * r_water_ripple (TASK382): the picture ripples under water, as in the
+ * OpenGL 3.2 renderer, over the rectangle of the view fd just drawn and
+ * before the passes on the finished view and the 2D layer.
+ */
+static void
+R_WaterRipple(const refdef_t *fd)
+{
+	rm_viewport_t vp;
+	int tw = 0, th = 0;
+
+	rmb_target_size(&tw, &th);
+	rm_view_rect(fd->x, fd->y, fd->width, fd->height, vid.width, vid.height, &rm_place, fd->rdflags, th, &vp);
+	rmb_ripple_pass((int)vp.x, (int)vp.y, (int)vp.w, (int)vp.h, fd->time);
+}
+
+/*
  * TASK196 (HD3): under r_hdr 1, the tone map over the rectangle of the
  * view fd just drawn, at the Retro pass's seat (R_RetroFinish): after the
  * view and its scaling, before the 2D layer, so the HUD and the console
@@ -1656,6 +1721,7 @@ RI_RenderFrame(refdef_t *fd)
 {
 	refdef_t view = *fd;
 	int hold = RM_HOLD_LIVE;
+	int path;
 
 	RM_Flush2D();   /* menu rendering when needed */
 
@@ -1710,7 +1776,10 @@ RI_RenderFrame(refdef_t *fd)
 	 * bits), and no 2D draw writes depth or stencil before the view, so a
 	 * clear here gives the same.
 	 */
-	if (RM_GB_Choose(fd) != RM_GB_PATH_FORWARD)
+	path = RM_GB_Choose(fd);
+	R_PixelLightsView(path != RM_GB_PATH_GBUFFER);
+
+	if (path != RM_GB_PATH_FORWARD)
 	{
 		R_RenderViewGB(fd, (gl_shadows->value && gl1_stencilshadow->value) ? 1 : 0);
 		R_SetLightLevel(NULL);
@@ -1727,6 +1796,13 @@ RI_RenderFrame(refdef_t *fd)
 	if (!(fd->rdflags & RDF_NOWORLDMODEL))
 	{
 		R_ViewSize(&r_view.vp, &r_view_out);
+	}
+
+	/* gl1_waterwarp 0 is a player who wants no such effect, whichever of the two it is */
+	if (RM_Effect(r_water_ripple) && gl1_waterwarp->value &&
+		((fd->rdflags & (RDF_UNDERWATER | RDF_NOWORLDMODEL)) == RDF_UNDERWATER))
+	{
+		R_WaterRipple(fd);
 	}
 
 	if (rm_presentation == RM_PRES_RETRO)
@@ -1857,7 +1933,7 @@ GetRefAPI(refimport_t imp)
 	re.api_version = API_VERSION;
 	re.framework_version = RI_GetSDLVersion();
 
-	re.Init = RI_Init;
+	re.Init = RI_Starts;
 	re.Shutdown = RI_Shutdown;
 	re.PrepareForWindow = RI_PrepareForWindow;
 	re.InitContext = RI_InitContext;
