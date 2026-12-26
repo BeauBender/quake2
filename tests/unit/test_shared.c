@@ -474,7 +474,6 @@ TEST(q_string_helpers)
 	T_CHECK(Q_strchrs("abc", "xyz") == NULL);
 	T_EQ_STR(Q_strchr0("abc", 'x'), "");
 	T_EQ_STR(Q_strchr0("abc", 'b'), "bc");
-	T_EQ_INT(Word_Count("  one two\tthree  "), 3);
 }
 
 TEST(com_path_helpers)

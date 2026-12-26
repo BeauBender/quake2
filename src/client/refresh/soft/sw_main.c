@@ -1852,7 +1852,7 @@ R_DrawBeam(const entity_t *e)
  *
  * Very, very problematic is at least the SDL initalization and
  * window creation in this code. That is guaranteed to clash with
- * the GL renderers (when switching GL -> Soft or the other way
+ * the Metal renderer (when switching Metal -> Soft or the other way
  * round) and works only by pure luck. And only as long as there
  * is only one software renderer.
  */

@@ -48,15 +48,15 @@
 #include "../../src/client/refresh/metal/common/mtl_shader_math.h"
 #include "../../src/client/refresh/metal/common/mtl_hdr_math.h"
 
-/* tests/metal/rm_host_shim.c: the shim's mgl_compute_raster for glViewport(vx, vy, vw, vh) */
-void rm_host_shim_raster(int vx, int vy, int vw, int vh, int tw, int th, double *out);
+/* tests/metal/rm_host_ref.c: Metal's rectangle for glViewport(vx, vy, vw, vh) */
+void rm_host_ref_raster(int vx, int vy, int vw, int vh, int tw, int th, double *out);
 /* the shim's two texture units on gl1's multitexture world draw */
-void rm_host_shim_world_lm(int env1, float scale, int opaque0, const float *d, const float *l, float *out);
-/* the shim's point arithmetic (mgl_point_size, mgl_point_quads), the original functions */
-void rm_host_shim_point_limits(float *out);
-void rm_host_shim_point_set(float size, float min, float max, float *out);
-float rm_host_shim_point_size(const rm_points_t *p, const float *eye);
-long rm_host_shim_point_quads(const rm_points_t *p, const float *mv, const float *proj, const rm_avert_t *in, long n,
+void rm_host_ref_world_lm(int env1, float scale, int opaque0, const float *d, const float *l, float *out);
+/* the shim's point arithmetic (ref_point_size, ref_point_quads of rm_host_ref.c), the original functions */
+void rm_host_ref_point_limits(float *out);
+void rm_host_ref_point_set(float size, float min, float max, float *out);
+float rm_host_ref_point_size(const rm_points_t *p, const float *eye);
+long rm_host_ref_point_quads(const rm_points_t *p, const float *mv, const float *proj, const rm_avert_t *in, long n,
 		float (*pos)[4], float (*pt)[4], unsigned short *idx);
 
 /* src/common/shared/shared.c, linked for files/surf.c, prints through the engine */
@@ -551,6 +551,108 @@ test_ortho(void)
 	CHECK(!mtl_mat_ortho(m, 0, 0, 480, 0, -1, 1) && m[0] == 7.0f && m[15] == 7.0f);
 }
 
+/* m * (x, y, z, 1) is (a, b, c, d) to 1e-4 */
+static int
+mat_maps(const float *m, float x, float y, float z, float a, float b, float c, float d)
+{
+	const float want[4] = {a, b, c, d};
+	int r;
+
+	for (r = 0; r < 4; r++)
+	{
+		if (fabsf(m[r] * x + m[4 + r] * y + m[8 + r] * z + m[12 + r] - want[r]) > 1e-4f)
+		{
+			return 0;
+		}
+	}
+
+	return 1;
+}
+
+/*
+ * The matrices of common/mtl_matrix.c on their own: these rules were held
+ * through the OpenGL layer that shared the file, until it was taken out
+ * (TASK382).
+ */
+static void
+test_matrix_rules(void)
+{
+	float a[16], b[16], p[16], m[16], t[16], v[16];
+	double ymax = 4 * tan(73.74 * M_PI / 360.0), xmax = ymax * 4.0 / 3.0;
+	int i;
+
+	/* a product of two matrices that are not symmetric, and in place */
+	for (i = 0; i < 16; i++)
+	{
+		a[i] = (float)(i + 1);
+		b[i] = (float)(16 - i);
+	}
+
+	mtl_mat_mul(p, a, b);
+	CHECK(p[0] == 1 * 16 + 5 * 15 + 9 * 14 + 13 * 13);
+	CHECK(p[13] == 2 * 4 + 6 * 3 + 10 * 2 + 14 * 1);
+	CHECK(p[4] == 1 * 12 + 5 * 11 + 9 * 10 + 13 * 9);
+	mtl_mat_mul(a, a, b);
+	CHECK(memcmp(a, p, sizeof(p)) == 0);
+
+	/* the 2D projection: the top left of the screen is (-1, 1), the bottom right (1, -1) */
+	CHECK(mtl_mat_ortho(m, 0, 640, 480, 0, -99999, 99999));
+	CHECK(mat_maps(m, 0, 0, 0, -1, 1, 0, 1) && mat_maps(m, 640, 480, 0, 1, -1, 0, 1) && mat_maps(m, 160, 360, 0, -0.5f, -0.5f, 0, 1));
+	CHECK(m[10] == (float)(-2.0 / 199998.0) && m[14] == 0.0f);
+	CHECK(mtl_mat_ortho(m, 0, 2, 0, 2, 1, 3) && m[0] == 1.0f && m[10] == -1.0f && m[12] == -1.0f && m[13] == -1.0f && m[14] == -2.0f);
+	/* a volume that is empty on any axis is refused, and the matrix stays */
+	memcpy(t, m, sizeof(t));
+	CHECK(!mtl_mat_ortho(m, 1, 1, 0, 1, 0, 1) && !mtl_mat_ortho(m, 0, 1, 1, 1, 0, 1) && !mtl_mat_ortho(m, 0, 1, 0, 1, 2, 2));
+	CHECK(memcmp(m, t, sizeof(t)) == 0);
+
+	/* the near plane maps to -1, the far one to 1; an off-centre volume shifts x and y */
+	CHECK(mtl_mat_frustum(m, -1, 1, -1, 1, 1, 3));
+	CHECK(mat_maps(m, 0, 0, -1, 0, 0, -1, 1) && mat_maps(m, 0, 0, -3, 0, 0, 3, 3) && mat_maps(m, 1, -1, -1, 1, -1, -1, 1));
+	CHECK(mtl_mat_frustum(m, 0, 2, -1, 3, 2, 4) && mat_maps(m, 2, 3, -2, 2, 2, -2, 2));
+	CHECK(m[8] == 1.0f && m[9] == 0.5f && m[0] == 2.0f && m[5] == 1.0f && m[14] == -8.0f && m[15] == 0.0f);
+	/* the volumes GL refuses leave the matrix alone */
+	memcpy(t, m, sizeof(t));
+	CHECK(!mtl_mat_frustum(m, -1, 1, -1, 1, 0, 3) && !mtl_mat_frustum(m, -1, 1, -1, 1, 1, -3));
+	CHECK(!mtl_mat_frustum(m, 1, 1, -1, 1, 1, 3) && !mtl_mat_frustum(m, -1, 1, 1, 1, 1, 3) && !mtl_mat_frustum(m, -1, 1, -1, 1, 2, 2));
+	CHECK(memcmp(m, t, sizeof(t)) == 0);
+
+	/* a quarter turn about each axis, an axis that is not of unit length, and a third of a turn about the diagonal */
+	CHECK(mtl_mat_rotate(m, 90, 0, 0, 1) && mat_maps(m, 1, 0, 0, 0, 1, 0, 1));
+	CHECK(mtl_mat_rotate(m, 90, 2, 0, 0) && mat_maps(m, 0, 1, 0, 0, 0, 1, 1));
+	CHECK(mtl_mat_rotate(m, -90, 0, 1, 0) && mat_maps(m, 1, 0, 0, 0, 0, 1, 1));
+	CHECK(mtl_mat_rotate(m, 120, 1, 1, 1) && mat_maps(m, 1, 0, 0, 0, 1, 0, 1));
+	CHECK(mat_maps(m, 0, 0, 1, 1, 0, 0, 1) && mat_maps(m, 0, 1, 0, 0, 0, 1, 1));
+	/* about no axis: refused */
+	memcpy(t, m, sizeof(t));
+	CHECK(!mtl_mat_rotate(m, 45, 0, 0, 0) && memcmp(m, t, sizeof(t)) == 0);
+
+	/* translate then scale: the scale applies first; and the other way round */
+	mtl_mat_translate(a, 1, 2, 3);
+	mtl_mat_scale(b, 2, 3, 4);
+	mtl_mat_mul(m, a, b);
+	CHECK(mat_maps(m, 1, 1, 1, 3, 5, 7, 1) && m[12] == 1.0f && m[13] == 2.0f && m[14] == 3.0f && m[10] == 4.0f);
+	mtl_mat_translate(a, 1, 1, 1);
+	mtl_mat_mul(m, b, a);
+	CHECK(mat_maps(m, 0, 0, 0, 2, 3, 4, 1));
+
+	/* Quake's forward is the eye's -z, left its -x and up its y: the screen blend's quad covers every corner */
+	mtl_mat_rotate(a, -90, 1, 0, 0);
+	mtl_mat_rotate(b, 90, 0, 0, 1);
+	mtl_mat_mul(v, a, b);
+	CHECK(mat_maps(v, 10, 100, 100, -100, 100, -10, 1) && mat_maps(v, 10, -100, -100, 100, -100, -10, 1));
+	CHECK(mtl_mat_frustum(p, -xmax, xmax, -ymax, ymax, 4, 4096));
+	mtl_mat_mul(m, p, v);
+
+	for (i = -100; i <= 100; i += 200)
+	{
+		float cx = m[0] * 10 + m[4] * i + m[8] * i + m[12], cy = m[1] * 10 + m[5] * i + m[9] * i + m[13];
+		float cz = m[2] * 10 + m[6] * i + m[10] * i + m[14], cw = m[3] * 10 + m[7] * i + m[11] * i + m[15];
+
+		CHECK(cw > 9.99f && cw < 10.01f && cz > -cw && cz < cw);
+		CHECK(i > 0 ? (cx < -cw && cy > cw) : (cx > cw && cy < -cw));
+	}
+}
+
 /*
  * The ring allocator moved from the shim (common/mtl_ring.c): aligned
  * regions, and an allocation of more than the rest fails without moving
@@ -570,6 +672,19 @@ test_ring(void)
 	CHECK(mtl_ring_alloc(&r, 0) == -1 && r.used == MTL_RING_ALIGN + 1);
 	CHECK(mtl_ring_alloc(&r, 2 * MTL_RING_ALIGN) == 2 * MTL_RING_ALIGN && r.used == r.size);
 	CHECK(mtl_ring_alloc(&r, 1) == -1 && r.used == r.size);
+
+	/* full but for one block: a byte more is refused, and so is one whose start would lie past the end */
+	r.size = 4 * MTL_RING_ALIGN;
+	r.used = 3 * MTL_RING_ALIGN;
+	CHECK(mtl_ring_alloc(&r, MTL_RING_ALIGN + 1) == -1 && r.used == 3 * MTL_RING_ALIGN);
+	r.used = 3 * MTL_RING_ALIGN + 1;
+	CHECK(mtl_ring_alloc(&r, 1) == -1);
+	r.size = 4 * MTL_RING_ALIGN + 10;
+	r.used = 4 * MTL_RING_ALIGN + 1;
+	CHECK(mtl_ring_alloc(&r, 1) == -1 && r.used == 4 * MTL_RING_ALIGN + 1);
+	r.size = 4 * MTL_RING_ALIGN;
+	r.used = 0;
+	CHECK(mtl_ring_alloc(&r, r.size) == 0 && r.used == r.size);
 
 	/* an image larger than the staging ring is refused by the ring as well */
 	r.size = RMB_STAGING_BYTES;
@@ -2187,7 +2302,7 @@ test_view_rect(void)
 	static const int rects[3][4] = { { 0, 0, 640, 480 }, { 64, 48, 512, 384 }, { 33, 7, 101, 55 } };
 	static const rm_inset_t none;
 	rm_viewport_t vp;
-	double shim[6];
+	double want[6];
 	int i;
 
 	for (i = 0; i < 3; i++)
@@ -2197,9 +2312,9 @@ test_view_rect(void)
 		int y = floor(480 - r[1] * 480 / (float)480), y2 = ceil(480 - (r[1] + r[3]) * 480 / (float)480);
 
 		rm_view_rect(r[0], r[1], r[2], r[3], 640, 480, &none, 0, 480, &vp);
-		rm_host_shim_raster(x, y2, x2 - x, y - y2, 640, 480, shim);
-		CHECK(vp.x == shim[0] && vp.y == shim[1] && vp.w == shim[2] && vp.h == shim[3]);
-		CHECK(vp.znear == shim[4] && vp.zfar == shim[5]);
+		rm_host_ref_raster(x, y2, x2 - x, y - y2, 640, 480, want);
+		CHECK(vp.x == want[0] && vp.y == want[1] && vp.w == want[2] && vp.h == want[3]);
+		CHECK(vp.znear == want[4] && vp.zfar == want[5]);
 	}
 
 	/* hand-worked: the 64, 48 view of 512 by 384 starts 48 rows from the top in Metal */
@@ -3045,7 +3160,7 @@ test_lm_combine(void)
 					l.b = lf[2];
 					l.a = lf[3];
 					c = mtl_world_lm(d, l, env, scale);
-					rm_host_shim_world_lm(env, scale, 1, df, lf, sh);
+					rm_host_ref_world_lm(env, scale, 1, df, lf, sh);
 					ok &= memcmp(&c.r, &sh[0], 4) == 0 && memcmp(&c.g, &sh[1], 4) == 0 &&
 						memcmp(&c.b, &sh[2], 4) == 0 && memcmp(&c.a, &sh[3], 4) == 0;
 					cases++;
@@ -4371,7 +4486,7 @@ test_sky(void)
  * shim's, and the numbers are those of gl1 (glColor4f(inverse_intensity,
  * alpha), GL_MODULATE, GL_SRC_ALPHA / GL_ONE_MINUS_SRC_ALPHA).
  */
-void rm_host_shim_modulate(const float *p, const float *t, float *out);
+void rm_host_ref_modulate(const float *p, const float *t, float *out);
 
 static void
 test_trans(void)
@@ -4404,7 +4519,7 @@ test_trans(void)
 	t.b = tex[2];
 	t.a = tex[3];
 	m = mtl_world_color(p, t);
-	rm_host_shim_modulate(rgba, tex, c);
+	rm_host_ref_modulate(rgba, tex, c);
 	CHECK(m.r == c[0] && m.g == c[1] && m.b == c[2] && m.a == c[3]);
 	CHECK(m.r == 0.5f && m.g == 0.25f && m.b == 0.125f && m.a == 0.66f);
 
@@ -4419,7 +4534,7 @@ test_trans(void)
 
 	/* a texel with alpha 0 (the transparent palette entry of a wall texture) leaves the destination */
 	tex[3] = 0;
-	rm_host_shim_modulate(rgba, tex, c);
+	rm_host_ref_modulate(rgba, tex, c);
 	CHECK(c[3] == 0);
 	t.a = 0;
 	m = mtl_world_color(p, t);
@@ -7899,7 +8014,7 @@ test_points(float size, float min, float max, float a, float b, float c, int smo
  * The width of a point (gl1_particle_size scaled by the height over 480,
  * gl1's attenuation 0.01, 0, 0.01, the range 2 to 40): at two eye
  * distances, clamped to the minimum and to the maximum, square (a whole
- * width) and smooth; each case against the shim's mgl_point_size.
+ * width) and smooth; each case against the kept ref_point_size.
  */
 static void
 test_point_size(void)
@@ -7910,15 +8025,15 @@ test_point_size(void)
 	rm_points_t sm = test_points(40, 2, 40, 0.01f, 0.0f, 0.01f, 1);
 	int i, same = 1;
 
-	rm_host_shim_point_limits(lim);
+	rm_host_ref_point_limits(lim);
 	CHECK(lim[0] == RM_POINT_ALIASED_MAX && lim[1] == RM_POINT_SMOOTH_MIN && lim[2] == RM_POINT_SMOOTH_MAX);
 
 	/* distance 100: 40 / sqrt(0.01 + 0.01 * 10000) = 40 / 10.0005 = 3.9998: a whole 4, smooth 3.9998 */
 	eye[2] = -100;
 	CHECK(rm_point_size(&sq, eye) == 4.0f);
 	CHECK(fabsf(rm_point_size(&sm, eye) - 3.9998f) < 1e-3f);
-	CHECK(rm_point_size(&sq, eye) == rm_host_shim_point_size(&sq, eye));
-	CHECK(rm_point_size(&sm, eye) == rm_host_shim_point_size(&sm, eye));
+	CHECK(rm_point_size(&sq, eye) == rm_host_ref_point_size(&sq, eye));
+	CHECK(rm_point_size(&sm, eye) == rm_host_ref_point_size(&sm, eye));
 
 	/* distance 10: 40 / sqrt(0.01 + 1) = 39.80: 40 whole; smooth 39.80 */
 	eye[2] = -10;
@@ -7958,11 +8073,11 @@ test_point_size(void)
 		CHECK(rm_point_size(&n, eye) == 1.0f);
 		CHECK(rm_point_size(&i1, eye) == 5.0f);
 		CHECK(rm_point_size(&i2, eye) == 1.0f);
-		CHECK(rm_point_size(&m, eye) == rm_host_shim_point_size(&m, eye));
+		CHECK(rm_point_size(&m, eye) == rm_host_ref_point_size(&m, eye));
 
 		/* a smooth point too: 1 (inside 0.1 to 256), not GL's smooth minimum */
 		n.smooth = 1;
-		CHECK(rm_point_size(&n, eye) == 1.0f && rm_host_shim_point_size(&n, eye) == 1.0f);
+		CHECK(rm_point_size(&n, eye) == 1.0f && rm_host_ref_point_size(&n, eye) == 1.0f);
 	}
 
 	/* random states and eyes against the shim's function */
@@ -7983,7 +8098,7 @@ test_point_size(void)
 			p.max = rngf(0, 600);
 		}
 
-		same = same && rm_point_size(&p, e) == rm_host_shim_point_size(&p, e);
+		same = same && rm_point_size(&p, e) == rm_host_ref_point_size(&p, e);
 	}
 
 	CHECK(same);
@@ -8011,7 +8126,7 @@ test_point_state(void)
 				rm_point_state_init(&s);
 				rm_point_set_size(&s, vals[i]);
 				rm_point_set_range(&s, vals[j], vals[k]);
-				rm_host_shim_point_set(vals[i], vals[j], vals[k], sh);
+				rm_host_ref_point_set(vals[i], vals[j], vals[k], sh);
 				same = same && memcmp(&s.size, &sh[0], sizeof(float)) == 0 &&
 					memcmp(&s.min, &sh[1], sizeof(float)) == 0 && memcmp(&s.max, &sh[2], sizeof(float)) == 0;
 			}
@@ -8098,7 +8213,7 @@ test_particle_cap(void)
  * The quads of GL's points: the snapped square of an odd and an even
  * width at a fractional centre (GL 1.4, section 3.3.1), the disc of a
  * smooth point, a centre outside the clip volume dropped, and random
- * points, states and viewports against the shim's mgl_point_quads, bit
+ * points, states and viewports against the kept ref_point_quads, bit
  * for bit.
  */
 static void
@@ -8260,7 +8375,7 @@ test_point_quads(void)
 		CHECK(rm_point_quads(&p, id, id, in, 0, got, 0, idx, 0) == 0);
 	}
 
-	/* random views, states and points against the shim's mgl_point_quads, in 640 by 480 and other windows */
+	/* random views, states and points against the kept ref_point_quads, in 640 by 480 and other windows */
 	for (n = 0; n < 400; n++)
 	{
 		const float ang[3] = { rngf(-80, 80), rngf(0, 360), rngf(-30, 30) }, org[3] = { rngf(-500, 500), rngf(-500, 500), rngf(-100, 300) };
@@ -8305,7 +8420,7 @@ test_point_quads(void)
 		}
 
 		kq = rm_point_quads(&p, mv, mvp, in, m, got, 4 * m, idx, 6 * m);
-		wk = rm_host_shim_point_quads(&p, mv, proj, in, m, wpos, wpt, widx);
+		wk = rm_host_ref_point_quads(&p, mv, proj, in, m, wpos, wpt, widx);
 		same = same && kq == wk;
 
 		for (i = 0; same && i < 4 * (wk < kq ? wk : kq); i++)
@@ -9420,6 +9535,9 @@ test_look_settings(void)
 	CHECK(fabsf(mtl_pixel_light(24, 7, 0, 1, 0, 0, 205) - 0.496139f) < 1e-5f);
 	CHECK(mtl_pixel_light_add(0.25f, 0.5f, 1) == 0.75f);
 	CHECK(fabsf(mtl_pixel_light_add(0.5f, 0.75f, 2) - 1) < 1e-6f);
+	/* a light that darkens: 0.5 * 0.5 - 0.09 is 0.4 squared, and more than there is ends at black */
+	CHECK(fabsf(mtl_pixel_light_add(0.5f, -0.09f, 2) - 0.4f) < 1e-6f);
+	CHECK(mtl_pixel_light_add(0.5f, -1, 1.3f) == 0);
 	CHECK(mtl_point_soft(0, 0, 5, 1.2f) == 1);
 	CHECK(mtl_point_soft(5, 0, 5, 1.2f) == 0);
 	CHECK(mtl_point_soft(9, 9, 5, 1.2f) == 0);
@@ -9462,6 +9580,7 @@ main(void)
 	test_image_sampler();
 	test_dir_of();
 	test_ortho();
+	test_matrix_rules();
 	test_ring();
 	test_ring_console();
 	test_len_zero();

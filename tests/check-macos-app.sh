@@ -248,7 +248,7 @@ sed -e 's/^MACOS_MIN_FLAGS := .*/MACOS_MIN_FLAGS :=/' Makefile > "$tree/Makefile
 rebuild_game || bad "the mutant's build failed: $(tail -n 3 "${tmp:?}/build.log")"
 refused "the bundle with a game built without the flag" "baseq2/game.dylib is built for platform/minos" assert_bundle "$app"
 refused "objects built without the flag" "g_main.o is built for platform/minos" assert_objects
-cp "$app/Contents/MacOS/baseq2/game.dylib" "$app/Contents/MacOS/ref_gl1.dylib"
+cp "$app/Contents/MacOS/baseq2/game.dylib" "$app/Contents/MacOS/ref_other.dylib"
 cp Makefile "$tree/Makefile"
 rebuild_game || bad "the build after the mutant failed: $(tail -n 3 "${tmp:?}/build.log")"
 accepted "the bundle built again" assert_bundle "$app"

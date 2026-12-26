@@ -111,7 +111,7 @@ SkyOrder_StockSize(int orig_w, int orig_h, int tga_w, int tga_h, int *w, int *h)
  * asset_w, asset_h: the size to hand to load_image as the asset's own
  *   size when png_first (the stock face's, so that the software renderer,
  *   which draws a sky face as 256 texels a row, resamples the face to it
- *   as it does a retextured wall; GL and Metal upload the PNG at its own
+ *   as it does a retextured wall; Metal uploads the PNG at its own
  *   size). 0 and 0: leave the size the caller already has.
  */
 typedef struct

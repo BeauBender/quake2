@@ -8,7 +8,7 @@
  *
  * =======================================================================
  *
- * The face cases test_gl1_model.c, test_gl3_model.c and test_sw_model.c
+ * The face cases test_rm_model.c and test_sw_model.c
  * share (FIX17, defects D10 and D12 of docs/audits/asset-loaders.md).
  * Each includes its renderer's loader whole and then this file, which
  * hands the real Mod_LoadBrushModel a map built in memory: one room node
@@ -31,6 +31,16 @@
 
 #define PM_WORLD
 #include "placedmap.h"
+
+/*
+ * What a loader does where the renderers differ. FB_RANGE_WHY: it refuses a
+ * face without a finite range, with this text; undefined: it loads the face
+ * and gives it no size. FB_WARP_WHY and FB_WARP_HALF_WHY: the text that
+ * refuses a warped face of too many edges, and of too many in a half.
+ */
+#ifndef FB_WARP_WHY
+#define FB_WARP_WHY "warp face with"
+#endif
 
 enum { FB_FACES = 64, FB_SURFEDGES = 160, FB_LIGHT = 512, FB_KINDS = 4 };
 
@@ -455,7 +465,8 @@ fb_build_turned_wall(void)
  * infinity, and a coordinate that is finite and beyond what the loader
  * computes with. No tool writes one, and a map from a server can hold
  * one. It gets no size on that axis (soft raises 0 to 16), and its size
- * on the other axis is the one it has.
+ * on the other axis is the one it has. The Metal renderer refuses the map
+ * instead (FB_RANGE_WHY).
  */
 static void
 fb_endless_cases(void)
@@ -470,11 +481,16 @@ fb_endless_cases(void)
 		for (axis = 0; axis < 2; axis++)
 		{
 			float vecs[2][4] = {{1, 0, 0, 0}, {0, 1, 0, 0}};
+#ifndef FB_RANGE_WHY
 			const msurface_t *surf;
+#endif
 
 			vecs[axis][3] = offsets[i];
 			fb_build(&one, 1, 3 * 5 * 5);
 			fb_shape(corners, vecs);
+#ifdef FB_RANGE_WHY
+			fb_built_refused(FB_RANGE_WHY);
+#else
 			Mod_LoadBrushModel(&mod_known[0], fb_map, fb_len);
 			Hunk_End();
 			surf = &mod_known[0].surfaces[0];
@@ -483,6 +499,7 @@ fb_endless_cases(void)
 			T_EQ_INT(surf->extents[1 - axis], 64);
 			T_EQ_INT(surf->texturemins[1 - axis], 0);
 			fb_free();
+#endif
 		}
 	}
 }
@@ -705,6 +722,14 @@ fb_light_point_corner(const float vecs[2][4], int lit)
 
 	fb_build(&kind, 1, 12);
 	fb_shape(square, vecs);
+#ifdef FB_RANGE_WHY
+	if (!lit)
+	{
+		/* no light point can reach a face that the map is refused for */
+		fb_built_refused(FB_RANGE_WHY);
+		return;
+	}
+#endif
 	fb_light_world();
 
 	FB_LIGHTPOINT(&fb_ent, p, color);
@@ -733,19 +758,23 @@ fb_light_point_far_cases(void)
 #endif
 
 /*
- * D10: gl1 and gl3 cut a warped face of 60 edges at most, and copy them
- * into an array of 64 first. A half that a cut leaves has 60 at most too.
+ * D10: a renderer that cuts a warped face cuts one of 60 edges at most, and
+ * copies them into an array of 64 first. A half that a cut leaves has 60 at most too.
  */
 static inline void
 fb_warp_cases(void)
 {
-	static const char why[] = "warp face with";
+	static const char why[] = FB_WARP_WHY;
 	/* the corners are on both sides of the cut in turn, so each half gets 3 for every 2 of them */
 	static const float zigzag[4][3] = {{0, 0, 0}, {128, 0, 0}, {0, 16, 0}, {128, 16, 0}};
 	static const float vecs[2][4] = {{1, 0, 0, 0}, {0, 1, 0, 0}};
 	static const fb_kind_t taken = {SURF_WARP, 40, 1, -1, -1};
 	static const fb_kind_t refused[] = {{SURF_WARP, 44, 1, -1, -1}, {SURF_WARP, 60, 1, -1, -1}};
+#ifdef FB_WARP_HALF_WHY
+	static const char *const halves[] = {FB_WARP_HALF_WHY, FB_WARP_HALF_WHY};
+#else
 	static const char *const halves[] = {"numverts = 66", "numverts = 90"};
+#endif
 	/* more than 9999 units from the origin on each axis */
 	static const float far[2][4][3] = {
 		{{20000, 20000, 20000}, {20064, 20000, 20000}, {20064, 20064, 20000}, {20000, 20064, 20000}},

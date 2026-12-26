@@ -20,7 +20,7 @@ the console. Such a server changes the level and reconnects you with commands
 that it still may give (`changing`, `reconnect`, `precache`). None of these
 texts may set the cvars `allow_download`, `allow_download_maps`,
 `allow_download_models`, `allow_download_players`, `allow_download_sounds`,
-`gl3_libgl`, `logfile`, `log_stats`, `nextdemo`, `nextserver`, `r_gpu`,
+`logfile`, `log_stats`, `nextdemo`, `nextserver`, `r_gpu`,
 `r_hdr_headroom`, `r_metalfx_modes`, `r_rt_available`, `rcon_address`, `rcon_password`,
 `s_sdldriver`, `vid_gl3_taken`, `vid_gpu_speed` and
 `vid_preset_saved`, or take the value of `rcon_password`: a line of a server's that would hold it is
@@ -404,8 +404,8 @@ before.
 
 * **setenv <name> <value>**: Sets an environment variable of the client <a id="setenv"></a>
   process (`setenv <name>` prints it). The value stays for the life of the
-  process, so what reads it later (the `MGL_*` variables of the Metal shim,
-  say) sees it. It is refused from a server's or a demo's text: a server's
+  process, so what reads it later (the Metal
+  variables of the renderer, say) sees it. It is refused from a server's or a demo's text: a server's
   line that names it prints the refusal and sets nothing.
 
 * **optimize run [name] | speed | cancel | report | undo**: The settings <a id="optimize"></a>
@@ -595,12 +595,12 @@ before.
   sounds, shuts the loaded renderer down and loads the one `vid_renderer`
   names, so a change to `vid_renderer` takes effect here; in a game, the
   map's models and images are then registered with it again. If that renderer cannot be
-  loaded, the next one in the order `gl3`, `metal` (macOS only), `gl1`,
+  loaded, the next one in the order `metal` (macOS only),
   `soft` is tried and written to `vid_renderer`, and after `soft` the one
   that ran before the command, once; when none loads, the
   game stops with "No usable renderer found!" and why each did not start. Every cvar a renderer
   reads only at its start takes a change at this command, among them
-  `vid_gamma` under the OpenGL 1.4 and Metal renderers and
+  `vid_gamma` under the Metal renderer and
   `r_presentation`; `doc/040_cvarlist.md` says which other cvars need
   it. The Video menu restarts the renderer in the same way: at "apply"
   (the renderer, the mode or fullscreen), again when they are not kept,

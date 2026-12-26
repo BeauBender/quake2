@@ -29,6 +29,14 @@
 #include <string.h>
 
 #include "test.h"
+/* the stand-ins below have names of their own: the suite links rm_pure.c, which has the real ones */
+#define rm_shadedot md5load_shadedot
+#define rm_alias_color md5load_alias_color
+#define rm_shadow_drawn md5load_shadow_drawn
+#define rm_alias_frames md5load_alias_frames
+#define rm_entity_count md5load_entity_count
+#define rm_alias_skin md5load_alias_skin
+#define rm_alias_lerp_setup md5load_alias_lerp_setup
 #include "../../src/client/refresh/metal/rm_md5.c"
 
 /* ---- the engine ---- */
