@@ -634,3 +634,70 @@ TEST(sv_download_refused_whatever_the_settings)
 
 	f537_end();
 }
+
+/* The operator's savegames are given out in no form of the name, whatever is
+   off (FIX539). The directories beside them, which only look like that one,
+   are given out as before. */
+TEST(sv_download_no_savegame)
+{
+	static const char *const names[] = { "save/save1/server.ssv",
+		"save/save1/game.ssv", "save/current/f539.sav", "save/quick/f539.sv2",
+		"save/f539.wav" };
+	/* what HFS+ and exFAT leave out of a name, which other volumes do not */
+	static const char *const odd[] = { "s\xe2\x80\x8d" "ave/f539.wav",
+		"save\xe2\x80\x8f/f539.wav", "\xef\xbb\xbf" "SAVE/f539.wav",
+		"\xc5\xbf" "a\xe2\x80\xac" "ve/f539.wav" };
+	static const char *const others[] = { "saves/f539.wav", "sav/f539.wav",
+		"ave/f539.wav", "f539/save/a.wav", "caf\xc3\xa9/f539.wav",
+		"\xc3\xa9/f539.wav" };
+	int off, n, way;
+
+	for (n = 0; n < (int)ARRLEN(names); n++)
+	{
+		t_write_file(va("data/t_f539/%s", names[n]), F537_DATA, 3);
+	}
+
+	for (n = 0; n < (int)ARRLEN(odd); n++)
+	{
+		t_write_file(va("data/t_f539/%s", odd[n]), F537_DATA, 3);
+	}
+
+	for (n = 0; n < (int)ARRLEN(others); n++)
+	{
+		t_write_file(va("data/t_f539/%s", others[n]), F537_DATA, 3);
+	}
+
+	f537_start("t_f539");
+
+	for (off = -1; off < F537_CVARS; off++)
+	{
+		const char *when = off < 0 ? "none off" : f537_cvars[off];
+
+		for (n = 0; n < (int)ARRLEN(names); n++)
+		{
+			for (way = 0; way < F537_SPELLINGS; way++)
+			{
+				const char *name = f537_spelling(names[n], way);
+
+				T_CHECK(FS_LoadFile(name, NULL) == 3 || way >= F537_PLAIN);
+				f537_off(off);
+				f537_ask(name, true, when);
+			}
+		}
+
+		for (n = 0; n < (int)ARRLEN(odd); n++)
+		{
+			T_EQ_INT(FS_LoadFile(odd[n], NULL), 3);
+			f537_ask(odd[n], true, when);
+		}
+	}
+
+	f537_off(-1);
+
+	for (n = 0; n < (int)ARRLEN(others); n++)
+	{
+		f537_ask(others[n], false, "all on");
+	}
+
+	f537_end();
+}

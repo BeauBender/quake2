@@ -294,7 +294,7 @@ void R_PixelLights(const entity_t *e);
 /* gl1's lightspot: where the last R_LightPoint met a node (the alias shadows) */
 const float *R_LightSpot(void);
 void R_LightPoint(entity_t *currententity, vec3_t p, vec3_t color);
-void R_SetLightLevel(entity_t *currententity);
+void R_SetLightLevel(void);
 const byte *R_Minlight(void);
 
 /*

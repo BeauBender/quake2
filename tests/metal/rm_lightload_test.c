@@ -54,10 +54,10 @@ int registration_sequence, r_framecount;
 byte gammatable[256];
 vec3_t vup, vpn, vright;
 
-static cvar_t t_zero, t_modulate, t_fixsky, t_level, t_colorlight = { .value = 1 };
+static cvar_t t_zero, t_modulate, t_fixsky, t_level, t_colorlight = { .value = 1 }, t_drawents = { .value = 1 };
 cvar_t *metal_stats = &t_zero, *gl1_flashblend = &t_zero, *gl1_minlight = &t_zero;
 cvar_t *r_modulate = &t_modulate, *r_fixsurfsky = &t_fixsky, *r_lightlevel = &t_level;
-cvar_t *gl3_colorlight = &t_colorlight;
+cvar_t *gl3_colorlight = &t_colorlight, *r_drawentities = &t_drawents;
 static cvar_t t_pixel = { .name = "r_pixel_dlights" }, t_dynamic = { .value = 1 };
 cvar_t *r_pixel_dlights = &t_pixel, *gl1_dynamic = &t_dynamic;
 float rm_sw_gamma = 1;
@@ -1173,6 +1173,99 @@ test_pixel_marks(void)
 	r_newrefdef.num_dlights = 0;
 }
 
+/* the level at view, with r_lightlevel at 77 before, which no case here gives */
+static float
+t_level_at(float x, float y)
+{
+	VectorSet(r_newrefdef.vieworg, x, y, 24);
+	t_level.value = 77;
+	R_SetLightLevel();
+	return t_level.value;
+}
+
+/* 1 when level is what the software renderer's rule gives for the luxel at byte i: 150 times its greatest part */
+static int
+t_level_is(float level, int i)
+{
+	const byte r = t_light(i), g = t_light(i + 1), b = t_light(i + 2);
+	const byte most = (r > g) ? ((r > b) ? r : b) : ((g > b) ? g : b);
+
+	return fabsf(level - 150 * (most / 255.0f)) < 1e-3f;
+}
+
+/*
+ * The light level that the client sends with each move (r_lightlevel,
+ * FIX538) follows the light at the player's place: over the dark and the
+ * lit end of one face, with the gun, without an entity, and with the gun
+ * and an entity elsewhere. The dynamic lights count where the last entity
+ * is, as in gl1. No light data, no world and r_drawentities 0 are full
+ * light. The shadows' point stays the scene's.
+ */
+static void
+test_level(void)
+{
+	static const t_face_t f = { 0, 64, 0, { 0, 255, 255, 255 } };
+	entity_t ents[2];
+	dlight_t dl;
+	vec3_t c, spot;
+	float dark, lit;
+	int n;
+
+	CHECK(t_map("level", &f, 1, 75));
+
+	if (!r_worldmodel)
+	{
+		printf("refused: %s\n", t_why);
+		return;
+	}
+
+	memset(ents, 0, sizeof(ents));
+	ents[0].flags = RF_WEAPONMODEL;
+	VectorSet(ents[1].origin, 4096, 0, 0);
+	r_newrefdef.entities = ents;
+	t_point(0, 2, 2, c);
+	VectorCopy(R_LightSpot(), spot);
+
+	for (n = 0; n <= 2; n++)
+	{
+		r_newrefdef.num_entities = n;
+		dark = t_level_at(0.5f, 0.5f);
+		lit = t_level_at(63.5f, 63.5f);
+		CHECK(t_level_is(dark, 0) && (dark <= 5));      /* no monster notices the player here */
+		CHECK(t_level_is(lit, 54) && (lit > 30));
+	}
+
+	CHECK(VectorCompare(R_LightSpot(), spot));
+
+	/* half of a light's reach away: 0.5 of its colour */
+	memset(&dl, 0, sizeof(dl));
+	dl.intensity = 256;
+	dl.color[1] = 1;
+	VectorSet(dl.origin, 4096 - 128, 0, 0);
+	r_newrefdef.dlights = &dl;
+	r_newrefdef.num_dlights = 1;
+	CHECK(fabsf(t_level_at(0.5f, 0.5f) - 150 * (0.5f + t_light(1) / 255.0f)) < 1e-3f);
+	r_newrefdef.num_entities = 1;
+	CHECK(t_level_is(t_level_at(0.5f, 0.5f), 0));
+	r_newrefdef.num_dlights = 0;
+	r_newrefdef.dlights = NULL;
+
+	t_drawents.value = 0;
+	CHECK(t_level_at(0.5f, 0.5f) == 150);
+	t_drawents.value = 1;
+
+	r_newrefdef.rdflags = RDF_NOWORLDMODEL;
+	CHECK(t_level_at(0.5f, 0.5f) == 150);
+	r_newrefdef.rdflags = 0;
+
+	CHECK(t_map("nolight", &f, 1, 0));
+	CHECK(t_level_at(0.5f, 0.5f) == 150);
+
+	r_newrefdef.num_entities = 0;
+	r_newrefdef.entities = NULL;
+	VectorClear(r_newrefdef.vieworg);
+}
+
 int
 main(int argc, char **argv)
 {
@@ -1211,6 +1304,7 @@ main(int argc, char **argv)
 	test_placed();
 	test_pixel_lights();
 	test_pixel_marks();
+	test_level();
 	Mod_FreeAll();
 
 	printf("rm_lightload_test: %d checks, %d failed\n", checks, failures);

@@ -459,10 +459,7 @@ R_RenderDlights(const rm_view_t *view)
  * On every input where gl1's arithmetic is defined it accepts the same
  * points with the same ds, dt (a point within one texture unit outside
  * an edge is truncated onto it, as in gl1); a point outside is a miss on
- * this surface and the walk goes on, as gl1's. Not reached in N5: the
- * only caller is R_SetLightLevel(NULL), and R_LightPoint returns before
- * the trace without an entity; N7 calls it with one and inherits this
- * bound.
+ * this surface and the walk goes on, as gl1's.
  */
 static int
 R_RecursiveLightPoint(mnode_t *node, vec3_t start, vec3_t end)
@@ -634,41 +631,31 @@ R_LightPoint(entity_t *currententity, vec3_t p, vec3_t color)
 	VectorScale(color, r_modulate->value, color);
 }
 
-/* from gl1_main.c: the light value for the server (gl1 passes no entity, so it is 150) */
+/*
+ * from gl1_main.c: the light value for the server, a monster's to go by, is
+ * that of the player's place (FIX538). The dynamic lights count where the
+ * scene's last entity is, for that is what gl1 did while its currententity
+ * was still set here (until 083cfca30); a scene without entities has them
+ * count at the view. No world or r_drawentities 0 is full light, as in the
+ * software renderer. The next scene's shadows keep their light point.
+ */
 void
-R_SetLightLevel(entity_t *currententity)
+R_SetLightLevel(void)
 {
-	vec3_t shadelight;
+	const int n = rm_entity_count(r_newrefdef.num_entities);
+	entity_t view = {0}, *e = (n > 0) ? &r_newrefdef.entities[n - 1] : &view;
+	vec3_t shadelight, spot;
 
-	if (r_newrefdef.rdflags & RDF_NOWORLDMODEL)
+	VectorCopy(r_newrefdef.vieworg, view.origin);
+	VectorCopy(lightspot, spot);
+
+	if ((r_newrefdef.rdflags & RDF_NOWORLDMODEL) || !r_drawentities->value)
 	{
-		return;
+		e = NULL;
 	}
 
 	/* save off light value for server to look at */
-	R_LightPoint(currententity, r_newrefdef.vieworg, shadelight);
-
-	/* pick the greatest component, which should be the same as the mono value returned by software */
-	if (shadelight[0] > shadelight[1])
-	{
-		if (shadelight[0] > shadelight[2])
-		{
-			r_lightlevel->value = 150 * shadelight[0];
-		}
-		else
-		{
-			r_lightlevel->value = 150 * shadelight[2];
-		}
-	}
-	else
-	{
-		if (shadelight[1] > shadelight[2])
-		{
-			r_lightlevel->value = 150 * shadelight[1];
-		}
-		else
-		{
-			r_lightlevel->value = 150 * shadelight[2];
-		}
-	}
+	R_LightPoint(e, r_newrefdef.vieworg, shadelight);
+	r_lightlevel->value = rm_light_level(shadelight);
+	VectorCopy(spot, lightspot);
 }
