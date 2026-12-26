@@ -59,14 +59,16 @@ static float speed; /* sensitivity, the slider "mouse speed" */
  * script), so the stubs of them below stay for the other tests. While a
  * test has its pages open, its cvars are these: Metal with all it can do,
  * and the preset Balanced in force, picked at a large size: below full size,
- * so "fit to this Mac" is live on every screen. Else each cvar is empty.
+ * so "fit to this Mac" is live on every screen. A build before TASK385 had
+ * written it, with the effects by r_presentation, so picking another preset
+ * restarts the renderer; not for the walk. Else each cvar is empty.
  */
 void Video_Open(void);
 static qboolean video_real;
 static cvar_t metal = { .name = "vid_renderer", .string = "metal" };
 cvar_t *vid_renderer = &metal, *vid_fullscreen = &cvar;
 char vid_loaded_renderer[32] = "metal";
-static struct { char name[32], value[32]; } video_set[64];	/* what its items wrote (TASK335) */
+static struct { char name[32], value[160]; } video_set[64];	/* what its items wrote (TASK335) */
 static int num_video_set, restarts;
 void VID_Restart_f(void) { restarts++; }
 static qboolean box_drawn;	/* whether a message box is drawn */
@@ -122,15 +124,15 @@ Cvar_VariableString(const char *n)
 {
 	static const char *const able[][3] = {
 		{ "r_metalfx_modes", "15", "1" }, { "r_rt_available", "1", "0" }, { "r_hdr_headroom", "4", "1" },
-		{ "r_mode", "4", "4" }, { "skin", "one/one", "one/one" }
+		{ "r_mode", "4", "4" }, { "skin", "one/one", "one/one" }, { "r_presentation", "0", "0" }
 	};
 	/* the most that a Vision Pro can do: MetalFX has the spatial scaler alone there. And what a configuration from
 	   another device may hold, which its lists do not have: the scaler "denoised" and the denoiser "MetalFX" */
 	static const char *const vision[][2] = { { "r_metalfx_modes", "3" }, { "r_metalfx", "3" }, { "r_rt_denoiser", "2" } };
 	static const char *const set[][2] = {
 		{ "r_metalfx_modes", "15" }, { "r_rt_available", "1" }, { "r_gpu", "11 Apple M6" }, { "optimize_target", "60" },
-		{ "vid_preset_saved", "preset=1:1:0.5" }, { "optimize_rank", "rt resolution hdr upscale denoise presentation" },
-		/* so slow that Performance is Stock in the small frames here, and picking it restarts the renderer (FIX536) */
+		{ "vid_preset_saved", "preset=1:1:0.5" }, { "r_presentation", "1" }, { "optimize_rank", "rt resolution hdr upscale denoise presentation" },
+		/* so slow that Performance is Stock in the small frames here (FIX536) */
 		{ "vid_gpu_speed", "0.02 v2 11 Apple M6" }
 	};
 
@@ -242,7 +244,21 @@ void M_Menu_Video_f(void) { video_shown++; }
 /* a struct, which a stub that gives 0 would leave unset: no mod is there */
 strlist_t FS_ListMods(void) { effects++; return (strlist_t){0}; }
 static int unpaused; /* how often the game was let run again */
-cvar_t *Cvar_Set(const char *n, const char *v) { effects++; unpaused += !strcmp(n, "paused") && !strcmp(v, "0"); return &cvar; }
+cvar_t *
+Cvar_Set(const char *n, const char *v)
+{
+	effects++;
+	unpaused += !strcmp(n, "paused") && !strcmp(v, "0");
+	/* the graphics presets' save, in its place: it is no write of an item, which video_set counts */
+	for (int i = 0; i < num_video_set; i++)
+	{
+		if (!strcmp(n, VIDGFX_SAVED_CVAR) && !strcmp(n, video_set[i].name))
+		{
+			snprintf(video_set[i].value, sizeof(video_set[0].value), "%s", v);
+		}
+	}
+	return &cvar;
+}
 void Cbuf_AddText(const char *t) { effects++; snprintf(command, sizeof(command), "%s", t); }
 static qboolean cbuf_full;	/* the real rule is tests/unit/test_menu_saved.c's (FIX526, TASK384) */
 qboolean Cbuf_Fits(size_t n) { (void)n; return !cbuf_full; }

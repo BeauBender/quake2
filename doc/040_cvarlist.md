@@ -856,18 +856,19 @@ In the menu each setting of this section that the menu has applies at once.
   a preset, as its page is left (TASK354), as `<cvar>=<value>` words. It
   exists from the start of the client and is saved with the configuration;
   it is empty (the default) when nothing is kept. A server's line may not
-  set it (it is player-only, as `nextserver` and `nextdemo` are), and a
-  table value a server wrote is left out of the save. Video options,
-  "preset actions...", "restore settings" writes them back, reading
-  only the presets' cvars and only numbers, and empties it. The first
+  set it (it is player-only, as `nextserver` and `nextdemo` are). For a
+  setting that a server wrote it has your own value from before that, or
+  nothing where that one is not known any more. Video options,
+  "preset actions...", "go back to: my own settings" writes them back,
+  reading only the presets' cvars and only numbers, and empties it. The first
   word, `preset=<number>:...`, is the preset applied last (`0` Performance,
-  `1` Balanced, `2` Quality); it is there alone when a server had written
-  every setting. When another library than Metal runs after a preset, one
+  `1` Balanced, `2` Quality); it is there alone when none of your own values
+  is known. When another library than Metal runs after a preset, one
   that `vid_renderer` named meanwhile, the settings and this are as they were before
   that preset. Where Metal itself does not start the game ends, and the
   preset and this stay in the configuration.
   In the menu it applies when the page is left with a preset chosen, and
-  "restore settings" at once.
+  "go back to" at once.
 
   A preset is a frame rate to aim at: 120 frames a second for
   Performance, 60 for Balanced and 30 for Quality. It sets the first look
@@ -878,19 +879,23 @@ In the menu each setting of this section that the menu has applies at once.
   item of Video options, Metal renderer only, see
   [Graphics presets](030_configuration.md#graphics-presets)):
 
-  | The 3D view | `r_presentation` (restart) | `r_metalfx` | `r_metalfx_scale` |
-  | --- | --- | --- | --- |
-  | Ray traced, full size | `3` | `0` | `1` |
-  | Ray traced, 3/4 of the width | `3` | `2` | `0.75` |
-  | Ray traced, 2/3 | `3` | `2` | `0.6667` |
-  | Ray traced, 1/2 | `3` | `2` | `0.5` |
-  | Enhanced, full size | `1` | `0` | `1` |
-  | Enhanced, 3/4 | `1` | `2` | `0.75` |
-  | Enhanced, 2/3 | `1` | `2` | `0.6667` |
-  | Enhanced, 1/2 | `1` | `2` | `0.5` |
-  | Stock, full size | `0` | `0` | `1` |
+  | The 3D view | `r_presentation` (restart) | `r_metalfx` | `r_metalfx_scale` | The four effects |
+  | --- | --- | --- | --- | --- |
+  | Ray traced, full size | `3` | `0` | `1` | its own |
+  | Ray traced, 3/4 of the width | `3` | `2` | `0.75` | its own |
+  | Ray traced, 2/3 | `3` | `2` | `0.6667` | its own |
+  | Ray traced, 1/2 | `3` | `2` | `0.5` | its own |
+  | Enhanced, full size | `0` | `0` | `1` | `1` |
+  | Enhanced, 3/4 | `0` | `2` | `0.75` | `1` |
+  | Enhanced, 2/3 | `0` | `2` | `0.6667` | `1` |
+  | Enhanced, 1/2 | `0` | `2` | `0.5` | `1` |
+  | Stock, full size | `0` | `0` | `1` | `0` |
 
-  and with each of them:
+  "The four effects" are `r_rt_shadows`, `r_rt_sun`, `r_rt_ao` and
+  `r_rt_water`. Enhanced is Stock with the four on; `r_presentation 1`,
+  which the presets of an older version wrote, draws the same and counts as
+  the same. Ray traced decides the four by itself, so they are left as they
+  are. With each of the looks:
 
   | Setting | Every preset |
   | --- | --- |
@@ -898,6 +903,7 @@ In the menu each setting of this section that the menu has applies at once.
   | `r_anisotropic` | `16` |
   | `r_md5` (restart) | `1` |
   | `r_retexturing` (restart) | `1` |
+  | `r_rt_gunshadow` | `0` |
 
   and HDR goes by the preset:
 
@@ -924,10 +930,15 @@ In the menu each setting of this section that the menu has applies at once.
   the video menu a preset is written as the page is left, as a page is
   opened from it, or by "apply" with another video mode or
   fullscreen. The look that was chosen is in the first word of the save,
-  `preset=<number>:<r_presentation>:<r_metalfx_scale>`, with `:hdr` after it
+  `preset=<number>:<ray tracing>:<r_metalfx_scale>`, with `:hdr` after it
   where Quality turned HDR on, so the preset stays
-  in force when the size of the frame or the display changes. An older version wrote
-  `preset=<number>` alone, which is still read.
+  in force when the size of the frame or the display changes. The ray tracing
+  is `off` (Stock), `effects` (Enhanced) or `all` (Ray traced). An older
+  version wrote the number of `r_presentation` there, or `preset=<number>`
+  alone; both are still read. Its presets did not set the five switches: the
+  first preset chosen after it keeps yours in the save with the rest. An older
+  version that reads the new word finds no preset in it, and still brings
+  your own values of its eight settings back.
 
 * **vid_renderer**: Selects the renderer library: `metal`, the Metal
   renderer, the default and the only one of the game. Any other name

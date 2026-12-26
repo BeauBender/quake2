@@ -321,7 +321,8 @@ those causes and a place to say it. That is not a few lines.
 ## The menu
 
 The first word of `vid_preset_saved` has the look that was chosen
-(`preset=1:1:0.5`: the preset, `r_presentation`, `r_metalfx_scale`; `:hdr` after
+(`preset=1:1:0.5`: the preset, `r_presentation`, `r_metalfx_scale`, and since
+[TASK385](TASK385.md) `preset=1:effects:0.5`; `:hdr` after
 it where Quality turned HDR on, [FIX534](FIX534.md)). The item
 compares the cvars with that look, so a new window size does not make the
 preset Custom. When another look would fit now, the line says "pick it again

@@ -2058,7 +2058,7 @@ gfx_row(const char *cvar)
 
 /* a row of a table in a document: the first text in backticks of each cell, "" for none */
 #define GFX_DOCROWS 32
-#define GFX_DOCCELLS 4
+#define GFX_DOCCELLS 5
 typedef struct
 {
 	char cell[GFX_DOCCELLS][32];
@@ -2142,7 +2142,7 @@ TEST(vidrules_gfx_presets_are_the_documented_table)
 {
 	static gfx_docrow_t want[GFX_DOCROWS];
 	const int looks = gfx_num_looks();
-	int n = 0;
+	int n = 0, effects = 0;
 
 	T_EQ_INT(gfx_doc_tables("doc/040_cvarlist.md",
 			"| The 3D view | `r_presentation` (restart) | `r_metalfx` | `r_metalfx_scale` |", want, &n), 1);
@@ -2152,10 +2152,22 @@ TEST(vidrules_gfx_presets_are_the_documented_table)
 		T_EQ_STR(VidRules_GfxValue(k, gfx_row("r_presentation"), VIDMFX_ALL, 0), want[k].cell[1]);
 		T_EQ_STR(VidRules_GfxValue(k, gfx_row("r_metalfx"), VIDMFX_ALL, 0), want[k].cell[2]);
 		T_EQ_STR(VidRules_GfxValue(k, gfx_row("r_metalfx_scale"), VIDMFX_ALL, 0), want[k].cell[3]);
+		for (int i = 0; i < VidRules_GfxNum(); i++)
+		{
+			const char *v = VidRules_GfxValue(k, i, VIDMFX_ALL, 0);
+
+			/* the gun shadow is off in every preset (below) */
+			if (VidRules_GfxRow(i)->effect && i != gfx_row("r_rt_gunshadow"))
+			{
+				T_EQ_STR(v ? v : "", want[k].cell[4]);
+				effects++;
+			}
+		}
 	}
+	T_EQ_INT(effects, 4 * looks);
 
 	T_EQ_INT(gfx_doc_tables("doc/040_cvarlist.md", "| Setting | Every preset |", want, &n), 1);
-	T_EQ_INT(n, VidRules_GfxNum() - 4);	/* the look's three, and r_hdr, the preset's */
+	T_EQ_INT(n, VidRules_GfxNum() - 8);	/* the look's three and four switches, and r_hdr, the preset's */
 	for (int k = 0; k < n; k++)
 	{
 		const int i = gfx_row(want[k].cell[0]);
@@ -2402,7 +2414,7 @@ TEST(vidrules_gfx_fit_is_monotone)
 		64.0f };
 	const int (*const sizes)[2] = gfx_sizes;
 	enum { SPEEDS = sizeof(speeds) / sizeof(speeds[0]), SIZES = sizeof(gfx_sizes) / sizeof(gfx_sizes[0]) };
-	const int looks = gfx_num_looks(), pres = gfx_row("r_presentation"), fx = gfx_row("r_metalfx");
+	const int looks = gfx_num_looks(), fx = gfx_row("r_metalfx");
 	unsigned seen = 0;
 
 	for (int d = 0; d < 2 * (VIDMFX_ALL + 1); d++)
@@ -2422,7 +2434,7 @@ TEST(vidrules_gfx_fit_is_monotone)
 			T_CHECK(l == looks - 1 || VidRules_GfxTime(l, speeds[v], sizes[z][0], sizes[z][1], p == VIDGFX_QUALITY) <= most);
 			for (int k = 0; k <= l; k++)
 			{
-				const int runs = VidRules_PresentationMode(atoi(VidRules_GfxValue(k, pres, mask, 0)), "metal", avail, mask).enabled &&
+				const int runs = VidRules_PresentationMode(atoi(VidRules_GfxLook(k)->presentation), "metal", avail, mask).enabled &&
 					(atof(VidRules_GfxLook(k)->scale) == 1 || atoi(VidRules_GfxValue(k, fx, mask, 0)));
 
 				T_CHECK((k == l) ? runs : !runs ||
@@ -2505,7 +2517,7 @@ TEST(vidrules_gfx_holds_one_look)
 			}
 			for (int k = 0; k < looks; k++)
 			{
-				T_EQ_INT(VidRules_GfxHolds(vals, k, mask, 0), k == l);
+				T_EQ_INT(VidRules_GfxHolds(vals, k, 1, mask, 0), k == l);
 			}
 			for (int i = 0; i < VIDGFX_ROWS; i++)
 			{
@@ -2514,14 +2526,113 @@ TEST(vidrules_gfx_holds_one_look)
 				if (VidRules_GfxValue(l, i, mask, 0))
 				{
 					snprintf(was, sizeof(was), "%s", buf[i]);
-					snprintf(buf[i], sizeof(buf[i]), "%s", "0.25");
-					T_CHECK(!VidRules_GfxHolds(vals, l, mask, 0));
+					snprintf(buf[i], sizeof(buf[i]), "%s", (VidRules_GfxRow(i)->restart && VidRules_GfxRow(i)->value) ? "0" : "0.25");
+					T_CHECK(!VidRules_GfxHolds(vals, l, 1, mask, 0));
 					snprintf(buf[i], sizeof(buf[i]), "%s", was);
 				}
 			}
 		}
 	}
-	T_CHECK(!VidRules_GfxHolds(vals, -1, VIDMFX_ALL, 0) && !VidRules_GfxHolds(vals, looks, VIDMFX_ALL, 0));
+	T_CHECK(!VidRules_GfxHolds(vals, -1, 1, VIDMFX_ALL, 0) && !VidRules_GfxHolds(vals, looks, 1, VIDMFX_ALL, 0));
+}
+
+/* TASK385: what a preset has to do with each value, for each look with its values and with one of them changed */
+TEST(vidrules_gfx_marks_what_the_preset_chose)
+{
+	const int looks = gfx_num_looks(), pres = gfx_row("r_presentation");
+	const char *vals[VIDGFX_ROWS];
+	int left = 0, decided = 0;
+
+	for (int l = 0; l < looks; l++)
+	{
+		const int light = atoi(VidRules_GfxLook(l)->presentation);
+
+		for (int older = 0; older < ((light == VIDPRES_ENHANCED) ? 2 : 1); older++)
+		{
+			/* r_presentation 1 of an older build: the switches that it reads as on may hold anything */
+			for (int i = 0; i < VIDGFX_ROWS; i++)
+			{
+				const char *v = VidRules_GfxHeld(l, i, VIDMFX_ALL, VIDGFX_HDR_ANY, older ? "1" : "0");
+
+				vals[i] = v ? v : "7";
+			}
+			T_EQ_STR(vals[pres], older ? "1" : (light == VIDPRES_ENHANCED) ? "0" : VidRules_GfxLook(l)->presentation);
+			T_CHECK(VidRules_GfxHolds(vals, l, 1, VIDMFX_ALL, VIDGFX_HDR_ANY));
+			for (int i = 0; i < VIDGFX_ROWS; i++)
+			{
+				const vidgfx_row_t *r = VidRules_GfxRow(i);
+				const char *was = vals[i];
+				const int mark = VidRules_GfxMark(vals, l, i, 1, VIDMFX_ALL, VIDGFX_HDR_ANY);
+				const int own = strcmp(was, "7") != 0;	/* the look sets it */
+
+				/* a switch that the light in force decides is the preset's, whatever the cvar has */
+				T_EQ_INT(mark, own || r->effect);
+				left += !mark;
+				decided += mark && !own;
+				/* a switch is on with any number but 0 (r_md5, r_retexturing) */
+				if (r->value && r->restart)
+				{
+					vals[i] = "2";
+					T_EQ_INT(VidRules_GfxMark(vals, l, i, 1, VIDMFX_ALL, VIDGFX_HDR_ANY), 1);
+				}
+				vals[i] = (r->value && r->restart) ? "0" : "0.25";
+				T_EQ_INT(VidRules_GfxMark(vals, l, i, 1, VIDMFX_ALL, VIDGFX_HDR_ANY), own ? -1 : mark);
+				T_EQ_INT(VidRules_GfxHolds(vals, l, 1, VIDMFX_ALL, VIDGFX_HDR_ANY), !own);
+				/* on a device that traces no rays a switch shows nothing */
+				T_EQ_INT(VidRules_GfxMark(vals, l, i, 0, VIDMFX_ALL, VIDGFX_HDR_ANY), !own ? mark : r->effect ? 0 : -1);
+				vals[i] = was;
+			}
+		}
+	}
+	/* r_hdr as Quality left it in each, and the denoiser with Stock; four switches with each Ray traced and each older one */
+	T_EQ_INT(left, looks + 4 + 1);
+	T_EQ_INT(decided, 4 * (4 + 4));
+	T_EQ_INT(VidRules_GfxMark(vals, 0, -1, 1, VIDMFX_ALL, 0), 0);
+	T_EQ_INT(VidRules_GfxMark(vals, -1, 0, 1, VIDMFX_ALL, 0), 0);
+}
+
+/* TASK385: the line that names what was changed, each setting once, whatever cvars it has; 40 characters */
+TEST(vidrules_gfx_but_for_names_the_change)
+{
+	char text[64];
+
+	for (int m = 0; m < 1 << VIDGFX_ROWS; m++)
+	{
+		int marks[VIDGFX_ROWS], n = 0, got;
+
+		for (int i = 0; i < VIDGFX_ROWS; i++)
+		{
+			int first = 1;
+
+			marks[i] = ((m >> i) & 1) ? -1 : i % 2;
+			for (int k = 0; k < i; k++)
+			{
+				first &= !((m >> k) & 1) || strcmp(VidRules_GfxRow(k)->label, VidRules_GfxRow(i)->label);
+			}
+			n += ((m >> i) & 1) && first;
+		}
+		snprintf(text, sizeof(text), "as it was");
+		got = VidRules_GfxButFor(m % VIDGFX_COUNT, marks, text, sizeof(text));
+		if (got != n || strlen(text) > VIDRULE_MAXTEXT || (m == 0) != !strcmp(text, "as it was") ||
+			(n > 1) != (strstr(text, " settings") != NULL))
+		{
+			T_EQ_INT(got, n);
+			T_EQ_STR(text, "(the line)");
+			return;
+		}
+		if (m && !(m & (m - 1)))
+		{
+			char want[64];
+			int i = 0;
+
+			while (!((m >> i) & 1))
+			{
+				i++;
+			}
+			snprintf(want, sizeof(want), "%s but for: %s", VidRules_GfxName(m % VIDGFX_COUNT), VidRules_GfxRow(i)->label);
+			T_EQ_STR(text, want);
+		}
+	}
 }
 
 /* TASK374: the save's first word names the preset and the look; an older build's names the preset alone */
@@ -2548,7 +2659,18 @@ TEST(vidrules_gfx_applied_word_round_trips)
 		T_EQ_INT(VidRules_GfxApplied(text, &look, &hdr), n % VIDGFX_COUNT);
 		T_EQ_INT(look, n / VIDGFX_COUNT);
 		T_EQ_INT(hdr, 0);
+		T_CHECK(!VidRules_GfxOlder(word) && !VidRules_GfxOlder(text));
+
+		/* TASK385: the word of a build before it, with r_presentation's number, reads the same, and is told apart */
+		snprintf(text, sizeof(text), "preset=%d:%s:%s%s r_hdr=1", n % VIDGFX_COUNT, VidRules_GfxLook(n / VIDGFX_COUNT)->presentation,
+			VidRules_GfxLook(n / VIDGFX_COUNT)->scale, (n % VIDGFX_COUNT == VIDGFX_QUALITY) ? ":hdr" : "");
+		T_EQ_INT(VidRules_GfxApplied(text, &look, &hdr), n % VIDGFX_COUNT);
+		T_EQ_INT(look, n / VIDGFX_COUNT);
+		T_EQ_INT(hdr, n % VIDGFX_COUNT == VIDGFX_QUALITY);
+		T_CHECK(VidRules_GfxOlder(text));
 	}
+	T_CHECK(VidRules_GfxOlder("preset=2 r_hdr=1") && VidRules_GfxOlder("preset=2") && VidRules_GfxOlder("r_hdr=1"));
+	T_CHECK(!VidRules_GfxOlder("") && !VidRules_GfxOlder(NULL));
 	T_EQ_INT(VidRules_GfxApplied("preset=2 r_hdr=1", &look, &hdr), 2);
 	T_EQ_INT(look, -1);
 	T_EQ_INT(VidRules_GfxApplied("preset=1:1:0.4", &look, &hdr), -1);	/* no look of the list */
@@ -2583,8 +2705,8 @@ TEST(vidrules_gfx_hdr_counts_where_it_shows)
 
 				vals[i] = v ? v : "7";
 			}
-			T_CHECK(VidRules_GfxHolds(vals, l, VIDMFX_ALL, on) && !VidRules_GfxHolds(vals, l, VIDMFX_ALL, !on));
-			T_CHECK(VidRules_GfxHolds(vals, l, VIDMFX_ALL, VIDGFX_HDR_ANY));
+			T_CHECK(VidRules_GfxHolds(vals, l, 1, VIDMFX_ALL, on) && !VidRules_GfxHolds(vals, l, 1, VIDMFX_ALL, !on));
+			T_CHECK(VidRules_GfxHolds(vals, l, 1, VIDMFX_ALL, VIDGFX_HDR_ANY));
 		}
 	}
 }

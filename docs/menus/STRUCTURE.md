@@ -2,9 +2,10 @@
 
 **Agreed: this is the order that the settings menus get, in nine slices (the table under "The slices").** Built so far:
 slice 1, "Titles, widths, heights; what the platform lacks is not there", slice 2, "The row that switches and opens;
-Options, Mouse and keys, Touch controls", and slice 3, "Gamepad, Buttons, Stick tuning, Gyro". Slices 4 to 9 are not
-built: until each is, the menus are as [`AUDIT.md`](AUDIT.md) lists them. [`TASK384.md`](../runbook/TASK384.md) says what
-slices 1 and 2 did and what they left, [`TASK386.md`](../runbook/TASK386.md) the same of slice 3.
+Options, Mouse and keys, Touch controls", slice 3, "Gamepad, Buttons, Stick tuning, Gyro", and slice 4, "What a preset
+sets". Slices 5 to 9 are not built: until each is, the menus are as [`AUDIT.md`](AUDIT.md) lists them.
+[`TASK384.md`](../runbook/TASK384.md) says what slices 1 and 2 did and what they left, [`TASK386.md`](../runbook/TASK386.md)
+the same of slice 3, and [`TASK385.md`](../runbook/TASK385.md) of slice 4.
 
 TASK382 (#1654), step 5, second round. It takes the menus of
 [`AUDIT.md`](AUDIT.md) with the Metal renderer as the only one, which it is since step 4 of the card. "Today" is commit
@@ -120,6 +121,8 @@ From a changed preset, "go back to" twice gives back the player's own settings.
 **What a server wrote over.** A value of the preset in force that a server wrote again, with the same number, is no longer
 the player's, and is not saved. On a Mac "apply" makes it theirs again. An iPhone, an iPad, an Apple TV and a Vision Pro
 have no "apply": there leaving Video does it, with no restart, and never a server's line that closes the page.
+Where a server wrote over a value of the player's before the first preset was chosen, the player's own is what "go back to"
+brings, not the server's.
 
 **Ray tracing is one row** in place of "presentation" and a page of switches that it overrules:
 
@@ -726,7 +729,7 @@ it once, and because the first look of Video is then the same on every device.
 
 ## The slices
 
-They come after step 4 of the card, which is done. Slices 1 and 2 are TASK384 (#1672), slice 3 is TASK386 (#1674). Each leaves every setting reachable. Line counts are estimates, tests and documents
+They come after step 4 of the card, which is done. Slices 1 and 2 are TASK384 (#1672), slice 3 is TASK386 (#1674), slice 4 is TASK385 (#1673). Each leaves every setting reachable. Line counts are estimates, tests and documents
 included. Every slice updates its rows of `AUDIT.md` and the menu paths in `doc/030_configuration.md` and
 `doc/040_cvarlist.md`, and passes `tests/check-menu-audit.sh`, `tests/check-video-menu.sh` and `make test`.
 
@@ -735,7 +738,7 @@ included. Every slice updates its rows of `AUDIT.md` and the menu paths in `doc/
 | 1 (built) | Titles, widths, heights; what the platform lacks is not there | 700 | one table of item, platform and state, and a test that goes through **every item of every page as a Mac, an iPhone or iPad, an Apple TV and a Vision Pro**: there or not as the table says, no gap doubled, no empty page with a door, the cursor on a row that is there, no cvar written by opening and closing; the texts inside the panel at each size |
 | 2 (built) | The row that switches and opens; Options, Mouse and keys, Touch controls; the reset asks twice | 750 | keys, pad, a pinch and a tap on name and value; a grey value with an open door; a keyboard, a mouse, a gamepad that comes and goes while the page is open |
 | 3 (built) | Gamepad, Buttons, Stick tuning, Gyro | 650 | the same rows with and without rumble, gyro, local space, acceleration; both sets of buttons bind what they bound |
-| 4 | What a preset sets: the five switches; "effects" as switches; which values are the preset's; Custom and its line | 600 | `test_gfx_saved.c`: a switch on before Performance is off after it and back after "go back to"; saves of older builds, with `r_presentation 1` too; FIX534's tests stay |
+| 4 (built) | What a preset sets: the five switches; "effects" as switches; which values are the preset's; Custom and its line | 600 | `test_gfx_saved.c`: a switch on before Performance is off after it and back after "go back to"; saves of older builds, with `r_presentation 1` too; FIX534's tests stay |
 | 5 | Ray tracing and its amounts | 750 | the table "what wins", a case for each row; a new rule of `check-menu-audit.sh`: a cvar has one row, with a list of exceptions |
 | 6 | Textures and models | 450 | no VideoToolbox and no MetalFX spatial off the Mac; the line says when the files are missing |
 | 7 | Video; HDR; MetalFX; "preset actions..." and "renderer options..." go | 800 | the three states, each mark; a preset changes the four rows before it is written; a stale Quality is fitted by Enter |
@@ -767,6 +770,6 @@ question about frame generation is answered by the new rule.
 ## What this does not show
 
 The pages are drawn by a script from one list of names, values and help lines, which refused any that was too long and any
-row of `AUDIT.md` that was forgotten. They are not pictures of the game, slices 1 to 3 alone are built, and nobody has tried them. The
+row of `AUDIT.md` that was forgotten. They are not pictures of the game, slices 1 to 4 alone are built, and nobody has tried them. The
 space beside the panel is worked out from the code, not measured on a phone or an iPad. That "effects" as switches look like
-Enhanced is read from the code; slice 4 has to compare frames. A row under a finger is as tall as today.
+Enhanced is shown by a test of what the renderer reads (slice 4), not by a frame of each. A row under a finger is as tall as today.
