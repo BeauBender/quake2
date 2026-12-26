@@ -31,6 +31,9 @@
  * needs. All names in this object are its own (TEST_PRIVATE in the
  * Makefile).
  *
+ * A child of t_expect_exit has 10 seconds, also with the sanitizers on a
+ * slow host, so the long tests are cut into parts, one child for each.
+ *
  * =======================================================================
  */
 
@@ -318,6 +321,7 @@ typedef struct
 {
 	int w, h, viewsize;
 	int draws[4];   /* of the tile in one frame, with each of the huds */
+	int first;      /* of the two huds that one child goes through */
 } small_view_t;
 
 /* the client in a game, drawn by the renderer, with no map loaded yet */
@@ -360,7 +364,7 @@ loaded_view(void *arg)
 	/* three digits, so that the number begins left of the smallest view */
 	cl.frame.playerstate.stats[STAT_HEALTH] = 100;
 
-	for (i = 0; i < 8 && !t_failures(); i++)
+	for (i = 2 * v->first; i < 2 * v->first + 4 && !t_failures(); i++)
 	{
 		scr_con_current = huds[i / 2].console;
 		cls.key_dest = scr_con_current ? key_console : key_game;
@@ -411,7 +415,10 @@ TEST(soft_border_is_drawn_after_the_loading_screen)
 
 	for (i = 0; i < ARRLEN(views); i++)
 	{
-		T_EQ_INT(t_expect_exit(loaded_view, &views[i], out, sizeof(out)), 0);
+		for (views[i].first = 0; views[i].first < (int)ARRLEN(huds); views[i].first += 2)
+		{
+			T_EQ_INT(t_expect_exit(loaded_view, &views[i], out, sizeof(out)), 0);
+		}
 	}
 }
 
@@ -419,12 +426,18 @@ TEST(soft_border_is_drawn_after_the_loading_screen)
 
 /* The border and the view for every size a player can choose: the view as
    it was before FIX522, and the tile, of many colours here, in its place. */
+typedef struct
+{
+	int before, from, to;   /* the size at the start, and those looked at */
+} sizes_t;
+
 static void
 every_viewsize(void *arg)
 {
+	const sizes_t *v = arg;
 	int size, i, draws;
 
-	start_client(WIDE_W, WIDE_H, "100");
+	start_client(WIDE_W, WIDE_H, va("%d", v->before));
 	T_EQ_INT(game_frames(4, &draws), 0);
 
 	for (i = 0; i < 64 * 64; i++)
@@ -432,7 +445,7 @@ every_viewsize(void *arg)
 		tile_pixels[i] = 10 + i % 241;
 	}
 
-	for (size = 100; size >= 40; size--)
+	for (size = v->from; size >= v->to; size--)
 	{
 		Cvar_SetValue("viewsize", size);
 		/* what of the border is on the screen already is of the old view's */
@@ -447,9 +460,14 @@ every_viewsize(void *arg)
 
 TEST(soft_border_is_the_tile_at_every_viewsize)
 {
+	sizes_t parts[] = { { 100, 100, 80 }, { 80, 79, 60 }, { 60, 59, 40 } };
 	char out[4096];
+	size_t i;
 
-	T_EQ_INT(t_expect_exit(every_viewsize, NULL, out, sizeof(out)), 0);
+	for (i = 0; i < ARRLEN(parts); i++)
+	{
+		T_EQ_INT(t_expect_exit(every_viewsize, &parts[i], out, sizeof(out)), 0);
+	}
 }
 
 /* a viewsize that is no number, or none that a player can choose */
@@ -481,10 +499,14 @@ TEST(viewsize_that_is_no_number_gives_a_view)
 }
 
 /* Every word of a layout that draws, at places up to and past the ends of
-   the integer range, by every word that sets a place. */
+   the integer range, by every word that sets a place; one of FAR_PARTS
+   equal parts of them. */
+#define FAR_PARTS 3
+
 static void
 far_layout(void *arg)
 {
+	const int part = *(const int *)arg;
 	static const char *const at[] = { "-99999999999999999999", "-2147483648", "-2147483500", "-70000", "0",
 		"70000", "2147483100", "2147483647", "4294967296", "99999999999999999999" };
 	static const char *const words[] = { "string \"a word\"", "string2 word", "cstring \"two\nlines\"",
@@ -508,7 +530,7 @@ far_layout(void *arg)
 	cl.frame.playerstate.stats[2] = 1;
 	game_frames(4, &draws);
 
-	for (i = 0; i < 3 * n * n; i++)
+	for (i = 3 * n * n * part / FAR_PARTS; i < 3 * n * n * (part + 1) / FAR_PARTS; i++)
 	{
 		const char *x = at[i / 3 % n], *y = at[i / 3 / n];
 
@@ -532,8 +554,12 @@ far_layout(void *arg)
 TEST(soft_border_with_a_layout_far_outside)
 {
 	char out[4096];
+	int part;
 
-	T_EQ_INT(t_expect_exit(far_layout, NULL, out, sizeof(out)), 0);
+	for (part = 0; part < FAR_PARTS; part++)
+	{
+		T_EQ_INT(t_expect_exit(far_layout, &part, out, sizeof(out)), 0);
+	}
 }
 
 /* ---- FIX520 ---- */
@@ -608,16 +634,25 @@ start_drawn_over(int w, int h)
 	cl.frame.playerstate.stats[2] = 1;
 }
 
+/* the things that one child draws over the border, from the first on */
+#define OVERS_PART 3
+
+typedef struct
+{
+	int w, h;
+	size_t first;
+} over_part_t;
+
 static void
 drawn_over(void *arg)
 {
-	const small_view_t *v = arg;
+	const over_part_t *v = arg;
 	size_t i;
 	int over, wrong, after, draws;
 
 	start_drawn_over(v->w, v->h);
 
-	for (i = 0; i < ARRLEN(overs); i++)
+	for (i = v->first; i < v->first + OVERS_PART && i < ARRLEN(overs); i++)
 	{
 		SCR_DirtyScreen();
 		T_EQ_INT(game_frames(6, &draws), 0);
@@ -641,21 +676,24 @@ drawn_over(void *arg)
 
 TEST(soft_border_keeps_nothing_that_was_drawn_over_it)
 {
-	small_view_t views[] = { { 640, 480 }, { WIDE_W, WIDE_H } };
+	over_part_t views[] = { { 640, 480 }, { WIDE_W, WIDE_H } };
 	char out[16384];
 	size_t i;
 
 	for (i = 0; i < ARRLEN(views); i++)
 	{
-		T_EQ_INT(t_expect_exit(drawn_over, &views[i], out, sizeof(out)), 0);
+		for (views[i].first = 0; views[i].first < ARRLEN(overs); views[i].first += OVERS_PART)
+		{
+			T_EQ_INT(t_expect_exit(drawn_over, &views[i], out, sizeof(out)), 0);
+		}
 	}
 }
 
 typedef struct
 {
 	int w, h;
-	const char *scales[8];
-} scales_t;
+	const char *scale;
+} scale_t;
 
 /* The same at scales that are not whole, where a place and a size are cut to
    whole pixels one by one: two frames of each thing, one for each of the
@@ -663,36 +701,32 @@ typedef struct
 static void
 drawn_over_scaled(void *arg)
 {
-	const scales_t *v = arg;
-	size_t i, k;
+	const scale_t *v = arg;
+	size_t i;
 	int over, wrong, draws;
 
 	start_drawn_over(v->w, v->h);
 	T_EQ_INT(game_frames(4, &draws), 0);
+	Cvar_Set("r_consolescale", v->scale);
+	Cvar_Set("r_hudscale", v->scale);
+	Cvar_Set("r_menuscale", v->scale);
 
-	for (k = 0; v->scales[k]; k++)
+	for (i = 0; i < ARRLEN(overs); i++)
 	{
-		Cvar_Set("r_consolescale", v->scales[k]);
-		Cvar_Set("r_hudscale", v->scales[k]);
-		Cvar_Set("r_menuscale", v->scales[k]);
+		show_over(overs[i].what, overs[i].layout, true);
+		over = game_frames(2, &draws);
+		show_over(overs[i].what, overs[i].layout, false);
+		wrong = game_frames(3, &draws);
 
-		for (i = 0; i < ARRLEN(overs); i++)
+		/* soft draws no picture that does not fit beside its place,
+		   as the wide one of the connection in the smaller window */
+		if ((over != 2 && overs[i].what != NET) || wrong)
 		{
-			show_over(overs[i].what, overs[i].layout, true);
-			over = game_frames(2, &draws);
-			show_over(overs[i].what, overs[i].layout, false);
-			wrong = game_frames(3, &draws);
-
-			/* soft draws no picture that does not fit beside its place,
-			   as the wide one of the connection in the smaller window */
-			if ((over != 2 && overs[i].what != NET) || wrong)
-			{
-				t_fail(__FILE__, __LINE__, "%dx%d, scale %s, %s: over the border in %d of 2 frames; after it %d "
-					"of 3 frames wrong, %d pixels in the last", win_w, win_h, v->scales[k], overs[i].name,
-					over, wrong, untiled);
-				SCR_DirtyScreen();
-				game_frames(3, &draws);
-			}
+			t_fail(__FILE__, __LINE__, "%dx%d, scale %s, %s: over the border in %d of 2 frames; after it %d "
+				"of 3 frames wrong, %d pixels in the last", win_w, win_h, v->scale, overs[i].name,
+				over, wrong, untiled);
+			SCR_DirtyScreen();
+			game_frames(3, &draws);
 		}
 	}
 }
@@ -701,14 +735,14 @@ TEST(soft_border_keeps_nothing_at_a_scale_that_is_not_whole)
 {
 	/* up to the most that each window allows; the centre text's last letter
 	   ends right of the whole line's width at 1.04, 1.09 and 2.03 */
-	scales_t sizes[] = { { 640, 480, { "1.04", "1.09", "1.5", "1.99" } },
-		{ WIDE_W, WIDE_H, { "2.03", "2.13", "2.25" } } };
+	scale_t scales[] = { { 640, 480, "1.04" }, { 640, 480, "1.09" }, { 640, 480, "1.5" }, { 640, 480, "1.99" },
+		{ WIDE_W, WIDE_H, "2.03" }, { WIDE_W, WIDE_H, "2.13" }, { WIDE_W, WIDE_H, "2.25" } };
 	char out[16384];
 	size_t i;
 
-	for (i = 0; i < ARRLEN(sizes); i++)
+	for (i = 0; i < ARRLEN(scales); i++)
 	{
-		T_EQ_INT(t_expect_exit(drawn_over_scaled, &sizes[i], out, sizeof(out)), 0);
+		T_EQ_INT(t_expect_exit(drawn_over_scaled, &scales[i], out, sizeof(out)), 0);
 	}
 }
 

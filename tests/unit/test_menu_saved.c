@@ -262,12 +262,23 @@ tm_line(qboolean server, const char *text)
 	SZ_Clear(&cmd_text);
 }
 
-/* value into name as a server's line writes it, whatever it held */
+/* value into name as a server's line writes it, whatever it held; one that a server may not write
+   (the allow_download settings, FIX531) keeps the player's, and has it from the player */
 static void
 tm_server(const char *name, const char *value)
 {
 	tm_line(false, va("set %s \"%s0\"\n", name, value));
 	tm_line(true, va("set %s \"%s\"\n", name, value));
+
+	if (Cvar_IsPlayerOnly(name))
+	{
+		T_EQ_STR(Cvar_VariableString(name), va("%s0", value));
+		tm_line(false, va("set %s \"%s\"\n", name, value));
+		T_EQ_STR(Cvar_VariableString(name), value);
+		T_CHECK(!Cvar_ServerWrote(name));
+		return;
+	}
+
 	if (strcmp(Cvar_VariableString(name), value) || !Cvar_ServerWrote(name))
 	{
 		t_fail(__FILE__, __LINE__, "a server's %s \"%s\" is not there: \"%s\"", name, value, Cvar_VariableString(name));
@@ -558,7 +569,7 @@ tm_compare(const tm_page_t *p, int item, const char *renderer)
 				p->page, item, renderer, tm_loading ? ", loading" : "", tm_cvars[i].name, tm_cvars[i].was, now,
 				saved ? saved : "(no line)");
 		}
-		else if (saved && !moved && !tm_same_item(p->page, tm_cvars[i].name))
+		else if (saved && !moved && !Cvar_IsPlayerOnly(tm_cvars[i].name) && !tm_same_item(p->page, tm_cvars[i].name))
 		{
 			t_fail(__FILE__, __LINE__, "%s, item %d (%s): a server's %s \"%s\" is saved, and the key did not change it",
 				p->page, item, renderer, tm_cvars[i].name, now);
@@ -849,7 +860,8 @@ TEST(menu_opened_and_left_saves_nothing_of_a_servers)
 
 		for (int i = 0; i < tm_ncvars; i++)
 		{
-			const char *saved = tm_saved(tm_cvars[i].name, false), *want = (n % 3 == 2) ? tm_cvars[i].was : NULL;
+			const char *saved = tm_saved(tm_cvars[i].name, false), *want =
+				(n % 3 == 2 || Cvar_IsPlayerOnly(tm_cvars[i].name)) ? tm_cvars[i].was : NULL;
 
 			if (!saved != !want || (saved && strcmp(saved, want)))
 			{
@@ -1411,6 +1423,11 @@ TEST(menu_no_key_saves_a_servers_odd_number)
 			{
 				const char *saved = tm_saved(tm_cvars[c].name, false);
 
+				if (Cvar_IsPlayerOnly(tm_cvars[c].name))
+				{
+					continue;   /* tm_server: the value is the player's */
+				}
+
 				saves += saved != NULL;
 
 				if (saved && !strcmp(tm_cvars[c].was, "1") && (strstr(saved, "nan") || fabs(atof(saved)) == 5000))
@@ -1503,7 +1520,8 @@ TEST(menu_reset_to_defaults_is_saved)
 		}
 		else
 		{
-			T_CHECK(saved == NULL);
+			/* what tm_server left of a player-only one is the player's own value */
+			T_EQ_STR(saved ? saved : "(no line)", Cvar_IsPlayerOnly(tm_cvars[i].name) ? tm_cvars[i].was : "(no line)");
 		}
 	}
 

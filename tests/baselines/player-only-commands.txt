@@ -77,7 +77,14 @@ cvar rcon_address
 cvar r_metalfx_modes
 cvar r_rt_available
 cvar r_gpu
+cvar r_hdr_headroom
 cvar vid_gpu_speed
+cvar allow_download
+cvar allow_download_maps
+cvar allow_download_models
+cvar allow_download_players
+cvar allow_download_sounds
+reader src/client/cl_download.c CL_Download_f 1 refuse the settings: a server's line asks for no file of a kind that the player turned off, the player's own line does (FIX531)
 reader src/client/cl_keyboard.c Key_PadAutoBind 1 defer a controller opened while server text runs gets its default mapping later
 reader src/client/cl_keyboard.c Key_PadAutoBindPending 1 defer the waiting default mapping goes on waiting while server text runs
 reader src/client/input/keypreset.c KeyPreset_Apply 1 refuse server text applies no key preset
@@ -161,7 +168,7 @@ open rt_preset writes (save, which is the player's alone) or lists the player's 
 open serverrecord writes a demo of the server that runs here, demos/<name>.dm2, and replaces no file that is there; the name may hold no slash
 
 # Files, by code in another file, which the check cannot follow.
-open download asks the server for one file, which is written below the game directory; CL_DownloadFilter checks the name, and CL_ParseDownload replaces no file that is there but the .tmp it writes first; exec runs the lines of one as a server's own words (FS_ServerFile)
+open download asks the server for one file, which is written below the game directory; CL_DownloadFilter checks the name, and CL_ParseDownload replaces no file that is there but the .tmp it writes first; exec runs the lines of one as a server's own words (FS_ServerFile); no file of a kind that the player turned off with the allow_download settings is asked for (FIX531)
 open screenshot writes a new numbered picture to scrnshot/, replacing none; in every renderer
 open serverstop ends the recording of serverrecord and closes its file
 open stop ends the recording of record: writes its end marker and closes the file

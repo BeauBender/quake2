@@ -281,6 +281,8 @@ same product file and the link then fails on names defined twice, `TEST_PRIVATE`
 `tests/unit/test_soft_border.c` (FIX515) is one: it includes the software renderer and
 the real `cl_screen.c`, `cl_console.c` and `cl_view.c`, so the loading screen, the
 border around a small view, and what is drawn over it (FIX520, FIX522) go into the renderer's own frame buffers.
+`tests/unit/test_menu_hold.c` (FIX533) is another: it includes `cl_screen.c`, `cl_view.c` and the Metal
+renderer's `rm_hold.c`, and counts the 3D scenes that are drawn behind an open menu.
 
 A test that crashes (a segfault, an abort) or a run that is
 interrupted prints the name of the running test to stderr, and the

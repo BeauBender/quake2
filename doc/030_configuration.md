@@ -124,7 +124,21 @@ pick the preset. A preset picked in an older version may read Custom, or as
 another preset: pick it again. While the renderer runs at a size that a
 server set (the video mode, fullscreen or another cvar that decides it), a
 preset is fitted as for a screen of 5120x2880, or for the frame if that has
-more pixels.
+more pixels; the preset in force keeps its look, also when you pick it again
+for HDR (below).
+
+Quality also turns HDR on (`r_hdr 1`) where the display can show it: where
+the item "HDR" of "renderer options..." can be used. Balanced and
+Performance turn HDR off. On a display that cannot show it, or while the
+game does not know yet whether it can, Quality leaves HDR off and is
+Quality all the same, and it stays Quality when the window moves to another
+display. When HDR could be on by now, the item's line says "pick it again to
+fit", at any size of the frame; so it does after an update from a version
+whose Quality had HDR off. Nothing turns it on by itself. If you turn HDR on
+under Balanced or Performance, the item reads Custom. If you turn HDR off
+after Quality turned it on, the item reads Custom, or Balanced or Performance
+where all the values are that preset's. Where Quality is another preset's
+look with HDR, its line says so ("30 fps, Balanced+HDR").
 
 Stepping through the presets writes nothing. The one
 shown is written as you leave the page, or as you open "renderer
