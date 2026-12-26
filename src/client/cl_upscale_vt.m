@@ -201,8 +201,8 @@ CL_UpscaleVTAvailable(int factor, char *reason, size_t size)
 	if (!CL_UpscaleVTClass(&os))
 	{
 		CL_UpscaleVTSay(reason, size, os ?
-			"VideoToolbox's super-resolution scaler is not supported on this device" :
-			"this OS has no VideoToolbox super-resolution scaler (macOS 26 or later)");
+			"no VideoToolbox scaler on this device" :
+			"needs macOS 26 or later");
 		return 0;
 	}
 
@@ -218,7 +218,7 @@ CL_UpscaleVTAvailable(int factor, char *reason, size_t size)
 
 	if (!ok && reason && (size > 0))
 	{
-		snprintf(reason, size, "VideoToolbox's super-resolution scaler has no %dx",
+		snprintf(reason, size, "VideoToolbox's scaler has no %dx",
 			factor);
 	}
 
@@ -262,7 +262,7 @@ CL_UpscaleVTFetchStart(int factor, char *reason, size_t size)
 
 	if (!CL_UpscaleVTClass(&os))
 	{
-		CL_UpscaleVTSay(reason, size, "VideoToolbox's super-resolution scaler is not supported");
+		CL_UpscaleVTSay(reason, size, "no VideoToolbox scaler on this device");
 		return 0;
 	}
 
@@ -281,7 +281,7 @@ CL_UpscaleVTFetchStart(int factor, char *reason, size_t size)
 			if (!c)
 			{
 				CL_UpscaleVTSay(reason, size,
-					"VideoToolbox refused a super-resolution configuration");
+					"VideoToolbox's scaler refused");
 				return 0;
 			}
 

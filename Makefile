@@ -1786,7 +1786,7 @@ $(TESTDIR)/vid_start.inc: src/client/vid/vid.c
 	${Q}sed -n -E '/^static const struct .* taken_over\[\]/,/^};/p;/^static .* vid_(why|starting)/p;/^VID_(ShutdownRenderer\(void|LoadRenderer\(void|RendererSays\(int|TakeOverGL3\(const char|NoRenderer\(const char|CheckChanges\(void\))/,/^}/{s/^VID_LoadRenderer/static qboolean VID_LoadRenderer/;s/^VID_/static void VID_/;p;}' $< > $@
 
 # and test_menu_saved.c the speeds of joy_sensitivity, out of sdl3.c: what sets them, and the site in IN_Update
-$(TESTDIR)/tests/unit/test_menu_saved.o: $(TESTDIR)/joy_preset.inc $(TESTDIR)/joy_update.inc
+$(TESTDIR)/tests/unit/test_menu_saved.o: $(TESTDIR)/joy_preset.inc $(TESTDIR)/joy_update.inc $(TESTDIR)/in_devices.inc
 $(TESTDIR)/tests/unit/test_menu_saved.o: TEST_CFLAGS += -I$(TESTDIR)
 $(TESTDIR)/joy_preset.inc: src/client/input/sdl3.c
 	${Q}mkdir -p $(@D)
@@ -1794,6 +1794,10 @@ $(TESTDIR)/joy_preset.inc: src/client/input/sdl3.c
 $(TESTDIR)/joy_update.inc: src/client/input/sdl3.c
 	${Q}mkdir -p $(@D)
 	${Q}sed -n '/^.if (joy_sensitivity->modified)/,/^.}/p' $< > $@
+# and what is connected
+$(TESTDIR)/in_devices.inc: src/client/input/sdl3.c
+	${Q}mkdir -p $(@D)
+	${Q}sed -n '/^IN_Devices(void)/,/^}/{s/^IN_/td_/;p;}' $< > $@
 
 # test_cbuf_lines.c includes cl_keyboard.c whole; its variables are the
 # ones of the client stubs, as above

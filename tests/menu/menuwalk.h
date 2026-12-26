@@ -1,0 +1,709 @@
+/*
+ * TASK384, slice 1 (docs/menus/STRUCTURE.md): every page of the
+ * menus as each platform draws it, found by opening every door from the main
+ * menu on and every page that a command opens. menukey_test.c includes this
+ * file: menu.c is in it, and videomenu.c, qmenu.c and vidrules.c are linked.
+ *
+ * On each page: an item, and the cursor on one that can be chosen; a title;
+ * no two rows in one place and no doubled gap; names, values and help lines
+ * no longer than the smallest panel holds, and every letter of them drawn
+ * inside it at each size; the same of what it says once an item of it is
+ * pressed, a warning or a question; no list that shows a value past its
+ * end; no grey row without its reason; no cvar written by opening and closing it; and three dots at the end
+ * of the name of each door, and of nothing else. No page is left out but
+ * one that shows the same, letter for letter, as one that was walked. And
+ * the items and values that differ between the platforms are those of
+ * differs[], no more and no fewer.
+ */
+
+enum { WALK_PLATS = 4, WALK_MOST = 1024, WALK_DEEP = 8 };
+
+/* an item, or a value of it ("item=value"), and the platforms that have it: a Mac, an iPhone or iPad, an Apple TV,
+   a Vision Pro */
+static const struct { const char *page, *item; const char *has; } differs[] = {
+	{ "m_main_plaque", "m_main_quit", "1000" },
+	{ "m_banner_join_server", "address book...", "1101" },
+	{ "m_banner_addressbook", "*", "1101" },
+	{ "m_banner_options", "touch controls...", "0100" },
+	{ "Touch controls", "*", "0100" },
+	{ "Fine textures", "MetalFX spatial", "1000" },
+	{ "Fine textures", "VideoToolbox ML", "1000" },
+	{ "m_banner_video", "video mode", "1000" },
+	{ "m_banner_video", "fullscreen", "1000" },
+	{ "m_banner_video", "vertical sync", "1000" },
+	{ "m_banner_video", "apply", "1000" },
+	{ "m_banner_video", "yes, keep it", "1000" },	/* the question after "apply" */
+	{ "m_banner_video", "no, go back", "1000" },
+	{ "m_banner_video", "presentation=Ray traced", "1110" },	/* it draws with the temporal scaler */
+	{ "m_banner_video", "presentation=Ray traced (n/a)", "0001" },
+	{ "Render options", "MetalFX scaler=temporal", "1110" },
+	{ "Render options", "MetalFX scaler=denoised", "1110" },
+	{ "Render options", "denoiser=MetalFX", "1110" },
+	{ "Render options", "HDR", "1100" },
+	{ "Render options", "HDR peak", "1100" },
+	{ "Tuning", "scaler=temporal", "1110" },
+	{ "Tuning", "scaler=denoised", "1110" },
+	{ "Tuning", "HDR", "1100" },
+	{ "Tuning", "HDR peak", "1100" },
+	{ "Optimizer", "HDR", "1100" },
+	{ "Optimizer", "denoising", "1110" },
+};
+
+extern qboolean show_haptic;	/* rumble; and show_gyro of menu.c: the Gamepad page has a row for each */
+static qboolean walk_quiet;	/* a fault made on purpose is counted, and not said */
+static struct { char page[40], item[64]; int on; } walk_seen[WALK_MOST];
+static int walk_nseen, walk_plat, walk_pages, walk_faults;
+static struct { const menuframework_s *m; char *shows; } walk_visited[128];	/* the pages, and every letter of each */
+/* what asks before it does something: its help line is another one after the first press. On which platforms it was seen */
+static struct { const char *item; int seen; } walk_asks[] = { { "run", 0 }, { "fit to this Mac", 0 }, { "measure speed", 0 },
+	{ "reset to defaults", 0 } };
+static const screen_t walk_sizes[] = { { 320, 240, 1 }, { 640, 480, 2 }, { 1280, 720, 3 }, { 2250, 1146, 3 }, { 1137, 1923, 3 } };
+
+static const char *
+WalkId(const menuframework_s *m)
+{
+	const menucommon_s *first = m->nitems ? m->items[0] : NULL;
+
+	return m->banner ? m->banner : m->title ? m->title : (first && first->name) ? first->name : "(no name)";
+}
+
+static void
+WalkFault(const menuframework_s *m, const char *item, const char *what, const char *text, int n)
+{
+	static const char *const plats[] = { "Mac", "iOS", "tvOS", "visionOS" };
+	static char said[512][200];
+	static int nsaid;
+	char line[200];
+
+	if (walk_quiet)
+	{
+		walk_faults++;
+		return;
+	}
+
+	snprintf(line, sizeof(line), "%s, %s: %s \"%s\" (%d)", WalkId(m), item ? item : "-", what, text ? text : "", n);
+
+	for (int i = 0; i < nsaid; i++)
+	{
+		if (!strcmp(said[i], line))
+		{
+			return;
+		}
+	}
+
+	if (nsaid < (int)ARRLEN(said))
+	{
+		snprintf(said[nsaid++], sizeof(said[0]), "%s", line);
+	}
+
+	walk_faults++;
+	printf("  %s, %s\n", plats[walk_plat], line);
+}
+
+static void
+WalkSee(const char *page, const char *item)
+{
+	for (int i = 0; i < walk_nseen; i++)
+	{
+		if (!strcmp(walk_seen[i].page, page) && !strcmp(walk_seen[i].item, item))
+		{
+			walk_seen[i].on |= 1 << walk_plat;
+			return;
+		}
+	}
+
+	CHECK(walk_nseen < WALK_MOST);
+
+	if (walk_nseen < WALK_MOST)
+	{
+		snprintf(walk_seen[walk_nseen].page, sizeof(walk_seen[0].page), "%s", page);
+		snprintf(walk_seen[walk_nseen].item, sizeof(walk_seen[0].item), "%s", item);
+		walk_seen[walk_nseen++].on = 1 << walk_plat;
+	}
+}
+
+/* names that are the player's files, however long */
+static qboolean
+WalkPlayers(const menuframework_s *m, const void *item)
+{
+	return item == &s_startmap_list || item == &s_mods_list || m == &s_player_config_menu;
+}
+
+static qboolean
+WalkList(const menucommon_s *c)
+{
+	return c->type == MTYPE_SPINCONTROL || c->type == MTYPE_LIST;
+}
+
+/* what the page says as it is now */
+static void
+WalkInside(const menuframework_s *m, const menucommon_s *item, const screen_t *size, int v)
+{
+	const float s = SCR_GetMenuScale();
+
+	drawn[0] = '\0';
+	M_Draw();
+
+	for (size_t k = 0; k < strlen(drawn); k++)
+	{
+		if (drawn_x[k] < 0 || drawn_x[k] + 8 * s > viddef.width || drawn_y[k] < 0 || drawn_y[k] + 8 * s > viddef.height)
+		{
+			char text[24];
+
+			/* the letters about it, for the message */
+			snprintf(text, sizeof(text), "%s", drawn + (k > 11 ? k - 11 : 0));
+			WalkFault(m, item->name, va("outside %dx%d at %d %d:", size->w, size->h, drawn_x[k], drawn_y[k]), text, v);
+			break;
+		}
+	}
+}
+
+/* what the page says at this size, with the cursor on each item and with each value of a list */
+static void
+WalkLetters(menuframework_s *m, const screen_t *size)
+{
+	const int cursor = m->cursor;
+
+	for (int i = 0; i < m->nitems; i++)
+	{
+		menulist_s *const l = WalkList(m->items[i]) ? m->items[i] : NULL;
+		const int was = l ? l->curvalue : 0;
+
+		m->cursor = i;
+
+		for (int v = 0; v == 0 || (l && l->itemnames && l->itemnames[v] && !WalkPlayers(m, l)); v++)
+		{
+			if (l)
+			{
+				l->curvalue = v;
+			}
+
+			WalkInside(m, m->items[i], size, v);
+		}
+
+		if (l)
+		{
+			l->curvalue = was;
+		}
+	}
+
+	m->cursor = cursor;
+}
+
+/* the pages of keys and buttons: each row is dark by design, a list of what a key does, and takes its key all the same */
+static qboolean
+WalkKeys(const menuframework_s *m)
+{
+	return m == &s_keys_menu || m == &s_multiplayer_keys_menu || m == &s_controller_buttons_menu || m == &s_controller_alt_buttons_menu;
+}
+
+static void
+WalkCheck(menuframework_s *m, qboolean full)
+{
+	const menucommon_s *const at = Menu_ItemAtCursor(m), *first = m->items[0], *last = m->items[m->nitems - 1];
+	const float vh = viddef.height / SCR_GetMenuScale();
+
+	if (!at || at->type == MTYPE_SEPARATOR || (at->flags & QMF_INACTIVE))
+	{
+		WalkFault(m, at ? at->name : NULL, "the cursor is on no item to choose", "", m->cursor);
+	}
+
+	if (m != &s_main)
+	{
+		const int gap = m->banner ? 0 : Menu_TitleGap(m), top = m->banner ? (int)(vh / 2) - 110 : m->y + first->y - gap;
+		const int bottom = m->y + last->y + 8;
+		/* two pages fill the window by design: the list of a key layout, and the optimizer's result with every change */
+		const int most = (m == &s_keypreset_confirm_menu || !strcmp(WalkId(m), "Optimizer result")) ? (int)vh :
+			(m == &s_keys_menu) ? 228 : 220;
+
+		if (!m->banner && !m->title)
+		{
+			WalkFault(m, NULL, "no title", "", 0);
+		}
+
+		if (m->banner && m->y + first->y < top + 32)
+		{
+			WalkFault(m, first->name, "under the picture of the title", m->banner, m->y + first->y);
+		}
+
+		if (top < 0 || bottom > vh - 8 || bottom - top > most)
+		{
+			WalkFault(m, NULL, "too tall: its last row ends at", va("%d", bottom), bottom - top);
+		}
+	}
+
+	if (m->statusbar && strlen(m->statusbar) > 40)
+	{
+		WalkFault(m, NULL, "help line", m->statusbar, (int)strlen(m->statusbar));
+	}
+
+	for (int i = 0; i < m->nitems; i++)
+	{
+		menucommon_s *const c = m->items[i];
+		char name[64];
+
+		if (c->name)
+		{
+			snprintf(name, sizeof(name), "%s", c->name);
+		}
+		else
+		{
+			snprintf(name, sizeof(name), "#%d", i);
+		}
+
+		if (full)
+		{
+			WalkSee(WalkId(m), name);
+		}
+
+		if (c->name && !(c->flags & QMF_LEFT_JUSTIFY) && c->type != MTYPE_BITMAP && c->type != MTYPE_SEPARATOR && strlen(c->name) > 18)
+		{
+			WalkFault(m, c->name, "name", "", (int)strlen(c->name));
+		}
+
+		if ((c->flags & QMF_GRAYED) && (!c->statusbar || !c->statusbar[0]) && !WalkKeys(m))
+		{
+			WalkFault(m, c->name, "grey without a reason", "", c->y);
+		}
+
+		if (c->statusbar && strlen(c->statusbar) > 40)
+		{
+			WalkFault(m, c->name, "help line", c->statusbar, (int)strlen(c->statusbar));
+		}
+
+		for (int v = 0; WalkList(c) && !WalkPlayers(m, c) && ((menulist_s *)c)->itemnames && ((menulist_s *)c)->itemnames[v]; v++)
+		{
+			const char *const value = ((menulist_s *)c)->itemnames[v];
+
+			if (strlen(value) > 19)
+			{
+				WalkFault(m, c->name, "value", value, (int)strlen(value));
+			}
+
+			if (full)
+			{
+				WalkSee(WalkId(m), va("%s=%s", name, value));
+			}
+		}
+
+		for (int v = 0; WalkList(c) && ((menulist_s *)c)->itemnames && v <= ((menulist_s *)c)->curvalue; v++)
+		{
+			if (!((menulist_s *)c)->itemnames[v])
+			{
+				WalkFault(m, c->name, "shows a value past its list:", "", ((menulist_s *)c)->curvalue);
+				break;
+			}
+		}
+
+		/* the nearest row under this one */
+		if (c->type != MTYPE_BITMAP && c->name && m != &s_player_config_menu)
+		{
+			int down = INT_MAX;
+
+			for (int k = 0; k < m->nitems; k++)
+			{
+				const menucommon_s *const o = m->items[k];
+
+				if (k != i && o != (const menucommon_s *)&s_blankline && (o->y > c->y || (o->y == c->y && k > i)) && o->y - c->y < down)
+				{
+					down = o->y - c->y;
+				}
+			}
+
+			if (down < 9 || (down > 22 && down < INT_MAX))
+			{
+				WalkFault(m, c->name, "units to the row under it", "", down);
+			}
+		}
+	}
+}
+
+/* opens the page at the end of a way of doors; NULL if one of them is not there */
+static menuframework_s *
+WalkOpen(void (*open)(void), const char *const *way, int deep)
+{
+	M_ForceMenuOff();
+	Key_FreeBindings();
+	menukeyitem_bind = menukeyitem_delete = false;
+	up_running = up_ended = 0;
+	num_video_set = 0;
+	VID_MenuRestarted();
+	open();
+
+	for (int d = 0; d < deep; d++)
+	{
+		menuframework_s *const m = M_GetActiveMenu();
+		int i = 0;
+
+		Menu_ClosePopup(&m_popup);
+
+		while (m && i < m->nitems && (!((menucommon_s *)m->items[i])->name || strcmp(((menucommon_s *)m->items[i])->name, way[d])))
+		{
+			i++;
+		}
+
+		if (!m || i == m->nitems)
+		{
+			return NULL;
+		}
+
+		m->cursor = i;
+		M_Keydown(K_ENTER);
+	}
+
+	Menu_ClosePopup(&m_popup);
+	return M_GetActiveMenu();
+}
+
+/* a page that asks, or shows how it goes or what came of it: what leads there does something, and is no door */
+static qboolean
+WalkAnswers(const menuframework_s *m)
+{
+	return m == &s_keypreset_confirm_menu || m == &s_upscale_confirm_menu || m == &s_upscale_progress_menu ||
+		!strcmp(WalkId(m), "Optimizer result");
+}
+
+/* three dots end the name of a door, and of nothing else */
+static void
+WalkDots(const menuframework_s *m, const menucommon_s *c, const menuframework_s *opened)
+{
+	const size_t n = strlen(c->name);
+	const qboolean dots = n > 3 && !strcmp(c->name + n - 3, "...");
+
+	/* a picture, and the text over "calibrate", two rows of it (slice 3) */
+	if (c->type == MTYPE_BITMAP || c == &s_calibrating_text[1].generic)
+	{
+		return;
+	}
+
+	if (dots != (opened && !WalkAnswers(opened)))
+	{
+		WalkFault(m, c->name, dots ? "three dots and no page" : "a page and no three dots", opened ? WalkId(opened) : "", 0);
+	}
+}
+
+/* the page after a press that opened none: what it says then has to fit too. was: the help line from before */
+static void
+WalkPressed(menuframework_s *m, int i, const char *name, const char *was)
+{
+	const menucommon_s *const c = m->items[i];
+
+	Menu_ClosePopup(&m_popup);
+	M_Draw();
+	WalkCheck(m, false);
+	WalkInside(m, c, &walk_sizes[0], 0);
+
+	for (size_t k = 0; k < ARRLEN(walk_asks); k++)
+	{
+		if (!strcmp(name, walk_asks[k].item) && c->statusbar && strcmp(c->statusbar, was))
+		{
+			walk_asks[k].seen |= 1 << walk_plat;
+		}
+	}
+}
+
+/* a question that no Enter asks: key on the item with this name, or on the second one */
+static void
+WalkAsk(void (*open)(void), const char *name, int key, const int *asks)
+{
+	menuframework_s *const m = WalkOpen(open, NULL, 0);
+
+	m->cursor = name ? ItemNamed(name) : 1;
+	M_Draw();
+	M_Keydown(key);
+	CHECK(*asks && M_GetActiveMenu() == m);
+	WalkPressed(m, m->cursor, "", "");
+	M_ForceMenuOff();
+}
+
+static void
+WalkForget(void)
+{
+	while (walk_pages)
+	{
+		free(walk_visited[--walk_pages].shows);
+	}
+}
+
+static void
+WalkPage(void (*open)(void), const char **way, int deep, qboolean full)
+{
+	menuframework_s *m = WalkOpen(open, way, deep);
+
+	CHECK(m);
+
+	if (!m)
+	{
+		return;
+	}
+
+	if (!m->nitems && m != &s_credits && m != &s_quit_menu)
+	{
+		WalkFault(m, deep ? way[deep - 1] : NULL, "a door to an empty page", "", 0);
+		return;
+	}
+
+	if (!m->nitems)
+	{
+		return;	/* the credits, a text that scrolls, and the question whether to quit, a picture */
+	}
+
+	/* all that it shows with the cursor on its first item: a page that shows anything else is another one, also where
+	   the same menu, title and items show it, as the list of each key layout does */
+	m->cursor = 0;
+	drawn[0] = '\0';
+	M_Draw();
+
+	for (int i = 0; i < walk_pages; i++)
+	{
+		if (walk_visited[i].m == m && !strcmp(walk_visited[i].shows, drawn))
+		{
+			return;
+		}
+	}
+
+	CHECK(walk_pages < (int)ARRLEN(walk_visited) && deep < WALK_DEEP);
+
+	if (walk_pages == (int)ARRLEN(walk_visited) || deep == WALK_DEEP)
+	{
+		return;
+	}
+
+	walk_visited[walk_pages].m = m;
+	walk_visited[walk_pages++].shows = strdup(drawn);
+
+	/* a page keeps its cursor from one opening to the next, and this platform has not opened it yet */
+	m->cursor = 0;
+
+	/* opened, drawn and closed: nothing is written. What the doors on the way did is not this page's */
+	m = WalkOpen(open, way, deep);
+	set_calls = num_video_set = written_other = 0;
+	written[0] = '\0';
+	m = WalkOpen(open, way, deep);
+	M_Draw();
+	M_Keydown(K_ESCAPE);
+
+	/* the question whether to keep a mode is left with no, and that puts the old one back */
+	if ((set_calls || num_video_set || written_other) && open != OpenQuestion)
+	{
+		WalkFault(m, NULL, "opening and closing it writes", set_calls ? set_name : num_video_set ? video_set[0].name : written, set_calls);
+	}
+
+	for (size_t s = 0; s < ARRLEN(walk_sizes); s++)
+	{
+		Screen(&walk_sizes[s]);
+		m = WalkOpen(open, way, deep);
+		M_Draw();	/* places it, and greys what it greys as it is drawn */
+		WalkCheck(m, full);
+		WalkLetters(m, &walk_sizes[s]);
+	}
+
+	Screen(&walk_sizes[0]);
+
+	for (int i = 0; m && i < m->nitems; i++)
+	{
+		const menucommon_s *c;
+		char name[64], help[128];
+		int depth;
+
+		m = WalkOpen(open, way, deep);
+		c = m->items[i];
+
+		if (!c->name || (c->open ? (c->flags & QMF_SHUT) : (c->flags & QMF_GRAYED)))
+		{
+			continue;
+		}
+
+		/* and "apply" of a key layout, which writes every binding of it */
+		if ((!c->open && ((c->type != MTYPE_ACTION && c->type != MTYPE_BITMAP) || (c->flags & QMF_INACTIVE) || !c->callback)) ||
+			c == &s_keypreset_apply_action.generic)
+		{
+			WalkDots(m, c, NULL);
+			continue;
+		}
+
+		way[deep] = c->name;
+		depth = m_menudepth;
+		m->cursor = i;
+		M_Draw();
+		snprintf(name, sizeof(name), "%s", c->name);
+		snprintf(help, sizeof(help), "%s", c->statusbar ? c->statusbar : "");
+		M_Keydown(K_ENTER);
+
+		{
+			const qboolean opened = M_GetActiveMenu() && M_GetActiveMenu() != m && m_menudepth > depth;
+
+			WalkDots(m, c, opened ? M_GetActiveMenu() : NULL);
+
+			if (!opened)
+			{
+				if (M_GetActiveMenu() == m)
+				{
+					WalkPressed(m, i, name, help);
+				}
+
+				continue;
+			}
+
+			WalkPage(open, way, deep + 1, full);
+			m = WalkOpen(open, way, deep);
+		}
+	}
+}
+
+static void WalkVideo(void) { Video_Open(); }
+
+/* the check of the reasons itself: a grey row that lost its reason is one fault more */
+static void
+WalkReasonMutant(void)
+{
+	const int was = walk_faults;
+	menuframework_s *const m = WalkOpen(M_Menu_Options_f, NULL, 0);
+	menucommon_s *const c = &s_options_oggvolume_slider.generic;
+	const char *const reason = c->statusbar;
+
+	M_Draw();
+	walk_quiet = true;
+	WalkCheck(m, false);
+	CHECK(walk_faults == was && (c->flags & QMF_GRAYED) && reason);
+	c->statusbar = NULL;
+	WalkCheck(m, false);
+	CHECK(walk_faults == was + 1);
+	c->statusbar = reason;
+	walk_faults = was;
+	walk_quiet = false;
+}
+
+static void
+test_walk_of_every_platform(void)
+{
+	static const char *way[WALK_DEEP + 1];
+	static char *names[] = { "one", "two", NULL };
+	const strlist_t list = { names, 2, 2 };	/* the lists a page reads from files once */
+	const viddef_t was = viddef;
+	const savestate_t slots = fake_state;
+	int pages = 0;
+
+	CHECK(VidRules_Platform() == VIDPLAT_MAC && VIDPLAT_COUNT == WALK_PLATS);
+	CHECK(Touch_Supported() == VidRules_Has(PLATITEM_TOUCH));
+	maplist = modnames = moddispnames = s_modelname = s_skinnames[0] = s_skinnames[1] = list;
+	video_real = true;
+	walk_faults = 0;
+	Screen(&walk_sizes[0]);
+
+	for (walk_plat = 0; walk_plat < VIDPLAT_COUNT; walk_plat++)
+	{
+		VidRules_SetPlatform((vidplat_t)walk_plat);
+
+		/* a device that can do it all, then one that can do nothing of it: greyed, with the reasons. Where the lists are
+		   shorter, then the first one again, with a configuration whose values these lists do not have */
+		for (int state = 0; state < (VidRules_Has(PLATITEM_TEMPORAL) ? 2 : 3); state++)
+		{
+			const qboolean full = state != 1;
+
+			walk_bare = !full;
+			show_haptic = show_gyro = full;
+			walk_saved = state == 2;
+			WalkForget();
+			WalkPage(M_Menu_Main_f, way, 0, full);
+			WalkPage(WalkVideo, way, 0, full);
+
+			for (int i = 0; i < ncommands; i++)
+			{
+				if (strcmp(commands[i].name, "menu_video") &&
+					!(commands[i].open == M_Menu_AddressBook_f && !VidRules_Has(PLATITEM_ADDRESSBOOK)) &&
+					!(commands[i].open == OpenQuestion && !VidRules_Has(PLATITEM_SCREEN)))
+				{
+					WalkPage(commands[i].open, way, 0, full);
+				}
+			}
+
+			CHECK(walk_pages > 25);
+			pages += walk_pages;
+		}
+
+		/* the questions that another key than Enter asks: a step from "custom", and a saved game that is to be deleted */
+		WalkReasonMutant();
+		walk_bare = 0;
+		show_haptic = show_gyro = false;
+		walk_saved = false;
+		joy_custom = true;
+		WalkAsk(M_Menu_Options_f, "gamepad...", K_RIGHTARROW, &s_options_joy_armed);
+		joy_custom = false;
+		fake_state = SAVE_GOOD;
+		WalkAsk(M_Menu_LoadGame_f, NULL, K_DEL, &menukeyitem_delete);
+		WalkAsk(M_Menu_SaveGame_f, NULL, K_DEL, &menukeyitem_delete);
+		fake_state = slots;
+
+		/* where no help line is, the bottom is black but on iOS (FIX421) */
+		WalkOpen(M_Menu_Multiplayer_f, way, 0);
+		bottom_black = 0;
+		M_Draw();
+		CHECK(bottom_black == (walk_plat != VIDPLAT_IOS));
+	}
+
+	/* the platforms side by side: what differs is what differs[] says */
+	for (int i = 0; i < walk_nseen; i++)
+	{
+		int want = 15;
+
+		for (size_t k = 0; k < ARRLEN(differs); k++)
+		{
+			const size_t n = strlen(differs[k].item);
+
+			if (!strcmp(differs[k].page, walk_seen[i].page) && (!strcmp(differs[k].item, "*") ||
+				(!strncmp(differs[k].item, walk_seen[i].item, n) && (!walk_seen[i].item[n] || (walk_seen[i].item[n] == '=' && !strchr(differs[k].item, '='))))))
+			{
+				want = 0;
+
+				for (int p = 0; p < WALK_PLATS; p++)
+				{
+					want |= (differs[k].has[p] == '1') << p;
+				}
+			}
+		}
+
+		if (walk_seen[i].on != want)
+		{
+			printf("  %s, %s: on the platforms %d, not %d (1 Mac, 2 iOS, 4 tvOS, 8 visionOS)\n", walk_seen[i].page, walk_seen[i].item,
+				walk_seen[i].on, want);
+			walk_faults++;
+		}
+	}
+
+	for (size_t k = 0; k < ARRLEN(differs); k++)
+	{
+		int seen = !strcmp(differs[k].item, "*");
+
+		for (int i = 0; i < walk_nseen; i++)
+		{
+			seen |= !strcmp(differs[k].page, walk_seen[i].page) && !strcmp(differs[k].item, walk_seen[i].item);
+		}
+
+		if (!seen)
+		{
+			printf("  %s, %s: on no platform\n", differs[k].page, differs[k].item);
+			walk_faults++;
+		}
+	}
+
+	for (size_t k = 0; k < ARRLEN(walk_asks); k++)
+	{
+		if (walk_asks[k].seen != 15)
+		{
+			printf("  \"%s\": asked first on the platforms %d, not 15\n", walk_asks[k].item, walk_asks[k].seen);
+			walk_faults++;
+		}
+	}
+
+	WalkForget();
+	CHECK(!walk_faults);
+	printf("menukey_test: the platforms, %d pages, %d items and values, %d faults\n", pages, walk_nseen, walk_faults);
+	VidRules_SetPlatform(VIDPLAT_MAC);
+	M_ForceMenuOff();
+	menukeyitem_bind = false;
+	video_real = false;
+	num_video_set = 0;
+	viddef = was;
+	menuscale.value = SCALE;
+}

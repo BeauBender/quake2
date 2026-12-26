@@ -41,8 +41,10 @@
 #define Touch_Supported tm_Touch_Supported
 #include "../../src/client/menu/menu.c"
 #include "../../src/client/input/header/input.h"
+#include "../../src/client/input/header/padmap.h"
 
 extern sizebuf_t cmd_text;     /* src/common/cmdparser.c */
+extern int cmd_wait;
 extern char fs_gamedir[MAX_OSPATH];
 extern qboolean stub_real_menus;   /* test_gfx_saved.c: the video menu's pages are in the stack of menu.c above */
 void stub_video_starts(void);
@@ -64,6 +66,7 @@ void tj_ApplyJoyPreset(void);
 qboolean tj_MatchJoyPreset(void);
 void IN_ApplyJoyPreset(void) { if (tj_real) { tj_ApplyJoyPreset(); } }
 qboolean IN_MatchJoyPreset(void) { return tj_real ? tj_MatchJoyPreset() : true; }
+int IN_Devices(void) { return INDEV_KEYBOARD | INDEV_MOUSE | INDEV_GAMEPAD; }
 qboolean IN_NumpadIsOn(void) { return false; }
 qboolean IsCalibrationZero(void) { return false; }
 void StartCalibration(void) { }
@@ -87,10 +90,12 @@ static const tm_page_t tm_pages[] = {
 	{"s_addressbook_menu", M_Menu_AddressBook_f},
 	{"s_startserver_menu", M_Menu_StartServer_f, {NULL}, " begin"},
 	{"s_video_menu", M_Menu_Video_f, {NULL}, "apply", true},
-	{"s_ropts_menu", M_Menu_Video_f, {"renderer options..."}, NULL, true},
+	{"s_ropts_menu", M_Menu_Video_f, {"render options..."}, NULL, true},
 	{"s_rt_menu", M_Menu_Video_f, {"ray tracing..."}, NULL, true},
 	{"s_tune_menu", M_Menu_Video_f, {"ray tracing...", "tuning..."}, NULL, true},
-	{"s_opt_menu", M_Menu_Video_f, {"ray tracing...", "optimizer..."}, "run", true},
+	{"s_opt_menu", M_Menu_Video_f, {"ray tracing...", "optimizer..."}, "run", true},	/* 12 */
+	{"s_mousekeys_menu", M_Menu_Options_f, {"mouse speed..."}},
+	{"s_touch_menu", M_Menu_Options_f, {"touch controls..."}},
 };
 
 /* pages of the table that tm_walk does not open, and rows of it that name something else than a cvar */
@@ -103,9 +108,8 @@ static const char *const tm_other[] = {
 	"s_video_menu/s_apply_action",     /* the walk ends with it */
 	"s_ask_menu/",                      /* the walk answers it with a "yes" (tm_leave) */
 	"s_loadgame_menu/",                 /* the command load */
-	"s_joy_menu/s_joy_preset_box",      /* writes what sdl3.c says, as the slider in its place does */
+	"s_options_menu/s_options_joy_box", /* writes what sdl3.c says, as the slider in its place does */
 	"s_upscale_menu/",                  /* the command upscale_textures */
-	"s_video_menu/s_display_list",     /* iOS only, greyed: writes nothing */
 	"s_ropts_menu/s_mfx_interp_list",   /* not built yet, greyed everywhere */
 	"s_rt_menu/s_rt_defaults_action",   /* menu_reset_to_defaults_is_saved */
 	"s_optres_menu/", "s_opt_menu/s_opt_flip", "s_tune_menu/s_tune_ab",   /* the command rt_ab */
@@ -446,7 +450,7 @@ tm_item(const void *item)
 	return i;
 }
 
-/* "invert mouse" and "invert pitch" say yes for a speed below 0, and no for any other */
+/* "invert look" and "invert pitch" say yes for a speed below 0, and no for any other */
 static void
 tm_shows_its_sign(const char *name, const char *cvar)
 {
@@ -745,6 +749,9 @@ TEST(menu_every_item_over_a_server_value_is_saved)
 		int items = 1;
 
 		tm_loading = (n % 2) ? TEXT_BOTH : TEXT_PLAYER;
+		/* the touch controls are an iPhone's (TASK384) */
+		VidRules_SetPlatform((!strcmp(p->page, "s_options_menu") || !strcmp(p->page, "s_touch_menu")) ?
+			VIDPLAT_IOS : VIDPLAT_MAC);
 
 		if (!p->video && (n / 2) % ARRLEN(tm_runs))
 		{
@@ -794,6 +801,8 @@ TEST(menu_every_item_over_a_server_value_is_saved)
 			}
 		}
 	}
+
+	VidRules_SetPlatform(VIDPLAT_MAC);
 
 	for (int r = 0; r < tm_nrows; r++)
 	{
@@ -1007,9 +1016,9 @@ TEST(menu_text_over_a_servers)
 TEST(menu_over_the_running_games_values)
 {
 	static const struct { int page; const char *item, *cvar, *game; int key; const char *saved; int owner; } rows[] = {
-		{0, "mouse speed", "sensitivity", "5", K_RIGHTARROW, "5.500000", TEXT_PLAYER},
+		{0, "mouse speed...", "sensitivity", "5", K_RIGHTARROW, "5.500000", TEXT_PLAYER},
 		{3, "yaw sensitivity", "gyro_yawsensitivity", "-2", K_RIGHTARROW, "2.100000", TEXT_PLAYER},
-		{0, "invert mouse", "m_pitch", "5000", K_RIGHTARROW, "-1", TEXT_PLAYER},
+		{13, "invert look", "m_pitch", "5000", K_RIGHTARROW, "-1", TEXT_PLAYER},
 		{8, "vertical sync", "r_vsync", "1", K_LEFTARROW, "0", TEXT_PLAYER},
 		{8, "vertical sync", "r_anisotropic", "5", K_LEFTARROW, NULL, TEXT_GAME},   /* shown rounded, not moved */
 		{4, NULL, "name", "abc", 'd', "abcd", TEXT_PLAYER},
@@ -1237,16 +1246,16 @@ TEST(menu_a_key_mends_a_servers_number)
 {
 	static const struct { int page; const char *item, *cvar, *server; int key; const char *want; } rows[] = {
 		/* a slider goes to its minimum from what is no number */
-		{0, "mouse speed", "sensitivity", "nan", K_RIGHTARROW, "0"},
-		{0, "mouse speed", "sensitivity", "nan", K_LEFTARROW, "0"},
-		{0, "mouse speed", "sensitivity", "inf", K_RIGHTARROW, "11"},
+		{0, "mouse speed...", "sensitivity", "nan", K_RIGHTARROW, "0"},
+		{0, "mouse speed...", "sensitivity", "nan", K_LEFTARROW, "0"},
+		{0, "mouse speed...", "sensitivity", "inf", K_RIGHTARROW, "11"},
 		{0, "effects volume", "s_volume", "nan", K_RIGHTARROW, "0"},
 		{1, "pitch speed", "joy_pitchspeed", "nan", K_RIGHTARROW, "0"},
 		/* the size that the item does not show is the default's: 1 here */
-		{0, "invert mouse", "m_pitch", "0", K_RIGHTARROW, "-1"},
-		{0, "invert mouse", "m_pitch", "nan", K_RIGHTARROW, "-1"},
-		{0, "invert mouse", "m_pitch", "5000", K_RIGHTARROW, "-1"},
-		{0, "invert mouse", "m_pitch", "-5000", K_LEFTARROW, "1"},
+		{13, "invert look", "m_pitch", "0", K_RIGHTARROW, "-1"},
+		{13, "invert look", "m_pitch", "nan", K_RIGHTARROW, "-1"},
+		{13, "invert look", "m_pitch", "5000", K_RIGHTARROW, "-1"},
+		{13, "invert look", "m_pitch", "-5000", K_LEFTARROW, "1"},
 		{1, "invert pitch", "joy_pitchspeed", "0", K_RIGHTARROW, "-1"},
 		{1, "invert pitch", "joy_pitchspeed", "nan", K_RIGHTARROW, "-1"},
 		{1, "invert pitch", "joy_pitchspeed", "5000", K_RIGHTARROW, "-1"},
@@ -1258,8 +1267,8 @@ TEST(menu_a_key_mends_a_servers_number)
 		{3, "upper thresh", "gyro_accel_upper_thresh", "1000", K_LEFTARROW, "300"},
 		/* a list writes a number of its own */
 		{0, "crosshair", "crosshair", "nan", K_RIGHTARROW, "1"},
-		{0, "always run", "cl_run", "nan", K_LEFTARROW, "0"},
-		{0, "OGG playback mode", "ogg_shuffle", "nan", K_RIGHTARROW, "1"},
+		{13, "always run", "cl_run", "nan", K_LEFTARROW, "0"},
+		{0, "music", "ogg_shuffle", "nan", K_RIGHTARROW, "1"},
 		{8, "vertical sync", "r_vsync", "nan", K_LEFTARROW, "0"},
 		{8, "fullscreen", "vid_fullscreen", "nan", K_RIGHTARROW, "1"},
 		{8, "aniso filtering", "r_anisotropic", "nan", K_RIGHTARROW, "2"},
@@ -1328,8 +1337,8 @@ TEST(menu_invert_keeps_the_players_own_speed)
 
 	for (size_t i = 0; i < ARRLEN(own) * 2; i++)
 	{
-		const tm_page_t *p = &tm_pages[i % 2];
-		const char *cvar = (i % 2) ? "joy_pitchspeed" : "m_pitch", *item = (i % 2) ? "invert pitch" : "invert mouse";
+		const tm_page_t *p = &tm_pages[(i % 2) ? 1 : 13];
+		const char *cvar = (i % 2) ? "joy_pitchspeed" : "m_pitch", *item = (i % 2) ? "invert pitch" : "invert look";
 		const char *saved;
 
 		tm_reset("mylib", "0");
@@ -1445,7 +1454,7 @@ TEST(menu_the_optimizers_target_keeps_its_owner)
 		{false, "60", true, "30", "60"},
 		{false, "60", false, "45", "60"},
 	};
-	const tm_page_t *p = &tm_pages[ARRLEN(tm_pages) - 1];
+	const tm_page_t *p = &tm_pages[12];
 
 	tm_setup();
 
@@ -1581,7 +1590,7 @@ tj_setup(void)
 	joy_ramp_time = Cvar_Get("joy_ramp_time", "0.35", CVAR_ARCHIVE);
 	tm_line(false, "set joy_advanced x\nset joy_advanced 1\n");
 	Cmd_AddCommand("t_tj_update", tj_update);
-	Cmd_AddCommand("t_tj_page", M_Menu_Joy_f);
+	Cmd_AddCommand("t_tj_page", M_Menu_Options_f);
 }
 
 static void
@@ -1643,11 +1652,13 @@ tj_saved(int line, const char *number, const char *const *speeds)
 	}
 }
 
-/* the page's first item, "look sensitivity": the slider, or the list in its place that says "custom" */
+/* the row "gamepad..." of Options as a frame draws it: the slider, or the list in its place that says "custom" */
 static const void *
-tj_first(void)
+tj_row(void)
 {
-	return M_GetActiveMenu()->items[0];
+	tm_see();
+	tm_goto("gamepad...");
+	return Menu_ItemAtCursor(M_GetActiveMenu());
 }
 
 /* the preset as config.cfg has it, its pitch with that sign */
@@ -1766,17 +1777,26 @@ TEST(joy_the_players_sensitivity_is_saved)
 		}
 		else
 		{
-			/* one step of the item, which shows the number in force, or "custom" and the player's number */
+			/* one step of the item, which shows the number in force, or "custom", which gives the player's number back */
 			int shown;
 
-			T_REQUIRE(tm_open(&tm_pages[1]) && tm_goto("look sensitivity"));
-			shown = (tj_first() == &s_joy_preset_slider);
-			preset = Cvar_VariableValue("joy_sensitivity") + (shown ? (n % 4 == 2 ? -1 : 1) : 0);
+			T_REQUIRE(tm_open(&tm_pages[0]) && tm_goto("gamepad..."));
+			shown = (tj_row() == &s_options_joy_slider);
+			preset = shown ? Cvar_VariableValue("joy_sensitivity") + (n % 4 == 2 ? -1 : 1) : atof(own->number);
+			T_CHECK(!shown || own != &tj_owns[2]);	/* speeds of their own ask, whatever a server put in force */
 			preset = Q_min(preset, 8);
 			tm_key((n % 4 == 2) ? K_LEFTARROW : K_RIGHTARROW);
-			tm_leave(&tm_pages[1], false);
 
-			if (line && strstr(line, " 8") && n % 4 == 3)
+			if (!shown)
+			{
+				T_CHECK(tj_row() == &s_options_joy_box);	/* the speeds of their own go at the second step */
+				tm_key((n % 4 == 2) ? K_LEFTARROW : K_RIGHTARROW);
+			}
+
+			T_CHECK(tj_row() == &s_options_joy_slider);
+			tm_leave(&tm_pages[0], false);
+
+			if (shown && line && strstr(line, " 8") && n % 4 == 3)
 			{
 				continue;   /* at its end: no step, and the server's stays */
 			}
@@ -1796,12 +1816,90 @@ TEST(joy_the_players_sensitivity_is_saved)
 	tj_teardown();
 }
 
+/*
+ * TASK384: the five that the player set one by one are lost at the second step, never at the first, while a server's
+ * preset is in force too: that came while the page was open, before, in this very frame, or as the five themselves.
+ */
+TEST(joy_a_servers_number_does_not_skip_the_question)
+{
+	static const char p3[] = "set joy_yawspeed 160\nset joy_pitchspeed 120\nset joy_extra_yawspeed 220\n"
+		"set joy_extra_pitchspeed 0\nset joy_ramp_time 0.35\n";
+	const tj_own_t *own = &tj_owns[2];
+	const tm_page_t *p = &tm_pages[0];
+
+	tj_setup();
+
+	for (int n = 0; n < 6 * 4; n++)
+	{
+		const char *line = (n % 6 == 0) ? NULL : (n % 6 < 5) ? "set joy_sensitivity 4\n" : p3;
+		const qboolean before = (n % 6 == 2 || n % 6 == 4), frame = (n % 6 != 3 && n % 6 != 4);
+		const int key = (n / 6 & 1) ? K_LEFTARROW : K_RIGHTARROW;
+
+		tj_start(own);
+
+		if (!before)
+		{
+			p->open();
+			T_CHECK(tj_row() == &s_options_joy_box);
+		}
+
+		if (line)
+		{
+			tm_line(true, line);
+		}
+
+		if (before)
+		{
+			p->open();
+		}
+
+		if (frame)
+		{
+			tj_update();
+		}
+
+		T_CHECK(tj_row() == &s_options_joy_box);
+		tm_key(key);
+		T_CHECK(tj_row() == &s_options_joy_box && s_options_joy_armed);
+
+		if (n / 12)
+		{
+			tm_key(key);
+			T_CHECK(tj_row() == &s_options_joy_slider);
+			tm_leave(p, false);
+			tj_update();
+			/* the sign of a server's that named the speed goes, with the player's (FIX443) */
+			tj_in_force(__LINE__, 3, (line == p3) ? 1 : -1);
+			tj_saved(__LINE__, "3", tj_texts(3, (line == p3) ? 1 : -1));
+			continue;
+		}
+
+		tm_leave(p, false);
+		tj_update();
+
+		/* config.cfg has no line for a speed that a server's line named: the player's is kept beside it until then */
+		for (int i = 0; i < TJ_SPEEDS && line == p3; i++)
+		{
+			T_EQ_STR(Cvar_ServerReplaced(joy_speeds[i]), own->speeds[i]);
+		}
+
+		if (line == p3)
+		{
+			continue;
+		}
+
+		tj_saved(__LINE__, (line && line != p3) ? NULL : "3", own->speeds);
+	}
+
+	tj_teardown();
+}
+
 /* over speeds that a server named the page says "custom", over a server's number it shows that, and it writes nothing */
 TEST(joy_page_leaves_the_players_sensitivity)
 {
 	static const char p7[] = "set joy_yawspeed 500\nset joy_pitchspeed 500\nset joy_extra_yawspeed 0\n"
 		"set joy_extra_pitchspeed 0\nset joy_ramp_time 0\n";
-	const tm_page_t *p = &tm_pages[1];
+	const tm_page_t *p = &tm_pages[0];
 	const char *saved;
 
 	tj_setup();
@@ -1811,8 +1909,8 @@ TEST(joy_page_leaves_the_players_sensitivity)
 		tj_start(&tj_owns[1]);
 		tm_line(true, p7);
 		i ? tm_line(true, "t_tj_page\n") : p->open();
-		T_REQUIRE(tm_goto("look sensitivity"));
-		T_CHECK(tj_first() == &s_joy_preset_box);
+		T_REQUIRE(tm_goto("gamepad..."));
+		T_CHECK(tj_row() == &s_options_joy_box);
 		T_EQ_STR(Cvar_VariableString("joy_sensitivity"), "5");
 		saved = tm_saved("joy_sensitivity", true);
 		T_EQ_STR(saved ? saved : "(no line)", "5");
@@ -1823,7 +1921,7 @@ TEST(joy_page_leaves_the_players_sensitivity)
 		/* the player's own speeds give the number, as before, whoever opens the page */
 		tj_start(&tj_owns[3]);
 		i ? tm_line(true, "t_tj_page\n") : p->open();
-		T_CHECK(tj_first() == &s_joy_preset_slider);
+		T_CHECK(tj_row() == &s_options_joy_slider);
 		tm_leave(p, false);
 		tj_saved(__LINE__, "7", tj_owns[3].speeds);
 	}
@@ -1833,7 +1931,7 @@ TEST(joy_page_leaves_the_players_sensitivity)
 	tm_line(true, "set joy_sensitivity 7.2\n");
 	tj_update();
 	p->open();
-	T_CHECK(tj_first() == &s_joy_preset_slider);
+	T_CHECK(tj_row() == &s_options_joy_slider);
 	tm_leave(p, false);
 	tj_saved(__LINE__, NULL, tj_owns[1].speeds);
 
@@ -1855,8 +1953,8 @@ TEST(joy_page_leaves_the_players_sensitivity)
 
 		(i & 1) ? tm_line(true, "t_tj_page\n") : p->open();
 		tm_see();	/* a page that a server's line opened takes no key before it was seen (FIX523) */
-		T_REQUIRE(tm_goto("look sensitivity"));
-		T_CHECK(tj_first() == &s_joy_preset_slider);
+		T_REQUIRE(tm_goto("gamepad..."));
+		T_CHECK(tj_row() == &s_options_joy_slider);
 		T_EQ_STR(Cvar_VariableString("joy_sensitivity"), va("%d", preset));
 
 		if (i & 2)
@@ -1874,13 +1972,31 @@ TEST(joy_page_leaves_the_players_sensitivity)
 	tj_start(&tj_owns[1]);
 	tm_line(true, "set joy_sensitivity 7\n");
 	tj_update();
-	T_REQUIRE(tm_open(p) && tm_goto("yaw speed"));
+	T_REQUIRE(tm_open(p) && tm_goto("gamepad..."));
+	tm_key(K_ENTER);
+	T_REQUIRE(tm_goto("yaw speed"));
 	tm_key(K_RIGHTARROW);
-	T_REQUIRE(tm_goto("look sensitivity"));
-	T_CHECK(tj_first() == &s_joy_preset_box);
+	tm_key(K_ESCAPE);
+	T_CHECK(tj_row() == &s_options_joy_box);
+	tm_key(K_RIGHTARROW);
 	tm_key(K_RIGHTARROW);
 	tm_leave(p, false);
 	tj_saved(__LINE__, "5", tj_owns[1].speeds);
+
+	/* a number that a line has just written, on the open page: the frame before IN_Update does not take it back */
+	for (int i = 0; i < 2; i++)
+	{
+		tj_start(&tj_owns[1]);
+		p->open();
+		T_CHECK(tj_row() == &s_options_joy_slider);
+		tm_line(i, "set joy_sensitivity 7\n");
+		tm_see();
+		T_EQ_STR(Cvar_VariableString("joy_sensitivity"), "7");
+		tj_update();
+		T_CHECK(tj_row() == &s_options_joy_slider);
+		tm_leave(p, false);
+		tj_in_force(__LINE__, 7, -1);
+	}
 
 	/* what an item does not show of the pitch is the player's own: its sign, and its size */
 	for (int i = 0; i < 2; i++)
@@ -1888,9 +2004,9 @@ TEST(joy_page_leaves_the_players_sensitivity)
 		tj_start(&tj_owns[1]);
 		tm_line(true, "set joy_sensitivity 7\n");
 		tj_update();
-		T_REQUIRE(tm_open(p) && tm_goto(i ? "invert pitch" : "pitch speed"));
+		T_REQUIRE(tm_open(&tm_pages[1]) && tm_goto(i ? "invert pitch" : "pitch speed"));
 		tm_key(K_LEFTARROW);
-		tm_leave(p, false);
+		tm_leave(&tm_pages[1], false);
 		saved = tm_saved("joy_pitchspeed", true);
 		T_EQ_STR(saved ? saved : "(no line)", i ? "240" : "-490");
 		saved = tm_saved("joy_yawspeed", false);
@@ -1898,6 +2014,462 @@ TEST(joy_page_leaves_the_players_sensitivity)
 	}
 
 	tj_teardown();
+}
+
+/* off, the way there through every order included, saves the player's own order, and a server's is never saved (TASK384) */
+TEST(music_off_saves_the_players_order)
+{
+	const tm_page_t *p = &tm_pages[0];
+
+	tm_setup();
+
+	for (int n = 0; n < 4 * 5; n++)
+	{
+		const char *own = va("%d", n / 5);
+		char want[8];
+
+		Q_strlcpy(want, own, sizeof(want));
+		tm_line(false, va("set ogg_enable x\nset ogg_enable 1\nset ogg_shuffle x\nset ogg_shuffle %s\n", want));
+
+		if (n % 5 < 4)
+		{
+			tm_line(true, va("set ogg_shuffle %d\n", n % 5));
+		}
+
+		/* to the last order of the list, and back past the first */
+		T_REQUIRE(tm_open(p) && tm_goto("music"));
+
+		for (int i = 0; i < 10; i++)
+		{
+			tm_key((i < 5) ? K_RIGHTARROW : K_LEFTARROW);
+		}
+
+		T_EQ_STR(Cvar_VariableString("ogg_enable"), "0");
+		tm_leave(p, false);
+		tm_saved("", true);
+		T_EQ_STR(tm_saved("ogg_shuffle", false), want);
+		T_EQ_STR(tm_saved("ogg_enable", false), "0");
+
+		/* straight to off, over a server's order: that is nobody's choice */
+		if (n % 5 < 4)
+		{
+			tm_line(false, va("set ogg_enable 1\nset ogg_shuffle x\nset ogg_shuffle %s\n", want));
+			tm_line(true, va("set ogg_shuffle %d\n", n % 5));
+			T_REQUIRE(tm_open(p) && tm_goto("music"));
+
+			for (int i = 0; i < 5 && Cvar_VariableValue("ogg_enable"); i++)
+			{
+				tm_key(K_LEFTARROW);
+			}
+
+			tm_leave(p, false);
+			tm_saved("", true);
+			T_EQ_STR(tm_saved("ogg_shuffle", false), want);
+		}
+
+		/* on again: that order */
+		T_REQUIRE(tm_open(p) && tm_goto("music"));
+		tm_key(K_RIGHTARROW);
+		T_EQ_STR(Cvar_VariableString("ogg_enable"), "1");
+		T_EQ_STR(Cvar_VariableString("ogg_shuffle"), want);
+		tm_leave(p, false);
+	}
+
+	tm_teardown();
+}
+
+static void
+tr_Bind_f(void)
+{
+	/* cl_keyboard.c's, which is not in the suite; the other keys with a name of more letters are nothing here */
+	static const struct { const char *name; int key; } names[] = {{"TRIG_RIGHT", K_TRIG_RIGHT},
+		{"TRIG_RIGHT_ALT", K_TRIG_RIGHT_ALT}, {"BTN_SOUTH", K_BTN_SOUTH}};
+
+	if (strlen(Cmd_Argv(1)) == 1)
+	{
+		Key_SetBinding(Cmd_Argv(1)[0], Cmd_Argv(2));
+	}
+
+	for (size_t i = 0; i < ARRLEN(names); i++)
+	{
+		if (!strcmp(Cmd_Argv(1), names[i].name))
+		{
+			Key_SetBinding(names[i].key, Cmd_Argv(2));
+		}
+	}
+}
+
+static void
+tr_setup(void)
+{
+	tm_setup();
+	Cmd_AddCommand("unbindall", Key_UnbindAll);
+	Cmd_AddCommand("bind", tr_Bind_f);
+	Cmd_AddPlayerCommand("bind_gamepad", Key_PadDefaultsUnbound, "refused\n");	/* as Key_Init does */
+}
+
+static void
+tr_teardown(void)
+{
+	Key_FreeBindings();
+	Cmd_RemoveCommand("unbindall");
+	Cmd_RemoveCommand("bind");
+	Cmd_RemoveCommand("bind_gamepad");
+	remove(va("%s/data/baseq2/default.cfg", t_tmpdir()));
+	remove(va("%s/data/baseq2/yq2.cfg", t_tmpdir()));
+	tm_teardown();
+}
+
+/*
+ * TASK384: after "reset to defaults" the buttons of the gamepad, which the touch controls press too, do what they do in a
+ * new game. The yq2.cfg is the one that comes with the game: its "unbindall" takes them, and no line of it binds one.
+ */
+TEST(menu_reset_gives_the_buttons_back)
+{
+	static char text[16384];
+	FILE *f = fopen("stuff/yq2.cfg", "r");
+	const char *cmd;
+	size_t n;
+	int key;
+
+	T_REQUIRE(f != NULL);
+	n = fread(text, 1, sizeof(text) - 1, f);
+	fclose(f);
+	text[n] = '\0';
+	T_REQUIRE(strstr(text, "\nunbindall\n") && !strstr(text, "TRIG_RIGHT"));
+	t_write_file("data/baseq2/yq2.cfg", text, n);
+	tr_setup();
+	Key_SetBinding(K_TRIG_RIGHT, "+moveup");
+	Key_SetBinding(K_TRIG_RIGHT_ALT, "wave 1");
+	Key_SetBinding('e', "+back");
+
+	T_REQUIRE(tm_open(&tm_pages[0]) && tm_goto("reset to defaults"));
+	tm_key(K_ENTER);
+	T_EQ_STR(Key_PlayerBinding(K_TRIG_RIGHT), "+moveup");	/* it has only asked */
+	tm_key(K_ENTER);
+
+	T_EQ_STR(Key_PlayerBinding('e'), "+forward");
+	T_EQ_STR(Key_PlayerBinding(K_TRIG_RIGHT), "+attack");
+	T_EQ_STR(Key_PlayerBinding(K_TRIG_RIGHT_ALT), "");	/* a new game has none there */
+
+	for (int i = 0; PadMap_Default(i, &key, &cmd); i++)
+	{
+		T_EQ_STR(Key_PlayerBinding(key), cmd);
+	}
+
+	tm_leave(&tm_pages[0], false);
+	tr_teardown();
+}
+
+/* the frames that follow, until nothing waits; no test has to sleep through a "wait" */
+static void
+tr_frames(void)
+{
+	for (int i = 0; i < 40; i++)
+	{
+		cmd_wait = 0;
+		Cbuf_Execute();
+	}
+
+	T_REQUIRE(cmd_text.cursize == 0);
+}
+
+/* NULL: the file is not there. "@" in it is the place of its "wait" */
+static void
+tr_file(const char *name, const char *text, qboolean waits)
+{
+	char path[MAX_QPATH], out[512];
+	const char *at = text ? strchr(text, '@') : NULL;
+
+	snprintf(path, sizeof(path), "data/baseq2/%s", name);
+
+	if (!text)
+	{
+		remove(va("%s/%s", t_tmpdir(), path));
+		return;
+	}
+
+	snprintf(out, sizeof(out), "%.*s%s%s", at ? (int)(at - text) : (int)strlen(text), text,
+		(at && waits) ? "wait\nwait\n" : "", at ? at + 1 : "");
+	t_write_file(path, out, strlen(out));
+}
+
+/* the bindings of a new game with these files, a gamepad connected (Key_PadDefaultsFirstStart, then the autobind's rule) */
+static char tr_start[K_LAST][64];
+
+static void
+tr_new_start(void)
+{
+	qboolean done = false;
+
+	Key_FreeBindings();
+	Cbuf_AddText("exec default.cfg\nexec yq2.cfg\n");
+	tr_frames();
+	T_REQUIRE(FS_LoadFile("config.cfg", NULL) < 0);
+	Key_PadDefaultsFirstStart(&done);
+	Key_PadDefaultsWrite(NULL, 0, PADDEF_AUTOBIND, false);
+
+	for (int k = 0; k < K_LAST; k++)
+	{
+		Q_strlcpy(tr_start[k], Key_PlayerBinding(k), sizeof(tr_start[k]));
+	}
+}
+
+/*
+ * A new game and a reset end in the same bindings, all of them the player's own, whatever the files bind and whatever holds
+ * them back: a "wait" that is in force at the second press, ten of a server's in the buffer, two in each file.
+ */
+TEST(menu_reset_ends_as_a_new_start)
+{
+	static const struct { const char *name, *defaults, *yq2; } kinds[] = {
+		{"no yq2.cfg", "unbindall\n@bind e +forward\nbind x +back\n", NULL},
+		{"a plain one", "unbindall\n@bind e +forward\n", "unbindall\n@bind e +moveup\n"},
+		{"a yq2.cfg that binds the gamepad", "unbindall\n@bind e +forward\n",
+			"@bind TRIG_RIGHT +mine\nbind TRIG_RIGHT_ALT \"wave 2\"\n"},
+		{"a default.cfg that binds the gamepad", "unbindall\n@bind TRIG_RIGHT +hook\nbind e +forward\n", NULL}};
+	static const char *const waits[] = {"no wait", "a wait in force", "ten of a server's", "in the files"};
+
+	tr_setup();
+
+	for (size_t i = 0; i < ARRLEN(kinds) * ARRLEN(waits); i++)
+	{
+		const int kind = i / ARRLEN(waits), wait = i % ARRLEN(waits);
+
+		tr_file("default.cfg", kinds[kind].defaults, wait == 3);
+		tr_file("yq2.cfg", kinds[kind].yq2, wait == 3);
+		tr_new_start();
+		T_EQ_STR(tr_start[K_BTN_EAST], "+movedown");
+
+		Key_FreeBindings();
+		Key_SetBinding(K_TRIG_RIGHT, "+moveup");
+		Key_SetBinding(K_TRIG_RIGHT_ALT, "wave 1");
+		Key_SetBinding(K_BTN_EAST, "wave 3");
+		Key_SetBinding('e', "+back");
+		Key_SetBinding('q', "wave 4");
+		Cbuf_AddServerText("bind BTN_SOUTH +hook\n");
+		tr_frames();
+
+		T_REQUIRE(tm_open(&tm_pages[0]) && tm_goto("reset to defaults"));
+		tm_key(K_ENTER);
+
+		if (wait == 1)
+		{
+			Cbuf_AddText("wait\n");
+			Cbuf_Execute();
+			cmd_wait = Sys_Milliseconds() + 1000;	/* in force at the press, however slow this computer is */
+		}
+		else if (wait == 2)
+		{
+			Cbuf_AddServerText("wait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\n");
+		}
+
+		tm_key(K_ENTER);
+		T_EQ_INT(cmd_text.cursize > 0, wait > 0);	/* the files are held back, or have run */
+		tr_frames();
+
+		for (int k = 0; k < K_LAST; k++)
+		{
+			if (strcmp(Key_PlayerBinding(k), tr_start[k]) || Key_BindingIsServer(k))
+			{
+				t_fail(__FILE__, __LINE__, "%s, %s: key %d has \"%s\"%s, a new game \"%s\"", kinds[kind].name, waits[wait],
+					k, Key_PlayerBinding(k), Key_BindingIsServer(k) ? " under a server's" : "", tr_start[k]);
+			}
+		}
+
+		tm_leave(&tm_pages[0], false);
+	}
+
+	tr_teardown();
+}
+
+/*
+ * All of the reset is done or none of it, the gamepad's part too, however full the command buffer is: a server fills it
+ * behind a wait, with one byte less each time, past the room for the lines and for the longer file. The row says which.
+ */
+TEST(menu_reset_is_whole_or_nothing)
+{
+	static char fill[65536], yq2[512];
+	int whole = 0, none = 0;
+
+	T_REQUIRE((size_t)cmd_text.maxsize <= sizeof(fill));
+	tr_setup();
+	tr_file("default.cfg", "unbindall\nbind e +forward\n", false);
+	memset(yq2, 'c', sizeof(yq2) - 1);
+	memcpy(yq2, "bind x +back\n//", 15);
+	t_write_file("data/baseq2/yq2.cfg", yq2, sizeof(yq2) - 1);
+
+	for (int room = 1; room < 700; room++)
+	{
+		const int len = cmd_text.maxsize - room;
+		const char *says;
+		qboolean done;
+
+		Key_FreeBindings();
+		Key_SetBinding(K_TRIG_RIGHT, "+moveup");
+		Key_SetBinding('e', "+back");
+		T_REQUIRE(tm_open(&tm_pages[0]) && tm_goto("reset to defaults"));
+		tm_key(K_ENTER);
+
+		for (int i = 0; i < len; i++)
+		{
+			fill[i] = (i % 1000 == 999 || i == len - 1) ? '\n' : '/';
+		}
+
+		fill[len] = '\0';
+		Cbuf_AddServerText(fill);
+		T_REQUIRE((int)cmd_text.cursize == len);
+		cmd_wait = Sys_Milliseconds() + 100000;
+		tm_key(K_ENTER);
+		says = ((const menucommon_s *)Menu_ItemAtCursor(M_GetActiveMenu()))->statusbar;
+		tr_frames();
+
+		done = !strcmp(Key_PlayerBinding('e'), "+forward");
+		whole += done;
+		none += !done;
+
+		if (strcmp(Key_PlayerBinding(K_TRIG_RIGHT), done ? "+attack" : "+moveup") ||
+			strcmp(Key_PlayerBinding('x'), done ? "+back" : "") ||
+			strcmp(says, done ? "controls and crosshair; asks first" : "nothing was reset: try again in a moment"))
+		{
+			t_fail(__FILE__, __LINE__, "room for %d: e \"%s\", x \"%s\", the gamepad's trigger \"%s\", the row says \"%s\"", room,
+				Key_PlayerBinding('e'), Key_PlayerBinding('x'), Key_PlayerBinding(K_TRIG_RIGHT), says);
+			break;
+		}
+
+		tm_leave(&tm_pages[0], false);
+	}
+
+	T_CHECK(none > 500 && whole > 100);
+	tr_teardown();
+}
+
+/* files that are not there, or have no "unbindall", leave the gamepad with the commands of a new game too */
+TEST(menu_reset_without_an_unbindall)
+{
+	const char *cmd;
+	int key;
+
+	tr_setup();
+
+	for (int there = 0; there < 2; there++)
+	{
+		tr_file("default.cfg", there ? "bind e +forward\n" : NULL, false);
+		Key_SetBinding(K_TRIG_RIGHT, "+moveup");
+		T_REQUIRE(tm_open(&tm_pages[0]) && tm_goto("reset to defaults"));
+		tm_key(K_ENTER);
+		tm_key(K_ENTER);
+
+		for (int i = 0; PadMap_Default(i, &key, &cmd); i++)
+		{
+			T_EQ_STR(Key_PlayerBinding(key), cmd);
+		}
+
+		tm_leave(&tm_pages[0], false);
+	}
+
+	tr_teardown();
+}
+
+/*
+ * A server that binds a button while the files wait does not keep the player's own from it, and what it binds later is its
+ * own.
+ */
+TEST(menu_reset_is_the_players_beside_a_server)
+{
+	static char between[] = "bind TRIG_RIGHT +hook";
+
+	tr_setup();
+	tr_file("default.cfg", "unbindall\n@bind e +forward\n", true);
+	T_REQUIRE(tm_open(&tm_pages[0]) && tm_goto("reset to defaults"));
+	tm_key(K_ENTER);
+	tm_key(K_ENTER);
+	T_REQUIRE(cmd_text.cursize > 0);
+	Cmd_ExecuteServerString(between);
+	T_CHECK(Key_BindingIsServer(K_TRIG_RIGHT));
+	Cbuf_AddServerText("bind BTN_SOUTH +hook\n");
+	tr_frames();
+
+	T_EQ_STR(Key_PlayerBinding(K_TRIG_RIGHT), "+attack");
+	T_CHECK(!Key_BindingIsServer(K_TRIG_RIGHT));
+	T_EQ_STR(Key_PlayerBinding(K_BTN_SOUTH), "+moveup");
+	T_CHECK(Key_BindingIsServer(K_BTN_SOUTH));
+
+	tm_leave(&tm_pages[0], false);
+	tr_teardown();
+}
+
+/* the last step of the reset is the player's alone: no text of a server or of a level runs it, by an alias or a key neither */
+TEST(menu_reset_step_is_refused_to_a_server)
+{
+	const char *cmd;
+	int key;
+
+	tr_setup();
+	Cbuf_AddText("alias t_mine bind_gamepad\n");
+	Cbuf_AddServerText("bind_gamepad\nalias t_its bind_gamepad\nt_mine\nbind e bind_gamepad\n");
+	Cbuf_AddGameText("bind_gamepad\nt_mine\n");
+	Cbuf_AddText("t_its\n");
+	tr_frames();
+	Key_AddBindingText('e', "bind_gamepad");
+	tr_frames();
+
+	for (int i = 0; PadMap_Default(i, &key, &cmd); i++)
+	{
+		T_EQ_STR(Key_PlayerBinding(key), "");
+	}
+
+	Key_SetBinding(K_TRIG_RIGHT, "+mine");
+	Cbuf_AddText("t_mine\n");
+	tr_frames();
+
+	for (int i = 0; PadMap_Default(i, &key, &cmd); i++)
+	{
+		T_EQ_STR(Key_PlayerBinding(key), key == K_TRIG_RIGHT ? "+mine" : cmd);
+	}
+
+	tr_teardown();
+}
+
+/* what sdl3.c says is connected (IN_Devices, cut out of it as the speeds are): each of the 64 states */
+static qboolean td_open, td_keyboard, td_mouse, td_pad, td_touch;
+static cvar_t td_in_touch;
+#define IN_InputOpen() td_open
+#define SDL_HasKeyboard() td_keyboard
+#define SDL_HasMouse() td_mouse
+#define show_gamepad td_pad
+#define touch_in_use td_touch
+#define in_touch (&td_in_touch)
+static int
+#include "in_devices.inc"
+#undef IN_InputOpen
+#undef SDL_HasKeyboard
+#undef SDL_HasMouse
+#undef show_gamepad
+#undef touch_in_use
+#undef in_touch
+
+TEST(devices_are_what_sdl_and_in_touch_say)
+{
+	for (int n = 0; n < 64; n++)
+	{
+		int want = 0;
+
+		td_open = (n & 1) != 0;
+		td_keyboard = (n & 2) != 0;
+		td_mouse = (n & 4) != 0;
+		td_pad = (n & 8) != 0;       /* a gamepad, or the touch sticks in its place */
+		td_touch = (n & 16) != 0;    /* they are */
+		td_in_touch.value = (n & 32) != 0;
+
+		if (td_open)
+		{
+			want = (td_keyboard ? INDEV_KEYBOARD : 0) | (td_mouse ? INDEV_MOUSE : 0);
+			want |= (td_pad && !td_touch) ? INDEV_GAMEPAD : 0;
+			want |= (td_pad && td_touch && td_in_touch.value) ? INDEV_TOUCHSTICKS : 0;
+		}
+
+		T_EQ_INT(td_Devices(), want);
+	}
 }
 
 /*

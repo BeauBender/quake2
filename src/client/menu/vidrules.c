@@ -13,6 +13,10 @@
  * =======================================================================
  */
 
+#if defined(__APPLE__)
+#include <TargetConditionals.h>
+#endif
+
 #include <math.h>
 #include <stdlib.h>
 
@@ -43,30 +47,65 @@ VidRules_Renderer(const char *name)
 	return VIDREF_UNKNOWN;
 }
 
-vidrule_t
-VidRules_Screen(vidplat_t plat, vidscr_t item)
+/*
+ * What each platform has (TASK384): one row for each item, value or line of
+ * the menus that not every platform has. "There" is a fact of the platform,
+ * never of this device: an item that is there and does not work on this
+ * device is greyed with its reason by the rules below.
+ */
+static const unsigned char platform_items[PLATITEM_COUNT][VIDPLAT_COUNT] = {
+	/*                           Mac  iOS  tvOS visionOS */
+	[PLATITEM_QUIT] =          { 1,   0,   0,   0 },	/* an app is closed from the system's app switcher */
+	[PLATITEM_SCREEN] =        { 1,   0,   0,   0 },	/* the picture is always the whole screen, in step with it */
+	[PLATITEM_TOUCH] =         { 0,   1,   0,   0 },	/* Touch_Supported (touch.c) */
+	[PLATITEM_ADDRESSBOOK] =   { 1,   1,   0,   1 },	/* tvOS has no keyboard to type an address with (TASK23) */
+	[PLATITEM_FILESCALERS] =   { 1,   0,   0,   0 },	/* cl_upscale_metalfx.m and cl_upscale_vt.m are built for the Mac */
+	[PLATITEM_HDR] =           { 1,   1,   0,   0 },	/* the renderer reads no headroom on the other two */
+	[PLATITEM_TEMPORAL] =      { 1,   1,   1,   0 },	/* MetalFX has the spatial scaler alone on visionOS */
+	[PLATITEM_EMPTYBAR] =      { 1,   0,   1,   1 },	/* iOS: a black line over the dimmed world (FIX421) */
+};
+
+#if defined(__APPLE__) && TARGET_OS_TV
+#define PLATFORM_BUILT VIDPLAT_TVOS
+#elif defined(__APPLE__) && TARGET_OS_VISION
+#define PLATFORM_BUILT VIDPLAT_VISIONOS
+#elif defined(__APPLE__) && TARGET_OS_IPHONE
+#define PLATFORM_BUILT VIDPLAT_IOS
+#else
+#define PLATFORM_BUILT VIDPLAT_MAC
+#endif
+
+static vidplat_t platform = PLATFORM_BUILT;
+
+vidplat_t
+VidRules_Platform(void)
 {
-	static const char *const ios_reason[VIDSCR_COUNT] = {
-		"the screen's own size",
-		"always the whole screen",
-		"one screen",
-		"always on"
-	};
+	return platform;
+}
 
-	if (((int)item < 0) || ((int)item >= VIDSCR_COUNT))
-	{
-		return (vidrule_t){ 0, "unknown item" };
-	}
+void
+VidRules_SetPlatform(vidplat_t plat)
+{
+	platform = plat;
+}
 
-	switch (plat)
-	{
-		case VIDPLAT_DESKTOP:
-			return (vidrule_t){ 1, NULL };
-		case VIDPLAT_IOS:
-			return (vidrule_t){ 0, ios_reason[item] };
-		default:
-			return (vidrule_t){ 0, "unknown platform" };
-	}
+int
+VidRules_PlatformHas(vidplat_t plat, platitem_t item)
+{
+	return ((int)plat >= 0) && (plat < VIDPLAT_COUNT) && ((int)item >= 0) && (item < PLATITEM_COUNT) &&
+		platform_items[item][plat];
+}
+
+int
+VidRules_Has(platitem_t item)
+{
+	return VidRules_PlatformHas(platform, item);
+}
+
+int
+VidRules_Row(platitem_t item, int height)
+{
+	return VidRules_Has(item) ? height : 0;
 }
 
 int
@@ -295,12 +334,14 @@ VidRules_Item(viditem_t item, const char *renderer, int modemask, int scaler)
 			   Without it the denoiser has nothing to clean. With it, the
 			   item is on where the device has the MetalFX denoised scaler
 			   (TASK113: r_rt_denoiser 2); elsewhere it is greyed, as the
-			   renderer would read 2 as 1. */
+			   renderer would read 2 as 1. On a platform that has the
+			   spatial scaler alone its list is "off" and "bilateral",
+			   and the renderer runs both (TASK384). */
 			if (!scaler)
 			{
 				return (vidrule_t){ 0, "needs ray tracing" };
 			}
-			if (!(modemask & VIDMFX_DENOISED))
+			if (!(modemask & VIDMFX_DENOISED) && VidRules_Has(PLATITEM_TEMPORAL))
 			{
 				return (vidrule_t){ 0, "needs the MetalFX denoised scaler" };
 			}
@@ -388,7 +429,7 @@ VidRules_ScaleIndex(float value)
 
 /* the Video options menu's names of the scale steps (scale_values) and of the scalers */
 static const char *const scale_names[] = { "auto", "1/3", "1/2", "2/3", "3/4", "full" };
-static const char *const scaler_names[] = { "off", "spatial", "temporal", "temporal denoised" };
+static const char *const scaler_names[] = { "off", "spatial", "temporal", "denoised" };
 
 _Static_assert(ARRSIZE(scale_names) == ARRSIZE(scale_values), "a scale step without its name");
 
@@ -578,7 +619,7 @@ vidrule_t
 VidRules_Optimize(vidopt_t item, const char *renderer, const vidopt_in_t *in)
 {
 	const vidrule_t none = { 0, "no result yet: run the optimizer first" };
-	const vidrule_t busy = { 0, "a run is on: wait for its result, or cancel it" };
+	const vidrule_t busy = { 0, "a run is on: wait for it, or cancel it" };
 
 	if (item < 0 || item >= VIDOPT_COUNT || !in)
 	{
@@ -586,39 +627,39 @@ VidRules_Optimize(vidopt_t item, const char *renderer, const vidopt_in_t *in)
 	}
 	if (VidRules_Renderer(renderer) != VIDREF_METAL)
 	{
-		return (vidrule_t){ 0, "the optimizer turns the Metal renderer's settings" };
+		return (vidrule_t){ 0, "the optimizer needs the Metal renderer" };
 	}
 
 	switch (item)
 	{
 		case VIDOPT_RESOLUTION:
 			return (in->modemask & (VIDMFX_SPATIAL | VIDMFX_TEMPORAL | VIDMFX_DENOISED)) ?
-				(vidrule_t){ 1, "the 3D view's size under a scaler (r_metalfx_scale)" } :
+				(vidrule_t){ 1, "the 3D view's size under a scaler" } :
 				(vidrule_t){ 0, "no MetalFX scaler on this device" };
 		case VIDOPT_RT:
 			return in->rt_available ? (vidrule_t){ 1, "the ray-traced effects and their costs" } :
-				(vidrule_t){ 0, "ray tracing is not available on this device" };
+				(vidrule_t){ 0, "no ray tracing on this device" };
 		case VIDOPT_HDR:
 			return in->hdr_why ? (vidrule_t){ 0, in->hdr_why } : (vidrule_t){ 1, "HDR on or off (r_hdr)" };
 		case VIDOPT_UPSCALE:
 			return (in->modemask & (VIDMFX_SPATIAL | VIDMFX_TEMPORAL)) ?
-				(vidrule_t){ 1, "the MetalFX upscalers (r_metalfx 1 and 2)" } :
+				(vidrule_t){ 1, "MetalFX upscalers (r_metalfx 1 and 2)" } :
 				(vidrule_t){ 0, "no MetalFX upscaler on this device" };
 		case VIDOPT_DENOISE:
 			if (!in->rt_available)
 			{
-				return (vidrule_t){ 0, "ray tracing is not available on this device" };
+				return (vidrule_t){ 0, "no ray tracing on this device" };
 			}
 			return (in->modemask & VIDMFX_DENOISED) ?
-				(vidrule_t){ 1, "the MetalFX denoised scaler (r_metalfx 3)" } :
-				(vidrule_t){ 0, "no MetalFX denoised scaler on this device" };
+				(vidrule_t){ 1, "MetalFX denoised scaler (r_metalfx 3)" } :
+				(vidrule_t){ 0, "no denoised scaler on this device" };
 		case VIDOPT_PRESENTATION:
 			return in->pres_why ? (vidrule_t){ 0, in->pres_why } :
-				(vidrule_t){ 1, "reported only: the optimizer never turns the presentation" };
+				(vidrule_t){ 1, "reported only: a run never changes it" };
 		case VIDOPT_TARGET:
 			return (vidrule_t){ 1, "a frame rate (60) or a frame time (12ms)" };
 		case VIDOPT_NAME:
-			return (vidrule_t){ 1, "a preset's name: letters, digits, '_' and '-'" };
+			return (vidrule_t){ 1, "letters, digits, '_' and '-'" };
 		case VIDOPT_RUN:
 			if (in->running)
 			{
@@ -632,7 +673,7 @@ VidRules_Optimize(vidopt_t item, const char *renderer, const vidopt_in_t *in)
 			{
 				return (vidrule_t){ 0, in->name_err };
 			}
-			return (vidrule_t){ 1, "ends the game; one more play, as long as a trial, times your settings" };
+			return (vidrule_t){ 1, "ends the game; times your settings first" };
 		case VIDOPT_CANCEL:
 			return in->running ? (vidrule_t){ 1, "stops the run and changes nothing" } :
 				(vidrule_t){ 0, "no run is on" };
@@ -647,7 +688,7 @@ VidRules_Optimize(vidopt_t item, const char *renderer, const vidopt_in_t *in)
 			{
 				return busy;
 			}
-			return in->have_result ? (vidrule_t){ 1, "shows your settings (A) or the result (B); writes none" } : none;
+			return in->have_result ? (vidrule_t){ 1, "only shows yours (A) or the result (B)" } : none;
 		case VIDOPT_SAVE:
 			if (in->running)
 			{
@@ -658,13 +699,13 @@ VidRules_Optimize(vidopt_t item, const char *renderer, const vidopt_in_t *in)
 				return none;
 			}
 			return in->name_err ? (vidrule_t){ 0, in->name_err } :
-				(vidrule_t){ 1, "saves the result as presets/rt-<name>.cfg; writes no setting" };
+				(vidrule_t){ 1, "saves the result; your settings stay" };
 		case VIDOPT_ACCEPT:
 			if (in->running)
 			{
 				return busy;
 			}
-			return in->have_result ? (vidrule_t){ 1, "makes the result your settings; the preset before-optimize undoes it" } :
+			return in->have_result ? (vidrule_t){ 1, "keeps the result as your settings" } :
 				none;
 		default:
 			break;
@@ -732,7 +773,7 @@ VidRules_RTItem(int i, const char *renderer, int available, int effect_on)
 	}
 	if (!available)
 	{
-		return (vidrule_t){ 0, "ray tracing is not available on this device" };
+		return (vidrule_t){ 0, "no ray tracing on this device" };
 	}
 	if (!c)
 	{
@@ -1161,7 +1202,7 @@ VidRules_EffectsOffByAB(const char *renderer, int available, float presentation,
 	if (ab_spec && ab_spec[0] && !VidRules_EffectsWanted(renderer, available, presentation, ab_spec, sw, NULL, sun_sky) &&
 		VidRules_EffectsWanted(renderer, available, presentation, NULL, sw, NULL, sun_sky))
 	{
-		return "effects off: set by the A/B side (r_rt_ab)";
+		return "off in B of the A/B comparison";
 	}
 	return NULL;
 }
@@ -1283,7 +1324,7 @@ VidRules_PresentationMode(int mode, const char *renderer, int available, int mod
 	}
 	if (mode == VIDPRES_ENHANCED)
 	{
-		return (vidrule_t){ 1, "stock lighting with the ray-traced effects on" };
+		return (vidrule_t){ 1, "stock light and the ray-traced effects" };
 	}
 	return (vidrule_t){ 1, "the original look; your own settings" };
 }
@@ -1348,14 +1389,26 @@ VidRules_RTStatus(const char *renderer, int available, float presentation)
 		StatusList(on, non, ons, sizeof(ons));
 		snprintf(text[pres], sizeof(text[pres]), "%s reads %s as off%s%s%s", pres_names[pres], offs, non ? ", " : "", ons,
 			non ? " on" : "");
+		/* a line of the panel has 40 letters: the shorter list alone, and "the rest" only where every switch is decided */
+		if (strlen(text[pres]) > VIDRULE_MAXTEXT)
+		{
+			const int all = (noff - (ScalerAlways(renderer, available, presentation) == 0) + non == ARRSIZE(status_names));
+
+			snprintf(text[pres], sizeof(text[pres]), "%s: %s%s", pres_names[pres], (non && all) ? ons : offs,
+				(non && all) ? " on, the rest off" : " off");
+		}
+		if (strlen(text[pres]) > VIDRULE_MAXTEXT)
+		{
+			snprintf(text[pres], sizeof(text[pres]), "%s turns some of these off", pres_names[pres]);
+		}
 		return text[pres];
 	}
 	if (non)
 	{
-		snprintf(text[pres], sizeof(text[pres]), "%s overrides the switches; your own values shown", pres_names[pres]);
+		snprintf(text[pres], sizeof(text[pres]), "%s decides; your values are shown", pres_names[pres]);
 		return text[pres];
 	}
-	return "Esc: back; each change shows on the next frame";
+	return "Esc: back; changes show at once";
 }
 
 /*
@@ -1434,7 +1487,7 @@ VidRules_TuneItem(int i, const char *renderer, int available, int effect_on)
 	/* the HDR rows: the tuning rules have no headroom reading, so greyed; the menu calls VidRules_Hdr with it */
 	if (VidRules_HdrItem(c->cvar) >= 0)
 	{
-		return VidRules_Hdr(VidRules_HdrItem(c->cvar), renderer, VIDHDR_MAC, -1.0f, 0.0f, 0.0f);
+		return VidRules_Hdr(VidRules_HdrItem(c->cvar), renderer, VIDPLAT_MAC, -1.0f, 0.0f, 0.0f);
 	}
 	if (VidRules_Renderer(renderer) != VIDREF_METAL)
 	{
@@ -1443,11 +1496,11 @@ VidRules_TuneItem(int i, const char *renderer, int available, int effect_on)
 	/* the scaler and the presentation need no ray tracing of their own */
 	if (!strcmp(c->cvar, "r_metalfx"))
 	{
-		return (vidrule_t){ 1, "the scaler; denoised needs a traced effect; next frame" };
+		return (vidrule_t){ 1, "denoised needs a traced effect" };
 	}
 	if (!strcmp(c->cvar, "r_metalfx_scale"))
 	{
-		return (vidrule_t){ 1, "the 3D view's size under a scaler; 0 is the device's default; next frame" };
+		return (vidrule_t){ 1, "3D view's size; 0 the device's default" };
 	}
 	if (c->restart)
 	{
@@ -1455,7 +1508,7 @@ VidRules_TuneItem(int i, const char *renderer, int available, int effect_on)
 	}
 	if (!available)
 	{
-		return (vidrule_t){ 0, "ray tracing is not available on this device" };
+		return (vidrule_t){ 0, "no ray tracing on this device" };
 	}
 	if (c->effect >= 0 && !effect_on)
 	{
@@ -1463,16 +1516,16 @@ VidRules_TuneItem(int i, const char *renderer, int available, int effect_on)
 	}
 	if (c->effect == VIDTUNE_EFFECT_ACCUM)
 	{
-		return effect_on ? (vidrule_t){ 1, "blends the last frames' rays; 0 off; next frame" } :
+		return effect_on ? (vidrule_t){ 1, "blends the last frames' rays; 0 off" } :
 			(vidrule_t){ 0, "turn on shadows, sun, AO or water first" };
 	}
 	if (c->part == VIDTUNE_PART_DEBUG)
 	{
-		return (vidrule_t){ 1, "one view at a time, shown while its effect is on" };
+		return (vidrule_t){ 1, "one effect alone, while it is on" };
 	}
 	if (!strcmp(c->cvar, "r_rt_flatlight"))
 	{
-		return (vidrule_t){ 1, "grey for the lightmaps; G-buffer path only" };
+		return (vidrule_t){ 1, "grey in place of the lightmaps" };
 	}
 	return (vidrule_t){ 1, "applies from the next frame" };
 }
@@ -1629,7 +1682,7 @@ VidRules_HdrInForce(float hdr, float presentation)
 }
 
 vidrule_t
-VidRules_Hdr(int item, const char *renderer, vidhdrplat_t plat, float headroom, float presentation, float hdr)
+VidRules_Hdr(int item, const char *renderer, vidplat_t plat, float headroom, float presentation, float hdr)
 {
 	if (item != VIDHDR_ITEM_ON && item != VIDHDR_ITEM_PEAK)
 	{
@@ -1639,17 +1692,9 @@ VidRules_Hdr(int item, const char *renderer, vidhdrplat_t plat, float headroom, 
 	{
 		return (vidrule_t){ 0, "HDR is a Metal renderer feature" };
 	}
-	if (plat == VIDHDR_TVOS)
+	if (!VidRules_PlatformHas(plat, PLATITEM_HDR))
 	{
-		return (vidrule_t){ 0, "not built for Apple TV yet" };
-	}
-	if (plat == VIDHDR_VISIONOS)
-	{
-		return (vidrule_t){ 0, "no headroom reading on visionOS" };
-	}
-	if (plat != VIDHDR_MAC && plat != VIDHDR_IOS)
-	{
-		return (vidrule_t){ 0, "unknown platform" };
+		return (vidrule_t){ 0, "no HDR on this platform" };	/* no menu has the item there */
 	}
 	if (VidRules_PresentationIndex(presentation) == VIDPRES_RETRO)
 	{
@@ -1734,15 +1779,15 @@ VidRules_OptimizeText(const vidoptres_in_t *in, char lines[VIDOPTRES_LINES][VIDO
 			}
 			else if (in->yours)
 			{
-				snprintf(buf, sizeof(buf), "optimizer: your settings (timed), then at most %d trials", in->rounds);
+				snprintf(buf, sizeof(buf), "your settings, then at most %d trials", in->rounds);
 			}
 			else
 			{
-				snprintf(buf, sizeof(buf), "optimizer: the probe, then your settings and at most %d trials",
+				snprintf(buf, sizeof(buf), "test run, yours, then up to %d trials",
 					in->rounds);
 			}
 			OptResLine(lines, &n, buf);
-			OptResLine(lines, &n, "to stop it: Esc, then cancel the run; nothing changes");
+			OptResLine(lines, &n, "to stop it: Esc, then cancel the run");
 			return n;
 		case VIDOPTRES_MET:
 		case VIDOPTRES_NOTMET:
@@ -1755,35 +1800,35 @@ VidRules_OptimizeText(const vidoptres_in_t *in, char lines[VIDOPTRES_LINES][VIDO
 				snprintf(stat, sizeof(stat), "mean");
 			}
 			snprintf(buf, sizeof(buf), "target %.0f fps (%.1f ms, %s): %s", 1000.0f / in->target_ms, in->target_ms,
-				stat, (in->outcome == VIDOPTRES_MET) ? "met" : "not met; the closest");
+				stat, (in->outcome == VIDOPTRES_MET) ? "met" : "not met");
 			OptResLine(lines, &n, buf);
 			if (in->start_ms > 0)
 			{
-				snprintf(buf, sizeof(buf), "before: %.1f ms (%.0f fps), your settings%s", in->start_ms,
-					1000.0f / in->start_ms, OptResYoursMeet(in) ? ": they meet the target" : "");
+				snprintf(buf, sizeof(buf), "before: %.1f ms (%.0f fps)%s", in->start_ms,
+					1000.0f / in->start_ms, OptResYoursMeet(in) ? ": meets it" : "");
 				OptResLine(lines, &n, buf);
 			}
-			snprintf(buf, sizeof(buf), "result: %.1f ms (%.0f fps)", in->result_ms,
+			snprintf(buf, sizeof(buf), "%s: %.1f ms (%.0f fps)", (in->outcome == VIDOPTRES_MET) ? "result" : "closest", in->result_ms,
 				(in->result_ms > 0) ? 1000.0f / in->result_ms : 0.0f);
 			OptResLine(lines, &n, buf);
 			if (in->kept)
 			{
-				OptResLine(lines, &n, "kept; the preset before-optimize undoes it");
+				OptResLine(lines, &n, "kept; undo: load preset before-optimize");
 			}
 			else if (!in->nchanges)
 			{
-				OptResLine(lines, &n, "nothing to change: the result is your settings");
+				OptResLine(lines, &n, "nothing to change: it is your settings");
 			}
 			else if (OptResYoursMeet(in))
 			{
-				snprintf(buf, sizeof(buf), "no change is recommended; in use: %s",
-					in->side ? "the result (after)" : "your settings (before)");
+				snprintf(buf, sizeof(buf), "no change advised; in use: %s",
+					in->side ? "the result" : "yours");
 				OptResLine(lines, &n, buf);
 			}
 			else
 			{
-				snprintf(buf, sizeof(buf), "it changes %d setting%s; in use: %s", in->nchanges,
-					(in->nchanges == 1) ? "" : "s", in->side ? "the result (after)" : "your settings (before)");
+				snprintf(buf, sizeof(buf), "changes %d setting%s; in use: %s", in->nchanges,
+					(in->nchanges == 1) ? "" : "s", in->side ? "the result" : "yours");
 				OptResLine(lines, &n, buf);
 			}
 			return n;
@@ -1792,7 +1837,7 @@ VidRules_OptimizeText(const vidoptres_in_t *in, char lines[VIDOPTRES_LINES][VIDO
 			OptResLine(lines, &n, in->why);
 			if (in->saved)
 			{
-				snprintf(buf, sizeof(buf), "the closest result is saved as preset %s", in->saved);
+				snprintf(buf, sizeof(buf), "the closest is saved as preset %s", in->saved);
 				OptResLine(lines, &n, buf);
 			}
 			OptResLine(lines, &n, "your settings are as they were");
@@ -1942,7 +1987,7 @@ VidRules_OptimizeChoice(int choice, const vidoptres_in_t *in)
 			{
 				return (vidrule_t){ 1, "back to the run" };
 			}
-			return (result && !in->kept) ? (vidrule_t){ 1, "puts back your settings as before the run" } :
+			return (result && !in->kept) ? (vidrule_t){ 1, "puts back the settings before the run" } :
 				(vidrule_t){ 1, "closes this screen" };
 		default:
 			break;
@@ -1958,14 +2003,14 @@ VidRules_OptimizeChoice(int choice, const vidoptres_in_t *in)
 	}
 	if (in->kept)
 	{
-		return (vidrule_t){ 0, "kept; the preset before-optimize undoes it" };
+		return (vidrule_t){ 0, "kept; undo: load preset before-optimize" };
 	}
 	if (!in->nchanges)
 	{
 		return (vidrule_t){ 0, "nothing to change" };
 	}
 	return (choice == VIDOPTRES_KEEP) ? (vidrule_t){ 1, "makes the result your settings" } :
-		(vidrule_t){ 1, "shows your settings or the result; writes none" };
+		(vidrule_t){ 1, "only shows your settings or the result" };
 }
 
 int

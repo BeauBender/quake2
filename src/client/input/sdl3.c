@@ -1096,6 +1096,43 @@ IN_TouchSync(SDL_Window *win, int *w, int *h)
 	return true;
 }
 
+/* input.h; a pin run (FIX48) asks for no device */
+int
+IN_Devices(void)
+{
+	int devices = 0;
+
+	if (!IN_InputOpen())
+	{
+		return 0;
+	}
+
+	/* on iPhone and iPad SDL lists only a GCKeyboard, never the on-screen keyboard */
+	if (SDL_HasKeyboard())
+	{
+		devices |= INDEV_KEYBOARD;
+	}
+
+#ifdef YQ2_INPUT_PROBE
+	if (probe_nokbd)
+	{
+		devices &= ~INDEV_KEYBOARD;
+	}
+#endif
+
+	if (SDL_HasMouse())
+	{
+		devices |= INDEV_MOUSE;
+	}
+
+	if (show_gamepad)
+	{
+		devices |= !touch_in_use ? INDEV_GAMEPAD : in_touch->value ? INDEV_TOUCHSTICKS : 0;
+	}
+
+	return devices;
+}
+
 /*
  * Shows or hides the touch controls by in_touch (TASK335, Touch_SetOn) and
  * the devices connected now (TASK330, Touch_Shown). Asked on every use,
@@ -1113,15 +1150,7 @@ IN_TouchShown(void)
 	const int coming = !first_init && updates_countdown && countdown_reason == REASON_CONTROLLERINIT;
 
 #if defined(__APPLE__) && TARGET_OS_IOS
-	/* SDL lists only a GCKeyboard here, never the on-screen keyboard. A pin run (FIX48) asks for no device. */
-	keyboard = IN_InputOpen() && SDL_HasKeyboard();
-#endif
-
-#ifdef YQ2_INPUT_PROBE
-	if (probe_nokbd)
-	{
-		keyboard = 0;
-	}
+	keyboard = (IN_Devices() & INDEV_KEYBOARD) != 0;
 #endif
 
 	Touch_SetOn(&touch, on);
@@ -3730,47 +3759,77 @@ IN_ApplyJoyPreset(void)
 	IN_WriteJoyPreset();
 }
 
-/*
- * The preset that the five speeds match, for the menu's slider, which shows joy_sensitivity: a server's number too,
- * while its preset is in force. The number follows the player's own speeds alone, and is the player's then: where a
- * server named the speeds themselves the page shows "custom" (FIX482).
- */
+/* The preset with these five speeds, the pitch without its sign; -1: none has them. */
 #define EQF(a, b) (fabsf((a) - (b)) < 1.0e-6f)
-qboolean
-IN_MatchJoyPreset(void)
+static int
+IN_JoyPresetOf(float yaw, float pitch, float extra_yaw, float extra_pitch, float ramp)
 {
-	static const int num_presets = ARRLEN(joy_presets);
-	const float number = joy_sensitivity->value;
-
-	for (int i = 0; i < num_presets; i++)
+	for (int i = 0; i < ARRLEN(joy_presets); i++)
 	{
-		if (EQF(joy_presets[i].yawspeed, joy_yawspeed->value)
-			&& EQF(joy_presets[i].pitchspeed, fabsf(joy_pitchspeed->value))
-			&& EQF(joy_presets[i].extra_yawspeed, joy_extra_yawspeed->value)
-			&& EQF(joy_presets[i].extra_pitchspeed, joy_extra_pitchspeed->value)
-			&& EQF(joy_presets[i].ramp_time, joy_ramp_time->value))
+		if (EQF(joy_presets[i].yawspeed, yaw)
+			&& EQF(joy_presets[i].pitchspeed, fabsf(pitch))
+			&& EQF(joy_presets[i].extra_yawspeed, extra_yaw)
+			&& EQF(joy_presets[i].extra_pitchspeed, extra_pitch)
+			&& EQF(joy_presets[i].ramp_time, ramp))
 		{
-			if (number == i || (Cvar_ServerWrote("joy_sensitivity") && lroundf(Q_clamp(number, 0, num_presets - 1)) == i))
-			{
-				return true;
-			}
-
-			for (int k = 0; k < ARRLEN(joy_speeds); k++)
-			{
-				if (Cvar_ServerWrote(joy_speeds[k]))
-				{
-					return false;
-				}
-			}
-
-			Cvar_PutBack("joy_sensitivity", va("%d", i), TEXT_PLAYER);
-			joy_sensitivity->modified = false;
-			joy_own_sensitivity = i;
-			return true;
+			return i;
 		}
 	}
 
-	return false;
+	return -1;
+}
+
+/*
+ * Whether the five speeds are a preset's, for the menu's slider, which shows joy_sensitivity: a server's number too,
+ * while its preset is in force. The number follows the player's own speeds alone, and is the player's then: where a
+ * server named the speeds themselves the page shows "custom" (FIX482). So it does where the player's own are of no
+ * preset, whatever a server has put in force: a step writes over them, and "custom" asks first (TASK384).
+ */
+qboolean
+IN_MatchJoyPreset(void)
+{
+	const float number = joy_sensitivity->value;
+	/* a line has just written it: IN_Update gives the sticks its speeds, and the old ones do not take it back */
+	const qboolean waits = joy_sensitivity->modified;
+	int i;
+
+	if (IN_JoyPresetOf(Cvar_PlayersNumber("joy_yawspeed"), Cvar_PlayersNumber("joy_pitchspeed"),
+		Cvar_PlayersNumber("joy_extra_yawspeed"), Cvar_PlayersNumber("joy_extra_pitchspeed"),
+		Cvar_PlayersNumber("joy_ramp_time")) < 0)
+	{
+		return false;
+	}
+
+	if (waits)
+	{
+		return true;
+	}
+
+	i = IN_JoyPresetOf(joy_yawspeed->value, joy_pitchspeed->value,
+		joy_extra_yawspeed->value, joy_extra_pitchspeed->value, joy_ramp_time->value);
+
+	if (i < 0)
+	{
+		return false;
+	}
+
+	if (number == i || (Cvar_ServerWrote("joy_sensitivity") && lroundf(Q_clamp(number, 0, ARRLEN(joy_presets) - 1)) == i))
+	{
+		return true;
+	}
+
+	for (int k = 0; k < ARRLEN(joy_speeds); k++)
+	{
+		if (Cvar_ServerWrote(joy_speeds[k]))
+		{
+			return false;
+		}
+	}
+
+	Cvar_PutBack("joy_sensitivity", va("%d", i), TEXT_PLAYER);
+	joy_sensitivity->modified = false;
+	joy_own_sensitivity = i;
+	return true;
 }
 #undef EQF
 

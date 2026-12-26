@@ -6,9 +6,9 @@
 # item gets its choices back when a scaler is turned on and apply writes only
 # a scale the player chose; apply names every cvar under the renderer the menu
 # was built for; a greyed item cannot be changed by Left, Right or Enter; the
-# scale item's "custom" entry is not a step; built for iOS (TASK147), the
-# mode, fullscreen, display, vertical sync and renderer are greyed with their
-# reasons, never hidden, and apply writes none of them; the line with the size
+# scale item's "custom" entry is not a step; on iOS (TASK147, TASK384) the
+# mode, fullscreen, vertical sync and "apply" are not there, and
+# nothing writes a cvar of theirs; the line with the size
 # the view is drawn at says what the Metal renderer's own scaler rules
 # (rm_metalfx.c) give, and fits every window (TASK375). No SDL, no engine, no game data.
 # tests/menu/menukey_test.c links the real menu.c with qmenu.c and holds what
@@ -29,6 +29,13 @@
 # do what they are named, whatever "joy_confirm" says and with the alternate set of buttons selected (FIX513).
 # And that visionOS's pinch, through sdl3.c's IN_MenuPointer, does nothing on a
 # page no frame has shown (FIX467).
+# tests/menu/menuwalk.h, in menukey_test, opens every page as a Mac, an iPhone,
+# an Apple TV and a Vision Pro draw it (TASK384): each item and value is there
+# or not as its table says, names, values, help lines and pages are no longer
+# than docs/menus/STRUCTURE.md allows, every letter is inside the window, also
+# after an item was pressed that asks or warns first, and opening and closing a
+# page writes nothing. Only a page that shows the same letters twice is walked
+# once.
 # tests/menu/optsearch_pres_test.c links the settings optimizer's search with
 # the Metal renderer's own presentation, scaler, denoiser and weapon's shadow
 # rules (FIX449, FIX474, FIX490): no two candidates of a search render the same, and
@@ -40,14 +47,48 @@
 # started once the bound has passed and the check fails.
 set -eu
 cd "$(dirname "$0")/.."
+
+# refuse <text> <pattern> <file>...: fails with the text where a file has the pattern, and where a file cannot be read:
+# grep says that with a status above 1, and the search has not seen that file (TASK384)
+refuse()
+{
+	say=$1
+	pattern=$2
+	shift 2
+	found=0
+	grep -nE "$pattern" "$@" || found=$?
+	case $found in
+		0) echo "check-video-menu: $say" ;;
+		1) return 0 ;;
+		*) echo "check-video-menu: a file to search cannot be read; so nothing is known of it: $say" ;;
+	esac
+	exit 1
+}
+if (refuse self-test '^M_Init\(' src/client/menu/menu.c) > /dev/null 2>&1 ||
+	(refuse self-test 'x' src/client/menu/no_such_file.c) > /dev/null 2>&1; then
+	echo "check-video-menu: a search passes a file that has its pattern, or one that it cannot read"
+	exit 1
+fi
+
 # FIX389: the optimizer's pass rule is OptSearch_Meets, in optsearch.c alone. A comparison of a measure with the
 # target (in->, s->in. or opt_ target_ms) anywhere else in the menu code is a second copy of it. It sees only those
 # spellings: a comparison through another name for the target, or a macro, is not caught.
-if grep -nE '(^|[^-])(<=|<|>=|>)[[:space:]]*(in->|s->in\.|opt_)target_ms|(in->|s->in\.|opt_)target_ms[[:space:]]*(<=|<|>=|>)' \
-	$(ls src/client/menu/*.c | grep -v '/optsearch\.c$'); then
-	echo "check-video-menu: a comparison with target_ms outside optsearch.c; call OptSearch_Meets (FIX389)"
+# shellcheck disable=SC2046 # a list of files
+refuse "a comparison with target_ms outside optsearch.c; call OptSearch_Meets (FIX389)" \
+	'(^|[^-])(<=|<|>=|>)[[:space:]]*(in->|s->in\.|opt_)target_ms|(in->|s->in\.|opt_)target_ms[[:space:]]*(<=|<|>=|>)' \
+	$(ls src/client/menu/*.c | grep -v '/optsearch\.c$')
+
+# TASK384: a help line has 40 letters at the most, all that the smallest panel holds. The walk of menukey_test sees the
+# lines that a page shows in its two states; this sees each one written in the source in one of these ways: as a rule's
+# text, as an item's statusbar and as a page's; and the reasons that the scalers of files give. A line made with a format, or chosen by a "?", is not seen here.
+long_help='(statusbar = |SetStatusBar\([^"]*|(Say|Refuse)\(reason, size, |\{ *[01], *)"[^"]{41,}"'
+if ! printf '%s\n' 'x.statusbar = "twelve words of a help line that is too long";' 'return (vidrule_t){ 0, "twelve words of a help line that is too long" };' \
+	'Menu_SetStatusBar(&menu, "twelve words of a help line that is too long");' | grep -cE "$long_help" | grep -qx 3; then
+	echo "check-video-menu: the search for long help lines does not find one"
 	exit 1
 fi
+refuse "a help line of more than 40 letters; the smallest panel cuts it (TASK384)" "$long_help" src/client/menu/*.c \
+	src/client/cl_upscale.c src/client/cl_upscale_metalfx.m src/client/cl_upscale_vt.m
 
 # a sanitizer's report names no frame, so it never waits for atos (FIX358)
 . tests/lib/sanitize.sh
@@ -92,9 +133,9 @@ if ! $cc $sflags $inc $defs -Wno-unused-parameter -Wno-sign-compare -o "${tmp:?}
 	exit 1
 fi
 
-# TASK147: the same menu built for iOS, where the screen's own items are greyed with their reasons
+# TASK147: the same menu built for iOS, where the screen's own items are not there (TASK384)
 # shellcheck disable=SC2086 # sflags, inc and defs are word lists
-if ! $cc $sflags $inc $defs -DTEST_IOS=1 -DVID_PLATFORM=VIDPLAT_IOS -Wno-unused-parameter -Wno-sign-compare \
+if ! $cc $sflags $inc $defs -DTEST_IOS=1 -Wno-unused-parameter -Wno-sign-compare \
 	-o "${tmp:?}/videomenu_test_ios" \
 	tests/menu/videomenu_test.c src/client/menu/videomenu.c src/client/menu/qmenu.c \
 	src/client/menu/vidrules.c src/client/menu/optsearch.c src/client/perfdisplay.c \
@@ -142,7 +183,7 @@ done
 # TASK358: with videomenu.c, whose items a tap arms. Two of its names are other ones here, for the test has stubs of
 # them that count
 # FIX458: the test has a row of places for each layout function that a menu is given, by these names
-layouts=$(sed -n 's/.*[.>]layout = \([A-Za-z_0-9]*\);.*/\1/p' src/client/menu/*.c | tr '\n' ' ')
+layouts=$(sed -n 's/.*[.>]layout = \([A-Za-z_0-9]*\);.*/\1/p' src/client/menu/*.c | awk '!seen[$0]++' | tr '\n' ' ')
 # FIX458: the menu scale is the engine's own rule, and FIX505: so are the start and the end of the loading picture. The
 # rest of cl_screen.c needs the whole client, so its functions are cut out by name
 {
@@ -222,14 +263,12 @@ run_bounded()
 	fi
 }
 
-# The controls menu offers "customize gamepad" with or without a gamepad: the
-# page holds the touch controls, which must be reachable (iOS) or shown greyed
-# with the reason (everywhere else), never hidden. No host test opens that
-# menu, so the rule is held here: no gamepad flag in menu.c.
-if grep -n 'show_gamepad' src/client/menu/menu.c; then
-	echo "check-video-menu: menu.c gates the controller page on a gamepad again (the touch controls would be hidden)"
-	exit 1
-fi
+# Options greys "gamepad..." where no gamepad is. The touch sticks of an iPhone
+# and iPad are a gamepad to the engine, and show_gamepad is set for them also
+# where the player turned them off: menu.c asks IN_Devices, which tells the
+# three apart (TASK384).
+refuse "menu.c reads show_gamepad, which is set for the touch sticks too: ask IN_Devices" 'show_gamepad' \
+	src/client/menu/menu.c
 
 # the desktop build first, then iOS, then menu.c, then the optimizer's search, each under the bound
 run_bounded "${tmp:?}/videomenu_test"

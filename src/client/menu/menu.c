@@ -31,10 +31,6 @@
 
 #include <ctype.h>
 
-#if defined(__APPLE__)
-#include <TargetConditionals.h>
-#endif
-
 #include "../header/client.h"
 #include "../input/header/gyro.h"
 #include "../input/header/input.h"
@@ -811,20 +807,16 @@ InitMainMenu(void)
 	s_quit.width = w;
 	s_quit.height = h;
 
-#if defined(__APPLE__) && TARGET_OS_IPHONE
-	/* iOS has no quit: an app is closed from the app switcher. The entry
-	   stays, greyed with its reason (the quit command still works). */
-	s_quit.generic.flags |= QMF_GRAYED;
-	s_quit.generic.statusbar = "close Quake II from the app switcher";
-#endif
-
 	Menu_AddItem(&s_main, (void *)&s_plaque);
 	Menu_AddItem(&s_main, (void *)&s_logo);
 	Menu_AddItem(&s_main, (void *)&s_game);
 	Menu_AddItem(&s_main, (void *)&s_multiplayer);
 	Menu_AddItem(&s_main, (void *)&s_options);
 	Menu_AddItem(&s_main, (void *)&s_video);
-	Menu_AddItem(&s_main, (void *)&s_quit);
+	if (VidRules_Has(PLATITEM_QUIT))
+	{
+		Menu_AddItem(&s_main, (void *)&s_quit);
+	}
 
 	Menu_Layout(&s_main);
 }
@@ -928,28 +920,28 @@ Multiplayer_MenuInit(void)
 	s_join_network_server_action.generic.flags = QMF_LEFT_JUSTIFY;
 	s_join_network_server_action.generic.x = 0;
 	s_join_network_server_action.generic.y = 0;
-	s_join_network_server_action.generic.name = " join network server";
+	s_join_network_server_action.generic.name = " join network server...";
 	s_join_network_server_action.generic.callback = JoinNetworkServerFunc;
 
 	s_start_network_server_action.generic.type = MTYPE_ACTION;
 	s_start_network_server_action.generic.flags = QMF_LEFT_JUSTIFY;
 	s_start_network_server_action.generic.x = 0;
 	s_start_network_server_action.generic.y = 10;
-	s_start_network_server_action.generic.name = " start network server";
+	s_start_network_server_action.generic.name = " start network server...";
 	s_start_network_server_action.generic.callback = StartNetworkServerFunc;
 
 	s_player_setup_action.generic.type = MTYPE_ACTION;
 	s_player_setup_action.generic.flags = QMF_LEFT_JUSTIFY;
 	s_player_setup_action.generic.x = 0;
 	s_player_setup_action.generic.y = 20;
-	s_player_setup_action.generic.name = " player setup";
+	s_player_setup_action.generic.name = " player setup...";
 	s_player_setup_action.generic.callback = PlayerSetupFunc;
 
 	s_customize_options_action.generic.type = MTYPE_ACTION;
 	s_customize_options_action.generic.flags = QMF_LEFT_JUSTIFY;
 	s_customize_options_action.generic.x = 0;
 	s_customize_options_action.generic.y = 30;
-	s_customize_options_action.generic.name = " customize controls";
+	s_customize_options_action.generic.name = " chat and wave keys...";
 	s_customize_options_action.generic.callback = MultplayerCustomizeControlsFunc;
 
 	Menu_AddItem(&s_multiplayer_menu, (void *)&s_join_network_server_action);
@@ -1223,7 +1215,8 @@ Keys_MenuInit(void)
 {
 	int i;
 
-	s_keys_menu.x = (int)(viddef.width * 0.50f);
+	s_keys_menu.layout = Menu_LayoutColumns;
+	s_keys_menu.title = "Key bindings";
 	s_keys_menu.nitems = 0;
 	s_keys_menu.cursordraw = KeyCursorDrawFunc;
 
@@ -1241,7 +1234,7 @@ Keys_MenuInit(void)
 	}
 
 	Menu_SetStatusBar(&s_keys_menu, keys_statusbar);
-	Menu_Center(&s_keys_menu);
+	Menu_Layout(&s_keys_menu);
 }
 
 static const char *
@@ -1346,7 +1339,8 @@ MultiplayerKeys_MenuInit(void)
 {
 	int i;
 
-	s_multiplayer_keys_menu.x = (int)(viddef.width * 0.50f);
+	s_multiplayer_keys_menu.layout = Menu_LayoutColumns;
+	s_multiplayer_keys_menu.title = "Chat and wave keys";
 	s_multiplayer_keys_menu.nitems = 0;
 	s_multiplayer_keys_menu.cursordraw = KeyCursorDrawFunc;
 
@@ -1364,7 +1358,7 @@ MultiplayerKeys_MenuInit(void)
 	}
 
 	Menu_SetStatusBar(&s_multiplayer_keys_menu, keys_statusbar);
-	Menu_Center(&s_multiplayer_keys_menu);
+	Menu_Layout(&s_multiplayer_keys_menu);
 }
 
 static const char *
@@ -1459,13 +1453,13 @@ char *controller_bindnames[][2] =
 	{"weapnext", "next weapon"},
 	{"weapprev", "previous weapon"},
 	{"cycleweap weapon_plasmabeam weapon_boomer weapon_chaingun weapon_etf_rifle"
-	 " weapon_machinegun weapon_blaster", "long range: quickswitch 1"},
+	 " weapon_machinegun weapon_blaster", "long range weapon"},
 	{"cycleweap weapon_supershotgun weapon_shotgun weapon_chainfist",
-	 "close range: quickswitch 2"},
+	 "close range weapon"},
 	{"cycleweap weapon_phalanx weapon_rocketlauncher weapon_proxlauncher"
-	 " weapon_grenadelauncher ammo_grenades", "explosives: quickswitch 3"},
+	 " weapon_grenadelauncher ammo_grenades", "explosive weapon"},
 	{"cycleweap weapon_bfg weapon_disintegrator weapon_railgun weapon_hyperblaster"
-	 " ammo_tesla ammo_trap", "special: quickswitch 4"},
+	 " ammo_tesla ammo_trap", "special weapon"},
 	{"prefweap weapon_railgun weapon_plasmabeam weapon_boomer weapon_hyperblaster weapon_chaingun"
 	 " weapon_supershotgun weapon_etf_rifle weapon_machinegun weapon_shotgun weapon_blaster",
 	 "best safe weapon"},
@@ -1480,7 +1474,7 @@ char *controller_bindnames[][2] =
 	{"invnext", "next item"},
 	{"cmd help", "help computer"},
 	{"+gyroaction", "gyro off / on"},
-	{"+joyaltselector", "alt buttons modifier"}
+	{"+joyaltselector", "hold for alt set"}
 };
 
 static menuaction_s s_controller_buttons_actions[ARRLEN(controller_bindnames)];
@@ -1527,7 +1521,8 @@ ControllerButtons_MenuInit(void)
 {
 	int i;
 
-	s_controller_buttons_menu.x = (int)(viddef.width * 0.50f);
+	s_controller_buttons_menu.layout = Menu_LayoutColumns;
+	s_controller_buttons_menu.title = "Gamepad buttons";
 	s_controller_buttons_menu.nitems = 0;
 	s_controller_buttons_menu.cursordraw = KeyCursorDrawFunc;
 
@@ -1545,7 +1540,7 @@ ControllerButtons_MenuInit(void)
 	}
 
 	GamepadMenu_StatusPrompt(&s_controller_buttons_menu);
-	Menu_Center(&s_controller_buttons_menu);
+	Menu_Layout(&s_controller_buttons_menu);
 }
 
 static const char *
@@ -1600,13 +1595,13 @@ char *controller_alt_bindnames[][2] =
 	{"weapnext", "next weapon"},
 	{"weapprev", "previous weapon"},
 	{"cycleweap weapon_plasmabeam weapon_boomer weapon_chaingun weapon_etf_rifle"
-	 " weapon_machinegun weapon_blaster", "long range: quickswitch 1"},
+	 " weapon_machinegun weapon_blaster", "long range weapon"},
 	{"cycleweap weapon_supershotgun weapon_shotgun weapon_chainfist",
-	 "close range: quickswitch 2"},
+	 "close range weapon"},
 	{"cycleweap weapon_phalanx weapon_rocketlauncher weapon_proxlauncher"
-	 " weapon_grenadelauncher ammo_grenades", "explosives: quickswitch 3"},
+	 " weapon_grenadelauncher ammo_grenades", "explosive weapon"},
 	{"cycleweap weapon_bfg weapon_disintegrator weapon_railgun weapon_hyperblaster"
-	 " ammo_tesla ammo_trap", "special: quickswitch 4"},
+	 " ammo_tesla ammo_trap", "special weapon"},
 	{"prefweap weapon_railgun weapon_plasmabeam weapon_boomer weapon_hyperblaster weapon_chaingun"
 	 " weapon_supershotgun weapon_etf_rifle weapon_machinegun weapon_shotgun weapon_blaster",
 	 "best safe weapon"},
@@ -1619,11 +1614,11 @@ char *controller_alt_bindnames[][2] =
 	{"invdrop", "drop item"},
 	{"invprev", "prev item"},
 	{"invnext", "next item"},
-	{"use invulnerability", "use invulnerability"},
-	{"use rebreather", "use rebreather"},
-	{"use environment suit", "use environment suit"},
-	{"use power shield", "use power shield"},
-	{"use quad damage", "use quad damage"},
+	{"use invulnerability", "invulnerability"},
+	{"use rebreather", "rebreather"},
+	{"use environment suit", "environment suit"},
+	{"use power shield", "power shield"},
+	{"use quad damage", "quad damage"},
 	{"cmd help", "help computer"}
 };
 
@@ -1671,7 +1666,8 @@ ControllerAltButtons_MenuInit(void)
 {
 	int i;
 
-	s_controller_alt_buttons_menu.x = (int)(viddef.width * 0.50f);
+	s_controller_alt_buttons_menu.layout = Menu_LayoutColumns;
+	s_controller_alt_buttons_menu.title = "Alternate buttons";
 	s_controller_alt_buttons_menu.nitems = 0;
 	s_controller_alt_buttons_menu.cursordraw = KeyCursorDrawFunc;
 
@@ -1689,7 +1685,7 @@ ControllerAltButtons_MenuInit(void)
 	}
 
 	GamepadMenu_StatusPrompt(&s_controller_alt_buttons_menu);
-	Menu_Center(&s_controller_alt_buttons_menu);
+	Menu_Layout(&s_controller_alt_buttons_menu);
 }
 
 static const char *
@@ -1767,11 +1763,10 @@ Stick_Layout(menuframework_s *m)
 {
 	const float scale = SCR_GetMenuScale();
 
-	m->x = (int)(viddef.width * 0.50f);
 	s_stk_title_text[0].generic.x = 48 * scale;
 	s_stk_title_text[1].generic.x = 48 * scale;
 	s_stk_title_text[2].generic.x = 48 * scale;
-	Menu_Center(m);
+	Menu_LayoutColumns(m);
 }
 
 static void
@@ -1801,6 +1796,7 @@ Stick_MenuInit(void)
 
 	s_sticks_config_menu.nitems = 0;
 	s_sticks_config_menu.layout = Stick_Layout;
+	s_sticks_config_menu.title = "Sticks";
 
 	s_stk_layout_box.generic.type = MTYPE_SPINCONTROL;
 	s_stk_layout_box.generic.x = 0;
@@ -2011,10 +2007,10 @@ Gyro_Layout(menuframework_s *m)
 {
 	const float scale = SCR_GetMenuScale();
 
-	m->x = (int)(viddef.width * 0.50f);
-	s_calibrating_text[0].generic.x = 48 * scale + 32;
-	s_calibrating_text[1].generic.x = 48 * scale + 32;
-	Menu_Center(m);
+	/* in the middle: 27 and 20 letters, each drawn from its last one */
+	s_calibrating_text[0].generic.x = 108 * scale;
+	s_calibrating_text[1].generic.x = 80 * scale;
+	Menu_LayoutColumns(m);
 }
 
 static void
@@ -2056,6 +2052,7 @@ Gyro_MenuInit(void)
 
 	s_gyro_menu.nitems = 0;
 	s_gyro_menu.layout = Gyro_Layout;
+	s_gyro_menu.title = "Gyro";
 
 	s_gyro_mode_box.generic.type = MTYPE_SPINCONTROL;
 	s_gyro_mode_box.generic.x = 0;
@@ -2229,8 +2226,6 @@ M_Menu_Gyro_f(void)
 /*
  * JOY MENU
  */
-static menuslider_s s_joy_preset_slider;
-static menulist_s s_joy_preset_box;
 static menulist_s s_joy_advanced_box;
 static menulist_s s_joy_invertpitch_box;
 static menuslider_s s_joy_yawspeed_slider;
@@ -2243,25 +2238,12 @@ static menuaction_s s_joy_stickcfg_action;
 static menuaction_s s_joy_gyro_action;
 static menuaction_s s_joy_customize_buttons_action;
 static menuaction_s s_joy_customize_alt_buttons_action;
-static menulist_s s_joy_touch_box;
-static menuslider_s s_joy_touch_scale_slider;
-static menulist_s s_joy_touch_swap_box;
-
-extern void IN_ApplyJoyPreset(void);
-extern qboolean IN_MatchJoyPreset(void);
 
 static void
 RefreshJoyMenuFunc(void *unused)
 {
 	M_PopMenu(true);
 	M_Menu_Joy_f();
-}
-
-static void
-JoyPresetFunc(void *unused)
-{
-	IN_ApplyJoyPreset();
-	RefreshJoyMenuFunc(NULL);
 }
 
 static void
@@ -2295,20 +2277,8 @@ ConfigGyroFunc(void *unused)
 	M_Menu_Gyro_f();
 }
 
-static void
-TouchControlsFunc(void *unused)
-{
-	Cvar_SetValueByPlayer("in_touch", s_joy_touch_box.curvalue);
-}
-
-static void
-TouchSwapFunc(void *unused)
-{
-	Cvar_SetValueByPlayer("in_touch_swap", s_joy_touch_swap_box.curvalue);
-}
-
 /*
- * "invert mouse" and "invert pitch" are the sign of a speed. Its size stays the player's own; a server's, which the
+ * "invert look" and "invert pitch" are the sign of a speed. Its size stays the player's own; a server's, which the
  * item does not show and which may be 0 or no number, gives way to the default's (FIX443), or to the player's where
  * config.cfg still has it (FIX482). A speed of the player's that has no sign, 0 say, stays too, and the item says "no"
  * again.
@@ -2338,49 +2308,16 @@ Joy_MenuInit(void)
 		NULL
 	};
 
-	static const char *custom_names[] =
-	{
-		"",
-		"custom",
-		"",
-		NULL
-	};
-
 	extern qboolean show_haptic;
 	unsigned short int y = 0;
 
-	s_joy_menu.x = (int)(viddef.width * 0.50f);
+	s_joy_menu.layout = Menu_LayoutColumns;
+	s_joy_menu.title = "Gamepad";
 	s_joy_menu.nitems = 0;
-
-	if (IN_MatchJoyPreset())
-	{
-		s_joy_preset_slider.generic.type = MTYPE_SLIDER;
-		s_joy_preset_slider.generic.x = 0;
-		s_joy_preset_slider.generic.y = y;
-		s_joy_preset_slider.generic.name = "look sensitivity";
-		s_joy_preset_slider.generic.callback = JoyPresetFunc;
-		s_joy_preset_slider.cvar = "joy_sensitivity";
-		s_joy_preset_slider.minvalue = 0.0f;
-		s_joy_preset_slider.maxvalue = 8.0f;
-		s_joy_preset_slider.slidestep = 1.0f;
-		s_joy_preset_slider.printformat = "%.0f";
-		Menu_AddItem(&s_joy_menu, (void *)&s_joy_preset_slider);
-	}
-	else // Display "custom"
-	{
-		s_joy_preset_box.generic.type = MTYPE_SPINCONTROL;
-		s_joy_preset_box.generic.x = 0;
-		s_joy_preset_box.generic.y = y;
-		s_joy_preset_box.generic.name = "look sensitivity";
-		s_joy_preset_box.generic.callback = JoyPresetFunc;
-		s_joy_preset_box.itemnames = custom_names;
-		s_joy_preset_box.curvalue = 1;
-		Menu_AddItem(&s_joy_menu, (void *)&s_joy_preset_box);
-	}
 
 	s_joy_advanced_box.generic.type = MTYPE_SPINCONTROL;
 	s_joy_advanced_box.generic.x = 0;
-	s_joy_advanced_box.generic.y = (y += 10);
+	s_joy_advanced_box.generic.y = y;
 	s_joy_advanced_box.generic.name = "show advanced";
 	s_joy_advanced_box.generic.callback = JoyAdvancedFunc;
 	s_joy_advanced_box.itemnames = yesno_names;
@@ -2393,7 +2330,6 @@ Joy_MenuInit(void)
 		s_joy_yawspeed_slider.generic.x = 0;
 		s_joy_yawspeed_slider.generic.y = (y += 10);
 		s_joy_yawspeed_slider.generic.name = "yaw speed";
-		s_joy_yawspeed_slider.generic.callback = RefreshJoyMenuFunc;
 		s_joy_yawspeed_slider.cvar = "joy_yawspeed";
 		s_joy_yawspeed_slider.minvalue = 0.0f;
 		s_joy_yawspeed_slider.maxvalue = 720.0f;
@@ -2405,7 +2341,6 @@ Joy_MenuInit(void)
 		s_joy_pitchspeed_slider.generic.x = 0;
 		s_joy_pitchspeed_slider.generic.y = (y += 10);
 		s_joy_pitchspeed_slider.generic.name = "pitch speed";
-		s_joy_pitchspeed_slider.generic.callback = RefreshJoyMenuFunc;
 		s_joy_pitchspeed_slider.cvar = "joy_pitchspeed";
 		s_joy_pitchspeed_slider.minvalue = 0.0f;
 		s_joy_pitchspeed_slider.maxvalue = 720.0f;
@@ -2419,7 +2354,6 @@ Joy_MenuInit(void)
 		s_joy_extra_yawspeed_slider.generic.y = (y += 10);
 		s_joy_extra_yawspeed_slider.generic.name = "extra yaw speed";
 		s_joy_extra_yawspeed_slider.cvar = "joy_extra_yawspeed";
-		s_joy_extra_yawspeed_slider.generic.callback = RefreshJoyMenuFunc;
 		s_joy_extra_yawspeed_slider.minvalue = 0.0f;
 		s_joy_extra_yawspeed_slider.maxvalue = 720.0f;
 		s_joy_extra_yawspeed_slider.slidestep = 10.0f;
@@ -2431,7 +2365,6 @@ Joy_MenuInit(void)
 		s_joy_extra_pitchspeed_slider.generic.y = (y += 10);
 		s_joy_extra_pitchspeed_slider.generic.name = "extra pitch speed";
 		s_joy_extra_pitchspeed_slider.cvar = "joy_extra_pitchspeed";
-		s_joy_extra_pitchspeed_slider.generic.callback = RefreshJoyMenuFunc;
 		s_joy_extra_pitchspeed_slider.minvalue = 0.0f;
 		s_joy_extra_pitchspeed_slider.maxvalue = 720.0f;
 		s_joy_extra_pitchspeed_slider.slidestep = 10.0f;
@@ -2443,7 +2376,6 @@ Joy_MenuInit(void)
 		s_joy_ramp_time_slider.generic.y = (y += 10);
 		s_joy_ramp_time_slider.generic.name = "ramp time";
 		s_joy_ramp_time_slider.cvar = "joy_ramp_time";
-		s_joy_ramp_time_slider.generic.callback = RefreshJoyMenuFunc;
 		s_joy_ramp_time_slider.minvalue = 0.0f;
 		s_joy_ramp_time_slider.maxvalue = 1.0f;
 		s_joy_ramp_time_slider.slidestep = 0.05f;
@@ -2474,7 +2406,7 @@ Joy_MenuInit(void)
 	s_joy_stickcfg_action.generic.type = MTYPE_ACTION;
 	s_joy_stickcfg_action.generic.x = 0;
 	s_joy_stickcfg_action.generic.y = (y += 20);
-	s_joy_stickcfg_action.generic.name = "sticks config";
+	s_joy_stickcfg_action.generic.name = "stick tuning...";
 	s_joy_stickcfg_action.generic.callback = ConfigStickFunc;
 	Menu_AddItem(&s_joy_menu, (void *)&s_joy_stickcfg_action);
 
@@ -2483,7 +2415,7 @@ Joy_MenuInit(void)
 		s_joy_gyro_action.generic.type = MTYPE_ACTION;
 		s_joy_gyro_action.generic.x = 0;
 		s_joy_gyro_action.generic.y = (y += 10);
-		s_joy_gyro_action.generic.name = "gyro options";
+		s_joy_gyro_action.generic.name = "gyro...";
 		s_joy_gyro_action.generic.callback = ConfigGyroFunc;
 		Menu_AddItem(&s_joy_menu, (void *)&s_joy_gyro_action);
 	}
@@ -2491,64 +2423,18 @@ Joy_MenuInit(void)
 	s_joy_customize_buttons_action.generic.type = MTYPE_ACTION;
 	s_joy_customize_buttons_action.generic.x = 0;
 	s_joy_customize_buttons_action.generic.y = (y += 20);
-	s_joy_customize_buttons_action.generic.name = "customize buttons";
+	s_joy_customize_buttons_action.generic.name = "buttons...";
 	s_joy_customize_buttons_action.generic.callback = CustomizeControllerButtonsFunc;
 	Menu_AddItem(&s_joy_menu, (void *)&s_joy_customize_buttons_action);
 
 	s_joy_customize_alt_buttons_action.generic.type = MTYPE_ACTION;
 	s_joy_customize_alt_buttons_action.generic.x = 0;
 	s_joy_customize_alt_buttons_action.generic.y = (y += 10);
-	s_joy_customize_alt_buttons_action.generic.name = "custom. alt buttons";
+	s_joy_customize_alt_buttons_action.generic.name = "alt buttons...";
 	s_joy_customize_alt_buttons_action.generic.callback = CustomizeControllerAltButtonsFunc;
 	Menu_AddItem(&s_joy_menu, (void *)&s_joy_customize_alt_buttons_action);
 
-	/*
-	 * The touch controls (TASK151). Without a touch screen the three are
-	 * shown greyed, with the reason, never hidden.
-	 */
-	s_joy_touch_box.generic.type = MTYPE_SPINCONTROL;
-	s_joy_touch_box.generic.x = 0;
-	s_joy_touch_box.generic.y = (y += 20);
-	s_joy_touch_box.generic.name = "touch controls";
-	s_joy_touch_box.generic.callback = TouchControlsFunc;
-	s_joy_touch_box.itemnames = yesno_names;
-	s_joy_touch_box.curvalue = (Cvar_VariableValue("in_touch") != 0);
-	s_joy_touch_box.generic.statusbar = "off keeps the buttons for the menus";
-	Menu_AddItem(&s_joy_menu, (void *)&s_joy_touch_box);
-
-	s_joy_touch_scale_slider.generic.type = MTYPE_SLIDER;
-	s_joy_touch_scale_slider.generic.x = 0;
-	s_joy_touch_scale_slider.generic.y = (y += 10);
-	s_joy_touch_scale_slider.generic.name = "touch size";
-	s_joy_touch_scale_slider.cvar = "in_touch_scale";
-	s_joy_touch_scale_slider.minvalue = TOUCH_SCALE_MIN;
-	s_joy_touch_scale_slider.maxvalue = TOUCH_SCALE_MAX;
-	s_joy_touch_scale_slider.slidestep = 0.1f;
-	s_joy_touch_scale_slider.printformat = "%.1f";
-	s_joy_touch_scale_slider.generic.statusbar = NULL;
-	Menu_AddItem(&s_joy_menu, (void *)&s_joy_touch_scale_slider);
-
-	s_joy_touch_swap_box.generic.type = MTYPE_SPINCONTROL;
-	s_joy_touch_swap_box.generic.x = 0;
-	s_joy_touch_swap_box.generic.y = (y += 10);
-	s_joy_touch_swap_box.generic.name = "left-handed";
-	s_joy_touch_swap_box.generic.callback = TouchSwapFunc;
-	s_joy_touch_swap_box.itemnames = yesno_names;
-	s_joy_touch_swap_box.curvalue = (Cvar_VariableValue("in_touch_swap") != 0);
-	s_joy_touch_swap_box.generic.statusbar = NULL;
-	Menu_AddItem(&s_joy_menu, (void *)&s_joy_touch_swap_box);
-
-	if (!Touch_Supported())
-	{
-		s_joy_touch_box.generic.flags |= QMF_GRAYED;
-		s_joy_touch_box.generic.statusbar = "no touch screen";
-		s_joy_touch_scale_slider.generic.flags |= QMF_GRAYED;
-		s_joy_touch_scale_slider.generic.statusbar = "no touch screen";
-		s_joy_touch_swap_box.generic.flags |= QMF_GRAYED;
-		s_joy_touch_swap_box.generic.statusbar = "no touch screen";
-	}
-
-	Menu_Center(&s_joy_menu);
+	Menu_Layout(&s_joy_menu);
 }
 
 static void
@@ -2562,27 +2448,256 @@ M_Menu_Joy_f(void)
 }
 
 /*
- * CONTROLS MENU
+ * TOUCH CONTROLS MENU (TASK151, TASK384), where the platform has them
  */
 
+static menuframework_s s_touch_menu;
+static menuslider_s s_touch_scale_slider;
+static menulist_s s_touch_swap_box;
+
+static void
+TouchSwapFunc(void *unused)
+{
+	Cvar_SetValueByPlayer("in_touch_swap", s_touch_swap_box.curvalue);
+}
+
+static void
+TouchPageFunc(void *unused)
+{
+	static const char *yesno_names[] =
+	{
+		"no",
+		"yes",
+		NULL
+	};
+
+	s_touch_menu.title = "Touch controls";
+	s_touch_menu.layout = Menu_LayoutColumns;
+	s_touch_menu.nitems = 0;
+
+	s_touch_scale_slider.generic.type = MTYPE_SLIDER;
+	s_touch_scale_slider.generic.x = 0;
+	s_touch_scale_slider.generic.y = 0;
+	s_touch_scale_slider.generic.name = "touch size";
+	s_touch_scale_slider.generic.statusbar = "the size of the buttons and sticks";
+	s_touch_scale_slider.cvar = "in_touch_scale";
+	s_touch_scale_slider.minvalue = TOUCH_SCALE_MIN;
+	s_touch_scale_slider.maxvalue = TOUCH_SCALE_MAX;
+	s_touch_scale_slider.slidestep = 0.1f;
+	s_touch_scale_slider.printformat = "%.1f";
+	Menu_AddItem(&s_touch_menu, (void *)&s_touch_scale_slider);
+
+	s_touch_swap_box.generic.type = MTYPE_SPINCONTROL;
+	s_touch_swap_box.generic.x = 0;
+	s_touch_swap_box.generic.y = 10;
+	s_touch_swap_box.generic.name = "left-handed";
+	s_touch_swap_box.generic.statusbar = "yes: fire is on the left";
+	s_touch_swap_box.generic.callback = TouchSwapFunc;
+	s_touch_swap_box.itemnames = yesno_names;
+	s_touch_swap_box.curvalue = (Cvar_VariableValue("in_touch_swap") != 0);
+	Menu_AddItem(&s_touch_menu, (void *)&s_touch_swap_box);
+
+	Menu_Layout(&s_touch_menu);
+	s_touch_menu.draw = Default_MenuDraw;
+	s_touch_menu.key = Default_MenuKey;
+
+	M_PushMenu(&s_touch_menu);
+}
+
+/*
+ * OPTIONS MENU: the sound, what the player holds, the crosshair, and what
+ * is rare. A row whose name ends in three dots has its details on the page
+ * behind it (Menu_OpenRow, TASK384).
+ */
+
+extern void IN_ApplyJoyPreset(void);
+extern qboolean IN_MatchJoyPreset(void);
+
 static menuframework_s s_options_menu;
-static menuaction_s s_options_defaults_action;
-static menuaction_s s_options_presets_action;
-static menuaction_s s_options_customize_options_action;
-static menuaction_s s_options_customize_joy_action;
+static menuslider_s s_options_sfxvolume_slider;
+static menuslider_s s_options_oggvolume_slider;
+#define MUSIC_ORDERS 4	/* of ogg_shuffle */
+static menulist_s s_options_music_box;
+static menuaction_s s_options_keys_action;
 static menuslider_s s_options_sensitivity_slider;
-static menulist_s s_options_freelook_box;
-static menulist_s s_options_alwaysrun_box;
-static menulist_s s_options_invertmouse_box;
-static menulist_s s_options_lookstrafe_box;
+static menuslider_s s_options_joy_slider;
+static menulist_s s_options_joy_box;	/* in the slider's place where the player set the speeds one by one */
+static menulist_s s_options_touch_box;
 static menulist_s s_options_crosshair_box;
 static menulist_s s_options_crosshair_color_box;
-static menuslider_s s_options_sfxvolume_slider;
-static menulist_s s_options_oggshuffle_box;
-static menuslider_s s_options_oggvolume_slider;
-static menulist_s s_options_oggenable_box;
-static menulist_s s_options_console_action;
-static menuaction_s s_options_upscale_action;
+static menuaction_s s_options_defaults_action;
+static menuaction_s s_options_console_action;
+
+/* the list of "music": off, the player's own order (s_options_music_own), and the other three after it */
+static const char *s_options_music_names[MUSIC_ORDERS + 2];
+static int s_options_music_own;
+
+/* told what goes, by the press before the one that does it */
+static int s_options_reset_armed, s_options_joy_armed;
+static qboolean s_options_reset_refused;	/* the last press found no room for the reset, and nothing was done */
+
+/* a row or a part of it greyed with its reason, never hidden, or its help line */
+static void
+M_Grey(void *item, unsigned flags, qboolean grey, const char *why, const char *help)
+{
+	menucommon_s *c = (menucommon_s *)item;
+
+	c->flags = grey ? (c->flags | flags) : (c->flags & ~flags);
+	c->statusbar = grey ? why : help;
+}
+
+static int
+MusicOrder(float number)
+{
+	return (int)ClampCvar(0, MUSIC_ORDERS - 1, number);
+}
+
+/*
+ * The list of "music", and which of it is in force. The player's own order
+ * stands next to "off": one step turns the music off and one step turns it on
+ * as it was. The list stays as it is while the cursor is on the row, so the
+ * steps from there pass each order once.
+ */
+static void
+MusicList(void)
+{
+	static const char *const orders[MUSIC_ORDERS] = { "default", "play once", "sequential", "random" };
+	const int order = MusicOrder(Cvar_VariableValue("ogg_shuffle"));
+	int i;
+
+	s_options_music_own = MusicOrder(Cvar_PlayersNumber("ogg_shuffle"));
+	s_options_music_names[0] = "off";
+
+	for (i = 0; i < MUSIC_ORDERS; i++)
+	{
+		s_options_music_names[i + 1] = orders[(s_options_music_own + i) % MUSIC_ORDERS];
+	}
+
+	/* the sound plays where ogg_enable is 1 and no other number (ogg.c) */
+	s_options_music_box.curvalue = (Cvar_VariableValue("ogg_enable") == 1) ?
+		1 + (order - s_options_music_own + MUSIC_ORDERS) % MUSIC_ORDERS : 0;
+}
+
+/*
+ * What the rows need, as it is now. The page asks at every drawing, so a
+ * keyboard, a mouse or a gamepad that comes or goes while it is open greys
+ * its row or gives it back; no row goes, and the cursor stays on its own.
+ */
+static void
+Options_Update(void)
+{
+	static const char *custom_names[] =
+	{
+		"",
+		"custom",
+		"",
+		NULL
+	};
+
+	/* another list, not another text: a press on the value ends with the question (Menu_PointerSpin) */
+	static const char *ask_names[] =
+	{
+		"",
+		"lose custom?",
+		"",
+		NULL
+	};
+
+	menuframework_s *m = &s_options_menu;
+	const int devices = IN_Devices();
+	const qboolean pad = (devices & (INDEV_GAMEPAD | INDEV_TOUCHSTICKS)) != 0;
+	const vidplat_t platform = VidRules_Platform();
+	/* what opens a page: Enter, a tap on its name, or on a Vision Pro a pinch on it */
+	const int opens = (platform == VIDPLAT_IOS) ? 1 : (platform == VIDPLAT_VISIONOS) ? 2 : 0;
+	static const char *const mouse_help[] = { "Enter: invert look, run, key layouts",
+		"tap name: invert look, run, layouts", "pinch name: invert look, run, layouts" };
+	static const char *const no_mouse[] = { "no mouse; Enter: run, key layouts",
+		"no mouse; tap name: run, key layouts", "no mouse; pinch name: run, key layouts" };
+	static const char *const pad_help[] = { "its look speed; Enter: buttons, rumble",
+		"look speed; tap name: buttons, rumble", "look speed; pinch name: buttons, rumble" };
+	static const char *const own_help[] = { "set one by one; Enter: buttons, rumble",
+		"one by one; tap name: buttons, rumble", "one by one; pinch name: buttons, rumble" };
+	const qboolean touch = !(devices & INDEV_GAMEPAD);	/* the touch sticks alone, where one of the two is there */
+	void *joy = IN_MatchJoyPreset() ? (void *)&s_options_joy_slider : (void *)&s_options_joy_box;
+	int i;
+
+	for (i = 0; i < m->nitems; i++)
+	{
+		if ((m->items[i] == &s_options_joy_slider) || (m->items[i] == &s_options_joy_box))
+		{
+			/* the other of the two asks, or does not: a finger that was down before is not the answer */
+			m_pagenumber += (m->items[i] != joy);
+			m->items[i] = joy;
+		}
+	}
+
+	if (Menu_ItemAtCursor(m) != &s_options_music_box)
+	{
+		MusicList();
+	}
+
+	if (Menu_ItemAtCursor(m) != &s_options_defaults_action)
+	{
+		M_SetArmed(&s_options_reset_armed, 0);
+		s_options_reset_refused = false;
+	}
+
+	if (!pad || (Menu_ItemAtCursor(m) != &s_options_joy_box))
+	{
+		M_SetArmed(&s_options_joy_armed, 0);
+	}
+
+	M_Grey(&s_options_oggvolume_slider, QMF_GRAYED, !s_options_music_box.curvalue, "music is off", "how loud the music is");
+	/* its page binds the buttons of a mouse too, and what an Apple TV's remote sends are keys, of no keyboard that SDL lists */
+	M_Grey(&s_options_keys_action, QMF_GRAYED, !(devices & (INDEV_KEYBOARD | INDEV_MOUSE)) &&
+		(platform != VIDPLAT_TVOS), "connect a keyboard or a mouse", "which key does what");
+	/* its door stays open: "always run" is for each of them */
+	M_Grey(&s_options_sensitivity_slider, QMF_GRAYED, !(devices & INDEV_MOUSE), no_mouse[opens], mouse_help[opens]);
+	M_Grey(&s_options_joy_slider, QMF_GRAYED | QMF_SHUT, !pad, "connect a gamepad",
+		touch ? "look speed by touch; tap name: buttons" : pad_help[opens]);
+	M_Grey(&s_options_joy_box, QMF_GRAYED | QMF_SHUT, !pad, "connect a gamepad",
+		s_options_joy_armed ? "again: your own stick speeds are lost" :
+		touch ? "set one by one; tap name: buttons" : own_help[opens]);
+	s_options_joy_box.itemnames = s_options_joy_armed ? ask_names : custom_names;
+	M_Grey(&s_options_crosshair_color_box, QMF_GRAYED, !s_options_crosshair_box.curvalue, "the crosshair is off", "applies at once");
+
+	s_options_defaults_action.generic.name = s_options_reset_armed ? "yes, reset them" : "reset to defaults";
+	/* the yq2.cfg that comes with the game, for the player to copy into place, has "set vid_fullscreen 0" */
+	s_options_defaults_action.generic.statusbar = s_options_reset_refused ? "nothing was reset: try again in a moment" :
+		!s_options_reset_armed ? "controls and crosshair; asks first" :
+		((platform == VIDPLAT_MAC) && (FS_LoadFile("yq2.cfg", NULL) >= 0)) ? "again: controls, crosshair, full screen" :
+		"again: keys, buttons, mouse, crosshair";
+}
+
+/* the slider has written joy_sensitivity, whose speeds go to the sticks */
+static void
+JoySpeedFunc(void *unused)
+{
+	IN_ApplyJoyPreset();
+}
+
+/* "custom", in the slider's place: a step gives the slider back, and the player's own speeds are lost then */
+static void
+JoyCustomFunc(void *unused)
+{
+	const int armed = s_options_joy_armed;
+
+	s_options_joy_box.curvalue = 1;
+	M_SetArmed(&s_options_joy_armed, !armed);
+
+	if (armed)
+	{
+		IN_ApplyJoyPreset();
+	}
+
+	Options_Update();
+}
+
+static void
+TouchControlsFunc(void *unused)
+{
+	Cvar_SetValueByPlayer("in_touch", s_options_touch_box.curvalue);
+}
 
 static void
 CrosshairFunc(void *unused)
@@ -2630,26 +2745,10 @@ CustomizeJoyFunc(void *unused)
 }
 
 static void
-AlwaysRunFunc(void *unused)
-{
-	Cvar_SetValueByPlayer("cl_run", s_options_alwaysrun_box.curvalue);
-}
-
-static void
-FreeLookFunc(void *unused)
-{
-	Cvar_SetValueByPlayer("freelook", s_options_freelook_box.curvalue);
-}
-
-static void
 ControlsSetMenuItemValues(void)
 {
-	s_options_oggshuffle_box.curvalue = ClampCvar(0, 3, Cvar_VariableValue("ogg_shuffle"));
-	s_options_oggenable_box.curvalue = (Cvar_VariableValue("ogg_enable") != 0);
-	s_options_alwaysrun_box.curvalue = (cl_run->value != 0);
-	s_options_invertmouse_box.curvalue = (m_pitch->value < 0);
-	s_options_lookstrafe_box.curvalue = (lookstrafe->value != 0);
-	s_options_freelook_box.curvalue = (freelook->value != 0);
+	MusicList();
+	s_options_touch_box.curvalue = (Cvar_VariableValue("in_touch") != 0);
 	s_options_crosshair_box.curvalue = ClampCvar(0, 3, crosshair->value);
 
 	/* Match crosshair color cvars to a preset index */
@@ -2689,41 +2788,70 @@ ControlsSetMenuItemValues(void)
 	}
 }
 
+#define RESET_LINES "exec default.cfg\nexec yq2.cfg\nbind_gamepad\n"
+
+/*
+ * Whether the command buffer has room for the whole reset: its lines, and the longer of the two files, which goes in front
+ * of what waits as its line runs. A server can fill the buffer. Without the room the gamepad would be reset, which is done
+ * at the press, and the keys not (TASK384).
+ */
+static qboolean
+ResetFits(void)
+{
+	const int defaults = FS_LoadFile("default.cfg", NULL), yq2 = FS_LoadFile("yq2.cfg", NULL);
+
+	return Cbuf_Fits(strlen(RESET_LINES) + Q_max(Q_max(defaults, yq2), 0) + 1);
+}
+
 static void
 ControlsResetDefaultsFunc(void *unused)
 {
-	Cbuf_AddText("exec default.cfg\n");
-	Cbuf_AddText("exec yq2.cfg\n");
-	Cbuf_Execute();
+	const int armed = s_options_reset_armed;
 
-	ControlsSetMenuItemValues();
-	s_options_oggshuffle_box.curvalue = 0;
+	M_SetArmed(&s_options_reset_armed, !armed);
+
+	s_options_reset_refused = armed && !ResetFits();
+
+	if (armed && !s_options_reset_refused)
+	{
+		static keyplan_t pad;
+
+		/* the gamepad's buttons, which the touch controls press too, as from "gamepad's own", for files that have no
+		   "unbindall" */
+		KeyPreset_Plan(KEYPRESET_PAD, &pad);
+		KeyPreset_Apply(&pad);
+		KeyPreset_FreePlan(&pad);
+
+		/* the files that have one take them, and hardly a line of them binds one: bind_gamepad gives those that they leave
+		   without a command that of a new game. It is a line behind them, because a "wait", the player's, a file's or a
+		   server's, can hold them back until long after this function; in one text, so that all of it is queued or none */
+		Cbuf_AddText(RESET_LINES);
+		Cbuf_Execute();
+
+		ControlsSetMenuItemValues();
+	}
+
+	Options_Update();
 }
 
+/* off, or one of the four orders of ogg_shuffle; off has the order that the player came with, whichever steps led there */
 static void
-InvertMouseFunc(void *unused)
+MusicFunc(void *unused)
 {
-	InvertSpeed(&s_options_invertmouse_box, m_pitch);
-}
+	const qboolean was = (Cvar_VariableValue("ogg_enable") == 1);
+	const qboolean on = (s_options_music_box.curvalue > 0);
+	const int order = on ? (s_options_music_own + s_options_music_box.curvalue - 1) % MUSIC_ORDERS : s_options_music_own;
 
-static void
-LookstrafeFunc(void *unused)
-{
-	Cvar_SetValueByPlayer("lookstrafe", s_options_lookstrafe_box.curvalue);
-}
+	Cvar_SetValueByPlayer("ogg_enable", on);
+	Cvar_SetValueByPlayer("ogg_shuffle", order);
 
-static void
-OGGShuffleFunc(void *unused)
-{
-	Cvar_SetValueByPlayer("ogg_shuffle", s_options_oggshuffle_box.curvalue);
-}
+	if (!on)
+	{
+		OGG_Shutdown();
+		return;
+	}
 
-static void
-EnableOGGMusic(void *unused)
-{
-	Cvar_SetValueByPlayer("ogg_enable", s_options_oggenable_box.curvalue);
-
-	if (s_options_oggenable_box.curvalue)
+	if (!was)
 	{
 		OGG_Init();
 		OGG_InitTrackList();
@@ -2733,10 +2861,6 @@ EnableOGGMusic(void *unused)
 		{
 			OGG_PlayTrack(cl.configstrings[CS_CDTRACK], true, true);
 		}
-	}
-	else
-	{
-		OGG_Shutdown();
 	}
 }
 
@@ -2784,7 +2908,6 @@ static menulist_s s_upscale_factor_list;
 static menulist_s s_upscale_force_box;
 static menuaction_s s_upscale_scale2x_action;
 static menuaction_s s_upscale_metalfx_action;
-static char s_upscale_metalfx_reason[160];
 static menuaction_s s_upscale_vt_action;
 static char s_upscale_vt_reason[192];
 
@@ -2800,7 +2923,7 @@ static char s_upscale_vt_reason[192];
  * started from the console opens no page. While a run is under way the
  * backend items are greyed with that reason.
  */
-#define UPSCALE_SAY_BUSY "greyed: a run is under way"
+#define UPSCALE_SAY_BUSY "a run is under way"
 
 static menuframework_s s_upscale_confirm_menu;
 static menuaction_s s_upscale_start_action;
@@ -2898,7 +3021,7 @@ UpscaleProgress_MenuDraw(menuframework_s *m)
 	if (CL_UpscaleProgress(text, sizeof(text)))
 	{
 		s_upscale_cancel_action.generic.name = "cancel";
-		s_upscale_cancel_action.generic.statusbar = "stops after the texture it is on; the files written stay";
+		s_upscale_cancel_action.generic.statusbar = "stops after this texture; files stay";
 	}
 	else
 	{
@@ -2914,6 +3037,7 @@ UpscaleProgress_MenuDraw(menuframework_s *m)
 	/* the screen's overlay (SCR_DrawUpscale) stands aside for this page */
 	m->x = viddef.width / 2;
 	m->y = UpscaleDrawLines(text, y) + 10;
+	m->titlegap = m->y - y + 20;	/* above the lines */
 	Default_MenuDraw(m);
 }
 
@@ -2955,6 +3079,7 @@ UpscaleStartFunc(void *unused)
 	Cbuf_AddText(cmd);
 
 	s_upscale_progress_menu.nitems = 0;
+	s_upscale_progress_menu.title = "Fine textures";
 	s_upscale_progress_menu.cursor = 0;
 	s_upscale_cancel_action.generic.type = MTYPE_ACTION;
 	s_upscale_cancel_action.generic.x = 0;
@@ -3013,6 +3138,8 @@ UpscaleRun(upscale_backend_t backend)
 
 	s_upscale_confirm_menu.x = viddef.width / 2;
 	s_upscale_confirm_menu.nitems = 0;
+	s_upscale_confirm_menu.title = "Fine textures";
+	s_upscale_confirm_menu.titlegap = 70;	/* three lines of text are between them */
 	s_upscale_confirm_menu.cursor = 0;
 
 	s_upscale_start_action.generic.type = MTYPE_ACTION;
@@ -3026,7 +3153,7 @@ UpscaleRun(upscale_backend_t backend)
 	{
 		s_upscale_start_action.generic.flags |= QMF_GRAYED;
 		Com_sprintf(s_upscale_start_reason, sizeof(s_upscale_start_reason),
-			"greyed: about %llu MB are needed and %llu MB are free",
+			"needs %llu MB, %llu MB are free",
 			(plan.bytes + mb - 1) / mb, plan.freebytes / mb);
 		s_upscale_start_action.generic.statusbar = s_upscale_start_reason;
 	}
@@ -3072,10 +3199,21 @@ UpscaleVTUpdate(void)
 	char why[160], fetchwhy[160];
 	const int factor = s_upscale_factor_list.curvalue ? 4 : 2;
 	const int available = CL_UpscaleVTAvailable(factor, why, sizeof(why));
+	static char said[160];
 	const upscale_vt_fetch_t fetch = CL_UpscaleVTFetchState(fetchwhy, sizeof(fetchwhy));
 
-	if (CL_UpscaleVTItem(available, why, fetch, fetchwhy, s_upscale_vt_reason,
-		sizeof(s_upscale_vt_reason)))
+	/* the whole reason of a download that failed, once: the help line has no room for it */
+	if (fetch != UPSCALE_VT_FETCH_FAILED)
+	{
+		said[0] = '\0';
+	}
+	else if (strcmp(said, fetchwhy))
+	{
+		Q_strlcpy(said, fetchwhy, sizeof(said));
+		Com_Printf("upscale_textures: vt: %s\n", said);
+	}
+
+	if (CL_UpscaleVTItem(available, why, fetch, s_upscale_vt_reason, sizeof(s_upscale_vt_reason)))
 	{
 		s_upscale_vt_action.generic.flags &= ~QMF_GRAYED;
 	}
@@ -3140,12 +3278,12 @@ UpscaleItemsUpdate(void)
 	if (s_upscale_metalfx_ok)
 	{
 		s_upscale_metalfx_action.generic.flags &= ~QMF_GRAYED;
-		s_upscale_metalfx_action.generic.statusbar = "Apple's spatial scaler; scale2x if unsupported";
+		s_upscale_metalfx_action.generic.statusbar = "Apple's scaler; scale2x if unsupported";
 	}
 	else
 	{
 		s_upscale_metalfx_action.generic.flags |= QMF_GRAYED;
-		s_upscale_metalfx_action.generic.statusbar = s_upscale_metalfx_reason;
+		s_upscale_metalfx_action.generic.statusbar = "no MetalFX spatial scaler on this device";
 	}
 }
 
@@ -3175,6 +3313,7 @@ Upscale_MenuInit(void)
 
 	s_upscale_menu.x = viddef.width / 2;
 	s_upscale_menu.nitems = 0;
+	s_upscale_menu.title = "Fine textures";
 
 	s_upscale_factor_list.generic.type = MTYPE_SPINCONTROL;
 	s_upscale_factor_list.generic.x = 0;
@@ -3187,7 +3326,7 @@ Upscale_MenuInit(void)
 	s_upscale_force_box.generic.x = 0;
 	s_upscale_force_box.generic.y = (y += 10);
 	s_upscale_force_box.generic.name = "write again";
-	s_upscale_force_box.generic.statusbar = "yes: files already there are written again";
+	s_upscale_force_box.generic.statusbar = "yes: replaces the files there";
 	s_upscale_force_box.itemnames = again_names;
 
 	y += 10;
@@ -3204,8 +3343,6 @@ Upscale_MenuInit(void)
 	s_upscale_metalfx_action.generic.callback = UpscaleMetalFXFunc;
 
 	s_upscale_metalfx_ok = CL_UpscaleMetalFXAvailable(reason, sizeof(reason));
-	Com_sprintf(s_upscale_metalfx_reason, sizeof(s_upscale_metalfx_reason),
-		"greyed: %s", reason);
 
 	s_upscale_vt_action.generic.type = MTYPE_ACTION;
 	s_upscale_vt_action.generic.x = 0;
@@ -3213,14 +3350,17 @@ Upscale_MenuInit(void)
 	s_upscale_vt_action.generic.name = "VideoToolbox ML";
 	s_upscale_vt_action.generic.callback = UpscaleVTFunc;
 
-	/* greyed with its reason where it does not apply, never hidden */
+	/* greyed with its reason where this Mac lacks it */
 	UpscaleItemsUpdate();
 
 	Menu_AddItem(&s_upscale_menu, (void *)&s_upscale_factor_list);
 	Menu_AddItem(&s_upscale_menu, (void *)&s_upscale_force_box);
 	Menu_AddItem(&s_upscale_menu, (void *)&s_upscale_scale2x_action);
-	Menu_AddItem(&s_upscale_menu, (void *)&s_upscale_metalfx_action);
-	Menu_AddItem(&s_upscale_menu, (void *)&s_upscale_vt_action);
+	if (VidRules_Has(PLATITEM_FILESCALERS))
+	{
+		Menu_AddItem(&s_upscale_menu, (void *)&s_upscale_metalfx_action);
+		Menu_AddItem(&s_upscale_menu, (void *)&s_upscale_vt_action);
+	}
 
 	Menu_SetStatusBar(&s_upscale_menu, NULL);
 	Menu_Center(&s_upscale_menu);
@@ -3244,17 +3384,21 @@ M_Menu_UpscaleTextures_f(void)
 }
 
 /*
- * THE BINDING PRESETS (TASK337 slice 3): "presets and defaults" of the
- * controls menu. A choice plans the preset (KeyPreset_Plan) and opens the
- * confirm page, which lists every change before anything is written, a
+ * MOUSE AND KEYS (TASK384), behind "mouse speed..." of the options menu,
+ * with the key layouts (TASK337 slice 3; the presets of keypreset.h). A
+ * choice of one plans it (KeyPreset_Plan) and opens the confirm page, which lists every change before anything is written, a
  * screenful at a time ("earlier" and "later" move it: items, so that a
  * key, a button, the pointer and a touch all reach them). "apply" plans
  * again and writes only when the list is still the one shown; otherwise,
  * or when KeyPreset_Apply refuses, the new list is shown. The applied
- * plan is the undo, kept until the controls menu closes by any road
+ * plan is the undo, kept until the options menu closes by any road
  * (KeyPresets_Leave, its close hook) or the game directory changes.
  */
-static menuframework_s s_keypresets_menu;
+static menuframework_s s_mousekeys_menu;
+static menulist_s s_mousekeys_run_box;
+static menulist_s s_mousekeys_invert_box;
+static menulist_s s_mousekeys_freelook_box;
+static menulist_s s_mousekeys_lookstrafe_box;
 static menuaction_s s_keypresets_actions[3];
 static menuaction_s s_keypresets_undo_action;
 static menuframework_s s_keypreset_confirm_menu;
@@ -3268,23 +3412,15 @@ static char s_keypreset_undo_dir[MAX_OSPATH];
 static int s_keypreset_top;	/* the first change drawn */
 static const char *s_keypreset_note;
 
-#define KEYPRESET_SAY_NO_UNDO "greyed: nothing to undo"
+#define KEYPRESET_SAY_NO_UNDO "no layout to undo"
 #define KEYPRESET_SAY_NEW_LIST "the bindings changed since the list was shown: this is the new list"
 #define KEYPRESET_SAY_ALT "this replaces the button that holds +joyaltselector: " \
 	"the alternate layer is out of reach until a button is bound to it again"
 
 static const char *const keypreset_names[] =
 {
-	"WASD with mouse look", "classic Quake II", "the controller's defaults"
+	"WASD and mouse", "classic Quake II", "gamepad's own"
 };
-
-/* greyed with its reason, never hidden */
-static void
-KeyPresetGrey(menuaction_s *a, qboolean grey, const char *why, const char *help)
-{
-	a->generic.flags = grey ? (a->generic.flags | QMF_GRAYED) : (a->generic.flags & ~QMF_GRAYED);
-	a->generic.statusbar = grey ? why : help;
-}
 
 /* the undo, which a change of the game directory drops: it compares the
    bindings by text, and would put an old directory's key back */
@@ -3296,13 +3432,13 @@ KeyPresets_Undoable(void)
 		KeyPreset_FreePlan(&s_keypreset_undo);
 	}
 
-	KeyPresetGrey(&s_keypresets_undo_action, !s_keypreset_undo.applied, KEYPRESET_SAY_NO_UNDO,
-		"puts back what the last preset changed");
+	M_Grey(&s_keypresets_undo_action, QMF_GRAYED, !s_keypreset_undo.applied, KEYPRESET_SAY_NO_UNDO,
+		"the keys as they were before it");
 
 	return s_keypreset_undo.applied;
 }
 
-/* the controls menu closes: Back, Escape, a map change, a disconnect */
+/* the options menu closes: Back, Escape, a map change, a disconnect */
 static void
 KeyPresets_Leave(menuframework_s *m)
 {
@@ -3393,7 +3529,7 @@ KeyPreset_Layout(int top, qboolean draw)
 	const keyplan_t *p = &s_keypreset_shown;
 	const int bottom = s_keypreset_confirm_menu.y - 10;
 	char line[512];
-	int i, y = KeyPreset_TextTop(), range;
+	int i, y = KeyPreset_TextTop() + 12, range;	/* under the title */
 
 	Com_sprintf(line, sizeof(line), (p->num == 1) ? "%s: %d change, none made yet" :
 		p->num ? "%s: %d changes, none made yet" :
@@ -3464,7 +3600,7 @@ KeyPreset_Reset(const char *note)
 	s_keypreset_note = note;
 	s_keypreset_confirm_menu.cursor = 3;
 
-	KeyPresetGrey(&s_keypreset_apply_action, !s_keypreset_shown.num, "greyed: there is no change to make",
+	M_Grey(&s_keypreset_apply_action, QMF_GRAYED, !s_keypreset_shown.num, "there is no change to make",
 		"writes the list; undo is one page back");
 }
 
@@ -3474,6 +3610,7 @@ KeyPresetConfirm_Layout(menuframework_s *m)
 {
 	m->x = viddef.width / 2;
 	m->y = (int)(viddef.height / SCR_GetMenuScale()) - 56;
+	m->titlegap = m->y - KeyPreset_TextTop();
 }
 
 static void
@@ -3481,8 +3618,8 @@ KeyPresetConfirm_MenuDraw(menuframework_s *m)
 {
 	const int next = KeyPreset_Layout(s_keypreset_top, true);
 
-	KeyPresetGrey(&s_keypreset_earlier_action, !s_keypreset_top, "greyed: the list starts here", NULL);
-	KeyPresetGrey(&s_keypreset_later_action, next >= s_keypreset_shown.num, "greyed: the list ends here", NULL);
+	M_Grey(&s_keypreset_earlier_action, QMF_GRAYED, !s_keypreset_top, "the list starts here", NULL);
+	M_Grey(&s_keypreset_later_action, QMF_GRAYED, next >= s_keypreset_shown.num, "the list ends here", NULL);
 
 	Default_MenuDraw(m);
 }
@@ -3575,7 +3712,7 @@ KeyPresetItem(menuaction_s *a, int y, const char *name, void (*callback)(void *)
 	a->generic.callback = callback;
 }
 
-/* a choice of the presets page: its confirm page */
+/* a key layout is chosen: its confirm page */
 static void
 KeyPresetChooseFunc(void *self)
 {
@@ -3591,6 +3728,7 @@ KeyPresetChooseFunc(void *self)
 
 	m->nitems = 0;
 	m->layout = KeyPresetConfirm_Layout;
+	m->title = "Key layout";
 	Menu_Layout(m);
 	KeyPresetItem(&s_keypreset_earlier_action, 0, "earlier", KeyPresetScrollFunc);
 	KeyPresetItem(&s_keypreset_later_action, 10, "later", KeyPresetScrollFunc);
@@ -3626,57 +3764,113 @@ KeyPresetUndoFunc(void *unused)
 }
 
 static void
-KeyPresets_MenuDraw(menuframework_s *m)
+AlwaysRunFunc(void *unused)
 {
+	Cvar_SetValueByPlayer("cl_run", s_mousekeys_run_box.curvalue);
+}
+
+static void
+InvertMouseFunc(void *unused)
+{
+	InvertSpeed(&s_mousekeys_invert_box, m_pitch);
+}
+
+static void
+FreeLookFunc(void *unused)
+{
+	Cvar_SetValueByPlayer("freelook", s_mousekeys_freelook_box.curvalue);
+}
+
+static void
+LookstrafeFunc(void *unused)
+{
+	Cvar_SetValueByPlayer("lookstrafe", s_mousekeys_lookstrafe_box.curvalue);
+}
+
+/* what the rows need, as Options_Update asks it */
+static void
+MouseKeys_Update(void)
+{
+	static const char *const connect = "connect a mouse", *const shows = "shows the changes first; undo below";
+	const int devices = IN_Devices();
+	const qboolean mouse = (devices & INDEV_MOUSE) != 0;
+	int i;
+
+	M_Grey(&s_mousekeys_invert_box, QMF_GRAYED, !mouse, connect, "yes: mouse forward looks down");
+	M_Grey(&s_mousekeys_freelook_box, QMF_GRAYED, !mouse, connect, "the mouse looks up and down too");
+	M_Grey(&s_mousekeys_lookstrafe_box, QMF_GRAYED, !mouse, connect, "sidesteps with the mouse, on mouse look");
+
+	for (i = 0; i < 3; i++)
+	{
+		M_Grey(&s_keypresets_actions[i], QMF_GRAYED, (i == KEYPRESET_PAD) &&
+			!(devices & (INDEV_GAMEPAD | INDEV_TOUCHSTICKS)), "connect a gamepad", shows);
+	}
+
 	KeyPresets_Undoable();
+}
+
+static void
+MouseKeys_MenuDraw(menuframework_s *m)
+{
+	MouseKeys_Update();
 	Default_MenuDraw(m);
 }
 
 static void
-KeyPresets_Layout(menuframework_s *m)
+MouseKeys_List(menulist_s *l, int y, const char *name, void (*callback)(void *), qboolean value)
 {
-	/* the names start 15 letters left of the middle: the longest has 25, and 320 columns hold it */
-	const int x = (int)(-104 * SCR_GetMenuScale());
-	int i;
-
-	for (i = 0; i < 3; i++)
+	static const char *yesno_names[] =
 	{
-		s_keypresets_actions[i].generic.x = x;
-	}
+		"no",
+		"yes",
+		NULL
+	};
 
-	s_keypresets_undo_action.generic.x = x;
-	m->x = viddef.width / 2;
-	Menu_Center(m);
+	l->generic.type = MTYPE_SPINCONTROL;
+	l->generic.x = 0;
+	l->generic.y = y;
+	l->generic.name = name;
+	l->generic.callback = callback;
+	l->itemnames = yesno_names;
+	l->curvalue = value;
 }
 
 static void
-KeyPresetsFunc(void *unused)
+MouseKeysFunc(void *unused)
 {
+	menuframework_s *m = &s_mousekeys_menu;
 	int i;
 
-	s_keypresets_menu.nitems = 0;
+	m->nitems = 0;
+	m->layout = Menu_LayoutColumns;
+	m->title = "Mouse and keys";
+
+	MouseKeys_List(&s_mousekeys_run_box, 0, "always run", AlwaysRunFunc, cl_run->value != 0);
+	s_mousekeys_run_box.generic.statusbar = "the run key then walks";
+	MouseKeys_List(&s_mousekeys_invert_box, 10, "invert look", InvertMouseFunc, m_pitch->value < 0);
+	MouseKeys_List(&s_mousekeys_freelook_box, 20, "free look", FreeLookFunc, freelook->value != 0);
+	MouseKeys_List(&s_mousekeys_lookstrafe_box, 30, "lookstrafe", LookstrafeFunc, lookstrafe->value != 0);
+	Menu_AddItem(&s_mousekeys_menu, (void *)&s_mousekeys_run_box);
+	Menu_AddItem(&s_mousekeys_menu, (void *)&s_mousekeys_invert_box);
+	Menu_AddItem(&s_mousekeys_menu, (void *)&s_mousekeys_freelook_box);
+	Menu_AddItem(&s_mousekeys_menu, (void *)&s_mousekeys_lookstrafe_box);
 
 	for (i = 0; i < 3; i++)
 	{
-		KeyPresetItem(&s_keypresets_actions[i], i * 10, keypreset_names[i], KeyPresetChooseFunc);
-		s_keypresets_actions[i].generic.flags = QMF_LEFT_JUSTIFY;
+		KeyPresetItem(&s_keypresets_actions[i], 50 + i * 10, keypreset_names[i], KeyPresetChooseFunc);
 		s_keypresets_actions[i].generic.localdata[0] = i;
-		s_keypresets_actions[i].generic.statusbar = "shows every change first";
-		Menu_AddItem(&s_keypresets_menu, (void *)&s_keypresets_actions[i]);
+		Menu_AddItem(&s_mousekeys_menu, (void *)&s_keypresets_actions[i]);
 	}
 
-	KeyPresetItem(&s_keypresets_undo_action, 40, "undo the last preset", KeyPresetUndoFunc);
-	s_keypresets_undo_action.generic.flags |= QMF_LEFT_JUSTIFY;
-	Menu_AddItem(&s_keypresets_menu, (void *)&s_keypresets_undo_action);
-	KeyPresets_Undoable();
-	s_keypresets_menu.cursor = 0;	/* not the row it was left on */
-	Menu_SetStatusBar(&s_keypresets_menu, NULL);
-	s_keypresets_menu.layout = KeyPresets_Layout;
-	Menu_Layout(&s_keypresets_menu);
-	s_keypresets_menu.draw = KeyPresets_MenuDraw;
-	s_keypresets_menu.key = Default_MenuKey;
+	KeyPresetItem(&s_keypresets_undo_action, 80, "undo the layout", KeyPresetUndoFunc);
+	Menu_AddItem(&s_mousekeys_menu, (void *)&s_keypresets_undo_action);
+	MouseKeys_Update();
+	m->cursor = 0;	/* not the row it was left on */
+	Menu_Layout(m);
+	m->draw = MouseKeys_MenuDraw;
+	m->key = Default_MenuKey;
 
-	M_PushMenu(&s_keypresets_menu);
+	M_PushMenu(m);
 }
 
 static void
@@ -3684,29 +3878,13 @@ Options_Layout(menuframework_s *m)
 {
 	const float scale = SCR_GetMenuScale();
 
-	m->x = viddef.width / 2;
-	m->y = viddef.height / (2 * scale) - 68;	/* 17 items */
+	m->x = (int)(viddef.width / 2 - 8 * scale);
+	m->y = viddef.height / (2 * scale) - 66;	/* under the picture */
 }
 
 static void
 Options_MenuInit(void)
 {
-	static const char *ogg_shuffle_items[] =
-	{
-		"default",
-		"play once",
-		"sequential",
-		"random",
-		NULL
-	};
-
-	static const char *able_items[] =
-	{
-		"disabled",
-		"enabled",
-		NULL
-	};
-
 	static const char *yesno_names[] =
 	{
 		"no",
@@ -3738,7 +3916,6 @@ Options_MenuInit(void)
 
 	unsigned short int y = 0;
 
-	/* configure controls menu and menu items */
 	s_options_menu.close = KeyPresets_Leave;
 	s_options_menu.banner = "m_banner_options";
 	s_options_menu.nitems = 0;
@@ -3749,75 +3926,95 @@ Options_MenuInit(void)
 	s_options_sfxvolume_slider.generic.x = 0;
 	s_options_sfxvolume_slider.generic.y = y;
 	s_options_sfxvolume_slider.generic.name = "effects volume";
+	s_options_sfxvolume_slider.generic.statusbar = "how loud weapons and monsters are";
 	s_options_sfxvolume_slider.cvar = "s_volume";
 	s_options_sfxvolume_slider.minvalue = 0.0f;
 	s_options_sfxvolume_slider.maxvalue = 1.0f;
+	Menu_AddItem(&s_options_menu, (void *)&s_options_sfxvolume_slider);
 
 	s_options_oggvolume_slider.generic.type = MTYPE_SLIDER;
 	s_options_oggvolume_slider.generic.x = 0;
 	s_options_oggvolume_slider.generic.y = (y += 10);
-	s_options_oggvolume_slider.generic.name = "OGG volume";
+	s_options_oggvolume_slider.generic.name = "music volume";
 	s_options_oggvolume_slider.cvar = "ogg_volume";
 	s_options_oggvolume_slider.minvalue = 0.0f;
 	s_options_oggvolume_slider.maxvalue = 1.0f;
+	Menu_AddItem(&s_options_menu, (void *)&s_options_oggvolume_slider);
 
-	s_options_oggenable_box.generic.type = MTYPE_SPINCONTROL;
-	s_options_oggenable_box.generic.x = 0;
-	s_options_oggenable_box.generic.y = (y += 10);
-	s_options_oggenable_box.generic.name = "OGG music";
-	s_options_oggenable_box.generic.callback = EnableOGGMusic;
-	s_options_oggenable_box.itemnames = able_items;
+	s_options_music_box.generic.type = MTYPE_SPINCONTROL;
+	s_options_music_box.generic.x = 0;
+	s_options_music_box.generic.y = (y += 10);
+	s_options_music_box.generic.name = "music";
+	s_options_music_box.generic.callback = MusicFunc;
+	s_options_music_box.generic.statusbar = "off, or the order of the tracks";
+	s_options_music_box.itemnames = s_options_music_names;
+	Menu_AddItem(&s_options_menu, (void *)&s_options_music_box);
 
-	s_options_oggshuffle_box.generic.type = MTYPE_SPINCONTROL;
-	s_options_oggshuffle_box.generic.x = 0;
-	s_options_oggshuffle_box.generic.y = (y += 10);
-	s_options_oggshuffle_box.generic.name = "OGG playback mode";
-	s_options_oggshuffle_box.generic.callback = OGGShuffleFunc;
-	s_options_oggshuffle_box.itemnames = ogg_shuffle_items;
+	/* what the player holds */
+	s_options_keys_action.generic.type = MTYPE_ACTION;
+	s_options_keys_action.generic.x = 0;
+	s_options_keys_action.generic.y = (y += 20);
+	s_options_keys_action.generic.name = "key bindings...";
+	s_options_keys_action.generic.callback = CustomizeControlsFunc;
+	Menu_AddItem(&s_options_menu, (void *)&s_options_keys_action);
 
 	s_options_sensitivity_slider.generic.type = MTYPE_SLIDER;
 	s_options_sensitivity_slider.generic.x = 0;
-	s_options_sensitivity_slider.generic.y = (y += 20);
-	s_options_sensitivity_slider.generic.name = "mouse speed";
+	s_options_sensitivity_slider.generic.y = (y += 10);
+	s_options_sensitivity_slider.generic.name = "mouse speed...";
+	s_options_sensitivity_slider.generic.open = MouseKeysFunc;
 	s_options_sensitivity_slider.cvar = "sensitivity";
 	s_options_sensitivity_slider.minvalue = 0;
 	s_options_sensitivity_slider.maxvalue = 11;
 	s_options_sensitivity_slider.slidestep = 0.5f;
+	Menu_AddItem(&s_options_menu, (void *)&s_options_sensitivity_slider);
 
-	s_options_alwaysrun_box.generic.type = MTYPE_SPINCONTROL;
-	s_options_alwaysrun_box.generic.x = 0;
-	s_options_alwaysrun_box.generic.y = (y += 10);
-	s_options_alwaysrun_box.generic.name = "always run";
-	s_options_alwaysrun_box.generic.callback = AlwaysRunFunc;
-	s_options_alwaysrun_box.itemnames = yesno_names;
+	s_options_joy_slider.generic.type = MTYPE_SLIDER;
+	s_options_joy_slider.generic.x = 0;
+	s_options_joy_slider.generic.y = (y += 10);
+	s_options_joy_slider.generic.name = "gamepad...";
+	s_options_joy_slider.generic.callback = JoySpeedFunc;
+	s_options_joy_slider.generic.open = CustomizeJoyFunc;
+	s_options_joy_slider.cvar = "joy_sensitivity";
+	s_options_joy_slider.minvalue = 0.0f;
+	s_options_joy_slider.maxvalue = 8.0f;
+	s_options_joy_slider.slidestep = 1.0f;
+	s_options_joy_slider.printformat = "%.0f";
 
-	s_options_invertmouse_box.generic.type = MTYPE_SPINCONTROL;
-	s_options_invertmouse_box.generic.x = 0;
-	s_options_invertmouse_box.generic.y = (y += 10);
-	s_options_invertmouse_box.generic.name = "invert mouse";
-	s_options_invertmouse_box.generic.callback = InvertMouseFunc;
-	s_options_invertmouse_box.itemnames = yesno_names;
+	s_options_joy_box.generic.type = MTYPE_SPINCONTROL;
+	s_options_joy_box.generic.x = 0;
+	s_options_joy_box.generic.y = y;
+	s_options_joy_box.generic.name = "gamepad...";
+	s_options_joy_box.generic.callback = JoyCustomFunc;
+	s_options_joy_box.generic.open = CustomizeJoyFunc;
+	s_options_joy_box.curvalue = 1;
 
-	s_options_lookstrafe_box.generic.type = MTYPE_SPINCONTROL;
-	s_options_lookstrafe_box.generic.x = 0;
-	s_options_lookstrafe_box.generic.y = (y += 10);
-	s_options_lookstrafe_box.generic.name = "lookstrafe";
-	s_options_lookstrafe_box.generic.callback = LookstrafeFunc;
-	s_options_lookstrafe_box.itemnames = yesno_names;
+	/* one row: Options_Update says which of the two stands there */
+	Menu_AddItem(&s_options_menu, (void *)&s_options_joy_slider);
+	Menu_AddItem(&s_options_menu, (void *)&s_options_joy_box);
+	s_options_menu.nitems--;
 
-	s_options_freelook_box.generic.type = MTYPE_SPINCONTROL;
-	s_options_freelook_box.generic.x = 0;
-	s_options_freelook_box.generic.y = (y += 10);
-	s_options_freelook_box.generic.name = "free look";
-	s_options_freelook_box.generic.callback = FreeLookFunc;
-	s_options_freelook_box.itemnames = yesno_names;
+	if (VidRules_Has(PLATITEM_TOUCH))
+	{
+		s_options_touch_box.generic.type = MTYPE_SPINCONTROL;
+		s_options_touch_box.generic.x = 0;
+		s_options_touch_box.generic.y = (y += 10);
+		s_options_touch_box.generic.name = "touch controls...";
+		s_options_touch_box.generic.callback = TouchControlsFunc;
+		s_options_touch_box.generic.open = TouchPageFunc;
+		s_options_touch_box.generic.statusbar = "no: only the buttons for the menus";
+		s_options_touch_box.itemnames = yesno_names;
+		Menu_AddItem(&s_options_menu, (void *)&s_options_touch_box);
+	}
 
 	s_options_crosshair_box.generic.type = MTYPE_SPINCONTROL;
 	s_options_crosshair_box.generic.x = 0;
-	s_options_crosshair_box.generic.y = (y += 10);
+	s_options_crosshair_box.generic.y = (y += 20);
 	s_options_crosshair_box.generic.name = "crosshair";
 	s_options_crosshair_box.generic.callback = CrosshairFunc;
+	s_options_crosshair_box.generic.statusbar = "the mark in the middle of the view";
 	s_options_crosshair_box.itemnames = crosshair_names;
+	Menu_AddItem(&s_options_menu, (void *)&s_options_crosshair_box);
 
 	s_options_crosshair_color_box.generic.type = MTYPE_SPINCONTROL;
 	s_options_crosshair_color_box.generic.x = 0;
@@ -3825,80 +4022,50 @@ Options_MenuInit(void)
 	s_options_crosshair_color_box.generic.name = "crosshair color";
 	s_options_crosshair_color_box.generic.callback = CrosshairColorFunc;
 	s_options_crosshair_color_box.itemnames = crosshair_color_names;
-
-	/*
-	 * Always offered: the page also holds the touch controls (TASK151), which
-	 * must be reachable without a gamepad, and greyed with the reason on a
-	 * machine with no touch screen, never hidden.
-	 */
-	y += 10;
-	s_options_customize_joy_action.generic.type = MTYPE_ACTION;
-	s_options_customize_joy_action.generic.x = 0;
-	s_options_customize_joy_action.generic.y = (y += 10);
-	s_options_customize_joy_action.generic.name = "customize gamepad";
-	s_options_customize_joy_action.generic.callback = CustomizeJoyFunc;
-
-	s_options_customize_options_action.generic.type = MTYPE_ACTION;
-	s_options_customize_options_action.generic.x = 0;
-	s_options_customize_options_action.generic.y = (y += 10);
-	s_options_customize_options_action.generic.name = "customize controls";
-	s_options_customize_options_action.generic.callback = CustomizeControlsFunc;
-
-	s_options_presets_action.generic.type = MTYPE_ACTION;
-	s_options_presets_action.generic.x = 0;
-	s_options_presets_action.generic.y = (y += 10);
-	s_options_presets_action.generic.name = "presets & defaults";	/* 18 letters: all that 320 columns hold */
-	s_options_presets_action.generic.callback = KeyPresetsFunc;
-	s_options_presets_action.generic.statusbar = "WASD, classic, controller defaults";
+	Menu_AddItem(&s_options_menu, (void *)&s_options_crosshair_color_box);
 
 	s_options_defaults_action.generic.type = MTYPE_ACTION;
 	s_options_defaults_action.generic.x = 0;
-	s_options_defaults_action.generic.y = (y += 10);
-	s_options_defaults_action.generic.name = "reset defaults";
+	s_options_defaults_action.generic.y = (y += 20);
 	s_options_defaults_action.generic.callback = ControlsResetDefaultsFunc;
+	Menu_AddItem(&s_options_menu, (void *)&s_options_defaults_action);
 
 	s_options_console_action.generic.type = MTYPE_ACTION;
 	s_options_console_action.generic.x = 0;
 	s_options_console_action.generic.y = (y += 10);
 	s_options_console_action.generic.name = "go to console";
 	s_options_console_action.generic.callback = ConsoleFunc;
-
-	s_options_upscale_action.generic.type = MTYPE_ACTION;
-	s_options_upscale_action.generic.x = 0;
-	s_options_upscale_action.generic.y = (y += 10);
-	s_options_upscale_action.generic.name = "upscale textures";
-	s_options_upscale_action.generic.callback = UpscaleTexturesFunc;
-	s_options_upscale_action.generic.statusbar = "2x or 4x PNG copies of the textures";
+	s_options_console_action.generic.statusbar = "for typed commands";
+	Menu_AddItem(&s_options_menu, (void *)&s_options_console_action);
 
 	ControlsSetMenuItemValues();
+	s_options_reset_refused = false;
+	M_SetArmed(&s_options_reset_armed, 0);
+	M_SetArmed(&s_options_joy_armed, 0);
+	Options_Update();
+}
 
-	Menu_AddItem(&s_options_menu, (void *)&s_options_sfxvolume_slider);
+static void
+Options_MenuDraw(menuframework_s *m)
+{
+	Options_Update();
+	Default_MenuDraw(m);
+}
 
-	Menu_AddItem(&s_options_menu, (void *)&s_options_oggvolume_slider);
-	Menu_AddItem(&s_options_menu, (void *)&s_options_oggenable_box);
-	Menu_AddItem(&s_options_menu, (void *)&s_options_oggshuffle_box);
-	Menu_AddItem(&s_options_menu, (void *)&s_options_sensitivity_slider);
-	Menu_AddItem(&s_options_menu, (void *)&s_options_alwaysrun_box);
-	Menu_AddItem(&s_options_menu, (void *)&s_options_invertmouse_box);
-	Menu_AddItem(&s_options_menu, (void *)&s_options_lookstrafe_box);
-	Menu_AddItem(&s_options_menu, (void *)&s_options_freelook_box);
-	Menu_AddItem(&s_options_menu, (void *)&s_options_crosshair_box);
-	Menu_AddItem(&s_options_menu, (void *)&s_options_crosshair_color_box);
-
-	Menu_AddItem(&s_options_menu, (void *)&s_options_customize_joy_action);
-	Menu_AddItem(&s_options_menu, (void *)&s_options_customize_options_action);
-	Menu_AddItem(&s_options_menu, (void *)&s_options_presets_action);
-	Menu_AddItem(&s_options_menu, (void *)&s_options_defaults_action);
-	Menu_AddItem(&s_options_menu, (void *)&s_options_console_action);
-	Menu_AddItem(&s_options_menu, (void *)&s_options_upscale_action);
+/* the page behind a row may have changed what the row says, with no frame between its last key and this one */
+static const char *
+Options_MenuKey(menuframework_s *m, int key)
+{
+	Options_Update();
+	return Default_MenuKey(m, key);
 }
 
 static void
 M_Menu_Options_f(void)
 {
 	Options_MenuInit();
-	s_options_menu.draw = Default_MenuDraw;
-	s_options_menu.key  = Default_MenuKey;
+	s_options_menu.draw = Options_MenuDraw;
+	s_options_menu.key  = Options_MenuKey;
 
 	M_PushMenu(&s_options_menu);
 }
@@ -4614,6 +4781,7 @@ Mods_MenuInit(void)
 
 	s_mods_menu.x = viddef.width * 0.50;
 	s_mods_menu.nitems = 0;
+	s_mods_menu.title = "Mods";
 
 	s_mods_list.generic.type = MTYPE_SPINCONTROL;
 	s_mods_list.generic.name = "mod";
@@ -4781,21 +4949,21 @@ Game_MenuInit(void)
 	s_load_game_action.generic.flags = QMF_LEFT_JUSTIFY;
 	s_load_game_action.generic.x = 0;
 	s_load_game_action.generic.y = 50;
-	s_load_game_action.generic.name = "load game";
+	s_load_game_action.generic.name = "load game...";
 	s_load_game_action.generic.callback = LoadGameFunc;
 
 	s_save_game_action.generic.type = MTYPE_ACTION;
 	s_save_game_action.generic.flags = QMF_LEFT_JUSTIFY;
 	s_save_game_action.generic.x = 0;
 	s_save_game_action.generic.y = 60;
-	s_save_game_action.generic.name = "save game";
+	s_save_game_action.generic.name = "save game...";
 	s_save_game_action.generic.callback = SaveGameFunc;
 
 	s_credits_action.generic.type = MTYPE_ACTION;
 	s_credits_action.generic.flags = QMF_LEFT_JUSTIFY;
 	s_credits_action.generic.x = 0;
 	s_credits_action.generic.y = 70;
-	s_credits_action.generic.name = "credits";
+	s_credits_action.generic.name = "credits...";
 	s_credits_action.generic.callback = CreditsFunc;
 
 	Menu_AddItem(&s_game_menu, (void *)&s_easy_game_action);
@@ -4813,7 +4981,7 @@ Game_MenuInit(void)
 		s_mods_action.generic.flags = QMF_LEFT_JUSTIFY;
 		s_mods_action.generic.x = 0;
 		s_mods_action.generic.y = 90;
-		s_mods_action.generic.name = "mods";
+		s_mods_action.generic.name = "mods...";
 		s_mods_action.generic.callback = ModsFunc;
 
 		Menu_AddItem(&s_game_menu, (void *)&s_blankline);
@@ -5558,36 +5726,30 @@ JoinServer_MenuInit(void)
 {
 	int i;
 
+	const int y = VidRules_Row(PLATITEM_ADDRESSBOOK, 10);
+
 	s_joinserver_menu.nitems = 0;
 	s_joinserver_menu.layout = JoinServer_Layout;
 	s_joinserver_menu.banner = "m_banner_join_server";
 
 	s_joinserver_address_book_action.generic.type = MTYPE_ACTION;
-	s_joinserver_address_book_action.generic.name = "address book";
+	s_joinserver_address_book_action.generic.name = "address book...";
 	s_joinserver_address_book_action.generic.flags = QMF_LEFT_JUSTIFY;
 	s_joinserver_address_book_action.generic.x = 0;
 	s_joinserver_address_book_action.generic.y = 0;
 	s_joinserver_address_book_action.generic.callback = AddressBookFunc;
 
-#if defined(__APPLE__) && TARGET_OS_TV
-	/* tvOS has no keyboard to type a server address with (TASK23): the
-	   entry stays, greyed with its reason; a server found on the local
-	   network is still joined from the list below it */
-	s_joinserver_address_book_action.generic.flags |= QMF_GRAYED;
-	s_joinserver_address_book_action.generic.statusbar = "typing an address needs a keyboard, which tvOS does not have";
-#endif
-
 	s_joinserver_search_action.generic.type = MTYPE_ACTION;
 	s_joinserver_search_action.generic.name = "refresh server list";
 	s_joinserver_search_action.generic.flags = QMF_LEFT_JUSTIFY;
 	s_joinserver_search_action.generic.x = 0;
-	s_joinserver_search_action.generic.y = 10;
+	s_joinserver_search_action.generic.y = y;
 	s_joinserver_search_action.generic.callback = SearchLocalGamesFunc;
 	s_joinserver_search_action.generic.statusbar = "search for servers";
 
 	s_joinserver_server_title.generic.type = MTYPE_SEPARATOR;
-	s_joinserver_server_title.generic.name = "connect to...";
-	s_joinserver_server_title.generic.y = 30;
+	s_joinserver_server_title.generic.name = "connect to";
+	s_joinserver_server_title.generic.y = y + 20;
 
 	for (i = 0; i < MAX_LOCAL_SERVERS; i++)
 	{
@@ -5595,13 +5757,16 @@ JoinServer_MenuInit(void)
 		s_joinserver_server_actions[i].generic.name = local_server_names[i];
 		s_joinserver_server_actions[i].generic.flags = QMF_LEFT_JUSTIFY;
 		s_joinserver_server_actions[i].generic.x = 0;
-		s_joinserver_server_actions[i].generic.y = 40 + i * 10;
+		s_joinserver_server_actions[i].generic.y = y + 30 + i * 10;
 		s_joinserver_server_actions[i].generic.callback = JoinServerFunc;
 		s_joinserver_server_actions[i].generic.statusbar =
 			local_server_netadr_strings[i];
 	}
 
-	Menu_AddItem(&s_joinserver_menu, &s_joinserver_address_book_action);
+	if (VidRules_Has(PLATITEM_ADDRESSBOOK))
+	{
+		Menu_AddItem(&s_joinserver_menu, &s_joinserver_address_book_action);
+	}
 	Menu_AddItem(&s_joinserver_menu, &s_joinserver_server_title);
 	Menu_AddItem(&s_joinserver_menu, &s_joinserver_search_action);
 
@@ -5613,6 +5778,9 @@ JoinServer_MenuInit(void)
 	Menu_Layout(&s_joinserver_menu);
 
 	SearchLocalGames();
+
+	/* without the address book the first item is a heading, on which no cursor stands */
+	Menu_AdjustCursor(&s_joinserver_menu, 1);
 }
 
 static void
@@ -5895,8 +6063,8 @@ StartServer_Layout(menuframework_s *m)
 	const float scale = SCR_GetMenuScale();
 
 	m->x = (int)(viddef.width * 0.50f);
-	s_startserver_dmoptions_action.generic.x = 24 * scale;
-	s_startserver_start_action.generic.x = 24 * scale;
+	s_startserver_dmoptions_action.generic.x = 16 * scale;	/* 20 letters, up to the edge of 320 columns */
+	s_startserver_start_action.generic.x = 16 * scale;
 	Menu_Center(m);
 }
 
@@ -6035,7 +6203,7 @@ StartServer_MenuInit(void)
 
 	y += 18;
 	s_startserver_dmoptions_action.generic.type = MTYPE_ACTION;
-	s_startserver_dmoptions_action.generic.name = " deathmatch flags";
+	s_startserver_dmoptions_action.generic.name = " deathmatch flags...";
 	s_startserver_dmoptions_action.generic.flags = QMF_LEFT_JUSTIFY;
 	s_startserver_dmoptions_action.generic.y = y;
 	s_startserver_dmoptions_action.generic.statusbar = NULL;
@@ -6293,7 +6461,11 @@ DMFlagCallback(void *self)
 	}
 
 setvalue:
-	Cvar_SetValue("dmflags", (float)flags);
+	/* the page that opens asks for the line under it alone */
+	if (f)
+	{
+		Cvar_SetValue("dmflags", (float)flags);
+	}
 
 	Com_sprintf(dmoptions_statusbar, sizeof(dmoptions_statusbar),
 				"dmflags = %d", flags);
@@ -6313,7 +6485,8 @@ DMOptions_MenuInit(void)
 	int dmflags = Cvar_VariableValue("dmflags");
 	unsigned short int y = 0;
 
-	s_dmoptions_menu.x = (int)(viddef.width * 0.50f);
+	s_dmoptions_menu.layout = Menu_LayoutColumns;
+	s_dmoptions_menu.title = "Deathmatch flags";
 	s_dmoptions_menu.nitems = 0;
 
 	s_falls_box.generic.type = MTYPE_SPINCONTROL;
@@ -6541,7 +6714,7 @@ DMOptions_MenuInit(void)
 		Menu_AddItem(&s_dmoptions_menu, &s_no_nukes_box);
 	}
 
-	Menu_Center(&s_dmoptions_menu);
+	Menu_Layout(&s_dmoptions_menu);
 
 	/* set the original dmflags statusbar */
 	DMFlagCallback(0);
@@ -6564,7 +6737,6 @@ M_Menu_DMOptions_f(void)
 
 static menuframework_s s_downloadoptions_menu;
 
-static menuseparator_s s_download_title;
 static menulist_s s_allow_download_box;
 
 static menulist_s s_allow_download_maps_box;
@@ -6600,16 +6772,6 @@ DownloadCallback(void *self)
 }
 
 static void
-DownloadOptions_Layout(menuframework_s *m)
-{
-	const float scale = SCR_GetMenuScale();
-
-	m->x = (int)(viddef.width * 0.50f);
-	s_download_title.generic.x = 48 * scale;
-	Menu_Center(m);
-}
-
-static void
 DownloadOptions_MenuInit(void)
 {
 	static const char *yes_no_names[] =
@@ -6619,15 +6781,12 @@ DownloadOptions_MenuInit(void)
 	unsigned short int y = 0;
 
 	s_downloadoptions_menu.nitems = 0;
-	s_downloadoptions_menu.layout = DownloadOptions_Layout;
-
-	s_download_title.generic.type = MTYPE_SEPARATOR;
-	s_download_title.generic.name = "Download Options";
-	s_download_title.generic.y = y;
+	s_downloadoptions_menu.layout = Menu_LayoutColumns;
+	s_downloadoptions_menu.title = "Download options";
 
 	s_allow_download_box.generic.type = MTYPE_SPINCONTROL;
 	s_allow_download_box.generic.x = 0;
-	s_allow_download_box.generic.y = y += 20;
+	s_allow_download_box.generic.y = y;
 	s_allow_download_box.generic.name = "allow downloading";
 	s_allow_download_box.generic.callback = DownloadCallback;
 	s_allow_download_box.itemnames = yes_no_names;
@@ -6647,7 +6806,7 @@ DownloadOptions_MenuInit(void)
 	s_allow_download_players_box.generic.type = MTYPE_SPINCONTROL;
 	s_allow_download_players_box.generic.x = 0;
 	s_allow_download_players_box.generic.y = y += 10;
-	s_allow_download_players_box.generic.name = "player models/skins";
+	s_allow_download_players_box.generic.name = "players and skins";
 	s_allow_download_players_box.generic.callback = DownloadCallback;
 	s_allow_download_players_box.itemnames = yes_no_names;
 	s_allow_download_players_box.curvalue =
@@ -6671,7 +6830,6 @@ DownloadOptions_MenuInit(void)
 	s_allow_download_sounds_box.curvalue =
 		(Cvar_VariableValue("allow_download_sounds") != 0);
 
-	Menu_AddItem(&s_downloadoptions_menu, &s_download_title);
 	Menu_AddItem(&s_downloadoptions_menu, &s_allow_download_box);
 
 	Menu_AddItem(&s_downloadoptions_menu, &s_allow_download_maps_box);
@@ -6680,12 +6838,6 @@ DownloadOptions_MenuInit(void)
 	Menu_AddItem(&s_downloadoptions_menu, &s_allow_download_sounds_box);
 
 	Menu_Layout(&s_downloadoptions_menu);
-
-	/* skip over title */
-	if (s_downloadoptions_menu.cursor == 0)
-	{
-		s_downloadoptions_menu.cursor = 1;
-	}
 }
 
 static void
@@ -7300,6 +7452,7 @@ PlayerConfig_MenuInit(void)
 
 	s_player_config_menu.nitems = 0;
 	s_player_config_menu.layout = PlayerConfig_Layout;
+	s_player_config_menu.title = "Player setup";
 	Menu_Layout(&s_player_config_menu);
 
 	s_player_name_field.generic.type = MTYPE_FIELD;
@@ -7366,7 +7519,7 @@ PlayerConfig_MenuInit(void)
 	s_player_rate_box.itemnames = rate_names;
 
 	s_player_download_action.generic.type = MTYPE_ACTION;
-	s_player_download_action.generic.name = "download options";
+	s_player_download_action.generic.name = "download options...";
 	s_player_download_action.generic.flags = QMF_LEFT_JUSTIFY;
 	s_player_download_action.generic.y = 186;
 	s_player_download_action.generic.statusbar = NULL;
@@ -7673,6 +7826,13 @@ Walk_Name(const menuframework_s *m)
 	return "(unnamed)";
 }
 
+/* a slider or a list with a page behind it, which opens whether its value is greyed or not (Menu_OpenRow) */
+static qboolean
+Walk_Door(const menucommon_s *it)
+{
+	return it->open && !(it->flags & QMF_SHUT);
+}
+
 static qboolean
 Walk_Selectable(const menuframework_s *m, int i)
 {
@@ -7816,7 +7976,8 @@ Walk_Screen(int depth)
 	 * binding screens' dark labels are not greyed settings) is shown with
 	 * its reason, and select, left and right change nothing: not its value
 	 * (the slider's cvar, the list's choice), the screen, the cursor, the
-	 * status bar or the commands queued.
+	 * status bar or the commands queued. Select opens the page behind one
+	 * (TASK384), with the items below.
 	 */
 	for (i = 0; i < m->nitems && !Walk_BindingScreen(m); i++)
 	{
@@ -7859,7 +8020,7 @@ Walk_Screen(int depth)
 		statusbar = m->statusbar;
 		queued = cmd_text.cursize;
 
-		for (k = 0; k < 3 && Walk_On(m, depth); k++)
+		for (k = Walk_Door(it); k < 3 && Walk_On(m, depth); k++)
 		{
 			Walk_Key((k == 0) ? K_ENTER : ((k == 1) ? K_LEFTARROW : K_RIGHTARROW));
 		}
@@ -7883,7 +8044,7 @@ Walk_Screen(int depth)
 		walk_greyset++;
 	}
 
-	/* select on every action item; a screen it opens is walked, then left with back */
+	/* select on every action item, and on a row with a page behind it; a screen it opens is walked, then left with back */
 	for (i = 0; i < m->nitems; i++)
 	{
 		menucommon_s *it = (menucommon_s *)m->items[i];
@@ -7893,7 +8054,7 @@ Walk_Screen(int depth)
 		qboolean binding, grayed;
 		int cursor = -1, queued = 0;
 
-		if (!Walk_Selectable(m, i) || (it->type != MTYPE_ACTION && it->type != MTYPE_BITMAP))
+		if (!Walk_Selectable(m, i) || (it->type != MTYPE_ACTION && it->type != MTYPE_BITMAP && !Walk_Door(it)))
 		{
 			continue;
 		}
@@ -7915,7 +8076,7 @@ Walk_Screen(int depth)
 			grayed = false;
 			binds = Walk_Bindings();
 		}
-		else if (it->flags & QMF_GRAYED)
+		else if ((it->flags & QMF_GRAYED) && !it->open)
 		{
 			/* greyed, never hidden: reached, shown with its reason, and
 			   select does nothing on it (Menu_SelectItem) */

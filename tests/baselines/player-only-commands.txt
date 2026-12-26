@@ -50,6 +50,7 @@
 # register it with Cmd_AddPlayerCommand (the renderers cannot call it, see
 # ref.h), make its line a command line, and name it at the top of
 # doc/050_commands.md.
+command bind_gamepad
 command condump
 command import_md5
 command in_probe
@@ -104,6 +105,7 @@ reader src/client/keybind.c Key_PadDefaultsFill 1 refuse server text gets no def
 reader src/client/keybind.c Key_RestoreBinding 1 refuse server text puts no saved binding back
 reader src/client/keybind.c Key_SetBinding 1 mark records that a server line bound the key
 reader src/client/menu/videomenu.c GfxLeave 1 refuse a graphics preset waiting on the page that a server's line closes is dropped, not written
+reader src/client/menu/videomenu.c LeavePage 1 refuse the values of the preset in force that a server wrote again stay the server's when its line closes the page (TASK384)
 reader src/common/cmdparser.c Cmd_Alias_f 1 mark records that a server line defined the alias
 reader src/common/cmdparser.c Cmd_ExecRefused 1 refuse a line with a server's own words in it runs no file whose name does not end in .cfg (FIX456)
 reader src/common/cmdparser.c Cmd_Exec_f 1 mark a server's exec is not recorded as loading the player's own configuration

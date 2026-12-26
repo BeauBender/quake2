@@ -66,7 +66,7 @@ static qboolean video_real;
 static cvar_t metal = { .name = "vid_renderer", .string = "metal" };
 cvar_t *vid_renderer = &metal, *vid_fullscreen = &cvar;
 char vid_loaded_renderer[32] = "metal";
-static struct { char name[32], value[32]; } video_set[16];	/* what its items wrote (TASK335) */
+static struct { char name[32], value[32]; } video_set[64];	/* what its items wrote (TASK335) */
 static int num_video_set, restarts;
 void VID_Restart_f(void) { restarts++; }
 static qboolean box_drawn;	/* whether a message box is drawn */
@@ -76,6 +76,8 @@ qboolean R_EndWorldRenderpass(void) { return box_drawn; }
 static const char *cvar_text = "";
 static qboolean cvar_server;
 static char written[1024];
+static int written_other;	/* of them, those with another value or another writer than the cvar has */
+const char *Cvar_VariableString(const char *n);
 qboolean Cvar_ServerWrote(const char *n) { (void)n; return cvar_server; }
 qboolean Cvar_LoadWrote(const char *n) { (void)n; return false; }
 void Cvar_HoldMarks(qboolean hold) { (void)hold; }
@@ -85,12 +87,40 @@ Cvar_SetBack(const char *n, const char *v, int whose)
 	size_t len = strlen(written);
 
 	effects++;
+	written_other += strcmp(v, Cvar_VariableString(n)) || (whose != 0) != (cvar_server != 0);
 	snprintf(written + len, sizeof(written) - len, "%s=%s %s\n", n, v, whose ? "server" : "player");
+}
+
+static int walk_bare = -1;	/* menuwalk.h's: -1 while it does not run */
+static qboolean walk_saved;	/* its too: the configuration was another device's */
+
+/* TASK384: what is connected, whether the player set the stick speeds one by one, and how often they gave way */
+#define ALL_DEVICES (INDEV_KEYBOARD | INDEV_MOUSE | INDEV_GAMEPAD)
+static int devices = ALL_DEVICES, joy_applied;
+static qboolean joy_custom;
+int IN_Devices(void) { return (walk_bare == 1) ? 0 : devices; }
+qboolean IN_MatchJoyPreset(void) { return !joy_custom; }
+void IN_ApplyJoyPreset(void) { joy_applied++; }
+
+/* cl_upscale.c's never greys the item without a reason either (test_cl_upscale.c) */
+int
+CL_UpscaleVTItem(int available, const char *why, upscale_vt_fetch_t fetch, char *status, size_t size)
+{
+	(void)available, (void)why, (void)fetch;
+	snprintf(status, size, "unsupported");
+	return 0;
 }
 
 const char *
 Cvar_VariableString(const char *n)
 {
+	static const char *const able[][3] = {
+		{ "r_metalfx_modes", "15", "1" }, { "r_rt_available", "1", "0" }, { "r_hdr_headroom", "4", "1" },
+		{ "r_mode", "4", "4" }, { "skin", "one/one", "one/one" }, { "joy_advanced", "1", "0" }
+	};
+	/* the most that a Vision Pro can do: MetalFX has the spatial scaler alone there. And what a configuration from
+	   another device may hold, which its lists do not have: the scaler "denoised" and the denoiser "MetalFX" */
+	static const char *const vision[][2] = { { "r_metalfx_modes", "3" }, { "r_metalfx", "3" }, { "r_rt_denoiser", "2" } };
 	static const char *const set[][2] = {
 		{ "r_metalfx_modes", "15" }, { "r_rt_available", "1" }, { "r_gpu", "11 Apple M6" }, { "optimize_target", "60" },
 		{ "vid_preset_saved", "preset=1:1:0.5" }, { "optimize_rank", "rt resolution hdr upscale denoise presentation" },
@@ -106,6 +136,23 @@ Cvar_VariableString(const char *n)
 		}
 	}
 
+	for (int i = 0; walk_bare == 0 && VidRules_Platform() == VIDPLAT_VISIONOS && i < (walk_saved ? 3 : 1); i++)
+	{
+		if (!strcmp(n, vision[i][0]))
+		{
+			return vision[i][1];
+		}
+	}
+
+	/* TASK384: a device that has no scaler, no ray tracing and a display with no headroom, or all of them */
+	for (size_t i = 0; walk_bare >= 0 && i < ARRLEN(able); i++)
+	{
+		if (!strcmp(n, able[i][0]))
+		{
+			return able[i][1 + walk_bare];
+		}
+	}
+
 	for (size_t i = 0; video_real && i < ARRLEN(set); i++)
 	{
 		if (!strcmp(n, set[i][0]))
@@ -116,7 +163,8 @@ Cvar_VariableString(const char *n)
 
 	for (int i = 0; video_real && i < VidRules_GfxNum(); i++)
 	{
-		const char *v = VidRules_GfxValue(VidRules_GfxFit(VIDGFX_BALANCED, 1, 0, 0, 1, VIDMFX_ALL), i, VIDMFX_ALL, 0);
+		const int mask = (VidRules_Platform() == VIDPLAT_VISIONOS) ? VIDMFX_OFF | VIDMFX_SPATIAL : VIDMFX_ALL;
+		const char *v = VidRules_GfxValue(VidRules_GfxFit(VIDGFX_BALANCED, 1, 0, 0, 1, mask), i, mask, 0);
 
 		if (v && !strcmp(n, VidRules_GfxRow(i)->cvar))
 		{
@@ -127,14 +175,27 @@ Cvar_VariableString(const char *n)
 	return cvar_text;
 }
 
-/* no run is on and none has ended; B is no preset */
+/* no run is on and none has ended; B is no preset. For the walk one has ended on the device that can do it all, with the
+   longest list of changes: a result sets at most OPT_NCV settings (optimize.c) */
 int
 Optimize_View(vidoptres_in_t *in, const char *before[RTPRESET_MAXROWS], const char *after[RTPRESET_MAXROWS])
 {
-	(void)before;
-	(void)after;
 	memset(in, 0, sizeof(*in));
-	return 0;
+
+	if (walk_bare != 0)
+	{
+		return 0;
+	}
+
+	*in = (vidoptres_in_t){ .outcome = VIDOPTRES_MET, .target_ms = 16.7f, .start_ms = 30, .result_ms = 16, .nchanges = OPT_NCV };
+
+	for (int i = 0; i < VidRules_PresetNum(); i++)
+	{
+		before[i] = "1";
+		after[i] = (i < OPT_NCV) ? "0" : "1";
+	}
+
+	return VidRules_PresetNum();
 }
 void RTPreset_GetState(rtpreset_state_t *st) { memset(st, 0, sizeof(*st)); }
 
@@ -167,6 +228,7 @@ VideoSet(const char *n, const char *v)
 	}
 }
 float Cvar_OwnNumber(const char *n) { return Cvar_VariableValue(n); }
+float Cvar_PlayersNumber(const char *n) { return Cvar_VariableValue(n); }
 void Cvar_SetValueByPlayer(const char *n, float v) { Cvar_SetValue(n, v); }
 void Cvar_SetByPlayer(const char *n, const char *v) { VideoSet(n, v); }
 void Cvar_PutBack(const char *n, const char *v, int whose) { (void)whose; VideoSet(n, v); }
@@ -177,7 +239,8 @@ strlist_t FS_ListMods(void) { effects++; return (strlist_t){0}; }
 static int unpaused; /* how often the game was let run again */
 cvar_t *Cvar_Set(const char *n, const char *v) { effects++; unpaused += !strcmp(n, "paused") && !strcmp(v, "0"); return &cvar; }
 void Cbuf_AddText(const char *t) { effects++; snprintf(command, sizeof(command), "%s", t); }
-qboolean Cbuf_Fits(size_t n) { (void)n; return true; }	/* a full buffer is tests/unit/test_menu_saved.c's (FIX526) */
+static qboolean cbuf_full;	/* the real rule is tests/unit/test_menu_saved.c's (FIX526, TASK384) */
+qboolean Cbuf_Fits(size_t n) { (void)n; return !cbuf_full; }
 void Cbuf_InsertText(char *t) { effects++; snprintf(command, sizeof(command), "%s", t); }
 void Sys_RemoveDir(const char *n) { snprintf(removed, sizeof(removed), "%s", n); }
 static qboolean fake_named; /* the comment is the name of the slot it is read from */
@@ -190,7 +253,8 @@ SV_SaveSlotState(const char *slot, char comment[SAVE_COMMENT_CHARS])
 		(fake_state == SAVE_DAMAGED) ? "<damaged>" : fake_named ? slot : fake_comment);
 	return fake_state;
 }
-int FS_LoadFile(const char *n, void **b) { (void)n; *b = NULL; effects++; return -1; }
+static qboolean yq2_there;	/* asked for with no buffer, which only looks */
+int FS_LoadFile(const char *n, void **b) { if (!b) return (yq2_there && !strcmp(n, "yq2.cfg")) ? 1 : -1; *b = NULL; effects++; return -1; }
 strlist_t FS_ListFiles2(const char *n, unsigned m, unsigned c) { (void)n; (void)m; (void)c; effects++; return (strlist_t){0}; }
 void StrList_Init(strlist_t *l, int c) { (void)c; memset(l, 0, sizeof(*l)); }
 int Com_ServerState(void) { return 1; }
@@ -228,6 +292,8 @@ Z_Free(void *v)
 	zone_blocks--;
 	free((size_t *)v - 2);
 }
+static int bottom_black;	/* the empty bar where a help line would be */
+void Draw_Fill(int x, int y, int w, int h, int c) { (void)x; bottom_black += !c && y + h == viddef.height && w == viddef.width; }
 void Draw_GetPicSize(int *w, int *h, const char *n) { (void)n; *w = 150; *h = 32; }
 static qboolean fake_same; /* every name is the one looked for */
 int Q_stricmp(const char *a, const char *b) { return fake_same ? 0 : strcasecmp(a, b); }
@@ -864,7 +930,7 @@ test_popup(void)
 static void
 test_upscale_pages(void)
 {
-	const char *busy = "greyed: a run is under way";
+	const char *busy = "a run is under way";
 
 	/* more needed than is free: Start is greyed with the reason and does nothing */
 	up_plan = (upscale_plan_t){ 7, 3ull << 30, 1ull << 30, 1 };
@@ -877,7 +943,7 @@ test_upscale_pages(void)
 	CHECK(strstr(s_upscale_confirm_text, "7 files to make, 2x with scale2x\nabout 3072 MB needed, 1024 MB free\n") == s_upscale_confirm_text);
 	CHECK(strstr(s_upscale_confirm_text, "can take minutes") != NULL);
 	CHECK(s_upscale_start_action.generic.flags & QMF_GRAYED);
-	CHECK(!strcmp(s_upscale_start_action.generic.statusbar, "greyed: about 3072 MB are needed and 1024 MB are free"));
+	CHECK(!strcmp(s_upscale_start_action.generic.statusbar, "needs 3072 MB, 1024 MB are free"));
 	command[0] = '\0';
 	s_upscale_confirm_menu.cursor = 0;
 	M_Keydown(K_ENTER);
@@ -1100,7 +1166,7 @@ Keep(kept_t *k, const menuframework_s *m)
 {
 	memset(k, 0, sizeof(*k));
 	memcpy(&k->m, m, sizeof(*m));
-	k->m.x = k->m.y = k->m.placed_width = k->m.placed_height = 0;
+	k->m.x = k->m.y = k->m.titlegap = k->m.placed_width = k->m.placed_height = 0;
 	k->m.placed_scale = 0;
 
 	for (int i = 0; i < m->nitems; i++)
@@ -1236,7 +1302,7 @@ static void
 OpenKeyPresets(void)
 {
 	M_Menu_Options_f();
-	KeyPresetsFunc(NULL);
+	MouseKeysFunc(NULL);
 }
 
 static void
@@ -1329,11 +1395,20 @@ test_turn_with_a_menu_open(void)
 	num_video_set = 0;
 }
 
+static void OpenVideoPage(const char *const *way);
+
+static void
+OpenRayTracing(void)
+{
+	OpenVideoPage((const char *const[]){ "ray tracing...", NULL });
+}
+
 /*
  * FIX458: where the menus with a layout function of their own stand on an
  * iPhone 17 in landscape. Opening one and following a turn share that
  * function, so the test above compares it with itself; these numbers are the
- * code's from before there was one. A row: the function, what opens the
+ * code's from before there was one, but for the pages that TASK384 gave a
+ * title or moved to the middle of the columns. A row: the function, what opens the
  * menu, the menu's place, then its items' places in their order.
  */
 static const struct { const char *layout; void (*open)(void); const char *places; } stands[] = {
@@ -1341,16 +1416,16 @@ static const struct { const char *layout; void (*open)(void); const char *places
 		"0,60: 30,81 30,118 335,91 335,131 335,171 335,211 335,251"},
 	{"Multiplayer_Layout", M_Menu_Multiplayer_f,
 		"933,171: 0,0 0,10 0,20 0,30"},
+	{"Menu_LayoutColumns", M_Menu_DownloadOptions_f,
+		"1101,171: 0,0 0,20 0,30 0,40 0,50"},
 	{"Stick_Layout", M_Menu_Stick_f,
-		"1125,112: 0,0 144,22 0,36 0,46 0,56 144,78 0,92 0,102 0,112 144,134 0,148"},
+		"1101,122: 0,0 144,22 0,36 0,46 0,56 144,78 0,92 0,102 0,112 144,134 0,148"},
 	{"Gyro_Layout", M_Menu_Gyro_f,
-		"1125,113: 0,0 0,10 0,20 0,40 0,50 0,70 0,80 0,100 176,120 176,130 0,145"},
+		"1101,123: 0,0 0,10 0,20 0,40 0,50 0,70 0,80 0,100 324,120 240,130 0,145"},
 	{"KeyPresetConfirm_Layout", OpenKeyPresetConfirm,
 		"1125,326: 0,0 0,10 0,20 0,30"},
-	{"KeyPresets_Layout", OpenKeyPresets,
-		"1125,166: -312,0 -312,10 -312,20 -312,40"},
 	{"Options_Layout", M_Menu_Options_f,
-		"1125,123: 0,0 0,10 0,20 0,30 0,50 0,60 0,70 0,80 0,90 0,100 0,110 0,130 0,140 0,150 0,160 0,170 0,180"},
+		"1101,125: 0,0 0,10 0,20 0,40 0,50 0,60 0,80 0,90 0,110 0,120"},
 	{"LoadGame_Layout", M_Menu_LoadGame_f,
 		"765,133: 0,0 0,20 0,30 0,40 0,50 0,60 0,70 0,80 0,90 0,100 0,110 0,120 0,130 0,140 0,150"},
 	{"SaveGame_Layout", M_Menu_SaveGame_f,
@@ -1358,15 +1433,15 @@ static const struct { const char *layout; void (*open)(void); const char *places
 	{"JoinServer_Layout", M_Menu_JoinServer_f,
 		"765,131: 0,0 240,30 0,10 0,40 0,50 0,60 0,70 0,80 0,90 0,100 0,110"},
 	{"StartServer_Layout", M_Menu_StartServer_f,
-		"1125,112: 0,18 0,38 0,56 0,74 0,92 0,110 72,128 72,148"},
-	{"DownloadOptions_Layout", M_Menu_DownloadOptions_f,
-		"1125,151: 144,0 0,20 0,40 0,50 0,60 0,70"},
+		"1125,112: 0,18 0,38 0,56 0,74 0,92 0,110 48,128 48,148"},
 	{"AddressBook_Layout", M_Menu_AddressBook_f,
 		"699,133: 0,0 0,18 0,36 0,54 0,72 0,90 0,108 0,126 0,144"},
 	{"PlayerConfig_Layout", M_Menu_PlayerConfig_f,
 		"840,94: 0,0 240,119 -24,60 -168,70 -48,84 -168,94 96,108 -168,118 168,156 -168,166 -72,186"},
 	{"AskLayout", OpenQuestion,
 		"957,206: 0,0 0,10"},
+	{"Menu_LayoutLeft", OpenRayTracing,
+		"675,106: 0,10 0,20 0,30 0,40 0,50 0,70 0,80 0,90 0,100 0,110 0,120 0,130 0,150 0,160 0,170"},
 };
 
 /* after the test above, which has filled the lists that these menus read */
@@ -1553,6 +1628,10 @@ test_turn_with_the_pad_over_a_menu(void)
 }
 
 /* TASK337 slice 3: the presets pages, driven as a player drives them */
+/* the rows of Mouse and keys: a layout's, and the undo (TASK384) */
+#define KP_PAGE(preset) (4 + (preset))
+#define KP_UNDO 7
+
 /* a frame, which places the page again when the screen has turned */
 static const char *
 kp_draw(void)
@@ -1592,14 +1671,14 @@ kp_open(int preset)
 	M_ForceMenuOff();
 	M_Menu_Options_f();
 
-	for (i = 0; s_options_menu.items[i] != &s_options_presets_action; i++)
+	for (i = 0; s_options_menu.items[i] != &s_options_sensitivity_slider; i++)
 	{
 	}
 
 	s_options_menu.cursor = 0;	/* another row: a press gets there by its place alone */
 	kp_choose(i, kp_how);
-	CHECK(M_GetActiveMenu() == &s_keypresets_menu && s_keypresets_menu.nitems == 4);
-	kp_choose(preset, kp_how);
+	CHECK(M_GetActiveMenu() == &s_mousekeys_menu && s_mousekeys_menu.nitems == 8);
+	kp_choose(KP_PAGE(preset), kp_how);
 	CHECK(M_GetActiveMenu() == &s_keypreset_confirm_menu);
 	/* the choice the page starts on is to go back */
 	CHECK(Menu_ItemAtCursor(&s_keypreset_confirm_menu) == &s_keypreset_back_action);
@@ -1652,7 +1731,7 @@ test_keypresets(void)
 	Key_SetBinding(K_UPARROW, "+forward");
 	Key_SetBinding('p', "say hi");
 
-	/* "presets & defaults" and each preset open by Enter, by the controller's A and by a pointer press */
+	/* Mouse and keys and each layout open by Enter, by the controller's A and by a pointer press */
 	for (kp_how = 0; kp_how < 3; kp_how++)
 	{
 		for (n = 0; n < 3; n++)
@@ -1670,7 +1749,7 @@ test_keypresets(void)
 	kp_open(KEYPRESET_WASD);
 	n = s_keypreset_shown.num;
 	CHECK(n == 19 && strstr(kp_draw(), ": 19 changes,"));
-	CHECK(strstr(drawn, "w: now unbound, then +forward") && strstr(drawn, "changes 1 to "));
+	CHECK(strstr(drawn, ": now unbound, then ") && strstr(drawn, "changes 1 to "));
 	CHECK(s_keypreset_earlier_action.generic.flags & QMF_GRAYED);
 
 	for (seen = screens = 0; screens < 5; screens++)
@@ -1705,9 +1784,9 @@ test_keypresets(void)
 	kp_open(KEYPRESET_WASD);
 	CHECK(kp_on_screen());
 	M_Keydown(K_ESCAPE);
-	CHECK(M_GetActiveMenu() == &s_keypresets_menu && kp_on_screen());
+	CHECK(M_GetActiveMenu() == &s_mousekeys_menu && kp_on_screen());
 	M_Keydown(K_ESCAPE);
-	CHECK(M_GetActiveMenu() == &s_options_menu && strlen(s_options_presets_action.generic.name) <= 18);
+	CHECK(M_GetActiveMenu() == &s_options_menu);
 	viddef.height = height;
 	viddef.width = width;
 
@@ -1715,23 +1794,23 @@ test_keypresets(void)
 	CHECK(!Key_PlayerBinding('w')[0] && !strcmp(Key_PlayerBinding(K_UPARROW), "+forward"));
 	kp_open(KEYPRESET_WASD);
 	kp_choose(3, 0);
-	CHECK(M_GetActiveMenu() == &s_keypresets_menu && !Key_PlayerBinding('w')[0]);
+	CHECK(M_GetActiveMenu() == &s_mousekeys_menu && !Key_PlayerBinding('w')[0]);
 	kp_draw();
 	CHECK(s_keypresets_undo_action.generic.flags & QMF_GRAYED);
-	CHECK(!strcmp(s_keypresets_undo_action.generic.statusbar, "greyed: nothing to undo"));
-	kp_choose(3, 0);
+	CHECK(!strcmp(s_keypresets_undo_action.generic.statusbar, "no layout to undo"));
+	kp_choose(KP_UNDO, 0);
 	CHECK(!Key_PlayerBinding('w')[0]);
 
 	/* apply writes the bindings and config.cfg's lines, and keeps what no table names */
-	kp_choose(KEYPRESET_WASD, 0);
+	kp_choose(KP_PAGE(KEYPRESET_WASD), 0);
 	kp_choose(2, 2);
-	CHECK(M_GetActiveMenu() == &s_keypresets_menu);
+	CHECK(M_GetActiveMenu() == &s_mousekeys_menu);
 	CHECK(!strcmp(Key_PlayerBinding('w'), "+forward") && !Key_PlayerBinding(K_UPARROW)[0]);
 	CHECK(strstr(kp_config(), "bind w \"+forward\"\n") && !strstr(kp_config(), "bind UPARROW"));
 	CHECK(!strcmp(Key_PlayerBinding('p'), "say hi"));
 
 	/* the same preset again: nothing to change, said so, and nothing to confirm */
-	kp_choose(KEYPRESET_WASD, 0);
+	kp_choose(KP_PAGE(KEYPRESET_WASD), 0);
 	CHECK(strstr(kp_draw(), "no change to make") && (s_keypreset_apply_action.generic.flags & QMF_GRAYED));
 	kp_choose(2, 0);
 	CHECK(M_GetActiveMenu() == &s_keypreset_confirm_menu);
@@ -1740,7 +1819,7 @@ test_keypresets(void)
 	/* undo puts the keys back, once */
 	kp_draw();
 	CHECK(!(s_keypresets_undo_action.generic.flags & QMF_GRAYED));
-	kp_choose(3, 1);
+	kp_choose(KP_UNDO, 1);
 	CHECK(!Key_PlayerBinding('w')[0] && !strcmp(Key_PlayerBinding(K_UPARROW), "+forward"));
 	CHECK(strstr(kp_config(), "bind UPARROW \"+forward\"\n") && !strstr(kp_config(), "bind w "));
 	CHECK(s_keypresets_undo_action.generic.flags & QMF_GRAYED);
@@ -1756,7 +1835,7 @@ test_keypreset_leaving(int road)
 	kp_open(KEYPRESET_CLASSIC);
 	kp_choose(2, 0);
 	CHECK(s_keypreset_undo.applied && zone_blocks > 0);
-	kp_choose(KEYPRESET_WASD, 0);	/* a list is open too */
+	kp_choose(KP_PAGE(KEYPRESET_WASD), 0);	/* a list is open too */
 
 	if (road == 0)
 	{
@@ -1775,7 +1854,7 @@ test_keypreset_leaving(int road)
 		gamedir = "another";	/* the game directory changed: the menu stays, the undo goes */
 		kp_draw();
 		CHECK(s_keypresets_undo_action.generic.flags & QMF_GRAYED);
-		kp_choose(3, 0);
+		kp_choose(KP_UNDO, 0);
 	}
 
 	CHECK(!s_keypreset_undo.applied && !strcmp(Key_PlayerBinding(K_UPARROW), "+forward"));
@@ -1924,7 +2003,7 @@ test_keypreset_restart(void)
 			Key_SetBinding(key, cmd);
 		}
 
-		kp_choose(apply ? 2 : KEYPRESET_WASD, 0);
+		kp_choose(apply ? 2 : KP_PAGE(KEYPRESET_WASD), 0);
 		CHECK(kp_says("changes 1 to 2 of 2"));
 		CHECK(!apply || kp_says("this is the new list"));
 		M_ForceMenuOff();
@@ -1962,7 +2041,7 @@ test_keypreset_server(void)
 
 	/* a second preset over a held undo frees the first */
 	kp_choose(2, 0);
-	kp_choose(KEYPRESET_CLASSIC, 0);
+	kp_choose(KP_PAGE(KEYPRESET_CLASSIC), 0);
 	kp_choose(2, 0);
 	CHECK(s_keypreset_undo.applied && s_keypreset_undo.preset == KEYPRESET_CLASSIC);
 	M_ForceMenuOff();
@@ -2055,29 +2134,29 @@ test_keypreset_server_text(void)
 	for (preset = 0; preset < 3; preset++)
 	{
 		bytes = zone_bytes;
-		kp_served(preset);
-		CHECK(M_GetActiveMenu() == &s_keypresets_menu && s_keypresets_menu.cursor == preset);
+		kp_served(KP_PAGE(preset));
+		CHECK(M_GetActiveMenu() == &s_mousekeys_menu && s_mousekeys_menu.cursor == KP_PAGE(preset));
 		CHECK(zone_bytes == bytes && !s_keypreset_shown.num && s_keypreset_undo.applied);
 		M_Keydown(K_ENTER);
 		CHECK(M_GetActiveMenu() == &s_keypreset_confirm_menu && s_keypreset_shown.preset == preset);
 		M_Keydown(K_ESCAPE);
 	}
 
-	kp_choose(KEYPRESET_WASD, 0);
+	kp_choose(KP_PAGE(KEYPRESET_WASD), 0);
 	list = s_keypreset_shown.changes;
 	num = s_keypreset_shown.num;
 	kp_served(2);	/* "apply" */
 	CHECK(M_GetActiveMenu() == &s_keypreset_confirm_menu && s_keypreset_confirm_menu.cursor == 2);
 	CHECK(s_keypreset_shown.changes == list && s_keypreset_shown.num == num && !s_keypreset_note);
-	CHECK(kp_says("WASD with mouse look: ") && !kp_says("no change to make"));
+	CHECK(kp_says("WASD and mouse: ") && !kp_says("no change to make"));
 	CHECK(s_keypreset_undo.preset == KEYPRESET_CLASSIC && !Key_PlayerBinding('w')[0]);
 	M_Keydown(K_ENTER);
-	CHECK(M_GetActiveMenu() == &s_keypresets_menu && !strcmp(Key_PlayerBinding('w'), "+forward"));
+	CHECK(M_GetActiveMenu() == &s_mousekeys_menu && !strcmp(Key_PlayerBinding('w'), "+forward"));
 
 	/* "undo", after a server's "game" line: nothing is drawn before the press */
 	gamedir = "another";
-	kp_served(3);
-	CHECK(s_keypreset_undo.applied && s_keypresets_menu.cursor == 3);
+	kp_served(KP_UNDO);
+	CHECK(s_keypreset_undo.applied && s_mousekeys_menu.cursor == KP_UNDO);
 	CHECK(!(s_keypresets_undo_action.generic.flags & QMF_GRAYED));
 	CHECK(!strcmp(Key_PlayerBinding('w'), "+forward"));
 	gamedir = "gd";
@@ -2089,7 +2168,7 @@ test_keypreset_server_text(void)
 	CHECK(zone_bytes == 0 && zone_blocks == 0);
 }
 
-/* FIX467: "presets & defaults" opens its page on the first row, wherever the page was left */
+/* FIX467: "mouse speed..." opens its page on the first row, wherever the page was left */
 static void
 test_keypreset_first_row(void)
 {
@@ -2097,46 +2176,46 @@ test_keypreset_first_row(void)
 
 	Key_FreeBindings();
 
-	for (left = 1; left < 4; left++)
+	for (left = 1; left < 8; left++)
 	{
 		M_ForceMenuOff();
 		M_Menu_Options_f();
 
-		for (i = 0; s_options_menu.items[i] != &s_options_presets_action; i++)
+		for (i = 0; s_options_menu.items[i] != &s_options_sensitivity_slider; i++)
 		{
 		}
 
 		kp_choose(i, 0);
 
 		/* back from a preset's list, the page stays on that preset */
-		kp_choose(KEYPRESET_CLASSIC, 0);
+		kp_choose(KP_PAGE(KEYPRESET_CLASSIC), 0);
 		M_Keydown(K_ESCAPE);
-		CHECK(s_keypresets_menu.cursor == KEYPRESET_CLASSIC);
+		CHECK(s_mousekeys_menu.cursor == KP_PAGE(KEYPRESET_CLASSIC));
 
 		/* left on a later row; then another page of the controls menu */
-		s_keypresets_menu.cursor = left;
+		s_mousekeys_menu.cursor = left;
 		M_Keydown(K_ESCAPE);
 
-		for (i = 0; s_options_menu.items[i] != &s_options_customize_options_action; i++)
+		for (i = 0; s_options_menu.items[i] != &s_options_keys_action; i++)
 		{
 		}
 
 		kp_choose(i, 0);
 		M_Keydown(K_ESCAPE);
 
-		for (i = 0; s_options_menu.items[i] != &s_options_presets_action; i++)
+		for (i = 0; s_options_menu.items[i] != &s_options_sensitivity_slider; i++)
 		{
 		}
 
 		kp_choose(i, 0);
-		CHECK(M_GetActiveMenu() == &s_keypresets_menu && s_keypresets_menu.cursor == 0);
+		CHECK(M_GetActiveMenu() == &s_mousekeys_menu && s_mousekeys_menu.cursor == 0);
 
 		/* and after every menu closed at once: a map change, a disconnect */
-		s_keypresets_menu.cursor = left;
+		s_mousekeys_menu.cursor = left;
 		M_ForceMenuOff();
 		M_Menu_Options_f();
 		kp_choose(i, 0);
-		CHECK(M_GetActiveMenu() == &s_keypresets_menu && s_keypresets_menu.cursor == 0);
+		CHECK(M_GetActiveMenu() == &s_mousekeys_menu && s_mousekeys_menu.cursor == 0);
 	}
 
 	M_ForceMenuOff();
@@ -2352,7 +2431,7 @@ test_keypreset_under_controls(void)
 		}
 	}
 
-	/* no touch controls, as on a Mac: the first line stays where it was */
+	/* no touch controls, as on a Mac: the title is where the first line was, and the items are drawn after the text */
 	glass = NULL;
 	viddef.height = height;
 	viddef.width = width;
@@ -2360,7 +2439,7 @@ test_keypreset_under_controls(void)
 	Key_FreeBindings();
 	kp_open(KEYPRESET_WASD);
 	kp_draw();
-	CHECK(drawn_y[0] == 16 * SCALE);
+	CHECK(drawn_y[0] == 28 * SCALE && s_keypreset_confirm_menu.y - Menu_TitleGap(&s_keypreset_confirm_menu) == 16);
 	M_ForceMenuOff();
 	Key_FreeBindings();
 	CHECK(zone_bytes == 0 && zone_blocks == 0);
@@ -2546,29 +2625,29 @@ test_pinch_unshown(void)
 	M_Menu_Options_f();
 	M_Draw();
 
-	for (i = 0; s_options_menu.items[i] != &s_options_presets_action; i++)
+	for (i = 0; s_options_menu.items[i] != &s_options_sensitivity_slider; i++)
 	{
 	}
 
 	Pinch(i);	/* the first of all: the window's rectangle is news, the page is not */
-	CHECK(M_GetActiveMenu() == &s_keypresets_menu);
+	CHECK(M_GetActiveMenu() == &s_mousekeys_menu);
 
-	Pinch(KEYPRESET_WASD);	/* no frame has shown the presets */
-	CHECK(M_GetActiveMenu() == &s_keypresets_menu);
+	Pinch(KP_PAGE(KEYPRESET_WASD));	/* no frame has shown the presets */
+	CHECK(M_GetActiveMenu() == &s_mousekeys_menu);
 	M_Draw();
 	SCR_BeginLoadingPlaque();	/* nor through the loading picture (FIX505) */
-	Pinch(KEYPRESET_WASD);
+	Pinch(KP_PAGE(KEYPRESET_WASD));
 	SCR_EndLoadingPlaque();
-	CHECK(M_GetActiveMenu() == &s_keypresets_menu);
+	CHECK(M_GetActiveMenu() == &s_mousekeys_menu);
 	M_Draw();
-	Pinch(KEYPRESET_WASD);
+	Pinch(KP_PAGE(KEYPRESET_WASD));
 	CHECK(M_GetActiveMenu() == &s_keypreset_confirm_menu);
 
 	Pinch(2);	/* "apply", on a list no frame has shown: nothing is written */
 	CHECK(M_GetActiveMenu() == &s_keypreset_confirm_menu && !Key_PlayerBinding('w')[0]);
 	M_Draw();
 	Pinch(2);
-	CHECK(M_GetActiveMenu() == &s_keypresets_menu && !strcmp(Key_PlayerBinding('w'), "+forward"));
+	CHECK(M_GetActiveMenu() == &s_mousekeys_menu && !strcmp(Key_PlayerBinding('w'), "+forward"));
 
 	M_ForceMenuOff();
 	M_PointerPos(false, 0, 0);
@@ -2640,13 +2719,15 @@ test_tap_takes_the_item_drawn_there(void)
 
 		OnGlass(&glasses[g]);
 
-		/* the actions of the options menu open pages: up to them */
-		for (int i = 0; i < 11; i++)
+		/* up to the console; three rows open a page (TASK384) */
+		for (int i = 0; i < 9; i++)
 		{
+			static menuframework_s *const opens[9] = { [3] = &s_keys_menu, &s_mousekeys_menu, &s_joy_menu };
+
 			M_Menu_Options_f();
 			s_options_menu.cursor = i ? 0 : 5;
 			CHECK(TapItem(&s_options_menu, i) && s_options_menu.cursor == i);
-			CHECK(M_GetActiveMenu() == &s_options_menu);
+			CHECK(M_GetActiveMenu() == (opens[i] ? opens[i] : &s_options_menu));
 			M_ForceMenuOff();
 		}
 
@@ -2671,7 +2752,7 @@ test_tap_takes_the_item_drawn_there(void)
 static void
 test_tap_slider_and_list(void)
 {
-	const int slider = 4, list = 9; /* "mouse speed", "crosshair" */
+	const int slider = 4, list = 6, plain = 0; /* "mouse speed...", "crosshair", "effects volume" */
 	float x, y;
 
 	OnGlass(&glasses[0]);
@@ -2689,8 +2770,8 @@ test_tap_slider_and_list(void)
 	CHECK(FingerUp(1) && set_calls == 2 && speed == 3);
 
 	/* on its name: the current item, no step */
-	s_options_menu.cursor = 0;
-	CHECK(TapItem(&s_options_menu, slider) && set_calls == 2 && s_options_menu.cursor == slider);
+	s_options_menu.cursor = 1;
+	CHECK(TapItem(&s_options_menu, plain) && set_calls == 2 && s_options_menu.cursor == plain);
 
 	for (int i = 1; i <= 4; i++)
 	{
@@ -3273,7 +3354,7 @@ test_video_left(void)
 		CHECK(num_video_set == 2 && restarts == 0 && M_GetActiveMenu() == video);
 
 		/* a page opened over it, and closed again: the video page is not left */
-		Slide("renderer options...", K_ENTER);
+		Slide("render options...", K_ENTER);
 		CHECK(M_GetActiveMenu() != video && restarts == 0);
 		M_Keydown(K_ESCAPE);
 		CHECK(M_GetActiveMenu() == video && restarts == 0);
@@ -3580,7 +3661,7 @@ test_tap_scale_changed(void)
 	OnGlass(&glasses[0]);
 	set_calls = 0;
 	M_Menu_Options_f();
-	ItemAt(&s_options_menu, 5, &x, &y);
+	ItemAt(&s_options_menu, 2, &x, &y);
 	FingerDown(1, x, y);
 	menuscale.value = SCALE * 0.75f;
 	CHECK(!FingerUp(1) && !set_calls);
@@ -3592,7 +3673,7 @@ test_tap_scale_changed(void)
 	menuscale.value = SCALE * 0.75f;
 	CHECK(!FingerUp(1) && !set_calls && M_GetActiveMenu() == &s_options_menu);
 	menuscale.value = SCALE;
-	CHECK(TapItem(&s_options_menu, 5) && set_calls == 1 && !strcmp(set_name, "cl_run"));
+	CHECK(TapItem(&s_options_menu, 2) && set_calls == 2 && !strcmp(set_name, "ogg_shuffle"));
 	M_ForceMenuOff();
 }
 
@@ -3851,7 +3932,7 @@ test_tap_two_fingers(void)
 	/* on a page that stays: OK, held meanwhile, is no tap when it lifts */
 	FingerDownOn(7, TZM_OK);
 	set_calls = 0;
-	CHECK(TapItem(&s_options_menu, 9) && set_calls == 1);
+	CHECK(TapItem(&s_options_menu, 6) && set_calls == 1);
 	CHECK(!FingerUp(7) && set_calls == 1);
 
 	/* the first page's second finger does nothing on the next page */
@@ -3863,14 +3944,14 @@ test_tap_two_fingers(void)
 	CHECK(FingerUp(1) && !FingerUp(2) && M_GetActiveMenu() == &s_options_menu);
 
 	/* two on one page: one press each */
-	ItemAt(&s_options_menu, 9, &x, &y);
-	ItemAt(&s_options_menu, 5, &x2, &y2);
+	ItemAt(&s_options_menu, 6, &x, &y);
+	ItemAt(&s_options_menu, 2, &x2, &y2);
 	set_calls = 0;
 	FingerDown(1, x, y);
 	FingerDown(2, x2, y2);
 	CHECK(FingerUp(1) && set_calls == 1 && !strcmp(set_name, "crosshair"));
-	CHECK(FingerUp(2) && set_calls == 2 && !strcmp(set_name, "cl_run"));
-	CHECK(!FingerUp(1) && !FingerUp(2) && set_calls == 2);
+	CHECK(FingerUp(2) && set_calls == 3 && !strcmp(set_name, "ogg_shuffle"));
+	CHECK(!FingerUp(1) && !FingerUp(2) && set_calls == 3);
 	M_ForceMenuOff();
 }
 
@@ -4114,7 +4195,7 @@ TapWithControl(int order, int zone, float x, float y)
 	PadRests();
 }
 
-/* "save game" with the cursor of the save page left on a slot that has a saved game */
+/* "save game..." with the cursor of the save page left on a slot that has a saved game */
 static void
 test_pad_before_the_page(void)
 {
@@ -4134,7 +4215,7 @@ test_pad_before_the_page(void)
 			{
 				M_Menu_Game_f();
 				PadRests();
-				ItemAt(&s_game_menu, ItemNamed("save game"), &x, &y);
+				ItemAt(&s_game_menu, ItemNamed("save game..."), &x, &y);
 				m->cursor = 4;
 				command[0] = '\0';
 				TapWithControl(order, zone, x, y);
@@ -4159,7 +4240,7 @@ test_pad_before_the_page(void)
 			PadRests();
 			m->cursor = 4;
 			command[0] = '\0';
-			CHECK(TapItem(&s_game_menu, ItemNamed("save game")));
+			CHECK(TapItem(&s_game_menu, ItemNamed("save game...")));
 
 			if (n & 1)
 			{
@@ -4513,7 +4594,7 @@ test_tap_between_the_keys(void)
 		{ "iPad Pro 13-inch, two thirds", 991, 1032, 2, 0, 0, 0, 20 }
 	};
 	int nscales = 0, nsizes, under = 0;
-	const menuslider_s *size = &s_joy_touch_scale_slider;
+	const menuslider_s *size = &s_touch_scale_slider;
 	const char **names;
 
 	/* what the items offer; "custom" is shown and never chosen */
@@ -4529,7 +4610,7 @@ test_tap_between_the_keys(void)
 
 	M_ForceMenuOff();
 	video_real = false;
-	M_Menu_Joy_f();
+	TouchPageFunc(NULL);
 	nsizes = (int)lroundf((size->maxvalue - size->minvalue) / size->slidestep) + 1;
 	CHECK(nscales == 7 && nsizes == 16 && size->minvalue == TOUCH_SCALE_MIN && size->maxvalue == TOUCH_SCALE_MAX);
 	M_ForceMenuOff();
@@ -6335,7 +6416,7 @@ test_touch_in_a_servers_line(void)
 	as_server = true;
 	CHECK(FingerUp(1) && as_server);
 	as_server = false;
-	CHECK(M_GetActiveMenu() == &s_keypresets_menu && !strcmp(Key_PlayerBinding('w'), "+forward"));
+	CHECK(M_GetActiveMenu() == &s_mousekeys_menu && !strcmp(Key_PlayerBinding('w'), "+forward"));
 	M_ForceMenuOff();
 	Key_FreeBindings();
 }
@@ -6544,6 +6625,9 @@ test_text_written_back(void)
 	cvar_server = false;
 }
 
+#include "menuwalk.h"
+#include "menurows.h"
+
 int
 main(void)
 {
@@ -6592,6 +6676,9 @@ main(void)
 	test_turn_with_the_pad_over_a_menu();
 	test_taps();
 	test_text_written_back();
+	test_walk_of_every_platform();
+	walk_bare = -1;
+	test_rows();
 
 	for (int draw = 0; draw < 2; draw++)
 	{

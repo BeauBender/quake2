@@ -62,7 +62,7 @@ src/client/sound/ogg.c@OGG_LoadAsWav@FIX105@-@if (!S_VorbisWavinfo(stb_vorbis_st
 src/client/sound/ogg.c@OGG_LoadAsWav@FIX105@-@if (!S_VorbisDecoded(info, read_frames)) { ... return; } *buffer = final_buffer;
 src/client/cl_main.c@CL_Precache_f@FIX262@-@return; } CL_StartPrecache();
 src/client/refresh/metal/common/rm_safe_window.h@rm_safe_window@FIX421@#if defined(__APPLE__) && TARGET_OS_IOS@if (SDL_GetWindowSize(win, &w, &h) && rm_corner_insets(win, corner)) { rm_safe_area_corners(w, h, &safe, corner); r->x = safe.x; r->y = safe.y; r->w = safe.w; r->h = safe.h;
-src/client/menu/qmenu.c@Menu_DrawStatusBar@FIX421@#if !defined(__APPLE__) || !TARGET_OS_IOS@#if !defined(__APPLE__) || !TARGET_OS_IOS else { Draw_Fill(0, VID_HEIGHT - 8 * scale, VID_WIDTH, 8 * scale, 0); } #endif
+src/client/menu/qmenu.c@Menu_DrawStatusBar@FIX421@-@else if (VidRules_Has(PLATITEM_EMPTYBAR)) { Draw_Fill(0, VID_HEIGHT - 8 * scale, VID_WIDTH, 8 * scale, 0); }
 src/client/vid/vid.c@VID_LoadRenderer@FIX435@#ifndef STATIC_MODULES;#ifndef STATIC_MODULES;#ifdef STATIC_MODULES;#else;#ifdef STATIC_MODULES;#else@if (!VID_HasRenderer(vid_renderer->string)) { ... return false; } GetRefAPI = (GetRefAPI_t)Sys_LoadLibrary(reflib_path, "GetRefAPI", &reflib_handle);
 src/common/filesystem.c@FS_InitFilesystem@TASK361@#if defined(FS_CHOSEN_DATADIR) && !defined(DEDICATED_ONLY);#ifndef DEDICATED_ONLY@FS_BuildGenericSearchPath(); ... FS_ChooseGameData(VID_OpenedByFinder, VID_AskDataDir);
 src/client/vid/vid.c@VID_LoadRenderer@FIX432@#ifndef STATIC_MODULES;#ifndef STATIC_MODULES;#ifdef STATIC_MODULES;#else;#ifdef STATIC_MODULES;#else@Q_strlcpy(vid_loaded_renderer, VID_DEFAULT_RENDERER, sizeof(vid_loaded_renderer));
@@ -356,8 +356,9 @@ hand wavinfo-inverted S_VorbisWavinfo 's/if (!S_VorbisWavinfo(/if (S_VorbisWavin
 hand decoded-no-return S_VorbisDecoded '/S_VorbisDecoded(/,/return;/s/return;/;/'
 # the refusal made to return only on an "else": braces inside "..."
 hand decoded-return-in-else S_VorbisDecoded '/S_VorbisDecoded(/,/return;/s/return;/} else { return;/'
-# an empty "#else" added before the row's own "#endif"
-hand statusbar-else-branch Menu_DrawStatusBar '/^Menu_DrawStatusBar(/,/^}/s/^#endif$/#else\
+# the call that the row names, compiled out where it stands
+hand statusbar-call-in-if Menu_DrawStatusBar '/^Menu_DrawStatusBar(/,/^}/s/^\t\tDraw_Fill(.*, 0);$/#if 0\
+&\
 #endif/' "a preprocessor conditional"
 # only "//" refuses one commented-out line, only the body's end a moved site
 hand decoded-line-commented S_VorbisDecoded 's/if (!S_VorbisDecoded(/\/\/ &/'

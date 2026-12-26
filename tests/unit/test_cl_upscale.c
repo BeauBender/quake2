@@ -2065,10 +2065,10 @@ TEST(upscale_vt_state)
 		const char *reason;
 	} no[] = {
 		{ 0, "not built for this platform" },
-		{ 1, "this OS has no VideoToolbox super-resolution scaler (macOS 26 or later)" },
-		{ 2, "VideoToolbox's super-resolution scaler is not supported on this device" },
-		{ 3, "VideoToolbox's super-resolution scaler has no 4x" },
-		{ 4, "VideoToolbox refused a super-resolution configuration at 4x" },
+		{ 1, "needs macOS 26 or later" },
+		{ 2, "no VideoToolbox scaler on this device" },
+		{ 3, "VideoToolbox's scaler has no 4x" },
+		{ 4, "VideoToolbox's scaler refused 4x" },
 	};
 	upscale_vt_facts_t f;
 	char reason[160];
@@ -2102,8 +2102,8 @@ TEST(upscale_vt_state)
 	f.model = UPSCALE_VT_MODEL_DOWNLOAD;
 	T_EQ_INT(CL_UpscaleVTState(&f, 2, reason, sizeof(reason)), UPSCALE_VT_FETCH);
 	T_EQ_STR(reason, "VideoToolbox's super-resolution model is not on this "
-		"machine: fetch it from the menu (Options, upscale textures, "
-		"VideoToolbox ML)");
+		"machine: fetch it from the menu (Video, preset actions, "
+		"fine textures, VideoToolbox ML)");
 	f.model = UPSCALE_VT_MODEL_DOWNLOADING;
 	T_EQ_INT(CL_UpscaleVTState(&f, 2, reason, sizeof(reason)), UPSCALE_VT_FETCH);
 	T_EQ_STR(reason, "VideoToolbox's super-resolution model is being "
@@ -2113,19 +2113,19 @@ TEST(upscale_vt_state)
 	f.model = 7;
 	T_EQ_INT(CL_UpscaleVTState(&f, 2, reason, sizeof(reason)),
 		UPSCALE_VT_UNSUPPORTED);
-	T_EQ_STR(reason, "the super-resolution model's status is unknown (7)");
+	T_EQ_STR(reason, "the model's status is unknown (7)");
 
 	/* a factor that is not 2 or 4, no facts, a short buffer */
 	f = upscale_vt_ok();
 	T_EQ_INT(CL_UpscaleVTState(&f, 3, reason, sizeof(reason)),
 		UPSCALE_VT_UNSUPPORTED);
-	T_EQ_STR(reason, "VideoToolbox's super-resolution scaler has no 3x");
+	T_EQ_STR(reason, "VideoToolbox's scaler has no 3x");
 	T_EQ_INT(CL_UpscaleVTState(NULL, 2, reason, sizeof(reason)),
 		UPSCALE_VT_UNSUPPORTED);
 	T_EQ_STR(reason, "not built for this platform");
 	f.supported = 0;
 	T_EQ_INT(CL_UpscaleVTState(&f, 2, reason, 8), UPSCALE_VT_UNSUPPORTED);
-	T_EQ_STR(reason, "VideoTo");
+	T_EQ_STR(reason, "no Vide");
 	T_EQ_INT(CL_UpscaleVTState(&f, 2, NULL, 0), UPSCALE_VT_UNSUPPORTED);
 
 	/* the fetch line is said before any download */
@@ -2145,9 +2145,8 @@ TEST(upscale_vt_fallback_line)
 		UPSCALE_VT_UNSUPPORTED);
 	T_EQ_INT(CL_UpscaleChooseBackend(UPSCALE_VT, 0, reason, line,
 		sizeof(line)), UPSCALE_SCALE2X);
-	T_EQ_STR(line, "upscale_textures: vt is unsupported here (VideoToolbox's "
-		"super-resolution scaler is not supported on this device); using "
-		"scale2x\n");
+	T_EQ_STR(line, "upscale_textures: vt is unsupported here (no "
+		"VideoToolbox scaler on this device); using scale2x\n");
 
 	strcpy(line, "x");
 	T_EQ_INT(CL_UpscaleChooseBackend(UPSCALE_VT, 1, "", line, sizeof(line)),
@@ -2166,36 +2165,30 @@ TEST(upscale_vt_item)
 
 	/* the M6: no 2x, 4x listed; a refusal at 2x greys nothing at 4x */
 	T_EQ_INT(CL_UpscaleVTItem(0, "VideoToolbox's super-resolution scaler has no 2x",
-		UPSCALE_VT_FETCH_IDLE, "", s, sizeof(s)), 0);
-	T_EQ_STR(s, "greyed: VideoToolbox's super-resolution scaler has no 2x");
-	T_EQ_INT(CL_UpscaleVTItem(1, "", UPSCALE_VT_FETCH_IDLE, "", s, sizeof(s)), 1);
+		UPSCALE_VT_FETCH_IDLE, s, sizeof(s)), 0);
+	T_EQ_STR(s, "VideoToolbox's super-resolution scaler has no 2x");
+	T_EQ_INT(CL_UpscaleVTItem(1, "", UPSCALE_VT_FETCH_IDLE, s, sizeof(s)), 1);
 	/*
 	 * idle: true where the model is there (the M6: a press runs) and
 	 * where it is not (a press fetches it first)
 	 */
-	T_EQ_STR(s, "Apple's ML scaler; a press first has macOS download its model "
-		"if it is missing");
+	T_EQ_STR(s, "Apple's ML scaler; may fetch its model");
 
-	T_EQ_INT(CL_UpscaleVTItem(1, "", UPSCALE_VT_FETCH_RUNNING, "", s, sizeof(s)), 0);
-	T_EQ_STR(s, "greyed: macOS is downloading the model; it can be pressed once that is done");
-	T_EQ_INT(CL_UpscaleVTItem(1, "", UPSCALE_VT_FETCH_DONE, "", s, sizeof(s)), 1);
-	T_EQ_STR(s, "Apple's ML scaler; its model is downloaded");
+	T_EQ_INT(CL_UpscaleVTItem(1, "", UPSCALE_VT_FETCH_RUNNING, s, sizeof(s)), 0);
+	T_EQ_STR(s, "macOS is downloading the model");
+	T_EQ_INT(CL_UpscaleVTItem(1, "", UPSCALE_VT_FETCH_DONE, s, sizeof(s)), 1);
+	T_EQ_STR(s, "Apple's ML scaler; the model is there");
 
-	/* a failure or the bound is shown, not remembered as unsupported */
-	T_EQ_INT(CL_UpscaleVTItem(1, "", UPSCALE_VT_FETCH_FAILED,
-		"the model's download did not finish in 900 s", s, sizeof(s)), 1);
-	T_EQ_STR(s, "the model's download did not finish in 900 s; press to try again");
-	T_EQ_INT(CL_UpscaleVTItem(1, "", UPSCALE_VT_FETCH_FAILED, NULL, s, sizeof(s)), 1);
-	T_EQ_STR(s, "the model's download failed; press to try again");
-	T_EQ_INT(CL_UpscaleVTItem(1, "", UPSCALE_VT_FETCH_FAILED, "", s, sizeof(s)), 1);
-	T_EQ_STR(s, "the model's download failed; press to try again");
+	/* a failure or the bound is shown, not remembered as unsupported; the reason is the console's */
+	T_EQ_INT(CL_UpscaleVTItem(1, "", UPSCALE_VT_FETCH_FAILED, s, sizeof(s)), 1);
+	T_EQ_STR(s, "the download failed; press to try again");
 
 	/* unsupported wins over a fetch; no reason; a short or no buffer */
-	T_EQ_INT(CL_UpscaleVTItem(0, NULL, UPSCALE_VT_FETCH_DONE, "", s, sizeof(s)), 0);
-	T_EQ_STR(s, "greyed: unsupported");
-	T_EQ_INT(CL_UpscaleVTItem(0, "abcdef", UPSCALE_VT_FETCH_IDLE, "", s, 8), 0);
-	T_EQ_STR(s, "greyed:");
-	T_EQ_INT(CL_UpscaleVTItem(1, "", UPSCALE_VT_FETCH_IDLE, "", NULL, 0), 1);
+	T_EQ_INT(CL_UpscaleVTItem(0, NULL, UPSCALE_VT_FETCH_DONE, s, sizeof(s)), 0);
+	T_EQ_STR(s, "unsupported");
+	T_EQ_INT(CL_UpscaleVTItem(0, "abcdef", UPSCALE_VT_FETCH_IDLE, s, 8), 0);
+	T_EQ_STR(s, "abcdef");
+	T_EQ_INT(CL_UpscaleVTItem(1, "", UPSCALE_VT_FETCH_IDLE, NULL, 0), 1);
 }
 
 /*

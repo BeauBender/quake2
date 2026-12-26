@@ -1798,8 +1798,8 @@ TEST(optimize_your_settings_meet_the_target)
 	T_CHECK(in.start_ms > 29.9f && in.start_ms <= in.target_ms);
 	memset(l, 0, sizeof(l));
 	T_EQ_INT(VidRules_OptimizeText(&in, l), 4);
-	T_EQ_STR(l[1], "before: 30.0 ms (33 fps), your settings: they meet the target");
-	T_CHECK(!strncmp(l[3], "no change is recommended", 24));
+	T_EQ_STR(l[1], "before: 30.0 ms (33 fps): meets it");
+	T_CHECK(!strncmp(l[3], "no change advised", 17));
 	T_EQ_INT(VidRules_OptimizeCursor(&in), VIDOPTRES_BACK);
 	T_CHECK(in.nchanges > 0);
 	T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_KEEP, &in).enabled, 1);
