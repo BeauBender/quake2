@@ -1098,6 +1098,62 @@ test_pixel_lights(void)
 	VectorClear(r_newrefdef.vieworg);
 }
 
+/* TASK382: with r_pixel_dlights 1 no surface is marked for a light, of the world or of a door, so no lightmap has it too */
+static void
+test_pixel_marks(void)
+{
+	static const t_face_t f = { 0, 64, 0, { 0, 255, 255, 255 } };
+	static dlight_t dl = { .origin = { 32, 32, 20 }, .color = { 1, 0.5f, 0 }, .intensity = 200 };
+	model_t door;
+	int on, i;
+
+	CHECK(t_map("marks", &f, 1, 75));
+	door = *r_worldmodel;   /* its nodes are the world's, as a door's are */
+	r_newrefdef.dlights = &dl;
+	r_newrefdef.num_dlights = 1;
+
+	for (on = 0; on < 2; on++)
+	{
+		msurface_t *s = r_worldmodel->surfaces;
+
+		t_pixel.value = on;
+		R_PixelLightsView(1);
+		r_framecount += 10;
+		s->dlightframe = 0;
+		R_PushDlights();
+		CHECK((s->dlightframe == r_framecount + 1) == !on);
+		CHECK(on || s->dlightbits);
+		s->dlightframe = 0;
+		R_MarkBrushLights(&door);
+		CHECK((s->dlightframe != 0) == !on);
+	}
+
+	t_pixel.value = 0;
+	R_PixelLightsView(1);
+
+	/* gl3_colorlight 0: a light has no colour either, where it is taken for the frame, and the client's own stays */
+	for (on = 0; on < 2; on++)
+	{
+		const float *c;
+
+		t_colorlight.value = on;
+		r_newrefdef.dlights = &dl;
+		r_newrefdef.num_dlights = 1;
+		R_TakeDlights();
+		CHECK(r_newrefdef.num_dlights == 1);
+		c = r_newrefdef.dlights[0].color;
+		CHECK(on ? ((c[0] == 1) && (c[1] == 0.5f) && (c[2] == 0)) : ((c[0] > 0) && (c[0] == c[1]) && (c[1] == c[2])));
+
+		for (i = 0; i < 3; i++)
+		{
+			CHECK(dl.color[i] == 1 - 0.5f * i);
+		}
+	}
+
+	r_newrefdef.dlights = NULL;
+	r_newrefdef.num_dlights = 0;
+}
+
 int
 main(int argc, char **argv)
 {
@@ -1135,6 +1191,7 @@ main(int argc, char **argv)
 	test_again();
 	test_placed();
 	test_pixel_lights();
+	test_pixel_marks();
 	Mod_FreeAll();
 
 	printf("rm_lightload_test: %d checks, %d failed\n", checks, failures);
