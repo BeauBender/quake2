@@ -9535,6 +9535,9 @@ test_look_settings(void)
 	CHECK(fabsf(mtl_pixel_light(24, 7, 0, 1, 0, 0, 205) - 0.496139f) < 1e-5f);
 	CHECK(mtl_pixel_light_add(0.25f, 0.5f, 1) == 0.75f);
 	CHECK(fabsf(mtl_pixel_light_add(0.5f, 0.75f, 2) - 1) < 1e-6f);
+	/* a light that darkens: 0.5 * 0.5 - 0.09 is 0.4 squared, and more than there is ends at black */
+	CHECK(fabsf(mtl_pixel_light_add(0.5f, -0.09f, 2) - 0.4f) < 1e-6f);
+	CHECK(mtl_pixel_light_add(0.5f, -1, 1.3f) == 0);
 	CHECK(mtl_point_soft(0, 0, 5, 1.2f) == 1);
 	CHECK(mtl_point_soft(5, 0, 5, 1.2f) == 0);
 	CHECK(mtl_point_soft(9, 9, 5, 1.2f) == 0);

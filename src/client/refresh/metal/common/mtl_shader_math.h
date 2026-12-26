@@ -111,7 +111,9 @@ mtl_pixel_light(float tx, float ty, float tz, float nx, float ny, float nz, floa
 
 /*
  * The channel l of a lightmap with the light add on it. The lightmap has the
- * gamma of vid_gamma already, which the light gets with it.
+ * gamma of vid_gamma already, which the light gets with it. A light that
+ * takes light away (a colour below 0) ends at black: a power of a number
+ * below 0 is none.
  */
 static inline float
 mtl_pixel_light_add(float l, float add, float gamma)
@@ -121,7 +123,8 @@ mtl_pixel_light_add(float l, float add, float gamma)
 		return l + add;
 	}
 
-	return MTL_POW(MTL_POW(l, gamma) + add, 1.0f / gamma);
+	add += MTL_POW(l, gamma);
+	return (add > 0.0f) ? MTL_POW(add, 1.0f / gamma) : 0.0f;
 }
 
 /*
