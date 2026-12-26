@@ -3193,6 +3193,7 @@ r_md5: %s: drawn as MD2: |from the loader, for a model the view may not hold; th
 r_md5: %s: no %s: parts its MD2 hides are drawn|the same: the model is drawn from its MD5, without the file that hides its parts|ok
 ref_metal: metal_stats: md5: %lu frames skinned, |counts, printed when they are 0 too|ok
 ref_metal: metal_stats: %lu frames, |counts, printed when they are 0 too|ok
+ref_metal: menu: %lu scenes drawn, |counts of metal_stats at the end, printed only when a menu held the view; a kept picture is no fallback|ok
 ref_metal: rt: frame %lu: %lu instances|counts of r_rt_stats, printed when they are 0 too|ok
 ref_metal: rt water: frame %lu: %lu pixels, |counts of r_rt_stats, printed when they are 0 too|ok
 ref_metal: rt direct: %s: %ld lights uploaded (|counts, printed when they are 0 too; the map decides them, the same on every GPU|ok

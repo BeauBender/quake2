@@ -777,6 +777,13 @@ typedef struct
 #define RDF_NOWORLDMODEL 2          /* used for player configuration screen */
 #define RDF_IRGOGGLES 4
 #define RDF_UVGOGGLES 8
+/* The client's own marks for the renderer, on the view of the world alone
+   (FIX533). The server's flags are one byte on the wire, so none of these can
+   come from it. A renderer that does not know them draws as ever. */
+#define RDF_MENU 0x100              /* a menu is over the view: the last picture of it will do */
+#define RDF_MENU_NEW 0x200          /* but something that alters the picture has changed */
+#define RDF_MENU_WAIT 0x400         /* a key or a finger was just there: no scene now if it can wait */
+#define RDF_MENU_MARKS (RDF_MENU | RDF_MENU_NEW | RDF_MENU_WAIT)
 
 /* muzzle flashes / player effects */
 #define MZ_BLASTER 0
