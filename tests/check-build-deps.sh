@@ -27,7 +27,7 @@
 # header no other .metal file includes. Its .d file must name no file outside
 # the tree: the compiler adds its own module map, in the toolchain's mount
 # point, and all shaders would be out of date once that path is gone. Without a
-# Metal compiler (CI's runner) a stand-in writes the object and the .d file, so
+# Metal compiler a stand-in writes the object and the .d file, so
 # the Makefile's part is proven there too; that the compiler names the header
 # is not, and a line says so.
 #

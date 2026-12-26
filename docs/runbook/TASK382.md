@@ -456,9 +456,9 @@ No preset is known that stops Metal from starting.
 The text of the message is ASCII: a name or a reason may be cut inside a character, and macOS ends a program that shows a box
 with a text that is no UTF-8 (`vid_start_the_text_of_the_box_is_ascii`).
 
-Until this change the software renderer ran in these cases. So a Mac whose GPU is below the floor of `ref_metal`, and the
-package that CI makes for tests, which has no `ref_metal.metallib` because the hosted runner has no Metal compiler, start no
-game now. The package shows that the program links.
+Until this change the software renderer ran in these cases. So a Mac whose GPU is below the floor of `ref_metal` starts no
+game now. The package that CI makes for tests has its shader library, `ref_metal.metallib`: the job builds the shaders, and
+its packaging step fails when the file is missing. That the package starts a game was not shown on a runner.
 
 ## Where the software renderer's tests went
 

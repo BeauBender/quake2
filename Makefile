@@ -110,8 +110,9 @@ WITH_XDG:=yes
 # compiles the shaders to a .metallib with xcrun metal. "no" builds the
 # C and Objective-C objects and the dylibs only, without the shader
 # compile and its toolchain check, so the build runs on a machine that
-# has no Metal shader compiler (the CodeQL job). The dylibs built that
-# way have no .metallib and cannot create a Metal context.
+# has no Metal shader compiler. The CodeQL job uses it, as shaders are
+# not analysed. The dylibs built that way have no .metallib and cannot
+# create a Metal context.
 METAL_SHADERS:=yes
 
 # METAL_FAST_MATH

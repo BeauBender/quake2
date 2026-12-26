@@ -163,8 +163,9 @@ jobs:
       run: sh .github/scripts/macos-xcode.sh
     - name: Build
       run: |
-        # Public runners come with 3 CPUs, and no Metal shader compiler.
-        make -j3 METAL_SHADERS=no
+        # Public runners come with 3 CPUs. Both images have the Metal
+        # compiler (docs/runbook/PERF15.md), so the shaders are built too.
+        make -j3
     - name: Static modules
       run: |
         # The STATIC_MODULES=1 client (game and Metal linked in, no
@@ -179,14 +180,18 @@ jobs:
       run: |
         # Toolchain-only line coverage; fails below scripts/coverage-floor.
         scripts/coverage.sh
-    # The package has no shader library (METAL_SHADERS=no above: the runner has
-    # no Metal compiler), so it cannot start a game. It shows that the program links.
+    # The package holds ref_metal.metallib, the shaders: without that file the
+    # renderer cannot start, and no game can. No step starts a game from it.
     - name: Create testbuild package
       run: |
         # Create release directory tree
         mkdir -p publish/quake2-macos-${{github.sha}}/misc/docs
         # Copy release assets
         cp -r release/* publish/quake2-macos-${{github.sha}}/
+        if [ ! -s publish/quake2-macos-${{github.sha}}/ref_metal.metallib ]; then
+          echo "::error::the package has no ref_metal.metallib, so it could not start a game"
+          exit 1
+        fi
         # Copy misc assets
         cp -r stuff/yq2.cfg publish/quake2-macos-${{github.sha}}/misc/yq2.cfg
         cp -r stuff/models publish/quake2-macos-${{github.sha}}/misc
@@ -287,9 +292,10 @@ jobs:
         # leaks(1) is here and inspects a process (tests/check-image-decoder.sh
         # runs its leak pass); a leaks(1) that hangs fails the check instead
         # of skipping it (FIX289, FIX294).
-        # Not set: the tvOS and visionOS SDKs, a Metal compiler and a Metal
-        # device, the VideoToolbox model and a working script(1) pty
-        # (CHECK_BENCH_TTY_REQUIRE) are not shown here.
+        # Not set: the tvOS and visionOS SDKs, a Metal device, the
+        # VideoToolbox model and a working script(1) pty
+        # (CHECK_BENCH_TTY_REQUIRE) are not shown here. Nor is a variable
+        # set for the Metal compiler, which is here (docs/runbook/PERF15.md).
         CHECK_IOS_REQUIRE: 1
         CHECK_EVIDENCE_REQUIRE: 1
         CHECK_AUTORELEASE_POOL_REQUIRE: 1
@@ -380,9 +386,10 @@ jobs:
         # leaks(1) is here and inspects a process (tests/check-image-decoder.sh
         # runs its leak pass); a leaks(1) that hangs fails the check instead
         # of skipping it (FIX289, FIX294).
-        # Not set: the tvOS and visionOS SDKs, a Metal compiler and a Metal
-        # device, the VideoToolbox model and a working script(1) pty
-        # (CHECK_BENCH_TTY_REQUIRE) are not shown here.
+        # Not set: the tvOS and visionOS SDKs, a Metal device, the
+        # VideoToolbox model and a working script(1) pty
+        # (CHECK_BENCH_TTY_REQUIRE) are not shown here. Nor is a variable
+        # set for the Metal compiler, which is here (docs/runbook/PERF15.md).
         CHECK_IOS_REQUIRE: 1
         CHECK_EVIDENCE_REQUIRE: 1
         CHECK_AUTORELEASE_POOL_REQUIRE: 1
@@ -435,11 +442,9 @@ jobs:
         # Nothing is installed: SDL3 is built from third_party/SDL3 and
         # ref_metal, without its shaders, needs only Xcode. CodeQL sees the C files compiled by
         # these targets.
-        # METAL_SHADERS=no skips the .metallib: the hosted runner has Xcode
-        # but not the Metal shader compiler, and nothing is installed. The
-        # C and Objective-C sources are compiled, the shaders are not
-        # (they are not analysed anyway). CodeQL does not analyse
-        # Objective-C, so the .m files are not covered.
+        # METAL_SHADERS=no skips the .metallib: CodeQL does not analyse
+        # shaders. The C and Objective-C sources are compiled. CodeQL does
+        # not analyse Objective-C, so the .m files are not covered.
         make -j4 client server game ref_metal METAL_SHADERS=no
     - name: Perform CodeQL Analysis
       uses: github/codeql-action/analyze@b96794f015dfd88f77b49b1c93e0fa7110f94c63 # v4.38.0

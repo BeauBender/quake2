@@ -42,7 +42,8 @@ renderer library (`ref_metal.dylib`) and report weird bugs.
 
 The static build (`make STATIC_MODULES=1 ...`, see the
 [Installation Guide](020_installation.md)) links the game and the renderer
-into the *quake2* executable and has no such libraries.
+into the *quake2* executable and has no such libraries, but it needs
+`ref_metal.metallib`, the renderer's shaders, beside the executable.
 
 
 ## The SYSTEMWIDE and SYSTEMDIR options
