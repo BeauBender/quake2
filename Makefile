@@ -1568,6 +1568,7 @@ REFMETAL_OBJS_ := \
 	src/client/refresh/metal/rm_effects.o \
 	src/client/refresh/metal/rm_gbuf.o \
 	src/client/refresh/metal/rm_gbufscene.o \
+	src/client/refresh/metal/rm_hold.o \
 	src/client/refresh/metal/rm_image.o \
 	src/client/refresh/metal/rm_light.o \
 	src/client/refresh/metal/rm_lightmap.o \
@@ -2263,6 +2264,12 @@ $(TESTDIR)/tests/unit/test_soft_border.o : $(wildcard src/client/refresh/soft/*.
 $(TESTDIR)/tests/unit/test_soft_border.o : src/client/cl_console.c src/client/cl_screen.c src/client/cl_view.c
 $(TESTDIR)/tests/unit/test_soft_border.o : TEST_CFLAGS += $(SDLCFLAGS) -fvisibility=hidden
 $(TESTDIR)/tests/unit/test_soft_border.o : TEST_PRIVATE = yes
+
+# test_menu_hold.c (FIX533) includes the client's screen and view and the
+# Metal renderer's decision for the view behind a menu, in the same way
+$(TESTDIR)/tests/unit/test_menu_hold.o : src/client/cl_screen.c src/client/cl_view.c src/client/refresh/metal/rm_hold.c
+$(TESTDIR)/tests/unit/test_menu_hold.o : TEST_CFLAGS += -fvisibility=hidden
+$(TESTDIR)/tests/unit/test_menu_hold.o : TEST_PRIVATE = yes
 
 # test_gamemap.c includes the game's g_main.c whole. -fcommon: the variables
 # that the engine has too are the engine's, not a second definition

@@ -84,7 +84,7 @@ static cvar_t *r_metalfx = &cv_fx, *r_metalfx_scale = &cv_scale, *r_metalfx_inte
 	*r_gpu = &cv_gpu, *r_rt_gbuffer = &cv_gbuffer, *r_rt_motion = &cv_motion, *metal_stats;
 static char fx_gpu[64];
 static unsigned fx_has, fx_families, fx_resets;
-static int fx_mode, fx_rt, fx_owed, fx_ran, fx_interp, fx_view;
+static int fx_mode, fx_rt, fx_owed, fx_ran, fx_interp, fx_view, fx_still;
 static float fx_read;
 static rm_fx_state_t fx_state;
 static rm_fx_size_t fx_size;
@@ -137,6 +137,7 @@ int RM_GB_Choose(const refdef_t *fd);
 void RM_FX_Reset(void);
 int RM_FX_WantsMotion(void);
 int RM_FX_Begin(const rm_viewport_t *out, const float *vieworg, int *rw, int *rh, rm_viewport_t *in, float *jitter);
+void RM_FX_Still(int on);
 void RM_FX_EndFrame(void);
 
 int
@@ -463,6 +464,40 @@ test_off(void)
 	CHECK((f[1].frees == 0) && (f[1].held == RM_FX_OFF));
 }
 
+/* FIX533: frames of an open menu that show the kept view, with no scene, leave the scaler and its history to the next one */
+static void
+test_still(void)
+{
+	const setting_t s = { 2, 0, EFFECT_NONE };
+	frame_t f;
+	unsigned n;
+	int i;
+
+	snprintf(where, sizeof(where), "still");
+	start(&s, RM_FX_HAS_ALL | RM_FX_HAS(RM_FX_OFF));
+
+	for (i = 0; i < 3; i++)
+	{
+		frame(1, 1, &f);
+	}
+
+	n = f.n;
+
+	for (i = 0; i < 5; i++)
+	{
+		RM_FX_Still(1);
+		frame(1, 0, &f);
+		CHECK((f.makes == 0) && (f.frees == 0));
+	}
+
+	frame(1, 1, &f);
+	CHECK((f.reset == 0) && (f.n == n + 1));   /* the picture goes on settling */
+
+	frame(1, 0, &f);
+	frame(1, 1, &f);
+	CHECK(f.reset == 1);                       /* the mark was for one frame */
+}
+
 /* a drawn frame without the world's view still ends the history (TASK111), and a skipped one after it does not give it back */
 static void
 test_no_view(void)
@@ -497,6 +532,7 @@ main(void)
 	test_table();
 	test_off();
 	test_no_view();
+	test_still();
 	printf("rm_fxskip_test: %d checks, %d failed\n", checks, failures);
 	return failures != 0;
 }
