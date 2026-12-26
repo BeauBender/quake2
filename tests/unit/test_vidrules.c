@@ -25,8 +25,8 @@
 #include "../../src/client/refresh/metal/rm_metalfx.c"   /* the renderer's fallback and write-back, pure */
 #include "../../src/client/menu/header/vidrules.h"
 
-#define NREFS 3
-static const char *refs[NREFS] = { "metal", "soft", "mylib" };
+#define NREFS 2
+static const char *refs[NREFS] = { "metal", "mylib" };
 
 static int
 on(viditem_t item, const char *ref, int mask, int scaler)
@@ -59,9 +59,8 @@ tune_row(const char *cvar)
 TEST(vidrules_renderer_names)
 {
 	T_EQ_INT(VidRules_Renderer("metal"), VIDREF_METAL);
-	T_EQ_INT(VidRules_Renderer("soft"), VIDREF_SOFT);
-	T_EQ_INT(VidRules_Renderer("SOFT"), VIDREF_SOFT);
-	T_EQ_INT(VidRules_Renderer("softx"), VIDREF_UNKNOWN);
+	T_EQ_INT(VidRules_Renderer("mylib"), VIDREF_UNKNOWN);
+	T_EQ_INT(VidRules_Renderer("soft"), VIDREF_UNKNOWN);
 	T_EQ_INT(VidRules_Renderer("mylib"), VIDREF_UNKNOWN);
 	T_EQ_INT(VidRules_Renderer(""), VIDREF_UNKNOWN);
 	T_EQ_INT(VidRules_Renderer(NULL), VIDREF_UNKNOWN);
@@ -597,14 +596,14 @@ TEST(vidrules_renderer_specific_settings)
 	T_EQ_INT(on(VIDITEM_FILTER, "metal", 1, 0), 1);
 	T_EQ_INT(on(VIDITEM_COLORLIGHT, "metal", 1, 0), 1);
 
-	T_EQ_INT(on(VIDITEM_MINLIGHT, "soft", 1, 0), 0);
-	T_EQ_STR(why(VIDITEM_MINLIGHT, "soft", 1, 0), "Metal renderer only");
-	T_EQ_INT(on(VIDITEM_COLORLIGHT, "soft", 1, 0), 0);
-	T_EQ_STR(why(VIDITEM_COLORLIGHT, "soft", 1, 0), "Metal renderer only");
+	T_EQ_INT(on(VIDITEM_MINLIGHT, "mylib", 1, 0), 0);
+	T_EQ_STR(why(VIDITEM_MINLIGHT, "mylib", 1, 0), "Metal renderer only");
+	T_EQ_INT(on(VIDITEM_COLORLIGHT, "mylib", 1, 0), 0);
+	T_EQ_STR(why(VIDITEM_COLORLIGHT, "mylib", 1, 0), "Metal renderer only");
 
-	T_EQ_INT(on(VIDITEM_INTENSITY, "soft", 1, 0), 0);
-	T_EQ_INT(on(VIDITEM_OVERBRIGHT, "soft", 1, 0), 0);
-	T_EQ_INT(on(VIDITEM_FILTER, "soft", 1, 0), 1);
+	T_EQ_INT(on(VIDITEM_INTENSITY, "mylib", 1, 0), 0);
+	T_EQ_INT(on(VIDITEM_OVERBRIGHT, "mylib", 1, 0), 0);
+	T_EQ_INT(on(VIDITEM_FILTER, "mylib", 1, 0), 0);
 
 	T_EQ_INT(on(VIDITEM_INTENSITY, "mylib", 1, 0), 0);
 	T_EQ_INT(on(VIDITEM_FILTER, "mylib", 1, 0), 0);
@@ -622,22 +621,22 @@ TEST(vidrules_unknown_item_is_greyed)
 TEST(vidrules_cvar_names)
 {
 	T_EQ_STR(VidRules_Cvar(VIDITEM_INTENSITY, "metal"), "gl1_intensity");
-	T_CHECK(VidRules_Cvar(VIDITEM_INTENSITY, "soft") == NULL);
+	T_CHECK(VidRules_Cvar(VIDITEM_INTENSITY, "mylib") == NULL);
 	T_CHECK(VidRules_Cvar(VIDITEM_INTENSITY, "mylib") == NULL);
 	T_EQ_STR(VidRules_Cvar(VIDITEM_OVERBRIGHT, "metal"), "gl1_overbrightbits");
-	T_CHECK(VidRules_Cvar(VIDITEM_OVERBRIGHT, "soft") == NULL);
+	T_CHECK(VidRules_Cvar(VIDITEM_OVERBRIGHT, "mylib") == NULL);
 	T_EQ_STR(VidRules_Cvar(VIDITEM_MINLIGHT, "metal"), "gl1_minlight");
 	T_EQ_STR(VidRules_Cvar(VIDITEM_COLORLIGHT, "metal"), "gl3_colorlight");
-	T_CHECK(VidRules_Cvar(VIDITEM_COLORLIGHT, "soft") == NULL);
+	T_CHECK(VidRules_Cvar(VIDITEM_COLORLIGHT, "mylib") == NULL);
 	T_EQ_STR(VidRules_Cvar(VIDITEM_FILTER, "metal"), "gl_texturemode");
-	T_EQ_STR(VidRules_Cvar(VIDITEM_FILTER, "soft"), "sw_texture_filtering");
+	T_CHECK(VidRules_Cvar(VIDITEM_FILTER, "mylib") == NULL);
 	T_CHECK(VidRules_Cvar(VIDITEM_FILTER, "mylib") == NULL);
 	T_EQ_STR(VidRules_Cvar(VIDITEM_MFX_SCALER, "metal"), "r_metalfx");
 	T_EQ_STR(VidRules_Cvar(VIDITEM_MFX_SCALE, "metal"), "r_metalfx_scale");
 	T_EQ_STR(VidRules_Cvar(VIDITEM_MFX_INTERP, "metal"), "r_metalfx_interp");
 	T_EQ_STR(VidRules_Cvar(VIDITEM_DENOISER, "metal"), "r_rt_denoiser");
 	T_CHECK(VidRules_Cvar(VIDITEM_MFX_SCALER, "mylib") == NULL);
-	T_CHECK(VidRules_Cvar(VIDITEM_MFX_SCALE, "soft") == NULL);
+	T_CHECK(VidRules_Cvar(VIDITEM_MFX_SCALE, "mylib") == NULL);
 	T_CHECK(VidRules_Cvar(VIDITEM_MFX_INTERP, "mylib") == NULL);
 	T_CHECK(VidRules_Cvar(VIDITEM_DENOISER, NULL) == NULL);
 }
@@ -787,7 +786,7 @@ TEST(vidrules_ao_items_follow_the_renderer_and_r_rt_ao)
 	T_EQ_STR(VidRules_Cvar(VIDITEM_AO_SCALE, "metal"), "r_rt_ao_scale");
 	T_EQ_STR(VidRules_Cvar(VIDITEM_AO_RAYS, "metal"), "r_rt_ao_rays");
 	T_CHECK(VidRules_Cvar(VIDITEM_AO_SCALE, "mylib") == NULL);
-	T_CHECK(VidRules_Cvar(VIDITEM_AO_RAYS, "soft") == NULL);
+	T_CHECK(VidRules_Cvar(VIDITEM_AO_RAYS, "mylib") == NULL);
 }
 
 /* the choices as the renderer reads the cvars (rm_rtao_div, rm_rtao_rays) */
@@ -856,8 +855,7 @@ TEST(vidrules_screen_items_on_ios_are_greyed_with_a_reason)
 		"the screen's own size",    /* mode */
 		"always the whole screen",  /* fullscreen */
 		"one screen",               /* display */
-		"always on",                /* vsync */
-		"metal is linked in"        /* renderer */
+		"always on"                /* vsync */
 	};
 
 	for (int i = 0; i < VIDSCR_COUNT; i++)
@@ -910,7 +908,7 @@ TEST(vidrules_rt_screen_rules)
 
 	T_CHECK(VidRules_RTEntry("metal").enabled);
 	T_CHECK(!VidRules_RTEntry("mylib").enabled);
-	T_EQ_STR(VidRules_RTEntry("soft").text, "needs the Metal renderer");
+	T_EQ_STR(VidRules_RTEntry("mylib").text, "needs the Metal renderer");
 	T_CHECK(!VidRules_RTEntry(NULL).enabled);
 
 	for (int i = -1; i < n; i++)
@@ -918,7 +916,7 @@ TEST(vidrules_rt_screen_rules)
 		const vidrt_control_t *c = VidRules_RTControl(i);
 
 		/* every row greyed, with the reason, off metal and without ray tracing */
-		T_EQ_STR(VidRules_RTItem(i, "soft", 1, 1).text, "needs the Metal renderer");
+		T_EQ_STR(VidRules_RTItem(i, "mylib", 1, 1).text, "needs the Metal renderer");
 		T_CHECK(!VidRules_RTItem(i, "metal", 0, 1).enabled);
 		T_EQ_STR(VidRules_RTItem(i, "metal", 0, 1).text, "ray tracing is not available on this device");
 		T_CHECK(VidRules_RTItem(i, "metal", 1, 1).enabled);
@@ -1364,7 +1362,7 @@ TEST(vidrules_hdr_items_in_tuning_and_presets)
 		/* the tuning rules alone have no headroom reading: greyed with the reason, off Metal the HDR one */
 		T_EQ_INT(VidRules_TuneItem(i, "metal", 1, 1).enabled, 0);
 		T_EQ_STR(VidRules_TuneItem(i, "metal", 1, 1).text, "the display's headroom is unavailable");
-		T_EQ_STR(VidRules_TuneItem(i, "soft", 1, 1).text, "HDR is a Metal renderer feature");
+		T_EQ_STR(VidRules_TuneItem(i, "mylib", 1, 1).text, "HDR is a Metal renderer feature");
 	}
 	T_EQ_INT(found, 2);
 
@@ -1456,7 +1454,7 @@ TEST(vidrules_optimize_priorities_grey_by_capability)
 
 TEST(vidrules_optimize_other_renderers_grey_everything)
 {
-	const char *others[] = { "soft", "mylib", "", NULL };
+	const char *others[] = { "mylib", "", NULL };
 
 	for (int r = 0; others[r]; r++)
 	{
@@ -1532,7 +1530,7 @@ TEST(vidrules_optimize_run_cancel_and_result_items)
 
 TEST(vidrules_optimize_no_item_is_hidden)
 {
-	const char *refs_[] = { "metal", "soft", "mylib", "", NULL };
+	const char *refs_[] = { "metal", "mylib", "", NULL };
 	const int masks[] = { 0, VIDMFX_OFF, VIDMFX_ALL, VIDMFX_OFF | VIDMFX_SPATIAL };
 	const vidopt_in_t zero = { 0 };
 
@@ -2476,8 +2474,8 @@ TEST(vidrules_gfx_note_names_the_target)
 	}
 	T_CHECK(VidRules_GfxPreset(-1, "metal", 0, VIDMFX_ALL).enabled);
 	T_CHECK(VidRules_GfxPreset(-1, "metal", 1, VIDMFX_ALL).enabled);
-	T_CHECK(!VidRules_GfxPreset(-1, "soft", 1, VIDMFX_ALL).enabled);
-	T_CHECK(!VidRules_GfxPreset(VIDGFX_BALANCED, "soft", 1, VIDMFX_ALL).enabled);
+	T_CHECK(!VidRules_GfxPreset(-1, "mylib", 1, VIDMFX_ALL).enabled);
+	T_CHECK(!VidRules_GfxPreset(VIDGFX_BALANCED, "mylib", 1, VIDMFX_ALL).enabled);
 }
 
 /* the cvars holding a look's values hold it, on every GPU after the renderer's own fallback and write-back

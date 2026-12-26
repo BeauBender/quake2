@@ -540,7 +540,7 @@ probe_one() {
 	case $2 in
 	pins)
 		set -- "$1" "$2" "$3" env BENCH_LOCK=0 PINS_BIN="$_p_d/bin/standin" PINS_BASEDIR="$_p_d/gd" PINS_STORE="$_p_d/store" \
-			PINS_TIMEOUT="$_p_lim" /bin/bash "$1/scripts/pins.sh" record soft world
+			PINS_TIMEOUT="$_p_lim" /bin/bash "$1/scripts/pins.sh" record mylib world
 		;;
 	ios-device)
 		cp "$_p_d/bin/standin" "$_p_d/bin/xcrun"
@@ -891,7 +891,7 @@ elif case == "callers":
             ("sh_group", "the-pins", lambda: outpath.sh_group(["the-pins"], timeout=60)),
             ("record", "pins.sh", lambda: rtvar.record(types.SimpleNamespace(out=d, replace=False), None, "world")),
             ("sysinfo", "sysctl", report.sysinfo),
-            ("engine_run", "quake2", lambda: report.engine_run(d, "up", [], d, "soft", 60)),
+            ("engine_run", "quake2", lambda: report.engine_run(d, "up", [], d, "mylib", 60)),
             ("parse_scenario", "scenario-args", lambda: mfx.parse_scenario("world.cfg")),
             ("run_engine", "the-engine", lambda: mfx.run_engine(ctx, [], os.path.join(d, "eng.log"))),
             ("probe_options", "the-engine", lambda: mfx.probe_options(ctx, two, [("a", "w"), ("b", "w")], d)),

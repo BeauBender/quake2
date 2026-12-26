@@ -338,11 +338,12 @@ tm_reset(const char *renderer, const char *hdr)
 			base = !strcmp(name, tm_base[k][0]) ? tm_base[k][1] : base;
 		}
 
-		base = !strcmp(name, "vid_renderer") ? renderer : (!strcmp(name, "r_hdr") || !strcmp(name, "r_metalfx")) ? hdr : base;
+		base = (!strcmp(name, "r_hdr") || !strcmp(name, "r_metalfx")) ? hdr : base;
 		tm_server(name, base);
 		Q_strlcpy(tm_cvars[i].was, base, sizeof(tm_cvars[i].was));
 	}
 
+	tm_server("vid_renderer", renderer);	/* no item has it */
 	Cvar_Set("vid_preset_saved", "");
 	stub_video_starts();
 	T_EQ_STR(vid_loaded_renderer, renderer);
@@ -729,7 +730,7 @@ tm_teardown(void)
 }
 
 static const struct { const char *renderer, *hdr; } tm_runs[] = {
-	{"mylib", "0"}, {"soft", "0"}, {"metal", "0"}, {"metal", "1"},   /* HDR and MetalFX off, and on */
+	{"mylib", "0"}, {"metal", "0"}, {"metal", "1"},   /* HDR and MetalFX off, and on */
 };
 
 /* every item of every page, moved by the player over a server's value: what it changed is saved, and nothing else */
@@ -908,18 +909,10 @@ TEST(menu_an_item_writes_itself_alone)
 
 	/* a server writes the renderer while the page shows the one it wrote before: "apply" leaves it, unsaved */
 	T_REQUIRE(tm_open(&video));
-	tm_server("vid_renderer", "soft");
+	tm_server("vid_renderer", "mylib");
 	tm_leave(&video, true);
-	T_EQ_STR(Cvar_VariableString("vid_renderer"), "soft");
+	T_EQ_STR(Cvar_VariableString("vid_renderer"), "mylib");
 	T_CHECK(tm_saved("vid_renderer", true) == NULL);
-
-	/* the software renderer's filter, from off to on; the walk goes the other way */
-	tm_reset("soft", "0");
-	tm_server("sw_texture_filtering", "0");
-	T_REQUIRE(tm_open(&video) && tm_goto("texture filter"));
-	tm_key(K_RIGHTARROW);
-	tm_leave(&video, false);
-	T_EQ_STR(tm_saved("sw_texture_filtering", true), "1");
 	tm_teardown();
 }
 
@@ -1081,7 +1074,6 @@ TEST(menu_over_the_running_games_values)
 	T_EQ_STR(Cvar_VariableString("skin"), "male/a$b");
 	T_EQ_INT(Cvar_ServerWrote("skin"), TEXT_BOTH);
 	T_CHECK(tm_saved("skin", true) == NULL);
-
 	tm_teardown();
 }
 

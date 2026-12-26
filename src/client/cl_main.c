@@ -799,7 +799,6 @@ cheatvar_t cheatvars[] = {
 	{"gl_drawflat", "0"},
 	{"paused", "0"},
 	{"fixedtime", "0"},
-	{"sw_draworder", "0"},
 	{"r_lightmap", "0"},
 	{"gl_saturatelighting", "0"},
 	{"cl_kickangles", "1"},
@@ -1261,7 +1260,11 @@ CL_Shutdown(void)
 
 	CL_WriteConfiguration();
 
-	Key_WriteConsoleHistory();
+	/* an engine that ends as it starts has not read the lines yet: it would empty the file (TASK382) */
+	if (cls.state != ca_uninitialized)
+	{
+		Key_WriteConsoleHistory();
+	}
 
 	OGG_Stop();
 

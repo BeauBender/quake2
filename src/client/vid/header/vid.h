@@ -29,14 +29,9 @@
 
 #include "../../../common/header/common.h"
 
-/* the renderer of a new configuration and, but for a static build, of one that names a renderer that was removed */
-#ifdef STATIC_MODULES
-#define VID_DEFAULT_RENDERER STATIC_RENDERER_NAME
-#elif defined(__APPLE__)
+/* The renderer of the game (TASK382). vid_renderer can name a library of the
+   player's own beside the program, but for a static build, which has this one. */
 #define VID_DEFAULT_RENDERER "metal"
-#else
-#define VID_DEFAULT_RENDERER "soft"
-#endif
 
 // FIXME: Remove it, it's unused.
 typedef struct vrect_s {

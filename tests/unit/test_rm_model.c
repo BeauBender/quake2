@@ -12,8 +12,7 @@
  * (FIX40), its Mod_LoadBrushModel against a face whose light samples leave
  * the lighting lump and a warped face of too many edges (FIX17), and its
  * R_LightPoint over a face without samples (FIX17): the cases of
- * facebounds.h, which the software renderer's loader runs too
- * (test_sw_model.c). Until TASK382 they ran on the OpenGL renderers'.
+ * facebounds.h. Until TASK382 they ran on the other renderers' loaders too.
  *
  * rm_model.c is included whole, with rm_light.c and rm_warp.c; the renderer
  * symbols they use are stubbed below (none of them matters on the paths
@@ -25,8 +24,8 @@
 
 #include "test.h"
 
-/* the names rm shares with the other renderers' stubs (test_sw_model.c,
-   test_rm_md5load.c) are renamed for this object, so that all link */
+/* the names rm shares with the stubs of other tests (test_rm_md5load.c)
+   are renamed for this object, so that all link */
 #define R_FindImage t_rm_FindImage
 #define r_worldmodel t_rm_worldmodel
 #define r_viewcluster t_rm_viewcluster
@@ -45,16 +44,34 @@
 #define R_PushDlights t_rm_PushDlights
 #define R_BuildLightMap t_rm_BuildLightMap
 #define r_framecount t_rm_framecount
+#define R_BeginImageRegistration t_rm_BeginImageRegistration
+#define RM_MD5_Map t_rm_MD5_Map
+#define rmb_keep_drop t_rm_keep_drop
 #define ri t_rm_ri
 
 #include "../../src/client/refresh/metal/rm_model.c"
+#include "../../src/client/refresh/files/pvs.c"
+
+/* rm_warp.c cuts a face here, and the faces are counted */
+static int t_cuts;
+
+static int
+t_warp_subdivide(const float *verts, int numverts, const float *vec0, const float *vec1, float *out,
+		unsigned long out_cap, unsigned *polylen, unsigned poly_cap, unsigned *npolys, unsigned long *nverts)
+{
+	t_cuts++;
+	return rm_warp_subdivide(verts, numverts, vec0, vec1, out, out_cap, polylen, poly_cap, npolys, nverts);
+}
+
+#define rm_warp_subdivide t_warp_subdivide
 #include "../../src/client/refresh/metal/rm_warp.c"
+#undef rm_warp_subdivide
 #include "../../src/client/refresh/metal/rm_light.c"
 #define FB_WORLD r_worldmodel
 #define FB_LIGHTPOINT R_LightPoint
 #define FB_RANGE_WHY "outside the lightmap's range"
 #define FB_WARP_WHY "warped) cannot be subdivided within the limits"
-#define FB_WARP_HALF_WHY FB_WARP_WHY
+#define FB_WARP_CUTS t_cuts
 #include "facebounds.h"
 
 /* what the three files link against and no other test defines */
@@ -65,22 +82,44 @@ static image_t t_notexture = {.width = 64, .height = 64, .texnum = 1};
 image_t *r_notexture = &t_notexture;
 int registration_sequence;
 int r_framecount;
-/* r_modulate is here for test_sw_model.c too */
 cvar_t *r_modulate, *gl1_flashblend;
+
+static qboolean t_find_drops;	/* a skin or texture that ends the level */
 
 image_t *
 R_FindImage(const char *name, imagetype_t type)
 {
-	(void)name;
 	(void)type;
+
+	if (t_find_drops)
+	{
+		int i, unfinished = 0;
+
+		/* the slot has the model's hunk by now: nothing else would free it (RM_SkinLater) */
+		for (i = 0; i < mod_numknown; i++)
+		{
+			if (RM_SlotState(&mod_known[i]) == RM_SLOT_UNFINISHED)
+			{
+				unfinished++;
+				T_CHECK(mod_known[i].extradata != NULL);
+			}
+		}
+
+		T_EQ_INT(unfinished, 1);
+		Com_Error(ERR_DROP, "no room for %s", name);
+	}
 
 	return NULL;
 }
 
+void R_BeginImageRegistration(void) {}
+void RM_MD5_Map(void) {}
+void rmb_keep_drop(void) {}
+
 void R_FreeUnusedImages(void) {}
 qboolean R_ImageHasFreeSpace(void) { return false; }
 static cvar_t t_off;
-cvar_t *metal_stats = &t_off, *r_farsee = &t_off;
+cvar_t *metal_stats = &t_off, *r_farsee = &t_off, *r_fixsurfsky = &t_off;
 static cvar_t t_colored = { .value = 1 };	/* its default */
 cvar_t *gl3_colorlight = &t_colored;
 refdef_t r_newrefdef;
@@ -97,10 +136,13 @@ void rmb_buffer_free(int id) { (void)id; }
 void rmb_texture_free(int id) { (void)id; }
 
 /* no file is found: the name is past the length check, nothing more */
+static int t_asked;
+
 static int
 t_loadfile(const char *name, void **buf)
 {
 	(void)name;
+	t_asked++;
 	*buf = NULL;
 
 	return -1;
@@ -142,7 +184,6 @@ TEST(rm_model_forname_refuses_a_name_the_slot_cannot_hold)
 TEST(rm_model_forname_accepts_a_name_one_shorter_than_the_slot)
 {
 	char name[MAX_QPATH + 1];
-	int before = mod_numknown;
 	model_t *mod;
 	int (*load)(const char *, void **) = ri.FS_LoadFile;
 	void (*release)(void *) = ri.FS_FreeFile;
@@ -154,15 +195,192 @@ TEST(rm_model_forname_accepts_a_name_one_shorter_than_the_slot)
 	   and is not refused */
 	t_console_reset();
 	t_name(name, T_LONG - 1);
+	t_asked = 0;
 	mod = Mod_ForName(name, NULL, false);
 	T_CHECK(mod == NULL);
 	T_CHECK(strstr(t_console(), "too long") == NULL);
-	/* the slot was taken (and left empty by the failed load): the name
-	   got past the check */
-	T_EQ_INT(mod_numknown, before + 1);
+	/* the file was asked for: the name got past the check. Whether a slot is
+	   counted for it depends on the tests before, which may leave an empty one */
+	T_EQ_INT(t_asked, 1);
 
 	ri.FS_LoadFile = load;
 	ri.FS_FreeFile = release;
+}
+
+/*
+ * A load that is refused leaves nothing (FIX135, FIX140, and Metal's own
+ * RM_FreeUnfinished since TASK382): a refusal jumps past the end of
+ * Mod_ForName with the slot named, its hunk open and the file in memory. The
+ * same name again is no loaded model but a file that is read again, and the
+ * next load of anything takes back the slot and the file. The hunk goes with
+ * the slot, if the slot has it: that R_FindImage, which can end a load, is
+ * only called with the hunk in the slot is checked in the one above.
+ */
+static const void *t_file;	/* what is on the disk: NULL for nothing */
+static int t_filelen, t_loads, t_held;	/* t_held: files in memory */
+
+static int
+t_servefile(const char *name, void **buf)
+{
+	(void)name;
+	t_loads++;
+	*buf = NULL;
+
+	if (!t_file)
+	{
+		return -1;
+	}
+
+	*buf = malloc(t_filelen);
+	memcpy(*buf, t_file, t_filelen);
+	t_held++;
+
+	return t_filelen;
+}
+
+static void
+t_dropfile(void *buf)
+{
+	t_held--;
+	free(buf);
+}
+
+static int
+t_slots_in_use(void)
+{
+	int i, n = 0;
+
+	for (i = 0; i < mod_numknown; i++)
+	{
+		n += (RM_SlotState(&mod_known[i]) != RM_SLOT_EMPTY) || (mod_known[i].extradata != NULL);
+	}
+
+	return n;
+}
+
+static void
+t_refused_load(const char *name, const void *file, int len, const char *why)
+{
+	const int before = t_slots_in_use();
+	int i;
+
+	for (i = 0; i < 2; i++)
+	{
+		t_file = file;
+		t_filelen = len;
+		t_loads = 0;
+		t_console_reset();
+		T_EXPECT_DROP(Mod_ForName(name, NULL, true));
+		T_CONSOLE_HAS(why);
+		T_EQ_INT(t_loads, 1);
+	}
+
+	/* a file that is not there, asked for as an entity's model is */
+	t_file = NULL;
+	T_CHECK(Mod_ForName("models/none.md2", NULL, false) == NULL);
+	T_EQ_INT(t_slots_in_use(), before);
+	T_EQ_INT(t_held, 0);
+	T_CHECK(mod_filebuf == NULL);
+}
+
+TEST(rm_model_a_refused_load_leaves_no_slot)
+{
+	static const int junk[4] = {0x12345678, 1, 2, 3};
+	static struct { int ident, version, numframes; dsprframe_t frame; } sprite;
+	static struct { dmdl_t head; char skin[MAX_SKINNAME]; dstvert_t st; dtriangle_t tri; daliasframe_t frame; int glcmds[11]; } md2;
+	const fb_kind_t past_light = {0, 4, 1, 100000, -1};
+	const int known = mod_numknown;
+	int (*load)(const char *, void **) = ri.FS_LoadFile;
+	void (*release)(void *) = ri.FS_FreeFile;
+
+	ri.FS_LoadFile = t_servefile;
+	ri.FS_FreeFile = t_dropfile;
+
+	/* no file, a file of no kind, one that is cut off */
+	t_refused_load("maps/gone.bsp", NULL, 0, "not found");
+	t_refused_load("maps/junk.bsp", junk, sizeof(junk), "unknown fileid");
+	t_refused_load("maps/short.bsp", junk, 3, "too short");
+
+	/* a map that is refused inside its loader */
+	fb_build(&past_light, 1, 32);
+	t_refused_load("maps/light.bsp", fb_map, fb_len, "");
+
+	/* a skin that ends the level, when the model's hunk is the slot's and still open */
+	sprite.ident = LittleLong(IDSPRITEHEADER);
+	sprite.version = LittleLong(SPRITE_VERSION);
+	sprite.numframes = LittleLong(1);
+	sprite.frame.width = sprite.frame.height = LittleLong(16);
+	strcpy(sprite.frame.name, "sprites/s.pcx");
+	t_find_drops = true;
+	t_refused_load("sprites/s.sp2", &sprite, sizeof(sprite), "no room for sprites/s.pcx");
+
+	md2.head = (dmdl_t){.ident = LittleLong(IDALIASHEADER), .version = LittleLong(ALIAS_VERSION),
+		.skinwidth = LittleLong(16), .skinheight = LittleLong(16), .framesize = LittleLong(sizeof(md2.frame)),
+		.num_skins = LittleLong(1), .num_xyz = LittleLong(1), .num_st = LittleLong(1), .num_tris = LittleLong(1),
+		.num_glcmds = LittleLong(ARRLEN(md2.glcmds)), .num_frames = LittleLong(1), .ofs_skins = LittleLong(offsetof(__typeof__(md2), skin)),
+		.ofs_st = LittleLong(offsetof(__typeof__(md2), st)), .ofs_tris = LittleLong(offsetof(__typeof__(md2), tri)),
+		.ofs_frames = LittleLong(offsetof(__typeof__(md2), frame)),
+		.ofs_glcmds = LittleLong(offsetof(__typeof__(md2), glcmds)), .ofs_end = LittleLong(sizeof(md2))};
+	md2.glcmds[0] = LittleLong(3);	/* a strip of the one vertex three times, and the end */
+	strcpy(md2.skin, "models/m/skin.pcx");
+	t_refused_load("models/m/tris.md2", &md2, sizeof(md2), "no room for models/m/skin.pcx");
+	t_find_drops = false;
+
+	/* and the same file loads once nothing ends it: one slot, found again without a read */
+	t_file = &sprite;
+	t_filelen = sizeof(sprite);
+	{
+		model_t *const mod = Mod_ForName("sprites/s.sp2", NULL, true);
+
+		T_CHECK(mod && RM_SlotState(mod) == RM_SLOT_LOADED);
+		t_loads = 0;
+		T_CHECK(Mod_ForName("sprites/s.sp2", NULL, true) == mod);
+		T_EQ_INT(t_loads, 0);
+		T_EQ_INT(t_held, 0);
+		Mod_Free(mod);
+	}
+
+	mod_numknown = known;	/* the slots that these loads made are empty */
+	ri.FS_LoadFile = load;
+	ri.FS_FreeFile = release;
+}
+
+/* the level that was refused is asked for again, as a reconnect does: read again, and not the half of it that was left */
+TEST(rm_model_a_refused_map_is_read_again)
+{
+	static const int junk[4] = {0x12345678, 1, 2, 3};
+	int (*load)(const char *, void **) = ri.FS_LoadFile;
+	void (*release)(void *) = ri.FS_FreeFile;
+	cvar_t *(*get)(const char *, const char *, int) = ri.Cvar_Get;
+	const int known = mod_numknown;
+	int i;
+
+	ri.FS_LoadFile = t_servefile;
+	ri.FS_FreeFile = t_dropfile;
+	ri.Cvar_Get = Cvar_Get;
+	t_file = junk;
+	t_filelen = sizeof(junk);
+
+	for (i = 0; i < 2; i++)
+	{
+		t_loads = 0;
+		T_EXPECT_DROP(RI_BeginRegistration("refused"));
+		T_EQ_INT(t_loads, 1);
+		T_CHECK(r_worldmodel == NULL);
+	}
+
+	/* and another level after it has the world's slot, the first one */
+	t_file = NULL;
+	T_EXPECT_DROP(RI_BeginRegistration("gone"));
+	T_EQ_STR(mod_known[0].name, "maps/gone.bsp");
+	T_EQ_INT(t_held, 0);
+	RM_FreeUnfinished();
+	T_CHECK(!mod_known[0].name[0]);
+
+	mod_numknown = known;
+	ri.FS_LoadFile = load;
+	ri.FS_FreeFile = release;
+	ri.Cvar_Get = get;
 }
 
 TEST(rm_model_loads_a_map_whose_lumps_start_anywhere)
@@ -210,6 +428,11 @@ TEST(rm_model_refuses_a_face_whose_coordinate_no_light_point_can_reach)
 	fb_light_point_far_cases();
 }
 
+TEST(rm_light_point_far_past_a_face_has_the_light_of_the_one_below)
+{
+	fb_light_point_past_cases();
+}
+
 TEST(rm_model_loads_a_narrow_face_at_the_end_of_the_lump)
 {
 	fb_narrow_cases();
@@ -230,7 +453,7 @@ TEST(rm_model_refuses_a_warped_face_of_too_many_edges)
 	fb_warp_cases();
 }
 
-/* the light map that soft's surface cache is held to in test_sw_model.c (FIX480) */
+/* the light map of a turned wall, as the light tool wrote it (FIX480) */
 TEST(rm_light_map_holds_the_light_of_a_turned_wall_of_240_units)
 {
 	byte dest[6][18][4];
@@ -253,4 +476,49 @@ TEST(rm_light_map_holds_the_light_of_a_turned_wall_of_240_units)
 
 	r_worldmodel = NULL;
 	fb_free();
+}
+
+/* the light rules of facebounds.h, which the loader and the light point share */
+TEST(light_run_never_reads_past_the_room_behind_the_lump)
+{
+	fb_room_cases();
+}
+
+TEST(light_coords_are_on_the_face_or_on_none)
+{
+	fb_light_coords_cases();
+}
+
+/*
+ * The cluster index is the map's (a leaf's signed short): Mod_ClusterPVS
+ * gives the no-vis row for any cluster outside [0, numclusters) and for a
+ * map without visibility, and reads bitofs only inside the checked table.
+ */
+TEST(rm_model_cluster_out_of_range_sees_everything)
+{
+	static const int outside[] = { -1, 2, -2, 32767, -32768 };
+	/* two clusters: the count and offset pairs, then one byte of each row */
+	static int lump[1 + 2 * 2 + 1];
+	byte *rows = (byte *)&lump[5];
+	model_t mod;
+
+	lump[0] = 2;
+	lump[1] = 20;
+	lump[2] = 21;
+	lump[3] = 22;
+	lump[4] = 23;
+	rows[0] = 0x01;
+	rows[2] = 0x02;
+	memset(&mod, 0, sizeof(mod));
+	mod.vis = (dvis_t *)lump;
+	mod.vislen = sizeof(lump);
+
+	T_EQ_INT(Mod_ClusterPVS(0, &mod)[0], 0x01);
+	T_EQ_INT(Mod_ClusterPVS(1, &mod)[0], 0x02);
+	for (size_t i = 0; i < sizeof(outside) / sizeof(outside[0]); i++)
+	{
+		T_CHECK(Mod_ClusterPVS(outside[i], &mod) == mod_novis);
+	}
+	mod.vis = NULL;
+	T_CHECK(Mod_ClusterPVS(0, &mod) == mod_novis);
 }

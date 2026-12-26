@@ -87,7 +87,6 @@ qport
 r_clear
 r_cull
 r_drawworld
-r_dspeeds
 r_fullbright
 r_lightlevel
 r_lightmap
@@ -95,8 +94,6 @@ r_lockpvs
 r_modulate
 r_norefresh
 r_novis
-r_palettedtexture
-r_speeds
 r_validation
 run_pitch
 run_roll
@@ -131,18 +128,6 @@ sv_maxvelocity
 sv_noreload
 sv_rollangle
 sv_rollspeed
-sw_clearcolor
-sw_custom_particles
-sw_drawflat
-sw_draworder
-sw_mipcap
-sw_mipscale
-sw_overbrightbits
-sw_partialrefresh
-sw_polymodelstats
-sw_stipplealpha
-sw_surfcacheoverride
-sw_waterwarp
 timedemo
 timegraph
 timeout

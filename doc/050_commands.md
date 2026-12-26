@@ -597,15 +597,14 @@ before.
   sounds, shuts the loaded renderer down and loads the one `vid_renderer`
   names, so a change to `vid_renderer` takes effect here; in a game, the
   map's models and images are then registered with it again. If that renderer cannot be
-  loaded, the next one in the order `metal` (macOS only),
-  `soft` is tried and written to `vid_renderer`, and after `soft` the one
-  that ran before the command, once; when none loads, the
-  game stops with "No usable renderer found!" and why each did not start. Every cvar a renderer
+  loaded, `metal` is tried and written to `vid_renderer`; when that does not
+  start either, the game ends with "Quake II cannot start its graphics and has to end."
+  and why each did not start. Every cvar a renderer
   reads only at its start takes a change at this command, among them
-  `vid_gamma` under the Metal renderer and
+  `vid_gamma` and
   `r_presentation`; `doc/040_cvarlist.md` says which other cvars need
   it. The Video menu restarts the renderer in the same way: at "apply"
-  (the renderer, the mode or fullscreen), again when they are not kept,
+  (the mode or fullscreen), again when they are not kept,
   at "restore my settings" when it needs one, and by itself, once, when a page is left on which such a cvar was
   changed, or when the video page is left, or a page is opened from it,
   with a graphics preset chosen that needs it.

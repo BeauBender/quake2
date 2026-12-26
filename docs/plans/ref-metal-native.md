@@ -509,9 +509,9 @@ intersection performance (RT9, RT10) only.
 3. **Build and CI.** `ref_metal` was not part of `make all` until TASK382,
    which made it the default on macOS; since TASK96
    the CodeQL `c-cpp` job builds it on macOS for analysis with
-   `METAL_SHADERS=no` (C and Objective-C compiled, shaders not: the hosted
-   runner has no Metal shader compiler), and since TASK382 the macOS test build
-   builds it in the same way. `tests/check-ref-metal.sh` in the local gate builds
+   `METAL_SHADERS=no` (C and Objective-C compiled, shaders not: they are not
+   analysed), and since TASK382 the macOS test build
+   builds it with its shaders. `tests/check-ref-metal.sh` in the local gate builds
    it where the Metal toolchain exists.
 4. **Fallback order (N10).** On macOS `metal` goes ahead of `gl1` only; the
    default `vid_renderer` does not change. (TASK382: `metal` is the default

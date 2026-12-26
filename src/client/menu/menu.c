@@ -8220,9 +8220,6 @@ M_Draw(void)
 		m_shown.look = ++m_looks;
 	}
 
-	/* repaint everything next frame */
-	SCR_DirtyScreen();
-
 	menu = M_GetActiveMenu();
 
 	/* dim everything behind it down, but for a page that previews the

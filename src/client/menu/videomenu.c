@@ -61,7 +61,6 @@ static menuframework_s s_ropts_menu;
 static menuaction_s s_ropts_action;
 
 static menulist_s s_gfx_list;   /* the graphics preset (TASK354) */
-static menulist_s s_renderer_list;
 static menulist_s s_mode_list;
 static menulist_s s_display_list;   /* in the menu on iOS only (VID_PLATFORM) */
 static menulist_s s_uiscale_list;
@@ -90,77 +89,6 @@ static menulist_s s_af_list;
 static menulist_s s_filter_list;
 static menuaction_s s_defaults_action;
 static menuaction_s s_apply_action;
-
-// --------
-
-// soft and, on macOS, metal
-#define MAXRENDERERS 2
-
-typedef enum
-{
-	ref_custom,
-	ref_soft,
-	ref_metal
-} renderer_type;
-
-typedef struct
-{
-	const char *boxstr;
-	const char *cvarstr;
-} renderer;
-
-static renderer rendererlist[MAXRENDERERS];
-static int numrenderer;
-
-static void
-Renderer_FillRenderdef(void)
-{
-	static const renderer fulllist[] = {
-		{"[Software  ]", "soft"},
-#ifdef __APPLE__
-		// The native Metal renderer, macOS only.
-		{"[Metal     ]", "metal"},
-#endif
-		{NULL, NULL}
-	};
-	int idx = 0;
-
-	// Every entry but the terminator fits in rendererlist.
-	_Static_assert(ARRLEN(fulllist) - 1 <= MAXRENDERERS, "MAXRENDERERS is too small");
-
-	numrenderer = -1;
-
-	while (fulllist[idx].cvarstr)
-	{
-		if (VID_HasRenderer(fulllist[idx].cvarstr))
-		{
-			numrenderer++;
-			rendererlist[numrenderer].boxstr  = fulllist[idx].boxstr;
-			rendererlist[numrenderer].cvarstr = fulllist[idx].cvarstr;
-		}
-		idx++;
-	}
-
-	// The custom renderer. Must be known to the menu,
-	// but nothing more. The display string is hard
-	// coded below, the cvar is unknown.
-	numrenderer++;
-}
-
-static int
-Renderer_GetRenderer(void)
-{
-	for (int i = 0; i < numrenderer; i++)
-	{
-		if (strcmp(vid_renderer->string, rendererlist[i].cvarstr) == 0)
-		{
-			return i;
-		}
-	}
-
-	// Unknown renderer.
-	return numrenderer;
-}
 
 // --------
 
@@ -257,22 +185,6 @@ ResetDefaults(void *unused)
 #define CUSTOM_MODE_NAME "[Custom    ]"
 #define AUTO_MODE_NAME   "[Auto      ]"
 
-static renderer_type
-CurrentRenderer(void)
-{
-	const char *name = VID_RunningRenderer();
-
-	if (Q_stricmp(name, "soft") == 0)
-	{
-		return ref_soft;
-	}
-	if (Q_stricmp(name, "metal") == 0)
-	{
-		return ref_metal;
-	}
-	return ref_custom;
-}
-
 // See filter_names in VideoMenu_Init()
 static const char *gl_filter_list[] = {
 	"GL_NEAREST",	// pixelated
@@ -286,26 +198,9 @@ static const int gl_filter_list_len = ARRLEN(gl_filter_list);
 static void
 ApplyFilter(void* unused)
 {
-	switch (CurrentRenderer())
+	if (VidRules_Renderer(VID_RunningRenderer()) == VIDREF_METAL && s_filter_list.curvalue < gl_filter_list_len)
 	{
-		case ref_metal:
-			if (s_filter_list.curvalue < gl_filter_list_len)
-			{
-				Cvar_SetByPlayer("gl_texturemode", gl_filter_list[s_filter_list.curvalue]);
-			}
-			break;
-		case ref_soft:
-			if (s_filter_list.curvalue == 0)
-			{
-				Cvar_SetByPlayer("sw_texture_filtering", "0");
-			}
-			else if (s_filter_list.curvalue == 1)
-			{
-				Cvar_SetByPlayer("sw_texture_filtering", "1");
-			}
-			break;
-		default:
-			break;	// avoid compiler warning
+		Cvar_SetByPlayer("gl_texturemode", gl_filter_list[s_filter_list.curvalue]);
 	}
 }
 
@@ -522,7 +417,7 @@ static qboolean s_said_due;	/* and the player has not been told */
 
 /* the lists that wait, for "apply" or for the page to be left (gfx), where the player moved them (else -1), and the
    cursor: kept while VideoMenu_Init builds the pages again */
-typedef struct { int gfx, found, renderer, mode, fullscreen, cursor; } choices_t;
+typedef struct { int gfx, found, mode, fullscreen, cursor; } choices_t;
 static choices_t s_kept, s_built;	/* s_built: the lists as VideoMenu_Init built them */
 static qboolean s_kept_on;	/* over one more restart: s_kept is as it was before the first */
 
@@ -530,7 +425,7 @@ static int s_gfx_found;	/* the preset in force when the page was opened, or writ
 							   end it, and "apply" still takes its other values back from a server (GfxReclaim) */
 
 /*
- * TASK335 slice E: "apply" with another renderer, video mode or fullscreen
+ * TASK335 slice E: "apply" with another video mode or fullscreen
  * is a try, for the picture may be gone with it. Once the renderer has
  * restarted, a page asks whether to keep it (AskOpen), and whatever closes
  * that page is a no, the end of its time too (VID_MenuTick); only its "keep"
@@ -557,7 +452,9 @@ static struct
 #define GFX_SAVELEN 544     /* vid_preset_saved: the preset's word and 512 of values */
 
 /* a preset that is written and waits for its restart: each cvar of its row as it was before, and what was written there,
-   if anything was. It all goes back when the renderer does not start with it (GfxRefused). */
+   if anything was. It all goes back when another library runs after it (GfxRefused). Where Metal does not start the game
+   ends before that, and the configuration keeps the preset, with the player's own values in vid_preset_saved: no preset
+   is known that stops Metal. */
 static struct
 {
 	qboolean waits;
@@ -581,7 +478,6 @@ static choices_t
 ChoicesKeep(void)
 {
 	return (choices_t){ GfxChosen(), s_gfx_found,
-		(s_renderer_list.curvalue != s_built.renderer) ? s_renderer_list.curvalue : -1,
 		(s_mode_list.curvalue != s_built.mode) ? s_mode_list.curvalue : -1,
 		(s_fs_box.curvalue != s_built.fullscreen) ? s_fs_box.curvalue : -1, s_ropts_menu.cursor };
 }
@@ -795,7 +691,6 @@ ChoicesBack(const choices_t *c)
 		GfxRule();
 	}
 	s_gfx_found = c->found;
-	s_renderer_list.curvalue = (c->renderer >= 0) ? c->renderer : s_renderer_list.curvalue;
 	s_mode_list.curvalue = (c->mode >= 0) ? c->mode : s_mode_list.curvalue;
 	s_fs_box.curvalue = (c->fullscreen >= 0) ? c->fullscreen : s_fs_box.curvalue;
 	s_ropts_menu.cursor = c->cursor;
@@ -1075,13 +970,13 @@ VID_MenuHoldScreen(qboolean hold)
 	Cvar_HoldMarks(false);
 }
 
-/* "apply": the renderer, the mode and fullscreen, where the player moved the item; everything else is written as it
+/* "apply": the mode and fullscreen, where the player moved the item; everything else is written as it
    changes or as the page is left, and the one restart is for that too */
 static void
 ApplyChanges(void *unused)
 {
 	const choices_t c = ChoicesKeep();
-	const int moved[VIDSCREEN_NUM] = { c.renderer, c.mode, c.fullscreen };
+	const int moved[VIDSCREEN_NUM] = { -1, c.mode, c.fullscreen } /* no item has the renderer */;
 	char want[VIDSCREEN_NUM][64];
 	qboolean any = false, restart;
 
@@ -1103,11 +998,6 @@ ApplyChanges(void *unused)
 	for (int i = 0; i < VIDSCREEN_NUM; i++)
 	{
 		Q_strlcpy(want[i], ScreenNow(i).value, sizeof(want[i]));
-	}
-	/* the custom renderer, the list's last, has no name that the menu knows */
-	if (c.renderer >= 0 && c.renderer < numrenderer)
-	{
-		Q_strlcpy(want[VIDSCREEN_RENDERER], rendererlist[c.renderer].cvarstr, sizeof(want[0]));
 	}
 	if (c.fullscreen >= 0)
 	{
@@ -1162,14 +1052,13 @@ static qboolean
 TryRefused(void)
 {
 	const qboolean other = strcmp(ScreenNow(VIDSCREEN_RENDERER).value, s_try.want[VIDSCREEN_RENDERER]) != 0;
-	const menucommon_s *items[VIDSCREEN_NUM] = { &s_renderer_list.generic, &s_mode_list.generic, &s_fs_box.generic };
+	const menucommon_s *items[VIDSCREEN_NUM] = { NULL, &s_mode_list.generic, &s_fs_box.generic };
 	char labels[128] = "";
 
 	for (int i = 0; i < VIDSCREEN_NUM; i++)
 	{
-		/* a mode or fullscreen that ran and was not chosen counts too: another renderer may not take it */
-		if ((s_try.chosen[i] || i != VIDSCREEN_RENDERER) && (strcmp(ScreenNow(i).value, s_try.want[i]) ||
-			(other && s_try.chosen[i] && !s_try.chosen[VIDSCREEN_RENDERER])))
+		/* a mode or fullscreen that ran and was not chosen counts too: the renderer may not take it */
+		if (items[i] && (strcmp(ScreenNow(i).value, s_try.want[i]) || (other && s_try.chosen[i])))
 		{
 			Q_strlcat(labels, va("\n%s", items[i]->name), sizeof(labels));
 		}
@@ -3560,18 +3449,6 @@ VideoMenu_Init(void)
 
 	Q_strlcpy(s_built_renderer, VID_RunningRenderer(), sizeof(s_built_renderer));
 
-	// Renderer selection box.
-	// MAXRENDERERS + Custom + NULL.
-	static const char *renderers[MAXRENDERERS + 2] = { NULL };
-	Renderer_FillRenderdef();
-
-	for (int i = 0; i < numrenderer; i++)
-	{
-		renderers[i] = rendererlist[i].boxstr;
-	}
-
-	renderers[numrenderer] = CUSTOM_MODE_NAME;
-
 	// Generate mode list.
 	static const char *resolutions[NUMMODES + 3];
 
@@ -3583,8 +3460,6 @@ VideoMenu_Init(void)
 	resolutions[NUMMODES] = AUTO_MODE_NAME;
 	resolutions[NUMMODES + 1] = CUSTOM_MODE_NAME;
 	resolutions[NUMMODES + 2] = NULL;
-
-	const renderer_type current_renderer = CurrentRenderer();
 
 	static const char *uiscale_names[] = {
 		"auto",
@@ -3614,7 +3489,6 @@ VideoMenu_Init(void)
 	static const char *on_names[] = { "on", NULL };
 	static const char *whole_names[] = { "the whole screen", NULL };
 	static const char *native_names[] = { "native", NULL };
-	static const char *metal_names[] = { "metal", NULL };
 
 	static const char *fullscreen_names[] = {
 		"no",
@@ -3701,19 +3575,11 @@ VideoMenu_Init(void)
 	s_gfx_action.generic.callback = OpenGfxActions;
 	y += 20;
 
-	s_renderer_list.generic.type = MTYPE_SPINCONTROL;
-	s_renderer_list.generic.statusbar = VidRules_AppliesText("vid_renderer", s_built_renderer);
-	s_renderer_list.generic.name = "renderer";
-	s_renderer_list.generic.x = 0;
-	s_renderer_list.generic.y = y;
-	s_renderer_list.itemnames = renderers;
-	s_renderer_list.curvalue = Renderer_GetRenderer();
-
 	s_mode_list.generic.type = MTYPE_SPINCONTROL;
 	s_mode_list.generic.statusbar = VidRules_AppliesText("r_mode", s_built_renderer);
 	s_mode_list.generic.name = "video mode";
 	s_mode_list.generic.x = 0;
-	s_mode_list.generic.y = (y += 10);
+	s_mode_list.generic.y = y;
 	s_mode_list.itemnames = resolutions;
 
 	if (r_mode->value >= 0)
@@ -3889,7 +3755,6 @@ VideoMenu_Init(void)
 
 	SetScreenRule(&s_fs_box.generic, VIDSCR_FULLSCREEN, whole_names);
 	SetScreenRule(&s_mode_list.generic, VIDSCR_MODE, native_names);
-	SetScreenRule(&s_renderer_list.generic, VIDSCR_RENDERER, metal_names);
 
 	s_af_list.generic.type = MTYPE_SPINCONTROL;
 	s_af_list.generic.callback = AnisoChanged;
@@ -3922,37 +3787,23 @@ VideoMenu_Init(void)
 	s_filter_list.generic.flags = 0;
 	s_filter_list.itemnames = filter_names;
 
-	switch (current_renderer)
+	if (VidRules_Renderer(s_built_renderer) == VIDREF_METAL)
 	{
-		case ref_metal:
-			filter = Cvar_VariableString("gl_texturemode");
-			mode = gl_filter_list_len;	// "custom" by default
+		filter = Cvar_VariableString("gl_texturemode");
+		mode = gl_filter_list_len;	// "custom" by default
 
-			for (int i = 0; i < gl_filter_list_len; i++)
+		for (int i = 0; i < gl_filter_list_len; i++)
+		{
+			if (Q_stricmp(filter, gl_filter_list[i]) == 0)
 			{
-				if (Q_stricmp(filter, gl_filter_list[i]) == 0)
-				{
-					mode = i;
-					break;
-				}
+				mode = i;
+				break;
 			}
-			break;
-
-		case ref_soft:
-			s_filter_list.itemnames = onoff_names;
-
-			filter = Cvar_VariableString("sw_texture_filtering");
-			mode = 0;
-
-			if (Q_stricmp(filter, "1") == 0)
-			{
-				mode = 1;
-			}
-			break;
-
-		default:
-			s_filter_list.itemnames = na_filter_names;
-			break;
+		}
+	}
+	else
+	{
+		s_filter_list.itemnames = na_filter_names;
 	}
 
 	SetRule(&s_filter_list.generic, VIDITEM_FILTER, 0);
@@ -4212,7 +4063,6 @@ VideoMenu_Init(void)
 
 	Menu_AddItem(&s_video_menu, (void *)&s_gfx_list);
 	Menu_AddItem(&s_video_menu, (void *)&s_gfx_action);
-	Menu_AddItem(&s_video_menu, (void *)&s_renderer_list);
 	Menu_AddItem(&s_video_menu, (void *)&s_mode_list);
 
 	Menu_AddItem(&s_video_menu, (void *)&s_brightness_slider);
@@ -4263,7 +4113,7 @@ VideoMenu_Init(void)
 	Menu_Center(&s_ropts_menu);
 	s_ropts_menu.x -= 8;
 
-	s_built = (choices_t){ s_gfx_opened, s_gfx_found, s_renderer_list.curvalue, s_mode_list.curvalue, s_fs_box.curvalue, 0 };
+	s_built = (choices_t){ s_gfx_opened, s_gfx_found, s_mode_list.curvalue, s_fs_box.curvalue, 0 };
 }
 
 /*

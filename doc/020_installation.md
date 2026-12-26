@@ -203,7 +203,7 @@ The MD5 checksums of the pakfiles are:
 
 This fork publishes no binary packages. Compile it from source, see
 below. The build writes everything to the *release/* directory (*debug/*
-with `DEBUG=1`); the executable finds its renderer libraries and its
+with `DEBUG=1`); the executable finds its renderer library and its
 game library next to itself, in the same directory, so copy everything from
 *release/* into one directory, for example the game data directory created
 above.
@@ -385,13 +385,13 @@ and infinities, `no` is IEEE-safe math; changing it rebuilds
 
 Clone the source from https://github.com/BeauBender/quake2.git, change
 into the *quake2/* source directory and type *make*. This builds the client,
-the dedicated server, the game library and the *ref_soft*
-renderer into *release/*, and on macOS the Metal renderer, the default
-there: *release/ref_metal.dylib* and *release/ref_metal.metallib*
-(`make ref_metal` builds it alone). After `make METAL_SHADERS=no` the Metal
-renderer does not start: the software renderer is used, and saved as the
-choice (`vid_renderer`). A subset can be built by naming the targets, for
-example `make client game ref_soft`; `make config` prints what the build
+the dedicated server, the game library and the Metal renderer
+(*ref_metal.dylib* and *ref_metal.metallib*) into *release/*. After
+`make METAL_SHADERS=no` there is no *ref_metal.metallib*: the game then ends
+at its start with a message that names the missing file. On a system other
+than macOS *make* builds the dedicated server and the game library alone,
+since the game draws with Metal. A subset can be built by naming the targets, for
+example `make client game ref_metal`; `make config` prints what the build
 resolved. Run it against your game data with:
 
 ```
@@ -409,13 +409,13 @@ Quake II installation.
 
 ### Compiling one executable with the modules linked in (MacOS)
 
-`make STATIC_MODULES=1 STATIC_RENDERER=soft client` builds a single
-*quake2* executable that contains the game and one renderer. There is no
+`make STATIC_MODULES=1 client` builds a single
+*quake2* executable that contains the game and the Metal renderer. There is no
 *game.dylib* and no *ref_\*.dylib*, and the executable never calls
 `dlopen` for either: `GetGameAPI` and `GetRefAPI` are resolved by the
-linker. `STATIC_RENDERER` is `soft` (the default) or `metal`;
-`STATIC_ROOT` sets where the objects (*obj-<renderer>/*) and the executable (*bin/*)
-go, by default `build/release/static-<renderer>/`, never *release/*. The
+linker.
+`STATIC_ROOT` sets where the objects (*obj-metal/*) and the executable (*bin/*)
+go, by default `build/release/static-metal/`, never *release/*. The
 default build, with its libraries, is unchanged. This is the layout the
 platforms that forbid loading code at run time (iOS, iPadOS, tvOS,
 visionOS) need, and on MacOS it removes the search for a game library in
@@ -434,10 +434,9 @@ In this build:
 * The build compiles out every module loader (`Sys_LoadLibrary`, the
   game library search), so no library is opened as a module. Only the
   client is built: `make STATIC_MODULES=1 client`; any other goal
-  (`all`, `server`, `game`) is an error. `STATIC_RENDERER` must be
-  `soft` or `metal`.
-* `STATIC_RENDERER=metal` needs *ref_metal.metallib* beside the
-  executable (the build writes it there).
+  (`all`, `server`, `game`) is an error.
+* It needs *ref_metal.metallib* beside the executable (the build writes
+  it there).
 
 The `tests/check-static-modules.sh` check, part of the gate, builds the
 objects of the mode and checks that each module exports only its entry
@@ -497,7 +496,7 @@ a case from the bundle and records the verdict (`docs/runbook/TASK247.md`).
 On a Mac with Xcode and its iOS platform, `make ios` builds an app for
 the iOS simulator, *build/ios-iphonesimulator/release/Quake2.app*, from
 the Makefile's own source lists: no Xcode project. It is the build of
-the section above with `STATIC_RENDERER=metal`, compiled for
+the section above, compiled for
 `arm64-apple-ios17.0-simulator`: the vendored SDL3, the client, the game
 and `ref_metal` are linked into one *quake2*, so, as there, a mod's game
 library is not loaded (the `game` cvar still selects data directories).

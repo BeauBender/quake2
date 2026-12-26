@@ -3,8 +3,7 @@ projects and organisations. Following is a list of this software and
 copys of each license:
 
 - Quake II (src/)
-- stb_image_resize.h, stb_vorbis.h (src/client/refresh/files/stb_image_resize.h,
-  src/client/sound/header/stb_vorbis.h)
+- stb_vorbis.h (src/client/sound/header/stb_vorbis.h)
 - Gyro (src/client/input/gyro.c, src/client/input/header/gyro.h)
 - SDL 3 (source in third_party/SDL3, built into the macOS client)
 - miniz (inside SDL 3, third_party/SDL3/src/video/miniz.h)
@@ -374,7 +373,7 @@ Public License instead of this License.
 ===============================================================================
 
  stb single-file public domain libraries
- (stb_image_resize.h, stb_vorbis.h)
+ (stb_vorbis.h)
  https://github.com/nothings/stb/
  Dual-Licensed: Public Domain (Unlicense) or MIT License:
  

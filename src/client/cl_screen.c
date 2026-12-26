@@ -57,13 +57,6 @@ cvar_t *r_hudscale; /* named for consistency with R1Q2 */
 cvar_t *r_consolescale;
 cvar_t *r_menuscale;
 
-typedef struct
-{
-	int x1, y1, x2, y2;
-} dirty_t;
-
-static dirty_t scr_dirty, scr_old_dirty[2];
-
 static char crosshair_pic[MAX_QPATH];
 static int crosshair_width, crosshair_height;
 
@@ -299,8 +292,6 @@ SCR_DrawCenterString(void)
 
 		for (j = 0; j < l; j++, x += char_unscaled_width)
 		{
-			/* each letter where it is drawn: at a fractional scale the last can end right of the line's scaled width */
-			SCR_DirtyRect(x * scale, y * scale, char_unscaled_width * scale, char_unscaled_height * scale);
 			Draw_CharScaled(x * scale, y * scale, start[j], scale);
 
 			if (!remaining--)
@@ -474,17 +465,6 @@ SCR_Init(void)
 	scr_initialized = true;
 }
 
-/* a picture that may be over the border */
-static void
-SCR_DrawPicOver(int x, int y, const char *name, float scale)
-{
-	int w, h;
-
-	Draw_GetPicSize(&w, &h, name);
-	SCR_DirtyRect(x, y, w * scale, h * scale);
-	Draw_PicScaled(x, y, name, scale);
-}
-
 static void
 SCR_DrawNet(void)
 {
@@ -495,7 +475,7 @@ SCR_DrawNet(void)
 		return;
 	}
 
-	SCR_DrawPicOver(scr_vrect.x + 64 * scale, scr_vrect.y, "net", scale);
+	Draw_PicScaled(scr_vrect.x + 64 * scale, scr_vrect.y, "net", scale);
 }
 
 static void
@@ -515,7 +495,7 @@ SCR_DrawPause(void)
 	}
 
 	Draw_GetPicSize(&w, &h, "pause");
-	SCR_DrawPicOver((viddef.width - w * scale) / 2, viddef.height / 2 + 8 * scale, "pause", scale);
+	Draw_PicScaled((viddef.width - w * scale) / 2, viddef.height / 2 + 8 * scale, "pause", scale);
 }
 
 /* an upscale_textures run's progress, centred (TASK331); the menu's progress page draws its own */
@@ -583,7 +563,7 @@ SCR_DrawLoading(void)
 	}
 
 	Draw_GetPicSize(&w, &h, "loading");
-	SCR_DrawPicOver((viddef.width - w * scale) / 2, (viddef.height - h * scale) / 2, "loading", scale);
+	Draw_PicScaled((viddef.width - w * scale) / 2, (viddef.height - h * scale) / 2, "loading", scale);
 }
 
 /*
@@ -646,9 +626,6 @@ SCR_DrawConsole(void)
 		/* connected, but can't render */
 		Con_DrawConsole(0.5);
 		Draw_Fill(0, viddef.height / 2, viddef.width, viddef.height / 2, 0);
-
-		/* over the border too, so the game's first frames draw it again */
-		SCR_DirtyScreen();
 		return;
 	}
 
@@ -787,64 +764,13 @@ SCR_TimeRefresh_f(void)
 	Com_Printf("%f seconds (%f fps)\n", time, 128 / time);
 }
 
-void
-SCR_AddDirtyPoint(int x, int y)
-{
-	if (x < scr_dirty.x1)
-	{
-		scr_dirty.x1 = x;
-	}
-
-	if (x > scr_dirty.x2)
-	{
-		scr_dirty.x2 = x;
-	}
-
-	if (y < scr_dirty.y1)
-	{
-		scr_dirty.y1 = y;
-	}
-
-	if (y > scr_dirty.y2)
-	{
-		scr_dirty.y2 = y;
-	}
-}
-
-void
-SCR_DirtyScreen(void)
-{
-	SCR_AddDirtyPoint(0, 0);
-	SCR_AddDirtyPoint(viddef.width - 1, viddef.height - 1);
-}
-
 /*
- * Marks what is drawn over the border, so that it is tiled again (FIX520).
- * What is not on the screen marks nothing.
- */
-void
-SCR_DirtyRect(int x, int y, int w, int h)
-{
-	const int x1 = Q_max(x, 0), x2 = Q_min(x + w, viddef.width) - 1;
-	const int y1 = Q_max(y, 0), y2 = Q_min(y + h, viddef.height) - 1;
-
-	if (x1 <= x2 && y1 <= y2)
-	{
-		SCR_AddDirtyPoint(x1, y1);
-		SCR_AddDirtyPoint(x2, y2);
-	}
-}
-
-/*
- * Clear any parts of the tiled background that were drawn on last frame
+ * Draws the border around a view that is smaller than the window, whole
+ * and in every frame: the renderer starts each one with an empty picture.
  */
 static void
 SCR_TileClear(void)
 {
-	int i;
-	int top, bottom, left, right;
-	dirty_t clear;
-
 	if (scr_con_current == 1.0)
 	{
 		return; /* full screen console */
@@ -860,114 +786,17 @@ SCR_TileClear(void)
 		return; /* full screen cinematic */
 	}
 
+	// Top
+	Draw_TileClear(scr_vrect.x, 0, scr_vrect.width, scr_vrect.y, "backtile");
 
-	/* This highly complicated pseudo damage tracking is very effective
-	   with the soft render, it gives about 10% speedup. A renderer
-	   that clears its frame needs the borders drawn again each time,
-	   which the damage tracking doesn't take into account, so it is
-	   not used with another renderer than the soft one. Just redraw the borders every frame. */
-	if (Q_stricmp(VID_RunningRenderer(), "soft") != 0) {
-		// Top
-		Draw_TileClear(scr_vrect.x, 0, scr_vrect.width, scr_vrect.y, "backtile");
+	// Bottom
+	Draw_TileClear(scr_vrect.x, scr_vrect.y + scr_vrect.height, scr_vrect.width, viddef.height, "backtile");
 
-		// Bottom
-		Draw_TileClear(scr_vrect.x, scr_vrect.y + scr_vrect.height, scr_vrect.width, viddef.height, "backtile");
+	// Left
+	Draw_TileClear(0, 0, scr_vrect.x, viddef.height, "backtile");
 
-		// Left
-		Draw_TileClear(0, 0, scr_vrect.x, viddef.height, "backtile");
-
-		// Right
-		Draw_TileClear(scr_vrect.x + scr_vrect.width, 0, viddef.width, viddef.height, "backtile");
-	} else {
-		/* erase rect will be the union of the past three
-		   frames so tripple buffering works properly */
-		clear = scr_dirty;
-
-		for (i = 0; i < 2; i++)
-		{
-			if (scr_old_dirty[i].x1 < clear.x1)
-			{
-				clear.x1 = scr_old_dirty[i].x1;
-			}
-
-			if (scr_old_dirty[i].x2 > clear.x2)
-			{
-				clear.x2 = scr_old_dirty[i].x2;
-			}
-
-			if (scr_old_dirty[i].y1 < clear.y1)
-			{
-				clear.y1 = scr_old_dirty[i].y1;
-			}
-
-			if (scr_old_dirty[i].y2 > clear.y2)
-			{
-				clear.y2 = scr_old_dirty[i].y2;
-			}
-		}
-
-		scr_old_dirty[1] = scr_old_dirty[0];
-		scr_old_dirty[0] = scr_dirty;
-
-		scr_dirty.x1 = 9999;
-		scr_dirty.x2 = -9999;
-		scr_dirty.y1 = 9999;
-		scr_dirty.y2 = -9999;
-
-		/* don't bother with anything convered by the console */
-		top = (int)(scr_con_current * viddef.height);
-
-		if (top >= clear.y1)
-		{
-			clear.y1 = top;
-		}
-
-		if (clear.y2 <= clear.y1)
-		{
-			return; /* nothing disturbed */
-		}
-
-		top = scr_vrect.y;
-		bottom = top + scr_vrect.height - 1;
-		left = scr_vrect.x;
-		right = left + scr_vrect.width - 1;
-
-		if (clear.y1 < top)
-		{
-			/* clear above view screen */
-			i = clear.y2 < top - 1 ? clear.y2 : top - 1;
-			Draw_TileClear(clear.x1, clear.y1,
-					clear.x2 - clear.x1 + 1, i - clear.y1 + 1, "backtile");
-			clear.y1 = top;
-		}
-
-		if (clear.y2 > bottom)
-		{
-			/* clear below view screen */
-			i = clear.y1 > bottom + 1 ? clear.y1 : bottom + 1;
-			Draw_TileClear(clear.x1, i,
-					clear.x2 - clear.x1 + 1, clear.y2 - i + 1, "backtile");
-			clear.y2 = bottom;
-		}
-
-		if (clear.x1 < left)
-		{
-			/* clear left of view screen */
-			i = clear.x2 < left - 1 ? clear.x2 : left - 1;
-			Draw_TileClear(clear.x1, clear.y1,
-					i - clear.x1 + 1, clear.y2 - clear.y1 + 1, "backtile");
-			clear.x1 = left;
-		}
-
-		if (clear.x2 > right)
-		{
-			/* clear left of view screen */
-			i = clear.x1 > right + 1 ? clear.x1 : right + 1;
-			Draw_TileClear(i, clear.y1,
-					clear.x2 - i + 1, clear.y2 - clear.y1 + 1, "backtile");
-			clear.x2 = right;
-		}
-	}
+	// Right
+	Draw_TileClear(scr_vrect.x + scr_vrect.width, 0, viddef.width, viddef.height, "backtile");
 }
 
 #define STAT_MINUS 10
@@ -1027,7 +856,7 @@ SizeHUDString(char *string, int *w, int *h)
 static void
 DrawHUDStringScaled(const char *string, int x, int y, int centerwidth, int xor, float factor)
 {
-	int margin, left;
+	int margin;
 	int i;
 
 	margin = x;
@@ -1057,15 +886,11 @@ DrawHUDStringScaled(const char *string, int x, int y, int centerwidth, int xor, 
 			x = margin;
 		}
 
-		left = x;
-
 		for (i = 0; i < width; i++)
 		{
 			Draw_CharScaled(x, y, line[i] ^ xor, factor);
 			x += 8*factor;
 		}
-
-		SCR_DirtyRect(left, y, x - left, CHAR_SIZE * factor);
 
 		if (*string)
 		{
@@ -1123,7 +948,7 @@ SCR_DrawFieldScaled(int x, int y, int color, int width, int value, float factor)
 			frame = *ptr - '0';
 		}
 
-		SCR_DrawPicOver(x, y, sb_nums[color][frame], factor);
+		Draw_PicScaled(x, y, sb_nums[color][frame], factor);
 		x += CHARACTER_WIDTH * factor;
 		ptr++;
 		l--;
@@ -1272,7 +1097,7 @@ SCR_ExecuteLayoutString(char *s)
 
 			if (cl.configstrings[CS_IMAGES + value][0] != '\0')
 			{
-				SCR_DrawPicOver(x, y, cl.configstrings[CS_IMAGES + value], scale);
+				Draw_PicScaled(x, y, cl.configstrings[CS_IMAGES + value], scale);
 			}
 
 			continue;
@@ -1318,7 +1143,7 @@ SCR_ExecuteLayoutString(char *s)
 				ci = &cl.baseclientinfo;
 			}
 
-			SCR_DrawPicOver(x, y, ci->iconname, scale);
+			Draw_PicScaled(x, y, ci->iconname, scale);
 			continue;
 		}
 
@@ -1373,7 +1198,7 @@ SCR_ExecuteLayoutString(char *s)
 		{
 			/* draw a pic from a name */
 			token = COM_Parse(&s);
-			SCR_DrawPicOver(x, y, token, scale);
+			Draw_PicScaled(x, y, token, scale);
 			continue;
 		}
 
@@ -1422,7 +1247,7 @@ SCR_ExecuteLayoutString(char *s)
 
 			if (cl.frame.playerstate.stats[STAT_FLASHES] & 1)
 			{
-				SCR_DrawPicOver(x, y, "field_3", scale);
+				Draw_PicScaled(x, y, "field_3", scale);
 			}
 
 			SCR_DrawFieldScaled(x, y, color, width, value, scale);
@@ -1452,7 +1277,7 @@ SCR_ExecuteLayoutString(char *s)
 
 			if (cl.frame.playerstate.stats[STAT_FLASHES] & 4)
 			{
-				SCR_DrawPicOver(x, y, "field_3", scale);
+				Draw_PicScaled(x, y, "field_3", scale);
 			}
 
 			SCR_DrawFieldScaled(x, y, color, width, value, scale);
@@ -1476,7 +1301,7 @@ SCR_ExecuteLayoutString(char *s)
 
 			if (cl.frame.playerstate.stats[STAT_FLASHES] & 2)
 			{
-				SCR_DrawPicOver(x, y, "field_3", scale);
+				Draw_PicScaled(x, y, "field_3", scale);
 			}
 
 			SCR_DrawFieldScaled(x, y, color, width, value, scale);
@@ -1633,8 +1458,6 @@ SCR_DrawSpeed(void)
 		}
 
 		DrawStringScaled(xPos, yPos, spd_str, scale);
-		SCR_AddDirtyPoint(xPos, yPos);
-		SCR_AddDirtyPoint(viddef.width, yPos);
 	}
 
 	else if (cl_showspeed->value > 1) //Draw only xy speed under the crosshair
@@ -1650,8 +1473,6 @@ SCR_DrawSpeed(void)
 		xPos = scr_vrect.x + (scr_vrect.width / 2) - (str_len / 2);
 		
 		DrawStringScaled(xPos, yPos, spd_str, scale);
-		SCR_AddDirtyPoint(xPos, yPos);
-		SCR_AddDirtyPoint(xPos + str_len, yPos);
 	}
 }
 
@@ -1697,8 +1518,6 @@ SCR_Framecounter(void)
 
 		snprintf(str, sizeof(str), "%3.2ffps", (1000.0 * 1000.0) / (avg / num));
 		DrawStringScaled(viddef.width - scale * (strlen(str) * CHAR_SIZE + 2), 0, str, scale);
-		SCR_AddDirtyPoint(viddef.width - scale * (strlen(str) * CHAR_SIZE + 2), 0);
-		SCR_AddDirtyPoint(viddef.width, 0);
 	}
 	else if (cl_showfps->value >= 2)
 	{
@@ -1734,16 +1553,12 @@ SCR_Framecounter(void)
 		snprintf(str, sizeof(str), "Min: %7.2ffps, Max: %7.2ffps, Avg: %7.2ffps",
 		         (1000.0 * 1000.0) / min, (1000.0 * 1000.0) / max, (1000.0 * 1000.0) / (avg / num));
 		DrawStringScaled(viddef.width - scale * (strlen(str) * CHAR_SIZE + 2), 0, str, scale);
-		SCR_AddDirtyPoint(viddef.width - scale * (strlen(str) * CHAR_SIZE + 2), 0);
-		SCR_AddDirtyPoint(viddef.width, 0);
 
 		if (cl_showfps->value > 2)
 		{
 			snprintf(str, sizeof(str), "Max: %5.2fms, Min: %5.2fms, Avg: %5.2fms",
 			         0.001f * min, 0.001f * max, 0.001f * ((float)avg / num));
 			DrawStringScaled(viddef.width - scale * (strlen(str) * CHAR_SIZE + 2), scale * 10, str, scale);
-			SCR_AddDirtyPoint(viddef.width - scale * (strlen(str) * CHAR_SIZE + 2), scale * 10);
-			SCR_AddDirtyPoint(viddef.width, scale + 10);
 		}
 	}
 }
@@ -1763,8 +1578,7 @@ SCR_Framecounter(void)
  * counts once, so the frames captured do not depend on how fast the
  * host renders.
  * The frame is read before R_EndFrame shows it. A renderer that batches 2D
- * quads flushes them in its screenshot command first; soft draws 2D
- * immediately.
+ * quads flushes them in its screenshot command first.
  * The frame lands in the pin store when one was given on the command
  * line (VID_WritePinFrame in vid.c).
  */

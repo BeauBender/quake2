@@ -1,26 +1,23 @@
 #!/bin/sh
-# Invariant: the renderers that can size their frame from the drawable
-# decide it with the client's own rule, on the client's own input, so the
-# rule cannot drift between them (FIX61).
+# Invariant: the renderer sizes its frame from the drawable with the
+# client's own rule, on the client's own input, so the rule cannot drift
+# between them (FIX61).
 #
 # The client takes viddef from the drawable when GLimp_DrawableInPixels()
-# (src/client/vid/glimp_hidpi.c) says so, in GLimp_InitGraphics(). The
-# software renderer calls the same function in SWimp_DrawableInPixels()
-# (sw_main.c), on the fullscreen value the window was made with (the
-# vid_fullscreen cvar, which GLimp_InitGraphics() keeps at that value).
-# By source inspection, outside comments and string literals:
+# (src/client/vid/glimp_hidpi.c) says so, in GLimp_InitGraphics(), on the
+# fullscreen value the window is made with (the vid_fullscreen cvar, which
+# GLimp_InitGraphics() keeps at that value) and the mode. By source
+# inspection, outside comments and string literals:
 #
-# (a) soft's SWimp_DrawableInPixels() is found and returns
-#     GLimp_DrawableInPixels(<args>); its <args> are the reference.
-# (b) SetMode_impl() in src/client/refresh/metal/rm_main.c
-#     calls GLimp_DrawableInPixels() once, with the same <args> as soft,
-#     as the whole condition of the one if that takes the drawable size
-#     (RI_GetDrawableSize(pwidth, pheight), called nowhere else in the
-#     function), and reads vid_fullscreen nowhere but in those <args>:
-#     no copy of the rule, and no other input.
+# SetMode_impl() in src/client/refresh/metal/rm_main.c calls
+# GLimp_DrawableInPixels() once, with those arguments (args below), as the
+# whole condition of the one if that takes the drawable size
+# (RI_GetDrawableSize(pwidth, pheight), called nowhere else in the
+# function), and reads vid_fullscreen nowhere but in those arguments: no
+# copy of the rule, and no other input.
 #
-# Scratch mutants of each body must fail (b): the value passed instead
-# of soft's input, the old copy of the rule, an unguarded or a second
+# Scratch mutants of the body must fail: the value passed instead of the
+# cvar's, the old copy of the rule, an unguarded or a second
 # drawable call, another read of the cvar, the function renamed. A
 # function that is not found fails the check. Needs only sh, awk and sed.
 set -eu
@@ -80,7 +77,7 @@ count() {
 }
 
 # decides <body> <args>: 0 when the body takes the drawable only under
-# if (GLimp_DrawableInPixels(<args>)), as (b) says; 1 otherwise
+# if (GLimp_DrawableInPixels(<args>)), as above; 1 otherwise
 decides() {
 	[ -n "$1" ] || return 1
 	case $1 in
@@ -103,15 +100,7 @@ mutant() {
 	esac
 }
 
-sw=src/client/refresh/soft/sw_main.c
-sw_body=$(body "$sw" SWimp_DrawableInPixels)
-args=$(printf '%s\n' "$sw_body" | sed -n 's/^return GLimp_DrawableInPixels(\(.*\));$/\1/p')
-if [ -z "$sw_body" ]; then
-	bad "$sw: SWimp_DrawableInPixels not found"
-elif [ -z "$args" ]; then
-	bad "$sw: SWimp_DrawableInPixels does not return GLimp_DrawableInPixels(...) alone: $sw_body"
-fi
-
+args='IsHighDPIaware, (int)vid_fullscreen->value, r_mode->value'
 mutants=0
 if [ -n "$args" ]; then
 	for f in src/client/refresh/metal/rm_main.c; do
@@ -121,7 +110,7 @@ if [ -n "$args" ]; then
 			continue
 		fi
 		if ! decides "$b" "$args"; then
-			bad "$f: SetMode_impl does not take the drawable size only under if (GLimp_DrawableInPixels($args)), soft's call, with no other read of vid_fullscreen"
+			bad "$f: SetMode_impl does not take the drawable size only under if (GLimp_DrawableInPixels($args)), with no other read of vid_fullscreen"
 			continue
 		fi
 		for m in passed own-rule unguarded second cvar; do
@@ -144,6 +133,6 @@ if [ -n "$args" ]; then
 fi
 
 if [ "$fail" = 0 ]; then
-	echo "check-mode-size: ok (metal decides with GLimp_DrawableInPixels($args), as soft; $mutants mutants refused)"
+	echo "check-mode-size: ok (metal decides with GLimp_DrawableInPixels($args); $mutants mutants refused)"
 fi
 exit $fail

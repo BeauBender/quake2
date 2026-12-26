@@ -2986,14 +2986,12 @@ Rep_RenderFrame(void)
  * A 2D rectangle the renderers can be handed: a positive size no larger
  * than the frame the trace was recorded at (its width and height equal
  * the target's, checked at open), and wholly inside it. The GPU clips
- * every 2D draw of ref_metal, and ref_soft clips or refuses at each
- * edge (RE_Draw_CharScaled, RE_Draw_StretchPicImplementation and
- * RE_Draw_PicScaledCol in soft/sw_draw.c). The rule here is stricter, so
- * that a damaged trace does not depend on those checks: wholly inside.
- * With top, the rectangle may instead overlap the top edge (y < 0, but
- * some row inside), for the kinds whose ref_soft entry point clips that
- * edge itself and which the live client draws there (the console sliding
- * in starts above the top); every other edge stays inside.
+ * every 2D draw of ref_metal, but a library of the player's may draw into
+ * memory. The rule here is stricter, so that a damaged trace does not
+ * depend on a renderer's checks: wholly inside. With top, the rectangle
+ * may instead overlap the top edge (y < 0, but some row inside), for the
+ * kinds which the live client draws there (the console sliding in starts
+ * above the top); every other edge stays inside.
  */
 static qboolean
 Rep_InFrame(int32_t x, int32_t y, int32_t w, int32_t h, qboolean top)
@@ -3006,9 +3004,8 @@ Rep_InFrame(int32_t x, int32_t y, int32_t w, int32_t h, qboolean top)
 }
 
 /*
- * The size ref_soft draws a scaled pic at: the target's Draw_GetPicSize
- * (the REC_PICSIZE call), times the scale in float, cut to int, as
- * RE_Draw_PicScaled and RE_Draw_PicScaledCol compute it. False for a pic
+ * The size a scaled pic is drawn at: the target's Draw_GetPicSize
+ * (the REC_PICSIZE call), times the scale in float, cut to int. False for a pic
  * the target does not have (the renderer would draw nothing) and for a
  * size past any frame (not cast, so the conversion cannot overflow).
  */
@@ -3103,9 +3100,9 @@ typedef enum { REP_FORWARD, REP_DROP, REP_REFUSE } rep_verdict_t;
  *     one its id's string table entry holds. Otherwise the trace is
  *     refused (REP_REFUSE).
  *   - every 2D draw that reaches a pixel loop lies wholly in the frame,
- *     its rectangle computed as ref_soft computes it (Rep_InFrame,
+ *     its rectangle computed in whole pixels (Rep_InFrame,
  *     Rep_PicRect); only a character and a stretched pic may overlap the
- *     top edge, which ref_soft clips for those two. Draw_Fill and
+ *     top edge, where the client draws those two. Draw_Fill and
  *     Draw_TileClear, which every renderer cuts itself, are cut to it,
  *     and a scale factor is one the client computes (Rep_Scale). A draw
  *     that is not is not forwarded (REP_DROP, stats.dropped): it would
@@ -3181,13 +3178,9 @@ Rep_Check(refrec_type_t type, uint32_t at)
 			n[2] &= 0xff;
 
 			/*
-			 * ref_soft draws 8 * (int)scale columns and at most
-			 * (int)(8 * scale) rows: ceil(8 * scale) covers both. The top
-			 * may overlap: RE_Draw_CharScaled (soft/sw_draw.c:85-86 and
-			 * 101-106) returns for y <= -8 and otherwise starts at row 0
-			 * with 8 + y source rows, at most (8 + y) * scale <=
-			 * y + ceil(8 * scale) rows, which this bounds by the height.
-			 * The console's version line starts above the top while it
+			 * ceil(8 * scale) covers the columns and rows of a character,
+			 * however a renderer rounds them. The top may overlap: the
+			 * console's version line starts above the top while it
 			 * slides in (cl_console.c, lines - 35 * scale).
 			 */
 			if (!Rep_Scale(f[0]) || !Rep_InFrame(n[0], n[1], (int32_t)ceilf(8.0f * f[0]),
@@ -3206,15 +3199,13 @@ Rep_Check(refrec_type_t type, uint32_t at)
 
 			/* fall through: the rectangle */
 		case REC_PICSCALED:
-			/* wholly inside, though ref_soft clips both at the top (see Rep_InFrame) */
+			/* wholly inside, at the top too: the client draws neither above it (see Rep_InFrame) */
 			return Rep_Scale(f[0]) && Rep_PicRect(c->name, f[0], &w, &h) &&
 				Rep_InFrame(n[0], n[1], w, h, false) ? REP_FORWARD : REP_DROP;
 
 		case REC_STRETCHPIC:
 			/*
-			 * The top may overlap: RE_Draw_StretchPicImplementation
-			 * (soft/sw_draw.c) refuses the sides and the bottom and skips
-			 * the rows above the top in each of its loops. The console
+			 * The top may overlap: the console
 			 * background slides in from above the top (cl_console.c,
 			 * Draw_StretchPic at -viddef.height + lines).
 			 */

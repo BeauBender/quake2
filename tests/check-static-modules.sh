@@ -1,13 +1,13 @@
 #!/bin/sh
 # Invariant: the static-link build mode (Makefile STATIC_MODULES=1,
-# TASK20) links the game and one renderer into the client executable
+# TASK20) links the game and Metal into the client executable
 # with nothing shared between the three, and loads no library.
 #
 # Every decision here is taken from the build's artifacts (nm, otool,
 # the executable's strings), never from a line the engine prints.
 #
 # Default (the gate): "make STATIC_MODULES=1 static_modules" in a scratch
-# STATIC_ROOT builds the game module and the soft renderer (the objects
+# STATIC_ROOT builds the game module and the Metal renderer (the objects
 # only, no SDL link) and checks each combined object:
 #   (a) its only global definition is its entry point (_GetGameAPI,
 #       _GetRefAPI), so no helper of one module can be named by another
@@ -27,7 +27,10 @@
 # executable ("make STATIC_MODULES=1 client", which links SDL and takes
 # minutes cold) and checks it:
 #   (c) otool -L lists no game or renderer dylib, and the output
-#       directory holds the executable alone;
+#       directory holds the executable and, beside it, Metal's shader
+#       library (ref_metal.metallib) when the build compiled the shaders,
+#       which it must then hold, and nothing else. With METAL_SHADERS=no
+#       it holds the executable alone;
 #   (d) _GetGameAPI and _GetRefAPI are defined in it;
 #   (e) no global symbol is defined twice in it;
 #   (f) none of the names the dynamic loaders look up (GetGameAPI,
@@ -36,12 +39,14 @@
 #   (g) nothing a module leaves undefined is defined by the client's
 #       objects: the modules bind to libc, SDL and frameworks only.
 #
-# Build time, measured here (6 cores, -j4): the default about 5 s, every
-# object compiled fresh into the scratch directory. --full about 15 s when
-# build/<release|debug>/sdl3/libSDL3.a already exists and about 95 s when
-# it has to be built too, which a fresh checkout has not done (the gate
-# builds no SDL). So the gate runs the default, and CI's macOS job, which
-# builds everything first, runs --full.
+# Build time, measured here with Metal (8 cores, -j4, other work on the
+# host): the default 3 to 6 s, every object compiled fresh into the scratch
+# directory. --full 11 to 14 s, shaders included (7 s with
+# METAL_SHADERS=no), when build/<release|debug>/sdl3/libSDL3.a already
+# exists and 30 s when it has to be built too, which a fresh checkout has
+# not done (the gate builds no SDL). So the gate runs the default, and CI's
+# macOS job, which builds everything first, runs --full (64 s there, 3
+# CPUs).
 #
 # Only macOS builds this mode; on another OS the check says so and exits
 # 0. On macOS a missing tool or a failed build is a failure, never a skip.
@@ -82,14 +87,14 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/static-modules.XXXXXX")
 trap 'rm -rf "${tmp:?}"' EXIT
 root=$tmp/static
 jobs=${CHECK_JOBS:-4}
-renderer=soft
+renderer=metal
 extra=${STATIC_CHECK_MAKE_ARGS:-}
 
 start=$(date +%s)
 target=static_modules
 [ "$full" = 1 ] && target=client
 # shellcheck disable=SC2086 # extra is a word list
-if ! make -j"$jobs" QUIET=1 STATIC_MODULES=1 STATIC_RENDERER=$renderer STATIC_ROOT="$root" $extra $target >"$tmp/build.log" 2>&1; then
+if ! make -j"$jobs" QUIET=1 STATIC_MODULES=1 STATIC_ROOT="$root" $extra $target >"$tmp/build.log" 2>&1; then
 	tail -n 30 "$tmp/build.log"
 	echo "check-static-modules: the build failed (make STATIC_MODULES=1 $target)"
 	exit 1
@@ -163,9 +168,19 @@ if [ "$full" = 1 ]; then
 		bad "the executable links a game or renderer library:"
 		printf '%s\n' "$libs" | grep -E '(game|ref_[a-z0-9_]+)\.(dylib|so)'
 	fi
-	left=$(ls "$root/bin")
-	if [ "$left" != quake2 ]; then
-		bad "the output directory holds more than the executable: $left"
+	# as the build resolved it: config.mk and $extra can set it
+	# shellcheck disable=SC2086 # extra is a word list
+	shaders=$(make STATIC_MODULES=1 STATIC_ROOT="$root" $extra config | awk '$1 == "METAL_SHADERS" && $2 == "=" { print $3 }')
+	case $shaders in
+	yes) want="quake2 ref_metal.metallib" ;;
+	no) want=quake2 ;;
+	*) want=; bad "make config says METAL_SHADERS = '$shaders', not yes or no" ;;
+	esac
+	# shellcheck disable=SC2012 # the build names these files
+	left=$(ls -A "$root/bin" | tr '\n' ' ')
+	left=${left% }
+	if [ -n "$want" ] && [ "$left" != "$want" ]; then
+		bad "the output directory holds \"$left\", not \"$want\" (METAL_SHADERS=$shaders)"
 	fi
 
 	exports=$(defined "$exe")

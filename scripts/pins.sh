@@ -114,8 +114,8 @@
 # frame passes when its mean difference is at or under --threshold
 # (default 0.02) and its fraction of differing pixels at or under
 # --bad-threshold (default 0.005); both values are printed with the result.
-# Two runs of one renderer: record soft world; record soft world --run 2;
-# compare soft world --run 2 --ref soft.
+# Two runs of one renderer: record metal world; record metal world --run 2;
+# compare metal world --run 2 --ref metal.
 #
 # references (TASK382) compares metal with a stored set of reference frames:
 # <set>/sets.txt holds one line for each recording,
@@ -146,8 +146,8 @@
 # and a directory without replay.txt never. compare takes a replay as the
 # candidate by --cand-id and as the reference only by --ref-id, and prints
 # whether each side is live or a replay. From one trace, across renderers:
-# record metal world; replay soft world --trace-of metal;
-# compare soft world --cand-id <the printed id> --ref soft.
+# record metal world; replay mylib world --trace-of metal;
+# compare mylib world --cand-id <the printed id> --ref mylib.
 #
 # A scenario is a list of "set <cvar> <value>" lines
 # (scripts/pins/scenarios/*.cfg); any other line, and a line setting a cvar
@@ -203,7 +203,7 @@
 #
 # make-demo (TASK70) plays scripts/pins/demos/<name>.cfg, a console script,
 # in a local single-player game (no network game is joined, pin capture is
-# off, the soft renderer at PINS_WIDTH x PINS_HEIGHT) and leaves the demo it
+# off, the Metal renderer at PINS_WIDTH x PINS_HEIGHT) and leaves the demo it
 # records as demos/<name>.dm2 in the engine's portable write directory,
 # <binary dir>/baseq2, where PINS_DEMO=<name>.dm2 finds it. The script may
 # use only commands that exist in src/, must record <name> once, hold one
@@ -834,7 +834,7 @@ check_feature_lines() {
 }
 # no_fallback: the renderers' cvars of the scenarios that need no line, a row
 # "<cvars>|<why>" (FIX365)
-no_fallback='gl1_waterwarp gl_polyblend r_clear r_drawworld r_fixsurfsky r_fullbright r_scale8bittextures sw_waterwarp|a value or a switch of the passes and images the renderer cannot start without
+no_fallback='gl1_waterwarp gl_polyblend r_clear r_drawworld r_fixsurfsky r_fullbright r_scale8bittextures|a value or a switch of the passes and images the renderer cannot start without
 metal_2d_sharp metal_lightmap_filter metal_particle_cap r_hdr_peak|the same: an amount, read where the frame is drawn anyway
 metal_stats r_rt_stats|prints, and draws nothing
 r_retro_filter r_retro_gamma|read by the Retro pass, whose line names the route (feature_lines)
@@ -2390,11 +2390,13 @@ check_demo_place() {
             die "make-demo would write $w/$2 inside this repository, where git does not ignore it";;
     esac
 }
+# make-demo's renderer: the one that it runs, and whose library must be up to date
+demo_renderer=metal
 # Fills engine_args for the make-demo run of <script copy name>: a local,
 # windowed, silent single-player game that execs the script; pin capture is off
 build_demo_args() {
     local hd; hd=$(hidpi) || exit 1
-    engine_args=(-datadir "${PINS_BASEDIR:-}" -portable +set vid_renderer soft +set vid_fullscreen 0 +set r_mode -1
+    engine_args=(-datadir "${PINS_BASEDIR:-}" -portable +set vid_renderer "$demo_renderer" +set vid_fullscreen 0 +set r_mode -1
         +set r_customwidth "${PINS_WIDTH:-640}" +set r_customheight "${PINS_HEIGHT:-480}" +set s_initsound 0
         +set vid_highdpiaware "$hd"
         +set vid_pauseonfocuslost 0 +set deathmatch 0 +set coop 0 +exec "$1")
@@ -2431,7 +2433,7 @@ cmd_make_demo() {
     [ -x "$bin" ] || die "no engine binary at $bin (build the client, or set PINS_BIN)"
     [ -n "${PINS_BASEDIR:-}" ] && [ -d "$PINS_BASEDIR/baseq2" ] || die "PINS_BASEDIR must hold baseq2/ (owner game data, never committed)"
     if [ -z "${PINS_BIN:-}" ]; then
-        local stale; stale=$(stale_engine "$bin" soft)
+        local stale; stale=$(stale_engine "$bin" "$demo_renderer")
         [ -z "$stale" ] || die "the build is out of date ($stale); rebuild before making a demo"
     fi
     if [ -f "$demo" ] && [ "$replace" -ne 1 ]; then
@@ -4087,7 +4089,7 @@ st_make_demo_args() { # TASK70: what make-demo accepts and passes to the engine
     if (PINS_DRYRUN=1 PINS_BASEDIR="$tmp/g+quit" cmd_make_demo water) >/dev/null 2>&1; then st_fail "PINS_BASEDIR with + must be refused"; return 1; fi
     rep=$( (PINS_BIN="$tmp/no-such-engine" PINS_DRYRUN=1 cmd_make_demo water) 2>&1 ) && { st_fail "make-demo must refuse a missing PINS_BIN"; return 1; }
     rep=$(PINS_BASEDIR="$tmp/gd" PINS_DRYRUN=1 cmd_make_demo water) || st_fail "a dry run of make-demo water must pass: $rep" || return 1
-    for n in "$tmp/fake-ok -datadir $tmp/gd -portable " '+set vid_renderer soft ' '+set s_initsound 0 ' '+set deathmatch 0 +set coop 0 ' ' +exec pins_make_water.cfg'; do
+    for n in "$tmp/fake-ok -datadir $tmp/gd -portable " '+set vid_renderer metal ' '+set s_initsound 0 ' '+set deathmatch 0 +set coop 0 ' ' +exec pins_make_water.cfg'; do
         case $rep in *"$n"*) ;; *) st_fail "the make-demo command line lacks '$n': $rep"; return 1;; esac
     done
     case $rep in *pins_*capture*|*pins_dir*|*+demomap*) st_fail "make-demo must not turn pin capture on or play a demo: $rep"; return 1;; esac

@@ -291,7 +291,7 @@ TEST(optimize_failed_trial_restores_b_side)
 	Cmd_ExecuteString("optimize run");
 	Demo(100);
 	Demo(100);   /* your settings (TASK338) */
-	Cvar_Set("vid_renderer", "soft");
+	Cvar_Set("vid_renderer", "mylib");
 	Demo(100);
 	T_EQ_INT(Optimize_Running(), 0);
 	T_CONSOLE_HAS("the renderer changed");
@@ -910,7 +910,7 @@ TEST(optimize_refuses)
 	T_EQ_INT(plays, 0);
 	Cvar_Set("optimize_warmup", "2");
 
-	Cvar_Set("vid_renderer", "soft");
+	Cvar_Set("vid_renderer", "mylib");
 	Cmd_ExecuteString("optimize run");
 	T_EQ_INT(plays, 0);
 	T_CONSOLE_HAS("the optimizer turns the Metal renderer's settings");
@@ -918,7 +918,7 @@ TEST(optimize_refuses)
 	T_EQ_INT(Optimize_Running(), 0);
 
 	/* TASK335: the renderer that runs decides, not an archived name (a static build keeps it) */
-	Q_strlcpy(vid_loaded_renderer, "soft", sizeof(vid_loaded_renderer));
+	Q_strlcpy(vid_loaded_renderer, "mylib", sizeof(vid_loaded_renderer));
 	Cvar_Set("vid_renderer", "metal");
 	Cmd_ExecuteString("optimize run");
 	T_EQ_INT(plays, 0);
@@ -2673,7 +2673,7 @@ TEST(optimize_speed_stopped_changes_nothing)
 
 TEST(optimize_speed_refusals)
 {
-	static const struct { const char *cvar, *value, *back; } rows[] = { { "vid_renderer", "soft", "metal" },
+	static const struct { const char *cvar, *value, *back; } rows[] = { { "vid_renderer", "mylib", "metal" },
 		{ "r_rt_available", "0", "1" }, { "r_metalfx_modes", "3", "15" }, { "optimize_demo", "../x.dm2", "demo1.dm2" } };
 
 	SpeedFresh("0", ca_active, false);

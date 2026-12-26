@@ -26,14 +26,15 @@
 #                          when its test is deleted with it.
 #
 # llvm-cov: measured on 2026-12-26 (TASK382) with Apple clang 21 on macOS
-# arm64: total 66.21% of 67314 lines, src/client 63.37% of 49522, src/common
-# 81.76% of 10609 (its floor is still the 80 of FIX305), src/server 72.88%
-# of 4466, cl_download.c 96.43% of 784 and cl_parse.c 63.16% of 1140 (less
-# than half a percent above 96% and 63%, so 95 and 62) and
-# cl_tempentities.c 48.60% of 1253. The floor of src/client went from 64 to
-# 63 with no test lost: the tests of the removed OpenGL renderers now run on
-# the Metal renderer's files, which bring 5434 lines (rm_pure.c alone 3288)
-# in place of 4242, and the suite runs 1010 of them where it ran 1245. The
+# arm64: total 67.69% of 58851 lines, src/client 65.16% of 41047, src/common
+# 80.73% of 10620, src/server 72.89% of 4467, cl_download.c 96.40% of 777 and
+# cl_parse.c 63.16% of 1140 (less than half a percent above 96% and 63%, so
+# 95 and 62) and cl_tempentities.c 48.60% of 1253. The software renderer's
+# files went, with the tests that ran them, and what is left of src/client has
+# a larger share of its lines run: its floor went from 63 to 65, the total's
+# from 66 to 67. In src/common 94 lines fewer run, all of shared.c: only that
+# renderer's tests ran them, and tests/metal/rm_host_test.c, which is not
+# counted here, has cases for the functions. The
 # total is every .c file of src/ that the unit-test binary links: those three
 # directories, and 1417 lines of src/backends and 1300 of src/game, which
 # have no floor of their own. A file it does not link is not counted, and one
@@ -47,8 +48,8 @@
 # so any gain over it is only printed. A run on a host with gcc prints the
 # line to write here; with a measured floor, let the two-point rule of
 # scripts/coverage-check.sh hold for gcov too, and add directory floors.
-llvm-cov 66
-llvm-cov src/client 63
+llvm-cov 67
+llvm-cov src/client 65
 llvm-cov src/client/cl_download.c 95
 llvm-cov src/client/cl_parse.c 62
 llvm-cov src/client/cl_tempentities.c 48

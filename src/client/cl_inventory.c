@@ -110,9 +110,6 @@ CL_DrawInventory(void)
 	x = (viddef.width - scale*256) / 2;
 	y = (viddef.height - scale*240) / 2;
 
-	/* repaint everything next frame */
-	SCR_DirtyScreen();
-
 	Draw_PicScaled(x, y + scale*8, "inventory", scale);
 
 	y += scale*24;

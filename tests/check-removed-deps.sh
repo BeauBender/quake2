@@ -5,8 +5,9 @@
 # docs/decisions/0001-remove-optional-dependencies.md) deleted OpenAL,
 # libcurl, minizip/miniz, stb_image_write, the GLES renderers, the CMake build and SDL2 (and
 # with it the WITH_SDL3 switch); decision 0010 removed stb_image (ImageIO
-# decodes, src/client/refresh/files/imgdecode.c; stb_image_resize.h stays);
-# record 0020 removed the OpenGL renderers (the last scan below).
+# decodes, src/client/refresh/files/imgdecode.c); record 0020 removed the
+# OpenGL renderers and the software renderer, and stb_image_resize with it
+# (the last scan below).
 # This fails if any of them comes back into the build: a source directory or
 # file, a Makefile switch, an include, a call or a CI install line. SDL2 is
 # matched case-insensitively for the name SDL2, SDL_VERSION_ATLEAST(2 and a
@@ -31,7 +32,8 @@ grep_status()
 
 for path in src/client/curl src/common/unzip src/client/sound/openal.c src/client/sound/qal.c src/client/vid/header/stb_image_write.h \
 	src/client/refresh/files/stb_image.h \
-	src/client/refresh/gl1 src/client/refresh/gl3 CMakeLists.txt; do
+	src/client/refresh/files/stb_image_resize.h \
+	src/client/refresh/gl1 src/client/refresh/gl3 src/client/refresh/soft CMakeLists.txt; do
 	if [ -e "$path" ]; then
 		echo "check-removed-deps: $path is back"
 		fail=1
@@ -40,9 +42,8 @@ done
 
 # Word-bounded on purpose: "angles", "triangles_max" and stb's "unzigzag"
 # must not match. stb_image is its header in any directory, its functions
-# (stbi_) and its macros (STBI_, STB_IMAGE_IMPLEMENTATION); stb_image_resize's
-# stbir_, STBIR_ and stb_image_resize.h do not match.
-pattern='USE_CURL|WITH_CURL|curl/curl\.h|libcurl|USE_OPENAL|WITH_OPENAL|AL/alc?\.h|libopenal|WITH_SYSTEM_MINIZIP|unzip\.h|miniz\.h|-lminizip|ref_gles[0-9]|YQ2_GL3_GLES|USE_GLES|WITH_SDL3|USE_SDL3|stb_image_write|stbi_write_|STB_IMAGE_WRITE|stb_image\.h|stbi_|STBI_|STB_IMAGE_IMPLEMENTATION'
+# (stbi_) and its macros (STBI_, STB_IMAGE_IMPLEMENTATION); stb_image_resize the same (stbir_, STBIR_).
+pattern='USE_CURL|WITH_CURL|curl/curl\.h|libcurl|USE_OPENAL|WITH_OPENAL|AL/alc?\.h|libopenal|WITH_SYSTEM_MINIZIP|unzip\.h|miniz\.h|-lminizip|ref_gles[0-9]|YQ2_GL3_GLES|USE_GLES|WITH_SDL3|USE_SDL3|stb_image_write|stbi_write_|STB_IMAGE_WRITE|stb_image\.h|stbi_|STBI_|STB_IMAGE_IMPLEMENTATION|stb_image_resize|stbir_|STBIR_'
 rc=0
 hits=$(git grep -nE "$pattern" -- src Makefile .github stuff/misc 2>/dev/null) || rc=$?
 grep_status "$rc"
@@ -176,8 +177,8 @@ if [ -n "$(brew_scan_tree "$mut/t")" ]; then
 	fail=1
 fi
 
-# The OpenGL renderers and the layer that ran OpenGL on Metal (TASK382, record
-# 0020). In the build: their targets, switches, headers and settings. In what a
+# The OpenGL renderers, the layer that ran OpenGL on Metal and the software
+# renderer (TASK382, record 0020). In the build: their targets, switches, headers and settings. In what a
 # player or a builder reads (the README, doc/, stuff/, the Makefile, the menus
 # and the strings of the engine): the name of any graphics system this fork
 # does not support. History (docs/, CHANGELOG), the tests that load an old
@@ -185,11 +186,37 @@ fi
 # name such libraries, are not read. Some settings of the OpenGL 3.2 renderer
 # live on under their names: Metal reads gl3_colorlight, and takes the others
 # over once from an old configuration (VID_TakeOverGL3). Those names are taken
-# out of a line before it is judged.
-gl_kept='vid_gl3_taken|gl3_(colorlight|particle_size|particle_square|particle_fade_factor|intensity_2D|intensity|usefbo)'
-gl_build='WITH_METAL_SHIM|REFGL[13]_|ref_gl[0-9]|<OpenGL/|glad/glad\.h|"gl3_[a-z]|"gl4_[a-z]|"vk_[a-z]'
-gl_words='Vulkan|OpenGL|libGL([^a-z]|$)|GLES|ref_gl[0-9]|gl[34]_[a-z]|(^|[^a-z])vk_[a-z]|MGL_'
-gl_read='README.md doc stuff Makefile src/client/menu'
+# out of a line before it is judged, and so are the library of the original
+# game that the installation guide says to delete, the system's command
+# sw_vers and the name that a virtual machine's GPU gives itself. The software
+# renderer's own name is a plain word, soft. It is looked for in those texts and
+# in the map of the tree (docs/README.md), and soft_kept has the places where it
+# may stand: what the manual says of the renderers that are gone, the
+# measurements in doc/100_renderpins.md, which are older than that, and one comment.
+# Nor do the texts speak as if there were a choice between renderers: gl_choice has
+# the wordings that were found when the last ones went, and is looked for in the
+# manual alone (gl_texts), also where a line ends inside one. A library of the
+# player's own (vid_renderer) is "another renderer" there, which is none of them.
+gl_kept='vid_gl3_taken|gl3_(colorlight|particle_size|particle_square|particle_fade_factor|intensity_2D|intensity|usefbo)|[*]ref_soft[.]dll[*]|sw_vers|Apple Software Renderer'
+gl_build='WITH_METAL_SHIM|REFGL[13]_|ref_gl[0-9]|<OpenGL/|glad/glad\.h|"gl3_[a-z]|"gl4_[a-z]|"vk_[a-z]|REFSOFT_|ref_soft|refresh/soft|VIDREF_SOFT|"sw_[a-z]|STATIC_RENDERER[[:space:]]*[:?]?='
+gl_words='Vulkan|OpenGL|libGL([^a-z]|$)|GLES|ref_gl[0-9]|gl[34]_[a-z]|(^|[^a-z])vk_[a-z]|MGL_|ref_soft|[Ss]oftware,? ((and|or) ([a-z]+ )*[A-Za-z]+ )?[Rr]enderer|(^|[^a-z_])sw_([^a-zA-Z]|[a-z]|$)|STATIC_RENDERER[[:space:]]*[:?]?='
+gl_soft='(^|[^[:alnum:]_-])soft([^[:alnum:]_-]|$)'
+soft_kept='soft edge|original soft($| renderer)|`gl3` and `soft`, three|[(]soft registers few of them[)]|`gl1-metal` and `soft` in the measurements|[|] `soft` [|] `gl1-metal` [|]|records [(]soft[)] or 2 [(]gl1-metal|each of `soft` and `gl1-metal`|`soft` from (its own|the `gl1-metal`) trace [|] live `(soft|gl1-metal)`|from the `soft` trace|`soft` [(]6 runs each[)]'
+gl_read='README.md doc stuff Makefile src/client/menu docs/README.md'
+gl_texts='README.md doc docs/README.md'
+# more renderers than one; what "the others" draw; one chosen in the menu; one that takes over; one for macOS only.
+# A wording that is also right of something else counts with the word "renderer" in its sentence alone
+gl_choice='([Ee]very|[Ee]ach|[Ww]hichever) renderer[^a-z]|([Aa]ll|[Oo]ther|[Oo]ld|[Tt]wo|[Tt]he|[Tt]heir|[Tt]hese|Metal) renderers|renderer (libraries|dylibs)'
+gl_choice="$gl_choice|[Tt]he others draw"
+gl_choice="$gl_choice|renderer, (video )?mode(,| and | or )|(mode|fullscreen|sync) (and|or) ((a|another) )?renderer"
+gl_choice="$gl_choice|(mode|fullscreen|sync) (and|or) the renderer([^a-z ]| (items?|are|that|you)[^a-z])"
+gl_choice="$gl_choice|renderer[^.]*another one runs|another one runs[^.]*renderer|back to another renderer|the next (one )?that loads"
+gl_choice="$gl_choice|(default|primary) (renderer|engine) (on|for) macOS|primary engine"
+gl_choice="$gl_choice|renderer[^.]*[Oo]n macOS it is the default|[Oo]n macOS it is the default[^.]*renderer"
+gl_choice="$gl_choice|renderer[^.]*built on macOS only|built on macOS only[^.]*renderer"
+# two sentences of the measurements in doc/100_renderpins.md; the renderer starts more than once; those that are gone
+choice_kept='cross-renderer rows are two renderers on|hands the renderer the same calls whichever renderer is'
+choice_kept="$choice_kept|([Ee]very|[Ee]ach) renderer (re)?start[^a-z]|[Tt]he renderers that (were|are) (removed|gone)"
 # gl_scan DIR: as brew_scan_tree, one line per hit, and one per place without a file, in which git grep finds
 # nothing and says nothing
 gl_scan()
@@ -201,25 +228,46 @@ gl_scan()
 		for place in $gl_read .github src; do
 			[ -n "$(find "$place" -type f 2>/dev/null | head -n 1)" ] || echo "$place is not there or empty: the scan read nothing in it"
 		done
-		for part in build words strings; do
+		for part in build words soft strings choice; do
 			rc=0
 			lines=$(case $part in
 			(build) git grep $index -I -n -E "$gl_build" -- Makefile .github ':(glob)src/**/*.[chm]' ':(exclude)src/client/refresh/metal' 2>/dev/null ;;
 			(words) git grep $index -I -n -E "$gl_words" -- $gl_read 2>/dev/null ;;
+			(soft) git grep $index -I -n -E "$gl_soft" -- $gl_read 2>/dev/null ;;
 			(strings) git grep $index -I -n -E "\"[^\"]*($gl_words)" -- ':(glob)src/**/*.[chm]' ':(exclude)src/backends/unix/main.c' 2>/dev/null ;;
+			(choice) find $gl_texts -type f -exec env GL_ANY="$gl_choice" GL_KEPT="$choice_kept" awk '
+				# a wording that begins in the line was, and may end in the next one, l
+				function look(l,    w, fill) {
+					w = was " " l
+					while (match(w, ENVIRON["GL_KEPT"])) {
+						fill = substr(w, RSTART, RLENGTH)
+						gsub(/./, "_", fill)
+						w = substr(w, 1, RSTART - 1) fill substr(w, RSTART + RLENGTH)
+					}
+					if (match(w, ENVIRON["GL_ANY"]) && RSTART <= length(was))
+						print file ":" at ":" was " " l
+				}
+				FNR == 1 { if (file != "") look(""); file = FILENAME; was = "" }
+				{ l = $0; sub(/^[[:space:]]+/, "", l); if (FNR > 1) look(l); was = l; at = FNR }
+				END { look("") }' {} + 2>/dev/null || exit 2 ;;
 			esac) || rc=$?
-			[ -z "$lines" ] || printf '%s\n' "$lines" | GL_KEPT="$gl_kept" GL_ANY="$gl_build|$gl_words" awk '
+			kept=$gl_kept any="$gl_build|$gl_words"
+			case $part in
+			(soft) kept=$soft_kept any=$gl_soft ;;
+			(choice) kept=$choice_kept any=$gl_choice ;;
+			esac
+			[ -z "$lines" ] || printf '%s\n' "$lines" | GL_KEPT="$kept" GL_ANY="$any" awk '
 				{ l = $0; gsub(ENVIRON["GL_KEPT"], "", l) }
 				l ~ ENVIRON["GL_ANY"]'
 			if [ "$rc" -gt 1 ]; then
-				echo "check-removed-deps: git grep failed (status $rc): the $part scan did not run"
+				echo "check-removed-deps: the $part scan did not run (status $rc)"
 			fi
 		done
 	)
 }
 hits=$(gl_scan .)
 if [ -n "$hits" ]; then
-	echo "check-removed-deps: a renderer that was removed, or the name of a graphics system this fork does not support:"
+	echo "check-removed-deps: a renderer that was removed, the name of a graphics system this fork does not support, or a text that speaks of a choice between renderers:"
 	echo "$hits" | sed 's/^/  /'
 	fail=1
 fi
@@ -228,29 +276,56 @@ gl_tree()
 	rm -rf "$mut/g"
 	mkdir -p "$mut/g/.github/workflows" "$mut/g/doc" "$mut/g/stuff" "$mut/g/src/client/menu" "$mut/g/src/common" "$mut/g/src/backends/unix" "$mut/g/docs"
 	cp Makefile README.md "$mut/g/"
-	cp doc/040_cvarlist.md "$mut/g/doc/"
-	cp src/client/menu/videomenu.c "$mut/g/src/client/menu/"
+	cp doc/040_cvarlist.md doc/100_renderpins.md "$mut/g/doc/"
+	cp docs/README.md "$mut/g/docs/"
+	cp src/client/menu/videomenu.c src/client/menu/rtpreset.c "$mut/g/src/client/menu/"
 	cp src/common/frame.c "$mut/g/src/common/"
 	cp src/backends/unix/main.c "$mut/g/src/backends/unix/"
 	: > "$mut/g/.github/workflows/x.yml"
 	: > "$mut/g/stuff/x.txt"
 }
+# What is right passes, in one scan: the copied texts, a line of history, and the sentences below with a line end
+# at every word
 gl_tree
-echo 'OpenGL and Vulkan, as they were' > "$mut/g/docs/history.md"
-if [ -n "$(gl_scan "$mut/g")" ]; then
-	echo "check-removed-deps: the tree without a mutant was refused: $(gl_scan "$mut/g" | head -n 3)"
+echo 'OpenGL and Vulkan, as they were, and `soft`' > "$mut/g/docs/history.md"
+awk '{ for (b = 0; b < NF; b++) for (i = 1; i <= NF; i++) printf "%s%s", $i, (i == NF ? "\n\n" : i == b ? "\n  " : " ") }' \
+	>> "$mut/g/doc/040_cvarlist.md" <<'EOF'
+The command is refused while another one runs.
+The backend uses VideoToolbox and is built on macOS only.
+On macOS it is the default of `vid_highdpiaware`.
+It changes the video mode and the renderer restarts once.
+With the Metal renderer, mode `-1` is a size of your own.
+The cvar is read at every renderer start.
+The renderers that were removed start Metal.
+EOF
+right=$(gl_scan "$mut/g")
+if [ -n "$right" ]; then
+	echo "check-removed-deps: a tree without a mutant, or a sentence that is right, was refused:"
+	printf '%s\n' "$right" | head -n 3
 	fail=1
 fi
-gl_mutants=0
-while IFS='|' read -r where line; do
-	gl_tree
-	printf '%s\n' "$line" >> "$mut/g/$where"
-	if [ -z "$(gl_scan "$mut/g")" ]; then
-		echo "check-removed-deps: mutant '$line' in $where was not refused"
-		fail=1
-	fi
-	gl_mutants=$((gl_mutants + 1))
-done <<'EOF'
+# The mutants are planted together, an empty line before each, and one scan reads them all: each has to be found in
+# its own file, at a line of its own. With a scan for each this check took 20 s of processor time, not 4, and the
+# Stop hook of every session runs it. An @ is the end of a line.
+gl_tree
+awk -v tree="$mut/g/" -v planted="$mut/planted" '{
+	bar = index($0, "|")
+	where = substr($0, 1, bar - 1)
+	line = substr($0, bar + 1)
+	file = tree where
+	if (!(where in last)) {
+		last[where] = 0
+		while ((getline got < file) > 0)
+			last[where]++
+		close(file)
+	}
+	n = split(line, part, "@")
+	print "" >> file
+	for (i = 1; i <= n; i++)
+		print part[i] >> file
+	print (where "|" (last[where] + 2) "|" (last[where] + 1 + n) "|" line) > planted
+	last[where] += 1 + n
+}' <<'EOF'
 Makefile|ref_gl1:
 Makefile|WITH_METAL_SHIM := no
 Makefile|#  - Vulkan headers
@@ -265,20 +340,78 @@ doc/040_cvarlist.md|* **gl4_intensity**: nothing
 doc/040_cvarlist.md|* **gl3_libgl**: with `gl3_colorlight`, nothing
 doc/040_cvarlist.md|* **vk_intensity**: nothing
 stuff/x.txt|needs OpenGL 4.6
+Makefile|ref_soft:
+Makefile|REFSOFT_OBJS_ :=
+Makefile|STATIC_RENDERER ?= soft
+.github/workflows/x.yml|      - run: make -j4 client game ref_soft
+src/common/frame.c|#include "../client/refresh/soft/header/local.h"
+src/common/frame.c|	Cvar_Get("sw_waterwarp", "1", 0);
+src/common/frame.c|static const char *x = "'soft' (the software renderer)";
+src/client/menu/videomenu.c|	if (ref == VIDREF_SOFT)
+README.md|* the software renderer, for old machines
+doc/040_cvarlist.md|* **sw_gunzposition**: nothing
+doc/040_cvarlist.md|`make STATIC_MODULES=1 STATIC_RENDERER=soft client`
+stuff/x.txt|copy ref_soft.dylib
+Makefile|#  - Renderer libraries (soft, metal)                    #
+README.md|the renderers soft and metal
+docs/README.md|| `src/client/refresh/` | Renderers built as separate modules: `soft`, `metal` |
+docs/README.md|the software renderer
+doc/040_cvarlist.md|  Set `vid_renderer` to `soft` for the old look.
+doc/040_cvarlist.md|  like the original soft renderer, which `soft` still is
+doc/100_renderpins.md|- `soft` draws no MD5, so it cannot record one.
+doc/100_renderpins.md|scripts/pins.sh record soft world
+src/client/menu/videomenu.c|/* not under soft */
+stuff/x.txt|set vid_renderer soft
+doc/040_cvarlist.md|  The software and the Metal renderer do not use it.
+doc/040_cvarlist.md|  renderer cvars a replay may restore (`r_`, `sw_` or `vid_`)
+doc/100_renderpins.md|cvars the live run had (`r_*`, `gl_*`, `sw_*`,
+doc/040_cvarlist.md|  Every renderer takes a change without `vid_restart`.
+doc/040_cvarlist.md|  configuration. Other@  renderers do not have it.
+doc/040_cvarlist.md|the `ref_*.dylib` renderer libraries
+doc/100_renderpins.md|The upscaler runs on the GPU, whichever renderer is@loaded.
+doc/100_renderpins.md|the cubic lightmap filter (the others draw it as `world`)
+doc/040_cvarlist.md|With another renderer, video mode or fullscreen chosen too, "apply" writes
+doc/040_cvarlist.md|  shows the mode, vertical@  sync and renderer items greyed
+doc/040_cvarlist.md|If the renderer cannot start@again, another one runs and a message says so.
+doc/040_cvarlist.md|  instead of falling@  back to another renderer.
+README.md|  On macOS it is the default@  renderer.
+README.md|Metal@renderer as its primary engine.
+docs/README.md|record frames per scenario, for all renderers
+README.md|The native renderer is@built on macOS only.
+README.md|It is built on macOS only,@as the renderer of the game.
+doc/040_cvarlist.md|  Every renderer starts with it.
+doc/040_cvarlist.md|  Asks before the mode or the renderer@  that you chose is kept.
+doc/100_renderpins.md|The upscaler hands the renderer the same calls whichever renderer is loaded. Other@renderers do not have it.
+doc/100_renderpins.md|The cross-renderer rows are two renderers on one device. Every@renderer has it.
+doc/100_renderpins.md|The renderers that were removed drew it as the other@renderers do.
 EOF
-# a place that was renamed or is empty is not a clean one
-for place in $gl_read .github src; do
-	for how in renamed empty; do
-		gl_tree
-		mv "$mut/g/$place" "$mut/g/was"
-		[ "$how" = renamed ] || mkdir "$mut/g/$place"
-		case $(gl_scan "$mut/g") in
-		*"$place is not there or empty"*) ;;
-		*)
+gl_scan "$mut/g" > "$mut/hits"
+missed=$(awk '
+	FILENAME == ARGV[1] { if (split($0, hit, ":") > 2) found[hit[1] ":" hit[2]] = 1; next }
+	{
+		split($0, m, "|")
+		for (n = m[2] + 0; n <= m[3] + 0; n++)
+			if ((m[1] ":" n) in found)
+				next
+		sub(/^[^|]*[|][^|]*[|][^|]*[|]/, "")
+		print "check-removed-deps: mutant \047" $0 "\047 in " m[1] " was not refused"
+	}' "$mut/hits" "$mut/planted")
+if [ -n "$missed" ]; then
+	printf '%s\n' "$missed"
+	fail=1
+fi
+gl_mutants=$(($(wc -l < "$mut/planted")))
+# a place that is gone or is empty is not a clean one: a tree without any of them, and one where each is empty
+for how in gone empty; do
+	rm -rf "$mut/g"
+	mkdir "$mut/g"
+	[ "$how" = gone ] || (cd "$mut/g" && mkdir -p $gl_read .github src)
+	gl_scan "$mut/g" > "$mut/hits"
+	for place in $gl_read .github src; do
+		if ! grep -qxF "$place is not there or empty: the scan read nothing in it" "$mut/hits"; then
 			echo "check-removed-deps: a tree whose $place is $how was not refused"
 			fail=1
-			;;
-		esac
+		fi
 		gl_mutants=$((gl_mutants + 1))
 	done
 done

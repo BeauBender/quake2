@@ -536,31 +536,6 @@ Open(const char *renderer, const char *modes)
 	}
 }
 
-/* Steps the renderer item to the one whose box text contains want. */
-static int
-PickRenderer(const char *want)
-{
-	menulist_s *l = List("renderer");
-
-	for (int dir = -1; dir <= 1; dir += 2)
-	{
-		for (int guard = 0; guard < 16; guard++)
-		{
-			if (strstr(l->itemnames[l->curvalue], want))
-			{
-				return 1;
-			}
-
-			if (!Slide("renderer", dir))
-			{
-				break;
-			}
-		}
-	}
-
-	return strstr(l->itemnames[l->curvalue], want) != NULL;
-}
-
 static void
 Reset(void)
 {
@@ -628,15 +603,11 @@ test_apply_uses_the_built_renderer(void)
 	CHECK(!Greyed("overbrights"), "overbrights is greyed under metal");
 	CHECK(Slide("overbrights", 1), "overbrights Right");
 
-#ifdef TEST_IOS
-	/* the renderer is greyed on iOS: there is no other to pick */
-	return;
-#endif
-	/* then the software renderer, which has no overbrights */
-	CHECK(PickRenderer("Software"), "no Software in the renderer list");
+	/* the console names another renderer, which has not started: "apply" writes for the one of the page */
+	SetCv("vid_renderer", "mylib");
 	Apply();
 
-	CHECK(!strcmp(Str("vid_renderer"), "soft"), "vid_renderer %s", Str("vid_renderer"));
+	CHECK(!strcmp(Str("vid_renderer"), "mylib"), "vid_renderer %s", Str("vid_renderer"));
 	CHECK(atoi(Str("gl1_overbrightbits")) == 1, "gl1_overbrightbits %s, the choice went to the wrong cvar",
 		Str("gl1_overbrightbits"));
 }
@@ -663,42 +634,20 @@ HasItem(const char *name)
 	return 0;
 }
 
-/* TASK335: an old configuration names a renderer that is not there, or one the
-   menu does not know. The menu opens on its last entry, "[Custom    ]"
-   (on iOS the one entry, "metal", greyed),
-   offers no renderer that was removed, greys every renderer item, and apply leaves
-   vid_renderer as it was. */
+/* TASK335, TASK382: an old configuration names a renderer that is not there, or
+   one that the menu does not know. No item offers a renderer, every item of
+   Metal's is greyed, and apply leaves vid_renderer as it was. */
 static void
 test_old_renderer_names(void)
 {
-	static const char *names[] = { "vk", "gl4", "gl3", "gl1", "mylib" };
+	static const char *names[] = { "vk", "gl4", "gl3", "gl1", "soft", "mylib" };
 	static const char *items[] = { "color intensity", "overbrights", "min. light level", "color light" };
 
 	for (size_t n = 0; n < sizeof(names) / sizeof(names[0]); n++)
 	{
-		menulist_s *l;
-		int count;
-
 		Reset();
 		Open(names[n], "0");
-		l = List("renderer");
-		count = NumChoices(l);
-
-		CHECK(l->curvalue == count - 1, "%s: renderer index %d of %d", names[n], l->curvalue, count);
-#ifdef TEST_IOS
-		/* greyed, with the one renderer linked in */
-		CHECK(Greyed("renderer") && !strcmp(Shown("renderer"), "metal"), "%s: renderer shows %s",
-			names[n], Shown("renderer"));
-#else
-		CHECK(!strcmp(Shown("renderer"), "[Custom    ]"), "%s: renderer shows %s", names[n],
-			Shown("renderer"));
-#endif
-
-		for (int i = 0; i < count; i++)
-		{
-			CHECK(!strstr(l->itemnames[i], "Vulkan") && !strstr(l->itemnames[i], "OpenGL"),
-				"%s: renderer choice %s", names[n], l->itemnames[i]);
-		}
+		CHECK(!HasItem("renderer"), "%s: an item for the renderer", names[n]);
 
 		for (size_t i = 0; i < sizeof(items) / sizeof(items[0]); i++)
 		{
@@ -723,7 +672,7 @@ test_old_renderer_names(void)
 static void
 test_items_follow_the_loaded_renderer(void)
 {
-	static const char *names[] = { "vk", "gl4", "soft" };
+	static const char *names[] = { "vk", "gl4", "mylib" };
 	static const char *items[] = { "color intensity", "overbrights", "min. light level", "color light" };
 
 	for (size_t n = 0; n < sizeof(names) / sizeof(names[0]); n++)
@@ -746,15 +695,15 @@ test_items_follow_the_loaded_renderer(void)
 
 	/* and the other way: vid_renderer names metal, but another one runs */
 	Reset();
-	snprintf(vid_loaded_renderer, sizeof(vid_loaded_renderer), "soft");
+	snprintf(vid_loaded_renderer, sizeof(vid_loaded_renderer), "mylib");
 	Open("metal", "15");
-	CHECK(Greyed("MetalFX scaler"), "soft runs: MetalFX scaler is not greyed");
+	CHECK(Greyed("MetalFX scaler"), "mylib runs: MetalFX scaler is not greyed");
 	vid_loaded_renderer[0] = '\0';
 }
 
 /* Frame generation is greyed under Metal whatever bit 16 says (the renderer
-   does not build it yet): it shows "n/a", apply writes nothing for it, also
-   when the player leaves Metal, and its cvar is kept as it was. */
+   does not build it yet): it shows "n/a", apply writes nothing for it,
+   and its cvar is kept as it was. */
 static void
 test_frame_generation_is_greyed_and_not_written(void)
 {
@@ -768,13 +717,6 @@ test_frame_generation_is_greyed_and_not_written(void)
 	CHECK(!strcmp(Shown("frame generation"), "n/a"), "shows %s after Left", Shown("frame generation"));
 	Apply();
 	CHECK(!strcmp(Str("r_metalfx_interp"), "1"), "r_metalfx_interp %s, written", Str("r_metalfx_interp"));
-
-	if (PickRenderer("Software"))
-	{
-		Apply();
-		CHECK(!strcmp(Str("vid_renderer"), "soft"), "vid_renderer %s", Str("vid_renderer"));
-		CHECK(!strcmp(Str("r_metalfx_interp"), "1"), "r_metalfx_interp %s after leaving Metal", Str("r_metalfx_interp"));
-	}
 
 	/* the denoiser is greyed in the same way */
 	Open("metal", "31");
@@ -815,9 +757,9 @@ test_water_hits_item(void)
 
 	Reset();
 	SetCv("r_rt_water", "1");
-	Open("soft", "31");
-	CHECK(Greyed("water reflections"), "water reflections enabled under soft");
-	CHECK(!strcmp(Item("water reflections")->statusbar, "Metal renderer only"), "soft reason %s",
+	Open("mylib", "31");
+	CHECK(Greyed("water reflections"), "water reflections enabled under mylib");
+	CHECK(!strcmp(Item("water reflections")->statusbar, "Metal renderer only"), "mylib reason %s",
 		Item("water reflections")->statusbar);
 }
 
@@ -867,7 +809,7 @@ CheckStatus(const char *what, const char *text)
 static void
 test_status_text_fits_the_screen(void)
 {
-	static const char *renderers[] = { "soft", "metal", "mylib" };
+	static const char *renderers[] = { "metal", "mylib" };
 	static const int masks[] = { 1, 3, 15, 31 };
 	static const char *mnames[] = { "1", "3", "15", "31" };
 
@@ -909,7 +851,7 @@ test_greyed_items_cannot_be_changed(void)
 		"water reflections",
 		"AO trace size", "AO rays", "colour space"
 	};
-	static const char *const renderers[] = { "soft", "mylib", "metal" };
+	static const char *const renderers[] = { "mylib", "metal" };
 
 	for (size_t r = 0; r < sizeof(renderers) / sizeof(renderers[0]); r++)
 	{
@@ -1110,7 +1052,7 @@ test_ao_items_apply(void)
 static void
 test_colorspace_item(void)
 {
-	static const char *const others[] = { "soft", "mylib" };
+	static const char *const others[] = { "mylib" };
 
 	for (size_t r = 0; r < sizeof(others) / sizeof(others[0]); r++)
 	{
@@ -1216,9 +1158,9 @@ test_the_banner_is_clear_of_the_items(void)
 static void
 test_screen_items(void)
 {
-	static const char *const names[] = { "video mode", "fullscreen", "vertical sync", "renderer" };
-	static const char *const reasons[] = { "the screen's own size", "always the whole screen", "always on", "metal is linked in" };
-	static const char *const cvars[] = { "r_mode", "vid_fullscreen", "r_vsync", "vid_renderer" };
+	static const char *const names[] = { "video mode", "fullscreen", "vertical sync" };
+	static const char *const reasons[] = { "the screen's own size", "always the whole screen", "always on" };
+	static const char *const cvars[] = { "r_mode", "vid_fullscreen", "r_vsync" };
 
 	Reset();
 	Cvar_Get("r_vsync", "1", 0);
@@ -1227,7 +1169,7 @@ test_screen_items(void)
 	SetCv("r_vsync", "1");
 	Open("metal", "15");
 
-	for (int i = 0; i < 4; i++)
+	for (int i = 0; i < 3; i++)
 	{
 #ifdef TEST_IOS
 		CHECK(Greyed(names[i]), "%s is not greyed on iOS", names[i]);
@@ -1262,7 +1204,7 @@ test_screen_items(void)
 	Apply();
 
 	/* none was moved */
-	for (int i = 0; i < 4; i++)
+	for (int i = 0; i < 3; i++)
 	{
 		CHECK(Writes(cvars[i]) == 0, "apply wrote %s", cvars[i]);
 	}
@@ -1288,7 +1230,7 @@ test_ray_tracing_entry_is_always_present(void)
 	menu = main_menu;
 	CHECK(!Greyed("ray tracing..."), "the ray tracing entry is greyed under Metal");
 
-	Open("soft", "7");
+	Open("mylib", "7");
 	menu = main_menu;
 	CHECK(Greyed("ray tracing..."), "the ray tracing entry is not greyed off Metal");
 	CHECK(Item("ray tracing...")->statusbar &&
@@ -1680,7 +1622,7 @@ test_rt_screen_under_presentation(void)
 			"AO switch under Enhanced: greyed %d, %s", RTGreyed("ambient occlusion"),
 			RTItem("ambient occlusion")->statusbar ? RTItem("ambient occlusion")->statusbar : "(none)");
 		CHECK(l->curvalue == 1, "AO switch shows %d under Enhanced", l->curvalue);
-		for (int i = 0; i < 4; i++)
+		for (int i = 0; i < 3; i++)
 		{
 			CHECK(RTGreyed(sw[i]) && ((menulist_s *)RTItem(sw[i]))->curvalue == 1, "%s under Enhanced", sw[i]);
 		}
@@ -1829,7 +1771,7 @@ test_presentation_item(void)
 	CHECK(!strcmp(Str("r_presentation"), "0"), "Enhanced without RT wrote r_presentation %s", Str("r_presentation"));
 
 	/* 6: off Metal the item is shown, greyed with its reason */
-	Open("soft", "7");
+	Open("mylib", "7");
 	menu = main_menu;
 	CHECK(Greyed("presentation"), "presentation live off Metal");
 	CHECK(Item("presentation")->statusbar && !strcmp(Item("presentation")->statusbar, "ref_metal only"),
@@ -2331,7 +2273,7 @@ test_graphics_presets(void)
 	fs_md5_there = fs_png_there = 0;
 
 	/* 11: off Metal every item is shown, greyed with its reason */
-	Open("soft", "15");
+	Open("mylib", "15");
 	menu = main_menu;
 	CHECK(Greyed("graphics preset"), "the preset live off Metal");
 	CHECK(Item("graphics preset")->statusbar && strstr(Item("graphics preset")->statusbar, "Metal"),
@@ -2376,7 +2318,7 @@ test_perf_display_item(void)
 	/* off Metal the HUD is shown with its reason, and choosing it writes nothing */
 	SetCv("cl_showfps", "3");
 	SetCv("metal_hud", "0");
-	Open("soft", "7");
+	Open("mylib", "7");
 	menu = main_menu;
 	CHECK(!Greyed("performance display"), "performance display greyed off Metal");
 	l = List("performance display");
@@ -2552,8 +2494,8 @@ test_tuning_screen(void)
 	VID_MenuRestarted();
 	SetCv("r_rt_sun", "0");
 
-	/* 7: off Metal (the screen drawn under a menu built for soft) every row is shown, greyed */
-	Open("soft", "7");
+	/* 7: off Metal (the screen drawn under a menu built for another renderer) every row is shown, greyed */
+	Open("mylib", "7");
 	tm->draw(tm);
 	CHECK(tm->nitems == (int)(sizeof(items) / sizeof(items[0])), "off Metal the screen has %d items", tm->nitems);
 	for (int i = 0; i < VidRules_TuneNum(); i++)
@@ -2616,10 +2558,10 @@ test_hdr_items(void)
 	CHECK(Find("HDR") == Find("colour space") + 1 && menu == sub_menu, "HDR is not after the colour space");
 	CHECK(Find("HDR peak") == Find("HDR") + 1, "HDR peak is not after HDR");
 
-	HdrOpen("soft", "16", "1", "0");
-	HdrGreyed("soft", "HDR is a Metal renderer feature");
-	HdrOpen("soft", "16", "0", "0");
-	HdrGreyed("soft", "HDR is a Metal renderer feature");
+	HdrOpen("mylib", "16", "1", "0");
+	HdrGreyed("mylib", "HDR is a Metal renderer feature");
+	HdrOpen("mylib", "16", "0", "0");
+	HdrGreyed("mylib", "HDR is a Metal renderer feature");
 	HdrOpen("metal", "-1", "0", "0");
 	HdrGreyed("no reading", "the display's headroom is unavailable");
 	HdrOpen("metal", "", "1", "0");
@@ -2806,7 +2748,7 @@ test_optimizer_screen(void)
 {
 	static const char *const names[] = { "resolution", "ray tracing", "HDR", "AI upscaling", "denoising",
 		"presentation", "target", "preset name", "run", "cancel", "review", "flip A and B", "save result", "accept" };
-	static const char *const refs[] = { "metal", "soft", "mylib" };
+	static const char *const refs[] = { "metal", "mylib" };
 	menuframework_s *om;
 	menufield_s *name;
 
@@ -4267,12 +4209,12 @@ test_a_press_that_moves_nothing(void)
 {
 	/* Metal without the third scaler, which the tuning page's scaler steps over, then with what "denoiser" and
 	   "HDR peak" need */
-	static const char *const renderers[] = { "mylib", "soft", "metal", "metal" };
+	static const char *const renderers[] = { "mylib", "metal", "metal" };
 	static const int pages[] = { PAGE_VIDEO, PAGE_RENDERER, PAGE_TUNE };
 	static const char *const never[] = {	/* live in no walk */
 		"frame generation",	/* it is not built yet (VidRules_Item) */
 #ifdef TEST_IOS
-		"video mode", "fullscreen", "display", "vertical sync", "renderer",	/* test_screen_items has the reasons */
+		"video mode", "fullscreen", "display", "vertical sync",	/* test_screen_items has the reasons */
 #endif
 	};
 	static struct { const char *name; int page; qboolean pressed; } items[3 * MAXMENUITEMS];
@@ -4289,9 +4231,9 @@ test_a_press_that_moves_nothing(void)
 
 	for (int r = 0; r < (int)ARRLEN(renderers); r++)
 	{
-		nm_modes = (r < 3) ? "3" : "15";
-		snprintf(nm_base.s[FindIndex("r_hdr")], sizeof(nm_base.s[0]), "%d", r == 3);
-		for (int p = (r < 2) ? 1 : 2; p >= 0; p--)	/* the tuning page is Metal's */
+		nm_modes = (r < 2) ? "3" : "15";
+		snprintf(nm_base.s[FindIndex("r_hdr")], sizeof(nm_base.s[0]), "%d", r == 2);
+		for (int p = (r < 1) ? 1 : 2; p >= 0; p--)	/* the tuning page is Metal's */
 		{
 			const int n_page = NmOpen(renderers[r], pages[p])->nitems;
 
@@ -4383,7 +4325,7 @@ test_a_press_that_moves_nothing(void)
 			greyed ? "it is live now" : "Enter was never pressed while it was live");
 	}
 	/* the smaller numbers of the two builds */
-	CHECK(nitems >= 38 && live >= 72 && compared >= 4736, "%d items, %d live, %d presses", nitems, live, compared);
+	CHECK(nitems >= 37 && live >= 67 && compared >= 4031, "%d items, %d live, %d presses", nitems, live, compared);
 	printf("videomenu_test: presses that move nothing: %d items, %d times live, %d presses\n", nitems, live, compared);
 
 	/* nor is one on the preset's list a newer choice than the item moved after it */
@@ -4525,11 +4467,8 @@ test_view_size_line(void)
 	Open("metal", "15");
 	snprintf(was, sizeof(was), "%s", SizeFrame());
 	CHECK(Slide("presentation", 1) && Cvar_VariableValue("r_presentation"), "the presentation does not move");
-#ifndef TEST_IOS
-	CHECK(PickRenderer("Software"), "no other renderer");
-#endif
 	CHECK(!strcmp(SizeLine(), was), "\"%s\" before the restart, not \"%s\"", SizeLine(), was);
-	SetCv("vid_renderer", "soft");	/* in the console, with no vid_restart */
+	SetCv("vid_renderer", "mylib");	/* in the console, with no vid_restart */
 	CHECK(!strcmp(SizeLine(), was), "\"%s\" before vid_restart, not \"%s\"", SizeLine(), was);
 	SetCv("vid_renderer", "metal");
 	SetCv("r_presentation", "0");
@@ -4552,15 +4491,10 @@ test_view_size_line(void)
 
 	/* the other renderers enlarge nothing: the client's view (viewsize 90), whatever ref_metal left there */
 	SetCv("metal_view_size", "1280x720 2560x1440");
-	for (int r = 0; r < 2; r++)
-	{
-		static const char *const names[] = { "mylib", "soft" };
-
-		Open(names[r], "15");
-		cl.refdef.width = 1152;
-		cl.refdef.height = 864;
-		CHECK(!strcmp(SizeLine(), "drawn and shown at 1152x864"), "%s: %s", names[r], SizeLine());
-	}
+	Open("mylib", "15");
+	cl.refdef.width = 1152;
+	cl.refdef.height = 864;
+	CHECK(!strcmp(SizeLine(), "drawn and shown at 1152x864"), "mylib: %s", SizeLine());
 
 	/* it fits: every letter in the window, as far from its left edge as from its right one, on a row of its own */
 	for (int i = 0; i < (int)ARRLEN(windows); i++)

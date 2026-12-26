@@ -88,6 +88,10 @@ R_RenderFrame(refdef_t *fd)
 	}
 }
 
+static char registered[MAX_QPATH];	/* the last map that the renderer was asked for */
+void R_EndRegistration(void) { }
+void R_BeginRegistration(const char *map) { Q_strlcpy(registered, map, sizeof(registered)); }
+
 void R_BeginFrame(float s) { seen = (picture_t){ 0 }; }
 void M_Draw(void) { }
 
@@ -607,7 +611,7 @@ exempt(void *arg)
 
 	for (i = 0; i < 4; i++)
 	{
-		start((i == 3) ? "soft" : "metal");
+		start((i == 3) ? "mylib" : "metal");
 		open_menu(true);
 		Cvar_Set(cl_timedemo->name, (i == 0) ? "1" : "0");
 		Cvar_ForceSet("optimize_state", (i == 1) ? "3" : "0");
@@ -627,4 +631,38 @@ exempt(void *arg)
 TEST(menu_view_is_live_for_what_measures_it)
 {
 	run(exempt);
+}
+
+/*
+ * FIX463: a map's name from the server that is no "maps/<name>.bsp" ends the
+ * connection before the renderer is asked for it. This file runs the
+ * client's own CL_PrepRefresh.
+ */
+static void
+bad_map_name(void *arg)
+{
+	static const char *const bad[] = { "a", "maps/x", "x.bsp", "maps/.bsp", "maps/x.ent" };
+
+	start("metal");
+
+	for (size_t i = 0; i < ARRLEN(bad); i++)
+	{
+		Q_strlcpy(cl.configstrings[CS_MODELS + 1], bad[i], sizeof(cl.configstrings[0]));
+		Q_strlcpy(registered, "none", sizeof(registered));
+		cl.refresh_prepped = false;
+		T_EXPECT_DROP(CL_PrepRefresh());
+		T_EQ_STR(registered, "none");
+		T_CHECK(!cl.refresh_prepped);
+	}
+
+	/* and a good one gets there */
+	Q_strlcpy(cl.configstrings[CS_MODELS + 1], "maps/x.bsp", sizeof(cl.configstrings[0]));
+	CL_PrepRefresh();
+	T_EQ_STR(registered, "x");
+	T_CHECK(cl.refresh_prepped);
+}
+
+TEST(bad_map_name_never_reaches_the_renderer)
+{
+	run(bad_map_name);
 }

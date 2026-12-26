@@ -72,20 +72,46 @@ TEST(rm_loaded_textures_take_every_anisotropy)
 	static const struct { float value; int level; } sets[] = {
 		{16, 16}, {0, 0}, {8, 8}, {0, 0}, {0.5f, 0}, {2, 2}, {1, 1}, {64, 16}
 	};
+	/* two walls and a picture: a wall's sampler has the level, which rmb_samplers_set gives to that class alone */
+	static const struct { imagetype_t type; int sampler; } images[] = {
+		{it_wall, RMB_SAMPLER(RMB_SMP_MIP, 0)}, {it_pic, RMB_SAMPLER(RMB_SMP_FLAT, 0)},
+		{it_wall, RMB_SAMPLER(RMB_SMP_MIP, 0)}
+	};
 	static cvar_t zero, none = {.string = ""};
-	size_t i;
+	size_t i, k;
 
 	gl_anisotropic = &t_aniso;
 	r_2D_unfiltered = &zero;
 	gl_nolerp_list = r_lerp_list = &none;
+	numgltextures = sizeof(images) / sizeof(images[0]);
+
+	for (k = 0; k < sizeof(images) / sizeof(images[0]); k++)
+	{
+		strcpy(gltextures[k].name, "t");	/* an empty name is in every list */
+		gltextures[k].type = images[k].type;
+		gltextures[k].texnum = (int)k + 1;
+	}
 
 	for (i = 0; i < sizeof(sets) / sizeof(sets[0]); i++)
 	{
 		t_level = -1;
+
+		for (k = 0; k < sizeof(images) / sizeof(images[0]); k++)
+		{
+			gltextures[k].sampler = -1;
+		}
+
 		t_aniso.value = sets[i].value;
 		R_TextureMode("GL_LINEAR_MIPMAP_LINEAR");
 		T_EQ_INT(t_level, sets[i].level);
+
+		for (k = 0; k < sizeof(images) / sizeof(images[0]); k++)
+		{
+			T_EQ_INT(gltextures[k].sampler, images[k].sampler);
+		}
 	}
 
 	T_CHECK(t_aniso.value == 16);
+	memset(gltextures, 0, sizeof(gltextures[0]) * numgltextures);
+	numgltextures = 0;
 }

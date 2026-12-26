@@ -28,7 +28,7 @@ files `cl_conback.c`, `cl_download.c`, `cl_parse.c`, `cl_network.c`, `cl_entitie
 code's SDL-free part `vid/glimp_hidpi.c`, the video menu's rules `menu/vidrules.c` (`tests/unit/test_vidrules.c` includes the Metal renderer's pure `rm_metalfx.c` whole, FIX439), the performance display's rule `perfdisplay.c` (TASK343, tested in `tests/unit/test_perfdisplay.c`), the optimizer's in-run text `menu/optdisplay.c`, the settings optimizer `menu/optimize.c`, its search `menu/optsearch.c` and the ray-tracing presets with their A/B side `menu/rtpreset.c` (tested in `tests/unit/test_optimize.c`, `tests/unit/test_optsearch.c` and `tests/unit/test_rtpreset.c`), the input gate `input/ingate.c` (FIX48, tested in `tests/unit/test_ingate.c`), the touch controls `input/touch.c` (tested in `tests/unit/test_touch.c`), the controller's default mapping `input/padmap.c` (TASK333, tested in `tests/unit/test_padmap.c`), the keyboard presets `input/keypreset.c` (TASK337, tested in `tests/unit/test_keypreset.c`), the pointer's rules `input/pointer.c` (FIX374, tested in `tests/unit/test_hidpi.c`), the key bindings and who wrote them `keybind.c` (FIX156, tested in `tests/unit/test_keybind.c`), the effects `cl_effects.c`, `cl_lights.c`, `cl_particles.c` and `cl_tempentities.c` (FIX104, included whole in `tests/unit/test_cl_time.c`), `cl_console.c` and `cl_main.c` for `condump` and `record` (TASK301, included whole in `tests/unit/stub_client_cmds.c`, tested in `tests/unit/test_mkdir_nonfatal.c`) and the console's background (FIX432, tested in `tests/unit/test_cl_screen.c`) (see "Client stubs" below),
 the shared renderer files `src/client/refresh/files/surf.c` and
 `src/client/refresh/files/imgscale.c` (`scale2x`, `R_FloodFillSkin` and
-`R_Convert8to32`, shared by the client and every renderer and tested in
+`R_Convert8to32`, shared by the client and the renderer and tested in
 `tests/unit/test_imgscale.c`), the MD5 model parser
 `src/client/refresh/files/md5.c` (TASK268, which needs only the C library,
 tested in `tests/unit/test_md5.c` on generated files), the Metal
@@ -37,8 +37,7 @@ renderer's pure part of the MD5 models `src/client/refresh/metal/rm_md5pure.c`
 `tests/unit/test_rm_md5.c`; its load, `rm_md5.c`, is included whole by
 `tests/unit/test_rm_md5load.c`) and its cache of skinned frames
 `src/client/refresh/metal/rm_md5cache.c` (the C library alone, tested in
-`tests/unit/test_rm_md5cache.c`), and the
-software renderer's SDL-free `src/client/refresh/soft/sw_view.c`; and
+`tests/unit/test_rm_md5cache.c`); and
 `tests/unit/test_imgsize.c` includes `src/client/refresh/files/pcx.c` and
 `wal.c` whole, with a fake `ri`, and tests the pure checks in `imgsize.h`; only
 `main()` is replaced by the
@@ -52,20 +51,15 @@ What a server's text may start is counted over a frame, and the runner begins on
 each test (`Cbuf_NewFrame`); a test that plays many frames of a server calls it for each.
 Two runs may run at once and another program may hold UDP port 27910, so a test writes nothing beside the
 real binary and does not depend on that port being free.
-`tests/unit/test_bspgraph.c` includes the renderers' shared
+`tests/unit/test_bspgraph.c` includes the renderer's
 BSP loader `src/client/refresh/files/models.c` whole. Each compile writes
 down what it included (`-MMD -MP`), so a change of that file builds the
 test object again; the `Makefile` names it as a prerequisite too, from the
 time when macOS builds tracked no includes. In the same way
-`tests/unit/test_sw_draw.c` includes `src/client/refresh/soft/sw_draw.c`,
-and `test_sw_model.c` and `test_rm_model.c` include
-the model loader of their renderer (`sw_model.c`, `rm_model.c`), each
-with the renderer symbols it needs stubbed. `test_rm_model.c` also
-includes `rm_warp.c`, which cuts a warped face while the map loads, and
-each of the two includes its renderer's `rm_light.c` or `sw_light.c`
-for the light point. `test_sw_model.c` also includes what draws a face
-(`sw_poly.c`, `sw_surf.c`, `sw_bsp.c`, `sw_rast.c`, `sw_edge.c` and
-`sw_scan.c`), and draws faces into a small view. `test_rm_image.c`
+`tests/unit/test_rm_model.c` includes the Metal renderer's model loader
+`rm_model.c`, with the renderer symbols it needs stubbed, `files/pvs.c`,
+`rm_warp.c`, which cuts a warped face while the map loads, and `rm_light.c`
+for the light point. `test_rm_image.c`
 includes `rm_image.c`, with the call that sets the samplers noted (FIX444).
 Both use the rules of `rm_pure.c`, which is linked in, not stubbed, and
 `test_rm_model.c` the matrices of `mtl_matrix.c`. The last line says how many tests ran and how many failed; the
@@ -260,14 +254,11 @@ A new `test_*.c` file is picked up by the Makefile automatically.
 engine does, so `make test` builds that first.
 `tests/unit/test_ipfilter.c` includes the game module's `src/game/g_svcmds.c` whole, with a fake `gi` and `filterban`, to test the IP filter; the `cmd_write_` tests of `tests/unit/test_cmd_playeronly.c` run its `ServerCommand` (FIX500).
 `tests/unit/test_gamemap.c` includes `src/game/g_main.c` in the same way, with small stand-ins for the rest of the game, to test the end of a level.
-Three more tests include product files whole (FIX437): `tests/unit/test_soft_buffer.c`
-the software renderer's `src/client/refresh/soft/*.c` (its tables, its depth
-buffer (the `soft_depth_` cases: which values a frame writes again), its
-scaled character and, under `cl_screen.c`, its frames after a start), `tests/unit/test_game_alloc.c` the game's `src/game/savegame/savegame.c`
+Two more tests include product files whole (FIX437): `tests/unit/test_game_alloc.c` the game's `src/game/savegame/savegame.c`
 (`maxentities` and `maxclients`), and `tests/unit/test_snd_driver.c` the sound backend
 `src/client/sound/sdl.c` (the audio driver), with stand-ins for the SDL calls.
-`test_soft_buffer.c`, `test_snd_driver.c` and `test_soft_border.c` read SDL's headers (on
-macOS the vendored ones); `test_game_alloc.c` does not. None of them links SDL. Such a test needs
+`test_snd_driver.c` reads SDL's headers (on
+macOS the vendored ones); `test_game_alloc.c` does not. Neither links SDL. Such a test needs
 no stub for what it does not call: the linker drops unused functions from the test
 binary (`TEST_LDFLAGS` in the `Makefile`) and reports a missing symbol only when
 something that is kept uses it. In the same way, a name that two test files define is
@@ -278,11 +269,9 @@ flags or roots links the binary again (`yq2test.link` beside it holds the line).
 When another test includes the
 same product file and the link then fails on names defined twice, `TEST_PRIVATE` in the
 `Makefile` makes the names of one test's object its own.
-`tests/unit/test_soft_border.c` (FIX515) is one: it includes the software renderer and
-the real `cl_screen.c`, `cl_console.c` and `cl_view.c`, so the loading screen, the
-border around a small view, and what is drawn over it (FIX520, FIX522) go into the renderer's own frame buffers.
-`tests/unit/test_menu_hold.c` (FIX533) is another: it includes `cl_screen.c`, `cl_view.c` and the Metal
+`tests/unit/test_menu_hold.c` (FIX533) is one: it includes `cl_screen.c`, `cl_view.c` and the Metal
 renderer's `rm_hold.c`, and counts the 3D scenes that are drawn behind an open menu.
+`tests/unit/test_vid_start.c` (TASK382) takes `VID_CheckChanges` and `VID_NoRenderer` out of `vid.c` and ends the engine where Metal does not start; it runs the real `CL_Shutdown` of `cl_main.c` for what such an end leaves of the console's history.
 
 A test that crashes (a segfault, an abort) or a run that is
 interrupted prints the name of the running test to stderr, and the

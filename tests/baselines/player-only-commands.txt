@@ -149,7 +149,7 @@ write src/client/refresh/metal/rm_fxscene.c RM_FX_Read 2 a number, and the GPU's
 write src/client/refresh/metal/rm_main.c RI_EndFrame 3 numbers
 write src/client/refresh/metal/rm_main.c R_HdrHeadroomReport 1 a number
 write src/client/refresh/metal/rm_main.c R_ViewSize 1 four numbers, the sizes of the view, each frame that they differ
-write src/client/vid/vid.c VID_CheckChanges 2 a fixed name
+write src/client/vid/vid.c VID_CheckChanges 3 a fixed name, twice; carried: the mode, fullscreen and vid_rate that a renderer changed and then did not start with
 write src/client/vid/vid.c VID_ReplaySetCvar 1 the trace file's, in a pin run, which has no connection and saves nothing
 write src/common/cmdparser.c Cbuf_SetCvarHeld 1 the player's: Cvar_RestoreGame
 write src/common/filesystem.c FS_BuildGameSpecificSearchPath 1 as game, whose copy gamedir is
@@ -319,7 +319,7 @@ open gun_model draws another model as the weapon, to test it
 open gun_next draws the next frame of the weapon, to test it, and prints its number
 open gun_prev draws the frame of the weapon before, to test it, and prints its number
 open rt_ab flips the renderer between the player's settings and the B side, or makes the defaults the B side (stock); sets none of them
-open vid_restart starts the renderer again, the one vid_renderer names or else the next that loads, and ends the program if none does; ends an upscale_textures run and stops the sounds
+open vid_restart starts the renderer again, the one vid_renderer names or else Metal, and ends the program if that does not start; ends an upscale_textures run and stops the sounds
 
 # Menus. Opening one chooses nothing in it; the player's input does. It pauses the
 # player's own game and its music. The command of the menu that is on top closes

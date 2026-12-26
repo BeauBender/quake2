@@ -21,15 +21,14 @@ The columns:
   change" means a `modified` flag or a callback picks it up at the next frame. "not traced": the reader was not
   found in this repository; nothing is guessed.
 - **applied today**: "at once" (the item writes the cvar or runs the command when it is changed or chosen);
-  "on leaving the page (renderers)" (the item writes the cvar at once; the named renderers read it only as they
-  start, so the renderer restarts by itself, once, when the page is left; slice D; the graphics preset writes its cvars
+  "on leaving the page (Metal)" (the item writes the cvar at once; Metal reads it only as it
+  starts, so the renderer restarts by itself, once, when the page is left; slice D; the graphics preset writes its cvars
   only then, slice F); "apply" (the video page's
-  "apply" writes it, `ApplyChanges` in `videomenu.c`, and restarts the renderer; after another renderer, mode or
+  "apply" writes it, `ApplyChanges` in `videomenu.c`, and restarts the renderer; after another mode or
   fullscreen it asks whether to keep it, and without a yes the old one is back; slice E); "read at start" (the engine reads it once, when the app
   starts; no item is left that way after slice C); "at the next map" (a server or game rule read when a map starts).
 - **should**: what the card asks for: "at once"; "restart by itself" (the renderer restarts on the choice or on
-  leaving the page, keeps the game and returns to the page); "apply, old back unless confirmed" (a display mode
-  or a renderer); "no change" (already at once, or not a setting).
+  leaving the page, keeps the game and returns to the page); "apply, old back unless confirmed" (a display mode); "no change" (already at once, or not a setting).
 
 ## Main, game and multiplayer pages
 
@@ -101,7 +100,7 @@ The columns:
 | Player setup | skin | `s_player_config_menu/s_player_skin_title` | - | - | not a setting (heading) | no change |
 | Player setup | (skin list) | `s_player_config_menu/s_player_skin_box` | `skin` | `game/player/client.c:ClientUserinfoChanged` | on leaving the page | no change |
 | Player setup | handedness | `s_player_config_menu/s_player_hand_title` | - | - | not a setting (heading) | no change |
-| Player setup | (handedness list) | `s_player_config_menu/s_player_handedness_box` | `hand` | `game/player/client.c:ClientUserinfoChanged`; the renderers' `R_DrawAliasModel` each frame | at once | no change |
+| Player setup | (handedness list) | `s_player_config_menu/s_player_handedness_box` | `hand` | `game/player/client.c:ClientUserinfoChanged`; the renderer's `R_DrawAliasModel` each frame | at once | no change |
 | Player setup | connect speed | `s_player_config_menu/s_player_rate_title` | - | - | not a setting (heading) | no change |
 | Player setup | (connect speed list) | `s_player_config_menu/s_player_rate_box` | `rate` | `server/sv_main.c:SV_UserinfoChanged` | at once | no change |
 | Player setup | download options | `s_player_config_menu/s_player_download_action` | opens Download options | - | at once | no change |
@@ -202,22 +201,21 @@ renderer, too, only when it changes one of them, or when one was written since t
 |---|---|---|---|---|---|---|
 | Video | graphics preset | `s_video_menu/s_gfx_list` | the look that fits the preset's frame rate: `r_presentation`, `r_metalfx`, `r_metalfx_scale`, `r_rt_denoiser`, `r_anisotropic`, `r_md5`, `r_retexturing`, `r_hdr` (TASK354, TASK374; the scaler as this GPU runs it, FIX439; `vid_preset_saved` first), also as a page is opened from Video | `client/refresh/metal/rm_main.c:RI_Init` (on `vid_restart`, for the presentation, `r_md5` and `r_retexturing`); the others as their own items | on leaving the page (Metal) | no change |
 | Video | preset actions... | `s_video_menu/s_gfx_action` | opens Preset actions | - | at once | no change |
-| Video | renderer | `s_video_menu/s_renderer_list` | `vid_renderer` | `client/vid/vid.c:VID_CheckChanges`, `VID_LoadRenderer` | apply | no change |
-| Video | video mode | `s_video_menu/s_mode_list` | `r_mode` | `client/refresh/metal/rm_main.c:R_SetMode` (and soft's) on `vid_restart` | apply | no change |
-| Video | brightness | `s_video_menu/s_brightness_slider` | `vid_gamma` | `client/refresh/metal/rm_main.c:RI_BeginFrame` (on `vid_restart`, through `R_InitImages`); soft's `RE_BeginFrame` (on change) | on leaving the page (Metal); at once (another renderer, soft) | no change |
+| Video | video mode | `s_video_menu/s_mode_list` | `r_mode` | `client/refresh/metal/rm_main.c:R_SetMode` on `vid_restart` | apply | no change |
+| Video | brightness | `s_video_menu/s_brightness_slider` | `vid_gamma` | `client/refresh/metal/rm_main.c:RI_BeginFrame` (on `vid_restart`, through `R_InitImages`) | on leaving the page (Metal); at once (another renderer) | no change |
 | Video | field of view | `s_video_menu/s_fov_slider` | `fov` | `game/player/client.c:ClientUserinfoChanged` (userinfo, sent by `client/cl_input.c:CL_SendCmd`) | at once | no change |
 | Video | ui scale | `s_video_menu/s_uiscale_list` | `r_hudscale`, `r_consolescale`, `r_menuscale`, `crosshair_scale` | `client/cl_screen.c:SCR_GetHUDScale`, `SCR_GetConsoleScale`, `SCR_GetMenuScale` (each frame) | at once | no change |
 | Video | fullscreen | `s_video_menu/s_fs_box` | `vid_fullscreen` | `client/vid/vid.c:VID_CheckChanges` (on change: `vid_restart`) | apply | no change |
 | Video | display (iOS only, greyed) | `s_video_menu/s_display_list` | - (`vid_displayindex` on the desktop, not a menu item there) | `client/vid/glimp_sdl3.c:CreateSDLWindow` | not a setting (greyed: one screen) | no change |
-| Video | vertical sync | `s_video_menu/s_vsync_list` | `r_vsync` | `client/refresh/metal/rm_main.c:RI_BeginFrame` (on change; soft's too) | at once | no change |
-| Video | aniso filtering | `s_video_menu/s_af_list` | `r_anisotropic` | `client/refresh/metal/rm_main.c:RI_BeginFrame` (on change; soft's too) | at once | no change |
-| Video | texture filter | `s_video_menu/s_filter_list` | `gl_texturemode` (Metal); `sw_texture_filtering` (soft) | `client/refresh/metal/rm_main.c:RI_BeginFrame` (on change); soft's `client/refresh/soft/sw_scan.c:D_DrawSpansPow2` (each frame) | at once | no change |
+| Video | vertical sync | `s_video_menu/s_vsync_list` | `r_vsync` | `client/refresh/metal/rm_main.c:RI_BeginFrame` (on change) | at once | no change |
+| Video | aniso filtering | `s_video_menu/s_af_list` | `r_anisotropic` | `client/refresh/metal/rm_main.c:RI_BeginFrame` (on change) | at once | no change |
+| Video | texture filter | `s_video_menu/s_filter_list` | `gl_texturemode` (Metal) | `client/refresh/metal/rm_main.c:RI_BeginFrame` (on change) | at once | no change |
 | Video | renderer options... | `s_video_menu/s_ropts_action` | opens Renderer options | - | at once | no change |
 | Video | ray tracing... | `s_video_menu/s_rt_action` | opens Ray tracing | - | at once | no change |
 | Video | presentation | `s_video_menu/s_pres_list` | `r_presentation`; a mode that does not apply is shown with its reason and not written | `client/refresh/metal/rm_main.c:RI_Init` (on `vid_restart`) | on leaving the page (Metal) | no change |
 | Video | performance display | `s_video_menu/s_perf_list` | `cl_showfps`, `metal_hud` | `client/cl_screen.c:SCR_Framecounter` (each frame); `client/refresh/metal/rm_main.c:RI_BeginFrame` (on change) | at once | no change |
 | Video | reset to default | `s_video_menu/s_defaults_action` | - (rebuilds the page from the cvars) | - | at once | no change |
-| Video | apply | `s_video_menu/s_apply_action` | `ApplyChanges` (the renderer, the mode and fullscreen, where the player changed them), then a restart and the question; the preset as by any way out | `client/vid/vid.c:VID_Restart_f` | at once | no change |
+| Video | apply | `s_video_menu/s_apply_action` | `ApplyChanges` (the mode and fullscreen, where the player changed them), then a restart and the question; the preset as by any way out | `client/vid/vid.c:VID_Restart_f` | at once | no change |
 | Video question | no, go back | `s_ask_menu/s_ask_no` | the `vid_renderer`, `r_mode` and `vid_fullscreen` that ran before, then a restart; closing the page or 15 s without an answer do the same | `client/vid/vid.c:VID_Restart_f` | at once | no change |
 | Video question | yes, keep it | `s_ask_menu/s_ask_yes` | - (what "apply" wrote stays, and is saved from now on) | - | at once | no change |
 | Preset actions | restore my settings | `s_gfx_menu/s_gfx_restore` | the values in `vid_preset_saved` (the table's cvars only), then `vid_preset_saved` emptied, then `vid_restart` when needed | as the graphics preset | at once | no change |

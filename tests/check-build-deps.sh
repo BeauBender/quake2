@@ -11,8 +11,8 @@
 # what is built or not built here changes no answer.
 #
 # For one client object (src/client/menu/vidrules.c), one server object
-# (src/server/sv_main.c), one game object (src/game/g_main.c) and one ref_soft
-# object (src/client/refresh/soft/sw_main.c), the compile command of the dry
+# (src/server/sv_main.c), one game object (src/game/g_main.c) and one ref_metal
+# object (src/client/refresh/metal/rm_model.c), the compile command of the dry
 # run must carry -MMD -MP, so its .d file is written and a deleted header
 # cannot break the next make; and the Makefile must -include every *_DEPS
 # variable it defines (a .d file nobody reads tracks nothing). Then the one
@@ -27,7 +27,7 @@
 # header no other .metal file includes. Its .d file must name no file outside
 # the tree: the compiler adds its own module map, in the toolchain's mount
 # point, and all shaders would be out of date once that path is gone. Without a
-# Metal compiler (CI's runner) a stand-in writes the object and the .d file, so
+# Metal compiler a stand-in writes the object and the .d file, so
 # the Makefile's part is proven there too; that the compiler names the header
 # is not, and a line says so.
 #
@@ -60,7 +60,7 @@ mk() {
 # The objects whose compile lines lack -MMD under the Makefile $1, one per
 # word; empty when every one carries it.
 missing() {
-	for pair in client:src/client/menu/vidrules server:src/server/sv_main game:src/game/g_main ref_soft:src/client/refresh/soft/sw_main; do
+	for pair in client:src/client/menu/vidrules server:src/server/sv_main game:src/game/g_main ref_metal:src/client/refresh/metal/rm_model; do
 		tgt=${pair%%:*}
 		obj=${pair#*:}
 		line=$(mk "$1" -n -B "$tgt" 2>&1 | grep -e "$obj\\.c" | grep -e ' -c ' | head -1)
@@ -76,7 +76,7 @@ m=$(missing Makefile)
 if [ -n "$m" ]; then
 	bad "compiled without -MMD -MP: $m"
 else
-	ok "vidrules.o, sv_main.o, g_main.o and sw_main.o compile with -MMD -MP"
+	ok "vidrules.o, sv_main.o, g_main.o and rm_model.o compile with -MMD -MP"
 fi
 
 sets=$(sed -n 's/^\([A-Za-z0-9_]*_DEPS\)[[:space:]]*[:+?]*=.*/\1/p' Makefile)

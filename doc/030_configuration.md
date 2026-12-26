@@ -6,23 +6,19 @@ is for advanced users, if you just want to play you're likely happy
 with the defaults and the options that can be set through the menu.
 
 
-## Choosing a Renderer
+## The Renderer
 
-Portmanbeau Quake II ships with 2 renderers:
-
-* The **Metal** renderer: the default on a Mac, and the only renderer on
-  iPhone, iPad, Apple TV and Apple Vision Pro. It can add upscaling and
-  ray tracing. If the display looks too bright or too dark, adjust it
-  through the menu or through the *vid_gamma* cvar. When it cannot start,
-  the console says why and the software renderer is tried.
-* The **Software** renderer: Shipped for historical reasons. It may show
-  some rendering errors on widescreen resolutions, and it has no colored
-  lighting.
+Portmanbeau Quake II draws with Metal, on a Mac, iPhone, iPad, Apple TV
+and Apple Vision Pro. It can add upscaling and ray tracing. If the display
+looks too bright or too dark, adjust it through the menu or through the
+*vid_gamma* cvar. When Metal cannot start, the game ends with a message
+that says why, in the terminal and, where the game was opened as an app,
+in a box. The settings and the savegames stay as they were.
 
 ### Ray tracing with the Metal renderer
 
 On a Mac or an Apple device whose GPU traces rays, the Metal renderer
-(`vid_renderer metal`) can add ray-traced effects, all off by default so
+can add ray-traced effects, all off by default so
 the stock look is kept. Video options > Ray tracing turns each one on or
 off (shadows of the dynamic lights, sun, ambient occlusion, water
 reflections, gun shadow) and tunes them with sliders (sun floor and
@@ -31,7 +27,7 @@ a choice of full, 1/2 or 1/3). A change
 shows on the next frame, with no `vid_restart`, and the 3D view behind
 the screen is not dimmed, so the effect can be judged while it is
 changed. Every value is saved with the configuration. The entry is
-greyed under other renderers, every item on a device without ray
+greyed under another renderer (a library of your own), every item on a device without ray
 tracing, and a slider while its effect is off, each with its reason on
 the status bar. The cvars are described in `040_cvarlist.md`, under
 `r_rt_`.
@@ -79,17 +75,17 @@ and the size of the ambient occlusion, and the hits of the water
 reflections, are yours again once the search has turned that effect off.
 
 
-### Another renderer, video mode or fullscreen
+### Another video mode or fullscreen
 
-These three can leave you without a picture, so Video options changes them
-only at "apply", which restarts the renderer and then asks whether to keep
+The video mode and fullscreen can leave you without a
+picture, so Video options changes them only at "apply", which restarts the renderer and then asks whether to keep
 what you see. "yes, keep it" keeps it. "no, go back", Escape, or no answer
-for 15 seconds brings back the renderer, video mode and fullscreen that ran
-before, with one more restart. If the old renderer does not start again,
-another one runs and a message says so. Until you say yes `config.cfg` holds
-the old ones, so a game that ends meanwhile starts with them. A renderer
-that does not start, and a mode or fullscreen that it does not take, are
-undone without a question, and a message names them. "apply" writes only the
+for 15 seconds brings back the video mode and fullscreen that ran
+before, with one more restart. If the renderer cannot start again, the game
+ends with a message that says why. Until you say yes `config.cfg` holds
+the old ones, so a game that ends meanwhile starts with them. A mode or
+fullscreen that the renderer does not take is
+undone without a question, and a message names it. "apply" writes only the
 items you changed, and with none changed it restarts nothing, unless a
 graphics preset that you applied needs it (see below). "fullscreen window"
 has the size of the desktop, so it sets the video mode to `-2` too, and that
@@ -154,11 +150,11 @@ the game goes on: for a value marked "restart" in the table that changed,
 or that was written (in the console, by a server) since the renderer
 started, so that the renderer may still run another one, or for another
 item that you changed and that needs one. The other values show in the
-next frames. If the renderer does not start with the preset, the values
-from before are back and a message says so.
+next frames. If the renderer does not start with the preset, the game
+ends with a message that says why, and the preset stays in `config.cfg`.
 
-With another renderer, video mode or fullscreen chosen too, "apply" writes
-them all in one restart; it asks about those three alone, and "no, go
+With another video mode or fullscreen chosen too, "apply" writes
+them all in one restart; it asks about those two alone, and "no, go
 back" keeps the preset. "apply" with a preset also restarts for an
 `r_mode` that you typed in the console since the renderer started. A new
 custom size (`r_customwidth`, `r_customheight`), `vid_renderer` or
@@ -331,15 +327,12 @@ The new sound effects can be disabled with:
 
 ### Renderer
 
-While Portmanbeau Quake II still has the Software renderer, configuring the
-Metal renderer to give a classic look and feel is often the better choice.
-It is much faster and supports colored lighting.
-
-General cvars:
+The Metal renderer can be set to give a classic look and feel. "Retro" of
+the video menu's "presentation" (`r_presentation 2`) does it in one step;
+the cvars below do it one by one.
 
 * `cl_lights`: Set to `0` to disable the dynamic lighting.
 
-The Metal renderer:
 * `gl_texturemode`: Set to `GL_NEAREST` to disable the texture
   filtering, giving a classic pixel look. Additionally disabling
   anisostropic filtering makes it look even more authentic.
@@ -350,7 +343,7 @@ The Metal renderer:
 * `gl1_particle_square`: When set to `1` the particles are rendered as
   squares.
 
-* `gl3_colorlight` (Metal renderer): When set to `0`, the lights and
+* `gl3_colorlight`: When set to `0`, the lights and
   lightmaps are colorless (greyscale-only), like in the original soft
   renderer.
 
@@ -449,13 +442,12 @@ than the image declares now loads, with the missing rows filled in
 (black in an RGB image). A run-length TGA that ends between two runs
 still loads, as it did before.
 
-The loader is shared by every renderer. It looks for a sky face as a
+The loader looks for a sky face as a
 `.png` first when it is at least the size of the stock face (see
 "Textures upscaled on your own machine" below), else as a `.tga`, and
 then, now on every platform, as the `.pcx`, before the Heretic II
 formats: when no `.tga` or `.png` face decodes, the sky is drawn from
-its `.pcx` faces. Where paletted textures are used, the `.pcx` comes
-first, as before. On platforms other than macOS,
+its `.pcx` faces. On platforms other than macOS,
 iOS, iPadOS, tvOS and visionOS there is no decoder for PNG, JPEG or TGA
 at all: replacements are not loaded there, and the stock skies are
 always drawn from their `.pcx` faces.
@@ -468,11 +460,11 @@ every world texture (`textures/**/*.wal`), sky face (`env/*.pcx`) and
 model and player skin (`.pcx` under `models/` and `players/`, not the
 `_i.pcx` icons) into the write directory, the one the startup line
 "Using '...' for writing." names, under the same name with `.png`. With
-`r_retexturing 1` the renderers load them at the original's size, as
+`r_retexturing 1` the renderer loads them at the original's size, as
 they load a texture pack.
 
 The palette indices are scaled with scale2x (EPX), once per doubling,
-and converted with the game's palette as the renderers convert an 8-bit
+and converted with the game's palette as the renderer converts an 8-bit
 texture: index 255 stays transparent, skins are flood-filled first.
 World textures are scaled as repeating tiles, so they still tile
 without a visible seam; skins and skies keep their own edges. No new
@@ -481,7 +473,7 @@ colour is made: the result is sharper pixel art, not new detail.
 That is the default backend, `scale2x`. On macOS a second one is
 there: `upscale_textures 2 metalfx` (or `4 metalfx`, with `force` after
 it to write every file again) scales with MetalFX's spatial scaler on
-the GPU, whichever renderer is loaded. The indices are converted with
+the GPU. The indices are converted with
 the palette first (skins flood-filled, index 255 taking a neighbour's
 colour), a world texture is padded with four texels of its own opposite
 edges (scale2x needs one), scaled in one pass, and cut back, so it still
@@ -576,17 +568,10 @@ before.
   face, with `r_retexturing 1`, a `.png` that is at least the size of
   the stock face is used first: a generated PNG in the write directory
   would otherwise always lose to the pak's `.tga`, and the skies would
-  stay as they were. When the lookup is for an original with a known
-  size (the `.pcx` where paletted textures are used), that size is the
-  stock face's, and the `.tga` is not read. A lookup that names the
-  `.tga` has no original: the stock face's size is the one in the
-  header of that `.tga`, and with no readable `.tga` there is no stock
+  stay as they were. The stock face's size is the one in the
+  header of its `.tga`; with no readable `.tga` there is no stock
   size, so any `.png` is used, at its own size.
-* This applies to every renderer. The Metal renderer uploads
-  the `.png` at its own size. The software renderer draws a sky face
-  256 texels a row, so it resamples a larger face to the stock face's
-  size, as it does for a retextured wall, and the sky looks as it did
-  with a stock-size face.
+* The renderer uploads the `.png` at its own size.
 * As for every retexturing replacement, the `.png` is looked up by its
   own name along the search path and the first one found wins, whichever
   directory the `.tga` of that name is in: a `.png` in the write

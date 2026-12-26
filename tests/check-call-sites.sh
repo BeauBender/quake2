@@ -65,12 +65,12 @@ src/client/refresh/metal/common/rm_safe_window.h@rm_safe_window@FIX421@#if defin
 src/client/menu/qmenu.c@Menu_DrawStatusBar@FIX421@#if !defined(__APPLE__) || !TARGET_OS_IOS@#if !defined(__APPLE__) || !TARGET_OS_IOS else { Draw_Fill(0, VID_HEIGHT - 8 * scale, VID_WIDTH, 8 * scale, 0); } #endif
 src/client/vid/vid.c@VID_LoadRenderer@FIX435@#ifndef STATIC_MODULES;#ifndef STATIC_MODULES;#ifdef STATIC_MODULES;#else;#ifdef STATIC_MODULES;#else@if (!VID_HasRenderer(vid_renderer->string)) { ... return false; } GetRefAPI = (GetRefAPI_t)Sys_LoadLibrary(reflib_path, "GetRefAPI", &reflib_handle);
 src/common/filesystem.c@FS_InitFilesystem@TASK361@#if defined(FS_CHOSEN_DATADIR) && !defined(DEDICATED_ONLY);#ifndef DEDICATED_ONLY@FS_BuildGenericSearchPath(); ... FS_ChooseGameData(VID_OpenedByFinder, VID_AskDataDir);
-src/client/vid/vid.c@VID_LoadRenderer@FIX432@#ifndef STATIC_MODULES;#ifndef STATIC_MODULES;#ifdef STATIC_MODULES;#else;#ifdef STATIC_MODULES;#else@Q_strlcpy(vid_loaded_renderer, STATIC_RENDERER_NAME, sizeof(vid_loaded_renderer));
+src/client/vid/vid.c@VID_LoadRenderer@FIX432@#ifndef STATIC_MODULES;#ifndef STATIC_MODULES;#ifdef STATIC_MODULES;#else;#ifdef STATIC_MODULES;#else@Q_strlcpy(vid_loaded_renderer, VID_DEFAULT_RENDERER, sizeof(vid_loaded_renderer));
 src/client/vid/vid.c@VID_LoadRenderer@FIX432@#ifndef STATIC_MODULES;#ifndef STATIC_MODULES;#ifdef STATIC_MODULES;#else;#ifdef STATIC_MODULES;#else@Q_strlcpy(vid_loaded_renderer, vid_renderer->string, sizeof(vid_loaded_renderer));
-src/client/cl_console.c@Con_DrawConsole@FIX432@-@int keep43 = Con_BackKeep43(con_backaspect->value, VID_RunningRenderer()); Con_BackRect(viddef.width, viddef.height, lines, keep43,
+src/client/cl_console.c@Con_DrawConsole@FIX432@-@int keep43 = Con_BackKeep43(con_backaspect->value); Con_BackRect(viddef.width, viddef.height, lines, keep43,
 src/client/refresh/metal/rm_main.c@R_SetupGL@TASK375@-@&r_view.vp); ... &r_view.ext); r_view_out = r_view.vp;
 src/client/refresh/metal/rm_main.c@RI_RenderFrame@TASK375@-@RM_MD5_ViewEnd(); if (!(fd->rdflags & RDF_NOWORLDMODEL)) { R_ViewSize(&r_view.vp, &r_view_out); }
-src/client/vid/vid.c@VID_CheckChanges@FIX523@#ifdef STATIC_MODULES;#else;#ifdef __APPLE__;#ifndef STATIC_MODULES;#ifdef STATIC_MODULES;#else;#ifdef STATIC_MODULES@cls.disable_screen = true; M_Covered(); while (!VID_LoadRenderer()) {
+src/client/vid/vid.c@VID_CheckChanges@FIX523@#ifndef STATIC_MODULES;#ifdef STATIC_MODULES;#else;#ifdef STATIC_MODULES;#else@cls.disable_screen = true; M_Covered(); while (!VID_LoadRenderer()) {
 src/client/vid/vid.c@VID_LoadRenderer@TASK193@#ifndef STATIC_MODULES;#ifndef STATIC_MODULES;#ifdef STATIC_MODULES;#else;#ifdef STATIC_MODULES;#else@ri.Cvar_Get = Cvar_Get; ri.Cvar_Set = Cvar_SetByRenderer; ri.Cvar_SetValue = Cvar_SetValueByRenderer;
 EOF
 
@@ -374,7 +374,7 @@ hand load-before-refusal VID_HasRenderer '/\/\/ Check if the renderer libs exist
 hand guard-listed-twice VID_HasRenderer '/\/\/ Check if the renderer libs exists\./s/.*/#ifdef STATIC_MODULES/' "a preprocessor conditional"
 
 # the last conditional of the guard gone, the text still there
-hand guard-last-gone VID_HasRenderer '/STATIC_RENDERER_NAME, sizeof(vid_loaded_renderer));/{n;d;}' "a preprocessor conditional of the row's guard is gone"
+hand guard-last-gone VID_HasRenderer '/VID_DEFAULT_RENDERER, sizeof(vid_loaded_renderer));/{n;d;}' "a preprocessor conditional of the row's guard is gone"
 # the window asked before there is a search path to look in
 hand choose-before-search-path FS_ChooseGameData 's/^\tFS_ChooseGameData(VID_OpenedByFinder, VID_AskDataDir);$//;s/^\tFS_BuildGenericSearchPath();$/\tFS_ChooseGameData(VID_OpenedByFinder, VID_AskDataDir); FS_BuildGenericSearchPath();/'
 hand console-result-ignored Con_BackKeep43 's/int keep43 = Con_BackKeep43(/int keep43 = 0; (void)Con_BackKeep43(/'
