@@ -10,6 +10,7 @@
 # frame is the menu over a kept picture. Before and after take turns, three runs each, at 640x360 and 1920x1080. The
 # frames that the renderer presented in a second are read from metal_stats, and printed with the milliseconds that one took.
 # vid_maxfps is 999: near 1.0 ms a figure says only that the frame is no slower than that.
+# The display can hold a window at its own rate even with r_vsync 0 (8.3 ms at 120 Hz): there the same is true of that.
 #
 # It writes into a scratch directory of its own, which it removes: no picture is taken and nothing is kept.
 #
