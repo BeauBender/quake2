@@ -1,882 +1,755 @@
 # The order of the settings menus
 
-TASK382 (#1654), step 5. A proposal: no menu code was changed for it. It takes the menus of [`AUDIT.md`](AUDIT.md) as
-if the Metal renderer were the only one, which is what step 4 of the card makes true, and gives every item one page,
-one name and one help line. [The slices](#the-slices) build it.
+TASK382 (#1654), step 5, second round. A proposal: no menu code was changed for it. It takes the menus of
+[`AUDIT.md`](AUDIT.md) as if the Metal renderer were the only one (step 4 of the card). A cvar keeps its name whatever
+the menu calls it, so a saved `config.cfg` means what it meant. Lines of code are those of commit 939900fc2.
 
-A cvar keeps its name whatever the menu calls it, so a saved `config.cfg` means what it meant.
+## In short
 
-## What is wrong today
+1. **One pattern.** A row whose name ends in three dots shows and changes one big thing on the first page; what belongs to
+   it is on the page behind its name, and nowhere else.
+2. **Video says at a glance** which preset is in force and whether ray tracing, HDR, MetalFX and fine textures are on. A
+   preset changes those rows in sight. A `*` marks each value that the preset chose.
+3. **The last thing you touched wins,** and the rows show it. A change by hand makes the preset "Custom", and the row
+   under it goes back.
+4. **The picture is beside the rows,** not dimmed, and is drawn anew after each change.
+5. **What the platform cannot do is not there; what this device cannot do is grey,** with the reason.
 
-Counted from the 313 rows of `AUDIT.md`. 23 of its 33 pages hold settings or belong to them (254 rows); the other 10
-(the main menu, games, saves, mods and servers: 59 rows) are not part of this, but for one link on "Multiplayer".
+| What | Today | Round one | Now: Mac | Now: iPhone, iPad |
+|---|---|---|---|---|
+| Rows on Options | 17 | 12 | 10 | 11 |
+| Rows on Video | 18 (19 on iOS) | 15 | 15 | 11 |
+| Pages of settings | 23 | 25 | 23 | 23 |
+| Rows on them | 254 | 241 | 210 | 205 |
+| Steps down to the deepest page | 5 | 5 | 4 | 4 |
 
-| What | Today | Proposed |
-|---|---|---|
-| Pages of settings | 23 | 25 |
-| Rows on them (settings, actions, links, headings) | 254 | 241 |
-| Most rows on one page, the key pages aside | 19 (Video, on iOS; 18 on a Mac) | 16 (Stick tuning, 4 of them headings) |
-| Settings that can be set on two pages | 8 | 0 |
-| Rows hidden until something else is set or connected | 11 | 0 |
-| Steps down from the main menu to the deepest page | 5 | 5 |
+The number of pages is that of today, and the page count is not where it got simpler: the two first pages did, each at
+one look, with nothing on them that is for developers.
 
-There are two pages more because "Options" and "Gamepad" were each several subjects in one list.
+## The owner's example, answered
 
-**In two places.** `r_presentation` (Video, Tuning), `r_metalfx`, `r_metalfx_scale`, `r_hdr`, `r_hdr_peak`,
-`r_rt_ao_rays` and `r_rt_water_hits` (Renderer options, Tuning), `r_rt_ao_scale` (Renderer options, Ray tracing). The
-page "upscale textures" opens from Options and from "preset actions...". "accept" of the optimizer and "keep the
-result" of its result page are one act.
+"When I ran the latest build on my iPhone, I found that HDR was not enabled."
 
-**One thing with two names.**
-
-| The thing | Its names today | Proposed |
-|---|---|---|
-| `r_metalfx` | MetalFX scaler, scaler, AI upscaling | upscaler |
-| `r_metalfx_scale` | MetalFX scale, resolution | 3D resolution |
-| `r_rt_ao_scale` | AO trace size, AO scale | AO size |
-| `r_rt_water_hits` | water reflections, water hits | reflection source |
-| How fast you turn | mouse speed, look sensitivity, yaw speed, yaw sensitivity | speed, on every page |
-| Looking up and down reversed | invert mouse, invert pitch | invert look |
-| The thing in your hands | gamepad, controller | gamepad |
-| The spelling | crosshair color, colour space | color |
-
-**One name for several things.** "water reflections" is a switch on one page and the choice of its method on another.
-"preset" is a graphics preset, a set of key bindings, and a saved set of ray-tracing values. "customize controls" opens
-two different pages. "resolution" in the optimizer is not the screen's. "reset to default(s)" does three things, and on
-the video page it does not reset at all: `ResetDefaults` builds the page again from the settings in force.
-
-**Where nobody looks.** The touch controls are under "customize gamepad". The texture files stand among the key
-bindings, the monsters' models under "preset actions...". The denoiser and the rays of the ray tracing are under
-"renderer options...", and HDR and the upscaler are also under Ray tracing > Tuning. The crosshair stands between the
-mouse and the gamepad.
-
-**For developers, among the rest.** The debug view, the flat light, the A/B side and the saved sets (8 rows) share a
-page with the direction of the sun. The optimizer (14 rows) and its result (4) open from Ray tracing.
-
-**Hidden, against the rule.** "show advanced" hides five speeds of the sticks. Rumble and gyro are missing without a
-gamepad that has them; "local roll" and three rows of the gyro's acceleration while they do not apply.
-
-**A trap.** "reset defaults" on Options runs `default.cfg` and `stuff/yq2.cfg` at the first press. The second also sets
-`vid_fullscreen 0`, `viewsize`, the crosshair and the handedness, and nothing says so.
-
-**Too wide.** At the smallest width that a menu can have, 320 units or 40 letters, "performance display" loses a
-letter, "Ray traced (needs the MetalFX temporal scaler)" runs off the screen, and the pages at 30 percent of the width
-(Ray tracing, Tuning, Optimizer) have room for about 11 letters of a name. 34 help lines in `src/client/menu/` are
-longer than 40 letters. `tests/check-title-fit.sh` does not look at any of this: it checks the titles of the old
-renderers' windows. A check of the menus is the first slice.
+- **Why.** Every preset wrote `r_hdr 0`. FIX534 changes that: Quality writes `r_hdr 1` where the display can show it,
+  Balanced and Performance write `0`.
+- **What the player sees here.** Choose Quality, and three rows below it `HDR...` turns to `*on` at once.
+- **A Quality from before** stays in force with HDR off. FIX534's line says "pick it again to fit"; in a list that means
+  moving away and back. Here Enter, or a tap on the picture, on the preset's own row picks it again, and the line says
+  "aims at 30 fps; Enter fits it again".
+- **"Quality should reflect the maximum at 30 frames per second."** It does as far as the speed is known. Only the M6 is
+  measured; every other GPU from Apple family 9 on is taken as a third of it, a cautious guess (`docs/runbook/TASK374.md`).
+  So on a phone "measure speed", right under the preset, may give a better Quality. The line says "guessed" until then.
+- **"Those all refer to options of ray tracing and HDR."** The four rows under the preset are what it is made of.
 
 ## The tree
 
 ```text
 Main menu
-|-- game, multiplayer, quit      as today
-|     `-- multiplayer > player setup > download options
-|-- options ................... sound, crosshair, and the doors to the controls
-|     |-- mouse and keys
-|     |     |-- key bindings
-|     |     `-- chat and wave keys
-|     |-- gamepad
-|     |     |-- buttons
-|     |     |-- alt buttons
-|     |     |-- stick tuning                      advanced
-|     |     `-- gyro                              advanced
-|     |-- touch screen
-|     `-- binding presets > confirm
-`-- video ..................... the preset, the screen, the picture
-      |-- (keep this screen?)
-      |-- ray tracing
-      |     `-- tuning                            advanced
-      |-- texture files > confirm > progress
-      `-- advanced                                advanced
-            `-- test tools                        for developers
-                  `-- optimizer > result
+|-- game, multiplayer (> player setup > download options; chat and wave keys)
+|-- quit ........................ not on iPhone, iPad
+|-- options
+|     |-- key bindings...
+|     |-- mouse speed...          > Mouse and keys > (the changes of a key layout)
+|     |-- gamepad...              > Gamepad > buttons | stick tuning | gyro
+|     `-- touch controls...       iPhone, iPad only
+`-- video
+      |-- (keep this screen?)     Mac only
+      |-- ray tracing...          > amounts
+      |-- HDR...
+      |-- MetalFX...
+      |-- fine textures...        > (confirm) > (progress)
+      `-- advanced...             > optimizer > (result)
 ```
 
-- **Two doors, as today.** The main menu is drawn from pictures in the game's own data, and those are "options" and
-  "video". A third door would need a picture that the game does not have.
-- **Simple** is what a player chooses by taste or by what they hold: everything on Options, Mouse and keys, Gamepad,
-  Touch screen, Video and Ray tracing. **Advanced** is what a preset chooses for them, or what tunes a thing that is on
-  already. It is always the last door of its page, never a switch that hides rows.
-- **What most players want first is the first row of Video:** the preset. What a preset sets is one page further on, or
-  under Ray tracing. Two of its rows, HDR and the picture style, are simple all the same: they are matters of taste.
+## The row that switches and opens
 
-## The pages and their order
+`        MetalFX...  *on, 3/4`: the name is the door, the value is the switch.
 
-| Page | Its one subject | The order, and why |
+| With | Change it | Open its page |
 |---|---|---|
-| Options | how the game sounds, and what you hold | the volumes, most used; the four ways to steer; the crosshair; last what is rare |
-| Mouse and keys | the mouse and the keyboard | speed, bindings, then four habits set once |
-| Gamepad | a gamepad | the four choices of taste, then the pages |
-| Stick tuning | the curves of the sticks | speeds first, then stick by stick, as today |
-| Gyro | aiming by turning the gamepad | on or off, speeds, acceleration, calibration |
-| Touch screen | the controls on the glass | on or off, size, side |
-| Video | the picture as a whole | preset with its two actions; the screen, with "apply" under what waits for it; the picture; the doors |
-| Ray tracing | how light is drawn | the style first, for it decides the switches; the switches; the denoiser |
-| Ray tracing: tuning | the amounts of each effect | by effect, in the order of the switches |
-| Video: advanced | what a preset chooses | size, textures and light, display |
-| Test tools | comparing two pictures | what to look at, the two sides, the sets, the optimizer |
-| Texture files | files that this device makes | how, with what, then the re-release's |
+| Keys | Left, Right | Enter |
+| Gamepad | d-pad left, right | A |
+| Touch | tap the value | tap the name, or OK of the touch pad |
+| Mouse | click the value | click the name |
 
-## Rules for every page
+- Enter does nothing useful on a list today: `Menu_SelectItem` runs the item's callback with the value it has. A tap
+  anywhere on a list's row steps it (`Menu_PointerSpin`), and on a slider's name does nothing (`Menu_PointerSlide`). So
+  only a tap on a list's name changes its meaning, and only on rows with dots.
+- **A grey value does not shut the door.** The door is shut only where every row behind it is grey: a phone without a mouse
+  still opens "always run" behind `mouse speed...`.
+- The page's title repeats the state ("Ray tracing: effects"); the switch itself is not on it again.
+- MetalFX "on" writes the best scaler that the GPU has: temporal, else spatial. "off" writes 0; the 3D resolution stays.
 
-1. **40 letters.** A name has at most 18 letters and ends in column 18; the cursor is in column 20; a value has at most
-   19 letters from column 22; a help line has at most 40. That is the width at 320 units. In a wider window the pages
-   that leave the view clear keep to its left, as far as 18 letters allow.
-2. **Height.** At most 190 units of rows under a picture, and 220 with the title where that is text, of the 240 that the
-   smallest window has. Key bindings is the one exception: its 24 rows of 9 units and the title take 228, and 232 are
-   above the help line.
-3. **Every page has a title.** Options and Video have pictures; the others get a line of text. Today Gamepad, Sticks,
-   Gyro and the key pages have none.
-4. **Greyed, never hidden,** with the reason as the help line. A value that does not apply is marked "(n/a)" in the
-   list, with its reason in the help line, not in the value.
-5. **A door ends in three dots.** An action does not.
-6. **The help line says what the item does.** When a change applies is said there only if it is not at once.
-7. **What cannot be taken back asks twice:** reset to defaults, measure speed, fit 3D resolution, run.
+## Presets, and what wins
+
+**"Preset" means a graphics preset, only.** A set of keys is a "key layout". A saved set of ray tracing values is a "set".
+
+**What a preset sets, and where it stands:**
+
+| Setting | Row |
+|---|---|
+| `r_presentation`, and the five ray tracing switches (new, below) | Video: ray tracing...; Ray tracing: the five switches |
+| `r_rt_denoiser` | Ray tracing: denoiser |
+| `r_hdr` (Quality: on where the display can) | Video: HDR... |
+| `r_metalfx`, `r_metalfx_scale` | Video: MetalFX...; MetalFX: scaler, 3D resolution |
+| `r_retexturing` | Video: fine textures... (no item shows it today) |
+| `r_md5` | Textures and models: fine models (no item shows it today) |
+| `r_anisotropic` | Textures and models: anisotropy |
+
+**The mark.** A `*` before a value: the preset chose it and it is still so. A setting without a mark is the player's; a
+preset neither sets it nor minds a change of it (AO rays, HDR peak, brightness).
+
+**Three states:**
+
+| State | graphics preset | go back to | Marks |
+|---|---|---|---|
+| In force | Quality | my own settings: the values from before the first preset | on all it chose |
+| Changed by hand | Custom; the line names the change: "Quality but for: HDR", or "Quality but for 3 settings" | Quality: chosen again, all its values | on those that are still its own |
+| None | Custom; "your own settings; no preset chosen" | grey: "no preset was chosen yet" | none |
+
+From a changed preset, "go back to" twice gives back the player's own settings.
+
+**Ray tracing is one row** in place of "presentation" and a page of switches that it overrules:
+
+| Value | What it is | Written |
+|---|---|---|
+| off | the light of 1997 | `r_presentation 0`, the five switches 0 |
+| effects | shadows, sun, ambient occlusion and water on top of it; today "Enhanced" | `r_presentation 0`, those four 1 |
+| all light | traced light in place of the light maps; today "Ray traced" | `r_presentation 3` |
+| some effects | shown when the switches are neither; it cannot be chosen, as "Custom" cannot | - |
+
+"effects" can be written as switches because Enhanced is no more than that: its table reads four switches as 1
+(`src/client/refresh/metal/common/rm_pres_table.h`) and the renderer asks for it nowhere else. An old
+`r_presentation 1` still reads "effects". Two things follow. No switch is grey under "effects" any more: today a player
+who wants all but the sun has to find "Stock" first. And off, effects and each switch show in the next frame; only
+"all light" restarts the renderer, which reads `r_presentation` as it starts (`rm_main.c:748`). Retro is "awaiting
+review" in the menu (`vidrules.c:1315`), so it is not in the list yet; set at the console, the row reads "Retro".
+
+**What wins when they disagree:** the last thing touched.
+
+| You change | Then |
+|---|---|
+| the preset | it writes all its values, the switches too |
+| ray tracing... | it writes the five switches; the preset is Custom |
+| a switch, under "effects" or "off" | that switch; the row above says "some effects"; the preset is Custom |
+| a switch, under "all light" | grey: "all light does this itself". Only the gun shadow is free |
+| MetalFX or its scaler, under "all light" below full size | grey: "all light uses temporal" |
+| the scaler, with the MetalFX denoiser | grey: "set by the denoiser" |
+| anything, at the console or by a server | the rows show what is in force, as today |
+
+**A hole this closes.** The preset's table (`gfx_rows`, `vidrules.c:2042`) does not have the five switches. So today
+Performance leaves `r_rt_shadows 1` on, and says "Performance", though it aims at 120 frames with no traced
+light at all. With the switches in the
+table it turns them off, keeps the player's values for "go back to", and a shadow turned on by hand reads "Custom".
+
+## The preview
+
+**What it is.** The part of the view beside the rows, not dimmed. No second picture is drawn. FIX533 keeps the view behind
+a menu as a still picture and draws it anew 0.15 seconds after the last change of a setting; the first scene shows at once,
+and up to 31 more follow where a scaler or the denoiser has to settle. The Video pages stop dimming it and put their
+rows on a plain dark panel, 41 letters wide. So the preview shows the real pixels, at the real size and in HDR.
+
+- **Mac, iPad.** The automatic menu size leaves 640 units of width or more in any window of 640 pixels
+  (`SCR_GetDefaultScale`, `cl_screen.c:2118`). The panel is at the left; about half of the view stays clear.
+- **Phone, landscape.** The touch pad has the d-pad at the bottom left and OK and Back at the bottom right
+  (`Touch_MakeLayout`), and it takes a tap before a row does. The panel stands between them. The view is clear on both sides
+  of it, half of it in all, with the pad's keys over its lower corners.
+- **Phone, portrait.** The panel is at the top, over the whole width; the view is clear below.
+- **No room** (a window under 640 pixels, a menu size set by hand): no panel, and the page is dimmed as today.
+
+**The line under the picture** says what it shows:
+
+| Moment | Line | What the player sees |
+|---|---|---|
+| nothing waits | as set now | the settings in force |
+| a preset is chosen that starts the renderer again | Enter shows Quality (touch: tap here for Quality) | the rows have Quality's values and marks already; the picture is still the old one |
+| Enter, or the tap | - | the loading picture, then this page on the same row, with the new picture |
+| no level and no demo runs | start a game to see it here | plain black |
+
+A preset that needs no restart is written as the list moves, and the picture follows. That is most of them, now that
+"effects" are switches: only a step to or from "all light" waits, or the first time that fine textures or models change.
+Leaving the page, or opening another from it, applies what waits, as today (`GfxLeave`, `GfxForPage`).
+
+What it cannot show: motion, and speed. The preset's line has the frame rate it aims at.
 
 ## The pages, drawn
 
-Each frame is 40 letters wide, the narrowest screen. `>` is the cursor and `[---o------]` a slider; the last line is the
-help of the item at the cursor. The values are examples.
+Each panel is 40 letters wide. `>` is the cursor, `*` a value the preset chose, `~` a grey row, `[---o------]` a slider;
+the last line is the help of the row at the cursor. Values are examples: the Mac's are Quality on an M6 at 5120x2880.
 
 ### Options
 
 ```text
-+----------------------------------------+
-|           (picture: options)           |
-|                                        |
-|    effects volume > [-------o--]0.7    |
-|      music volume   [-------o--]0.7    |
-|             music   enabled            |
-|       music order   default            |
-|                                        |
-| mouse and keys...                      |
-|        gamepad...                      |
-|   touch screen...                      |
-|binding presets...                      |
-|                                        |
-|         crosshair   cross              |
-|   crosshair color   white              |
-|                                        |
-| reset to defaults                      |
-|     go to console                      |
-|                                        |
-|   how loud weapons and monsters are    |
-+----------------------------------------+
+ Mac                                         iPhone, with nothing connected
++----------------------------------------+  +----------------------------------------+
+|           (picture: options)           |  |           (picture: options)           |
+|                                        |  |                                        |
+|    effects volume   [-------o--]0.7    |  |    effects volume   [-------o--]0.7    |
+|      music volume   [-------o--]0.7    |  |      music volume   [-------o--]0.7    |
+|             music   default            |  |             music   default            |
+|                                        |  |                                        |
+|   key bindings... >                    |  |   key bindings...~                     |
+|    mouse speed...   [---o------]3.0    |  |    mouse speed...~  [---o------]3.0    |
+|        gamepad...   [----o-----]4      |  |        gamepad...~  [----o-----]4      |
+|                                        |  | touch controls... > yes                |
+|         crosshair   cross              |  |                                        |
+|   crosshair color   white              |  |         crosshair   cross              |
+|                                        |  |   crosshair color   white              |
+| reset to defaults                      |  |                                        |
+|     go to console                      |  | reset to defaults                      |
+|                                        |  |     go to console                      |
+|                                        |  |                                        |
+|          which key does what           |  |   no: only the buttons for the menus   |
++----------------------------------------+  +----------------------------------------+
 ```
 
-### Mouse and keys
-
-```text
-+----------------------------------------+
-|             Mouse and keys             |
-|                                        |
-|       mouse speed > [---o------]3.0    |
-|   key bindings...                      |
-| chat and waves...                      |
-|                                        |
-|       invert look   no                 |
-|         free look   yes                |
-|        lookstrafe   no                 |
-|        always run   yes                |
-|                                        |
-| how far a move of the mouse turns you  |
-+----------------------------------------+
-```
-
-### Gamepad
-
-```text
-+----------------------------------------+
-|                Gamepad                 |
-|                                        |
-|        look speed > [----o-----]4      |
-|       invert look   no                 |
-|      stick layout   default            |
-|            rumble   [-----o----]1.0    |
-|                                        |
-|        buttons...                      |
-|    alt buttons...                      |
-|   stick tuning...                      |
-|           gyro...                      |
-|                                        |
-|      how fast the stick turns you      |
-+----------------------------------------+
-```
-
-### Stick tuning
-
-```text
-+----------------------------------------+
-|              Stick tuning              |
-|                                        |
-|             speed                      |
-|        turn speed > [---o------]240    |
-|       pitch speed   [--o-------]180    |
-|  extra turn speed   [-o--------]90     |
-| extra pitch speed   [-o--------]90     |
-|         ramp time   [---o------]0.30   |
-|                                        |
-|        left stick                      |
-|              expo   [--o-------]2.0    |
-|      snap to axis   [---o------]0.15   |
-|          deadzone   [---o------]0.16   |
-|                                        |
-|       right stick                      |
-|              expo   [--o-------]2.0    |
-|      snap to axis   [---o------]0.15   |
-|          deadzone   [---o------]0.16   |
-|                                        |
-|       both sticks                      |
-|   outer threshold   [-o--------]0.02   |
-|                                        |
-|    left and right, stick at its end    |
-+----------------------------------------+
-```
-
-### Gyro
-
-```text
-+----------------------------------------+
-|                  Gyro                  |
-|                                        |
-|         gyro mode > on, button disables|
-|        gyro space   player             |
-|        local roll   off                |
-|                                        |
-|        turn speed   [--o-------]2.5    |
-|       pitch speed   [--o-------]2.5    |
-|        tightening   [--o-------]3.0    |
-|         smoothing   [-o--------]1.5    |
-|                                        |
-|      acceleration   off                |
-|        multiplier   [--o-------]2.0    |
-|   lower threshold   [-o--------]5      |
-|   upper threshold   [------o---]75     |
-|                                        |
-|      place the gamepad on a flat,      |
-|          stable surface to...          |
-|         calibrate                      |
-|                                        |
-|           when the gyro aims           |
-+----------------------------------------+
-```
-
-### Touch screen
-
-```text
-+----------------------------------------+
-|              Touch screen              |
-|                                        |
-|    touch controls > yes                |
-|        touch size   [-----o----]1.0    |
-|       left-handed   no                 |
-|                                        |
-|  off keeps the buttons for the menus   |
-+----------------------------------------+
-```
+Touch controls keeps its place on an iPhone when a gamepad is connected. The order: sound; what you hold; the crosshair;
+what is rare.
 
 ### Video
 
 ```text
-+----------------------------------------+
-|            (picture: video)            |
-|                                        |
-|   graphics preset > Balanced           |
-|     measure speed                      |
-|   undo the preset                      |
-|                                        |
-|        resolution   [1920 1080 ]       |
-|        fullscreen   native fullscreen  |
-|             apply                      |
-|     vertical sync   yes                |
-|                                        |
-|        brightness   [------o---]1.2    |
-|     field of view   [-----o----]90     |
-|    interface size   auto               |
-|               HDR   off                |
-|  performance info   off                |
-|                                        |
-|    ray tracing...                      |
-|  texture files...                      |
-|       advanced...                      |
-|                                        |
-|   aims at 60 fps; GPU speed measured   |
-+----------------------------------------+
+ A preset in force. Mac, a window of 640 by 360 units
++----------------------------------------+-------------------------------------+
+|            (picture: video)            |                                     |
+|                                        |                                     |
+|   graphics preset > Quality            |                                     |
+|        go back to   my own settings    |                                     |
+|     measure speed                      |                                     |
+|                                        |                                     |
+|    ray tracing...  *effects            |                                     |
+|            HDR...  *on                 |                                     |
+|        MetalFX...  *on, 3/4            |                                     |
+|  fine textures...  *on                 |   the view, as drawn, not dimmed:   |
+|                                        |   a still picture, made anew once   |
+|        brightness   [------o---]1.2    |          after each change          |
+|     field of view   [-----o----]90     |                                     |
+|    interface size   auto               |                                     |
+|                                        |                                     |
+|        resolution   [1920 1080 ]       |                                     |
+|        fullscreen   native fullscreen  |                                     |
+|             apply                      |                                     |
+|     vertical sync   yes                |                                     |
+|                                        |                                     |
+|       advanced...                      |                                     |
+|                                        |                                     |
+|   aims at 30 fps; GPU speed measured   |              as set now             |
++----------------------------------------+-------------------------------------+
+```
+
+```text
+ One value changed by hand: the sun is off   No preset was ever chosen
++----------------------------------------+  +----------------------------------------+
+|            (picture: video)            |  |            (picture: video)            |
+|                                        |  |                                        |
+|   graphics preset > Custom             |  |   graphics preset > Custom             |
+|        go back to   Quality            |  |        go back to~  -                  |
+|     measure speed                      |  |     measure speed                      |
+|                                        |  |                                        |
+|    ray tracing...   some effects       |  |    ray tracing...   off                |
+|            HDR...  *on                 |  |            HDR...   off                |
+|        MetalFX...  *on, 3/4            |  |        MetalFX...   off                |
+|  fine textures...  *on                 |  |  fine textures...   on                 |
+|                                        |  |                                        |
+|        brightness   [------o---]1.2    |  |        brightness   [------o---]1.2    |
+|     field of view   [-----o----]90     |  |     field of view   [-----o----]90     |
+|    interface size   auto               |  |    interface size   auto               |
+|                                        |  |                                        |
+|        resolution   [1920 1080 ]       |  |        resolution   [1920 1080 ]       |
+|        fullscreen   native fullscreen  |  |        fullscreen   native fullscreen  |
+|             apply                      |  |             apply                      |
+|     vertical sync   yes                |  |     vertical sync   yes                |
+|                                        |  |                                        |
+|       advanced...                      |  |       advanced...                      |
+|                                        |  |                                        |
+|      Quality but for: ray tracing      |  |  your own settings; no preset chosen   |
++----------------------------------------+  +----------------------------------------+
+```
+
+On a phone or a tablet four rows are gone, for the platform has none of them. "2/3" is what the table gives at 2868x1320
+with a guessed speed:
+
+```text
+ iPhone, iPad: Quality                       iPhone, iPad: Balanced
++----------------------------------------+  +----------------------------------------+
+|            (picture: video)            |  |            (picture: video)            |
+|                                        |  |                                        |
+|   graphics preset > Quality            |  |   graphics preset   Balanced           |
+|        go back to   my own settings    |  |        go back to > my own settings    |
+|     measure speed                      |  |     measure speed                      |
+|                                        |  |                                        |
+|    ray tracing...  *effects            |  |    ray tracing...  *off                |
+|            HDR...  *on                 |  |            HDR...  *off                |
+|        MetalFX...  *on, 2/3            |  |        MetalFX...  *off                |
+|  fine textures...  *on                 |  |  fine textures...  *on                 |
+|                                        |  |                                        |
+|        brightness   [------o---]1.2    |  |        brightness   [------o---]1.2    |
+|     field of view   [-----o----]90     |  |     field of view   [-----o----]90     |
+|    interface size   auto               |  |    interface size   auto               |
+|                                        |  |                                        |
+|       advanced...                      |  |       advanced...                      |
+|                                        |  |                                        |
+|   aims at 30 fps; GPU speed guessed    |  |   your values from before the preset   |
++----------------------------------------+  +----------------------------------------+
+```
+
+The phone in landscape, with the touch pad and the clear view on both sides:
+
+```text
++------------------+----------------------------------------+------------------+
+|                  |            (picture: video)            |                  |
+|   the view, as   |                                        |   the view, as   |
+|   drawn, not     |   graphics preset > Quality            |   drawn, not     |
+|   dimmed         |        go back to   my own settings    |   dimmed         |
+|                  |     measure speed                      |                  |
+|      [ ^ ]       |                                        |                  |
+|   [ < ] [ > ]    |    ray tracing...  *effects            |          [ OK ]  |
+|      [ v ]       |            HDR...  *on           (...) |  [ Back ]        |
++------------------+----------------------------------------+------------------+
 ```
 
 ### Ray tracing
 
 ```text
-+----------------------------------------+
-|              Ray tracing               |
-|                                        |
-|     picture style > Enhanced           |
-|                                        |
-|           shadows   on                 |
-|               sun   on                 |
-| ambient occlusion   on                 |
-| water reflections   on                 |
-|        gun shadow   on                 |
-|                                        |
-|          denoiser   bilateral          |
-|         tuning...                      |
-| reset ray tracing                      |
-|                                        |
-| stock light with every effect below on |
-+----------------------------------------+
+ Quality in force                            The sun turned off by hand
++----------------------------------------+  +----------------------------------------+
+|          Ray tracing: effects          |  |       Ray tracing: some effects        |
+|                                        |  |                                        |
+|           shadows  *on                 |  |           shadows  *on                 |
+|               sun >*on                 |  |               sun > off                |
+| ambient occlusion  *on                 |  | ambient occlusion  *on                 |
+| water reflections  *on                 |  | water reflections  *on                 |
+|        gun shadow  *off                |  |        gun shadow  *off                |
+|                                        |  |                                        |
+|          denoiser  *bilateral          |  |          denoiser  *bilateral          |
+|           AO rays   2 rays             |  |           AO rays   2 rays             |
+|           AO size   1/2                |  |           AO size   1/2                |
+| reflection source   map surfaces       |  | reflection source   map surfaces       |
+|        accumulate   [---------o]0.90   |  |        accumulate   [---------o]0.90   |
+|                                        |  |                                        |
+|        amounts...                      |  |        amounts...                      |
+| reset ray tracing                      |  | reset ray tracing                      |
+|                                        |  |                                        |
+|    sunlight on what the sky can see    |  |    sunlight on what the sky can see    |
++----------------------------------------+  +----------------------------------------+
 ```
 
-### Ray tracing tuning
+```text
+ No preset, ray tracing off                  A preset that chose "all light"
++----------------------------------------+  +----------------------------------------+
+|            Ray tracing: off            |  |         Ray tracing: all light         |
+|                                        |  |                                        |
+|           shadows > off                |  |           shadows~>*off                |
+|               sun   off                |  |               sun~ *off                |
+| ambient occlusion   off                |  | ambient occlusion~ *off                |
+| water reflections   off                |  | water reflections~ *on                 |
+|        gun shadow   off                |  |        gun shadow  *off                |
+|                                        |  |                                        |
+|          denoiser~  bilateral          |  |          denoiser  *bilateral          |
+|           AO rays~  2 rays             |  |           AO rays~  2 rays             |
+|           AO size~  1/2                |  |           AO size~  1/2                |
+| reflection source~  map surfaces       |  | reflection source   map surfaces       |
+|        accumulate~  [---------o]0.90   |  |        accumulate   [---------o]0.90   |
+|                                        |  |                                        |
+|        amounts...                      |  |        amounts...                      |
+| reset ray tracing                      |  | reset ray tracing                      |
+|                                        |  |                                        |
+|    the dynamic lights cast shadows     |  |       all light does this itself       |
++----------------------------------------+  +----------------------------------------+
+```
 
 ```text
 +----------------------------------------+
-|          Ray tracing: tuning           |
+|          Ray tracing: amounts          |
 |                                        |
 |        sun height > [------o---]55     |
 |     sun direction   [-o--------]45     |
 |         sun floor   [-----o----]0.50   |
 |         sun scale   [-o--------]0.35   |
-|                                        |
 |          AO range   [-o--------]128    |
 |        AO minimum   [----o-----]0.40   |
-|           AO size   1/2                |
-|           AO rays   2 rays             |
-|                                        |
 | reflection amount   [-----o----]0.50   |
 |      water ripple   [-o--------]0.08   |
-| reflection source   map surfaces       |
-|                                        |
-|        accumulate   [---------o]0.90   |
 |                                        |
 |     0 on the horizon, 90 overhead      |
 +----------------------------------------+
 ```
 
-### Advanced
+### HDR, MetalFX
 
 ```text
-+----------------------------------------+
-|            Video: advanced             |
-|                                        |
-|          upscaler > temporal           |
-|     3D resolution   1/2                |
-|  drawn at 960x540, shown at 1920x1080  |
-| fit 3D resolution                      |
-|  frame generation   n/a                |
-|                                        |
-|    texture filter   trilinear          |
-|        anisotropy   16x                |
-|   color intensity   [-o--------]2.0    |
-|       overbrights   [-----o----]1      |
-|     minimum light   [o---------]0      |
-|                                        |
-|          HDR peak   [----o-----]4.0    |
-|       color space   sRGB               |
-|                                        |
-|     test tools...                      |
-|                                        |
-|   draws small, shows large (MetalFX)   |
-+----------------------------------------+
+ HDR                                         MetalFX
++----------------------------------------+  +----------------------------------------+
+|                HDR: on                 |  |              MetalFX: on               |
+|                                        |  |                                        |
+|          HDR peak > [----o-----]4.0    |  |            scaler >*temporal           |
+|       color space~  sRGB               |  |     3D resolution  *3/4                |
+|                                        |  | drawn at 3840x2160, shown at 5120x2880 |
+|                                        |  | fit 3D resolution                      |
+|                                        |  |                                        |
+|     held to the display's headroom     |  |    temporal is sharper than spatial    |
++----------------------------------------+  +----------------------------------------+
 ```
 
-### Test tools
+### Textures and models
 
 ```text
-+----------------------------------------+
-|               Test tools               |
-|                                        |
-|        debug view > none               |
-|        flat light   [o---------]0.00   |
-|                                        |
-|         showing A                      |
-|        B is stock                      |
-|          set name   my_set             |
-|          save set                      |
-|          load set                      |
-|          set as B                      |
-|                                        |
-|      optimizer...                      |
-|                                        |
-|    one effect alone, while it is on    |
-+----------------------------------------+
+ Mac                                         iPhone, iPad
++----------------------------------------+  +----------------------------------------+
+|          Textures and models           |  |          Textures and models           |
+|                                        |  |                                        |
+|       fine models >*on                 |  |       fine models >*on                 |
+|    texture filter   trilinear          |  |    texture filter   trilinear          |
+|        anisotropy  *16x                |  |        anisotropy  *16x                |
+|                                        |  |                                        |
+|         copy size   2x                 |  |         copy size   2x                 |
+|       write again   no                 |  |       write again   no                 |
+|           scale2x                      |  |           scale2x                      |
+|   MetalFX spatial                      |  |                                        |
+|   VideoToolbox ML                      |  |   re-release pak0                      |
+|                                        |  |     import models                      |
+|   re-release pak0                      |  |                                        |
+|     import models                      |  |                                        |
+|                                        |  |                                        |
+|     the monsters of the re-release     |  |     the monsters of the re-release     |
++----------------------------------------+  +----------------------------------------+
 ```
 
-### Optimizer
+### Advanced; Mouse and keys
 
 ```text
-+----------------------------------------+
-|               Optimizer                |
-|                                        |
-|     3D resolution > 1                  |
-|       ray tracing   2                  |
-|               HDR   3                  |
-|          upscaler   4                  |
-| denoised upscaler   5                  |
-|     picture style   6                  |
-|                                        |
-|            target   60                 |
-|          set name   optimized          |
-|                                        |
-|               run                      |
-|            cancel                      |
-|    see the result                      |
-|   save the result                      |
-|                                        |
-|     what to keep longest, 1 first      |
-+----------------------------------------+
+ Advanced: the same on Mac, iPhone, iPad     Mouse and keys: the same on all three
++----------------------------------------+  +----------------------------------------+
+|            Video: advanced             |  |             Mouse and keys             |
+|                                        |  |                                        |
+|  performance info > off                |  |        always run > yes                |
+|   color intensity   [-o--------]2.0    |  |       invert look   no                 |
+|       overbrights   [-----o----]1      |  |         free look   yes                |
+|     minimum light   [o---------]0      |  |        lookstrafe   no                 |
+|                                        |  |                                        |
+|        debug view   none               |  |    WASD and mouse                      |
+|        flat light   [o---------]0.00   |  |  classic Quake II                      |
+|         showing A                      |  |     gamepad's own                      |
+|        B is stock                      |  |   undo the layout                      |
+|          set name   my_set             |  |                                        |
+|          save set                      |  |                                        |
+|          load set                      |  |                                        |
+|          set as B                      |  |                                        |
+|                                        |  |                                        |
+|      optimizer...                      |  |                                        |
+|                                        |  |                                        |
+|   frame rate and times on the screen   |  |         the run key then walks         |
++----------------------------------------+  +----------------------------------------+
 ```
 
-### Texture files
+### Gamepad; Touch controls
 
 ```text
-+----------------------------------------+
-|             Texture files              |
-|                                        |
-|         copy size > 2x                 |
-|       write again   no                 |
-|           scale2x                      |
-|   MetalFX spatial                      |
-|   VideoToolbox ML                      |
-|                                        |
-|   re-release pak0                      |
-|     import models                      |
-|                                        |
-|         the size of the copies         |
-+----------------------------------------+
+ Gamepad                                     Touch controls (iPhone, iPad)
++----------------------------------------+  +----------------------------------------+
+|                Gamepad                 |  |             Touch controls             |
+|                                        |  |                                        |
+|       invert look   no                 |  |        touch size > [-----o----]1.0    |
+|      stick layout   default            |  |       left-handed   no                 |
+|            rumble > [-----o----]1.0    |  |                                        |
+|                                        |  |                                        |
+|        buttons...                      |  |                                        |
+|   stick tuning...                      |  |                                        |
+|           gyro...~                     |  |                                        |
+|                                        |  |                                        |
+|                0 is off                |  |   the size of the buttons and sticks   |
++----------------------------------------+  +----------------------------------------+
 ```
 
-The other pages look as today, with a title. The rows of the two pages of buttons are 20 at 9 units.
+The other pages are lists without a surprise; their rows are in the table below. Buttons and alt buttons are one page
+with one more row at its top, "showing", which says which of the two sets the 20 rows are.
 
-## Help lines
+## Shown, grey, or not there
 
-| Page | Item | Help line |
+The owner's rule of 2026-12-25: grey what the platform supports and the hardware does not; hide what the platform does not
+support. Also grey: a gamepad, a gyro or a motor that is not connected, and what a preset or another setting rules out.
+What the game does not have yet is not a setting.
+
+**Not there, and the evidence.** The headers are those of the macOS 27.2 and iOS 27.2 SDKs, which carry the same marks.
+
+| What | Not on | Evidence |
 |---|---|---|
-| Options | effects volume | how loud weapons and monsters are |
-|  | music volume | how loud the music is |
-|  | music | plays the music files of the game |
-|  | music order | default: the track that the map names |
-|  | mouse and keys... | mouse speed, key bindings |
-|  | gamepad... | stick speed, buttons, rumble, gyro |
-|  | touch screen... | the controls drawn on the glass |
-|  | binding presets... | WASD, classic, gamepad defaults |
-|  | crosshair | the mark in the middle of the view |
-|  | crosshair color | applies at once |
-|  | reset to defaults | keys, mouse, crosshair, window size |
-|  | go to console | for typed commands |
-| Mouse and keys | mouse speed | how far a move of the mouse turns you |
-|  | key bindings... | which key does what |
-|  | chat and waves... | the keys for chat, score and waves |
-|  | invert look | yes: mouse forward looks down |
-|  | free look | the mouse looks up and down too |
-|  | lookstrafe | sidesteps with the mouse, on mouse look |
-|  | always run | the run key then walks |
-| Gamepad | look speed | how fast the stick turns you |
-|  | invert look | yes: stick up looks down |
-|  | stick layout | which stick walks and which looks |
-|  | rumble | 0 is off |
-|  | buttons... | which button does what |
-|  | alt buttons... | the second set, with one button held |
-|  | stick tuning... | speeds, curves and dead zones |
-|  | gyro... | aim by turning the gamepad |
-| Stick tuning | turn speed | left and right, stick at its end |
-|  | pitch speed | up and down, stick at its end |
-|  | extra turn speed | added while the stick is at its end |
-|  | extra pitch speed | added while the stick is at its end |
-|  | ramp time | seconds until the extra speed is full |
-|  | expo | higher: finer near the middle |
-|  | snap to axis | holds a push straight |
-|  | deadzone | what counts as no push |
-|  | expo | higher: finer near the middle |
-|  | snap to axis | holds a push straight |
-|  | deadzone | what counts as no push |
-|  | outer threshold | what counts as a full push |
-| Gyro | gyro mode | when the gyro aims |
-|  | gyro space | which way of turning counts |
-|  | local roll | rolling the gamepad turns you too |
-|  | turn speed | left and right |
-|  | pitch speed | up and down |
-|  | tightening | holds slow, shaky moves back |
-|  | smoothing | evens out small moves |
-|  | acceleration | on: fast turns count for more |
-|  | multiplier | how much more a fast turn counts |
-|  | lower threshold | the speed at which it begins |
-|  | upper threshold | the speed at which it is full |
-|  | calibrate | takes a few seconds |
-| Touch screen | touch controls | off keeps the buttons for the menus |
-|  | touch size | the size of the buttons and sticks |
-|  | left-handed | yes: fire is on the left |
-| Video | graphics preset | the frame rate it aims at |
-|  | measure speed | 15 s of a demo, for the presets |
-|  | undo the preset | brings back your values from before |
-|  | resolution | waits for "apply" |
-|  | fullscreen | waits for "apply" |
-|  | apply | then asks; 15 s, and the old is back |
-|  | vertical sync | no: more frames, torn pictures |
-|  | brightness | restarts the renderer on leaving |
-|  | field of view | how wide the view is, in degrees |
-|  | interface size | menu, console, score and crosshair |
-|  | HDR | the display's extended range |
-|  | performance info | frame rate and times on the screen |
-|  | ray tracing... | traced light, shadows and water |
-|  | texture files... | sharper textures, finer models |
-|  | advanced... | what the presets choose for you |
-| Ray tracing | picture style | one line for each style, as today |
-|  | shadows | the dynamic lights cast shadows |
-|  | sun | sunlight on what the sky can see |
-|  | ambient occlusion | corners and gaps are darker |
-|  | water reflections | the water mirrors the room |
-|  | gun shadow | your weapon casts traced shadows |
-|  | denoiser | cleans the grain of the traced light |
-|  | tuning... | amounts, sizes and rays of each effect |
-|  | reset ray tracing | these effects and their tuning |
-| Ray tracing tuning | sun height | 0 on the horizon, 90 overhead |
-|  | sun direction | degrees round the map |
-|  | sun floor | the sun adds light only below this |
-|  | sun scale | how strong the sunlight is |
-|  | AO range | how far a corner darkens, in map units |
-|  | AO minimum | how dark a corner may get |
-|  | AO size | full: sharper, more GPU time |
-|  | AO rays | 2 rays: less grain, more GPU time |
-|  | reflection amount | how much the water mirrors |
-|  | water ripple | how much waves bend the mirror |
-|  | reflection source | map surfaces costs more GPU time |
-|  | accumulate | blends the last frames' rays; 0 off |
-| Advanced | upscaler | draws small, shows large (MetalFX) |
-|  | 3D resolution | the size drawn, of the size shown |
-|  | fit 3D resolution | ENDS the game; times the sizes |
-|  | frame generation | not built yet; adds input delay |
-|  | texture filter | pixelated: the look of 1997 |
-|  | anisotropy | keeps floors sharp far away |
-|  | color intensity | restarts the renderer on leaving |
-|  | overbrights | how far lights go above full |
-|  | minimum light | the darkest a wall may be |
-|  | HDR peak | held to the display's headroom |
-|  | color space | how the display reads the colors |
-|  | test tools... | A/B, saved sets, optimizer |
-| Test tools | debug view | one effect alone, while it is on |
-|  | flat light | grey in place of the lightmaps |
-|  | showing A | flips to the other side |
-|  | B is stock | compares with the stock look |
-|  | set name | letters, digits, '_' and '-' |
-|  | save set | writes your settings under the name |
-|  | load set | the set becomes your settings |
-|  | set as B | compares with the set |
-|  | optimizer... | finds settings that hold a frame rate |
-| Optimizer | 3D resolution | what to keep longest, 1 first |
-|  | ray tracing | the traced effects and their costs |
-|  | HDR | HDR on or off |
-|  | upscaler | spatial or temporal |
-|  | denoised upscaler | the scaler that also takes the grain |
-|  | picture style | reported only, never changed |
-|  | target | a frame rate (60) or a time (12ms) |
-|  | set name | letters, digits, '_' and '-' |
-|  | run | ENDS the game; asks once more |
-|  | cancel | stops the run, changes nothing |
-|  | see the result | keep it, or compare it |
-|  | save the result | as a set, under the name above |
-| Texture files | copy size | the size of the copies |
-|  | write again | yes: replaces the files there |
-|  | scale2x | keeps pixel edges, adds no detail |
-|  | MetalFX spatial | Apple's scaler, on the GPU |
-|  | VideoToolbox ML | the best detail; may fetch a model |
-|  | re-release pak0 | the path of its pak0.pak |
-|  | import models | the finer monsters of the re-release |
+| vertical sync | iPhone, iPad, Apple TV, Vision Pro | `displaySyncEnabled` is `API_UNAVAILABLE(ios, tvos, watchos, visionos)`: QuartzCore.framework/Headers/CAMetalLayer.h:143. `rmb_set_vsync` has it behind `TARGET_OS_OSX` |
+| resolution, fullscreen, apply, the question after it | the same | the app has the whole screen at its own size: `VidRules_Screen`, `vidrules.c:59`, by `TARGET_OS_IPHONE`, `videomenu.c:483` |
+| quit | the same | "iOS has no quit", `TARGET_OS_IPHONE`, `menu.c:814`; the command still works |
+| touch controls and its page | Mac, Apple TV, Vision Pro | `Touch_Supported` is 1 for `TARGET_OS_IOS` alone, `touch.c:975` |
+| VideoToolbox ML | iPhone, iPad, and the others | **the game, not the system**: `cl_upscale_vt.m` is built for macOS alone (`TARGET_OS_OSX`, `cl_upscale_cmd.c:66`). Apple's scaler is there from iOS 26: `API_AVAILABLE(macos(26.0), ios(26.0)) API_UNAVAILABLE(tvos, visionos, watchos)`, VideoToolbox.framework/Headers/VTFrameProcessor_SuperResolutionScaler.h:84 (question 4) |
+| MetalFX spatial, for texture files | the same | the game again, same branch (decision 0012 of `docs/decisions/`). The scaler of the 3D view is another thing and is there |
+| HDR... and its page | Apple TV | `wantsExtendedDynamicRangeContent` is `API_UNAVAILABLE(tvos, watchos)`: CAMetalLayer.h:128 |
+| HDR... and its page | Vision Pro | the game reads no headroom there: `vidrules.c:1692` |
+| MetalFX: temporal, denoised | Vision Pro | `API_UNAVAILABLE(visionos)`: MetalFX.framework/Headers/MTLFXTemporalScaler.h:18, MTLFXTemporalDenoisedScaler.h:29 |
+| address book | Apple TV | no keyboard: `TARGET_OS_TV`, `menu.c:5572` |
 
-An item that a list of today explains value by value keeps those lines (the presets, the styles, the performance
-info), and a greyed one shows its reason.
+HDR (iOS 16), the three MetalFX scalers of the 3D view (iOS 16 and 26), ray tracing, the gamepad with its motor and gyro, a
+mouse and a keyboard are there on iPhone and iPad: what a device lacks of them is grey. Apple TV has MetalFX from tvOS 27.1.
 
-**Pages that keep their rows.** The items of the confirm pages, the question and the optimizer's result keep their
-lines, shortened to 40 letters where they are longer. The key pages have one line for all rows (which key changes,
-which clears). New for Player setup and Download options:
+**How a row goes.** The page is built without it, as `s_display_list` is today on a Mac. The rows after it move up, and so
+does the gap when a whole group is gone. A page with no row left goes with its door. The cvar is not touched:
+a `config.cfg` with `r_vsync 0` keeps it. A page keeps its cursor by the item, not by a number.
 
-| Item | Help line |
+**Values in a list.** A list leaves out what the platform lacks and marks "(n/a)" what the device lacks; such a value cannot
+be chosen, and its reason is the help line.
+
+| List | Not there | "(n/a)" when |
+|---|---|---|
+| ray tracing... | Retro, until its review | all light: no temporal scaler (`vidrules.c:1326`), "needs the MetalFX temporal scaler" |
+| scaler | temporal, denoised on Vision Pro | the GPU lacks it: `VidRules_ScalerModeAvailable`, `vidrules.c:86` |
+| denoiser | - | MetalFX: the GPU has no denoised scaler. Today the whole row is grey then, so "off" cannot be chosen either |
+| all others | - | never: the code has no branch for a platform or a GPU in them |
+
+## Every item
+
+"new": no item has it today. "Both" is the Mac, and iPhone and iPad. Every row under "Ray tracing" and "Gamepad" is
+also grey when its door is, and every row of Video, Ray tracing and Textures that waits for a restart says so in its line
+while it waits. A list that is explained value by value today keeps those lines (the presets, ray tracing, the performance
+info).
+
+| Item | Today | Shown on | Greyed when: where the code knows it; the line shown | Help line |
+|---|---|---|---|---|
+| **Options** | | | | |
+| effects volume | Options: effects volume | both | never | how loud weapons and monsters are |
+| music volume | Options: OGG volume | both | music is off (new): "music is off" | how loud the music is |
+| music | Options: OGG music, OGG playback mode | both | never | off, or the order of the tracks |
+| key bindings... | Options: customize controls | both | no keyboard: `SDL_HasKeyboard`, as `sdl3.c:1117` asks; "connect a keyboard" | which key does what |
+| mouse speed... | Options: mouse speed, presets & defaults | both | the speed only, no mouse: `SDL_HasMouse`, as `glimp_sdl3.c:1343` asks; "connect a mouse" | Enter: invert look, run, key layouts |
+| gamepad... | Options: customize gamepad; Gamepad: look sensitivity (slider), look sensitivity (list) | both | no gamepad: `show_gamepad`, `sdl3.c:3579`; "connect a gamepad" | its look speed; Enter: buttons, rumble |
+| touch controls... | Gamepad: touch controls | iPhone, iPad | never | no: only the buttons for the menus |
+| crosshair | Options: crosshair | both | never | the mark in the middle of the view |
+| crosshair color | Options: crosshair color | both | no crosshair: `SCR_DrawCrosshair`, `cl_screen.c:2157`; "the crosshair is off" | applies at once |
+| reset to defaults | Options: reset defaults | both | never | keys, mouse, crosshair; asks first |
+| go to console | Options: go to console | both | never | for typed commands |
+| **Mouse and keys** | | | | |
+| always run | Options: always run | both | never | the run key then walks |
+| invert look | Options: invert mouse | both | no mouse, as above | yes: mouse forward looks down |
+| free look | Options: free look | both | no mouse, as above | the mouse looks up and down too |
+| lookstrafe | Options: lookstrafe | both | no mouse, as above | sidesteps with the mouse, on mouse look |
+| WASD and mouse | Binding presets: WASD with mouse look, classic Quake II, the controller's defaults | both | never | shows the changes first; undo below |
+| classic Quake II | the same row | both | never | shows the changes first; undo below |
+| gamepad's own | the same row | both | no gamepad, as above | shows the changes first; undo below |
+| undo the layout | Binding presets: undo the last preset | both | none was applied: `menu.c:3299`; "no layout to undo" | the keys as they were before it |
+| **Gamepad** | | | | |
+| invert look | Gamepad: invert pitch | both | never | yes: stick up looks down |
+| stick layout | Sticks: layout | both | never | which stick walks and which looks |
+| rumble | Gamepad: rumble intensity | both | no motor: `show_haptic`, `sdl3.c:3326`, `:3600`; "this gamepad has no rumble" | 0 is off |
+| buttons... | Gamepad: customize buttons, custom. alt buttons | both | never | which button does what |
+| stick tuning... | Gamepad: sticks config | both | never | speeds, curves and dead zones |
+| gyro... | Gamepad: gyro options | both | no sensor: `show_gyro`, `sdl3.c:3362`, `:3411`; "this gamepad has no gyro" | aim by turning the gamepad |
+| **Touch controls** | | | | |
+| touch size | Gamepad: touch size | iPhone, iPad | never | the size of the buttons and sticks |
+| left-handed | Gamepad: left-handed | iPhone, iPad | never | yes: fire is on the left |
+| **Stick tuning** | | | | |
+| turn speed | Gamepad: yaw speed | both | never | left and right, stick at its end |
+| pitch speed | Gamepad: pitch speed | both | never | up and down, stick at its end |
+| extra turn speed | Gamepad: extra yaw speed | both | never | added while the stick is at its end |
+| extra pitch speed | Gamepad: extra pitch speed | both | never | added while the stick is at its end |
+| ramp time | Gamepad: ramp time | both | never | seconds until the extra speed is full |
+| left stick | Sticks: left stick | both | never | a heading |
+| expo | Sticks: expo (left) | both | never | higher: finer near the middle |
+| snap to axis | Sticks: snap to axis (left) | both | never | holds a push straight |
+| deadzone | Sticks: deadzone (left) | both | never | what counts as no push |
+| right stick | Sticks: right stick | both | never | a heading |
+| expo | Sticks: expo (right) | both | never | higher: finer near the middle |
+| snap to axis | Sticks: snap to axis (right) | both | never | holds a push straight |
+| deadzone | Sticks: deadzone (right) | both | never | what counts as no push |
+| both sticks | Sticks: both sticks | both | never | a heading |
+| outer threshold | Sticks: outer thresh | both | never | what counts as a full push |
+| **Gyro** | | | | |
+| gyro mode | Gyro: gyro mode | both | never | when the gyro aims |
+| gyro space | Gyro: gyro space | both | never | which way of turning counts |
+| local roll | Gyro: local roll | both | space is not local: `menu.c:2078`; "only in local space" | rolling the gamepad turns you too |
+| turn speed | Gyro: yaw sensitivity | both | never | left and right |
+| pitch speed | Gyro: pitch sensitivity | both | never | up and down |
+| tightening | Gyro: tightening | both | never | holds slow, shaky moves back |
+| smoothing | Gyro: smoothing | both | never | evens out small moves |
+| acceleration | Gyro: acceleration | both | never | on: fast turns count for more |
+| multiplier | Gyro: multiplier | both | acceleration is off: `menu.c:2138`; "acceleration is off" | how much more a fast turn counts |
+| lower threshold | Gyro: lower thresh | both | the same | the speed at which it begins |
+| upper threshold | Gyro: upper thresh | both | the same | the speed at which it is full |
+| place the gamepad on a flat, stable surface to... | Gyro: place the gamepad on a flat, stable surface to... | both | never | text, two lines |
+| calibrate | Gyro: calibrate | both | never | takes a few seconds |
+| **Video** | | | | |
+| graphics preset | Video: graphics preset | both | never | aims at 30 fps; GPU speed measured |
+| go back to | Preset actions: restore my settings | both | nothing is kept: `vid_preset_saved` is empty, `videomenu.c:3245`; "no preset was chosen yet" | your values from before the preset |
+| measure speed | Preset actions: measure this device | both | `Optimize_SpeedRefusal`, `optimize.c:1220`; its reasons, as today | 15 s of a demo; the presets then fit |
+| ray tracing... | Video: ray tracing..., presentation | both | no ray tracing: `VidRules_RTItem`, `vidrules.c:767`; "this device traces no rays" | off, effects, or all light traced |
+| HDR... | Renderer options: HDR | both | no headroom, or no reading: `VidRules_Hdr`, `vidrules.c:1678`; "this display has no HDR" | brighter than white, where it can |
+| MetalFX... | Video: renderer options... (dissolved) | both | no scaler: `HasAnyScaler`, `vidrules.c:130`; "this GPU has no MetalFX" | draws small, shows large |
+| fine textures... | Options: upscale textures; Preset actions: upscale textures... | both | never | sharper copies of the textures |
+| brightness | Video: brightness | both | never | restarts the renderer on leaving |
+| field of view | Video: field of view | both | never | how wide the view is, in degrees |
+| interface size | Video: ui scale | both | never | menu, console, score and crosshair |
+| resolution | Video: video mode | Mac | never | waits for "apply" |
+| fullscreen | Video: fullscreen | Mac | never | waits for "apply" |
+| apply | Video: apply | Mac | nothing waits (new); "nothing to apply" | then asks; 15 s, and the old is back |
+| vertical sync | Video: vertical sync | Mac | never | no: more frames, torn pictures |
+| advanced... | new | both | never | colors, frame rate, test tools |
+| **Ray tracing** | | | | |
+| shadows | Ray tracing: shadows | both | no ray tracing: `VidRules_RTItem`, `vidrules.c:767`; "this device traces no rays"; all light is on: `VidRules_RTRow`, `vidrules.c:920`; "all light does this itself" | the dynamic lights cast shadows |
+| sun | Ray tracing: sun | both | the same two | sunlight on what the sky can see |
+| ambient occlusion | Ray tracing: ambient occlusion | both | the same two | corners and gaps are darker |
+| water reflections | Ray tracing: water reflections | both | the same two | the water mirrors the room |
+| gun shadow | Ray tracing: gun shadow | both | no ray tracing | your weapon casts traced shadows |
+| denoiser | Renderer options: denoiser | both | no ray tracing, or ray tracing is off; "ray tracing is off" | cleans the grain of the traced light |
+| AO rays | Tuning: AO rays; Renderer options: AO rays | both | AO is off: `VidRules_AOOn`, `vidrules.c:885`; "turn on ambient occlusion first" | 2 rays: less grain, more GPU time |
+| AO size | Ray tracing: AO scale; Renderer options: AO trace size | both | the same | full: sharper, more GPU time |
+| reflection source | Tuning: water hits; Renderer options: water reflections | both | the water is off: `turn_on`, `vidrules.c:758`; "turn on water reflections first" | map surfaces costs more GPU time |
+| accumulate | Tuning: accumulate | both | the denoiser is off or MetalFX: `vidrules.c:1103`; "off: the denoiser is off" (or "is MetalFX") | blends the last frames' rays; 0 off |
+| amounts... | Ray tracing: tuning... | both | no ray tracing | sun, shade and water, in numbers |
+| reset ray tracing | Ray tracing: reset to defaults | both | no ray tracing | these rows and the amounts |
+| **Ray tracing: amounts** | | | | |
+| sun height | Tuning: sun elevation | both | the sun is off: `turn_on`; "turn on sun first" | 0 on the horizon, 90 overhead |
+| sun direction | Tuning: sun azimuth | both | the same | degrees round the map |
+| sun floor | Ray tracing: sun floor | both | the same | the sun adds light only below this |
+| sun scale | Ray tracing: sun scale | both | the same | how strong the sunlight is |
+| AO range | Ray tracing: AO range | both | AO is off, as above | how far a corner darkens, in map units |
+| AO minimum | Ray tracing: AO minimum | both | the same | how dark a corner may get |
+| reflection amount | Ray tracing: water reflect | both | the water is off, as above | how much the water mirrors |
+| water ripple | Ray tracing: water ripple | both | the same | how much waves bend the mirror |
+| **HDR** | | | | |
+| HDR peak | Renderer options: HDR peak | both | HDR is off: `vidrules.c:1714`; "HDR is off" | held to the display's headroom |
+| color space | Renderer options: colour space | both | HDR is on: `VidRules_Item`; "set by HDR" | how the display reads the colors |
+| **MetalFX** | | | | |
+| scaler | Renderer options: MetalFX scaler | both | MetalFX is off: "MetalFX is off"; all light or the denoiser decides: `vidrules.c:1079`; "all light uses temporal", "set by the denoiser" | temporal is sharper than spatial |
+| 3D resolution | Renderer options: MetalFX scale | both | MetalFX is off | the size drawn, of the size shown |
+| (drawn at, shown at) | Renderer options: drawn at ..., shown at ... | both | never | a line to read |
+| fit 3D resolution | Preset actions: fit to this Mac | both | MetalFX is off, or no preset is in force: `videomenu.c:3255`; "choose a preset first"; or the size is full | ENDS the game; times the sizes |
+| **Textures and models** | | | | |
+| fine models | new | both | never | the monsters of the re-release |
+| texture filter | Video: texture filter | both | never | pixelated: the look of 1997 |
+| anisotropy | Video: aniso filtering | both | never | keeps floors sharp far away |
+| copy size | Upscale textures: factor | both | never | the size of the copies made below |
+| write again | Upscale textures: write again | both | never | yes: replaces the files there |
+| scale2x | Upscale textures: scale2x | both | a run is on: `menu.c:3128`; "a run is on" | makes them; keeps pixel edges |
+| MetalFX spatial | Upscale textures: MetalFX spatial | Mac | no scaler: `CL_UpscaleMetalFXAvailable`; its reason, or a run is on | makes them with Apple's scaler |
+| VideoToolbox ML | Upscale textures: VideoToolbox ML | Mac | `CL_UpscaleVTAvailable` (macOS below 26, the size, the model); its reason | the best detail; may fetch a model |
+| re-release pak0 | Preset actions: re-release pak0.pak | both | never | the path of its pak0.pak |
+| import models | Preset actions: import MD5 models | both | no path is typed (new); "type the path above" | copies the finer models from it |
+| **Advanced** | | | | |
+| performance info | Video: performance display | both | never | frame rate and times on the screen |
+| color intensity | Renderer options: color intensity | both | never | restarts the renderer on leaving |
+| overbrights | Renderer options: overbrights | both | never | how far lights go above full |
+| minimum light | Renderer options: min. light level | both | never | the darkest a wall may be |
+| debug view | Tuning: debug view | both | no ray tracing | one effect alone, while it is on |
+| flat light | Tuning: flat light | both | no ray tracing | grey in place of the lightmaps |
+| showing A | Tuning: (A/B flip) | both | B is empty: as today | flips to the other side |
+| B is stock | Tuning: B: stock | both | never | compares with the stock look |
+| set name | Tuning: preset name | both | never | letters, digits, '_' and '-' |
+| save set | Tuning: save preset | both | the name is refused: `VidRules_PresetNameError`; its reason | writes your settings under the name |
+| load set | Tuning: load preset | both | the same | the set becomes your settings |
+| set as B | Tuning: preset as B | both | the same | compares with the set |
+| optimizer... | Ray tracing: optimizer... | both | as today: `VidRules_Optimize`, `vidrules.c:624` | finds settings that hold a frame rate |
+
+**Joined with another row:** Tuning "scaler" (MetalFX: scaler); Tuning "MetalFX scale" (MetalFX: 3D resolution); Tuning "HDR" (Video: HDR...); Tuning "HDR peak" (HDR: HDR peak); Tuning "presentation" (Video: ray tracing...); Optimizer "flip A and B" (Optimizer result: flip before / after); Optimizer "accept" (Optimizer result: keep the result).
+
+**Optimizer** keeps its page: "3D resolution" (today "resolution"); "ray tracing"; "HDR"; "scaler" (today "AI upscaling"); "denoised scaler" (today "denoising"); "all light" (today "presentation"); "target"; "set name" (today "preset name"); "run"; "cancel"; "see the result" (today "review"); "save the result" (today "save result"). All shown everywhere, grey as today.
+
+| Left out | Why |
 |---|---|
-| name | what the other players see |
-| model, skin | how the other players see you |
-| handedness | which hand holds the weapon |
-| connect speed | the most a server sends you |
-| download options... | what a server may send you |
-| allow downloading | no: none of the kinds below |
-| maps, player models/skins, models, sounds | files the server has and you lack |
+| Video: renderer | one renderer is left (step 4 of the card) |
+| Video: multisampling | Metal has none |
+| Renderer options: color light | OpenGL 3.2 alone reads it |
+| Renderer options: frame generation | nothing in the game generates frames: the renderer forces `r_metalfx_interp` to 0 (`rm_fxscene.c:194`); back when it is built |
+| Video: display (iOS only, greyed) | no setting anywhere: iOS alone shows it, with one value and no cvar |
+| Video: reset to default | resets nothing: it reads the page again |
+| Video: preset actions... | its page is dissolved |
+| Gamepad: show advanced | its five rows have a page |
 
-**Names on those pages** that are over 18 letters, or say "controller":
+**As today.** 160 rows on 21 pages stay as they are but for a title and shorter lines: the game, saves, mods, servers and
+player pages, the key pages, both sets of gamepad buttons, and the pages that ask, show progress or show a result. Three names
+change: Multiplayer's "customize controls" is "chat and wave keys...", "alt buttons modifier" is "hold for alt set", and the
+four "quickswitch" rows are "long range weapon", "close range weapon", "explosive weapon", "special weapon".
 
-| Page | Today | Proposed |
-|---|---|---|
-| Buttons, alt buttons | long range: quickswitch 1 | long range weapon |
-| Buttons, alt buttons | close range: quickswitch 2 | close range weapon |
-| Buttons, alt buttons | explosives: quickswitch 3 | explosive weapon |
-| Buttons, alt buttons | special: quickswitch 4 | special weapon |
-| Buttons | alt buttons modifier | hold for alt set |
-| Alt buttons | use invulnerability, use rebreather, use environment suit, use power shield, use quad damage | the same without "use" |
-| Binding presets | the controller's defaults | the gamepad's defaults |
+126 rows of `AUDIT.md` are in the table, 12 on the optimizer's page, 7 joined, 8 left out and 160 as today: 313.
 
 ## Five things, and the way to them
 
-Presses of a key or button from the main menu as it first opens, until the cursor stands on the item; in brackets, the
-pages opened, which on a touch screen are the taps. Counted by the shorter way round, on a Mac, with a gamepad that has
-no gyro and no rumble.
+Presses from the main menu as it first opens until the cursor is on the item; in brackets, the pages opened. Counted from the
+order of the rows, on a Mac. "Taps" is a finger on a phone, until the setting has changed once.
 
-| What | Today | Then |
-|---|---|---|
-| Graphics preset | 3 (1) Video | 3 (1) Video |
-| Resolution | 6 (1) Video; with "apply" and "yes" 13 | 6 (1) Video; with both 11 |
-| Upscaling | 14 (2) Video > renderer options | 5 (2) Video > advanced |
-| Sound volume | 3 (1) Options | 3 (1) Options |
-| Mouse speed | 7 (1) Options | 8 (2) Options > mouse and keys |
-| Stick speed | 10 (2) Options > customize gamepad | 9 (2) Options > gamepad |
-| Key bindings | 9 (2) Options > customize controls | 10 (3) Options > mouse and keys > key bindings |
+| What | Today | Now | Taps today | Taps now |
+|---|---|---|---|---|
+| Graphics preset | 3 (1) | 3 (1) | 2 | 2 |
+| MetalFX on or off | 14 (2) | 8 (1) | 3 | 2 |
+| Resolution (Mac) | 6 (1); applied and kept 13 | 8 (1); 13 | - | - |
+| Sound volume | 3 (1) | 3 (1) | 2 | 2 |
+| Mouse speed | 7 (1) | 7 (1) | 2 | 2 |
+| Stick speed | 10 (2) | 8 (1) | 3 | 2 |
+| Key bindings, page open | 9 (2) | 7 (2) | 2 | 2 |
 
-The mouse speed and the key bindings are one press and one page further than today. That is the price of an Options
-page with one subject instead of 17 rows; both are the first two rows of their page.
+Resolution is two presses further to reach and as many to apply. It stands below the picture's rows because a Mac player sets
+it once, and because the first look of Video is then the same on every device.
 
-## Where each of today's items goes
+## Tried and dropped
 
-"joined": the setting stands in two places today and in one then. A row of `AUDIT.md` that is not here stays as it is,
-on the page it is on; the second table counts those.
+- **A page "Mouse and keys" with the bindings behind it** (round one): a page more for the two things used most.
+- **Test tools as a page of its own** (round one): Advanced is the page for those who tune; its rows fit there.
+- **The preset as a door**, with a page that lists what it chose: the marks say it where each value stands.
+- **A small picture of the whole view** in a corner: made smaller it hides just what MetalFX and texture settings change.
+- **The whole view drawn into the space beside the rows**: the scaler would be made anew at each opening and closing.
+- **HDR's two rows on Video**: one page less, but the one big feature without the pattern.
+- **One page for ray tracing and its amounts**: 19 rows, more than a look.
+- **Chat and wave keys on the key page**: 24 rows are its limit.
+- **Applying a preset by itself a second after the last key**: the renderer would start again under the player's hand.
 
-| Page today | Item today | Key in `AUDIT.md` | Fate | Page | Name | Why, or what else changes |
-|---|---|---|---|---|---|---|
-| Multiplayer | customize controls | `s_multiplayer_menu/s_customize_options_action` | moved, renamed | Mouse and keys | chat and waves... | the name stood for two pages (question 5) |
-| Options | effects volume | `s_options_menu/s_options_sfxvolume_slider` | kept | Options | effects volume |  |
-| Options | OGG volume | `s_options_menu/s_options_oggvolume_slider` | renamed | Options | music volume | OGG is a file format, not a player's word |
-| Options | OGG music | `s_options_menu/s_options_oggenable_box` | renamed | Options | music | the same |
-| Options | OGG playback mode | `s_options_menu/s_options_oggshuffle_box` | renamed | Options | music order | the same |
-| Options | mouse speed | `s_options_menu/s_options_sensitivity_slider` | moved | Mouse and keys | mouse speed |  |
-| Options | always run | `s_options_menu/s_options_alwaysrun_box` | moved | Mouse and keys | always run |  |
-| Options | invert mouse | `s_options_menu/s_options_invertmouse_box` | moved, renamed | Mouse and keys | invert look | one name with the gamepad's |
-| Options | lookstrafe | `s_options_menu/s_options_lookstrafe_box` | moved | Mouse and keys | lookstrafe |  |
-| Options | free look | `s_options_menu/s_options_freelook_box` | moved | Mouse and keys | free look |  |
-| Options | crosshair | `s_options_menu/s_options_crosshair_box` | kept | Options | crosshair |  |
-| Options | crosshair color | `s_options_menu/s_options_crosshair_color_box` | kept | Options | crosshair color |  |
-| Options | customize gamepad | `s_options_menu/s_options_customize_joy_action` | renamed | Options | gamepad... | every item that opens a page ends in three dots |
-| Options | customize controls | `s_options_menu/s_options_customize_options_action` | moved, renamed | Mouse and keys | key bindings... | the name stood for two pages |
-| Options | presets & defaults | `s_options_menu/s_options_presets_action` | renamed | Options | binding presets... | "defaults" stood for three acts |
-| Options | reset defaults | `s_options_menu/s_options_defaults_action` | renamed | Options | reset to defaults | asks twice: `stuff/yq2.cfg` also turns fullscreen off |
-| Options | go to console | `s_options_menu/s_options_console_action` | kept | Options | go to console | last: a keyboard without the key needs it |
-| Options | upscale textures | `s_options_menu/s_options_upscale_action` | joined | Video | texture files... | stood here and in "preset actions..." |
-| Gamepad | look sensitivity (slider) | `s_joy_menu/s_joy_preset_slider` | renamed | Gamepad | look speed | one name with "mouse speed" |
-| Gamepad | look sensitivity (list) | `s_joy_menu/s_joy_preset_box` | renamed | Gamepad | look speed | the same row, while the speeds are "custom" |
-| Gamepad | show advanced | `s_joy_menu/s_joy_advanced_box` | left out | - | - | it hides five rows, against the rule; the cvar has no other reader |
-| Gamepad | yaw speed | `s_joy_menu/s_joy_yawspeed_slider` | moved, renamed | Stick tuning | turn speed | always shown |
-| Gamepad | pitch speed | `s_joy_menu/s_joy_pitchspeed_slider` | moved | Stick tuning | pitch speed | always shown |
-| Gamepad | extra yaw speed | `s_joy_menu/s_joy_extra_yawspeed_slider` | moved, renamed | Stick tuning | extra turn speed | always shown |
-| Gamepad | extra pitch speed | `s_joy_menu/s_joy_extra_pitchspeed_slider` | moved | Stick tuning | extra pitch speed | always shown |
-| Gamepad | ramp time | `s_joy_menu/s_joy_ramp_time_slider` | moved | Stick tuning | ramp time | always shown |
-| Gamepad | invert pitch | `s_joy_menu/s_joy_invertpitch_box` | renamed | Gamepad | invert look | one name with the mouse's |
-| Gamepad | rumble intensity | `s_joy_menu/s_joy_haptic_slider` | renamed | Gamepad | rumble | greyed without a motor, today hidden |
-| Gamepad | sticks config | `s_joy_menu/s_joy_stickcfg_action` | renamed | Gamepad | stick tuning... |  |
-| Gamepad | gyro options | `s_joy_menu/s_joy_gyro_action` | renamed | Gamepad | gyro... | greyed without a gyro, today hidden |
-| Gamepad | customize buttons | `s_joy_menu/s_joy_customize_buttons_action` | renamed | Gamepad | buttons... |  |
-| Gamepad | custom. alt buttons | `s_joy_menu/s_joy_customize_alt_buttons_action` | renamed | Gamepad | alt buttons... |  |
-| Gamepad | touch controls | `s_joy_menu/s_joy_touch_box` | moved | Touch screen | touch controls | nobody without a gamepad opens "gamepad" |
-| Gamepad | touch size | `s_joy_menu/s_joy_touch_scale_slider` | moved | Touch screen | touch size |  |
-| Gamepad | left-handed | `s_joy_menu/s_joy_touch_swap_box` | moved | Touch screen | left-handed |  |
-| Sticks | layout | `s_sticks_config_menu/s_stk_layout_box` | moved, renamed | Gamepad | stick layout | the one choice of this page that every player has |
-| Sticks | left stick | `s_sticks_config_menu/s_stk_title_text[0]` | kept | Stick tuning | left stick | a heading |
-| Sticks | expo (left) | `s_sticks_config_menu/s_stk_expo_slider[0]` | kept | Stick tuning | expo |  |
-| Sticks | snap to axis (left) | `s_sticks_config_menu/s_stk_deadzone_slider[0]` | kept | Stick tuning | snap to axis |  |
-| Sticks | deadzone (left) | `s_sticks_config_menu/s_stk_deadzone_slider[1]` | kept | Stick tuning | deadzone |  |
-| Sticks | right stick | `s_sticks_config_menu/s_stk_title_text[1]` | kept | Stick tuning | right stick | a heading |
-| Sticks | expo (right) | `s_sticks_config_menu/s_stk_expo_slider[1]` | kept | Stick tuning | expo |  |
-| Sticks | snap to axis (right) | `s_sticks_config_menu/s_stk_deadzone_slider[2]` | kept | Stick tuning | snap to axis |  |
-| Sticks | deadzone (right) | `s_sticks_config_menu/s_stk_deadzone_slider[3]` | kept | Stick tuning | deadzone |  |
-| Sticks | both sticks | `s_sticks_config_menu/s_stk_title_text[2]` | kept | Stick tuning | both sticks | a heading |
-| Sticks | outer thresh | `s_sticks_config_menu/s_stk_threshold_slider` | renamed | Stick tuning | outer threshold | no cut words |
-| Gyro | gyro mode | `s_gyro_menu/s_gyro_mode_box` | kept | Gyro | gyro mode |  |
-| Gyro | gyro space | `s_gyro_menu/s_gyro_space_box` | kept | Gyro | gyro space |  |
-| Gyro | local roll | `s_gyro_menu/s_gyro_local_roll_box` | kept | Gyro | local roll | greyed out of local space, today hidden |
-| Gyro | yaw sensitivity | `s_gyro_menu/s_gyro_yawsensitivity_slider` | renamed | Gyro | turn speed | one name with the sticks' |
-| Gyro | pitch sensitivity | `s_gyro_menu/s_gyro_pitchsensitivity_slider` | renamed | Gyro | pitch speed | one name with the sticks' |
-| Gyro | tightening | `s_gyro_menu/s_gyro_tightening_slider` | kept | Gyro | tightening |  |
-| Gyro | smoothing | `s_gyro_menu/s_gyro_smoothing_slider` | kept | Gyro | smoothing |  |
-| Gyro | acceleration | `s_gyro_menu/s_gyro_acceleration_box` | kept | Gyro | acceleration |  |
-| Gyro | multiplier | `s_gyro_menu/s_gyro_accel_mult_slider` | kept | Gyro | multiplier | greyed with acceleration off, today hidden |
-| Gyro | lower thresh | `s_gyro_menu/s_gyro_accel_lower_thresh_slider` | renamed | Gyro | lower threshold | the same |
-| Gyro | upper thresh | `s_gyro_menu/s_gyro_accel_upper_thresh_slider` | renamed | Gyro | upper threshold | the same |
-| Gyro | place the gamepad on a flat, | `s_gyro_menu/s_calibrating_text[0]` | kept | Gyro | place the gamepad on a flat, | text |
-| Gyro | stable surface to... | `s_gyro_menu/s_calibrating_text[1]` | kept | Gyro | stable surface to... | text |
-| Gyro | calibrate | `s_gyro_menu/s_calibrate_gyro` | kept | Gyro | calibrate |  |
-| Upscale textures | factor | `s_upscale_menu/s_upscale_factor_list` | renamed | Texture files | copy size | "factor" of what? |
-| Upscale textures | write again | `s_upscale_menu/s_upscale_force_box` | kept | Texture files | write again |  |
-| Upscale textures | scale2x | `s_upscale_menu/s_upscale_scale2x_action` | kept | Texture files | scale2x |  |
-| Upscale textures | MetalFX spatial | `s_upscale_menu/s_upscale_metalfx_action` | kept | Texture files | MetalFX spatial |  |
-| Upscale textures | VideoToolbox ML | `s_upscale_menu/s_upscale_vt_action` | kept | Texture files | VideoToolbox ML |  |
-| Video | graphics preset | `s_opengl_menu/s_gfx_list` | kept | Video | graphics preset | first: what most players want |
-| Video | preset actions... | `s_opengl_menu/s_gfx_action` | left out | - | - | its page is dissolved into Video, Advanced and Texture files |
-| Video | renderer | `s_opengl_menu/s_renderer_list` | left out | - | - | one renderer is left (step 4 of the card) |
-| Video | video mode | `s_opengl_menu/s_mode_list` | renamed | Video | resolution |  |
-| Video | brightness | `s_opengl_menu/s_brightness_slider` | kept | Video | brightness |  |
-| Video | field of view | `s_opengl_menu/s_fov_slider` | kept | Video | field of view |  |
-| Video | ui scale | `s_opengl_menu/s_uiscale_list` | renamed | Video | interface size |  |
-| Video | fullscreen | `s_opengl_menu/s_fs_box` | kept | Video | fullscreen |  |
-| Video | display (iOS only, greyed) | `s_opengl_menu/s_display_list` | left out | - | - | no setting on any machine: iOS alone shows it, with one value and no cvar |
-| Video | vertical sync | `s_opengl_menu/s_vsync_list` | kept | Video | vertical sync |  |
-| Video | aniso filtering | `s_opengl_menu/s_af_list` | moved, renamed | Advanced | anisotropy | a preset sets it |
-| Video | multisampling | `s_opengl_menu/s_msaa_list` | left out | - | - | Metal has none (question 1) |
-| Video | texture filter | `s_opengl_menu/s_filter_list` | moved | Advanced | texture filter |  |
-| Video | renderer options... | `s_opengl_menu/s_ropts_action` | renamed | Video | advanced... | no player thinks of a "renderer" |
-| Video | ray tracing... | `s_opengl_menu/s_rt_action` | kept | Video | ray tracing... |  |
-| Video | presentation | `s_opengl_menu/s_pres_list` | moved, renamed | Ray tracing | picture style | it decides the switches below it |
-| Video | performance display | `s_opengl_menu/s_perf_list` | renamed | Video | performance info | 19 letters do not fit 320 units |
-| Video | reset to default | `s_opengl_menu/s_defaults_action` | left out | - | - | it resets nothing: it reads the page again from the settings in force |
-| Video | apply | `s_opengl_menu/s_apply_action` | kept | Video | apply | right under the two items that wait for it |
-| Preset actions | restore my settings | `s_gfx_menu/s_gfx_restore` | moved, renamed | Video | undo the preset | under the preset that it undoes |
-| Preset actions | fit to this Mac | `s_gfx_menu/s_gfx_fit` | moved, renamed | Advanced | fit 3D resolution | says "this Mac" on a phone; stands under what it sets |
-| Preset actions | measure this device | `s_gfx_menu/s_gfx_speed` | moved, renamed | Video | measure speed | under the preset that it is for |
-| Preset actions | upscale textures... | `s_gfx_menu/s_gfx_upscale` | joined | Video | texture files... | stood here and on Options |
-| Preset actions | re-release pak0.pak | `s_gfx_menu/s_gfx_pak` | moved, renamed | Texture files | re-release pak0 |  |
-| Preset actions | import MD5 models | `s_gfx_menu/s_gfx_import` | moved, renamed | Texture files | import models |  |
-| Renderer options | color intensity | `s_ropts_menu/s_intensity_slider` | kept | Advanced | color intensity |  |
-| Renderer options | overbrights | `s_ropts_menu/s_overbrightbits_slider` | kept | Advanced | overbrights |  |
-| Renderer options | min. light level | `s_ropts_menu/s_minlight_slider` | renamed | Advanced | minimum light |  |
-| Renderer options | color light | `s_ropts_menu/s_colorlight_list` | left out | - | - | OpenGL 3.2 alone reads it (step 4) |
-| Renderer options | MetalFX scaler | `s_ropts_menu/s_mfx_scaler_list` | renamed | Advanced | upscaler | had three names |
-| Renderer options | MetalFX scale | `s_ropts_menu/s_mfx_scale_list` | renamed | Advanced | 3D resolution | had three names |
-| Renderer options | drawn at ..., shown at ... | `s_ropts_menu/s_size_line` | kept | Advanced | (drawn at ..., shown at ...) | a line to read |
-| Renderer options | frame generation | `s_ropts_menu/s_mfx_interp_list` | kept | Advanced | frame generation | greyed until it is built (question 1) |
-| Renderer options | denoiser | `s_ropts_menu/s_denoiser_list` | moved | Ray tracing | denoiser | it cleans the traced light only |
-| Renderer options | water reflections | `s_ropts_menu/s_rtw_hits_list` | moved, renamed | Ray tracing: tuning | reflection source | had the name of another setting |
-| Renderer options | AO trace size | `s_ropts_menu/s_ao_scale_list` | joined | Ray tracing: tuning | AO size | stood twice |
-| Renderer options | AO rays | `s_ropts_menu/s_ao_rays_list` | joined | Ray tracing: tuning | AO rays | stood twice |
-| Renderer options | colour space | `s_ropts_menu/s_colorspace_list` | renamed | Advanced | color space | one spelling |
-| Renderer options | HDR | `s_ropts_menu/s_hdr_list` | moved | Video | HDR |  |
-| Renderer options | HDR peak | `s_ropts_menu/s_hdr_peak_slider` | kept | Advanced | HDR peak |  |
-| Ray tracing | shadows | `s_rt_menu/rt_controls:shadows` | kept | Ray tracing | shadows |  |
-| Ray tracing | sun | `s_rt_menu/rt_controls:sun` | kept | Ray tracing | sun |  |
-| Ray tracing | ambient occlusion | `s_rt_menu/rt_controls:ambient occlusion` | kept | Ray tracing | ambient occlusion |  |
-| Ray tracing | water reflections | `s_rt_menu/rt_controls:water reflections` | kept | Ray tracing | water reflections |  |
-| Ray tracing | gun shadow | `s_rt_menu/rt_controls:gun shadow` | kept | Ray tracing | gun shadow |  |
-| Ray tracing | sun floor | `s_rt_menu/rt_controls:sun floor` | moved | Ray tracing: tuning | sun floor |  |
-| Ray tracing | sun scale | `s_rt_menu/rt_controls:sun scale` | moved | Ray tracing: tuning | sun scale |  |
-| Ray tracing | AO range | `s_rt_menu/rt_controls:AO range` | moved | Ray tracing: tuning | AO range |  |
-| Ray tracing | AO minimum | `s_rt_menu/rt_controls:AO minimum` | moved | Ray tracing: tuning | AO minimum |  |
-| Ray tracing | AO scale | `s_rt_menu/rt_controls:AO scale` | moved, renamed | Ray tracing: tuning | AO size | the one row that stays of two |
-| Ray tracing | water reflect | `s_rt_menu/rt_controls:water reflect` | moved, renamed | Ray tracing: tuning | reflection amount |  |
-| Ray tracing | water ripple | `s_rt_menu/rt_controls:water ripple` | moved | Ray tracing: tuning | water ripple |  |
-| Ray tracing | reset to defaults | `s_rt_menu/s_rt_defaults_action` | renamed | Ray tracing | reset ray tracing | says what it resets |
-| Ray tracing | tuning... | `s_rt_menu/s_rt_tune_action` | kept | Ray tracing | tuning... |  |
-| Ray tracing | optimizer... | `s_rt_menu/s_rt_opt_action` | moved | Test tools | optimizer... | it turns HDR and the upscaler too |
-| Tuning | sun elevation | `s_tune_menu/rt_tune:sun elevation` | renamed | Ray tracing: tuning | sun height |  |
-| Tuning | sun azimuth | `s_tune_menu/rt_tune:sun azimuth` | renamed | Ray tracing: tuning | sun direction |  |
-| Tuning | AO rays | `s_tune_menu/rt_tune:AO rays` | kept | Ray tracing: tuning | AO rays | the one row that stays of two |
-| Tuning | water hits | `s_tune_menu/rt_tune:water hits` | joined | Ray tracing: tuning | reflection source | stood twice |
-| Tuning | accumulate | `s_tune_menu/rt_tune:accumulate` | kept | Ray tracing: tuning | accumulate |  |
-| Tuning | flat light | `s_tune_menu/rt_tune:flat light` | moved | Test tools | flat light | for developers, not saved |
-| Tuning | scaler | `s_tune_menu/rt_tune:scaler` | joined | Advanced | upscaler | stood twice |
-| Tuning | debug view | `s_tune_menu/rt_tune:debug view` | moved | Test tools | debug view | for developers, not saved |
-| Tuning | presentation | `s_tune_menu/rt_tune:presentation` | joined | Ray tracing | picture style | stood twice |
-| Tuning | HDR | `s_tune_menu/rt_tune:HDR` | joined | Video | HDR | stood twice |
-| Tuning | HDR peak | `s_tune_menu/rt_tune:HDR peak` | joined | Advanced | HDR peak | stood twice |
-| Tuning | MetalFX scale | `s_tune_menu/rt_tune:MetalFX scale` | joined | Advanced | 3D resolution | stood twice |
-| Tuning | (A/B flip) | `s_tune_menu/s_tune_ab` | moved, renamed | Test tools | showing A / showing B | says the side in view |
-| Tuning | B: stock | `s_tune_menu/s_tune_stock` | moved, renamed | Test tools | B is stock |  |
-| Tuning | preset name | `s_tune_menu/s_tune_name` | moved, renamed | Test tools | set name | "preset" stood for three things |
-| Tuning | save preset | `s_tune_menu/s_tune_save` | moved, renamed | Test tools | save set | the same |
-| Tuning | load preset | `s_tune_menu/s_tune_load` | moved, renamed | Test tools | load set | the same |
-| Tuning | preset as B | `s_tune_menu/s_tune_asb` | moved, renamed | Test tools | set as B | the same |
-| Optimizer | resolution | `s_opt_menu/opt_labels:resolution` | renamed | Optimizer | 3D resolution | it is the size of the 3D view, not the screen's |
-| Optimizer | ray tracing | `s_opt_menu/opt_labels:ray tracing` | kept | Optimizer | ray tracing |  |
-| Optimizer | HDR | `s_opt_menu/opt_labels:HDR` | kept | Optimizer | HDR |  |
-| Optimizer | AI upscaling | `s_opt_menu/opt_labels:AI upscaling` | renamed | Optimizer | upscaler |  |
-| Optimizer | denoising | `s_opt_menu/opt_labels:denoising` | renamed | Optimizer | denoised upscaler | it is `r_metalfx 3`, not the item "denoiser" |
-| Optimizer | presentation | `s_opt_menu/opt_labels:presentation` | renamed | Optimizer | picture style |  |
-| Optimizer | target | `s_opt_menu/s_opt_target` | kept | Optimizer | target |  |
-| Optimizer | preset name | `s_opt_menu/s_opt_name` | renamed | Optimizer | set name |  |
-| Optimizer | run | `s_opt_menu/s_opt_run` | kept | Optimizer | run |  |
-| Optimizer | cancel | `s_opt_menu/s_opt_cancel` | kept | Optimizer | cancel | the menu's one way to end a run typed at the console |
-| Optimizer | review | `s_opt_menu/s_opt_review` | renamed | Optimizer | see the result |  |
-| Optimizer | flip A and B | `s_opt_menu/s_opt_flip` | joined | Optimizer result | flip before / after | the result page has the same item |
-| Optimizer | save result | `s_opt_menu/s_opt_save` | renamed | Optimizer | save the result |  |
-| Optimizer | accept | `s_opt_menu/s_opt_accept` | joined | Optimizer result | keep the result | two names for one act |
+## Rules for every page
 
-Four rows are new: "mouse and keys...", "touch screen...", "test tools..." and the heading "speed" of Stick tuning.
-
-The rows that stay on their page. Their pages get a title, and the names above.
-
-| Page today | Key in `AUDIT.md` | Rows |
-|---|---|---|
-| Main | `s_main` | 7 |
-| Game | `s_game_menu` | 9 |
-| Load game | `s_loadgame_menu` | 2 |
-| Save game | `s_savegame_menu` | 2 |
-| Mods | `s_mods_menu` | 2 |
-| Multiplayer | `s_multiplayer_menu` | 3 |
-| Join server | `s_joinserver_menu` | 4 |
-| Address book | `s_addressbook_menu` | 1 |
-| Start server | `s_startserver_menu` | 9 |
-| Deathmatch flags | `s_dmoptions_menu` | 19 |
-| Player setup | `s_player_config_menu` | 11 |
-| Download options | `s_downloadoptions_menu` | 6 |
-| Upscale confirm | `s_upscale_confirm_menu` | 2 |
-| Binding presets | `s_keypresets_menu` | 2 |
-| Preset confirm | `s_keypreset_confirm_menu` | 4 |
-| Upscale progress | `s_upscale_progress_menu` | 1 |
-| Video question | `s_ask_menu` | 2 |
-| Optimizer result | `s_optres_menu` | 4 |
-| Customize controls | `s_keys_menu` | 24 |
-| Multiplayer controls | `s_multiplayer_keys_menu` | 7 |
-| Gamepad buttons | `s_controller_buttons_menu` | 20 |
-| Gamepad alt buttons | `s_controller_alt_buttons_menu` | 20 |
-
-152 rows in the first table and 161 in the second are the 313 of `AUDIT.md`.
-
-| Fate | Rows |
-|---|---|
-| kept, in the first table | 52 |
-| renamed | 38 |
-| moved | 21 |
-| moved and renamed | 22 |
-| joined | 12 |
-| left out | 7 |
-| on pages that keep their rows | 161 |
-
-Settings that the presets write and no item shows, `r_md5` and `r_retexturing`, stay so: "undo the preset" brings the
-player's values back.
+1. A name has at most 18 letters, a value 19, a help line 40. The rows take 320 units of width and, with their title, at
+   most 220 of height; Key bindings alone takes 228.
+2. Every page has a title: a picture for Options and Video, a line of text for the others.
+3. Three dots end the name of a door, and of nothing else.
+4. The help line says what the item does, or why it is grey. It says when a change applies only if that is not at once.
+5. What cannot be taken back asks twice.
+6. A cvar has one row. The summary rows of Video are the one exception: MetalFX... and ray tracing... switch what the page
+   behind them has in detail.
 
 ## The slices
 
-They come after step 4 of the card, which takes the renderer list, "color light", "multisampling" and the rules of the
-old renderers away. Each leaves every setting reachable. Line counts are estimates, tests and documents included. Every
-slice updates its rows of `AUDIT.md` (`tests/check-menu-audit.sh`), the menu paths named in `doc/030_configuration.md`
-and `doc/040_cvarlist.md`, and passes `tests/check-video-menu.sh` and `make test`.
+They come after step 4 of the card. Each leaves every setting reachable. Line counts are estimates, tests and documents
+included. Every slice updates its rows of `AUDIT.md` and the menu paths in `doc/030_configuration.md` and
+`doc/040_cvarlist.md`, and passes `tests/check-menu-audit.sh`, `tests/check-video-menu.sh` and `make test`.
 
 | # | What | Lines | Its tests |
 |---|---|---|---|
-| 1 | Titles in text; the rules of width and height as a test over every page; the 34 long help lines and the long values cut | 600 | `menukey_test.c`: every page that `M_Init` registers and those of the video menu, at 320x240 and at the sizes the file has for phones, tablets and a Mac: names, values, help lines and rows inside the screen, the title clear of the rows. It must fail on today's "performance display" |
-| 2 | Options, Mouse and keys, Touch screen; "reset to defaults" asks twice | 650 | each item writes the cvar it wrote; the first press of the reset runs nothing, and the cursor moved away takes the question back; no touch screen: three greyed rows with a reason |
-| 3 | Gamepad, Stick tuning, Gyro; nothing hidden | 700 | the same rows with and without rumble, gyro, local space and acceleration; a greyed row writes nothing; an old `joy_advanced` in a configuration changes nothing; the layout list keeps its flick entries |
-| 4 | Texture files: the upscaler's page takes the import of the models; one door, from Video | 450 | the page opens from Video alone; the text of the model's download is clear of the rows; the path field takes a tap and a key |
-| 5 | Video: "measure speed" and "undo the preset" under the preset, "apply" under the screen; the page "preset actions..." goes, and "fit 3D resolution" stands on Renderer options until slice 6 | 750 | the tests of `test_gfx_saved.c` on the new page; the end of a measurement opens Video on its item; the two warnings are taken back when the cursor leaves; "apply" is greyed with nothing to apply |
-| 6 | Advanced in place of Renderer options; Ray tracing and its tuning, each setting once | 800 | a new rule of `check-menu-audit.sh`: no cvar in two rows, with a short list of exceptions, each with its reason (the two numbers of `r_rt_sun_angles`, `joy_pitchspeed` with its sign, `skin`, `dmflags`, the presets, the optimizer) |
-| 7 | Test tools and the optimizer; the two joined items | 550 | "keep the result" does all that "accept" did, and the way back is as before; a run typed at the console can still be cancelled from the menu |
-| 8 | The words: "presentation", "preset" and "MetalFX scaler" in reasons, the result page and the manual | 450 | a list of retired names that no text of the menus holds; `test_vidrules.c` for the reasons |
+| 1 | Titles, widths, heights; what the platform lacks is not there | 700 | one table of item, platform and state, and a test that goes through **every item of every page as a Mac, an iPhone or iPad, an Apple TV and a Vision Pro**: there or not as the table says, no gap doubled, no empty page with a door, the cursor on a row that is there, no cvar written by opening and closing; the texts inside the panel at each size |
+| 2 | The row that switches and opens; Options, Mouse and keys, Touch controls; the reset asks twice | 750 | keys, pad, click and tap on name and value; a grey value with an open door; a keyboard, a mouse, a gamepad that comes and goes while the page is open |
+| 3 | Gamepad, Buttons, Stick tuning, Gyro | 650 | the same rows with and without rumble, gyro, local space, acceleration; both sets of buttons bind what they bound |
+| 4 | What a preset sets: the five switches; "effects" as switches; which values are the preset's; Custom and its line | 600 | `test_gfx_saved.c`: a switch on before Performance is off after it and back after "go back to"; saves of older builds, with `r_presentation 1` too; FIX534's tests stay |
+| 5 | Ray tracing and its amounts | 750 | the table "what wins", a case for each row; a new rule of `check-menu-audit.sh`: a cvar has one row, with a list of exceptions |
+| 6 | Textures and models | 450 | no VideoToolbox and no MetalFX spatial off the Mac; the line says when the files are missing |
+| 7 | Video; HDR; MetalFX; "preset actions..." and "renderer options..." go | 800 | the three states, each mark; a preset changes the four rows before it is written; a stale Quality is fitted by Enter |
+| 8 | The preview, on FIX533 | 500 | the panel clear of the touch pad at phone sizes in both directions; dimmed where there is no room; the line for each moment; one scene for one change |
+| 9 | Advanced and the optimizer; the retired words | 650 | "keep the result" does all that "accept" did; no text of the menus says "presentation", "Enhanced" or "preset" for another thing |
 
-Two things to know before slices 6 and 7:
+To know before building:
 
-- `rt_tune` in `vidrules.c` is not only the rows of a page. It is also the list of what a saved set holds and what the
-  A/B side compares. A row that leaves the page has to stay in the list, so the table needs a mark for "not shown
-  here", and `check-menu-audit.sh`, which reads the rows from the table, has to know it.
-- Leaving the result page puts the B side back (`OptResClose`), and "save the result" reads the B side (`OptResult`).
-  Slice 7 has to trace what "see the result" and "save the result" find after "go back" before "accept" goes.
+- Slice 4 changes the save's first word, which holds `r_presentation` (`VidRules_GfxWord`), and what the optimizer and the
+  speed measurement read as Enhanced. `GFX_SAVELEN` has to be checked for 13 rows.
+- Slice 5: `rt_tune` is also the list of what a saved set holds and the A/B side compares. A row that leaves the page stays
+  in the list, with a mark.
+- Slice 8 needs a renderer that draws the still view under 2D, which FIX533 has. It adds nothing to the renderer's API.
+- Slice 9: leaving the result page puts the B side back (`OptResClose`); trace what "save the result" finds after it.
 
 ## Questions for the owner
 
-1. **Two settings that Metal cannot use now.** Multisampling belongs to the old renderers; frame generation is planned
-   for Metal and refused today. The rule is "greyed, never hidden". *My answer:* multisampling goes, because no setting
-   is left to grey; frame generation stays, greyed, because it is coming.
-2. **Test tools in every build?** The debug view, the A/B side and the optimizer would be seen by every player who opens
-   Advanced. *My answer:* yes, as the last row of the last page. Hiding them would break the rule, and you use them on
-   devices.
-3. **The word for `r_presentation`.** Stock, Enhanced, Retro and Ray traced are a "presentation" today. *My answer:*
-   "picture style". The cvar keeps its name.
-4. **Titles in plain text.** Options and Video have title pictures in the game's data; the new pages have none.
-   *My answer:* one line of the menu's own letters. New art would look foreign beside the old, or have to be drawn.
-5. **The chat and wave keys leave Multiplayer.** "customize controls" there opens the seven keys for chat, score and
-   waves. *My answer:* they go to Mouse and keys, so that every key is in one place, and Multiplayer has three rows.
+1. **The words off, effects, all light** for ray tracing, in place of Stock, Enhanced and Ray traced. *My answer:* yes.
+2. **Should the first choice of a preset measure the speed by itself** where it is guessed? It takes 15 seconds and ends a
+   game that runs. *My answer:* no; the line says "guessed", and "measure speed" is the row but one below.
+3. **A detail that no preset sets,** AO rays or a sun turned lower, leaves the preset in force. *My answer:* yes, else nobody
+   could adjust anything and still have Quality.
+4. **VideoToolbox for textures on iPhone and iPad.** Apple has it there since iOS 26; the game does not build it. *My answer:*
+   not there, as you said. Building it would be a card of its own.
+
+The answers of round one that this keeps: new pages have titles in plain text, and the test tools are in every build. The
+question about frame generation is answered by the new rule.
 
 ## What this does not show
 
-The pages are drawn by a script from the names and values above, which refused any that was too long; they are not
-pictures of the game, and no slice has been built. The size of a row under a finger is as today: this makes the pages
-shorter, not the rows taller. Whether players find things sooner was not tested with anyone.
+The pages are drawn by a script from one list of names, values and help lines, which refused any that was too long and any
+row of `AUDIT.md` that was forgotten. They are not pictures of the game, no slice is built, and nobody has tried them. The
+space beside the panel is worked out from the code, not measured on a phone or an iPad. That "effects" as switches look like
+Enhanced is read from the code; slice 4 has to compare frames. A row under a finger is as tall as today.
