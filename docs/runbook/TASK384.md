@@ -1,7 +1,7 @@
 # TASK384: the settings menus in their new order, slices 1 and 2
 
 The plan is [`docs/menus/STRUCTURE.md`](../menus/STRUCTURE.md), in nine slices, step 5 of [TASK382](TASK382.md). One
-section here for each slice that is built. The numbers of "before" are of the menus that still had the item "renderer",
+section here for each of the first two; slice 3 is [TASK386](TASK386.md). The numbers of "before" are of the menus that still had the item "renderer",
 which went with the software renderer.
 
 ## Slice 1: titles, widths, heights, and what a platform lacks
@@ -60,8 +60,8 @@ and every page that a command opens, as each platform, once on a device that can
 nothing of it. On each page, at 320x240, 640x480, 1280x720, 2250x1146 (an iPhone) and 1137x1923 (taller than wide):
 
 - a title; the cursor on a row that can be chosen; no two rows in one place, and no gap of more than one row;
-- no grey row without its reason, but on the pages of keys and buttons, whose rows are all dark; the walk takes a reason
-  away once, and has to see it;
+- no grey row without its reason, but for the actions on the pages of keys and buttons, which are all dark and have the
+  line of their page; the walk takes a reason away once, and has to see it;
 - names, values and help lines within their lengths, for each value of each list, and every letter inside the window;
 - the same, at 320x240, of what the page says after an item was pressed: "ENDS the game: select again to start", "yes, reset
   them", a key that is waited for, "lose custom?" and the question before a saved game is deleted;
@@ -237,7 +237,7 @@ that asks, shows progress or shows a result is not behind a door: what leads the
 | on an Apple TV "key bindings..." was shut, although the remote's keys can be bound | `test_keys_row_needs_one_of_two` |
 | the walk passed a grey row without a reason, and never saw seven rows of the Gamepad page: rumble, gyro and the five speeds | the walk |
 | "a click" was said to work as a tap on every platform; on a Mac and an iPad it is Enter | `test_a_macs_click_is_enter` |
-| no test held `IN_Devices`: the touch sticks could be reported with `in_touch 0` | `devices_are_what_sdl_and_in_touch_say`, on the function cut out of `sdl3.c` |
+| no test held `IN_Devices`: the touch sticks could be reported with `in_touch 0` | `devices_are_what_sdl_and_in_touch_say`, on the function cut out of `sdl3.c`; the motor and the gyro of slice 3 too |
 
 The help line of "custom" is "set one by one; Enter: buttons, rumble": it said "your own speeds", which is not so of those that
 a server named. Where a tap or a pinch opens the page the lines say so in the place of "Enter", with a gamepad connected too:
@@ -258,8 +258,8 @@ the two new pages over a server's values.
 ### What a later slice does
 
 The look speed is the one row of the Gamepad page that moved here; "show advanced", rumble and gyro as greyed rows, the two
-sets of buttons on one page and the greying of that page when the gamepad goes while it is open are slice 3. Saving over
-a saved game does not ask, as it never did: the plan leaves the pages of saved games alone.
+sets of buttons on one page and the greying of that page when the gamepad goes while it is open came with slice 3,
+[TASK386](TASK386.md). Saving over a saved game does not ask, as it never did: the plan leaves the pages of saved games alone.
 
 ### Not shown
 
