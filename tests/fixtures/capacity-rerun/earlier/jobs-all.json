@@ -1,0 +1,6 @@
+{"total_count":4,"jobs":[
+{"id":111,"run_attempt":1,"name":"invariants_macos (fast)","status":"completed","conclusion":"failure","runner_id":8,"runner_name":"GitHub Actions 8","steps":[{"name":"Invariants","conclusion":"failure"}]},
+{"id":110,"run_attempt":1,"name":"build_macos_aarch64 (macos)","status":"completed","conclusion":"success","runner_id":7,"runner_name":"GitHub Actions 7","steps":[{"name":"Unit tests","conclusion":"success"}]},
+{"id":112,"run_attempt":2,"name":"invariants_macos (fast)","status":"completed","conclusion":"cancelled","runner_id":0,"runner_name":"","steps":[]},
+{"id":113,"run_attempt":2,"name":"build_macos_aarch64 (macos)","status":"completed","conclusion":"success","runner_id":7,"runner_name":"GitHub Actions 7","steps":[{"name":"Unit tests","conclusion":"success"}]}
+]}
