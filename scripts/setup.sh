@@ -37,25 +37,24 @@ fi
 
 # make compiles the shaders of the Metal renderer on every Mac (TASK382), and
 # where the GPU traces rays the gate is red without the Metal compiler
-# (FIX438), so the GPU is asked as the gate asks it. One kernel is compiled:
-# "xcrun -f metal" names a path also when the toolchain, a download
-# of its own, is missing. On any other system nothing is said, and the
-# status never changes: the subshell keeps a helper that cannot be sourced from
-# ending this script. xcode-select comes first: without the developer tools
+# (FIX438), so the GPU is asked as the gate asks it; a helper that cannot be
+# sourced ends only its own subshell and leaves that half out. One kernel is
+# compiled: "xcrun -f metal" names a path also when the toolchain, a download
+# of its own, is missing. On any other system nothing is said, and the status
+# never changes. xcode-select comes first: without the developer tools
 # cc would open a window that offers to install them.
 if [ "$(uname -s)" = Darwin ] && xcode-select -p > /dev/null 2>&1 && d=$(mktemp -d "${TMPDIR:-/tmp}/setup.XXXXXX" 2> /dev/null); then
 	(
 		trap 'rm -rf "${d:?}"' EXIT
-		. scripts/lib/rt-device.sh
-		what="make needs it for the shaders of the Metal renderer" miss="make fails without it, but for make METAL_SHADERS=no, whose Metal renderer does not start"
-		if rt_ask "$d" 2> /dev/null && [ -n "$rt_need" ]; then
-			what="$what, and the gate, as this Mac's GPU traces rays" miss="$miss; this Mac's GPU traces rays, so the gate is red without it too"
+		who="make needs it for the shaders of the Metal renderer"
+		if (. scripts/lib/rt-device.sh && rt_ask "$d" && [ -n "$rt_need" ]) > /dev/null 2>&1; then
+			who="the gate needs it, as this Mac's GPU traces rays, and $who"
 		fi
 		if echo 'kernel void setup_probe() {}' > "$d/k.metal"; then
 			if xcrun -sdk macosx metal -c "$d/k.metal" -o "$d/k.air" > /dev/null 2>&1; then
-				echo "setup: ok   the Metal compiler ($what)"
+				echo "setup: ok   the Metal compiler ($who)"
 			else
-				echo "setup: miss the Metal compiler -- $miss; the owner installs it (Xcode, then: xcodebuild -downloadComponent MetalToolchain)"
+				echo "setup: miss the Metal compiler -- $who (make METAL_SHADERS=no builds without it, and the Metal renderer then does not start); the owner installs it (Xcode, then: xcodebuild -downloadComponent MetalToolchain)"
 			fi
 		fi
 	) || :
