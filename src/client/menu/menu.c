@@ -73,6 +73,7 @@ static void M_Menu_Keys_f(void);
 static void M_Menu_Joy_f(void);
 static void M_Menu_Quit_f(void);
 static void M_EndWait(menuframework_s *m);
+static qboolean M_PlacePreview(const menuframework_s *menu);
 void M_Menu_Credits(void);
 
 qboolean m_entersound; /* play after drawing a frame, so caching won't disrupt the sound */
@@ -190,20 +191,24 @@ M_FieldToCvar(const menufield_s *f, const char *var_name)
 }
 
 static void
-M_Banner(const char *name)
+M_Banner(const menuframework_s *m)
 {
+	const char *name = m->banner;
 	int w, h;
 	float scale;
+	menurect_t in;
 
 	if (!name)
 	{
 		return;
 	}
 
+	Menu_Frame(m, &in);
+
 	scale = SCR_GetMenuScale();
 
 	Draw_GetPicSize(&w, &h, name);
-	Draw_PicScaled(viddef.width / 2 - (w * scale) / 2, viddef.height / 2 - (110 * scale), name, scale);
+	Draw_PicScaled(in.x + in.w / 2 - (w * scale) / 2, in.y + in.h / 2 - (110 * scale), name, scale);
 }
 
 void
@@ -255,6 +260,12 @@ void
 M_ShowMessage(const char *text)
 {
 	Menu_StartPopup(&m_popup, text, 0);	/* until a key closes it */
+}
+
+qboolean
+M_BoxOpen(void)
+{
+	return Menu_PopupActive(&m_popup);
 }
 
 /*
@@ -408,6 +419,13 @@ M_PushMenu(menuframework_s* menu)
 	m_entersound = true;
 
 	cls.key_dest = key_menu;
+
+	/* a page with a panel was built before it was known whether it has the room */
+	if (menu->preview)
+	{
+		M_PlacePreview(menu);
+		Menu_FollowWindow(menu);
+	}
 }
 
 extern qboolean japanese_confirm;
@@ -556,7 +574,7 @@ Default_MenuKey(menuframework_s *m, int key)
 void
 Default_MenuDraw(menuframework_s *m)
 {
-	M_Banner(m->banner);
+	M_Banner(m);
 	Menu_Draw(m);
 	Menu_DrawPopup(320, 240, &m_popup);
 }
@@ -2801,13 +2819,13 @@ static upscale_backend_t s_upscale_backend;
 static menuframework_s s_upscale_progress_menu;
 static menuaction_s s_upscale_cancel_action;
 
-/* text's lines, centred and wrapped to the screen, from y down, 10 apart: the y
+/* text's lines, centred in the rectangle and wrapped to its width, from y down, 10 apart: the y
    after them; with draw false nothing is drawn (the room a text needs) */
 static int
-M_WrapLines(const char *text, int y, qboolean draw)
+M_WrapIn(const menurect_t *in, const char *text, int y, qboolean draw)
 {
 	const float scale = SCR_GetMenuScale();
-	int width = (int)(viddef.width / (8 * scale)) - 2;
+	int width = (int)(in->w / (8 * scale)) - 2;
 	char line[128];
 
 	/* a screen narrower than three letters: one a line, never none */
@@ -2842,7 +2860,7 @@ M_WrapLines(const char *text, int y, qboolean draw)
 
 		if (draw)
 		{
-			Menu_DrawString((int)((viddef.width - n * 8 * scale) / 2), y, line);
+			Menu_DrawString((int)(in->x + (in->w - n * 8 * scale) / 2), y, line);
 		}
 
 		y += 10;
@@ -2855,6 +2873,13 @@ M_WrapLines(const char *text, int y, qboolean draw)
 	}
 
 	return y;
+}
+
+/* the same on the whole screen */
+static int
+M_WrapLines(const char *text, int y, qboolean draw)
+{
+	return M_WrapIn(&(menurect_t){ 0, 0, viddef.width, viddef.height }, text, y, draw);
 }
 
 static int
@@ -3170,7 +3195,10 @@ M_UpscaleRowsSay(int y)
 	if (CL_UpscaleVTFetchText(CL_UpscaleVTFetchState(why, sizeof(why)),
 		CL_UpscaleVTFetchPercent(), text, sizeof(text)))
 	{
-		UpscaleDrawLines(text, y);
+		menurect_t in;
+
+		Menu_Frame(&s_tex_menu, &in);
+		M_WrapIn(&in, text, y, true);
 	}
 }
 
@@ -8201,9 +8229,62 @@ M_Seen(menulook_t *l)
 	return false;
 }
 
+/* the panel of a Video page and the view beside it, for the frame and the touch pad as they are now */
+static qboolean
+M_PlacePreview(const menuframework_s *menu)
+{
+	touch_draw_t pad[TOUCH_MAX_DRAW];
+	menurect_t keys[TOUCH_MAX_DRAW];
+	float ppp;
+	int n;
+
+	if (!menu || !menu->preview)
+	{
+		return false;
+	}
+
+	n = IN_TouchOverlay(pad, TOUCH_MAX_DRAW, &ppp);
+
+	for (int i = 0; i < n; i++)
+	{
+		/* with its outline, 2 pixels wide (SCR_DrawTouch) */
+		const int x = (int)floorf(pad[i].r.x) - 2, y = (int)floorf(pad[i].r.y) - 2;
+
+		keys[i] = (menurect_t){ x, y, (int)ceilf(pad[i].r.x + pad[i].r.w) + 2 - x, (int)ceilf(pad[i].r.y + pad[i].r.h) + 2 - y };
+	}
+
+	Menu_PreviewPlace(&menu_preview, viddef.width, viddef.height, SCR_GetMenuScale(), keys, n);
+	return menu_preview.on;
+}
+
+qboolean
+M_PreviewShown(void)
+{
+	return cls.key_dest == key_menu && M_PlacePreview(M_GetActiveMenu());
+}
+
+/* the words about the picture, on a bar at its foot */
+static void
+M_DrawPreviewLine(void)
+{
+	const menurect_t *in = &menu_preview.line;
+	const float scale = SCR_GetMenuScale();
+	qboolean view;
+	const char *text = VID_MenuPreviewLine(&view);
+	const int high = M_WrapIn(in, text, 0, false) - 2;
+	const int y = (int)((in->y + in->h) / scale) - high;
+
+	if (text[0])
+	{
+		Draw_Fill(in->x, (int)(y * scale), in->w, (int)(high * scale), 0);
+		M_WrapIn(in, text, y, true);
+	}
+}
+
 void
 M_Draw(void)
 {
+	qboolean preview, view = true;
 	const qboolean went = m_shown.box && m_popup.string && !Menu_PopupActive(&m_popup);
 	const touch_t *t;
 	menuframework_s *menu;
@@ -8231,17 +8312,35 @@ M_Draw(void)
 	}
 
 	menu = M_GetActiveMenu();
+	preview = M_PlacePreview(menu);
+
+	if (preview)
+	{
+		VID_MenuPreviewLine(&view);
+	}
 
 	/* dim everything behind it down, but for a page that previews the
-	   3D view behind it (TASK194's ray-tracing screen) */
+	   3D view behind it (TASK194's ray-tracing screen, and beside the
+	   panel of every Video page, TASK390) */
 	if (cl.cinematictime > 0)
 	{
 		Draw_Fill(0, 0, viddef.width, viddef.height, 0);
 	}
 
-	else if (!(menu && menu->keepview))
+	/* no game is behind it: nothing that was drawn there stands for one */
+	else if (preview && !view)
+	{
+		Draw_Fill(0, 0, viddef.width, viddef.height, 0);
+	}
+
+	else if (!preview && !(menu && menu->keepview))
 	{
 		Draw_FadeScreen();
+	}
+
+	if (preview)
+	{
+		Draw_Fill(menu_preview.panel.x, menu_preview.panel.y, menu_preview.panel.w, menu_preview.panel.h, 0);
 	}
 
 	if (menu && menu->draw)
@@ -8251,6 +8350,12 @@ M_Draw(void)
 		if (M_Seen(&m_pagelook))
 		{
 			m_unseen[m_menudepth - 1] = false;
+		}
+
+		/* before the page, whose message box may lie over it */
+		if (preview)
+		{
+			M_DrawPreviewLine();
 		}
 
 		menu->draw(menu);
@@ -8313,6 +8418,17 @@ M_PointerKey(menuframework_s *menu, int key, float x, float y)
 		const int hit = Menu_HitTest(menu, x, y, SCR_GetMenuScale());
 
 		return menu->key(menu, (hit >= 0 && hit == menu->cursor) ? K_ENTER : K_ESCAPE);
+	}
+
+	/* on the picture beside a Video page: the preset that waits is shown there */
+	for (int i = 0; menu->preview && menu_preview.on && i < menu_preview.nviews; i++)
+	{
+		const menurect_t *r = &menu_preview.view[i];
+
+		if (x >= r->x && x < r->x + r->w && y >= r->y && y < r->y + r->h)
+		{
+			return VID_MenuPreviewPress() ? menu_move_sound : NULL;
+		}
 	}
 
 	return Menu_PointerPress(menu, x, y);

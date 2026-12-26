@@ -673,6 +673,7 @@ qboolean M_TextFieldActive (void);
 void M_Draw (void);
 /* TASK331: the menu's upscale progress page is the page drawn (SCR_DrawUpscale then stands aside) */
 qboolean M_UpscalePageShown (void);
+qboolean M_PreviewShown (void);	/* a Video page with the view undimmed beside it (TASK390) */
 /* TASK343: the settings optimizer's in-run text (menu/optdisplay.c), the lines and how many; 0 when no run is on */
 #define M_OPTIMIZE_LINES 8
 #define M_OPTIMIZE_LINELEN 41

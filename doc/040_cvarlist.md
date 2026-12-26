@@ -607,7 +607,8 @@ The rows of the menu page "Video", in their order: "graphics preset", "go back t
 "fullscreen", "apply" and "vertical sync", and "advanced...". The page "HDR" has "HDR peak" and "color space"; "MetalFX" has
 "scaler", "3D resolution" and "fit 3D resolution"; "Video: advanced" has "performance info", "color intensity",
 "overbrights", "minimum light" and "color light". On an Apple TV and a Vision Pro there is no page "HDR", and "color space" is
-on "Video: advanced".
+on "Video: advanced". Beside the rows of these pages stands the game's view, not dimmed, with a line that says what it
+shows: "The picture beside the rows" in [`030_configuration.md`](030_configuration.md).
 
 * **cin_force43**: If set to `1` (the default) cinematics are displayed
   with an aspect ratio of 4:3, regardless what the actual windows size

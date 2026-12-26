@@ -314,7 +314,23 @@ Z_Free(void *v)
 	free((size_t *)v - 2);
 }
 static int bottom_black;	/* the empty bar where a help line would be */
-void Draw_Fill(int x, int y, int w, int h, int c) { (void)x; bottom_black += !c && y + h == viddef.height && w == viddef.width; }
+/* the rectangles filled and the pictures drawn since the test emptied them, and how often the screen was dimmed (menupreview.h) */
+static struct { menurect_t r; int c, letters; } filled[64];
+static menurect_t pics[64];
+static int nfilled, npics, dimmed;
+static char drawn[4096];	/* the letters themselves, since the test emptied it */
+void
+Draw_Fill(int x, int y, int w, int h, int c)
+{
+	bottom_black += !c && y + h == viddef.height && w == viddef.width;
+	if (nfilled < 64)
+	{
+		filled[nfilled].r = (menurect_t){ x, y, w, h };
+		filled[nfilled].letters = (int)strlen(drawn);
+		filled[nfilled++].c = c;
+	}
+}
+void Draw_FadeScreen(void) { dimmed++; }
 void Draw_GetPicSize(int *w, int *h, const char *n) { (void)n; *w = 150; *h = 32; }
 static qboolean fake_same; /* every name is the one looked for */
 int Q_stricmp(const char *a, const char *b) { return fake_same ? 0 : strcasecmp(a, b); }
@@ -460,6 +476,11 @@ Draw_PicScaled(int x, int y, const char *pic, float s)
 {
 	unsigned h = 256;
 
+	if (npics < 64)
+	{
+		pics[npics++] = (menurect_t){ x, y, (int)(150 * s), (int)(32 * s) };
+	}
+
 	while (*pic)
 	{
 		h = h * 31 + (unsigned char)*pic++;
@@ -484,7 +505,6 @@ Cmd_AddCommand(const char *n, xcommand_t f)
 
 /* the letters drawn, and those a press on would not find as item hit_item */
 static int letters, missed, hit_item;
-static char drawn[4096];	/* the letters themselves, since the test emptied it */
 static int drawn_x[4096], drawn_y[4096];	/* and where each was drawn */
 
 void
@@ -1209,6 +1229,7 @@ Keep(kept_t *k, const menuframework_s *m)
 	memset(k, 0, sizeof(*k));
 	memcpy(&k->m, m, sizeof(*m));
 	k->m.x = k->m.y = k->m.titlegap = k->m.placed_width = k->m.placed_height = 0;
+	memset(&k->m.placed_frame, 0, sizeof(k->m.placed_frame));
 	k->m.placed_scale = 0;
 
 	for (int i = 0; i < m->nitems; i++)
@@ -1445,9 +1466,9 @@ test_turn_with_a_menu_open(void)
 static void OpenVideoPage(const char *const *way);
 
 static void
-OpenRayTracing(void)
+OpenOptimizer(void)
 {
-	OpenVideoPage((const char *const[]){ "ray tracing...", NULL });
+	OpenVideoPage((const char *const[]){ "ray tracing...", "optimizer...", NULL });
 }
 
 /*
@@ -1488,8 +1509,8 @@ static const struct { const char *layout; void (*open)(void); const char *places
 		"840,94: 0,0 240,119 -24,60 -168,70 -48,84 -168,94 96,108 -168,118 168,156 -168,166 -72,186"},
 	{"AskLayout", OpenQuestion,
 		"957,206: 0,0 0,10"},
-	{"Menu_LayoutLeft", OpenRayTracing,
-		"675,111: 0,10 0,20 0,30 0,40 0,50 0,70 0,80 0,90 0,100 0,110 0,130 0,140 0,150 0,160"},
+	{"Menu_LayoutLeft", OpenOptimizer,
+		"675,106: 0,10 0,20 0,30 0,40 0,50 0,60 0,80 0,90 0,110 0,120 0,140 0,150 0,160 0,170"},
 };
 
 /* after the test above, which has filled the lists that these menus read */
@@ -6799,6 +6820,7 @@ test_text_written_back(void)
 
 #include "menuwalk.h"
 #include "menurows.h"
+#include "menupreview.h"
 #include "menupads.h"
 
 int
@@ -6853,6 +6875,7 @@ main(void)
 	walk_bare = -1;
 	test_rows();
 	test_pads();
+	test_preview();
 
 	for (int draw = 0; draw < 2; draw++)
 	{

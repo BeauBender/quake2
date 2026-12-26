@@ -70,16 +70,19 @@
 #define M_GetActiveMenu gs_active
 #define M_PushMenu gs_push
 #define M_ShowMessage gs_show
+#define M_BoxOpen gs_box
 qboolean stub_real_menus;
 void gs_force_off(void);
 menuframework_s *gs_active(void);
 void gs_push(menuframework_s *m);
 void gs_show(const char *text);
+qboolean gs_box(void) { return false; }
 #include "../../src/client/menu/videomenu.c"
 #undef M_ForceMenuOff
 #undef M_GetActiveMenu
 #undef M_PushMenu
 #undef M_ShowMessage
+#undef M_BoxOpen
 
 extern sizebuf_t cmd_text;     /* src/common/cmdparser.c */
 

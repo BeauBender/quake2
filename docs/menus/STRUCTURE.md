@@ -3,10 +3,12 @@
 **Agreed: this is the order that the settings menus get, in nine slices (the table under "The slices").** Built so far:
 slice 1, "Titles, widths, heights; what the platform lacks is not there", slice 2, "The row that switches and opens;
 Options, Mouse and keys, Touch controls", slice 3, "Gamepad, Buttons, Stick tuning, Gyro", slice 4, "What a preset
-sets", slice 5, "Ray tracing" and its amounts, and slice 6, "Textures and models". Slices 7 to 9 are not built: until each is, the menus are as
+sets", slice 5, "Ray tracing" and its amounts, slice 6, "Textures and models", slice 7, "Video", "HDR" and "MetalFX", and
+slice 8, "The preview". Slice 9 is not built: until it is, its menus are as
 [`AUDIT.md`](AUDIT.md) lists them. [`TASK384.md`](../runbook/TASK384.md) says what slices 1 and 2 did and what they left,
 [`TASK386.md`](../runbook/TASK386.md) the same of slice 3, [`TASK385.md`](../runbook/TASK385.md) of slice 4, and
-[`TASK388.md`](../runbook/TASK388.md) of slice 5, [`TASK387.md`](../runbook/TASK387.md) of slice 6.
+[`TASK388.md`](../runbook/TASK388.md) of slice 5, [`TASK387.md`](../runbook/TASK387.md) of slice 6, [`TASK389.md`](../runbook/TASK389.md) of slice 7 and
+[`TASK390.md`](../runbook/TASK390.md) of slice 8.
 
 TASK382 (#1654), step 5, second round. It takes the menus of
 [`AUDIT.md`](AUDIT.md) with the Metal renderer as the only one, which it is since step 4 of the card. "Today" is commit
@@ -185,6 +187,11 @@ rows on a plain dark panel, 41 letters wide. So the preview shows the real pixel
 A preset that needs no restart is written as the list moves, and the picture follows. That is most of them, now that
 "effects" are switches: only a step to or from "all light" waits, or the first time that fine textures or models change.
 Leaving the page, or opening another from it, applies what waits, as today (`GfxLeave`, `GfxForPage`).
+
+As built (TASK390): a step of the preset writes nothing, whether it needs a restart or not (TASK389), so "Enter shows
+Quality" is there for every preset that waits, and the picture follows with that Enter, not with the step. Two lines more:
+"as set now; the rest on leaving", and "Enter ends the run for Quality". An iPad whose touch pad reaches under the panel has
+it down to the pad's keys. The optimizer's pages are left to slice 9.
 
 What it cannot show: motion, and speed. The preset's line has the frame rate it aims at.
 
@@ -743,7 +750,7 @@ included. Every slice updates its rows of `AUDIT.md` and the menu paths in `doc/
 | 5 (built) | Ray tracing and its amounts | 750 | the table "what wins", a case for each row; a new rule of `check-menu-audit.sh`: a cvar has one row, with a list of exceptions |
 | 6 (built) | Textures and models | 450 | no VideoToolbox and no MetalFX spatial off the Mac; the line says when the files are missing |
 | 7 (built) | Video; HDR; MetalFX; "preset actions..." and "renderer options..." go | 800 | the three states, each mark; a preset changes the four rows before it is written; a stale Quality is fitted by Enter |
-| 8 | The preview, on FIX533 | 500 | the panel clear of the touch pad at phone sizes in both directions; dimmed where there is no room; the line for each moment; one scene for one change |
+| 8 (built) | The preview, on FIX533 | 500 | the panel clear of the touch pad at phone sizes in both directions; dimmed where there is no room; the line for each moment; one scene for one change |
 | 9 | Advanced and the optimizer; the retired words | 650 | "keep the result" does all that "accept" did; no text of the menus says "presentation", "Enhanced" or "preset" for another thing |
 
 To know before building:
@@ -771,6 +778,6 @@ question about frame generation is answered by the new rule.
 ## What this does not show
 
 The pages are drawn by a script from one list of names, values and help lines, which refused any that was too long and any
-row of `AUDIT.md` that was forgotten. They are not pictures of the game, slices 1 to 6 alone are built, and nobody has tried them. The
+row of `AUDIT.md` that was forgotten. They are not pictures of the game, slices 1 to 8 alone are built, and nobody has tried them. The
 space beside the panel is worked out from the code, not measured on a phone or an iPad. That "effects" as switches look like
 Enhanced is shown by a test of what the renderer reads (slice 4), not by a frame of each. A row under a finger is as tall as today.

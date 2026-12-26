@@ -284,6 +284,8 @@ int stub_covered;
 void M_Covered(void) { stub_covered++; }
 int stub_upscale_page;
 qboolean M_UpscalePageShown(void) { return stub_upscale_page; }
+qboolean stub_preview_shown;
+qboolean M_PreviewShown(void) { return stub_preview_shown; }
 void Con_CheckResize(void) { }
 void Con_ClearNotify(void) { }
 void Con_DrawConsole(float frac) { }

@@ -494,6 +494,12 @@ SCR_DrawPause(void)
 		return;
 	}
 
+	/* the menu pauses the game: half of the word would stand beside the panel, over the picture (TASK390) */
+	if (M_PreviewShown())
+	{
+		return;
+	}
+
 	Draw_GetPicSize(&w, &h, "pause");
 	Draw_PicScaled((viddef.width - w * scale) / 2, viddef.height / 2 + 8 * scale, "pause", scale);
 }
