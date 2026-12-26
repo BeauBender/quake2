@@ -1255,6 +1255,13 @@ has) is blended at a quarter, without its lightmap.
   squeeze of `gl1_waterwarp`. The status bar does not move. `0` is the
   default. Saved with the configuration; applies from the next frame.
 
+* The Metal renderer takes over what a player had set for the OpenGL 3.2
+  renderer, once, at the first start with it: `gl3_particle_size` and
+  `gl3_particle_square` as `gl1_particle_size` and `gl1_particle_square`,
+  `gl3_particle_fade_factor` as `r_particle_fade`, `gl3_intensity` as
+  `gl1_intensity`, `gl3_intensity_2D` as `r_2D_brightness`. Only values that
+  the player had changed, and none that is set for Metal already.
+
 * **r_particle_fade**: Gives the round particles of the Metal renderer a
   soft edge: blood, smoke and sparks look like puffs and not like discs.
   It is how fast a particle fades towards its edge; `1.2` is the look of

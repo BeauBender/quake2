@@ -637,7 +637,6 @@ VID_LoadRenderer(void)
 }
 
 #define VID_CheckChanges gs_check_changes
-static void
 #include "vid_checkchanges.inc"
 #undef VID_CheckChanges
 #undef Com_Error
@@ -2191,6 +2190,57 @@ TEST(why_no_renderer_starts)
 
 	T_CHECK(t_expect_exit(GsNothingStarts, "mylib", out, sizeof(out)) > 0);
 	T_CHECK(strstr(out, "No usable renderer found!\nmylib: why mylib\ngl3: why gl3\nmetal: why metal\n") != NULL);
+}
+
+/* TASK382: what config.cfg has for the OpenGL 3.2 renderer is Metal's too, once, where the player chose it */
+static void
+gs_start_with(const char *renderer, const char *lines)
+{
+	gs_open(renderer);
+	/* each at its default, as a player leaves it who never touched it */
+	gs_line(false, "set gl3_particle_size 40\nset gl3_particle_square 0\nset gl3_particle_fade_factor 1.2\n"
+			"set gl3_intensity 1.5\nset gl3_intensity_2D 1.5\nset gl1_particle_size 40\nset gl1_particle_square 0\n"
+			"set r_particle_fade 0\nset gl1_intensity 2\nset r_2D_brightness 1\n");
+	gs_line(false, lines);
+	vid_loaded_renderer[0] = '\0';
+	Cvar_Set("vid_renderer", renderer);
+	gs_restart();
+}
+
+TEST(old_renderers_settings_are_taken_over)
+{
+	static const char *chosen = "set gl3_particle_size 60\nset gl3_particle_square 1\nset gl3_particle_fade_factor 3\n"
+			"set gl3_intensity 1.8\nset gl3_intensity_2D 2\n";
+
+	gs_start_with("metal", chosen);
+	T_EQ_STR(Cvar_VariableString("gl1_particle_size"), "60");
+	T_EQ_STR(Cvar_VariableString("gl1_particle_square"), "1");
+	T_EQ_STR(Cvar_VariableString("r_particle_fade"), "3");
+	T_EQ_STR(Cvar_VariableString("gl1_intensity"), "1.8");
+	T_EQ_STR(Cvar_VariableString("r_2D_brightness"), "2");
+
+	/* not again when the renderer restarts: the player's choice for Metal stays */
+	gs_line(false, "set gl1_particle_size 40\n");
+	gs_restart();
+	T_EQ_STR(Cvar_VariableString("gl1_particle_size"), "40");
+
+	/* the old renderer's defaults, what is no number, and a choice for Metal move nothing */
+	gs_start_with("metal", "set gl3_particle_size 40\nset gl3_particle_square 0\nset gl3_particle_fade_factor 1.2\n"
+			"set gl3_intensity 1.50\nset gl3_intensity_2D nan\n");
+	T_EQ_STR(Cvar_VariableString("gl1_particle_size"), "40");
+	T_EQ_STR(Cvar_VariableString("gl1_particle_square"), "0");
+	T_EQ_STR(Cvar_VariableString("r_particle_fade"), "0");
+	T_EQ_STR(Cvar_VariableString("gl1_intensity"), "2");
+	T_EQ_STR(Cvar_VariableString("r_2D_brightness"), "1");
+	gs_start_with("metal", "set gl3_particle_size 60\nset gl1_particle_size 50\n");
+	T_EQ_STR(Cvar_VariableString("gl1_particle_size"), "50");
+
+	/* the OpenGL 1.4 renderer reads some of the same names, and nothing moves for it */
+	gs_start_with("gl1", chosen);
+	T_EQ_STR(Cvar_VariableString("gl1_particle_size"), "40");
+	T_EQ_STR(Cvar_VariableString("gl1_intensity"), "2");
+	gs_start_with("metal", "");
+	gs_teardown();
 }
 
 /* the renderer that is to run after a "no" or the end of the time, the old one or the one that the player's line chose

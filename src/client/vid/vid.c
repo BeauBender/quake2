@@ -820,6 +820,38 @@ VID_RendererSays(int print_level, const char *fmt, va_list argptr)
 }
 
 /*
+ * The Metal renderer takes over what a player had set for the OpenGL 3.2
+ * renderer, under the names that it reads (TASK382). That is once: at the
+ * engine's start the old settings are there because the last run saved
+ * them, and only the renderer that has them saves them again. A setting at
+ * the old renderer's default is no choice, and one that the player has
+ * made for Metal stays.
+ */
+static void
+VID_TakeOverGL3(void)
+{
+	static const struct { const char *old; float old_default; const char *name; float new_default; } taken[] = {
+		{ "gl3_particle_size", 40, "gl1_particle_size", 40 },
+		{ "gl3_particle_square", 0, "gl1_particle_square", 0 },
+		{ "gl3_particle_fade_factor", 1.2f, "r_particle_fade", 0 },
+		{ "gl3_intensity", 1.5f, "gl1_intensity", 2 },
+		{ "gl3_intensity_2D", 1.5f, "r_2D_brightness", 1 },
+	};
+
+	for (int i = 0; i < ARRLEN(taken); i++)
+	{
+		const cvar_t *was = Cvar_FindVar(taken[i].old), *now = Cvar_FindVar(taken[i].name);
+
+		if (was && isfinite(was->value) && (was->value != taken[i].old_default) &&
+			(!now || (now->value == taken[i].new_default)))
+		{
+			/* a server's value stays the server's, and is not saved */
+			Cvar_SetFrom(taken[i].name, was->string, taken[i].old);
+		}
+	}
+}
+
+/*
  * Loads and initializes a renderer.
  */
 static qboolean
@@ -1037,6 +1069,15 @@ VID_CheckChanges(void)
 		// More or less blocks the client.
 		cls.disable_screen = true;
 		M_Covered();
+
+#ifdef STATIC_MODULES
+		if (!before[0] && !strcmp(STATIC_RENDERER_NAME, "metal"))
+#else
+		if (!before[0] && !strcmp(vid_renderer->string, "metal"))
+#endif
+		{
+			VID_TakeOverGL3();
+		}
 
 		// Mkay, let's try our luck.
 		while (!VID_LoadRenderer())
