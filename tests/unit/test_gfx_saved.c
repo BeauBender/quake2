@@ -5030,3 +5030,58 @@ TEST(gfxhdr_the_lines_name_it)
 	gs_headroom("-1");
 	gs_custom_end();
 }
+
+/* where presets share a look, Balanced and Performance with HDR on by hand are no Quality, on any display; nor is it
+   where the looks differ. Only the preset applied last, or one with no word in the save, goes by Quality's rule */
+TEST(gfxhdr_a_twin_with_hdr_by_hand_is_custom)
+{
+	static const char *const gpus[] = { "9 Apple A19", "0 Nobody's", GS_GPU };
+	static const char *const headrooms[] = { "4", "1", "-1" };
+
+	for (int n = 0; n < ARRLEN(gpus) * ARRLEN(headrooms) * VIDGFX_QUALITY; n++)
+	{
+		const int p = n % VIDGFX_QUALITY, k = n / VIDGFX_QUALITY;
+		const qboolean twins = k / ARRLEN(headrooms) < 2;
+
+		gs_custom(0);
+		gs_leave();
+		Cvar_Set("r_gpu", gpus[k / ARRLEN(headrooms)]);
+		gs_headroom(headrooms[k % ARRLEN(headrooms)]);
+		T_EQ_INT(GfxLookFor(VIDGFX_QUALITY) == GfxLookFor(VIDGFX_BALANCED), twins);
+		gs_pick(p);
+		T_EQ_INT(gs_reads(), p);
+		gs_set(false, "r_hdr", "1");
+		T_EQ_INT(gs_reads(), VIDGFX_CUSTOM);
+		/* the word of an older build */
+		Cvar_Set(VIDGFX_SAVED_CVAR, va("preset=%d", p));
+		T_EQ_INT(gs_reads(), VIDGFX_CUSTOM);
+		gs_set(false, "r_hdr", "0");
+		T_EQ_INT(gs_reads(), p);
+		/* no word, so no preset applied last: the values are Quality's where it has that look */
+		Cvar_Set(VIDGFX_SAVED_CVAR, "");
+		gs_set(false, "r_hdr", "1");
+		T_EQ_INT(gs_reads(), twins ? VIDGFX_QUALITY : VIDGFX_CUSTOM);
+
+		/* Quality applied last, HDR off by hand: the other preset with its look, if one has it, where HDR counts */
+		gs_pick(VIDGFX_BALANCED);
+		gs_pick(VIDGFX_QUALITY);
+		T_EQ_INT(gs_reads(), VIDGFX_QUALITY);
+		gs_set(false, "r_hdr", "7");
+		gs_set(false, "r_hdr", "0");
+		if (k % ARRLEN(headrooms))
+		{
+			T_EQ_INT(gs_reads(), VIDGFX_QUALITY);
+		}
+		else if (twins)
+		{
+			T_CHECK(gs_reads() < VIDGFX_QUALITY);
+		}
+		else
+		{
+			T_EQ_INT(gs_reads(), VIDGFX_CUSTOM);
+		}
+	}
+	Cvar_Set("r_gpu", GS_GPU);
+	gs_headroom("-1");
+	gs_custom_end();
+}

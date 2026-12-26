@@ -2885,7 +2885,8 @@ GfxDisplayHdr(int look)
 }
 
 /* the preset the cvars hold now, VIDGFX_CUSTOM for none, and its look: the one the player applied last, with the look
-   chosen then, whatever the size is now; else one whose look for this size they hold */
+   chosen then, whatever the size is now; else one whose look for this size they hold. Another preset than that one is it
+   only with HDR off: what the player set by hand does not turn it into Quality (FIX534) */
 static int
 GfxInForce(int *look)
 {
@@ -2908,7 +2909,7 @@ GfxInForce(int *look)
 
 		*look = GfxLookFor(p);
 		if (VidRules_GfxHolds(vals, *look, MetalModeMask(),
-			VidRules_GfxHdr(p, p == applied && hdr, GfxDisplayHdr(*look))))
+			(applied >= 0 && p != applied) ? 0 : VidRules_GfxHdr(p, hdr, GfxDisplayHdr(*look))))
 		{
 			return p;
 		}
