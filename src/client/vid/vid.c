@@ -821,14 +821,16 @@ VID_RendererSays(int print_level, const char *fmt, va_list argptr)
 
 /*
  * The Metal renderer takes over what a player had set for the OpenGL 3.2
- * renderer, under the names that it reads (TASK382). That is once: at the
- * engine's start the old settings are there because the last run saved
- * them, and only the renderer that has them saves them again. A setting at
- * the old renderer's default is no choice, and one that the player has
- * made for Metal stays.
+ * renderer, under the names that it reads (TASK382). That is once:
+ * vid_gl3_taken is saved with what was taken, in the same config.cfg, so
+ * neither a visit to the old renderer, which saves its settings again, nor
+ * an autoexec.cfg that sets them brings them back. A setting at the old
+ * renderer's default is no choice, and one that the player has made for
+ * Metal stays. Called at the engine's start whichever renderer comes, or
+ * the mark would not be saved again after a start with another one.
  */
 static void
-VID_TakeOverGL3(void)
+VID_TakeOverGL3(const char *renderer)
 {
 	static const struct { const char *old; float old_default; const char *name; float new_default; } taken[] = {
 		{ "gl3_particle_size", 40, "gl1_particle_size", 40 },
@@ -837,6 +839,12 @@ VID_TakeOverGL3(void)
 		{ "gl3_intensity", 1.5f, "gl1_intensity", 2 },
 		{ "gl3_intensity_2D", 1.5f, "r_2d_brightness", 1 },
 	};
+
+	if (Cvar_Get("vid_gl3_taken", "0", CVAR_ARCHIVE)->value || strcmp(renderer, "metal"))
+	{
+		return;
+	}
+	Cvar_Set("vid_gl3_taken", "1");
 
 	for (int i = 0; i < ARRLEN(taken); i++)
 	{
@@ -1070,13 +1078,13 @@ VID_CheckChanges(void)
 		cls.disable_screen = true;
 		M_Covered();
 
-#ifdef STATIC_MODULES
-		if (!before[0] && !strcmp(STATIC_RENDERER_NAME, "metal"))
-#else
-		if (!before[0] && !strcmp(vid_renderer->string, "metal"))
-#endif
+		if (!before[0])
 		{
-			VID_TakeOverGL3();
+#ifdef STATIC_MODULES
+			VID_TakeOverGL3(STATIC_RENDERER_NAME);
+#else
+			VID_TakeOverGL3(vid_renderer->string);
+#endif
 		}
 
 		// Mkay, let's try our luck.

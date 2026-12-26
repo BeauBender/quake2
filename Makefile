@@ -2198,7 +2198,7 @@ $(TESTDIR)/tests/unit/test_gfx_saved.o: $(TESTDIR)/vid_checkchanges.inc
 $(TESTDIR)/tests/unit/test_gfx_saved.o: TEST_CFLAGS += -I$(TESTDIR)
 $(TESTDIR)/vid_checkchanges.inc: src/client/vid/vid.c
 	${Q}mkdir -p $(@D)
-	${Q}sed -n -E '/^VID_(TakeOverGL3|CheckChanges)\(void\)/,/^}/{s/^VID_/static void VID_/;p;}' $< > $@
+	${Q}sed -n -E '/^VID_(TakeOverGL3\(const char|CheckChanges\(void\))/,/^}/{s/^VID_/static void VID_/;p;}' $< > $@
 
 # and test_menu_saved.c the speeds of joy_sensitivity, out of sdl3.c: what sets them, and the site in IN_Update
 $(TESTDIR)/tests/unit/test_menu_saved.o: $(TESTDIR)/joy_preset.inc $(TESTDIR)/joy_update.inc

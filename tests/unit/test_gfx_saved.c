@@ -2201,6 +2201,8 @@ gs_start_with(const char *renderer, const char *lines)
 	gs_line(false, "set gl3_particle_size 40\nset gl3_particle_square 0\nset gl3_particle_fade_factor 1.2\n"
 			"set gl3_intensity 1.5\nset gl3_intensity_2D 1.5\nset gl1_particle_size 40\nset gl1_particle_square 0\n"
 			"set r_particle_fade 0\nset gl1_intensity 2\nset r_2d_brightness 1\n");
+	Cvar_Get("vid_gl3_taken", "0", CVAR_ARCHIVE);
+	Cvar_Set("vid_gl3_taken", "0");	/* a configuration from before it */
 	gs_line(false, lines);
 	vid_loaded_renderer[0] = '\0';
 	Cvar_Set("vid_renderer", renderer);
@@ -2224,6 +2226,13 @@ TEST(old_renderers_settings_are_taken_over)
 	gs_restart();
 	T_EQ_STR(Cvar_VariableString("gl1_particle_size"), "40");
 
+	/* nor at the next start of the engine, where a visit to the old renderer has its settings saved again */
+	Cvar_Get("gl3_particle_size", "40", CVAR_ARCHIVE);
+	vid_loaded_renderer[0] = '\0';
+	Cvar_Set("vid_renderer", "metal");
+	gs_restart();
+	T_EQ_STR(Cvar_VariableString("gl1_particle_size"), "40");
+
 	/* the old renderer's defaults, what is no number, and a choice for Metal move nothing */
 	gs_start_with("metal", "set gl3_particle_size 40\nset gl3_particle_square 0\nset gl3_particle_fade_factor 1.2\n"
 			"set gl3_intensity 1.50\nset gl3_intensity_2D nan\n");
@@ -2241,6 +2250,122 @@ TEST(old_renderers_settings_are_taken_over)
 	T_EQ_STR(Cvar_VariableString("gl1_intensity"), "2");
 	gs_start_with("metal", "");
 	gs_teardown();
+}
+
+/* the same through a config.cfg on the disk: each start is a process of its own, which loads the file as the engine does,
+   and writes it at its end; visit: a visit to the OpenGL 3.2 renderer in between, which registers what is its own */
+typedef struct { const char *renderer, *lines, *want; qboolean visit; } gsrun_t;
+qboolean cmds_CL_WriteConfiguration(void);	/* cl_main.c, in stub_client_cmds.c */
+#undef Key_Init
+void Key_Init(void);	/* the suite's keys, whose binds it writes, and not this file's */
+extern char datadir[MAX_OSPATH];
+extern qboolean is_portable;
+
+static void
+GsEngineRun(void *arg)
+{
+	static const char *const names[][2] = { { "gl3_particle_size", "40" }, { "gl3_intensity", "1.5" },
+		{ "gl1_particle_size", "40" }, { "gl1_intensity", "2" }, { "vid_gl3_taken", "0" } };
+	const gsrun_t *run = arg;
+	char home[MAX_OSPATH];
+
+	/* a process that has nothing of these but what the files say: as if a line creates them, none is saved yet */
+	gs_open("gl1");
+	for (int i = 0; i < ARRLEN(names); i++)
+	{
+		Cvar_Get(names[i][0], names[i][1], 0)->flags = 0;
+		Cvar_Set(names[i][0], names[i][1]);
+	}
+	t_write_file("gs_run/.local/share/.keep", "", 0);
+	t_write_file("gs_run/data/baseq2/.keep", "", 0);
+	Com_sprintf(home, sizeof(home), "%s/gs_run", t_tmpdir());
+	setenv("HOME", home, 1);
+	unsetenv("XDG_DATA_HOME");
+	is_portable = false;
+	Sys_ForgetHomeDir();
+	FS_ShutdownFilesystem();
+	Com_sprintf(datadir, sizeof(datadir), "%s/data", home);
+	FS_InitFilesystem();
+	Key_Init();
+	cls.state = ca_disconnected;
+	Qcommon_ExecConfigs(true);
+	T_CHECK(Qcommon_ConfigMayBeWritten());
+
+	/* the renderer that starts registers its own */
+	vid_loaded_renderer[0] = '\0';
+	Cvar_Set("vid_renderer", run->renderer);
+	gs_restart();
+	Cvar_Get("gl1_particle_size", "40", CVAR_ARCHIVE);
+	Cvar_Get("gl1_intensity", "2", CVAR_ARCHIVE);
+	if (run->visit || !strcmp(run->renderer, "gl3"))
+	{
+		Cvar_Get("gl3_particle_size", "40", CVAR_ARCHIVE);
+		Cvar_Get("gl3_intensity", "1.5", CVAR_ARCHIVE);
+	}
+	T_EQ_STR(va("%s %s", Cvar_VariableString("gl1_particle_size"), Cvar_VariableString("gl1_intensity")), run->want);
+	if (run->lines)
+	{
+		gs_line(false, run->lines);
+	}
+	T_CHECK(cmds_CL_WriteConfiguration());
+}
+
+static void
+gs_runs(const gsrun_t *runs, int n)
+{
+	char out[16384];
+
+	for (int i = 0; i < n; i++)
+	{
+		const int status = t_expect_exit(GsEngineRun, (void *)&runs[i], out, sizeof(out));
+
+		if (status)
+		{
+			t_fail(__FILE__, __LINE__, "run %d: exit status %d: %s", i, status, out);
+		}
+	}
+}
+
+static void
+gs_run_file(const char *name, const char *text)
+{
+	t_write_file(va("gs_run/data/baseq2/%s", name), text, (int)strlen(text));
+}
+
+TEST(old_renderers_settings_are_taken_over_once)
+{
+	/* the player puts one back, visits the OpenGL 3.2 renderer, resets, starts with others: nothing comes again */
+	static const gsrun_t visits[] = {
+		{ "metal", "set gl1_particle_size 40\n", "60 1.8", true },
+		{ "metal", NULL, "40 1.8", true },
+		{ "gl3", "set gl3_particle_size 70\n", "40 1.8", false },
+		{ "gl1", NULL, "40 1.8", true },
+		{ "metal", "resetall\n", "40 1.8", true },
+		{ "metal", NULL, "40 2", true },
+		{ "metal", "set vid_gl3_taken 0\nset gl3_particle_size 80\n", "40 2", true },
+		{ "metal", NULL, "80 2", false },	/* the player asked for it */
+	};
+	/* an autoexec.cfg sets them at every start */
+	static const gsrun_t autoexec[] = {
+		{ "metal", "set gl1_particle_size 40\n", "60 2", false }, { "metal", NULL, "40 2", false },
+	};
+	/* nothing to take at the first start is an end of it too */
+	static const gsrun_t none[] = {
+		{ "metal", "set gl3_particle_size 60\n", "40 2", true }, { "metal", NULL, "40 2", false },
+	};
+	const char *const home = "gs_run/.local/share/YamagiQ2/baseq2/config.cfg";
+
+	gs_run_file("config.cfg", "set gl3_particle_size \"60\"\nset gl3_intensity \"1.8\"\n");
+	gs_runs(visits, ARRLEN(visits));
+
+	T_CHECK(!remove(va("%s/%s", t_tmpdir(), home)));
+	gs_run_file("config.cfg", "");
+	gs_run_file("autoexec.cfg", "set gl3_particle_size 60\n");
+	gs_runs(autoexec, ARRLEN(autoexec));
+
+	T_CHECK(!remove(va("%s/%s", t_tmpdir(), home)));
+	gs_run_file("autoexec.cfg", "");
+	gs_runs(none, ARRLEN(none));
 }
 
 /* the renderer that is to run after a "no" or the end of the time, the old one or the one that the player's line chose

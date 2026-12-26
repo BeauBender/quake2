@@ -1256,11 +1256,22 @@ has) is blended at a quarter, without its lightmap.
   default. Saved with the configuration; applies from the next frame.
 
 * The Metal renderer takes over what a player had set for the OpenGL 3.2
-  renderer, once, at the first start with it: `gl3_particle_size` and
+  renderer, once (`vid_gl3_taken`), at the first start with it: `gl3_particle_size` and
   `gl3_particle_square` as `gl1_particle_size` and `gl1_particle_square`,
   `gl3_particle_fade_factor` as `r_particle_fade`, `gl3_intensity` as
   `gl1_intensity`, `gl3_intensity_2D` as `r_2d_brightness`. Only values that
   the player had changed, and none that is set for Metal already.
+
+* **vid_gl3_taken**: `1` once the Metal renderer has taken over the settings
+  of the OpenGL 3.2 renderer (above), whether there were any or not; `0` (the
+  default) before that. With `1` they are never taken again, whatever a later
+  visit to that renderer or an `autoexec.cfg` sets. Set it to `0` to have it
+  done again at the next start with Metal. Saved with the configuration, so
+  each game directory that has a `config.cfg` of its own has it done once for
+  that file, when the game starts there; a file without the line that is
+  loaded by a change of `game` in a running game goes on with the settings
+  that run, and with their `1`. `resetall` and "reset defaults" leave it as it
+  is. A server's line may not set it (it is player-only, as `nextserver` is).
 
 * **r_particle_fade**: Gives the round particles of the Metal renderer a
   soft edge: blood, smoke and sparks look like puffs and not like discs.
@@ -3020,7 +3031,8 @@ like.
 
 * **reset <cvar>**: Reset the given cvar to its default value.
 
-* **resetall**: Reset all known cvar to their default values.
+* **resetall**: Reset all known cvar to their default values, but for `game`
+  and `vid_gl3_taken`.
 
 * **toggle <cvar> [val0] [val1]**: Toggle the given cvar between `0` and
   `1`. If the optional arguments `val0` and `val1` are given, the cvar
