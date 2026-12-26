@@ -14,8 +14,8 @@ on or the account it runs under.
   repository. Go by the whole holder, session included, and not by the token
   alone: a marker that another session holds belongs to another agent.
 - **The loop tooling writes the token itself.** The `maxine-agents` plugin
-  makes the token when the machine has none, and refuses to write a marker when
-  it can read none. Run its scripts plainly, with no identity shim on `PATH` (a
+  makes the token when the machine has none, and refuses to claim a card or clear
+  a gate when it can read none. Run its scripts with no identity shim on `PATH` (a
   directory whose `hostname` prints a token and whose `whoami` prints `agent`).
   An earlier form of this rule asked for the shim. It is no longer needed, and
   with it a hook that looks for the account name looks for the word `agent`,
