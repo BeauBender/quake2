@@ -1837,21 +1837,26 @@ SCR_UpdateScreen(void)
 
 		V_RenderView(0);
 
-		SCR_DrawStats();
-		SCR_DrawSpeed();
-
-		if (cl.frame.playerstate.stats[STAT_LAYOUTS] & 1)
+		/* not beside a Video page: its panel and the line under the picture would cut them in half (TASK390) */
+		if (!M_PreviewShown())
 		{
-			SCR_DrawLayout();
-		}
+			SCR_DrawStats();
+			SCR_DrawSpeed();
 
-		if (cl.frame.playerstate.stats[STAT_LAYOUTS] & 2)
-		{
-			CL_DrawInventory();
+			if (cl.frame.playerstate.stats[STAT_LAYOUTS] & 1)
+			{
+				SCR_DrawLayout();
+			}
+
+			if (cl.frame.playerstate.stats[STAT_LAYOUTS] & 2)
+			{
+				CL_DrawInventory();
+			}
+
+			SCR_CheckDrawCenterString();
 		}
 
 		SCR_DrawNet();
-		SCR_CheckDrawCenterString();
 
 		if (scr_timegraph->value)
 		{

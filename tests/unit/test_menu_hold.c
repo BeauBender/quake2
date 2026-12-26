@@ -428,6 +428,21 @@ preset(void *arg)
 	stub_preview_shown = true;
 	frames(10, 16);
 	T_EQ_INT(stub_calls.pics, 10);
+
+	/* nor the status bar, or the help computer, which the panel and the line under the picture would cut in half */
+	for (int i = 0; i < 2; i++)
+	{
+		start("metal");
+		Q_strlcpy(cl.configstrings[CS_STATUSBAR], "xv 0 yb -24 picn i_health", sizeof(cl.configstrings[0]));
+		Q_strlcpy(cl.layout, "xv 32 yv 8 picn help", sizeof(cl.layout));
+		cl.frame.playerstate.stats[STAT_LAYOUTS] = 1;
+		Cvar_Set("scr_showpause", "0");
+		open_menu(true);
+		stub_preview_shown = i;
+		stub_calls.pics = 0;
+		frames(10, 16);
+		T_EQ_INT(stub_calls.pics, i ? 0 : 20);
+	}
 	stub_preview_shown = false;
 }
 
