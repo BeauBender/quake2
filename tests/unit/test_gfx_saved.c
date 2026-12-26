@@ -4441,6 +4441,122 @@ TEST(gfxleave_the_running_games_value_comes_back_as_no_servers_own)
 	gs_custom_end();
 }
 
+/* a server's value is there again, and under it the player's own one, as before the choice */
+static void
+gs_own_under(const char *what, const char *cvar, const char *servers, const char *own)
+{
+	if (strcmp(Cvar_VariableString(cvar), servers) || Cvar_ServerWrote(cvar) != TEXT_SERVER ||
+		strcmp(Cvar_ServerReplaced(cvar), own))
+	{
+		t_fail(__FILE__, __LINE__, "%s: %s is %s, writer %d, own \"%s\"; want %s, writer %d, own \"%s\"", what, cvar,
+			Cvar_VariableString(cvar), Cvar_ServerWrote(cvar), Cvar_ServerReplaced(cvar), servers, TEXT_SERVER, own);
+	}
+}
+
+/* what a page puts back over a server's value: a mode or fullscreen that is not kept, one that config.cfg is written
+   without, an item that the renderer does not take in its frame or in a restart, a preset that it does not start with. The
+   player's own value under the server's is still there (TASK379) */
+TEST(gfxleave_the_players_own_value_stays_under_a_servers)
+{
+	/* the player's own mode is 6 (gs_move) */
+	for (int typed = 0; typed < 2; typed++)
+	{
+		gs_move(0);
+		gs_set(true, "r_mode", "8");
+		gs_restart();
+		if (typed)
+		{
+			/* since the renderer started they had another one, which a server then wrote over */
+			gs_set(false, "r_mode", "5");
+			gs_set(true, "r_mode", "9");
+			M_Menu_Video_f();	/* the page as it is now */
+			M_Menu_Video_f();
+		}
+		gs_step("video mode", 1);
+		gs_item("apply", true);
+		gs_frame();
+		gs_frame();
+		T_CHECK(gs_asks());
+		gs_item(GS_NO, true);
+		gs_frame();
+		gs_own_under(typed ? "a \"no\", another own one since" : "a \"no\"", "r_mode", "8", typed ? "5" : "6");
+	}
+
+	/* config.cfg is written while the question for fullscreen waits: the mode goes back for it, and is there again */
+	gs_move(0);
+	gs_set(true, "r_mode", "8");
+	gs_restart();
+	gs_step("fullscreen", 1);
+	gs_item("apply", true);
+	gs_frame();
+	gs_frame();
+	T_CHECK(gs_asks());
+	gs_set(true, "r_mode", "9");
+	gs_write();
+	gs_own_under("config.cfg written", "r_mode", "9", "6");
+	gs_item(GS_NO, true);
+	gs_frame();
+	gs_own_under("a \"no\" after it", "r_mode", "8", "6");
+
+	/* in the renderer's frame */
+	gs_open("mylib");
+	gs_leave();
+	gs_set(false, "r_anisotropic", "2");
+	gs_set(true, "r_anisotropic", "4");
+	M_Menu_Video_f();
+	gs_aniso();
+	T_CHECK(Menu_SlideItem(gs_menu, 1));
+	VID_MenuTick();
+	Cvar_SetByRenderer("r_anisotropic", "1");
+	gs_menu->draw(gs_menu);
+	gs_own_under("refused in a frame", "r_anisotropic", "4", "2");
+	while (gs_menu)
+	{
+		gs_leave();
+	}
+	gs_line(false, "set r_anisotropic 0\n");
+
+	/* in a restart */
+	gs_open("metal");
+	gs_set(false, "vid_gamma", "1.2");
+	gs_set(true, "vid_gamma", "1.500000");
+	gs_restart();
+	gs_step("brightness", 1);
+	gs_refused = "vid_gamma";
+	gs_instead = "2";
+	gs_leave();
+	gs_own_under("refused in a restart", "vid_gamma", "1.500000", "1.2");
+	gs_line(false, "set vid_gamma 1\n");
+
+	/* a preset, over a value that a server named, and over one that was derived from a server's: config.cfg has the own one
+	   there (FIX482), and still has it */
+	for (int derived = 0; derived < 2; derived++)
+	{
+		gs_custom(0);
+		gs_set(false, "r_metalfx_scale", "0.9");
+		if (derived)
+		{
+			Cvar_Get("t_gs_from", "0", 0);
+			gs_set(true, "t_gs_from", "1");
+			Cvar_SetFrom("r_metalfx_scale", "0.3", "t_gs_from");
+			gs_line(false, "set t_gs_from 0\n");
+		}
+		else
+		{
+			gs_set(true, "r_metalfx_scale", "0.3");
+		}
+		T_EQ_STR(gs_saved("r_metalfx_scale"), derived ? "0.9" : GS_UNSAVED);
+		gs_choose(VIDGFX_BALANCED);
+		gs_named = "metal";
+		gs_fails_with = "r_rt_sun";
+		gs_leave();
+		T_CHECK(strstr(gs_said, "did not start") != NULL);
+		gs_own_under("a preset", "r_metalfx_scale", "0.3", "0.9");
+		T_EQ_STR(gs_saved("r_metalfx_scale"), derived ? "0.9" : GS_UNSAVED);
+		gs_custom_end();
+	}
+}
+
 /* two presets before the restart comes: one restart, and what ran before the first is what comes back */
 TEST(gfxleave_two_before_the_restart)
 {
@@ -5141,6 +5257,26 @@ TEST(gfx_fit_writes_back_no_rank_of_a_server)
 
 	gs_set(true, "optimize_rank", "upscale");
 	T_EQ_STR(gs_action("fit to this Mac"), "optimize run fitted\n");
+	gs_line(false, "set optimize_rank rt\n");
+	gs_teardown();
+}
+
+/* "fit to this Mac" does not touch the player's rank, nor a server's: the game may end before the run has begun (TASK379) */
+TEST(gfx_fit_leaves_the_rank_alone)
+{
+	gs_running(VIDGFX_BALANCED);
+	Cvar_Get("optimize_rank", "rt", CVAR_ARCHIVE);
+	gs_line(false, "set optimize_rank x\n");
+	gs_set(false, "optimize_rank", "hdr");
+	gs_action("fit to this Mac");
+	T_EQ_STR(Cvar_VariableString("optimize_rank"), "hdr");
+	T_EQ_STR(gs_saved("optimize_rank"), "hdr");
+
+	gs_set(true, "optimize_rank", "upscale");
+	gs_action("fit to this Mac");
+	T_EQ_STR(Cvar_VariableString("optimize_rank"), "upscale");
+	T_CHECK(Cvar_ServerWrote("optimize_rank"));
+	T_EQ_STR(Cvar_ServerReplaced("optimize_rank"), "hdr");
 	gs_line(false, "set optimize_rank rt\n");
 	gs_teardown();
 }

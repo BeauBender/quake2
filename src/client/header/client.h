@@ -604,6 +604,7 @@ void CL_SendCmd (void);
 void CL_RefreshMove(void);
 
 void CL_ClearState (void);
+void CL_GiveBackCheats (void);
 
 void CL_ReadPackets (void);
 

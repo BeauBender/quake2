@@ -1124,6 +1124,7 @@ VID_CheckChanges(void)
 		char why[1024] = "";	/* a line for each renderer that did not start */
 		char asked[ARRLEN(window)][32];
 		int servers[ARRLEN(window)];
+		cvar_own_t own[ARRLEN(window)];
 		qboolean there[ARRLEN(window)];
 
 		for (int i = 0; i < ARRLEN(window); i++)
@@ -1131,6 +1132,7 @@ VID_CheckChanges(void)
 			there[i] = Cvar_Exists(window[i]);
 			Q_strlcpy(asked[i], Cvar_VariableString(window[i]), sizeof(asked[i]));
 			servers[i] = Cvar_ServerWrote(window[i]);
+			own[i] = Cvar_OwnUnder(window[i]);
 		}
 
 		/* the client's jobs first: one may use the renderer's device */
@@ -1169,7 +1171,7 @@ VID_CheckChanges(void)
 			{
 				if (there[i])
 				{
-					Cvar_PutBack(window[i], asked[i], servers[i]);
+					Cvar_PutBackWhole(window[i], asked[i], servers[i], &own[i]);
 				}
 			}
 			vid_fullscreen->modified = false;

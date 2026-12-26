@@ -753,7 +753,7 @@ Cvar_OwnerOfTwo(int a, int b)
 
 typedef struct cvar_borrowed_s cvar_borrowed_t;
 static cvar_borrowed_t **Cvar_FindBorrowed(const char *var_name);
-static qboolean cvar_rendering;	/* the renderer writes (Cvar_SetByRenderer) */
+static qboolean cvar_nobodys;	/* nobody's write (Cvar_SetByNobody) */
 static int cvar_lentwrites;	/* Cvar_LentWrites */
 
 /* the value is the player's from here on */
@@ -1040,9 +1040,10 @@ Cvar_NoteWriter(const cvar_t *var, const char *replaced)
 	if (writer == WRITER_LINE)
 	{
 		/* a menu's write, say, over the server's: the server's next
-		   line does not replace the value that is kept. What the renderer
-		   makes of the server's number is no such choice (FIX508) */
-		if (found && !cvar_rendering)
+		   line does not replace the value that is kept. What the engine or
+		   the renderer makes of the server's number is no such choice
+		   (FIX508, TASK379) */
+		if (found && !cvar_nobodys)
 		{
 			(*found)->replaced[0] = '\0';
 		}
@@ -1441,14 +1442,33 @@ Cvar_Set(const char *var_name, const char *value)
 }
 
 /*
- * Cvar_Set for the renderer (VID_LoadRenderer). r_metalfx_modes,
+ * Cvar_Set for a value that nobody chose: a number that is out of its range is
+ * limited, say (TASK379, record 0021). It is in no line, as the player's key is
+ * (Cbuf_BeginKey), for the line that happens to run has not chosen it either. So
+ * the value stays whose it was, and the player's own one stays under a server's.
+ */
+cvar_t *
+Cvar_SetByNobody(const char *var_name, const char *value)
+{
+	const cbufline_t line = Cbuf_BeginKey();
+	cvar_t *var;
+
+	cvar_nobodys = true;
+	var = Cvar_Set(var_name, value);
+	cvar_nobodys = false;
+	Cbuf_EndKey(line);
+
+	return var;
+}
+
+/*
+ * Cvar_SetByNobody for the renderer (VID_LoadRenderer). r_metalfx_modes,
  * r_rt_available and r_gpu are its answers about the GPU, r_hdr_headroom
  * the one about the display. A server's line may not write
  * them, but the renderer puts them back as it draws, and a command of such a
- * line draws while a level loads ("precache"). So its write is in no line, as
- * the player's key is (Cbuf_BeginKey, TASK193).
- * So is every other write of its own (FIX508): whichever line draws has not
- * chosen the number, and the value stays whose it was. A number of the
+ * line draws while a level loads ("precache"). So its write is in no line
+ * (TASK193).
+ * So is every other write of its own (FIX508). A number of the
  * player's that it limits is still their setting. But where theirs went over a
  * server's, and this is the answer to it, the server's number is the server's
  * again, and over a menu's item any other one is too, as where the page puts
@@ -1458,16 +1478,8 @@ cvar_t *
 Cvar_SetByRenderer(const char *var_name, const char *value)
 {
 	const float before = Cvar_VariableValue(var_name);
-	const cbufline_t line = Cbuf_BeginKey();
-	cvar_servermark_t **lost;
-	cvar_t *var;
-
-	cvar_rendering = true;
-	var = Cvar_Set(var_name, value);
-	cvar_rendering = false;
-	Cbuf_EndKey(line);
-
-	lost = var ? Cvar_FindMarkIn(&cvar_lostmarks, var->name) : NULL;
+	cvar_t *var = Cvar_SetByNobody(var_name, value);
+	cvar_servermark_t **lost = var ? Cvar_FindMarkIn(&cvar_lostmarks, var->name) : NULL;
 
 	/* not where it writes the same number in another spelling, or the player
 	   had chosen the server's number themselves */
@@ -1609,6 +1621,45 @@ void
 Cvar_PutBack(const char *var_name, const char *value, int whose)
 {
 	Cvar_PutBackFor(var_name, value, whose, false);
+}
+
+/*
+ * What the player had before a server's value, for one who puts that value away
+ * and back again: another value of the player's goes over it meanwhile, and the
+ * engine forgets the first (TASK379). A text that is too long is not kept.
+ */
+cvar_own_t
+Cvar_OwnUnder(const char *var_name)
+{
+	const char *value = Cvar_ServerReplaced(var_name);
+	cvar_own_t own = { "", false };
+
+	if (strlen(value) < sizeof(own.value))
+	{
+		Q_strlcpy(own.value, value, sizeof(own.value));
+		own.saved = Cvar_KeptValue(Cvar_CheckReplacement(var_name, false)) != NULL;
+	}
+
+	return own;
+}
+
+/* Cvar_PutBack with that: a server's value stands over the player's own one
+   again, and config.cfg holds that one again if it did */
+void
+Cvar_PutBackWhole(const char *var_name, const char *value, int whose, const cvar_own_t *own)
+{
+	cvar_servermark_t **found;
+
+	Cvar_PutBack(var_name, value, whose);
+	var_name = Cvar_CheckReplacement(var_name, false);
+	found = Cvar_FindServerMark(var_name);
+
+	/* not where the write was refused and another value is in force */
+	if (whose != TEXT_PLAYER && found && !strcmp(Cvar_VariableString(var_name), value))
+	{
+		(*found)->replaced = Cvar_CopyString((*found)->replaced, own->value);
+		(*found)->kept = own->saved;
+	}
 }
 
 /*

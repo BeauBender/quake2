@@ -217,9 +217,8 @@ value back by leaving the video menu, which does not restart the renderer
 for it. "fit to this
 Mac", with a preset in force, runs the settings optimizer (above) on the
 view's size alone (it is greyed under a preset whose view is drawn at full
-size: there is no other size to time): it sets `optimize_rank` to `resolution` for its run
-(and puts your own rank back once the run has read it, unless a server
-wrote the rank), says first that it ends the game, and on a second
+size: there is no other size to time): its run takes `resolution` in place of `optimize_rank`,
+and your own rank there stays as it is. It says first that it ends the game, and on a second
 select, without moving to another item in between, runs `optimize run
 fitted`; its result screen keeps the size it found only when you choose
 "keep" (a kept size other than the preset's reads Custom).

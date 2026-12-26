@@ -238,7 +238,9 @@ VideoSet(const char *n, const char *v)
 float Cvar_PlayersNumber(const char *n) { return Cvar_VariableValue(n); }
 void Cvar_SetValueByPlayer(const char *n, float v) { Cvar_SetValue(n, v); }
 void Cvar_SetByPlayer(const char *n, const char *v) { VideoSet(n, v); }
-void Cvar_PutBack(const char *n, const char *v, int whose) { (void)whose; VideoSet(n, v); }
+cvar_own_t Cvar_OwnUnder(const char *n) { (void)n; return (cvar_own_t){ "", false }; }
+void Cvar_PutBackWhole(const char *n, const char *v, int whose, const cvar_own_t *own) { (void)whose; (void)own; VideoSet(n, v); }
+cvar_t *Cvar_SetByNobody(const char *n, const char *v) { (void)n; (void)v; effects++; return &cvar; }
 static int video_shown;
 void M_Menu_Video_f(void) { video_shown++; }
 /* a struct, which a stub that gives 0 would leave unset: no mod is there */

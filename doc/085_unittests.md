@@ -272,6 +272,7 @@ same product file and the link then fails on names defined twice, `TEST_PRIVATE`
 `tests/unit/test_menu_hold.c` (FIX533) is one: it includes `cl_screen.c`, `cl_view.c` and the Metal
 renderer's `rm_hold.c`, and counts the 3D scenes that are drawn behind an open menu.
 `tests/unit/test_vid_start.c` (TASK382) takes `VID_CheckChanges` and `VID_NoRenderer` out of `vid.c` and ends the engine where Metal does not start; it runs the real `CL_Shutdown` of `cl_main.c` for what such an end leaves of the console's history.
+`tests/unit/test_engine_writes.c` (TASK379) takes the functions that limit a setting out of files that need SDL (`sdl.c`, `glimp_sdl3.c`) or that the suite has no client part of (`frame.c`), with `OGG_RecoverState` of `ogg.c`, and runs each in no line, in the player's and in a server's: whose the value is, the player's own one under it, and what `config.cfg` holds.
 
 A test that crashes (a segfault, an abort) or a run that is
 interrupted prints the name of the running test to stderr, and the

@@ -687,6 +687,8 @@ int VidRules_OptimizeCursor(const vidoptres_in_t *in);
  * (RTPreset_LoadSet; every other row stays as it is), FLIP is rt_ab, BACK
  * puts back the B side and A/B state from before the run; each only while
  * the result is on B. 1 when it did something.
+ * Optimize_FitFromMenu is Optimize_FromMenu for a run that turns the size of
+ * the view alone, whatever optimize_rank says, which stays as it is (TASK379).
  */
 enum
 {
@@ -697,6 +699,7 @@ enum
 };
 
 void Optimize_FromMenu(void);
+void Optimize_FitFromMenu(void);
 /*
  * "optimize speed" (TASK374), the measurement behind VIDGFX_SPEED_CVAR.
  * Optimize_SpeedRefusal: why it cannot run now, in a status line's 40

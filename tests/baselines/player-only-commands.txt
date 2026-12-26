@@ -119,9 +119,9 @@ reader src/common/cvar.c Cvar_Set_f 1 refuse server text puts no flag on the cva
 reader src/common/cvar.c Cvar_Writer 1 mark says whether the write that comes now is a server's, for the mark on the value; Cvar_WaitsForGiveBack asks it too, and makes the player's write of a borrowed cvar wait
 reader src/common/cvar.c Cvar_WriterOwner 1 mark says which server's the write that comes now is, for the mark on the value (FIX455)
 
-# The engine's own writes. "carried" is Cvar_SetBack or Cvar_PutBack: the
-# owner the value had when the engine read it.
-write src/client/cl_main.c CL_FixCvarCheats 1 fixed values
+# The engine's own writes. "carried" is Cvar_SetBack, Cvar_PutBack or
+# Cvar_PutBackWhole: the owner the value had when the engine read it.
+write src/client/cl_main.c CL_FixCvarCheats 2 fixed values, which nobody chose; a saved setting is lent for the game (Cvar_Borrow), so its old value and its owner come back (TASK379)
 write src/client/cl_parse.c CL_ParseServerData 1 the server's, by Cvar_SetByServer
 write src/client/input/sdl3.c IN_JoySensitivityChanged 1 the player's: the speed that a server's write replaced (FIX482)
 write src/client/menu/menu.c M_FieldToCvar 1 carried: the text of a field, the player's once they edited it, if it does nothing in a line (Cmd_TextIsPlain, FIX443)

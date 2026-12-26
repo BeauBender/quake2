@@ -772,17 +772,11 @@ OGG_RecoverState(void)
 		return;
 	}
 
-	// Mkay, ultra evil hack to recover the state in case of
-	// shuffled playback. OGG_PlayTrack() does the shuffeling,
-	// so switch it of before and enable after state recovery.
-	int shuffle_state = ogg_shuffle->value;
-	Cvar_SetValue("ogg_shuffle", 0);
-
+	// The track is asked for at once (immediate), so OGG_PlayTrack()
+	// does no shuffling, and ogg_shuffle stays as it is (TASK379).
 	OGG_PlayTrack(va("%d", ogg_saved_state.curfile), false, true);
 	stb_vorbis_seek_frame(ogg_file, ogg_saved_state.numsamples);
 	ogg_numsamples = ogg_saved_state.numsamples;
-
-	Cvar_SetValue("ogg_shuffle", shuffle_state);
 }
 
 /*
