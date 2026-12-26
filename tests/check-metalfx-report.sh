@@ -998,9 +998,9 @@ limit" "$out"
     # a scenario of 70 cvars runs: the engine gets under 144 arguments and the cvars through the console script
     # (the fake engine counts its arguments and the `set` lines of mfx-run.cfg at each start)
     # (the scenario is as large as a record can be: pins.sh puts three arguments on the line for each cvar of it)
-    # (as large as a record can be: 14 pad cvars and r_metalfx_scale make it 26 lines, 27 with the native record's r_metalfx, which
+    # (as large as a record can be: 17 pad cvars and r_metalfx_scale make it 29 lines, 30 with the native record's r_metalfx, which
     # the option rows' r_metalfx and r_metalfx_scale do not add to)
-    for i in $(seq 1 14); do printf 'set mfxpad%d 1\n' $i; done >> "$d/../pins/scenarios/world.cfg"
+    for i in $(seq 1 17); do printf 'set mfxpad%d 1\n' $i; done >> "$d/../pins/scenarios/world.cfg"
     printf 'set r_metalfx_scale 1\n' >> "$d/../pins/scenarios/world.cfg"
     if on e2e-args e2e-script e2e-quality; then
     mkeng "$w/lim" "$tmp/eng-cfg"; mkdir -p "$w/og"
@@ -1573,8 +1573,8 @@ mutant other-host-images host-images py 'png = read_crop(local["where"][(oid, sc
 mutant external-allowed ext-refuse py 'raise Refuse("the report would refer outside itself: %r" % ext[:3])' 'pass'
 mutant external-emitted ext-none py 'raise Refuse("the report would refer outside itself: %r" % ext[:3])' 'pass' 'p.append("</main></body></html>\n")' 'p.append("<link rel=stylesheet href=x.css></main></body></html>\n")'
 mutant report-in-tree report-path py 'outp = check_out_path(os.path.abspath(out_html), file=True)' 'outp = os.path.abspath(out_html)'
-mutant defaults-unemitted cfg-defaults py 'for k, v in sorted(ctx.defaults.items()) + list(scenario_sets) + list(extra_sets):' 'for k, v in list(scenario_sets) + list(extra_sets):'
-mutant defaults-after cfg-defaults py 'for k, v in sorted(ctx.defaults.items()) + list(scenario_sets) + list(extra_sets):' 'for k, v in list(scenario_sets) + list(extra_sets) + sorted(ctx.defaults.items()):'
+mutant defaults-unemitted cfg-defaults py 'for k, v in sorted({**ctx.defaults, **ORIGINAL_LOOK}.items()) + list(scenario_sets) + list(extra_sets):' 'for k, v in list(scenario_sets) + list(extra_sets):'
+mutant defaults-after cfg-defaults py 'for k, v in sorted({**ctx.defaults, **ORIGINAL_LOOK}.items()) + list(scenario_sets) + list(extra_sets):' 'for k, v in list(scenario_sets) + list(extra_sets) + sorted(ctx.defaults.items()):'
 mutant args-set-pairs cfg-many py 'a += ["+exec", RUN_CFG]' 'a += ["+exec", RUN_CFG]
     for l in text.split("\n")[1:-1]:
         a += ["+set"] + l.split()[1:]'
