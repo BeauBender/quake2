@@ -1,7 +1,8 @@
 # TASK384: the settings menus in their new order, slices 1 and 2
 
 The plan is [`docs/menus/STRUCTURE.md`](../menus/STRUCTURE.md), in nine slices, step 5 of [TASK382](TASK382.md). One
-section here for each of the first two; slice 3 is [TASK386](TASK386.md). The numbers of "before" are of the menus that still had the item "renderer",
+section here for each of the first two; slice 3 is [TASK386](TASK386.md), slice 4 is
+[TASK385](TASK385.md). The numbers of "before" are of the menus that still had the item "renderer",
 which went with the software renderer.
 
 ## Slice 1: titles, widths, heights, and what a platform lacks
@@ -126,7 +127,7 @@ The reviews of this slice found these; the walk or a unit test holds each now.
 | `check-video-menu` passed when a file that it searches could not be read | its own first lines |
 
 Eleven texts say more plainly why a row is grey or what it does. "my own settings" is "restore settings" in Preset
-actions, and the page behind "render options..." has that name too.
+actions (since [TASK385](TASK385.md) "go back to"), and the page behind "render options..." has that name too.
 
 ### Not shown
 

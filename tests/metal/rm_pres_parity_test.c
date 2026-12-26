@@ -24,12 +24,21 @@
  * tests/check-ref-metal.sh also builds the test with other rows in both
  * files' table: the menu has to follow them with no rule of its own.
  *
+ * TASK385: a graphics preset writes the ray-traced effects as switches
+ * under Stock, where it wrote r_presentation 1 before. Every cvar that one
+ * of the two modes decides, every row of the menu's screens and the
+ * scaler's request read the same under both, so the two run the same work
+ * and draw the same picture. The build with other rows in the table, where
+ * Enhanced decides the scaler too, which a preset writes itself, is told so
+ * by an argument and leaves this out.
+ *
  * The test includes its headers as "header/..." found through -I, so the
  * check can build a scratch copy of it (the enum mutants).
  */
 
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <strings.h>
 
@@ -167,8 +176,74 @@ check_status(int mode, const char *s)
 		"status says \"%s\"", mode, rm_pres_name(mode), s);
 }
 
+/* TASK385: whether the renderer reads cvar the same with what look l of a preset writes, w (NULL: the user's stays), as it
+   did under the presentation Enhanced with every value a user can have there */
+static void
+check_effects(int l, const char *cvar, const char *w)
+{
+	const float users[] = { 0.0f, 1.0f, 0.5f, 2.0f, 16.0f };
+
+	for (size_t u = 0; u < sizeof(users) / sizeof(users[0]); u++)
+	{
+		/* a cvar that the presets wrote before too has their value in both */
+		const float was = rm_pres_value(RM_PRES_ENHANCED, cvar, w && !rm_effect_overlaid(RM_PRES_ENHANCED, "", cvar) ?
+			(float)atof(w) : users[u]);
+		const float is = rm_pres_value(RM_PRES_STOCK, cvar, w ? (float)atof(w) : users[u]);
+
+		CHECK(was == is, "look %d, %s with the user's %g: %g under Enhanced, %g with the preset's switches", l, cvar,
+			users[u], was, is);
+	}
+}
+
+static void
+check_presets(void)
+{
+	int looks = 0, switches = 0;
+
+	for (int l = 0; VidRules_GfxLook(l); l++)
+	{
+		if (atoi(VidRules_GfxLook(l)->presentation) != RM_PRES_ENHANCED)
+		{
+			continue;
+		}
+		looks++;
+		for (int i = 0; i < VidRules_GfxNum(); i++)
+		{
+			const char *cvar = VidRules_GfxRow(i)->cvar, *v = VidRules_GfxValue(l, i, VIDMFX_ALL, 0);
+
+			if (!strcmp(cvar, "r_presentation"))
+			{
+				CHECK(v && atoi(v) == RM_PRES_STOCK, "look %d writes r_presentation %s", l, v ? v : "(none)");
+				continue;
+			}
+			check_effects(l, cvar, v);
+			switches += rm_effect_overlaid(RM_PRES_ENHANCED, "", cvar);
+		}
+		for (int i = 0; i < VidRules_RTNum() + VidRules_TuneNum(); i++)
+		{
+			const char *cvar = (i < VidRules_RTNum()) ? VidRules_RTControl(i)->cvar :
+				VidRules_TuneControl(i - VidRules_RTNum())->cvar;
+			const char *w = NULL;
+
+			for (int k = 0; k < VidRules_GfxNum(); k++)
+			{
+				w = strcmp(cvar, VidRules_GfxRow(k)->cvar) ? w : VidRules_GfxValue(l, k, VIDMFX_ALL, 0);
+			}
+			check_effects(l, cvar, w);
+		}
+		for (int k = 0; k < 8 * 4; k++)
+		{
+			const float fx = (float)(k / 8);
+
+			CHECK(rm_pres_fx(RM_PRES_ENHANCED, fx, k & 1, (k >> 1) & 1, (k >> 2) & 1) ==
+				rm_pres_fx(RM_PRES_STOCK, fx, k & 1, (k >> 1) & 1, (k >> 2) & 1), "r_metalfx %g is read otherwise", fx);
+		}
+	}
+	CHECK(looks > 0 && switches == 4 * looks, "%d looks with effects, %d switches", looks, switches);
+}
+
 int
-main(void)
+main(int argc, char **argv)
 {
 	const float pres[] = { 0.0f, 1.0f, 2.0f, 3.0f, 0.5f, 1.5f, 2.9f, 3.5f, 3.999f, -0.5f, -1.0f, 4.0f, 7.0f,
 		1e9f, NAN, INFINITY, -INFINITY };
@@ -176,6 +251,12 @@ main(void)
 	const float users[] = { 0.0f, 1.0f, 0.5f, 2.0f, -1.0f, NAN, INFINITY, -INFINITY };
 	const char *const others[] = { "gl1", "soft", "mylib", "", NULL };
 	int decided = 0, rows = 0;
+
+	(void)argv;
+	if (argc < 2)
+	{
+		check_presets();
+	}
 
 	/* the enums: the same value for each mode, and as many modes */
 	CHECK(VIDPRES_STOCK == RM_PRES_STOCK, "VIDPRES_STOCK %d, RM_PRES_STOCK %d", VIDPRES_STOCK, RM_PRES_STOCK);

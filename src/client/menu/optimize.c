@@ -372,16 +372,15 @@ Opt_SaveResult(void)
 }
 
 /* the look that the speed is measured in, whatever the player's settings are and whatever a server wrote: every tuning
-   setting at its default, and over that the four effects of Enhanced (which reads them as 1), the look's own row of
-   the presets, a view of the whole window shown without waiting for the display, and all else that a frame's cost
-   hangs on, as the engine starts with it. A server's line that changes one of them in the run ends it (Opt_Check).
+   setting at its default, and over that what the presets write for the look, the ray tracing switches too, a view of
+   the whole window shown without waiting for the display, and all else that a frame's cost hangs on, as the engine
+   starts with it. A server's line that changes one of them in the run ends it (Opt_Check).
    NULL past the last; r_presentation is Opt_SpeedLook's. What Metal or the client reads and is not here is in
    speed_free of tests/unit/test_optimize.c, with the reason */
 static const char *
 Opt_SpeedCvar(int i, const char **value)
 {
-	static const char *const own[][2] = { { "r_rt_shadows", "1" }, { "r_rt_sun", "1" }, { "r_rt_ao", "1" },
-		{ "r_rt_water", "1" }, { "r_vsync", "0" }, { "viewsize", "100" },
+	static const char *const own[][2] = { { "r_vsync", "0" }, { "viewsize", "100" },
 		/* the effects' sizes, the debug views and the passes that nothing but a cvar asks for */
 		{ "r_rt_shadows_scale", "1" }, { "r_rt_sun_scale", "1" }, { "r_rt_water_scale", "1" },
 		{ "r_rt_shadows_show", "0" }, { "r_rt_sun_show", "0" }, { "r_rt_ao_show", "0" }, { "r_rt_water_show", "0" },

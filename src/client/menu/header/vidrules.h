@@ -738,14 +738,27 @@ int Optimize_Choose(int choice);
  * time that a smaller output does not take off.
  *
  * VidRules_GfxValue: what a look writes to row i, NULL where it leaves the
- * cvar alone; hdr is what r_hdr is to be, 0, 1 or VIDGFX_HDR_ANY. r_metalfx is the scaler the GPU runs for the look's
+ * cvar alone; hdr is what r_hdr is to be, 0, 1 or VIDGFX_HDR_ANY. A look
+ * with the traced effects over the stock light is r_presentation 0 and the
+ * four switches on, not r_presentation 1. r_metalfx is the scaler the GPU runs for the look's
  * (common/rm_fx_fallback.h, the renderer's own fallback), so the renderer
  * writes nothing back and the look still matches (FIX439). restart is 1 for
  * a cvar the Metal renderer, the only one with presets, takes whole only at
  * vid_restart: it reads it as it starts, or as it loads each model or image.
+ * VidRules_GfxHeld: the value that row i has where the look is in force, NULL
+ * for any: GfxValue's, but that r_presentation (pres is its text) may have
+ * the 1 of an older build, which reads the four switches as on itself.
+ * VidRules_GfxMark: what the preset with that look has to do with row i:
+ * 1 it chose the value that is there (the "*" of docs/menus/STRUCTURE.md),
+ * -1 the value is another one now, 0 it leaves the row alone. A switch that
+ * Ray traced decides is the preset's; one that differs on a device that
+ * traces no rays shows nothing, and is no change.
  * VidRules_GfxHolds: whether the cvars hold a look (values[i] is row i's
  * cvar as a string; numbers compared as numbers) with that hdr, any with
- * VIDGFX_HDR_ANY. VidRules_GfxHdr: the hdr that preset p is in force with
+ * VIDGFX_HDR_ANY: no row is at -1. VidRules_GfxButFor: the line for preset p
+ * where some are, "Quality but for: HDR", with the number of settings, as
+ * the player knows them (label), in place of a name for more than one;
+ * returns that number, and writes nothing for 0. VidRules_GfxHdr: the hdr that preset p is in force with
  * (FIX534), where on says that it turned HDR on when it was applied, and
  * display that the display here can show it. Quality asks for r_hdr 1 where
  * both are so, and for nothing else: a value that shows nothing here, or
@@ -757,12 +770,15 @@ int Optimize_Choose(int choice);
  * The player's own values, kept before a preset is first applied, are
  * one string (vid_preset_saved), "<cvar>=<value>" per row, space
  * separated, after the word of the preset applied last (videomenu.c),
- * "preset=<p>:<r_presentation>:<r_metalfx_scale>": with the look that was
+ * "preset=<p>:<off, effects or all>:<r_metalfx_scale>": with the look that was
  * chosen, so that another output size does not make it Custom, and ":hdr"
  * after it where Quality turned HDR on.
  * VidRules_GfxWord writes the word; VidRules_GfxApplied reads the preset, -1
- * for no such word, the look, -1 for the word of an older build, which
- * is "preset=<p>" alone, and hdr, 1 for one with ":hdr".
+ * for no such word, the look, -1 for a word without one, and hdr, 1 for one
+ * with ":hdr". It reads the words of older builds too: "preset=<p>" alone,
+ * and one with r_presentation's number for the look's light.
+ * VidRules_GfxOlder: 1 for a save that has no word of this build's: its
+ * presets wrote none of the five switches, so those are the player's still.
  * VidRules_GfxSaveText writes the values; VidRules_GfxSavedValue reads
  * row i's value back, 0 when the text holds none for it or holds one that
  * is not a number (a server cannot set the cvar, but the read-back
@@ -777,7 +793,7 @@ int Optimize_Choose(int choice);
 #define VIDGFX_WORD "preset="
 #define VIDGFX_WORDLEN 32
 #define VIDGFX_VALUELEN 16
-#define VIDGFX_ROWS 8           /* the table's */
+#define VIDGFX_ROWS 13          /* the table's */
 #define VIDGFX_HDR_ANY -1       /* whatever r_hdr holds */
 #define VIDGFX_REF_W 5120       /* the output the times were measured at */
 #define VIDGFX_REF_H 2880
@@ -787,11 +803,13 @@ typedef struct
 	const char *cvar;
 	int restart;
 	const char *value;      /* every look's; NULL: the look's own */
+	const char *label;      /* the setting that it is a part of, for a line of the menu */
+	int effect;             /* one of the five ray tracing switches */
 } vidgfx_row_t;
 
 typedef struct
 {
-	const char *presentation;
+	const char *presentation;       /* its light, by r_presentation's values; what is written: VidRules_GfxValue */
 	int metalfx;            /* the scaler asked for; 0 at full size */
 	const char *scale;
 	double ms;              /* a frame at VIDGFX_REF_W x VIDGFX_REF_H on an Apple M6 */
@@ -812,10 +830,14 @@ double VidRules_GfxTime(int look, float speed, int w, int h, int hdr);
 int VidRules_GfxFit(int p, float speed, int w, int h, int available, int modemask);
 int VidRules_GfxHdr(int p, int on, int display);
 const char *VidRules_GfxValue(int look, int i, int modemask, int hdr);
-int VidRules_GfxHolds(const char *const *values, int look, int modemask, int hdr);
+const char *VidRules_GfxHeld(int look, int i, int modemask, int hdr, const char *pres);
+int VidRules_GfxMark(const char *const *values, int look, int i, int available, int modemask, int hdr);
+int VidRules_GfxHolds(const char *const *values, int look, int available, int modemask, int hdr);
+int VidRules_GfxButFor(int p, const int *marks, char *out, size_t len);
 vidrule_t VidRules_GfxPreset(int p, const char *renderer, int available, int modemask);
 int VidRules_GfxWord(int p, int look, int hdr, char *out, size_t len);
 int VidRules_GfxApplied(const char *saved, int *look, int *hdr);
+int VidRules_GfxOlder(const char *saved);
 /* 1 and the text written; 0, nothing written, when it does not fit len */
 int VidRules_GfxSaveText(const char *const *values, char *out, size_t len);
 int VidRules_GfxSavedValue(const char *saved, int i, char *out, size_t len);

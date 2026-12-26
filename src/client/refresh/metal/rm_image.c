@@ -617,7 +617,7 @@ R_FindImage(const char *originname, imagetype_t type)
 	}
 
 	image = (image_t *)R_LoadImage(name, namewe, ext, type,
-			r_retexturing->value, (loadimage_t)R_LoadPic);
+			(r_retexturing->value != 0), (loadimage_t)R_LoadPic);
 
 	if (!image && (r_validation->value > 0))
 	{

@@ -765,6 +765,71 @@ test_custom_speed_is_another_row(void)
 	OptionsEnd();
 }
 
+/* TASK385, slice 4: "go back to", behind "preset actions...", by each way: the preset that a value was changed of, and the page
+   stays with the player's own settings as the next one; then those, and the save is empty. Grey, it does nothing */
+static void
+test_row_go_back(void)
+{
+	for (int way = 0; way < NUM_WAYS; way++)
+	{
+		const int before = failed;
+		menuframework_s *m;
+		float x, y;
+		int i;
+
+		OnGlass(&glasses[0]);
+		num_video_set = 0;
+		OpenVideoPage((const char *const[]){ NULL });
+		VideoSet("vid_gpu_speed", "1 v2 11 Apple M6");
+		VideoSet("r_presentation", "0");
+		VideoSet("vid_preset_saved", "preset=1:effects:0.5 r_anisotropic=4 r_rt_sun=0");
+		VID_MenuRestarted();
+		M_ForceMenuOff();
+		OpenVideoPage((const char *const[]){ "preset actions...", NULL });
+		m = M_GetActiveMenu();
+		i = ItemNamed("go back to");
+		m->cursor = i;
+		CHECK(strstr(kp_draw(), "my own settings") && strstr(drawn, "your values from before"));
+
+		/* a value changed while the page is open, as a server's line can; a finger that was down before does neither */
+		ItemAt(m, i, &x, &y);
+		FingerDown(2, x, y);
+		VideoSet("r_rt_sun", "0");
+		CHECK(strstr(kp_draw(), "Balanced") && strstr(drawn, "chosen again") && !strstr(drawn, "my own settings"));
+		CHECK(!FingerUp(2) && M_GetActiveMenu() == m && Cvar_VariableValue("r_rt_sun") == 0 && Cvar_VariableString("vid_preset_saved")[0]);
+		Open(m, i, way);
+		CHECK(M_GetActiveMenu() == m && Cvar_VariableValue("r_rt_sun") == 1 && Cvar_VariableValue("r_anisotropic") == 16);
+		CHECK(!strncmp(Cvar_VariableString("vid_preset_saved"), "preset=1:effects:", 17));
+		CHECK(strstr(Cvar_VariableString("vid_preset_saved"), " r_anisotropic=4 r_rt_sun=0") != NULL);
+		CHECK(strstr(kp_draw(), "my own settings") && strstr(drawn, "your values from before"));
+
+		Open(m, i, way);
+		CHECK(M_GetActiveMenu() != m && Cvar_VariableValue("r_rt_sun") == 0 && Cvar_VariableValue("r_anisotropic") == 4);
+		CHECK(!Cvar_VariableString("vid_preset_saved")[0]);
+		M_ForceMenuOff();
+
+		OpenVideoPage((const char *const[]){ "preset actions...", NULL });
+		m = M_GetActiveMenu();
+		m->cursor = i;
+		CHECK(strstr(kp_draw(), "no preset was chosen yet"));
+		num_video_set = 0;
+		VideoSet("vid_preset_saved", "");
+		VideoSet("r_md5", "0");
+		Open(m, i, way);
+		CHECK(M_GetActiveMenu() == m && num_video_set == 2);
+		M_ForceMenuOff();
+		VID_MenuRestarted();
+
+		if (failed != before)
+		{
+			printf("  \"go back to\", way %d\n", way);
+		}
+	}
+
+	video_real = false;
+	num_video_set = 0;
+}
+
 static void
 test_rows(void)
 {
@@ -779,4 +844,5 @@ test_rows(void)
 	test_custom_speed_is_another_row();
 	test_keys_row_needs_one_of_two();
 	test_music_row();
+	test_row_go_back();
 }
