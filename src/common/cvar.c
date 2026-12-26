@@ -609,6 +609,11 @@ static const char *const cvar_playeronly[] = {
 	"r_gpu",              /* TASK374: the same */
 	"r_hdr_headroom",     /* FIX534: the same about the display */
 	"vid_gpu_speed",      /* TASK374: the speed measured on this device, by which the presets are picked */
+	"allow_download",     /* FIX531: which files of a server's the player takes */
+	"allow_download_maps",
+	"allow_download_models",
+	"allow_download_players",
+	"allow_download_sounds",
 };
 
 qboolean

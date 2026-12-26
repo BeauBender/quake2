@@ -640,8 +640,8 @@ What a change in the console does is not always what the menu does, and the manu
 it waits for the next new game (`Cvar_GetLatchedVars` in `SV_InitGame`). `ogg_enable 0` stops the music at once
 (`OGG_Stream`), but `1` needs `snd_restart`, which starts no track (`OGG_RecoverState` has none saved): the music begins
 with the next `OGG_PlayTrack`, as a level starts. The menu's item starts the level's track itself. The `allow_download`
-settings are read by the client's own requests for a level's files and by a server that gives files out, not by the
-`download` command; the manual says that they are no protection.
+settings are read by the client's own requests for a level's files and by a server that gives files out, and since
+[FIX531](FIX531.md) for a server's `download` line too, not for one that the player types.
 
 `tests/check-menu-audit.sh` holds it: a cvar that a row names and that has no entry, or an entry that does not say when,
 fails, and so does a cvar that `menu.c` or `videomenu.c` writes by its name and that no row names, and a name in a row that
