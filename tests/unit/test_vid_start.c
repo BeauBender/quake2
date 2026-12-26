@@ -346,6 +346,30 @@ TEST(vid_start_a_servers_mode_stays_the_servers)
 	}
 }
 
+/* and the value that the player had before the server's is still known (TASK379) */
+static void
+VsOwn(void *arg)
+{
+	const char *const *const own = arg;
+
+	VsServers((void *)own[0]);
+	T_EQ_STR(Cvar_ServerReplaced(own[0]), own[1]);
+}
+
+TEST(vid_start_the_players_mode_stays_under_a_servers)
+{
+	static const char *const own[][2] = { { "r_mode", "6" }, { "vid_fullscreen", "1" }, { "vid_rate", "60" } };
+	char out[16384];
+
+	for (int i = 0; i < (int)ARRLEN(own); i++)
+	{
+		if (t_expect_exit(VsOwn, (void *)own[i], out, sizeof(out)))
+		{
+			t_fail(__FILE__, __LINE__, "%s: %s", own[i][0], out);
+		}
+	}
+}
+
 extern char key_lines[NUM_KEY_LINES][MAXCMDLINE];	/* cl_keyboard.c, in stub_client_cmds.c */
 extern char fs_gamedir[];	/* src/common/filesystem.c */
 

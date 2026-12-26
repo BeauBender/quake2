@@ -334,7 +334,7 @@ SetRule(menucommon_s *item, viditem_t id, int scaler)
  * (VID_MenuRestarted, NowCheck). Only an item marks a value: one that the
  * console, a configuration file or a server set restarts nothing.
  */
-typedef struct { float value; int servers; } was_t;	/* a cvar's value, and whose it is, a TEXT_* */
+typedef struct { float value; int servers; cvar_own_t own; } was_t;	/* a cvar's value, whose it is, a TEXT_*, and the player's own under a server's */
 typedef struct
 {
 	was_t opened;	/* as the player found it when the video page opened */
@@ -374,7 +374,7 @@ static int s_gfx_found;	/* the preset in force when the page was opened, or writ
  * (VID_MenuHoldScreen).
  */
 #define TRY_SECONDS 15
-typedef struct { char value[64]; int servers; } screen_t;	/* one of the three, and whose it is, a TEXT_* */
+typedef struct { char value[64]; int servers; cvar_own_t own; } screen_t;	/* the same for one of the three */
 static screen_t s_ran[VIDSCREEN_NUM];	/* as the running renderer started with them */
 static struct
 {
@@ -449,7 +449,26 @@ Differs(float a, float b)
 static was_t
 Was(const char *cvar)
 {
-	return (was_t){ Cvar_VariableValue(cvar), Cvar_ServerWrote(cvar) };
+	return (was_t){ Cvar_VariableValue(cvar), Cvar_ServerWrote(cvar), Cvar_OwnUnder(cvar) };
+}
+
+/* the settings that the player moved since the video page was opened, on it and on the pages behind it */
+static struct { const char *cvar; const menucommon_s *item; } s_mine[48];
+static int s_nmine;
+
+/* the server's value is there again in the place of what the player moved cvar to: as if they had not moved it, so that leaving
+   the video page (MineLeave) writes nothing over it, not the own value under it either */
+static void
+MineForget(const char *cvar)
+{
+	for (int i = 0; i < s_nmine; i++)
+	{
+		if (!strcmp(s_mine[i].cvar, cvar))
+		{
+			s_mine[i] = s_mine[--s_nmine];
+			return;
+		}
+	}
 }
 
 /* The value with its writer. A server's is not put back over one that is the player's by now ("go back to", a
@@ -465,7 +484,11 @@ PutBack(const char *cvar, was_t old, qboolean took)
 	}
 	Cvar_SetValue(cvar, old.value);
 	Q_strlcpy(text, Cvar_VariableString(cvar), sizeof(text));
-	Cvar_PutBack(cvar, text, old.servers);	/* the same one: it changes the writer alone */
+	Cvar_PutBackWhole(cvar, text, old.servers, &old.own);	/* the same one: it changes the writer alone */
+	if (old.servers)
+	{
+		MineForget(cvar);
+	}
 	return true;
 }
 
@@ -482,10 +505,6 @@ LeaveRow(const char *cvar)
 	}
 	return NULL;
 }
-
-/* the settings that the player moved since the video page was opened, on it and on the pages behind it */
-static struct { const char *cvar; const menucommon_s *item; } s_mine[48];
-static int s_nmine;
 
 static void
 MineNote(const menucommon_s *item, const char *cvar)
@@ -1047,7 +1066,7 @@ static screen_t
 ScreenNow(int i)
 {
 	const char *cvar = VidRules_ScreenCvar(i);
-	screen_t s = { "", Cvar_ServerWrote(cvar) };
+	screen_t s = { "", Cvar_ServerWrote(cvar), Cvar_OwnUnder(cvar) };
 
 	Q_strlcpy(s.value, (i == VIDSCREEN_RENDERER) ? Cvar_VariableString(cvar) : va("%g", Cvar_VariableValue(cvar)),
 		sizeof(s.value));
@@ -1080,7 +1099,7 @@ ScreenBack(void)
 	{
 		if (TryHolds(i))
 		{
-			Cvar_PutBack(VidRules_ScreenCvar(i), s_try.old[i].value, s_try.old[i].servers);
+			Cvar_PutBackWhole(VidRules_ScreenCvar(i), s_try.old[i].value, s_try.old[i].servers, &s_try.old[i].own);
 		}
 	}
 	s_try.state = TRY_NONE;
@@ -1107,7 +1126,7 @@ VID_MenuHoldScreen(qboolean hold)
 		{
 			const screen_t *s = hold ? &s_try.old[i] : &now[i];
 
-			Cvar_PutBack(VidRules_ScreenCvar(i), s->value, s->servers);
+			Cvar_PutBackWhole(VidRules_ScreenCvar(i), s->value, s->servers, &s->own);
 		}
 	}
 	Cvar_HoldMarks(false);
@@ -1191,6 +1210,10 @@ ApplyChanges(void *unused)
 		any |= s_try.chosen[i];
 		/* what ran; but no server's value goes over one that the player set since */
 		s_try.old[i] = (same || (s_ran[i].servers && !now.servers)) ? now : s_ran[i];
+		if (now.servers)
+		{
+			s_try.old[i].own = now.own;	/* the player may have had another one since */
+		}
 		Q_strlcpy(s_try.want[i], want[i], sizeof(s_try.want[i]));
 		if (strcmp(want[i], now.value))
 		{
@@ -3573,6 +3596,7 @@ GfxLeave(void)
 		{
 			Q_strlcpy(s_gfx_try.old[i].value, Cvar_VariableString(cvar), sizeof(s_gfx_try.old[i].value));
 			s_gfx_try.old[i].servers = Cvar_ServerWrote(cvar);
+			s_gfx_try.old[i].own = Cvar_OwnUnder(cvar);
 			s_gfx_try.want[i][0] = '\0';
 		}
 		if (s_gfx_own & (1u << i))
@@ -3630,7 +3654,7 @@ GfxRefused(qboolean failed)
 
 		if (s_gfx_try.want[i][0] && (Cvar_ServerWrote(cvar) || !strcmp(Cvar_VariableString(cvar), s_gfx_try.want[i])))
 		{
-			Cvar_PutBack(cvar, s_gfx_try.old[i].value, s_gfx_try.old[i].servers);
+			Cvar_PutBackWhole(cvar, s_gfx_try.old[i].value, s_gfx_try.old[i].servers, &s_gfx_try.old[i].own);
 		}
 	}
 	if (back)
@@ -3937,9 +3961,9 @@ GfxFit(void *unused)
 		return;
 	}
 	M_SetArmed(&s_gfx_fit_armed, 0);
-	/* the player's rank, put back by the line after the run, which reads it when it starts; a quote or a
-	   control byte is dropped so the value stays one quoted argument. A rank a server wrote is not
-	   written back as the player's (FIX158). */
+	/* the line after the run sets the player's rank again, which changes nothing any more: the run leaves it alone
+	   (Optimize_FitFromMenu, TASK379). A quote or a control byte is dropped so the value stays one quoted argument. A
+	   rank a server wrote is not written back as the player's (FIX158). */
 	if (Cvar_ServerWrote("optimize_rank"))
 	{
 		Q_strlcpy(line, "optimize run fitted\n", sizeof(line));
@@ -3960,12 +3984,11 @@ GfxFit(void *unused)
 	}
 	if (!Cbuf_Fits(strlen(line) + 1))
 	{
-		s_gfx_full = &s_gfx_fit;	/* nothing is written: the line would not be there to put the rank back */
+		s_gfx_full = &s_gfx_fit;	/* no run is announced that the line would not start */
 		GfxFitRule();
 		return;
 	}
-	Cvar_Set("optimize_rank", "resolution");
-	Optimize_FromMenu();
+	Optimize_FitFromMenu();
 	RunLine(line);
 }
 

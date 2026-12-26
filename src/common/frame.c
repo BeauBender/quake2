@@ -884,12 +884,12 @@ Qcommon_Frame(int usec)
 	   then 1. Cap vid_maxfps between 1 and 999. */
 	if (vid_maxfps->value > 999 || vid_maxfps->value < 1)
 	{
-		Cvar_SetValue("vid_maxfps", 999);
+		Cvar_SetByNobody("vid_maxfps", "999");
 	}
 
 	if (cl_maxfps->value > 250)
 	{
-		Cvar_SetValue("cl_maxfps", 250);
+		Cvar_SetByNobody("cl_maxfps", "250");
 	}
 
 	// Calculate target and renderframerate.

@@ -67,7 +67,8 @@ a Vision Pro "pinch name".
 The rows show the value in force, a server's too. A step starts from it and writes the player's own choice. A row that nobody
 moved writes nothing. Where the line comes between a choice and leaving, the choice is written again (`MineLeave`), also when
 the page was built anew in between, by "interface size" or by a restart. Before, that held for the rows of the light alone
-(`LightLeave`); now it holds for every row of these pages that writes a setting (`MineNote`).
+(`LightLeave`); now it holds for every row of these pages that writes a setting (`MineNote`). A choice that the renderer refused, so that a server's
+value came back, is no choice any more (`MineForget`, [TASK379](TASK379.md)).
 
 ## A run that makes textures
 
