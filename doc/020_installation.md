@@ -371,13 +371,15 @@ The original binds no previous-weapon key, so classic has no `weapprev` row.
 ## Compiling from source
 
 The build is GNU Make with the toolchain that comes with Xcode (or the Xcode
-command line tools): *clang* and *make*. Nothing else is needed: no
-package manager and no *pkgconf*. SDL 3 is built from the source in
-*third_party/SDL3/* as part of the client build and linked statically; see
-*docs/DEPENDENCIES.md* for what the build links. The Metal shaders of
-`ref_metal` are compiled with `xcrun metal`, a separate Xcode component;
-`METAL_SHADERS=no` skips that step. `METAL_FAST_MATH` sets their math
-mode: `yes` (the default) is the compiler's fast math, `relaxed` keeps NaNs
+command line tools), *clang* and *make*, and Apple's Metal compiler, a
+separate Xcode component that `xcodebuild -downloadComponent MetalToolchain`
+installs. Nothing else is needed: no package manager and no *pkgconf*.
+SDL 3 is built from the source in *third_party/SDL3/* as part of the client
+build and linked statically; see *docs/DEPENDENCIES.md* for what the build
+links. The Metal shaders of
+`ref_metal` are compiled with that compiler (`xcrun metal`);
+`make METAL_SHADERS=no` skips that step and does not need it.
+`METAL_FAST_MATH` sets their math mode: `yes` (the default) is the compiler's fast math, `relaxed` keeps NaNs
 and infinities, `no` is IEEE-safe math; changing it rebuilds
 *ref_metal.metallib*.
 
@@ -386,10 +388,9 @@ into the *quake2/* source directory and type *make*. This builds the client,
 the dedicated server, the game library and the *ref_soft*
 renderer into *release/*, and on macOS the Metal renderer, the default
 there: *release/ref_metal.dylib* and *release/ref_metal.metallib*
-(`make ref_metal` builds it alone). It needs the Metal compiler of Xcode;
-`make METAL_SHADERS=no` builds without it, and then the Metal renderer does
-not start and the software renderer is used. The `vid_renderer` cvar
-selects one. A subset can be built by naming the targets, for
+(`make ref_metal` builds it alone). After `make METAL_SHADERS=no` the Metal
+renderer does not start: the software renderer is used, and saved as the
+choice (`vid_renderer`). A subset can be built by naming the targets, for
 example `make client game ref_soft`; `make config` prints what the build
 resolved. Run it against your game data with:
 

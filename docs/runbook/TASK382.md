@@ -10,17 +10,17 @@ first of its five steps. No renderer is removed here.
 ## Was the move complete?
 
 Nearly. Metal has every entry point of the renderer interface and draws every kind of thing the game has. The
-comparison found 10 entries that were missing. 9 are here now; the last one, anti-aliasing, has a ticket of its own
-(#1471). Nothing else of this list stands in the way of the removal.
+comparison found 10 entries that were missing. 9 are here now; the last one, anti-aliasing, is left out (below).
+Nothing of this list stands in the way of the removal.
 
 What a player sees who comes from the OpenGL 3.2 renderer, the default until now: Metal has the look of the OpenGL 1.4
 renderer with three effects of OpenGL 3.2 on by default, each a setting, below. What the player had changed for the particles
-and the brightness in OpenGL 3.2 is taken over once, at the first start with Metal (below).
+and the brightness in OpenGL 3.2 is taken over once, the first time the game is started with Metal (below).
 
 ## The list
 
 Paths are under `src/client/refresh/`; the lines are those of the commit that adds this file, and a name in
-place of a line came later. Verdicts: 30 the same, 5 better in Metal, 9 brought over, 1 to bring over, 9 left out.
+place of a line came later. Verdicts: 30 the same, 5 better in Metal, 9 brought over, 10 left out.
 
 ### Entry points
 
@@ -59,7 +59,7 @@ place of a line came later. Verdicts: 30 the same, 5 better in Metal, 9 brought 
 | The flash of the screen, `gl_polyblend` | `gl1/gl1_main.c:593` | `metal/rm_main.c:1306` | the same |
 | Fog | none of the three has it | none | the same |
 | Flicker of surfaces that lie on each other, `gl_zfix` | `gl1/gl1_surf.c:935`, `gl3/gl3_surf.c:526` | `metal/rmb_encode.m:1665` | **brought over** |
-| Anti-aliasing, `r_msaa_samples` | `gl1/gl1_sdl.c:97`, `gl3/gl3_sdl.c` | none in the classic view; `r_metalfx 2` smooths edges over time | **to bring over**, ticket #1471, about 400 lines |
+| Anti-aliasing, `r_msaa_samples` | `gl1/gl1_sdl.c:97`, `gl3/gl3_sdl.c` | none in the classic view; MetalFX (`r_metalfx 2`) smooths edges over time | left out: `r_msaa_samples` was the multisampling of OpenGL and goes with those renderers; MetalFX is what smooths edges in Metal |
 | Two pictures for 3D glasses, `gl1_stereo` and its three settings | `gl1/gl1_main.c:1156` | `metal/rm_main.c:859` | left out: made for glasses and displays that no Apple device drives; red and cyan glasses would work, about 300 lines, if somebody asks |
 
 ### Brightness, textures and pictures
@@ -74,7 +74,7 @@ place of a line came later. Verdicts: 30 the same, 5 better in Metal, 9 brought 
 | `sw_texture_filtering`, a dither pattern | `soft/sw_scan.c:563` | `gl_texturemode` | left out: a way round the missing filter of a renderer without a GPU |
 | Replaced textures (TGA, PNG, JPEG), `r_retexturing`, `r_validation`, `r_scale8bittextures` | `gl1/gl1_image.c:1069`, `gl3/gl3_image.c:592`, `soft/sw_image.c:505` | `metal/rm_image.c:576`: the loaders in `files/` are shared | the same |
 | Paletted textures, `gl1_texturealphamode`, `gl1_texturesolidmode`, `gl1_picmip`, `gl1_round_down` | `gl1/gl1_image.c:583` | every image is stored whole, 32 bit | left out: they saved the memory of cards of 1999 |
-| The look of 8 bit colour and few lines | the software renderer | `r_presentation 1` (Retro) | better in Metal |
+| The look of 8 bit colour and few lines | the software renderer | `r_presentation 2` (Retro) | better in Metal |
 | Screenshots | `gl1/gl1_misc.c:121`, `gl3/gl3_misc.c:114`, `soft/sw_main.c:2796` | `metal/rm_misc.c:160` | the same |
 
 ### Commands and measuring
@@ -158,6 +158,7 @@ not start and another renderer runs (`old_renderers_settings_are_saved_where_met
   and the CI build uses that.
 - When no renderer starts, the message names each one and its reason. For a renderer that was loaded this is the last
   line it printed in its start; Metal keeps the first cause for that line (`RM_Why`).
+  The list has room for 1023 characters, far more than today's reasons need; what is longer is cut at its end.
 - A renderer that takes over because Metal did not start is saved in `vid_renderer`, as before this change. After the
   cause is gone, the player chooses Metal again in the video menu.
 - The test build that CI packs (`macos.yml`) has `ref_metal.dylib` without its shader library, since the public runners
@@ -192,6 +193,9 @@ not start and another renderer runs (`old_renderers_settings_are_saved_where_met
   without the angle, with 64 units in place of 32 and with a squared fall it fails.
 - `tests/metal/rm_lightload_test.c`, `test_pixel_marks`: no surface of the world or of a door is marked for a light with
   `r_pixel_dlights 1`, and with `gl3_colorlight 0` a dynamic light has no colour.
+- `a_new_player_starts_in_metal` (`tests/unit/test_gfx_saved.c`): with an empty `config.cfg` the renderer that is tried,
+  runs and is saved is Metal, and one that names another renderer that is there keeps it. `vid.c` is not linked, so that `VID_Init` registers
+  the setting with the same line is read from the source. With `gl3` as the default in the header (`vid.h`) or in `VID_Init` it fails.
 - `old_renderers_effects_are_on_by_default` (`tests/unit/test_gfx_saved.c`): the three defaults in the source and in the
   manual, and that Retro alone reads them as 0.
 - `tests/metal/rmb_look_probe.m` also has a hard particle whose mark is a little more than 1, as a GPU may interpolate it.
@@ -254,6 +258,8 @@ tagged commit.
 
 ## After the merge with the work of 2026-12-25
 
+- Without the Metal compiler (`make METAL_SHADERS=no`, and so in the test build that CI packs) the software renderer
+  runs and is saved as the choice. Until this step that was OpenGL 1.4.
 - The view that stands still behind a menu ([FIX533](FIX533.md)) asked for the stereo setting; that setting is gone, and
   so is the question. Its test takes the software renderer for "another renderer than Metal".
 - "multisampling" is out of the video menu. No renderer here reads `r_msaa_samples`; only a renderer library of the

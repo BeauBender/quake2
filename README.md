@@ -143,8 +143,11 @@ it on and where it is documented; cvars are described in
   system's Game Mode apply. See
   [doc/020_installation.md](doc/020_installation.md).
 * **No package manager, no system SDL.** On macOS the client builds SDL3 from the
-  vendored source in `third_party/SDL3/` into a static library, so Xcode's
-  toolchain is all the build needs. PNG, JPEG and TGA textures are decoded
+  vendored source in `third_party/SDL3/` into a static library. The build
+  needs Xcode's toolchain and Apple's Metal compiler, a separate Xcode
+  component (`xcodebuild -downloadComponent MetalToolchain`), or
+  `make METAL_SHADERS=no`, which builds without that compiler and leaves the
+  Metal renderer unable to start. PNG, JPEG and TGA textures are decoded
   with Apple's ImageIO. See [CLAUDE.md](CLAUDE.md) and
   [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md).
 * **Static modules.** `make STATIC_MODULES=1 STATIC_RENDERER=metal client`
@@ -278,7 +281,10 @@ Windows are unmaintained (see
 [docs/decisions/0008-apple-platforms-only.md](docs/decisions/0008-apple-platforms-only.md)).
 
 On macOS the client builds SDL3 from its own source in `third_party/SDL3`, so
-nothing is installed. The dedicated server and the game module need only the
+no library is installed. `make` also compiles the shaders of the Metal
+renderer, which needs Apple's Metal compiler, a separate Xcode component
+(`xcodebuild -downloadComponent MetalToolchain`), or
+`METAL_SHADERS=no`. The dedicated server and the game module need only the
 Xcode toolchain.
 
 CI builds and tests on macOS only. It builds the default targets, links the

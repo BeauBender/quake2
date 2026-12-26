@@ -344,9 +344,9 @@ group N.
   are; `ref_metal.metallib` written next to the dylib by a rule that fails
   loudly without `xcrun` or the Metal compiler. No OpenGL framework is
   linked. On every other OS `make ref_metal` fails with one line saying the
-  target is for macOS. `ref_metal` is not added to `all` in group N (see
-  "Decisions taken at filing"), so `make`, CI and every other platform build exactly
-  what they build today.
+  target is for macOS. `ref_metal` was not added to `all` in group N (see
+  "Decisions taken at filing"); TASK382 added it on macOS, where `make` needs
+  the Metal compiler or `METAL_SHADERS=no`.
 - **Gate.** `tests/check-ref-metal.sh`, run by `scripts/test.sh` like every
   `tests/check-*.sh`: (a) on every OS, compile and run
   `tests/metal/rm_host_test.c` against `rm_pure.c` and `common/` with ASAN
@@ -510,11 +510,12 @@ intersection performance (RT9, RT10) only.
    which made it the default on macOS; since TASK96
    the CodeQL `c-cpp` job builds it on macOS for analysis with
    `METAL_SHADERS=no` (C and Objective-C compiled, shaders not: the hosted
-   runner has no Metal shader compiler); the macOS test build does not. `tests/check-ref-metal.sh` in the local gate builds
+   runner has no Metal shader compiler), and since TASK382 the macOS test build
+   builds it in the same way. `tests/check-ref-metal.sh` in the local gate builds
    it where the Metal toolchain exists.
 4. **Fallback order (N10).** On macOS `metal` goes ahead of `gl1` only; the
    default `vid_renderer` does not change. (TASK382: `metal` is the default
-   on macOS and the first in the order, `docs/runbook/TASK382.md`. Three effects
+   on macOS; the order in which others are tried is unchanged, `docs/runbook/TASK382.md`. Three effects
    of the OpenGL 3.2 renderer are on by default there: `r_pixel_dlights`,
    `r_particle_fade` and `r_water_ripple`; with all three at 0 the picture is
    gl1's, as this plan has it, and the pins are recorded so.)
@@ -555,7 +556,7 @@ intersection performance (RT9, RT10) only.
 
 ### N1: the skeleton (TASK84)
 
-What exists: `make ref_metal` (Darwin only, not in `all`; elsewhere it
+What exists: `make ref_metal` (Darwin only, in `all` there since TASK382; elsewhere it
 fails with one line naming macOS) links `release/ref_metal.dylib`
 against Metal, QuartzCore and Foundation, with no OpenGL and the
 executable's SDL (`SDL_DYNAMIC_LOOKUP`). The files are those of
