@@ -375,6 +375,15 @@ build_serverdata_game(const char *game)
 	MSG_BeginReading(&net_message);
 }
 
+/* The directory from before the test, as the player's own again: after a plain
+   Cvar_Set the name would still count as the server's (Cvar_ServerWrote). */
+static void
+put_game_back(const char *old)
+{
+	Cvar_SetByPlayer("game", old);
+	T_EQ_INT(Cvar_ServerWrote("game"), TEXT_PLAYER);
+}
+
 static void
 refused_game(const char *game)
 {
@@ -436,7 +445,7 @@ TEST(cl_gamedir_empty_accepted)
 	CL_ParseServerMessage();
 	T_EQ_STR(fs_gamedirvar->string, "");
 	T_EQ_STR(cl.gamedir, "");
-	Cvar_Set("game", old);
+	put_game_back(old);
 }
 
 TEST(fs_gamedirvalid_table)
@@ -470,7 +479,7 @@ TEST(cl_gamedir_plain_accepted)
 	CL_ParseServerMessage();
 	T_EQ_STR(fs_gamedirvar->string, "ctf");
 	T_EQ_STR(cl.gamedir, "ctf");
-	Cvar_Set("game", old);
+	put_game_back(old);
 }
 
 /*
@@ -546,7 +555,7 @@ TEST(cl_gamedir_dotted_mod_connects_and_downloads)
 	snprintf(path, sizeof(path), "%s/maps/f266.bsp", dir);
 	T_CHECK(stat(path, &st) == 0 && S_ISREG(st.st_mode));
 
-	Cvar_Set("game", old);
+	put_game_back(old);
 	unlink(path);
 	snprintf(path, sizeof(path), "%s/maps", dir);
 	rmdir(path);
