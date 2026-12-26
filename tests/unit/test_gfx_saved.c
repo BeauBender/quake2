@@ -2347,7 +2347,8 @@ TEST(old_renderers_settings_are_taken_over_once)
 	};
 	/* an autoexec.cfg sets them at every start */
 	static const gsrun_t autoexec[] = {
-		{ "metal", "set gl1_particle_size 40\n", "60 2", false }, { "metal", NULL, "40 2", false },
+		{ "metal", "set gl1_particle_size 40\n", "60 2", false }, { "metal", "resetall\n", "40 2", false },
+		{ "metal", NULL, "40 2", false },
 	};
 	/* nothing to take at the first start is an end of it too */
 	static const gsrun_t none[] = {
