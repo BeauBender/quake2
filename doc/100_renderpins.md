@@ -21,7 +21,7 @@ text files and need no game data.
 ## What you need
 
 * The client and the renderer to test, built from this tree (`make
-  client ref_soft game`, or `make` for all renderers). `record` refuses a
+  client ref_metal game`, or `make`). `record` refuses a
   build that `make -q` reports out of date.
 * The game data: a directory that holds `baseq2/` with the `.pak` files
   of the full game.
@@ -138,7 +138,7 @@ scenario plays `PINS_DEMO`, so all of them follow the same camera path.
 | `item-md5` | one item drawn from its MD5 (`r_md5 1`): a jacket armor turning on the floor, the camera as in `monster-md5`; needs `PINS_DEMO=item.dm2` from `make-demo item`; recorded with `PINS_SEED`; its log must hold the armor's line `drawn from its MD5` (FIX357) |
 | `weapon-md5` | one view weapon drawn from its MD5 (`r_md5 1`): the blaster in its idle while the player turns in place; needs `PINS_DEMO=lowsky.dm2` from `make-demo lowsky`; recorded with `PINS_SEED`; its log must hold the blaster's line `drawn from its MD5` (FIX357) |
 | `particles` | everything, including particles, dynamic lights and the screen blend |
-| `hud2d` | 2D only: status bar, crosshair, console text; the Metal renderer draws no screen blend there (`gl_polyblend 0`), the software renderer still darkens the screen on a pickup |
+| `hud2d` | 2D only: status bar, crosshair, console text; no screen blend is drawn there (`gl_polyblend 0`) |
 | `skywater` | world surfaces and sky, with the sky and water-warp settings fixed |
 | `cinematic` | a cinematic stretched over the screen; `record` needs `PINS_DEMO` naming a `.cin`, and refuses a `.cin` for any other scenario |
 
@@ -160,7 +160,7 @@ lightstyles. `particles` is judged the same way, seeded only, at
 `--threshold 0.005 --bad-threshold 0.001`: at its unseeded run-to-run
 values (`--threshold 0.02 --bad-threshold 0.25`, kept in its file as
 data) a build that draws no particles at all passes every frame. The others were identical from run to run, observed on one
-host with the software renderer (`world-fullbright` with a
+host with an earlier renderer (`world-fullbright` with a
 renderer that was removed, `gl1-metal`). `skywater` played from `water.dm2` (below) is also
 marked nondeterministic: the water warp follows the client's clock, and
 in a timedemo that clock follows the host whenever a frame takes longer
@@ -186,7 +186,7 @@ scripts/pins.sh record <renderer> <scenario> [--run N] [--replace]
 ```
 
 `record` starts the engine with the scenario's settings, the renderer
-(`soft` or `metal`), a fixed window size and sound off, plays
+(`metal`, or a library of your own), a fixed window size and sound off, plays
 `PINS_DEMO` and quits by itself when it ends. The frames land in
 `<store>/<scenario>/<renderer>/<id>/`, where `<id>` names the engine
 commit and a hash of the scenario and the `PINS_*` settings. With
@@ -287,9 +287,8 @@ must log, in its header comment:
   `replay` fails the same way on the replayed run's log. `compare` reads the
   log beside the reference's frames and then the one beside the candidate's,
   and refuses the pair when either lacks it.
-- The rule is the same for every renderer. `soft` draws no
-  MD5, so it cannot record a scenario that names one, and a host without the
-  imported files cannot either: the failure says which line is missing. Each
+- The rule is the same for every renderer. A host without the imported files
+  cannot record a scenario that names one: the failure says which line is missing. Each
   `record` is a command of its own, so the other scenarios of a round are not
   affected. To run these, import the files first (`import_md5`,
   `doc/040_cvarlist.md`, `r_md5`).
@@ -388,8 +387,8 @@ One caveat: a latched renderer cvar (in this tree only `r_farsee`) is
 neither stored in the trace nor restored, so a replay uses the value of
 the replaying process. Record and replay with the same `r_farsee`.
 
-The names `gl1` and `gl1-metal` in the measurements of this page are of
-renderers that were removed (TASK382,
+The names `gl1`, `gl1-metal` and `soft` in the measurements of this page
+are of renderers that were removed (TASK382,
 [record 0020](../docs/decisions/0020-metal-only.md)); the last commit that
 builds them has the tag `last-four-renderers`.
 
@@ -517,8 +516,8 @@ PINS_DEMO=idlog.cin PINS_EVERY=7 scripts/pins.sh record metal cinematic
 
 To know how much two records differ by themselves, record a scenario
 a few times (`--run 2`, `--run 3`) and compare them with each other as
-shown under *Comparing*. `soft` and `metal` do not draw the same picture
-(palette against true colour, filtering, lighting), so a candidate is
+shown under *Comparing*. Two renderers do not draw the same picture
+(colours, filtering, lighting), so a candidate is
 judged against a record of its own renderer.
 
 ## Comparing
@@ -543,9 +542,9 @@ may have been made with other settings and then holds other frames.
 To check that a renderer draws the same thing twice:
 
 ```sh
-scripts/pins.sh record soft world
-scripts/pins.sh record soft world --run 2
-scripts/pins.sh compare soft world --run 2 --ref soft
+scripts/pins.sh record metal world
+scripts/pins.sh record metal world --run 2
+scripts/pins.sh compare metal world --run 2 --ref metal
 ```
 
 `compare` prints `ref-kind=` and `candidate-kind=` after the two paths:
@@ -688,12 +687,12 @@ without `replay.txt` (a regular file, not a link) never. `list` shows,
 per scenario and renderer, how many complete records hold a trace and
 how many replays there are.
 
-One trace, two renderers:
+One trace, recorded and replayed:
 
 ```sh
 scripts/pins.sh record metal world
-scripts/pins.sh replay soft world --trace-of metal
-scripts/pins.sh compare soft world --cand-id <the id replay printed> --ref soft
+scripts/pins.sh replay metal world --trace-of metal
+scripts/pins.sh compare metal world --cand-id <the id replay printed> --ref metal
 ```
 
 Measured (TASK46) on Apple silicon, load average 8.1 to 13.0 while the
@@ -759,7 +758,7 @@ once:
 
 ```sh
 scripts/pins.sh make-demo water
-PINS_DEMO=water.dm2 scripts/pins.sh record soft skywater
+PINS_DEMO=water.dm2 scripts/pins.sh record metal skywater
 ```
 
 A script holds each camera place for a number of console `wait`s, and a
@@ -1180,19 +1179,19 @@ publish only those.
 The section it prints looks like this:
 
 ```markdown
-### Evidence: `world` on `soft`
+### Evidence: `world` on `metal`
 
-Reference `world/soft/<id>`, candidate `world/soft/<id>-r2`; `frames=23 failed=0 worst=0 ...`.
+Reference `world/metal/<id>`, candidate `world/metal/<id>-r2`; `frames=23 failed=0 worst=0 ...`.
 
-![world: reference, candidate, difference x8, frame world-000000.tga (the worst score)](https://github.com/<owner>/<repo>/releases/download/pr-evidence/<card>-<commit>-soft-world-still.png)
+![world: reference, candidate, difference x8, frame world-000000.tga (the worst score)](https://github.com/<owner>/<repo>/releases/download/pr-evidence/<card>-<commit>-metal-world-still.png)
 
-![world: clip, 23 frames at 500 ms each](https://github.com/<owner>/<repo>/releases/download/pr-evidence/<card>-<commit>-soft-world-clip.png)
+![world: clip, 23 frames at 500 ms each](https://github.com/<owner>/<repo>/releases/download/pr-evidence/<card>-<commit>-metal-world-clip.png)
 
-GIF of the same clip (256 fixed colours): [<card>-<commit>-soft-world-clip.gif](https://github.com/<owner>/<repo>/releases/download/pr-evidence/<card>-<commit>-soft-world-clip.gif)
+GIF of the same clip (256 fixed colours): [<card>-<commit>-metal-world-clip.gif](https://github.com/<owner>/<repo>/releases/download/pr-evidence/<card>-<commit>-metal-world-clip.gif)
 
 <details><summary>Scores per frame</summary> ... one row per frame ... </details>
 
-Manifest with the command, the commit, the pin ids and the SHA-256 of every file: [<card>-<commit>-soft-world-evidence.txt](https://github.com/<owner>/<repo>/releases/download/pr-evidence/<card>-<commit>-soft-world-evidence.txt)
+Manifest with the command, the commit, the pin ids and the SHA-256 of every file: [<card>-<commit>-metal-world-evidence.txt](https://github.com/<owner>/<repo>/releases/download/pr-evidence/<card>-<commit>-metal-world-evidence.txt)
 ```
 
 `scripts/pins.sh evidence --synthetic [--card <ID>]` writes the same

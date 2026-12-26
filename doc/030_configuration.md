@@ -6,18 +6,14 @@ is for advanced users, if you just want to play you're likely happy
 with the defaults and the options that can be set through the menu.
 
 
-## Choosing a Renderer
+## The Renderer
 
-Portmanbeau Quake II ships with 2 renderers:
-
-* The **Metal** renderer: the default on a Mac, and the only renderer on
-  iPhone, iPad, Apple TV and Apple Vision Pro. It can add upscaling and
-  ray tracing. If the display looks too bright or too dark, adjust it
-  through the menu or through the *vid_gamma* cvar. When it cannot start,
-  the console says why and the software renderer is tried.
-* The **Software** renderer: Shipped for historical reasons. It may show
-  some rendering errors on widescreen resolutions, and it has no colored
-  lighting.
+Portmanbeau Quake II draws with Metal, on a Mac, iPhone, iPad, Apple TV
+and Apple Vision Pro. It can add upscaling and ray tracing. If the display
+looks too bright or too dark, adjust it through the menu or through the
+*vid_gamma* cvar. When Metal cannot start, the game ends with a message
+that says why, in the terminal and, where the game was opened as an app,
+in a box. The settings and the savegames stay as they were.
 
 ### Ray tracing with the Metal renderer
 
@@ -331,9 +327,9 @@ The new sound effects can be disabled with:
 
 ### Renderer
 
-While Portmanbeau Quake II still has the Software renderer, configuring the
-Metal renderer to give a classic look and feel is often the better choice.
-It is much faster and supports colored lighting.
+The Metal renderer can be set to give a classic look and feel. "Retro" of
+the video menu's "presentation" (`r_presentation 2`) does it in one step;
+the cvars below do it one by one.
 
 General cvars:
 
@@ -583,10 +579,7 @@ before.
   header of that `.tga`, and with no readable `.tga` there is no stock
   size, so any `.png` is used, at its own size.
 * This applies to every renderer. The Metal renderer uploads
-  the `.png` at its own size. The software renderer draws a sky face
-  256 texels a row, so it resamples a larger face to the stock face's
-  size, as it does for a retextured wall, and the sky looks as it did
-  with a stock-size face.
+  the `.png` at its own size.
 * As for every retexturing replacement, the `.png` is looked up by its
   own name along the search path and the first one found wins, whichever
   directory the `.tga` of that name is in: a `.png` in the write

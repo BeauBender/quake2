@@ -1,7 +1,8 @@
-# TASK382: Metal takes over from the OpenGL renderers, which are removed
+# TASK382: Metal takes over from the other renderers, which are removed
 
-Three parts, in the order of the steps: what Metal took over, then the removal, then Metal beside the stored frames
-and on the maps of the game.
+Four parts, in the order of the steps: what Metal took over, the removal of the OpenGL renderers, Metal beside the stored
+frames and on the maps of the game, and the removal of the software renderer. An earlier part says what was true when it
+was written.
 
 # Step 1: what the OpenGL and software renderers do that Metal does not
 
@@ -385,14 +386,130 @@ Metal had freed what it made: 4296 of 4296 textures, 146 of 146 buffers.
 What this does not show: only the view from the start of each map was drawn, for about two seconds, and nobody moved. The
 mission packs and CTF were not run, and no iPhone or iPad.
 
-# The next step: the software renderer
+# Step 4, second half: the software renderer is removed
 
-It goes in a later change (record 0020). To be done there, from the reviews of this one:
+Decision: [record 0020](../decisions/0020-metal-only.md). Metal is the only renderer. The commit with the tag
+`last-four-renderers` still builds the others.
 
-- `tests/check-bsp-loader.sh` holds the rules of a load that was refused on `soft/sw_model.c` alone: it leaves no named slot
-  ([FIX135](FIX135.md)), and it is taken back before the next lookup (FIX140). Most of the check's mutants are of that file.
-  They would go with it. `ref_metal` takes back such a load with a function of its own, `RM_FreeUnfinished`, which that check
-  does not read: it gets a check first, with mutants.
-- `Word_Count` in `src/common/shared/shared.c` has no caller any more; the OpenGL 1.4 renderer was the last. It stays until
-  then, with its test, since GitHub's code scan lists the old alerts of each scanned file that a change of this size touches
-  as new.
+## What used the software renderer, and what became of it
+
+| What | Where it was | What became of it |
+|---|---|---|
+| The renderer | `src/client/refresh/soft/` | gone |
+| The record of a load in progress, which took a refused map back | `files/models.c`: `Mod_LoadBegin`, `Mod_LoadEnd`, `Mod_LoadHunk`, `Mod_LoadAbandon`, `Mod_ReclaimUnfinished` | gone. Metal takes such a load back with `RM_FreeUnfinished`, which `tests/check-bsp-loader.sh` and two tests of `tests/unit/test_rm_model.c` now hold |
+| One row of a map's visibility | `files/pvs.c`: `Mod_ClusterPVSRow`, `Mod_DecompressVis` | gone. Metal has `Mod_ClusterPVS` in `rm_model.c` and `rm_decompress_vis` in `rm_pure.c` |
+| The resampler for a replaced texture | `files/image.c`: `ResizeSTB`; the vendored `files/stb_image_resize.h`; `IMGSIZE_ResizeBytes`, `IMGSIZE_Scale2xBytes` | gone. Metal uploads a replaced texture at its own size |
+| A product of two matrices | `src/common/shared/shared.c`: `R_ConcatTransforms` | stays for now, though nobody calls it: a change of this size leaves the shared file alone |
+| The words of a text, counted | `src/common/shared/shared.c`: `Word_Count` | stays with its test, for the same reason: GitHub's code scan lists the old alerts of each scanned file that a change of this size touches as new. The OpenGL 1.4 renderer was its last caller |
+| The palette and the table of light levels, `pics/colormap.pcx` | the software renderer read both, Metal reads the palette | the palette stays |
+| The marks of what was drawn over the border of a small view | `cl_screen.c`: `SCR_DirtyRect`, `SCR_AddDirtyPoint`, `SCR_DirtyScreen` | gone. The border is drawn whole in every frame |
+| The colour of the edges beside a video | `cl_cin.c`: `SCR_MinimalColor` | gone. The edges are black |
+| The console's picture, always stretched under this renderer | `cl_conback.c`: `Con_BackKeep43` | `con_backaspect` alone decides |
+| The renderer that ran when Metal did not start | `vid.c`: `VID_CheckChanges` | nothing runs: the game ends with a message (below) |
+| "renderer" in the video menu | `videomenu.c` | gone: there is nothing to choose. `vid_renderer` stays for the console, and for a library of the player's own |
+| "texture filter" as a pattern of dots, `sw_texture_filtering` | `vidrules.c` | gone; the item sets `gl_texturemode` |
+| 18 settings that nothing else registers, 15 of them `sw_*` | `sw_main.c`; `sw_draworder` also in the list of `cl_main.c`, the prefix `sw_` in the list of a render trace | gone (below) |
+| `STATIC_RENDERER` | `Makefile`, the static build, the iOS build | the word goes, since there is one renderer: `STATIC_MODULES=1` links Metal in. `make` stops where it is set to anything else, because older instructions name `soft`, and the build would otherwise link something else than it was told |
+| The build | `ref_soft` in `make all` and in the CI's analysis | gone. `make` builds the client on macOS alone |
+| Pin scenarios | `set sw_waterwarp 1` in ten of them, the name `soft` in the harness's checks | the line is gone, Metal never read it. `tests/check-bounded-run.sh` uses `mylib` now; the selftests of `scripts/pins.sh` and `scripts/pins/evidence.py` keep `soft` as the name of a second renderer, in records that they make up |
+| The renderer that two tools ran | `scripts/pins.sh make-demo`; the default of `scripts/upscale-report/report.py` | `metal`; `make-demo` also looks at the age of its library, and no longer at that of `ref_soft` |
+| The bench's list of build settings to clear | `scripts/bench/adapters/quake2.sh` | `STATIC_RENDERER` stays in it, so that a value in the environment stops no build |
+| The grant and the host builds of the tests | nothing of this renderer | no change |
+
+What a player of the software renderer had and Metal lacks is in the list of step 1, each with its verdict. Every setting and
+command that this renderer registered was compared with that list again; it names each one but `r_palettedtexture`, which
+is `r_palettedtextures` misspelt.
+
+## When Metal cannot start
+
+The game ends with a message, in the terminal, in the log and, where the game was opened as an app and on iPhone and iPad,
+in a box (`VID_NoRenderer` in `vid.c`):
+
+    Quake II cannot start its graphics and has to end.
+    metal: <why>
+
+Each way in, and what holds it:
+
+| Way in | What happens | Test |
+|---|---|---|
+| No Metal device, no shader library, a GPU below the floor, no window: `Init` of `ref_metal` fails | the message with Metal's own reason | `vid_start_without_metal_ends_with_the_reason` with a renderer that fails; a run without `ref_metal.metallib` (below) |
+| No `ref_metal.dylib`, or one of another API version | the message names the file or the versions | the same place, `VID_LoadRenderer`, whose reason is passed on; a run without the library (below) |
+| `vid_renderer` names a library of the player's own that does not start | Metal, once, and its name is saved; when Metal does not start either, the message has a line for each | `vid_start_mylib_gives_way_to_metal_once` |
+| A failed `vid_restart` in a running game | the message. The settings are written as with any end of the game; a mode that "apply" was trying is not among them, the old three are | `try_the_engine_ends_while_it_asks`; a run (below) |
+| A pin run | ends at once, no box, no other renderer | `vid_start_a_pin_run_shows_no_box` |
+
+There is no loop: `VID_CheckChanges` tries the named library, then Metal, and ends. A failed first start writes neither
+`config.cfg` (`CL_ConfigMayBeWritten`) nor the console's history, which it would have written empty (`CL_Shutdown`;
+`vid_start_a_failed_first_one_keeps_the_console_history`). No savegame is touched.
+
+A run of the game showed one thing more. Metal, when it cannot start with a mode, tries the mode that ran before and writes
+that one to `r_mode`; so a missing file at a `vid_restart` saved the old mode in place of the one the player had just asked
+for. `VID_CheckChanges` puts back `r_mode`, `vid_fullscreen` and `vid_rate` as they were asked for, and Metal after a library
+that did not start is given them too. A setting that nobody had registered before the attempt is not put back: `r_mode` at the
+first start of all, which then has Metal's own default (`vid_start_the_first_one_after_mylib_has_the_default_mode`).
+
+A graphics preset that was chosen just before is not taken back when Metal does not start: the game ends, and the
+configuration keeps it, with the player's own values in `vid_preset_saved` (`gfxleave_a_preset_stays_where_metal_does_not_start`).
+No preset is known that stops Metal from starting.
+
+The text of the message is ASCII: a name or a reason may be cut inside a character, and macOS ends a program that shows a box
+with a text that is no UTF-8 (`vid_start_the_text_of_the_box_is_ascii`).
+
+Until this change the software renderer ran in these cases. So a Mac whose GPU is below the floor of `ref_metal`, and the
+package that CI makes for tests, which has no `ref_metal.metallib` because the hosted runner has no Metal compiler, start no
+game now. The package shows that the program links.
+
+## Where the software renderer's tests went
+
+| Was | What holds the behaviour now |
+|---|---|
+| `tests/unit/test_sw_model.c`: the room behind the light lump, a light coordinate on the face or on none | the same cases in `tests/unit/test_rm_model.c` |
+| the rest of `test_sw_model.c`: the slot's name, sky, narrow, unlit and turned faces, the light point | the cases of `tests/unit/facebounds.h`, which `test_rm_model.c` already ran on Metal's loader |
+| `test_sw_model.c`: how a face is cut into spans, the sky of a brush entity, more edges than its table holds | only code that is gone |
+| `tests/unit/test_pvs.c`: a cluster outside the map | `rm_model_cluster_out_of_range_sees_everything` in `test_rm_model.c`; the row decoder has its cases in `tests/metal/rm_host_test.c` |
+| `tests/unit/test_bspgraph.c`: five `slot_*` tests | `rm_model_a_refused_load_leaves_no_slot`, `rm_model_a_refused_map_is_read_again` and `tests/check-bsp-loader.sh` with 12 mutants of Metal's own rules. That a skin or a sprite's picture which ends the load leaves no memory: the first of the two looks, where the picture is asked for, that the slot has the model's hunk, for an MD2 and a sprite |
+| `tests/unit/test_soft_border.c`: a view size that is no number; a map name that is refused before the renderer | `viewsize_that_is_no_number_gives_a_view` in `test_cl_screen.c`; `bad_map_name_never_reaches_the_renderer` in `test_menu_hold.c` |
+| `test_soft_border.c`: what stays of the picture under the border, and what is drawn over it | only code that is gone: Metal draws every frame from the start, and `border_of_each_renderer` in `test_cl_screen.c` counts the four parts of the border in every frame |
+| `tests/unit/test_sw_draw.c`, `test_sw_view.c`, `test_soft_buffer.c` | only code that is gone: its characters, its view, its tables and its depth buffer |
+| `test_imgsize.c`: the two sizes for the resampler | only code that is gone |
+| `border_`, `cinematic_` and `console_background_follows_the_renderer_that_runs`: this renderer was drawn for in another way | the border, a video's edges and the console's picture are the same under any renderer: `border_of_each_renderer`, the cases of `test_cl_cinsize.c`, `console_background_keeps_its_shape` |
+| the menu tests under `soft` | the same tests under `metal` or `mylib` |
+| `try_the_old_renderer_after_the_last_one` and the rule of TASK366 that the renderer that ran before is tried last | dropped by the decision: no other renderer is tried after Metal |
+
+`tests/check-title-fit.sh`, `check-mode-size.sh`, `check-build-deps.sh` and `check-static-modules.sh` read Metal's files now.
+
+## An old configuration that names the software renderer
+
+`soft` is handled as `gl1` and `gl3` are: Metal starts, the game says so once and saves the new name; from a server the name
+stays the server's and is not saved as the player's; a pin run ends. `every_old_setting_does_no_harm` has all 46 names that
+only the removed renderers registered, and starts the game twice with each of the three old names. A static build still leaves
+`vid_renderer` as it is.
+
+## What a player notices
+
+- Nothing, on a Mac that runs Metal: the frames are the same.
+- The video menu has no "renderer".
+- Where Metal cannot start there is no game, and a message says why.
+- A configuration that names `soft` starts Metal, and the game says so once.
+
+## What was run
+
+On an Apple silicon Mac, with the game's data, on the engine sources of this change:
+
+- The frames: `scripts/pins.sh references <set> --record` with the stored set, 67 recordings, `failed=0`. The 12 recordings of
+  `metal` (261 frames) differ in nothing (`worst=0 worst_bad=0`).
+- All 47 maps that the engine lists load and draw, each in an engine of its own (the start of each map, about two seconds).
+- Without `ref_metal.dylib`, and without `ref_metal.metallib`: the game ends with status 1 and "metal: ref_metal.dylib cannot be
+  found", or "metal: Metal did not start: cannot load the shader library ref_metal.metallib next to ref_metal: library not
+  found". `config.cfg` and the console's history are the same bytes as before.
+- `ref_metal.metallib` taken away while `base1` ran, then `set r_mode 5` and `vid_restart`: the same message. `config.cfg` has
+  the mode 5, the other settings and the key bindings, and a savegame made just before has its four files. The configuration
+  named `soft` and set `sw_waterwarp`; the game said once that `soft` was removed, and neither name was saved.
+
+Not run: a Mac without a Metal device or with a GPU below the floor (a stand-in renderer takes their place in the tests), the box
+of an app that was opened from the Finder, an iPhone or iPad, and the mission packs.
+
+## Platforms without Metal
+
+`make` builds the dedicated server and the game module there, and says that there is no client. The sources of the client for
+those systems are in the tree and are not built by `all`.

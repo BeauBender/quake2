@@ -149,7 +149,7 @@ write src/client/refresh/metal/rm_fxscene.c RM_FX_Read 2 a number, and the GPU's
 write src/client/refresh/metal/rm_main.c RI_EndFrame 3 numbers
 write src/client/refresh/metal/rm_main.c R_HdrHeadroomReport 1 a number
 write src/client/refresh/metal/rm_main.c R_ViewSize 1 four numbers, the sizes of the view, each frame that they differ
-write src/client/vid/vid.c VID_CheckChanges 2 a fixed name
+write src/client/vid/vid.c VID_CheckChanges 3 a fixed name, twice; carried: the mode and fullscreen that a renderer changed and then did not start with
 write src/client/vid/vid.c VID_ReplaySetCvar 1 the trace file's, in a pin run, which has no connection and saves nothing
 write src/common/cmdparser.c Cbuf_SetCvarHeld 1 the player's: Cvar_RestoreGame
 write src/common/filesystem.c FS_BuildGameSpecificSearchPath 1 as game, whose copy gamedir is

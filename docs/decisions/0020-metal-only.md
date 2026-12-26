@@ -1,4 +1,4 @@
-# 0020. Metal is the only hardware renderer
+# 0020. Metal is the only renderer
 
 Status: decided by the owner, 2026-12-25. Replaces one sentence of
 [record 0008](0008-apple-platforms-only.md): "`ref_gl1`, `ref_gl3` and
@@ -24,8 +24,9 @@ explain which setting belongs to which renderer.
    with their settings, menu entries, tests and checks.
 3. Metal is the default renderer on macOS. A configuration that names a
    renderer that was removed starts the default one, and says so once.
-4. The software renderer goes too, in a later change. Until then it is the
-   fallback when Metal cannot start.
+4. The software renderer is removed too, in a change of its own after the
+   others. When Metal cannot start, the game ends with a message that says
+   why; no other renderer is tried.
 5. `tests/check-removed-deps.sh` keeps the renderers out of the build, and
    the names of graphics systems this fork does not support out of the
    manual, the README, the build file and the texts a player reads.
@@ -41,8 +42,9 @@ explain which setting belongs to which renderer.
 
 ## Consequences
 
-- A platform without Metal has the software renderer only, and none once
-  that is removed. Record 0008 already calls those platforms unmaintained.
+- A platform without Metal has no renderer: `make` builds the dedicated
+  server and the game module there. Record 0008 already calls those
+  platforms unmaintained.
 - Frames are judged against records of the Metal renderer itself, or
   against the kept ones.
 - What tested shared code through an OpenGL renderer tests it through the

@@ -93,15 +93,10 @@ extern void GetWalInfo(const char *name, int *width, int *height);
 extern void GetM8Info(const char *name, int *width, int *height);
 extern void GetM32Info(const char *name, int *width, int *height);
 
-extern qboolean ResizeSTB(const byte *input_pixels, int input_width, int input_height,
-			  byte *output_pixels, int output_width, int output_height);
 extern void SmoothColorImage(unsigned *dst, size_t size, size_t rstep);
 extern void scale3x(const byte *src, byte *dst, int width, int height);
 
 extern float Mod_RadiusFromBounds(const vec3_t mins, const vec3_t maxs);
-extern const byte* Mod_DecompressVis(const byte *in, int inlen, int row);
-extern const byte *Mod_ClusterPVSRow(const dvis_t *vis, int vislen, int cluster,
-	const byte *novis);
 
 /* Shared models struct */
 
@@ -115,9 +110,7 @@ enum {
 enum {
 	SURF_PLANEBACK = 0x02,
 	SURF_DRAWSKY = 0x04, // sky brush face
-	SURF_DRAWTURB = 0x10,
-	SURF_DRAWBACKGROUND = 0x40,
-	SURF_UNDERWATER = 0x80
+	SURF_DRAWTURB = 0x10
 };
 
 /* in memory representation */
@@ -130,7 +123,6 @@ typedef struct mvertex_s
 typedef struct medge_s
 {
 	unsigned short	v[2];
-	unsigned int	cachededgeoffset;
 } medge_t;
 
 typedef struct mtexinfo_s
@@ -177,7 +169,6 @@ typedef struct mleaf_s
 
 	struct msurface_s	**firstmarksurface;
 	unsigned int nummarksurfaces;
-	int		key;	/* BSP sequence number for leaf's contents */
 } mleaf_t;
 
 /* screen size info */
@@ -228,13 +219,6 @@ extern qboolean Mod_CheckFaceEdges(const byte *mod_base, const dheader_t *header
 extern qboolean Mod_CheckLeafs(const byte *mod_base, const dheader_t *header,
 	char *why, size_t whysize);
 
-/* The model load in progress (FIX135), see files/models.c */
-extern void Mod_LoadBegin(void *slot, void *buf);
-extern void Mod_LoadEnd(void);
-extern void Mod_LoadHunk(void *hunk);
-extern void *Mod_LoadAbandon(void **buf);
-extern void Mod_ReclaimUnfinished(void (*mod_free)(void *slot),
-	void (*free_file)(void *buf));
 extern mleaf_t *Mod_PointInLeaf(const vec3_t p, mnode_t *node);
 
 /* Surface logic */

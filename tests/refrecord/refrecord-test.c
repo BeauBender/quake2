@@ -1268,7 +1268,7 @@ TestFrames(void)
 static void
 TestCvars(void)
 {
-	static const char *names[] = { "r_mode", "vid_gamma", "sw_stipplealpha", "gl1_overbrightbits" };
+	static const char *names[] = { "r_mode", "vid_gamma", "r_farsee", "gl1_overbrightbits" };
 	static const char *values[] = { "-1", "1.200000", "", "2" };
 	refrec_writer_t w;
 	refrec_reader_t cvars;
@@ -3951,7 +3951,7 @@ TestReplayValidation(void)
 	CHECK(Char2D(0, -7, 1, &st) && Char2D(0, -1, 1, &st), "char: over the top dropped");
 	CHECK(Char2D(0, -15, 2, &st) && !Char2D(0, -16, 2, &st), "char: scale 2 over the top");
 	CHECK(!Char2D(0, VAL_H - 7, 1, &st) && !Char2D(0, VAL_H - 1, 1, &st), "char: past the bottom forwarded");
-	/* ref_soft checks the bottom with the integer scale and draws (int)(8 * scale) rows */
+	/* a fractional scale counts as ceil(8 * scale) rows */
 	CHECK(Char2D(0, VAL_H - 12, 1.5f, &st) && !Char2D(0, VAL_H - 11, 1.5f, &st) &&
 			!Char2D(0, VAL_H - 9, 1.5f, &st), "char: scale 1.5 at the bottom");
 	CHECK(Char2D(0, VAL_H - 16, 1.99f, &st) && !Char2D(0, VAL_H - 9, 1.99f, &st) &&
@@ -3978,14 +3978,14 @@ TestReplayValidation(void)
 		CHECK(Pic2D(t, VAL_W - 16, VAL_H - 16, 2, &st), "pic %d: in the corner dropped", t);
 		CHECK(!Pic2D(t, VAL_W - 15, 0, 2, &st) && !Pic2D(t, 0, VAL_H - 15, 2, &st) &&
 				!Pic2D(t, VAL_W - 1, VAL_H - 1, 1, &st), "pic %d: past the side or the bottom forwarded", t);
-		/* refused by the replayer, which is stricter than ref_soft: its tinted path clips the top (FIX40) */
+		/* the client draws no pic above the top */
 		CHECK(!Pic2D(t, 0, -1, 1, &st) && !Pic2D(t, 0, -(VAL_H - 1), 1, &st), "pic %d: over the top forwarded", t);
 		CHECK(!Pic2D(t, -1, 0, 1, &st) && !Pic2D(t, VAL_W, 0, 1, &st), "pic %d: past the side forwarded", t);
 		CHECK(!Pic2D(t, 0, -VAL_H, 1, &st) && !Pic2D(t, 0, VAL_H, 1, &st), "pic %d: above or below forwarded", t);
 		CHECK(!Pic2D(t, 0, 0, 0, &st) && !Pic2D(t, 0, 0, 0.99f, &st) && !Pic2D(t, 0, 0, NAN, &st),
 				"pic %d: a scale below 1 or not finite forwarded", t);
 
-		/* 5 * 1.5 = 7.5 is drawn 7 wide, as ref_soft cuts it */
+		/* 5 * 1.5 = 7.5 is drawn 7 wide */
 		mock_picw = mock_pich = 5;
 		CHECK(Pic2D(t, VAL_W - 7, VAL_H - 7, 1.5f, &st) && !Pic2D(t, VAL_W - 6, 0, 1.5f, &st) &&
 				!Pic2D(t, 0, VAL_H - 6, 1.5f, &st), "pic %d: a fractional size not cut to int", t);
@@ -4167,10 +4167,10 @@ TestCvarRules(void)
 		"vid_displayrefreshrate", "vid_highdpiaware", "vid_rate", "r_mode", "r_customwidth",
 		"r_customheight", "r_vsync", "r_msaa_samples" };
 	const char *yes[] = { "r_lerpmodels", "gl1_minlight", "gl_polyblend",
-		"sw_waterwarp", "vid_gamma", "gl3_colorlight" };	/* the last is Metal's (TASK382) */
+		"gl1_waterwarp", "vid_gamma", "gl3_colorlight" };	/* the last is Metal's (TASK382) */
 	/* the player's identity, the address book and the server's name included, and
 	   a setting of a renderer that was removed (TASK382) */
-	const char *no[] = { "cl_gun", "rate", "r", "gl1", "gl3_intensity", "R_lerpmodels", "xr_lerpmodels", "glx_a",
+	const char *no[] = { "cl_gun", "sw_waterwarp", "rate", "r", "gl1", "gl3_intensity", "R_lerpmodels", "xr_lerpmodels", "glx_a",
 		"logfile", "name", "skin", "adr0", "adr8", "hostname", "password", "rcon_password", "" };
 	char longname[REFREC_MAX_STRING + 1];
 	size_t i;
@@ -4261,7 +4261,7 @@ typedef struct {
 static const mock_cvar_t mock_cvars[] = {
 	{ "r_lerpmodels", CVAR_ARCHIVE },
 	{ "gl_polyblend", CVAR_ARCHIVE },
-	{ "sw_waterwarp", 0 },
+	{ "gl1_waterwarp", 0 },
 	{ "r_drawworld", 0 },
 	{ "r_noset", CVAR_NOSET },	/* recorded as a plain renderer cvar */
 	{ "vid_renderer", CVAR_ARCHIVE },
@@ -4366,7 +4366,7 @@ TestRecordReplayCvars(void)
 	const float times[] = { 0.001f * 12345, 1.0f / 3.0f, 0x1p-140f, -0.0f, 9999999.0f, 0.0f };
 	const int nt = (int)(sizeof(times) / sizeof(times[0]));
 	const char *names[] = { "r_lerpmodels", "cl_gun", "cl_nothing", "gl_polyblend", "r_noset",
-		"vid_renderer", "logfile", "hand", "r_absent", "sw_waterwarp", "r_badvalue",
+		"vid_renderer", "logfile", "hand", "r_absent", "gl1_waterwarp", "r_badvalue",
 		"r_drawworld", NULL, "", "r_userinfo" };
 	const char *values[] = { "0", "2", "1", "0", "5", "gl3", "1", "1", "1", "1",
 		"a\"b", "1", "1", "1", "1" };
@@ -4448,9 +4448,9 @@ TestRecordReplayCvars(void)
 	RefRec_CloseReplay();
 
 	CHECK(!st.failed && st.frames == (uint32_t)nt, "cvars: replay failed, %u frames", st.frames);
-	CHECK(strcmp(mock_setlog, "r_lerpmodels=0;gl_polyblend=0;sw_waterwarp=1;r_drawworld=1;") == 0,
+	CHECK(strcmp(mock_setlog, "r_lerpmodels=0;gl_polyblend=0;gl1_waterwarp=1;r_drawworld=1;") == 0,
 			"cvars: restored '%s'", mock_setlog);
-	/* recorded: r_lerpmodels gl_polyblend r_noset vid_renderer r_absent sw_waterwarp
+	/* recorded: r_lerpmodels gl_polyblend r_noset vid_renderer r_absent gl1_waterwarp
 	   r_badvalue r_drawworld (8; not cl_gun, cl_nothing, logfile, hand, r_userinfo); set 4 */
 	CHECK(st.cvars_set == 4 && st.cvars_skipped == 4, "cvars: %u set, %u skipped", st.cvars_set, st.cvars_skipped);
 	CHECK(mock_nset == 4 && mock_set_at_log == 0 && mock.nlog > 0 && mock.log[0] == REC_BEGINREG,

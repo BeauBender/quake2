@@ -141,7 +141,9 @@ Draw_StretchPic(int x, int y, int w, int h, const char *n)
 void IN_Init(void) { UNREACHED; }
 void IN_Shutdown(void) { UNREACHED; }
 void Key_ReadConsoleHistory(void) { UNREACHED; }
-void Key_WriteConsoleHistory(void) { UNREACHED; }
+/* the real one, for the end of the engine (test_vid_start.c) */
+void kbd_Key_WriteConsoleHistory(void);
+void Key_WriteConsoleHistory(void) { UNREACHED; kbd_Key_WriteConsoleHistory(); }
 void M_AddToServerList(netadr_t adr, char *info) { UNREACHED; }
 void M_Free(void) { UNREACHED; }
 void M_Init(void) { UNREACHED; }

@@ -20,8 +20,7 @@ So the binary directory should look somehow like this:
 * /path/to/quake2/
   * quake2
   * q2ded
-  * ref_soft.dylib
-  * ref_metal.dylib (and *ref_metal.metallib*, macOS only)
+  * ref_metal.dylib and *ref_metal.metallib* (macOS only)
   * baseq2/
     * game.dylib
   * xatrix/

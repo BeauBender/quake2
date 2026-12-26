@@ -5,7 +5,7 @@
 #  - Client (quake2)                                     #
 #  - Server (q2ded)                                      #
 #  - Quake II Game (baseq2)                              #
-#  - Renderer libraries (soft, metal)                    #
+#  - Renderer library (metal)                            #
 #                                                        #
 # Base dependencies:                                     #
 #  - SDL 3 (vendored in third_party/SDL3 and built      #
@@ -38,7 +38,7 @@
 #   The iOS mode, selected by the goal "ios" (the app bundle) or
 #   "ios_objects" (the engine objects and the Info.plist only, for
 #   tests/check-ios.sh); macOS with Xcode only. It forces
-#   STATIC_MODULES=1 STATIC_RENDERER=metal and builds the vendored
+#   STATIC_MODULES=1 and builds the vendored
 #   SDL3, the client, the game and ref_metal for the SDK into
 #   IOS_ROOT/Quake2.app (doc/020_installation.md).
 #   IOS_SDK: iphonesimulator (default, signed ad hoc), iphoneos
@@ -61,17 +61,14 @@
 # QUIET
 #   If defined, "===> CC ..." lines are silenced.
 # STATIC_MODULES
-#   STATIC_MODULES=1 (macOS only) links the game module and one
+#   STATIC_MODULES=1 (macOS only) links the game module and the Metal
 #   renderer into the client executable: no game.dylib and no
 #   ref_*.dylib, GetGameAPI and GetRefAPI are resolved at link time.
 #   Builds only the client (make STATIC_MODULES=1 client).
-# STATIC_RENDERER
-#   The renderer linked in by STATIC_MODULES=1: soft (default)
-#   or metal.
 # STATIC_ROOT
-#   Where a STATIC_MODULES=1 build writes its objects (STATIC_ROOT/obj-<renderer>)
+#   Where a STATIC_MODULES=1 build writes its objects (STATIC_ROOT/obj-metal)
 #   and the executable (STATIC_ROOT/bin). Default build/<debug|release>/
-#   static-<renderer>. Never release/ or debug/.
+#   static-metal. Never release/ or debug/.
 # SOURCE_DATE_EPOCH
 #   For reproduceable builds, look here for details:
 #   https://reproducible-builds.org/specs/source-date-epoch/
@@ -264,7 +261,6 @@ override YQ2_ARCH := arm64
 override CC := xcrun -sdk $(IOS_SDK) clang
 override LD := xcrun -sdk $(IOS_SDK) ld
 override STATIC_MODULES := 1
-override STATIC_RENDERER := metal
 IOS_FLAGS := -target $(IOS_TARGET) -isysroot $(IOS_SDK_PATH)
 METAL_SDK := $(IOS_SDK)
 # the iOS device SDK has MetalFX, the simulator SDKs have not
@@ -667,30 +663,23 @@ endif
 # the three go to a tree of their own, so the dynamic build is not
 # touched. This comes after the SDL3 include on purpose: the SDL
 # library keeps its place and is shared by both builds.
-STATIC_RENDERER ?= soft
 STATIC_LINK_OBJS :=
 STATIC_LDLIBS :=
 ifeq ($(STATIC_MODULES),1)
 ifneq ($(YQ2_OSTYPE), Darwin)
 $(error STATIC_MODULES=1 is for macOS only)
 endif
-ifneq ($(words $(STATIC_RENDERER)),1)
-$(error STATIC_RENDERER must be soft or metal, not "$(STATIC_RENDERER)")
-endif
-ifeq ($(filter $(STATIC_RENDERER),soft metal),)
-$(error STATIC_RENDERER must be soft or metal, not "$(STATIC_RENDERER)")
+ifneq ($(filter-out metal,$(STATIC_RENDERER)),)
+$(error STATIC_RENDERER is gone: Metal is the only renderer, and STATIC_MODULES=1 links it in)
 endif
 # Only the client is built. The recursive "make <bindir>/quake2" of the
 # client target passes the executable as its goal.
 ifneq ($(filter-out client static_modules ios ios_objects config clean cleanall %/bin/quake2,$(if $(MAKECMDGOALS),$(MAKECMDGOALS),all)),)
 $(error STATIC_MODULES=1 builds only the client: make STATIC_MODULES=1 client (or static_modules, config, clean), not "$(if $(MAKECMDGOALS),$(MAKECMDGOALS),all)")
 endif
-STATIC_ROOT ?= $(BUILDDIR)/static-$(STATIC_RENDERER)
+STATIC_ROOT ?= $(BUILDDIR)/static-metal
 override BINDIR := $(STATIC_ROOT)/bin
-# the renderer is in the object path, so an explicit STATIC_ROOT reused
-# with another renderer never links objects built with the old
-# -DSTATIC_RENDERER_NAME
-override BUILDDIR := $(STATIC_ROOT)/obj-$(STATIC_RENDERER)
+override BUILDDIR := $(STATIC_ROOT)/obj-metal
 endif
 
 # ----------
@@ -706,7 +695,7 @@ endif
 # ----------
 
 # Phony targets
-.PHONY : all client game icon server ref_soft ref_metal static_modules ios ios_objects macos-app
+.PHONY : all client game icon server ref_metal static_modules ios ios_objects macos-app
 
 # ----------
 
@@ -715,12 +704,14 @@ endif
 # targets of its own.
 .DEFAULT_GOAL := all
 
-# ref_metal is the default renderer on macOS.
-all: config client server game ref_soft $(if $(filter Darwin,$(YQ2_OSTYPE)),ref_metal)
-
-# the default renderer of a Mac (TASK382); METAL_SHADERS=no without the Metal compiler
+# ref_metal, the one renderer, needs a Metal device: a Mac (docs/decisions/0020).
+# METAL_SHADERS=no without the Metal compiler. Elsewhere the client would only
+# end with "cannot start its graphics", so all is the server and the game there.
 ifeq ($(YQ2_OSTYPE), Darwin)
-all: ref_metal
+all: config client server game ref_metal
+else
+all: config server game
+	@echo "The client is not built here: its only renderer needs Apple's Metal."
 endif
 
 # ----------
@@ -736,7 +727,7 @@ config:
 	@echo "WITH_XDG = $(WITH_XDG)"
 	@echo "METAL_SHADERS = $(METAL_SHADERS)"
 	@echo "METAL_FAST_MATH = $(METAL_FAST_MATH)"
-	@echo "STATIC_MODULES = $(STATIC_MODULES), STATIC_RENDERER = $(STATIC_RENDERER)"
+	@echo "STATIC_MODULES = $(STATIC_MODULES)"
 	@echo "============================"
 	@echo ""
 
@@ -888,44 +879,6 @@ endif
 
 # ----------
 
-
-# The soft renderer lib
-
-ifeq ($(YQ2_OSTYPE), Windows)
-
-ref_soft:
-	@echo "===> Building ref_soft.dll"
-	$(MAKE) $(BINDIR)/ref_soft.dll
-
-$(BINDIR)/ref_soft.dll : LDFLAGS += -shared
-
-else ifeq ($(YQ2_OSTYPE), Darwin)
-
-ref_soft:
-	@echo "===> Building ref_soft.dylib"
-	$(MAKE) $(BINDIR)/ref_soft.dylib
-
-$(BINDIR)/ref_soft.dylib : LDFLAGS += -shared
-
-else # not Windows or Darwin
-
-ref_soft:
-	@echo "===> Building ref_soft.so"
-	$(MAKE) $(BINDIR)/ref_soft.so
-
-$(BINDIR)/ref_soft.so : CFLAGS += -fPIC
-$(BINDIR)/ref_soft.so : LDFLAGS += -shared
-
-endif # OS specific ref_soft stuff
-
-$(BUILDDIR)/ref_soft/%.o: %.c
-	@if [ -z $(QUIET) ]; then\
-		echo "===> CC $<";\
-	fi
-	${Q}mkdir -p $(@D)
-	${Q}$(CC) -c $(CFLAGS) $(SDLCFLAGS) $(INCLUDE) -o $@ $<
-
-# ----------
 
 # The native Metal renderer lib, macOS only, where it is part of "all"
 # (docs/plans/ref-metal-native.md, section 10). C and ARC Objective-C;
@@ -1280,48 +1233,6 @@ endif
 
 # ----------
 
-REFSOFT_OBJS_ := \
-	src/client/refresh/soft/sw_aclip.o \
-	src/client/refresh/soft/sw_alias.o \
-	src/client/refresh/soft/sw_bsp.o \
-	src/client/refresh/soft/sw_draw.o \
-	src/client/refresh/soft/sw_edge.o \
-	src/client/refresh/soft/sw_image.o \
-	src/client/refresh/soft/sw_light.o \
-	src/client/refresh/soft/sw_main.o \
-	src/client/refresh/soft/sw_misc.o \
-	src/client/refresh/soft/sw_model.o \
-	src/client/refresh/soft/sw_part.o \
-	src/client/refresh/soft/sw_poly.o \
-	src/client/refresh/soft/sw_polyset.o \
-	src/client/refresh/soft/sw_rast.o \
-	src/client/refresh/soft/sw_scan.o \
-	src/client/refresh/soft/sw_sprite.o \
-	src/client/refresh/soft/sw_surf.o \
-	src/client/refresh/soft/sw_view.o \
-	src/client/refresh/files/surf.o \
-	src/client/refresh/files/common.o \
-	src/client/refresh/files/models.o \
-	src/client/refresh/files/pcx.o \
-	src/client/refresh/files/image.o \
-	src/client/refresh/files/imgdecode.o \
-	src/client/refresh/files/imgscale.o \
-	src/client/refresh/files/wal.o \
-	src/client/refresh/files/pvs.o \
-	src/client/vid/glimp_hidpi.o \
-	src/common/shared/shared.o \
-	src/common/md4.o
-
-ifeq ($(YQ2_OSTYPE), Windows)
-REFSOFT_OBJS_ += \
-	src/backends/windows/shared/hunk.o
-else # not Windows
-REFSOFT_OBJS_ += \
-	src/backends/unix/shared/hunk.o
-endif
-
-# ----------
-
 REFMETAL_OBJS_ := \
 	src/client/refresh/metal/rm_draw.o \
 	src/client/refresh/metal/rm_effects.o \
@@ -1445,7 +1356,6 @@ endif
 
 # Rewrite paths to our object directory.
 CLIENT_OBJS = $(patsubst %,$(BUILDDIR)/client/%,$(CLIENT_OBJS_))
-REFSOFT_OBJS = $(patsubst %,$(BUILDDIR)/ref_soft/%,$(REFSOFT_OBJS_))
 REFMETAL_OBJS = $(patsubst %,$(BUILDDIR)/ref_metal/%,$(REFMETAL_OBJS_))
 
 # rm_rtsunscene.c builds in the sun's per-map table (.incbin, a path from the
@@ -1460,7 +1370,6 @@ GAME_OBJS = $(patsubst %,$(BUILDDIR)/baseq2/%,$(GAME_OBJS_))
 # Generate header dependencies.
 CLIENT_DEPS= $(CLIENT_OBJS:.o=.d)
 GAME_DEPS= $(GAME_OBJS:.o=.d)
-REFSOFT_DEPS= $(REFSOFT_OBJS:.o=.d)
 REFMETAL_DEPS= $(REFMETAL_OBJS:.o=.d) $(REFMETAL_AIRS:=.d)
 SERVER_DEPS= $(SERVER_OBJS:.o=.d)
 
@@ -1468,13 +1377,12 @@ SERVER_DEPS= $(SERVER_OBJS:.o=.d)
 -include $(CLIENT_DEPS)
 -include $(GAME_DEPS)
 -include $(REFMETAL_DEPS)
--include $(REFSOFT_DEPS)
 -include $(SERVER_DEPS)
 
 # ----------
 
 # STATIC_MODULES=1: the modules in the client executable. The game
-# and the chosen renderer are each combined by "ld -r" into one
+# and Metal are each combined by "ld -r" into one
 # relocatable object that exports only its entry point (GetGameAPI,
 # GetRefAPI). Every other global of the module becomes local to that
 # object, so the three copies of shared.c, hunk.c, md4.c and the
@@ -1489,18 +1397,14 @@ static_modules:
 endif
 ifeq ($(STATIC_MODULES),1)
 STATIC_GAME_OBJ := $(BUILDDIR)/static/game.o
-ifeq ($(STATIC_RENDERER),soft)
-STATIC_REF_OBJS := $(REFSOFT_OBJS)
-else
 STATIC_REF_OBJS := $(REFMETAL_OBJS)
 STATIC_LDLIBS += -framework Metal -framework QuartzCore -framework Foundation $(METALFX_LDLIBS)
-endif
-ifeq ($(STATIC_RENDERER)$(METAL_SHADERS), metalyes)
+ifeq ($(METAL_SHADERS), yes)
 # ref_metal finds its shader library beside the executable (dladdr on
 # the code, which now is the executable)
 $(BINDIR)/quake2 : $(BINDIR)/ref_metal.metallib
 endif
-STATIC_REF_OBJ := $(BUILDDIR)/static/ref_$(STATIC_RENDERER).o
+STATIC_REF_OBJ := $(BUILDDIR)/static/ref_metal.o
 STATIC_LINK_OBJS := $(STATIC_GAME_OBJ) $(STATIC_REF_OBJ)
 
 # The two combined objects and the two client objects that hold the
@@ -1508,8 +1412,8 @@ STATIC_LINK_OBJS := $(STATIC_GAME_OBJ) $(STATIC_REF_OBJ)
 # tests/check-static-modules.sh checks in the gate.
 static_modules: $(STATIC_LINK_OBJS) $(BUILDDIR)/client/src/backends/unix/system.o $(BUILDDIR)/client/src/client/vid/vid.o
 
-# Only the client's own objects see the macros the loaders check.
-$(BUILDDIR)/client/%.o : CFLAGS += -DSTATIC_MODULES -DSTATIC_RENDERER_NAME=\"$(STATIC_RENDERER)\"
+# Only the client's own objects see the macro the loaders check.
+$(BUILDDIR)/client/%.o : CFLAGS += -DSTATIC_MODULES
 
 $(STATIC_GAME_OBJ) : $(GAME_OBJS)
 	@echo "===> LD -r $@"
@@ -1669,24 +1573,6 @@ $(BINDIR)/q2ded : $(SERVER_OBJS)
 	${Q}$(CC) $(LDFLAGS) $(SERVER_OBJS) $(LDLIBS) -o $@
 endif
 
-# ref_soft.so
-ifeq ($(YQ2_OSTYPE), Windows)
-$(BINDIR)/ref_soft.dll : $(REFSOFT_OBJS)
-	@echo "===> LD $@"
-	${Q}mkdir -p $(@D)
-	${Q}$(CC) $(LDFLAGS) $(REFSOFT_OBJS) $(LDLIBS) $(DLL_SDLLDFLAGS) -o $@
-else ifeq ($(YQ2_OSTYPE), Darwin)
-$(BINDIR)/ref_soft.dylib : $(REFSOFT_OBJS)
-	@echo "===> LD $@"
-	${Q}mkdir -p $(@D)
-	${Q}$(CC) $(LDFLAGS) $(REFSOFT_OBJS) $(LDLIBS) $(IMGDECODE_LDLIBS) $(SDL_DYNAMIC_LOOKUP) -o $@
-else
-$(BINDIR)/ref_soft.so : $(REFSOFT_OBJS)
-	@echo "===> LD $@"
-	${Q}mkdir -p $(@D)
-	${Q}$(CC) $(LDFLAGS) $(REFSOFT_OBJS) $(LDLIBS) $(SDLLDFLAGS) -o $@
-endif
-
 # ref_metal.dylib
 ifeq ($(YQ2_OSTYPE), Darwin)
 $(BINDIR)/ref_metal.dylib : $(REFMETAL_OBJS)
@@ -1731,8 +1617,8 @@ endif
 # frontend sound.c, the window code's SDL-free part vid/glimp_hidpi.c and
 # the video menu's rules menu/vidrules.c)
 # are linked against the stubs in tests/unit/stub_client.c
-# and stub_client_full.c, and three renderer objects, refresh/files/imgscale.c, refresh/files/surf.c
-# and soft/sw_view.c, which need only shared.c, and the MD5 parser refresh/files/md5.c, which
+# and stub_client_full.c, and two renderer objects, refresh/files/imgscale.c and refresh/files/surf.c,
+# which need only shared.c, and the MD5 parser refresh/files/md5.c, which
 # needs only the C library; none of those includes SDL. Three test files include
 # product files that do: the suite needs SDL's headers (vendored on macOS, from
 # the system elsewhere), no SDL library and no game data. `make test` builds and runs it; UPDATE_PINS=1 (exactly 1, any
@@ -1827,7 +1713,6 @@ TEST_OBJS = $(patsubst %,$(TESTDIR)/%,$(filter-out src/backends/unix/main.o,$(SE
 	$(TESTDIR)/src/client/refresh/metal/rm_md5pure.o \
 	$(TESTDIR)/src/client/refresh/metal/rm_pure.o \
 	$(TESTDIR)/src/client/refresh/files/surf.o \
-	$(TESTDIR)/src/client/refresh/soft/sw_view.o \
 	$(patsubst %.c,$(TESTDIR)/%.o,$(TEST_SRCS))
 TEST_BIN = $(TESTDIR)/yq2test
 
@@ -1851,9 +1736,6 @@ $(TESTDIR)/%.o: %.c
 
 $(patsubst %.c,$(TESTDIR)/%.o,$(TEST_SRCS)) : tests/unit/test.h
 $(TESTDIR)/tests/unit/test_bspgraph.o : src/client/refresh/files/models.c
-$(TESTDIR)/tests/unit/test_pvs.o : src/client/refresh/files/pvs.c
-$(TESTDIR)/tests/unit/test_sw_draw.o : src/client/refresh/soft/sw_draw.c
-$(TESTDIR)/tests/unit/test_sw_model.o : src/client/refresh/soft/sw_model.c
 $(TESTDIR)/tests/unit/test_rm_model.o : src/client/refresh/metal/rm_model.c src/client/refresh/metal/rm_warp.c src/client/refresh/metal/rm_light.c
 $(TESTDIR)/tests/unit/test_rm_image.o : src/client/refresh/metal/rm_image.c
 
@@ -1893,7 +1775,14 @@ $(TESTDIR)/tests/unit/test_gfx_saved.o: $(TESTDIR)/vid_checkchanges.inc
 $(TESTDIR)/tests/unit/test_gfx_saved.o: TEST_CFLAGS += -I$(TESTDIR)
 $(TESTDIR)/vid_checkchanges.inc: src/client/vid/vid.c
 	${Q}mkdir -p $(@D)
-	${Q}sed -n -E '/^static const struct .* taken_over\[\]/,/^};/p;/^VID_(TakeOverGL3\(const char|CheckChanges\(void\))/,/^}/{s/^VID_/static void VID_/;p;}' $< > $@
+	${Q}sed -n -E '/^static const struct .* taken_over\[\]/,/^};/p;/^VID_(TakeOverGL3\(const char|NoRenderer\(const char|CheckChanges\(void\))/,/^}/{s/^VID_/static void VID_/;p;}' $< > $@
+
+# test_vid_start.c runs the loading of a renderer too, up to the end of the engine when none starts: the same way
+$(TESTDIR)/tests/unit/test_vid_start.o: $(TESTDIR)/vid_start.inc
+$(TESTDIR)/tests/unit/test_vid_start.o: TEST_CFLAGS += -I$(TESTDIR)
+$(TESTDIR)/vid_start.inc: src/client/vid/vid.c
+	${Q}mkdir -p $(@D)
+	${Q}sed -n -E '/^static const struct .* taken_over\[\]/,/^};/p;/^static .* vid_(why|starting)/p;/^VID_(ShutdownRenderer\(void|LoadRenderer\(void|RendererSays\(int|TakeOverGL3\(const char|NoRenderer\(const char|CheckChanges\(void\))/,/^}/{s/^VID_LoadRenderer/static qboolean VID_LoadRenderer/;s/^VID_/static void VID_/;p;}' $< > $@
 
 # and test_menu_saved.c the speeds of joy_sensitivity, out of sdl3.c: what sets them, and the site in IN_Update
 $(TESTDIR)/tests/unit/test_menu_saved.o: $(TESTDIR)/joy_preset.inc $(TESTDIR)/joy_update.inc
@@ -1940,32 +1829,19 @@ $(TESTDIR)/tests/unit/test_ipfilter.o : src/game/g_svcmds.c
 # SDL's headers (the vendored ones on macOS), and none needs the library.
 $(TESTDIR)/tests/unit/test_game_alloc.o : src/game/savegame/savegame.c
 $(TESTDIR)/tests/unit/test_snd_driver.o : src/client/sound/sdl.c
-$(TESTDIR)/tests/unit/test_soft_buffer.o : $(wildcard src/client/refresh/soft/*.c)
-$(TESTDIR)/tests/unit/test_snd_driver.o $(TESTDIR)/tests/unit/test_soft_buffer.o : TEST_CFLAGS += $(SDLCFLAGS)
+$(TESTDIR)/tests/unit/test_snd_driver.o : TEST_CFLAGS += $(SDLCFLAGS)
 
-# test_soft_buffer.c includes the whole software renderer, of which
-# test_sw_draw.c and test_sw_model.c include parts over stubs of their own.
-# So the names it defines are its own: hidden, then made local ("ld -r" does
-# that to hidden names), and no other object can clash with one or take it.
-# GetRefAPI alone stays, since Q2_DLL_EXPORTED makes it visible.
+# A test that includes files which the suite links too or has stubs for: the
+# names it defines are its own, hidden, then made local ("ld -r" does that to
+# hidden names), so no other object can clash with one or take it.
 ifeq ($(YQ2_OSTYPE), Darwin)
 TEST_LOCALIZE = $(LD) -r -arch $(YQ2_ARCH) $@ -o $@.local && mv $@.local $@
 else
 TEST_LOCALIZE = objcopy --localize-hidden $@
 endif
-$(TESTDIR)/tests/unit/test_soft_buffer.o : TEST_CFLAGS += -fvisibility=hidden
-$(TESTDIR)/tests/unit/test_soft_buffer.o : TEST_PRIVATE = yes
-
-# test_soft_border.c (FIX515) includes that renderer too, with the client's
-# screen, console and view. The suite links the screen itself and has stubs
-# for the other two, so the names here are this object's own
-$(TESTDIR)/tests/unit/test_soft_border.o : $(wildcard src/client/refresh/soft/*.c)
-$(TESTDIR)/tests/unit/test_soft_border.o : src/client/cl_console.c src/client/cl_screen.c src/client/cl_view.c
-$(TESTDIR)/tests/unit/test_soft_border.o : TEST_CFLAGS += $(SDLCFLAGS) -fvisibility=hidden
-$(TESTDIR)/tests/unit/test_soft_border.o : TEST_PRIVATE = yes
 
 # test_menu_hold.c (FIX533) includes the client's screen and view and the
-# Metal renderer's decision for the view behind a menu, in the same way
+# Metal renderer's decision for the view behind a menu
 $(TESTDIR)/tests/unit/test_menu_hold.o : src/client/cl_screen.c src/client/cl_view.c src/client/refresh/metal/rm_hold.c
 $(TESTDIR)/tests/unit/test_menu_hold.o : TEST_CFLAGS += -fvisibility=hidden
 $(TESTDIR)/tests/unit/test_menu_hold.o : TEST_PRIVATE = yes

@@ -1,13 +1,13 @@
 #!/bin/sh
 # Invariant: the static-link build mode (Makefile STATIC_MODULES=1,
-# TASK20) links the game and one renderer into the client executable
+# TASK20) links the game and Metal into the client executable
 # with nothing shared between the three, and loads no library.
 #
 # Every decision here is taken from the build's artifacts (nm, otool,
 # the executable's strings), never from a line the engine prints.
 #
 # Default (the gate): "make STATIC_MODULES=1 static_modules" in a scratch
-# STATIC_ROOT builds the game module and the soft renderer (the objects
+# STATIC_ROOT builds the game module and the Metal renderer (the objects
 # only, no SDL link) and checks each combined object:
 #   (a) its only global definition is its entry point (_GetGameAPI,
 #       _GetRefAPI), so no helper of one module can be named by another
@@ -82,14 +82,14 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/static-modules.XXXXXX")
 trap 'rm -rf "${tmp:?}"' EXIT
 root=$tmp/static
 jobs=${CHECK_JOBS:-4}
-renderer=soft
+renderer=metal
 extra=${STATIC_CHECK_MAKE_ARGS:-}
 
 start=$(date +%s)
 target=static_modules
 [ "$full" = 1 ] && target=client
 # shellcheck disable=SC2086 # extra is a word list
-if ! make -j"$jobs" QUIET=1 STATIC_MODULES=1 STATIC_RENDERER=$renderer STATIC_ROOT="$root" $extra $target >"$tmp/build.log" 2>&1; then
+if ! make -j"$jobs" QUIET=1 STATIC_MODULES=1 STATIC_ROOT="$root" $extra $target >"$tmp/build.log" 2>&1; then
 	tail -n 30 "$tmp/build.log"
 	echo "check-static-modules: the build failed (make STATIC_MODULES=1 $target)"
 	exit 1

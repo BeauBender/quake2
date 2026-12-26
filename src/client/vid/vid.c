@@ -424,9 +424,8 @@ const char* lib_ext = "so";
 
 #ifdef STATIC_MODULES
 /*
- * Static build (Makefile STATIC_MODULES=1): one renderer, named by
- * STATIC_RENDERER_NAME, is linked into the executable and GetRefAPI
- * is resolved at link time. No renderer library is ever opened.
+ * Static build (Makefile STATIC_MODULES=1): Metal is linked into the
+ * executable and GetRefAPI is resolved at link time. No renderer library is ever opened.
  */
 refexport_t GetRefAPI(refimport_t imp);
 #endif
@@ -449,7 +448,7 @@ qboolean
 VID_HasRenderer(const char *renderer)
 {
 #ifdef STATIC_MODULES
-	return strcmp(renderer, STATIC_RENDERER_NAME) == 0;
+	return strcmp(renderer, VID_DEFAULT_RENDERER) == 0;
 #else
 	char reflib_path[MAX_OSPATH] = {0};
 
@@ -856,9 +855,9 @@ VID_TakeOverGL3(const char *renderer)
 		const qboolean take = was && isfinite(was->value) && (was->value != taken_over[i].old_default) &&
 			(!now || (now->value == (float)strtod(taken_over[i].new_default, NULL)));
 
-		/* Metal registers these as saved. Where it does not start, this time
-		   or later, they are saved all the same, as the mark is, or they
-		   would be gone when it starts again. */
+		/* Metal registers these as saved. Under a library of the player's own
+		   they are saved all the same, as the mark is, or they would be gone
+		   when Metal starts again. */
 		if (take || now)
 		{
 			Cvar_Get(taken_over[i].name, taken_over[i].new_default, CVAR_ARCHIVE);
@@ -897,7 +896,7 @@ VID_LoadRenderer(void)
 	Com_Printf("----- refresher initialization -----\n");
 
 #ifdef STATIC_MODULES
-	snprintf(reflib_name, sizeof(reflib_name), "ref_%s (linked in)", STATIC_RENDERER_NAME);
+	snprintf(reflib_name, sizeof(reflib_name), "ref_%s (linked in)", VID_DEFAULT_RENDERER);
 
 	/* Only the linked renderer exists in this build. A different
 	   vid_renderer is not changed: it is archived, and the dynamic
@@ -905,7 +904,7 @@ VID_LoadRenderer(void)
 	if (!VID_HasRenderer(vid_renderer->string))
 	{
 		Com_Printf("Renderer %s is not in this build, only %s is linked in.\n",
-				vid_renderer->string, STATIC_RENDERER_NAME);
+				vid_renderer->string, VID_DEFAULT_RENDERER);
 	}
 	Com_Printf("Using the linked-in renderer: %s\n", reflib_name);
 #else
@@ -964,7 +963,7 @@ VID_LoadRenderer(void)
 	// Declare the refresher as active.
 	ref_active = true;
 #ifdef STATIC_MODULES
-	Q_strlcpy(vid_loaded_renderer, STATIC_RENDERER_NAME, sizeof(vid_loaded_renderer));
+	Q_strlcpy(vid_loaded_renderer, VID_DEFAULT_RENDERER, sizeof(vid_loaded_renderer));
 #else
 	Q_strlcpy(vid_loaded_renderer, vid_renderer->string, sizeof(vid_loaded_renderer));
 #endif
@@ -1024,28 +1023,65 @@ VID_LoadRenderer(void)
 	return true;
 }
 
+/* A box over the desktop, where nobody reads a terminal: an app that was
+   opened as one, and the phone's. */
+static void
+VID_FatalBox(const char *text)
+{
+#ifdef __APPLE__
+#if TARGET_OS_OSX
+	if (!VID_OpenedByFinder())
+	{
+		return;
+	}
+#endif
+	if (!SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Quake II", text, NULL))
+	{
+		Com_Printf("The alert failed: %s\n", SDL_GetError());
+	}
+#endif
+}
+
 /*
- * Checks if a renderer changes was requested and executes it.
- * Inclusive fallback through all renderers. :) After the last
- * of them the one that ran before is tried, once (TASK366).
+ * No renderer runs, so the game ends, and the player reads why: in the
+ * log, in the terminal and in a box (TASK382). A pin run has nobody who
+ * would close a box.
+ */
+static void
+VID_NoRenderer(const char *why)
+{
+	char text[1280];
+
+	Com_sprintf(text, sizeof(text), "Quake II cannot start its graphics and has to end.\n%s", why);
+
+	/* a name or a reason may be cut inside a character, and the system ends
+	   the program where it is to show a text that is no UTF-8 */
+	for (char *c = text; *c; c++)
+	{
+		if (*c & 0x80)
+		{
+			*c = '?';
+		}
+	}
+
+	Com_Printf("%s", text);
+
+	if (!CL_PinsRun())
+	{
+		VID_FatalBox(text);
+	}
+
+	Com_Error(ERR_FATAL, "%s", text);
+}
+
+/*
+ * Checks if a renderer changes was requested and executes it. Metal is
+ * the renderer of the game: a library of the player's own that does not
+ * start gives way to it, once, and without Metal the game ends (TASK382).
  */
 void
 VID_CheckChanges(void)
 {
-	static const char *r_order[] = {
-#ifdef STATIC_MODULES
-		/* the one renderer this build links in; any other
-		   vid_renderer value falls back to it */
-		STATIC_RENDERER_NAME
-#else
-#ifdef __APPLE__
-		"metal",
-#endif
-		"soft"
-#endif
-	};
-	static const int r_order_len = ARRLEN(r_order);
-
 	// Hack around renderers that still abuse vid_fullscreen
 	// to communicate restart requests to the client.
 	ref_restart_t rs;
@@ -1065,15 +1101,16 @@ VID_CheckChanges(void)
 	}
 
 #ifndef STATIC_MODULES
-	/* The OpenGL renderers are gone (TASK382). A configuration that names
-	   one gets the default, and its library is not looked for: an old one
-	   may still lie beside the program. The new name is saved, so this is
+	/* The OpenGL and the software renderers are gone (TASK382). A
+	   configuration that names one gets the default, and its library is
+	   not looked for: an old one may still lie beside the program. The new name is saved, so this is
 	   said once. This comes before VID_TakeOverGL3 below, which gives a player's
 	   settings to Metal alone. A pin run ends below instead, as with any
 	   other name. A static build starts the renderer that it has and leaves
 	   the name to the normal build, which may share the configuration. */
 	if (rs == RESTART_FULL && !CL_PinsRun() &&
-		(!Q_stricmp(vid_renderer->string, "gl1") || !Q_stricmp(vid_renderer->string, "gl3")))
+		(!Q_stricmp(vid_renderer->string, "gl1") || !Q_stricmp(vid_renderer->string, "gl3") ||
+			!Q_stricmp(vid_renderer->string, "soft")))
 	{
 		Com_Printf("The renderer %s was removed, using %s.\n", vid_renderer->string, VID_DEFAULT_RENDERER);
 		Cvar_Set("vid_renderer", VID_DEFAULT_RENDERER);
@@ -1082,11 +1119,19 @@ VID_CheckChanges(void)
 
 	if (rs == RESTART_FULL)
 	{
-		/* empty at the engine's start */
-		char before[sizeof(vid_loaded_renderer)];
+		/* what Metal and GLimp_InitGraphics write where a mode does not work */
+		static const char *const window[] = { "r_mode", "vid_fullscreen", "vid_rate" };
 		char why[1024] = "";	/* a line for each renderer that did not start */
+		char asked[ARRLEN(window)][32];
+		int servers[ARRLEN(window)];
+		qboolean there[ARRLEN(window)];
 
-		Q_strlcpy(before, vid_loaded_renderer, sizeof(before));
+		for (int i = 0; i < ARRLEN(window); i++)
+		{
+			there[i] = Cvar_Exists(window[i]);
+			Q_strlcpy(asked[i], Cvar_VariableString(window[i]), sizeof(asked[i]));
+			servers[i] = Cvar_ServerWrote(window[i]);
+		}
 
 		/* the client's jobs first: one may use the renderer's device */
 		CL_JobsEnd(CL_JOBS_VID_RESTART);
@@ -1100,10 +1145,10 @@ VID_CheckChanges(void)
 		cl.refresh_prepped = false;
 		cl.cinematicpalette_active = false;
 
-		if (!before[0])
+		if (!vid_loaded_renderer[0])	/* the engine's start */
 		{
 #ifdef STATIC_MODULES
-			VID_TakeOverGL3(STATIC_RENDERER_NAME);
+			VID_TakeOverGL3(VID_DEFAULT_RENDERER);
 #else
 			VID_TakeOverGL3(vid_renderer->string);
 #endif
@@ -1116,15 +1161,25 @@ VID_CheckChanges(void)
 		// Mkay, let's try our luck.
 		while (!VID_LoadRenderer())
 		{
-			int next_test = 0;
-			const char *next;
+			/* on its way it may have tried another mode, which is not
+			   what the next one is to run, nor what is to be saved. One
+			   that nobody had registered stays so, and Metal gives it its
+			   default: r_mode, at the first start of all */
+			for (int i = 0; i < ARRLEN(window); i++)
+			{
+				if (there[i])
+				{
+					Cvar_PutBack(window[i], asked[i], servers[i]);
+				}
+			}
+			vid_fullscreen->modified = false;
 
 #ifdef STATIC_MODULES
-			/* one renderer, no fallback: never write vid_renderer */
-			Com_Error(ERR_FATAL, "No usable renderer found!\n%s: %s\n", STATIC_RENDERER_NAME, vid_why);
+			/* the one that this build has: never write vid_renderer, which may name another */
+			Com_sprintf(why, sizeof(why), "%s: %s\n", VID_DEFAULT_RENDERER, vid_why);
+			VID_NoRenderer(why);
 			return;
-#endif
-
+#else
 			/* Pin harness: frames filed under one renderer's name must
 			   come from that renderer, so never fall back while capturing. */
 			if (CL_PinsRun())
@@ -1136,30 +1191,15 @@ VID_CheckChanges(void)
 
 			Q_strlcat(why, va("%.32s: %s\n", vid_renderer->string, vid_why), sizeof(why));
 
-			if (strcmp(vid_renderer->string, before) == 0)
+			if (!strcmp(vid_renderer->string, VID_DEFAULT_RENDERER))
 			{
-				before[0] = '\0';	/* that was its try */
-			}
-
-			for (int i = 0; i < r_order_len; i++)
-			{
-				if (strcmp(vid_renderer->string, r_order[i]) == 0)
-				{
-					next_test = i + 1;
-					break;
-				}
-			}
-
-			next = (next_test < r_order_len) ? r_order[next_test] : before;
-
-			if (!next[0])
-			{
-				Com_Error(ERR_FATAL, "No usable renderer found!\n%s", why);
+				VID_NoRenderer(why);
 				return;
 			}
 
-			Com_Printf("Retrying with %s...\n", next);
-			Cvar_Set("vid_renderer", next);
+			Com_Printf("Retrying with %s...\n", VID_DEFAULT_RENDERER);
+			Cvar_Set("vid_renderer", VID_DEFAULT_RENDERER);
+#endif
 		}
 
 		// Unblock the client.

@@ -873,14 +873,14 @@ TEST(mkdir_fixed_name_held_by_a_directory)
 	void *handle = NULL;
 
 	t_write_file("f266/console_history.txt/x", "", 0);
-	t_write_file("f266/ref_soft.dylib/x", "", 0);
+	t_write_file("f266/ref_mylib.dylib/x", "", 0);
 
 	Com_sprintf(path, sizeof(path), "%s/f266/console_history.txt", t_tmpdir());
 	T_REQUIRE(is_dir(path));
 	T_CHECK(Q_fopen(path, "r") == NULL);
 	T_CHECK(Q_fopen(path, "w") == NULL);
 
-	Com_sprintf(path, sizeof(path), "%s/f266/ref_soft.dylib", t_tmpdir());
+	Com_sprintf(path, sizeof(path), "%s/f266/ref_mylib.dylib", t_tmpdir());
 	T_REQUIRE(is_dir(path));
 	T_CHECK(!Sys_IsFile(path));
 	t_console_reset();

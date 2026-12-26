@@ -40,8 +40,8 @@ Game data is not in this repository and is required to run anything; see
 [doc/020_installation.md](doc/020_installation.md).
 
 Gameplay, the network protocol and savegames are unchanged in every mode,
-and no mode changes the game module, whose API is unchanged. The look is unchanged in the default setup: the stock
-renderers, and the Metal renderer with its default presentation, Stock.
+and no mode changes the game module, whose API is unchanged. The look is unchanged in the default setup: the Metal
+renderer with its default presentation, Stock.
 Every other look and effect below is optional.
 
 ## What this fork adds
@@ -150,8 +150,8 @@ it on and where it is documented; cvars are described in
   Metal renderer unable to start. PNG, JPEG and TGA textures are decoded
   with Apple's ImageIO. See [CLAUDE.md](CLAUDE.md) and
   [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md).
-* **Static modules.** `make STATIC_MODULES=1 STATIC_RENDERER=metal client`
-  links the game and one renderer into the executable, with no `dlopen`.
+* **Static modules.** `make STATIC_MODULES=1 client`
+  links the game and the Metal renderer into the executable, with no `dlopen`.
   It is the way to the platforms that forbid loading code at run time; a
   code mod in a game directory is not loaded in that build.
 * **MD5 models in the Metal renderer.** `import_md5 <pak>` copies the
@@ -166,8 +166,9 @@ Removed, to shrink what has to be trusted
 
 * HTTP downloads and libcurl
 * the OpenAL sound backend; SDL audio is the only backend
-* the older hardware renderers; Metal is the only one, beside the
-  software renderer
+* the older renderers; Metal is the only one, and the game does not run
+  on a system without it. The dedicated server and the game library still
+  build on other systems
 * zip pack files; packs are `.pak` only
 * CMake and the Windows build scripts; GNU Make is the only build
 * SDL2 support; SDL3 is the only SDL
@@ -225,7 +226,7 @@ never be committed to this repository.
 1. Build the engine:
 
    ```sh
-   make                      # client, server, game and the renderers, into release/
+   make                      # client, server, game and the renderer, into release/
    make server game          # the parts that need no SDL
    scripts/test.sh           # the gate; every commit must pass it
    ```

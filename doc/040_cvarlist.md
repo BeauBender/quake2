@@ -13,7 +13,6 @@ have been renamed. The prefixes are:
 * `r_`: Common to all renderers.
 * `s_`: Sound system.
 * `sv_`: Server 
-* `sw_`: Software renderer.
 * `vid_`: Video backend.
 
 All cvars may be given at command line through `+set cvar value` or
@@ -605,11 +604,7 @@ In the menu each setting of this section that the menu has applies at once.
   to cover the window, centred across and anchored at the console's
   lower edge, and what lies outside the window is cropped: the top of
   the picture on a wide window, its sides on a narrow one. On a 4:3
-  window it draws the same as `0`. The software renderer refuses a
-  picture that leaves the window, which this one does on a window narrower
-  than 4:3. It therefore always stretches (it could draw the cropped
-  rectangle on a window as wide as 4:3 or wider, but is kept the same). The renderer that is loaded decides, not
-  `vid_renderer`, which may have been changed without a `vid_restart`. Defaults to `0`. Saved with the
+  window it draws the same as `0`. Defaults to `0`. Saved with the
   configuration.
 
 * **cl_gun**: Decides whether the gun is drawn. If set to `0` the gun
@@ -777,7 +772,7 @@ In the menu each setting of this section that the menu has applies at once.
   has 59.95hz.
 
 * **vid_gamma**: The value used for gamma correction. Higher values look
-  brighter. The software renderer takes a change at once. The Metal
+  brighter. The Metal
   renderer computes its tables at its start, so it needs a `vid_restart`.
   The brightness slider in the video menu sets it: the Metal renderer
   restarts by itself when the page is left, with the others it applies
@@ -860,8 +855,10 @@ In the menu each setting of this section that the menu has applies at once.
   only the presets' cvars and only numbers, and empties it. The first
   word, `preset=<number>:...`, is the preset applied last (`0` Performance,
   `1` Balanced, `2` Quality); it is there alone when a server had written
-  every setting. After a preset that the renderer does not start with it
-  is as it was before that one.
+  every setting. When another library than Metal runs after a preset, one
+  that `vid_renderer` named meanwhile, the settings and this are as they were before
+  that preset. Where Metal itself does not start the game ends, and the
+  preset and this stay in the configuration.
   In the menu it applies when the page is left with a preset chosen, and
   "restore my settings" at once.
 
@@ -918,26 +915,25 @@ In the menu each setting of this section that the menu has applies at once.
   scaler there is no Ray traced, and the smaller sizes of Enhanced use the
   spatial one (`r_metalfx 1`); without that one too they are left out. In
   the video menu a preset is written as the page is left, as a page is
-  opened from it, or by "apply" with another renderer, video mode or
+  opened from it, or by "apply" with another video mode or
   fullscreen. The look that was chosen is in the first word of the save,
   `preset=<number>:<r_presentation>:<r_metalfx_scale>`, with `:hdr` after it
   where Quality turned HDR on, so the preset stays
   in force when the size of the frame or the display changes. An older version wrote
   `preset=<number>` alone, which is still read.
 
-* **vid_renderer**: Selects the renderer library: `metal`, the native
-  Metal renderer and the default on macOS, or `soft`, the software
-  renderer (the default elsewhere). Any other name starts Metal, unless a
-  renderer library of that name lies beside the game's binary. `gl1` and
-  `gl3`, two renderers that were removed, always start the default, also
+* **vid_renderer**: Selects the renderer library: `metal`, the Metal
+  renderer, the default and the only one of the game. Any other name
+  starts Metal too, unless a renderer library of that name (one of your
+  own) lies beside the game's binary. `gl1`, `gl3` and `soft`, three
+  renderers that were removed, always start Metal, also
   with an old library of theirs beside the binary: the game says so and
   saves the new name, so it is said once, but at every start where an
-  `autoexec.cfg` sets the old one. When the
-  selected renderer fails to load the next one is tried, in the order
-  `metal` (macOS only), `soft`; and after `soft` the one that ran before,
-  if one did, once. The name that runs is saved. When none starts the
-  game ends with a message that says why, for each that was tried. The video menu shows a
-  name it does not know as `[Custom]`. The library
+  `autoexec.cfg` sets the old one. When a library of your own fails to
+  load, Metal is started and its name saved. When Metal does not start the
+  game ends with a message that says why, for each that was tried, and
+  the settings stay as they were. The video menu has no item for the
+  renderer. The library
   is always one in the directory of the game's binary: a value with a
   path in it (`/`, `\`, `:` or `..`) names no renderer, whoever writes
   it. The iOS build has `metal` linked in, uses it whatever this cvar
@@ -1046,21 +1042,6 @@ The Metal renderer reads these under the names they had before it.
 * **gl1_waterwarp**: Intensity of the "squeeze/stretch" effect on the
   FOV when diving underwater. Can be any floating point number, `0`
   disables it (Vanilla Quake II look). Default `1.0`.
-
-
-## Graphics (Software only)
-
-* **sw_gunzposition**: Z offset for the gun. In the original code this
-  was always `0`, which will draw the gun too near to the player if a
-  custom gun field of view is used. Defaults to `8`, which is more or
-  less optimal for the default gun field of view of 80.
-
-* **sw_colorlight**: enable experimental color lighting.
-
-* **sw_texture_filtering**: With `1` the edges of a texture's pixels are
-  softened with a dither pattern, `0` (the default) draws them as they are.
-  Saved with the configuration.
-  In the menu it applies at once.
 
 
 ## Graphics (Metal only)

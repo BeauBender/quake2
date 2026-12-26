@@ -15,7 +15,7 @@ without it stops the report with a line that says so.
 
   report.py check-out DIR
   report.py run --out DIR --basedir DATA [--engine-dir DIR] [--factor 2|4]
-                [--runs N] [--backends scale2x,metalfx,vt] [--renderer soft]
+                [--runs N] [--backends scale2x,metalfx,vt] [--renderer metal]
                 [--names a,b,...] [--bound S]
 """
 
@@ -331,7 +331,7 @@ def main(argv):
     p.add_argument("--factor", type=int, default=2)
     p.add_argument("--runs", type=int, default=3)
     p.add_argument("--backends", default=",".join(BACKENDS))
-    p.add_argument("--renderer", default="soft")
+    p.add_argument("--renderer", default="metal")
     p.add_argument("--names", default="")
     p.add_argument("--bound", type=int, default=600)
     return run(p.parse_args(argv[1:]))

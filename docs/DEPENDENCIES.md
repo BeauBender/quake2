@@ -65,13 +65,11 @@ Audited items (small files that stay) first, then the larger vendored files that
 | `src/game/savegame/tables/spawnfunc_decs.h` | Project file; hand-written | n/a | GPL-2-or-later | `16197400c4a940b363ac680ca31cd44a5ba134344491ef1420ba74c6ed18dfbf` | Audited, KEEP (TASK15) |
 | `src/game/savegame/tables/spawnfunc_list.h` | Project file; hand-written | n/a | GPL-2-or-later | `1d9cbed8dcc8fe20e4905f917837ab520a0f0f90d1b4e2bc1dd4c0cd46c85c4e` | Audited, KEEP (TASK15) |
 | `src/game/savegame/tables/stfields.h` | Project file; hand-written | n/a | GPL-2-or-later | `e5f8fe9accf0c61038db32de73a94584b5566b624070eccac7755f9ba24b1400` | Audited, KEEP (TASK15) |
-| `src/client/refresh/files/stb_image_resize.h` | stb, http://github.com/nothings/stb | v0.97 | Public domain / MIT (dual, stated in file) | `6a0e75adbabb48df9031c2e39ccd97437bb226fe31e7d4a01c7bf70a18d32ec6` | Kept by TASK11: `ResizeSTB` (`src/client/refresh/files/image.c`) resamples with it, for `ref_soft`'s high-colour replacements |
 | `src/client/sound/header/stb_vorbis.h` | stb_vorbis, http://nothings.org/stb_vorbis/ | v1.22 | Public domain / MIT (dual, stated in file) | `0bec65a0408e902b12da70ec5c3c7874434c5eecc4e0c7174a82d2bb34f8f062` | Keep-or-replace decision: INFORM1 / TASK10 |
 
 Notes:
 
 - `src/client/input/gyro.c` and `gyro.h` are also reproduced in the top-level `LICENSE`.
-- `src/client/refresh/files/stb_image_resize.h` stays (TASK11): it is a resampler, not a parser of untrusted bytes, and replacing it would change the pixels `ref_soft` draws.
 
 ## Removed from the tree
 
@@ -84,3 +82,4 @@ Notes:
 | `src/client/curl/` | TASK3 (#54) | 2026-10-18 | git history |
 | `src/client/refresh/gl1/glad-gles1/` and `src/client/refresh/gl3/glad-gles3/` (glad 0.1.36 GLES loaders: `glad.h`, `khrplatform.h`, `glad.c` each) | TASK5 (#53) | 2026-10-19 | git history; the GLES1 and GLES3 renderers were removed with them |
 | `src/client/refresh/gl3/glad/include/glad/glad.h` and `src/client/refresh/gl3/glad/src/glad.c` (glad 0.1.36, sha256 `d1821b801c6cfdaf4e043ac8d741276d90146bb606fe59a9f3b4e79cffdc0637` and `df8817d94def921c499a145467803b8e42dad380bd4cb8177729beeed8a9affc`), `src/client/refresh/gl3/glad/include/KHR/khrplatform.h` (`7b1e01aaa7ad8f6fc34b5c7bdf79ebf5189bb09e2c4d2e79fc5d350623d11e83`), `src/client/refresh/gl3/header/HandmadeMath.h` (v1.5.0, `b47dbb1ed7e1125b08fd55a34d536c7e058ca5b61acd9c88b316670d196cefc8`), `src/client/refresh/gl3/header/DG_dynarr.h` (`42e3570e3603c291e60b941e12a79c1fc0bb05361ff4ad0964957871550a3d02`) | TASK382 (#1654) | 2026-12-25 | git history; tag `last-four-renderers`; the OpenGL 3.2 renderer was removed with them ([record 0020](decisions/0020-metal-only.md)) |
+| `src/client/refresh/files/stb_image_resize.h` (v0.97, sha256 `6a0e75adbabb48df9031c2e39ccd97437bb226fe31e7d4a01c7bf70a18d32ec6`) | TASK382 (#1654) | 2026-12-26 | git history; only the software renderer resampled with it, and went with it (record 0020) |

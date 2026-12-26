@@ -254,9 +254,6 @@ CL_PrepRefresh(void)
 		return;
 	}
 
-	SCR_AddDirtyPoint(0, 0);
-	SCR_AddDirtyPoint(viddef.width - 1, viddef.height - 1);
-
 	/* let the refresher load the map */
 	if (!CL_MapName(cl.configstrings[CS_MODELS + 1], mapname, sizeof(mapname)))
 	{
@@ -765,10 +762,6 @@ V_RenderView(float stereo_separation)
 		fprintf(log_stats_file, "%i,%i,%i,", r_numentities,
 				r_numdlights, r_numparticles);
 	}
-
-	SCR_AddDirtyPoint(scr_vrect.x, scr_vrect.y);
-	SCR_AddDirtyPoint(scr_vrect.x + scr_vrect.width - 1,
-			scr_vrect.y + scr_vrect.height - 1);
 
 	SCR_DrawCrosshair();
 }

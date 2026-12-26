@@ -27,94 +27,6 @@
 #include "../ref_shared.h"
 
 /*
- * The model load in progress (FIX135). Mod_ForName names a slot and loads
- * the file, and a loader refuses a bad model with Com_Error, which longjmps:
- * nothing after it runs, so the slot would stay named and empty (a
- * reconnect would get it back from the cache) and the file buffer would
- * leak. Mod_ForName records the load with Mod_LoadBegin and closes it with
- * Mod_LoadEnd. A load still open when the next Mod_ForName or Mod_FreeAll
- * runs was refused: Mod_LoadAbandon returns its slot, for the renderer to
- * free and clear (Mod_Free), and the file buffer, for ri.FS_FreeFile.
- * Keeping this here, not at each of the refusals, covers every loader
- * (BSP, alias, sprite) and the ones added later. ref_metal frees its
- * unfinished slots itself (RM_FreeUnfinished).
- */
-static void *mod_loadslot;
-static void *mod_loadbuf;
-static void *mod_loadhunk;
-
-void
-Mod_LoadBegin(void *slot, void *buf)
-{
-	mod_loadslot = slot;
-	mod_loadbuf = buf;
-	mod_loadhunk = NULL;
-}
-
-void
-Mod_LoadEnd(void)
-{
-	mod_loadslot = NULL;
-	mod_loadbuf = NULL;
-	mod_loadhunk = NULL;
-}
-
-/*
- * The alias and sprite loaders hold their hunk in a local until they
- * return it, and the skin lookups between Hunk_Begin and the return can
- * Com_Error (FIX140). They record it here for those calls (NULL after), so
- * Mod_ReclaimUnfinished frees it. The slot's extradata is still NULL then,
- * so the hunk is not freed twice.
- */
-void
-Mod_LoadHunk(void *hunk)
-{
-	mod_loadhunk = hunk;
-}
-
-/* the unfinished load's slot (NULL when none) and, in *buf, its file buffer */
-void *
-Mod_LoadAbandon(void **buf)
-{
-	void *slot = mod_loadslot;
-
-	*buf = mod_loadbuf;
-	Mod_LoadEnd();
-
-	return slot;
-}
-
-/*
- * What the renderers run at the start of Mod_ForName and Mod_FreeAll: an
- * unfinished load's slot goes to mod_free (the renderer's Mod_Free, which
- * unmaps the hunk the load may have begun and clears the slot) and its file
- * buffer to free_file (ri.FS_FreeFile).
- */
-void
-Mod_ReclaimUnfinished(void (*mod_free)(void *slot), void (*free_file)(void *buf))
-{
-	void *buf;
-	void *hunk = mod_loadhunk;
-	void *slot = Mod_LoadAbandon(&buf);
-
-	if (slot)
-	{
-		if (hunk)
-		{
-			Hunk_Free(hunk);
-		}
-
-		mod_free(slot);
-
-		/* NULL while the file was still being read */
-		if (buf)
-		{
-			free_file(buf);
-		}
-	}
-}
-
-/*
 =================
 Mod_LoadAliasModel/Mod_LoadMD2
 =================
@@ -317,7 +229,7 @@ Mod_LoadMD2 (const char *mod_name, const void *buffer, int modfilelen,
 			pouttri[i].index_xyz[j] = LittleShort (pintri[i].index_xyz[j]);
 			pouttri[i].index_st[j] = LittleShort (pintri[i].index_st[j]);
 
-			/* the software renderer indexes the frame's vertices and
+			/* a renderer indexes the frame's vertices and
 			   the st list by them (FIX3) */
 			if (pouttri[i].index_xyz[j] < 0
 				|| pouttri[i].index_xyz[j] >= pheader->num_xyz
@@ -420,8 +332,7 @@ Mod_LoadMD2 (const char *mod_name, const void *buffer, int modfilelen,
 			__func__, mod_name, poutcmd[pheader->num_glcmds-1]);
 	}
 
-	// register all skins; a refusal in find_image frees the hunk (FIX140)
-	Mod_LoadHunk(extradata);
+	// register all skins
 	memcpy ((char *)pheader + pheader->ofs_skins, (char *)pinmodel + pheader->ofs_skins,
 		pheader->num_skins*MAX_SKINNAME);
 	for (i=0 ; i<pheader->num_skins ; i++)
@@ -429,8 +340,6 @@ Mod_LoadMD2 (const char *mod_name, const void *buffer, int modfilelen,
 		skins[i] = find_image((char *)pheader + pheader->ofs_skins + i*MAX_SKINNAME,
 			it_skin);
 	}
-
-	Mod_LoadHunk(NULL);
 
 	*type = mod_alias;
 
@@ -493,8 +402,6 @@ Mod_LoadSP2 (const char *mod_name, const void *buffer, int modfilelen,
 	}
 
 	/* byte swap everything */
-	Mod_LoadHunk(extradata);
-
 	for (i = 0; i < sprout->numframes; i++)
 	{
 		sprout->frames[i].width = LittleLong(sprin->frames[i].width);
@@ -505,8 +412,6 @@ Mod_LoadSP2 (const char *mod_name, const void *buffer, int modfilelen,
 
 		skins[i] = find_image((char *)sprout->frames[i].name, it_sprite);
 	}
-
-	Mod_LoadHunk(NULL);
 
 	*type = mod_sprite;
 
@@ -908,7 +813,6 @@ Mod_LoadVertexes(const char *name, mvertex_t **vertexes, int *numvertexes,
 	out = Hunk_Alloc((count + extra)*sizeof(*out));
 
 	/*
-	 * FIXME: Recheck with soft render
 	 * Fix for the problem where the games dumped core
 	 * when changing levels.
 	 */
@@ -950,7 +854,7 @@ Mod_LoadLighting(byte **lightdata, const byte *mod_base, const lump_t *l)
 =================
 Mod_LoadTexinfo
 
-extra for skybox in soft render
+extra: records of zero after the last
 =================
 */
 void

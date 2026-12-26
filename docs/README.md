@@ -70,8 +70,8 @@ ships with releases; `docs/` (this directory) is for working on the code.
 | `src/common/` | Engine core shared by client and server: cvars, command buffer, filesystem, network channel and messages, collision BSP |
 | `src/server/` | Server side of the engine, linked into `quake2` and `q2ded` |
 | `src/client/` | Client: parsing server messages (`cl_parse.c`), downloads (`cl_download.c`), input, menus, sound, video |
-| `src/client/refresh/` | Renderers built as separate modules: `soft`, `metal`, plus `files/` with the asset loaders they share (`imgdecode.c`, the PNG, JPEG and TGA decoder over ImageIO, is also linked into the client) |
-| `src/client/refresh/metal/` | `ref_metal`, the native Metal renderer, macOS only, built by `make` there (design and as-built record: `docs/plans/ref-metal-native.md`); `vid_renderer metal`, the default on macOS, in the video menu there only; C with an Objective-C back end behind `header/rmb.h` (its `rmb_*.m` files call each other through `header/rmb_internal.h`), checked by `tests/check-ref-metal.sh` |
+| `src/client/refresh/` | The renderer, `metal`, built as a module of its own, and `files/` with the asset loaders behind it (`imgdecode.c`, the PNG, JPEG and TGA decoder over ImageIO, is also linked into the client) |
+| `src/client/refresh/metal/` | `ref_metal`, the native Metal renderer, macOS only, built by `make` there (design and as-built record: `docs/plans/ref-metal-native.md`); the only renderer (record 0020); C with an Objective-C back end behind `header/rmb.h` (its `rmb_*.m` files call each other through `header/rmb_internal.h`), checked by `tests/check-ref-metal.sh` |
 | `src/game/` | The game module: gameplay, monsters, weapons, savegames (`savegame/`) |
 | `src/backends/` | OS specifics: `unix`, `windows`, `generic` |
 | `src/win-wrapper/` | Windows launcher wrapper |

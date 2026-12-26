@@ -45,7 +45,28 @@
 #include <sys/mman.h>
 #include <unistd.h>
 
+/* the hunks that the loaders of models.c began and did not free: a refusal leaves none */
+static int t_hunks;
+
+static void *
+t_hunk_begin(int maxsize)
+{
+	t_hunks++;
+	return Hunk_Begin(maxsize);
+}
+
+static void
+t_hunk_free(void *base)
+{
+	t_hunks--;
+	Hunk_Free(base);
+}
+
+#define Hunk_Begin t_hunk_begin
+#define Hunk_Free t_hunk_free
 #include "../../src/client/refresh/files/models.c"
+#undef Hunk_Begin
+#undef Hunk_Free
 #include "placedmap.h"
 
 /* Each renderer supplies this; the node loader never calls it. */
@@ -1405,51 +1426,6 @@ TEST(bspcheck_node_faces_once)
 }
 
 /*
- * A refused map leaves no named slot behind (FIX135). Mod_ForName names the
- * slot and loads the file; the refusal is a Com_Error, which longjmps, so
- * nothing after it runs. The loader records the load in progress
- * (Mod_LoadBegin), Mod_LoadEnd closes it, and the next Mod_ForName or
- * Mod_FreeAll takes an unfinished one back (Mod_LoadAbandon): the slot to
- * clear and the file buffer to free.
- */
-TEST(slot_refused_load_is_abandoned)
-{
-	char slot[MAX_QPATH];
-	char buf[16];
-	void *freed = NULL;
-
-	/* nothing in progress: nothing to take back */
-	T_CHECK(Mod_LoadAbandon(&freed) == NULL);
-	T_CHECK(freed == NULL);
-
-	/* the map is named and loaded, then refused: Mod_LoadEnd never runs */
-	strcpy(slot, "maps/refused.bsp");
-	Mod_LoadBegin(slot, buf);
-
-	/* the reconnect: the next Mod_ForName takes the slot back, once */
-	T_CHECK(Mod_LoadAbandon(&freed) == slot);
-	T_CHECK(freed == buf);
-	T_CHECK(Mod_LoadAbandon(&freed) == NULL);
-
-	/* a second load of the same name is refused again, not cached */
-	Mod_LoadBegin(slot, buf);
-	T_CHECK(Mod_LoadAbandon(&freed) == slot);
-}
-
-TEST(slot_finished_load_is_kept)
-{
-	char slot[MAX_QPATH];
-	char buf[16];
-	void *freed = NULL;
-
-	strcpy(slot, "maps/good.bsp");
-	Mod_LoadBegin(slot, buf);
-	Mod_LoadEnd();
-	T_CHECK(Mod_LoadAbandon(&freed) == NULL);
-	T_CHECK(freed == NULL);
-}
-
-/*
  * A refusal after Hunk_Begin and before Hunk_End (FIX135): Mod_LoadBrushModel
  * begins the hunk before its lump loaders run, so a lump a loader refuses
  * (a bad texinfo number in Mod_LoadFaces, for example) longjmps with the
@@ -1479,233 +1455,6 @@ TEST(hunk_unfinished_free)
 	T_EQ_INT(status, 0);
 	T_CHECK(strstr(out, "munmap failed") == NULL);
 	T_CHECK(strstr(out, "yq2test-child: freed") != NULL);
-}
-
-/*
- * The abandon path the renderers run (Mod_ReclaimUnfinished at the start of
- * Mod_ForName and Mod_FreeAll), against the real hunk: a slot whose load
- * began its hunk and was refused before Hunk_End, reclaimed by the next
- * load, twice, the way a second "map" of the same refused map runs.
- * t_slot_free is what each renderer's Mod_Free does.
- */
-typedef struct
-{
-	char name[MAX_QPATH];
-	void *extradata;
-	int extradatasize;
-} t_slot_t;
-
-static int t_files_freed;
-
-static void
-t_slot_free(void *slot)
-{
-	t_slot_t *mod = slot;
-
-	Hunk_Free(mod->extradata);
-	memset(mod, 0, sizeof(*mod));
-}
-
-static void
-t_file_free(void *buf)
-{
-	free(buf);
-	t_files_freed++;
-}
-
-static void
-slot_reclaim_child(void *arg)
-{
-	t_slot_t slot;
-	int pass;
-
-	(void)arg;
-	memset(&slot, 0, sizeof(slot));
-	t_files_freed = 0;
-
-	for (pass = 0; pass < 2; pass++)
-	{
-		/* Mod_ForName names the slot, loads the file, begins the hunk */
-		strcpy(slot.name, "maps/refused.bsp");
-		Mod_LoadBegin(&slot, malloc(64));
-		slot.extradata = Hunk_Begin(256 * 1024);
-		Hunk_Alloc(1024);
-
-		/* refused here (Com_Error): no Hunk_End, no Mod_LoadEnd */
-
-		Mod_ReclaimUnfinished(t_slot_free, t_file_free);
-		T_CHECK(slot.name[0] == '\0');
-		T_CHECK(slot.extradata == NULL);
-		T_EQ_INT(t_files_freed, pass + 1);
-	}
-
-	/* nothing left to reclaim */
-	Mod_ReclaimUnfinished(t_slot_free, t_file_free);
-	T_EQ_INT(t_files_freed, 2);
-	printf("yq2test-child: reclaimed\n");
-}
-
-TEST(slot_reclaim_frees_unfinished_hunk)
-{
-	char out[1024];
-	int status = t_expect_exit(slot_reclaim_child, NULL, out, sizeof(out));
-
-	T_EQ_INT(status, 0);
-	T_CHECK(strstr(out, "munmap failed") == NULL);
-	T_CHECK(strstr(out, "yq2test-child: reclaimed") != NULL);
-}
-
-/*
- * A refusal before the file is read (FIX140): Mod_ForName names the slot,
- * records the load with no buffer (Mod_LoadBegin(slot, NULL)), and the file
- * is missing with crash set, so Com_Error fires. The reclaim clears the
- * slot and frees no file.
- */
-static void
-missing_file_child(void *arg)
-{
-	t_slot_t slot;
-
-	(void)arg;
-	memset(&slot, 0, sizeof(slot));
-	t_files_freed = 0;
-
-	strcpy(slot.name, "models/missing.md2");
-	Mod_LoadBegin(&slot, NULL);
-	T_EXPECT_DROP(Com_Error(ERR_DROP, "%s not found", slot.name));
-	T_CHECK(slot.name[0] != '\0');
-
-	Mod_ReclaimUnfinished(t_slot_free, t_file_free);
-	T_CHECK(slot.name[0] == '\0');
-	T_EQ_INT(t_files_freed, 0);
-	printf("yq2test-child: reclaimed\n");
-}
-
-TEST(slot_reclaim_missing_file_clears_name)
-{
-	char out[1024];
-	int status = t_expect_exit(missing_file_child, NULL, out, sizeof(out));
-
-	T_EQ_INT(status, 0);
-	T_CHECK(strstr(out, "yq2test-child: reclaimed") != NULL);
-}
-
-/*
- * A skin refusal in the alias loader (FIX140): find_image raises
- * Com_Error between Hunk_Begin and the return, so the hunk is in
- * Mod_LoadMD2's local only. The reclaim frees it through Mod_LoadHunk, with
- * the real hunk.o. mprotect on the hunk's mapping tells whether it is still
- * mapped.
- */
-static void *t_skin_hunk;
-
-static struct image_s *
-t_find_image_refuses(const char *name, imagetype_t type)
-{
-	(void)type;
-	t_skin_hunk = mod_loadhunk;
-	Com_Error(ERR_DROP, "R_LoadPic: %s: too many textures", name);
-	return NULL;
-}
-
-/* an image that is found: the load finishes */
-static char t_image_bytes[8];
-
-static struct image_s *
-t_find_image_ok(const char *name, imagetype_t type)
-{
-	(void)name;
-	(void)type;
-	t_skin_hunk = mod_loadhunk;
-	return (struct image_s *)t_image_bytes;
-}
-
-static int
-t_mapped(void *hunk)
-{
-	void *base = (byte *)hunk - sizeof(size_t);
-
-	/* ENOMEM when the page is unmapped; the same protection changes nothing */
-	return mprotect(base, (size_t)getpagesize(), PROT_READ | PROT_WRITE) == 0;
-}
-
-static void
-alias_skin_refusal_child(void *arg)
-{
-	enum { OFS_SKIN = sizeof(dmdl_t), OFS_ST = OFS_SKIN + MAX_SKINNAME,
-		OFS_TRIS = OFS_ST + sizeof(dstvert_t),
-		OFS_FRAMES = OFS_TRIS + sizeof(dtriangle_t),
-		FRAMESIZE = sizeof(daliasframe_t),
-		OFS_GL = OFS_FRAMES + FRAMESIZE, SIZE = OFS_GL + 8 };
-	t_slot_t slot;
-	dmdl_t *h;
-	byte *file = calloc(1, SIZE);
-	vec3_t mins, maxs;
-	struct image_s *skins[MAX_MD2SKINS];
-	modtype_t type;
-	int pass;
-
-	(void)arg;
-	memset(&slot, 0, sizeof(slot));
-	t_files_freed = 0;
-
-	h = (dmdl_t *)file;
-	h->ident = IDALIASHEADER;
-	h->version = ALIAS_VERSION;
-	h->framesize = FRAMESIZE;
-	h->num_skins = 1;
-	h->num_xyz = 1;
-	h->num_st = 1;
-	h->num_tris = 1;
-	h->num_glcmds = 2;
-	h->num_frames = 1;
-	h->ofs_skins = OFS_SKIN;
-	h->ofs_st = OFS_ST;
-	h->ofs_tris = OFS_TRIS;
-	h->ofs_frames = OFS_FRAMES;
-	h->ofs_glcmds = OFS_GL;
-	h->ofs_end = SIZE;
-	strcpy((char *)file + OFS_SKIN, "models/x/skin.pcx");
-
-	for (pass = 0; pass < 2; pass++)
-	{
-		strcpy(slot.name, "models/refused.md2");
-		Mod_LoadBegin(&slot, malloc(16));
-		t_skin_hunk = NULL;
-
-		T_EXPECT_DROP(slot.extradata = Mod_LoadMD2(slot.name, file, SIZE,
-			mins, maxs, skins, t_find_image_refuses, &type));
-		T_CHECK(slot.extradata == NULL);
-		T_CHECK(t_skin_hunk != NULL);
-		T_CHECK(t_mapped(t_skin_hunk));
-
-		Mod_ReclaimUnfinished(t_slot_free, t_file_free);
-		T_CHECK(slot.name[0] == '\0');
-		T_CHECK(!t_mapped(t_skin_hunk));
-		T_EQ_INT(t_files_freed, pass + 1);
-	}
-
-	/* a load that succeeds records the hunk for the skin lookup, and clears
-	 * the record on return: nothing is left for a later reclaim to free */
-	t_skin_hunk = NULL;
-	slot.extradata = Mod_LoadMD2("models/ok.md2", file, SIZE, mins, maxs,
-		skins, t_find_image_ok, &type);
-	T_CHECK(slot.extradata != NULL);
-	T_CHECK(t_skin_hunk != NULL);
-	T_CHECK(skins[0] == (struct image_s *)t_image_bytes);
-	T_CHECK(mod_loadhunk == NULL);
-	free(file);
-	printf("yq2test-child: reclaimed\n");
-}
-
-TEST(slot_reclaim_frees_alias_hunk_on_skin_refusal)
-{
-	char out[1024];
-	int status = t_expect_exit(alias_skin_refusal_child, NULL, out, sizeof(out));
-
-	T_EQ_INT(status, 0);
-	T_CHECK(strstr(out, "munmap failed") == NULL);
-	T_CHECK(strstr(out, "yq2test-child: reclaimed") != NULL);
 }
 
 /*
@@ -1910,7 +1659,7 @@ TEST(cmarea_otherarea_negative)
 /*
  * The alias loader's indices (FIX3, path 5): Mod_LoadMD2 refuses a
  * triangle whose vertex or texture coordinate index is not below num_xyz
- * or num_st (the software renderer indexes the frame's vertices and the
+ * or num_st (a renderer indexes the frame's vertices and the
  * st list by them), and a command stream that runs past num_glcmds, has
  * no terminating 0 inside it, or names a vertex not below num_xyz (gl1
  * indexes s_lerped and the frame's vertices by it). The stock shape is
@@ -1992,6 +1741,16 @@ m_default(void)
 	m_gl()[10] = 0;
 }
 
+static char t_image_bytes[8];
+
+static struct image_s *
+t_find_image_ok(const char *name, imagetype_t type)
+{
+	(void)name;
+	(void)type;
+	return (struct image_s *)t_image_bytes;
+}
+
 static void *
 m_load(void)
 {
@@ -2000,6 +1759,7 @@ m_load(void)
 	modtype_t type;
 
 	t_console_reset();
+	t_hunks = 0;
 	return Mod_LoadMD2("models/t/tris.md2", m_file, M_SIZE, mins, maxs,
 		skins, t_find_image_ok, &type);
 }
@@ -2034,7 +1794,7 @@ m_refused(const char *why)
 		t_fail(__FILE__, __LINE__, "message: %s", t_console());
 	}
 
-	T_CHECK(mod_loadhunk == NULL);
+	T_EQ_INT(t_hunks, 0);
 }
 
 TEST(md2_tri_xyz_at_count)
@@ -2191,6 +1951,7 @@ b_load(void)
 
 	t_console_reset();
 	b_skin_calls = 0;
+	t_hunks = 0;
 	return Mod_LoadMD2("models/t/tris.md2", b_store, B_SIZE, mins, maxs,
 		skins, b_find_image, &type);
 }
@@ -2215,7 +1976,7 @@ b_refused(const char *why)
 	}
 
 	T_CHECK(b_skin_calls == 0);
-	T_CHECK(mod_loadhunk == NULL);
+	T_EQ_INT(t_hunks, 0);
 }
 
 TEST(md2_regions_stock_shape)

@@ -565,10 +565,7 @@ static qboolean checkForHelp(int argc, char **argv)
 				printf("  width/height of your custom resolution\n");
 				printf("+set vid_renderer <renderer>\n");
 				printf("  Selects the render backend. Currently available:\n");
-#ifdef __APPLE__
-				printf("    'metal' (the Metal renderer, the default),\n");
-#endif
-				printf("    'soft' (the software renderer)\n");
+				printf("    'metal' (the Metal renderer)\n");
 #endif // DEDICATED_ONLY
 				printf("\nSee https://github.com/BeauBender/quake2/blob/main/doc/040_cvarlist.md\nfor some more cvars\n");
 

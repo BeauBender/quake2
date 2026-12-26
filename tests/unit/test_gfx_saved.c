@@ -589,6 +589,8 @@ static int gs_restarts;
 static const char *gs_refused, *gs_instead;	/* the cvar the renderer does not take, and the value it puts there */
 static const char *gs_fails;	/* the renderer that does not start while gs_fails_with has a value other than 0, */
 static const char *gs_fails_with;
+static const char *gs_named;	/* a line has named mylib2 by the time that this renderer starts, with the same two: for Metal, which
+							   nothing takes the place of when it does not start itself */
 static float gs_fails_at;	/* or this one; vid_renderer's is 0. "": none starts */
 static qboolean gs_no_window;	/* once: mode 4 and no fullscreen instead, as GLimp_InitGraphics writes them */
 static char gs_loads[256];	/* the renderers that were tried */
@@ -601,11 +603,13 @@ static char vid_why[256];	/* vid.c: why the last renderer did not start */
 static const char *gs_dies;	/* the renderer that ends the engine from inside its own start */
 static const char *gs_screen(qboolean saved);
 
-/* the engine ends: what CL_Shutdown, which is not linked, writes on the way */
+/* the engine ends: what CL_Shutdown, which the Sys_Error of this build does not call, writes on the way */
 static void
 gs_ends(void)
 {
 	Com_Printf("\nsaved at the end: %s\n", gs_screen(true));
+	Com_Printf("\nr_presentation at the end: %s\n", gs_saved("r_presentation"));
+	Com_Printf("\nthe player's own at the end: %s\n", gs_saved(VIDGFX_SAVED_CVAR));
 }
 
 #define Com_Error(...) (gs_ends(), Com_Error(__VA_ARGS__))
@@ -626,6 +630,11 @@ VID_LoadRenderer(void)
 		Cvar_SetValueByRenderer("vid_fullscreen", 0);
 		gs_no_window = false;
 	}
+	if (gs_named && !strcmp(vid_renderer->string, gs_named) &&
+		(gs_fails_at ? Cvar_VariableValue(gs_fails_with) == gs_fails_at : strcmp(Cvar_VariableString(gs_fails_with), "0")))
+	{
+		Cvar_Set("vid_renderer", "mylib2");
+	}
 	if (gs_fails && (!gs_fails[0] || (!strcmp(vid_renderer->string, gs_fails) &&
 		(gs_fails_at ? Cvar_VariableValue(gs_fails_with) == gs_fails_at : strcmp(Cvar_VariableString(gs_fails_with), "0")))))
 	{
@@ -645,6 +654,13 @@ VID_LoadRenderer(void)
 	return true;
 }
 
+/* the box that says why the engine ends (test_vid_start.c has its text) */
+static void
+VID_FatalBox(const char *text)
+{
+	Com_Printf("\nbox\n");
+}
+
 #define VID_CheckChanges gs_check_changes
 #include "vid_checkchanges.inc"
 #undef VID_CheckChanges
@@ -657,28 +673,29 @@ static qboolean
 gs_load_linked(void)
 {
 	Q_strlcat(gs_loads, va("%s ", gs_linked), sizeof(gs_loads));
+	if (gs_fails && !gs_fails[0])
+	{
+		Q_strlcpy(vid_why, "why not", sizeof(vid_why));
+		return false;
+	}
 	Q_strlcpy(vid_loaded_renderer, gs_linked, sizeof(vid_loaded_renderer));
 	VID_MenuInit();
 	return true;
 }
 
-#pragma push_macro("VID_DEFAULT_RENDERER")
-#undef VID_DEFAULT_RENDERER
-#define VID_DEFAULT_RENDERER STATIC_RENDERER_NAME	/* as vid.h has it there */
 #define STATIC_MODULES
-#define STATIC_RENDERER_NAME gs_linked
 #define VID_CheckChanges gs_check_changes_static
 #define VID_TakeOverGL3 gs_take_over_static
+#define VID_NoRenderer gs_no_renderer_static
 #define VID_LoadRenderer gs_load_linked
 #define taken_over gs_taken_over_static
 #include "vid_checkchanges.inc"
 #undef taken_over
 #undef VID_LoadRenderer
+#undef VID_NoRenderer
 #undef VID_TakeOverGL3
 #undef VID_CheckChanges
-#undef STATIC_RENDERER_NAME
 #undef STATIC_MODULES
-#pragma pop_macro("VID_DEFAULT_RENDERER")
 #undef Com_Error
 
 static void
@@ -717,7 +734,7 @@ stub_video_restarts(void)
 void
 stub_video_starts(void)
 {
-	gs_refused = gs_fails = NULL;
+	gs_refused = gs_fails = gs_named = NULL;
 	gs_asked = false;
 	s_try.state = TRY_NONE;
 	s_said_due = false;
@@ -762,7 +779,7 @@ gs_open(const char *renderer)
 	Cvar_Set("vid_renderer", renderer);
 	viddef.width = GS_W;
 	viddef.height = GS_H;
-	gs_refused = gs_fails = NULL;
+	gs_refused = gs_fails = gs_named = NULL;
 	gs_fails_with = "vid_gamma";
 	gs_fails_at = 0;
 	gs_asked = false;
@@ -804,27 +821,27 @@ gs_step(const char *item, int dir)
 
 /*
  * Each item: its page, its row in docs/menus/AUDIT.md and the cvar it
- * writes, with how it applies under a library of the player's own, soft and metal: N at once,
+ * writes, with how it applies under a library of the player's own and metal: N at once,
  * L when the page is left, - greyed; a blank: another row has that renderer.
  */
-static const char *const gs_refs[] = { "mylib", "soft", "metal" };
+static const char *const gs_refs[] = { "mylib", "metal" };
 static const struct { const char *page, *item, *row, *cvar, *how; } gs_items[] = {
-	{ NULL, "vertical sync", "s_video_menu/s_vsync_list", "r_vsync", "NNN" },
-	{ NULL, "aniso filtering", "s_video_menu/s_af_list", "r_anisotropic", "NNN" },
-	{ NULL, "ui scale", "s_video_menu/s_uiscale_list", "r_hudscale", "NNN" },
-	{ NULL, "brightness", "s_video_menu/s_brightness_slider", "vid_gamma", "NNL" },
-	{ NULL, "presentation", "s_video_menu/s_pres_list", "r_presentation", "--L" },
-	{ GS_ROPTS, "color intensity", "s_ropts_menu/s_intensity_slider", "gl1_intensity", "--L" },
-	{ GS_ROPTS, "overbrights", "s_ropts_menu/s_overbrightbits_slider", "gl1_overbrightbits", "--N" },
-	{ GS_ROPTS, "min. light level", "s_ropts_menu/s_minlight_slider", "gl1_minlight", "--L" },
-	{ GS_ROPTS, "color light", "s_ropts_menu/s_colorlight_list", "gl3_colorlight", "--N" },
-	{ GS_ROPTS, "MetalFX scaler", "s_ropts_menu/s_mfx_scaler_list", "r_metalfx", "--N" },
-	{ GS_ROPTS, "MetalFX scale", "s_ropts_menu/s_mfx_scale_list", "r_metalfx_scale", "--N" },
-	{ GS_ROPTS, "denoiser", "s_ropts_menu/s_denoiser_list", "r_rt_denoiser", "--N" },
-	{ GS_ROPTS, "water reflections", "s_ropts_menu/s_rtw_hits_list", "r_rt_water_hits", "--N" },
-	{ GS_ROPTS, "AO trace size", "s_ropts_menu/s_ao_scale_list", "r_rt_ao_scale", "--N" },
-	{ GS_ROPTS, "AO rays", "s_ropts_menu/s_ao_rays_list", "r_rt_ao_rays", "--N" },
-	{ GS_ROPTS, "colour space", "s_ropts_menu/s_colorspace_list", "metal_colorspace", "--N" },
+	{ NULL, "vertical sync", "s_video_menu/s_vsync_list", "r_vsync", "NN" },
+	{ NULL, "aniso filtering", "s_video_menu/s_af_list", "r_anisotropic", "NN" },
+	{ NULL, "ui scale", "s_video_menu/s_uiscale_list", "r_hudscale", "NN" },
+	{ NULL, "brightness", "s_video_menu/s_brightness_slider", "vid_gamma", "NL" },
+	{ NULL, "presentation", "s_video_menu/s_pres_list", "r_presentation", "-L" },
+	{ GS_ROPTS, "color intensity", "s_ropts_menu/s_intensity_slider", "gl1_intensity", "-L" },
+	{ GS_ROPTS, "overbrights", "s_ropts_menu/s_overbrightbits_slider", "gl1_overbrightbits", "-N" },
+	{ GS_ROPTS, "min. light level", "s_ropts_menu/s_minlight_slider", "gl1_minlight", "-L" },
+	{ GS_ROPTS, "color light", "s_ropts_menu/s_colorlight_list", "gl3_colorlight", "-N" },
+	{ GS_ROPTS, "MetalFX scaler", "s_ropts_menu/s_mfx_scaler_list", "r_metalfx", "-N" },
+	{ GS_ROPTS, "MetalFX scale", "s_ropts_menu/s_mfx_scale_list", "r_metalfx_scale", "-N" },
+	{ GS_ROPTS, "denoiser", "s_ropts_menu/s_denoiser_list", "r_rt_denoiser", "-N" },
+	{ GS_ROPTS, "water reflections", "s_ropts_menu/s_rtw_hits_list", "r_rt_water_hits", "-N" },
+	{ GS_ROPTS, "AO trace size", "s_ropts_menu/s_ao_scale_list", "r_rt_ao_scale", "-N" },
+	{ GS_ROPTS, "AO rays", "s_ropts_menu/s_ao_rays_list", "r_rt_ao_rays", "-N" },
+	{ GS_ROPTS, "colour space", "s_ropts_menu/s_colorspace_list", "metal_colorspace", "-N" },
 };
 
 /* one item changed: written there and then, and the renderer restarted once on leaving its page, or never */
@@ -1089,11 +1106,10 @@ TEST(vidapply_restart_keeps_the_choices_for_apply)
 
 	gs_open("metal");
 	gs_step("graphics preset", -1);
-	gs_step("renderer", -1);
 	gs_step("video mode", 1);
 	gs_step("fullscreen", 1);
 	at = gs_menu->cursor;
-	const int gfx = s_gfx_list.curvalue, ref = s_renderer_list.curvalue, mode = s_mode_list.curvalue;
+	const int gfx = s_gfx_list.curvalue, mode = s_mode_list.curvalue;
 
 	gs_step("vertical sync", 1);
 	gs_menu->cursor = at;
@@ -1105,7 +1121,6 @@ TEST(vidapply_restart_keeps_the_choices_for_apply)
 	gs_leave();
 	T_EQ_INT(gs_restarts, 2);
 	T_CHECK(gfx != VIDGFX_CUSTOM && s_gfx_list.curvalue == gfx);
-	T_EQ_INT(s_renderer_list.curvalue, ref);
 	T_EQ_INT(s_mode_list.curvalue, mode);
 	T_EQ_INT(s_fs_box.curvalue, 1);
 	T_EQ_STR(Cvar_VariableString("vid_renderer"), "metal");
@@ -1118,16 +1133,21 @@ TEST(vidapply_restart_keeps_the_choices_for_apply)
 
 	/* also over the restart of the old renderer, after the one that is chosen, not applied, ran in between */
 	gs_open("metal");
-	gs_step("renderer", -1);
+	const int shown = s_mode_list.curvalue;
+
+	gs_step("video mode", 1);
+	const int chosen = s_mode_list.curvalue;
+
 	gs_item(GS_ROPTS, true);
 	gs_step("min. light level", 1);
-	gs_fails = "metal";
+	gs_named = "metal";
 	gs_fails_with = "gl1_minlight";
 	gs_fails_at = Cvar_VariableValue("gl1_minlight");
 	gs_leave();
 	T_EQ_INT(gs_restarts, 2);
 	T_EQ_STR(vid_loaded_renderer, "metal");
-	T_EQ_STR(rendererlist[s_renderer_list.curvalue].cvarstr, "soft");
+	T_EQ_INT(s_mode_list.curvalue, chosen);
+	T_CHECK(chosen != shown);
 	Cvar_Set(VIDGFX_SAVED_CVAR, "");
 	gs_teardown();
 }
@@ -1178,7 +1198,7 @@ TEST(vidapply_a_restart_that_fails_is_undone_and_said)
 {
 	gs_open("metal");
 	gs_step("brightness", 1);
-	gs_fails = "metal";
+	gs_named = "metal";
 	gs_fails_at = Cvar_VariableValue("vid_gamma");
 	cls.key_dest = key_menu;
 	gs_leave();
@@ -1311,7 +1331,7 @@ gs_audit_says(const char *audit, const char *item, const char *cell)
 /* docs/menus/AUDIT.md's "applied today" and doc/040_cvarlist.md say of each item what VidRules_Applies says */
 TEST(vidapply_the_documents_say_the_rule)
 {
-	static const char *const names[] = { "another renderer", "soft", "Metal" };
+	static const char *const names[] = { "another renderer", "Metal" };
 	char *audit = gs_file("docs/menus/AUDIT.md"), *list = gs_file("doc/040_cvarlist.md");
 
 	for (size_t i = 0; i < ARRLEN(gs_items); i++)
@@ -1362,9 +1382,9 @@ TEST(vidapply_the_documents_say_the_rule)
 	}
 	gs_audit_says(audit, "s_tune_menu/rt_tune:presentation", "| on leaving the page (Metal) |");
 	gs_audit_says(audit, "s_video_menu/s_gfx_list", "| on leaving the page (Metal) |");
-	for (int i = 0; i < 3; i++)
+	for (int i = 0; i < 2; i++)
 	{
-		static const char *const rows[][2] = { { "s_video_menu/s_renderer_list", "\n* **vid_renderer**" },
+		static const char *const rows[][2] = {
 			{ "s_video_menu/s_mode_list", "\n* **r_mode**" }, { "s_video_menu/s_fs_box", "\n* **vid_fullscreen**" } };
 		const char *at = strstr(list, rows[i][1]), *end;
 
@@ -1444,12 +1464,12 @@ TEST(vidapply_page_opened_again_before_the_restart)
 		Menu_SlideItem(gs_menu, steps);
 		if (steps < 0)
 		{
-			Cvar_Set("vid_renderer", "soft");
+			Cvar_Set("vid_renderer", "mylib2");
 		}
 		gs_frame();
 		T_EQ_INT(gs_restarts, 1);
 		T_EQ_STR(Cvar_VariableString("vid_gamma"), (steps > 0) ? "1.200000" : "1");
-		T_CHECK((strstr(gs_said, "another one now:\nsoft") != NULL) == (steps < 0));
+		T_CHECK((strstr(gs_said, "another one now:\nmylib2") != NULL) == (steps < 0));
 	}
 	cls.key_dest = key_game;
 	gs_teardown();
@@ -1488,7 +1508,7 @@ TEST(vidapply_a_server_value_never_becomes_the_players)
 		gs_item("apply", true);
 		gs_close(&s_video_menu);
 		T_EQ_STR(gs_saved("r_presentation"), "0");
-		gs_line(true, "set vid_renderer soft\n");
+		gs_line(true, "set vid_renderer mylib2\n");
 		gs_frame();
 		T_EQ_STR(Cvar_VariableString("r_presentation"), "1");	/* the preset is put back too, and this is the server's again */
 		T_EQ_STR(gs_saved("r_presentation"), GS_UNSAVED);
@@ -1502,7 +1522,7 @@ TEST(vidapply_a_server_value_never_becomes_the_players)
 	gs_line(false, "set vid_gamma 1\n");
 	gs_step("brightness", 1);
 	gs_close(&s_video_menu);
-	gs_line(true, "set vid_renderer soft\n");
+	gs_line(true, "set vid_renderer mylib2\n");
 	gs_frame();
 	T_EQ_STR(gs_saved("vid_gamma"), "1.100000");
 	gs_line(false, "set vid_renderer mylib\n");
@@ -1512,7 +1532,7 @@ TEST(vidapply_a_server_value_never_becomes_the_players)
 	gs_step("brightness", 1);
 	T_EQ_STR(Cvar_VariableString("vid_gamma"), "1.600000");
 	gs_close(&s_video_menu);
-	gs_line(true, "set vid_renderer soft\n");
+	gs_line(true, "set vid_renderer mylib2\n");
 	gs_frame();
 	T_EQ_STR(Cvar_VariableString("vid_gamma"), "1.500000");
 	T_EQ_STR(gs_saved("vid_gamma"), GS_UNSAVED);
@@ -1551,9 +1571,9 @@ TEST(vidapply_a_server_value_never_becomes_the_players)
 	gs_server_runs("mylib", "vid_renderer", "metal");
 	gs_step("brightness", 1);
 	gs_close(&s_video_menu);
-	gs_line(false, "set vid_renderer soft\n");
+	gs_line(false, "set vid_renderer mylib2\n");
 	gs_frame();
-	T_EQ_STR(gs_saved("vid_renderer"), "soft");
+	T_EQ_STR(gs_saved("vid_renderer"), "mylib2");
 	gs_teardown();
 }
 
@@ -1592,7 +1612,7 @@ TEST(vidapply_an_item_over_a_servers_value_and_back)
 		}
 		T_EQ_STR(Cvar_VariableString("vid_gamma"), rows[i].runs);
 		gs_restarts = 0;
-		gs_fails = rows[i].fails ? "metal" : NULL;
+		gs_named = rows[i].fails ? "metal" : NULL;
 		gs_fails_at = rows[i].fails;
 		gs_leave();
 		T_EQ_INT(gs_restarts > 0, rows[i].fails > 0);
@@ -1671,7 +1691,7 @@ TEST(vidapply_an_item_over_a_servers_value_and_back)
 	}
 	T_EQ_STR(gs_saved("r_presentation"), "0");
 	gs_choose(VIDGFX_QUALITY);
-	gs_fails = "metal";
+	gs_named = "metal";
 	gs_fails_with = "r_presentation";
 	gs_fails_at = 1;
 	gs_restarts = 0;
@@ -1802,7 +1822,7 @@ TEST(vidapply_a_measurement_waits_for_the_restart)
 #define GS_NO "no, go back"
 
 static const char *const gs_three[] = { "vid_renderer", "r_mode", "vid_fullscreen" };
-static const char *const gs_labels[] = { "renderer", "video mode", "fullscreen" };
+static const char *const gs_labels[] = { NULL, "video mode", "fullscreen" };	/* no item has the renderer (TASK382) */
 
 static qboolean
 gs_asks(void)
@@ -1836,7 +1856,7 @@ gs_screen(qboolean saved)
 
 static const char *gs_full = "0";	/* the fullscreen that ran before */
 
-/* metal, with the player's own mode 6, in a window, runs; then the items of mask are moved: 1 soft, 2 mode 7,
+/* metal, with the player's own mode 6, in a window, runs; then the items of mask are moved: 2 mode 7,
    4 fullscreen, by one step each */
 static void
 gs_move(int mask)
@@ -1858,7 +1878,7 @@ gs_move(int mask)
 		if (mask & (1 << i))
 		{
 			gs_item(gs_labels[i], false);
-			T_CHECK(Menu_SlideItem(gs_menu, (i == 0) ? -1 : 1));
+			T_CHECK(Menu_SlideItem(gs_menu, 1));
 		}
 	}
 }
@@ -1866,7 +1886,7 @@ gs_move(int mask)
 static const char *
 gs_moved(int mask)
 {
-	return va("%s %s %s ", (mask & 1) ? "soft" : "metal", (mask & 2) ? "7" : "6", (mask & 4) ? "1" : "0");
+	return va("metal %s %s ", (mask & 2) ? "7" : "6", (mask & 4) ? "1" : "0");
 }
 
 #define GS_OLD "metal 6 0 "
@@ -1885,13 +1905,13 @@ gs_try(int mask)
 }
 
 
-/* every one of the three, and together: kept by "yes" alone; "no", Esc, the console, a server's line that closes the page
+/* the mode, fullscreen, and both together: kept by "yes" alone; "no", Esc, the console, a server's line that closes the page
    and the end of the time bring back what ran before, in one restart, and until then it is what is saved */
 TEST(try_only_yes_keeps_it)
 {
 	static const char *const ways[] = { "yes", "no", "esc", "time", "off", "video", "server" };
 
-	for (int mask = 1; mask < 8; mask++)
+	for (int mask = 2; mask < 8; mask += 2)
 	{
 		for (int way = 0; way < (int)ARRLEN(ways); way++)
 		{
@@ -1978,16 +1998,13 @@ TEST(try_what_fails_is_put_back_and_said)
 	/* what fails, what is chosen, the restarts it takes, the labels said, as a mask, and the old fullscreen if not 0 */
 	static const struct { const char *with; float at; const char *refused, *instead; int mask, restarts, said;
 		const char *full; } cases[] = {
-		{ "vid_renderer", 0, NULL, NULL, 1, 1, 1 },
-		{ "vid_renderer", 0, NULL, NULL, 3, 2, 1 },
 		{ "r_mode", 7, NULL, NULL, 2, 2, 2 },
 		{ "vid_fullscreen", 1, NULL, NULL, 6, 2, 6 },
 		{ NULL, 0, "r_mode", "4", 2, 2, 2 },
-		{ NULL, 0, "r_mode", "4", 7, 2, 2 },
+		{ NULL, 0, "r_mode", "4", 6, 2, 2 },
 		{ NULL, 0, "vid_fullscreen", "0", 4, 1, 4 },
-		/* the renderer alone is chosen, and it does not take what ran before */
-		{ NULL, 0, "r_mode", "4", 1, 2, 2 },
-		{ NULL, 0, "vid_fullscreen", "0", 1, 2, 4, "1" },
+		/* and what ran before, which was not chosen */
+		{ NULL, 0, "vid_fullscreen", "0", 2, 2, 4, "1" },
 	};
 
 	for (int c = 0; c < (int)ARRLEN(cases); c++)
@@ -1998,7 +2015,7 @@ TEST(try_what_fails_is_put_back_and_said)
 		gs_move(cases[c].mask);
 		gs_full = "0";
 		gs_step("brightness", 1);   /* it waits too, and is no part of it */
-		gs_fails = cases[c].with ? ((cases[c].mask & 1) ? "soft" : "metal") : NULL;
+		gs_named = cases[c].with ? "metal" : NULL;
 		gs_fails_with = cases[c].with;
 		gs_fails_at = cases[c].at;
 		gs_refused = cases[c].refused;
@@ -2025,6 +2042,31 @@ TEST(try_what_fails_is_put_back_and_said)
 	gs_teardown();
 }
 
+/* a library of the player's own that does not start with the mode: Metal takes its place, the old mode is back, and so is the
+   library */
+TEST(try_a_library_that_fails_is_put_back_and_said)
+{
+	gs_move(0);
+	gs_line(false, "set vid_renderer mylib\n");
+	gs_restart();
+	gs_leave();
+	M_Menu_Video_f();
+	gs_restarts = 0;
+	gs_step("video mode", 1);
+	gs_fails = "mylib";
+	gs_fails_with = "r_mode";
+	gs_fails_at = 7;
+	gs_item("apply", true);
+	gs_frame();
+	T_CHECK(!gs_asks());
+	T_EQ_INT(gs_restarts, 2);
+	T_EQ_STR(vid_loaded_renderer, "mylib");
+	T_EQ_STR(gs_screen(false), "mylib 6 0 ");
+	T_EQ_STR(gs_screen(true), "mylib 6 0 ");
+	T_EQ_STR(gs_said, "The renderer did not start with this.\nThe old setting is back:\nvideo mode");
+	gs_teardown();
+}
+
 /* what the engine itself writes in a restart while the question waits is nobody's choice: the old three come back, and
    are what is saved all the time */
 TEST(try_a_restart_while_it_asks)
@@ -2033,11 +2075,11 @@ TEST(try_a_restart_while_it_asks)
 		/* Alt+Return, and the display has no such fullscreen mode */
 		{ "0", "video mode", 1, 1, "1", NULL, NULL, "metal 4 0 " },
 		/* a server's line with a mode that there is not */
-		{ "1", "renderer", -1, 1, NULL, "set r_mode 99\n", NULL, "soft 4 0 " },
+		{ "1", "video mode", 1, 1, NULL, "set r_mode 99\n", NULL, "metal 4 0 " },
 		{ "1", "fullscreen", 1, 1, NULL, "set r_mode 99\n", NULL, "metal 4 0 " },
 		/* the renderer does not start a second time */
-		{ "0", "renderer", -1, 1, NULL, "set vid_renderer mylib\n", "mylib", "metal 6 0 " },
-		{ "1", "renderer", -1, 1, NULL, "set vid_renderer mylib\n", "mylib", "metal 6 1 " },
+		{ "0", "video mode", 1, 1, NULL, "set vid_renderer mylib\n", "mylib", "metal 7 0 " },
+		{ "1", "video mode", 1, 1, NULL, "set vid_renderer mylib\n", "mylib", "metal 7 1 " },
 	};
 
 	for (int c = 0; c < 2 * (int)ARRLEN(cases); c++)
@@ -2103,16 +2145,14 @@ TEST(try_a_restart_while_it_asks)
 /* the engine ends inside a restart while the question waits */
 static const struct { const char *full, *item; int step, times; qboolean no_window; const char *fails, *dies, *line, *saved; }
 	gs_ending[] = {
-	/* Software waits, and gets no window */
-	{ "1", "renderer", -1, 1, true, "soft", NULL, NULL, "metal 6 1 " },
-	/* Software waits after three steps, then no renderer starts */
-	{ "0", "renderer", -1, 3, false, "", NULL, NULL, "metal 6 0 " },
-	/* the renderer that ran before waits with another mode, and none starts */
+	/* a mode waits, and gets no window; then Metal does not start */
+	{ "1", "video mode", 1, 1, true, "", NULL, NULL, "metal 6 1 " },
 	{ "0", "video mode", 1, 1, true, "", NULL, NULL, "metal 6 0 " },
-	/* Software ends the engine itself, after it wrote the mode */
-	{ "1", "renderer", -1, 1, true, NULL, "soft", NULL, "metal 6 1 " },
+	{ "0", "fullscreen", 1, 1, false, "", NULL, NULL, "metal 6 0 " },
+	/* Metal ends the engine itself, after it wrote the mode */
+	{ "1", "video mode", 1, 1, true, NULL, "metal", NULL, "metal 6 1 " },
 	/* a line of the player's before that restart stays theirs */
-	{ "0", "renderer", -1, 3, false, "", NULL, "set r_mode 10\n", "metal 10 0 " },
+	{ "0", "video mode", 1, 1, false, "", NULL, "set r_mode 10\n", "metal 10 0 " },
 };
 
 static void
@@ -2142,6 +2182,16 @@ GsEndsWhileItAsks(void *arg)
 	gs_frame();
 }
 
+/* Metal does not start with what "apply" tries: the engine ends at once, before any question */
+static void
+GsEndsAtApply(void *arg)
+{
+	gs_move(6);
+	gs_item("apply", true);
+	gs_fails = "";
+	gs_frame();
+}
+
 /* what the engine wrote in that restart is not saved: the next start is with the old three */
 TEST(try_the_engine_ends_while_it_asks)
 {
@@ -2157,6 +2207,9 @@ TEST(try_the_engine_ends_while_it_asks)
 		T_EQ_STR(va("%.*s", (int)strcspn(at + 19, "\n"), at + 19), gs_ending[c].saved);
 	}
 
+	T_CHECK(t_expect_exit(GsEndsAtApply, NULL, out, sizeof(out)) > 0);
+	T_CHECK(strstr(out, "\nsaved at the end: " GS_OLD "\n") != NULL);
+
 	/* the plaque of a map that loads is no restart: the player's line is saved */
 	gs_try(2);
 	cls.disable_screen = 5000;
@@ -2166,58 +2219,13 @@ TEST(try_the_engine_ends_while_it_asks)
 	gs_teardown();
 }
 
-static void
-GsNoneStarts(void *before)
-{
-	gs_open(before ? before : "soft");
-	gs_fails = "";
-	if (!before)
-	{
-		vid_loaded_renderer[0] = '\0';	/* the engine's start */
-	}
-	Cvar_Set("vid_renderer", "soft");
-	gs_loads_said = true;
-	gs_restart();
-}
-
-/* the renderer that ran before is tried after the last one, Software, once: the engine ends when that does not start
-   again either, and at its own start, when none ran */
-TEST(try_the_old_renderer_after_the_last_one)
-{
-	/* the one that ran, and what is tried when none starts */
-	static const char *const cases[][2] = { { "mylib", "soft mylib metal soft " }, { "soft", "soft " }, { NULL, "soft " } };
-	char out[16384];
-
-	gs_open("mylib");	/* a renderer that is not in the order */
-	Cvar_Set("vid_renderer", "soft");
-	gs_fails = "soft";
-	gs_fails_with = "vid_renderer";
-	gs_restart();
-	T_EQ_STR(gs_loads, "soft mylib ");
-	T_EQ_STR(vid_loaded_renderer, "mylib");
-	T_EQ_STR(gs_saved("vid_renderer"), "mylib");
-
-	for (int c = 0; c < (int)ARRLEN(cases); c++)
-	{
-		const char *at, *next;
-
-		T_CHECK(t_expect_exit(GsNoneStarts, (void *)cases[c][0], out, sizeof(out)) > 0);
-		T_CHECK(strstr(out, "No usable renderer found!") != NULL);
-		for (at = out; (next = strstr(at, "\ntried: ")); at = next + 8)
-		{
-		}
-		T_CHECK(!strncmp(at, va("%s\n", cases[c][1]), strlen(cases[c][1]) + 1));	/* and no more than these */
-	}
-	gs_teardown();
-}
-
 /* TASK382: a configuration that names a renderer that was removed starts the default one: its library, which may still
    lie beside the program, is not tried, the new name is saved, and the next start says nothing */
 TEST(renderer_a_removed_one_is_the_default)
 {
-	static const char *const removed[] = { "gl1", "gl3", "GL3" };
+	static const char *const removed[] = { "gl1", "gl3", "GL3", "soft", "Soft" };
 
-	gs_open("soft");
+	gs_open("mylib2");
 	for (int i = 0; i < (int)ARRLEN(removed); i++)
 	{
 		gs_line(false, va("set vid_renderer %s\n", removed[i]));
@@ -2262,7 +2270,7 @@ GsPinRun(void *name)
 
 TEST(renderer_a_removed_one_ends_a_pin_run)
 {
-	static const char *const removed[] = { "gl1", "gl3" };
+	static const char *const removed[] = { "gl1", "gl3", "soft" };
 	char out[16384];
 
 	for (int i = 0; i < (int)ARRLEN(removed); i++)
@@ -2281,13 +2289,13 @@ TEST(renderer_in_place_of_a_servers_is_not_the_players)
 	static const struct { const char *name, *fails, *runs; } cases[] = {
 		{ "gl1", NULL, VID_DEFAULT_RENDERER },
 		{ "gl3", NULL, VID_DEFAULT_RENDERER },
+		{ "soft", NULL, VID_DEFAULT_RENDERER },
 		{ "vk", "vk", VID_DEFAULT_RENDERER },
-		{ "gl3", "metal", "soft" },	/* and the one after the default */
 	};
 
 	for (int i = 0; i < 2 * (int)ARRLEN(cases); i++)
 	{
-		const char *own = (i & 1) ? "soft" : "mylib";
+		const char *own = (i & 1) ? "mylib2" : "mylib";
 
 		gs_open(own);
 		gs_leave();
@@ -2300,7 +2308,7 @@ TEST(renderer_in_place_of_a_servers_is_not_the_players)
 		T_EQ_STR(vid_loaded_renderer, cases[i / 2].runs);
 		T_EQ_STR(Cvar_VariableString("vid_renderer"), cases[i / 2].runs);
 		T_EQ_STR(gs_saved("vid_renderer"), GS_UNSAVED);
-		gs_line(false, "set vid_renderer 9\nset vid_renderer soft\n");
+		gs_line(false, "set vid_renderer 9\nset vid_renderer mylib2\n");
 	}
 	gs_teardown();
 }
@@ -2323,11 +2331,19 @@ TEST(why_no_renderer_starts)
 	char out[16384];
 
 	T_CHECK(t_expect_exit(GsNothingStarts, "metal", out, sizeof(out)) > 0);
-	T_CHECK(strstr(out, "\ntried: metal soft \n") != NULL);
-	T_CHECK(strstr(out, "No usable renderer found!\nmetal: why metal\nsoft: why soft\n") != NULL);
+	T_CHECK(strstr(out, "\ntried: metal \n") != NULL);
+	T_CHECK(strstr(out, "has to end.\nmetal: why metal\n\nbox\n") != NULL);
 
 	T_CHECK(t_expect_exit(GsNothingStarts, "mylib", out, sizeof(out)) > 0);
-	T_CHECK(strstr(out, "No usable renderer found!\nmylib: why mylib\nmetal: why metal\nsoft: why soft\n") != NULL);
+	T_CHECK(strstr(out, "\ntried: mylib metal \n") != NULL);
+	T_CHECK(strstr(out, "has to end.\nmylib: why mylib\nmetal: why metal\n\nbox\n") != NULL);
+
+	/* a static build has nothing to give way to, and leaves the name that the normal build may share */
+	Q_strlcpy(gs_linked, "metal", sizeof(gs_linked));
+	T_CHECK(t_expect_exit(GsNothingStarts, "mylib", out, sizeof(out)) > 0);
+	T_CHECK(strstr(out, "has to end.\nmetal: why not\n\nbox\n") != NULL);
+	T_CHECK(strstr(out, "\nsaved at the end: mylib ") != NULL);
+	gs_linked[0] = '\0';
 }
 
 /* TASK382: what config.cfg has for the OpenGL 3.2 renderer is Metal's too, once, where the player chose it */
@@ -2392,7 +2408,7 @@ TEST(old_renderers_settings_are_taken_over)
 	T_EQ_STR(Cvar_VariableString("r_particle_fade"), "0");
 
 	/* nothing moves for a renderer that is not Metal */
-	gs_start_with("soft", chosen);
+	gs_start_with("mylib2", chosen);
 	T_EQ_STR(Cvar_VariableString("gl1_particle_size"), "40");
 	T_EQ_STR(Cvar_VariableString("gl1_intensity"), "2");
 	gs_start_with("metal", "");
@@ -2483,7 +2499,7 @@ GsEngineRun(void *arg)
 	const gsrun_t *run = arg;
 
 	/* a process that has nothing of these but what the files say: as if a line creates them, none is saved yet */
-	gs_open("soft");
+	gs_open("mylib2");
 	for (int i = 0; i < ARRLEN(names); i++)
 	{
 		Cvar_Get(names[i][0], names[i][1], 0)->flags = 0;
@@ -2548,8 +2564,8 @@ TEST(old_renderers_settings_are_taken_over_once)
 	static const gsrun_t visits[] = {
 		{ "metal", "set gl1_particle_size 40\n", "60 1.8", true },
 		{ "metal", NULL, "40 1.8", true },
-		{ "soft", "set gl3_particle_size 70\n", "40 1.8", true },
-		{ "soft", NULL, "40 1.8", true },
+		{ "mylib2", "set gl3_particle_size 70\n", "40 1.8", true },
+		{ "mylib2", NULL, "40 1.8", true },
 		{ "metal", "resetall\n", "40 1.8", true },
 		{ "metal", NULL, "40 2", true },
 		{ "metal", "set vid_gl3_taken 0\nset gl3_particle_size 80\n", "40 2", true },
@@ -2592,13 +2608,14 @@ gs_run_saved(void)
 	return text;
 }
 
-/* TASK382: Metal does not start at the one start that takes the settings over, nor is it asked for at the next: they are
-   saved all the same, and are there when it starts again */
-TEST(old_renderers_settings_are_saved_where_metal_does_not_start)
+/* TASK382: Metal does not start at the one start that takes the settings over: the engine ends with the configuration as it
+   was, so the next start has them. And they are saved again by a start with a library of the player's own */
+TEST(old_renderers_settings_are_kept_where_metal_does_not_start)
 {
+	static const gsrun_t fails = { NULL, NULL, "60 2", false, true, "" };
 	static const gsrun_t starts[] = {
-		{ NULL, NULL, "60 2", false, true, "metal" },
-		{ NULL, NULL, "60 2", false, false, NULL },	/* the software renderer, which the first one saved */
+		{ NULL, NULL, "60 2", false, true, NULL },
+		{ "mylib", NULL, "60 2", false, false, NULL },
 		{ "metal", NULL, "60 2", false, false, NULL },
 	};
 	static const char *const want[] = { "set r_particle_fade \"3\"", "set r_2d_brightness \"2\"",
@@ -2609,6 +2626,9 @@ TEST(old_renderers_settings_are_saved_where_metal_does_not_start)
 	gs_run_file("autoexec.cfg", "");
 	gs_run_file("config.cfg", "set vid_renderer \"gl3\"\nset gl3_particle_size \"60\"\n"
 			"set gl3_particle_fade_factor \"3\"\nset gl3_intensity_2D \"2\"\nset gl3_usefbo \"0\"\n");
+	T_CHECK(t_expect_exit(GsEngineRun, (void *)&fails, gs_run_said, sizeof(gs_run_said)) > 0);
+	T_CHECK(strstr(gs_run_said, "cannot start its graphics") != NULL);
+	T_CHECK(access(va("%s/%s", t_tmpdir(), home), F_OK) != 0);
 	for (int i = 0; i < (int)ARRLEN(starts); i++)
 	{
 		gs_runs(&starts[i], 1);
@@ -2653,32 +2673,30 @@ TEST(a_player_from_the_removed_renderer_keeps_their_settings)
 }
 
 /* TASK382: a static build shares config.cfg with the normal one, and leaves the renderer that it names as it is, a removed
-   one too. What the player had for OpenGL 3.2 is Metal's where Metal is the one linked in, as on iOS. With the software
-   renderer linked in it is not taken, and, as with any start of that renderer, the old lines are not saved again. The
+   one too. What the player had for OpenGL 3.2 is Metal's there too, as on iOS. The
    normal build then finds the name, says once that it is gone, and starts Metal. */
 TEST(a_static_build_leaves_the_saved_renderer)
 {
 	static const struct { gsrun_t run; const char *taken; } builds[] = {
-		{ { NULL, NULL, "40 2", false, false, NULL, "soft" }, "set vid_gl3_taken \"0\"" },
 		{ { NULL, NULL, "60 1.8", false, false, NULL, "metal" }, "set vid_gl3_taken \"1\"" },
 	};
-	static const char *const old[] = { "gl1", "gl3" };
+	static const char *const old[] = { "gl1", "gl3", "soft" };
 	const char *const home = "gs_run/.local/share/YamagiQ2/baseq2/config.cfg";
 
-	for (int i = 0; i < 2 * (int)ARRLEN(builds); i++)
+	for (int i = 0; i < (int)ARRLEN(old); i++)
 	{
-		const gsrun_t normal = { NULL, NULL, builds[i / 2].run.want, false, true };
+		const gsrun_t normal = { NULL, NULL, builds[0].run.want, false, true };
 		char want[64];
 
-		Com_sprintf(want, sizeof(want), "set vid_renderer \"%s\"", old[i & 1]);
+		Com_sprintf(want, sizeof(want), "set vid_renderer \"%s\"", old[i]);
 		remove(va("%s/%s", t_tmpdir(), home));
 		gs_run_file("autoexec.cfg", "");
 		gs_run_file("config.cfg", va("%s\nset gl3_particle_size \"60\"\nset gl3_intensity \"1.8\"\n", want));
 		for (int start = 0; start < 2; start++)
 		{
-			gs_runs(&builds[i / 2].run, 1);
+			gs_runs(&builds[0].run, 1);
 			T_CHECK(strstr(gs_run_saved(), want) != NULL);
-			T_CHECK(strstr(gs_run_saved(), builds[i / 2].taken) != NULL);
+			T_CHECK(strstr(gs_run_saved(), builds[0].taken) != NULL);
 		}
 		gs_runs(&normal, 1);
 		T_CHECK(strstr(gs_run_saved(), "set vid_renderer \"metal\"") != NULL);
@@ -2686,9 +2704,9 @@ TEST(a_static_build_leaves_the_saved_renderer)
 	remove(va("%s/%s", t_tmpdir(), home));
 }
 
-/* TASK382: every setting that only the OpenGL renderers and the layer that ran one on Metal registered, each with a value
-   that is not its default. The names are those of the tag last-four-renderers: what
-     git grep -hE 'Cvar_Get ?\( ?"' last-four-renderers -- src/client/refresh/gl1 src/client/refresh/gl3
+/* TASK382: every setting that only the OpenGL renderers, the layer that ran one on Metal and the software renderer
+   registered, each with a value that is not its default. The names are those of the tag last-four-renderers: what
+     git grep -hE 'Cvar_Get ?\( ?"' last-four-renderers -- src/client/refresh/gl1 src/client/refresh/gl3 src/client/refresh/soft
    finds outside a comment and no file in src registers now, which the test looks up. */
 static const char *const gs_gone[][2] = {
 	{ "gl_drawbuffer", "GL_FRONT" }, { "gl_finish", "1" }, { "gl_nobind", "1" }, { "gl_showbbox", "1" },
@@ -2698,7 +2716,12 @@ static const char *const gs_gone[][2] = {
 	{ "gl1_texturesolidmode", "GL_RGB4" }, { "gl1_tilerendering", "1" }, { "gl1_ztrick", "1" },
 	{ "gl3_debugcontext", "1" }, { "gl3_intensity", "1.8" }, { "gl3_intensity_2D", "2" }, { "gl3_libgl", "libGL.dylib" },
 	{ "gl3_overbrightbits", "2" }, { "gl3_particle_fade_factor", "3" }, { "gl3_particle_size", "60" },
-	{ "gl3_particle_square", "1" }, { "gl3_show_draw_stats", "1" }, { "gl3_usefbo", "0" }, { "r_palettedtextures", "1" }
+	{ "gl3_particle_square", "1" }, { "gl3_show_draw_stats", "1" }, { "gl3_usefbo", "0" }, { "r_palettedtextures", "1" },
+	{ "r_dspeeds", "1" }, { "r_palettedtexture", "1" }, { "r_speeds", "1" }, { "sw_clearcolor", "3" },
+	{ "sw_colorlight", "1" }, { "sw_custom_particles", "1" }, { "sw_drawflat", "1" }, { "sw_draworder", "1" },
+	{ "sw_gunzposition", "9" }, { "sw_mipcap", "1" }, { "sw_mipscale", "0" }, { "sw_overbrightbits", "0" },
+	{ "sw_partialrefresh", "1" }, { "sw_polymodelstats", "1" }, { "sw_stipplealpha", "1" },
+	{ "sw_surfcacheoverride", "1" }, { "sw_texture_filtering", "1" }, { "sw_waterwarp", "0" }
 };
 
 /* the same with none of them: two starts, whose text and config.cfg are what the starts with them are compared with */
@@ -2738,7 +2761,8 @@ TEST(every_old_setting_does_no_harm)
 	static const gsrun_t clean[2] = { { NULL, NULL, "40 2" }, { NULL, NULL, "40 2" } };
 	static const gsrun_t old[2] = { { NULL, NULL, "60 1.8", false, true }, { NULL, NULL, "60 1.8" } };
 	static char said[2][65536], saved[2][65536];
-	char config[4096], line[256];
+	static const char *const refs[] = { "gl1", "gl3", "soft" };
+	char config[8192], line[256];
 	FILE *f = popen("grep -rhoE 'Cvar_Get ?\\( ?\"[A-Za-z0-9_]+\"' src", "r");
 	int registered = 0, lines[2] = { 0, 0 };
 
@@ -2755,9 +2779,9 @@ TEST(every_old_setting_does_no_harm)
 	T_CHECK(!pclose(f) && registered > 300);
 
 	gs_two_starts(va("set vid_renderer \"metal\"\n%s", others), clean, said[0], saved[0], sizeof(said[0]));
-	for (int r = 0; r < 2; r++)
+	for (int r = 0; r < (int)ARRLEN(refs); r++)
 	{
-		Com_sprintf(config, sizeof(config), "set vid_renderer \"%s\"\n%s", r ? "gl3" : "gl1", others);
+		Com_sprintf(config, sizeof(config), "set vid_renderer \"%s\"\n%s", refs[r], others);
 		for (int i = 0; i < (int)ARRLEN(gs_gone); i++)
 		{
 			Q_strlcat(config, va("set %s \"%s\"\n", gs_gone[i][0], gs_gone[i][1]), sizeof(config));
@@ -2785,7 +2809,7 @@ TEST(every_old_setting_does_no_harm)
 				}
 				if (!ok && !strstr(saved[!side], line))
 				{
-					t_fail(__FILE__, __LINE__, "%s: only in the file %s the old settings: %s", r ? "gl3" : "gl1",
+					t_fail(__FILE__, __LINE__, "%s: only in the file %s the old settings: %s", refs[r],
 						side ? "with" : "without", line);
 				}
 			}
@@ -2800,7 +2824,7 @@ TEST(every_old_setting_does_no_harm)
 static void
 GsFirstStart(void *want)
 {
-	gs_open("soft");
+	gs_open("mylib2");
 	for (cvar_t **at = &cvar_vars; *at; at = &(*at)->next)
 	{
 		if (*at == vid_renderer)
@@ -2819,14 +2843,10 @@ GsFirstStart(void *want)
 	T_EQ_STR(gs_saved("vid_renderer"), want);
 }
 
-/* a new player has Metal on a Mac, and a config.cfg that names another renderer keeps it */
+/* a new player has Metal, and a config.cfg that names a library of the player's own keeps it */
 TEST(a_new_player_starts_in_metal)
 {
-#ifdef __APPLE__
 	static char want[] = "metal";
-#else
-	static char want[] = "soft";
-#endif
 	static const char line[] = "vid_renderer = Cvar_Get(\"vid_renderer\", VID_DEFAULT_RENDERER, CVAR_ARCHIVE);";
 	char out[16384];
 	char *const text = gs_file("src/client/vid/vid.c");
@@ -2837,12 +2857,18 @@ TEST(a_new_player_starts_in_metal)
 	gs_run_file("config.cfg", "");
 	if (t_expect_exit(GsFirstStart, want, out, sizeof(out)))
 	{
-		t_fail(__FILE__, __LINE__, "no configuration: %s", out);
+		t_fail(__FILE__, __LINE__, "an empty configuration: %s", out);
 	}
-	gs_run_file("config.cfg", "set vid_renderer \"soft\"\n");
-	if (t_expect_exit(GsFirstStart, "soft", out, sizeof(out)))
+	remove(va("%s/gs_run/data/baseq2/config.cfg", t_tmpdir()));
+	T_CHECK(access(va("%s/gs_run/data/baseq2/config.cfg", t_tmpdir()), F_OK) != 0);
+	if (t_expect_exit(GsFirstStart, want, out, sizeof(out)))
 	{
-		t_fail(__FILE__, __LINE__, "soft in config.cfg: %s", out);
+		t_fail(__FILE__, __LINE__, "no file: %s", out);
+	}
+	gs_run_file("config.cfg", "set vid_renderer \"mylib\"\n");
+	if (t_expect_exit(GsFirstStart, "mylib", out, sizeof(out)))
+	{
+		t_fail(__FILE__, __LINE__, "mylib in config.cfg: %s", out);
 	}
 
 	/* vid.c is not linked: that VID_Init registers it with the line used above, before the renderer starts, is read */
@@ -2853,15 +2879,14 @@ TEST(a_new_player_starts_in_metal)
 }
 
 /* the renderer that is to run after a "no" or the end of the time, the old one or the one that the player's line chose
-   meanwhile, does not start: the next one runs, and a box says so */
+   meanwhile, is another one by then or does not start: a box says which one runs */
 TEST(try_another_renderer_after_a_no_is_said)
 {
 	static const struct { int mask; const char *line, *fails, *now, *said; } cases[] = {
-		{ 1, NULL, "metal", "soft 6 0 ", "The renderer is another one now:\nsoft" },
-		{ 2, NULL, "metal", "soft 6 0 ", "The renderer is another one now:\nsoft" },
-		{ 7, NULL, "metal", "soft 6 0 ", "The renderer is another one now:\nsoft" },
-		{ 1, "set vid_renderer mylib\n", "mylib", "metal 6 0 ", "The renderer is another one now:\nmetal" },
-		{ 1, "set vid_renderer mylib\n", NULL, "mylib 6 0 ", "" },
+		{ 2, NULL, "metal", "mylib2 6 0 ", "The renderer is another one now:\nmylib2" },
+		{ 6, NULL, "metal", "mylib2 6 0 ", "The renderer is another one now:\nmylib2" },
+		{ 2, "set vid_renderer mylib\n", "mylib", "metal 6 0 ", "The renderer is another one now:\nmetal" },
+		{ 2, "set vid_renderer mylib\n", NULL, "mylib 6 0 ", "" },
 	};
 
 	for (int c = 0; c < 2 * (int)ARRLEN(cases); c++)
@@ -2871,7 +2896,8 @@ TEST(try_another_renderer_after_a_no_is_said)
 		{
 			gs_line(false, cases[c / 2].line);
 		}
-		gs_fails = cases[c / 2].fails;
+		gs_fails = cases[c / 2].line ? cases[c / 2].fails : NULL;
+		gs_named = cases[c / 2].line ? NULL : cases[c / 2].fails;
 		gs_fails_with = "vid_renderer";
 		if (c & 1)
 		{
@@ -2891,7 +2917,7 @@ TEST(try_another_renderer_after_a_no_is_said)
    gives no more time, and what it wrote is gone with a "no"; a value that was a server's before is a server's again, and is not saved as the player's */
 TEST(try_a_server_does_not_answer)
 {
-	gs_try(3);
+	gs_try(2);
 	gs_line(true, "set r_mode 2\nset vid_renderer mylib\nset vid_fullscreen 1\n");
 	VID_Restart_f();
 	cls.realtime += 14000;
@@ -2905,7 +2931,7 @@ TEST(try_a_server_does_not_answer)
 	T_EQ_STR(gs_screen(true), GS_OLD);
 
 	/* the page closed from inside its line: the player's value is not the server's for that */
-	gs_try(7);
+	gs_try(6);
 	gs_line(true, "t_gs_open\n");
 	T_EQ_STR(gs_screen(true), GS_OLD);
 	gs_frame();
@@ -2917,13 +2943,13 @@ TEST(try_a_server_does_not_answer)
 		gs_move(0);
 		gs_set(true, "r_mode", "8");
 		gs_restart();
-		gs_step("renderer", -1);
+		gs_step("fullscreen", 1);
 		gs_restarts = 0;
 		gs_item("apply", true);
 		gs_frame();
 		gs_frame();
 		T_CHECK(gs_asks());
-		T_EQ_STR(gs_screen(false), "soft 8 0 ");
+		T_EQ_STR(gs_screen(false), "metal 8 1 ");
 		if (yes)
 		{
 			gs_item(GS_YES, true);
@@ -2933,9 +2959,9 @@ TEST(try_a_server_does_not_answer)
 			gs_line(false, "t_gs_close\n");
 		}
 		gs_frame();
-		T_EQ_STR(gs_screen(false), yes ? "soft 8 0 " : "metal 8 0 ");
+		T_EQ_STR(gs_screen(false), yes ? "metal 8 1 " : "metal 8 0 ");
 		T_EQ_STR(gs_saved("r_mode"), GS_UNSAVED);
-		T_EQ_STR(gs_saved("vid_renderer"), yes ? "soft" : "metal");
+		T_EQ_STR(gs_saved("vid_fullscreen"), yes ? "1" : "0");
 		gs_set(false, "r_mode", "4");
 	}
 	gs_teardown();
@@ -2945,9 +2971,9 @@ TEST(try_a_server_does_not_answer)
    server's own value stays the server's, one that ran before the page and one that it restarted the renderer with */
 TEST(try_yes_is_for_what_was_tried)
 {
-	static const char *const same[] = { "set vid_renderer soft\n", "set r_mode 8\nset r_mode 7\n", "set vid_fullscreen 1\n" };
+	static const char *const same[] = { NULL, "set r_mode 8\nset r_mode 7\n", "set vid_fullscreen 1\n" };
 
-	for (int i = 0; i < 3; i++)
+	for (int i = 1; i < 3; i++)
 	{
 		gs_try(1 << i);
 		gs_line(true, same[i]);
@@ -2991,12 +3017,12 @@ TEST(try_no_brings_no_servers_value_over_the_players)
 /* a line of the player's own after the page was opened is newer than what the page shows, and than the question */
 TEST(try_the_players_own_line_stands)
 {
-	gs_move(1);
+	gs_move(4);
 	gs_line(false, "set r_mode 9\n");
 	gs_item("apply", true);
 	gs_frame();
 	gs_frame();
-	T_EQ_STR(gs_screen(false), "soft 9 0 ");
+	T_EQ_STR(gs_screen(false), "metal 9 1 ");
 	gs_line(false, "set r_mode 10\n");
 	T_EQ_STR(gs_screen(true), "metal 10 0 ");
 	gs_item(GS_NO, true);
@@ -3005,13 +3031,13 @@ TEST(try_the_players_own_line_stands)
 
 	/* the console, a configuration file or a server, with no "apply": no question, and nothing goes back */
 	gs_move(0);
-	gs_line(false, "set r_mode 9\nset vid_renderer soft\n");
+	gs_line(false, "set r_mode 9\nset vid_renderer mylib2\n");
 	VID_Restart_f();
 	gs_frame();
 	cls.realtime += 60000;
 	gs_frame();
 	T_CHECK(!gs_asks());
-	T_EQ_STR(gs_screen(false), "soft 9 0 ");
+	T_EQ_STR(gs_screen(false), "mylib2 9 0 ");
 	T_EQ_INT(gs_restarts, 1);
 
 	/* a mode set there that has not run yet: "apply" of another item runs it, "no" brings back the one that ran */
@@ -3032,9 +3058,8 @@ TEST(try_the_players_own_line_stands)
    come back, and are what is saved all the time */
 TEST(try_the_game_directory_changes_while_it_asks)
 {
-	static const struct { const char *full, *item, *fails; int step; } cases[] = {
-		{ "1", "fullscreen", NULL, 1 }, { "2", "fullscreen", NULL, -1 }, { "1", "video mode", NULL, 1 },
-		{ "1", "renderer", NULL, -1 }, { "1", "renderer", "metal", -1 },
+	static const struct { const char *full, *item; int step; } cases[] = {
+		{ "1", "fullscreen", 1 }, { "2", "fullscreen", -1 }, { "1", "video mode", 1 },
 	};
 
 	for (int c = 0; c < 2 * (int)ARRLEN(cases); c++)
@@ -3052,15 +3077,12 @@ TEST(try_the_game_directory_changes_while_it_asks)
 		T_CHECK(gs_asks());
 		gs_write();
 		gs_line(false, gs_buf);
-		gs_fails = cases[c / 2].fails;
-		gs_fails_with = "vid_renderer";
 		gs_no_window = true;
 		VID_Restart_f();
 		gs_frame();
 		T_CHECK(gs_asks());
 		T_CHECK(strcmp(gs_screen(false), old));
 		T_EQ_STR(gs_screen(true), old);
-		gs_fails = NULL;
 		if (c & 1)
 		{
 			gs_item(GS_NO, true);
@@ -3150,10 +3172,10 @@ TEST(try_apply_twice_in_one_frame)
 TEST(try_leftovers_of_slice_d)
 {
 	gs_commands();
-	gs_server_runs("soft", "vid_renderer", "metal");
+	gs_server_runs("mylib2", "vid_renderer", "metal");
 	cls.key_dest = key_menu;
 	gs_step("brightness", 1);
-	gs_fails = "metal";
+	gs_named = "metal";
 	gs_fails_at = Cvar_VariableValue("vid_gamma");
 	gs_leave();
 	T_CHECK(strstr(gs_said, "brightness") != NULL);
@@ -3161,11 +3183,11 @@ TEST(try_leftovers_of_slice_d)
 	cls.key_dest = key_menu;
 	gs_step("brightness", 1);
 	gs_line(false, "set vid_gamma 2\n");   /* the player's: the server's old value is not put back */
-	gs_fails = "metal";
+	gs_named = "metal";
 	gs_fails_at = 2;
 	gs_leave();
-	T_EQ_STR(vid_loaded_renderer, "soft");
-	T_EQ_STR(gs_said, "The renderer is another one now:\nsoft");
+	T_EQ_STR(vid_loaded_renderer, "mylib2");
+	T_EQ_STR(gs_said, "The renderer is another one now:\nmylib2");
 	gs_set(false, "vid_gamma", "1");
 
 	gs_open("metal");
@@ -3481,7 +3503,7 @@ TEST(try_a_file_of_the_game_directory_sets_another_value)
 		const char *file = files[c / 8];
 		const int fails = t_failures();
 
-		gs_try((c & 1) ? 7 : 2);
+		gs_try((c & 1) ? 6 : 2);
 		Cbuf_AddConfigText(file, "set r_vsync 0\n", (c & 2) != 0);	/* config.cfg, and held where a server is why */
 		Cbuf_Execute();
 		T_EQ_STR(gs_screen(true), GS_OLD);
@@ -3748,7 +3770,7 @@ TEST(gfxleave_one_restart_each_time)
 	for (int fail = 0; fail < 2; fail++)
 	{
 		gs_custom(0);
-		gs_fails = fail ? "metal" : NULL;
+		gs_named = fail ? "metal" : NULL;
 		gs_fails_with = "r_presentation";	/* not Performance's */
 		for (int n = 0; n < 4; n++)
 		{
@@ -3879,7 +3901,7 @@ TEST(gfxleave_an_item_moved_after_it_stands)
 		}
 
 		/* "apply" with the three, and each answer */
-		for (int mask = 1; mask < 8; mask++)
+		for (int mask = 2; mask < 8; mask += 2)
 		{
 			for (int answer = 0; answer < 3; answer++)
 			{
@@ -3899,32 +3921,25 @@ TEST(gfxleave_an_item_moved_after_it_stands)
 				T_EQ_INT(s_gfx_list.curvalue, VIDGFX_CUSTOM);
 			}
 		}
-		/* Metal does not start with the preset, at once or after the "no": the preset goes back, the item's value stays,
-		   but for a presentation that waited for the same restart */
-		for (int mask = 0; mask < 2; mask++)
+		/* Metal does not start with the preset: the preset goes back, the item's value stays, but for a presentation that
+		   waited for the same restart */
 		{
 			char before[512];
 
-			gs_custom(mask);
-			if (o || mask)
+			gs_custom(0);
+			if (o)
 			{
 				Cvar_Set(cvar, gs_own[o].one);
 			}
 			Q_strlcpy(before, gs_table(), sizeof(before));
 			Cvar_Set(cvar, "0");
 			gs_steps(item, "Qi");
-			gs_fails = "metal";
+			gs_named = "metal";
 			gs_fails_with = "r_metalfx_scale";
 			gs_fails_at = 0.75;
-			gs_out(mask ? 4 : 0);
-			if (mask)
-			{
-				gs_frame();
-				gs_item(GS_NO, true);
-				gs_frame();
-			}
+			gs_out(0);
 			T_CHECK(strstr(gs_said, "did not start") && strstr(gs_said, "\ngraphics preset"));
-			T_EQ_INT(strstr(gs_said, "\npresentation") != NULL, !o && !mask);
+			T_EQ_INT(strstr(gs_said, "\npresentation") != NULL, !o);
 			T_EQ_STR(vid_loaded_renderer, "metal");
 			T_EQ_STR(gs_table(), before);
 		}
@@ -3974,7 +3989,7 @@ TEST(gfxleave_an_item_moved_after_it_stands)
 	T_CHECK(Menu_SlideItem(gs_menu, 1));
 	gs_item("aniso filtering", false);
 	T_CHECK(Menu_SlideItem(gs_menu, -1) && Menu_SlideItem(gs_menu, 1));
-	gs_fails = "metal";
+	gs_named = "metal";
 	gs_fails_with = "r_presentation";
 	gs_pop();
 	gs_frame();
@@ -4077,7 +4092,7 @@ TEST(gfxleave_a_choice_outlives_a_restart)
 	{
 		const char *before;
 
-		gs_custom(1);
+		gs_custom(2);
 		before = gs_table();
 		gs_choose(VIDGFX_BALANCED);
 		if (way)
@@ -4101,7 +4116,7 @@ TEST(gfxleave_a_choice_outlives_a_restart)
 		T_CHECK(gs_menu == &s_video_menu);
 		T_EQ_INT(s_gfx_list.curvalue, VIDGFX_BALANCED);
 		T_CHECK(strstr(s_gfx_list.generic.statusbar, "on leaving") != NULL);
-		T_CHECK(!strcmp(rendererlist[s_renderer_list.curvalue].cvarstr, "soft"));
+		T_EQ_INT(modes[s_mode_list.curvalue].modenum, 7);
 		T_EQ_STR(gs_table(), before);
 		gs_restarts = 0;
 		gs_leave();
@@ -4119,12 +4134,13 @@ TEST(gfxleave_a_choice_outlives_a_restart)
 	gs_custom_end();
 }
 
-/* Metal does not start with it: each value is back, with its writer, so is the empty save, and the box names it */
-TEST(gfxleave_a_preset_that_fails_is_put_back_and_said)
+/* another library runs in Metal's place after it, one that a line has named meanwhile: each value is back, with its writer,
+   so is the empty save, and the box names it. When Metal itself does not start the game ends: the test after this one */
+TEST(gfxleave_a_preset_that_another_library_runs_after_is_put_back_and_said)
 {
 	for (int way = 0; way < (int)ARRLEN(gs_ways); way++)
 	{
-		for (int mask = 0; mask < ((way == 4) ? 3 : 1); mask++)
+		for (int mask = 0; mask < ((way == 4) ? 3 : 1); mask += 2)
 		{
 			const int fails = t_failures();
 			const char *before;
@@ -4132,18 +4148,9 @@ TEST(gfxleave_a_preset_that_fails_is_put_back_and_said)
 			gs_custom(mask);
 			before = gs_table();
 			gs_choose(VIDGFX_BALANCED);
-			gs_fails = "metal";
+			gs_named = "metal";
 			gs_fails_with = "r_presentation";
 			gs_out(way);
-			if (mask == 1)
-			{
-				/* Software takes any: the preset is tried only after the "no" */
-				gs_frame();
-				T_CHECK(gs_asks());
-				gs_in_force(VIDGFX_BALANCED);
-				gs_item(GS_NO, true);
-				gs_frame();
-			}
 			T_CHECK(!gs_asks());
 			T_EQ_STR(gs_table(), before);
 			T_EQ_STR(gs_screen(false), GS_OLD);
@@ -4174,7 +4181,7 @@ TEST(gfxleave_a_preset_that_fails_is_put_back_and_said)
 	const char *before = gs_table();
 
 	gs_choose(VIDGFX_BALANCED);
-	gs_fails = "metal";
+	gs_named = "metal";
 	gs_fails_with = "r_presentation";
 	gs_pop();
 	gs_frame();
@@ -4203,7 +4210,7 @@ TEST(gfxleave_a_preset_that_fails_is_put_back_and_said)
 	Q_strlcpy(row, gs_table(), sizeof(row));
 	gs_choose(VIDGFX_QUALITY);
 	gs_step("presentation", 1);
-	gs_fails = "metal";
+	gs_named = "metal";
 	gs_fails_with = "r_metalfx_scale";
 	gs_fails_at = 0.75;
 	gs_leave();
@@ -4220,7 +4227,7 @@ TEST(gfxleave_a_preset_that_fails_is_put_back_and_said)
 	gs_choose(VIDGFX_BALANCED);
 	gs_item("preset actions...", true);
 	gs_item("restore my settings", true);
-	gs_fails = "metal";
+	gs_named = "metal";
 	gs_fails_with = "r_metalfx";
 	gs_fails_at = 1;
 	gs_frame();
@@ -4234,7 +4241,7 @@ TEST(gfxleave_a_preset_that_fails_is_put_back_and_said)
 	M_Menu_Video_f();
 	gs_choose(VIDGFX_QUALITY);
 	gs_step("brightness", 1);
-	gs_fails = "metal";
+	gs_named = "metal";
 	gs_fails_with = "vid_gamma";
 	gs_fails_at = Cvar_VariableValue("vid_gamma");
 	gs_line(true, "t_gs_close\n");
@@ -4242,15 +4249,15 @@ TEST(gfxleave_a_preset_that_fails_is_put_back_and_said)
 	T_CHECK(strstr(gs_said, "\nbrightness") && !strstr(gs_said, "graphics preset"));
 	gs_in_force(VIDGFX_BALANCED);
 
-	/* kept with a "yes" under another renderer: when that one does not start later, it is not the preset's doing */
+	/* kept with a "yes": when another renderer does not start later, it is not the preset's doing */
 	gs_custom(0);
 	gs_choose(VIDGFX_BALANCED);
-	gs_step("renderer", -1);
+	gs_step("fullscreen", 1);
 	gs_out(4);
 	gs_frame();
 	gs_item(GS_YES, true);
 	gs_frame();
-	T_EQ_STR(vid_loaded_renderer, "soft");
+	T_EQ_STR(vid_loaded_renderer, "metal");
 	gs_line(false, "set vid_renderer mylib\n");
 	gs_restart();
 	T_EQ_STR(vid_loaded_renderer, "mylib");
@@ -4262,6 +4269,29 @@ TEST(gfxleave_a_preset_that_fails_is_put_back_and_said)
 	T_CHECK(strstr(gs_said, "video mode") && !strstr(gs_said, "graphics preset"));
 	gs_in_force(VIDGFX_BALANCED);
 	gs_custom_end();
+}
+
+/* Metal does not start after a preset was chosen: the game ends, and the preset stays. The configuration has it, and beside
+   it the player's own values, which "restore my settings" writes back. No preset is known that stops Metal: what does, a
+   missing file say, does so with any setting */
+static void
+GsPresetEnds(void *arg)
+{
+	gs_custom(0);
+	gs_choose(VIDGFX_BALANCED);
+	gs_fails = "metal";
+	gs_fails_with = "r_presentation";
+	gs_out(0);
+}
+
+TEST(gfxleave_a_preset_stays_where_metal_does_not_start)
+{
+	char out[16384];
+
+	T_CHECK(t_expect_exit(GsPresetEnds, NULL, out, sizeof(out)) > 0);
+	T_CHECK(strstr(out, "has to end.\nmetal: why metal\n\nbox\n") != NULL);
+	T_CHECK(strstr(out, "\nr_presentation at the end: 1\n") != NULL);
+	T_CHECK(strstr(out, va("\nthe player's own at the end: preset=%d:", VIDGFX_BALANCED)) != NULL);
 }
 
 /* value into cvar as the text of the game that runs here writes it */
@@ -4294,17 +4324,17 @@ TEST(gfxleave_the_running_games_value_comes_back_as_no_servers_own)
 	T_EQ_INT(Cvar_ServerWrote("r_mode"), TEXT_BOTH);
 	T_EQ_STR(gs_saved("r_mode"), GS_UNSAVED);
 
-	/* the configuration written while the question for another renderer waits */
+	/* the configuration written while the question for fullscreen waits */
 	gs_move(0);
 	gs_game("r_mode", "8");
 	gs_restart();
-	gs_step("renderer", -1);
+	gs_step("fullscreen", 1);
 	gs_item("apply", true);
 	gs_frame();
 	gs_frame();
 	T_CHECK(gs_asks());
 	T_EQ_STR(gs_saved("r_mode"), GS_UNSAVED);
-	T_EQ_STR(gs_screen(false), "soft 8 0 ");
+	T_EQ_STR(gs_screen(false), "metal 8 1 ");
 	T_EQ_INT(Cvar_ServerWrote("r_mode"), TEXT_BOTH);
 	gs_item(GS_NO, true);
 	gs_frame();
@@ -4327,7 +4357,7 @@ TEST(gfxleave_the_running_games_value_comes_back_as_no_servers_own)
 	gs_custom(0);
 	gs_game("r_metalfx_scale", "0.3");
 	gs_choose(VIDGFX_BALANCED);
-	gs_fails = "metal";
+	gs_named = "metal";
 	gs_fails_with = "r_presentation";
 	gs_leave();
 	T_CHECK(strstr(gs_said, "did not start") != NULL);
@@ -4353,7 +4383,7 @@ TEST(gfxleave_two_before_the_restart)
 		while (s_gfx_list.curvalue != VIDGFX_PERFORMANCE && Menu_SlideItem(gs_menu, -1))
 		{
 		}
-		gs_fails = fail ? "metal" : NULL;
+		gs_named = fail ? "metal" : NULL;
 		gs_fails_with = "r_metalfx_scale";
 		gs_fails_at = 1;
 		gs_pop();
@@ -4374,7 +4404,7 @@ TEST(gfxleave_two_before_the_restart)
 /* "apply" with a preset and one of the three: one restart, the question is about that one, and a "no" keeps the preset */
 TEST(gfxleave_apply_asks_about_the_three_alone)
 {
-	for (int mask = 1; mask < 8; mask++)
+	for (int mask = 2; mask < 8; mask += 2)
 	{
 		for (int way = 0; way < 3; way++)
 		{
@@ -4403,7 +4433,7 @@ TEST(gfxleave_apply_asks_about_the_three_alone)
 	/* a mode that Metal does not start with takes no preset with it */
 	gs_custom(2);
 	gs_choose(VIDGFX_BALANCED);
-	gs_fails = "metal";
+	gs_named = "metal";
 	gs_fails_with = "r_mode";
 	gs_fails_at = 7;
 	gs_out(4);
@@ -4420,7 +4450,7 @@ TEST(gfxleave_apply_asks_about_the_three_alone)
 	gs_frame();
 	T_CHECK(gs_asks());
 	T_EQ_INT(s_gfx_try.waits, 0);
-	gs_fails = "metal";
+	gs_named = "metal";
 	gs_fails_with = "r_mode";
 	gs_fails_at = 6;
 	gs_item(GS_NO, true);
@@ -4763,7 +4793,7 @@ TEST(gfx_apply_reclaims_a_respelled_value)
 			gs_choose(VIDGFX_PERFORMANCE);
 			gs_leave();
 			M_Menu_Video_f();
-			gs_fails = "metal";
+			gs_named = "metal";
 			gs_fails_with = "r_presentation";
 		}
 		gs_choose(VIDGFX_BALANCED);
@@ -4932,7 +4962,7 @@ TEST(gfx_apply_takes_no_preset_a_server_wrote)
 			gs_line(true, va("set %s 7\n", cv));
 			gs_set(true, cv, gs_value(VIDGFX_BALANCED, i));
 		}
-		Q_strlcpy(vid_loaded_renderer, (own == 2) ? "soft" : "metal", sizeof(vid_loaded_renderer));
+		Q_strlcpy(vid_loaded_renderer, (own == 2) ? "mylib2" : "metal", sizeof(vid_loaded_renderer));
 		gs_apply(VIDGFX_CUSTOM);
 		T_EQ_INT(s_gfx_opened, VIDGFX_BALANCED);
 		for (int i = 0; i < VidRules_GfxNum(); i++)
@@ -5108,7 +5138,7 @@ TEST(vidapply_ray_traced_is_chosen_like_the_others)
 
 		/* Metal does not start with it */
 		gs_presentation(tuning, VIDPRES_RTPRIMARY);
-		gs_fails = "metal";
+		gs_named = "metal";
 		gs_fails_with = "r_presentation";
 		gs_fails_at = VIDPRES_RTPRIMARY;
 		cls.key_dest = key_menu;
@@ -5146,7 +5176,7 @@ TEST(vidapply_ray_traced_over_a_servers_value)
 			gs_server_runs("metal", "r_presentation", "1");
 			gs_presentation(tuning, VIDPRES_RTPRIMARY);
 			T_EQ_STR(gs_saved("r_presentation"), "3");
-			gs_fails = fail ? "metal" : NULL;
+			gs_named = fail ? "metal" : NULL;
 			gs_fails_with = "r_presentation";
 			gs_fails_at = VIDPRES_RTPRIMARY;
 			gs_restarts = 0;

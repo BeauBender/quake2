@@ -182,7 +182,7 @@ def main(argv):
         for what, sc in (("quote", [("r_rt_q", 'a"b')]), ("semicolon", [("r_rt_s", "1;quit")]), ("newline", [("r_rt_n", "1\nquit")]),
                          ("space", [("r_rt_p", "1 2")]), ("empty", [("r_rt_e", "")]), ("name", [("r_rt_q;quit", "1")]),
                          ("tailname", [("r_rt_t\n", "1")]), ("tailvalue", [("r_rt_t", "1\n")]),
-                         ("fixed", [("vid_renderer", "soft")]), ("width", [("r_customwidth", "1")]), ("plain", [("r_rt_ok", "-0.5")])):
+                         ("fixed", [("vid_renderer", "mylib")]), ("width", [("r_customwidth", "1")]), ("plain", [("r_rt_ok", "-0.5")])):
             try:
                 m.engine_args(c, sc, [], [], write=True)
                 print("%s accepted" % what)

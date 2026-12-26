@@ -341,11 +341,11 @@ refuse_set() { # <label> <settings> <reason part> [wall]
 mkcase good "$ok_set scenario=world seed=1 skip=100 pace=own maxfps=999 hidpi=1 fullscreen=1 demo=demo2.dm2 cvar.r_metalfx=1 cvar.r_metalfx_scale=0.5"
 q2h "${T:?}/good.case" q2_check_settings 2> "${T:?}/good.err" || bad "every setting word refused: $(cat "${T:?}/good.err")"
 refuse_set unknown "$ok_set colour=red" 'unknown setting colour'
-refuse_set renderer 'renderer=soft size=640x480 vsync=0 seconds=5' 'renderer has a value'
+refuse_set renderer 'renderer=mylib size=640x480 vsync=0 seconds=5' 'renderer has a value'
 refuse_set size "renderer=metal size=640 vsync=0 seconds=5" 'size has a value'
 refuse_set twice "$ok_set vsync=1" 'vsync is given twice'
 refuse_set missing 'renderer=metal size=640x480 seconds=5' 'have no vsync'
-refuse_set reserved "$ok_set cvar.vid_renderer=soft" 'cvar.vid_renderer has a value'
+refuse_set reserved "$ok_set cvar.vid_renderer=mylib" 'cvar.vid_renderer has a value'
 refuse_set directory "$ok_set cvar.basedir=x" 'cvar.basedir has a value'
 refuse_set dotdot "$ok_set cvar.r_x=a..b" 'cvar.r_x has a value'
 refuse_set seed "$ok_set seed=01" 'seed has a value'
@@ -599,8 +599,8 @@ case $(cat "${T:?}/args") in
 *) bad "the original look is not set first: $(cat "${T:?}/args")" ;;
 esac
 rm -f "${B:?}/original-look"
-run_fake "${T:?}/run.case" FAKE_LIB=ref_soft.dylib && bad "a run on another renderer was accepted"
-grep -q "ran the renderer 'ref_soft', not metal" "${T:?}/run.err" || bad "a wrong renderer is not named: $(cat "${T:?}/run.err")"
+run_fake "${T:?}/run.case" FAKE_LIB=ref_mylib.dylib && bad "a run on another renderer was accepted"
+grep -q "ran the renderer 'ref_mylib', not metal" "${T:?}/run.err" || bad "a wrong renderer is not named: $(cat "${T:?}/run.err")"
 # an engine that names no renderer is refused as 'none', by its first run that was up (FIX348): never tried again
 rm -f "${T:?}/standin.ready.all"
 run_fake "${T:?}/run.case" FAKE_NOLIB=1 && bad "a run whose engine names no renderer was accepted"
@@ -960,8 +960,8 @@ late_test() {
 	grep -q 'metal_stats: 10 frames' "$_ll" || { echo "the stand-in did not tear down"; return 1; }
 	[ "$1" = run ] || return 0
 	# the card's own case: the wrong renderer is named
-	! run_fake "${T:?}/run.case" FAKE_LATE=1 FAKE_LIB=ref_soft.dylib || { echo "a run on another renderer was accepted"; return 1; }
-	grep -q "ran the renderer 'ref_soft', not metal" "${T:?}/run.err" || { echo "a wrong renderer is not named: $(cat "${T:?}/run.err")"; return 1; }
+	! run_fake "${T:?}/run.case" FAKE_LATE=1 FAKE_LIB=ref_mylib.dylib || { echo "a run on another renderer was accepted"; return 1; }
+	grep -q "ran the renderer 'ref_mylib', not metal" "${T:?}/run.err" || { echo "a wrong renderer is not named: $(cat "${T:?}/run.err")"; return 1; }
 }
 for lp in run bundle prewarm; do
 	late_test "$lp" > "${T:?}/late.why" || bad "a TERM before the stand-in's lines ($lp): $(cat "${T:?}/late.why")"

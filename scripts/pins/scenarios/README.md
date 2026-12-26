@@ -76,7 +76,7 @@ scenario through it. The cases each of them is held to are in
 | `rtprimary-hdr` | `rtprimary-world` with `r_hdr 1`: RT-primary's light in float16, the sum of the direct light, the sky, the sun and the bounce kept above 1, read back as `hdr` is; its own reference, not compared with `rtprimary-world` or `hdr`; `r_hdr_peak 1`, as `hdr`; a pin as `rtprimary-world`; other renderers ignore the cvars and draw it as `world`; not recorded yet (TASK196, HD6) |
 | `rt-all-metalfx2` | `dlights` with every ray-traced effect of `ref_metal` on, each at its `rt-*` scenario's values (`r_rt_shadows`, `r_rt_ao`, `r_rt_sun`, `r_rt_water`), `r_rt_temporal 0` (explicit, so a later default cannot move this pin; the `rt-*` pins rely on the default of 0), and `r_metalfx 2` at the default `r_metalfx_scale 0`: the effects traced at the scaler's internal size and upscaled by `MTLFXTemporalScaler`; at the harness's 480 lines the default scale is the view's own size (the GPU family's default rows are 720 or 1080), so `r_metalfx_scale 0.5` is recorded from a scratch copy; recorded with `PINS_SEED`, as `dlights`; `demo1.dm2` shows no warped water, so `r_rt_water` is exercised by recording it a second time on `skywater`'s camera path (`PINS_DEMO=water.dm2`), as `rt-water`; where the device lacks the temporal scaler `r_metalfx` reads the best supported mode below; other renderers ignore the cvars and draw it as `dlights` (TASK109) |
 | `rt-all-e` | `rt-all-metalfx2` in section 2's configuration E: `r_metalfx 0` and every effect scale at 1/2 (`r_rt_shadows_scale`, `r_rt_sun_scale`, `r_rt_water_scale` and `r_rt_ao_scale` 0.5, AO's own default set explicitly), each effect traced at one pixel of each 2 x 2 block of the drawn view and upsampled to every drawn pixel; `r_rt_temporal 0`; recorded with `PINS_SEED`, as `dlights`; on `skywater`'s camera path a second time for the water (`PINS_DEMO=water.dm2`); without ray tracing the scales do nothing; other renderers ignore the cvars and draw it as `dlights` (TASK126) |
-| `rt-all-h` | `rt-all-metalfx2` in section 2's configuration H: `r_metalfx 2`, `r_metalfx_scale 0.5` and every effect scale at 1/2 of that internal size, so each effect traces a sixteenth of the view's pixels, is upsampled to the internal size and the scaler upscales the frame (the hybrid, which needs no code of its own); `r_rt_temporal 0`, `r_metalfx_interp 0`; recorded with `PINS_SEED` and on `skywater`'s camera path as `rt-all-e`; where the device lacks the temporal scaler `r_metalfx` reads the best supported mode below; other renderers ignore the cvars and draw it as `dlights`. Its seeded record with the trace on is 135 of the engine's 144 argument words (`MAX_NUM_ARGVS`; each `set` line adds 3, as `tests/check-scenario-parsers.sh`'s `t_argcount` counts them), so three `set` lines can be added to it, and `rt-all-e` (129) has room for five (TASK126, TASK382) |
+| `rt-all-h` | `rt-all-metalfx2` in section 2's configuration H: `r_metalfx 2`, `r_metalfx_scale 0.5` and every effect scale at 1/2 of that internal size, so each effect traces a sixteenth of the view's pixels, is upsampled to the internal size and the scaler upscales the frame (the hybrid, which needs no code of its own); `r_rt_temporal 0`, `r_metalfx_interp 0`; recorded with `PINS_SEED` and on `skywater`'s camera path as `rt-all-e`; where the device lacks the temporal scaler `r_metalfx` reads the best supported mode below; other renderers ignore the cvars and draw it as `dlights`. Its seeded record with the trace on is 132 of the engine's 144 argument words (`MAX_NUM_ARGVS`; each `set` line adds 3, as `tests/check-scenario-parsers.sh`'s `t_argcount` counts them), so four `set` lines can be added to it, and `rt-all-e` (126) has room for six (TASK126, TASK382) |
 | `iq-ref` | the image-quality program's converged reference: every effect of `ref_metal` on at the output (`r_metalfx 0`, every effect scale at 1) with the player's scene (view weapon, entities, particles, dynamic lights), the 2D layer set apart (`r_hudscale 0`, `scr_centertime 0`, `con_notifytime -1`, `crosshair 0`), and `r_rt_temporal_reference 1`: RT7's history a plain running mean and no denoiser; recorded by `scripts/iqdrive.sh` with `PINS_SEED`; the other renderers ignore the cvars (TASK110 slice 3b) |
 | `iq-a` | option A of the image-quality program on `iq-ref`'s scene: `r_metalfx 2`, `r_metalfx_scale 0`, every effect scale at 1, `r_rt_temporal 0.9`; recorded by `scripts/iqdrive.sh` with `PINS_SEED` (TASK110 slice 3b) |
 | `iq-a-half` | `iq-a` at the other scale, `r_metalfx_scale 0.5`: H's internal size, so it and `iq-h` differ only in the effect scales (TASK110 slice 3b) |
@@ -115,7 +115,7 @@ Rules:
   `cl_particles`, `cl_lights`, `cl_blend` and by `r_drawworld`. `cl_blend 0`
   clears the colour of the screen blend but not its alpha, so a pickup still
   darkens the screen; `gl_polyblend 0` (in `hud2d` only) keeps the blend out
-  of `metal`, not out of `soft`. A pin run neither reads nor writes
+  of `metal`. A pin run neither reads nor writes
   `config.cfg` (TASK39), so leaving it out of the other files leaks nothing
   into their runs.
 - A scenario that cannot be deterministic says so in a `// nondeterministic:`
@@ -323,11 +323,12 @@ where a defect that only shows with entities is caught. `--band` replaces the
 cfg lines for one run. `scripts/pins.sh where` draws where the effect changed
 the picture, for the owner.
 
-First run on game data (TASK39, `soft`): `world` and `hud2d` are
+First run on game data (TASK39, on `soft`, a renderer that was removed since,
+TASK382): `world` and `hud2d` are
 identical run to run; `models` and `particles` are not and carry their
 measured thresholds in their `// nondeterministic:` lines. The owner's data
 holds `demo1.dm2` and `demo2.dm2`. Behind the 2D elements of `hud2d`,
-`soft` shows a uniform dark grey; other renderers are not measured yet
+`soft` showed a uniform dark grey; `metal` was not measured
 (see `docs/runbook/TASK39.md`).
 
 Added by TASK40 (`soft`, two runs each and a third): `skywater` and
