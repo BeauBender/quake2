@@ -24,7 +24,9 @@
 #include <string.h>
 
 #include "header/rmb.h"
+#include "header/rm_gbuf.h"
 #include "common/mtl_matrix.h"
+#include "common/mtl_retro_math.h"
 #include "common/mtl_shader_math.h"
 
 #define SIDE 64
@@ -75,7 +77,7 @@ end(void)
 
 /* r_particle_fade: a white point of radius 24, its alpha seen on black */
 static void
-particle(float fade)
+particle_w(float smooth, float fade)
 {
 	static const unsigned short idx[6] = { 0, 1, 2, 0, 2, 3 };
 	static const float corner[4][2] = { { -1, -1 }, { 1, -1 }, { 1, 1 }, { -1, 1 } };
@@ -96,7 +98,7 @@ particle(float fade)
 		v[i].uv[0] = corner[i][0] * e;
 		v[i].uv[1] = corner[i][1] * e;
 		v[i].pad[0] = r;
-		v[i].pad[1] = 1;
+		v[i].pad[1] = smooth;
 		v[i].color[0] = v[i].color[1] = v[i].color[2] = v[i].color[3] = 1;
 	}
 
@@ -111,11 +113,19 @@ particle(float fade)
 }
 
 static void
+particle(float fade)
+{
+	particle_w(1, fade);
+}
+
+static void
 particles(void)
 {
 	particle(0);
 	CHECK(at(32, 32, 0) == 255);
 	CHECK(at(32 + 20, 32, 0) == 255);   /* full up to the rim */
+	particle_w(1.00001f, 0);
+	CHECK((at(32, 32, 0) == 255) && (at(32 + 20, 32, 0) == 255));   /* a 1 that a GPU interpolates to a little more */
 	particle(1.2f);
 	CHECK(at(32, 32, 0) == 255);
 	CHECK((at(32 + 12, 32, 0) > 200) && (at(32 + 12, 32, 0) < 240));   /* 1.2 * (1 - 1/4) */
@@ -182,6 +192,61 @@ ripple(float time)
 	CHECK(wrong == 0);
 	CHECK(moved > 10);
 	CHECK(at(47, 32, 0) == 255);   /* never from outside the rectangle's far edge */
+}
+
+/*
+ * The same with Retro at the view's own lines, 21 of them on 63: the ripple comes before Retro's pass, so each pixel in
+ * the middle of an enlarged one, which the stretch does not mix, still has one of Retro's 32 levels of red.
+ */
+static void
+ripple_retro(int on)
+{
+	static const float white[4] = { 1, 1, 1, 1 }, black[4] = { 0, 0, 0, 1 };
+	static const float quad[12] = { 1.0f / 21, -1, 0, 1, -1, 0, 1, 1, 0, 1.0f / 21, 1, 0 };   /* white from x 11 on */
+	const rm_viewport_t src = { .w = 21, .h = 21, .zfar = 1 }, dst = { .w = 63, .h = 63, .zfar = 1 };
+	unsigned char level[256] = { 0 };
+	int x, y, moved = 0, wrong = 0;
+	unsigned r;
+
+	for (x = 0; x < 256; x++)
+	{
+		for (r = 0; r < 16; r++)
+		{
+			level[mtl_retro_quant(x, 5u, mtl_retro_bayer(r & 3, r >> 2)) & 255] = 1;
+		}
+	}
+
+	begin();
+	rmb_gbuf_set_retro(1, 0, 0);
+	rmb_gbuf_set_ripple(on, 3.7f);
+	CHECK(rmb_gbuf_view_begin(RM_GB_PATH_MOTION, 21, 21, 0, black));
+	CHECK(rmb_draw_color(quad, 4, white, ident, &src, 0));
+	rmb_gbuf_view_end(&src, &dst);
+	CHECK(rmb_gbuf_retro_done());
+	CHECK(rmb_gbuf_ripple_done() == on);
+
+	if (on && !rmb_gbuf_ripple_done())
+	{
+		rmb_ripple_pass(0, 0, 63, 63, 3.7f);   /* as rm_main.c */
+	}
+
+	end();
+	rmb_gbuf_set_retro(0, 0, 0);
+	rmb_gbuf_set_ripple(0, 0);
+
+	for (y = 0; y < 21; y++)
+	{
+		for (x = 0; x < 21; x++)
+		{
+			const int v = at(3 * x + 1, 3 * y + 1, 0);
+
+			wrong += !level[v];
+			moved += v != ((x > 10) ? 255 : 0);
+		}
+	}
+
+	CHECK(wrong == 0);
+	CHECK(on ? (moved > 5) : (moved == 0));
 }
 
 /*
@@ -336,6 +401,8 @@ main(int argc, char **argv)
 		wall(1, -20, 1, 40, 1);   /* a light behind the wall */
 		ripple(0);
 		ripple(3.7f);
+		ripple_retro(0);
+		ripple_retro(1);
 		flat(1, 64);
 		flat(1.5f, 96);
 		flat(10, 255);

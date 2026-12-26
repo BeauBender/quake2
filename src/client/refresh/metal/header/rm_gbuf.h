@@ -333,6 +333,14 @@ void rmb_gbuf_view_end(const rm_viewport_t *src, const rm_viewport_t *dst);
 void rmb_gbuf_set_retro(int on, int filter, int curve);
 int rmb_gbuf_retro_done(void);
 
+/*
+ * TASK382, r_water_ripple: a view end that runs the Retro post-process
+ * ripples the view before it (rmb_ripple_pass's, at time seconds).
+ * rmb_gbuf_ripple_done is 1 when the last view end since then did.
+ */
+void rmb_gbuf_set_ripple(int on, float time);
+int rmb_gbuf_ripple_done(void);
+
 /* the motion uniforms of the next draws; NULL: none, the draw's own matrix both now and before (no motion) */
 void rmb_gbuf_set_motion(const rm_gb_uniforms_t *u);
 

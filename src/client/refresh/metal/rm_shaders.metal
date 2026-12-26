@@ -423,9 +423,10 @@ rm_fragment_particle(rm_varying3d in [[stage_in]])
 {
 	float4 c = saturate(in.color);
 
-	if (in.pt.w > 1.0f)
+	/* 0, 1, or 2 (RM_POINT_SOFT) and the fade, alike at the four corners: an interpolated 1 may be a little more than 1 */
+	if (in.pt.w > 1.5f)
 	{
-		c.a *= mtl_point_soft(in.pt.x, in.pt.y, in.pt.z, in.pt.w - 1.0f);   /* r_particle_fade */
+		c.a *= mtl_point_soft(in.pt.x, in.pt.y, in.pt.z, in.pt.w - 2.0f);   /* r_particle_fade */
 	}
 	else if (in.pt.w > 0.5)
 	{
@@ -599,7 +600,8 @@ rm_fragment_retro_box(float4 pos [[position]], texture2d<float, access::read> qt
 }
 
 /*
- * TASK382: r_water_ripple, over the 3D view's rectangle at the output size:
+ * TASK382: r_water_ripple, over the 3D view's rectangle at the output size
+ * (at the view's own when Retro's pass is made there, rmb_gbuf_view_end):
  * each pixel is the copy's a little beside it (mtl_water_ripple), between
  * the texels and never from outside the rectangle.
  */

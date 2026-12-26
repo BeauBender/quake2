@@ -1490,6 +1490,7 @@ int rm_particle_ok(const float *origin, int color, float alpha);
  * RM_FADE_MAX (more is that) and the point is a smooth one.
  */
 #define RM_FADE_MAX 100.0f
+#define RM_POINT_SOFT 2.0f   /* a quad's pad[1]: 0 a square point, 1 a smooth one, from here on one with a soft edge (rm_shaders.metal) */
 void rm_point_fade(rm_avert_t *v, long q, float fade);
 
 /*

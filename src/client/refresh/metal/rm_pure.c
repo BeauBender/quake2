@@ -4637,7 +4637,7 @@ rm_point_fade(rm_avert_t *v, long q, float fade)
 	{
 		if (v[i].pad[1] == 1.0f)
 		{
-			v[i].pad[1] = 1.0f + fade;
+			v[i].pad[1] = RM_POINT_SOFT + fade;
 		}
 	}
 }

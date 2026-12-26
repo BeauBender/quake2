@@ -76,6 +76,8 @@ id<MTLDepthStencilState> rmb_gbuf_region_ds(int ds, id<MTLDepthStencilState> sto
 id<MTLTexture> rmb_frame_color(void);
 /* TASK185 (PM3): the Retro pass (rmb_retro_pass's) over the rectangle of a view's render-size target t, with a scratch target of its own */
 int rmb_retro_pass_view(id<MTLTexture> t, int x, int y, int w, int h, int filter, int curve);
+/* TASK382: the ripple (rmb_ripple_pass's) over the same target, before that pass */
+int rmb_ripple_pass_view(id<MTLTexture> t, int x, int y, int w, int h, float time);
 int rmb_frame_cut(void);
 id<MTLCommandBuffer> rmb_frame_compute(unsigned long *frame);
 /* TASK61 slice 4, round 2: the frame's command buffer now, the open pass kept (a draw's, for its completed handler) */

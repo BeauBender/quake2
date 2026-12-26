@@ -1654,7 +1654,7 @@ R_ViewSize(const rm_viewport_t *in, const rm_viewport_t *out)
 static void
 RI_RenderFrame(refdef_t *fd)
 {
-	int path;
+	int path, ripple;
 
 	RM_Flush2D();   /* menu rendering when needed */
 
@@ -1700,6 +1700,8 @@ RI_RenderFrame(refdef_t *fd)
 	 * clear here gives the same.
 	 */
 	path = RM_GB_Choose(fd);
+	ripple = r_water_ripple->value && ((fd->rdflags & (RDF_UNDERWATER | RDF_NOWORLDMODEL)) == RDF_UNDERWATER);
+	rmb_gbuf_set_ripple(ripple, fd->time);
 	R_PixelLightsView(path != RM_GB_PATH_GBUFFER);
 
 	if (path != RM_GB_PATH_FORWARD)
@@ -1721,7 +1723,8 @@ RI_RenderFrame(refdef_t *fd)
 		R_ViewSize(&r_view.vp, &r_view_out);
 	}
 
-	if (r_water_ripple->value && ((fd->rdflags & (RDF_UNDERWATER | RDF_NOWORLDMODEL)) == RDF_UNDERWATER))
+	/* a view that Retro drew at its own lines has the ripple already */
+	if (ripple && !rmb_gbuf_ripple_done())
 	{
 		R_WaterRipple(fd);
 	}
