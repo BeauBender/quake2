@@ -438,8 +438,7 @@ static qboolean GfxRefused(qboolean failed);
 static qboolean GfxReclaim(void);
 static void PagesRefresh(void);
 static void PresentationRule(void);
-static const char *TexturesLine(const char *cvar, qboolean there, const char *missing, const char *does);
-#define TEX_ENDS_RUN "leaving restarts and ends the run"
+static qboolean GfxActs(const menucommon_s *item);
 
 static choices_t
 ChoicesKeep(void)
@@ -595,16 +594,17 @@ LeaveRestart(void)
 	VID_Restart_f();
 }
 
-/* an item of page, of any page for NULL, has a value that the renderer does not run, and no restart was asked for with it */
+/* item, any for NULL, of page, of any page for NULL, has a value that the renderer does not run, and no restart was asked
+   for with it */
 static qboolean
-LeaveWaits(const menuframework_s *page)
+LeaveWaits(const menuframework_s *page, const menucommon_s *item)
 {
 	for (int i = 0; i < VIDLEAVE_NUM; i++)
 	{
 		const leave_t *l = &s_leave[i];
 		const float now = Cvar_VariableValue(VidRules_LeaveCvar(i));
 
-		if (l->item && (!page || l->item->parent == page) && !l->waits && Differs(now, l->opened.value) &&
+		if (l->item && (!item || l->item == item) && (!page || l->item->parent == page) && !l->waits && Differs(now, l->opened.value) &&
 			Differs(now, l->running.value))
 		{
 			return true;
@@ -629,7 +629,7 @@ LeavePage(menuframework_s *page)
 		GfxReclaim();
 	}
 
-	if (restart || LeaveWaits(page))
+	if (restart || LeaveWaits(page, NULL))
 	{
 		restart = true;
 		s_gfx_try.waits |= preset > 0;	/* a preset with no restart of its own goes back with the item that has one */
@@ -753,6 +753,36 @@ SizeLine(void)
 	s_size_line.generic.x = (int)strlen(text) * 4 * SCR_GetMenuScale();	/* its last letter */
 }
 
+/* every page that LeavePage closes is drawn here. A restart ends a run of upscale_textures, which can have begun or ended
+   since the page was built: while one is on, the line of a row that asks for a restart says so, whichever row it is, by
+   what it would do now. The preset's own line is GfxNote's, which names the preset too */
+static void
+RowsDraw(menuframework_s *m)
+{
+	menucommon_s *const item = Menu_ItemAtCursor(m);
+	const char *const line = item ? item->statusbar : NULL;
+
+	if (!item || !CL_UpscaleRunning())
+	{
+		Default_MenuDraw(m);
+		return;
+	}
+	if (LeaveWaits(NULL, item))
+	{
+		item->statusbar = "leaving restarts and ends the run";
+	}
+	else if (GfxActs(item))
+	{
+		item->statusbar = "this restarts and ends the run";
+	}
+	else if (item == &s_apply_action.generic)
+	{
+		item->statusbar = "if this restarts, it ends the run";
+	}
+	Default_MenuDraw(m);
+	item->statusbar = line;
+}
+
 static void
 PageDraw(menuframework_s *m)
 {
@@ -760,12 +790,13 @@ PageDraw(menuframework_s *m)
 	SizeLine();
 	if (m == &s_video_menu)
 	{
-		/* what a restart would end can have begun or ended since the page was built */
-		s_brightness_slider.generic.statusbar = TexturesLine("vid_gamma", true, NULL,
-			VidRules_AppliesText("vid_gamma", s_built_renderer));
 		PresentationRule();
+		if (GfxChosen() >= 0)
+		{
+			GfxRule();	/* a run can have begun or ended */
+		}
 	}
-	Default_MenuDraw(m);
+	RowsDraw(m);
 }
 
 /* Enter, and what stands for it on a mouse or a gamepad, moves no list and no slider: there it is no key, which only
@@ -1689,7 +1720,7 @@ TuneDraw(menuframework_s *m)
 	NowCheck();
 	TuneMenu_Values();   /* a load or an rt_ab from the console shows at once */
 	TuneMenu_Rules();
-	Default_MenuDraw(m);
+	RowsDraw(m);
 }
 
 static void
@@ -2537,16 +2568,17 @@ RTMenu_Init(void)
 	Menu_Layout(&s_rt_menu);
 }
 
-/* how many of Enhanced's four effects are on by their own switches; none where nothing can trace them (TASK385) */
+/* how many of Enhanced's four effects are on by their own switches; none where nothing can trace them (TASK385). number:
+   Cvar_VariableValue for what is in force, Cvar_PlayersNumber for what the player has under a server's value */
 static int
-PresentationEffects(void)
+PresentationEffects(float (*number)(const char *))
 {
 	const int avail = (Cvar_VariableValue("r_rt_available") != 0);
 	int on = 0;
 
 	for (int k = 0; k < VIDTUNE_ACCUM_ROWS; k++)
 	{
-		on += VidRules_RTEffectWanted(Cvar_VariableValue(VidRules_RTControl(k)->cvar), avail);
+		on += VidRules_RTEffectWanted(number(VidRules_RTControl(k)->cvar), avail);
 	}
 	return on;
 }
@@ -2557,7 +2589,7 @@ PresentationShown(void)
 {
 	const int mode = VidRules_PresentationIndex(Cvar_VariableValue(VidRules_Presentation()->cvar));
 
-	return (mode == VIDPRES_STOCK && PresentationEffects() == VIDTUNE_ACCUM_ROWS) ? VIDPRES_ENHANCED : mode;
+	return (mode == VIDPRES_STOCK && PresentationEffects(Cvar_VariableValue) == VIDTUNE_ACCUM_ROWS) ? VIDPRES_ENHANCED : mode;
 }
 
 /* the presentation's status bar: the rule of the mode the list shows, or that it waits for the page to be left */
@@ -2575,14 +2607,16 @@ PresentationRule(void)
 
 		s_pres_list.generic.statusbar = (mode.enabled &&
 			Differs(Cvar_VariableValue(VidRules_Presentation()->cvar), LeaveRow("r_presentation")->running.value)) ?
-			(CL_UpscaleRunning() ? TEX_ENDS_RUN : item.text) : (s_pres_list.curvalue == VIDPRES_STOCK && PresentationEffects()) ?
-			"stock light; effects by their switches" : mode.text;
+			item.text : (s_pres_list.curvalue == VIDPRES_STOCK && PresentationEffects(Cvar_VariableValue)) ?
+			((GfxChosen() >= 0 && (s_gfx_own & 1u)) ? "stock light; effects off on leaving" :	/* GfxLeave */
+			"stock light; effects by their switches") : mode.text;
 	}
 }
 
-/* a mode that does not apply is shown, never written: the value is then the one the page opened with. A preset writes
-   Enhanced as r_presentation 0 with the four switches on, the same picture: that is Enhanced already, and Stock turns the
-   four off. Where they are not all on they stay as the player has them */
+/* a mode that does not apply is shown, never written: r_presentation is then the one the page opened with, and the
+   switches are as the step before left them. A preset writes Enhanced as r_presentation 0 with the four switches on, the
+   same picture: that is Enhanced already, and Stock turns the four off. Where the player's own are not all on they stay
+   as the player has them, also when a server turned the four on */
 static void
 PresentationChanged(void *unused)
 {
@@ -2592,7 +2626,8 @@ PresentationChanged(void *unused)
 
 	if (mode.enabled)
 	{
-		const qboolean all = (PresentationEffects() == VIDTUNE_ACCUM_ROWS);
+		const qboolean all = (PresentationEffects(Cvar_VariableValue) == VIDTUNE_ACCUM_ROWS);
+		const qboolean own = (PresentationEffects(Cvar_PlayersNumber) == VIDTUNE_ACCUM_ROWS);
 
 		/* but for a preset that waits, which would write the four */
 		if (s_pres_list.curvalue != VIDPRES_ENHANCED || PresentationShown() != VIDPRES_ENHANCED || GfxChosen() >= 0)
@@ -2601,7 +2636,16 @@ PresentationChanged(void *unused)
 		}
 		for (int k = 0; k < VIDTUNE_ACCUM_ROWS && all && s_pres_list.curvalue == VIDPRES_STOCK; k++)
 		{
-			ItemWrite(&s_pres_list.generic, VidRules_RTControl(k)->cvar, 0);
+			const char *sw = VidRules_RTControl(k)->cvar;
+
+			if (own)
+			{
+				ItemWrite(&s_pres_list.generic, sw, 0);
+			}
+			else
+			{
+				Cvar_SetValueByPlayer(sw, Cvar_PlayersNumber(sw));
+			}
 		}
 		PagesRefresh();
 	}
@@ -2707,7 +2751,7 @@ OpenRTOptions(void *unused)
 {
 	GfxForPage();
 	RTMenu_Init();
-	s_rt_menu.draw = Default_MenuDraw;
+	s_rt_menu.draw = RowsDraw;
 	s_rt_menu.key = Default_MenuKey;
 	s_rt_menu.close = LeavePage;	/* its switches are the preset's too */
 
@@ -2944,6 +2988,41 @@ GfxLookChosen(int p)
 	return (p == s_gfx_opened && !GfxSizeKnown()) ? s_gfx_look : GfxLookFor(p);
 }
 
+static qboolean
+GfxSame(const char *have, const char *v)
+{
+	return have[0] && fabs(atof(have) - atof(v)) < 1e-4;
+}
+
+/* row r needs a restart for a value: it is new, or was written after the renderer started (VID_MenuInit), whoever wrote
+   it (FIX444). One put back to the value that it started with counts too: it may have loaded files in between */
+static qboolean
+GfxNeeds(const vidgfx_row_t *r, qboolean same)
+{
+	const cvar_t *var = Cvar_FindVar(r->cvar);
+
+	return r->restart && (!same || (var && var->modified));
+}
+
+/* that look of preset p, written now, asks for a restart; own: the rows that keep the player's value */
+static qboolean
+GfxRestarts(int p, int look, unsigned own)
+{
+	const int hdr = p == VIDGFX_QUALITY && GfxDisplayHdr(look);
+
+	for (int i = 0; i < VidRules_GfxNum(); i++)
+	{
+		const vidgfx_row_t *r = VidRules_GfxRow(i);
+		const char *v = VidRules_GfxValue(look, i, MetalModeMask(), hdr);
+
+		if (v && !(own & (1u << i)) && GfxNeeds(r, GfxSame(Cvar_VariableString(r->cvar), v)))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 /* the line of preset p: its target; the preset that is the same picture here, if one is; and what the device lacks for
    the better looks, or else whether the speed it was picked by was measured. 40 characters at most */
 static const char *
@@ -2992,15 +3071,21 @@ GfxNote(int p)
 	twin = VidRules_GfxTwin(p, looks);
 	if (GfxChosen() >= 0)
 	{
+		const qboolean ends = CL_UpscaleRunning() && GfxRestarts(p, GfxLookChosen(p), s_gfx_own);
+
 		if (twin < 0 || !GfxAvailable() || (mask && !(mask & VIDMFX_TEMPORAL)))
 		{
 			snprintf(text, sizeof(text), "%s; on leaving",
 				VidRules_GfxPreset(p, s_built_renderer, GfxAvailable(), mask).text);
+			if (ends)
+			{
+				snprintf(text, sizeof(text), "%d fps; leaving ends the run", target);
+			}
 		}
 		else
 		{
-			snprintf(text, sizeof(text), hdr ? "%d fps, %s+HDR; on leaving" : "%d fps, as %s; on leaving", target,
-				VidRules_GfxName(twin));
+			snprintf(text, sizeof(text), hdr ? "%d fps, %s+HDR; %s" : "%d fps, as %s; %s", target, VidRules_GfxName(twin),
+				ends ? "ends the run" : "on leaving");
 		}
 	}
 	else if (twin >= 0)
@@ -3111,35 +3196,33 @@ GfxSave(int p, int look, int hdr)
 	Cvar_Set(VIDGFX_SAVED_CVAR, text);   /* archived by M_Init, saved with the configuration */
 }
 
+/* the text have is what v chose: the number, and for r_md5 and r_retexturing any that is on too, as VidRules_GfxMark says */
 static qboolean
-GfxSame(const char *have, const char *v)
+GfxMeans(const vidgfx_row_t *r, const char *have, const char *v)
 {
-	return have[0] && fabs(atof(have) - atof(v)) < 1e-4;
+	return GfxSame(have, v) || (have[0] && r->value && r->restart && (atof(have) != 0) == (atof(v) != 0));
 }
 
 /* writes value v, the preset's or the player's own, to row i's cvar when it differs, or when a server wrote the
-   one there: it is the player's choice now, and saved (FIX426). With again set, v was chosen before: only where the
-   number is there, and was there before the server wrote it, for else the player had left it (FIX444). True when
-   the renderer needs a restart for v: v is new, or was written after the renderer started (VID_MenuInit), whoever
-   wrote it (FIX444). A value put back to the one it started with counts too: it may have loaded files in between. */
+   one there: it is the player's choice now, and saved (FIX426). With again set, v was chosen before: only where what it
+   means (GfxMeans) is there, and the number was there before the server wrote it, for else the player had left it (FIX444). True when
+   the renderer needs a restart for v (GfxNeeds). */
 static qboolean
 GfxWrite(int i, const char *v, qboolean again)
 {
 	const vidgfx_row_t *r = VidRules_GfxRow(i);
-	const cvar_t *var;
 	qboolean same, restart;
 
 	if (!r || !v)
 	{
 		return false;
 	}
-	var = Cvar_FindVar(r->cvar);
-	same = GfxSame(Cvar_VariableString(r->cvar), v);
+	same = again ? GfxMeans(r, Cvar_VariableString(r->cvar), v) : GfxSame(Cvar_VariableString(r->cvar), v);
 	if (again && !same)
 	{
 		return false;
 	}
-	restart = r->restart && (!same || (var && var->modified));
+	restart = GfxNeeds(r, same);
 	if (!same || (Cvar_ServerWrote(r->cvar) && (!again || GfxSame(Cvar_ServerReplaced(r->cvar), v))))
 	{
 		Cvar_SetByPlayer(r->cvar, v);
@@ -3261,7 +3344,7 @@ GfxRefused(qboolean failed)
 
 /* "apply" with no preset chosen, or the page left where no "apply" is (LeavePage): when the one that was in force
    (s_gfx_found) is the one the player applied last, the values of it that a server wrote again over the same number, in
-   any spelling, are the player's (FIX444) */
+   any spelling, or as another number that is on (GfxMeans), are the player's (FIX444) */
 static qboolean
 GfxReclaim(void)
 {
@@ -3415,6 +3498,35 @@ GfxMenu_Rules(void)
 	}
 }
 
+/* item is an action that restarts the renderer now: each of Video's opens a page on the preset that waits, or applies it,
+   but "reset to default", which drops it; and "go back to" writes at once */
+static qboolean
+GfxActs(const menucommon_s *item)
+{
+	char saved[GFX_SAVELEN], v[VIDGFX_VALUELEN];
+
+	if (item != &s_gfx_restore.generic)
+	{
+		return item->type == MTYPE_ACTION && item->parent == &s_video_menu && item != &s_defaults_action.generic &&
+			GfxChosen() >= 0 && GfxRestarts(GfxChosen(), GfxLookChosen(GfxChosen()), s_gfx_own);
+	}
+	if (s_gfx_back >= 0 && s_gfx_back != VIDGFX_CUSTOM)
+	{
+		return GfxRestarts(s_gfx_back, GfxLookFor(s_gfx_back), 0);
+	}
+	Q_strlcpy(saved, Cvar_VariableString(VIDGFX_SAVED_CVAR), sizeof(saved));
+	for (int i = 0; s_gfx_back >= 0 && i < VidRules_GfxNum(); i++)
+	{
+		const vidgfx_row_t *r = VidRules_GfxRow(i);
+
+		if (VidRules_GfxSavedValue(saved, i, v, sizeof(v)) && GfxNeeds(r, GfxSame(Cvar_VariableString(r->cvar), v)))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 static void
 GfxRestore(void *unused)
 {
@@ -3533,7 +3645,7 @@ GfxAction(menuaction_s *a, const char *name, int y, void (*fn)(void *))
  * switched on the page. Both are read as files are loaded, so they wait for
  * the restart as the page of the item is left (LeavePage). A restart ends a
  * run of upscale_textures, so what waits applies before one can start
- * (M_TexturesApply), and the line says so while one is under way.
+ * (M_TexturesApply), and the line says so while one is under way (RowsDraw).
  * Whether the files are there is looked up as a page opens, never as it is
  * drawn: s_tex_copies for the door's line, s_tex_models for the models'.
  */
@@ -3546,7 +3658,7 @@ TexturesLine(const char *cvar, qboolean there, const char *missing, const char *
 
 	if (l->item && Differs(Cvar_VariableValue(cvar), l->running.value))
 	{
-		return CL_UpscaleRunning() ? TEX_ENDS_RUN : VidRules_AppliesText(cvar, s_built_renderer);
+		return VidRules_AppliesText(cvar, s_built_renderer);
 	}
 	return there ? does : missing;
 }
@@ -3693,7 +3805,7 @@ TexturesImport(void *unused)
 void
 M_TexturesApply(void)
 {
-	if (LeaveWaits(NULL))
+	if (LeaveWaits(NULL, NULL))
 	{
 		LeaveRestart();
 	}
@@ -3705,7 +3817,7 @@ TexturesDraw(menuframework_s *m)
 	NowCheck();
 	TexturesRules();
 	M_UpscaleRowsRules();
-	Default_MenuDraw(m);
+	RowsDraw(m);
 	M_UpscaleRowsSay(m->y + s_tex_import.generic.y + 20);
 }
 
@@ -3791,7 +3903,8 @@ GfxMenu_Init(void)
 static void
 GfxDraw(menuframework_s *m)
 {
-	if (s_tex_look)
+	/* and once a run that was on at the last look, before its first file, is over */
+	if (s_tex_look || (!s_tex_copies && s_tex_lines < 0 && !CL_UpscaleRunning()))
 	{
 		TexturesLook();
 	}
@@ -3809,7 +3922,7 @@ GfxDraw(menuframework_s *m)
 		GfxMenu_Rules();
 	}
 	GfxBackRule();	/* the console, or a server, may have changed a value: the row does what it says */
-	Default_MenuDraw(m);
+	RowsDraw(m);
 }
 
 static void

@@ -1006,9 +1006,195 @@ test_textures_page(void)
 	}
 }
 
+/*
+ * TASK387: a restart ends a run of upscale_textures, so while one is on each row that asks for a restart says so, and no
+ * other row does. Every row of every page behind Video is found by its doors, stepped both ways and pressed, as each
+ * platform: a row that comes later is held too.
+ */
+enum { ENDS_NOTHING, ENDS_BY_HAND, ENDS_OWN, ENDS_PRESET, ENDS_MODE, ENDS_BRIGHTNESS, ENDS_NUM };	/* what is there before */
+static char ends_rows[1024];	/* the rows that restarted */
+static int ends_cases;
+
+static menuframework_s *
+EndsOpen(const char **way, int before)
+{
+	/* the rows that wait, moved on Video before another one is used */
+	static const char *const first[ENDS_NUM] = { [ENDS_PRESET] = "graphics preset", [ENDS_MODE] = "video mode",
+		[ENDS_BRIGHTNESS] = "brightness" };
+	menuframework_s *m;
+
+	/* what the case before asked for: its restart, the question after a mode, and the restart of the no */
+	for (int i = 0; i < 3; i++)
+	{
+		M_ForceMenuOff();
+		VID_MenuRestarted();
+	}
+
+	M_ForceMenuOff();
+	up_running = num_video_set = 0;
+	VideoSet("vid_gamma", "1");
+	VideoSet("gl1_intensity", "2");
+	VideoSet("gl1_minlight", "8");
+
+	if (before == ENDS_BY_HAND || before == ENDS_OWN)
+	{
+		/* "go back to" a preset, or to the player's own settings, with a value that the renderer reads as it starts */
+		VideoSet("vid_gpu_speed", "1 v2 11 Apple M6");
+		VideoSet("r_presentation", "0");
+		VideoSet("vid_preset_saved", "preset=1:effects:0.5 r_md5=0");
+
+		if (before == ENDS_BY_HAND)
+		{
+			VideoSet("r_md5", "0");
+		}
+	}
+
+	VID_MenuRestarted();
+	OpenVideoPage(way);
+	m = M_GetActiveMenu();
+	up_running = 1;
+	restarts = 0;
+
+	if (first[before])
+	{
+		m->cursor = ItemNamed(first[before]);
+		M_Keydown(K_LEFTARROW);
+		CHECK(!restarts && M_GetActiveMenu() == m);
+	}
+
+	return m;
+}
+
+/* what the row at the cursor says, drawn */
+static qboolean
+EndsSays(const char *what)
+{
+	return strstr(kp_draw(), what) != NULL;
+}
+
+static void
+EndsRow(const char **way, int deep, int before, int i, int key, int steps)
+{
+	menuframework_s *const m = EndsOpen(way, before);
+	const char *const name = ((menucommon_s *)m->items[i])->name;
+	char row[64];
+	qboolean says, surely;
+
+	snprintf(row, sizeof(row), "%s/%s, ", deep ? way[deep - 1] : "Video", name);
+	ends_cases++;
+	m->cursor = i;
+	says = EndsSays("ends the run");
+	surely = EndsSays("this restarts and ends the run");
+
+	for (int k = 0; k < steps; k++)
+	{
+		M_Keydown(key);
+	}
+
+	if (key != K_ENTER)
+	{
+		/* a step restarts nothing yet; the page is left then */
+		CHECK(!restarts && M_GetActiveMenu() == m);
+		says = surely = EndsSays("ends the run");
+		up_running = 0;
+		CHECK(!EndsSays("ends the run"));
+		up_running = 1;
+		M_Keydown(K_ESCAPE);
+	}
+
+	if (restarts ? !says : surely)
+	{
+		printf("  %s, platform %d, before %d, key %d x %d: %d restarts, and it %s so\n", row, VidRules_Platform(), before, key,
+			steps, restarts, says ? "says" : "does not say");
+		CHECK(!"a row says what ends the run");
+	}
+
+	if (restarts && !strstr(ends_rows, row))
+	{
+		snprintf(ends_rows + strlen(ends_rows), sizeof(ends_rows) - strlen(ends_rows), "%s", row);
+	}
+}
+
+static void
+EndsPage(const char **way, int deep, int before)
+{
+	const int num = EndsOpen(way, before)->nitems;
+
+	for (int i = 0; i < num; i++)
+	{
+		const menucommon_s *const c = EndsOpen(way, before)->items[i];
+		const size_t n = c->name ? strlen(c->name) : 0;
+
+		if (!n || c->type == MTYPE_SEPARATOR)
+		{
+			continue;
+		}
+
+		/* where a row waits already its own line says so, and only a press of another one asks for a restart itself */
+		for (int k = 1; k <= 3 && before < ENDS_PRESET && (c->type == MTYPE_SPINCONTROL || c->type == MTYPE_SLIDER); k++)
+		{
+			EndsRow(way, deep, before, i, K_LEFTARROW, k);
+			EndsRow(way, deep, before, i, K_RIGHTARROW, k);
+		}
+
+		EndsRow(way, deep, before, i, K_ENTER, 1);
+
+		if (n > 3 && !strcmp(c->name + n - 3, "...") && !(c->flags & (QMF_GRAYED | QMF_SHUT)) && before < ENDS_PRESET)
+		{
+			CHECK(deep + 1 < WALK_DEEP);
+			way[deep] = c->name;
+			way[deep + 1] = NULL;
+			EndsPage(way, deep + 1, before);
+			way[deep] = NULL;
+		}
+	}
+}
+
+static void
+test_every_row_that_ends_a_run(void)
+{
+	/* that the walk gets there: each of these restarts */
+	static const char *const rows[] = { "Video/graphics preset", "Video/brightness", "Video/presentation", "Video/apply",
+		"Video/preset actions...", "Video/render options...", "Video/ray tracing...", "render options.../color intensity",
+		"render options.../min. light level", "tuning.../presentation", "preset actions.../go back to",
+		"preset actions.../fine textures...", "fine textures.../fine models" };
+	static const char *way[WALK_DEEP + 1];
+
+	OnGlass(&glasses[0]);
+	ends_rows[0] = '\0';
+	ends_cases = 0;
+
+	for (int plat = 0; plat < VIDPLAT_COUNT; plat++)
+	{
+		VidRules_SetPlatform((vidplat_t)plat);
+
+		for (int before = 0; before < ENDS_NUM; before++)
+		{
+			if (before != ENDS_MODE || VidRules_Has(PLATITEM_SCREEN))
+			{
+				EndsPage(way, 0, before);
+			}
+		}
+	}
+
+	for (size_t k = 0; k < ARRLEN(rows); k++)
+	{
+		if (!strstr(ends_rows, va("%s, ", rows[k])))
+		{
+			printf("  %s: never restarted the renderer\n", rows[k]);
+			CHECK(!"the walk reaches each row that restarts");
+		}
+	}
+
+	printf("menukey_test: what ends a run, %d cases: %s\n", ends_cases, ends_rows);
+	(void)EndsOpen(way, ENDS_NOTHING);
+	TexturesEnd();
+}
+
 static void
 test_rows(void)
 {
+	test_every_row_that_ends_a_run();
 	test_textures_page();
 	test_row_switches_and_opens();
 	test_a_macs_click_is_enter();

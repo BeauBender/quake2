@@ -1975,10 +1975,10 @@ static void
 GyroAcceThreshFunc(void *unused)
 {
 	// Make sure the accel upper threshold is always greater than or equal to
-	// the accel lower threshold.
+	// the accel lower threshold. Both are the player's own: a server's may be
+	// in the place of either, and is not what is saved.
 	const float min_value = ClampCvar(GYRO_MIN_ACCEL_THRESH, GYRO_MAX_ACCEL_THRESH,
-		Cvar_VariableValue("gyro_accel_lower_thresh"));
-	// the player's own: a server's may be in its place, and is not what is saved
+		Cvar_PlayersNumber("gyro_accel_lower_thresh"));
 	const float value = Cvar_PlayersNumber("gyro_accel_upper_thresh");
 
 	// The slider has written the one the player moved. The other goes with it.

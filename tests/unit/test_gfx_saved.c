@@ -4852,7 +4852,8 @@ TEST(gfx_apply_restarts_for_the_preset_applied_last)
    the player's again, also at the next start of the game */
 TEST(gfx_apply_reclaims_a_respelled_value)
 {
-	static const char *const respelled[][2] = { { "r_metalfx_scale", "0.500" }, { "r_md5", "1.0" } };
+	static const char *const respelled[][2] = { { "r_metalfx_scale", "0.500" }, { "r_md5", "1.0" }, { "r_md5", "2" },
+		{ "r_retexturing", "2" }, { "r_retexturing", "0.5" } };	/* another number that is on is the preset's too */
 
 	for (size_t k = 0; k < ARRLEN(respelled); k++)
 	{
@@ -4913,9 +4914,11 @@ TEST(gfx_apply_reclaims_a_respelled_value)
    leaving takes nothing back, and "apply" does (above) */
 TEST(gfx_reclaim_without_apply)
 {
-	for (int p = 0; p < VIDPLAT_COUNT; p++)
+	/* the number again, and another one that is on, as the preset counts it */
+	for (int n = 0; n < VIDPLAT_COUNT * 2; n++)
 	{
-		const char *const want = (p == VIDPLAT_MAC) ? GS_UNSAVED : "1";
+		const int p = n / 2;
+		const char *const want = (p == VIDPLAT_MAC) ? GS_UNSAVED : "1", *const servers_on = (n % 2) ? "2" : "1.0";
 		int restarts;
 
 		gs_custom(0);
@@ -4924,7 +4927,7 @@ TEST(gfx_reclaim_without_apply)
 		gs_start();
 		gs_force_off();
 		T_EQ_STR(gs_saved("r_md5"), "1");
-		gs_set(true, "r_md5", "1.0");
+		gs_set(true, "r_md5", servers_on);
 		restarts = gs_restarts;
 		VidRules_SetPlatform((vidplat_t)p);
 		for (int servers = 1; servers >= 0; servers--)
@@ -4936,7 +4939,7 @@ TEST(gfx_reclaim_without_apply)
 			{
 				gs_line(true, "t_gs_close\n");
 				T_CHECK(gs_menu == NULL);
-				T_EQ_STR(Cvar_VariableString("r_md5"), "1.0");	/* nothing was written */
+				T_EQ_STR(Cvar_VariableString("r_md5"), servers_on);	/* nothing was written */
 				T_EQ_STR(gs_saved("r_md5"), GS_UNSAVED);
 				continue;
 			}
@@ -6407,6 +6410,58 @@ TEST(gfxback_presentation_says_what_is_on)
 	gs_pres_row(__LINE__, VIDPRES_STOCK, PRES_STOCK, "0000");
 	T_EQ_STR(s_gfx_list.generic.statusbar, "Balanced but for: ray tracing");
 	gs_leave();
+	gs_custom_end();
+}
+
+/* the player's own switches are what a step to Stock leaves, whatever a server has in their place: it turns the four off
+   only where the player has them all on */
+TEST(gfxback_presentation_keeps_the_players_switches)
+{
+	static const char *const sw[] = { "r_rt_shadows", "r_rt_sun", "r_rt_ao", "r_rt_water" };
+
+	for (int own = 0; own < 16; own++)
+	{
+		char switches[8] = "";
+
+		gs_custom(0);
+		gs_leave();
+		for (int i = 0; i < 4; i++)
+		{
+			gs_set(false, sw[i], (own >> i & 1) ? "1" : "0");
+			gs_line(true, va("set %s 1\n", sw[i]));
+			Q_strlcat(switches, (own != 15 && (own >> i & 1)) ? "1" : "0", sizeof(switches));
+		}
+		M_Menu_Video_f();
+		gs_pres_row(__LINE__, VIDPRES_ENHANCED, PRES_ENHANCED, "1111");
+		gs_step("presentation", -1);
+		gs_pres_row(__LINE__, VIDPRES_STOCK, (own == 0 || own == 15) ? PRES_STOCK : PRES_SWITCHES, switches);
+		gs_leave();
+		for (int i = 0; i < 4; i++)
+		{
+			T_EQ_STR(gs_saved(sw[i]), (switches[i] == '1') ? "1" : "0");
+		}
+	}
+
+	/* a shadow of the player's own, and Stock after a preset that waits: the line says what leaving does */
+	for (int servers = 0; servers < 2; servers++)
+	{
+		gs_custom(0);
+		gs_leave();
+		for (int i = 0; i < 4; i++)
+		{
+			gs_set(false, sw[i], i ? "0" : "1");
+			gs_line(true, servers ? va("set %s 1\n", sw[i]) : "");
+		}
+		M_Menu_Video_f();
+		gs_choose(VIDGFX_BALANCED);
+		gs_step("presentation", servers ? -1 : 1);
+		gs_step("presentation", servers ? 0 : -1);
+		gs_pres_row(__LINE__, VIDPRES_STOCK, "stock light; effects off on leaving", "1000");
+		gs_leave();
+		M_Menu_Video_f();
+		gs_pres_row(__LINE__, VIDPRES_STOCK, PRES_STOCK, "0000");
+		gs_leave();
+	}
 	gs_custom_end();
 }
 

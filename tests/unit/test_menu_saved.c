@@ -1462,6 +1462,29 @@ TEST(menu_gyro_keeps_the_players_upper_threshold)
 		T_EQ_STR(saved ? saved : "(no line)", rows[i].want_lower);
 	}
 
+	/* and "upper threshold" stops at the player's own lower one, not at a server's in its place */
+	for (int i = 0; i < 4; i++)
+	{
+		static const struct { const char *server; int key, steps; const char *want; } ups[] = {
+			{"290", K_RIGHTARROW, 1, "105"}, {"190", K_LEFTARROW, 1, "95"}, {"5", K_LEFTARROW, 17, "20"}, {NULL, K_LEFTARROW, 17, "20"}
+		};
+		const tm_page_t *p = &tm_pages[3];
+
+		tm_reset("mylib", "0");
+		tm_line(false, "set gyro_accel_lower_thresh 20\nset gyro_accel_upper_thresh 100\n");
+		tm_line(true, ups[i].server ? va("set gyro_accel_lower_thresh %s\n", ups[i].server) : "");
+		T_REQUIRE(tm_open(p) && tm_goto("upper threshold"));
+
+		for (int k = 0; k < ups[i].steps; k++)
+		{
+			tm_key(ups[i].key);
+		}
+
+		tm_leave(p, false);
+		T_EQ_STR(tm_saved("gyro_accel_upper_thresh", true), ups[i].want);
+		T_CHECK(Cvar_PlayersNumber("gyro_accel_lower_thresh") == 20);
+	}
+
 	tm_teardown();
 }
 

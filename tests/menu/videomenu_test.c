@@ -291,7 +291,13 @@ Default_MenuKey(menuframework_s *m, int k)
 	return ((k == K_ENTER) ? Menu_SelectItem(m) : (k == K_LEFTARROW) ? Menu_SlideItem(m, -1) :
 		(k == K_RIGHTARROW) ? Menu_SlideItem(m, 1) : false) ? menu_move_sound : NULL;
 }
-void Default_MenuDraw(menuframework_s *m) { (void)m; }
+static const char *line_drawn;	/* the help line of the last page drawn */
+void Default_MenuDraw(menuframework_s *m)
+{
+	const menucommon_s *c = Menu_ItemAtCursor(m);
+
+	line_drawn = (c && c->statusbar) ? c->statusbar : "";
+}
 void M_Menu_Video_f(void);
 void M_Menu_OptimizeResult_f(void);
 void M_Menu_GfxSpeed_f(void);
@@ -4382,9 +4388,9 @@ test_a_press_that_moves_nothing(void)
 static const char *
 TexSays(const char *name)
 {
-	menu->draw(menu);
 	Cursor(name);
-	return Item(name)->statusbar ? Item(name)->statusbar : "";
+	menu->draw(menu);
+	return line_drawn;
 }
 
 static void
@@ -4451,6 +4457,26 @@ test_textures_and_models(void)
 		}
 		CHECK(fs_looks == looks + again, "the door's page on top again, %d, %d, looked %d times", there, ran, fs_looks - looks);
 	}
+
+	/* the page is left while a run has no file yet: the door looks once more as the run ends, and no more */
+	fs_md5_there = copies_there = run_on = 0;
+	Open("metal", "15");
+	door = DoorPage();
+	page = TexPage();
+	run_on = 1;
+	run_lines++;
+	page->close(page);
+	sub_menu = menu = door;
+	CHECK(strstr(TexSays("fine textures..."), "no copies yet"), "in the run: %s", TexSays("fine textures..."));
+	looks = fs_looks;
+	copies_there = 1;
+	CHECK(strstr(TexSays("fine textures..."), "no copies yet") && fs_looks == looks, "it looked in the run");
+	run_on = 0;
+	for (int i = 0; i < 100; i++)
+	{
+		CHECK(!strcmp(TexSays("fine textures..."), "sharper copies of the textures"), "the run is over: %s", TexSays("fine textures..."));
+	}
+	CHECK(fs_looks == looks + 1, "after the run it looked %d times", fs_looks - looks);
 	fs_md5_there = copies_there = 1;
 	run_on = 0;
 

@@ -11,6 +11,7 @@
  * R_TextureMode of the Metal renderer (rm_image.c, included whole): a
  * change of r_anisotropic reaches the samplers of the loaded textures, down
  * to none, and a level above the largest is written back as the largest.
+ * And r_retexturing: any number but 0 loads the finer textures.
  * The OpenGL renderers had a test each of their own code until TASK382.
  *
  * =======================================================================
@@ -37,6 +38,8 @@
 #define r_lerp_list t_rmi_lerp_list
 #define d_8to24table t_rmi_d_8to24table
 #define RM_PresentationMode t_rmi_PresentationMode
+#define R_LoadImage t_rmi_LoadImage
+#define r_retexturing t_rmi_retexturing
 
 #include "../../src/client/refresh/metal/rm_image.c"
 
@@ -63,6 +66,22 @@ t_setvalue(const char *name, float value)
 {
 	T_EQ_STR(name, "r_anisotropic");
 	t_aniso.value = value;
+}
+
+static cvar_t t_retex;
+cvar_t *r_retexturing = &t_retex;
+static qboolean t_finer;
+
+struct image_s *
+R_LoadImage(const char *name, const char *namewe, const char *ext, imagetype_t type, qboolean finer, loadimage_t load_image)
+{
+	(void)name;
+	(void)namewe;
+	(void)ext;
+	(void)type;
+	(void)load_image;
+	t_finer = finer;
+	return gltextures;
 }
 
 refimport_t ri = {.Cvar_SetValue = t_setvalue};
@@ -114,4 +133,22 @@ TEST(rm_loaded_textures_take_every_anisotropy)
 	T_CHECK(t_aniso.value == 16);
 	memset(gltextures, 0, sizeof(gltextures[0]) * numgltextures);
 	numgltextures = 0;
+}
+
+/* TASK385: the menu calls r_retexturing on with any number but 0, and so does the loader, whose parameter is no float */
+TEST(rm_any_number_but_0_loads_the_finer_textures)
+{
+	static const float on[] = {1, 0.5f, 0.001f, 2, -1};
+
+	for (size_t i = 0; i < sizeof(on) / sizeof(on[0]); i++)
+	{
+		t_finer = false;
+		t_retex.value = on[i];
+		T_CHECK(R_FindImage("textures/t.wal", it_wall) == gltextures);
+		T_CHECK(t_finer);
+	}
+
+	t_retex.value = 0;
+	R_FindImage("textures/t.wal", it_wall);
+	T_CHECK(!t_finer);
 }
