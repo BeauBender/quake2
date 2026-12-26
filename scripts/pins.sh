@@ -718,6 +718,7 @@ r_rt_sun_angles|(0 to 90, 0 to 360);
 r_rt_water r_rt_water_scale|no water reflections
 r_rt_water_hits|no world-space shading
 r_rt_water_hits|r_rt_water_hits 1 refused
+r_water_ripple|r_water_ripple is off: its pipeline was not built
 r_rt_temporal|no reflection blur pipeline
 r_rt_temporal|cannot make the reflection blur
 r_rt_temporal|rt temporal: no
@@ -3165,6 +3166,7 @@ fallback_said='3 ref_metal: the MetalFX temporal scaler from 320x240 to 640x480 
 2 ref_metal: rt water: no pipeline; no water reflections
 1 ref_metal: rt water: maps/base1.bsp: no world-space shading (-1 images)
 1 ref_metal: rt water: no kernel; r_rt_water_hits 1 refused, its hits shaded as 0'"'"'s
+1 ref_metal: r_water_ripple is off: its pipeline was not built
 1 ref_metal: rt water: no reflection blur pipeline
 1 ref_metal: rt water: cannot make the reflection blur'"'"'s 640x480 output
 7 ref_metal: rt temporal: no sun denoise pipeline
@@ -3509,7 +3511,7 @@ st_argcount() { # R3-B1: the engine refuses an argv longer than MAX_NUM_ARGVS (s
     for s in "$scen_dir"/*.cfg; do
         d=demo1.dm2; [ "$(basename "$s" .cfg)" != cinematic ] || d=idlog.cin
         # seeded, as tests/check-scenario-parsers.sh counts it (t_argcount, which compares the two): the most the driver adds
-        line=$(PINS_SEED=1 PINS_DEMO=$d PINS_BASEDIR="$tmp/gd" PINS_DRYRUN=1 cmd_record gl1 "$(basename "$s" .cfg)") || st_fail "dry run failed for $(basename "$s")" || return 1
+        line=$(PINS_SEED=1 PINS_DEMO=$d PINS_BASEDIR="$tmp/gd" PINS_DRYRUN=1 cmd_record metal "$(basename "$s" .cfg)") || st_fail "dry run failed for $(basename "$s")" || return 1
         set -f; set -- $line; set +f
         n=$#   # the binary is argv[0], the rest are the arguments
         # a dry run that prints nothing counts 0 and would pass the limit: a real record line is never this short

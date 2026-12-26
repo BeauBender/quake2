@@ -793,9 +793,10 @@ RI_Init(void)
 		R_Printf(PRINT_ALL, "ref_metal: the device floor (apple%d) is not checked in the simulator\n",
 				RMB_FAMILY_FLOOR);
 #else
-		snprintf(line, sizeof(line), "the Metal device supports no Apple GPU family from apple%d on; ref_metal needs one",
+		/* the whole line in one literal: the pins look for it in the source (fallback_may, scripts/pins.sh) */
+		snprintf(line, sizeof(line), "ref_metal: the Metal device supports no Apple GPU family from apple%d on; ref_metal needs one",
 				RMB_FAMILY_FLOOR);
-		RM_Why("ref_metal", line);
+		RM_Why("ref_metal", line + strlen("ref_metal: "));
 		RM_Close();
 		return false;
 #endif
