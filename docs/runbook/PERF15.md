@@ -6,7 +6,7 @@ no machine took is cancelled, and its re-run asked for the same image that had n
 ## The rule
 
 On a push and on a pull request an odd attempt of a run (1, 3, 5) asks for `macos-latest`, an even one (2, 4, 6) for
-`macos-15`. So the one automatic re-run of PERF9, and each re-run a person starts, asks the other image: a second pool
+`macos-15`. So each automatic re-run of PERF9, and each re-run a person starts, asks the other image: a second pool
 of machines on every other attempt, not a free one ("What was measured"). The nightly run asks for `macos-latest` at
 every attempt ("The nightly run keeps one image"). The three jobs
 (`build_macos_aarch64`, the matrix `invariants_macos`, `invariants_macos_harness`) have the same `runs-on:` line, which
@@ -28,7 +28,7 @@ in the matrix comes after one more choice, a Linux runner for two groups of a ch
 A fourth macOS job, the C analysis of `codeql` ([TASK356](TASK356.md)), is no part of the suite: it runs on the
 nightly schedule alone and asks for `macos-latest` on every attempt.
 
-A run still cannot repeat without end: PERF9 acts on a first attempt only.
+A run still cannot repeat without end: PERF9 stops after 10 restarts ([PERF17](PERF17.md)).
 
 A re-run of a job that failed for a reason of its own also changes the image, but for a nightly run. So a pass on
 attempt 2 does not show that the failure of attempt 1 was chance: it can be the image or its Xcode. Attempt 3 asks the
