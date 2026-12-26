@@ -588,12 +588,21 @@ if run_fake "${T:?}/run.case"; then
 	grep -q 'metal_stats: 10 frames' "${T:?}/run.log" || bad "the engine's teardown line is not in the log"
 	grep -q 'a saved configuration was read' "${T:?}/run.log" && bad "the run kept the previous saved configuration"
 	sed -n 's/^arg //p' "${T:?}/run.log" | tr '\n' ' ' > "${T:?}/args"
-	want="-datadir ${T:?}/data -portable +set r_pixel_dlights 0 +set r_particle_fade 0 +set r_water_ripple 0 +set timedemo 1 +set cl_lights 1 +set vid_renderer metal +set vid_fullscreen 0 +set r_mode -1 +set r_customwidth 1920 +set r_customheight 1080 +set vid_highdpiaware 0 +set r_vsync 1 +set s_initsound 0 +set timedemo 0 +set r_rt_stats 2 +set pins_dir $B/run-run-1 +set pins_record trace.q2r +set pins_seed 7 +demomap demo1.dm2 "
+	want="-datadir ${T:?}/data -portable +set timedemo 1 +set cl_lights 1 +set vid_renderer metal +set vid_fullscreen 0 +set r_mode -1 +set r_customwidth 1920 +set r_customheight 1080 +set vid_highdpiaware 0 +set r_vsync 1 +set s_initsound 0 +set timedemo 0 +set r_rt_stats 2 +set pins_dir $B/run-run-1 +set pins_record trace.q2r +set pins_seed 7 +demomap demo1.dm2 "
 	[ "$(cat "${T:?}/args")" = "$want" ] || bad "the engine's arguments: $(cat "${T:?}/args")"
 	[ ! -e "$B/run-run-1" ] || bad "the run's scratch directory (the trace) was left behind"
 else
 	bad "a run of the stand-in engine failed: $(cat "${T:?}/run.err")"
 fi
+# a commit that has the three effects on by default (TASK382) is run without them, before the scenario's own lines
+: > "$B/original-look"
+run_fake "${T:?}/run.case" || bad "a run with the original look failed: $(cat "${T:?}/run.err")"
+sed -n 's/^arg //p' "${T:?}/run.log" | tr '\n' ' ' > "${T:?}/args"
+case $(cat "${T:?}/args") in
+"-datadir ${T:?}/data -portable +set r_pixel_dlights 0 +set r_particle_fade 0 +set r_water_ripple 0 +set timedemo 1 +set cl_lights 1 +set vid_renderer metal "*) ;;
+*) bad "the original look is not set first: $(cat "${T:?}/args")" ;;
+esac
+rm -f "${B:?}/original-look"
 run_fake "${T:?}/run.case" FAKE_LIB=ref_gl1.dylib && bad "a run on another renderer was accepted"
 grep -q "ran the renderer 'ref_gl1', not metal" "${T:?}/run.err" || bad "a wrong renderer is not named: $(cat "${T:?}/run.err")"
 # an engine that names no renderer is refused as 'none', by its first run that was up (FIX348): never tried again
@@ -1402,6 +1411,7 @@ fmt src/client/refresh/gl1/metal/mgl_layer.m '"mgl: %lu command buffers failed\n
 fmt src/client/refresh/metal/common/mtl_rate.h '%s %.1f presented a second over %.2f s from %.2f s, %lu presented, '
 fmt src/client/refresh/metal/common/mtl_rate.h '%lu with every present slot held, %lu without a drawable'
 fmt src/client/refresh/metal/rm_main.c '"ref_metal: metal_rate:"'
+fmt src/client/refresh/metal/rm_main.c 'ri.Cvar_Get("r_water_ripple", "1", CVAR_ARCHIVE);'   # the adapter's original-look
 fmt src/client/refresh/gl1/metal/mgl_layer.m '"mgl: rate:"'
 fmt src/client/refresh/metal/rm_metalfx.c '"ref_metal: metal_stats: metalfx %s: input %dx%d, output %dx%d at %d,%d, reset"'
 fmt src/client/refresh/metal/rm_metalfx.c '", scaler %.3f ms"'

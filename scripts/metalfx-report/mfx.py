@@ -58,7 +58,7 @@ GATING_PREFIXES = ("r_rt_", "r_metalfx")  # the cvars whose absence stops a scen
 # frame draws characters that scripts/pins/text/<demo>-every<N>.txt does not declare, and no such file declares none, so
 # a cadence with no text file for the demo fails a record as soon as a captured frame holds any text: the default is one that has it (demo1.dm2: 1 and 30).
 DEFAULT_EVERY = 30
-MAX_ENGINE_ARGS = 127  # the engine refuses an argc over 128 (argproc.c MAX_NUM_ARGVS), its own name being the first
+MAX_ENGINE_ARGS = 143  # the engine refuses an argc over 144 (argproc.c MAX_NUM_ARGVS), its own name being the first
 MAX_MODE = 30  # r_metalfx_modes is a bit set, one bit per mode
 
 

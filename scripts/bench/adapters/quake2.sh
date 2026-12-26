@@ -761,6 +761,11 @@ adapter_build() {
 		}
 		cp -R "$_qb_e/tree/build/release/Quake2.app" "$_qb_d/Quake2.app" || return 1
 	fi
+	# a commit whose Metal renderer has effects on by default that the ones before it lack (TASK382): the run turns them off
+	rm -f "${_qb_d:?}/original-look"
+	if git show "$_qb_c:src/client/refresh/metal/rm_main.c" 2> /dev/null | grep -F '"r_water_ripple", "1"' > /dev/null; then
+		: > "$_qb_d/original-look"
+	fi
 	_qb_s=$(q2_word scenario)
 	if [ -n "$_qb_s" ]; then
 		git show "$_qb_c:scripts/pins/scenarios/$_qb_s.cfg" > "$_qb_d/scenario.cfg" 2> /dev/null || {
@@ -1087,9 +1092,9 @@ q2_run() {
 	mkdir -p "$_qr_run"
 	Q2_ARGS=${BENCH_TMP:?}/quake2-args
 	printf '%s\n' -datadir "$_qr_base" -portable > "$Q2_ARGS"
-	# TASK382: on by default in ref_metal; off here, so that a run compares with the stored ones from
-	# before them. The scenario's and the case's own values come later and win.
-	[ "$(q2_word renderer)" != metal ] ||
+	# TASK382: on by default in this commit's ref_metal; off here, so that a run compares with the stored
+	# ones from before them. The scenario's and the case's own values come later and win.
+	[ "$(q2_word renderer)" != metal ] || [ ! -f "$_qr_d/original-look" ] ||
 		printf '+set\n%s\n0\n' r_pixel_dlights r_particle_fade r_water_ripple >> "$Q2_ARGS"
 	if [ -n "$(q2_word scenario)" ]; then
 		q2_scenario_args "$_qr_d/scenario.cfg" || return 1

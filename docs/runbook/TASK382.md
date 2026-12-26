@@ -121,7 +121,9 @@ default. `r_2d_brightness` stays at 1, which changes nothing. What they cost on 
 - **Retro** promises the look of a 16-bit board of 1998, which had none of them: its table (`rm_pres_table.h`) reads
   the three as 0, as it does with ray tracing. So the ripple never meets a picture that was quantized before it.
 - **The render pins and the bench** compare with stored runs, so `scripts/pins.sh` and the bench's `quake2` adapter
-  start Metal with the three at 0. A scenario or a case that sets them wins. The pin ids are as they were.
+  start Metal with the three at 0. A scenario or a case that sets them wins. The pin ids are as they were. The adapter does
+  it only for a commit that has them on by default. The three take 9 words of the engine's command line, so its limit
+  (`MAX_NUM_ARGVS`) went from 128 to 144: the largest scenario needs 135.
 - **The menu's speed measurement** (`Opt_SpeedCvar`) keeps them at 0, as before: its limits were found with that look.
 
 ## What is taken over, and when
