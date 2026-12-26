@@ -890,7 +890,9 @@ In the menu each setting of this section that the menu has applies at once.
   "Can show it": `r_hdr_headroom` is above `1`, on a Mac, an iPhone or an
   iPad. Once Quality is applied, `r_hdr` counts for it only where the
   display can show HDR and Quality had turned it on: `0` is Custom there.
-  Balanced and Performance are Custom with `r_hdr 1`, on every display.
+  Balanced and Performance are Custom with `r_hdr 1`, on every display, also
+  where Quality is the same look: settings changed by hand are another preset
+  than the one applied last only with `r_hdr 0`.
 
   "(restart)": the renderer takes the setting at a `vid_restart`, the
   others in the next frames. "Not set": Stock leaves the denoiser as it is.
