@@ -35,10 +35,11 @@ else
 	echo "setup: miss SDL3 -- only the client and renderers need it; the gate does not (install: apt install libsdl3-dev, or your package manager's sdl3)"
 fi
 
-# Where the GPU traces rays the gate is red without the Metal compiler
-# (FIX438), so the GPU is asked as the gate asks it, and one kernel is
-# compiled: "xcrun -f metal" names a path also when the toolchain, a download
-# of its own, is missing. On any other Mac or system nothing is said, and the
+# make compiles the shaders of the Metal renderer on every Mac (TASK382), and
+# where the GPU traces rays the gate is red without the Metal compiler
+# (FIX438), so the GPU is asked as the gate asks it. One kernel is compiled:
+# "xcrun -f metal" names a path also when the toolchain, a download
+# of its own, is missing. On any other system nothing is said, and the
 # status never changes: the subshell keeps a helper that cannot be sourced from
 # ending this script. xcode-select comes first: without the developer tools
 # cc would open a window that offers to install them.
@@ -46,11 +47,15 @@ if [ "$(uname -s)" = Darwin ] && xcode-select -p > /dev/null 2>&1 && d=$(mktemp 
 	(
 		trap 'rm -rf "${d:?}"' EXIT
 		. scripts/lib/rt-device.sh
-		if rt_ask "$d" 2> /dev/null && [ -n "$rt_need" ] && echo 'kernel void setup_probe() {}' > "$d/k.metal"; then
+		what="make needs it for the shaders of the Metal renderer" miss="make fails without it, but for make METAL_SHADERS=no, whose Metal renderer does not start"
+		if rt_ask "$d" 2> /dev/null && [ -n "$rt_need" ]; then
+			what="$what, and the gate, as this Mac's GPU traces rays" miss="$miss; this Mac's GPU traces rays, so the gate is red without it too"
+		fi
+		if echo 'kernel void setup_probe() {}' > "$d/k.metal"; then
 			if xcrun -sdk macosx metal -c "$d/k.metal" -o "$d/k.air" > /dev/null 2>&1; then
-				echo "setup: ok   the Metal compiler (this Mac's GPU traces rays, so the gate needs it)"
+				echo "setup: ok   the Metal compiler ($what)"
 			else
-				echo "setup: miss the Metal compiler -- this Mac's GPU traces rays, so the gate is red without it; the owner installs it (Xcode, then: xcodebuild -downloadComponent MetalToolchain)"
+				echo "setup: miss the Metal compiler -- $miss; the owner installs it (Xcode, then: xcodebuild -downloadComponent MetalToolchain)"
 			fi
 		fi
 	) || :
