@@ -1782,13 +1782,13 @@ RI_RenderFrame(refdef_t *fd)
 	if (path != RM_GB_PATH_FORWARD)
 	{
 		R_RenderViewGB(fd, (gl_shadows->value && gl1_stencilshadow->value) ? 1 : 0);
-		R_SetLightLevel(NULL);
+		R_SetLightLevel();
 	}
 	else
 	{
 		rmb_pass_3d((gl_shadows->value && gl1_stencilshadow->value) ? 1 : 0);
 		R_RenderView(fd);
-		R_SetLightLevel(NULL);
+		R_SetLightLevel();
 	}
 
 	RM_MD5_ViewEnd();

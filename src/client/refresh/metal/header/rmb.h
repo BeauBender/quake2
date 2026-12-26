@@ -1270,7 +1270,7 @@ void rm_alias_lerp(int n, const unsigned char *v, const unsigned char *ov, int s
 int rm_alias_lit(int flags);
 void rm_alias_shade(int flags, int rdflags, const float *point, float time, float overbright, float *shadelight);
 
-/* gl1's light level for the server from a colour (R_SetLightLevel, R_DrawAliasModel's weapon): 150 times the largest */
+/* gl1's light level for the server from a colour (R_SetLightLevel, R_DrawAliasModel's weapon): 150 times the largest, 0 to 255 */
 float rm_light_level(const float *shadelight);
 
 /* gl1's shadedots row of a yaw (saturated where gl1's cast is undefined), 0 to 15, and one of its 256 dots */

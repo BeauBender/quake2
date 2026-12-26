@@ -445,29 +445,44 @@ f537_spelling(const char *name, int way)
 	return out;
 }
 
-/* a pak with every one of f537_names */
+/* a pak with a file of each name, F537_NAMES at most */
 static void
-f537_write_pak(const char *relpath)
+f537_write_pak_of(const char *relpath, const char *const *names, int count)
 {
 	static byte buf[12 + F537_NAMES * 3 + F537_NAMES * 64];
-	int head[3] = { 0, LittleLong(12 + F537_NAMES * 3), LittleLong(F537_NAMES * 64) };
+	int head[3] = { 0, LittleLong(12 + count * 3), LittleLong(count * 64) };
 	int i;
 
 	memset(buf, 0, sizeof(buf));
 	memcpy(buf, head, sizeof(head));
 	memcpy(buf, "PACK", 4);
 
-	for (i = 0; i < F537_NAMES; i++)
+	for (i = 0; i < count; i++)
 	{
-		byte *entry = buf + 12 + F537_NAMES * 3 + i * 64;
+		byte *entry = buf + 12 + count * 3 + i * 64;
 		int at[2] = { LittleLong(12 + i * 3), LittleLong(3) };
 
 		memcpy(buf + 12 + i * 3, F537_DATA, 3);
-		Q_strlcpy((char *)entry, f537_names[i].name, 56);
+		Q_strlcpy((char *)entry, names[i], 56);
 		memcpy(entry + 56, at, sizeof(at));
 	}
 
-	t_write_file(relpath, buf, sizeof(buf));
+	t_write_file(relpath, buf, 12 + count * (3 + 64));
+}
+
+/* a pak with every one of f537_names */
+static void
+f537_write_pak(const char *relpath)
+{
+	const char *names[F537_NAMES];
+	int i;
+
+	for (i = 0; i < F537_NAMES; i++)
+	{
+		names[i] = f537_names[i].name;
+	}
+
+	f537_write_pak_of(relpath, names, F537_NAMES);
 }
 
 /* all on but one, -1 for none */
@@ -630,6 +645,96 @@ TEST(sv_download_refused_whatever_the_settings)
 	for (i = 0; i < (int)(sizeof(names) / sizeof(names[0])); i++)
 	{
 		f537_ask(names[i], true, "all on");
+	}
+
+	f537_end();
+}
+
+static const char *const f539_names[] = { "save/save1/server.ssv",
+	"save/save1/game.ssv", "save/current/f539.sav", "save/quick/f539.sv2",
+	"save/f539.wav" };
+
+/* each of them refused in every form, with one setting off, -1 for none */
+static void
+f539_refused(int off, const char *when)
+{
+	int n, way;
+
+	for (n = 0; n < (int)ARRLEN(f539_names); n++)
+	{
+		for (way = 0; way < F537_SPELLINGS; way++)
+		{
+			const char *name = f537_spelling(f539_names[n], way);
+
+			T_CHECK(FS_LoadFile(name, NULL) == 3 || way >= F537_PLAIN);
+			f537_off(off);
+			f537_ask(name, true, when);
+		}
+	}
+}
+
+/* The operator's savegames are given out in no form of the name, whatever is
+   off (FIX539), from a pak and as loose files. The directories beside them,
+   which only look like that one, are given out as before. */
+TEST(sv_download_no_savegame)
+{
+	/* what HFS+ and exFAT leave out of a name, which other volumes do not */
+	static const char *const odd[] = { "s\xe2\x80\x8d" "ave/f539.wav",
+		"save\xe2\x80\x8f/f539.wav", "\xef\xbb\xbf" "SAVE/f539.wav",
+		"\xc5\xbf" "a\xe2\x80\xac" "ve/f539.wav" };
+	static const char *const others[] = { "saves/f539.wav", "sav/f539.wav",
+		"ave/f539.wav", "f539/save/a.wav", "caf\xc3\xa9/f539.wav",
+		"\xc3\xa9/f539.wav" };
+	char when[64];
+	int off, n;
+
+	f537_write_pak_of("data/t_f539pak/f539.pak", f539_names, ARRLEN(f539_names));
+	f537_start("t_f539pak");
+
+	for (off = -1; off < F537_CVARS; off++)
+	{
+		Com_sprintf(when, sizeof(when), "in a pak, off: %s",
+			off < 0 ? "none" : f537_cvars[off]);
+		f539_refused(off, when);
+	}
+
+	f537_end();
+
+	for (n = 0; n < (int)ARRLEN(f539_names); n++)
+	{
+		t_write_file(va("data/t_f539/%s", f539_names[n]), F537_DATA, 3);
+	}
+
+	for (n = 0; n < (int)ARRLEN(odd); n++)
+	{
+		t_write_file(va("data/t_f539/%s", odd[n]), F537_DATA, 3);
+	}
+
+	for (n = 0; n < (int)ARRLEN(others); n++)
+	{
+		t_write_file(va("data/t_f539/%s", others[n]), F537_DATA, 3);
+	}
+
+	f537_start("t_f539");
+
+	for (off = -1; off < F537_CVARS; off++)
+	{
+		Com_sprintf(when, sizeof(when), "a loose file, off: %s",
+			off < 0 ? "none" : f537_cvars[off]);
+		f539_refused(off, when);
+
+		for (n = 0; n < (int)ARRLEN(odd); n++)
+		{
+			T_EQ_INT(FS_LoadFile(odd[n], NULL), 3);
+			f537_ask(odd[n], true, when);
+		}
+	}
+
+	f537_off(-1);
+
+	for (n = 0; n < (int)ARRLEN(others); n++)
+	{
+		f537_ask(others[n], false, "all on");
 	}
 
 	f537_end();

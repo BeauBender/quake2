@@ -315,8 +315,8 @@ TEST(download_pak_cfg_never_runs_kelvin)
    the directory a case-folding volume accepts: U+017F, LATIN SMALL
    LETTER LONG S, folds to "s". Other directories named save, or with a
    name that starts so, are no slots. A backslash counts as a slash.
-   Mutants: CL_DownloadIntoSave always false; its compare case-sensitive;
-   its test for a byte outside ASCII removed; the backslash taken out of
+   Mutants: CL_DownloadIntoSave always false, or without DL_UNSURE; the
+   compare of FS_DownloadKind case-sensitive; the backslash taken out of
    its strcspn, or of the filter's first rule. */
 TEST(download_filter_savegame_directory)
 {
@@ -332,6 +332,7 @@ TEST(download_filter_savegame_directory)
 		{"SAVE/save1/server.ssv", true},
 		{"sAvE/save1/server.ssv", true},
 		{"\xc5\xbf" "ave/save1/server.ssv", true},
+		{"caf\xc3\xa9/x.wav", true},
 		{"save\\save1/server.ssv", true},
 		{"\\save/save1/server.ssv", true},
 		{"maps/save/x.bsp", false},
