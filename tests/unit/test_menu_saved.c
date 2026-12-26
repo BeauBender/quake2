@@ -94,20 +94,23 @@ static const tm_page_t tm_pages[] = {
 	{"s_addressbook_menu", M_Menu_AddressBook_f},
 	{"s_startserver_menu", M_Menu_StartServer_f, {NULL}, " begin"},
 	{"s_video_menu", M_Menu_Video_f, {NULL}, "apply", true},
-	{"s_ropts_menu", M_Menu_Video_f, {"render options..."}, NULL, true},
+	{"s_adv_menu", M_Menu_Video_f, {"advanced..."}, NULL, true},
 	{"s_rt_menu", M_Menu_Video_f, {"ray tracing..."}, NULL, true},
 	{"s_tune_menu", M_Menu_Video_f, {"ray tracing...", "tuning..."}, NULL, true},
 	{"s_opt_menu", M_Menu_Video_f, {"ray tracing...", "optimizer..."}, "run", true},	/* 12 */
 	{"s_mousekeys_menu", M_Menu_Options_f, {"mouse speed..."}},
 	{"s_touch_menu", M_Menu_Options_f, {"touch controls..."}},
-	{"s_gfx_menu", M_Menu_Video_f, {"preset actions..."}, NULL, true},	/* 15 */
-	{"s_tex_menu", M_Menu_Video_f, {"preset actions...", "fine textures..."}, NULL, true},
+	{"s_mfx_menu", M_Menu_Video_f, {"MetalFX..."}, NULL, true},	/* 15 */
+	{"s_tex_menu", M_Menu_Video_f, {"fine textures..."}, NULL, true},
 	{"s_amounts_menu", M_Menu_Video_f, {"ray tracing...", "amounts..."}, NULL, true},	/* 17 */
+	{"s_hdr_menu", M_Menu_Video_f, {"HDR..."}, NULL, true},
 };
 
 /* pages of the table that tm_walk does not open, and rows of it that name something else than a cvar */
 static const char *const tm_other[] = {
-	"s_gfx_menu/s_gfx_",        /* gfx_restore_over_a_server_value_is_saved */
+	"s_video_menu/s_gfx_restore",      /* gfx_restore_over_a_server_value_is_saved */
+	"s_video_menu/s_gfx_speed",        /* the command optimize */
+	"s_mfx_menu/s_gfx_fit",            /* the command optimize; gfx_fit_writes_back_no_rank_of_a_server */
 	"s_dmoptions_menu/",        /* dmflags, not archived: never in config.cfg */
 	"s_keys_menu/", "s_multiplayer_keys_menu/", "s_controller_buttons_menu/",
 	/* bindings: tests/unit/test_keybind.c */
@@ -117,7 +120,6 @@ static const char *const tm_other[] = {
 	"s_loadgame_menu/",                 /* the command load */
 	"s_options_menu/s_options_joy_box", /* writes what sdl3.c says, as the slider in its place does */
 	"s_tex_menu/s_upscale_",            /* the command upscale_textures */
-	"s_ropts_menu/s_mfx_interp_list",   /* not built yet, greyed everywhere */
 	"s_rt_menu/s_rt_defaults_action",   /* menu_reset_to_defaults_is_saved */
 	"s_optres_menu/", "s_opt_menu/s_opt_flip", "s_tune_menu/s_tune_ab",   /* the command rt_ab */
 	"s_tune_menu/s_tune_restart", "s_startserver_menu/s_startserver_start_action",
@@ -772,9 +774,9 @@ TEST(menu_every_item_over_a_server_value_is_saved)
 		int items = 1;
 
 		tm_loading = (n % 2) ? TEXT_BOTH : TEXT_PLAYER;
-		/* the touch controls are an iPhone's (TASK384) */
+		/* the touch controls are an iPhone's (TASK384), and an Apple TV has the color space on this page (TASK389) */
 		VidRules_SetPlatform((!strcmp(p->page, "s_options_menu") || !strcmp(p->page, "s_touch_menu")) ?
-			VIDPLAT_IOS : VIDPLAT_MAC);
+			VIDPLAT_IOS : !strcmp(p->page, "s_adv_menu") ? VIDPLAT_TVOS : VIDPLAT_MAC);
 
 		if (!p->video && (n / 2) % ARRLEN(tm_runs))
 		{
@@ -1310,9 +1312,10 @@ TEST(menu_a_key_mends_a_servers_number)
 		{17, "sun direction", "r_rt_sun_angles", "90 20", K_RIGHTARROW, "55 25"},
 		{17, "sun direction", "r_rt_sun_angles", "0 20", K_RIGHTARROW, "55 25"},
 		/* no other scaler on this GPU: the key changed nothing, and the one it has not stays the server's */
-		{9, "MetalFX scaler", "r_metalfx", "2", K_RIGHTARROW, NULL},
-		{9, "MetalFX scaler", "r_metalfx", "2", K_LEFTARROW, "1"},
-		{9, "MetalFX scaler", "r_metalfx", "nan", K_RIGHTARROW, "1"},
+		{15, "scaler", "r_metalfx", "2", K_RIGHTARROW, NULL},
+		{15, "scaler", "r_metalfx", "2", K_LEFTARROW, NULL},
+		{8, "MetalFX...", "r_metalfx", "2", K_LEFTARROW, "0"},	/* on, with the scaler that this GPU has */
+		{8, "MetalFX...", "r_metalfx", "nan", K_RIGHTARROW, "1"},
 	};
 
 	tm_setup();
@@ -1323,7 +1326,7 @@ TEST(menu_a_key_mends_a_servers_number)
 		const tm_page_t *p = &tm_pages[rows[i].page];
 		const char *saved;
 
-		tm_reset(p->by[0] ? "metal" : "mylib", "0");
+		tm_reset((p->by[0] || !strcmp(rows[i].cvar, "r_metalfx")) ? "metal" : "mylib", "0");
 		tm_server("gyro_accel_lower_thresh", "1000");
 		tm_server(rows[i].cvar, rows[i].server);
 		T_REQUIRE(tm_open(p) && tm_goto(rows[i].item));
@@ -1343,10 +1346,10 @@ TEST(menu_a_key_mends_a_servers_number)
 
 	/* written while the page shows "off": the player chose the one that the item shows now, and it is there already */
 	tm_reset("metal", "0");
-	T_REQUIRE(tm_open(&tm_pages[9]) && tm_goto("MetalFX scaler"));
+	T_REQUIRE(tm_open(&tm_pages[8]) && tm_goto("MetalFX..."));
 	tm_server("r_metalfx", "1");
 	tm_key(K_RIGHTARROW);
-	tm_leave(&tm_pages[9], false);
+	tm_leave(&tm_pages[8], false);
 	T_CHECK(tm_saved("r_metalfx", true) != NULL);
 	tm_teardown();
 }

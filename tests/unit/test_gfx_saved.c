@@ -417,6 +417,7 @@ gs_item(const char *name, qboolean select)
 			gs_menu->cursor = i;
 			if (select)
 			{
+				ApplyRule();	/* as PageKey does */
 				Menu_SelectItem(gs_menu);
 			}
 			return c;
@@ -426,13 +427,19 @@ gs_item(const char *name, qboolean select)
 	return NULL;
 }
 
+/* the doors of the video page */
+#define GS_ADV "advanced..."
+#define GS_HDR "HDR..."
+#define GS_MFX "MetalFX..."
+#define GS_RT "ray tracing..."	/* no page of its own under a library of the player's */
+#define GS_TEXTURES "fine textures..."
+
 /* TASK387: from the video page to "Textures and models", the cursor on the anisotropy, and back: the row of a preset that
    takes a change at once */
 static void
 gs_aniso(void)
 {
-	gs_item("preset actions...", true);
-	gs_item("fine textures...", true);
+	gs_item(GS_TEXTURES, true);
 	gs_item("anisotropy", false);
 }
 
@@ -442,8 +449,17 @@ gs_aniso_step(int dir)
 	gs_aniso();
 	T_CHECK(Menu_SlideItem(gs_menu, dir));
 	gs_pop();
-	gs_pop();
 	T_CHECK(gs_menu == &s_video_menu);
+}
+
+/* "apply"; where it is grey, for nothing waits, the page is left */
+static void
+gs_press_apply(void)
+{
+	if (gs_item("apply", true) && gs_menu == &s_video_menu && (s_apply_action.generic.flags & QMF_GRAYED))
+	{
+		gs_force_off();
+	}
 }
 
 /* the video menu opened, if it is not on top, preset p chosen and "apply" selected; p VIDGFX_CUSTOM leaves the item as
@@ -464,7 +480,7 @@ gs_apply(int p)
 		Menu_SlideItem(gs_menu, (l->curvalue > p) ? -1 : 1);
 	}
 	T_CHECK(p == VIDGFX_CUSTOM || l->curvalue == p);
-	gs_item("apply", true);
+	gs_press_apply();
 }
 
 /* every preset over every cvar of the table a server wrote, with another value than the preset's and with the
@@ -509,7 +525,6 @@ TEST(gfx_restore_over_a_server_value_is_saved)
 	gs_set(true, "r_retexturing", "0");   /* the player's own value, written by the server */
 
 	M_Menu_Video_f();
-	gs_item("preset actions...", true);
 	gs_item("go back to", true);
 	T_EQ_STR(gs_saved("r_metalfx_scale"), "1");
 	T_EQ_STR(gs_saved("r_retexturing"), "1");
@@ -539,7 +554,7 @@ GsDraw_f(void)
 	}
 	gs_menu->draw(gs_menu);
 }
-static void GsActions_f(void) { gs_item("preset actions...", true); }
+static void GsActions_f(void) { gs_item(GS_MFX, true); }
 
 static void
 gs_commands(void)
@@ -856,10 +871,6 @@ gs_light(int light)
 	return &s_rt_list;
 }
 
-#define GS_ROPTS "render options..."
-#define GS_RT "ray tracing..."	/* no page of its own under a library of the player's */
-#define GS_ACTIONS "preset actions..."
-#define GS_TEXTURES "fine textures..."	/* behind that one */
 
 /*
  * Each item: its page, its row in docs/menus/AUDIT.md and the cvar it
@@ -869,21 +880,23 @@ gs_light(int light)
 static const char *const gs_refs[] = { "mylib", "metal" };
 static const struct { const char *page, *item, *row, *cvar, *how; } gs_items[] = {
 	{ NULL, "vertical sync", "s_video_menu/s_vsync_list", "r_vsync", "NN" },
-	{ NULL, "ui scale", "s_video_menu/s_uiscale_list", "r_hudscale", "NN" },
+	{ NULL, "interface size", "s_video_menu/s_uiscale_list", "r_hudscale", "NN" },
 	{ NULL, "brightness", "s_video_menu/s_brightness_slider", "vid_gamma", "NL" },
 	{ NULL, "ray tracing...", "s_video_menu/s_rt_list", "r_presentation", "-L" },
-	{ GS_ROPTS, "color intensity", "s_ropts_menu/s_intensity_slider", "gl1_intensity", "-L" },
-	{ GS_ROPTS, "overbrights", "s_ropts_menu/s_overbrightbits_slider", "gl1_overbrightbits", "-N" },
-	{ GS_ROPTS, "min. light level", "s_ropts_menu/s_minlight_slider", "gl1_minlight", "-L" },
-	{ GS_ROPTS, "color light", "s_ropts_menu/s_colorlight_list", "gl3_colorlight", "-N" },
-	{ GS_ROPTS, "MetalFX scaler", "s_ropts_menu/s_mfx_scaler_list", "r_metalfx", "-N" },
-	{ GS_ROPTS, "MetalFX scale", "s_ropts_menu/s_mfx_scale_list", "r_metalfx_scale", "-N" },
+	{ NULL, GS_HDR, "s_video_menu/s_hdr_list", "r_hdr", "-N" },
+	{ NULL, GS_MFX, "s_video_menu/s_mfx_list", "r_metalfx", "-N" },
+	{ GS_ADV, "color intensity", "s_adv_menu/s_intensity_slider", "gl1_intensity", "-L" },
+	{ GS_ADV, "overbrights", "s_adv_menu/s_overbrightbits_slider", "gl1_overbrightbits", "-N" },
+	{ GS_ADV, "minimum light", "s_adv_menu/s_minlight_slider", "gl1_minlight", "-L" },
+	{ GS_ADV, "color light", "s_adv_menu/s_colorlight_list", "gl3_colorlight", "-N" },
+	{ GS_MFX, "scaler", "s_mfx_menu/s_mfx_scaler_list", "r_metalfx", " N" },
+	{ GS_MFX, "3D resolution", "s_mfx_menu/s_mfx_scale_list", "r_metalfx_scale", " N" },
 	{ GS_RT, "denoiser", "s_rt_menu/s_denoiser_list", "r_rt_denoiser", " N" },
 	{ GS_RT, "reflection source", "s_rt_menu/rt_tune:reflection source", "r_rt_water_hits", " N" },
 	{ GS_RT, "AO size", "s_rt_menu/rt_controls:AO size", "r_rt_ao_scale", " N" },
 	{ GS_RT, "AO rays", "s_rt_menu/rt_tune:AO rays", "r_rt_ao_rays", " N" },
-	{ GS_ROPTS, "colour space", "s_ropts_menu/s_colorspace_list", "metal_colorspace", "-N" },
-	{ GS_ACTIONS, GS_TEXTURES, "s_gfx_menu/s_tex_switch", "r_retexturing", "LL" },
+	{ GS_HDR, "color space", "s_hdr_menu/s_colorspace_list", "metal_colorspace", " N" },
+	{ NULL, GS_TEXTURES, "s_video_menu/s_tex_switch", "r_retexturing", "LL" },
 	{ GS_TEXTURES, "fine models", "s_tex_menu/s_tex_models_list", "r_md5", "-L" },
 	{ GS_TEXTURES, "anisotropy", "s_tex_menu/s_af_list", "r_anisotropic", "NN" },
 };
@@ -892,10 +905,6 @@ static const struct { const char *page, *item, *row, *cvar, *how; } gs_items[] =
 static void
 gs_page(const char *page)
 {
-	if (page && !strcmp(page, GS_TEXTURES))
-	{
-		gs_item(GS_ACTIONS, true);
-	}
 	if (page)
 	{
 		gs_item(page, true);
@@ -921,6 +930,9 @@ TEST(vidapply_each_item_under_each_renderer)
 				continue;
 			}
 			gs_open(gs_refs[r]);
+			Cvar_Get("r_hdr_headroom", "-1", 0);
+			Cvar_SetByRenderer("r_hdr_headroom", "4");	/* a display that has HDR */
+			gs_menu->draw(gs_menu);
 			gs_page(gs_items[i].page);
 			page = gs_menu;
 			under = gs_under[gs_depth - 1];
@@ -947,6 +959,7 @@ TEST(vidapply_each_item_under_each_renderer)
 			T_EQ_INT(gs_restarts, how == 'L');
 			T_EQ_STR(Cvar_VariableString(cv), new);
 			T_EQ_STR(gs_said, "");
+			Cvar_SetByRenderer("r_hdr_headroom", "-1");
 			if (t_failures() != fails)
 			{
 				printf("  \"%s\" (%s) under %s\n", gs_items[i].item, cv, gs_refs[r]);
@@ -1014,16 +1027,16 @@ TEST(vidapply_undone_is_no_restart)
 	gs_leave();
 	gs_line(false, "set gl1_minlight 16\n");
 	M_Menu_Video_f();
-	gs_item(GS_ROPTS, true);
-	gs_step("min. light level", 1);
-	gs_step("min. light level", -1);
+	gs_item(GS_ADV, true);
+	gs_step("minimum light", 1);
+	gs_step("minimum light", -1);
 	gs_leave();
 	T_EQ_INT(gs_restarts, 0);
 
 	/* and down to the 8 it runs with: nothing to restart for */
-	gs_item(GS_ROPTS, true);
-	gs_step("min. light level", -1);
-	gs_step("min. light level", -1);
+	gs_item(GS_ADV, true);
+	gs_step("minimum light", -1);
+	gs_step("minimum light", -1);
 	T_EQ_STR(Cvar_VariableString("gl1_minlight"), "8");
 	gs_leave();
 	T_EQ_INT(gs_restarts, 0);
@@ -1043,10 +1056,10 @@ TEST(vidapply_two_items_one_restart)
 	/* on two pages: the one restart as the upper page closes has both */
 	gs_open("metal");
 	gs_step("brightness", 1);
-	gs_item(GS_ROPTS, true);
+	gs_item(GS_ADV, true);
 	gs_frame();
 	T_EQ_INT(gs_restarts, 0);
-	gs_step("min. light level", 1);
+	gs_step("minimum light", 1);
 	gs_leave();
 	T_EQ_INT(gs_restarts, 1);
 	gs_leave();
@@ -1055,7 +1068,7 @@ TEST(vidapply_two_items_one_restart)
 	/* the upper page left with nothing changed there: the video page's waits until it is left */
 	gs_open("metal");
 	gs_step("brightness", 1);
-	gs_item(GS_ROPTS, true);
+	gs_item(GS_ADV, true);
 	gs_leave();
 	T_EQ_INT(gs_restarts, 0);
 	gs_leave();
@@ -1064,9 +1077,9 @@ TEST(vidapply_two_items_one_restart)
 	/* every page closed at once, with no frame between them (M_ForceMenuOff) */
 	gs_open("metal");
 	gs_step("brightness", 1);
-	gs_item(GS_ROPTS, true);
-	gs_step("min. light level", 1);
-	gs_close(&s_ropts_menu);
+	gs_item(GS_ADV, true);
+	gs_step("minimum light", 1);
+	gs_close(&s_adv_menu);
 	gs_close(&s_video_menu);
 	T_CHECK(gs_asked);
 	gs_frame();
@@ -1087,7 +1100,7 @@ TEST(vidapply_console_and_server_values_restart_nothing)
 			T_REQUIRE(VidRules_LeaveCvar(i) != NULL);
 			snprintf(line, sizeof(line), "set %s 3\n", VidRules_LeaveCvar(i));
 			gs_line(server, line);
-			gs_item(GS_ROPTS, true);
+			gs_item(GS_ADV, true);
 			gs_leave();
 			gs_leave();
 			T_EQ_INT(gs_restarts, 0);
@@ -1096,12 +1109,12 @@ TEST(vidapply_console_and_server_values_restart_nothing)
 
 	/* nor after the player's own change of the same item has had its restart, the video page still open */
 	gs_open("metal");
-	gs_item(GS_ROPTS, true);
-	gs_step("min. light level", 1);
+	gs_item(GS_ADV, true);
+	gs_step("minimum light", 1);
 	gs_leave();
 	T_EQ_INT(gs_restarts, 1);
 	gs_line(false, "set gl1_minlight 40\n");
-	gs_item(GS_ROPTS, true);
+	gs_item(GS_ADV, true);
 	gs_leave();
 	gs_leave();
 	T_EQ_INT(gs_restarts, 1);
@@ -1122,7 +1135,7 @@ TEST(vidapply_apply_and_preset_restart_once)
 {
 	gs_open("metal");
 	gs_step("brightness", 1);
-	gs_step("video mode", 1);
+	gs_step("resolution", 1);
 	gs_item("apply", true);
 	gs_close(&s_video_menu);
 	T_CHECK(gs_asked);
@@ -1163,7 +1176,7 @@ TEST(vidapply_restart_keeps_the_choices_for_apply)
 	gs_open("metal");
 	gs_line(false, "set r_md5 0\n");	/* the preset turns it on, which is a restart */
 	gs_step("graphics preset", -1);
-	gs_step("video mode", 1);
+	gs_step("resolution", 1);
 	gs_step("fullscreen", 1);
 	at = gs_menu->cursor;
 	const int gfx = s_gfx_list.curvalue, mode = s_mode_list.curvalue;
@@ -1171,10 +1184,10 @@ TEST(vidapply_restart_keeps_the_choices_for_apply)
 	gs_step("vertical sync", 1);
 	gs_menu->cursor = at;
 	T_EQ_INT(gs_restarts, 0);
-	gs_item(GS_ROPTS, true);
+	gs_item(GS_ADV, true);
 	gs_frame();
 	T_EQ_INT(gs_restarts, 1);
-	gs_step("min. light level", 1);
+	gs_step("minimum light", 1);
 	gs_leave();
 	T_EQ_INT(gs_restarts, 2);
 	T_CHECK(gfx != VIDGFX_CUSTOM && s_gfx_list.curvalue == gfx);
@@ -1192,11 +1205,11 @@ TEST(vidapply_restart_keeps_the_choices_for_apply)
 	gs_open("metal");
 	const int shown = s_mode_list.curvalue;
 
-	gs_step("video mode", 1);
+	gs_step("resolution", 1);
 	const int chosen = s_mode_list.curvalue;
 
-	gs_item(GS_ROPTS, true);
-	gs_step("min. light level", 1);
+	gs_item(GS_ADV, true);
+	gs_step("minimum light", 1);
 	gs_named = "metal";
 	gs_fails_with = "gl1_minlight";
 	gs_fails_at = Cvar_VariableValue("gl1_minlight");
@@ -1663,6 +1676,7 @@ TEST(vidapply_a_server_value_never_becomes_the_players)
 			gs_step("ray tracing...", -1);
 			gs_set(false, "r_presentation", "1");
 		}
+		gs_menu->draw(gs_menu);
 		gs_step("ray tracing...", 1);
 		T_EQ_INT(s_light_ids[s_rt_list.curvalue], VIDLIGHT_ALL);
 		T_EQ_STR(s_rt_list.generic.statusbar, "needs the MetalFX temporal scaler");
@@ -1737,7 +1751,7 @@ TEST(vidapply_an_item_over_a_servers_value_and_back)
 		M_Menu_Video_f();
 		gs_step("brightness", 1);
 		gs_step("brightness", 1);
-		gs_step("video mode", 1);
+		gs_step("resolution", 1);
 		T_EQ_STR(Cvar_VariableString(cvar), "1.700000");
 		gs_no_window = true;
 		gs_refused = cvar;
@@ -1807,7 +1821,7 @@ TEST(vidapply_an_item_over_a_servers_value_and_back)
 	gs_teardown();
 }
 
-/* the optimizer's run, from its page and from "fit to this Mac": the pages close with a change that restarts the
+/* the optimizer's run, from its page and from "fit 3D resolution": the pages close with a change that restarts the
    renderer in the frame the run begins in. As in CL_Frame, the loading plaque's frame is the old renderer's. */
 static int gs_plays;
 
@@ -1830,7 +1844,7 @@ TEST(vidapply_an_optimizer_run_outlives_the_restart)
 	{
 		for (int change = 0; change < 2; change++)
 		{
-			const char *last = fit ? "fit to this Mac" : "run";
+			const char *last = fit ? "fit 3D resolution" : "run";
 
 			gs_open("metal");
 			gs_leave();
@@ -1852,7 +1866,7 @@ TEST(vidapply_an_optimizer_run_outlives_the_restart)
 			{
 				gs_item("ray tracing...", true);
 			}
-			gs_item(fit ? "preset actions..." : "optimizer...", true);
+			gs_item(fit ? GS_MFX : "optimizer...", true);
 			gs_item(last, true);
 			gs_item(fit ? last : "run: ends the game", true);
 			gs_close(&s_video_menu);
@@ -1894,7 +1908,6 @@ TEST(vidapply_a_measurement_waits_for_the_restart)
 			gs_step(rows[i].item, 1);
 		}
 		Q_strlcpy(want, Cvar_VariableString(rows[i].cvar), sizeof(want));
-		gs_item("preset actions...", true);
 		gs_item("measure speed", true);
 		gs_item("measure speed", true);
 		gs_close(&s_video_menu);
@@ -1925,7 +1938,7 @@ TEST(vidapply_a_measurement_waits_for_the_restart)
 #define GS_NO "no, go back"
 
 static const char *const gs_three[] = { "vid_renderer", "r_mode", "vid_fullscreen" };
-static const char *const gs_labels[] = { NULL, "video mode", "fullscreen" };	/* no item has the renderer (TASK382) */
+static const char *const gs_labels[] = { NULL, "resolution", "fullscreen" };	/* no item has the renderer (TASK382) */
 
 static qboolean
 gs_asks(void)
@@ -2155,7 +2168,7 @@ TEST(try_a_library_that_fails_is_put_back_and_said)
 	gs_leave();
 	M_Menu_Video_f();
 	gs_restarts = 0;
-	gs_step("video mode", 1);
+	gs_step("resolution", 1);
 	gs_fails = "mylib";
 	gs_fails_with = "r_mode";
 	gs_fails_at = 7;
@@ -2166,7 +2179,7 @@ TEST(try_a_library_that_fails_is_put_back_and_said)
 	T_EQ_STR(vid_loaded_renderer, "mylib");
 	T_EQ_STR(gs_screen(false), "mylib 6 0 ");
 	T_EQ_STR(gs_screen(true), "mylib 6 0 ");
-	T_EQ_STR(gs_said, "The renderer did not start with this.\nThe old setting is back:\nvideo mode");
+	T_EQ_STR(gs_said, "The renderer did not start with this.\nThe old setting is back:\nresolution");
 	gs_teardown();
 }
 
@@ -2176,13 +2189,13 @@ TEST(try_a_restart_while_it_asks)
 {
 	static const struct { const char *full, *item; int step, times; const char *by_key, *server, *fails, *now; } cases[] = {
 		/* Alt+Return, and the display has no such fullscreen mode */
-		{ "0", "video mode", 1, 1, "1", NULL, NULL, "metal 4 0 " },
+		{ "0", "resolution", 1, 1, "1", NULL, NULL, "metal 4 0 " },
 		/* a server's line with a mode that there is not */
-		{ "1", "video mode", 1, 1, NULL, "set r_mode 99\n", NULL, "metal 4 0 " },
+		{ "1", "resolution", 1, 1, NULL, "set r_mode 99\n", NULL, "metal 4 0 " },
 		{ "1", "fullscreen", 1, 1, NULL, "set r_mode 99\n", NULL, "metal 4 0 " },
 		/* the renderer does not start a second time */
-		{ "0", "video mode", 1, 1, NULL, "set vid_renderer mylib\n", "mylib", "metal 7 0 " },
-		{ "1", "video mode", 1, 1, NULL, "set vid_renderer mylib\n", "mylib", "metal 7 1 " },
+		{ "0", "resolution", 1, 1, NULL, "set vid_renderer mylib\n", "mylib", "metal 7 0 " },
+		{ "1", "resolution", 1, 1, NULL, "set vid_renderer mylib\n", "mylib", "metal 7 1 " },
 	};
 
 	for (int c = 0; c < 2 * (int)ARRLEN(cases); c++)
@@ -2249,13 +2262,13 @@ TEST(try_a_restart_while_it_asks)
 static const struct { const char *full, *item; int step, times; qboolean no_window; const char *fails, *dies, *line, *saved; }
 	gs_ending[] = {
 	/* a mode waits, and gets no window; then Metal does not start */
-	{ "1", "video mode", 1, 1, true, "", NULL, NULL, "metal 6 1 " },
-	{ "0", "video mode", 1, 1, true, "", NULL, NULL, "metal 6 0 " },
+	{ "1", "resolution", 1, 1, true, "", NULL, NULL, "metal 6 1 " },
+	{ "0", "resolution", 1, 1, true, "", NULL, NULL, "metal 6 0 " },
 	{ "0", "fullscreen", 1, 1, false, "", NULL, NULL, "metal 6 0 " },
 	/* Metal ends the engine itself, after it wrote the mode */
-	{ "1", "video mode", 1, 1, true, NULL, "metal", NULL, "metal 6 1 " },
+	{ "1", "resolution", 1, 1, true, NULL, "metal", NULL, "metal 6 1 " },
 	/* a line of the player's before that restart stays theirs */
-	{ "0", "video mode", 1, 1, false, "", NULL, "set r_mode 10\n", "metal 10 0 " },
+	{ "0", "resolution", 1, 1, false, "", NULL, "set r_mode 10\n", "metal 10 0 " },
 };
 
 static void
@@ -3162,7 +3175,7 @@ TEST(try_the_players_own_line_stands)
 TEST(try_the_game_directory_changes_while_it_asks)
 {
 	static const struct { const char *full, *item; int step; } cases[] = {
-		{ "1", "fullscreen", 1 }, { "2", "fullscreen", -1 }, { "1", "video mode", 1 },
+		{ "1", "fullscreen", 1 }, { "2", "fullscreen", -1 }, { "1", "resolution", 1 },
 	};
 
 	for (int c = 0; c < 2 * (int)ARRLEN(cases); c++)
@@ -3203,7 +3216,7 @@ TEST(try_the_game_directory_changes_while_it_asks)
 	gs_restart();
 	M_Menu_Video_f();
 	M_Menu_Video_f();
-	gs_step("video mode", 1);
+	gs_step("resolution", 1);
 	gs_item("apply", true);
 	gs_frame();
 	gs_frame();
@@ -3227,17 +3240,19 @@ TEST(try_apply_with_nothing_changed)
 	gs_item("apply", true);
 	gs_frame();
 	T_EQ_INT(gs_restarts, 0);
-	T_CHECK(gs_menu == NULL);
+	T_CHECK(gs_menu == &s_video_menu && (gs_item("apply", false)->flags & QMF_GRAYED));
+	gs_force_off();
 	T_EQ_STR(gs_screen(false), "metal 8 0 ");
 	T_EQ_STR(gs_saved("r_mode"), GS_UNSAVED);
 
 	/* moved and moved back */
 	gs_move(2);
-	gs_step("video mode", -1);
+	gs_step("resolution", -1);
 	gs_item("apply", true);
 	gs_frame();
 	T_EQ_INT(gs_restarts, 0);
 	T_EQ_STR(gs_screen(false), GS_OLD);
+	gs_force_off();
 
 	/* a fullscreen window has the size of the desktop, whatever mode is shown */
 	gs_move(4);
@@ -3305,10 +3320,8 @@ TEST(try_leftovers_of_slice_d)
 	gs_restart();
 	M_Menu_Video_f();
 	T_EQ_INT(s_gfx_list.curvalue, VIDGFX_BALANCED);
-	gs_item(GS_ROPTS, true);
-	gs_step("HDR", 1);
+	gs_step(GS_HDR, 1);
 	T_EQ_STR(Cvar_VariableString("r_hdr"), "1");
-	gs_leave();
 	T_EQ_INT(s_gfx_list.curvalue, VIDGFX_CUSTOM);
 
 	/* FIX504: nor when the frame that the line draws is the one in which the renderer refuses it, which makes what it
@@ -3428,7 +3441,6 @@ TEST(renderer_a_refusal_with_no_page)
 				{
 					T_CHECK(Menu_SlideItem(gs_menu, -1));
 				}
-				gs_pop();
 				gs_pop();
 				gs_item("vertical sync", false);	/* a second item in the same frame */
 				T_CHECK(Menu_SlideItem(gs_menu, 1));
@@ -3557,7 +3569,7 @@ TEST(try_a_write_of_the_configuration_changes_no_owner)
 		gs_restart();
 		M_Menu_Video_f();
 		M_Menu_Video_f();
-		gs_step("video mode", 1);
+		gs_step("resolution", 1);
 		gs_item("apply", true);
 		if (write)
 		{
@@ -3582,7 +3594,7 @@ TEST(try_a_write_of_the_configuration_changes_no_owner)
 		gs_restart();
 		M_Menu_Video_f();
 		M_Menu_Video_f();
-		gs_step("video mode", 1);
+		gs_step("resolution", 1);
 		gs_item("apply", true);
 		if (write)
 		{
@@ -3760,8 +3772,8 @@ gs_custom_end(void)
 	gs_teardown();
 }
 
-static const char *const gs_ways[] = { "esc", "off", "key", "console", "apply", GS_ROPTS, "ray tracing...",
-	"preset actions..." };
+static const char *const gs_ways[] = { "esc", "off", "key", "console", "apply", GS_ADV, "ray tracing...",
+	GS_MFX };
 #define GS_PAGES 5	/* the first of gs_ways that opens a page */
 
 /* out of the video page, and the frame after */
@@ -3774,6 +3786,7 @@ gs_out(int way)
 		case 1: gs_force_off(); break;
 		case 2: gs_line(false, "t_gs_open\n"); break;	/* menu_video, bound to a key, closes the page */
 		case 3: gs_line(false, "t_gs_close\n"); break;
+		case 4: gs_press_apply(); break;
 		default: gs_item(gs_ways[way], true); break;
 	}
 	gs_frame();
@@ -3795,7 +3808,7 @@ TEST(gfxleave_in_force_by_every_way_out)
 			gs_step("brightness", 1);
 			gs_choose(p);
 			T_EQ_STR(gs_table(), before);
-			T_CHECK(strstr(s_gfx_list.generic.statusbar, "on leaving") != NULL);
+			T_CHECK(strstr(s_gfx_list.generic.statusbar, "leaving") != NULL);
 
 			gs_out(way);
 			T_EQ_INT(gs_restarts, 1);
@@ -3810,7 +3823,7 @@ TEST(gfxleave_in_force_by_every_way_out)
 				/* the page is there, and nothing more happens as both are left */
 				T_CHECK(gs_menu && gs_menu != &s_video_menu);
 				T_EQ_INT(s_gfx_list.curvalue, p);
-				T_CHECK(strstr(s_gfx_list.generic.statusbar, "on leaving") == NULL);
+				T_CHECK(strstr(s_gfx_list.generic.statusbar, "leaving") == NULL);
 				gs_leave();
 				T_CHECK(gs_menu == &s_video_menu);
 				gs_leave();
@@ -3826,16 +3839,16 @@ TEST(gfxleave_in_force_by_every_way_out)
 	gs_custom_end();
 }
 
-/* a page opened from the video page builds on the preset: what is changed there stands, "fit to this Mac" is live, and
+/* a page opened from the video page builds on the preset: what is changed there stands, "fit 3D resolution" is live, and
    "go back to" brings the values from before the first preset */
 TEST(gfxleave_a_page_builds_on_it)
 {
 	gs_custom(0);
 	gs_choose(VIDGFX_BALANCED);
-	gs_item(GS_ROPTS, true);
-	T_EQ_INT(s_mfx_scaler_list.curvalue, 2);
+	gs_item(GS_MFX, true);
+	T_EQ_STR(s_mfx_scaler_list.itemnames[s_mfx_scaler_list.curvalue], "temporal");
 	gs_frame();
-	gs_step("MetalFX scale", 1);
+	gs_step("3D resolution", 1);
 	T_CHECK(atof(Cvar_VariableString("r_metalfx_scale")) > 0.5);
 	gs_leave();
 	T_EQ_INT(s_gfx_list.curvalue, VIDGFX_CUSTOM);
@@ -3845,11 +3858,12 @@ TEST(gfxleave_a_page_builds_on_it)
 
 	M_Menu_Video_f();
 	gs_choose(VIDGFX_QUALITY);
-	gs_item("preset actions...", true);
-	T_CHECK(!(gs_item("fit to this Mac", false)->flags & QMF_GRAYED));
+	gs_item(GS_MFX, true);
+	T_CHECK(!(gs_item("fit 3D resolution", false)->flags & QMF_GRAYED));
+	gs_leave();
 	gs_item("go back to", true);
 	gs_frame();
-	T_CHECK(gs_menu == NULL);
+	T_CHECK(gs_menu == &s_video_menu);
 	T_EQ_STR(gs_table(), "0 1 0.9 0 0 0 1 1 1 0 0 0 0 ");   /* the scale and HDR of the player, not the server's */
 
 	/* a preset that needs no restart: the video page under the one that was opened says that it is in force */
@@ -3862,7 +3876,7 @@ TEST(gfxleave_a_page_builds_on_it)
 	gs_leave();
 	T_EQ_INT(gs_restarts, 1);
 	gs_in_force(VIDGFX_QUALITY);
-	T_CHECK(strstr(s_gfx_list.generic.statusbar, "on leaving") == NULL);
+	T_CHECK(strstr(s_gfx_list.generic.statusbar, "leaving") == NULL);
 
 	/* an item moved in the same frame, before the preset, is no refusal of what the preset writes over it */
 	gs_custom(0);
@@ -3871,7 +3885,7 @@ TEST(gfxleave_a_page_builds_on_it)
 	while (s_gfx_list.curvalue != VIDGFX_PERFORMANCE && Menu_SlideItem(gs_menu, -1))
 	{
 	}
-	gs_item(GS_ROPTS, true);
+	gs_item(GS_ADV, true);
 	gs_menu->draw(gs_menu);
 	T_EQ_STR(gs_said, "");
 	T_EQ_STR(Cvar_VariableString("r_anisotropic"), "16");
@@ -3922,6 +3936,8 @@ TEST(gfxleave_one_restart_each_time)
 
 /* preset p's row, but for cvar, which has the player's value, and with r_presentation the switches: those of "effects", or
    under "all light" the player's own of before the preset (gs_custom), as the row found them; the configuration has the same */
+static qboolean gs_mix;	/* the row was left at "some effects", the player's own */
+
 static void
 gs_in_force_but(int p, const char *cvar, const char *value)
 {
@@ -3930,7 +3946,7 @@ gs_in_force_but(int p, const char *cvar, const char *value)
 		const char *cv = VidRules_GfxRow(i)->cvar;
 		const char *sw = strcmp(cvar, "r_presentation") ? NULL : VidRules_LightValue(VIDLIGHT_EFFECTS, cv);
 		const char *own = strcmp(cv, "r_rt_shadows") ? "0" : "1";
-		const char *v = !strcmp(cv, cvar) ? value : sw ? (strcmp(value, "3") ? sw : own) : gs_value(p, i);
+		const char *v = !strcmp(cv, cvar) ? value : sw ? ((strcmp(value, "3") && !gs_mix) ? sw : own) : gs_value(p, i);
 
 		if (v)
 		{
@@ -4266,7 +4282,7 @@ TEST(vidapply_what_the_row_says_is_saved)
 		}
 		if (way == 1)
 		{
-			T_CHECK(gs_step("ui scale", 1));
+			T_CHECK(gs_step("interface size", 1));
 		}
 		else if (way == 2)
 		{
@@ -4534,11 +4550,11 @@ TEST(vidapply_no_preset_leaves_the_row_at_off_with_an_effect_on)
 
 TEST(gfxleave_an_item_moved_after_it_stands)
 {
-	/* what is in force then: the preset, and the item's value: the preset's own (-1), the one it opened with (0), or
-	   the next one (1) */
+	/* what is in force then: the preset, and the item's value: the preset's own (-1), "effects" (0), the next one (1),
+	   or "some effects" (2), one back from what the preset shows there (TASK389) */
 	static const struct { const char *steps; int p, value; } orders[] = {
 		{ "iQ", VIDGFX_QUALITY, -1 }, { "Qi", VIDGFX_QUALITY, 1 }, { "Qib", VIDGFX_QUALITY, 0 },
-		{ "iQb", VIDGFX_QUALITY, 0 }, { "QiB", VIDGFX_BALANCED, -1 }, { "QiPQ", VIDGFX_QUALITY, -1 },
+		{ "iQb", VIDGFX_QUALITY, 2 }, { "QiB", VIDGFX_BALANCED, -1 }, { "QiPQ", VIDGFX_QUALITY, -1 },
 		{ "QiBbi", VIDGFX_BALANCED, 1 }, { "Qir", VIDGFX_QUALITY, 1 }, { "Qri", VIDGFX_QUALITY, 1 },
 		{ "irQ", VIDGFX_QUALITY, -1 }, { "Pi", VIDGFX_PERFORMANCE, 1 }
 	};
@@ -4556,22 +4572,23 @@ TEST(gfxleave_an_item_moved_after_it_stands)
 				const int fails = t_failures();
 
 				gs_custom(0);
+				gs_mix = value == 2;
 				gs_steps(item, orders[n].steps);
 				gs_restarts = 0;
 				gs_out(way);
 				T_EQ_INT(gs_restarts, 1);
-				gs_in_force_but(p, (value < 0) ? "" : cvar, value ? gs_own[o].one : "0");
+				gs_in_force_but(p, (value < 0) ? "" : cvar, (value & 1) ? gs_own[o].one : "0");
 				if (way < GS_PAGES)
 				{
 					M_Menu_Video_f();
 				}
 				/* the light that it opened with, "effects", is that of the presets here */
 				T_EQ_INT(s_gfx_list.curvalue, (value < 0 || (!o && !value)) ? p : VIDGFX_CUSTOM);
-				T_CHECK(strstr(s_gfx_list.generic.statusbar, "on leaving") == NULL);
+				T_CHECK(strstr(s_gfx_list.generic.statusbar, "leaving") == NULL);
 				gs_force_off();
 				gs_frame();
 				T_EQ_INT(gs_restarts, 1);
-				gs_in_force_but(p, (value < 0) ? "" : cvar, value ? gs_own[o].one : "0");
+				gs_in_force_but(p, (value < 0) ? "" : cvar, (value & 1) ? gs_own[o].one : "0");
 				T_EQ_STR(gs_said, "");
 				if (t_failures() != fails)
 				{
@@ -4580,6 +4597,7 @@ TEST(gfxleave_an_item_moved_after_it_stands)
 			}
 		}
 
+		gs_mix = false;
 		/* "apply" with the three, and each answer */
 		for (int mask = 2; mask < 8; mask += 2)
 		{
@@ -4624,7 +4642,7 @@ TEST(gfxleave_an_item_moved_after_it_stands)
 			T_EQ_STR(gs_table(), before);
 		}
 
-		/* the preset taken back: only the item's value is there, by the list and by "reset to default" */
+		/* the preset taken back: only the item's value is there, by the list and by "go back to" */
 		for (int way = 0; way < 2; way++)
 		{
 			char before[512];
@@ -4636,7 +4654,7 @@ TEST(gfxleave_an_item_moved_after_it_stands)
 			gs_steps(item, way ? "Qi" : "QiC");
 			if (way)
 			{
-				gs_item("reset to default", true);
+				gs_item("go back to", true);
 			}
 			gs_leave();
 			T_EQ_STR(gs_table(), before);
@@ -4708,12 +4726,12 @@ TEST(gfxleave_back_is_no_change)
 		}
 	}
 
-	/* "reset to default" takes back what is not written yet */
+	/* "go back to" takes back what is not written yet */
 	gs_custom(0);
 	const char *before = gs_table();
 
 	gs_choose(VIDGFX_QUALITY);
-	gs_item("reset to default", true);
+	gs_item("go back to", true);
 	T_EQ_INT(s_gfx_list.curvalue, VIDGFX_CUSTOM);
 	gs_leave();
 	T_EQ_STR(gs_table(), before);
@@ -4794,7 +4812,7 @@ TEST(gfxleave_a_choice_outlives_a_restart)
 		}
 		T_CHECK(gs_menu == &s_video_menu);
 		T_EQ_INT(s_gfx_list.curvalue, VIDGFX_BALANCED);
-		T_CHECK(strstr(s_gfx_list.generic.statusbar, "on leaving") != NULL);
+		T_CHECK(strstr(s_gfx_list.generic.statusbar, "leaving") != NULL);
 		T_EQ_INT(modes[s_mode_list.curvalue].modenum, 7);
 		T_EQ_STR(gs_table(), before);
 		gs_restarts = 0;
@@ -4837,8 +4855,9 @@ TEST(gfxleave_a_preset_that_another_library_runs_after_is_put_back_and_said)
 			T_CHECK(strstr(gs_said, "did not start") && strstr(gs_said, "\ngraphics preset"));
 			if (way == 7)
 			{
+				T_CHECK(gs_item("fit 3D resolution", false)->flags & QMF_GRAYED);
+				gs_leave();
 				T_CHECK(gs_item("go back to", false)->flags & QMF_GRAYED);
-				T_CHECK(gs_item("fit to this Mac", false)->flags & QMF_GRAYED);
 			}
 			gs_restarts = 0;
 			gs_force_off();
@@ -4906,7 +4925,8 @@ TEST(gfxleave_a_preset_that_another_library_runs_after_is_put_back_and_said)
 	gs_line(false, "set r_md5 0\n");
 	M_Menu_Video_f();
 	gs_choose(VIDGFX_BALANCED);
-	gs_item("preset actions...", true);
+	gs_item(GS_ADV, true);
+	gs_pop();
 	gs_item("go back to", true);
 	gs_named = "metal";
 	gs_fails_with = "r_metalfx";
@@ -4942,12 +4962,12 @@ TEST(gfxleave_a_preset_that_another_library_runs_after_is_put_back_and_said)
 	gs_line(false, "set vid_renderer mylib\n");
 	gs_restart();
 	T_EQ_STR(vid_loaded_renderer, "mylib");
-	gs_step("video mode", 1);
+	gs_step("resolution", 1);
 	gs_fails = "mylib";
 	gs_fails_with = "vid_renderer";
 	gs_item("apply", true);
 	gs_frame();
-	T_CHECK(strstr(gs_said, "video mode") && !strstr(gs_said, "graphics preset"));
+	T_CHECK(strstr(gs_said, "resolution") && !strstr(gs_said, "graphics preset"));
 	gs_in_force(VIDGFX_BALANCED);
 	gs_custom_end();
 }
@@ -4993,7 +5013,7 @@ TEST(gfxleave_the_running_games_value_comes_back_as_no_servers_own)
 	gs_move(0);
 	gs_game("r_mode", "8");
 	gs_restart();
-	gs_step("video mode", 1);
+	gs_step("resolution", 1);
 	gs_item("apply", true);
 	gs_frame();
 	gs_frame();
@@ -5120,7 +5140,7 @@ TEST(gfxleave_apply_asks_about_the_three_alone)
 	gs_out(4);
 	T_CHECK(!gs_asks());
 	T_EQ_STR(gs_screen(false), GS_OLD);
-	T_CHECK(strstr(gs_said, "video mode") && !strstr(gs_said, "graphics preset"));
+	T_CHECK(strstr(gs_said, "resolution") && !strstr(gs_said, "graphics preset"));
 	gs_in_force(VIDGFX_BALANCED);
 
 	/* once Metal runs with the preset it waits for nothing: when Metal then fails with the old mode, after the "no",
@@ -5233,13 +5253,16 @@ gs_wants(void)
 static void
 gs_restore(void)
 {
-	M_Menu_Video_f();
-	gs_item("preset actions...", true);
+	if (gs_menu != &s_video_menu)
+	{
+		M_Menu_Video_f();
+	}
 	if (s_gfx_back >= 0 && s_gfx_back < VIDGFX_COUNT)
 	{
 		gs_item("go back to", true);	/* the preset that was changed by hand; once more is the player's own */
 	}
 	gs_item("go back to", true);
+	gs_force_off();
 }
 
 /* one setting of the table is not the preset's, set before the renderer started: the preset asks for a restart when
@@ -5289,7 +5312,7 @@ TEST(gfx_restart_of_the_mode_item)
 
 	gs_set(false, "r_metalfx_scale", "0.5");
 	M_Menu_Video_f();
-	Menu_SlideItem((gs_item("video mode", false), gs_menu), 1);
+	Menu_SlideItem((gs_item("resolution", false), gs_menu), 1);
 	Menu_SlideItem((gs_item("graphics preset", false), gs_menu), 1);
 	gs_item("apply", true);
 	T_CHECK(strcmp(Cvar_VariableString("r_mode"), "4") != 0);
@@ -5311,7 +5334,7 @@ TEST(gfx_restart_of_the_mode_item)
 		}
 		else if (waits)
 		{
-			gs_item("render options...", true);
+			gs_item(GS_ADV, true);
 			Menu_SlideItem((gs_item("color intensity", false), gs_menu), 1);
 		}
 		gs_apply(VIDGFX_QUALITY);
@@ -5368,9 +5391,8 @@ TEST(gfx_restart_for_a_value_the_renderer_does_not_run)
 		gs_start();
 		gs_set(server, "r_md5", "1");
 		M_Menu_Video_f();
-		gs_item("reset to default", true);   /* rebuilds the page: no start of the renderer */
-		Menu_SlideItem((gs_item("ui scale", false), gs_menu), 1);   /* so does an item that writes at once */
-		Menu_SlideItem((gs_item("ui scale", false), gs_menu), -1);
+		Menu_SlideItem((gs_item("interface size", false), gs_menu), 1);   /* the page is built anew: no start of the renderer */
+		Menu_SlideItem((gs_item("interface size", false), gs_menu), -1);
 		gs_apply(VIDGFX_QUALITY);
 		T_EQ_INT(gs_wants(), 1);
 		T_EQ_STR(gs_saved("r_md5"), "1");
@@ -5419,7 +5441,6 @@ TEST(gfx_kept_settings_are_never_a_presets)
 	}
 	T_EQ_STR(Cvar_VariableString(VIDGFX_SAVED_CVAR), gs_word(VIDGFX_PERFORMANCE));
 	M_Menu_Video_f();
-	gs_item("preset actions...", true);
 	T_EQ_STR(gs_item("go back to", false)->statusbar, "none of yours kept: empties the save");
 	gs_restore();
 	T_CHECK(gs_now() == VIDGFX_PERFORMANCE);
@@ -5432,8 +5453,9 @@ TEST(gfx_kept_settings_are_never_a_presets)
 	T_EQ_STR(Cvar_VariableString(VIDGFX_SAVED_CVAR), va("%s r_presentation=0 r_metalfx=0 r_metalfx_scale=1 "
 		"r_rt_denoiser=1 r_anisotropic=16 r_md5=1 r_retexturing=1 r_hdr=1 r_rt_shadows=0 r_rt_sun=0 r_rt_ao=0 "
 		"r_rt_water=0 r_rt_gunshadow=0", gs_word(VIDGFX_QUALITY)));
-	gs_restore();   /* the text it showed */
-	T_EQ_STR(s_gfx_restore.generic.statusbar, "brings back your values from before");
+	M_Menu_Video_f();
+	T_EQ_STR(s_gfx_restore.generic.statusbar, "your values from before the preset");
+	gs_restore();
 	T_EQ_STR(gs_saved("r_hdr"), "1");
 	T_EQ_STR(gs_saved("r_presentation"), "0");
 	gs_teardown();
@@ -5540,8 +5562,15 @@ TEST(gfx_reclaim_without_apply)
 		for (int servers = 1; servers >= 0; servers--)
 		{
 			M_Menu_Video_f();
-			T_EQ_INT(s_apply_action.generic.parent == &s_video_menu && gs_menu->items[gs_menu->nitems - 1] ==
-				&s_apply_action, p == VIDPLAT_MAC);
+			{
+				int there = 0;
+
+				for (int i = 0; i < gs_menu->nitems; i++)
+				{
+					there |= gs_menu->items[i] == &s_apply_action;
+				}
+				T_EQ_INT(there, p == VIDPLAT_MAC);
+			}
 			if (servers)
 			{
 				gs_line(true, "t_gs_close\n");
@@ -5651,7 +5680,7 @@ TEST(gfx_apply_leaves_a_console_write)
 	gs_set(true, "r_anisotropic", "4");
 	M_Menu_Video_f();
 	gs_aniso_step(1);
-	gs_item("apply", true);
+	gs_press_apply();
 	T_EQ_STR(Cvar_VariableString("r_anisotropic"), "8");
 	gs_set(true, "r_anisotropic", "16");
 	gs_apply(VIDGFX_CUSTOM);
@@ -5681,7 +5710,7 @@ TEST(gfx_apply_reads_a_strict_preset_word)
 			gs_line(true, va("set r_anisotropic %s.0\n", gs_value(p, gs_row("r_anisotropic"))));
 			T_EQ_STR(gs_saved("r_anisotropic"), GS_UNSAVED);
 			gs_apply(VIDGFX_CUSTOM);
-			T_EQ_INT(s_gfx_opened, p);
+			T_EQ_INT(s_gfx_opened, (saves[k].names < 0 || saves[k].names == p) ? p : VIDGFX_CUSTOM);	/* another one was chosen */
 			T_EQ_STR(gs_saved("r_anisotropic"),
 				(saves[k].names == p) ? gs_value(p, gs_row("r_anisotropic")) : GS_UNSAVED);
 		}
@@ -5709,7 +5738,7 @@ TEST(gfx_apply_takes_no_preset_a_server_wrote)
 		}
 		Q_strlcpy(vid_loaded_renderer, (own == 2) ? "mylib2" : "metal", sizeof(vid_loaded_renderer));
 		gs_apply(VIDGFX_CUSTOM);
-		T_EQ_INT(s_gfx_opened, VIDGFX_BALANCED);
+		T_EQ_INT(s_gfx_opened, (own == 1) ? VIDGFX_CUSTOM : VIDGFX_BALANCED);
 		for (int i = 0; i < VidRules_GfxNum(); i++)
 		{
 			T_EQ_STR(gs_saved(VidRules_GfxRow(i)->cvar), GS_UNSAVED);
@@ -5726,7 +5755,10 @@ gs_action(const char *name)
 	int n;
 
 	M_Menu_Video_f();
-	gs_item("preset actions...", true);
+	if (!strcmp(name, "fit 3D resolution"))
+	{
+		gs_item(GS_MFX, true);
+	}
 	SZ_Clear(&cmd_text);
 	gs_item(name, true);
 	gs_item(name, true);   /* "fit" starts at its second select */
@@ -5737,17 +5769,17 @@ gs_action(const char *name)
 	return text;
 }
 
-/* "fit to this Mac" puts the player's rank back after its run, and never a server's */
+/* "fit 3D resolution" puts the player's rank back after its run, and never a server's */
 TEST(gfx_fit_writes_back_no_rank_of_a_server)
 {
 	gs_running(VIDGFX_BALANCED);
 	Cvar_Get("optimize_rank", "rt", CVAR_ARCHIVE);
 	gs_line(false, "set optimize_rank x\n");
 	gs_set(false, "optimize_rank", "hdr");
-	T_EQ_STR(gs_action("fit to this Mac"), "optimize run fitted\nset optimize_rank \"hdr\"\n");
+	T_EQ_STR(gs_action("fit 3D resolution"), "optimize run fitted\nset optimize_rank \"hdr\"\n");
 
 	gs_set(true, "optimize_rank", "upscale");
-	T_EQ_STR(gs_action("fit to this Mac"), "optimize run fitted\n");
+	T_EQ_STR(gs_action("fit 3D resolution"), "optimize run fitted\n");
 	gs_line(false, "set optimize_rank rt\n");
 	gs_teardown();
 }
@@ -5791,7 +5823,6 @@ TEST(gfx_restore_greyed_does_nothing)
 {
 	gs_running(VIDGFX_BALANCED);
 	M_Menu_Video_f();
-	gs_item("preset actions...", true);
 	T_CHECK(gs_item("go back to", false)->flags & QMF_GRAYED);
 	/* a save made while the page is open: the item is greyed until the page is drawn anew */
 	Cvar_Set(VIDGFX_SAVED_CVAR, "r_md5=0");
@@ -5940,7 +5971,7 @@ TEST(vidapply_ray_traced_over_a_servers_value)
 /* FIX439: each preset on a GPU with the spatial scaler alone and on one with none, with ray tracing and without, left and
    opened again after the renderer's fallback: it reads its name, though two of them are the same look then, the line
    under it says what the GPU lacks and fits, a server's spelling of it is the player's again with
-   "apply", the restart is only for what changes, and "fit to this Mac" is live where there is a size to time */
+   "apply", the restart is only for what changes, and "fit 3D resolution" is live where there is a size to time */
 TEST(gfxleave_a_preset_without_the_temporal_scaler)
 {
 	for (int n = 0; n < VIDGFX_COUNT * 4; n++)
@@ -5973,10 +6004,9 @@ TEST(gfxleave_a_preset_without_the_temporal_scaler)
 		gs_item("apply", true);
 		T_EQ_STR(gs_saved("r_metalfx"), enhanced ? "1" : "0");
 		M_Menu_Video_f();
-		gs_item("preset actions...", true);
-		T_EQ_STR(gs_item("fit to this Mac", false)->statusbar, (n & 2) ? "no MetalFX scaler on this device" :
-			enhanced ? "times the view sizes; keep or not" : "this preset draws at full size");
-		T_EQ_INT((gs_item("fit to this Mac", false)->flags & QMF_GRAYED) != 0, !enhanced);
+		T_EQ_STR(s_gfx_fit.generic.statusbar, (n & 2) ? "this GPU has no MetalFX" :
+			enhanced ? "ENDS the game; times the sizes" : "this preset draws at full size");
+		T_EQ_INT((s_gfx_fit.generic.flags & QMF_GRAYED) != 0, !enhanced);
 	}
 	Cvar_Set("r_rt_available", "1");
 	Cvar_Set("r_metalfx_modes", "15");
@@ -5991,7 +6021,7 @@ TEST(gfxleave_a_preset_stays_when_the_size_changes)
 
 	gs_custom(0);
 	gs_choose(VIDGFX_BALANCED);
-	T_EQ_STR(s_gfx_list.generic.statusbar, "aims at 60 frames a second; on leaving");
+	T_EQ_STR(s_gfx_list.generic.statusbar, "60 fps; leaving restarts the renderer");
 	gs_leave();
 	gs_in_force(VIDGFX_BALANCED);
 	Q_strlcpy(kept, strchr(Cvar_VariableString(VIDGFX_SAVED_CVAR), ' '), sizeof(kept));
@@ -6004,7 +6034,7 @@ TEST(gfxleave_a_preset_stays_when_the_size_changes)
 	gs_restarts = 0;
 	M_Menu_Video_f();
 	T_EQ_INT(s_gfx_list.curvalue, VIDGFX_BALANCED);
-	T_EQ_STR(s_gfx_list.generic.statusbar, "aims at 60 fps; pick it again to fit");
+	T_EQ_STR(s_gfx_list.generic.statusbar, "aims at 60 fps; Enter fits it again");
 	T_CHECK(strlen(s_gfx_list.generic.statusbar) <= 40);
 	gs_out(4);	/* "apply" is not a choice of the preset */
 	gs_in_force(VIDGFX_BALANCED);
@@ -6162,7 +6192,7 @@ TEST(gfxleave_a_server_does_not_choose_the_size)
 			gs_line(false, va("set %s 7\nset %s 1\n", cvar, cvar));
 			gs_restart();
 			M_Menu_Video_f();
-			T_EQ_STR(s_gfx_list.generic.statusbar, "aims at 120 fps; pick it again to fit");
+			T_EQ_STR(s_gfx_list.generic.statusbar, "aims at 120 fps; Enter fits it again");
 			gs_leave();
 		}
 		gs_line(false, va("set %s %s\n", cvar, old));
@@ -6346,7 +6376,7 @@ TEST(gfxhdr_quality_stays_when_the_display_changes)
 		gs_headroom("4");
 		M_Menu_Video_f();
 		T_EQ_INT(s_gfx_list.curvalue, VIDGFX_QUALITY);
-		T_EQ_STR(s_gfx_list.generic.statusbar, "aims at 30 fps; pick it again to fit");
+		T_EQ_STR(s_gfx_list.generic.statusbar, "aims at 30 fps; Enter fits it again");
 		gs_leave();
 		T_EQ_STR(gs_saved("r_hdr"), "0");
 		gs_set(false, "r_hdr", "1");	/* on by hand is what Quality is there, */
@@ -6466,18 +6496,21 @@ TEST(gfxhdr_the_lines_name_it)
 	gs_headroom("4");
 	M_Menu_Video_f();
 	gs_choose(VIDGFX_QUALITY);
-	T_EQ_STR(s_gfx_list.generic.statusbar, "30 fps, Balanced+HDR; on leaving");
+	T_EQ_STR(s_gfx_list.generic.statusbar, "30 fps Balanced+HDR; leaving restarts");
 	gs_choose(VIDGFX_BALANCED);
-	T_EQ_STR(s_gfx_list.generic.statusbar, "60 fps, as Performance; on leaving");
+	T_EQ_STR(s_gfx_list.generic.statusbar, "60 fps, as Performance; leaving restarts");
 	gs_choose(VIDGFX_QUALITY);
 	gs_leave();
 	M_Menu_Video_f();
 	T_EQ_INT(s_gfx_list.curvalue, VIDGFX_QUALITY);
 	T_EQ_STR(s_gfx_list.generic.statusbar, "30 fps, Balanced+HDR; speed guessed");
 	gs_leave();
-	/* off by hand, every value is Balanced's */
+	/* off by hand, every value is Balanced's, which the player did not choose */
 	gs_set(false, "r_hdr", "0");
-	T_CHECK(gs_reads() != VIDGFX_QUALITY);
+	T_EQ_INT(gs_reads(), VIDGFX_CUSTOM);
+	M_Menu_Video_f();
+	T_EQ_STR(s_gfx_list.generic.statusbar, "Quality but for: HDR");
+	gs_leave();
 	gs_headroom("1");
 	gs_pick(VIDGFX_PERFORMANCE);
 	M_Menu_Video_f();
@@ -6520,7 +6553,7 @@ TEST(gfxhdr_a_twin_with_hdr_by_hand_is_custom)
 		gs_set(false, "r_hdr", "1");
 		T_EQ_INT(gs_reads(), twins ? VIDGFX_QUALITY : VIDGFX_CUSTOM);
 
-		/* Quality applied last, HDR off by hand: the other preset with its look, if one has it, where HDR counts */
+		/* Quality applied last, HDR off by hand: Custom where HDR counts, also where another preset has its look */
 		gs_pick(VIDGFX_BALANCED);
 		gs_pick(VIDGFX_QUALITY);
 		T_EQ_INT(gs_reads(), VIDGFX_QUALITY);
@@ -6529,10 +6562,6 @@ TEST(gfxhdr_a_twin_with_hdr_by_hand_is_custom)
 		if (k % ARRLEN(headrooms))
 		{
 			T_EQ_INT(gs_reads(), VIDGFX_QUALITY);
-		}
-		else if (twins)
-		{
-			T_CHECK(gs_reads() < VIDGFX_QUALITY);
 		}
 		else
 		{
@@ -6597,7 +6626,7 @@ TEST(gfxhdr_a_servers_size_does_not_hide_the_wait)
 		gs_headroom("4");
 		M_Menu_Video_f();
 		T_EQ_INT(s_gfx_list.curvalue, VIDGFX_QUALITY);
-		T_EQ_STR(s_gfx_list.generic.statusbar, "aims at 30 fps; pick it again to fit");
+		T_EQ_STR(s_gfx_list.generic.statusbar, "aims at 30 fps; Enter fits it again");
 		gs_choose(VIDGFX_BALANCED);
 		gs_choose(VIDGFX_QUALITY);
 		T_EQ_STR(s_gfx_list.generic.statusbar, at[n].chosen);
@@ -6625,17 +6654,13 @@ TEST(gfxhdr_a_servers_size_does_not_hide_the_wait)
  */
 static const char *const gs_switches[] = { "r_rt_shadows", "r_rt_sun", "r_rt_ao", "r_rt_water", "r_rt_gunshadow" };
 
-/* the page of the preset's actions opened, if it is not on top: the row "go back to", with what it says as it is drawn */
+/* the video page opened, if it is not on top: the row "go back to", with what it says as it is drawn */
 static menucommon_s *
 gs_back(void)
 {
-	if (gs_menu != &s_gfx_menu)
+	if (gs_menu != &s_video_menu)
 	{
-		if (gs_menu != &s_video_menu)
-		{
-			M_Menu_Video_f();
-		}
-		gs_item("preset actions...", true);
+		M_Menu_Video_f();
 	}
 	gs_menu->draw(gs_menu);
 	return gs_item("go back to", false);
@@ -6694,12 +6719,12 @@ TEST(gfxback_the_switches_are_the_presets)
 		T_EQ_INT(s_gfx_list.curvalue, p);
 
 		/* the page is there still, and the row is the player's own settings now */
-		T_CHECK(gs_menu == &s_gfx_menu);
-		T_EQ_STR(gs_back()->statusbar, "brings back your values from before");
+		T_CHECK(gs_menu == &s_video_menu);
+		T_EQ_STR(gs_back()->statusbar, "your values from before the preset");
 		T_EQ_INT(s_gfx_back, VIDGFX_CUSTOM);
 		gs_item("go back to", true);
 		gs_frame();
-		T_CHECK(gs_menu == NULL);
+		T_CHECK(gs_menu == &s_video_menu);
 		T_EQ_STR(gs_saved(cv), mine);
 		T_EQ_STR(gs_saved("r_md5"), "0");
 		T_EQ_STR(Cvar_VariableString(VIDGFX_SAVED_CVAR), "");
@@ -6939,7 +6964,7 @@ TEST(gfxback_the_three_states)
 	T_CHECK(gs_back()->flags & QMF_GRAYED);
 	T_EQ_STR(s_gfx_restore.generic.statusbar, "no preset was chosen yet");
 	gs_item("go back to", true);
-	T_CHECK(gs_menu == &s_gfx_menu);
+	T_CHECK(gs_menu == &s_video_menu);
 	gs_force_off();
 
 	for (int k = 0; k < ARRLEN(changes); k++)
@@ -7047,11 +7072,10 @@ TEST(gfxback_the_textures_page_has_the_presets_rows)
 		gs_restart();
 		M_Menu_Video_f();
 		T_EQ_INT(s_gfx_list.curvalue, p);
-		gs_item("preset actions...", true);
 		door = gs_menu;
 		if (r)
 		{
-			gs_item("fine textures...", true);
+			gs_item(GS_TEXTURES, true);
 			T_CHECK(gs_menu == &s_tex_menu);
 		}
 		gs_step(rows[r].item, -1);
@@ -7258,11 +7282,11 @@ TEST(vidapply_what_wins_when_two_settings_disagree)
 		T_EQ_INT(s_light, VIDLIGHT_ALL);
 
 		/* the scaler, under "all light" below full size */
-		gs_item(GS_ROPTS, true);
+		gs_item(GS_MFX, true);
 		gs_put(way == 2, "r_metalfx_scale", "0.6");
 		gs_put(way == 2, "r_metalfx", "1");
 		gs_shown();
-		gs_greyed("MetalFX scaler", "all light uses temporal");
+		gs_greyed("scaler", "all light uses temporal");
 		T_EQ_STR(Cvar_VariableString("r_metalfx"), "1");
 		gs_leave();
 		gs_leave();
@@ -7285,10 +7309,535 @@ TEST(vidapply_what_wins_when_two_settings_disagree)
 			gs_leave();
 		}
 		T_EQ_STR(Cvar_VariableString("r_rt_denoiser"), "2");
-		gs_item(GS_ROPTS, true);
+		gs_item(GS_MFX, true);
 		gs_shown();
-		gs_greyed("MetalFX scaler", "set by the denoiser");
+		gs_greyed("scaler", "set by the denoiser");
 		gs_leave();
 		gs_leave();
 	}
+}
+
+/*
+ * TASK389: the video page. Its four rows, "ray tracing...", "HDR...",
+ * "MetalFX..." and "fine textures...", say what is on, or will be with the
+ * preset that waits, and a star marks what that preset chose.
+ */
+static void
+gs_video(vidplat_t platform, const char *modes, const char *headroom)
+{
+	VidRules_SetPlatform(platform);
+	gs_open("metal");
+	Cvar_Get("r_hdr_headroom", "-1", 0);
+	Cvar_SetByRenderer("r_hdr_headroom", headroom);
+	Cvar_Set("r_metalfx_modes", modes);
+	Cvar_Set(VIDGFX_SAVED_CVAR, "");
+	gs_menu->draw(gs_menu);
+}
+
+static void
+gs_video_end(void)
+{
+	Cvar_SetByRenderer("r_hdr_headroom", "-1");
+	Cvar_Set(VIDGFX_SAVED_CVAR, "");
+	VidRules_SetPlatform(VIDPLAT_MAC);
+	gs_custom_end();
+}
+
+/* the four, as they are drawn: a star, and the value */
+static const char *
+gs_rows(char text[160])
+{
+	static const menulist_s *const rows[] = { &s_rt_list, &s_hdr_list, &s_mfx_list, &s_tex_switch };
+
+	gs_menu->draw(gs_menu);
+	text[0] = '\0';
+	for (size_t k = 0; k < ARRLEN(rows); k++)
+	{
+		Q_strlcat(text, va("%s%s|", (rows[k]->generic.flags & QMF_STAR) ? "*" : "", rows[k]->itemnames[rows[k]->curvalue]), 160);
+	}
+	return text;
+}
+
+/* the three states of the page: no preset, one in force, one changed by hand */
+TEST(vidpage_three_states_and_their_stars)
+{
+	static const vidplat_t plats[] = { VIDPLAT_MAC, VIDPLAT_IOS };
+	char none[160], in_force[160], rows[160];
+
+	for (size_t k = 0; k < ARRLEN(plats); k++)
+	{
+		gs_video(plats[k], "15", "4");
+		T_EQ_STR(s_gfx_list.itemnames[s_gfx_list.curvalue], "Custom");
+		T_EQ_STR(s_gfx_list.generic.statusbar, "your own settings; no preset chosen");
+		T_EQ_STR(gs_rows(none), "effects|off|on, 1/2|on|");
+		T_CHECK(s_gfx_restore.generic.flags & QMF_GRAYED);
+		T_EQ_STR(s_gfx_restore.generic.statusbar, "no preset was chosen yet");
+
+		gs_choose(VIDGFX_QUALITY);
+		gs_leave();
+		M_Menu_Video_f();
+		gs_rows(in_force);
+		T_EQ_STR(s_gfx_list.itemnames[s_gfx_list.curvalue], "Quality");
+		T_CHECK(s_gfx_list.itemnames[VIDGFX_CUSTOM] == NULL);	/* no choice while a preset is in force */
+		T_CHECK(in_force[0] == '*' && strstr(in_force, "|*on|*") && strstr(in_force, "|*on|") && !strcmp(strrchr(in_force, '*'), "*on|"));
+		T_EQ_INT(s_gfx_back, VIDGFX_CUSTOM);
+		T_EQ_STR(s_gfx_restore.generic.statusbar, "your values from before the preset");
+		for (int i = 0; i < gs_menu->nitems; i++)
+		{
+			const menucommon_s *c = gs_menu->items[i];
+
+			T_EQ_INT((c->flags & QMF_STAR) != 0, c == &s_rt_list.generic || c == &s_hdr_list.generic ||
+				c == &s_mfx_list.generic || c == &s_tex_switch.generic);
+		}
+
+		/* by hand: that row alone has none, and the way back is beside */
+		gs_step(GS_HDR, -1);
+		gs_rows(rows);
+		T_EQ_STR(s_gfx_list.itemnames[s_gfx_list.curvalue], "Custom");
+		T_EQ_STR(s_gfx_list.generic.statusbar, "Quality but for: HDR");
+		T_CHECK(rows[0] == '*' && strstr(rows, "|off|*") && !strcmp(strrchr(rows, '*'), "*on|"));
+		T_EQ_INT(s_gfx_back, VIDGFX_QUALITY);
+		gs_item("go back to", true);
+		T_EQ_STR(gs_rows(rows), in_force);
+		T_EQ_STR(s_gfx_list.itemnames[s_gfx_list.curvalue], "Quality");
+
+		/* and once more: the player's own settings, with the page there still */
+		gs_item("go back to", true);
+		gs_frame();
+		T_CHECK(gs_menu == &s_video_menu);
+		T_EQ_STR(gs_rows(rows), none);
+		T_EQ_STR(s_gfx_list.generic.statusbar, "your own settings; no preset chosen");
+	}
+	gs_video_end();
+}
+
+/* a preset that the player did not choose is never named: each one applied at sizes from a small window to the largest
+   screen, on a slow, a middle and a fast GPU, then each row of it moved by hand to what another preset has there */
+TEST(vidpage_a_change_by_hand_names_no_other_preset)
+{
+	static const int sizes[][2] = { { 640, 480 }, { 1280, 720 }, { 1920, 1080 }, { 2560, 1440 }, { 3456, 2234 }, { 5120, 2880 } };
+	static const char *const gpus[] = { "0 Nobody's", "9 Apple A19", GS_GPU };
+	int twins = 0;
+
+	for (int n = 0; n < (int)ARRLEN(sizes) * (int)ARRLEN(gpus) * VIDGFX_COUNT * VIDGFX_COUNT; n++)
+	{
+		const int p = n % VIDGFX_COUNT, to = n / VIDGFX_COUNT % VIDGFX_COUNT, at = n / (VIDGFX_COUNT * VIDGFX_COUNT);
+		const int *size = sizes[at % (int)ARRLEN(sizes)], fails = t_failures();
+		int moved = 0;
+
+		if (p == to)
+		{
+			continue;
+		}
+		gs_video(VIDPLAT_MAC, "15", "4");
+		gs_force_off();
+		Cvar_Set("r_gpu", gpus[at / (int)ARRLEN(sizes)]);
+		viddef.width = size[0];
+		viddef.height = size[1];
+		gs_pick(p);
+		T_EQ_INT(gs_reads(), p);
+		for (int i = 0; i < VidRules_GfxNum(); i++)
+		{
+			const char *v = VidRules_GfxValue(GfxLookFor(to), i, 15, to == VIDGFX_QUALITY);
+
+			if (v && !GfxSame(Cvar_VariableString(VidRules_GfxRow(i)->cvar), v))
+			{
+				gs_set(false, VidRules_GfxRow(i)->cvar, v);
+				moved++;
+			}
+		}
+		T_EQ_INT(gs_reads(), moved ? VIDGFX_CUSTOM : p);
+		M_Menu_Video_f();
+		T_EQ_STR(s_gfx_list.itemnames[s_gfx_list.curvalue], moved ? "Custom" : VidRules_GfxName(p));
+		if (moved)
+		{
+			T_CHECK(!strncmp(s_gfx_list.generic.statusbar, va("%s but for", VidRules_GfxName(p)), strlen(VidRules_GfxName(p)) + 8));
+			T_EQ_INT(s_gfx_back, p);
+		}
+		if (p == VIDGFX_QUALITY && moved == 1)
+		{
+			T_EQ_STR(s_gfx_list.generic.statusbar, "Quality but for: HDR");
+			twins++;
+		}
+		gs_leave();
+		if (t_failures() != fails)
+		{
+			printf("  %s, moved to %s, %dx%d, %s\n", VidRules_GfxName(p), VidRules_GfxName(to), size[0], size[1],
+				gpus[at / (int)ARRLEN(sizes)]);
+		}
+	}
+	T_CHECK(twins > 0);
+	Cvar_Set("r_gpu", GS_GPU);
+	gs_video_end();
+}
+
+/* a preset that waits says, in 40 letters, whether leaving restarts the renderer, for each pair of them, on devices with
+   and without ray tracing and the scalers, with HDR and without; and leaving does what it said */
+TEST(vidpage_a_waiting_preset_says_that_it_restarts)
+{
+	static const char *const gpus[] = { "0 Nobody's", "9 Apple A19", GS_GPU }, *const modes[] = { "15", "1", "0" };
+	int does[2] = { 0, 0 };
+
+	for (int n = 0; n < 3 * 3 * 2 * 2 * VIDGFX_COUNT * 3; n++)
+	{
+		const int p = n % VIDGFX_COUNT, k = n / VIDGFX_COUNT, start = k / 36, fails = t_failures();
+		qboolean says;
+
+		gs_video(VIDPLAT_MAC, modes[k % 3], (k / 9 % 2) ? "4" : "1");
+		gs_force_off();
+		Cvar_Set("r_gpu", gpus[k / 3 % 3]);
+		Cvar_Set("r_rt_available", (k / 18 % 2) ? "1" : "0");
+		/* a value read at a start is another one, or is the preset's; and all light, whose end restarts too */
+		gs_set(false, "r_md5", (start == 1) ? "0" : "1");
+		gs_set(false, "r_retexturing", "1");
+		gs_set(false, "r_presentation", (start == 2) ? "3" : "0");
+		gs_restart();
+		gs_restarts = 0;
+		M_Menu_Video_f();
+		if (s_gfx_list.curvalue == p)
+		{
+			gs_leave();
+			continue;
+		}
+		gs_choose(p);
+		gs_menu->draw(gs_menu);
+		says = strstr(s_gfx_list.generic.statusbar, "leaving restarts") != NULL;
+		T_CHECK(says != (strstr(s_gfx_list.generic.statusbar, "; on leaving") != NULL));
+		T_CHECK(strlen(s_gfx_list.generic.statusbar) <= 40);
+		T_EQ_INT(gs_restarts, 0);
+		gs_leave();
+		T_EQ_INT(gs_restarts, says);
+		does[says]++;
+		if (t_failures() != fails)
+		{
+			printf("  preset %d, case %d: %s\n", p, k, s_gfx_list.generic.statusbar);
+		}
+	}
+	T_CHECK(does[0] && does[1]);
+	Cvar_Set("r_rt_available", "1");
+	Cvar_Set("r_gpu", GS_GPU);
+	gs_video_end();
+}
+
+/* "apply" is grey where it would do nothing, and does nothing then; each thing that waits for it, or that it takes back,
+   makes it free */
+TEST(vidpage_apply_is_grey_where_nothing_waits)
+{
+	static const struct { const char *item; int dir; } rows[] = { { "resolution", 1 }, { "fullscreen", 1 }, { "graphics preset", -1 },
+		{ "brightness", 1 }, { "fine textures...", -1 } };
+
+	for (size_t k = 0; k < ARRLEN(rows); k++)
+	{
+		gs_video(VIDPLAT_MAC, "15", "1");
+		gs_restart();
+		gs_restarts = 0;
+		gs_menu->draw(gs_menu);
+		T_CHECK(s_apply_action.generic.flags & QMF_GRAYED);
+		T_EQ_STR(s_apply_action.generic.statusbar, "nothing to apply");
+		gs_item("apply", true);
+		T_CHECK(gs_menu == &s_video_menu && !gs_restarts);
+		T_CHECK(gs_step(rows[k].item, rows[k].dir));
+		gs_menu->draw(gs_menu);
+		T_CHECK(!(s_apply_action.generic.flags & QMF_GRAYED));
+		T_EQ_STR(s_apply_action.generic.statusbar, "then asks; 15 s, and the old is back");
+		T_CHECK(gs_step(rows[k].item, -rows[k].dir));
+		gs_menu->draw(gs_menu);
+		T_CHECK(s_apply_action.generic.flags & QMF_GRAYED);
+	}
+
+	/* a server's line wrote a number of the preset in force again: "apply" makes it the player's */
+	gs_choose(VIDGFX_BALANCED);
+	gs_leave();
+	gs_restart();
+	M_Menu_Video_f();
+	gs_menu->draw(gs_menu);
+	T_CHECK(s_apply_action.generic.flags & QMF_GRAYED);
+	gs_line(true, "set r_anisotropic 16.0\n");
+	gs_menu->draw(gs_menu);
+	T_CHECK(!(s_apply_action.generic.flags & QMF_GRAYED));
+	gs_item("apply", true);
+	T_EQ_STR(gs_saved("r_anisotropic"), "16");
+	gs_force_off();
+	gs_video_end();
+}
+
+/* the switches of the page "Ray tracing", a character each: '*' with the star, '.' without it */
+static const char *
+gs_switch_stars(void)
+{
+	static char text[VIDRT_SWITCHES + 1];
+
+	gs_menu->draw(gs_menu);
+	for (int i = 0; i < VIDRT_SWITCHES; i++)
+	{
+		text[i] = (gs_item(VidRules_RTControl(i)->label, false)->flags & QMF_STAR) ? '*' : '.';
+	}
+	return text;
+}
+
+/* and there: a switch has the star while the preset in force chose its value, and loses it, alone, as the player moves it */
+TEST(vidpage_the_switches_of_ray_tracing_have_stars)
+{
+	static const vidplat_t plats[] = { VIDPLAT_MAC, VIDPLAT_IOS };
+	int moved = 0;
+
+	for (int n = 0; n < (int)ARRLEN(plats) * VIDGFX_COUNT; n++)
+	{
+		const int p = n % VIDGFX_COUNT, fails = t_failures();
+
+		gs_video(plats[n / VIDGFX_COUNT], "15", "4");
+		gs_item(GS_RT, true);
+		T_CHECK(gs_menu == &s_rt_menu);
+		T_EQ_STR(gs_switch_stars(), ".....");	/* no preset */
+		gs_leave();
+		gs_choose(p);
+		gs_leave();
+		gs_frame();
+		M_Menu_Video_f();
+		T_EQ_INT(s_gfx_list.curvalue, p);
+		gs_item(GS_RT, true);
+		T_EQ_STR(gs_switch_stars(), "*****");
+		for (int i = 0; i < VIDRT_SWITCHES; i++)
+		{
+			const char *name = VidRules_RTControl(i)->label;
+			const int dir = ((menulist_s *)gs_item(name, false))->curvalue ? -1 : 1;
+			char want[] = "*****";
+
+			if (gs_item(name, false)->flags & QMF_GRAYED)
+			{
+				continue;	/* "all light" decides it */
+			}
+			want[i] = '.';
+			T_CHECK(gs_step(name, dir));
+			T_EQ_STR(gs_switch_stars(), want);
+			T_CHECK(gs_step(name, -dir));
+			T_EQ_STR(gs_switch_stars(), "*****");
+			moved++;
+		}
+		while (gs_menu)
+		{
+			gs_leave();
+		}
+		if (t_failures() != fails)
+		{
+			printf("  preset %d, platform %d\n", p, plats[n / VIDGFX_COUNT]);
+		}
+	}
+	T_CHECK(moved >= 2 * VIDRT_SWITCHES);
+	gs_video_end();
+}
+
+/* a step to another preset changes the four rows at once and writes nothing; left, they are what was shown; stepped back,
+   or "go back to", all is as it was. On devices with and without the scalers and HDR, from each preset and from none */
+TEST(vidpage_a_step_shows_before_it_is_written)
+{
+	static const char *const devices[][2] = { { "15", "4" }, { "3", "-1" }, { "7", "1" }, { "1", "4" } };
+	int shown = 0;
+
+	for (int n = 0; n < 2 * 4 * 4 * 3 * 3; n++)
+	{
+		const vidplat_t plat = (n % 2) ? VIDPLAT_IOS : VIDPLAT_MAC;
+		const char *const *const dev = devices[n / 2 % 4];
+		const int from = n / 8 % 4, to = n / 32 % 3, way = n / 96, fails = t_failures();
+		char own[160], before[160], waits[160], rows[160], table[512], player[512], saved[256];
+
+		if (from == to)
+		{
+			continue;
+		}
+		gs_video(plat, dev[0], dev[1]);
+		gs_rows(own);
+		Q_strlcpy(player, gs_table(), sizeof(player));
+		if (from < VIDGFX_CUSTOM)
+		{
+			gs_choose(from);
+			gs_leave();
+			M_Menu_Video_f();
+		}
+		gs_rows(before);
+		Q_strlcpy(table, gs_table(), sizeof(table));
+		Q_strlcpy(saved, Cvar_VariableString(VIDGFX_SAVED_CVAR), sizeof(saved));
+		gs_restarts = 0;
+
+		gs_choose(to);
+		gs_rows(waits);
+		shown += strcmp(waits, before) != 0;
+		T_EQ_STR(gs_table(), table);
+		T_EQ_STR(Cvar_VariableString(VIDGFX_SAVED_CVAR), saved);
+		T_EQ_INT(gs_restarts, 0);
+		T_CHECK(strstr(s_gfx_list.generic.statusbar, "leaving") != NULL || dev[0][0] != '1' || !dev[0][1]);
+
+		if (way == 0)
+		{
+			const int mask = MetalModeMask();
+
+			gs_leave();
+			M_Menu_Video_f();
+			T_EQ_STR(gs_rows(rows), waits);
+			T_EQ_INT(s_gfx_list.curvalue, to);
+			/* what the renderer does with it, by its own rules; no preset here is "all light" */
+			T_EQ_STR(gs_saved("r_presentation"), "0");
+			T_EQ_INT(s_mfx_list.curvalue, rm_fx_fallback(rm_fx_read(Cvar_VariableValue("r_metalfx")), mask) != 0);
+			T_EQ_INT(s_hdr_list.curvalue, Cvar_VariableValue("r_hdr") == 1 && atof(dev[1]) > 1);
+			T_EQ_INT(s_tex_switch.curvalue, Cvar_VariableValue("r_retexturing") != 0);
+		}
+		else if (way == 1)
+		{
+			gs_choose(from);
+			T_EQ_STR(gs_rows(rows), before);
+			gs_leave();
+			T_EQ_STR(gs_table(), table);
+			T_EQ_INT(gs_restarts, 0);
+		}
+		else
+		{
+			T_EQ_INT(s_gfx_back, VIDGFX_CUSTOM);
+			gs_item("go back to", true);
+			T_EQ_STR(gs_rows(rows), own);
+			gs_leave();
+			T_EQ_STR(gs_table(), player);
+			T_EQ_STR(Cvar_VariableString(VIDGFX_SAVED_CVAR), "");
+		}
+		if (t_failures() != fails)
+		{
+			printf("  platform %d, scalers %s, headroom %s, from %d to %d, way %d\n", plat, dev[0], dev[1], from, to, way);
+		}
+	}
+	T_CHECK(shown > 100);
+	gs_video_end();
+}
+
+/* the rows of these pages, but for the four of a preset's that have their own tests above */
+static const struct { const char *page, *item, *cvar; } gs_page_rows[] = {
+	{ NULL, GS_HDR, "r_hdr" }, { NULL, GS_MFX, "r_metalfx" }, { NULL, GS_TEXTURES, "r_retexturing" },
+	{ NULL, "brightness", "vid_gamma" }, { NULL, "field of view", "fov" }, { NULL, "interface size", "r_hudscale" },
+	{ NULL, "vertical sync", "r_vsync" }, { GS_HDR, "HDR peak", "r_hdr_peak" }, { GS_HDR, "color space", "metal_colorspace" },
+	{ GS_MFX, "scaler", "r_metalfx" }, { GS_MFX, "3D resolution", "r_metalfx_scale" },
+	{ GS_ADV, "performance info", "cl_showfps" }, { GS_ADV, "color intensity", "gl1_intensity" },
+	{ GS_ADV, "overbrights", "gl1_overbrightbits" }, { GS_ADV, "minimum light", "gl1_minlight" },
+	{ GS_ADV, "color light", "gl3_colorlight" }, { GS_TEXTURES, "fine models", "r_md5" },
+	{ GS_TEXTURES, "anisotropy", "r_anisotropic" },
+};
+
+static void
+gs_page_row_open(size_t k)
+{
+	gs_video(VIDPLAT_MAC, "15", "4");
+	Cvar_Get("fov", "90", CVAR_ARCHIVE);
+	Cvar_Get("cl_showfps", "0", CVAR_ARCHIVE);
+	Cvar_Get("metal_hud", "0", CVAR_ARCHIVE);
+	Cvar_Get("r_hdr_peak", "4", CVAR_ARCHIVE);
+	gs_set(false, "fov", "90");
+	gs_set(false, "cl_showfps", "0");
+	gs_set(false, "r_hdr_peak", "4");
+	gs_set(false, "r_hdr", !strcmp(gs_page_rows[k].item, "HDR peak") ? "1" : "0");
+	gs_menu->draw(gs_menu);
+}
+
+/* a server's line between the choice and leaving, with the page built anew in between by another row or by a restart: what
+   the player chose is what is saved. A row that nobody moved keeps the server's number, and it is not saved as theirs */
+TEST(vidpage_a_servers_line_before_leaving)
+{
+	for (size_t k = 0; k < ARRLEN(gs_page_rows) * 4; k++)
+	{
+		const size_t r = k % ARRLEN(gs_page_rows);
+		const char *const cv = gs_page_rows[r].cvar;
+		const int way = (int)(k / ARRLEN(gs_page_rows)), fails = t_failures();
+		char old[64], want[64];
+
+		gs_page_row_open(r);
+		gs_page(gs_page_rows[r].page);
+		Q_strlcpy(old, gs_saved(cv), sizeof(old));
+		if (way == 3)
+		{
+			const char *const theirs = strcmp(old, "1") ? "1" : "0";
+
+			gs_line(true, va("set %s %s\n", cv, theirs));
+			gs_menu->draw(gs_menu);
+			while (gs_menu)
+			{
+				gs_leave();
+			}
+			T_EQ_STR(Cvar_VariableString(cv), theirs);
+			T_EQ_STR(gs_saved(cv), GS_UNSAVED);
+			gs_set(false, cv, old);	/* the player's again, for the next one */
+		}
+		else
+		{
+			T_CHECK(gs_step(gs_page_rows[r].item, 1) || gs_step(gs_page_rows[r].item, -1));
+			Q_strlcpy(want, gs_saved(cv), sizeof(want));
+			T_CHECK(strcmp(want, old) != 0);
+			gs_line(true, va("set %s %s\n", cv, old));
+			gs_menu->draw(gs_menu);
+			if (gs_page_rows[r].page)
+			{
+				gs_leave();
+			}
+			if (way == 1)
+			{
+				gs_step(strcmp(gs_page_rows[r].item, "interface size") ? "interface size" : "field of view", 1);
+			}
+			else if (way == 2)
+			{
+				VID_Restart_f();
+				gs_frame();
+			}
+			while (gs_menu)
+			{
+				gs_leave();
+			}
+			T_EQ_STR(gs_saved(cv), want);
+		}
+		if (t_failures() != fails)
+		{
+			printf("  \"%s\" (%s), way %d\n", gs_page_rows[r].item, cv, way);
+		}
+	}
+	gs_video_end();
+}
+
+/* the manual has each row of these pages by the name that the menu draws */
+TEST(vidpage_the_manual_names_its_rows)
+{
+	static const vidplat_t plats[] = { VIDPLAT_MAC, VIDPLAT_IOS, VIDPLAT_VISIONOS };
+	static char text[1 << 20];
+	FILE *f = fopen("doc/040_cvarlist.md", "r");
+	size_t n = 0;
+	int c, rows = 0;
+
+	T_REQUIRE(f != NULL);
+	while ((c = fgetc(f)) != EOF && n + 1 < sizeof(text))
+	{
+		if (!isspace(c) || (n && text[n - 1] != ' '))
+		{
+			text[n++] = isspace(c) ? ' ' : (char)c;
+		}
+	}
+	fclose(f);
+	T_CHECK(n + 1 < sizeof(text));
+	text[n] = '\0';
+
+	for (size_t p = 0; p < ARRLEN(plats); p++)
+	{
+		const menuframework_s *const pages[] = { &s_video_menu, &s_hdr_menu, &s_mfx_menu, &s_adv_menu };
+
+		gs_video(plats[p], "15", "4");
+		T_EQ_INT(s_hdr_menu.nitems != 0, plats[p] != VIDPLAT_VISIONOS);
+		for (size_t k = 0; k < ARRLEN(pages); k++)
+		{
+			for (int i = 0; i < pages[k]->nitems; i++)
+			{
+				const menucommon_s *it = pages[k]->items[i];
+
+				if (it->type != MTYPE_SEPARATOR && !strstr(text, va("\"%s\"", it->name)))
+				{
+					t_fail(__FILE__, __LINE__, "doc/040_cvarlist.md does not name the row \"%s\"", it->name);
+				}
+				rows += it->type != MTYPE_SEPARATOR;
+			}
+		}
+		T_CHECK(strstr(text, va("\"%s\"", s_adv_menu.title)) && strstr(text, "\"HDR\"") && strstr(text, "\"MetalFX\""));
+	}
+	T_CHECK(rows > 50);
+	gs_video_end();
 }

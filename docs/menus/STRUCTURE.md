@@ -102,7 +102,7 @@ Main menu
 | `r_rt_denoiser` | Ray tracing: denoiser |
 | `r_hdr` (Quality: on where the display can) | Video: HDR... |
 | `r_metalfx`, `r_metalfx_scale` | Video: MetalFX...; MetalFX: scaler, 3D resolution |
-| `r_retexturing` | Video: fine textures... (Preset actions until slice 7) |
+| `r_retexturing` | Video: fine textures... |
 | `r_md5` | Textures and models: fine models |
 | `r_anisotropic` | Textures and models: anisotropy |
 
@@ -742,7 +742,7 @@ included. Every slice updates its rows of `AUDIT.md` and the menu paths in `doc/
 | 4 (built) | What a preset sets: the five switches; "effects" as switches; which values are the preset's; Custom and its line | 600 | `test_gfx_saved.c`: a switch on before Performance is off after it and back after "go back to"; saves of older builds, with `r_presentation 1` too; FIX534's tests stay |
 | 5 (built) | Ray tracing and its amounts | 750 | the table "what wins", a case for each row; a new rule of `check-menu-audit.sh`: a cvar has one row, with a list of exceptions |
 | 6 (built) | Textures and models | 450 | no VideoToolbox and no MetalFX spatial off the Mac; the line says when the files are missing |
-| 7 | Video; HDR; MetalFX; "preset actions..." and "renderer options..." go | 800 | the three states, each mark; a preset changes the four rows before it is written; a stale Quality is fitted by Enter |
+| 7 (built) | Video; HDR; MetalFX; "preset actions..." and "renderer options..." go | 800 | the three states, each mark; a preset changes the four rows before it is written; a stale Quality is fitted by Enter |
 | 8 | The preview, on FIX533 | 500 | the panel clear of the touch pad at phone sizes in both directions; dimmed where there is no room; the line for each moment; one scene for one change |
 | 9 | Advanced and the optimizer; the retired words | 650 | "keep the result" does all that "accept" did; no text of the menus says "presentation", "Enhanced" or "preset" for another thing |
 

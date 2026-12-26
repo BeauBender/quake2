@@ -50,6 +50,7 @@ extern const char *menu_out_sound;
 #define QMF_HIGHLIGHT_IF_FOCUS  0x00000008
 #define QMF_INACTIVE            0x00000010
 #define QMF_SHUT                0x00000020	/* a row with a page behind it: every row there is grey, and the name opens nothing */
+#define QMF_STAR                0x00000040	/* a list with a '*' before its value: the graphics preset chose it (TASK389) */
 
 enum {
 	KEYS_ALL	= 0,

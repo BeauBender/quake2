@@ -40,7 +40,6 @@ typedef enum
 	VIDITEM_FILTER,
 	VIDITEM_MFX_SCALER,
 	VIDITEM_MFX_SCALE,
-	VIDITEM_MFX_INTERP,
 	VIDITEM_DENOISER,
 	VIDITEM_COLORSPACE, /* TASK121: the Metal layer's colour space, metal_colorspace */
 	VIDITEM_COUNT
@@ -163,6 +162,10 @@ const char *VidRules_ScalerName(int index);
    above 3 is 3, below 1 or not finite is 0); r_rt_denoiser as 0 to 2 in the same way. */
 int VidRules_ModeMask(float value);
 int VidRules_ScalerIndex(float value);
+
+/* the scaler that runs for that one (VidRules_ScalerIndex) on a GPU with modemask: a mode that it lacks falls back; 0 for
+   none */
+int VidRules_ScalerRuns(int scaler, int modemask);
 int VidRules_DenoiserIndex(float value);
 
 /* TASK158: r_rt_water_hits as the renderer reads it, 1 (world space) from 1
@@ -587,7 +590,7 @@ typedef enum
 
 #define VIDOPT_NPRI 6   /* the priorities: the first VIDOPT_NPRI items */
 
-/* the warning after the first select of "run" and of "fit to this Mac" (videomenu.c), at most VIDRULE_MAXTEXT letters:
+/* the warning after the first select of "run" and of "fit 3D resolution" (videomenu.c), at most VIDRULE_MAXTEXT letters:
    what ends, and what to press. That a run times the player's own settings too (TASK338) is in the help line of "run" */
 #define VIDOPT_ARMED "ENDS the game: select again to start"
 

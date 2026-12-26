@@ -88,24 +88,50 @@ and the size of the ambient occlusion, and the hits of the water
 reflections, are yours again once the search has turned that effect off.
 
 
-### Another video mode or fullscreen
+### The video page
 
-A Mac's video menu has the items "video mode", "fullscreen",
-"vertical sync" and "apply". An iPhone, an iPad, an Apple TV and a Vision
+The video page has the graphics preset first, then a row for each of the four
+big features, then what you may set at any time:
+
+* "graphics preset", "go back to" and "measure speed" (see below).
+* "ray tracing...", "HDR...", "MetalFX..." and "fine textures..." say whether
+  the feature is on. Left and Right switch it on the page; Enter opens its own
+  page, with the details. On an iPhone, an iPad and a Vision Pro a tap (or a
+  pinch) on the value switches it, and one on the name opens the page.
+* "brightness", "field of view" and "interface size", the size of the menu,
+  the console, the score and the crosshair.
+* "resolution", "fullscreen", "apply" and "vertical sync", on a Mac only.
+* "advanced...", the page "Video: advanced": "performance info", "color
+  intensity", "overbrights", "minimum light" and "color light".
+
+The page "HDR" has "HDR peak" and "color space". An Apple TV and a Vision Pro
+have no "HDR...": there "color space" is on "Video: advanced". The page
+"MetalFX" has the "scaler", the "3D resolution" (the size that the 3D view is
+drawn at, of the size shown), a line with both sizes in pixels, and "fit 3D
+resolution" (see below). "MetalFX..." turned on picks the best scaler that the
+GPU has. What your device or display lacks is grey, and its line says why.
+
+A star before a value says that the graphics preset chose it. After a change
+by hand that row has no star, and the others keep theirs.
+
+### Another resolution or fullscreen
+
+A Mac's video page has the rows "resolution", "fullscreen", "apply" and
+"vertical sync". An iPhone, an iPad, an Apple TV and a Vision
 Pro have one screen at its own size, and none of them.
 
-The video mode and fullscreen can leave you without a
-picture, so Video options changes them only at "apply", which restarts the renderer and then asks whether to keep
+The resolution and fullscreen can leave you without a
+picture, so the page changes them only at "apply", which restarts the renderer and then asks whether to keep
 what you see. "yes, keep it" keeps it. "no, go back", Escape, or no answer
-for 15 seconds brings back the video mode and fullscreen that ran
+for 15 seconds brings back the resolution and fullscreen that ran
 before, with one more restart. If the renderer cannot start again, the game
 ends with a message that says why. Until you say yes `config.cfg` holds
-the old ones, so a game that ends meanwhile starts with them. A mode or
+the old ones, so a game that ends meanwhile starts with them. A resolution or
 fullscreen that the renderer does not take is
 undone without a question, and a message names it. "apply" writes only the
 items you changed, and with none changed it restarts nothing, unless a
 graphics preset that you applied needs it (see below). "fullscreen window"
-has the size of the desktop, so it sets the video mode to `-2` too, and that
+has the size of the desktop, so it sets the resolution to that too (`r_mode -2`), and that
 stays if you later go back to a window. A value set in the console, by a
 configuration file or by a server is not asked about.
 
@@ -133,36 +159,40 @@ looks is in [the cvar list](040_cvarlist.md), at `vid_preset_saved`.
 
 A preset keeps the look it had when you chose it. When the window or the
 display has changed since, so that another look would fit, the item's line
-says "pick it again to fit": move the item to another preset and back. A
-video mode that you change in the same "apply" counts from the next time you
-pick the preset. A preset picked in an older version may read Custom, or as
+says so, "aims at 30 fps; Enter fits it again": one press of Enter, or a tap
+on the row's name (a pinch on a Vision Pro), picks it again for the size that
+you have now. A resolution that you change in the same "apply" counts from the
+next time you pick the preset. A preset picked in an older version may read Custom, or as
 another preset: pick it again. While the renderer runs at a size that a
-server set (the video mode, fullscreen or another cvar that decides it), a
+server set (the resolution, fullscreen or another cvar that decides it), a
 preset is fitted as for a screen of 5120x2880, or for the frame if that has
 more pixels; the preset in force keeps its look, also when you pick it again
 for HDR (below).
 
 Quality also turns HDR on (`r_hdr 1`) where the display can show it: where
-the item "HDR" of "render options..." can be used. Balanced and
+the row "HDR..." can be used. Balanced and
 Performance turn HDR off. On a display that cannot show it, or while the
 game does not know yet whether it can, Quality leaves HDR off and is
 Quality all the same, and it stays Quality when the window moves to another
-display. When HDR could be on by now, the item's line says "pick it again to
-fit", at any size of the frame; so it does after an update from a version
+display. When HDR could be on by now, the item's line says "Enter fits it
+again", at any size of the frame; so it does after an update from a version
 whose Quality had HDR off. Nothing turns it on by itself. If you turn HDR on
 under Balanced or Performance, the item reads Custom. If you turn HDR off
-after Quality turned it on, the item reads Custom, or Balanced or Performance
-where all the values are that preset's. Where Quality is another preset's
-look with HDR, its line says so ("30 fps, Balanced+HDR").
+after Quality turned it on, the item reads Custom, and its line "Quality but
+for: HDR". Where Quality is another preset's look with HDR, its line says so
+("30 fps, Balanced+HDR"). Only the preset that you applied last is named:
+settings changed by hand are Custom, also where another preset has the same.
 
-Stepping through the presets writes nothing. The one
-shown is written as you leave the page, or as you open "render
-options...", "ray tracing..." or "preset actions..." from it. An item of
-the page that you move after you picked the preset, "ray tracing...", keeps
+Stepping through the presets writes nothing, and the rows "ray tracing...",
+"HDR...", "MetalFX..." and "fine textures..." show at once what the preset
+sets, each with its star. The preset
+shown is written as you leave the page, or as you open another page from it.
+To leave your settings as they are, step back to where the row was, or press
+"go back to", which reads "my own settings" while a preset waits. A row of
+the page that you move after you picked the preset, "HDR..." say, keeps
 your value: the rest of the preset is in force, and the preset's item then
 reads Custom, unless what you chose is what the preset draws. So it does
-after you change "anisotropy", "fine models" or "fine textures..." on the
-pages behind "preset actions...".
+after you change a setting of the preset on one of the pages behind.
 
 A preset sets the ray tracing switches too: "shadows", "sun", "ambient
 occlusion" and "water reflections" are on in an Enhanced look and off in the
@@ -172,7 +202,7 @@ presets restarts the renderer only to or from a Ray traced look.
 
 When you change a setting of the preset by hand, the item reads Custom and
 its line names the change: "Quality but for: HDR", or "Quality but for 3
-settings". "preset actions...", "go back to" then has the preset's name beside
+settings". "go back to", under it, then has the preset's name beside
 it and chooses that preset again. With a preset in force it says "my own
 settings", which are the values from before the first preset. A Ray traced
 look decides the four effects by itself, so a switch of them that you move
@@ -186,7 +216,7 @@ item that you changed and that needs one. The other values show in the
 next frames. If the renderer does not start with the preset, the game
 ends with a message that says why, and the preset stays in `config.cfg`.
 
-With another video mode or fullscreen chosen too, "apply" writes
+With another resolution or fullscreen chosen too, "apply" writes
 them all in one restart; it asks about those two alone, and "no, go
 back" keeps the preset. "apply" with a preset also restarts for an
 `r_mode` that you typed in the console since the renderer started. A new
@@ -194,8 +224,8 @@ custom size (`r_customwidth`, `r_customheight`), `vid_renderer` or
 `vid_fullscreen` typed in the console may not be noticed: type
 `vid_restart`.
 
-"reset to default", and a command from a server that closes the page but
-not the connection, drop a preset that is not written yet. The item reads
+A command from a server that closes the page but
+not the connection drops a preset that is not written yet. The item reads
 Custom while any of the preset's values differs, and a preset is never
 chosen for you: until you choose one, nothing is written.
 
@@ -209,7 +239,7 @@ what the device lacks; nothing is greyed for speed. Under another renderer
 the item is greyed with its reason.
 
 Before the first preset is written, your own values of these settings
-are kept in `vid_preset_saved`. "preset actions...", "go back to: my own
+are kept in `vid_preset_saved`. "go back to: my own
 settings" writes them back (and a `vid_restart` if one is needed)
 and empties the save, so the next preset keeps your values again. A
 value a server had written is not yours and is not kept; your own from
@@ -221,8 +251,9 @@ server wrote over with the same number, so that it is saved; where you
 had set another number before the server did, it does not. An iPhone, an
 iPad, an Apple TV and a Vision Pro have no "apply": there you take such a
 value back by leaving the video menu, which does not restart the renderer
-for it. "fit to this
-Mac", with a preset in force, runs the settings optimizer (above) on the
+for it.
+
+"fit 3D resolution" on the page "MetalFX", with a preset in force, runs the settings optimizer (above) on the
 view's size alone (it is greyed under a preset whose view is drawn at full
 size: there is no other size to time): it sets `optimize_rank` to `resolution` for its run
 (and puts your own rank back once the run has read it, unless a server
@@ -537,7 +568,7 @@ record which one made it, so a run with the other backend skips the
 files already there unless `force` is given; the summary line names
 the backend when it is `metalfx`.
 
-The page "Textures and models" (Video options, "preset actions...", "fine
+The page "Textures and models" (the video page, "fine
 textures...") runs the command: "copy size" is the
 factor, "write again" says whether files already there are written again, and there is one item
 per backend (an iPhone, an iPad, an Apple TV and a Vision Pro have

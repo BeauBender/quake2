@@ -1264,6 +1264,12 @@ SpinControl_Draw(menulist_s *s)
 
 	RowName_Draw(&s->generic, x + (LCOLUMN_OFFSET * scale), y);
 
+	/* between the cursor and the value, which stays where it is */
+	if (s->generic.flags & QMF_STAR)
+	{
+		((s->generic.flags & QMF_GRAYED) ? Menu_DrawStringDark : Menu_DrawString)(x + ((RCOLUMN_OFFSET - 8) * scale), y, "*");
+	}
+
 	item = GetSelectedItem(s);
 	nl = strchr(item, '\n');
 
