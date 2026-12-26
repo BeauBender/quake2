@@ -191,7 +191,7 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   is not plain ASCII counts as every kind.
   A server gives out no file of a kind that is turned off, wherever it has
   the file from. Whatever the settings say, it gives out no map from a
-  numbered pak (`pak0.pak` to `pak99.pak`).
+  numbered pak (`pak0.pak` to `pak99.pak`) and no savegame (`save/`).
   For the client they hold for the files that a level needs and for a file
   that a server tells it to fetch, but not for a `download` that you type.
   One exception: a `players/` model that a server lists among the models of

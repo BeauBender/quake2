@@ -476,6 +476,8 @@ SV_BeginDownload_f(void)
 		|| (*name == '/')
 		/* next up, the settings: all files, and the file's kind (FIX537) */
 		|| FS_DownloadOff(name)
+		/* and whatever they say, no savegame of the operator's (FIX539) */
+		|| (FS_DownloadKind(name) == DL_SAVE)
 		/* MUST be in a subdirectory */
 		|| !strstr(name, "/"))
 	{
