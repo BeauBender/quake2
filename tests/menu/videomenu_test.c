@@ -1987,7 +1987,7 @@ test_graphics_speed(void)
 	CHECK(!strcmp(cbuf_last, "optimize speed\n") && speed_from_menu == 1, "it queued %s", cbuf_last);
 
 	/* its end: the page again, on the item; the preset offers the new look, and only a pick writes it */
-	SetCv(VIDGFX_SPEED_CVAR, "1.0100 10 Apple M9");
+	SetCv(VIDGFX_SPEED_CVAR, "1.010000 v2 10 Apple M9");
 	memset(writes, 0, sizeof(writes));
 	M_Menu_GfxSpeed_f();
 	page = menu;
@@ -2005,7 +2005,7 @@ test_graphics_speed(void)
 	Slide("graphics preset", 1);
 	Slide("graphics preset", -1);
 	Apply();
-	CHECK(!strcmp(Str("r_presentation"), "1") && !strcmp(Str("r_metalfx_scale"), "0.75"), "picked again: %s at %s",
+	CHECK(!strcmp(Str("r_presentation"), "1") && !strcmp(Str("r_metalfx_scale"), "1"), "picked again: %s at %s",
 		Str("r_presentation"), Str("r_metalfx_scale"));
 	Open("metal", "15");
 	CHECK(!strcmp(Item("graphics preset")->statusbar, "aims at 30 fps; GPU speed measured"), "then it says %s",
@@ -2022,10 +2022,11 @@ test_graphics_speed(void)
 		GfxItem(page, "measure this device")->statusbar);
 	speed_why = "";
 
-	/* another device's, or no number: the guess */
-	for (int i = 0; i < 4; i++)
+	/* another device's, no number, or an older build's, worked out by another table (FIX536): the guess */
+	for (int i = 0; i < 5; i++)
 	{
-		static const char *const bad[] = { "1.0100 10 Apple M8", "nan 10 Apple M9", "9999 10 Apple M9", "10 Apple M9" };
+		static const char *const bad[] = { "1.0100 v2 10 Apple M8", "nan v2 10 Apple M9", "9999 v2 10 Apple M9",
+			"v2 10 Apple M9", "1.0100 10 Apple M9" };
 
 		SetCv(VIDGFX_SPEED_CVAR, bad[i]);
 		Open("metal", "15");
@@ -2052,7 +2053,7 @@ test_graphics_speed(void)
 	/* every line that a preset can have, on every device, fits the screen */
 	for (int n = 0; n < 32 * 2 * 3 * VIDGFX_COUNT * 2; n++)
 	{
-		static const char *const speeds[] = { "", "0.6000 10 Apple M9", "2.0000 10 Apple M9" };
+		static const char *const speeds[] = { "", "0.6000 v2 10 Apple M9", "2.0000 v2 10 Apple M9" };
 		char modes[8];
 
 		snprintf(modes, sizeof(modes), "%d", (n % 32) | VIDMFX_OFF);
