@@ -1114,6 +1114,7 @@ typedef enum
 	DL_MODEL,  /* the sprites too */
 	DL_PLAYER,
 	DL_SOUND,
+	DL_SAVE,   /* the savegames, which neither side downloads (FIX539) */
 	DL_UNSURE  /* the volume decides which of them it is */
 } dlkind_t;
 

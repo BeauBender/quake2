@@ -5176,20 +5176,24 @@ test_alias_shade(void)
 	rm_alias_shade(RF_SHELL_DOUBLE | RF_SHELL_BLUE, 0, point, 0, 2, sl);
 	CHECK(sl[0] == 1.8f && sl[1] == 1.4f && sl[2] == 2);
 
-	/* the light level */
+	/* the light level: gl1's, held to the byte that the client sends (FIX538) */
 	for (n = 0; n < 10000; n++)
 	{
 		for (k = 0; k < 3; k++)
 		{
-			sl[k] = (n % 5 == 0) ? (float)(rng() % 3) : rngf(0, 2);
+			sl[k] = (n % 5 == 0) ? (float)(rng() % 3) : rngf(-1, 2);
 		}
 
-		same = same && (rm_light_level(sl) == ref_light_level(sl));
+		same = same && (rm_light_level(sl) == Q_clamp(ref_light_level(sl), 0, 255));
 	}
 
 	CHECK(same);
 	sl[0] = sl[1] = sl[2] = 1;
 	CHECK(rm_light_level(sl) == 150);
+	sl[0] = sl[1] = sl[2] = -0.1f;
+	CHECK(rm_light_level(sl) == 0);
+	sl[1] = 1.75f;
+	CHECK(rm_light_level(sl) == 255);
 }
 
 /* gl1_buffer.c, R_SetBufferIndices's two loops, verbatim (vtx_ptr and idx_ptr passed in; the count cast for -Wextra) */
