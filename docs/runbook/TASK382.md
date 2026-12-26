@@ -11,7 +11,7 @@ comparison found 10 entries that were missing. 9 are here now; the last one, ant
 
 What a player sees who comes from the OpenGL 3.2 renderer, the default until now: Metal has the look of the OpenGL 1.4
 renderer, and the look of OpenGL 3.2 is a choice, four settings below. What the player had changed for the particles
-and the brightness in OpenGL 3.2 is taken over at the first start.
+and the brightness in OpenGL 3.2 is taken over once, at the first start with Metal (below).
 
 ## The list
 
@@ -110,6 +110,25 @@ the menu yet. The cost is the time of a command buffer on the GPU at 1280 x 960,
 | `r_particle_fade 1.2` | blood, smoke and sparks have a soft edge | none that could be measured (0.24 and 0.25 ms off, 0.24 and 0.26 on) |
 | `r_2d_brightness 1.5` | menu, status bar and videos as bright as the player wants, apart from the game | none that could be measured |
 
+With Retro (`r_presentation 1`) drawn at its own lines, the ripple is made at those lines and before the picture is
+quantized (`rmb_gbuf_view_end`), so it brings in no colour that Retro does not have.
+
+## What is taken over, and when
+
+`VID_TakeOverGL3` runs at each start of the engine and does its work once, at the first one with Metal. `vid_gl3_taken`
+is `1` from then on, also when there was nothing to take. It is saved in the same `config.cfg` as the values, whichever
+renderer runs.
+
+- Until this mark was there, a visit to OpenGL 3.2 had its settings saved again, and an `autoexec.cfg` set them again,
+  so the next start undid what the player had set for Metal.
+- The mark belongs to the `config.cfg` that the game started with. A game directory with a `config.cfg` of its own has
+  it done once for that file, when the game starts there. A change of `game` in a running game goes on with the settings
+  that run and with their mark, where the new directory's file has no line of its own for it: what that file had for
+  OpenGL 3.2 is not taken then.
+- "Reset defaults" and `resetall` leave the mark, or the next start could put the old renderer's values in the place of
+  the defaults. `vid_gl3_taken 0` asks for it to be done again.
+- A server cannot set it (player-only).
+
 ## Metal is the default
 
 - A new player starts in Metal (`VID_DEFAULT_RENDERER`). A configuration that names another renderer keeps it until
@@ -121,6 +140,13 @@ the menu yet. The cost is the time of a command buffer on the GPU at 1280 x 960,
   line it printed in its start; Metal keeps the first cause for that line (`RM_Why`).
 - A renderer that takes over because Metal did not start is saved in `vid_renderer`, as before this change. After the
   cause is gone, the player chooses Metal again in the video menu.
+- The test build that CI packs (`macos.yml`) has `ref_metal.dylib` without its shader library, since the public runners
+  have no Metal shader compiler. A new player who starts it gets OpenGL 1.4: Metal is tried, says that it has no shader
+  library, and `gl1` is the next in the order. Before this change it was OpenGL 3.2. `gl1` is then saved as the renderer
+  in that configuration, so a full build that shares it starts in OpenGL 1.4 until the player chooses Metal in the menu.
+  This is left as it is: to save another renderer than the one that runs, the menu, the restart and the console would
+  each have to tell the engine's choice from the player's, for a package that is only for tests. Traced in the code, not
+  run on the package.
 
 ## Tests
 
@@ -138,7 +164,16 @@ the menu yet. The cost is the time of a command buffer on the GPU at 1280 x 960,
   setting its cases fail; without the depth bias the case of `gl_zfix` does.
 - `tests/metal/rm_lightload_test.c`, `test_pixel_lights`: the lights in the space of a turned door, at most 32 of them,
   and none where a resolve lights the walls.
-- `old_renderers_settings_are_taken_over` (`tests/unit/test_gfx_saved.c`).
+- `old_renderers_settings_are_taken_over` (`tests/unit/test_gfx_saved.c`), and `old_renderers_settings_are_taken_over_once`:
+  each start is a process of its own that loads a real `config.cfg` from the disk and writes it at its end, with visits to
+  the other renderers, `resetall` and an `autoexec.cfg` in between. It fails without the mark, with one that is not saved,
+  with one that is saved only under Metal, and where `resetall` resets it.
+- `tests/metal/rm_host_test.c` holds the light per pixel to three values worked out by hand off the light's axis;
+  without the angle, with 64 units in place of 32 and with a squared fall it fails.
+- `tests/metal/rm_lightload_test.c`, `test_pixel_marks`: no surface of the world or of a door is marked for a light with
+  `r_pixel_dlights 1`, and with `gl3_colorlight 0` a dynamic light has no colour.
+- `tests/metal/rmb_look_probe.m` also has the ripple in front of Retro's pass, and a hard particle whose mark is a little
+  more than 1, as a GPU may interpolate it.
 
 ## Seen in the game
 
