@@ -26,6 +26,9 @@
  * outside the picture (FIX522), and after each text and picture that is
  * drawn over it (FIX520).
  *
+ * Last, since the view is here: a map name of a server that names no map
+ * ends the load before the renderer is asked for it (FIX463, TASK380).
+ *
  * Starting the renderer and the client is taken from the tests that
  * FIX466 (#1519) adds to test_soft_buffer.c, cut down to what this test
  * needs. All names in this object are its own (TEST_PRIVATE in the
@@ -239,7 +242,8 @@ int M_OptimizeText(char lines[M_OPTIMIZE_LINES][M_OPTIMIZE_LINELEN])
 int CL_UpscaleProgress(char *out, size_t size)
 { Q_strlcpy(out, "upscaling_a_texture_with_a_long_name_1_of_5\nesc", size); return upscaling; }
 
-void R_BeginRegistration(const char *map) { }
+static char registered[MAX_QPATH];      /* the last map the renderer was given */
+void R_BeginRegistration(const char *map) { Q_strlcpy(registered, map, sizeof(registered)); }
 void R_EndRegistration(void) { }
 void CL_RegisterTEntModels(void) { }
 
@@ -786,4 +790,40 @@ TEST(soft_border_is_not_drawn_for_what_does_not_touch_it)
 	char out[8192];
 
 	T_EQ_INT(t_expect_exit(not_over, NULL, out, sizeof(out)), 0);
+}
+
+/* ---- FIX463 ---- */
+
+static void
+bad_map_name(void *arg)
+{
+	static const char *const bad[] = { "a", "maps/x", "x.bsp", "maps/.bsp", "maps/x.ent" };
+	size_t i;
+
+	start_client(640, 480, "100");
+
+	for (i = 0; i < ARRLEN(bad); i++)
+	{
+		Q_strlcpy(cl.configstrings[CS_MODELS + 1], bad[i], sizeof(cl.configstrings[0]));
+		Q_strlcpy(registered, "none", sizeof(registered));
+		T_EXPECT_DROP(CL_PrepRefresh());
+		T_EQ_STR(registered, "none");
+		T_CHECK(!cl.refresh_prepped);
+	}
+
+	/* and a good one gets there */
+	Q_strlcpy(cl.configstrings[CS_MODELS + 1], "maps/x.bsp", sizeof(cl.configstrings[0]));
+	CL_PrepRefresh();
+	T_EQ_STR(registered, "x");
+	T_CHECK(cl.refresh_prepped);
+}
+
+/*
+ * Kills: the refusal in CL_PrepRefresh gone, or its result not looked at.
+ */
+TEST(bad_map_name_never_reaches_the_renderer)
+{
+	char out[8192];
+
+	T_EQ_INT(t_expect_exit(bad_map_name, NULL, out, sizeof(out)), 0);
 }
