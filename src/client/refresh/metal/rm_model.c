@@ -498,23 +498,13 @@ Mod_LoadSubmodels(model_t *loadmodel, byte *mod_base, lump_t *l)
 		out->numleafs = 0;
 
 		/*
-		 * check limits; a negative headnode is a leaf (-1 - leafnum), which
-		 * maps hold for submodels without faces (base2's *15), so gl1's
-		 * check of the upper bound alone is kept; N8 must not mark lights
-		 * from such a node (gl1's R_MarkLights reads nodes + firstnode)
+		 * the faces and the headnode were checked before any lump was read
+		 * (Mod_CheckNodes); a negative headnode is a leaf (-1 - leafnum), which
+		 * maps hold for submodels without faces (base2's *15), and no lights
+		 * are marked from it (rm_bmodel_headnode)
 		 */
-		if (out->firstnode >= loadmodel->numnodes)
-		{
-			RM_Refuse(loadmodel, "%s: Inline model %i has bad firstnode", __func__, i);
-		}
-
 		first = out->firstmodelsurface;
 		num = out->nummodelsurfaces;
-
-		if (!rm_range_ok(first, num, loadmodel->numsurfaces))
-		{
-			RM_Refuse(loadmodel, "%s: Inline model %i has bad faces", __func__, i);
-		}
 
 		/* surfaces are in buffer order, so the range is contiguous */
 		out->firstindex = num ? loadmodel->surfaces[first].first_index : 0;
@@ -591,7 +581,7 @@ Mod_LoadFaces(model_t *loadmodel, byte *mod_base, lump_t *l)
 		RM_Refuse(loadmodel, "%s: funny lump size", __func__);
 	}
 
-	count = RM_LumpCount(loadmodel, l, sizeof(*in), RM_MAX_MAP_FACES, "faces");
+	count = l->filelen / sizeof(*in);   /* RM_MAX_MAP_FACES at most (Mod_CheckLumps) */
 	out = Hunk_Alloc(count * sizeof(*out));
 
 	loadmodel->surfaces = out;
@@ -1007,7 +997,8 @@ Mod_LoadMarksurfaces(model_t *loadmodel, byte *mod_base, lump_t *l)
 static void
 Mod_LoadBrushModel(model_t *mod, void *buffer, int modfilelen)
 {
-	int i, hunkSize = 0;
+	int i;
+	long long hunkSize = 0;
 	dheader_t *header;
 	byte *mod_base;
 	char why[256];
@@ -1064,6 +1055,11 @@ Mod_LoadBrushModel(model_t *mod, void *buffer, int modfilelen)
 	hunkSize += Mod_CalcLumpHunkSize(&header->lumps[LUMP_LEAFS], sizeof(dleaf_t), sizeof(mleaf_t), 0);
 	hunkSize += Mod_CalcLumpHunkSize(&header->lumps[LUMP_NODES], sizeof(dnode_t), sizeof(mnode_t), 0);
 	hunkSize += Mod_CalcLumpHunkSize(&header->lumps[LUMP_MODELS], sizeof(dmodel_t), sizeof(model_t), 0);
+
+	if (!Mod_CheckHunkSize(hunkSize, why, sizeof(why)))
+	{
+		RM_Refuse(mod, "%s", why);
+	}
 
 	mod->extradata = Hunk_Begin(hunkSize);
 	mod->type = mod_brush;

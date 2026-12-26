@@ -2221,14 +2221,10 @@ test_world_sizes(void)
 	CHECK(!rm_world_bytes(&s, 100 * 48 - 1, &vb, &ib, &sb) && rm_world_bytes(&s, 100 * 48, &vb, &ib, &sb) && sb == 4800);
 }
 
-/* The BSP index checks ref_metal keeps of its own: a range, a leaf's area, a leaf's contents. The lump, face, visibility, node and cluster checks are the shared Mod_Check* ones, tested in tests/unit/test_bspgraph.c. */
+/* The BSP index checks ref_metal keeps of its own: a leaf's area, a leaf's contents. The lump, face, visibility, node and cluster checks are the shared Mod_Check* ones, tested in tests/unit/test_bspgraph.c. */
 static void
 test_bsp_bounds(void)
 {
-	CHECK(rm_range_ok(0, 0, 0) && rm_range_ok(2, 3, 5) && !rm_range_ok(2, 4, 5));
-	CHECK(!rm_range_ok(-1, 1, 5) && !rm_range_ok(1, -1, 5) && !rm_range_ok(0x7fffffffffffffffL, 1, 5));
-	CHECK(!rm_range_ok(1, 0x7fffffffffffffffL, 0x7fffffffffffffffL));
-
 	CHECK(rm_leaf_ok(-1, 0, 4, 1) && rm_leaf_ok(3, 255, 4, 1) && !rm_leaf_ok(4, 0, 4, 1));
 	CHECK(!rm_leaf_ok(-2, 0, 4, 1) && !rm_leaf_ok(0, 256, 4, 1) && !rm_leaf_ok(0, -1, 4, 1));
 	CHECK(rm_leaf_ok(70000, 0, 0, 0));   /* without visibility the cluster indexes nothing */
