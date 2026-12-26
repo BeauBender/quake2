@@ -71,8 +71,6 @@ void M_Menu_OptimizeResult_f(void);   /* videomenu.c: the optimizer's result scr
 static void M_Menu_Options_f(void);
 static void M_Menu_Keys_f(void);
 static void M_Menu_Joy_f(void);
-static void M_Menu_ControllerButtons_f(void);
-static void M_Menu_ControllerAltButtons_f(void);
 static void M_Menu_Quit_f(void);
 static void M_EndWait(menuframework_s *m);
 void M_Menu_Credits(void);
@@ -87,8 +85,9 @@ static int m_menudepth;
 static qboolean m_unseen[MAX_MENU_DEPTH];	/* of each layer: a server's line brought it up, and the player has not
 											   seen it since (M_Keydown, FIX523) */
 static unsigned m_pagenumber;	/* M_PageNumber: goes up with each page opened or left, each flag changed by
-								   M_SetArmed, each server found, each new list to confirm and each time the
-								   menu is taken from the screen (M_Covered) */
+								   M_SetArmed, each server found, each new list to confirm, each other set of
+								   buttons (ControllerSetFunc) and each time the menu is taken from the screen
+								   (M_Covered) */
 
 static menupopup_s m_popup;
 
@@ -1002,7 +1001,6 @@ static int menukeyitem_bind;
 static menuframework_s s_keys_menu;
 static menuframework_s s_multiplayer_keys_menu;
 static menuframework_s s_controller_buttons_menu;
-static menuframework_s s_controller_alt_buttons_menu;
 static menuframework_s s_joy_menu;
 static menuaction_s s_keys_actions[ARRLEN(bindnames)];
 
@@ -1099,7 +1097,7 @@ M_WaitForKey(menuframework_s *m, const char *statusbar)
 
 /*
  * The wait is over, with an answer or without one, and the line under the
- * page says so. The four pages share the flag, so each gets its line back.
+ * page says so. The three pages share the flag, so each gets its line back.
  * It is their close hook too, and M_PushMenu calls it: a wait ends with its
  * page, and when another page covers that one (FIX524).
  */
@@ -1117,7 +1115,6 @@ M_EndWait(menuframework_s *m)
 	Menu_SetStatusBar(&s_keys_menu, keys_statusbar);
 	Menu_SetStatusBar(&s_multiplayer_keys_menu, keys_statusbar);
 	GamepadMenu_StatusPrompt(&s_controller_buttons_menu);
-	GamepadMenu_StatusPrompt(&s_controller_alt_buttons_menu);
 }
 
 /*
@@ -1151,10 +1148,11 @@ M_BindKey(int key, char *command, int scope)
 static void
 KeyCursorDrawFunc(menuframework_s *menu)
 {
+	const menucommon_s *item = (const menucommon_s *)Menu_ItemAtCursor(menu);
 	float scale;
 	int c;
 
-	if (!Menu_ItemAtCursor(menu))
+	if (!item)
 	{
 		return;
 	}
@@ -1170,7 +1168,7 @@ KeyCursorDrawFunc(menuframework_s *menu)
 
 	scale = SCR_GetMenuScale();
 
-	Draw_CharScaled(menu->x, (menu->y + menu->cursor * 9) * scale, c, scale);
+	Draw_CharScaled(menu->x, (menu->y + item->y) * scale, c, scale);
 }
 
 static void
@@ -1404,8 +1402,110 @@ M_Menu_Multiplayer_Keys_f(void)
 	M_PushMenu(&s_multiplayer_keys_menu);
 }
 
+/* a row or a part of it greyed with its reason, never hidden, or its help line */
+static void
+M_Grey(void *item, unsigned flags, qboolean grey, const char *why, const char *help)
+{
+	menucommon_s *c = (menucommon_s *)item;
+
+	c->flags = grey ? (c->flags | flags) : (c->flags & ~flags);
+	c->statusbar = grey ? why : help;
+}
+
 /*
- * GAME CONTROLLER ( GAMEPAD / JOYSTICK ) BUTTONS MENU
+ * The pages behind "gamepad..." (TASK386). Each asks at every drawing what is
+ * connected, as Options does: with no gamepad all their rows are grey, and
+ * without a motor or a gyro those that need it; no row goes, so the cursor
+ * stays on its own, and another gamepad gives the rows back while the page is
+ * open. On iPhone and iPad the touch sticks are one, with neither of the two.
+ */
+typedef struct
+{
+	void *item;
+	const char *help;
+} padrow_t;
+
+/* what IN_Devices says of the gamepad, 0 for none */
+static int
+PadDevices(void)
+{
+	const int devices = IN_Devices();
+
+	return (devices & (INDEV_GAMEPAD | INDEV_TOUCHSTICKS)) ? devices : 0;
+}
+
+/* the same, with the rows of a page greyed or given back by it */
+static int
+PadRows_Update(const padrow_t *rows, int num)
+{
+	const int devices = PadDevices();
+	int i;
+
+	for (i = 0; i < num; i++)
+	{
+		M_Grey(rows[i].item, QMF_GRAYED, !devices, "connect a gamepad", rows[i].help);
+	}
+
+	return devices;
+}
+
+/* why there is no gyro to aim with, NULL where there is one: the game takes none without an acceleration sensor beside it */
+static const char *
+PadNoGyro(int devices)
+{
+	if (devices & INDEV_GYRO)
+	{
+		return NULL;
+	}
+
+	if (!(devices & INDEV_GAMEPAD))
+	{
+		return (devices & INDEV_TOUCHSTICKS) ? "connect a gamepad with a gyro" : "connect a gamepad";
+	}
+
+	return (devices & INDEV_GYRO_ALONE) ? "this gamepad has no acceleration sensor" : "this gamepad has no gyro";
+}
+
+static void
+PadSlider(menuslider_s *s, int y, const char *name, char *cvar, float minvalue, float maxvalue, float step, char *format)
+{
+	s->generic.type = MTYPE_SLIDER;
+	s->generic.x = 0;
+	s->generic.y = y;
+	s->generic.name = name;
+	s->cvar = cvar;
+	s->minvalue = minvalue;
+	s->maxvalue = maxvalue;
+	s->slidestep = step;	/* 0: a tenth */
+	s->printformat = format;	/* NULL: with one decimal */
+}
+
+static void
+PadList(menulist_s *l, int y, const char *name, void (*callback)(void *), const char **names, int value)
+{
+	l->generic.type = MTYPE_SPINCONTROL;
+	l->generic.x = 0;
+	l->generic.y = y;
+	l->generic.name = name;
+	l->generic.callback = callback;
+	l->itemnames = names;
+	l->curvalue = value;
+}
+
+static void
+PadAction(menuaction_s *a, int y, const char *name, void (*callback)(void *))
+{
+	a->generic.type = MTYPE_ACTION;
+	a->generic.x = 0;
+	a->generic.y = y;
+	a->generic.name = name;
+	a->generic.callback = callback;
+}
+
+/*
+ * GAME CONTROLLER ( GAMEPAD / JOYSTICK ) BUTTONS MENU: the first row says
+ * which of the two sets the others are, the buttons alone or those with the
+ * button of "hold for alt set" held
  */
 
 static void
@@ -1430,19 +1530,6 @@ GamepadMenu_StatusPrompt(menuframework_s *m)
 		Key_KeynumToString_Joy(btn_cancel));
 
 	Menu_SetStatusBar(m, m_gamepadbind_statusbar);
-}
-
-/* the line is made again for each frame: the touch pad and a controller may
-   have changed places since the page was opened (FIX513) */
-static void
-GamepadMenu_Draw(menuframework_s *m)
-{
-	if (!menukeyitem_bind)
-	{
-		GamepadMenu_StatusPrompt(m);
-	}
-
-	Default_MenuDraw(m);
 }
 
 char *controller_bindnames[][2] =
@@ -1477,119 +1564,6 @@ char *controller_bindnames[][2] =
 	{"+joyaltselector", "hold for alt set"}
 };
 
-static menuaction_s s_controller_buttons_actions[ARRLEN(controller_bindnames)];
-
-static void
-DrawControllerButtonBindingFunc(void *self)
-{
-	int keys[2];
-	menuaction_s *a = (menuaction_s *)self;
-	float scale = SCR_GetMenuScale();
-
-	M_FindKeysForCommand(controller_bindnames[a->generic.localdata[0]][0], keys, KEYS_CONTROLLER);
-
-	if (keys[0] == -1)
-	{
-		Menu_DrawString(a->generic.x + a->generic.parent->x + RCOLUMN_OFFSET * scale,
-				a->generic.y + a->generic.parent->y, "???");
-	}
-	else
-	{
-		int x;
-		const char *name;
-
-		name = Key_KeynumToString_Joy(keys[0]);
-
-		Menu_DrawString(a->generic.x + a->generic.parent->x + RCOLUMN_OFFSET * scale,
-			a->generic.y + a->generic.parent->y, name);
-
-		x = strlen(name) * 8;
-
-		if (keys[1] != -1)
-		{
-			Menu_DrawString(a->generic.x + a->generic.parent->x + 24 * scale + (x * scale),
-					a->generic.y + a->generic.parent->y, "or");
-			Menu_DrawString(a->generic.x + a->generic.parent->x + 48 * scale + (x * scale),
-					a->generic.y + a->generic.parent->y,
-					Key_KeynumToString_Joy(keys[1]));
-		}
-	}
-}
-
-static void
-ControllerButtons_MenuInit(void)
-{
-	int i;
-
-	s_controller_buttons_menu.layout = Menu_LayoutColumns;
-	s_controller_buttons_menu.title = "Gamepad buttons";
-	s_controller_buttons_menu.nitems = 0;
-	s_controller_buttons_menu.cursordraw = KeyCursorDrawFunc;
-
-	for (i = 0; i < ARRLEN(controller_bindnames); i++)
-	{
-		s_controller_buttons_actions[i].generic.type = MTYPE_ACTION;
-		s_controller_buttons_actions[i].generic.flags = QMF_GRAYED;
-		s_controller_buttons_actions[i].generic.x = 0;
-		s_controller_buttons_actions[i].generic.y = (i * 9);
-		s_controller_buttons_actions[i].generic.ownerdraw = DrawControllerButtonBindingFunc;
-		s_controller_buttons_actions[i].generic.localdata[0] = i;
-		s_controller_buttons_actions[i].generic.name = controller_bindnames[s_controller_buttons_actions[i].generic.localdata[0]][1];
-
-		Menu_AddItem(&s_controller_buttons_menu, (void *)&s_controller_buttons_actions[i]);
-	}
-
-	GamepadMenu_StatusPrompt(&s_controller_buttons_menu);
-	Menu_Layout(&s_controller_buttons_menu);
-}
-
-static const char *
-ControllerButtons_MenuKey(menuframework_s *m, int key)
-{
-	menuaction_s *item = (menuaction_s *)Menu_ItemAtCursor(m);
-
-	if (menukeyitem_bind)
-	{
-		// Only controller buttons allowed
-		if (key >= K_JOY_FIRST_BTN)
-		{
-			M_BindKey(key, controller_bindnames[item->generic.localdata[0]][0], KEYS_CONTROLLER);
-		}
-
-		M_EndWait(m);
-		return menu_out_sound;
-	}
-
-	key = Key_GetMenuKey(key);
-	switch (key)
-	{
-		case K_ENTER:
-			M_WaitForKey(m, "press a button for this action");
-			return menu_in_sound;
-		case K_DEL:
-		case K_BACKSPACE:
-			M_UnbindCommand(controller_bindnames[item->generic.localdata[0]][0], KEYS_CONTROLLER);
-			return menu_out_sound;
-		default:
-			return Default_MenuKey(m, key);
-	}
-}
-
-static void
-M_Menu_ControllerButtons_f(void)
-{
-	ControllerButtons_MenuInit();
-	s_controller_buttons_menu.draw = GamepadMenu_Draw;
-	s_controller_buttons_menu.key  = ControllerButtons_MenuKey;
-	s_controller_buttons_menu.close = M_EndWait;
-
-	M_PushMenu(&s_controller_buttons_menu);
-}
-
-/*
- * GAME CONTROLLER ALTERNATE BUTTONS MENU
- */
-
 char *controller_alt_bindnames[][2] =
 {
 	{"weapnext", "next weapon"},
@@ -1622,94 +1596,144 @@ char *controller_alt_bindnames[][2] =
 	{"cmd help", "help computer"}
 };
 
-static menuaction_s s_controller_alt_buttons_actions[ARRLEN(controller_alt_bindnames)];
+typedef struct
+{
+	char *(*binds)[2];	/* the command, and its name */
+	int num;
+	int scope;
+} buttonset_t;
+
+static const buttonset_t button_sets[] =
+{
+	{controller_bindnames, ARRLEN(controller_bindnames), KEYS_CONTROLLER},
+	{controller_alt_bindnames, ARRLEN(controller_alt_bindnames), KEYS_CONTROLLER_ALT}
+};
+
+static menulist_s s_controller_set_box;	/* its value is the place in button_sets */
+static menuaction_s s_controller_buttons_actions[Q_max(ARRLEN(controller_bindnames), ARRLEN(controller_alt_bindnames))];
 
 static void
-DrawControllerAltButtonBindingFunc(void *self)
+DrawControllerButtonBindingFunc(void *self)
 {
 	int keys[2];
-	menuaction_s *a = (menuaction_s *)self;
-	float scale = SCR_GetMenuScale();
+	const menuaction_s *a = (const menuaction_s *)self;
+	const buttonset_t *set = &button_sets[s_controller_set_box.curvalue];
+	void (*draw)(int, int, const char *) = !PadDevices() ? Menu_DrawStringDark : Menu_DrawString;
+	const int y = a->generic.y + a->generic.parent->y;
+	const float scale = SCR_GetMenuScale();
+	const float x = a->generic.x + a->generic.parent->x + RCOLUMN_OFFSET * scale;
+	const char *name;
 
-	M_FindKeysForCommand(controller_alt_bindnames[a->generic.localdata[0]][0], keys, KEYS_CONTROLLER_ALT);
+	M_FindKeysForCommand(set->binds[a->generic.localdata[0]][0], keys, set->scope);
 
 	if (keys[0] == -1)
 	{
-		Menu_DrawString(a->generic.x + a->generic.parent->x + RCOLUMN_OFFSET * scale,
-				a->generic.y + a->generic.parent->y, "???");
+		draw(x, y, "???");
+		return;
 	}
-	else
+
+	name = Key_KeynumToString_Joy(keys[0]);
+	draw(x, y, name);
+
+	if (keys[1] != -1)
 	{
-		size_t x;
-		const char *name;
+		const float end = x + strlen(name) * 8 * scale;
 
-		name = Key_KeynumToString_Joy(keys[0]);
-
-		Menu_DrawString(a->generic.x + a->generic.parent->x + RCOLUMN_OFFSET * scale,
-				a->generic.y + a->generic.parent->y, name);
-
-		x = strlen(name) * 8;
-
-		if (keys[1] != -1)
-		{
-			Menu_DrawString(a->generic.x + a->generic.parent->x + 24 * scale + (x * scale),
-					a->generic.y + a->generic.parent->y, "or");
-			Menu_DrawString(a->generic.x + a->generic.parent->x + 48 * scale + (x * scale),
-					a->generic.y + a->generic.parent->y,
-					Key_KeynumToString_Joy(keys[1]));
-		}
+		draw(end + 8 * scale, y, "or");
+		draw(end + 32 * scale, y, Key_KeynumToString_Joy(keys[1]));
 	}
 }
 
+static void ControllerSetFunc(void *unused);
+
+/* the first row, and the actions of the set that it names */
 static void
-ControllerAltButtons_MenuInit(void)
+ControllerButtons_Rows(void)
 {
+	static const char *set_names[] = { "main set", "alt set", NULL };
+	const buttonset_t *set = &button_sets[s_controller_set_box.curvalue];
 	int i;
 
-	s_controller_alt_buttons_menu.layout = Menu_LayoutColumns;
-	s_controller_alt_buttons_menu.title = "Alternate buttons";
-	s_controller_alt_buttons_menu.nitems = 0;
-	s_controller_alt_buttons_menu.cursordraw = KeyCursorDrawFunc;
+	s_controller_buttons_menu.nitems = 0;
+	PadList(&s_controller_set_box, 0, "showing", ControllerSetFunc, set_names, s_controller_set_box.curvalue);
+	Menu_AddItem(&s_controller_buttons_menu, (void *)&s_controller_set_box);
 
-	for (i = 0; i < ARRLEN(controller_alt_bindnames); i++)
+	for (i = 0; i < set->num; i++)
 	{
-		s_controller_alt_buttons_actions[i].generic.type = MTYPE_ACTION;
-		s_controller_alt_buttons_actions[i].generic.flags = QMF_GRAYED;
-		s_controller_alt_buttons_actions[i].generic.x = 0;
-		s_controller_alt_buttons_actions[i].generic.y = (i * 9);
-		s_controller_alt_buttons_actions[i].generic.ownerdraw = DrawControllerAltButtonBindingFunc;
-		s_controller_alt_buttons_actions[i].generic.localdata[0] = i;
-		s_controller_alt_buttons_actions[i].generic.name = controller_alt_bindnames[s_controller_alt_buttons_actions[i].generic.localdata[0]][1];
+		menucommon_s *c = &s_controller_buttons_actions[i].generic;
 
-		Menu_AddItem(&s_controller_alt_buttons_menu, (void *)&s_controller_alt_buttons_actions[i]);
+		c->type = MTYPE_ACTION;
+		c->flags = QMF_GRAYED;	/* a dark name, as any with a value beside it */
+		c->x = 0;
+		c->y = 14 + i * 9;
+		c->ownerdraw = DrawControllerButtonBindingFunc;
+		c->localdata[0] = i;
+		c->name = set->binds[i][1];
+
+		Menu_AddItem(&s_controller_buttons_menu, (void *)&s_controller_buttons_actions[i]);
+	}
+}
+
+/* the other set is in the same rows: a finger that was down before is on another action now */
+static void
+ControllerSetFunc(void *unused)
+{
+	ControllerButtons_Rows();
+	m_pagenumber++;
+}
+
+/* the line is made again for each frame: the touch pad and a controller may
+   have changed places since the page was opened (FIX513), or there is no
+   gamepad any more, whose button a wait would be for (TASK386) */
+static void
+ControllerButtons_MenuDraw(menuframework_s *m)
+{
+	const qboolean grey = !PadDevices();
+
+	M_Grey(&s_controller_set_box, QMF_GRAYED, grey, "connect a gamepad", "alt set: with the button for it held");
+
+	if (grey)
+	{
+		M_EndWait(m);
+		Menu_SetStatusBar(m, "connect a gamepad");
+	}
+	else if (!menukeyitem_bind)
+	{
+		GamepadMenu_StatusPrompt(m);
 	}
 
-	GamepadMenu_StatusPrompt(&s_controller_alt_buttons_menu);
-	Menu_Layout(&s_controller_alt_buttons_menu);
+	Default_MenuDraw(m);
 }
 
 static const char *
-ControllerAltButtons_MenuKey(menuframework_s *m, int key)
+ControllerButtons_MenuKey(menuframework_s *m, int key)
 {
-	menuaction_s *item = (menuaction_s *)Menu_ItemAtCursor(m);
+	const menucommon_s *item = (const menucommon_s *)Menu_ItemAtCursor(m);
+	const buttonset_t *set = &button_sets[s_controller_set_box.curvalue];
 
 	if (menukeyitem_bind)
 	{
-		// Only controller buttons allowed, different from the alt buttons modifier
-		if (key >= K_JOY_FIRST_BTN && (keybindings[key] == NULL || strcmp(keybindings[key], "+joyaltselector") != 0))
+		// Only controller buttons allowed; in the alt set, different from the alt buttons modifier
+		if (key >= K_JOY_FIRST_BTN && (set->scope != KEYS_CONTROLLER_ALT ||
+			keybindings[key] == NULL || strcmp(keybindings[key], "+joyaltselector") != 0))
 		{
 			// else Key_Event has done it. The modifier does not tell: also while it is held, a button
 			// that has a binding, and whose alternate has none, comes as itself
-			if (key < K_JOY_FIRST_BTN_ALT)
+			if (set->scope == KEYS_CONTROLLER_ALT && key < K_JOY_FIRST_BTN_ALT)
 			{
 				key = key + (K_JOY_FIRST_BTN_ALT - K_JOY_FIRST_BTN);   // change input to its ALT mode
 			}
 
-			M_BindKey(key, controller_alt_bindnames[item->generic.localdata[0]][0], KEYS_CONTROLLER_ALT);
+			M_BindKey(key, set->binds[item->localdata[0]][0], set->scope);
 		}
 
 		M_EndWait(m);
 		return menu_out_sound;
+	}
+
+	if (item == &s_controller_set_box.generic || !PadDevices())
+	{
+		return Default_MenuKey(m, key);
 	}
 
 	key = Key_GetMenuKey(key);
@@ -1720,7 +1744,7 @@ ControllerAltButtons_MenuKey(menuframework_s *m, int key)
 			return menu_in_sound;
 		case K_DEL:
 		case K_BACKSPACE:
-			M_UnbindCommand(controller_alt_bindnames[item->generic.localdata[0]][0], KEYS_CONTROLLER_ALT);
+			M_UnbindCommand(set->binds[item->localdata[0]][0], set->scope);
 			return menu_out_sound;
 		default:
 			return Default_MenuKey(m, key);
@@ -1728,35 +1752,57 @@ ControllerAltButtons_MenuKey(menuframework_s *m, int key)
 }
 
 static void
+ControllerButtons_Open(int set)
+{
+	menuframework_s *m = &s_controller_buttons_menu;
+
+	/* open with the other set, the page is opened anew with this one; with this one its command closes it (M_PushMenu) */
+	if (M_GetActiveMenu() == m && s_controller_set_box.curvalue != set)
+	{
+		M_PopMenu(true);
+	}
+
+	s_controller_set_box.curvalue = set;
+	m->layout = Menu_LayoutColumns;
+	m->title = "Buttons";
+	m->cursordraw = KeyCursorDrawFunc;
+	m->draw = ControllerButtons_MenuDraw;
+	m->key = ControllerButtons_MenuKey;
+	m->close = M_EndWait;
+	ControllerButtons_Rows();
+	GamepadMenu_StatusPrompt(m);
+	Menu_Layout(m);
+
+	M_PushMenu(m);
+}
+
+static void
+M_Menu_ControllerButtons_f(void)
+{
+	ControllerButtons_Open(0);
+}
+
+static void
 M_Menu_ControllerAltButtons_f(void)
 {
-	ControllerAltButtons_MenuInit();
-	s_controller_alt_buttons_menu.draw = GamepadMenu_Draw;
-	s_controller_alt_buttons_menu.key  = ControllerAltButtons_MenuKey;
-	s_controller_alt_buttons_menu.close = M_EndWait;
-
-	M_PushMenu(&s_controller_alt_buttons_menu);
+	ControllerButtons_Open(1);
 }
 
 /*
- * STICKS CONFIGURATION MENU
+ * STICK TUNING MENU
  */
 
 static menuframework_s s_sticks_config_menu;
 
-static menulist_s s_stk_layout_box;
+static menuslider_s s_joy_yawspeed_slider;
+static menuslider_s s_joy_pitchspeed_slider;
+static menuslider_s s_joy_extra_yawspeed_slider;
+static menuslider_s s_joy_extra_pitchspeed_slider;
+static menuslider_s s_joy_ramp_time_slider;
 static menuseparator_s s_stk_title_text[3];
 static menuslider_s s_stk_expo_slider[2];
 static menuslider_s s_stk_deadzone_slider[4];
 static menuslider_s s_stk_threshold_slider;
-
-extern qboolean show_gyro;
-
-static void
-StickLayoutFunc(void *unused)
-{
-	Cvar_SetValueByPlayer("joy_layout", (int)s_stk_layout_box.curvalue);
-}
 
 static void
 Stick_Layout(menuframework_s *m)
@@ -1770,114 +1816,71 @@ Stick_Layout(menuframework_s *m)
 }
 
 static void
-Stick_MenuInit(void)
+Stick_MenuDraw(menuframework_s *m)
 {
-	static const char *stick_layouts[] =
+	static const padrow_t rows[] =
 	{
-		"default",
-		"southpaw",
-		"legacy",
-		"legacy southpaw",
-		NULL
+		{&s_joy_yawspeed_slider, "left and right, stick at its end"},
+		{&s_joy_pitchspeed_slider, "up and down, stick at its end"},
+		{&s_joy_extra_yawspeed_slider, "added while the stick is at its end"},
+		{&s_joy_extra_pitchspeed_slider, "added while the stick is at its end"},
+		{&s_joy_ramp_time_slider, "seconds until the extra speed is full"},
+		{&s_stk_expo_slider[0], "higher: finer near the middle"},
+		{&s_stk_deadzone_slider[0], "holds a push straight"},
+		{&s_stk_deadzone_slider[1], "what counts as no push"},
+		{&s_stk_expo_slider[1], "higher: finer near the middle"},
+		{&s_stk_deadzone_slider[2], "holds a push straight"},
+		{&s_stk_deadzone_slider[3], "what counts as no push"},
+		{&s_stk_threshold_slider, "what counts as a full push"}
 	};
 
-	static const char *stick_layouts_fs[] =
-	{
-		"default",
-		"southpaw",
-		"legacy",
-		"legacy southpaw",
-		"flick stick",
-		"flick stick spaw",
-		NULL
-	};
+	PadRows_Update(rows, ARRLEN(rows));
+	Default_MenuDraw(m);
+}
 
-	unsigned short int y = 0, i;
+static void
+StickHeading(menuseparator_s *t, int y, const char *name)
+{
+	t->generic.type = MTYPE_SEPARATOR;
+	t->generic.y = y;
+	t->generic.name = name;
+}
 
-	s_sticks_config_menu.nitems = 0;
-	s_sticks_config_menu.layout = Stick_Layout;
-	s_sticks_config_menu.title = "Sticks";
+static void
+M_Menu_Stick_f(void)
+{
+	menuframework_s *m = &s_sticks_config_menu;
 
-	s_stk_layout_box.generic.type = MTYPE_SPINCONTROL;
-	s_stk_layout_box.generic.x = 0;
-	s_stk_layout_box.generic.y = y;
-	s_stk_layout_box.generic.name = "layout";
-	s_stk_layout_box.generic.callback = StickLayoutFunc;
-	if (show_gyro || joy_layout->value > 3)
-	{
-		s_stk_layout_box.itemnames = stick_layouts_fs;
-		s_stk_layout_box.curvalue = ClampCvar(0, 5, joy_layout->value);
-	}
-	else
-	{
-		s_stk_layout_box.itemnames = stick_layouts;
-		s_stk_layout_box.curvalue = ClampCvar(0, 3, joy_layout->value);
-	}
+	m->nitems = 0;
+	m->layout = Stick_Layout;
+	m->title = "Stick tuning";
 
-	s_stk_title_text[0].generic.name = "left stick";
-	s_stk_title_text[0].generic.y = (y += 22);
+	/* the speeds that the slider of "gamepad..." on Options sets together: one of them changed here makes it "custom" */
+	PadSlider(&s_joy_yawspeed_slider, 0, "turn speed", "joy_yawspeed", 0, 720, 10, "%.0f");
+	PadSlider(&s_joy_pitchspeed_slider, 10, "pitch speed", "joy_pitchspeed", 0, 720, 10, "%.0f");
+	s_joy_pitchspeed_slider.abs = true;	/* its sign is "invert look" */
+	PadSlider(&s_joy_extra_yawspeed_slider, 20, "extra turn speed", "joy_extra_yawspeed", 0, 720, 10, "%.0f");
+	PadSlider(&s_joy_extra_pitchspeed_slider, 30, "extra pitch speed", "joy_extra_pitchspeed", 0, 720, 10, "%.0f");
+	PadSlider(&s_joy_ramp_time_slider, 40, "ramp time", "joy_ramp_time", 0, 1, 0.05f, "%.2f");
 
-	s_stk_expo_slider[0].generic.name = "expo";
-	s_stk_expo_slider[0].generic.y = (y += 14);
-	s_stk_expo_slider[0].cvar = "joy_left_expo";
+	StickHeading(&s_stk_title_text[0], 60, "left stick");
+	PadSlider(&s_stk_expo_slider[0], 72, "expo", "joy_left_expo", 1, 5, 0, NULL);
+	PadSlider(&s_stk_deadzone_slider[0], 82, "snap to axis", "joy_left_snapaxis", 0, 0.50f, 0.01f, "%.2f");
+	PadSlider(&s_stk_deadzone_slider[1], 92, "deadzone", "joy_left_deadzone", 0, 0.50f, 0.01f, "%.2f");
 
-	s_stk_deadzone_slider[0].generic.name = "snap to axis";
-	s_stk_deadzone_slider[0].generic.y = (y += 10);
-	s_stk_deadzone_slider[0].cvar = "joy_left_snapaxis";
+	StickHeading(&s_stk_title_text[1], 112, "right stick");
+	PadSlider(&s_stk_expo_slider[1], 124, "expo", "joy_right_expo", 1, 5, 0, NULL);
+	PadSlider(&s_stk_deadzone_slider[2], 134, "snap to axis", "joy_right_snapaxis", 0, 0.50f, 0.01f, "%.2f");
+	PadSlider(&s_stk_deadzone_slider[3], 144, "deadzone", "joy_right_deadzone", 0, 0.50f, 0.01f, "%.2f");
 
-	s_stk_deadzone_slider[1].generic.name = "deadzone";
-	s_stk_deadzone_slider[1].generic.y = (y += 10);
-	s_stk_deadzone_slider[1].cvar = "joy_left_deadzone";
+	StickHeading(&s_stk_title_text[2], 164, "both sticks");
+	PadSlider(&s_stk_threshold_slider, 176, "outer threshold", "joy_outer_threshold", 0, 0.30f, 0.01f, "%.2f");
 
-	s_stk_title_text[1].generic.name = "right stick";
-	s_stk_title_text[1].generic.y = (y += 22);
-
-	s_stk_expo_slider[1].generic.name = "expo";
-	s_stk_expo_slider[1].generic.y = (y += 14);
-	s_stk_expo_slider[1].cvar = "joy_right_expo";
-
-	s_stk_deadzone_slider[2].generic.name = "snap to axis";
-	s_stk_deadzone_slider[2].generic.y = (y += 10);
-	s_stk_deadzone_slider[2].cvar = "joy_right_snapaxis";
-
-	s_stk_deadzone_slider[3].generic.name = "deadzone";
-	s_stk_deadzone_slider[3].generic.y = (y += 10);
-	s_stk_deadzone_slider[3].cvar = "joy_right_deadzone";
-
-	for (i = 0; i < 2; i++)
-	{
-		s_stk_title_text[i].generic.type = MTYPE_SEPARATOR;
-
-		s_stk_expo_slider[i].generic.type = MTYPE_SLIDER;
-		s_stk_expo_slider[i].generic.x = 0;
-		s_stk_expo_slider[i].minvalue = 1;
-		s_stk_expo_slider[i].maxvalue = 5;
-	}
-
-	for (i = 0; i < 4; i++)
-	{
-		s_stk_deadzone_slider[i].generic.type = MTYPE_SLIDER;
-		s_stk_deadzone_slider[i].generic.x = 0;
-		s_stk_deadzone_slider[i].minvalue = 0.0f;
-		s_stk_deadzone_slider[i].maxvalue = 0.50f;
-		s_stk_deadzone_slider[i].slidestep = 0.01f;
-		s_stk_deadzone_slider[i].printformat = "%.2f";
-	}
-
-	s_stk_title_text[2].generic.type = MTYPE_SEPARATOR;
-	s_stk_title_text[2].generic.y = (y += 22);
-	s_stk_title_text[2].generic.name = "both sticks";
-
-	s_stk_threshold_slider.generic.name = "outer thresh";
-	s_stk_threshold_slider.generic.x = 0;
-	s_stk_threshold_slider.generic.y = (y += 14);
-	s_stk_threshold_slider.cvar = "joy_outer_threshold";
-	s_stk_threshold_slider.minvalue = 0.0f;
-	s_stk_threshold_slider.maxvalue = 0.30f;
-	s_stk_threshold_slider.slidestep = 0.01f;
-	s_stk_threshold_slider.printformat = "%.2f";
-
-	Menu_AddItem(&s_sticks_config_menu, (void *)&s_stk_layout_box);
+	Menu_AddItem(&s_sticks_config_menu, (void *)&s_joy_yawspeed_slider);
+	Menu_AddItem(&s_sticks_config_menu, (void *)&s_joy_pitchspeed_slider);
+	Menu_AddItem(&s_sticks_config_menu, (void *)&s_joy_extra_yawspeed_slider);
+	Menu_AddItem(&s_sticks_config_menu, (void *)&s_joy_extra_pitchspeed_slider);
+	Menu_AddItem(&s_sticks_config_menu, (void *)&s_joy_ramp_time_slider);
 	Menu_AddItem(&s_sticks_config_menu, (void *)&s_stk_title_text[0]);
 	Menu_AddItem(&s_sticks_config_menu, (void *)&s_stk_expo_slider[0]);
 	Menu_AddItem(&s_sticks_config_menu, (void *)&s_stk_deadzone_slider[0]);
@@ -1889,17 +1892,11 @@ Stick_MenuInit(void)
 	Menu_AddItem(&s_sticks_config_menu, (void *)&s_stk_title_text[2]);
 	Menu_AddItem(&s_sticks_config_menu, (void *)&s_stk_threshold_slider);
 
-	Menu_Layout(&s_sticks_config_menu);
-}
+	Menu_Layout(m);
+	m->draw = Stick_MenuDraw;
+	m->key = Default_MenuKey;
 
-static void
-M_Menu_Stick_f(void)
-{
-	Stick_MenuInit();
-	s_sticks_config_menu.draw = Default_MenuDraw;
-	s_sticks_config_menu.key  = Default_MenuKey;
-
-	M_PushMenu(&s_sticks_config_menu);
+	M_PushMenu(m);
 }
 
 /*
@@ -1925,13 +1922,11 @@ static menuaction_s s_calibrate_gyro;
 extern void StartCalibration(void);
 extern qboolean IsCalibrationZero(void);
 
-static void M_Menu_Joy_f(void);
-static void M_Menu_Gyro_f(void);
-
 static void
 CalibrateGyroFunc(void *unused)
 {
-	if (!show_gyro)
+	/* it may be gone since the row was drawn */
+	if (PadNoGyro(PadDevices()))
 	{
 		return;
 	}
@@ -1947,7 +1942,6 @@ CalibrateGyroFunc(void *unused)
 void
 CalibrationFinishedCallback(void)
 {
-	Menu_SetStatusBar(&s_gyro_menu, NULL);
 	Menu_StartPopup(&m_popup, "Calibration complete!", 1900);
 	Menu_DrawPopup(320, 240, &m_popup);
 	R_EndFrame();
@@ -1963,10 +1957,6 @@ static void
 GyroSpaceFunc(void *unused)
 {
 	Cvar_SetValueByPlayer("gyro_space", s_gyro_space_box.curvalue);
-
-	// Force the menu to refresh.
-	M_PopMenu(true);
-	M_Menu_Gyro_f();
 }
 
 static void
@@ -1979,20 +1969,17 @@ static void
 GyroAccelerationFunc(void *unused)
 {
 	Cvar_SetValueByPlayer("gyro_acceleration", s_gyro_acceleration_box.curvalue);
-
-	// Force the menu to refresh.
-	M_PopMenu(true);
-	M_Menu_Gyro_f();
 }
 
 static void
 GyroAcceThreshFunc(void *unused)
 {
 	// Make sure the accel upper threshold is always greater than or equal to
-	// the accel lower threshold.
+	// the accel lower threshold. Both are the player's own: a server's may be
+	// in the place of either, and is not what is saved.
 	const float min_value = ClampCvar(GYRO_MIN_ACCEL_THRESH, GYRO_MAX_ACCEL_THRESH,
-		Cvar_VariableValue("gyro_accel_lower_thresh"));
-	const float value = Cvar_VariableValue("gyro_accel_upper_thresh");
+		Cvar_PlayersNumber("gyro_accel_lower_thresh"));
+	const float value = Cvar_PlayersNumber("gyro_accel_upper_thresh");
 
 	// The slider has written the one the player moved. The other goes with it.
 	if (value < min_value || value > GYRO_MAX_ACCEL_THRESH)
@@ -2013,8 +2000,50 @@ Gyro_Layout(menuframework_s *m)
 	Menu_LayoutColumns(m);
 }
 
+/* the rows that another row rules out are grey with the reason, at once: the page is not built anew */
 static void
-Gyro_MenuInit(void)
+Gyro_MenuDraw(menuframework_s *m)
+{
+	static const padrow_t rows[] =
+	{
+		{&s_gyro_mode_box, "when the gyro aims"},
+		{&s_gyro_space_box, "which way of turning counts"},
+		{&s_gyro_local_roll_box, "rolling the gamepad turns you too"},
+		{&s_gyro_yawsensitivity_slider, "left and right"},
+		{&s_gyro_pitchsensitivity_slider, "up and down"},
+		{&s_gyro_tightening_slider, "holds slow, shaky moves back"},
+		{&s_gyro_smoothing_slider, "evens out small moves"},
+		{&s_gyro_acceleration_box, "on: fast turns count for more"},
+		{&s_gyro_accel_mult_slider, "how much more a fast turn counts"},
+		{&s_gyro_accel_lower_thresh_slider, "the speed at which it begins"},
+		{&s_gyro_accel_upper_thresh_slider, "the speed at which it is full"},
+		{&s_calibrate_gyro, "takes a few seconds"}
+	};
+
+	const char *none = PadNoGyro(PadRows_Update(rows, ARRLEN(rows)));
+	int i;
+
+	for (i = 0; i < ARRLEN(rows); i++)
+	{
+		const qboolean roll = (rows[i].item == &s_gyro_local_roll_box) && (s_gyro_space_box.curvalue != GYRO_SPACE_LOCAL);
+		const qboolean accel = !s_gyro_acceleration_box.curvalue && (rows[i].item == &s_gyro_accel_mult_slider ||
+			rows[i].item == &s_gyro_accel_lower_thresh_slider || rows[i].item == &s_gyro_accel_upper_thresh_slider);
+
+		M_Grey(rows[i].item, QMF_GRAYED, none || roll || accel,
+			none ? none : roll ? "only in local space" : "acceleration is off", rows[i].help);
+	}
+
+	if (!none && IsCalibrationZero())
+	{
+		s_gyro_mode_box.generic.statusbar = "calibrate the gyro first, at the bottom";
+		s_calibrate_gyro.generic.statusbar = "not done yet; takes a few seconds";
+	}
+
+	Default_MenuDraw(m);
+}
+
+static void
+M_Menu_Gyro_f(void)
 {
 	static const char *gyro_modes[] =
 	{
@@ -2048,221 +2077,85 @@ Gyro_MenuInit(void)
 		NULL
 	};
 
-	unsigned short int y = 0;
+	menuframework_s *m = &s_gyro_menu;
 
-	s_gyro_menu.nitems = 0;
-	s_gyro_menu.layout = Gyro_Layout;
-	s_gyro_menu.title = "Gyro";
+	m->nitems = 0;
+	m->layout = Gyro_Layout;
+	m->title = "Gyro";
 
-	s_gyro_mode_box.generic.type = MTYPE_SPINCONTROL;
-	s_gyro_mode_box.generic.x = 0;
-	s_gyro_mode_box.generic.y = y;
-	s_gyro_mode_box.generic.name = "gyro mode";
-	s_gyro_mode_box.generic.callback = GyroModeFunc;
-	s_gyro_mode_box.itemnames = gyro_modes;
-	s_gyro_mode_box.curvalue = ClampCvar(0, 3, gyro_mode->value);
+	PadList(&s_gyro_mode_box, 0, "gyro mode", GyroModeFunc, gyro_modes, ClampCvar(0, 3, gyro_mode->value));
+	PadList(&s_gyro_space_box, 10, "gyro space", GyroSpaceFunc, gyro_space_choices,
+		ClampCvar(GYRO_SPACE_LOCAL, GYRO_SPACE_WORLD, Cvar_VariableValue("gyro_space")));
+	PadList(&s_gyro_local_roll_box, 20, "local roll", GyroLocalRollFunc, gyro_local_roll_choices,
+		ClampCvar(GYRO_LOCAL_ROLL_OFF, GYRO_LOCAL_ROLL_INVERT, Cvar_VariableValue("gyro_local_roll")));
 
-	s_gyro_space_box.generic.type = MTYPE_SPINCONTROL;
-	s_gyro_space_box.generic.x = 0;
-	s_gyro_space_box.generic.y = (y += 10);
-	s_gyro_space_box.generic.name = "gyro space";
-	s_gyro_space_box.generic.callback = GyroSpaceFunc;
-	s_gyro_space_box.itemnames = gyro_space_choices;
-	s_gyro_space_box.curvalue =
-		ClampCvar(GYRO_SPACE_LOCAL, GYRO_SPACE_WORLD,
-				  Cvar_VariableValue("gyro_space"));
-
-	if (s_gyro_space_box.curvalue == GYRO_SPACE_LOCAL)
-	{
-		s_gyro_local_roll_box.generic.type = MTYPE_SPINCONTROL;
-		s_gyro_local_roll_box.generic.x = 0;
-		s_gyro_local_roll_box.generic.y = (y += 10);
-		s_gyro_local_roll_box.generic.name = "local roll";
-		s_gyro_local_roll_box.generic.callback = GyroLocalRollFunc;
-		s_gyro_local_roll_box.itemnames = gyro_local_roll_choices;
-		s_gyro_local_roll_box.curvalue =
-			ClampCvar(GYRO_LOCAL_ROLL_OFF, GYRO_LOCAL_ROLL_INVERT,
-					  Cvar_VariableValue("gyro_local_roll"));
-	}
-
-	s_gyro_yawsensitivity_slider.generic.type = MTYPE_SLIDER;
-	s_gyro_yawsensitivity_slider.generic.x = 0;
-	s_gyro_yawsensitivity_slider.generic.y = (y += 20);
-	s_gyro_yawsensitivity_slider.generic.name = "yaw sensitivity";
-	s_gyro_yawsensitivity_slider.cvar = "gyro_yawsensitivity";
-	s_gyro_yawsensitivity_slider.minvalue = GYRO_MIN_SENS;
-	s_gyro_yawsensitivity_slider.maxvalue = GYRO_MAX_SENS;
-	s_gyro_yawsensitivity_slider.slidestep = GYRO_STEP_SENS;
+	PadSlider(&s_gyro_yawsensitivity_slider, 40, "turn speed", "gyro_yawsensitivity",
+		GYRO_MIN_SENS, GYRO_MAX_SENS, GYRO_STEP_SENS, NULL);
 	s_gyro_yawsensitivity_slider.abs = true;
-
-	s_gyro_pitchsensitivity_slider.generic.type = MTYPE_SLIDER;
-	s_gyro_pitchsensitivity_slider.generic.x = 0;
-	s_gyro_pitchsensitivity_slider.generic.y = (y += 10);
-	s_gyro_pitchsensitivity_slider.generic.name = "pitch sensitivity";
-	s_gyro_pitchsensitivity_slider.cvar = "gyro_pitchsensitivity";
-	s_gyro_pitchsensitivity_slider.minvalue = GYRO_MIN_SENS;
-	s_gyro_pitchsensitivity_slider.maxvalue = GYRO_MAX_SENS;
-	s_gyro_pitchsensitivity_slider.slidestep = GYRO_STEP_SENS;
+	PadSlider(&s_gyro_pitchsensitivity_slider, 50, "pitch speed", "gyro_pitchsensitivity",
+		GYRO_MIN_SENS, GYRO_MAX_SENS, GYRO_STEP_SENS, NULL);
 	s_gyro_pitchsensitivity_slider.abs = true;
 
-	s_gyro_tightening_slider.generic.type = MTYPE_SLIDER;
-	s_gyro_tightening_slider.generic.x = 0;
-	s_gyro_tightening_slider.generic.y = (y += 20);
-	s_gyro_tightening_slider.generic.name = "tightening";
-	s_gyro_tightening_slider.cvar = "gyro_tightening";
-	s_gyro_tightening_slider.minvalue = GYRO_MIN_TIGHT_THRESH;
-	s_gyro_tightening_slider.maxvalue = GYRO_MAX_TIGHT_THRESH;
-	s_gyro_tightening_slider.slidestep = GYRO_STEP_TIGHT_THRESH;
+	PadSlider(&s_gyro_tightening_slider, 70, "tightening", "gyro_tightening",
+		GYRO_MIN_TIGHT_THRESH, GYRO_MAX_TIGHT_THRESH, GYRO_STEP_TIGHT_THRESH, NULL);
+	PadSlider(&s_gyro_smoothing_slider, 80, "smoothing", "gyro_smoothing",
+		GYRO_MIN_SMOOTH_THRESH, GYRO_MAX_SMOOTH_THRESH, GYRO_STEP_SMOOTH_THRESH, NULL);
 
-	s_gyro_smoothing_slider.generic.type = MTYPE_SLIDER;
-	s_gyro_smoothing_slider.generic.x = 0;
-	s_gyro_smoothing_slider.generic.y = (y += 10);
-	s_gyro_smoothing_slider.generic.name = "smoothing";
-	s_gyro_smoothing_slider.cvar = "gyro_smoothing";
-	s_gyro_smoothing_slider.minvalue = GYRO_MIN_SMOOTH_THRESH;
-	s_gyro_smoothing_slider.maxvalue = GYRO_MAX_SMOOTH_THRESH;
-	s_gyro_smoothing_slider.slidestep = GYRO_STEP_SMOOTH_THRESH;
-
-	s_gyro_acceleration_box.generic.type = MTYPE_SPINCONTROL;
-	s_gyro_acceleration_box.generic.x = 0;
-	s_gyro_acceleration_box.generic.y = (y += 20);
-	s_gyro_acceleration_box.generic.name = "acceleration";
-	s_gyro_acceleration_box.generic.callback = GyroAccelerationFunc;
-	s_gyro_acceleration_box.itemnames = onoff_names;
-	s_gyro_acceleration_box.curvalue =
-		(Cvar_VariableValue("gyro_acceleration") > 0);
-
-	if (s_gyro_acceleration_box.curvalue)
-	{
-		s_gyro_accel_mult_slider.generic.type = MTYPE_SLIDER;
-		s_gyro_accel_mult_slider.generic.x = 0;
-		s_gyro_accel_mult_slider.generic.y = (y += 10);
-		s_gyro_accel_mult_slider.generic.name = "multiplier";
-		s_gyro_accel_mult_slider.cvar = "gyro_accel_multiplier";
-		s_gyro_accel_mult_slider.minvalue = GYRO_MIN_ACCEL_MULT;
-		s_gyro_accel_mult_slider.maxvalue = GYRO_MAX_ACCEL_MULT;
-		s_gyro_accel_mult_slider.slidestep = GYRO_STEP_ACCEL_MULT;
-
-		s_gyro_accel_lower_thresh_slider.generic.type = MTYPE_SLIDER;
-		s_gyro_accel_lower_thresh_slider.generic.x = 0;
-		s_gyro_accel_lower_thresh_slider.generic.y = (y += 10);
-		s_gyro_accel_lower_thresh_slider.generic.name = "lower thresh";
-		s_gyro_accel_lower_thresh_slider.generic.callback = GyroAcceThreshFunc;
-		s_gyro_accel_lower_thresh_slider.cvar = "gyro_accel_lower_thresh";
-		s_gyro_accel_lower_thresh_slider.minvalue = GYRO_MIN_ACCEL_THRESH;
-		s_gyro_accel_lower_thresh_slider.maxvalue = GYRO_MAX_ACCEL_THRESH;
-		s_gyro_accel_lower_thresh_slider.slidestep = GYRO_STEP_ACCEL_THRESH;
-		s_gyro_accel_lower_thresh_slider.printformat = "%.0f";
-
-		s_gyro_accel_upper_thresh_slider.generic.type = MTYPE_SLIDER;
-		s_gyro_accel_upper_thresh_slider.generic.x = 0;
-		s_gyro_accel_upper_thresh_slider.generic.y = (y += 10);
-		s_gyro_accel_upper_thresh_slider.generic.name = "upper thresh";
-		s_gyro_accel_upper_thresh_slider.generic.callback = GyroAcceThreshFunc;
-		s_gyro_accel_upper_thresh_slider.cvar = "gyro_accel_upper_thresh";
-		s_gyro_accel_upper_thresh_slider.minvalue = GYRO_MIN_ACCEL_THRESH;
-		s_gyro_accel_upper_thresh_slider.maxvalue = GYRO_MAX_ACCEL_THRESH;
-		s_gyro_accel_upper_thresh_slider.slidestep = GYRO_STEP_ACCEL_THRESH;
-		s_gyro_accel_upper_thresh_slider.printformat = "%.0f";
-	}
+	PadList(&s_gyro_acceleration_box, 100, "acceleration", GyroAccelerationFunc, onoff_names,
+		Cvar_VariableValue("gyro_acceleration") > 0);
+	PadSlider(&s_gyro_accel_mult_slider, 110, "multiplier", "gyro_accel_multiplier",
+		GYRO_MIN_ACCEL_MULT, GYRO_MAX_ACCEL_MULT, GYRO_STEP_ACCEL_MULT, NULL);
+	PadSlider(&s_gyro_accel_lower_thresh_slider, 120, "lower threshold", "gyro_accel_lower_thresh",
+		GYRO_MIN_ACCEL_THRESH, GYRO_MAX_ACCEL_THRESH, GYRO_STEP_ACCEL_THRESH, "%.0f");
+	s_gyro_accel_lower_thresh_slider.generic.callback = GyroAcceThreshFunc;
+	PadSlider(&s_gyro_accel_upper_thresh_slider, 130, "upper threshold", "gyro_accel_upper_thresh",
+		GYRO_MIN_ACCEL_THRESH, GYRO_MAX_ACCEL_THRESH, GYRO_STEP_ACCEL_THRESH, "%.0f");
+	s_gyro_accel_upper_thresh_slider.generic.callback = GyroAcceThreshFunc;
 
 	s_calibrating_text[0].generic.type = MTYPE_SEPARATOR;
-	s_calibrating_text[0].generic.y = (y += 20);
+	s_calibrating_text[0].generic.y = 150;
 	s_calibrating_text[0].generic.name = "place the gamepad on a flat,";
-
 	s_calibrating_text[1].generic.type = MTYPE_SEPARATOR;
-	s_calibrating_text[1].generic.y = (y += 10);
-	s_calibrating_text[1].generic.name = "stable surface to...";
-
-	s_calibrate_gyro.generic.type = MTYPE_ACTION;
-	s_calibrate_gyro.generic.x = 0;
-	s_calibrate_gyro.generic.y = (y += 15);
-	s_calibrate_gyro.generic.name = "calibrate";
-	s_calibrate_gyro.generic.callback = CalibrateGyroFunc;
+	s_calibrating_text[1].generic.y = 160;
+	s_calibrating_text[1].generic.name = "stable surface, then";
+	PadAction(&s_calibrate_gyro, 175, "calibrate", CalibrateGyroFunc);
 
 	Menu_AddItem(&s_gyro_menu, (void *)&s_gyro_mode_box);
 	Menu_AddItem(&s_gyro_menu, (void *)&s_gyro_space_box);
-
-	if (s_gyro_space_box.curvalue == GYRO_SPACE_LOCAL)
-	{
-		Menu_AddItem(&s_gyro_menu, (void *)&s_gyro_local_roll_box);
-	}
-
+	Menu_AddItem(&s_gyro_menu, (void *)&s_gyro_local_roll_box);
 	Menu_AddItem(&s_gyro_menu, (void *)&s_gyro_yawsensitivity_slider);
 	Menu_AddItem(&s_gyro_menu, (void *)&s_gyro_pitchsensitivity_slider);
 	Menu_AddItem(&s_gyro_menu, (void *)&s_gyro_tightening_slider);
 	Menu_AddItem(&s_gyro_menu, (void *)&s_gyro_smoothing_slider);
 	Menu_AddItem(&s_gyro_menu, (void *)&s_gyro_acceleration_box);
-
-	if (s_gyro_acceleration_box.curvalue)
-	{
-		Menu_AddItem(&s_gyro_menu, (void *)&s_gyro_accel_mult_slider);
-		Menu_AddItem(&s_gyro_menu, (void *)&s_gyro_accel_lower_thresh_slider);
-		Menu_AddItem(&s_gyro_menu, (void *)&s_gyro_accel_upper_thresh_slider);
-	}
-
+	Menu_AddItem(&s_gyro_menu, (void *)&s_gyro_accel_mult_slider);
+	Menu_AddItem(&s_gyro_menu, (void *)&s_gyro_accel_lower_thresh_slider);
+	Menu_AddItem(&s_gyro_menu, (void *)&s_gyro_accel_upper_thresh_slider);
 	Menu_AddItem(&s_gyro_menu, (void *)&s_calibrating_text[0]);
 	Menu_AddItem(&s_gyro_menu, (void *)&s_calibrating_text[1]);
 	Menu_AddItem(&s_gyro_menu, (void *)&s_calibrate_gyro);
 
-	if (IsCalibrationZero())
-	{
-		Menu_SetStatusBar(&s_gyro_menu, "Calibration required");
-	}
+	Menu_Layout(m);
+	m->draw = Gyro_MenuDraw;
+	m->key = Default_MenuKey;
 
-	Menu_Layout(&s_gyro_menu);
-}
-
-static void
-M_Menu_Gyro_f(void)
-{
-	Gyro_MenuInit();
-	s_gyro_menu.draw = Default_MenuDraw;
-	s_gyro_menu.key  = Default_MenuKey;
-
-	M_PushMenu(&s_gyro_menu);
+	M_PushMenu(m);
 }
 
 /*
- * JOY MENU
+ * GAMEPAD MENU: what the look speed on Options does not say
  */
-static menulist_s s_joy_advanced_box;
 static menulist_s s_joy_invertpitch_box;
-static menuslider_s s_joy_yawspeed_slider;
-static menuslider_s s_joy_pitchspeed_slider;
-static menuslider_s s_joy_extra_yawspeed_slider;
-static menuslider_s s_joy_extra_pitchspeed_slider;
-static menuslider_s s_joy_ramp_time_slider;
+static menulist_s s_joy_layout_box;
 static menuslider_s s_joy_haptic_slider;
+static menuaction_s s_joy_customize_buttons_action;
 static menuaction_s s_joy_stickcfg_action;
 static menuaction_s s_joy_gyro_action;
-static menuaction_s s_joy_customize_buttons_action;
-static menuaction_s s_joy_customize_alt_buttons_action;
-
-static void
-RefreshJoyMenuFunc(void *unused)
-{
-	M_PopMenu(true);
-	M_Menu_Joy_f();
-}
-
-static void
-JoyAdvancedFunc(void *unused)
-{
-	Cvar_SetValueByPlayer("joy_advanced", s_joy_advanced_box.curvalue);
-	RefreshJoyMenuFunc(NULL);
-}
 
 static void
 CustomizeControllerButtonsFunc(void *unused)
 {
 	M_Menu_ControllerButtons_f();
-}
-
-static void
-CustomizeControllerAltButtonsFunc(void *unused)
-{
-	M_Menu_ControllerAltButtons_f();
 }
 
 static void
@@ -2278,15 +2171,15 @@ ConfigGyroFunc(void *unused)
 }
 
 /*
- * "invert look" and "invert pitch" are the sign of a speed. Its size stays the player's own; a server's, which the
- * item does not show and which may be 0 or no number, gives way to the default's (FIX443), or to the player's where
- * config.cfg still has it (FIX482). A speed of the player's that has no sign, 0 say, stays too, and the item says "no"
+ * Both rows "invert look" are the sign of a speed. Its size stays the player's own; a server's, which the
+ * item does not show and which may be 0 or no number, gives way to the player's, or to the default's where they gave
+ * none (FIX443, FIX482, TASK386). A speed of the player's that has no sign, 0 say, stays too, and the item says "no"
  * again.
  */
 static void
 InvertSpeed(menulist_s *l, const cvar_t *speed)
 {
-	const float v = fabsf(Cvar_OwnNumber(speed->name));
+	const float v = fabsf(Cvar_PlayersNumber(speed->name));
 
 	Cvar_SetValueByPlayer(speed->name, l->curvalue ? -v : v);
 	l->curvalue = (speed->value < 0);
@@ -2298,8 +2191,102 @@ InvertJoyPitchFunc(void *unused)
 	InvertSpeed(&s_joy_invertpitch_box, joy_pitchspeed);
 }
 
+#define STICK_LAYOUTS 4	/* those that need no gyro */
+
+/*
+ * The layouts of the sticks. Flick stick leaves looking up and down to the
+ * gyro: without one it is listed as "(n/a)", unless it is the layout in
+ * force, which a config.cfg or a line can set.
+ */
 static void
-Joy_MenuInit(void)
+StickLayouts_Update(qboolean gyro)
+{
+	static const char *all_names[] =
+	{
+		"default",
+		"southpaw",
+		"legacy",
+		"legacy southpaw",
+		"flick stick",
+		"flick stick spaw",
+		NULL
+	};
+
+	static const char *na_names[] =
+	{
+		"default",
+		"southpaw",
+		"legacy",
+		"legacy southpaw",
+		"flick stick (n/a)",
+		NULL
+	};
+
+	menulist_s *l = &s_joy_layout_box;
+	const char **names = (gyro || joy_layout->value >= STICK_LAYOUTS) ? all_names : na_names;
+
+	/* a "(n/a)" is shown for as long as the cursor is on it */
+	if (l->itemnames != names || Menu_ItemAtCursor(&s_joy_menu) != l)
+	{
+		l->itemnames = names;
+		l->curvalue = ClampCvar(0, 5, joy_layout->value);
+	}
+
+	if (l->curvalue >= STICK_LAYOUTS && names == na_names && !(l->generic.flags & QMF_GRAYED))
+	{
+		l->generic.statusbar = "needs a gyro, to look up and down";
+	}
+}
+
+static void
+Joy_Update(void)
+{
+	static const padrow_t rows[] =
+	{
+		{&s_joy_invertpitch_box, "yes: stick up looks down"},
+		{&s_joy_layout_box, "which stick walks and which looks"},
+		{&s_joy_haptic_slider, "0 is off"},
+		{&s_joy_customize_buttons_action, "which button does what"},
+		{&s_joy_stickcfg_action, "speeds, curves and dead zones"},
+		{&s_joy_gyro_action, "aim by turning the gamepad"}
+	};
+
+	const int devices = PadRows_Update(rows, ARRLEN(rows));
+	const char *none = PadNoGyro(devices);
+
+	if (devices && !(devices & INDEV_RUMBLE))
+	{
+		M_Grey(&s_joy_haptic_slider, QMF_GRAYED, true,
+			(devices & INDEV_GAMEPAD) ? "this gamepad has no rumble" : "connect a gamepad with rumble", NULL);
+	}
+
+	if (none)
+	{
+		M_Grey(&s_joy_gyro_action, QMF_GRAYED, true, none, NULL);
+	}
+
+	StickLayouts_Update(!none);
+}
+
+static void
+StickLayoutFunc(void *unused)
+{
+	/* nothing is written for the "(n/a)": the layout stays the one that it was */
+	if (s_joy_layout_box.itemnames[STICK_LAYOUTS + 1] || s_joy_layout_box.curvalue < STICK_LAYOUTS)
+	{
+		Cvar_SetValueByPlayer("joy_layout", (int)s_joy_layout_box.curvalue);
+	}
+}
+
+static void
+Joy_MenuDraw(menuframework_s *m)
+{
+	Joy_Update();
+	Default_MenuDraw(m);
+}
+
+static void
+M_Menu_Joy_f(void)
 {
 	static const char *yesno_names[] =
 	{
@@ -2308,143 +2295,32 @@ Joy_MenuInit(void)
 		NULL
 	};
 
-	extern qboolean show_haptic;
-	unsigned short int y = 0;
+	menuframework_s *m = &s_joy_menu;
 
-	s_joy_menu.layout = Menu_LayoutColumns;
-	s_joy_menu.title = "Gamepad";
-	s_joy_menu.nitems = 0;
+	m->nitems = 0;
+	m->layout = Menu_LayoutColumns;
+	m->title = "Gamepad";
 
-	s_joy_advanced_box.generic.type = MTYPE_SPINCONTROL;
-	s_joy_advanced_box.generic.x = 0;
-	s_joy_advanced_box.generic.y = y;
-	s_joy_advanced_box.generic.name = "show advanced";
-	s_joy_advanced_box.generic.callback = JoyAdvancedFunc;
-	s_joy_advanced_box.itemnames = yesno_names;
-	s_joy_advanced_box.curvalue = (Cvar_VariableValue("joy_advanced") > 0);
-	Menu_AddItem(&s_joy_menu, (void *)&s_joy_advanced_box);
+	PadList(&s_joy_invertpitch_box, 0, "invert look", InvertJoyPitchFunc, yesno_names, Cvar_VariableValue("joy_pitchspeed") < 0);
+	PadList(&s_joy_layout_box, 10, "stick layout", StickLayoutFunc, NULL, 0);	/* its list: StickLayouts_Update */
+	PadSlider(&s_joy_haptic_slider, 20, "rumble", "joy_haptic_magnitude", 0, 2, 0, NULL);
+	PadAction(&s_joy_customize_buttons_action, 40, "buttons...", CustomizeControllerButtonsFunc);
+	PadAction(&s_joy_stickcfg_action, 50, "stick tuning...", ConfigStickFunc);
+	PadAction(&s_joy_gyro_action, 60, "gyro...", ConfigGyroFunc);
 
-	if (s_joy_advanced_box.curvalue)
-	{
-		s_joy_yawspeed_slider.generic.type = MTYPE_SLIDER;
-		s_joy_yawspeed_slider.generic.x = 0;
-		s_joy_yawspeed_slider.generic.y = (y += 10);
-		s_joy_yawspeed_slider.generic.name = "yaw speed";
-		s_joy_yawspeed_slider.cvar = "joy_yawspeed";
-		s_joy_yawspeed_slider.minvalue = 0.0f;
-		s_joy_yawspeed_slider.maxvalue = 720.0f;
-		s_joy_yawspeed_slider.slidestep = 10.0f;
-		s_joy_yawspeed_slider.printformat = "%.0f";
-		Menu_AddItem(&s_joy_menu, (void *)&s_joy_yawspeed_slider);
-
-		s_joy_pitchspeed_slider.generic.type = MTYPE_SLIDER;
-		s_joy_pitchspeed_slider.generic.x = 0;
-		s_joy_pitchspeed_slider.generic.y = (y += 10);
-		s_joy_pitchspeed_slider.generic.name = "pitch speed";
-		s_joy_pitchspeed_slider.cvar = "joy_pitchspeed";
-		s_joy_pitchspeed_slider.minvalue = 0.0f;
-		s_joy_pitchspeed_slider.maxvalue = 720.0f;
-		s_joy_pitchspeed_slider.slidestep = 10.0f;
-		s_joy_pitchspeed_slider.printformat = "%.0f";
-		s_joy_pitchspeed_slider.abs = true;
-		Menu_AddItem(&s_joy_menu, (void *)&s_joy_pitchspeed_slider);
-
-		s_joy_extra_yawspeed_slider.generic.type = MTYPE_SLIDER;
-		s_joy_extra_yawspeed_slider.generic.x = 0;
-		s_joy_extra_yawspeed_slider.generic.y = (y += 10);
-		s_joy_extra_yawspeed_slider.generic.name = "extra yaw speed";
-		s_joy_extra_yawspeed_slider.cvar = "joy_extra_yawspeed";
-		s_joy_extra_yawspeed_slider.minvalue = 0.0f;
-		s_joy_extra_yawspeed_slider.maxvalue = 720.0f;
-		s_joy_extra_yawspeed_slider.slidestep = 10.0f;
-		s_joy_extra_yawspeed_slider.printformat = "%.0f";
-		Menu_AddItem(&s_joy_menu, (void *)&s_joy_extra_yawspeed_slider);
-
-		s_joy_extra_pitchspeed_slider.generic.type = MTYPE_SLIDER;
-		s_joy_extra_pitchspeed_slider.generic.x = 0;
-		s_joy_extra_pitchspeed_slider.generic.y = (y += 10);
-		s_joy_extra_pitchspeed_slider.generic.name = "extra pitch speed";
-		s_joy_extra_pitchspeed_slider.cvar = "joy_extra_pitchspeed";
-		s_joy_extra_pitchspeed_slider.minvalue = 0.0f;
-		s_joy_extra_pitchspeed_slider.maxvalue = 720.0f;
-		s_joy_extra_pitchspeed_slider.slidestep = 10.0f;
-		s_joy_extra_pitchspeed_slider.printformat = "%.0f";
-		Menu_AddItem(&s_joy_menu, (void *)&s_joy_extra_pitchspeed_slider);
-
-		s_joy_ramp_time_slider.generic.type = MTYPE_SLIDER;
-		s_joy_ramp_time_slider.generic.x = 0;
-		s_joy_ramp_time_slider.generic.y = (y += 10);
-		s_joy_ramp_time_slider.generic.name = "ramp time";
-		s_joy_ramp_time_slider.cvar = "joy_ramp_time";
-		s_joy_ramp_time_slider.minvalue = 0.0f;
-		s_joy_ramp_time_slider.maxvalue = 1.0f;
-		s_joy_ramp_time_slider.slidestep = 0.05f;
-		s_joy_ramp_time_slider.printformat = "%.2f";
-		Menu_AddItem(&s_joy_menu, (void *)&s_joy_ramp_time_slider);
-	}
-
-	s_joy_invertpitch_box.generic.type = MTYPE_SPINCONTROL;
-	s_joy_invertpitch_box.generic.x = 0;
-	s_joy_invertpitch_box.generic.y = (y += 10);
-	s_joy_invertpitch_box.generic.name = "invert pitch";
-	s_joy_invertpitch_box.generic.callback = InvertJoyPitchFunc;
-	s_joy_invertpitch_box.itemnames = yesno_names;
-	s_joy_invertpitch_box.curvalue = (Cvar_VariableValue("joy_pitchspeed") < 0);
 	Menu_AddItem(&s_joy_menu, (void *)&s_joy_invertpitch_box);
-
-	if (show_haptic) {
-		s_joy_haptic_slider.generic.type = MTYPE_SLIDER;
-		s_joy_haptic_slider.generic.x = 0;
-		s_joy_haptic_slider.generic.y = (y += 20);
-		s_joy_haptic_slider.generic.name = "rumble intensity";
-		s_joy_haptic_slider.cvar = "joy_haptic_magnitude";
-		s_joy_haptic_slider.minvalue = 0.0f;
-		s_joy_haptic_slider.maxvalue = 2.0f;
-		Menu_AddItem(&s_joy_menu, (void *)&s_joy_haptic_slider);
-	}
-
-	s_joy_stickcfg_action.generic.type = MTYPE_ACTION;
-	s_joy_stickcfg_action.generic.x = 0;
-	s_joy_stickcfg_action.generic.y = (y += 20);
-	s_joy_stickcfg_action.generic.name = "stick tuning...";
-	s_joy_stickcfg_action.generic.callback = ConfigStickFunc;
-	Menu_AddItem(&s_joy_menu, (void *)&s_joy_stickcfg_action);
-
-	if (show_gyro)
-	{
-		s_joy_gyro_action.generic.type = MTYPE_ACTION;
-		s_joy_gyro_action.generic.x = 0;
-		s_joy_gyro_action.generic.y = (y += 10);
-		s_joy_gyro_action.generic.name = "gyro...";
-		s_joy_gyro_action.generic.callback = ConfigGyroFunc;
-		Menu_AddItem(&s_joy_menu, (void *)&s_joy_gyro_action);
-	}
-
-	s_joy_customize_buttons_action.generic.type = MTYPE_ACTION;
-	s_joy_customize_buttons_action.generic.x = 0;
-	s_joy_customize_buttons_action.generic.y = (y += 20);
-	s_joy_customize_buttons_action.generic.name = "buttons...";
-	s_joy_customize_buttons_action.generic.callback = CustomizeControllerButtonsFunc;
+	Menu_AddItem(&s_joy_menu, (void *)&s_joy_layout_box);
+	Menu_AddItem(&s_joy_menu, (void *)&s_joy_haptic_slider);
 	Menu_AddItem(&s_joy_menu, (void *)&s_joy_customize_buttons_action);
+	Menu_AddItem(&s_joy_menu, (void *)&s_joy_stickcfg_action);
+	Menu_AddItem(&s_joy_menu, (void *)&s_joy_gyro_action);
 
-	s_joy_customize_alt_buttons_action.generic.type = MTYPE_ACTION;
-	s_joy_customize_alt_buttons_action.generic.x = 0;
-	s_joy_customize_alt_buttons_action.generic.y = (y += 10);
-	s_joy_customize_alt_buttons_action.generic.name = "alt buttons...";
-	s_joy_customize_alt_buttons_action.generic.callback = CustomizeControllerAltButtonsFunc;
-	Menu_AddItem(&s_joy_menu, (void *)&s_joy_customize_alt_buttons_action);
+	Joy_Update();
+	Menu_Layout(m);
+	m->draw = Joy_MenuDraw;
+	m->key = Default_MenuKey;
 
-	Menu_Layout(&s_joy_menu);
-}
-
-static void
-M_Menu_Joy_f(void)
-{
-	Joy_MenuInit();
-	s_joy_menu.draw = Default_MenuDraw;
-	s_joy_menu.key  = Default_MenuKey;
-
-	M_PushMenu(&s_joy_menu);
+	M_PushMenu(m);
 }
 
 /*
@@ -2535,16 +2411,6 @@ static int s_options_music_own;
 /* told what goes, by the press before the one that does it */
 static int s_options_reset_armed, s_options_joy_armed;
 static qboolean s_options_reset_refused;	/* the last press found no room for the reset, and nothing was done */
-
-/* a row or a part of it greyed with its reason, never hidden, or its help line */
-static void
-M_Grey(void *item, unsigned flags, qboolean grey, const char *why, const char *help)
-{
-	menucommon_s *c = (menucommon_s *)item;
-
-	c->flags = grey ? (c->flags | flags) : (c->flags & ~flags);
-	c->statusbar = grey ? why : help;
-}
 
 static int
 MusicOrder(float number)

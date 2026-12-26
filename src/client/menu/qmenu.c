@@ -1080,8 +1080,8 @@ Slider_DoSlide(menuslider_s *s, int dir)
 	if (s->abs)	// absolute value treatment
 	{
 		value = fabsf(value);
-		// the slider shows no sign, so it is the player's own, and a server's goes; "invert pitch" follows (FIX443)
-		sign = Q_signf(Cvar_OwnNumber(s->cvar));
+		// the slider shows no sign, so it is the player's own, and a server's goes; "invert look" follows (FIX443)
+		sign = Q_signf(Cvar_PlayersNumber(s->cvar));
 	}
 
 	dir = (dir <= 0) ? -1 : 1;
