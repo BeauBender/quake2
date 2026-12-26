@@ -68,7 +68,7 @@ static qboolean video_real;
 static cvar_t metal = { .name = "vid_renderer", .string = "metal" };
 cvar_t *vid_renderer = &metal, *vid_fullscreen = &cvar;
 char vid_loaded_renderer[32] = "metal";
-static struct { char name[32], value[160]; } video_set[64];	/* what its items wrote (TASK335) */
+static struct { char name[32], value[160]; } video_set[128];	/* what its items wrote (TASK335) */
 static int num_video_set, restarts;
 void VID_Restart_f(void) { restarts++; }
 static qboolean box_drawn;	/* whether a message box is drawn */
@@ -1455,8 +1455,8 @@ OpenRayTracing(void)
  * iPhone 17 in landscape. Opening one and following a turn share that
  * function, so the test above compares it with itself; these numbers are the
  * code's from before there was one, but for the pages that TASK384 gave a
- * title or moved to the middle of the columns, and those to which TASK386 gave
- * other rows. A row: the function, what opens the menu, the menu's place, then
+ * title or moved to the middle of the columns, and those to which TASK386 and
+ * TASK388 gave other rows. A row: the function, what opens the menu, the menu's place, then
  * its items' places in their order.
  */
 static const struct { const char *layout; void (*open)(void); const char *places; } stands[] = {
@@ -1489,7 +1489,7 @@ static const struct { const char *layout; void (*open)(void); const char *places
 	{"AskLayout", OpenQuestion,
 		"957,206: 0,0 0,10"},
 	{"Menu_LayoutLeft", OpenRayTracing,
-		"675,106: 0,10 0,20 0,30 0,40 0,50 0,70 0,80 0,90 0,100 0,110 0,120 0,130 0,150 0,160 0,170"},
+		"675,111: 0,10 0,20 0,30 0,40 0,50 0,70 0,80 0,90 0,100 0,110 0,130 0,140 0,150 0,160"},
 };
 
 /* after the test above, which has filled the lists that these menus read */
@@ -3398,6 +3398,103 @@ Slide(const char *name, int key)
 	M_Keydown(key);
 }
 
+/* TASK388: "ray tracing..." by the keys, a gamepad, a finger and the mouse: a step on its value, and its page behind its
+   name; and what a server's line does to a finger that is down on it, and to the question of "reset ray tracing" */
+static void
+test_ray_tracing_ways(void)
+{
+	const char *const none[] = { NULL };
+
+	OnGlass(&glasses[0]);
+	for (int way = 0; way < 4; way++)
+	{
+		menuframework_s *video;
+		const menucommon_s *c;
+		float x, y;
+
+		M_ForceMenuOff();
+		video_real = true;	/* the values that follow are held */
+		num_video_set = 0;
+		Cvar_SetValue("r_rt_available", 1);
+		Cvar_SetValue("r_presentation", 0);
+		for (int i = 0; i < VIDRT_SWITCHES; i++)
+		{
+			Cvar_SetValue(VidRules_RTControl(i)->cvar, 0);
+		}
+		VID_MenuRestarted();
+		M_Menu_Main_f();
+		OpenVideoPage(none);
+		video = M_GetActiveMenu();
+		M_Draw();
+		c = video->items[ItemNamed("ray tracing...")];
+		x = video->x + (c->x + 20) * SCALE;	/* on the value */
+		y = (video->y + c->y + 4) * SCALE;
+		restarts = 0;
+		switch (way)
+		{
+			case 0: Slide("ray tracing...", K_RIGHTARROW); break;
+			case 1: Slide("ray tracing...", K_DPAD_RIGHT); break;
+			case 2: FingerDown(1, x, y); CHECK(FingerUp(1)); break;
+			default: PressAt(x, y); break;
+		}
+		CHECK(Cvar_VariableValue("r_rt_sun") == 1 && Cvar_VariableValue("r_rt_gunshadow") == 0 && M_GetActiveMenu() == video);
+
+		if (way == 2)
+		{
+			/* a server's line changes what the row holds under the finger: nothing is written when it lifts */
+			FingerDown(1, x, y);
+			Cvar_SetValue("r_rt_gunshadow", 1);
+			M_Draw();
+			CHECK(!FingerUp(1) && Cvar_VariableValue("r_presentation") == 0 && Cvar_VariableValue("r_rt_gunshadow") == 1);
+			Cvar_SetValue("r_rt_gunshadow", 0);
+			M_Draw();
+		}
+
+		x = video->x + (c->x - 20) * SCALE;	/* on the name */
+		switch (way)
+		{
+			case 0: Slide("ray tracing...", K_ENTER); break;
+			case 1: Slide("ray tracing...", K_BTN_SOUTH); break;
+			case 2: FingerDown(1, x, y); CHECK(FingerUp(1)); break;
+			default: PressAt(x, y); break;
+		}
+		CHECK(M_GetActiveMenu() != video && M_GetActiveMenu()->title && !strcmp(M_GetActiveMenu()->title, "Ray tracing: effects"));
+		CHECK(Cvar_VariableValue("r_presentation") == 0 && restarts == 0);
+
+		/* the reset, asked and answered the same way */
+		for (int press = 0; press < 2; press++)
+		{
+			menuframework_s *const rt = M_GetActiveMenu();
+			const char *const name = press ? "yes, reset it" : "reset ray tracing";
+			const int row = ItemNamed(name);
+
+			M_Draw();
+			ItemAt(rt, row, &x, &y);
+			if (way == 2 && press)
+			{
+				/* down before the question was there, or with a server's line under it: no answer */
+				FingerDown(1, x, y);
+				Cvar_SetValue("r_rt_gunshadow", 1);
+				M_Draw();
+				CHECK(!FingerUp(1) && Cvar_VariableValue("r_rt_sun") == 1);
+				M_Draw();
+			}
+			switch (way)
+			{
+				case 0: Slide(name, K_ENTER); break;
+				case 1: Slide(name, K_BTN_SOUTH); break;
+				case 2: FingerDown(1, x, y); CHECK(FingerUp(1)); break;
+				default: PressAt(x, y); break;
+			}
+			CHECK((Cvar_VariableValue("r_rt_sun") != 0) == !press);
+			M_Draw();
+		}
+	}
+	M_ForceMenuOff();
+	num_video_set = 0;
+	VID_MenuRestarted();
+}
+
 static void
 test_video_left(void)
 {
@@ -3437,12 +3534,15 @@ test_video_left(void)
 		Cvar_SetValue("r_presentation", 0);
 		VID_MenuRestarted();
 		rt = M_GetActiveMenu();
-		Slide("tuning...", K_ENTER);
-		Slide("presentation", K_RIGHTARROW);
-		CHECK(num_video_set == 2 && Cvar_VariableValue("r_presentation") == 1 && restarts == 0 && M_GetActiveMenu() != rt);
+		/* an older build's Enhanced: a switch of its page writes it as the switches that it is, and the light of 1997 */
+		Cvar_SetValue("r_presentation", 1);
+		VID_MenuRestarted();
+		num_video_set = 0;
+		Slide("sun", K_LEFTARROW);
+		CHECK(num_video_set == 6 && Cvar_VariableValue("r_presentation") == 0 && restarts == 0 && M_GetActiveMenu() == rt);
 		LeaveBy(way);
 		CHECK(restarts == 1);
-		CHECK(M_GetActiveMenu() == ((way == BY_FORCE) ? NULL : (way == BY_AGAIN) ? video : (way == BY_MAIN) ? &s_main : rt));
+		CHECK(M_GetActiveMenu() == ((way == BY_FORCE) ? NULL : (way == BY_MAIN) ? &s_main : video));
 		VID_MenuRestarted();
 		M_ForceMenuOff();
 		CHECK(restarts == 1);
@@ -6588,6 +6688,7 @@ test_taps(void)
 	test_loading_picture(1);
 	test_touch_in_a_servers_line();
 	test_quit_in_a_servers_line();
+	test_ray_tracing_ways();
 	test_video_left();
 	test_video_select_moves_nothing();
 	test_video_question();

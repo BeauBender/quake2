@@ -402,15 +402,6 @@ gs_teardown(void)
 	gs_menu = NULL;
 	gs_depth = 0;
 	SZ_Clear(&cmd_text);
-	/* the effects that a preset turned on are no matter of the next test, whose row "presentation" would be Enhanced */
-	for (int i = 0; i < VidRules_GfxNum(); i++)
-	{
-		if (VidRules_GfxRow(i)->effect)
-		{
-			gs_line(false, va("set %s 0\n", VidRules_GfxRow(i)->cvar));
-		}
-	}
-	SZ_Clear(&cmd_text);
 }
 
 /* the cursor on the item of the menu shown, and Enter unless it is a list to move */
@@ -790,6 +781,7 @@ static const char *const gs_cvars[][2] = {
 	{ "gl1_minlight", "8" }, { "gl3_colorlight", "0" }, { "r_metalfx", "1" },
 	{ "r_metalfx_scale", "0.5" }, { "r_rt_denoiser", "0" }, { "r_rt_water_hits", "0" }, { "r_rt_ao_scale", "1" },
 	{ "r_rt_ao_rays", "1" }, { "metal_colorspace", "0" }, { "r_rt_ao", "1" }, { "r_rt_water", "1" },
+	{ "r_rt_shadows", "1" }, { "r_rt_sun", "1" }, { "r_rt_gunshadow", "0" },	/* "ray tracing..." reads "effects" */
 	{ "r_rt_available", "1" }, { "r_metalfx_modes", "15" }, { "r_gpu", GS_GPU }, { VIDGFX_SPEED_CVAR, GS_SPEED_TEXT },
 	{ "r_hdr", "0" }, { "r_rt_ab", "" }, { "r_mode", "4" },
 	{ "vid_fullscreen", "0" }, { "r_md5", "1" }, { "r_retexturing", "1" }
@@ -817,6 +809,7 @@ gs_open(const char *renderer)
 	gs_asked = false;
 	s_try.state = TRY_NONE;
 	s_said_due = false;
+	s_light_mix = 0;
 	gs_menu = NULL;
 	gs_depth = 0;
 	gs_restart();
@@ -849,7 +842,22 @@ gs_step(const char *item, int dir)
 	return moved;
 }
 
+/* "ray tracing..." on the video page, stepped until it shows light, a VIDLIGHT_*: on its way to "all light" it is at
+   "effects", and writes that */
+static menulist_s *
+gs_light(int light)
+{
+	gs_item("ray tracing...", false);
+	for (int i = 0; i < VIDLIGHT_COUNT && s_light_ids[s_rt_list.curvalue] != light; i++)
+	{
+		gs_step("ray tracing...", (s_light_ids[s_rt_list.curvalue] < light) ? 1 : -1);
+	}
+	T_EQ_INT(s_light_ids[s_rt_list.curvalue], light);
+	return &s_rt_list;
+}
+
 #define GS_ROPTS "render options..."
+#define GS_RT "ray tracing..."	/* no page of its own under a library of the player's */
 #define GS_ACTIONS "preset actions..."
 #define GS_TEXTURES "fine textures..."	/* behind that one */
 
@@ -863,17 +871,17 @@ static const struct { const char *page, *item, *row, *cvar, *how; } gs_items[] =
 	{ NULL, "vertical sync", "s_video_menu/s_vsync_list", "r_vsync", "NN" },
 	{ NULL, "ui scale", "s_video_menu/s_uiscale_list", "r_hudscale", "NN" },
 	{ NULL, "brightness", "s_video_menu/s_brightness_slider", "vid_gamma", "NL" },
-	{ NULL, "presentation", "s_video_menu/s_pres_list", "r_presentation", "-L" },
+	{ NULL, "ray tracing...", "s_video_menu/s_rt_list", "r_presentation", "-L" },
 	{ GS_ROPTS, "color intensity", "s_ropts_menu/s_intensity_slider", "gl1_intensity", "-L" },
 	{ GS_ROPTS, "overbrights", "s_ropts_menu/s_overbrightbits_slider", "gl1_overbrightbits", "-N" },
 	{ GS_ROPTS, "min. light level", "s_ropts_menu/s_minlight_slider", "gl1_minlight", "-L" },
 	{ GS_ROPTS, "color light", "s_ropts_menu/s_colorlight_list", "gl3_colorlight", "-N" },
 	{ GS_ROPTS, "MetalFX scaler", "s_ropts_menu/s_mfx_scaler_list", "r_metalfx", "-N" },
 	{ GS_ROPTS, "MetalFX scale", "s_ropts_menu/s_mfx_scale_list", "r_metalfx_scale", "-N" },
-	{ GS_ROPTS, "denoiser", "s_ropts_menu/s_denoiser_list", "r_rt_denoiser", "-N" },
-	{ GS_ROPTS, "water reflections", "s_ropts_menu/s_rtw_hits_list", "r_rt_water_hits", "-N" },
-	{ GS_ROPTS, "AO trace size", "s_ropts_menu/s_ao_scale_list", "r_rt_ao_scale", "-N" },
-	{ GS_ROPTS, "AO rays", "s_ropts_menu/s_ao_rays_list", "r_rt_ao_rays", "-N" },
+	{ GS_RT, "denoiser", "s_rt_menu/s_denoiser_list", "r_rt_denoiser", " N" },
+	{ GS_RT, "reflection source", "s_rt_menu/rt_tune:reflection source", "r_rt_water_hits", " N" },
+	{ GS_RT, "AO size", "s_rt_menu/rt_controls:AO size", "r_rt_ao_scale", " N" },
+	{ GS_RT, "AO rays", "s_rt_menu/rt_tune:AO rays", "r_rt_ao_rays", " N" },
 	{ GS_ROPTS, "colour space", "s_ropts_menu/s_colorspace_list", "metal_colorspace", "-N" },
 	{ GS_ACTIONS, GS_TEXTURES, "s_gfx_menu/s_tex_switch", "r_retexturing", "LL" },
 	{ GS_TEXTURES, "fine models", "s_tex_menu/s_tex_models_list", "r_md5", "-L" },
@@ -1028,7 +1036,7 @@ TEST(vidapply_two_items_one_restart)
 	gs_open("metal");
 	gs_step("brightness", 1);
 	gs_step("brightness", 1);
-	gs_step("presentation", 1);
+	gs_light(VIDLIGHT_ALL);
 	gs_leave();
 	T_EQ_INT(gs_restarts, 1);
 
@@ -1281,65 +1289,104 @@ TEST(vidapply_a_value_refused_at_once_is_put_back_and_said)
 	gs_teardown();
 }
 
-/* the presentation on the video page: a mode that does not apply is shown and is no change; and on the tuning page */
-TEST(vidapply_presentation_on_both_pages)
+/* TASK388: the one row of ray tracing: "off" and "effects" show in the next frame and ask for no restart, "all light" does
+   as the page is left; and a switch of an old configuration's Enhanced, as its page is */
+TEST(vidapply_ray_tracing_on_both_pages)
 {
 	gs_open("metal");
-	gs_step("presentation", 1);
-	T_EQ_STR(Cvar_VariableString("r_presentation"), "1");
-	gs_step("presentation", 1);	/* Retro, awaiting review */
-	T_EQ_STR(Cvar_VariableString("r_presentation"), "0");
+	T_EQ_INT(s_light, VIDLIGHT_EFFECTS);
+	gs_light(VIDLIGHT_OFF);
+	T_EQ_STR(gs_saved("r_rt_sun"), "0");
+	T_EQ_STR(s_rt_list.generic.statusbar, "the light of 1997");
+	gs_light(VIDLIGHT_EFFECTS);
+	T_EQ_STR(gs_saved("r_rt_sun"), "1");
+	gs_light(VIDLIGHT_ALL);
+	T_EQ_STR(gs_saved("r_presentation"), "3");
+	T_EQ_STR(s_rt_list.generic.statusbar, "the renderer restarts when you leave");
+	gs_light(VIDLIGHT_OFF);
 	gs_leave();
 	T_EQ_INT(gs_restarts, 0);
+
+	/* it waits, and its own page is opened: the restart is before that page, which then says what runs */
+	gs_open("metal");
+	gs_light(VIDLIGHT_ALL);
+	T_EQ_INT(gs_restarts, 0);
+	gs_item(GS_RT, true);
+	gs_frame();
+	T_CHECK(gs_menu == &s_rt_menu);
+	T_EQ_INT(gs_restarts, 1);
+	T_EQ_STR(s_rt_menu.title, "Ray tracing: all light");
+	gs_leave();
+	gs_leave();
+	T_EQ_INT(gs_restarts, 1);
 
 	for (int undo = 0; undo < 2; undo++)
 	{
 		gs_open("metal");
-		gs_item("ray tracing...", true);
-		gs_item("tuning...", true);
-		T_CHECK(gs_step("presentation", 1));
-		T_EQ_STR(Cvar_VariableString("r_presentation"), "1");
+		gs_leave();
+		for (int i = 0; i < VIDRT_SWITCHES; i++)
+		{
+			gs_set(false, VidRules_RTControl(i)->cvar, "0");
+		}
+		gs_set(false, "r_presentation", "1");
+		gs_restart();
+		gs_restarts = 0;
+		M_Menu_Video_f();
+		T_EQ_INT(s_light, VIDLIGHT_EFFECTS);
+		gs_item(GS_RT, true);
+		T_CHECK(gs_step("sun", -1));
+		T_EQ_STR(gs_saved("r_presentation"), "0");
+		T_EQ_STR(gs_saved("r_rt_shadows"), "1");
+		T_EQ_STR(gs_saved("r_rt_sun"), "0");
+		T_EQ_STR(gs_saved("r_rt_ao"), "1");
+		T_EQ_STR(gs_saved("r_rt_water"), "1");
+		T_EQ_STR(s_rt_menu.title, "Ray tracing: some effects");
+		T_EQ_STR(gs_item("sun", false)->statusbar, "the renderer restarts when you leave");
 		T_EQ_INT(gs_restarts, 0);
 		if (undo)
 		{
-			gs_step("presentation", -1);
+			gs_line(false, "set r_presentation 1\n");
 		}
 		gs_leave();
-		T_CHECK(gs_menu == &s_rt_menu);
 		T_EQ_INT(gs_restarts, !undo);
-		/* the ray tracing page under it says what the renderer now has */
-		T_EQ_INT(strstr(s_rt_menu.statusbar, "decides") != NULL, !undo);
-		gs_leave();
 		gs_leave();
 		T_EQ_INT(gs_restarts, !undo);
 	}
+	gs_set(false, "r_presentation", "0");
 	gs_teardown();
 }
 
-/* a mode that does not apply puts the old one back, and with it a preset: the preset's item says so */
-TEST(vidapply_preset_shown_after_a_mode_that_does_not_apply)
+/* "all light" takes the preset off the preset's row, and the way back to "effects" puts it there again; where the GPU lacks
+   it, it is shown and written nowhere */
+TEST(vidapply_preset_shown_after_all_light)
 {
-	gs_open("metal");
-	gs_leave();
-	for (int i = 0; i < VidRules_GfxNum(); i++)
+	for (int lacks = 0; lacks < 2; lacks++)
 	{
-		const char *v = gs_value(VIDGFX_BALANCED, i);
+		const int mask = lacks ? 3 : VIDMFX_ALL;
 
-		Cvar_Get(VidRules_GfxRow(i)->cvar, "0", CVAR_ARCHIVE);
-		Cvar_Set(VidRules_GfxRow(i)->cvar, v ? v : "0");
+		gs_open("metal");
+		gs_leave();
+		Cvar_Set("r_metalfx_modes", va("%d", mask));
+		for (int i = 0; i < VidRules_GfxNum(); i++)
+		{
+			const char *v = VidRules_GfxValue(VidRules_GfxFit(VIDGFX_BALANCED, GS_SPEED, GS_W, GS_H, 1, mask), i, mask, 0);
+
+			Cvar_Get(VidRules_GfxRow(i)->cvar, "0", CVAR_ARCHIVE);
+			Cvar_Set(VidRules_GfxRow(i)->cvar, v ? v : "0");
+		}
+		gs_restart();
+		M_Menu_Video_f();
+		T_EQ_INT(s_gfx_list.curvalue, VIDGFX_BALANCED);
+		T_EQ_INT(s_light, VIDLIGHT_EFFECTS);
+		gs_step("ray tracing...", 1);
+		T_EQ_STR(Cvar_VariableString("r_presentation"), lacks ? "0" : "3");
+		T_EQ_INT(s_gfx_list.curvalue, lacks ? VIDGFX_BALANCED : VIDGFX_CUSTOM);
+		T_EQ_INT(s_light_ids[s_rt_list.curvalue], VIDLIGHT_ALL);	/* it is still shown */
+		T_EQ_STR(s_rt_list.itemnames[s_rt_list.curvalue], lacks ? "all light (n/a)" : "all light");
+		gs_step("ray tracing...", -1);
+		T_EQ_INT(gs_now(), VIDGFX_BALANCED);
+		T_EQ_INT(s_gfx_list.curvalue, VIDGFX_BALANCED);
 	}
-	gs_restart();
-	M_Menu_Video_f();
-	T_EQ_INT(s_gfx_list.curvalue, VIDGFX_BALANCED);
-	T_EQ_INT(s_pres_list.curvalue, VIDPRES_ENHANCED);	/* which Balanced's switches are */
-	gs_step("presentation", 1);
-	gs_step("presentation", 1);
-	T_EQ_STR(Cvar_VariableString("r_presentation"), "3");
-	T_EQ_INT(s_gfx_list.curvalue, VIDGFX_CUSTOM);
-	gs_step("presentation", -1);	/* Retro, awaiting review */
-	T_EQ_INT(gs_now(), VIDGFX_BALANCED);
-	T_EQ_INT(s_gfx_list.curvalue, VIDGFX_BALANCED);
-	T_EQ_INT(s_pres_list.curvalue, 2);	/* and the mode is still shown */
 	gs_teardown();
 }
 
@@ -1431,7 +1478,6 @@ TEST(vidapply_the_documents_say_the_rule)
 			t_fail(__FILE__, __LINE__, "doc/040_cvarlist.md: %s does not say how the menu applies it", gs_items[i].cvar);
 		}
 	}
-	gs_audit_says(audit, "s_tune_menu/rt_tune:presentation", "| on leaving the page (Metal) |");
 	gs_audit_says(audit, "s_video_menu/s_gfx_list", "| on leaving the page (Metal) |");
 	for (int i = 0; i < 2; i++)
 	{
@@ -1464,9 +1510,9 @@ TEST(vidapply_apply_is_for_the_screen_alone)
 		{
 			const vidrt_control_t *c = VidRules_TuneControl(i);
 
-			T_EQ_INT(VidRules_Applies(c->cvar, gs_refs[r]),
-				(c->restart && !strcmp(gs_refs[r], "metal")) ? VIDAPPLY_LEAVE : VIDAPPLY_NOW);
+			T_EQ_INT(VidRules_Applies(c->cvar, gs_refs[r]), VIDAPPLY_NOW);
 		}
+		T_EQ_INT(VidRules_Applies("r_presentation", gs_refs[r]), strcmp(gs_refs[r], "metal") ? VIDAPPLY_NOW : VIDAPPLY_LEAVE);
 	}
 	T_EQ_INT(VidRules_Applies(NULL, "metal"), VIDAPPLY_NOW);
 	T_EQ_INT(VidRules_Applies("vid_gamma", "metal"), VIDAPPLY_LEAVE);
@@ -1542,15 +1588,14 @@ gs_server_runs(const char *renderer, const char *cvar, const char *value)
 /* what a server wrote, put back over a value that is the player's, would be saved as theirs: it is not put back */
 TEST(vidapply_a_server_value_never_becomes_the_players)
 {
-	/* the item moved, to Ray traced or, without the temporal scaler, past two modes that do not apply, then a preset with
+	/* the item moved, to "all light" or, without the temporal scaler, to a choice that writes nothing, then a preset with
 	   "apply", and another renderer starts */
 	for (int all = 0; all < 2; all++)
 	{
 		gs_server_runs("metal", "r_presentation", "1");
 		Cvar_Set("r_metalfx_modes", all ? "15" : "3");
 		Cvar_Get(VIDGFX_SAVED_CVAR, "", CVAR_ARCHIVE);
-		gs_step("presentation", 1);
-		gs_step("presentation", 1);
+		gs_step("ray tracing...", 1);
 		T_EQ_STR(gs_saved("r_presentation"), all ? "3" : GS_UNSAVED);
 		gs_step("graphics preset", -1);
 		while (s_gfx_list.curvalue != VIDGFX_PERFORMANCE && gs_step("graphics preset", -1))
@@ -1607,15 +1652,22 @@ TEST(vidapply_a_server_value_never_becomes_the_players)
 		T_EQ_STR(gs_saved("r_anisotropic"), va("%d", n));
 	}
 
-	/* a presentation that does not apply leaves the player's line alone */
+	/* a choice that the GPU lacks leaves the value and its writer alone: a server's, and the player's own line */
 	gs_server_runs("metal", "r_presentation", "1");
-	Cvar_Set("r_metalfx_modes", "3");	/* no temporal scaler: Ray traced does not apply either */
-	gs_line(false, "set r_presentation 3\n");
-	gs_step("presentation", 1);	/* Retro, awaiting review */
-	T_EQ_STR(gs_saved("r_presentation"), "3");
-	gs_step("presentation", 1);	/* and the one after it */
-	T_EQ_STR(s_pres_list.generic.statusbar, "needs the MetalFX temporal scaler");
-	T_EQ_STR(gs_saved("r_presentation"), "3");
+	Cvar_Set("r_metalfx_modes", "3");	/* no temporal scaler */
+	for (int own = 0; own < 2; own++)
+	{
+		if (own)
+		{
+			gs_line(false, "set r_presentation 1\n");
+			gs_step("ray tracing...", -1);
+			gs_set(false, "r_presentation", "1");
+		}
+		gs_step("ray tracing...", 1);
+		T_EQ_INT(s_light_ids[s_rt_list.curvalue], VIDLIGHT_ALL);
+		T_EQ_STR(s_rt_list.generic.statusbar, "needs the MetalFX temporal scaler");
+		T_EQ_STR(gs_saved("r_presentation"), own ? "1" : GS_UNSAVED);
+	}
 	gs_set(false, "r_presentation", "0");
 
 	/* the renderer itself */
@@ -1714,37 +1766,37 @@ TEST(vidapply_an_item_over_a_servers_value_and_back)
 		T_EQ_STR(gs_saved("r_anisotropic"), GS_UNSAVED);
 	}
 
-	/* a presentation that does not apply, after one that does: the server's is back, or, once the player chose the server's
-	   number, theirs */
-	for (int chosen = 0; chosen < 2; chosen++)
+	/* the row over a server's values: every one of them is the player's then, the number that was there already too: their
+	   own five, "effects", and a choice that the GPU lacks, which writes nothing */
+	gs_server_runs("metal", "r_presentation", "0");
+	Cvar_Set("r_metalfx_modes", "3");
+	for (int i = 0; i < VIDRT_SWITCHES; i++)
 	{
-		gs_server_runs("metal", "r_presentation", "0");
-		for (int i = 0; i <= chosen; i++)
-		{
-			gs_step("presentation", i ? -1 : 1);
-			T_EQ_STR(gs_saved("r_presentation"), i ? "0" : "1");
-		}
-		while (s_pres_list.curvalue < 2 && gs_step("presentation", 1))
-		{
-		}
-		T_EQ_INT(s_pres_list.curvalue, 2);
-		T_EQ_STR(Cvar_VariableString("r_presentation"), "0");
-		T_EQ_STR(gs_saved("r_presentation"), chosen ? "0" : GS_UNSAVED);
+		gs_line(false, va("set %s 9\n", VidRules_RTControl(i)->cvar));	/* another value first, as gs_server_runs does */
+		gs_set(true, VidRules_RTControl(i)->cvar, "0");
 	}
+	gs_menu->draw(gs_menu);
+	T_EQ_INT(s_light, VIDLIGHT_OFF);
+	for (int step = 0; step < 3; step++)
+	{
+		T_CHECK(gs_step("ray tracing...", 1));
+		T_EQ_STR(gs_saved("r_presentation"), "0");
+		T_EQ_STR(gs_saved("r_rt_water"), "1");
+		T_EQ_STR(gs_saved("r_rt_gunshadow"), step ? "0" : "1");
+	}
+	T_EQ_INT(s_light_ids[s_rt_list.curvalue], VIDLIGHT_ALL);
+	Cvar_Set("r_metalfx_modes", "15");
 
 	/* the item, then a preset, and the renderer does not start: the server's, not the item's */
 	gs_server_runs("metal", "r_presentation", "3");
 	Cvar_Get(VIDGFX_SAVED_CVAR, "", CVAR_ARCHIVE);
 	Cvar_Set(VIDGFX_SAVED_CVAR, "");
-	for (int i = 0; i < 3; i++)
-	{
-		gs_step("presentation", -1);
-	}
+	gs_light(VIDLIGHT_EFFECTS);
 	T_EQ_STR(gs_saved("r_presentation"), "0");
 	gs_choose(VIDGFX_QUALITY);
 	gs_named = "metal";
-	gs_fails_with = "r_rt_sun";
-	gs_fails_at = 1;
+	gs_fails_with = "r_metalfx_scale";
+	gs_fails_at = 0.75;
 	gs_restarts = 0;
 	gs_leave();
 	T_EQ_INT(gs_restarts, 2);
@@ -1825,7 +1877,7 @@ TEST(vidapply_an_optimizer_run_outlives_the_restart)
    value, then the measurement; the renderer refuses nothing, and the value stays the player's */
 TEST(vidapply_a_measurement_waits_for_the_restart)
 {
-	static const struct { const char *item, *cvar; int steps; } rows[] = { { "presentation", "r_presentation", 3 },
+	static const struct { const char *item, *cvar; int steps; } rows[] = { { "ray tracing...", "r_presentation", 1 },
 		{ "brightness", "vid_gamma", 1 }, { NULL, "r_presentation", 0 } };
 
 	for (int i = 0; i < 3; i++)
@@ -3868,16 +3920,17 @@ TEST(gfxleave_one_restart_each_time)
 	gs_custom_end();
 }
 
-/* preset p's row, but for cvar, which has the player's value, and with Stock for the presentation the effects, which are
-   off then; the configuration has the same */
+/* preset p's row, but for cvar, which has the player's value, and with r_presentation the switches: those of "effects", or
+   under "all light" the player's own of before the preset (gs_custom), as the row found them; the configuration has the same */
 static void
 gs_in_force_but(int p, const char *cvar, const char *value)
 {
 	for (int i = 0; i < VidRules_GfxNum(); i++)
 	{
 		const char *cv = VidRules_GfxRow(i)->cvar;
-		const qboolean off = VidRules_GfxRow(i)->effect && !strcmp(cvar, "r_presentation") && !strcmp(value, "0");
-		const char *v = !strcmp(cv, cvar) ? value : off ? "0" : gs_value(p, i);
+		const char *sw = strcmp(cvar, "r_presentation") ? NULL : VidRules_LightValue(VIDLIGHT_EFFECTS, cv);
+		const char *own = strcmp(cv, "r_rt_shadows") ? "0" : "1";
+		const char *v = !strcmp(cv, cvar) ? value : sw ? (strcmp(value, "3") ? sw : own) : gs_value(p, i);
 
 		if (v)
 		{
@@ -3887,15 +3940,31 @@ gs_in_force_but(int p, const char *cvar, const char *value)
 	}
 }
 
+/* gs_custom, with the switches of "effects": the row "ray tracing..." has one step to "all light" */
+static void
+gs_custom_effects(int mask)
+{
+	gs_custom(mask);
+	for (int i = 0; i < VIDRT_SWITCHES; i++)
+	{
+		const char *cv = VidRules_RTControl(i)->cvar;
+
+		gs_set(false, cv, VidRules_LightValue(VIDLIGHT_EFFECTS, cv));
+	}
+	VID_MenuTick();
+	gs_menu->draw(gs_menu);
+	T_EQ_INT(s_light, VIDLIGHT_EFFECTS);
+}
+
 /* The items of the page that are in a preset's row too. What the player moves after the preset keeps their value, by
    every way out, and the list then reads Custom; a preset that they pick after the item has the item's value too. */
 static const struct { const char *item, *cvar, *one; } gs_own[] = {
-	{ "presentation", "r_presentation", "3" }
+	{ "ray tracing...", "r_presentation", "3" }
 };
 
 /* each letter a step: the preset that the list is moved to (P, B or Q; C: back to where it opened), the item one on (i)
-   or back (b), and a restart that something else asked for (r). One on is another value than every preset's: for the
-   presentation Ray traced, three steps from Stock */
+   or back (b), and a restart that something else asked for (r). One on is another value than every preset's:
+   "all light", for which the row goes through "effects", the switches that Balanced and Quality have */
 static void
 gs_steps(const char *item, const char *steps)
 {
@@ -3914,12 +3983,553 @@ gs_steps(const char *item, const char *steps)
 		}
 		else
 		{
-			for (int n = strcmp(item, "presentation") ? 1 : 3; n > 0; n--)
+			do
 			{
 				T_CHECK(gs_step(item, (*steps == 'i') ? 1 : -1));
 			}
+			while (*steps == 'i' && !strcmp(item, "ray tracing...") && s_light != VIDLIGHT_ALL && gs_menu);
 		}
 	}
+}
+
+/* the five switches of config.cfg, a bit for each */
+static int
+gs_switch_bits(void)
+{
+	int bits = 0;
+
+	for (int i = 0; i < VIDRT_SWITCHES; i++)
+	{
+		bits |= (atof(gs_saved(VidRules_RTControl(i)->cvar)) != 0) << i;
+	}
+	return bits;
+}
+
+/* the page opened over a renderer that runs with r_presentation 0 and the switches of bits */
+static void
+gs_with_switches(int bits)
+{
+	gs_open("metal");
+	gs_leave();
+	gs_line(false, "set r_presentation 9\n");	/* another value first: the player's, whoever had it */
+	gs_set(false, "r_presentation", "0");
+	for (int i = 0; i < VIDRT_SWITCHES; i++)
+	{
+		gs_line(false, va("set %s 9\n", VidRules_RTControl(i)->cvar));
+		gs_set(false, VidRules_RTControl(i)->cvar, ((bits >> i) & 1) ? "1" : "0");
+	}
+	gs_restart();
+	gs_restarts = 0;
+	gs_said[0] = '\0';
+	M_Menu_Video_f();
+	gs_menu->draw(gs_menu);
+}
+
+/* TASK388: "all light" is behind "effects", which writes the switches. The player's own come through it: they are what is
+   saved under "all light", and "some effects" is a step of the row that brings them back, in the page, after it was left,
+   and after the restart into "all light" and back */
+TEST(vidapply_some_effects_are_not_lost_on_the_way)
+{
+	const int effects = 0xf;
+
+	for (int bits = 0; bits < 1 << VIDRT_SWITCHES; bits++)
+	{
+		const qboolean mix = bits && bits != effects;
+
+		gs_with_switches(bits);
+		T_EQ_INT(s_light, mix ? VIDLIGHT_SOME : bits ? VIDLIGHT_EFFECTS : VIDLIGHT_OFF);
+		gs_light(VIDLIGHT_ALL);
+		T_EQ_INT(gs_switch_bits(), bits);
+		if (mix)
+		{
+			gs_light(VIDLIGHT_SOME);
+			T_EQ_INT(gs_switch_bits(), bits);
+			T_EQ_STR(gs_saved("r_presentation"), "0");
+			gs_light(VIDLIGHT_OFF);
+			T_EQ_INT(gs_switch_bits(), 0);
+			gs_leave();
+			T_EQ_INT(gs_restarts, 0);
+			M_Menu_Video_f();
+			gs_menu->draw(gs_menu);
+			gs_light(VIDLIGHT_SOME);
+			T_EQ_INT(gs_switch_bits(), bits);
+			gs_leave();
+			M_Menu_Video_f();
+			gs_menu->draw(gs_menu);
+		}
+		gs_light(VIDLIGHT_ALL);
+		gs_leave();
+		T_EQ_INT(gs_restarts, 1);
+		T_EQ_STR(gs_said, "");
+		T_EQ_INT(gs_switch_bits(), bits);
+
+		/* as another start of the game has it, from config.cfg alone */
+		s_light_mix = 0;
+		M_Menu_Video_f();
+		gs_menu->draw(gs_menu);
+		T_EQ_INT(s_light, VIDLIGHT_ALL);
+		gs_step("ray tracing...", -1);
+		T_EQ_INT(gs_switch_bits(), effects);
+		if (mix)
+		{
+			gs_step("ray tracing...", -1);
+			T_EQ_INT(gs_switch_bits(), bits);
+			T_EQ_INT(s_light, VIDLIGHT_SOME);
+		}
+		gs_leave();
+	}
+
+	/* a server's line over a switch is no part of what is kept: the player's own number of it is */
+	gs_with_switches(1 << 1);
+	gs_set(true, VidRules_RTControl(0)->cvar, "1");
+	gs_menu->draw(gs_menu);
+	gs_light(VIDLIGHT_ALL);
+	T_EQ_INT(gs_switch_bits(), 1 << 1);
+	gs_leave();
+
+	/* "reset ray tracing", which asks, takes it out of the list */
+	gs_with_switches(1 << 1);
+	gs_light(VIDLIGHT_EFFECTS);
+	T_CHECK(s_light_mix);
+	gs_item(GS_RT, true);
+	gs_item("reset ray tracing", true);
+	T_CHECK(s_light_mix);
+	gs_item("yes, reset it", true);
+	T_CHECK(!s_light_mix);
+	gs_leave();
+	for (int i = 0; s_rt_list.itemnames[i]; i++)
+	{
+		T_CHECK(strcmp(s_rt_list.itemnames[i], "some effects"));
+	}
+	gs_leave();
+	gs_teardown();
+}
+
+/* and a renderer that does not start with "all light" leaves the switches as they were too, not at the "effects" on the
+   way to it: by leaving the page, and by opening the one behind the row */
+TEST(vidapply_all_light_that_does_not_start_leaves_the_switches)
+{
+	for (int n = 0; n < 2 << VIDRT_SWITCHES; n++)
+	{
+		const qboolean door = n & 1;
+		char before[512];
+
+		gs_with_switches(n >> 1);
+		Q_strlcpy(before, gs_table(), sizeof(before));
+		gs_light(VIDLIGHT_ALL);
+		gs_named = "metal";
+		gs_fails_with = "r_presentation";
+		gs_fails_at = 3;
+		cls.key_dest = key_menu;	/* where the player is told */
+		if (door)
+		{
+			gs_item(GS_RT, true);
+			gs_frame();
+		}
+		gs_leave();
+		T_EQ_INT(gs_restarts, 2);
+		T_EQ_STR(vid_loaded_renderer, "metal");
+		T_CHECK(strstr(gs_said, "did not start") && strstr(gs_said, "\nray tracing..."));
+		T_EQ_STR(gs_table(), before);
+		T_EQ_INT(gs_switch_bits(), n >> 1);
+		gs_named = NULL;
+		if (door)
+		{
+			gs_leave();
+		}
+	}
+	cls.key_dest = key_game;
+	gs_teardown();
+}
+
+/* the text that is the player's own, whatever a server's line wrote over it */
+static const char *
+gs_players(const char *cvar)
+{
+	return Cvar_ServerWrote(cvar) ? Cvar_ServerReplaced(cvar) : Cvar_VariableString(cvar);
+}
+
+/* the player's own is text, and config.cfg has that one, or none while a server's is in force (cvar.c): never a server's */
+static void
+gs_players_is(const char *cvar, const char *text)
+{
+	T_EQ_STR(gs_players(cvar), text);
+	T_EQ_STR(gs_saved(cvar), Cvar_ServerWrote(cvar) ? GS_UNSAVED : text);
+}
+
+/* a server's line has the switches of bits, and those that the player has otherwise are the server's */
+static void
+gs_servers_switches(int bits)
+{
+	for (int i = 0; i < VIDRT_SWITCHES; i++)
+	{
+		gs_line(true, va("set %s %d\n", VidRules_RTControl(i)->cvar, (bits >> i) & 1));
+	}
+}
+
+/* what config.cfg has to have under light, for a player whose switches are own */
+static void
+gs_light_saved(int light, int own)
+{
+	T_EQ_INT(gs_switch_bits(), (light == VIDLIGHT_OFF) ? 0 : (light == VIDLIGHT_EFFECTS) ? 0xf : own);
+	T_EQ_STR(gs_saved("r_presentation"), (light == VIDLIGHT_ALL) ? "3" : "0");
+}
+
+/* TASK388: a server's switches, or its r_presentation, over the player's, each of the 32 sets: neither looking at the page
+   nor a step of the row, either way, saves a number of the server's. The player's own mix is a step of the row from the
+   start, and comes back with "some effects" and with "all light" */
+TEST(vidapply_a_servers_switches_are_never_saved)
+{
+	static const char *const pres[] = { "set r_presentation 1\n", "set r_presentation 3\n" };
+	static const int theirs[] = { 0, 0xf, 0x1f, 0x15 };
+
+	for (int own = 0; own < 1 << VIDRT_SWITCHES; own++)
+	{
+		for (int n = 0; n < 2 * (int)(ARRLEN(theirs) + ARRLEN(pres)); n++)
+		{
+			const int way = n / 2, fails = t_failures();
+			qboolean has = false;
+
+			gs_with_switches(own);
+			if (way < (int)ARRLEN(theirs))
+			{
+				gs_servers_switches(theirs[way]);
+			}
+			else
+			{
+				gs_line(true, pres[way - ARRLEN(theirs)]);
+			}
+			gs_menu->draw(gs_menu);
+			gs_leave();
+			gs_players_is("r_presentation", "0");
+			for (int i = 0; i < VIDRT_SWITCHES; i++)
+			{
+				gs_players_is(VidRules_RTControl(i)->cvar, ((own >> i) & 1) ? "1" : "0");
+			}
+
+			M_Menu_Video_f();
+			gs_menu->draw(gs_menu);
+			for (int i = 0; s_rt_list.itemnames[i]; i++)
+			{
+				has |= !strcmp(s_rt_list.itemnames[i], "some effects");
+			}
+			T_CHECK(has || !own || own == 0xf);
+			for (int step = 0, was; step < 4; step++)
+			{
+				was = s_light_ids[s_rt_list.curvalue];
+				gs_step("ray tracing...", (n & 1) ? 1 : -1);
+				if (s_light_ids[s_rt_list.curvalue] == was)
+				{
+					break;	/* the list's end */
+				}
+				gs_light_saved(s_light_ids[s_rt_list.curvalue], own);
+			}
+			if (t_failures() != fails)
+			{
+				printf("  own %d, the server's %d, step %s\n", own, way, (n & 1) ? "on" : "back");
+			}
+			gs_leave();
+		}
+	}
+	gs_teardown();
+}
+
+/* TASK388: what the player chose with the row is what is saved: over a preset that waits for the page to be left, whichever
+   it is, over a server's line that comes after the choice, and when the page is built anew after that. But a server's
+   r_presentation over "all light" stands, so that it is no server's line that restarts the renderer */
+TEST(vidapply_what_the_row_says_is_saved)
+{
+	static const int lights[] = { VIDLIGHT_OFF, VIDLIGHT_SOME, VIDLIGHT_EFFECTS, VIDLIGHT_ALL };
+
+	for (int n = 0; n < (VIDGFX_COUNT + 1) * 4 * 4 * 3; n++)
+	{
+		const int p = n / 48 - 1, light = lights[n / 12 % 4], line = n / 3 % 4, way = n % 3, fails = t_failures();
+		int own;
+
+		gs_custom(0);
+		gs_menu->draw(gs_menu);
+		own = gs_switch_bits();
+		T_EQ_INT(s_light, VIDLIGHT_SOME);
+		gs_light((light == VIDLIGHT_EFFECTS) ? VIDLIGHT_OFF : VIDLIGHT_EFFECTS);
+		if (p >= 0)
+		{
+			gs_choose(p);
+		}
+		gs_light(light);
+		if (line == 1)
+		{
+			gs_servers_switches(~gs_switch_bits() & 0x1f);
+		}
+		else if (line)
+		{
+			gs_line(true, (line == 2) ? "set r_presentation 1\n" : "set r_presentation 3\n");
+		}
+		if (way == 1)
+		{
+			T_CHECK(gs_step("ui scale", 1));
+		}
+		else if (way == 2)
+		{
+			VID_Restart_f();
+			gs_frame();
+		}
+		gs_menu->draw(gs_menu);
+		gs_leave();
+		if (light == VIDLIGHT_ALL && line == 2)
+		{
+			gs_players_is("r_presentation", "3");
+			T_EQ_INT(gs_switch_bits(), own);
+		}
+		else
+		{
+			gs_light_saved(light, own);
+		}
+		T_CHECK((p >= 0) == (Cvar_VariableString(VIDGFX_SAVED_CVAR)[0] != '\0'));
+		if (t_failures() != fails)
+		{
+			printf("  preset %d, light %d, the server's line %d, way %d\n", p, light, line, way);
+		}
+	}
+	gs_custom_end();
+}
+
+/* control k of ray tracing's two lists, one after the other; NULL for none of the page "Ray tracing" and its amounts */
+static const vidrt_control_t *
+gs_rt_control(int k)
+{
+	const vidrt_control_t *c = (k < VidRules_RTNum()) ? VidRules_RTControl(k) : VidRules_TuneControl(k - VidRules_RTNum());
+
+	return (c && c->at > VIDAT_RT && c->at < VIDAT_TUNE) ? c : NULL;
+}
+
+/* a number for it, the player's or a server's, with every effect on; the text lasts for one more call */
+static const char *
+gs_rt_number(int k, qboolean server)
+{
+	static char texts[2][32];
+	static int at;
+	const vidrt_control_t *c = gs_rt_control(k);
+	char *text = texts[at ^= 1];
+
+	if (k < VIDRT_SWITCHES)
+	{
+		return server ? "1" : "2";
+	}
+	if (c->part)
+	{
+		return server ? "60 200" : "30 100";
+	}
+	if (c->choices)
+	{
+		snprintf(text, sizeof(texts[0]), "%g", !strcmp(c->cvar, "r_rt_ao_scale") ? VidRules_AOScaleValue(server) :
+			c->min + c->step * server);
+		return text;
+	}
+	snprintf(text, sizeof(texts[0]), "%g", server ? c->max - c->step : c->min + c->step);
+	return text;
+}
+
+/* TASK388: a step of one row of the page or of its amounts, over a server's numbers in all of them, or its r_presentation:
+   that row is saved, a step from what it showed, and every other one stays the player's. The sun's two numbers are one
+   setting: the other one of them is the player's too */
+TEST(vidapply_a_row_of_ray_tracing_saves_only_itself)
+{
+	static const struct { const char *item, *own, *want; } pairs[] = {
+		/* the player's other number stays, but for one that Metal does not take: the default's */
+		{ "sun height", "10 0", "15 0" }, { "sun direction", "90 20", "90 25" }, { "sun direction", "0 20", "0 25" },
+		{ "sun height", "10 360", "15 45" }, { "sun direction", "95 20", "55 25" }, { "sun height", "10 -5", "15 45" }
+	};
+	const int num = VidRules_RTNum() + VidRules_TuneNum();
+	int rows = 0;
+
+	for (int n = 0; n < 2 * num; n++)
+	{
+		const int k = n / 2;
+		const vidrt_control_t *c = gs_rt_control(k);
+		char want[64];
+
+		if (!c)
+		{
+			continue;
+		}
+		rows++;
+		gs_with_switches(0x1f);
+		gs_line(false, "set r_rt_denoiser 1\n");	/* "accumulate" is that one's */
+		for (int i = 0; i < num; i++)
+		{
+			if (gs_rt_control(i))
+			{
+				Cvar_Get(gs_rt_control(i)->cvar, gs_rt_control(i)->def, gs_rt_control(i)->flags);
+				gs_line(false, va("set %s 9\n", gs_rt_control(i)->cvar));
+				gs_line(false, va("set %s \"%s\"\n", gs_rt_control(i)->cvar, gs_rt_number(i, false)));
+			}
+		}
+		for (int i = 0; i < num && !(n & 1); i++)
+		{
+			if (gs_rt_control(i))
+			{
+				gs_line(true, va("set %s \"%s\"\n", gs_rt_control(i)->cvar, gs_rt_number(i, true)));
+			}
+		}
+		if (n & 1)
+		{
+			gs_line(true, "set r_presentation 1\n");
+		}
+		gs_menu->draw(gs_menu);
+		gs_item(GS_RT, true);
+		if (c->at > VIDAT_AMOUNTS)
+		{
+			gs_item("amounts...", true);
+		}
+		gs_menu->draw(gs_menu);
+		if (!gs_step(c->label, (n & 1) && k >= VIDRT_SWITCHES ? 1 : -1))
+		{
+			t_fail(__FILE__, __LINE__, "%s is not moved: %s, %s", c->label, Cvar_VariableString(c->cvar),
+				RowRule(&s_rt_rows[(c->at > VIDAT_AMOUNTS) ? ROWS_AMOUNTS : ROWS_RT]
+					[c->at - ((c->at > VIDAT_AMOUNTS) ? VIDAT_AMOUNTS : VIDAT_RT)]).text);
+		}
+		Q_strlcpy(want, Cvar_VariableString(c->cvar), sizeof(want));
+		T_CHECK(!Cvar_ServerWrote(c->cvar));
+		if (k < VIDRT_SWITCHES)
+		{
+			T_EQ_STR(want, "0");
+		}
+		else if (c->part)
+		{
+			const float from = (c->part == 1) ? ((n & 1) ? 30 : 60) : ((n & 1) ? 100 : 200);
+			const float to = from + ((n & 1) ? c->step : -c->step);
+
+			T_EQ_STR(want, (c->part == 1) ? va("%g 100", to) : va("30 %g", to));
+		}
+		for (int i = 0; i < num; i++)
+		{
+			const vidrt_control_t *o = gs_rt_control(i);
+
+			if (o)
+			{
+				gs_players_is(o->cvar, strcmp(o->cvar, c->cvar) ? gs_rt_number(i, false) : want);
+			}
+		}
+		gs_players_is("r_presentation", "0");
+		while (gs_menu != &s_video_menu)
+		{
+			gs_leave();
+		}
+		gs_leave();
+		gs_players_is("r_presentation", "0");
+	}
+	T_CHECK(rows >= 2 * (VIDRT_SWITCHES + 8));
+
+	for (int i = 0; i < (int)ARRLEN(pairs); i++)
+	{
+		gs_with_switches(0x1f);
+		gs_line(false, va("set r_rt_sun_angles 9\nset r_rt_sun_angles \"%s\"\n", pairs[i].own));
+		gs_item(GS_RT, true);
+		gs_item("amounts...", true);
+		T_CHECK(gs_step(pairs[i].item, 1));
+		gs_players_is("r_rt_sun_angles", pairs[i].want);
+		gs_leave();
+		gs_leave();
+		gs_leave();
+	}
+	gs_teardown();
+}
+
+/* the manual has name, in quotes, or, for a page, as the title without what is on; a name may stand on two lines */
+static void
+gs_manual_has(const char *manual, const char *name)
+{
+	char quoted[96];
+
+	snprintf(quoted, sizeof(quoted), "\"%s\"", name);
+	if (!strstr(manual, quoted))
+	{
+		t_fail(__FILE__, __LINE__, "doc/040_cvarlist.md does not have %s", quoted);
+	}
+}
+
+/* TASK388: every row and page of ray tracing, and each choice of its row, as the menu writes them */
+TEST(vidapply_the_manual_names_the_rows_of_ray_tracing)
+{
+	char *manual = gs_file("doc/040_cvarlist.md"), *to = manual, page[64];
+	int rows = 0;
+
+	for (const char *from = manual; *from; from++)
+	{
+		const char c = isspace((unsigned char)*from) ? ' ' : *from;
+
+		if (c != ' ' || to == manual || to[-1] != ' ')
+		{
+			*to++ = c;
+		}
+	}
+	*to = '\0';
+
+	gs_open("metal");
+	gs_manual_has(manual, s_rt_list.generic.name);
+	for (int i = VIDLIGHT_OFF; i < VIDLIGHT_COUNT; i++)
+	{
+		gs_manual_has(manual, VidRules_LightName(i));
+	}
+	gs_item(GS_RT, true);
+	Q_strlcpy(page, gs_menu->title, sizeof(page));
+	page[strcspn(page, ":")] = '\0';
+	gs_manual_has(manual, page);
+	for (int n = 0; n < 2; n++)
+	{
+		for (int i = 0; i < gs_menu->nitems; i++, rows++)
+		{
+			gs_manual_has(manual, ((const menucommon_s *)gs_menu->items[i])->name);
+		}
+		if (!n)
+		{
+			gs_item("amounts...", true);
+			gs_manual_has(manual, gs_menu->title);
+		}
+	}
+	T_EQ_INT(rows, 14 + 8);
+	gs_leave();
+	gs_leave();
+	gs_leave();
+	free(manual);
+	gs_teardown();
+}
+
+/* no preset leaves the row at "off" while an effect is on, nor at another word than what the renderer runs: each preset on
+   each kind of GPU, over each r_presentation and over switches that were on or off */
+TEST(vidapply_no_preset_leaves_the_row_at_off_with_an_effect_on)
+{
+	static const char *const masks[] = { "15", "7", "3", "1" };
+
+	for (int n = 0; n < 4 * 4 * 2 * VIDGFX_CUSTOM; n++)
+	{
+		const int p = n % VIDGFX_CUSTOM, on = (n / VIDGFX_CUSTOM) & 1, pres = (n / VIDGFX_CUSTOM / 2) & 3;
+		int any = 0;
+
+		gs_open("metal");
+		gs_leave();
+		Cvar_Set("r_metalfx_modes", masks[n / VIDGFX_CUSTOM / 8]);
+		for (int i = 0; i < VIDRT_SWITCHES; i++)
+		{
+			gs_set(false, VidRules_RTControl(i)->cvar, on ? "1" : "0");
+		}
+		gs_set(false, "r_presentation", va("%d", pres));
+		gs_restart();
+		M_Menu_Video_f();
+		gs_choose(p);
+		gs_leave();
+		M_Menu_Video_f();
+		gs_menu->draw(gs_menu);
+		for (int i = 0; i < VIDRT_SWITCHES; i++)
+		{
+			any |= Cvar_VariableValue(VidRules_RTControl(i)->cvar) != 0;
+		}
+		T_EQ_INT(s_light_ids[s_rt_list.curvalue], (Cvar_VariableValue("r_presentation") == 3) ? VIDLIGHT_ALL :
+			any ? VIDLIGHT_EFFECTS : VIDLIGHT_OFF);
+	}
+	gs_set(false, "r_presentation", "0");
+	Cvar_Set(VIDGFX_SAVED_CVAR, "");
+	gs_teardown();
 }
 
 TEST(gfxleave_an_item_moved_after_it_stands)
@@ -3955,7 +4565,8 @@ TEST(gfxleave_an_item_moved_after_it_stands)
 				{
 					M_Menu_Video_f();
 				}
-				T_EQ_INT(s_gfx_list.curvalue, (value < 0) ? p : VIDGFX_CUSTOM);
+				/* the light that it opened with, "effects", is that of the presets here */
+				T_EQ_INT(s_gfx_list.curvalue, (value < 0 || (!o && !value)) ? p : VIDGFX_CUSTOM);
 				T_CHECK(strstr(s_gfx_list.generic.statusbar, "on leaving") == NULL);
 				gs_force_off();
 				gs_frame();
@@ -3995,7 +4606,7 @@ TEST(gfxleave_an_item_moved_after_it_stands)
 		{
 			char before[512];
 
-			gs_custom(0);
+			gs_custom_effects(0);
 			if (o)
 			{
 				Cvar_Set(cvar, gs_own[o].one);
@@ -4008,7 +4619,7 @@ TEST(gfxleave_an_item_moved_after_it_stands)
 			gs_fails_at = 0.75;
 			gs_out(0);
 			T_CHECK(strstr(gs_said, "did not start") && strstr(gs_said, "\ngraphics preset"));
-			T_EQ_INT(strstr(gs_said, "\npresentation") != NULL, !o);
+			T_EQ_INT(strstr(gs_said, "\nray tracing...") != NULL, !o);
 			T_EQ_STR(vid_loaded_renderer, "metal");
 			T_EQ_STR(gs_table(), before);
 		}
@@ -4018,7 +4629,7 @@ TEST(gfxleave_an_item_moved_after_it_stands)
 		{
 			char before[512];
 
-			gs_custom(0);
+			gs_custom_effects(0);
 			Cvar_Set(cvar, gs_own[o].one);
 			Q_strlcpy(before, gs_table(), sizeof(before));
 			Cvar_Set(cvar, "0");
@@ -4032,22 +4643,16 @@ TEST(gfxleave_an_item_moved_after_it_stands)
 		}
 	}
 
-	/* a presentation that does not apply is shown and never written: the one that the page opened with stays */
-	gs_custom(0);
-	gs_steps("presentation", "Q");
-	gs_step("presentation", 1);
-	gs_step("presentation", 1);
-	T_EQ_INT(s_pres_list.curvalue, 2);
+	/* a choice that the GPU lacks is shown and never written, and the preset stands */
+	gs_custom_effects(0);
+	gs_steps("ray tracing...", "Q");
+	Cvar_Set("r_metalfx_modes", "3");
+	gs_step("ray tracing...", 1);
+	T_EQ_INT(s_light_ids[s_rt_list.curvalue], VIDLIGHT_ALL);
+	T_EQ_STR(gs_saved("r_presentation"), "0");
+	Cvar_Set("r_metalfx_modes", "15");
 	gs_leave();
-	gs_in_force_but(VIDGFX_QUALITY, "", "");	/* whose presentation is what the page opened with */
-	gs_custom(0);
-	Cvar_Set("r_presentation", "1");
-	gs_restart();
-	gs_steps("presentation", "Q");
-	gs_step("presentation", 1);
-	T_EQ_INT(s_pres_list.curvalue, 2);
-	gs_leave();
-	gs_in_force_but(VIDGFX_QUALITY, "r_presentation", "1");
+	gs_in_force(VIDGFX_QUALITY);
 
 	/* the value that an earlier preset wrote, chosen with the item before the restart: it does not go back */
 	gs_custom(0);
@@ -4059,10 +4664,12 @@ TEST(gfxleave_an_item_moved_after_it_stands)
 	M_Menu_Video_f();
 	gs_item("graphics preset", false);
 	T_CHECK(Menu_SlideItem(gs_menu, 1));
-	gs_item("presentation", false);
-	T_CHECK(Menu_SlideItem(gs_menu, -1));	/* Stock */
+	gs_menu->draw(gs_menu);
+	gs_item("ray tracing...", false);
+	T_CHECK(Menu_SlideItem(gs_menu, 1) && (gs_menu->draw(gs_menu), Menu_SlideItem(gs_menu, -1)));
 	gs_named = "metal";
 	gs_fails_with = "r_metalfx_scale";
+	gs_fails_at = 0.75;
 	gs_pop();
 	gs_frame();
 	T_CHECK(strstr(gs_said, "\ngraphics preset") != NULL);
@@ -4271,9 +4878,9 @@ TEST(gfxleave_a_preset_that_another_library_runs_after_is_put_back_and_said)
 	T_EQ_STR(gs_saved("r_retexturing"), "1");
 	T_EQ_STR(Cvar_VariableString("r_presentation"), "0");
 
-	/* a preset with no restart of its own goes back with the item that asked for one: here "presentation", moved after
+	/* a preset with no restart of its own goes back with the item that asked for one: here "ray tracing...", moved after
 	   it, has the value that would need one; the save that it filled is empty again */
-	gs_custom(0);
+	gs_custom_effects(0);
 	gs_set(false, "r_md5", "1");
 	VID_MenuTick();
 	gs_restart();
@@ -4282,7 +4889,7 @@ TEST(gfxleave_a_preset_that_another_library_runs_after_is_put_back_and_said)
 
 	Q_strlcpy(row, gs_table(), sizeof(row));
 	gs_choose(VIDGFX_QUALITY);
-	gs_step("presentation", 1);
+	gs_step("ray tracing...", 1);
 	gs_named = "metal";
 	gs_fails_with = "r_metalfx_scale";
 	gs_fails_at = 0.75;
@@ -4290,7 +4897,7 @@ TEST(gfxleave_a_preset_that_another_library_runs_after_is_put_back_and_said)
 	T_EQ_INT(gs_restarts, 2);
 	T_EQ_STR(vid_loaded_renderer, "metal");
 	T_EQ_STR(gs_table(), row);
-	T_CHECK(strstr(gs_said, "\ngraphics preset") && strstr(gs_said, "\npresentation"));
+	T_CHECK(strstr(gs_said, "\ngraphics preset") && strstr(gs_said, "\nray tracing..."));
 
 	/* "go back to" in the frame of the preset: the save that it emptied stays so */
 	gs_custom(0);
@@ -5213,25 +5820,15 @@ TEST(alt_return_over_a_server_value_is_saved)
 	gs_teardown();
 }
 
-/* TASK193: "Ray traced" and the presets on a GPU without the temporal scaler, in the menu as slices D to F left it */
+/* TASK193: "all light" and the presets on a GPU without the temporal scaler, in the menu as slices D to F left it */
 
-/* the presentation's list, on the video page or on the tuning page over it, stepped with the keys until it shows mode */
+/* the row stepped until it shows light, with what r_presentation then is */
 static menulist_s *
-gs_presentation(qboolean tuning, int mode)
+gs_look(int light)
 {
-	menulist_s *l;
+	menulist_s *l = gs_light(light);
 
-	if (tuning && gs_menu == &s_video_menu)
-	{
-		gs_item("ray tracing...", true);
-		gs_item("tuning...", true);
-	}
-	l = (menulist_s *)gs_item("presentation", false);
-	for (int i = 0; i < VIDPRES_COUNT && l->curvalue != mode; i++)
-	{
-		gs_step("presentation", (l->curvalue < mode) ? 1 : -1);
-	}
-	T_EQ_STR(Cvar_VariableString("r_presentation"), va("%d", mode));
+	T_EQ_STR(Cvar_VariableString("r_presentation"), (light == VIDLIGHT_ALL) ? "3" : "0");
 	return l;
 }
 
@@ -5248,35 +5845,34 @@ gs_again(void)
    no change; and where the renderer does not start with it, the old one is back and the menu says so */
 TEST(vidapply_ray_traced_is_chosen_like_the_others)
 {
-	for (int tuning = 0; tuning < 2; tuning++)
 	{
 		gs_open("metal");
-		T_EQ_STR(gs_presentation(tuning, VIDPRES_RTPRIMARY)->generic.statusbar, "the renderer restarts when you leave");
+		T_EQ_STR(gs_look(VIDLIGHT_ALL)->generic.statusbar, "the renderer restarts when you leave");
 		T_EQ_STR(gs_saved("r_presentation"), "3");
 		T_EQ_INT(gs_restarts, 0);
 		gs_leave();
 		T_EQ_INT(gs_restarts, 1);
 		gs_again();
 		T_EQ_INT(gs_restarts, 1);
-		T_EQ_INT(s_pres_list.curvalue, VIDPRES_RTPRIMARY);
-		T_EQ_STR(s_pres_list.generic.statusbar, "traced light in place of the lightmap");
+		T_EQ_INT(s_light, VIDLIGHT_ALL);
+		T_EQ_STR(s_rt_list.generic.statusbar, "traced light in place of the light maps");
 		T_EQ_STR(gs_said, "");
 
 		/* turned back, and on again: it is what runs */
-		gs_presentation(tuning, VIDPRES_STOCK);
-		gs_presentation(tuning, VIDPRES_RTPRIMARY);
+		gs_look(VIDLIGHT_OFF);
+		gs_look(VIDLIGHT_ALL);
 		gs_again();
 		T_EQ_INT(gs_restarts, 1);
 
 		/* turned back, and left */
-		gs_presentation(tuning, VIDPRES_STOCK);
+		gs_look(VIDLIGHT_OFF);
 		T_EQ_INT(gs_restarts, 1);
 		gs_again();
 		T_EQ_INT(gs_restarts, 2);
 		T_EQ_STR(gs_saved("r_presentation"), "0");
 
 		/* Metal does not start with it */
-		gs_presentation(tuning, VIDPRES_RTPRIMARY);
+		gs_look(VIDLIGHT_ALL);
 		gs_named = "metal";
 		gs_fails_with = "r_presentation";
 		gs_fails_at = VIDPRES_RTPRIMARY;
@@ -5285,8 +5881,8 @@ TEST(vidapply_ray_traced_is_chosen_like_the_others)
 		T_EQ_INT(gs_restarts, 4);
 		T_EQ_STR(vid_loaded_renderer, "metal");
 		T_EQ_STR(gs_saved("r_presentation"), "0");
-		T_EQ_INT(s_pres_list.curvalue, VIDPRES_STOCK);
-		T_EQ_STR(gs_said, "The renderer did not start with this.\nThe old setting is back:\npresentation");
+		T_EQ_INT(s_light, VIDLIGHT_OFF);	/* as it was, not the "effects" on the way */
+		T_EQ_STR(gs_said, "The renderer did not start with this.\nThe old setting is back:\nray tracing...");
 		cls.key_dest = key_game;
 	}
 	gs_teardown();
@@ -5295,16 +5891,15 @@ TEST(vidapply_ray_traced_is_chosen_like_the_others)
 /* a server's line has written r_presentation: before the page opened, the same value or another, and while it is open */
 TEST(vidapply_ray_traced_over_a_servers_value)
 {
-	for (int tuning = 0; tuning < 2; tuning++)
 	{
 		/* the server's Ray traced is shown, and is not the player's until they choose it */
 		gs_server_runs("metal", "r_presentation", "3");
 		gs_restarts = 0;
-		T_EQ_INT(gs_presentation(tuning, VIDPRES_RTPRIMARY)->curvalue, VIDPRES_RTPRIMARY);
+		T_EQ_STR(gs_look(VIDLIGHT_ALL)->generic.statusbar, "traced light in place of the light maps");
 		gs_again();
 		T_EQ_STR(gs_saved("r_presentation"), GS_UNSAVED);
-		gs_presentation(tuning, VIDPRES_ENHANCED);
-		gs_presentation(tuning, VIDPRES_RTPRIMARY);
+		gs_look(VIDLIGHT_EFFECTS);
+		gs_look(VIDLIGHT_ALL);
 		gs_again();
 		T_EQ_STR(gs_saved("r_presentation"), "3");
 		T_EQ_INT(gs_restarts, 0);
@@ -5313,7 +5908,7 @@ TEST(vidapply_ray_traced_over_a_servers_value)
 		for (int fail = 0; fail < 2; fail++)
 		{
 			gs_server_runs("metal", "r_presentation", "1");
-			gs_presentation(tuning, VIDPRES_RTPRIMARY);
+			gs_look(VIDLIGHT_ALL);
 			T_EQ_STR(gs_saved("r_presentation"), "3");
 			gs_named = fail ? "metal" : NULL;
 			gs_fails_with = "r_presentation";
@@ -5327,13 +5922,13 @@ TEST(vidapply_ray_traced_over_a_servers_value)
 
 		/* a server's line after the choice: the number that the player chose stays theirs, what runs is the server's */
 		gs_open("metal");
-		gs_presentation(tuning, VIDPRES_RTPRIMARY);
+		gs_look(VIDLIGHT_ALL);
 		gs_line(true, "set r_presentation 3\n");
 		T_EQ_STR(gs_saved("r_presentation"), "3");
 		gs_line(true, "set r_presentation 0\n");
 		gs_again();
 		T_EQ_INT(gs_restarts, 0);
-		T_EQ_INT(s_pres_list.curvalue, VIDPRES_STOCK);
+		T_EQ_INT(s_light, VIDLIGHT_EFFECTS);
 		T_EQ_STR(gs_saved("r_presentation"), GS_UNSAVED);
 	}
 	gs_teardown();
@@ -5481,7 +6076,7 @@ TEST(gfxleave_a_server_does_not_say_what_the_gpu_has)
 			gs_line(true, text);
 			for (int step = 0; step < VIDPRES_COUNT; step++)
 			{
-				gs_step("presentation", 1);
+				gs_step("ray tracing...", 1);
 			}
 		}
 		else
@@ -6261,84 +6856,33 @@ TEST(gfxback_reads_what_an_older_build_saved)
 	gs_custom_end();
 }
 
-#define PRES_STOCK "the original look; your own settings"
-#define PRES_SWITCHES "stock light; effects by their switches"
-#define PRES_ENHANCED "stock light and the ray-traced effects"
-
-/* the row "presentation" of Video: what it shows, its line, and the four switches as they are */
-static void
-gs_pres_row(int line, int shown, const char *says, const char *switches)
+/* TASK385, TASK388: under each preset "ray tracing..." says what is on; a step of it to the other light makes the preset
+   Custom, "go back to" brings the preset back, and once more the player's own shadow of before it. What the row is moved to
+   after a preset that still waits is in force once the page is left */
+TEST(gfxback_ray_tracing_says_what_is_on)
 {
-	static const char *const sw[] = { "r_rt_shadows", "r_rt_sun", "r_rt_ao", "r_rt_water" };
-	char have[8] = "";
+	char before[1024];	/* gs_table has two texts */
 
-	for (int i = 0; i < ARRLEN(sw); i++)
-	{
-		Q_strlcat(have, Cvar_VariableValue(sw[i]) ? "1" : "0", sizeof(have));
-	}
-	if (s_pres_list.curvalue != shown || strcmp(s_pres_list.generic.statusbar, says) || strcmp(have, switches))
-	{
-		t_fail(__FILE__, line, "the row says \"%s\", \"%s\", with the switches %s; want \"%s\", \"%s\", %s",
-			s_pres_names[s_pres_list.curvalue], s_pres_list.generic.statusbar, have, s_pres_names[shown], says, switches);
-	}
-}
-
-/* TASK385: the row says what is on, however it was turned on: by a preset, by r_presentation 1 or switch by switch */
-TEST(gfxback_presentation_says_what_is_on)
-{
-	static const struct { const char *pres, *sw[4]; int shown; const char *says, *have; } by_hand[] = {
-		{ "0", { "0", "0", "0", "0" }, VIDPRES_STOCK, PRES_STOCK, "0000" },
-		{ "0", { "1", "0", "0", "0" }, VIDPRES_STOCK, PRES_SWITCHES, "1000" },
-		{ "0", { "1", "1", "1", "0" }, VIDPRES_STOCK, PRES_SWITCHES, "1110" },
-		{ "0", { "1", "1", "1", "1" }, VIDPRES_ENHANCED, PRES_ENHANCED, "1111" },
-		{ "1", { "0", "0", "0", "0" }, VIDPRES_ENHANCED, PRES_ENHANCED, "0000" },
-		{ "1", { "1", "1", "1", "1" }, VIDPRES_ENHANCED, PRES_ENHANCED, "1111" },
-	};
-	static const char *const sw[] = { "r_rt_shadows", "r_rt_sun", "r_rt_ao", "r_rt_water" };
-	const char *before;
-
-	for (int k = 0; k < ARRLEN(by_hand); k++)
-	{
-		gs_custom(0);
-		gs_leave();
-		gs_set(false, "r_presentation", by_hand[k].pres);
-		for (int i = 0; i < 4; i++)
-		{
-			gs_set(false, sw[i], by_hand[k].sw[i]);
-		}
-		gs_restart();
-		M_Menu_Video_f();
-		gs_pres_row(__LINE__, by_hand[k].shown, by_hand[k].says, by_hand[k].have);
-		gs_force_off();
-	}
-
-	/* each preset, with the player's shadow on before the first one: the row, a step to the other light and back */
 	for (int p = 0; p < VIDGFX_COUNT; p++)
 	{
-		const qboolean effects = (p != VIDGFX_PERFORMANCE);
-		const char *name = VidRules_GfxName(p);
+		const int light = (p == VIDGFX_PERFORMANCE) ? VIDLIGHT_OFF : VIDLIGHT_EFFECTS;
 
 		gs_custom(0);
 		gs_leave();
 		gs_pick(p);
 		gs_restart();
-		before = gs_table();
+		Q_strlcpy(before, gs_table(), sizeof(before));
 		T_CHECK(strstr(before, " r_rt_shadows=1 r_rt_sun=0 r_rt_ao=0 r_rt_water=0") != NULL);
 		M_Menu_Video_f();
 		T_EQ_INT(s_gfx_list.curvalue, p);
-		gs_pres_row(__LINE__, effects ? VIDPRES_ENHANCED : VIDPRES_STOCK, effects ? PRES_ENHANCED : PRES_STOCK,
-			effects ? "1111" : "0000");
+		T_EQ_INT(s_light, light);
 
-		gs_step("presentation", effects ? -1 : 1);
-		gs_pres_row(__LINE__, effects ? VIDPRES_STOCK : VIDPRES_ENHANCED, effects ? PRES_STOCK :
-			"the renderer restarts when you leave", "0000");
-		T_EQ_INT(VidRules_EffectsWanted("metal", 1, Cvar_VariableValue("r_presentation"), "", (float[4]){ 0 }, NULL, 1), !effects);
+		gs_light((light == VIDLIGHT_OFF) ? VIDLIGHT_EFFECTS : VIDLIGHT_OFF);
 		T_EQ_INT(s_gfx_list.curvalue, VIDGFX_CUSTOM);
-		T_EQ_STR(s_gfx_list.generic.statusbar, va("%s but for: ray tracing", name));
+		T_EQ_STR(s_gfx_list.generic.statusbar, va("%s but for: ray tracing", VidRules_GfxName(p)));
 		gs_leave();
 		T_CHECK(strstr(gs_table(), " r_rt_shadows=1 r_rt_sun=0 r_rt_ao=0 r_rt_water=0") != NULL);
 
-		/* the preset again; and the player's own shadow after it */
 		gs_back();
 		T_EQ_INT(s_gfx_back, p);
 		gs_item("go back to", true);
@@ -6349,64 +6893,22 @@ TEST(gfxback_presentation_says_what_is_on)
 		gs_force_off();
 	}
 
-	/* a server that turns the four on says so here too, and the row that shows it already writes nothing */
-	gs_custom(0);
-	gs_leave();
-	for (int i = 0; i < 4; i++)
+	for (int off = 0; off < 2; off++)
 	{
-		gs_set(false, sw[i], "0");
-		gs_set(true, sw[i], "1");
+		gs_custom_effects(0);
+		gs_choose(off ? VIDGFX_BALANCED : VIDGFX_PERFORMANCE);
+		gs_light(off ? VIDLIGHT_OFF : VIDLIGHT_ALL);
+		if (!off)
+		{
+			gs_light(VIDLIGHT_EFFECTS);
+		}
+		gs_leave();
+		gs_restart();
+		M_Menu_Video_f();
+		T_EQ_INT(s_light, off ? VIDLIGHT_OFF : VIDLIGHT_EFFECTS);
+		T_EQ_STR(s_gfx_list.generic.statusbar, va("%s but for: ray tracing", off ? "Balanced" : "Performance"));
+		gs_leave();
 	}
-	M_Menu_Video_f();
-	gs_step("presentation", 1);
-	gs_step("presentation", -1);
-	gs_pres_row(__LINE__, VIDPRES_ENHANCED, PRES_ENHANCED, "1111");
-	T_EQ_STR(gs_saved("r_rt_sun"), GS_UNSAVED);
-	T_EQ_STR(gs_saved("r_presentation"), "0");
-	gs_leave();
-
-	/* a mode that does not apply lies on the way back: the four are on still, and nothing restarts */
-	gs_custom(0);
-	gs_leave();
-	gs_pick(VIDGFX_BALANCED);
-	gs_restart();
-	gs_restarts = 0;
-	before = gs_table();
-	M_Menu_Video_f();
-	gs_step("presentation", 1);
-	T_EQ_INT(s_pres_list.curvalue, VIDPRES_RETRO);
-	gs_step("presentation", -1);
-	gs_pres_row(__LINE__, VIDPRES_ENHANCED, PRES_ENHANCED, "1111");
-	gs_leave();
-	T_EQ_STR(gs_table(), before);
-	T_EQ_INT(gs_restarts, 0);
-
-	/* Enhanced, which it showed already, chosen again after a preset that waits is Enhanced once the page is left */
-	M_Menu_Video_f();
-	gs_choose(VIDGFX_PERFORMANCE);
-	gs_step("presentation", 1);
-	gs_step("presentation", -1);
-	gs_leave();
-	gs_restart();
-	M_Menu_Video_f();
-	gs_pres_row(__LINE__, VIDPRES_ENHANCED, PRES_ENHANCED, "0000");
-	T_EQ_STR(s_gfx_list.generic.statusbar, "Performance but for: ray tracing");
-	gs_leave();
-
-	/* Stock chosen after a preset that waits still is Stock once the page is left */
-	gs_custom(0);
-	gs_leave();
-	gs_set(false, "r_presentation", "1");
-	gs_restart();
-	M_Menu_Video_f();
-	gs_choose(VIDGFX_BALANCED);
-	gs_step("presentation", -1);
-	gs_leave();
-	gs_restart();
-	M_Menu_Video_f();
-	gs_pres_row(__LINE__, VIDPRES_STOCK, PRES_STOCK, "0000");
-	T_EQ_STR(s_gfx_list.generic.statusbar, "Balanced but for: ray tracing");
-	gs_leave();
 	gs_custom_end();
 }
 
@@ -6603,4 +7105,187 @@ TEST(gfxback_the_longest_save_fits)
 	snprintf(line, sizeof(line), "\nset " VIDGFX_SAVED_CVAR " \"%s\"\n", Cvar_VariableString(VIDGFX_SAVED_CVAR));
 	T_CHECK(strstr(gs_buf, line) != NULL);
 	gs_teardown();
+}
+
+/* TASK388: a page drawn with the cvars as they are now */
+static void
+gs_shown(void)
+{
+	gs_frame();
+	gs_menu->draw(gs_menu);
+}
+
+/* a line that sets cvar, where it has another value: a server's line with the same one leaves whose it is */
+static void
+gs_put(qboolean server, const char *cvar, const char *value)
+{
+	if (strcmp(Cvar_VariableString(cvar), value))
+	{
+		gs_set(server, cvar, value);
+	}
+}
+
+/* the five switches: by the row of the menu, a line of the player's, or a server's */
+static void
+gs_effects(int way, qboolean on)
+{
+	if (!way)
+	{
+		gs_light(on ? VIDLIGHT_EFFECTS : VIDLIGHT_OFF);
+		return;
+	}
+	gs_item("ray tracing...", false);	/* the preset's row shows what the player steps to while the cursor is on it */
+	for (int i = 0; i < 4; i++)
+	{
+		gs_put(way == 2, VidRules_RTControl(i)->cvar, on ? "1" : "0");
+	}
+	gs_shown();
+}
+
+static void
+gs_greyed(const char *item, const char *why)
+{
+	const menucommon_s *c = gs_item(item, false);
+
+	T_CHECK(c->flags & QMF_GRAYED);
+	T_EQ_STR(c->statusbar, why);
+	T_CHECK(!gs_step(item, 1) && !gs_step(item, -1));
+}
+
+/* TASK388: the table "What wins when they disagree" of docs/menus/STRUCTURE.md, a block for each of its rows; by the menu
+   (0), at the console (1) and by a server's line (2), where the setting can be changed so */
+TEST(vidapply_what_wins_when_two_settings_disagree)
+{
+	const int first = 0;	/* Performance: its light is off, and drawn with no scaler of a mode's */
+
+	for (int way = 0; way < 3; way++)
+	{
+		/* the preset: it writes all its values, the switches too, over whoever set them */
+		gs_open("metal");
+		gs_effects(way, true);
+		gs_choose(first);
+		gs_leave();
+		for (int i = 0; i < VIDRT_SWITCHES; i++)
+		{
+			const char *cvar = VidRules_RTControl(i)->cvar;
+
+			T_EQ_STR(Cvar_VariableString(cvar), gs_value(first, gs_row(cvar)));
+		}
+		gs_in_force(first);
+
+		/* "ray tracing...": it writes the switches; the preset is Custom */
+		M_Menu_Video_f();
+		gs_shown();
+		T_EQ_INT(s_gfx_list.curvalue, first);
+		T_EQ_INT(s_light, VIDLIGHT_OFF);
+		gs_effects(way, true);
+		T_EQ_INT(s_light, VIDLIGHT_EFFECTS);
+		T_EQ_INT(s_gfx_list.curvalue, VIDGFX_CUSTOM);
+
+		/* a switch, under "effects", then under "off": that switch; the row says "some effects"; the preset is Custom */
+		for (int off = 0; off < 2; off++)
+		{
+			gs_effects(way, !off);
+			gs_item(GS_RT, true);
+			gs_shown();
+			if (way)
+			{
+				gs_put(way == 2, "r_rt_sun", off ? "1" : "0");
+				gs_shown();
+			}
+			else
+			{
+				T_CHECK(gs_step("sun", off ? 1 : -1));
+			}
+			T_EQ_STR(Cvar_VariableString("r_rt_sun"), off ? "1" : "0");
+			T_EQ_STR(Cvar_VariableString("r_rt_shadows"), off ? "0" : "1");
+			T_EQ_STR(s_rt_menu.title, "Ray tracing: some effects");
+			gs_leave();
+			gs_shown();
+			T_EQ_INT(s_light, VIDLIGHT_SOME);
+			T_EQ_INT(s_gfx_list.curvalue, VIDGFX_CUSTOM);
+		}
+		T_EQ_INT(gs_restarts, 0);
+		gs_leave();
+	}
+
+	for (int way = 0; way < 3; way++)
+	{
+		/* a switch, under "all light": grey, and what is in force stays; the gun shadow alone is free */
+		gs_open("metal");
+		if (way)
+		{
+			gs_put(way == 2, "r_presentation", "3");
+			gs_restart();
+			gs_shown();
+		}
+		else
+		{
+			gs_light(VIDLIGHT_ALL);
+		}
+		gs_item(GS_RT, true);
+		gs_shown();
+		T_EQ_STR(s_rt_menu.title, "Ray tracing: all light");
+		for (int i = 0; i < 4; i++)
+		{
+			const vidrt_control_t *c = VidRules_RTControl(i);
+
+			gs_greyed(c->label, "all light does this itself");
+			if (way)
+			{
+				gs_put(way == 2, c->cvar, "7");
+				gs_shown();
+				gs_greyed(c->label, "all light does this itself");
+				T_EQ_STR(Cvar_VariableString(c->cvar), "7");
+			}
+			T_EQ_INT(((menulist_s *)gs_item(c->label, false))->curvalue, !strcmp(c->cvar, "r_rt_water"));
+		}
+		T_EQ_INT(s_light, VIDLIGHT_ALL);
+		if (way)
+		{
+			gs_put(way == 2, "r_rt_gunshadow", "1");
+			gs_shown();
+		}
+		else
+		{
+			T_CHECK(gs_step("gun shadow", 1));
+		}
+		T_EQ_INT(((menulist_s *)gs_item("gun shadow", false))->curvalue, 1);
+		gs_leave();
+		T_EQ_INT(s_light, VIDLIGHT_ALL);
+
+		/* the scaler, under "all light" below full size */
+		gs_item(GS_ROPTS, true);
+		gs_put(way == 2, "r_metalfx_scale", "0.6");
+		gs_put(way == 2, "r_metalfx", "1");
+		gs_shown();
+		gs_greyed("MetalFX scaler", "all light uses temporal");
+		T_EQ_STR(Cvar_VariableString("r_metalfx"), "1");
+		gs_leave();
+		gs_leave();
+
+		/* the scaler, with the MetalFX denoiser */
+		gs_open("metal");
+		gs_effects(way, false);
+		gs_effects(way, true);
+		if (way)
+		{
+			gs_put(way == 2, "r_rt_denoiser", "2");
+		}
+		else
+		{
+			gs_item(GS_RT, true);
+			gs_shown();
+			while (Cvar_VariableValue("r_rt_denoiser") < 2 && gs_step("denoiser", 1))
+			{
+			}
+			gs_leave();
+		}
+		T_EQ_STR(Cvar_VariableString("r_rt_denoiser"), "2");
+		gs_item(GS_ROPTS, true);
+		gs_shown();
+		gs_greyed("MetalFX scaler", "set by the denoiser");
+		gs_leave();
+		gs_leave();
+	}
 }

@@ -102,6 +102,7 @@ static const tm_page_t tm_pages[] = {
 	{"s_touch_menu", M_Menu_Options_f, {"touch controls..."}},
 	{"s_gfx_menu", M_Menu_Video_f, {"preset actions..."}, NULL, true},	/* 15 */
 	{"s_tex_menu", M_Menu_Video_f, {"preset actions...", "fine textures..."}, NULL, true},
+	{"s_amounts_menu", M_Menu_Video_f, {"ray tracing...", "amounts..."}, NULL, true},	/* 17 */
 };
 
 /* pages of the table that tm_walk does not open, and rows of it that name something else than a cvar */
@@ -1294,24 +1295,24 @@ TEST(menu_a_key_mends_a_servers_number)
 		{8, "vertical sync", "r_vsync", "nan", K_LEFTARROW, "0"},
 		{8, "fullscreen", "vid_fullscreen", "nan", K_RIGHTARROW, "1"},
 		{16, "anisotropy", "r_anisotropic", "nan", K_RIGHTARROW, "2"},
-		/* the other half of a pair stays, but for one that is no number or that Metal does not take */
-		{11, "sun elevation", "r_rt_sun_angles", "nan nan", K_RIGHTARROW, "60 45"},
-		{11, "sun azimuth", "r_rt_sun_angles", "nan nan", K_RIGHTARROW, "55 50"},
-		{11, "sun azimuth", "r_rt_sun_angles", "10", K_RIGHTARROW, "55 50"},	/* not two numbers */
-		{11, "sun elevation", "r_rt_sun_angles", "10 -inf", K_RIGHTARROW, "15 45"},
-		{11, "sun azimuth", "r_rt_sun_angles", "inf 20", K_LEFTARROW, "55 15"},
-		{11, "sun elevation", "r_rt_sun_angles", "10 777", K_RIGHTARROW, "15 45"},
-		{11, "sun elevation", "r_rt_sun_angles", "10 360", K_RIGHTARROW, "15 45"},
-		{11, "sun elevation", "r_rt_sun_angles", "10 -5", K_RIGHTARROW, "15 45"},
-		{11, "sun elevation", "r_rt_sun_angles", "10 0", K_RIGHTARROW, "15 0"},
-		{11, "sun azimuth", "r_rt_sun_angles", "95 20", K_RIGHTARROW, "55 25"},
-		{11, "sun azimuth", "r_rt_sun_angles", "-5 20", K_RIGHTARROW, "55 25"},
-		{11, "sun azimuth", "r_rt_sun_angles", "90 20", K_RIGHTARROW, "90 25"},
-		{11, "sun azimuth", "r_rt_sun_angles", "0 20", K_RIGHTARROW, "0 25"},
+		/* the other half of a pair is the player's own, the default here (TASK388), also of a server's that Metal takes */
+		{17, "sun height", "r_rt_sun_angles", "nan nan", K_RIGHTARROW, "60 45"},
+		{17, "sun direction", "r_rt_sun_angles", "nan nan", K_RIGHTARROW, "55 50"},
+		{17, "sun direction", "r_rt_sun_angles", "10", K_RIGHTARROW, "55 50"},	/* not two numbers */
+		{17, "sun height", "r_rt_sun_angles", "10 -inf", K_RIGHTARROW, "15 45"},
+		{17, "sun direction", "r_rt_sun_angles", "inf 20", K_LEFTARROW, "55 15"},
+		{17, "sun height", "r_rt_sun_angles", "10 777", K_RIGHTARROW, "15 45"},
+		{17, "sun height", "r_rt_sun_angles", "10 360", K_RIGHTARROW, "15 45"},
+		{17, "sun height", "r_rt_sun_angles", "10 -5", K_RIGHTARROW, "15 45"},
+		{17, "sun height", "r_rt_sun_angles", "10 0", K_RIGHTARROW, "15 45"},
+		{17, "sun direction", "r_rt_sun_angles", "95 20", K_RIGHTARROW, "55 25"},
+		{17, "sun direction", "r_rt_sun_angles", "-5 20", K_RIGHTARROW, "55 25"},
+		{17, "sun direction", "r_rt_sun_angles", "90 20", K_RIGHTARROW, "55 25"},
+		{17, "sun direction", "r_rt_sun_angles", "0 20", K_RIGHTARROW, "55 25"},
 		/* no other scaler on this GPU: the key changed nothing, and the one it has not stays the server's */
-		{11, "scaler", "r_metalfx", "2", K_RIGHTARROW, NULL},
-		{11, "scaler", "r_metalfx", "2", K_LEFTARROW, "1"},
-		{11, "scaler", "r_metalfx", "nan", K_RIGHTARROW, "1"},
+		{9, "MetalFX scaler", "r_metalfx", "2", K_RIGHTARROW, NULL},
+		{9, "MetalFX scaler", "r_metalfx", "2", K_LEFTARROW, "1"},
+		{9, "MetalFX scaler", "r_metalfx", "nan", K_RIGHTARROW, "1"},
 	};
 
 	tm_setup();
@@ -1342,10 +1343,10 @@ TEST(menu_a_key_mends_a_servers_number)
 
 	/* written while the page shows "off": the player chose the one that the item shows now, and it is there already */
 	tm_reset("metal", "0");
-	T_REQUIRE(tm_open(&tm_pages[11]) && tm_goto("scaler"));
+	T_REQUIRE(tm_open(&tm_pages[9]) && tm_goto("MetalFX scaler"));
 	tm_server("r_metalfx", "1");
 	tm_key(K_RIGHTARROW);
-	tm_leave(&tm_pages[11], false);
+	tm_leave(&tm_pages[9], false);
 	T_CHECK(tm_saved("r_metalfx", true) != NULL);
 	tm_teardown();
 }
@@ -1753,10 +1754,11 @@ TEST(menu_the_optimizers_target_keeps_its_owner)
 	tm_teardown();
 }
 
-/* the ray tracing page's "reset to defaults" writes every row that it does not grey, as the player's */
+/* the ray tracing page's "reset ray tracing", selected twice, writes every row of the page and of its amounts, as the
+   player's */
 TEST(menu_reset_to_defaults_is_saved)
 {
-	static const tm_page_t rt = {"s_rt_menu", M_Menu_Video_f, {"ray tracing..."}, "reset to defaults"};
+	static const tm_page_t rt = {"s_rt_menu", M_Menu_Video_f, {"ray tracing..."}, "reset ray tracing"};
 	int changed = 0;
 
 	tm_setup();
@@ -1764,7 +1766,7 @@ TEST(menu_reset_to_defaults_is_saved)
 
 	for (int i = 0; i < tm_nrows; i++)
 	{
-		if (!strcmp(tm_rows[i].page, rt.page))
+		if (!strcmp(tm_rows[i].page, rt.page) || !strcmp(tm_rows[i].page, "s_amounts_menu"))
 		{
 			tm_server(tm_rows[i].name, "0.777");
 		}
@@ -1778,9 +1780,17 @@ TEST(menu_reset_to_defaults_is_saved)
 	{
 		const char *now = Cvar_VariableString(tm_cvars[i].name), *saved = tm_saved(tm_cvars[i].name, false);
 
-		if (strcmp(now, "0.777") && strcmp(now, tm_cvars[i].was))
+		qboolean here = false;
+
+		for (int r = 0; r < tm_nrows; r++)
+		{
+			here |= !strcmp(tm_rows[r].name, tm_cvars[i].name) && (!strcmp(tm_rows[r].page, rt.page) ||
+				!strcmp(tm_rows[r].page, "s_amounts_menu"));
+		}
+		if (here)
 		{
 			changed++;
+			T_CHECK(strcmp(now, "0.777") != 0);
 			T_EQ_STR(saved ? saved : "(no line)", now);
 		}
 		else
@@ -1790,7 +1800,7 @@ TEST(menu_reset_to_defaults_is_saved)
 		}
 	}
 
-	T_CHECK(changed > 5);
+	T_EQ_INT(changed, 17);	/* sun height and sun direction are one of them */
 	tm_teardown();
 }
 

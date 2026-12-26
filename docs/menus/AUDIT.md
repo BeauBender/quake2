@@ -7,9 +7,9 @@ slice E: the question after "apply"; slice F: the graphics preset; slice G: the 
 TASK384's new order, [`STRUCTURE.md`](STRUCTURE.md), slice 1: shorter names, and the items that a platform
 does not have; slice 2: Options, Mouse and keys, Touch controls, and three dots on each item that opens a page; TASK386,
 slice 3: Gamepad, its buttons, Stick tuning and Gyro; TASK385, slice 4: what a graphics preset sets, and "go back to"; TASK387,
-slice 6: Textures and models).
+slice 6: Textures and models; TASK388, slice 5: "ray tracing...", its page and its amounts).
 `tests/check-menu-audit.sh` compares the **key** column with the items in the code and fails, naming the item, on an
-item without a row or a row without an item, and on a cvar of the "cvar or command" column whose entry in
+item without a row or a row without an item, on a setting with two rows (its list of exceptions gives the reason for each), and on a cvar of the "cvar or command" column whose entry in
 `doc/040_cvarlist.md` does not say when the menu's change applies; its header says what it can and cannot see.
 Slice B changed no menu behaviour: the "should" column is the card's goal, for the slices that follow.
 
@@ -207,8 +207,7 @@ renderer, too, only when it changes one of them, or when one was written since t
 | Video | fullscreen (a Mac only) | `s_video_menu/s_fs_box` | `vid_fullscreen` | `client/vid/vid.c:VID_CheckChanges` (on change: `vid_restart`) | apply | no change |
 | Video | vertical sync (a Mac only) | `s_video_menu/s_vsync_list` | `r_vsync` | `client/refresh/metal/rm_main.c:RI_BeginFrame` (on change) | at once | no change |
 | Video | render options... | `s_video_menu/s_ropts_action` | opens Render options | - | at once | no change |
-| Video | ray tracing... | `s_video_menu/s_rt_action` | opens Ray tracing | - | at once | no change |
-| Video | presentation | `s_video_menu/s_pres_list` | `r_presentation`; "Enhanced" also where that is 0 and `r_rt_shadows`, `r_rt_sun`, `r_rt_ao` and `r_rt_water` are all on, as a preset writes it: "Stock" turns the four off then, at once; a mode that does not apply is shown with its reason and not written | `client/refresh/metal/rm_main.c:RI_Init` (on `vid_restart`) | on leaving the page (Metal) | no change |
+| Video | ray tracing... | `s_video_menu/s_rt_list` | `r_presentation` and the five switches `r_rt_shadows`, `r_rt_sun`, `r_rt_ao`, `r_rt_water`, `r_rt_gunshadow`: "off" and "effects" write all six, "some effects" the player's own mix again, once they had one, "all light" `r_presentation` and the switches as they were before the row wrote them; Retro is shown and not chosen; opens Ray tracing | the switches: as the rows of Ray tracing; `client/refresh/metal/rm_main.c:RI_Init` (on `vid_restart`) | on leaving the page (Metal) | no change |
 | Video | performance info | `s_video_menu/s_perf_list` | `cl_showfps`, `metal_hud` | `client/cl_screen.c:SCR_Framecounter` (each frame); `client/refresh/metal/rm_main.c:RI_BeginFrame` (on change) | at once | no change |
 | Video | reset to default | `s_video_menu/s_defaults_action` | - (rebuilds the page from the cvars) | - | at once | no change |
 | Video | apply (a Mac only) | `s_video_menu/s_apply_action` | `ApplyChanges` (the mode and fullscreen, where the player changed them), then a restart and the question; the preset as by any way out | `client/vid/vid.c:VID_Restart_f` | at once | no change |
@@ -236,10 +235,6 @@ renderer, too, only when it changes one of them, or when one was written since t
 | Render options | MetalFX scale | `s_ropts_menu/s_mfx_scale_list` | `r_metalfx_scale` | `client/refresh/metal/rm_fxscene.c:RM_FX_Begin` (each frame) | at once | no change |
 | Render options | drawn at ..., shown at ... | `s_ropts_menu/s_size_line` | - | `client/menu/videomenu.c:SizeLine` (each frame: `metal_view_size` with Metal, else the client's view) | not a setting (a line to read) | no change |
 | Render options | frame generation | `s_ropts_menu/s_mfx_interp_list` | `r_metalfx_interp` | `client/refresh/metal/rm_fxscene.c:RM_FX_Begin` (each frame, through `RM_FX_Read`) | at once | no change |
-| Render options | denoiser | `s_ropts_menu/s_denoiser_list` | `r_rt_denoiser` | `client/refresh/metal/rm_fxscene.c:RM_FX_Denoiser` (each frame) | at once | no change |
-| Render options | water reflections | `s_ropts_menu/s_rtw_hits_list` | `r_rt_water_hits` | `client/refresh/metal/rm_rtwaterscene.c:RM_RTW_View` (each frame) | at once | no change |
-| Render options | AO trace size | `s_ropts_menu/s_ao_scale_list` | `r_rt_ao_scale` | `client/refresh/metal/rm_rtaoscene.c:RM_RTAO_View` (each frame) | at once | no change |
-| Render options | AO rays | `s_ropts_menu/s_ao_rays_list` | `r_rt_ao_rays` | `client/refresh/metal/rm_rtaoscene.c:RM_RTAO_View` (each frame) | at once | no change |
 | Render options | colour space | `s_ropts_menu/s_colorspace_list` | `metal_colorspace` | `client/refresh/metal/rm_main.c:RI_BeginFrame` (on change) | at once | no change |
 | Render options | HDR (not on an Apple TV or a Vision Pro) | `s_ropts_menu/s_hdr_list` | `r_hdr` | `client/refresh/metal/rm_main.c:R_HdrFrame` (each frame) | at once | no change |
 | Render options | HDR peak (not on an Apple TV or a Vision Pro) | `s_ropts_menu/s_hdr_peak_slider` | `r_hdr_peak` | `client/refresh/metal/rm_main.c:R_HdrFrame` (each frame) | at once | no change |
@@ -253,28 +248,25 @@ renderer, too, only when it changes one of them, or when one was written since t
 | Ray tracing | ambient occlusion | `s_rt_menu/rt_controls:ambient occlusion` | `r_rt_ao` | `client/refresh/metal/rm_rtaoscene.c:RM_RTAO_Frame` (each frame) | at once | no change |
 | Ray tracing | water reflections | `s_rt_menu/rt_controls:water reflections` | `r_rt_water` | `client/refresh/metal/rm_rtwaterscene.c:RM_RTW_Frame` (each frame) | at once | no change |
 | Ray tracing | gun shadow | `s_rt_menu/rt_controls:gun shadow` | `r_rt_gunshadow` | `client/refresh/metal/rm_rtscene.c:RM_RT_Frame` (each frame) | at once | no change |
-| Ray tracing | sun floor | `s_rt_menu/rt_controls:sun floor` | `r_rt_sunfloor` | `client/refresh/metal/rm_rtsunscene.c:RM_RTSun_View` (each frame) | at once | no change |
-| Ray tracing | sun scale | `s_rt_menu/rt_controls:sun scale` | `r_rt_sunscale` | `client/refresh/metal/rm_rtsunscene.c:RM_RTSun_View` (each frame) | at once | no change |
-| Ray tracing | AO range | `s_rt_menu/rt_controls:AO range` | `r_rt_ao_range` | `client/refresh/metal/rm_rtaoscene.c:RM_RTAO_View` (each frame) | at once | no change |
-| Ray tracing | AO minimum | `s_rt_menu/rt_controls:AO minimum` | `r_rt_ao_min` | `client/refresh/metal/rm_rtaoscene.c:RM_RTAO_View` (each frame) | at once | no change |
-| Ray tracing | AO scale | `s_rt_menu/rt_controls:AO scale` | `r_rt_ao_scale` | `client/refresh/metal/rm_rtaoscene.c:RM_RTAO_View` (each frame) | at once | no change |
-| Ray tracing | water reflect | `s_rt_menu/rt_controls:water reflect` | `r_rt_water_reflect` | `client/refresh/metal/rm_rtwaterscene.c:RM_RTW_View` (each frame) | at once | no change |
-| Ray tracing | water ripple | `s_rt_menu/rt_controls:water ripple` | `r_rt_water_normal` | `client/refresh/metal/rm_rtwaterscene.c:RM_RTW_View` (each frame) | at once | no change |
-| Ray tracing | reset to defaults | `s_rt_menu/s_rt_defaults_action` | every `rt_controls` cvar to its default | as each row above | at once | no change |
+| Ray tracing | denoiser | `s_rt_menu/s_denoiser_list` | `r_rt_denoiser` | `client/refresh/metal/rm_fxscene.c:RM_FX_Denoiser` (each frame) | at once | no change |
+| Ray tracing | AO rays | `s_rt_menu/rt_tune:AO rays` | `r_rt_ao_rays` | `client/refresh/metal/rm_rtaoscene.c:RM_RTAO_View` (each frame) | at once | no change |
+| Ray tracing | AO size | `s_rt_menu/rt_controls:AO size` | `r_rt_ao_scale` | `client/refresh/metal/rm_rtaoscene.c:RM_RTAO_View` (each frame) | at once | no change |
+| Ray tracing | reflection source | `s_rt_menu/rt_tune:reflection source` | `r_rt_water_hits` | `client/refresh/metal/rm_rtwaterscene.c:RM_RTW_View` (each frame) | at once | no change |
+| Ray tracing | accumulate | `s_rt_menu/rt_tune:accumulate` | `r_rt_temporal` | `client/refresh/metal/rm_rtaoscene.c:RM_RTT_On`, `RM_RTT_ViewFor` (each frame) | at once | no change |
+| Ray tracing | amounts... | `s_rt_menu/s_rt_amounts_action` | opens Ray tracing: amounts | - | at once | no change |
 | Ray tracing | tuning... | `s_rt_menu/s_rt_tune_action` | opens Tuning | - | at once | no change |
 | Ray tracing | optimizer... | `s_rt_menu/s_rt_opt_action` | opens Optimizer | - | at once | no change |
-| Tuning | sun elevation | `s_tune_menu/rt_tune:sun elevation` | `r_rt_sun_angles` (first number) | `client/refresh/metal/rm_rtsunscene.c:RM_RTSun_AnglesOf` (each frame) | at once | no change |
-| Tuning | sun azimuth | `s_tune_menu/rt_tune:sun azimuth` | `r_rt_sun_angles` (second number) | `client/refresh/metal/rm_rtsunscene.c:RM_RTSun_AnglesOf` (each frame) | at once | no change |
-| Tuning | AO rays | `s_tune_menu/rt_tune:AO rays` | `r_rt_ao_rays` | `client/refresh/metal/rm_rtaoscene.c:RM_RTAO_View` (each frame) | at once | no change |
-| Tuning | water hits | `s_tune_menu/rt_tune:water hits` | `r_rt_water_hits` | `client/refresh/metal/rm_rtwaterscene.c:RM_RTW_View` (each frame) | at once | no change |
-| Tuning | accumulate | `s_tune_menu/rt_tune:accumulate` | `r_rt_temporal` | `client/refresh/metal/rm_rtaoscene.c:RM_RTT_On`, `RM_RTT_ViewFor` (each frame) | at once | no change |
+| Ray tracing | reset ray tracing | `s_rt_menu/s_rt_defaults_action` | the cvar of every row of Ray tracing and of its amounts to its default; asks first | as each row | at once | no change |
+| Ray tracing: amounts | sun height | `s_amounts_menu/rt_tune:sun height` | `r_rt_sun_angles` (first number) | `client/refresh/metal/rm_rtsunscene.c:RM_RTSun_AnglesOf` (each frame) | at once | no change |
+| Ray tracing: amounts | sun direction | `s_amounts_menu/rt_tune:sun direction` | `r_rt_sun_angles` (second number) | `client/refresh/metal/rm_rtsunscene.c:RM_RTSun_AnglesOf` (each frame) | at once | no change |
+| Ray tracing: amounts | sun floor | `s_amounts_menu/rt_controls:sun floor` | `r_rt_sunfloor` | `client/refresh/metal/rm_rtsunscene.c:RM_RTSun_View` (each frame) | at once | no change |
+| Ray tracing: amounts | sun scale | `s_amounts_menu/rt_controls:sun scale` | `r_rt_sunscale` | `client/refresh/metal/rm_rtsunscene.c:RM_RTSun_View` (each frame) | at once | no change |
+| Ray tracing: amounts | AO range | `s_amounts_menu/rt_controls:AO range` | `r_rt_ao_range` | `client/refresh/metal/rm_rtaoscene.c:RM_RTAO_View` (each frame) | at once | no change |
+| Ray tracing: amounts | AO minimum | `s_amounts_menu/rt_controls:AO minimum` | `r_rt_ao_min` | `client/refresh/metal/rm_rtaoscene.c:RM_RTAO_View` (each frame) | at once | no change |
+| Ray tracing: amounts | reflection amount | `s_amounts_menu/rt_controls:reflection amount` | `r_rt_water_reflect` | `client/refresh/metal/rm_rtwaterscene.c:RM_RTW_View` (each frame) | at once | no change |
+| Ray tracing: amounts | water ripple | `s_amounts_menu/rt_controls:water ripple` | `r_rt_water_normal` | `client/refresh/metal/rm_rtwaterscene.c:RM_RTW_View` (each frame) | at once | no change |
 | Tuning | flat light | `s_tune_menu/rt_tune:flat light` | `r_rt_flatlight` | `client/refresh/metal/rm_gbufscene.c:RM_GB_Begin` (each frame) | at once | no change |
-| Tuning | scaler | `s_tune_menu/rt_tune:scaler` | `r_metalfx` | `client/refresh/metal/rm_fxscene.c:RM_FX_Begin` (each frame, through `RM_FX_Read`) | at once | no change |
 | Tuning | debug view | `s_tune_menu/rt_tune:debug view` | `r_rt_shadows_show`, `r_rt_sun_show`, `r_rt_ao_show`, `r_rt_water_show`, `r_rt_gbuffer_show` | `client/refresh/metal/rm_rtshadowscene.c:RM_RTS_View` and the other effects' views (each frame) | at once | no change |
-| Tuning | presentation | `s_tune_menu/rt_tune:presentation` | `r_presentation`; a mode that does not apply is stepped over (TASK193) | `client/refresh/metal/rm_main.c:RI_Init` (on `vid_restart`) | on leaving the page (Metal) | no change |
-| Tuning | HDR (not on an Apple TV or a Vision Pro) | `s_tune_menu/rt_tune:HDR` | `r_hdr` | `client/refresh/metal/rm_main.c:R_HdrFrame` (each frame) | at once | no change |
-| Tuning | HDR peak (not on an Apple TV or a Vision Pro) | `s_tune_menu/rt_tune:HDR peak` | `r_hdr_peak` | `client/refresh/metal/rm_main.c:R_HdrFrame` (each frame) | at once | no change |
-| Tuning | MetalFX scale | `s_tune_menu/rt_tune:MetalFX scale` | `r_metalfx_scale` | `client/refresh/metal/rm_fxscene.c:RM_FX_Begin` (each frame) | at once | no change |
 | Tuning | (A/B flip) | `s_tune_menu/s_tune_ab` | `rt_ab` | `client/menu/rtpreset.c:RTAB_f` | at once | no change |
 | Tuning | B: stock | `s_tune_menu/s_tune_stock` | `rt_ab stock` | `client/menu/rtpreset.c:RTAB_f` | at once | no change |
 | Tuning | preset name | `s_tune_menu/s_tune_name` | (the name for the three below) | - | at once | no change |
@@ -379,3 +371,26 @@ Each row binds a command to a key or a button: the menu calls `Key_SetBinding` (
 | Buttons, alt set | power shield | `s_controller_buttons_menu/controller_alt_bindnames:power shield` | `use power shield` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
 | Buttons, alt set | quad damage | `s_controller_buttons_menu/controller_alt_bindnames:quad damage` | `use quad damage` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
 | Buttons, alt set | help computer | `s_controller_buttons_menu/controller_alt_bindnames:help computer` | `cmd help` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
+
+## Every setting that the pages could change before slice 5
+
+No setting is lost: each of these is still in the "cvar or command" column of a row above, or `tests/check-menu-audit.sh` fails.
+A slice that takes one away, as the plan has it, takes it off this list. The nine `adr` are the address book's.
+
+```text
+adr0 adr1 adr2 adr3 adr4 adr5 adr6 adr7 adr8 allow_download allow_download_maps allow_download_models
+allow_download_players allow_download_sounds capturelimit cl_run cl_showfps coop crosshair crosshair_color_b
+crosshair_color_g crosshair_color_r crosshair_scale deathmatch dmflags fov fraglimit freelook game gl_texturemode
+gl1_intensity gl1_minlight gl1_overbrightbits gl3_colorlight gyro_accel_lower_thresh gyro_accel_multiplier
+gyro_accel_upper_thresh gyro_acceleration gyro_local_roll gyro_mode gyro_pitchsensitivity gyro_smoothing gyro_space
+gyro_tightening gyro_yawsensitivity hand hostname in_touch in_touch_scale in_touch_swap joy_extra_pitchspeed
+joy_extra_yawspeed joy_haptic_magnitude joy_layout joy_left_deadzone joy_left_expo joy_left_snapaxis
+joy_outer_threshold joy_pitchspeed joy_ramp_time joy_right_deadzone joy_right_expo joy_right_snapaxis
+joy_sensitivity joy_yawspeed lookstrafe m_pitch maxclients metal_colorspace metal_hud name ogg_enable ogg_shuffle
+ogg_volume optimize_rank optimize_target r_anisotropic r_consolescale r_hdr r_hdr_peak r_hudscale r_md5 r_menuscale
+r_metalfx r_metalfx_interp r_metalfx_scale r_mode r_presentation r_retexturing r_rt_ao r_rt_ao_min r_rt_ao_range
+r_rt_ao_rays r_rt_ao_scale r_rt_ao_show r_rt_denoiser r_rt_flatlight r_rt_gbuffer_show r_rt_gunshadow r_rt_shadows
+r_rt_shadows_show r_rt_sun r_rt_sun_angles r_rt_sun_show r_rt_sunfloor r_rt_sunscale r_rt_temporal r_rt_water
+r_rt_water_hits r_rt_water_normal r_rt_water_reflect r_rt_water_show r_vsync rate s_volume sensitivity singleplayer
+skill skin timelimit vid_fullscreen vid_gamma vid_gpu_speed vid_preset_saved vid_renderer
+```

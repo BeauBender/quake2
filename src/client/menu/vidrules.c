@@ -183,12 +183,6 @@ VidRules_Cvar(viditem_t item, const char *renderer)
 			return metal ? "r_metalfx_interp" : NULL;
 		case VIDITEM_DENOISER:
 			return metal ? "r_rt_denoiser" : NULL;
-		case VIDITEM_RTW_HITS:
-			return metal ? "r_rt_water_hits" : NULL;
-		case VIDITEM_AO_SCALE:
-			return metal ? "r_rt_ao_scale" : NULL;
-		case VIDITEM_AO_RAYS:
-			return metal ? "r_rt_ao_rays" : NULL;
 		case VIDITEM_COLORSPACE:
 			return metal ? "metal_colorspace" : NULL;
 		default:
@@ -334,47 +328,10 @@ VidRules_Item(viditem_t item, const char *renderer, int modemask, int scaler)
 			{
 				return (vidrule_t){ 0, "Metal renderer only" };
 			}
-			/* scaler: whether the device traces rays (r_rt_available).
-			   Without it the denoiser has nothing to clean. With it, the
-			   item is on where the device has the MetalFX denoised scaler
-			   (TASK113: r_rt_denoiser 2); elsewhere it is greyed, as the
-			   renderer would read 2 as 1. On a platform that has the
-			   spatial scaler alone its list is "off" and "bilateral",
-			   and the renderer runs both (TASK384). */
-			if (!scaler)
-			{
-				return (vidrule_t){ 0, "needs ray tracing" };
-			}
-			if (!(modemask & VIDMFX_DENOISED) && VidRules_Has(PLATITEM_TEMPORAL))
-			{
-				return (vidrule_t){ 0, "needs the MetalFX denoised scaler" };
-			}
-			return ok;
-
-		case VIDITEM_RTW_HITS:
-			if (ref != VIDREF_METAL)
-			{
-				return (vidrule_t){ 0, "Metal renderer only" };
-			}
-			/* scaler: whether r_rt_water is on */
-			if (!scaler)
-			{
-				return (vidrule_t){ 0, "needs r_rt_water 1" };
-			}
-			return (vidrule_t){ 1, "world space costs more GPU time" };
-
-		case VIDITEM_AO_SCALE:
-		case VIDITEM_AO_RAYS:
-			if (ref != VIDREF_METAL)
-			{
-				return (vidrule_t){ 0, "Metal renderer only" };
-			}
-			/* scaler: whether r_rt_ao is on */
-			if (!scaler)
-			{
-				return (vidrule_t){ 0, "needs r_rt_ao 1" };
-			}
-			return ok;
+			/* scaler: whether ray tracing is on. A GPU without the denoised scaler marks "MetalFX" in the list
+			   (TASK388): "off" and "bilateral" are the player's there too */
+			return scaler ? (vidrule_t){ 1, "cleans the grain of the traced light" } :
+				(vidrule_t){ 0, "ray tracing is off" };
 
 		case VIDITEM_COLORSPACE:
 			if (ref != VIDREF_METAL)
@@ -476,14 +433,6 @@ VidRules_DenoiserIndex(float value)
 	return rm_dn_read(value);
 }
 
-/* mirror: rm_rtw_on */
-int
-VidRules_WaterOn(float value)
-{
-	/* as rm_rtw_on: a value that is not finite is off */
-	return isfinite(value) && (value != 0.0f);
-}
-
 /* mirror: rm_rtw_hits */
 int
 VidRules_WaterHitsIndex(float value)
@@ -559,20 +508,32 @@ enum { RT_SHADOWS, RT_SUN, RT_AO, RT_WATER, RT_GUNSHADOW };
 
 static const char *const rt_ao_scale_names[] = { "full", "1/2", "1/3", NULL };
 
-/* the cvar first in each row: tests/check-cvar-docs.sh reads it as the row's name */
+/* the cvar first in each row: tests/check-cvar-docs.sh reads it as the row's name. The order is that of a saved set
+   (VidRules_PresetCvar), whatever the places are */
 static const vidrt_control_t rt_controls[] = {
-	{ "r_rt_shadows", "shadows", "0", CVAR_ARCHIVE, -1, 0, 0, 0, NULL },
-	{ "r_rt_sun", "sun", "0", CVAR_ARCHIVE, -1, 0, 0, 0, NULL },
-	{ "r_rt_ao", "ambient occlusion", "0", CVAR_ARCHIVE, -1, 0, 0, 0, NULL },
-	{ "r_rt_water", "water reflections", "0", CVAR_ARCHIVE, -1, 0, 0, 0, NULL },
-	{ "r_rt_gunshadow", "gun shadow", "0", CVAR_ARCHIVE, -1, 0, 0, 0, NULL },
-	{ "r_rt_sunfloor", "sun floor", "0.5", CVAR_ARCHIVE, RT_SUN, 0.0f, 1.0f, 0.05f, "%.2f" },
-	{ "r_rt_sunscale", "sun scale", "0.35", CVAR_ARCHIVE, RT_SUN, 0.0f, 4.0f, 0.05f, "%.2f" },
-	{ "r_rt_ao_range", "AO range", "128", CVAR_ARCHIVE, RT_AO, 16.0f, 1024.0f, 16.0f, "%.0f" },
-	{ "r_rt_ao_min", "AO minimum", "0.4", CVAR_ARCHIVE, RT_AO, 0.0f, 1.0f, 0.05f, "%.2f" },
-	{ "r_rt_ao_scale", "AO scale", "0.5", CVAR_ARCHIVE, RT_AO, 0.25f, 1.0f, 0.25f, "%.2f", rt_ao_scale_names },
-	{ "r_rt_water_reflect", "water reflect", "0.5", CVAR_ARCHIVE, RT_WATER, 0.0f, 1.0f, 0.05f, "%.2f" },
-	{ "r_rt_water_normal", "water ripple", "0.08", CVAR_ARCHIVE, RT_WATER, 0.0f, 1.0f, 0.02f, "%.2f" },
+	{ "r_rt_shadows", "shadows", "0", CVAR_ARCHIVE, -1, 0, 0, 0, NULL, NULL, 0, VIDAT_RT + 1,
+		"the dynamic lights cast shadows" },
+	{ "r_rt_sun", "sun", "0", CVAR_ARCHIVE, -1, 0, 0, 0, NULL, NULL, 0, VIDAT_RT + 2, "sunlight on what the sky can see" },
+	{ "r_rt_ao", "ambient occlusion", "0", CVAR_ARCHIVE, -1, 0, 0, 0, NULL, NULL, 0, VIDAT_RT + 3,
+		"corners and gaps are darker" },
+	{ "r_rt_water", "water reflections", "0", CVAR_ARCHIVE, -1, 0, 0, 0, NULL, NULL, 0, VIDAT_RT + 4,
+		"the water mirrors the room" },
+	{ "r_rt_gunshadow", "gun shadow", "0", CVAR_ARCHIVE, -1, 0, 0, 0, NULL, NULL, 0, VIDAT_RT + 5,
+		"your weapon casts traced shadows" },
+	{ "r_rt_sunfloor", "sun floor", "0.5", CVAR_ARCHIVE, RT_SUN, 0.0f, 1.0f, 0.05f, "%.2f", NULL, 0, VIDAT_AMOUNTS + 3,
+		"the sun adds light only below this" },
+	{ "r_rt_sunscale", "sun scale", "0.35", CVAR_ARCHIVE, RT_SUN, 0.0f, 4.0f, 0.05f, "%.2f", NULL, 0, VIDAT_AMOUNTS + 4,
+		"how strong the sunlight is" },
+	{ "r_rt_ao_range", "AO range", "128", CVAR_ARCHIVE, RT_AO, 16.0f, 1024.0f, 16.0f, "%.0f", NULL, 0, VIDAT_AMOUNTS + 5,
+		"how far a corner darkens, in map units" },
+	{ "r_rt_ao_min", "AO minimum", "0.4", CVAR_ARCHIVE, RT_AO, 0.0f, 1.0f, 0.05f, "%.2f", NULL, 0, VIDAT_AMOUNTS + 6,
+		"how dark a corner may get" },
+	{ "r_rt_ao_scale", "AO size", "0.5", CVAR_ARCHIVE, RT_AO, 0.25f, 1.0f, 0.25f, "%.2f", rt_ao_scale_names, 0, VIDAT_RT + 8,
+		"full: sharper, more GPU time" },
+	{ "r_rt_water_reflect", "reflection amount", "0.5", CVAR_ARCHIVE, RT_WATER, 0.0f, 1.0f, 0.05f, "%.2f", NULL, 0,
+		VIDAT_AMOUNTS + 7, "how much the water mirrors" },
+	{ "r_rt_water_normal", "water ripple", "0.08", CVAR_ARCHIVE, RT_WATER, 0.0f, 1.0f, 0.02f, "%.2f", NULL, 0,
+		VIDAT_AMOUNTS + 8, "how much waves bend the mirror" },
 };
 
 int
@@ -589,16 +550,6 @@ VidRules_RTControl(int i)
 		return NULL;
 	}
 	return &rt_controls[i];
-}
-
-vidrule_t
-VidRules_RTEntry(const char *renderer)
-{
-	if (VidRules_Renderer(renderer) != VIDREF_METAL)
-	{
-		return (vidrule_t){ 0, "needs the Metal renderer" };
-	}
-	return (vidrule_t){ 1, "shadows, sun, AO, water; applies live" };
 }
 
 /* TASK204: the settings optimizer's screen */
@@ -777,17 +728,17 @@ VidRules_RTItem(int i, const char *renderer, int available, int effect_on)
 	}
 	if (!available)
 	{
-		return (vidrule_t){ 0, "no ray tracing on this device" };
+		return (vidrule_t){ 0, "this device traces no rays" };
 	}
 	if (!c)
 	{
-		return (vidrule_t){ 1, "every setting here back to its default" };
+		return (vidrule_t){ 1, "these rows and the amounts; asks first" };
 	}
 	if (c->effect >= 0 && !effect_on)
 	{
 		return (vidrule_t){ 0, (c->effect < ARRSIZE(turn_on)) ? turn_on[c->effect] : "turn on its effect first" };
 	}
-	return (vidrule_t){ 1, "applies from the next frame" };
+	return (vidrule_t){ 1, c->help };
 }
 
 /*
@@ -804,6 +755,17 @@ static int
 PresInForce(int pres, const char *renderer, int available)
 {
 	return (VidRules_Renderer(renderer) == VIDREF_METAL) && (available || !rm_pres_needs_rt(pres));
+}
+
+/* what the presentation in use decides itself says so by the name that the list of ray tracing has for it */
+const char *
+VidRules_DecidedText(float presentation)
+{
+	static const char *const by[VIDPRES_COUNT] = {
+		"set by another setting", "effects does this itself", "Retro does this itself", "all light does this itself"
+	};
+
+	return by[VidRules_PresentationIndex(presentation)];
 }
 
 /* TASK188: whether Ray traced (RT-primary) is run */
@@ -896,7 +858,7 @@ VidRules_AOOn(const char *renderer, int available, float presentation, const cha
 	}
 	if (PresDecides(RT_AO, renderer, available, presentation, &v))
 	{
-		by = "off: set by the presentation";
+		by = VidRules_DecidedText(presentation);
 	}
 	on = rm_ao_read(v);
 	if (why)
@@ -925,11 +887,13 @@ VidRules_RTRow(int i, const char *renderer, int available, float presentation, f
 	{
 		on = VidRules_RTEffective(c->effect, renderer, available, presentation, effect_user);
 	}
+	/* TASK388: under Enhanced a switch is live: moving one writes them all as switches, and the stock light */
 	if (VidRules_Renderer(renderer) == VIDREF_METAL && available &&
-		(VidRules_RTOverridden(i, renderer, available, presentation) ||
+		((VidRules_RTOverridden(i, renderer, available, presentation) &&
+		!(c->effect < 0 && VidRules_PresentationIndex(presentation) == VIDPRES_ENHANCED)) ||
 		(c && PresReadsOff(c->effect, renderer, available, presentation))))
 	{
-		return (vidrule_t){ 0, "set by the presentation" };
+		return (vidrule_t){ 0, VidRules_DecidedText(presentation) };
 	}
 	return VidRules_RTItem(i, renderer, available, on);
 }
@@ -973,7 +937,7 @@ MetalFXDecidedAsked(const char *renderer, int available, float presentation, int
 	if (RTRetroInForce(renderer, presentation))
 	{
 		v = 0;
-		w = "set by the presentation";
+		w = VidRules_DecidedText(presentation);
 	}
 	else if (RTPrimaryInForce(renderer, available, presentation))
 	{
@@ -990,14 +954,14 @@ MetalFXDecidedAsked(const char *renderer, int available, float presentation, int
 		else if (!rm_fx_full(scale))
 		{
 			v = 2;
-			w = "set by the presentation: temporal";
+			w = "all light uses temporal";
 		}
 	}
 	/* TASK241: any other mode's is its table's row, as rm_pres_fx reads it */
 	else if (PresRow("r_metalfx", renderer, available, presentation, &row))
 	{
 		v = (int)row;
-		w = "set by the presentation";
+		w = VidRules_DecidedText(presentation);
 	}
 
 	if (why)
@@ -1083,7 +1047,7 @@ VidRules_MetalFXDecidedDn(const char *renderer, int available, float presentatio
 	{
 		if (why)
 		{
-			*why = "set by the denoiser: denoised";
+			*why = "set by the denoiser";
 		}
 		return 3;
 	}
@@ -1333,86 +1297,107 @@ VidRules_PresentationMode(int mode, const char *renderer, int available, int mod
 	return (vidrule_t){ 1, "the original look; your own settings" };
 }
 
-/* TASK241: the switches (rt_controls' rows) as the status text names them */
-static const char *const status_names[] = { "shadows", "sun", "AO", "the water", "the gun shadow" };
+/* TASK388: the one choice of ray tracing (vidrules.h) */
+static const struct { const char *name, *help; } lights[VIDLIGHT_COUNT] = {
+	{ "Retro", "a 16-bit look; set at the console" },
+	{ "off", "the light of 1997" },
+	{ "some effects", "set one by one on its page" },
+	{ "effects", "shadows, sun, dark corners and water" },
+	{ "all light", "traced light in place of the light maps" }
+};
 
-_Static_assert(ARRSIZE(status_names) == RT_GUNSHADOW + 1, "a switch without its name in the status text");
+_Static_assert(RT_GUNSHADOW + 1 == VIDRT_SWITCHES, "the switches are the first rows of rt_controls");
 
-/* TASK241: the n names as "a, b and c" */
-static void
-StatusList(const char *const *names, int n, char *buf, size_t len)
+const char *
+VidRules_LightName(int light)
 {
-	buf[0] = '\0';
-	for (int i = 0; i < n; i++)
-	{
-		const size_t at = strlen(buf);
-
-		snprintf(buf + at, len - at, "%s%s", (i == 0) ? "" : (i == n - 1) ? " and " : ", ", names[i]);
-	}
+	return (light >= 0 && light < VIDLIGHT_COUNT) ? lights[light].name : NULL;
 }
 
-/* TASK241: what the text names is what the mode's table reads off and on (Enhanced, all on, names none) */
-const char *
-VidRules_RTStatus(const char *renderer, int available, float presentation)
+/* all light draws with the temporal scaler, which not every platform has */
+int
+VidRules_LightListed(int light)
 {
-	/* one text for each mode: a caller may hold two */
-	static char text[VIDPRES_COUNT][160];
+	return light == VIDLIGHT_OFF || light == VIDLIGHT_EFFECTS || (light == VIDLIGHT_ALL && VidRules_Has(PLATITEM_TEMPORAL));
+}
+
+const char *
+VidRules_LightValue(int light, const char *cvar)
+{
+	float v = 0.0f;
+
+	if (light != VIDLIGHT_OFF && light != VIDLIGHT_EFFECTS && light != VIDLIGHT_ALL)
+	{
+		return NULL;
+	}
+	if (!strcmp(cvar, "r_presentation"))
+	{
+		return (light == VIDLIGHT_ALL) ? "3" : "0";
+	}
+	for (int i = 0; light != VIDLIGHT_ALL && i < VIDRT_SWITCHES; i++)
+	{
+		if (!strcmp(cvar, rt_controls[i].cvar))
+		{
+			/* the effects are what Enhanced turns on (common/rm_pres_table.h), as a preset writes them (VidRules_GfxValue) */
+			return (light == VIDLIGHT_EFFECTS && rm_pres_row(VIDPRES_ENHANCED, cvar, &v) && v != 0.0f) ? "1" : "0";
+		}
+	}
+	return NULL;
+}
+
+int
+VidRules_Light(const char *renderer, int available, float presentation, const float sw[VIDRT_SWITCHES])
+{
 	const int pres = VidRules_PresentationIndex(presentation);
-	const char *off[ARRSIZE(status_names) + 1], *on[ARRSIZE(status_names)];
-	char offs[80], ons[80];
-	int noff = 0, non = 0;
-	float v;
+	int off = 1, effects = 1;
 
-	for (int i = 0; i < ARRSIZE(status_names); i++)
+	if (pres == VIDPRES_RETRO && PresInForce(pres, renderer, available))
 	{
-		if (PresDecides(i, renderer, available, presentation, &v))
+		return VIDLIGHT_RETRO;
+	}
+	if (VidRules_Renderer(renderer) != VIDREF_METAL || !available)
+	{
+		return VIDLIGHT_OFF;
+	}
+	if (pres == VIDPRES_RTPRIMARY)
+	{
+		return VIDLIGHT_ALL;
+	}
+	for (int i = 0; i < VIDRT_SWITCHES; i++)
+	{
+		const int on = VidRules_RTEffective(i, renderer, available, presentation, sw[i]);
+
+		off = off && !on;
+		effects = effects && on == atoi(VidRules_LightValue(VIDLIGHT_EFFECTS, rt_controls[i].cvar));
+	}
+	return off ? VIDLIGHT_OFF : effects ? VIDLIGHT_EFFECTS : VIDLIGHT_SOME;
+}
+
+vidrule_t
+VidRules_LightRule(int light, const char *renderer, int available, int modemask)
+{
+	if (VidRules_Renderer(renderer) != VIDREF_METAL)
+	{
+		return (vidrule_t){ 0, "needs the Metal renderer" };
+	}
+	if (!available)
+	{
+		return (vidrule_t){ 0, "this device traces no rays" };
+	}
+	if (light == VIDLIGHT_ALL)
+	{
+		const vidrule_t mode = VidRules_PresentationMode(VIDPRES_RTPRIMARY, renderer, available, modemask);
+
+		if (!mode.enabled)
 		{
-			if (v != 0.0f)
-			{
-				on[non++] = status_names[i];
-			}
-			else
-			{
-				off[noff++] = status_names[i];
-			}
+			return mode;
 		}
 	}
-	if (noff == ARRSIZE(status_names))
+	if (light < 0 || light >= VIDLIGHT_COUNT)
 	{
-		off[0] = "the effects";
-		noff = 1;
+		return (vidrule_t){ light == -1, "off, effects, or all light traced" };
 	}
-	if (ScalerAlways(renderer, available, presentation) == 0)
-	{
-		off[noff++] = "the scaler";
-	}
-
-	if (noff)
-	{
-		StatusList(off, noff, offs, sizeof(offs));
-		StatusList(on, non, ons, sizeof(ons));
-		snprintf(text[pres], sizeof(text[pres]), "%s reads %s as off%s%s%s", pres_names[pres], offs, non ? ", " : "", ons,
-			non ? " on" : "");
-		/* a line of the panel has 40 letters: the shorter list alone, and "the rest" only where every switch is decided */
-		if (strlen(text[pres]) > VIDRULE_MAXTEXT)
-		{
-			const int all = (noff - (ScalerAlways(renderer, available, presentation) == 0) + non == ARRSIZE(status_names));
-
-			snprintf(text[pres], sizeof(text[pres]), "%s: %s%s", pres_names[pres], (non && all) ? ons : offs,
-				(non && all) ? " on, the rest off" : " off");
-		}
-		if (strlen(text[pres]) > VIDRULE_MAXTEXT)
-		{
-			snprintf(text[pres], sizeof(text[pres]), "%s turns some of these off", pres_names[pres]);
-		}
-		return text[pres];
-	}
-	if (non)
-	{
-		snprintf(text[pres], sizeof(text[pres]), "%s decides; your values are shown", pres_names[pres]);
-		return text[pres];
-	}
-	return "Esc: back; changes show at once";
+	return (vidrule_t){ VidRules_LightListed(light), lights[light].help };
 }
 
 /*
@@ -1439,29 +1424,33 @@ DebugViewEffect(int v)
 	return ((v > 0) && (v < ARRSIZE(tune_debug_effects))) ? tune_debug_effects[v] : -1;
 }
 
-/* the cvar first in each row: tests/check-cvar-docs.sh reads it as the row's name */
+/* the cvar first in each row: tests/check-cvar-docs.sh reads it as the row's name. A row that no page of these shows
+   (VIDAT_ELSEWHERE) stays: a saved set holds it, and the A/B side compares it */
 static const vidrt_control_t rt_tune[] = {
-	{ "r_rt_sun_angles", "sun elevation", "55 45", CVAR_ARCHIVE, RT_SUN, 0.0f, 90.0f, 5.0f, "%.0f", NULL, 1, 0 },
-	{ "r_rt_sun_angles", "sun azimuth", "55 45", CVAR_ARCHIVE, RT_SUN, 0.0f, 355.0f, 5.0f, "%.0f", NULL, 2, 0 },
-	{ "r_rt_ao_rays", "AO rays", "2", CVAR_ARCHIVE, RT_AO, 1.0f, 2.0f, 1.0f, NULL, tune_rays_names, 0, 0 },
-	{ "r_rt_water_hits", "water hits", "1", CVAR_ARCHIVE, RT_WATER, 0.0f, 1.0f, 1.0f, NULL, tune_hits_names, 0, 0 },
+	{ "r_rt_sun_angles", "sun height", "55 45", CVAR_ARCHIVE, RT_SUN, 0.0f, 90.0f, 5.0f, "%.0f", NULL, 1, VIDAT_AMOUNTS + 1,
+		"0 on the horizon, 90 overhead" },
+	{ "r_rt_sun_angles", "sun direction", "55 45", CVAR_ARCHIVE, RT_SUN, 0.0f, 355.0f, 5.0f, "%.0f", NULL, 2,
+		VIDAT_AMOUNTS + 2, "degrees round the map" },
+	{ "r_rt_ao_rays", "AO rays", "2", CVAR_ARCHIVE, RT_AO, 1.0f, 2.0f, 1.0f, NULL, tune_rays_names, 0, VIDAT_RT + 7,
+		"2 rays: less grain, more GPU time" },
+	{ "r_rt_water_hits", "reflection source", "1", CVAR_ARCHIVE, RT_WATER, 0.0f, 1.0f, 1.0f, NULL, tune_hits_names, 0,
+		VIDAT_RT + 9, "map surfaces costs more GPU time" },
 	/* TASK59 slice 2b: RT7's accumulation (and the denoise and the reflections' blur it runs), 0 off;
 	   up to the renderer's RM_RTT_ALPHA_MAX (0.98), in steps that hold the default 0.9 */
-	{ "r_rt_temporal", "accumulate", "0.9", CVAR_ARCHIVE, VIDTUNE_EFFECT_ACCUM, 0.0f, 0.98f, 0.02f, "%.2f", NULL, 0, 0 },
-	{ "r_rt_flatlight", "flat light", "0", 0, -1, 0.0f, 1.0f, 0.05f, "%.2f", NULL, 0, 0 },
-	{ "r_metalfx", "scaler", "0", CVAR_ARCHIVE, -1, 0.0f, 3.0f, 1.0f, NULL, tune_fx_names, 0, 0 },
-	{ "r_rt_shadows_show", "debug view", "0", 0, -1, 0.0f, 5.0f, 1.0f, NULL, tune_debug_names, VIDTUNE_PART_DEBUG, 0 },
-	{ "r_presentation", "presentation", "0", CVAR_ARCHIVE, -1, 0.0f, 3.0f, 1.0f, NULL, pres_names, 0, 1 },
-	/* TASK196 (HD5): live, held in the presets and the A/B; greyed by VidRules_Hdr */
-	{ "r_hdr", "HDR", "0", CVAR_ARCHIVE, -1, 0.0f, 1.0f, 1.0f, NULL, hdr_names, 0, 0 },
-	{ "r_hdr_peak", "HDR peak", "4", CVAR_ARCHIVE, -1, VIDHDR_PEAK_MIN, VIDHDR_PEAK_MAX, VIDHDR_PEAK_STEP, "%.1f",
-		NULL, 0, 0 },
-	/* TASK203: the 3D view's size under a scaler, held in the presets and the A/B (the settings optimizer turns it) */
-	{ "r_metalfx_scale", "MetalFX scale", "0", CVAR_ARCHIVE, -1, 0.0f, 1.0f, 0.05f, "%.2f", NULL, 0, 0 },
+	{ "r_rt_temporal", "accumulate", "0.9", CVAR_ARCHIVE, VIDTUNE_EFFECT_ACCUM, 0.0f, 0.98f, 0.02f, "%.2f", NULL, 0,
+		VIDAT_RT + 10, "blends the last frames' rays; 0 off" },
+	{ "r_rt_flatlight", "flat light", "0", 0, -1, 0.0f, 1.0f, 0.05f, "%.2f", NULL, 0, VIDAT_TUNE + 1,
+		"grey in place of the lightmaps" },
+	{ "r_metalfx", "scaler", "0", CVAR_ARCHIVE, -1, 0.0f, 3.0f, 1.0f, NULL, tune_fx_names, 0, VIDAT_ELSEWHERE, NULL },
+	{ "r_rt_shadows_show", "debug view", "0", 0, -1, 0.0f, 5.0f, 1.0f, NULL, tune_debug_names, VIDTUNE_PART_DEBUG,
+		VIDAT_TUNE + 2, "one effect alone, while it is on" },
+	/* TASK196 (HD5) */
+	{ "r_hdr", "HDR", "0", CVAR_ARCHIVE, -1, 0.0f, 1.0f, 1.0f, NULL, hdr_names, 0, VIDAT_ELSEWHERE, NULL },
+	{ "r_hdr_peak", "HDR peak", "4", CVAR_ARCHIVE, -1, VIDHDR_PEAK_MIN, VIDHDR_PEAK_MAX, VIDHDR_PEAK_STEP, "%.1f", NULL, 0,
+		VIDAT_ELSEWHERE, NULL },
+	/* TASK203: the 3D view's size under a scaler (the settings optimizer turns it) */
+	{ "r_metalfx_scale", "MetalFX scale", "0", CVAR_ARCHIVE, -1, 0.0f, 1.0f, 0.05f, "%.2f", NULL, 0, VIDAT_ELSEWHERE, NULL },
 };
-
-_Static_assert(sizeof(rt_tune) / sizeof(rt_tune[0]) <= VIDTUNE_MAX_ROWS,
-	"the tuning screen holds VIDTUNE_MAX_ROWS rows: raise it with a new row");
 
 int
 VidRules_TuneNum(void)
@@ -1488,50 +1477,23 @@ VidRules_TuneItem(int i, const char *renderer, int available, int effect_on)
 	{
 		return (vidrule_t){ 0, "unknown item" };
 	}
-	/* the HDR rows: the tuning rules have no headroom reading, so greyed; the menu calls VidRules_Hdr with it */
-	if (VidRules_HdrItem(c->cvar) >= 0)
-	{
-		return VidRules_Hdr(VidRules_HdrItem(c->cvar), renderer, VIDPLAT_MAC, -1.0f, 0.0f, 0.0f);
-	}
 	if (VidRules_Renderer(renderer) != VIDREF_METAL)
 	{
 		return (vidrule_t){ 0, "needs the Metal renderer" };
 	}
-	/* the scaler and the presentation need no ray tracing of their own */
-	if (!strcmp(c->cvar, "r_metalfx"))
-	{
-		return (vidrule_t){ 1, "denoised needs a traced effect" };
-	}
-	if (!strcmp(c->cvar, "r_metalfx_scale"))
-	{
-		return (vidrule_t){ 1, "3D view's size; 0 the device's default" };
-	}
-	if (c->restart)
-	{
-		return (vidrule_t){ 1, VidRules_AppliesText(c->cvar, renderer) };
-	}
 	if (!available)
 	{
-		return (vidrule_t){ 0, "no ray tracing on this device" };
+		return (vidrule_t){ 0, "this device traces no rays" };
 	}
 	if (c->effect >= 0 && !effect_on)
 	{
 		return (vidrule_t){ 0, (c->effect < ARRSIZE(turn_on)) ? turn_on[c->effect] : "turn on its effect first" };
 	}
-	if (c->effect == VIDTUNE_EFFECT_ACCUM)
+	if (c->effect == VIDTUNE_EFFECT_ACCUM && !effect_on)
 	{
-		return effect_on ? (vidrule_t){ 1, "blends the last frames' rays; 0 off" } :
-			(vidrule_t){ 0, "turn on shadows, sun, AO or water first" };
+		return (vidrule_t){ 0, "turn on shadows, sun, AO or water first" };
 	}
-	if (c->part == VIDTUNE_PART_DEBUG)
-	{
-		return (vidrule_t){ 1, "one effect alone, while it is on" };
-	}
-	if (!strcmp(c->cvar, "r_rt_flatlight"))
-	{
-		return (vidrule_t){ 1, "grey in place of the lightmaps" };
-	}
-	return (vidrule_t){ 1, "applies from the next frame" };
+	return (vidrule_t){ 1, c->help };
 }
 
 int
@@ -1566,7 +1528,7 @@ PresetRow(int i)
 	}
 	for (int j = 0; j < ARRSIZE(rt_tune); j++)
 	{
-		if (rt_tune[j].part == 2 || rt_tune[j].part == VIDTUNE_PART_DEBUG || rt_tune[j].restart)
+		if (rt_tune[j].part == 2 || rt_tune[j].part == VIDTUNE_PART_DEBUG)
 		{
 			continue;
 		}
@@ -1874,6 +1836,11 @@ OptResNumber(const char *v, float *f)
 static const char *
 OptResLabel(const vidrt_control_t *c)
 {
+	/* "reflection source: map surfaces -> picture only" is longer than the 40 letters of a small screen's line */
+	if (c && !strcmp(c->cvar, "r_rt_water_hits"))
+	{
+		return "reflection";
+	}
 	return !strcmp(c->cvar, "r_metalfx") ? "MetalFX scaler" : c->label;
 }
 

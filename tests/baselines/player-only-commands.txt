@@ -132,6 +132,8 @@ write src/client/menu/optimize.c Opt_SpeedLook 2 fixed values, or for r_presenta
 write src/client/menu/rtpreset.c RTP_Publish 1 the player's or a default: RTPreset_RowValue leaves a server's out
 write src/client/menu/rtpreset.c RTPreset_Load 1 the preset file's, which holds no server's value
 write src/client/menu/rtpreset.c RTPreset_LoadSet 1 the player's, "keep": the optimizer's own, or a row of the B side
+write src/client/menu/videomenu.c RTWrite 1 the player's: the value of the row of the ray tracing pages, or of "ray tracing...", that they moved, or the default that they chose with "reset ray tracing"
+write src/client/menu/videomenu.c RowPairWrite 1 the player's: the number that they moved, "sun height" or "sun direction", beside the other one of r_rt_sun_angles
 write src/client/menu/videomenu.c ApplyChanges 1 the player's choice in a list: a fixed name or a number
 write src/client/menu/videomenu.c ApplyFilter 1 the player's: a fixed name
 write src/client/menu/videomenu.c AskAnswer 1 the player's: the same choice, which they keep
@@ -141,9 +143,7 @@ write src/client/menu/videomenu.c GfxWrite 1 the player's choice: a number
 write src/client/menu/videomenu.c OptRun 2 a number, with or without "ms": the player's if they edited it, else carried (FIX443)
 write src/client/menu/videomenu.c OptWriteRank 1 the player's: fixed words
 write src/client/menu/videomenu.c PutBack 1 carried: the number that an item's value took the place of (FIX443)
-write src/client/menu/videomenu.c RTResetDefaults 1 the player's: fixed values
 write src/client/menu/videomenu.c ScreenBack 1 carried: the renderer, the mode and fullscreen from before the try
-write src/client/menu/videomenu.c TuneChanged 1 the player's: two numbers, the other one as it was, or the default's where Metal does not take it
 write src/client/menu/videomenu.c VID_MenuHoldScreen 1 carried: the same three, around the write of config.cfg
 write src/client/menu/videomenu.c VID_MenuRestarted 1 the renderer that ran before; one that a server named only over a server's
 write src/client/refresh/metal/rm_fxscene.c RM_FX_Init 2 a number, and the GPU's family and name

@@ -141,6 +141,10 @@ typedef struct
 	qboolean	abs;
 
 	qboolean by_server; /* the value that the last step changed was a server's, for the page's callback (FIX443) */
+
+	/* for a value that is not the whole cvar, one number of two: how it is read, and written as the player's; NULL: it is */
+	float (*read)(const void *self);
+	void (*write)(void *self, float value);
 } menuslider_s;
 
 typedef struct

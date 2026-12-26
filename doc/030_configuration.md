@@ -19,16 +19,29 @@ in a box. The settings and the savegames stay as they were.
 
 On a Mac or an Apple device whose GPU traces rays, the Metal renderer
 can add ray-traced effects, all off by default so
-the stock look is kept. Video options > Ray tracing turns each one on or
-off (shadows of the dynamic lights, sun, ambient occlusion, water
-reflections, gun shadow) and tunes them with sliders (sun floor and
-scale, AO range and minimum, water reflect and ripple, and AO scale as
-a choice of full, 1/2 or 1/3). A change
-shows on the next frame, with no `vid_restart`, and the 3D view behind
-the screen is not dimmed, so the effect can be judged while it is
-changed. Every value is saved with the configuration. The entry is
-greyed under another renderer (a library of your own), every item on a device without ray
-tracing, and a slider while its effect is off, each with its reason on
+the stock look is kept. "ray tracing..." of the video menu is the one
+choice: "off" is the light of 1997; "effects" adds shadows of the dynamic
+lights, sun, darker corners and water that mirrors the room; "all light"
+traces the light in place of the light maps. "off" and "effects" show in the
+next frame, with no `vid_restart`; "all light" restarts the renderer when you leave the page,
+and its line says so. The name of the row opens the page "Ray tracing", with a
+switch for each effect ("shadows", "sun", "ambient occlusion", "water
+reflections", "gun shadow"), the "denoiser", "AO rays", "AO size", "reflection
+source" and "accumulate". With only some of them on, the row says "some
+effects"; step past it to "off", "effects" or "all light", and "some
+effects" stays in the list until you quit and brings your own switches
+back. "all light" keeps them too. "amounts..." opens the page
+"Ray tracing: amounts" with eight sliders: "sun height", "sun direction",
+"sun floor", "sun scale", "AO range", "AO minimum", "reflection amount" and
+"water ripple". "tuning..." has the debug views and the comparison of two
+sets of values, and "optimizer..." looks for the settings that reach a
+frame rate. "reset ray tracing" asks first, then puts every row of both
+pages back to its default. The 3D view behind
+the pages is not dimmed, so the effect can be judged while it is
+changed. Every value is saved with the configuration. The row is
+greyed, and shut, under another renderer (a library of your own). On a device without ray
+tracing it is greyed too, but its page can be looked at. Under "all light" the switches that
+it decides are greyed, and so is a row while its effect is off, each with its reason on
 the status bar. The cvars are described in `040_cvarlist.md`, under
 `r_rt_`.
 
@@ -145,16 +158,11 @@ look with HDR, its line says so ("30 fps, Balanced+HDR").
 Stepping through the presets writes nothing. The one
 shown is written as you leave the page, or as you open "render
 options...", "ray tracing..." or "preset actions..." from it. An item of
-the page that you move after you picked the preset, "presentation", keeps
+the page that you move after you picked the preset, "ray tracing...", keeps
 your value: the rest of the preset is in force, and the preset's item then
 reads Custom, unless what you chose is what the preset draws. So it does
 after you change "anisotropy", "fine models" or "fine textures..." on the
 pages behind "preset actions...".
-
-"presentation" says what is drawn. Under a preset with an Enhanced look it
-reads "Enhanced"; a step to "Stock" turns the four effects of the next
-paragraph off, and a step to "Enhanced" turns them on. "Stock" with the line
-"stock light; effects by their switches" means that you have some of them on.
 
 A preset sets the ray tracing switches too: "shadows", "sun", "ambient
 occlusion" and "water reflections" are on in an Enhanced look and off in the
@@ -366,8 +374,8 @@ The new sound effects can be disabled with:
 
 ### Renderer
 
-The Metal renderer can be set to give a classic look and feel. "Retro" of
-the video menu's "presentation" (`r_presentation 2`) does it in one step;
+The Metal renderer can be set to give a classic look and feel. The *Retro*
+look, `r_presentation 2` at the console and then `vid_restart`, does it in one step;
 the cvars below do it one by one.
 
 * `cl_lights`: Set to `0` to disable the dynamic lighting.

@@ -294,6 +294,70 @@ TEST(rtpreset_unset_cvars_stay_unset)
 	Restore();
 }
 
+/*
+ * TASK388: a saved set of an earlier build loads as before, and one that this build writes has the same lines, which is
+ * what an earlier build loads: the names, in order, are those that the build before this one had (b207020fa), though the
+ * rows of the scaler, its scale and HDR have left the page that wrote them.
+ */
+TEST(rtpreset_of_an_earlier_build)
+{
+	static const char *const rows[][2] = {
+		{ "r_rt_shadows", "1" }, { "r_rt_sun", "1" }, { "r_rt_ao", "0" }, { "r_rt_water", "1" }, { "r_rt_gunshadow", "1" },
+		{ "r_rt_sunfloor", "0.25" }, { "r_rt_sunscale", "1.5" }, { "r_rt_ao_range", "512" }, { "r_rt_ao_min", "0.2" },
+		{ "r_rt_ao_scale", "1" }, { "r_rt_water_reflect", "0.75" }, { "r_rt_water_normal", "0.5" },
+		{ "r_rt_sun_angles", "30 270" }, { "r_rt_ao_rays", "1" }, { "r_rt_water_hits", "0" }, { "r_rt_temporal", "0.5" },
+		{ "r_rt_flatlight", "0.1" }, { "r_metalfx", "2" }, { "r_hdr", "1" }, { "r_hdr_peak", "2.5" },
+		{ "r_metalfx_scale", "0.75" },
+	};
+	const int num = (int)(sizeof(rows) / sizeof(rows[0]));
+	char path[MAX_OSPATH], line[256], text[4096] = "// rt preset earlier\n";
+	FILE *f;
+	int n = 0;
+
+	T_EQ_INT(VidRules_PresetNum(), num);
+	FreshTable(1);
+	Cvar_Get("r_rt_ab", "", 0);
+	for (int i = 0; i < num; i++)
+	{
+		snprintf(line, sizeof(line), "set %s \"%s\"\n", rows[i][0], rows[i][1]);
+		Q_strlcat(text, line, sizeof(text));
+		T_EQ_STR(VidRules_PresetCvar(i, NULL), rows[i][0]);
+	}
+	snprintf(path, sizeof(path), "%s/presets/rt-earlier.cfg", t_tmpdir());
+	FS_CreatePath(path);
+	f = fopen(path, "w");
+	RTP_REQUIRE(f != NULL);
+	fputs(text, f);
+	fclose(f);
+	T_EQ_INT(RTPreset_Load("earlier"), 1);
+	for (int i = 0; i < num; i++)
+	{
+		T_EQ_STR(Cvar_VariableString(rows[i][0]), rows[i][1]);
+	}
+
+	/* and written: a set line for each, in that order, and nothing else but comments */
+	T_EQ_INT(RTPreset_Save("later"), 1);
+	snprintf(path, sizeof(path), "%s/presets/rt-later.cfg", t_tmpdir());
+	f = fopen(path, "r");
+	RTP_REQUIRE(f != NULL);
+	while (fgets(line, sizeof(line), f))
+	{
+		char want[256];
+
+		if (!strncmp(line, "//", 2) || line[0] == '\n')
+		{
+			continue;
+		}
+		RTP_REQUIRE(n < num);
+		snprintf(want, sizeof(want), "set %s \"%s\"\n", rows[n][0], rows[n][1]);
+		T_EQ_STR(line, want);
+		n++;
+	}
+	fclose(f);
+	T_EQ_INT(n, num);
+	Restore();
+}
+
 /* TASK203: the 3D view's scale is a preset row; a preset without its line keeps the current value */
 TEST(rtpreset_scale_row)
 {
@@ -302,11 +366,9 @@ TEST(rtpreset_scale_row)
 
 	const int last = VidRules_TuneNum() - 1;
 
-	/* a tuning row too: the scaler's rule, which needs no ray tracing, and Retro reads it out with the scaler */
+	/* Retro reads it out with the scaler */
 	T_CHECK(VidRules_IsPresetCvar("r_metalfx_scale"));
 	T_EQ_STR(VidRules_TuneControl(last)->cvar, "r_metalfx_scale");
-	T_EQ_INT(VidRules_TuneItem(last, "metal", 0, 0).enabled, 1);
-	T_EQ_INT(VidRules_TuneItem(last, "mylib", 1, 1).enabled, 0);
 	T_CHECK(VidRules_TuneOverridden(last, "metal", 0, 2) && !VidRules_TuneOverridden(last, "metal", 0, 0));
 	FreshTable(1);
 	Cvar_Get("r_rt_ab", "", 0);

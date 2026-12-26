@@ -91,12 +91,7 @@ An older build that gets the new `config.cfg` (read in its code, not run):
 
 - The plan draws the switches under "all light" as chosen by the preset. Writing them would overwrite values that show nothing
   there, so they are left alone, and count as the preset's for the mark while that light is on.
-- The row "presentation" is on Video until slice 5, and says what is drawn, not what the cvar holds. With `r_presentation 0` and
-  the four switches on, as a preset writes it, it reads "Enhanced"; with some of them on "Stock", and its line is "stock
-  light; effects by their switches". A step from there to "Stock" turns the four off, so the preset reads Custom, "Balanced but
-  for: ray tracing", and "go back to" turns them on again. A step to "Enhanced" writes `r_presentation 1`, which draws the four
-  whatever their switches hold: the player's own stay as they are, and under Balanced the preset is in force again. "Stock"
-  chosen while a preset waits to be written keeps its effects off. The tuning page has the cvar itself, "Stock" for 0.
+- The row "presentation" of Video went with slice 5, [TASK388](TASK388.md): "ray tracing..." says what is on, however it was turned on.
 - "on" of "fine models" and "fine textures" is any number but 0, as the renderer reads it: `r_md5 2` from a console line does not
   make a preset Custom.
 - "pick it again to fit" is still a move away and back; slice 7 makes it Enter. "go back to" fits it too, once a value was
@@ -109,9 +104,6 @@ and off, by hand and back; restarts; an older build's save for each preset, with
 full save; each cvar of the table changed under Balanced, with its line and its marks; the longest save.
 `tests/unit/test_vidrules.c`: the marks of each look, the line for each set of changed settings, both words. `tests/menu/menurows.h`:
 "go back to" by key, gamepad, a pinch and a tap, and a finger that was down before the row changed.
-`gfxback_presentation_says_what_is_on`: the row "presentation", its line and the switches, set by hand and under each preset, with
-a step to the other light, "go back to" and the player's own after it. Red before: under Balanced and Quality it said "Stock",
-"the original look; your own settings", while the four effects were on.
 
 Red before: with the presets leaving the switches alone, as the build before did, `gfxback_the_switches_are_the_presets`
 fails for each preset and each switch: a shadow that was on is on under Performance. The mutant `mpreset` of

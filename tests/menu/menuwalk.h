@@ -34,17 +34,12 @@ static const struct { const char *page, *item; const char *has; } differs[] = {
 	{ "m_banner_video", "apply", "1000" },
 	{ "m_banner_video", "yes, keep it", "1000" },	/* the question after "apply" */
 	{ "m_banner_video", "no, go back", "1000" },
-	{ "m_banner_video", "presentation=Ray traced", "1110" },	/* it draws with the temporal scaler */
-	{ "m_banner_video", "presentation=Ray traced (n/a)", "0001" },
+	{ "m_banner_video", "ray tracing...=all light", "1110" },	/* it draws with the temporal scaler */
 	{ "Render options", "MetalFX scaler=temporal", "1110" },
 	{ "Render options", "MetalFX scaler=denoised", "1110" },
-	{ "Render options", "denoiser=MetalFX", "1110" },
+	{ "Ray tracing", "denoiser=MetalFX", "1110" },
 	{ "Render options", "HDR", "1100" },
 	{ "Render options", "HDR peak", "1100" },
-	{ "Tuning", "scaler=temporal", "1110" },
-	{ "Tuning", "scaler=denoised", "1110" },
-	{ "Tuning", "HDR", "1100" },
-	{ "Tuning", "HDR peak", "1100" },
 	{ "Optimizer", "HDR", "1100" },
 	{ "Optimizer", "denoising", "1110" },
 };
@@ -55,13 +50,19 @@ static int walk_nseen, walk_plat, walk_pages, walk_faults;
 static struct { const menuframework_s *m; char *shows; } walk_visited[128];	/* the pages, and every letter of each */
 /* what asks before it does something: its help line is another one after the first press. On which platforms it was seen */
 static struct { const char *item; int seen; } walk_asks[] = { { "run", 0 }, { "fit to this Mac", 0 }, { "measure speed", 0 },
-	{ "reset to defaults", 0 } };
+	{ "reset to defaults", 0 }, { "reset ray tracing", 0 } };
 static const screen_t walk_sizes[] = { { 320, 240, 1 }, { 640, 480, 2 }, { 1280, 720, 3 }, { 2250, 1146, 3 }, { 1137, 1923, 3 } };
 
 static const char *
 WalkId(const menuframework_s *m)
 {
 	const menucommon_s *first = m->nitems ? m->items[0] : NULL;
+
+	/* its title says what is on, after the name */
+	if (m->title && !strncmp(m->title, "Ray tracing: ", 13) && strcmp(m->title, "Ray tracing: amounts"))
+	{
+		return "Ray tracing";
+	}
 
 	return m->banner ? m->banner : m->title ? m->title : (first && first->name) ? first->name : "(no name)";
 }
