@@ -1,9 +1,10 @@
 #!/bin/sh
-# Re-run, once, a CI run whose jobs failed only because no hosted runner
-# took them (PERF9, docs/runbook/PERF9.md). Called by
-# .github/workflows/ci-capacity-rerun.yml with the id of a completed run of
-# attempt 1 that failed or was cancelled; tests/check-capacity-rerun.sh
-# checks it against a stub gh.
+# Start a CI run again whose jobs failed only because no hosted runner took
+# them, at most max_restarts times (below: the one place of that number;
+# PERF9 and PERF17, docs/runbook/PERF9.md). Called by
+# .github/workflows/ci-capacity-rerun.yml with the id of a run of which an
+# attempt, whichever, failed or was cancelled;
+# tests/check-capacity-rerun.sh checks it against a stub gh.
 #
 # The decision is "rerun" only when the run's latest attempt has at least one
 # job that is not success, skipped or neutral (failure, cancelled, timed_out,
@@ -15,16 +16,22 @@
 #     message contains "was not acquired by Runner".
 # A job's own code can write that text into an annotation (::error::), but
 # only a job that got a runner runs code, and such a job fails the first two
-# tests. Before the re-run, the run must still be at attempt 1, and no newer
-# run of the same workflow for the same branch and event may exist
-# ("superseded": a re-run would re-enter the concurrency group and could
-# cancel that newer run). Anything else is "skip": a job that got a runner or
-# has steps, a job without that annotation, a mix, no failed job, a later
-# attempt, a newer run, a listing without the run itself, a branch name outside [A-Za-z0-9._/-], and any
+# tests. The run's attempt number is the only counter: attempt N had N - 1
+# restarts, whoever asked for them. Above max_restarts the answer is "skip",
+# and the line says that the limit is reached. No newer run of the same
+# workflow for the same branch and event may exist ("superseded": a re-run
+# would re-enter the concurrency group and could cancel that newer run), and
+# just before the re-run the run must still be at the attempt that was read
+# first. Anything else is "skip": a job that got a runner or has steps, a job
+# without that annotation, a mix, no failed job, a newer run, a listing
+# without the run itself, a branch name outside [A-Za-z0-9._/-], and any
 # failure to read the API. It never re-runs on doubt. On "rerun" it calls
-# "gh run rerun <id> --failed" once.
-# Either way it prints one line, "capacity-rerun: run <id>: <decision>:
-# <reason>", and appends it to $GITHUB_STEP_SUMMARY when that is set.
+# "gh run rerun <id> --failed" once. When that call fails because somebody
+# else started the run again meanwhile, that is a "skip" too, status 0; when
+# it fails otherwise, the status is 1.
+# Either way it prints one line, "capacity-rerun: run <id> attempt <N>:
+# <decision>: <reason>", and appends it to $GITHUB_STEP_SUMMARY when that is
+# set.
 #
 # Needs gh (GH_TOKEN, GH_REPO), sh, mktemp, grep, sed and rm.
 # Usage: .github/scripts/capacity-rerun.sh RUN_ID
@@ -32,6 +39,9 @@ set -u
 LC_ALL=C
 export LC_ALL
 me=capacity-rerun
+# The limit: the restarts of one run, by anybody, after which this script
+# starts it no more.
+max_restarts=10
 marker='was not acquired by Runner'
 
 [ $# -eq 1 ] || { echo "$me: usage: $0 RUN_ID" >&2; exit 2; }
@@ -50,8 +60,9 @@ case ${GH_REPO:-} in
 	;;
 esac
 
+attempt=unknown
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/capacity-rerun.XXXXXX") || {
-	echo "$me: run $id: skip: no temporary directory"
+	echo "$me: run $id attempt $attempt: skip: no temporary directory"
 	exit 0
 }
 trap 'rm -rf "${tmp:?}"' EXIT
@@ -60,13 +71,35 @@ trap 'exit 1' HUP INT TERM
 # say DECISION REASON: the one log line, also to the step summary.
 say()
 {
-	line="$me: run $id: $1: $2"
+	line="$me: run $id attempt $attempt: $1: $2"
 	printf '%s\n' "$line"
 	if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
 		printf '%s\n' "$line" >> "$GITHUB_STEP_SUMMARY"
 	fi
 }
 
+# The run as it is now: its attempt, workflow, event and branch, one
+# tab-separated line (@tsv escapes a tab or newline inside a value, and the
+# checks below refuse the backslash).
+tab=$(printf '\t')
+run_jq='[.run_attempt, .workflow_id, .event, (.head_branch // "")] | @tsv'
+if ! gh api "repos/$GH_REPO/actions/runs/$id" --jq "$run_jq" \
+	> "$tmp/run" < /dev/null; then
+	say skip "the run could not be read"
+	exit 0
+fi
+IFS=$tab read -r now wf event branch extra < "$tmp/run" || true
+case $now in '' | *[!0-9]*)
+	say skip "the run could not be read"
+	exit 0
+	;;
+esac
+attempt=$now
+case $wf in '' | *[!0-9]*)
+	say skip "the run could not be read"
+	exit 0
+	;;
+esac
 # Every job of the latest attempt whose conclusion is not success, skipped or
 # neutral (what "gh run rerun --failed" re-runs: failure, cancelled, timed_out,
 # and a job not yet completed, which is doubt), one line each:
@@ -109,29 +142,9 @@ if [ "$n" -eq 0 ]; then
 	exit 0
 fi
 
-# The run as it is now: its attempt, workflow, event and branch, one
-# tab-separated line (@tsv escapes a tab or newline inside a value, and the
-# checks below refuse the backslash).
-tab=$(printf '\t')
-run_jq='[.run_attempt, .workflow_id, .event, (.head_branch // "")] | @tsv'
-if ! gh api "repos/$GH_REPO/actions/runs/$id" --jq "$run_jq" \
-	> "$tmp/run" < /dev/null; then
-	say skip "the run could not be read"
-	exit 0
-fi
-IFS=$tab read -r attempt wf event branch rest < "$tmp/run" || true
-case $attempt in '' | *[!0-9]*)
-	say skip "the run could not be read"
-	exit 0
-	;;
-esac
-case $wf in '' | *[!0-9]*)
-	say skip "the run could not be read"
-	exit 0
-	;;
-esac
-if [ "$attempt" -ne 1 ]; then
-	say skip "the run is at attempt $attempt"
+# The limit. A test that cannot compare the two numbers ends here too.
+if ! [ "$attempt" -le "$max_restarts" ]; then
+	say skip "the limit of $max_restarts restarts is reached"
 	exit 0
 fi
 case $event in '' | *[!a-z_]*)
@@ -144,7 +157,7 @@ case $branch in '' | *[!A-Za-z0-9._/-]*)
 	exit 0
 	;;
 esac
-if [ -n "${rest:-}" ]; then
+if [ -n "${extra:-}" ]; then
 	say skip "the run could not be read"
 	exit 0
 fi
@@ -177,8 +190,27 @@ if [ "$seen" != 1 ]; then
 	exit 0
 fi
 
+# now_at: the run's attempt at this moment, or nothing.
+now_at()
+{
+	gh api "repos/$GH_REPO/actions/runs/$id" --jq .run_attempt < /dev/null
+}
+
+# What was read above is of one attempt only while the run stays at it.
+now=$(now_at) || now=
+if [ "$now" != "$attempt" ]; then
+	say skip "the run is now at attempt ${now:-unknown}"
+	exit 0
+fi
+
 if ! gh run rerun "$id" --failed < /dev/null; then
+	# Somebody else's restart came first: GitHub refused this one.
+	now=$(now_at) || now=
+	if [ "${now:-0}" -gt "$attempt" ]; then
+		say skip "somebody else started attempt $now"
+		exit 0
+	fi
 	say skip "gh run rerun failed"
 	exit 1
 fi
-say rerun "$n job(s) not acquired by a hosted runner, no steps"
+say rerun "$n job(s) not acquired by a hosted runner, no steps; restart $attempt of $max_restarts"
