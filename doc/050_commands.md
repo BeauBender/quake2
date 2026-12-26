@@ -249,7 +249,9 @@ before.
 * **condump <name>**: Writes the console's text to `<name>.txt` in the <a id="condump"></a>
   write directory. The directories of the name are made, but a name that
   needs a directory that is not there yet and has a `.` in its name is
-  refused, and nothing is made. A file of that name is replaced. Only you may give
+  refused, and nothing is made. With a directory in its name, but for `save/`,
+  the file can be downloaded from a server that has downloads on
+  (`allow_download`). A file of that name is replaced. Only you may give
   the command, since `exec` would run what a server had printed as your own words:
   in the lines in which [record](#no-replace) replaces no file, it writes none.
 

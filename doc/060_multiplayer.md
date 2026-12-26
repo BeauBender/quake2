@@ -36,6 +36,10 @@ and port it was given, so a server that answers from a different address
 `sv_downloadserver` is no longer read; the server does not advertise an
 HTTP download address.
 
+The `allow_download` settings say which files a server gives out. With
+`allow_download_maps 0` that is no sky and no wall textures either, and with
+`allow_download_models 0` no sprites. A server never gives out a savegame.
+
 
 
 ## Map rotation

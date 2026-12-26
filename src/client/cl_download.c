@@ -759,26 +759,16 @@ CL_DownloadHasExtension(const char *filename, const char *ext)
 }
 
 /*
- * True if the name's first directory is save/, where the savegames are.
- * A volume that folds case opens it by any spelling that folds to it, one
- * with U+017F (LATIN SMALL LETTER LONG S) included, so a first directory
- * with a byte outside ASCII counts too: no stock directory has one.
- * CL_Download_f leaves a backslash in the name, so one ends it as well.
+ * True if the name's first directory is save/, where the savegames are, by
+ * the rule that a server asks too (FIX539). One with a byte outside ASCII
+ * counts here whatever it spells: no stock directory has one.
  */
 static qboolean
 CL_DownloadIntoSave(const char *filename)
 {
-	size_t i, len = strcspn(filename, "/\\");
+	const dlkind_t kind = FS_DownloadKind(filename);
 
-	for (i = 0; i < len; i++)
-	{
-		if ((unsigned char)filename[i] >= 0x80)
-		{
-			return true;
-		}
-	}
-
-	return (len == 4) && (Q_strncasecmp(filename, "save", 4) == 0);
+	return (kind == DL_SAVE) || (kind == DL_UNSURE);
 }
 
 /*
