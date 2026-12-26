@@ -7744,7 +7744,7 @@ static qboolean
 Walk_BindingScreen(const menuframework_s *m)
 {
 	return m->key == Keys_MenuKey || m->key == MultiplayerKeys_MenuKey ||
-		m->key == ControllerButtons_MenuKey || m->key == ControllerAltButtons_MenuKey;
+		m->key == ControllerButtons_MenuKey;
 }
 
 /* the screen at <depth> is on top, as it was */

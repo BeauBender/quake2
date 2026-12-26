@@ -228,6 +228,13 @@ if ! { $cc $sflags $inc $defs -I"${tmp:?}" -Wno-unused-parameter -Wno-sign-compa
 	echo "check-video-menu: the host test of menu.c does not build"
 	exit 1
 fi
+# TASK390: the walk by the six inputs of a remote is in test builds alone, which nothing else compiles
+# shellcheck disable=SC2086 # inc and defs are word lists
+if ! $cc -w $inc $defs -DYQ2_INPUT_PROBE -fsyntax-only src/client/menu/menu.c > "${tmp:?}/cc.out" 2>&1; then
+	cat "${tmp:?}/cc.out"
+	echo "check-video-menu: menu.c does not build with YQ2_INPUT_PROBE"
+	exit 1
+fi
 
 # run_bounded <binary>: runs one host test as a simple background command
 # (so the pid the watchdog kills is the test's own, never a subshell that
