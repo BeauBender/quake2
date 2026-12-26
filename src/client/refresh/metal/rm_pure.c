@@ -3686,26 +3686,29 @@ rm_alias_shade(int flags, int rdflags, const float *point, float time, float ove
 	}
 }
 
-/* from gl1_main.c, R_SetLightLevel: pick the greatest component */
+/*
+ * from gl1_main.c, R_SetLightLevel: pick the greatest component. The client
+ * sends the level as one byte, in which one below 0 would be bright and one
+ * above 255 dark, so it is held between the two (FIX538).
+ */
 float
 rm_light_level(const float *shadelight)
 {
-	if (shadelight[0] > shadelight[1])
-	{
-		if (shadelight[0] > shadelight[2])
-		{
-			return 150 * shadelight[0];
-		}
+	float level = shadelight[0];
 
-		return 150 * shadelight[2];
+	if (shadelight[1] > level)
+	{
+		level = shadelight[1];
 	}
 
-	if (shadelight[1] > shadelight[2])
+	if (shadelight[2] > level)
 	{
-		return 150 * shadelight[1];
+		level = shadelight[2];
 	}
 
-	return 150 * shadelight[2];
+	level *= 150;
+
+	return (level < 0) ? 0 : (level > 255) ? 255 : level;
 }
 
 /* from gl1_mesh.c: shadedots = r_avertexnormal_dots[((int)(angles[1] * (SHADEDOT_QUANT / 360.0))) & (SHADEDOT_QUANT - 1)] */

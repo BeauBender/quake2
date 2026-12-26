@@ -1284,7 +1284,8 @@ What exists:
   light and removes the count and the rule: section 23.)
 - **`R_SetLightLevel`** and `R_LightPoint` (with `R_RecursiveLightPoint`)
   are gl1's. gl1 calls `R_SetLightLevel` without an entity, so
-  `r_lightlevel` is 150; `R_LightPoint` is there for N7's model lighting.
+  `r_lightlevel` is 150 (a fault, repaired by FIX538); `R_LightPoint` is
+  there for N7's model lighting.
   It is not reached in N5 (`R_LightPoint` returns before the trace
   without an entity). Its bound is in place for N7: the traced point
   lies on a node's plane, not on the face, and the loader bounds the

@@ -796,8 +796,11 @@ FS_ServerFile(FILE *f, sentfile_t what)
  * before it gives a file out (FIX537). It holds for every name by which
  * FS_FOpenFile finds the file, so a change of what that function takes needs
  * one here. A first directory with a byte outside ASCII is DL_UNSURE, since
- * only the volume knows which one it is; no stock directory has one. A
- * backslash ends a directory as in CL_DownloadIntoSave.
+ * only the volume knows which one it is; no stock directory has one. It is
+ * DL_SAVE when the rest of it spells the savegames' (FIX539): volumes fold
+ * U+017F (LATIN SMALL LETTER LONG S) to the "s", no other character to a
+ * letter of that name, and some leave characters out. A backslash ends a
+ * directory too: CL_Download_f leaves it in the name.
  */
 dlkind_t
 FS_DownloadKind(const char *name)
@@ -814,8 +817,10 @@ FS_DownloadKind(const char *name)
 		{"sprites", DL_MODEL},
 		{"players", DL_PLAYER},
 		{"sound", DL_SOUND},
+		{"save", DL_SAVE},
 	};
-	size_t i, len;
+	char ascii[6] = {0}; /* room for a letter more than "save" has */
+	size_t i, len, n = 0;
 
 	while ((name[0] == '/') || ((name[0] == '.') && (name[1] == '/')))
 	{
@@ -826,10 +831,21 @@ FS_DownloadKind(const char *name)
 
 	for (i = 0; i < len; i++)
 	{
-		if ((unsigned char)name[i] >= 0x80)
+		if ((unsigned char)name[i] < 0x80)
 		{
-			return DL_UNSURE;
+			if (n < sizeof(ascii) - 1)
+			{
+				ascii[n] = name[i];
+			}
+
+			n++;
 		}
+	}
+
+	if (n < len)
+	{
+		return (!Q_stricmp(ascii, "save") || !Q_stricmp(ascii, "ave")) ?
+			DL_SAVE : DL_UNSURE;
 	}
 
 	for (i = 0; i < ARRLEN(kinds); i++)
@@ -846,7 +862,8 @@ FS_DownloadKind(const char *name)
 
 /*
  * The name of the setting that keeps the file from being downloaded, NULL
- * if none does. A file whose kind is not sure needs all of them.
+ * if none does. A file whose kind is not sure needs all of them. A savegame
+ * is no matter of a setting: both sides refuse it by its kind.
  */
 const char *
 FS_DownloadOff(const char *name)
