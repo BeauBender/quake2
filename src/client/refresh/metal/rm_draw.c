@@ -30,9 +30,10 @@
  * gl1 collects characters, stretched pics and tiles in a buffer of quads
  * (gl1_buffer.c, R_Buffer2DQuad) and draws it when the texture changes, when
  * it is full and where it calls R_ApplyGLBuffer; the order of drawing
- * between the buffer and the immediate draws (fill and the cinematic do
- * not flush it) is part of what the pins compare, so the batch here is
- * flushed at the same places (RM_Flush2D).
+ * between the buffer and the immediate draws (the cinematic does not flush
+ * it) is part of what the pins compare, so the batch here is flushed at the
+ * same places (RM_Flush2D), and before a fill, which gl1 drew under the
+ * pictures queued before it (TASK390).
  *
  * =======================================================================
  */
@@ -397,6 +398,8 @@ RDraw_Fill(int x, int y, int w, int h, int c)
 		ri.Sys_Error(ERR_FATAL, "%s: bad color", __func__);
 		return;
 	}
+
+	RM_Flush2D();   /* what was drawn before lies under it: the panel of a Video page hides the status bar (TASK390) */
 
 	color.c = d_8to24table[c];
 	rgba[0] = color.v[0] / 255.0;

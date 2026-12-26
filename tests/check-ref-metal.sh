@@ -153,8 +153,10 @@
 #     in RI_EndFrame and before R_ScreenShot reads the frame; ref_metal's
 #     RM_Flush2D must be called, as a statement outside comments, in
 #     RI_RenderFrame before rmb_pass_3d (rm_main.c), in RI_EndFrame before
-#     rmb_frame_end (rm_main.c) and in R_ScreenShot before rmb_read
-#     (rm_misc.c). The pins see a missing flush on a few frames only
+#     rmb_frame_end (rm_main.c), in R_ScreenShot before rmb_read
+#     (rm_misc.c), and, unlike gl1's, in RDraw_Fill before rmb_draw_2d
+#     (rm_draw.c), or the status bar lies over the panel of a Video page
+#     (TASK390). The pins see a missing flush on a few frames only
 #     (design section 18) and the host test cannot see this glue. A
 #     function that is not found fails the check. Scratch mutants of each
 #     point (the flush removed, commented out, moved after the call; the
@@ -4600,7 +4602,7 @@ flush_mutant() {
 flush_mutants=0
 if [ "$mskip" != 1 ]; then
 for point in "rm_main.c RI_RenderFrame rmb_pass_3d(" "rm_main.c RI_EndFrame rmb_frame_end(" \
-	"rm_misc.c R_ScreenShot rmb_read("; do
+	"rm_misc.c R_ScreenShot rmb_read(" "rm_draw.c RDraw_Fill rmb_draw_2d("; do
 	# shellcheck disable=SC2086 # three words: file, function, call
 	set -- $point
 	f=$rm_dir/$1 fn=$2 call=$3
@@ -4610,7 +4612,7 @@ for point in "rm_main.c RI_RenderFrame rmb_pass_3d(" "rm_main.c RI_EndFrame rmb_
 		bad "function $fn not found in $f"
 		continue
 	elif [ "$rc" != 0 ]; then
-		bad "$f: $fn does not call RM_Flush2D() before $call (gl1's R_ApplyGLBuffer)"
+		bad "$f: $fn does not call RM_Flush2D() before $call: what was queued before would be drawn over it"
 		continue
 	fi
 	for m in removed commented moved renamed; do
@@ -4631,7 +4633,7 @@ for point in "rm_main.c RI_RenderFrame rmb_pass_3d(" "rm_main.c RI_EndFrame rmb_
 	done
 done
 fi
-seg 17 "; 3 flush points, $flush_mutants flush mutants refused"
+seg 17 "; 4 flush points, $flush_mutants flush mutants refused"
 
 # (l) FIX367 (AR-01 of docs/reviews/2026-12-13-window-7820a730.md): the ray-traced effects have one render-stage
 # pass, rmb_rt_stage_pass of rmb_rt.m. The rules run over the glob rmb_rt*.m, so a new file is counted from its
