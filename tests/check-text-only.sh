@@ -3,7 +3,7 @@
 # nothing else, gets the short check in place of the full gate.
 #
 # (a) scripts/text-select.sh: each of its globs is one of merge.allowedDrift in
-#     .claude/dev-loop.json, whose readers tests/check-allowed-drift.sh looks
+#     .claude/maxine-agents.json, whose readers tests/check-allowed-drift.sh looks
 #     for, and matches a tracked file; each check it names is there, once.
 # (b) Its decision, one scratch repository a case: texts edited, added, staged
 #     and untracked are a text-only change; everything else is none, for the
@@ -42,7 +42,7 @@ CHECKS=$(bash "$S" --checks) && GLOBS=$(bash "$S" --globs) && [ -n "$CHECKS" ] &
 
 # ---- (a) -------------------------------------------------------------------
 /usr/bin/python3 -I -c 'import json, sys
-print("\n".join(json.load(open(sys.argv[1]))["merge"]["allowedDrift"]))' .claude/dev-loop.json > "${T:?}/drift" || bad "cannot read merge.allowedDrift"
+print("\n".join(json.load(open(sys.argv[1]))["merge"]["allowedDrift"]))' .claude/maxine-agents.json > "${T:?}/drift" || bad "cannot read merge.allowedDrift"
 git ls-files > "${T:?}/tracked"
 while IFS= read -r g; do
 	grep -qxF -e "$g" "${T:?}/drift" || bad "the glob $g is not in merge.allowedDrift: nothing looks for its readers"

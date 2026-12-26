@@ -22,7 +22,7 @@
 # A path is never printed: its name is the change's own.
 #
 # $globs is a list of what may count as a text. Each glob is one of
-# merge.allowedDrift in .claude/dev-loop.json, whose readers
+# merge.allowedDrift in .claude/maxine-agents.json, whose readers
 # tests/check-allowed-drift.sh looks for in every script, test and the
 # Makefile. A shell case pattern: "*" matches "/" too.
 # $checks is every check whose result a text can change: by what it holds, or

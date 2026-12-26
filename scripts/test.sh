@@ -1,5 +1,5 @@
 #!/bin/sh
-# dev-loop gate entry point (gate.test in .claude/dev-loop.json).
+# dev-loop gate entry point (gate.test in .claude/maxine-agents.json).
 #
 # The gate first runs the repo invariants in tests/check-*.sh (each runs
 # in seconds on an idle host, longer on a loaded one, and can be run on its
