@@ -427,9 +427,10 @@ Opt_SpeedCvar(int i, const char **value)
 	i -= ARRLEN(own);
 	if (i < VidRules_GfxNum())
 	{
-		/* the files that take a restart (r_md5, r_retexturing) are the player's: they cost nothing that shows */
+		/* the files that take a restart (r_md5, r_retexturing) are the player's: they cost nothing that shows;
+		   HDR is off, as in the times of the looks (FIX534) */
 		*value = VidRules_GfxRow(i)->restart ? NULL : VidRules_GfxValue(VIDGFX_SPEED_LOOK, i,
-			VidRules_ModeMask(Cvar_VariableValue("r_metalfx_modes")));
+			VidRules_ModeMask(Cvar_VariableValue("r_metalfx_modes")), 0);
 		return VidRules_GfxRow(i)->cvar;
 	}
 	return VidRules_PresetCvar(i - VidRules_GfxNum(), value);
@@ -1088,8 +1089,9 @@ Opt_Inputs(void)
 	{
 		return "optimize_stat is mean or p50 to p99";
 	}
-	/* the renderer's own answers, for the device and the display. They are read here alone: a line of the player's, or
-	   for r_hdr_headroom a demo's, can leave another value there, with no frame after it that puts the answer back */
+	/* the renderer's own answers, for the device and the display. They are read here alone: a line of the
+	   player's can leave another value there, with no frame after it that puts the answer back. A demo's cannot, nor a
+	   server's: they are player-only (cvar_playeronly) */
 	opt_in.rt_available = Cvar_VariableValue("r_rt_available") != 0;
 	opt_in.metalfx_modes = (int)Cvar_VariableValue("r_metalfx_modes");
 	opt_headroom = headroom[0] ? (float)atof(headroom) : -1.0f;

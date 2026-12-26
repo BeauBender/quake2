@@ -19,7 +19,8 @@ name ends in `.cfg`: `exec` refuses any other name from it, with one line in
 the console. Such a server changes the level and reconnects you with commands
 that it still may give (`changing`, `reconnect`, `precache`). None of these
 texts may set the cvars `gl3_libgl`, `logfile`,
-`log_stats`, `nextdemo`, `nextserver`, `r_gpu`, `r_metalfx_modes`, `r_rt_available`,
+`log_stats`, `nextdemo`, `nextserver`, `r_gpu`, `r_hdr_headroom`,
+`r_metalfx_modes`, `r_rt_available`,
 `rcon_address`, `rcon_password`, `s_sdldriver`, `vid_gpu_speed` and
 `vid_preset_saved`, or take the value of `rcon_password`: a line of a server's that would hold it is
 discarded. The refusal is one line in the console, and nothing changes. When a player-only command, or a line with

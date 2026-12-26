@@ -2874,19 +2874,32 @@ GfxLookFor(int p)
 		MetalModeMask());
 }
 
+/* the display can show HDR with that look, by the rule of the page's own item: Quality turns it on there (FIX534) */
+static int
+GfxDisplayHdr(int look)
+{
+	const vidgfx_look_t *l = VidRules_GfxLook(look);
+
+	return l && VidRules_Hdr(VIDHDR_ITEM_ON, s_built_renderer, VID_HDRPLAT, HdrHeadroom(),
+		(float)atof(l->presentation), 0.0f).enabled;
+}
+
 /* the preset the cvars hold now, VIDGFX_CUSTOM for none, and its look: the one the player applied last, with the look
-   chosen then, whatever the size is now; else one whose look for this size they hold */
+   chosen then, whatever the size is now; else one whose look for this size they hold. Another preset than that one is it
+   only with HDR off: what the player set by hand does not turn it into Quality (FIX534) */
 static int
 GfxInForce(int *look)
 {
 	const char *vals[VIDGFX_ROWS];
-	const int applied = VidRules_GfxApplied(Cvar_VariableString(VIDGFX_SAVED_CVAR), look);
+	int hdr;
+	const int applied = VidRules_GfxApplied(Cvar_VariableString(VIDGFX_SAVED_CVAR), look, &hdr);
 
 	for (int i = 0; i < VidRules_GfxNum(); i++)
 	{
 		vals[i] = Cvar_VariableString(VidRules_GfxRow(i)->cvar);
 	}
-	if (*look >= 0 && VidRules_GfxHolds(vals, *look, MetalModeMask()))
+	if (*look >= 0 && VidRules_GfxHolds(vals, *look, MetalModeMask(),
+		VidRules_GfxHdr(applied, hdr, GfxDisplayHdr(*look))))
 	{
 		return applied;
 	}
@@ -2895,7 +2908,8 @@ GfxInForce(int *look)
 		const int p = (n < 0) ? applied : n;
 
 		*look = GfxLookFor(p);
-		if (VidRules_GfxHolds(vals, *look, MetalModeMask()))
+		if (VidRules_GfxHolds(vals, *look, MetalModeMask(),
+			(applied >= 0 && p != applied) ? 0 : VidRules_GfxHdr(p, hdr, GfxDisplayHdr(*look))))
 		{
 			return p;
 		}
@@ -2904,12 +2918,28 @@ GfxInForce(int *look)
 	return VIDGFX_CUSTOM;
 }
 
-/* the preset in force would be another look now: the size of the frame changed, say. Not while that size is not known:
-   there is nothing to fit it to */
+/* Quality, with that look, would turn HDR on now, and it is off */
+static qboolean
+GfxHdrWaits(int p, int look)
+{
+	return p == VIDGFX_QUALITY && GfxDisplayHdr(look) && Cvar_VariableValue("r_hdr") != 1.0f;
+}
+
+/* the preset in force would be another look now: the size of the frame changed, say, but not while that size is not
+   known, for there is nothing to fit it to; or the display can show HDR, whatever the size */
 static qboolean
 GfxStale(void)
 {
-	return GfxSizeKnown() && s_gfx_opened < VIDGFX_COUNT && GfxLookFor(s_gfx_opened) != s_gfx_look;
+	return s_gfx_opened < VIDGFX_COUNT && ((GfxSizeKnown() && GfxLookFor(s_gfx_opened) != s_gfx_look) ||
+		GfxHdrWaits(s_gfx_opened, s_gfx_look));
+}
+
+/* the look that choosing preset p gives: the one in force, picked again for HDR while the size is not known, keeps its
+   own */
+static int
+GfxLookChosen(int p)
+{
+	return (p == s_gfx_opened && !GfxSizeKnown()) ? s_gfx_look : GfxLookFor(p);
 }
 
 /* the line of preset p: its target; the preset that is the same picture here, if one is; and what the device lacks for
@@ -2921,6 +2951,7 @@ GfxNote(int p)
 	const char *speed = GfxGuess() ? "guessed" : "measured";
 	const int target = VidRules_GfxTarget(p), mask = MetalModeMask();
 	int looks[VIDGFX_COUNT], twin;
+	qboolean hdr;	/* Quality is with HDR, which the other two are not */
 
 	if (p < 0 || p >= VIDGFX_COUNT)
 	{
@@ -2928,13 +2959,20 @@ GfxNote(int p)
 	}
 	for (int i = 0; i < VIDGFX_COUNT; i++)
 	{
-		looks[i] = GfxLookFor(i);
+		looks[i] = GfxLookChosen(i);
 	}
 	if (s_gfx_opened < VIDGFX_COUNT && GfxChosen() != s_gfx_opened)
 	{
 		/* in force: the look it was picked with, which need not be the one for the size now, on every line */
 		looks[s_gfx_opened] = s_gfx_look;
 	}
+	hdr = GfxDisplayHdr(looks[VIDGFX_QUALITY]) &&
+		(s_gfx_opened != VIDGFX_QUALITY || GfxChosen() == VIDGFX_QUALITY || !GfxHdrWaits(VIDGFX_QUALITY, s_gfx_look));
+	if (hdr && p != VIDGFX_QUALITY)
+	{
+		looks[VIDGFX_QUALITY] = -1;
+	}
+	hdr = hdr && p == VIDGFX_QUALITY;
 	twin = VidRules_GfxTwin(p, looks);
 	if (GfxChosen() >= 0)
 	{
@@ -2945,13 +2983,14 @@ GfxNote(int p)
 		}
 		else
 		{
-			snprintf(text, sizeof(text), "%d fps, as %s; on leaving", target, VidRules_GfxName(twin));
+			snprintf(text, sizeof(text), hdr ? "%d fps, %s+HDR; on leaving" : "%d fps, as %s; on leaving", target,
+				VidRules_GfxName(twin));
 		}
 	}
 	else if (twin >= 0)
 	{
-		snprintf(text, sizeof(text), GfxAvailable() ? "%d fps, as %s; speed %s" : "%d fps, as %s; no ray tracing", target,
-			VidRules_GfxName(twin), speed);
+		snprintf(text, sizeof(text), hdr ? "%d fps, %s+HDR; %s%s" : "%d fps, as %s; %s%s", target, VidRules_GfxName(twin),
+			GfxAvailable() ? "speed " : "no ray tracing", GfxAvailable() ? speed : "");
 	}
 	else
 	{
@@ -3002,18 +3041,18 @@ GfxChosen(void)
 	return s_gfx_list.curvalue;
 }
 
-/* before look look of preset p is written: the first word of the save, the preset the player applied last, and the
+/* before look look of preset p is written, with HDR on or off: the first word of the save, the preset the player applied last, and the
    player's own values, those once, for the ones already kept stay. The word is there when nothing was the player's own,
    so a later preset does not take this one's values for theirs (FIX444) */
 static void
-GfxSave(int p, int look)
+GfxSave(int p, int look, int hdr)
 {
 	const char *vals[VIDGFX_ROWS];
 	char kept[512], word[VIDGFX_WORDLEN], text[GFX_SAVELEN];
 	const char *saved = Cvar_VariableString(VIDGFX_SAVED_CVAR);
 	const int n = VidRules_GfxNum();
 
-	if (!VidRules_GfxWord(p, look, word, sizeof(word)))
+	if (!VidRules_GfxWord(p, look, hdr, word, sizeof(word)))
 	{
 		return;
 	}
@@ -3087,13 +3126,14 @@ GfxLeave(void)
 	const int p = GfxChosen();
 	const qboolean first = !s_gfx_try.waits;	/* else one more before the restart: what ran is noted */
 	qboolean restart = false;
-	int look;
+	int look, hdr;
 
 	if (p < 0)
 	{
 		return 0;
 	}
-	look = GfxLookFor(p);
+	look = GfxLookChosen(p);
+	hdr = p == VIDGFX_QUALITY && GfxDisplayHdr(look);
 	s_gfx_list.curvalue = s_gfx_opened;	/* written or dropped, it waits no more */
 	s_gfx_moved = 0;
 	if (Cbuf_ExecutingServerText())
@@ -3105,11 +3145,11 @@ GfxLeave(void)
 		Q_strlcpy(s_gfx_try.save, Cvar_VariableString(VIDGFX_SAVED_CVAR), sizeof(s_gfx_try.save));
 		s_gfx_try.found = s_gfx_found;
 	}
-	GfxSave(p, look);
+	GfxSave(p, look, hdr);
 	s_gfx_found = p;
 	for (int i = 0; i < VidRules_GfxNum(); i++)
 	{
-		const char *cvar = VidRules_GfxRow(i)->cvar, *v = VidRules_GfxValue(look, i, MetalModeMask());
+		const char *cvar = VidRules_GfxRow(i)->cvar, *v = VidRules_GfxValue(look, i, MetalModeMask(), hdr);
 
 		if (first)
 		{
@@ -3190,17 +3230,17 @@ static qboolean
 GfxReclaim(void)
 {
 	qboolean restart = false;
-	int look;
+	int look, hdr;
 
 	if ((s_gfx_list.generic.flags & QMF_GRAYED) ||
-		VidRules_GfxApplied(Cvar_VariableString(VIDGFX_SAVED_CVAR), &look) != s_gfx_found)
+		VidRules_GfxApplied(Cvar_VariableString(VIDGFX_SAVED_CVAR), &look, &hdr) != s_gfx_found)
 	{
 		return false;
 	}
 	look = (look < 0) ? GfxLookFor(s_gfx_found) : look;	/* an older build's save has none */
 	for (int i = 0; i < VidRules_GfxNum(); i++)
 	{
-		restart |= GfxWrite(i, VidRules_GfxValue(look, i, MetalModeMask()), true);
+		restart |= GfxWrite(i, VidRules_GfxValue(look, i, MetalModeMask(), hdr), true);
 	}
 	return restart;
 }

@@ -2188,13 +2188,13 @@ TEST(vidrules_gfx_presets_are_the_documented_table)
 	T_EQ_INT(n, looks);
 	for (int k = 0; k < n; k++)
 	{
-		T_EQ_STR(VidRules_GfxValue(k, gfx_row("r_presentation"), VIDMFX_ALL), want[k].cell[1]);
-		T_EQ_STR(VidRules_GfxValue(k, gfx_row("r_metalfx"), VIDMFX_ALL), want[k].cell[2]);
-		T_EQ_STR(VidRules_GfxValue(k, gfx_row("r_metalfx_scale"), VIDMFX_ALL), want[k].cell[3]);
+		T_EQ_STR(VidRules_GfxValue(k, gfx_row("r_presentation"), VIDMFX_ALL, 0), want[k].cell[1]);
+		T_EQ_STR(VidRules_GfxValue(k, gfx_row("r_metalfx"), VIDMFX_ALL, 0), want[k].cell[2]);
+		T_EQ_STR(VidRules_GfxValue(k, gfx_row("r_metalfx_scale"), VIDMFX_ALL, 0), want[k].cell[3]);
 	}
 
 	T_EQ_INT(gfx_doc_tables("doc/040_cvarlist.md", "| Setting | Every preset |", want, &n), 1);
-	T_EQ_INT(n, VidRules_GfxNum() - 3);
+	T_EQ_INT(n, VidRules_GfxNum() - 4);	/* the look's three, and r_hdr, the preset's */
 	for (int k = 0; k < n; k++)
 	{
 		const int i = gfx_row(want[k].cell[0]);
@@ -2203,18 +2203,28 @@ TEST(vidrules_gfx_presets_are_the_documented_table)
 		T_EQ_INT(VidRules_GfxRow(i)->restart, want[k].restart);
 		for (int l = 0; l < looks; l++)
 		{
-			const char *v = VidRules_GfxValue(l, i, VIDMFX_ALL);
+			const char *v = VidRules_GfxValue(l, i, VIDMFX_ALL, 0);
 
 			/* Stock leaves the denoiser alone */
 			T_EQ_STR(v ? v : "", (!strcmp(want[k].cell[0], "r_rt_denoiser") && l == looks - 1) ? "" : want[k].cell[1]);
 		}
 	}
+
+	T_EQ_INT(gfx_doc_tables("doc/040_cvarlist.md", "| Preset | `r_hdr` where the display can show it | elsewhere |", want, &n), 1);
+	T_EQ_INT(n, VIDGFX_COUNT);
+	for (int p = 0; p < n; p++)
+	{
+		T_EQ_STR(want[p].cell[0], VidRules_GfxName(p));
+		T_EQ_STR(want[p].cell[1], (p == VIDGFX_QUALITY) ? "1" : "0");
+		T_EQ_STR(want[p].cell[2], "0");
+	}
+	T_CHECK(!VidRules_GfxRow(gfx_row("r_hdr"))->restart);
 	T_CHECK(VidRules_GfxRow(gfx_row("r_presentation"))->restart);
 	T_CHECK(!VidRules_GfxRow(gfx_row("r_metalfx"))->restart && !VidRules_GfxRow(gfx_row("r_metalfx_scale"))->restart);
 	T_CHECK(VidRules_GfxRow(-1) == NULL && VidRules_GfxRow(VidRules_GfxNum()) == NULL);
 	T_CHECK(VidRules_GfxLook(-1) == NULL);
-	T_CHECK(VidRules_GfxValue(-1, gfx_row("r_md5"), VIDMFX_ALL) == NULL);
-	T_CHECK(VidRules_GfxValue(looks, gfx_row("r_md5"), VIDMFX_ALL) == NULL);
+	T_CHECK(VidRules_GfxValue(-1, gfx_row("r_md5"), VIDMFX_ALL, 0) == NULL);
+	T_CHECK(VidRules_GfxValue(looks, gfx_row("r_md5"), VIDMFX_ALL, 0) == NULL);
 	T_EQ_STR(VidRules_GfxName(VIDGFX_PERFORMANCE), "Performance");
 	T_EQ_STR(VidRules_GfxName(VIDGFX_BALANCED), "Balanced");
 	T_EQ_STR(VidRules_GfxName(VIDGFX_QUALITY), "Quality");
@@ -2321,8 +2331,8 @@ TEST(vidrules_gfx_fit_is_monotone)
 			T_CHECK(l == looks - 1 || VidRules_GfxTime(l, speeds[v], sizes[z][0], sizes[z][1]) <= most);
 			for (int k = 0; k <= l; k++)
 			{
-				const int runs = VidRules_PresentationMode(atoi(VidRules_GfxValue(k, pres, mask)), "metal", avail, mask).enabled &&
-					(atof(VidRules_GfxLook(k)->scale) == 1 || atoi(VidRules_GfxValue(k, fx, mask)));
+				const int runs = VidRules_PresentationMode(atoi(VidRules_GfxValue(k, pres, mask, 0)), "metal", avail, mask).enabled &&
+					(atof(VidRules_GfxLook(k)->scale) == 1 || atoi(VidRules_GfxValue(k, fx, mask, 0)));
 
 				T_CHECK((k == l) ? runs : !runs || VidRules_GfxTime(k, speeds[v], sizes[z][0], sizes[z][1]) > most);
 			}
@@ -2385,7 +2395,7 @@ TEST(vidrules_gfx_holds_one_look)
 
 			for (int i = 0; i < VIDGFX_ROWS; i++)
 			{
-				const char *v = VidRules_GfxValue(l, i, mask);
+				const char *v = VidRules_GfxValue(l, i, mask, 0);
 
 				/* the engine writes a whole number plainly and a fraction as %f */
 				snprintf(buf[i], sizeof(buf[i]), "%s", v ? v : "7");
@@ -2403,23 +2413,23 @@ TEST(vidrules_gfx_holds_one_look)
 			}
 			for (int k = 0; k < looks; k++)
 			{
-				T_EQ_INT(VidRules_GfxHolds(vals, k, mask), k == l);
+				T_EQ_INT(VidRules_GfxHolds(vals, k, mask, 0), k == l);
 			}
 			for (int i = 0; i < VIDGFX_ROWS; i++)
 			{
 				char was[VIDGFX_VALUELEN];
 
-				if (VidRules_GfxValue(l, i, mask))
+				if (VidRules_GfxValue(l, i, mask, 0))
 				{
 					snprintf(was, sizeof(was), "%s", buf[i]);
 					snprintf(buf[i], sizeof(buf[i]), "%s", "0.25");
-					T_CHECK(!VidRules_GfxHolds(vals, l, mask));
+					T_CHECK(!VidRules_GfxHolds(vals, l, mask, 0));
 					snprintf(buf[i], sizeof(buf[i]), "%s", was);
 				}
 			}
 		}
 	}
-	T_CHECK(!VidRules_GfxHolds(vals, -1, VIDMFX_ALL) && !VidRules_GfxHolds(vals, looks, VIDMFX_ALL));
+	T_CHECK(!VidRules_GfxHolds(vals, -1, VIDMFX_ALL, 0) && !VidRules_GfxHolds(vals, looks, VIDMFX_ALL, 0));
 }
 
 /* TASK374: the save's first word names the preset and the look; an older build's names the preset alone */
@@ -2427,24 +2437,64 @@ TEST(vidrules_gfx_applied_word_round_trips)
 {
 	const int looks = gfx_num_looks();
 	char word[VIDGFX_WORDLEN], text[128];
-	int look;
+	int look, hdr;
 
 	for (int n = 0; n < looks * VIDGFX_COUNT; n++)
 	{
-		T_REQUIRE(VidRules_GfxWord(n % VIDGFX_COUNT, n / VIDGFX_COUNT, word, sizeof(word)));
+		/* FIX534: with HDR turned on; Quality alone does that, so in another preset's word it is none */
+		T_REQUIRE(VidRules_GfxWord(n % VIDGFX_COUNT, n / VIDGFX_COUNT, 1, word, sizeof(word)));
+		snprintf(text, sizeof(text), "%s r_hdr=0", word);
+		T_EQ_INT(VidRules_GfxApplied(text, &look, &hdr), (n % VIDGFX_COUNT == VIDGFX_QUALITY) ? VIDGFX_QUALITY : -1);
+		T_EQ_INT(look, (n % VIDGFX_COUNT == VIDGFX_QUALITY) ? n / VIDGFX_COUNT : -1);
+		T_EQ_INT(hdr, n % VIDGFX_COUNT == VIDGFX_QUALITY);
+
+		T_REQUIRE(VidRules_GfxWord(n % VIDGFX_COUNT, n / VIDGFX_COUNT, 0, word, sizeof(word)));
 		T_CHECK(strchr(word, ' ') == NULL);
 		snprintf(text, sizeof(text), "%s r_hdr=1", word);
-		T_EQ_INT(VidRules_GfxApplied(word, &look), n % VIDGFX_COUNT);
+		T_EQ_INT(VidRules_GfxApplied(word, &look, &hdr), n % VIDGFX_COUNT);
 		T_EQ_INT(look, n / VIDGFX_COUNT);
-		T_EQ_INT(VidRules_GfxApplied(text, &look), n % VIDGFX_COUNT);
+		T_EQ_INT(VidRules_GfxApplied(text, &look, &hdr), n % VIDGFX_COUNT);
 		T_EQ_INT(look, n / VIDGFX_COUNT);
+		T_EQ_INT(hdr, 0);
 	}
-	T_EQ_INT(VidRules_GfxApplied("preset=2 r_hdr=1", &look), 2);
+	T_EQ_INT(VidRules_GfxApplied("preset=2 r_hdr=1", &look, &hdr), 2);
 	T_EQ_INT(look, -1);
-	T_EQ_INT(VidRules_GfxApplied("preset=1:1:0.4", &look), -1);	/* no look of the list */
-	T_EQ_INT(VidRules_GfxApplied(NULL, &look), -1);
+	T_EQ_INT(VidRules_GfxApplied("preset=1:1:0.4", &look, &hdr), -1);	/* no look of the list */
+	T_EQ_INT(VidRules_GfxApplied(NULL, &look, &hdr), -1);
 	T_EQ_INT(look, -1);
-	T_CHECK(!VidRules_GfxWord(0, looks, word, sizeof(word)) && !VidRules_GfxWord(0, 0, word, 8));
+	T_EQ_INT(VidRules_GfxApplied("preset=2:1:0.5:hdrx", &look, &hdr), -1);
+	T_EQ_INT(hdr, 0);
+	T_CHECK(!VidRules_GfxWord(0, looks, 0, word, sizeof(word)) && !VidRules_GfxWord(0, 0, 0, word, 8));
+}
+
+/* FIX534: what r_hdr has to be for a preset to be in force, and that HDR runs in every look (Retro has none) */
+TEST(vidrules_gfx_hdr_counts_where_it_shows)
+{
+	const char *vals[VIDGFX_ROWS];
+
+	for (int n = 0; n < VIDGFX_COUNT * 4; n++)
+	{
+		const int p = n / 4, on = (n >> 1) & 1, display = n & 1;
+
+		T_EQ_INT(VidRules_GfxHdr(p, on, display), (p != VIDGFX_QUALITY) ? 0 : (on && display) ? 1 : VIDGFX_HDR_ANY);
+	}
+	for (int l = 0; l < gfx_num_looks(); l++)
+	{
+		T_CHECK(VidRules_Hdr(VIDHDR_ITEM_ON, "metal", VIDHDR_IOS, 2, (float)atof(VidRules_GfxLook(l)->presentation), 0).enabled);
+		T_CHECK(VidRules_GfxValue(l, gfx_row("r_hdr"), VIDMFX_ALL, VIDGFX_HDR_ANY) == NULL);
+		for (int on = 0; on < 2; on++)
+		{
+			T_EQ_STR(VidRules_GfxValue(l, gfx_row("r_hdr"), VIDMFX_ALL, on), on ? "1" : "0");
+			for (int i = 0; i < VIDGFX_ROWS; i++)
+			{
+				const char *v = VidRules_GfxValue(l, i, VIDMFX_ALL, on);
+
+				vals[i] = v ? v : "7";
+			}
+			T_CHECK(VidRules_GfxHolds(vals, l, VIDMFX_ALL, on) && !VidRules_GfxHolds(vals, l, VIDMFX_ALL, !on));
+			T_CHECK(VidRules_GfxHolds(vals, l, VIDMFX_ALL, VIDGFX_HDR_ANY));
+		}
+	}
 }
 
 /* the player's own values round-trip; a row the text lacks, or a value that is no number, reads none */

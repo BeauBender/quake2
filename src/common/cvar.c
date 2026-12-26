@@ -607,6 +607,7 @@ static const char *const cvar_playeronly[] = {
 	"r_metalfx_modes",    /* TASK193: the renderer's answers about the GPU, by which */
 	"r_rt_available",     /* the menu picks what it saves (Cvar_SetByRenderer) */
 	"r_gpu",              /* TASK374: the same */
+	"r_hdr_headroom",     /* FIX534: the same about the display */
 	"vid_gpu_speed",      /* TASK374: the speed measured on this device, by which the presets are picked */
 };
 
@@ -1448,7 +1449,8 @@ Cvar_Set(const char *var_name, const char *value)
 
 /*
  * Cvar_Set for the renderer (VID_LoadRenderer). r_metalfx_modes,
- * r_rt_available and r_gpu are its answers about the GPU. A server's line may not write
+ * r_rt_available and r_gpu are its answers about the GPU, r_hdr_headroom
+ * the one about the display. A server's line may not write
  * them, but the renderer puts them back as it draws, and a command of such a
  * line draws while a level loads ("precache"). So its write is in no line, as
  * the player's key is (Cbuf_BeginKey, TASK193).
