@@ -1,0 +1,325 @@
+# 0021. Who owns a console line and a setting
+
+Status: accepted as the model. The code follows it in the slices below, and until
+a slice has landed the list of faults says where the code differs. Card TASK379
+(#1651), from AR-1 of [the review of 2026-12-25](../reviews/2026-12-25-window-56c8bca9.md).
+The trace behind it, at d4154940d, is on [the card's page](../runbook/TASK379.md).
+
+## Context
+
+The engine remembers who wrote a console line and who wrote the value of a
+setting (a cvar). That decides what is refused, what `config.cfg` holds and what a
+server is sent. The rules grew fix by fix. A caller has seventeen functions to
+write a setting with, and a wrong choice compiles and looks right.
+
+The same fault came back four times on 2026-12-26 alone. A menu read the value in
+force, which a server had set. It computed from it, and wrote the result as the
+player's own. A model has to make that wrong step visible.
+
+## Words
+
+- **The value in force** is the text in `cvar_t`: what the game uses now.
+- **The player's own value** is what the player chose. It is the value in force, or
+  it lies under a server's value or under a value that the engine has lent.
+- **A server** is the game's server on another computer, a demo, or the game that
+  runs here. The words `TEXT_GAME`, `TEXT_LINE`, `TEXT_SERVER` and `TEXT_BOTH` in
+  `common.h` tell them apart. All four are "a server's" for a setting.
+- **Named**: a server's line says the setting's name. **Derived**: the engine
+  computes the value from another setting that a server wrote.
+
+## Decision 1: the model in ten rules
+
+1. **A line has one owner.** There are six, and no fewer will do (table 1). The
+   flags beside the owner say what the line is for or why it runs, never whose it is.
+2. **A setting has one value in force with one owner**, the player or a server, and
+   under a server's value the player's own.
+3. **A line writes for its owner, if it changes the value.** A write of the same
+   value changes no owner. So a file that is read back takes nothing over.
+4. **A choice with a key, a finger or a button is the player's**, whatever line runs
+   at that moment, and also where the value stays the same. A key runs in no line
+   (`Cbuf_BeginKey`). A page that a server's own line closes makes no such choice.
+5. **A value that comes from elsewhere has the owner of where it came from.** That
+   holds for a value that is derived, copied, put back or read from a savegame. Of
+   two sources, the one that may do less counts.
+6. **Nobody's write changes no owner and loses nothing.** The engine and the
+   renderer limit a number, refuse one or report one. No text chose that. The line
+   that happens to run does not count, and the player's own value stays under it.
+7. **What the engine needs for a while is lent.** The player's own value waits, is
+   the one that is saved, and comes back.
+8. **`config.cfg` holds the player's own values, and never a server's.** Under a
+   derived value the player's own is written. A setting that a server named is left
+   out, which the tests hold (see "Decided without asking").
+9. **The end of a connection gives back `game` and what was lent, and nothing else.**
+   The server's waiting text is dropped. A setting keeps its value and its owner.
+10. **A value that waits for the next game has the owner of its writer** from the
+    moment the setting takes it. Until then the owner in force stays.
+
+The flags of a setting (saved, sent to a server) belong to the code that registers
+it. A server's line may add one to a setting, and takes none away.
+
+## Table 1: the owners of a line
+
+All in `src/common/cmdparser.c` unless another file is named.
+
+| Who | Where the line gets its owner | Owner | A write of a setting in it |
+|---|---|---|---|
+| the player at the console, a key, `+set`, `+command` | `Cbuf_AddText` `:486`; a key `Cbuf_BeginKey` `:907`; the command line `:1273` | `CBUF_PLAYER` | the player's |
+| a binding or an alias | the one who made it, with the line that uses it (`Cbuf_SourceWith` `:588`) | the stricter of the two | that one's |
+| the player's config files | `Cbuf_AddConfigText` `:689` | `CBUF_PLAYER`, or `CBUF_HELD` where a server is why they run | the player's, both |
+| a menu | none: it runs outside every line, or queues a line of the player's | none | rule 4 or 6, by the function |
+| a server's text, a demo's | `Cbuf_AddServerText`, `src/client/cl_parse.c:1562` | `CBUF_SERVER` | a server's |
+| a file or an alias of the player's that a server's line runs | `Cbuf_SourceWith` `:588` | `CBUF_LINE` with `CBUF_MADE` | a server's |
+| a line with a server's value in it | `Cmd_ExecuteLine` `:2711` | `CBUF_BOTH` | a server's |
+| the game that runs here, and a level's text through it | `Cbuf_AddGameText`, `src/client/cl_parse.c:1558` | `CBUF_GAME` | a server's |
+| `rcon` in a game that this program hosts | `src/server/sv_conless.c:424` | `CBUF_GAME` | a server's |
+| `rcon` on a dedicated server | `src/server/sv_conless.c:417` | `CBUF_PLAYER` | the administrator's |
+| the engine, the renderer | none, or the line that happens to run | none | rule 6. The code keeps it for the renderer only |
+
+Six are needed because each differs from its neighbour in an answer that a test
+holds: `CBUF_HELD` keeps the player's secrets in
+(`cmd_secret_config_files_because_of_a_server`), `CBUF_GAME` may start a level
+(`sv_own_text_still_plays_and_saves`), `CBUF_LINE` is not sent
+(`cmd_send_no_line_of_the_players_for_a_server`), `CBUF_BOTH` is what is left of two
+(`cvar_two_values_have_one_mark`).
+
+## Table 2: what each write does today
+
+All in `src/common/cvar.c`. "Own" is the player's own value. "Sent" is the
+userinfo, which always holds the value in force, also a lent one (`Cvar_BitInfo`
+`:2278`, run: K8). "Run" names the row of the probe on [the card's page](../runbook/TASK379.md).
+
+| Writer and function | In force | Own value under it | `config.cfg` | Rule | Run |
+|---|---|---|---|---|---|
+| the player's line, `Cvar_SetVar` `:1301` | new, the player's | is the value | the new value | 3 | C1 |
+| the same with the value a server gave | unchanged, a server's | kept | no line | 3 | C4 |
+| a menu, `Cvar_SetByPlayer` `:1632` | new, the player's, also if the same | is the value | the new value | 4 | C5 |
+| a server's line, `Cvar_NoteWriter` `:1014` | new, a server's | kept (`replaced`) | no line | 3, 8 | C2 |
+| a server's connect message, `Cvar_SetByServer` `:1661` | the same, for `game` | the player's name is in `userGivenGame` | no line | 5 | read |
+| the game module, a text, `Cvar_SetByGame` `:1775` | new, the running game's | kept | no line | 5 | G4 |
+| the game module, a number | new, the owner of the line, or unchanged | the new value counts as own over an own one | the number | 3, 6 | G3 |
+| `rcon` in a hosted game | new, the running game's | kept | no line | 3 | G5 |
+| a savegame, `Cvar_SavedTake` `:438` | new, `TEXT_BOTH` | kept | no line | 5 | H7 |
+| `reset` in a server's line, `Cvar_ResetVar` `:2369` | the default, `TEXT_LINE` | kept | no line | 5 | G1 |
+| the engine outside a line, `Cvar_Set` `:1438` | new, owner unchanged | **lost** under a server's | a server's: no line. The player's: the engine's value | 6, and fault 5 | C6, C7 |
+| the engine inside a line, `Cvar_Set` | new, the owner of that line | kept or lost by chance | by chance | against 6: fault 3 | C8, C10 |
+| the renderer, `Cvar_SetByRenderer` `:1458` | new, owner unchanged in every line | kept | as before the write | 6 | K1, K2 |
+| derived, `Cvar_SetFrom` `:1702` | new, the source's owner | kept | the own value | 5, 8 | D1 |
+| put back, `Cvar_PutBack` `:1609` | old, its old owner | **lost** | no line | 5, and fault 7 | E1, K7 |
+| put back, `Cvar_SetBack` `:1686` | old, its old owner | kept | no line | 5 | E2 |
+| lent, `Cvar_Borrow` `:1191`, `Cvar_GiveBack` `:1218` | the engine's, then the old one | kept with all marks | the own value | 7 | E3 to E7 |
+| a value that waits, `Cvar_GetLatchedVars` `:1917` | the old one, then the new one | kept | no line until taken | 10, and fault 8 | H1 to H6 |
+
+## Table 3: what comes back, and when
+
+| Moment | What the code does | Rule |
+|---|---|---|
+| the connection ends, `CL_Disconnect` (`src/client/cl_network.c:453`, `:456`) | `config.cfg` is written, then `game` gets the player's name (`Cvar_RestoreGame` `cvar.c:1871`). A server's value of any other setting stays in force and stays a server's (run: C3) | 9 |
+| a map change | nothing comes back. A setting that waits is taken when a game starts (`src/server/sv_init.c:492`) | 9, 10 |
+| a change of `game` | `config.cfg` is written (`src/common/filesystem.c:2429`), then the config files of the new directory run as the player's lines. A server's value goes where a file has another one | 3 |
+| a restart of the renderer | the three settings of the window that a failed renderer wrote go back (`src/client/vid/vid.c:1172`), and the video menu puts back what the renderer refused | 5, 6 |
+| the next start | what `config.cfg` holds, else the default | 8 |
+
+## Where the code follows no rule, or two places disagree
+
+"Run" was run with the suite's own helpers, "read" was not. Line numbers are those of
+d4154940d. Numbers 1 and 2 are the fault that the menus kept repeating.
+
+| | Where | What a player sees | |
+|---|---|---|---|
+| 1 | Pairs. `src/client/menu/menu.c:1998` and `:1999`: a step of one gyro threshold reads the other one's value in force | the own upper threshold 100 is saved as 190, a number that a server chose, or 200 as 25 | run M1, M2 |
+| 2 | What an item does not show. `menu.c:2319` takes the default size of a speed where a server named it; `videomenu.c:2946` leaves the own value out of the save of a preset | "invert pitch" turns an own speed of 240 into 120. "Restore my settings" does not bring back a setting that a server had changed | run M3; read |
+| 3 | The client's own limits write in the running line: `src/client/cl_screen.c:344`, `:349`, `src/client/sound/sdl.c:863`, `:867`. The renderer's do not since FIX508 | a view size of 110 is limited to 100 while a server's line draws, and is gone from `config.cfg`. The other way round, a server's 300 is saved as the player's 100 | run V1, V2; `sdl.c` read |
+| 4 | There and back by hand: `src/client/sound/ogg.c:779`, `:785` set `ogg_shuffle` to 0 and back | after a restart of the sound that a server asks for, the own shuffle setting is not saved. After one of the player's, a server's is saved as theirs | run O1, O2 |
+| 5 | A limit outside a line forgets the own value under a server's: `src/common/frame.c:887`, `:892`, `src/client/vid/glimp_sdl3.c:116`, `menu.c:7298`. In `glimp_sdl3.c` the neighbours at `:643` and `:1009` use the renderer's function and keep it | nothing at once. A later "invert" or "go back" finds the default in place of the own value | run C6, K2, K3, M4 |
+| 6 | The fixed values of a multiplayer game go over the player's own for good: `src/client/cl_main.c:847` | footsteps that the player had turned off are on, and saved as on, after one visit to a multiplayer game. `g_swap_speed` and `g_machinegun_norecoil` the same. The game module registers the three as saved | run K5 |
+| 7 | `Cvar_PutBack` keeps the owner and forgets the own value; `Cvar_SetBack` and `Cvar_GiveBack` keep both. Callers: `videomenu.c:510`, `:940`, `:967`, `:3082`, `vid.c:1172` | after a mode that did not work, the own value under a server's is gone | run E1, E2, K7 |
+| 8 | A menu's write that has to wait stays the server's once it is taken (`cvar.c:1593`). A typed one becomes the player's | nothing today: no menu item writes a setting that waits and is saved | run H3, H6 |
+| 9 | Menu items that write as the engine: `menu.c:4682` to `:4713`, `:5736` to `:5754`, `:6296`, and `videomenu.c:3278`, which borrows `optimize_rank` by hand | the choice counts as the server's that was there before. None of the first three is saved. If the game ends during a fit, the rank "resolution" is saved as the player's | run M5, M6; the last read |
+| 10 | Flags. `Cvar_FullSet` (`cvar.c:1541`) puts the flags of a line in the place of those that the setting has, whoever wrote the line | a server can leave an own setting without its flag "saved". It is then missing in `config.cfg`, also after the player sets it again, until the engine registers it anew | run F1 to F3 |
+| 11 | `config.cfg` under a server's value depends on the order: a setting that was derived first and named later is written, one that was only named is not | the same two lines of a server save a speed or lose it | run D1 to D4 |
+| 12 | "The player's own number" has two answers. `Cvar_OwnNumber` says the default where a server named the setting, `Cvar_ServerReplaced` has the real one | the cause of 2 | run C2 |
+| 13 | A setting that holds the engine's own state and is saved: `windowed_mouse`, `src/client/cl_main.c:865`, `:872` | an own 0 never holds | read |
+
+Three things look like faults and are rules that a test or an earlier card holds:
+
+- The same value typed at the console leaves a server's value the server's, and the
+  same value chosen in a menu does not (rules 3 and 4,
+  `cvar_player_same_value_keeps_server`).
+- `inc`, `dec` and `toggle` start from the value in force, as a slider does. The
+  result is the player's (run: G2).
+- A number that the renderer writes over a player's new one goes back to the server
+  where it is the server's old number (FIX508). A limit that happens to be that very
+  number is taken for a refusal.
+
+The reviews of the open change of the menus found two more, which are not on `main`:
+"presentation" reads the four effects in force, and `r_md5 2` from a server counts as
+the preset's value. Both are rule 5 broken as in 1.
+
+## Decision 2: what a menu does
+
+1. **It shows the value in force.** That is what the player sees in the game.
+2. **A step starts from what the item shows.** A slider that shows a server's 5 goes
+   to 6, and the 6 is the player's: they saw it.
+3. **What the item does not show comes from the player's own value**: the sign of a
+   speed, its size behind "invert", the other setting of a pair, the rest of a group,
+   the save of a preset. It never comes from the value in force.
+4. **It writes with one function, `Cvar_SetByPlayer`** or its form for a number, and
+   it reads the own value with one function. `Cvar_PlayersNumber` of the open change
+   of the menus is that one: it gives the value under a server's, named or derived,
+   else the default. It replaces `Cvar_OwnNumber`, and gets a form for text.
+5. **A pair is decided from the two own values.** The one that moved has its new
+   number. The other is written only if the two own values break the rule between
+   them. If a server's number is in the way, it stays in force and is not saved. A
+   group, such as a preset or a presentation, asks "are they all on" of the own
+   values where the answer decides what is written, and of the values in force where
+   it only decides what a row says.
+6. **A text field** stays with `M_FieldFromCvar` and `M_FieldToCvar`, which carry the
+   owner. A page that borrows a setting uses `Cvar_Borrow`.
+
+## Decision 3: what a new kind of writer does
+
+It answers one question first: who chose this value?
+
+| Who chose it | What it calls |
+|---|---|
+| the text of the line that runs | `Cvar_Set` |
+| the player, by a key, a finger or a menu | `Cvar_SetByPlayer` |
+| nobody: a limit, a refusal, a report, a state | the write in nobody's name (slice 2). Today that is `Cvar_SetByRenderer`, for the renderer alone |
+| another setting | `Cvar_SetFrom`, with `Cvar_StricterOf` for two sources |
+| someone earlier, and it is put back | the whole state that was kept (slice 5), never value and owner alone |
+| the engine, for a while | `Cvar_Borrow` and `Cvar_GiveBack` |
+| a message, a savegame, the game module | a write that names its `TEXT_*`, as `Cvar_SetByServer` and `Cvar_SetByGame` do |
+
+A new source of text gets its owner in one place, where its bytes enter the buffer. If
+none of the six fits, that is a change of this record. A setting that a server must
+never write goes into `cvar_playeronly`.
+
+## Decision 4: one more fact about a line
+
+**Yes, a developer can add one, by a wider mark.** Today a byte of text has a mark of
+eight bits, and all are used. Two facts already share bits: `CBUF_SLOT` is two other
+flags together, and `CBUF_MADE` means something else beside `CBUF_LOAD`. The mark
+becomes 16 bits. The owner keeps three, five flags are there, those two get a bit of
+their own, and six are free.
+
+The cost is about 64 KB for the two arrays of marks. The mark crosses no module API:
+`cbufline_t` is in `common.h`, which the renderer interface includes, but it is in no
+structure of `ref.h` or `game.h`. Nothing of it is saved or sent. The rule for a new
+fact: it is a flag, it says which owners it stands with, and it is never asked in
+order to find out whose a line is.
+
+## The way there
+
+Each slice is a change of its own with at most 300 lines, tests included. In none do
+`cvar_t`, the module APIs, the protocol, the savegames or an existing test of
+ownership change. The first starts behind the open change of the menus.
+
+| | What | Files | The test that is red first |
+|---|---|---|---|
+| 1 | The twin walk. Each menu item is stepped twice with the same own values, once with a server's value in every other setting. `config.cfg` must be the same but for the item's own number. Pairs and groups ask for the own values (faults 1, 2, 12) | `cvar.c`, `menu.c`, `videomenu.c`, `tests/unit/test_menu_saved.c` | the walk itself, red on both gyro thresholds |
+| 2 | One write in nobody's name for the renderer and the client. The limits and `ogg_shuffle` use it (3, 4, 5, 13) | `cvar.c`, `cl_screen.c`, `sdl.c`, `ogg.c`, `frame.c`, `glimp_sdl3.c`, `cl_main.c`, `menu.c` | each limit in no line, in the player's and in a server's: V1, V2, O1, O2, K3 of the card's page |
+| 3 | The saved ones among the fixed values of a multiplayer game are lent, and `optimize_rank` too (6, 9) | `cl_main.c`, `cl_network.c`, `videomenu.c` | K5: the own 0 is in `config.cfg` during the game, and in force after it |
+| 4 | A server's line takes no flag away, and a menu's write that waits is the player's once taken. The menu items of fault 9 write as the player (8, 9, 10) | `cvar.c`, `menu.c` | F1, H6, M5 |
+| 5 | A value is put back with its whole state, kept in one structure: value, owner, own value. The callers of `Cvar_SetBack` and `Cvar_PutBack` use it (7) | `cvar.c`, `videomenu.c`, `menu.c`, `vid.c` | E1, K7 |
+| 6 | The check of the next section | `tests/check-setting-owners.sh` and its table | one wrong write of each writer |
+| 7 | The mark of 16 bits (Decision 4) | `cmdparser.c`, `common.h` | a static assertion that a free bit is there |
+| 8, 9 | One entry for each setting in place of five lists: the server's marks, the lost marks, the loaded names, the server's defaults, the borrowed ones. First the three lists of marks, then the other two. `cvar_saved` stays, since it holds names that are no settings yet | `cvar.c` | none is red: the existing tests stay green, and the check of slice 6 counts the lists |
+| 10 | One write that takes the owner as an argument. The old functions become one line each, and go where neither the engine nor a test calls them | `cvar.c`, `common.h`, the callers | the check of slice 6, with fewer names allowed |
+
+Slice 10 may need a second change for the callers. `Cvar_Set`, `Cvar_ForceSet` and
+`Cvar_FullSet` keep their names, because the code from upstream calls them. The tests
+of ownership call most of the others, and pass unchanged, so those stay as one line.
+
+## The check
+
+`tests/check-player-only-commands.sh` has a start of it (its rule 8): a write whose
+value is no constant needs a sentence that says whose it is. It does not read the
+forms for a number, so the write of the gyro page was never listed. And it cannot use
+the sentence.
+
+- **What it reads.** The text of `src/` outside `cvar.c`, and each call there of a
+  function that writes a setting, the forms for a number included. A table holds a row
+  for each function that writes: file, function, count, and one word for the writer:
+  `line`, `player`, `nobody`, `derived`, `back`, `lent`, `server` or `module`.
+- **What it refuses.** A call without a row, and a wrong count. A word that does not go
+  with the function that is called. A word that the directory may not have: a file of
+  the menu has no `line`, and `glimp_sdl3.c` only `nobody`. A function with the word
+  `player` that also reads a value in force, unless its row says that the item shows
+  that value.
+- **What it reads of the object code.** The undefined names of each object that is
+  there (`nm -u`) must be the functions that the rows of its file name. That finds a
+  call through a macro or a pointer, which the text hides.
+- **How it is shown red.** One wrong write for each writer, in a scratch copy:
+
+| Writer | The wrong write |
+|---|---|
+| `player` | a gyro item writes with `Cvar_SetValue`; and one reads the other threshold in force |
+| `server` | the connect message sets `game` with `Cvar_Set` |
+| `module` | `PF_CvarSet` calls `Cvar_Set` |
+| `nobody` | `SCR_CalcVrect` calls `Cvar_Set`; the renderer gets `Cvar_Set` as its function |
+| `derived` | a speed of `joy_sensitivity` is written with `Cvar_SetValueByPlayer` |
+| `back` | `M_FieldToCvar` calls `Cvar_Set` |
+| `lent` | the optimizer sets `timedemo` with `Cvar_Set` |
+| `line` | a new command calls `Cvar_SetByPlayer` |
+
+**Where it cannot see a wrong write.** It does not follow a value. If a menu reads the
+value in force into a variable or an item in one function and writes it in another,
+the check is green. So it is if the word in a row is false, or if a right function
+gets a wrong number. No check of the text finds those. The twin walk of slice 1 does
+for the menus, because it compares what is saved. For the limits, the table of slice 2
+does, which runs each one in every kind of line.
+
+## Decided without asking
+
+Each is the answer that can be taken back, and the owner of the repository may change it.
+
+1. **A setting that a server named stays out of `config.cfg`**, although the engine
+   now knows the player's own value. A player who does not touch the setting again has
+   the default at the next start. A test holds that
+   (`cvar_fix168_file_omits_marked_until_player_writes`), and the card asks that it
+   passes unchanged. The better rule would be to write the
+   own value in every case, which would also end fault 11. It is a change of what a
+   player finds after a start, so it waits for a word.
+2. **A server's value stays in force after the connection ends.** To give each own
+   value back would be the same kind of change, and would go with the first.
+3. **A step starts from the value that is shown**, not from the own one. A slider that
+   jumps to a number that nobody saw is worse.
+4. **The fixed values of a multiplayer game are lent**, but only those that are saved.
+   `paused` and `timedemo` are the engine's state, and giving them back could stop a
+   game.
+
+## Alternatives
+
+- **Write rules and change no code.** It costs nothing and risks nothing at once. But
+  the rules stood in comments already, and four new faults were written beside them.
+- **Two fields in `cvar_t`, the owner and the own value.** That is the plain way, with
+  no list to search. But the structure is shared with the game module and the
+  renderers. A mod that was built before would read the wrong places.
+- **Settings of a server in a layer of their own**, laid over the player's and thrown
+  away when the connection ends. It would make rules 8 and 9 simple and most marks
+  needless. It changes what a player finds after a game, breaks tests that must pass
+  unchanged, and mods write through the same functions. The entry of slices 8 and 9
+  holds both values, so this way stays open.
+- **Refuse every write of a server to a saved setting.** Nothing would have to be
+  remembered. But servers and mods set settings this way by design, and no
+  breaking change is allowed.
+- **A second array for new facts about a line**, in place of a wider mark. The old one
+  would stay as it is. But each move of text would have to move three arrays in step,
+  and one that is forgotten gives a line to the wrong owner.
+
+## Costs and risks
+
+- Ten changes in the most sensitive file of the engine. Each is small, but
+  together they need ten reviews, and a mistake can save a server's value or give its
+  text more rights. The order puts the test before each change.
+- The table of the check needs a row for each new write. That is the point of it, and
+  a cost for every new menu item.
+- Slices 8 and 9 have no red test. They rest on the existing ones, of which there are
+  238 in the seven files that the card's page names.
+- Until slice 1 lands, a new menu item can repeat the fault, and only a reviewer
+  who reads "Decision 2" sees it.
+
+## How to go back
+
+Each slice can be reverted alone, but for 9 on 8 and 10 on 6. The record itself
+changes no behaviour.
