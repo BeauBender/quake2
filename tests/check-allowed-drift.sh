@@ -1,5 +1,5 @@
 #!/bin/bash
-# Invariant (FIX377): merge.allowedDrift in .claude/dev-loop.json lists only
+# Invariant (FIX377): merge.allowedDrift in .claude/maxine-agents.json lists only
 # paths no gate check reads, and it lists the top-level README.md.
 #
 # The merge guard lets a head stay behind main without a re-gate when every
@@ -100,7 +100,7 @@ SELF=$(cd "$(dirname "$0")" && pwd)/$(basename "$0")
 # shellcheck disable=SC2046 # the names have no blank
 unset $(git rev-parse --local-env-vars 2>/dev/null)
 cd "$(git rev-parse --show-toplevel)" || exit 1
-CFG=${ALLOWED_DRIFT_CONFIG:-.claude/dev-loop.json}
+CFG=${ALLOWED_DRIFT_CONFIG:-.claude/maxine-agents.json}
 T=$(mktemp -d "${TMPDIR:-/tmp}/allowed-drift.XXXXXX") || exit 1
 trap 'rm -rf "${T:?}"' EXIT
 fails=0
