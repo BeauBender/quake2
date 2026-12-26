@@ -1097,10 +1097,6 @@ VID_CheckChanges(void)
 		cl.refresh_prepped = false;
 		cl.cinematicpalette_active = false;
 
-		// More or less blocks the client.
-		cls.disable_screen = true;
-		M_Covered();
-
 		if (!before[0])
 		{
 #ifdef STATIC_MODULES
@@ -1109,6 +1105,10 @@ VID_CheckChanges(void)
 			VID_TakeOverGL3(vid_renderer->string);
 #endif
 		}
+
+		// More or less blocks the client.
+		cls.disable_screen = true;
+		M_Covered();
 
 		// Mkay, let's try our luck.
 		while (!VID_LoadRenderer())
