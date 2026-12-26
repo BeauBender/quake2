@@ -9,7 +9,7 @@
 # whose call is not in src: a walk is listed in the change that adds it.
 src/client/cl_main.c|Cvar_Get|cheatvars[numcheatvars].name|src/client/cl_main.c:cheatvars|walks the cheatvars table
 src/client/menu/menu.c|Cvar_Get|buffer|fmt:adr%d:0:NUM_ADDRESSBOOK_ENTRIES-1|the address book entries adr0 to the last one, built with Com_sprintf
-src/client/menu/videomenu.c|Cvar_Get|c->cvar|src/client/menu/vidrules.c:rt_controls|the ray-tracing screen (TASK194) registers each control of its table, archived
+src/client/menu/videomenu.c|Cvar_Get|r->c->cvar|src/client/menu/vidrules.c:rt_controls|the ray tracing pages (TASK194, TASK388) register each row of their two tables that they show, archived
 src/client/refresh/metal/rm_main.c|Cvar_Get|name|src/client/refresh/metal/rm_rtgate.c:rtg_cvars|the ray-tracing gate (TASK60) creates its effect switches from its table of every r_rt_* cvar
 src/client/menu/videomenu.c|Cvar_Get|p->cvar|src/client/menu/vidrules.c:pres_control|the presentation control (TASK183) registers its one cvar, archived
 src/client/vid/vid.c|Cvar_Get|taken_over[i].name|src/client/vid/vid.c:taken_over|the settings that Metal took over (TASK382) stay saved where Metal does not start

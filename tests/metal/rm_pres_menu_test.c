@@ -146,7 +146,7 @@ main(void)
 		const char *why = NULL;
 
 		CHECK(VidRules_MetalFXDecided("metal", 1, 3.0f, 7, 0.5f, 0, &why) == 2 && why &&
-			!strcmp(why, "set by the presentation: temporal"), "RT-primary with the temporal scaler: %s",
+			!strcmp(why, "all light uses temporal"), "RT-primary with the temporal scaler: %s",
 			why ? why : "(none)");
 		CHECK(VidRules_MetalFXDecided("metal", 1, 3.0f, 7, 0.0f, 0, &why) == 2 && why, "RT-primary at the default scale");
 		CHECK(VidRules_MetalFXDecided("metal", 1, 3.0f, 7, 1.0f, 0, &why) == -1 && !why, "RT-primary at scale 1");
@@ -157,7 +157,7 @@ main(void)
 		CHECK(VidRules_MetalFXDecided("metal", 0, 3.0f, 7, 0.5f, 0, &why) == -1 && !why, "RT-primary without ray tracing");
 		CHECK(VidRules_MetalFXDecided("mylib", 1, 3.0f, 7, 0.5f, 0, &why) == -1 && !why, "RT-primary under another renderer");
 		CHECK(VidRules_MetalFXDecided("metal", 0, 2.0f, 7, 0.5f, 0, &why) == 0 && why &&
-			!strcmp(why, "set by the presentation"), "Retro: %s", why ? why : "(none)");
+			!strcmp(why, "Retro does this itself"), "Retro: %s", why ? why : "(none)");
 		CHECK(VidRules_MetalFXDecided("metal", 1, 1.0f, 7, 0.5f, 0, &why) == -1 && !why, "Enhanced");
 
 		/* the water's debug view (4) under Ray traced is drawn unscaled, so off at any scale; AO's (3) is not drawn */
