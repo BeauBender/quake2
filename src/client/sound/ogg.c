@@ -775,6 +775,14 @@ OGG_RecoverState(void)
 	// The track is asked for at once (immediate), so OGG_PlayTrack()
 	// does no shuffling, and ogg_shuffle stays as it is (TASK379).
 	OGG_PlayTrack(va("%d", ogg_saved_state.curfile), false, true);
+
+	// No track was opened: ogg_file is NULL, or was closed as the
+	// sound shut down.
+	if (ogg_status != PLAY)
+	{
+		return;
+	}
+
 	stb_vorbis_seek_frame(ogg_file, ogg_saved_state.numsamples);
 	ogg_numsamples = ogg_saved_state.numsamples;
 }

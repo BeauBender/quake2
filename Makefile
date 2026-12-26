@@ -1865,6 +1865,11 @@ $(TESTDIR)/tests/unit/test_menu_hold.o : src/client/cl_screen.c src/client/cl_vi
 $(TESTDIR)/tests/unit/test_menu_hold.o : TEST_CFLAGS += -fvisibility=hidden
 $(TESTDIR)/tests/unit/test_menu_hold.o : TEST_PRIVATE = yes
 
+# test_ogg.c (TASK379) includes ogg.c whole; the stubs of the client have its names
+$(TESTDIR)/tests/unit/test_ogg.o : src/client/sound/ogg.c
+$(TESTDIR)/tests/unit/test_ogg.o : TEST_CFLAGS += -fvisibility=hidden
+$(TESTDIR)/tests/unit/test_ogg.o : TEST_PRIVATE = yes
+
 # test_gamemap.c includes the game's g_main.c whole. -fcommon: the variables
 # that the engine has too are the engine's, not a second definition
 $(TESTDIR)/tests/unit/test_gamemap.o : src/game/g_main.c

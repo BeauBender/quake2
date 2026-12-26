@@ -132,7 +132,9 @@ only values of the player's go through it alone.
 
 - For O1, O2, V1 and V2 the owner was read and no file was written. By C2 and C5 the
   owner decides what the file holds.
-- `ogg.c` was built without its jump into the music file, which needs a file.
+- For O1 and O2 `ogg.c` was built without its jump into the music file, which needs a
+  file. `tests/unit/test_ogg.c` has the whole of `ogg.c`, for a restart after which no
+  track opens. No test plays a real track over a restart.
 - C3 called the function that restores `game`, not all of `CL_Disconnect`.
 - Read and not run for the record: the save of a preset and `windowed_mouse`.
 - The slices that are not built are estimates.

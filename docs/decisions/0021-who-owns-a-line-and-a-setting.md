@@ -251,7 +251,9 @@ did, under a name of its own, and the renderer's function calls it. The renderer
 could not serve for a limit. It takes a number that equals the server's old one for a
 refusal, and gives the setting back to the server. A player's 110 over a server's view
 size of 100 was then not saved. `ogg_shuffle` needs no write at all: `OGG_PlayTrack`
-does not read it for a track that has to start at once. The speed of the console,
+does not read it for a track that has to start at once. The same function looked for the
+old place in the music also where no track had opened, and crashed. That is mended too
+(`tests/unit/test_ogg.c`). The speed of the console,
 `scr_conspeed`, is limited in the same way and is in the same table of the test. Fault
 13 is no limit, and stays.
 

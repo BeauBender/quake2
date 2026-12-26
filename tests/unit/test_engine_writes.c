@@ -30,6 +30,7 @@ extern sizebuf_t cmd_text;	/* cmdparser.c */
 /* what the functions read, of sdl.c and ogg.c */
 #define s_volume ew_volume
 static cvar_t *s_volume, *ogg_enabled, *ogg_shuffle;
+static ogg_status_t ogg_status;
 static int snd_scaletable[32][256];
 static int ogg_numsamples;
 static struct { qboolean saved; int curfile; int numsamples; } ogg_saved_state;
@@ -44,16 +45,18 @@ static cvar_t *vid_displayindex, *vid_maxfps, *cl_maxfps, *hand;
 static const int num_displays = 2;
 
 static char ew_played[32];
+static int ew_sought;
 
 static void
 ew_play_track(const char *track, qboolean cdtrack, qboolean immediate)
 {
 	Q_strlcpy(ew_played, va("%s %d %d", track, cdtrack, immediate), sizeof(ew_played));
+	ogg_status = PLAY;
 }
 
 #define OGG_PlayTrack ew_play_track
 #define OGG_RecoverState ew_recover_state
-#define stb_vorbis_seek_frame(file, frame)
+#define stb_vorbis_seek_frame(file, frame) (ew_sought = (frame))
 #include "engine_writes.inc"
 
 /* two parts of Qcommon_Frame */
@@ -261,9 +264,12 @@ TEST(engine_a_sound_restart_leaves_the_shuffle_setting)
 		{
 			ew_own("ogg_shuffle", v);
 			ew_played[0] = '\0';
+			ogg_status = STOP;
+			ew_sought = 0;
 			ew_run(ew_recover_state, line);
 			ew_check(va("the player's %s in %s", v, ew_line_names[line]), "ogg_shuffle", v, false, "");
 			T_EQ_STR(ew_played, "7 0 1");	/* at once, so nothing is shuffled (OGG_PlayTrack) */
+			T_EQ_INT(ew_sought, 4711);
 			T_EQ_INT(ogg_numsamples, 4711);
 
 			ew_own("ogg_shuffle", "4");
