@@ -2759,20 +2759,23 @@ In the menu each setting of this section that the menu has applies at once.
   In the options menu it is "gamepad...", which is also the look speed of the
   touch controls. Where you set the cvars below one by one it says "custom",
   also while a server's preset is in force, and asks before a step puts a
-  preset in their place.
+  preset in their place. The menu has them on the page "Stick tuning"
+  ("gamepad...", "stick tuning..."), by the names in quotes:
+  - **joy_yawspeed**: "turn speed". How quickly the view turns left or right
+    in degrees per second. Default `160`.
+  - **joy_pitchspeed**: "pitch speed". How quickly the view looks up or down in
+    degrees per second. Default `120`. A value below 0 turns up and down
+    round: "invert look" of the page "Gamepad".
+  - **joy_extra_yawspeed**: "extra turn speed". Additional yaw speed that
+    is applied when the stick is fully deflected. Default `220`.
+  - **joy_extra_pitchspeed**: "extra pitch speed". Additional pitch speed
+    that is applied when the stick is fully deflected. Default `0`.
+  - **joy_ramp_time**: "ramp time". Ramp-up time required for any extra yaw
+    or pitch speed to be fully applied. Default `0.35` (350 milliseconds).
 
-* **joy_advanced**: Show or hide the following advanced sensitivity
-  cvars in the menu:
-  - **joy_yawspeed**: How quickly the view turns left or right in
-    degrees per second. Default `160`.
-  - **joy_pitchspeed**: How quickly the view looks up or down in
-    degrees per second. Default `120`.
-  - **joy_extra_yawspeed**: Additional yaw speed that is applied when
-    the stick is fully deflected. Default `220`.
-  - **joy_extra_pitchspeed**: Additional pitch speed that is applied
-    when the stick is fully deflected. Default `0`.
-  - **joy_ramp_time**: Ramp-up time required for any extra yaw or pitch
-    speed to be fully applied. Default `0.35` (350 milliseconds).
+* **joy_advanced**: Has no effect. It showed the five cvars above in the
+  menu, which has them on a page of their own now; a `config.cfg` keeps its
+  line. Default `0`.
 
 * **joy_layout**: Allows to select the stick layout of the gamepad.
   - `0`: *Default*, left stick moves, right aims
@@ -2783,6 +2786,10 @@ In the menu each setting of this section that the menu has applies at once.
   - `4`: *Flick Stick*, left stick moves, right checks your surroundings
          in 360º, gyro required for looking up/down
   - `5`: *Flick Stick Southpaw*, swapped sticks version of last one
+
+  In the menu it is "stick layout" of the page "Gamepad". Without a gyro in
+  the gamepad it lists Flick Stick as "(n/a)", which cannot be chosen, unless
+  one of the two is in force already.
 
 * **joy_forwardsensitivity**: Ramp-up proportion for moving forward and
   backward; affected axis depends on `joy_layout` value. Default `1.0`.
@@ -2826,7 +2833,9 @@ In the menu each setting of this section that the menu has applies at once.
   work nicely with a value between `4` and `16`. Default `16`.
 
 * **gyro_mode**: Operation mode for the gyroscope sensor of the game
-  controller. Options are `0` = always off, `1` = off with the
+  controller. The game takes a gyroscope only with an acceleration sensor in
+  the same controller; without the two "gyro..." is grey in the menu, with the
+  reason. Options are `0` = always off, `1` = off with the
   `+gyroaction` bind to enable, `2` = on with `+gyroaction` to
   disable (default), `3` = always on.
 
@@ -2835,7 +2844,8 @@ In the menu each setting of this section that the menu has applies at once.
   `2` = world space.
 
 * **gyro_local_roll**: How gyro roll contributes to turning when using
-  local space. `0` = off, `1` = on (default), `2` = inverted.
+  local space. `0` = off, `1` = on (default), `2` = inverted. In the menu it
+  is grey in the other two spaces.
 
 * **gyro_yawsensitivity**: How quickly the view turns left or right. A
   value of 1.0 means one full rotation of the controller rotates the
@@ -2854,7 +2864,8 @@ In the menu each setting of this section that the menu has applies at once.
   Default `0.125`.
 
 * **gyro_acceleration**: Toggles the use of gyro acceleration.
-  `0` = off (default), `1` = on.
+  `0` = off (default), `1` = on. In the menu the multiplier and the two
+  thresholds below are grey while it is off.
 
 * **gyro_accel_multiplier**: Multiplier that increases gyro sensitivity
   when rotating the controller quickly. Applied linearly, ramping up
@@ -2871,10 +2882,11 @@ In the menu each setting of this section that the menu has applies at once.
   which helps it reach true "zero movement", complete stillness. These
   values are wrong if you see your in-game view "drift" when leaving
   the controller alone. As these vary by device, it's better to use
-  'calibrate' in the 'gamepad' -> 'gyro' menu to set them.
+  "calibrate" of the options menu's "gamepad...", "gyro..." to set them.
 
 * **joy_haptic_magnitude**: Haptic magnitude value, By default this cvar
-  is `0.0` or disabled. Valid values are positive, e.g. 0..2.0.
+  is `0.0` or disabled. Valid values are positive, e.g. 0..2.0. In the menu
+  it is "rumble" of the page "Gamepad", grey where the gamepad has no motor.
 
 * **joy_haptic_filter**: List of sound file names produced haptic
   feedback separated by space. `*` could be used for replace part of

@@ -1128,6 +1128,20 @@ IN_Devices(void)
 	if (show_gamepad)
 	{
 		devices |= !touch_in_use ? INDEV_GAMEPAD : in_touch->value ? INDEV_TOUCHSTICKS : 0;
+
+		if (show_haptic)
+		{
+			devices |= INDEV_RUMBLE;
+		}
+
+		if (show_gyro)
+		{
+			devices |= INDEV_GYRO;
+		}
+		else if (SDL_GamepadHasSensor(controller, SDL_SENSOR_GYRO) && !SDL_GamepadHasSensor(controller, SDL_SENSOR_ACCEL))
+		{
+			devices |= INDEV_GYRO_ALONE;
+		}
 	}
 
 	return devices;
@@ -4279,7 +4293,7 @@ IN_Init(void)
 	haptic_feedback_filter = Cvar_Get("joy_haptic_filter", default_haptic_filter, CVAR_ARCHIVE);
 
 	joy_sensitivity = Cvar_Get("joy_sensitivity", "3", CVAR_ARCHIVE);
-	joy_advanced = Cvar_Get("joy_advanced", "0", CVAR_ARCHIVE);
+	joy_advanced = Cvar_Get("joy_advanced", "0", CVAR_ARCHIVE);	/* read by nothing since TASK386: a config.cfg keeps its line */
 	joy_yawspeed = Cvar_Get("joy_yawspeed", "160", CVAR_ARCHIVE);
 	joy_pitchspeed = Cvar_Get("joy_pitchspeed", "120", CVAR_ARCHIVE);
 	joy_extra_yawspeed = Cvar_Get("joy_extra_yawspeed", "220", CVAR_ARCHIVE);

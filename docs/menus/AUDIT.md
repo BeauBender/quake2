@@ -5,7 +5,8 @@ TASK335 (#1273), slice B. One row for each item that the menu code builds (`src/
 slice A (79b89be6e); a slice that changes how an item applies updates its row (slice C: "touch controls"; slice D: the video, render options and tuning pages;
 slice E: the question after "apply"; slice F: the graphics preset; slice G: the readers of the deathmatch flags; and of
 TASK384's new order, [`STRUCTURE.md`](STRUCTURE.md), slice 1: shorter names, and the items that a platform
-does not have; slice 2: Options, Mouse and keys, Touch controls, and three dots on each item that opens a page).
+does not have; slice 2: Options, Mouse and keys, Touch controls, and three dots on each item that opens a page; TASK386,
+slice 3: Gamepad, its buttons, Stick tuning and Gyro).
 `tests/check-menu-audit.sh` compares the **key** column with the items in the code and fails, naming the item, on an
 item without a row or a row without an item, and on a cvar of the "cvar or command" column whose entry in
 `doc/040_cvarlist.md` does not say when the menu's change applies; its header says what it can and cannot see.
@@ -141,42 +142,40 @@ The columns:
 | Mouse and keys | undo the layout | `s_mousekeys_menu/s_keypresets_undo_action` | `KeyPreset_Undo`: the bindings as before the apply | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
 | Touch controls | touch size (iPhone, iPad) | `s_touch_menu/s_touch_scale_slider` | `in_touch_scale` | `client/input/sdl3.c:IN_TouchSync` (each touch event) | at once | no change |
 | Touch controls | left-handed (iPhone, iPad) | `s_touch_menu/s_touch_swap_box` | `in_touch_swap` | `client/input/sdl3.c:IN_TouchSync` (each touch event) | at once | no change |
-| Gamepad | show advanced | `s_joy_menu/s_joy_advanced_box` | `joy_advanced` | `client/menu/menu.c` alone (shows or hides the rows below) | at once | no change |
-| Gamepad | yaw speed | `s_joy_menu/s_joy_yawspeed_slider` | `joy_yawspeed` | `client/input/sdl3.c:IN_GamepadMove` (each frame) | at once | no change |
-| Gamepad | pitch speed | `s_joy_menu/s_joy_pitchspeed_slider` | `joy_pitchspeed` | `client/input/sdl3.c:IN_GamepadMove` (each frame) | at once | no change |
-| Gamepad | extra yaw speed | `s_joy_menu/s_joy_extra_yawspeed_slider` | `joy_extra_yawspeed` | `client/input/sdl3.c:IN_GamepadMove` (each frame) | at once | no change |
-| Gamepad | extra pitch speed | `s_joy_menu/s_joy_extra_pitchspeed_slider` | `joy_extra_pitchspeed` | `client/input/sdl3.c:IN_GamepadMove` (each frame) | at once | no change |
-| Gamepad | ramp time | `s_joy_menu/s_joy_ramp_time_slider` | `joy_ramp_time` | `client/input/sdl3.c:IN_UpdateExtraSpeed` (each frame) | at once | no change |
-| Gamepad | invert pitch | `s_joy_menu/s_joy_invertpitch_box` | `joy_pitchspeed` (its sign) | `client/input/sdl3.c:IN_GamepadMove` (each frame) | at once | no change |
-| Gamepad | rumble intensity | `s_joy_menu/s_joy_haptic_slider` | `joy_haptic_magnitude` | `client/input/sdl3.c:Haptic_Feedback`, `Controller_Rumble` (each effect) | at once | no change |
-| Gamepad | stick tuning... | `s_joy_menu/s_joy_stickcfg_action` | opens Sticks | - | at once | no change |
+| Gamepad | invert look | `s_joy_menu/s_joy_invertpitch_box` | `joy_pitchspeed` (its sign) | `client/input/sdl3.c:IN_GamepadMove` (each frame) | at once | no change |
+| Gamepad | stick layout | `s_joy_menu/s_joy_layout_box` | `joy_layout` | `client/input/sdl3.c:IN_GamepadMove` (each frame) | at once | no change |
+| Gamepad | rumble | `s_joy_menu/s_joy_haptic_slider` | `joy_haptic_magnitude` | `client/input/sdl3.c:Haptic_Feedback`, `Controller_Rumble` (each effect) | at once | no change |
+| Gamepad | buttons... | `s_joy_menu/s_joy_customize_buttons_action` | opens Buttons | - | at once | no change |
+| Gamepad | stick tuning... | `s_joy_menu/s_joy_stickcfg_action` | opens Stick tuning | - | at once | no change |
 | Gamepad | gyro... | `s_joy_menu/s_joy_gyro_action` | opens Gyro | - | at once | no change |
-| Gamepad | buttons... | `s_joy_menu/s_joy_customize_buttons_action` | opens Gamepad buttons | - | at once | no change |
-| Gamepad | alt buttons... | `s_joy_menu/s_joy_customize_alt_buttons_action` | opens Gamepad alt buttons | - | at once | no change |
-| Sticks | layout | `s_sticks_config_menu/s_stk_layout_box` | `joy_layout` | `client/input/sdl3.c:IN_GamepadMove` (each frame) | at once | no change |
-| Sticks | left stick | `s_sticks_config_menu/s_stk_title_text[0]` | - | - | not a setting (heading) | no change |
-| Sticks | expo (left) | `s_sticks_config_menu/s_stk_expo_slider[0]` | `joy_left_expo` | `client/input/sdl3.c:IN_GamepadMove` (each frame) | at once | no change |
-| Sticks | snap to axis (left) | `s_sticks_config_menu/s_stk_deadzone_slider[0]` | `joy_left_snapaxis` | `client/input/sdl3.c:IN_GamepadMove` (each frame) | at once | no change |
-| Sticks | deadzone (left) | `s_sticks_config_menu/s_stk_deadzone_slider[1]` | `joy_left_deadzone` | `client/input/sdl3.c:IN_GamepadMove` (each frame) | at once | no change |
-| Sticks | right stick | `s_sticks_config_menu/s_stk_title_text[1]` | - | - | not a setting (heading) | no change |
-| Sticks | expo (right) | `s_sticks_config_menu/s_stk_expo_slider[1]` | `joy_right_expo` | `client/input/sdl3.c:IN_GamepadMove` (each frame) | at once | no change |
-| Sticks | snap to axis (right) | `s_sticks_config_menu/s_stk_deadzone_slider[2]` | `joy_right_snapaxis` | `client/input/sdl3.c:IN_GamepadMove` (each frame) | at once | no change |
-| Sticks | deadzone (right) | `s_sticks_config_menu/s_stk_deadzone_slider[3]` | `joy_right_deadzone` | `client/input/sdl3.c:IN_GamepadMove` (each frame) | at once | no change |
-| Sticks | both sticks | `s_sticks_config_menu/s_stk_title_text[2]` | - | - | not a setting (heading) | no change |
-| Sticks | outer thresh | `s_sticks_config_menu/s_stk_threshold_slider` | `joy_outer_threshold` | `client/input/sdl3.c:IN_GamepadMove` (each frame) | at once | no change |
+| Stick tuning | turn speed | `s_sticks_config_menu/s_joy_yawspeed_slider` | `joy_yawspeed` | `client/input/sdl3.c:IN_GamepadMove` (each frame) | at once | no change |
+| Stick tuning | pitch speed | `s_sticks_config_menu/s_joy_pitchspeed_slider` | `joy_pitchspeed` | `client/input/sdl3.c:IN_GamepadMove` (each frame) | at once | no change |
+| Stick tuning | extra turn speed | `s_sticks_config_menu/s_joy_extra_yawspeed_slider` | `joy_extra_yawspeed` | `client/input/sdl3.c:IN_GamepadMove` (each frame) | at once | no change |
+| Stick tuning | extra pitch speed | `s_sticks_config_menu/s_joy_extra_pitchspeed_slider` | `joy_extra_pitchspeed` | `client/input/sdl3.c:IN_GamepadMove` (each frame) | at once | no change |
+| Stick tuning | ramp time | `s_sticks_config_menu/s_joy_ramp_time_slider` | `joy_ramp_time` | `client/input/sdl3.c:IN_UpdateExtraSpeed` (each frame) | at once | no change |
+| Stick tuning | left stick | `s_sticks_config_menu/s_stk_title_text[0]` | - | - | not a setting (heading) | no change |
+| Stick tuning | expo (left) | `s_sticks_config_menu/s_stk_expo_slider[0]` | `joy_left_expo` | `client/input/sdl3.c:IN_GamepadMove` (each frame) | at once | no change |
+| Stick tuning | snap to axis (left) | `s_sticks_config_menu/s_stk_deadzone_slider[0]` | `joy_left_snapaxis` | `client/input/sdl3.c:IN_GamepadMove` (each frame) | at once | no change |
+| Stick tuning | deadzone (left) | `s_sticks_config_menu/s_stk_deadzone_slider[1]` | `joy_left_deadzone` | `client/input/sdl3.c:IN_GamepadMove` (each frame) | at once | no change |
+| Stick tuning | right stick | `s_sticks_config_menu/s_stk_title_text[1]` | - | - | not a setting (heading) | no change |
+| Stick tuning | expo (right) | `s_sticks_config_menu/s_stk_expo_slider[1]` | `joy_right_expo` | `client/input/sdl3.c:IN_GamepadMove` (each frame) | at once | no change |
+| Stick tuning | snap to axis (right) | `s_sticks_config_menu/s_stk_deadzone_slider[2]` | `joy_right_snapaxis` | `client/input/sdl3.c:IN_GamepadMove` (each frame) | at once | no change |
+| Stick tuning | deadzone (right) | `s_sticks_config_menu/s_stk_deadzone_slider[3]` | `joy_right_deadzone` | `client/input/sdl3.c:IN_GamepadMove` (each frame) | at once | no change |
+| Stick tuning | both sticks | `s_sticks_config_menu/s_stk_title_text[2]` | - | - | not a setting (heading) | no change |
+| Stick tuning | outer threshold | `s_sticks_config_menu/s_stk_threshold_slider` | `joy_outer_threshold` | `client/input/sdl3.c:IN_GamepadMove` (each frame) | at once | no change |
 | Gyro | gyro mode | `s_gyro_menu/s_gyro_mode_box` | `gyro_mode` | `client/input/sdl3.c:IN_CheckGyroModified` (on change) | at once | no change |
 | Gyro | gyro space | `s_gyro_menu/s_gyro_space_box` | `gyro_space` | `client/input/sdl3.c:IN_CheckGyroModified` (on change) | at once | no change |
 | Gyro | local roll | `s_gyro_menu/s_gyro_local_roll_box` | `gyro_local_roll` | `client/input/sdl3.c:IN_CheckGyroModified` (on change) | at once | no change |
-| Gyro | yaw sensitivity | `s_gyro_menu/s_gyro_yawsensitivity_slider` | `gyro_yawsensitivity` | `client/input/sdl3.c:IN_CheckGyroModified` (on change) | at once | no change |
-| Gyro | pitch sensitivity | `s_gyro_menu/s_gyro_pitchsensitivity_slider` | `gyro_pitchsensitivity` | `client/input/sdl3.c:IN_CheckGyroModified` (on change) | at once | no change |
+| Gyro | turn speed | `s_gyro_menu/s_gyro_yawsensitivity_slider` | `gyro_yawsensitivity` | `client/input/sdl3.c:IN_CheckGyroModified` (on change) | at once | no change |
+| Gyro | pitch speed | `s_gyro_menu/s_gyro_pitchsensitivity_slider` | `gyro_pitchsensitivity` | `client/input/sdl3.c:IN_CheckGyroModified` (on change) | at once | no change |
 | Gyro | tightening | `s_gyro_menu/s_gyro_tightening_slider` | `gyro_tightening` | `client/input/sdl3.c:IN_CheckGyroModified` (on change) | at once | no change |
 | Gyro | smoothing | `s_gyro_menu/s_gyro_smoothing_slider` | `gyro_smoothing` | `client/input/sdl3.c:IN_CheckGyroModified` (on change) | at once | no change |
 | Gyro | acceleration | `s_gyro_menu/s_gyro_acceleration_box` | `gyro_acceleration` | `client/input/sdl3.c:IN_CheckGyroModified` (on change) | at once | no change |
 | Gyro | multiplier | `s_gyro_menu/s_gyro_accel_mult_slider` | `gyro_accel_multiplier` | `client/input/sdl3.c:IN_CheckGyroModified` (on change) | at once | no change |
-| Gyro | lower thresh | `s_gyro_menu/s_gyro_accel_lower_thresh_slider` | `gyro_accel_lower_thresh` | `client/input/sdl3.c:IN_CheckGyroModified` (on change) | at once | no change |
-| Gyro | upper thresh | `s_gyro_menu/s_gyro_accel_upper_thresh_slider` | `gyro_accel_upper_thresh` | `client/input/sdl3.c:IN_CheckGyroModified` (on change) | at once | no change |
+| Gyro | lower threshold | `s_gyro_menu/s_gyro_accel_lower_thresh_slider` | `gyro_accel_lower_thresh` | `client/input/sdl3.c:IN_CheckGyroModified` (on change) | at once | no change |
+| Gyro | upper threshold | `s_gyro_menu/s_gyro_accel_upper_thresh_slider` | `gyro_accel_upper_thresh` | `client/input/sdl3.c:IN_CheckGyroModified` (on change) | at once | no change |
 | Gyro | place the gamepad on a flat, | `s_gyro_menu/s_calibrating_text[0]` | - | - | not a setting (text) | no change |
-| Gyro | stable surface to... | `s_gyro_menu/s_calibrating_text[1]` | - | - | not a setting (text) | no change |
+| Gyro | stable surface, then | `s_gyro_menu/s_calibrating_text[1]` | - | - | not a setting (text) | no change |
 | Gyro | calibrate | `s_gyro_menu/s_calibrate_gyro` | `StartCalibration` (a popup while it runs) | `client/input/sdl3.c:StartCalibration` | at once | no change |
 | Fine textures | factor | `s_upscale_menu/s_upscale_factor_list` | (the factor of `upscale_textures`) | - | at start of the run | no change |
 | Fine textures | write again | `s_upscale_menu/s_upscale_force_box` | (the `force` of `upscale_textures`) | - | at start of the run | no change |
@@ -337,43 +336,44 @@ Each row binds a command to a key or a button: the menu calls `Key_SetBinding` (
 | Chat and wave keys | wave 2 | `s_multiplayer_keys_menu/multiplayer_key_bindnames:wave 2` | `wave 2` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
 | Chat and wave keys | wave 3 | `s_multiplayer_keys_menu/multiplayer_key_bindnames:wave 3` | `wave 3` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
 | Chat and wave keys | wave 4 | `s_multiplayer_keys_menu/multiplayer_key_bindnames:wave 4` | `wave 4` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
-| Gamepad buttons | attack | `s_controller_buttons_menu/controller_bindnames:attack` | `+attack` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
-| Gamepad buttons | up / jump | `s_controller_buttons_menu/controller_bindnames:up / jump` | `+moveup` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
-| Gamepad buttons | down / crouch | `s_controller_buttons_menu/controller_bindnames:down / crouch` | `+movedown` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
-| Gamepad buttons | next weapon | `s_controller_buttons_menu/controller_bindnames:next weapon` | `weapnext` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
-| Gamepad buttons | previous weapon | `s_controller_buttons_menu/controller_bindnames:previous weapon` | `weapprev` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
-| Gamepad buttons | long range weapon | `s_controller_buttons_menu/controller_bindnames:long range weapon` | `cycleweap weapon_plasmabeam weapon_boomer weapon_chaingun weapon_etf_rifle weapon_machinegun weapon_blaster` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
-| Gamepad buttons | close range weapon | `s_controller_buttons_menu/controller_bindnames:close range weapon` | `cycleweap weapon_supershotgun weapon_shotgun weapon_chainfist` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
-| Gamepad buttons | explosive weapon | `s_controller_buttons_menu/controller_bindnames:explosive weapon` | `cycleweap weapon_phalanx weapon_rocketlauncher weapon_proxlauncher weapon_grenadelauncher ammo_grenades` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
-| Gamepad buttons | special weapon | `s_controller_buttons_menu/controller_bindnames:special weapon` | `cycleweap weapon_bfg weapon_disintegrator weapon_railgun weapon_hyperblaster ammo_tesla ammo_trap` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
-| Gamepad buttons | best safe weapon | `s_controller_buttons_menu/controller_bindnames:best safe weapon` | `prefweap weapon_railgun weapon_plasmabeam weapon_boomer weapon_hyperblaster weapon_chaingun weapon_supershotgun weapon_etf_rifle weapon_machinegun weapon_shotgun weapon_blaster` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
-| Gamepad buttons | best unsafe weapon | `s_controller_buttons_menu/controller_bindnames:best unsafe weapon` | `prefweap weapon_bfg weapon_disintegrator weapon_phalanx weapon_railgun weapon_rocketlauncher weapon_plasmabeam weapon_boomer weapon_hyperblaster weapon_grenadelauncher weapon_chaingun weapon_proxlauncher ammo_grenades weapon_supershotgun` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
-| Gamepad buttons | center view | `s_controller_buttons_menu/controller_bindnames:center view` | `centerview` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
-| Gamepad buttons | inventory | `s_controller_buttons_menu/controller_bindnames:inventory` | `inven` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
-| Gamepad buttons | use item | `s_controller_buttons_menu/controller_bindnames:use item` | `invuse` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
-| Gamepad buttons | drop item | `s_controller_buttons_menu/controller_bindnames:drop item` | `invdrop` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
-| Gamepad buttons | prev item | `s_controller_buttons_menu/controller_bindnames:prev item` | `invprev` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
-| Gamepad buttons | next item | `s_controller_buttons_menu/controller_bindnames:next item` | `invnext` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
-| Gamepad buttons | help computer | `s_controller_buttons_menu/controller_bindnames:help computer` | `cmd help` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
-| Gamepad buttons | gyro off / on | `s_controller_buttons_menu/controller_bindnames:gyro off / on` | `+gyroaction` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
-| Gamepad buttons | hold for alt set | `s_controller_buttons_menu/controller_bindnames:hold for alt set` | `+joyaltselector` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
-| Gamepad alt buttons | next weapon | `s_controller_alt_buttons_menu/controller_alt_bindnames:next weapon` | `weapnext` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
-| Gamepad alt buttons | previous weapon | `s_controller_alt_buttons_menu/controller_alt_bindnames:previous weapon` | `weapprev` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
-| Gamepad alt buttons | long range weapon | `s_controller_alt_buttons_menu/controller_alt_bindnames:long range weapon` | `cycleweap weapon_plasmabeam weapon_boomer weapon_chaingun weapon_etf_rifle weapon_machinegun weapon_blaster` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
-| Gamepad alt buttons | close range weapon | `s_controller_alt_buttons_menu/controller_alt_bindnames:close range weapon` | `cycleweap weapon_supershotgun weapon_shotgun weapon_chainfist` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
-| Gamepad alt buttons | explosive weapon | `s_controller_alt_buttons_menu/controller_alt_bindnames:explosive weapon` | `cycleweap weapon_phalanx weapon_rocketlauncher weapon_proxlauncher weapon_grenadelauncher ammo_grenades` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
-| Gamepad alt buttons | special weapon | `s_controller_alt_buttons_menu/controller_alt_bindnames:special weapon` | `cycleweap weapon_bfg weapon_disintegrator weapon_railgun weapon_hyperblaster ammo_tesla ammo_trap` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
-| Gamepad alt buttons | best safe weapon | `s_controller_alt_buttons_menu/controller_alt_bindnames:best safe weapon` | `prefweap weapon_railgun weapon_plasmabeam weapon_boomer weapon_hyperblaster weapon_chaingun weapon_supershotgun weapon_etf_rifle weapon_machinegun weapon_shotgun weapon_blaster` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
-| Gamepad alt buttons | best unsafe weapon | `s_controller_alt_buttons_menu/controller_alt_bindnames:best unsafe weapon` | `prefweap weapon_bfg weapon_disintegrator weapon_phalanx weapon_railgun weapon_rocketlauncher weapon_plasmabeam weapon_boomer weapon_hyperblaster weapon_grenadelauncher weapon_chaingun weapon_proxlauncher ammo_grenades weapon_supershotgun` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
-| Gamepad alt buttons | center view | `s_controller_alt_buttons_menu/controller_alt_bindnames:center view` | `centerview` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
-| Gamepad alt buttons | inventory | `s_controller_alt_buttons_menu/controller_alt_bindnames:inventory` | `inven` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
-| Gamepad alt buttons | use item | `s_controller_alt_buttons_menu/controller_alt_bindnames:use item` | `invuse` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
-| Gamepad alt buttons | drop item | `s_controller_alt_buttons_menu/controller_alt_bindnames:drop item` | `invdrop` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
-| Gamepad alt buttons | prev item | `s_controller_alt_buttons_menu/controller_alt_bindnames:prev item` | `invprev` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
-| Gamepad alt buttons | next item | `s_controller_alt_buttons_menu/controller_alt_bindnames:next item` | `invnext` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
-| Gamepad alt buttons | invulnerability | `s_controller_alt_buttons_menu/controller_alt_bindnames:invulnerability` | `use invulnerability` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
-| Gamepad alt buttons | rebreather | `s_controller_alt_buttons_menu/controller_alt_bindnames:rebreather` | `use rebreather` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
-| Gamepad alt buttons | environment suit | `s_controller_alt_buttons_menu/controller_alt_bindnames:environment suit` | `use environment suit` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
-| Gamepad alt buttons | power shield | `s_controller_alt_buttons_menu/controller_alt_bindnames:power shield` | `use power shield` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
-| Gamepad alt buttons | quad damage | `s_controller_alt_buttons_menu/controller_alt_bindnames:quad damage` | `use quad damage` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
-| Gamepad alt buttons | help computer | `s_controller_alt_buttons_menu/controller_alt_bindnames:help computer` | `cmd help` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
+| Buttons | showing | `s_controller_buttons_menu/s_controller_set_box` | - (which of the two sets the rows are) | - | not a setting | no change |
+| Buttons, main set | attack | `s_controller_buttons_menu/controller_bindnames:attack` | `+attack` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
+| Buttons, main set | up / jump | `s_controller_buttons_menu/controller_bindnames:up / jump` | `+moveup` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
+| Buttons, main set | down / crouch | `s_controller_buttons_menu/controller_bindnames:down / crouch` | `+movedown` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
+| Buttons, main set | next weapon | `s_controller_buttons_menu/controller_bindnames:next weapon` | `weapnext` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
+| Buttons, main set | previous weapon | `s_controller_buttons_menu/controller_bindnames:previous weapon` | `weapprev` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
+| Buttons, main set | long range weapon | `s_controller_buttons_menu/controller_bindnames:long range weapon` | `cycleweap weapon_plasmabeam weapon_boomer weapon_chaingun weapon_etf_rifle weapon_machinegun weapon_blaster` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
+| Buttons, main set | close range weapon | `s_controller_buttons_menu/controller_bindnames:close range weapon` | `cycleweap weapon_supershotgun weapon_shotgun weapon_chainfist` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
+| Buttons, main set | explosive weapon | `s_controller_buttons_menu/controller_bindnames:explosive weapon` | `cycleweap weapon_phalanx weapon_rocketlauncher weapon_proxlauncher weapon_grenadelauncher ammo_grenades` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
+| Buttons, main set | special weapon | `s_controller_buttons_menu/controller_bindnames:special weapon` | `cycleweap weapon_bfg weapon_disintegrator weapon_railgun weapon_hyperblaster ammo_tesla ammo_trap` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
+| Buttons, main set | best safe weapon | `s_controller_buttons_menu/controller_bindnames:best safe weapon` | `prefweap weapon_railgun weapon_plasmabeam weapon_boomer weapon_hyperblaster weapon_chaingun weapon_supershotgun weapon_etf_rifle weapon_machinegun weapon_shotgun weapon_blaster` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
+| Buttons, main set | best unsafe weapon | `s_controller_buttons_menu/controller_bindnames:best unsafe weapon` | `prefweap weapon_bfg weapon_disintegrator weapon_phalanx weapon_railgun weapon_rocketlauncher weapon_plasmabeam weapon_boomer weapon_hyperblaster weapon_grenadelauncher weapon_chaingun weapon_proxlauncher ammo_grenades weapon_supershotgun` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
+| Buttons, main set | center view | `s_controller_buttons_menu/controller_bindnames:center view` | `centerview` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
+| Buttons, main set | inventory | `s_controller_buttons_menu/controller_bindnames:inventory` | `inven` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
+| Buttons, main set | use item | `s_controller_buttons_menu/controller_bindnames:use item` | `invuse` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
+| Buttons, main set | drop item | `s_controller_buttons_menu/controller_bindnames:drop item` | `invdrop` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
+| Buttons, main set | prev item | `s_controller_buttons_menu/controller_bindnames:prev item` | `invprev` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
+| Buttons, main set | next item | `s_controller_buttons_menu/controller_bindnames:next item` | `invnext` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
+| Buttons, main set | help computer | `s_controller_buttons_menu/controller_bindnames:help computer` | `cmd help` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
+| Buttons, main set | gyro off / on | `s_controller_buttons_menu/controller_bindnames:gyro off / on` | `+gyroaction` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
+| Buttons, main set | hold for alt set | `s_controller_buttons_menu/controller_bindnames:hold for alt set` | `+joyaltselector` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
+| Buttons, alt set | next weapon | `s_controller_buttons_menu/controller_alt_bindnames:next weapon` | `weapnext` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
+| Buttons, alt set | previous weapon | `s_controller_buttons_menu/controller_alt_bindnames:previous weapon` | `weapprev` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
+| Buttons, alt set | long range weapon | `s_controller_buttons_menu/controller_alt_bindnames:long range weapon` | `cycleweap weapon_plasmabeam weapon_boomer weapon_chaingun weapon_etf_rifle weapon_machinegun weapon_blaster` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
+| Buttons, alt set | close range weapon | `s_controller_buttons_menu/controller_alt_bindnames:close range weapon` | `cycleweap weapon_supershotgun weapon_shotgun weapon_chainfist` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
+| Buttons, alt set | explosive weapon | `s_controller_buttons_menu/controller_alt_bindnames:explosive weapon` | `cycleweap weapon_phalanx weapon_rocketlauncher weapon_proxlauncher weapon_grenadelauncher ammo_grenades` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
+| Buttons, alt set | special weapon | `s_controller_buttons_menu/controller_alt_bindnames:special weapon` | `cycleweap weapon_bfg weapon_disintegrator weapon_railgun weapon_hyperblaster ammo_tesla ammo_trap` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
+| Buttons, alt set | best safe weapon | `s_controller_buttons_menu/controller_alt_bindnames:best safe weapon` | `prefweap weapon_railgun weapon_plasmabeam weapon_boomer weapon_hyperblaster weapon_chaingun weapon_supershotgun weapon_etf_rifle weapon_machinegun weapon_shotgun weapon_blaster` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
+| Buttons, alt set | best unsafe weapon | `s_controller_buttons_menu/controller_alt_bindnames:best unsafe weapon` | `prefweap weapon_bfg weapon_disintegrator weapon_phalanx weapon_railgun weapon_rocketlauncher weapon_plasmabeam weapon_boomer weapon_hyperblaster weapon_grenadelauncher weapon_chaingun weapon_proxlauncher ammo_grenades weapon_supershotgun` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
+| Buttons, alt set | center view | `s_controller_buttons_menu/controller_alt_bindnames:center view` | `centerview` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
+| Buttons, alt set | inventory | `s_controller_buttons_menu/controller_alt_bindnames:inventory` | `inven` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
+| Buttons, alt set | use item | `s_controller_buttons_menu/controller_alt_bindnames:use item` | `invuse` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
+| Buttons, alt set | drop item | `s_controller_buttons_menu/controller_alt_bindnames:drop item` | `invdrop` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
+| Buttons, alt set | prev item | `s_controller_buttons_menu/controller_alt_bindnames:prev item` | `invprev` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
+| Buttons, alt set | next item | `s_controller_buttons_menu/controller_alt_bindnames:next item` | `invnext` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
+| Buttons, alt set | invulnerability | `s_controller_buttons_menu/controller_alt_bindnames:invulnerability` | `use invulnerability` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
+| Buttons, alt set | rebreather | `s_controller_buttons_menu/controller_alt_bindnames:rebreather` | `use rebreather` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
+| Buttons, alt set | environment suit | `s_controller_buttons_menu/controller_alt_bindnames:environment suit` | `use environment suit` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
+| Buttons, alt set | power shield | `s_controller_buttons_menu/controller_alt_bindnames:power shield` | `use power shield` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
+| Buttons, alt set | quad damage | `s_controller_buttons_menu/controller_alt_bindnames:quad damage` | `use quad damage` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |
+| Buttons, alt set | help computer | `s_controller_buttons_menu/controller_alt_bindnames:help computer` | `cmd help` | `client/cl_keyboard.c:Key_Event` (each key press) | at once | no change |

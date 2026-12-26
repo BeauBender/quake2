@@ -78,6 +78,9 @@ qboolean IN_InputOpen(void);
 #define INDEV_MOUSE 2
 #define INDEV_GAMEPAD 4
 #define INDEV_TOUCHSTICKS 8
+#define INDEV_RUMBLE 16	/* the gamepad has a motor */
+#define INDEV_GYRO 32	/* and a gyro with an acceleration sensor beside it: the game takes neither alone */
+#define INDEV_GYRO_ALONE 64	/* a gyro, and no acceleration sensor */
 int IN_Devices(void);
 
 void IN_KeyEvent(int key, qboolean down, qboolean special);

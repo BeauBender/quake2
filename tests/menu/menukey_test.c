@@ -38,7 +38,7 @@ static savestate_t fake_state = SAVE_EMPTY;
 static char fake_comment[SAVE_COMMENT_CHARS];
 
 static cvar_t cvar = { .name = "", .string = "" };
-static char command[256], removed[256];
+static char command[1024], removed[256];
 
 /* SCR_GetMenuScale is cl_screen.c's own (check-video-menu.sh cuts it out), by this value */
 static cvar_t menuscale = { .name = "r_menuscale", .string = "", .value = SCALE };
@@ -95,12 +95,18 @@ static int walk_bare = -1;	/* menuwalk.h's: -1 while it does not run */
 static qboolean walk_saved;	/* its too: the configuration was another device's */
 
 /* TASK384: what is connected, whether the player set the stick speeds one by one, and how often they gave way */
-#define ALL_DEVICES (INDEV_KEYBOARD | INDEV_MOUSE | INDEV_GAMEPAD)
+#define ALL_DEVICES (INDEV_KEYBOARD | INDEV_MOUSE | INDEV_GAMEPAD | INDEV_RUMBLE | INDEV_GYRO)
 static int devices = ALL_DEVICES, joy_applied;
 static qboolean joy_custom;
 int IN_Devices(void) { return (walk_bare == 1) ? 0 : devices; }
 qboolean IN_MatchJoyPreset(void) { return !joy_custom; }
 void IN_ApplyJoyPreset(void) { joy_applied++; }
+/* and its speed up and down, whether its gyro waits to be calibrated, and how often that was begun */
+static cvar_t pitch_speed = { .name = "joy_pitchspeed", .string = "" };
+cvar_t *joy_pitchspeed = &pitch_speed;
+static int uncalibrated, calibrations;
+qboolean IsCalibrationZero(void) { return uncalibrated; }
+void StartCalibration(void) { calibrations++; }
 
 /* cl_upscale.c's never greys the item without a reason either (test_cl_upscale.c) */
 int
@@ -116,7 +122,7 @@ Cvar_VariableString(const char *n)
 {
 	static const char *const able[][3] = {
 		{ "r_metalfx_modes", "15", "1" }, { "r_rt_available", "1", "0" }, { "r_hdr_headroom", "4", "1" },
-		{ "r_mode", "4", "4" }, { "skin", "one/one", "one/one" }, { "joy_advanced", "1", "0" }
+		{ "r_mode", "4", "4" }, { "skin", "one/one", "one/one" }
 	};
 	/* the most that a Vision Pro can do: MetalFX has the spatial scaler alone there. And what a configuration from
 	   another device may hold, which its lists do not have: the scaler "denoised" and the denoiser "MetalFX" */
@@ -227,7 +233,6 @@ VideoSet(const char *n, const char *v)
 		snprintf(video_set[num_video_set++].value, sizeof(video_set[0].value), "%s", v);
 	}
 }
-float Cvar_OwnNumber(const char *n) { return Cvar_VariableValue(n); }
 float Cvar_PlayersNumber(const char *n) { return Cvar_VariableValue(n); }
 void Cvar_SetValueByPlayer(const char *n, float v) { Cvar_SetValue(n, v); }
 void Cvar_SetByPlayer(const char *n, const char *v) { VideoSet(n, v); }
@@ -1408,8 +1413,9 @@ OpenRayTracing(void)
  * iPhone 17 in landscape. Opening one and following a turn share that
  * function, so the test above compares it with itself; these numbers are the
  * code's from before there was one, but for the pages that TASK384 gave a
- * title or moved to the middle of the columns. A row: the function, what opens the
- * menu, the menu's place, then its items' places in their order.
+ * title or moved to the middle of the columns, and those to which TASK386 gave
+ * other rows. A row: the function, what opens the menu, the menu's place, then
+ * its items' places in their order.
  */
 static const struct { const char *layout; void (*open)(void); const char *places; } stands[] = {
 	{"MainMenu_Layout", M_Menu_Main_f,
@@ -1419,9 +1425,9 @@ static const struct { const char *layout; void (*open)(void); const char *places
 	{"Menu_LayoutColumns", M_Menu_DownloadOptions_f,
 		"1101,171: 0,0 0,20 0,30 0,40 0,50"},
 	{"Stick_Layout", M_Menu_Stick_f,
-		"1101,122: 0,0 144,22 0,36 0,46 0,56 144,78 0,92 0,102 0,112 144,134 0,148"},
+		"1101,108: 0,0 0,10 0,20 0,30 0,40 144,60 0,72 0,82 0,92 144,112 0,124 0,134 0,144 144,164 0,176"},
 	{"Gyro_Layout", M_Menu_Gyro_f,
-		"1101,123: 0,0 0,10 0,20 0,40 0,50 0,70 0,80 0,100 324,120 240,130 0,145"},
+		"1101,108: 0,0 0,10 0,20 0,40 0,50 0,70 0,80 0,100 0,110 0,120 0,130 324,150 240,160 0,175"},
 	{"KeyPresetConfirm_Layout", OpenKeyPresetConfirm,
 		"1125,326: 0,0 0,10 0,20 0,30"},
 	{"Options_Layout", M_Menu_Options_f,
@@ -5448,7 +5454,7 @@ test_wait_for_an_alternate_button(void)
 			Key_SetBinding(button + alternate, "+attack");
 		}
 
-		OpenFor(first_page ? M_Menu_ControllerButtons_f : M_Menu_ControllerAltButtons_f, 2);
+		OpenFor(first_page ? M_Menu_ControllerButtons_f : M_Menu_ControllerAltButtons_f, 3);
 		M_Keydown(K_ENTER);
 		CHECK(menukeyitem_bind);
 		command[0] = '\0';
@@ -5477,7 +5483,7 @@ test_wait_for_an_alternate_button(void)
 
 /* ---- FIX526 and FIX524: a wait for a key or a button that ends without one, and one whose page closes ---- */
 
-/* a page whose bindings wait for a key, with the third of its actions */
+/* a page whose bindings wait for a key, with the third of its actions (WaitRow) */
 typedef struct
 {
 	const char *name;
@@ -5503,7 +5509,7 @@ static const waitpage_t waitpages[] = {
 	{ "buttons", M_Menu_ControllerButtons_f, &s_controller_buttons_menu, "+movedown",
 		{ K_BTN_WEST, K_BTN_NORTH, K_DPAD_UP }, K_BTN_EAST, K_BTN_EAST,
 		{ K_ESCAPE, K_ENTER, K_BACKSPACE, K_DEL, K_MOUSE1, 'w', '^' }, "press a button for this action" },
-	{ "alternate buttons", M_Menu_ControllerAltButtons_f, &s_controller_alt_buttons_menu, NULL,
+	{ "alternate buttons", M_Menu_ControllerAltButtons_f, &s_controller_buttons_menu, NULL,
 		{ ALT_OF(K_BTN_WEST), ALT_OF(K_BTN_NORTH), ALT_OF(K_DPAD_UP) }, K_BTN_EAST, ALT_OF(K_BTN_EAST),
 		{ K_ESCAPE, K_ENTER, K_BACKSPACE, K_DEL, K_MOUSE1, 'w', SELECTOR }, "press a button for this action" },
 };
@@ -5514,11 +5520,18 @@ WaitCommand(const waitpage_t *p)
 	return p->command ? p->command : controller_alt_bindnames[2][0];
 }
 
-/* the page is open, it does not wait, and its line says so */
+/* the buttons have a row above their actions, which says which set they are (TASK386) */
+static int
+WaitRow(const waitpage_t *p)
+{
+	return 2 + (p->menu == &s_controller_buttons_menu);
+}
+
+/* the page is open, with its set of buttons, it does not wait, and its line says so */
 static qboolean
 AtRest(const waitpage_t *p)
 {
-	return cls.key_dest == key_menu && M_GetActiveMenu() == p->menu && !menukeyitem_bind && p->menu->statusbar &&
+	return (p->menu != &s_controller_buttons_menu || s_controller_set_box.curvalue == !p->command) && cls.key_dest == key_menu && M_GetActiveMenu() == p->menu && !menukeyitem_bind && p->menu->statusbar &&
 		strncmp(p->menu->statusbar, "press ", 6) && strstr(p->menu->statusbar, " clear");
 }
 
@@ -5606,7 +5619,7 @@ BeginWait(const waitpage_t *p, int n, void (*under)(void))
 	p->open();
 	PadRests();
 	CHECK(AtRest(p));
-	p->menu->cursor = 2;
+	p->menu->cursor = WaitRow(p);
 	command[0] = '\0';
 	M_Keydown(K_ENTER);
 	CHECK(Waits(p) && !command[0] && !strcmp(bound_before, AllBindings()));
@@ -5651,7 +5664,7 @@ test_wait_ends_without_a_key(void)
 
 				switch (end)
 				{
-					case -4: CHECK(TapItem(p->menu, 2)); break;
+					case -4: CHECK(TapItem(p->menu, WaitRow(p))); break;
 					case -3: CHECK(TapItem(p->menu, 1)); break;
 					case -2: M_Tap(-1, -1); break;
 					case -1: M_UnseenPress(K_BTN_EAST); break;	/* Back of the touch pad, on a look not shown */
@@ -5659,7 +5672,7 @@ test_wait_ends_without_a_key(void)
 				}
 
 				RunBind();
-				CHECK(AtRest(p) && p->menu->cursor == 2 && !strcmp(bound_before, AllBindings()) && HasKeys(p, p->had, n));
+				CHECK(AtRest(p) && p->menu->cursor == WaitRow(p) && !strcmp(bound_before, AllBindings()) && HasKeys(p, p->had, n));
 
 				if (failed != before)
 				{
@@ -5765,7 +5778,7 @@ LeaveUnderAnotherWait(const waitpage_t *p)
 {
 	for (size_t i = 0; i < ARRLEN(waitpages); i++)
 	{
-		if (&waitpages[i] != p)
+		if (waitpages[i].menu != p->menu)
 		{
 			waitpages[i].open();
 			CHECK(AtRest(&waitpages[i]));
@@ -5774,7 +5787,7 @@ LeaveUnderAnotherWait(const waitpage_t *p)
 		}
 	}
 
-	CHECK(m_menudepth == 5);
+	CHECK(m_menudepth == 4);	/* the two sets of buttons are one page */
 	command[0] = '\0';
 	M_Keydown(K_ESCAPE);	/* the wait of the page on top */
 	BackToThePage(p);
@@ -5792,7 +5805,7 @@ static const struct { const char *name; void (*leave)(const waitpage_t *p); } le
 	{ "another page over it, and its command", LeaveUnderAnotherAndOpen },
 	{ "another page over it, and every menu closed", LeaveUnderAnotherAndOff },
 	{ "another page over it, seen no more", LeaveForChat },
-	{ "the three others over it, each with a wait, and back", LeaveUnderAnotherWait },
+	{ "the others over it, each with a wait, and back", LeaveUnderAnotherWait },
 };
 
 /* FIX524: whatever closes a page that waits, or covers it, the wait is over, with every binding as it was; and where the
@@ -5829,7 +5842,7 @@ test_wait_ends_with_its_page(void)
 		}
 
 		CHECK(AtRest(p) && !command[0] && !strcmp(bound_before, AllBindings()));
-		p->menu->cursor = 2;
+		p->menu->cursor = WaitRow(p);
 		M_Keydown(K_BTN_SOUTH);
 		CHECK(Waits(p) && !command[0] && !strcmp(bound_before, AllBindings()));
 		M_Keydown(p->key);
@@ -6483,7 +6496,7 @@ test_taps(void)
 	test_tap_binding(&s_keys_menu, M_Menu_Keys_f);
 	test_tap_binding(&s_multiplayer_keys_menu, M_Menu_Multiplayer_Keys_f);
 	test_tap_binding(&s_controller_buttons_menu, M_Menu_ControllerButtons_f);
-	test_tap_binding(&s_controller_alt_buttons_menu, M_Menu_ControllerAltButtons_f);
+	test_tap_binding(&s_controller_buttons_menu, M_Menu_ControllerAltButtons_f);
 	test_tap_greyed();
 	test_tap_no_items();
 	test_tap_from_before();
@@ -6627,6 +6640,7 @@ test_text_written_back(void)
 
 #include "menuwalk.h"
 #include "menurows.h"
+#include "menupads.h"
 
 int
 main(void)
@@ -6679,6 +6693,7 @@ main(void)
 	test_walk_of_every_platform();
 	walk_bare = -1;
 	test_rows();
+	test_pads();
 
 	for (int draw = 0; draw < 2; draw++)
 	{
