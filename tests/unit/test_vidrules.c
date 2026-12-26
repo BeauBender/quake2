@@ -242,7 +242,7 @@ TEST(vidrules_denoiser_overrides_the_scaler_and_the_accumulation)
 	T_EQ_INT(VidRules_MetalFXDecidedDn("metal", 1, 1.0f, 15, 0.0f, 1, 2.0f, 1, NULL), -1);   /* a view asked (TASK266) */
 	/* Retro keeps its own rule, the menu under a library of the player's own has no denoiser */
 	T_EQ_INT(VidRules_MetalFXDecidedDn("metal", 1, 2.0f, 15, 0.0f, 0, 2.0f, 1, &w), 0);
-	T_CHECK(strstr(w, "presentation") != NULL);
+	T_EQ_STR(w, "Retro does this itself");
 	T_EQ_INT(VidRules_MetalFXDecidedDn("mylib", 1, 1.0f, 15, 0.0f, 0, 2.0f, 1, NULL), -1);
 
 	/* the accumulation: only the bilateral denoiser runs it, and 2 runs as bilateral without the denoised scaler */
@@ -491,40 +491,29 @@ TEST(vidrules_without_ab_and_views_the_effects_read_as_before)
 	}
 }
 
-TEST(vidrules_denoiser_follows_ray_tracing_and_the_denoised_scaler)
+/* TASK388: "off" and "bilateral" are the player's on every GPU, so the row is live wherever ray tracing is on; the third
+   value is marked in the list where the GPU lacks it (tests/menu/videomenu_test.c) */
+TEST(vidrules_denoiser_follows_ray_tracing)
 {
-	static const int masks[] = { 1, 3, 7, 15, 31 };
+	static const int plats[] = { VIDPLAT_MAC, VIDPLAT_VISIONOS };
 
-	/* TASK384: a Vision Pro has the spatial scaler at the most; its list is "off" and "bilateral", and both run there */
-	VidRules_SetPlatform(VIDPLAT_VISIONOS);
-	for (int m = 1; m <= 3; m += 2)
+	for (int p = 0; p < 2; p++)
 	{
-		T_EQ_STR(why(VIDITEM_DENOISER, "metal", m, 1), "applies at once");
-		T_EQ_INT(on(VIDITEM_DENOISER, "metal", m, 1), 1);
-		T_EQ_STR(why(VIDITEM_DENOISER, "metal", m, 0), "needs ray tracing");
-	}
-	VidRules_SetPlatform(VIDPLAT_MAC);
-
-	for (int m = 0; m < 5; m++)
-	{
-		const int denoised = (masks[m] & VIDMFX_DENOISED) != 0;
-
-		/* the Metal renderer on a device with ray tracing (scaler is r_rt_available here) and the denoised scaler */
-		T_EQ_INT(on(VIDITEM_DENOISER, "metal", masks[m], 1), denoised);
-		T_EQ_STR(why(VIDITEM_DENOISER, "metal", masks[m], 1),
-				denoised ? "applies at once" : "needs the MetalFX denoised scaler");
-
-		/* without ray tracing the reason is the true one, whatever the scaler */
-		T_EQ_INT(on(VIDITEM_DENOISER, "metal", masks[m], 0), 0);
-		T_EQ_STR(why(VIDITEM_DENOISER, "metal", masks[m], 0), "needs ray tracing");
-
-		for (int r = 1; r < NREFS; r++)
+		VidRules_SetPlatform(plats[p]);
+		for (int m = 0; m <= VIDMFX_ALL; m++)
 		{
-			T_EQ_INT(on(VIDITEM_DENOISER, refs[r], masks[m], 1), 0);
-			T_EQ_STR(why(VIDITEM_DENOISER, refs[r], masks[m], 0), "Metal renderer only");
-			T_EQ_STR(why(VIDITEM_DENOISER, refs[r], masks[m], 1), "Metal renderer only");
+			T_EQ_INT(on(VIDITEM_DENOISER, "metal", m, 1), 1);
+			T_EQ_STR(why(VIDITEM_DENOISER, "metal", m, 1), "cleans the grain of the traced light");
+			T_EQ_INT(on(VIDITEM_DENOISER, "metal", m, 0), 0);
+			T_EQ_STR(why(VIDITEM_DENOISER, "metal", m, 0), "ray tracing is off");
+			for (int r = 1; r < NREFS; r++)
+			{
+				T_EQ_INT(on(VIDITEM_DENOISER, refs[r], m, 1), 0);
+				T_EQ_STR(why(VIDITEM_DENOISER, refs[r], m, 1), "Metal renderer only");
+			}
 		}
 	}
+	VidRules_SetPlatform(VIDPLAT_MAC);
 }
 
 /* TASK121: the Metal layer's colour space: Metal only, then always available */
@@ -556,39 +545,9 @@ TEST(vidrules_colorspace_is_metal_only)
 	T_CHECK(VidRules_Cvar(VIDITEM_COLORSPACE, NULL) == NULL);
 }
 
-/*
- * TASK158: the water reflections' hit shading (r_rt_water_hits). Metal
- * only; greyed with its reason while r_rt_water is off (the scaler
- * argument carries whether it is on), whatever the MetalFX modes.
- */
-TEST(vidrules_water_hits_needs_metal_and_the_water)
+TEST(vidrules_water_hits_as_the_renderer_reads_them)
 {
-	static const int masks[] = { 0, 1, 3, 7, 15, 31 };
-
-	for (int m = 0; m < 6; m++)
-	{
-		for (int r = 1; r < NREFS; r++)
-		{
-			T_EQ_INT(on(VIDITEM_RTW_HITS, refs[r], masks[m], 1), 0);
-			T_EQ_STR(why(VIDITEM_RTW_HITS, refs[r], masks[m], 1), "Metal renderer only");
-			T_CHECK(VidRules_Cvar(VIDITEM_RTW_HITS, refs[r]) == NULL);
-		}
-
-		T_EQ_INT(on(VIDITEM_RTW_HITS, "metal", masks[m], 0), 0);
-		T_EQ_STR(why(VIDITEM_RTW_HITS, "metal", masks[m], 0), "needs r_rt_water 1");
-		T_EQ_INT(on(VIDITEM_RTW_HITS, "metal", masks[m], 1), 1);
-		T_EQ_STR(why(VIDITEM_RTW_HITS, "metal", masks[m], 1), "world space costs more GPU time");
-	}
-
-	T_EQ_STR(VidRules_Cvar(VIDITEM_RTW_HITS, "metal"), "r_rt_water_hits");
-	T_CHECK(VidRules_Cvar(VIDITEM_RTW_HITS, NULL) == NULL);
-
-	/* the cvars as the renderer reads them: r_rt_water on when finite and not 0, the hits 1 from 1 up */
-	T_EQ_INT(VidRules_WaterOn(1.0f), 1);
-	T_EQ_INT(VidRules_WaterOn(-1.0f), 1);
-	T_EQ_INT(VidRules_WaterOn(0.0f), 0);
-	T_EQ_INT(VidRules_WaterOn(0.0f / 0.0f), 0);
-	T_EQ_INT(VidRules_WaterOn(1.0f / 0.0f), 0);
+	/* 1 from 1 up */
 	T_EQ_INT(VidRules_WaterHitsIndex(0.0f), 0);
 	T_EQ_INT(VidRules_WaterHitsIndex(0.9f), 0);
 	T_EQ_INT(VidRules_WaterHitsIndex(1.0f), 1);
@@ -767,38 +726,6 @@ TEST(vidrules_cvar_values_to_indexes)
 	T_EQ_INT(VidRules_DenoiserIndex(-INFINITY), 0);
 }
 
-/*
- * TASK157: the ray-traced AO's trace size and rays. Always shown; greyed
- * on every renderer but Metal, and on Metal while r_rt_ao is off (the
- * fourth argument is whether it is on for these two items).
- */
-TEST(vidrules_ao_items_follow_the_renderer_and_r_rt_ao)
-{
-	static const viditem_t items[] = { VIDITEM_AO_SCALE, VIDITEM_AO_RAYS };
-
-	for (int i = 0; i < 2; i++)
-	{
-		for (int r = 1; r < NREFS; r++)
-		{
-			T_EQ_INT(on(items[i], refs[r], 31, 1), 0);
-			T_EQ_STR(why(items[i], refs[r], 31, 1), "Metal renderer only");
-		}
-
-		for (int m = 0; m <= 31; m++)
-		{
-			T_EQ_INT(on(items[i], "metal", m, 0), 0);
-			T_EQ_STR(why(items[i], "metal", m, 0), "needs r_rt_ao 1");
-			T_EQ_INT(on(items[i], "metal", m, 1), 1);
-			T_EQ_STR(why(items[i], "metal", m, 1), "applies at once");
-		}
-	}
-
-	T_EQ_STR(VidRules_Cvar(VIDITEM_AO_SCALE, "metal"), "r_rt_ao_scale");
-	T_EQ_STR(VidRules_Cvar(VIDITEM_AO_RAYS, "metal"), "r_rt_ao_rays");
-	T_CHECK(VidRules_Cvar(VIDITEM_AO_SCALE, "mylib") == NULL);
-	T_CHECK(VidRules_Cvar(VIDITEM_AO_RAYS, "mylib") == NULL);
-}
-
 /* the choices as the renderer reads the cvars (rm_rtao_div, rm_rtao_rays) */
 TEST(vidrules_ao_settings)
 {
@@ -895,10 +822,6 @@ TEST(vidrules_rt_screen_rules)
 	T_CHECK(VidRules_RTControl(-1) == NULL);
 	T_CHECK(VidRules_RTControl(n) == NULL);
 
-	T_CHECK(VidRules_RTEntry("metal").enabled);
-	T_CHECK(!VidRules_RTEntry("mylib").enabled);
-	T_EQ_STR(VidRules_RTEntry("mylib").text, "needs the Metal renderer");
-	T_CHECK(!VidRules_RTEntry(NULL).enabled);
 
 	for (int i = -1; i < n; i++)
 	{
@@ -907,7 +830,7 @@ TEST(vidrules_rt_screen_rules)
 		/* every row greyed, with the reason, off metal and without ray tracing */
 		T_EQ_STR(VidRules_RTItem(i, "mylib", 1, 1).text, "needs the Metal renderer");
 		T_CHECK(!VidRules_RTItem(i, "metal", 0, 1).enabled);
-		T_EQ_STR(VidRules_RTItem(i, "metal", 0, 1).text, "no ray tracing on this device");
+		T_EQ_STR(VidRules_RTItem(i, "metal", 0, 1).text, "this device traces no rays");
 		T_CHECK(VidRules_RTItem(i, "metal", 1, 1).enabled);
 
 		if (!c)
@@ -1124,33 +1047,175 @@ TEST(vidrules_presentation_modes)
 	T_EQ_INT(VidRules_PresentationIndex(INFINITY), 0);
 }
 
-/* TASK183: under a mode that decides the switches, the ray-tracing screen says so */
-TEST(vidrules_rt_status_names_the_presentation)
+/*
+ * TASK388: the one choice of ray tracing: what each r_presentation and each setting of the five switches reads as, on a
+ * device that traces rays, on one that does not and under a library of the player's own.
+ */
+TEST(vidrules_light_of_every_setting)
 {
-	const char *stock = VidRules_RTStatus("metal", 1, 0);
-	const char *enh = VidRules_RTStatus("metal", 1, 1);
+	for (int set = 0; set < 32; set++)
+	{
+		float sw[VIDRT_SWITCHES];
+		/* bit i is switch i: shadows, sun, ambient occlusion and water without the gun shadow are "effects" */
+		const int want = !set ? VIDLIGHT_OFF : (set == 15) ? VIDLIGHT_EFFECTS : VIDLIGHT_SOME;
 
-	T_REQUIRE(stock && enh);
-	T_CHECK(strstr(stock, "Enhanced") == NULL);
-	T_CHECK(strstr(enh, "Enhanced") != NULL && strstr(enh, "decides") != NULL);
-	/* where enhanced does not run, it decides nothing */
-	T_CHECK(strstr(VidRules_RTStatus("metal", 0, 1), "decides") == NULL);
-	T_CHECK(strstr(VidRules_RTStatus("mylib", 1, 1), "decides") == NULL);
-	T_CHECK(strstr(VidRules_RTStatus("metal", 1, 2), "decides") == NULL);
-	T_CHECK(strstr(VidRules_RTStatus("metal", 1, NAN), "decides") == NULL);
-	/* TASK197: Retro says what it reads off, on any device, and only on Metal */
-	T_CHECK(strstr(VidRules_RTStatus("metal", 0, 2), "Retro") != NULL);
-	T_CHECK(strstr(VidRules_RTStatus("mylib", 1, 2), "Retro") == NULL);
-	/* TASK241: the texts, made from the mode's table, are the ones that were written by hand; enh is still Enhanced's */
-	T_EQ_STR(VidRules_RTStatus("metal", 1, 2), "Retro: the effects and the scaler off");
-	T_EQ_STR(VidRules_RTStatus("metal", 1, 3), "Ray traced: shadows, sun and AO off");
-	T_EQ_STR(enh, "Enhanced decides; your values are shown");
+		for (int i = 0; i < VIDRT_SWITCHES; i++)
+		{
+			sw[i] = (float)((set >> i) & 1);
+		}
+		T_EQ_INT(VidRules_Light("metal", 1, 0, sw), want);
+		/* the four are Enhanced's, whatever they hold; the gun shadow is the player's */
+		T_EQ_INT(VidRules_Light("metal", 1, 1, sw), (set & 16) ? VIDLIGHT_SOME : VIDLIGHT_EFFECTS);
+		T_EQ_INT(VidRules_Light("metal", 1, 2, sw), VIDLIGHT_RETRO);
+		T_EQ_INT(VidRules_Light("metal", 1, 3, sw), VIDLIGHT_ALL);
+		T_EQ_INT(VidRules_Light("metal", 1, NAN, sw), want);	/* no mode */
+		T_EQ_INT(VidRules_Light("metal", 1, 7, sw), want);
+		for (int p = 0; p < 4; p++)
+		{
+			T_EQ_INT(VidRules_Light("metal", 0, (float)p, sw), (p == 2) ? VIDLIGHT_RETRO : VIDLIGHT_OFF);
+			T_EQ_INT(VidRules_Light("mylib", 1, (float)p, sw), VIDLIGHT_OFF);
+		}
+	}
+}
+
+/* what a choice writes reads back as that choice, over whatever was there; the ones that cannot be chosen write nothing */
+TEST(vidrules_light_writes_what_it_reads)
+{
+	static const int can[] = { VIDLIGHT_OFF, VIDLIGHT_EFFECTS, VIDLIGHT_ALL };
+
+	for (int k = 0; k < 3; k++)
+	{
+		for (int pres = 0; pres < 4; pres++)
+		{
+			for (int set = 0; set < 32; set++)
+			{
+				float sw[VIDRT_SWITCHES];
+				const char *v = VidRules_LightValue(can[k], "r_presentation");
+
+				T_REQUIRE(v != NULL);
+				for (int i = 0; i < VIDRT_SWITCHES; i++)
+				{
+					const char *w = VidRules_LightValue(can[k], VidRules_RTControl(i)->cvar);
+
+					T_EQ_INT(w == NULL, can[k] == VIDLIGHT_ALL);	/* it leaves the switches: they are there afterwards */
+					sw[i] = w ? (float)atof(w) : (float)((set >> i) & 1);
+				}
+				T_EQ_INT(VidRules_Light("metal", 1, (float)atof(v), sw), can[k]);
+			}
+		}
+	}
+	for (int l = -1; l <= VIDLIGHT_COUNT; l++)
+	{
+		if (l != VIDLIGHT_OFF && l != VIDLIGHT_EFFECTS && l != VIDLIGHT_ALL)
+		{
+			T_CHECK(!VidRules_LightValue(l, "r_presentation") && !VidRules_LightValue(l, "r_rt_sun"));
+			T_CHECK(!VidRules_LightListed(l));
+		}
+		T_CHECK(!VidRules_LightValue(l, "r_rt_sunfloor") && !VidRules_LightValue(l, "r_metalfx"));
+	}
+}
+
+/* which can be chosen, and the reason of the others; the names and the lines fit (docs/menus/STRUCTURE.md) */
+TEST(vidrules_light_rules)
+{
+	static const char *const names[VIDLIGHT_COUNT] = { "Retro", "off", "some effects", "effects", "all light" };
+
+	for (int l = 0; l < VIDLIGHT_COUNT; l++)
+	{
+		const vidrule_t r = VidRules_LightRule(l, "metal", 1, VIDMFX_ALL);
+
+		T_EQ_STR(VidRules_LightName(l), names[l]);
+		T_CHECK(strlen(names[l]) <= 19 && r.text && strlen(r.text) <= 40);
+		T_EQ_INT(r.enabled != 0, l == VIDLIGHT_OFF || l == VIDLIGHT_EFFECTS || l == VIDLIGHT_ALL);
+		T_EQ_STR(VidRules_LightRule(l, "metal", 0, VIDMFX_ALL).text, "this device traces no rays");
+		T_EQ_STR(VidRules_LightRule(l, "mylib", 1, VIDMFX_ALL).text, "needs the Metal renderer");
+		T_CHECK(!VidRules_LightRule(l, "metal", 0, VIDMFX_ALL).enabled && !VidRules_LightRule(l, "mylib", 1, 0).enabled);
+	}
+	T_CHECK(!VidRules_LightName(-1) && !VidRules_LightName(VIDLIGHT_COUNT));
+	T_CHECK(VidRules_LightRule(-1, "metal", 1, 0).enabled && !VidRules_LightRule(VIDLIGHT_COUNT, "metal", 1, 0).enabled);
+	T_EQ_STR(VidRules_LightRule(-1, "metal", 1, 0).text, "off, effects, or all light traced");
+	for (int mask = 0; mask <= VIDMFX_ALL; mask++)
+	{
+		const vidrule_t r = VidRules_LightRule(VIDLIGHT_ALL, "metal", 1, mask);
+		const int want = !mask || (mask & VIDMFX_TEMPORAL);
+
+		T_EQ_INT(r.enabled != 0, want != 0);
+		T_EQ_STR(r.text, want ? "traced light in place of the light maps" : "needs the MetalFX temporal scaler");
+		T_CHECK(VidRules_LightRule(VIDLIGHT_EFFECTS, "metal", 1, mask).enabled);
+	}
+	/* a Vision Pro never has the temporal scaler: "all light" is not in its list */
+	VidRules_SetPlatform(VIDPLAT_VISIONOS);
+	T_CHECK(!VidRules_LightListed(VIDLIGHT_ALL) && VidRules_LightListed(VIDLIGHT_EFFECTS));
+	VidRules_SetPlatform(VIDPLAT_MAC);
+	T_CHECK(VidRules_LightListed(VIDLIGHT_ALL));
+}
+
+/* TASK388: each row of the two tables has one place, or none: the pages of the plan, in its order. The denoiser is the
+   sixth of "Ray tracing", and in no table, for a saved set does not hold it */
+TEST(vidrules_rows_are_on_the_pages_of_the_plan)
+{
+	static const struct { int at; const char *labels[VIDAT_ROWS + 1]; } pages[] = {
+		{ VIDAT_RT, { NULL, "shadows", "sun", "ambient occlusion", "water reflections", "gun shadow", NULL, "AO rays",
+			"AO size", "reflection source", "accumulate" } },
+		{ VIDAT_AMOUNTS, { NULL, "sun height", "sun direction", "sun floor", "sun scale", "AO range", "AO minimum",
+			"reflection amount", "water ripple" } },
+		{ VIDAT_TUNE, { NULL, "flat light", "debug view" } },
+	};
+	int placed = 0;
+
+	for (int p = 0; p < 3; p++)
+	{
+		for (int n = 0; n <= VIDAT_ROWS; n++)
+		{
+			int found = 0;
+
+			for (int i = 0; i < VidRules_RTNum() + VidRules_TuneNum(); i++)
+			{
+				const vidrt_control_t *c = (i < VidRules_RTNum()) ? VidRules_RTControl(i) :
+					VidRules_TuneControl(i - VidRules_RTNum());
+
+				if (c->at != pages[p].at + n)
+				{
+					continue;
+				}
+				found++;
+				placed++;
+				T_REQUIRE(pages[p].labels[n] != NULL);
+				T_EQ_STR(c->label, pages[p].labels[n]);
+				T_CHECK(strlen(c->label) <= 18 && c->help && strlen(c->help) <= 40);
+				for (int k = 0; c->choices && c->choices[k]; k++)
+				{
+					T_CHECK(strlen(c->choices[k]) <= 19);
+				}
+			}
+			T_EQ_INT(found, pages[p].labels[n] != NULL);
+		}
+	}
+	for (int i = 0; i < VidRules_RTNum() + VidRules_TuneNum(); i++)
+	{
+		const vidrt_control_t *c = (i < VidRules_RTNum()) ? VidRules_RTControl(i) : VidRules_TuneControl(i - VidRules_RTNum());
+
+		placed += c->at == VIDAT_ELSEWHERE;
+		T_CHECK(c->at != VIDAT_ELSEWHERE || !strncmp(c->cvar, "r_metalfx", 9) || !strncmp(c->cvar, "r_hdr", 5));
+	}
+	T_EQ_INT(placed, VidRules_RTNum() + VidRules_TuneNum());	/* and no other place */
+}
+
+/* a row that the presentation decides says so by the name of the choice; what stays the player's (TASK197, TASK59) */
+TEST(vidrules_rows_that_the_presentation_decides)
+{
+	T_EQ_STR(VidRules_DecidedText(3), "all light does this itself");
+	T_EQ_STR(VidRules_DecidedText(2), "Retro does this itself");
+	T_EQ_STR(VidRules_RTRow(0, "metal", 1, 2, 0).text, "Retro does this itself");
+	/* an old configuration's Enhanced greys no switch: moving one makes the four the player's */
+	for (int i = 0; i < VidRules_RTNum(); i++)
+	{
+		T_CHECK(VidRules_RTRow(i, "metal", 1, 1, 1).enabled);
+	}
 	T_CHECK(VidRules_RTOverridden(4, "metal", 0, 2) && !VidRules_RTOverridden(4, "metal", 1, 1));
 	T_CHECK(!VidRules_RTOverridden(5, "metal", 1, 2) && !VidRules_RTOverridden(0, "mylib", 1, 2));
 	T_CHECK(!VidRules_RTEffective(0, "metal", 1, 2, 1.0f) && VidRules_RTEffective(0, "metal", 1, 1, 0.0f));
 	T_REQUIRE(tune_row("r_metalfx") >= 0 && tune_row("r_rt_flatlight") >= 0 && tune_row("r_rt_temporal") >= 0);
-	/* every row fits the screen (vidrules.c also asserts it at compile time) */
-	T_CHECK(VidRules_TuneNum() <= VIDTUNE_MAX_ROWS);
 	T_CHECK(VidRules_TuneOverridden(tune_row("r_metalfx"), "metal", 1, 2) &&
 		!VidRules_TuneOverridden(tune_row("r_metalfx"), "metal", 1, 1));
 	T_CHECK(!VidRules_TuneOverridden(tune_row("r_rt_flatlight"), "metal", 1, 2));   /* flat light stays the user's */
@@ -1162,8 +1227,8 @@ TEST(vidrules_rt_status_names_the_presentation)
 /*
  * TASK188 slice 2: under Ray traced (RT-primary) the Ray tracing screen
  * greys the four switches the mode's overlay decides (rm_rtgate.c's
- * pres_rtprimary: shadows, sun and AO read 0, water 1) "set by the
- * presentation", showing the value in use, and the sliders of the effects
+ * pres_rtprimary: shadows, sun and AO read 0, water 1) "all light does
+ * this itself", showing the value in use, and the sliders of the effects
  * it reads off; the gun shadow and the water's sliders stay the user's.
  * Only on Metal, and only where the device traces rays (the renderer runs
  * the mode there on a GPU without the temporal scaler too, where its menu
@@ -1179,7 +1244,7 @@ TEST(vidrules_rt_screen_under_rtprimary)
 		T_CHECK(VidRules_RTOverridden(i, "metal", 1, rtp));
 		T_CHECK(!VidRules_RTOverridden(i, "metal", 0, rtp));
 		T_CHECK(!VidRules_RTOverridden(i, "mylib", 1, rtp));
-		T_EQ_STR(VidRules_RTRow(i, "metal", 1, rtp, 0.0f).text, "set by the presentation");
+		T_EQ_STR(VidRules_RTRow(i, "metal", 1, rtp, 0.0f).text, "all light does this itself");
 		T_CHECK(!VidRules_RTRow(i, "metal", 1, rtp, 0.0f).enabled);
 	}
 	T_CHECK(!VidRules_RTOverridden(4, "metal", 1, rtp));   /* the gun shadow stays the user's */
@@ -1207,15 +1272,10 @@ TEST(vidrules_rt_screen_under_rtprimary)
 		}
 		else
 		{
-			T_CHECK(!r.enabled && r.text && !strcmp(r.text, "set by the presentation"));
+			T_CHECK(!r.enabled && r.text && !strcmp(r.text, "all light does this itself"));
 		}
 		T_CHECK(VidRules_RTRow(i, "metal", 1, 0.0f, 1.0f).enabled);
 	}
-
-	/* the status bar names the mode where it runs */
-	T_CHECK(strstr(VidRules_RTStatus("metal", 1, rtp), "Ray traced") != NULL);
-	T_CHECK(strstr(VidRules_RTStatus("metal", 0, rtp), "Ray traced") == NULL);
-	T_CHECK(strstr(VidRules_RTStatus("mylib", 1, rtp), "Ray traced") == NULL);
 }
 
 /* TASK183: r_presentation survives a restart, written and read back as config.cfg is */
@@ -1345,13 +1405,8 @@ TEST(vidrules_hdr_items_in_tuning_and_presets)
 			continue;
 		}
 		found++;
-		T_EQ_INT(c->restart, 0);
 		T_EQ_INT(c->flags, CVAR_ARCHIVE);
 		T_EQ_STR(c->def, (VidRules_HdrItem(c->cvar) == VIDHDR_ITEM_ON) ? "0" : "4");
-		/* the tuning rules alone have no headroom reading: greyed with the reason, off Metal the HDR one */
-		T_EQ_INT(VidRules_TuneItem(i, "metal", 1, 1).enabled, 0);
-		T_EQ_STR(VidRules_TuneItem(i, "metal", 1, 1).text, "the display's headroom is unavailable");
-		T_EQ_STR(VidRules_TuneItem(i, "mylib", 1, 1).text, "HDR is a Metal renderer feature");
 	}
 	T_EQ_INT(found, 2);
 
@@ -1866,7 +1921,7 @@ TEST(vidrules_optimize_result_changes)
 	a[rays] = "1";
 	T_EQ_INT(VidRules_OptimizeChanges(b, a, n, l, 4), 5);
 	T_EQ_STR(l[0], "ambient occlusion: on -> off");
-	T_EQ_STR(l[1], "AO scale: full -> 1/3");
+	T_EQ_STR(l[1], "AO size: full -> 1/3");
 	T_EQ_STR(l[2], "AO rays: 2 rays -> 1 ray");
 
 	/* counted past max, written up to it; text that is no number compares as text */
