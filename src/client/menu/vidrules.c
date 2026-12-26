@@ -2037,19 +2037,26 @@ VidRules_OptimizeCursor(const vidoptres_in_t *in)
  * loads the PNGs upscale_textures writes, where they are), MD5 models and
  * anisotropy 16 cost nothing that shows (docs/runbook/TASK374.md). NULL:
  * the look's own (gfx_looks), and for r_hdr Quality's on a display that can
- * show it (FIX534).
+ * show it (FIX534). The five ray tracing switches are the last rows: a save
+ * of a build before TASK385 has none of them.
  */
 static const vidgfx_row_t gfx_rows[VIDGFX_ROWS] = {
-	/* cvar               restart  value */
-	{ "r_presentation",   1,     NULL },
-	{ "r_metalfx",        0,     NULL },
-	{ "r_metalfx_scale",  0,     NULL },
-	{ "r_rt_denoiser",    0,     NULL },
-	{ "r_anisotropic",    0,     "16" },
-	{ "r_md5",            1,     "1" },
-	{ "r_retexturing",    1,     "1" },
-	{ "r_hdr",            0,     NULL },
+	/* cvar               restart  value  label            effect */
+	{ "r_presentation",   1,     NULL,  "ray tracing",   0 },
+	{ "r_metalfx",        0,     NULL,  "MetalFX",       0 },
+	{ "r_metalfx_scale",  0,     NULL,  "MetalFX",       0 },
+	{ "r_rt_denoiser",    0,     NULL,  "denoiser",      0 },
+	{ "r_anisotropic",    0,     "16",  "anisotropy",    0 },
+	{ "r_md5",            1,     "1",   "fine models",   0 },
+	{ "r_retexturing",    1,     "1",   "fine textures", 0 },
+	{ "r_hdr",            0,     NULL,  "HDR",           0 },
+	{ "r_rt_shadows",     0,     NULL,  "ray tracing",   1 },
+	{ "r_rt_sun",         0,     NULL,  "ray tracing",   1 },
+	{ "r_rt_ao",          0,     NULL,  "ray tracing",   1 },
+	{ "r_rt_water",       0,     NULL,  "ray tracing",   1 },
+	{ "r_rt_gunshadow",   0,     NULL,  "ray tracing",   1 },
 };
+#define GFX_PRES 0	/* r_presentation's row */
 
 /*
  * The looks, the best first, and the time of a frame of each, all measured
@@ -2074,6 +2081,11 @@ static const vidgfx_row_t gfx_rows[VIDGFX_ROWS] = {
  *
  * The order, and that no look is drawn below 1/2 of the output's width, is
  * a judgement, for which no frames were compared; the owner's to change.
+ *
+ * The presentation is the light of a look, by r_presentation's values. "1",
+ * Enhanced, is written as r_presentation 0 with the four switches that it
+ * reads as on (VidRules_GfxValue): the renderer draws the same for both
+ * (common/rm_pres_table.h), so the times hold.
  */
 static const vidgfx_look_t gfx_looks[] = {
 	/* presentation, scaler, scale, ms, fixed, guess, hdr */
@@ -2223,7 +2235,15 @@ VidRules_GfxValue(int look, int i, int modemask, int hdr)
 	}
 	if (!strcmp(r->cvar, "r_presentation"))
 	{
-		return l->presentation;
+		return (atoi(l->presentation) == VIDPRES_ENHANCED) ? modes[VIDPRES_STOCK] : l->presentation;
+	}
+	if (r->effect)
+	{
+		const int pres = atoi(l->presentation);
+		float v;
+
+		/* Enhanced is what its table turns on, written; a switch that Ray traced decides itself is the player's */
+		return !rm_pres_row(pres, r->cvar, &v) ? modes[0] : (pres == VIDPRES_ENHANCED) ? modes[v != 0.0f] : NULL;
 	}
 	if (!strcmp(r->cvar, "r_metalfx"))
 	{
@@ -2256,20 +2276,108 @@ GfxNumber(const char *s, double *v)
 	return (*end == '\0') && isfinite(*v);
 }
 
+/* the text have is the number want */
+static int
+GfxIs(const char *have, const char *want)
+{
+	double a, b;
+
+	return GfxNumber(have, &a) && GfxNumber(want, &b) && fabs(a - b) <= 1e-4;
+}
+
+const char *
+VidRules_GfxHeld(int look, int i, int modemask, int hdr, const char *pres)
+{
+	const vidgfx_row_t *r = VidRules_GfxRow(i);
+	const vidgfx_look_t *l = VidRules_GfxLook(look);
+
+	if (r && l && atoi(l->presentation) == VIDPRES_ENHANCED && GfxIs(pres, l->presentation))
+	{
+		if (i == GFX_PRES)
+		{
+			return l->presentation;
+		}
+		if (rm_pres_row(VIDPRES_ENHANCED, r->cvar, NULL))
+		{
+			return NULL;
+		}
+	}
+	return VidRules_GfxValue(look, i, modemask, hdr);
+}
+
 int
-VidRules_GfxHolds(const char *const *values, int look, int modemask, int hdr)
+VidRules_GfxMark(const char *const *values, int look, int i, int available, int modemask, int hdr)
+{
+	const vidgfx_row_t *r = VidRules_GfxRow(i);
+	const vidgfx_look_t *l = VidRules_GfxLook(look);
+	const char *want;
+	double v;
+
+	if (!r || !l)
+	{
+		return 0;
+	}
+	if (r->value && r->restart)
+	{
+		/* r_md5 and r_retexturing: any number but 0 is on, as their readers and their rows have it */
+		return (GfxNumber(values[i], &v) && (v != 0.0) == (atoi(r->value) != 0)) ? 1 : -1;
+	}
+	want = VidRules_GfxHeld(look, i, modemask, hdr, values[GFX_PRES]);
+	if (!want)
+	{
+		/* a switch that the look's presentation decides is the preset's as long as that is in force */
+		return r->effect && GfxIs(values[GFX_PRES], l->presentation) &&
+			rm_pres_row(atoi(l->presentation), r->cvar, NULL);
+	}
+	return GfxIs(values[i], want) ? 1 : (r->effect && !available) ? 0 : -1;
+}
+
+int
+VidRules_GfxHolds(const char *const *values, int look, int available, int modemask, int hdr)
 {
 	for (int i = 0; i < ARRSIZE(gfx_rows); i++)
 	{
-		const char *want = VidRules_GfxValue(look, i, modemask, hdr);
-		double a, b;
-
-		if (want && (!GfxNumber(values[i], &a) || !GfxNumber(want, &b) || fabs(a - b) > 1e-4))
+		if (VidRules_GfxMark(values, look, i, available, modemask, hdr) < 0)
 		{
 			return 0;
 		}
 	}
 	return VidRules_GfxLook(look) != NULL;
+}
+
+int
+VidRules_GfxButFor(int p, const int *marks, char *out, size_t len)
+{
+	const char *first = NULL;
+	int n = 0;
+
+	for (int i = 0; i < ARRSIZE(gfx_rows); i++)
+	{
+		int seen = marks[i] >= 0;
+
+		for (int k = 0; k < i; k++)
+		{
+			seen |= marks[k] < 0 && !strcmp(gfx_rows[k].label, gfx_rows[i].label);
+		}
+		if (!seen)
+		{
+			first = first ? first : gfx_rows[i].label;
+			n++;
+		}
+	}
+	if (!n || !VidRules_GfxName(p))
+	{
+		return 0;
+	}
+	if (n == 1)
+	{
+		snprintf(out, len, "%s but for: %s", VidRules_GfxName(p), first);
+	}
+	else
+	{
+		snprintf(out, len, "%s but for %d settings", VidRules_GfxName(p), n);
+	}
+	return n;
 }
 
 vidrule_t
@@ -2301,17 +2409,27 @@ VidRules_GfxPreset(int p, const char *renderer, int available, int modemask)
 	return (vidrule_t){ 1, notes[!available ? 1 : (modemask && !(modemask & VIDMFX_TEMPORAL)) ? 2 : 0][p] };
 }
 
-int
-VidRules_GfxWord(int p, int look, int hdr, char *out, size_t len)
+/* the first word of the save; that of a build before the switches were in the table has r_presentation's number */
+static int
+GfxWordOf(int p, int look, int hdr, int older, char *out, size_t len)
 {
+	static const char *const lights[VIDPRES_COUNT] = { "off", "effects", "retro", "all" };
 	const vidgfx_look_t *l = VidRules_GfxLook(look);
-	const int n = l ? snprintf(out, len, VIDGFX_WORD "%d:%s:%s%s", p, l->presentation, l->scale, hdr ? ":hdr" : "") : -1;
+	const int n = l ? snprintf(out, len, VIDGFX_WORD "%d:%s:%s%s", p, older ? l->presentation : lights[atoi(l->presentation)],
+		l->scale, hdr ? ":hdr" : "") : -1;
 
 	return n > 0 && (size_t)n < len;
 }
 
 int
-VidRules_GfxApplied(const char *saved, int *look, int *hdr)
+VidRules_GfxWord(int p, int look, int hdr, char *out, size_t len)
+{
+	return GfxWordOf(p, look, hdr, 0, out, len);
+}
+
+/* VidRules_GfxApplied for the words of this build, or of an older one */
+static int
+GfxReadWord(const char *saved, int *look, int *hdr, int older)
 {
 	const size_t n = strlen(VIDGFX_WORD), len = saved ? strcspn(saved, " ") : 0;
 	int p;
@@ -2325,7 +2443,7 @@ VidRules_GfxApplied(const char *saved, int *look, int *hdr)
 	p = saved[n] - '0';
 	if (len == n + 1)
 	{
-		return p;	/* an older build's */
+		return older ? p : -1;	/* with no look: only an older build's */
 	}
 	/* each look, and for Quality each with HDR turned on */
 	for (int k = 0; k < ARRSIZE(gfx_looks) * ((p == VIDGFX_QUALITY) ? 2 : 1); k++)
@@ -2333,7 +2451,7 @@ VidRules_GfxApplied(const char *saved, int *look, int *hdr)
 		const int l = k % ARRSIZE(gfx_looks), on = k / ARRSIZE(gfx_looks);
 		char word[VIDGFX_WORDLEN];
 
-		if (VidRules_GfxWord(p, l, on, word, sizeof(word)) && strlen(word) == len && !strncmp(saved, word, len))
+		if (GfxWordOf(p, l, on, older, word, sizeof(word)) && strlen(word) == len && !strncmp(saved, word, len))
 		{
 			*look = l;
 			*hdr = on;
@@ -2341,6 +2459,22 @@ VidRules_GfxApplied(const char *saved, int *look, int *hdr)
 		}
 	}
 	return -1;
+}
+
+int
+VidRules_GfxApplied(const char *saved, int *look, int *hdr)
+{
+	const int p = GfxReadWord(saved, look, hdr, 0);
+
+	return (p >= 0) ? p : GfxReadWord(saved, look, hdr, 1);
+}
+
+int
+VidRules_GfxOlder(const char *saved)
+{
+	int look, hdr;
+
+	return saved && saved[0] && GfxReadWord(saved, &look, &hdr, 0) < 0;
 }
 
 int
