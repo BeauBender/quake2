@@ -9394,7 +9394,7 @@ test_look_settings(void)
 	rm_point_fade(v, 2, NAN);
 	CHECK((v[0].pad[1] == 1) && (v[4].pad[1] == 0));
 	rm_point_fade(v, 2, INFINITY);
-	CHECK((v[0].pad[1] == 1 + RM_FADE_MAX) && (v[3].pad[1] == 1 + RM_FADE_MAX) && (v[4].pad[1] == 0));
+	CHECK((v[0].pad[1] == RM_POINT_SOFT + RM_FADE_MAX) && (v[3].pad[1] == RM_POINT_SOFT + RM_FADE_MAX) && (v[4].pad[1] == 0));
 	for (i = 0; i <= 20; i++)
 	{
 		const mtl_ripple_t d = mtl_water_ripple(i / 20.0f, 0.3f, 1e6f), e = mtl_water_ripple(i / 20.0f, 1, 5);
@@ -9410,6 +9410,14 @@ test_look_settings(void)
 	CHECK(mtl_pixel_light(0, 0, 5, 0, 0, 1, 40) == 0);
 	CHECK(mtl_pixel_light(0, 0, 5, 0, 0, 1, NAN) == 0);
 	CHECK(mtl_pixel_light(NAN, 0, 5, 0, 0, 1, 300) == 0);
+	/* off the axis, by hand from the comment's rule: the way (30, 0, 40) is 50 long and 40 of it off the wall, so
+	   200 - 52 - 50 = 98 are left; the place 32 units higher is (30, 0, 72), 78 away, and its angle is 72 / 78:
+	   98 * 72 / 78 / 256 = 0.353365 (0.3828 without the angle, 0.3678 from 64 units higher, 0.3062 from the light) */
+	CHECK(fabsf(mtl_pixel_light(30, 0, 40, 0, 0, 1, 200) - 0.353365f) < 1e-5f);
+	/* a light in the wall's plane: (60, 0, 0) is 60 long, 300 - 52 - 60 = 188, (60, 0, 32) is 68: 188 * 32 / 68 / 256 */
+	CHECK(fabsf(mtl_pixel_light(60, 0, 0, 0, 0, 1, 300) - 0.345588f) < 1e-5f);
+	/* a wall that faces x: (24, 7, 0) is 25 long, 205 - 52 - 25 = 128, (56, 7, 0) is 56.435804: 0.5 * 56 / 56.435804 */
+	CHECK(fabsf(mtl_pixel_light(24, 7, 0, 1, 0, 0, 205) - 0.496139f) < 1e-5f);
 	CHECK(mtl_pixel_light_add(0.25f, 0.5f, 1) == 0.75f);
 	CHECK(fabsf(mtl_pixel_light_add(0.5f, 0.75f, 2) - 1) < 1e-6f);
 	CHECK(mtl_point_soft(0, 0, 5, 1.2f) == 1);
