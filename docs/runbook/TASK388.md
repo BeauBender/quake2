@@ -61,7 +61,7 @@ One rule: what the row says is noted each time that the row is made (`LightNote`
 write over it. What the row wrote itself (`s_light_wrote`) is no mix of the player's, and counts as the row's only until
 something else sets a switch: a hand on the page, a preset, the console or "reset ray tracing", also to the same values. So:
 
-- "some effects" stays when a preset, "go back to", "reset to default" of Video or the console comes after it, and when the page is
+- "some effects" stays when a preset, picked or written, "go back to" or the console comes after it, and when the page is
   opened anew, though the player never stepped the row: `vidapply_a_mix_that_the_row_said_stays`. Red before: the list had no
   such step, but where "go back to" had just brought a mix back, which is then the one that is kept.
 - Under an older build's `r_presentation 1` with the gun shadow, the mix is that and the four effects, as the row says it:
@@ -70,6 +70,10 @@ something else sets a switch: a hand on the page, a preset, the console or "rese
   row at "off": "all light" brought the switches back.
 - Switches that were set to where the row had left them are kept by "all light":
   `vidapply_switches_set_to_where_the_row_left_them`. Red before: it had those of before the row.
+- The same holds for the switches that "go back to" brings back, which keeps the page open:
+  `vidapply_switches_brought_back_are_not_the_rows`. Red before: "all light" had those of the preset before the row.
+- A preset that waits changes none of this. Each mix, with each preset, the row stepped before the preset is picked, after it or not
+  at all: `vidapply_a_kept_mix_and_a_preset_that_waits`.
 - A switch moved on the page makes a mix as well, so the last one that the title said is the one that is kept.
 - When the list grows or shrinks under the cursor, the row is set to what is in force again:
   `vidapply_the_row_names_what_is_in_force_as_its_list_grows`.

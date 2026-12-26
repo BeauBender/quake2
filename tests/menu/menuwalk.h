@@ -28,18 +28,21 @@ static const struct { const char *page, *item; const char *has; } differs[] = {
 	{ "Touch controls", "*", "0100" },
 	{ "Textures and models", "MetalFX spatial", "1000" },
 	{ "Textures and models", "VideoToolbox ML", "1000" },
-	{ "m_banner_video", "video mode", "1000" },
+	{ "m_banner_video", "resolution", "1000" },
 	{ "m_banner_video", "fullscreen", "1000" },
 	{ "m_banner_video", "vertical sync", "1000" },
 	{ "m_banner_video", "apply", "1000" },
 	{ "m_banner_video", "yes, keep it", "1000" },	/* the question after "apply" */
 	{ "m_banner_video", "no, go back", "1000" },
+	/* in the list where no preset is in force: the walk's one, picked for the temporal scaler, is not on a Vision Pro */
+	{ "m_banner_video", "graphics preset=Custom", "0001" },
 	{ "m_banner_video", "ray tracing...=all light", "1110" },	/* it draws with the temporal scaler */
-	{ "Render options", "MetalFX scaler=temporal", "1110" },
-	{ "Render options", "MetalFX scaler=denoised", "1110" },
+	{ "MetalFX", "scaler=temporal", "1110" },
+	{ "MetalFX", "scaler=denoised", "1110" },
 	{ "Ray tracing", "denoiser=MetalFX", "1110" },
-	{ "Render options", "HDR", "1100" },
-	{ "Render options", "HDR peak", "1100" },
+	{ "m_banner_video", "HDR...", "1100" },
+	{ "HDR", "*", "1100" },
+	{ "Video: advanced", "color space", "0011" },	/* it has no page "HDR" there */
 	{ "Optimizer", "HDR", "1100" },
 	{ "Optimizer", "denoising", "1110" },
 };
@@ -49,7 +52,7 @@ static struct { char page[40], item[64]; int on; } walk_seen[WALK_MOST];
 static int walk_nseen, walk_plat, walk_pages, walk_faults;
 static struct { const menuframework_s *m; char *shows; } walk_visited[128];	/* the pages, and every letter of each */
 /* what asks before it does something: its help line is another one after the first press. On which platforms it was seen */
-static struct { const char *item; int seen; } walk_asks[] = { { "run", 0 }, { "fit to this Mac", 0 }, { "measure speed", 0 },
+static struct { const char *item; int seen; } walk_asks[] = { { "run", 0 }, { "fit 3D resolution", 0 }, { "measure speed", 0 },
 	{ "reset to defaults", 0 }, { "reset ray tracing", 0 } };
 static const screen_t walk_sizes[] = { { 320, 240, 1 }, { 640, 480, 2 }, { 1280, 720, 3 }, { 2250, 1146, 3 }, { 1137, 1923, 3 } };
 
@@ -62,6 +65,10 @@ WalkId(const menuframework_s *m)
 	if (m->title && !strncmp(m->title, "Ray tracing: ", 13) && strcmp(m->title, "Ray tracing: amounts"))
 	{
 		return "Ray tracing";
+	}
+	if (m->title && (!strncmp(m->title, "HDR: ", 5) || !strncmp(m->title, "MetalFX: ", 9)))
+	{
+		return (m->title[0] == 'H') ? "HDR" : "MetalFX";
 	}
 
 	return m->banner ? m->banner : m->title ? m->title : (first && first->name) ? first->name : "(no name)";

@@ -179,8 +179,6 @@ VidRules_Cvar(viditem_t item, const char *renderer)
 			return metal ? "r_metalfx" : NULL;
 		case VIDITEM_MFX_SCALE:
 			return metal ? "r_metalfx_scale" : NULL;
-		case VIDITEM_MFX_INTERP:
-			return metal ? "r_metalfx_interp" : NULL;
 		case VIDITEM_DENOISER:
 			return metal ? "r_rt_denoiser" : NULL;
 		case VIDITEM_COLORSPACE:
@@ -295,7 +293,7 @@ VidRules_Item(viditem_t item, const char *renderer, int modemask, int scaler)
 			}
 			if (!HasAnyScaler(modemask))
 			{
-				return (vidrule_t){ 0, "not supported on this GPU" };
+				return (vidrule_t){ 0, "this GPU has no MetalFX" };
 			}
 			return ok;
 
@@ -306,22 +304,13 @@ VidRules_Item(viditem_t item, const char *renderer, int modemask, int scaler)
 			}
 			if (!HasAnyScaler(modemask))
 			{
-				return (vidrule_t){ 0, "not supported on this GPU" };
+				return (vidrule_t){ 0, "this GPU has no MetalFX" };
 			}
 			if (scaler == 0)
 			{
-				return (vidrule_t){ 0, "needs a scaler" };
+				return (vidrule_t){ 0, "MetalFX is off" };
 			}
 			return ok;
-
-		case VIDITEM_MFX_INTERP:
-			if (ref != VIDREF_METAL)
-			{
-				return (vidrule_t){ 0, "Metal renderer only" };
-			}
-			/* The renderer forces r_metalfx_interp back to 0 until frame
-			   generation is built, so bit 16 does not make it available. */
-			return (vidrule_t){ 0, "not built yet; adds input delay" };
 
 		case VIDITEM_DENOISER:
 			if (ref != VIDREF_METAL)
@@ -415,6 +404,12 @@ VidRules_ModeMask(float value)
 	}
 
 	return (int)value;
+}
+
+int
+VidRules_ScalerRuns(int scaler, int modemask)
+{
+	return rm_fx_fallback(scaler, (unsigned)modemask);
 }
 
 /* mirror: rm_fx_mode_of */
@@ -1672,7 +1667,7 @@ VidRules_Hdr(int item, const char *renderer, vidplat_t plat, float headroom, flo
 	}
 	if (!(headroom > 1.0f))
 	{
-		return (vidrule_t){ 0, "this display reports no extended range" };
+		return (vidrule_t){ 0, "this display has no HDR" };
 	}
 	if (item == VIDHDR_ITEM_PEAK)
 	{
@@ -1682,7 +1677,7 @@ VidRules_Hdr(int item, const char *renderer, vidplat_t plat, float headroom, flo
 		}
 		return (vidrule_t){ 1, "held to the display's headroom" };
 	}
-	return (vidrule_t){ 1, "the display's extended range; next frame" };
+	return (vidrule_t){ 1, "brighter than white, where it can" };
 }
 
 /* TASK332: the optimizer's result screen */
@@ -1832,7 +1827,7 @@ OptResNumber(const char *v, float *f)
 	return *end == '\0' && isfinite(*f);
 }
 
-/* a row's menu label; the MetalFX scaler as the Video options menu names it */
+/* a row's menu label; the scaler with MetalFX in its name, which its own page has in the title */
 static const char *
 OptResLabel(const vidrt_control_t *c)
 {
@@ -1845,7 +1840,7 @@ OptResLabel(const vidrt_control_t *c)
 }
 
 /* a row's value as its menu shows it: on/off for a switch, the step's name for a choice, else its format; the
-   MetalFX scaler and scale as the Video options menu names them */
+   MetalFX in the names of the scaler and the scale, as in a row's label */
 static void
 OptResValue(const vidrt_control_t *c, const char *v, char *buf, size_t len)
 {

@@ -438,8 +438,10 @@ tworows() {
 		echo "$c|s_game_menu/*|each skill of a new game writes its own value"
 	done
 	cat << 'EOF'
+r_metalfx|s_video_menu/s_mfx_list|the summary row of Video: on or off; which scaler is on the page behind it
+metal_colorspace|s_adv_menu/s_colorspace_list|on the platforms that have no page "HDR", which has it elsewhere
 r_rt_sun_angles|s_amounts_menu/rt_tune:sun direction|the second of its two numbers
-vid_preset_saved|s_gfx_menu/s_gfx_restore|the values from before a preset: "go back to" empties what the preset kept
+vid_preset_saved|s_video_menu/s_gfx_restore|the values from before a preset: "go back to" empties what the preset kept
 r_mode|s_ask_menu/s_ask_no|the question after "apply" puts the old value back
 vid_fullscreen|s_ask_menu/s_ask_no|the question after "apply" puts the old value back
 dmflags|s_dmoptions_menu/*|each box is one bit of the number
@@ -578,9 +580,9 @@ if [ "${MENU_AUDIT_SELFTEST:-}" != "child-$PPID" ]; then
 	sed 's/`r_rt_ao_range`/`r_rt_ao_rangee`/' "$table" > "$selftab"
 	selfcase unknown-name menu.c "" "a name in $selftab that is neither a cvar nor a command: r_rt_ao_rangee"
 	# TASK388: a second row for a setting, one of them the row that slice 5 took off "Render options"; an exception with no row
-	awk -F'|' -v OFS='|' '$4 ~ /`s_ropts_menu\/s_hdr_list`/ { $5 = " `r_hdr`, `r_rt_ao_rays` " } { print }' "$table" > "$selftab"
+	awk -F'|' -v OFS='|' '$4 ~ /`s_video_menu\/s_hdr_list`/ { $5 = " `r_hdr`, `r_rt_ao_rays` " } { print }' "$table" > "$selftab"
 	selfcase two-rows menu.c "" "a setting with two rows in $selftab: r_rt_ao_rays ("
-	awk -F'|' -v OFS='|' '$4 ~ /`s_ropts_menu\/s_hdr_list`/ { $5 = " `r_hdr`, `r_rt_sun` " } { print }' "$table" > "$selftab"
+	awk -F'|' -v OFS='|' '$4 ~ /`s_video_menu\/s_hdr_list`/ { $5 = " `r_hdr`, `r_rt_sun` " } { print }' "$table" > "$selftab"
 	selfcase two-rows-beside-the-exceptions menu.c "" "a setting with two rows in $selftab: r_rt_sun ("
 	awk -F'|' -v OFS='|' '$4 ~ /`s_player_config_menu\/s_player_skin_box`/ { gsub(/`skin/, "`name", $5) } { print }' "$table" > "$selftab"
 	selfcase exception-with-no-row menu.c "" "an exception that no row of $selftab needs: skin in s_player_config_menu/s_player_skin_box"
