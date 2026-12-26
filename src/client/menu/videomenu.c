@@ -2925,13 +2925,21 @@ GfxHdrWaits(int p, int look)
 	return p == VIDGFX_QUALITY && GfxDisplayHdr(look) && Cvar_VariableValue("r_hdr") != 1.0f;
 }
 
-/* the preset in force would be another look now: the size of the frame changed, say, or the display can show HDR. Not
-   while that size is not known: there is nothing to fit it to */
+/* the preset in force would be another look now: the size of the frame changed, say, but not while that size is not
+   known, for there is nothing to fit it to; or the display can show HDR, whatever the size */
 static qboolean
 GfxStale(void)
 {
-	return GfxSizeKnown() && s_gfx_opened < VIDGFX_COUNT &&
-		(GfxLookFor(s_gfx_opened) != s_gfx_look || GfxHdrWaits(s_gfx_opened, s_gfx_look));
+	return s_gfx_opened < VIDGFX_COUNT && ((GfxSizeKnown() && GfxLookFor(s_gfx_opened) != s_gfx_look) ||
+		GfxHdrWaits(s_gfx_opened, s_gfx_look));
+}
+
+/* the look that choosing preset p gives: the one in force, picked again for HDR while the size is not known, keeps its
+   own */
+static int
+GfxLookChosen(int p)
+{
+	return (p == s_gfx_opened && !GfxSizeKnown()) ? s_gfx_look : GfxLookFor(p);
 }
 
 /* the line of preset p: its target; the preset that is the same picture here, if one is; and what the device lacks for
@@ -2951,7 +2959,7 @@ GfxNote(int p)
 	}
 	for (int i = 0; i < VIDGFX_COUNT; i++)
 	{
-		looks[i] = GfxLookFor(i);
+		looks[i] = GfxLookChosen(i);
 	}
 	if (s_gfx_opened < VIDGFX_COUNT && GfxChosen() != s_gfx_opened)
 	{
@@ -3124,7 +3132,7 @@ GfxLeave(void)
 	{
 		return 0;
 	}
-	look = GfxLookFor(p);
+	look = GfxLookChosen(p);
 	hdr = p == VIDGFX_QUALITY && GfxDisplayHdr(look);
 	s_gfx_list.curvalue = s_gfx_opened;	/* written or dropped, it waits no more */
 	s_gfx_moved = 0;

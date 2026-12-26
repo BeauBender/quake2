@@ -5101,3 +5101,60 @@ TEST(gfxhdr_apply_takes_a_servers_rewrite_back)
 	gs_headroom("-1");
 	gs_custom_end();
 }
+
+/* a size that a server set hides no wait for HDR, which goes by the display alone; the second pick turns HDR on and
+   keeps the look, which there is no size to fit to */
+TEST(gfxhdr_a_servers_size_does_not_hide_the_wait)
+{
+	static const struct { int w, h; const char *gpu, *line, *chosen; } at[] = {
+		{ 320, 240, GS_GPU, "aims at 30 fps; GPU speed measured", "aims at 30 frames a second; on leaving" },
+		{ GS_W, GS_H, GS_GPU, "aims at 30 fps; GPU speed measured", "aims at 30 frames a second; on leaving" },
+		{ GS_W, GS_H, "9 Apple A19", "30 fps, as Balanced; speed guessed", "30 fps, Balanced+HDR; on leaving" } };
+
+	Cvar_Get("r_mode", "4", CVAR_ARCHIVE);
+	for (int n = 0; n < ARRLEN(at); n++)
+	{
+		char look[2][16];
+
+		gs_custom(0);
+		gs_leave();
+		Cvar_Set("r_gpu", at[n].gpu);
+		viddef.width = at[n].w;
+		viddef.height = at[n].h;
+		gs_line(false, "set r_mode 7\nset r_mode 2\n");
+		gs_restart();
+		gs_headroom("1");
+		gs_pick(VIDGFX_QUALITY);
+		T_EQ_STR(gs_saved("r_hdr"), "0");
+		Q_strlcpy(look[0], gs_saved("r_presentation"), sizeof(look[0]));
+		Q_strlcpy(look[1], gs_saved("r_metalfx_scale"), sizeof(look[1]));
+		gs_set(true, "r_mode", "0");
+		gs_restart();
+		T_CHECK(!GfxSizeKnown());
+
+		/* no HDR to wait for: the size asks for no new pick */
+		M_Menu_Video_f();
+		T_EQ_STR(s_gfx_list.generic.statusbar, at[n].line);
+		gs_leave();
+		gs_headroom("4");
+		M_Menu_Video_f();
+		T_EQ_INT(s_gfx_list.curvalue, VIDGFX_QUALITY);
+		T_EQ_STR(s_gfx_list.generic.statusbar, "aims at 30 fps; pick it again to fit");
+		gs_choose(VIDGFX_BALANCED);
+		gs_choose(VIDGFX_QUALITY);
+		T_EQ_STR(s_gfx_list.generic.statusbar, at[n].chosen);
+		gs_leave();
+		T_EQ_STR(gs_saved("r_hdr"), "1");
+		T_EQ_STR(gs_saved("r_presentation"), look[0]);
+		T_EQ_STR(gs_saved("r_metalfx_scale"), look[1]);
+		T_EQ_INT(gs_reads(), VIDGFX_QUALITY);
+		M_Menu_Video_f();
+		T_CHECK(!strstr(s_gfx_list.generic.statusbar, "again"));
+		gs_leave();
+		gs_line(false, "set r_mode 7\nset r_mode 4\n");
+		gs_restart();
+	}
+	Cvar_Set("r_gpu", GS_GPU);
+	gs_headroom("-1");
+	gs_custom_end();
+}
