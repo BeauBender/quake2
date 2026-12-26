@@ -19,7 +19,7 @@
 #     config.cfg newer than a saved one is kept, pins.sh runs in a process group that SIGTERM ends;
 #   - the cvars a run sets reach the engine through one console script (+exec of mfx-run.cfg in the
 #     binary's baseq2), not as +set pairs: a scenario of 70 cvars runs with an argument count far under
-#     the engine's 128, plan prints that count, a value that cannot be written into a console line is
+#     the engine's 144, plan prints that count, a value that cannot be written into a console line is
 #     refused with its cvar name, and the script is removed with the held config;
 #   - a run split into chunks (one --out each) is combined by report --dir A --dir B: the same rows as
 #     one run, a row two chunks both hold, a chunk of another engine commit or setting refused; the scenario
@@ -275,8 +275,8 @@ interp_line=$(sed -n 's/^1 \(ref_metal: r_metalfx_interp 1 has no frame generati
   echo '[ "$1" = record ] || exit 2'
   echo 'name=$3; d="$PINS_STORE/$name/metal/stub1"; mkdir -p "$d" || exit 1'
   # the real record puts every `set` line of the scratch scenario on the engine command line as three arguments,
-  # besides 45 words of its own (eleven driver +set pairs among them), and the engine refuses more than 128
-  echo 'n=$(grep -c "^set " "$(dirname "$0")/pins/scenarios/$name.cfg"); [ $((45 + 3 * n)) -le 128 ] || { echo "stub: the engine would get $((45 + 3 * n)) arguments" >&2; exit 1; }'
+  # besides 54 words of its own (eleven driver +set pairs and the original look's three among them), and the engine refuses more than 144
+  echo 'n=$(grep -c "^set " "$(dirname "$0")/pins/scenarios/$name.cfg"); [ $((54 + 3 * n)) -le 144 ] || { echo "stub: the engine would get $((54 + 3 * n)) arguments" >&2; exit 1; }'
   echo 'if [ -n "${MFX_STUB_CHILD:-}" ]; then sleep 300 & echo $! > "$MFX_STUB_CHILD"; wait; fi'
   echo 'case $name in *-native) src=$MFX_NATIVE_TGA;; *) src=$MFX_OPT_TGA;; esac'
   echo 'for n in 60 120 180; do cp "$src" "$d/$name-$n.tga" || exit 1; done'
@@ -423,13 +423,13 @@ assertions() {
     want_has plan-present "run	fx3-s50	world" "$out"
     fi
     # the largest command line of any run is printed with its kind: 70 cvars in a scenario leave the timed runs
-    # and the probes far under the engine's 128, and the record, whose line is pins.sh's, is the largest and over it
+    # and the probes far under the engine's 144, and the record, whose line is pins.sh's, is the largest and over it
     if on plan-args; then
     out=$($py plan --options "$SRC/options.tsv" --cvarlist "$tmp/cv-wide" --scenarios-dir "$tmp/scen" --scenarios world,rt-wide 2>&1)
     want_has plan-args "run	fx1-s50	rt-wide" "$out"
-    n=$(printf '%s\n' "$out" | sed -n 's/^args	\([0-9]*\)	limit 128	.*/\1/p'); [ -n "$n" ] && [ "$n" -gt 128 ] || ko plan-args "the count is '$n': $out"
-    want_has plan-args "limit 128	record of rt-wide with " "$out"
-    was=$(printf '%s\n' "$out" | sed -n 's/^args	.*would be \([0-9]*\)$/\1/p'); [ -n "$was" ] && [ "$was" -gt 128 ] || ko plan-args "the +set count is '$was': $out"
+    n=$(printf '%s\n' "$out" | sed -n 's/^args	\([0-9]*\)	limit 144	.*/\1/p'); [ -n "$n" ] && [ "$n" -gt 144 ] || ko plan-args "the count is '$n': $out"
+    want_has plan-args "limit 144	record of rt-wide with " "$out"
+    was=$(printf '%s\n' "$out" | sed -n 's/^args	.*would be \([0-9]*\)$/\1/p'); [ -n "$was" ] && [ "$was" -gt 144 ] || ko plan-args "the +set count is '$was': $out"
     fi
     # an option that only changes cvars its scenario already sets costs no argument (the later set wins, and a record puts every
     # set line on the engine's command line): a scenario of 27 lines with the three scaler cvars, with an option setting them,
@@ -440,7 +440,7 @@ assertions() {
     out=$(python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import mfx
 b = mfx.scenario_body(sys.argv[2], "rt-dup", [("r_metalfx", "3"), ("r_metalfx_scale", "0.75"), ("r_metalfx_interp", "1")])
 print(mfx.record_argc(b)); print(b.count("set r_metalfx_scale")); print([l for l in b.splitlines() if l.startswith("set r_metalfx ")])' "$d" "$tmp/scen" 2>&1)
-    want_has plan-dupset "126" "$(printf '%s\n' "$out" | sed -n 1p)"
+    want_has plan-dupset "135" "$(printf '%s\n' "$out" | sed -n 1p)"
     want_has plan-dupset "1" "$(printf '%s\n' "$out" | sed -n 2p)"
     want_has plan-dupset "['set r_metalfx 3']" "$out"
     rm -f "$tmp/scen/rt-dup.cfg"
@@ -456,7 +456,7 @@ print(mfx.record_argc(b)); print(b.count("set r_metalfx_scale")); print([l for l
     # a scenario of the real size: its largest is a record or a timed run, under the limit
     if on plan-args; then
     out=$($py plan --options "$SRC/options.tsv" --cvarlist "$tmp/cv-present" --scenarios-dir "$tmp/scen" --scenarios world 2>&1)
-    n=$(printf '%s\n' "$out" | sed -n 's/^args	\([0-9]*\)	limit 128	.*/\1/p'); [ -n "$n" ] && [ "$n" -lt 128 ] && [ "$n" -gt 42 ] || ko plan-args "the count of world is '$n': $out"
+    n=$(printf '%s\n' "$out" | sed -n 's/^args	\([0-9]*\)	limit 144	.*/\1/p'); [ -n "$n" ] && [ "$n" -lt 144 ] && [ "$n" -gt 42 ] || ko plan-args "the count of world is '$n': $out"
     want_has plan-args "record of world with " "$out"
     fi
     if on plan-bound; then
@@ -995,7 +995,7 @@ limit" "$out"
     fi
 
     if has run; then
-    # a scenario of 70 cvars runs: the engine gets under 128 arguments and the cvars through the console script
+    # a scenario of 70 cvars runs: the engine gets under 144 arguments and the cvars through the console script
     # (the fake engine counts its arguments and the `set` lines of mfx-run.cfg at each start)
     # (the scenario is as large as a record can be: pins.sh puts three arguments on the line for each cvar of it)
     # (as large as a record can be: 14 pad cvars and r_metalfx_scale make it 26 lines, 27 with the native record's r_metalfx, which
@@ -1009,8 +1009,18 @@ limit" "$out"
     res=$(cut -f1-3 "$rq/results.tsv" 2>/dev/null)
     want_has e2e-args "native	world	ok" "$res"; want_has e2e-args "fx1-s75	world	ok" "$res"
     mx=$(awk 'BEGIN { m = 0 } $1 > m { m = $1 } END { print m }' "$w/argc" 2>/dev/null)
-    [ "${mx:-0}" -gt 10 ] && [ "$mx" -lt 128 ] || ko e2e-args "the largest argument count was '$mx'"
+    [ "${mx:-0}" -gt 10 ] && [ "$mx" -lt 144 ] || ko e2e-args "the largest argument count was '$mx'"
     ln=$(awk 'BEGIN { m = 0 } $2 > m { m = $2 } END { print m }' "$w/argc" 2>/dev/null)
+    # TASK382: the timed runs draw the look that the record has, whatever the engine's defaults are, and a scenario's value wins
+    look=$(python3 -I - "$d" <<'PY'
+import sys, types
+sys.path.insert(0, sys.argv[1])
+import mfx
+c = types.SimpleNamespace(defaults={"r_water_ripple": "1"})
+print(" ".join(mfx.run_cfg_text(c, [("r_particle_fade", "2")], []).split("\n")[1:]))
+PY
+)
+    [ "$look" = "set r_particle_fade 0 set r_pixel_dlights 0 set r_water_ripple 0 set r_particle_fade 2 " ] || ko e2e-script "the original look is not set first: '$look'"
     [ "${ln:-0}" -ge 26 ] || ko e2e-script "the console script held at most '$ln' set lines"
     [ ! -e "$w/lim/baseq2/mfx-run.cfg" ] || ko e2e-script "the console script is left after the run"
     out=$(python3 -I "$HELP" "$d" check-run "$rq" fx1-s75 world 2>&1)
@@ -1034,18 +1044,18 @@ limit" "$out"
     for i in $(seq 1 40); do printf 'set mfxlong%d 1\n' $i; done > "$d/../pins/scenarios/long.cfg"
     mkeng "$w/rl" "$tmp/eng-cfg"; mkdir -p "$w/orl"
     out=$(PATH="$tmp/maketrue:$PATH" MFX_ARGC="$w/argc-rl" e2e "$w/rl/quake2" "$w/orl" --scenarios long 2>&1); want_rc e2e-record-limit 3 $?
-    want_has e2e-record-limit "the record of scenario long with option native would put 168 arguments" "$out"
+    want_has e2e-record-limit "the record of scenario long with option native would put 177 arguments" "$out"
     [ ! -s "$w/argc-rl" ] || ko e2e-record-limit "an engine ran before the refusal"
     grep -q owner_cvar "$w/rl/baseq2/config.cfg" 2>/dev/null || ko e2e-record-limit "the owner's config.cfg is not back"
     rm -f "$d/../pins/scenarios/long.cfg"
     fi
-    # an option whose record alone would be over the limit (the scenario with the option's cvars, 129 arguments) is skipped with
-    # the reason and the run goes on; the scenario's own record (the native one, 126) is made
+    # an option whose record alone would be over the limit (the scenario with the option's cvars, 147 arguments) is skipped with
+    # the reason and the run goes on; the scenario's own record (the native one, 144) is made
     if on e2e-record-skip; then
-    for i in $(seq 1 26); do printf 'set mfxedge%d 1\n' $i; done > "$d/../pins/scenarios/edge.cfg"
+    for i in $(seq 1 29); do printf 'set mfxedge%d 1\n' $i; done > "$d/../pins/scenarios/edge.cfg"
     mkeng "$w/ed" "$tmp/eng-cfg"; mkdir -p "$w/oed"
     out=$(PATH="$tmp/maketrue:$PATH" e2e "$w/ed/quake2" "$w/oed" --scenarios edge 2>&1); want_rc e2e-record-skip 0 $?
-    want_has e2e-record-skip "fx1-s75	edge	the record would put 129 arguments on the engine's command line (the limit is 128)" "$(cat "$w"/oed/metalfx-t1-*/skipped.tsv 2>/dev/null)"
+    want_has e2e-record-skip "fx1-s75	edge	the record would put 147 arguments on the engine's command line (the limit is 144)" "$(cat "$w"/oed/metalfx-t1-*/skipped.tsv 2>/dev/null)"
     want_has e2e-record-skip "native	edge	ok" "$(cut -f1-3 "$w"/oed/metalfx-t1-*/results.tsv 2>/dev/null)"
     ! grep -qs "^fx1-s75	edge" "$w"/oed/metalfx-t1-*/results.tsv 2>/dev/null || ko e2e-record-skip "the skipped option has a row"
     rm -f "$d/../pins/scenarios/edge.cfg"
@@ -1535,7 +1545,8 @@ mutant every-default-60 plan-every py 'DEFAULT_EVERY = 30' 'DEFAULT_EVERY = 60'
 mutant every-default-literal plan-every py 'default=DEFAULT_EVERY)' 'default=60)'
 mutant dupset-all-kept plan-dupset py 'if not (SET_LINE_RE.fullmatch(l) and last[SET_LINE_RE.fullmatch(l).group(1)] != i)' 'if True'
 mutant record-skip-kept e2e-record-skip py 'rows = [r for r in rows if (r[0], r[1]) not in long_rows]' 'rows = rows'
-mutant record-fixed-stale e2e-record-skip py 'PINS_FIXED_WORDS = 1 + 3 + 33 + 3 + 3 + 2' 'PINS_FIXED_WORDS = 1 + 3 + 30 + 3 + 3 + 2'
+mutant record-fixed-stale e2e-record-skip py 'PINS_FIXED_WORDS = 1 + 3 + 9 + 33 + 3 + 3 + 2' 'PINS_FIXED_WORDS = 1 + 3 + 9 + 30 + 3 + 3 + 2'
+mutant look-left-on e2e-script py '{**ctx.defaults, **ORIGINAL_LOOK}' 'ctx.defaults'
 mutant dupset-first plan-dupset py 'last[m.group(1)] = i' 'last.setdefault(m.group(1), i)'
 mutant absent-runs plan-absent py 'gone = [k for k, _ in o["set"] if k not in cvars]' 'gone = []'
 mutant scenario-absent-runs plan-absent py 'gone = sorted(c for c in scenarios[sc] if c not in cvars and c.startswith(GATING_PREFIXES))' 'gone = []'
