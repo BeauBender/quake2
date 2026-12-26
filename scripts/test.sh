@@ -268,16 +268,15 @@ gate_exit() {
 trap gate_exit EXIT
 
 # The build host's gate requires the Metal builds (FIX115): on macOS with
-# the Metal compiler (xcrun -f metal, the test both checks use),
-# tests/check-ref-metal.sh and tests/check-metal-shim.sh fail rather than
-# skip their builds. A host without it still runs them, each saying that its
+# the Metal compiler (xcrun -f metal, the test the check uses),
+# tests/check-ref-metal.sh fails rather than
+# skip its build. A host without it still runs it, and it says that its
 # build is skipped (a gate whose GPU traces rays is then red all the same:
 # the light probe below needs that build). A value already in the
 # environment is kept.
 if [ "$(uname -s)" = Darwin ] && command -v xcrun > /dev/null 2>&1 && xcrun -f metal > /dev/null 2>&1; then
 	CHECK_REF_METAL_REQUIRE=${CHECK_REF_METAL_REQUIRE:-1}
-	CHECK_METAL_SHIM_REQUIRE=${CHECK_METAL_SHIM_REQUIRE:-1}
-	export CHECK_REF_METAL_REQUIRE CHECK_METAL_SHIM_REQUIRE
+	export CHECK_REF_METAL_REQUIRE
 fi
 
 # Does this Mac's GPU trace rays? rt_need (scripts/lib/rt-device.sh) is what
@@ -316,7 +315,7 @@ fi
 # uses (a build directory, release/, debug/, a scratch path made without
 # mktemp, a tracked file of the checkout): they run alone, after the others.
 # None does today: each check writes only below its own mktemp -d, and the
-# builds among them (autorelease-pool, metal-shim, ref-metal) copy the tree
+# builds among them (autorelease-pool, ref-metal) copy the tree
 # into it; static-modules builds in the checkout with STATIC_ROOT in it.
 gate_serial=""
 # gate_first: the long checks, longest first, started before the others so

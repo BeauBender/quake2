@@ -20,7 +20,7 @@
  * =======================================================================
  *
  * The presented rate over a window (TASK161, docs/runbook/TASK161.md),
- * shared by ref_metal and the shim: header-only, no Metal, no SDL.
+ * of ref_metal: header-only, no Metal, no SDL.
  *
  * The first frame ended is the origin. The first frame to end at least
  * start seconds after it is the window's first sample; every frame ended

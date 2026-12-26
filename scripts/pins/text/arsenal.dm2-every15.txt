@@ -1,0 +1,4 @@
+// demo arsenal.dm2 (make-demo arsenal), a capture every 15 frames (TASK382): "pin <capture> <characters drawn>".
+// The 12 characters are the name of the weapon that the script chooses just before it records,
+// which the status bar shows for a few seconds of the demo's own clock.
+pin 0 12

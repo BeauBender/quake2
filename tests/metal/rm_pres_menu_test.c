@@ -155,7 +155,7 @@ main(void)
 			why ? why : "(none)");
 		CHECK(VidRules_MetalFXDecided("metal", 1, 3.0f, 3, 1.0f, 0, &why) == 0 && why, "RT-primary without it at scale 1");
 		CHECK(VidRules_MetalFXDecided("metal", 0, 3.0f, 7, 0.5f, 0, &why) == -1 && !why, "RT-primary without ray tracing");
-		CHECK(VidRules_MetalFXDecided("gl1", 1, 3.0f, 7, 0.5f, 0, &why) == -1 && !why, "RT-primary under gl1");
+		CHECK(VidRules_MetalFXDecided("soft", 1, 3.0f, 7, 0.5f, 0, &why) == -1 && !why, "RT-primary under soft");
 		CHECK(VidRules_MetalFXDecided("metal", 0, 2.0f, 7, 0.5f, 0, &why) == 0 && why &&
 			!strcmp(why, "set by the presentation"), "Retro: %s", why ? why : "(none)");
 		CHECK(VidRules_MetalFXDecided("metal", 1, 1.0f, 7, 0.5f, 0, &why) == -1 && !why, "Enhanced");

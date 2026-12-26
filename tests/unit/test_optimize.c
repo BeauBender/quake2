@@ -918,7 +918,7 @@ TEST(optimize_refuses)
 	T_EQ_INT(Optimize_Running(), 0);
 
 	/* TASK335: the renderer that runs decides, not an archived name (a static build keeps it) */
-	Q_strlcpy(vid_loaded_renderer, "gl3", sizeof(vid_loaded_renderer));
+	Q_strlcpy(vid_loaded_renderer, "soft", sizeof(vid_loaded_renderer));
 	Cvar_Set("vid_renderer", "metal");
 	Cmd_ExecuteString("optimize run");
 	T_EQ_INT(plays, 0);
@@ -2742,7 +2742,7 @@ TEST(optimize_speed_a_servers_line_in_the_run_ends_it)
 	static const char *const lines[] = { "set r_drawworld 0\n", "set gl_znear 4000 a\n", "set r_norefresh 1\nset r_norefresh 0\n",
 		"toggle r_drawentities\n", "viewsize 40\n", "set paused 1\n", "set r_rt_ab \"b r_rt_ao=0\"\n",
 		"set metal_gpu_busy \"1000 7200\"\n", "set r_metalfx_scale 0.34\n", "timedemo 0\ntimedemo 1\n",
-		"set gl1_stereo 1\n", "set crosshair_3d 1\n", "set crosshair_3d_glow 1\n" };
+		"set crosshair_3d 1\n", "set crosshair_3d_glow 1\n" };
 
 	for (int i = 0; i < (int)(sizeof(lines) / sizeof(lines[0])); i++)
 	{
@@ -2752,7 +2752,6 @@ TEST(optimize_speed_a_servers_line_in_the_run_ends_it)
 		Cvar_Get("r_norefresh", "0", 0);
 		Cvar_Get("r_drawentities", "1", 0);
 		Cvar_Get("paused", "0", 0);
-		Cvar_Get("gl1_stereo", "0", CVAR_ARCHIVE);
 		Cvar_Get("crosshair_3d", "0", CVAR_ARCHIVE);
 		Cvar_Get("crosshair_3d_glow", "0", CVAR_ARCHIVE);
 		Cvar_Borrow("r_rt_ab", NULL);   /* as RTPreset_Init */
@@ -2843,7 +2842,6 @@ static const char *const speed_free[][2] = {
 	{ "r_rt_available r_metalfx_modes r_gpu optimize_state", "refused from a server" },
 	/* the client's */
 	{ "timedemo", "held apart (Opt_Speed)" },
-	{ "gl1_stereo_separation gl1_stereo_convergence", "with gl1_stereo alone" },
 	{ "crosshair_3d_glow_r crosshair_3d_glow_g crosshair_3d_glow_b", "with crosshair_3d_glow alone" },
 	{ "graphheight graphscale graphshift", "with the three graphs alone" },
 	{ "crosshair crosshair_scale crosshair_color_r crosshair_color_g crosshair_color_b cl_showfps cl_showspeed r_hudscale "

@@ -2985,8 +2985,8 @@ Rep_RenderFrame(void)
 /*
  * A 2D rectangle the renderers can be handed: a positive size no larger
  * than the frame the trace was recorded at (its width and height equal
- * the target's, checked at open), and wholly inside it. The GL renderers
- * clip every 2D draw themselves, and ref_soft clips or refuses at each
+ * the target's, checked at open), and wholly inside it. The GPU clips
+ * every 2D draw of ref_metal, and ref_soft clips or refuses at each
  * edge (RE_Draw_CharScaled, RE_Draw_StretchPicImplementation and
  * RE_Draw_PicScaledCol in soft/sw_draw.c). The rule here is stricter, so
  * that a damaged trace does not depend on those checks: wholly inside.

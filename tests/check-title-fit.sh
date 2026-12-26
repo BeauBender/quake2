@@ -29,8 +29,7 @@ try() {
 }
 
 fail=0
-for f in src/client/refresh/gl1/gl1_sdl.c src/client/refresh/gl3/gl3_sdl.c \
-	src/client/refresh/soft/sw_main.c; do
+for f in src/client/refresh/soft/sw_main.c; do
 	size=$(sed -n 's/^[[:space:]]*char title\[\([0-9][0-9]*\)\].*/\1/p' "$f")
 	fmt=$(sed -n 's/.*snprintf(title, sizeof(title), \(.*\), YQ2VERSION);.*/\1/p' "$f")
 	if [ -z "$size" ] || [ -z "$fmt" ]; then

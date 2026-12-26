@@ -19,10 +19,10 @@
  *
  * =======================================================================
  *
- * The bump allocator of a per-frame ring, shared by ref_metal (its frame
- * ring and its staging ring) and the shim (its vertex ring), moved here
- * from the shim's mgl_raster.c (mgl_ring_alloc) by TASK85
- * (docs/plans/ref-metal-native.md, section 8). Regions start at
+ * The bump allocator of a per-frame ring of ref_metal (its frame ring and
+ * its staging ring), moved here from the OpenGL-subset shim
+ * (src/client/refresh/gl1/metal/, removed by TASK382), its mgl_raster.c
+ * (mgl_ring_alloc), by TASK85 (docs/plans/ref-metal-native.md, section 8). Regions start at
  * MTL_RING_ALIGN. mtl_ring_alloc answers the offset of n bytes, or -1
  * when the rest of the ring cannot hold them; on -1 the ring is as it
  * was (used does not move).
