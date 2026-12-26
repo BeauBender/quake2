@@ -108,25 +108,6 @@ rmb_gbuf_retro_done(void)
 	retro_done = 0;
 	return d;
 }
-
-/* TASK382: r_water_ripple in front of that pass, and whether the last view end ran it */
-static int ripple_on, ripple_done;
-static float ripple_time;
-
-void
-rmb_gbuf_set_ripple(int on, float time)
-{
-	ripple_on = on;
-	ripple_time = time;
-	ripple_done = 0;
-}
-
-int
-rmb_gbuf_ripple_done(void)
-{
-	return ripple_done;
-}
-
 static __weak id<MTLRenderCommandEncoder> raster_enc;   /* TASK162: the raster's encoder while it is open */
 static int surf_want, view_surf;   /* the next view asks for the surface attachment; this one has it */
 static float flat_level;           /* TASK173: r_rt_flatlight's level for the raster, 0 off */
@@ -1110,12 +1091,6 @@ rmb_gbuf_view_end(const rm_viewport_t *src, const rm_viewport_t *dst)
 	{
 		rmb_counts.draws++;
 		return;
-	}
-
-	/* TASK382: the ripple mixes neighbours, so it comes before Retro's pass, or it would make colours that Retro does not have */
-	if (retro_on && ripple_on)
-	{
-		ripple_done = rmb_ripple_pass_view(t_rcolor, (int)src->x, (int)src->y, (int)src->w, (int)src->h, ripple_time);
 	}
 
 	/* TASK185: Retro's pass at the view's own lines, then the stretch below enlarges it (no scaler runs under Retro) */

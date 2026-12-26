@@ -10,7 +10,7 @@ comparison found 10 entries that were missing. 9 are here now; the last one, ant
 (#1471). Nothing else of this list stands in the way of the removal.
 
 What a player sees who comes from the OpenGL 3.2 renderer, the default until now: Metal has the look of the OpenGL 1.4
-renderer, and the look of OpenGL 3.2 is a choice, four settings below. What the player had changed for the particles
+renderer with three effects of OpenGL 3.2 on by default, each a setting, below. What the player had changed for the particles
 and the brightness in OpenGL 3.2 is taken over once, at the first start with Metal (below).
 
 ## The list
@@ -65,7 +65,7 @@ place of a line came later. Verdicts: 30 the same, 5 better in Metal, 9 brought 
 | `vid_gamma`, `gl1_intensity` | `gl1/gl1_image.c:1201` | `metal/rm_image.c:708`; the menu restarts the renderer when its page is left | the same |
 | `gl3_intensity`, `gl3_overbrightbits`, `sw_overbrightbits`: any number, at once | `gl3/gl3_main.c:2116`, `soft/sw_main.c:441` | `gl1_intensity`, `gl1_overbrightbits` (0, 1, 2 or 4) | left out: the same purpose under the OpenGL 1.4 name |
 | Brightness of the menu, the status bar and videos apart, `gl3_intensity_2D` | `gl3/gl3_shaders.c:216` | `r_2d_brightness`: `rm_2d_bright` in `metal/rm_pure.c` | **brought over** |
-| What a saved `gl3_particle_size`, `gl3_particle_square` or `gl3_intensity` said, and `gl3_particle_fade_factor` and `gl3_intensity_2D` | `gl3/gl3_main.c:256` | `gl1_particle_size`, `gl1_particle_square`, `gl1_intensity`, `r_particle_fade`, `r_2d_brightness`: taken over once, `VID_TakeOverGL3` in `src/client/vid/vid.c` | **brought over** |
+| What a saved `gl3_particle_size`, `gl3_particle_square` or `gl3_intensity` said, `gl3_particle_fade_factor`, `gl3_intensity_2D` and `gl3_usefbo` | `gl3/gl3_main.c:256` | `gl1_particle_size`, `gl1_particle_square`, `gl1_intensity`, `r_particle_fade`, `r_2d_brightness`, `r_water_ripple`: taken over once, `VID_TakeOverGL3` in `src/client/vid/vid.c` | **brought over** |
 | Filters: `gl_texturemode`, `r_anisotropic`, `r_nolerp_list`, `r_lerp_list`, `r_2D_unfiltered`, `r_videos_unfiltered` | `gl1/gl1_image.c:222`, `gl3/gl3_image.c:131` | `metal/rm_image.c:103` | the same |
 | `sw_texture_filtering`, a dither pattern | `soft/sw_scan.c:563` | `gl_texturemode` | left out: a way round the missing filter of a renderer without a GPU |
 | Replaced textures (TGA, PNG, JPEG), `r_retexturing`, `r_validation`, `r_scale8bittextures` | `gl1/gl1_image.c:1069`, `gl3/gl3_image.c:592`, `soft/sw_image.c:505` | `metal/rm_image.c:576`: the loaders in `files/` are shared | the same |
@@ -99,7 +99,7 @@ place of a line came later. Verdicts: 30 the same, 5 better in Metal, 9 brought 
 
 ## The four settings
 
-Each is off by default, and with all of them off the frames are the ones from before, byte for byte. They are not in
+The first three are on by default. They are not in
 the menu yet. The cost is the time of a command buffer on the GPU at 1280 x 960, two runs off and two on, on one Mac
 (a virtual one, so the numbers say little about others); two equal runs differ by up to 0.05 ms in the median.
 
@@ -110,8 +110,19 @@ the menu yet. The cost is the time of a command buffer on the GPU at 1280 x 960,
 | `r_particle_fade 1.2` | blood, smoke and sparks have a soft edge | none that could be measured (0.24 and 0.25 ms off, 0.24 and 0.26 on) |
 | `r_2d_brightness 1.5` | menu, status bar and videos as bright as the player wants, apart from the game | none that could be measured |
 
-With Retro (`r_presentation 1`) drawn at its own lines, the ripple is made at those lines and before the picture is
-quantized (`rmb_gbuf_view_end`), so it brings in no colour that Retro does not have.
+### Which are on
+
+The owner decided on 2026-12-25 that `r_pixel_dlights` (1), `r_particle_fade` (1.2) and `r_water_ripple` (1) are on by
+default. `r_2d_brightness` stays at 1, which changes nothing. What they cost on an iPhone or iPad has not been measured.
+
+- With the three at 0 the frames are the ones from before this change, byte for byte.
+- A value that the player has saved stays, 0 too. `gl1_waterwarp 0` turns off the ripple with the squeeze.
+- **Stock** promises to draw each setting as it is set, so it has the effects. **Enhanced** and **Ray traced** too.
+- **Retro** promises the look of a 16-bit board of 1998, which had none of them: its table (`rm_pres_table.h`) reads
+  the three as 0, as it does with ray tracing. So the ripple never meets a picture that was quantized before it.
+- **The render pins and the bench** compare with stored runs, so `scripts/pins.sh` and the bench's `quake2` adapter
+  start Metal with the three at 0. A scenario or a case that sets them wins. The pin ids are as they were.
+- **The menu's speed measurement** (`Opt_SpeedCvar`) keeps them at 0, as before: its limits were found with that look.
 
 ## What is taken over, and when
 
@@ -125,6 +136,8 @@ renderer runs.
   it done once for that file, when the game starts there. A change of `game` in a running game goes on with the settings
   that run and with their mark, where the new directory's file has no line of its own for it: what that file had for
   OpenGL 3.2 is not taken then.
+- A setting at OpenGL 3.2's own default is no choice. One that was off stays off: `gl3_usefbo 0` gives
+  `r_water_ripple 0`, `gl3_particle_fade_factor 0` gives `r_particle_fade 0`. That renderer had no switch for its lights.
 - "Reset defaults" and `resetall` leave the mark, or the next start could put the old renderer's values in the place of
   the defaults. `vid_gl3_taken 0` asks for it to be done again.
 - A server cannot set it (player-only).
@@ -172,8 +185,9 @@ renderer runs.
   without the angle, with 64 units in place of 32 and with a squared fall it fails.
 - `tests/metal/rm_lightload_test.c`, `test_pixel_marks`: no surface of the world or of a door is marked for a light with
   `r_pixel_dlights 1`, and with `gl3_colorlight 0` a dynamic light has no colour.
-- `tests/metal/rmb_look_probe.m` also has the ripple in front of Retro's pass, and a hard particle whose mark is a little
-  more than 1, as a GPU may interpolate it.
+- `old_renderers_effects_are_on_by_default` (`tests/unit/test_gfx_saved.c`): the three defaults in the source and in the
+  manual, and that Retro alone reads them as 0.
+- `tests/metal/rmb_look_probe.m` also has a hard particle whose mark is a little more than 1, as a GPU may interpolate it.
 
 ## Seen in the game
 

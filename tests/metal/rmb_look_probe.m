@@ -24,9 +24,7 @@
 #include <string.h>
 
 #include "header/rmb.h"
-#include "header/rm_gbuf.h"
 #include "common/mtl_matrix.h"
-#include "common/mtl_retro_math.h"
 #include "common/mtl_shader_math.h"
 
 #define SIDE 64
@@ -195,61 +193,6 @@ ripple(float time)
 }
 
 /*
- * The same with Retro at the view's own lines, 21 of them on 63: the ripple comes before Retro's pass, so each pixel in
- * the middle of an enlarged one, which the stretch does not mix, still has one of Retro's 32 levels of red.
- */
-static void
-ripple_retro(int on)
-{
-	static const float white[4] = { 1, 1, 1, 1 }, black[4] = { 0, 0, 0, 1 };
-	static const float quad[12] = { 1.0f / 21, -1, 0, 1, -1, 0, 1, 1, 0, 1.0f / 21, 1, 0 };   /* white from x 11 on */
-	const rm_viewport_t src = { .w = 21, .h = 21, .zfar = 1 }, dst = { .w = 63, .h = 63, .zfar = 1 };
-	unsigned char level[256] = { 0 };
-	int x, y, moved = 0, wrong = 0;
-	unsigned r;
-
-	for (x = 0; x < 256; x++)
-	{
-		for (r = 0; r < 16; r++)
-		{
-			level[mtl_retro_quant(x, 5u, mtl_retro_bayer(r & 3, r >> 2)) & 255] = 1;
-		}
-	}
-
-	begin();
-	rmb_gbuf_set_retro(1, 0, 0);
-	rmb_gbuf_set_ripple(on, 3.7f);
-	CHECK(rmb_gbuf_view_begin(RM_GB_PATH_MOTION, 21, 21, 0, black));
-	CHECK(rmb_draw_color(quad, 4, white, ident, &src, 0));
-	rmb_gbuf_view_end(&src, &dst);
-	CHECK(rmb_gbuf_retro_done());
-	CHECK(rmb_gbuf_ripple_done() == on);
-
-	if (on && !rmb_gbuf_ripple_done())
-	{
-		rmb_ripple_pass(0, 0, 63, 63, 3.7f);   /* as rm_main.c */
-	}
-
-	end();
-	rmb_gbuf_set_retro(0, 0, 0);
-	rmb_gbuf_set_ripple(0, 0);
-
-	for (y = 0; y < 21; y++)
-	{
-		for (x = 0; x < 21; x++)
-		{
-			const int v = at(3 * x + 1, 3 * y + 1, 0);
-
-			wrong += !level[v];
-			moved += v != ((x > 10) ? 255 : 0);
-		}
-	}
-
-	CHECK(wrong == 0);
-	CHECK(on ? (moved > 5) : (moved == 0));
-}
-
-/*
  * r_pixel_dlights: a wall in the plane z 0, 256 units wide, that the eye sees from z 100, with a red light of
  * intensity 200 at height z over its middle. gamma as vid_gamma. n 0: no light, the stock pipeline.
  */
@@ -401,8 +344,6 @@ main(int argc, char **argv)
 		wall(1, -20, 1, 40, 1);   /* a light behind the wall */
 		ripple(0);
 		ripple(3.7f);
-		ripple_retro(0);
-		ripple_retro(1);
 		flat(1, 64);
 		flat(1.5f, 96);
 		flat(10, 255);

@@ -261,8 +261,6 @@ id<MTLTexture> rmb_texture_for_draw(int tid) { (void)tid; return nil; }
 id<MTLRenderPipelineState> rmb_pipe3d(int i) { (void)i; return nil; }
 int rmb_retro_pass_view(id<MTLTexture> t, int x, int y, int w, int h, int filter, int curve)
 { (void)t; (void)x; (void)y; (void)w; (void)h; (void)filter; (void)curve; return 0; }
-int rmb_ripple_pass_view(id<MTLTexture> t, int x, int y, int w, int h, float time)
-{ (void)t; (void)x; (void)y; (void)w; (void)h; (void)time; return 0; }
 int rmb_fx_ready(void) { return 0; }
 void rmb_fx_set_gbuffer(id<MTLTexture> normal, id<MTLTexture> albedo) { (void)normal; (void)albedo; }
 int rmb_fx_upscale(id<MTLTexture> color, id<MTLTexture> depth, id<MTLTexture> motion, id<MTLTexture> frame)

@@ -36,6 +36,7 @@
 #include "../../src/client/header/upscale.h"
 #include "../../src/client/menu/header/vidrules.h"
 #include "../../src/client/refresh/metal/common/rm_fx_fallback.h"
+#include "../../src/client/refresh/metal/common/rm_pres_table.h"
 #define Char_Event gs_Char_Event
 #define Key_Event gs_Key_Event
 #define Key_KeynumToString gs_Key_KeynumToString
@@ -2200,7 +2201,7 @@ gs_start_with(const char *renderer, const char *lines)
 	/* each at its default, as a player leaves it who never touched it */
 	gs_line(false, "set gl3_particle_size 40\nset gl3_particle_square 0\nset gl3_particle_fade_factor 1.2\n"
 			"set gl3_intensity 1.5\nset gl3_intensity_2D 1.5\nset gl1_particle_size 40\nset gl1_particle_square 0\n"
-			"set r_particle_fade 0\nset gl1_intensity 2\nset r_2d_brightness 1\n");
+			"set r_particle_fade 1.2\nset gl1_intensity 2\nset r_2d_brightness 1\nset gl3_usefbo 1\nset r_water_ripple 1\n");
 	Cvar_Get("vid_gl3_taken", "0", CVAR_ARCHIVE);
 	Cvar_Set("vid_gl3_taken", "0");	/* a configuration from before it */
 	gs_line(false, lines);
@@ -2238,11 +2239,20 @@ TEST(old_renderers_settings_are_taken_over)
 			"set gl3_intensity 1.50\nset gl3_intensity_2D nan\n");
 	T_EQ_STR(Cvar_VariableString("gl1_particle_size"), "40");
 	T_EQ_STR(Cvar_VariableString("gl1_particle_square"), "0");
-	T_EQ_STR(Cvar_VariableString("r_particle_fade"), "0");
+	T_EQ_STR(Cvar_VariableString("r_particle_fade"), "1.2");
+	T_EQ_STR(Cvar_VariableString("r_water_ripple"), "1");
 	T_EQ_STR(Cvar_VariableString("gl1_intensity"), "2");
 	T_EQ_STR(Cvar_VariableString("r_2d_brightness"), "1");
 	gs_start_with("metal", "set gl3_particle_size 60\nset gl1_particle_size 50\n");
 	T_EQ_STR(Cvar_VariableString("gl1_particle_size"), "50");
+
+	/* what the player had turned off stays off, and a value of their own for Metal stays, 0 too */
+	gs_start_with("metal", "set gl3_usefbo 0\nset gl3_particle_fade_factor 0\n");
+	T_EQ_STR(Cvar_VariableString("r_water_ripple"), "0");
+	T_EQ_STR(Cvar_VariableString("r_particle_fade"), "0");
+	gs_start_with("metal", "set gl3_particle_fade_factor 3\nset r_particle_fade 0\nset r_water_ripple 0\n");
+	T_EQ_STR(Cvar_VariableString("r_water_ripple"), "0");
+	T_EQ_STR(Cvar_VariableString("r_particle_fade"), "0");
 
 	/* the OpenGL 1.4 renderer reads some of the same names, and nothing moves for it */
 	gs_start_with("gl1", chosen);
@@ -2250,6 +2260,46 @@ TEST(old_renderers_settings_are_taken_over)
 	T_EQ_STR(Cvar_VariableString("gl1_intensity"), "2");
 	gs_start_with("metal", "");
 	gs_teardown();
+}
+
+/* the three effects of the OpenGL 3.2 renderer are on by default in Metal, where the source, the manual and the take-over
+   say the same; Stock draws them as they are set, Retro reads each as 0, and so each is read through the presentation */
+TEST(old_renderers_effects_are_on_by_default)
+{
+	static const struct { const char *name, *value, *doc; } on[] = {
+		{ "r_pixel_dlights", "1", "`1` (the default) makes" },
+		{ "r_water_ripple", "1", "`1` (the default) makes" },
+		{ "r_particle_fade", "1.2", "`1.2` (the default)" },
+	};
+	static const char *const files[] = { "rm_main.c", "rm_light.c", "rm_effects.c" };
+	char *const doc = gs_file("doc/040_cvarlist.md");
+
+	for (int i = 0; i < ARRLEN(on); i++)
+	{
+		const char *entry = strstr(doc, va("\n* **%s**: ", on[i].name)), *end;
+		int reads = 0;
+		float v = 9;
+
+		T_REQUIRE(entry != NULL);
+		end = strstr(entry, "\n\n");
+		T_CHECK(strstr(entry, on[i].doc) && strstr(entry, on[i].doc) < end);
+		for (int k = 0; k < ARRLEN(files); k++)
+		{
+			char *const text = gs_file(va("src/client/refresh/metal/%s", files[k]));
+
+			if (!k)
+			{
+				T_CHECK(strstr(text, va("ri.Cvar_Get(\"%s\", \"%s\", CVAR_ARCHIVE)", on[i].name, on[i].value)) != NULL);
+			}
+			T_CHECK(!strstr(text, va("%s->value", on[i].name)));
+			reads += strstr(text, va("RM_Effect(%s)", on[i].name)) != NULL;
+			free(text);
+		}
+		T_EQ_INT(reads, 1);
+		T_CHECK(!rm_pres_row(RM_PRES_STOCK, on[i].name, NULL) && !rm_pres_row(RM_PRES_ENHANCED, on[i].name, NULL));
+		T_CHECK(rm_pres_row(RM_PRES_RETRO, on[i].name, &v) && v == 0);
+	}
+	free(doc);
 }
 
 /* the same through a config.cfg on the disk: each start is a process of its own, which loads the file as the engine does,

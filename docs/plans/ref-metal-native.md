@@ -514,7 +514,10 @@ intersection performance (RT9, RT10) only.
    it where the Metal toolchain exists.
 4. **Fallback order (N10).** On macOS `metal` goes ahead of `gl1` only; the
    default `vid_renderer` does not change. (TASK382: `metal` is the default
-   on macOS and the first in the order, `docs/runbook/TASK382.md`.)
+   on macOS and the first in the order, `docs/runbook/TASK382.md`. Three effects
+   of the OpenGL 3.2 renderer are on by default there: `r_pixel_dlights`,
+   `r_particle_fade` and `r_water_ripple`; with all three at 0 the picture is
+   gl1's, as this plan has it, and the pins are recorded so.)
 5. **The reference on this host.** Departs from the card: TASK28's goal
    says every frame pin passes "against the `ref_gl1` references". On
    this host the `gl1` references come from Apple's software OpenGL

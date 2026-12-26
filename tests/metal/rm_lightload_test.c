@@ -28,6 +28,7 @@
 
 #include "../../src/client/refresh/metal/rm_model.c"
 #include "../../src/client/refresh/metal/header/rm_rtdir.h"
+#include "../../src/client/refresh/metal/common/rm_pres_table.h"
 #define PM_WORLD
 #include "../unit/placedmap.h"
 
@@ -57,7 +58,7 @@ static cvar_t t_zero, t_modulate, t_fixsky, t_level, t_colorlight = { .value = 1
 cvar_t *metal_stats = &t_zero, *gl1_flashblend = &t_zero, *gl1_minlight = &t_zero;
 cvar_t *r_modulate = &t_modulate, *r_fixsurfsky = &t_fixsky, *r_lightlevel = &t_level;
 cvar_t *gl3_colorlight = &t_colorlight;
-static cvar_t t_pixel, t_dynamic = { .value = 1 };
+static cvar_t t_pixel = { .name = "r_pixel_dlights" }, t_dynamic = { .value = 1 };
 cvar_t *r_pixel_dlights = &t_pixel, *gl1_dynamic = &t_dynamic;
 float rm_sw_gamma = 1;
 
@@ -235,6 +236,16 @@ rmb_draw_alias(const rm_avert_t *v, unsigned nv, const unsigned short *idx, unsi
 	(void)mvp;
 	(void)vp;
 	return 1;
+}
+
+static int t_pres = RM_PRES_STOCK;
+
+float
+RM_Effect(const cvar_t *cv)
+{
+	float v;
+
+	return rm_pres_row(t_pres, cv->name ? cv->name : "", &v) ? v : cv->value;
 }
 
 /* ---- a map ---- */
@@ -1078,6 +1089,13 @@ test_pixel_lights(void)
 	CHECK((t_lights.count == 1) && (t_lights.eye[0] == 100) && (t_lights.eye[1] == 20));
 	CHECK((t_lights.light[0][0] == 0) && (t_lights.light[0][1] == 30) && (t_lights.light[0][3] == 200));
 	CHECK((t_lights.color[0][0] == 0) && (t_lights.color[0][1] == 0.5f) && (t_lights.gamma == rm_sw_gamma));
+
+	t_pres = RM_PRES_RETRO;   /* Retro reads the setting as 0 */
+	R_PixelLightsView(1);
+	R_PixelLights(NULL);
+	CHECK(t_lights.count == 0);
+	t_pres = RM_PRES_STOCK;
+	R_PixelLightsView(1);
 
 	R_PixelLights(&door);
 	CHECK((fabsf(t_lights.eye[0] - 20) < 0.001f) && (fabsf(t_lights.eye[1]) < 0.001f));

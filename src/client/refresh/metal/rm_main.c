@@ -487,13 +487,13 @@ R_Register(void)
 	gl_znear = ri.Cvar_Get("gl_znear", "4", CVAR_ARCHIVE);
 	r_lockpvs = ri.Cvar_Get("r_lockpvs", "0", 0);
 	gl1_waterwarp = ri.Cvar_Get("gl1_waterwarp", "1.0", CVAR_ARCHIVE);
-	r_water_ripple = ri.Cvar_Get("r_water_ripple", "0", CVAR_ARCHIVE);
+	r_water_ripple = ri.Cvar_Get("r_water_ripple", "1", CVAR_ARCHIVE);
 	r_lightlevel = ri.Cvar_Get("r_lightlevel", "0", 0);
 	gl1_overbrightbits = ri.Cvar_Get("gl1_overbrightbits", "0", CVAR_ARCHIVE);
 	r_modulate = ri.Cvar_Get("r_modulate", "1", CVAR_ARCHIVE);
 	gl_lightmap = ri.Cvar_Get("r_lightmap", "0", 0);
 	gl1_dynamic = ri.Cvar_Get("gl1_dynamic", "1", 0);
-	r_pixel_dlights = ri.Cvar_Get("r_pixel_dlights", "0", CVAR_ARCHIVE);
+	r_pixel_dlights = ri.Cvar_Get("r_pixel_dlights", "1", CVAR_ARCHIVE);
 	gl1_flashblend = ri.Cvar_Get("gl1_flashblend", "0", 0);
 	gl1_minlight = ri.Cvar_Get("gl1_minlight", "0", CVAR_ARCHIVE);
 	gl3_colorlight = ri.Cvar_Get("gl3_colorlight", "1", CVAR_ARCHIVE);   /* gl3's, by its name (TASK382) */
@@ -514,7 +514,7 @@ R_Register(void)
 	gl1_particle_square = ri.Cvar_Get("gl1_particle_square", "0", CVAR_ARCHIVE);
 	metal_particle_cap = ri.Cvar_Get("metal_particle_cap", "0", CVAR_ARCHIVE);
 	gl1_pointparameters = ri.Cvar_Get("gl1_pointparameters", "1", CVAR_ARCHIVE);
-	r_particle_fade = ri.Cvar_Get("r_particle_fade", "0", CVAR_ARCHIVE);
+	r_particle_fade = ri.Cvar_Get("r_particle_fade", "1.2", CVAR_ARCHIVE);
 
 	ri.Cmd_AddCommand("screenshot", R_ScreenShot);
 	ri.Cmd_AddCommand("imagelist", R_ImageList_f);
@@ -1230,7 +1230,7 @@ R_SetupGL(void)
 
 	if (!rm_projection(r_view.proj, r_newrefdef.fov_y, r_newrefdef.width, r_newrefdef.height,
 			gl_znear->value, r_farsee->value != 0, (r_newrefdef.rdflags & RDF_UNDERWATER) != 0,
-			r_newrefdef.time, r_water_ripple->value ? 0.0f : gl1_waterwarp->value))
+			r_newrefdef.time, RM_Effect(r_water_ripple) ? 0.0f : gl1_waterwarp->value))
 	{
 		mtl_mat_identity(r_view.proj);   /* glFrustum refused: the identity glLoadIdentity left */
 	}
@@ -1654,7 +1654,7 @@ R_ViewSize(const rm_viewport_t *in, const rm_viewport_t *out)
 static void
 RI_RenderFrame(refdef_t *fd)
 {
-	int path, ripple;
+	int path;
 
 	RM_Flush2D();   /* menu rendering when needed */
 
@@ -1700,8 +1700,6 @@ RI_RenderFrame(refdef_t *fd)
 	 * clear here gives the same.
 	 */
 	path = RM_GB_Choose(fd);
-	ripple = r_water_ripple->value && ((fd->rdflags & (RDF_UNDERWATER | RDF_NOWORLDMODEL)) == RDF_UNDERWATER);
-	rmb_gbuf_set_ripple(ripple, fd->time);
 	R_PixelLightsView(path != RM_GB_PATH_GBUFFER);
 
 	if (path != RM_GB_PATH_FORWARD)
@@ -1723,8 +1721,9 @@ RI_RenderFrame(refdef_t *fd)
 		R_ViewSize(&r_view.vp, &r_view_out);
 	}
 
-	/* a view that Retro drew at its own lines has the ripple already */
-	if (ripple && !rmb_gbuf_ripple_done())
+	/* gl1_waterwarp 0 is a player who wants no such effect, whichever of the two it is */
+	if (RM_Effect(r_water_ripple) && gl1_waterwarp->value &&
+		((fd->rdflags & (RDF_UNDERWATER | RDF_NOWORLDMODEL)) == RDF_UNDERWATER))
 	{
 		R_WaterRipple(fd);
 	}

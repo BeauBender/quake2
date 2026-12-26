@@ -1241,25 +1241,29 @@ has) is blended at a quarter, without its lightmap.
   OpenGL 3.2 renderer had, `0` is black, `10` the most. Saved with the
   configuration; applies from the next frame.
 
-* **r_pixel_dlights**: `1` makes the Metal renderer work out the light of
-  rockets, muzzle flashes and explosions on walls for each pixel, as the
-  OpenGL 3.2 renderer does: a round, even spot. `0` (the default) puts it
+* **r_pixel_dlights**: `1` (the default) makes the Metal renderer work out
+  the light of rockets, muzzle flashes and explosions on walls for each pixel,
+  as the OpenGL 3.2 renderer does: a round, even spot. `0` puts it
   into the lightmaps, whose points are 16 units apart, as the OpenGL 1.4
   renderer does, so the edge of the light has steps. With ray tracing on,
   walls keep the light that it has (`r_rt_shadows` works it out for each
-  pixel too). No effect with `gl1_flashblend 1` or `gl1_dynamic 0`. Saved
+  pixel too). No effect with `gl1_flashblend 1` or `gl1_dynamic 0`, and
+  *Retro* (`r_presentation 2`) reads it as `0`. With `0` here and in
+  `r_particle_fade` and `r_water_ripple` the picture is that of the OpenGL 1.4
+  renderer. What the three cost on a phone has not been measured. Saved
   with the configuration; applies from the next frame.
 
-* **r_water_ripple**: `1` makes the picture ripple under water in the
-  Metal renderer, as in the OpenGL 3.2 renderer, in place of the slow
-  squeeze of `gl1_waterwarp`. The status bar does not move. `0` is the
-  default. Saved with the configuration; applies from the next frame.
+* **r_water_ripple**: `1` (the default) makes the picture ripple under water
+  in the Metal renderer, as in the OpenGL 3.2 renderer, in place of the slow
+  squeeze of `gl1_waterwarp`, which `0` brings back. The status bar does not
+  move. With `gl1_waterwarp 0` there is neither. *Retro* reads it as `0`. Saved with the configuration; applies from the next frame.
 
 * The Metal renderer takes over what a player had set for the OpenGL 3.2
   renderer, once (`vid_gl3_taken`), at the first start with it: `gl3_particle_size` and
   `gl3_particle_square` as `gl1_particle_size` and `gl1_particle_square`,
   `gl3_particle_fade_factor` as `r_particle_fade`, `gl3_intensity` as
-  `gl1_intensity`, `gl3_intensity_2D` as `r_2d_brightness`. Only values that
+  `gl1_intensity`, `gl3_intensity_2D` as `r_2d_brightness`, `gl3_usefbo` as
+  `r_water_ripple` (so a player who had the effect off keeps it off). Only values that
   the player had changed, and none that is set for Metal already.
 
 * **vid_gl3_taken**: `1` once the Metal renderer has taken over the settings
@@ -1275,10 +1279,10 @@ has) is blended at a quarter, without its lightmap.
 
 * **r_particle_fade**: Gives the round particles of the Metal renderer a
   soft edge: blood, smoke and sparks look like puffs and not like discs.
-  It is how fast a particle fades towards its edge; `1.2` is the look of
-  the OpenGL 3.2 renderer, a higher value a harder edge. `0` (the default)
+  It is how fast a particle fades towards its edge; `1.2` (the default) is the
+  look of the OpenGL 3.2 renderer, a higher value a harder edge. `0`
   is the hard edge of the OpenGL 1.4 renderer; above `100` it is `100`. Not with
-  `gl1_particle_square 1` or `gl1_pointparameters 0`. Saved with the
+  `gl1_particle_square 1` or `gl1_pointparameters 0`, and *Retro* reads it as `0`. Saved with the
   configuration; applies from the next frame.
 
 The `r_metalfx*` cvars choose the MetalFX upscaler of the Metal
@@ -1529,7 +1533,9 @@ again on its way to the screen, and the line does not say so.
   while every other setting (`r_rt_ao_scale`, `vid_gamma` and the rest)
   keeps its own value. A presentation is an overlay: it writes no other
   cvar, so the configuration keeps your own `r_rt_*` values, and `0`
-  brings them back. `2` is *Retro*, the look of a 16-bit 3dfx
+  brings them back. *Stock* and *Enhanced* draw the effects of the OpenGL 3.2
+  renderer as they are set, and they are on by default (`r_pixel_dlights`,
+  `r_particle_fade`, `r_water_ripple`). `2` is *Retro*, the look of a 16-bit 3dfx
   Voodoo-class board: after the world and the models, the 3D view is
   quantized to RGB565 (5, 6 and 5 bits) with a 4 x 4 ordered dither,
   optionally box-filtered (`r_retro_filter`), through one gamma curve
@@ -1546,7 +1552,8 @@ again on its way to the screen, and the line does not say so.
   drawn at the same fraction of those 480 lines), quantized there, and
   enlarged to its rectangle with a bilinear blit. Retro reads
   `r_rt_shadows`, `r_rt_sun`, `r_rt_ao`, `r_rt_water`, `r_rt_gunshadow`
-  and `r_metalfx` as `0` (no cvar is written, and the Ray tracing and
+  and `r_metalfx`, and `r_pixel_dlights`, `r_particle_fade` and
+  `r_water_ripple`, as `0` (no cvar is written, and the Ray tracing and
   Tuning screens grey those rows "set by the presentation"), so no
   ray-traced layer and no MetalFX scaler runs. The player model of the menu is quantized at the window's size. The pictures
   of the 2D layer are not changed. It needs no ray tracing and runs on

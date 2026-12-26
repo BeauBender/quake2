@@ -600,8 +600,7 @@ rm_fragment_retro_box(float4 pos [[position]], texture2d<float, access::read> qt
 }
 
 /*
- * TASK382: r_water_ripple, over the 3D view's rectangle at the output size
- * (at the view's own when Retro's pass is made there, rmb_gbuf_view_end):
+ * TASK382: r_water_ripple, over the 3D view's rectangle at the output size:
  * each pixel is the copy's a little beside it (mtl_water_ripple), between
  * the texels and never from outside the rectangle.
  */

@@ -145,7 +145,7 @@ static qboolean pixel_lights;
 void
 R_PixelLightsView(int forward)
 {
-	pixel_lights = forward && r_pixel_dlights->value && gl1_dynamic->value && !gl1_flashblend->value;
+	pixel_lights = forward && RM_Effect(r_pixel_dlights) && gl1_dynamic->value && !gl1_flashblend->value;
 	rmb_draw_lights(NULL);
 }
 

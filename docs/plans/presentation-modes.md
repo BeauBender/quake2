@@ -459,7 +459,9 @@ quantize, each behind its own cvar.
 Context: no ray tracing existed on that hardware, a temporal scaler smears
 the dither, and the bounce ray already carries the occlusion. The call: as
 stated, through the overlay. Reverse: drop the entry from the overlay's
-table.
+table. Since TASK382 Retro also reads `r_pixel_dlights`, `r_particle_fade`
+and `r_water_ripple` as 0, which are on by default: such a board had none of
+them.
 
 **P9. A mode not yet accepted is greyed "awaiting review".**
 Context: the owner sees frames before a mode is offered in the menu, and a

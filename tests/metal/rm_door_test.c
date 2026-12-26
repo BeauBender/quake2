@@ -55,6 +55,7 @@ cvar_t *metal_stats = &t_zero, *gl1_flashblend = &t_zero, *gl1_minlight = &t_zer
 	*r_farsee = &t_zero, *r_fullbright = &t_zero, *r_lockpvs = &t_zero, *r_novis = &t_zero;
 
 void Com_Printf(const char *msg, ...) { (void)msg; }
+float RM_Effect(const cvar_t *cv) { return cv->value; }
 
 /* ---- the back end: what was drawn ---- */
 
