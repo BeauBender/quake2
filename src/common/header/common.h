@@ -1089,6 +1089,7 @@ strlist_t FS_ListFiles(const char *findname,
 		unsigned musthave, unsigned canthave);
 strlist_t FS_ListFiles2(const char *findname,
 		unsigned musthave, unsigned canthave);
+qboolean FS_AnyInPacks(int (*wanted)(const char *name));
 
 void FS_InitFilesystem(void);
 void FS_ShutdownFilesystem(void);

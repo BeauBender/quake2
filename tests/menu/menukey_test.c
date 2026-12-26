@@ -400,6 +400,10 @@ void CL_UpscalePlan(int f, int force, upscale_plan_t *p) { (void)f; (void)force;
 int CL_UpscaleProgress(char *o, size_t n) { snprintf(o, n, "%s", up_running ? "upscaling textures: 1 of 5 (20%)\n" : ""); return up_running; }
 void CL_UpscaleCancel_f(void) { up_cancels++; up_running = 0; }
 int CL_UpscaleRunning(void) { return up_running; }
+int CL_UpscaleAnyCopy(void) { return 0; }
+int CL_UpscaleLast(char *o, size_t n) { (void)o; (void)n; return 0; }
+static int up_metalfx;	/* this Mac has the scaler */
+int CL_UpscaleMetalFXAvailable(char *r, size_t n) { (void)r; (void)n; return up_metalfx; }
 void CL_UpscaleFromMenu(void) { up_frommenu++; up_ended = 0; }
 int CL_UpscaleMenuLast(char *o, size_t n) { snprintf(o, n, "%s", up_ended ? up_last : ""); return up_ended; }
 
@@ -947,18 +951,33 @@ test_popup(void)
 	M_ForceMenuOff();
 }
 
+/* TASK387: the page "Textures and models" by the player's way, over the video menu and the page of the presets' actions;
+   whether it is the one on top */
+static int ItemNamed(const char *name);
+static void OpenTexturesPage(void);
+
+static qboolean
+OnTextures(void)
+{
+	const menuframework_s *m = M_GetActiveMenu();
+
+	return m && m->title && !strcmp(m->title, "Textures and models");
+}
+
 /* TASK331 slice B: the confirm page, the progress page and the greyed start items */
 static void
 test_upscale_pages(void)
 {
-	const char *busy = "a run is under way";
+	const char *busy = "a run is on";
+	menuframework_s *tex;
 
 	/* more needed than is free: Start is greyed with the reason and does nothing */
 	up_plan = (upscale_plan_t){ 7, 3ull << 30, 1ull << 30, 1 };
 	up_running = up_cancels = up_ended = up_frommenu = 0;
-	UpscaleTexturesFunc(NULL);
-	CHECK(M_GetActiveMenu() == &s_upscale_menu);
-	s_upscale_menu.cursor = 2;
+	OpenTexturesPage();
+	CHECK(OnTextures());
+	tex = M_GetActiveMenu();
+	tex->cursor = ItemNamed("scale2x");
 	M_Keydown(K_ENTER);
 	CHECK(M_GetActiveMenu() == &s_upscale_confirm_menu);
 	CHECK(strstr(s_upscale_confirm_text, "7 files to make, 2x with scale2x\nabout 3072 MB needed, 1024 MB free\n") == s_upscale_confirm_text);
@@ -970,7 +989,7 @@ test_upscale_pages(void)
 	M_Keydown(K_ENTER);
 	CHECK(!command[0] && M_GetActiveMenu() == &s_upscale_confirm_menu);
 	M_Keydown(K_ESCAPE);
-	CHECK(M_GetActiveMenu() == &s_upscale_menu);
+	CHECK(OnTextures());
 
 	/* enough free: Start runs the command and opens the progress page */
 	up_plan.freebytes = 4ull << 30;
@@ -1014,11 +1033,11 @@ test_upscale_pages(void)
 
 	/* ended: Escape goes back, and cancels nothing */
 	M_Keydown(K_ESCAPE);
-	CHECK(up_cancels == 1 && M_GetActiveMenu() == &s_upscale_menu);
+	CHECK(up_cancels == 1 && OnTextures());
 	CHECK(!M_UpscalePageShown());
 
 	/* a line that never started a run (a refusal): the page shows the refusal */
-	s_upscale_menu.cursor = 2;
+	tex->cursor = ItemNamed("scale2x");
 	M_Keydown(K_ENTER);
 	s_upscale_confirm_menu.cursor = 0;
 	M_Keydown(K_ENTER);
@@ -1030,20 +1049,20 @@ test_upscale_pages(void)
 	CHECK(strstr(drawn, "upscale_textures: no 8-bit palette in pics/colormap.pcx") && !strstr(drawn, "starting..."));
 	CHECK(!strcmp(s_upscale_cancel_action.generic.name, "back"));
 	M_Keydown(K_ESCAPE);
-	CHECK(M_GetActiveMenu() == &s_upscale_menu);
+	CHECK(OnTextures());
 
 	/* a run under way (from the console too): the start items are greyed with the reason */
 	up_running = 1;
-	s_upscale_menu.draw(&s_upscale_menu);
+	tex->draw(tex);
 	CHECK((s_upscale_scale2x_action.generic.flags & QMF_GRAYED) && !strcmp(s_upscale_scale2x_action.generic.statusbar, busy));
 	CHECK((s_upscale_metalfx_action.generic.flags & QMF_GRAYED) && !strcmp(s_upscale_metalfx_action.generic.statusbar, busy));
 	CHECK((s_upscale_vt_action.generic.flags & QMF_GRAYED) && !strcmp(s_upscale_vt_action.generic.statusbar, busy));
 	command[0] = '\0';
-	s_upscale_menu.cursor = 2;
+	tex->cursor = ItemNamed("scale2x");
 	M_Keydown(K_ENTER);
-	CHECK(M_GetActiveMenu() == &s_upscale_menu);
+	CHECK(OnTextures());
 	up_running = 0;
-	s_upscale_menu.draw(&s_upscale_menu);
+	tex->draw(tex);
 	CHECK(!(s_upscale_scale2x_action.generic.flags & QMF_GRAYED));
 	M_ForceMenuOff();
 }
@@ -1054,31 +1073,33 @@ test_upscale_fetch_line(void)
 {
 	const char *want = "fetching the model: 42%";
 	const char *line;
+	menuframework_s *tex;
 	int i, at, top, bottom, astray = 0;
 
 	up_running = 0;
-	UpscaleTexturesFunc(NULL);
+	OpenTexturesPage();
+	tex = M_GetActiveMenu();
 	vt_fetch = UPSCALE_VT_FETCH_RUNNING;
 	vt_percent = 42;
 	drawn[0] = '\0';
-	s_upscale_menu.draw(&s_upscale_menu);
+	tex->draw(tex);
 	line = strstr(drawn, want);
 	CHECK(line != NULL);
 
 	/* each letter below the last item's, above the status bar, and on no item */
-	top = (s_upscale_menu.y + s_upscale_vt_action.generic.y + 8) * SCALE;
+	top = (tex->y + ((menucommon_s *)tex->items[tex->nitems - 1])->y + 8) * SCALE;
 	bottom = viddef.height - 8 * SCALE;
 	for (at = line ? (int)(line - drawn) : 0, i = at; line && (i < at + (int)strlen(want)); i++)
 	{
 		astray += (drawn_y[i] < top) || (drawn_y[i] + 8 * SCALE > bottom) ||
-			(Menu_HitTest(&s_upscale_menu, drawn_x[i] + 4 * SCALE, drawn_y[i] + 4 * SCALE, SCALE) >= 0);
+			(Menu_HitTest(tex, drawn_x[i] + 4 * SCALE, drawn_y[i] + 4 * SCALE, SCALE) >= 0);
 	}
 	CHECK(line && !astray);
 
 	/* no download running: no line */
 	vt_fetch = UPSCALE_VT_FETCH_IDLE;
 	drawn[0] = '\0';
-	s_upscale_menu.draw(&s_upscale_menu);
+	tex->draw(tex);
 	CHECK(!strstr(drawn, "fetching the model"));
 	vt_percent = -1;
 	M_ForceMenuOff();
@@ -1314,7 +1335,12 @@ CheckTurn(const char *name, void (*open)(void), const screen_t *from, const scre
 }
 
 /* the pages with no command of their own */
-static void OpenUpscale(void) { UpscaleTexturesFunc(NULL); }
+static void
+OpenUpscale(void)
+{
+	num_video_set = 0;	/* the values that the page changed when it was open before */
+	OpenTexturesPage();
+}
 static void OpenUpscaleConfirm(void) { OpenUpscale(); UpscaleRun(UPSCALE_SCALE2X); }
 static void OpenUpscaleProgress(void) { OpenUpscaleConfirm(); UpscaleStartFunc(NULL); }
 
@@ -2887,19 +2913,26 @@ test_tap_greyed(void)
 {
 	OnGlass(&glasses[0]);
 	up_running = 1;
-	UpscaleTexturesFunc(NULL);
-	s_upscale_menu.draw(&s_upscale_menu);
+	OpenTexturesPage();
 
-	for (int i = 0; i < s_upscale_menu.nitems; i++)
+	menuframework_s *const m = M_GetActiveMenu();
+	int greyed = 0;
+
+	m->draw(m);
+
+	for (int i = 0; i < m->nitems; i++)
 	{
-		if (((menucommon_s *)s_upscale_menu.items[i])->flags & QMF_GRAYED)
+		if (((menucommon_s *)m->items[i])->flags & QMF_GRAYED)
 		{
-			s_upscale_menu.cursor = i ? 0 : 1;
+			greyed++;
+			m->cursor = i ? 0 : 1;
 			command[0] = '\0';
-			CHECK(TapItem(&s_upscale_menu, i) && s_upscale_menu.cursor == i);
-			CHECK(M_GetActiveMenu() == &s_upscale_menu && !command[0]);
+			CHECK(TapItem(m, i) && m->cursor == i);
+			CHECK(M_GetActiveMenu() == m && !command[0]);
 		}
 	}
+
+	CHECK(greyed >= 4);	/* what makes copies, and the import with no path */
 
 	up_running = 0;
 	M_ForceMenuOff();
@@ -3204,6 +3237,15 @@ OpenVideoPage(const char *const *way)
 	}
 
 	command[0] = '\0';
+}
+
+static void
+OpenTexturesPage(void)
+{
+	const qboolean was = video_real;
+
+	OpenVideoPage((const char *const[]){ "preset actions...", "fine textures...", NULL });
+	video_real = was;
 }
 
 static qboolean
@@ -6214,7 +6256,7 @@ test_page_that_a_server_brings_up(void)
 		M_Menu_Main_f();
 		as_server = false;
 		PressKey(key);
-		CHECK(!M_UpscalePageShown() && M_GetActiveMenu() == &s_upscale_menu && up_cancels == 1);
+		CHECK(!M_UpscalePageShown() && OnTextures() && up_cancels == 1);
 		M_ForceMenuOff();
 	}
 

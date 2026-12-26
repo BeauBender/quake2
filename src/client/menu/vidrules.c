@@ -199,8 +199,10 @@ VidRules_Cvar(viditem_t item, const char *renderer)
 /*
  * What a renderer reads only as it starts, and which: the gamma and the
  * intensity table that the textures are uploaded with (R_InitImages) and
- * the light table (R_InitLight); the presentation (rm_main.c's RI_Init). An
- * unknown renderer has no item that waits.
+ * the light table (R_InitLight); the presentation (rm_main.c's RI_Init); and
+ * whether the finer models and textures are drawn, which is read as each file
+ * is loaded, so a level in play keeps what it has until then. r_retexturing is
+ * the one that a library of the player's own reads too, as the game's cinematics do.
  */
 #define REFBIT(r) (1u << (r))
 static const struct { const char *cvar; unsigned refs; } leave_rows[VIDLEAVE_NUM] = {
@@ -208,6 +210,8 @@ static const struct { const char *cvar; unsigned refs; } leave_rows[VIDLEAVE_NUM
 	{ "gl1_intensity", REFBIT(VIDREF_METAL) },
 	{ "gl1_minlight", REFBIT(VIDREF_METAL) },
 	{ "r_presentation", REFBIT(VIDREF_METAL) },
+	{ "r_md5", REFBIT(VIDREF_METAL) },
+	{ "r_retexturing", REFBIT(VIDREF_METAL) | REFBIT(VIDREF_UNKNOWN) },
 };
 
 const char *

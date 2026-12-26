@@ -6,7 +6,8 @@ slice A (79b89be6e); a slice that changes how an item applies updates its row (s
 slice E: the question after "apply"; slice F: the graphics preset; slice G: the readers of the deathmatch flags; and of
 TASK384's new order, [`STRUCTURE.md`](STRUCTURE.md), slice 1: shorter names, and the items that a platform
 does not have; slice 2: Options, Mouse and keys, Touch controls, and three dots on each item that opens a page; TASK386,
-slice 3: Gamepad, its buttons, Stick tuning and Gyro; TASK385, slice 4: what a graphics preset sets, and "go back to").
+slice 3: Gamepad, its buttons, Stick tuning and Gyro; TASK385, slice 4: what a graphics preset sets, and "go back to"; TASK387,
+slice 6: Textures and models).
 `tests/check-menu-audit.sh` compares the **key** column with the items in the code and fails, naming the item, on an
 item without a row or a row without an item, and on a cvar of the "cvar or command" column whose entry in
 `doc/040_cvarlist.md` does not say when the menu's change applies; its header says what it can and cannot see.
@@ -177,11 +178,6 @@ The columns:
 | Gyro | place the gamepad on a flat, | `s_gyro_menu/s_calibrating_text[0]` | - | - | not a setting (text) | no change |
 | Gyro | stable surface, then | `s_gyro_menu/s_calibrating_text[1]` | - | - | not a setting (text) | no change |
 | Gyro | calibrate | `s_gyro_menu/s_calibrate_gyro` | `StartCalibration` (a popup while it runs) | `client/input/sdl3.c:StartCalibration` | at once | no change |
-| Fine textures | factor | `s_upscale_menu/s_upscale_factor_list` | (the factor of `upscale_textures`) | - | at start of the run | no change |
-| Fine textures | write again | `s_upscale_menu/s_upscale_force_box` | (the `force` of `upscale_textures`) | - | at start of the run | no change |
-| Fine textures | scale2x | `s_upscale_menu/s_upscale_scale2x_action` | opens the confirm page (scale2x) | - | at once | no change |
-| Fine textures | MetalFX spatial (a Mac only) | `s_upscale_menu/s_upscale_metalfx_action` | opens the confirm page (MetalFX) | - | at once | no change |
-| Fine textures | VideoToolbox ML (a Mac only) | `s_upscale_menu/s_upscale_vt_action` | opens the confirm page (VideoToolbox) | - | at once | no change |
 | Upscale confirm | start | `s_upscale_confirm_menu/s_upscale_start_action` | `upscale_textures <factor> <backend> [force]` | `CL_UpscaleTextures_f` (registered in `client/cl_main.c`) | at once | no change |
 | Upscale confirm | back | `s_upscale_confirm_menu/s_upscale_back_action` | - | - | at once | no change |
 | Key layout | earlier | `s_keypreset_confirm_menu/s_keypreset_earlier_action` | - (scrolls the list) | - | not a setting | no change |
@@ -210,8 +206,6 @@ renderer, too, only when it changes one of them, or when one was written since t
 | Video | ui scale | `s_video_menu/s_uiscale_list` | `r_hudscale`, `r_consolescale`, `r_menuscale`, `crosshair_scale` | `client/cl_screen.c:SCR_GetHUDScale`, `SCR_GetConsoleScale`, `SCR_GetMenuScale` (each frame) | at once | no change |
 | Video | fullscreen (a Mac only) | `s_video_menu/s_fs_box` | `vid_fullscreen` | `client/vid/vid.c:VID_CheckChanges` (on change: `vid_restart`) | apply | no change |
 | Video | vertical sync (a Mac only) | `s_video_menu/s_vsync_list` | `r_vsync` | `client/refresh/metal/rm_main.c:RI_BeginFrame` (on change) | at once | no change |
-| Video | aniso filtering | `s_video_menu/s_af_list` | `r_anisotropic` | `client/refresh/metal/rm_main.c:RI_BeginFrame` (on change) | at once | no change |
-| Video | texture filter | `s_video_menu/s_filter_list` | `gl_texturemode` (Metal) | `client/refresh/metal/rm_main.c:RI_BeginFrame` (on change) | at once | no change |
 | Video | render options... | `s_video_menu/s_ropts_action` | opens Render options | - | at once | no change |
 | Video | ray tracing... | `s_video_menu/s_rt_action` | opens Ray tracing | - | at once | no change |
 | Video | presentation | `s_video_menu/s_pres_list` | `r_presentation`; "Enhanced" also where that is 0 and `r_rt_shadows`, `r_rt_sun`, `r_rt_ao` and `r_rt_water` are all on, as a preset writes it: "Stock" turns the four off then, at once; a mode that does not apply is shown with its reason and not written | `client/refresh/metal/rm_main.c:RI_Init` (on `vid_restart`) | on leaving the page (Metal) | no change |
@@ -223,9 +217,17 @@ renderer, too, only when it changes one of them, or when one was written since t
 | Preset actions | go back to | `s_gfx_menu/s_gfx_restore` | the preset that was changed by hand: the graphics preset's cvars; else "my own settings": the values in `vid_preset_saved` (the table's cvars only), then `vid_preset_saved` emptied, then `vid_restart` when needed | as the graphics preset | at once | no change |
 | Preset actions | fit to this Mac | `s_gfx_menu/s_gfx_fit` | `optimize_rank resolution`, then `optimize run fitted` (asked twice, as the optimizer's run) | `client/menu/optimize.c:Optimize_f`; its result screen keeps the scale or not | at once | no change |
 | Preset actions | measure speed | `s_gfx_menu/s_gfx_speed` | `optimize speed` (asked twice); its end opens this page again, with a speed in `vid_gpu_speed` or none (TASK374) | `client/menu/optimize.c:Optimize_f`, `client/menu/videomenu.c:GfxMeasured` | at once | no change |
-| Preset actions | fine textures... | `s_gfx_menu/s_gfx_upscale` | opens Fine textures | - | at once | no change |
-| Preset actions | re-release pak0 | `s_gfx_menu/s_gfx_pak` | (the path for import) | - | at once | no change |
-| Preset actions | import MD5 models | `s_gfx_menu/s_gfx_import` | `import_md5 "<path>"` | `client/cl_md5import.c:CL_MD5Import_f` | at once | no change |
+| Preset actions | fine textures... | `s_gfx_menu/s_tex_switch` | `r_retexturing`; its name opens Textures and models | `client/refresh/metal/rm_image.c:R_FindImage` (as a texture loads) | on leaving the page (another renderer, Metal) | no change |
+| Textures and models | fine models | `s_tex_menu/s_tex_models_list` | `r_md5` | `client/refresh/metal/rm_md5.c:RM_MD5_Load` (as a model loads) | on leaving the page (Metal) | no change |
+| Textures and models | texture filter | `s_tex_menu/s_filter_list` | `gl_texturemode` (Metal) | `client/refresh/metal/rm_main.c:RI_BeginFrame` (on change) | at once | no change |
+| Textures and models | anisotropy | `s_tex_menu/s_af_list` | `r_anisotropic` | `client/refresh/metal/rm_main.c:RI_BeginFrame` (on change) | at once | no change |
+| Textures and models | copy size | `s_tex_menu/s_upscale_factor_list` | (the factor of `upscale_textures`) | - | at start of the run | no change |
+| Textures and models | write again | `s_tex_menu/s_upscale_force_box` | (the `force` of `upscale_textures`) | - | at start of the run | no change |
+| Textures and models | scale2x | `s_tex_menu/s_upscale_scale2x_action` | opens the confirm page (scale2x) | - | at once | no change |
+| Textures and models | MetalFX spatial (a Mac only) | `s_tex_menu/s_upscale_metalfx_action` | opens the confirm page (MetalFX) | - | at once | no change |
+| Textures and models | VideoToolbox ML (a Mac only) | `s_tex_menu/s_upscale_vt_action` | opens the confirm page (VideoToolbox) | - | at once | no change |
+| Textures and models | re-release pak0 | `s_tex_menu/s_tex_pak` | (the path for import) | - | at once | no change |
+| Textures and models | import models | `s_tex_menu/s_tex_import` | `import_md5 "<path>"` | `client/cl_md5import.c:CL_MD5Import_f` | at once | no change |
 | Render options | color intensity | `s_ropts_menu/s_intensity_slider` | `gl1_intensity` (Metal) | `client/refresh/metal/rm_image.c:R_InitImages` (on `vid_restart`) | on leaving the page (Metal) | no change |
 | Render options | overbrights | `s_ropts_menu/s_overbrightbits_slider` | `gl1_overbrightbits` (Metal) | `client/refresh/metal/rm_main.c:RI_BeginFrame` (on change) | at once | no change |
 | Render options | min. light level | `s_ropts_menu/s_minlight_slider` | `gl1_minlight` (Metal) | `client/refresh/metal/rm_light.c:R_InitLight` (on `vid_restart`) | on leaving the page (Metal) | no change |

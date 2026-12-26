@@ -280,6 +280,70 @@ upc_makedirs(void)
 	return CL_UpscaleStepMakeDirs(&job, path);
 }
 
+/* what the menu's line of "fine textures..." counts as a copy (TASK387) */
+TEST(upscale_any_copy)
+{
+	static const struct { const char *name; int counts; } files[] = {
+		{ "textures/e1u1/any.png", 1 }, { "env/any_bk.png", 1 }, { "players/male/any.png", 1 },
+		{ "models/monsters/any/skin.png", 1 },
+		/* a pack that the player installed */
+		{ "textures/e1u1/any.tga", 1 }, { "models/items/any/skin.jpg", 1 },
+		/* the game's own skies, the skins that import_md5 writes, and what no texture is */
+		{ "env/any_bk.tga", 0 }, { "models/monsters/any/md5/skin.png", 0 }, { "textures/e1u1/any.wal", 0 },
+		{ "pics/any.png", 0 },
+	};
+	byte pak[12 + 4 + 64] = "PACK";
+	char path[MAX_OSPATH];
+
+	t_write_file("data/anycopy/.keep", "", 0);
+	FS_BuildGameSpecificSearchPath("anycopy");
+	T_EQ_INT(CL_UpscaleAnyCopy(), 0);
+
+	for (size_t i = 0; i < ARRLEN(files); i++)
+	{
+		snprintf(path, sizeof(path), "data/anycopy/%s", files[i].name);
+		t_write_file(path, "x", 1);
+		if (!CL_UpscaleAnyCopy() != !files[i].counts)
+		{
+			t_fail(__FILE__, __LINE__, "%s: a copy, or none: %d", files[i].name, !files[i].counts);
+		}
+		unlink(va("%s/%s", t_tmpdir(), path));
+	}
+
+	/* a directory and a dead link with a picture's name are none; a link to a file is one, and so is a file further down */
+	snprintf(path, sizeof(path), "%s/data/anycopy/textures", t_tmpdir());
+	mkdir(path, 0755);
+	T_EQ_INT(mkdir(va("%s/dir.png", path), 0755), 0);
+	T_EQ_INT(CL_UpscaleAnyCopy(), 0);
+	T_EQ_INT(symlink("nothing", va("%s/dead.png", path)), 0);
+	T_EQ_INT(symlink(".", va("%s/self", path)), 0);	/* a loop ends */
+	T_EQ_INT(CL_UpscaleAnyCopy(), 0);
+	t_write_file("data/anycopy/other.bin", "x", 1);
+	T_EQ_INT(symlink("../other.bin", va("%s/link.png", path)), 0);
+	T_EQ_INT(CL_UpscaleAnyCopy(), 1);
+	unlink(va("%s/link.png", path));
+	T_EQ_INT(CL_UpscaleAnyCopy(), 0);
+	t_write_file("data/anycopy/textures/dir.png/a/b.TGA", "x", 1);
+	T_EQ_INT(CL_UpscaleAnyCopy(), 1);
+	unlink(va("%s/dir.png/a/b.TGA", path));
+	unlink(va("%s/dead.png", path));
+	unlink(va("%s/self", path));
+
+	/* and in a pak */
+	T_EQ_INT(CL_UpscaleAnyCopy(), 0);
+	*(int *)(pak + 4) = LittleLong(16);
+	*(int *)(pak + 8) = LittleLong(64);
+	Q_strlcpy((char *)pak + 16, "textures/e1u1/any.png", 56);
+	*(int *)(pak + 72) = LittleLong(12);
+	*(int *)(pak + 76) = LittleLong(4);
+	t_write_file("data/anycopy/pak0.pak", pak, sizeof(pak));
+	FS_BuildGameSpecificSearchPath("");
+	FS_BuildGameSpecificSearchPath("anycopy");
+	T_EQ_INT(CL_UpscaleAnyCopy(), 1);
+	FS_BuildGameSpecificSearchPath("");
+	unlink(va("%s/data/anycopy/pak0.pak", t_tmpdir()));
+}
+
 #ifdef __APPLE__
 /* elsewhere the command has no PNG encoder and stops first */
 

@@ -830,9 +830,186 @@ test_row_go_back(void)
 	num_video_set = 0;
 }
 
+/* the page of the presets' actions, or the one behind its door, "fine textures..." (TASK387); cvars keep what is
+   written */
+static menuframework_s *
+Textures(vidplat_t platform, qboolean door)
+{
+	VidRules_SetPlatform(platform);
+	OnGlass(&glasses[0]);
+	M_ForceMenuOff();
+	video_real = true;
+	num_video_set = 0;
+	VideoSet("r_md5", "0");
+	VideoSet("r_retexturing", "0");
+	VideoSet("r_anisotropic", "2");
+	VideoSet("gl_texturemode", "GL_NEAREST");
+	OpenVideoPage(door ? (const char *const[]){ "preset actions...", NULL } :
+		(const char *const[]){ "preset actions...", "fine textures...", NULL });
+	VID_MenuRestarted();
+	kp_draw();
+	set_calls = restarts = 0;
+	command[0] = '\0';
+	return M_GetActiveMenu();
+}
+
+static void
+TexturesEnd(void)
+{
+	M_ForceMenuOff();
+	VID_MenuRestarted();
+	VidRules_SetPlatform(VIDPLAT_MAC);
+	video_real = false;
+	num_video_set = 0;
+	up_running = up_ended = 0;
+}
+
+/* every row of the page and its door by key, gamepad, a pinch and a tap, as a Mac and as an iPhone */
+static void
+test_textures_page(void)
+{
+	static const vidplat_t plats[] = { VIDPLAT_MAC, VIDPLAT_IOS };
+	static const struct { const char *name, *cvar, *to; } rows[] = {
+		{ "fine models", "r_md5", "1" }, { "texture filter", "gl_texturemode", "GL_LINEAR" },
+		{ "anisotropy", "r_anisotropic", "4" }, { "copy size", NULL, "4x" }, { "write again", NULL, "yes" },
+	};
+
+	for (int n = 0; n < NUM_WAYS * (int)ARRLEN(plats); n++)
+	{
+		const int way = n % NUM_WAYS, before = failed;
+		const vidplat_t plat = plats[n / NUM_WAYS];
+		menuframework_s *m = Textures(plat, true), *page;
+		int i = ItemNamed("fine textures...");
+
+		/* the door says how it is opened here, where there are no copies */
+		m->cursor = i;
+		CHECK(strstr(kp_draw(), (plat == VIDPLAT_IOS) ? "no copies yet: tap name to make them" : "no copies yet: open this to make them"));
+
+		/* the door: its value is switched and the page stays; its name opens the page behind it, after the restart that
+		   the change waits for, and Back is on it */
+		Change(m, i, way);
+		CHECK(M_GetActiveMenu() == m && Cvar_VariableValue("r_retexturing") == 1 && !restarts);
+		Open(m, i, way);
+		CHECK(OnTextures() && restarts == 1);
+		VID_MenuRestarted();
+		M_Keydown(K_ESCAPE);
+		CHECK(M_GetActiveMenu() == m && m->cursor == i && restarts == 1);
+
+		/* each list */
+		page = Textures(plat, false);
+
+		for (size_t r = 0; r < ARRLEN(rows); r++)
+		{
+			i = ItemNamed(rows[r].name);
+			Change(page, i, way);
+			CHECK(M_GetActiveMenu() == page && !strcmp(rows[r].cvar ? Cvar_VariableString(rows[r].cvar) :
+				((menulist_s *)page->items[i])->itemnames[((menulist_s *)page->items[i])->curvalue], rows[r].to));
+			M_Keydown(K_LEFTARROW);	/* and back, for the next way */
+		}
+
+		/* the import, with no path */
+		Open(page, ItemNamed("import models"), way);
+		CHECK(M_GetActiveMenu() == page && !command[0] && strstr(kp_draw(), "type the path above"));
+
+		/* and with one: gfx_import_refuses_a_control_character (tests/unit/test_gfx_saved.c) types it */
+		Q_strlcpy(((menufield_s *)page->items[ItemNamed("re-release pak0")])->buffer, "x", 2);
+		kp_draw();
+		Open(page, ItemNamed("import models"), way);
+		CHECK(!M_GetActiveMenu() && !strcmp(command, "import_md5 \"x\"\n"));
+
+		/* a run: what waits for a restart gets it before the page that asks, and none comes in the run */
+		up_plan = (upscale_plan_t){ 7, 1ull << 30, 2ull << 30, 1 };
+		VID_MenuRestarted();
+		restarts = 0;
+		page = Textures(plat, false);
+		Change(page, ItemNamed("fine models"), way);
+		CHECK(Cvar_VariableValue("r_md5") == 1 && !restarts);
+		Open(page, ItemNamed("scale2x"), way);
+		CHECK(M_GetActiveMenu() == &s_upscale_confirm_menu && restarts == 1);
+		VID_MenuRestarted();
+		Open(&s_upscale_confirm_menu, 0, way);
+		CHECK(M_UpscalePageShown() && strstr(command, "upscale_textures ") == command);
+		up_running = 1;
+
+		/* left by the game, and opened again: the run goes on, and nothing starts another */
+		M_ForceMenuOff();
+		up_cancels = 0;
+		page = Textures(plat, false);
+		command[0] = '\0';
+
+		for (int k = 0; k < ((plat == VIDPLAT_MAC) ? 3 : 1); k++)
+		{
+			static const char *const makes[] = { "scale2x", "MetalFX spatial", "VideoToolbox ML" };
+
+			Open(page, ItemNamed(makes[k]), way);
+			CHECK(M_GetActiveMenu() == page && !command[0] && strstr(kp_draw(), "a run is on"));
+		}
+
+		CHECK(!restarts && !up_cancels && up_running);
+		M_Keydown(K_ESCAPE);
+		CHECK(!strcmp(M_GetActiveMenu()->title, "Preset actions") && !restarts && up_running);
+		TexturesEnd();
+
+		/* and what was changed on Video, two pages under the one that asks */
+		VidRules_SetPlatform(plat);
+		video_real = true;
+		VideoSet("vid_gamma", "1");
+		VideoSet("vid_gpu_speed", "1 v2 11 Apple M6");
+		OpenVideoPage((const char *const[]){ NULL });
+		VID_MenuRestarted();
+		page = M_GetActiveMenu();
+		page->cursor = ItemNamed("brightness");
+		restarts = 0;
+		M_Keydown(K_RIGHTARROW);
+		CHECK(!restarts && Cvar_VariableValue("vid_gamma") != 1 && strstr(kp_draw(), "the renderer restarts when you leave"));
+		Open(page, ItemNamed("preset actions..."), way);
+		page = M_GetActiveMenu();
+		Open(page, ItemNamed("fine textures..."), way);
+		page = M_GetActiveMenu();
+		Open(page, ItemNamed("scale2x"), way);
+		CHECK(M_GetActiveMenu() == &s_upscale_confirm_menu && restarts == 1);
+		VID_MenuRestarted();
+		Open(&s_upscale_confirm_menu, 0, way);
+		up_running = 1;
+		M_ForceMenuOff();
+		CHECK(restarts == 1 && up_running);
+
+		/* changed there in a run, the row says what leaving ends, and no longer so once the run is over */
+		OpenVideoPage((const char *const[]){ NULL });
+		page = M_GetActiveMenu();
+		page->cursor = ItemNamed("brightness");
+		CHECK(!strstr(kp_draw(), "ends the run"));
+		M_Keydown(K_RIGHTARROW);
+		CHECK(strstr(kp_draw(), "leaving restarts and ends the run"));
+		up_running = 0;
+		CHECK(strstr(kp_draw(), "the renderer restarts when you leave"));
+		TexturesEnd();
+
+		/* Apple's scaler: grey with the reason on a Mac that has not got it, and not there on an iPhone */
+		for (up_metalfx = 0; (plat == VIDPLAT_MAC) && (up_metalfx < 2); up_metalfx++)
+		{
+			page = Textures(plat, false);
+			page->cursor = i = ItemNamed("MetalFX spatial");
+			CHECK(!strstr(kp_draw(), "no MetalFX spatial scaler on this device") == up_metalfx);
+			CHECK(!(((menucommon_s *)page->items[i])->flags & QMF_GRAYED) == up_metalfx);
+			Open(page, i, way);
+			CHECK((M_GetActiveMenu() == &s_upscale_confirm_menu) == up_metalfx);
+			TexturesEnd();
+		}
+
+		up_metalfx = 0;
+
+		if (failed != before)
+		{
+			printf("  the textures' page, way %d, platform %d\n", way, plat);
+		}
+	}
+}
+
 static void
 test_rows(void)
 {
+	test_textures_page();
 	test_row_switches_and_opens();
 	test_a_macs_click_is_enter();
 	test_row_grey_with_an_open_door();

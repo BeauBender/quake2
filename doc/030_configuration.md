@@ -145,10 +145,11 @@ look with HDR, its line says so ("30 fps, Balanced+HDR").
 Stepping through the presets writes nothing. The one
 shown is written as you leave the page, or as you open "render
 options...", "ray tracing..." or "preset actions..." from it. An item of
-the page that you move after you picked the preset, "aniso filtering" or
-"presentation", keeps your value: the rest of the preset is in force, and
-the preset's item then reads Custom, unless what you chose is what the
-preset draws.
+the page that you move after you picked the preset, "presentation", keeps
+your value: the rest of the preset is in force, and the preset's item then
+reads Custom, unless what you chose is what the preset draws. So it does
+after you change "anisotropy", "fine models" or "fine textures..." on the
+pages behind "preset actions...".
 
 "presentation" says what is drawn. Under a preset with an Enhanced look it
 reads "Enhanced"; a step to "Stock" turns the four effects of the next
@@ -233,10 +234,22 @@ again after you have played for a while if the frame rate has dropped; the
 last result counts. Measure at the screen or window size that you play at.
 It is greyed on a device without ray tracing, where all three presets are the
 stock look, and without MetalFX's temporal scaler.
-"fine textures..." opens the page that upscales textures (on a Mac the only
-place that may fetch VideoToolbox's model), and "import MD5 models" runs
-`import_md5` on the path typed in the "re-release pak0" field; their
-status lines say whether the files are there.
+
+"fine textures..." switches the sharper copies of the textures
+(`r_retexturing`), and its name opens the page "Textures and models". Its
+line says when no copies are there yet.
+
+"Textures and models" holds "fine models" (`r_md5`, the monsters of the
+re-release; its line says when they are not imported yet), "texture filter"
+and "anisotropy", then what makes the sharper copies ("Textures upscaled on
+your own machine", below; on a Mac the only place that may fetch
+VideoToolbox's model), and at the end "import models", which runs
+`import_md5` on the path typed in the "re-release pak0" field. It is greyed
+until a path is there. "fine models" and "fine textures..." restart the
+renderer once, as you leave the page; a run that makes copies ends then, so
+while one is on their lines say so. Under a renderer library of your own the
+page is there too: the texture filter and "fine models" are greyed, and
+`scale2x` works.
 
 ## Choosing a Sound System
 
@@ -515,8 +528,9 @@ record which one made it, so a run with the other backend skips the
 files already there unless `force` is given; the summary line names
 the backend when it is `metalfx`.
 
-The page "fine textures..." of the video menu's "preset actions..." runs the command: the
-factor, whether files already there are written again, and one item
+The page "Textures and models" (Video options, "preset actions...", "fine
+textures...") runs the command: "copy size" is the
+factor, "write again" says whether files already there are written again, and there is one item
 per backend (an iPhone, an iPad, an Apple TV and a Vision Pro have
 `scale2x` alone). On a Mac `MetalFX spatial` is greyed, with its reason, where it is
 not available; the menu finds that out without making a Metal or
@@ -544,7 +558,7 @@ said a backend was unsupported and scale2x was used, and the first file
 that failed and why (the others are counted). A line the command
 refuses (the model not downloaded yet, a git work tree, ...) is shown
 there too. While a run is under way, one from the console included, the
-backend items are greyed with "a run is under way"; a run started from
+backend items are greyed with "a run is on"; a run started from
 the console opens no page, and its progress shows over the screen as
 before.
 

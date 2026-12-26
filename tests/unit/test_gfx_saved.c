@@ -435,6 +435,26 @@ gs_item(const char *name, qboolean select)
 	return NULL;
 }
 
+/* TASK387: from the video page to "Textures and models", the cursor on the anisotropy, and back: the row of a preset that
+   takes a change at once */
+static void
+gs_aniso(void)
+{
+	gs_item("preset actions...", true);
+	gs_item("fine textures...", true);
+	gs_item("anisotropy", false);
+}
+
+static void
+gs_aniso_step(int dir)
+{
+	gs_aniso();
+	T_CHECK(Menu_SlideItem(gs_menu, dir));
+	gs_pop();
+	gs_pop();
+	T_CHECK(gs_menu == &s_video_menu);
+}
+
 /* the video menu opened, if it is not on top, preset p chosen and "apply" selected; p VIDGFX_CUSTOM leaves the item as
    it opened */
 static void
@@ -830,6 +850,8 @@ gs_step(const char *item, int dir)
 }
 
 #define GS_ROPTS "render options..."
+#define GS_ACTIONS "preset actions..."
+#define GS_TEXTURES "fine textures..."	/* behind that one */
 
 /*
  * Each item: its page, its row in docs/menus/AUDIT.md and the cvar it
@@ -839,7 +861,6 @@ gs_step(const char *item, int dir)
 static const char *const gs_refs[] = { "mylib", "metal" };
 static const struct { const char *page, *item, *row, *cvar, *how; } gs_items[] = {
 	{ NULL, "vertical sync", "s_video_menu/s_vsync_list", "r_vsync", "NN" },
-	{ NULL, "aniso filtering", "s_video_menu/s_af_list", "r_anisotropic", "NN" },
 	{ NULL, "ui scale", "s_video_menu/s_uiscale_list", "r_hudscale", "NN" },
 	{ NULL, "brightness", "s_video_menu/s_brightness_slider", "vid_gamma", "NL" },
 	{ NULL, "presentation", "s_video_menu/s_pres_list", "r_presentation", "-L" },
@@ -854,7 +875,24 @@ static const struct { const char *page, *item, *row, *cvar, *how; } gs_items[] =
 	{ GS_ROPTS, "AO trace size", "s_ropts_menu/s_ao_scale_list", "r_rt_ao_scale", "-N" },
 	{ GS_ROPTS, "AO rays", "s_ropts_menu/s_ao_rays_list", "r_rt_ao_rays", "-N" },
 	{ GS_ROPTS, "colour space", "s_ropts_menu/s_colorspace_list", "metal_colorspace", "-N" },
+	{ GS_ACTIONS, GS_TEXTURES, "s_gfx_menu/s_tex_switch", "r_retexturing", "LL" },
+	{ GS_TEXTURES, "fine models", "s_tex_menu/s_tex_models_list", "r_md5", "-L" },
+	{ GS_TEXTURES, "anisotropy", "s_tex_menu/s_af_list", "r_anisotropic", "NN" },
 };
+
+/* from the video page to the page of an item */
+static void
+gs_page(const char *page)
+{
+	if (page && !strcmp(page, GS_TEXTURES))
+	{
+		gs_item(GS_ACTIONS, true);
+	}
+	if (page)
+	{
+		gs_item(page, true);
+	}
+}
 
 /* one item changed: written there and then, and the renderer restarted once on leaving its page, or never */
 TEST(vidapply_each_item_under_each_renderer)
@@ -875,16 +913,13 @@ TEST(vidapply_each_item_under_each_renderer)
 				continue;
 			}
 			gs_open(gs_refs[r]);
-			if (gs_items[i].page)
-			{
-				gs_item(gs_items[i].page, true);
-			}
+			gs_page(gs_items[i].page);
 			page = gs_menu;
 			under = gs_under[gs_depth - 1];
 			Q_strlcpy(old, Cvar_VariableString(cv), sizeof(old));
 			c = gs_item(gs_items[i].item, false);
 
-			T_EQ_INT(gs_step(gs_items[i].item, 1), how != '-');
+			T_EQ_INT(gs_step(gs_items[i].item, 1) || gs_step(gs_items[i].item, -1), how != '-');
 			Q_strlcpy(new, Cvar_VariableString(cv), sizeof(new));
 			T_EQ_INT(strcmp(new, old) != 0, how != '-');
 			T_EQ_INT(gs_restarts, 0);
@@ -920,27 +955,27 @@ TEST(vidapply_undone_is_no_restart)
 	{
 		for (size_t r = 0; r < ARRLEN(gs_refs); r++)
 		{
+			int dir = 1;
+
 			if (gs_items[i].how[r] != 'L')
 			{
 				continue;
 			}
 			gs_open(gs_refs[r]);
-			if (gs_items[i].page)
+			gs_page(gs_items[i].page);
+			if (!gs_step(gs_items[i].item, dir))
 			{
-				gs_item(gs_items[i].page, true);
+				dir = -1;	/* a switch that is on */
+				T_CHECK(gs_step(gs_items[i].item, dir));
 			}
-			T_CHECK(gs_step(gs_items[i].item, 1));
-			T_CHECK(gs_step(gs_items[i].item, -1));
+			T_CHECK(gs_step(gs_items[i].item, -dir));
 			gs_leave();
 			T_EQ_INT(gs_restarts, 0);
 
 			/* the way back of a change that was applied is a change again */
 			gs_open(gs_refs[r]);
-			if (gs_items[i].page)
-			{
-				gs_item(gs_items[i].page, true);
-			}
-			gs_step(gs_items[i].item, 1);
+			gs_page(gs_items[i].page);
+			gs_step(gs_items[i].item, dir);
 			gs_leave();
 			T_EQ_INT(gs_restarts, 1);
 			if (gs_items[i].page)
@@ -951,7 +986,7 @@ TEST(vidapply_undone_is_no_restart)
 			{
 				M_Menu_Video_f();
 			}
-			gs_step(gs_items[i].item, -1);
+			gs_step(gs_items[i].item, -dir);
 			gs_leave();
 			T_EQ_INT(gs_restarts, 2);
 		}
@@ -1233,14 +1268,14 @@ TEST(vidapply_a_value_refused_at_once_is_put_back_and_said)
 	Cvar_Set("r_anisotropic", "8");
 	M_Menu_Video_f();
 	cls.key_dest = key_menu;
-	gs_item("aniso filtering", false);
+	gs_aniso();
 	T_CHECK(Menu_SlideItem(gs_menu, 1));
 	T_EQ_STR(Cvar_VariableString("r_anisotropic"), "16");
 	Cvar_Set("r_anisotropic", "4");	/* its frame */
 	gs_menu->draw(gs_menu);
 	T_EQ_STR(Cvar_VariableString("r_anisotropic"), "8");
 	T_EQ_INT(s_af_list.curvalue, 3);
-	T_CHECK(strstr(gs_said, "aniso filtering") != NULL);
+	T_CHECK(strstr(gs_said, "anisotropy") != NULL);
 	T_EQ_INT(gs_restarts, 0);
 	cls.key_dest = key_game;
 	gs_teardown();
@@ -1560,7 +1595,7 @@ TEST(vidapply_a_server_value_never_becomes_the_players)
 	for (int n = 2; n <= 4; n += 2)
 	{
 		gs_server_runs("mylib", "r_anisotropic", "4");
-		gs_item("aniso filtering", false);
+		gs_aniso();
 		T_CHECK(Menu_SlideItem(gs_menu, 1));
 		gs_line(false, va("set r_anisotropic %d\n", n));
 		if (n == 2)
@@ -1666,9 +1701,9 @@ TEST(vidapply_an_item_over_a_servers_value_and_back)
 
 	/* at once: the renderer's frame has less, and the page puts back what was there before the first step */
 	gs_server_runs("mylib", "r_anisotropic", "4");
+	gs_aniso();
 	for (int twice = 0; twice < 2; twice++)
 	{
-		gs_item("aniso filtering", false);
 		T_CHECK(Menu_SlideItem(gs_menu, 1));
 		T_CHECK(!twice || Menu_SlideItem(gs_menu, 1));
 		T_EQ_STR(gs_saved("r_anisotropic"), twice ? "16" : "8");
@@ -3237,7 +3272,7 @@ TEST(try_leftovers_of_slice_d)
 		gs_server_runs("mylib", "r_anisotropic", "4");
 		cls.key_dest = key_menu;
 		gs_said[0] = '\0';
-		gs_item("aniso filtering", false);
+		gs_aniso();
 		T_CHECK(Menu_SlideItem(gs_menu, 1));
 		if (rows[i].typed)
 		{
@@ -3265,13 +3300,13 @@ TEST(try_leftovers_of_slice_d)
 		gs_menu->draw(gs_menu);
 		T_EQ_STR(Cvar_VariableString("r_anisotropic"), "4");
 		T_EQ_STR(gs_saved("r_anisotropic"), GS_UNSAVED);
-		T_EQ_STR(gs_said, "The renderer does not take this.\nThe old setting is back:\naniso filtering");
+		T_EQ_STR(gs_said, "The renderer does not take this.\nThe old setting is back:\nanisotropy");
 		gs_set(false, "r_anisotropic", "0");
 	}
 
 	/* the item moved on and back in one frame: the server's number is the player's choice (FIX443), and no refusal */
 	gs_server_runs("mylib", "r_anisotropic", "4");
-	gs_item("aniso filtering", false);
+	gs_aniso();
 	T_CHECK(Menu_SlideItem(gs_menu, 1) && Menu_SlideItem(gs_menu, -1));
 	gs_line(false, "t_gs_draw\n");
 	T_EQ_STR(gs_saved("r_anisotropic"), "4");
@@ -3285,7 +3320,7 @@ TEST(try_leftovers_of_slice_d)
 		gs_set(false, "r_anisotropic", "4");
 		gs_restart();
 		M_Menu_Video_f();
-		gs_item("aniso filtering", false);
+		gs_aniso();
 		T_CHECK(Menu_SlideItem(gs_menu, 1));
 		gs_begins = "4";
 		gs_line(server, "t_gs_draw\n");
@@ -3335,12 +3370,14 @@ TEST(renderer_a_refusal_with_no_page)
 			gs_server_runs("mylib", "r_anisotropic", "4");
 			if (rows[i].step)
 			{
-				gs_item("aniso filtering", false);
+				gs_aniso();
 				T_CHECK(Menu_SlideItem(gs_menu, 1));
 				if (!strcmp(rows[i].step, "back"))
 				{
 					T_CHECK(Menu_SlideItem(gs_menu, -1));
 				}
+				gs_pop();
+				gs_pop();
 				gs_item("vertical sync", false);	/* a second item in the same frame */
 				T_CHECK(Menu_SlideItem(gs_menu, 1));
 				gs_pop();
@@ -3777,8 +3814,7 @@ TEST(gfxleave_a_page_builds_on_it)
 
 	/* an item moved in the same frame, before the preset, is no refusal of what the preset writes over it */
 	gs_custom(0);
-	gs_item("aniso filtering", false);
-	T_CHECK(Menu_SlideItem(gs_menu, 1));
+	gs_aniso_step(1);
 	gs_item("graphics preset", false);
 	while (s_gfx_list.curvalue != VIDGFX_PERFORMANCE && Menu_SlideItem(gs_menu, -1))
 	{
@@ -3854,7 +3890,7 @@ gs_in_force_but(int p, const char *cvar, const char *value)
 /* The items of the page that are in a preset's row too. What the player moves after the preset keeps their value, by
    every way out, and the list then reads Custom; a preset that they pick after the item has the item's value too. */
 static const struct { const char *item, *cvar, *one; } gs_own[] = {
-	{ "presentation", "r_presentation", "3" }, { "aniso filtering", "r_anisotropic", "2" }
+	{ "presentation", "r_presentation", "3" }
 };
 
 /* each letter a step: the preset that the list is moved to (P, B or Q; C: back to where it opened), the item one on (i)
@@ -4015,19 +4051,22 @@ TEST(gfxleave_an_item_moved_after_it_stands)
 
 	/* the value that an earlier preset wrote, chosen with the item before the restart: it does not go back */
 	gs_custom(0);
+	Cvar_Set("r_presentation", "3");
+	gs_restart();
 	gs_choose(VIDGFX_BALANCED);
 	gs_pop();
+	T_EQ_STR(Cvar_VariableString("r_presentation"), "0");
 	M_Menu_Video_f();
 	gs_item("graphics preset", false);
 	T_CHECK(Menu_SlideItem(gs_menu, 1));
-	gs_item("aniso filtering", false);
-	T_CHECK(Menu_SlideItem(gs_menu, -1) && Menu_SlideItem(gs_menu, 1));
+	gs_item("presentation", false);
+	T_CHECK(Menu_SlideItem(gs_menu, -1));	/* Stock */
 	gs_named = "metal";
-	gs_fails_with = "r_rt_sun";
+	gs_fails_with = "r_metalfx_scale";
 	gs_pop();
 	gs_frame();
 	T_CHECK(strstr(gs_said, "\ngraphics preset") != NULL);
-	T_EQ_STR(Cvar_VariableString("r_anisotropic"), "16");
+	T_EQ_STR(Cvar_VariableString("r_anisotropic"), "0");
 	T_EQ_STR(Cvar_VariableString("r_presentation"), "0");
 	gs_custom_end();
 }
@@ -4379,7 +4418,7 @@ TEST(gfxleave_the_running_games_value_comes_back_as_no_servers_own)
 	gs_leave();
 	gs_game("r_anisotropic", "4");
 	M_Menu_Video_f();
-	gs_item("aniso filtering", false);
+	gs_aniso();
 	T_CHECK(Menu_SlideItem(gs_menu, 1));
 	T_EQ_INT(Cvar_ServerWrote("r_anisotropic"), TEXT_PLAYER);
 	VID_MenuTick();
@@ -4861,7 +4900,7 @@ TEST(gfx_apply_reclaims_a_respelled_value)
 	gs_set(true, "r_hdr", "0.0");
 	M_Menu_Video_f();
 	gs_set(true, "r_retexturing", "0");
-	Menu_SlideItem((gs_item("aniso filtering", false), gs_menu), -1);
+	gs_aniso_step(-1);
 	gs_item("apply", true);
 	T_EQ_STR(gs_saved("r_anisotropic"), "8");
 	T_EQ_STR(gs_saved("r_retexturing"), GS_UNSAVED);
@@ -4948,7 +4987,7 @@ TEST(gfx_apply_leaves_a_row_set_by_hand)
 	gs_setup();
 	gs_apply(VIDGFX_BALANCED);
 	M_Menu_Video_f();
-	Menu_SlideItem((gs_item("aniso filtering", false), gs_menu), -1);
+	gs_aniso_step(-1);
 	gs_item("apply", true);
 	T_EQ_STR(gs_saved("r_anisotropic"), "8");
 	gs_set(true, "r_anisotropic", "16");
@@ -5001,7 +5040,7 @@ TEST(gfx_apply_leaves_a_console_write)
 	gs_apply(VIDGFX_BALANCED);
 	gs_set(true, "r_anisotropic", "4");
 	M_Menu_Video_f();
-	Menu_SlideItem((gs_item("aniso filtering", false), gs_menu), 1);
+	gs_aniso_step(1);
 	gs_item("apply", true);
 	T_EQ_STR(Cvar_VariableString("r_anisotropic"), "8");
 	gs_set(true, "r_anisotropic", "16");
@@ -5079,10 +5118,6 @@ gs_action(const char *name)
 	M_Menu_Video_f();
 	gs_item("preset actions...", true);
 	SZ_Clear(&cmd_text);
-	if (!strcmp(name, "import MD5 models"))
-	{
-		return NULL;
-	}
 	gs_item(name, true);
 	gs_item(name, true);   /* "fit" starts at its second select */
 	n = Q_min(cmd_text.cursize, (int)sizeof(text) - 1);
@@ -5117,13 +5152,21 @@ TEST(gfx_import_refuses_a_control_character)
 	{
 		menucommon_s *item;
 
-		gs_action("import MD5 models");
-		Q_strlcpy(((menufield_s *)gs_item("re-release pak0", false))->buffer, paths[k], sizeof(s_gfx_pak.buffer));
-		item = gs_item("import MD5 models", true);
+		M_Menu_Video_f();
+		gs_aniso();
+		SZ_Clear(&cmd_text);
+		gs_item("re-release pak0", false);
+		gs_menu->key(gs_menu, 'x');
+		T_EQ_STR(s_tex_pak.buffer, "x");	/* the field takes what is typed */
+		Q_strlcpy(s_tex_pak.buffer, paths[k], sizeof(s_tex_pak.buffer));
+		gs_menu->draw(gs_menu);
+		item = gs_item("import models", true);
 		if (k + 1 < ARRLEN(paths))
 		{
+			s_tex_import.generic.callback(&s_tex_import);	/* its own refusal, behind the greying */
 			T_EQ_INT(cmd_text.cursize, 0);
-			T_EQ_STR(item->statusbar, "type the re-release's pak0.pak path");
+			T_EQ_STR(item->statusbar, "a quote or control character is in it");
+			gs_force_off();
 		}
 		else
 		{
@@ -6422,13 +6465,13 @@ TEST(gfxback_the_three_states)
 		gs_leave();
 	}
 
-	/* an item of the page itself: at once, and back */
+	/* an item of a page behind it: at once, and back */
 	gs_pick(VIDGFX_BALANCED);
 	M_Menu_Video_f();
-	gs_step("aniso filtering", -1);
+	gs_aniso_step(-1);
 	T_EQ_INT(s_gfx_list.curvalue, VIDGFX_CUSTOM);
 	T_EQ_STR(s_gfx_list.generic.statusbar, "Balanced but for: anisotropy");
-	gs_step("aniso filtering", 1);
+	gs_aniso_step(1);
 	T_EQ_INT(s_gfx_list.curvalue, VIDGFX_BALANCED);
 	gs_leave();
 
@@ -6475,6 +6518,64 @@ TEST(gfxback_the_players_own_under_a_servers)
 			gs_restore();
 			T_EQ_STR(gs_saved(cv), "4");
 			gs_force_off();
+		}
+	}
+	gs_custom_end();
+}
+
+/* TASK387: the three rows that the page "Textures and models" and its door have of a preset: moved there, the preset is
+   Custom and its line names the row; "go back to", on the page of the door, has the value back, and the door shows it */
+TEST(gfxback_the_textures_page_has_the_presets_rows)
+{
+	static const struct { const char *item, *cvar, *label; } rows[] = { { "fine textures...", "r_retexturing", "fine textures" },
+		{ "fine models", "r_md5", "fine models" }, { "anisotropy", "r_anisotropic", "anisotropy" } };
+
+	for (int n = 0; n < VIDGFX_COUNT * (int)ARRLEN(rows); n++)
+	{
+		const int p = n / (int)ARRLEN(rows), r = n % (int)ARRLEN(rows), fails = t_failures();
+		menuframework_s *door;
+
+		gs_custom(0);
+		gs_force_off();
+		gs_pick(p);
+		gs_frame();
+		gs_restart();
+		M_Menu_Video_f();
+		T_EQ_INT(s_gfx_list.curvalue, p);
+		gs_item("preset actions...", true);
+		door = gs_menu;
+		if (r)
+		{
+			gs_item("fine textures...", true);
+			T_CHECK(gs_menu == &s_tex_menu);
+		}
+		gs_step(rows[r].item, -1);
+		T_CHECK(strcmp(Cvar_VariableString(rows[r].cvar), gs_value(p, gs_row(rows[r].cvar))) != 0);
+		T_EQ_INT(s_gfx_list.curvalue, VIDGFX_CUSTOM);
+		T_EQ_STR(s_gfx_list.generic.statusbar, va("%s but for: %s", VidRules_GfxName(p), rows[r].label));
+		if (r)
+		{
+			gs_leave();
+			gs_frame();
+		}
+		T_CHECK(gs_menu == door);
+		door->draw(door);
+		T_EQ_INT(s_gfx_back, p);
+		T_EQ_INT(s_tex_switch.curvalue, r != 0);
+		gs_item("go back to", true);
+		T_CHECK(gs_menu == door);
+		gs_in_force(p);
+		T_EQ_INT(s_gfx_list.curvalue, p);
+		T_EQ_INT(s_tex_switch.curvalue, 1);
+		T_EQ_INT(s_tex_models_list.curvalue, 1);
+		T_EQ_INT(s_af_list.curvalue, 4);
+		door->draw(door);
+		T_CHECK(!strstr(s_tex_switch.generic.statusbar, "restarts when you leave"));
+		gs_leave();
+		gs_frame();
+		if (t_failures() != fails)
+		{
+			printf("  preset %d, \"%s\"\n", p, rows[r].item);
 		}
 	}
 	gs_custom_end();
