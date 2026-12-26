@@ -493,7 +493,7 @@ fake_case()
 	nofc='no session can start (4 starts refused, the last with error -19730)'
 	case $2 in
 		default) set -- "$1" "$2" good '' 0 0 1 'neither the model nor a session was tried' ;;
-		default-unsupported) set -- "$1" "$2" unsupported '' 0 0 1 'skipped: VideoToolbox' ;;
+		default-unsupported) set -- "$1" "$2" unsupported '' 0 0 1 'skipped: no VideoToolbox scaler on this device' ;;
 		require-asks) set -- "$1" "$2" good '' 1 0 0 'ok: a run starts' ;;
 		good) set -- "$1" "$2" good ask 0 0 0 'ok: a flat (16, 128, 240) tile at 4x' ;;
 		unsupported) set -- "$1" "$2" unsupported ask 0 0 1 'skipped: unsupported here' ;;

@@ -120,9 +120,10 @@ body() {
 #    src/client/keybind.c and KeyPreset_Apply of keypreset.c, besides
 #    "void Key_SetBinding" in keybind.c (the definition) and in
 #    src/client/header/keyboard.h (the prototype);
-#  - Key_PadDefaultsWrite only inside its callers Key_PadDefaultsFirstStart
-#    and Key_PadDefaultsFill of keybind.c and KeyPreset_Apply, besides its
-#    definition and prototype in the same two files.
+#  - Key_PadDefaultsWrite only inside its callers Key_PadDefaultsFirstStart,
+#    Key_PadDefaultsFill and Key_PadDefaultsUnbound (the player-only command
+#    bind_gamepad) of keybind.c and KeyPreset_Apply, besides its definition
+#    and prototype in the same two files.
 # The name alone counts, called or not, so the layout of a use does not
 # matter. A function is the name before the ( ) that a { at file scope
 # follows, up to the brace that closes it; a preprocessor directive is in no
@@ -158,6 +159,7 @@ tree() {
 			writer["src/client/input/keypreset.c:KeyPreset_Apply"]
 			caller[kb ":Key_PadDefaultsFirstStart"]
 			caller[kb ":Key_PadDefaultsFill"]
+			caller[kb ":Key_PadDefaultsUnbound"]
 			caller["src/client/input/keypreset.c:KeyPreset_Apply"]
 		}
 		{

@@ -249,13 +249,15 @@ Setting `joy_autobind 1` again does not by itself bring the defaults
 back: nothing is filled while any controller button holds a binding of
 the person's. To get them back, unbind the controller buttons, set
 `joy_autobind 1` and connect the controller again; the unbound buttons
-of the table get their commands. Or choose "presets & defaults" in the
-controls menu, then "the controller's defaults": it lists every button it
+of the table get their commands. Or choose "mouse speed..." in the
+options menu, then "gamepad's own": it lists every button it
 would change, and writes them when "apply" is chosen. A button that held
 `+joyaltselector` is replaced like any other, and the page says so when
 no other button would hold it: the alternate layer is out of reach until
 a button is bound to it again. The alternate layer's own bindings and the
-paddles are left as they are.
+paddles are left as they are. "reset to defaults" of the options menu gives
+the buttons of the table their commands too, but for those that the game's
+*default.cfg* or a *yq2.cfg* binds: these keep the file's.
 
 | button (Xbox) | PlayStation | command | action |
 |---|---|---|---|
@@ -291,11 +293,12 @@ controls and a page shown with no controller keep the SDL names
 
 ## Keyboard
 
-The controls menu offers two keyboard presets under "presets & defaults"
-(TASK337). Choosing one shows every change first (the key, what it does
+The options menu offers two key layouts behind "mouse speed..."
+(TASK337): "WASD and mouse" and "classic Quake II". Choosing one shows every
+change first (the key, what it does
 now and what it will do); "apply" writes them and "back" writes nothing.
-"undo the last preset" on the page before puts the keys back, until the
-controls menu is left or the game directory changes. This section
+"undo the layout" on the page before puts the keys back, until the
+options menu is left or the game directory changes. This section
 is their tables, which *src/client/input/keypreset.c* holds and
 *tests/unit/test_keypreset.c* checks row for row. A preset binds keys only
 and sets no cvar; the mouse turns the view by `freelook` and `sensitivity`
@@ -596,8 +599,8 @@ The Siri Remote drives the menus as keys: a click on the up, down, left
 or right edge of its touch surface (the ring on the second generation)
 moves, a click in the middle selects, and the Back (Menu) button goes
 back, or opens the game menu during play. Every menu screen works with
-those six; the address book (typing a server address) is greyed with its
-reason, since tvOS has no keyboard to type it with, and a server found
+those six; the address book (typing a server address) is not there,
+since tvOS has no keyboard to type it with, and a server found
 on the local network is still joined from the list.
 `IOS_SIM_SDK=appletvsimulator scripts/ios-sim.sh run --out DIR --data DATA`
 runs it on an Apple TV simulator device (DIR outside the checkout, as for
@@ -863,13 +866,15 @@ typed.
 A start changes no binding of a *config.cfg* that exists. If it was written
 before a first start bound the d-pad's left and right, `^` and `v` print
 that `DP_LEFT` or `DP_RIGHT` is unbound. Bind them in the console with
-`bind DP_LEFT "invprev"` and `bind DP_RIGHT "invnext"`, or by touch: controls
-menu, "customize gamepad", "customize buttons", "prev item", OK, then the
+`bind DP_LEFT "invprev"` and `bind DP_RIGHT "invnext"`, or by touch: options
+menu, "gamepad...", "buttons...", "prev item", OK, then the
 d-pad's left, and "next item", OK, then its right.
 
 A menu item can also be tapped. That opens it, moves a slider one step
 towards the finger, or puts a list on its next choice (after the last the
-first), and makes a text field the current one. A tap beside the items does
+first), and makes a text field the current one. Where the name of a slider or
+a list ends in three dots, a tap on the name opens the page behind it, and one
+on the value changes the value. A tap beside the items does
 nothing, and neither does one between the four keys of the d-pad, or a
 finger that moves more than 10 points before it lifts. A finger that was
 down before the page was shown, or before a warning that the item ends the
@@ -885,15 +890,15 @@ buttons change their size or side does nothing either, but for one that lands
 where Back is now: so one on "Back" as it was drawn may do nothing, and one on
 "down" as it was drawn may go one step back. Nothing is selected. Crouch is
 the same button as Back: pressed just as a menu opens, it closes that menu
-again. While a key is waited for in the controls menus a tap ends the wait and
+again. While a key is waited for on the pages of the keys and buttons a tap ends the wait and
 binds nothing. When a saved game is about to be deleted, a tap on it is yes
 and one anywhere else is no. A tap with a Pencil acts as Enter on the current
 item, not on the one touched, and nothing of this holds it back. The rows of a
 menu are small on a phone; `r_menuscale` makes them larger.
 
 The size and the side of the controls are the "touch size" and "left-handed"
-items of the controller page of the controls menu. Elsewhere `in_touch` does
-nothing, and the three items are greyed.
+items of the page behind "touch controls..." in the options menu. Elsewhere
+`in_touch` does nothing, and the menus have none of the three.
 
 When the safe area (the part of the screen clear of the sensor housing, the
 rounded corners and the home indicator) is taller than it is wide, the
@@ -914,7 +919,7 @@ controls come back without a restart when the last of them is disconnected.
 A control that is held when they go is released, and a finger that is down
 when they come back has to be lifted first.
 
-The "touch controls" item of the controller page turns them off and on at
+The row "touch controls..." of the options menu turns them off and on at
 once. While they are off and no keyboard or controller is connected, the
 menu button stays in the game and the menus keep their d-pad, OK and Back,
 and take taps, so they can always be turned on again. While a scoreboard,
@@ -924,12 +929,13 @@ if it is still up, the next press opens the menu.
 
 A hardware keyboard works with nothing to configure: the keys are those of
 the game's own *default.cfg*, and of *config.cfg* once there is one, as on
-a desktop, and the controls menu changes them. On a keyboard without an
+a desktop, and "key bindings..." of the options menu changes them; with
+neither a keyboard nor a mouse it is grey. On a keyboard without an
 Esc key, press and release the Command key alone,
 within half a second: that is Esc, which opens the menu and goes back in
 it. Hold Shift and do the same for the console; the backquote key, left of 1,
 opens it too, where the keyboard has one. A Command key you have bound
-(`bind COMMAND` in the console; the controls menu cannot capture it) is
+(`bind COMMAND` in the console; the menu cannot capture it) is
 never taken for this, so bind another key to `menu_main` then. There is no stand-in for the function keys: save and
 load from the menu, or bind their commands to other keys.
 
