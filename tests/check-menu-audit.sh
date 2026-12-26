@@ -23,8 +23,8 @@
 #                            place, VIDAT_*, says on which of three pages), the
 #                            optimizer's opt_labels (its first VIDOPT_NPRI) and
 #                            optres_labels;
-#   <page>/<item>            an item a helper adds (TuneAddAction,
-#                            OptAddAction, OptAddField): the helper's first
+#   <page>/<item>            an item a helper adds (OptAddAction,
+#                            OptAddField): the helper's first
 #                            argument at each call; a call whose first
 #                            argument is not a plain &<identifier> fails;
 #   <page>/<expression>      any other loop, as written in the call (the save
@@ -95,13 +95,24 @@
 # settings that the pages had before slice 5, is still in that column of some
 # row.
 #
+# And one about the words (TASK391): "preset" is a graphics preset and nothing
+# else, and "presentation", "enhanced" and "stock" are in no text of a menu.
+# Every string of the client's sources but the renderers', the format of a text
+# that is built at run time too, is read, but for those of a comment, of a
+# Com_Printf, Com_DPrintf or Com_Error (the console keeps its words) and of a
+# _Static_assert; one with such a word fails unless the list "wordsok" has it,
+# with its reason, and an entry that nothing needs fails too. What it cannot
+# see: a word that is put together out of parts, or that comes out of a cvar;
+# tests/menu/menuwalk.h reads the letters that are drawn.
+#
 # Each run ends with self-tests: eight mutated copies of the menu sources (a
 # second Menu_AddItem(&s_opt_menu, a), a new helper, a Menu_AddItem with a
 # space before its parenthesis, a helper that casts its parameter with
 # (void*), and four flags changed by an assignment) must each fail with their
 # message, and one with correct code about such flags must pass; a cvar written
 # that no row names, a table with a misspelled cvar, two with a second row for a
-# setting, one that leaves an exception without its row and one that lost a setting, a manual without an entry
+# setting, one that leaves an exception without its row and one that lost a setting, seven copies with a retired word (a
+# row's name, a value, a help line, a title, a text built at run time, a box and a header's text), a manual without an entry
 # and two with an entry that does not say when (one of them behind a section
 # whose head does) must fail too. The copies are
 # made with cp -RL and the appended file is rewritten, so no write follows a
@@ -146,7 +157,7 @@ bindlabels() {
 }
 
 # rtlabels NAME PLACE: the label (second string) of each row of vidrules.c's NAME[] whose place is PLACE
-# (VIDAT_RT, VIDAT_AMOUNTS, VIDAT_TUNE), which may be on a later line of the row
+# (VIDAT_RT, VIDAT_AMOUNTS, VIDAT_ADVANCED), which may be on a later line of the row
 rtlabels() {
 	awk -v name="$1" -v place="$2" '
 	function flush() { if (label != "" && row ~ (place "[^A-Z_]")) { print label } label = "" }
@@ -210,8 +221,8 @@ for f in "$dir"/*.c; do
 		sub(/^[^(]*\(/, "", params)
 		inparams = ($0 !~ /\)/)
 	}
-	/(TuneAddAction|OptAddAction|OptAddField)/ && !/^(TuneAddAction|OptAddAction|OptAddField)\(/ {
-		if ($0 !~ /^[ \t]*(TuneAddAction|OptAddAction|OptAddField)\(&[A-Za-z_][A-Za-z_0-9]*,/) {
+	/(OptAddAction|OptAddField)/ && !/^(OptAddAction|OptAddField)\(/ {
+		if ($0 !~ /^[ \t]*(OptAddAction|OptAddField)\(&[A-Za-z_][A-Za-z_0-9]*,/) {
 			printf "BAD\t%s:%d: %s\n", f, FNR, $0
 		}
 	}
@@ -249,8 +260,8 @@ printf '%s\t%s\n' \
 	s_keys_menu '&s_keys_actions[i]' \
 	s_multiplayer_keys_menu '&s_multiplayer_keys_actions[i]' \
 	s_controller_buttons_menu '&s_controller_buttons_actions[i]' \
-	s_rt_menu g s_amounts_menu g s_tune_menu g s_opt_menu l s_optres_menu a \
-	s_tune_menu a s_opt_menu a s_opt_menu f > "$tmpd/special"
+	s_rt_menu g s_amounts_menu g s_adv_menu g s_opt_menu l s_optres_menu a \
+	s_opt_menu a s_opt_menu f > "$tmpd/special"
 cut -f1,2 "$tmpd/stmts" | sort | uniq -d | grep -Fx -f "$tmpd/special" > "$tmpd/dup" || :
 while IFS='	' read -r page arg; do
 	echo "check-menu-audit: a second Menu_AddItem(&$page, $arg): its items would need no row; give it its own variable or name it in the check"
@@ -261,7 +272,7 @@ done < "$tmpd/dup"
 while IFS='	' read -r page arg func isparam loc; do
 	[ "$isparam" = 1 ] || continue
 	case "$func|$page|$arg" in
-	"TuneAddAction|s_tune_menu|a"|"OptAddAction|s_opt_menu|a"|"OptAddField|s_opt_menu|f") ;;
+	"OptAddAction|s_opt_menu|a"|"OptAddField|s_opt_menu|f") ;;
 	*)
 		echo "check-menu-audit: a helper the check does not know: $func adds its parameter $arg to $page ($loc); name it in the check"
 		bad=1 ;;
@@ -304,11 +315,11 @@ cut -f1,2 "$tmpd/stmts" | while IFS='	' read -r page arg; do
 	"s_controller_buttons_menu|&s_controller_buttons_actions[i]")
 		bindlabels controller_bindnames | sed 's/^/controller_bindnames:/' | addkeys "$page"
 		bindlabels controller_alt_bindnames | sed 's/^/controller_alt_bindnames:/' | addkeys "$page" ;;
-	"s_rt_menu|g" | "s_amounts_menu|g" | "s_tune_menu|g")
+	"s_rt_menu|g" | "s_amounts_menu|g" | "s_adv_menu|g")
 		case "$page" in
 		s_rt_menu) place=VIDAT_RT ;;
 		s_amounts_menu) place=VIDAT_AMOUNTS ;;
-		*) place=VIDAT_TUNE ;;
+		*) place=VIDAT_ADVANCED ;;
 		esac
 		for t in rt_controls rt_tune; do
 			rtlabels "$t" "$place" | sed "s/^/$t:/" | addkeys "$page"
@@ -317,8 +328,6 @@ cut -f1,2 "$tmpd/stmts" | while IFS='	' read -r page arg; do
 		strlabels opt_labels "$npri" | sed 's/^/opt_labels:/' | addkeys "$page" ;;
 	"s_optres_menu|a")
 		strlabels optres_labels | sed 's/^/optres_labels:/' | addkeys "$page" ;;
-	"s_tune_menu|a")
-		helper TuneAddAction "$dir/videomenu.c" | addkeys "$page" ;;
 	"s_opt_menu|a")
 		helper OptAddAction "$dir/videomenu.c" | addkeys "$page" ;;
 	"s_opt_menu|f")
@@ -527,6 +536,107 @@ while IFS= read -r c; do
 	bad=1
 done < "$tmpd/changed"
 
+# TASK391: strings_of FILE...: each string of the files, "file:line<TAB>string", but for those of comments, of what the
+# console prints and of _Static_assert
+strings_of() {
+	awk '
+	function code(t,   part, n) { n = split(t, part, /[;{}]/); if (n) { stmt = (n > 1 ? "" : stmt) part[n] } }
+	FNR == 1 { inc = 0; stmt = "" }
+	/^[ \t]*#[ \t]*define/ { stmt = "" }
+	{
+		s = $0
+		while (s != "") {
+			if (inc) {
+				i = index(s, "*/")
+				if (!i) { break }
+				s = substr(s, i + 2)
+				inc = 0
+				continue
+			}
+			if (!match(s, /\/\*|\/\/|"|\047/)) { code(s); break }
+			b = substr(s, 1, RSTART - 1)
+			t = substr(s, RSTART, RLENGTH)
+			s = substr(s, RSTART + RLENGTH)
+			code(b)
+			if (t == "/*") { inc = 1; continue }
+			if (t == "//") { break }
+			if (!match(s, (t == "\"") ? "^([^\"\\\\]|\\\\.)*\"" : "^([^\047\\\\]|\\\\.)*\047")) { break }
+			if (t == "\"" && stmt !~ /(Com_D?Printf|Com_Error|_Static_assert)[ \t]*\(/) {
+				printf "%s:%d\t%s\n", FILENAME, FNR, substr(s, 1, RLENGTH - 1)
+			}
+			s = substr(s, RLENGTH + 1)
+		}
+		stmt = stmt " "
+	}' "$@"
+}
+# the strings with a retired word that may stay: file, string, reason
+wordsok() {
+	cat << 'EOF'
+videomenu.c|\nThe graphics preset stays.|a graphics preset
+videomenu.c|your own settings; no preset chosen|a graphics preset
+videomenu.c|graphics preset|a graphics preset
+videomenu.c|no preset was chosen yet|a graphics preset
+videomenu.c|your values from before the preset|a graphics preset
+videomenu.c|choose a preset first|a graphics preset
+videomenu.c|this preset draws at full size|a graphics preset
+vidrules.c|unknown preset|a graphics preset
+vidrules.c|presets are Metal renderer settings|a graphics preset
+vidrules.h|preset=|the first word of the cvar vid_preset_saved
+videomenu.c|B: preset |what the label in r_rt_ab begins with; read, not drawn
+videomenu.c|rt_ab stock\n|a command
+optimize.h|rt resolution hdr upscale denoise presentation|the words of optimize_rank
+optsearch.c|presentation|a word of optimize_rank
+optsearch.c|set by the presentation|the report that the console prints
+optsearch.c|Stock|the report
+optsearch.c|Enhanced|the report
+optsearch.c|presentation: not turned (%s; r_presentation needs a vid_restart)|the report
+optsearch.c| (%s); Stock would let the search try it|the report
+optsearch.c|limit: every ranked setting is at its cheapest; the cost left is the stock raster at this output |the report
+rtpreset.c|// rt preset %s: Yamagi Quake II %s, %s\n|the first line of a set's file
+rtpreset.c|preset |the label in r_rt_ab, which the console prints too
+rtpreset.c|stock|the same, and the word of the command rt_ab
+EOF
+}
+wordsok > "$tmpd/wordsok"
+{
+	find src/client \( -path src/client/refresh -o -path src/client/menu \) -prune -o -name '*.[chm]' -print
+	find "$dir" -name '*.[ch]'
+} | sort -u > "$tmpd/wordfiles"
+while IFS= read -r f; do
+	strings_of "$f"
+done < "$tmpd/wordfiles" > "$tmpd/strings"
+nstrings=$(wc -l < "$tmpd/strings" | tr -d ' ')
+if [ "$nstrings" -lt 3000 ]; then
+	echo "check-menu-audit: only $nstrings strings read in src/client: the rule about the words holds nothing"
+	bad=1
+fi
+awk -v okf="$tmpd/wordsok" '
+BEGIN {
+	while ((getline l < okf) > 0) {
+		i = index(l, "|"); f = substr(l, 1, i - 1); l = substr(l, i + 1)
+		match(l, /\|[^|]*$/)
+		n++; key[n] = f "\t" substr(l, 1, RSTART - 1); ok[key[n]] = 1
+	}
+}
+{
+	i = index($0, "\t")
+	at = substr($0, 1, i - 1); text = substr($0, i + 1)
+	low = " " tolower(text) " "
+	gsub(/\\[nt]/, " ", low)
+	gsub(/presets\/rt-/, " ", low)	# the files of the sets
+	if (low !~ /[^a-z_](presets?|presentations?|enhanced|stock)[^a-z_]/) { next }
+	base = at; sub(/:[0-9]*$/, "", base); sub(/^.*\//, "", base)
+	k = base "\t" text
+	if (k in ok) { used[k] = 1; next }
+	print "check-menu-audit: a retired word in a text of the menus: " at ": \"" text "\""
+}
+END { for (j = 1; j <= n; j++) { if (!(key[j] in used)) { print "check-menu-audit: a text in wordsok that no source has: " key[j] } } }
+' "$tmpd/strings" > "$tmpd/words"
+if [ -s "$tmpd/words" ]; then
+	cat "$tmpd/words"
+	bad=1
+fi
+
 # selfrun FILE TEXT: this check on a copy of the sources with TEXT appended to FILE; its status in rc
 selfrun() {
 	rm -rf "${tmpd:?}/self"
@@ -558,7 +668,7 @@ if [ "${MENU_AUDIT_SELFTEST:-}" != "child-$PPID" ]; then
 '
 	selfcase second-pair videomenu.c "${nl}static void${nl}AuditSelfSecond(void)${nl}{${nl}	menuaction_s *a = &s_opt_more[0];${nl}${nl}	Menu_AddItem(&s_opt_menu, (void *)a);${nl}}" \
 		'a second Menu_AddItem(&s_opt_menu, a)'
-	selfcase new-helper videomenu.c "${nl}static void${nl}TuneAddSlider(menuaction_s *x, int y)${nl}{${nl}	Menu_AddItem(&s_tune_menu, (void *)x);${nl}}" \
+	selfcase new-helper videomenu.c "${nl}static void${nl}TuneAddSlider(menuaction_s *x, int y)${nl}{${nl}	Menu_AddItem(&s_adv_menu, (void *)x);${nl}}" \
 		'a helper the check does not know: TuneAddSlider adds its parameter x'
 	selfcase space videomenu.c "${nl}static void${nl}AuditSelfSpace(void)${nl}{${nl}	Menu_AddItem (&s_video_menu, (void *)&s_new_box);${nl}}" \
 		'not a Menu_AddItem statement or helper call it can read'
@@ -589,6 +699,15 @@ if [ "${MENU_AUDIT_SELFTEST:-}" != "child-$PPID" ]; then
 	sed 's/`r_rt_flatlight`/`rt_ab`/' "$table" > "$selftab"
 	selfcase setting-lost menu.c "" "a setting that no row of $selftab changes any more: r_rt_flatlight"
 	selftab=$table
+	# TASK391: a retired word in each kind of text
+	word='a retired word in a text of the menus: '
+	selfcase word-name videomenu.c "${nl}static void${nl}AuditSelfName(void)${nl}{${nl}	s_tune_name.generic.name = \"preset name\";${nl}}" "$word"
+	selfcase word-value menu.c "${nl}static const char *self_names[] = { \"off\", \"Enhanced\", NULL };" "$word"
+	selfcase word-help vidrules.c "${nl}static vidrule_t${nl}AuditSelfHelp(void)${nl}{${nl}	return (vidrule_t){ 1, /* a comment */${nl}		\"compares with the stock look\" };${nl}}" "$word"
+	selfcase word-title menu.c "${nl}static void${nl}AuditSelfTitle(void)${nl}{${nl}	s_joy_menu.title = \"Presentation\";${nl}}" "$word"
+	selfcase word-built videomenu.c "${nl}static void${nl}AuditSelfBuilt(char *t, size_t n, int on)${nl}{${nl}	Com_Printf(\"x\"); snprintf(t, n, \"%s\\npreset: %s\", \"a\", on ? \"b\" : \"c\");${nl}}" "$word"
+	selfcase word-box videomenu.c "${nl}static void${nl}AuditSelfBox(void)${nl}{${nl}	Say(\"The presets are gone.\", \"\");${nl}}" "$word"
+	selfcase word-header header/vidrules.h "${nl}#define SELF_ARMED \"presets: select again\"" "$word"
 	selfman=$tmpd/self.md
 	sed 's/^\* \*\*fov\*\*:/* fov:/' "$manual" > "$selfman"
 	selfcase no-entry menu.c "" "a menu setting with no entry in $selfman: fov"
@@ -600,7 +719,7 @@ if [ "${MENU_AUDIT_SELFTEST:-}" != "child-$PPID" ]; then
 	selfman=$manual
 
 	# correct code about such flags passes, where the sources do
-	selfrun videomenu.c "${nl}static int s_self_armed = 0;${nl}${nl}static int${nl}AuditSelfReads(const selfpage_t *p)${nl}{${nl}	int armed;${nl}	const int was_armed = s_opt_armed; /* armed = 1 */${nl}${nl}	/* s_opt_armed = 1 is${nl}	   s_opt_armed = 2 */${nl}	armed = s_opt_armed == 1 || s_self_armed != 0 || p->armed >= 2; // s_opt_armed = 1${nl}	Com_Printf(\"s_opt_armed = %d, \\\"%c\\\"\", s_opt_armed, '\"');${nl}	M_SetArmed(&s_self_armed, armed);${nl}	return armed && was_armed;${nl}}"
+	selfrun videomenu.c "${nl}static int s_self_armed = 0;${nl}${nl}static int${nl}AuditSelfReads(const selfpage_t *p)${nl}{${nl}	int armed;${nl}	const int was_armed = s_opt_armed; /* armed = 1 */${nl}${nl}	/* s_opt_armed = 1 is${nl}	   s_opt_armed = 2 */${nl}	armed = s_opt_armed == 1 || s_self_armed != 0 || p->armed >= 2; // s_opt_armed = 1${nl}	Com_Printf(\"a preset\", /* the stock */${nl}		\"Enhanced\");${nl}	Com_Printf(\"s_opt_armed = %d, \\\"%c\\\"\", s_opt_armed, '\"');${nl}	M_SetArmed(&s_self_armed, armed);${nl}	return armed && was_armed;${nl}}"
 	if [ "$bad" -eq 0 ] && [ "$rc" -ne 0 ]; then
 		echo "check-menu-audit: self-test armed-reads: correct code was refused (rc $rc)"
 		sed 's/^/  | /' "$tmpd/self.out"
@@ -612,4 +731,4 @@ if [ "$bad" -ne 0 ]; then
 	echo "check-menu-audit: FAIL"
 	exit 1
 fi
-echo "check-menu-audit: ok, $(wc -l < "$tmpd/code.s" | tr -d ' ') menu items, each with one row; $(wc -l < "$tmpd/changed" | tr -d ' ') cvars, each with an entry that says when it applies; $(sort -u "$tmpd/given" | wc -l | tr -d ' ') flags changed by M_SetArmed alone; $nself self-tests refused"
+echo "check-menu-audit: ok, $(wc -l < "$tmpd/code.s" | tr -d ' ') menu items, each with one row; $(wc -l < "$tmpd/changed" | tr -d ' ') cvars, each with an entry that says when it applies; $(sort -u "$tmpd/given" | wc -l | tr -d ' ') flags changed by M_SetArmed alone; $nstrings strings without a retired word; $nself self-tests refused"

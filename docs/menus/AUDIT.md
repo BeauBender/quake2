@@ -7,7 +7,8 @@ slice E: the question after "apply"; slice F: the graphics preset; slice G: the 
 TASK384's new order, [`STRUCTURE.md`](STRUCTURE.md), slice 1: shorter names, and the items that a platform
 does not have; slice 2: Options, Mouse and keys, Touch controls, and three dots on each item that opens a page; TASK386,
 slice 3: Gamepad, its buttons, Stick tuning and Gyro; TASK385, slice 4: what a graphics preset sets, and "go back to"; TASK387,
-slice 6: Textures and models; TASK388, slice 5: "ray tracing...", its page and its amounts).
+slice 6: Textures and models; TASK388, slice 5: "ray tracing...", its page and its amounts;
+TASK391, slice 9: "Video: advanced" with the rows of the page "Tuning", which is gone, and the optimizer).
 `tests/check-menu-audit.sh` compares the **key** column with the items in the code and fails, naming the item, on an
 item without a row or a row without an item, on a setting with two rows (its list of exceptions gives the reason for each), and on a cvar of the "cvar or command" column whose entry in
 `doc/040_cvarlist.md` does not say when the menu's change applies; its header says what it can and cannot see.
@@ -227,6 +228,15 @@ renderer, too, only when it changes one of them, or when one was written since t
 | Video: advanced | minimum light | `s_adv_menu/s_minlight_slider` | `gl1_minlight` (Metal) | `client/refresh/metal/rm_light.c:R_InitLight` (on `vid_restart`) | on leaving the page (Metal) | no change |
 | Video: advanced | color light | `s_adv_menu/s_colorlight_list` | `gl3_colorlight` (Metal) | `client/refresh/metal/rm_main.c:RI_BeginFrame` (on change) | at once | no change |
 | Video: advanced (an Apple TV or a Vision Pro) | color space | `s_adv_menu/s_colorspace_list` | `metal_colorspace` | `client/refresh/metal/rm_main.c:RI_BeginFrame` (on change) | at once | no change |
+| Video: advanced | debug view | `s_adv_menu/rt_tune:debug view` | `r_rt_shadows_show`, `r_rt_sun_show`, `r_rt_ao_show`, `r_rt_water_show`, `r_rt_gbuffer_show` | `client/refresh/metal/rm_rtshadowscene.c:RM_RTS_View` and the other effects' views (each frame) | at once | no change |
+| Video: advanced | flat light | `s_adv_menu/rt_tune:flat light` | `r_rt_flatlight` | `client/refresh/metal/rm_gbufscene.c:RM_GB_Begin` (each frame) | at once | no change |
+| Video: advanced | showing A | `s_adv_menu/s_tune_ab` | `rt_ab` | `client/menu/rtpreset.c:RTAB_f` | at once | no change |
+| Video: advanced | B is the default | `s_adv_menu/s_tune_stock` | `rt_ab stock` | `client/menu/rtpreset.c:RTAB_f` | at once | no change |
+| Video: advanced | set name | `s_adv_menu/s_tune_name` | (the name for the three below) | - | at once | no change |
+| Video: advanced | save set | `s_adv_menu/s_tune_save` | `rt_preset save <name>` | `client/menu/rtpreset.c:RTPreset_f` | at once | no change |
+| Video: advanced | load set | `s_adv_menu/s_tune_load` | `rt_preset load <name>` | `client/menu/rtpreset.c:RTPreset_f` | at once | no change |
+| Video: advanced | set as B | `s_adv_menu/s_tune_asb` | `rt_preset ab <name>` | `client/menu/rtpreset.c:RTPreset_f` | at once | no change |
+| Video: advanced | optimizer... | `s_adv_menu/s_opt_action` | opens Optimizer | - | at once | no change |
 | Textures and models | fine models | `s_tex_menu/s_tex_models_list` | `r_md5` | `client/refresh/metal/rm_md5.c:RM_MD5_Load` (as a model loads) | on leaving the page (Metal) | no change |
 | Textures and models | texture filter | `s_tex_menu/s_filter_list` | `gl_texturemode` (Metal) | `client/refresh/metal/rm_main.c:RI_BeginFrame` (on change) | at once | no change |
 | Textures and models | anisotropy | `s_tex_menu/s_af_list` | `r_anisotropic` | `client/refresh/metal/rm_main.c:RI_BeginFrame` (on change) | at once | no change |
@@ -238,7 +248,7 @@ renderer, too, only when it changes one of them, or when one was written since t
 | Textures and models | re-release pak0 | `s_tex_menu/s_tex_pak` | (the path for import) | - | at once | no change |
 | Textures and models | import models | `s_tex_menu/s_tex_import` | `import_md5 "<path>"` | `client/cl_md5import.c:CL_MD5Import_f` | at once | no change |
 
-## Ray tracing, tuning and optimizer pages (Metal)
+## Ray tracing and optimizer pages (Metal)
 
 | page | item label | key | cvar or command | read | applied today | should |
 |---|---|---|---|---|---|---|
@@ -253,8 +263,6 @@ renderer, too, only when it changes one of them, or when one was written since t
 | Ray tracing | reflection source | `s_rt_menu/rt_tune:reflection source` | `r_rt_water_hits` | `client/refresh/metal/rm_rtwaterscene.c:RM_RTW_View` (each frame) | at once | no change |
 | Ray tracing | accumulate | `s_rt_menu/rt_tune:accumulate` | `r_rt_temporal` | `client/refresh/metal/rm_rtaoscene.c:RM_RTT_On`, `RM_RTT_ViewFor` (each frame) | at once | no change |
 | Ray tracing | amounts... | `s_rt_menu/s_rt_amounts_action` | opens Ray tracing: amounts | - | at once | no change |
-| Ray tracing | tuning... | `s_rt_menu/s_rt_tune_action` | opens Tuning | - | at once | no change |
-| Ray tracing | optimizer... | `s_rt_menu/s_rt_opt_action` | opens Optimizer | - | at once | no change |
 | Ray tracing | reset ray tracing | `s_rt_menu/s_rt_defaults_action` | the cvar of every row of Ray tracing and of its amounts to its default; asks first | as each row | at once | no change |
 | Ray tracing: amounts | sun height | `s_amounts_menu/rt_tune:sun height` | `r_rt_sun_angles` (first number) | `client/refresh/metal/rm_rtsunscene.c:RM_RTSun_AnglesOf` (each frame) | at once | no change |
 | Ray tracing: amounts | sun direction | `s_amounts_menu/rt_tune:sun direction` | `r_rt_sun_angles` (second number) | `client/refresh/metal/rm_rtsunscene.c:RM_RTSun_AnglesOf` (each frame) | at once | no change |
@@ -264,29 +272,19 @@ renderer, too, only when it changes one of them, or when one was written since t
 | Ray tracing: amounts | AO minimum | `s_amounts_menu/rt_controls:AO minimum` | `r_rt_ao_min` | `client/refresh/metal/rm_rtaoscene.c:RM_RTAO_View` (each frame) | at once | no change |
 | Ray tracing: amounts | reflection amount | `s_amounts_menu/rt_controls:reflection amount` | `r_rt_water_reflect` | `client/refresh/metal/rm_rtwaterscene.c:RM_RTW_View` (each frame) | at once | no change |
 | Ray tracing: amounts | water ripple | `s_amounts_menu/rt_controls:water ripple` | `r_rt_water_normal` | `client/refresh/metal/rm_rtwaterscene.c:RM_RTW_View` (each frame) | at once | no change |
-| Tuning | flat light | `s_tune_menu/rt_tune:flat light` | `r_rt_flatlight` | `client/refresh/metal/rm_gbufscene.c:RM_GB_Begin` (each frame) | at once | no change |
-| Tuning | debug view | `s_tune_menu/rt_tune:debug view` | `r_rt_shadows_show`, `r_rt_sun_show`, `r_rt_ao_show`, `r_rt_water_show`, `r_rt_gbuffer_show` | `client/refresh/metal/rm_rtshadowscene.c:RM_RTS_View` and the other effects' views (each frame) | at once | no change |
-| Tuning | (A/B flip) | `s_tune_menu/s_tune_ab` | `rt_ab` | `client/menu/rtpreset.c:RTAB_f` | at once | no change |
-| Tuning | B: stock | `s_tune_menu/s_tune_stock` | `rt_ab stock` | `client/menu/rtpreset.c:RTAB_f` | at once | no change |
-| Tuning | preset name | `s_tune_menu/s_tune_name` | (the name for the three below) | - | at once | no change |
-| Tuning | save preset | `s_tune_menu/s_tune_save` | `rt_preset save <name>` | `client/menu/rtpreset.c:RTPreset_f` | at once | no change |
-| Tuning | load preset | `s_tune_menu/s_tune_load` | `rt_preset load <name>` | `client/menu/rtpreset.c:RTPreset_f` | at once | no change |
-| Tuning | preset as B | `s_tune_menu/s_tune_asb` | `rt_preset ab <name>` | `client/menu/rtpreset.c:RTPreset_f` | at once | no change |
-| Optimizer | resolution | `s_opt_menu/opt_labels:resolution` | `optimize_rank` | `client/menu/optimize.c:Opt_Inputs` (at run) | at once (read at the next run) | no change |
+| Optimizer | 3D resolution | `s_opt_menu/opt_labels:3D resolution` | `optimize_rank` | `client/menu/optimize.c:Opt_Inputs` (at run) | at once (read at the next run) | no change |
 | Optimizer | ray tracing | `s_opt_menu/opt_labels:ray tracing` | `optimize_rank` | `client/menu/optimize.c:Opt_Inputs` (at run) | at once (read at the next run) | no change |
 | Optimizer | HDR (not on an Apple TV or a Vision Pro) | `s_opt_menu/opt_labels:HDR` | `optimize_rank` | `client/menu/optimize.c:Opt_Inputs` (at run) | at once (read at the next run) | no change |
-| Optimizer | AI upscaling | `s_opt_menu/opt_labels:AI upscaling` | `optimize_rank` | `client/menu/optimize.c:Opt_Inputs` (at run) | at once (read at the next run) | no change |
-| Optimizer | denoising (not on a Vision Pro) | `s_opt_menu/opt_labels:denoising` | `optimize_rank` | `client/menu/optimize.c:Opt_Inputs` (at run) | at once (read at the next run) | no change |
-| Optimizer | presentation | `s_opt_menu/opt_labels:presentation` | `optimize_rank` | `client/menu/optimize.c:Opt_Inputs` (at run) | at once (read at the next run) | no change |
+| Optimizer | scaler | `s_opt_menu/opt_labels:scaler` | `optimize_rank` | `client/menu/optimize.c:Opt_Inputs` (at run) | at once (read at the next run) | no change |
+| Optimizer | denoised scaler (not on a Vision Pro) | `s_opt_menu/opt_labels:denoised scaler` | `optimize_rank` | `client/menu/optimize.c:Opt_Inputs` (at run) | at once (read at the next run) | no change |
+| Optimizer | all light | `s_opt_menu/opt_labels:all light` | `optimize_rank` | `client/menu/optimize.c:Opt_Inputs` (at run) | at once (read at the next run) | no change |
 | Optimizer | target | `s_opt_menu/s_opt_target` | `optimize_target` | `client/menu/optimize.c:Opt_Inputs` (at run) | at run | no change |
-| Optimizer | preset name | `s_opt_menu/s_opt_name` | (the name for save and accept) | - | at once | no change |
+| Optimizer | set name | `s_opt_menu/s_opt_name` | (the name for "run" and "save the result") | - | at once | no change |
 | Optimizer | run | `s_opt_menu/s_opt_run` | `optimize_target`, then `optimize run <name>` (asked twice: `OptRun` arms, then sets the cvar, runs the command and closes the menu) | `client/menu/optimize.c:Optimize_f` (`Opt_Run`, which reads `optimize_target` in `Opt_Inputs`) | at once | no change |
 | Optimizer | cancel | `s_opt_menu/s_opt_cancel` | `optimize cancel` | `client/menu/optimize.c:Optimize_f` | at once | no change |
-| Optimizer | review | `s_opt_menu/s_opt_review` | opens Optimizer result | - | at once | no change |
-| Optimizer | flip A and B | `s_opt_menu/s_opt_flip` | `rt_ab` | `client/menu/rtpreset.c:RTAB_f` | at once | no change |
-| Optimizer | save result | `s_opt_menu/s_opt_save` | saves B as a preset | `client/menu/rtpreset.c:RTPreset_SaveSet` | at once | no change |
-| Optimizer | accept | `s_opt_menu/s_opt_accept` | `rt_preset load <result>` | `client/menu/rtpreset.c:RTPreset_f` | at once | no change |
-| Optimizer result | keep the result | `s_optres_menu/optres_labels:keep the result` | keeps B (`Optimize_Choose`) | `client/menu/optimize.c:Optimize_Choose` | at once | no change |
+| Optimizer | see the result | `s_opt_menu/s_opt_review` | opens Optimizer result | - | at once | no change |
+| Optimizer | save the result | `s_opt_menu/s_opt_save` | writes the result as a set | `client/menu/optimize.c:Optimize_SaveResult` | at once | no change |
+| Optimizer result | keep the result | `s_optres_menu/optres_labels:keep the result` | writes the settings that the result changes | `client/menu/optimize.c:Optimize_Choose` | at once | no change |
 | Optimizer result | flip before / after | `s_optres_menu/optres_labels:flip before / after` | `rt_ab` | `client/menu/rtpreset.c:RTAB_f` | at once | no change |
 | Optimizer result | cancel the run | `s_optres_menu/optres_labels:cancel the run` | `optimize cancel` | `client/menu/optimize.c:Optimize_f` | at once | no change |
 | Optimizer result | go back | `s_optres_menu/optres_labels:go back` | closes the page | - | at once | no change |

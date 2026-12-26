@@ -14,6 +14,7 @@
 
 #include "test.h"
 #include "../../src/client/menu/header/vidrules.h"
+#include "../../src/client/menu/header/optsearch.h"
 
 static cvar_t *kept_vars;
 
@@ -363,13 +364,13 @@ TEST(rtpreset_of_an_earlier_build)
 TEST(rtpreset_and_result_of_the_build_before_the_new_menus)
 {
 	static const char *const files[][2] = {
-		{ "optimized", "// rt preset optimized: Yamagi Quake II 8.61pre, 2026-12-20 21:14\n"
+		{ "optimized", "// rt preset optimized: Yamagi Quake II 8.71pre, 2026-12-20 21:14\n"
 			"set r_rt_shadows \"1\"\nset r_rt_sun \"0\"\nset r_rt_ao \"0\"\nset r_rt_water \"1\"\nset r_rt_gunshadow \"0\"\n"
 			"set r_rt_sunfloor \"0.5\"\nset r_rt_sunscale \"0.35\"\nset r_rt_ao_range \"128\"\nset r_rt_ao_min \"0.4\"\n"
 			"set r_rt_ao_scale \"0.5\"\nset r_rt_water_reflect \"0.5\"\nset r_rt_water_normal \"0.08\"\n"
 			"set r_rt_sun_angles \"55 45\"\nset r_rt_ao_rays \"2\"\nset r_rt_water_hits \"1\"\nset r_rt_temporal \"0.9\"\n"
 			"set r_rt_flatlight \"0\"\nset r_metalfx \"2\"\nset r_hdr \"0\"\nset r_hdr_peak \"4\"\nset r_metalfx_scale \"0.75\"\n" },
-		{ "before-optimize", "// rt preset before-optimize: Yamagi Quake II 8.61pre, 2026-12-20 21:09\n"
+		{ "before-optimize", "// rt preset before-optimize: Yamagi Quake II 8.71pre, 2026-12-20 21:09\n"
 			"set r_rt_shadows \"1\"\nset r_rt_sun \"1\"\nset r_rt_ao \"1\"\nset r_rt_water \"1\"\nset r_metalfx \"0\"\n"
 			"set r_metalfx_scale \"1\"\n" },
 	};
@@ -395,11 +396,11 @@ TEST(rtpreset_and_result_of_the_build_before_the_new_menus)
 		int lines = 0;
 
 		T_EQ_INT(RTPreset_Load(files[i][0]), 1);
-		for (const char *at = strstr(files[i][1], "set "); at; at = strstr(at + 1, "\nset ") ? strstr(at + 1, "\nset ") + 1 : NULL)
+		for (const char *at = strstr(files[i][1], "\nset "); at; at = strstr(at + 1, "\nset "))
 		{
 			char cvar[64], value[64];
 
-			T_EQ_INT(sscanf(at, "set %63s \"%63[^\"]\"", cvar, value), 2);
+			T_EQ_INT(sscanf(at, "\nset %63s \"%63[^\"]\"", cvar, value), 2);
 			T_EQ_STR(Cvar_VariableString(cvar), value);
 			lines++;
 		}
@@ -415,6 +416,11 @@ TEST(rtpreset_and_result_of_the_build_before_the_new_menus)
 	T_EQ_INT(n, OPT_NPRI);
 	T_EQ_INT(rank[0], OPT_RT);
 	T_EQ_INT(rank[5], OPT_PRESENTATION);
+	for (int i = 0; i < 2; i++)
+	{
+		snprintf(path, sizeof(path), "%s/presets/rt-%s.cfg", t_tmpdir(), files[i][0]);
+		remove(path);
+	}
 	Restore();
 }
 

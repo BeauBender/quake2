@@ -4506,7 +4506,7 @@ TEST(vidapply_the_manual_names_the_rows_of_ray_tracing)
 			gs_manual_has(manual, gs_menu->title);
 		}
 	}
-	T_EQ_INT(rows, 14 + 8);
+	T_EQ_INT(rows, 12 + 8);
 	gs_leave();
 	gs_leave();
 	gs_leave();
@@ -7840,6 +7840,14 @@ TEST(vidpage_the_manual_names_its_rows)
 			}
 		}
 		T_CHECK(strstr(text, va("\"%s\"", s_adv_menu.title)) && strstr(text, "\"HDR\"") && strstr(text, "\"MetalFX\""));
+		for (int i = 0; i < VIDOPT_COUNT; i++)
+		{
+			if (!strstr(text, va("\"%s\"", VidRules_OptimizeLabel(i))))
+			{
+				t_fail(__FILE__, __LINE__, "doc/040_cvarlist.md does not name the optimizer's row \"%s\"", VidRules_OptimizeLabel(i));
+			}
+		}
+		T_CHECK(strstr(text, "\"Optimizer\"") && strstr(text, "\"Optimizer result\""));
 	}
 	T_CHECK(rows > 50);
 	gs_video_end();

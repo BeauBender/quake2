@@ -1570,7 +1570,7 @@ TEST(vidrules_optimize_no_item_is_hidden)
 	const vidopt_in_t zero = { 0 };
 
 	T_EQ_INT(VidRules_OptimizeNum(), VIDOPT_COUNT);
-	T_EQ_INT(VIDOPT_COUNT, 14);
+	T_EQ_INT(VIDOPT_COUNT, 12);
 
 	for (int r = 0; refs_[r]; r++)
 	{
@@ -1999,9 +1999,8 @@ TEST(vidrules_optimize_review_opens_the_last_result)
 
 	in.have_ended = 1;
 	T_EQ_INT(opt(VIDOPT_REVIEW, "metal", &in).enabled, 1);
-	T_EQ_STR(opt(VIDOPT_REVIEW, "metal", &in).text, "opens the last run's result screen");
-	T_EQ_INT(opt(VIDOPT_FLIP, "metal", &in).enabled, 0);   /* flip, save and accept still need the result on B */
-	T_EQ_INT(opt(VIDOPT_ACCEPT, "metal", &in).enabled, 0);
+	T_EQ_STR(opt(VIDOPT_REVIEW, "metal", &in).text, "what the last run found; keep it there");
+	T_EQ_INT(opt(VIDOPT_SAVE, "metal", &in).enabled, 0);   /* there is no result to save */
 	in.running = 1;
 	T_EQ_INT(opt(VIDOPT_REVIEW, "metal", &in).enabled, 0);
 }

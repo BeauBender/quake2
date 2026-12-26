@@ -183,6 +183,9 @@ Cvar_VariableString(const char *n)
 	return cvar_text;
 }
 
+static qboolean opt_views;	/* menuwalk.h's own state of the run in place of these */
+static vidoptres_in_t opt_view;
+void Video_Result(void);
 /* no run is on and none has ended; B is no preset. For the walk one has ended on the device that can do it all, with the
    longest list of changes: a result sets at most OPT_NCV settings (optimize.c) */
 int
@@ -190,12 +193,13 @@ Optimize_View(vidoptres_in_t *in, const char *before[RTPRESET_MAXROWS], const ch
 {
 	memset(in, 0, sizeof(*in));
 
-	if (walk_bare != 0)
+	if (walk_bare != 0 && !opt_views)
 	{
 		return 0;
 	}
 
-	*in = (vidoptres_in_t){ .outcome = VIDOPTRES_MET, .target_ms = 16.7f, .start_ms = 30, .result_ms = 16, .nchanges = OPT_NCV };
+	*in = opt_views ? opt_view :
+		(vidoptres_in_t){ .outcome = VIDOPTRES_MET, .target_ms = 16.7f, .start_ms = 30, .result_ms = 16, .nchanges = OPT_NCV };
 
 	for (int i = 0; i < VidRules_PresetNum(); i++)
 	{
@@ -1476,8 +1480,8 @@ OpenOptimizer(void)
  * iPhone 17 in landscape. Opening one and following a turn share that
  * function, so the test above compares it with itself; these numbers are the
  * code's from before there was one, but for the pages that TASK384 gave a
- * title or moved to the middle of the columns, and those to which TASK386 and
- * TASK388 gave other rows. A row: the function, what opens the menu, the menu's place, then
+ * title or moved to the middle of the columns, and those to which TASK386,
+ * TASK388 and TASK391 gave other rows. A row: the function, what opens the menu, the menu's place, then
  * its items' places in their order.
  */
 static const struct { const char *layout; void (*open)(void); const char *places; } stands[] = {
@@ -1510,7 +1514,7 @@ static const struct { const char *layout; void (*open)(void); const char *places
 	{"AskLayout", OpenQuestion,
 		"957,206: 0,0 0,10"},
 	{"Menu_LayoutLeft", OpenOptimizer,
-		"675,106: 0,10 0,20 0,30 0,40 0,50 0,60 0,80 0,90 0,110 0,120 0,140 0,150 0,160 0,170"},
+		"468,116: 0,10 0,20 0,30 0,40 0,50 0,60 0,80 0,90 0,110 0,120 0,140 0,150"},
 };
 
 /* after the test above, which has filled the lists that these menus read */

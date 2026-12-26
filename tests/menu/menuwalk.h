@@ -11,7 +11,8 @@
  * pressed, a warning or a question; no list that shows a value past its
  * end; no grey row without its reason; no cvar written by opening and closing it; and three dots at the end
  * of the name of each door, and of nothing else. No page is left out but
- * one that shows the same, letter for letter, as one that was walked. And
+ * one that shows the same, letter for letter, as one that was walked. No
+ * retired word (TASK391) is in a letter drawn, a name, a value or a help line. And
  * the items and values that differ between the platforms are those of
  * differs[], no more and no fewer.
  */
@@ -142,6 +143,33 @@ WalkList(const menucommon_s *c)
 	return c->type == MTYPE_SPINCONTROL || c->type == MTYPE_LIST;
 }
 
+/* TASK391: "preset" is a graphics preset, which the video page has and "fit 3D resolution" goes by; the other words are gone */
+static void
+WalkWords(const menuframework_s *m, const char *item, const char *text)
+{
+	/* and as a name is drawn, from its last letter to its first */
+	static const char *const words[][2] = { { "presentation", "noitatneserp" }, { "enhanced", "decnahne" }, { "stock", "kcots" },
+		{ "preset", "teserp" } };
+	char low[4096];
+	size_t n = 0;
+
+	for (; text && text[n] && n < sizeof(low) - 1; n++)
+	{
+		low[n] = (text[n] & 127) ? (char)tolower(text[n] & 127) : ' ';	/* a slider's end is 128 */
+	}
+
+	low[n] = '\0';
+
+	for (size_t w = 0; w < ARRLEN(words); w++)
+	{
+		if ((strstr(low, words[w][0]) || strstr(low, words[w][1])) &&
+			!(w == 3 && (!strcmp(WalkId(m), "m_banner_video") || !strcmp(WalkId(m), "MetalFX"))))
+		{
+			WalkFault(m, item, "a retired word:", words[w][0], 0);
+		}
+	}
+}
+
 /* what the page says as it is now */
 static void
 WalkInside(const menuframework_s *m, const menucommon_s *item, const screen_t *size, int v)
@@ -150,6 +178,7 @@ WalkInside(const menuframework_s *m, const menucommon_s *item, const screen_t *s
 
 	drawn[0] = '\0';
 	M_Draw();
+	WalkWords(m, item->name, drawn);
 
 	for (size_t k = 0; k < strlen(drawn); k++)
 	{
@@ -270,6 +299,9 @@ WalkCheck(menuframework_s *m, qboolean full)
 			WalkSee(WalkId(m), name);
 		}
 
+		WalkWords(m, c->name, c->name);
+		WalkWords(m, c->name, c->statusbar);
+
 		if (c->name && !(c->flags & QMF_LEFT_JUSTIFY) && c->type != MTYPE_BITMAP && c->type != MTYPE_SEPARATOR && strlen(c->name) > 18)
 		{
 			WalkFault(m, c->name, "name", "", (int)strlen(c->name));
@@ -288,6 +320,8 @@ WalkCheck(menuframework_s *m, qboolean full)
 		for (int v = 0; WalkList(c) && !WalkPlayers(m, c) && ((menulist_s *)c)->itemnames && ((menulist_s *)c)->itemnames[v]; v++)
 		{
 			const char *const value = ((menulist_s *)c)->itemnames[v];
+
+			WalkWords(m, c->name, value);
 
 			if (strlen(value) > 19)
 			{
@@ -588,6 +622,94 @@ WalkReasonMutant(void)
 	walk_quiet = false;
 }
 
+/* TASK391: what only a state shows: each side of A and B, and each end of a run. Then the check of the words itself: one in
+   each kind of text, one that is built at run time too, is a fault */
+static void
+WalkStates(void)
+{
+	static const char *const sides[] = { "", "B: stock|r_rt_ao=0;", "B: preset night1|r_rt_ao=0;" };
+	static const char *const advanced[] = { "advanced..." };
+	static const char *mutant[] = { "off", "Enhanced", NULL };
+	const int was = walk_faults;
+	menuframework_s *m;
+	menulist_s *l;
+	menufield_s *f;
+
+	for (size_t i = 0; i < ARRLEN(sides); i++)
+	{
+		m = WalkOpen(WalkVideo, advanced, 1);
+		VideoSet("r_rt_ab", sides[i]);
+		M_Draw();
+		WalkCheck(m, false);
+		WalkLetters(m, &walk_sizes[0]);
+		CHECK(!strcmp(((menucommon_s *)m->items[ItemNamed("B is the default") - 1])->name,
+			(i == 2) ? "showing night1" : i ? "showing B" : "showing A"));
+	}
+
+	VideoSet("r_rt_ab", "");
+
+	for (int o = VIDOPTRES_NONE; o <= VIDOPTRES_CANCELLED; o++)
+	{
+		for (size_t s = 0; s < 2 * ARRLEN(walk_sizes); s++)
+		{
+			opt_views = true;
+			opt_view = (vidoptres_in_t){ .outcome = o, .target_ms = 16.6f, .stat = 95, .start_ms = 20, .result_ms = 15,
+				.nchanges = 3, .side = 1, .kept = s & 1, .trial = 2, .rounds = 10, .why = "the demo of the run is missing",
+				.saved = "optimized" };
+			Screen(&walk_sizes[s / 2]);
+			m = WalkOpen(Video_Result, NULL, 0);
+			M_Draw();
+			CHECK(!strcmp(WalkId(m), "Optimizer result"));
+			WalkCheck(m, false);
+			WalkLetters(m, &walk_sizes[s / 2]);
+		}
+	}
+
+	opt_views = false;
+	Screen(&walk_sizes[0]);
+	CHECK(walk_faults == was);
+	walk_quiet = true;
+
+	for (int kind = 0; kind < 7; kind++)
+	{
+		m = WalkOpen(WalkVideo, advanced, 1);
+		M_Draw();
+		l = m->items[0];
+		f = m->items[ItemNamed("set name")];
+		m->cursor = 0;
+		walk_faults = was;
+
+		switch (kind)
+		{
+			case 0: l->generic.name = "Presentation"; break;
+			case 1: l->itemnames = mutant; break;
+			case 2: l->generic.statusbar = "the stock look"; break;
+			case 3: m->title = "Presets"; break;
+			case 4: snprintf(f->buffer, sizeof(f->buffer), "stock"); break;	/* what a page draws out of its own state */
+			case 6: f->generic.name = "Presentation"; break;	/* its letters, drawn from the last to the first */
+			default: break;	/* and with none of them there is no fault */
+		}
+
+		if (kind < 3 || kind == 5)
+		{
+			WalkCheck(m, false);
+		}
+
+		if (kind >= 3)
+		{
+			WalkInside(m, &l->generic, &walk_sizes[0], 0);
+		}
+
+		CHECK((walk_faults > was) == (kind != 5));
+		f->buffer[0] = '\0';
+		f->generic.name = "set name";
+		M_ForceMenuOff();
+	}
+
+	walk_faults = was;
+	walk_quiet = false;
+}
+
 static void
 test_walk_of_every_platform(void)
 {
@@ -640,6 +762,7 @@ test_walk_of_every_platform(void)
 		WalkReasonMutant();
 		walk_bare = 0;
 		walk_saved = false;
+		WalkStates();
 		joy_custom = true;
 		WalkAsk(M_Menu_Options_f, "gamepad...", K_RIGHTARROW, &s_options_joy_armed);
 		joy_custom = false;

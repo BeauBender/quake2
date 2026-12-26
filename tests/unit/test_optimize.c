@@ -1465,6 +1465,10 @@ TEST(optimize_keep_after_the_consoles_run_and_a_change)
 
 	Fresh();
 	Cvar_Set("r_rt_ao", "0");
+	for (int i = 0; i < VidRules_PresetNum(); i++)
+	{
+		snprintf(before[i], sizeof(before[i]), "%s", Cvar_VariableString(VidRules_PresetCvar(i, NULL)));
+	}
 	RunToEnd();
 	OPT_REQUIRE(!Optimize_Running());
 	Optimize_View(&in, b, a);

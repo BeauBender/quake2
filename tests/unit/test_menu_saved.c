@@ -1043,7 +1043,7 @@ TEST(menu_over_the_running_games_values)
 	static const struct { int page; const char *item, *cvar, *game; int key; const char *saved; int owner; } rows[] = {
 		{0, "mouse speed...", "sensitivity", "5", K_RIGHTARROW, "5.500000", TEXT_PLAYER},
 		{3, "turn speed", "gyro_yawsensitivity", "-2", K_RIGHTARROW, "2.100000", TEXT_PLAYER},
-		{13, "invert look", "m_pitch", "5000", K_RIGHTARROW, "-1", TEXT_PLAYER},
+		{12, "invert look", "m_pitch", "5000", K_RIGHTARROW, "-1", TEXT_PLAYER},
 		{8, "vertical sync", "r_vsync", "1", K_LEFTARROW, "0", TEXT_PLAYER},
 		{8, "vertical sync", "r_anisotropic", "5", K_LEFTARROW, NULL, TEXT_GAME},   /* shown rounded, not moved */
 		{4, NULL, "name", "abc", 'd', "abcd", TEXT_PLAYER},
@@ -1277,10 +1277,10 @@ TEST(menu_a_key_mends_a_servers_number)
 		{0, "effects volume", "s_volume", "nan", K_RIGHTARROW, "0"},
 		{2, "pitch speed", "joy_pitchspeed", "nan", K_RIGHTARROW, "0"},
 		/* the size that the item does not show is the default's: 1 here */
-		{13, "invert look", "m_pitch", "0", K_RIGHTARROW, "-1"},
-		{13, "invert look", "m_pitch", "nan", K_RIGHTARROW, "-1"},
-		{13, "invert look", "m_pitch", "5000", K_RIGHTARROW, "-1"},
-		{13, "invert look", "m_pitch", "-5000", K_LEFTARROW, "1"},
+		{12, "invert look", "m_pitch", "0", K_RIGHTARROW, "-1"},
+		{12, "invert look", "m_pitch", "nan", K_RIGHTARROW, "-1"},
+		{12, "invert look", "m_pitch", "5000", K_RIGHTARROW, "-1"},
+		{12, "invert look", "m_pitch", "-5000", K_LEFTARROW, "1"},
 		{1, "invert look", "joy_pitchspeed", "0", K_RIGHTARROW, "-1"},
 		{1, "invert look", "joy_pitchspeed", "nan", K_RIGHTARROW, "-1"},
 		{1, "invert look", "joy_pitchspeed", "5000", K_RIGHTARROW, "-1"},
@@ -1292,28 +1292,28 @@ TEST(menu_a_key_mends_a_servers_number)
 		{3, "upper threshold", "gyro_accel_upper_thresh", "1000", K_LEFTARROW, "300"},
 		/* a list writes a number of its own */
 		{0, "crosshair", "crosshair", "nan", K_RIGHTARROW, "1"},
-		{13, "always run", "cl_run", "nan", K_LEFTARROW, "0"},
+		{12, "always run", "cl_run", "nan", K_LEFTARROW, "0"},
 		{0, "music", "ogg_shuffle", "nan", K_LEFTARROW, "3"},   /* it plays as 0, the last of the list after the own 1 */
 		{8, "vertical sync", "r_vsync", "nan", K_LEFTARROW, "0"},
 		{8, "fullscreen", "vid_fullscreen", "nan", K_RIGHTARROW, "1"},
-		{16, "anisotropy", "r_anisotropic", "nan", K_RIGHTARROW, "2"},
+		{15, "anisotropy", "r_anisotropic", "nan", K_RIGHTARROW, "2"},
 		/* the other half of a pair is the player's own, the default here (TASK388), also of a server's that Metal takes */
-		{17, "sun height", "r_rt_sun_angles", "nan nan", K_RIGHTARROW, "60 45"},
-		{17, "sun direction", "r_rt_sun_angles", "nan nan", K_RIGHTARROW, "55 50"},
-		{17, "sun direction", "r_rt_sun_angles", "10", K_RIGHTARROW, "55 50"},	/* not two numbers */
-		{17, "sun height", "r_rt_sun_angles", "10 -inf", K_RIGHTARROW, "15 45"},
-		{17, "sun direction", "r_rt_sun_angles", "inf 20", K_LEFTARROW, "55 15"},
-		{17, "sun height", "r_rt_sun_angles", "10 777", K_RIGHTARROW, "15 45"},
-		{17, "sun height", "r_rt_sun_angles", "10 360", K_RIGHTARROW, "15 45"},
-		{17, "sun height", "r_rt_sun_angles", "10 -5", K_RIGHTARROW, "15 45"},
-		{17, "sun height", "r_rt_sun_angles", "10 0", K_RIGHTARROW, "15 45"},
-		{17, "sun direction", "r_rt_sun_angles", "95 20", K_RIGHTARROW, "55 25"},
-		{17, "sun direction", "r_rt_sun_angles", "-5 20", K_RIGHTARROW, "55 25"},
-		{17, "sun direction", "r_rt_sun_angles", "90 20", K_RIGHTARROW, "55 25"},
-		{17, "sun direction", "r_rt_sun_angles", "0 20", K_RIGHTARROW, "55 25"},
+		{16, "sun height", "r_rt_sun_angles", "nan nan", K_RIGHTARROW, "60 45"},
+		{16, "sun direction", "r_rt_sun_angles", "nan nan", K_RIGHTARROW, "55 50"},
+		{16, "sun direction", "r_rt_sun_angles", "10", K_RIGHTARROW, "55 50"},	/* not two numbers */
+		{16, "sun height", "r_rt_sun_angles", "10 -inf", K_RIGHTARROW, "15 45"},
+		{16, "sun direction", "r_rt_sun_angles", "inf 20", K_LEFTARROW, "55 15"},
+		{16, "sun height", "r_rt_sun_angles", "10 777", K_RIGHTARROW, "15 45"},
+		{16, "sun height", "r_rt_sun_angles", "10 360", K_RIGHTARROW, "15 45"},
+		{16, "sun height", "r_rt_sun_angles", "10 -5", K_RIGHTARROW, "15 45"},
+		{16, "sun height", "r_rt_sun_angles", "10 0", K_RIGHTARROW, "15 45"},
+		{16, "sun direction", "r_rt_sun_angles", "95 20", K_RIGHTARROW, "55 25"},
+		{16, "sun direction", "r_rt_sun_angles", "-5 20", K_RIGHTARROW, "55 25"},
+		{16, "sun direction", "r_rt_sun_angles", "90 20", K_RIGHTARROW, "55 25"},
+		{16, "sun direction", "r_rt_sun_angles", "0 20", K_RIGHTARROW, "55 25"},
 		/* no other scaler on this GPU: the key changed nothing, and the one it has not stays the server's */
-		{15, "scaler", "r_metalfx", "2", K_RIGHTARROW, NULL},
-		{15, "scaler", "r_metalfx", "2", K_LEFTARROW, NULL},
+		{14, "scaler", "r_metalfx", "2", K_RIGHTARROW, NULL},
+		{14, "scaler", "r_metalfx", "2", K_LEFTARROW, NULL},
 		{8, "MetalFX...", "r_metalfx", "2", K_LEFTARROW, "0"},	/* on, with the scaler that this GPU has */
 		{8, "MetalFX...", "r_metalfx", "nan", K_RIGHTARROW, "1"},
 	};
@@ -1363,7 +1363,7 @@ TEST(menu_invert_keeps_the_players_own_speed)
 
 	for (size_t i = 0; i < ARRLEN(own) * 2; i++)
 	{
-		const tm_page_t *p = &tm_pages[(i % 2) ? 1 : 13];
+		const tm_page_t *p = &tm_pages[(i % 2) ? 1 : 12];
 		const char *cvar = (i % 2) ? "joy_pitchspeed" : "m_pitch", *item = "invert look";
 		const char *saved;
 
@@ -1390,7 +1390,7 @@ TEST(menu_invert_keeps_the_players_own_speed)
 	for (int i = 0; i < 2 * 5; i++)
 	{
 		static const struct { int page; const char *item, *cvar, *own, *server; int key; const char *saved; } rows[] = {
-			{13, "invert look", "m_pitch", "0.05", "5000", K_RIGHTARROW, "-0.050000"},
+			{12, "invert look", "m_pitch", "0.05", "5000", K_RIGHTARROW, "-0.050000"},
 			{1, "invert look", "joy_pitchspeed", "240", "500", K_RIGHTARROW, "-240"},
 			{1, "invert look", "joy_pitchspeed", "-240", "-500", K_LEFTARROW, "240"},
 			{2, "pitch speed", "joy_pitchspeed", "-240", "500", K_RIGHTARROW, "-510"},
