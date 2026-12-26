@@ -1011,16 +1011,16 @@ test_textures_page(void)
  * other row does. Every row of every page behind Video is found by its doors, stepped both ways and pressed, as each
  * platform: a row that comes later is held too.
  */
-enum { ENDS_NOTHING, ENDS_BY_HAND, ENDS_OWN, ENDS_PRESET, ENDS_MODE, ENDS_BRIGHTNESS, ENDS_NUM };	/* what is there before */
+enum { ENDS_NOTHING, ENDS_BY_HAND, ENDS_OWN, ENDS_PRESET, ENDS_MODE, ENDS_BRIGHTNESS, ENDS_LIGHT, ENDS_SWITCH, ENDS_NUM };	/* what is there before */
 static char ends_rows[1024];	/* the rows that restarted */
 static int ends_cases;
 
 static menuframework_s *
 EndsOpen(const char **way, int before)
 {
-	/* the rows that wait, moved on Video before another one is used */
+	/* the rows that wait, moved on Video, or the switch on the page Ray tracing, before another one is used */
 	static const char *const first[ENDS_NUM] = { [ENDS_PRESET] = "graphics preset", [ENDS_MODE] = "video mode",
-		[ENDS_BRIGHTNESS] = "brightness" };
+		[ENDS_BRIGHTNESS] = "brightness", [ENDS_LIGHT] = "ray tracing...", [ENDS_SWITCH] = "shadows" };
 	menuframework_s *m;
 
 	/* what the case before asked for: its restart, the question after a mode, and the restart of the no */
@@ -1035,6 +1035,9 @@ EndsOpen(const char **way, int before)
 	VideoSet("vid_gamma", "1");
 	VideoSet("gl1_intensity", "2");
 	VideoSet("gl1_minlight", "8");
+	/* TASK388: "all light", from which a step is another light, or an older build's effects, whose first switch that moves
+	   needs a restart */
+	VideoSet("r_presentation", (before == ENDS_LIGHT) ? "3" : "1");
 
 	if (before == ENDS_BY_HAND || before == ENDS_OWN)
 	{
@@ -1083,15 +1086,17 @@ EndsRow(const char **way, int deep, int before, int i, int key, int steps)
 	snprintf(row, sizeof(row), "%s/%s, ", deep ? way[deep - 1] : "Video", name);
 	ends_cases++;
 	m->cursor = i;
-	says = EndsSays("ends the run");
-	surely = EndsSays("this restarts and ends the run");
+	says = surely = false;
 
-	for (int k = 0; k < steps; k++)
+	for (int k = 0; k < steps && !restarts && M_GetActiveMenu() == m; k++)
 	{
+		says = EndsSays("ends the run");
+		surely = EndsSays("this restarts and ends the run");
 		M_Keydown(key);
 	}
 
-	if (key != K_ENTER)
+	/* a second press answers the question of a row that asks first, "reset ray tracing" */
+	if (key != K_ENTER || (steps > 1 && !restarts && M_GetActiveMenu() == m))
 	{
 		/* a step restarts nothing yet; the page is left then */
 		CHECK(!restarts && M_GetActiveMenu() == m);
@@ -1123,7 +1128,8 @@ EndsPage(const char **way, int deep, int before)
 	for (int i = 0; i < num; i++)
 	{
 		const menucommon_s *const c = EndsOpen(way, before)->items[i];
-		const size_t n = c->name ? strlen(c->name) : 0;
+		const char *const name = c->name;	/* a row that asks first has another one then */
+		const size_t n = name ? strlen(name) : 0;
 
 		if (!n || c->type == MTYPE_SEPARATOR)
 		{
@@ -1139,10 +1145,15 @@ EndsPage(const char **way, int deep, int before)
 
 		EndsRow(way, deep, before, i, K_ENTER, 1);
 
-		if (n > 3 && !strcmp(c->name + n - 3, "...") && !(c->flags & (QMF_GRAYED | QMF_SHUT)) && before < ENDS_PRESET)
+		if (before < ENDS_PRESET)
+		{
+			EndsRow(way, deep, before, i, K_ENTER, 2);
+		}
+
+		if (n > 3 && !strcmp(name + n - 3, "...") && !(c->flags & (QMF_GRAYED | QMF_SHUT)) && before < ENDS_PRESET)
 		{
 			CHECK(deep + 1 < WALK_DEEP);
-			way[deep] = c->name;
+			way[deep] = name;
 			way[deep + 1] = NULL;
 			EndsPage(way, deep + 1, before);
 			way[deep] = NULL;
@@ -1154,9 +1165,10 @@ static void
 test_every_row_that_ends_a_run(void)
 {
 	/* that the walk gets there: each of these restarts */
-	static const char *const rows[] = { "Video/graphics preset", "Video/brightness", "Video/presentation", "Video/apply",
-		"Video/preset actions...", "Video/render options...", "Video/ray tracing...", "render options.../color intensity",
-		"render options.../min. light level", "tuning.../presentation", "preset actions.../go back to",
+	static const char *const rows[] = { "Video/graphics preset", "Video/brightness", "Video/ray tracing...", "Video/apply",
+		"Video/preset actions...", "Video/render options...", "render options.../color intensity",
+		"render options.../min. light level", "ray tracing.../shadows", "ray tracing.../amounts...",
+		"ray tracing.../tuning...", "ray tracing.../reset ray tracing", "preset actions.../go back to",
 		"preset actions.../fine textures...", "fine textures.../fine models" };
 	static const char *way[WALK_DEEP + 1];
 
@@ -1172,10 +1184,20 @@ test_every_row_that_ends_a_run(void)
 		{
 			if (before != ENDS_MODE || VidRules_Has(PLATITEM_SCREEN))
 			{
-				EndsPage(way, 0, before);
+				way[0] = (before == ENDS_SWITCH) ? "ray tracing..." : NULL;
+				EndsPage(way, before == ENDS_SWITCH, before);
+				way[0] = NULL;
 			}
 		}
 	}
+
+	/* the switches and the light are one value: each of them says it, not the moved one alone */
+	way[0] = "ray tracing...";
+	EndsOpen(way, ENDS_SWITCH)->cursor = ItemNamed("sun");
+	CHECK(EndsSays("leaving restarts and ends the run"));
+	up_running = 0;
+	CHECK(EndsSays("the renderer restarts when you leave"));
+	way[0] = NULL;
 
 	for (size_t k = 0; k < ARRLEN(rows); k++)
 	{

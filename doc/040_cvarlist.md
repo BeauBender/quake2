@@ -40,7 +40,7 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   earlier in the app's window is used too, when no other place has the
   game data (see the [Installation Guide](020_installation.md)).
 
-* **portable**: Makes Quake II portable, all runtime data like the the
+* **portable**: Makes Quake II portable, all runtime data like the
   config, savegames and so on is stored next to the executable and not
   in the users home directory.
 
@@ -1260,17 +1260,20 @@ bar, the menus and the console are drawn after it at the window's size.
 With every mode off (the default) nothing of MetalFX is made and the
 picture is the same as before these cvars existed.
 
-The video menu has an item for each of them (the scaler, its scale, frame
-generation and the denoiser), on the "render options..." page of the
-video menu, with the lighting items. No item is hidden: one
+The video menu has an item for each of them: the scaler, its scale and frame
+generation on its "render options..." page, with the lighting items, and
+the denoiser on the page behind "ray tracing...", "Ray tracing". That page
+has "amounts..." for the numbers of the effects, "tuning..." for the debug
+views and the comparison of two sets of values, "optimizer..." and "reset
+ray tracing", which asks first and then puts every row of the page and of
+its amounts back to its default. No item is hidden: one
 that the renderer that runs or the GPU does not have is greyed out, cannot be
 changed, and shows the reason in the status bar when the cursor is on it.
 The items write their cvars at once, and the renderer takes them at the next
 frame, but for "color intensity" and "min. light level",
 for which it restarts when the page is left. A scaler mode that
 `r_metalfx_modes` lacks is
-marked `(n/a)` and skipped; the scaler of the ray tracing "tuning..." page
-skips it too.
+marked `(n/a)` and skipped.
 
 With the Metal renderer the 3D view behind an open menu is a still picture,
 in a network game too, where the game itself goes on. So the effects that are
@@ -1335,9 +1338,8 @@ again on its way to the screen, and the line does not say so.
   path again. Saved with the configuration; applies from
   the next frame. `metal_hdr_info` prints the layer's state.
   The video menu has an item for it, "HDR", on the "render options..."
-  page after the colour space, and the tuning screen of the ray-tracing
-  screen has the same row; both write the cvar at once (no `apply`), and
-  a preset (`rt_preset`) and the A/B toggle (`rt_ab`) hold it with the
+  page after the colour space; it writes the cvar at once (no `apply`), and
+  a saved set (`rt_preset`) and the A/B toggle (`rt_ab`) hold it with the
   other tuning settings. An Apple TV and a Vision Pro do not have the
   item: the game reads no headroom there. Elsewhere it is always shown,
   and greyed with its reason where it does not apply: another renderer
@@ -1372,7 +1374,7 @@ again on its way to the screen, and the line does not say so.
   The Metal renderer only; no effect while `r_hdr` is `0` or under the
   *Retro* presentation. Saved with the configuration; applies from the
   next frame. `metal_hdr_info` prints the peak in force. The video menu's
-  "HDR peak" slider, after "HDR" and on the tuning screen (a Mac, an
+  "HDR peak" slider, after "HDR" (a Mac, an
   iPhone or an iPad; an Apple TV and a Vision Pro have neither item), sets it live
   from `1` to `16` in steps of `0.5` and shows the display's headroom in
   the status bar; it is greyed with "HDR is off" while `r_hdr` is not
@@ -1505,18 +1507,24 @@ again on its way to the screen, and the line does not say so.
   Empty before the first map; not saved. Not set under another renderer.
 
 * **r_presentation**: The Metal renderer's presentation, the look of the
-  whole picture, as one number; the "presentation" item of the video menu
-  and of the Tuning screen, after which the renderer restarts by itself
-  when the page is left. `0` (the default) is *Stock*: the
+  whole picture, as one number. In the menu it is "ray tracing..." of the
+  video menu: "off" and "effects" write `0` and the five switches
+  (`r_rt_shadows`, `r_rt_sun`, `r_rt_ao` and `r_rt_water`, on for
+  "effects", and `r_rt_gunshadow`, off in both), which show in the next frame unless
+  "all light" or "Retro" is what runs; "all light" writes `3`, and the renderer
+  restarts by itself when the page is left, as it does on the way back from "all light" or "Retro". With other switches the row
+  says "some effects", a choice that then stays in the list until you quit or choose "reset ray tracing", whatever sets the switches
+  after it, a graphics preset too, and brings those switches back; "all light" leaves them as you had them.
+  With `2` it says "Retro", which cannot be chosen there. An old `1` reads
+  "effects", and the first switch that is moved in the menu writes it as
+  `0` and the switches that it had on. `0` (the default) is *Stock*: the
   renderer as it is, each `r_rt_*` effect switch doing what it is set to.
   `1` is *Enhanced*: the stock light and the ray-traced effects,
   `r_rt_shadows`, `r_rt_sun`, `r_rt_ao` and `r_rt_water` read as `1`
   while every other setting (`r_rt_ao_scale`, `vid_gamma` and the rest)
   keeps its own value. A presentation is an overlay: it writes no other
   cvar, so the configuration keeps your own `r_rt_*` values, and `0`
-  brings them back. Only the item of the video menu does: with all four
-  of them turned on by you or by a preset, its step to *Stock* turns
-  them off. *Stock* and *Enhanced* draw the three effects
+  brings them back. *Stock* and *Enhanced* draw the three effects
   `r_pixel_dlights`, `r_particle_fade` and `r_water_ripple` as they are set,
   and they are on by default. `2` is *Retro*, the look of a 16-bit 3dfx
   Voodoo-class board: after the world and the models, the 3D view is
@@ -1536,8 +1544,7 @@ again on its way to the screen, and the line does not say so.
   enlarged to its rectangle with a bilinear blit. Retro reads
   `r_rt_shadows`, `r_rt_sun`, `r_rt_ao`, `r_rt_water`, `r_rt_gunshadow`
   and `r_metalfx`, and `r_pixel_dlights`, `r_particle_fade` and
-  `r_water_ripple`, as `0` (no cvar is written, and the Ray tracing and
-  Tuning screens grey those rows "set by the presentation"), so no
+  `r_water_ripple`, as `0` (no cvar is written, and the menu greys those rows, "Retro does this itself"), so no
   ray-traced layer and no MetalFX scaler runs. The player model of the menu is quantized at the window's size. The pictures
   of the 2D layer are not changed. It needs no ray tracing and runs on
   every device. `3` is *Ray traced* (RT-primary), on a device that
@@ -1572,27 +1579,27 @@ again on its way to the screen, and the line does not say so.
   scaler on this device`); while a development view of an effect it
   runs (`r_rt_direct_show` or `r_rt_water_show`) is asked for it reads
   `0` too, so the view is drawn unscaled. The video menu's "MetalFX
-  scaler" item and the Tuning screen's "scaler" row are then greyed with
-  the value in use ("set by the presentation: temporal", "off: no
-  temporal scaler on this GPU", or, with the Tuning screen's water debug
+  scaler" item is then greyed with
+  the value in use ("all light uses temporal", "off: no
+  temporal scaler on this GPU", or, with the "Tuning" page's water debug
   view chosen, "off: the debug view is drawn unscaled"). The menu does
   not see the 3D view's height and counts the default scale as below
   it, so in a small window or at a `viewsize` that shrinks the view to
   the default rows or fewer it says "temporal" while `r_metalfx` is
   yours; nor does it see `r_rt_direct_show`, which has no menu row.
   Models, the sky,
-  water, particles and the 2D layer stay stock. In the menu Retro is
-  greyed "awaiting review" until its look is accepted, Enhanced and Ray
-  traced are greyed "needs ray tracing" on a device without it, and Ray
-  traced "needs the MetalFX temporal scaler" on a GPU without that scaler
-  (`r_metalfx_modes`); the console sets each of them everywhere. The
+  water, particles and the 2D layer stay stock. In the menu "ray tracing..." is
+  greyed "this device traces no rays" on a device without ray tracing, and
+  "all light" is marked `(n/a)`, "needs the MetalFX temporal scaler", on a
+  GPU without that scaler (`r_metalfx_modes`); a Vision Pro, which never has it, does not list it;
+  the console sets each of them everywhere. The
   values are never renumbered. Read at start-up and at
   `vid_restart`, which say which presentation runs in one line
   (`ref_metal: presentation: stock (r_presentation 0)`); a value the
   device cannot run, Enhanced or Ray traced without ray tracing or one
   not in this build, runs stock and says why
   (`ref_metal: presentation: stock; r_presentation 1 (enhanced) reads 0:
-  no ray tracing on this device`), and the cvar keeps its value. The video menu and the Ray tracing screen show the
+  no ray tracing on this device`), and the cvar keeps its value. The video menu and the page "Ray tracing" show the
   cvar's value, so after a console `set` without a `vid_restart` they can
   differ from the mode that runs until the restart. Saved with the
   configuration.
@@ -1666,14 +1673,16 @@ is.
   (the default) nothing
   is traced or allocated and the picture is as without ray tracing. Saved
   with the configuration; applies from the next frame.
-  Can be set from Video options > Ray tracing (TASK194), live.
+  In the menu it is "ambient occlusion" of "Ray tracing".
+  In the menu it applies at once.
 
 * **r_rt_ao_min**: The least of its lightmap's light a pixel keeps under
   `r_rt_ao`, from `0` to `1`: `0.4` (the default) keeps at least 40 % of
   it, `1` turns the darkening off. A value outside the range counts as
   the nearest end, one that is not a finite number as `0.4`. Saved with
   the configuration; applies from the next frame.
-  Can be set from Video options > Ray tracing (TASK194), live.
+  In the menu it is "AO minimum" of "Ray tracing: amounts".
+  In the menu it applies at once.
 
 * **r_rt_ao_range**: How far, in world units, the rays of `r_rt_ao` look
   for surfaces (`128` by default, about the height of two players): a
@@ -1681,16 +1690,17 @@ is.
   more the nearer it is. A value below `1` counts as `1`, one above `8192`
   as `8192`, one that is not a finite number as `128`. Saved with the
   configuration; applies from the next frame.
-  Can be set from Video options > Ray tracing (TASK194), live.
+  In the menu it is "AO range" of "Ray tracing: amounts".
+  In the menu it applies at once.
 
 * **r_rt_ao_rays**: How many rays each traced pixel of `r_rt_ao` sends:
   `2` (the default) or `1`, which costs less and makes the darkening
   grainier. A value below `1.5` counts as `1`, one above as `2`, one that
-  is not a finite number as `2`. In the video menu's render options as
-  "AO rays", greyed under another renderer and while `r_rt_ao` is `0` as the
-  renderer runs it (the presentation's or the A/B harness's B side's
+  is not a finite number as `2`. Its menu row is greyed under another renderer and while `r_rt_ao` is `0` as the
+  renderer runs it (`r_presentation`'s or the A/B harness's B side's
   value where one decides it, with that as the reason). Saved
   with the configuration; applies from the next frame.
+  In the menu it is "AO rays" of "Ray tracing".
   In the menu it applies at once.
 
 * **r_rt_ao_scale**: The share of the 3D view's width and height that
@@ -1703,12 +1713,13 @@ is.
   at, so with a MetalFX scaler (`r_metalfx`) it applies to the scaler's
   input. A value is taken as the nearest of the three (`1` for `0.67` and
   above, `0.33` below `0.4`); `0`, a negative value or one that is not a
-  finite number counts as `0.5`. In the video menu's render options as
-  "AO trace size" and on the Ray tracing screen as "AO scale", a choice
-  of full, 1/2 or 1/3 (the three sizes the renderer tells apart), greyed under another renderer and while `r_rt_ao` is `0`. In the render options the list follows `r_rt_ao` as the renderer runs it: greyed, with the reason, where the presentation (`r_presentation`) or the A/B harness's B side (`r_rt_ab`) reads it as `0`, and live where one reads it as `1`.
+  finite number counts as `0.5`. Its menu row, a choice
+  of full, 1/2 or 1/3 (the three sizes the renderer tells apart), follows `r_rt_ao` as the renderer runs it: greyed, with the reason, where
+  that, `r_presentation` or the A/B harness's B side (`r_rt_ab`) reads it as `0`, and live where one reads it as `1`.
   Saved with the configuration; applies from the next frame.
-  Can be set from Video options > Ray tracing (TASK194), live. Where the device has no ray tracing it does nothing, and the renderer says so at its start (and again after a `vid_restart`):
+  Where the device has no ray tracing it does nothing, and the renderer says so at its start (and again after a `vid_restart`):
   `ref_metal: ray tracing: none on this device: the effect scales do nothing`.
+  In the menu it is "AO size" of "Ray tracing".
   In the menu it applies at once.
 
 * **r_rt_ao_seed**: A development setting of the Metal renderer's
@@ -1744,8 +1755,8 @@ is.
 * **r_rt_available**: A status, set by the Metal renderer when it
   starts: `1` where the device traces rays (its start-up line
   `ref_metal: ray tracing:` names a path), `0` where it does not. The
-  video menu's Video options > Ray tracing screen reads it to grey every
-  item, with "no ray tracing on this device", where it is
+  video menu's "ray tracing..." and the rows of its pages read it: they are
+  greyed, "this device traces no rays", where it is
   `0`. The renderer puts the value back every frame, so a value written
   to it lasts to the next frame only (it is not read only in the sense of
   the cvar flag); a server's line may not write it (it is player-only, as
@@ -1766,16 +1777,16 @@ is.
   reads and writes no other cvar, so `r_metalfx` and `r_rt_temporal` keep
   what was set and return to it when the mode is left. Where the device
   lacks the denoised scaler, `2` reads as `1` and one line says so, and
-  the video menu's item is greyed with that reason (it is also greyed
-  without ray tracing). A Vision Pro has no such scaler at all: there the
+  the menu's row marks "MetalFX" `(n/a)` with that reason and offers the other two (it is greyed
+  without ray tracing, under "Retro", and while no effect is on). A Vision Pro has no such scaler at all: there the
   item offers "off" and "bilateral" and can be used. The menu shows what the denoiser overrides: at `2`
   while an effect is on, the MetalFX scaler item shows the denoised scaler
-  and is greyed "set by the denoiser: denoised", and the accumulation row
-  of the ray-tracing tuning screen is greyed at `0`, and at `2` where the
+  and is greyed "set by the denoiser", and "accumulate"
+  is greyed at `0`, and at `2` where the
   device has the denoised scaler ("off: the denoiser is off" or "off: the
   denoiser is MetalFX"; without the scaler `2` runs the accumulation as
   `1` does, and the row stays the player's). A row greyed for its own
-  reason (no ray tracing, its effects off, the presentation) keeps that
+  reason (no ray tracing, its effects off, `r_presentation`) keeps that
   reason. An effect counts as on as the renderer counts it: on a device
   with ray tracing, at a finite value other than `0`, after the A/B
   harness's B side (`r_rt_ab`) and the presentation. The sun counts as on
@@ -1794,6 +1805,7 @@ is.
   on, a `metal_stats: denoiser`
   line names the denoiser that ran, and at `2` the `metalfx` line names
   the `temporal denoised` scaler.
+  In the menu it is "denoiser" of "Ray tracing".
   In the menu it applies at once.
 
 * **r_rt_direct**: The switch of the Metal renderer's direct light under
@@ -2051,7 +2063,7 @@ is.
   light or the model pass failed to start, apart from the one frame on
   which it first fails.
   Saved with the configuration.
-  Can be set from Video options > Ray tracing (TASK194), live.
+  In the menu it is "gun shadow" of "Ray tracing".
   In the menu it applies at once.
 
 * **r_rt_jitter_x**, **r_rt_jitter_y**: A development setting of the
@@ -2093,7 +2105,8 @@ is.
   the lightmaps and it does nothing. With `0` (the default) nothing is
   traced or allocated and the picture is as without ray tracing. Saved
   with the configuration; applies from the next frame.
-  Can be set from Video options > Ray tracing (TASK194), live.
+  In the menu it is "shadows" of "Ray tracing".
+  In the menu it applies at once.
 
 * **r_rt_shadows_scale**: The share of the 3D view's width and height
   that `r_rt_shadows` traces its rays at. `1` (the default) traces every
@@ -2329,7 +2342,8 @@ is.
   next frame.
   Its rays run in a compute pass, or, for development, in a fragment
   pass (`r_rt_stage`), with the same picture.
-  Can be set from Video options > Ray tracing (TASK194), live.
+  In the menu it is "sun" of "Ray tracing".
+  In the menu it applies at once.
 
 * **r_rt_sun_angles**: The direction of `r_rt_sun`'s sun on a map that
   `scripts/rt/sun-angles.txt` does not list, as `pitch yaw` in degrees:
@@ -2338,6 +2352,8 @@ is.
   by default). A value that is not two such numbers counts as `55 45`
   (the renderer says so once). Saved with the configuration; applies from
   the next frame.
+  In the menu it is "sun height" and "sun direction" of "Ray tracing: amounts".
+  In the menu it applies at once.
 
 * **r_rt_sun_sky**: Read only, set by the Metal renderer: `1` when the map
   in view has enough sky for `r_rt_sun` (at least 2 % of the world's
@@ -2388,7 +2404,8 @@ is.
   every pixel the sun reaches. A value outside the range counts as the
   nearest end, one that is not a finite number as `0.5`. Saved with the
   configuration; applies from the next frame.
-  Can be set from Video options > Ray tracing (TASK194), live.
+  In the menu it is "sun floor" of "Ray tracing: amounts".
+  In the menu it applies at once.
 
 * **r_rt_sunscale**: How strong `r_rt_sun`'s light is: the share of the
   sky's colour a pixel facing the sun squarely gets, `0.35` by default. A
@@ -2396,7 +2413,8 @@ is.
   finite number as `0.35`. Not the size the sun is traced at, which is
   `r_rt_sun_scale`. Saved with the configuration; applies from the next
   frame.
-  Can be set from Video options > Ray tracing (TASK194), live.
+  In the menu it is "sun scale" of "Ray tracing: amounts".
+  In the menu it applies at once.
 
 * **r_rt_temporal**: The Metal renderer's temporal accumulation of the
   ray-traced effects (RT7): the weight of a pixel's history in the
@@ -2469,14 +2487,14 @@ is.
   allocation is logged once and the frames are then the trace's alone;
   for the reflections' blur, once per render size, since a new size tries
   it again.
-  Saved with the configuration; applies from the next frame. The Ray
-  tracing menu's tuning screen has it as "accumulate" (0 to 0.98, the
+  Saved with the configuration; applies from the next frame. The page
+  "Ray tracing" has it as "accumulate" (0 to 0.98, the
   renderer's own maximum, in steps of 0.02): live when shadows, sun, AO
   or water runs, so also under RT-primary, whose water is on and whose
   light it accumulates; greyed "turn on
-  shadows, sun, AO or water first" while none of them runs, and "set by
-  the presentation" under Retro; the
-  presets and the A/B hold it. Nothing on the tuning screen is greyed or
+  shadows, sun, AO or water first" while none of them runs, and "Retro
+  does this itself" under Retro; the
+  saved sets and the A/B hold it. Nothing on that page is greyed or
   hidden by device class: the row is the same on every device, and so is
   this cvar's default. Shipped defaults may differ by device class (the
   owner's answer to decision 0014's question, 2026-11-24), as
@@ -2484,6 +2502,8 @@ is.
   the settings optimizer exists (TASK205) but is empty, and the optimizer
   does not read it until #1361. The settings optimizer does not search
   this cvar.
+  In the menu it is "accumulate" of "Ray tracing".
+  In the menu it applies at once.
 
 * **r_rt_temporal_reference**: A development setting of the Metal
   renderer, the image-quality program's converged reference (TASK110
@@ -2537,7 +2557,8 @@ is.
   (the default) nothing is traced or allocated and the picture is as
   without ray tracing. Saved with the configuration; applies from the
   next frame.
-  Can be set from Video options > Ray tracing (TASK194), live.
+  In the menu it is "water reflections" of "Ray tracing".
+  In the menu it applies at once.
 
 * **r_rt_water_normal**: How far `r_rt_water`'s reflections ripple: the
   water's warp tilts the surface's direction by up to this much
@@ -2545,7 +2566,8 @@ is.
   water's surface itself stays flat. A value below `0` counts as `0`, one
   above `1` as `1`, one that is not a finite number as `0.08`. Saved with
   the configuration; applies from the next frame.
-  Can be set from Video options > Ray tracing (TASK194), live.
+  In the menu it is "water ripple" of "Ray tracing: amounts".
+  In the menu it applies at once.
 
 * **r_rt_water_reflect**: How much of `r_rt_water`'s reflection is mixed
   into the water's colour, from `0` (none) to `1` (the reflection
@@ -2553,7 +2575,8 @@ is.
   either way. A value outside the range counts as the nearest end, one
   that is not a finite number as `0.5`. Saved with the configuration;
   applies from the next frame.
-  Can be set from Video options > Ray tracing (TASK194), live.
+  In the menu it is "reflection amount" of "Ray tracing: amounts".
+  In the menu it applies at once.
 
 * **r_rt_water_hits**: How `r_rt_water` shades what a reflection meets.
   `1` (the default since TASK168, the owner having approved its look
@@ -2596,9 +2619,9 @@ is.
   where the renderer cannot build what `1` needs, the console says so
   once and `1` draws as `0`.
   A value of `1` or more counts as `1`, a value below `1` or not a
-  finite number as `0`. In the video menu's render options as "water
-  reflections" (greyed while `r_rt_water` is off). Saved with the
-  configuration; applies from the next frame.
+  finite number as `0`. Its menu row is greyed while `r_rt_water` is off.
+  Saved with the configuration; applies from the next frame.
+  In the menu it is "reflection source" of "Ray tracing".
   In the menu it applies at once.
 
 * **r_rt_water_scale**: The share of the 3D view's width and height

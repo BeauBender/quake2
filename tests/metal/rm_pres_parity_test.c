@@ -19,8 +19,10 @@
  * TASK241: the same for the rules that grey the other rows. Every row of
  * the tuning screen (VidRules_TuneOverridden) and of the ray-tracing
  * screen, sliders included (VidRules_RTRow), is the presentation's where
- * the renderer runs it so, and the status text (VidRules_RTStatus) names
- * the switches and the scaler that the renderer reads off and on.
+ * the renderer runs it so, and the one choice of ray tracing
+ * (VidRules_Light, TASK388) is what the renderer runs: the mode, or its five
+ * switches together. A switch under Enhanced is live, for the menu writes
+ * that mode as switches when one is moved.
  * tests/check-ref-metal.sh also builds the test with other rows in both
  * files' table: the menu has to follow them with no rule of its own.
  *
@@ -120,60 +122,35 @@ renderer_decides(int mode, const vidrt_control_t *c)
 	return (c->effect >= 0) && reads_off(mode, VidRules_RTControl(c->effect)->cvar);
 }
 
-/*
- * TASK241: the status text s, "<mode> reads <names> as off, <names> on", against what the renderer reads; "the
- * effects" are all the switches. One of more than 40 letters is made shorter (TASK384), and what it still says holds:
- * "<mode>: <names> on, the rest off", or "<mode>: <names> off", which says nothing of what is on, or "<mode> turns some
- * of these off", which names none
- */
+/* TASK388: the choice that the menu shows, for each setting of the five switches, against the mode and the switches that
+   the renderer runs; renderer: another one than ref_metal traces nothing */
 static void
-check_status(int mode, const char *s)
+check_light(const char *renderer, int mode, int available, float pres)
 {
-	static const char *const names[] = { "shadows", "sun", "AO", "the water", "the gun shadow" };
-	const int rest = strstr(s, " on, the rest off") != NULL, some = strstr(s, " turns some of these off") != NULL;
-	const int brief = strstr(s, ": ") && !rest;
-	const char *end = strstr(s, brief ? " off" : " as off");
-	const int fx = scaler_decided(mode, 1);
-	char off[256];
-	int noff = 0, non = 0;
+	const int metal = renderer && !strcmp(renderer, "metal");
 
-	snprintf(off, sizeof(off), "%.*s", end ? (int)(end - s) : 0, s);
-	for (int i = 0; i < VidRules_RTNum(); i++)
+	for (int set = 0; set < 1 << VIDRT_SWITCHES; set++)
 	{
-		const char *cvar = VidRules_RTControl(i)->cvar;
-		const int ro = reads_off(mode, cvar), rn = rm_effect_overlaid(mode, "", cvar) && !ro;
+		float sw[VIDRT_SWITCHES];
+		int off = 1, effects = 1, want, got;
 
-		if (i >= (int)(sizeof(names) / sizeof(names[0])))
+		for (int i = 0; i < VIDRT_SWITCHES; i++)
 		{
-			CHECK(VidRules_RTControl(i)->effect >= 0, "the switch %s has no name here", cvar);
-			continue;
+			const char *cvar = VidRules_RTControl(i)->cvar;
+			int on;
+
+			sw[i] = (float)((set >> i) & 1);
+			on = metal && available && rm_pres_value(mode, cvar, sw[i]) != 0.0f;
+			off = off && !on;
+			/* the effects are the switches that Enhanced turns on, and no other */
+			effects = effects && on == (rm_pres_value(RM_PRES_ENHANCED, cvar, 0.0f) != 0.0f);
 		}
-		noff += ro;
-		non += rn;
-		if (some)
-		{
-			continue;
-		}
-		if (rest)
-		{
-			CHECK((strstr(s, names[i]) != NULL) == rn && ro == !rn, "mode %d, %s: the renderer reads it %s, the status says "
-				"\"%s\"", mode, cvar, ro ? "off" : rn ? "on" : "as the user set it", s);
-			continue;
-		}
-		CHECK((strstr(off, names[i]) || strstr(off, "the effects")) == ro, "mode %d, %s: the renderer %s, the status says "
-			"\"%s\"", mode, cvar, ro ? "reads it off" : "does not read it off", s);
-		/* a mode that reads none off says that it overrides the switches, and names none */
-		CHECK(!end || ((strstr(end, names[i]) != NULL) == (rn && !brief)), "mode %d, %s: the renderer %s, the status says \"%s\"",
-			mode, cvar, rn ? "reads it on" : "does not read it on", s);
+		want = !metal ? VIDLIGHT_OFF : (mode == RM_PRES_RETRO) ? VIDLIGHT_RETRO : (mode == RM_PRES_RTPRIMARY) ? VIDLIGHT_ALL :
+			off ? VIDLIGHT_OFF : effects ? VIDLIGHT_EFFECTS : VIDLIGHT_SOME;
+		got = VidRules_Light(renderer, available, pres, sw);
+		CHECK(got == want, "renderer %s, r_presentation %g (mode %d), rays %d, switches %x: the menu says \"%s\", not \"%s\"",
+			renderer ? renderer : "(none)", pres, mode, available, set, VidRules_LightName(got), VidRules_LightName(want));
 	}
-	CHECK(strlen(s) <= VIDRULE_MAXTEXT, "mode %d: %d letters: \"%s\"", mode, (int)strlen(s), s);
-	CHECK(rest || some || (strstr(off, "the scaler") != NULL) == fx, "mode %d, the scaler: the renderer %s, the status says \"%s\"", mode,
-		fx ? "reads it off" : "does not read it off", s);
-	CHECK((end || rest || some) == (noff || fx), "mode %d reads %d switches off, the status says \"%s\"", mode, noff, s);
-	CHECK((strstr(s, " decides; your values are shown") != NULL) == (non && !noff && !fx), "mode %d reads %d switches on and %d "
-		"off, the status says \"%s\"", mode, non, noff, s);
-	CHECK(!strncasecmp(s, rm_pres_name(mode), strlen(rm_pres_name(mode))) == (noff || non || fx), "mode %d (%s): the "
-		"status says \"%s\"", mode, rm_pres_name(mode), s);
 }
 
 /* TASK385: whether the renderer reads cvar the same with what look l of a preset writes, w (NULL: the user's stays), as it
@@ -304,7 +281,7 @@ main(int argc, char **argv)
 				}
 			}
 
-			/* TASK241: the tuning screen's rows, the ray-tracing screen's with its sliders, and the status text */
+			/* TASK241: the tuning screen's rows, the ray-tracing screen's with its sliders, and the one choice */
 			for (int i = 0; i < VidRules_TuneNum(); i++)
 			{
 				const vidrt_control_t *c = VidRules_TuneControl(i);
@@ -318,24 +295,25 @@ main(int argc, char **argv)
 			for (int i = 0; i < VidRules_RTNum(); i++)
 			{
 				/* without ray tracing every row is greyed for that */
-				const int rr = available && renderer_decides(mode, VidRules_RTControl(i));
+				const int rr = available && renderer_decides(mode, VidRules_RTControl(i)) &&
+					!(mode == RM_PRES_ENHANCED && VidRules_RTControl(i)->effect < 0);
 
 				for (size_t u = 0; u < sizeof(users) / sizeof(users[0]); u++)
 				{
 					const vidrule_t row = VidRules_RTRow(i, "metal", available, pres[p], users[u]);
 
-					CHECK((!row.enabled && !strcmp(row.text, "set by the presentation")) == rr,
+					CHECK((!row.enabled && !strcmp(row.text, VidRules_DecidedText(pres[p]))) == rr,
 						"r_presentation %g, path %d (mode %d), %s, its switch %g: the menu says %d \"%s\", the renderer %s",
 						pres[p], paths[g], mode, VidRules_RTControl(i)->cvar, users[u], row.enabled, row.text,
 						rr ? "decided" : "the user's");
 				}
 			}
-			check_status(mode, VidRules_RTStatus("metal", available, pres[p]));
+			check_light("metal", mode, available, pres[p]);
 
 			/* off ref_metal no presentation runs: the menu decides nothing and shows the user's values */
 			for (size_t r = 0; r < sizeof(others) / sizeof(others[0]); r++)
 			{
-				check_status(RM_PRES_STOCK, VidRules_RTStatus(others[r], available, pres[p]));
+				check_light(others[r], RM_PRES_STOCK, available, pres[p]);
 				for (int i = 0; i < VidRules_TuneNum(); i++)
 				{
 					CHECK(!VidRules_TuneOverridden(i, others[r], available, pres[p]), "renderer %s, r_presentation %g: %s "

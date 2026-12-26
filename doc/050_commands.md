@@ -495,14 +495,14 @@ before.
   own ray-tracing settings, and B, a second set: every tuning setting at
   its default ("B: stock", the default), or a preset given with
   `rt_preset ab`. B is an overlay (`r_rt_ab`): no setting is written, and
-  flipping back shows the player's values. The console and the video
-  menu's tuning screen show which side is on screen. `rt_ab stock` makes B the
+  flipping back shows the player's values. The console and the page
+  "Tuning" behind "ray tracing..." show which side is on screen. `rt_ab stock` makes B the
   defaults again without flipping. Bindable to a key.
 
 * **rt_preset save|load|ab <name>, rt_preset list**: The ray-tracing
   tuning presets, `<writedir>/presets/rt-<name>.cfg`: plain `set` lines
-  for every tuning setting (the ray-tracing screen's and the tuning
-  screen's, without the debug views and the presentation, with `r_hdr`,
+  for every tuning setting (those of the pages "Ray tracing", but for the
+  denoiser, "Ray tracing: amounts" and "Tuning", without the debug views and the presentation, with `r_hdr`,
   `r_hdr_peak` and `r_metalfx_scale`; a preset saved before
   `r_metalfx_scale` was held loads with its current value kept) under a
   comment with the engine version and the date; a setting the renderer

@@ -42,9 +42,6 @@ typedef enum
 	VIDITEM_MFX_SCALE,
 	VIDITEM_MFX_INTERP,
 	VIDITEM_DENOISER,
-	VIDITEM_RTW_HITS,   /* TASK158: the water reflections' hit shading, r_rt_water_hits */
-	VIDITEM_AO_SCALE,
-	VIDITEM_AO_RAYS,
 	VIDITEM_COLORSPACE, /* TASK121: the Metal layer's colour space, metal_colorspace */
 	VIDITEM_COUNT
 } viditem_t;
@@ -106,12 +103,9 @@ int VidRules_Row(platitem_t item, int height);	/* the height of the item's row: 
 vidref_t VidRules_Renderer(const char *name);
 
 /* enabled and the reason or note of an item; an unknown item is greyed.
-   scaler is the MetalFX scaler's index for the MetalFX items, and for the
-   items that need a ray-traced effect on, whether it is: VIDITEM_RTW_HITS
-   whether r_rt_water is on (VidRules_WaterOn), the ray-traced AO's items
-   (VIDITEM_AO_*) whether r_rt_ao is on, VIDITEM_COLORSPACE whether r_hdr 1
-   is in force (VidRules_HdrInForce), VIDITEM_DENOISER whether the device
-   traces rays (r_rt_available). */
+   scaler is the MetalFX scaler's index for the MetalFX items, for
+   VIDITEM_COLORSPACE whether r_hdr 1 is in force (VidRules_HdrInForce), and
+   for VIDITEM_DENOISER whether ray tracing is on (VidRules_Light). */
 vidrule_t VidRules_Item(viditem_t item, const char *renderer, int modemask, int scaler);
 
 /* the cvar an item sets under this renderer, NULL when it sets none */
@@ -171,10 +165,8 @@ int VidRules_ModeMask(float value);
 int VidRules_ScalerIndex(float value);
 int VidRules_DenoiserIndex(float value);
 
-/* TASK158: r_rt_water as the renderer reads it, 1 when finite and not 0;
-   r_rt_water_hits as its index, 1 (world space) from 1 up, 0 (screen space)
-   below 1 or not finite. */
-int VidRules_WaterOn(float value);
+/* TASK158: r_rt_water_hits as the renderer reads it, 1 (world space) from 1
+   up, 0 (screen space) below 1 or not finite. */
 int VidRules_WaterHitsIndex(float value);
 
 /* The ray-traced AO's items (TASK157), read as the renderer reads the cvars:
@@ -207,15 +199,22 @@ typedef struct
 	const char *format;     /* a slider's value as printed */
 	const char *const *choices;   /* NULL, or the names of a choice row's steps (a spin control, not a slider) */
 	int part;           /* TASK195: 0 the whole value, 1 or 2 its first or second word, 3 the debug view */
-	int restart;        /* TASK195: 1 when a change shows only after vid_restart */
+	int at;             /* TASK388: its place, VIDAT_RT, VIDAT_AMOUNTS or VIDAT_TUNE and the number of the row there from 1
+						   up; VIDAT_ELSEWHERE: the setting's one row is on another page, and this one is kept for the
+						   saved sets and the A/B side */
+	const char *help;   /* the line of the row where nothing greys it */
 } vidrt_control_t;
+
+/* the three pages that show rows of rt_controls and rt_tune: "Ray tracing", its "amounts...", and "Tuning" */
+#define VIDAT_ELSEWHERE 0
+#define VIDAT_RT 100
+#define VIDAT_AMOUNTS 200
+#define VIDAT_TUNE 300
+#define VIDAT_ROWS 16   /* a place is one of 1 to this */
 
 int VidRules_RTNum(void);
 /* row i, NULL out of range */
 const vidrt_control_t *VidRules_RTControl(int i);
-
-/* The "ray tracing" entry of the video menu: greyed unless the renderer is metal. */
-vidrule_t VidRules_RTEntry(const char *renderer);
 
 /*
  * Row i of the screen, and its "reset to defaults" for i == -1:
@@ -271,20 +270,21 @@ vidrule_t VidRules_PresentationMode(int mode, const char *renderer, int availabl
  * rm_pres_value. The VIDPRES_ values are the renderer's RM_PRES_ ones.
  * VidRules_RTRow is
  * VidRules_RTItem under the mode: a switch the mode decides is greyed
- * "set by the presentation", a slider is live while its effect is on as
+ * (VidRules_DecidedText), a slider is live while its effect is on as
  * run, effect_user being the cvar of its switch. Mode 0 is VidRules_RTItem.
  * TASK188: Ray traced (RT-primary), wherever the device traces rays on
  * Metal, decides the same four switches (shadows, sun and AO off, the
  * water on); RTRow greys them and the sliders of the three it reads off
- * "set by the presentation", and leaves the gun shadow and the water's
- * sliders the user's.
+ * with VidRules_DecidedText, and leaves the gun shadow and the water's
+ * sliders the user's. TASK388: RTRow greys no switch under Enhanced: the
+ * menu writes that one as switches when one of them is moved.
  */
 int VidRules_RTOverridden(int i, const char *renderer, int available, float presentation);
 /*
  * Under Retro (TASK197, plan call P8) the mode reads the five switches
  * (the four effects and the gun shadow) and r_metalfx as off, whatever
  * the device: RTOverridden is true for the switches, RTEffective gives 0,
- * RTRow greys the switches and their tuning rows "set by the presentation".
+ * RTRow greys the switches and their tuning rows with VidRules_DecidedText.
  * VidRules_TuneOverridden is the same for row i of the tuning screen:
  * under Retro the scaler, its scale, the accumulation and the rows of an
  * effect; under Ray traced the rows of the sun and of ambient occlusion;
@@ -294,7 +294,7 @@ int VidRules_RTOverridden(int i, const char *renderer, int available, float pres
  */
 int VidRules_TuneOverridden(int i, const char *renderer, int available, float presentation);
 
-/* TASK197: whether Retro reads r_metalfx as 0, so the main menu's MetalFX scaler and scale items are greyed "set by the presentation" */
+/* TASK197: whether Retro reads r_metalfx as 0, so the main menu's MetalFX scaler and scale items are greyed, with VidRules_DecidedText */
 int VidRules_MetalFXOverridden(const char *renderer, float presentation);
 
 /*
@@ -392,26 +392,50 @@ int VidRules_ViewAsked(int view, const char *renderer, int available, float pres
 	float show, int sun_sky);
 vidrule_t VidRules_RTRow(int i, const char *renderer, int available, float presentation, float effect_user);
 
-/*
- * The ray-tracing screen's status bar under the presentation mode in use
- * (r_presentation): the screen shows the user's own values, and under a
- * mode that decides the switches it says the mode overrides them, or
- * which it reads off and on, from the mode's table (TASK241). A mode's
- * text stays as it is while another mode's is asked for.
- */
-const char *VidRules_RTStatus(const char *renderer, int available, float presentation);
+/* the reason of a row that the presentation in use decides itself: "all light does this itself" */
+const char *VidRules_DecidedText(float presentation);
 
 /*
- * The tuning screen (TASK195), reached from the ray-tracing screen: every
- * r_rt_* setting that changes the look and is not on that screen, the
- * scaler (r_metalfx, whose mode 3 is the denoised one), the debug view
- * and the presentation. A row with part 1 or 2 is one word of a pair
- * (r_rt_sun_angles: pitch, yaw) as a choice of min to max by step; part 3
- * is the debug view, one *_show cvar at 1 at a time (VidRules_DebugView);
- * a row with restart applies only after vid_restart (VidRules_Applies). A
- * choice row's step i is the value min + i * step. Every row is always
- * shown: VidRules_TuneItem greys it with its reason (effect_on as for
- * VidRules_RTItem).
+ * The one choice of ray tracing (TASK388, docs/menus/STRUCTURE.md): what
+ * r_presentation and the five switches (the first VIDRT_SWITCHES rows of the
+ * ray-tracing screen) are together, in the order of the list. "Effects" is
+ * the four switches of Enhanced over the stock light, written as switches; an
+ * r_presentation 1, which older builds wrote, reads the same. VidRules_Light
+ * is what the renderer runs of sw, the switches' cvars: VIDLIGHT_SOME where
+ * they are neither "off" nor "effects", VIDLIGHT_OFF where the device traces
+ * no rays. VidRules_LightListed: the ones that can be chosen on the platform;
+ * another one is in the list only while it is in force, but for the player's
+ * own "some effects", which the menu keeps (videomenu.c). VidRules_LightRule:
+ * whether one can be chosen on this GPU and its line, -1 for the row itself.
+ * VidRules_LightValue: what choosing it writes to cvar, NULL for nothing.
+ */
+typedef enum
+{
+	VIDLIGHT_RETRO,
+	VIDLIGHT_OFF,
+	VIDLIGHT_SOME,
+	VIDLIGHT_EFFECTS,
+	VIDLIGHT_ALL,
+	VIDLIGHT_COUNT
+} vidlight_t;
+
+#define VIDRT_SWITCHES 5
+
+int VidRules_Light(const char *renderer, int available, float presentation, const float sw[VIDRT_SWITCHES]);
+const char *VidRules_LightName(int light);
+int VidRules_LightListed(int light);
+vidrule_t VidRules_LightRule(int light, const char *renderer, int available, int modemask);
+const char *VidRules_LightValue(int light, const char *cvar);
+
+/*
+ * The other settings of the ray tracing pages (TASK195): every r_rt_*
+ * setting that changes the look and is not in rt_controls, and the scaler,
+ * its scale and HDR, which have their rows on other pages (VIDAT_ELSEWHERE)
+ * and are here for what a saved set holds. A row with part 1 or 2 is one
+ * number of a pair (r_rt_sun_angles: pitch, yaw), min to max by step; part 3
+ * is the debug view, one *_show cvar at 1 at a time (VidRules_DebugView). A
+ * choice row's step i is the value min + i * step. VidRules_TuneItem greys a
+ * row with its reason (effect_on as for VidRules_RTItem).
  */
 #define VIDTUNE_PART_DEBUG 3
 
@@ -424,13 +448,6 @@ const char *VidRules_RTStatus(const char *renderer, int available, float present
 #define VIDTUNE_EFFECT_ACCUM -2
 #define VIDTUNE_ACCUM_ROWS 4
 
-/*
- * The most rows the tuning screen holds (videomenu.c sizes its arrays by
- * it): vidrules.c asserts at compile time that rt_tune fits, so a row past
- * it fails the build instead of being left off the screen.
- */
-#define VIDTUNE_MAX_ROWS 12
-
 int VidRules_TuneNum(void);
 const vidrt_control_t *VidRules_TuneControl(int i);
 vidrule_t VidRules_TuneItem(int i, const char *renderer, int available, int effect_on);
@@ -440,8 +457,8 @@ const char *VidRules_DebugView(int v);
 
 /*
  * The tuning cvars a preset holds and the A/B toggle swaps (TASK195):
- * every row of the ray-tracing screen and every tuning row that is not
- * the debug view or a restart, each cvar once, with its default.
+ * every row of rt_controls and every row of rt_tune that is not the debug
+ * view, each cvar once, with its default, whichever page has its row.
  */
 int VidRules_PresetNum(void);
 const char *VidRules_PresetCvar(int i, const char **def);
