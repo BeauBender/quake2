@@ -8,9 +8,9 @@
  *
  * =======================================================================
  *
- * The face cases test_rm_model.c and test_sw_model.c
- * share (FIX17, defects D10 and D12 of docs/audits/asset-loaders.md).
- * Each includes its renderer's loader whole and then this file, which
+ * The face cases of test_rm_model.c (FIX17, defects D10 and D12 of
+ * docs/audits/asset-loaders.md), which each renderer's test shared while
+ * there were several. It includes the loader whole and then this file, which
  * hands the real Mod_LoadBrushModel a map built in memory: one room node
  * and FB_FACES faces, all of one kind or of a few kinds in turn. A kind
  * is 16 x 16 units unless it says otherwise, so 2 x 2 light samples of 3
@@ -35,12 +35,10 @@
 /*
  * What a loader does where the renderers differ. FB_RANGE_WHY: it refuses a
  * face without a finite range, with this text; undefined: it loads the face
- * and gives it no size. FB_WARP_WHY and FB_WARP_HALF_WHY: the text that
- * refuses a warped face of too many edges, and of too many in a half.
+ * and gives it no size. FB_WARP_WHY: the text that refuses a warped face of
+ * too many edges, or of too many in a half. FB_WARP_CUTS: a count of the
+ * faces that were copied and handed on to be cut, which tells the two apart.
  */
-#ifndef FB_WARP_WHY
-#define FB_WARP_WHY "warp face with"
-#endif
 
 enum { FB_FACES = 64, FB_SURFEDGES = 160, FB_LIGHT = 512, FB_KINDS = 4 };
 
@@ -464,7 +462,7 @@ fb_build_turned_wall(void)
  * A face with no range on an axis that a light map can have: NaN and
  * infinity, and a coordinate that is finite and beyond what the loader
  * computes with. No tool writes one, and a map from a server can hold
- * one. It gets no size on that axis (soft raises 0 to 16), and its size
+ * one. It gets no size on that axis, and its size
  * on the other axis is the one it has. The Metal renderer refuses the map
  * instead (FB_RANGE_WHY).
  */
@@ -614,7 +612,7 @@ fb_sky_cases(void)
 	fb_loads(SURF_SKY, 4, 1, INT_MAX, 12, -1);
 }
 
-/* a face of extent 0 has one row of samples; soft raises the extent to 16 and reads two */
+/* a face of extent 0 has one row of samples; a renderer that raises the extent to 16 reads two */
 static void
 fb_narrow_cases(void)
 {
@@ -664,7 +662,7 @@ static entity_t fb_ent;
 static void
 fb_light_world(void)
 {
-	/* the engine's table is as long (cl_view.c), and soft reads the styles 255 in it, too */
+	/* the engine's table is as long (cl_view.c) */
 	static lightstyle_t white[MAX_LIGHTSTYLES];
 	static cvar_t one = {.value = 1};
 
@@ -755,13 +753,74 @@ fb_light_point_far_cases(void)
 	fb_light_point_corner(s, 0);
 	fb_light_point_corner(t, 0);
 }
+
+/*
+ * The same coordinates over a face that loads, for it is 2^-24 units wide:
+ * the first is past an int, the second fits one, but its distance from the
+ * face's texturemins does not. The point is not on that face, so it has the
+ * light of the one below. The upper face has no samples: a light point that
+ * took it for a hit would be black, and would read nothing outside the map.
+ */
+static void
+fb_light_point_past_cases(void)
+{
+	static const fb_kind_t kinds[] = {{0, 4, 1, -1, -1}, {0, 4, 1, 0, 0}};
+	static const float far[2][2] = {{268435456, -16}, {134219760, -32768}};
+	int i;
+
+	for (i = 0; i < 4; i++)
+	{
+		const int axis = i & 1;
+		const float *f = far[i / 2];
+		float corners[4][3] = {{0}}, vecs[2][4] = {{0}};
+		vec3_t p = {8, 8, 8}, color;
+		cplane_t plane;
+		mnode_t below, *top;
+
+		/* a strip along the other axis */
+		corners[1][axis] = corners[2][axis] = 1.0f / (1 << 24);
+		corners[2][!axis] = corners[3][!axis] = 16;
+		vecs[axis][axis] = f[0];
+		vecs[axis][3] = f[1];
+		vecs[!axis][!axis] = 1;
+		p[axis] = 16;
+
+		fb_build(kinds, 2, 12);
+		fb_shape(corners, vecs);
+		fb_light_world();
+
+		/* face 0 is the far one, face 1 lies 64 units under it */
+		top = mod_known[0].nodes;
+		below = *top;
+		plane = *top->plane;
+		plane.dist -= 64;
+		below.plane = &plane;
+		below.firstsurface = 1;
+		top->numsurfaces = below.numsurfaces = 1;
+		top->children[1] = &below;
+
+		T_CHECK(mod_known[0].surfaces[0].samples == NULL);
+		T_EQ_INT(mod_known[0].surfaces[0].texturemins[axis], (int)f[1]);
+		FB_LIGHTPOINT(&fb_ent, p, color);
+		T_CHECK(color[0] > 0.6f);
+
+		/* and on the far face the walk ends, in the dark */
+		p[axis] = 0;
+		FB_LIGHTPOINT(&fb_ent, p, color);
+		T_CHECK(color[0] == 0);
+
+		FB_WORLD = NULL;
+		fb_free();
+	}
+}
 #endif
 
 /*
  * D10: a renderer that cuts a warped face cuts one of 60 edges at most, and
- * copies them into an array of 64 first. A half that a cut leaves has 60 at most too.
+ * copies them into an array of 60 first: one with more is refused before
+ * that. A half that a cut leaves has 60 at most too.
  */
-static inline void
+static void
 fb_warp_cases(void)
 {
 	static const char why[] = FB_WARP_WHY;
@@ -770,11 +829,6 @@ fb_warp_cases(void)
 	static const float vecs[2][4] = {{1, 0, 0, 0}, {0, 1, 0, 0}};
 	static const fb_kind_t taken = {SURF_WARP, 40, 1, -1, -1};
 	static const fb_kind_t refused[] = {{SURF_WARP, 44, 1, -1, -1}, {SURF_WARP, 60, 1, -1, -1}};
-#ifdef FB_WARP_HALF_WHY
-	static const char *const halves[] = {FB_WARP_HALF_WHY, FB_WARP_HALF_WHY};
-#else
-	static const char *const halves[] = {"numverts = 66", "numverts = 90"};
-#endif
 	/* more than 9999 units from the origin on each axis */
 	static const float far[2][4][3] = {
 		{{20000, 20000, 20000}, {20064, 20000, 20000}, {20064, 20064, 20000}, {20000, 20064, 20000}},
@@ -785,8 +839,10 @@ fb_warp_cases(void)
 
 	fb_loads(SURF_WARP, 4, 1, -1, 0, -1);
 	fb_loads(SURF_WARP, 60, 1, -1, 0, -1);
+	FB_WARP_CUTS = 0;
 	fb_refused(SURF_WARP, 61, 1, -1, 0, why);
 	fb_refused(SURF_WARP, FB_SURFEDGES, 1, -1, 0, why);
+	T_EQ_INT(FB_WARP_CUTS, 0);
 
 	fb_build(&taken, 1, 0);
 	fb_shape(zigzag, vecs);
@@ -796,7 +852,9 @@ fb_warp_cases(void)
 	{
 		fb_build(&refused[i], 1, 0);
 		fb_shape(zigzag, vecs);
-		fb_built_refused(halves[i]);
+		FB_WARP_CUTS = 0;
+		fb_built_refused(why);
+		T_EQ_INT(FB_WARP_CUTS, 1);
 	}
 
 	for (i = 0; i < (int)ARRLEN(far); i++)

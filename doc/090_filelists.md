@@ -26,9 +26,7 @@ level.
 # Top level directory
 # -------------------
 
-# Renderer libraries:
-/ref_soft.dylib
-# macOS only:
+# Renderer library, macOS only:
 /ref_metal.dylib
 /ref_metal.metallib
 

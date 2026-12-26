@@ -27,7 +27,6 @@
 typedef enum
 {
 	VIDREF_UNKNOWN,
-	VIDREF_SOFT,
 	VIDREF_METAL
 } vidref_t;
 
@@ -85,7 +84,6 @@ typedef enum
 	VIDSCR_FULLSCREEN,
 	VIDSCR_DISPLAY,
 	VIDSCR_VSYNC,
-	VIDSCR_RENDERER,
 	VIDSCR_COUNT
 } vidscr_t;
 

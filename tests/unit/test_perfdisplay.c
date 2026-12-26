@@ -21,8 +21,8 @@
 #include "test.h"
 #include "../../src/client/header/perfdisplay.h"
 
-#define NREFS 3
-static const char *refs[NREFS] = { "metal", "soft", "mylib" };
+#define NREFS 2
+static const char *refs[NREFS] = { "metal", "mylib" };
 
 /* TASK334: the performance display's values read from the two cvars and written back */
 TEST(perfdisplay_index)
@@ -115,9 +115,9 @@ TEST(perfdisplay_next_cycles_rule)
 	T_EQ_INT(PerfDisplay_Next(VIDPERF_HUD, "metal"), VIDPERF_OFF);
 
 	/* another renderer skips the HUD, and leaves it for off when it is set */
-	T_EQ_INT(PerfDisplay_Next(VIDPERF_DETAILS, "soft"), VIDPERF_OFF);
-	T_EQ_INT(PerfDisplay_Next(VIDPERF_HUD, "soft"), VIDPERF_OFF);
-	T_EQ_INT(PerfDisplay_Next(VIDPERF_OFF, "soft"), VIDPERF_FPS);
+	T_EQ_INT(PerfDisplay_Next(VIDPERF_DETAILS, "mylib"), VIDPERF_OFF);
+	T_EQ_INT(PerfDisplay_Next(VIDPERF_HUD, "mylib"), VIDPERF_OFF);
+	T_EQ_INT(PerfDisplay_Next(VIDPERF_OFF, "mylib"), VIDPERF_FPS);
 
 	/* out of range steps from off */
 	T_EQ_INT(PerfDisplay_Next(-1, "metal"), VIDPERF_FPS);

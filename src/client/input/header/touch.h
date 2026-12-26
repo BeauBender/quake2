@@ -274,7 +274,7 @@ int Touch_LabelScale(const char *label, float w_px, int max_scale);
  * Precondition (TASK309, AR-12): this holds only where ref_metal placed the
  * picture under the overlay. The callers are on iOS (the touch controls,
  * Touch_Supported) and visionOS (the menu pointer), and the Makefile's iOS
- * block, which makes both, sets override STATIC_RENDERER := metal. No build
+ * block, which makes both, links ref_metal in. No build
  * error checks it; tests/check-ios.sh expects ref_metal's object. A build of
  * either with another renderer must place by its rule.
  */

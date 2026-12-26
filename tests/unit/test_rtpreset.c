@@ -230,7 +230,7 @@ TEST(rtpreset_cvars_are_the_look)
 }
 
 /*
- * Under soft most tuning cvars are not registered: a save writes no line
+ * Under a library of the player's own most tuning cvars are not registered: a save writes no line
  * for them (nor for a value a preset may not hold), a load creates none,
  * an empty value in a file is no setting, and the B side reads the row's
  * default where the current value is unset or may not reach r_rt_ab.
@@ -306,7 +306,7 @@ TEST(rtpreset_scale_row)
 	T_CHECK(VidRules_IsPresetCvar("r_metalfx_scale"));
 	T_EQ_STR(VidRules_TuneControl(last)->cvar, "r_metalfx_scale");
 	T_EQ_INT(VidRules_TuneItem(last, "metal", 0, 0).enabled, 1);
-	T_EQ_INT(VidRules_TuneItem(last, "soft", 1, 1).enabled, 0);
+	T_EQ_INT(VidRules_TuneItem(last, "mylib", 1, 1).enabled, 0);
 	T_CHECK(VidRules_TuneOverridden(last, "metal", 0, 2) && !VidRules_TuneOverridden(last, "metal", 0, 0));
 	FreshTable(1);
 	Cvar_Get("r_rt_ab", "", 0);

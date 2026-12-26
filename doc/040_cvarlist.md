@@ -8,12 +8,11 @@ have been renamed. The prefixes are:
 * No prefix: General stuff.
 * `cl_`: Client.
 * `gl_`, `gl1_`: Metal renderer; the names are older than it.
-* `metal_`: Metal renderer (macOS).
+* `metal_`: Metal renderer.
 * `ogg_`: Ogg/Vorbis music playback.
-* `r_`: Common to all renderers.
+* `r_`: Renderer.
 * `s_`: Sound system.
 * `sv_`: Server 
-* `sw_`: Software renderer.
 * `vid_`: Video backend.
 
 All cvars may be given at command line through `+set cvar value` or
@@ -522,7 +521,7 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   In the menu it applies when the page is left.
 
 * **gl_drawflat**, **gl_saturatelighting**: Names in the client's
-  table of cheat-protected cvars that no renderer reads here. In
+  table of cheat-protected cvars that nothing here reads. In
   multiplayer the client creates them with the value `0`.
 
 
@@ -594,7 +593,7 @@ In the menu each setting of this section that the menu has applies at once.
 * **cl_audiopaused**: If set to `1` the sounds pause when the game does.
 
 
-## Graphics (all renderers)
+## Graphics
 
 * **cin_force43**: If set to `1` (the default) cinematics are displayed
   with an aspect ratio of 4:3, regardless what the actual windows size
@@ -605,11 +604,7 @@ In the menu each setting of this section that the menu has applies at once.
   to cover the window, centred across and anchored at the console's
   lower edge, and what lies outside the window is cropped: the top of
   the picture on a wide window, its sides on a narrow one. On a 4:3
-  window it draws the same as `0`. The software renderer refuses a
-  picture that leaves the window, which this one does on a window narrower
-  than 4:3. It therefore always stretches (it could draw the cropped
-  rectangle on a window as wide as 4:3 or wider, but is kept the same). The renderer that is loaded decides, not
-  `vid_renderer`, which may have been changed without a `vid_restart`. Defaults to `0`. Saved with the
+  window it draws the same as `0`. Defaults to `0`. Saved with the
   configuration.
 
 * **cl_gun**: Decides whether the gun is drawn. If set to `0` the gun
@@ -620,9 +615,9 @@ In the menu each setting of this section that the menu has applies at once.
 
 * **cl_blend**: Decides whether the screen blend is drawn: the tint of
   pickups, damage, powerups and being under water. If set to `0` the
-  whole blend is dropped, its colour and its alpha, so no renderer
-  draws a tinted or darkened overlay. Before it also cleared only the
-  colour, and a renderer still drew a black overlay at the blend's
+  whole blend is dropped, its colour and its alpha, so no tinted
+  or darkened overlay is drawn. Earlier versions cleared only the
+  colour, and a black overlay was still drawn at the blend's
   alpha. Defaults to `1`.
 
 * **fov**: Sets the field of view.
@@ -700,8 +695,8 @@ In the menu each setting of this section that the menu has applies at once.
   `2`), `vid_displayindex` (one screen), `vid_highdpiaware` (always on)
   and `r_vsync` (a layer is always presented in step with the display)
   have no effect: the engine sets the first two itself when it starts
-  the video, and the video menu shows the mode, fullscreen, display,
-  vertical sync and renderer items greyed with their reasons. A change
+  the video, and the video menu shows the mode, fullscreen, display
+  and vertical sync items greyed with their reasons. A change
   of the window's size or of the safe area, as in a turn of the device,
   is followed on the next frame, with no restart of the video.
 
@@ -725,8 +720,8 @@ In the menu each setting of this section that the menu has applies at once.
 * **r_anisotropic**: Anisotropic filtering. Possible values are
   dependent on the GPU driver, most of them support `1`, `2`, `4`, `8`
   and `16`. Anisotropic filtering gives a huge improvement to texture
-  quality by a negligible performance impact. Every renderer takes
-  a change without `vid_restart`.
+  quality by a negligible performance impact. A change
+  needs no `vid_restart`.
   In the menu it applies at once.
 
 * **r_msaa_samples**: Full scene anti aliasing samples. The number of
@@ -736,7 +731,7 @@ In the menu each setting of this section that the menu has applies at once.
   try setting it to a lower value if the framerate is too low.
   Only a renderer library of your own can use it, so it is not in the
   menu. Read as the renderer starts, so a change needs `vid_restart`.
-  The software and the Metal renderer do not use it.
+  The Metal renderer does not use it.
 
 * **r_videos_unfiltered**: If set to `1`, don't use bilinear texture
   filtering on videos (defaults to `0`).
@@ -777,10 +772,10 @@ In the menu each setting of this section that the menu has applies at once.
   has 59.95hz.
 
 * **vid_gamma**: The value used for gamma correction. Higher values look
-  brighter. The software renderer takes a change at once. The Metal
+  brighter. The Metal
   renderer computes its tables at its start, so it needs a `vid_restart`.
   The brightness slider in the video menu sets it: the Metal renderer
-  restarts by itself when the page is left, with the others it applies
+  restarts by itself when the page is left; under another renderer it applies
   at once.
 
 * **r_mode**: The video mode, by its number in `r_listmodes`; `-1` is
@@ -860,8 +855,10 @@ In the menu each setting of this section that the menu has applies at once.
   only the presets' cvars and only numbers, and empties it. The first
   word, `preset=<number>:...`, is the preset applied last (`0` Performance,
   `1` Balanced, `2` Quality); it is there alone when a server had written
-  every setting. After a preset that the renderer does not start with it
-  is as it was before that one.
+  every setting. When another library than Metal runs after a preset, one
+  that `vid_renderer` named meanwhile, the settings and this are as they were before
+  that preset. Where Metal itself does not start the game ends, and the
+  preset and this stay in the configuration.
   In the menu it applies when the page is left with a preset chosen, and
   "restore my settings" at once.
 
@@ -918,33 +915,35 @@ In the menu each setting of this section that the menu has applies at once.
   scaler there is no Ray traced, and the smaller sizes of Enhanced use the
   spatial one (`r_metalfx 1`); without that one too they are left out. In
   the video menu a preset is written as the page is left, as a page is
-  opened from it, or by "apply" with another renderer, video mode or
+  opened from it, or by "apply" with another video mode or
   fullscreen. The look that was chosen is in the first word of the save,
   `preset=<number>:<r_presentation>:<r_metalfx_scale>`, with `:hdr` after it
   where Quality turned HDR on, so the preset stays
   in force when the size of the frame or the display changes. An older version wrote
   `preset=<number>` alone, which is still read.
 
-* **vid_renderer**: Selects the renderer library: `metal`, the native
-  Metal renderer and the default on macOS, or `soft`, the software
-  renderer (the default elsewhere). Any other name starts Metal, unless a
-  renderer library of that name lies beside the game's binary. `gl1` and
-  `gl3`, two renderers that were removed, always start the default, also
+* **vid_renderer**: Selects the renderer library: `metal`, the Metal
+  renderer, the default and the only one of the game. Any other name
+  starts Metal too, unless a renderer library of that name (one of your
+  own) lies beside the game's binary. `gl1`, `gl3` and `soft`, three
+  renderers that were removed, always start Metal, also
   with an old library of theirs beside the binary: the game says so and
   saves the new name, so it is said once, but at every start where an
-  `autoexec.cfg` sets the old one. When the
-  selected renderer fails to load the next one is tried, in the order
-  `metal` (macOS only), `soft`; and after `soft` the one that ran before,
-  if one did, once. The name that runs is saved. When none starts the
-  game ends with a message that says why, for each that was tried. The video menu shows a
-  name it does not know as `[Custom]`. The library
+  `autoexec.cfg` sets the old one. When a library of your own fails to
+  load, Metal is started and its name saved. When Metal does not start the
+  game ends with a message that says why, for each that was tried, and
+  the settings stay as they were. The video menu has no item for the
+  renderer. "Another renderer" in this manual is a library of your own.
+  The library
   is always one in the directory of the game's binary: a value with a
   path in it (`/`, `\`, `:` or `..`) names no renderer, whoever writes
   it. The iOS build has `metal` linked in, uses it whatever this cvar
   says and leaves the cvar as it is. The menu's renderer settings are
   those of the renderer that runs, not of the name in this cvar.
-  In the video menu it waits for "apply", which then asks whether to keep
-  it: without a yes in 15 seconds the old one is back.
+  A name typed in the console waits for `vid_restart`.
+  In the video menu it waits for the next restart that the menu makes:
+  where that is an "apply" with another mode or fullscreen, "no, go back"
+  brings the old name back too.
 
 
 ## Graphics (settings of the Metal renderer with older names)
@@ -1048,26 +1047,11 @@ The Metal renderer reads these under the names they had before it.
   disables it (Vanilla Quake II look). Default `1.0`.
 
 
-## Graphics (Software only)
-
-* **sw_gunzposition**: Z offset for the gun. In the original code this
-  was always `0`, which will draw the gun too near to the player if a
-  custom gun field of view is used. Defaults to `8`, which is more or
-  less optimal for the default gun field of view of 80.
-
-* **sw_colorlight**: enable experimental color lighting.
-
-* **sw_texture_filtering**: With `1` the edges of a texture's pixels are
-  softened with a dither pattern, `0` (the default) draws them as they are.
-  Saved with the configuration.
-  In the menu it applies at once.
-
-
-## Graphics (Metal only)
+## Graphics (the Metal renderer's own settings)
 
 The native Metal renderer, `vid_renderer metal`, is built on macOS
-only, where `make` and `make ref_metal` build it, and is listed in the
-video menu there when it is built. It draws the 2D elements, cinematics,
+by `make` and `make ref_metal`, and is linked into the iOS, iPadOS,
+tvOS and visionOS builds. It draws the 2D elements, cinematics,
 the screen blend and the world's opaque surfaces with their lightmaps,
 animated lightstyles, `gl1_overbrightbits` and dynamic lights, the sky
 box, the warped water, the translucent and the flowing surfaces, the
@@ -1134,8 +1118,8 @@ game has) is blended at a quarter, without its lightmap.
   while `metal_stats` is `0`. Defaults to `1`.
 
 * **metal_lightmap_filter**: How the Metal renderer filters the lightmaps
-  of the world. `0` (the default) is the bilinear filter every renderer
-  uses, and draws what it drew before this cvar existed. `1` filters each
+  of the world. `0` (the default) is the usual bilinear
+  filter, and draws what it drew before this cvar existed. `1` filters each
   lightmap sample with a cubic B-spline (four bilinear taps), which
   smooths light gradients and shadow edges and removes the diamond
   pattern the bilinear filter leaves on them. Every tap stays half a
@@ -1144,7 +1128,7 @@ game has) is blended at a quarter, without its lightmap.
   brighter than the brightest or darker than the darkest luxel around the
   sample. A face with no lightmap, and the flowing surfaces, are not
   filtered either way. Only `0` and `1` are values: any other value is
-  `0`. Other renderers do not have it. Saved with the
+  `0`. Saved with the
   configuration; applies from the next frame.
 
 * **metal_2d_sharp**: How the Metal renderer samples the 2D pictures (HUD,
@@ -1156,7 +1140,7 @@ game has) is blended at a quarter, without its lightmap.
   the edge between two texels. Pictures on `r_nolerp_list` or drawn with
   `r_2D_unfiltered 1` are already unfiltered and are not changed, nor are
   the cinematics. Only `0` and `1` are values: any other value is `0`.
-  Other renderers do not have it. Saved with the configuration; applies
+  Saved with the configuration; applies
   from the next frame.
 
 * **metal_colorspace**: The colour space the Metal renderer tags its
@@ -1164,8 +1148,8 @@ game has) is blended at a quarter, without its lightmap.
   before: the system gives it `kCGColorSpaceSRGB` for this pixel format
   on macOS, and setting `1` and then `0` again restores that value. `1` tags the layer `kCGColorSpaceSRGB`, so the system
   converts the game's sRGB-era colours to the display's profile. Only `0`
-  and `1` are values: any other value is `0`. Other renderers do not have
-  it. Saved with the configuration; applies from the next frame. The
+  and `1` are values: any other value is `0`.
+  Saved with the configuration; applies from the next frame. The
   readback of the frame (screenshots, the pins) is taken before the
   layer's colour space comes into it and does not change. While `r_hdr 1`
   is in force, which sets the layer's colour space, the video menu's
@@ -1176,8 +1160,7 @@ game has) is blended at a quarter, without its lightmap.
   layer (`CAMetalLayer.developerHUDProperties`). `1` shows it, `0` (the
   default) turns off a HUD this setting turned on; any other value is
   `0`. A layer the setting never turned on is left as it is, so the HUD
-  of `MTL_HUD_ENABLED=1` still shows. Saved with the configuration (kept
-  under every renderer, used by the Metal renderer only); applies from
+  of `MTL_HUD_ENABLED=1` still shows. Saved with the configuration; applies from
   the next frame, without a restart. The HUD shows the GPU model, the
   resolution and frame timings, so it appears in screenshots the system
   takes of the window and in streams or recordings of it. The engine's
@@ -1187,7 +1170,7 @@ game has) is blended at a quarter, without its lightmap.
 
 * **metal_particle_cap**: How the Metal renderer limits the size of a
   particle point (`gl1_particle_max_size`, 40 pixels by default). `0`
-  (the default) is the limit every renderer uses, and draws what it drew
+  (the default) is the usual limit, and draws what it drew
   before this cvar existed. `1` scales the limit with the height of the
   3D view (the window's height when the view fills it) like `gl1_particle_size` is scaled, by `height / 480`, so particles
   close to the camera keep the proportions they have at a height of 480
@@ -1196,7 +1179,7 @@ game has) is blended at a quarter, without its lightmap.
   the point style allows (256 pixels for smooth points, 8191 for
   squares). Without point parameters (`gl1_pointparameters 0`) particles
   are triangles and have no limit. Only `1` and `0` are
-  values: any other value is `0`. Other renderers do not have it. Saved with the
+  values: any other value is `0`. Saved with the
   configuration; applies from the next frame.
 
 * **r_2d_brightness**: The brightness of the menu, the status bar, the
@@ -1223,7 +1206,7 @@ game has) is blended at a quarter, without its lightmap.
 
 * The Metal renderer takes over what a player had set for the renderer
   `gl3` of an earlier version, once (`vid_gl3_taken`), the first time the game
-  is started with Metal, not when it is chosen in the menu: `gl3_particle_size` and
+  is started with Metal, not at a `vid_restart`: `gl3_particle_size` and
   `gl3_particle_square` as `gl1_particle_size` and `gl1_particle_square`,
   `gl3_particle_fade_factor` as `r_particle_fade`, `gl3_intensity` as
   `gl1_intensity`, `gl3_intensity_2D` as `r_2d_brightness`, `gl3_usefbo` as
@@ -1259,12 +1242,12 @@ picture is the same as before these cvars existed.
 
 The video menu has an item for each of them (the scaler, its scale, frame
 generation and the denoiser), on the "renderer options..." page of the
-video menu, with the lighting items of each renderer. No item is hidden: one
+video menu, with the lighting items. No item is hidden: one
 that the renderer that runs or the GPU does not have is greyed out, cannot be
 changed, and shows the reason in the status bar when the cursor is on it.
 The items write their cvars at once, and the renderer takes them at the next
-frame, but for "color intensity" and "min. light level" under
-Metal, for which it restarts when the page is left. A scaler mode that
+frame, but for "color intensity" and "min. light level",
+for which it restarts when the page is left. A scaler mode that
 `r_metalfx_modes` lacks is
 marked `(n/a)` and skipped; the scaler of the ray tracing "tuning..." page
 skips it too.
@@ -1280,12 +1263,11 @@ one moment with all that was on the screen then: a flash of damage or the tint
 of being under water stays in it until the view is drawn anew. In a network game
 a new `fov` shows when the server has answered. In a paused game a new `fov`,
 or the field of view that a new window shape gives, shows when the menu closes. A timed demo and the
-settings optimizer draw every frame, and so do the other renderers.
+settings optimizer draw every frame.
 
 Under the scale the page says the size the 3D view is drawn at and the size
 it is shown at, in pixels: "drawn at 1280x720, shown at 2560x1440", or
-"drawn and shown at 2560x1440" where nothing is enlarged, with the other
-renderers too. The sizes are those of the frame behind the menu, so a change
+"drawn and shown at 2560x1440" where nothing is enlarged. The sizes are those of the frame behind the menu, so a change
 of the scale or the scaler shows as soon as the view is drawn anew (above), and one that waits for a restart
 shows after it. Without a map there is no 3D view, and the line says so.
 With the debug cvar `r_norefresh 1` the line keeps the last view's size. On a
@@ -1330,8 +1312,7 @@ again on its way to the screen, and the line does not say so.
   device cannot build a pipeline of the 16-bit path it says so with one
   line, the frame that needed it is not shown, and `1` draws as `0`
   until the next renderer start (`vid_restart`), which tries the 16-bit
-  path again. Other
-  renderers do not have it. Saved with the configuration; applies from
+  path again. Saved with the configuration; applies from
   the next frame. `metal_hdr_info` prints the layer's state.
   The video menu has an item for it, "HDR", on the "renderer options..."
   page after the colour space, and the tuning screen of the ray-tracing
@@ -1404,7 +1385,7 @@ again on its way to the screen, and the line does not say so.
   the console says once to run it again.
   Defaults to `0`. Read when a model loads, so a change applies after
   `vid_restart` (or on the next map for a model not yet loaded). Saved
-  with the configuration. Other renderers do not have it.
+  with the configuration.
   In the menu it applies when the page is left, with a graphics preset
   that changes it.
 
@@ -1446,15 +1427,14 @@ again on its way to the screen, and the line does not say so.
   The Retro and Ray traced presentations read it in place of your value
   without writing it (`r_presentation`): Retro as `0`, Ray traced as `2`
   while the view is scaled down, `0` on a GPU without the temporal scaler.
-  Other renderers do not have it. Saved with the configuration; applies
+  Saved with the configuration; applies
   from the next frame.
   In the menu it applies at once.
 
 * **r_metalfx_interp**: Frame generation with `MTLFXFrameInterpolator`,
   a development option. Frame generation is not built yet: on every GPU
   `1` is set back to `0` with a line in the console (on a GPU without the
-  interpolator the line says so). Defaults to `0`. Other renderers do not
-  have it. Saved with the configuration.
+  interpolator the line says so). Defaults to `0`. Saved with the configuration.
   In the menu it applies at once.
 
 * **r_gpu**: Read only, set by the Metal renderer when it starts: the
@@ -1463,7 +1443,7 @@ again on its way to the screen, and the line does not say so.
   the GPU is expected to draw (`vid_preset_saved`). A value written to it is
   put back, and a server's line may not write it (it is player-only, as
   `nextserver` is). A server you play on can read it, as it can most cvars.
-  Under other renderers it is not set. Not saved with the
+  Under another renderer it is not set. Not saved with the
   configuration.
 
 * **r_metalfx_modes**: Read only, set by the Metal renderer when it
@@ -1473,7 +1453,7 @@ again on its way to the screen, and the line does not say so.
   and `16` (the frame interpolator). The menu uses it to grey out what the
   GPU lacks, and to pick what a graphics preset sets. A value written to it
   is put back, and a server's line may not write it (it is player-only, as
-  `nextserver` is). `1` where MetalFX is missing; under other renderers it
+  `nextserver` is). `1` where MetalFX is missing; under another renderer it
   is not set.
 
 * **r_metalfx_scale**: The size the 3D view is drawn at with a scaler, as
@@ -1500,7 +1480,7 @@ again on its way to the screen, and the line does not say so.
   frame is enlarged again on its way to the screen, which is not in it. The
   line of the video menu's renderer options is made from it. A value written
   to it is replaced as the next view is drawn; `r_norefresh 1` draws none.
-  Empty before the first map; not saved. Not set under other renderers.
+  Empty before the first map; not saved. Not set under another renderer.
 
 * **r_presentation**: The Metal renderer's presentation, the look of the
   whole picture, as one number; the "presentation" item of the video menu
@@ -1588,8 +1568,7 @@ again on its way to the screen, and the line does not say so.
   device cannot run, Enhanced or Ray traced without ray tracing or one
   not in this build, runs stock and says why
   (`ref_metal: presentation: stock; r_presentation 1 (enhanced) reads 0:
-  no ray tracing on this device`), and the cvar keeps its value. Other
-  renderers ignore it. The video menu and the Ray tracing screen show the
+  no ray tracing on this device`), and the cvar keeps its value. The video menu and the Ray tracing screen show the
   cvar's value, so after a console `set` without a `vid_restart` they can
   differ from the mode that runs until the restart. Saved with the
   configuration.
@@ -1600,7 +1579,7 @@ again on its way to the screen, and the line does not say so.
   16-bit pixels as they are; any other value averages each pixel with
   its right, lower and lower-right neighbours after the quantize (a 2 x
   2 box, kept inside the 3D view). Read every frame; has no effect under
-  another presentation or another renderer. Saved with the configuration.
+  another presentation. Saved with the configuration.
 
 * **r_retro_gamma**: The gamma curve of the Metal renderer's *Retro*
   presentation (`r_presentation 2`), applied to the 3D view after the
@@ -1608,7 +1587,7 @@ again on its way to the screen, and the line does not say so.
   none; `1` raises each channel to the power `1 / 1.15` and `2` to `1 /
   1.3`, brightening the dark tones. Any other value counts as `0` (a
   fraction is truncated). Read every frame; has no effect under another
-  presentation or another renderer. Saved with the configuration.
+  presentation. Saved with the configuration.
 
 The `r_rt_*` cvars belong to the Metal renderer's ray tracing, which is
 being built: `r_rt_shadows` is its first effect, `r_rt_ao` its second, `r_rt_water` its third and `r_rt_sun` its fourth; with `r_rt_stats` set, the renderer
@@ -1684,7 +1663,7 @@ is.
   `2` (the default) or `1`, which costs less and makes the darkening
   grainier. A value below `1.5` counts as `1`, one above as `2`, one that
   is not a finite number as `2`. In the video menu's renderer options as
-  "AO rays", greyed on other renderers and while `r_rt_ao` is `0` as the
+  "AO rays", greyed under another renderer and while `r_rt_ao` is `0` as the
   renderer runs it (the presentation's or the A/B harness's B side's
   value where one decides it, with that as the reason). Saved
   with the configuration; applies from the next frame.
@@ -1702,7 +1681,7 @@ is.
   above, `0.33` below `0.4`); `0`, a negative value or one that is not a
   finite number counts as `0.5`. In the video menu's renderer options as
   "AO trace size" and on the Ray tracing screen as "AO scale", a choice
-  of full, 1/2 or 1/3 (the three sizes the renderer tells apart), greyed on other renderers and while `r_rt_ao` is `0`. In the renderer options the list follows `r_rt_ao` as the renderer runs it: greyed, with the reason, where the presentation (`r_presentation`) or the A/B harness's B side (`r_rt_ab`) reads it as `0`, and live where one reads it as `1`.
+  of full, 1/2 or 1/3 (the three sizes the renderer tells apart), greyed under another renderer and while `r_rt_ao` is `0`. In the renderer options the list follows `r_rt_ao` as the renderer runs it: greyed, with the reason, where the presentation (`r_presentation`) or the A/B harness's B side (`r_rt_ab`) reads it as `0`, and live where one reads it as `1`.
   Saved with the configuration; applies from the next frame.
   Can be set from Video options > Ray tracing (TASK194), live. Where the device has no ray tracing it does nothing, and the renderer says so at its start (and again after a `vid_restart`):
   `ref_metal: ray tracing: none on this device: the effect scales do nothing`.
@@ -1736,7 +1715,7 @@ is.
   there). The Metal renderer reads each tuning setting
   through it, so B shows without any of those settings being written,
   and prints a line each time it changes. Not saved with the
-  configuration. Other renderers do not have it.
+  configuration.
 
 * **r_rt_available**: A status, set by the Metal renderer when it
   starts: `1` where the device traces rays (its start-up line
@@ -1746,8 +1725,8 @@ is.
   `0`. The renderer puts the value back every frame, so a value written
   to it lasts to the next frame only (it is not read only in the sense of
   the cvar flag); a server's line may not write it (it is player-only, as
-  `nextserver` is), since the graphics presets go by it too. Under other
-  renderers nothing sets it: it keeps its last value, and the menu ignores
+  `nextserver` is), since the graphics presets go by it too. Under another
+  renderer nothing sets it: it keeps its last value, and the menu ignores
   it because the renderer is checked first. Not saved with the configuration.
 
 * **r_rt_denoiser**: The denoiser of the Metal renderer's ray-traced
@@ -2344,7 +2323,7 @@ is.
   map's value until the next world frame. The video menu reads it to know
   whether a switched-on sun runs an effect (for the scaler's and the
   accumulation's greying). A value written to it is put back at the next
-  world frame. Not set under other renderers.
+  world frame. Not set under another renderer.
 
 * **r_rt_sun_scale**: The share of the 3D view's width and height that
   `r_rt_sun` traces its rays at; not its strength, which is
@@ -3057,7 +3036,7 @@ them given the engine behaves exactly as before.
   with a non-zero exit status); when playback ends, quit so a scenario
   run is unattended; and if the renderer named
   by `vid_renderer` fails to load, stop with an error instead of falling
-  back to another renderer. While it is on, `config.cfg` and
+  back to Metal. While it is on, `config.cfg` and
   `autoexec.cfg` are neither executed nor written, and an error that
   would drop to the console (a demo that cannot be opened, for example)
   ends the engine with a non-zero exit status, as does a demo file that
@@ -3073,7 +3052,7 @@ them given the engine behaves exactly as before.
   the point of each captured frame, a string table naming the models,
   skins and pics registered, a frame index, and the values of the
   renderer cvars a replay may restore (names starting with `gl1_`,
-  `gl_`, `r_`, `sw_` or `vid_`, and `gl3_colorlight`, that are not
+  `gl_`, `r_` or `vid_`, and `gl3_colorlight`, that are not
   write-protected, latched, userinfo or serverinfo; no other cvar, so never the player's
   name or the server address book). A renderer restart is not
   recorded again. The file is streamed to disk; a failed write or a
@@ -3112,7 +3091,7 @@ them given the engine behaves exactly as before.
   live run had (the trace's cvar snapshot), so the replay needs none of
   the scenario's settings on its command line. It sets a cvar only when
   it exists in this engine, its name starts with `gl1_`, `gl_`,
-  `r_`, `sw_` or `vid_` or is `gl3_colorlight`, it is not write-protected, latched, userinfo
+  `r_` or `vid_` or is `gl3_colorlight`, it is not write-protected, latched, userinfo
   or serverinfo, it does not choose the renderer, the window, the
   display mode or a library (`vid_renderer`, `vid_fullscreen`, `r_mode`
   and the like), and its value is printable text; everything else in
@@ -3134,7 +3113,7 @@ them given the engine behaves exactly as before.
 ## Environment variables
 
 These are read from the process environment, not from the console, and
-are not cvars. They belong to the Metal renderers.
+are not cvars. They belong to the Metal renderer.
 
 * **MTL_GPU_TIME**: When set (to anything, even empty) before the
   Metal renderer starts, it prints one line to standard error for each

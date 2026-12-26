@@ -20,8 +20,7 @@ So the binary directory should look somehow like this:
 * /path/to/quake2/
   * quake2
   * q2ded
-  * ref_soft.dylib
-  * ref_metal.dylib (and *ref_metal.metallib*, macOS only)
+  * ref_metal.dylib and *ref_metal.metallib* (macOS only)
   * baseq2/
     * game.dylib
   * xatrix/
@@ -30,18 +29,19 @@ So the binary directory should look somehow like this:
 
 Portmanbeau Quake II will get the directory, the `quake2` executable is in,
 from the system and then look in that directory (and nowhere else!) for
-the `ref_*.dylib` renderer libraries. It will look for `game.dylib` there
+the renderer library, `ref_metal.dylib`, or the `ref_<name>.dylib` of your
+own that `vid_renderer` names. It will look for `game.dylib` there
 first, but if it's not found in the binary directory, it will look for
 it in all directories that are also searched for game data.  This is for
 better compatibility with mods that might ship their own game library.
 
 We want all binaries to be in the same directory to ensure that people
 don't accidentally update only parts of their Portmanbeau Quake II
-installation, so they'd end up with a new quake2 executable and old
-renderer libraries (`ref_*.dylib`) and report weird bugs.
+installation, so they'd end up with a new quake2 executable and an old
+renderer library (`ref_metal.dylib`) and report weird bugs.
 
 The static build (`make STATIC_MODULES=1 ...`, see the
-[Installation Guide](020_installation.md)) links the game and one renderer
+[Installation Guide](020_installation.md)) links the game and the renderer
 into the *quake2* executable and has no such libraries.
 
 

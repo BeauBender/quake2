@@ -562,6 +562,8 @@ TEST(math_helpers)
 	t_text_printf(&pin, "NextPow2gt: %u %u\n", NextPow2gt(16), NextPow2gt(17));
 
 	VectorSet(v, 3, 4, 12);
+	VectorSet(u, 3, 4, 13);
+	T_CHECK(VectorCompare(v, v) && !VectorCompare(v, u));
 	t_text_printf(&pin, "VectorLength(3 4 12) = %.4f\n", r4(VectorLength(v)));
 	{
 		/* Argument evaluation order is unspecified: normalise first. */

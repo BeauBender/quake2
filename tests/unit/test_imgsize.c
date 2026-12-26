@@ -629,34 +629,6 @@ TEST(imgsize_pcx_planes)
 
 /* ---- the renderer-side decisions ---- */
 
-TEST(imgsize_resize_and_scale2x_bytes)
-{
-	size_t n = 7;
-
-	/* at the cap: accepted, four bytes a pixel */
-	T_CHECK(IMGSIZE_ResizeBytes(8192, 8192, &n));
-	T_CHECK(n == ((size_t)1 << 28));
-	T_CHECK(IMGSIZE_Scale2xBytes(8192, 8192, &n));
-	T_CHECK(n == ((size_t)1 << 28));
-
-	/* one past it: refused, the output untouched */
-	n = 7;
-	T_CHECK(!IMGSIZE_ResizeBytes(8193, 8192, &n));
-	T_CHECK(!IMGSIZE_ResizeBytes(8192, 8193, &n));
-	T_CHECK(!IMGSIZE_Scale2xBytes(8193, 8192, &n));
-	T_CHECK(!IMGSIZE_Scale2xBytes(8192, 8193, &n));
-	T_CHECK(n == 7);
-
-	/* not positive, and a stock size */
-	T_CHECK(!IMGSIZE_ResizeBytes(0, 8, &n));
-	T_CHECK(!IMGSIZE_ResizeBytes(8, -1, &n));
-	T_CHECK(!IMGSIZE_Scale2xBytes(0, 8, &n));
-	T_CHECK(IMGSIZE_ResizeBytes(64, 64, &n));
-	T_EQ_INT((int)n, 64 * 64 * 4);
-	T_CHECK(IMGSIZE_Scale2xBytes(64, 64, &n));
-	T_EQ_INT((int)n, 64 * 64 * 4);
-}
-
 TEST(imgsize_replacement_fits)
 {
 	size_t n = 7;

@@ -159,7 +159,7 @@ main(void)
 		1e9f, NAN, INFINITY, -INFINITY };
 	const int paths[] = { RM_RTG_NONE, RM_RTG_COMPUTE, RM_RTG_RENDER };
 	const float users[] = { 0.0f, 1.0f, 0.5f, 2.0f, -1.0f, NAN, INFINITY, -INFINITY };
-	const char *const others[] = { "gl1", "gl3", "soft", "", NULL };
+	const char *const others[] = { "gl1", "soft", "mylib", "", NULL };
 	int decided = 0, rows = 0;
 
 	/* the enums: the same value for each mode, and as many modes */

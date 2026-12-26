@@ -11,7 +11,7 @@
  * The size of a face's light map in ref_metal (FIX475): the one the light
  * tool wrote, for faces where another way of rounding gives another. The
  * faces are those of fb_size_cases (tests/unit/facebounds.h, where the
- * loaders of ref_metal and ref_soft run them). tests/check-ref-metal.sh copies the real text of
+ * loader of ref_metal runs them). tests/check-ref-metal.sh copies the real text of
  * Mod_CalcSurfaceExtents of rm_model.c into extents_body.c, which this
  * file includes; the whole loader, with two of these faces, is in
  * rm_lightload_test.c (test_turned).
@@ -89,7 +89,7 @@ main(void)
 {
 	/* the third edge is stored the other way round, as a face's neighbour has it */
 	static int surfedges[4] = {1, 2, -3, 4};
-	static medge_t edges[5] = {{{0, 0}, 0}, {{0, 1}, 0}, {{1, 2}, 0}, {{3, 2}, 0}, {{3, 0}, 0}};
+	static medge_t edges[5] = {{{0, 0}}, {{0, 1}}, {{1, 2}}, {{3, 2}}, {{3, 0}}};
 	int i, checks = 0, failures = 0;
 
 	for (i = 0; i < (int)(sizeof(faces) / sizeof(faces[0])); i++)

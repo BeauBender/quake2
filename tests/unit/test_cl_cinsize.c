@@ -357,31 +357,16 @@ cin_frame(const char *running, const char *wanted, int bits)
 	return cin_log;
 }
 
-/* What the software renderer is asked for, and what the others are, as before. */
-#define CIN_SOFT8 "palette cinematic\nfill 0 0 120 300 colour 5\nfill 520 0 120 300 colour 5\n" \
+/* What a renderer is asked for: the edges black, and the palette of the picture. */
+#define CIN_ASKED8 "palette cinematic\nfill 0 0 120 300 colour 0\nfill 520 0 120 300 colour 0\n" \
 	"picture 120 0 400 300 of 320x240 at 8\n"
-#define CIN_SOFT32 "palette cinematic\npalette game\nfill 0 0 120 300 colour 5\nfill 520 0 120 300 colour 5\n" \
-	"picture 120 0 400 300 of 320x240 at 32\n"
-#define CIN_OTHER8 "palette cinematic\nfill 0 0 120 300 colour 0\nfill 520 0 120 300 colour 0\n" \
-	"picture 120 0 400 300 of 320x240 at 8\n"
-#define CIN_OTHER32 "palette cinematic\nfill 0 0 120 300 colour 0\nfill 520 0 120 300 colour 0\n" \
+#define CIN_ASKED32 "palette cinematic\nfill 0 0 120 300 colour 0\nfill 520 0 120 300 colour 0\n" \
 	"picture 120 0 400 300 of 320x240 at 32\n"
 
 TEST(cinematic_of_each_renderer)
 {
-	T_EQ_STR(cin_frame("soft", "soft", 8), CIN_SOFT8);
-	T_EQ_STR(cin_frame("soft", "soft", 32), CIN_SOFT32);
-	T_EQ_STR(cin_frame("metal", "metal", 8), CIN_OTHER8);
-	T_EQ_STR(cin_frame("metal", "metal", 32), CIN_OTHER32);
-}
-
-/* a static build keeps an archived name, and any build has another one between a change of vid_renderer and the vid_restart */
-TEST(cinematic_follows_the_renderer_that_runs)
-{
-	T_EQ_STR(cin_frame("metal", "soft", 8), CIN_OTHER8);
-	T_EQ_STR(cin_frame("metal", "soft", 32), CIN_OTHER32);
-	T_EQ_STR(cin_frame("mylib", "soft", 8), CIN_OTHER8);
-	T_EQ_STR(cin_frame("metal", "soft", 32), CIN_OTHER32);
-	T_EQ_STR(cin_frame("soft", "metal", 8), CIN_SOFT8);
-	T_EQ_STR(cin_frame("soft", "vk", 32), CIN_SOFT32);
+	T_EQ_STR(cin_frame("metal", "metal", 8), CIN_ASKED8);
+	T_EQ_STR(cin_frame("metal", "metal", 32), CIN_ASKED32);
+	T_EQ_STR(cin_frame("mylib", "metal", 8), CIN_ASKED8);
+	T_EQ_STR(cin_frame("mylib", "metal", 32), CIN_ASKED32);
 }

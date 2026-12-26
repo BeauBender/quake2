@@ -39,31 +39,23 @@ extern int key_linepos;
 void
 DrawStringScaled(int x, int y, const char *s, float factor)
 {
-	const int left = x;
-
 	while (*s)
 	{
 		Draw_CharScaled(x, y, *s, factor);
 		x += 8*factor;
 		s++;
 	}
-
-	SCR_DirtyRect(left, y, x - left, 8*factor);
 }
 
 void
 DrawAltStringScaled(int x, int y, const char *s, float factor)
 {
-	const int left = x;
-
 	while (*s)
 	{
 		Draw_CharScaled(x, y, *s ^ 0x80, factor);
 		x += 8*factor;
 		s++;
 	}
-
-	SCR_DirtyRect(left, y, x - left, 8*factor);
 }
 
 void
@@ -632,11 +624,6 @@ Con_DrawNotify(void)
 		v += 8;
 	}
 
-	if (v)
-	{
-		SCR_AddDirtyPoint(0, 0);
-		SCR_AddDirtyPoint(viddef.width - 1, v);
-	}
 }
 
 /*
@@ -674,18 +661,14 @@ Con_DrawConsole(float frac)
 	}
 
 	/* draw the background: stretched to the window, or with con_backaspect 1
-	   at 4:3 and cropped, which the software renderer cannot draw when the
-	   window is narrower than 4:3 (it refuses a rectangle that leaves the
-	   window); the renderer that is loaded decides, not vid_renderer */
+	   at 4:3 and cropped */
 	{
 		int bx, by, bw, bh;
-		int keep43 = Con_BackKeep43(con_backaspect->value, VID_RunningRenderer());
+		int keep43 = Con_BackKeep43(con_backaspect->value);
 
 		Con_BackRect(viddef.width, viddef.height, lines, keep43, &bx, &by, &bw, &bh);
 		Draw_StretchPic(bx, by, bw, bh, "conback");
 	}
-	SCR_AddDirtyPoint(0, 0);
-	SCR_AddDirtyPoint(viddef.width - 1, lines - 1);
 
 	Com_sprintf(version, sizeof(version), DISPLAYNAME " v%s", YQ2VERSION);
 

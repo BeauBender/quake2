@@ -36,10 +36,6 @@ VidRules_Renderer(const char *name)
 	{
 		return VIDREF_UNKNOWN;
 	}
-	if (Q_stricmp(name, "soft") == 0)
-	{
-		return VIDREF_SOFT;
-	}
 	if (Q_stricmp(name, "metal") == 0)
 	{
 		return VIDREF_METAL;
@@ -54,8 +50,7 @@ VidRules_Screen(vidplat_t plat, vidscr_t item)
 		"the screen's own size",
 		"always the whole screen",
 		"one screen",
-		"always on",
-		"metal is linked in"
+		"always on"
 	};
 
 	if (((int)item < 0) || ((int)item >= VIDSCR_COUNT))
@@ -127,8 +122,7 @@ HasAnyScaler(int modemask)
 const char *
 VidRules_Cvar(viditem_t item, const char *renderer)
 {
-	const vidref_t r = VidRules_Renderer(renderer);
-	const int metal = (r == VIDREF_METAL);
+	const int metal = (VidRules_Renderer(renderer) == VIDREF_METAL);
 
 	switch (item)
 	{
@@ -141,8 +135,7 @@ VidRules_Cvar(viditem_t item, const char *renderer)
 		case VIDITEM_COLORLIGHT:
 			return metal ? "gl3_colorlight" : NULL;
 		case VIDITEM_FILTER:
-			return metal ? "gl_texturemode" :
-				(r == VIDREF_SOFT) ? "sw_texture_filtering" : NULL;
+			return metal ? "gl_texturemode" : NULL;
 		case VIDITEM_MFX_SCALER:
 			return metal ? "r_metalfx" : NULL;
 		case VIDITEM_MFX_SCALE:
@@ -252,7 +245,7 @@ VidRules_Item(viditem_t item, const char *renderer, int modemask, int scaler)
 			return (vidrule_t){ 0, "Metal renderer only" };
 
 		case VIDITEM_FILTER:
-			if (ref == VIDREF_METAL || ref == VIDREF_SOFT)
+			if (ref == VIDREF_METAL)
 			{
 				return ok;
 			}

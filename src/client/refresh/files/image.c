@@ -23,8 +23,7 @@
  * The image loading shared by the renderers: the search for a picture,
  * a sky or a wall texture, the high-colour replacements (r_retexturing),
  * which imgdecode.c decodes (tga, png, jpg), and the helpers the
- * renderers convert, scale and resample with. ResizeSTB resamples with
- * stb_image_resize, see https://github.com/nothings/stb
+ * renderers convert and scale with.
  *
  * =======================================================================
  */
@@ -36,10 +35,6 @@
 #include "imgdecode.h"
 #include "imgsize.h"
 #include "skyorder.h"
-
-// include resize implementation
-#define STB_IMAGE_RESIZE_IMPLEMENTATION
-#include "stb_image_resize.h"
 
 /*
  * Add extension to file name
@@ -94,19 +89,6 @@ LoadDecoded(const char *origname, const char* type, byte **pic, int *width, int 
 	Com_DPrintf("%s() loaded: %s\n", __func__, filename);
 
 	return true;
-}
-
-qboolean
-ResizeSTB(const byte *input_pixels, int input_width, int input_height,
-			  byte *output_pixels, int output_width, int output_height)
-{
-	if (stbir_resize_uint8(input_pixels, input_width, input_height, 0,
-			       output_pixels, output_width, output_height, 0, 4))
-	{
-		return true;
-	}
-
-	return false;
 }
 
 /* 8 looks good for smoothed textures with whole width as rstep */
@@ -390,8 +372,7 @@ LoadHiColorImage(const char *name, const char* namewe, const char *ext,
 	 * first. Here and not in GetSkyImage, as that asks for the .tga
 	 * and this loader then tries the .tga before the .png for any name.
 	 * Only the file reads are here, skyorder.h decides (the order and
-	 * the asset size: the stock face's, as the software renderer draws
-	 * a sky face 256 texels a row). No PNG, or a smaller one: the order
+	 * the asset size, the stock face's). No PNG, or a smaller one: the order
 	 * below, unchanged.
 	 */
 	if (type == it_sky && LoadDecoded(namewe, "png", &pic, &width, &height))

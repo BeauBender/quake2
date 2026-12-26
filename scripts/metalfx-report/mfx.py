@@ -227,8 +227,8 @@ def plan(options, cvars, scenarios):
     rows, skipped = [], []
     live = []
     for sc in sorted(scenarios):
-        # only a cvar of a renderer feature gates a scenario; the others (the software renderer's, say)
-        # are set for the renderers that have them and are harmless to the rest
+        # only a cvar of a renderer feature gates a scenario; the others are
+        # harmless where no renderer has them
         gone = sorted(c for c in scenarios[sc] if c not in cvars and c.startswith(GATING_PREFIXES))
         if gone:
             skipped.append(("*", sc, "absent cvar in the scenario: " + " ".join(gone)))

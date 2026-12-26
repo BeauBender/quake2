@@ -14,8 +14,8 @@
  *
  * =======================================================================
  *
- * The size decisions of the image loaders (pcx.c, wal.c, image.c and the
- * software renderer's sw_image.c), as pure functions with no state, so
+ * The size decisions of the image loaders (pcx.c, wal.c and
+ * image.c), as pure functions with no state, so
  * that the unit suite reaches each one. Every product is computed in 64
  * bits and compared with a cap before any `int` or allocation sees it
  * (the pattern R_Convert8to32 uses).
@@ -124,28 +124,6 @@ IMGSIZE_BodyFits(int64_t size, int64_t ofs, int width, int height,
 	}
 
 	return (size - ofs) >= (int64_t)bytes;
-}
-
-/*
- * The soft renderer's resize buffer: `width` by `height` at four bytes a
- * pixel, the size it will resize an image to. Returns 1 and the byte
- * count, or 0 (over the cap, or not positive) and leaves *bytes alone.
- */
-static inline int
-IMGSIZE_ResizeBytes(int width, int height, size_t *bytes)
-{
-	return IMGSIZE_Bytes(width, height, 4, bytes);
-}
-
-/*
- * The soft renderer's 2x buffer for an 8-bit `width` by `height` image:
- * the doubled picture is 4 * width * height bytes, and the source size is
- * the one held to the cap.
- */
-static inline int
-IMGSIZE_Scale2xBytes(int width, int height, size_t *bytes)
-{
-	return IMGSIZE_Bytes(width, height, 4, bytes);
 }
 
 /*

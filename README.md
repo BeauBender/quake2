@@ -13,8 +13,8 @@ Screenshot: Quake II © id Software, rendered by this engine from a legally
 owned copy of the game data, which is not included. This project is not
 affiliated with or endorsed by id Software, Bethesda or Microsoft.
 
-Portmanbeau Quake II is Quake II for Apple platforms, with a native Metal
-renderer as its primary engine. It is a fork of
+Portmanbeau Quake II is Quake II for Apple platforms, drawn by a native
+Metal renderer. It is a fork of
 [Yamagi Quake II](https://github.com/yquake2/yquake2), which descends from
 Icculus Quake II and id Software's Quake II source release, so the game,
 its maps and its rules are id Software's. The fork keeps gameplay, the
@@ -40,8 +40,8 @@ Game data is not in this repository and is required to run anything; see
 [doc/020_installation.md](doc/020_installation.md).
 
 Gameplay, the network protocol and savegames are unchanged in every mode,
-and no mode changes the game module, whose API is unchanged. The look is unchanged in the default setup: the stock
-renderers, and the Metal renderer with its default presentation, Stock.
+and no mode changes the game module, whose API is unchanged. The look is unchanged in the default setup, the
+presentation Stock.
 Every other look and effect below is optional.
 
 ## What this fork adds
@@ -51,14 +51,13 @@ it on and where it is documented; cvars are described in
 [doc/040_cvarlist.md](doc/040_cvarlist.md) and commands in
 [doc/050_commands.md](doc/050_commands.md).
 
-* **The Metal renderer, `ref_metal`.** A native renderer for macOS, also
-  linked into the iOS, iPadOS, tvOS and visionOS builds, where it is the
-  only renderer. It draws the world, models, water, sky, sprites, beams and
+* **The Metal renderer, `ref_metal`.** A native renderer for macOS, iOS,
+  iPadOS, tvOS and visionOS, and the only renderer of the game on each of
+  them. It draws the world, models, water, sky, sprites, beams and
   particles, and its frames are checked against recorded ones
   (record and replay of renderer frames,
-  [doc/100_renderpins.md](doc/100_renderpins.md)). On macOS it is the default
-  renderer. See "Graphics
-  (Metal only)" in [doc/040_cvarlist.md](doc/040_cvarlist.md) and the plan
+  [doc/100_renderpins.md](doc/100_renderpins.md)). See "Graphics (the Metal
+  renderer's own settings)" in [doc/040_cvarlist.md](doc/040_cvarlist.md) and the plan
   in [docs/plans/ref-metal-native.md](docs/plans/ref-metal-native.md).
 * **Ray tracing.** Hardware-accelerated effects layered on the stock
   lighting, on a GPU that reports ray-tracing support (Apple GPU family 6
@@ -150,8 +149,8 @@ it on and where it is documented; cvars are described in
   Metal renderer unable to start. PNG, JPEG and TGA textures are decoded
   with Apple's ImageIO. See [CLAUDE.md](CLAUDE.md) and
   [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md).
-* **Static modules.** `make STATIC_MODULES=1 STATIC_RENDERER=metal client`
-  links the game and one renderer into the executable, with no `dlopen`.
+* **Static modules.** `make STATIC_MODULES=1 client`
+  links the game and the Metal renderer into the executable, with no `dlopen`.
   It is the way to the platforms that forbid loading code at run time; a
   code mod in a game directory is not loaded in that build.
 * **MD5 models in the Metal renderer.** `import_md5 <pak>` copies the
@@ -166,8 +165,9 @@ Removed, to shrink what has to be trusted
 
 * HTTP downloads and libcurl
 * the OpenAL sound backend; SDL audio is the only backend
-* the older hardware renderers; Metal is the only one, beside the
-  software renderer
+* the older renderers; Metal is the only one, and the game does not run
+  on a system without it. The dedicated server and the game library still
+  build on other systems
 * zip pack files; packs are `.pak` only
 * CMake and the Windows build scripts; GNU Make is the only build
 * SDL2 support; SDL3 is the only SDL
@@ -225,7 +225,7 @@ never be committed to this repository.
 1. Build the engine:
 
    ```sh
-   make                      # client, server, game and the renderers, into release/
+   make                      # client, server, game and the renderer, into release/
    make server game          # the parts that need no SDL
    scripts/test.sh           # the gate; every commit must pass it
    ```

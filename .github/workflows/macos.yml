@@ -167,7 +167,7 @@ jobs:
         make -j3 METAL_SHADERS=no
     - name: Static modules
       run: |
-        # The STATIC_MODULES=1 client (game and soft renderer linked in, no
+        # The STATIC_MODULES=1 client (game and Metal linked in, no
         # dylib) against the artifact: otool, nm, strings. SDL is built by
         # the step above. The gate runs the cheaper default of this check.
         tests/check-static-modules.sh --full
@@ -179,6 +179,8 @@ jobs:
       run: |
         # Toolchain-only line coverage; fails below scripts/coverage-floor.
         scripts/coverage.sh
+    # The package has no shader library (METAL_SHADERS=no above: the runner has
+    # no Metal compiler), so it cannot start a game. It shows that the program links.
     - name: Create testbuild package
       run: |
         # Create release directory tree
@@ -438,7 +440,7 @@ jobs:
         # C and Objective-C sources are compiled, the shaders are not
         # (they are not analysed anyway). CodeQL does not analyse
         # Objective-C, so the .m files are not covered.
-        make -j4 client server game ref_soft ref_metal METAL_SHADERS=no
+        make -j4 client server game ref_metal METAL_SHADERS=no
     - name: Perform CodeQL Analysis
       uses: github/codeql-action/analyze@b96794f015dfd88f77b49b1c93e0fa7110f94c63 # v4.38.0
       with:
