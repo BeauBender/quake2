@@ -9,35 +9,28 @@ on or the account it runs under.
   never hold a host name or an account name. Git's `user.email` is the GitHub
   noreply address.
 - **The holder.** A marker records its holder as `<token>/agent/<session>`.
-  The token is `m-` and 12 hex digits. It is random rather than derived from
+  The token is letters and digits only. It is random rather than derived from
   any name, stable per machine, and kept only on that machine, outside this
-  repository. An agent knows its own markers by its token. A marker with any
-  other token belongs to another agent.
-- **Until the loop tooling writes the token itself.** Run every call that
-  writes a marker with the machine's identity shim directory first on `PATH`.
-  In that directory, `hostname` prints the token and `whoami` prints `agent`.
-  These are the calls that write a marker with this repository's loop settings
-  (`.claude/dev-loop.json`: cards in GitHub Issues, `vsm.durable` false):
-  - `claim-card.sh` `claim`, `heartbeat`, `release` and `adopt`;
-  - `cadence-due.sh claim`;
-  - `kanban.sh gate-clear`;
-  - `file-card.sh`;
-  - `ship-finish.sh`.
-
-  Two settings would add writers that push the names. Turning on
-  `vsm.durable` makes `vsm-sync.sh` publish refs named after the machine.
-  Moving the cards to the `refs` source makes `kanban.sh move` and
-  `escalate-card.sh` write the names into card refs. Neither setting changes
-  until the tooling writes the token itself.
-
-  Never put the shim on `PATH` for `scripts/test.sh`, `merge-gate.sh` or a
-  merge. They write no marker, so they need no shim; the shim could not blind
-  `tests/check-no-local-identity.sh` there anyway, since it reads the real
-  names by absolute path (`/bin/hostname -s`, `/usr/bin/id -un`).
-- **Known gap.** The loop's readers still compare a holder against the real
-  names, for example the Stop hook's list of held claims. So they report the
-  agent's own token claims as another agent's. Go by the token, not by that
-  report.
+  repository. Go by the whole holder, session included, and not by the token
+  alone: a marker that another session holds belongs to another agent.
+- **The loop tooling writes the token itself.** The `maxine-agents` plugin
+  makes the token when the machine has none, and refuses to claim a card or clear
+  a gate when it can read none. Run its scripts with no identity shim on `PATH` (a
+  directory whose `hostname` prints a token and whose `whoami` prints `agent`).
+  An earlier form of this rule asked for the shim. It is no longer needed, and
+  with it a hook that looks for the account name looks for the word `agent`,
+  which stands in every holder and in the name of every marker ref. The
+  markers are under `refs/maxine-agents/`: `claim/<ID>`, `gate-clear/<ID>`,
+  `cadence/` and `cadence-lock/`. Refs under `refs/heads/claim/` and
+  `refs/heads/gate-clear/` are from older versions.
+- **The plugin version this needs.** The loop's settings are in
+  `.claude/maxine-agents.json`. Versions 0.33.7 and 0.38.0 of the plugin read
+  that name. Version 0.30.1 does not: it takes this repository for one that
+  does not use the loop, and prints nothing about it. If the installed
+  `maxine-agents` plugin is older than 0.33.7 (`claude plugin list` shows the
+  version), do not claim, push or merge anything: tell the owner to update it
+  with
+  `claude plugin update maxine-agents@<marketplace>`, then `/reload-plugins`.
 - **How to check.** Compare against `hostname -s` and `whoami`, read at the
   time you check, with the shim off `PATH`. Never write the values down.
   - `git ls-remote origin` shows neither name in any ref name.
