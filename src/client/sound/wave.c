@@ -391,16 +391,18 @@ S_CacheLoopStart(const wavinfo_t *info, int speed, int frames)
 }
 
 qboolean
+S_StreamPlayable(int rate, int channels)
+{
+	return rate >= S_WAV_RATE_MIN && rate <= S_WAV_RATE_MAX &&
+		(channels == 1 || channels == 2);
+}
+
+qboolean
 S_VorbisWavinfo(unsigned int frames, int rate, int channels, wavinfo_t *info)
 {
 	unsigned long long bytes;
 
-	if (rate < S_WAV_RATE_MIN || rate > S_WAV_RATE_MAX)
-	{
-		return false;
-	}
-
-	if (channels < 1 || channels > 2)
+	if (!S_StreamPlayable(rate, channels))
 	{
 		return false;
 	}

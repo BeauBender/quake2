@@ -35,6 +35,17 @@
 
 #include "../../src/client/sound/sdl.c"
 
+/* for test_ogg.c, which puts music and films into the real queue */
+void
+Real_RawSamplesAt(int speed, int samples, int rate, int width, int channels, const byte *data, float volume)
+{
+	const int was = sound.speed;
+
+	sound.speed = speed;
+	Real_RawSamples(samples, rate, width, channels, data, volume);
+	sound.speed = was;
+}
+
 static char d_hint[64];                 /* the hint's value */
 static bool d_set;                      /* there is a hint, even an empty one */
 static char d_asked[64];                /* the driver the last start asked for */
