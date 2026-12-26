@@ -77,6 +77,8 @@ static const char *cvar_text = "";
 static qboolean cvar_server;
 static char written[1024];
 qboolean Cvar_ServerWrote(const char *n) { (void)n; return cvar_server; }
+qboolean Cvar_LoadWrote(const char *n) { (void)n; return false; }
+void Cvar_HoldMarks(qboolean hold) { (void)hold; }
 void
 Cvar_SetBack(const char *n, const char *v, int whose)
 {

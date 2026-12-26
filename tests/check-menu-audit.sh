@@ -67,25 +67,45 @@
 # pointer, and an assignment whose operator is on the next line. The finger
 # itself is tested in tests/menu/menukey_test.c.
 #
+# And one about the manual (TASK335 slice G). Each cvar that a menu item
+# changes has an entry in doc/040_cvarlist.md that says when the change takes
+# effect: "In the menu it applies ...", "In the video menu it waits for",
+# "applies from the next frame" or "restarts by itself when the page is left",
+# or, at the head of the entry's section,
+# "In the menu each setting of this section that the menu has applies ...". The cvars are the
+# names in backticks (the first word of each) of the table's "cvar or command"
+# column that the source knows as cvars, but for the rows that are "not a
+# setting"; and a name that
+# menu.c or videomenu.c writes as a literal must be in that column. A name of
+# small letters, digits and _ in that column that the source knows neither as a
+# cvar nor as a command is refused, so that a misspelled cvar does not drop out.
+# What it cannot see: whether the statement is true, a cvar that the menu writes
+# by a name out of a variable and that no row names, and a misspelling that has
+# a capital letter or is the name of another cvar or of a command.
+#
 # Each run ends with self-tests: eight mutated copies of the menu sources (a
 # second Menu_AddItem(&s_opt_menu, a), a new helper, a Menu_AddItem with a
 # space before its parenthesis, a helper that casts its parameter with
 # (void*), and four flags changed by an assignment) must each fail with their
-# message, and one with correct code about such flags must pass. The copies are
+# message, and one with correct code about such flags must pass; a cvar written
+# that no row names, a table with a misspelled cvar, a manual without an entry
+# and two with an entry that does not say when (one of them behind a section
+# whose head does) must fail too. The copies are
 # made with cp -RL and the appended file is rewritten, so no write follows a
 # symlink into the real sources; the child run is told apart by a value only its
 # parent sets (child-<parent pid>), so a MENU_AUDIT_SELFTEST in the environment
 # skips nothing.
 #
-# Usage: tests/check-menu-audit.sh [menu-source-dir] [table]
+# Usage: tests/check-menu-audit.sh [menu-source-dir] [table] [cvar-list]
 set -eu
 cd "$(dirname "$0")/.."
 export LC_ALL=C
 
 dir=${1:-src/client/menu}
 table=${2:-docs/menus/AUDIT.md}
+manual=${3:-doc/040_cvarlist.md}
 
-for f in "$dir/menu.c" "$dir/videomenu.c" "$dir/vidrules.c" "$dir/header/vidrules.h" "$table"; do
+for f in "$dir/menu.c" "$dir/videomenu.c" "$dir/vidrules.c" "$dir/header/vidrules.h" "$table" "$manual"; do
 	if [ ! -f "$f" ]; then
 		echo "check-menu-audit: $f is missing"
 		exit 1
@@ -364,6 +384,61 @@ for f in "$dir"/*.c; do
 	fi
 done
 
+# the names the source knows as cvars: the literal first argument of a call
+# whose name has "cvar" in it, and the rows of vidrules.c's tables
+{
+	grep -rhoE '[Cc]var[A-Za-z_]*\("[A-Za-z0-9_]+"' src "$dir" | sed 's/^.*("//; s/"$//'
+	sed -n 's/^[[:space:]]*{ "\([a-z0-9_]*\)",.*/\1/p' "$dir/vidrules.c"
+	awk 'BEGIN { for (i = 0; i < 9; i++) print "adr" i }'
+} | sort -u > "$tmpd/cvars"
+awk -F'|' '/^\|/ && $4 ~ /`/ && $7 !~ /^ not a setting/ {
+	n = split($5, t, "`")
+	for (i = 2; i <= n; i += 2) { split(t[i], w, " "); print w[1] }
+}' "$table" | sort -u > "$tmpd/named"
+comm -12 "$tmpd/named" "$tmpd/cvars" > "$tmpd/changed"
+# a name that is no cvar is a command's; force is a word of one, rt_controls a table
+{
+	grep -rhoE '(Cmd_Add[A-Za-z]*\(|stricmp\(cmd, )"[a-z0-9_]+"' src | sed 's/"$//; s/^.*"//'
+	printf '%s\n' force rt_controls
+} | sort -u > "$tmpd/commands"
+comm -23 "$tmpd/named" "$tmpd/cvars" | comm -23 - "$tmpd/commands" | grep -xE '[a-z0-9_]+' > "$tmpd/unknown" || :
+if [ -s "$tmpd/unknown" ]; then
+	sed "s|^|check-menu-audit: a name in $table that is neither a cvar nor a command: |" "$tmpd/unknown"
+	bad=1
+fi
+# (paused is the menu's own, no item's)
+grep -hoE '(Cvar_(Set|ForceSet)[A-Za-z]*\(|\.cvar = )"[A-Za-z0-9_]+"|(ItemWrite|M_FieldToCvar)\(.*, "[A-Za-z0-9_]+"' "$dir/menu.c" "$dir/videomenu.c" |
+	sed 's/"$//; s/^.*"//' | sort -u | grep -vx paused | comm -23 - "$tmpd/changed" > "$tmpd/unnamed"
+if [ -s "$tmpd/unnamed" ]; then
+	sed "s|^|check-menu-audit: a cvar the menu writes that no row of $table names: |" "$tmpd/unnamed"
+	bad=1
+fi
+# the manual: each entry's names, with 1 when it or its section's head says when
+awk '
+function flush(  h, i) {
+	i = index(e, "**:")
+	h = i ? substr(e, 1, i + 1) : ""
+	while (match(h, /\*\*[A-Za-z0-9_]+\*\*/)) {
+		print substr(h, RSTART + 2, RLENGTH - 4) "\t" (sect || e ~ says)
+		h = substr(h, RSTART + RLENGTH)
+	}
+	if (!i && e ~ /In the menu each setting of this section that the menu has applies /) { sect = 1 }
+	e = ""
+}
+BEGIN { says = "In the menu it applies |In the video menu it waits for |[Aa]pplies from the next frame|by itself when the page is left" }
+/^#/ { flush(); sect = 0; next }
+/^(\* |  [-*] )\*\*/ { flush() }
+{ sub(/^ +/, ""); e = e " " $0 }
+END { flush() }' "$manual" > "$tmpd/entries"
+while IFS= read -r c; do
+	case $(awk -F'\t' -v c="$c" '$1 == c { s = s $2 } END { print s }' "$tmpd/entries") in
+	'') echo "check-menu-audit: a menu setting with no entry in $manual: $c" ;;
+	*1*) continue ;;
+	*) echo "check-menu-audit: an entry in $manual that does not say when the menu's change applies: $c" ;;
+	esac
+	bad=1
+done < "$tmpd/changed"
+
 # selfrun FILE TEXT: this check on a copy of the sources with TEXT appended to FILE; its status in rc
 selfrun() {
 	rm -rf "${tmpd:?}/self"
@@ -373,12 +448,14 @@ selfrun() {
 	cat "${tmpd:?}/self.tmp" > "${tmpd:?}/self/$1"
 	printf '%s\n' "$2" >> "${tmpd:?}/self/$1"
 	rc=0
-	MENU_AUDIT_SELFTEST="child-$$" sh tests/check-menu-audit.sh "$tmpd/self" "$table" > "${tmpd:?}/self.out" 2>&1 || rc=$?
+	MENU_AUDIT_SELFTEST="child-$$" sh tests/check-menu-audit.sh "$tmpd/self" "$selftab" "$selfman" > "${tmpd:?}/self.out" 2>&1 || rc=$?
 }
 
 # selfcase NAME FILE TEXT MESSAGE: a copy of the sources with TEXT appended
 # to FILE must fail with MESSAGE
 nself=0
+selfman=$manual
+selftab=$table
 selfcase() {
 	selfrun "$2" "$3"
 	if [ "$rc" -ne 1 ] || ! grep -qF "$4" "$tmpd/self.out"; then
@@ -409,6 +486,22 @@ if [ "${MENU_AUDIT_SELFTEST:-}" != "child-$PPID" ]; then
 	selfcase armed-member videomenu.c "${nl}static void${nl}AuditSelfMember(selfpage_t *p)${nl}{${nl}	p->armed++;${nl}}" \
 		"$unarmed"
 
+	selfcase unnamed-cvar menu.c "${nl}static void${nl}AuditSelfWrite(void *unused)${nl}{${nl}	Cvar_SetValueByPlayer(\"self_new_cvar\", 1);${nl}}" \
+		"a cvar the menu writes that no row of $table names: self_new_cvar"
+	selftab=$tmpd/self-audit.md
+	sed 's/`r_rt_ao_range`/`r_rt_ao_rangee`/' "$table" > "$selftab"
+	selfcase unknown-name menu.c "" "a name in $selftab that is neither a cvar nor a command: r_rt_ao_rangee"
+	selftab=$table
+	selfman=$tmpd/self.md
+	sed 's/^\* \*\*fov\*\*:/* fov:/' "$manual" > "$selfman"
+	selfcase no-entry menu.c "" "a menu setting with no entry in $selfman: fov"
+	awk '/^\* \*\*/ { on = /^\* \*\*crosshair\*\*:/ } !(on && /In the menu it applies/)' "$manual" > "$selfman"
+	selfcase no-statement menu.c "" "an entry in $selfman that does not say when the menu's change applies: crosshair"
+	# r_vsync is behind the Audio section, whose head must not speak for it
+	awk '/^\* \*\*/ { on = /^\* \*\*r_vsync\*\*:/ } !(on && /In the menu it applies/)' "$manual" > "$selfman"
+	selfcase no-statement-after-section menu.c "" "an entry in $selfman that does not say when the menu's change applies: r_vsync"
+	selfman=$manual
+
 	# correct code about such flags passes, where the sources do
 	selfrun videomenu.c "${nl}static int s_self_armed = 0;${nl}${nl}static int${nl}AuditSelfReads(const selfpage_t *p)${nl}{${nl}	int armed;${nl}	const int was_armed = s_opt_armed; /* armed = 1 */${nl}${nl}	/* s_opt_armed = 1 is${nl}	   s_opt_armed = 2 */${nl}	armed = s_opt_armed == 1 || s_self_armed != 0 || p->armed >= 2; // s_opt_armed = 1${nl}	Com_Printf(\"s_opt_armed = %d, \\\"%c\\\"\", s_opt_armed, '\"');${nl}	M_SetArmed(&s_self_armed, armed);${nl}	return armed && was_armed;${nl}}"
 	if [ "$bad" -eq 0 ] && [ "$rc" -ne 0 ]; then
@@ -422,4 +515,4 @@ if [ "$bad" -ne 0 ]; then
 	echo "check-menu-audit: FAIL"
 	exit 1
 fi
-echo "check-menu-audit: ok, $(wc -l < "$tmpd/code.s" | tr -d ' ') menu items, each with one row; $(sort -u "$tmpd/given" | wc -l | tr -d ' ') flags changed by M_SetArmed alone; $nself self-tests refused"
+echo "check-menu-audit: ok, $(wc -l < "$tmpd/code.s" | tr -d ' ') menu items, each with one row; $(wc -l < "$tmpd/changed" | tr -d ' ') cvars, each with an entry that says when it applies; $(sort -u "$tmpd/given" | wc -l | tr -d ' ') flags changed by M_SetArmed alone; $nself self-tests refused"

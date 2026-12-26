@@ -467,6 +467,11 @@ int Cbuf_ExecutingServerText(void);
 /* It stays true for the rest of a server line that runs */
 /* Cbuf_DropServerText. */
 
+qboolean Cbuf_ExecutingLoad(void);
+
+/* true while a line of the config files runs that the engine loads by itself */
+/* (Qcommon_ExecConfigs), or a line that such a one queued (FIX508) */
+
 qboolean Cbuf_ExecutingLineForServer(void);
 
 /* true while a line of the player's, out of a file, an alias, a cvar or */
@@ -693,13 +698,28 @@ cvar_t *Cvar_Set(const char *var_name, const char *value);
 
 cvar_t *Cvar_SetByRenderer(const char *var_name, const char *value);
 
-/* Cvar_Set for the renderer: what it says of the GPU, r_metalfx_modes, */
-/* r_rt_available and r_gpu, goes in also while a server's line runs, which may not */
-/* write them itself (TASK193) */
+/* Cvar_Set for the renderer, outside every line, whatever line runs (TASK193, */
+/* FIX508): the value stays whose it was. Where it refuses one that the player */
+/* wrote over a server's, the value is the server's again */
 
 void Cvar_SetValueByRenderer(const char *var_name, float value);
 
 /* the same for a number, written as Cvar_SetValue writes it (TASK374) */
+
+void Cvar_RendererRead(qboolean started);
+
+/* the client calls it when the renderer has drawn a frame, and when it has */
+/* started: what it has read by then it has not refused (FIX508) */
+
+void Cvar_HoldMarks(qboolean hold);
+
+/* around writes that put another value in a cvar for a moment, and the one */
+/* that was there back: what the renderer has not read yet stays as it was */
+
+qboolean Cvar_LoadWrote(const char *var_name);
+
+/* true if the value came from the config files that the engine ran, at its */
+/* start or for another game directory, and nothing has changed it since */
 
 cvar_t *Cvar_ForceSet(const char *var_name, const char *value);
 
