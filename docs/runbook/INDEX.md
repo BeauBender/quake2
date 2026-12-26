@@ -13,6 +13,7 @@ One line per card file in this directory, in no required order: git merges this 
 - [FIX68](../runbook/FIX68.md): The shim's presented rate at 5120x2880 with display sync off
 - [FIX69](../runbook/FIX69.md): presents drained at teardown, and the shim's present wait bounded
 - [FIX474](../runbook/FIX474.md): the settings optimizer asks the renderer's rules for the weapon's shadow under Ray traced, `r_rt_denoiser 2`, a device without the spatial scaler and an `r_metalfx_scale` above 1
+- [FIX533](../runbook/FIX533.md): with the Metal renderer the 3D view behind an open menu is a still picture, drawn anew only when something that alters it changes; the marks of the view, what stays live, and what was measured
 - [FIX77](../runbook/FIX77.md): the shim's present hold count per context, and teardown's waits under one deadline
 - [FIX81](../runbook/FIX81.md): a hidden model leaves no hole in the water reflection at the default setting
 - [FIX467](../runbook/FIX467.md): "presets & defaults" opens its page on the first row, not the one it was left on; the test of the "loses Alt" rule for the player's own binding; the confirm page starts under the touch controls' "Con" button; on visionOS a pinch does nothing on a page no frame has shown

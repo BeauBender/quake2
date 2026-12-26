@@ -612,7 +612,8 @@ In the menu each setting of this section that the menu has applies at once.
   alpha. Defaults to `1`.
 
 * **fov**: Sets the field of view.
-  In the menu it applies at once.
+  In the menu it applies at once, but in a paused game the view shows it when
+  the menu closes.
 
 * **r_gunfov**: The weapons are rendered with a custom field of view,
   independently of the global **fov**, so they are not distorted at high
@@ -1173,6 +1174,9 @@ has) is not drawn.
   these, so the two counts are not added); the OpenGL 1.4 renderer's Metal shim (`gl1-metal`)
   reads this cvar once, when its context is made, for that line only.
   Defaults to `0`.
+  At shutdown one more line, `ref_metal: menu: N scenes drawn, M frames
+  without one`, counts the 3D views drawn behind an open menu and the menu's
+  frames that showed the picture of the last one, when a menu was open.
 
 * **metal_rate_start**: The seconds after the first frame ended at which
   the window of the presented-rate line of `metal_stats` begins, in the
@@ -1268,11 +1272,24 @@ Metal, for which it restarts when the page is left. A scaler mode that
 marked `(n/a)` and skipped; the scaler of the ray tracing "tuning..." page
 skips it too.
 
+With the Metal renderer the 3D view behind an open menu is a still picture,
+in a network game too, where the game itself goes on. So the effects that are
+turned on are not drawn again for each frame of a menu. The view is drawn anew when a
+setting that alters the picture changes, a moment (0.15 seconds) after the last
+key or touch, and again when the window changes its size or turns. A scaler
+or a denoiser needs several pictures to settle, so with one the view gets
+clearer over the next 32, which wait while the menu is used. The picture is of
+one moment with all that was on the screen then: a flash of damage or the tint
+of being under water stays in it until the view is drawn anew. In a network game
+a new `fov` shows when the server has answered. In a paused game a new `fov`,
+or the field of view that a new window shape gives, shows when the menu closes. A timed demo and the
+settings optimizer draw every frame, and so do the other renderers.
+
 Under the scale the page says the size the 3D view is drawn at and the size
 it is shown at, in pixels: "drawn at 1280x720, shown at 2560x1440", or
 "drawn and shown at 2560x1440" where nothing is enlarged, with the other
 renderers too. The sizes are those of the frame behind the menu, so a change
-of the scale or the scaler shows at once, and one that waits for a restart
+of the scale or the scaler shows as soon as the view is drawn anew (above), and one that waits for a restart
 shows after it. Without a map there is no 3D view, and the line says so.
 With the debug cvar `r_norefresh 1` the line keeps the last view's size. On a
 Mac with an `r_mode` below the window's pixels the frame itself is enlarged
