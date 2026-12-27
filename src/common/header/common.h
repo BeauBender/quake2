@@ -1143,6 +1143,16 @@ qboolean FS_AddPAKFromGamedir(const char *pak);
 const char* FS_GetNextRawPath(const char* lastRawPath);
 strlist_t FS_ListMods(void);
 
+/* the game library that Sys_GetGameAPI looks for in a game directory */
+#if defined(_WIN32)
+#define GAMELIBNAME "game.dll"
+#elif defined(__APPLE__)
+#define GAMELIBNAME "game.dylib"
+#else
+#define GAMELIBNAME "game.so"
+#endif
+qboolean FS_ModNeedsLibrary(const char *name);
+
 /* The game data folder a player chose on macOS (TASK361): the macOS client
    and the unit tests only, see src/common/filesystem.c. */
 #define DATADIR_FILE "datadir.path"

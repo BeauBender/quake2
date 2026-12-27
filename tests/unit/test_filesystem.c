@@ -108,6 +108,77 @@ TEST(fs_list_mods_counts_pak_files_only)
 	StrList_Free(&mods);
 }
 
+/* A mod whose game library is for another system only (FIX542). */
+TEST(fs_mod_needs_library)
+{
+	static const char ours[] = GAMELIBNAME;
+	const char *const other = strcmp(ours, "game.so") ? "game.so" : "game.dylib";
+	const struct { const char *files[2]; qboolean needs; } cases[] = {
+		{ { "a.pak" }, false },	/* data alone */
+		{ { "gamex86.dll" }, true },
+		{ { "GAMEX86.DLL" }, true },
+		{ { "game_x64.dll" }, true },
+		{ { "kmq2gamex86.dll" }, true },
+		{ { "gamei386.so" }, true },
+		{ { other }, true },
+		{ { ours }, false },
+		{ { "gamex86.dll", ours }, false },
+		{ { "gamex86.dll/x.txt" }, false },	/* a directory */
+		{ { "gamex86.dll", va("%s/x.txt", ours) }, true },
+		{ { "gamex86.txt", "endgame.dll" }, false },
+	};
+
+	for (int i = 0; i < ARRLEN(cases); i++)
+	{
+		char mod[32], path[MAX_QPATH];
+
+		Com_sprintf(mod, sizeof(mod), "t_lib%d", i);
+
+		for (int j = 0; j < 2 && cases[i].files[j]; j++)
+		{
+			Com_sprintf(path, sizeof(path), "data/%s/%s", mod, cases[i].files[j]);
+			t_write_file(path, "", 0);
+		}
+
+		if (FS_ModNeedsLibrary(mod) != cases[i].needs)
+		{
+			t_fail(__FILE__, __LINE__, "case %d, %s", i, cases[i].files[0]);
+		}
+	}
+
+	/* the base game's library is the program's own, whatever lies there */
+	t_write_file("data/" BASEDIRNAME "/gamex86.dll", "", 0);
+	T_CHECK(!FS_ModNeedsLibrary(BASEDIRNAME));
+	unlink(va("%s/data/" BASEDIRNAME "/gamex86.dll", t_tmpdir()));
+	T_CHECK(!FS_ModNeedsLibrary("t_nothing_there"));
+}
+
+/* Another system's library in the directory that is searched first, and this
+   system's in a later one: the engine loads that one. */
+static void
+library_elsewhere_child(void *arg)
+{
+	(void)arg;
+	t_write_file("libcd/t_libelse/gamex86.dll", "", 0);
+	FS_ShutdownFilesystem();
+	Cvar_ForceSet("cddir", va("%s/libcd", t_tmpdir()));
+	FS_InitFilesystem();
+	T_CHECK(FS_ModNeedsLibrary("t_libelse"));
+
+	t_write_file("data/t_libelse/" GAMELIBNAME, "", 0);
+	T_CHECK(!FS_ModNeedsLibrary("t_libelse"));
+}
+
+TEST(fs_mod_library_in_another_directory)
+{
+	char out[8192];
+
+	if (t_expect_exit(library_elsewhere_child, NULL, out, sizeof(out)) != 0)
+	{
+		t_fail(__FILE__, __LINE__, "%s", out);
+	}
+}
+
 /* Loads a file through the VFS as a C string ("<missing>" if absent). */
 static const char *
 load(const char *name)

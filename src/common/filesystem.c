@@ -2008,6 +2008,68 @@ FS_ListMods(void)
 	return list;
 }
 
+/* gamex86.dll, game_x64.dll, gamei386.so, kmq2gamex86.dll: a game library
+   by its name, for whichever system. */
+static qboolean
+FS_IsGameLibrary(const char *path)
+{
+	const char *name = strrchr(path, '/') + 1;
+	const char *ext = strrchr(name, '.');
+
+	if (!Q_strncasecmp(name, "kmq2", 4))
+	{
+		name += 4;
+	}
+
+	return ext && !Q_strncasecmp(name, "game", 4) &&
+		(!Q_stricmp(ext, ".dll") || !Q_stricmp(ext, ".so") || !Q_stricmp(ext, ".dylib")) &&
+		Sys_IsFile(path);
+}
+
+/*
+ * True for a mod whose directories hold a game library, and none that this
+ * program would load (Sys_GetGameAPI): it would run with the library of the
+ * base game, without its own monsters and items (FIX542).
+ */
+qboolean
+FS_ModNeedsLibrary(const char *name)
+{
+	qboolean other = false;
+	char path[MAX_OSPATH];
+
+	/* the base game's library comes with the program */
+	if (!Q_stricmp(name, BASEDIRNAME))
+	{
+		return false;
+	}
+
+	for (fsRawPath_t *search = fs_rawPath; search; search = search->next)
+	{
+		strlist_t files;
+
+#ifndef STATIC_MODULES /* which loads no library */
+		Com_sprintf(path, sizeof(path), "%s/%s/%s", search->path, name, GAMELIBNAME);
+
+		if (Sys_IsFile(path))
+		{
+			return false;
+		}
+#endif
+
+		Com_sprintf(path, sizeof(path), "%s/%s/*", search->path, name);
+		files = FS_ListFiles(path, 0, 0);
+
+		for (int i = 0; i < files.num && !other; i++)
+		{
+			other = FS_IsGameLibrary(files.data[i]);
+		}
+
+		StrList_Free(&files);
+	}
+
+	return other;
+}
+
 /*
  * Directory listing.
  */
@@ -2855,6 +2917,47 @@ FS_DataDirMounted(const char *dir)
 }
 
 /*
+ * True for the folder of the 2023 edition, whose levels this game cannot
+ * load. It is known by its files, since a folder can be renamed: the
+ * edition's own archive, or its game library without the one that every
+ * original game for Windows has beside pak0.pak (FIX542).
+ */
+static qboolean
+FS_Is2023Edition(const char *dir)
+{
+	char path[MAX_OSPATH + 32];
+
+	Com_sprintf(path, sizeof(path), "%s/Q2Game.kpf", dir);
+
+	if (Sys_IsFile(path))
+	{
+		return true;
+	}
+
+	Com_sprintf(path, sizeof(path), "%s/%s/game_x64.dll", dir, BASEDIRNAME);
+
+	if (!Sys_IsFile(path))
+	{
+		return false;
+	}
+
+	Com_sprintf(path, sizeof(path), "%s/%s/gamex86.dll", dir, BASEDIRNAME);
+
+	return !Sys_IsFile(path);
+}
+
+/* The line in the console about a folder that is not used, or should not be.
+   which says where its name is from. */
+static void
+FS_PrintWrongDataDir(const char *dir, const char *which)
+{
+	Com_Printf(FS_Is2023Edition(dir) ?
+		"The 2023 edition of Quake II is in '%s'%s. This game cannot load its "
+		"levels: use the folder of the original game.\n" :
+		"The game data is not in '%s'%s.\n", dir, which);
+}
+
+/*
  * Puts dir on the search path, behind every other directory, when its
  * baseq2/pak0.pak is a pack file and the game's data is found with it. Else
  * the search path is what it was.
@@ -2871,7 +2974,7 @@ FS_UseDataDir(const char *dir)
 	n = snprintf(pak, sizeof(pak), "%s/%s/pak0.pak", dir, BASEDIRNAME);
 
 	if (!FS_DataDirValid(dir) || n < 0 || (size_t)n >= sizeof(pak) ||
-		!Sys_IsFile(pak) || (f = Q_fopen(pak, "rb")) == NULL)
+		FS_Is2023Edition(dir) || !Sys_IsFile(pak) || (f = Q_fopen(pak, "rb")) == NULL)
 	{
 		return false;
 	}
@@ -2908,6 +3011,12 @@ FS_FindGameData(void)
 {
 	char dir[MAX_OSPATH];
 
+	/* used all the same: who types a folder may know why */
+	if (datadir[0] != '\0' && FS_Is2023Edition(datadir))
+	{
+		FS_PrintWrongDataDir(datadir, ", given on the command line");
+	}
+
 	if (datadir[0] != '\0' || is_portable || Cvar_VariableValue("dedicated") || FS_HasGameData())
 	{
 		return false;
@@ -2921,7 +3030,7 @@ FS_FindGameData(void)
 			return false;
 		}
 
-		Com_Printf("The game data is not in '%s', the folder chosen before.\n", dir);
+		FS_PrintWrongDataDir(dir, ", the folder chosen before");
 	}
 
 	return COM_Argc() == 1;
@@ -2937,7 +3046,7 @@ FS_WrongDataDirText(const char *dir, char *text, size_t len)
 	static const char again[] = "Choose the folder that baseq2 is in. "
 		"Choose a folder that holds only Quake II, because the game can "
 		"load any folder in it as a mod, and a mod runs code.";
-	char pak[MAX_OSPATH + 32], shown[320];
+	char pak[MAX_OSPATH + 32], up[MAX_OSPATH + 4], shown[320];
 	const char *end = dir;
 
 	if (!FS_DataDirValid(dir))
@@ -2959,6 +3068,19 @@ FS_WrongDataDirText(const char *dir, char *text, size_t len)
 	}
 
 	Com_sprintf(shown, sizeof(shown), "%s%s", (end == dir) ? "" : "...", end);
+
+	Com_sprintf(pak, sizeof(pak), "%s/pak0.pak", dir);
+	Com_sprintf(up, sizeof(up), "%s/..", dir);
+
+	/* or its folder baseq2: the one a step up would be refused next */
+	if (FS_Is2023Edition(dir) || (Sys_IsFile(pak) && FS_Is2023Edition(up)))
+	{
+		Com_sprintf(text, len, "This is the 2023 edition of Quake II, whose levels "
+			"this game cannot load:\n%s\n\nChoose the folder of the original "
+			"game. In Steam's copy it is the one that the folder rerelease is "
+			"in. %s", shown, strstr(again, "Choose a "));
+		return;
+	}
 
 	Com_sprintf(pak, sizeof(pak), "%s/%s/pak0.pak", dir, BASEDIRNAME);
 
@@ -2996,7 +3118,16 @@ FS_AskGameData(fsAskDataDir_t ask)
 	char text[1024];
 	dataDirAnswer_t answer;
 
-	Sys_MissingDataMessage(NULL, text, sizeof(text));
+	/* a folder chosen before that was refused as the 2023 edition: say so */
+	if (FS_ReadDataDir(dir, sizeof(dir)) && FS_Is2023Edition(dir))
+	{
+		FS_WrongDataDirText(dir, text, sizeof(text));
+	}
+	else
+	{
+		Sys_MissingDataMessage(NULL, text, sizeof(text));
+	}
+
 	Com_Printf("%s\n", text);
 
 	while ((answer = ask(text, dir, sizeof(dir))) == DATADIR_CHOSEN)
@@ -3013,7 +3144,7 @@ FS_AskGameData(fsAskDataDir_t ask)
 			return answer;
 		}
 
-		Com_Printf("The game data is not in '%s'.\n", dir);
+		FS_PrintWrongDataDir(dir, "");
 		FS_WrongDataDirText(dir, text, sizeof(text));
 	}
 
