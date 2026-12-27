@@ -132,6 +132,7 @@ exempt() { # path check
 		".github/scripts/macos-xcode.sh docs/runbook/PERF15.md" | \
 		"scripts/metalfx-report/mfx.py docs/plans/bench-harness.md" | \
 		"scripts/upscale-report/report.py docs/plans/high-resolution.md" | \
+		"scripts/release-mac.sh doc/020_installation.md" | "scripts/release-mac.sh doc/070_packaging.md" | \
 		"scripts/coverage-check.sh doc/085_unittests.md" | "tests/check-coverage-floor.sh doc/085_unittests.md") return 0 ;;
 	"tests/check-image-decoder-selftest.sh docs/runbook/FIX201.md" | \
 		"tests/check-metal-struct-copies.sh docs/runbook/TASK328.md" | "tests/check-require-guards.sh docs/runbook/FIX115.md" | \

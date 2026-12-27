@@ -50,6 +50,10 @@ scripts/pins/rtvar.py|1|doc|doc/040_cvarlist.md, no text of the short check
 scripts/pins/rtvar.py|8|os.listdir(...|a self-test's scratch, and stores of pins
 scripts/prune-branches.sh|1|git diff --raw --no-abbrev --no-renames "$base" "$1"|run by hand and by a workflow; its check has scratch repositories
 scripts/readers-of.sh|2|git diff --no-renames ...|a list for a person; its check has scratch repositories
+scripts/release-mac-check.sh|3|find . ...|the contents of a disk image
+scripts/release-mac.sh|1|cp -R "$built" "$app"|the built app
+scripts/release-mac.sh|2|ditto ...|the built app; a list of tools
+scripts/release-mac.sh|1|git archive -o "$work/tree.tar" "$sha"|the tree that the app is built from, whose Makefile reads no text
 scripts/test.sh|3|git diff ...|the names of the changed paths, for the selection of the gate
 scripts/test.sh|1|git log --format= --name-only ...|the same
 scripts/test.sh|1|git ls-files -z --others ...|the same
@@ -107,6 +111,8 @@ tests/check-ref-metal.sh|1|grep -rlF 'SDL_GetWindowSafeArea(' "$1"|src/, and scr
 tests/check-ref-metal.sh|1|grep -rqw 'rm_rtt_wblur' "$rm_dir"|src/client/refresh/metal
 tests/check-ref-metal.sh|1|os.listdir(readers)|src/client/refresh/metal/common
 tests/check-ref-metal.sh|3|os.walk(top)|src/client/menu, and src/client/refresh/metal
+tests/check-release-mac.sh|1|an archive"|a message of the script that is tested
+tests/check-release-mac.sh|1|ditto git hdiutil otool plutil xattr|a list of tools
 tests/check-require-guards.sh|1|for _e in "$root"/* "$root"/.[!.]*|links to the whole tree, for one other check in it: each is judged by its own lines
 tests/check-require-guards.sh|1|git archive "$real_git"|a stand-in of git that has no archive
 tests/check-static-modules.sh|1|docs/decisions/0008|a message
