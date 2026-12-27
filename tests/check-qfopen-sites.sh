@@ -9,10 +9,15 @@
 # a call of creat (mode "creat"), and a line with O_WRONLY, O_RDWR, O_CREAT
 # or O_APPEND (mode "open"). Renames and removals are not opens and are not
 # counted. What the scan sees is a write-mode call of one of those names with
-# the name and its opening parenthesis on one line. Known limits, not seen:
+# the name and its opening parenthesis on one line. This is a check of text:
+# it helps an author who forgets a guard, and it does not stop one who means
+# to hide an open. Known limits, not seen:
 # the name and "(" on different lines; a function pointer assigned "= fopen"
-# and called through; open() with its flags in a macro (a #define line
-# is skipped and open is not a listed name); and any file under src/ that is
+# and called through, or a macro that stands for fopen; fopen64 and popen;
+# open() with its flags in a macro (a #define line is skipped and open is not
+# a listed name) or as a number (open(x, 0x601, 0644)); a code line that starts
+# with "*" and a space (* (FILE **)p = fopen(x, "w");), which is read as a
+# comment; and any file under src/ that is
 # not .c, .m or .h (.mm, .cc and .cpp are not scanned; src holds none today).
 # A line is a comment only when it starts with /*, //, */ or "*" then a space
 # or the end of the line, or lies between a /* left open on an earlier line
@@ -51,14 +56,13 @@
 # not count, and neither does a guard whose if line or return sits in an
 # #if, #ifdef or #ifndef region (a directive is read with its comments
 # removed, so /**/ #if 0 opens one), which may not be compiled (CLAUDE.md:
-# FS_CreatePath refuses "..", Q_fopen does not). Known limit, not seen: a
-# function name defined twice in one file (under #ifdef _WIN32 / #else, say)
-# is one function to the scan, so a guard in one definition counts for an
-# open in the other; TASK294 (#1010) carries it, and these two, also not
-# seen: a "\" continuation on a directive line is not joined, so the next
-# line (an #endif, say) is read as a line of its own; and a macro that
-# redefines the validator (#define FS_SafeRelativeName(x) 1) is not seen,
-# like the "= fopen" alias above. The last three validators
+# FS_CreatePath refuses "..", Q_fopen does not). A guard counts only for the
+# opens of its own definition, when a name is defined twice in one file, and
+# not when its condition holds a "?" or a comma outside inner parentheses, or
+# its { } block a goto. A line that ends in "\" is read as one with the next.
+# A #define of FS_SafeRelativeName, RTP_NameOk, CL_DownloadFilter or strstr
+# in a scanned file is refused. Known limit: a goto that jumps over a guard
+# is not seen. The last three validators
 # cannot be checked by text and are what a person writes down.
 # The site list is compared with the baseline in both directions: a site
 # without a line and a line without a site both fail. Needs no compiler, no
@@ -151,7 +155,7 @@ scan()
 			if (v == "" || x == "") return 0
 			if (x == v) return 1
 			for (r = 1; r < s; r++) {
-				if (fn[r] != fn[s] || cm[r]) continue
+				if (df[r] != df[s] || cm[r]) continue
 				t = code[r]
 				if (!match(t, /(^|[^A-Za-z0-9_])(Com_sprintf|Q_snprintf|snprintf|sprintf|Q_strlcpy|strlcpy|strncpy|strcpy)[ \t]*\(/)) continue
 				# split the arguments of the builder as callargs does; one of
@@ -168,7 +172,7 @@ scan()
 		}
 		function site(s, mode, v,   i, kinds) {
 			kinds = ""
-			for (i = 1; i < s; i++) if (gl[i] != "" && fn[i] == fn[s] && index("," kinds ",", "," gl[i] ",") == 0) {
+			for (i = 1; i < s; i++) if (gl[i] != "" && df[i] == df[s] && index("," kinds ",", "," gl[i] ",") == 0) {
 				if (gl[i] == "dotdot-test" && !bound(i, s, v)) continue
 				kinds = kinds (kinds == "" ? "" : ",") gl[i]
 			}
@@ -186,20 +190,29 @@ scan()
 			d = net(code[i]); e = i
 			while (d > 0 && e < i + 10 && e < NR) { e++; if (!cm[e]) d += net(code[e]) }
 			if (d != 0 || trim(code[e]) !~ /\)$/) return 0
+			# a ?: or a comma can throw the answer of the validator away
+			if (callargs(i, substr(trim(code[i]), 5)) != 1 || A[1] ~ /\?/) return 0
 			for (j = e + 1; j <= NR && (cm[j] || trim(code[j]) == ""); j++) ;
-			if (j > NR || fn[j] != fn[i]) return 0
+			if (j > NR || df[j] != df[i]) return 0
 			if (ret(j)) return 1
 			if (trim(code[j]) != "{") return 0
 			ind = indent(raw[i]); ok = 0; prev = "{"
-			for (r = j + 1; r <= NR && fn[r] == fn[i]; r++) {
+			for (r = j + 1; r <= NR && df[r] == df[i]; r++) {
 				if (cm[r] || trim(code[r]) == "") continue
+				if (code[r] ~ /(^|[^A-Za-z0-9_])goto[ \t]/) return 0
 				if (trim(code[r]) == "}" && indent(raw[r]) == ind) return ok
 				if (indent(raw[r]) == ind "\t" && ret(r) && prev ~ /[;{}]$/) ok = 1
 				prev = trim(code[r])
 			}
 			return 0
 		}
-		{ raw[NR] = $0 }
+		# a line that ends in a backslash goes on in the next one, as in C: the
+		# text is joined on the first line and the others are left empty
+		{
+			if (more) { raw[head] = raw[head] $0; raw[NR] = ""; joined[head] = 1 }
+			else { head = NR; raw[NR] = $0 }
+			more = sub(/\\[ \t\r]*$/, "", raw[head])
+		}
 		END {
 			inblock = 0; cur = ""; pp = 0
 			for (i = 1; i <= NR; i++) {
@@ -225,19 +238,24 @@ scan()
 				if (!cm[i] && unclosed) inblock = 1
 				if (!cm[i] && raw[i] ~ /^[A-Za-z_][A-Za-z0-9_]*[ \t]*\(/) {
 					name = raw[i]; sub(/[ \t]*\(.*/, "", name)
-					if (name != "if" && name != "while" && name != "for" && name != "switch" && name != "return") cur = name
+					if (name != "if" && name != "while" && name != "for" && name != "switch" && name != "return") { cur = name; nd++ }
 				}
 				if (!cm[i] && raw[i] ~ /^[A-Za-z_][A-Za-z0-9_ \t\*]*[ \t\*][A-Za-z_][A-Za-z0-9_]*\(/ && raw[i] !~ /;[ \t]*$/ && raw[i] !~ /^(typedef|extern|return|else)/) {
-					name = raw[i]; sub(/\(.*/, "", name); sub(/.*[ \t\*]/, "", name); cur = name
+					name = raw[i]; sub(/\(.*/, "", name); sub(/.*[ \t\*]/, "", name); cur = name; nd++
 				}
-				fn[i] = cur
+				# df[i]: which definition line i is in; a name can have two
+				fn[i] = cur; df[i] = nd
 				# ppd[i]: how many #if, #ifdef or #ifndef regions line i is in;
 				# a directive is read with its comments removed
 				d = trim(code[i])
 				if (!cm[i] && d ~ /^#[ \t]*if/) pp++
 				ppd[i] = pp
 				if (!cm[i] && d ~ /^#[ \t]*endif/ && pp > 0) pp--
-				if (raw[i] ~ /^}/) cur = ""
+				if (!cm[i] && match(d, /^#[ \t]*define[ \t]+(FS_SafeRelativeName|RTP_NameOk|CL_DownloadFilter|strstr)([^A-Za-z0-9_]|$)/)) {
+					name = substr(d, 1, RLENGTH); sub(/^#[ \t]*define[ \t]+/, "", name); sub(/[^A-Za-z0-9_]$/, "", name)
+					printf "MACRO\t%s\t%s\n", file, name
+				}
+				if (raw[i] ~ /^}/) { cur = ""; nd++ }
 			}
 			for (i = 1; i <= NR; i++) {
 				# a guard in an #if region may not be compiled: it does not count
@@ -257,13 +275,14 @@ scan()
 			for (s = 1; s <= NR; s++) {
 				if (cm[s]) continue
 				line = code[s]
-				if (line ~ /O_(WRONLY|RDWR|CREAT|APPEND)/ && line !~ /^[ \t]*#/) site(s, "open", "")
+				if (line ~ /O_(WRONLY|RDWR|CREAT|APPEND)/ && (joined[s] || line !~ /^[ \t]*#/)) site(s, "open", "")
 				rest = line
 				while (match(rest, /(^|[^A-Za-z0-9_])(Q_fopen|fopen|freopen|fdopen|creat|SDL_IOFromFile)[ \t]*\(/)) {
 					name = substr(rest, RSTART, RLENGTH); sub(/^[^A-Za-z_]/, "", name); sub(/[ \t]*\($/, "", name)
 					rest = substr(rest, RSTART + RLENGTH)
-					# a declaration or definition of the name itself, not a call
-					if (raw[s] ~ ("^[A-Za-z_][A-Za-z0-9_ \t*]*[ \t*]" name "[ \t]*\\(")) continue
+					# a declaration or definition of the name itself, not a call;
+					# a statement keyword before the name makes it a call
+					if (raw[s] !~ /^(return|else|do)[ \t]/ && raw[s] ~ ("^[A-Za-z_][A-Za-z0-9_ \t*]*[ \t*]" name "[ \t]*\\(")) continue
 					na = callargs(s, rest)
 					if (name == "creat") mode = "creat"
 					else if (na < 2) mode = "?"
@@ -304,7 +323,10 @@ fi
 
 files=$(cd "$root" && find src -type f \( -name '*.c' -o -name '*.m' -o -name '*.h' \) | LC_ALL=C sort)
 # shellcheck disable=SC2086
-(cd "$root" && scan $files) < /dev/null > "${tmp:?}/sites.txt"
+(cd "$root" && scan $files) < /dev/null > "${tmp:?}/scan.txt"
+grep '^SITE' "${tmp:?}/scan.txt" > "${tmp:?}/sites.txt" || true
+awk -F '\t' '$1 == "MACRO" { print "check-qfopen-sites: " $2 " defines the validator " $3 " as a macro"; n = 1 }
+	END { exit n }' "${tmp:?}/scan.txt" || fail=1
 [ -s "${tmp:?}/sites.txt" ] || bad "no write site in $root/src, so nothing was checked"
 # the validator column of the baseline is checked below; the key is the first three
 awk -F '\t' '{ print $2 "\t" $3 "\t" $4 }' "${tmp:?}/sites.txt" | LC_ALL=C sort > "${tmp:?}/site-keys.txt"
@@ -359,8 +381,10 @@ if [ -z "${QFOPEN_NO_SELFTEST:-}" ] && [ "$fail" -eq 0 ]; then
 	}
 
 	# runcase LABEL EXPECTED-TEXT: the copy must be refused with that text
+	cases=0
 	runcase()
 	{
+		cases=$((cases + 1))
 		_o=$(QFOPEN_NO_SELFTEST=1 QFOPEN_ROOT="${scratch:?}" QFOPEN_BASELINE="${scratch:?}/baseline.txt" sh "$here/tests/check-qfopen-sites.sh" 2>&1) && _rc=0 || _rc=$?
 		if [ "$_rc" -eq 0 ]; then
 			bad "self-case '$1' was accepted"
@@ -521,12 +545,47 @@ if [ -z "${QFOPEN_NO_SELFTEST:-}" ] && [ "$fail" -eq 0 ]; then
 		seen == 1 && /^\t{$/ { print "#else\n\t{\n#endif"; seen = 2 }' "${scratch:?}/src/client/cl_main.c" > "${scratch:?}/x.c" && mv "${scratch:?}/x.c" "${scratch:?}/src/client/cl_main.c"
 	runcase "the guard's if line inside #if 0" "without FS_SafeRelativeName"
 
+	# TASK294. guardcase LABEL TEXT AWK: CL_Record_f rewritten by AWK, in which
+	# g is 1 on the guard, 2 on its "{", 3 on its return, 4 on its "}"
+	guardcase()
+	{
+		mkcopy
+		awk 'index($0, "if (!FS_SafeRelativeName(Cmd_Argv(1)))") { on = 1 }
+			{ g = 0 }
+			on { g = /if \(/ ? 1 : /^\t{$/ ? 2 : /return;/ ? 3 : /^\t}$/ ? 4 : 0 }
+			'"$3"'
+			g == 4 { on = 0 }' "$root/src/client/cl_main.c" > "${scratch:?}/src/client/cl_main.c"
+		runcase "$1" "$2"
+	}
+	nog="without FS_SafeRelativeName"
+	twin='void\nCL_Record_f(void)\n{\n\tif (!FS_SafeRelativeName(Cmd_Argv(1)))\n\t{\n\t\treturn;\n\t}\n}\n'
+
+	for k in return else do; do
+		mkcopy
+		printf '\nFILE *\nNewWriter(const char *x)\n{\n%s fopen(x, "w");\n}\n' "$k" >> "${scratch:?}/src/client/cl_main.c"
+		runcase "$k in column 0 before the open" "unlisted write site.*NewWriter"
+	done
+
+	for k in '|| over ? 0 : 0)' '|| 0, 0)'; do
+		mkcopy
+		sed "s/\(if (!RTP_NameOk(cmd, name)\) ||.*/\1 $k/" "$root/src/client/menu/rtpreset.c" > "${scratch:?}/src/client/menu/rtpreset.c"
+		runcase "validator, then $k" "without RTP_NameOk"
+	done
+
+	guardcase "guard left through goto" "$nog" 'g == 3 { print "\t\tgoto out;" } { print }'
+	guardcase "guard in another definition of the name" "$nog" 'NR == 1 { printf "'"$twin"'" } !g { print }'
+	guardcase "guard in an #ifdef twin" "$nog" 'NR == 1 { printf "#ifdef _WIN32\n'"$twin"'#endif\n" } !g { print }'
+	guardcase "an #endif that is part of the line before" "$nog" 'g == 1 { print "#if 0\n#define X \\\n#endif" } { print } g == 4 { print "#endif" }'
+	guardcase "return in a // comment that goes on" "$nog" '{ print } g == 2 { print "\t\t// refused \\" }
+			g == 2 { while ((getline) > 0 && !/return;/) ; print }'
+	guardcase "a macro in place of the validator" "defines the validator FS_SafeRelativeName" 'NR == 1 { print "#define FS_SafeRelativeName(x) 1" } { print }'
+
 	# a tree with no source file, and a baseline with no line
 	rm -rf "${scratch:?}/src"
 	: > "${scratch:?}/baseline.txt"
 	runcase "an empty tree" "no write site"
 
-	selfmsg=", 31 self-cases refused"
+	selfmsg=", $cases self-cases refused"
 else
 	selfmsg=""
 fi

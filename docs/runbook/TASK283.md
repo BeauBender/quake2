@@ -162,7 +162,8 @@ limits, written in the script header too, and not seen:
 - a function pointer assigned `= fopen` and called through;
 - `open()` with its flags in a macro (`#define PW_FLAGS (O_WRONLY|O_CREAT)`
   then `open(x, PW_FLAGS, 0644)`): `#` lines are skipped and `open` is not a
-  listed name.
+  listed name. Flags written as a number (`open(x, 0x601, 0644)`) are not
+  seen either; [TASK294](TASK294.md) has the list of today's limits.
 
 **I2, the `..` test binding.** The builder's arguments are now split the
 same way `callargs` splits a call, and one trimmed argument must equal the
@@ -262,11 +263,12 @@ header):
 
 - a function name defined twice in one file, for example under
   `#ifdef _WIN32` / `#else`: the scan sees one function, so a guard in one
-  definition counts for an open in the other. Not fixed; it is an acceptance
-  item of TASK294 (#1010);
+  definition counts for an open in the other. Closed by
+  [TASK294](TASK294.md);
 - the shapes of round 2's N1 other than `#ifdef` (a braced conditional
   return at the guard block's own indentation, a guard nested in one branch
-  of another `if`) and a `goto` over the guard, also on TASK294.
+  of another `if`) and a `goto` over the guard. TASK294 refuses a `goto`
+  inside the guard's block; one that jumps over the guard is still not seen.
 
 Revert proofs, on a copy of the tree with one rule reverted at a time:
 
@@ -315,8 +317,7 @@ without the region test. In the second, the `if` line and its `{` sit in
 half refuses it. Any other shape with a directive between the `if` and its
 body fails `guarded()` already.
 
-**Documented, not fixed.** Both are in the script header's known limits and
-go to TASK294 (#1010):
+**Documented, not fixed in this round.** [TASK294](TASK294.md) closed both:
 
 - security p2: a `\` continuation on a directive line is not joined, so the
   line after it (an `#endif`, say) is read as a line of its own and a region
