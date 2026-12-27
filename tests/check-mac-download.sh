@@ -1,0 +1,368 @@
+#!/bin/bash
+# scripts/check-mac-download.sh (TASK396, docs/runbook/TASK396.md): what it
+# says of a download is true, it cleans up, and its report names nobody.
+#
+# It runs the real script, with the real hdiutil and codesign, on an image
+# with a stand-in app: a small script in a bundle, which answers as the game
+# does. The game folder's pak0.pak says what is wrong with it. Each case needs
+# one line of the report:
+#   - a good app: every automatic step is PASS, and a game folder without a
+#     demo gives SKIPPED;
+#   - FAIL for a wrong checksum, a broken signature, a file that is no image, a
+#     game that does not start, one that hangs, a black picture, a view that
+#     stands still, a save that loads elsewhere, lost settings, an error in the
+#     second start, two plays of a demo in place of three, and a game that
+#     writes into the player's own settings. The steps after it still run;
+#   - Ctrl-C in the middle: the status is 130 and the report is there;
+#   - planted names (user, computer, serial number, home, folders), and the
+#     real ones of this machine, in the game's text and in folder names, are
+#     not in the report, whose log lines are there;
+#   - an image with the mark of a download runs the same app out of
+#     Applications, where the player has allowed it, and the report says so;
+#   - without --automatic: the answers, and no full screen without a key.
+# After each: no image is open, no file is left in the temporary folder, the
+# stand-in does not run, and the player's home is as it was.
+# Mutants: a script that cleans no text, one that does not end the game, and
+# one that leaves the image open are each caught.
+#
+# Not here: the real game, a downloaded image, and the way through System
+# Settings (docs/runbook/TASK396.md).
+#
+# Only a Mac can open the image: on another system the check fails.
+# Usage: tests/check-mac-download.sh
+set -u
+LC_ALL=C
+export LC_ALL
+me=check-mac-download
+cd "$(dirname "$0")/.." || exit 1
+[ "$(uname -s)" = Darwin ] || { echo "$me: the image is opened on a Mac only" >&2; exit 1; }
+for tool in codesign hdiutil perl plutil xattr; do
+	command -v "$tool" > /dev/null 2>&1 || { echo "$me: $tool not found: a missing tool is a failure" >&2; exit 1; }
+done
+T=$(mktemp -d "${TMPDIR:-/tmp}/check-mac-download.XXXXXX") || exit 1
+T=$(cd "$T" && pwd -P) || exit 1
+cleanup()
+{
+	local p
+	# what a case that went wrong left
+	for p in "$T"/*/pid; do
+		[ ! -s "$p" ] || kill -KILL "$(cat "$p")" 2> /dev/null
+	done
+	mount | sed -n "s|.* on \($T/.*\) (.*|\1|p" | while IFS= read -r p; do hdiutil detach -quiet -force "$p"; done
+	[ -z "${cache:-}" ] || rm -rf "${cache:?}"
+	rm -rf "${T:?}"
+}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
+fails=0 cases=0
+bad()
+{
+	echo "$me: $*" >&2
+	fails=$((fails + 1))
+}
+
+# ---- the stand-in ---------------------------------------------------------
+
+name='Portmanbeau Quake II'
+app="$T/image/$name.app/Contents"
+id=org.example.check-mac-download.$$
+cache=$(getconf DARWIN_USER_CACHE_DIR)
+cache=${cache%/}/$id
+mkdir -p "$app/MacOS" "$app/Resources" || exit 1
+echo one > "$app/Resources/part"
+cat > "$app/Info.plist" <<END
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleExecutable</key><string>quake2</string>
+<key>CFBundleIdentifier</key><string>$id</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>1.0.0</string>
+<key>LSMinimumSystemVersion</key><string>14.0</string>
+<key>SourceCommit</key><string>0123456789012345678901234567890123456789</string>
+</dict></plist>
+END
+cat > "$app/MacOS/quake2" <<'END'
+#!/bin/bash
+# the first line of pak0.pak is what is wrong, the second the folder of the case
+{ read -r mode; IFS= read -r T; } < "$2/baseq2/pak0.pak"
+for file; do :; done
+file=${file%.cfg}
+d="$HOME/Library/Application Support/Portmanbeau/baseq2"
+[ -s "$d/$file.cfg" ] || { echo "Error: no $file.cfg"; exit 1; }
+echo "$file $*" >> "$T/starts"
+echo $$ > "$T/pid"
+# one case alone, for they all have this id
+[ "${T##*/}" != good ] || mkdir -p "$(getconf DARWIN_USER_CACHE_DIR)/$(plutil -extract CFBundleIdentifier raw -o - "$(dirname "$0")/../Info.plist")"
+echo "Portmanbeau Quake II v1.0.0 (based on id Software's Quake II)"
+case $mode in
+dead) echo "Error: the graphics do not start"; exit 1 ;;
+hang)	# it says so, and then waits for a line that never comes
+	[ "$file" != map ] || trap '' TERM
+	exec 3<> "$T/never" 4<> "$T/hangs"
+	echo "$file" >&4
+	read -r _ <&3 ;;
+names) cat "$T/planted"; echo "Error: end of the names"; exit 1 ;;
+meddle) echo x >> "$T/home/Library/Application Support/Portmanbeau/baseq2/config.cfg" ;;
+esac
+echo "==== Portmanbeau Quake II Initialized ===="
+picture() # NUMBER SEED: 1000 rows of 176 points
+{
+	mkdir -p "$d/scrnshot"
+	perl -e 'srand($ARGV[0]); print "\0" x 18; for (1 .. 1000) { print $ARGV[1] ? "\1\1\1" : pack("C3", map { rand 256 } 1 .. 3), "\0" x 525 }' \
+		"$2" "$([ "$mode" != black ] || echo 1)" > "$d/scrnshot/q2_000$1.tga"
+}
+case $file in
+map)
+	echo "Map: base1position: 1 2 3, angles: 0 0 0"
+	echo "position: 4 5 6, angles: 0 9 0"
+	picture 0 1
+	picture 1 "$([ "$mode" = still ] && echo 1 || echo 2)"
+	echo 4.25 > "$d/config.cfg" ;;
+load)
+	[ -s "$d/config.cfg" ] || exit 1
+	[ "$mode" = noload ] && echo "position: 1 2 3, angles: 0 0 0" || echo "position: 4 5 6, angles: 0 9 0"
+	echo '"mapname" is "base1"'
+	[ "$mode" = forget ] && echo '"sensitivity" is "3"' || echo '"sensitivity" is "4.25"'
+	echo '"crosshair" is "2"'
+	echo 'Setting mode -1: 1280x720 (vid_fullscreen 0)'
+	[ "$mode" != second ] || printf '********************\nERROR: a bad thing\n' ;;
+performance | balanced | quality)
+	echo '"vid_preset_saved" is "preset=2:off:1 r_hdr=0"'
+	echo "688 frames, 1.0 seconds: 700.5 fps"
+	echo "688 frames, 1.0 seconds: 90.0 fps"
+	[ "$mode" = twice ] || echo "688 frames, 1.0 seconds: 1000.0 fps" ;;
+esac
+exit 0
+END
+chmod +x "$app/MacOS/quake2"
+codesign --force --timestamp=none --sign - "$T/image/$name.app" 2> /dev/null || { echo "$me: the stand-in cannot be signed" >&2; exit 1; }
+image() { hdiutil create -quiet -srcfolder "$T/image" -volname t -fs HFS+ -format UDZO "$1" < /dev/null; }
+image "$T/good.dmg" || { echo "$me: no image" >&2; exit 1; }
+cp -R "$T/image/$name.app" "$T/allowed.app" || exit 1
+echo two > "$app/Resources/part"
+image "$T/broken.dmg" || { echo "$me: no image" >&2; exit 1; }
+echo 'no image' > "$T/text.dmg"
+good=$(shasum -a 256 "$T/good.dmg")
+good=${good%% *}
+
+# ---- one run --------------------------------------------------------------
+
+# each name in every place: a quote, characters that mean something to sed,
+# grep and awk, letters outside ASCII, and one so short that it is in words
+names="user	jd7
+user	Zoë O'Neil & Söhne
+computer	Zoës Mac*Book [x] \\1 .\$
+serial number	C02PLANTED9"
+real() # the names of this machine, one a line
+{
+	id -un; id -F
+	scutil --get ComputerName; scutil --get LocalHostName; scutil --get HostName
+	hostname; hostname -s
+	ioreg -rd1 -c IOPlatformExpertDevice | sed -n -e 's/.*"IOPlatformSerialNumber" = "\(.*\)"/\1/p' -e 's/.*"IOPlatformUUID" = "\(.*\)"/\1/p'
+} 2> /dev/null
+
+# setup CASE MODE: the folders of a case
+setup()
+{
+	c=$T/$1 data="$T/$1/game" own="$T/$1/home/Library/Application Support/Portmanbeau/baseq2"
+	[ "$2" != names ] || data="$c/jd7 Zoë O'Neil C02PLANTED9 [x]"
+	mkdir -p "$c/tmp" "$c/out" "$own" "$data/baseq2" || exit 1
+	printf '%s\n%s\n' "$2" "$c" > "$data/baseq2/pak0.pak"
+	[ "$1" = nodemo ] || echo 'demos/demo1.dm2' >> "$data/baseq2/pak0.pak"
+	echo 'set mine 1' > "$own/config.cfg"
+	mkfifo "$c/never" "$c/hangs" || exit 1
+	printf '%s\n' "$names" > "$c/names"
+	{
+		printf '%s\n' "$names" | cut -f 2
+		printf '%s\n' "$names" | cut -f 2 | tr 'a-z' 'A-Z'
+		printf 'at %s/baseq2, home %s/home/x\n' "$data" "$c"
+		real | sed 's/^/a machine: /; s/$/ ./'
+	} > "$c/planted"
+	(cd "$c/home" && find . -exec stat -f '%N %z %m' {} +) > "$c/before"
+	image=$T/good.dmg sum=$good
+}
+# go SCRIPT ARGUMENT...: the script on that case, with SIGINT as a Terminal has it
+go()
+{
+	(cd "$c/out" && HOME="$c/home" TMPDIR="$c/tmp" CHECK_DOWNLOAD_LIMIT="${limit:-60}" CHECK_DOWNLOAD_NAMES="$c/names" \
+		exec perl -e '$SIG{INT} = "DEFAULT"; exec @ARGV' /bin/bash "$@") > "$c/said" 2>&1
+	echo $? > "$c/status"
+}
+# left CASE: nothing is left of it
+left()
+{
+	local d=$T/$1
+	! mount | grep -F " on $d/" > /dev/null || { echo "an image is open"; return 1; }
+	[ -z "$(ls -A "$d/tmp")" ] || { echo "files are left: $(ls -A "$d/tmp")"; return 1; }
+	[ ! -s "$d/pid" ] || ! kill -0 "$(cat "$d/pid")" 2> /dev/null || { echo "the game still runs"; return 1; }
+	[ "$1" = meddle ] || (cd "$d/home" && find . -exec stat -f '%N %z %m' {} +) | cmp -s - "$d/before" ||
+		{ echo "the player's home changed"; return 1; }
+	[ -s "$d/out/quake2-check.txt" ] || { echo "there is no report"; return 1; }
+	[ "$(grep -cE '^(PASS|FAIL|SKIPPED) ' "$d/out/quake2-check.txt")" -eq 19 ] || { echo "the report has not one line for each step"; return 1; }
+	! grep "$d" "$d/out/quake2-check.txt" || { echo "a path is in the report"; return 1; }
+}
+# named CASE: no name is in its report, and the game's text is
+named()
+{
+	local r=$T/$1/out/quake2-check.txt w
+	grep '| Error: end of the names' "$r" > /dev/null || { echo "the game's text is not in the report"; return 1; }
+	grep -F '| (user)' "$r" > /dev/null || { echo "the planted names did not get there"; return 1; }
+	printf '%s\n' "$names" | cut -f 2 > "$T/$1/words"
+	while IFS= read -r w; do
+		! grep -i -F -e "$w" "$r" > /dev/null || { echo "a planted name is in the report"; return 1; }
+	done < "$T/$1/words"
+	real > "$T/$1/words"
+	grep '^ *| a machine: ' "$r" | sed 's/^ *| a machine: //' > "$T/$1/lines"
+	[ -s "$T/$1/lines" ] || { echo "the machine's names did not get there"; return 1; }
+	while IFS= read -r w; do
+		[ -z "$w" ] || ! grep -i -w -F -e "$w" "$T/$1/lines" > /dev/null || { echo "a name of this machine is in the report"; return 1; }
+	done < "$T/$1/words"
+}
+
+# stopped CASE SCRIPT: Ctrl-C as the first start runs
+stopped()
+{
+	local pid
+	setup "$1" hang
+	exec 4<> "$c/hangs"
+	go "$2" --automatic "$image" "$data" "$sum" &
+	pid=$!
+	read -r -t 60 _ <&4 || echo "$me: $1: the game did not start in 60 seconds" >&2
+	# the script is the child of the shell that go runs in
+	kill -INT $(pgrep -P "$pid") 2> /dev/null
+	wait "$pid"
+}
+
+real_script=$PWD/scripts/check-mac-download.sh
+# automatic CASE MODE [SCRIPT]
+automatic() { setup "$1" "$2"; go "${3:-$real_script}" --automatic "$image" "$data" "$sum"; }
+
+# mutant NAME OLD NEW: the script with one line changed, in $T/NAME.sh
+mutant()
+{
+	OLD=$2 NEW=$3 perl -0pe 's/\Q$ENV{OLD}\E/$ENV{NEW}/ or die' "$real_script" > "$T/$1.sh" || bad "the mutant $1 cannot be made"
+}
+mutant m-clean "clean()
+{" "clean() { cat; }
+unused()
+{"
+mutant m-game "	kill -KILL \"\$game\" 2> /dev/null
+" ""
+mutant m-image 'while mounted && ' 'while false && '
+# the image is closed early in a good run; here it stays open until the end
+perl -0pi -e 's/\nhdiutil detach -quiet "\$work\/open" 2> \/dev\/null\n/\n/ or die' "$T/m-image.sh" || bad "the mutant m-image cannot be made"
+
+# four at a time, for they wait for hdiutil and not for the processor; the one
+# that hangs takes the longest, and runs beside them
+batch=''
+also() { "$@" & batch="$batch $!"; }
+# shellcheck disable=SC2086
+together() { wait $batch; batch=''; }
+hangs() { limit=2; automatic hang hang; }
+checksum() { setup checksum good; go "$real_script" --automatic "$image" "$data" "$(printf %064d 0)"; }
+signature() { setup signature good; image=$T/broken.dmg; go "$real_script" --automatic "$image" "$data"; }
+noimage() { setup noimage good; image=$T/text.dmg; go "$real_script" --automatic "$image" "$data"; }
+asked() { setup asked good; printf 'y\nxhello\nn\ns\ny\n' > "$c/answers"; go "$real_script" "$image" "$data" "$sum" < "$c/answers"; }
+# the image has the mark of a download, and the player has allowed the same app,
+# which has none here: the marked copy is never started
+marked()
+{
+	setup marked good
+	image=$c/marked.dmg
+	cp "$T/good.dmg" "$image" && xattr -w com.apple.quarantine '0083;00000000;t;' "$image"
+	mkdir "$c/home/Applications" && cp -R "$T/allowed.app" "$c/home/Applications/$name.app" || exit 1
+	(cd "$c/home" && find . -exec stat -f '%N %z %m' {} +) > "$c/before"
+	go "$real_script" --automatic "$image" "$data" "$sum"
+}
+hangs &
+also automatic good good
+also automatic nodemo good
+also checksum
+also signature
+also marked
+together
+also noimage
+also automatic dead dead
+also automatic black black
+also automatic still still
+also automatic noload noload
+together
+also automatic forget forget
+also automatic second second
+also automatic twice twice
+also automatic meddle meddle
+together
+also automatic names names
+also automatic m-clean names "$T/m-clean.sh"
+also asked
+also stopped stopped "$real_script"
+also stopped m-game "$T/m-game.sh"
+also automatic m-image good "$T/m-image.sh"
+wait
+
+# ---- what they said -------------------------------------------------------
+
+# expect CASE STATUS LINE...: the exit status, and lines that the report begins with
+expect()
+{
+	local n=$1 st=$2 why line
+	shift 2
+	cases=$((cases + 1))
+	why=$(left "$n") || bad "$n: $why"
+	[ "$(cat "$T/$n/status")" = "$st" ] || bad "$n: status $(cat "$T/$n/status"), not $st: $(tail -n 3 "$T/$n/said")"
+	for line; do
+		grep "^$line" "$T/$n/out/quake2-check.txt" > /dev/null || bad "$n: the report has no line '$line'"
+	done
+}
+no_fail_but() # CASE NUMBER
+{
+	[ "$(grep -c '^FAIL' "$T/$1/out/quake2-check.txt")" -eq "$2" ] || bad "$1: not $2 steps failed: $(grep '^FAIL' "$T/$1/out/quake2-check.txt")"
+}
+expect good 0 'PASS     checksum' 'PASS     image opens' 'PASS     signature' 'PASS     processor and macOS' 'PASS     the app starts' \
+	'PASS     a map is drawn' 'PASS     a save loads' 'PASS     settings survive' 'PASS     the second start' \
+	'PASS     demo, preset performance: median 700.5 ' 'PASS     demo, preset balanced' 'PASS     demo, preset quality' \
+	'PASS     your own files' 'SKIPPED  full screen' 'App:       version 1.0.0, commit 0123456789012345678901234567890123456789$'
+[ "$(cut -d ' ' -f 1 "$T/good/starts" | tr '\n' ' ')" = 'map load performance balanced quality ' ] || bad "good: other starts than expected"
+grep -v 'vid_fullscreen 0' "$T/good/starts" | grep -v '^load ' && bad "good: a start that is not in a window"
+expect nodemo 0 'SKIPPED  demo, preset performance: the game folder has no demo1.dm2' 'SKIPPED  demo, preset balanced' 'SKIPPED  demo, preset quality'
+expect checksum 1 'FAIL     checksum' 'PASS     demo, preset quality'; no_fail_but checksum 1
+expect signature 1 "SKIPPED  checksum: none was given. The SHA-256 of this file is $(shasum -a 256 "$T/broken.dmg" | cut -c 1-64)" 'FAIL     signature' 'PASS     demo, preset quality'; no_fail_but signature 1
+expect marked 0 'The app that ran: a copy of the app in Applications, which is the same as in the image' 'PASS     the app starts'
+[ ! -d "/Applications/$name.app" ] || echo "$me: note: this Mac has the app in /Applications" >&2
+expect noimage 1 'FAIL     image opens' 'SKIPPED  the app starts'
+expect dead 1 'FAIL     the app starts: it ended with status 1' '         | Error: the graphics do not start' 'FAIL     a map is drawn' 'FAIL     demo, preset quality'
+expect hang 1 'FAIL     the app starts: it did not end within 2 seconds' 'FAIL     the second start' 'FAIL     demo, preset quality'
+expect black 1 'FAIL     a map is drawn: 1 colours'; no_fail_but black 1
+expect still 1 'FAIL     a map is drawn'; no_fail_but still 1
+expect noload 1 'FAIL     a save loads after a restart' 'PASS     settings survive'; no_fail_but noload 1
+expect forget 1 'FAIL     settings survive'; no_fail_but forget 1
+expect second 1 'FAIL     the second start is clean'; no_fail_but second 1
+expect twice 1 'FAIL     demo, preset performance' 'FAIL     demo, preset balanced' 'FAIL     demo, preset quality'; no_fail_but twice 3
+expect meddle 1 'FAIL     your own files are as before'; no_fail_but meddle 1
+expect stopped 130 'SKIPPED  a map is drawn: not reached' 'SKIPPED  full screen: not reached' 'PASS     signature'
+# x is the key that starts the window; hello is no answer, and the question comes again. No key is left for the full screen
+expect asked 1 'PASS     first opening' 'FAIL     picture' 'SKIPPED  sound' 'PASS     mouse and keyboard' 'SKIPPED  controller: no answer' \
+	'SKIPPED  full screen: no key was pressed'
+grep '^full ' "$T/asked/starts" && bad "asked: the full screen came without a key"
+expect names 1
+why=$(named names) || bad "names: $why"
+grep '^map' "$T/good/starts" > /dev/null && [ ! -e "$cache" ] || bad "the app's cache is still there"
+
+# on a Mac without developer tools these names are stand-ins that open a window
+grep -v '^[[:space:]]*#' "$real_script" | grep -nwE '(python|python3|perl|git|make|cc|clang|gcc|otool|strings|nm|lipo|swift|xcrun|xcodebuild|sudo)' &&
+	bad "the script uses a program that macOS does not have by itself"
+
+caught() # MUTANT COMMAND...
+{
+	local n=$1
+	cases=$((cases + 1))
+	shift
+	! "$@" "$n" > /dev/null || bad "$n: the mutant was not caught"
+}
+caught m-clean named
+caught m-game left
+caught m-image left
+
+[ "$fails" = 0 ] || { echo "$me: $fails failures" >&2; exit 1; }
+echo "$me: ok ($cases cases)"

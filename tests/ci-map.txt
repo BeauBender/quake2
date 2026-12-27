@@ -373,6 +373,7 @@ fast check-keyboard-sites.sh
 fast check-license-entries.sh
 # builds the macOS bundle whole, SDL and the link included, in a scratch tree:
 # 31 s of wall time alone on the build host, 67 s of CPU time (FIX356)
+fast check-mac-download.sh
 fast2 check-macos-app.sh
 fast check-memory-rules.sh
 fast check-menu-audit.sh

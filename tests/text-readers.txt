@@ -22,6 +22,7 @@ scripts/bench/core/lock.sh|1|for _lf_d in "${BENCH_LOCK_HELD:?}"/*|the state of 
 scripts/bench/core/lock.sh|1|for _ls_d in "${BENCH_LOCK_HELD:?}"/*|the state of the lock
 scripts/bench/core/lock.sh|1|for _lu_f in "${BENCH_LOCK_HOLD:?}/$_lu_x".[0-9]*|the state of the lock
 scripts/capacity-split.sh|1|docs|a label of the cards
+scripts/check-mac-download.sh|1|cp -R "$own" "$app"|the app that the player installed
 scripts/check-vendored.sh|2|find ...|third_party/
 scripts/ci-checks.sh|1|git diff --no-renames --no-relative --name-only -z 'HEAD^1' HEAD|the names of the changed paths, for the selection of CI
 scripts/ci-select.sh|2|git cat-file blob ...|tests/ci-map.txt and tests/ci-checks.txt
@@ -105,6 +106,8 @@ tests/check-pre-push-hook.sh|1|doc/x.md|a scratch repository
 tests/check-pre-push-hook.sh|2|w ls-tree ...|a scratch repository
 tests/check-readers-of.sh|5|docs/runbook...|a scratch repository
 tests/check-ref-metal.sh|6|cp -R "$rm_dir" ...|src/client/refresh/metal
+tests/check-mac-download.sh|3|find . -exec stat -f '%N %z %m' {} +|a scratch home
+tests/check-mac-download.sh|1|for p in "$T"/*/pid|a scratch folder
 tests/check-ref-metal.sh|2|find "$d" -type ...|src/client/refresh/metal
 tests/check-ref-metal.sh|2|find failed ...|a message
 tests/check-ref-metal.sh|1|grep -rlF 'SDL_GetWindowSafeArea(' "$1"|src/, and scratch
