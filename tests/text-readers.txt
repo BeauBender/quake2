@@ -123,7 +123,7 @@ tests/check-require-guards.sh|1|for _e in "$root"/* "$root"/.[!.]*|links to the 
 tests/check-require-guards.sh|1|git archive "$real_git"|a stand-in of git that has no archive
 tests/check-static-modules.sh|1|docs/decisions/0008|a message
 tests/check-tvos.sh|1|docs/decisions/0008|a message
-tests/check-unit-sanitizers.sh|4|doc...|folders of a scratch tree that gets doc/040_cvarlist.md, doc/050_commands.md and docs/menus/AUDIT.md, no texts of the short check
+tests/check-unit-sanitizers.sh|4|doc...|folders of a scratch tree that gets doc/020_installation.md, doc/040_cvarlist.md, doc/050_commands.md and docs/menus/AUDIT.md, no texts of the short check
 tests/check-visionos.sh|1|docs/decisions/0008|a message
 tests/lib/exitflag.py|1|os.listdir(root)|names at the top, each made a link in a scratch tree
 tests/lib/exitflag.py|2|os.walk(os.path.join(root, d)|the shell scripts of the harness, by their name or first line, and links to the rest
