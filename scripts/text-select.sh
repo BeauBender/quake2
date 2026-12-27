@@ -45,6 +45,8 @@ docs/runbook/*.md
 doc/0[!45]*.md
 doc/[1-9]*.md'
 checks='check-allowed-drift.sh
+check-compat-names-selftest.sh
+check-compat-names.sh
 check-doc-links.sh
 check-doc-names.sh
 check-identity-env.sh

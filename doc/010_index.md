@@ -1,14 +1,12 @@
 # Portmanbeau Quake II Documentation
 
-This is the fork's copy of upstream's documentation; see [FORK.md](../FORK.md).
-
 Welcome to the Portmanbeau Quake II documentation. Here is documented how
 Portmanbeau Quake II is installed and configured. Please make sure to read
 through the whole guide before asking questions!
 
-Portmanbeau Quake II is based on Yamagi Quake II, which descends from
-Icculus Quake II and id Software's Quake II source release. The files
-are modified from upstream; the git history is the record.
+Portmanbeau Quake II is based on id Software's Quake II source release.
+[FORK.md](../FORK.md) names the project and the commit its code was taken
+from; the git history is the record of every change since.
 
 Some general hints:
 

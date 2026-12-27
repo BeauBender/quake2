@@ -334,6 +334,7 @@ fast check-card-close-labels.sh
 fast check-checkout-current.sh
 fast2 check-ci-map.sh
 fast check-ci-parity.sh
+fast check-compat-names-selftest.sh
 fast check-compat-names.sh
 fast check-coverage-floor.sh
 fast check-create-path-callers.sh

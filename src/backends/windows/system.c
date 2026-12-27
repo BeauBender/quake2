@@ -127,7 +127,7 @@ Sys_Init(void)
 	}
 
 	/* While Quake II should run on older versions,
-	   limit Yamagi Quake II to Windows XP and
+	   limit the game to Windows XP and
 	   above. Testing older version would be a
 	   PITA. */
 	if (!((vinfo.dwMajorVersion > 5) ||

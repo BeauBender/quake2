@@ -19,6 +19,7 @@ check-card-close-labels.sh
 check-checkout-current.sh
 check-ci-map.sh
 check-ci-parity.sh
+check-compat-names-selftest.sh
 check-compat-names.sh
 check-coverage-floor.sh
 check-create-path-callers.sh

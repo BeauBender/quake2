@@ -38,7 +38,7 @@
    compared or stored (YQ2VERSION, CFGDIRNAME, SAVEGAMEVER, ...) is kept
    apart from them and must not be derived from them. */
 #define DISPLAYNAME "Portmanbeau Quake II"
-#define DISPLAYCREDIT "based on Yamagi Quake II, from Icculus Quake II and id Software's Quake II"
+#define DISPLAYCREDIT "based on id Software's Quake II"
 #define BASEDIRNAME "baseq2"
 
 #ifndef YQ2OSTYPE
@@ -75,7 +75,7 @@
       // to find out how to detect yours and add it here - and please send a patch :)
       #error "Unknown CPU architecture!"
       // (for a quick and dirty solution, comment out the previous line, but keep in mind
-      //  that savegames may not be compatible with other builds of Yamagi Quake II)
+      //  that savegames may not be compatible with other builds of the game)
       #define YQ2ARCH "UNKNOWN"
     #endif // _M_X64 etc
   #else // other compilers than MSVC

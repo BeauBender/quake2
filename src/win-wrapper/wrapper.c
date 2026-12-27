@@ -1,12 +1,12 @@
 /*
- * Just a trivial stupid wrapper quake2.exe that starts yquake2.exe.
+ * Just a trivial stupid wrapper quake2.exe that starts portmanbeau.exe.
  * It calls it with the whole path (assuming it's in same directory as this wrapper)
  * and passes the commandline
  *
- * This should allow us to rename the real executable to yquake2.exe (to hopefully
+ * This should allow us to rename the real executable to portmanbeau.exe (to hopefully
  * avoid trouble with whatever stupid thing interferes with mouse input once
  * console has been opened if the games executable is called quake2.exe)
- * while avoiding confusion for people upgrading their yq2 installation who still have
+ * while avoiding confusion for people upgrading an installation who still have
  * shortcuts (possibly in Steam) to quake2.exe that would otherwise launch an old version.
  *
  * Can be built with just
@@ -29,7 +29,7 @@
 #include <wchar.h>
 #include <stdio.h>
 
-static const WCHAR WRAPPED_EXE[] = L"yquake2.exe";
+static const WCHAR WRAPPED_EXE[] = L"portmanbeau.exe";
 
 // the struct and OnGetWindowByProcess taken from https://stackoverflow.com/a/17166455
 typedef struct {

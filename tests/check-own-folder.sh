@@ -14,7 +14,7 @@
 #   - no line of a config in them has run;
 #   - the save is in the game's own folder, and nothing else is in the home;
 #   - with -cfgdir and -portable the save is where those say.
-# The programs also hold neither folder's name.
+# The programs also hold neither folder's name, nor Yamagi's.
 #
 # What it cannot see: the client, which needs a window. The client gets its
 # folder from the same function, and tests/unit has the settings a client
@@ -161,7 +161,7 @@ cc -w -I . -DYQ2ARCH='"x"' -DYQ2OSTYPE='"x"' -o "$tmp/map" "$tmp/map.c" || { ech
 
 build bin
 for f in q2ded baseq2/game.dylib; do
-	! strings -a "$tmp/bin/$f" | grep -E 'YamagiQ2|\.yq2' || bad "$f holds the name of another game's folder"
+	! strings -a "$tmp/bin/$f" | grep -iE 'yamagi|\.yq2' || bad "$f holds another game's name"
 done
 
 accepted "a home with both folders" played "$tmp/bin" "$tmp/home"
