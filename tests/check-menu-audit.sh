@@ -91,6 +91,10 @@
 # fails too. What it cannot see: a row that changes a cvar which its cell does
 # not name.
 #
+# No item for the next start (TASK335): a row whose "applied today" cell says
+# "read at start" fails: no setting of a menu needs the game to be quit.
+# What it cannot see: whether the cell is true.
+#
 # No setting lost (TASK388): each name of the list at the table's end, the
 # settings that the pages had before slice 5, is still in that column of some
 # row.
@@ -360,6 +364,12 @@ fi
 comm -23 "$tmpd/code.s" "$tmpd/rows.u" | sed "s|^|check-menu-audit: a menu item with no row in $table: |"
 comm -13 "$tmpd/code.s" "$tmpd/rows.u" | sed "s|^|check-menu-audit: a row in $table with no menu item: |"
 if [ -n "$(comm -3 "$tmpd/code.s" "$tmpd/rows.u")" ]; then
+	bad=1
+fi
+
+awk -F'|' '/^\|/ && $4 ~ /`/ && $7 ~ /read at start/ { print $4 }' "$table" > "$tmpd/atstart"
+if [ -s "$tmpd/atstart" ]; then
+	sed "s|^|check-menu-audit: an item in $table that needs the game to be quit: |" "$tmpd/atstart"
 	bad=1
 fi
 
@@ -699,6 +709,8 @@ if [ "${MENU_AUDIT_SELFTEST:-}" != "child-$PPID" ]; then
 	selfcase exception-with-no-row menu.c "" "an exception that no row of $selftab needs: skin in s_player_config_menu/s_player_skin_box"
 	sed 's/`r_rt_flatlight`/`rt_ab`/' "$table" > "$selftab"
 	selfcase setting-lost menu.c "" "a setting that no row of $selftab changes any more: r_rt_flatlight"
+	awk -F'|' -v OFS='|' '$4 ~ /`s_options_menu\/s_options_touch_box`/ { $7 = " read at start " } { print }' "$table" > "$selftab"
+	selfcase read-at-start menu.c "" "an item in $selftab that needs the game to be quit:  \`s_options_menu/s_options_touch_box"
 	selftab=$table
 	# TASK391: a retired word in each kind of text
 	word='a retired word in a text of the menus: '

@@ -631,7 +631,7 @@ Each was traced to the code that reads it. All apply at once, but for:
 
 The audit was wrong about the "rules" item (it writes no `gamerules`, which nothing in this repository reads, but it sets
 `singleplayer` to 0), about the texture filter's reader in the software renderer, and about several of the deathmatch flags.
-Two kinds of flag apply later than the page lets a player think, and are left as they are: "allow powerups", "allow
+Two kinds of flag apply later than the page let a player think, and were left as they are (slice H gave them a line): "allow powerups", "allow
 health", "allow armor" and the ammunition of "infinite ammo" decide what lies in the map, which is settled as the map
 starts (`SpawnItem`); "fixed FOV" reaches a player when they next spawn or change a userinfo setting
 (`PutClientInServer`, `ClientUserinfoChanged`). The manual says so.
@@ -651,3 +651,46 @@ is neither a cvar nor a command. Its self-tests take the entry of `fov` away, ta
 statement is true it cannot see: for the video pages `vidapply_the_documents_say_the_rule` compares it with the code.
 
 Nothing was run in the app for this slice: it is read from the code.
+
+## Slice H: what was left after the menus were laid out anew
+
+Since slice G Metal is the only renderer in this repository ([TASK382](TASK382.md)) and the video pages are others
+([`STRUCTURE.md`](../menus/STRUCTURE.md)), so the lists of the slices above name items and renderers that are gone.
+
+- "allow powerups", "allow health", "allow armor", "infinite ammo" and "fixed FOV" say in the line at the bottom that they
+  apply with the next map, or when a player next spawns. The line of the other rows is `dmflags = <number>`, as before.
+  `test_deathmatch_flags_say_when` (`tests/menu/menukey_test.c`) was red without the line.
+- `vidpage_every_row_applies_with_no_apply` (`tests/unit/test_gfx_saved.c`) finds the rows of the video page and of the
+  pages behind it by walking them, as each of the four platforms, and moves each row that moves a step down, a step up and
+  two up. It must write its setting with no restart while the page is open, and restart the renderer once as the page
+  is left for the six settings that Metal reads as it starts, never for another. The rows that wait or run something are
+  in `gs_no_rows`, each with its reason. Four faults were put in, and each is caught: `r_md5` taken as at once, a restart
+  at each step, *vertical sync* not written, no restart on leaving. The test passed as soon as it was written: no row was wrong.
+- `tests/check-menu-audit.sh` refuses a row of the table that says "read at start", with a self-test.
+
+A vertical sync that the driver refuses, open since slice D: Metal sets a property of its layer (`rmb_set_vsync`,
+`rmb_device.m`), and that call returns nothing that could refuse. No other renderer is in this repository, and only a Mac has
+the item.
+
+When Metal itself does not start, nothing is left to draw a menu with, on a Mac as on iOS: a box of the system gives the
+reason and the game ends (`VID_NoRenderer`, `vid.c`). `config.cfg` keeps a preset chosen just before, but not a mode or
+fullscreen that waits for its yes (`gfxleave_a_preset_stays_where_metal_does_not_start`, `try_the_engine_ends_while_it_asks`).
+
+### Shown on macOS
+
+A build with `-DYQ2_INPUT_PROBE`, a window of 640x480, the licensed data, keys by `in_probe script`, on a Mac without ray
+tracing and HDR; the screen was locked, and the pictures are the engine's own `screenshot`. Restarts are the "refresher
+initialization" lines. The build had the menu code of this slice.
+
+- `base1`: *vertical sync*, *field of view*, *interface size* and *MetalFX...* with no restart.
+- Three steps of *brightness*, Escape: one restart, and the player where they stood. *minimum light* on "advanced...", Escape:
+  one restart, and the video page with the cursor on "advanced...". *fine models* there and back: none.
+- *resolution* to 800x500, "apply": the question; no key: 640x480 again and the video page. The same with "yes": 800x500 stays.
+- The preset Performance, Escape: one restart, `r_anisotropic` 0 to 16 and `r_md5` 0 to 1, and the game goes on.
+- A copy of the Metal library under the name `mylib`, moved away before "apply" with 800x500: Metal ran, 640x480 was
+  back, and the box said "The renderer did not start with this. The old setting is back: resolution".
+- `q2dm1`, hosted, with a second game connected over 127.0.0.1: *brightness* and Escape, then 800x500, "apply" and Escape at the question. After each
+  of them `status` lists both players.
+
+Not shown: ray tracing's "all light" (greyed here; unit tests only), HDR, fullscreen (unit tests only), Metal that refuses a
+mode or does not start (unit tests only), and the video pages on iOS: no simulator starts on this Mac.

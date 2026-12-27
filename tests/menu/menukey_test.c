@@ -6829,6 +6829,38 @@ test_text_written_back(void)
 	cvar_server = false;
 }
 
+/* TASK335: the rows of "Deathmatch flags" that a running game takes later than at once say when (the readers are in
+   docs/menus/AUDIT.md), and no other row has a line of its own */
+static void
+test_deathmatch_flags_say_when(void)
+{
+	static const struct { const char *row, *when; } later[] = {
+		{ "allow powerups", "next map" }, { "allow health", "next map" }, { "allow armor", "next map" },
+		{ "infinite ammo", "next map" }, { "fixed FOV", "next spawns" }
+	};
+	int said = 0;
+
+	M_Menu_DMOptions_f();
+	CHECK(M_GetActiveMenu() == &s_dmoptions_menu && s_dmoptions_menu.nitems >= 14);
+
+	for (int i = 0; i < s_dmoptions_menu.nitems; i++)
+	{
+		const menucommon_s *it = s_dmoptions_menu.items[i];
+		const char *when = NULL;
+
+		for (size_t k = 0; k < sizeof(later) / sizeof(later[0]); k++)
+		{
+			when = !strcmp(it->name, later[k].row) ? later[k].when : when;
+		}
+
+		CHECK(when ? (it->statusbar && strstr(it->statusbar, when)) : !it->statusbar);
+		said += when != NULL;
+	}
+
+	CHECK(said == 5);
+	M_ForceMenuOff();
+}
+
 #include "menuchoices.h"
 #include "menuwalk.h"
 #include "menurows.h"
@@ -6883,6 +6915,7 @@ main(void)
 	test_turn_with_the_pad_over_a_menu();
 	test_taps();
 	test_text_written_back();
+	test_deathmatch_flags_say_when();
 	test_choices_from_the_main_menu();
 	test_walk_of_every_platform();
 	walk_bare = -1;
