@@ -19,6 +19,8 @@ Some general hints:
   along, copy the folder yourself before the first start, for example
   `cp -R ~/.yq2 ~/Library/Application\ Support/Portmanbeau` (or
   *~/.local/share/YamagiQ2* in place of *~/.yq2*).
+  If you have started the game already, move its new folder away first, or
+  the copy ends up inside it.
   If Portmanbeau Quake II is started with the `-portable` switch all data is
   saved in the same directory as the executables. On iOS, iPadOS, tvOS and
   visionOS the app's *Documents* folder is used instead, see the

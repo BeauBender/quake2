@@ -102,7 +102,8 @@ WITH_SYSTEMWIDE:=no
 # MUST NOT be surrounded by quotation marks!
 WITH_SYSTEMDIR:=""
 
-# Enable XDG directories support
+# Enable XDG directories support. No effect on a Mac, where the folder is
+# always ~/Library/Application Support/Portmanbeau.
 WITH_XDG:=yes
 
 # METAL_SHADERS
