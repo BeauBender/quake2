@@ -59,9 +59,11 @@
 #            proves nothing: the dylib is broken, SDL has no dynamic API, or
 #            the client clears the variable in another way.
 # These two runs find no renderer (there is no ref_none and no ref_control)
-# and quit. No run needs game data: the data directory holds a colormap this
-# check makes and the marker libraries of the FIX406 runs. Every run uses a
-# copy of the binary in the scratch directory.
+# and quit. No run needs game data: the data directory holds the marker
+# libraries of the FIX406 runs and a baseq2/pak0.pak this check makes, with one
+# made-up byte as pics/colormap.pcx. Without that file the client ends before
+# it looks for a renderer (FS_RequireGameData, FIX543). Every run uses a copy
+# of the binary in the scratch directory.
 #
 # Usage: tests/check-sdl-dynapi.sh
 set -eu
@@ -171,7 +173,9 @@ for l in probe window; do
 		-o "${tree:?}/release/ref_$l.dylib" "$tmp/$l.c"
 done
 
-mkdir "$tmp/data"
+mkdir -p "$tmp/data/baseq2"
+# header, a directory of one entry at 12, the byte at 76
+perl -e 'print pack("a4VV a56VV a1", "PACK", 12, 64, "pics/colormap.pcx", 76, 1, "x")' >"$tmp/data/baseq2/pak0.pak"
 # SDL's default names, looked for in the working directory
 defaults="libGLESv2.dylib libEGL.dylib vulkan.framework/vulkan"
 mkdir "$tmp/data/vulkan.framework"

@@ -217,7 +217,8 @@ Three more writes took the wrong owner, and are mended with it:
 - **A set saved while its settings are lent**, during "measure speed", held the
   measurement's values as the player's. `Cvar_OwnString` is the one answer for a file that
   the player saves: the value that waits, or the one in force, or the own one under a
-  server's.
+  server's. The save of a graphics preset (`GfxSave`) asks it too since
+  [FIX544](../runbook/FIX544.md), and a preset chosen meanwhile waits like a typed value.
 
 The check of slice 6 found one more, mended with it: `joy_autobind`, the mark that the
 controller's buttons were filled once (`Key_PadDefaultsFill` in `src/client/keybind.c`).
@@ -237,9 +238,9 @@ fill is the player's own matter, so it asks `Cvar_PlayersNumber`, and the 0 is w
 4. **It writes with one function, `Cvar_SetByPlayer`** or its form for a number, and
    it reads the own value with one function. `Cvar_PlayersNumber` is that one: it gives
    the value under a server's, named or derived, else the default. It came with the new
-   menus and is the only one now. The save of a preset needs the text, and asks
-   `Cvar_ServerReplaced`; the save of a set asks `Cvar_OwnString`, which also knows a
-   lent setting.
+   menus and is the only one now. The save of a preset and
+   that of a set need the text, and ask `Cvar_OwnString`, which also knows a lent
+   setting.
 5. **A pair is decided from the two own values.** The one that moved has its new
    number. The other is written only if the two own values break the rule between
    them. If a server's number is in the way, it stays in force and is not saved. A
@@ -262,6 +263,7 @@ It answers one question first: who chose this value?
 | another setting | `Cvar_SetFrom`, with `Cvar_StricterOf` for two sources |
 | someone earlier, and it is put back | `Cvar_PutBackWhole`, with the own value that `Cvar_OwnUnder` read beside value and owner (slice 5). For a text field `Cvar_SetBack` |
 | the engine, for a while | `Cvar_Borrow` and `Cvar_GiveBack` |
+| the player, or someone earlier, where the engine may have lent the setting | `Cvar_SetAfterLoan` and `Cvar_PutBackAfterLoan`; `Cvar_AfterLoan` reads what waits (FIX544) |
 | a message, a savegame, the game module | a write that names its `TEXT_*`, as `Cvar_SetByServer` and `Cvar_SetByGame` do |
 
 A new source of text gets its owner in one place, where its bytes enter the buffer. If

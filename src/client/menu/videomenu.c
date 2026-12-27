@@ -673,23 +673,25 @@ LeaveWaits(const menuframework_s *page, const menucommon_s *item)
 static void
 MineLeave(void)
 {
-	const unsigned own = s_gfx_own;	/* a preset picked after it still goes over it */
+	const unsigned rows = s_gfx_own;	/* a preset picked after it still goes over it */
 	const int n = Cbuf_ExecutingServerText() ? 0 : s_nmine;
 
 	for (int i = 0; i < n; i++)
 	{
 		const char *cvar = s_mine[i].cvar;
 		const qboolean light = !strcmp(cvar, "r_presentation");
-		char value[64];
+		cvar_own_t own;
+		int servers;
 
-		Q_strlcpy(value, Cvar_ServerReplaced(cvar), sizeof(value));
-		if (Cvar_ServerWrote(cvar) && value[0] && !(light && VidRules_PresentationIndex(atof(value)) == VIDPRES_RTPRIMARY))
+		/* over a preset that waits for the end of a measurement there is no server's (FIX544) */
+		Cvar_AfterLoan(cvar, &servers, &own);
+		if (servers && own.value[0] && !(light && VidRules_PresentationIndex(atof(own.value)) == VIDPRES_RTPRIMARY))
 		{
-			Cvar_SetByPlayer(cvar, value);
+			Cvar_SetAfterLoan(cvar, own.value);
 			LeaveMark(s_mine[i].item, cvar, true);
 		}
 	}
-	s_gfx_own = own;
+	s_gfx_own = rows;
 	s_nmine = 0;
 }
 
@@ -3206,7 +3208,8 @@ GfxSeen(void)
 
 /* the preset the cvars hold now, VIDGFX_CUSTOM for none, and its look: the one the player applied last, with the look
    chosen then, whatever the size is now, or with the one for this size. No other preset is it then, whatever the player
-   set by hand: they did not choose it (TASK389). With no word of one in the save, an older build's, each preset can be */
+   set by hand: they did not choose it (TASK389). With no word of one in the save, an older build's, each preset can be.
+   While the speed is measured the cvars hold its look, and what they hold after it counts (FIX544) */
 static int
 GfxInForce(int *look)
 {
@@ -3214,7 +3217,10 @@ GfxInForce(int *look)
 	int hdr;
 	const int applied = VidRules_GfxApplied(Cvar_VariableString(VIDGFX_SAVED_CVAR), look, &hdr);
 
-	GfxValues(vals);
+	for (int i = 0; i < VidRules_GfxNum(); i++)
+	{
+		vals[i] = Cvar_AfterLoan(VidRules_GfxRow(i)->cvar, NULL, NULL);
+	}
 	if (*look >= 0 && VidRules_GfxHolds(vals, *look, GfxAvailable(), MetalModeMask(),
 		VidRules_GfxHdr(applied, hdr, GfxDisplayHdr(*look))))
 	{
@@ -3373,7 +3379,7 @@ GfxRestarts(int p, int look, unsigned own)
 		const vidgfx_row_t *r = VidRules_GfxRow(i);
 		const char *v = VidRules_GfxValue(look, i, MetalModeMask(), hdr);
 
-		if (v && !(own & (1u << i)) && GfxNeeds(r, VidRules_GfxSame(Cvar_VariableString(r->cvar), v)))
+		if (v && !(own & (1u << i)) && GfxNeeds(r, VidRules_GfxSame(Cvar_AfterLoan(r->cvar, NULL, NULL), v)))
 		{
 			return true;
 		}
@@ -3526,10 +3532,9 @@ GfxSave(int p, int look, int hdr)
 	for (int i = 0; i < n; i++)
 	{
 		/* a value a server's line wrote is not the player's and is never brought back (FIX158): the one that it took
-		   the place of is, which the preset would write over (TASK385); "", left out, where there is none */
-		const char *c = VidRules_GfxRow(i)->cvar;
-
-		vals[i] = Cvar_ServerWrote(c) ? Cvar_ServerReplaced(c) : Cvar_VariableString(c);
+		   the place of is, which the preset would write over (TASK385); "", left out, where there is none. Nor is one
+		   that "measure speed" has lent (FIX544) */
+		vals[i] = Cvar_OwnString(VidRules_GfxRow(i)->cvar);
 	}
 	if (saved[0])
 	{
@@ -3564,28 +3569,31 @@ GfxSave(int p, int look, int hdr)
 /* writes value v, the preset's or the player's own, to row i's cvar when it differs, or when a server wrote the
    one there: it is the player's choice now, and saved (FIX426). With again set, v was chosen before: only where what it
    means (VidRules_GfxMeans) is there, and the number was there before the server wrote it, for else the player had left it
-   (FIX444). True when the renderer needs a restart for v (GfxNeeds). */
+   (FIX444). What "measure speed" has lent stays in force until its end, and v waits for that (FIX544). True when the
+   renderer needs a restart for v (GfxNeeds). */
 static qboolean
 GfxWrite(int i, const char *v, qboolean again)
 {
 	const vidgfx_row_t *r = VidRules_GfxRow(i);
 	const char *have;
+	cvar_own_t own;
+	int servers;
 	qboolean same, restart;
 
 	if (!r || !v)
 	{
 		return false;
 	}
-	have = Cvar_VariableString(r->cvar);
+	have = Cvar_AfterLoan(r->cvar, &servers, &own);
 	same = again ? VidRules_GfxMeans(i, have, v) : VidRules_GfxSame(have, v);
 	if (again && !same)
 	{
 		return false;
 	}
 	restart = GfxNeeds(r, same);
-	if (!same || (Cvar_ServerWrote(r->cvar) && (!again || VidRules_GfxSame(Cvar_ServerReplaced(r->cvar), v))))
+	if (!same || (servers && (!again || VidRules_GfxSame(own.value, v))))
 	{
-		Cvar_SetByPlayer(r->cvar, v);
+		Cvar_SetAfterLoan(r->cvar, v);
 	}
 	return restart;
 }
@@ -3627,9 +3635,8 @@ GfxLeave(void)
 
 		if (first)
 		{
-			Q_strlcpy(s_gfx_try.old[i].value, Cvar_VariableString(cvar), sizeof(s_gfx_try.old[i].value));
-			s_gfx_try.old[i].servers = Cvar_ServerWrote(cvar);
-			s_gfx_try.old[i].own = Cvar_OwnUnder(cvar);
+			Q_strlcpy(s_gfx_try.old[i].value, Cvar_AfterLoan(cvar, &s_gfx_try.old[i].servers, &s_gfx_try.old[i].own),
+				sizeof(s_gfx_try.old[i].value));
 			s_gfx_try.want[i][0] = '\0';
 		}
 		if (s_gfx_own & (1u << i))
@@ -3751,10 +3758,12 @@ GfxRefused(qboolean failed)
 	for (int i = 0; back && i < VidRules_GfxNum(); i++)
 	{
 		const char *cvar = VidRules_GfxRow(i)->cvar;
+		int servers;
+		const char *now = Cvar_AfterLoan(cvar, &servers, NULL);
 
-		if (s_gfx_try.want[i][0] && (Cvar_ServerWrote(cvar) || !strcmp(Cvar_VariableString(cvar), s_gfx_try.want[i])))
+		if (s_gfx_try.want[i][0] && (servers || !strcmp(now, s_gfx_try.want[i])))
 		{
-			Cvar_PutBackWhole(cvar, s_gfx_try.old[i].value, s_gfx_try.old[i].servers, &s_gfx_try.old[i].own);
+			Cvar_PutBackAfterLoan(cvar, s_gfx_try.old[i].value, s_gfx_try.old[i].servers, &s_gfx_try.old[i].own);
 			if (s_gfx_try.old[i].servers)
 			{
 				MineForget(cvar);
@@ -3797,7 +3806,7 @@ GfxReclaim(void)
 		return false;
 	}
 	look = (look < 0) ? GfxLookFor(s_gfx_found) : look;	/* an older build's save has none */
-	Q_strlcpy(pres, Cvar_VariableString("r_presentation"), sizeof(pres));
+	Q_strlcpy(pres, Cvar_AfterLoan("r_presentation", NULL, NULL), sizeof(pres));
 	for (int i = 0; i < VidRules_GfxNum(); i++)
 	{
 		restart |= GfxWrite(i, VidRules_GfxHeld(look, i, MetalModeMask(), hdr, pres), true);
@@ -3996,7 +4005,7 @@ GfxActs(const menucommon_s *item)
 	{
 		const vidgfx_row_t *r = VidRules_GfxRow(i);
 
-		if (VidRules_GfxSavedValue(saved, i, v, sizeof(v)) && GfxNeeds(r, VidRules_GfxSame(Cvar_VariableString(r->cvar), v)))
+		if (VidRules_GfxSavedValue(saved, i, v, sizeof(v)) && GfxNeeds(r, VidRules_GfxSame(Cvar_AfterLoan(r->cvar, NULL, NULL), v)))
 		{
 			return true;
 		}
