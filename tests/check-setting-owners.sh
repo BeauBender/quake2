@@ -1,6 +1,6 @@
 #!/bin/sh
 # Invariant (TASK379): each write of a setting (a cvar) outside src/common/cvar.c
-# follows docs/decisions/0021-who-owns-a-line-and-a-setting.md: who chose the
+# follows record 0021: who chose the
 # value decides which function writes it. A wrong choice compiles and looks
 # right, so tests/baselines/setting-owners.txt has a row for each writer:
 #
@@ -213,7 +213,7 @@ END {
 	if (!rows) bad("the table is empty")
 	if (!found) bad("no write was found in src/")
 	for (key in word) if (!(key in got)) { split(key, k, " "); bad(k[1] ": " k[2] ": " k[3] ": a row for nothing") }
-	if (n) { print "check-setting-owners: a row is a line of tests/baselines/setting-owners.txt; Decision 3 of docs/decisions/0021-who-owns-a-line-and-a-setting.md says which function to use"; exit 1 }
+	if (n) { print "check-setting-owners: a row is a line of tests/baselines/setting-owners.txt; Decision 3 of record 0021 says which function to use"; exit 1 }
 	print rows " rows, " nknown " known"
 }
 AWK
