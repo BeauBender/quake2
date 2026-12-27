@@ -102,6 +102,9 @@ checks of `tests/ci-local-only.txt` never run there. Step 2 covers these.
    (`gh release create TAG --verify-tag`), since GitHub otherwise makes the
    tag itself, on the tip of `main`.
 
+The tag of a release with a Mac download is `v` and `APPVERSION` of
+*src/common/header/common.h*, for example `v1.0.0`.
+
 GitHub chooses the commit of a nightly run: the tip of `main` when the run
 starts, which can be many hours after its planned time. To release a newer
 commit, wait for the next night. When a nightly run lost a job because no
@@ -109,3 +112,29 @@ runner took it, "Re-run failed jobs" on that run is enough: it runs on the
 same commit. After a job was added or renamed on `main`, the script there
 refuses the nights before that change: check out the night's own commit and run
 the script of that commit, which judges its night.
+
+
+### The Mac download
+
+`scripts/release-mac.sh FOLDER`, in a clean checkout of the releasable
+commit, makes the disk image and the text of the release in FOLDER. The
+image has the app, the licences and a short read-me. The script builds in a
+folder of its own, checks the finished image with
+*scripts/release-mac-check.sh*, and publishes nothing.
+
+1. Run it before the tag is made (step 4 above) to try it. `--test` makes an
+   image of a commit that is not releasable, with TEST in its name.
+2. Open the image, start the app from a copy, and read the read-me.
+3. When the tag is on GitHub, `scripts/release-mac.sh --draft FOLDER`, with an
+   empty FOLDER, makes the image again and a draft release with it. A second image
+   of the same commit has another SHA-256.
+4. Read the draft on GitHub, and publish it there. The script never does.
+
+Without a Developer ID the app is signed ad hoc, and the read-me says how a
+player opens it the first time. With one, set two variables for the command:
+`RELEASE_MAC_IDENTITY`, the name of the "Developer ID Application" identity in
+your keychain, and `RELEASE_MAC_NOTARY`, the name of a keychain profile that
+`xcrun notarytool store-credentials` made. The app and the image are then signed,
+notarized by Apple and stapled. When macOS asks for the key, choose "Allow",
+never "Always Allow". **This way has not been run yet**: only the order of its
+steps is tested, with stand-ins for Apple's tools.

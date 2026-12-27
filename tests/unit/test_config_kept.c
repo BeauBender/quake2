@@ -2325,7 +2325,7 @@ first_child(void *arg)
 {
 	static char dir[MAX_OSPATH];
 	first_t *c = arg;
-	char path[MAX_OSPATH];
+	char path[MAX_OSPATH], linked[MAX_OSPATH];
 	int argc = 0;
 
 	while (c->argv[argc])
@@ -2350,6 +2350,11 @@ first_child(void *arg)
 	unlink(va("%s/baseq2/autoexec.cfg", datadir));
 	Cvar_Set("game", "");
 
+	/* a mod kept elsewhere: its ".." is not the folder that the game saves in */
+	t_write_file("ck/first/elsewhere/mods/linked/x", "", 0);
+	Com_sprintf(linked, sizeof(linked), "%s/elsewhere/mods/linked", dir);
+	T_CHECK(symlink(linked, va("%st_ck_link", Sys_GetHomeDir())) == 0 || errno == EEXIST);
+
 	/* Qcommon_Init: the early commands, then the filesystem with the mod */
 	Cvar_ForceSet("dedicated", "0"); /* the suite is a server's build */
 	Cbuf_AddEarlyCommands(false);
@@ -2369,7 +2374,7 @@ first_child(void *arg)
 
 	if (c->argv[1] && !strcmp(c->argv[2], "game"))
 	{
-		T_CHECK(strstr(FS_Gamedir(), "/t_ck_mod") != NULL);
+		T_CHECK(strstr(FS_Gamedir(), va("/%s", c->argv[3])) != NULL);
 	}
 
 	Qcommon_ExecConfigs(true);
@@ -2408,6 +2413,9 @@ TEST(config_first_start_fills_the_screen)
 		{"other arguments", NULL, NULL, {"quake2", "+set", "cl_run", "1", "-portable"}, "-2", "2"},
 		{"saved settings", "h/config.cfg", FIRST_SAVED, {"quake2"}, "4", "0"},
 		{"saved settings, and a mod starts", "h/config.cfg", FIRST_SAVED, {"quake2", "+set", "game", "t_ck_mod"}, "4", "0"},
+		{"saved settings, and a mod starts whose folder is a link", "h/config.cfg", FIRST_SAVED,
+			{"quake2", "+set", "game", "t_ck_link"}, "4", "0"},
+		{"nothing saved, and a mod starts whose folder is a link", NULL, NULL, {"quake2", "+set", "game", "t_ck_link"}, "-2", "2"},
 		{"nothing saved, and a mod starts", NULL, NULL, {"quake2", "+set", "game", "t_ck_mod"}, "-2", "2"},
 		{"the old game's config.cfg beside the data", "d/config.cfg", "set gl_mode 3\nset vid_fullscreen 1\nset crosshair 1\n",
 			{"quake2"}, "-2", "2"},

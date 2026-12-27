@@ -252,7 +252,8 @@ elapsed=$(($(date +%s) - start))
 accepted "the bundle" assert_bundle "$app"
 accepted "the bundle's name, version and icon" assert_look "$app"
 mkdir -p "${tmp:?}/look/Contents/Resources"
-sed -e 's/>1[.]0[.]0</>8.71</' "$app/Contents/Info.plist" > "${tmp:?}/look/Contents/Info.plist"
+now=$(sed -n 's/^#define APPVERSION "\(.*\)"$/\1/p' src/common/header/common.h | sed 's/[.]/[.]/g')
+sed -e "s/>$now</>8.71</" "$app/Contents/Info.plist" > "${tmp:?}/look/Contents/Info.plist"
 echo x > "${tmp:?}/look/Contents/Resources/AppIcon.icns"
 refused "a bundle without an icon" "AppIcon.icns is no icon" assert_look "${tmp:?}/look"
 cp "$app/Contents/Resources/AppIcon.icns" "${tmp:?}/look/Contents/Resources/"
