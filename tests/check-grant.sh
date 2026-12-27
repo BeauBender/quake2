@@ -80,10 +80,11 @@
 #                               75, at once
 #               wait-cap        --wait 1000000000 is refused (64), 999999999
 #                               is not
-#               first-decision  a call's first decision is made under the
-#                               guard: the guard is held while the call's
-#                               "timeout" (--wait 0) waits on a full event
-#                               fifo
+#               first-decision  a call's "timeout" (--wait 0) waits on a full
+#                               event fifo: its ticket is gone and the guard
+#                               is free meanwhile (FIX315)
+#               decision-guarded  a call's first decision is made under the
+#                               guard (a copy of the grant stops inside it)
 #               burst-mixed     5 rounds of 16 timing, display and cpu calls
 #                               at once: every one exits 0, and the commands
 #                               show no timing job beside another job and no
@@ -124,6 +125,26 @@
 #                               as UTF-8, shows as '?' in --status
 #               seq-hardlink    a hard link planted as seq is refused (70),
 #                               and the file it links to is left alone
+#             and those of FIX315:
+#               refusal-blocked  a call refused with 78 whose message waits
+#                               on a full fifo has left the queue and freed
+#                               the guard
+#               error-blocked   the same for a call that fails (70) once it
+#                               has taken its units, which are free too
+#               status-blocked  --status whose reader stops after one line
+#                               does not hold the guard
+#               seq-corrupt     a counter that is not plain digits in 1 to
+#                               LLONG_MAX-1 is refused (70) and not changed;
+#                               an empty one starts at 1
+#               ticket-names    live files named q.01, q.+1 and the like are
+#                               no tickets: they hold no call back, bind no
+#                               cpu count and are not shown
+#               status-hostile  --status shows a holder file only by a name of
+#                               16 hex digits, a pid and a time only as
+#                               digits, and a label with no control byte
+#               reaped          a TERM that comes once the command is reaped
+#                               is not sent on to its pid (a copy of the
+#                               grant sends it to itself there)
 #             and that of FIX314 (the rule by which the group is stopped
 #             and is gone, which the supervisor shares, has its cases and
 #             its mutants in tests/check-supervise.sh, TASK372):
@@ -719,14 +740,14 @@ c_cpu_junk() {
 # the token of the planted files: 16 hex digits, so only the file type
 # keeps the call from reading it
 c_fifo_planted() {
-	mkdir -m 700 "${cd:?}/state" && mkfifo "${cd:?}/state/q.0" "${cd:?}/state/h.0123456789abcdef" ||
+	mkdir -m 700 "${cd:?}/state" && mkfifo "${cd:?}/state/q.9" "${cd:?}/state/h.0123456789abcdef" ||
 		fail "cannot plant the fifos"
 	GRANT_TOKEN=0123456789abcdef
 	export GRANT_TOKEN
 	job 1 cpu
 	ev 1 "granted cpu" "a call with a fifo planted as a ticket and as its token's holder file was not granted"
 	end 1
-	[ -p "${cd:?}/state/q.0" ] && [ -p "${cd:?}/state/h.0123456789abcdef" ] ||
+	[ -p "${cd:?}/state/q.9" ] && [ -p "${cd:?}/state/h.0123456789abcdef" ] ||
 		bad "a fifo planted as a ticket or a holder file was removed, not skipped"
 }
 
@@ -763,28 +784,215 @@ c_wait_cap() {
 		bad "--wait 999999999 was not taken"
 }
 
-# the call's "timeout" (--wait 0, its first decision) waits on a full fifo;
-# the helper sees its ticket made and gone (kqueue on the state, bounded),
-# and the guard must be held then: the decision, the timeout and its event
-# are one step under the guard
-c_first_decision() {
-	job 1 display
-	ev 1 "granted display" "a display job was not granted"
-	mkfifo "${cd:?}/full" || fail "cannot make the fifo of the first-decision case"
+# full: the fifo $cd/full, on fd 7, with no room for one more byte
+full() {
+	mkfifo "${cd:?}/full" || fail "cannot make the fifo of the $cname case"
 	exec 7<> "${cd:?}/full"
 	"$LH" fill "${cd:?}/full" || fail "the helper could not fill the fifo"
-	"$G" --dir "${cd:?}/state" --needs display --wait 0 --events 8 -- /usr/bin/true 8> "${cd:?}/full" < /dev/null 2> /dev/null 7<&- &
-	pids[2]=$!
-	"$LH" gap "${cd:?}/state" 2 "$BOUND" || bad "the call with --wait 0 did not make and remove its ticket"
-	_st=0
-	"$LH" -n "${cd:?}/state/guard" || _st=$?
+}
+
+# guard_free <reason>: a helper that waits for the guard gets it
+guard_free() {
+	mkfifo "${cd:?}/gf" || fail "cannot make the helper's fifo of the $cname case"
+	exec 9<> "${cd:?}/gf"
+	"$LH" "${cd:?}/state/guard" < /dev/null > "${cd:?}/gf" 7<&- 9<&- &
+	pids[5]=$!
+	IFS= read -r -t "$BOUND" _l <&9 || _l=
+	[ "$_l" = held ] || bad "$1"
+	wait "${pids[5]}" 2> /dev/null
+	pids[5]=
+	exec 9<&-
+}
+
+# status2 <want> <reason>: the full fifo is read, and slot 2 then exits <want>
+status2() {
 	"$LH" drain "${cd:?}/full"
-	[ "$_st" -eq 1 ] || bad "the guard was free during a call's first decision"
 	_st=0
 	wait "${pids[2]}" 2> /dev/null || _st=$?
 	pids[2]=
-	[ "$_st" -eq 75 ] || bad "the call with --wait 0 exited $_st, want 75"
+	[ "$_st" -eq "$1" ] || bad "$2 exited $_st, want $1"
+}
+
+# the call's "timeout" (--wait 0, its first decision) waits on a full fifo;
+# the helper sees its ticket made and gone (kqueue on the state, bounded),
+# and the guard can be had then, though nobody reads the event (FIX315)
+c_first_decision() {
+	job 1 display
+	ev 1 "granted display" "a display job was not granted"
+	full
+	"$G" --dir "${cd:?}/state" --needs display --wait 0 --events 8 -- /usr/bin/true 8> "${cd:?}/full" < /dev/null 2> /dev/null 7<&- &
+	pids[2]=$!
+	"$LH" gap "${cd:?}/state" 2 "$BOUND" || bad "the call with --wait 0 did not make and remove its ticket"
+	guard_free "a call held the guard while nobody read its timeout"
+	[ ! -e "${cd:?}/state/q.2" ] || bad "a call kept its place in the queue while nobody read its timeout"
+	status2 75 "the call with --wait 0"
 	end 1
+}
+
+# the grant under test here says "deciding" once it has decided, and waits
+# for a byte before it goes on: the guard must be held meanwhile
+c_decision_guarded() {
+	widen 's/^		if (sg_now() >= deadline)$/		char c; ev("deciding"); (void)!read(open(getenv("Q"), O_RDONLY), \&c, 1); if (sg_now() >= deadline)/'
+	job 1 display
+	ev 1 "granted display" "a display job was not granted"
+	mkfifo "${cd:?}/cue" || fail "cannot make the fifo of the decision-guarded case"
+	exec 7<> "${cd:?}/cue"
+	G=${cd:?}/w.bin JW=0 Q=${cd:?}/cue job 2 display /usr/bin/true
+	ev 2 deciding "a display job did not reach its first decision"
+	_st=0
+	"$LH" -n "${cd:?}/state/guard" || _st=$?
+	printf 'x' >&7
+	[ "$_st" -eq 1 ] || bad "the guard was free during a call's first decision"
+	ev 2 timeout "a display job with --wait 0 did not time out"
+	wait "${pids[2]}" 2> /dev/null
+	pids[2]=
+	end 1
+}
+
+# a hold of count 1 runs, and --cpu 2 is refused (78): its message waits on
+# a full fifo, and neither its ticket nor the guard waits with it (FIX315)
+c_refusal_blocked() {
+	JC=1 job 1 cpu
+	ev 1 "granted cpu" "a cpu job with --cpu 1 was not granted"
+	full
+	"$G" --dir "${cd:?}/state" --cpu 2 --wait "$BOUND" -- /usr/bin/true 2> "${cd:?}/full" < /dev/null 7<&- &
+	pids[2]=$!
+	"$LH" gap "${cd:?}/state" 2 "$BOUND" || bad "the refused call did not make and remove its ticket"
+	guard_free "a call held the guard while nobody read its refusal"
+	status2 78 "the refused call"
+	end 1
+}
+
+# a fifo planted as the state's cpu count: the call takes its cpu unit and
+# then cannot record the count (70). Nobody reads its message, and its
+# ticket, its unit and the guard are free all the same (FIX315)
+c_error_blocked() {
+	mkdir -m 700 "${cd:?}/state" && mkfifo "${cd:?}/state/cpu" || fail "cannot plant the fifo"
+	full
+	"$G" --dir "${cd:?}/state" --wait "$BOUND" -- /usr/bin/true 2> "${cd:?}/full" < /dev/null 7<&- &
+	pids[2]=$!
+	# until the counter is written: the call has the guard then (its ticket is looked at below)
+	"$LH" gap "${cd:?}/state" 1 "$BOUND" || :
+	guard_free "a call that failed held the guard while nobody read its message"
+	[ ! -e "${cd:?}/state/q.1" ] || bad "a call that failed kept its place in the queue while nobody read its message"
+	"$LH" -n "${cd:?}/state/u.cpu.0" || bad "a call that failed kept its unit while nobody read its message"
+	status2 70 "the call that failed"
+}
+
+# 160 live tickets with long labels are more than a fifo or a buffer holds:
+# once the first line is read --status is writing, and nobody reads on
+c_status_blocked() {
+	mkdir -m 700 "${cd:?}/state" && mkfifo "${cd:?}/out" "${cd:?}/gh" "${cd:?}/gc" || fail "cannot make the state of the status-blocked case"
+	_lab=$(printf '%0400d' 0) _k=1000
+	while [ "$_k" -lt 1160 ]; do
+		printf '8 recounts\n1\n1\n%s\n' "$_lab" > "${cd:?}/state/q.$_k" || fail "cannot plant a ticket"
+		_k=$((_k + 1))
+	done
+	exec 7<> "${cd:?}/gh" 8<> "${cd:?}/gc"
+	"$LH" locks "${cd:?}"/state/q.* < "${cd:?}/gc" > "${cd:?}/gh" 7<&- 8<&- &
+	pids[1]=$!
+	line7 held "the helper did not lock the tickets"
+	exec 7<> "${cd:?}/out"
+	"$G" --dir "${cd:?}/state" --status --wait "$BOUND" > "${cd:?}/out" 7<&- 8<&- &
+	pids[2]=$!
+	_k=1000
+	line7 "waiter=$_k needs=cpu pid=1 since=1 label=$_lab" "--status did not show the first ticket"
+	guard_free "--status held the guard while nobody read its output"
+	while [ "$_k" -lt 1159 ]; do
+		_k=$((_k + 1))
+		line7 "waiter=$_k needs=cpu pid=1 since=1 label=$_lab" "--status did not show a ticket"
+	done
+	_st=0
+	wait "${pids[2]}" 2> /dev/null || _st=$?
+	pids[2]=
+	[ "$_st" -eq 0 ] || bad "--status exited $_st, want 0"
+	printf 'x' >&8
+	wait "${pids[1]}" 2> /dev/null
+	pids[1]=
+}
+
+# each counter as the state holds it (FIX315); the two bounds are LLONG_MAX
+# and LLONG_MAX-1, whose next ticket is the last
+c_seq_corrupt() {
+	mkdir -m 700 "${cd:?}/state" || fail "cannot make the state of the seq-corrupt case"
+	for _c in 'x' '-5\n' '+5\n' ' 5\n' '05\n' '0\n' '5x\n' '5 \n' '5\n\n' '\n' '5\0\n' '9223372036854775807\n' '9223372036854775808\n' \
+		'10000000000000000000000000000000000000000\n'; do
+		# shellcheck disable=SC2059 # the counter's bytes, as printf escapes
+		printf -- "$_c" > "${cd:?}/want" && cp "${cd:?}/want" "${cd:?}/state/seq" || fail "cannot plant the counter"
+		_st=0
+		"$G" --dir "${cd:?}/state" --wait "$BOUND" -- /usr/bin/true < /dev/null 2> "${cd:?}/err" || _st=$?
+		[ "$_st" -eq 70 ] && grep -q "^grant: the queue's counter" "${cd:?}/err" && cmp -s "${cd:?}/want" "${cd:?}/state/seq" ||
+			bad "a counter that is no plain number was taken ('$_c': it exited $_st, want 70; the counter is now '$(tr '\0\n' '@|' < "${cd:?}/state/seq")'; $(cat "${cd:?}/err"))"
+	done
+	for _c in ':1' '7:8' '7\n:8' '9223372036854775806\n:9223372036854775807'; do
+		# shellcheck disable=SC2059
+		printf -- "${_c%:*}" > "${cd:?}/state/seq" || fail "cannot plant the counter"
+		"$G" --dir "${cd:?}/state" --wait "$BOUND" -- /usr/bin/true < /dev/null 2> "${cd:?}/err" ||
+			bad "the counter '${_c%:*}' was refused ($(cat "${cd:?}/err"))"
+		[ "$(cat "${cd:?}/state/seq")" = "${_c#*:}" ] || bad "the counter '${_c%:*}' became '$(cat "${cd:?}/state/seq")', want '${_c#*:}'"
+	done
+}
+
+# live files (locked by the helper) whose names are no ticket's, each with a
+# set that wants every resource and no mark. The counter says 5, so read as
+# numbers most of them come before the call; the recorded count is 1, so
+# one taken for an older tree's waiter would have --cpu 2 refused (FIX315)
+c_ticket_names() {
+	mkdir -m 700 "${cd:?}/state" && mkfifo "${cd:?}/gh" "${cd:?}/gc" && printf '5\n' > "${cd:?}/state/seq" &&
+		printf '1\n' > "${cd:?}/state/cpu" || fail "cannot make the state of the ticket-names case"
+	for _n in '' 0 01 +1 -1 ' 1' 1x '1 ' 0x1 99999999999999999999; do
+		printf '31\n1\n1\nno ticket\n' > "${cd:?}/state/q.$_n" || fail "cannot plant a file"
+	done
+	exec 7<> "${cd:?}/gh" 8<> "${cd:?}/gc"
+	"$LH" locks "${cd:?}"/state/q.* < "${cd:?}/gc" > "${cd:?}/gh" 7<&- 8<&- &
+	pids[5]=$!
+	line7 held "the helper did not lock the files"
+	"$G" --dir "${cd:?}/state" --status --wait "$BOUND" > "${cd:?}/st" || bad "--status failed"
+	[ ! -s "${cd:?}/st" ] || bad "--status showed a file that is no ticket ($(tr '\n' '|' < "${cd:?}/st"))"
+	JC=2 job 1 cpu /usr/bin/true 2> "${cd:?}/err"
+	ev 1 "granted cpu" "a file that is no ticket held a call back"
+	fin 1
+	printf 'x' >&8
+	wait "${pids[5]}" 2> /dev/null
+	pids[5]=
+}
+
+# live holder files and a live ticket with hostile bytes in their names and
+# fields; one sound holder file beside them is shown as it is (FIX315)
+c_status_hostile() {
+	mkdir -m 700 "${cd:?}/state" && mkfifo "${cd:?}/gh" "${cd:?}/gc" || fail "cannot make the state of the status-hostile case"
+	_h=${cd:?}/state/h.
+	printf '8\n12\n34\n56\na b\303\251\n' > "${_h}00000000000000aa" &&
+		printf '8\n1 child=2\n\033[2J\n-5\na\033]b\302\233c\233\r\n' > "${_h}0123456789abcdef" &&
+		printf '8\n\n12a\nl\033m\n' > "${cd:?}/state/q.7" || fail "cannot plant the files"
+	for _n in "$(printf '\033[31m')" FEDCBA9876543210 0123456789abcde 0123456789abcdef0 '0123456789 pid=1'; do
+		printf '8\n12\n34\n56\nno token\n' > "$_h$_n" || fail "cannot plant a holder file"
+	done
+	exec 7<> "${cd:?}/gh" 8<> "${cd:?}/gc"
+	"$LH" locks "${cd:?}"/state/[hq].* < "${cd:?}/gc" > "${cd:?}/gh" 7<&- 8<&- &
+	pids[5]=$!
+	line7 held "the helper did not lock the files"
+	"$G" --dir "${cd:?}/state" --status --wait "$BOUND" > "${cd:?}/st" || bad "--status failed"
+	printf 'held token=00000000000000aa needs=cpu pid=12 child=34 since=56 label=a b\303\251\n%s\n%s\n' \
+		'held token=0123456789abcdef needs=cpu pid=? child=? since=? label=a?]b?c??' \
+		'waiter=7 needs=cpu pid=? since=? label=l?m' > "${cd:?}/want"
+	sort "${cd:?}/st" | cmp -s - "${cd:?}/want" ||
+		bad "--status showed bytes of a state file as they came ($(sort "${cd:?}/st" | cat -v | tr '\n' '|'))"
+	printf 'x' >&8
+	wait "${pids[5]}" 2> /dev/null
+	pids[5]=
+}
+
+# the grant under test here sends itself a TERM between the reap of its
+# command and the clear of its pid: its handler, which would send it on to
+# that pid, must not run there (FIX315; the trace is FIX314's)
+c_reaped() {
+	widen 's/^		g_child = 0;$/		raise(SIGTERM); ev(g_stop ? "sent on" : "kept"); g_child = 0;/'
+	G=${cd:?}/w.bin job 1 cpu /usr/bin/true
+	ev 1 "granted cpu" "a cpu job was not granted"
+	ev 1 kept "a TERM was sent on to the pid of a command that was reaped"
+	fin 1
+	[ "$_st" -eq 0 ] || bad "a TERM after the command's end changed the status to $_st, want 0"
 }
 
 # each round's 16 calls start on one write to one fifo; every command writes
@@ -1008,13 +1216,13 @@ c_label_c1() {
 }
 
 # a hard link planted as seq: refused (70), and the file it names keeps
-# its bytes
+# its bytes (a sound counter, so only the link is a reason to refuse it)
 c_seq_hardlink() {
-	mkdir -m 700 "${cd:?}/state" && printf 'keep\n' > "${cd:?}/victim" && ln "${cd:?}/victim" "${cd:?}/state/seq" ||
+	mkdir -m 700 "${cd:?}/state" && printf '7\n' > "${cd:?}/victim" && ln "${cd:?}/victim" "${cd:?}/state/seq" ||
 		fail "cannot plant the hard link"
 	_st=0
 	"$G" --dir "${cd:?}/state" --wait "$BOUND" -- /usr/bin/true < /dev/null 2> /dev/null || _st=$?
-	[ "$_st" -eq 70 ] && [ "$(cat "${cd:?}/victim")" = keep ] ||
+	[ "$_st" -eq 70 ] && [ "$(cat "${cd:?}/victim")" = 7 ] ||
 		bad "a hard link planted as seq was written through (it exited $_st, want 70; the file holds '$(cat "$cd/victim")')"
 }
 
@@ -1467,7 +1675,7 @@ c_tostop_unrun() {
 	exec 9<&-
 }
 
-CASES="cpu-together timing-drains display-serial undeclared-cpu nested-pass nested-refused kill-frees order dead-waiter burst wait-bound guard-bound cpu-mismatch cpu-overlap cpu-requeue cpu-older cpu-stale cpu-junk fifo-planted token-hex wait-zero wait-cap first-decision burst-mixed alarm-blocked alarm-ignored chld-ignored int-kept ttou-kept hup-kept quit-kept passthrough-signals dir-link status dir-dot term-blocked term-ignored label-c1 seq-hardlink escapee supervised-escapee stopped quit-group kill-group watcher-drops watcher-missing watcher-readdir watcher-stopped start-stop start-end stop-stopped stop-again stop-ignored self-stop tostop-unrun"
+CASES="cpu-together timing-drains display-serial undeclared-cpu nested-pass nested-refused kill-frees order dead-waiter burst wait-bound guard-bound cpu-mismatch cpu-overlap cpu-requeue cpu-older cpu-stale cpu-junk fifo-planted token-hex wait-zero wait-cap first-decision decision-guarded refusal-blocked error-blocked status-blocked seq-corrupt ticket-names status-hostile reaped burst-mixed alarm-blocked alarm-ignored chld-ignored int-kept ttou-kept hup-kept quit-kept passthrough-signals dir-link status dir-dot term-blocked term-ignored label-c1 seq-hardlink escapee supervised-escapee stopped quit-group kill-group watcher-drops watcher-missing watcher-readdir watcher-stopped start-stop start-end stop-stopped stop-again stop-ignored self-stop tostop-unrun"
 # and every case is in that list (TASK320)
 . "$root/tests/lib/cases.sh"
 cases_called "$root/tests/check-grant.sh" c_ "$(printf 'c_%s ' $CASES | tr - _)" || fail "a case is not in CASES"
@@ -1500,7 +1708,8 @@ cases() (
 
 # builds. The helper: "lockhold FILE" locks FILE (LOCK_EX), says "held"
 # and keeps it until a byte comes on its input; "lockhold -n FILE" exits 0
-# when FILE's lock is free, 1 when it is held; "fill FIFO" writes to FIFO
+# when FILE's lock is free, 1 when it is held; "locks FILE..." is
+# "lockhold FILE" for several files; "fill FIFO" writes to FIFO
 # (which this file holds open) until it is full, "drain FIFO" reads it
 # empty; "gap DIR SEQ BOUND" waits (kqueue on DIR, at most BOUND s between
 # its changes) until DIR/seq says SEQ and DIR/q.SEQ is not there; "child
@@ -1706,6 +1915,11 @@ int main(int argc, char **argv) {
 			if (kevent(kq, NULL, 0, &ke, 1, &ts) <= 0) return 1;
 		}
 	}
+	if (argc >= 3 && strcmp(argv[1], "locks") == 0) {
+		for (n = 2; n < argc; n++) if ((fd = open(argv[n], O_RDWR)) < 0 || flock(fd, LOCK_EX) != 0) return 70;
+		printf("held\n"); fflush(stdout);
+		return read(0, &c, 1) < 0;
+	}
 	if (argc != 2 + nb) return 64;
 	if ((fd = open(argv[1 + nb], O_RDWR | O_CREAT, 0600)) < 0) return 70;
 	if (nb) return flock(fd, LOCK_EX | LOCK_NB) == 0 ? 0 : 1;
@@ -1837,12 +2051,44 @@ if [ -z "$mskip" ]; then
 	mutant no-regular fifo-planted "$NOREG" \
 		's/^	if (fd >= 0 \&\& (fstat(fd, \&st) != 0 || !S_ISREG(st.st_mode)))$/	if (fd >= 0 \&\& 0 \&\& (fstat(fd, \&st) != 0 || !S_ISREG(st.st_mode)))/'
 	mutant no-hex token-hex "a live holder file whose name is not 16 hex digits let a call pass through" \
-		's/^		if (!strchr("0123456789abcdef", tok\[i\]))$/		if (0)/'
+		's/ \&\& strspn(tok, "0123456789abcdef") == 16;$/;/'
 	mutant zero-refused wait-zero "a display call with --wait 0 behind a display holder did not time out at once" \
 		"s/(s\\[0\\] < '0' /(s[0] < '1' /"
 	mutant uncapped wait-cap "a --wait past 999999999 was not refused" \
 		's/ || v > GRANT_MAXWAIT)$/)/'
-	mutant first-unguarded first-decision "the guard was free during a call's first decision" \
+	mutant timeout-guarded first-decision "a call held the guard while nobody read its timeout" \
+		's/^	let_go(); \/\* before the event \*\/$/	unlinkat(g_dfd, g_ticket, 0);/'
+	mutant refusal-guarded refusal-blocked "a call held the guard while nobody read its refusal" \
+		's/^		let_go();$/		unlinkat(g_dfd, ticket, 0);/'
+	mutant error-guarded error-blocked "a call that failed held the guard while nobody read its message" \
+		's/^	let_go();$/	(void)0;/'
+	mutant error-ticket error-blocked "a call that failed kept its place in the queue while nobody read its message" \
+		's/^	if (g_ticket\[0\])$/	if (0)/'
+	mutant error-units error-blocked "a call that failed kept its unit while nobody read its message" \
+		's/^	if (g_child == 0)$/	if (0)/'
+	mutant status-guarded status-blocked "--status held the guard while nobody read its output" \
+		's/^	out = open_memstream(&text, &len);$/	out = stdout;/'
+	mutant seq-any seq-corrupt "a counter that is no plain number was taken" \
+		's/^		if (seq < 0)$/		if (0)/'
+	mutant seq-last seq-corrupt "a counter that is no plain number was taken ('9223372036854775807" \
+		's/seq == 0 || seq == LLONG_MAX ? -1/seq == 0 ? -1/'
+	mutant seq-nul seq-corrupt "a counter that is no plain number was taken ('5\\0" \
+		's/^		if (n > 0 \&\& strlen(buf) == (size_t)n)$/		if (n > 0)/'
+	mutant ticket-any ticket-names "--status showed a file that is no ticket" \
+		"s/^	return s\[0\] < '1' .*\$/	return errno != 0 ? 0 : v;/"
+	mutant ticket-behind ticket-names "a file that is no ticket held a call back" \
+		's/^		if ((seq = ticket_seq(de->d_name)) == 0 \&\& /		if ((seq = strncmp(de->d_name, "q.", 2) == 0 ? 1 : 0) == 0 \&\& /'
+	mutant ticket-cpu ticket-names "a file that is no ticket held a call back" \
+		's/^		if (ticket_seq(de->d_name) == 0 || strcmp/		if (strncmp(de->d_name, "q.", 2) != 0 || strcmp/'
+	mutant status-name status-hostile "--status showed bytes of a state file as they came" \
+		's/ \&\& is_token(de->d_name + 2) \&\& / \&\& /'
+	mutant status-digits status-hostile "--status showed bytes of a state file as they came" \
+		's/^			f\[k\] = "?";$/			(void)0;/'
+	mutant status-label status-hostile "--status showed bytes of a state file as they came" \
+		's/^	clean_label(f\[nf - 1\], lab, sizeof(lab));$/	strlcpy(lab, f[nf - 1], sizeof(lab));/'
+	mutant reap-open reaped "a TERM was sent on to the pid of a command that was reaped" \
+		's/^		sigprocmask(SIG_BLOCK, &stops, &was);$/		sigprocmask(SIG_BLOCK, NULL, \&was);/'
+	mutant first-unguarded decision-guarded "the guard was free during a call's first decision" \
 		's/^	close(sfd);$/	close(sfd); unguard();/'
 	mutant burst-no-guard burst-mixed "a mixed burst: a grant exited" \
 		's/^		if (flock(g_guard, LOCK_EX | LOCK_NB) == 0)$/		if (1)/' 4

@@ -58,7 +58,12 @@
  * the set needs (LOCK_NB), and either the grant or the release of every unit
  * just taken. So no other decision sees part of a set, the all-or-none
  * choice and the arrival order are one atomic step, and nothing is ever
- * held while waiting (record 0017, rules 1 and 2).
+ * held while waiting (record 0017, rules 1 and 2). No event, message or
+ * --status line is written while it is held: a call that ends gives up its
+ * units, its ticket and the guard first (let_go), so a reader that does not
+ * read holds up that call alone (FIX315); a call whose "waiting" or
+ * "granted" event is not read keeps its ticket or its units, past its
+ * --wait, and holds later calls back until the reader reads or goes.
  *
  * The order (rule 3). A waiter holds a ticket, "q.<seq>", with seq from the
  * file "seq" (read and written under the guard) and its set, its pid, the
@@ -71,7 +76,10 @@
  * waiter is granted when every unit it needs is free and no earlier live
  * ticket wants any resource it wants; timing and exclusive want every
  * resource. A ticket whose lock can be taken belongs to a waiter that is
- * gone, and is removed by whoever reads it. Between two decisions a waiter
+ * gone, and is removed by whoever reads it. Only "q." and a plain decimal
+ * number (digits, no leading zero, 1 to LLONG_MAX) names a ticket; any other
+ * name is left alone, and a counter that is not such a number with room for
+ * the next is refused (70) and not changed (FIX315). Between two decisions a waiter
  * blocks on the lock of what holds it back (the earlier ticket, or the
  * first busy unit), woken by its release and at least every GRANT_TICK_MS
  * by a timer, and gives up after --wait seconds (3600; 0 to 999999999, and
@@ -99,7 +107,10 @@
  * one per live ticket in the order of the queue, "waiter=SEQ needs=A,B
  * pid=P since=S label=L", then, while K cpu units are held, "cpu=N held=K"
  * (N the count in force); it removes nothing, and prints nothing when
- * STATE is not there.
+ * STATE is not there. It gathers under the guard and writes without it. What
+ * a state file says is not trusted: a holder is shown only by a name of 16
+ * hex digits, a pid or a time that is not digits alone as '?', and a label
+ * cleaned as above (FIX315).
  *
  * The group (FIX314). cmd is started in a process group of its own
  * (setpgid, in cmd and here, before cmd's signal state is set), so
@@ -312,6 +323,8 @@ static const char *g_dir;
 static int g_dfd = -1;
 static int g_events = -1;
 static int g_guard = -1;
+/* this call's ticket while it is in the queue, else "" */
+static char g_ticket[NAME_MAX + 1];
 static int g_held[NRES * GRANT_MAXCPU];
 static int g_nheld;
 static volatile sig_atomic_t g_child;
@@ -358,9 +371,36 @@ say(const char *fmt, ...)
 	dprintf(STDERR_FILENO, "grant: %s\n", line);
 }
 
+static void release(void);
+
+/*
+ * Before a message of a call that ends: its units (unless cmd runs), its
+ * ticket and the guard go, in that order, so that a reader that does not
+ * read the message holds up no other call (FIX315). The exit follows.
+ */
+static void
+let_go(void)
+{
+	if (g_child == 0)
+	{
+		release();
+	}
+	if (g_ticket[0])
+	{
+		unlinkat(g_dfd, g_ticket, 0);
+		g_ticket[0] = '\0';
+	}
+	if (g_guard >= 0)
+	{
+		close(g_guard);
+		g_guard = -1;
+	}
+}
+
 static void
 die(int status, const char *msg)
 {
+	let_go();
 	fprintf(stderr, "grant: %s\n", msg);
 	exit(status);
 }
@@ -575,6 +615,24 @@ read_set(int fd)
 	return (int)strtol(buf, NULL, 10) & R_ALL;
 }
 
+/* s as a plain decimal number, 1 to LLONG_MAX: digits alone, no leading zero; 0 for anything else (FIX315) */
+static long long
+decimal(const char *s)
+{
+	long long v;
+
+	errno = 0;
+	v = strtoll(s, NULL, 10);
+	return s[0] < '1' || s[0] > '9' || s[strspn(s, "0123456789")] != '\0' || errno != 0 ? 0 : v;
+}
+
+/* the number of the ticket the file n is, or 0: any other name is no ticket, and is left alone */
+static long long
+ticket_seq(const char *n)
+{
+	return strncmp(n, "q.", 2) == 0 ? decimal(n + 2) : 0;
+}
+
 /*
  * Under the guard: an earlier live ticket wants something this set wants
  * (its name in blk, 1), else 0. Tickets and holder files whose owners are
@@ -587,11 +645,10 @@ behind(long long mine, int need, char *blk, size_t size)
 	DIR *d = list_state();
 	int fd, m, found = 0;
 	long long seq;
-	char *end;
 
 	while ((de = readdir(d)) != NULL)
 	{
-		if (strncmp(de->d_name, "q.", 2) != 0 && strncmp(de->d_name, "h.", 2) != 0)
+		if ((seq = ticket_seq(de->d_name)) == 0 && strncmp(de->d_name, "h.", 2) != 0)
 		{
 			continue;
 		}
@@ -607,12 +664,7 @@ behind(long long mine, int need, char *blk, size_t size)
 		}
 		m = read_set(fd);
 		close(fd);
-		if (de->d_name[0] != 'q')
-		{
-			continue;
-		}
-		seq = strtoll(de->d_name + 2, &end, 10);
-		if (*end != '\0' || seq == mine)
+		if (seq == 0)
 		{
 			continue;
 		}
@@ -1140,14 +1192,11 @@ watch_group(pid_t pgid, int go)
 	}
 }
 
-/* the wait bound passed: the ticket (if any) goes, 75 */
+/* the wait bound passed: the ticket (if any) and the guard (if held) go, then the event and the message, 75 */
 static void
-timed_out(const char *ticket)
+timed_out(void)
 {
-	if (ticket != NULL)
-	{
-		unlinkat(g_dfd, ticket, 0);
-	}
+	let_go(); /* before the event */
 	ev("timeout");
 	die(75, "the wait bound passed");
 }
@@ -1157,7 +1206,7 @@ timed_out(const char *ticket)
  * then a wait on it that the tick cuts short, again until the deadline.
  */
 static void
-guard_lock(long long deadline, const char *ticket)
+guard_lock(long long deadline)
 {
 	int r;
 
@@ -1173,7 +1222,7 @@ guard_lock(long long deadline, const char *ticket)
 		}
 		if (deadline <= sg_now())
 		{
-			timed_out(ticket);
+			timed_out();
 		}
 		tick(1);
 		r = flock(g_guard, LOCK_EX);
@@ -1265,7 +1314,7 @@ cpu_waiters(const char *mine)
 
 	while (!found && (de = readdir(d)) != NULL)
 	{
-		if (strncmp(de->d_name, "q.", 2) != 0 || strcmp(de->d_name, mine) == 0 ||
+		if (ticket_seq(de->d_name) == 0 || strcmp(de->d_name, mine) == 0 ||
 			(fd = open_live(de->d_name)) < 0)
 		{
 			continue;
@@ -1317,7 +1366,7 @@ cpu_units(int given, int mine, int need, const char *ticket)
 	}
 	else if (rec != mine)
 	{
-		unlinkat(g_dfd, ticket, 0);
+		let_go();
 		if (held > 0)
 		{
 			fprintf(stderr, "grant: refused: --cpu %d, but the holds running now count %ld cpu units; "
@@ -1355,23 +1404,23 @@ cpu_record(int count)
 	close(fd);
 }
 
+/* a holder's token: 16 lower-case hex digits */
+static int
+is_token(const char *tok)
+{
+	return strlen(tok) == 16 && strspn(tok, "0123456789abcdef") == 16;
+}
+
 /* the set a live holder file names, or 0 */
 static int
 held_by(const char *tok)
 {
 	char p[NAME_MAX + 1];
-	int fd, m, i;
+	int fd, m;
 
-	if (strlen(tok) != 16)
+	if (!is_token(tok))
 	{
 		return 0;
-	}
-	for (i = 0; i < 16; i++)
-	{
-		if (!strchr("0123456789abcdef", tok[i]))
-		{
-			return 0;
-		}
 	}
 	name(p, sizeof(p), "h.%s", tok);
 	if ((fd = xopen(p, O_RDONLY)) < 0)
@@ -1492,30 +1541,42 @@ holder_write(int fd, int need, pid_t child, long long since, const char *label)
 	return pwrite(fd, buf, (size_t)n, 0) == n && ftruncate(fd, n) == 0 ? 0 : -1;
 }
 
-/* one --status line for the live state file fd: a holder (tok) or a ticket */
+/*
+ * one --status line for the live state file fd: a holder (tok) or a ticket.
+ * The file's bytes are not trusted (FIX315): a pid or a time that is not
+ * digits alone shows as '?', and a label as clean_label keeps one
+ */
 static void
-status_line(int fd, const char *tok, long long seq)
+status_line(FILE *out, int fd, const char *tok, long long seq)
 {
-	char buf[512], w[128], *f[5] = { "", "", "", "", "" }, *s, *save = NULL;
+	char buf[512], w[128], lab[512], *f[5] = { "", "", "", "", "" }, *s = buf;
 	ssize_t n = pread(fd, buf, sizeof(buf) - 1, 0);
-	int k = 0, nf = tok ? 5 : 4;
+	int k, nf = tok ? 5 : 4;
 
 	buf[n > 0 ? n : 0] = '\0';
-	for (s = strtok_r(buf, "\n", &save); s != NULL && k < nf; s = strtok_r(NULL, "\n", &save))
+	for (k = 0; k < nf && s != NULL; k++)
 	{
-		f[k++] = s;
+		f[k] = strsep(&s, "\n");
 	}
+	for (k = 1; k < nf - 1; k++)
+	{
+		if (f[k][0] == '\0' || f[k][strspn(f[k], "0123456789")] != '\0')
+		{
+			f[k] = "?";
+		}
+	}
+	clean_label(f[nf - 1], lab, sizeof(lab));
 	words((int)strtol(f[0], NULL, 10) & R_ALL, w, sizeof(w));
 	for (s = w; (s = strchr(s, ' ')) != NULL; *s = ',')
 	{
 	}
 	if (tok)
 	{
-		printf("held token=%s needs=%s pid=%s child=%s since=%s label=%s\n", tok, w, f[1], f[2], f[3], f[4]);
+		fprintf(out, "held token=%s needs=%s pid=%s child=%s since=%s label=%s\n", tok, w, f[1], f[2], f[3], lab);
 	}
 	else
 	{
-		printf("waiter=%lld needs=%s pid=%s since=%s label=%s\n", seq, w, f[1], f[2], f[3]);
+		fprintf(out, "waiter=%lld needs=%s pid=%s since=%s label=%s\n", seq, w, f[1], f[2], lab);
 	}
 }
 
@@ -1527,14 +1588,15 @@ cmp_seq(const void *a, const void *b)
 	return x < y ? -1 : x > y;
 }
 
-/* --status: the live holders, then the live tickets in queue order */
+/* --status: the live holders, then the live tickets in queue order; gathered under the guard, written without it */
 static int
 show_status(long long deadline)
 {
-	char p[NAME_MAX + 1], *end;
+	char p[NAME_MAX + 1], *text = NULL;
 	struct dirent *de;
 	long long *seqs = NULL, *ns, seq;
-	size_t n = 0, cap = 0, j;
+	size_t n = 0, cap = 0, j, len = 0;
+	FILE *out;
 	DIR *d = NULL;
 	long rec;
 	int fd, k;
@@ -1543,22 +1605,22 @@ show_status(long long deadline)
 	{
 		die(70, "cannot open the guard");
 	}
-	guard_lock(deadline, NULL);
+	out = open_memstream(&text, &len);
+	if (out == NULL)
+	{
+		die(70, "out of memory");
+	}
+	guard_lock(deadline);
 	d = list_state();
 	while ((de = readdir(d)) != NULL)
 	{
-		if (strncmp(de->d_name, "h.", 2) == 0 && (fd = open_live(de->d_name)) >= 0)
+		if (strncmp(de->d_name, "h.", 2) == 0 && is_token(de->d_name + 2) && (fd = open_live(de->d_name)) >= 0)
 		{
-			status_line(fd, de->d_name + 2, 0);
+			status_line(out, fd, de->d_name + 2, 0);
 			close(fd);
 		}
-		else if (strncmp(de->d_name, "q.", 2) == 0)
+		else if ((seq = ticket_seq(de->d_name)) != 0)
 		{
-			seq = strtoll(de->d_name + 2, &end, 10);
-			if (*end != '\0')
-			{
-				continue;
-			}
 			if (n == cap)
 			{
 				cap = cap ? cap * 2 : 16;
@@ -1581,7 +1643,7 @@ show_status(long long deadline)
 		name(p, sizeof(p), "q.%lld", seqs[j]);
 		if ((fd = open_live(p)) >= 0)
 		{
-			status_line(fd, NULL, seqs[j]);
+			status_line(out, fd, NULL, seqs[j]);
 			close(fd);
 		}
 	}
@@ -1590,16 +1652,22 @@ show_status(long long deadline)
 		rec = cpu_recorded();
 		if (rec > 0)
 		{
-			printf("cpu=%ld held=%d\n", rec, k);
+			fprintf(out, "cpu=%ld held=%d\n", rec, k);
 		}
 		else
 		{
-			printf("cpu=? held=%d\n", k);
+			fprintf(out, "cpu=? held=%d\n", k);
 		}
 	}
 	unguard();
 	free(seqs);
-	return fflush(stdout) == 0 ? 0 : 70;
+	if (fclose(out) != 0)
+	{
+		die(70, "out of memory");
+	}
+	n = fwrite(text, 1, len, stdout);
+	free(text);
+	return n == len && fflush(stdout) == 0 ? 0 : 70;
 }
 
 int
@@ -1753,7 +1821,7 @@ main(int argc, char **argv)
 	}
 
 	/* the ticket: the next seq, under the guard */
-	guard_lock(deadline, NULL);
+	guard_lock(deadline);
 	if ((sfd = xopen("seq", O_RDWR | O_CREAT)) < 0)
 	{
 		die(70, "cannot open the queue's counter");
@@ -1762,8 +1830,20 @@ main(int argc, char **argv)
 		char buf[32];
 		ssize_t n = pread(sfd, buf, sizeof(buf) - 1, 0);
 
+		/* empty (new): the first ticket is 1. Else a plain number and at most one newline, with room for the next */
 		buf[n > 0 ? n : 0] = '\0';
-		seq = strtoll(buf, NULL, 10) + 1;
+		seq = n == 0 ? 0 : -1;
+		if (n > 0 && strlen(buf) == (size_t)n)
+		{
+			buf[n - (buf[n - 1] == '\n')] = '\0';
+			seq = decimal(buf);
+			seq = seq == 0 || seq == LLONG_MAX ? -1 : seq;
+		}
+		if (seq < 0)
+		{
+			die(70, "the queue's counter (the state's file seq) is not a plain number; remove it once no call runs or waits");
+		}
+		seq++;
 		n = snprintf(buf, sizeof(buf), "%lld\n", seq);
 		if (pwrite(sfd, buf, (size_t)n, 0) != n || ftruncate(sfd, n) != 0)
 		{
@@ -1772,7 +1852,11 @@ main(int argc, char **argv)
 	}
 	close(sfd);
 	name(p, sizeof(p), "q.%lld", seq);
-	if ((tfd = xopen(p, O_RDWR | O_CREAT | O_EXCL)) < 0 || flock(tfd, LOCK_EX | LOCK_NB) != 0 ||
+	if ((tfd = xopen(p, O_RDWR | O_CREAT | O_EXCL)) >= 0)
+	{
+		strlcpy(g_ticket, p, sizeof(g_ticket));
+	}
+	if (tfd < 0 || flock(tfd, LOCK_EX | LOCK_NB) != 0 ||
 		dprintf(tfd, "%d " GRANT_MARK "\n%ld\n%lld\n%s\n", need, (long)getpid(), (long long)time(NULL), lab) < 0)
 	{
 		die(70, "cannot make a ticket");
@@ -1792,7 +1876,7 @@ main(int argc, char **argv)
 		}
 		if (sg_now() >= deadline)
 		{
-			timed_out(p);
+			timed_out();
 		}
 		unguard();
 		if (first)
@@ -1801,7 +1885,7 @@ main(int argc, char **argv)
 			first = 0;
 		}
 		wait_on(blk);
-		guard_lock(deadline, p);
+		guard_lock(deadline);
 	}
 
 	/* granted a set that takes cpu units, with nothing in force: this hold's count comes into force */
@@ -1824,6 +1908,7 @@ main(int argc, char **argv)
 		die(70, "cannot make the holder file");
 	}
 	unlinkat(g_dfd, p, 0);
+	g_ticket[0] = '\0';
 	close(tfd);
 	unguard();
 	ev("granted %s", words(need, w, sizeof(w)));
