@@ -84,7 +84,7 @@ image, in a window, with a scratch home and the full game's data: the map `base1
   `ref_metal.dylib` ("different Team IDs"). An ad hoc signature has no team, so this shows that the entitlement does its work;
   it does not show a start with a Developer ID.
 
-`hdiutil create` says on macOS 27 that it is deprecated in favour of `diskutil image create`. It still works, and older systems lack the other.
+`hdiutil create` says on macOS 27 that it is deprecated in favour of `diskutil image create`. It still works, and older systems lack the other. It can stand still: [FIX546](FIX546.md) has the limit and why the image is still made this way.
 
 Not shown: a download through a browser with the way through System Settings, a start from *Applications* by a double click, and
 `--draft` on GitHub.

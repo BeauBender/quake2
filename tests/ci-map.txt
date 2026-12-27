@@ -373,6 +373,7 @@ fast check-ios-screen.sh
 fast check-iqcases.sh
 fast check-iqplan.sh
 fast check-keyboard-sites.sh
+fast check-lane-checks.sh
 fast check-license-entries.sh
 fast check-mac-download.sh
 # builds the macOS bundle whole, SDL and the link included, in a scratch tree:
@@ -430,4 +431,5 @@ fast check-vendored.sh
 fast check-video-menu.sh
 fast2 check-visionos.sh
 fast check-wallclock-selftests.sh
+fast check-wide-claims.sh
 fast check-workflow-pins.sh
