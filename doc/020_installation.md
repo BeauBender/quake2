@@ -7,7 +7,94 @@ binary packages, so the game is built from source (see below). The game
 data is the same on every platform.
 
 
+## Game data on a Mac
+
+The game needs the files of Quake II. This is the short way to them on a Mac.
+Each way ends with a folder of your own, called *quake2* here, that looks like
+this:
+
+```
+quake2/
+  baseq2/
+    pak0.pak      needed
+    pak1.pak      full game only
+    pak2.pak      full game only
+    players/      the player models
+    video/        full game only: the films
+```
+
+Then open the app and choose the folder *quake2*, not *baseq2*. If you built
+the plain programs, use `release/quake2 -datadir /path/to/quake2`.
+
+The addons, The Reckoning and Ground Zero, also need a game library of their
+own, see [Executables](#executables).
+
+To see whether a file is the right one, type `md5` and its path in the
+Terminal, and compare with the sums under
+[The Full Version](#the-full-version) and [The Demo Version](#the-demo-version).
+
+
+### The Free Demo
+
+*Nobody has tried this way on a Mac with this version yet.*
+
+1. Download `q2-314-demo-x86.exe` from a source you trust. It is a Windows
+   program, but also a ZIP archive, so it is unpacked and not run.
+2. In the Terminal: `unzip q2-314-demo-x86.exe -d q2demo`
+3. Make the folder *quake2/baseq2*, and copy *pak0.pak* and the folder
+   *players* into it from *q2demo/Install/Data/baseq2*.
+
+The demo has the first few levels, no films and no music. Do not add the files
+of a patch to it.
+
+
+### GOG
+
+*Nobody has tried this way on a Mac with this version yet.*
+
+1. On GOG.com, download the offline installer for Windows from your library.
+2. Unpack it with a program that opens Inno Setup installers.
+   [innoextract](https://constexpr.org/innoextract/) is one:
+   `mkdir q2gog`, then `innoextract -d q2gog` and the name of the installer.
+   Or install the game on a Windows PC and copy its folder.
+3. Find the folder *baseq2* that has *pak0.pak*, *pak1.pak* and *pak2.pak* in it
+   (innoextract puts the game's folder at *app*). Copy it into *quake2*.
+4. For the music, copy the folder *music* that has files like *Track02.ogg*
+   into *quake2* too, next to *baseq2* and not in it.
+
+
+### Steam
+
+*The game is run with the files of a Steam copy. The download on a Mac that is
+described below has no recorded try yet.*
+
+Steam sells Quake II for Windows only, so the Steam app on a Mac does not
+install it. If you have it on a Windows PC, copy the folder
+*steamapps/common/Quake 2* from there. Otherwise Valve's tool
+[SteamCMD](https://developer.valvesoftware.com/wiki/SteamCMD) can download the
+Windows files with your own account. Start it and type, with your own path
+and account name:
+
+```
+@sSteamCmdForcePlatformType windows
+force_install_dir /path/to/quake2
+login ACCOUNT
+app_update 2320 validate
+quit
+```
+
+* Choose the folder that has *baseq2* and *rerelease* in it. *rerelease* is the
+  newer edition of 2023, and this program does not play that one.
+* The files *pak1.pak* and *pak2.pak* are there already, so no patch is needed.
+* The old edition has no music. That of the newer one can be used: copy
+  *rerelease/baseq2/music* to *baseq2/music*. Nobody has tried this yet.
+
+
 ## The Full Version
+
+This part is for the CD, and for a copy in which *pak1.pak* or *pak2.pak* is
+missing. The patch that it uses is a Windows program, but it is only unpacked
+here, never run.
 
 Over the years Quake II was distributed in a myriad of ways:
 
@@ -17,18 +104,19 @@ Over the years Quake II was distributed in a myriad of ways:
 * Through GOG.com.
 * etc.
 
-Portmanbeau Quake II is compatible with all of these versions. While some of
-these versions come with all patches applied, it's highly recommended to
-follow this guide step by step and to reapply the patch by hand. Not all
-distributors patched the game correctly, leading to severe problems like
-missing assets or even crashes.
+Portmanbeau Quake II is compatible with all of these versions. Some of them
+come with all patches applied, but not all distributors patched the game
+correctly, which leads to severe problems like missing assets or even
+crashes. If you see any, follow this part step by step and apply the patch by
+hand.
 
 
 ### Game Data Setup
 
 The easiest way to install Portmanbeau Quake II is to start with the patch.
-Please note that the patch is **required** for all full versions of the
-game. Without the patch the game will not work correctly!
+Please note that the patch is **required** for the full version. Without
+its files, *pak1.pak* and *pak2.pak* among them, the game will not work
+correctly!
 
 1. Download the patch `q2-3.20-x86-full-ctf.exe` from a source you
    trust. Check its MD5 checksum against
@@ -190,7 +278,8 @@ no soundtrack.
    An archiver or the *unzip* command can be used.
 3. Create a new directory and a subdirectory *baseq2/* in it.
 4. Copy the *pak0.pak* and the *players/* subdirectory from the
-   extracted archive into the newly created *baseq2/* subdirectory.
+   extracted archive (*Install/Data/baseq2/*) into the newly created
+   *baseq2/* subdirectory.
 
 The demo **must not** be patched! Patching the demo will break it!
 
@@ -398,7 +487,7 @@ example `make client game ref_metal`; `make config` prints what the build
 resolved. Run it against your game data with:
 
 ```
-release/quake2 +set basedir /path/to/quake2 -portable
+release/quake2 -datadir /path/to/quake2 -portable
 ```
 
 `-portable` keeps the configuration and the savegames next to the binary
