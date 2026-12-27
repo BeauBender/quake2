@@ -14,7 +14,10 @@ came to its end, and its EXIT trap turns a 0 without that into a 1:
                             prints each departure from that form; status 1
   exitflag.py run <root>    runs, for each EXIT trap, a scratch copy of the
                             script's head with an unset variable after the
-                            trap, on both shells; status 1 when one ends 0
+                            trap, on both shells; status 1 when one ends 0.
+                            It runs in a sandbox that lets it change nothing
+                            outside the scratch directory, and a handler with
+                            an unguarded variable before a path is not run
 
 Used by tests/check-wallclock-selftests.sh. What the rule does not see, and
 why the form is this one: the FIX459 runbook.
@@ -281,13 +284,58 @@ def subshells(name, text, code, line, sub):
             yield line[a + len(end) - 1], "a subshell with an EXIT trap whose last command is not _ok=1: the trap makes a good end 1"
 
 
-AND = re.compile(r"&&[^\n;|]*$")
+# a variable, unless it is ${v:?}, or a $( ), right before a path or a pattern
+BARE = re.compile(r"""(?<![\w/.}-])(?:\$(?:\w+|[@*]|\{\w+\b(?!:\?)(?:(?!:\?)[^}\n])*\}|\((?!\()[^()\n]*\))["']?)+(?=[/*?\[])""")
+
+
+def unsafe(text, raw):
+    """What stands unguarded before a path in the EXIT trap on the line
+    <raw>, or in a function that it comes to: were it empty, the handler
+    would act on a path from the root, or on any name."""
+    words, name = handler(raw)
+    todo, seen = [words or name or ""], set()
+    while todo:
+        part = "\n".join(s for s in todo.pop().split("\n") if not re.match(r"[ \t]*#", s))
+        m = BARE.search(part)
+        if m:
+            v = re.match(r"\$\{?([A-Za-z_]\w*)", m[0])
+            return "%s right before a path or a pattern in the EXIT trap: empty, it would name / : write %s" % (
+                m[0].rstrip("\"'"), "${%s:?}" % v[1] if v else "it to a variable v, and ${v:?}")
+        new = set(re.findall(r"(?<![\w$./{-])[A-Za-z_]\w*(?![\w=])", part)) - seen
+        seen |= new
+        todo += [re.sub(r"\$[0-9@*]", "", f) for f in (function(text, w) for w in sorted(new)) if f]
+    return None
+
+
+# how a list ends whose failure set -e does not act on: in a && b (also with
+# a pipe), in ! x, in [[ ]] and in (( )); with an || after it, it does
+HIDES = re.compile(r"&&(?:(?!\|\|)[^\n;])*$"
+                   r"|(?:^|[\n;{)]|\b(?:then|do|else))[ \t]*![ \t](?:(?!\|\|)[^\n;])*$"
+                   r"|(?<![\w(])\[\[[ \t][^\n;]*\]\]$"
+                   r"|(?<![\w$(])\(\([^\n;]*\)\)$"
+                   r"|&&[ \t]*\{[^\n}]*\}$")
+CLOSED = re.compile(r"[ \t;](?:fi|done|esac|\})$")
+INNER = re.compile(r";;|[ \t;](?:else|elif|esac|fi|done|\})(?=[ \t;]|$)")
+
+
+def hides(part):
+    """Whether the last command of <part> hides its failure; of a block on
+    one line, the last command of each arm."""
+    last = part[part.rfind("\n") + 1:]
+    if re.match(r"[ \t]*\w+\(\)", last):
+        return False    # it defines a function
+    if HIDES.search(last):
+        return True
+    return bool(CLOSED.search(last)) and any(HIDES.search(s.rstrip(" \t;")) for s in INNER.split(last))
+
+
 BLOCK = re.compile(r"(?:^|\n)([ \t]*)(?:esac|fi|done|\})$")
 
 
 def lost(code, line, sub, e):
     """Each _ok=1 that hides the status of the command before it: set -e
-    does not act on the left side of a &&, nor on a list that ends there."""
+    does not act on the left side of a &&, nor on a list that ends there, nor
+    on a !, and in bash 3.2 not on [[ ]] and (( ))."""
     for m in re.finditer(r"(?<![\w$])_ok=1\b", code):
         was = code[:m.start()].rstrip(" \t\n;")
         if was.endswith("&&"):
@@ -298,15 +346,22 @@ def lost(code, line, sub, e):
             continue    # the status is given
         if not e and not sub[m.start()] and not code[m.end():].strip(" \t\n;"):
             yield line[m.start()], "_ok=1 as a command of its own without set -e: write <last command> && _ok=1"
-        at = [was]
-        block = BLOCK.search(was)
+        # a list that goes on in the next line is one line here
+        all_ = re.sub(r"(&&|\|)[ \t\n]+", r"\1 ", was)
+        at = [all_]
+        block = BLOCK.search(all_)
         if block:
-            top = [k.start() for k in re.finditer(r"(?m)^%s(?:case|if|for|while|until)\b" % block[1], was)]
-            part = was[top[-1]:] if top else ""
-            at = [part[:k.start()].rstrip() for k in re.finditer(r";;|(?m:^[ \t]*(?:else|elif|esac|fi|done)\b)", part)]
+            top = [k.start() for k in re.finditer(
+                r"(?m)^%s(?:(?:case|if|for|while|until)\b|(?!\w+\(\))(?:[^\s}][^\n]*)?\{$)" % block[1], all_)]
+            part = all_[top[-1]:] if top else ""
+            if all_.endswith("}"):
+                part = "" if re.search(r"(?m)^%s\w+\(\)" % block[1], part) else part
+                if re.match(r"[^\n]*&&[ \t]*\{\n", part):
+                    part = "x && x\n}"
+            at = [part[:k.start()].rstrip() for k in re.finditer(r";;|(?m:^[ \t]*(?:else|elif|esac|fi|done)\b|^[ \t]*\}$)", part)]
         for a in at:
-            if AND.search(a):
-                yield line[len(was) - 1], "_ok=1 after a list with && whose failure set -e does not see: it ends with 0"
+            if hides(a):
+                yield line[len(was) - 1], "_ok=1 after a list with &&, a !, a [[ ]] or a (( )) whose failure set -e does not see: it ends with 0"
                 break
 
 
@@ -328,6 +383,9 @@ def judge(name, text):
     for k in todo:
         if not flagged(text, src[k]):
             bad.append((k + 1, "an EXIT trap that does not read the flag: stopped on an unset variable, the script ends with 0"))
+        why = unsafe(text, src[k])
+        if why:
+            bad.append((k + 1, why))
     bad += subshells(name, text, code, line, sub)
     if not own:
         return bad
@@ -389,8 +447,10 @@ def assembled(text, k):
     for f in sorted(set(re.findall(r"(?m)^[ \t]*(\w+)\(\)", text)) - set(real)):
         part.append("%s() { :; }" % f)
     body = "\n".join([function(text, f) for f in real] + [words or ""])
-    for v in sorted(set(re.findall(r"\$\{?([A-Za-z_]\w*)", body)) - {"_ok"}):
-        part.append('%s=%s' % (v, '"$EXITFLAG_NONE"' if "${%s:?}" % v in body else ""))
+    # each names a path in the scratch directory, where there is nothing
+    for v in sorted(set(re.findall(r"\$\{?([A-Za-z_]\w*)", body)) - {"_ok", "gate_passed"}):
+        part.append('%s="$EXITFLAG_NONE"' % v)
+    part.append("gate_passed=")
     part += [function(text, f) for f in real]
     call = re.match(r"(\w+)\(\) \{.*trap ", src[k])
     if call:
@@ -411,6 +471,13 @@ def run(root):
         env.update(TMPDIR=os.path.join(tmp, "t"), HOME=tmp, LC_ALL="C", EXITFLAG_NONE=os.path.join(tmp, "none"),
                    GIT_CEILING_DIRECTORIES=tmp)
         os.mkdir(tree)
+        # whatever a head or a handler says, it changes no file but in <tmp>
+        # (ps is set-uid, so no sandbox can hold it; it writes no file)
+        box = ["/usr/bin/sandbox-exec", "-D", "TMP=" + tmp, "-p",
+               '(version 1)(allow default)(deny file-write*)(allow file-write* (subpath (param "TMP"))'
+               ' (literal "/dev/null") (literal "/dev/tty") (literal "/dev/dtracehelper")'
+               ' (subpath "/dev/fd"))'
+               '(allow process-exec (literal "/bin/ps") (with no-sandbox))']
         # the tree is links, but for the directories that hold the copies
         for d in os.listdir(root):
             if d not in ("tests", "scripts", ".github", ".githooks", ".claude", ".git", "build", "release", "debug"):
@@ -427,7 +494,7 @@ def run(root):
                 f.write(text)
             # a file and no pipe: what a head leaves running cannot hold it
             with tempfile.TemporaryFile(dir=tmp) as said:
-                p = subprocess.Popen([shell, path], stdin=subprocess.DEVNULL, stdout=said,
+                p = subprocess.Popen(box + [shell, path], stdin=subprocess.DEVNULL, stdout=said,
                                      stderr=subprocess.STDOUT, env=env, cwd=tmp, start_new_session=True)
                 try:
                     p.wait(LIMIT)
@@ -444,6 +511,9 @@ def run(root):
             name, k, nth = job
             text = read(root, name)
             src = text.split("\n")
+            why = unsafe(text, src[k])
+            if why:
+                return name, k, "not run", why
             path = os.path.join(tree, name) + ".flag%d" % nth
             head = "\n".join(src[:k + 1]) + "\n"
             how = "head"

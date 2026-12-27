@@ -48,7 +48,8 @@
 # macOS's shells end with 0 when such a script stops on an unset variable.
 # Then each of those traps is run for it: a scratch copy of the script's head
 # with an unset variable after the trap must end with a failure, on /bin/sh
-# and /bin/bash. docs/runbook/FIX459.md.
+# and /bin/bash. The copies run in a sandbox (sandbox-exec) that lets them
+# change nothing outside their scratch directory. docs/runbook/FIX459.md.
 #
 # Usage: tests/check-wallclock-selftests.sh
 set -eu
@@ -382,10 +383,10 @@ flag_() {
 	flagset='_ok=0'
 	flagtrap="trap '_rc=\$?; rm -rf \"\${d:?}\"; [ \"\$_ok\" = 1 ] || [ \"\$_rc\" != 0 ] || exit 1' EXIT"
 	flagtop='set -eu
-d=${FLAG_DIR:-$(mktemp -d)}'
+d=${FLAG_DIR:-$(mktemp -d "${TMPDIR:-/tmp}/flag.XXXXXX")}'
 	safe() { printf '%s\n' '#!/bin/sh' "$flagtop" "$flagset" "$flagtrap" "$@"; }
 	safe 'echo middle' '_ok=1' | flag_ flag-safe passes rule "ok (1 scripts)"
-	safe 'echo middle' '_ok=1' | flag_ flag-safe-run passes run "ok: 1 traps of 1 scripts"
+	safe 'echo middle' '_ok=1' | flag_ flag-safe-run passes run "; 1 by their script's own head"
 	safe '[ $# -gt 0 ] || { _ok=1; exit 0; }' 'if x; then' '	_ok=1' '	exit 0' 'fi' '(exit 0)' '# exit 0' "echo 'exit 0'" 'echo end && _ok=1' |
 		flag_ flag-safe-ends passes rule "ok (1 scripts)"
 	flagold="trap 'rm -rf \"\${d:?}\"' EXIT"
@@ -406,6 +407,54 @@ d=${FLAG_DIR:-$(mktemp -d)}'
 	safe 'x && y' '_ok=1' | flag_ flag-hides-list refused rule "check-zz.sh:6: _ok=1 after a list with &&"
 	safe 'if x; then' '	y' 'fi && _ok=1' | flag_ flag-hides-block refused rule "check-zz.sh:8: a whole block stands before && _ok=1"
 	safe 'x' '_ok=1' | sed 's/^set -eu$/set -u/' | flag_ flag-hides-last refused rule "check-zz.sh:7: _ok=1 as a command of its own without set -e"
+	while IFS= read -r how; do
+		printf '%b\n' "$how" > "$tmp/how"
+		safe "$(cat "$tmp/how")" '_ok=1' | flag_ "flag-hides: $how" refused rule "_ok=1 after a list with &&, a !, a [[ ]] or a (( ))"
+	done <<- 'EOF'
+		[[ a = b ]]
+		((0))
+		! true
+		! true | cat
+		if x; then [[ a = b ]]; fi
+		if x; then ((0)); fi
+		if x; then ! true; else y; fi
+		if x; then\n\t! true\nfi
+		{ ! true; }
+		{ false && echo; }
+		{\n\tfalse && echo\n}
+		false && { echo a; echo b; }
+		false && {\n\techo a\n}
+		for i in 1; do false && echo; done
+		case a in a) false && echo ;; esac
+		false &&\n\techo ok
+		false && echo ok | cat
+	EOF
+	while IFS= read -r how; do
+		printf '%b\n' "$how" > "$tmp/how"
+		safe "$(cat "$tmp/how")" '_ok=1' | flag_ "flag-hides-not: $how" passes rule "ok (1 scripts)"
+	done <<- 'EOF'
+		if x && y; then z; fi
+		f() { x && y; }
+		g() {\n\t! x\n}
+		! x || exit 1
+		[[ a = b ]] || exit 1
+		x || {\n\ty\n}
+		x && y ||\n\texit 1
+		(! x)
+		x "$((1 + 1))"
+	EOF
+	# a handler that could act on a path from the root is not run. These
+	# only list, and only say what they were given
+	flaglist() { safe "$@" | sed 's/rm -rf "${d:?}"/ls -d "$w"\/*/'; }
+	flaglist '_ok=1' | flag_ flag-bare-path refused rule 'check-zz.sh:5: $w right before a path or a pattern in the EXIT trap: empty, it would name / : write ${w:?}'
+	flaglist '_ok=1' | flag_ flag-bare-path-run refused run 'check-zz.sh:5: (not run) $w right before a path'
+	safe '_ok=1' | sed 's/rm -rf "${d:?}"/end/' | awk '/^_ok=0/ { print "end() { ls -d \"${w%x}\"/a; }" } { print }' |
+		flag_ flag-bare-path-function refused run 'check-zz.sh:6: (not run) ${w%x} right before a path'
+	safe '_ok=1' | sed 's/rm -rf "${d:?}"/[ -n "$w" ] || exit 1/; s/^trap .*/f() { &; }/' |
+		flag_ flag-run-variable passes run "ok: 1 traps of 1 scripts"
+	safe '_ok=1' | sed "s|^d=.*|d='$tmp/outside'|; s/rm -rf \"\\\${d:?}\"/echo x > \"\${d:?}\"/" |
+		flag_ flag-run-outside passes run "; 0 by their script's own head"
+	[ ! -e "$tmp/outside" ] || die "flag-run-outside: a handler wrote outside the scratch directory"
 	# a subshell with a trap of its own, and one that a function gives it
 	safe 'f() (' '	_ok=0' "	$flagtrap" '	if x; then' '		return' '	fi' '	_ok=1' ')' '_ok=1' |
 		flag_ flag-sub-return refused rule "check-zz.sh:10: return without _ok=1"

@@ -84,7 +84,7 @@ done
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/check-supervise.XXXXXX") || fail "cannot make a temporary directory"
 # at the end, however it comes: what the runners started and did not end is ended by its pid
 at_exit() {
-	if [ -s "$tmp/pids" ]; then "$tmp/runner" --bound 5 --left "$tmp/pids" > "$tmp/left" || cat "$tmp/left" >&2; fi
+	if [ -s "${tmp:?}/pids" ]; then "${tmp:?}/runner" --bound 5 --left "${tmp:?}/pids" > "${tmp:?}/left" || cat "${tmp:?}/left" >&2; fi
 	rm -rf "${tmp:?}"
 }
 _ok=0
