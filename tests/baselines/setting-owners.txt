@@ -1,0 +1,174 @@
+# Who writes a setting outside src/common/cvar.c (TASK379), checked by
+# tests/check-setting-owners.sh, whose header says what each field is:
+#
+#   <word> <file> <function> <name> <count> <reason>
+#
+# docs/decisions/0021-who-owns-a-line-and-a-setting.md, Decision 3, says which
+# function belongs to which word. "known:" is a write that does not follow it yet.
+# What the source has: tests/check-setting-owners.sh --list
+
+line src/client/cl_console.c Con_ToggleConsole_f Cvar_Set 2 "paused", by the command toggleconsole
+
+player-reads src/client/cl_keyboard.c Key_Event Cvar_SetByPlayer 2 Alt+Enter: the other one of what the player sees
+
+lent src/client/cl_main.c CL_FixCvarCheats Cvar_Borrow 1 a fixed value of a multiplayer game, for a saved setting
+nobody src/client/cl_main.c CL_FixCvarCheats Cvar_SetByNobody 1 the same for one that is not saved
+derived src/client/cl_main.c CL_FixUpGender Cvar_SetFrom 3 "gender" out of the skin
+lent src/client/cl_main.c CL_GiveBackCheats Cvar_GiveBack 1 the fixed values of a multiplayer game, as it ends
+line src/client/cl_main.c CL_Pause_f Cvar_SetValue 2 "paused", by the command pause
+nobody src/client/cl_main.c CL_UpdateWindowedMouse Cvar_SetValue 2 known: the engine's state in a saved setting (fault 13 of the record)
+
+nobody src/client/cl_network.c CL_ConnectionlessPacket Cvar_Set 1 known: "paused" is the engine's state and in no file; written with the plain function
+
+nobody src/client/cl_parse.c CL_ParseFrame Cvar_Set 1 known: "paused" is the engine's state and in no file; written with the plain function
+server src/client/cl_parse.c CL_ParseServerData Cvar_SetByServer 1 "game", out of the message that begins a level
+
+nobody src/client/cl_screen.c SCR_CalcVrect Cvar_SetByNobody 2 the limits of the view size
+line src/client/cl_screen.c SCR_PerfDisplayNext_f Cvar_SetValue 2 the command that steps through the performance displays
+nobody src/client/cl_screen.c SCR_RunConsole Cvar_SetByNobody 1 the lowest speed of the console
+line src/client/cl_screen.c SCR_SizeDown_f Cvar_SetValue 1 the command sizedown
+line src/client/cl_screen.c SCR_SizeUp_f Cvar_SetValue 1 the command sizeup
+nobody src/client/cl_screen.c SCR_TouchPics ->value 1 known: a crosshair above 3 counts as 3; the text, and so config.cfg, keeps the player's number
+
+player src/client/input/sdl3.c IN_ApplyJoyPreset Cvar_SetValueByPlayer 1 the slider of the look speed
+back src/client/input/sdl3.c IN_JoySensitivityChanged Cvar_PutBack 1 the player's own speed, from under a server's
+back src/client/input/sdl3.c IN_MatchJoyPreset Cvar_PutBack 1 the step that the player's own speeds are
+nobody src/client/input/sdl3.c IN_Update Cvar_SetValue 4 known: "paused" is the engine's state and in no file; written with the plain function
+player-reads src/client/input/sdl3.c IN_Update Cvar_SetValueByPlayer 4 the calibration that the player asked for: numbers that were measured, none that was read
+derived src/client/input/sdl3.c IN_WriteJoyPreset Cvar_SetValueFrom 5 the speeds out of "joy_sensitivity"
+
+player src/client/keybind.c Key_PadDefaultsFill Cvar_SetByPlayer 1 the mark that the player's buttons were filled once, saved also where a server wrote it; decided from the own number, never in a server's line
+
+player src/client/menu/menu.c AlwaysRunFunc Cvar_SetValueByPlayer 1 the item's own value
+nobody src/client/menu/menu.c ConsoleFunc Cvar_Set 1 known: "paused" is the engine's state and in no file; written with the plain function
+player src/client/menu/menu.c CrosshairColorFunc Cvar_SetValueByPlayer 3 the three parts of the item's colour
+player src/client/menu/menu.c CrosshairFunc Cvar_SetValueByPlayer 1 the item's own value
+player-reads src/client/menu/menu.c DMFlagCallback Cvar_SetValueByPlayer 1 the bits that the page's items show, a server's too, for a step starts from what is shown (Decision 2), and the player's own of the others; what is read is the line under the items
+player src/client/menu/menu.c DownloadCallback Cvar_SetValueByPlayer 5 the item's own value, one of five items
+player src/client/menu/menu.c EasyGameFunc Cvar_ForceSetByPlayer 1 the item's own value
+player src/client/menu/menu.c FreeLookFunc Cvar_SetValueByPlayer 1 the item's own value
+player src/client/menu/menu.c GyroAcceThreshFunc Cvar_SetValueByPlayer 1 the upper threshold, from the two own numbers
+player src/client/menu/menu.c GyroAccelerationFunc Cvar_SetValueByPlayer 1 the item's own value
+player src/client/menu/menu.c GyroLocalRollFunc Cvar_SetValueByPlayer 1 the item's own value
+player src/client/menu/menu.c GyroModeFunc Cvar_SetValueByPlayer 1 the item's own value
+player src/client/menu/menu.c GyroSpaceFunc Cvar_SetValueByPlayer 1 the item's own value
+player src/client/menu/menu.c HandednessCallback Cvar_SetValueByPlayer 1 the item's own value
+player src/client/menu/menu.c HardGameFunc Cvar_ForceSetByPlayer 1 the item's own value
+player src/client/menu/menu.c HardpGameFunc Cvar_ForceSetByPlayer 1 the item's own value
+player-reads src/client/menu/menu.c InvertSpeed Cvar_SetValueByPlayer 1 the player's own speed with the item's sign; what is read goes to the item
+player src/client/menu/menu.c LookstrafeFunc Cvar_SetValueByPlayer 1 the item's own value
+back src/client/menu/menu.c M_FieldToCvar Cvar_SetBack 1 the text of a field, the player's once they edited it
+nobody src/client/menu/menu.c M_ForceMenuOff Cvar_Set 1 known: "paused" is the engine's state and in no file; written with the plain function
+nobody src/client/menu/menu.c M_PushMenu Cvar_Set 1 known: "paused" is the engine's state and in no file; written with the plain function
+player src/client/menu/menu.c MediumGameFunc Cvar_ForceSetByPlayer 1 the item's own value
+player-reads src/client/menu/menu.c MusicFunc Cvar_SetValueByPlayer 2 the item's step; what is read says only whether the music has to start
+back src/client/menu/menu.c PlayerConfig_MenuClose Cvar_SetBack 1 the skin that was shown, the player's once they picked one
+nobody src/client/menu/menu.c PlayerConfig_MenuInit Cvar_SetByNobody 1 the limit of "hand"
+player src/client/menu/menu.c RateCallback Cvar_SetValueByPlayer 1 the item's own value, out of a table
+player src/client/menu/menu.c StartGame Cvar_SetValueByPlayer 2 the kind of game that the player starts
+player src/client/menu/menu.c StartServerActionFunc Cvar_SetValueByPlayer 9 what the page's items say
+player src/client/menu/menu.c StickLayoutFunc Cvar_SetValueByPlayer 1 the item's own value
+player src/client/menu/menu.c TouchControlsFunc Cvar_SetValueByPlayer 1 the item's own value
+player src/client/menu/menu.c TouchSwapFunc Cvar_SetValueByPlayer 1 the item's own value
+
+lent src/client/menu/optimize.c Opt_Run Cvar_Borrow 1 "timedemo", for a run
+nobody src/client/menu/optimize.c Opt_Run Cvar_Set 2 known: two reports of the renderer, emptied; held for good by Cvar_Borrow
+nobody src/client/menu/optimize.c Opt_SetState Cvar_ForceSet 1 known: the engine's state, held for good by Cvar_Borrow and in no file
+lent src/client/menu/optimize.c Opt_Speed Cvar_Borrow 1 "timedemo", for the measurement
+nobody src/client/menu/optimize.c Opt_Speed Cvar_Set 3 known: two reports, as in Opt_Run, and "nextdemo", which no server's line may write
+lent src/client/menu/optimize.c Opt_SpeedEnd Cvar_GiveBack 1 "timedemo", for the measurement
+nobody src/client/menu/optimize.c Opt_SpeedEnd Cvar_Set 1 known: the measured speed, a report that is saved; no server's line may write it
+lent src/client/menu/optimize.c Opt_SpeedLook Cvar_Borrow 2 what is measured, for the measurement
+lent src/client/menu/optimize.c Opt_SpeedLook Cvar_GiveBack 2 what is measured, for the measurement
+lent src/client/menu/optimize.c Opt_Stop Cvar_GiveBack 1 "timedemo", for a run
+lent src/client/menu/optimize.c Optimize_Init Cvar_Borrow 4 four of the engine's own, for good: never saved
+
+player src/client/menu/qmenu.c Slider_DoSlide Cvar_SetValueByPlayer 1 the step of a slider, with the sign of the own number
+
+nobody src/client/menu/rtpreset.c RTP_Publish Cvar_Set 2 known: the text of side B for the renderer; held for good by Cvar_Borrow
+lent src/client/menu/rtpreset.c RTPreset_Init Cvar_Borrow 1 the same, for good: never saved
+nobody src/client/menu/rtpreset.c RTPreset_Init Cvar_Set 1 known: the same, empty at the start
+player-reads src/client/menu/rtpreset.c RTPreset_Load Cvar_SetByPlayer 1 the values of a file of the player's; what is read is printed and compared
+player-reads src/client/menu/rtpreset.c RTPreset_LoadSet Cvar_SetByPlayer 1 the result that the player keeps; what is read is printed and compared
+
+player src/client/menu/videomenu.c ApplyChanges Cvar_SetByPlayer 1 the choices of "apply"
+player src/client/menu/videomenu.c ApplyFilter Cvar_SetByPlayer 1 the item's own value
+player src/client/menu/videomenu.c AskAnswer Cvar_SetByPlayer 1 the same, which the player keeps
+back src/client/menu/videomenu.c GfxRefused Cvar_PutBackWhole 1 the settings from before the preset
+nobody src/client/menu/videomenu.c GfxRefused Cvar_Set 1 known: the player's own values for "go back to", saved; no server's line may write it
+nobody src/client/menu/videomenu.c GfxRestore Cvar_Set 1 known: the player's own values for "go back to", saved; no server's line may write it
+nobody src/client/menu/videomenu.c GfxSave Cvar_Set 1 known: the player's own values for "go back to", saved; no server's line may write it
+player-reads src/client/menu/videomenu.c GfxWrite Cvar_SetByPlayer 1 the number of the preset; what is read is compared with it
+player src/client/menu/videomenu.c ItemWrite Cvar_SetValueByPlayer 1 the item's own value
+player src/client/menu/videomenu.c MineLeave Cvar_SetByPlayer 1 the choices of the page, again as it is left
+back src/client/menu/videomenu.c OptRun Cvar_SetBack 1 the target of the field, not edited
+player src/client/menu/videomenu.c OptRun Cvar_SetByPlayer 1 the target that the player typed
+player src/client/menu/videomenu.c OptWriteRank Cvar_SetByPlayer 1 the order of the row's words
+player src/client/menu/videomenu.c PerfDisplayChanged Cvar_SetValueByPlayer 2 the two settings of one row
+back src/client/menu/videomenu.c PutBack Cvar_PutBackWhole 1 what an item's value took the place of
+back src/client/menu/videomenu.c PutBack Cvar_SetValue 1 known: it makes the text of the number; Cvar_PutBackWhole, two lines on, gives the owner and the own value
+player src/client/menu/videomenu.c RTWrite Cvar_SetByPlayer 1 the row that the player moved
+player src/client/menu/videomenu.c RowChanged Cvar_SetValueByPlayer 1 the view that the row names
+player src/client/menu/videomenu.c RowPairWrite Cvar_SetByPlayer 1 the row that moved, beside the own number of the other one
+back src/client/menu/videomenu.c ScreenBack Cvar_PutBackWhole 1 the renderer and the mode from before the try
+back src/client/menu/videomenu.c VID_MenuHoldScreen Cvar_PutBackWhole 1 the same, around the write of config.cfg
+nobody src/client/menu/videomenu.c VID_MenuRestarted Cvar_SetByNobody 1 the renderer that ran before the one that failed
+
+nobody src/client/refresh/metal/rm_fxscene.c RM_FX_Init ri.Cvar_Set 2 reports: the scalers and the GPU
+nobody src/client/refresh/metal/rm_fxscene.c RM_FX_Read ri.Cvar_Set 2 reports: the scalers and the GPU
+nobody src/client/refresh/metal/rm_fxscene.c RM_FX_Read ri.Cvar_SetValue 2 the scaler and the frames between that the GPU has
+
+nobody src/client/refresh/metal/rm_image.c R_InitImages ri.Cvar_Set 1 the lowest intensity
+nobody src/client/refresh/metal/rm_image.c R_TextureMode ri.Cvar_SetValue 1 the highest anisotropy
+
+nobody src/client/refresh/metal/rm_light.c R_SetLightLevel ->value 1 known: the light at the player, a report to the client in each frame, in no file
+
+nobody src/client/refresh/metal/rm_main.c RI_BeginFrame ri.Cvar_SetValue 1 the limits of the overbright bits
+nobody src/client/refresh/metal/rm_main.c RI_EndFrame ri.Cvar_Set 3 three reports
+nobody src/client/refresh/metal/rm_main.c RM_RTG_Frame ri.Cvar_Set 2 a report, and an effect that the GPU cannot do
+nobody src/client/refresh/metal/rm_main.c R_HdrHeadroomReport ri.Cvar_Set 1 a report
+nobody src/client/refresh/metal/rm_main.c R_SetMode ri.Cvar_SetValue 1 a mode that was refused
+nobody src/client/refresh/metal/rm_main.c R_ViewSize ri.Cvar_Set 1 a report
+
+nobody src/client/refresh/metal/rm_mesh.c R_DrawAliasModel ->value 1 known: the same, where the weapon is drawn
+
+nobody src/client/refresh/metal/rm_rtsunscene.c RM_RTSun_PublishSky ri.Cvar_Set 1 a report
+
+nobody src/client/sound/sdl.c SDL_UpdateScaletable Cvar_SetByNobody 2 the limits of the volume
+
+nobody src/client/vid/glimp_sdl3.c ClampDisplayIndexCvar Cvar_SetByNobody 1 the limit of the display's number
+nobody src/client/vid/glimp_sdl3.c CreateSDLWindow Cvar_SetValueByRenderer 1 a rate that the display refused
+nobody src/client/vid/glimp_sdl3.c GLimp_InitGraphics Cvar_SetValueByRenderer 8 what the window became where the display refused the asked one
+
+back src/client/vid/vid.c VID_CheckChanges Cvar_PutBackWhole 1 the window that a failed renderer changed
+nobody src/client/vid/vid.c VID_CheckChanges Cvar_SetByNobody 2 Metal in the place of a renderer that does not start
+nobody src/client/vid/vid.c VID_LoadRenderer Cvar_SetByRenderer 1 which function the renderer gets
+nobody src/client/vid/vid.c VID_LoadRenderer Cvar_SetValueByRenderer 1 which function the renderer gets
+nobody src/client/vid/vid.c VID_LoadRenderer ri.Cvar_Set 1 which function the renderer gets
+nobody src/client/vid/vid.c VID_LoadRenderer ri.Cvar_SetValue 1 which function the renderer gets
+line src/client/vid/vid.c VID_ReplaySetCvar Cvar_Set 1 the lines of a recorded run of the pins, which has no connection and saves nothing
+nobody src/client/vid/vid.c VID_TakeOverGL3 Cvar_Set 1 known: the mark that the old settings were taken over, saved; no server's line may write it
+derived src/client/vid/vid.c VID_TakeOverGL3 Cvar_SetFrom 1 Metal's setting out of the old renderer's
+
+line src/common/cmdparser.c Cbuf_SetCvarHeld Cvar_Set 1 "game" back to the player's, by Cvar_RestoreGame, in a line of its own (CBUF_HELD)
+
+derived src/common/filesystem.c FS_BuildGameSpecificSearchPath Cvar_FullSet 3 known: "gamedir" out of "game", and the base game's name as none; Cvar_GameChanges, before it, keeps the owner of "game"
+
+nobody src/common/frame.c Qcommon_Frame Cvar_SetByNobody 2 the limits of the two frame rates
+
+line src/server/sv_cmd.c SV_Gamemode_f Cvar_Set 9 the three kinds of game, by the command gamemode
+line src/server/sv_cmd.c SV_SetMaster_f Cvar_Set 1 "public", by the command setmaster
+
+module src/server/sv_game.c PF_CvarForceSet Cvar_SetByGame 1 gi.cvar_forceset
+module src/server/sv_game.c PF_CvarSet Cvar_SetByGame 1 gi.cvar_set
+
+nobody src/server/sv_init.c SV_ChooseGamemode Cvar_FullSet 2 known: the kind of game or its limit, in no file; the flags need Cvar_FullSet, which has no form in nobody's name
+nobody src/server/sv_init.c SV_ClearGamemodeCvar Cvar_FullSet 1 known: the kind of game or its limit, in no file; the flags need Cvar_FullSet, which has no form in nobody's name
+nobody src/server/sv_init.c SV_InitGame Cvar_FullSet 5 known: the kind of game or its limit, in no file; the flags need Cvar_FullSet, which has no form in nobody's name
+nobody src/server/sv_init.c SV_SpawnServer Cvar_FullSet 1 known: the level's name, a report in no file; the flags need Cvar_FullSet
+nobody src/server/sv_init.c SV_SpawnServer Cvar_Set 1 known: "paused" is the engine's state and in no file; written with the plain function
+line src/server/sv_init.c SV_StartMap Cvar_Set 4 the level after the one that the line names
+
+server src/server/sv_save.c SV_Loadgame_f Cvar_SavedAdd 1 a savegame's settings, which cvar.c marks as both's (TEXT_BOTH)
+
+nobody src/server/sv_user.c SV_Nextserver Cvar_Set 1 known: the level that was started, taken out; no server's line may write it

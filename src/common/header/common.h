@@ -736,6 +736,10 @@ void Cvar_SetByPlayer(const char *var_name, const char *value);
 /* Cvar_Set for a value the player chose in a menu: it is the player's */
 /* from now on, and saved, also where a server wrote the cvar (FIX426) */
 
+void Cvar_ForceSetByPlayer(const char *var_name, const char *value);
+
+/* the same with Cvar_ForceSet: a latched cvar takes it at once */
+
 void Cvar_SetValueByPlayer(const char *var_name, float value);
 
 /* the same for a number, written as Cvar_SetValue writes it (FIX443) */

@@ -58,6 +58,7 @@ On a renderer change, and when every mutant runs, the two are not even: `check-r
 `scripts/ci-checks.sh` starts four more checks first (`check-ci-map`, `check-scenario-parsers`,
 `check-bench-quake2`, `check-image-decoder-selftest`); without that `fast2` would end at 849 s.
 
+The division was made again in [PERF18](PERF18.md), which replaces the advice of this paragraph.
 To keep the halves even, read the last line of each job (`gate: checks: all N passed in T s`) in pull
 request runs that leave the mutants of `check-ref-metal` out (the job's log names the mutants left
 out), and move a check of about the difference in seconds. Do not judge by a push run, the nightly run or a renderer

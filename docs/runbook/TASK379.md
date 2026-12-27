@@ -2,8 +2,8 @@
 
 Card #1651. [Record 0021](../decisions/0021-who-owns-a-line-and-a-setting.md) has the model, the
 faults and the slices. The record, its slices 2, 3 and 5 and the repair of two crashes of
-the music landed together, as one change. This page says how the tables of the record were
-made, and which slices are built.
+the music landed together, as one change. Slice 6, the check, and slice 4 came
+later. This page says how the tables of the record were made, and which slices are built.
 
 ## What was read
 
@@ -115,6 +115,15 @@ which calls a function that is new.
 | E1, K7 | the server's value over the own one from before the choice | `gfxleave_the_players_own_value_stays_under_a_servers`, `vid_start_the_players_mode_stays_under_a_servers` |
 | M4 | 0, a server's, over the own 1 | `engine_a_limit_changes_no_owner`, with the lines of the player page cut out of `menu.c` |
 
+Slice 4 came after the check. Its rows failed before it, with the line given:
+
+| Rows | What they hold now | The test and its red line |
+|---|---|---|
+| F1, F2 | the flag of the player's or the engine's stays, and a server's is added. The own 3, and then the 4, is in `config.cfg` | `cvar_a_servers_line_takes_no_flag_away`: `var->flags == own \| added: got 1, want 3` |
+| none | a setting that only a server knows has the flag of that server's last line, as before. Once the engine or the player has given it one, that one stays | `cvar_a_servers_own_cvar_changes_its_flag`: `var->flags == CVAR_SERVERINFO \| CVAR_ARCHIVE: got 1, want 5` |
+| H5, H6 | the server's 5 over the own 3 while the 6 waits. Then 6, the player's, and saved. So it is where a server's line had made the very same value wait | `cvar_a_menus_value_that_waits_becomes_the_players`: `Cvar_ServerWrote(cv) == after ? TEXT_SERVER : TEXT_PLAYER: got 4, want 0` |
+| M5, M6 | the player's: the skill at once, `dmflags`, and what "begin" and the skill page write for the next game | `menu_the_choices_for_a_new_game_are_the_players`: `"easy" in state 0: skill is "0", want "0", owner 4` |
+
 The new menus came between d4154940d and these slices. They changed three rows more:
 
 | Rows | What they hold now | The test |
@@ -170,8 +179,85 @@ and the shape of particles, their soft edge, the brightness of the world and of 
 and the ripple under water turned off. Nothing else of the file is lost, and each can be
 set again under Metal's name. The limit stays; the record says why.
 
+## What a mod could feel of slice 4
+
+- A mod's line `set x 1 u`, sent to a client (`stufftext`), leaves the flags that the
+  player or the engine gave to `x`, and adds its own. Before, it took "saved" and "sent" from
+  it. A setting that only the mod's lines know changes its flag with each line, as before.
+  On one that a mod's line created, only the flags that the engine or the player named are
+  safe from a line. From any other setting a line takes no flag, not even one that a server
+  had added to it.
+- The same holds for a line that the running game queues on the host (`gi.AddCommandString`),
+  on a dedicated server too. Its `set x 1 u` no longer takes a flag from `x` that the operator
+  or the engine gave: a setting that was in the serverinfo stays there.
+- `gi.cvar_set` and `gi.cvar_forceset` name no flag and write as before. One thing is new,
+  and no game reads it: where `gi.cvar_set` writes outside a line, over a server's value, and
+  the new one has to wait, the engine still knows the player's own value, also once it is taken.
+- The deathmatch flags, the skill and the settings of a new game hold the player's mark
+  after a choice in the menu. A line that takes such a value with `$` then runs as the
+  player's. Each of them is a number that the menu made. None is saved, unless a server's
+  line added the flag for it (`a`): then the choice is.
+- A press on the deathmatch flags page makes the bits that its items show the player's, a
+  server's too. A bit that no item shows, "quadfire drop" (65536) say, stays as the player had
+  it, and a server's is dropped. "teamplay" shows its bits now; it always opened as "disabled".
+  `menu_the_deathmatch_flags_are_what_the_page_shows` was red before: `"teamplay" shows 0,
+  want 1`, and `own 0, a server's 65536: a press writes 65540, want 4`.
+
+## The check of the writers
+
+`tests/check-setting-owners.sh` is slice 6. Its table,
+`tests/baselines/setting-owners.txt`, has 136 rows. A new write needs a row there:
+`tests/check-setting-owners.sh --list` prints what the source has, and Decision 3 of the
+record says which function to use. It takes about 2 s with its 34 mutants (M6, 2026-12-27),
+so it is one of the gate's quick checks.
+
+Four writes were found that the record did not name. Two places have a `known:` row and are
+not mended, and the third is:
+
+| Where | What is so |
+|---|---|
+| `SCR_TouchPics` in `cl_screen.c` | a crosshair above 3 is made 3 in the structure itself. The text keeps the player's number, so `config.cfg` does too |
+| `R_SetLightLevel` and `R_DrawAliasModel` of Metal | the light at the player goes to the client in the structure of `r_lightlevel` |
+| `Key_PadDefaultsFill` in `keybind.c` | mended. `joy_autobind 0` was written with `Cvar_Set`. Over a server's 1 it stayed the server's by row C6 and was not saved, and the server's 1 filled a button again that the player had emptied |
+
+The fill asks for the player's own number now (`Cvar_PlayersNumber`). `Cvar_OwnString` would
+say "" where no own value is known, and that would be "do not fill"; the number falls back to
+the default, 1. So a server's 1 fills nothing over an own 0, and a server's 0 keeps the
+defaults from nobody. The 0 is written as the player's (`Cvar_SetByPlayer`), also where it
+stood under a server's value already. Red before, in `tests/unit/test_keybind.c`:
+
+| Test | Red line |
+|---|---|
+| `keybind_pad_autobind_own_zero_holds_under_a_servers_one` | `kb_pad_defaults(&total) == total - 1: got 15, want 14`, and `saved == "set joy_autobind \"0\"\n": got ""` |
+| `keybind_pad_autobind_own_one_fills_under_a_servers` | `kb_pad_defaults(&total) == total: got 0, want 15`, and the same line of the saved 0 |
+
+A third, `keybind_pad_autobind_off_is_not_rewritten`, was green before too: without a server
+an own `0.0` stays as it was typed.
+
+One thing follows from row C4 of the record. Where the own number is 0 and a server has set
+1, a typed `set joy_autobind 1` changes nothing: the value stays the server's, and the next
+controller fills nothing. With `set joy_autobind 0` typed first, the 1 is the player's. Run
+in a unit test that was not kept: 0 of 15 buttons filled without the 0, 15 of 15 with it.
+`doc/040_cvarlist.md` says so where it tells how to get the defaults back.
+
+**What the check learned after its review.** A read through a function's result
+(`Cvar_FindVar("crosshair")->value`) or an array's element counts as a read. So does a
+write through the result of `Cvar_Get` or `Cvar_FindVar` as a write, and one whose `=`
+stands on the next line. A declaration over several lines ends with its `;`; before, the
+writes of the next function were listed under its name.
+
 ## Not shown
 
+- Where a server writes `joy_autobind` and no controller is opened after that, `config.cfg`
+  has no line for it, as for every setting that a server named (rule 8 of the record). The
+  next start then has the default 1 and may fill an emptied button. Run in a unit test that
+  was not kept, with the next start imitated by a reset to the default: no line was saved,
+  and the emptied button was filled. `doc/040_cvarlist.md` says it too. The repair above
+  holds from the moment a controller is opened.
+- Of slice 4: no game was started from a page. The test presses the item and lets the
+  waiting values be taken, as the start of a game does. Of the deathmatch flags three items
+  were pressed; all of them end in the same write. `capturelimit`, which only a CTF directory
+  has, was read and not run.
 - Of the later change: the measurement itself was not run with a save in it. The test
   lends each setting as the measurement does. The step and the line in one frame were run
   for "anisotropy"; every row that acts at once goes through the same functions. The

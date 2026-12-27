@@ -2814,13 +2814,20 @@ In the menu each setting of this section that the menu has applies at once.
   server's binding. Either way this cvar turns to `0` once that first
   controller is opened. So it happens once: a button unbound later
   stays unbound, a binding of the person's is never replaced, and a
-  server's `unbindall` does not count as unbinding. Setting it to `1`
+  server's `unbindall` does not count as unbinding. Nor does a value
+  that a server gives this cvar count here: the person's own one
+  decides, and the `0` is saved as theirs when a controller is opened.
+  If a server changes this cvar and no controller is opened before the
+  person quits, it is not saved, and the next start may fill the
+  buttons again. Setting it to `1`
   again fills the defaults at the next connect only while no
   controller button holds a binding of the person's; with one, nothing
   is filled. To get the defaults back,
   unbind the controller buttons (`unbind` each, or delete their `bind`
   lines from `config.cfg`), set `joy_autobind 1` and connect the
-  controller again. Or choose "mouse speed..." in the options menu,
+  controller again. Where a server has set it to `1` already, type
+  `set joy_autobind 0` first: the same `1` typed over the server's does
+  not become the person's. Or choose "mouse speed..." in the options menu,
   then "gamepad's own", then "apply". The iOS touch controls do not count as a
   controller.
 
