@@ -681,6 +681,7 @@ qboolean M_PreviewShown (void);	/* a Video page with the view undimmed beside it
 int M_OptimizeText (char lines[M_OPTIMIZE_LINES][M_OPTIMIZE_LINELEN]);
 void M_Menu_Main_f (void);
 void M_ForceMenuOff (void);
+void M_LeaveMenus (void);
 void M_AddToServerList (netadr_t adr, char *info);
 
 void CL_ParseInventory (void);

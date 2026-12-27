@@ -44,6 +44,7 @@ check-iqcases.sh
 check-iqplan.sh
 check-keyboard-sites.sh
 check-license-entries.sh
+check-mac-download.sh
 check-macos-app.sh
 check-memory-rules.sh
 check-menu-audit.sh
