@@ -90,7 +90,7 @@
 #
 #  8. a function outside src/common/cvar.c writes a cvar (Cvar_Set, _ForceSet,
 #     _FullSet, _SetByPlayer, _SetByServer, _SetByNobody, _SetBack, _SetByGame,
-#     _PutBack, _PutBackWhole, _Borrow, Cbuf_SetCvarHeld) with a value that is no literal, no choice
+#     _PutBack, _PutBackWhole, _SetAfterLoan, _PutBackAfterLoan, _Borrow, Cbuf_SetCvarHeld) with a value that is no literal, no choice
 #     of two and no va() of one number, and no "write" line of the baseline says whose
 #     that value is, or the line counts fewer or more of them (FIX454). A value
 #     that a server wrote must not count as the player's after it. The value is
@@ -274,7 +274,7 @@ FNR == 1 { if (file != "") { flush() }; incom = 0; fn = ""; mac = ""; cont = 0; 
 				if (!readmode(after)) { wr[owner] = t }
 			} else if (t == "open" || t == "openat") {
 				if (!openread(after, (t == "open") ? 1 : 2)) { wr[owner] = t }
-			} else if (t ~ /^(Cvar_(Set|ForceSet|FullSet|SetByPlayer|SetByServer|SetByNobody|SetBack|SetByGame|PutBack|PutBackWhole|Borrow)|Cbuf_SetCvarHeld)$/) {
+			} else if (t ~ /^(Cvar_(Set|ForceSet|FullSet|SetByPlayer|SetByServer|SetByNobody|SetBack|SetByGame|PutBack|PutBackWhole|SetAfterLoan|PutBackAfterLoan|Borrow)|Cbuf_SetCvarHeld)$/) {
 				if (code !~ /^[ \t]/ || file == "src/common/cvar.c") { }
 				else if (after ~ /^[^,]*,[ \t]*$/) { split_write = owner }
 				else if (!constant(after)) { sets[owner]++ }
@@ -1025,6 +1025,8 @@ mutant put-back-write 'no write line says whose the value is: src/client/cl_main
 { print } END { print "static void\nT_Back_f(void)\n{\n\tCvar_PutBack(\"t_a\", t_old, false);\n}" }'
 mutant put-back-whole-write 'no write line says whose the value is: src/client/cl_main.c T_Whole_f 1' src/client/cl_main.c '
 { print } END { print "static void\nT_Whole_f(void)\n{\n\tCvar_PutBackWhole(\"t_a\", t_old, false, &t_own);\n}" }'
+mutant after-loan-writes 'no write line says whose the value is: src/client/cl_main.c T_Loan_f 2' src/client/cl_main.c '
+{ print } END { print "static void\nT_Loan_f(void)\n{\n\tCvar_SetAfterLoan(\"t_a\", t_old);\n\tCvar_PutBackAfterLoan(\"t_a\", t_old, 0, &t_own);\n}" }'
 mutant nobodys-write 'no write line says whose the value is: src/client/cl_main.c T_Limit_f 1' src/client/cl_main.c '
 { print } END { print "static void\nT_Limit_f(void)\n{\n\tCvar_SetByNobody(\"t_a\", t_old);\n}" }'
 mutant constant-write pass src/client/cl_main.c '

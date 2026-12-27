@@ -1689,19 +1689,25 @@ Cvar_PutBack(const char *var_name, const char *value, int whose)
  * and back again: another value of the player's goes over it meanwhile, and the
  * engine forgets the first (TASK379). A text that is too long is not kept.
  */
-cvar_own_t
-Cvar_OwnUnder(const char *var_name)
+static cvar_own_t
+Cvar_OwnOf(const char *value, qboolean saved)
 {
-	const char *value = Cvar_ServerReplaced(var_name);
 	cvar_own_t own = { "", false };
 
 	if (strlen(value) < sizeof(own.value))
 	{
 		Q_strlcpy(own.value, value, sizeof(own.value));
-		own.saved = Cvar_KeptValue(Cvar_CheckReplacement(var_name, false)) != NULL;
+		own.saved = saved;
 	}
 
 	return own;
+}
+
+cvar_own_t
+Cvar_OwnUnder(const char *var_name)
+{
+	return Cvar_OwnOf(Cvar_ServerReplaced(var_name),
+		Cvar_KeptValue(Cvar_CheckReplacement(var_name, false)) != NULL);
 }
 
 /* Cvar_PutBack with that: a server's value stands over the player's own one
@@ -1773,6 +1779,65 @@ Cvar_SetValueByPlayer(const char *var_name, float value)
 
 	Cvar_NumberText(val, sizeof(val), value);
 	Cvar_SetByPlayer(var_name, val);
+}
+
+/*
+ * The three for a choice that may come while the engine has lent the cvar
+ * (FIX544): what it holds once that is given back, with its writer and the own
+ * value under it, and a write of that. The value in force stays the borrower's.
+ * With nothing lent they are Cvar_VariableString, Cvar_PutBackWhole and
+ * Cvar_SetByPlayer. whose and own may be NULL.
+ */
+const char *
+Cvar_AfterLoan(const char *var_name, int *whose, cvar_own_t *own)
+{
+	const cvar_borrowed_t *b = *Cvar_FindBorrowed(Cvar_CheckReplacement(var_name, false));
+	const qboolean lent = b && b->value;
+
+	if (whose)
+	{
+		*whose = lent ? b->owner : Cvar_ServerWrote(var_name);
+	}
+
+	if (own)
+	{
+		*own = lent ? Cvar_OwnOf(b->replaced, b->kept) : Cvar_OwnUnder(var_name);
+	}
+
+	return lent ? b->value : Cvar_VariableString(var_name);
+}
+
+void
+Cvar_PutBackAfterLoan(const char *var_name, const char *value, int whose, const cvar_own_t *own)
+{
+	cvar_borrowed_t *b = *Cvar_FindBorrowed(Cvar_CheckReplacement(var_name, false));
+
+	if (!b || !b->value)
+	{
+		Cvar_PutBackWhole(var_name, value, whose, own);
+		return;
+	}
+
+	b->value = Cvar_CopyString(b->value, value);
+	b->replaced = Cvar_CopyString(b->replaced, own->value);
+	b->owner = Cvar_KeptOwner(whose);
+	b->kept = own->saved;
+}
+
+void
+Cvar_SetAfterLoan(const char *var_name, const char *value)
+{
+	const cvar_own_t none = { "", false };
+	const cvar_borrowed_t *b = *Cvar_FindBorrowed(Cvar_CheckReplacement(var_name, false));
+
+	if (b && b->value && !Cbuf_ExecutingServerText())
+	{
+		Cvar_PutBackAfterLoan(var_name, value, TEXT_PLAYER, &none);
+	}
+	else
+	{
+		Cvar_SetByPlayer(var_name, value);
+	}
 }
 
 /*

@@ -181,6 +181,11 @@ void Cvar_SetValueByPlayer(const char *n, float v) { Cvar_SetValue(n, v); if (Cv
 /* the player's own value under a server's (TASK379): tests/unit/test_gfx_saved.c has the real two */
 cvar_own_t Cvar_OwnUnder(const char *n) { (void)n; return (cvar_own_t){ "", false }; }
 void Cvar_PutBackWhole(const char *n, const char *v, int whose, const cvar_own_t *own) { (void)whose; (void)own; Cvar_Set(n, v); }
+/* nothing is lent here (FIX544) */
+const char *Cvar_OwnString(const char *n) { return Cvar_ServerWrote(n) ? Cvar_ServerReplaced(n) : Cvar_VariableString(n); }
+const char *Cvar_AfterLoan(const char *n, int *whose, cvar_own_t *own) { if (whose) { *whose = Cvar_ServerWrote(n); } if (own) { *own = Cvar_OwnUnder(n); } return Cvar_VariableString(n); }
+void Cvar_PutBackAfterLoan(const char *n, const char *v, int whose, const cvar_own_t *own) { Cvar_PutBackWhole(n, v, whose, own); }
+void Cvar_SetAfterLoan(const char *n, const char *v) { Cvar_SetByPlayer(n, v); }
 void Cvar_SetBack(const char *n, const char *v, int whose) { (void)whose; Cvar_Set(n, v); }
 cvar_t *Cvar_SetByNobody(const char *n, const char *v) { return Cvar_Set(n, v); }
 qboolean Cmd_ExecutingLine(void) { return false; }

@@ -818,6 +818,15 @@ void Cvar_PutBackWhole(const char *var_name, const char *value, int whose,
 /* the player's own value under a server's, read together with the value and */
 /* its writer, and Cvar_PutBack of all three (TASK379) */
 
+const char *Cvar_AfterLoan(const char *var_name, int *whose, cvar_own_t *own);
+void Cvar_PutBackAfterLoan(const char *var_name, const char *value, int whose,
+		const cvar_own_t *own);
+void Cvar_SetAfterLoan(const char *var_name, const char *value);
+
+/* the value, its writer and the own one under it that a cvar has once the */
+/* engine has given it back (Cvar_Borrow), Cvar_PutBackWhole and */
+/* Cvar_SetByPlayer of that; with nothing lent, those of the cvar (FIX544) */
+
 float Cvar_VariableValue(const char *var_name);
 
 /* returns 0 if not defined or non numeric */
