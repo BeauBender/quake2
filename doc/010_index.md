@@ -132,7 +132,8 @@ is optional.
   [doc/020_installation.md](020_installation.md).
 * **A macOS app, and Game Mode.** `make macos-app` builds
   `Portmanbeau Quake II.app`, the client, the game and `ref_metal` in one
-  bundle. Its Info.plist, and those of the iPhone, Apple TV and Vision Pro
+  bundle. [Getting the game](020_installation.md#getting-the-game) says where
+  the download is. Its Info.plist, and those of the iPhone, Apple TV and Vision Pro
   apps, carry the keys that let the system's Game Mode apply. See
   [doc/020_installation.md](020_installation.md).
 * **No package manager, no system SDL.** On macOS the client builds SDL3 from the

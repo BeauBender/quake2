@@ -21,7 +21,7 @@ the picture was made with this program from a legally owned copy of the game.*
 * **The files of Quake II.** They are not included. The free demo, or a copy
   from GOG, Steam or the CD, has them. The mission packs The Reckoning and
   Ground Zero do not work with this app.
-* **Xcode,** to build the game. There is no finished app to download yet.
+* **Xcode,** only if you build the game yourself. The download does not need it.
 
 ## How to play
 
@@ -29,25 +29,23 @@ the picture was made with this program from a legally owned copy of the game.*
    has the steps for the free demo, GOG and Steam. You end up with a folder
    that has a folder `baseq2` in it, and in that the file `pak0.pak`.
 
-2. Build the app, in the Terminal:
+2. Get the app from the page
+   [Releases](https://github.com/BeauBender/quake2/releases). The game is the
+   entry "Portmanbeau Quake II" with a version number, and its file ends in
+   `.dmg`. If there is no such entry, there is no download yet, and you can
+   [build the app](#build-it-yourself). The entry "Pull request evidence" has
+   pictures for reviews and is not the game.
 
-   ```sh
-   xcodebuild -downloadComponent MetalToolchain   # once: Apple's Metal compiler
-   git clone https://github.com/BeauBender/quake2.git
-   cd quake2
-   make macos-app
-   ```
+3. Open the file that you downloaded, drag the app onto "Applications", and
+   open it there. If macOS refuses, close the warning, open System Settings,
+   click "Privacy & Security", and click "Open Anyway" under "Security". Do
+   this only for a file from the page above. "Read me first" in the download
+   says more.
 
-3. Open it:
-
-   ```sh
-   open "build/release/Portmanbeau Quake II.app"
-   ```
-
-   The first time, it asks for the folder that `baseq2` is in. If the game's
-   files are not there, it says what is wrong and asks again. It remembers the
-   folder and writes nothing into it. Then the game starts and fills the
-   screen.
+4. The first time, the game asks for the folder that `baseq2` is in. If the
+   game's files are not there, it says what is wrong and asks again. It
+   remembers the folder and writes nothing into it. Then the game starts and
+   fills the screen.
 
 The keys are those of 1997: the arrow keys walk, unless your copy of the game
 brings its own settings. For W, A, S and D choose "options" in the main menu,
@@ -58,7 +56,21 @@ Your settings and saved games are kept in
 is connected. To change how the game looks, choose "video" in the main menu:
 "graphics preset" sets everything at once, and "ray tracing..." has the light.
 
-If something does not work, see the
+### Build it yourself
+
+With Xcode installed, type this in the Terminal in place of steps 2 and 3:
+
+```sh
+xcodebuild -downloadComponent MetalToolchain   # once: Apple's Metal compiler
+git clone https://github.com/BeauBender/quake2.git
+cd quake2
+make macos-app
+open "build/release/Portmanbeau Quake II.app"
+```
+
+### If something does not work
+
+See the
 [installation guide](doc/020_installation.md) and the
 [configuration guide](doc/030_configuration.md).
 
@@ -80,6 +92,8 @@ games and network play are those of the original. The
 was removed.
 
 ## iPhone, iPad, Apple TV and Vision Pro
+
+There is no download for these.
 
 * **iPhone and iPad:** you build the app from source and sign it with your
   own Apple developer account. See
