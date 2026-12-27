@@ -60,7 +60,7 @@ It fails closed where it could miss a new item:
 - any mention of `Menu_AddItem` (outside its definition) that is not a statement `Menu_AddItem(&<page>, <item>);`
   alone on its line, a space before the parenthesis included;
 - a second `Menu_AddItem` with the page and argument of one of the table loops or of the three helpers
-  (`TuneAddAction`, `OptAddAction`, `OptAddField`), such as a second loop that adds `g` to `s_rt_menu`: its items
+  (`OptAddAction`, `OptAddField` and one of the page "Tuning", which went with [TASK391](TASK391.md)), such as a second loop that adds `g` to `s_rt_menu`: its items
   would be read from the first one's table and need no row;
 - a function, other than those three helpers, whose `Menu_AddItem` adds one of its own parameters: a new helper
   would be one row for every item it adds, so it has to be named in the check;
