@@ -312,13 +312,16 @@ product doc/*
 product docs/*
 
 # The fast and fast2 groups: every other check of tests/ci-checks.txt, in two
-# jobs that should end at about the same time (PERF13, docs/runbook/PERF13.md
-# has the times). A new check goes in fast. Judge the halves by pull request
-# runs that leave the mutants of check-ref-metal out: in a push run, the
-# nightly run and a renderer change fast ends minutes later by design. When one
-# job of such a run ends minutes after the other ("gate: checks: all N passed
-# in T s"), move a check of about that difference in seconds: two run at a
-# time, so it shifts each end by half. The lines of both groups are one list
+# jobs that should end at about the same time. The times are those of ten pull
+# request runs of 2026-12-26 and 27 (docs/runbook/PERF18.md). A new check goes
+# in fast. To divide again, print the times of each job of a few whole runs:
+#   gh api --allow-escape-sequences repos/{owner}/{repo}/actions/jobs/ID/logs |
+#     grep -aoE 'gate: check[^ ]* .*'
+# (ID is a job's, not a run's; this lists the names and IDs of a run's jobs:
+#   gh run view RUN --json jobs --jq '.jobs[] | .name, .databaseId')
+# and move a check of about the difference of the two totals: two run at a
+# time, so it shifts each end by half. One of minutes also goes in the list of
+# scripts/ci-checks.sh that starts first. The lines of both groups are one list
 # in LC_ALL=C order of the check's name (tests/check-ci-map.sh); the comments
 # of a check and its "mutants" lines go with its line.
 fast check-allowed-drift.sh
@@ -387,7 +390,7 @@ fast check-own-folder.sh
 fast check-pin-chars.sh
 fast check-pins-latch.sh
 fast check-pins-prune.sh
-fast check-pins.sh
+fast2 check-pins.sh
 fast check-player-only-commands.sh
 fast check-pre-commit-hook.sh
 fast check-pre-push-hook.sh
@@ -417,7 +420,7 @@ fast check-text-only.sh
 fast check-title-fit.sh
 fast check-tool-builds.sh
 fast2 check-tvos.sh
-fast check-unit-sanitizers.sh
+fast2 check-unit-sanitizers.sh
 fast check-unittest-doc.sh
 fast check-unix-linebuf.sh
 fast check-upscale-metalfx.sh
