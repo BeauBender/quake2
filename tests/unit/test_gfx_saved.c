@@ -1886,7 +1886,7 @@ TEST(vidapply_an_optimizer_run_outlives_the_restart)
 			}
 			if (!fit)
 			{
-				gs_item("ray tracing...", true);
+				gs_item(GS_ADV, true);
 			}
 			gs_item(fit ? GS_MFX : "optimizer...", true);
 			gs_item(last, true);
@@ -4336,7 +4336,7 @@ gs_rt_control(int k)
 {
 	const vidrt_control_t *c = (k < VidRules_RTNum()) ? VidRules_RTControl(k) : VidRules_TuneControl(k - VidRules_RTNum());
 
-	return (c && c->at > VIDAT_RT && c->at < VIDAT_TUNE) ? c : NULL;
+	return (c && c->at > VIDAT_RT && c->at < VIDAT_ADVANCED) ? c : NULL;
 }
 
 /* a number for it, the player's or a server's, with every effect on; the text lasts for one more call */
@@ -4519,7 +4519,7 @@ gs_manual_entry(const char *manual, const char *cvar, const char *row, const cha
 	{
 		const vidrt_control_t *c = (i < VidRules_RTNum()) ? VidRules_RTControl(i) : VidRules_TuneControl(i - VidRules_RTNum());
 
-		if (c->at >= VIDAT_RT && c->at < VIDAT_TUNE && strcmp(c->cvar, cvar) && strstr(entry, va("\"%s\"", c->label)) &&
+		if (c->at >= VIDAT_RT && c->at < VIDAT_ADVANCED && strcmp(c->cvar, cvar) && strstr(entry, va("\"%s\"", c->label)) &&
 			(strcmp(cvar, "r_rt_denoiser") || strcmp(c->label, "accumulate")))
 		{
 			t_fail(__FILE__, __LINE__, "the entry of %s has \"%s\", which is the row of %s", cvar, c->label, c->cvar);
@@ -4556,7 +4556,7 @@ TEST(vidapply_the_manual_names_the_rows_of_ray_tracing)
 			gs_manual_has(manual, gs_menu->title);
 		}
 	}
-	T_EQ_INT(rows, 14 + 8);
+	T_EQ_INT(rows, 12 + 8);
 	gs_leave();
 	gs_leave();
 	gs_leave();
@@ -4567,7 +4567,7 @@ TEST(vidapply_the_manual_names_the_rows_of_ray_tracing)
 	{
 		const vidrt_control_t *c = (i < VidRules_RTNum()) ? VidRules_RTControl(i) : VidRules_TuneControl(i - VidRules_RTNum());
 
-		if (c->at >= VIDAT_RT && c->at < VIDAT_TUNE)
+		if (c->at >= VIDAT_RT && c->at < VIDAT_ADVANCED)
 		{
 			gs_manual_entry(manual, c->cvar, c->label, (c->at < VIDAT_AMOUNTS) ? "Ray tracing" : "Ray tracing: amounts");
 			settings++;
@@ -8336,12 +8336,12 @@ static const struct { const char *item, *why; vidplat_t only; } gs_no_rows[] = {
 	{ "copy size", "for the next run, in no setting" }, { "write again", "for the next run, in no setting" },
 	{ "scale2x", "a run" }, { "MetalFX spatial", "a run" }, { "VideoToolbox ML", "a run" },
 	{ "re-release pak0", "the text for \"import models\"" }, { "import models", "a run" },
-	{ "A/B: A: yours", "a command, for the side that is drawn" }, { "B: stock", "a command, for side B" },
-	{ "preset name", "the text for the commands beside it" }, { "save preset", "writes a file" },
-	{ "load preset", "a command, whose settings are a file's" }, { "preset as B", "a command, for side B" },
+	{ "showing A", "a command, for the side that is drawn" }, { "B is the default", "a command, for side B" },
+	{ "set name", "the text for the commands beside it" }, { "save set", "writes a file" },
+	{ "load set", "a command, whose settings are a file's: vidpage_a_set_and_a_result_and_a_servers_line" },
+	{ "set as B", "a command, for side B" },
 	{ "target", "a text that \"run\" writes as every page closes" },
-	{ "run", "a run" }, { "cancel", "a command" }, { "review", "a command" }, { "flip A and B", "a command" },
-	{ "save result", "writes a file" }, { "accept", "a command, whose settings are a file's" },
+	{ "run", "a run" }, { "cancel", "a command" }, { "see the result", "a page" }, { "save the result", "writes a file" },
 };
 static int gs_no_seen[ARRLEN(gs_no_rows)];
 
@@ -8556,7 +8556,7 @@ TEST(vidpage_every_row_keeps_the_players_choice)
 		const vidplat_t plat = gs_plats[t / 2];
 		const int num = gs_walk_pages(plat, pages);
 
-		T_EQ_INT(num, (plat == VIDPLAT_MAC || plat == VIDPLAT_IOS) ? 9 : 8);	/* no page "HDR" */
+		T_EQ_INT(num, (plat == VIDPLAT_MAC || plat == VIDPLAT_IOS) ? 8 : 7);	/* no page "HDR" */
 		for (int p = 0; p < num; p++)
 		{
 			for (int i = 0, items = 1; i < items; i++)
@@ -8667,6 +8667,11 @@ TEST(vidpage_every_row_in_one_visit)
 				gs_leave();
 			}
 		}
+		/* and a set that was loaded, with a value in each of its rows */
+		for (int i = 0; i < VidRules_PresetNum(); i++)
+		{
+			VID_MenuSetWritten(VidRules_PresetCvar(i, NULL));
+		}
 		T_CHECK(s_nmine < (int)ARRLEN(s_mine));
 		n = gs_walk_check(va("platform %d, all rows", gs_plats[t]), false);
 		if (n < 35)
@@ -8757,6 +8762,73 @@ TEST(vidpage_go_back_to_and_a_servers_line)
 		moved++;
 	}
 	T_CHECK(moved > 5);
+	gs_video_end();
+}
+
+/* TASK391: "load set" of "Video: advanced", and "keep the result" of the optimizer's, both with the video page under theirs: a
+   server's line that comes after takes none of the values, also one that was a server's number already. A set that a
+   server's line loads is no choice */
+TEST(vidpage_a_set_and_a_result_and_a_servers_line)
+{
+	static const char *const rows[][2] = { { "r_rt_ao", "1" }, { "r_rt_sunscale", "0.7" }, { "r_metalfx_scale", "0.5" } };
+	const char *names[ARRLEN(rows)], *vals[ARRLEN(rows)];
+	char path[MAX_OSPATH];
+
+	for (size_t i = 0; i < ARRLEN(rows); i++)
+	{
+		names[i] = rows[i][0];
+		vals[i] = rows[i][1];
+	}
+	if (!Cmd_Exists("rt_preset"))
+	{
+		RTPreset_Init();
+	}
+	for (int way = 0; way < 3; way++)
+	{
+		gs_walk_open(VIDPLAT_MAC);
+		T_CHECK(RTPreset_SaveSet("gswritten", names, vals, ARRLEN(rows)));
+		gs_line(true, "set r_rt_sunscale 0.7\n");	/* the number of the set, and no choice of the player's yet */
+		gs_item(GS_ADV, true);
+		gs_menu->draw(gs_menu);
+		if (way == 0)
+		{
+			Q_strlcpy(s_tune_name.buffer, "gswritten", sizeof(s_tune_name.buffer));
+			gs_menu->draw(gs_menu);
+			gs_item("load set", true);
+			gs_frame();
+		}
+		else if (way == 1)
+		{
+			T_CHECK(RTPreset_LoadSet("gswritten", names, vals, ARRLEN(rows)));	/* Optimize_Choose, OPTCHOICE_KEEP */
+		}
+		else
+		{
+			gs_line(true, "rt_preset load gswritten\n");
+		}
+		for (size_t i = 0; i < ARRLEN(rows); i++)
+		{
+			T_EQ_STR(Cvar_VariableString(rows[i][0]), rows[i][1]);
+			gs_line(true, va("set %s 0.25\n", rows[i][0]));
+		}
+		gs_menu->draw(gs_menu);
+		while (gs_menu)
+		{
+			gs_leave();
+		}
+		for (size_t i = 0; i < ARRLEN(rows); i++)
+		{
+			const char *const want = (way < 2) ? rows[i][1] : "0.25";
+
+			if (strcmp(Cvar_VariableString(rows[i][0]), want) || !Cvar_ServerWrote(rows[i][0]) != (way < 2) ||
+				strcmp(gs_saved(rows[i][0]), (way < 2) ? want : GS_UNSAVED))
+			{
+				t_fail(__FILE__, __LINE__, "way %d, %s: want %s, in force %s, writer %d, saved %s", way, rows[i][0], want,
+					Cvar_VariableString(rows[i][0]), Cvar_ServerWrote(rows[i][0]), gs_saved(rows[i][0]));
+			}
+		}
+	}
+	snprintf(path, sizeof(path), "%s/presets/rt-gswritten.cfg", t_tmpdir());
+	remove(path);
 	gs_video_end();
 }
 
@@ -8897,6 +8969,14 @@ TEST(vidpage_the_manual_names_its_rows)
 			}
 		}
 		T_CHECK(strstr(text, va("\"%s\"", s_adv_menu.title)) && strstr(text, "\"HDR\"") && strstr(text, "\"MetalFX\""));
+		for (int i = 0; i < VIDOPT_COUNT; i++)
+		{
+			if (!strstr(text, va("\"%s\"", VidRules_OptimizeLabel(i))))
+			{
+				t_fail(__FILE__, __LINE__, "doc/040_cvarlist.md does not name the optimizer's row \"%s\"", VidRules_OptimizeLabel(i));
+			}
+		}
+		T_CHECK(strstr(text, "\"Optimizer\"") && strstr(text, "\"Optimizer result\""));
 	}
 	T_CHECK(rows > 50);
 	free(text);

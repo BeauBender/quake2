@@ -170,7 +170,8 @@ Review found that review, flip, save and accept were live during a run and on an
 counted "a result exists" as B holding a name, and every trial publishes its candidate to B (label
 `optimize`), as does `rt_preset ab <name>`.
 
-- `Optimize_Result` (`optimize.c`, declared in `optsearch.h`) is a read-only accessor for the name a finished
+- `Optimize_HasResult` (`optimize.c`, declared in `optsearch.h`; it gave the name until [TASK391](TASK391.md), which also
+  took "flip A and B" and "accept" off the page) is a read-only accessor for the name a finished
   run published with `Opt_Publish(opt_name, r)`. It is set only there, cleared when a run starts and on init, so
   a refused, failed or cancelled run leaves none. The search and the command are unchanged.
 - The screen's "a result exists" is that name equal to B's name, so a result the player has since replaced on B

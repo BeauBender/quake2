@@ -880,6 +880,8 @@ static int s_light;	/* what "ray tracing..." shows (below) */
 static unsigned s_gfx_seen;	/* the values of the presets' table that the pages were built with */
 
 /* the video page, and "HDR", "MetalFX" and "advanced" behind it */
+static void AdvancedShow(void);
+
 static void
 PageDraw(menuframework_s *m)
 {
@@ -910,6 +912,10 @@ PageDraw(menuframework_s *m)
 	if (s_light != light || s_gfx_seen != GfxSeen())
 	{
 		PagesRefresh();   /* a console's or a server's line moved a setting of a preset's: its row says so too */
+	}
+	if (m == &s_adv_menu)
+	{
+		AdvancedShow();   /* a set that was loaded, or an rt_ab from the console, shows at once */
 	}
 	RowsDraw(m);
 }
@@ -1456,6 +1462,7 @@ VID_MenuTick(void)
 static char s_hdr_peak_note[64];
 
 static vidrule_t HdrRule(int item, const char *renderer, char *note, size_t len);
+static void GfxAction(menuaction_s *a, const char *name, int y, void (*fn)(void *));
 
 static void
 HdrMenu_Rules(void)
@@ -1586,7 +1593,7 @@ ListedValue(const char *const *names, int i)
  * does nothing (s_light, s_rt_seen; M_SetArmed). The 3D view beside the
  * pages is drawn undimmed (keepview).
  */
-enum { ROWS_RT, ROWS_AMOUNTS, ROWS_TUNE, ROWS_PAGES };
+enum { ROWS_RT, ROWS_AMOUNTS, ROWS_ADVANCED, ROWS_PAGES };
 
 typedef struct
 {
@@ -1598,7 +1605,7 @@ typedef struct
 } rtrow_t;
 
 static rtrow_t s_rt_rows[ROWS_PAGES][VIDAT_ROWS + 1];	/* by page and place */
-static menuframework_s s_rt_menu, s_amounts_menu, s_tune_menu;
+static menuframework_s s_rt_menu, s_amounts_menu;
 static menulist_s s_rt_list;	/* "ray tracing..." on the video page */
 static int s_light = -1;	/* what it shows, a VIDLIGHT_*, */
 static int s_light_ids[VIDLIGHT_COUNT];	/* and the one of each step of it */
@@ -1608,13 +1615,13 @@ static int s_light_wrote = -1;	/* what the row wrote last; -1: the page opened, 
 static int s_light_mix;	/* the last "some effects" of the player's that the row said, which stays a step of it; 0: none */
 static int s_denoiser = -1;	/* the denoiser that is in force */
 static int s_rt_seen;	/* what the rows show, in one number */
-static menuaction_s s_rt_amounts_action, s_rt_tune_action, s_rt_opt_action;	/* the doors on the page */
+static menuaction_s s_rt_amounts_action;	/* the door on the page */
 static menuaction_s s_rt_defaults_action;
 static int s_rt_reset_armed;
 
 static menuaction_s s_tune_ab, s_tune_stock, s_tune_save, s_tune_load, s_tune_asb;
 static menufield_s s_tune_name;
-static char s_tune_ab_text[64], s_tune_status[96];
+static char s_tune_ab_text[VIDRULE_MAXNAME + 1];
 
 static int
 RTAvailable(void)
@@ -1990,12 +1997,10 @@ DenoiserShow(void)
 	RTSetRule(&l->generic, rule);
 }
 
-/* the pages from the cvars as they are now */
-static void
-RTMenu_Show(void)
+/* the rows of the tables, on whichever page, from the cvars as they are now; returns a number that changes with them */
+static unsigned
+RowsShow(void)
 {
-	static char title[48];
-	const vidrule_t all = VidRules_RTItem(-1, s_built_renderer, RTAvailable(), 1);
 	unsigned seen = 0;
 
 	for (int p = 0; p < ROWS_PAGES; p++)
@@ -2012,14 +2017,23 @@ RTMenu_Show(void)
 			}
 		}
 	}
-	M_SetArmed(&s_rt_seen, (int)(seen & 0x7fffffff));
+	return seen;
+}
+
+/* the pages from the cvars as they are now */
+static void
+RTMenu_Show(void)
+{
+	static char title[48];
+	const vidrule_t all = VidRules_RTItem(-1, s_built_renderer, RTAvailable(), 1);
+
+	M_SetArmed(&s_rt_seen, (int)(RowsShow() & 0x7fffffff));
 	DenoiserShow();
 
 	snprintf(title, sizeof(title), "Ray tracing: %s", VidRules_LightName(LightNow()));
 	s_rt_menu.title = title;
 
 	RTSetRule(&s_rt_amounts_action.generic, all.enabled ? (vidrule_t){ 1, "sun, shade and water, in numbers" } : all);
-	RTSetRule(&s_rt_tune_action.generic, all.enabled ? (vidrule_t){ 1, "debug view, flat light, A/B and sets" } : all);
 	s_rt_defaults_action.generic.name = s_rt_reset_armed ? "yes, reset it" : "reset ray tracing";
 	RTSetRule(&s_rt_defaults_action.generic, (all.enabled && s_rt_reset_armed) ?
 		(vidrule_t){ 1, "again: every row here and the amounts" } : all);
@@ -2078,7 +2092,7 @@ DenoiserChanged(void *unused)
 static menucommon_s *
 RowInit(int page, int n, int y)
 {
-	static const int at[ROWS_PAGES] = { VIDAT_RT, VIDAT_AMOUNTS, VIDAT_TUNE };
+	static const int at[ROWS_PAGES] = { VIDAT_RT, VIDAT_AMOUNTS, VIDAT_ADVANCED };
 	static const char *onoff[] = { "off", "on", NULL };
 	rtrow_t *r = &s_rt_rows[page][n];
 	menucommon_s *g;
@@ -2128,24 +2142,29 @@ RowInit(int page, int n, int y)
 	return g;
 }
 
-/* the side rt_ab shows: the label r_rt_ab carries up to its '|', A when empty. A row has 18 letters: the word "preset"
-   of the label (RTP_Publish) is left out, so that ten letters of its name are there */
+/* the row that flips A and B says which of them is on screen, by the label that r_rt_ab carries up to its '|': empty is A,
+   a set of the player's has its name there, ten letters of it, so that two are told apart. The label's own words are the
+   console's (RTP_Publish) */
 static const char *
 TuneSide(void)
 {
 	const char *spec = Cvar_VariableString("r_rt_ab");
 	const char *bar = rm_ab_bar(spec);
+	char side[64];
 
 	if (!bar)
 	{
-		return "A: yours";
+		Q_strlcpy(s_tune_ab_text, "showing A", sizeof(s_tune_ab_text));
+		return "your settings; Enter flips to B";
 	}
-	snprintf(s_tune_status, sizeof(s_tune_status), "%.*s", (int)(bar - spec), spec);
-	if (!strncmp(s_tune_status, "B: preset ", 10))
+	snprintf(side, sizeof(side), "%.*s", (int)(bar - spec), spec);
+	if (!strncmp(side, "B: preset ", 10))
 	{
-		memmove(s_tune_status + 3, s_tune_status + 10, strlen(s_tune_status + 10) + 1);
+		snprintf(s_tune_ab_text, sizeof(s_tune_ab_text), "showing %.10s", side + 10);
+		return "B, a saved set; Enter flips to A";
 	}
-	return s_tune_status;
+	Q_strlcpy(s_tune_ab_text, "showing B", sizeof(s_tune_ab_text));
+	return "B, all at the default; Enter flips to A";
 }
 
 static void
@@ -2155,18 +2174,17 @@ TuneMenu_Rules(void)
 	const char *nameerr = VidRules_PresetNameError(s_tune_name.buffer);
 	const vidrule_t norule = { 0, "needs the Metal renderer" };
 
-	snprintf(s_tune_ab_text, sizeof(s_tune_ab_text), "A/B: %.13s", TuneSide());	/* a longer name is cut */
-	RTSetRule(&s_tune_ab.generic, metal ? (vidrule_t){ 1, "Enter flips A and B; bind a key to rt_ab" } : norule);
+	const char *side = TuneSide();
+
+	RTSetRule(&s_tune_ab.generic, metal ? (vidrule_t){ 1, side } : norule);
 	RTSetRule(&s_tune_stock.generic, metal ? (vidrule_t){ 1, "B is every setting at its default" } : norule);
 	RTSetRule(&s_tune_name.generic, (vidrule_t){ 1, "letters, digits, '_' and '-'" });
 	RTSetRule(&s_tune_save.generic, nameerr ? (vidrule_t){ 0, nameerr } :
-		(vidrule_t){ 1, "saves to presets/rt-<name>.cfg" });
+		(vidrule_t){ 1, "writes your settings under the name" });
 	RTSetRule(&s_tune_load.generic, nameerr ? (vidrule_t){ 0, nameerr } :
-		(vidrule_t){ 1, "sets every tuning value from the preset" });
+		(vidrule_t){ 1, "the set becomes your settings" });
 	RTSetRule(&s_tune_asb.generic, !metal ? norule : nameerr ? (vidrule_t){ 0, nameerr } :
-		(vidrule_t){ 1, "the preset as B; writes no setting" });
-
-	Menu_SetStatusBar(&s_tune_menu, "Esc: back; changes show at once");
+		(vidrule_t){ 1, "B is the set; your settings stay" });
 }
 
 static void
@@ -2183,73 +2201,81 @@ TuneCommand(const char *verb)
 	Cbuf_AddText(cmd);
 }
 
+/* "load set" and "keep the result", or the player's own line that loads a set, while the video page is open or under this
+   one: a server's line that comes before it is left takes none of it (MineLeave). What a server's line loaded is no choice
+   of theirs */
+void
+VID_MenuSetWritten(const char *cvar)
+{
+	/* the line is asked too: a server's that loads the number which the player has leaves them its writer */
+	if (!s_video_open || Cbuf_ExecutingServerText() || Cvar_ServerWrote(cvar))
+	{
+		return;
+	}
+	MineNote(&s_tune_load.generic, cvar);
+	for (int i = 0; i < VIDRT_SWITCHES; i++)
+	{
+		if (!strcmp(cvar, VidRules_RTControl(i)->cvar))
+		{
+			s_light_wrote = -1;	/* the player's own, also where "ray tracing..." had written the same */
+		}
+	}
+}
+
 static void TuneAB(void *unused) { Cbuf_AddText("rt_ab\n"); }
 static void TuneStock(void *unused) { Cbuf_AddText("rt_ab stock\n"); }
 static void TuneSave(void *unused) { TuneCommand("save"); }
 static void TuneLoad(void *unused) { TuneCommand("load"); }
 static void TuneAsB(void *unused) { TuneCommand("ab"); }
 
-static void
-TuneDraw(menuframework_s *m)
+/* the rows of "Video: advanced" that came from the page "Tuning" (TASK391), from y down; returns the last one's y. The
+   page is built anew with the renderer's start and after a choice, and the name that was typed stays */
+static int
+TuneRows(int y)
 {
-	NowCheck();
-	RTMenu_Show();   /* a load or an rt_ab from the console shows at once */
-	TuneMenu_Rules();
-	RowsDraw(m);
-}
-
-static void
-TuneAddAction(menuaction_s *a, const char *name, int y, void (*fn)(void *))
-{
-	memset(a, 0, sizeof(*a));
-	a->generic.type = MTYPE_ACTION;
-	a->generic.name = name;
-	a->generic.x = 0;
-	a->generic.y = y;
-	a->generic.callback = fn;
-	Menu_AddItem(&s_tune_menu, (void *)a);
-}
-
-static void
-TuneMenu_Init(void)
-{
-	int y = 0;
-
-	memset(&s_tune_menu, 0, sizeof(s_tune_menu));
-	s_tune_menu.title = "Tuning";
-	s_tune_menu.keepview = s_tune_menu.preview = 1;
-
+	y += 10;
 	for (int n = 1; n <= VIDAT_ROWS; n++)
 	{
-		menucommon_s *g = RowInit(ROWS_TUNE, n, y + 10);
+		menucommon_s *g = RowInit(ROWS_ADVANCED, n, y + 10);
 
 		if (g)
 		{
 			y = g->y;
-			Menu_AddItem(&s_tune_menu, (void *)g);
+			Menu_AddItem(&s_adv_menu, (void *)g);
 		}
 	}
 
-	TuneAddAction(&s_tune_ab, s_tune_ab_text, (y += 20), TuneAB);
-	TuneAddAction(&s_tune_stock, "B: stock", (y += 10), TuneStock);
+	if (!s_tune_name.generic.name)
+	{
+		s_tune_name.generic.type = MTYPE_FIELD;
+		s_tune_name.generic.name = "set name";
+		s_tune_name.generic.flags = QMF_LEFT_JUSTIFY;
+		Field_InitState(&s_tune_name, "", VIDPRESET_MAXNAME, 16);
+	}
 
-	memset(&s_tune_name, 0, sizeof(s_tune_name));
-	s_tune_name.generic.type = MTYPE_FIELD;
-	s_tune_name.generic.name = "preset name";
-	s_tune_name.generic.flags = QMF_LEFT_JUSTIFY;
-	s_tune_name.generic.x = 0;
-	s_tune_name.generic.y = (y += 20);
-	Field_InitState(&s_tune_name, "", VIDPRESET_MAXNAME, 16);
-	Menu_AddItem(&s_tune_menu, (void *)&s_tune_name);
+	GfxAction(&s_tune_ab, s_tune_ab_text, (y += 10), TuneAB);
+	GfxAction(&s_tune_stock, "B is the default", (y += 10), TuneStock);
+	s_tune_name.generic.y = (y += 10);
+	GfxAction(&s_tune_save, "save set", (y += 10), TuneSave);
+	GfxAction(&s_tune_load, "load set", (y += 10), TuneLoad);
+	GfxAction(&s_tune_asb, "set as B", (y += 10), TuneAsB);
+	Menu_AddItem(&s_adv_menu, (void *)&s_tune_ab);
+	Menu_AddItem(&s_adv_menu, (void *)&s_tune_stock);
+	Menu_AddItem(&s_adv_menu, (void *)&s_tune_name);
+	Menu_AddItem(&s_adv_menu, (void *)&s_tune_save);
+	Menu_AddItem(&s_adv_menu, (void *)&s_tune_load);
+	Menu_AddItem(&s_adv_menu, (void *)&s_tune_asb);
 
-	TuneAddAction(&s_tune_save, "save preset", (y += 20), TuneSave);
-	TuneAddAction(&s_tune_load, "load preset", (y += 10), TuneLoad);
-	TuneAddAction(&s_tune_asb, "preset as B", (y += 10), TuneAsB);
+	RowsShow();
+	TuneMenu_Rules();
+	return y;
+}
 
+static void
+AdvancedShow(void)
+{
 	RTMenu_Show();
 	TuneMenu_Rules();
-	s_tune_menu.layout = Menu_LayoutLeft;
-	Menu_Layout(&s_tune_menu);
 }
 
 /* a page opened from "Ray tracing" applies what waits there, as leaving it does: the light of 1997 under a switch that was
@@ -2263,25 +2289,14 @@ RTApplyWaiting(void)
 	}
 }
 
-static void
-OpenTuning(void *unused)
-{
-	RTApplyWaiting();
-	TuneMenu_Init();
-	s_tune_menu.draw = TuneDraw;
-	s_tune_menu.key = PageKey;
-	s_tune_menu.close = LeavePage;
-
-	M_PushMenu(&s_tune_menu);
-}
-
 /*
  * The settings optimizer's screen (TASK204; docs/plans/settings-optimizer.md,
- * vidrules.h's vidopt_t), reached from the ray-tracing screen. It drives
+ * vidrules.h's vidopt_t), behind "optimizer..." of "Video: advanced". It drives
  * the commands of optimize.c and rtpreset.c, and writes only optimize_rank
  * and optimize_target: the player's own settings (A) stay as they are
- * until accept, which is rt_preset load of the result. Every item shown,
- * greyed with its reason where it does not apply.
+ * until "keep the result" on the page behind "see the result" (TASK391:
+ * "flip A and B" and "accept", which did the same here, are gone). Every
+ * item shown, greyed with its reason where it does not apply.
  */
 _Static_assert(VIDOPT_NPRI == OPT_NPRI, "the screen's priorities are optsearch.h's");
 _Static_assert(VIDOPT_RESOLUTION == OPT_RESOLUTION && VIDOPT_RT == OPT_RT && VIDOPT_HDR == OPT_HDR &&
@@ -2289,10 +2304,10 @@ _Static_assert(VIDOPT_RESOLUTION == OPT_RESOLUTION && VIDOPT_RT == OPT_RT && VID
 	"the screen's priorities are numbered as optsearch.h's");
 
 static menuframework_s s_opt_menu;
-static menuaction_s s_rt_opt_action;   /* the entry on the ray-tracing screen */
+static menuaction_s s_opt_action;   /* its door on "Video: advanced" */
 static menulist_s s_opt_pri[VIDOPT_NPRI];
 static menufield_s s_opt_target, s_opt_name;
-static menuaction_s s_opt_run, s_opt_cancel, s_opt_review, s_opt_flip, s_opt_save, s_opt_accept;
+static menuaction_s s_opt_run, s_opt_cancel, s_opt_review, s_opt_save;
 static char s_opt_run_text[48], s_opt_hdr_why[64], s_opt_target_err[64], s_opt_name_err[64];
 static char s_opt_note[96];   /* what the last save said */
 static int s_opt_armed;   /* run was selected once: the warning is shown, the next select runs */
@@ -2349,32 +2364,6 @@ OptMenu_Values(void)
 	}
 }
 
-/*
- * A run has finished and its result is still on B: what review, flip, save and accept act on. A trial
- * candidate (B labelled for the run) and a preset the player put on B are not a result.
- */
-static int
-OptResult(char *name, size_t len)
-{
-	rtpreset_state_t st;
-	char res[VIDPRESET_MAXNAME + 1];
-
-	RTPreset_GetState(&st);
-	if (!Optimize_Result(res, sizeof(res)) || strcmp(res, st.bname))
-	{
-		if (name && len)
-		{
-			name[0] = '\0';
-		}
-		return 0;
-	}
-	if (name && len)
-	{
-		Q_strlcpy(name, res, (int)len);
-	}
-	return 1;
-}
-
 static void
 OptMenu_Rules(void)
 {
@@ -2387,11 +2376,11 @@ OptMenu_Rules(void)
 	vidopt_in_t in;
 	const vidopt_t items[VIDOPT_COUNT] = { VIDOPT_RESOLUTION, VIDOPT_RT, VIDOPT_HDR, VIDOPT_UPSCALE,
 		VIDOPT_DENOISE, VIDOPT_PRESENTATION, VIDOPT_TARGET, VIDOPT_NAME, VIDOPT_RUN, VIDOPT_CANCEL,
-		VIDOPT_REVIEW, VIDOPT_FLIP, VIDOPT_SAVE, VIDOPT_ACCEPT };
+		VIDOPT_REVIEW, VIDOPT_SAVE };
 	menucommon_s *const gen[VIDOPT_COUNT] = { &s_opt_pri[0].generic, &s_opt_pri[1].generic,
 		&s_opt_pri[2].generic, &s_opt_pri[3].generic, &s_opt_pri[4].generic, &s_opt_pri[5].generic,
 		&s_opt_target.generic, &s_opt_name.generic, &s_opt_run.generic, &s_opt_cancel.generic,
-		&s_opt_review.generic, &s_opt_flip.generic, &s_opt_save.generic, &s_opt_accept.generic };
+		&s_opt_review.generic, &s_opt_save.generic };
 
 	memset(&in, 0, sizeof(in));
 	in.rt_available = avail;
@@ -2409,7 +2398,7 @@ OptMenu_Rules(void)
 		in.name_err = s_opt_name_err;
 	}
 	in.running = (Cvar_VariableValue("optimize_state") != 0);
-	in.have_result = OptResult(NULL, 0);
+	in.have_result = Optimize_HasResult();
 	{
 		const char *b[RTPRESET_MAXROWS], *a[RTPRESET_MAXROWS];
 		vidoptres_in_t res;
@@ -2436,7 +2425,7 @@ OptMenu_Rules(void)
 		snprintf(s_opt_run_text, sizeof(s_opt_run_text), "run");
 	}
 
-	Menu_SetStatusBar(&s_opt_menu, s_opt_note[0] ? s_opt_note : "A is unchanged until accept");
+	Menu_SetStatusBar(&s_opt_menu, s_opt_note[0] ? s_opt_note : "your settings stay until you keep it");
 }
 
 static void
@@ -2522,11 +2511,13 @@ _Static_assert(sizeof(s_optres_lines) / sizeof(s_optres_lines[0]) >= VIDOPTRES_L
 static int
 OptResPlace(menuframework_s *m, int nlines)
 {
-	const float vh = viddef.height / SCR_GetMenuScale();
+	menurect_t in;
+	Menu_Frame(m, &in);	/* the whole window, or the panel beside the view (TASK390) */
+	const float top = in.y / SCR_GetMenuScale(), vh = in.h / SCR_GetMenuScale();
 	const int fits = 20 + 10 * (nlines + 1 + VIDOPTRES_NCHOICES) <= vh - 8, gap = fits ? 1 : 0, title = fits ? 20 : 12;
 	const float y = (vh - 10 * (nlines + gap + VIDOPTRES_NCHOICES) - title) / 2;
 
-	m->y = (int)((y > 0) ? y : 0) + title;
+	m->y = (int)(top + ((y > 0) ? y : 0)) + title;
 	m->titlegap = 10 * (nlines + gap) + title;	/* from it to the first item, with the lines between them */
 	return nlines + gap;
 }
@@ -2602,11 +2593,13 @@ static void
 OptResDraw(menuframework_s *m)
 {
 	const float scale = SCR_GetMenuScale();
+	menurect_t in;
 	int x;
 
 	OptRes_Build();   /* and its place */
-	x = (int)((viddef.width - VIDOPTRES_LINELEN * 8 * scale) / 2);
-	m->x = (x > 0) ? x : 0;
+	Menu_Frame(m, &in);
+	x = (int)((in.w - VIDOPTRES_LINELEN * 8 * scale) / 2);
+	m->x = in.x + ((x > 0) ? x : 0);
 	for (int i = 0; i < s_optres_nlines; i++)
 	{
 		Menu_DrawString(m->x, m->y + 10 * i, s_optres_lines[i]);
@@ -2624,6 +2617,7 @@ M_Menu_OptimizeResult_f(void)
 	}
 	memset(&s_optres_menu, 0, sizeof(s_optres_menu));
 	s_optres_menu.title = "Optimizer result";
+	s_optres_menu.preview = 1;	/* "flip before / after" shows in the view beside the lines */
 	for (int i = 0; i < VIDOPTRES_NCHOICES; i++)
 	{
 		menuaction_s *a = &s_optres_items[i];
@@ -2662,43 +2656,18 @@ M_Menu_OptimizeResult_f(void)
 
 static void OptCancel(void *unused) { if (!(s_opt_cancel.generic.flags & QMF_GRAYED)) { Cbuf_AddText("optimize cancel\n"); } }
 static void OptReview(void *unused) { if (!(s_opt_review.generic.flags & QMF_GRAYED)) { M_Menu_OptimizeResult_f(); } }
-static void OptFlip(void *unused) { if (!(s_opt_flip.generic.flags & QMF_GRAYED)) { Cbuf_AddText("rt_ab\n"); } }
 
-/* the result, B, saved under the name in the field: the rows of B as they are, written to no setting */
+/* the result saved under the name in the field, whether it is on B or not: the page of the result, left, has taken it off */
 static void
 OptSave(void *unused)
 {
-	const char *names[RTPRESET_MAXROWS], *vals[RTPRESET_MAXROWS];
-	rtpreset_state_t st;
-	int n = 0;
-
 	if ((s_opt_save.generic.flags & QMF_GRAYED) || VidRules_PresetNameError(s_opt_name.buffer))
 	{
 		return;
 	}
-	RTPreset_GetState(&st);
-	for (int i = 0; i < VidRules_PresetNum() && i < RTPRESET_MAXROWS; i++)
-	{
-		names[n] = VidRules_PresetCvar(i, NULL);
-		vals[n++] = st.bvals[i];
-	}
-	snprintf(s_opt_note, sizeof(s_opt_note), RTPreset_SaveSet(s_opt_name.buffer, names, vals, n) ?
+	snprintf(s_opt_note, sizeof(s_opt_note), Optimize_SaveResult(s_opt_name.buffer) ?
 		"saved the result as %s" : "the result was not saved", s_opt_name.buffer);
 	s_opt_note[VIDRULE_MAXTEXT] = '\0';	/* a long name is cut: both ends of a longer line would be */
-}
-
-/* accept: the player's own rt_preset load of the result; nothing before it writes a setting */
-static void
-OptAccept(void *unused)
-{
-	char name[VIDPRESET_MAXNAME + 1], cmd[96];
-
-	if ((s_opt_accept.generic.flags & QMF_GRAYED) || !OptResult(name, sizeof(name)) || VidRules_PresetNameError(name))
-	{
-		return;
-	}
-	Com_sprintf(cmd, sizeof(cmd), "rt_preset load %s\n", name);
-	Cbuf_AddText(cmd);
 }
 
 static void
@@ -2746,7 +2715,7 @@ OptMenu_Init(void)
 
 	memset(&s_opt_menu, 0, sizeof(s_opt_menu));
 	s_opt_menu.title = "Optimizer";
-	s_opt_menu.keepview = 1;
+	s_opt_menu.keepview = s_opt_menu.preview = 1;
 	M_SetArmed(&s_opt_armed, 0);
 	s_opt_note[0] = '\0';
 
@@ -2778,13 +2747,11 @@ OptMenu_Init(void)
 	OptAddField(&s_opt_target, VidRules_OptimizeLabel(VIDOPT_TARGET), Cvar_VariableString("optimize_target"), 12,
 		(y += 20));
 	s_opt_target.by_server = Cvar_ServerWrote("optimize_target");
-	OptAddField(&s_opt_name, VidRules_OptimizeLabel(VIDOPT_NAME), "optimized", VIDPRESET_MAXNAME, (y += 10));
+	OptAddField(&s_opt_name, VidRules_OptimizeLabel(VIDOPT_NAME), "optimized", VIDPRESET_MAXNAME, (y += 16));	/* under the box of the one above */
 	OptAddAction(&s_opt_run, s_opt_run_text, (y += 20), OptRun);
 	OptAddAction(&s_opt_cancel, VidRules_OptimizeLabel(VIDOPT_CANCEL), (y += 10), OptCancel);
 	OptAddAction(&s_opt_review, VidRules_OptimizeLabel(VIDOPT_REVIEW), (y += 20), OptReview);
-	OptAddAction(&s_opt_flip, VidRules_OptimizeLabel(VIDOPT_FLIP), (y += 10), OptFlip);
 	OptAddAction(&s_opt_save, VidRules_OptimizeLabel(VIDOPT_SAVE), (y += 10), OptSave);
-	OptAddAction(&s_opt_accept, VidRules_OptimizeLabel(VIDOPT_ACCEPT), (y += 10), OptAccept);
 
 	OptMenu_Values();
 	OptMenu_Rules();
@@ -2819,7 +2786,7 @@ RTResetDefaults(void *unused)
 			const vidrt_control_t *c = (i < VidRules_RTNum()) ? VidRules_RTControl(i) :
 				VidRules_TuneControl(i - VidRules_RTNum());
 
-			if (c->at >= VIDAT_RT && c->at < VIDAT_TUNE)
+			if (c->at >= VIDAT_RT && c->at < VIDAT_ADVANCED)
 			{
 				RTWrite(item, c->cvar, c->def);
 			}
@@ -2918,13 +2885,8 @@ RTMenu_Init(void)
 	}
 
 	RTAction(&s_rt_amounts_action, "amounts...", (y += 20), OpenAmounts);
-	RTAction(&s_rt_tune_action, "tuning...", (y += 10), OpenTuning);
-	RTAction(&s_rt_opt_action, "optimizer...", (y += 10), OpenOptimizer);
-	s_rt_opt_action.generic.statusbar = "what to give up for a target frame rate";
 	RTAction(&s_rt_defaults_action, "reset ray tracing", (y += 10), RTResetDefaults);
 	Menu_AddItem(&s_rt_menu, (void *)&s_rt_amounts_action);
-	Menu_AddItem(&s_rt_menu, (void *)&s_rt_tune_action);
-	Menu_AddItem(&s_rt_menu, (void *)&s_rt_opt_action);
 	Menu_AddItem(&s_rt_menu, (void *)&s_rt_defaults_action);
 
 	RTMenu_Show();
@@ -2975,13 +2937,19 @@ static menulist_s s_perf_list;
 static char s_perf_text[VIDPERF_COUNT][48];
 static const char *s_perf_names[VIDPERF_COUNT + 1];
 
+static const char *
+PerfDisplayHelp(const char *why)
+{
+	return why ? why : "frame rate and times on the screen";
+}
+
 static void
 PerfDisplayChanged(void *unused)
 {
 	const perfmode_t r = PerfDisplay_Mode(s_perf_list.curvalue, s_built_renderer);
 	float showfps, hud;
 
-	s_perf_list.generic.statusbar = r.text;
+	s_perf_list.generic.statusbar = PerfDisplayHelp(r.text);
 	if (r.enabled)
 	{
 		PerfDisplay_Values(s_perf_list.curvalue, &showfps, &hud);
@@ -3014,7 +2982,7 @@ PerfDisplayInit(int y)
 	s_perf_list.itemnames = s_perf_names;
 	s_perf_list.curvalue = PerfDisplay_Index(Cvar_VariableValue("cl_showfps"),
 			Cvar_VariableValue("metal_hud"));
-	s_perf_list.generic.statusbar = PerfDisplay_Mode(s_perf_list.curvalue, s_built_renderer).text;
+	s_perf_list.generic.statusbar = PerfDisplayHelp(PerfDisplay_Mode(s_perf_list.curvalue, s_built_renderer).text);
 }
 
 /*
@@ -3952,7 +3920,7 @@ VideoShow(void)
 }
 
 /* Enter on item restarts the renderer now: each door and each action of Video's opens a page on the preset that waits, or
-   applies it; "ray tracing..." (OpenRTOptions) and two doors of its page (RTApplyWaiting) apply the light that waits
+   applies it; "ray tracing..." (OpenRTOptions) and the door of its page (RTApplyWaiting) apply the light that waits
    there; "measure speed" and "fit 3D resolution" leave every page, with whatever waits on one; and "go back to" writes at
    once */
 static qboolean
@@ -3964,7 +3932,7 @@ GfxActs(const menucommon_s *item)
 	{
 		return false;
 	}
-	if (item == &s_rt_amounts_action.generic || item == &s_rt_tune_action.generic)
+	if (item == &s_rt_amounts_action.generic)
 	{
 		return LeaveWaits(&s_rt_menu, NULL);
 	}
@@ -4581,7 +4549,7 @@ VideoMenu_Init(void)
 	s_vsync_list.curvalue = (r_vsync->value != 0);
 
 	GfxAction(&s_adv_action, "advanced...", (y += 20), OpenAdvanced);
-	s_adv_action.generic.statusbar = "frame rate, colors and light";
+	s_adv_action.generic.statusbar = "colors, frame rate, test tools";
 
 	Menu_AddItem(&s_video_menu, (void *)&s_gfx_list);
 	Menu_AddItem(&s_video_menu, (void *)&s_gfx_restore);
@@ -4621,7 +4589,7 @@ VideoMenu_Init(void)
 	SizeLine();
 	GfxAction(&s_gfx_fit, "fit 3D resolution", 40, GfxFit);
 
-	/* "advanced...": what few players change; slice 9 brings the test tools and the optimizer here */
+	/* "advanced...": what few players change, the test displays, the saved sets and the optimizer */
 	PerfDisplayInit(10);
 	SliderInit(&s_intensity_slider, "color intensity", VidRules_Cvar(VIDITEM_INTENSITY, s_built_renderer), metal ? 1.0f : 0.1f,
 		metal ? 10.0f : 5.0f, 0, NULL);
@@ -4667,6 +4635,9 @@ VideoMenu_Init(void)
 		s_colorspace_list.generic.y = 70;
 		Menu_AddItem(&s_adv_menu, (void *)&s_colorspace_list);
 	}
+	GfxAction(&s_opt_action, "optimizer...", TuneRows(VidRules_Has(PLATITEM_HDR) ? 60 : 70) + 20, OpenOptimizer);
+	s_opt_action.generic.statusbar = "finds settings that hold a frame rate";
+	Menu_AddItem(&s_adv_menu, (void *)&s_opt_action);
 
 	s_adv_menu.title = "Video: advanced";
 	GfxSpeedRule();

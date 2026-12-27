@@ -202,17 +202,17 @@ typedef struct
 	const char *format;     /* a slider's value as printed */
 	const char *const *choices;   /* NULL, or the names of a choice row's steps (a spin control, not a slider) */
 	int part;           /* TASK195: 0 the whole value, 1 or 2 its first or second word, 3 the debug view */
-	int at;             /* TASK388: its place, VIDAT_RT, VIDAT_AMOUNTS or VIDAT_TUNE and the number of the row there from 1
+	int at;             /* TASK388: its place, VIDAT_RT, VIDAT_AMOUNTS or VIDAT_ADVANCED and the number of the row there from 1
 						   up; VIDAT_ELSEWHERE: the setting's one row is on another page, and this one is kept for the
 						   saved sets and the A/B side */
 	const char *help;   /* the line of the row where nothing greys it */
 } vidrt_control_t;
 
-/* the three pages that show rows of rt_controls and rt_tune: "Ray tracing", its "amounts...", and "Tuning" */
+/* the three pages that show rows of rt_controls and rt_tune: "Ray tracing", its "amounts...", and "Video: advanced" */
 #define VIDAT_ELSEWHERE 0
 #define VIDAT_RT 100
 #define VIDAT_AMOUNTS 200
-#define VIDAT_TUNE 300
+#define VIDAT_ADVANCED 300
 #define VIDAT_ROWS 16   /* a place is one of 1 to this */
 
 int VidRules_RTNum(void);
@@ -234,7 +234,8 @@ vidrule_t VidRules_RTItem(int i, const char *renderer, int available, int effect
  * docs/plans/presentation-modes.md): r_presentation, one archived
  * integer whose values are never renumbered. VidRules_Presentation is the
  * menu's row: cvar, label, default, flags and the names of the modes
- * (Stock, Enhanced, Retro, Ray traced), in the order of their values.
+ * by the menu's words, in the order of their values: off (Stock), effects
+ * (Enhanced), Retro and all light (Ray traced).
  */
 #define VIDPRES_STOCK 0
 #define VIDPRES_ENHANCED 1
@@ -545,7 +546,7 @@ typedef struct
 
 /*
  * The settings optimizer's screen (TASK204; docs/plans/settings-optimizer.md),
- * under Video options. Fourteen items, always shown, each live or greyed
+ * behind "Video: advanced". Twelve items, always shown, each live or greyed
  * with its reason, never hidden (the house rule above, and the item count
  * is the same whatever runs and whatever it can do). The first six are the
  * priorities, numbered as optsearch.h's optpri_t (videomenu.c asserts it);
@@ -558,16 +559,15 @@ typedef struct
  * reason else, pres_why likewise NULL where the presentation in use can be
  * chosen and VidRules_PresentationMode's reason else), target_err and
  * name_err (NULL when the target and the preset name parse, else why not),
- * running (Optimize_Running), have_result (Optimize_Result: a run has
- * finished and its result is still on B; a trial candidate or a preset the
- * player put on B is none) and have_ended (TASK332: a run has ended, so
- * review opens its result screen).
+ * running (Optimize_Running), have_result (Optimize_HasResult: the last
+ * run that started found one, on B or not) and have_ended (TASK332: a run
+ * has ended, so "see the result" opens its result screen).
  * Another renderer greys every item with "the optimizer turns the Metal
  * renderer's settings". Run is greyed while a run is on and by a bad
- * target or name; cancel while none is on; review, flip, save and accept
- * while a run is on ("a run is on"); flip, save and accept until a result
- * exists, and review until a run has ended (any end: met, not met, failed,
- * cancelled or refused, TASK332); save also by a bad name.
+ * target or name; cancel while none is on; "see the result" and "save the
+ * result" while a run is on ("a run is on"); save until a result exists,
+ * and see until a run has ended (any end: met, not met, failed, cancelled
+ * or refused, TASK332); save also by a bad name.
  */
 typedef enum
 {
@@ -582,9 +582,7 @@ typedef enum
 	VIDOPT_RUN,
 	VIDOPT_CANCEL,
 	VIDOPT_REVIEW,
-	VIDOPT_FLIP,
 	VIDOPT_SAVE,
-	VIDOPT_ACCEPT,
 	VIDOPT_COUNT
 } vidopt_t;
 
@@ -703,7 +701,8 @@ int VidRules_OptimizeCursor(const vidoptres_in_t *in);
  * benchmark, which closes every menu). Optimize_View fills in and the
  * preset rows before the run and in the result (n rows, 0 when no run has
  * ended with a result). Optimize_Choose acts on the result: OPEN puts it
- * on B again, KEEP writes the result's own rows as B shows them
+ * on B again and compares it with the player's settings as they are now,
+ * also where a kept one is no longer what they are (TASK391), KEEP writes the result's own rows as B shows them
  * (RTPreset_LoadSet; every other row stays as it is), FLIP is rt_ab, BACK
  * puts back the B side and A/B state from before the run; each only while
  * the result is on B. 1 when it did something.
@@ -720,6 +719,9 @@ enum
 
 void Optimize_FromMenu(void);
 void Optimize_FitFromMenu(void);
+/* rtpreset.c wrote cvar out of a set or a result: with the video page open it is the player's choice, as a row's is
+   (videomenu.c, MineNote) */
+void VID_MenuSetWritten(const char *cvar);
 /*
  * "optimize speed" (TASK374), the measurement behind VIDGFX_SPEED_CVAR.
  * Optimize_SpeedRefusal: why it cannot run now, in a status line's 40
