@@ -126,7 +126,8 @@ userinfo, which always holds the value in force, also a lent one (`Cvar_BitInfo`
 d4154940d. Numbers 1 and 2 are the fault that the menus kept repeating. Mended since:
 1 and 2, by the new menus ([TASK386](../runbook/TASK386.md) for the thresholds and
 "invert", [TASK385](../runbook/TASK385.md) for the save of a preset); 3 and 4, by slice
-2; 6 and the last part of 9 (`optimize_rank`), by slice 3; 5 and 7, by slice 5.
+2; 6 and the last part of 9 (`optimize_rank`), by slice 3; 5 and 7, by slice 5; 12, by
+the change that is told below the table.
 
 | | Where | What a player sees | |
 |---|---|---|---|
@@ -180,11 +181,42 @@ Metal in the place of a renderer that is gone or does not start was written with
 Side B of `rt_ab` was looked at and stays: where no set says otherwise, a setting that a
 server wrote has its default there (`RTPreset_RowValue`).
 
-One place of 2 is left. The slider of the gamepad's look speed sets the pitch speed
-too, and takes its sign from `Cvar_OwnNumber` (`IN_WriteJoyPreset` in
-`src/client/input/sdl3.c`). Where a server named the pitch speed, that is the default's
-sign, and an own "invert look" is lost. Two tests hold it, in the part of
-`tests/unit/test_menu_saved.c` on the look speed, so it waits for slice 1 (read).
+The last place of 2 is mended (TASK379). The slider of the gamepad's look speed sets the
+pitch speed too (`IN_WriteJoyPreset` in `src/client/input/sdl3.c`). It took the default's
+sign where a server had named the pitch speed, and an own "invert look" was lost. It
+takes the player's own sign now, from `Cvar_PlayersNumber`. `Cvar_OwnNumber` is gone, and
+12 with it: the own number has one answer.
+
+Three more writes took the wrong owner, and are mended with it:
+
+- **A line in the frame of a step.** A server's line that wrote a setting between the
+  player's step on a video row and the next picture was taken for a refusal by the
+  renderer, and so was the player's own line. The value from before the step came back as
+  the player's. `NowLines` in `src/client/menu/videomenu.c` asks before the picture is
+  drawn, when only a line can have written. A server's value stays, over the step, and
+  leaving the page brings the step back. Where a line of that frame draws, the renderer may
+  really refuse the step in it. What lies under a server's value tells the two apart: the
+  step itself, or what the renderer made of it, or nothing, which only a refusal leaves
+  there (`NowOther`). For that, a menu's item now empties what a server's value had
+  replaced also where the player's own line had gone over that value first. The tests hold
+  a line of each kind in the frame of the step, and a refusal in a line that draws, with
+  and without a server's line after it. They do not hold every order. The player's own line
+  and a line that draws, both in that frame, cannot be told from a refusal in the drawing,
+  and the value from before the step may come back over what they typed. A step that a
+  server's line covers is not tried by the renderer until the page is left. If it is
+  refused then, no page puts the old value back. Other orders of several lines, a refusal
+  and a step in one frame can remain. In these the player's older number is lost. In none
+  that was run was a server's number, or the renderer's for a step, then saved as the
+  player's. No player can meet a refusal today: as the code reads, Metal takes every value
+  that the video pages offer (an anisotropy up to 16, and only the scalers that the GPU
+  reports).
+- **`reset` of a lent setting.** The default waits until the engine gives the setting
+  back. Where a server's line had created the setting, that default is the server's
+  (rule 5), and it waited as the player's. `Cvar_ResetVar` gives it its owner there too.
+- **A set saved while its settings are lent**, during "measure speed", held the
+  measurement's values as the player's. `Cvar_OwnString` is the one answer for a file that
+  the player saves: the value that waits, or the one in force, or the own one under a
+  server's.
 
 ## Decision 2: what a menu does
 
@@ -197,8 +229,9 @@ sign, and an own "invert look" is lost. Two tests hold it, in the part of
 4. **It writes with one function, `Cvar_SetByPlayer`** or its form for a number, and
    it reads the own value with one function. `Cvar_PlayersNumber` is that one: it gives
    the value under a server's, named or derived, else the default. It came with the new
-   menus and has taken the place of `Cvar_OwnNumber` in them. The save of a preset
-   needs the text, and asks `Cvar_ServerReplaced`; so does the save of a set.
+   menus and is the only one now. The save of a preset needs the text, and asks
+   `Cvar_ServerReplaced`; the save of a set asks `Cvar_OwnString`, which also knows a
+   lent setting.
 5. **A pair is decided from the two own values.** The one that moved has its new
    number. The other is written only if the two own values break the rule between
    them. If a server's number is in the way, it stays in force and is not saved. A
@@ -244,14 +277,26 @@ order to find out whose a line is.
 ## The way there
 
 Each slice is a change of its own with at most 300 lines, tests included. In none do
-`cvar_t`, the module APIs, the protocol, the savegames or an existing test of
-ownership change. The first had to wait for the new menus, so 2, 3 and 5 came before it.
-Those three did not keep to that size: they landed together with this record and the
-repair of two crashes of the music, as one change.
+`cvar_t`, the module APIs, the protocol, the savegames or an existing test of ownership
+change, but for the two tests named below. The first had to wait for the new menus, so
+2, 3 and 5 came before it. Those three did not keep to that size: they landed together
+with this record and the repair of two crashes of the music, as one change. Nor did the
+change of the four writes that is told under "Where the code follows no rule": it has
+several small repairs, each with its test, and the experiment of decision 5. The tests
+are more than half of its lines, and each repair alone would have needed this record
+changed again.
+
+That change is also the exception for the tests. Two of them asked for something else
+before it, `joy_the_players_sensitivity_is_saved` and
+`joy_a_servers_number_does_not_skip_the_question` (`tests/unit/test_menu_saved.c`). They
+wanted the slider of the look speed to drop an own "invert look" where a server had
+named the pitch speed. That was the last place of fault 2: rule 8 and point 3 of
+decision 2 say the opposite. Now they ask for the player's own sign. That a server's
+sign is never taken they still ask.
 
 | | What | Files | The test that is red first |
 |---|---|---|---|
-| 1 | The twin walk. Each menu item is stepped twice with the same own values, once with a server's value in every other setting. `config.cfg` must be the same but for the item's own number. Pairs and groups ask for the own values already (faults 1 and 2, by the new menus); what is left is `IN_WriteJoyPreset`, and that `Cvar_OwnNumber` goes (12) | `cvar.c`, `sdl3.c`, `tests/unit/test_menu_saved.c` | the walk itself, red on the sign of the pitch speed, and on both gyro thresholds if `Cvar_PlayersNumber` gives the value in force |
+| 1 | The twin walk. Each menu item is stepped twice with the same own values, once with a server's value in every other setting. `config.cfg` must be the same but for the item's own number. Pairs and groups ask for the own values already (faults 1 and 2, by the new menus), and so does `IN_WriteJoyPreset`; `Cvar_OwnNumber` is gone (12). What is left is the walk | `tests/unit/test_menu_saved.c` | the walk itself, red on both gyro thresholds if `Cvar_PlayersNumber` gives the value in force |
 | 2, built | One write in nobody's name for the renderer and the client. The limits use it, and `ogg_shuffle` is not written (3, 4) | `cvar.c`, `cl_screen.c`, `sdl.c`, `ogg.c` | each limit in no line, in the player's and in a server's: V1, V2, O1, O2, K3 of the card's page (`tests/unit/test_engine_writes.c`) |
 | 3, built | The saved ones among the fixed values of a multiplayer game are lent, and `optimize_rank` is not written (6, 9) | `cl_main.c`, `cl_network.c`, `optimize.c`, `videomenu.c` | K5: the own 0 is in `config.cfg` during the game, and in force after it (`tests/unit/test_engine_writes.c`) |
 | 4 | A server's line takes no flag away, and a menu's write that waits is the player's once taken. The menu items of fault 9 write as the player (8, 9, 10) | `cvar.c`, `menu.c` | F1, H6, M5 |
@@ -358,6 +403,16 @@ Each is the answer that can be taken back, and the owner of the repository may c
 4. **The fixed values of a multiplayer game are lent**, but only those that are saved.
    `paused` and `timedemo` are the engine's state, and giving them back could stop a
    game.
+
+5. **The settings of the removed OpenGL 3.2 renderer are not taken over from a game
+   directory that a running game enters** (AR-3 of
+   [the review of 2026-12-27](../reviews/2026-12-27-window-f65d04b4.md)). The experiment
+   shows the loss: [the card's page](../runbook/TASK379.md) has it. The limit stays, and
+   the manual names it at `vid_gl3_taken`. To mend it, the mark and the old settings of
+   the directory that is left have to be put away before the files of the new one load,
+   also where a server chose the directory and where an error stops a file. That is a
+   change of what a directory's settings are, and not a small one, for six settings of a
+   renderer that is gone.
 
 ## Alternatives
 

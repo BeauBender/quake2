@@ -302,8 +302,9 @@ RTP_SaveRows(const char *cmd, const char *name, const char *const over[RTP_MAXCV
 	for (int i = 0; i < VidRules_PresetNum(); i++)
 	{
 		const char *cv = VidRules_PresetCvar(i, NULL);
-		/* never a value that a server wrote (FIX168): the player's own one under it (FIX541), "" where there is none */
-		const char *v = Cvar_ServerWrote(cv) ? Cvar_ServerReplaced(cv) : Cvar_VariableString(cv);
+		/* never a value that a server wrote (FIX168), nor one of the speed measurement's (TASK379): the player's own one
+		   under it (FIX541), "" where there is none */
+		const char *v = Cvar_OwnString(cv);
 
 		if (over && i < RTP_MAXCVARS && over[i])
 		{

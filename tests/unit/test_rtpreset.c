@@ -696,6 +696,61 @@ PlayerSets(const char *cvar, const char *value)
 }
 
 /*
+ * TASK379: a set saved while the engine has a setting lent, as the speed measurement has all of them, holds what config.cfg
+ * would: the player's own value, also one typed meanwhile, and never the lent one or a server's, written before or during it
+ */
+TEST(rtpreset_a_set_saved_while_lent_holds_the_own_values)
+{
+	static char plain[8192], lent[8192];
+
+	FreshTable(1);
+	for (int i = 0; i < VidRules_PresetNum(); i++)
+	{
+		PlayerSets(VidRules_PresetCvar(i, NULL), Other(i));
+	}
+	T_EQ_INT(RTPreset_Save("plain"), 1);
+	SetLines("plain", plain, sizeof(plain));
+
+	for (int n = 0; n < 2 * 2 * 2; n++)
+	{
+		const int fails = t_failures();
+
+		for (int i = 0; i < VidRules_PresetNum(); i++)
+		{
+			const char *const cv = VidRules_PresetCvar(i, NULL);
+
+			if (n & 1)
+			{
+				ServerSets(BY_SERVER, cv);
+			}
+			Cvar_Borrow(cv, "0.333");
+			if (n & 2)
+			{
+				ServerSets(BY_SERVER, cv);
+			}
+			if (n & 4)
+			{
+				PlayerSets(cv, "0.444");
+				PlayerSets(cv, Other(i));
+			}
+		}
+		T_EQ_INT(RTPreset_Save("lent"), 1);
+		SetLines("lent", lent, sizeof(lent));
+		T_EQ_STR(lent, plain);
+		for (int i = 0; i < VidRules_PresetNum(); i++)
+		{
+			Cvar_GiveBack(VidRules_PresetCvar(i, NULL));
+			PlayerSets(VidRules_PresetCvar(i, NULL), Other(i));
+		}
+		if (t_failures() != fails)
+		{
+			printf("  case %d\n", n);
+		}
+	}
+	Restore();
+}
+
+/*
  * FIX541: a server's value over each setting that a set holds. The set has the lines that it has without a server, so it
  * holds the player's own value and no server's; and after a result that changes the setting, loading the set puts the own
  * value in force, as the player's, and in config.cfg.

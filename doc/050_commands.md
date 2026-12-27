@@ -518,7 +518,8 @@ before.
   has not registered, or whose value holds a quote or one
   of `;`, `|` and `=`, gets no line. Of a setting that a server wrote, the
   line holds your own value, the one that the server's took the place of, and
-  there is no line where you had none. Its first word: save writes your
+  there is no line where you had none. While the optimizer measures the speed,
+  the lines hold your own values too, and not the measurement's. Its first word: save writes your
   values ([not from a server's text](#server-text)), load sets them from the file (only those settings;
   any other line, and an empty value, is passed over) and prints each one it changed, ab
   makes the preset the B side of `rt_ab` without writing any setting (one that
