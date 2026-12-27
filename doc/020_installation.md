@@ -33,6 +33,17 @@ To see whether a file is the right one, type `md5` and its path in the
 Terminal, and compare with the sums under
 [The Full Version](#the-full-version) and [The Demo Version](#the-demo-version).
 
+To check the Mac download on your Mac, save the file
+[check-mac-download.sh](../scripts/check-mac-download.sh) and type
+`bash check-mac-download.sh IMAGE.dmg quake2 CHECKSUM` in the Terminal, with the
+paths of the disk image and of your folder, and the SHA-256 from the text of the
+release. It starts the game a few times, asks you a few questions, and writes a
+report that you can send back. The report is without your name, except that a very
+short name or one with an accented letter may stay in some places (the top of the
+script says which), so read it before you send it. The script removes only the
+temporary folder that it made; macOS keeps a small cache for the app, as for any
+app. So far it has been run on one Mac only.
+
 
 ### The Free Demo
 

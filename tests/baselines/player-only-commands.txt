@@ -60,6 +60,7 @@ command rcon
 command setenv
 command upscale_cancel
 command upscale_textures
+command vid_preset
 subcommand rt_preset save
 subcommand sv writeip
 local demomap ends the game and the connection, and plays the demo or cinematic, shows the picture or starts the level it names
