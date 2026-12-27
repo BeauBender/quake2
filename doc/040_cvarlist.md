@@ -2814,7 +2814,9 @@ In the menu each setting of this section that the menu has applies at once.
   server's binding. Either way this cvar turns to `0` once that first
   controller is opened. So it happens once: a button unbound later
   stays unbound, a binding of the person's is never replaced, and a
-  server's `unbindall` does not count as unbinding. Setting it to `1`
+  server's `unbindall` does not count as unbinding. Nor does a value
+  that a server gives this cvar count here: the person's own one
+  decides, and the `0` is saved as theirs. Setting it to `1`
   again fills the defaults at the next connect only while no
   controller button holds a binding of the person's; with one, nothing
   is filled. To get the defaults back,

@@ -82,6 +82,7 @@ check-savegame-tables.sh
 check-scenario-parsers.sh
 check-script-imports.sh
 check-sdl-dynapi.sh
+check-setting-owners.sh
 check-static-modules.sh
 check-stop-invariants.sh
 check-supervise.sh
