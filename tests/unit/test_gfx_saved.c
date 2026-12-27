@@ -1299,6 +1299,31 @@ TEST(vidapply_a_restart_that_fails_is_undone_and_said)
 	gs_teardown();
 }
 
+/* so it is with a renderer that a server named: the server's name is back, and the player's own one is under it (FIX541) */
+TEST(vidapply_a_restart_that_fails_keeps_the_own_renderer)
+{
+	gs_open("mylib");
+	gs_leave();
+	gs_line(false, "set vid_renderer mylib2\nset r_retexturing 0\n");
+	gs_set(true, "vid_renderer", "mylib");
+	gs_restart();
+	gs_restarts = 0;
+	M_Menu_Video_f();
+	gs_step(GS_TEXTURES, 1);
+	T_EQ_STR(Cvar_VariableString("r_retexturing"), "1");
+	gs_fails = "mylib";
+	gs_fails_with = "r_retexturing";
+	gs_leave();
+	T_EQ_INT(gs_restarts, 2);	/* Metal ran in between */
+	T_EQ_STR(vid_loaded_renderer, "mylib");
+	T_EQ_STR(Cvar_VariableString("vid_renderer"), "mylib");
+	T_CHECK(Cvar_ServerWrote("vid_renderer"));
+	T_EQ_STR(Cvar_ServerReplaced("vid_renderer"), "mylib2");
+	T_EQ_STR(Cvar_VariableString("r_retexturing"), "0");
+	gs_line(false, "set vid_renderer metal\n");
+	gs_teardown();
+}
+
 /* a renderer that puts another value there in its frame (more anisotropy than the GPU has) */
 TEST(vidapply_a_value_refused_at_once_is_put_back_and_said)
 {
@@ -8022,7 +8047,7 @@ TEST(vidpage_a_change_by_hand_names_no_other_preset)
 		{
 			const char *v = VidRules_GfxValue(GfxLookFor(to), i, 15, to == VIDGFX_QUALITY);
 
-			if (v && !GfxSame(Cvar_VariableString(VidRules_GfxRow(i)->cvar), v))
+			if (v && !VidRules_GfxSame(Cvar_VariableString(VidRules_GfxRow(i)->cvar), v))
 			{
 				gs_set(false, VidRules_GfxRow(i)->cvar, v);
 				moved++;
@@ -9037,4 +9062,212 @@ TEST(vidpage_the_manual_names_its_rows)
 	T_CHECK(rows > 50);
 	free(text);
 	gs_video_end();
+}
+
+/* FIX541: "save set" and "load set" of "Video: advanced", with a server's value over every setting that a set holds. The
+   player's own values come back over a result that changes them all, and are saved */
+TEST(vidpage_save_set_holds_the_own_values_under_a_servers)
+{
+	const char *names[RTPRESET_MAXROWS], *vals[RTPRESET_MAXROWS];
+	char own[RTPRESET_MAXROWS][64], path[MAX_OSPATH];
+	const int n = VidRules_PresetNum();
+
+	if (!Cmd_Exists("rt_preset"))
+	{
+		RTPreset_Init();
+	}
+	gs_walk_open(VIDPLAT_MAC);
+	for (int i = 0; i < n; i++)
+	{
+		const char *def;
+
+		names[i] = VidRules_PresetCvar(i, &def);
+		vals[i] = "0.333";
+		Cvar_Get(names[i], def, CVAR_ARCHIVE);
+		gs_set(false, names[i], (i % 2) ? "0.25" : "0.125");
+		Q_strlcpy(own[i], Cvar_VariableString(names[i]), sizeof(own[i]));
+		gs_set(true, names[i], "0.777");
+	}
+	gs_item(GS_ADV, true);
+	gs_menu->draw(gs_menu);
+	Q_strlcpy(s_tune_name.buffer, "gsown", sizeof(s_tune_name.buffer));
+	gs_menu->draw(gs_menu);
+	gs_item("save set", true);
+	gs_frame();
+	T_CHECK(RTPreset_LoadSet("result", names, vals, n));
+	gs_menu->draw(gs_menu);
+	gs_item("load set", true);
+	gs_frame();
+	for (int i = 0; i < n; i++)
+	{
+		if (strcmp(Cvar_VariableString(names[i]), own[i]) || Cvar_ServerWrote(names[i]) || strcmp(gs_saved(names[i]), own[i]))
+		{
+			t_fail(__FILE__, __LINE__, "%s: want %s, in force %s, writer %d, saved %s", names[i], own[i],
+				Cvar_VariableString(names[i]), Cvar_ServerWrote(names[i]), gs_saved(names[i]));
+		}
+	}
+	while (gs_menu)
+	{
+		gs_leave();
+	}
+	snprintf(path, sizeof(path), "%s/presets/rt-gsown.cfg", t_tmpdir());
+	remove(path);
+	gs_video_end();
+}
+
+/* TASK389, held by FIX541: a server's line that closes the page takes nothing back: it would choose the moment. The value
+   stays the server's, and the player's own one stays under it, on each row that one could move */
+TEST(vidpage_a_servers_line_that_closes_it_takes_nothing_back)
+{
+	for (size_t r = 0; r < ARRLEN(gs_page_rows); r++)
+	{
+		const char *const cv = gs_page_rows[r].cvar;
+		const int fails = t_failures();
+		char old[64], chosen[64];
+
+		gs_page_row_open(r);
+		gs_page(gs_page_rows[r].page);
+		Q_strlcpy(old, gs_saved(cv), sizeof(old));
+		T_CHECK(gs_step(gs_page_rows[r].item, 1) || gs_step(gs_page_rows[r].item, -1));
+		Q_strlcpy(chosen, gs_saved(cv), sizeof(chosen));
+		T_CHECK(strcmp(chosen, old) != 0);
+		gs_line(true, va("set %s %s\n", cv, old));
+		for (int i = 0; gs_menu && i < 4; i++)
+		{
+			gs_line(true, "t_gs_close\n");
+		}
+		T_CHECK(gs_menu == NULL);
+		T_EQ_STR(Cvar_VariableString(cv), old);
+		T_CHECK(Cvar_ServerWrote(cv));
+		T_EQ_STR(Cvar_ServerReplaced(cv), chosen);
+		gs_line(false, va("set %s 9\nset %s %s\n", cv, cv, old));
+		if (t_failures() != fails)
+		{
+			printf("  \"%s\" (%s)\n", gs_page_rows[r].item, cv);
+		}
+	}
+	gs_video_end();
+}
+
+/* held by FIX541: the renderer started since "ray tracing..." wrote the switches, so they are the player's own as they are,
+   and "all light" keeps those and not the ones of before the row */
+TEST(vidapply_a_restart_forgets_what_the_row_wrote)
+{
+	for (int restart = 0; restart < 2; restart++)
+	{
+		gs_with_switches(1 << 1);
+		gs_light(VIDLIGHT_OFF);
+		T_EQ_INT(gs_switch_bits(), 0);
+		if (restart)
+		{
+			VID_Restart_f();
+			gs_frame();
+		}
+		gs_light(VIDLIGHT_ALL);
+		T_EQ_INT(gs_switch_bits(), restart ? 0 : 1 << 1);
+		gs_leave();
+	}
+	gs_custom_end();
+}
+
+/* held by FIX541: a page is placed anew where only the rectangle that it lies in changed, as the panel beside the view
+   comes, moves and goes, and not where nothing did */
+static int gs_layouts;
+
+static void
+gs_layout(menuframework_s *menu)
+{
+	gs_layouts++;
+	Menu_LayoutColumns(menu);
+}
+
+TEST(menu_follows_a_frame_that_changed_alone)
+{
+	const menupreview_t kept = menu_preview;
+	const int w = viddef.width, h = viddef.height;
+	menuframework_s m = { 0 };
+	menuaction_s row = { { 0 } };
+	int x, y;
+
+	stub_client_cvars();
+	viddef.width = GS_W;
+	viddef.height = GS_H;
+	row.generic.type = MTYPE_ACTION;
+	row.generic.name = "row";
+	m.preview = true;
+	m.layout = gs_layout;
+	Menu_AddItem(&m, &row);
+	menu_preview.on = 0;
+	Menu_Layout(&m);
+	x = m.x;
+	y = m.y;
+	gs_layouts = 0;
+	Menu_FollowWindow(&m);
+	T_EQ_INT(gs_layouts, 0);
+
+	menu_preview.on = 1;
+	menu_preview.rows = (menurect_t){ 0, 0, GS_W / 2, GS_H };
+	Menu_FollowWindow(&m);
+	T_EQ_INT(gs_layouts, 1);
+	T_EQ_INT(x - m.x, GS_W / 4);
+	T_EQ_INT(m.y, y);
+	Menu_FollowWindow(&m);
+	T_EQ_INT(gs_layouts, 1);
+
+	menu_preview.rows.x = 40;	/* the safe area of a device that was turned half round */
+	Menu_FollowWindow(&m);
+	T_EQ_INT(gs_layouts, 2);
+	T_EQ_INT(x - m.x, GS_W / 4 - 40);
+
+	menu_preview.on = 0;
+	Menu_FollowWindow(&m);
+	T_EQ_INT(gs_layouts, 3);
+	T_EQ_INT(m.x, x);
+	menu_preview = kept;
+	viddef.width = w;
+	viddef.height = h;
+}
+
+/* FIX541: one rule says whether a value is the preset's. A number with letters after it is not, so the page says Custom, and
+   the preset chosen again writes its own number: on each row that a preset writes, for each preset */
+TEST(gfx_a_number_with_letters_is_written_over)
+{
+	for (int p = 0; p < VIDGFX_COUNT; p++)
+	{
+		for (int i = 0; i < VidRules_GfxNum(); i++)
+		{
+			const char *const cv = VidRules_GfxRow(i)->cvar;
+			const int fails = t_failures();
+			char want[32];
+
+			gs_custom(0);
+			gs_choose(p);
+			gs_leave();
+			M_Menu_Video_f();
+			T_EQ_INT(s_gfx_opened, p);
+			if (!gs_value(p, i) || (p == VIDGFX_QUALITY && !strcmp(cv, "r_hdr")))	/* HDR: this display shows none */
+			{
+				gs_leave();
+				gs_custom_end();
+				continue;	/* the preset leaves the row alone */
+			}
+			Q_strlcpy(want, Cvar_VariableString(cv), sizeof(want));
+			gs_leave();
+			gs_set(false, cv, va("%sx", want));
+			M_Menu_Video_f();
+			T_EQ_INT(s_gfx_opened, VIDGFX_CUSTOM);
+			gs_choose(p);
+			gs_leave();
+			T_EQ_STR(Cvar_VariableString(cv), want);
+			T_EQ_STR(gs_saved(cv), want);
+			M_Menu_Video_f();
+			T_EQ_INT(s_gfx_opened, p);
+			gs_leave();
+			if (t_failures() != fails)
+			{
+				printf("  preset %d, %s\n", p, cv);
+			}
+			gs_custom_end();
+		}
+	}
 }

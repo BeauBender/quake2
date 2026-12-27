@@ -1770,7 +1770,7 @@ is.
   hand: empty (the default, and at every start) for A, the player's own
   settings, else a label and the tuning settings of the B side (every
   default, or a preset; a setting that a server wrote has its default
-  there). The Metal renderer reads each tuning setting
+  there, or the value that the preset holds for it). The Metal renderer reads each tuning setting
   through it, so B shows without any of those settings being written,
   and prints a line each time it changes. Not saved with the
   configuration.

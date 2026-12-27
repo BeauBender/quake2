@@ -439,7 +439,11 @@ before.
   ...: meets` or `misses`, printed too when they are timed), each trial,
   each change and why, and when nothing met the target, what limits it. It never writes a setting: accepting
   the result is the player's own `rt_preset load <name>`, and
-  `rt_preset load before-optimize` undoes that. In the menu "keep the result"
+  `rt_preset load before-optimize` undoes that: your own values are in force
+  again and saved, also where a server had written over one before the run. The
+  exception is a setting that has no line in that set, because you had no value
+  of your own under the server's or a set may not hold it (see `rt_preset`
+  below): it stays as it is. In the menu "keep the result"
   on the page "Optimizer result" accepts it: it writes only the settings that
   the result changes. `cancel`, or a play that
   fails (the renderer changed or restarted once the run has counted its
@@ -511,9 +515,11 @@ before.
   `r_hdr_peak` and `r_metalfx_scale`; a preset saved before
   `r_metalfx_scale` was held loads with its current value kept) under a
   comment with the engine version and the date; a setting the renderer
-  has not registered, or whose value a server wrote or holds a quote or one
-  of `;`, `|` and `=`, gets no line. Its first word: save writes the
-  current values ([not from a server's text](#server-text)), load sets them from the file (only those settings;
+  has not registered, or whose value holds a quote or one
+  of `;`, `|` and `=`, gets no line. Of a setting that a server wrote, the
+  line holds your own value, the one that the server's took the place of, and
+  there is no line where you had none. Its first word: save writes your
+  values ([not from a server's text](#server-text)), load sets them from the file (only those settings;
   any other line, and an empty value, is passed over) and prints each one it changed, ab
   makes the preset the B side of `rt_ab` without writing any setting (one that
   the preset has no line for keeps its current value there, or its default if a
