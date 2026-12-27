@@ -215,7 +215,9 @@ hdiutil detach -quiet "$T/mnt" && mounted=0 || exit 1
 for t in '^Copyright (C) 1999-2006  Brian Paul ' '^Permission is hereby granted, free of charge, to any person obtaining a$' '^OTHER DEALINGS IN THE SOFTWARE\.$'; do
 	grep -q -e "$t" "$T/good/Licences/Other notices.txt" || bad "Other notices.txt has no line $t of SDL_opengl.h"
 done
-grep -qF '~/Library/Application Support/Portmanbeau' "$T/good/Read me first.txt" || bad "the read-me does not say where the settings are"
+for t in '~/Library/Application Support/Portmanbeau' qconsole.log datadir.path; do
+	grep -qF -e "$t" "$T/good/Read me first.txt" || bad "the read-me does not name $t"
+done
 
 FAKE=3 RELEASE_CHECK_TEST_USER=zz run --test "$T/out"
 case $said in *"note: the account name is shorter than three characters, and was not looked for"*) ;; *) bad "a short name is skipped without a word: $said" ;; esac
