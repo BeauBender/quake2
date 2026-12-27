@@ -1508,6 +1508,71 @@ TEST(optimize_keep_does_what_accept_did)
 	}
 }
 
+/*
+ * FIX541: the player's own value lies under a server's in one setting of a set, each in turn, and in all of them, as the
+ * optimizer runs. "keep the result", and then the load of before-optimize that the manual promises as the way back: the
+ * own values are in force, are the player's, and are saved. What a server wrote is in none of the two sets.
+ */
+TEST(optimize_undo_brings_back_the_own_value_under_a_servers)
+{
+	static const char *const sets[] = { "before-optimize", "best" };
+	char own[RTPRESET_MAXROWS][RTPRESET_MAXVALUE];
+
+	for (int k = 0; k <= VidRules_PresetNum(); k++)
+	{
+		const int fails = t_failures();
+
+		Fresh();
+		for (int i = 0; i < VidRules_PresetNum(); i++)
+		{
+			Q_strlcpy(own[i], before[i], sizeof(own[i]));
+			if (k == i || k == VidRules_PresetNum())
+			{
+				Cmd_ExecuteServerString(va("set %s 0.777", VidRules_PresetCvar(i, NULL)));
+				T_CHECK(Cvar_ServerWrote(VidRules_PresetCvar(i, NULL)));
+				snprintf(before[i], sizeof(before[i]), "0.777");	/* what the run leaves in force */
+			}
+		}
+		RunToEnd();
+		OPT_REQUIRE(!Optimize_Running());
+		T_CHECK(Optimize_Choose(OPTCHOICE_OPEN) || Optimize_Choose(OPTCHOICE_FLIP));
+		T_EQ_INT(Optimize_Choose(OPTCHOICE_KEEP), 1);
+		T_EQ_INT(RTPreset_Load("before-optimize"), 1);
+		for (int i = 0; i < VidRules_PresetNum(); i++)
+		{
+			const char *const cv = VidRules_PresetCvar(i, NULL);
+
+			if (strcmp(Cvar_VariableString(cv), own[i]) || Cvar_ServerWrote(cv) || !Saved(cv))
+			{
+				t_fail(__FILE__, __LINE__, "%s is %s, writer %d, saved %d; the player's own is %s", cv,
+					Cvar_VariableString(cv), Cvar_ServerWrote(cv), Saved(cv), own[i]);
+			}
+		}
+		for (size_t s = 0; s < ARRLEN(sets); s++)
+		{
+			char path[MAX_OSPATH], line[256];
+			FILE *f;
+
+			snprintf(path, sizeof(path), "%s/presets/rt-%s.cfg", t_tmpdir(), sets[s]);
+			f = fopen(path, "r");
+			T_CHECK(f != NULL);
+			while (f && fgets(line, sizeof(line), f))
+			{
+				T_CHECK(!strstr(line, "0.777"));
+			}
+			if (f)
+			{
+				fclose(f);
+			}
+		}
+		if (t_failures() != fails)
+		{
+			printf("  a server's value in row %d of %d\n", k, VidRules_PresetNum());
+		}
+		Restore();
+	}
+}
+
 /* TASK391: a run from the console leaves its result on B, and the player changes a setting before the page is opened: it
    compares with the setting as it is now, so "keep" is there where accept was, and the side that shows stays */
 TEST(optimize_keep_after_the_consoles_run_and_a_change)

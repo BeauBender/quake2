@@ -370,6 +370,45 @@ TEST(vid_start_the_players_mode_stays_under_a_servers)
 	}
 }
 
+/* the player's own renderer, and a server's over it that is gone or does not start: Metal takes the place of the server's
+   name, and the own one is still known under it (FIX541) */
+static void
+VsOwnRenderer(void *arg)
+{
+	stub_client_cvars();
+	Cvar_Get("r_mode", "4", CVAR_ARCHIVE);
+	Cvar_Get("vid_rate", "-1", CVAR_ARCHIVE);
+	vid_fullscreen = Cvar_Get("vid_fullscreen", "0", CVAR_ARCHIVE);
+	vid_renderer = Cvar_Get("vid_renderer", "metal", CVAR_ARCHIVE);
+	Cbuf_AddText("set vid_renderer mine\n");
+	Cbuf_Execute();
+	Cbuf_AddServerText(va("set vid_renderer %s\n", (const char *)arg));
+	Cbuf_Execute();
+	cls.state = ca_disconnected;
+	vs_mylib = VS_NO_START;
+	vs_fault = VS_GOOD;
+	restart_state = RESTART_FULL;
+	VID_CheckChanges();
+	T_EQ_STR(vid_loaded_renderer, "metal");
+	T_EQ_STR(vid_renderer->string, "metal");
+	T_EQ_INT(Cvar_ServerWrote("vid_renderer"), TEXT_SERVER);
+	T_EQ_STR(Cvar_ServerReplaced("vid_renderer"), "mine");
+}
+
+TEST(vid_start_the_players_renderer_stays_under_a_servers)
+{
+	static char *const names[] = { "gl1", "gl3", "soft", "mylib" };	/* removed, and one that does not start */
+	char out[16384];
+
+	for (int i = 0; i < (int)ARRLEN(names); i++)
+	{
+		if (t_expect_exit(VsOwnRenderer, names[i], out, sizeof(out)))
+		{
+			t_fail(__FILE__, __LINE__, "%s: %s", names[i], out);
+		}
+	}
+}
+
 extern char key_lines[NUM_KEY_LINES][MAXCMDLINE];	/* cl_keyboard.c, in stub_client_cmds.c */
 extern char fs_gamedir[];	/* src/common/filesystem.c */
 

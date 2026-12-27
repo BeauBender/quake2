@@ -856,6 +856,10 @@ int VidRules_GfxFit(int p, float speed, int w, int h, int available, int modemas
 int VidRules_GfxHdr(int p, int on, int display);
 const char *VidRules_GfxValue(int look, int i, int modemask, int hdr);
 const char *VidRules_GfxHeld(int look, int i, int modemask, int hdr, const char *pres);
+/* the one answer to "is this text that value" (FIX541), for the marks and for what the page writes: GfxSame, the same
+   number (none with letters after it) or the same text; GfxMeans, row i's as well where any number that is on will do */
+int VidRules_GfxSame(const char *have, const char *want);
+int VidRules_GfxMeans(int i, const char *have, const char *want);
 int VidRules_GfxMark(const char *const *values, int look, int i, int available, int modemask, int hdr);
 int VidRules_GfxHolds(const char *const *values, int look, int available, int modemask, int hdr);
 int VidRules_GfxButFor(int p, const int *marks, char *out, size_t len);

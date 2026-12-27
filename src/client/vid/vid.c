@@ -1113,7 +1113,7 @@ VID_CheckChanges(void)
 			!Q_stricmp(vid_renderer->string, "soft")))
 	{
 		Com_Printf("The renderer %s was removed, using %s.\n", vid_renderer->string, VID_DEFAULT_RENDERER);
-		Cvar_Set("vid_renderer", VID_DEFAULT_RENDERER);
+		Cvar_SetByNobody("vid_renderer", VID_DEFAULT_RENDERER);
 	}
 #endif
 
@@ -1200,7 +1200,7 @@ VID_CheckChanges(void)
 			}
 
 			Com_Printf("Retrying with %s...\n", VID_DEFAULT_RENDERER);
-			Cvar_Set("vid_renderer", VID_DEFAULT_RENDERER);
+			Cvar_SetByNobody("vid_renderer", VID_DEFAULT_RENDERER);
 #endif
 		}
 

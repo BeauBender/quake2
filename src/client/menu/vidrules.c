@@ -2229,13 +2229,25 @@ GfxNumber(const char *s, double *v)
 	return (*end == '\0') && isfinite(*v);
 }
 
-/* the text have is the number want */
-static int
-GfxIs(const char *have, const char *want)
+/* the same number, or the same text where it is none */
+int
+VidRules_GfxSame(const char *have, const char *want)
 {
 	double a, b;
 
-	return GfxNumber(have, &a) && GfxNumber(want, &b) && fabs(a - b) <= 1e-4;
+	return (have && want && *have && !strcmp(have, want)) ||
+		(GfxNumber(have, &a) && GfxNumber(want, &b) && fabs(a - b) <= 1e-4);
+}
+
+int
+VidRules_GfxMeans(int i, const char *have, const char *want)
+{
+	const vidgfx_row_t *r = VidRules_GfxRow(i);
+	double a, b;
+
+	/* r_md5 and r_retexturing: any number but 0 is on, as their readers and their rows have it */
+	return VidRules_GfxSame(have, want) || (r && r->value && r->restart &&
+		GfxNumber(have, &a) && GfxNumber(want, &b) && (a != 0.0) == (b != 0.0));
 }
 
 const char *
@@ -2244,7 +2256,7 @@ VidRules_GfxHeld(int look, int i, int modemask, int hdr, const char *pres)
 	const vidgfx_row_t *r = VidRules_GfxRow(i);
 	const vidgfx_look_t *l = VidRules_GfxLook(look);
 
-	if (r && l && atoi(l->presentation) == VIDPRES_ENHANCED && GfxIs(pres, l->presentation))
+	if (r && l && atoi(l->presentation) == VIDPRES_ENHANCED && VidRules_GfxSame(pres, l->presentation))
 	{
 		if (i == GFX_PRES)
 		{
@@ -2264,25 +2276,19 @@ VidRules_GfxMark(const char *const *values, int look, int i, int available, int 
 	const vidgfx_row_t *r = VidRules_GfxRow(i);
 	const vidgfx_look_t *l = VidRules_GfxLook(look);
 	const char *want;
-	double v;
 
 	if (!r || !l)
 	{
 		return 0;
 	}
-	if (r->value && r->restart)
-	{
-		/* r_md5 and r_retexturing: any number but 0 is on, as their readers and their rows have it */
-		return (GfxNumber(values[i], &v) && (v != 0.0) == (atoi(r->value) != 0)) ? 1 : -1;
-	}
 	want = VidRules_GfxHeld(look, i, modemask, hdr, values[GFX_PRES]);
 	if (!want)
 	{
 		/* a switch that the look's presentation decides is the preset's as long as that is in force */
-		return r->effect && GfxIs(values[GFX_PRES], l->presentation) &&
+		return r->effect && VidRules_GfxSame(values[GFX_PRES], l->presentation) &&
 			rm_pres_row(atoi(l->presentation), r->cvar, NULL);
 	}
-	return GfxIs(values[i], want) ? 1 : (r->effect && !available) ? 0 : -1;
+	return VidRules_GfxMeans(i, values[i], want) ? 1 : (r->effect && !available) ? 0 : -1;
 }
 
 int

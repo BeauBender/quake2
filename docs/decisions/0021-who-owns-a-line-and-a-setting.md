@@ -169,6 +169,17 @@ effect moved under a server's `r_presentation 1` saved all five
 the end of the video page kept the choice out of `config.cfg`; leaving the page now
 writes it again as the player's (`MineLeave`, [TASK389](../runbook/TASK389.md)).
 
+The review of 2026-12-27 found two more, mended by [FIX541](../runbook/FIX541.md). A
+saved set (`RTP_SaveRows` in `src/client/menu/rtpreset.c`), and so the set
+`before-optimize`, left out a setting that a server had written, and the player's own
+value with it: fault 2 again. It holds the own value now, and never the server's. And
+Metal in the place of a renderer that is gone or does not start was written with
+`Cvar_Set` (`src/client/vid/vid.c`), as was the renderer before a failed one
+(`src/client/menu/videomenu.c`): fault 5 again. Nobody chose those names, so
+`Cvar_SetByNobody` writes them, and the own `vid_renderer` stays under a server's.
+Side B of `rt_ab` was looked at and stays: where no set says otherwise, a setting that a
+server wrote has its default there (`RTPreset_RowValue`).
+
 One place of 2 is left. The slider of the gamepad's look speed sets the pitch speed
 too, and takes its sign from `Cvar_OwnNumber` (`IN_WriteJoyPreset` in
 `src/client/input/sdl3.c`). Where a server named the pitch speed, that is the default's
@@ -187,7 +198,7 @@ sign, and an own "invert look" is lost. Two tests hold it, in the part of
    it reads the own value with one function. `Cvar_PlayersNumber` is that one: it gives
    the value under a server's, named or derived, else the default. It came with the new
    menus and has taken the place of `Cvar_OwnNumber` in them. The save of a preset
-   needs the text, and asks `Cvar_ServerReplaced`.
+   needs the text, and asks `Cvar_ServerReplaced`; so does the save of a set.
 5. **A pair is decided from the two own values.** The one that moved has its new
    number. The other is written only if the two own values break the rule between
    them. If a server's number is in the way, it stays in force and is not saved. A
