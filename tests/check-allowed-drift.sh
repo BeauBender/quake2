@@ -151,7 +151,8 @@ exempt() { # path check
 	# a real read (TASK345): the unit suite compares the key tables with the source. scripts/text-select.sh takes doc/020 for
 	# no text, so a change of it runs the suite. The merge guard still lets a lane land behind one: what that can miss is
 	# a key table changed on both sides, which the next run of the suite finds (docs/runbook/TASK345.md)
-	"tests/unit/test_keypreset.c doc/020_installation.md") return 0 ;;
+	"tests/unit/test_keypreset.c doc/020_installation.md" | \
+		"tests/check-unit-sanitizers.sh doc/020_installation.md" | "tests/text-readers.txt doc/020_installation.md") return 0 ;;
 	# real reads (TASK382): the names of the renderers that were removed. README.md and docs/README.md are read by
 	# name; doc/100_renderpins.md is read with the folder doc, and its name stands only where a mutant copies it
 	"tests/check-removed-deps.sh README.md" | "tests/check-removed-deps.sh docs/README.md" | \
