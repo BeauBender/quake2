@@ -457,10 +457,18 @@ Qcommon_HasSaved(const char *dir)
 static qboolean
 Qcommon_FirstStart(void)
 {
+	/* Where the game writes, as FS_BuildRawPath has it. Not FS_Gamedir()
+	   and "..": the folder of a mod may be a link to another place. */
+	const char *root = is_portable ? NULL : Sys_GetHomeDir();
 	int i;
 
+	if (!root)
+	{
+		root = Sys_GetBinaryDir();
+	}
+
 	if (Cvar_VariableValue("dedicated") || Qcommon_HasSaved(FS_Gamedir()) ||
-		Qcommon_HasSaved(va("%s/../%s", FS_Gamedir(), BASEDIRNAME)) ||
+		Qcommon_HasSaved(va("%s/%s", root, BASEDIRNAME)) ||
 		FS_LoadFile("yq2.cfg", NULL) >= 0)
 	{
 		return false;
