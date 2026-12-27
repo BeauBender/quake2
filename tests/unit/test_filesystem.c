@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2026 Yamagi Quake II contributors
+ * Copyright (C) 2026 Portmanbeau Quake II contributors
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -1061,10 +1061,6 @@ fill_home_cache(const char *name, qboolean sandbox)
 	Sys_ForgetHomeDir();
 	snprintf(path, sizeof(path), "%s/%s", t_tmpdir(), name);
 	mkdir(path, 0755);
-	snprintf(path, sizeof(path), "%s/%s/.local", t_tmpdir(), name);
-	mkdir(path, 0755);
-	snprintf(path, sizeof(path), "%s/%s/.local/share", t_tmpdir(), name);
-	mkdir(path, 0755);
 	snprintf(path, sizeof(path), "%s/%s", t_tmpdir(), name);
 	setenv("HOME", path, 1);
 	unsetenv("XDG_DATA_HOME");
@@ -1177,16 +1173,16 @@ plain_home_child(void *arg)
 	(void)arg;
 	snprintf(home, sizeof(home), "%s/plainhome", t_tmpdir());
 	mkdir(home, 0755);
-	snprintf(docs, sizeof(docs), "%s/.local", home);
-	mkdir(docs, 0755);
-	snprintf(docs, sizeof(docs), "%s/.local/share", home);
-	mkdir(docs, 0755);
 	setenv("HOME", home, 1);
-	unsetenv("XDG_DATA_HOME");
+
+	/* Another Quake II's folders are there, and XDG_DATA_HOME is set. */
+	t_write_file("plainhome/.yq2/.keep", "", 0);
+	t_write_file("plainhome/.local/share/YamagiQ2/.keep", "", 0);
+	setenv("XDG_DATA_HOME", va("%s/.local/share", home), 1);
 	sys_sandbox_home = false;
 	Sys_ForgetHomeDir();
 
-	/* The macOS rules: under HOME, never Documents. */
+	/* The macOS rules: one folder under HOME, never Documents. */
 	dir = Sys_GetHomeDir();
 	T_CHECK(dir != NULL);
 
@@ -1197,7 +1193,7 @@ plain_home_child(void *arg)
 
 	snprintf(docs, sizeof(docs), "%s/", home);
 	T_CHECK(strncmp(dir, docs, strlen(docs)) == 0);
-	T_CHECK(strstr(dir + strlen(home), "Documents") == NULL);
+	T_EQ_STR(dir + strlen(docs), T_HOME_FOLDER "/");
 	T_CHECK(dir[strlen(dir) - 1] == '/');
 	T_CHECK(stat(dir, &sb) == 0 && S_ISDIR(sb.st_mode));
 	printf("plain=%s\n", dir);
@@ -1205,7 +1201,8 @@ plain_home_child(void *arg)
 
 /*
  * The non-sandbox branch of Sys_GetHomeDir (the macOS rules): the home
- * directory is under HOME and is not Documents.
+ * directory is under HOME and is not Documents, nor where another Quake II
+ * keeps its files.
  */
 TEST(fs_plain_home_dir)
 {
@@ -1233,10 +1230,6 @@ home_change_child(void *arg)
 	for (i = 1; i <= 2; i++)
 	{
 		snprintf(h, sizeof(h), "%s/hc%d", t_tmpdir(), i);
-		mkdir(h, 0755);
-		snprintf(h, sizeof(h), "%s/hc%d/.local", t_tmpdir(), i);
-		mkdir(h, 0755);
-		snprintf(h, sizeof(h), "%s/hc%d/.local/share", t_tmpdir(), i);
 		mkdir(h, 0755);
 	}
 

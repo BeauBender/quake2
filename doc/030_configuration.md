@@ -429,7 +429,7 @@ the cvars below do it one by one.
 ## Where the configuration and saves live on iPhone and iPad
 
 On iOS the home directory is the app's *Documents* folder, not
-*~/.local/share/YamagiQ2* or *~/.yq2*. *config.cfg*, *save/* and
+the *~/Library/Application Support/Portmanbeau* of a Mac. *config.cfg*, *save/* and
 *scrnshot/* are written to *Documents/baseq2/* (or the directory of the
 active mod), next to the game data, and the Files app shows them under
 "On My iPhone" (or "On My iPad") > "Quake II". The options *-cfgdir* and
@@ -462,7 +462,7 @@ saves and screenshots to the *baseq2/* of the *-datadir* directory, or
 without that option to the one of the directory the game was started in. To
 see them again, move what is in its *save/* and *scrnshot/* to the same
 folders of the *baseq2/* that the game writes to
-(*~/.local/share/YamagiQ2/baseq2/* or *~/.yq2/baseq2/*, with *-portable* the
+(*~/Library/Application Support/Portmanbeau/baseq2/*, with *-portable* the
 one next to the binary), but not over a save of the same name.
 
 
@@ -472,8 +472,8 @@ Portmanbeau Quake II has full support for retexturing packs. They just need
 to be installed and should be picked up automatically. To disable the
 retexturing pack at a later time set `r_retexturing` to `0`.
 
-* The most comprehensive build retexturing pack is hosted by upstream
-  Yamagi Quake II; this repository does not host it.
+* The most comprehensive build retexturing pack is hosted by the project that
+  [FORK.md](../FORK.md) names; this repository does not host it.
 * And there's an AI upscale of the original textures:
   https://github.com/Calinou/quake2-neural-upscale/releases
 

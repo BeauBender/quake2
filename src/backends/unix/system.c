@@ -917,7 +917,7 @@ Sys_GetHomeDir()
 
 		if (sys_sandbox_home)
 		{
-			// the app's Documents, not XDG, ~/.yq2 or -cfgdir
+			// the app's Documents; -cfgdir does nothing here
 			if (!Sys_SandboxHomeDir(home, dir, sizeof(home_dir_cache)))
 			{
 				return NULL;
@@ -927,7 +927,9 @@ Sys_GetHomeDir()
 			return dir;
 		}
 
-#ifndef __HAIKU__
+#ifdef __HAIKU__
+		Com_sprintf(dir, MAX_OSPATH, "%s/config/settings/%s/", home, cfgdir);
+#else
 		if (user_cfgdir) {
 			// custom cfgdir was set by the user: ~/{cfgdir}
 			Com_sprintf(dir, MAX_OSPATH, "%s/%s/", home, cfgdir);
@@ -935,35 +937,27 @@ Sys_GetHomeDir()
 			return dir;
 		}
 
-		// hidden dir: ~/.{CFGDIRNAME_SHORT}
-		Com_sprintf(dir, MAX_OSPATH, "%s/.%s/", home, CFGDIRNAME_SHORT);
-
-#ifdef USE_XDG
-		if (Sys_IsDir(dir)) {
-			Com_Printf("%s: Found old home dir, ignoring $XDG_DATA_HOME/%s\n", __func__, cfgdir);
-			return dir;
-		}
-
+#ifdef __APPLE__
+		/* The place macOS has for it. A new home directory may lack the
+		   two above it. Sys_Mkdir below makes the last directory only,
+		   and says so when one above it is missing. */
+		Com_sprintf(dir, MAX_OSPATH, "%s/Library", home);
+		(void)mkdir(dir, 0700);
+		Com_sprintf(dir, MAX_OSPATH, "%s/Library/Application Support", home);
+		(void)mkdir(dir, 0700);
+		Com_sprintf(dir, MAX_OSPATH, "%s/Library/Application Support/%s/", home, cfgdir);
+#elif defined(USE_XDG)
 		// XDG dir: XDG_DATA_HOME/{cfgdir}
 		const char* datahome = getenv("XDG_DATA_HOME");
 		if (datahome) {
 			Com_sprintf(dir, MAX_OSPATH, "%s/%s/", datahome, cfgdir);
 		} else {
-#ifdef __APPLE__
-			/* A new macOS account has no ~/.local/share either. Sys_Mkdir
-			   below makes the last directory only, and says so when one
-			   above it is missing. */
-			Com_sprintf(dir, MAX_OSPATH, "%s/.local", home);
-			(void)mkdir(dir, 0755);
-			Com_sprintf(dir, MAX_OSPATH, "%s/.local/share", home);
-			(void)mkdir(dir, 0755);
-#endif
 			Com_sprintf(dir, MAX_OSPATH, "%s/.local/share/%s/", home, cfgdir);
 		}
+#else
+		// hidden dir: ~/.{cfgdir}
+		Com_sprintf(dir, MAX_OSPATH, "%s/.%s/", home, cfgdir);
 #endif
-
-#else // HAIKU
-		Com_sprintf(dir, MAX_OSPATH, "%s/config/settings/%s/", home, cfgdir);
 #endif
 
 	}

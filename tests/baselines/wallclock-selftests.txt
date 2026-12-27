@@ -41,6 +41,7 @@ tests/check-ios.sh date+%s 4
 tests/check-macos-app.sh date+%s 2
 tests/check-metalfx-report.sh ps 4
 tests/check-metalfx-report.sh sleep 38
+tests/check-own-folder.sh alarm 1 # ends a server that never quits; no case waits for it
 tests/check-pins-prune.sh alarm 1
 tests/check-pins-prune.sh retry 1
 tests/check-pins-prune.sh sleep 1

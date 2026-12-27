@@ -1,7 +1,7 @@
 # Portmanbeau Quake II Console Variables
 
-This lists explains most console variables (cvars) added by Yamagi
-Quake II and inherited by Portmanbeau Quake II. Most of the original clients (Vanilla Quake II) cvars are
+This lists explains most console variables (cvars) that Portmanbeau
+Quake II has beyond those of the original clients. Most of the original clients (Vanilla Quake II) cvars are
 still in place, however due to architectural changes some of them
 have been renamed. The prefixes are:
 
@@ -32,7 +32,8 @@ are prefixed with a `+`, arguments are starting with a `-`. For example
 it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
 (setting the `portable` argument).
 
-* **cfgdir**: The name (not the path) of the configuration directory.
+* **cfgdir**: The name (not the path) of the configuration directory. It is
+  then made in the users home directory itself.
 
 * **datadir**: Directory from which the game data is loaded. Can be used
   in startup scripts, to test binaries, etc. If not set, the directory
@@ -341,8 +342,7 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
 * **cl_limitsparksounds**: If set to `1` the number of sound generated
   when shooting into power screen and power shields is limited to 16.
   This works around global volume drops
-  if too many sounds are played at the same time. This was the default
-  behavior between Yamagi Quake II 7.10 and 7.45. Defaults to `0`.
+  if too many sounds are played at the same time. Defaults to `0`.
 
 * **cl_loadpaused**: If set to `1` (the default) the client is put into
   pause mode during single player savegame load. This prevents monsters
@@ -387,8 +387,8 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   at the beginning of filenames to prevent downloading files into
   arbitrary directories.
 
-* **cl_r1q2_lightstyle**: Since the first release Yamagi Quake II used
-  the R1Q2 colors for the dynamic lights of rockets. Set to `0` to get
+* **cl_r1q2_lightstyle**: The game uses the R1Q2 colors for the
+  dynamic lights of rockets. Set to `0` to get
   the Vanilla Quake II colors. Defaults to `1`.
 
 * **cl_showfps**: Shows the framecounter. Set to `2` for more and to

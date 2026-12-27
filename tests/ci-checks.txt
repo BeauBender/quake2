@@ -19,6 +19,7 @@ check-card-close-labels.sh
 check-checkout-current.sh
 check-ci-map.sh
 check-ci-parity.sh
+check-compat-names-selftest.sh
 check-compat-names.sh
 check-coverage-floor.sh
 check-create-path-callers.sh
@@ -51,7 +52,9 @@ check-metalfx-report.sh
 check-mode-size.sh
 check-no-putenv.sh
 check-no-tracked-memory.sh
+check-notices.sh
 check-outpath-refusal.sh
+check-own-folder.sh
 check-pin-chars.sh
 check-pins-latch.sh
 check-pins-prune.sh

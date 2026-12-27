@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2026 Yamagi Quake II contributors
+ * Copyright (C) 2026 Portmanbeau Quake II contributors
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -172,6 +172,9 @@ void t_text_free(t_text_t *t);
 
 /* A fresh, empty, per-run scratch directory (created by the runner). */
 const char *t_tmpdir(void);
+
+/* Where the engine keeps configs and saves, below HOME (Sys_GetHomeDir). */
+#define T_HOME_FOLDER "Library/Application Support/Portmanbeau"
 
 /* Writes len bytes to <t_tmpdir()>/<relpath>, creating directories. */
 void t_write_file(const char *relpath, const void *data, size_t len);

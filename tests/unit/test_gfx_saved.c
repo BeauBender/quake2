@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2026 Yamagi Quake II contributors
+ * Copyright (C) 2026 Portmanbeau Quake II contributors
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -2609,7 +2609,6 @@ gs_engine_files(void)
 {
 	char home[MAX_OSPATH];
 
-	t_write_file("gs_run/.local/share/.keep", "", 0);
 	t_write_file("gs_run/data/baseq2/.keep", "", 0);
 	Com_sprintf(home, sizeof(home), "%s/gs_run", t_tmpdir());
 	setenv("HOME", home, 1);
@@ -2715,7 +2714,7 @@ TEST(old_renderers_settings_are_taken_over_once)
 	static const gsrun_t none[] = {
 		{ "metal", "set gl3_particle_size 60\n", "40 2", true }, { "metal", NULL, "40 2", false },
 	};
-	const char *const home = "gs_run/.local/share/YamagiQ2/baseq2/config.cfg";
+	const char *const home = "gs_run/" T_HOME_FOLDER "/baseq2/config.cfg";
 
 	gs_run_file("config.cfg", "set gl3_particle_size \"60\"\nset gl3_intensity \"1.8\"\n");
 	gs_runs(visits, ARRLEN(visits));
@@ -2735,7 +2734,7 @@ static const char *
 gs_run_saved(void)
 {
 	static char text[65536];
-	FILE *f = fopen(va("%s/gs_run/.local/share/YamagiQ2/baseq2/config.cfg", t_tmpdir()), "r");
+	FILE *f = fopen(va("%s/gs_run/" T_HOME_FOLDER "/baseq2/config.cfg", t_tmpdir()), "r");
 
 	T_REQUIRE(f != NULL);
 	text[fread(text, 1, sizeof(text) - 1, f)] = '\0';
@@ -2755,7 +2754,7 @@ TEST(old_renderers_settings_are_kept_where_metal_does_not_start)
 	};
 	static const char *const want[] = { "set r_particle_fade \"3\"", "set r_2d_brightness \"2\"",
 		"set r_water_ripple \"0\"", "set gl1_particle_size \"60\"", "set vid_gl3_taken \"1\"" };
-	const char *const home = "gs_run/.local/share/YamagiQ2/baseq2/config.cfg";
+	const char *const home = "gs_run/" T_HOME_FOLDER "/baseq2/config.cfg";
 
 	remove(va("%s/%s", t_tmpdir(), home));
 	gs_run_file("autoexec.cfg", "");
@@ -2788,7 +2787,7 @@ TEST(a_player_from_the_removed_renderer_keeps_their_settings)
 		{ NULL, "set gl1_particle_size 40\n", "60 1.8", false, false },
 		{ NULL, NULL, "40 1.8", false, false },
 	};
-	const char *const home = "gs_run/.local/share/YamagiQ2/baseq2/config.cfg";
+	const char *const home = "gs_run/" T_HOME_FOLDER "/baseq2/config.cfg";
 
 	remove(va("%s/%s", t_tmpdir(), home));
 	gs_run_file("autoexec.cfg", "");
@@ -2816,7 +2815,7 @@ TEST(a_static_build_leaves_the_saved_renderer)
 		{ { NULL, NULL, "60 1.8", false, false, NULL, "metal" }, "set vid_gl3_taken \"1\"" },
 	};
 	static const char *const old[] = { "gl1", "gl3", "soft" };
-	const char *const home = "gs_run/.local/share/YamagiQ2/baseq2/config.cfg";
+	const char *const home = "gs_run/" T_HOME_FOLDER "/baseq2/config.cfg";
 
 	for (int i = 0; i < (int)ARRLEN(old); i++)
 	{
@@ -2865,7 +2864,7 @@ gs_two_starts(const char *config, const gsrun_t starts[2], char *said, char *sav
 {
 	gs_run_file("config.cfg", config);
 	gs_run_file("autoexec.cfg", "");
-	remove(va("%s/gs_run/.local/share/YamagiQ2/baseq2/config.cfg", t_tmpdir()));
+	remove(va("%s/gs_run/" T_HOME_FOLDER "/baseq2/config.cfg", t_tmpdir()));
 	for (int i = 0; i < 2; i++)
 	{
 		gs_runs(&starts[i], 1);
@@ -2952,7 +2951,7 @@ TEST(every_old_setting_does_no_harm)
 		T_EQ_INT(lines[0], 5);
 		T_EQ_INT(lines[1], 6);
 	}
-	remove(va("%s/gs_run/.local/share/YamagiQ2/baseq2/config.cfg", t_tmpdir()));
+	remove(va("%s/gs_run/" T_HOME_FOLDER "/baseq2/config.cfg", t_tmpdir()));
 }
 
 /* TASK382: a process where nothing but config.cfg can have named a renderer: want is the one that starts */
@@ -2987,7 +2986,7 @@ TEST(a_new_player_starts_in_metal)
 	char *const text = gs_file("src/client/vid/vid.c");
 	const char *at = strstr(text, "\nVID_Init(void)\n{"), *reg;
 
-	remove(va("%s/gs_run/.local/share/YamagiQ2/baseq2/config.cfg", t_tmpdir()));
+	remove(va("%s/gs_run/" T_HOME_FOLDER "/baseq2/config.cfg", t_tmpdir()));
 	gs_run_file("autoexec.cfg", "");
 	gs_run_file("config.cfg", "");
 	if (t_expect_exit(GsFirstStart, want, out, sizeof(out)))

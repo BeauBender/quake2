@@ -1,6 +1,6 @@
 # Portmanbeau Quake II Commands
 
-This list explains all commands added by Yamagi Quake II and inherited by Portmanbeau Quake II. All of the
+This list explains all commands that Portmanbeau Quake II has beyond those of the original clients. All of the
 original clients (Vanilla Quake II) commands are still in place.
 
 <a id="server-text"></a>**What a server may not run.** A server can send the

@@ -1,0 +1,701 @@
+# Files and notices at the fork point: tests/check-notices.sh --print
+# id: 9dbf699273e2546f3ad14cff3dee6a51a518cd2a
+file	Makefile
+file	src/backends/generic/misc.c
+file	src/backends/unix/main.c
+file	src/backends/unix/network.c
+file	src/backends/unix/shared/hunk.c
+file	src/backends/unix/signalhandler.c
+file	src/backends/unix/system.c
+file	src/backends/windows/header/resource.h
+file	src/backends/windows/icon.rc
+file	src/backends/windows/main.c
+file	src/backends/windows/network.c
+file	src/backends/windows/shared/hunk.c
+file	src/backends/windows/system.c
+file	src/client/cl_cin.c
+file	src/client/cl_console.c
+file	src/client/cl_download.c
+file	src/client/cl_effects.c
+file	src/client/cl_entities.c
+file	src/client/cl_image.c
+file	src/client/cl_input.c
+file	src/client/cl_inventory.c
+file	src/client/cl_keyboard.c
+file	src/client/cl_lights.c
+file	src/client/cl_main.c
+file	src/client/cl_network.c
+file	src/client/cl_parse.c
+file	src/client/cl_particles.c
+file	src/client/cl_prediction.c
+file	src/client/cl_screen.c
+file	src/client/cl_tempentities.c
+file	src/client/cl_view.c
+file	src/client/curl/download.c
+file	src/client/curl/header/download.h
+file	src/client/curl/header/qcurl.h
+file	src/client/curl/qcurl.c
+file	src/client/header/client.h
+file	src/client/header/console.h
+file	src/client/header/keyboard.h
+file	src/client/header/screen.h
+file	src/client/input/gyro.c
+file	src/client/input/header/gyro.h
+file	src/client/input/header/input.h
+file	src/client/input/sdl2.c
+file	src/client/input/sdl3.c
+file	src/client/menu/header/qmenu.h
+file	src/client/menu/menu.c
+file	src/client/menu/qmenu.c
+file	src/client/menu/videomenu.c
+file	src/client/refresh/constants/anorms.h
+file	src/client/refresh/constants/anormtab.h
+file	src/client/refresh/constants/warpsin.h
+file	src/client/refresh/files/common.c
+file	src/client/refresh/files/models.c
+file	src/client/refresh/files/pcx.c
+file	src/client/refresh/files/pvs.c
+file	src/client/refresh/files/stb.c
+file	src/client/refresh/files/stb_image.h
+file	src/client/refresh/files/stb_image_resize.h
+file	src/client/refresh/files/surf.c
+file	src/client/refresh/files/wal.c
+file	src/client/refresh/gl1/gl1_buffer.c
+file	src/client/refresh/gl1/gl1_draw.c
+file	src/client/refresh/gl1/gl1_image.c
+file	src/client/refresh/gl1/gl1_light.c
+file	src/client/refresh/gl1/gl1_lightmap.c
+file	src/client/refresh/gl1/gl1_main.c
+file	src/client/refresh/gl1/gl1_mesh.c
+file	src/client/refresh/gl1/gl1_misc.c
+file	src/client/refresh/gl1/gl1_model.c
+file	src/client/refresh/gl1/gl1_scrap.c
+file	src/client/refresh/gl1/gl1_sdl.c
+file	src/client/refresh/gl1/gl1_surf.c
+file	src/client/refresh/gl1/gl1_warp.c
+file	src/client/refresh/gl1/glad-gles1/include/KHR/khrplatform.h
+file	src/client/refresh/gl1/glad-gles1/include/glad/glad.h
+file	src/client/refresh/gl1/glad-gles1/src/glad.c
+file	src/client/refresh/gl1/header/local.h
+file	src/client/refresh/gl1/header/model.h
+file	src/client/refresh/gl1/header/qgl.h
+file	src/client/refresh/gl1/qgl.c
+file	src/client/refresh/gl3/gl3_draw.c
+file	src/client/refresh/gl3/gl3_image.c
+file	src/client/refresh/gl3/gl3_light.c
+file	src/client/refresh/gl3/gl3_lightmap.c
+file	src/client/refresh/gl3/gl3_main.c
+file	src/client/refresh/gl3/gl3_mesh.c
+file	src/client/refresh/gl3/gl3_misc.c
+file	src/client/refresh/gl3/gl3_model.c
+file	src/client/refresh/gl3/gl3_sdl.c
+file	src/client/refresh/gl3/gl3_shaders.c
+file	src/client/refresh/gl3/gl3_surf.c
+file	src/client/refresh/gl3/gl3_warp.c
+file	src/client/refresh/gl3/glad-gles3/include/KHR/khrplatform.h
+file	src/client/refresh/gl3/glad-gles3/include/glad/glad.h
+file	src/client/refresh/gl3/glad-gles3/src/glad.c
+file	src/client/refresh/gl3/glad/include/KHR/khrplatform.h
+file	src/client/refresh/gl3/glad/include/glad/glad.h
+file	src/client/refresh/gl3/glad/src/glad.c
+file	src/client/refresh/gl3/header/DG_dynarr.h
+file	src/client/refresh/gl3/header/HandmadeMath.h
+file	src/client/refresh/gl3/header/local.h
+file	src/client/refresh/gl3/header/model.h
+file	src/client/refresh/ref_shared.h
+file	src/client/refresh/soft/header/local.h
+file	src/client/refresh/soft/header/model.h
+file	src/client/refresh/soft/sw_aclip.c
+file	src/client/refresh/soft/sw_alias.c
+file	src/client/refresh/soft/sw_bsp.c
+file	src/client/refresh/soft/sw_draw.c
+file	src/client/refresh/soft/sw_edge.c
+file	src/client/refresh/soft/sw_image.c
+file	src/client/refresh/soft/sw_light.c
+file	src/client/refresh/soft/sw_main.c
+file	src/client/refresh/soft/sw_misc.c
+file	src/client/refresh/soft/sw_model.c
+file	src/client/refresh/soft/sw_part.c
+file	src/client/refresh/soft/sw_poly.c
+file	src/client/refresh/soft/sw_polyset.c
+file	src/client/refresh/soft/sw_rast.c
+file	src/client/refresh/soft/sw_scan.c
+file	src/client/refresh/soft/sw_sprite.c
+file	src/client/refresh/soft/sw_surf.c
+file	src/client/sound/header/local.h
+file	src/client/sound/header/qal.h
+file	src/client/sound/header/sound.h
+file	src/client/sound/header/stb_vorbis.h
+file	src/client/sound/header/vorbis.h
+file	src/client/sound/ogg.c
+file	src/client/sound/openal.c
+file	src/client/sound/qal.c
+file	src/client/sound/sdl.c
+file	src/client/sound/sound.c
+file	src/client/sound/wave.c
+file	src/client/vid/glimp_sdl2.c
+file	src/client/vid/glimp_sdl3.c
+file	src/client/vid/header/ref.h
+file	src/client/vid/header/stb_image_write.h
+file	src/client/vid/header/vid.h
+file	src/client/vid/icon/q2icon64.h
+file	src/client/vid/vid.c
+file	src/common/argproc.c
+file	src/common/clientserver.c
+file	src/common/cmdparser.c
+file	src/common/collision.c
+file	src/common/crc.c
+file	src/common/cvar.c
+file	src/common/filesystem.c
+file	src/common/frame.c
+file	src/common/glob.c
+file	src/common/header/common.h
+file	src/common/header/crc.h
+file	src/common/header/files.h
+file	src/common/header/glob.h
+file	src/common/header/shared.h
+file	src/common/header/zone.h
+file	src/common/md4.c
+file	src/common/movemsg.c
+file	src/common/netchan.c
+file	src/common/pmove.c
+file	src/common/shared/flash.c
+file	src/common/shared/rand.c
+file	src/common/shared/shared.c
+file	src/common/szone.c
+file	src/common/unzip/ioapi.c
+file	src/common/unzip/ioapi.h
+file	src/common/unzip/miniz/miniz.c
+file	src/common/unzip/miniz/miniz.h
+file	src/common/unzip/miniz/miniz_common.h
+file	src/common/unzip/miniz/miniz_export.h
+file	src/common/unzip/miniz/miniz_tdef.c
+file	src/common/unzip/miniz/miniz_tdef.h
+file	src/common/unzip/miniz/miniz_tinfl.c
+file	src/common/unzip/miniz/miniz_tinfl.h
+file	src/common/unzip/miniz/miniz_zip.h
+file	src/common/unzip/miniz/minizconf.h
+file	src/common/unzip/unzip.c
+file	src/common/unzip/unzip.h
+file	src/common/zone.c
+file	src/game/g_ai.c
+file	src/game/g_chase.c
+file	src/game/g_cmds.c
+file	src/game/g_combat.c
+file	src/game/g_func.c
+file	src/game/g_items.c
+file	src/game/g_main.c
+file	src/game/g_misc.c
+file	src/game/g_monster.c
+file	src/game/g_phys.c
+file	src/game/g_spawn.c
+file	src/game/g_svcmds.c
+file	src/game/g_target.c
+file	src/game/g_trigger.c
+file	src/game/g_turret.c
+file	src/game/g_utils.c
+file	src/game/g_weapon.c
+file	src/game/header/game.h
+file	src/game/header/local.h
+file	src/game/monster/berserker/berserker.c
+file	src/game/monster/berserker/berserker.h
+file	src/game/monster/boss2/boss2.c
+file	src/game/monster/boss2/boss2.h
+file	src/game/monster/boss3/boss3.c
+file	src/game/monster/boss3/boss31.c
+file	src/game/monster/boss3/boss31.h
+file	src/game/monster/boss3/boss32.c
+file	src/game/monster/boss3/boss32.h
+file	src/game/monster/brain/brain.c
+file	src/game/monster/brain/brain.h
+file	src/game/monster/chick/chick.c
+file	src/game/monster/chick/chick.h
+file	src/game/monster/flipper/flipper.c
+file	src/game/monster/flipper/flipper.h
+file	src/game/monster/float/float.c
+file	src/game/monster/float/float.h
+file	src/game/monster/flyer/flyer.c
+file	src/game/monster/flyer/flyer.h
+file	src/game/monster/gladiator/gladiator.c
+file	src/game/monster/gladiator/gladiator.h
+file	src/game/monster/gunner/gunner.c
+file	src/game/monster/gunner/gunner.h
+file	src/game/monster/hover/hover.c
+file	src/game/monster/hover/hover.h
+file	src/game/monster/infantry/infantry.c
+file	src/game/monster/infantry/infantry.h
+file	src/game/monster/insane/insane.c
+file	src/game/monster/insane/insane.h
+file	src/game/monster/medic/medic.c
+file	src/game/monster/medic/medic.h
+file	src/game/monster/misc/move.c
+file	src/game/monster/misc/player.h
+file	src/game/monster/mutant/mutant.c
+file	src/game/monster/mutant/mutant.h
+file	src/game/monster/parasite/parasite.c
+file	src/game/monster/parasite/parasite.h
+file	src/game/monster/soldier/soldier.c
+file	src/game/monster/soldier/soldier.h
+file	src/game/monster/supertank/supertank.c
+file	src/game/monster/supertank/supertank.h
+file	src/game/monster/tank/tank.c
+file	src/game/monster/tank/tank.h
+file	src/game/player/client.c
+file	src/game/player/hud.c
+file	src/game/player/trail.c
+file	src/game/player/view.c
+file	src/game/player/weapon.c
+file	src/game/savegame/savegame.c
+file	src/game/savegame/savegame.h
+file	src/game/savegame/tables/clientfields.h
+file	src/game/savegame/tables/entfields.h
+file	src/game/savegame/tables/gamefunc_decs.h
+file	src/game/savegame/tables/gamefunc_list.h
+file	src/game/savegame/tables/gamemmove_decs.h
+file	src/game/savegame/tables/gamemmove_list.h
+file	src/game/savegame/tables/levelfields.h
+file	src/game/savegame/tables/spawnfunc_decs.h
+file	src/game/savegame/tables/spawnfunc_list.h
+file	src/game/savegame/tables/stfields.h
+file	src/server/header/server.h
+file	src/server/sv_cmd.c
+file	src/server/sv_conless.c
+file	src/server/sv_entities.c
+file	src/server/sv_game.c
+file	src/server/sv_init.c
+file	src/server/sv_main.c
+file	src/server/sv_save.c
+file	src/server/sv_send.c
+file	src/server/sv_user.c
+file	src/server/sv_world.c
+file	src/win-wrapper/wrapper.c
+file	stuff/cdripper.sh
+file	stuff/cmake/modules/FindSDL2.cmake
+file	stuff/fngen/README.md
+file	stuff/fngen/fngenprotos.sh
+file	stuff/fngen/fngentables.sh
+file	stuff/fngen/fnproto.sh
+file	stuff/fngen/fntable.sh
+file	stuff/icon/Quake2.ico
+file	stuff/icon/Quake2.png
+file	stuff/icon/Quake2.svg
+file	stuff/mapfixes/baseq2/base2@0ae9.ent
+file	stuff/mapfixes/baseq2/base3@1597.ent
+file	stuff/mapfixes/baseq2/biggun@2c96.ent
+file	stuff/mapfixes/baseq2/city1@1555.ent
+file	stuff/mapfixes/baseq2/city2@4cc5.ent
+file	stuff/mapfixes/baseq2/city3@1de5.ent
+file	stuff/mapfixes/baseq2/cool1@0250.ent
+file	stuff/mapfixes/baseq2/hangar1@09a0.ent
+file	stuff/mapfixes/baseq2/jail2@ee5d.ent
+file	stuff/mapfixes/baseq2/jail4@1969.ent
+file	stuff/mapfixes/baseq2/jail5@2ec5.ent
+file	stuff/mapfixes/baseq2/lab@c170.ent
+file	stuff/mapfixes/baseq2/mine1@de20.ent
+file	stuff/mapfixes/baseq2/mine2@4a1c.ent
+file	stuff/mapfixes/baseq2/train@07c2.ent
+file	stuff/mapfixes/baseq2/waste3@6a93.ent
+file	stuff/mapfixes/juggernaut/jug13@7ed4.ent
+file	stuff/mapfixes/juggernaut/jug19@a903.ent
+file	stuff/misc/Dockerfile
+file	stuff/misc/uncrustify.cfg
+file	stuff/mmgen/README.md
+file	stuff/mmgen/mmproto.sh
+file	stuff/mmgen/mmtable.sh
+file	stuff/models/crosshair/skin.pcx
+file	stuff/models/crosshair/tris.md2
+file	stuff/osx/quake2-appbundle.zip
+file	stuff/quake2-start.sh
+file	stuff/winbuild/README.md
+file	stuff/winbuild/makebuildenv.sh
+file	stuff/winbuild/makewinrelease.sh
+file	stuff/yq2.cfg
+notice	src/backends/generic/misc.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/backends/unix/main.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/backends/unix/network.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/backends/unix/shared/hunk.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/backends/unix/signalhandler.c	 * Copyright (C) 2011 Yamagi Burmeister
+notice	src/backends/unix/system.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/backends/windows/main.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/backends/windows/network.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/backends/windows/shared/hunk.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/backends/windows/system.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/cl_cin.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/cl_console.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/cl_download.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/cl_effects.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/cl_entities.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/cl_image.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/cl_input.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/cl_inventory.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/cl_keyboard.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/cl_lights.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/cl_main.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/cl_network.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/cl_parse.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/cl_particles.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/cl_prediction.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/cl_screen.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/cl_tempentities.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/cl_view.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/curl/download.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/curl/download.c	 * Copyright (C) 2018 Yamagi
+notice	src/client/curl/header/download.h	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/curl/header/qcurl.h	 * Copyright (C) 2018 Yamagi
+notice	src/client/curl/qcurl.c	 * Copyright (C) 2018 Yamagi
+notice	src/client/header/client.h	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/header/console.h	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/header/keyboard.h	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/header/screen.h	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/input/gyro.c	//  Copyright (c) 2018-2021 Julian "Jibb" Smart
+notice	src/client/input/gyro.c	//  Copyright (c) 2021-2024 Nicolas Lessard
+notice	src/client/input/gyro.c	//  Copyright (c) 2025 ceski
+notice	src/client/input/gyro.c	//  IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+notice	src/client/input/gyro.c	//  The above copyright notice and this permission notice shall be
+notice	src/client/input/header/gyro.h	//  Copyright (c) 2018-2021 Julian "Jibb" Smart
+notice	src/client/input/header/gyro.h	//  Copyright (c) 2021-2024 Nicolas Lessard
+notice	src/client/input/header/gyro.h	//  Copyright (c) 2025 ceski
+notice	src/client/input/header/gyro.h	//  IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+notice	src/client/input/header/gyro.h	//  The above copyright notice and this permission notice shall be
+notice	src/client/input/header/input.h	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/input/sdl2.c	 * Copyright (C) 1997-2005 Id Software, Inc.
+notice	src/client/input/sdl2.c	 * Copyright (C) 2010 Yamagi Burmeister
+notice	src/client/input/sdl3.c	 * Copyright (C) 1997-2005 Id Software, Inc.
+notice	src/client/input/sdl3.c	 * Copyright (C) 2010 Yamagi Burmeister
+notice	src/client/menu/header/qmenu.h	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/menu/menu.c		"(C) 1997 Rob Zombie. All Rights",
+notice	src/client/menu/menu.c		"(tm) (C)1998 Id Software, Inc. All",
+notice	src/client/menu/menu.c		"(tm) (C)1998 Id Software, Inc. All",
+notice	src/client/menu/menu.c		"Quake II(tm) (C)1997 Id Software, Inc.",
+notice	src/client/menu/menu.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/menu/qmenu.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/menu/videomenu.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/refresh/constants/anorms.h	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/refresh/constants/anormtab.h	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/refresh/constants/warpsin.h	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/refresh/files/common.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/refresh/files/models.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/refresh/files/pcx.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/refresh/files/pvs.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/refresh/files/stb.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/refresh/files/stb.c	 * Copyright (C) 2015 Daniel Gibson
+notice	src/client/refresh/files/stb_image.h	/* stb_image - v2.30 - public domain image loader - http://nothings.org/stb
+notice	src/client/refresh/files/stb_image.h	// GIF loader -- public domain by Jean-Marc Lienher -- simplified/shrunk by stb
+notice	src/client/refresh/files/stb_image.h	// public domain "baseline" PNG decoder   v0.10  Sean Barrett 2006-11-18
+notice	src/client/refresh/files/stb_image.h	// public domain zlib decode    v0.2  Sean Barrett 2006-11-18
+notice	src/client/refresh/files/stb_image.h	ALTERNATIVE B - Public Domain (www.unlicense.org)
+notice	src/client/refresh/files/stb_image.h	AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+notice	src/client/refresh/files/stb_image.h	Copyright (c) 2017 Sean Barrett
+notice	src/client/refresh/files/stb_image.h	In jurisdictions that recognize copyright laws, the author or authors of this
+notice	src/client/refresh/files/stb_image.h	The above copyright notice and this permission notice shall be included in all
+notice	src/client/refresh/files/stb_image.h	This is free and unencumbered software released into the public domain.
+notice	src/client/refresh/files/stb_image.h	software dedicate any and all copyright interest in the software to the public
+notice	src/client/refresh/files/stb_image.h	this software under copyright law.
+notice	src/client/refresh/files/stb_image_resize.h	/* stb_image_resize - v0.97 - public domain image resizing
+notice	src/client/refresh/files/stb_image_resize.h	ALTERNATIVE B - Public Domain (www.unlicense.org)
+notice	src/client/refresh/files/stb_image_resize.h	AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+notice	src/client/refresh/files/stb_image_resize.h	Copyright (c) 2017 Sean Barrett
+notice	src/client/refresh/files/stb_image_resize.h	In jurisdictions that recognize copyright laws, the author or authors of this
+notice	src/client/refresh/files/stb_image_resize.h	The above copyright notice and this permission notice shall be included in all
+notice	src/client/refresh/files/stb_image_resize.h	This is free and unencumbered software released into the public domain.
+notice	src/client/refresh/files/stb_image_resize.h	software dedicate any and all copyright interest in the software to the public
+notice	src/client/refresh/files/stb_image_resize.h	this software under copyright law.
+notice	src/client/refresh/files/surf.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/refresh/files/wal.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/refresh/gl1/gl1_buffer.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/refresh/gl1/gl1_buffer.c	 * Copyright (C) 2024-2025 Jaime Moreira
+notice	src/client/refresh/gl1/gl1_draw.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/refresh/gl1/gl1_image.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/refresh/gl1/gl1_light.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/refresh/gl1/gl1_lightmap.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/refresh/gl1/gl1_main.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/refresh/gl1/gl1_mesh.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/refresh/gl1/gl1_misc.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/refresh/gl1/gl1_model.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/refresh/gl1/gl1_scrap.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/refresh/gl1/gl1_sdl.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/refresh/gl1/gl1_sdl.c	 * Copyright (C) 2016 Daniel Gibson
+notice	src/client/refresh/gl1/gl1_surf.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/refresh/gl1/gl1_warp.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/refresh/gl1/glad-gles1/include/KHR/khrplatform.h	** Copyright (c) 2008-2018 The Khronos Group Inc.
+notice	src/client/refresh/gl1/glad-gles1/include/KHR/khrplatform.h	** IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+notice	src/client/refresh/gl1/glad-gles1/include/KHR/khrplatform.h	** The above copyright notice and this permission notice shall be included
+notice	src/client/refresh/gl1/header/local.h	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/refresh/gl1/header/model.h	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/refresh/gl1/header/qgl.h	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/refresh/gl1/header/qgl.h	 * Copyright (C) 1999-2005 Id Software, Inc.
+notice	src/client/refresh/gl1/header/qgl.h	 * Copyright (C) 2013 Alejandro Ricoveri
+notice	src/client/refresh/gl1/qgl.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/refresh/gl1/qgl.c	 * Copyright (C) 2013 Alejandro Ricoveri
+notice	src/client/refresh/gl3/gl3_draw.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/refresh/gl3/gl3_draw.c	 * Copyright (C) 2016-2017 Daniel Gibson
+notice	src/client/refresh/gl3/gl3_image.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/refresh/gl3/gl3_image.c	 * Copyright (C) 2016-2017 Daniel Gibson
+notice	src/client/refresh/gl3/gl3_light.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/refresh/gl3/gl3_light.c	 * Copyright (C) 2016-2017 Daniel Gibson
+notice	src/client/refresh/gl3/gl3_lightmap.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/refresh/gl3/gl3_lightmap.c	 * Copyright (C) 2016-2017 Daniel Gibson
+notice	src/client/refresh/gl3/gl3_main.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/refresh/gl3/gl3_main.c	 * Copyright (C) 2016-2017 Daniel Gibson
+notice	src/client/refresh/gl3/gl3_mesh.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/refresh/gl3/gl3_mesh.c	 * Copyright (C) 2016-2017 Daniel Gibson
+notice	src/client/refresh/gl3/gl3_misc.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/refresh/gl3/gl3_misc.c	 * Copyright (C) 2016-2017 Daniel Gibson
+notice	src/client/refresh/gl3/gl3_model.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/refresh/gl3/gl3_model.c	 * Copyright (C) 2016-2017 Daniel Gibson
+notice	src/client/refresh/gl3/gl3_sdl.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/refresh/gl3/gl3_sdl.c	 * Copyright (C) 2016-2017 Daniel Gibson
+notice	src/client/refresh/gl3/gl3_shaders.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/refresh/gl3/gl3_shaders.c	 * Copyright (C) 2016-2017 Daniel Gibson
+notice	src/client/refresh/gl3/gl3_surf.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/refresh/gl3/gl3_surf.c	 * Copyright (C) 2016-2017 Daniel Gibson
+notice	src/client/refresh/gl3/gl3_warp.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/refresh/gl3/gl3_warp.c	 * Copyright (C) 2016-2017 Daniel Gibson
+notice	src/client/refresh/gl3/glad-gles3/include/KHR/khrplatform.h	** Copyright (c) 2008-2018 The Khronos Group Inc.
+notice	src/client/refresh/gl3/glad-gles3/include/KHR/khrplatform.h	** IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+notice	src/client/refresh/gl3/glad-gles3/include/KHR/khrplatform.h	** The above copyright notice and this permission notice shall be included
+notice	src/client/refresh/gl3/glad/include/KHR/khrplatform.h	** Copyright (c) 2008-2018 The Khronos Group Inc.
+notice	src/client/refresh/gl3/glad/include/KHR/khrplatform.h	** IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+notice	src/client/refresh/gl3/glad/include/KHR/khrplatform.h	** The above copyright notice and this permission notice shall be included
+notice	src/client/refresh/gl3/header/DG_dynarr.h	 *   This software is dual-licensed to the public domain and under the following
+notice	src/client/refresh/gl3/header/DG_dynarr.h	 * (C) 2016 Daniel Gibson
+notice	src/client/refresh/gl3/header/HandmadeMath.h	  This software is in the public domain. Where that dedication is not
+notice	src/client/refresh/gl3/header/local.h	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/refresh/gl3/header/local.h	 * Copyright (C) 2016-2017 Daniel Gibson
+notice	src/client/refresh/gl3/header/model.h	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/refresh/ref_shared.h	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/refresh/soft/header/local.h	Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/refresh/soft/header/model.h	Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/refresh/soft/sw_aclip.c	Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/refresh/soft/sw_alias.c	Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/refresh/soft/sw_bsp.c	Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/refresh/soft/sw_draw.c	Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/refresh/soft/sw_edge.c	Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/refresh/soft/sw_image.c	Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/refresh/soft/sw_light.c	Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/refresh/soft/sw_main.c	Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/refresh/soft/sw_misc.c	Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/refresh/soft/sw_model.c	Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/refresh/soft/sw_part.c	Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/refresh/soft/sw_poly.c	Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/refresh/soft/sw_polyset.c	Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/refresh/soft/sw_rast.c	Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/refresh/soft/sw_scan.c	Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/refresh/soft/sw_sprite.c	Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/refresh/soft/sw_surf.c	Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/sound/header/local.h	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/sound/header/qal.h	 * Copyright (C) 2010 skuller.net
+notice	src/client/sound/header/qal.h	 * Copyright (C) 2012 Yamagi Burmeister
+notice	src/client/sound/header/sound.h	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/sound/header/stb_vorbis.h	// Ogg Vorbis audio decoder - v1.22 - public domain
+notice	src/client/sound/header/stb_vorbis.h	ALTERNATIVE B - Public Domain (www.unlicense.org)
+notice	src/client/sound/header/stb_vorbis.h	AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+notice	src/client/sound/header/stb_vorbis.h	Copyright (c) 2017 Sean Barrett
+notice	src/client/sound/header/stb_vorbis.h	In jurisdictions that recognize copyright laws, the author or authors of this
+notice	src/client/sound/header/stb_vorbis.h	The above copyright notice and this permission notice shall be included in all
+notice	src/client/sound/header/stb_vorbis.h	This is free and unencumbered software released into the public domain.
+notice	src/client/sound/header/stb_vorbis.h	software dedicate any and all copyright interest in the software to the public
+notice	src/client/sound/header/stb_vorbis.h	this software under copyright law.
+notice	src/client/sound/openal.c	 *           (C) 2005 Stuart Dalton (badcdev@gmail.com)
+notice	src/client/sound/openal.c	 *           (C) 2010 skuller.net
+notice	src/client/sound/openal.c	 * Copyright (C) 1997-2005 Id Software, Inc.
+notice	src/client/sound/qal.c	 * Copyright (C) 2010 skuller.net
+notice	src/client/sound/qal.c	 * Copyright (C) 2012 Yamagi Burmeister
+notice	src/client/sound/sdl.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/sound/sdl.c	 * Copyright (C) 2005 Ryan C. Gordon
+notice	src/client/sound/sdl.c	 * Copyright (C) 2010, 2013 Yamagi Burmeister
+notice	src/client/sound/sound.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/sound/wave.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/vid/glimp_sdl2.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/vid/glimp_sdl2.c	 * Copyright (C) 2010 Yamagi Burmeister
+notice	src/client/vid/glimp_sdl3.c	 *  * Bump copyright.
+notice	src/client/vid/glimp_sdl3.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/vid/glimp_sdl3.c	 * Copyright (C) 2010 Yamagi Burmeister
+notice	src/client/vid/header/ref.h	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/vid/header/stb_image_write.h	 * public domain Simple, Minimalistic JPEG writer - http://www.jonolick.com/code.html
+notice	src/client/vid/header/stb_image_write.h	/* stb_image_write - v1.16 - public domain - http://nothings.org/stb
+notice	src/client/vid/header/stb_image_write.h	ALTERNATIVE B - Public Domain (www.unlicense.org)
+notice	src/client/vid/header/stb_image_write.h	AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+notice	src/client/vid/header/stb_image_write.h	Copyright (c) 2017 Sean Barrett
+notice	src/client/vid/header/stb_image_write.h	In jurisdictions that recognize copyright laws, the author or authors of this
+notice	src/client/vid/header/stb_image_write.h	The above copyright notice and this permission notice shall be included in all
+notice	src/client/vid/header/stb_image_write.h	This is free and unencumbered software released into the public domain.
+notice	src/client/vid/header/stb_image_write.h	software dedicate any and all copyright interest in the software to the public
+notice	src/client/vid/header/stb_image_write.h	this software under copyright law.
+notice	src/client/vid/header/vid.h	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/client/vid/vid.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/common/argproc.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/common/clientserver.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/common/cmdparser.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/common/collision.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/common/crc.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/common/cvar.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/common/filesystem.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/common/frame.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/common/glob.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/common/header/common.h	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/common/header/crc.h	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/common/header/files.h	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/common/header/glob.h	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/common/header/shared.h	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/common/header/zone.h	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/common/md4.c	 * Public Domain C source implementation of RFC 1320
+notice	src/common/movemsg.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/common/netchan.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/common/pmove.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/common/shared/flash.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/common/shared/rand.c	 * KISS PRNG (c) 2011 Shinobu
+notice	src/common/shared/rand.c	 * LICENSE: Public domain
+notice	src/common/shared/shared.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/common/szone.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/common/unzip/ioapi.c	         Copyright (C) 1998-2010 Gilles Vollant (minizip) ( http://www.winimage.com/zLibDll/minizip.html )
+notice	src/common/unzip/ioapi.c	         Copyright (C) 2009-2010 Mathias Svensson ( http://result42.com )
+notice	src/common/unzip/ioapi.h	         Copyright (C) 1998-2010 Gilles Vollant (minizip) ( http://www.winimage.com/zLibDll/minizip.html )
+notice	src/common/unzip/ioapi.h	         Copyright (C) 2009-2010 Mathias Svensson ( http://result42.com )
+notice	src/common/unzip/miniz/miniz.c	  In jurisdictions that recognize copyright laws, the author or authors
+notice	src/common/unzip/miniz/miniz.c	  This is free and unencumbered software released into the public domain.
+notice	src/common/unzip/miniz/miniz.c	  of this software dedicate any and all copyright interest in the
+notice	src/common/unzip/miniz/miniz.c	  software to the public domain. We make this dedication for the benefit
+notice	src/common/unzip/miniz/miniz.c	  software under copyright law.
+notice	src/common/unzip/miniz/miniz.c	 * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+notice	src/common/unzip/miniz/miniz.c	 * Copyright 2010-2014 Rich Geldreich and Tenacious Software LLC
+notice	src/common/unzip/miniz/miniz.c	 * Copyright 2013-2014 RAD Game Tools and Valve Software
+notice	src/common/unzip/miniz/miniz.c	 * The above copyright notice and this permission notice shall be included in
+notice	src/common/unzip/miniz/miniz.h	/* miniz.c 3.0.2 - public domain deflate/inflate, zlib-subset, ZIP reading/writing/appending, PNG writing
+notice	src/common/unzip/miniz/miniz_tdef.c	 * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+notice	src/common/unzip/miniz/miniz_tdef.c	 * Copyright 2010-2014 Rich Geldreich and Tenacious Software LLC
+notice	src/common/unzip/miniz/miniz_tdef.c	 * Copyright 2013-2014 RAD Game Tools and Valve Software
+notice	src/common/unzip/miniz/miniz_tdef.c	 * The above copyright notice and this permission notice shall be included in
+notice	src/common/unzip/miniz/miniz_tdef.c	/* Simple PNG writer function by Alex Evans, 2011. Released into the public domain: https://gist.github.com/908299, more context at
+notice	src/common/unzip/miniz/miniz_tinfl.c	 * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+notice	src/common/unzip/miniz/miniz_tinfl.c	 * Copyright 2010-2014 Rich Geldreich and Tenacious Software LLC
+notice	src/common/unzip/miniz/miniz_tinfl.c	 * Copyright 2013-2014 RAD Game Tools and Valve Software
+notice	src/common/unzip/miniz/miniz_tinfl.c	 * The above copyright notice and this permission notice shall be included in
+notice	src/common/unzip/miniz/minizconf.h	 * 1. Redistributions of source code must retain the above copyright
+notice	src/common/unzip/miniz/minizconf.h	 * 2. Redistributions in binary form must reproduce the above copyright
+notice	src/common/unzip/miniz/minizconf.h	 * Copyright (c) 2018 Yamagi Burmeister
+notice	src/common/unzip/unzip.c	         Copyright (C) 1998-2010 Gilles Vollant (minizip) ( http://www.winimage.com/zLibDll/minizip.html )
+notice	src/common/unzip/unzip.c	         Copyright (C) 2007-2008 Even Rouault
+notice	src/common/unzip/unzip.c	         Copyright (C) 2009-2010 Mathias Svensson ( http://result42.com )
+notice	src/common/unzip/unzip.c	        Copyright (C) 2007-2008 Even Rouault
+notice	src/common/unzip/unzip.c	    if (unz_copyright[0]!=' ')
+notice	src/common/unzip/unzip.c	   " unzip 1.01 Copyright 1998-2004 Gilles Vollant - http://www.winimage.com/zLibDll";
+notice	src/common/unzip/unzip.c	  Copyright (C) 1998 - 2010 Gilles Vollant, Even Rouault, Mathias Svensson
+notice	src/common/unzip/unzip.c	  Copyright (c) 1990-2000 Info-ZIP.  All rights reserved.
+notice	src/common/unzip/unzip.c	const char unz_copyright[] =
+notice	src/common/unzip/unzip.h	         Copyright (C) 1998-2010 Gilles Vollant (minizip) ( http://www.winimage.com/zLibDll/minizip.html )
+notice	src/common/unzip/unzip.h	         Copyright (C) 2007-2008 Even Rouault
+notice	src/common/unzip/unzip.h	         Copyright (C) 2009-2010 Mathias Svensson ( http://result42.com )
+notice	src/common/zone.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/game/g_ai.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/game/g_chase.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/game/g_cmds.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/game/g_combat.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/game/g_func.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/game/g_items.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/game/g_main.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/game/g_misc.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/game/g_monster.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/game/g_phys.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/game/g_spawn.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/game/g_svcmds.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/game/g_target.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/game/g_trigger.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/game/g_turret.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/game/g_utils.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/game/g_weapon.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/game/header/game.h	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/game/header/local.h	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/game/monster/berserker/berserker.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/game/monster/berserker/berserker.h	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/game/monster/boss2/boss2.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/game/monster/boss2/boss2.h	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/game/monster/boss3/boss3.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/game/monster/boss3/boss31.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/game/monster/boss3/boss31.h	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/game/monster/boss3/boss32.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/game/monster/boss3/boss32.h	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/game/monster/brain/brain.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/game/monster/brain/brain.h	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/game/monster/chick/chick.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/game/monster/chick/chick.h	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/game/monster/flipper/flipper.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/game/monster/flipper/flipper.h	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/game/monster/float/float.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/game/monster/float/float.h	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/game/monster/flyer/flyer.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/game/monster/flyer/flyer.h	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/game/monster/gladiator/gladiator.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/game/monster/gladiator/gladiator.h	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/game/monster/gunner/gunner.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/game/monster/gunner/gunner.h	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/game/monster/hover/hover.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/game/monster/hover/hover.h	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/game/monster/infantry/infantry.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/game/monster/infantry/infantry.h	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/game/monster/insane/insane.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/game/monster/insane/insane.h	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/game/monster/medic/medic.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/game/monster/medic/medic.h	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/game/monster/misc/move.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/game/monster/misc/player.h	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/game/monster/mutant/mutant.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/game/monster/mutant/mutant.h	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/game/monster/parasite/parasite.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/game/monster/parasite/parasite.h	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/game/monster/soldier/soldier.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/game/monster/soldier/soldier.h	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/game/monster/supertank/supertank.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/game/monster/supertank/supertank.h	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/game/monster/tank/tank.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/game/monster/tank/tank.h	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/game/player/client.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/game/player/hud.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/game/player/trail.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/game/player/view.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/game/player/weapon.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/game/savegame/savegame.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/game/savegame/savegame.c	 * Copyright (C) 2011 Knightmare
+notice	src/game/savegame/savegame.c	 * Copyright (C) 2011 Yamagi Burmeister
+notice	src/game/savegame/savegame.h	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/game/savegame/savegame.h	 * Copyright (C) 2011 Knightmare
+notice	src/game/savegame/savegame.h	 * Copyright (C) 2011 Yamagi Burmeister
+notice	src/game/savegame/tables/clientfields.h	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/game/savegame/tables/clientfields.h	 * Copyright (C) 2011 Yamagi Burmeister
+notice	src/game/savegame/tables/entfields.h	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/game/savegame/tables/entfields.h	 * Copyright (C) 2011 Yamagi Burmeister
+notice	src/game/savegame/tables/gamefunc_decs.h	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/game/savegame/tables/gamefunc_decs.h	 * Copyright (C) 2011 Yamagi Burmeister
+notice	src/game/savegame/tables/gamefunc_list.h	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/game/savegame/tables/gamefunc_list.h	 * Copyright (C) 2011 Yamagi Burmeister
+notice	src/game/savegame/tables/gamemmove_decs.h	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/game/savegame/tables/gamemmove_decs.h	 * Copyright (C) 2011 Knightmare
+notice	src/game/savegame/tables/gamemmove_decs.h	 * Copyright (C) 2011 Yamagi Burmeister
+notice	src/game/savegame/tables/gamemmove_list.h	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/game/savegame/tables/gamemmove_list.h	 * Copyright (C) 2011 Yamagi Burmeister
+notice	src/game/savegame/tables/levelfields.h	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/game/savegame/tables/levelfields.h	 * Copyright (C) 2011 Knightmare
+notice	src/game/savegame/tables/levelfields.h	 * Copyright (C) 2011 Yamagi Burmeister
+notice	src/game/savegame/tables/spawnfunc_decs.h	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/game/savegame/tables/spawnfunc_decs.h	 * Copyright (C) 2011 Yamagi Burmeister
+notice	src/game/savegame/tables/spawnfunc_decs.h	 * Copyright (c) ZeniMax Media Inc.
+notice	src/game/savegame/tables/spawnfunc_list.h	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/game/savegame/tables/spawnfunc_list.h	 * Copyright (C) 2011 Yamagi Burmeister
+notice	src/game/savegame/tables/spawnfunc_list.h	 * Copyright (c) ZeniMax Media Inc.
+notice	src/game/savegame/tables/stfields.h	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/game/savegame/tables/stfields.h	 * Copyright (C) 2011 Yamagi Burmeister
+notice	src/server/header/server.h	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/server/sv_cmd.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/server/sv_conless.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/server/sv_entities.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/server/sv_game.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/server/sv_init.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/server/sv_main.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/server/sv_save.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/server/sv_send.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/server/sv_user.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/server/sv_world.c	 * Copyright (C) 1997-2001 Id Software, Inc.
+notice	src/win-wrapper/wrapper.c	 *  This software is dual-licensed to the public domain and under the following
+notice	src/win-wrapper/wrapper.c	 * (C) 2017 Daniel Gibson
+notice	stuff/cmake/modules/FindSDL2.cmake	# Copyright 2003-2009 Kitware, Inc.
+notice	stuff/cmake/modules/FindSDL2.cmake	# see accompanying file Copyright.txt for details.

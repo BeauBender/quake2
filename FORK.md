@@ -3,14 +3,17 @@
 Portmanbeau Quake II is a long-lived fork of
 [Yamagi Quake II](https://github.com/yquake2/yquake2). This file records
 where it came from and how it relates to upstream. The README lists how
-it differs ([README.md](README.md)); the licence and every copyright
-notice are upstream's and are unchanged ([LICENSE](LICENSE)).
+it differs ([README.md](README.md)). The licence and every copyright notice
+that came with the code are unchanged ([LICENSE](LICENSE)). Where a file that
+this fork wrote has a notice of the fork's own, it is "Copyright (C) 2026
+Portmanbeau Quake II contributors" (`tests/check-notices.sh` holds both).
 
 ## Provenance
 
 * Upstream: Yamagi Quake II, which descends from Icculus Quake II and
   id Software's Quake II source release.
-* Fork point: upstream commit `9dbf6992` of 2026-10-15. The tree was
+* Fork point: upstream commit
+  `9dbf699273e2546f3ad14cff3dee6a51a518cd2a` of 2026-10-15. The tree was
   byte-identical to upstream at that commit.
 * Home of the fork: <https://github.com/BeauBender/quake2>. Its issues and
   pull requests are open to its owner only, so bug reports and patches are

@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2026 Yamagi Quake II contributors
+ * Copyright (C) 2026 Portmanbeau Quake II contributors
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -158,7 +158,7 @@ dd_home(const char *name)
 {
 	char rel[MAX_QPATH * 2];
 
-	Com_sprintf(rel, sizeof(rel), "dd/%s/.local/share/.keep", name);
+	Com_sprintf(rel, sizeof(rel), "dd/%s/.keep", name);
 	t_write_file(rel, "", 0);
 	Com_sprintf(rel, sizeof(rel), "dd/%s", name);
 	setenv("HOME", dd_path(rel), 1);
@@ -889,13 +889,14 @@ server_child(void *arg)
 	}
 
 	/* one directory further up, as "/" is for an app that was opened with
-	   a double click: game "Users", exec "<name>/.yq2/datadir.path" */
+	   a double click: game "Users", exec "<name>/<home directory>/datadir.path".
+	   Here that name is "Application Support", so it needs quotes. */
 	Q_strlcpy(home, slash + 1, sizeof(home));
 	slash = strrchr(parent, '/');
 	*slash = '\0';
 	FS_BuildGameSpecificSearchPath("");
 	dd_start(parent);
-	Com_sprintf(line, sizeof(line), "set game %s\n", slash + 1);
+	Com_sprintf(line, sizeof(line), "set game \"%s\"\n", slash + 1);
 	Cbuf_AddServerText(line);
 	Cbuf_Execute();
 	Com_sprintf(line, sizeof(line), "%s/other.cfg", home);
