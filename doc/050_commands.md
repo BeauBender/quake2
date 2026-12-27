@@ -8,7 +8,8 @@ client console commands, and a demo holds such text too. The client runs them,
 but for a few that only the player may give: [bind_gamepad](#bind_gamepad),
 [condump](#condump),
 [import_md5](#import_md5), [optimize](#optimize), [rcon](#rcon), [setenv](#setenv),
-[upscale_cancel](#upscale_cancel), [upscale_textures](#upscale_textures), the
+[upscale_cancel](#upscale_cancel), [upscale_textures](#upscale_textures),
+[vid_preset](#vid_preset), the
 `save` of `rt_preset`, the `writeip` of `sv`, which replaces your `listip.cfg`,
 on iOS [ios_orientation](#ios_orientation) and, in a
 test build, [in_probe](#in_probe). Five more end or replace a game or a
@@ -606,6 +607,13 @@ before.
   the command reads it: it prints the refusal, never quits, whatever its
   arguments, and does not change the menu's last result. See
   "Textures upscaled on your own machine" in `030_configuration.md`.
+
+* **vid_preset performance | balanced | quality**: Chooses that graphics <a id="vid_preset"></a>
+  preset as the video page does ([Graphics presets](030_configuration.md#graphics-presets)):
+  it picks the look for your GPU and your window's size, keeps your own values
+  in `vid_preset_saved`, and restarts the renderer once if that is needed. It
+  closes an open menu, and prints the preset's name. A server's or a demo's line that names it
+  is refused.
 
 * **vid_restart**: Restarts the renderer. The restart runs at the
   client's next check for video changes, not at once: it stops all

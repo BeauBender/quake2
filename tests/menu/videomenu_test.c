@@ -35,6 +35,10 @@
 
 /* ---- stubs the two files link against ---- */
 
+/* of vid_preset, which no case here gives (tests/unit/test_gfx_saved.c does) */
+int Cmd_Argc(void) { return 1; }
+char *Cmd_Argv(int arg) { (void)arg; return ""; }
+
 client_static_t cls;
 client_state_t cl;
 viddef_t viddef;
@@ -280,6 +284,7 @@ static int push_refused;   /* the menu stack is full: M_PushMenu pushes nothing 
 void M_PushMenu(menuframework_s *m) { if (!push_refused) { menu = m; } }
 menuframework_s *M_GetActiveMenu(void) { return menu; }
 void M_ForceMenuOff(void);
+void M_LeaveMenus(void) { M_ForceMenuOff(); }
 void M_SetArmed(int *flag, int on) { *flag = on; }   /* menu.c's; menukey_test.c has the real one */
 /* menu.c's two, for a list and a slider: the keys and buttons that select, and one step (FIX504); menukey_test.c has
    the real ones */
