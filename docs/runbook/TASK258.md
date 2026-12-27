@@ -291,7 +291,7 @@ The new cases in `tests/check-grant.sh`, each with the mutant it refuses:
 | token-hex | a live holder file `h.zzzzzzzzzzzzzzzz` with every resource does not let a call with that token pass through | no-hex: the hex check is off |
 | wait-zero | `--wait 0` behind a display holder says `timeout` and exits 75 at once | zero-refused: `--wait` must start with 1 to 9 |
 | wait-cap | `--wait 1000000000` is refused (64); 999999999 is taken | uncapped: no upper bound |
-| first-decision | while a call's `--wait 0` timeout waits on a full event fifo (the helper sees, through kqueue, its ticket made and gone), the guard is held | first-unguarded: `close(sfd); unguard();` |
+| first-decision | while a call's `--wait 0` timeout waits on a full event fifo (the helper sees, through kqueue, its ticket made and gone), the guard is held ([FIX315](FIX315.md) changed this case, which now asserts the opposite, and `fifo-planted`, whose ticket is now `q.9`) | first-unguarded: `close(sfd); unguard();` |
 | burst-mixed | 5 rounds of 16 timing, display and cpu calls at once: each one exits 0, and the commands' log shows no timing job beside another job and no two display jobs together | burst-no-guard: the guard is never taken |
 | alarm-blocked | a call started with `SIGALRM` blocked still times out (75) | alrm-blocked: no unblock |
 | alarm-ignored | a call started with `SIGALRM` ignored still times out | alrm-ignored: no handler |
