@@ -68,11 +68,13 @@
    one of menu.c, which that file includes whole (FIX443). */
 #define M_ForceMenuOff gs_force_off
 #define M_GetActiveMenu gs_active
+#define M_LeaveMenus gs_leave_menus
 #define M_PushMenu gs_push
 #define M_ShowMessage gs_show
 #define M_BoxOpen gs_box
 qboolean stub_real_menus;
 void gs_force_off(void);
+void gs_leave_menus(void);
 menuframework_s *gs_active(void);
 void gs_push(menuframework_s *m);
 void gs_show(const char *text);
@@ -80,6 +82,7 @@ qboolean gs_box(void) { return false; }
 #include "../../src/client/menu/videomenu.c"
 #undef M_ForceMenuOff
 #undef M_GetActiveMenu
+#undef M_LeaveMenus
 #undef M_PushMenu
 #undef M_ShowMessage
 #undef M_BoxOpen
@@ -252,6 +255,18 @@ gs_force_off(void)
 	gs_menu = NULL;
 	gs_depth = 0;
 }
+
+void
+gs_leave_menus(void)
+{
+	if (stub_real_menus)
+	{
+		M_LeaveMenus();
+		return;
+	}
+	gs_force_off();
+}
+
 static char gs_said[256];	/* the last message box */
 
 void
@@ -3857,6 +3872,47 @@ TEST(gfxleave_in_force_by_every_way_out)
 			}
 		}
 	}
+	gs_custom_end();
+}
+
+void VID_Preset_f(void);
+
+/* vid_preset <name> is the page's own way: the values, the save and the one restart that leaving the page gives; again,
+   and with no name or another, it changes nothing */
+TEST(gfxleave_vid_preset_is_the_pages_way)
+{
+	static const char *const names[] = { "performance", "Balanced", "quality" };
+
+	Cmd_AddCommand("vid_preset", VID_Preset_f);
+	for (int p = 0; p < VIDGFX_COUNT; p++)
+	{
+		static char by_page[512];
+		int restarts;
+
+		gs_custom(0);
+		gs_choose(p);
+		gs_out(0);
+		Q_strlcpy(by_page, gs_table(), sizeof(by_page));
+		restarts = gs_restarts;
+
+		gs_custom(0);
+		gs_leave();
+		gs_line(false, "vid_preset\nvid_preset custom\nvid_preset quality now\n");
+		gs_frame();
+		T_CHECK(strcmp(gs_table(), by_page) != 0);
+		T_EQ_INT(gs_restarts, 0);
+		gs_line(false, va("vid_preset %s\n", names[p]));
+		gs_frame();
+		T_EQ_STR(gs_table(), by_page);
+		T_EQ_INT(gs_restarts, restarts);
+		gs_in_force(p);
+		T_CHECK(gs_menu == NULL);
+		gs_line(false, va("vid_preset %s\n", names[p]));
+		gs_frame();
+		T_EQ_STR(gs_table(), by_page);
+		T_EQ_INT(gs_restarts, restarts);
+	}
+	Cmd_RemoveCommand("vid_preset");
 	gs_custom_end();
 }
 

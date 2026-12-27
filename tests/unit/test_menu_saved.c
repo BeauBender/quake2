@@ -40,6 +40,7 @@
 #define M_UpscalePageShown tm_UpscalePageShown
 #define M_PreviewShown tm_PreviewShown
 #define Touch_Supported tm_Touch_Supported
+#define OGG_Status tm_OGG_Status
 #include "../../src/client/menu/menu.c"
 #include "../../src/client/input/header/input.h"
 #include "../../src/client/input/header/padmap.h"
@@ -2985,5 +2986,77 @@ TEST(gender_of_a_servers_skin_is_not_saved)
 	skin = kept[0];
 	gender = kept[1];
 	gender_auto = kept[2];
+	tm_teardown();
+}
+
+/* ogg.c's, whose own copy test_ogg.c keeps to itself */
+static int tm_music;
+int tm_OGG_Status(void) { return tm_music; }
+static void tm_ogg_f(void) { tm_music = (tm_music == PLAY) ? PAUSE : (tm_music == PAUSE) ? PLAY : tm_music; }
+void VID_Preset_f(void);
+
+/* vid_preset opens a page and leaves it: in a single-player game with ogg_pausewithgame the music that played goes on, as
+   after Esc on that page, also when an open menu had paused it; it starts none, and in the attract loop it is let be */
+TEST(menu_vid_preset_lets_the_music_go_on)
+{
+	static const struct { const char *with; int music; qboolean menu, attract; int after; } rows[] = {
+		{"1", PLAY, false, false, PLAY}, {"1", PLAY, true, false, PLAY}, {"1", STOP, false, false, STOP},
+		{"1", STOP, true, false, STOP}, {"1", PLAY, false, true, PLAY}, {"0", PLAY, false, false, PLAY},
+		{"0", PAUSE, false, false, PAUSE},
+	};
+	qboolean attract = cl.attractloop;
+
+	tm_setup();
+	Cvar_Get("ogg_pausewithgame", "0", CVAR_ARCHIVE);
+	Cmd_AddCommand("ogg", tm_ogg_f);
+	Cmd_AddCommand("vid_preset", VID_Preset_f);
+
+	for (size_t i = 0; i < ARRLEN(rows) * 2; i++)
+	{
+		size_t n = i / 2;
+
+		M_ForceMenuOff();
+		SZ_Clear(&cmd_text);
+		Cvar_Set("ogg_pausewithgame", (char *)rows[n].with);
+		cl.attractloop = rows[n].attract;
+		tm_music = rows[n].music;
+
+		if (rows[n].menu)
+		{
+			M_Menu_Options_f();
+			Cbuf_Execute();
+			T_EQ_INT(tm_music, (rows[n].music == PLAY) ? PAUSE : rows[n].music);
+		}
+
+		if (i % 2)
+		{
+			t_console_reset();
+			tm_line(false, "vid_preset quality\n");
+			T_CONSOLE_HAS("vid_preset: Quality");
+		}
+		else
+		{
+			/* the player's way: that page, and Esc */
+			M_ForceMenuOff();
+			M_Menu_Video_f();
+			Cbuf_Execute();
+			M_PopMenu(false);
+			Cbuf_Execute();
+		}
+
+		T_CHECK(M_GetActiveMenu() == NULL);
+		if (tm_music != rows[n].after)
+		{
+			t_fail(__FILE__, __LINE__, "row %d by %s: the music is %d, not %d", (int)n + 1, (i % 2) ? "vid_preset" : "Esc",
+				tm_music, rows[n].after);
+		}
+	}
+
+	M_ForceMenuOff();
+	cl.attractloop = attract;
+	tm_music = 0;
+	Cmd_RemoveCommand("vid_preset");
+	Cmd_RemoveCommand("ogg");
+	Cvar_Set("ogg_pausewithgame", "0");
 	tm_teardown();
 }
