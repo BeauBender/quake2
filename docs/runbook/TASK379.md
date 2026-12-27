@@ -267,9 +267,9 @@ server's are compared.
 - **Not walked** are the rows of `tw_left`, each with its reason: bindings, saved games, the
   deathmatch flags and other settings that are not saved, and rows that run a command. An
   item that writes nothing and has no row there is red, and so is a row of which the walk finds no item.
-- **Two differences stand**, in `tw_stands`: the resolution, a fault that the record tells
-  under "What the slices taught", and "water reflections", which starts from what it shows.
-  A row whose difference is gone is red.
+- **One difference stands**, in `tw_stands`: "water reflections", which starts from what it
+  shows. A row whose difference is gone is red. The resolution had a row too, a fault that
+  [FIX547](FIX547.md) mended.
 - **A process of its own** has the walk, for it presses what a player can. The search for
   servers is a stub in it, so no packet leaves it.
 - **The runs** are Metal with HDR and MetalFX on, with both off, and another renderer, as a

@@ -894,9 +894,6 @@ static const struct { const char *page, *items, *why; qboolean maybe; } tw_left[
 
 /* the differences that stand: the item, the setting, and what is saved beside a server's values */
 static const struct { const char *item, *var, *value; } tw_stands[] = {
-	/* a fault, not mended: while a server has vid_fullscreen at 2, "apply" writes -2, the desktop's size, as the player's
-	   r_mode in place of the resolution that they chose (ApplyChanges) */
-	{"video, \"resolution\", ", "r_mode", "-2"},
 	/* no fault: a server's r_presentation 1 has the effect on, the row says so, and the step goes from there (record 0021,
 	   decision 2, point 2) */
 	{"video > ray tracing..., \"water reflections\", right", "r_rt_water", "0"},

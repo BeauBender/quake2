@@ -325,8 +325,8 @@ of ownership call most of the others, and pass unchanged, so those stay as one l
 **Slice 1, built.** The walk found one fault more, in the pair of the resolution and the
 fullscreen mode. While a server has `vid_fullscreen` at 2, "apply" writes -2, the size of
 the desktop, as the player's `r_mode`, and not the resolution that they chose
-(`ApplyChanges` in `src/client/menu/videomenu.c`). It is not mended, and the test names it.
-The walk also shows where points 2 and 3 of decision 2 meet: a server's `r_presentation 1`
+(`ApplyChanges` in `src/client/menu/videomenu.c`): fault 1 again. [FIX547](../runbook/FIX547.md)
+mended it. The two are decided from the player's own fullscreen mode. The walk also shows where points 2 and 3 of decision 2 meet: a server's `r_presentation 1`
 turns "water reflections" on, so a step of that row turns an own 0 into 0, not into 1.
 
 **Slice 2, built.** `Cvar_SetByNobody` is the first half of what `Cvar_SetByRenderer`
