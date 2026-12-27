@@ -43,6 +43,7 @@ check-ios.sh
 check-iqcases.sh
 check-iqplan.sh
 check-keyboard-sites.sh
+check-lane-checks.sh
 check-license-entries.sh
 check-mac-download.sh
 check-macos-app.sh

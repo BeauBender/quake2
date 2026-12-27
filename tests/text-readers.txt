@@ -37,6 +37,8 @@ scripts/ios-device.sh|1|find a destination ...|a message
 scripts/ios-sim.sh|1|cp -R "${a#IOS_BUNDLE_DATA=}/." "$r/Quake2.app/"|a stand-in of make, on the data of a self-test
 scripts/ios-sim.sh|1|find $1|a message
 scripts/ios-sim.sh|1|find . -type f|the documents folder of a simulator
+scripts/lane-checks.sh|1|git diff --name-only --no-renames --no-relative --no-ext-diff -z "$base" --|the names of the changed paths, for its choice of checks
+scripts/lane-checks.sh|1|git ls-files -z --others --exclude-standard|the names of the untracked files, for the same
 scripts/metalfx-report/mfx.py|4|os.listdir(...|stores of pins, and scripts/pins/scenarios
 scripts/pins-prune.sh|2|find -P ...|stores of pins
 scripts/pins-prune.sh|1|for card in "$rroot"/*|stores of pins
