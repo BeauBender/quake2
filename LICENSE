@@ -5,7 +5,8 @@ copys of each license:
 - Quake II (src/)
 - stb_vorbis.h (src/client/sound/header/stb_vorbis.h)
 - Gyro (src/client/input/gyro.c, src/client/input/header/gyro.h)
-- SDL 3 (source in third_party/SDL3, built into the macOS client)
+- SDL 3 (source in third_party/SDL3, built into the client on Apple
+  platforms)
 - miniz (inside SDL 3, third_party/SDL3/src/video/miniz.h)
 - HIDAPI, yuv2rgb (inside SDL 3, third_party/SDL3/src/hidapi,
   third_party/SDL3/src/video/yuv2rgb)
@@ -25,8 +26,8 @@ covered by the same GPLv2 license as Quake II itself:
 The following code is used in library form and thus not part of Yamagi
 Quake II:
 
-- SDL (on platforms other than macOS, where the system SDL 3 is
-  linked)
+- SDL (only in a client built for a system other than Apple's, which
+  links the system SDL 3; this project does not build one)
 
 ===============================================================================
 
