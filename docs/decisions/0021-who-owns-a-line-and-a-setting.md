@@ -2,7 +2,7 @@
 
 Status: accepted as the model. The code follows it in the slices below, and until
 a slice has landed the list of faults says where the code differs. Built so far:
-slices 2 to 6. The tables describe the code before the first slice. Card TASK379
+slices 1 to 6. The tables describe the code before the first slice. Card TASK379
 (#1651), from AR-1 of [the review of 2026-12-25](../reviews/2026-12-25-window-56c8bca9.md).
 The trace behind it, at d4154940d, is on [the card's page](../runbook/TASK379.md).
 
@@ -306,7 +306,7 @@ sign is never taken they still ask.
 
 | | What | Files | The test that is red first |
 |---|---|---|---|
-| 1, not built | The twin walk. Each menu item is stepped twice with the same own values, once with a server's value in every other setting. `config.cfg` must be the same but for the item's own number. Pairs and groups ask for the own values already (faults 1 and 2, by the new menus), and so does `IN_WriteJoyPreset`; `Cvar_OwnNumber` is gone (12). What is left is the walk | `tests/unit/test_menu_saved.c` | the walk itself, red on both gyro thresholds if `Cvar_PlayersNumber` gives the value in force |
+| 1, built | The twin walk. A menu item is stepped twice with the same own values, once with a server's value in the other settings of the menus. What `config.cfg` holds of the player's must be the same | `tests/unit/test_menu_saved.c` | `menu_every_item_twice_beside_a_servers_values`, red on both gyro thresholds if `Cvar_PlayersNumber` gives the value in force |
 | 2, built | One write in nobody's name for the renderer and the client. The limits use it, and `ogg_shuffle` is not written (3, 4) | `cvar.c`, `cl_screen.c`, `sdl.c`, `ogg.c` | each limit in no line, in the player's and in a server's: V1, V2, O1, O2, K3 of the card's page (`tests/unit/test_engine_writes.c`) |
 | 3, built | The saved ones among the fixed values of a multiplayer game are lent, and `optimize_rank` is not written (6, 9) | `cl_main.c`, `cl_network.c`, `optimize.c`, `videomenu.c` | K5: the own 0 is in `config.cfg` during the game, and in force after it (`tests/unit/test_engine_writes.c`) |
 | 4, built | A server's line takes no flag away, and a menu's write that waits is the player's once taken. The menu items of fault 9 write as the player (8, 9, 10) | `cvar.c`, `menu.c` | F1, F2, H6, M5, M6 (`tests/unit/test_cvar_source.c`, `test_menu_saved.c`) |
@@ -321,6 +321,13 @@ Slice 10 may need a second change for the callers. `Cvar_Set`, `Cvar_ForceSet` a
 of ownership call most of the others, and pass unchanged, so those stay as one line.
 
 ### What the slices taught
+
+**Slice 1, built.** The walk found one fault more, in the pair of the resolution and the
+fullscreen mode. While a server has `vid_fullscreen` at 2, "apply" writes -2, the size of
+the desktop, as the player's `r_mode`, and not the resolution that they chose
+(`ApplyChanges` in `src/client/menu/videomenu.c`). It is not mended, and the test names it.
+The walk also shows where points 2 and 3 of decision 2 meet: a server's `r_presentation 1`
+turns "water reflections" on, so a step of that row turns an own 0 into 0, not into 1.
 
 **Slice 2, built.** `Cvar_SetByNobody` is the first half of what `Cvar_SetByRenderer`
 did, under a name of its own, and the renderer's function calls it. The renderer's
@@ -471,8 +478,9 @@ Each is the answer that can be taken back, and the owner of the repository may c
   a cost for every new menu item.
 - Slices 8 and 9 have no red test. They rest on the existing ones, of which there are
   238 in the seven files that the card's page names.
-- Until slice 1 lands, a new menu item can repeat the fault, and only a reviewer
-  who reads "Decision 2" sees it.
+- The twin walk leaves an item's own settings the player's. A new item that takes a
+  server's value for the hidden part of its own setting, a sign say, is still found by a
+  reviewer or a test of its own.
 
 ## How to go back
 

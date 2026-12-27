@@ -3,7 +3,8 @@
 Card #1651. [Record 0021](../decisions/0021-who-owns-a-line-and-a-setting.md) has the model, the
 faults and the slices. The record, its slices 2, 3 and 5 and the repair of two crashes of
 the music landed together, as one change. Slice 6, the check, and slice 4 came
-later. This page says how the tables of the record were made, and which slices are built.
+later, and slice 1, the walk, after those. This page says how the tables of the record were
+made, and which slices are built.
 
 ## What was read
 
@@ -246,7 +247,57 @@ write through the result of `Cvar_Get` or `Cvar_FindVar` as a write, and one who
 stands on the next line. A declaration over several lines ends with its `;`; before, the
 writes of the next function were listed under its name.
 
+## The twin walk
+
+Slice 1 is `menu_every_item_twice_beside_a_servers_values` in
+`tests/unit/test_menu_saved.c`. It opens the main menu, presses what a key can reach, and so finds
+the pages behind it. A slider or a list is stepped left and right, a field gets a letter, and
+another item gets Enter, twice where it asks first. Each step is made from the same own
+values: alone, with the lowest value that the menus offer in the other settings, and with
+the highest, as a server's line writes them. Then the file and the own values under a
+server's are compared.
+
+- **Its numbers**, as the test prints them: 32 pages, 98 items walked, 24 that open a page
+  and write nothing, 115 not walked. In the whole suite two pages more are there, which
+  other tests leave something for: "mods..." and the optimizer's result. An item counts once by its page and its name.
+- **The settings** are those of `docs/menus/AUDIT.md`. `r_presentation` gets a 1 as well,
+  an older build's, which the menus do not offer.
+- **The item's own settings** are what its first three steps each way change, and what
+  is written as the page is left. They stay the player's.
+- **Not walked** are the rows of `tw_left`, each with its reason: bindings, saved games, the
+  deathmatch flags and other settings that are not saved, and rows that run a command. An
+  item that writes nothing and has no row there is red, and so is a row of which the walk finds no item.
+- **Two differences stand**, in `tw_stands`: the resolution, a fault that the record tells
+  under "What the slices taught", and "water reflections", which starts from what it shows.
+  A row whose difference is gone is red.
+- **A process of its own** has the walk, for it presses what a player can. The search for
+  servers is a stub in it, so no packet leaves it.
+- **The runs** are Metal with HDR and MetalFX on, with both off, and another renderer, as a
+  Mac; then an iPhone, an Apple TV and a Vision Pro. An item that wrote something in one run
+  is not walked again in a later one.
+
+Old faults, put back by hand one at a time, with red lines of each (shortened):
+
+| Fault | Red line |
+|---|---|
+| `Cvar_PlayersNumber` gives the value in force (1) | "lower threshold", right: `the player's gyro_accel_upper_thresh is "100", and "25" with a server's lowest value`; "upper threshold", right: `is "105", and "300" with a server's highest value` |
+| the save of a preset leaves out what a server wrote over (2) | "graphics preset", left: `the player's vid_preset_saved is "preset=2:off:1:hdr r_presentation=0 ...` |
+| the switches of the effects ask for the `r_presentation` in force ([TASK388](TASK388.md)) | "shadows", left: `the player's r_rt_water is "0", and "1" with a server's lowest value` |
+
+Three more were put back and stayed green: `LightNote` and the order of "music" from the
+values in force, and the pair of the sun from the one in force. The first two change what
+the row shows or keeps for a later step. The third is one setting, the item's own, and the
+walk leaves that the player's. So it does not see a server's value in the item's own
+setting: "invert look" over a server's speed has `menu_invert_keeps_the_players_own_speed`.
+
 ## Not shown
+
+- Of slice 1: a setting whose server's value greys the item stays the player's in that
+  item's walk, and so do those that a server may not write. The speeds behind the
+  gamepad's look speed are a stub in the walk; the `joy_*` tests have them. No renderer
+  runs, so a refusal is not in it. The GPU has no known speed. With a measured one and a
+  server's value in the size of the frame, a graphics preset may take a lighter look than
+  alone. That is the rule of `GfxSizeKnown`, and the walk does not hold it.
 
 - Where a server writes `joy_autobind` and no controller is opened after that, `config.cfg`
   has no line for it, as for every setting that a server named (rule 8 of the record). The
