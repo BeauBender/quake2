@@ -117,6 +117,7 @@ and #723.
 | #758 | the bench core and the gate's three check-runner functions go through it; `bench_poll` and the shell clock and identity reads go; it absorbs the self-test helpers (#756) and the lock's run path (#759), in two PRs, and closes #726 and #741 |
 | #762 | `scripts/lib/bounded.py` becomes a wrapper; it needs no pty mode and closes #723 |
 | #770 | `check-image-decoder` bounds its runs through it |
+| #1072 | the self-test of `check-image-decoder` runs the check through it and reads its events; its own perl group leader goes ([TASK307](../runbook/TASK307.md)); the guard over `tests/` is open |
 | #764 | the local gate selects harness checks the way CI does |
 
 ## Cards closed

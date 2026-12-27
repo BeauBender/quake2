@@ -33,10 +33,8 @@ tests/check-gate-quick.sh sleep 7
 tests/check-grant.sh SECONDS 2
 tests/check-grant.sh retry 1
 tests/check-grant.sh timeout 1 # the name of an event (ev 2 timeout), not the command
-tests/check-image-decoder-selftest.sh alarm 13 # the two 120 s alarms on leader.pl and escape.pl (TASK307 slice a) that end a helper a killed self-test leaves behind
-tests/check-image-decoder-selftest.sh date+%s 4
-tests/check-image-decoder-selftest.sh ps 7
-tests/check-image-decoder-selftest.sh sleep 1
+tests/check-image-decoder-selftest.sh alarm 5 # TASK307: escape.pl's own end, which no supervisor gives it since it leaves the group; the bounds of the reads of (k) and (l) and of (l)'s check; and the plain bound that is mutant (h)
+tests/check-image-decoder-selftest.sh ps 2 # names, not timing, one look each: whether a pid that a stub recorded is still that program
 tests/check-ios.sh date+%s 4
 tests/check-macos-app.sh date+%s 2
 tests/check-metalfx-report.sh ps 4
