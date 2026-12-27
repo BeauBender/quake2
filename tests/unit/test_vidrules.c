@@ -951,7 +951,7 @@ TEST(vidrules_rt_controls_persist)
 TEST(vidrules_presentation_modes)
 {
 	const vidrt_control_t *p = VidRules_Presentation();
-	static const char *const names[VIDPRES_COUNT] = { "Stock", "Enhanced", "Retro", "Ray traced" };
+	static const char *const names[VIDPRES_COUNT] = { "off", "effects", "Retro", "all light" };
 
 	T_REQUIRE(p != NULL);
 	T_EQ_STR(p->cvar, "r_presentation");
@@ -1141,7 +1141,7 @@ TEST(vidrules_rows_are_on_the_pages_of_the_plan)
 			"AO size", "reflection source", "accumulate" } },
 		{ VIDAT_AMOUNTS, { NULL, "sun height", "sun direction", "sun floor", "sun scale", "AO range", "AO minimum",
 			"reflection amount", "water ripple" } },
-		{ VIDAT_TUNE, { NULL, "flat light", "debug view" } },
+		{ VIDAT_ADVANCED, { NULL, "debug view", "flat light" } },
 	};
 	int placed = 0;
 
@@ -1503,15 +1503,15 @@ TEST(vidrules_optimize_run_cancel_and_result_items)
 	T_EQ_INT(opt(VIDOPT_RUN, "metal", &in).enabled, 1);
 	T_EQ_INT(opt(VIDOPT_CANCEL, "metal", &in).enabled, 0);
 	T_EQ_STR(opt(VIDOPT_CANCEL, "metal", &in).text, "no run is on");
-	for (int i = VIDOPT_REVIEW; i <= VIDOPT_ACCEPT; i++)
+	for (int i = VIDOPT_REVIEW; i <= VIDOPT_SAVE; i++)
 	{
 		T_EQ_INT(opt(i, "metal", &in).enabled, 0);
 		T_EQ_STR(opt(i, "metal", &in).text, "no result yet: run the optimizer first");
 	}
 
-	/* a result: review, flip, save and accept live */
+	/* a result: see and save live */
 	in.have_result = 1;
-	for (int i = VIDOPT_REVIEW; i <= VIDOPT_ACCEPT; i++)
+	for (int i = VIDOPT_REVIEW; i <= VIDOPT_SAVE; i++)
 	{
 		T_EQ_INT(opt(i, "metal", &in).enabled, 1);
 	}
@@ -1523,13 +1523,13 @@ TEST(vidrules_optimize_run_cancel_and_result_items)
 	T_EQ_INT(opt(VIDOPT_CANCEL, "metal", &in).enabled, 1);
 
 	/* a run is on: the result's items act on a trial candidate, so they are greyed with the run's reason, never hidden */
-	for (int i = VIDOPT_REVIEW; i <= VIDOPT_ACCEPT; i++)
+	for (int i = VIDOPT_REVIEW; i <= VIDOPT_SAVE; i++)
 	{
 		T_EQ_INT(opt(i, "metal", &in).enabled, 0);
 		T_CHECK(strstr(opt(i, "metal", &in).text, "a run is on") != NULL);
 	}
 	in.have_result = 0;
-	for (int i = VIDOPT_REVIEW; i <= VIDOPT_ACCEPT; i++)
+	for (int i = VIDOPT_REVIEW; i <= VIDOPT_SAVE; i++)
 	{
 		T_EQ_INT(opt(i, "metal", &in).enabled, 0);
 		T_CHECK(strstr(opt(i, "metal", &in).text, "a run is on") != NULL);
@@ -1548,9 +1548,7 @@ TEST(vidrules_optimize_run_cancel_and_result_items)
 	T_EQ_STR(opt(VIDOPT_RUN, "metal", &in).text, "empty");
 	T_EQ_INT(opt(VIDOPT_SAVE, "metal", &in).enabled, 0);
 	T_EQ_STR(opt(VIDOPT_SAVE, "metal", &in).text, "empty");
-	T_EQ_INT(opt(VIDOPT_REVIEW, "metal", &in).enabled, 1);   /* review, flip and accept need no name */
-	T_EQ_INT(opt(VIDOPT_FLIP, "metal", &in).enabled, 1);
-	T_EQ_INT(opt(VIDOPT_ACCEPT, "metal", &in).enabled, 1);
+	T_EQ_INT(opt(VIDOPT_REVIEW, "metal", &in).enabled, 1);   /* to see it needs no name */
 	T_EQ_INT(opt(VIDOPT_NAME, "metal", &in).enabled, 1);
 }
 
@@ -1561,7 +1559,7 @@ TEST(vidrules_optimize_no_item_is_hidden)
 	const vidopt_in_t zero = { 0 };
 
 	T_EQ_INT(VidRules_OptimizeNum(), VIDOPT_COUNT);
-	T_EQ_INT(VIDOPT_COUNT, 14);
+	T_EQ_INT(VIDOPT_COUNT, 12);
 
 	for (int r = 0; refs_[r]; r++)
 	{
@@ -1682,7 +1680,7 @@ TEST(vidrules_optimize_result_text_met)
 	/* kept: the player's settings are the result now */
 	in.kept = 1;
 	T_EQ_INT(res_text(&in, l), 4);
-	T_EQ_STR(l[3], "kept; undo: load preset before-optimize");
+	T_EQ_STR(l[3], "kept; undo: load set before-optimize");
 
 	/* your settings not timed: that line is left out */
 	in = res_in(VIDOPTRES_MET);
@@ -1816,7 +1814,7 @@ TEST(vidrules_optimize_result_your_settings_meet_the_target)
 	in.kept = 1;
 	T_EQ_INT(res_text(&in, l), 4);
 	T_EQ_STR(l[1], "before: 11.0 ms (91 fps): meets it");
-	T_EQ_STR(l[3], "kept; undo: load preset before-optimize");
+	T_EQ_STR(l[3], "kept; undo: load set before-optimize");
 	T_EQ_INT(VidRules_OptimizeCursor(&in), VIDOPTRES_BACK);
 
 	/* nothing to change */
@@ -1894,7 +1892,7 @@ TEST(vidrules_optimize_result_changes)
 	T_EQ_INT(VidRules_OptimizeChanges(b, a, n, l, 4), 3);
 	T_EQ_STR(l[0], "ambient occlusion: on -> off");
 	T_EQ_STR(l[1], "MetalFX scaler: off -> temporal");
-	T_EQ_STR(l[2], "MetalFX scale: 1/2 -> 3/4");
+	T_EQ_STR(l[2], "3D resolution: 1/2 -> 3/4");
 
 	/* the AO scale and rays rows name their steps as their menus do */
 	b[aos] = "1";
@@ -1916,7 +1914,7 @@ TEST(vidrules_optimize_result_changes)
 	T_EQ_INT(VidRules_OptimizeChanges(b, a, n, l, 4), 3);
 	a[scale] = "y";
 	T_EQ_INT(VidRules_OptimizeChanges(b, a, n, l, 4), 4);
-	T_EQ_STR(l[3], "MetalFX scale: x -> y");
+	T_EQ_STR(l[3], "3D resolution: x -> y");
 }
 
 TEST(vidrules_optimize_result_choices)
@@ -1949,7 +1947,7 @@ TEST(vidrules_optimize_result_choices)
 	in = res_in(VIDOPTRES_MET);
 	in.kept = 1;
 	T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_KEEP, &in).enabled, 0);
-	T_EQ_STR(VidRules_OptimizeChoice(VIDOPTRES_KEEP, &in).text, "kept; undo: load preset before-optimize");
+	T_EQ_STR(VidRules_OptimizeChoice(VIDOPTRES_KEEP, &in).text, "kept; undo: load set before-optimize");
 	T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_FLIP, &in).enabled, 0);
 	T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_BACK, &in).enabled, 1);
 	T_EQ_STR(VidRules_OptimizeChoice(VIDOPTRES_BACK, &in).text, "closes this screen");
@@ -1990,9 +1988,8 @@ TEST(vidrules_optimize_review_opens_the_last_result)
 
 	in.have_ended = 1;
 	T_EQ_INT(opt(VIDOPT_REVIEW, "metal", &in).enabled, 1);
-	T_EQ_STR(opt(VIDOPT_REVIEW, "metal", &in).text, "opens the last run's result screen");
-	T_EQ_INT(opt(VIDOPT_FLIP, "metal", &in).enabled, 0);   /* flip, save and accept still need the result on B */
-	T_EQ_INT(opt(VIDOPT_ACCEPT, "metal", &in).enabled, 0);
+	T_EQ_STR(opt(VIDOPT_REVIEW, "metal", &in).text, "what the last run found; keep it there");
+	T_EQ_INT(opt(VIDOPT_SAVE, "metal", &in).enabled, 0);   /* there is no result to save */
 	in.running = 1;
 	T_EQ_INT(opt(VIDOPT_REVIEW, "metal", &in).enabled, 0);
 }
@@ -2033,10 +2030,10 @@ TEST(vidrules_optimize_result_video_menu_names)
 	b[scale] = "0";
 	T_EQ_INT(VidRules_OptimizeChanges(b, a, n, l, 2), 2);
 	T_EQ_STR(l[0], "MetalFX scaler: denoised -> spatial");
-	T_EQ_STR(l[1], "MetalFX scale: auto -> full");
+	T_EQ_STR(l[1], "3D resolution: auto -> full");
 	b[scale] = "0.6";
 	T_EQ_INT(VidRules_OptimizeChanges(b, a, n, l, 2), 2);
-	T_EQ_STR(l[1], "MetalFX scale: 0.60 -> full");
+	T_EQ_STR(l[1], "3D resolution: 0.60 -> full");
 	for (int i = 0; i < VidRules_NumScales(); i++)
 	{
 		T_CHECK(VidRules_ScaleName(i) != NULL);
@@ -2075,7 +2072,7 @@ TEST(vidrules_optimize_result_text_failed_saved)
 	in.saved = "optimized";
 	T_EQ_INT(res_text(&in, l), 4);
 	T_EQ_STR(l[1], "the time cap ended it");
-	T_EQ_STR(l[2], "the closest is saved as preset optimized");
+	T_EQ_STR(l[2], "the closest is saved as set optimized");
 	T_EQ_STR(l[3], "your settings are as they were");
 }
 

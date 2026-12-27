@@ -25,6 +25,7 @@
  */
 
 #include "header/client.h"
+#include "../common/header/cvar_reports.h"
 #include "input/header/input.h"
 #include "menu/header/optsearch.h"
 
@@ -503,22 +504,28 @@ V_IsStill(void)
 static unsigned int
 V_SettingsSum(void)
 {
-	/* sound and input, by the start of the name, and what the renderer reports */
+	/* sound and input, by the start of the name */
 	static const char *const none[] = { "s_", "ogg_", "joy_", "in_", "m_", "gyro_", "touch_",
-		"sensitivity", "metal_view_size", "metal_presented", "metal_gpu_busy", "metal_rt_cost" };
+		"sensitivity" };
 	const cvar_t *var;
 	unsigned int sum = 0;
 
 	for (var = cvar_vars; var; var = var->next)
 	{
 		const char *s;
-		size_t i;
+		size_t i, r;
 
 		for (i = 0; i < ARRLEN(none) && strncmp(var->name, none[i], strlen(none[i])); i++)
 		{
 		}
 
-		if (i < ARRLEN(none))
+		/* and what the renderer reports */
+		for (r = 0; r < ARRLEN(cvar_reports) &&
+			!(cvar_reports[r].still && !strcmp(var->name, cvar_reports[r].name)); r++)
+		{
+		}
+
+		if (i < ARRLEN(none) || r < ARRLEN(cvar_reports))
 		{
 			continue;
 		}

@@ -1233,7 +1233,7 @@ test_every_row_that_ends_a_run(void)
 	static const char *const rows[] = { "Video/graphics preset", "Video/go back to", "Video/ray tracing...", "Video/HDR...",
 		"Video/MetalFX...", "Video/fine textures...", "Video/brightness", "Video/apply", "Video/advanced...",
 		"advanced.../color intensity", "advanced.../minimum light", "ray tracing.../shadows", "ray tracing.../amounts...",
-		"ray tracing.../tuning...", "ray tracing.../reset ray tracing", "fine textures.../fine models" };
+		"ray tracing.../reset ray tracing", "fine textures.../fine models" };
 	static const char *way[WALK_DEEP + 1];
 
 	OnGlass(&glasses[0]);

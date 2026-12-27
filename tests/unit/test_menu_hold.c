@@ -41,6 +41,8 @@ static int gpu;                 /* frames that the GPU still needs for the last 
 static int cost;                /* and what each scene takes */
 static int marks;               /* of the last view */
 static int drawing;             /* 0 is a frame that the renderer skips */
+static int views;               /* how often a view was handed over at all, */
+static int newest;              /* and the first entity's frame in the last one, a mark of the level it is of */
 static float drawn_time;        /* the last scene's, by which the water moves, */
 static int times;               /* and how often it was another one than before */
 
@@ -55,6 +57,8 @@ R_RenderFrame(refdef_t *fd)
 	int reset;
 	const int what = rm_hold_step(&hold, &in, &reset);
 
+	views++;
+	newest = fd->num_entities ? fd->entities[0].frame : -1;
 	marks = fd->rdflags;
 	resets += reset;
 
@@ -282,6 +286,53 @@ TEST(menu_view_follows_a_setting)
 	run(setting);
 }
 
+/* TASK381: the cvars in which the renderer reports are declared once (cvar_reports.h), and what a server's line may do
+   and what the view behind a menu does both follow from it. This says what the engine has to do with each of them, by
+   doing it: a row that is left out there, or answers otherwise, is red */
+static void
+reports(void *arg)
+{
+	static const struct { const char *name; qboolean refused; int scenes; } want[] = {
+		{ "r_metalfx_modes", true, 1 }, { "r_rt_available", true, 1 }, { "r_gpu", true, 1 }, { "r_hdr_headroom", true, 1 },
+		{ "r_rt_sun_sky", false, 1 },
+		{ "metal_view_size", false, 0 }, { "metal_presented", false, 0 }, { "metal_gpu_busy", false, 0 }, { "metal_rt_cost", false, 0 },
+	};
+
+	start("metal");
+	open_menu(true);
+
+	for (int i = 0; i < (int)ARRLEN(want); i++)
+	{
+		const char *const name = want[i].name;
+		int n;
+
+		Cvar_Get(name, "", 0);
+		frames(100, 16);
+		Cvar_SetByRenderer(name, "12345");
+
+		if ((n = frames(100, 16)) != want[i].scenes)
+		{
+			t_fail(__FILE__, __LINE__, "%s: the renderer reported in it, and the view behind the menu was drawn %d times, not %d",
+				name, n, want[i].scenes);
+		}
+
+		Cbuf_AddServerText(va("set %s 7\n", name));
+		Cbuf_Execute();
+
+		if (!strcmp(Cvar_VariableString(name), "12345") != want[i].refused)
+		{
+			t_fail(__FILE__, __LINE__, "%s: a server's line wrote it: %s", name, Cvar_VariableString(name));
+		}
+	}
+
+	T_EQ_INT(ARRLEN(want), ARRLEN(cvar_reports));	/* a new report says here what it does */
+}
+
+TEST(menu_view_and_what_the_renderer_reports)
+{
+	run(reports);
+}
+
 /* TASK382: the settings that Metal took over from the OpenGL 3.2 renderer. The ripple under water moves with the
    view's time: that stands still with the view, so the picture settles in a game that goes on, too */
 static int
@@ -381,6 +432,113 @@ events(void *arg)
 TEST(menu_view_after_what_happens_to_the_window_and_the_game)
 {
 	run(events);
+}
+
+/* TASK390: the pages of Video write a preset's settings at once, and the picture beside them follows with one scene, or with
+   as many as a scaler needs; a server's line does the same, and nothing else does */
+static void
+preset(void *arg)
+{
+	static const char *const rows[] = { "r_presentation", "r_metalfx", "r_metalfx_scale", "r_rt_denoiser", "r_anisotropic",
+		"r_md5", "r_retexturing", "r_hdr", "r_rt_shadows", "r_rt_sun", "r_rt_ao", "r_rt_water", "r_rt_gun", "vid_preset_saved" };
+
+	for (int i = 0; i < 4; i++)
+	{
+		for (int k = 0; k < (int)ARRLEN(rows); k++)
+		{
+			Cvar_Get(rows[k], "0", 0);
+			Cvar_Set(rows[k], "0");
+		}
+		start("metal");
+		stub_preview_shown = true;
+		several = i & 1;
+		open_menu((i & 2) == 0);
+		T_EQ_INT(frames(500, 16), 1);
+		key();
+		for (int k = 0; k < (int)ARRLEN(rows); k++)
+		{
+			Cvar_Set(rows[k], "1");
+		}
+		T_EQ_INT(frames(9, 16), 0);	/* not under the player's hand */
+		T_EQ_INT(frames(1000, 16), several ? RM_HOLD_SETTLE : 1);
+		T_EQ_INT(frames(1000, 16), 0);
+	}
+	stub_preview_shown = false;
+
+	/* the word "pause" stands over a paused game, and not over the picture beside a page */
+	start("metal");
+	Cvar_Set("scr_showpause", "1");
+	open_menu(true);
+	stub_calls.pics = 0;
+	frames(10, 16);
+	T_EQ_INT(stub_calls.pics, 10);
+	stub_preview_shown = true;
+	frames(10, 16);
+	T_EQ_INT(stub_calls.pics, 10);
+
+	/* nor the status bar, or the help computer, which the panel and the line under the picture would cut in half */
+	for (int i = 0; i < 2; i++)
+	{
+		start("metal");
+		Q_strlcpy(cl.configstrings[CS_STATUSBAR], "xv 0 yb -24 picn i_health", sizeof(cl.configstrings[0]));
+		Q_strlcpy(cl.layout, "xv 32 yv 8 picn help", sizeof(cl.layout));
+		cl.frame.playerstate.stats[STAT_LAYOUTS] = 1;
+		Cvar_Set("scr_showpause", "0");
+		open_menu(true);
+		stub_preview_shown = i;
+		stub_calls.pics = 0;
+		frames(10, 16);
+		T_EQ_INT(stub_calls.pics, i ? 0 : 20);
+	}
+	stub_preview_shown = false;
+}
+
+TEST(menu_view_follows_a_preset_once)
+{
+	run(preset);
+}
+
+/* another level, and a lost connection, while a page is open: no view is handed over from the moment that the old level is
+   gone, whatever setting changes, and the first one after it has the entities of the new one */
+static void
+another_level(void *arg)
+{
+	start("metal");
+	r_entities[0].frame = 1;
+	open_menu(false);
+	frames(100, 16);
+	T_CHECK(v_still.on);
+
+	for (int i = 0; i < 2; i++)
+	{
+		int before;
+
+		/* CL_ClearState, by a server's "reconnect" or by CL_Disconnect */
+		memset(&cl, 0, sizeof(cl));
+		cls.state = i ? ca_disconnected : ca_connected;
+		before = views;
+		Cvar_Set("r_metalfx", i ? "2" : "1");
+		frames(50, 16);
+		T_EQ_INT(views, before);
+		T_CHECK(!seen.w && !have);
+
+		cls.state = ca_active;
+		cl.frame.valid = true;
+		cl.frame.playerstate.fov = 90;
+		cl.frame.playerstate.pmove.origin[0] = 8000 * (i + 1);
+		frames(20, 16);	/* its models still load */
+		T_EQ_INT(views, before);
+		cl.refresh_prepped = cl.force_refdef = true;
+		T_EQ_INT(frames(1, 16), 1);
+		T_CHECK(seen.org >= 1000 * (i + 1) && seen.org < 1000 * (i + 1) + 50);
+		T_CHECK(newest != 1);
+		T_EQ_INT(frames(100, 16), 0);
+	}
+}
+
+TEST(menu_view_of_another_level)
+{
+	run(another_level);
 }
 
 static void

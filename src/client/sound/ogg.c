@@ -47,6 +47,7 @@ static cvar_t *ogg_ignoretrack0;  /* Toggle track 0 playing */
 static cvar_t *ogg_volume;        /* Music volume. */
 static int ogg_curfile;           /* Index of currently played file. */
 static int ogg_numsamples;        /* Number of sambles read from the current file */
+static int ogg_silent;            /* Files in a row that ended without a sample, in one OGG_Stream() */
 static int ogg_mapcdtrack;        /* Index of current map cdtrack */
 static ogg_status_t ogg_status;   /* Status indicator. */
 static stb_vorbis *ogg_file;      /* Ogg Vorbis file. */
@@ -285,6 +286,58 @@ OGG_CloseFile(void)
 }
 
 /*
+ * Opens a music file and starts it. curfile is its number in the
+ * list, or 0. Any other music was stopped before.
+ */
+static void
+OGG_OpenFile(FILE *f, const char *name, int curfile)
+{
+	int res = 0;
+
+	// fclose is not required on error with close_on_free=true
+	ogg_file = stb_vorbis_open_file(f, true, &res, NULL);
+
+	if (ogg_file == NULL)
+	{
+		Com_Printf("OGG_PlayTrack: '%s' is not a valid Ogg Vorbis file (error %i).\n",
+			name, res);
+		return;
+	}
+
+	/* It counts as a file with no sound in it: OGG_Read()
+	   ends it, and the music goes on as after any other. */
+	if (!S_StreamPlayable(ogg_file->sample_rate, ogg_file->channels))
+	{
+		Com_Printf("OGG_PlayTrack: '%s' cannot be played (%u Hz, %i channels).\n",
+			name, ogg_file->sample_rate, ogg_file->channels);
+	}
+
+	/* Play file. */
+	ogg_curfile = curfile;
+	ogg_numsamples = 0;
+	ogg_status = PLAY;
+}
+
+/*
+ * How many files in a row may end without a sample before the music
+ * stops: none where the same file would follow, or no file; one after a
+ * file played by its name; else as many as the list can hold, so that
+ * each track had its turn.
+ */
+static int
+OGG_MaxSilent(void)
+{
+	const int playback = ogg_shuffle->value;
+
+	if (playback != 2 && playback != 3)
+	{
+		return 0;
+	}
+
+	return (ogg_curfile > 0) ? ogg_maxfileindex : 1;
+}
+
+/*
  * Play a portion of the currently opened file.
  */
 void
@@ -293,8 +346,13 @@ static OGG_Read(void)
 	short samples[4096];
 	float volume = (ogg_mutemusic == true) ? 0.0f : ogg_volume->value;
 
-	int read_samples = stb_vorbis_get_samples_short_interleaved(ogg_file, ogg_file->channels, samples,
-		ARRLEN(samples));
+	int read_samples = 0;
+
+	if (S_StreamPlayable(ogg_file->sample_rate, ogg_file->channels))
+	{
+		read_samples = stb_vorbis_get_samples_short_interleaved(ogg_file, ogg_file->channels, samples,
+			ARRLEN(samples));
+	}
 
 	if (read_samples > 0)
 	{
@@ -311,7 +369,14 @@ static OGG_Read(void)
 		// files content is added to the sample queue after the remaining
 		// samples from the old file.
 		OGG_CloseFile();
+		ogg_silent = (ogg_numsamples == 0) ? ogg_silent + 1 : 0;
 		ogg_numsamples = 0;
+
+		if (ogg_silent > OGG_MaxSilent())
+		{
+			Com_Printf("No music: no sound in the files.\n");
+			return;
+		}
 
 		OGG_PlayTrack(va("%d", ogg_curfile), false, false);
 	}
@@ -357,12 +422,17 @@ OGG_Stream(void)
 				   were played since the last call to this function.
 				   This keeps the buffer at all times at an "optimal"
 				   fill level. A track that ends with none to
-				   follow stops the music (TASK379). */
+				   follow stops the music (TASK379), and so
+				   do files with no sound in them (FIX540). */
+				ogg_silent = 0;
+
 				while (ogg_status == PLAY &&
 					paintedtime + MAX_RAW_SAMPLES - 2048 > s_rawend)
 				{
 					OGG_Read();
 				}
+
+				ogg_silent = 0;
 			}
 		}
 	}
@@ -422,7 +492,6 @@ OGG_PlayTrack(const char *track, qboolean cdtrack, qboolean immediate)
 
 	while (trackValid)
 	{
-		int res = 0;
 		FILE* f;
 
 		path = FS_NextPath(path);
@@ -444,21 +513,7 @@ OGG_PlayTrack(const char *track, qboolean cdtrack, qboolean immediate)
 		/* Stop running or paused music. */
 		OGG_Stop();
 
-		// fclose is not required on error with close_on_free=true
-		ogg_file = stb_vorbis_open_file(f, true, &res, NULL);
-
-		if (ogg_file == NULL)
-		{
-			Com_Printf("%s: '%s' is not a valid Ogg Vorbis file (error %i).\n",
-				__func__, name, res);
-			return;
-		}
-
-		/* Play file. */
-		ogg_curfile = 0;
-		ogg_numsamples = 0;
-		ogg_status = PLAY;
-
+		OGG_OpenFile(f, name, 0);
 		return;
 	}
 
@@ -511,6 +566,13 @@ OGG_PlayTrack(const char *track, qboolean cdtrack, qboolean immediate)
 	}
 
 	int newtrack = 0;
+
+	// A random track had no sound in it: go through the list from
+	// there, so that every other track has its turn.
+	if (playback == 3 && ogg_silent > 0 && curtrack > 0)
+	{
+		playback = 2;
+	}
 
 	// These must match those in menu.c - Options_MenuInit().
 	switch (playback)
@@ -587,26 +649,10 @@ OGG_PlayTrack(const char *track, qboolean cdtrack, qboolean immediate)
 		return;
 	}
 
-	int res = 0;
-
 	/* Paused music is still open. */
 	OGG_Stop();
 
-	// fclose is not required on error with close_on_free=true
-	ogg_file = stb_vorbis_open_file(f, true, &res, NULL);
-
-	if (ogg_file == NULL)
-	{
-		Com_Printf("%s: '%s' is not a valid Ogg Vorbis file (error %i).\n",
-			__func__, ogg_tracks[trackNo], res);
-
-		return;
-	}
-
-	/* Play file. */
-	ogg_curfile = trackNo;
-	ogg_numsamples = 0;
-	ogg_status = PLAY;
+	OGG_OpenFile(f, ogg_tracks[trackNo], trackNo);
 }
 
 // ----
@@ -887,7 +933,7 @@ OGG_LoadAsWav(char *filename, wavinfo_t *info, void **buffer)
 
 	/* load vorbis file from memory */
 	ogg2wav_file = stb_vorbis_open_memory(temp_buffer, size, &res, NULL);
-	if (!res && ogg2wav_file->channels > 0)
+	if (ogg2wav_file != NULL)
 	{
 		int read_samples = 0;
 		int read_frames = 0;

@@ -40,6 +40,8 @@ typedef struct
 
 extern stub_calls_t stub_calls;
 
+/* what M_PreviewShown says: a Video page has the view undimmed beside it */
+extern qboolean stub_preview_shown;
 /* what M_UpscalePageShown says: the menu's upscale progress page is drawn */
 extern int stub_upscale_page;
 

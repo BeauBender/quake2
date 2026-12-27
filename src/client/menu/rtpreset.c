@@ -383,6 +383,7 @@ RTPreset_LoadSet(const char *name, const char *const *names, const char *const *
 		if (over[i])
 		{
 			Cvar_SetByPlayer(cv, over[i]);   /* "keep": the player chose the result, also a server's number (FIX443) */
+			VID_MenuSetWritten(cv);
 		}
 	}
 
@@ -423,12 +424,17 @@ RTPreset_Load(const char *name)
 	{
 		const char *cv = VidRules_PresetCvar(i, NULL);
 
-		if (set[i] && strcmp(Cvar_VariableString(cv), vals[i]))
+		if (!set[i])
+		{
+			continue;
+		}
+		if (strcmp(Cvar_VariableString(cv), vals[i]))
 		{
 			Com_Printf("  %s: \"%s\" -> \"%s\"\n", cv, Cvar_VariableString(cv), vals[i]);
-			Cvar_Set(cv, vals[i]);
 			changed++;
 		}
+		Cvar_SetByPlayer(cv, vals[i]);	/* also a server's number: who loads the set chose it (TASK391) */
+		VID_MenuSetWritten(cv);
 	}
 
 	Com_Printf("rt_preset: loaded %s, %d changed\n", name, changed);

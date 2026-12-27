@@ -153,8 +153,10 @@
 #     in RI_EndFrame and before R_ScreenShot reads the frame; ref_metal's
 #     RM_Flush2D must be called, as a statement outside comments, in
 #     RI_RenderFrame before rmb_pass_3d (rm_main.c), in RI_EndFrame before
-#     rmb_frame_end (rm_main.c) and in R_ScreenShot before rmb_read
-#     (rm_misc.c). The pins see a missing flush on a few frames only
+#     rmb_frame_end (rm_main.c), in R_ScreenShot before rmb_read
+#     (rm_misc.c), and, unlike gl1's, in RDraw_Fill before rmb_draw_2d
+#     (rm_draw.c), or the status bar lies over the panel of a Video page
+#     (TASK390). The pins see a missing flush on a few frames only
 #     (design section 18) and the host test cannot see this glue. A
 #     function that is not found fails the check. Scratch mutants of each
 #     point (the flush removed, commented out, moved after the call; the
@@ -3877,7 +3879,7 @@ dup_cap=39 # dup_known's length: lowered with each line struck off, never raised
 menu_exempt() { # "<cvar> <file under src/client/menu> <reads> | <why it is allowed>"; (by-name) is a name that is not a literal
 	cat <<'EOF'
 (by-name) menu.c 3 | the generic slider's value text, any cvar a slider names (2), and the text a field of the address book, the player setup or the start server menu shows and writes back (M_FieldFromCvar, FIX454), none a renderer cvar
-(by-name) optimize.c 2 | FIX474: the player's four effect switches (OptSearch_CvarName through Opt_RowValue), into VidRules_EffectsWanted; FIX510: Opt_RowValue's own read, of a cvar that is no preset row, none today
+(by-name) optimize.c 3 | TASK391: Opt_InForce compares the settings as the player saved them with a kept result, not what the renderer makes of them; FIX474: the player's four effect switches (OptSearch_CvarName through Opt_RowValue), into VidRules_EffectsWanted; FIX510: Opt_RowValue's own read, of a cvar that is no preset row, none today
 (by-name) qmenu.c 1 | the generic slider's value, any cvar a slider names (the menu framework)
 (by-name) rtpreset.c 6 | the RT presets save, compare, show (RTPreset_RowValue) and print each preset cvar as a string (VidRules_PresetCvar, and TASK332's overrides); no rule is applied
 (by-name) videomenu.c 40 | 1 is Shown's (TASK389), a cvar's text as a row of the video page shows it, where no preset waits: its callers hand it to VidRules_* functions as they did the cvar's; 1 is vid_gpu_speed (TASK374, through VIDGFX_SPEED_CVAR, not a renderer cvar), into VidRules_GfxSpeedKept; 6 are the rows of the ray tracing pages (c->cvar, e->cvar, the debug views, TASK266's VidRules_ViewSwitch and VidRules_ViewCvar into VidRules_ViewAsked, and TASK388's switches, twice: into VidRules_Light, and in LightChanged as the player's own, to be written back): each goes into a VidRules_* function, mirrored ones held by the parity tests (segments 10.25 to 10.27), or is the row's shown value; 12 are TASK335's, a value compared with the one an item wrote, the page opened with or the renderer started with, or kept to be put back (Was, LeaveMark, LeaveRestart, LeavePage, NowCheck, VID_MenuRestarted, ScreenNow, which has two, and FIX443's PutBack, its text again, VID_MenuTick, two, whether an item's value still stands, and VID_MenuRestarted once more, what the renderer wrote in its place), no rule applied; 19 are TASK354's graphics presets: 5 the preset table's rows (VidRules_GfxRow(i)->cvar, the values that GfxValues reads for GfxInForce and GfxMarks and that GfxSave saves, and GfxWrite's compare, which TASK387's GfxRestarts and GfxActs make too, to say that a restart ends a run, into VidRules_Gfx* functions), 3 TASK368's and FIX443's, a row's string kept to be put back and compared with the one the preset wrote (GfxLeave and GfxRefused) and the value that GfxLeave wrote, noted for LeaveMark's row, no rule applied, 11 the saved-value text (vid_preset_saved through VIDGFX_SAVED_CVAR, not a renderer cvar: TASK374's in GfxInForce, the look that was chosen, TASK385's in GfxByHand and GfxMarks, the same, and in GfxNote, whether one was, GfxSave's once-only test, FIX444's GfxReclaims, the restore item's rule, GfxRestore's copy and TASK387's in GfxActs, and TASK368's, kept by GfxLeave and put back by GfxRefused); 1 is TexturesLine's (TASK387), whether r_retexturing or r_md5 differs from what the renderer started with
@@ -4117,7 +4119,7 @@ else
 			rulereader) mm_f=vidrules.c; mm_new 'return rm_fx_full(Cvar_VariableValue("r_metalfx_scale"));'; mm_one r_metalfx_scale ;;
 			# through the function that takes the name and returns the value (FIX510)
 			valueof) mm_f=optimize.c; mm_new 'return Opt_RowValue("r_rt_temporal");'; mm_one r_rt_temporal ;;
-			valueofname) mm_f=optimize.c; mm_new 'return Opt_RowValue(name);'; mm_more '(by-name)' 2 ;;
+			valueofname) mm_f=optimize.c; mm_new 'return Opt_RowValue(name);'; mm_more '(by-name)' 3 ;;
 			stale) grep -vF 'Cvar_VariableValue("r_hdr")' src/client/menu/$mm_f > "${tmp:?}/menu/$mm_f" || :
 				mm_pat='menu: videomenu.c reads r_hdr 0 times, menu_exempt says 1: lower its count or strike it off' ;;
 			# a cvar and file listed twice (the count one read, as the lines say)
@@ -4600,7 +4602,7 @@ flush_mutant() {
 flush_mutants=0
 if [ "$mskip" != 1 ]; then
 for point in "rm_main.c RI_RenderFrame rmb_pass_3d(" "rm_main.c RI_EndFrame rmb_frame_end(" \
-	"rm_misc.c R_ScreenShot rmb_read("; do
+	"rm_misc.c R_ScreenShot rmb_read(" "rm_draw.c RDraw_Fill rmb_draw_2d("; do
 	# shellcheck disable=SC2086 # three words: file, function, call
 	set -- $point
 	f=$rm_dir/$1 fn=$2 call=$3
@@ -4610,7 +4612,7 @@ for point in "rm_main.c RI_RenderFrame rmb_pass_3d(" "rm_main.c RI_EndFrame rmb_
 		bad "function $fn not found in $f"
 		continue
 	elif [ "$rc" != 0 ]; then
-		bad "$f: $fn does not call RM_Flush2D() before $call (gl1's R_ApplyGLBuffer)"
+		bad "$f: $fn does not call RM_Flush2D() before $call: what was queued before would be drawn over it"
 		continue
 	fi
 	for m in removed commented moved renamed; do
@@ -4631,7 +4633,7 @@ for point in "rm_main.c RI_RenderFrame rmb_pass_3d(" "rm_main.c RI_EndFrame rmb_
 	done
 done
 fi
-seg 17 "; 3 flush points, $flush_mutants flush mutants refused"
+seg 17 "; 4 flush points, $flush_mutants flush mutants refused"
 
 # (l) FIX367 (AR-01 of docs/reviews/2026-12-13-window-7820a730.md): the ray-traced effects have one render-stage
 # pass, rmb_rt_stage_pass of rmb_rt.m. The rules run over the glob rmb_rt*.m, so a new file is counted from its

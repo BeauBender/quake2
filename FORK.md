@@ -2,11 +2,12 @@
 
 Portmanbeau Quake II is a long-lived fork of
 [Yamagi Quake II](https://github.com/yquake2/yquake2). This file records
-where it came from and how it relates to upstream. The README lists how
-it differs ([README.md](README.md)). The licence and every copyright notice
+where it came from and how it relates to upstream. The list of what
+is new is in [doc/010_index.md](doc/010_index.md#what-is-new-in-this-version). The licence and every copyright notice
 that came with the code are unchanged ([LICENSE](LICENSE)). Where a file that
 this fork wrote has a notice of the fork's own, it is "Copyright (C) 2026
-Portmanbeau Quake II contributors" (`tests/check-notices.sh` holds both).
+Portmanbeau Quake II contributors" (`tests/check-notices.sh` holds both notices, not the
+licence texts).
 
 ## Provenance
 

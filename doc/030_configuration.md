@@ -34,59 +34,16 @@ effects" stays in the list until you quit, after a graphics preset too, and
 brings your own switches back. "all light" keeps them too. "amounts..." opens the page
 "Ray tracing: amounts" with eight sliders: "sun height", "sun direction",
 "sun floor", "sun scale", "AO range", "AO minimum", "reflection amount" and
-"water ripple". "tuning..." has the debug views and the comparison of two
-sets of values, and "optimizer..." looks for the settings that reach a
-frame rate. "reset ray tracing" asks first, then puts every row of both
-pages back to its default. The 3D view behind
-the pages is not dimmed, so the effect can be judged while it is
-changed. Every value is saved with the configuration. The row is
+"water ripple". The debug views, the comparison of two sets of values and
+the optimizer are on "Video: advanced" (below). "reset ray tracing" asks first, then puts every row of both
+pages back to its default. The 3D view beside the rows is not dimmed, so
+the effect can be judged while it is changed (see "The picture beside the
+rows" below). Every value is saved with the configuration. The row is
 greyed, and shut, under another renderer (a library of your own). On a device without ray
 tracing it is greyed too, but its page can be looked at. Under "all light" the switches that
 it decides are greyed, and so is a row while its effect is off, each with its reason on
 the status bar. The cvars are described in `040_cvarlist.md`, under
 `r_rt_`.
-
-Ray tracing > optimizer... ranks what matters to you and sets a target
-frame rate, then "run" plays a benchmark that ends the current game
-(the `optimize` command in `050_commands.md`); besides its trials it
-plays the demo once more, as long as one trial, to time your settings
-as they are, and the run item says so before the start. While it runs, a line at
-the top left says which trial is playing and the most there will be;
-Esc opens the optimizer's screen over the main menu (for a run started
-from this page; a run typed at the console shows only the main menu),
-where "cancel the run" stops it and changes nothing. When the run ends, the result screen
-opens by itself. It shows the target and whether it was met, the frame
-time and rate of your settings, timed before the first trial ("before"),
-and of the result, and each setting the result changes, with its menu name,
-your value and the result's, or "nothing to change". When your settings
-already meet the target, the screen says so and that no change is
-recommended, and its cursor starts on "go back"; keep is still there, for
-a result that also meets it with more of what you ranked. "flip before /
-after" shows your settings or the result, and the screen says which is
-in use; "keep the result" writes the settings the result changes, as
-flip showed them, and leaves the others as they are (the preset
-`before-optimize` undoes that); "go back", Esc, or leaving the screen
-any other way puts everything back as it was before the run, and a quit
-keeps nothing either. A run that failed or was cancelled opens the same
-screen with the reason, and your settings as they were; a failed run
-that had timed trials names the preset its closest result was saved as.
-"review" on the optimizer's page opens the last result again until the
-game quits. A setting that the presentation in use decides is not tried,
-and your own value of it stays; the console's report says "set by the
-presentation". Under Ray traced that is every ray-traced effect, the gun
-shadow too unless `r_rt_direct_models` is `0`, and, where the view is
-drawn smaller than the window, the scaler: AI upscaling and denoising are
-then tried at full size only. Under Ray traced a device without the
-temporal scaler gets no upscaling and no denoising tried at any size,
-because the presentation then runs no scaler. With `r_rt_denoiser 2` on a
-device that has the denoised scaler, that scaler runs while a ray-traced
-effect is on, so denoising is not tried and AI upscaling only once the
-search has turned every effect off; the report then says "set by the
-denoiser". A setting that would draw nothing is not tried either, and your
-own value of it stays: the sun on a map with too little sky, and the gun
-shadow once the search has turned every ray-traced effect off. The rays
-and the size of the ambient occlusion, and the hits of the water
-reflections, are yours again once the search has turned that effect off.
 
 
 ### The video page
@@ -103,7 +60,10 @@ big features, then what you may set at any time:
   the console, the score and the crosshair.
 * "resolution", "fullscreen", "apply" and "vertical sync", on a Mac only.
 * "advanced...", the page "Video: advanced": "performance info", "color
-  intensity", "overbrights", "minimum light" and "color light".
+  intensity", "overbrights", "minimum light" and "color light"; the test
+  displays "debug view" and "flat light"; the rows that compare and save sets
+  of ray tracing values; and "optimizer...". See "Compare and save sets of
+  values" and "The optimizer" below.
 
 The page "HDR" has "HDR peak" and "color space". An Apple TV and a Vision Pro
 have no "HDR...": there "color space" is on "Video: advanced". The page
@@ -136,6 +96,105 @@ has the size of the desktop, so it sets the resolution to that too (`r_mode -2`)
 stays if you later go back to a window. A value set in the console, by a
 configuration file or by a server is not asked about.
 
+### The picture beside the rows
+
+On the Video page and the pages behind it the rows
+stand on a black panel, and the rest of the window shows the game's view,
+not dimmed, with the settings as they are now. It is a still picture: a
+moment after a change it is drawn anew, and a menu that you leave alone
+draws nothing. It shows neither motion nor speed. On a Mac and on an iPad
+held sideways the panel is at the left, on a phone held sideways between the
+touch buttons, and on a device held upright at the top. In a window less
+than 640 units of the interface size wide, or where the touch buttons leave
+no room, the page looks as it did before: over the whole window, and dimmed.
+
+A line under the picture says what it shows:
+
+* "as set now": the settings that are in force.
+* "Enter shows Quality": you chose a preset, and the rows show it already,
+  the picture not yet. Enter on the row of the preset (A on a gamepad)
+  applies it, and the page stays. With a finger "tap here for Quality", on a
+  Vision Pro "pinch here for Quality": anywhere on the picture. With the
+  cursor on another row it says "not Quality yet; Enter on its row". Leaving
+  the page applies the preset too, as before.
+* "Enter ends the run for Quality": the same, but the renderer starts again
+  for it, which ends the run that makes textures.
+* "as set now; the rest on leaving": a setting such as "brightness" waits
+  until you leave the page.
+* "start a game to see it here": no game runs, and it is black there.
+
+### Compare and save sets of values
+
+"Video: advanced" compares your settings, side A, with a second set, side B,
+which is every ray tracing value at its default until you choose another. No
+setting is written while B is on.
+
+* "showing A" flips to the other side, and then says "showing B", or the name
+  of the set that is B. The picture beside the rows follows.
+* "B is the default" makes B the defaults again.
+* "set name" is the name that the next three rows use: letters, digits, `_`
+  and `-`.
+* "save set" writes your values under that name, "load set" makes the set your
+  own values, and "set as B" compares with it.
+
+"debug view" shows one effect alone, and "flat light" is grey in place of the
+light maps. A set holds the rows of "Ray tracing" but for the denoiser, those
+of its amounts, "HDR" and "HDR peak", the "scaler" and the "3D resolution".
+
+### The optimizer
+
+Video > advanced... > optimizer... looks for the settings that hold a frame
+rate. Rank what matters to you ("3D resolution", "ray tracing", "HDR",
+"scaler", "denoised scaler", "all light"), set a "target", and "run" plays a
+benchmark that ends the current game (the `optimize` command in
+`050_commands.md`); besides its trials it plays the demo once more, as long as
+one trial, to time your settings as they are, and the row says so before the
+start. "set name" is the name that the result is saved under. While it runs, a
+line at the top left says which trial is playing and the most there will be;
+Esc opens the page "Optimizer result" over the main menu (for a run started
+from the menu; a run typed at the console shows only the main menu), where
+"cancel the run" stops it and changes nothing, as "cancel" on the page
+"Optimizer" does.
+
+When the run ends, "Optimizer result" opens by itself. It shows the target and
+whether it was met, the frame time and rate of your settings, timed before the
+first trial ("before"), and of the result, and each setting the result
+changes, with its menu name, your value and the result's, or "nothing to
+change". When your settings already meet the target it says that no change is
+recommended, and its cursor starts on "go back"; "keep the result" is still
+there, for a result that also meets it with more of what you ranked.
+
+* "keep the result" makes it yours with one press: it writes the settings that
+  the result changes and leaves the others as they are. To undo it, load the
+  set `before-optimize`: "set name" and "load set" on "Video: advanced".
+* "flip before / after" shows your settings or the result, and the page says
+  which is in use.
+* "go back", Esc, or leaving the page any other way puts everything back as it
+  was before the run, and a quit keeps nothing either.
+
+Nothing is lost by going back: "see the result" on the page "Optimizer" opens
+the last result again, and it can be kept there until the game quits, also when
+the run was typed at the console, or when you kept it and undid it. "save the
+result" writes it as a set under "set name" and changes none of your settings.
+A run that failed or was cancelled opens the same page with the reason, and
+your settings as they were; a failed run that had timed trials names the set
+its closest result was saved as.
+
+A setting that "ray tracing..." decides by itself is not tried, and your own
+value of it stays; the console's report says "set by the presentation". Under
+"all light" that is every ray-traced effect, the gun shadow too unless
+`r_rt_direct_models` is `0`, and, where the view is drawn smaller than the
+window, the scaler: "scaler" and "denoised scaler" are then tried at full size
+only, and on a device without the temporal scaler at no size, for "all light"
+then runs no scaler. With `r_rt_denoiser 2` on a device that has the denoised
+scaler, that scaler runs while a ray-traced effect is on, so "denoised scaler"
+is not tried, and "scaler" only once the search has turned every effect off;
+the report then says "set by the denoiser". A setting that would draw nothing
+is not tried either, and your own value of it stays: the sun on a map with too
+little sky, and the gun shadow once the search has turned every ray-traced
+effect off. The rays and the size of the ambient occlusion, and the hits of the
+water reflections, are yours again once the search has turned that effect off.
+
 ### Graphics presets
 
 The first item of the video page, "graphics preset", sets several of the
@@ -147,9 +206,9 @@ your screen or window:
 * **Balanced**: 60 frames a second.
 * **Quality**: at least 30 frames a second.
 
-So the same preset can be Ray traced in a small window, Enhanced on a large
-screen, and the stock look on a slower GPU, and two presets can be the same
-look; the item's line then names the other one ("30 fps, as Balanced"). The
+So the same preset can have all light traced in a small window, the effects
+on a large screen, and no ray tracing on a slower GPU, and two presets can be
+the same look; the item's line then names the other one ("30 fps, as Balanced"). The
 rate is an estimate, not a promise: only the Apple M6 has been measured, and
 for every other GPU the speed is a guess, meant to be cautious, until you
 measure your own device (below). The line says which of the two it is
@@ -196,17 +255,17 @@ reads Custom, unless what you chose is what the preset draws. So it does
 after you change a setting of the preset on one of the pages behind.
 
 A preset sets the ray tracing switches too: "shadows", "sun", "ambient
-occlusion" and "water reflections" are on in an Enhanced look and off in the
-stock one, and "gun shadow" is off in all of them. So Performance turns off a
+occlusion" and "water reflections" are on where the row "ray tracing..." says "effects" and
+off where it says "off", and "gun shadow" is off in all of them. So Performance turns off a
 shadow that you had on. The effects are switches, so a step between two
-presets restarts the renderer only to or from a Ray traced look.
+presets restarts the renderer only to or from "all light".
 
 When you change a setting of the preset by hand, the item reads Custom and
 its line names the change: "Quality but for: HDR", or "Quality but for 3
 settings". "go back to", under it, then has the preset's name beside
 it and chooses that preset again. With a preset in force it says "my own
-settings", which are the values from before the first preset. A Ray traced
-look decides the four effects by itself, so a switch of them that you move
+settings", which are the values from before the first preset. "All light"
+decides the four effects by itself, so a switch of them that you move
 under it changes neither the picture nor the preset.
 
 The renderer then restarts by itself, once and only when it is needed, and
@@ -233,8 +292,8 @@ chosen for you: until you choose one, nothing is written.
 `r_md5` and `r_retexturing` draw the re-release's models and the
 upscaled textures where their files are there, and the stock ones
 where they are not; every preset has them on. On a device without ray
-tracing every preset is the stock look (`r_presentation 0`). Without the
-MetalFX temporal scaler none is Ray traced, and an Enhanced view below the
+tracing every preset has "ray tracing..." off (`r_presentation 0`). Without the
+MetalFX temporal scaler none has "all light", and a view with the effects below the
 full size uses the spatial scaler (`r_metalfx 1`). The item's line says
 what the device lacks; nothing is greyed for speed. Under another renderer
 the item is greyed with its reason.
@@ -254,7 +313,7 @@ iPad, an Apple TV and a Vision Pro have no "apply": there you take such a
 value back by leaving the video menu, which does not restart the renderer
 for it.
 
-"fit 3D resolution" on the page "MetalFX", with a preset in force, runs the settings optimizer (above) on the
+"fit 3D resolution" on the page "MetalFX", with a preset in force, runs the settings optimizer (below) on the
 view's size alone (it is greyed under a preset whose view is drawn at full
 size: there is no other size to time): its run takes `resolution` in place of `optimize_rank`,
 and your own rank there stays as it is. It says first that it ends the game, and on a second
@@ -267,12 +326,11 @@ on; the second starts it. It plays a demo as fast as it goes for at most 15
 seconds, in one look of its own, and then opens the page again with the
 result ("0.43 of an M6"). Escape, the menu button of a controller or of the
 touch controls, or a tap stops it; then none of your settings has changed. It writes none of
-your settings: where a preset would be another look now, its line says "pick
-it again to fit". A phone or a tablet is slower when it is warm, so measure
+your settings: where a preset would be another look now, its line says
+"aims at 60 fps; Enter fits it again". A phone or a tablet is slower when it is warm, so measure
 again after you have played for a while if the frame rate has dropped; the
 last result counts. Measure at the screen or window size that you play at.
-It is greyed on a device without ray tracing, where all three presets are the
-stock look, and without MetalFX's temporal scaler.
+It is greyed on a device without ray tracing, where no preset has any, and without MetalFX's temporal scaler.
 
 "fine textures..." switches the sharper copies of the textures
 (`r_retexturing`), and its name opens the page "Textures and models". Its

@@ -171,18 +171,25 @@ Cvar_VariableString(const char *n)
 
 	for (int i = 0; video_real && i < VidRules_GfxNum(); i++)
 	{
-		const int mask = (VidRules_Platform() == VIDPLAT_VISIONOS) ? VIDMFX_OFF | VIDMFX_SPATIAL : VIDMFX_ALL;
-		const char *v = VidRules_GfxValue(VidRules_GfxFit(VIDGFX_BALANCED, 1, 0, 0, 1, mask), i, mask, 0);
-
-		if (v && !strcmp(n, VidRules_GfxRow(i)->cvar))
+		/* the name first: with the look worked out for every row of every read, that was nine tenths of this test's time */
+		if (!strcmp(n, VidRules_GfxRow(i)->cvar))
 		{
-			return v;
+			const int mask = (VidRules_Platform() == VIDPLAT_VISIONOS) ? VIDMFX_OFF | VIDMFX_SPATIAL : VIDMFX_ALL;
+			const char *v = VidRules_GfxValue(VidRules_GfxFit(VIDGFX_BALANCED, 1, 0, 0, 1, mask), i, mask, 0);
+
+			if (v)
+			{
+				return v;
+			}
 		}
 	}
 
 	return cvar_text;
 }
 
+static qboolean opt_views;	/* menuwalk.h's own state of the run in place of these */
+static vidoptres_in_t opt_view;
+void Video_Result(void);
 /* no run is on and none has ended; B is no preset. For the walk one has ended on the device that can do it all, with the
    longest list of changes: a result sets at most OPT_NCV settings (optimize.c) */
 int
@@ -190,12 +197,13 @@ Optimize_View(vidoptres_in_t *in, const char *before[RTPRESET_MAXROWS], const ch
 {
 	memset(in, 0, sizeof(*in));
 
-	if (walk_bare != 0)
+	if (walk_bare != 0 && !opt_views)
 	{
 		return 0;
 	}
 
-	*in = (vidoptres_in_t){ .outcome = VIDOPTRES_MET, .target_ms = 16.7f, .start_ms = 30, .result_ms = 16, .nchanges = OPT_NCV };
+	*in = opt_views ? opt_view :
+		(vidoptres_in_t){ .outcome = VIDOPTRES_MET, .target_ms = 16.7f, .start_ms = 30, .result_ms = 16, .nchanges = OPT_NCV };
 
 	for (int i = 0; i < VidRules_PresetNum(); i++)
 	{
@@ -316,7 +324,23 @@ Z_Free(void *v)
 	free((size_t *)v - 2);
 }
 static int bottom_black;	/* the empty bar where a help line would be */
-void Draw_Fill(int x, int y, int w, int h, int c) { (void)x; bottom_black += !c && y + h == viddef.height && w == viddef.width; }
+/* the rectangles filled and the pictures drawn since the test emptied them, and how often the screen was dimmed (menupreview.h) */
+static struct { menurect_t r; int c, letters; } filled[64];
+static menurect_t pics[64];
+static int nfilled, npics, dimmed;
+static char drawn[4096];	/* the letters themselves, since the test emptied it */
+void
+Draw_Fill(int x, int y, int w, int h, int c)
+{
+	bottom_black += !c && y + h == viddef.height && w == viddef.width;
+	if (nfilled < 64)
+	{
+		filled[nfilled].r = (menurect_t){ x, y, w, h };
+		filled[nfilled].letters = (int)strlen(drawn);
+		filled[nfilled++].c = c;
+	}
+}
+void Draw_FadeScreen(void) { dimmed++; }
 void Draw_GetPicSize(int *w, int *h, const char *n) { (void)n; *w = 150; *h = 32; }
 static qboolean fake_same; /* every name is the one looked for */
 int Q_stricmp(const char *a, const char *b) { return fake_same ? 0 : strcasecmp(a, b); }
@@ -462,6 +486,11 @@ Draw_PicScaled(int x, int y, const char *pic, float s)
 {
 	unsigned h = 256;
 
+	if (npics < 64)
+	{
+		pics[npics++] = (menurect_t){ x, y, (int)(150 * s), (int)(32 * s) };
+	}
+
 	while (*pic)
 	{
 		h = h * 31 + (unsigned char)*pic++;
@@ -486,7 +515,6 @@ Cmd_AddCommand(const char *n, xcommand_t f)
 
 /* the letters drawn, and those a press on would not find as item hit_item */
 static int letters, missed, hit_item;
-static char drawn[4096];	/* the letters themselves, since the test emptied it */
 static int drawn_x[4096], drawn_y[4096];	/* and where each was drawn */
 
 void
@@ -1211,6 +1239,7 @@ Keep(kept_t *k, const menuframework_s *m)
 	memset(k, 0, sizeof(*k));
 	memcpy(&k->m, m, sizeof(*m));
 	k->m.x = k->m.y = k->m.titlegap = k->m.placed_width = k->m.placed_height = 0;
+	memset(&k->m.placed_frame, 0, sizeof(k->m.placed_frame));
 	k->m.placed_scale = 0;
 
 	for (int i = 0; i < m->nitems; i++)
@@ -1447,9 +1476,9 @@ test_turn_with_a_menu_open(void)
 static void OpenVideoPage(const char *const *way);
 
 static void
-OpenRayTracing(void)
+OpenOptimizer(void)
 {
-	OpenVideoPage((const char *const[]){ "ray tracing...", NULL });
+	OpenVideoPage((const char *const[]){ "advanced...", "optimizer...", NULL });
 }
 
 /*
@@ -1457,8 +1486,8 @@ OpenRayTracing(void)
  * iPhone 17 in landscape. Opening one and following a turn share that
  * function, so the test above compares it with itself; these numbers are the
  * code's from before there was one, but for the pages that TASK384 gave a
- * title or moved to the middle of the columns, and those to which TASK386 and
- * TASK388 gave other rows. A row: the function, what opens the menu, the menu's place, then
+ * title or moved to the middle of the columns, and those to which TASK386,
+ * TASK388 and TASK391 gave other rows. A row: the function, what opens the menu, the menu's place, then
  * its items' places in their order.
  */
 static const struct { const char *layout; void (*open)(void); const char *places; } stands[] = {
@@ -1490,8 +1519,8 @@ static const struct { const char *layout; void (*open)(void); const char *places
 		"840,94: 0,0 240,119 -24,60 -168,70 -48,84 -168,94 96,108 -168,118 168,156 -168,166 -72,186"},
 	{"AskLayout", OpenQuestion,
 		"957,206: 0,0 0,10"},
-	{"Menu_LayoutLeft", OpenRayTracing,
-		"675,111: 0,10 0,20 0,30 0,40 0,50 0,70 0,80 0,90 0,100 0,110 0,130 0,140 0,150 0,160"},
+	{"Menu_LayoutLeft", OpenOptimizer,
+		"468,113: 0,10 0,20 0,30 0,40 0,50 0,60 0,80 0,96 0,116 0,126 0,146 0,156"},
 };
 
 /* after the test above, which has filled the lists that these menus read */
@@ -6081,7 +6110,7 @@ OpenBox(void)
 static void
 OpenRunWarning(void)
 {
-	OpenVideoPage((const char *const[]){ "ray tracing...", "optimizer...", NULL });
+	OpenVideoPage((const char *const[]){ "advanced...", "optimizer...", NULL });
 	M_GetActiveMenu()->cursor = ItemNamed("run");
 	M_Keydown(K_ENTER);
 	CHECK(Warned(M_GetActiveMenu()->cursor));
@@ -6662,7 +6691,7 @@ test_taps(void)
 	test_tap_from_before();
 	test_tap_message_box();
 	test_tap_server_found();
-	test_tap_warning((const char *const[]){ "ray tracing...", "optimizer...", NULL }, "run", "optimize run optimized\n");
+	test_tap_warning((const char *const[]){ "advanced...", "optimizer...", NULL }, "run", "optimize run optimized\n");
 	test_tap_warning((const char *const[]){ "MetalFX...", NULL }, "fit 3D resolution", "optimize run fitted\n");
 	test_tap_not_shown_yet();
 	test_tap_scale_changed();
@@ -6671,7 +6700,7 @@ test_taps(void)
 	test_tap_scale_not_finite();
 	test_tap_two_fingers();
 	test_pad_before_the_page();
-	test_pad_before_the_warning((const char *const[]){ "ray tracing...", "optimizer...", NULL }, "run", "optimize run optimized\n");
+	test_pad_before_the_warning((const char *const[]){ "advanced...", "optimizer...", NULL }, "run", "optimize run optimized\n");
 	test_pad_before_the_warning((const char *const[]){ "MetalFX...", NULL }, "fit 3D resolution", "optimize run fitted\n");
 	test_pad_before_the_question();
 	test_pad_from_the_game();
@@ -6801,6 +6830,7 @@ test_text_written_back(void)
 
 #include "menuwalk.h"
 #include "menurows.h"
+#include "menupreview.h"
 #include "menupads.h"
 
 int
@@ -6855,6 +6885,7 @@ main(void)
 	walk_bare = -1;
 	test_rows();
 	test_pads();
+	test_preview();
 
 	for (int draw = 0; draw < 2; draw++)
 	{
