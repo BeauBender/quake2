@@ -1,7 +1,7 @@
 #!/bin/sh
 # Invariant: the docs name no bench variable or function, and no lock exit
-# code, that the scripts do not define (TASK313, docs/runbook/TASK313.md), and
-# they name every workflow (TASK263).
+# code, that the scripts do not define (TASK313, docs/runbook/TASK313.md), they
+# name every workflow (TASK263), and README.md the oldest macOS (FIX545).
 #
 # Rule 1. docs/plans/*.md, docs/README.md and doc/085_unittests.md name no
 # BENCH_* variable and no bench_* function that nothing under scripts/
@@ -26,6 +26,8 @@
 # a code of 64 to 125 that the passage lists and this table lacks fails too.
 # Rule 3. The table of docs/README.md has a row for every workflow file, which
 # starts with "| `<file name>` | ". What the row says is not compared.
+# Rule 4. README.md says "macOS N or later", where N is MACOS_MIN of the
+# Makefile, "14" for 14.0. A change of README.md alone runs this check.
 #
 # What it cannot see: a name built at run time ("BENCH_$x"), a name used in
 # a code span but not in the form BENCH_UPPER or bench_lower, a variable
@@ -162,6 +164,10 @@ for f in .github/workflows/*.y*ml; do
 	grep -qF "| \`${f##*/}\` | " docs/README.md || bad "docs/README.md has no row for $f"
 done
 
+# ---- Rule 4
+least=$(sed -n 's/^MACOS_MIN ?= //p' Makefile)
+[ -n "$least" ] && grep -qF "macOS ${least%.0} or later" README.md || bad "README.md does not name the Makefile's oldest macOS, '$least'"
+
 # ---- Self-cases: each mutation of a scratch copy must give the verdict named.
 if [ -z "${DOCNAMES_NOSELF:-}" ]; then
 	root=$(pwd)
@@ -171,6 +177,7 @@ if [ -z "${DOCNAMES_NOSELF:-}" ]; then
 	cp -RL .github/workflows "$tmp/copy/.github/"
 	cp -RL docs/plans docs/README.md "$tmp/copy/docs/"
 	cp -L doc/085_unittests.md "$tmp/copy/doc/"
+	cp -L Makefile README.md "$tmp/copy/"
 	# selfcase <ok|fail> <label> <file> <sed-expr|-> <text|-> <words in the output>:
 	# edit the file of the copy (append the text when the sed expression is
 	# "-"), run the check on the copy, restore the file.
@@ -217,6 +224,7 @@ BENCH_ZZZ_* is used.' BENCH_NOSUCH bench_nofunc BENCH_NOPE_X BENCH_OTHER_Y BENCH
 	selfcase fail 'extra code' scripts/bench/bench.sh 's/^# 75 the lock wait/# 99 x; 75 the lock wait/' - 'exit code 99'
 	selfcase fail 'anchor phrase moved' scripts/bench/bench.sh 's/Exit status:/Exit codes:/' - 'was not found'
 	selfcase fail 'workflow without its row' docs/README.md '/^| `prune-branches\.yml` | /d' - 'no row for .github/workflows/prune-branches.yml'
+	selfcase fail 'another oldest macOS' README.md "s/macOS ${least%.0} or later/macOS 0 or later/" - "oldest macOS, '$least'"
 	# a doc that is a symlink is not written through: the victim stays as it was
 	# (the inner run skips this case, DOCNAMES_NOLINK, or it would recurse)
 	if [ -z "${DOCNAMES_NOLINK:-}" ]; then
@@ -226,6 +234,7 @@ BENCH_ZZZ_* is used.' BENCH_NOSUCH bench_nofunc BENCH_NOPE_X BENCH_OTHER_Y BENCH
 	cp -RL .github/workflows "$ln_root/.github/"
 	cp -RL docs/plans "$ln_root/docs/"
 	cp -L doc/085_unittests.md "$ln_root/doc/"
+	cp -L Makefile README.md "$ln_root/"
 	cat docs/README.md > "$tmp/victim"; cp "$tmp/victim" "$tmp/victim.orig"
 	ln -s "$tmp/victim" "$ln_root/docs/README.md"
 	out=$(DOCNAMES_NOLINK=1 DOCNAMES_ROOT="$ln_root" sh "$self" 2>&1) && rc=0 || rc=$?

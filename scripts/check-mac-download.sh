@@ -499,7 +499,9 @@ if [ -n "$app" ]; then
 	demo=0
 	for f in "$work/data/baseq2"/*.pak; do ! grep -a -F 'demos/demo1.dm2' "$f" > /dev/null || demo=1; done
 	[ ! -f "$work/data/baseq2/demos/demo1.dm2" ] || demo=1
+	number=-1	# the game's number of the preset, VIDGFX_PERFORMANCE and so on
 	for preset in performance balanced quality; do
+		number=$((number + 1))
 		[ "$demo" = 1 ] || { result SKIPPED "demo, preset $preset" "the game folder has no demo1.dm2"; continue; }
 		# vid_preset is the preset's row of the video page, and vid_preset_saved
 		# has the look that the page chose. Each play tells its
@@ -517,12 +519,12 @@ if [ -n "$app" ]; then
 		END
 		# shellcheck disable=SC2086
 		start "$preset" "$preset" $window $quiet +set r_vsync 0
-		look=$(sed -n 's/^"vid_preset_saved" is "preset=[0-9]:\([^ "]*\).*/\1/p' "$log" | head -n 1)
+		look=$(sed -n 's/^"vid_preset_saved" is "preset='"$number"':\([^ "]*\).*/\1/p' "$log" | head -n 1)
 		sed -n 's/^[1-9][0-9]* frames, .* seconds: \([0-9.]*\) fps$/\1/p' "$log" | sort -n > "$work/rates"
 		if clean_end && [ -n "$look" ] && [ "$(wc -l < "$work/rates")" -eq 3 ]; then
 			result PASS "demo, preset $preset" "median $(sed -n 2p "$work/rates") frames a second; ray tracing and view size: $look"
 		else
-			result FAIL "demo, preset $preset" "${ended:-the preset was not set, or the demo was not played three times}" "$log"
+			result FAIL "demo, preset $preset" "${ended:-this preset was not set, or the demo was not played three times}" "$log"
 		fi
 	done
 

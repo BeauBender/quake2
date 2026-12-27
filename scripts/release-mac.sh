@@ -174,6 +174,9 @@ mv "$app/Contents/MacOS/ref_metal.metallib" "$app/Contents/Resources/ref_metal.m
 	ln -s ../Resources/ref_metal.metallib "$app/Contents/MacOS/ref_metal.metallib" ||
 	refuse "the app has no shader library"
 plutil -insert SourceCommit -string "$sha" "$app/Contents/Info.plist" || exit 1
+# the oldest macOS of the app (MACOS_MIN of the Makefile), "14" for 14.0
+oldest=$(plutil -extract LSMinimumSystemVersion raw -o - "$app/Contents/Info.plist") && [ -n "$oldest" ] || refuse "the app names no oldest macOS"
+oldest=${oldest%.0}
 
 # ---- the texts ------------------------------------------------------------
 
@@ -241,7 +244,7 @@ first_start()
 needs()
 {
 	cat <<-END
-	- A Mac with Apple silicon. The app is built for macOS 14 or later. The game
+	- A Mac with Apple silicon. The app is built for macOS $oldest or later. The game
 	  was run on macOS 27 only, on a Mac with an M6.
 	- The files of Quake II: the free demo, or your own copy. They are not
 	  included. How to get them:
@@ -352,7 +355,8 @@ if [ -n "$identity" ]; then
 	step "checking the stapled app" verify_app
 else
 	step "signing the libraries (ad hoc)" codesign --force --timestamp=none --sign - "${programs[@]}"
-	step "signing the app (ad hoc)" codesign --force --timestamp=none --sign - "$app"
+	step "signing the app (ad hoc)" codesign --force --timestamp=none \
+		--entitlements "$tree/stuff/macos/download.entitlements" --sign - "$app"
 	step "checking the signature" verify_app
 fi
 

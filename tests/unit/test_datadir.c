@@ -878,6 +878,45 @@ TEST(datadir_wrong_folder_says_why)
 	dd_run(wrong_child);
 }
 
+/* Of a long path the window shows the end, from a whole letter on: the system
+   ends a program that shows half of one. */
+static void
+cut_child(void *arg)
+{
+	static char *one[] = { "quake2" };
+	static const char letter[] = "\xf0\x9f\x90\xb8";	/* four bytes: the cut falls on each of them once */
+	char dir[MAX_OSPATH];
+
+	(void)arg;
+	COM_InitArgv(1, one);
+	dd_home("cut");
+
+	for (int after = 0; after < 4; after++)
+	{
+		const char *shown;
+
+		Q_strlcpy(dir, "/", sizeof(dir));
+
+		for (int i = 0; i < 100; i++)
+		{
+			Q_strlcat(dir, letter, sizeof(dir));
+		}
+
+		Q_strlcat(dir, &"xxx"[3 - after], sizeof(dir));
+
+		dd_start(NULL);
+		dd_answers[0] = dir;
+		T_EQ_INT(FS_AskGameData(dd_ask), DATADIR_DECLINED);
+		shown = strstr(dd_later, "\n...");
+		T_CHECK(shown != NULL && !strncmp(shown + 4, letter, 4));
+	}
+}
+
+TEST(datadir_long_path_is_cut_at_a_letter)
+{
+	dd_run(cut_child);
+}
+
 /* The 2023 edition, known by the files in its folder, is refused: chosen now,
    or remembered from before. The folder it lies in is not (FIX542). */
 static void

@@ -4169,6 +4169,35 @@ TEST(gfxleave_vid_preset_is_the_pages_way)
 	gs_custom_end();
 }
 
+/* where the preset's row is grey, with a renderer that is not Metal, vid_preset changes nothing and says why (FIX545) */
+TEST(gfxleave_vid_preset_not_where_the_row_is_grey)
+{
+	const char *before;
+
+	Cmd_AddCommand("vid_preset", VID_Preset_f);
+	gs_custom(0);
+	gs_leave();
+	Cvar_Set("vid_renderer", "mylib");
+	gs_restart();
+	gs_restarts = 0;
+	before = gs_table();
+	for (int p = 0; p < VIDGFX_COUNT; p++)
+	{
+		t_console_reset();
+		gs_line(false, va("vid_preset %s\n", VidRules_GfxName(p)));
+		gs_frame();
+		T_CHECK(s_gfx_list.generic.flags & QMF_GRAYED);
+		T_EQ_STR(t_console(), "vid_preset: not now: presets are Metal renderer settings\n");
+		T_EQ_STR(gs_table(), before);
+		T_EQ_INT(gs_restarts, 0);
+		T_CHECK(gs_menu == NULL);
+	}
+	Cvar_Set("vid_renderer", "metal");
+	gs_restart();
+	Cmd_RemoveCommand("vid_preset");
+	gs_custom_end();
+}
+
 /* a page opened from the video page builds on the preset: what is changed there stands, "fit 3D resolution" is live, and
    "go back to" brings the values from before the first preset */
 TEST(gfxleave_a_page_builds_on_it)
