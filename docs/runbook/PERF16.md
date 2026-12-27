@@ -31,10 +31,12 @@ gets the full gate, and the first lane that can be short is one that starts afte
 - the Markdown in `docs/analysis/`, `docs/audits/`, `docs/decisions/`, `docs/reviews/` and `docs/runbook/`;
 - the Markdown in `docs/plans/` whose name does not begin with `m`, or begins with `metal-` and then no `s` (this
   leaves out `metal-shim-design.md`);
-- the Markdown in `doc/`, but not `040_cvarlist.md` and `050_commands.md`.
+- the Markdown in `doc/`, but not `020_installation.md`, `040_cvarlist.md` and `050_commands.md`.
 
 These are eleven globs of `merge.allowedDrift` in `.claude/dev-loop.json`, and `tests/check-text-only.sh` fails on one
-that is not there. Two entries of that list count as no text: `.claude/memory/*` and the images.
+that is not there. `doc/020_installation.md` matches one of them, and the script leaves it out by name
+([TASK345](TASK345.md)): the unit suite reads it, and the merge guard's list is the owner's. Two entries of that list
+count as no text: `.claude/memory/*` and the images.
 
 Each path must also be a plain file of mode 100644 at the merge base (or new), in `HEAD`, in the index and in the work
 tree. A deletion is no text, so a rename is none. A file that steers an agent or a tool is none at any depth:
@@ -71,6 +73,7 @@ Files that look like texts and are none, because a test reads them:
 
 | File | Read by |
 | --- | --- |
+| `doc/020_installation.md` | the unit suite (`tests/unit/test_keypreset.c`: its three key tables, since [TASK345](TASK345.md)) |
 | `doc/040_cvarlist.md` | the unit suite (`tests/unit/test_vidrules.c`, `tests/unit/test_gfx_saved.c`), `check-cvar-docs`, `check-unit-sanitizers`, `check-rt-variations` (`scripts/pins/rtvar.py`), `check-require-guards` |
 | `doc/050_commands.md` | `check-cvar-docs`, `check-require-guards` |
 | `docs/plans/metal-shim-design.md` | `check-metal-shim` (`tests/metal/shim-coverage.sh`), `check-require-guards` |
@@ -133,7 +136,7 @@ a reviewer must (its header has the same list):
   (`["grep", "-rn", "foo", ROOT]`);
 - `tar` with an option before its letters (`tar -C "$x" -czf y.tgz .`), and a command in a string of C, or in one of
   Python with more after it (`check_output("git ls-files", shell=True)`);
-- a line that starts as a comment does (`#`, `//`, `/*`, in C also `*`) and is none;
+- a line that starts as a comment does (`//`, `/*`, in C also `*`, elsewhere also `#`) and is none;
 - a file outside the searched ones: `src/`, `third_party/` but `sdl3.make`, and in the folders of hooks, workflows and
   `stuff/` each file that is no script, makefile or workflow;
 - a folder or a command in a data file under `tests/` or `scripts/` (`.case`, `.json`, `.txt` and the like): those are
@@ -146,11 +149,11 @@ every text of `main`, and a text that turns one red shows there. It does not fin
 
 ## The tests
 
-`tests/check-text-only.sh`, 79 cases and mutants, about a minute on a busy host:
+`tests/check-text-only.sh`, 80 cases and mutants, about a minute on a busy host:
 
 - 26 cases of the script, each a scratch repository. Two are a yes: texts edited and added, and texts staged, unstaged
   and untracked. The others are a no: another path (committed, uncommitted, untracked, set back by a later commit, moved
-  into `docs/`), 30 paths that never count, a deletion (also from the index alone), a rename, a link and an executable
+  into `docs/`), 31 paths that never count, a deletion (also from the index alone), a rename, a link and an executable
   on each side, a conflict, an odd name, no path, a list cut off, and a base, a list or a git that fails.
 - 11 runs of `scripts/test.sh` with a stub scheduler and a stub `make`: short, red, `GATE_ALL=1`, another path, an
   untracked file, no change, a lane that edits the script so that it says yes, a script at the merge base that is
@@ -158,7 +161,7 @@ every text of `main`, and a text that turns one red shows there. It does not fin
   looks at the outcome in the record and at what the scheduler is told about `check-pre-push-hook.sh`.
 - 3 runs of `tests/check-identity-env.sh` with stubs of the checks it runs: told to leave the hook's check out, told so
   although its cases were handed over, and not told.
-- 39 mutants, one or more for each rule, each refused by the case named with it.
+- 40 mutants, one or more for each rule, each refused by the case named with it.
 
 `scripts/test.sh` sets `gate_passed=short` where a full pass sets `gate_passed=1`. Any value means passed. It is another
 word because `tests/check-gate-quick.sh` has a mutant that drops `gate_passed=1` and must find it once; the mutant for
@@ -167,7 +170,7 @@ the short pass is in `tests/check-text-only.sh`.
 `tests/check-allowed-drift.sh` has four new mutants (a reader that the short check does not run, the check itself
 missing there, a looser spelling that is not listed, one listed with a wrong count) and 66 scratch lines for the looser
 search: 51 that it must find, among them each spelling that the first review planted, and 15 that it must leave alone.
-19 more try the full names, among them behind `../`, `//` and `%s/`.
+23 more try the full names, among them behind `../`, `//` and `%s/`, and on a `#define` line of a C file.
 
 ## A run
 

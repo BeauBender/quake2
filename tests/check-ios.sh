@@ -416,6 +416,14 @@ assert_no_data() # <bundle>
 	fi
 }
 
+# AR-11 (TASK345): which game data is copied is said in scripts/lib/ios-data.sh
+# alone. A copy is a glob for the paks of baseq2, or a loop over the folders
+assert_data_rule() # <iOS script>...
+{
+	hit=$(grep -nE '^[^#]*(baseq2["}]*/\*\.|in "?players video music)' "$@" /dev/null | head -n 1)
+	[ -z "$hit" ] || { echo "a second copy of the data rule of scripts/lib/ios-data.sh: $hit"; return 1; }
+}
+
 # ---- the assertions on scratch mutants -----------------------------------
 
 mutants=0
@@ -445,6 +453,12 @@ accepted() # <name> <assertion> <args>...
 }
 
 m=$tmp/mut
+assert_data_rule scripts/ios-*.sh || bad "an iOS script does not take the data rule from the library"
+# shellcheck disable=SC2016 # the script's text
+for l in 'for f in "$data"/baseq2/*.pak; do' 'for d in players video music; do'; do
+	echo "$l" > "${tmp:?}/rule.sh"
+	refused "data rule: $l" "a second copy of the data rule" assert_data_rule "${tmp:?}/rule.sh"
+done
 mkdir -p "${m:?}/good.app" "${m:?}/data.app/baseq2" "${m:?}/signed.app"
 cc_ios() { xcrun -sdk iphonesimulator clang -target "$target" -isysroot "$sdk" "$@"; }
 

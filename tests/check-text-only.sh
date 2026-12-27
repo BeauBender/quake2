@@ -138,6 +138,7 @@ tests/x.md
 scripts/pins/scenarios/README.md
 src/README.md
 third_party/SDL3/README.md
+doc/020_installation.md
 doc/040_cvarlist.md
 doc/050_commands.md
 docs/DEPENDENCIES.md
@@ -307,6 +308,7 @@ mutant() {
 if [ "$fails" -eq 0 ]; then
 	mutant sel never - 's|^docs/runbook/\*\.md$|docs/*|'
 	mutant sel never - 's|^doc/0\[!45\]|doc/0|'
+	mutant sel never - '/^	case $1 in doc\/020\*) return 1 ;; esac$/d'
 	mutant sel never - 's|^docs/plans/metal-\[!sS\]|docs/plans/metal-|'
 	mutant sel never - 's|^docs/plans/\[!mM\]|docs/plans/[!m]|'
 	mutant sel never - "s|^globs='README|globs='*|"
