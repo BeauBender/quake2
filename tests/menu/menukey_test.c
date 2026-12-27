@@ -242,7 +242,8 @@ cvar_own_t Cvar_OwnUnder(const char *n) { (void)n; return (cvar_own_t){ "", fals
 void Cvar_PutBackWhole(const char *n, const char *v, int whose, const cvar_own_t *own) { (void)whose; (void)own; VideoSet(n, v); }
 cvar_t *Cvar_SetByNobody(const char *n, const char *v) { (void)n; (void)v; effects++; return &cvar; }
 static int video_shown;
-void M_Menu_Video_f(void) { video_shown++; }
+static qboolean video_opens;	/* the real one behind the main menu too (menuchoices.h) */
+void M_Menu_Video_f(void) { video_shown++; if (video_opens) { Video_Open(); } }
 /* a struct, which a stub that gives 0 would leave unset: no mod is there */
 strlist_t FS_ListMods(void) { effects++; return (strlist_t){0}; }
 static int unpaused; /* how often the game was let run again */
@@ -6799,6 +6800,7 @@ test_text_written_back(void)
 	cvar_server = false;
 }
 
+#include "menuchoices.h"
 #include "menuwalk.h"
 #include "menurows.h"
 #include "menupads.h"
@@ -6851,6 +6853,7 @@ main(void)
 	test_turn_with_the_pad_over_a_menu();
 	test_taps();
 	test_text_written_back();
+	test_choices_from_the_main_menu();
 	test_walk_of_every_platform();
 	walk_bare = -1;
 	test_rows();

@@ -704,6 +704,9 @@ order of the rows, on a Mac. "Taps" is a finger on a phone, until the setting ha
 | Stick speed | 10 (2) | 8 (1) | 3 | 2 |
 | Key bindings, page open | 9 (2) | 7 (2) | 2 | 2 |
 
+Counted in choices, Enter on a row, from the main menu (TASK394): a graphics preset is two away at most, ray tracing three.
+`tests/menu/menuchoices.h` walks there.
+
 Resolution is two presses further to reach and as many to apply. It stands below the picture's rows because a Mac player sets
 it once, and because the first look of Video is then the same on every device.
 

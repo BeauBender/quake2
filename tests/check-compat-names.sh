@@ -86,6 +86,7 @@ one_define $cm YQ2VERSION
 one_define $cm CFGDIRNAME
 one_define $cm BASEDIRNAME
 one_define $cm DISPLAYNAME
+one_define $cm APPVERSION
 one_define $cm DISPLAYCREDIT
 
 # The folder of settings and saves is the game's own. What a start does with
@@ -116,9 +117,15 @@ pin Makefile '$(MAKE) $(BINDIR)/quake2'
 pin Makefile '$(BINDIR)/q2ded.exe : $(SERVER_OBJS) icon'
 pin Makefile '$(BINDIR)/q2ded : $(SERVER_OBJS)'
 
+# The game's own version is in one place, and in no text of its own.
+if [ "$(count $cm '^#define APPVERSION "[0-9]+\.[0-9]+\.[0-9]+"$')" != 1 ]; then
+	echo "check-compat-names: $cm: APPVERSION must be three numbers with dots"
+	fail=1
+fi
+
 # The display strings must not leak into compared or stored identifiers
 # (the defines may be indented inside #if chains).
-if grep -nE '^[[:space:]]*#[[:space:]]*define[[:space:]]+(YQ2VERSION|CFGDIRNAME|SAVEGAMEVER|BASEDIRNAME)[[:space:]].*DISPLAY' \
+if grep -nE '^[[:space:]]*#[[:space:]]*define[[:space:]]+(YQ2VERSION|CFGDIRNAME|SAVEGAMEVER|BASEDIRNAME)[[:space:]].*(DISPLAY|APPVERSION)' \
 	$cm $sg; then
 	echo "check-compat-names: a compatibility constant is derived from a display string"
 	fail=1

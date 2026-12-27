@@ -448,8 +448,11 @@ checks it with `otool` and `nm` (CI's macOS job runs it).
 
 ### A macOS app bundle, and Game Mode
 
-`make macos-app` (macOS only; not part of `all`) builds `Quake2.app` into
-`build/release/` (`build/debug/` with `DEBUG=1`).
+`make macos-app` (macOS only; not part of `all`) builds
+`Portmanbeau Quake II.app` into `build/release/` (`build/debug/` with
+`DEBUG=1`). Its version is `APPVERSION` in *src/common/header/common.h*,
+which the window title and the console show too. Its icon is drawn by
+*stuff/macos/icon.c* as the app is built.
 `Contents/MacOS/` holds *quake2*, *ref_metal.dylib*, *ref_metal.metallib*
 and *baseq2/game.dylib*, where the engine looks for
 them (the directory of the executable); *Contents/Info.plist* comes from
@@ -460,7 +463,7 @@ turns Game Mode on for a full screen, frontmost app on Apple silicon with
 macOS 14 or later. The bundle has only the linker's ad hoc signature and is
 meant to be run where it was built, with `-datadir` and `-portable`:
 
-    build/release/Quake2.app/Contents/MacOS/quake2 -datadir /path/to/quake2 -portable +set vid_fullscreen 1
+    "build/release/Portmanbeau Quake II.app/Contents/MacOS/quake2" -datadir /path/to/quake2 -portable +set vid_fullscreen 1
 
 With `-portable`, *config.cfg* and the saves are written under
 *Contents/MacOS/baseq2/*. Running `make macos-app` again keeps them: it

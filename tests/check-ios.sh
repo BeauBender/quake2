@@ -585,20 +585,20 @@ assert_mac_plist() # <Info.plist>
 assert_mac_layout() # <make -n macos-app output> <root: release|debug>
 {
 	rc=0
-	app=build/$2/Quake2.app
+	app="build/$2/Portmanbeau Quake II.app"
 	grep -F "cp 'build/macos-14.0/$2/bin/quake2' '$app/Contents/MacOS/quake2'" "$1" >/dev/null || { echo "the bundle's executable is not copied to $app/Contents/MacOS/quake2"; rc=1; }
 	grep -F "cp 'build/macos-14.0/$2/bin/baseq2/game.dylib' '$app/Contents/MacOS/baseq2/game.dylib'" "$1" >/dev/null || { echo "baseq2/game.dylib is not copied to $app/Contents/MacOS/baseq2/"; rc=1; }
 	grep -F "$app/Contents/Info.plist" "$1" >/dev/null || { echo "no $app/Contents/Info.plist"; rc=1; }
 	# the copy names the build's directory; the removal before it, the bundle's
 	grep -F "'build/macos-14.0/$2/bin'/ref_*.dylib" "$1" >/dev/null || { echo "the renderer libraries are not copied beside the executable"; rc=1; }
 	grep -F "'build/macos-14.0/$2/bin'/ref_*.metallib" "$1" >/dev/null || { echo "the shader library is not copied beside the executable"; rc=1; }
-	grep -E "(^|[^/a-z])(release|debug)/Quake2\.app" "$1" >/dev/null && { echo "the bundle is written into release/ or debug/"; rc=1; }
+	grep -E "(^|[^/a-z])(release|debug)/Portmanbeau Quake II\.app" "$1" >/dev/null && { echo "the bundle is written into release/ or debug/"; rc=1; }
 	# with -portable, Contents/MacOS/baseq2/ holds the player's config.cfg
 	# and saves: a rebuild replaces files by name, never a directory, so no
 	# rm with a recursive flag (-r, -R, in a combined flag, --recursive)
 	# names anything in the bundle, whatever its quoting or path, nor rm's (/bin/rm)
 	grep -E "(^|[[:space:];&|(/])rm([[:space:]]+-[^[:space:]]*)*[[:space:]]+(-[A-Za-z]*[rR][A-Za-z]*|--recursive)([[:space:]]|$)" "$1" |
-		grep -F Quake2.app >/dev/null &&
+		grep -F 'Portmanbeau Quake II.app' >/dev/null &&
 		{ echo "the bundle or a directory in it is removed recursively (the -portable saves live there)"; rc=1; }
 	return $rc
 }
@@ -625,12 +625,12 @@ for root in release debug; do
 	fi
 	accepted "make -n $dbg macos-app" assert_mac_layout "${m:?}/mac-$root.make" "$root"
 done
-sed -e "s|'build/release/Quake2.app/Contents/MacOS/quake2'|'release/Quake2.app/Contents/MacOS/quake2'|" "${m:?}/mac-release.make" > "${m:?}/mac-bad.make"
+sed -e "s|'build/release/Portmanbeau Quake II.app/Contents/MacOS/quake2'|'release/Portmanbeau Quake II.app/Contents/MacOS/quake2'|" "${m:?}/mac-release.make" > "${m:?}/mac-bad.make"
 refused "bundle written into release/" "the bundle's executable is not copied" assert_mac_layout "${m:?}/mac-bad.make" release
-{ cat "${m:?}/mac-release.make"; echo "cp 'release/quake2' 'release/Quake2.app/Contents/MacOS/quake2'"; } > "${m:?}/mac-bad.make"
+{ cat "${m:?}/mac-release.make"; echo "cp 'release/quake2' 'release/Portmanbeau Quake II.app/Contents/MacOS/quake2'"; } > "${m:?}/mac-bad.make"
 refused "bundle also written into release/" "the bundle is written into release/ or debug/" assert_mac_layout "${m:?}/mac-bad.make" release
 for root in release debug; do
-	a=build/$root/Quake2.app
+	a="build/$root/Portmanbeau Quake II.app"
 	for l in "rm -rf '$a'" "rm -rf '$a/Contents'" "rm -rf '$a/Contents/MacOS'" "rm -rf \"$a\"" \
 		"rm -rf '$a'/Contents" "rm -rf '$a/Contents/MacOS/baseq2'" "rm --recursive --force '$a'" "rm -f -R '$a'" "/bin/rm -rf '$a'"; do
 		{ printf '%s\n' "$l"; cat "${m:?}/mac-$root.make"; } > "${m:?}/mac-bad.make"
@@ -657,8 +657,8 @@ for t in Info-tvos Info-visionos; do
 	[ "$cat" = public.app-category.action-games ] || bad "$t.plist.in: LSApplicationCategoryType is $cat"
 done
 make -n > "${m:?}/default.make" 2>&1 || bad "make -n failed: $(tail -n 1 "${m:?}/default.make")"
-if grep -F Quake2.app "${m:?}/default.make" >/dev/null; then
-	bad "the default make mentions Quake2.app"
+if grep -E "(Portmanbeau Quake II|Quake2)\.app" "${m:?}/default.make" >/dev/null; then
+	bad "the default make builds an app"
 fi
 cp "${m:?}/good.app/Info.plist" "${m:?}/noportrait.plist"
 plutil -remove UISupportedInterfaceOrientations.2 "${m:?}/noportrait.plist"

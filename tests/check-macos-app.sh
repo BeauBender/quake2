@@ -29,6 +29,8 @@
 # for a newer system; an output both builds write; a Makefile that gives the
 # compiles a version of its own, and one that leaves the shaders out. The next make macos-app
 # puts the bundle right, and removes a ref_*.dylib an older build left in it.
+#   (e) the bundle has the game's own name, APPVERSION of common.h as its
+#       version, and the icon the plist names, in every size (TASK394).
 #
 # Only macOS builds the bundle; on another OS the check says so and exits 0.
 # On macOS a missing tool or a failed build is a failure.
@@ -44,7 +46,7 @@ if [ "$(uname -s)" != Darwin ]; then
 	echo "check-macos-app: skipped: the bundle is for macOS only (docs/decisions/0008)"
 	exit 0
 fi
-for tool in make otool od plutil awk sort comm find sed xargs; do
+for tool in make iconutil otool od plutil awk sort comm find sed xargs; do
 	command -v "$tool" >/dev/null 2>&1 || { echo "check-macos-app: $tool not found: a missing tool is a failure"; exit 1; }
 done
 
@@ -54,7 +56,7 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/check-macos-app.XXXXXX")
 trap 'rm -rf "${tmp:?}"' EXIT
 jobs=${CHECK_JOBS:-4}
 tree=$tmp/tree
-app=$tree/build/debug/Quake2.app
+app="$tree/build/debug/Portmanbeau Quake II.app"
 own=build/macos-14.0/debug
 
 # ---- the assertions; each prints its cause and returns 1 ----------------
@@ -80,7 +82,7 @@ assert_minos() # <list file> <min>
 
 # every Mach-O and every Metal library in the bundle is for the version its
 # Info.plist names
-assert_bundle() # <Quake2.app>
+assert_bundle() # <the bundle>
 {
 	rc=0
 	min=$(plutil -extract LSMinimumSystemVersion raw -o - "$1/Contents/Info.plist") || { echo "$1 names no LSMinimumSystemVersion"; return 1; }
@@ -100,6 +102,25 @@ assert_bundle() # <Quake2.app>
 		esac
 	done < "${tmp:?}/files"
 	assert_minos "${tmp:?}/machos" "$min" || rc=1
+	return $rc
+}
+
+# the name, the version and the icon a player sees (TASK394)
+assert_look() # <the bundle>
+{
+	rc=0
+	plist=$1/Contents/Info.plist
+	want=$(sed -n 's/^#define APPVERSION "\(.*\)"$/\1/p' src/common/header/common.h)
+	for key in "CFBundleName Portmanbeau Quake II" "CFBundleDisplayName Portmanbeau Quake II" \
+		"CFBundleShortVersionString $want" "CFBundleVersion $want" "CFBundleIconFile AppIcon"; do
+		v=$(plutil -extract "${key%% *}" raw -o - "$plist" 2>/dev/null) || v="(none)"
+		[ "$v" = "${key#* }" ] || { echo "${key%% *} is \"$v\", not \"${key#* }\""; rc=1; }
+	done
+	rm -rf "${tmp:?}/icon.iconset"
+	iconutil --convert iconset --output "${tmp:?}/icon.iconset" "$1/Contents/Resources/AppIcon.icns" 2>/dev/null ||
+		{ echo "Contents/Resources/AppIcon.icns is no icon"; return 1; }
+	n=$(find "${tmp:?}/icon.iconset" -name 'icon_*.png' | grep -c .) || n=0
+	[ "$n" = 10 ] || { echo "the icon has $n sizes, not 10"; rc=1; }
 	return $rc
 }
 
@@ -229,6 +250,13 @@ if ! bundle; then
 fi
 elapsed=$(($(date +%s) - start))
 accepted "the bundle" assert_bundle "$app"
+accepted "the bundle's name, version and icon" assert_look "$app"
+mkdir -p "${tmp:?}/look/Contents/Resources"
+sed -e 's/>1[.]0[.]0</>8.71</' "$app/Contents/Info.plist" > "${tmp:?}/look/Contents/Info.plist"
+echo x > "${tmp:?}/look/Contents/Resources/AppIcon.icns"
+refused "a bundle without an icon" "AppIcon.icns is no icon" assert_look "${tmp:?}/look"
+cp "$app/Contents/Resources/AppIcon.icns" "${tmp:?}/look/Contents/Resources/"
+refused "a bundle with another version" 'CFBundleVersion is "8.71", not' assert_look "${tmp:?}/look"
 accepted "the bundle's objects" assert_objects
 nmacho=$(grep -c . "${tmp:?}/machos") || nmacho=0
 nobj=$(grep -c . "${tmp:?}/objects") || nobj=0

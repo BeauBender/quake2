@@ -295,7 +295,7 @@ RTP_SaveRows(const char *cmd, const char *name, const char *const over[RTP_MAXCV
 	{
 		date[0] = '\0';
 	}
-	fprintf(f, "// rt preset %s: " DISPLAYNAME " %s, %s\n", name, YQ2VERSION, date);
+	fprintf(f, "// rt preset %s: " DISPLAYNAME " %s, %s\n", name, APPVERSION, date);
 
 	for (int i = 0; i < VidRules_PresetNum(); i++)
 	{

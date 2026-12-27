@@ -2296,3 +2296,133 @@ TEST(config_after_a_mod_is_read_at_the_next_start)
 		ck_child(return_child, &starts[i], starts[i].name);
 	}
 }
+
+/* ------------------------------------------------------------------ */
+
+/*
+ * The first start of the Mac app (TASK394): full screen at the display's own
+ * size only where no settings are saved. The start's own load runs here, on
+ * a default.cfg with a small mode, as the game's has.
+ */
+#define FIRST_DEFAULT "set gl_mode 4\nset vid_fullscreen 1\nset crosshair 1\n"
+
+/* What the build before TASK394 saves for a player who changed nothing. */
+#define FIRST_SAVED GENERATED \
+	"unbindall\nbind g \"t_first\"\nset r_mode \"4\"\nset r_customwidth \"1024\"\n" \
+	"set r_customheight \"768\"\nset vid_fullscreen \"0\"\nset r_hudscale \"-1\"\n" \
+	"set r_menuscale \"-1\"\nset r_consolescale \"-1\"\nset r_presentation \"0\"\n"
+
+typedef struct
+{
+	const char *name;
+	const char *file, *text;   /* a file, below the home (h/) or the data directory (d/) */
+	char *argv[8];             /* the third one, "game": a mod starts */
+	const char *mode, *fullscreen;
+} first_t;
+
+static void
+first_child(void *arg)
+{
+	static char dir[MAX_OSPATH];
+	first_t *c = arg;
+	char path[MAX_OSPATH];
+	int argc = 0;
+
+	while (c->argv[argc])
+	{
+		argc++;
+	}
+
+	COM_InitArgv(argc, c->argv);
+	t_console_rearm();
+	t_write_file("ck/first/d/baseq2/default.cfg", FIRST_DEFAULT, sizeof(FIRST_DEFAULT) - 1);
+	Com_sprintf(dir, sizeof(dir), "%s/ck/first", t_tmpdir());
+	setenv("HOME", dir, 1);
+	unsetenv("XDG_DATA_HOME");
+	is_portable = false;
+	Sys_ForgetHomeDir();
+	FS_ShutdownFilesystem();
+	Com_sprintf(datadir, sizeof(datadir), "%s/d", dir);
+	Com_sprintf(path, sizeof(path), "%sbaseq2/config.cfg", Sys_GetHomeDir());
+	unlink(path);
+	unlink(va("%s/baseq2/config.cfg", datadir));
+	unlink(va("%s/baseq2/yq2.cfg", datadir));
+	unlink(va("%s/baseq2/autoexec.cfg", datadir));
+	Cvar_Set("game", "");
+
+	/* Qcommon_Init: the early commands, then the filesystem with the mod */
+	Cvar_ForceSet("dedicated", "0"); /* the suite is a server's build */
+	Cbuf_AddEarlyCommands(false);
+	Cbuf_Execute();
+	FS_InitFilesystem();
+
+	if (c->file)
+	{
+		ck_put_text((c->file[0] == 'h') ? va("%sbaseq2/%s", Sys_GetHomeDir(), c->file + 2) :
+				va("%s/baseq2/%s", datadir, c->file + 2), c->text, strlen(c->text));
+	}
+
+	if (c->argv[1] && !strcmp(c->argv[2], "dedicated"))
+	{
+		Cvar_ForceSet("dedicated", "1");
+	}
+
+	if (c->argv[1] && !strcmp(c->argv[2], "game"))
+	{
+		T_CHECK(strstr(FS_Gamedir(), "/t_ck_mod") != NULL);
+	}
+
+	Qcommon_ExecConfigs(true);
+	T_EQ_STR(Cvar_VariableString("r_mode"), c->mode);
+	T_EQ_STR(Cvar_VariableString("vid_fullscreen"), c->fullscreen);
+	T_EQ_STR(Cvar_VariableString("crosshair"), "1");
+
+	if (c->text && !strcmp(c->text, FIRST_SAVED))
+	{
+		T_EQ_STR(Cvar_VariableString("r_customwidth"), "1024");
+		T_EQ_STR(Cvar_VariableString("r_customheight"), "768");
+		T_EQ_STR(Cvar_VariableString("r_menuscale"), "-1");
+		T_EQ_STR(Cvar_VariableString("r_presentation"), "0");
+	}
+	else if (!c->file && !c->argv[1])
+	{
+		/* saved at the end, they are the player's settings from then on */
+		Cvar_Get("r_mode", "4", CVAR_ARCHIVE);
+		Cvar_Get("vid_fullscreen", "0", CVAR_ARCHIVE);
+		Cvar_WriteVariables(path);
+		T_CHECK(strstr(ck_get(path, &argc), "set r_mode \"-2\"\n") != NULL);
+		T_CHECK(strstr(ck_get(path, &argc), "set vid_fullscreen \"2\"\n") != NULL);
+
+		/* another load is no start: a mod chosen later changes nothing here */
+		unlink(path);
+		Qcommon_ExecConfigs(false);
+		T_EQ_STR(Cvar_VariableString("r_mode"), "4");
+	}
+}
+
+TEST(config_first_start_fills_the_screen)
+{
+	static first_t starts[] = {
+		{"nothing saved", NULL, NULL, {"quake2"}, "-2", "2"},
+		{"an empty config.cfg", "h/config.cfg", "", {"quake2"}, "-2", "2"},
+		{"other arguments", NULL, NULL, {"quake2", "+set", "cl_run", "1", "-portable"}, "-2", "2"},
+		{"saved settings", "h/config.cfg", FIRST_SAVED, {"quake2"}, "4", "0"},
+		{"saved settings, and a mod starts", "h/config.cfg", FIRST_SAVED, {"quake2", "+set", "game", "t_ck_mod"}, "4", "0"},
+		{"nothing saved, and a mod starts", NULL, NULL, {"quake2", "+set", "game", "t_ck_mod"}, "-2", "2"},
+		{"the old game's config.cfg beside the data", "d/config.cfg", "set gl_mode 3\nset vid_fullscreen 1\nset crosshair 1\n",
+			{"quake2"}, "-2", "2"},
+		{"a config.cfg that says nothing of the screen", "h/config.cfg", "set crosshair 1\n", {"quake2"}, "4", "1"},
+		{"a window in yq2.cfg", "d/yq2.cfg", "set vid_fullscreen 0\nset r_mode 6\n", {"quake2"}, "6", "0"},
+		{"a window in autoexec.cfg", "d/autoexec.cfg", "set vid_fullscreen 0\nset r_mode 6\n", {"quake2"}, "6", "0"},
+		{"a window on the command line", NULL, NULL, {"quake2", "+set", "vid_fullscreen", "0"}, "4", "0"},
+		{"a mode on the command line", NULL, NULL, {"quake2", "+set", "r_mode", "6"}, "6", "1"},
+		{"a mode by its old name", NULL, NULL, {"quake2", "+set", "gl_mode", "6"}, "6", "1"},
+		{"a dedicated server", NULL, NULL, {"quake2", "+set", "dedicated", "1"}, "4", "1"},
+	};
+	int i;
+
+	for (i = 0; i < ARRLEN(starts); i++)
+	{
+		ck_child(first_child, &starts[i], starts[i].name);
+	}
+}
