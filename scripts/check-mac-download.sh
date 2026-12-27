@@ -43,6 +43,8 @@
 #
 # Exit status: 0 no step failed, 1 one did, 2 it could not start, 130 stopped.
 set -u
+_ok=0
+trap '_rc=$?; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 PATH=/usr/bin:/bin:/usr/sbin:/sbin
 LC_ALL=C
 export PATH LC_ALL

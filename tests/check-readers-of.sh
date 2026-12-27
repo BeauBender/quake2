@@ -61,7 +61,8 @@ scrub
 me=check-readers-of
 root=$(cd "$(dirname "$0")/.." && pwd) || exit 1
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/readers-of-check.XXXXXX") || exit 1
-trap 'rm -rf "${tmp:?}"' EXIT
+_ok=0
+trap '_rc=$?; rm -rf "${tmp:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 fail=0
 bad() { echo "$me: $*"; fail=1; }
 
@@ -234,4 +235,4 @@ if [ "$child" = 0 ]; then
 fi
 
 [ "$fail" = 0 ] || exit 1
-echo "$me: ok"
+echo "$me: ok" && _ok=1

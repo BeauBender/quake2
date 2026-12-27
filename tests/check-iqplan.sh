@@ -46,7 +46,8 @@ if [ "${1:-}" = --cases ]; then
 	plan=${2:?}
 	iqmask=${IQMASK:-$root/scripts/pins/iqmask.sh}
 	t=$(mktemp -d "${TMPDIR:-/tmp}/iqplan-cases.XXXXXX") || exit 1
-	trap 'rm -rf "${t:?}"' EXIT
+	_ok=0
+	trap '_rc=$?; rm -rf "${t:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 	scen=$root/scripts/pins/scenarios
 
 	# the sample of iqcases's output: three rate lines of one trace, and the two replay rates
@@ -391,6 +392,7 @@ EOF
 	sed 's/^\(ref_metal: metal_stats: 20 frames, 0 without a drawable, \)0 skipped/\12 skipped/' "${t:?}/din" > "${t:?}/dsk"
 	cmp -s "${t:?}/din" "${t:?}/dsk" && echo "FAIL d-refuse-skipped (the fixture did not change)"
 	refused d-refuse-skipped "skipped frames" P disocclusion 60 shadows < "${t:?}/dsk"
+	_ok=1
 	exit 0
 fi
 
@@ -402,7 +404,8 @@ bad() {
 }
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/iqplan.XXXXXX") || exit 1
-trap 'rm -rf "${tmp:?}"' EXIT
+_ok=0
+trap '_rc=$?; rm -rf "${tmp:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 
 . scripts/lib/supervise.sh
 sv=$(sv_path) || { echo "$me: no process supervisor"; exit 1; }
@@ -551,4 +554,4 @@ mutant weapon-source q-sources 'one weapon --matmask "$reg"' 'one weapon --matma
 mutant mask-keep q-edge 'rm -f "$p-$r.tga"' ':'
 
 [ "$fail" = 0 ] || exit 1
-echo "$me: OK ($cases cases pass; $mutants mutants, each refused by its own case)"
+echo "$me: OK ($cases cases pass; $mutants mutants, each refused by its own case)" && _ok=1

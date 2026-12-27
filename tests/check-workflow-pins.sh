@@ -94,7 +94,8 @@ case $# in
 esac
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/wfpins.XXXXXX")
-trap 'chmod -R u+rwx "${tmp:?}" 2>/dev/null; rm -rf "${tmp:?}"' EXIT
+_ok=0
+trap '_rc=$?; chmod -R u+rwx "${tmp:?}" 2>/dev/null; rm -rf "${tmp:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 trap 'exit 1' HUP INT TERM
 # Absolute, so the fixture paths do not depend on a relative TMPDIR.
 tmp=$(CDPATH='' cd "${tmp:?}" && pwd)
@@ -968,8 +969,10 @@ $me: $wfy: job c: step 1: run: $none"
 if [ "$mode" = selftest ]; then
 	selftest
 	echo "$me: selftest ok"
+	_ok=1
 	exit 0
 fi
 ( selftest ) || { echo "$me: the self-test failed; the tree was not checked" >&2; exit 1; }
 scan . || exit 1
 echo "$me: ok"
+_ok=1

@@ -37,6 +37,8 @@
 #
 # POSIX sh (bash 3.2 as /bin/sh on macOS), awk, git, date and sysctl.
 set -u
+_ok=0
+trap '_rc=$?; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 export LC_ALL=C
 
 gt_usage() {
@@ -234,4 +236,4 @@ case ${1:-} in
 		gt_read "$2"
 		;;
 	*) gt_usage "no --since" ;;
-esac
+esac && _ok=1

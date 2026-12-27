@@ -90,7 +90,8 @@ if [ -z "$sdk" ] || [ ! -f "$sdk/SDKSettings.plist" ]; then
 fi
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/check-visionos.XXXXXX")
-trap 'rm -rf "${tmp:?}"' EXIT
+_ok=0
+trap '_rc=$?; rm -rf "${tmp:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 fail=0
 bad() { echo "check-visionos: $*"; fail=1; }
 
@@ -624,3 +625,4 @@ if [ "$fail" != 0 ]; then
 	exit 1
 fi
 echo "check-visionos: ok ($(grep -c . "${tmp:?}/objs") objects for the visionOS simulator, platform 12, the iOS simulator's list)"
+_ok=1

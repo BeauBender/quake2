@@ -31,6 +31,8 @@
 # check-identity-env.sh, which then leaves out its run of
 # check-pre-push-hook.sh: minutes, and no text can change it.
 set -uf
+_ok=0
+trap '_rc=$?; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 LC_ALL=C
 export LC_ALL
 globs='README.md
@@ -66,8 +68,8 @@ full() {
 }
 
 case $#:${1-} in
-	1:--globs) printf '%s\n' "$globs"; exit ;;
-	1:--checks) printf '%s\n' "$checks"; exit ;;
+	1:--globs) printf '%s\n' "$globs" && _ok=1; exit ;;
+	1:--checks) printf '%s\n' "$checks" && _ok=1; exit ;;
 	2:*) ;;
 	*) full "usage: text-select.sh <base> <changed>" ;;
 esac
@@ -108,4 +110,4 @@ while IFS= read -r -d '' p; do
 done < "$2"
 [ -z "$p" ] || full "the list of changed paths is not ended by a NUL"
 [ "$n" -gt 0 ] || full "the change holds no path"
-printf '%s\n' "$checks"
+printf '%s\n' "$checks" && _ok=1

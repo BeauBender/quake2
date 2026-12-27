@@ -1633,7 +1633,7 @@ ev_commit() { git -C "$root" rev-parse --short=12 HEAD 2>/dev/null || echo nogit
 # ev_cleanup_trap: on every exit of the subshell that runs it, die included,
 # remove the scratch folder named by wd (never local: bash drops the locals
 # before an EXIT trap runs), keeping the exit status
-ev_cleanup_trap() { wd=""; trap 'ev_rc=$?; [ -z "$wd" ] || rm -rf "${wd:?}"; exit $ev_rc' EXIT; }
+ev_cleanup_trap() { wd=""; _ok=0; trap '_rc=$?; [ -z "$wd" ] || rm -rf "${wd:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT; }
 
 # cmd_evidence and cmd_evidence_publish run in a subshell of their own, so
 # that their EXIT trap removes the scratch folder however they end
@@ -1651,7 +1651,7 @@ cmd_evidence() (
         out=$(ev_outdir "$prefix") || exit 1
         ev_py synth --out "$out" --prefix "$prefix" ${noise:+--noise "$noise"} --meta "card=$card" --meta "commit=$(ev_commit)" \
             --meta "command=pins.sh evidence $args"
-        echo "folder: ${out#"$root"/}"
+        echo "folder: ${out#"$root"/}" && _ok=1
         return
     fi
     [ $# -ge 2 ] || die "usage: pins.sh evidence <renderer> <scenario> [--ref r] [--ref-id d] [--run N | --cand-id d] [--card ID]"
@@ -1690,7 +1690,7 @@ cmd_evidence() (
         --meta "compare-exit=$rc" --meta "ref-caption=REFERENCE $ref" --meta "cand-caption=CANDIDATE $renderer" \
         || { rm -rf "${wd:?}"; die "the evidence step failed"; }
     rm -rf "${wd:?}"
-    echo "folder: ${out#"$root"/}"
+    echo "folder: ${out#"$root"/}" && _ok=1
 )
 
 # ev_repo: owner/name of the GitHub repository evidence is published to
@@ -1767,7 +1767,7 @@ cmd_evidence_publish() (
     echo "uploaded ${#ev_files[@]} files to the $tag pre-release of $repo"
     echo
     cat "$wd/body.md"
-    rm -rf "${wd:?}"
+    rm -rf "${wd:?}" && _ok=1
 )
 
 # ---- evidence self-test: no network, no game data --------------------------
@@ -1878,6 +1878,17 @@ ev_st_card_only() {
     grep -q '^worst-frame world-000001.tga$' "$o-evidence.txt" || ev_fail "the still must show the worst frame" || return 1
     grep -q '^reference world/metal/ref-1$' "$o-evidence.txt" || ev_fail "the default reference must be metal" || return 1
     grep -q "^candidate world/soft/$(run_id world 1)\$" "$o-evidence.txt" || ev_fail "the default candidate must be this checkout's run" || return 1
+}
+ev_st_synthetic() {
+    # the command itself, in a shell of its own: its files, its line and its status
+    local noise o st
+    for noise in "" 1000; do
+        o=$(cmd_evidence --synthetic --card T2 ${noise:+--noise "$noise"} 2>&1); st=$?
+        [ "$st" -eq 0 ] || ev_fail "evidence --synthetic${noise:+ --noise} ended with status $st: $o" || return 1
+        case $o in *"folder: "*"/T2-$(ev_commit)-synthetic-${noise:+noise}"*) ;; *) ev_fail "evidence --synthetic${noise:+ --noise} did not name its folder: $o"; return 1;; esac
+    done
+    # a value that is missing is refused, not a good end
+    if o=$(cmd_evidence --synthetic --card 2>&1); then ev_fail "evidence --synthetic --card with no value must fail"; return 1; fi
 }
 ev_st_args() {
     # a file argument that is an option (it once overrode the evidence root)
@@ -2215,7 +2226,8 @@ cmd_evidence_selftest() {
         PINS_HIDPI
     ev_py selftest
     scratch_outside_git pins-ev
-    trap 'rm -rf "$tmp"' EXIT
+    _ok=0
+    trap '_rc=$?; rm -rf "$tmp"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
     export PINS_STORE="$tmp/store" PINS_EVIDENCE_DIR="$tmp/ev" PINS_EVIDENCE_REPO=example/repo PINS_EVIDENCE_UPLOADER="$tmp/fake-upload"
     # the stand-in uploader: "<it> <repo> <tag> -- <file>..."; keeps a copy of what it was given
     printf '%s\n' '#!/bin/sh' '[ "$3" = -- ] || { echo "fake-upload: no -- before the files" >&2; exit 3; }' \
@@ -2240,7 +2252,7 @@ cmd_evidence_selftest() {
         --meta 'command=pins.sh evidence --synthetic --card T1 --noise 1000' >/dev/null
     export PINS_DIFF="$diff"
     local c failed=""
-    for c in card_only publish_ok args place content identity manifest fail_closed stage_list gh noise evidence; do
+    for c in card_only synthetic publish_ok args place content identity manifest fail_closed stage_list gh noise evidence; do
         if ( set -e; "ev_st_$c" ); then echo "  ok   $c"; else echo "  FAIL $c"; failed="$failed $c"; fi
     done
     [ -z "$failed" ] || die "evidence selftest failed:$failed"
@@ -2865,6 +2877,12 @@ st_footprint_guards() { # TASK133 rework: every refusal of footprint, where and 
 st_content_tags() { # TASK133: every scenario has its tags, and one without entities names a companion that has them
     local d="$tmp/ct" out rc
     check_content "$scen_dir/README.md" "$scen_dir" || st_fail "the tree's content table must pass" || return 1
+    # the command, by its status: the scripts as they are, then with a scenario that has no row
+    mkdir "$tmp/tagtree"; cp -R "$root/scripts" "$tmp/tagtree/"
+    out=$(/bin/bash "$tmp/tagtree/scripts/pins.sh" check-content 2>&1) || st_fail "check-content must pass on the tree's scenarios: $out" || return 1
+    echo 'set cl_gun 0' > "$tmp/tagtree/scripts/pins/scenarios/zz_no_row.cfg"
+    rc=0; out=$(/bin/bash "$tmp/tagtree/scripts/pins.sh" check-content 2>&1) || rc=$?
+    [ "$rc" = 1 ] || st_fail "check-content must end with status 1 for a scenario without a row, not $rc: $out" || return 1
     ct_fresh() { rm -rf "$d"; mkdir -p "$d"; cp "$scen_dir"/*.cfg "$d/"; cp "$scen_dir/README.md" "$d/README.md"; }
     # ct_no <message fragment> <readme edit as sed script>: the edited table must fail with the fragment
     ct_no() {
@@ -4389,7 +4407,8 @@ cmd_selftest() {
     unset PINS_BIN PINS_BASEDIR PINS_DEMO PINS_WIDTH PINS_HEIGHT PINS_EVERY PINS_TIMEOUT PINS_DRYRUN PINS_STORE PINS_DIFF PINS_TRACE PINS_SEED PINS_HIDPI
     unset $(git rev-parse --local-env-vars 2>/dev/null) # nor on an inherited GIT_DIR
     scratch_outside_git pins
-    trap 'rm -rf "$tmp"' EXIT
+    _ok=0
+    trap '_rc=$?; rm -rf "$tmp"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
     export PINS_STORE="$tmp/store"
     diff=$(difftool)
     "$diff" --gen "$tmp/a.tga" 64 48 1 && "$diff" --perturb "$tmp/a.tga" "$tmp/b.tga" 3 && "$diff" --perturb "$tmp/a.tga" "$tmp/c.tga" 60
@@ -4468,7 +4487,7 @@ case "${1:-}" in
     replay)   [ $# -ge 3 ] || die "usage: pins.sh replay <renderer> <scenario> [--trace-of r] [--ref-id d] [--run N] [--replace]"; [ -n "${PINS_DRYRUN:-}" ] || lock_self pins-replay "$@"; shift; cmd_replay "$@";;
     footprint) [ $# -ge 4 ] || die "usage: pins.sh footprint <scenario> --off <dir|id> --on <dir|id> [--renderer r] [--mask-dir d] [--delta n] [--band 'metric lo..hi']... [--out dir]"; lock_self pins-footprint "$@"; shift; cmd_footprint "$@";;
     where)    [ $# -ge 4 ] || die "usage: pins.sh where <scenario> --off <dir|id> --on <dir|id> --out <dir> [--renderer r] [--mask-dir d] [--top N] [--delta n]"; lock_self pins-where "$@"; shift; cmd_where "$@";;
-    check-content) check_content "$scen_dir/README.md" "$scen_dir" && echo "pins: content tags ok";;
+    check-content) check_content "$scen_dir/README.md" "$scen_dir" || exit 1; echo "pins: content tags ok";;
     make-demo) [ $# -ge 2 ] || die "usage: pins.sh make-demo <name> [--replace]"; [ -n "${PINS_DRYRUN:-}" ] || lock_self pins-make-demo "$@"; shift; cmd_make_demo "$@";;
     check-text) shift; cmd_check_text "$@";;
     scenario-args) [ $# -eq 2 ] || die "usage: pins.sh scenario-args <scenario.cfg>"; scenario_sets "$2" "$2";;
@@ -4481,3 +4500,4 @@ case "${1:-}" in
     evidence-selftest) cmd_evidence_selftest;;
     *) usage; exit 1;;
 esac
+_ok=1

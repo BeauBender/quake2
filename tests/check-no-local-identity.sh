@@ -67,6 +67,7 @@ me=check-no-local-identity
 case $#:${1:-} in 0: | 1:--no-selftest) ;; *) echo "$me: usage: tests/check-no-local-identity.sh [--no-selftest]"; exit 2 ;; esac
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/noident.XXXXXX")
 # A shell error must not exit 0 (bash 3.2 loses the status in an EXIT trap).
+_ok=0
 trap 'rm -rf "$tmp"; [ "${_ok:-}" = 1 ] || exit 1' EXIT
 us=$(printf '\037')
 nl='
@@ -530,7 +531,7 @@ done
 real_st=0
 scan_repo . "$host" "$user" "$home" "$thost" "$tuser" > "$tmp/real" 2> "$tmp/realerr" || real_st=$?
 case $real_st in
-0) _ok=1; echo "$me: ok" ;;
+0) echo "$me: ok" ;;
 1)
 	echo "$me: tracked files contain this machine's identity (values not shown); remove them:"
 	sed 's/^/  /' "$tmp/real"
@@ -542,3 +543,4 @@ case $real_st in
 	exit 1
 	;;
 esac
+_ok=1

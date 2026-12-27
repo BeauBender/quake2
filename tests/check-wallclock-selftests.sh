@@ -42,6 +42,15 @@
 # "maintenance.auto" on that line or the next. Comment lines do not count.
 # docs/runbook/FIX478.md says what it misses.
 #
+# And one rule reads every shell script of the harness (FIX459,
+# tests/lib/exitflag.py): a script with an EXIT trap sets a flag, _ok, at its
+# end, and the trap turns an end with status 0 without it into a 1, since
+# macOS's shells end with 0 when such a script stops on an unset variable.
+# Then each of those traps is run for it: a scratch copy of the script's head
+# with an unset variable after the trap must end with a failure, on /bin/sh
+# and /bin/bash. The copies run in a sandbox (sandbox-exec) that lets them
+# change nothing outside their scratch directory. docs/runbook/FIX459.md.
+#
 # Usage: tests/check-wallclock-selftests.sh
 set -eu
 CDPATH='' cd "$(dirname "$0")/.."
@@ -50,7 +59,8 @@ me=check-wallclock-selftests
 base=tests/baselines/wallclock-selftests.txt
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/wallclock.XXXXXX")
 tmp=$(CDPATH='' cd "${tmp:?}" && pwd -P)
-trap 'rm -rf "${tmp:?}"' EXIT
+_ok=0
+trap '_rc=$?; rm -rf "${tmp:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 trap 'exit 1' HUP INT TERM
 
 # covered <root>: the files that are counted, one a line; 1 when grep could
@@ -351,6 +361,152 @@ made scratch-no-use passes "# git $gi -q x" "echo \"git $gi failed\""
 # shellcheck disable=SC2016
 case_ scratch-tree refused "git maintenance stays on" 'echo "git $gi -q \"\$r\"" >> "$b"'
 
+# the exit flag (FIX459): flag_ <name> <refused|passes> <rule|run> <message>,
+# the script on standard input, alone in a tree of its own
+flag_() {
+	rm -rf "${tmp:?}/m"
+	mkdir -p "$tmp/m/tests"
+	cat > "$tmp/m/tests/check-zz.sh"
+	_got=passes
+	python3 -I tests/lib/exitflag.py "$3" "$tmp/m" > "$tmp/out" 2>&1 || _got=refused
+	[ "$_got" = "$2" ] || die "$1: the verdict is not \"$2\""
+	grep -qF -- "$4" "$tmp/out" || die "$1: no message \"$4\""
+	[ "$2$3" != refusedrule ] || {
+		grep -qF 'the safe form: _ok=0; trap ' "$tmp/out" || die "$1: the message does not show the safe form"
+		[ "$(grep -c ': refused: ' "$tmp/out")" -eq 1 ] || die "$1: refused for another reason too"
+	}
+	printf '%s: selftest: %s: %s: %s\n' "$me" "$1" "$2" "$4"
+}
+# the form in a script of its own; its middle, $mid, is what a case changes
+# shellcheck disable=SC2016
+{
+	flagset='_ok=0'
+	flagtrap="trap '_rc=\$?; rm -rf \"\${d:?}\"; [ \"\$_ok\" = 1 ] || [ \"\$_rc\" != 0 ] || exit 1' EXIT"
+	flagtop='set -eu
+d=${FLAG_DIR:-$(mktemp -d "${TMPDIR:-/tmp}/flag.XXXXXX")}'
+	safe() { printf '%s\n' '#!/bin/sh' "$flagtop" "$flagset" "$flagtrap" "$@"; }
+	safe 'echo middle' '_ok=1' | flag_ flag-safe passes rule "ok (1 scripts)"
+	safe 'echo middle' '_ok=1' | flag_ flag-safe-run passes run "; 1 by their script's own head"
+	safe '[ $# -gt 0 ] || { _ok=1; exit 0; }' 'if x; then' '	_ok=1' '	exit 0' 'fi' '(exit 0)' '# exit 0' "echo 'exit 0'" 'echo end && _ok=1' |
+		flag_ flag-safe-ends passes rule "ok (1 scripts)"
+	flagold="trap 'rm -rf \"\${d:?}\"' EXIT"
+	safe '_ok=1' | awk -v t="$flagold" '/^trap/ { print t; next } { print }' > "$tmp/unsafe"
+	flag_ flag-unsafe refused rule "check-zz.sh:5: an EXIT trap that does not read the flag" < "$tmp/unsafe"
+	flag_ flag-unsafe-run refused run "/bin/sh ends with status 0 on an unset variable after its trap" < "$tmp/unsafe"
+	safe '_ok=1' | awk '/^_ok=0/ { print "end() { rm -rf \"$d\"; }" } /^trap/ { print "trap end EXIT"; next } { print }' |
+		flag_ flag-unsafe-function refused rule "check-zz.sh:6: an EXIT trap that does not read the flag"
+	safe '_ok=1' 'echo "$no_such_variable"' '_ok=1' | flag_ flag-early refused rule "check-zz.sh:6: _ok=1 set too early"
+	safe 'if x; then exit 0; fi' '_ok=1' | flag_ flag-exit-0 refused rule "check-zz.sh:6: exit 0 without _ok=1"
+	safe '_ok=1' | awk 'NR == 2 { print "skip() {"; print "	exit 0"; print "}" } { print }' |
+		flag_ flag-exit-0-above refused rule "check-zz.sh:3: exit 0 without _ok=1"
+	safe 'echo end' | flag_ flag-no-end refused rule "check-zz.sh:6: the last command is not _ok=1"
+	safe '_ok=1' | grep -v '^_ok=0$' | flag_ flag-inherited refused rule "check-zz.sh:4: no _ok=0 right before"
+	safe 'if x; then exit; fi' '_ok=1' | flag_ flag-exit-bare refused rule "check-zz.sh:6: exit 0 without _ok=1"
+	# a flag that hides a failure
+	safe 'case $x in' 'a) x ;;' 'b) y && echo ok ;;' 'esac' '_ok=1' | flag_ flag-hides-arm refused rule "check-zz.sh:9: _ok=1 after a list with &&"
+	safe 'x && y' '_ok=1' | flag_ flag-hides-list refused rule "check-zz.sh:6: _ok=1 after a list with &&"
+	safe 'if x; then' '	y' 'fi && _ok=1' | flag_ flag-hides-block refused rule "check-zz.sh:8: a whole block stands before && _ok=1"
+	safe 'x' '_ok=1' | sed 's/^set -eu$/set -u/' | flag_ flag-hides-last refused rule "check-zz.sh:7: _ok=1 as a command of its own without set -e"
+	while IFS= read -r how; do
+		printf '%b\n' "$how" > "$tmp/how"
+		safe "$(cat "$tmp/how")" '_ok=1' | flag_ "flag-hides: $how" refused rule "_ok=1 after a list with &&, a !, a [[ ]] or a (( ))"
+	done <<- 'EOF'
+		[[ a = b ]]
+		((0))
+		! true
+		! true | cat
+		if x; then [[ a = b ]]; fi
+		if x; then ((0)); fi
+		if x; then ! true; else y; fi
+		if x; then\n\t! true\nfi
+		{ ! true; }
+		{ false && echo; }
+		{\n\tfalse && echo\n}
+		false && { echo a; echo b; }
+		false && {\n\techo a\n}
+		for i in 1; do false && echo; done
+		case a in a) false && echo ;; esac
+		false &&\n\techo ok
+		false && echo ok | cat
+	EOF
+	while IFS= read -r how; do
+		printf '%b\n' "$how" > "$tmp/how"
+		safe "$(cat "$tmp/how")" '_ok=1' | flag_ "flag-hides-not: $how" passes rule "ok (1 scripts)"
+	done <<- 'EOF'
+		if x && y; then z; fi
+		f() { x && y; }
+		g() {\n\t! x\n}
+		! x || exit 1
+		[[ a = b ]] || exit 1
+		x || {\n\ty\n}
+		x && y ||\n\texit 1
+		(! x)
+		x "$((1 + 1))"
+	EOF
+	# a handler that could act on a path from the root is not run. These
+	# only list, and only say what they were given
+	flaglist() { safe "$@" | sed 's/rm -rf "${d:?}"/ls -d "$w"\/*/'; }
+	flaglist '_ok=1' | flag_ flag-bare-path refused rule 'check-zz.sh:5: $w right before a path or a pattern in the EXIT trap: empty, it would name / : write ${w:?}'
+	flaglist '_ok=1' | flag_ flag-bare-path-run refused run 'check-zz.sh:5: (not run) $w right before a path'
+	safe '_ok=1' | sed 's/rm -rf "${d:?}"/end/' | awk '/^_ok=0/ { print "end() { ls -d \"${w%x}\"/a; }" } { print }' |
+		flag_ flag-bare-path-function refused run 'check-zz.sh:6: (not run) ${w%x} right before a path'
+	safe '_ok=1' | sed 's/rm -rf "${d:?}"/[ -n "$w" ] || exit 1/; s/^trap .*/f() { &; }/' |
+		flag_ flag-run-variable passes run "ok: 1 traps of 1 scripts"
+	safe '_ok=1' | sed "s|^d=.*|d='$tmp/outside'|; s/rm -rf \"\\\${d:?}\"/echo x > \"\${d:?}\"/" |
+		flag_ flag-run-outside passes run "; 0 by their script's own head"
+	[ ! -e "$tmp/outside" ] || die "flag-run-outside: a handler wrote outside the scratch directory"
+	# a subshell with a trap of its own, and one that a function gives it
+	safe 'f() (' '	_ok=0' "	$flagtrap" '	if x; then' '		return' '	fi' '	_ok=1' ')' '_ok=1' |
+		flag_ flag-sub-return refused rule "check-zz.sh:10: return without _ok=1"
+	safe '(' '	_ok=0' "	$flagtrap" '	exit 0' ')' '_ok=1' | flag_ flag-sub-exit refused rule "check-zz.sh:9: exit without _ok=1"
+	safe "start() { _ok=0; $flagtrap; }" '(' '	start' '	echo end' ')' '_ok=1' |
+		flag_ flag-sub-end refused rule "check-zz.sh:9: a subshell with an EXIT trap whose last command is not _ok=1"
+	safe "start() { _ok=0; $flagtrap; }" '(' '	start' '	g() { return; }' '	x || exit' '	if y; then _ok=1; exit 0; fi' '	case $z in' '	exit) echo ;;' '	esac' '	_ok=1' ')' '_ok=1' |
+		flag_ flag-sub-safe passes rule "ok (1 scripts)"
+	awk 'NR > 1 { if ($0 == "        return") sub(/ && _ok=1$/, "", held); print held } { held = $0 } END { print held }' scripts/pins.sh |
+		flag_ flag-real-return refused rule "return without _ok=1 right before it, in a subshell with an EXIT trap"
+	printf '%s\n' '#!/bin/sh' "$flagtop" 'mkfifo "$d/f"; read -r x < "$d/f"' "$flagset" "$flagtrap" '_ok=1' | EXITFLAG_LIMIT=1 \
+		flag_ flag-run-hangs refused run "check-zz.sh:6: (head) it did not come to its end in 1 s"
+	printf '%s\n' '#!/bin/sh' 'set -u' 'echo $((a + 1))' | flag_ flag-no-trap refused rule "check-zz.sh:2: set -u without -e and no EXIT trap"
+	# a real one, back in the form it had
+	sed "s|^trap .* EXIT\$|trap 'rm -f \"\$tmp\"' EXIT|" tests/check-doc-links.sh |
+		flag_ flag-real-unsafe refused rule "an EXIT trap that does not read the flag"
+
+	# how the form ends, on both shells: status, and the directory gone
+	# (a signal ignored when this check started, as INT is under the merge
+	# gate, stays ignored in every shell: its line is then left out)
+	while read -r want how; do
+		case $how in kill*)
+			if sh -c "$how" 2> /dev/null; then
+				printf '%s: selftest: flag-ends: %s: skipped: the signal is ignored here\n' "$me" "$how"
+				continue
+			fi ;;
+		esac
+		safe "$how" 'echo "went on"' '_ok=1' > "$tmp/ends"
+		for sh in /bin/sh /bin/bash; do
+			mkdir "$tmp/ends.d"
+			_got=0
+			env "_ok=1" FLAG_DIR="$tmp/ends.d" "$sh" "$tmp/ends" > "$tmp/out" 2>&1 || _got=$?
+			[ "$_got" -eq "$want" ] || die "flag-ends: $how: $sh ended with status $_got, not $want"
+			[ ! -d "$tmp/ends.d" ] || die "flag-ends: $how: $sh left the scratch directory"
+		done
+		printf '%s: selftest: flag-ends: %s: status %s\n' "$me" "$how" "$want"
+	done 2> /dev/null <<- 'EOF' # (the shell names each signal there)
+		0 :
+		1 echo "$no_such_variable"
+		1 echo $((no_such_variable + 1))
+		1 false
+		4 (exit 4)
+		3 exit 3
+		129 kill -HUP $$
+		130 kill -INT $$
+		143 kill -TERM $$
+	EOF
+}
+
 # ---- the tree --------------------------------------------------------------
+python3 -I tests/lib/exitflag.py rule . || exit 1
+python3 -I tests/lib/exitflag.py run . || exit 1
 judge . judge || exit 1
 echo "$me: ok ($(wc -l < "$tmp/all" | tr -d ' ') files, $(grep -vc '^#' "$base") lines)"
+_ok=1

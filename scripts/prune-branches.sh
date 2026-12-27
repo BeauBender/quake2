@@ -69,7 +69,8 @@ plan()
 		exit 2
 	}
 	tmp=$(mktemp -d "${TMPDIR:-/tmp}/prune.XXXXXX")
-	trap 'rm -rf "${tmp:?}"' EXIT
+	_ok=0
+	trap '_rc=$?; rm -rf "${tmp:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 	trap 'exit 1' HUP INT TERM
 	# Every object reachable from main, once.
 	git rev-list --objects "$main" | cut -d' ' -f1 | sort -u >"$tmp/onmain"
@@ -168,3 +169,4 @@ plan) { [ $# = 2 ] || [ $# = 3 ]; } || usage; plan "$@" ;;
 apply) [ $# = 1 ] || usage; apply "$1" ;;
 *) usage ;;
 esac
+_ok=1

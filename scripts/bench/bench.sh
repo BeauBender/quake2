@@ -90,6 +90,7 @@ bench_on_exit() {
 	trap '' INT TERM HUP
 	bench_lock_release
 	if [ -n "${BENCH_TMP:-}" ]; then rm -rf "${BENCH_TMP:?}"; fi
+	[ "$_ok" = 1 ] || [ "$_oe_st" != 0 ] || _oe_st=1
 	exit "$_oe_st"
 }
 
@@ -109,6 +110,7 @@ bench_on_signal() {
 }
 
 exec 8>&-
+_ok=0
 trap bench_on_exit EXIT
 trap 'bench_on_signal 129' HUP
 trap 'bench_on_signal 130' INT
@@ -495,3 +497,4 @@ stats) [ "$#" -eq 0 ] || usage; bench_stats ;;
 -h | --help | help) usage ;;
 *) usage ;;
 esac
+_ok=1

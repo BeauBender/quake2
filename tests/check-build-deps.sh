@@ -45,7 +45,8 @@ ok() { printf 'ok   %s\n' "$1"; }
 bad() { printf 'FAIL %s\n' "$1"; fail=1; }
 
 T=$(mktemp -d) || exit 1
-trap 'rm -rf "${T:?}"' EXIT
+_ok=0
+trap '_rc=$?; rm -rf "${T:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 S=$T/tree
 mkdir "$S" && ln -s "$PWD/Makefile" "$PWD/src" "$PWD/third_party" "$PWD/scripts" "$S" || exit 1
 [ ! -f config.mk ] || ln -s "$PWD/config.mk" "$S" || exit 1
@@ -234,4 +235,5 @@ if [ "$(uname -s)" = Darwin ]; then
 fi
 
 [ "$fail" -eq 0 ] && echo "check-build-deps: ok"
+_ok=1
 exit "$fail"
