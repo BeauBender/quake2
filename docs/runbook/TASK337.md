@@ -52,6 +52,9 @@ With the tables: `yq2test: 4 tests, 0 failed`.
 - `keypreset_tables_are_the_documented_ones`: compares both tables, row for row, with a copy typed into the test from
   `doc/020_installation.md`. It does not read the document, so an edit to the document alone leaves it green.
 
+Since [TASK345](TASK345.md), slice F, neither test holds a copy: the first is in `test_menu_saved.c` and reads
+`bindnames` itself, the second reads the document.
+
 ### Mutants
 
 Of the first version of the tables, 18 mutants of `keypreset.c`, each by one text replacement, each killed by `make test TEST_ARGS=keypreset`: a
