@@ -431,6 +431,7 @@ Opt_SpeedCvar(int i, const char **value)
 static void
 Opt_SpeedLook(int on)
 {
+	const float drawn = Cvar_VariableValue("r_presentation");
 	const char *cvar, *value;
 
 	for (int i = 0; (cvar = Opt_SpeedCvar(i, &value)); i++)
@@ -458,7 +459,9 @@ Opt_SpeedLook(int on)
 	}
 	else
 	{
+		/* another one comes back than was lent: a preset was chosen meanwhile, and the renderer runs without it (FIX544) */
 		Cvar_GiveBack("r_presentation");
+		opt_speed_restarts |= Cvar_VariableValue("r_presentation") != drawn;
 	}
 }
 

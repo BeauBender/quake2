@@ -9616,3 +9616,176 @@ TEST(gfx_a_number_with_letters_is_written_over)
 		}
 	}
 }
+
+/* FIX544: a preset chosen while "optimize speed" has lent the presets' settings its own values. The player's own ones here,
+   each unlike the measurement's, and a server's over them */
+static const char *const gs_loan[VIDGFX_ROWS][2] = { { "2", "1" }, { "1", "0" }, { "0.9", "0.3" }, { "2", "0" }, { "4", "8" },
+	{ "0", "1" }, { "0", "1" }, { "1", "0" }, { "0", "1" }, { "0", "1" }, { "0", "1" }, { "0", "1" }, { "1", "0" } };
+
+/* those are in force, and the measurement runs */
+static void
+gs_measure(int servers)
+{
+	gs_custom(0);
+	for (int i = 0; i < VidRules_GfxNum(); i++)
+	{
+		const char *cv = VidRules_GfxRow(i)->cvar;
+
+		gs_set(false, cv, gs_loan[i][0]);
+		if (servers)
+		{
+			gs_set(true, cv, gs_loan[i][1]);
+		}
+	}
+	gs_restart();	/* the renderer runs them */
+	gs_leave();
+	gs_commands();
+	Cmd_AddCommand("vid_preset", VID_Preset_f);
+	Cmd_AddCommand("vid_restart", VID_Restart_f);
+	Optimize_Init();
+	Optimize_SetHooks(gs_play, gs_there);
+	gs_line(false, "optimize speed\n");
+	T_EQ_INT(Optimize_Running(), 1);
+}
+
+static void
+gs_measured(void)
+{
+	Optimize_StopSpeed();
+	gs_frame();
+	gs_frame();
+	T_EQ_INT(Optimize_Running(), 0);
+	T_EQ_INT(Cvar_FindVar("r_presentation")->modified, 0);	/* the renderer has started with what is in force */
+}
+
+static void
+gs_measure_end(void)
+{
+	Optimize_SetHooks(NULL, NULL);
+	Cmd_RemoveCommand("vid_preset");
+	Cmd_RemoveCommand("vid_restart");
+	gs_custom_end();
+}
+
+/* each row has the player's own value, in force and saved */
+static void
+gs_own_again(void)
+{
+	for (int i = 0; i < VidRules_GfxNum(); i++)
+	{
+		const char *cv = VidRules_GfxRow(i)->cvar;
+		const int fails = t_failures();
+
+		T_EQ_STR(Cvar_VariableString(cv), gs_loan[i][0]);
+		T_EQ_STR(gs_saved(cv), gs_loan[i][0]);
+		if (t_failures() != fails)
+		{
+			printf("  %s\n", cv);
+		}
+	}
+}
+
+/* preset p's row is what config.cfg would get now, whatever is lent */
+static void
+gs_in_force_saved(int p)
+{
+	for (int i = 0; i < VidRules_GfxNum(); i++)
+	{
+		if (gs_value(p, i))
+		{
+			T_EQ_STR(gs_saved(VidRules_GfxRow(i)->cvar), gs_value(p, i));
+		}
+	}
+}
+
+/* way 0: vid_preset; 1: the video page, by keys; 2: the same, and a page opened from it, which writes the preset first */
+TEST(gfxloan_a_preset_while_the_speed_is_measured)
+{
+	for (int n = 0; n < VIDGFX_COUNT * 3 * 2; n++)
+	{
+		const int p = n % VIDGFX_COUNT, way = n / VIDGFX_COUNT % 3, servers = n / (VIDGFX_COUNT * 3);
+		const int fails = t_failures();
+		char lent[16];
+
+		gs_measure(servers);
+		Q_strlcpy(lent, Cvar_VariableString("r_metalfx_scale"), sizeof(lent));
+		if (way)
+		{
+			M_Menu_Video_f();
+			gs_choose(p);
+			if (way == 2)
+			{
+				gs_item(GS_MFX, true);
+				gs_line(false, "t_gs_close\n");
+			}
+			gs_force_off();
+		}
+		else
+		{
+			gs_line(false, va("vid_preset %s\n", VidRules_GfxName(p)));
+		}
+		T_EQ_STR(Cvar_VariableString("r_metalfx_scale"), lent);	/* the measurement's still */
+		gs_in_force_saved(p);
+		gs_frame();
+		gs_measured();
+		gs_in_force(p);
+		M_Menu_Video_f();
+		T_EQ_INT(s_gfx_opened, p);
+		gs_item("go back to", true);
+		gs_leave();
+		gs_frame();
+		gs_own_again();
+		if (t_failures() != fails)
+		{
+			printf("  preset %d, way %d, servers %d\n", p, way, servers);
+		}
+		gs_measure_end();
+	}
+}
+
+/* the measurement's own values are a preset's look: that one is written all the same where the player's are others */
+TEST(gfxloan_the_preset_that_is_measured_is_chosen)
+{
+	for (int p = 0; p < VIDGFX_COUNT; p++)
+	{
+		gs_measure(0);
+		Optimize_StopSpeed();
+		for (int i = 0; i < VidRules_GfxNum(); i++)
+		{
+			gs_set(false, VidRules_GfxRow(i)->cvar, gs_value(p, i) ? gs_value(p, i) : "0");
+		}
+		gs_set(false, "r_anisotropic", "4");
+		gs_restart();
+		gs_line(false, "optimize speed\n");
+		T_EQ_INT(Optimize_Running(), 1);
+		gs_line(false, va("vid_preset %s\n", VidRules_GfxName(p)));
+		gs_frame();
+		gs_measured();
+		gs_in_force(p);
+		gs_measure_end();
+	}
+}
+
+/* another library runs after its restart: each setting is as before the preset, with its writer, once the measurement ends */
+TEST(gfxloan_a_preset_that_another_library_runs_after_is_put_back)
+{
+	for (int servers = 0; servers < 2; servers++)
+	{
+		gs_measure(servers);
+		gs_line(false, "vid_preset balanced\n");
+		gs_named = "metal";
+		gs_fails_with = "r_md5";
+		gs_frame();
+		gs_measured();
+		T_EQ_STR(Cvar_VariableString(VIDGFX_SAVED_CVAR), "");
+		for (int i = 0; i < VidRules_GfxNum(); i++)
+		{
+			const char *cv = VidRules_GfxRow(i)->cvar;
+
+			T_EQ_STR(Cvar_VariableString(cv), gs_loan[i][servers]);
+			T_EQ_INT(Cvar_ServerWrote(cv), servers ? TEXT_SERVER : TEXT_PLAYER);
+			T_EQ_STR(Cvar_OwnString(cv), gs_loan[i][0]);
+		}
+		gs_measure_end();
+	}
+}

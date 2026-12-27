@@ -22,7 +22,7 @@
 # Refused: a write with no row; another count; a row for nothing, or twice; a
 # row with no reason; a name that does not go with its word, but for a "known:";
 # a "known:" where it does; "player" where the function reads a value in force
-# (Cvar_VariableValue, Cvar_VariableString, "->value", "->string", also behind
+# (Cvar_VariableValue, Cvar_VariableString, Cvar_AfterLoan, "->value", "->string", also behind
 # an array's element with one plain index or a function's result), and
 # "player-reads" where it does not; a word that the place may not have (place());
 # a function of cvar.c with "Set" in its name that goes with no word.
@@ -114,7 +114,7 @@ line ~ /Cvar_/ {
 	while (match(s, /(ri(\.|->))?[A-Za-z_][A-Za-z_0-9]*/)) {
 		w = substr(s, RSTART, RLENGTH); s = substr(s, RSTART + RLENGTH)
 		sub(/^ri->/, "ri.", w)
-		if (w ~ /^Cvar_Variable(Value|String)$/) reads = 1
+		if (w ~ /^Cvar_(Variable(Value|String)|AfterLoan)$/) reads = 1
 		else if (w ~ /^(ri\.)?Cvar_([A-Za-z0-9]*Set|PutBack|Borrow$|GiveBack$|SavedAdd$)/) seen[w]++
 	}
 }
@@ -154,10 +154,10 @@ AWK
 cat > "${tmpd:?}/judge.awk" <<'AWK'
 function words() {
 	go["line"] = "Cvar_Set Cvar_SetValue Cvar_ForceSet Cvar_FullSet"
-	go["player"] = "Cvar_SetByPlayer Cvar_SetValueByPlayer Cvar_ForceSetByPlayer"
+	go["player"] = "Cvar_SetByPlayer Cvar_SetValueByPlayer Cvar_ForceSetByPlayer Cvar_SetAfterLoan"
 	go["nobody"] = "Cvar_SetByNobody Cvar_SetByRenderer Cvar_SetValueByRenderer ri.Cvar_Set ri.Cvar_SetValue"
 	go["derived"] = "Cvar_SetFrom Cvar_SetValueFrom"
-	go["back"] = "Cvar_PutBackWhole Cvar_SetBack Cvar_PutBack"
+	go["back"] = "Cvar_PutBackWhole Cvar_SetBack Cvar_PutBack Cvar_PutBackAfterLoan"
 	go["lent"] = "Cvar_Borrow Cvar_GiveBack"
 	go["server"] = "Cvar_SetByServer Cvar_SavedAdd"
 	go["module"] = "Cvar_SetByGame"
@@ -282,6 +282,7 @@ new="a write with no row. Who chose the value? Use "
 # one wrong write of each writer, as the record has them
 wrong player "$menu" '/^GyroModeFunc(/,/^}/s/SetValueByPlayer/SetValue/' "GyroModeFunc: Cvar_SetValue: ${new}Cvar_SetByPlayer"
 wrong player-reads-in-force "$menu" 's/Cvar_PlayersNumber("gyro_accel_lower_thresh")/Cvar_VariableValue("gyro_accel_lower_thresh")/' "GyroAcceThreshFunc: Cvar_SetValueByPlayer: the function reads a value in force"
+wrong player-reads-after-loan "$menu" 's/Cvar_PlayersNumber("gyro_accel_lower_thresh")/atof(Cvar_AfterLoan("gyro_accel_lower_thresh", NULL, NULL))/' "GyroAcceThreshFunc: Cvar_SetValueByPlayer: the function reads a value in force"
 # the value in force through a function's result and through an array
 for v in 'Cvar_Get("crosshair", "0", CVAR_ARCHIVE)->value' 'Cvar_FindVar("crosshair")->value' 'atof(Cvar_FindVar("crosshair")->string)' 'm_cvars[i]->value'; do
 	wrong "player-reads $v" "$menu" "/^CrosshairFunc(/,/^}/s/\(Cvar_SetValueByPlayer(\"crosshair\", \).*;/\1$v);/" "CrosshairFunc: Cvar_SetValueByPlayer: the function reads a value in force"
