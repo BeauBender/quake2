@@ -4,7 +4,7 @@ Card #1317. Slice A is AR-11 of [the architecture review of 2026-12-15](../revie
 `scripts/ios-device.sh` restated `scripts/ios-sim.sh`'s rule for which game data goes onto a device or simulator,
 and two copies drift. Slice B, below, is AR-13 and AR-14, both of `upscale_textures`; slice C is AR-08,
 the job seam; slice D is AR-12 and AR-16, the device deploy in the agent text; slice E is AR-09, the pointer's
-rules out of the renderers.
+rules out of the renderers; slice F is AR-10, the key tables that the tests held copies of.
 
 ## Slice A
 
@@ -284,3 +284,52 @@ new include edge is `input/pointer.c` to `header/client.h`, as in `ingate.c` and
 Built after the move: `client` and `ref_soft`. The same `nm` finds none of the four names in
 `release/ref_soft.dylib`; `release/quake2` has all four. `ref_gl1` and `ref_metal` were not built: their object
 lists in the `Makefile` were read, and neither names `pointer.o`. No game was started, so the mouse was not tried.
+
+## Slice F: no unit test holds a copy of a key table (AR-10)
+
+### The copies as found
+
+| copy | of what | now |
+|---|---|---|
+| `test_keypreset.c`, `core[]` | the commands of `bindnames` (24) | the test is in `test_menu_saved.c`, which includes `menu.c` whole, and walks `bindnames` |
+| `test_keypreset.c`, `wasd[]` and `classic[]`, and 14 single asserts | the two keyboard tables of `doc/020_installation.md` (18 and 26 rows) | the test reads the manual |
+| `test_padmap.c`, `doc[]` | the controller table of the manual (15 rows) | the same reader, in `test_keypreset.c` |
+| `test_keybind.c`, `kb_autobind_rows` | the same 15 rows | `PadMap_DefaultFor` |
+| `test_keybind.c`, `kb_first_start_rows`; `test_padmap.c`, `want[]` | 12 of those rows, the touch overlay's | `PadMap_TouchKeys`; `test_padmap.c` keeps the 12 keys and their order, without the commands |
+| `test_keypreset.c`, the plans over the stock bindings | most rows of each of the three tables | the preset's own rows that the player does not have, with the keys that are cleared and the number of changes written out |
+
+No test held a copy of `multiplayer_key_bindnames`, `controller_bindnames` or `controller_alt_bindnames`; the manual
+has no table of them, nor of `bindnames`. Nothing in `src/` changed, so a player has the same tables.
+
+What stays are lists that say what a test expects of a case and are no copy of a table: the omissions of each preset,
+the nine actions a controller must reach, the commands that a preset clears and those that it leaves, and the
+key that each touch zone presses.
+
+### The comparison
+
+`keypreset_tables_are_the_manuals` and `keypreset_pad_table_is_the_manuals` read `doc/020_installation.md` at run time
+and compare row by row, in order: the key, the command and, for a controller, both printed names, which come from
+`PadMap_StyleName`. The test knows only how the manual spells a key ("Page Down", "wheel up"). A failure names the
+line of the manual. The column "action" is compared with nothing, since the source has no such words; an empty one fails.
+`make test` runs in every gate and in the build job of a pull request, so an edit of the manual alone is checked too.
+
+The manual and the source agreed in every row; no row of either changed.
+
+### Red then green
+
+Each is one replacement in the manual or the source, then `make test` with the three tests; all 24 are red, and the
+tree without a change is green before and after:
+
+- the manual: in the WASD table a command changed, a key changed, a row dropped, a row added; in the classic table a
+  row changed, dropped, added; in the controller table a command, an Xbox name and a PlayStation name changed, a row
+  dropped, a row added;
+- `keypreset.c` and `padmap.c`: in each of the three tables a row changed, dropped, added;
+- `bindnames`: an action added that no preset has a key for, a command changed, and a command dropped that the WASD
+  preset leaves out. A dropped action that a preset does bind stays green here; `tests/check-menu-audit.sh` holds the
+  labels of the page to `docs/menus/AUDIT.md`.
+
+```
+FAIL keypreset_tables_are_the_manuals: doc/020_installation.md:416: "`q`" has `weapprev`, the source `weaplast`
+FAIL keypreset_pad_table_is_the_manuals: doc/020_installation.md:369: row 16, "LS", is not in the source
+FAIL menu_presets_reach_every_action_of_the_keys_page: preset 0, "best weapon" (weapbest): no key
+```

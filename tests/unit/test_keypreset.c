@@ -17,14 +17,14 @@
  * The binding presets (TASK337, src/client/input/keypreset.c): the
  * tables, then the plan, the apply and the undo.
  *
- * - Both presets reach every command of the controls menu's Keys page
- *   with a key below K_JOY_FIRST_BTN, except the omissions the test
- *   lists with their reasons (classic: weapprev; WASD: turning and
- *   looking by key).
+ * - That both reach every command of the controls menu's Keys page is in
+ *   test_menu_saved.c, which has the menu's own list (TASK345).
  * - No key is in a table twice, and every row is in scope.
  * - No row binds Escape, the grave, tilde or caret characters or
  *   K_CONSOLE, and a gamepad key is never in a keyboard table.
- * - The tables are the ones doc/020_installation.md shows, row for row.
+ * - The tables, and the controller's default mapping (padmap.c), are the
+ *   ones doc/020_installation.md shows, row for row: the test reads the
+ *   manual, and holds no copy of a table (TASK345).
  * - A plan lists every change of a preset and nothing else, from the
  *   player's own bindings; the apply writes it; the undo puts back all
  *   three slots of every key (in effect, the player's, the owner).
@@ -37,93 +37,9 @@
 #include "../../src/client/header/client.h"
 #include "../../src/client/input/header/input.h"
 #include "../../src/client/input/header/keypreset.h"
+#include "../../src/client/input/header/padmap.h"
 
 void Z_Stats_f(void);           /* src/common/zone.c */
-
-static int
-T_Kp_KeyOf(int preset, const char *cmd)
-{
-	const char *c;
-	int i, key;
-
-	for (i = 0; KeyPreset_Row(preset, i, &key, &c); i++)
-	{
-		if (!strcmp(c, cmd))
-		{
-			return key;
-		}
-	}
-
-	return -1;
-}
-
-TEST(keypreset_every_action_is_reached)
-{
-	/* The controls menu's Keys page: bindnames in src/client/menu/menu.c. */
-	static const char *const core[] = {
-		"+attack", "weapnext", "weapprev", "+forward", "+back", "+left",
-		"+right", "+speed", "+moveleft", "+moveright", "+strafe",
-		"+lookup", "+lookdown", "centerview", "+mlook", "+klook",
-		"+moveup", "+movedown", "inven", "invuse", "invdrop", "invprev",
-		"invnext", "cmd help"
-	};
-	/*
-	 * The omissions, each with its reason (doc/020 and the runbook say
-	 * the same): classic binds no previous-weapon key in the original
-	 * default.cfg; WASD turns and looks with the mouse (free look is on
-	 * by default), so it has no key for these.
-	 */
-	static const char *const classic_omits[] = { "weapprev" };
-	static const char *const wasd_omits[] = {
-		"+left", "+right", "+lookup", "+lookdown", "+mlook", "+klook",
-		"+strafe"
-	};
-	int p, i, j;
-
-	for (p = KEYPRESET_WASD; p <= KEYPRESET_CLASSIC; p++)
-	{
-		const char *const *omits = p == KEYPRESET_WASD ? wasd_omits :
-			classic_omits;
-		int nomits = p == KEYPRESET_WASD ?
-			(int)(sizeof(wasd_omits) / sizeof(wasd_omits[0])) :
-			(int)(sizeof(classic_omits) / sizeof(classic_omits[0]));
-
-		for (i = 0; i < (int)(sizeof(core) / sizeof(core[0])); i++)
-		{
-			int key = T_Kp_KeyOf(p, core[i]);
-			int omitted = 0;
-
-			for (j = 0; j < nomits; j++)
-			{
-				omitted |= !strcmp(core[i], omits[j]);
-			}
-
-			if (omitted)
-			{
-				T_EQ_INT(key, -1);
-				continue;
-			}
-
-			T_CHECK(key >= 0 && key < K_JOY_FIRST_BTN);
-			T_CHECK(KeyPreset_InScope(p, key));
-		}
-	}
-
-	T_CHECK(T_Kp_KeyOf(KEYPRESET_CLASSIC, "+left") == K_LEFTARROW);
-	T_CHECK(T_Kp_KeyOf(KEYPRESET_CLASSIC, "+right") == K_RIGHTARROW);
-	T_CHECK(T_Kp_KeyOf(KEYPRESET_CLASSIC, "+forward") == K_UPARROW);
-	T_EQ_INT(T_Kp_KeyOf(KEYPRESET_CLASSIC, "+moveup"), K_SPACE);
-	T_EQ_INT(T_Kp_KeyOf(KEYPRESET_CLASSIC, "+lookup"), 'a');
-	T_EQ_INT(T_Kp_KeyOf(KEYPRESET_CLASSIC, "cmd help"), K_F1);
-	T_EQ_INT(T_Kp_KeyOf(KEYPRESET_WASD, "+forward"), 'w');
-	T_EQ_INT(T_Kp_KeyOf(KEYPRESET_WASD, "+moveleft"), 'a');
-	T_EQ_INT(T_Kp_KeyOf(KEYPRESET_WASD, "+back"), 's');
-	T_EQ_INT(T_Kp_KeyOf(KEYPRESET_WASD, "+moveright"), 'd');
-	T_EQ_INT(T_Kp_KeyOf(KEYPRESET_WASD, "+attack"), K_MOUSE1);
-	T_EQ_INT(T_Kp_KeyOf(KEYPRESET_WASD, "cmd help"), K_F1);
-	T_EQ_INT(T_Kp_KeyOf(KEYPRESET_WASD, "invdrop"), K_BACKSPACE);
-	T_EQ_INT(T_Kp_KeyOf(KEYPRESET_WASD, "centerview"), 'x');
-}
 
 TEST(keypreset_no_key_twice)
 {
@@ -211,89 +127,219 @@ TEST(keypreset_never_binds_refused_keys)
 }
 
 /*
- * Both tables, as doc/020_installation.md (Keyboard) shows them: the same
- * rows in the same order, each key with its command, and nothing more.
- * A change that is meant changes this list and the doc's tables together.
+ * The three tables of doc/020_installation.md: the default mapping of a
+ * controller, and the two keyboard presets. Each is read from the manual
+ * and compared with the source, both ways: a row that is changed, dropped,
+ * added or moved on either side fails. The manual's words for an action
+ * are its own, and the source has none to compare them with.
  */
-TEST(keypreset_tables_are_the_documented_ones)
+#define KP_MANUAL "doc/020_installation.md"
+#define KP_MANUAL_ROWS 64
+
+typedef struct
 {
-	static const struct
+	int line;
+	char cell[4][64];
+} kp_manual_t;
+
+/* The keys that the manual calls by another name than the character or,
+   on a controller, the name printed on the button. */
+static const struct
+{
+	const char *name;
+	int key;
+} kp_key_names[] = {
+	{ "Space", K_SPACE }, { "Tab", K_TAB }, { "Enter", K_ENTER },
+	{ "Backspace", K_BACKSPACE }, { "Shift", K_SHIFT }, { "Ctrl", K_CTRL },
+	{ "Alt", K_ALT }, { "Insert", K_INS }, { "Delete", K_DEL },
+	{ "Page Down", K_PGDN }, { "Page Up", K_PGUP }, { "Home", K_HOME },
+	{ "End", K_END }, { "F1", K_F1 }, { "up arrow", K_UPARROW },
+	{ "down arrow", K_DOWNARROW }, { "left arrow", K_LEFTARROW },
+	{ "right arrow", K_RIGHTARROW }, { "Mouse 1", K_MOUSE1 },
+	{ "Mouse 2", K_MOUSE2 }, { "Mouse 3", K_MOUSE3 },
+	{ "wheel up", K_MWHEELUP }, { "wheel down", K_MWHEELDOWN },
+	{ "d-pad up", K_DPAD_UP }, { "d-pad down", K_DPAD_DOWN },
+	{ "d-pad left", K_DPAD_LEFT }, { "d-pad right", K_DPAD_RIGHT },
+	{ "RS (press)", K_STICK_RIGHT }
+};
+
+/* The key of a cell, or -1. style is the controller's (LBL_XBOX,
+   LBL_PLAYSTATION), or -1 for a keyboard table. */
+static int
+kp_manual_key(const char *cell, int style)
+{
+	size_t i;
+	int k;
+
+	for (i = 0; i < sizeof(kp_key_names) / sizeof(kp_key_names[0]); i++)
 	{
-		int key;
-		const char *cmd;
-	} wasd[] = {
-		{ 'w', "+forward" },
-		{ 's', "+back" },
-		{ 'a', "+moveleft" },
-		{ 'd', "+moveright" },
-		{ K_SPACE, "+moveup" },
-		{ 'c', "+movedown" },
-		{ K_MOUSE1, "+attack" },
-		{ K_SHIFT, "+speed" },
-		{ K_MWHEELUP, "weapnext" },
-		{ K_MWHEELDOWN, "weapprev" },
-		{ 'q', "weaplast" },
-		{ 'e', "invuse" },
-		{ K_TAB, "inven" },
-		{ '[', "invprev" },
-		{ ']', "invnext" },
-		{ K_F1, "cmd help" },
-		{ K_BACKSPACE, "invdrop" },
-		{ 'x', "centerview" }
-	}, classic[] = {
-		{ K_UPARROW, "+forward" },
-		{ K_DOWNARROW, "+back" },
-		{ K_LEFTARROW, "+left" },
-		{ K_RIGHTARROW, "+right" },
-		{ ',', "+moveleft" },
-		{ '.', "+moveright" },
-		{ K_SPACE, "+moveup" },
-		{ 'c', "+movedown" },
-		{ 'a', "+lookup" },
-		{ 'z', "+lookdown" },
-		{ K_PGDN, "+lookup" },
-		{ K_DEL, "+lookdown" },
-		{ K_END, "centerview" },
-		{ '\\', "+mlook" },
-		{ K_INS, "+klook" },
-		{ K_MOUSE1, "+attack" },
-		{ K_CTRL, "+attack" },
-		{ K_SHIFT, "+speed" },
-		{ K_ALT, "+strafe" },
-		{ '/', "weapnext" },
-		{ K_TAB, "inven" },
-		{ K_ENTER, "invuse" },
-		{ K_BACKSPACE, "invdrop" },
-		{ '[', "invprev" },
-		{ ']', "invnext" },
-		{ K_F1, "cmd help" }
-	};
+		if (!strcmp(cell, kp_key_names[i].name))
+		{
+			return kp_key_names[i].key;
+		}
+	}
+
+	if (style < 0)
+	{
+		return cell[0] == '`' && cell[1] && cell[2] == '`' && !cell[3] ? cell[1] : -1;
+	}
+
+	for (k = K_JOY_FIRST_BTN; k < K_JOY_FIRST_BTN_ALT; k++)
+	{
+		const char *name = PadMap_StyleName(k, style);
+
+		if (name && !Q_stricmp(cell, name))
+		{
+			return k;
+		}
+	}
+
+	return -1;
+}
+
+/* The rows between the line that starts with from and the next one that
+   starts with to. The first two are the header, which must be head, and
+   the line under it; every other line that starts with a "|" is a row. */
+static int
+kp_manual_rows(const char *from, const char *to, const char *head, int ncells, kp_manual_t *rows)
+{
+	char line[1024];
+	int num = 0, seen = 0, n = 0, c;
+	qboolean in = false, ended = false;
+	FILE *f = fopen(KP_MANUAL, "r");
+
+	T_REQUIRE(f != NULL);
+
+	while (!ended && fgets(line, sizeof(line), f))
+	{
+		char *at = line + strspn(line, " \t");
+
+		num++;
+		line[strcspn(line, "\r\n")] = 0;
+
+		if (!in)
+		{
+			in = !strncmp(line, from, strlen(from));
+			continue;
+		}
+
+		ended = !strncmp(line, to, strlen(to));
+
+		if (ended || *at != '|')
+		{
+			continue;
+		}
+
+		if (++seen == 1)
+		{
+			T_EQ_STR(at, head);
+		}
+
+		if (seen <= 2)
+		{
+			continue;
+		}
+
+		T_REQUIRE(n < KP_MANUAL_ROWS);
+		memset(&rows[n], 0, sizeof(rows[n]));
+		rows[n].line = num;
+
+		for (c = 0; c < ncells && *at == '|'; c++)
+		{
+			size_t len;
+
+			at += 1 + strspn(at + 1, " ");
+			len = strcspn(at, "|");
+			Q_strlcpy(rows[n].cell[c], at, Q_min(len + 1, sizeof(rows[n].cell[c])));
+			at += len;
+
+			for (len = strlen(rows[n].cell[c]); len && rows[n].cell[c][len - 1] == ' '; )
+			{
+				rows[n].cell[c][--len] = 0;
+			}
+		}
+
+		if (c != ncells || strcmp(at, "|"))
+		{
+			t_fail(__FILE__, __LINE__, "%s:%d: not a row of %d cells", KP_MANUAL, num, ncells);
+		}
+
+		n++;
+	}
+
+	fclose(f);
+	T_CHECK(in && ended);
+	return n;
+}
+
+/* The manual's table against the preset's, or KEYPRESET_PAD's: padmap.c. */
+static void
+kp_manual_check(int preset, const char *from, const char *to)
+{
+	static kp_manual_t rows[KP_MANUAL_ROWS];
+	const qboolean pad = preset == KEYPRESET_PAD;
+	const int n = kp_manual_rows(from, to, pad ? "| button (Xbox) | PlayStation | command | action |" :
+		"| key | command | action |", pad ? 4 : 3, rows);
 	int i;
 
-	T_EQ_INT((int)(sizeof(wasd) / sizeof(wasd[0])), 18);
-	T_EQ_INT((int)(sizeof(classic) / sizeof(classic[0])), 26);
-	T_EQ_INT(KeyPreset_Count(KEYPRESET_WASD), 18);
-	T_EQ_INT(KeyPreset_Count(KEYPRESET_CLASSIC), 26);
+	T_CHECK(n > 0);
 
-	for (i = 0; i < 18; i++)
+	for (i = 0; ; i++)
 	{
-		const char *cmd;
-		int key;
+		const char *cmd = NULL, *shown;
+		char want[64];
+		int key = -1;
+		const qboolean has = pad ? PadMap_Default(i, &key, &cmd) : KeyPreset_Row(preset, i, &key, &cmd);
 
-		T_CHECK(KeyPreset_Row(KEYPRESET_WASD, i, &key, &cmd));
-		T_EQ_INT(key, wasd[i].key);
-		T_EQ_STR(cmd, wasd[i].cmd);
+		if (i >= n && !has)
+		{
+			break;
+		}
+
+		if (i >= n)
+		{
+			t_fail(__FILE__, __LINE__, "%s, \"%s\": no row %d, which the source has: key %d, %s",
+				KP_MANUAL, from, i + 1, key, cmd);
+			continue;
+		}
+
+		if (!has)
+		{
+			t_fail(__FILE__, __LINE__, "%s:%d: row %d, \"%s\", is not in the source",
+				KP_MANUAL, rows[i].line, i + 1, rows[i].cell[0]);
+			continue;
+		}
+
+		if (kp_manual_key(rows[i].cell[0], pad ? LBL_XBOX : -1) != key ||
+			(pad && kp_manual_key(rows[i].cell[1], LBL_PLAYSTATION) != key))
+		{
+			t_fail(__FILE__, __LINE__, "%s:%d: \"%s\"%s%s is not key %d, which row %d of the source has",
+				KP_MANUAL, rows[i].line, rows[i].cell[0], pad ? " or " : "",
+				pad ? rows[i].cell[1] : "", key, i + 1);
+		}
+
+		shown = rows[i].cell[pad ? 2 : 1];
+		snprintf(want, sizeof(want), "`%s`", cmd);
+
+		if (strcmp(shown, want))
+		{
+			t_fail(__FILE__, __LINE__, "%s:%d: \"%s\" has %s, the source %s",
+				KP_MANUAL, rows[i].line, rows[i].cell[0], shown, want);
+		}
+
+		T_CHECK(rows[i].cell[pad ? 3 : 2][0] != 0);
 	}
+}
 
-	for (i = 0; i < 26; i++)
-	{
-		const char *cmd;
-		int key;
+TEST(keypreset_tables_are_the_manuals)
+{
+	kp_manual_check(KEYPRESET_WASD, "WASD with mouse look:", "Classic Quake II, the keys");
+	kp_manual_check(KEYPRESET_CLASSIC, "Classic Quake II, the keys", "## ");
+}
 
-		T_CHECK(KeyPreset_Row(KEYPRESET_CLASSIC, i, &key, &cmd));
-		T_EQ_INT(key, classic[i].key);
-		T_EQ_STR(cmd, classic[i].cmd);
-	}
+TEST(keypreset_pad_table_is_the_manuals)
+{
+	kp_manual_check(KEYPRESET_PAD, "## Controllers", "## ");
 }
 
 /*
@@ -551,20 +597,47 @@ kp_round_trip(int preset, const kp_row_t *rows, int n)
 	kp_snap(false);
 }
 
-static const kp_row_t kp_wasd_over_stock[] = {
-	{ K_SPACE, "+moveup" }, { '[', "invprev" }, { ']', "invnext" },
-	{ 'a', "+moveleft" }, { 'c', "+movedown" }, { 'd', "+moveright" },
-	{ 'e', "invuse" }, { 'f', "" }, { 'q', "weaplast" }, { 's', "+back" },
-	{ 'w', "+forward" }, { 'x', "centerview" }, { K_MOUSE2, "" }
-};
+/*
+ * The plan that preset makes of the bindings there are now, in key order:
+ * the rows of its table that the player does not have already, and the
+ * keys of cleared, each to "".
+ */
+static int
+kp_want(int preset, const int *cleared, int num, kp_row_t *rows)
+{
+	int i, k, n = 0;
+
+	for (k = 0; k < K_LAST; k++)
+	{
+		const char *to = KeyPreset_Target(preset, k);
+
+		for (i = 0; i < num && !to; i++)
+		{
+			to = cleared[i] == k ? "" : NULL;
+		}
+
+		if (to && strcmp(to, Key_PlayerBinding(k)))
+		{
+			rows[n].key = k;
+			rows[n++].cmd = to;
+		}
+	}
+
+	return n;
+}
+
+static const int kp_wasd_clears[] = { 'f', K_MOUSE2 };
 
 /* g (+right) stays: WASD gives +right to no key. The weapon keys, F1,
    quick save and load, Enter, o, p and Escape stay too. */
 TEST(keypreset_plan_wasd_over_stock)
 {
+	kp_row_t want[K_LAST];
+
 	kp_setup();
 	kp_bind_rows(kp_stock, KP_N(kp_stock));
-	kp_round_trip(KEYPRESET_WASD, kp_wasd_over_stock, KP_N(kp_wasd_over_stock));
+	T_EQ_INT(kp_want(KEYPRESET_WASD, kp_wasd_clears, KP_N(kp_wasd_clears), want), 13);
+	kp_round_trip(KEYPRESET_WASD, want, 13);
 
 	KeyPreset_Plan(KEYPRESET_WASD, &kp_plan);
 	KeyPreset_Apply(&kp_plan);
@@ -589,21 +662,13 @@ TEST(keypreset_plan_wasd_over_stock)
    and g is cleared. */
 TEST(keypreset_plan_classic_over_stock)
 {
-	static const kp_row_t want[] = {
-		{ K_SPACE, "+moveup" }, { ',', "+moveleft" }, { '.', "+moveright" },
-		{ '/', "weapnext" }, { '[', "invprev" }, { '\\', "+mlook" },
-		{ ']', "invnext" }, { 'a', "+lookup" }, { 'c', "+movedown" },
-		{ 'd', "" }, { 'e', "" }, { 'f', "" }, { 'g', "" }, { 's', "" },
-		{ 'z', "+lookdown" }, { K_UPARROW, "+forward" },
-		{ K_DOWNARROW, "+back" }, { K_LEFTARROW, "+left" },
-		{ K_RIGHTARROW, "+right" }, { K_ALT, "+strafe" },
-		{ K_CTRL, "+attack" }, { K_INS, "+klook" }, { K_DEL, "+lookdown" },
-		{ K_PGDN, "+lookup" }, { K_END, "centerview" }, { K_MOUSE2, "" }
-	};
+	static const int cleared[] = { 'd', 'e', 'f', 'g', 's', K_MOUSE2 };
+	kp_row_t want[K_LAST];
 
 	kp_setup();
 	kp_bind_rows(kp_stock, KP_N(kp_stock));
-	kp_round_trip(KEYPRESET_CLASSIC, want, KP_N(want));
+	T_EQ_INT(kp_want(KEYPRESET_CLASSIC, cleared, KP_N(cleared), want), 26);
+	kp_round_trip(KEYPRESET_CLASSIC, want, 26);
 	kp_teardown();
 }
 
@@ -612,21 +677,14 @@ TEST(keypreset_plan_classic_over_stock)
    keyboard key, a movement one too. */
 TEST(keypreset_plan_pad)
 {
-	static const kp_row_t want[] = {
-		{ K_BTN_SOUTH, "+moveup" }, { K_BTN_EAST, "+movedown" },
-		{ K_BTN_WEST, "invuse" }, { K_BTN_NORTH, "weapnext" },
-		{ K_BTN_BACK, "inven" }, { K_STICK_LEFT, "" },
-		{ K_STICK_RIGHT, "centerview" }, { K_SHOULDER_LEFT, "weapprev" },
-		{ K_SHOULDER_RIGHT, "weapnext" }, { K_DPAD_UP, "cmd help" },
-		{ K_DPAD_DOWN, "weaplast" }, { K_DPAD_LEFT, "invprev" },
-		{ K_DPAD_RIGHT, "invnext" }, { K_BTN_MISC1, "toggleconsole" },
-		{ K_TRIG_LEFT, "+speed" }
-	};
+	static const int cleared[] = { K_STICK_LEFT };
+	kp_row_t want[K_LAST];
 
 	kp_setup();
 	kp_bind_rows(kp_stock, KP_N(kp_stock));
 	kp_bind_rows(kp_pad, KP_N(kp_pad));
-	kp_round_trip(KEYPRESET_PAD, want, KP_N(want));
+	T_EQ_INT(kp_want(KEYPRESET_PAD, cleared, KP_N(cleared), want), 15);
+	kp_round_trip(KEYPRESET_PAD, want, 15);
 	kp_teardown();
 }
 
@@ -900,7 +958,7 @@ TEST(keypreset_undo_keeps_a_later_binding)
 
 	for (i = 0; i < 13; i++)
 	{
-		Key_SetBinding(kp_wasd_over_stock[i].key, "say mine");
+		Key_SetBinding(kp_plan.changes[i].key, "say mine");
 	}
 
 	T_EQ_INT(KeyPreset_Undo(&kp_plan), 0);

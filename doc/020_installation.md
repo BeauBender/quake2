@@ -332,7 +332,8 @@ the commands were written or not, `joy_autobind` turns to `0`
 on purpose later stays unbound. A binding is never replaced; a button
 that already holds its own default does not count as the person's. The
 bindings are saved in `config.cfg` like any other. The table is in
-*src/client/input/padmap.c* and unit-tested (*tests/unit/test_padmap.c*).
+*src/client/input/padmap.c*, and *tests/unit/test_keypreset.c* compares the
+two row for row.
 
 Setting `joy_autobind 1` again does not by itself bring the defaults
 back: nothing is filled while any controller button holds a binding of
@@ -389,7 +390,7 @@ now and what it will do); "apply" writes them and "back" writes nothing.
 "undo the layout" on the page before puts the keys back, until the
 options menu is left or the game directory changes. This section
 is their tables, which *src/client/input/keypreset.c* holds and
-*tests/unit/test_keypreset.c* checks row for row. A preset binds keys only
+*tests/unit/test_keypreset.c* compares with them row for row. A preset binds keys only
 and sets no cvar; the mouse turns the view by `freelook` and `sensitivity`
 as before. It covers the keyboard and mouse keys, but not Esc, `` ` ``, `~`
 and `^` (the menu and the console), nor the controller's buttons. A preset
