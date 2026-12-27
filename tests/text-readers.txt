@@ -27,6 +27,7 @@ scripts/ci-checks.sh|1|git diff --no-renames --no-relative --name-only -z 'HEAD^
 scripts/ci-select.sh|2|git cat-file blob ...|tests/ci-map.txt and tests/ci-checks.txt
 scripts/dedupe-runbook-index.sh|2|docs/runbook|tests/check-runbook-dedupe.sh runs it, in the short check
 scripts/dedupe-runbook-index.sh|1|git cat-file blob "$sha:$index"|the same
+scripts/bench/adapters/quake2.sh|1|cp -R "$_qb_a" "$_qb_d/Quake2.app"|the built app
 scripts/ios-device.sh|2|cp -R "$sroot/$app" "${d:?}/Quake2.app"|scratch
 scripts/ios-device.sh|1|cp -R ../person.app/. ...|a message
 scripts/ios-device.sh|1|cp -R stuff/ios/profile-app ...|a message

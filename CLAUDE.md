@@ -13,7 +13,7 @@ GNU Make (`Makefile`) is the only build system. On macOS the client and renderer
 ```sh
 make                      # all: client, server, game, ref_metal -> release/ (server and game alone where there is no Metal)
 make ref_metal            # the native Metal renderer, the only one, macOS only -> release/ref_metal.dylib (+ ref_metal.metallib)
-make macos-app            # Quake2.app (client, game, ref_metal; Game Mode keys), macOS only and not in `all` -> build/<release|debug>/Quake2.app; the default build only (make refuses STATIC_MODULES=1); MACOS_BUNDLE_ID, MACOS_MIN
+make macos-app            # "Portmanbeau Quake II.app" (client, game, ref_metal; Game Mode keys), macOS only and not in `all` -> "build/<release|debug>/Portmanbeau Quake II.app"; the default build only (make refuses STATIC_MODULES=1); MACOS_BUNDLE_ID, MACOS_MIN
 make client game ref_metal # a subset; targets are independent
 make server               # q2ded dedicated server, no SDL
 make DEBUG=1              # -O0 -g, output goes to debug/ instead of release/

@@ -2928,8 +2928,65 @@ FS_FindGameData(void)
 }
 
 /*
+ * What to say about a folder that cannot be used, before the player chooses
+ * again. dir is empty when its path was too long.
+ */
+static void
+FS_WrongDataDirText(const char *dir, char *text, size_t len)
+{
+	static const char again[] = "Choose the folder that baseq2 is in. "
+		"Choose a folder that holds only Quake II, because the game can "
+		"load any folder in it as a mod, and a mod runs code.";
+	char pak[MAX_OSPATH + 32], shown[320];
+	const char *end = dir;
+
+	if (!FS_DataDirValid(dir))
+	{
+		Com_sprintf(text, len, "The path of that folder cannot be used. Move the "
+			"folder to another place, or give it a shorter name.\n\n%s", again);
+		return;
+	}
+
+	/* of a path too long for the window its end, from a whole letter on */
+	if (strlen(dir) >= sizeof(shown))
+	{
+		end += strlen(dir) - sizeof(shown) + 4;
+
+		while ((*end & 0xc0) == 0x80)
+		{
+			end++;
+		}
+	}
+
+	Com_sprintf(shown, sizeof(shown), "%s%s", (end == dir) ? "" : "...", end);
+
+	Com_sprintf(pak, sizeof(pak), "%s/%s/pak0.pak", dir, BASEDIRNAME);
+
+	if (Sys_IsFile(pak))
+	{
+		Com_sprintf(text, len, "The file baseq2/pak0.pak in this folder is damaged, "
+			"cannot be read, or is not from Quake II:\n%s\n\n%s", shown, again);
+		return;
+	}
+
+	Com_sprintf(pak, sizeof(pak), "%s/pak0.pak", dir);
+
+	if (Sys_IsFile(pak))
+	{
+		Com_sprintf(text, len, "This is the folder with pak0.pak itself:\n%s\n\n"
+			"It must be named baseq2. Choose the folder that it is in, one "
+			"step up. %s", shown, strstr(again, "Choose a "));
+		return;
+	}
+
+	Com_sprintf(text, len, "The game data is not in this folder:\n%s\n\n"
+		"It has no file baseq2/pak0.pak. %s", shown, again);
+}
+
+/*
  * Asks for the folder until one with the data is chosen, which is then used
- * and remembered. Else returns why there is none: the player declined, or
+ * and remembered. After a folder that cannot be used the window says what
+ * is wrong with it. Else returns why there is none: the player declined, or
  * the window failed.
  */
 dataDirAnswer_t
@@ -2957,6 +3014,7 @@ FS_AskGameData(fsAskDataDir_t ask)
 		}
 
 		Com_Printf("The game data is not in '%s'.\n", dir);
+		FS_WrongDataDirText(dir, text, sizeof(text));
 	}
 
 	return answer;

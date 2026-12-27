@@ -313,7 +313,7 @@ nothing), and `CL_ClearEffects` and `CL_ClearTEnts`, which the real `CL_ClearSta
 and which do nothing.
 `tests/unit/test_cbuf_lines.c` includes the real `cl_keyboard.c` in the same
 way, for the console, the chat and the keys (FIX487).
-`tests/unit/test_config_kept.c` runs the real `CL_WriteConfiguration` and
+`tests/unit/test_config_kept.c` holds which start is a first one (TASK394), runs the real `CL_WriteConfiguration` and
 the real key code of these two files in a child with a home directory of
 its own, so that `config.cfg` is written and loaded as in the game. It
 defines `fopen` for the whole suite, so that a test can have the reads of

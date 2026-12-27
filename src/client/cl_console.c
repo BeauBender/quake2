@@ -670,7 +670,7 @@ Con_DrawConsole(float frac)
 		Draw_StretchPic(bx, by, bw, bh, "conback");
 	}
 
-	Com_sprintf(version, sizeof(version), DISPLAYNAME " v%s", YQ2VERSION);
+	Com_sprintf(version, sizeof(version), DISPLAYNAME " v%s", APPVERSION);
 
 	verLen = strlen(version);
 

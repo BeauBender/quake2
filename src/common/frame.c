@@ -27,6 +27,10 @@
 #include "header/common.h"
 #include <setjmp.h>
 
+#ifdef __APPLE__
+#include <TargetConditionals.h>
+#endif
+
 cvar_t *developer;
 cvar_t *modder;
 cvar_t *timescale;
@@ -126,7 +130,7 @@ Qcommon_Buildstring(void)
 	const char* versionString;
 
 
-	versionString = va(DISPLAYNAME " v%s (" DISPLAYCREDIT ")", YQ2VERSION);
+	versionString = va(DISPLAYNAME " v%s (" DISPLAYCREDIT ")", APPVERSION);
 	verLen = strlen(versionString);
 
 	printf("\n%s\n", versionString);
@@ -402,6 +406,81 @@ Qcommon_ConfigMayBeWritten(void)
 static qboolean config_due;
 static int config_due_held;
 
+/* The Mac app's first start: the macOS client, and the unit tests, which
+   build no client. */
+#if defined(YQ2_UNIT_TESTS) || \
+	(!defined(DEDICATED_ONLY) && defined(TARGET_OS_OSX) && TARGET_OS_OSX)
+#define FIRST_START
+#endif
+
+#ifdef FIRST_START
+/*
+ * Whether dir, a directory the game writes in, has a config.cfg with
+ * something in it. One that cannot be read may have.
+ */
+static qboolean
+Qcommon_HasSaved(const char *dir)
+{
+	char path[MAX_OSPATH];
+	qboolean has;
+	FILE *f;
+
+	if (snprintf(path, sizeof(path), "%s/config.cfg", dir) >= (int)sizeof(path) || !Sys_IsFile(path))
+	{
+		return false;
+	}
+
+	f = Q_fopen(path, "rb");
+
+	if (!f)
+	{
+		return true;
+	}
+
+	has = (getc(f) != EOF) || ferror(f);
+	fclose(f);
+
+	return has;
+}
+
+/*
+ * The one decision about a start without saved settings (TASK394). Then,
+ * and only then, the game fills the screen at the display's own size
+ * (Qcommon_LoadConfigs). Settings are saved when the game's own folder has
+ * a config.cfg: of the mod that starts, or of the game without one. A
+ * config.cfg beside the game data is no such file: the old Quake II left
+ * one in almost every folder that a player can choose, with a mode for a
+ * screen of its time. A yq2.cfg, which a player puts there by hand, and a
+ * command line that names the mode or the window are choices, and get what
+ * they always got.
+ */
+static qboolean
+Qcommon_FirstStart(void)
+{
+	int i;
+
+	if (Cvar_VariableValue("dedicated") || Qcommon_HasSaved(FS_Gamedir()) ||
+		Qcommon_HasSaved(va("%s/../%s", FS_Gamedir(), BASEDIRNAME)) ||
+		FS_LoadFile("yq2.cfg", NULL) >= 0)
+	{
+		return false;
+	}
+
+	for (i = 1; i + 1 < COM_Argc(); i++)
+	{
+		const char *name = COM_Argv(i + 1);
+
+		if (!strcmp(COM_Argv(i), "+set") && (!strcmp(name, "vid_fullscreen") ||
+			!strcmp(name, "r_mode") || !strcmp(name, "gl_mode")))
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+#endif
+
 /*
  * Queues the lines of a load and runs them. held: Cbuf_ConfigBegins.
  */
@@ -411,6 +490,15 @@ Qcommon_LoadConfigs(qboolean gameStartUp, int held)
 	const char *start = "exec default.cfg\nexec yq2.cfg\nexec config.cfg\n";
 	const char *rest = "exec autoexec.cfg\n";
 	size_t len;
+
+#ifdef FIRST_START
+	/* Behind default.cfg and a config.cfg beside the game data, which have
+	   a small mode of 1997, and in front of autoexec.cfg, which wins. */
+	if (gameStartUp && Qcommon_FirstStart())
+	{
+		rest = "set vid_fullscreen 2\nset r_mode -2\nexec autoexec.cfg\n";
+	}
+#endif
 
 #ifndef DEDICATED_ONLY
 	/* Pin harness: a pin run depends on its scenario and command line
@@ -537,7 +625,7 @@ static qboolean checkForHelp(int argc, char **argv)
 		{
 			if (Q_stricmp(arg, helpArgs[h]) == 0)
 			{
-				printf(DISPLAYNAME " v%s (" DISPLAYCREDIT ")\n", YQ2VERSION);
+				printf(DISPLAYNAME " v%s (" DISPLAYCREDIT ")\n", APPVERSION);
 				printf("Most interesting commandline arguments:\n");
 				printf("-h or --help: Show this help\n");
 				printf("-cfgdir <path>\n");

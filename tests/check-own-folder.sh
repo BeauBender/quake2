@@ -81,7 +81,7 @@ run() # <binary directory> <home> <lines, a newline between them> <arguments>...
 	r_typed=$3
 	shift 3
 	(cd "${tmp:?}/empty" && HOME=$r_home exec perl "${tmp:?}/console.pl" "$r_typed" \
-		"$r_bin/q2ded" "$@" +set coop 1 +set deathmatch 0 +set maxclients 4) > "${tmp:?}/out" 2>&1 ||
+		"$r_bin/q2ded" "$@" +set ip 127.0.0.1 +set coop 1 +set deathmatch 0 +set maxclients 4) > "${tmp:?}/out" 2>&1 ||
 		{ echo "a start failed: $(tail -n 3 "${tmp:?}/out")"; return 1; }
 }
 up='=0 teams with 0 entities'

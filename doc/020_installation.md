@@ -537,8 +537,11 @@ checks it with `otool` and `nm` (CI's macOS job runs it).
 
 ### A macOS app bundle, and Game Mode
 
-`make macos-app` (macOS only; not part of `all`) builds `Quake2.app` into
-`build/release/` (`build/debug/` with `DEBUG=1`).
+`make macos-app` (macOS only; not part of `all`) builds
+`Portmanbeau Quake II.app` into `build/release/` (`build/debug/` with
+`DEBUG=1`). Its version is `APPVERSION` in *src/common/header/common.h*,
+which the window title and the console show too. Its icon is drawn by
+*stuff/macos/icon.c* as the app is built.
 `Contents/MacOS/` holds *quake2*, *ref_metal.dylib*, *ref_metal.metallib*
 and *baseq2/game.dylib*, where the engine looks for
 them (the directory of the executable); *Contents/Info.plist* comes from
@@ -549,7 +552,7 @@ turns Game Mode on for a full screen, frontmost app on Apple silicon with
 macOS 14 or later. The bundle has only the linker's ad hoc signature and is
 meant to be run where it was built, with `-datadir` and `-portable`:
 
-    build/release/Quake2.app/Contents/MacOS/quake2 -datadir /path/to/quake2 -portable +set vid_fullscreen 1
+    "build/release/Portmanbeau Quake II.app/Contents/MacOS/quake2" -datadir /path/to/quake2 -portable +set vid_fullscreen 1
 
 With `-portable`, *config.cfg* and the saves are written under
 *Contents/MacOS/baseq2/*. Running `make macos-app` again keeps them: it
@@ -561,14 +564,21 @@ wrote there.
 Opened with a double click, the app needs no option: when it finds no game
 data it says so and offers to choose the folder that *baseq2/* is in. A
 folder is refused when it has no *baseq2/pak0.pak*, or when that file is not
-a pack file, and Quit or Cancel ends the app. The choice is saved in *datadir.path* in the home directory (one line,
-the path; delete the file to forget it) and is used by every later start
+a pack file: the window then says what is wrong with the folder, and another
+one can be chosen. Quit or Cancel ends the app. The choice is saved in
+*datadir.path* in *~/Library/Application Support/Portmanbeau* (one line, the
+path; delete the file to forget it) and is used by every later start
 that finds no game data elsewhere, except with `-datadir`, `+set basedir`,
 `-portable` or as a dedicated server. Nothing is written to the chosen
 folder. Choose a folder that holds Quake II only: every folder in it can be
 loaded as a mod, and a mod runs code. The window opens only for a start
 through the Finder, the Dock or `open` without arguments; from a terminal or
 a script, missing data is an error message, as before.
+
+The first start, one with no saved settings, fills the screen at the
+display's own size. To change that, choose "video" in the main menu. The
+exact rule is under `vid_fullscreen` in
+[the list of cvars](040_cvarlist.md).
 
 `MACOS_BUNDLE_ID` sets the bundle identifier
 (`io.github.beaubender.portmanbeau`). `MACOS_MIN` (default 14.0) is
