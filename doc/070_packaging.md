@@ -122,7 +122,10 @@ the script of that commit, which judges its night.
 commit, makes the disk image and the text of the release in FOLDER. The
 image has the app, the licences and a short read-me. The script builds in a
 folder of its own, checks the finished image with
-*scripts/release-mac-check.sh*, and publishes nothing.
+*scripts/release-mac-check.sh*, and publishes nothing. macOS sometimes stands
+still while it makes the image. The script then ends that after two minutes,
+tries once more, and stops with "failed: making the disk image" when the second
+try stands still too: run it again.
 
 1. Run it before the tag is made (step 4 above) to try it. `--test` makes an
    image of a commit that is not releasable, with TEST in its name.

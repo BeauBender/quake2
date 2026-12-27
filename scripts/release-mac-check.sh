@@ -1,8 +1,10 @@
 #!/bin/bash
 # Looks at a finished disk image of the game, and refuses one that must not be
 # given to a player (TASK395, docs/runbook/TASK395.md). It reads the image and
-# changes nothing. scripts/release-mac.sh runs it on what it made; it can run
-# on any image, and on a folder with the same contents.
+# changes nothing in it. scripts/release-mac.sh runs it on what it made; it can
+# run on any image, and on a folder with the same contents. It needs cc and
+# scripts/lib/supervise.sh, supervise.c and supervise_group.h beside it: the
+# supervisor that limits hdiutil is built once, into the tool cache in the home folder.
 #   - Every file in it is one that the download has. So there is no game data
 #     and no file that a player or a build left; a file that starts as a game
 #     data file does is refused under an allowed name too.
@@ -44,11 +46,16 @@ image=$1 version=${2:-} commit=${3:-}
 for tool in codesign hdiutil otool plutil xattr; do
 	command -v "$tool" > /dev/null 2>&1 || { echo "$me: $tool not found" >&2; exit 1; }
 done
+. "$(dirname "$0")/lib/supervise.sh"
+SV_BIN=$(sv_path) || { echo "$me: there is no process supervisor" >&2; exit 1; }
+# disk ARGUMENT...: hdiutil, with a limit
+disk() { sv_run --timeout 120 --name hdiutil -- hdiutil "$@"; }
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/release-check.XXXXXX") || exit 1
 mounted=0
 cleanup()
 {
 	trap : HUP INT TERM
+	sv_stop
 	# a second Ctrl-C is ignored in a shell of its own: bash 3.2 complains when
 	# a trap is set to nothing while its signal is still being handled
 	(
@@ -58,7 +65,7 @@ cleanup()
 		# rmdir fails on a folder with something mounted in it, and nothing can be
 		# mounted in one that is gone: so only then is the rest removed
 		while [ "$mounted" = 1 ]; do
-			hdiutil detach -quiet "${tmp:?}/mnt" || hdiutil detach -quiet -force "${tmp:?}/mnt"
+			disk detach -quiet "${tmp:?}/mnt" || disk detach -quiet -force "${tmp:?}/mnt"
 			rmdir "${tmp:?}/mnt" 2> /dev/null && break
 			[ "$try" -lt 3 ] || { echo "$me: cannot detach ${tmp:?}/mnt" >&2; exit 1; }
 			try=$((try + 1))
@@ -84,8 +91,9 @@ else
 	top=$tmp/mnt
 	mkdir "$top" || exit 1
 	mounted=1
-	hdiutil attach -quiet -nobrowse -readonly -noautoopen -mountpoint "$top" "$image" < /dev/null ||
-		{ mounted=0; echo "$me: $image cannot be opened as a disk image" >&2; exit 1; }
+	# an attach that was ended may have opened it: then rmdir fails, and cleanup closes it
+	disk attach -quiet -nobrowse -readonly -noautoopen -mountpoint "$top" "$image" ||
+		{ ! rmdir "$top" 2> /dev/null || mounted=0; echo "$me: $image cannot be opened as a disk image" >&2; exit 1; }
 fi
 app="$name.app"
 in=$app/Contents
