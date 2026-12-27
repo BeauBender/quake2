@@ -2626,6 +2626,8 @@ SpeedFresh(const char *presentation, connstate_t state, qboolean attract)
 	Cvar_Get("r_anisotropic", "4", CVAR_ARCHIVE);
 	Cvar_Get("r_md5", "0", CVAR_ARCHIVE);
 	Cvar_Get("r_retexturing", "0", CVAR_ARCHIVE);
+	Cvar_Get("r_hdr", "0", CVAR_ARCHIVE);
+	Cvar_Set("r_hdr", "1");
 	Cvar_Get("r_vsync", "1", CVAR_ARCHIVE);
 	Cvar_Get("viewsize", "70", CVAR_ARCHIVE);
 	Cvar_Get("nextserver", "", 0);
@@ -2659,6 +2661,7 @@ SpeedRestore(void)
 {
 	Cbuf_Execute();
 	Optimize_SetSpeedShow(NULL);
+	Cvar_Set("r_hdr", "0");
 	Cmd_RemoveCommand("vid_restart");
 	Cmd_RemoveCommand("disconnect");
 	viddef.width = speed_width;
@@ -2724,6 +2727,7 @@ TEST(optimize_speed_measures_the_known_look)
 	T_EQ_STR(Cvar_VariableString("r_rt_ao"), "1");
 	T_EQ_STR(Cvar_VariableString("r_rt_water"), "1");
 	T_EQ_STR(Cvar_VariableString("r_rt_ao_rays"), "2");
+	T_EQ_STR(Cvar_VariableString("r_hdr"), "0");   /* the times that it is compared with are without (FIX534) */
 	T_EQ_STR(Cvar_VariableString("r_vsync"), "0");
 	T_EQ_STR(Cvar_VariableString("viewsize"), "100");
 	T_EQ_STR(Cvar_VariableString("r_presentation"), "0");

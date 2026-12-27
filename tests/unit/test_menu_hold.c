@@ -286,6 +286,53 @@ TEST(menu_view_follows_a_setting)
 	run(setting);
 }
 
+/* TASK381: the cvars in which the renderer reports are declared once (cvar_reports.h), and what a server's line may do
+   and what the view behind a menu does both follow from it. This says what the engine has to do with each of them, by
+   doing it: a row that is left out there, or answers otherwise, is red */
+static void
+reports(void *arg)
+{
+	static const struct { const char *name; qboolean refused; int scenes; } want[] = {
+		{ "r_metalfx_modes", true, 1 }, { "r_rt_available", true, 1 }, { "r_gpu", true, 1 }, { "r_hdr_headroom", true, 1 },
+		{ "r_rt_sun_sky", false, 1 },
+		{ "metal_view_size", false, 0 }, { "metal_presented", false, 0 }, { "metal_gpu_busy", false, 0 }, { "metal_rt_cost", false, 0 },
+	};
+
+	start("metal");
+	open_menu(true);
+
+	for (int i = 0; i < (int)ARRLEN(want); i++)
+	{
+		const char *const name = want[i].name;
+		int n;
+
+		Cvar_Get(name, "", 0);
+		frames(100, 16);
+		Cvar_SetByRenderer(name, "12345");
+
+		if ((n = frames(100, 16)) != want[i].scenes)
+		{
+			t_fail(__FILE__, __LINE__, "%s: the renderer reported in it, and the view behind the menu was drawn %d times, not %d",
+				name, n, want[i].scenes);
+		}
+
+		Cbuf_AddServerText(va("set %s 7\n", name));
+		Cbuf_Execute();
+
+		if (!strcmp(Cvar_VariableString(name), "12345") != want[i].refused)
+		{
+			t_fail(__FILE__, __LINE__, "%s: a server's line wrote it: %s", name, Cvar_VariableString(name));
+		}
+	}
+
+	T_EQ_INT(ARRLEN(want), ARRLEN(cvar_reports));	/* a new report says here what it does */
+}
+
+TEST(menu_view_and_what_the_renderer_reports)
+{
+	run(reports);
+}
+
 /* TASK382: the settings that Metal took over from the OpenGL 3.2 renderer. The ripple under water moves with the
    view's time: that stands still with the view, so the picture settles in a game that goes on, too */
 static int

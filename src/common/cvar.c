@@ -25,6 +25,7 @@
  */
 
 #include "header/common.h"
+#include "header/cvar_reports.h"
 
 cvar_t *cvar_vars;
 
@@ -580,8 +581,10 @@ Cvar_Get(const char *var_name, const char *var_value, int flags)
  */
 /* The cvars a server line may not write: the cvar side of the
    player-only registry (TASK284). A table here, by name, since cvar_t
-   crosses the game API and takes no new field;
-   tests/check-player-only-commands.sh holds it against its baseline. */
+   crosses the game API and takes no new field. The renderer's answers
+   about the GPU and the display, by which the menu picks what it saves,
+   are the rows of cvar_reports.h that say so (TASK381).
+   tests/check-player-only-commands.sh holds both against its baseline. */
 static const char *const cvar_playeronly[] = {
 	"nextserver",
 	"nextdemo",
@@ -591,11 +594,7 @@ static const char *const cvar_playeronly[] = {
 	"log_stats",          /* FIX435: stats.log, the same */
 	"rcon_password",      /* FIX454: a secret of the player's (Cvar_IsSecret) */
 	"rcon_address",       /* FIX454: where rcon sends it without a connection */
-	"r_metalfx_modes",    /* TASK193: the renderer's answers about the GPU, by which */
-	"r_rt_available",     /* the menu picks what it saves (Cvar_SetByRenderer) */
-	"r_gpu",              /* TASK374: the same */
 	"vid_gl3_taken",      /* TASK382: at 0 the next start writes the player's settings for Metal again */
-	"r_hdr_headroom",     /* FIX534: the same about the display */
 	"vid_gpu_speed",      /* TASK374: the speed measured on this device, by which the presets are picked */
 	"allow_download",     /* FIX531: which files of a server's the player takes */
 	"allow_download_maps",
@@ -612,6 +611,14 @@ Cvar_IsPlayerOnly(const char *var_name)
 	for (i = 0; i < sizeof(cvar_playeronly) / sizeof(cvar_playeronly[0]); i++)
 	{
 		if (!strcmp(var_name, cvar_playeronly[i]))
+		{
+			return true;
+		}
+	}
+
+	for (i = 0; i < sizeof(cvar_reports) / sizeof(cvar_reports[0]); i++)
+	{
+		if (cvar_reports[i].server && !strcmp(var_name, cvar_reports[i].name))
 		{
 			return true;
 		}

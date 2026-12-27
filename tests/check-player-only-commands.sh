@@ -10,7 +10,8 @@
 # not run is registered with Cmd_AddPlayerCommand (or one first argument of
 # it with Cmd_AddPlayerSubcommand), and Cmd_ExecuteLine refuses it in one
 # place; a cvar a server line may not write is an entry of cvar_playeronly[]
-# in src/common/cvar.c. This check reads every .c, .h, .m, .mm, .inc and .cpp
+# in src/common/cvar.c, or a row of cvar_reports[] in
+# src/common/header/cvar_reports.h that says so (TASK381). This check reads every .c, .h, .m, .mm, .inc and .cpp
 # file under src/, with comments removed, and fails when:
 #
 #  1. the registrations (command, local, subcommand and cvar lines) differ from the
@@ -506,6 +507,22 @@ scan_awk='
 				intable = 1
 			}
 
+			# the reports of the renderer: a row whose first answer, "server", is 1 (TASK381)
+			if (code ~ /cvar_reports\[\][ \t]*=/) {
+				inreports = 1
+			}
+
+			if (inreports) {
+				if (match(code, /"[^"]*"[ \t]*,[ \t]*1[ \t]*,/)) {
+					rest = substr(code, RSTART + 1)
+					sub(/".*/, "", rest)
+					print "cvar " rest
+				}
+				if (code ~ /}[ \t]*;/) {
+					inreports = 0
+				}
+			}
+
 			if (intable) {
 				rest = code
 				while (match(rest, /"[^"]*"/)) {
@@ -528,7 +545,7 @@ scandir() {
 	# table are read character by character; the registry's own file
 	# always names them, so an empty list is an error, never a pass
 	(cd "$1" && { sources; find src -type f -name '*.h'; } | sort |
-		xargs grep -l -E 'Cbuf_ExecutingServerText|Cmd_Add(Player|Local)|cvar_playeronly' |
+		xargs grep -l -E 'Cbuf_ExecutingServerText|Cmd_Add(Player|Local)|cvar_playeronly|cvar_reports' |
 		sort) > "${tmpd:?}/files" || true
 
 	if ! grep -qx 'src/common/cmdparser.c' "${tmpd:?}/files"; then
@@ -546,7 +563,7 @@ rescan() {
 	out="${2:?}/$(echo "$3" | tr / _)"
 	rm -f "${out:?}"
 
-	if ! (cd "$1" && grep -q -E 'Cbuf_ExecutingServerText|Cmd_Add(Player|Local)|cvar_playeronly' "$3"); then
+	if ! (cd "$1" && grep -q -E 'Cbuf_ExecutingServerText|Cmd_Add(Player|Local)|cvar_playeronly|cvar_reports' "$3"); then
 		return 0
 	fi
 
@@ -799,6 +816,12 @@ mutant nonliteral fail src/client/cl_main.c '
 # nextdemo dropped from the cvar table
 mutant cvar-dropped fail src/common/cvar.c '
 !/^\t"nextdemo",$/ { print }'
+
+# a report of the renderer that a server may write, and one left out (TASK381)
+mutant report-open fail src/common/header/cvar_reports.h '
+{ sub(/"r_gpu", 1,/, "\"r_gpu\", 0,"); print }'
+mutant report-dropped fail src/common/header/cvar_reports.h '
+!/"r_hdr_headroom"/ { print }'
 
 # the renderer name no longer held to a file name (FIX435)
 mutant renderer-any-name fail src/client/vid/vid.c '

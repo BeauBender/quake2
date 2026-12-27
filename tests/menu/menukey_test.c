@@ -171,12 +171,16 @@ Cvar_VariableString(const char *n)
 
 	for (int i = 0; video_real && i < VidRules_GfxNum(); i++)
 	{
-		const int mask = (VidRules_Platform() == VIDPLAT_VISIONOS) ? VIDMFX_OFF | VIDMFX_SPATIAL : VIDMFX_ALL;
-		const char *v = VidRules_GfxValue(VidRules_GfxFit(VIDGFX_BALANCED, 1, 0, 0, 1, mask), i, mask, 0);
-
-		if (v && !strcmp(n, VidRules_GfxRow(i)->cvar))
+		/* the name first: with the look worked out for every row of every read, that was nine tenths of this test's time */
+		if (!strcmp(n, VidRules_GfxRow(i)->cvar))
 		{
-			return v;
+			const int mask = (VidRules_Platform() == VIDPLAT_VISIONOS) ? VIDMFX_OFF | VIDMFX_SPATIAL : VIDMFX_ALL;
+			const char *v = VidRules_GfxValue(VidRules_GfxFit(VIDGFX_BALANCED, 1, 0, 0, 1, mask), i, mask, 0);
+
+			if (v)
+			{
+				return v;
+			}
 		}
 	}
 
