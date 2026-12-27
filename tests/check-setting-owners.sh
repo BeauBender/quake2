@@ -22,7 +22,8 @@
 # Refused: a write with no row; another count; a row for nothing, or twice; a
 # row with no reason; a name that does not go with its word, but for a "known:";
 # a "known:" where it does; "player" where the function reads a value in force
-# (Cvar_VariableValue, Cvar_VariableString, "->value", "->string"), and
+# (Cvar_VariableValue, Cvar_VariableString, "->value", "->string", also behind
+# an array's element or a function's result), and
 # "player-reads" where it does not; a word that the place may not have (place());
 # a function of cvar.c with "Set" in its name that goes with no word.
 #
@@ -30,7 +31,9 @@
 # tests say; a value in force that another function read (the walk of slice 1 of
 # the record is for that); a call through a pointer or a macro, whose own row
 # is where the name stands; a name that "##" puts together; a write into the
-# structure through a pointer that is not declared "cvar_t *name", or into its flags; and
+# structure through a pointer that is not declared "cvar_t *name" or stands in
+# brackets, through the result of a function other than Cvar_Get and Cvar_FindVar
+# or of a call that began on an earlier line, as "(*name).value", or into its flags; and
 # "->modified", which every reader of a setting clears. NOT read: the game
 # module (src/game), whose gi.cvar_set and gi.cvar_forceset come out in the two
 # rows of sv_game.c; a "set" in a text that is queued, which belongs to its line;
@@ -82,10 +85,14 @@ function done(    k) {
 		row[++rows] = file " " (fn == "" ? "-" : fn) " " k " " seen[k] " " (reads ? "reads" : "-")
 		if (k in field) of[rows] = field[k]
 	}
-	split("", seen); split("", field); reads = 0; fn = ""
+	split("", seen); split("", field); reads = 0; fn = ""; body = 0
 }
-FNR == 1 { done(); incom = 0; file = FILENAME; sub(/^.*\/tree\//, "", file) }
-{ line = strip($0) }
+# the result of Cvar_Get or Cvar_FindVar is a setting
+BEGIN { cvar[")"] = 1 }
+FNR == 1 { done(); incom = 0; held = ""; file = FILENAME; sub(/^.*\/tree\//, "", file) }
+{ line = held strip($0); held = "" }
+# what is done with it stands on the next line
+line ~ /->(value|string|latched_string)[ \t\r]*$/ && line !~ /^[ \t]*#/ { held = line " "; next }
 line ~ /cvar_t/ {
 	s = substr(line, index(line, "cvar_t"))
 	while (match(s, /\*[ \t]*[A-Za-z_][A-Za-z_0-9]*/)) {
@@ -111,15 +118,21 @@ line ~ /Cvar_/ {
 }
 line ~ /->(value|string|latched_string)/ {
 	s = line
-	while (match(s, /[A-Za-z_][A-Za-z_0-9]*->(value|string|latched_string)/)) {
+	gsub(/\[[^][]*\][ \t]*->/, "->", s)
+	while (match(s, /([A-Za-z_][A-Za-z_0-9]*|\)[ \t]*)->(value|string|latched_string)/)) {
 		w = substr(s, RSTART, RLENGTH); s = substr(s, RSTART + RLENGTH)
+		sub(/^\)[ \t]*/, ")", w)
 		if (s ~ /^[ \t]*(=[^=]|=$|\+\+|--|[-+*\/|&^]=)/) {
+			if (w ~ /^\)/ && line !~ /Cvar_(Get|FindVar)[ \t]*\(/) continue
 			at = index(w, "->")
 			seen[substr(w, at)]++
 			field[substr(w, at)] = field[substr(w, at)] " " substr(w, 1, at - 1)
 		} else if (w ~ /->(value|string)$/) reads = 1
 	}
 }
+index(line, "{") { body = 1 }
+# a declaration over several lines ends with its ";"
+fn != "" && !body && line ~ /;[ \t\r]*$/ { done() }
 line ~ /^}/ || (line ~ /^[^ \t#].*[;}][ \t\r]*$/) { done() }
 END {
 	done()
@@ -267,6 +280,10 @@ new="a write with no row. Who chose the value? Use "
 # one wrong write of each writer, as the record has them
 wrong player "$menu" '/^GyroModeFunc(/,/^}/s/SetValueByPlayer/SetValue/' "GyroModeFunc: Cvar_SetValue: ${new}Cvar_SetByPlayer"
 wrong player-reads-in-force "$menu" 's/Cvar_PlayersNumber("gyro_accel_lower_thresh")/Cvar_VariableValue("gyro_accel_lower_thresh")/' "GyroAcceThreshFunc: Cvar_SetValueByPlayer: the function reads a value in force"
+# the value in force through a function's result and through an array
+for v in 'Cvar_Get("crosshair", "0", CVAR_ARCHIVE)->value' 'Cvar_FindVar("crosshair")->value' 'atof(Cvar_FindVar("crosshair")->string)' 'm_cvars[i]->value'; do
+	wrong "player-reads $v" "$menu" "/^CrosshairFunc(/,/^}/s/\(Cvar_SetValueByPlayer(\"crosshair\", \).*;/\1$v);/" "CrosshairFunc: Cvar_SetValueByPlayer: the function reads a value in force"
+done
 wrong server src/client/cl_parse.c 's/Cvar_SetByServer("game"/Cvar_Set("game"/' "CL_ParseServerData: Cvar_Set: $new"
 wrong module src/server/sv_game.c '/^PF_CvarSet(/,/^}/s/Cvar_SetByGame(var_name, value, false)/Cvar_Set(var_name, value)/' "PF_CvarSet: Cvar_Set: $new"
 wrong nobody "$screen" 's/Cvar_SetByNobody("viewsize", "100")/Cvar_Set("viewsize", "100")/' "SCR_CalcVrect: Cvar_Set: $new"
@@ -288,6 +305,9 @@ static cvar_t *(*scr_set)(const char *, const char *) = Cvar_Set;' "-: Cvar_Set:
 wrong macro "$screen" '$a\
 #define SCR_SET(v) Cvar_Set("viewsize", v)' "-: Cvar_Set: $new"
 wrong direct "$screen" '/^SCR_CalcVrect(/,/^}/s/Cvar_SetByNobody("viewsize", "100")/scr_viewsize->value = 100/' "SCR_CalcVrect: ->value: $new"
+wrong direct-found "$screen" '/^SCR_CalcVrect(/,/^}/s/Cvar_SetByNobody("viewsize", "100")/Cvar_FindVar("viewsize")->value = 100/' "SCR_CalcVrect: ->value: $new"
+wrong direct-next-line "$screen" '/^SCR_CalcVrect(/,/^}/s/Cvar_SetByNobody("viewsize", "100")/scr_viewsize->value \/* the limit *\/\
+			= 100/' "SCR_CalcVrect: ->value: $new"
 wrong new-setter "$screen" 's/Cvar_SetByNobody("viewsize", "100")/Cvar_SetLimit("viewsize", "100")/' "SCR_CalcVrect: Cvar_SetLimit: goes with no writer"
 wrong window src/client/vid/glimp_sdl3.c 's/Cvar_SetValueByRenderer("r_mode", 4)/Cvar_SetValue("r_mode", 4)/' "GLimp_InitGraphics: Cvar_SetValue: ${new}Cvar_SetByNobody, or Cvar_SetByRenderer"
 wrong metal src/client/refresh/metal/rm_image.c '$a\
@@ -305,10 +325,14 @@ row menu-line 's/^nobody \(.* ConsoleFunc .* 1 \)known: /line \1/' 'ConsoleFunc:
 row module-elsewhere 's/^line \(.* SV_SetMaster_f \)/module \1/' 'SV_SetMaster_f: Cvar_Set: "module" is no writer for this file'
 row known-for-nothing 's/\( SCR_SizeUp_f Cvar_SetValue 1\) /\1 known: /' 'SCR_SizeUp_f: Cvar_SetValue: is how "line" writes'
 
-# harmless: a comment, a string, a comparison, a declaration, a read
+# harmless: a comment, a string, a comparison, a declaration, a read; and a
+# declaration over two lines before a function that writes
 mkdir -p "${tmpd:?}/tree/src/client"
 {
-	cat "$screen"
+	sed 's/^SCR_SizeUp_f(void)/SCR_New2(int a,\
+	int b);\
+void\
+&/' "$screen"
 	cat <<'EOC'
 extern cvar_t *Cvar_Set(const char *var_name, const char *value);
 static void
@@ -318,6 +342,8 @@ SCR_New(void)
 	   scr_viewsize->value = 1; */
 	Com_Printf("Cvar_Set(\"a\") /*"); // Cvar_Set("a", "1");
 	if (scr_viewsize->value == 1) { scr_viewsize->modified = false; }
+	if (scr_viewsize->value
+		== 1 || Cvar_FindVar("viewsize")->value == 1) { return; }
 }
 EOC
 } > "${tmpd:?}/tree/$screen"

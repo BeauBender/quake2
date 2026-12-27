@@ -37,7 +37,7 @@ nobody src/client/input/sdl3.c IN_Update Cvar_SetValue 4 known: "paused" is the 
 player-reads src/client/input/sdl3.c IN_Update Cvar_SetValueByPlayer 4 the calibration that the player asked for: numbers that were measured, none that was read
 derived src/client/input/sdl3.c IN_WriteJoyPreset Cvar_SetValueFrom 5 the speeds out of "joy_sensitivity"
 
-nobody src/client/keybind.c Key_PadDefaultsFill Cvar_Set 1 known: the mark that the buttons were filled once, saved; never in a server's line. A server's 1 stays a server's, and the mark is not saved then
+player src/client/keybind.c Key_PadDefaultsFill Cvar_SetByPlayer 1 the mark that the player's buttons were filled once, saved also where a server wrote it; decided from the own number, never in a server's line
 
 player src/client/menu/menu.c AlwaysRunFunc Cvar_SetValueByPlayer 1 the item's own value
 nobody src/client/menu/menu.c ConsoleFunc Cvar_Set 1 known: "paused" is the engine's state and in no file; written with the plain function

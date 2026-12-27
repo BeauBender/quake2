@@ -218,6 +218,13 @@ Three more writes took the wrong owner, and are mended with it:
   the player saves: the value that waits, or the one in force, or the own one under a
   server's.
 
+The check of slice 6 found one more, mended with it: `joy_autobind`, the mark that the
+controller's buttons were filled once (`Key_PadDefaultsFill` in `src/client/keybind.c`).
+The fill read the value in force and wrote the 0 with `Cvar_Set`: faults 2 and 5 again. A
+server's 1 filled a button that the player had emptied, and the own 0 was not saved. The
+fill is the player's own matter, so it asks `Cvar_PlayersNumber`, and the 0 is written with
+`Cvar_SetByPlayer`, also where only a server's value has to go from over an own 0.
+
 ## Decision 2: what a menu does
 
 1. **It shows the value in force.** That is what the player sees in the game.
@@ -365,7 +372,7 @@ the sentence.
   `player` that also reads a value in force, unless its row says `player-reads` and why
   no server's number gets in.
 - **What does not follow the record yet** has a row whose reason starts with `known:`.
-  There are 36. Seven are fault 9, the menu items of slice 4. Most of the others are the
+  There are 35. Seven are fault 9, the menu items of slice 4. Most of the others are the
   engine's own state, such as `paused` or the kind of game, written with `Cvar_Set`,
   `Cvar_FullSet` or into `cvar_t`. Such a row goes when the write is mended: the check
   refuses a `known:` that is none.
@@ -386,7 +393,8 @@ the sentence.
 | `lent` | the optimizer sets `timedemo` with `Cvar_Set`, beside two of its own: the count is wrong |
 | `line` | a new command calls `Cvar_SetByPlayer` |
 
-**Where it cannot see a wrong write.** It does not follow a value. If a menu reads the
+**Where it cannot see a wrong write.** The header of the check lists the forms of a write
+into `cvar_t` that it does not know. And it does not follow a value. If a menu reads the
 value in force into a variable or an item in one function and writes it in another,
 the check is green. So it is if the word in a row is false, or if a right function
 gets a wrong number. No check of the text finds those. The twin walk of slice 1 does
