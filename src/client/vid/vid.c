@@ -1376,6 +1376,8 @@ VID_Init(void)
 #if defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE
 	// The alert needs the video subsystem; the renderer is not loaded yet.
 	VID_CheckGameData();
+#elif defined(TARGET_OS_OSX) && TARGET_OS_OSX
+	FS_RequireGameData();
 #endif
 
 	// Load the renderer and get things going.
