@@ -34,7 +34,8 @@ fi
 . scripts/lib/supervise.sh
 sv=$(sv_path) || die "no process supervisor"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/video-page.XXXXXX") || die "no scratch directory"
-trap 'rm -rf "${scratch:?}"' EXIT
+_ok=0
+trap '_rc=$?; rm -rf "${scratch:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 trap 'exit 143' INT TERM HUP
 
 build() { # <commit> <name>
@@ -74,4 +75,4 @@ for size in 640x360 1920x1080; do
 			awk -v s="$size" -v n="$name" -v f="$fps" 'BEGIN { printf "%-10s %-7s %10.1f %9.3f\n", s, n, f, (f > 0) ? 1000 / f : 0 }'
 		done
 	done
-done
+done && _ok=1

@@ -65,7 +65,8 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/capacity-rerun.XXXXXX") || {
 	echo "$me: run $id attempt $attempt: skip: no temporary directory"
 	exit 0
 }
-trap 'rm -rf "${tmp:?}"' EXIT
+_ok=0
+trap '_rc=$?; rm -rf "${tmp:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 trap 'exit 1' HUP INT TERM
 
 # say DECISION REASON: the one log line, also to the step summary.
@@ -86,17 +87,20 @@ run_jq='[.run_attempt, .workflow_id, .event, (.head_branch // "")] | @tsv'
 if ! gh api "repos/$GH_REPO/actions/runs/$id" --jq "$run_jq" \
 	> "$tmp/run" < /dev/null; then
 	say skip "the run could not be read"
+	_ok=1
 	exit 0
 fi
 IFS=$tab read -r now wf event branch extra < "$tmp/run" || true
 case $now in '' | *[!0-9]*)
 	say skip "the run could not be read"
+	_ok=1
 	exit 0
 	;;
 esac
 attempt=$now
 case $wf in '' | *[!0-9]*)
 	say skip "the run could not be read"
+	_ok=1
 	exit 0
 	;;
 esac
@@ -110,6 +114,7 @@ ann_jq='.[] | select(.path == ".github" and .annotation_level == "failure") | .m
 if ! gh api --paginate "repos/$GH_REPO/actions/runs/$id/jobs?filter=latest&per_page=100" \
 	--jq "$jobs_jq" > "$tmp/jobs" < /dev/null; then
 	say skip "the jobs could not be read"
+	_ok=1
 	exit 0
 fi
 
@@ -117,21 +122,25 @@ n=0
 while read -r job acq rest; do
 	case $job in '' | *[!0-9]*)
 		say skip "a job line could not be read"
+		_ok=1
 		exit 0
 		;;
 	esac
 	if [ "$acq" != none ] || [ -n "$rest" ]; then
 		say skip "job $job got a runner or has steps"
+		_ok=1
 		exit 0
 	fi
 	# A job's id is the id of its check run, which holds the annotations.
 	if ! gh api --paginate "repos/$GH_REPO/check-runs/$job/annotations?per_page=100" \
 		--jq "$ann_jq" > "$tmp/ann" < /dev/null; then
 		say skip "job $job: its annotations could not be read"
+		_ok=1
 		exit 0
 	fi
 	if ! grep -Fq "$marker" "$tmp/ann"; then
 		say skip "job $job failed without the runner annotation"
+		_ok=1
 		exit 0
 	fi
 	n=$((n + 1))
@@ -139,26 +148,31 @@ done < "$tmp/jobs"
 
 if [ "$n" -eq 0 ]; then
 	say skip "no failed or cancelled job"
+	_ok=1
 	exit 0
 fi
 
 # The limit. A test that cannot compare the two numbers ends here too.
 if ! [ "$attempt" -le "$max_restarts" ]; then
 	say skip "the limit of $max_restarts restarts is reached"
+	_ok=1
 	exit 0
 fi
 case $event in '' | *[!a-z_]*)
 	say skip "the run's event is refused"
+	_ok=1
 	exit 0
 	;;
 esac
 case $branch in '' | *[!A-Za-z0-9._/-]*)
 	say skip "the run's branch name is refused"
+	_ok=1
 	exit 0
 	;;
 esac
 if [ -n "${extra:-}" ]; then
 	say skip "the run could not be read"
+	_ok=1
 	exit 0
 fi
 qbranch=$(printf '%s' "$branch" | sed 's,/,%2F,g')
@@ -169,24 +183,28 @@ qbranch=$(printf '%s' "$branch" | sed 's,/,%2F,g')
 if ! gh api "repos/$GH_REPO/actions/workflows/$wf/runs?branch=$qbranch&event=$event&per_page=5" \
 	--jq '.workflow_runs[].id' > "$tmp/runs" < /dev/null; then
 	say skip "the newer runs could not be read"
+	_ok=1
 	exit 0
 fi
 seen=0
 while read -r other rest; do
 	case $other in '' | *[!0-9]*)
 		say skip "the newer runs could not be read"
+		_ok=1
 		exit 0
 		;;
 	esac
 	[ "$other" = "$id" ] && seen=1
 	if [ "$other" -gt "$id" ]; then
 		say skip "superseded by run $other"
+		_ok=1
 		exit 0
 	fi
 done < "$tmp/runs"
 # An empty or partial listing is doubt: it must hold the run itself.
 if [ "$seen" != 1 ]; then
 	say skip "the run is not in its workflow's listing"
+	_ok=1
 	exit 0
 fi
 
@@ -200,6 +218,7 @@ now_at()
 now=$(now_at) || now=
 if [ "$now" != "$attempt" ]; then
 	say skip "the run is now at attempt ${now:-unknown}"
+	_ok=1
 	exit 0
 fi
 
@@ -208,9 +227,10 @@ if ! gh run rerun "$id" --failed < /dev/null; then
 	now=$(now_at) || now=
 	if [ "${now:-0}" -gt "$attempt" ]; then
 		say skip "somebody else started attempt $now"
+		_ok=1
 		exit 0
 	fi
 	say skip "gh run rerun failed"
 	exit 1
 fi
-say rerun "$n job(s) not acquired by a hosted runner, no steps; restart $attempt of $max_restarts"
+say rerun "$n job(s) not acquired by a hosted runner, no steps; restart $attempt of $max_restarts" && _ok=1

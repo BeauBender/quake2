@@ -30,7 +30,8 @@ cd "$(dirname "$0")/.." || exit 1
 export LC_ALL=C
 
 tmpd=$(mktemp -d "${TMPDIR:-/tmp}/noputenv.XXXXXX") || exit 1
-trap 'rm -rf "${tmpd:?}"' EXIT
+_ok=0
+trap '_rc=$?; rm -rf "${tmpd:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 trap 'exit 1' INT TERM
 
 # The awk program: each file with comments and literal contents blanked, one
@@ -180,4 +181,4 @@ chmod 644 "$mroot/src/zz_unread.c"; rm -f "$mroot/src/zz_unread.c"
 if [ "$fail" != 0 ]; then
 	exit 1
 fi
-echo "check-no-putenv: ok, $tree_count files, $m mutants and cases as wanted"
+echo "check-no-putenv: ok, $tree_count files, $m mutants and cases as wanted" && _ok=1

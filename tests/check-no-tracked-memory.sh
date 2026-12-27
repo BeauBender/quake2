@@ -67,7 +67,8 @@ chmod 700 "${tmp:?}"
 tmp=$(CDPATH='' cd "$tmp" && pwd)
 # Cleanup runs only on exit; a signal exits non-zero (and so cleans up)
 # instead of resuming with the scratch files gone.
-trap 'rm -rf "${tmp:?}"' EXIT
+_ok=0
+trap '_rc=$?; rm -rf "${tmp:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 trap 'exit 1' HUP INT TERM
 
 # A throwaway git directory made without templates (so no info/exclude)
@@ -462,3 +463,4 @@ selftest()
 [ -n "${NOMEM_SKIP_SELFTEST:-}" ] || ( selftest ) || exit 1
 check . || exit 1
 echo "$me: ok"
+_ok=1

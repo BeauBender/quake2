@@ -35,7 +35,8 @@ fail=0
 bad() { echo "check-input-gate: $*"; fail=1; }
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/input-gate.XXXXXX")
-trap 'rm -rf "${tmp:?}"' EXIT
+_ok=0
+trap '_rc=$?; rm -rf "${tmp:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 
 # strip <file>: the file with comments and string and character literals
 # blanked (the stripper of tests/check-ref-metal.sh)
@@ -212,4 +213,5 @@ check movegated IN_Move inverted removed renamed pp
 if [ "$fail" = 0 ]; then
 	echo "check-input-gate: ok (no use of Key_Event or Char_Event in src/client/input but ingate.c; $(echo $labels | wc -w | tr -d ' ') leaving cases, $(echo $plabels | wc -w | tr -d ' ') pause cases and IN_Move of $sdl gated; $mutants mutants refused)"
 fi
+_ok=1
 exit $fail

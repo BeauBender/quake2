@@ -132,7 +132,8 @@ for f in "$PRUNE" "$HOOK" "$WORKFLOW"; do
 done
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/pinsprune.XXXXXX") || exit 1
 tmp=$(cd "${tmp:?}" && /bin/pwd -P) || exit 1
-trap 'rm -rf "${tmp:?}"' EXIT
+_ok=0
+trap '_rc=$?; rm -rf "${tmp:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 trap 'exit 1' HUP INT TERM
 unset PINS_CARD_ROOT PINS_PRUNE_REPO BENCH_LOCK BENCH_LOCK_TOKEN BENCH_LOCK_CPU BENCH_LOCK_WAIT GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_CEILING_DIRECTORIES
 mkdir "$tmp/tpl"
@@ -849,4 +850,4 @@ if [ "$fail" -ne 0 ]; then
 	echo "$me: FAILED"
 	exit 1
 fi
-echo "$me: ok ($(echo $cases | tr ' ' ','); $mutants mutants caught)"
+echo "$me: ok ($(echo $cases | tr ' ' ','); $mutants mutants caught)" && _ok=1

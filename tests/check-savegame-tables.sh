@@ -18,7 +18,8 @@ export LC_ALL=C
 
 tables=src/game/savegame/tables
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/sgtables.XXXXXX")
-trap 'rm -rf "$tmp"' EXIT
+_ok=0
+trap '_rc=$?; rm -rf "$tmp"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 
 # Pairs of (list, name). The loader looks a pointer up only in the list for
 # its field (think -> fnentries_think, monsterinfo.stand ->
@@ -78,4 +79,5 @@ if [ -n "$stale" ]; then
 	fail=1
 fi
 [ "$fail" -eq 0 ] && echo "check-savegame-tables: ok ($(wc -l < "$tmp/assigned" | tr -d ' ') functions, $(wc -l < "$tmp/mmoves" | tr -d ' ') mmoves)"
+_ok=1
 exit "$fail"

@@ -66,7 +66,8 @@ export LC_ALL=C
 me=check-call-sites
 
 tmpd=$(mktemp -d "${TMPDIR:-/tmp}/callsites.XXXXXX")
-trap 'rm -rf "${tmpd:?}"' EXIT
+_ok=0
+trap '_rc=$?; rm -rf "${tmpd:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 trap 'exit 1' INT TERM
 
 cat > "${tmpd:?}/table" <<'EOF'
@@ -301,6 +302,7 @@ window "${1:-.}" || exit 1
 reports "${1:-.}" || exit 1
 if [ -n "${1:-}" ]; then
 	echo "$me: ok, rules only"
+	_ok=1
 	exit 0
 fi
 fail=0
@@ -544,3 +546,4 @@ writes report-none reports "$decl" '/^\t{ "/d' "TASK381: "
 
 [ "$fail" = 0 ] || exit 1
 echo "$me: ok, $(grep -c . "${tmpd:?}/table") rows, $m mutants refused"
+_ok=1

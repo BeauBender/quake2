@@ -60,7 +60,8 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/stopck.XXXXXX")
 tmp=$(CDPATH='' cd "${tmp:?}" && pwd -P)
 # A test override of kill or ps goes first, should a signal end the check
 # while one is defined (FIX171, round 2).
-trap 'unset -f kill ps 2> /dev/null || true; rm -rf "${tmp:?}"' EXIT
+_ok=0
+trap '_rc=$?; unset -f kill ps 2> /dev/null || true; rm -rf "${tmp:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 trap 'unset -f kill ps 2> /dev/null || true; exit 1' HUP INT TERM
 
 fail()
@@ -704,3 +705,4 @@ case $rc:$out in
 *) fail "with an undocumented cvar under src/, the hook exited $rc, not 2 naming tests/check-cvar-docs.sh; it printed: $out" ;;
 esac
 echo "$me: ok (the hook took $took; its timeout is $timeout s)"
+_ok=1

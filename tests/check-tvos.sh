@@ -69,7 +69,8 @@ export LC_ALL=C
 unset MAKEFLAGS GNUMAKEFLAGS MFLAGS
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/check-tvos.XXXXXX")
-trap 'rm -rf "${tmp:?}"' EXIT
+_ok=0
+trap '_rc=$?; rm -rf "${tmp:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 fail=0
 bad() { echo "check-tvos: $*"; fail=1; }
 
@@ -354,6 +355,7 @@ fi
 if [ "$(uname -s)" != Darwin ]; then
 	[ "${CHECK_TVOS_REQUIRE:-0}" != 1 ] || { echo "check-tvos: CHECK_TVOS_REQUIRE=1 and this is not macOS"; exit 1; }
 	echo "check-tvos: skipped: the tvOS build is macOS only (docs/decisions/0008)"
+	_ok=1
 	exit 0
 fi
 sdk=
@@ -363,11 +365,13 @@ fi
 if [ -z "$sdk" ] || [ ! -f "$sdk/SDKSettings.plist" ]; then
 	[ "${CHECK_TVOS_REQUIRE:-0}" != 1 ] || { echo "check-tvos: CHECK_TVOS_REQUIRE=1 and there is no tvOS simulator SDK (xcrun --sdk appletvsimulator --show-sdk-path)"; exit 1; }
 	echo "check-tvos: skipped: no tvOS simulator SDK (xcrun --sdk appletvsimulator --show-sdk-path)"
+	_ok=1
 	exit 0
 fi
 if ! xcrun --sdk iphonesimulator --show-sdk-path >/dev/null 2>&1; then
 	[ "${CHECK_TVOS_REQUIRE:-0}" != 1 ] || { echo "check-tvos: CHECK_TVOS_REQUIRE=1 and there is no iOS simulator SDK for the object-list comparison"; exit 1; }
 	echo "check-tvos: skipped: no iOS simulator SDK for the object-list comparison"
+	_ok=1
 	exit 0
 fi
 
@@ -803,3 +807,4 @@ if [ "$fail" != 0 ]; then
 	exit 1
 fi
 echo "check-tvos: ok ($(grep -c . "${tmp:?}/objs") objects for the tvOS simulator, platform 8, the iOS simulator's list)"
+_ok=1

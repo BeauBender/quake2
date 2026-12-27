@@ -24,6 +24,8 @@
 # Usage: PR_HEAD_SHA=... PR_HEAD_REPO=... GATE_WAIT_MINUTES=... \
 #            sh .github/scripts/wait-gated.sh
 set -u
+_ok=0
+trap '_rc=$?; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 me=wait-gated
 head=${PR_HEAD_SHA:-}
 tab=$(printf '\t')
@@ -31,6 +33,7 @@ tab=$(printf '\t')
 go()
 {
 	echo "$me: $1; the full suite runs"
+	_ok=1
 	exit 0
 }
 
@@ -61,4 +64,4 @@ while :; do
 	fi
 	[ "$(date +%s)" -lt "$end" ] || go "no gated ref after $GATE_WAIT_MINUTES min"
 	sleep 60
-done
+done && _ok=1

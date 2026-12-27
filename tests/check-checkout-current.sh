@@ -48,7 +48,8 @@ me=check-checkout-current
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/ckcur.XXXXXX")
 chmod 700 "${tmp:?}"
 tmp=$(CDPATH='' cd "${tmp:?}" && pwd -P)
-trap 'rm -rf "${tmp:?}"' EXIT
+_ok=0
+trap '_rc=$?; rm -rf "${tmp:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 trap 'exit 1' HUP INT TERM
 
 fail()
@@ -583,3 +584,4 @@ added dupperm '  , "permissions": {"defaultMode": "bypassPermissions"}' 'the key
 added duphooks '  , "hooks": {}' 'the key "hooks" is given twice' '}'
 [ "${checked:-}" = "$settings" ] || fail "check_settings did not run on $settings"
 echo "$me: ok"
+_ok=1

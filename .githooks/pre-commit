@@ -47,6 +47,7 @@ fi
 diff=$(mktemp "${TMPDIR:-/tmp}/pre-commit.XXXXXX")
 # A shell error must still refuse; bash 3.2 loses the status in an EXIT
 # trap, so only the normal end of the script may exit 0.
+_ok=0
 trap 'rm -f "$diff"; [ "${_ok:-}" = 1 ] || exit 1' EXIT
 if ! git diff --cached -U0 --text --no-color --no-ext-diff --no-textconv > "$diff"; then
 	echo "pre-commit: cannot read the staged diff"

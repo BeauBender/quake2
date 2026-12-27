@@ -22,6 +22,8 @@
 #
 # Usage: sh .github/scripts/harness-select.sh
 set -u
+_ok=0
+trap '_rc=$?; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 me=harness-select
 
 # decide <true|false>: write the decision and exit.
@@ -32,6 +34,7 @@ decide()
 	else
 		printf 'run=%s\n' "$1" || exit 1
 	fi
+	_ok=1
 	exit 0
 }
 
@@ -48,4 +51,4 @@ if [ -z "$sel" ]; then
 	decide false
 fi
 echo "$me: the selector chose $(printf '%s\n' "$sel" | wc -l | tr -d ' ') harness checks; the harness job runs:" $sel
-decide true
+decide true && _ok=1

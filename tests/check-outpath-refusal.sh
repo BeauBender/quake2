@@ -87,7 +87,8 @@ export P_PROBE P_WALK_SH P_WALK_PY
 # pins.sh's scratch_outside_git picks its own: under TMPDIR, then /tmp,
 # then /var/tmp, the first that bench_outside_repo accepts
 T=
-trap '[ -z "${T:-}" ] || rm -rf "${T:?}"' EXIT
+_ok=0
+trap '_rc=$?; [ -z "${T:-}" ] || rm -rf "${T:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 for base in "${TMPDIR:-/tmp}" /tmp /var/tmp; do
@@ -367,3 +368,4 @@ if [ "$fails" -ne 0 ]; then
 	exit 1
 fi
 echo "check-outpath-refusal: one output-path refusal per language; every case and mutant ok"
+_ok=1

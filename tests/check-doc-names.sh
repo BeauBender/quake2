@@ -64,7 +64,8 @@ fail=0
 bad() { echo "check-doc-names: $*"; fail=1; }
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/docnames.XXXXXX")
-trap 'rm -rf "${tmp:?}"' EXIT
+_ok=0
+trap '_rc=$?; rm -rf "${tmp:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 
 # ---- Rule 1
 grep -rhoE 'BENCH_[A-Z0-9_]+' scripts | sort -u > "$tmp/vars"
@@ -235,3 +236,4 @@ fi
 
 [ "$fail" -eq 0 ] || exit 1
 echo "check-doc-names: ok"
+_ok=1

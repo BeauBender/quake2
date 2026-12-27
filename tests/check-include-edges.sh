@@ -238,7 +238,8 @@ echo "check-include-edges: $nedges edges, all listed with a reason"
 [ "$root" = . ] || exit 0
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/incedges.XXXXXX")
-trap 'rm -rf "${tmp:?}"' EXIT
+_ok=0
+trap '_rc=$?; rm -rf "${tmp:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 trap 'exit 1' INT TERM
 
 # the scratch copy: the client's sources but refresh/, which is read as a target only
@@ -319,3 +320,4 @@ edges "${tmp:?}/m" | grep -qxF 'src/client/cl_view.c|src/client/sound/header/a b
 [ "$fail" = 0 ] || exit 1
 [ "$mutants" = 12 ] || { echo "check-include-edges: $mutants of 12 mutants refused"; exit 1; }
 echo "check-include-edges: $mutants of 12 mutants refused"
+_ok=1

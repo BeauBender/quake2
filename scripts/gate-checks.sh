@@ -335,7 +335,8 @@ gate_run_checks() {
 		echo "$me: cannot make a scratch directory for the logs" >&2
 		return 2
 	}
-	trap gate_cleanup EXIT
+	_ok=0
+	trap '_rc=$?; gate_cleanup; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 	trap 'exit 129' HUP
 	trap 'exit 130' INT
 	trap 'exit 143' TERM
@@ -405,3 +406,4 @@ gate_run_checks() {
 }
 
 gate_run_checks "$@"
+_ok=1

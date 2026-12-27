@@ -543,6 +543,7 @@ case_start() {
 	CASE_PIDS=
 	# $$ is the check's main shell, in a subshell too
 	CASE_SELF=$(exec sh -c 'echo "$PPID"')
+	_ok=0 # whoever runs the case sets it when the case has passed
 	trap case_end EXIT
 	on_signal # without it a subshell that a signal ends runs no EXIT trap
 }
@@ -577,6 +578,7 @@ case_end() {
 	[ "$R" = "$REAL" ] || _cm=${R##*/}
 	# shellcheck disable=SC2086 # no word for the real tree
 	left_none "$CASE_LOOK" "${E##*/}" "${E##*/}" $_cm || _ce=1
+	[ "$_ok" = 1 ] || [ "$_ce" != 0 ] || _ce=1
 	exit "$_ce"
 }
 
@@ -647,6 +649,7 @@ cleanup() {
 	rm -rf "${tmp:?}" 2> /dev/null || { chmod -R u+rwx "${tmp:?}" || :; rm -rf "${tmp:?}"; } || _ok=
 	[ "${_ok:-}" = 1 ] || exit "${STOPPED:-1}"
 }
+_ok=0
 trap cleanup EXIT
 on_signal
 
@@ -934,6 +937,7 @@ no_proof() {
 	echo "$me: $1"
 	[ -n "$MUTANT" ] || exit 1
 	: > "${tmp:?}/no-proof"
+	_ok=1
 	exit 0
 }
 # mutant_test <test>[:<part>]: the test of a mutant, false when it refuses
@@ -945,12 +949,12 @@ mutant_test() {
 	cd "$REAL/../.." || return 1
 	case $1 in
 	*:*)
-		(PART=${1#*:} && "${1%%:*}") || return 1
+		(PART=${1#*:} && "${1%%:*}" && _ok=1) || return 1
 		[ ! -e "${tmp:?}/no-proof" ] || return 0
 		: > "${tmp:?}/part-passed"
 		;;
 	esac
-	"${1%%:*}"
+	"${1%%:*}" && _ok=1
 }
 # caught_by <test>[:<part>]: how the last mutant's line names it
 caught_by() {
@@ -972,7 +976,7 @@ parts() {
 		esac
 		command -v "${_pt}_$_pn" > /dev/null || no_proof "$_pt: there is no function for its part $_pn"
 		_pd=$(mktemp -d "${tmp:?}/$_pt-$_pn.XXXXXX") || no_proof "cannot make a directory for $_pt"
-		(fails=0; fresh "${_pd##*/}"; "${_pt}_$_pn" ${_pa:+"$_pa"} && [ "$fails" -eq 0 ]) || {
+		(fails=0; fresh "${_pd##*/}"; "${_pt}_$_pn" ${_pa:+"$_pa"} && [ "$fails" -eq 0 ] && _ok=1) || {
 			[ -z "$MUTANT" ] || exit 1
 			bad "$_pt: part $_pn failed"
 		}
@@ -2079,7 +2083,8 @@ stop_plant_end() {
 	while read -r _sp _si; do if pid_same "$_sp" "$_si"; then kill -s KILL "$_sp"; fi; done < "${tmp:?}/stop/plant"
 }
 t_lock_stop_end() {
-	trap stop_plant_end EXIT
+	_ok=0
+	trap '_rc=$?; stop_plant_end; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 	on_signal
 	_se=0
 	(STOP_PLANT=1 && t_lock_stop) > "${tmp:?}/stop-end.out" 2>&1 || _se=$?
@@ -2136,6 +2141,7 @@ t_stopped() {
 			printf '%s %s\n' "$_pp" "$(pid_id "$_pp")" > "${E:?}/../../plant"
 			_n=0
 			while [ "$_n" -lt 600 ]; do sleep 0.1; _n=$((_n + 1)); done
+			_ok=1 # never signalled: status 0, which is not the 143 wanted below
 		)
 	) > "${E:?}/out" 2>&1 &
 	_h=$!
@@ -2192,6 +2198,7 @@ t_end_look() {
 		case_start
 		CASE_LIVE="$_v@an_older_walk" CASE_WAIT=0 CASE_LOOK=0
 		PATH=${E:?}/bin:$PATH
+		_ok=1 # so that only case_end's own answer can fail this
 		exit 0
 	) > "${E:?}/out" 2>&1 || _st=$?
 	pid_running "$_v" || bad "look: with no answer from ps, case_end signalled pid $_v on an older walk's word"
@@ -3216,7 +3223,8 @@ t_lock_bridge_status() {
 	fresh "${_bd##*/}"
 	BS_LIST=${E:?}/procs
 	: > "${BS_LIST:?}"
-	trap 'bridge_status_end' EXIT
+	_ok=0
+	trap '_rc=$?; bridge_status_end; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 	# the forged holder's pid= and child= are this test's own shell
 	_sp=$$
 	mkdir -p "${E:?}/state/lock"
@@ -5416,7 +5424,7 @@ if [ -z "$only$WORKER" ]; then
 	cases_called tests/check-bench.sh t_ "$all" || exit 1
 fi
 run_case() {
-	(cd "$REAL/../.." && "$1")
+	(cd "$REAL/../.." && "$1" && _ok=1)
 }
 
 # ---- The whole check: its workers (PERF8). -----------------------------
@@ -5516,8 +5524,8 @@ if [ -n "$only" ]; then
 		echo "$me: failed:$failed"
 		exit 1
 	fi
-	_ok=1
 	echo "$me: ok ($all; no mutants)"
+	_ok=1
 	exit 0
 fi
 if [ "$WORKER" = cases ]; then
@@ -5570,15 +5578,16 @@ if [ -z "$WORKER" ]; then
 		;;
 	esac
 
-	_ok=1
 	if [ -n "$mskip" ]; then
 		nskip=$(($(wc -l < "${WDIR:?}/skipped")))
 		echo "$me: ok (every test; $nskip mutants made and not run: CHECK_BENCH_MUTANTS=0, no file they edit changed)"
+		_ok=1
 		exit 0
 	fi
 	# counted from what each said, and the comparison of the edits
 	nref=$(($(grep -l "^$me: mutant .*: caught by " "${WDIR:?}"/*/out | wc -l) + 1))
 	echo "$me: ok ($ncase cases, $nref mutants refused)"
+	_ok=1
 	exit 0
 fi
 # mutant <name> <file under scripts/bench> <old> <new> <test>[:<part>]
@@ -5708,6 +5717,8 @@ self_edit() {
 	lit "${tmp:?}/self.sh" "$_so" "$_sw" || { echo "$me: $_sf does not hold the text to change"; return 1; }
 	. "${tmp:?}/self.sh"
 }
+# FIX459: what case_end finds left does not fail the case
+self_mutant case-end-unread case_end '"${E##*/}" $_cm || _ce=1' '"${E##*/}" $_cm || :' t_end_look 'case_end did not fail (status 0)' || mfail=1
 # FIX354: the long waits kept after a signal, by the check that t_stopped
 # stops alone: this one's own clean-up has the gate's 10 s too (FIX499).
 self_mutant long-waits stop_soon '	CASE_WAIT=2' '	case $tmp in *-sub) return 0 ;; esac; CASE_WAIT=2' t_stopped 'still ran; the scratch directory is left;' || mfail=1

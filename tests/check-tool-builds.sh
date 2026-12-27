@@ -78,7 +78,8 @@ bad() {
 }
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/toolbuilds.XXXXXX") || exit 1
-trap 'rm -rf "${tmp:?}"' EXIT
+_ok=0
+trap '_rc=$?; rm -rf "${tmp:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 
 HELPER=scripts/pins/build-tool.sh
 WANT="-std=gnu99 -O2 -Wall -Wextra -Werror"
@@ -371,4 +372,5 @@ if [ "$fail" = 0 ]; then
 else
 	echo "$me: FAIL"
 fi
+_ok=1
 exit "$fail"
