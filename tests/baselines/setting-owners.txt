@@ -43,9 +43,9 @@ player src/client/menu/menu.c AlwaysRunFunc Cvar_SetValueByPlayer 1 the item's o
 nobody src/client/menu/menu.c ConsoleFunc Cvar_Set 1 known: "paused" is the engine's state and in no file; written with the plain function
 player src/client/menu/menu.c CrosshairColorFunc Cvar_SetValueByPlayer 3 the three parts of the item's colour
 player src/client/menu/menu.c CrosshairFunc Cvar_SetValueByPlayer 1 the item's own value
-player src/client/menu/menu.c DMFlagCallback Cvar_SetValue 1 known: the choice of an item, in no file; the player's with slice 4 of the record (fault 9)
+player-reads src/client/menu/menu.c DMFlagCallback Cvar_SetValueByPlayer 1 the item's bit; the page shows every other bit as well, and the whole number under them
 player src/client/menu/menu.c DownloadCallback Cvar_SetValueByPlayer 5 the item's own value, one of five items
-player src/client/menu/menu.c EasyGameFunc Cvar_ForceSet 1 known: the choice of an item, in no file; the player's with slice 4 of the record (fault 9)
+player src/client/menu/menu.c EasyGameFunc Cvar_ForceSetByPlayer 1 the item's own value
 player src/client/menu/menu.c FreeLookFunc Cvar_SetValueByPlayer 1 the item's own value
 player src/client/menu/menu.c GyroAcceThreshFunc Cvar_SetValueByPlayer 1 the upper threshold, from the two own numbers
 player src/client/menu/menu.c GyroAccelerationFunc Cvar_SetValueByPlayer 1 the item's own value
@@ -53,20 +53,20 @@ player src/client/menu/menu.c GyroLocalRollFunc Cvar_SetValueByPlayer 1 the item
 player src/client/menu/menu.c GyroModeFunc Cvar_SetValueByPlayer 1 the item's own value
 player src/client/menu/menu.c GyroSpaceFunc Cvar_SetValueByPlayer 1 the item's own value
 player src/client/menu/menu.c HandednessCallback Cvar_SetValueByPlayer 1 the item's own value
-player src/client/menu/menu.c HardGameFunc Cvar_ForceSet 1 known: the choice of an item, in no file; the player's with slice 4 of the record (fault 9)
-player src/client/menu/menu.c HardpGameFunc Cvar_ForceSet 1 known: the choice of an item, in no file; the player's with slice 4 of the record (fault 9)
+player src/client/menu/menu.c HardGameFunc Cvar_ForceSetByPlayer 1 the item's own value
+player src/client/menu/menu.c HardpGameFunc Cvar_ForceSetByPlayer 1 the item's own value
 player-reads src/client/menu/menu.c InvertSpeed Cvar_SetValueByPlayer 1 the player's own speed with the item's sign; what is read goes to the item
 player src/client/menu/menu.c LookstrafeFunc Cvar_SetValueByPlayer 1 the item's own value
 back src/client/menu/menu.c M_FieldToCvar Cvar_SetBack 1 the text of a field, the player's once they edited it
 nobody src/client/menu/menu.c M_ForceMenuOff Cvar_Set 1 known: "paused" is the engine's state and in no file; written with the plain function
 nobody src/client/menu/menu.c M_PushMenu Cvar_Set 1 known: "paused" is the engine's state and in no file; written with the plain function
-player src/client/menu/menu.c MediumGameFunc Cvar_ForceSet 1 known: the choice of an item, in no file; the player's with slice 4 of the record (fault 9)
+player src/client/menu/menu.c MediumGameFunc Cvar_ForceSetByPlayer 1 the item's own value
 player-reads src/client/menu/menu.c MusicFunc Cvar_SetValueByPlayer 2 the item's step; what is read says only whether the music has to start
 back src/client/menu/menu.c PlayerConfig_MenuClose Cvar_SetBack 1 the skin that was shown, the player's once they picked one
 nobody src/client/menu/menu.c PlayerConfig_MenuInit Cvar_SetByNobody 1 the limit of "hand"
 player src/client/menu/menu.c RateCallback Cvar_SetValueByPlayer 1 the item's own value, out of a table
-player src/client/menu/menu.c StartGame Cvar_SetValue 2 known: the choice of an item, in no file; the player's with slice 4 of the record (fault 9)
-player src/client/menu/menu.c StartServerActionFunc Cvar_SetValue 9 known: the choice of an item, in no file; the player's with slice 4 of the record (fault 9)
+player src/client/menu/menu.c StartGame Cvar_SetValueByPlayer 2 the kind of game that the player starts
+player src/client/menu/menu.c StartServerActionFunc Cvar_SetValueByPlayer 9 what the page's items say
 player src/client/menu/menu.c StickLayoutFunc Cvar_SetValueByPlayer 1 the item's own value
 player src/client/menu/menu.c TouchControlsFunc Cvar_SetValueByPlayer 1 the item's own value
 player src/client/menu/menu.c TouchSwapFunc Cvar_SetValueByPlayer 1 the item's own value

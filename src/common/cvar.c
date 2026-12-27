@@ -358,6 +358,7 @@ typedef struct cvar_saved_s
 static cvar_saved_t *cvar_saved;
 
 static qboolean Cvar_SetVar(cvar_t *var, const char *value, qboolean force);
+static void Cvar_EngineGaveFlags(const char *var_name, int flags);
 
 /*
  * Whose the next write is, if it changes the value: of the line that runs,
@@ -552,6 +553,7 @@ Cvar_Get(const char *var_name, const char *var_value, int flags)
 	if (var)
 	{
 		var->flags |= flags;
+		Cvar_EngineGaveFlags(var_name, flags);
 		var->default_string = Cvar_CopyString(var->default_string, var_value);
 	}
 	else
@@ -688,6 +690,7 @@ typedef struct cvar_serverdefault_s
 	char *name;
 	char *value; /* the value that created the cvar */
 	int owner;   /* whose line did, a TEXT_* (FIX456) */
+	int flags;   /* those that only a server's line gave it (Cvar_Set_f) */
 } cvar_serverdefault_t;
 
 static cvar_serverdefault_t *cvar_serverdefaults;
@@ -964,10 +967,10 @@ Cvar_FreeServerMarks(void)
 	}
 }
 
-static const cvar_serverdefault_t *
+static cvar_serverdefault_t *
 Cvar_FindServerDefault(const char *var_name)
 {
-	const cvar_serverdefault_t *d;
+	cvar_serverdefault_t *d;
 
 	for (d = cvar_serverdefaults; d; d = d->next)
 	{
@@ -978,6 +981,19 @@ Cvar_FindServerDefault(const char *var_name)
 	}
 
 	return NULL;
+}
+
+/* the engine registers the cvar: these flags are its own now, also where a
+   server's line had given them before */
+static void
+Cvar_EngineGaveFlags(const char *var_name, int flags)
+{
+	cvar_serverdefault_t *d = Cvar_FindServerDefault(var_name);
+
+	if (d)
+	{
+		d->flags &= ~flags;
+	}
 }
 
 /* A cvar just created: where the value is a server's (Cvar_NoteWriter), so
@@ -1055,8 +1071,8 @@ Cvar_NoteWriter(const cvar_t *var, const char *replaced)
 		/* a menu's write, say, over the server's: the server's next
 		   line does not replace the value that is kept. What the engine or
 		   the renderer makes of the server's number is no such choice
-		   (FIX508, TASK379) */
-		if (found && !cvar_nobodys)
+		   (FIX508, TASK379), and one that waits is over nothing yet */
+		if (found && !cvar_nobodys && !var->latched_string)
 		{
 			(*found)->replaced[0] = '\0';
 		}
@@ -1628,18 +1644,27 @@ Cvar_SetValueByRenderer(const char *var_name, float value)
  * A value the cvar had before, with the one who had written it: whose is what
  * Cvar_ServerWrote said of it then. A server's counts as another server's, as
  * with Cvar_SetBack (FIX455). Unlike Cvar_Set also inside a line, whose source is
- * not the writer (TASK335). A write that was refused, or that waits latched,
- * changes no owner. So it is not for a latched cvar: a server's value that has
- * to wait counts as the player's once the cvar takes it.
+ * not the writer (TASK335). A write that was refused changes no owner. One of
+ * the player's that waits latched is theirs once the cvar takes it, as a typed
+ * one is (Cvar_NoteWriter). A server's is not: it is not for a latched cvar.
  */
 static void
-Cvar_PutBackFor(const char *var_name, const char *value, int whose, qboolean item)
+Cvar_PutBackFor(const char *var_name, const char *value, int whose, qboolean item, qboolean force)
 {
 	const float was = Cvar_VariableValue(var_name);
-	const cvar_t *var = Cvar_Set(var_name, value);
+	const cvar_t *var = Cvar_Set2(var_name, value, force);
 
 	if (!var || strcmp(var->string, value))
 	{
+		cvar_servermark_t **found = var ? Cvar_FindServerMark(var->name) : NULL;
+
+		if (found && whose == TEXT_PLAYER && var->latched_string &&
+			!strcmp(var->latched_string, value))
+		{
+			(*found)->waits = true;
+			(*found)->restored = false;
+		}
+
 		return;
 	}
 
@@ -1656,7 +1681,7 @@ Cvar_PutBackFor(const char *var_name, const char *value, int whose, qboolean ite
 void
 Cvar_PutBack(const char *var_name, const char *value, int whose)
 {
-	Cvar_PutBackFor(var_name, value, whose, false);
+	Cvar_PutBackFor(var_name, value, whose, false, false);
 }
 
 /*
@@ -1713,19 +1738,32 @@ Cvar_PutBackWhole(const char *var_name, const char *value, int whose, const cvar
  * which leaves the page (TASK368). Inside a server's line it is only
  * Cvar_Set: no key was pressed, and the server owns what its line writes.
  * A write that was refused, or that waits latched, leaves the old value in
- * the cvar, and so its mark too.
+ * the cvar, and so its mark too, until the cvar takes the one that waits.
  */
-void
-Cvar_SetByPlayer(const char *var_name, const char *value)
+static void
+Cvar_SetChosen(const char *var_name, const char *value, qboolean force)
 {
 	if (Cbuf_ExecutingServerText())
 	{
-		Cvar_Set(var_name, value);
+		Cvar_Set2(var_name, value, force);
 	}
 	else
 	{
-		Cvar_PutBackFor(var_name, value, TEXT_PLAYER, true);
+		Cvar_PutBackFor(var_name, value, TEXT_PLAYER, true, force);
 	}
+}
+
+void
+Cvar_SetByPlayer(const char *var_name, const char *value)
+{
+	Cvar_SetChosen(var_name, value, false);
+}
+
+/* the same with Cvar_ForceSet: a latched cvar takes it at once */
+void
+Cvar_ForceSetByPlayer(const char *var_name, const char *value)
+{
+	Cvar_SetChosen(var_name, value, true);
 }
 
 void
@@ -2146,7 +2184,9 @@ Cvar_Set_f(void)
 
 	if (c == 4)
 	{
-		int flags;
+		const qboolean servers = Cbuf_ExecutingServerText() != TEXT_PLAYER;
+		cvar_serverdefault_t *d;
+		int flags, kept = 0;
 		cvar_t *var;
 
 		if (!strcmp(Cmd_Argv(3), "a"))
@@ -2197,7 +2237,7 @@ Cvar_Set_f(void)
 			/* the name of the game directory changes back when the
 			   connection ends, and a server's flag would stay on
 			   the player's (Cvar_RestoreGame, FIX454) */
-			if (game && Cbuf_ExecutingServerText())
+			if (game && servers)
 			{
 				flags = 0;
 			}
@@ -2214,7 +2254,23 @@ Cvar_Set_f(void)
 			return;
 		}
 
-		Cvar_FullSet(firstarg, Cmd_Argv(2), flags);
+		/* The player's flag takes the place of the others. A server's is
+		   added to those that the player or the engine gave (TASK379): only
+		   what a server gave to a cvar of its own goes. */
+		d = Cvar_FindServerDefault(firstarg);
+
+		if (servers && var)
+		{
+			kept = var->flags & ~(d ? d->flags : 0);
+		}
+
+		Cvar_FullSet(firstarg, Cmd_Argv(2), kept | flags);
+		d = Cvar_FindServerDefault(firstarg);
+
+		if (d)
+		{
+			d->flags = servers ? (flags & ~kept) : 0;
+		}
 	}
 	else
 	{

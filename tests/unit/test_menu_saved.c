@@ -1136,6 +1136,86 @@ TEST(menu_starts_a_level_during_a_servers_line)
 	tm_teardown();
 }
 
+/* TASK379: what the player chooses for a new game is theirs, over a server's values (M5, M6 of the page of TASK379):
+   the skill at once, also in a running game, and what waits for the next game (maxclients, say) once it is taken */
+TEST(menu_the_choices_for_a_new_game_are_the_players)
+{
+	static const struct { void (*open)(void); const char *item; int key; const char *cvars[8], *values[8]; } rows[] = {
+		{M_Menu_Game_f, "easy", K_ENTER, {"skill", "deathmatch", "coop"}, {"0", "0", "0"}},
+		{M_Menu_Game_f, "medium", K_ENTER, {"skill", "deathmatch", "coop"}, {"1", "0", "0"}},
+		{M_Menu_Game_f, "hard", K_ENTER, {"skill", "deathmatch", "coop"}, {"2", "0", "0"}},
+		{M_Menu_Game_f, "hard+", K_ENTER, {"skill", "deathmatch", "coop"}, {"3", "0", "0"}},
+		{M_Menu_DMOptions_f, "falling damage", K_LEFTARROW, {"dmflags"}, {"24"}},	/* the server's 16 and the item's 8 */
+		{M_Menu_StartServer_f, " begin", K_ENTER,
+			{"maxclients", "timelimit", "fraglimit", "singleplayer", "deathmatch", "coop"}, {"6", "6", "6", "0", "1", "0"}},
+	};
+	static const char *const latched[] = {"skill", "maxclients", "deathmatch", "coop", "singleplayer"};
+	const int state = Com_ServerState();
+
+	/* what these tests start with, a server's line that runs as the key is read, or no game here */
+	for (size_t i = 0; i < ARRLEN(rows) * 2 * 2; i++)
+	{
+		const int n = i / 4;
+		const tm_page_t page = {"", rows[n].open};
+		int flags[ARRLEN(latched)];
+
+		tm_setup();
+		Cvar_Get("dmflags", "0", 0);
+
+		for (int k = 0; k < 8 && rows[n].cvars[k]; k++)
+		{
+			const char *name = rows[n].cvars[k];
+
+			Cvar_Get(name, "1", 0);
+			tm_server(name, !strcmp(name, "dmflags") ? "16" : !strcmp(name, "deathmatch") ? "1" :
+				!strcmp(name, "coop") ? "0" : !strcmp(name, "skill") && n < 4 ? "5" : "6");
+		}
+
+		for (size_t k = 0; k < ARRLEN(latched); k++)
+		{
+			cvar_t *var = Cvar_Get(latched[k], "0", 0);
+
+			flags[k] = var->flags;
+			var->flags |= CVAR_LATCH;
+		}
+
+		Com_SetServerState((i & 1) ? 2 : 0);	/* ss_game or ss_dead of server.h */
+		T_REQUIRE(tm_open(&page) && tm_goto(rows[n].item));
+		tm_loading = (i & 2) ? TEXT_BOTH : TEXT_PLAYER;
+		tm_key(rows[n].key);
+		tm_loading = TEXT_PLAYER;
+
+		if (n < 4)
+		{
+			T_EQ_STR(Cvar_VariableString("skill"), rows[n].values[0]);
+			T_EQ_INT(Cvar_ServerWrote("skill"), TEXT_PLAYER);
+		}
+
+		tm_leave(&page, false);
+		Cvar_GetLatchedVars();
+
+		for (int k = 0; k < 8 && rows[n].cvars[k]; k++)
+		{
+			const char *name = rows[n].cvars[k];
+
+			if (strcmp(Cvar_VariableString(name), rows[n].values[k]) || Cvar_ServerWrote(name))
+			{
+				t_fail(__FILE__, __LINE__, "\"%s\" in state %d: %s is \"%s\", want \"%s\", owner %d", rows[n].item,
+					Com_ServerState(), name, Cvar_VariableString(name), rows[n].values[k], Cvar_ServerWrote(name));
+			}
+		}
+
+		Com_SetServerState(state);
+
+		for (size_t k = 0; k < ARRLEN(latched); k++)
+		{
+			Cvar_FindVar(latched[k])->flags = flags[k];
+		}
+
+		tm_teardown();
+	}
+}
+
 /* a list that a pointer's press moved is the player's too, where the menu writes it later: with "apply", or when it
    closes */
 TEST(menu_a_pointers_press_is_saved)

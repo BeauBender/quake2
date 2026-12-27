@@ -4756,8 +4756,8 @@ StartGame(void)
 	/* disable updates and start the cinematic going */
 	cl.servercount = -1;
 	M_ForceMenuOff();
-	Cvar_SetValue("deathmatch", 0);
-	Cvar_SetValue("coop", 0);
+	Cvar_SetValueByPlayer("deathmatch", 0);
+	Cvar_SetValueByPlayer("coop", 0);
 
 	Cbuf_AddText("loading ; killserver ; wait ; newgame\n");
 	cls.key_dest = key_game;
@@ -4766,28 +4766,28 @@ StartGame(void)
 static void
 EasyGameFunc(void *data)
 {
-	Cvar_ForceSet("skill", "0");
+	Cvar_ForceSetByPlayer("skill", "0");
 	StartGame();
 }
 
 static void
 MediumGameFunc(void *data)
 {
-	Cvar_ForceSet("skill", "1");
+	Cvar_ForceSetByPlayer("skill", "1");
 	StartGame();
 }
 
 static void
 HardGameFunc(void *data)
 {
-	Cvar_ForceSet("skill", "2");
+	Cvar_ForceSetByPlayer("skill", "2");
 	StartGame();
 }
 
 static void
 HardpGameFunc(void *data)
 {
-	Cvar_ForceSet("skill", "3");
+	Cvar_ForceSetByPlayer("skill", "3");
 	StartGame();
 }
 
@@ -5810,25 +5810,25 @@ StartServerActionFunc(void *self)
 		float capturelimit;
 
 		capturelimit = (float)strtod(s_capturelimit_field.buffer, (char **)NULL);
-		Cvar_SetValue("capturelimit", ClampCvar(0, capturelimit, capturelimit));
+		Cvar_SetValueByPlayer("capturelimit", ClampCvar(0, capturelimit, capturelimit));
 	}
 
-	Cvar_SetValue("maxclients", ClampCvar(0, maxclients, maxclients));
-	Cvar_SetValue("timelimit", ClampCvar(0, timelimit, timelimit));
-	Cvar_SetValue("fraglimit", ClampCvar(0, fraglimit, fraglimit));
+	Cvar_SetValueByPlayer("maxclients", ClampCvar(0, maxclients, maxclients));
+	Cvar_SetValueByPlayer("timelimit", ClampCvar(0, timelimit, timelimit));
+	Cvar_SetValueByPlayer("fraglimit", ClampCvar(0, fraglimit, fraglimit));
 	M_FieldToCvar(&s_hostname_field, "hostname");
 
-	Cvar_SetValue("singleplayer", 0);
+	Cvar_SetValueByPlayer("singleplayer", 0);
 
 	if ((s_rules_box.curvalue < 2) || M_IsGame("rogue"))
 	{
-		Cvar_SetValue("deathmatch", (float)!s_rules_box.curvalue);
-		Cvar_SetValue("coop", (float)s_rules_box.curvalue);
+		Cvar_SetValueByPlayer("deathmatch", (float)!s_rules_box.curvalue);
+		Cvar_SetValueByPlayer("coop", (float)s_rules_box.curvalue);
 	}
 	else
 	{
-		Cvar_SetValue("deathmatch", 1); /* deathmatch is always true for rogue games */
-		Cvar_SetValue("coop", 0); /* This works for at least the main game and both addons */
+		Cvar_SetValueByPlayer("deathmatch", 1); /* deathmatch is always true for rogue games */
+		Cvar_SetValueByPlayer("coop", 0); /* This works for at least the main game and both addons */
 	}
 
 	spot = NULL;
@@ -6373,7 +6373,7 @@ setvalue:
 	/* the page that opens asks for the line under it alone */
 	if (f)
 	{
-		Cvar_SetValue("dmflags", (float)flags);
+		Cvar_SetValueByPlayer("dmflags", (float)flags);
 	}
 
 	Com_sprintf(dmoptions_statusbar, sizeof(dmoptions_statusbar),
