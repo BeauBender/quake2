@@ -8712,6 +8712,123 @@ TEST(vidpage_every_row_keeps_the_players_choice)
 	gs_video_end();
 }
 
+/* TASK335: every row of every page behind "Video" that moves, as each platform: a step of it either way shows there and then, with no restart and
+   on the same page, or it wrote one of the six settings that Metal reads as it starts, and leaving the page restarts the
+   renderer once. Either way the page under it is there after it, and no row waits for "apply" but those of gs_no_rows */
+TEST(vidpage_every_row_applies_with_no_apply)
+{
+	static const char *const at_start[] = { "vid_gamma", "gl1_intensity", "gl1_minlight", "r_presentation", "r_md5", "r_retexturing" };
+	static gs_path_t pages[16];
+	int rows = 0, left[ARRLEN(at_start)] = { 0 };
+
+	for (size_t t = 0; t < ARRLEN(gs_plats); t++)
+	{
+		const int num = gs_walk_pages(gs_plats[t], pages);
+
+		for (int p = 0; p < num; p++)
+		{
+			qboolean moved = false;
+
+			for (int i = 0, items = 1; i < items * 3; i++)	/* each row one step down, one up, two up */
+			{
+				const menuframework_s *page, *under;
+				const menucommon_s *it;
+				char what[128];
+				int want = 0, wrote = 0;
+
+				gs_walk_open(gs_plats[t]);
+				gs_walk_to(&pages[p]);
+				items = gs_menu->nitems;
+				it = gs_menu->items[i / 3];
+				if ((it->type != MTYPE_SLIDER && it->type != MTYPE_SPINCONTROL) || gs_no_row(it))
+				{
+					continue;
+				}
+				snprintf(what, sizeof(what), "platform %d, \"%s\" of \"%s\", %s", gs_plats[t], it->name, pages[p].title,
+					(i % 3 == 0) ? "one down" : (i % 3 == 1) ? "one up" : "two up");
+				if ((it->flags & QMF_GRAYED) && gs_walk_hdr)
+				{
+					gs_walk_hdr = false;	/* once more, with HDR off */
+					i--;
+					continue;
+				}
+				gs_walk_hdr = true;
+				page = gs_menu;
+				under = gs_under[gs_depth - 1];
+				gs_restarts = 0;
+				gs_menu->cursor = i / 3;
+				moved = (i % 3) ? moved : false;
+				if (!Menu_SlideItem(gs_menu, (i % 3) ? 1 : -1))
+				{
+					if (i % 3 == 2 && !moved)
+					{
+						t_fail(__FILE__, __LINE__, "%s: the row does not move", what);
+					}
+					continue;
+				}
+				moved = true;
+				if (i % 3 == 2)
+				{
+					gs_frame();
+					gs_menu->draw(gs_menu);
+					Menu_SlideItem(gs_menu, 1);
+				}
+				gs_frame();
+				T_REQUIRE(gs_menu == page);
+				gs_menu->draw(gs_menu);
+				for (int k = 0; k < gs_nwere; k++)
+				{
+					if (!strcmp(Cvar_VariableString(gs_were[k].name), gs_were[k].value))
+					{
+						continue;
+					}
+					wrote++;
+					if (VidRules_Applies(gs_were[k].name, "metal") == VIDAPPLY_APPLY)
+					{
+						t_fail(__FILE__, __LINE__, "%s wrote %s, which waits for \"apply\"", what, gs_were[k].name);
+					}
+					for (size_t s = 0; s < ARRLEN(at_start); s++)
+					{
+						if (!strcmp(gs_were[k].name, at_start[s]))
+						{
+							want = 1;
+							left[s]++;
+						}
+					}
+				}
+				if (!wrote || gs_restarts)
+				{
+					t_fail(__FILE__, __LINE__, "%s: %d settings written, %d restarts, with the page open", what, wrote, gs_restarts);
+				}
+				gs_leave();
+				if (gs_restarts != want || gs_menu != under)
+				{
+					t_fail(__FILE__, __LINE__, "%s: %d restarts for %d as it is left%s", what, gs_restarts, want,
+						(gs_menu != under) ? ", and another page than the one under it" : "");
+				}
+				while (gs_menu)
+				{
+					gs_leave();
+				}
+				if (gs_restarts != want)
+				{
+					t_fail(__FILE__, __LINE__, "%s: %d restarts for %d with every page left", what, gs_restarts, want);
+				}
+				rows++;
+			}
+		}
+	}
+	for (size_t s = 0; s < ARRLEN(at_start); s++)
+	{
+		if (!left[s])
+		{
+			t_fail(__FILE__, __LINE__, "no row wrote %s", at_start[s]);
+		}
+	}
+	T_CHECK(rows > 100);
+	gs_video_end();
+}
+
 /* the same with every row of every page moved in one visit: the list of what they moved has room for all */
 TEST(vidpage_every_row_in_one_visit)
 {
