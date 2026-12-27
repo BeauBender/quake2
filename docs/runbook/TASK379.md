@@ -2,7 +2,7 @@
 
 Card #1651. [Record 0021](../decisions/0021-who-owns-a-line-and-a-setting.md) has the model, the
 faults and the slices. The record, its slices 2, 3 and 5 and the repair of two crashes of
-the music landed together, as one change. This page says how the tables of the record were
+the music landed together, as one change. Slice 6, the check, came later. This page says how the tables of the record were
 made, and which slices are built.
 
 ## What was read
@@ -170,8 +170,57 @@ and the shape of particles, their soft edge, the brightness of the world and of 
 and the ripple under water turned off. Nothing else of the file is lost, and each can be
 set again under Metal's name. The limit stays; the record says why.
 
+## The check of the writers
+
+`tests/check-setting-owners.sh` is slice 6. Its table,
+`tests/baselines/setting-owners.txt`, has 136 rows. A new write needs a row there:
+`tests/check-setting-owners.sh --list` prints what the source has, and Decision 3 of the
+record says which function to use. It takes about 2 s with its 34 mutants (M6, 2026-12-27),
+so it is one of the gate's quick checks.
+
+Four writes were found that the record did not name. Two places have a `known:` row and are
+not mended, and the third is:
+
+| Where | What is so |
+|---|---|
+| `SCR_TouchPics` in `cl_screen.c` | a crosshair above 3 is made 3 in the structure itself. The text keeps the player's number, so `config.cfg` does too |
+| `R_SetLightLevel` and `R_DrawAliasModel` of Metal | the light at the player goes to the client in the structure of `r_lightlevel` |
+| `Key_PadDefaultsFill` in `keybind.c` | mended. `joy_autobind 0` was written with `Cvar_Set`. Over a server's 1 it stayed the server's by row C6 and was not saved, and the server's 1 filled a button again that the player had emptied |
+
+The fill asks for the player's own number now (`Cvar_PlayersNumber`). `Cvar_OwnString` would
+say "" where no own value is known, and that would be "do not fill"; the number falls back to
+the default, 1. So a server's 1 fills nothing over an own 0, and a server's 0 keeps the
+defaults from nobody. The 0 is written as the player's (`Cvar_SetByPlayer`), also where it
+stood under a server's value already. Red before, in `tests/unit/test_keybind.c`:
+
+| Test | Red line |
+|---|---|
+| `keybind_pad_autobind_own_zero_holds_under_a_servers_one` | `kb_pad_defaults(&total) == total - 1: got 15, want 14`, and `saved == "set joy_autobind \"0\"\n": got ""` |
+| `keybind_pad_autobind_own_one_fills_under_a_servers` | `kb_pad_defaults(&total) == total: got 0, want 15`, and the same line of the saved 0 |
+
+A third, `keybind_pad_autobind_off_is_not_rewritten`, was green before too: without a server
+an own `0.0` stays as it was typed.
+
+One thing follows from row C4 of the record. Where the own number is 0 and a server has set
+1, a typed `set joy_autobind 1` changes nothing: the value stays the server's, and the next
+controller fills nothing. With `set joy_autobind 0` typed first, the 1 is the player's. Run
+in a unit test that was not kept: 0 of 15 buttons filled without the 0, 15 of 15 with it.
+`doc/040_cvarlist.md` says so where it tells how to get the defaults back.
+
+**What the check learned after its review.** A read through a function's result
+(`Cvar_FindVar("crosshair")->value`) or an array's element counts as a read. So does a
+write through the result of `Cvar_Get` or `Cvar_FindVar` as a write, and one whose `=`
+stands on the next line. A declaration over several lines ends with its `;`; before, the
+writes of the next function were listed under its name.
+
 ## Not shown
 
+- Where a server writes `joy_autobind` and no controller is opened after that, `config.cfg`
+  has no line for it, as for every setting that a server named (rule 8 of the record). The
+  next start then has the default 1 and may fill an emptied button. Run in a unit test that
+  was not kept, with the next start imitated by a reset to the default: no line was saved,
+  and the emptied button was filled. `doc/040_cvarlist.md` says it too. The repair above
+  holds from the moment a controller is opened.
 - Of the later change: the measurement itself was not run with a save in it. The test
   lends each setting as the measurement does. The step and the line in one frame were run
   for "anisotropy"; every row that acts at once goes through the same functions. The

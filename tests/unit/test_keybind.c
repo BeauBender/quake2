@@ -820,6 +820,104 @@ TEST(keybind_pad_autobind_keeps_server_unbind_of_default)
 	kb_pad_teardown();
 }
 
+/* The line of joy_autobind that config.cfg would have, "" for none. */
+static void
+kb_pad_saved(char *out, size_t len)
+{
+	char path[MAX_OSPATH], line[1024];
+	FILE *f;
+
+	out[0] = 0;
+	snprintf(path, sizeof(path), "%s/t_kb_cvars.cfg", t_tmpdir());
+	remove(path);
+	Cvar_WriteVariables(path);
+	f = fopen(path, "r");
+	T_REQUIRE(f != NULL);
+
+	while (fgets(line, sizeof(line), f))
+	{
+		if (!strncmp(line, "set joy_autobind ", 17))
+		{
+			Q_strlcpy(out, line, len);
+		}
+	}
+
+	fclose(f);
+}
+
+/* TASK379: the pad was filled once and the player emptied a button. A
+   server's 1 fills it no second time, and the player's 0 is saved. */
+TEST(keybind_pad_autobind_own_zero_holds_under_a_servers_one)
+{
+	char saved[64], line[64];
+	const char *cmd;
+	int k, total;
+
+	kb_pad_setup();
+	T_REQUIRE(PadMap_Default(0, &k, &cmd));
+	player_line("set joy_autobind 1\n");
+	Key_PadDefaultsFill(true);
+	T_EQ_INT(kb_pad_defaults(&total), total);
+	kb_pad_saved(saved, sizeof(saved));
+	T_EQ_STR(saved, "set joy_autobind \"0\"\n");
+
+	snprintf(line, sizeof(line), "t_kb_bindnum %d \"\"\n", k);
+	player_line(line);
+	T_EQ_INT(kb_pad_defaults(&total), total - 1);
+
+	server_line("set joy_autobind 1\n");
+	T_CHECK(Cvar_ServerWrote("joy_autobind"));
+
+	/* the touch pad is no reason to write */
+	Key_PadDefaultsFill(false);
+	T_EQ_STR(Cvar_VariableString("joy_autobind"), "1");
+
+	Key_PadDefaultsFill(true);
+	T_EQ_INT(kb_pad_defaults(&total), total - 1);
+	T_CHECK(!Cvar_ServerWrote("joy_autobind"));
+	kb_pad_saved(saved, sizeof(saved));
+	T_EQ_STR(saved, "set joy_autobind \"0\"\n");
+
+	kb_pad_teardown();
+}
+
+/* The other way round: no number of a server's keeps the defaults from a
+   player who never had them, and the 0 after the fill is the player's. */
+TEST(keybind_pad_autobind_own_one_fills_under_a_servers)
+{
+	static const char *const servers[] = {"0", "5"};
+	char saved[64];
+	int i, total;
+
+	for (i = 0; i < 2; i++)
+	{
+		kb_pad_setup();
+		player_line("set joy_autobind 1\n");
+		server_line(va("set joy_autobind %s\n", servers[i]));
+		T_CHECK(Cvar_ServerWrote("joy_autobind"));
+
+		Key_PadDefaultsFill(true);
+		T_EQ_INT(kb_pad_defaults(&total), total);
+		T_CHECK(!Cvar_ServerWrote("joy_autobind"));
+		kb_pad_saved(saved, sizeof(saved));
+		T_EQ_STR(saved, "set joy_autobind \"0\"\n");
+		kb_pad_teardown();
+	}
+}
+
+/* Without a server an own number that means 0 stays as the player wrote it. */
+TEST(keybind_pad_autobind_off_is_not_rewritten)
+{
+	int total;
+
+	kb_pad_setup();
+	player_line("set joy_autobind 0.0\n");
+	Key_PadDefaultsFill(true);
+	T_EQ_INT(kb_pad_defaults(&total), 0);
+	T_EQ_STR(Cvar_VariableString("joy_autobind"), "0.0");
+	kb_pad_teardown();
+}
+
 /* Called from a server's line, the fill does nothing. */
 TEST(keybind_pad_autobind_not_under_server_text)
 {
