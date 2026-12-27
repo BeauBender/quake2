@@ -102,7 +102,8 @@ WITH_SYSTEMWIDE:=no
 # MUST NOT be surrounded by quotation marks!
 WITH_SYSTEMDIR:=""
 
-# Enable XDG directories support
+# Enable XDG directories support. No effect on a Mac, where the folder is
+# always ~/Library/Application Support/Portmanbeau.
 WITH_XDG:=yes
 
 # METAL_SHADERS
@@ -366,7 +367,8 @@ endif
 ifneq (x$(shell printf '%s' '$(subst ',,$(MACOS_BUNDLE_ID))' | LC_ALL=C grep -E -x '[A-Za-z0-9][A-Za-z0-9.-]*'),$(if $(MACOS_BUNDLE_ID),x$(MACOS_BUNDLE_ID)))
 $(error MACOS_BUNDLE_ID may hold letters, digits, dots and hyphens only, not "$(MACOS_BUNDLE_ID)")
 endif
-MACOS_APP := $(BUILDDIR)/Quake2.app
+# the file name is the name in the Finder and the Dock
+MACOS_APP := $(BUILDDIR)/Portmanbeau Quake II.app
 ifeq ($(MACOS_APP_MODE),1)
 MACOS_ROOT := $(BUILDROOT)/macos-$(MACOS_MIN)/$(notdir $(BUILDDIR))
 override BINDIR := $(MACOS_ROOT)/bin
@@ -1493,7 +1495,8 @@ endif
 
 # ----------
 
-# The macOS app bundle (TASK247, docs/runbook/TASK247.md): Quake2.app,
+# The macOS app bundle (TASK247, docs/runbook/TASK247.md):
+# "Portmanbeau Quake II.app",
 # so that the system knows the engine is a game (Info.plist from
 # stuff/macos/Info.plist.in: LSApplicationCategoryType, GCSupportsGameMode,
 # LSSupportsGameMode) and can turn Game Mode on when it runs full screen.
@@ -1501,7 +1504,9 @@ endif
 # binary's own directory): quake2, the ref_*.dylib and .metallib files
 # that were built, and baseq2/game.dylib. Its programs are built for
 # MACOS_MIN under build/macos-<MACOS_MIN>/ (MACOS_APP_MODE, at the top), and
-# it is written to build/<release|debug>/Quake2.app, never to release/. The
+# it is written to build/<release|debug>/, never to release/. Its icon is
+# drawn by stuff/macos/icon.c, a program that runs on the build host, and
+# its version is APPVERSION in common.h (TASK394). The
 # ref_* files an earlier make left in it go first: one that is not built for
 # this bundle may need a newer system (FIX356). The bundle is not
 # signed beyond the linker's ad hoc signature, so that -portable can
@@ -1512,7 +1517,11 @@ endif
 # the kernel does not check it against the old one's signature).
 ifeq ($(YQ2_OSTYPE), Darwin)
 ifneq ($(IOS_MODE),1)
-MACOS_VERSION := $(shell sed -n 's/^.define YQ2VERSION "\([0-9][0-9.]*\).*/\1/p' src/common/header/common.h)
+MACOS_VERSION := $(shell sed -n 's/^.define APPVERSION "\([0-9][0-9.]*\)"$$/\1/p' src/common/header/common.h)
+ifeq ($(MACOS_VERSION),)
+$(error no APPVERSION of digits and dots found in src/common/header/common.h for the Info.plist)
+endif
+MACOS_ICON := $(BUILDDIR)/icon
 
 .PHONY : macos-app
 
@@ -1526,6 +1535,12 @@ macos-app: client game ref_metal
 	${Q}sed -e 's/@BUNDLE_ID@/$(MACOS_BUNDLE_ID)/g' -e 's/@VERSION@/$(MACOS_VERSION)/g' \
 		-e 's/@MIN_OS@/$(MACOS_MIN)/g' stuff/macos/Info.plist.in > '$(MACOS_APP)/Contents/Info.plist'
 	${Q}plutil -lint -s '$(MACOS_APP)/Contents/Info.plist'
+	${Q}mkdir -p '$(MACOS_ICON)/AppIcon.iconset' '$(MACOS_APP)/Contents/Resources'
+	${Q}$(CC) -O1 -o '$(MACOS_ICON)/icon' stuff/macos/icon.c \
+		-framework CoreGraphics -framework ImageIO -framework CoreFoundation
+	${Q}'$(MACOS_ICON)/icon' '$(MACOS_ICON)/AppIcon.iconset'
+	${Q}iconutil --convert icns --output '$(MACOS_APP)/Contents/Resources/AppIcon.icns' \
+		'$(MACOS_ICON)/AppIcon.iconset'
 	${Q}rm -f '$(MACOS_APP)/Contents/MacOS/quake2'
 	${Q}cp '$(BINDIR)/quake2' '$(MACOS_APP)/Contents/MacOS/quake2'
 	${Q}rm -f '$(MACOS_APP)/Contents/MacOS/baseq2/game.dylib'

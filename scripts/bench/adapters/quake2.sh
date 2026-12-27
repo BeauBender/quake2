@@ -752,11 +752,14 @@ adapter_build() {
 	rm -rf "${_qb_d:?}/release" "${_qb_d:?}/Quake2.app"
 	cp -R "$_qb_e/tree/release" "$_qb_d/release" || return 1
 	if [ "$(q2_word bundle)" = 1 ]; then
-		[ -d "$_qb_e/tree/build/release/Quake2.app" ] || {
-			q2_say "bundle=1, and the build made no build/release/Quake2.app (the targets need macos-app)"
+		# the bundle's name since TASK394, and the one of an older revision
+		_qb_a="$_qb_e/tree/build/release/Portmanbeau Quake II.app"
+		[ -d "$_qb_a" ] || _qb_a=$_qb_e/tree/build/release/Quake2.app
+		[ -d "$_qb_a" ] || {
+			q2_say "bundle=1, and the build made no build/release/Portmanbeau Quake II.app (the targets need macos-app)"
 			return 1
 		}
-		cp -R "$_qb_e/tree/build/release/Quake2.app" "$_qb_d/Quake2.app" || return 1
+		cp -R "$_qb_a" "$_qb_d/Quake2.app" || return 1
 	fi
 	# a commit whose Metal renderer has effects on by default that the ones before it lack (TASK382): the run turns them off
 	rm -f "${_qb_d:?}/original-look"

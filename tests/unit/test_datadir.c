@@ -29,7 +29,8 @@
 static const char *dd_answers[DD_MAX_ANSWERS];
 static const char dd_error[] = "<error>";
 static int dd_asked;
-static char dd_text[1024];
+static char dd_text[1024];  /* the first text */
+static char dd_later[1024]; /* and the last one */
 
 /* Whether the player opened the app with a double click. */
 static qboolean dd_finder;
@@ -45,13 +46,14 @@ dd_ask(const char *text, char *dir, size_t len)
 {
 	const char *answer = (dd_asked < DD_MAX_ANSWERS) ? dd_answers[dd_asked] : NULL;
 
-	/* the first text, and each later one is the same */
 	if (dd_asked == 0)
 	{
 		Q_strlcpy(dd_text, text, sizeof(dd_text));
 	}
 
-	T_EQ_STR(text, dd_text);
+	/* nothing is cut */
+	T_CHECK(strlen(text) < sizeof(dd_text) - 1);
+	Q_strlcpy(dd_later, text, sizeof(dd_later));
 	dd_asked++;
 
 	if (!answer)
@@ -776,6 +778,7 @@ ask_child(void *arg)
 	T_CHECK(strstr(dd_text, "baseq2") != NULL);
 	T_CHECK(strstr(dd_text, "iPhone") == NULL);
 	T_CHECK(strstr(dd_text, " Choose a folder that holds only Quake II") != NULL);
+	T_CHECK(!strncmp(dd_text, DISPLAYNAME " needs the game data", strlen(DISPLAYNAME " needs the game data")));
 	T_EQ_STR(dd_remembered(), "<none>");
 
 	/* a folder without data, the baseq2 folder itself, a relative name and
@@ -819,6 +822,60 @@ ask_child(void *arg)
 TEST(datadir_ask)
 {
 	dd_run(ask_child);
+}
+
+/* A folder that cannot be used: the window says what is wrong with it and
+   asks again, and the right one is taken after it (TASK394). */
+static void
+wrong_child(void *arg)
+{
+	static char *one[] = { "quake2" };
+	static char longest[MAX_OSPATH], dir[MAX_OSPATH], right[MAX_OSPATH];
+	/* dir without a slash in front: under the test's directory */
+	const struct { const char *dir, *says, *not; } cases[] = {
+		{ "dd/wrong", "The game data is not in this folder:\n", "one step up" },
+		{ "dd/right/baseq2", "Choose the folder that it is in, one step up", "has no file" },
+		{ "dd/broken", "The file baseq2/pak0.pak in this folder is damaged", "has no file" },
+		{ "", "The path of that folder cannot be used", "this folder" },	/* VID_DataDirChosen's for one too long */
+		{ "/a\nb", "The path of that folder cannot be used", "/a" },
+		{ longest, "The game data is not in this folder:\n", "one step up" },
+	};
+	int i;
+
+	(void)arg;
+	COM_InitArgv(1, one);
+	dd_home("wrong");
+	t_write_file("dd/wrong/readme.txt", "x", 1);
+	t_write_file("dd/broken/baseq2/pak0.pak", "this is no pack file", 20);
+	dd_pak("dd/right/baseq2/pak0.pak", "pics/colormap.pcx", "right");
+	memset(longest, 'x', sizeof(longest) - 1);
+	longest[0] = '/';
+
+	for (i = 0; i < ARRLEN(cases); i++)
+	{
+		unlink(va("%s%s", Sys_GetHomeDir(), DATADIR_FILE));
+		dd_start(NULL);
+		Q_strlcpy(dir, (cases[i].dir[0] == 'd') ? dd_path(cases[i].dir) : cases[i].dir, sizeof(dir));
+		Q_strlcpy(right, dd_path("dd/right"), sizeof(right));
+		dd_answers[0] = dir;
+		dd_answers[1] = right;
+		T_EQ_INT(FS_AskGameData(dd_ask), DATADIR_CHOSEN);
+		T_EQ_INT(dd_asked, 2);
+
+		if (!strstr(dd_later, cases[i].says) || strstr(dd_later, cases[i].not) ||
+			(dir[0] && !strchr(dir, '\n') && !strstr(dd_later, dir) && !strstr(dd_later, "\n...xxx")) ||
+			!strstr(dd_later, "Choose a folder that holds only Quake II"))
+		{
+			t_fail(__FILE__, __LINE__, "case %d says: %s", i, dd_later);
+		}
+
+		T_EQ_STR(dd_load("pics/colormap.pcx"), "right");
+	}
+}
+
+TEST(datadir_wrong_folder_says_why)
+{
+	dd_run(wrong_child);
 }
 
 /* ------------------------------------------------------------------ */

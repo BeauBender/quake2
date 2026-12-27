@@ -38,6 +38,9 @@
    compared or stored (YQ2VERSION, CFGDIRNAME, SAVEGAMEVER, ...) is kept
    apart from them and must not be derived from them. */
 #define DISPLAYNAME "Portmanbeau Quake II"
+/* This game's own version, for the texts and the Mac app's Info.plist (the
+   Makefile reads it here). Digits and dots only. */
+#define APPVERSION "1.0.0"
 #define DISPLAYCREDIT "based on id Software's Quake II"
 #define BASEDIRNAME "baseq2"
 

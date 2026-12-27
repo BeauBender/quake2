@@ -804,7 +804,8 @@ shows: "The picture beside the rows" in [`030_configuration.md`](030_configurati
 
 * **r_mode**: The video mode, by its number in `r_listmodes`; `-1` is
   `r_customwidth` x `r_customheight`, `-2` the size of the desktop. Read
-  as the renderer starts, so it needs a `vid_restart`.
+  as the renderer starts, so it needs a `vid_restart`. On a Mac a first
+  start sets `-2` (see `vid_fullscreen`).
   In the video menu it waits for "apply", which then asks whether to keep
   it: without a yes in 15 seconds the old one is back.
 
@@ -815,6 +816,11 @@ shows: "The picture beside the rows" in [`030_configuration.md`](030_configurati
   steps to recover. When set to `2` a fullscreen window is created.
   It's recommended to use the displays native resolution with the
   fullscreen window, use `r_mode -2` to switch to it.  
+  On a Mac the game's first start sets `vid_fullscreen 2` and `r_mode -2`.
+  A first start is one with no *config.cfg* in the folder the game saves
+  in; one beside the game data does not count. *autoexec.cfg* runs after
+  it and can set something else. It does not happen with a *yq2.cfg*, or
+  when the command line sets one of the two with `+set`.  
   The cvar always holds the mode the window was actually made with,
   and that value is saved to `config.cfg`: a fraction is cut to its
   whole number (`2.5` is used and saved as `2`), and when the game

@@ -1035,7 +1035,7 @@ VID_FatalBox(const char *text)
 		return;
 	}
 #endif
-	if (!SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Quake II", text, NULL))
+	if (!SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, DISPLAYNAME, text, NULL))
 	{
 		Com_Printf("The alert failed: %s\n", SDL_GetError());
 	}
@@ -1250,7 +1250,7 @@ VID_CheckGameData(void)
 	}
 
 	Com_Printf("%s\n", text);
-	if (!SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, "Quake II", text, NULL))
+	if (!SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, DISPLAYNAME, text, NULL))
 	{
 		Com_Printf("The alert failed: %s\n", SDL_GetError());
 	}
@@ -1321,7 +1321,7 @@ VID_AskDataDir(const char *text, char *dir, size_t len)
 	};
 	const SDL_MessageBoxData box = {
 		.flags = SDL_MESSAGEBOX_INFORMATION,
-		.title = "Quake II",
+		.title = DISPLAYNAME,
 		.message = text,
 		.numbuttons = ARRLEN(buttons),
 		.buttons = buttons,

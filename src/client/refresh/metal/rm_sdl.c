@@ -89,7 +89,7 @@ RI_InitContext(void *win)
 		return false;
 	}
 
-	snprintf(title, sizeof(title), DISPLAYNAME " %s - Metal", YQ2VERSION);
+	snprintf(title, sizeof(title), DISPLAYNAME " %s - Metal", APPVERSION);
 	SDL_SetWindowTitle(window, title);
 
 	IsHighDPIaware = (SDL_GetWindowFlags(window) & SDL_WINDOW_HIGH_PIXEL_DENSITY) ? true : false;

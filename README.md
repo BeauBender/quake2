@@ -40,15 +40,17 @@ the picture was made with this program from a legally owned copy of the game.*
 3. Open it:
 
    ```sh
-   open build/release/Quake2.app
+   open "build/release/Portmanbeau Quake II.app"
    ```
 
-   The first time, it asks for the folder that `baseq2` is in, and remembers
-   it. It writes nothing into that folder.
+   The first time, it asks for the folder that `baseq2` is in. If the game's
+   files are not there, it says what is wrong and asks again. It remembers the
+   folder and writes nothing into it. Then the game starts and fills the
+   screen.
 
 Your settings and saved games are kept in
 `~/Library/Application Support/Portmanbeau`. A controller works as soon as it
-is connected. To change how the game looks, open the video page of the menu:
+is connected. To change how the game looks, choose "video" in the main menu:
 "graphics preset" sets everything at once, and "ray tracing..." has the light.
 
 If something does not work, see the

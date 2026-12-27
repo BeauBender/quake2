@@ -869,9 +869,9 @@ Sys_MissingDataMessage(const char *dir, char *out, size_t len)
 	{
 		/* macOS, where the player chooses a folder (VID_AskDataDir). */
 		Com_sprintf(out, len,
-			"Quake II needs its game data: the file pak0.pak in a folder "
-			"named baseq2. Choose the folder that baseq2 is in. "
-			"Choose a folder that holds only Quake II, because the game "
+			DISPLAYNAME " needs the game data of Quake II, from your own "
+			"copy: the file pak0.pak in a folder named baseq2.\n\n"
+			"Choose the folder that baseq2 is in. Choose a folder that holds only Quake II, because the game "
 			"can load any folder in it as a mod, and a mod runs code.");
 	}
 #endif

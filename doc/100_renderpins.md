@@ -857,7 +857,7 @@ pre-warm piece is not judged; the runs after it are.
 
 A full-screen case that should run with Game Mode takes `fullscreen=1
 bundle=1` in its settings and `macos-app` in its targets (TASK247): the
-build then keeps `build/release/Quake2.app` beside `release/`, and the run
+build then keeps the app as `Quake2.app` beside `release/`, and the run
 starts the engine from its `Contents/MacOS/quake2` (directly, so the run
 stays bounded and its log kept). After the run the adapter reads what
 `gamepolicyd` logged between the launch and the exit and records

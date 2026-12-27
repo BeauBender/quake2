@@ -19,6 +19,8 @@ Some general hints:
   along, copy the folder yourself before the first start, for example
   `cp -R ~/.yq2 ~/Library/Application\ Support/Portmanbeau` (or
   *~/.local/share/YamagiQ2* in place of *~/.yq2*).
+  If you have started the game already, move its new folder away first, or
+  the copy ends up inside it.
   If Portmanbeau Quake II is started with the `-portable` switch all data is
   saved in the same directory as the executables. On iOS, iPadOS, tvOS and
   visionOS the app's *Documents* folder is used instead, see the
@@ -128,10 +130,10 @@ is optional.
   *Documents* folder (the Files app), a controller and pinch input. It is
   not run on a headset. See "Apple Vision Pro (simulator)" in
   [doc/020_installation.md](020_installation.md).
-* **A macOS app, and Game Mode.** `make macos-app` builds `Quake2.app`, the
-  client, the game and `ref_metal` in one bundle. Its Info.plist, and those
-  of the iPhone, Apple TV and Vision Pro apps, carry the keys that let the
-  system's Game Mode apply. See
+* **A macOS app, and Game Mode.** `make macos-app` builds
+  `Portmanbeau Quake II.app`, the client, the game and `ref_metal` in one
+  bundle. Its Info.plist, and those of the iPhone, Apple TV and Vision Pro
+  apps, carry the keys that let the system's Game Mode apply. See
   [doc/020_installation.md](020_installation.md).
 * **No package manager, no system SDL.** On macOS the client builds SDL3 from the
   vendored source in `third_party/SDL3/` into a static library. The build

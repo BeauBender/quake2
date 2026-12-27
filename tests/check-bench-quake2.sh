@@ -166,7 +166,7 @@ chmod +x "${T:?}/bin/sysctl"
 	printf 'while [ $# -gt 0 ]; do [ "$1" != -C ] || d=$2; shift; done\n'
 	printf '[ -f "$d/Makefile" ] || { echo "make: no Makefile in -C" >&2; exit 2; }\n'
 	printf 'mkdir -p "$d/release" && echo built > "$d/release/quake2"\n'
-	printf 'case "$a" in *" macos-app "*) mkdir -p "$d/build/release/Quake2.app/Contents/MacOS" && echo bundled > "$d/build/release/Quake2.app/Contents/MacOS/quake2" ;; esac\n'
+	printf 'case "$a" in *" macos-app "*) b="$d/build/release/${OLD_BUNDLE:-Portmanbeau Quake II}.app/Contents/MacOS"; mkdir -p "$b" && echo "bundled${OLD_BUNDLE:-}" > "$b/quake2" ;; esac\n'
 } > "${T:?}/bin/make"
 # id -u is STUB_UID when it is set
 real_id=$(command -v id 2> /dev/null || echo /usr/bin/id)
@@ -1560,13 +1560,18 @@ bundle_build_test() { # <bench root>: says the first fault; 1 when there is one
 	(cd "$G" && with_env MAKE_LOG="${T:?}/make.log" -- q2h "${T:?}/bbl.case" with_inputs i-0123456789cd adapter_build "$GC" "${T:?}/bb1" client game ref_metal macos-app) 2> "${T:?}/bld.err" ||
 		{ echo "the bundle build failed: $(cat "${T:?}/bld.err")"; return 1; }
 	[ "$(cat "${T:?}/bb1/Quake2.app/Contents/MacOS/quake2" 2> /dev/null)" = bundled ] || { echo "Quake2.app was not copied into the build directory"; return 1; }
+	# a revision before TASK394 names it Quake2.app
+	rm -rf "${T:?}/builds/i-0123456789cd"
+	(cd "$G" && with_env MAKE_LOG="${T:?}/make.log" OLD_BUNDLE=Quake2 -- q2h "${T:?}/bbl.case" with_inputs i-0123456789cd adapter_build "$GC" "${T:?}/bb1" client game ref_metal macos-app) 2> "${T:?}/bld.err" ||
+		{ echo "the build of an older revision's bundle failed: $(cat "${T:?}/bld.err")"; return 1; }
+	[ "$(cat "${T:?}/bb1/Quake2.app/Contents/MacOS/quake2" 2> /dev/null)" = bundledQuake2 ] || { echo "an older revision's Quake2.app was not copied"; return 1; }
 	# the targets without macos-app build no bundle, and bundle=1 is refused
 	rm -rf "${T:?}/builds/i-0123456789ce"
 	if (cd "$G" && with_env MAKE_LOG="${T:?}/make.log" -- q2h "${T:?}/bbl.case" with_inputs i-0123456789ce adapter_build "$GC" "${T:?}/bb2" client game ref_metal) 2> "${T:?}/bld.err"; then
 		echo "bundle=1 with targets that build no bundle was accepted"
 		return 1
 	fi
-	grep -q 'the build made no build/release/Quake2.app' "${T:?}/bld.err" || { echo "the missing bundle is not said: $(cat "${T:?}/bld.err")"; return 1; }
+	grep -q 'the build made no build/release/Portmanbeau Quake II.app' "${T:?}/bld.err" || { echo "the missing bundle is not said: $(cat "${T:?}/bld.err")"; return 1; }
 }
 bundle_build_test "$REAL" > "${T:?}/bbuild.why" || bad "the bundle build: $(cat "${T:?}/bbuild.why")"
 unset Q2H_ROOT
@@ -1942,7 +1947,7 @@ for mu in 's/_qr_bin=\$_qr_home\/quake2/_qr_bin=$_qr_d\/release\/quake2/@the bun
 	's/^[[:space:]]*echo unknown$/echo on/@an unknown log read as on@a log with only '"'"'paused'"'"' is not unknown' \
 	"s/-e 'game mode status is now off'/-e 'game mode status is now'/@a paused log read as off@a log with only 'paused' is not unknown" \
 	's/rm -f "\${_qr_home:?}\/baseq2\/config.cfg"/true/@the saved configuration kept@the bundle'"'"'s saved configuration was kept' \
-	's/cp -R "\$_qb_e\/tree\/build\/release\/Quake2.app" "\$_qb_d\/Quake2.app"/true/@the bundle not copied@Quake2.app was not copied into the build directory' \
+	's/cp -R "\$_qb_a" "\$_qb_d\/Quake2.app"/true/@the bundle not copied@Quake2.app was not copied into the build directory' \
 	's/grep -v .\^pre\\\.\$1=./cat/@a second verdict appended@more than one pre.game_mode line' \
 	'/case \$_qg_v in on/d@no verdict recorded empty@an empty verdict is not recorded as unknown' \
 	'/q2_gamepolicyd_log "\$1" "\$2" > "\$_qg_f" 2> \/dev\/null || {/{N;N;N;s/ || {.*}$//;}@a failed log read for its lines@a log that failed after an on line is not unknown' \

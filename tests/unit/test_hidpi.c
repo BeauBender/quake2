@@ -168,6 +168,42 @@ TEST(hidpi_2d_scale_follows_the_size_taken)
 }
 
 /*
+ * TASK394: the first start of the Mac app has vid_fullscreen 2 and r_mode -2
+ * (config_first_start_fills_the_screen). The game then takes the display's
+ * own pixels, and the menu fits in it and is not small: a letter is a 64th
+ * of the height of the screen or more.
+ */
+TEST(hidpi_first_start_has_a_readable_menu)
+{
+	/* the size of the desktop in points, and pixels a point */
+	static const int displays[][3] = {
+		{1280, 800, 1}, {1470, 956, 2}, {1512, 982, 2}, {1728, 1117, 2}, {1920, 1080, 1},
+		{1920, 1080, 2}, {2560, 1440, 1}, {2560, 1440, 2}, {3008, 1692, 2}, {3440, 1440, 1}, {3840, 2160, 1}
+	};
+	int i;
+
+	stub_client_cvars();
+	Cvar_Set("r_menuscale", "-1");
+
+	for (i = 0; i < ARRLEN(displays); i++)
+	{
+		const int w = displays[i][0] * displays[i][2], h = displays[i][1] * displays[i][2];
+
+		T_CHECK(GLimp_DrawableInPixels(GLimp_HighDPIWanted(1, "cocoa"), 2, -2));
+		viddef.width = w;
+		viddef.height = h;
+
+		if ((8 * SCR_GetMenuScale() * 64 < h) || (640 * SCR_GetMenuScale() > w))
+		{
+			t_fail(__FILE__, __LINE__, "%dx%d: a menu scale of %g", w, h, SCR_GetMenuScale());
+		}
+	}
+
+	viddef.width = 640;
+	viddef.height = 480;
+}
+
+/*
  * TASK147: the screen an iOS window was made for. A rotation moves the
  * safe rectangle (and may swap the pixel size); any one of the six
  * numbers differing is a change, and an unmeasured screen is one.
