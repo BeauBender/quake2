@@ -439,7 +439,10 @@ before.
   each change and why, and when nothing met the target, what limits it. It never writes a setting: accepting
   the result is the player's own `rt_preset load <name>`, and
   `rt_preset load before-optimize` undoes that: your own values are in force
-  again and saved, also where a server had written over one before the run. In the menu "keep the result"
+  again and saved, also where a server had written over one before the run. The
+  exception is a setting that has no line in that set, because you had no value
+  of your own under the server's or a set may not hold it (see `rt_preset`
+  below): it stays as it is. In the menu "keep the result"
   on the page "Optimizer result" accepts it: it writes only the settings that
   the result changes. `cancel`, or a play that
   fails (the renderer changed or restarted once the run has counted its
