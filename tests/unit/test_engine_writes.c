@@ -26,6 +26,7 @@
 #include "../../src/client/header/client.h"
 
 extern sizebuf_t cmd_text;	/* cmdparser.c */
+extern cvar_t *qport;	/* netchan.c */
 
 /* what the functions read, of sdl.c and ogg.c */
 #define s_volume ew_volume
@@ -332,6 +333,12 @@ EwVisit(void *arg)
 	const int end = *(const int *)arg;
 
 	stub_client_cvars();
+
+	/* the end of a game sends a goodbye; no test before may have set the channel up */
+	if (!qport)
+	{
+		Netchan_Init();
+	}
 
 	for (size_t i = 0; i < ARRLEN(ew_lent); i++)
 	{

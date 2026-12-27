@@ -991,6 +991,14 @@ SDL_RawSamples(int samples, int rate, int width, int channels, const byte *data,
 	int src;
 	int intVolume;
 
+	/* The steps below go forward through the samples only with a rate
+	   above 0. A cinematic may have a lower one than music
+	   (S_StreamPlayable). Other widths and channels queue nothing. */
+	if (rate < 1 || rate > S_WAV_RATE_MAX)
+	{
+		return;
+	}
+
 	scale = (float)rate / sound.speed;
 	intVolume = (int)(256 * volume);
 

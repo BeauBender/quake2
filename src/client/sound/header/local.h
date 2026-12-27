@@ -259,6 +259,13 @@ qboolean S_CacheSize(const wavinfo_t *info, int speed, int *frames,
 		int *bytes, int *step);
 
 /*
+ * Whether the mixer can play sound with this rate and channel count:
+ * one or two channels, and a rate in the range above. For Vorbis,
+ * music and sounds, this is the one place that decides it.
+ */
+qboolean S_StreamPlayable(int rate, int channels);
+
+/*
  * Fills info for a Vorbis stream of frames sample frames at rate Hz
  * with channels channels, decoded to 16 bit, and returns false if the
  * stream is not acceptable: the rate or channel count out of range, no
