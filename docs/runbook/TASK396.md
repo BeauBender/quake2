@@ -69,7 +69,9 @@ A signal ends the script through one clean-up:
   puts it back in the clean-up, only when standard input is a terminal.
 - When the output goes through a pipe to a program that has ended, the script stops as after Ctrl-C. The clean-up ignores
   SIGPIPE, so the folder goes and the report is written. bash 3.2 keeps a line that it could not write and puts it into the next
-  file, so the clean-up first writes to nothing.
+  file, so the clean-up first writes to nothing. If the program that starts the script already ignores SIGPIPE, which a normal
+  Terminal does not do, the script does not stop there: it runs on, and lines of its own text can stand in the report. The folder
+  goes then too.
 
 At a terminal, what was typed before a question is thrown away and is not its answer.
 
@@ -93,8 +95,10 @@ the steps say "macOS did not let it start". This is the first thing to look at i
 Only the details and the game's last 20 lines can hold a name, and they all go through one function. It takes out, in any letter
 case and as plain text: the account's name and full name (and each word of that), the three names of the Mac, the host name, the serial number and hardware
 UUID, the home folder, and the paths of the image and the game folder, in full. A short path as it was typed, such as `quake2`, stays,
-for it is a word of the game's text. A name of up to three letters goes only where it stands alone. What it
-does not see: a part of the full name with one or two letters, a letter outside ASCII in the other case (the script's header names both), and a name that is none of these.
+for it is a word of the game's text. Three things may stay, and the script's header names them: a part of the full name with one or
+two letters; a name, or a part of the full name, of up to three letters where it touches another letter or digit ("m1" in "m1max");
+and a name with a letter outside ASCII, where that letter is in the other case. It also does not see a name that is none of those
+in the list above.
 
 ## Tests
 

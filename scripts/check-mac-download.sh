@@ -37,10 +37,13 @@
 # It needs only programs that are part of macOS, no password, and no network:
 # it sends nothing. The report is one text file in the folder that you are in.
 # Your name, the names of this Mac, your home folder and the serial number are
-# taken out of it. Two things may stay: a part of your name with one or two
-# letters, and a name with a letter outside A to Z, such as an e with an accent,
-# where that letter is a capital in one place and small in the other. Read the
-# report before you send it.
+# taken out of it. Three things may stay:
+# - a part of your full name with one or two letters;
+# - a name, or a part of your full name, of up to three letters where it touches
+#   another letter or digit, such as "m1" in "m1max";
+# - a name with a letter outside A to Z, such as an e with an accent, where that
+#   letter is a capital in one place and small in the other.
+# Read the report before you send it.
 #
 # Exit status: 0 no step failed, 1 one did, 2 it could not start, 130 stopped.
 set -u

@@ -47,7 +47,8 @@
 # which stood still in two runs. That way loses extended attributes, where a
 # script has its signature, so the app's program is a compiled one.
 #
-# Not here: the real game, a downloaded image, and the way through System
+# Not here: the real game, a downloaded image, opening a compressed image, as
+# the real download is one (those made here are not), and the way through System
 # Settings (docs/runbook/TASK396.md).
 #
 # Only a Mac can open the image: on another system the check fails.
