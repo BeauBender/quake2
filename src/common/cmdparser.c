@@ -31,6 +31,14 @@
 
 #include "header/common.h"
 
+/* A mark (cbufmark_t) that is put into a byte loses its high flags without a
+   word: in this file the compiler refuses that (TASK379). It cannot see a
+   memset, or a length in bytes: Cbuf_SetMarks and Cbuf_MoveMarks count marks. */
+#ifdef __clang__
+#pragma clang diagnostic error "-Wimplicit-int-conversion"
+#pragma clang diagnostic ignored "-Wshorten-64-to-32" /* it came along: lengths */
+#endif
+
 #define MAX_ALIAS_NAME 32
 
 typedef struct cmd_function_s
@@ -47,7 +55,7 @@ typedef struct cmdalias_s
 	struct cmdalias_s *next;
 	char name[MAX_ALIAS_NAME];
 	char *value;
-	byte source; /* whose line wrote value (FIX156): a TEXT_* */
+	cbufmark_t source; /* whose line wrote value (FIX156): a TEXT_* */
 	qboolean sent; /* value is a server's own words (FIX456) */
 } cmdalias_t;
 
@@ -105,7 +113,7 @@ YQ2_STATIC_ASSERT(sizeof(defer_text_buf) > sizeof(cmd_text_buf),
  * of whose the text is: an exec in such a line asks whether a server is why
  * the game directory is the one it reads from now (Cmd_Exec_f, FIX454).
  *
- * CBUF_MADE beside CBUF_LOAD, on text of CBUF_PLAYER or CBUF_HELD, says that the
+ * CBUF_LOAD_LINE is added to CBUF_LOAD, on text of CBUF_PLAYER or CBUF_HELD: the
  * line is one of the exec lines of the load itself, and not of a file (FIX516).
  * Such lines name no directory: when another load is queued, those of the one
  * before it go. The line runs without it (Cbuf_Execute).
@@ -121,11 +129,10 @@ YQ2_STATIC_ASSERT(sizeof(defer_text_buf) > sizeof(cmd_text_buf),
  * not loaded any more: it is of a load that puts the defaults in force, or
  * of another file (Cbuf_ForgetConfig). No text can bring such a byte along.
  *
- * The two together are CBUF_SLOT, which has nothing to do with a config.cfg
- * (FIX517): the mark of the lines that a menu's page of saved games queues
- * (Cbuf_BeginSlots). Such a line names a slot of the game directory in use,
- * whose games the page shows, and goes when the directory changes
- * (Cbuf_DropSlots). So whoever asks for one of the two compares both bits.
+ * CBUF_SLOT is added to the lines that a menu's page of saved games queues
+ * (Cbuf_BeginSlots, FIX517). Such a line names a slot of the game directory in
+ * use, whose games the page shows, and goes when the directory changes
+ * (Cbuf_DropSlots). Cbuf_Execute takes it off the line that it runs.
  *
  * CBUF_STARTED is added to what a line queues while it runs (FIX507). It says
  * nothing of whose the text is: it is what is dropped when text that starts
@@ -134,8 +141,8 @@ YQ2_STATIC_ASSERT(sizeof(defer_text_buf) > sizeof(cmd_text_buf),
  * the run have none (Cbuf_AddConfigText, FIX516).
  *
  * So a mark is one owner, CBUF_PLAYER to CBUF_BOTH, in the bits of
- * CBUF_OWNER, and the flags beside it, CBUF_MADE, CBUF_CONFIG_*, CBUF_LOAD
- * and CBUF_STARTED. The owner is a TEXT_* of common.h, but for CBUF_HELD.
+ * CBUF_OWNER, and the flags beside it, each with a bit of its own
+ * (CBUF_FLAGS). The owner is a TEXT_* of common.h, but for CBUF_HELD.
  * Whoever compares owners takes the flags off first (Cbuf_LineOwner): the
  * higher of two is the one that may do less. The table is in
  * docs/runbook/FIX456.md.
@@ -151,9 +158,12 @@ YQ2_STATIC_ASSERT(sizeof(defer_text_buf) > sizeof(cmd_text_buf),
 #define CBUF_CONFIG_END 16
 #define CBUF_CONFIG_START 32
 #define CBUF_CONFIG (CBUF_CONFIG_END | CBUF_CONFIG_START)
-#define CBUF_SLOT CBUF_CONFIG
 #define CBUF_LOAD 64
 #define CBUF_STARTED 128
+#define CBUF_SLOT 256
+#define CBUF_LOAD_LINE 512
+#define CBUF_FLAGS (CBUF_MADE | CBUF_CONFIG | CBUF_LOAD | CBUF_STARTED | \
+		CBUF_SLOT | CBUF_LOAD_LINE)
 
 YQ2_STATIC_ASSERT(CBUF_PLAYER < CBUF_HELD && CBUF_HELD < CBUF_GAME &&
 		CBUF_GAME < CBUF_LINE && CBUF_LINE < CBUF_SERVER,
@@ -162,12 +172,18 @@ YQ2_STATIC_ASSERT(CBUF_BOTH == (CBUF_LINE | CBUF_SERVER) &&
 		(CBUF_GAME | CBUF_LINE) == CBUF_LINE && !(CBUF_LINE & CBUF_SERVER),
 		"CBUF_LINE or CBUF_BOTH is added to an owner with |");
 YQ2_STATIC_ASSERT(CBUF_BOTH <= CBUF_OWNER &&
-		(CBUF_OWNER ^ CBUF_MADE ^ CBUF_CONFIG ^ CBUF_LOAD ^ CBUF_STARTED) == 255,
+		CBUF_OWNER + CBUF_MADE + CBUF_CONFIG_END + CBUF_CONFIG_START + CBUF_LOAD +
+		CBUF_STARTED + CBUF_SLOT + CBUF_LOAD_LINE == (CBUF_OWNER | CBUF_FLAGS),
 		"an owner holds no flag, and no two flags share a bit");
+YQ2_STATIC_ASSERT(sizeof(cbufmark_t) == 2 &&
+		(cbufmark_t)(CBUF_OWNER | CBUF_FLAGS) == (CBUF_OWNER | CBUF_FLAGS) &&
+		(cbufmark_t)~(CBUF_OWNER | CBUF_FLAGS) != 0,
+		"a mark has 16 bits, holds every flag, and has a free bit for one more");
 
-static byte cmd_text_src[sizeof(cmd_text_buf)];
-static byte defer_text_src[sizeof(defer_text_buf)];
-static byte cbuf_source = CBUF_PLAYER;
+/* one mark for each byte of the text */
+static cbufmark_t cmd_text_src[sizeof(cmd_text_buf)];
+static cbufmark_t defer_text_src[sizeof(defer_text_buf)];
+static cbufmark_t cbuf_source = CBUF_PLAYER;
 
 /* Cmd_SendRefused has said its line for the text that a server made run */
 static qboolean cmd_unsent_told;
@@ -177,7 +193,7 @@ static qboolean cmd_unsent_told;
 static qboolean cbuf_dir_held;
 
 /* Whose the line that runs is, without the flags of its mark */
-static byte
+static cbufmark_t
 Cbuf_LineOwner(void)
 {
 	return cbuf_source & CBUF_OWNER;
@@ -251,7 +267,7 @@ long long cbuf_test_usec; /* added to the clock, so that no test has to wait */
    if none has any, of the first that has this source. The highest owner has
    the server's bit if any of them has: no owner from TEXT_SERVER up to
    CBUF_OWNER is without it. */
-static byte cmd_macro_source;
+static cbufmark_t cmd_macro_source;
 static char cmd_macro_name[64];
 
 /*
@@ -300,10 +316,30 @@ Cbuf_Refuse(const char *text)
 	Com_Printf(CBUF_NO_ROOM "%.*s\n", len > 100 ? 100 : len, text);
 }
 
+/* Marks the text of count bytes whose marks begin at src */
+static void
+Cbuf_SetMarks(cbufmark_t *src, cbufmark_t mark, size_t count)
+{
+	size_t i;
+
+	for (i = 0; i < count; i++)
+	{
+		src[i] = mark;
+	}
+}
+
+/* Copies count marks, also where the two places overlap */
+static void
+Cbuf_MoveMarks(cbufmark_t *to, const cbufmark_t *from, size_t count)
+{
+	memmove(to, from, count * sizeof(*to));
+}
+
 /* Removes the bytes that have all of flags and an owner from lowest to highest,
    keeping the order of the rest. Returns the new length. */
 static int
-Cbuf_Strip(byte *buf, byte *src, int len, byte flags, byte lowest, byte highest)
+Cbuf_Strip(byte *buf, cbufmark_t *src, int len, cbufmark_t flags,
+		cbufmark_t lowest, cbufmark_t highest)
 {
 	int i, kept;
 
@@ -454,15 +490,8 @@ Cbuf_MayChangeGame(const char *dir, qboolean message)
 	return true;
 }
 
-/* Whether a mark is that of a line of a load itself (CBUF_MADE) */
-static qboolean
-Cbuf_IsLoad(byte src)
-{
-	return (src & CBUF_LOAD) && (src & CBUF_MADE) && (src & CBUF_OWNER) < CBUF_GAME;
-}
-
 /* The mark of the text that is queued now */
-static byte
+static cbufmark_t
 Cbuf_QueuedAs(void)
 {
 	return cbuf_source | (cmd_line_depth ? CBUF_STARTED : 0);
@@ -500,7 +529,7 @@ Cbuf_AddText(const char *text)
 		return;
 	}
 
-	memset(cmd_text_src + cmd_text.cursize, Cbuf_QueuedAs(), l);
+	Cbuf_SetMarks(cmd_text_src + cmd_text.cursize, Cbuf_QueuedAs(), l);
 	SZ_Write(&cmd_text, text, strlen(text));
 }
 
@@ -543,7 +572,7 @@ Cbuf_AddKeptText(const char *text)
 void
 Cbuf_AddServerText(const char *text)
 {
-	byte saved;
+	cbufmark_t saved;
 
 	saved = cbuf_source;
 	cbuf_source = CBUF_SERVER;
@@ -556,7 +585,7 @@ Cbuf_AddServerText(const char *text)
  * runs: the higher owner counts, and text that comes in a line which a server
  * made run is not sent either (FIX456).
  */
-static byte
+static cbufmark_t
 Cbuf_SourceOfGame(void)
 {
 	return (cbuf_source & CBUF_MADE) | Q_max(Cbuf_LineOwner(), CBUF_GAME);
@@ -569,7 +598,7 @@ Cbuf_SourceOfGame(void)
 void
 Cbuf_AddGameText(const char *text)
 {
-	byte saved;
+	cbufmark_t saved;
 
 	saved = cbuf_source;
 	cbuf_source = Cbuf_SourceOfGame();
@@ -584,10 +613,10 @@ Cbuf_AddGameText(const char *text)
  * higher of the two counts. Where a server made the line run, the text is a
  * server's own words, or it is marked CBUF_MADE (FIX456).
  */
-static byte
-Cbuf_SourceWith(byte owner, qboolean own)
+static cbufmark_t
+Cbuf_SourceWith(cbufmark_t owner, qboolean own)
 {
-	const byte line = Cbuf_LineOwner();
+	const cbufmark_t line = Cbuf_LineOwner();
 
 	if (line < CBUF_SERVER && !(cbuf_source & CBUF_MADE) &&
 		(line != CBUF_HELD || owner == TEXT_PLAYER))
@@ -616,7 +645,7 @@ Cbuf_SourceWith(byte owner, qboolean own)
 void
 Cbuf_AddBindingLine(const char *text, int whose, const char *key)
 {
-	byte saved;
+	cbufmark_t saved;
 
 	if (!Cbuf_Fits(strlen(text) + 1))
 	{
@@ -625,7 +654,7 @@ Cbuf_AddBindingLine(const char *text, int whose, const char *key)
 	}
 
 	saved = cbuf_source;
-	cbuf_source = Cbuf_SourceWith(whose, whose == TEXT_SERVER);
+	cbuf_source = Cbuf_SourceWith((cbufmark_t)whose, whose == TEXT_SERVER);
 	Cbuf_AddLine(text);
 	cbuf_source = saved;
 }
@@ -638,7 +667,7 @@ Cbuf_AddBindingLine(const char *text, int whose, const char *key)
 void
 Cbuf_AddPlayerText(const char *text)
 {
-	byte saved;
+	cbufmark_t saved;
 
 	saved = cbuf_source;
 	cbuf_source = CBUF_PLAYER;
@@ -692,7 +721,7 @@ Cbuf_AddConfigText(const char *start, const char *rest, int held)
 	const int before = cmd_text.cursize;
 	const int depth = cmd_line_depth;
 	int i, stay;
-	byte saved;
+	cbufmark_t saved;
 
 	saved = cbuf_source;
 	cbuf_source = CBUF_LOAD | (held ? CBUF_HELD : CBUF_PLAYER);
@@ -722,17 +751,17 @@ Cbuf_AddConfigText(const char *start, const char *rest, int held)
 
 	for (i = 0, stay = 0; i < before; i++)
 	{
-		stay += (cmd_text.data[i] == '\n' && Cbuf_IsLoad(cmd_text_src[i]) &&
+		stay += (cmd_text.data[i] == '\n' && (cmd_text_src[i] & CBUF_LOAD_LINE) &&
 			!(cmd_text_src[i] & CBUF_STARTED));
 	}
 
 	cmd_text.cursize = Cbuf_Strip(cmd_text.data, cmd_text_src,
-			cmd_text.cursize, CBUF_LOAD | CBUF_MADE, CBUF_PLAYER, CBUF_HELD);
+			cmd_text.cursize, CBUF_LOAD_LINE, CBUF_PLAYER, CBUF_HELD);
 
 	for (i = cmd_text.cursize - 1; i >= cmd_text.cursize - len; i--)
 	{
 		stay -= (cmd_text.data[i] == '\n');
-		cmd_text_src[i] |= CBUF_MADE;
+		cmd_text_src[i] |= CBUF_LOAD_LINE;
 
 		if (stay >= 0)
 		{
@@ -752,7 +781,7 @@ Cbuf_AddConfigText(const char *start, const char *rest, int held)
 void
 Cbuf_SetCvarHeld(const char *var_name, const char *value)
 {
-	byte saved;
+	cbufmark_t saved;
 
 	saved = cbuf_source;
 	cbuf_source = CBUF_HELD;
@@ -789,22 +818,16 @@ Cbuf_DropServerText(void)
 	defer_text_buf[len] = 0;
 }
 
-static qboolean
-Cbuf_IsSlot(byte mark)
-{
-	return (mark & CBUF_CONFIG) == CBUF_SLOT;
-}
-
 /* the lines of CBUF_SLOT become empty ones; true if there were some */
 static qboolean
-Cbuf_DropSlotsIn(byte *buf, byte *src, size_t len)
+Cbuf_DropSlotsIn(byte *buf, cbufmark_t *src, size_t len)
 {
 	qboolean found = false;
 	size_t i;
 
 	for (i = 0; i < len; i++)
 	{
-		if (Cbuf_IsSlot(src[i]))
+		if (src[i] & CBUF_SLOT)
 		{
 			buf[i] = '\n';
 			src[i] &= ~CBUF_SLOT;
@@ -835,18 +858,18 @@ Cbuf_DropSlots(void)
 }
 
 static void
-Cbuf_ForgetConfigIn(byte *src, size_t len)
+Cbuf_ForgetConfigIn(cbufmark_t *src, size_t len)
 {
 	size_t i;
 
-	while (len > 0 && (!(src[len - 1] & CBUF_CONFIG) || Cbuf_IsSlot(src[len - 1])))
+	while (len > 0 && !(src[len - 1] & CBUF_CONFIG))
 	{
 		len--;
 	}
 
 	for (i = 0; i < len; i++)
 	{
-		if ((src[i] & CBUF_OWNER) < CBUF_GAME && !Cbuf_IsSlot(src[i]))
+		if ((src[i] & CBUF_OWNER) < CBUF_GAME && !(src[i] & CBUF_SLOT))
 		{
 			/* held or not, as it was */
 			src[i] = (src[i] & ~CBUF_CONFIG) | CBUF_CONFIG_START;
@@ -998,9 +1021,9 @@ Cbuf_Insert(const char *text)
 
 	/* the text, and where each byte came from */
 	memmove(cmd_text.data + l, cmd_text.data, cmd_text.cursize);
-	memmove(cmd_text_src + l, cmd_text_src, cmd_text.cursize);
+	Cbuf_MoveMarks(cmd_text_src + l, cmd_text_src, cmd_text.cursize);
 	memcpy(cmd_text.data, text, l);
-	memset(cmd_text_src, Cbuf_QueuedAs(), l);
+	Cbuf_SetMarks(cmd_text_src, Cbuf_QueuedAs(), l);
 	cmd_text.cursize += l;
 
 	return true;
@@ -1022,7 +1045,7 @@ void
 Cbuf_CopyToDefer(void)
 {
 	memcpy(defer_text_buf, cmd_text_buf, cmd_text.cursize);
-	memcpy(defer_text_src, cmd_text_src, cmd_text.cursize);
+	Cbuf_MoveMarks(defer_text_src, cmd_text_src, cmd_text.cursize);
 	defer_text_buf[cmd_text.cursize] = 0;
 	cmd_text.cursize = 0;
 }
@@ -1033,7 +1056,7 @@ Cbuf_InsertFromDefer(void)
 	if (Cbuf_Insert(defer_text_buf))
 	{
 		/* the deferred text keeps where it came from */
-		memcpy(cmd_text_src, defer_text_src, strlen(defer_text_buf));
+		Cbuf_MoveMarks(cmd_text_src, defer_text_src, strlen(defer_text_buf));
 	}
 	else
 	{
@@ -1081,7 +1104,7 @@ Cbuf_Execute(void)
 	char *text;
 	char line[1024];
 	int quotes;
-	byte saved, linesrc;
+	cbufmark_t saved, linesrc;
 	qboolean load;
 
 	if (cbuf_nested && (Cbuf_RunEnds() || cbuf_nested >= CBUF_MAX_NESTED))
@@ -1183,14 +1206,14 @@ Cbuf_Execute(void)
 
 			cmd_text.cursize -= i;
 			memmove(text, text + i, cmd_text.cursize);
-			memmove(cmd_text_src, cmd_text_src + i, cmd_text.cursize);
+			Cbuf_MoveMarks(cmd_text_src, cmd_text_src + i, cmd_text.cursize);
 		}
 
-		if ((linesrc & CBUF_CONFIG) == CBUF_CONFIG_END)
+		if (linesrc & CBUF_CONFIG_END)
 		{
 			Qcommon_ConfigLoaded();
 		}
-		else if ((linesrc & CBUF_CONFIG) == CBUF_CONFIG_START)
+		else if (linesrc & CBUF_CONFIG_START)
 		{
 			Qcommon_ConfigNotLoaded();
 		}
@@ -1204,14 +1227,10 @@ Cbuf_Execute(void)
 		   lines take the current source, which made the player's own
 		   config files the server's there. */
 		saved = cbuf_source;
-		cbuf_source = linesrc & ~(CBUF_CONFIG | CBUF_STARTED);
+		cbuf_source = linesrc & ~(CBUF_CONFIG | CBUF_SLOT | CBUF_STARTED |
+				CBUF_LOAD_LINE);
 
-		load = Cbuf_IsLoad(linesrc);
-
-		if (load)
-		{
-			cbuf_source &= ~CBUF_MADE;
-		}
+		load = (linesrc & CBUF_LOAD_LINE) != 0;
 
 		/* the time that a server's line takes is none of the player's
 		   (FIX507): not for what comes behind it, and not for the
@@ -1415,7 +1434,7 @@ Cmd_Exec_f(void)
 {
 	char *f;
 	int len;
-	byte saved;
+	cbufmark_t saved;
 	qboolean own, may, sent;
 
 	if (Cmd_Argc() != 2)
@@ -1583,7 +1602,7 @@ static void
 Cmd_Vstr_f(void)
 {
 	const char	*v;
-	byte saved, owner;
+	cbufmark_t saved, owner;
 
 	if (Cmd_Argc() != 2) {
 		Com_Printf("vstr <variablename> : execute a variable command\n");
@@ -1598,7 +1617,7 @@ Cmd_Vstr_f(void)
 	v = Cvar_VariableString(Cmd_Argv(1));
 
 	saved = cbuf_source;
-	owner = Cvar_ServerWrote(Cmd_Argv(1));
+	owner = (cbufmark_t)Cvar_ServerWrote(Cmd_Argv(1));
 	cbuf_source = Cbuf_SourceWith(owner, owner == TEXT_SERVER);
 
 	if (Cbuf_MayStart("vstr", Cmd_Argv(1), strlen(v)) && !Cbuf_Insert(va("%s\n", v)))
@@ -1649,7 +1668,7 @@ Cmd_Alias_f(void)
 	char cmd[1024];
 	int i, c;
 	char *s;
-	byte source;
+	cbufmark_t source;
 	qboolean sent;
 
 	if (Cmd_Argc() == 1)
@@ -1708,7 +1727,7 @@ Cmd_Alias_f(void)
 
 	/* the player's text makes it the player's; the server's makes it
 	   the server's unless the body is the one already there */
-	source = Cbuf_ExecutingServerText();
+	source = (cbufmark_t)Cbuf_ExecutingServerText();
 	sent = (Cbuf_LineOwner() == CBUF_SERVER);
 
 	if (a->value)
@@ -1778,7 +1797,7 @@ Cmd_HoldsOther(const char *line, size_t i, size_t end)
  */
 static void
 Cmd_MarkValue(const char *line, size_t i, size_t end, const char *value,
-		size_t len, byte source)
+		size_t len, cbufmark_t source)
 {
 	const byte servers = cmd_line_marks[i] & LINE_SERVERS;
 	byte begins = 0;
@@ -1815,7 +1834,7 @@ Cmd_MacroExpandString(char *text)
 	char temporary[MAX_STRING_CHARS];
 	const char *token;
 	char *start;
-	byte source;
+	cbufmark_t source;
 
 	inquote = false;
 	secret = false;
@@ -1862,7 +1881,7 @@ Cmd_MacroExpandString(char *text)
 
 		/* a value a server line wrote makes the line the server's
 		   (FIX158), as a byte the server sent does */
-		source = Cvar_ServerWrote(token);
+		source = (cbufmark_t)Cvar_ServerWrote(token);
 
 		if (source > cmd_macro_source)
 		{
@@ -2700,7 +2719,7 @@ Cmd_ExecuteLine(char *text)
 {
 	cmd_function_t *cmd;
 	cmdalias_t *a;
-	byte saved;
+	cbufmark_t saved;
 
 	Cmd_TokenizeString(text, true);
 
@@ -2710,8 +2729,8 @@ Cmd_ExecuteLine(char *text)
 	   server's own line may take the value of any setting (FIX456). */
 	if (cmd_macro_source && Cbuf_LineOwner() != CBUF_SERVER)
 	{
-		const byte made = (Cbuf_LineOwner() == CBUF_HELD) ? CBUF_MADE : 0;
-		const byte owner = made ? CBUF_LINE : Cbuf_LineOwner();
+		const cbufmark_t made = (Cbuf_LineOwner() == CBUF_HELD) ? CBUF_MADE : 0;
+		const cbufmark_t owner = made ? CBUF_LINE : Cbuf_LineOwner();
 
 		cbuf_source = (cbuf_source & ~CBUF_OWNER) | made |
 			((cmd_macro_source & CBUF_SERVER) ? CBUF_BOTH : Q_max(owner, cmd_macro_source));
@@ -2819,7 +2838,7 @@ Cmd_ExecuteLine(char *text)
 void
 Cmd_ExecuteString(char *text)
 {
-	byte saved;
+	cbufmark_t saved;
 
 	saved = cbuf_source;
 	cmd_line_depth++;
@@ -2845,7 +2864,7 @@ Cmd_ExecuteString(char *text)
 void
 Cmd_ExecuteServerString(char *text)
 {
-	byte saved;
+	cbufmark_t saved;
 
 	saved = cbuf_source;
 	cbuf_source = Cbuf_SourceOfGame();

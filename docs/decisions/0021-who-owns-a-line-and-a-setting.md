@@ -2,7 +2,7 @@
 
 Status: accepted as the model. The code follows it in the slices below, and until
 a slice has landed the list of faults says where the code differs. Built so far:
-slices 1 to 6. The tables describe the code before the first slice. Card TASK379
+slices 1 to 7. The tables describe the code before the first slice. Card TASK379
 (#1651), from AR-1 of [the review of 2026-12-25](../reviews/2026-12-25-window-56c8bca9.md).
 The trace behind it, at d4154940d, is on [the card's page](../runbook/TASK379.md).
 
@@ -272,11 +272,11 @@ never write goes into `cvar_playeronly`.
 
 ## Decision 4: one more fact about a line
 
-**Yes, a developer can add one, by a wider mark.** Today a byte of text has a mark of
-eight bits, and all are used. Two facts already share bits: `CBUF_SLOT` is two other
-flags together, and `CBUF_MADE` means something else beside `CBUF_LOAD`. The mark
-becomes 16 bits. The owner keeps three, five flags are there, those two get a bit of
-their own, and six are free.
+**Yes, a developer can add one, by a wider mark.** Before slice 7 a byte of text had a mark
+of eight bits, and all were used. Two facts shared bits: `CBUF_SLOT` was two other
+flags together, and `CBUF_MADE` meant something else beside `CBUF_LOAD`. The mark
+has 16 bits now. The owner keeps three, five flags were there, those two have a bit of
+their own (the second is `CBUF_LOAD_LINE`), and six are free.
 
 The cost is about 64 KB for the two arrays of marks. The mark crosses no module API:
 `cbufline_t` is in `common.h`, which the renderer interface includes, but it is in no
@@ -312,7 +312,7 @@ sign is never taken they still ask.
 | 4, built | A server's line takes no flag away, and a menu's write that waits is the player's once taken. The menu items of fault 9 write as the player (8, 9, 10) | `cvar.c`, `menu.c` | F1, F2, H6, M5, M6 (`tests/unit/test_cvar_source.c`, `test_menu_saved.c`) |
 | 5, built | A value is put back with its whole state: value, owner, own value. The callers of `Cvar_PutBack` use it, and the last limits write in nobody's name (5, 7) | `cvar.c`, `videomenu.c`, `vid.c`, `frame.c`, `glimp_sdl3.c`, `menu.c` | E1, K3, K7, M4 (`tests/unit/test_gfx_saved.c`, `test_vid_start.c`, `test_engine_writes.c`) |
 | 6, built | The check of the next section | `tests/check-setting-owners.sh`, `tests/baselines/setting-owners.txt` | one wrong write of each writer |
-| 7 | The mark of 16 bits (Decision 4) | `cmdparser.c`, `common.h` | a static assertion that a free bit is there |
+| 7, built | The mark of 16 bits (Decision 4) | `cmdparser.c`, `common.h` | a static assertion that a free bit is there, and `cbuf_src_a_mark_keeps_its_high_bits` (`tests/unit/test_cbuf_source.c`) |
 | 8, 9 | One entry for each setting in place of five lists: the server's marks, the lost marks, the loaded names, the server's defaults, the borrowed ones. First the three lists of marks, then the other two. `cvar_saved` stays, since it holds names that are no settings yet | `cvar.c` | none is red: the existing tests stay green. The check of slice 6 does not read `cvar.c` |
 | 10 | One write that takes the owner as an argument. The old functions become one line each, and go where neither the engine nor a test calls them | `cvar.c`, `common.h`, the callers | the check of slice 6, with fewer names allowed |
 
@@ -373,6 +373,12 @@ was there when the page opened or the renderer started. An own value of 64 bytes
 is not kept there. The video page writes the player's choices again as it is left
 (`MineLeave`). A choice that was refused, with a server's value back in its place, is none
 of them (`MineForget`), or the own value under it would end the server's.
+
+**Slice 7, built.** The mark is a type of its own, `cbufmark_t`, and the compiler refuses
+one that is put into a `byte` in `cmdparser.c` (`-Wimplicit-int-conversion`, an error there).
+It does not see a length in bytes where a count of marks is meant, so the marks are set and
+moved by two small functions, and a test takes the six free bits through the buffer. A new flag
+does not reach the body of an alias or a file by itself: `Cbuf_SourceWith` names what it hands on.
 
 ## The check
 

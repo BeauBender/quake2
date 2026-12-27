@@ -374,3 +374,78 @@ TEST(cbuf_src_change_in_a_full_buffer)
 	T_EQ_STR(t_console(), "Line has unmatched quote, discarded.\nP<c>");
 	T_EQ_INT(cmd_text.cursize, 0);
 }
+
+/* Prints its word and the whole mark of the line that it stands in */
+static void
+T_CxMark_f(void)
+{
+	const cbufline_t line = Cbuf_BeginKey();
+
+	Cbuf_EndKey(line);
+	Com_Printf("%s=%04x ", Cmd_Args(), line.source);
+}
+
+static void
+T_CxQueue_f(void)
+{
+	Cbuf_AddText("t_cx_mark added\n");
+	Cbuf_InsertText("t_cx_mark inserted\n");
+}
+
+/* Queues text with a mark that the test chooses */
+static void
+cx_queue(void (*queue)(const char *text), const char *text, cbufmark_t mark)
+{
+	const cbufline_t was = Cbuf_BeginKey();
+
+	Cbuf_EndKey((cbufline_t){ mark, was.depth });
+	queue(text);
+	Cbuf_EndKey(was);
+}
+
+static void
+cx_in_front(const char *text)
+{
+	Cbuf_InsertText((char *)text);
+}
+
+/* A mark has 16 bits (TASK379). Each of the six that no flag has yet comes
+   through every way that a text takes in the buffer: added, inserted, moved by
+   what is put in front or taken out, dropped around, deferred, left by a wait,
+   run, and given to what its line queues. The body of an alias gets no such
+   bit: Cbuf_SourceWith gives it an owner and the flags that it names. The text
+   behind it keeps its own. Who gives a bit to a new flag takes it out here if
+   Cbuf_Execute takes it off its line. */
+TEST(cbuf_src_a_mark_keeps_its_high_bits)
+{
+	cx_setup();
+
+	if (!Cmd_Exists("t_cx_mark"))
+	{
+		Cmd_AddCommand("t_cx_mark", T_CxMark_f);
+		Cmd_AddCommand("t_cx_queue", T_CxQueue_f);
+	}
+
+	Cbuf_AddPlayerText("alias cx_marked t_cx_mark body\n");
+	Cbuf_Execute();
+	t_console_reset();
+
+	cx_queue(Cbuf_AddText, "t_cx_mark first; wait\n", 0x8000);
+	cx_queue(Cbuf_AddText, "t_cx_mark dropped\n", 0x8000 | TEXT_SERVER);
+	cx_queue(Cbuf_AddText, "cx_marked\n", 0x4000);
+	cx_queue(Cbuf_AddText, "t_cx_queue\n", 0x2000);
+	Cbuf_DropServerText();
+	cx_queue(Cbuf_AddText, "t_cx_mark last\n", 0x1000 | TEXT_LINE);
+	cx_queue(cx_in_front, "t_cx_mark front\n", 0x0400);
+	Cbuf_CopyToDefer();
+	cx_queue(Cbuf_AddText, "t_cx_mark new\n", 0x0800);
+	Cbuf_InsertFromDefer();
+
+	Cbuf_Execute();
+	T_EQ_STR(t_console(), "front=0400 first=8000 ");
+	t_console_reset();
+	cmd_wait = 0;
+	Cbuf_Execute();
+	T_EQ_STR(t_console(), "body=0000 inserted=2000 last=1003 new=0800 added=2000 ");
+	T_EQ_INT(cmd_text.cursize, 0);
+}

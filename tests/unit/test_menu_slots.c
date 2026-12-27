@@ -1611,7 +1611,7 @@ sl_config_child(void *arg)
 	printf("slots end\n");
 }
 
-/* The mark of the page's line is made of the two of a config.cfg's load
+/* The mark of the page's line stands beside the two of a config.cfg's load
    (CBUF_SLOT). Neither is taken for the other: such a line loads and forgets
    no config.cfg, and a line of a load is not dropped with it (FIX491). */
 TEST(menu_slots_are_no_config)
