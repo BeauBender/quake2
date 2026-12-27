@@ -10,11 +10,11 @@ data is the same on every platform.
 ## Game data on a Mac
 
 The game needs the files of Quake II. This is the short way to them on a Mac.
-Each way ends with a folder of your own, called *quake2* here, that looks like
-this:
+Each way ends with a folder of your own, called *quake2-files* here, that looks
+like this:
 
 ```
-quake2/
+quake2-files/
   baseq2/
     pak0.pak      needed
     pak1.pak      full game only
@@ -23,8 +23,8 @@ quake2/
     video/        full game only: the films
 ```
 
-Then open the app and choose the folder *quake2*, not *baseq2*. If you built
-the plain programs, use `release/quake2 -datadir /path/to/quake2`.
+Then open the app and choose the folder *quake2-files*, not *baseq2*. If you
+built the plain programs, use `release/quake2 -datadir /path/to/quake2-files`.
 
 The app remembers the folder. To choose another one, for example when you had
 the demo and then bought the game, quit the game and delete the file
@@ -42,9 +42,9 @@ Terminal, and compare with the sums under
 
 To check the Mac download on your Mac, save the file
 [check-mac-download.sh](../scripts/check-mac-download.sh) and type
-`bash check-mac-download.sh IMAGE.dmg quake2 CHECKSUM` in the Terminal, with the
-paths of the disk image and of your folder, and the SHA-256 from the text of the
-release. It starts the game a few times, asks you a few questions, and writes a
+`bash check-mac-download.sh IMAGE.dmg quake2-files CHECKSUM` in the Terminal,
+with the paths of the disk image and of your folder, and the SHA-256 from the
+text of the release. It starts the game a few times, asks you a few questions, and writes a
 report that you can send back. The report is without your name, except that a very
 short name or one with an accented letter may stay in some places (the top of the
 script says which), so read it before you send it. The script removes only the
@@ -85,9 +85,9 @@ install the game there and copy its folder to your Mac. From Steam it is
    ```
 
    A warning about "extra bytes" does no harm.
-3. In the Finder, make a folder *quake2* and in it a folder *baseq2*. Copy
-   *pak0.pak* and the folder *players* into *baseq2*. They are in *Downloads*, in
-   *q2demo/Install/Data/baseq2*.
+3. In the Finder, make a folder *quake2-files* and in it a folder *baseq2*.
+   Copy *pak0.pak* and the folder *players* into *baseq2*. They are in
+   *Downloads*, in *q2demo/Install/Data/baseq2*.
 
 The demo has the first few levels, no films and no music.
 
@@ -111,8 +111,8 @@ no package manager and want none, use a Windows PC as above.
    innoextract --output-dir q2gog INSTALLER.exe
    ```
 3. In *q2gog*, find the folder *baseq2* that has *pak0.pak*, *pak1.pak* and
-   *pak2.pak* in it. Copy it into a folder *quake2* of your own, and the folder
-   *music* next to it.
+   *pak2.pak* in it. Copy it into a folder *quake2-files* of your own, and the
+   folder *music* next to it.
 
 
 ### Steam, without a Windows PC
@@ -130,13 +130,13 @@ download the Windows files with your own account.
 
    ```
    @sSteamCmdForcePlatformType windows
-   force_install_dir /Users/NAME/quake2
+   force_install_dir /Users/NAME/quake2-files
    login ACCOUNT
    app_update 2320 validate
    quit
    ```
-3. The files are then in the folder *quake2* in your home folder. What is said
-   above of *rerelease* and the music is true here too.
+3. The files are then in the folder *quake2-files* in your home folder. What is
+   said above of *rerelease* and the music is true here too.
 
 
 ## The Full Version
@@ -169,17 +169,18 @@ Portmanbeau Quake II and just waste space:
 * *ref_soft.dll*
 * *baseq2/gamex86.dll*
 * *ctf/ctf2.ico*
-* *ctf/gamex86.dll*
 * *ctf/readme.txt*
 * *ctf/server.cfg*
-* *xatrix/gamex86.dll*
-* *rogue/gamex86.dll*
+
+Leave *gamex86.dll* in *ctf*, *xatrix* and *rogue*: by that file the game knows
+a mod that it cannot play.
 
 Copy the *pak0.pak* file and the *video/* subdirectory from the Quake
 II distribution (CD, Steam or GOG download, etc) into the *baseq2/*
 subdirectory of the extracted patch.
 
-If the optional addons are available their gamedata must be copied too:
+The app cannot play the optional addons. For a build with a game library of
+their own, their gamedata must be copied too:
 
 * For The Reckoning (also know as "xatrix") copy the *pak0.pak* and the
   *video/* subdirectory from the addon distribution into the *xatrix/*

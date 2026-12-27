@@ -49,9 +49,9 @@ the picture was made with this program from a legally owned copy of the game.*
    folder and writes nothing into it. Then the game starts and fills the
    screen.
 
-The keys are those of 1997: the arrow keys walk. For W, A, S and D choose
-"options" in the main menu, then "mouse speed...", "WASD and mouse" and
-"apply".
+The keys are those of 1997: the arrow keys walk, unless your copy of the game
+brings its own settings. For W, A, S and D choose "options" in the main menu,
+then "mouse speed...", "WASD and mouse" and "apply".
 
 Your settings and saved games are kept in
 `~/Library/Application Support/Portmanbeau`. A controller works as soon as it

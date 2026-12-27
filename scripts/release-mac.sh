@@ -275,8 +275,9 @@ readme()
 
 	THE KEYS
 
-	The keys are those of 1997: the arrow keys walk. For W, A, S and D choose
-	"options" in the main menu, then "mouse speed...", "WASD and mouse" and "apply".
+	The keys are those of 1997: the arrow keys walk, unless your copy of the game
+	brings its own settings. For W, A, S and D choose "options" in the main menu,
+	then "mouse speed...", "WASD and mouse" and "apply".
 
 	YOUR SETTINGS AND SAVED GAMES
 
@@ -298,7 +299,9 @@ readme()
 	- To choose another folder: quit the game, delete the file "datadir.path" in the
 	  Portmanbeau folder, and open the game again.
 	- To start afresh: quit the game and move the Portmanbeau folder to the desktop.
-	  Your settings and saved games go with it. To have them again, move it back.
+	  Your settings and saved games go with it. To have them again, quit the game,
+	  move the new Portmanbeau folder away, and only then move the old one back.
+	  Each of the two folders has its own saved games.
 	- The log of the last start is the file "qconsole.log" in the folder "baseq2" of
 	  the Portmanbeau folder. Its last lines may say what went wrong.
 
