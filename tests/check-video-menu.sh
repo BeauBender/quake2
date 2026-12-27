@@ -96,7 +96,8 @@ refuse "a help line of more than 40 letters; the smallest panel cuts it (TASK384
 . tests/lib/sanitize.sh
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/video-menu.XXXXXX")
-trap 'rm -rf "${tmp:?}"' EXIT
+_ok=0
+trap '_rc=$?; rm -rf "${tmp:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 
 bound=${VIDEOMENU_CHECK_SECONDS:-120}
 case $bound in
@@ -291,3 +292,4 @@ for rows in $tables; do
 done
 
 echo "check-video-menu: ok"
+_ok=1

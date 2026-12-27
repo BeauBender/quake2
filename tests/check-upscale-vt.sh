@@ -54,7 +54,8 @@ cd "$(dirname "$0")/.." || exit 1
 . tests/lib/sanitize.sh
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/upscale-vt.XXXXXX") || exit 1
-trap 'chmod -R u+rwX "${tmp:?}" 2>/dev/null; rm -rf "${tmp:?}"' EXIT
+_ok=0
+trap '_rc=$?; chmod -R u+rwX "${tmp:?}" 2>/dev/null; rm -rf "${tmp:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 
 # The fetch guard. The model's download starts from the menu item only
 # (decision 0013), so no command, stuffed text among them, can start one.
@@ -446,6 +447,7 @@ echo "check-upscale-vt: the decision cases held, and the mutant without the VM r
 if [ "$(uname -s)" != Darwin ]; then
 	[ "${UPSCALE_VT_REQUIRE:-0}" != 1 ] || { echo "check-upscale-vt: UPSCALE_VT_REQUIRE=1 and this is not macOS"; exit 1; }
 	echo "check-upscale-vt: skipped: not macOS"
+	_ok=1
 	exit 0
 fi
 
@@ -696,4 +698,4 @@ case $last in
 		;;
 esac
 
-echo "check-upscale-vt: OK ($last)"
+echo "check-upscale-vt: OK ($last)" && _ok=1

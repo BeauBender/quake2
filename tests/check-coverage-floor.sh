@@ -27,7 +27,8 @@ LC_ALL=C
 export LC_ALL
 
 T=$(mktemp -d "${TMPDIR:-/tmp}/cov-floor.XXXXXX")
-trap 'rm -rf "${T:?}"' EXIT
+_ok=0
+trap '_rc=$?; rm -rf "${T:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 trap 'exit 1' HUP INT TERM
 
 # stand_in <name> <line>...: a program for the cases that run coverage.sh whole
@@ -374,3 +375,4 @@ mutant "every source file measured" coverage.sh 's/if (f ~ /if (f !~ "cl_temp" \
 [ "$(LC_ALL=de_DE.UTF-8 awk 'BEGIN { printf "%.1f", 0.5 }')" != 0,5 ] || mutant "a whole run" coverage.sh '/^LC_ALL=C$/d'
 [ "$mbad" -eq 0 ] || exit 1
 echo "check-coverage-floor: ok"
+_ok=1

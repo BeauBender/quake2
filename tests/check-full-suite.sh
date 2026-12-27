@@ -44,7 +44,8 @@ WAIT=$top/.github/scripts/wait-gated.sh
 SAME=$top/.github/scripts/ci-same-tree.sh
 command -v jq > /dev/null 2>&1 || { echo "$me: jq is needed to apply the script's --jq programs" >&2; exit 1; }
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/full-suite.XXXXXX") || exit 1
-trap 'rm -rf "${tmp:?}"' EXIT
+_ok=0
+trap '_rc=$?; rm -rf "${tmp:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 trap 'exit 1' HUP INT TERM
 fails=0 cases=0
 bad()
@@ -513,7 +514,7 @@ if [ "$fails" -eq 0 ]; then
 	mutant same pull-gone-artifacts '	[ "$rc" -eq 0 ] || run_suite "$3 failed (exit $rc)" >&2' ''
 	mutant same text-artifacts '	[ "$rc" -eq 0 ] || run_suite "$3 failed (exit $rc)" >&2' ''
 	# a change of texts only (PERF16)
-	mutant same text $'"$1"\n\texit 1' $'"$1"\n\texit 0'
+	mutant same text $'"$1"\n\texit 1' $'"$1"\n\t_ok=1\n\texit 0'
 	mutant same text-tested 'tested "${now% *}" "${was% *}" || {' '{'
 	mutant same text-code ' || names=' ' || names=any'
 	mutant same text-own 'git show HEAD^1:scripts' 'git show HEAD:scripts'
@@ -527,4 +528,4 @@ if [ "$fails" -eq 0 ]; then
 	mutant same pull-text-no-merge '[ "$pull" = none ] || git rev-parse' 'true || git rev-parse'
 fi
 [ "$fails" -eq 0 ] || { echo "$me: $fails failed" >&2; exit 1; }
-echo "$me: ok ($cases cases, $mutants mutants refused)"
+echo "$me: ok ($cases cases, $mutants mutants refused)" && _ok=1

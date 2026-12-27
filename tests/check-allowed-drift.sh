@@ -103,7 +103,8 @@ unset $(git rev-parse --local-env-vars 2>/dev/null)
 cd "$(git rev-parse --show-toplevel)" || exit 1
 CFG=${ALLOWED_DRIFT_CONFIG:-.claude/maxine-agents.json}
 T=$(mktemp -d "${TMPDIR:-/tmp}/allowed-drift.XXXXXX") || exit 1
-trap 'rm -rf "${T:?}"' EXIT
+_ok=0
+trap '_rc=$?; rm -rf "${T:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 fails=0
 fail() { echo "check-allowed-drift: $*" >&2; fails=$((fails + 1)); }
 SHORT=" $(bash scripts/text-select.sh --checks | tr '\n' ' ')"
@@ -349,7 +350,7 @@ for p in CLAUDE.md LICENSE doc/040_cvarlist.md doc/050_commands.md docs/images/x
 done
 
 # a mutant is refused by one of the parts above
-[ "${1:-}" != --lists ] || exit "$((fails > 0))"
+[ "${1:-}" != --lists ] || { _ok=1; exit "$((fails > 0))"; }
 
 # the search itself, on scratch checks that name README.md in each spelling a
 # check uses for a path from the top of the repository, and one that names
@@ -605,4 +606,4 @@ if [ "$fails" -eq 0 ] && [ -z "$ALLOWED_DRIFT_CONFIG" ]; then
 fi
 
 [ "$fails" -eq 0 ] || exit 1
-echo "check-allowed-drift: ok"
+echo "check-allowed-drift: ok" && _ok=1

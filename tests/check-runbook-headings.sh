@@ -46,7 +46,8 @@ done
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/runbookheadings.XXXXXX")
 tmp=$(CDPATH='' cd "${tmp:?}" && pwd -P)
-trap 'rm -rf "${tmp:?}"' EXIT
+_ok=0
+trap '_rc=$?; rm -rf "${tmp:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 
 fail=0
 count=0
@@ -193,4 +194,5 @@ if [ "$selftest" -eq 1 ]; then
 fi
 
 [ "$fail" -eq 0 ] && echo "$me: ok"
+_ok=1
 exit "$fail"

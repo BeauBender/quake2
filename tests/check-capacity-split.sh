@@ -31,7 +31,9 @@ me=check-capacity-split
 fail=0
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/capacity-split-check.XXXXXX") || exit 1
-trap 'rm -rf "${tmp:?}"' EXIT HUP INT TERM
+_ok=0
+trap '_rc=$?; rm -rf "${tmp:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
+trap 'rm -rf "${tmp:?}"' HUP INT TERM
 
 # The gh shim: it logs every call; with GH_FIXTURE unset it fails (exit 99).
 # With GH_FIXTURE set it serves the recorded files for the endpoint, applies
@@ -251,4 +253,5 @@ rc=$?
 [ -z "$(ls -A "${tmp:?}/td")" ] || bad "TERM left the scratch directory: $(ls -A "${tmp:?}/td")"
 
 [ "$fail" -eq 0 ] && echo "$me: ok"
+_ok=1
 exit "$fail"

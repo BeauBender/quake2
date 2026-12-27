@@ -56,7 +56,8 @@ for t in make otool; do
 done
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/autorelease-pool.XXXXXX")
-trap 'rm -rf "${tmp:?}"' EXIT
+_ok=0
+trap '_rc=$?; rm -rf "${tmp:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 
 mkdir "${tmp:?}/tree" "${tmp:?}/tree/third_party"
 cp -R Makefile src "${tmp:?}/tree/"
@@ -146,4 +147,5 @@ fi
 if [ "$fail" = 0 ]; then
 	echo "check-autorelease-pool: ok ($(cat "${tmp:?}/tree.out"); $mutants mutants refused)"
 fi
+_ok=1
 exit $fail

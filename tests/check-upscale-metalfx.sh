@@ -33,7 +33,8 @@ if [ "$(uname -s)" != Darwin ]; then
 fi
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/upscale-metalfx.XXXXXX") || exit 1
-trap 'rm -rf "${tmp:?}"' EXIT
+_ok=0
+trap '_rc=$?; rm -rf "${tmp:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 
 cc=${CC:-cc}
 bound=${UPSCALE_METALFX_CHECK_SECONDS:-120}
@@ -92,6 +93,7 @@ fi
 if grep -q 'skipped: no Metal device' "${tmp:?}/run.out"; then
 	[ "${UPSCALE_METALFX_REQUIRE:-0}" != 1 ] || { echo "check-upscale-metalfx: UPSCALE_METALFX_REQUIRE=1 and there is no Metal device"; exit 1; }
 	echo "check-upscale-metalfx: skipped: no Metal device"
+	_ok=1
 	exit 0
 fi
 
@@ -105,4 +107,4 @@ case $last in
 		;;
 esac
 
-echo "check-upscale-metalfx: OK (${last#upscale_metalfx_test: })"
+echo "check-upscale-metalfx: OK (${last#upscale_metalfx_test: })" && _ok=1

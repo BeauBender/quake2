@@ -58,7 +58,8 @@ cd "$(dirname "$0")/.."
 . tests/lib/sanitize.sh
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/image-decoder.XXXXXX")
-trap 'rm -rf "${tmp:?}"' EXIT
+_ok=0
+trap '_rc=$?; rm -rf "${tmp:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 
 # whole <name> <value>: refuses a bound that is not a whole number of
 # seconds, or is 0
@@ -247,6 +248,7 @@ else
 		if [ "${CHECK_IMAGE_DECODER_REQUIRE:-0}" != 1 ]; then
 			echo "check-image-decoder: leaks skipped: leaks(1) cannot inspect a process here (Developer Mode off and no unlocked session); set CHECK_IMAGE_DECODER_REQUIRE=1 to fail instead"
 			echo "check-image-decoder: ok"
+			_ok=1
 			exit 0
 		fi
 		echo "check-image-decoder: leaks(1) could not inspect a process within $probe s: it needs Developer Mode (DevToolsSecurity -enable) or an unlocked session that answers the developer-tools authorization"
@@ -271,3 +273,4 @@ else
 fi
 
 echo "check-image-decoder: ok"
+_ok=1

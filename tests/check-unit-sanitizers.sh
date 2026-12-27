@@ -68,7 +68,8 @@ for t in make cc nm; do
 done
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/unit-sanitizers.XXXXXX")
-trap 'rm -rf "${tmp:?}"' EXIT
+_ok=0
+trap '_rc=$?; rm -rf "${tmp:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 
 tree="${tmp:?}/tree"
 mkdir -p "${tree:?}/third_party" "${tree:?}/tests/pins" "${tmp:?}/run"
@@ -180,3 +181,4 @@ fi
 
 tail -n 1 "${tmp:?}/out"
 echo "check-unit-sanitizers: ok: the unit suite passed under ASan and UBSan in $((t1 - t0)) s"
+_ok=1

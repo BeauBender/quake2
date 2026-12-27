@@ -26,6 +26,8 @@
 # tests/check-release-tag.sh, which holds $jobs to the workflow file.
 # Usage: scripts/release-tag.sh [--create] TAG SHA
 set -u
+_ok=0
+trap '_rc=$?; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 LC_ALL=C
 export LC_ALL
 me=release-tag
@@ -135,6 +137,7 @@ while read -r id on try; do
 		git tag -a "$tag" -m "$tag" "$sha" || exit 1
 		printf '%s: made the tag %s in this clone; nothing is pushed\n' "$me" "$tag"
 	fi
+	_ok=1
 	exit 0
 done <<< "$runs"
-refuse "$why"
+refuse "$why" && _ok=1

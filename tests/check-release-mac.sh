@@ -24,6 +24,8 @@
 # Only a Mac can make the image: on another system the check fails.
 # Usage: tests/check-release-mac.sh
 set -u
+_ok=0
+trap '_rc=$?; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 LC_ALL=C
 export LC_ALL
 me=check-release-mac
@@ -44,10 +46,11 @@ export T
 mounted=0
 cleanup()
 {
-	[ "$mounted" = 0 ] || hdiutil detach -quiet "$T/mnt" || hdiutil detach -quiet -force "$T/mnt" || return
+	[ "$mounted" = 0 ] || hdiutil detach -quiet "${T:?}/mnt" || hdiutil detach -quiet -force "${T:?}/mnt" || return
 	rm -rf "${T:?}"
 }
-trap cleanup EXIT
+_ok=0
+trap '_rc=$?; cleanup; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 trap 'exit 1' HUP INT TERM
 fails=0 cases=0
 bad()
@@ -386,4 +389,4 @@ fresh && sed "s/$sha/$other/" "$T/good/Read me first.txt" > "$T/case/Read me fir
 fresh && sed "s/$version/9.9.9/" "$T/good/Read me first.txt" > "$T/case/Read me first.txt" && image version-of-read-me "the read-me does not name version '$version'"
 
 [ "$fails" = 0 ] || { echo "$me: $fails failed" >&2; exit 1; }
-echo "$me: ok ($cases cases$skipped)"
+echo "$me: ok ($cases cases$skipped)" && _ok=1

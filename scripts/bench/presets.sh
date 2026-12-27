@@ -17,6 +17,8 @@
 # wait for the lock ran out. An interrupt (Ctrl-C too) ends it with 143 and no table; the cases
 # finished before it keep their baselines.
 set -u
+_ok=0
+trap '_rc=$?; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 export LC_ALL=C
 here=$(cd "$(dirname "$0")" && pwd -P) && cd "$here/../.." || exit 2
 bench() { "$here/bench.sh" "$@"; }
@@ -68,4 +70,5 @@ done
 # ms/frame and what follows are medians of the runs; presented/s leaves out the frames drawn with no drawable to show them
 printf '%-20s %-20s %8s %11s %10s %8s\n' case 'fps of each run' ms/frame presented/s drawn 'gpu MHz'
 for c in "${seen[@]}"; do row "$c"; done
+_ok=1
 exit "$st"

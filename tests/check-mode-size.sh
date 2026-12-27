@@ -27,7 +27,8 @@ fail=0
 bad() { echo "check-mode-size: $*"; fail=1; }
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/mode-size.XXXXXX")
-trap 'rm -rf "${tmp:?}"' EXIT
+_ok=0
+trap '_rc=$?; rm -rf "${tmp:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 
 # strip <file>: the file with comments and string and character literals
 # blanked (the stripper of tests/check-ref-metal.sh)
@@ -135,4 +136,5 @@ fi
 if [ "$fail" = 0 ]; then
 	echo "check-mode-size: ok (metal decides with GLimp_DrawableInPixels($args); $mutants mutants refused)"
 fi
+_ok=1
 exit $fail

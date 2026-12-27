@@ -54,7 +54,8 @@ bad() {
 }
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/iqcases.XXXXXX") || exit 1
-trap 'rm -rf "${tmp:?}"' EXIT
+_ok=0
+trap '_rc=$?; rm -rf "${tmp:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 
 . scripts/lib/supervise.sh
 sv=$(sv_path) || { echo "$me: no process supervisor"; exit 1; }
@@ -230,4 +231,4 @@ mutant style-rgb-finite refuse-nonfinite-style-rgb '!IQC_Finite3(rd->lightstyles
 mutant usage cli-usage 'if (argc != 2)' 'if (argc < 2)'
 
 [ "$fail" = 0 ] || exit 1
-echo "$me: OK ($cases cases pass; $mutants mutants, each refused by its own case)"
+echo "$me: OK ($cases cases pass; $mutants mutants, each refused by its own case)" && _ok=1

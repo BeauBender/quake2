@@ -54,7 +54,8 @@ if [ ! -f "$src" ]; then
 fi
 
 tmpd=$(mktemp -d "${TMPDIR:-/tmp}/kbsites.XXXXXX")
-trap 'rm -rf "${tmpd:?}"' EXIT
+_ok=0
+trap '_rc=$?; rm -rf "${tmpd:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 trap 'exit 1' INT TERM
 
 # strip FILE: the file with comments removed, line by line
@@ -537,3 +538,4 @@ if [ -z "${1:-}" ]; then
 else
 	echo "check-keyboard-sites: ok, rules only"
 fi
+_ok=1

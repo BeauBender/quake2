@@ -12,7 +12,8 @@ set -eu
 cd "$(dirname "$0")/.."
 src=src/backends/unix/main.c
 t=$(mktemp -d "${TMPDIR:-/tmp}/linebuf.XXXXXX")
-trap 'rm -rf "${t:?}"' EXIT
+_ok=0
+trap '_rc=$?; rm -rf "${t:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 
 first=$(awk '/^main\(int argc/ {m=1} m && /^\{/ {b=1; next} m && b && NF && $0 !~ /^[ \t]*(\/\/|\/\*)/ {print; exit}' "$src")
 case "$first" in
@@ -47,3 +48,4 @@ done
 [ "$fixed" = ok ] || { echo "FAIL: line-buffered stand-in still splits lines"; exit 1; }
 [ "$mutant" = split ] || { echo "FAIL: unbuffered mutant was not split, the check proves nothing"; exit 1; }
 echo "OK: stdout and stderr are line-buffered at the start of main()"
+_ok=1

@@ -31,6 +31,8 @@
 # Needs only macOS and Xcode's command line tools; gh, logged in, for
 # release-tag.sh and --draft.
 set -u
+_ok=0
+trap '_rc=$?; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 LC_ALL=C
 export LC_ALL
 me=release-mac
@@ -63,12 +65,13 @@ cleanup()
 	(
 		trap '' HUP INT TERM
 		# the text without its image would make the next run refuse
-		[ "$placing" = 0 ] || [ -e "$out/$base.dmg" ] || rm -f "$out/$base.txt"
+		[ "$placing" = 0 ] || [ -e "${out:?}/$base.dmg" ] || rm -f "${out:?}/$base.txt"
 		[ -z "$work" ] || rm -rf "${work:?}"
 		[ -z "$part" ] || rm -f "${part:?}"
 	)
 }
-trap cleanup EXIT
+_ok=0
+trap '_rc=$?; cleanup; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 # the image is in the folder from the moment that its name is there
 stopped()
 {
@@ -364,13 +367,14 @@ cp "$dmg" "$part" && cp "$work/$base.txt" "$out/$base.txt" && mv "$part" "$out/$
 	refuse "the image cannot be written into the folder"
 echo "$me: made $base.dmg"
 echo "$me: SHA-256 $sum"
-[ "$test" = 0 ] || { echo "$me: a test build: not for a release"; exit 0; }
+[ "$test" = 0 ] || { echo "$me: a test build: not for a release"; _ok=1; exit 0; }
 if [ "$draft" = 1 ]; then
 	drafting=1
 	gh release create "$tag" --draft --verify-tag --title "$title" --notes-file "$out/$base.txt" "$out/$base.dmg" < /dev/null ||
 		{ echo "$me: gh failed; the image is in the folder; a draft release may be on GitHub: look there" >&2; exit 1; }
 	echo "$me: made a draft release. Players do not see it until the owner publishes it"
-else
-	echo "$me: nothing was published. With --draft, and the tag $tag on origin, it would run:"
-	echo "gh release create $tag --draft --verify-tag --title '$title' --notes-file $base.txt $base.dmg"
+	_ok=1
+	exit 0
 fi
+echo "$me: nothing was published. With --draft, and the tag $tag on origin, it would run:"
+echo "gh release create $tag --draft --verify-tag --title '$title' --notes-file $base.txt $base.dmg" && _ok=1

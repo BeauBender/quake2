@@ -143,7 +143,8 @@ gq_exit() {
 	fi
 	rm -rf "${tmp:?}"
 }
-trap gq_exit EXIT
+_ok=0
+trap '_rc=$?; gq_exit; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 trap 'exit 1' HUP INT TERM
 fail=0
 quiet=0
@@ -1116,3 +1117,4 @@ if [ "$fail" -ne 0 ]; then
 	exit 1
 fi
 echo "$me: ok (list, whole, union, noleak, nested, red, overlap, rpass, rfail, rterm, rsig, rwatch, rrefuse, rtimes, rjson, rreader, rhdr, ralarm, setup, rfull, rleft; $mutants mutants caught)"
+_ok=1

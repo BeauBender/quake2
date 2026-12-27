@@ -59,7 +59,8 @@ line2='- [FIX2](../runbook/FIX2.md): b'
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/runbookindex.XXXXXX")
 tmp=$(CDPATH='' cd "${tmp:?}" && pwd -P)
-trap 'rm -rf "${tmp:?}"' EXIT
+_ok=0
+trap '_rc=$?; rm -rf "${tmp:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 mkdir -p "${tmp:?}/home/.config"
 
 # git for the scratch repositories only.
@@ -261,4 +262,5 @@ if [ "${1:-}" != --no-selftest ]; then
 fi
 
 [ "$fail" -eq 0 ] && echo "$me: ok"
+_ok=1
 exit "$fail"

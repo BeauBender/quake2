@@ -459,6 +459,7 @@ run_check() {
 	awk -v mode="$mode" -v f_calls="$tmp/calls" -v f_d40=doc/040_cvarlist.md -v f_d50=doc/050_commands.md \
 		-v f_bc=tests/baselines/undocumented-cvars.txt -v f_bm=tests/baselines/undocumented-commands.txt \
 		-v f_allow="$allow" -v f_up="$upfile" -v want_id="$UPSTREAM_ID" "$CLASSIFY_AWK" || rc=$?
+	_ok=1
 	exit "$rc"
 }
 
@@ -496,7 +497,8 @@ isolate_git() {
 
 selftest() {
 	st=$(mktemp -d "${TMPDIR:-/tmp}/cvardocs-self.XXXXXX")
-	trap 'rm -rf "${st:?}"' EXIT
+	_ok=0
+	trap '_rc=$?; rm -rf "${st:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 	: > "$st/.cvardocs-selftest"
 	mkdir -p "$st/home" "$st/xdg"
 	# The probe: a caller whose environment is hostile (a decoy repository
@@ -885,14 +887,15 @@ s_up_drop() { grep -v 'up_cmd' "$upfile" > "$upfile.n"; mv "$upfile.n" "$upfile"
 s_up_add() { printf 'cvar\tzz_fork_upstream\n' >> "$upfile"; }
 
 case "${1:-}" in
---selftest) selftest; exit 0 ;;
+--selftest) selftest; _ok=1; exit 0 ;;
 esac
 
 root=${CVARDOCS_ROOT:-$here/..}
 cd "$root" || die "cannot enter $root"
 root=$(pwd)
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/cvardocs.XXXXXX")
-trap 'rm -rf "${tmp:?}"' EXIT
+_ok=0
+trap '_rc=$?; rm -rf "${tmp:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 case "${1:-}" in
 "") run_check check ;;
 --verify-upstream) verify_upstream ;;
@@ -910,3 +913,4 @@ case "${1:-}" in
 	;;
 *) echo "usage: $0 [--selftest | --verify-upstream | --print-upstream-names | --print-baseline cvars|commands]" >&2; exit 2 ;;
 esac
+_ok=1

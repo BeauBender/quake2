@@ -54,7 +54,8 @@ for v in $(env | sed -n 's/^\(GIT_[A-Za-z_]*\)=.*/\1/p'); do unset "$v"; done
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0
 tmp=$(cd "$(mktemp -d "${TMPDIR:-/tmp}/mfxtest.XXXXXX")" && pwd -P) || exit 1
 # Test overrides of kill, ps and wait go first, should a signal end the check while one is defined (FIX171, round 2).
-trap 'unset -f kill ps wait 2>/dev/null || true; chmod -R u+w "${tmp:?}" 2>/dev/null; rm -rf "${tmp:?}"' EXIT
+_ok=0
+trap '_rc=$?; unset -f kill ps wait 2>/dev/null || true; chmod -R u+w "${tmp:?}" 2>/dev/null; rm -rf "${tmp:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 export HOME="$tmp/home"; mkdir "$HOME" || exit 1
 
 HELP="$root/tests/metalfx-report-helper.py"
@@ -1454,7 +1455,7 @@ if [ "$FAILED" != " " ]; then bad "assertions failed on the real code:$FAILED"; 
 ign() { grep -qxF '/scripts/pins/scenarios/mfxr-*.cfg' "$1"; }
 ign "$root/.gitignore" || bad "no .gitignore rule for the generator's scratch scenarios"
 printf '/release/\n' > "$tmp/noign"; if ign "$tmp/noign"; then bad "the ignore check passes without the rule"; fi
-[ "${MFX_REAL_ONLY:-0}" = 0 ] || { [ "$fail" -ne 0 ] || echo "check-metalfx-report: real code ok (mutants skipped)"; exit $fail; }
+[ "${MFX_REAL_ONLY:-0}" = 0 ] || { [ "$fail" -ne 0 ] || echo "check-metalfx-report: real code ok (mutants skipped)"; _ok=1; exit $fail; }
 
 # the check on itself (FIX186 slice 2, round 3): a copy of this file whose decoy_end does not restore KO_WHY must fail the
 # assertion that the reasons name only cases that failed (the decoys on the real code call ko on purpose); the copy runs
@@ -1735,6 +1736,7 @@ mutant pins-no-group e2e-group py 'rc, out = sh_group([os.path.join(ROOT, "scrip
 
 if [ -n "$msk" ]; then
     [ "$fail" -ne 0 ] || echo "check-metalfx-report: ok (real code; $ns mutants made and not run: CHECK_METALFX_REPORT_MUTANTS=0, no file they edit changed)"
+    _ok=1
     exit $fail
 fi
 wait
@@ -1744,4 +1746,5 @@ for r in "$tmp"/res-*; do
 done
 [ "$(ls "$tmp"/res-* | wc -l | tr -d ' ')" -eq "$nm" ] || bad "a mutant run left no result"
 if [ "$fail" -eq 0 ]; then echo "check-metalfx-report: ok ($nm mutants killed)"; fi
+_ok=1
 exit $fail

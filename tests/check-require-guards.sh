@@ -100,7 +100,8 @@ case $wall in
 esac
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/require-guards.XXXXXX")
-trap 'rm -rf "${tmp:?}"' EXIT
+_ok=0
+trap '_rc=$?; rm -rf "${tmp:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 trap 'exit 1' HUP INT TERM
 
 fail=0
@@ -167,6 +168,7 @@ if [ "${1:-}" = --mutant-inputs ]; then
 		done
 		printf '%s\n' .github/workflows/macos.yml scripts/test.sh tests/check-require-guards.sh
 	} | sort -u
+	_ok=1
 	exit 0
 fi
 
@@ -783,6 +785,8 @@ nvar=$(wc -l < "${tmp:?}/vars" | tr -d ' ')
 nun=$(wc -l < "${tmp:?}/unforced" | tr -d ' ')
 if [ -n "$mskip" ]; then
 	echo "$me: ok ($nvar variables, $ncase cases, $nlatch nonce cases, $nun unforced guards, $nmut mutants refused; $nskip mutants written and not run: CHECK_REQUIRE_GUARDS_MUTANTS=0, no file they read changed; $((t1 - t0))s)"
+	_ok=1
 	exit 0
 fi
 echo "$me: ok ($nvar variables, $ncase cases, $nlatch nonce cases, $nun unforced guards, $nmut mutants refused, $((t1 - t0))s)"
+_ok=1

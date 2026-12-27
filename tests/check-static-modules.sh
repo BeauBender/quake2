@@ -84,7 +84,8 @@ for tool in make nm otool strings ld awk sort comm uniq; do
 done
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/static-modules.XXXXXX")
-trap 'rm -rf "${tmp:?}"' EXIT
+_ok=0
+trap '_rc=$?; rm -rf "${tmp:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 root=$tmp/static
 jobs=${CHECK_JOBS:-4}
 renderer=metal
@@ -229,3 +230,4 @@ if [ "$fail" -ne 0 ]; then
 	exit 1
 fi
 echo "check-static-modules: ok"
+_ok=1

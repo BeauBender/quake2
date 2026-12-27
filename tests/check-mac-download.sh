@@ -54,6 +54,8 @@
 # Only a Mac can open the image: on another system the check fails.
 # Usage: tests/check-mac-download.sh
 set -u
+_ok=0
+trap '_rc=$?; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 LC_ALL=C
 export LC_ALL
 me=check-mac-download
@@ -79,10 +81,11 @@ cleanup()
 	for p in "${T:?}"/*/pid; do
 		[ ! -s "$p" ] || kill -KILL "$(cat "$p")" 2> /dev/null
 	done
-	mount | sed -n "s|.* on \($T/.*\) (.*|\1|p" | while IFS= read -r p; do hdiutil detach -quiet -force "$p"; done
+	mount | sed -n "s|.* on \(${T:?}/.*\) (.*|\1|p" | while IFS= read -r p; do hdiutil detach -quiet -force "$p"; done
 	rm -rf "${T:?}"
 }
-trap cleanup EXIT
+_ok=0
+trap '_rc=$?; cleanup; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 trap 'exit 1' HUP INT TERM
 fails=0 cases=0
 bad()
@@ -635,4 +638,4 @@ caught m-work removed
 caught m-other removed
 
 [ "$fails" = 0 ] || { echo "$me: $fails failures" >&2; exit 1; }
-echo "$me: ok ($cases cases)"
+echo "$me: ok ($cases cases)" && _ok=1

@@ -49,7 +49,8 @@ me=check-scenario-parsers
 cases=$here/scripts/pins/scenario-cases.txt
 tab=$(printf '\t')
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/check-scenario-parsers.XXXXXX") || exit 1
-trap 'rm -rf "${tmp:?}"' EXIT
+_ok=0
+trap '_rc=$?; rm -rf "${tmp:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 # dash runs no EXIT trap on a signal: the scratch directory goes on INT and TERM too
 trap 'rm -rf "${tmp:?}"; exit 130' INT
 trap 'rm -rf "${tmp:?}"; exit 143' TERM
@@ -439,6 +440,7 @@ if [ -n "$failed" ]; then
 fi
 [ "$root" = "$here" ] || {
 	echo "$me: ok ($root; no mutants)"
+	_ok=1
 	exit 0
 }
 
@@ -588,4 +590,4 @@ mutant fallback-may-caught pins.sh 'if (r != "") { print' 'if (0) { print' t_fal
 	echo "$me: a mutant survived or did not apply"
 	exit 1
 }
-echo "$me: ok (9 tests, $nmut mutants caught)"
+echo "$me: ok (9 tests, $nmut mutants caught)" && _ok=1
