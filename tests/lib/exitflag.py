@@ -19,6 +19,9 @@ came to its end, and its EXIT trap turns a 0 without that into a 1:
                             outside the scratch directory, and a handler with
                             an unguarded variable before a path is not run
 
+Neither sees a stop above the trap, where a script with "set -u" alone can
+still end 0: in a new script the flag and the trap stand right after "set".
+
 Used by tests/check-wallclock-selftests.sh. What the rule does not see, and
 why the form is this one: the FIX459 runbook.
 """
