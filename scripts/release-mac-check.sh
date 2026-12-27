@@ -6,6 +6,8 @@
 #   - Every file in it is one that the download has. So there is no game data
 #     and no file that a player or a build left; a file that starts as a game
 #     data file does is refused under an allowed name too.
+#   - The programs are for Apple silicon (arm64) and nothing else. A build in a
+#     shell under Rosetta makes Intel ones.
 #   - Every library that a program in it loads, and every search path, is in
 #     the app or in macOS.
 #   - The whole app is signed, inside out (codesign --verify --deep --strict).
@@ -18,8 +20,11 @@
 #     the app and the read-me the same source commit: VERSION and COMMIT when
 #     they are given.
 # What it cannot see: text inside compressed data, such as the icon's
-# pictures. A host name of three or four letters can be found in a program by
-# chance, and the image is then refused.
+# pictures and the logs in .fseventsd. A host or account name shorter than
+# three characters is not looked for, and a line that starts with "note:" says so.
+# A host name of three or four letters can be found in a program by chance, and
+# the image is then refused. A host called "Mac" is refused always, because the
+# texts say "Macs": give the Mac another host name for the run.
 #
 # RELEASE_CHECK_TEST_HOST and RELEASE_CHECK_TEST_USER name one more host and
 # user to look for (tests/check-release-mac.sh); they are only added.
@@ -39,11 +44,24 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/release-check.XXXXXX") || exit 1
 mounted=0
 cleanup()
 {
-	if [ "$mounted" = 1 ]; then
-		hdiutil detach -quiet "$tmp/mnt" || hdiutil detach -quiet -force "$tmp/mnt" ||
-			{ echo "$me: cannot detach $tmp/mnt" >&2; return; }
-	fi
-	rm -rf "${tmp:?}"
+	trap : HUP INT TERM
+	# a second Ctrl-C is ignored in a shell of its own: bash 3.2 complains when
+	# a trap is set to nothing while its signal is still being handled
+	(
+		trap '' HUP INT TERM
+		try=1
+		# after a signal the image may be attached, not attached, or about to be.
+		# rmdir fails on a folder with something mounted in it, and nothing can be
+		# mounted in one that is gone: so only then is the rest removed
+		while [ "$mounted" = 1 ]; do
+			hdiutil detach -quiet "$tmp/mnt" || hdiutil detach -quiet -force "$tmp/mnt"
+			rmdir "$tmp/mnt" 2> /dev/null && break
+			[ "$try" -lt 3 ] || { echo "$me: cannot detach $tmp/mnt" >&2; exit 1; }
+			try=$((try + 1))
+			sleep 1
+		done
+		rm -rf "${tmp:?}"
+	)
 }
 trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
@@ -69,17 +87,21 @@ in=$app/Contents
 
 # ---- the files ------------------------------------------------------------
 
+hex16='[0-9a-f][0-9a-f][0-9a-f][0-9a-f]' hex16=$hex16$hex16$hex16$hex16
 # the names, one a line; a name with a line end in it gives a line that is not allowed
 (cd "$top" && find . -mindepth 1 | sed 's|^\./||' | sort) > "$tmp/all" || exit 1
 while IFS= read -r f; do
 	case $f in
-	.fseventsd | .fseventsd/* | .Trashes | .HFS+\ Private\ Directory\ Data* | .journal | .journal_info_block) continue ;;
+	.Trashes | .HFS+\ Private\ Directory\ Data$'\r' | .journal | .journal_info_block) continue ;;
+	# the log of changes that macOS keeps on a volume: its files have these names only
+	.fseventsd/fseventsd-uuid | .fseventsd/no_log | .fseventsd/$hex16)
+		[ -f "$top/$f" ] && [ ! -L "$top/$f" ] || bad "$f is no plain file" ;;
 	Applications)
 		[ "$(readlink "$top/$f")" = /Applications ] || bad "$f is no link to /Applications"
 		continue ;;
 	"$in/MacOS/ref_metal.metallib")
 		[ ! -L "$top/$f" ] || [ "$(readlink "$top/$f")" = ../Resources/ref_metal.metallib ] || bad "$f is a link to another place" ;;
-	"$app" | "$in" | "$in/MacOS" | "$in/MacOS/baseq2" | "$in/Resources" | "$in/_CodeSignature" | Licences | "$in/Resources/Licences")
+	.fseventsd | "$app" | "$in" | "$in/MacOS" | "$in/MacOS/baseq2" | "$in/Resources" | "$in/_CodeSignature" | Licences | "$in/Resources/Licences")
 		[ -d "$top/$f" ] && [ ! -L "$top/$f" ] || bad "$f is no folder"
 		continue ;;
 	"$in/Info.plist" | "$in/MacOS/quake2" | "$in/MacOS/ref_metal.dylib" | "$in/MacOS/baseq2/game.dylib" | \
@@ -99,7 +121,13 @@ for f in "$in/Info.plist" "$in/MacOS/quake2" "$in/MacOS/ref_metal.dylib" "$in/Ma
 	[ -s "$top/$f" ] || bad "$f is missing or empty"
 done
 
-# ---- the libraries --------------------------------------------------------
+# ---- the programs and their libraries -------------------------------------
+
+# a program for one processor, and that one arm64
+for f in "$in/MacOS/quake2" "$in/MacOS/ref_metal.dylib" "$in/MacOS/baseq2/game.dylib"; do
+	[ "$(od -An -tx1 -N8 "$top/$f" 2> /dev/null | tr -d ' \n')" = cffaedfe0c000001 ] ||
+		bad "$f is not built for Apple silicon (arm64) alone; build it in a shell that does not run under Rosetta"
+done
 
 # here PATH: whether the library is in the app. The program is in Contents/MacOS, and so is $1's folder below it
 here()
@@ -144,6 +172,13 @@ if [ -z "$host" ] || [ -z "$user" ] || [ -z "${HOME:-}" ]; then
 	echo "$me: cannot read this machine's names; refusing rather than checking less" >&2
 	exit 1
 fi
+for spec in "home folder:$HOME" "host name:$host" "account name:$user" \
+	"host name:${RELEASE_CHECK_TEST_HOST:-}" "account name:${RELEASE_CHECK_TEST_USER:-}"; do
+	word=${spec#*:}
+	[ -z "$word" ] || [ "${#word}" -ge 3 ] ||
+		echo "$me: note: the ${spec%%:*} is shorter than three characters, and was not looked for"
+done
+hosted=0
 # look NAME: the bytes on standard input, for every word
 look()
 {
@@ -157,7 +192,8 @@ look()
 		[ "${#word}" -ge 3 ] || continue
 		grep -a -q "$mode" -e "$word" < "$tmp/bytes"
 		case $? in
-		0) bad "$1 holds $kind" ;;
+		0) bad "$1 holds $kind"
+			[ "$kind" != "the host name" ] || hosted=1 ;;
 		1) ;;
 		*) bad "cannot search $1" ;;
 		esac
@@ -165,7 +201,6 @@ look()
 }
 n=0
 while IFS= read -r f; do
-	case $f in .fseventsd*) continue ;; esac
 	[ -f "$top/$f" ] && [ ! -L "$top/$f" ] || continue
 	n=$((n + 1))
 	look "$f" < "$top/$f"
@@ -193,5 +228,7 @@ grep -qF -e "$name $v" "$top/Read me first.txt" 2> /dev/null || bad "the read-me
 grep -qF -e "$c" "$top/Read me first.txt" 2> /dev/null && [ -n "$c" ] || bad "the read-me does not name the app's source commit"
 tr '\0' '\n' < "$top/$in/MacOS/quake2" 2> /dev/null | grep -a -qE -e "(^|[^0-9.])${v//./[.]}\$" || bad "the program does not hold the version '$v'"
 
+[ "$hosted" = 0 ] || echo "$me: when the host name is also a word in these files, such as Mac in \"Macs\", it is always found:" \
+	"give this Mac another host name (hostname -s shows it) and make the image again" >&2
 [ "$fails" = 0 ] || { echo "$me: refused" >&2; exit 1; }
 echo "$me: ok ($n files; version $v, commit $c)"

@@ -10,10 +10,13 @@ a player keeps only the app.
 - **The source.** `scripts/release-mac.sh` builds from `git archive` of the commit, in a folder below `$TMPDIR`, with an
   environment of its own. A `config.mk`, a flag or an old object of the checkout cannot get in. The read-me, the text of the release
   and `SourceCommit` in the Info.plist name the commit.
-- **The licences.** Which parts are built in was read from the compiler's own lists (`*.d`): the game, stb_vorbis, Gyro, and
-  SDL 3 with HIDAPI, yuv2rgb, miniz, stb_image, a part of SDL_gfx, and headers of the Khronos Group. HandmadeMath, glad and
-  stb_image_resize are gone from the tree. *LICENSE* has all but the last three. *Other notices.txt* takes those from the
-  source, and lists each file of SDL that names another owner, from the same lists. `LICENSE` itself was not changed.
+- **The licences.** Which parts are built in was read from the compiler's own lists (`*.d`): the game, stb_vorbis, Gyro, and SDL
+  3 with HIDAPI, yuv2rgb, miniz, stb_image, a part of SDL_gfx, the headers of OpenGL ES, EGL and Vulkan by the Khronos Group,
+  and the header of OpenGL by the Mesa project (`include/SDL3/SDL_opengl.h`). HandmadeMath, glad and stb_image_resize are gone
+  from the tree. *LICENSE* has all but the last four (stb_image, SDL_gfx, Khronos, Mesa). *Other notices.txt* takes the text of
+  those from the source. The Vulkan headers are the exception: their licence is Apache 2.0, whose text is not in the tree, so
+  the file names the licence and gives its address. It also lists each file of SDL that names another owner, from the compiler's
+  lists. `LICENSE` itself was not changed.
 - **The shader library.** codesign refuses a file in *Contents/MacOS* that is no program ("code object is not signed at all").
   So `ref_metal.metallib` is in *Contents/Resources* in the download, with a link in its old place, where the renderer opens it.
   `make macos-app` is unchanged.
@@ -42,16 +45,28 @@ tried on a downloaded copy.
   signer or of Apple. The app's own are, but the game library of an addon or a mod, which `doc/020_installation.md` tells players to
   add, is not.
 
+## The first start with a mod's folder that is a link
+
+A first start fills the screen, and a start is a first one when no settings are saved (`src/common/frame.c`). With a mod, the
+settings of the game without it were looked for at the mod's folder and "..". When that folder is a link, the system
+follows ".." from the link's target, so saved settings were missed. The path is now built from the folder that the game
+writes in. `config_first_start_fills_the_screen` in `tests/unit/test_config_kept.c` holds it.
+
 ## Tests
 
-`tests/check-release-mac.sh` makes a small game in a scratch repository with the real script. It holds the order of the
-steps, a failure at each one, the refusals, a signal, and each kind of bad image (a library of the build machine, a search path, a home path,
-a host or an account name, game data, another version or commit, a changed file after signing).
+`tests/check-release-mac.sh` makes a small game in a scratch repository with the real script. It holds the order of the steps, a
+failure at each one, the refusals, a signal, and each kind of bad image (a program for Intel, a library of the build machine, a
+search path, a home path, a host or an account name, game data, another version or commit, a changed file after signing).
 
 A pipe into the search of names lost what it found, since a pipe has a shell of its own; the case with an extended attribute
 showed it.
 
-What the check of an image does not see: text inside compressed data, such as the pictures of the icon.
+A signal is tried while the app is signed, while the image is attached to be checked (before it is there, after, and when it
+cannot be detached), just before and just after the image gets its name in the folder, and during `gh`. The script says each time
+what there is.
+
+What the check of an image does not see: text inside compressed data, such as the pictures of the icon and the logs in
+`.fseventsd`, and a host or account name shorter than three characters; it says when it leaves such a name out.
 
 ## The old release on GitHub
 
