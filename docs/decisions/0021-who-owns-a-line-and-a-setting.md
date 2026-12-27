@@ -291,7 +291,7 @@ with this record and the repair of two crashes of the music, as one change. Nor 
 change of the four writes that is told under "Where the code follows no rule": it has
 several small repairs, each with its test, and the experiment of decision 5. The tests
 are more than half of its lines, and each repair alone would have needed this record
-changed again. Slice 6 is longer too: a third of it is the table.
+changed again. Slice 6 is longer too: about a quarter of it is the table.
 
 That change is also the exception for the tests. Two of them asked for something else
 before it, `joy_the_players_sensitivity_is_saved` and

@@ -23,14 +23,16 @@
 # row with no reason; a name that does not go with its word, but for a "known:";
 # a "known:" where it does; "player" where the function reads a value in force
 # (Cvar_VariableValue, Cvar_VariableString, "->value", "->string", also behind
-# an array's element or a function's result), and
+# an array's element with one plain index or a function's result), and
 # "player-reads" where it does not; a word that the place may not have (place());
 # a function of cvar.c with "Set" in its name that goes with no word.
 #
 # NOT seen: whether a word or a reason is true, which the reviewer and the unit
 # tests say; a value in force that another function read (the walk of slice 1 of
-# the record is for that); a call through a pointer or a macro, whose own row
-# is where the name stands; a name that "##" puts together; a write into the
+# the record is for that); a read of one behind a nested or a second index
+# ("a[b[i]]->value", "a[i][j]->value"), as "(*name).value", with blanks before
+# the arrow, or with "->value" alone on the next line; a call through a pointer
+# or a macro, whose own row is where the name stands; a name that "##" puts together; a write into the
 # structure through a pointer that is not declared "cvar_t *name" or stands in
 # brackets, through the result of a function other than Cvar_Get and Cvar_FindVar
 # or of a call that began on an earlier line, as "(*name).value", or into its flags; and
