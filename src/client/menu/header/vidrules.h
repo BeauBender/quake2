@@ -40,7 +40,6 @@ typedef enum
 	VIDITEM_FILTER,
 	VIDITEM_MFX_SCALER,
 	VIDITEM_MFX_SCALE,
-	VIDITEM_MFX_INTERP,
 	VIDITEM_DENOISER,
 	VIDITEM_COLORSPACE, /* TASK121: the Metal layer's colour space, metal_colorspace */
 	VIDITEM_COUNT
@@ -163,6 +162,10 @@ const char *VidRules_ScalerName(int index);
    above 3 is 3, below 1 or not finite is 0); r_rt_denoiser as 0 to 2 in the same way. */
 int VidRules_ModeMask(float value);
 int VidRules_ScalerIndex(float value);
+
+/* the scaler that runs for that one (VidRules_ScalerIndex) on a GPU with modemask: a mode that it lacks falls back; 0 for
+   none */
+int VidRules_ScalerRuns(int scaler, int modemask);
 int VidRules_DenoiserIndex(float value);
 
 /* TASK158: r_rt_water_hits as the renderer reads it, 1 (world space) from 1
@@ -587,7 +590,7 @@ typedef enum
 
 #define VIDOPT_NPRI 6   /* the priorities: the first VIDOPT_NPRI items */
 
-/* the warning after the first select of "run" and of "fit to this Mac" (videomenu.c), at most VIDRULE_MAXTEXT letters:
+/* the warning after the first select of "run" and of "fit 3D resolution" (videomenu.c), at most VIDRULE_MAXTEXT letters:
    what ends, and what to press. That a run times the player's own settings too (TASK338) is in the help line of "run" */
 #define VIDOPT_ARMED "ENDS the game: select again to start"
 
@@ -704,6 +707,8 @@ int VidRules_OptimizeCursor(const vidoptres_in_t *in);
  * (RTPreset_LoadSet; every other row stays as it is), FLIP is rt_ab, BACK
  * puts back the B side and A/B state from before the run; each only while
  * the result is on B. 1 when it did something.
+ * Optimize_FitFromMenu is Optimize_FromMenu for a run that turns the size of
+ * the view alone, whatever optimize_rank says, which stays as it is (TASK379).
  */
 enum
 {
@@ -714,6 +719,7 @@ enum
 };
 
 void Optimize_FromMenu(void);
+void Optimize_FitFromMenu(void);
 /*
  * "optimize speed" (TASK374), the measurement behind VIDGFX_SPEED_CVAR.
  * Optimize_SpeedRefusal: why it cannot run now, in a status line's 40

@@ -174,7 +174,9 @@ float Cvar_PlayersNumber(const char *n) { return Cvar_VariableValue(n); }
 /* FIX426: the player's write takes the cvar back (tests/unit/test_gfx_saved.c has the real one) */
 void Cvar_SetByPlayer(const char *n, const char *v) { Cvar_Set(n, v); if (Cvar_ServerWrote(n)) { server_wrote[0] = 0; } }
 void Cvar_SetValueByPlayer(const char *n, float v) { Cvar_SetValue(n, v); if (Cvar_ServerWrote(n)) { server_wrote[0] = 0; } }
-void Cvar_PutBack(const char *n, const char *v, int whose) { (void)whose; Cvar_Set(n, v); }
+/* the player's own value under a server's (TASK379): tests/unit/test_gfx_saved.c has the real two */
+cvar_own_t Cvar_OwnUnder(const char *n) { (void)n; return (cvar_own_t){ "", false }; }
+void Cvar_PutBackWhole(const char *n, const char *v, int whose, const cvar_own_t *own) { (void)whose; (void)own; Cvar_Set(n, v); }
 void Cvar_SetBack(const char *n, const char *v, int whose) { (void)whose; Cvar_Set(n, v); }
 qboolean Cmd_ExecutingLine(void) { return false; }
 qboolean Cbuf_ExecutingServerText(void) { return false; }
@@ -183,6 +185,8 @@ void VID_Restart_f(void) { restarts++; }
 static int messages;
 void M_ShowMessage(const char *t) { (void)t; messages++; }
 static char cbuf_last[128];	/* TASK195: the last command queued */
+static qboolean cbuf_full;	/* the console's buffer has no room for a line */
+qboolean Cbuf_Fits(size_t len) { (void)len; return !cbuf_full; }
 void Cbuf_AddText(const char *t) { if (t) { snprintf(cbuf_last, sizeof(cbuf_last), "%s", t); } }
 void Com_Printf(const char *f, ...) { (void)f; }
 
@@ -322,8 +326,9 @@ Optimize_Result(char *name, size_t len)
 /* TASK332: optimize.c's side of the result screen, which the test sets and reads */
 static vidoptres_in_t res_view;
 static const char *res_before[RTPRESET_MAXROWS], *res_after[RTPRESET_MAXROWS];
-static int res_rows, res_from_menu, res_choices[4];
+static int res_rows, res_from_menu, res_fits, res_choices[4];
 void Optimize_FromMenu(void) { res_from_menu++; }
+void Optimize_FitFromMenu(void) { res_from_menu++; res_fits++; }
 /* TASK374: optimize.c's side of "measure speed" */
 static const char *speed_refusal, *speed_why = "";
 static int speed_ends_game, speed_from_menu;
@@ -398,8 +403,8 @@ static int failed, checks;
 		} \
 	} while (0)
 
-/* The video menu and the page of the renderer's options, as opened. */
-static menuframework_s *main_menu, *sub_menu;
+/* The video page, a page behind it ("MetalFX" at first, or "advanced" where that one is shut), and the others. */
+static menuframework_s *main_menu, *sub_menu, *more_menus[2];
 
 /* menu.c's runs each open page's close hook, the top one first; the pages stay here for the test to read */
 void
@@ -416,13 +421,13 @@ M_ForceMenuOff(void)
 	}
 }
 
-/* Finds an item on either page and makes its page the current menu. */
+/* Finds an item on one of the pages and makes its page the current menu. */
 static int
 Find(const char *name)
 {
-	menuframework_s *pages[2] = { main_menu, sub_menu };
+	menuframework_s *pages[4] = { main_menu, sub_menu, more_menus[0], more_menus[1] };
 
-	for (int p = 0; p < 2; p++)
+	for (int p = 0; p < 4; p++)
 	{
 		for (int i = 0; pages[p] && i < pages[p]->nitems; i++)
 		{
@@ -508,7 +513,7 @@ Apply(void)
 	return;
 #endif
 	Cursor("apply");
-	Menu_SelectItem(menu);
+	menu->key(menu, K_ENTER);
 }
 
 /* what "apply" of the test before asked for is over: the renderer has started, and the question is answered with no */
@@ -536,25 +541,52 @@ Open(const char *renderer, const char *modes)
 	M_Menu_Video_f();
 	main_menu = menu;
 
-	/* into the renderer's page, as a player does with Enter */
-	Cursor("render options...");
-	if (!Menu_SelectItem(menu) || menu == main_menu)
+	/* into the pages behind it and out again, as a player does with Enter and Esc */
 	{
-		printf("FAIL: \"render options...\" did not open its page\n");
-		exit(1);
-	}
-	sub_menu = menu;
+		static const char *const doors[] = { "MetalFX...", "advanced...", "HDR..." };
+		int n = 0;
 
-	/* "apply" is the video page's last item where the platform has one, and nothing of the renderer's page waits for one
-	   (TASK335) */
-	CHECK(!VidRules_Has(PLATITEM_SCREEN) || !strcmp(((const menucommon_s *)main_menu->items[main_menu->nitems - 1])->name, "apply"),
-		"the video page does not end with apply");
+		more_menus[0] = more_menus[1] = NULL;
+		for (int d = 0; d < 3; d++)
+		{
+			if (d == 2 && !VidRules_Has(PLATITEM_HDR))
+			{
+				continue;
+			}
+			menu = main_menu;
+			Cursor(doors[d]);
+			if (((menucommon_s *)main_menu->items[main_menu->cursor])->flags & QMF_SHUT)
+			{
+				CHECK(!Menu_SelectItem(menu) && menu == main_menu, "%s: a shut page opens", doors[d]);
+				continue;
+			}
+			menu->key(menu, K_ENTER);
+			if (menu == main_menu)
+			{
+				printf("FAIL: \"%s\" did not open its page\n", doors[d]);
+				exit(1);
+			}
+			menu->close(menu);
+			if (!sub_menu)
+			{
+				sub_menu = menu;
+			}
+			else
+			{
+				more_menus[n++] = menu;
+			}
+		}
+		menu = sub_menu;
+		main_menu->cursor = 0;
+	}
+
+	/* nothing of the pages behind waits for "apply" (TASK335) */
 	for (int i = 0; i < sub_menu->nitems; i++)
 	{
 		const menucommon_s *c = sub_menu->items[i];
 
 		CHECK(strcmp(c->name, "apply") && (!c->statusbar || !strstr(c->statusbar, "apply")),
-			"the renderer's page has an apply: %s, %s", c->name, c->statusbar);
+			"the page behind has an apply: %s, %s", c->name, c->statusbar);
 	}
 }
 
@@ -564,40 +596,41 @@ Reset(void)
 	EndTry();
 	SetCv("r_metalfx", "0");
 	SetCv("r_metalfx_scale", "0.5");
-	SetCv("r_metalfx_interp", "0");
 	SetCv("gl3_colorlight", "1");
 	SetCv("r_rt_ao", "0");
 }
 
 /* ---- scenarios ---- */
 
-/* The scaler item turned on: the scale item gets its choices back. */
+/* MetalFX turned on, which picks the best scaler: the scale item gets its choices back. */
 static void
 test_scale_item_follows_the_scaler(void)
 {
 	Reset();
 	Open("metal", "15");
 
-	CHECK(Greyed("MetalFX scale"), "greyed with the scaler off");
-	CHECK(!strcmp(Shown("MetalFX scale"), "n/a"), "shows %s", Shown("MetalFX scale"));
+	CHECK(Greyed("3D resolution"), "greyed with the scaler off");
+	CHECK(!strcmp(Shown("3D resolution"), "n/a"), "shows %s", Shown("3D resolution"));
 
-	CHECK(Slide("MetalFX scaler", 1), "scaler Right");
-	CHECK(!Greyed("MetalFX scale"), "enabled with a scaler on");
-	CHECK(NumChoices(List("MetalFX scale")) >= 6, "choices %d", NumChoices(List("MetalFX scale")));
-	CHECK(!strcmp(Shown("MetalFX scale"), "1/2"), "reads the cvar: shows %s", Shown("MetalFX scale"));
+	CHECK(Slide("MetalFX...", 1), "MetalFX Right");
+	CHECK(!Greyed("3D resolution"), "enabled with a scaler on");
+	CHECK(NumChoices(List("3D resolution")) >= 6, "choices %d", NumChoices(List("3D resolution")));
+	CHECK(!strcmp(Shown("3D resolution"), "1/2"), "reads the cvar: shows %s", Shown("3D resolution"));
 
-	CHECK(Slide("MetalFX scale", 1), "scale Right");
-	CHECK(!strcmp(Shown("MetalFX scale"), "2/3"), "shows %s", Shown("MetalFX scale"));
+	CHECK(Slide("3D resolution", 1), "scale Right");
+	CHECK(!strcmp(Shown("3D resolution"), "2/3"), "shows %s", Shown("3D resolution"));
+	CHECK(!strcmp(Shown("MetalFX..."), "on, 2/3") && !strcmp(sub_menu->title, "MetalFX: on"), "the video page shows %s, the page %s",
+		Shown("MetalFX..."), sub_menu->title);
 
-	CHECK(!strcmp(Str("r_metalfx"), "1"), "r_metalfx %s", Str("r_metalfx"));
+	CHECK(!strcmp(Str("r_metalfx"), "2"), "r_metalfx %s", Str("r_metalfx"));
 	CHECK(fabsf(Cvar_VariableValue("r_metalfx_scale") - 2.0f / 3.0f) < 0.001f,
 		"r_metalfx_scale %s", Str("r_metalfx_scale"));
 
 	/* no scale step: the cvar is left alone */
 	Reset();
 	Open("metal", "15");
-	CHECK(Slide("MetalFX scaler", 1), "scaler Right");
-	CHECK(!strcmp(Str("r_metalfx"), "1"), "r_metalfx %s", Str("r_metalfx"));
+	CHECK(Slide("MetalFX...", 1), "MetalFX Right");
+	CHECK(!strcmp(Str("r_metalfx"), "2"), "r_metalfx %s", Str("r_metalfx"));
 	CHECK(Writes("r_metalfx_scale") == 0, "r_metalfx_scale written %d times, now %s",
 		Writes("r_metalfx_scale"), Str("r_metalfx_scale"));
 	CHECK(!strcmp(Str("r_metalfx_scale"), "0.5"), "r_metalfx_scale %s", Str("r_metalfx_scale"));
@@ -606,10 +639,10 @@ test_scale_item_follows_the_scaler(void)
 	Reset();
 	SetCv("r_metalfx", "1");
 	Open("metal", "15");
-	CHECK(!Greyed("MetalFX scale"), "enabled at open with a scaler on");
-	CHECK(Slide("MetalFX scaler", -1), "scaler Left");
-	CHECK(Greyed("MetalFX scale"), "greyed with the scaler off again");
-	CHECK(!strcmp(Shown("MetalFX scale"), "n/a"), "shows %s", Shown("MetalFX scale"));
+	CHECK(!Greyed("3D resolution"), "enabled at open with a scaler on");
+	CHECK(Slide("MetalFX...", -1), "MetalFX Left");
+	CHECK(Greyed("3D resolution"), "greyed with the scaler off again");
+	CHECK(!strcmp(Shown("3D resolution"), "n/a"), "shows %s", Shown("3D resolution"));
 	CHECK(Writes("r_metalfx_scale") == 0, "r_metalfx_scale written");
 	CHECK(!strcmp(Str("r_metalfx"), "0"), "r_metalfx %s", Str("r_metalfx"));
 }
@@ -634,13 +667,13 @@ test_apply_uses_the_built_renderer(void)
 		Str("gl1_overbrightbits"));
 }
 
-/* Whether either page has an item of this name (Find fails the run when not). */
+/* Whether one of the pages has an item of this name (Find fails the run when not). */
 static int
 HasItem(const char *name)
 {
-	menuframework_s *pages[2] = { main_menu, sub_menu };
+	menuframework_s *pages[4] = { main_menu, sub_menu, more_menus[0], more_menus[1] };
 
-	for (int p = 0; p < 2; p++)
+	for (int p = 0; p < 4; p++)
 	{
 		for (int i = 0; pages[p] && i < pages[p]->nitems; i++)
 		{
@@ -663,7 +696,7 @@ static void
 test_old_renderer_names(void)
 {
 	static const char *names[] = { "vk", "gl4", "gl3", "gl1", "soft", "mylib" };
-	static const char *items[] = { "color intensity", "overbrights", "min. light level", "color light" };
+	static const char *items[] = { "color intensity", "overbrights", "minimum light", "color light" };
 
 	for (size_t n = 0; n < sizeof(names) / sizeof(names[0]); n++)
 	{
@@ -695,7 +728,7 @@ static void
 test_items_follow_the_loaded_renderer(void)
 {
 	static const char *names[] = { "vk", "gl4", "mylib" };
-	static const char *items[] = { "color intensity", "overbrights", "min. light level", "color light" };
+	static const char *items[] = { "color intensity", "overbrights", "minimum light", "color light" };
 
 	for (size_t n = 0; n < sizeof(names) / sizeof(names[0]); n++)
 	{
@@ -708,7 +741,7 @@ test_items_follow_the_loaded_renderer(void)
 			CHECK(!Greyed(items[i]), "%s, metal runs: %s is greyed", names[n], items[i]);
 		}
 
-		CHECK(!Greyed("MetalFX scaler"), "%s, metal runs: MetalFX scaler is greyed", names[n]);
+		CHECK(!Greyed("MetalFX..."), "%s, metal runs: MetalFX is greyed", names[n]);
 		Apply();
 		CHECK(!strcmp(Str("vid_renderer"), names[n]), "%s: apply set vid_renderer %s", names[n],
 			Str("vid_renderer"));
@@ -718,29 +751,8 @@ test_items_follow_the_loaded_renderer(void)
 	Reset();
 	snprintf(vid_loaded_renderer, sizeof(vid_loaded_renderer), "mylib");
 	Open("metal", "15");
-	CHECK(Greyed("MetalFX scaler"), "mylib runs: MetalFX scaler is not greyed");
+	CHECK(Greyed("MetalFX..."), "mylib runs: MetalFX is not greyed");
 	vid_loaded_renderer[0] = '\0';
-}
-
-/* Frame generation is greyed under Metal whatever bit 16 says (the renderer
-   does not build it yet): it shows "n/a", apply writes nothing for it,
-   and its cvar is kept as it was. */
-static void
-test_frame_generation_is_greyed_and_not_written(void)
-{
-	Reset();
-	SetCv("r_metalfx_interp", "1");
-	Open("metal", "31");
-
-	CHECK(Greyed("frame generation"), "enabled with the interpolator present");
-	CHECK(!strcmp(Shown("frame generation"), "n/a"), "shows %s", Shown("frame generation"));
-	CHECK(!Slide("frame generation", -1), "frame generation Left changed a greyed item");
-	CHECK(!strcmp(Shown("frame generation"), "n/a"), "shows %s after Left", Shown("frame generation"));
-	Apply();
-	CHECK(!strcmp(Str("r_metalfx_interp"), "1"), "r_metalfx_interp %s, written", Str("r_metalfx_interp"));
-
-	/* the denoiser is greyed in the same way */
-	Open("metal", "31");
 }
 
 /* r_metalfx is a cvar anyone can set: apply reads it as an index, so a value
@@ -763,14 +775,14 @@ test_apply_reads_r_metalfx_as_an_index(void)
 	Reset();
 	SetCv("r_metalfx", "1e30");
 	Open("metal", "15");
-	CHECK(!strcmp(Shown("MetalFX scaler"), "denoised"), "1e30 shows %s", Shown("MetalFX scaler"));
+	CHECK(!strcmp(Shown("scaler"), "denoised"), "1e30 shows %s", Shown("scaler"));
 	Apply();
 	CHECK(Writes("r_metalfx") == 0, "r_metalfx written for an unchanged 1e30");
 
 	Reset();
 	SetCv("r_metalfx", "nan");
 	Open("metal", "15");
-	CHECK(!strcmp(Shown("MetalFX scaler"), "off"), "nan shows %s", Shown("MetalFX scaler"));
+	CHECK(!strcmp(Shown("scaler"), "off"), "nan shows %s", Shown("scaler"));
 	Apply();
 	CHECK(Writes("r_metalfx") == 0, "r_metalfx written for an unchanged nan");
 }
@@ -826,8 +838,8 @@ static void
 test_greyed_items_cannot_be_changed(void)
 {
 	static const char *const names[] = {
-		"color intensity", "min. light level", "overbrights", "color light",
-		"MetalFX scaler", "MetalFX scale", "frame generation", "colour space"
+		"color intensity", "minimum light", "overbrights", "color light",
+		"MetalFX...", "HDR...", "ray tracing...", "graphics preset"
 	};
 	static const char *const renderers[] = { "mylib", "metal" };
 
@@ -856,7 +868,9 @@ test_greyed_items_cannot_be_changed(void)
 			Cursor(names[i]);
 			CHECK(!Menu_SlideItem(menu, 1) && !Menu_SlideItem(menu, -1),
 				"%s: %s slid while greyed", renderers[r], names[i]);
-			CHECK(!Menu_SelectItem(menu), "%s: %s selected while greyed", renderers[r], names[i]);
+			/* a name that opens a page does so, unless every row there is grey too */
+			CHECK((c->open && !(c->flags & QMF_SHUT)) || !Menu_SelectItem(menu), "%s: %s selected while greyed", renderers[r],
+				names[i]);
 			CHECK(main_menu->statusbar == NULL && sub_menu->statusbar == NULL,
 				"%s: %s ran its callback while greyed", renderers[r], names[i]);
 
@@ -875,18 +889,10 @@ test_scale_survives_a_scaler_move_and_greyed_cvars_stay(void)
 {
 	Reset();
 	Open("metal", "15");
-	CHECK(Slide("MetalFX scaler", 1), "scaler Right");
-	CHECK(Slide("MetalFX scale", 1), "scale Right");
-	CHECK(Slide("MetalFX scaler", 1), "scaler Right again");
-	CHECK(!strcmp(Shown("MetalFX scale"), "2/3"), "the step was lost: shows %s", Shown("MetalFX scale"));
-
-	/* modes 15 has no interpolator: frame generation is greyed and its cvar kept */
-	Reset();
-	SetCv("r_metalfx_interp", "1");
-	Open("metal", "15");
-	CHECK(Greyed("frame generation"), "enabled without an interpolator");
-	Apply();
-	CHECK(!strcmp(Str("r_metalfx_interp"), "1"), "r_metalfx_interp %s", Str("r_metalfx_interp"));
+	CHECK(Slide("MetalFX...", 1), "MetalFX Right");
+	CHECK(Slide("3D resolution", 1), "scale Right");
+	CHECK(Slide("scaler", 1), "scaler Right");
+	CHECK(!strcmp(Shown("3D resolution"), "2/3"), "the step was lost: shows %s", Shown("3D resolution"));
 
 	/* no item at the cursor: nothing runs */
 	main_menu->cursor = -1;
@@ -901,18 +907,18 @@ test_custom_scale_is_not_a_choice(void)
 	SetCv("r_metalfx", "1");
 	Open("metal", "15");
 
-	CHECK(NumChoices(List("MetalFX scale")) == 6, "a step shows %d choices", NumChoices(List("MetalFX scale")));
+	CHECK(NumChoices(List("3D resolution")) == 6, "a step shows %d choices", NumChoices(List("3D resolution")));
 
 	for (int i = 0; i < 12; i++)
 	{
-		Slide("MetalFX scale", 1);
-		CHECK(strcmp(Shown("MetalFX scale"), "custom") != 0, "stepping Right landed on custom");
+		Slide("3D resolution", 1);
+		CHECK(strcmp(Shown("3D resolution"), "custom") != 0, "stepping Right landed on custom");
 	}
 
 	for (int i = 0; i < 12; i++)
 	{
-		Slide("MetalFX scale", -1);
-		CHECK(strcmp(Shown("MetalFX scale"), "custom") != 0, "stepping Left landed on custom");
+		Slide("3D resolution", -1);
+		CHECK(strcmp(Shown("3D resolution"), "custom") != 0, "stepping Left landed on custom");
 	}
 
 	/* a value that is not a step: custom shows until the player steps off it */
@@ -920,7 +926,7 @@ test_custom_scale_is_not_a_choice(void)
 	SetCv("r_metalfx", "1");
 	SetCv("r_metalfx_scale", "0.4");
 	Open("metal", "15");
-	CHECK(!strcmp(Shown("MetalFX scale"), "custom"), "shows %s", Shown("MetalFX scale"));
+	CHECK(!strcmp(Shown("3D resolution"), "custom"), "shows %s", Shown("3D resolution"));
 	Apply();
 	CHECK(Writes("r_metalfx_scale") == 0 && !strcmp(Str("r_metalfx_scale"), "0.4"),
 		"custom value rewritten: %s", Str("r_metalfx_scale"));
@@ -929,12 +935,12 @@ test_custom_scale_is_not_a_choice(void)
 	SetCv("r_metalfx", "1");
 	SetCv("r_metalfx_scale", "0.4");
 	Open("metal", "15");
-	CHECK(Slide("MetalFX scale", -1), "Left off custom");
-	CHECK(!strcmp(Shown("MetalFX scale"), "full"), "shows %s", Shown("MetalFX scale"));
+	CHECK(Slide("3D resolution", -1), "Left off custom");
+	CHECK(!strcmp(Shown("3D resolution"), "full"), "shows %s", Shown("3D resolution"));
 	for (int i = 0; i < 4; i++)
 	{
-		Slide("MetalFX scale", 1);
-		CHECK(strcmp(Shown("MetalFX scale"), "custom") != 0, "stepping landed on custom again");
+		Slide("3D resolution", 1);
+		CHECK(strcmp(Shown("3D resolution"), "custom") != 0, "stepping landed on custom again");
 	}
 	Apply();
 	CHECK(!strcmp(Str("r_metalfx_scale"), "1"), "r_metalfx_scale %s", Str("r_metalfx_scale"));
@@ -950,9 +956,9 @@ test_colorspace_item(void)
 	{
 		Reset();
 		Open(others[r], "15");
-		CHECK(Greyed("colour space"), "%s: colour space enabled", others[r]);
-		CHECK(!strcmp(Item("colour space")->statusbar, "Metal renderer only"),
-			"%s: reason %s", others[r], Item("colour space")->statusbar);
+		CHECK(Greyed("HDR...") && !HasItem("color space"), "%s: the colour space can be reached", others[r]);
+		CHECK(!strcmp(Item("HDR...")->statusbar, "HDR is a Metal renderer feature"), "%s: reason %s", others[r],
+			Item("HDR...")->statusbar);
 		Apply();
 		CHECK(Writes("metal_colorspace") == 0, "%s: metal_colorspace written while greyed", others[r]);
 	}
@@ -961,27 +967,26 @@ test_colorspace_item(void)
 	Reset();
 	SetCv("metal_colorspace", "1");
 	Open("mylib", "15");
-	CHECK(Greyed("colour space"), "mylib with 1: colour space enabled");
 	Apply();
 	CHECK(Writes("metal_colorspace") == 0, "mylib with 1: metal_colorspace written while greyed");
 	SetCv("metal_colorspace", "0");
 
 	Reset();
 	Open("metal", "15");
-	CHECK(!Greyed("colour space"), "colour space greyed on Metal");
-	CHECK(!strcmp(Shown("colour space"), "untagged"), "shows %s", Shown("colour space"));
+	CHECK(!Greyed("color space"), "colour space greyed on Metal");
+	CHECK(!strcmp(Shown("color space"), "untagged"), "shows %s", Shown("color space"));
 	Apply();
 	CHECK(Writes("metal_colorspace") == 0, "written without a change");
-	CHECK(Slide("colour space", 1), "Right");
-	CHECK(!strcmp(Shown("colour space"), "sRGB"), "shows %s", Shown("colour space"));
+	CHECK(Slide("color space", 1), "Right");
+	CHECK(!strcmp(Shown("color space"), "sRGB"), "shows %s", Shown("color space"));
 	Apply();
 	CHECK(!strcmp(Str("metal_colorspace"), "1"), "metal_colorspace %s", Str("metal_colorspace"));
 
 	Reset();
 	SetCv("metal_colorspace", "1");
 	Open("metal", "15");
-	CHECK(!strcmp(Shown("colour space"), "sRGB"), "shows %s", Shown("colour space"));
-	CHECK(Slide("colour space", -1), "Left");
+	CHECK(!strcmp(Shown("color space"), "sRGB"), "shows %s", Shown("color space"));
+	CHECK(Slide("color space", -1), "Left");
 	Apply();
 	CHECK(!strcmp(Str("metal_colorspace"), "0"), "metal_colorspace %s", Str("metal_colorspace"));
 }
@@ -1048,7 +1053,7 @@ test_the_banner_is_clear_of_the_items(void)
 static void
 test_screen_items(void)
 {
-	static const char *const names[] = { "video mode", "fullscreen", "vertical sync", "apply" };
+	static const char *const names[] = { "resolution", "fullscreen", "vertical sync", "apply" };
 	static const char *const cvars[] = { "r_mode", "vid_fullscreen", "r_vsync" };
 
 	Reset();
@@ -1064,7 +1069,8 @@ test_screen_items(void)
 #ifdef TEST_IOS
 		CHECK(!HasItem(names[i]), "%s on iOS", names[i]);
 #else
-		CHECK(HasItem(names[i]) && !Greyed(names[i]), "%s is greyed or missing on the Mac", names[i]);
+		/* TASK389: "apply" is grey until something waits for it */
+		CHECK(HasItem(names[i]) && Greyed(names[i]) == !strcmp(names[i], "apply"), "%s is missing on the Mac, or grey", names[i]);
 #endif
 	}
 
@@ -1082,7 +1088,8 @@ test_screen_items(void)
 #ifndef TEST_IOS
 	/* the one that was */
 	Open("metal", "15");
-	Slide("video mode", 1);
+	Slide("resolution", 1);
+	main_menu->draw(main_menu);
 	Apply();
 	CHECK(Writes("r_mode") > 0, "apply wrote no r_mode");
 #endif
@@ -1818,11 +1825,11 @@ test_metalfx_under_rtprimary(void)
 	SetCv("r_metalfx_scale", "0.5");
 	Open("metal", "7");
 	menu = main_menu;
-	CHECK(Greyed("MetalFX scaler") && Item("MetalFX scaler")->statusbar &&
-		!strcmp(Item("MetalFX scaler")->statusbar, "all light uses temporal") &&
-		((menulist_s *)Item("MetalFX scaler"))->curvalue == 2 && !Greyed("MetalFX scale"),
-		"the MetalFX items under Ray traced: scaler greyed %d shows %d (%s), scale greyed %d", Greyed("MetalFX scaler"),
-		((menulist_s *)Item("MetalFX scaler"))->curvalue, Item("MetalFX scaler")->statusbar, Greyed("MetalFX scale"));
+	CHECK(Greyed("scaler") && Item("scaler")->statusbar &&
+		!strcmp(Item("scaler")->statusbar, "all light uses temporal") &&
+		!strcmp(Shown("scaler"), "temporal") && !Greyed("3D resolution"),
+		"the MetalFX items under Ray traced: scaler greyed %d shows %d (%s), scale greyed %d", Greyed("scaler"),
+		((menulist_s *)Item("scaler"))->curvalue, Item("scaler")->statusbar, Greyed("3D resolution"));
 	{
 		const int w = Writes("r_metalfx");
 
@@ -1835,52 +1842,51 @@ test_metalfx_under_rtprimary(void)
 	SetCv("r_rt_water_show", "1");
 	Open("metal", "7");
 	menu = main_menu;
-	CHECK(Greyed("MetalFX scaler") && Item("MetalFX scaler")->statusbar &&
-		!strcmp(Item("MetalFX scaler")->statusbar, "off: the debug view is drawn unscaled") &&
-		((menulist_s *)Item("MetalFX scaler"))->curvalue == 0,
-		"the scaler under Ray traced with the water's debug view: greyed %d shows %d (%s)", Greyed("MetalFX scaler"),
-		((menulist_s *)Item("MetalFX scaler"))->curvalue, Item("MetalFX scaler")->statusbar);
+	CHECK(Greyed("scaler") && Item("scaler")->statusbar &&
+		!strcmp(Item("scaler")->statusbar, "off: the debug view is drawn unscaled") &&
+		!strcmp(Shown("scaler"), "off"),
+		"the scaler under Ray traced with the water's debug view: greyed %d shows %d (%s)", Greyed("scaler"),
+		((menulist_s *)Item("scaler"))->curvalue, Item("scaler")->statusbar);
 	SetCv("r_rt_water_show", "0");
 	SetCv("r_rt_ao_show", "1");
 	Open("metal", "7");
 	menu = main_menu;
-	CHECK(Greyed("MetalFX scaler") && ((menulist_s *)Item("MetalFX scaler"))->curvalue == 2,
-		"the scaler under Ray traced with AO's debug view: greyed %d shows %d", Greyed("MetalFX scaler"),
-		((menulist_s *)Item("MetalFX scaler"))->curvalue);
+	CHECK(Greyed("scaler") && !strcmp(Shown("scaler"), "temporal"),
+		"the scaler under Ray traced with AO's debug view: greyed %d shows %d", Greyed("scaler"),
+		((menulist_s *)Item("scaler"))->curvalue);
 	SetCv("r_rt_ao_show", "0");
 
 	/* no temporal scaler on the GPU (modes 3: off and spatial): the row reads off, with the reason */
 	Open("metal", "3");
 	menu = main_menu;
-	CHECK(Greyed("MetalFX scaler") && Item("MetalFX scaler")->statusbar &&
-		!strcmp(Item("MetalFX scaler")->statusbar, "off: no temporal scaler on this GPU") &&
-		((menulist_s *)Item("MetalFX scaler"))->curvalue == 0 && Greyed("MetalFX scale"),
+	CHECK(Greyed("scaler") && Item("scaler")->statusbar &&
+		!strcmp(Item("scaler")->statusbar, "off: no temporal scaler on this GPU") &&
+		!strcmp(Shown("scaler"), "off") && Greyed("3D resolution"),
 		"the MetalFX items under Ray traced without the temporal scaler: scaler greyed %d shows %d (%s), scale greyed %d",
-		Greyed("MetalFX scaler"), ((menulist_s *)Item("MetalFX scaler"))->curvalue, Item("MetalFX scaler")->statusbar,
-		Greyed("MetalFX scale"));
+		Greyed("scaler"), ((menulist_s *)Item("scaler"))->curvalue, Item("scaler")->statusbar,
+		Greyed("3D resolution"));
 
 	/* at a scale of 1 the view is not scaled down: the mode runs no scaler of its own, and the item is the user's */
 	SetCv("r_metalfx_scale", "1");
 	Open("metal", "7");
 	menu = main_menu;
-	CHECK(!Greyed("MetalFX scaler") && ((menulist_s *)Item("MetalFX scaler"))->curvalue == 0,
-		"the scaler under Ray traced at scale 1: greyed %d, shows %d", Greyed("MetalFX scaler"),
-		((menulist_s *)Item("MetalFX scaler"))->curvalue);
+	CHECK(!Greyed("MetalFX...") && !strcmp(Shown("MetalFX..."), "off"),
+		"MetalFX under Ray traced at scale 1: greyed %d, shows %s", Greyed("MetalFX..."), Shown("MetalFX..."));
 
 	/* no ray tracing: the mode is not run, and the scaler is the user's */
 	SetCv("r_metalfx_scale", "0.5");
 	SetCv("r_rt_available", "0");
 	Open("metal", "7");
 	menu = main_menu;
-	CHECK(!Greyed("MetalFX scaler"), "the scaler greyed under Ray traced without ray tracing");
+	CHECK(!Greyed("MetalFX..."), "MetalFX greyed under Ray traced without ray tracing");
 
 	/* N2: Retro reads no scaler: both rows grey, and nothing is written */
 	SetCv("r_presentation", "2");
 	SetCv("r_rt_available", "1");
 	SetCv("r_metalfx", "2");
 	Open("metal", "15");
-	CHECK(Greyed("MetalFX scaler") && !strcmp(Item("MetalFX scaler")->statusbar, "Retro does this itself") &&
-		Greyed("MetalFX scale") && !Writes("r_metalfx"), "the MetalFX items under Retro: %s", Item("MetalFX scaler")->statusbar);
+	CHECK(Greyed("scaler") && !strcmp(Item("scaler")->statusbar, "Retro does this itself") &&
+		Greyed("3D resolution") && !Writes("r_metalfx"), "the MetalFX items under Retro: %s", Item("scaler")->statusbar);
 	SetCv("r_metalfx", "0");
 	SetCv("r_presentation", "0");
 }
@@ -1944,25 +1950,43 @@ GfxChoose(int p)
 	CHECK(l->curvalue == p, "the preset item reached %d, not %d", l->curvalue, p);
 }
 
-/* the presets' own page, opened from the video menu */
+/* the video page, drawn: it has what belongs to the presets */
 static menuframework_s *
 GfxPage(void)
 {
 	menu = main_menu;
-	Cursor("preset actions...");
-	Menu_SelectItem(menu);
-	CHECK(menu != main_menu, "\"preset actions...\" opened no page");
+	menu->draw(menu);
+	return menu;
+}
+
+/* the page "MetalFX", drawn: "fit 3D resolution" is there */
+static menuframework_s *
+FitPage(void)
+{
+	menu = sub_menu;
+	menu->draw(menu);
 	return menu;
 }
 
 /*
- * TASK387: "Textures and models", behind "fine textures..." of the page of
- * the presets' actions.
+ * TASK387: "Textures and models", behind "fine textures..." of the video
+ * page.
  */
 static menuframework_s *
 DoorPage(void)
 {
-	return sub_menu = GfxPage();
+	return GfxPage();
+}
+
+/* a preset chosen for another size of the frame is picked again by one press of Enter (TASK389) */
+static const char *
+Stale(int fps)
+{
+	static char text[48];
+
+	snprintf(text, sizeof(text), (VidRules_Platform() == VIDPLAT_IOS) ? "aims at %d fps; tap name to fit again" :
+		"aims at %d fps; Enter fits it again", fps);
+	return text;
 }
 
 /* the preset that the video page shows */
@@ -2083,10 +2107,11 @@ test_graphics_speed(void)
 		CHECK(!Writes(VidRules_GfxRow(i)->cvar), "the end of it wrote %s", VidRules_GfxRow(i)->cvar);
 	}
 	Open("metal", "15");
-	CHECK(!strcmp(Item("graphics preset")->statusbar, "aims at 30 fps; pick it again to fit"), "the new fit says %s",
+	CHECK(!strcmp(Item("graphics preset")->statusbar, Stale(30)), "the new fit says %s", Item("graphics preset")->statusbar);
+	Cursor("graphics preset");
+	menu->key(menu, K_ENTER);
+	CHECK(menu == main_menu && strstr(Item("graphics preset")->statusbar, "on leaving"), "one press says %s",
 		Item("graphics preset")->statusbar);
-	Slide("graphics preset", 1);
-	Slide("graphics preset", -1);
 	Apply();
 	CHECK(!strcmp(Str("r_presentation"), "0") && !strcmp(Str("r_rt_sun"), "1") && !strcmp(Str("r_metalfx_scale"), "1"),
 		"picked again: %s, sun %s, at %s", Str("r_presentation"), Str("r_rt_sun"), Str("r_metalfx_scale"));
@@ -2100,6 +2125,8 @@ test_graphics_speed(void)
 	item = menu->items[menu->cursor];
 	CHECK(strstr(item->statusbar, "nothing changed"), "stopped it says %s", item->statusbar);
 	CheckStatus("stopped", item->statusbar);
+	menu->close(menu);
+	Open("metal", "15");
 	page = GfxPage();
 	CHECK(!strncmp(GfxItem(page, "measure speed")->statusbar, "1.01", 4), "later it says %s",
 		GfxItem(page, "measure speed")->statusbar);
@@ -2208,7 +2235,8 @@ test_graphics_presets(void)
 	{
 		Open("metal", "15");
 		GfxChoose(p);
-		CHECK(Item("graphics preset")->statusbar && strstr(Item("graphics preset")->statusbar, "on leaving") &&
+		CHECK(Item("graphics preset")->statusbar && (strstr(Item("graphics preset")->statusbar, "on leaving") ||
+			strstr(Item("graphics preset")->statusbar, "leaving restarts")) &&
 			strlen(Item("graphics preset")->statusbar) <= 40, "preset %d says %s", p, Item("graphics preset")->statusbar);
 		restarts = 0;
 		Apply();
@@ -2335,29 +2363,55 @@ test_graphics_presets(void)
 	CHECK(Writes("r_md5") == 1 && !server_wrote[0], "a server's r_md5 written %d times", Writes("r_md5"));
 	CHECK(restarts == 0, "the same r_md5 queued %d vid_restart", restarts);
 
-	/* 9: fit to this Mac: greyed under Custom; with a preset in force the optimizer's run on the scale alone, told first */
+	/* 9: fit 3D resolution: greyed under Custom; with a preset in force the optimizer's run on the scale alone, told first */
 	SetCv("r_metalfx_scale", "0.66");
 	Open("metal", "15");
-	page = GfxPage();
-	CHECK(GfxItem(page, "fit to this Mac")->flags & QMF_GRAYED, "fit live under Custom");
+	page = FitPage();
+	CHECK(GfxItem(page, "fit 3D resolution")->flags & QMF_GRAYED, "fit live under Custom");
+	SetCv(VIDGFX_SAVED_CVAR, "");	/* the one that is named was applied last, or none was */
 	GfxSet(VIDGFX_BALANCED, 1);
-	SetCv("optimize_rank", "hdr rt \"resolution\x01");   /* the player's own; a quote and a control byte stripped */
+	SetCv("optimize_rank", "hdr rt \"resolution\x01");	/* the player's own, of whatever text */
 	Open("metal", "15");
-	page = GfxPage();
-	CHECK(!(GfxItem(page, "fit to this Mac")->flags & QMF_GRAYED), "fit greyed under Balanced");
-	res_from_menu = 0;
+	page = FitPage();
+	CHECK(!(GfxItem(page, "fit 3D resolution")->flags & QMF_GRAYED), "fit greyed under Balanced");
+	res_from_menu = res_fits = 0;
 	cbuf_last[0] = 0;
 	Menu_SelectItem(page);
 	CHECK(!cbuf_last[0] && res_from_menu == 0, "fit ran on its first select: %s", cbuf_last);
-	CHECK(page->items[page->cursor] == GfxItem(page, "fit to this Mac") &&
+	CHECK(page->items[page->cursor] == GfxItem(page, "fit 3D resolution") &&
 		((menucommon_s *)page->items[page->cursor])->statusbar &&
 		strstr(((menucommon_s *)page->items[page->cursor])->statusbar, "ENDS"), "fit does not warn first");
 	Menu_SelectItem(page);
-	/* the run reads the rank when it starts; the player's rank is put back by the line after it */
-	CHECK(!strcmp(cbuf_last, "optimize run fitted\nset optimize_rank \"hdr rt resolution\"\n"), "fit queued %s",
-		cbuf_last);
+	/* the run turns the size alone and leaves the rank */
+	CHECK(!strcmp(cbuf_last, "optimize run fitted\n"), "fit queued %s", cbuf_last);
 	CHECK(res_from_menu == 1, "fit's end does not open the result screen");
-	CHECK(!strcmp(Str("optimize_rank"), "resolution"), "fit ranks %s", Str("optimize_rank"));
+	CHECK(res_fits == 1, "fit's run does not turn the size alone");
+	CHECK(!strcmp(Str("optimize_rank"), "hdr rt \"resolution\x01"), "fit wrote the rank: %s", Str("optimize_rank"));	/* TASK379 */
+	/* TASK389: where the console's buffer has no room for the whole command, no run is announced, and the line says so */
+	SetCv("optimize_rank", "rt hdr");
+	Open("metal", "15");
+	page = FitPage();
+	GfxItem(page, "fit 3D resolution");
+	cbuf_last[0] = 0;
+	cbuf_full = true;
+	Menu_SelectItem(page);
+	Menu_SelectItem(page);
+	page->draw(page);
+	CHECK(!cbuf_last[0] && res_fits == 1 && !strcmp(Str("optimize_rank"), "rt hdr") && !strcmp(line_drawn, "not started: try again in a moment"),
+		"fit in a full buffer: queued %s, ranks %s, says %s", cbuf_last, Str("optimize_rank"), line_drawn);
+	page = GfxPage();
+	GfxItem(page, "measure speed");
+	speed_from_menu = 0;
+	Menu_SelectItem(page);
+	Menu_SelectItem(page);
+	page->draw(page);
+	CHECK(!cbuf_last[0] && !speed_from_menu && !strcmp(line_drawn, "not started: try again in a moment"),
+		"measure in a full buffer: queued %s, says %s", cbuf_last, line_drawn);
+	cbuf_full = false;
+	Menu_SelectItem(page);
+	CHECK(!cbuf_last[0], "it ran without a new warning");
+	Menu_SelectItem(page);
+	CHECK(!strcmp(cbuf_last, "optimize speed\n"), "with room it queued %s", cbuf_last);
 	res_from_menu = 0;   /* the optimizer's own test counts from none */
 
 	/* 9b: FIX439: on every GPU with an upscaler, with and without ray tracing: a preset applied, r_metalfx written back
@@ -2389,13 +2443,13 @@ test_graphics_presets(void)
 		Open("metal", modes);
 		CHECK(!strcmp(Shown("graphics preset"), VidRules_GfxName(p)), "preset %d on scalers %d reads %s", p, mask,
 			Shown("graphics preset"));
-		page = GfxPage();
+		page = FitPage();
 		below = Cvar_VariableValue("r_metalfx_scale") < 1;
 		lives += below;
-		CHECK(!(GfxItem(page, "fit to this Mac")->flags & QMF_GRAYED) == below, "fit: preset %d on scalers %d, scale %s",
+		CHECK(!(GfxItem(page, "fit 3D resolution")->flags & QMF_GRAYED) == below, "fit: preset %d on scalers %d, scale %s",
 			p, mask, Str("r_metalfx_scale"));
-		CHECK(below || !strcmp(GfxItem(page, "fit to this Mac")->statusbar, "this preset draws at full size"),
-			"fit at full size says %s", GfxItem(page, "fit to this Mac")->statusbar);
+		CHECK(below || !strcmp(GfxItem(page, "fit 3D resolution")->statusbar, "this preset draws at full size"),
+			"fit at full size says %s", GfxItem(page, "fit 3D resolution")->statusbar);
 	}
 	CHECK(lives > 0, "no preset below full size");
 	SetCv("r_rt_available", "1");
@@ -2481,11 +2535,16 @@ HdrOpen(const char *renderer, const char *headroom, const char *hdr, const char 
 static void
 HdrGreyed(const char *what, const char *reason)
 {
-	static const char *const names[] = { "HDR", "HDR peak" };
+	static const char *const names[] = { "HDR...", "HDR peak" };
 	for (int i = 0; i < 2; i++)
 	{
 		const int w_hdr = Writes("r_hdr"), w_peak = Writes("r_hdr_peak");
 
+		if (i && (Item(names[0])->flags & QMF_SHUT))
+		{
+			CHECK(!HasItem(names[i]), "%s: %s behind a shut door", what, names[i]);
+			continue;
+		}
 		CHECK(Greyed(names[i]) && Item(names[i])->statusbar && !strcmp(Item(names[i])->statusbar, reason),
 			"%s: %s greyed %d, says %s", what, names[i], Greyed(names[i]),
 			Item(names[i])->statusbar ? Item(names[i])->statusbar : "(no reason)");
@@ -2505,10 +2564,11 @@ test_hdr_items(void)
 {
 	int before;
 
-	/* after the colour space, on the renderer's page */
+	/* the switch is on the video page, between ray tracing and MetalFX; the peak and the colour space behind it */
 	HdrOpen("metal", "-1", "0", "0");
-	CHECK(Find("HDR") == Find("colour space") + 1 && menu == sub_menu, "HDR is not after the colour space");
-	CHECK(Find("HDR peak") == Find("HDR") + 1, "HDR peak is not after HDR");
+	CHECK(Find("HDR...") == Find("ray tracing...") + 1 && menu == main_menu && Find("MetalFX...") == Find("HDR...") + 1,
+		"HDR is not between ray tracing and MetalFX");
+	CHECK(Find("HDR peak") == 0 && Find("color space") == 1 && menu->nitems == 2, "the page HDR has other rows");
 
 	HdrOpen("mylib", "16", "1", "0");
 	HdrGreyed("mylib", "HDR is a Metal renderer feature");
@@ -2519,32 +2579,32 @@ test_hdr_items(void)
 	HdrOpen("metal", "", "1", "0");
 	HdrGreyed("no cvar", "the display's headroom is unavailable");
 	HdrOpen("metal", "1", "1", "0");
-	HdrGreyed("headroom 1", "this display reports no extended range");
+	HdrGreyed("headroom 1", "this display has no HDR");
 	HdrOpen("metal", "16", "1", "2");
 	HdrGreyed("Retro", "Retro is a 16-bit SDR look");
-	CHECK(!Greyed("colour space"), "the colour space greyed under Retro, which holds HDR off");
+	CHECK(!Greyed("color space"), "the colour space greyed under Retro, which holds HDR off");
 
 	/* with headroom: the switch live, the peak greyed until it is on */
 	HdrOpen("metal", "3.2", "0", "0");
-	CHECK(!Greyed("HDR") && !strcmp(Shown("HDR"), "off"), "HDR greyed %d, shows %s", Greyed("HDR"), Shown("HDR"));
+	CHECK(!Greyed("HDR...") && !strcmp(Shown("HDR..."), "off"), "HDR greyed %d, shows %s", Greyed("HDR..."), Shown("HDR..."));
 	CHECK(Greyed("HDR peak") && !strcmp(Item("HDR peak")->statusbar, "HDR is off"),
 		"HDR peak says %s", Item("HDR peak")->statusbar);
-	CHECK(!Greyed("colour space"), "the colour space greyed with HDR off");
+	CHECK(!Greyed("color space"), "the colour space greyed with HDR off");
 	before = restarts;
-	CHECK(Slide("HDR", 1), "HDR Right");
+	CHECK(Slide("HDR...", 1), "HDR Right");
 	CHECK(!strcmp(Str("r_hdr"), "1") && restarts == before, "r_hdr %s after Right, %d restarts: not live",
 		Str("r_hdr"), restarts - before);
 	CHECK(!Greyed("HDR peak"), "HDR peak greyed with HDR on: %s", Item("HDR peak")->statusbar);
 	CHECK(strstr(Item("HDR peak")->statusbar, "3.2") != NULL, "HDR peak does not show the headroom: %s",
 		Item("HDR peak")->statusbar);
-	CHECK(Greyed("colour space") && !strcmp(Item("colour space")->statusbar, "set by HDR"),
-		"colour space with HDR on: greyed %d, %s", Greyed("colour space"), Item("colour space")->statusbar);
+	CHECK(Greyed("color space") && !strcmp(Item("color space")->statusbar, "set by HDR"),
+		"colour space with HDR on: greyed %d, %s", Greyed("color space"), Item("color space")->statusbar);
 	CheckStatus("HDR peak at 3.2", Item("HDR peak")->statusbar);
 	HdrOpen("metal", "16", "1", "0");
 	CHECK(!Greyed("HDR peak"), "HDR peak greyed at headroom 16");
 	CheckStatus("HDR peak at 16", Item("HDR peak")->statusbar);
 	HdrOpen("metal", "3.2", "0", "0");
-	Slide("HDR", 1);
+	Slide("HDR...", 1);
 	Slide("HDR peak", 1);
 	CHECK(Cvar_VariableValue("r_hdr_peak") == 4.5f, "r_hdr_peak %s after Right", Str("r_hdr_peak"));
 	Apply();
@@ -2553,8 +2613,8 @@ test_hdr_items(void)
 
 	/* opened with r_hdr 1: shows on; Left turns it off at once, and the peak greys again */
 	HdrOpen("metal", "3.2", "1", "0");
-	CHECK(!strcmp(Shown("HDR"), "on"), "HDR shows %s with r_hdr 1", Shown("HDR"));
-	CHECK(Slide("HDR", -1) && !strcmp(Str("r_hdr"), "0"), "r_hdr %s after Left", Str("r_hdr"));
+	CHECK(!strcmp(Shown("HDR..."), "on"), "HDR shows %s with r_hdr 1", Shown("HDR..."));
+	CHECK(Slide("HDR...", -1) && !strcmp(Str("r_hdr"), "0"), "r_hdr %s after Left", Str("r_hdr"));
 	CHECK(Greyed("HDR peak") && !strcmp(Item("HDR peak")->statusbar, "HDR is off"),
 		"HDR peak after Left says %s", Item("HDR peak")->statusbar);
 
@@ -2568,22 +2628,22 @@ static void
 test_colorspace_choice_and_hdr(void)
 {
 	HdrOpen("metal", "3.2", "0", "0");
-	CHECK(Slide("colour space", 1) && !strcmp(Shown("colour space"), "sRGB"), "Right");
+	CHECK(Slide("color space", 1) && !strcmp(Shown("color space"), "sRGB"), "Right");
 	CHECK(!strcmp(Str("metal_colorspace"), "1"), "the choice wrote metal_colorspace %s", Str("metal_colorspace"));
 
-	/* close and re-open the render options page */
+	/* close the page HDR and open it again */
 	menu = main_menu;
-	Cursor("render options...");
+	Cursor("HDR...");
 	Menu_SelectItem(menu);
 	menu = sub_menu;
-	CHECK(!strcmp(Shown("colour space"), "sRGB"), "re-opened page lost the choice: %s", Shown("colour space"));
+	CHECK(!strcmp(Shown("color space"), "sRGB"), "re-opened page lost the choice: %s", Shown("color space"));
 
 	/* HDR on greys it, HDR off enables it again: the choice is back */
-	Slide("HDR", 1);
-	CHECK(Greyed("colour space"), "colour space not greyed with HDR on");
-	Slide("HDR", -1);
-	CHECK(!Greyed("colour space") && !strcmp(Shown("colour space"), "sRGB"),
-		"HDR toggle lost the choice: %s", Shown("colour space"));
+	Slide("HDR...", 1);
+	CHECK(Greyed("color space"), "colour space not greyed with HDR on");
+	Slide("HDR...", -1);
+	CHECK(!Greyed("color space") && !strcmp(Shown("color space"), "sRGB"),
+		"HDR toggle lost the choice: %s", Shown("color space"));
 	CHECK(!strcmp(Str("metal_colorspace"), "1"), "HDR left metal_colorspace %s", Str("metal_colorspace"));
 
 	SetCv("metal_colorspace", "0");
@@ -3349,9 +3409,21 @@ CheckDrawnIsHit(const char *page, menuframework_s *m, float scale)
 }
 
 /* every menu videomenu.c builds */
-enum { PAGE_VIDEO, PAGE_RENDERER, PAGE_RT, PAGE_AMOUNTS, PAGE_TUNE, PAGE_OPT, PAGE_TEXTURES, NUM_PAGES };
-static const char *const page_names[NUM_PAGES] = { "video", "render options", "ray tracing", "amounts", "tuning", "optimizer",
+enum { PAGE_VIDEO, PAGE_METALFX, PAGE_HDR, PAGE_ADVANCED, PAGE_RT, PAGE_AMOUNTS, PAGE_TUNE, PAGE_OPT, PAGE_TEXTURES, NUM_PAGES };
+static const char *const page_names[NUM_PAGES] = { "video", "MetalFX", "HDR", "advanced", "ray tracing", "amounts", "tuning", "optimizer",
 	"textures and models" };
+
+/* one of the pages that Open went through */
+static menuframework_s *
+OpenedPage(int page)
+{
+	menu = (page == PAGE_VIDEO) ? main_menu : sub_menu;
+	if (page == PAGE_HDR || page == PAGE_ADVANCED)
+	{
+		(void)Find((page == PAGE_HDR) ? "HDR peak" : "color intensity");
+	}
+	return menu;
+}
 
 static menuframework_s *
 OpenPage(int page)
@@ -3375,7 +3447,7 @@ OpenPage(int page)
 		default:
 			SetCv("r_rt_available", "1");
 			Open("metal", "15");
-			return (page == PAGE_VIDEO) ? main_menu : (page == PAGE_TEXTURES) ? TexPage() : sub_menu;
+			return (page == PAGE_TEXTURES) ? TexPage() : OpenedPage(page);
 	}
 }
 
@@ -3478,19 +3550,19 @@ TuneFrame(menuframework_s *m)
 	m->draw(m);
 }
 
-/* Left and Right on "MetalFX scaler" (every platform): each steps
+/* Left and Right on "scaler" (every platform): each steps
    to the next mode the GPU has in its own direction, and stays when there is
    none, also after the renderer's frame has put back a mode it lacks */
 static void
 test_scaler_keys(void)
 {
-	static const char *const modes[] = { "1", "3", "5", "7", "9", "15" };
+	static const char *const modes[] = { "3", "5", "7", "9", "15" };
 
 	for (size_t k = 0; k < sizeof(modes) / sizeof(modes[0]); k++)
 	{
 		const int mask = atoi(modes[k]);
 
-		for (int from = 0; from < 4; from++)
+		for (int from = 1; from < 4; from++)
 		{
 			for (int dir = -1; dir <= 1; dir += 2)
 			{
@@ -3503,7 +3575,7 @@ test_scaler_keys(void)
 					continue;
 				}
 
-				for (int i = from + dir; i >= 0 && i <= 3; i += dir)
+				for (int i = from + dir; i >= 1 && i <= 3; i += dir)
 				{
 					if (mask & (1 << i))
 					{
@@ -3517,11 +3589,11 @@ test_scaler_keys(void)
 				SetCv("r_metalfx", value);
 				Open("metal", modes[k]);
 				TuneFrame(sub_menu);
-				l = List("MetalFX scaler");
-				Slide("MetalFX scaler", dir);
+				l = List("scaler");
+				Slide("scaler", dir);
 				TuneFrame(sub_menu);
-				CHECK(l->curvalue == want && (int)Cvar_VariableValue("r_metalfx") == want,
-					"modes %s from %d, key %d: at %d, cvar %g, not %d", modes[k], from, dir, l->curvalue,
+				CHECK(l->curvalue == want - 1 && (int)Cvar_VariableValue("r_metalfx") == want,
+					"modes %s from %d, key %d: at %d, cvar %g, not %d", modes[k], from, dir, l->curvalue + 1,
 					Cvar_VariableValue("r_metalfx"), want);
 			}
 		}
@@ -3535,12 +3607,12 @@ test_pointer_cycles_every_spin_control(void)
 	static const char *const ranks[] = { "rt resolution hdr upscale denoise presentation", "hdr rt presentation", "rt", "" };
 	char what[96];
 
-	/* the scaler from every mode the GPU has; bit m of the mask is mode m */
+	/* the scaler from every mode the GPU has; bit m of the mask is mode m; "off" is no choice of the row (TASK389) */
 	for (size_t k = 0; k < sizeof(modes) / sizeof(modes[0]); k++)
 	{
 		const unsigned mask = atoi(modes[k]);
 
-		for (int from = 0; from < 4; from++)
+		for (int from = 1; from < 4; from++)
 		{
 			const char value[2] = { (char)('0' + from), 0 };
 
@@ -3553,8 +3625,8 @@ test_pointer_cycles_every_spin_control(void)
 			SetCv("r_presentation", "0");
 			SetCv("r_metalfx", value);
 			Open("metal", modes[k]);
-			snprintf(what, sizeof(what), "MetalFX scaler, modes %s", modes[k]);
-			CheckCycle(what, sub_menu, List("MetalFX scaler"), mask, NULL);
+			snprintf(what, sizeof(what), "scaler, modes %s", modes[k]);
+			CheckCycle(what, sub_menu, List("scaler"), mask >> 1, NULL);
 		}
 	}
 
@@ -3588,7 +3660,8 @@ test_pointer_cycles_every_spin_control(void)
 				presses++;
 			}
 			while (strcmp(l->itemnames[l->curvalue], from) && presses < 10);
-			CHECK(presses == 3 && seen == 7, "\"ray tracing...\", modes %s, from %s: %d presses, seen %x", k ? "15" : "3", from,
+			/* "some effects" too, where a test before had a mix of them */
+			CHECK(presses == NumChoices(l) && seen == (1 << presses) - 1, "\"ray tracing...\", modes %s, from %s: %d presses, seen %x", k ? "15" : "3", from,
 				presses, seen);
 		}
 	}
@@ -3768,7 +3841,7 @@ test_pointer_press(void)
  * which calls Menu_FollowWindow for the menu on top, is menu.c's
  * (menukey_test.c); the screens are the ones OpenPage opens and two more.
  */
-enum { TURN_PRESETS = NUM_PAGES, TURN_RESULT, NUM_TURN_PAGES };
+enum { TURN_RESULT = NUM_PAGES, NUM_TURN_PAGES };
 typedef struct { int w, h; float scale; } screen_t;
 typedef struct { menuframework_s m; menulist_s items[MAXMENUITEMS]; } turnkept_t;
 
@@ -3778,14 +3851,6 @@ OpenTurnPage(int page)
 	if (page < NUM_PAGES)
 	{
 		return OpenPage(page);
-	}
-	if (page == TURN_PRESETS)
-	{
-		OpenPage(PAGE_VIDEO);
-		menu = main_menu;
-		Cursor("preset actions...");
-		Menu_SelectItem(menu);
-		return (menu != main_menu) ? menu : NULL;
 	}
 	menu = NULL;
 	M_Menu_OptimizeResult_f();
@@ -3904,15 +3969,15 @@ test_turn_with_a_screen_open(void)
 			}
 			walked++;
 
-			/* the renderer's page is built with the video menu and opened later: a turn between the two */
-			if (page == PAGE_RENDERER)
+			/* the page is built with the video page and opened later: a turn between the two */
+			if (page == PAGE_METALFX)
 			{
 				OpenPage(PAGE_VIDEO);
 				under = main_menu;
 				TurnScreen(to);
 				TurnFrame(under);
 				menu = under;
-				Cursor("render options...");
+				Cursor("MetalFX...");
 				Menu_SelectItem(menu);
 				m->cursor = m->nitems - 1;
 				CHECK(menu == m && TurnFrame(m) == nwanted && !memcmp(wanted, drawn, sizeof(drawn)),
@@ -3929,7 +3994,7 @@ test_turn_with_a_screen_open(void)
 /*
  * FIX504: a press that does not move a list, a toggle or a slider writes no
  * cvar, restarts nothing and says nothing, also as the page is left. Every one
- * that the video, render options and tuning pages hold is found in the
+ * that the video page and those behind it hold is found in the
  * page's own table, and the cvars of a list by what its steps write, so a new
  * item needs no line here. Each of its cvars is put between two of its steps,
  * and past the last one, before the page is opened and while it is open. A
@@ -3981,7 +4046,7 @@ NmOpen(const char *renderer, int page)
 	{
 		return TexPage();
 	}
-	return (page == PAGE_VIDEO) ? main_menu : sub_menu;
+	return OpenedPage(page);
 }
 
 static void
@@ -4104,14 +4169,11 @@ static void
 test_a_press_that_moves_nothing(void)
 {
 	char own[32];	/* what the item moved after the preset wrote */
-	/* Metal without the third scaler, which "MetalFX scaler" steps over, then with what "denoiser" and
+	/* Metal without the third scaler, which "scaler" steps over, then with what "denoiser" and
 	   "HDR peak" need */
 	static const char *const renderers[] = { "mylib", "metal", "metal" };
-	static const int pages[] = { PAGE_VIDEO, PAGE_RENDERER, PAGE_TEXTURES, PAGE_RT, PAGE_AMOUNTS, PAGE_TUNE };
-	static const char *const never[] = {	/* live in no walk */
-		"frame generation",	/* it is not built yet (VidRules_Item) */
-	};
-	static struct { const char *name; int page; qboolean pressed; } items[6 * MAXMENUITEMS];
+	static const int pages[] = { PAGE_VIDEO, PAGE_ADVANCED, PAGE_TEXTURES, PAGE_METALFX, PAGE_HDR, PAGE_RT, PAGE_AMOUNTS, PAGE_TUNE };
+	static struct { const char *name; int page; qboolean pressed; } items[8 * MAXMENUITEMS];
 	int live = 0, compared = 0, nitems = 0;
 
 	OpenPage(PAGE_TUNE);
@@ -4125,7 +4187,7 @@ test_a_press_that_moves_nothing(void)
 	{
 		nm_modes = (r < 2) ? "3" : "15";
 		snprintf(nm_base.s[FindIndex("r_hdr")], sizeof(nm_base.s[0]), "%d", r == 2);
-		for (int p = (r < 1) ? 2 : 5; p >= 0; p--)	/* the ray tracing pages are Metal's */
+		for (int p = (r < 1) ? 2 : (int)ARRLEN(pages) - 1; p >= 0; p--)	/* the other pages are Metal's */
 		{
 			const int n_page = NmOpen(renderers[r], pages[p])->nitems;
 
@@ -4207,14 +4269,7 @@ test_a_press_that_moves_nothing(void)
 	}
 	for (int i = 0; i < nitems; i++)
 	{
-		qboolean greyed = false;
-
-		for (int n = 0; n < (int)ARRLEN(never); n++)
-		{
-			greyed |= !strcmp(items[i].name, never[n]);
-		}
-		CHECK(items[i].pressed == !greyed, "%s, \"%s\": %s", page_names[items[i].page], items[i].name,
-			greyed ? "it is live now" : "Enter was never pressed while it was live");
+		CHECK(items[i].pressed, "%s, \"%s\": Enter was never pressed while it was live", page_names[items[i].page], items[i].name);
 	}
 	/* iOS has no mode, fullscreen, vertical sync and apply */
 #ifdef TEST_IOS
@@ -4230,8 +4285,11 @@ test_a_press_that_moves_nothing(void)
 	SetCv(VIDGFX_SAVED_CVAR, "");
 	SetCv("r_metalfx_modes", "15");
 	M_Menu_Video_f();
-	CHECK(Slide("graphics preset", -1) && Slide("ray tracing...", 1), "they do not move");
-	CHECK(!strcmp(Shown("ray tracing..."), "all light"), "one step from effects is %s", Shown("ray tracing..."));
+	CHECK(Slide("graphics preset", -1), "it does not move");
+	while (Slide("ray tracing...", 1))	/* on from what the preset shows there (TASK389) */
+	{
+	}
+	CHECK(!strcmp(Shown("ray tracing..."), "all light"), "the last one is %s", Shown("ray tracing..."));
 	snprintf(own, sizeof(own), "%s", Str("r_presentation"));
 	Cursor("graphics preset");
 	menu->key(menu, K_ENTER);
@@ -4281,8 +4339,9 @@ test_textures_and_models(void)
 
 		fs_md5_there = copies_there = there;
 		run_on = (ran == 2);
-		Open("metal", "15");
+		main_menu->close(main_menu);
 		fs_looks = 0;
+		Open("metal", "15");
 		door = DoorPage();
 		CHECK(fs_looks == 1, "the door's page looked %d times", fs_looks);
 		CHECK(!strcmp(TexSays("fine textures..."), there ? "sharper copies of the textures" :
@@ -4316,6 +4375,7 @@ test_textures_and_models(void)
 
 	/* the page is left while a run has no file yet: the door looks once more as the run ends, and no more */
 	fs_md5_there = copies_there = run_on = 0;
+	main_menu->close(main_menu);
 	Open("metal", "15");
 	door = DoorPage();
 	page = TexPage();
@@ -4395,7 +4455,7 @@ test_textures_and_models(void)
 		SetCv("r_rt_available", "1");
 		Open("metal", "15");
 		GfxChoose(VIDGFX_BALANCED);
-		CHECK(DoorPage() != main_menu, "no page of the presets' actions");
+		TexPage();	/* a page opened on it applies it */
 		VID_MenuRestarted();
 		CHECK(GfxNow() == VIDGFX_BALANCED, "%s: the preset is %d", names[k], GfxNow());
 		page = (k < 2) ? TexPage() : DoorPage();
@@ -4433,7 +4493,7 @@ test_textures_and_models(void)
 	Open("mylib", "15");
 	door = DoorPage();
 	door->draw(door);
-	CHECK(Greyed("go back to") && Greyed("fit to this Mac") && Greyed("measure speed"), "a preset's action is live");
+	CHECK(Greyed("go back to") && (Item("MetalFX...")->flags & QMF_SHUT) && Greyed("measure speed"), "a preset's action is live");
 	CHECK(strstr(TexSays("go back to"), "Metal"), "\"go back to\" off Metal: %s", TexSays("go back to"));
 	menu->key(menu, K_ENTER);
 	CHECK(!strcmp(Str("r_anisotropic"), "2") && Str(VIDGFX_SAVED_CVAR)[0], "\"go back to\" off Metal wrote %s", Str("r_anisotropic"));
@@ -4476,11 +4536,11 @@ SizeItem(void)
 
 		if (c->type == MTYPE_SEPARATOR)
 		{
-			CHECK(!strcmp(((const menucommon_s *)sub_menu->items[i - 1])->name, "MetalFX scale"), "it is not under the scale");
+			CHECK(!strcmp(((const menucommon_s *)sub_menu->items[i - 1])->name, "3D resolution"), "it is not under the scale");
 			return c;
 		}
 	}
-	printf("FAIL: the render options page has no line with the view's size\n");
+	printf("FAIL: the page MetalFX has no line with the view's size\n");
 	exit(1);
 }
 
@@ -4553,10 +4613,10 @@ test_view_size_line(void)
 	Open("metal", "15");
 	SizeCheck("no scaler");
 	CHECK(!strcmp(SizeLine(), "drawn and shown at 2560x1440"), "%s", SizeLine());
-	CHECK(Slide("MetalFX scaler", 1), "scaler Right");
-	SizeCheck("the scaler moved");
+	CHECK(Slide("MetalFX...", 1), "MetalFX Right");
+	SizeCheck("MetalFX turned on");
 	CHECK(!strcmp(SizeLine(), "drawn at 1280x720, shown at 2560x1440"), "%s", SizeLine());
-	CHECK(Slide("MetalFX scale", 1), "scale Right");
+	CHECK(Slide("3D resolution", 1), "scale Right");
 	SizeCheck("the scale moved");
 	CHECK(size_now.iw > 1280 && size_now.iw < 2560, "%d", size_now.iw);
 	for (int p = 0; p < VIDGFX_COUNT; p++)
@@ -4568,7 +4628,7 @@ test_view_size_line(void)
 		{
 		}
 		CHECK(!strcmp(Shown("graphics preset"), VidRules_GfxName(p)), "%s", Shown("graphics preset"));
-		Cursor("render options...");
+		Cursor("MetalFX...");
 		Menu_SelectItem(menu);
 		SizeCheck(VidRules_GfxName(p));
 		/* the look that fits this frame, as the preset has it */
@@ -4584,8 +4644,9 @@ test_view_size_line(void)
 	SetCv("r_rt_available", "1");
 	Open("metal", "15");
 	snprintf(was, sizeof(was), "%s", SizeFrame());
-	Slide("ray tracing...", 1);
-	Slide("ray tracing...", 1);
+	while (Slide("ray tracing...", 1))
+	{
+	}
 	CHECK(Cvar_VariableValue("r_presentation") == 3, "\"ray tracing...\" does not move to all light");
 	CHECK(!strcmp(SizeLine(), was), "\"%s\" before the restart, not \"%s\"", SizeLine(), was);
 	SetCv("vid_renderer", "mylib");	/* in the console, with no vid_restart */
@@ -4609,12 +4670,10 @@ test_view_size_line(void)
 		CHECK(!strcmp(SizeLine(), texts[i][1]), "\"%s\": \"%s\"", texts[i][0], SizeLine());
 	}
 
-	/* the other renderers enlarge nothing: the client's view (viewsize 90), whatever ref_metal left there */
-	SetCv("metal_view_size", "1280x720 2560x1440");
+	/* the page, and the line on it, is Metal's alone */
+	SetCv("metal_view_size", "");
 	Open("mylib", "15");
-	cl.refdef.width = 1152;
-	cl.refdef.height = 864;
-	CHECK(!strcmp(SizeLine(), "drawn and shown at 1152x864"), "mylib: %s", SizeLine());
+	CHECK(Item("MetalFX...")->flags & QMF_SHUT, "the page MetalFX opens under another renderer");
 
 	/* it fits: every letter in the window, as far from its left edge as from its right one, on a row of its own */
 	for (int i = 0; i < (int)ARRLEN(windows); i++)
@@ -4668,7 +4727,6 @@ main(void)
 	test_apply_uses_the_built_renderer();
 	test_old_renderer_names();
 	test_items_follow_the_loaded_renderer();
-	test_frame_generation_is_greyed_and_not_written();
 	test_apply_reads_r_metalfx_as_an_index();
 	test_status_text_fits_the_screen();
 	test_greyed_items_cannot_be_changed();

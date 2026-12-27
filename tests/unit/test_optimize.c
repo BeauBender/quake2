@@ -1077,6 +1077,58 @@ TEST(optimize_ray_traced_keeps_your_scaler)
 	Restore();
 }
 
+/* a fit turns the size of the view alone, step by step as a run with that one word in the player's rank does, and leaves
+   the rank as it is, also one that no run takes. The next run is an ordinary one, also after a fit that was refused (TASK379) */
+TEST(optimize_a_fit_leaves_the_rank_alone)
+{
+	char steps[2][4096] = { "", "" };
+
+	Fresh();
+	fast_when = "r_metalfx_scale=0.34;";
+	Cvar_Set("optimize_rounds", "10");
+	Cvar_Set("optimize_warmup", "0");
+	for (int fit = 0; fit < 2; fit++)
+	{
+		const char *rank = fit ? "no rank" : "resolution";
+
+		Cvar_Set("optimize_rank", rank);
+		(fit ? Optimize_FitFromMenu : Optimize_FromMenu)();
+		Cmd_ExecuteString("optimize run fitted");
+		OPT_REQUIRE(Optimize_Running());
+		for (int guard = 0; Optimize_Running() && guard < 20; guard++)
+		{
+			Q_strlcat(steps[fit], va("%s|", Cvar_VariableString("r_rt_ab")), sizeof(steps[fit]));
+			T_EQ_STR(Cvar_VariableString("optimize_rank"), rank);
+			Demo(100);
+		}
+		T_EQ_INT(Optimize_Running(), 0);
+		T_EQ_INT(Optimize_Choose(OPTCHOICE_BACK), 1);
+	}
+	T_CHECK(strstr(steps[0], "r_metalfx_scale=1;") && strstr(steps[0], "r_metalfx_scale=0.75;"));
+	T_EQ_STR(steps[1], steps[0]);
+
+	for (int refused = 0; refused < 2; refused++)
+	{
+		Optimize_FitFromMenu();
+		demo_exists = !refused;
+		Cmd_ExecuteString("optimize run fitted");
+		T_EQ_INT(Optimize_Running(), !refused);
+		Cmd_ExecuteString("optimize cancel");
+		demo_exists = 1;
+		t_console_reset();
+		Cmd_ExecuteString("optimize run");
+		T_EQ_INT(Optimize_Running(), 0);
+		T_CONSOLE_HAS("optimize run: refused: optimize_rank: ");
+	}
+
+	/* and the menu's other run after a fit that never ran */
+	Optimize_FitFromMenu();
+	Optimize_FromMenu();
+	Cmd_ExecuteString("optimize run");
+	T_EQ_INT(Optimize_Running(), 0);
+	Restore();
+}
+
 /* FIX474: the run reads what decides the weapon's shadow and the scaler: the player's cvars, and the demo's map for its sky */
 TEST(optimize_reads_what_decides_the_weapon_and_the_scaler)
 {

@@ -105,7 +105,7 @@ reader src/client/keybind.c Key_PadDefaultsFill 1 refuse server text gets no def
 reader src/client/keybind.c Key_RestoreBinding 1 refuse server text puts no saved binding back
 reader src/client/keybind.c Key_SetBinding 1 mark records that a server line bound the key
 reader src/client/menu/videomenu.c GfxLeave 1 refuse a graphics preset waiting on the page that a server's line closes is dropped, not written
-reader src/client/menu/videomenu.c LightLeave 1 refuse the choice of "ray tracing..." that a server wrote over is not made the player's again when its line closes the page (TASK388)
+reader src/client/menu/videomenu.c MineLeave 1 refuse the choice on any row of the video page, or of a page behind it, that a server wrote over is not made the player's again when its line closes the page (TASK388, TASK389)
 reader src/client/menu/videomenu.c LeavePage 1 refuse the values of the preset in force that a server wrote again stay the server's when its line closes the page (TASK384)
 reader src/common/cmdparser.c Cmd_Alias_f 1 mark records that a server line defined the alias
 reader src/common/cmdparser.c Cmd_ExecRefused 1 refuse a line with a server's own words in it runs no file whose name does not end in .cfg (FIX456)
@@ -120,9 +120,9 @@ reader src/common/cvar.c Cvar_Set_f 1 refuse server text puts no flag on the cva
 reader src/common/cvar.c Cvar_Writer 1 mark says whether the write that comes now is a server's, for the mark on the value; Cvar_WaitsForGiveBack asks it too, and makes the player's write of a borrowed cvar wait
 reader src/common/cvar.c Cvar_WriterOwner 1 mark says which server's the write that comes now is, for the mark on the value (FIX455)
 
-# The engine's own writes. "carried" is Cvar_SetBack or Cvar_PutBack: the
-# owner the value had when the engine read it.
-write src/client/cl_main.c CL_FixCvarCheats 1 fixed values
+# The engine's own writes. "carried" is Cvar_SetBack, Cvar_PutBack or
+# Cvar_PutBackWhole: the owner the value had when the engine read it.
+write src/client/cl_main.c CL_FixCvarCheats 2 fixed values, which nobody chose; a saved setting is lent for the game (Cvar_Borrow), so its old value and its owner come back (TASK379)
 write src/client/cl_parse.c CL_ParseServerData 1 the server's, by Cvar_SetByServer
 write src/client/input/sdl3.c IN_JoySensitivityChanged 1 the player's: the speed that a server's write replaced (FIX482)
 write src/client/menu/menu.c M_FieldToCvar 1 carried: the text of a field, the player's once they edited it, if it does nothing in a line (Cmd_TextIsPlain, FIX443)
@@ -141,6 +141,7 @@ write src/client/menu/videomenu.c AskAnswer 1 the player's: the same choice, whi
 write src/client/menu/videomenu.c GfxRefused 2 carried: the settings from before the preset, and vid_preset_saved, which holds none of a server's
 write src/client/menu/videomenu.c GfxSave 1 the player's: a server's values are left out
 write src/client/menu/videomenu.c GfxWrite 1 the player's choice: a number
+write src/client/menu/videomenu.c MineLeave 1 the player's choice on a row, noted by MineNote: a number, or a fixed word
 write src/client/menu/videomenu.c OptRun 2 a number, with or without "ms": the player's if they edited it, else carried (FIX443)
 write src/client/menu/videomenu.c OptWriteRank 1 the player's: fixed words
 write src/client/menu/videomenu.c PutBack 1 carried: the number that an item's value took the place of (FIX443)

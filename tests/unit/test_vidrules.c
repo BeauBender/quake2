@@ -127,11 +127,9 @@ TEST(vidrules_non_metal_renderers_grey_the_metal_items)
 		{
 			T_EQ_INT(on(VIDITEM_MFX_SCALER, refs[r], m, 1), 0);
 			T_EQ_INT(on(VIDITEM_MFX_SCALE, refs[r], m, 1), 0);
-			T_EQ_INT(on(VIDITEM_MFX_INTERP, refs[r], m, 1), 0);
 			T_EQ_INT(on(VIDITEM_DENOISER, refs[r], m, 1), 0);
 			T_EQ_STR(why(VIDITEM_MFX_SCALER, refs[r], m, 1), "Metal renderer only");
 			T_EQ_STR(why(VIDITEM_MFX_SCALE, refs[r], m, 1), "Metal renderer only");
-			T_EQ_STR(why(VIDITEM_MFX_INTERP, refs[r], m, 1), "Metal renderer only");
 			T_EQ_STR(why(VIDITEM_DENOISER, refs[r], m, 1), "Metal renderer only");
 		}
 	}
@@ -141,7 +139,7 @@ TEST(vidrules_metal_scaler_follows_the_mask)
 {
 	/* 1: off only; 3: spatial; 7: and temporal; 15: and denoised; 31: and the interpolator */
 	T_EQ_INT(on(VIDITEM_MFX_SCALER, "metal", 1, 0), 0);
-	T_EQ_STR(why(VIDITEM_MFX_SCALER, "metal", 1, 0), "not supported on this GPU");
+	T_EQ_STR(why(VIDITEM_MFX_SCALER, "metal", 1, 0), "this GPU has no MetalFX");
 	T_EQ_INT(on(VIDITEM_MFX_SCALER, "metal", 0, 0), 0);
 	T_EQ_INT(on(VIDITEM_MFX_SCALER, "metal", 3, 0), 1);
 	T_EQ_INT(on(VIDITEM_MFX_SCALER, "metal", 7, 0), 1);
@@ -194,26 +192,12 @@ TEST(vidrules_scaler_modes_available)
 TEST(vidrules_metal_scale_needs_a_scaler)
 {
 	T_EQ_INT(on(VIDITEM_MFX_SCALE, "metal", 7, 0), 0);
-	T_EQ_STR(why(VIDITEM_MFX_SCALE, "metal", 7, 0), "needs a scaler");
+	T_EQ_STR(why(VIDITEM_MFX_SCALE, "metal", 7, 0), "MetalFX is off");
 	T_EQ_INT(on(VIDITEM_MFX_SCALE, "metal", 7, 1), 1);
 	T_EQ_INT(on(VIDITEM_MFX_SCALE, "metal", 7, 3), 1);
 	T_EQ_INT(on(VIDITEM_MFX_SCALE, "metal", 1, 1), 0);
-	T_EQ_STR(why(VIDITEM_MFX_SCALE, "metal", 1, 1), "not supported on this GPU");
-	T_EQ_STR(why(VIDITEM_MFX_SCALE, "metal", 1, 0), "not supported on this GPU");
-}
-
-TEST(vidrules_metal_frame_generation_is_greyed_whatever_bit_16_says)
-{
-	/* the renderer does not build it yet: bit 16 does not enable it */
-	for (int m = 0; m <= 31; m++)
-	{
-		for (int sc = 0; sc <= 3; sc++)
-		{
-			T_EQ_INT(on(VIDITEM_MFX_INTERP, "metal", m, sc), 0);
-			T_CHECK(strstr(why(VIDITEM_MFX_INTERP, "metal", m, sc), "not built yet") != NULL);
-			T_CHECK(strstr(why(VIDITEM_MFX_INTERP, "metal", m, sc), "input delay") != NULL);
-		}
-	}
+	T_EQ_STR(why(VIDITEM_MFX_SCALE, "metal", 1, 1), "this GPU has no MetalFX");
+	T_EQ_STR(why(VIDITEM_MFX_SCALE, "metal", 1, 0), "this GPU has no MetalFX");
 }
 
 /*
@@ -602,11 +586,9 @@ TEST(vidrules_cvar_names)
 	T_CHECK(VidRules_Cvar(VIDITEM_FILTER, "mylib") == NULL);
 	T_EQ_STR(VidRules_Cvar(VIDITEM_MFX_SCALER, "metal"), "r_metalfx");
 	T_EQ_STR(VidRules_Cvar(VIDITEM_MFX_SCALE, "metal"), "r_metalfx_scale");
-	T_EQ_STR(VidRules_Cvar(VIDITEM_MFX_INTERP, "metal"), "r_metalfx_interp");
 	T_EQ_STR(VidRules_Cvar(VIDITEM_DENOISER, "metal"), "r_rt_denoiser");
 	T_CHECK(VidRules_Cvar(VIDITEM_MFX_SCALER, "mylib") == NULL);
 	T_CHECK(VidRules_Cvar(VIDITEM_MFX_SCALE, "mylib") == NULL);
-	T_CHECK(VidRules_Cvar(VIDITEM_MFX_INTERP, "mylib") == NULL);
 	T_CHECK(VidRules_Cvar(VIDITEM_DENOISER, NULL) == NULL);
 }
 
@@ -1362,9 +1344,9 @@ TEST(vidrules_hdr_greying_and_reasons)
 			T_EQ_STR(hdr(item, "metal", p, nan_, 0, 1).text, "the display's headroom is unavailable");
 			T_EQ_STR(hdr(item, "metal", p, INFINITY, 0, 1).text, "the display's headroom is unavailable");
 			T_EQ_INT(hdr(item, "metal", p, 1.0f, 0, 1).enabled, 0);
-			T_EQ_STR(hdr(item, "metal", p, 1.0f, 0, 1).text, "this display reports no extended range");
-			T_EQ_STR(hdr(item, "metal", p, 0.0f, 0, 1).text, "this display reports no extended range");
-			T_EQ_STR(hdr(item, "metal", p, 1.0f, VIDPRES_ENHANCED, 0).text, "this display reports no extended range");
+			T_EQ_STR(hdr(item, "metal", p, 1.0f, 0, 1).text, "this display has no HDR");
+			T_EQ_STR(hdr(item, "metal", p, 0.0f, 0, 1).text, "this display has no HDR");
+			T_EQ_STR(hdr(item, "metal", p, 1.0f, VIDPRES_ENHANCED, 0).text, "this display has no HDR");
 			/* live with headroom, under every presentation but Retro */
 			T_EQ_INT(hdr(item, "metal", p, 1.5f, 0, 1).enabled, 1);
 			T_EQ_INT(hdr(item, "metal", p, 16.0f, VIDPRES_ENHANCED, 1).enabled, 1);
@@ -1380,7 +1362,7 @@ TEST(vidrules_hdr_greying_and_reasons)
 	T_EQ_STR(hdr(VIDHDR_ITEM_PEAK, "metal", VIDPLAT_MAC, 4.0f, 0, 2).text, "HDR is off");
 	T_EQ_STR(hdr(VIDHDR_ITEM_PEAK, "metal", VIDPLAT_MAC, 4.0f, 0, nan_).text, "HDR is off");
 	/* with r_hdr 0 on a display with no range, the display's reason, not "HDR is off" */
-	T_EQ_STR(hdr(VIDHDR_ITEM_PEAK, "metal", VIDPLAT_MAC, 1.0f, 0, 0).text, "this display reports no extended range");
+	T_EQ_STR(hdr(VIDHDR_ITEM_PEAK, "metal", VIDPLAT_MAC, 1.0f, 0, 0).text, "this display has no HDR");
 
 	T_EQ_INT(hdr(2, "metal", VIDPLAT_MAC, 16.0f, 0, 1).enabled, 0);
 	T_EQ_INT(hdr(-1, "metal", VIDPLAT_MAC, 16.0f, 0, 1).enabled, 0);

@@ -787,6 +787,7 @@ typedef struct
 {
 	char *name;
 	char *value;
+	int flags; /* CVAR_ARCHIVE, as the game module has it: the player's own is lent */
 	cvar_t *var;
 } cheatvar_t;
 
@@ -802,9 +803,9 @@ cheatvar_t cheatvars[] = {
 	{"r_lightmap", "0"},
 	{"gl_saturatelighting", "0"},
 	{"cl_kickangles", "1"},
-	{"g_footsteps", "1"},
-	{"g_machinegun_norecoil", "0"},
-	{"g_swap_speed", "1"},
+	{"g_footsteps", "1", CVAR_ARCHIVE},
+	{"g_machinegun_norecoil", "0", CVAR_ARCHIVE},
+	{"g_swap_speed", "1", CVAR_ARCHIVE},
 	{"r_rt_gbuffer_show", "0"},
 	{"r_rt_shadows_show", "0"},
 	{"r_rt_ao_show", "0"},
@@ -816,6 +817,24 @@ cheatvar_t cheatvars[] = {
 
 static int numcheatvars;
 
+/*
+ * The multiplayer game is over: the player's own values of the settings
+ * that it fixed, and that are saved, are in force again (TASK379).
+ */
+void
+CL_GiveBackCheats(void)
+{
+	const cheatvar_t *var;
+
+	for (var = cheatvars; var->name; var++)
+	{
+		if (var->flags & CVAR_ARCHIVE)
+		{
+			Cvar_GiveBack(var->name);
+		}
+	}
+}
+
 static void
 CL_FixCvarCheats(void)
 {
@@ -823,9 +842,15 @@ CL_FixCvarCheats(void)
 	cheatvar_t *var;
 
 	if (!strcmp(cl.configstrings[CS_MAXCLIENTS], "1") ||
-		!cl.configstrings[CS_MAXCLIENTS][0])
+		cls.state <= ca_disconnected)
 	{
+		CL_GiveBackCheats();
 		return; /* single player can cheat  */
+	}
+
+	if (!cl.configstrings[CS_MAXCLIENTS][0])
+	{
+		return; /* the server has not said yet what game it is */
 	}
 
 	/* find all the cvars if we haven't done it yet */
@@ -834,7 +859,7 @@ CL_FixCvarCheats(void)
 		while (cheatvars[numcheatvars].name)
 		{
 			cheatvars[numcheatvars].var = Cvar_Get(cheatvars[numcheatvars].name,
-					cheatvars[numcheatvars].value, 0);
+					cheatvars[numcheatvars].value, cheatvars[numcheatvars].flags);
 			numcheatvars++;
 		}
 	}
@@ -842,9 +867,16 @@ CL_FixCvarCheats(void)
 	/* make sure they are all set to the proper values */
 	for (i = 0, var = cheatvars; i < numcheatvars; i++, var++)
 	{
+		/* for this game alone: config.cfg keeps the player's own */
+		if (var->flags & CVAR_ARCHIVE)
+		{
+			Cvar_Borrow(var->name, var->value);
+		}
+
+		/* a server's line may have set it since */
 		if (strcmp(var->var->string, var->value))
 		{
-			Cvar_Set(var->name, var->value);
+			Cvar_SetByNobody(var->name, var->value);
 		}
 	}
 }

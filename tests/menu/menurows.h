@@ -765,8 +765,9 @@ test_custom_speed_is_another_row(void)
 	OptionsEnd();
 }
 
-/* TASK385, slice 4: "go back to", behind "preset actions...", by each way: the preset that a value was changed of, and the page
-   stays with the player's own settings as the next one; then those, and the save is empty. Grey, it does nothing */
+/* TASK385, slice 4: "go back to", on the video page, by each way: the preset that a value was changed of, and the page
+   stays with the player's own settings as the next one; then those, the page there still, and the save is empty. Grey, it
+   does nothing */
 static void
 test_row_go_back(void)
 {
@@ -785,7 +786,7 @@ test_row_go_back(void)
 		VideoSet("vid_preset_saved", "preset=1:effects:0.5 r_anisotropic=4 r_rt_sun=0");
 		VID_MenuRestarted();
 		M_ForceMenuOff();
-		OpenVideoPage((const char *const[]){ "preset actions...", NULL });
+		OpenVideoPage((const char *const[]){ NULL });
 		m = M_GetActiveMenu();
 		i = ItemNamed("go back to");
 		m->cursor = i;
@@ -804,11 +805,11 @@ test_row_go_back(void)
 		CHECK(strstr(kp_draw(), "my own settings") && strstr(drawn, "your values from before"));
 
 		Open(m, i, way);
-		CHECK(M_GetActiveMenu() != m && Cvar_VariableValue("r_rt_sun") == 0 && Cvar_VariableValue("r_anisotropic") == 4);
+		CHECK(M_GetActiveMenu() == m && Cvar_VariableValue("r_rt_sun") == 0 && Cvar_VariableValue("r_anisotropic") == 4);
 		CHECK(!Cvar_VariableString("vid_preset_saved")[0]);
 		M_ForceMenuOff();
 
-		OpenVideoPage((const char *const[]){ "preset actions...", NULL });
+		OpenVideoPage((const char *const[]){ NULL });
 		m = M_GetActiveMenu();
 		m->cursor = i;
 		CHECK(strstr(kp_draw(), "no preset was chosen yet"));
@@ -830,7 +831,7 @@ test_row_go_back(void)
 	num_video_set = 0;
 }
 
-/* the page of the presets' actions, or the one behind its door, "fine textures..." (TASK387); cvars keep what is
+/* the video page, or the one behind its door, "fine textures..." (TASK387); cvars keep what is
    written */
 static menuframework_s *
 Textures(vidplat_t platform, qboolean door)
@@ -844,8 +845,7 @@ Textures(vidplat_t platform, qboolean door)
 	VideoSet("r_retexturing", "0");
 	VideoSet("r_anisotropic", "2");
 	VideoSet("gl_texturemode", "GL_NEAREST");
-	OpenVideoPage(door ? (const char *const[]){ "preset actions...", NULL } :
-		(const char *const[]){ "preset actions...", "fine textures...", NULL });
+	OpenVideoPage(door ? (const char *const[]){ NULL } : (const char *const[]){ "fine textures...", NULL });
 	VID_MenuRestarted();
 	kp_draw();
 	set_calls = restarts = 0;
@@ -947,10 +947,10 @@ test_textures_page(void)
 
 		CHECK(!restarts && !up_cancels && up_running);
 		M_Keydown(K_ESCAPE);
-		CHECK(!strcmp(M_GetActiveMenu()->title, "Preset actions") && !restarts && up_running);
+		CHECK(!strcmp(M_GetActiveMenu()->banner, "m_banner_video") && !restarts && up_running);
 		TexturesEnd();
 
-		/* and what was changed on Video, two pages under the one that asks */
+		/* and what was changed on Video, the page under the one that asks */
 		VidRules_SetPlatform(plat);
 		video_real = true;
 		VideoSet("vid_gamma", "1");
@@ -962,8 +962,6 @@ test_textures_page(void)
 		restarts = 0;
 		M_Keydown(K_RIGHTARROW);
 		CHECK(!restarts && Cvar_VariableValue("vid_gamma") != 1 && strstr(kp_draw(), "the renderer restarts when you leave"));
-		Open(page, ItemNamed("preset actions..."), way);
-		page = M_GetActiveMenu();
 		Open(page, ItemNamed("fine textures..."), way);
 		page = M_GetActiveMenu();
 		Open(page, ItemNamed("scale2x"), way);
@@ -1006,6 +1004,69 @@ test_textures_page(void)
 	}
 }
 
+/* TASK389: a preset chosen for another size of the frame, as this file's is, is picked again by each way to press its row:
+   the rows show it at once, with their stars, and nothing is written before the page is left */
+static void
+test_row_stale_preset(void)
+{
+	static const struct { vidplat_t plat; const char *says; } plats[] = {
+		{ VIDPLAT_MAC, "aims at 60 fps; Enter fits it again" }, { VIDPLAT_IOS, "aims at 60 fps; tap name to fit again" },
+		{ VIDPLAT_VISIONOS, "aims at 60 fps; pinch name to fit again" } };
+
+	for (int n = 0; n < NUM_WAYS * (int)ARRLEN(plats); n++)
+	{
+		const int way = n % NUM_WAYS, before = failed;
+		menuframework_s *m;
+		int i, written;
+
+		OnGlass(&glasses[0]);
+		VidRules_SetPlatform(plats[n / NUM_WAYS].plat);
+		num_video_set = 0;
+		OpenVideoPage((const char *const[]){ NULL });
+		/* chosen on this device: the look with the scalers that it has */
+		M_GetActiveMenu()->cursor = ItemNamed("graphics preset");
+		M_Keydown(K_LEFTARROW);
+		M_ForceMenuOff();
+		VID_MenuRestarted();
+		Video_Open();
+		M_GetActiveMenu()->cursor = ItemNamed("graphics preset");
+		M_Keydown(K_RIGHTARROW);
+		M_ForceMenuOff();
+		VID_MenuRestarted();
+		Video_Open();
+		VideoSet("vid_gpu_speed", "1 v2 11 Apple M6");
+		VID_MenuRestarted();
+		m = M_GetActiveMenu();
+		i = ItemNamed("graphics preset");
+		m->cursor = i;
+		if (!strstr(kp_draw(), plats[n / NUM_WAYS].says))
+		{
+			printf("  a stale preset says: %s\n", ((menucommon_s *)m->items[i])->statusbar);
+			CHECK(!"the line of a stale preset");
+		}
+		CHECK(strstr(drawn, "Balanced") != NULL);
+		written = num_video_set;
+		restarts = 0;
+		Open(m, i, way);
+		CHECK(M_GetActiveMenu() == m && strstr(kp_draw(), "Balanced") && !strstr(drawn, plats[n / NUM_WAYS].says));
+		CHECK(num_video_set == written && !restarts);
+		CHECK((((menucommon_s *)m->items[ItemNamed("fine textures...")])->flags & QMF_STAR) && strchr(drawn, '*'));
+		M_ForceMenuOff();
+		CHECK(num_video_set > written && num_video_set < (int)ARRLEN(video_set));
+		VID_MenuRestarted();
+		Video_Open();
+		CHECK(strstr(kp_draw(), "Balanced") && !strstr(drawn, plats[n / NUM_WAYS].says));	/* and it fits from now on */
+		M_ForceMenuOff();
+		if (failed != before)
+		{
+			printf("  a stale preset, way %d, platform %d\n", way, plats[n / NUM_WAYS].plat);
+		}
+	}
+	VidRules_SetPlatform(VIDPLAT_MAC);
+	video_real = false;
+	num_video_set = 0;
+}
+
 /*
  * TASK387: a restart ends a run of upscale_textures, so while one is on each row that asks for a restart says so, and no
  * other row does. Every row of every page behind Video is found by its doors, stepped both ways and pressed, as each
@@ -1019,7 +1080,7 @@ static menuframework_s *
 EndsOpen(const char **way, int before)
 {
 	/* the rows that wait, moved on Video, or the switch on the page Ray tracing, before another one is used */
-	static const char *const first[ENDS_NUM] = { [ENDS_PRESET] = "graphics preset", [ENDS_MODE] = "video mode",
+	static const char *const first[ENDS_NUM] = { [ENDS_PRESET] = "graphics preset", [ENDS_MODE] = "resolution",
 		[ENDS_BRIGHTNESS] = "brightness", [ENDS_LIGHT] = "ray tracing...", [ENDS_SWITCH] = "shadows" };
 	menuframework_s *m;
 
@@ -1088,10 +1149,13 @@ EndsRow(const char **way, int deep, int before, int i, int key, int steps)
 	m->cursor = i;
 	says = surely = false;
 
-	for (int k = 0; k < steps && !restarts && M_GetActiveMenu() == m; k++)
+	/* a row that asks first is pressed once more, and says it in its question too */
+	for (int k = 0; (k < steps || (k == 1 && key == K_ENTER && EndsSays("select again"))) && !restarts && M_GetActiveMenu() == m; k++)
 	{
-		says = EndsSays("ends the run");
-		surely = EndsSays("this restarts and ends the run");
+		const qboolean asks = EndsSays("the run: select again");
+
+		says = asks || EndsSays("ends the run");
+		surely = asks || EndsSays("this restarts and ends the run");
 		M_Keydown(key);
 	}
 
@@ -1130,6 +1194,7 @@ EndsPage(const char **way, int deep, int before)
 		const menucommon_s *const c = EndsOpen(way, before)->items[i];
 		const char *const name = c->name;	/* a row that asks first has another one then */
 		const size_t n = name ? strlen(name) : 0;
+		const qboolean door = n > 3 && !strcmp(name + n - 3, "...") && !(c->flags & (QMF_GRAYED | QMF_SHUT));	/* now: a press can grey it */
 
 		if (!n || c->type == MTYPE_SEPARATOR)
 		{
@@ -1150,7 +1215,7 @@ EndsPage(const char **way, int deep, int before)
 			EndsRow(way, deep, before, i, K_ENTER, 2);
 		}
 
-		if (n > 3 && !strcmp(name + n - 3, "...") && !(c->flags & (QMF_GRAYED | QMF_SHUT)) && before < ENDS_PRESET)
+		if (door && before < ENDS_PRESET)
 		{
 			CHECK(deep + 1 < WALK_DEEP);
 			way[deep] = name;
@@ -1165,11 +1230,10 @@ static void
 test_every_row_that_ends_a_run(void)
 {
 	/* that the walk gets there: each of these restarts */
-	static const char *const rows[] = { "Video/graphics preset", "Video/brightness", "Video/ray tracing...", "Video/apply",
-		"Video/preset actions...", "Video/render options...", "render options.../color intensity",
-		"render options.../min. light level", "ray tracing.../shadows", "ray tracing.../amounts...",
-		"ray tracing.../tuning...", "ray tracing.../reset ray tracing", "preset actions.../go back to",
-		"preset actions.../fine textures...", "fine textures.../fine models" };
+	static const char *const rows[] = { "Video/graphics preset", "Video/go back to", "Video/ray tracing...", "Video/HDR...",
+		"Video/MetalFX...", "Video/fine textures...", "Video/brightness", "Video/apply", "Video/advanced...",
+		"advanced.../color intensity", "advanced.../minimum light", "ray tracing.../shadows", "ray tracing.../amounts...",
+		"ray tracing.../tuning...", "ray tracing.../reset ray tracing", "fine textures.../fine models" };
 	static const char *way[WALK_DEEP + 1];
 
 	OnGlass(&glasses[0]);
@@ -1197,6 +1261,20 @@ test_every_row_that_ends_a_run(void)
 	CHECK(EndsSays("leaving restarts and ends the run"));
 	up_running = 0;
 	CHECK(EndsSays("the renderer restarts when you leave"));
+	way[0] = NULL;
+
+	/* and with brightness moved on Video, the row of the page "MetalFX" that leaves every page */
+	VidRules_SetPlatform(VIDPLAT_MAC);
+	way[0] = "MetalFX...";
+	EndsOpen((const char *[]){ NULL }, ENDS_BRIGHTNESS);
+	M_GetActiveMenu()->cursor = ItemNamed(way[0]);
+	M_Keydown(K_ENTER);
+	M_GetActiveMenu()->cursor = ItemNamed("fit 3D resolution");
+	CHECK(EndsSays("this restarts and ends the run"));
+	M_Keydown(K_ENTER);
+	CHECK(EndsSays("the run: select again") && !restarts);
+	M_Keydown(K_ENTER);
+	CHECK(restarts == 1);
 	way[0] = NULL;
 
 	for (size_t k = 0; k < ARRLEN(rows); k++)
@@ -1230,4 +1308,6 @@ test_rows(void)
 	test_keys_row_needs_one_of_two();
 	test_music_row();
 	test_row_go_back();
+	test_row_stale_preset();
+	test_every_row_that_ends_a_run();
 }

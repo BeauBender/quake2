@@ -464,8 +464,9 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   the behaviour of Vanilla Quake II. If set to `2` footestep sound
   always generated as long as the player is on ground. If set to `3`
   footsteps are always generated. If set to `0` footstep sounds are
-  never generated. Cheat protected to `1`. Note that there isn't a
-  reliable way to figure out if the player is on ground. Footsteps
+  never generated. Cheat protected to `1`: a multiplayer game uses that,
+  and your own value is saved and comes back after it. Note that there
+  isn't a reliable way to figure out if the player is on ground. Footsteps
   may not be generated in all circumstances, especially when the player
   is moving over stairs and slopes.
 
@@ -482,7 +483,8 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
 * **g_machinegun_norecoil**: Disable machine gun recoil in single player. 
   By default this is set to `0`, this keeps the original machine gun 
   recoil in single player. When set to `1` the recoil is disabled in
-  single player, the same way as in multiplayer.  
+  single player, the same way as in multiplayer. A multiplayer game uses
+  `0`, and your own value is saved and comes back after it.  
   This cvar only works if the game library implements this behaviour.
 
 * **g_quick_weap**: If set to `1`, both *weapprev* and *weapnext*
@@ -495,7 +497,9 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   Default is `1`. If set to `2`, it will be double the speed, `3` is
   the triple... up until the max of `8`, since there are at least 2
   frames of animation that will be played compulsorily, on every weapon.
-  Cheat-protected, has to be a positive integer. As with the last one,
+  Cheat-protected: a multiplayer game uses `1`, and your own value is
+  saved and comes back after it. Has to be a positive integer. As with
+  the last one,
   will only work if the game library implements this behaviour.
 
 * **g_disruptor (Ground Zero only)**: This boolean cvar controls the
@@ -602,6 +606,13 @@ In the menu each setting of this section that the menu has applies at once.
 
 ## Graphics
 
+The rows of the menu page "Video", in their order: "graphics preset", "go back to", "measure speed", "ray tracing...",
+"HDR...", "MetalFX...", "fine textures...", "brightness", "field of view", "interface size", then on a Mac "resolution",
+"fullscreen", "apply" and "vertical sync", and "advanced...". The page "HDR" has "HDR peak" and "color space"; "MetalFX" has
+"scaler", "3D resolution" and "fit 3D resolution"; "Video: advanced" has "performance info", "color intensity",
+"overbrights", "minimum light" and "color light". On an Apple TV and a Vision Pro there is no page "HDR", and "color space" is
+on "Video: advanced".
+
 * **cin_force43**: If set to `1` (the default) cinematics are displayed
   with an aspect ratio of 4:3, regardless what the actual windows size
   or resolution is.
@@ -664,7 +675,7 @@ In the menu each setting of this section that the menu has applies at once.
   no scaling. Values greater `1` make the objects bigger, values lower 1
   smaller. The special value `-1` (default) sets the optimal scaling
   factor for the current resolution. A value that is not a finite number
-  (`nan`, `inf`, `-inf`) counts as `1`. All four are set by "ui scale" in
+  (`nan`, `inf`, `-inf`) counts as `1`. All four are set by "interface size" in
   the video menu.
   In the menu it applies at once.
 
@@ -756,8 +767,8 @@ In the menu each setting of this section that the menu has applies at once.
 
 * **r_retexturing**: If set to `1` (the default) and a retexturing pack
   is installed, the high resolution textures are used.
-  Read as a texture loads. In the menu, "fine textures..." of Video
-  options, "preset actions...", switches it.
+  Read as a texture loads. In the menu, "fine textures..." of the video page
+  switches it.
   In the menu it applies when the page is left, as with a graphics preset
   that changes it.
 
@@ -838,7 +849,7 @@ In the menu each setting of this section that the menu has applies at once.
   will unpause right when its window gets back to being on focus.
 
 * **vid_gpu_speed**: How fast this device's GPU is, measured by "measure
-  speed" of Video options, "preset actions..." (`optimize speed`), as
+  speed" of the video page (`optimize speed`), as
   `<speed> v2 <r_gpu>`: `1` is an Apple M6, `v2` says which measured times the
   speed was worked out from, and the rest is the name of the GPU
   that it was measured on. The graphics presets pick their look by it
@@ -860,8 +871,8 @@ In the menu each setting of this section that the menu has applies at once.
   it is empty (the default) when nothing is kept. A server's line may not
   set it (it is player-only, as `nextserver` and `nextdemo` are). For a
   setting that a server wrote it has your own value from before that, or
-  nothing where that one is not known any more. Video options,
-  "preset actions...", "go back to: my own settings" writes them back,
+  nothing where that one is not known any more. On the video page
+  "go back to: my own settings" writes them back,
   reading only the presets' cvars and only numbers, and empties it. The first
   word, `preset=<number>:...`, is the preset applied last (`0` Performance,
   `1` Balanced, `2` Quality); it is there alone when none of your own values
@@ -878,7 +889,7 @@ In the menu each setting of this section that the menu has applies at once.
   `vid_gpu_speed`, or a guess from `r_gpu` when it is empty), at
   the size in pixels of the frame, for Quality with the time that HDR takes,
   and the last one when none is (the first
-  item of Video options, Metal renderer only, see
+  item of the video page, Metal renderer only, see
   [Graphics presets](030_configuration.md#graphics-presets)):
 
   | The 3D view | `r_presentation` (restart) | `r_metalfx` | `r_metalfx_scale` | The four effects |
@@ -918,11 +929,10 @@ In the menu each setting of this section that the menu has applies at once.
   "Can show it": `r_hdr_headroom` is above `1`, on a Mac, an iPhone or an
   iPad. Once Quality is applied, `r_hdr` counts for it only where the
   display can show HDR and Quality had turned it on: with `0` the item reads
-  Custom there, or Balanced or Performance where all the values are that
-  preset's.
+  Custom there.
   Balanced and Performance are Custom with `r_hdr 1`, on every display, also
-  where Quality is the same look: settings changed by hand are another preset
-  than the one applied last only with `r_hdr 0`.
+  where Quality is the same look: settings changed by hand are never another
+  preset than the one applied last.
 
   "(restart)": the renderer takes the setting at a `vid_restart`, the
   others in the next frames. "Not set": Stock leaves the denoiser as it is.
@@ -930,7 +940,7 @@ In the menu each setting of this section that the menu has applies at once.
   scaler there is no Ray traced, and the smaller sizes of Enhanced use the
   spatial one (`r_metalfx 1`); without that one too they are left out. In
   the video menu a preset is written as the page is left, as a page is
-  opened from it, or by "apply" with another video mode or
+  opened from it, or by "apply" with another resolution or
   fullscreen. The look that was chosen is in the first word of the save,
   `preset=<number>:<ray tracing>:<r_metalfx_scale>`, with `:hdr` after it
   where Quality turned HDR on, so the preset stays
@@ -1172,8 +1182,9 @@ game has) is blended at a quarter, without its lightmap.
   Saved with the configuration; applies from the next frame. The
   readback of the frame (screenshots, the pins) is taken before the
   layer's colour space comes into it and does not change. While `r_hdr 1`
-  is in force, which sets the layer's colour space, the video menu's
-  "colour space" item is greyed with "set by HDR".
+  is in force, which sets the layer's colour space, "color space" on the
+  menu's page "HDR" ("Video: advanced" on an Apple TV and a Vision Pro)
+  is greyed with "set by HDR".
   In the menu it applies at once.
 
 * **metal_hud**: Apple's Metal performance HUD on the Metal renderer's
@@ -1260,9 +1271,10 @@ bar, the menus and the console are drawn after it at the window's size.
 With every mode off (the default) nothing of MetalFX is made and the
 picture is the same as before these cvars existed.
 
-The video menu has an item for each of them: the scaler, its scale and frame
-generation on its "render options..." page, with the lighting items, and
-the denoiser on the page behind "ray tracing...", "Ray tracing". That page
+The video menu has a row for each of them: "MetalFX..." on the video page
+turns the best scaler of the GPU on, and off; the page "MetalFX" behind it has
+the "scaler" and the "3D resolution", its scale; and
+the denoiser is on the page behind "ray tracing...", "Ray tracing". That page
 has "amounts..." for the numbers of the effects, "tuning..." for the debug
 views and the comparison of two sets of values, "optimizer..." and "reset
 ray tracing", which asks first and then puts every row of the page and of
@@ -1270,7 +1282,7 @@ its amounts back to its default. No item is hidden: one
 that the renderer that runs or the GPU does not have is greyed out, cannot be
 changed, and shows the reason in the status bar when the cursor is on it.
 The items write their cvars at once, and the renderer takes them at the next
-frame, but for "color intensity" and "min. light level",
+frame, but for "color intensity" and "minimum light" on "Video: advanced",
 for which it restarts when the page is left. A scaler mode that
 `r_metalfx_modes` lacks is
 marked `(n/a)` and skipped.
@@ -1288,7 +1300,7 @@ a new `fov` shows when the server has answered. In a paused game a new `fov`,
 or the field of view that a new window shape gives, shows when the menu closes. A timed demo and the
 settings optimizer draw every frame.
 
-Under the scale the page says the size the 3D view is drawn at and the size
+Under "3D resolution" the page says the size the 3D view is drawn at and the size
 it is shown at, in pixels: "drawn at 1280x720, shown at 2560x1440", or
 "drawn and shown at 2560x1440" where nothing is enlarged. The sizes are those of the frame behind the menu, so a change
 of the scale or the scaler shows as soon as the view is drawn anew (above), and one that waits for a restart
@@ -1337,8 +1349,8 @@ again on its way to the screen, and the line does not say so.
   until the next renderer start (`vid_restart`), which tries the 16-bit
   path again. Saved with the configuration; applies from
   the next frame. `metal_hdr_info` prints the layer's state.
-  The video menu has an item for it, "HDR", on the "render options..."
-  page after the colour space; it writes the cvar at once (no `apply`), and
+  In the menu it applies at once, with "HDR..." on the video page, which also opens
+  the page "HDR" with the peak and the color space;
   a saved set (`rt_preset`) and the A/B toggle (`rt_ab`) hold it with the
   other tuning settings. An Apple TV and a Vision Pro do not have the
   item: the game reads no headroom there. Elsewhere it is always shown,
@@ -1346,7 +1358,7 @@ again on its way to the screen, and the line does not say so.
   ("HDR is a Metal renderer feature"), the *Retro* presentation ("Retro
   is a 16-bit SDR look"), no headroom reading (`r_hdr_headroom` below
   `0`: "the display's headroom is unavailable") and a display whose
-  headroom is `1` or less ("this display reports no extended range").
+  headroom is `1` or less ("this display has no HDR").
   The console takes `r_hdr 1` where the item is greyed.
 
 * **r_hdr_headroom**: The display's potential headroom as the Metal
@@ -1373,9 +1385,9 @@ again on its way to the screen, and the line does not say so.
   headroom now is `1`), else that the frame is shown at SDR and why.
   The Metal renderer only; no effect while `r_hdr` is `0` or under the
   *Retro* presentation. Saved with the configuration; applies from the
-  next frame. `metal_hdr_info` prints the peak in force. The video menu's
-  "HDR peak" slider, after "HDR" (a Mac, an
-  iPhone or an iPad; an Apple TV and a Vision Pro have neither item), sets it live
+  next frame. `metal_hdr_info` prints the peak in force. The
+  "HDR peak" slider of the menu's page "HDR" (a Mac, an
+  iPhone or an iPad; an Apple TV and a Vision Pro have no such page) sets it live
   from `1` to `16` in steps of `0.5` and shows the display's headroom in
   the status bar; it is greyed with "HDR is off" while `r_hdr` is not
   `1`, and with `r_hdr`'s reasons. Held by a preset and the A/B toggle.
@@ -1459,7 +1471,7 @@ again on its way to the screen, and the line does not say so.
   a development option. Frame generation is not built yet: on every GPU
   `1` is set back to `0` with a line in the console (on a GPU without the
   interpolator the line says so). Defaults to `0`. Saved with the configuration.
-  In the menu it applies at once.
+  The menu has no row for it.
 
 * **r_gpu**: Read only, set by the Metal renderer when it starts: the
   number of the highest Apple GPU family that the GPU supports, and its
@@ -1502,7 +1514,7 @@ again on its way to the screen, and the line does not say so.
   not enlarged, and with a scaler they are the input and the output of its
   `metal_stats` line. On a Mac with an `r_mode` below the window's pixels the
   frame is enlarged again on its way to the screen, which is not in it. The
-  line of the video menu's render options is made from it. A value written
+  line of the menu's page "MetalFX" is made from it. A value written
   to it is replaced as the next view is drawn; `r_norefresh 1` draws none.
   Empty before the first map; not saved. Not set under another renderer.
 
@@ -1780,8 +1792,8 @@ is.
   the menu's row marks "MetalFX" `(n/a)` with that reason and offers the other two (it is greyed
   without ray tracing, under "Retro", and while no effect is on). A Vision Pro has no such scaler at all: there the
   item offers "off" and "bilateral" and can be used. The menu shows what the denoiser overrides: at `2`
-  while an effect is on, the MetalFX scaler item shows the denoised scaler
-  and is greyed "set by the denoiser", and "accumulate"
+  while an effect is on, "MetalFX..." and "scaler" show the denoised scaler
+  and are greyed "set by the denoiser", and "accumulate"
   is greyed at `0`, and at `2` where the
   device has the denoised scaler ("off: the denoiser is off" or "off: the
   denoiser is MetalFX"; without the scaler `2` runs the accumulation as

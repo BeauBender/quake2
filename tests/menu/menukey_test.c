@@ -59,7 +59,7 @@ static float speed; /* sensitivity, the slider "mouse speed" */
  * script), so the stubs of them below stay for the other tests. While a
  * test has its pages open, its cvars are these: Metal with all it can do,
  * and the preset Balanced in force, picked at a large size: below full size,
- * so "fit to this Mac" is live on every screen. A build before TASK385 had
+ * so "fit 3D resolution" is live on every screen. A build before TASK385 had
  * written it, with the effects by r_presentation, so picking another preset
  * restarts the renderer; not for the walk. Else each cvar is empty.
  */
@@ -238,7 +238,9 @@ VideoSet(const char *n, const char *v)
 float Cvar_PlayersNumber(const char *n) { return Cvar_VariableValue(n); }
 void Cvar_SetValueByPlayer(const char *n, float v) { Cvar_SetValue(n, v); }
 void Cvar_SetByPlayer(const char *n, const char *v) { VideoSet(n, v); }
-void Cvar_PutBack(const char *n, const char *v, int whose) { (void)whose; VideoSet(n, v); }
+cvar_own_t Cvar_OwnUnder(const char *n) { (void)n; return (cvar_own_t){ "", false }; }
+void Cvar_PutBackWhole(const char *n, const char *v, int whose, const cvar_own_t *own) { (void)whose; (void)own; VideoSet(n, v); }
+cvar_t *Cvar_SetByNobody(const char *n, const char *v) { (void)n; (void)v; effects++; return &cvar; }
 static int video_shown;
 void M_Menu_Video_f(void) { video_shown++; }
 /* a struct, which a stub that gives 0 would leave unset: no mod is there */
@@ -3244,7 +3246,7 @@ OpenTexturesPage(void)
 {
 	const qboolean was = video_real;
 
-	OpenVideoPage((const char *const[]){ "preset actions...", "fine textures...", NULL });
+	OpenVideoPage((const char *const[]){ "fine textures...", NULL });
 	video_real = was;
 }
 
@@ -3253,7 +3255,7 @@ Warned(int i)
 {
 	const menucommon_s *c = M_GetActiveMenu() ? M_GetActiveMenu()->items[i] : NULL;
 
-	return c && c->statusbar && strstr(c->statusbar, "ENDS");
+	return c && c->statusbar && strstr(c->statusbar, VIDOPT_ARMED);
 }
 
 /*
@@ -3515,7 +3517,7 @@ test_video_left(void)
 		CHECK(num_video_set == 2 && restarts == 0 && M_GetActiveMenu() == video);
 
 		/* a page opened over it, and closed again: the video page is not left */
-		Slide("render options...", K_ENTER);
+		Slide("advanced...", K_ENTER);
 		CHECK(M_GetActiveMenu() != video && restarts == 0);
 		M_Keydown(K_ESCAPE);
 		CHECK(M_GetActiveMenu() == video && restarts == 0);
@@ -3558,7 +3560,7 @@ test_video_left(void)
 			CHECK(num_video_set == 0 && Cvar_VariableValue("r_presentation") != 0);
 			if (page)
 			{
-				Slide("preset actions...", K_ENTER);
+				Slide("MetalFX...", K_ENTER);
 				CHECK(restarts == 1 && Cvar_VariableValue("r_presentation") == 0);
 			}
 			LeaveBy(way);
@@ -3586,7 +3588,7 @@ static void
 test_video_select_moves_nothing(void)
 {
 	static const int keys[] = { K_ENTER, K_KP_ENTER, K_BTN_SOUTH, K_MOUSE1 };
-	static const char *const names[] = { "ui scale", "brightness" };
+	static const char *const names[] = { "interface size", "brightness" };
 
 	OnGlass(&glasses[0]);
 
@@ -3621,7 +3623,7 @@ OpenQuestion(void)
 	VID_MenuRestarted();
 	Video_Open();	/* closes it */
 	Video_Open();
-	Slide("video mode", K_RIGHTARROW);
+	Slide("resolution", K_RIGHTARROW);
 	Slide("apply", K_ENTER);
 	VID_MenuInit();
 	VID_MenuRestarted();
@@ -3660,7 +3662,7 @@ test_video_question(void)
 		{
 			Slide("graphics preset", K_LEFTARROW);
 		}
-		Slide("video mode", K_RIGHTARROW);
+		Slide("resolution", K_RIGHTARROW);
 		CHECK(Cvar_VariableValue("r_mode") == 6);
 		Slide("apply", K_ENTER);
 		tried = Cvar_VariableValue("r_mode");
@@ -3750,7 +3752,7 @@ test_video_question_no_room(void)
 	Video_Open();	/* closes it */
 	Video_Open();
 	restarts = 0;
-	Slide("video mode", K_RIGHTARROW);
+	Slide("resolution", K_RIGHTARROW);
 	Slide("apply", K_ENTER);
 	CHECK(Cvar_VariableValue("r_mode") != 6 && restarts == 1);
 	VID_MenuInit();
@@ -3771,7 +3773,7 @@ test_video_question_no_room(void)
 	VID_MenuRestarted();
 	restarts = 0;
 	Slide("graphics preset", K_LEFTARROW);
-	Slide("preset actions...", K_ENTER);
+	Slide("MetalFX...", K_ENTER);
 	CHECK(m_menudepth == MAX_MENU_DEPTH && !M_GetActiveMenu());
 	CHECK(restarts == 1 && Cvar_VariableValue("r_presentation") == 0);
 	VID_MenuRestarted();
@@ -4765,7 +4767,7 @@ test_tap_between_the_keys(void)
 	OnGlass(&glasses[0]);
 	video_real = true;
 	Video_Open();
-	names = ((const menulist_s *)M_GetActiveMenu()->items[ItemNamed("ui scale")])->itemnames;
+	names = ((const menulist_s *)M_GetActiveMenu()->items[ItemNamed("interface size")])->itemnames;
 
 	for (; names[nscales] && strcmp(names[nscales], "custom"); nscales++)
 	{
@@ -6088,8 +6090,8 @@ OpenRunWarning(void)
 static void
 OpenFitWarning(void)
 {
-	OpenVideoPage((const char *const[]){ "preset actions...", NULL });
-	M_GetActiveMenu()->cursor = ItemNamed("fit to this Mac");
+	OpenVideoPage((const char *const[]){ "MetalFX...", NULL });
+	M_GetActiveMenu()->cursor = ItemNamed("fit 3D resolution");
 	M_Keydown(K_ENTER);
 	CHECK(Warned(M_GetActiveMenu()->cursor));
 }
@@ -6143,7 +6145,7 @@ test_back_on_an_unshown_look(void)
 		{ "a wait for a key", WaitKeys, true }, { "a wait for a key, multiplayer", WaitMultiplayerKeys, true },
 		{ "a wait for a button", WaitButtons, true }, { "a wait for a second button", WaitAltButtons, true },
 		{ "textures being upscaled", OpenUpscaleRun, true },
-		{ "the warning of \"run\"", OpenRunWarning, false }, { "the warning of \"fit to this Mac\"", OpenFitWarning, false },
+		{ "the warning of \"run\"", OpenRunWarning, false }, { "the warning of \"fit 3D resolution\"", OpenFitWarning, false },
 		{ "the main menu while textures are upscaled", OpenMainInUpscaleRun, false },
 	};
 	const int nstates = (int)ARRLEN(states);
@@ -6661,7 +6663,7 @@ test_taps(void)
 	test_tap_message_box();
 	test_tap_server_found();
 	test_tap_warning((const char *const[]){ "ray tracing...", "optimizer...", NULL }, "run", "optimize run optimized\n");
-	test_tap_warning((const char *const[]){ "preset actions...", NULL }, "fit to this Mac", "optimize run fitted\n");
+	test_tap_warning((const char *const[]){ "MetalFX...", NULL }, "fit 3D resolution", "optimize run fitted\n");
 	test_tap_not_shown_yet();
 	test_tap_scale_changed();
 	test_tap_turned_same_scale();
@@ -6670,7 +6672,7 @@ test_taps(void)
 	test_tap_two_fingers();
 	test_pad_before_the_page();
 	test_pad_before_the_warning((const char *const[]){ "ray tracing...", "optimizer...", NULL }, "run", "optimize run optimized\n");
-	test_pad_before_the_warning((const char *const[]){ "preset actions...", NULL }, "fit to this Mac", "optimize run fitted\n");
+	test_pad_before_the_warning((const char *const[]){ "MetalFX...", NULL }, "fit 3D resolution", "optimize run fitted\n");
 	test_pad_before_the_question();
 	test_pad_from_the_game();
 	test_pad_not_as_drawn();
