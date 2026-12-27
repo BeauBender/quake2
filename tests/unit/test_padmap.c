@@ -17,7 +17,8 @@
  * The controller's default mapping and button names (TASK333,
  * src/client/input/padmap.c).
  *
- * - The table is the one doc/020_installation.md shows, row for row.
+ * - That the table is the one doc/020_installation.md shows is in
+ *   test_keypreset.c, which reads the manual (TASK345).
  * - Every action of the card is reached by a button: attack, jump,
  *   crouch, the weapons, the inventory, use; the menu is Start, which
  *   the table never binds. No key is in the table twice.
@@ -97,54 +98,6 @@ TEST(padmap_every_action_is_reached)
 	}
 }
 
-/*
- * The whole table, as doc/020_installation.md (Controllers) shows it: the
- * same 15 rows, each key with its command, and nothing more. Deleting,
- * adding or changing a row of pad_defaults fails here; a change that is
- * meant changes this list and the doc's table together.
- */
-TEST(padmap_table_is_the_documented_one)
-{
-	static const struct
-	{
-		int key;
-		const char *cmd;
-	} doc[] = {
-		{ K_TRIG_RIGHT, "+attack" },	/* RT, R2 */
-		{ K_TRIG_LEFT, "+speed" },	/* LT, L2 */
-		{ K_BTN_SOUTH, "+moveup" },	/* A, cross */
-		{ K_BTN_EAST, "+movedown" },	/* B, circle */
-		{ K_BTN_WEST, "invuse" },	/* X, square */
-		{ K_BTN_NORTH, "weapnext" },	/* Y, triangle */
-		{ K_SHOULDER_LEFT, "weapprev" },	/* LB, L1 */
-		{ K_SHOULDER_RIGHT, "weapnext" },	/* RB, R1 */
-		{ K_BTN_BACK, "inven" },	/* View, Create */
-		{ K_DPAD_LEFT, "invprev" },
-		{ K_DPAD_RIGHT, "invnext" },
-		{ K_DPAD_UP, "cmd help" },
-		{ K_DPAD_DOWN, "weaplast" },
-		{ K_STICK_RIGHT, "centerview" },	/* RS (press), R3 */
-		{ K_BTN_MISC1, "toggleconsole" }	/* Share, Mic */
-	};
-	const int n = (int)(sizeof(doc) / sizeof(doc[0]));
-	int i;
-
-	T_EQ_INT(n, 15);
-	T_EQ_INT(T_Pm_Count(), n);
-
-	for (i = 0; i < n; i++)
-	{
-		const char *cmd = PadMap_DefaultFor(doc[i].key);
-
-		T_CHECK(cmd != NULL);
-
-		if (cmd)
-		{
-			T_EQ_STR(cmd, doc[i].cmd);
-		}
-	}
-}
-
 TEST(padmap_no_key_twice_and_each_key_found)
 {
 	const char *cmd;
@@ -193,38 +146,23 @@ TEST(padmap_holds_the_touch_defaults)
 	}
 }
 
-/* TASK342: moved from test_touch.c (touch_default_bindings_are_the_gamepad_set),
-   the key names as their K_ codes, in the same order */
+/* TASK342: the keys of the touch overlay, in the order the first start binds
+   them; their commands are the table's */
 TEST(padmap_touch_defaults_are_the_gamepad_set)
 {
-	static const struct
-	{
-		int key;
-		const char *cmd;
-	} want[] = {
-		{ K_TRIG_RIGHT, "+attack" },
-		{ K_BTN_SOUTH, "+moveup" },
-		{ K_BTN_EAST, "+movedown" },
-		{ K_BTN_NORTH, "weapnext" },
-		{ K_BTN_WEST, "invuse" },
-		{ K_SHOULDER_LEFT, "weapprev" },
-		{ K_SHOULDER_RIGHT, "weapnext" },
-		{ K_BTN_BACK, "inven" },
-		{ K_DPAD_LEFT, "invprev" },
-		{ K_DPAD_RIGHT, "invnext" },
-		{ K_DPAD_UP, "cmd help" },
-		{ K_BTN_MISC1, "toggleconsole" }
+	static const int want[] = {
+		K_TRIG_RIGHT, K_BTN_SOUTH, K_BTN_EAST, K_BTN_NORTH, K_BTN_WEST,
+		K_SHOULDER_LEFT, K_SHOULDER_RIGHT, K_BTN_BACK, K_DPAD_LEFT,
+		K_DPAD_RIGHT, K_DPAD_UP, K_BTN_MISC1
 	};
 	const int *keys;
 	int i, n = (int)(sizeof(want) / sizeof(want[0]));
 
-	T_EQ_INT(PadMap_TouchKeys(&keys), n);
+	T_REQUIRE(PadMap_TouchKeys(&keys) == n);
 
 	for (i = 0; i < n; i++)
 	{
-		T_EQ_INT(keys[i], want[i].key);
-		T_REQUIRE(PadMap_DefaultFor(keys[i]) != NULL);
-		T_EQ_STR(PadMap_DefaultFor(keys[i]), want[i].cmd);
+		T_EQ_INT(keys[i], want[i]);
 	}
 }
 

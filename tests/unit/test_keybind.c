@@ -849,74 +849,34 @@ TEST(keybind_pad_autobind_not_under_server_text)
  * calls on that platform after each run of the configuration files,
  * always with the same flag (TASK350).
  */
-typedef struct
+typedef enum { KB_NONE, KB_TOUCH, KB_ALL } kb_rows_t;
+
+/* The default command of key in those rows of padmap.c, or NULL. */
+static const char *
+kb_default(kb_rows_t rows, int key)
 {
-	int key;
-	const char *cmd;
-} kb_row_t;
+	const int *keys;
+	int i, n = PadMap_TouchKeys(&keys);
 
-static const kb_row_t kb_autobind_rows[] = {
-	{ K_TRIG_RIGHT, "+attack" },
-	{ K_TRIG_LEFT, "+speed" },
-	{ K_BTN_SOUTH, "+moveup" },
-	{ K_BTN_EAST, "+movedown" },
-	{ K_BTN_WEST, "invuse" },
-	{ K_BTN_NORTH, "weapnext" },
-	{ K_SHOULDER_LEFT, "weapprev" },
-	{ K_SHOULDER_RIGHT, "weapnext" },
-	{ K_BTN_BACK, "inven" },
-	{ K_DPAD_LEFT, "invprev" },
-	{ K_DPAD_RIGHT, "invnext" },
-	{ K_DPAD_UP, "cmd help" },
-	{ K_DPAD_DOWN, "weaplast" },
-	{ K_STICK_RIGHT, "centerview" },
-	{ K_BTN_MISC1, "toggleconsole" }
-};
+	for (i = 0; i < n && keys[i] != key; i++)
+	{
+	}
 
-static const kb_row_t kb_first_start_rows[] = {
-	{ K_TRIG_RIGHT, "+attack" },
-	{ K_BTN_SOUTH, "+moveup" },
-	{ K_BTN_EAST, "+movedown" },
-	{ K_BTN_NORTH, "weapnext" },
-	{ K_BTN_WEST, "invuse" },
-	{ K_SHOULDER_LEFT, "weapprev" },
-	{ K_SHOULDER_RIGHT, "weapnext" },
-	{ K_BTN_BACK, "inven" },
-	{ K_DPAD_LEFT, "invprev" },
-	{ K_DPAD_RIGHT, "invnext" },
-	{ K_DPAD_UP, "cmd help" },
-	{ K_BTN_MISC1, "toggleconsole" }
-};
-
-#define KB_NROWS(r) ((int)(sizeof(r) / sizeof(r[0])))
+	return rows == KB_ALL || (rows == KB_TOUCH && i < n) ? PadMap_DefaultFor(key) : NULL;
+}
 
 /*
  * Every key against rows: a row's key holds its command as the player's
  * own, the key kept (or -1) holds kept, every other key is unbound.
  */
 static void
-kb_expect_rows(const kb_row_t *rows, int n, int kept, const char *kept_body)
+kb_expect_rows(kb_rows_t rows, int kept, const char *kept_body)
 {
-	int i, k;
+	int k;
 
 	for (k = 0; k < K_LAST; k++)
 	{
-		const char *want = NULL;
-
-		if (k == kept)
-		{
-			want = kept_body;
-		}
-		else
-		{
-			for (i = 0; i < n; i++)
-			{
-				if (rows[i].key == k)
-				{
-					want = rows[i].cmd;
-				}
-			}
-		}
+		const char *want = k == kept ? kept_body : kb_default(rows, k);
 
 		if (want)
 		{
@@ -967,7 +927,7 @@ TEST(keybind_pad_defaults_autobind_rows)
 	kb_pad_setup();
 
 	Key_PadDefaultsFill(true);
-	kb_expect_rows(kb_autobind_rows, KB_NROWS(kb_autobind_rows), -1, NULL);
+	kb_expect_rows(KB_ALL, -1, NULL);
 	T_EQ_STR(Cvar_VariableString("joy_autobind"), "0");
 
 	kb_pad_teardown();
@@ -980,7 +940,7 @@ TEST(keybind_pad_defaults_autobind_keeps_bound_key)
 
 	kb_pad_bind(true, K_BTN_SOUTH, "say hi");
 	Key_PadDefaultsFill(true);
-	kb_expect_rows(kb_autobind_rows, KB_NROWS(kb_autobind_rows), K_BTN_SOUTH, "say hi");
+	kb_expect_rows(KB_ALL, K_BTN_SOUTH, "say hi");
 	T_CHECK(Key_BindingIsServer(K_BTN_SOUTH));
 
 	kb_pad_teardown();
@@ -992,7 +952,7 @@ TEST(keybind_pad_defaults_first_start_rows)
 	kb_setup();
 
 	kb_first_start();
-	kb_expect_rows(kb_first_start_rows, KB_NROWS(kb_first_start_rows), -1, NULL);
+	kb_expect_rows(KB_TOUCH, -1, NULL);
 
 	kb_teardown();
 }
@@ -1004,19 +964,19 @@ TEST(keybind_pad_defaults_first_start_keeps_bound_key)
 
 	kb_pad_bind(false, K_BTN_SOUTH, "t_kb_probe");
 	kb_first_start();
-	kb_expect_rows(kb_first_start_rows, KB_NROWS(kb_first_start_rows), K_BTN_SOUTH, "t_kb_probe");
+	kb_expect_rows(KB_TOUCH, K_BTN_SOUTH, "t_kb_probe");
 	T_CHECK(!Key_BindingIsServer(K_BTN_SOUTH));
 
 	/* one of the two that move the selection in the inventory (TASK364) */
 	Key_FreeBindings();
 	kb_pad_bind(false, K_DPAD_LEFT, "t_kb_probe");
 	kb_first_start();
-	kb_expect_rows(kb_first_start_rows, KB_NROWS(kb_first_start_rows), K_DPAD_LEFT, "t_kb_probe");
+	kb_expect_rows(KB_TOUCH, K_DPAD_LEFT, "t_kb_probe");
 
 	Key_FreeBindings();
 	kb_pad_bind(true, K_BTN_EAST, "say hi");
 	kb_first_start();
-	kb_expect_rows(kb_first_start_rows, KB_NROWS(kb_first_start_rows), K_BTN_EAST, "say hi");
+	kb_expect_rows(KB_TOUCH, K_BTN_EAST, "say hi");
 	T_CHECK(Key_BindingIsServer(K_BTN_EAST));
 
 	kb_teardown();
@@ -1032,17 +992,17 @@ TEST(keybind_pad_defaults_first_start_config_binds_nothing)
 	kb_config("baseq2", "unbindall\n");
 	kb_first_start();
 	kb_config("baseq2", NULL);
-	kb_expect_rows(NULL, 0, -1, NULL);
+	kb_expect_rows(KB_NONE, -1, NULL);
 
 	kb_config("t_kbstart", "");
 	player_line("game t_kbstart\n");
 	kb_first_start();
 	kb_config("t_kbstart", NULL);
-	kb_expect_rows(NULL, 0, -1, NULL);
+	kb_expect_rows(KB_NONE, -1, NULL);
 
 	/* the same mod without the file */
 	kb_first_start();
-	kb_expect_rows(kb_first_start_rows, KB_NROWS(kb_first_start_rows), -1, NULL);
+	kb_expect_rows(KB_TOUCH, -1, NULL);
 
 	player_line("game \"\"\n");
 	kb_teardown();
@@ -1087,7 +1047,7 @@ TEST(keybind_pad_defaults_first_start_config_runs_once)
 	Key_PadDefaultsFirstStart(&done);
 	kb_config("baseq2", NULL);
 	Key_PadDefaultsFirstStart(&done);
-	kb_expect_rows(NULL, 0, -1, NULL);
+	kb_expect_rows(KB_NONE, -1, NULL);
 
 	kb_teardown();
 }

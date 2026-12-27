@@ -4,7 +4,7 @@ Card #1317. Slice A is AR-11 of [the architecture review of 2026-12-15](../revie
 `scripts/ios-device.sh` restated `scripts/ios-sim.sh`'s rule for which game data goes onto a device or simulator,
 and two copies drift. Slice B, below, is AR-13 and AR-14, both of `upscale_textures`; slice C is AR-08,
 the job seam; slice D is AR-12 and AR-16, the device deploy in the agent text; slice E is AR-09, the pointer's
-rules out of the renderers.
+rules out of the renderers; slice F is AR-10, the key tables that the tests held copies of.
 
 ## Slice A
 
@@ -284,3 +284,78 @@ new include edge is `input/pointer.c` to `header/client.h`, as in `ingate.c` and
 Built after the move: `client` and `ref_soft`. The same `nm` finds none of the four names in
 `release/ref_soft.dylib`; `release/quake2` has all four. `ref_gl1` and `ref_metal` were not built: their object
 lists in the `Makefile` were read, and neither names `pointer.o`. No game was started, so the mouse was not tried.
+
+## Slice F: no unit test holds a copy of a key table (AR-10)
+
+### The copies as found
+
+| copy | of what | now |
+|---|---|---|
+| `test_keypreset.c`, `core[]` | the commands of `bindnames` (24) | the test is in `test_menu_saved.c`, which includes `menu.c` whole, and walks `bindnames` |
+| `test_keypreset.c`, `wasd[]` and `classic[]`, and 14 single asserts | the two keyboard tables of `doc/020_installation.md` (18 and 26 rows) | the test reads the manual |
+| `test_padmap.c`, `doc[]` | the controller table of the manual (15 rows) | the same reader, in `test_keypreset.c` |
+| `test_keybind.c`, `kb_autobind_rows` | the same 15 rows | `PadMap_DefaultFor` |
+| `test_keybind.c`, `kb_first_start_rows`; `test_padmap.c`, `want[]` | 12 of those rows, the touch overlay's | `PadMap_TouchKeys`; `test_padmap.c` keeps the 12 keys and their order, without the commands |
+| `test_keypreset.c`, the plans over the stock bindings | most rows of each of the three tables | the preset's own rows that the player does not have, with the keys that are cleared and the number of changes written out |
+
+No test held a copy of `multiplayer_key_bindnames`, `controller_bindnames` or `controller_alt_bindnames`; the manual
+has no table of them, nor of `bindnames`. Nothing in `src/` changed, so a player has the same tables.
+
+What stays are lists that say what a test expects of a case and are no copy of a table: the omissions of each preset,
+the nine actions a controller must reach, the commands that a preset clears and those that it leaves, and the
+keys and commands of five touch zones (8 rows, with the inventory closed or open).
+
+### The comparison
+
+`keypreset_tables_are_the_manuals` and `keypreset_pad_table_is_the_manuals` read `doc/020_installation.md` at run time
+and compare row by row, in order: the key, the command and, for a controller, both printed names. Those come from
+`PadMap_StyleName`, but for the four rows of the d-pad and for "RS (press)": these names stand in the test, as does how
+the manual spells a key ("Page Down", "wheel up"), and it takes each of them in either column. So "RS (press)" in the
+PlayStation column, where "R3" belongs, is not seen. A failure names the line of the manual. The column "action" is
+compared with nothing, since the source has no such words; an empty one fails.
+
+A change of the manual alone runs these tests, in the local gate and in the build job of a pull request:
+`scripts/text-select.sh` does not take `doc/020_installation.md` for a text, so the change gets the full gate and not the
+short check ([PERF16](PERF16.md)). `tests/check-text-only.sh` holds that with a case and a mutant.
+
+What remains is the merge guard. `doc/020_installation.md` is still in `merge.allowedDrift`, which is the owner's list, so
+a lane may land without a new gate when `main` changed only the manual (and other listed paths) since. When both changed
+the same key table, the manual and the source can then differ on `main`. The push that lands such a lane runs the suite,
+since no pull request tested that tree, and turns red.
+`tests/check-allowed-drift.sh` names this pair in its exemptions. It did not see the reader before, since it took a
+`#define` line of a C file for a comment; now such a line counts.
+
+The manual and the source agreed in every row; no row of either changed.
+
+### Red then green
+
+Each is one replacement in the manual or the source, then `make test` with the three tests; all 24 are red, and the
+tree without a change is green before and after:
+
+- the manual: in the WASD table a command changed, a key changed, a row dropped, a row added; in the classic table a
+  row changed, dropped, added; in the controller table a command, an Xbox name and a PlayStation name changed, a row
+  dropped, a row added;
+- `keypreset.c` and `padmap.c`: in each of the three tables a row changed, dropped, added;
+- `bindnames`: an action added that no preset has a key for, a command changed, and a command dropped that the WASD
+  preset leaves out. A dropped action that a preset does bind stays green here; `tests/check-menu-audit.sh` holds the
+  labels of the page to `docs/menus/AUDIT.md`.
+
+```
+FAIL keypreset_tables_are_the_manuals: doc/020_installation.md:416: "`q`" has `weapprev`, the source `weaplast`
+FAIL keypreset_pad_table_is_the_manuals: doc/020_installation.md:369: row 16, "LS", is not in the source
+FAIL menu_presets_reach_every_action_of_the_keys_page: preset 0, "best weapon" (weapbest): no key
+```
+
+### After the review
+
+- A change of `doc/020_installation.md` alone: the script as it was gave the 15 checks of the short check; now it says
+  `text-select: no text-only change: path 1 is not in the list of texts`.
+- `tests/check-allowed-drift.sh` with the old rule for a comment: `the search of check-define.c (#define MANUAL
+  "doc/020_installation.md") gave '', expected named`. With the new rule and no exemption: `the list matches
+  doc/020_installation.md, which tests/unit/test_keypreset.c names`. It names no other pair. `tests/text-readers.py`,
+  which looks for the folders, has the same new rule, and finds nothing new.
+- A plan with a row too few ends its test at the count (`required: kp_want(...) == 13`), before the rows are read.
+
+Two follow-ups of slice A: the manual says that a pak with a line break in its name is not copied, and
+`tests/check-ios.sh` refuses a second copy of the data rule in `scripts/ios-*.sh`: a glob for the paks of `baseq2`, or a
+loop over `players video music`. It knows these two spellings and no other; two samples show that it refuses them.
