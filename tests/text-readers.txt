@@ -112,6 +112,8 @@ tests/check-static-modules.sh|1|docs/decisions/0008|a message
 tests/check-tvos.sh|1|docs/decisions/0008|a message
 tests/check-unit-sanitizers.sh|4|doc...|folders of a scratch tree that gets doc/040_cvarlist.md, doc/050_commands.md and docs/menus/AUDIT.md, no texts of the short check
 tests/check-visionos.sh|1|docs/decisions/0008|a message
+tests/lib/exitflag.py|1|os.listdir(root)|names at the top, each made a link in a scratch tree
+tests/lib/exitflag.py|2|os.walk(os.path.join(root, d)|the shell scripts of the harness, by their name or first line, and links to the rest
 tests/metalfx-report-helper.py|2|copytree(src, dst)|reports of the self-test
 tests/metalfx-report-helper.py|4|os.listdir(...|scratch
 tests/unit/main.c|1|opendir(path)|the suite's scratch directory

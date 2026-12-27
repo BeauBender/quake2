@@ -25,7 +25,8 @@ src/server/sv_save.c Sys_Mkdir 2 save/current, written into a line earlier (its 
 
 fail=0
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/createpath.XXXXXX")
-trap 'rm -rf "${tmp:?}"' EXIT
+_ok=0
+trap '_rc=$?; rm -rf "${tmp:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 
 # scan DIR: "file function count" for every call in DIR/src, comments and
 # definitions left out (a call starts after leading white space)
@@ -110,3 +111,4 @@ if [ "$fail" -ne 0 ]; then
 fi
 
 echo "check-create-path-callers: ok"
+_ok=1

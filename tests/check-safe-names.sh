@@ -16,7 +16,8 @@ fail=0
 bad() { echo "check-safe-names: $*"; fail=1; }
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/safenames.XXXXXX")
-trap 'rm -rf "${tmp:?}"' EXIT
+_ok=0
+trap '_rc=$?; rm -rf "${tmp:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 
 # rule FILE FUNCTION: prints nothing when every write open in FUNCTION is
 # preceded by the line
@@ -88,3 +89,4 @@ if [ "$fail" -ne 0 ]; then
 	exit 1
 fi
 echo "check-safe-names: ok (Con_Dump_f and CL_Record_f check the name before Q_fopen, 18 mutants refused)"
+_ok=1

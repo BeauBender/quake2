@@ -219,7 +219,8 @@ fi
 
 # selftest on scratch copies of the tree's loader files
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/check-bsp-loader.XXXXXX")
-trap 'rm -rf "${tmp:?}"' EXIT
+_ok=0
+trap '_rc=$?; rm -rf "${tmp:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 
 copy() { # dir: a scratch tree with the loader files and models.c
 	for f in $loaders $shared; do
@@ -342,3 +343,4 @@ expect_refused "a missing loader file" "${tmp:?}/nofile"
 expect_reason "missing file" "rm_model.c is missing"
 
 echo "check-bsp-loader: OK (the loader calls the shared checks first; $((7 + slots)) mutants refused)"
+_ok=1

@@ -71,7 +71,8 @@ if [ ! -f "$manifest" ]; then
 fi
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/vendored.XXXXXX")
-trap 'rm -rf "${tmp:?}"' EXIT
+_ok=0
+trap '_rc=$?; rm -rf "${tmp:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 
 fail=0
 
@@ -114,4 +115,5 @@ if [ -n "$extra" ]; then
 fi
 
 [ "$fail" -eq 0 ] && echo "check-vendored: ok ($(wc -l < "$tmp/listed" | tr -d ' ') files in $dir)"
+_ok=1
 exit "$fail"

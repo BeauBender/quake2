@@ -75,7 +75,8 @@ rm_shaders.metal rm_uniforms_lm it stops before flat, which rm_gbuf.metal alone 
 '
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/metalstructs.XXXXXX")
-trap 'rm -rf "${tmp:?}"' EXIT
+_ok=0
+trap '_rc=$?; rm -rf "${tmp:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 
 # uncomment FILE...: each FILE after a line "#@ FILE", with its /* */ and // comments blanked, one output line an input line
 uncomment()
@@ -549,3 +550,4 @@ if [ "$fail" -ne 0 ]; then
 fi
 
 echo "check-metal-struct-copies: ok ($npairs pairs found by name)"
+_ok=1

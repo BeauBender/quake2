@@ -38,7 +38,8 @@ unset ASAN_OPTIONS UBSAN_OPTIONS MallocNanoZone
 fail=0
 bad() { echo "check-sanitizer-options: $*"; fail=1; }
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/check-sanitizer-options.XXXXXX")
-trap 'rm -rf "${tmp:?}"' EXIT
+_ok=0
+trap '_rc=$?; rm -rf "${tmp:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 
 # (a)
 # <script>: it builds with a sanitizer. A comment or an echo line may name the flag; an echo after a command does not hide it
@@ -178,3 +179,4 @@ fi
 
 [ "$fail" = 0 ] || exit 1
 echo "check-sanitizer-options: ok ($n scripts build with a sanitizer; $ran)"
+_ok=1

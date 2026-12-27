@@ -50,7 +50,8 @@ bad() {
 }
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/imgq.XXXXXX") || exit 1
-trap 'rm -rf "${tmp:?}"' EXIT
+_ok=0
+trap '_rc=$?; rm -rf "${tmp:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 
 . scripts/lib/supervise.sh
 sv=$(sv_path) || { echo "$me: no process supervisor"; exit 1; }
@@ -265,4 +266,4 @@ mutant name-check cli-usage '!iq_valid_name(argv[i], (size_t)(eq - argv[i])) || 
 mutant region-order cli-identical 'iq_print(names[k], &r[k + 1], a.w, a.h);' 'iq_print(names[k], &r[nm - k], a.w, a.h);'
 
 [ "$fail" = 0 ] || exit 1
-echo "$me: OK ($cases cases pass; $mutants mutants, each refused by its own case)"
+echo "$me: OK ($cases cases pass; $mutants mutants, each refused by its own case)" && _ok=1

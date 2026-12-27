@@ -294,7 +294,8 @@ fail=0
 bad() { echo "check-qfopen-sites: $*"; fail=1; }
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/qfopen.XXXXXX")
-trap 'rm -rf "${tmp:?}"' EXIT
+_ok=0
+trap '_rc=$?; rm -rf "${tmp:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 
 if [ ! -f "$baseline" ]; then
 	echo "check-qfopen-sites: $baseline is missing"
@@ -534,3 +535,4 @@ if [ "$fail" -ne 0 ]; then
 	exit 1
 fi
 echo "check-qfopen-sites: ok ($(wc -l < "${tmp:?}/base.txt" | tr -d ' ') write sites, each in the baseline with its validator${selfmsg})"
+_ok=1

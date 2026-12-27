@@ -885,7 +885,8 @@ jobs_ok() {
 }
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/ci-parity.XXXXXX") || exit 1
-trap 'rm -rf "${tmp:?}"' EXIT
+_ok=0
+trap '_rc=$?; rm -rf "${tmp:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 mkdir "$tmp/memo" || exit 1
 
 # skips_once <file> <allow-list>: what skips prints. skips reads the file's
@@ -1578,3 +1579,4 @@ if [ "$fail" != 0 ]; then
 	exit 1
 fi
 echo "$me: ok ($(list_names tests/ci-checks.txt ci | wc -l | tr -d ' ') checks in CI, $(list_names tests/ci-local-only.txt local | wc -l | tr -d ' ') local only, $(grep -c '^[^#]' tests/ci-skip-allow.txt | tr -d ' ') allowed skips; $mutants mutants refused)"
+_ok=1

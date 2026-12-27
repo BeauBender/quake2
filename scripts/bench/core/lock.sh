@@ -1820,6 +1820,7 @@ bench_lock_held() {
 	# ends this shell with no release; the EXIT trap then finds it done, or
 	# does it again when it was cut short
 	bench_lock_release
+	_ok=1
 	exit "$_lh_st"
 }
 

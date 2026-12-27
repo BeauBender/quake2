@@ -94,7 +94,8 @@ scratch=$(mktemp -d "${OUT:?}/scratch.XXXXXX") || die "cannot make a scratch dir
 cleanup() {
 	[ -n "${scratch:-}" ] && [ -d "$scratch" ] && rm -rf "${scratch:?}"
 }
-trap cleanup EXIT
+_ok=0
+trap '_rc=$?; cleanup; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 trap 'cleanup; exit 130' INT
 trap 'cleanup; exit 143' TERM HUP
 
@@ -367,4 +368,4 @@ done
 
 echo "frames kept $total_frames, failures $fails" >> "${OUT:?}/run.txt"
 echo "$me: $total_frames frames kept, $fails failures, output in $OUT"
-[ "$fails" -eq 0 ]
+[ "$fails" -eq 0 ] && _ok=1

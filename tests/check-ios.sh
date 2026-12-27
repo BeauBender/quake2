@@ -160,7 +160,8 @@ for tool in $tools; do
 done
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/check-ios.XXXXXX")
-trap 'rm -rf "${tmp:?}"' EXIT
+_ok=0
+trap '_rc=$?; rm -rf "${tmp:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 jobs=${CHECK_JOBS:-4}
 extra=${IOS_CHECK_MAKE_ARGS:-}
 minos=17.0
@@ -1092,3 +1093,4 @@ if [ "$mskip" = 1 ]; then
 	mtext="every test; $nskip mutants made and not run: CHECK_IOS_MUTANTS=0, no file they edit changed"
 fi
 echo "check-ios: ok ($mtext; $nself smoke selftest cases; $ndev device selftest cases; $nobj objects for the simulator; $ndevobj for a device; $goal)"
+_ok=1

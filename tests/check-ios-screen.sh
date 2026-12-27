@@ -34,7 +34,8 @@ cd "$(dirname "$0")/.." || exit 1
 root=$(pwd -P)
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/check-ios-screen.XXXXXX") || exit 1
-trap 'rm -rf "${tmp:?}"' EXIT
+_ok=0
+trap '_rc=$?; rm -rf "${tmp:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 
 # scan ROOT: prints one line per refused line, exits 1 when there is one
 scan() {
@@ -170,4 +171,4 @@ if [ "$fail" -ne 0 ]; then
 	exit 1
 fi
 
-echo "check-ios-screen: ok (selftest $n cases; $lines lines of iOS paths, no UIScreen.main, device model or fixed size in the iOS paths)"
+echo "check-ios-screen: ok (selftest $n cases; $lines lines of iOS paths, no UIScreen.main, device model or fixed size in the iOS paths)" && _ok=1

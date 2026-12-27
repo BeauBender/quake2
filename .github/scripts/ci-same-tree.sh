@@ -73,6 +73,8 @@
 # Tested by tests/check-full-suite.sh.
 # Usage: ci-same-tree.sh SHA --workflow FILE --job NAME --branch BRANCH [--pull NUMBER]
 set -u
+_ok=0
+trap '_rc=$?; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 LC_ALL=C
 export LC_ALL
 me=ci-same-tree
@@ -272,6 +274,7 @@ while :; do
 	if [ "$pull" != none ]; then
 		printf 'relies_on=%s\n' "${ran# }" >> "${GITHUB_OUTPUT:-/dev/stdout}" || run_suite "GITHUB_OUTPUT cannot be written"
 		printf '%s: run%s of %s passed job %s on the tree and the base of %s\n' "$me" "$ran" "$wf" "$job" "$at"
+		_ok=1
 		exit 0
 	fi
 	state=$(api "repos/{owner}/{repo}/actions/workflows/$wf/runs?event=push&branch=$branch&head_sha=$before&per_page=100" \
@@ -287,4 +290,4 @@ while :; do
 	at=$before now=$was
 done
 [ "$text" != used ] || short ", and every other one since $before, whose push run passed, was tested${ran:+ by pull request runs$ran}"
-printf '%s: pull request runs%s of %s passed job %s on every change since %s, whose push run passed\n' "$me" "$ran" "$wf" "$job" "$before"
+printf '%s: pull request runs%s of %s passed job %s on every change since %s, whose push run passed\n' "$me" "$ran" "$wf" "$job" "$before" && _ok=1

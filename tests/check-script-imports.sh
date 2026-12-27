@@ -198,7 +198,8 @@ if [ "${1:-}" = --root ]; then
 fi
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/script-imports.XXXXXX") || exit 1
-trap 'rm -rf "${tmp:?}"' EXIT
+_ok=0
+trap '_rc=$?; rm -rf "${tmp:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 fail=0
 bad() { echo "$me: $*"; fail=1; }
 
@@ -317,4 +318,5 @@ out=$(scan "$root") || { printf '%s\n' "$out"; fail=1; }
 if [ "$fail" = 0 ]; then
 	echo "$me: OK (no sys.path change reaches a scripts/ directory other than scripts/lib; the self-cases and the revert proof pass)"
 fi
+_ok=1
 exit "$fail"

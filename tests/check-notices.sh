@@ -49,7 +49,8 @@ if [ "${1:-}" = --print ]; then
 fi
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/check-notices.XXXXXX")
-trap 'rm -rf "${tmp:?}"' EXIT
+_ok=0
+trap '_rc=$?; rm -rf "${tmp:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 
 # notices DIR: the assertions on the tree in DIR; prints each cause
 notices() {
@@ -111,4 +112,5 @@ mutant src/common/zone.c "2s/.*/&\\
 mutant tests/unit/test.h "s/$own/$old/" 'the old line is in'
 mutant FORK.md "s/$base/another/" 'FORK.md does not name'
 
+_ok=1
 exit $fail

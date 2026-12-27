@@ -18,7 +18,8 @@ fail=0
 bad() { echo "check-pin-chars: $*"; fail=1; }
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/pinchars.XXXXXX")
-trap 'rm -rf "${tmp:?}"' EXIT
+_ok=0
+trap '_rc=$?; rm -rf "${tmp:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 export PINS_STORE="$tmp/store" BENCH_LOCK=0
 
 line=$(PINS_DRYRUN=1 /bin/bash scripts/pins.sh record soft world) || bad "the record dry run failed"
@@ -79,4 +80,5 @@ done
 if [ "$fail" = 0 ]; then
 	echo "check-pin-chars: ok"
 fi
+_ok=1
 exit "$fail"

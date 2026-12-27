@@ -29,7 +29,8 @@ for tool in jq ruby; do
 done
 [ -f "$SCRIPT" ] || { echo "$me: scripts/release-tag.sh is missing" >&2; exit 1; }
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/release-tag.XXXXXX") || exit 1
-trap 'rm -rf "${tmp:?}"' EXIT
+_ok=0
+trap '_rc=$?; rm -rf "${tmp:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 trap 'exit 1' HUP INT TERM
 fails=0 cases=0
 bad()
@@ -287,7 +288,7 @@ if [ "$fails" -eq 0 ]; then
 	mutant runs-cut "runs='' unread=1" "runs='' unread=0"
 	mutant jobs-page 'if .total_count == (.jobs | length)' 'if true'
 	mutant newest-unread '		[ "$unread" = 0 ] || break' ''
-	mutant no-nightly '			exit 1' '			exit 0'
+	mutant no-nightly '			exit 1' '			_ok=1; exit 0'
 	mutant none '[ -n "$id" ] || continue' '[ -n "$id" ] || exit 1'
 	mutant sha-short '[ "${#sha}" -eq 40 ]' true
 	mutant tag-here '! git rev-parse --verify --quiet "refs/tags/$tag" > /dev/null' true
@@ -298,4 +299,4 @@ if [ "$fails" -eq 0 ]; then
 	mutant tag-dots 'git check-ref-format "refs/tags/$tag"' true
 fi
 [ "$fails" -eq 0 ] || { echo "$me: $fails failed" >&2; exit 1; }
-echo "$me: ok ($plain cases, $mutants mutants refused)"
+echo "$me: ok ($plain cases, $mutants mutants refused)" && _ok=1

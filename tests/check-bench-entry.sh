@@ -208,6 +208,7 @@ cleanup() {
 	rm -rf "${tmp:?}"
 	[ "${_ok:-}" = 1 ] || exit 1
 }
+_ok=0
 trap cleanup EXIT
 
 MUTANT=
@@ -1364,8 +1365,8 @@ if [ -n "$failed" ]; then
 	exit 1
 fi
 if [ -n "$only" ]; then
-	_ok=1
 	echo "$me: ok ($all; no mutants)"
+	_ok=1
 	exit 0
 fi
 
@@ -1375,8 +1376,8 @@ fi
 mskip=
 if [ "${CHECK_BENCH_ENTRY_MUTANTS:-}" = 0 ]; then mskip=1; fi
 if [ -n "$mskip" ]; then
-	_ok=1
 	echo "$me: ok ($all; mutants not run: CHECK_BENCH_ENTRY_MUTANTS=0, no file they edit changed)"
+	_ok=1
 	exit 0
 fi
 
@@ -1443,5 +1444,5 @@ mutant coverage.sh-off-silent coverage.sh 'echo "coverage.sh: the host lock is o
 mutant pins.sh-off-silent pins.sh 'echo "pins: the host lock is off: $off" >&2' ':' t_off || mfail=1
 [ "$mfail" -eq 0 ] || exit 1
 
-_ok=1
 echo "$me: ok"
+_ok=1

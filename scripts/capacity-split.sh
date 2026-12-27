@@ -71,7 +71,8 @@ fi
 fixture=${CAPACITY_SPLIT_FIXTURE_DIR:-}
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/capacity-split.XXXXXX") || exit 2
-trap 'rm -rf "${tmp:?}"' EXIT
+_ok=0
+trap '_rc=$?; rm -rf "${tmp:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 trap 'rm -rf "${tmp:?}"; exit 129' HUP
 trap 'rm -rf "${tmp:?}"; exit 130' INT
 trap 'rm -rf "${tmp:?}"; exit 143' TERM
@@ -238,4 +239,4 @@ awk -v total="$total" -v sf="$SHARE_feature" -v sx="$SHARE_fix" -v sp="$SHARE_fo
 			if (gap > bestgap) { bestgap = gap; best = c }
 		}
 		printf "due: %s\n", best
-	}' "${tmp:?}/classes"
+	}' "${tmp:?}/classes" && _ok=1

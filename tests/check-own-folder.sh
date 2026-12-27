@@ -33,7 +33,8 @@ unset MAKEFLAGS GNUMAKEFLAGS MFLAGS STATIC_MODULES STATIC_RENDERER STATIC_ROOT D
 fail=0
 bad() { echo "check-own-folder: $*"; fail=1; }
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/check-own-folder.XXXXXX")
-trap 'rm -rf "${tmp:?}"' EXIT
+_ok=0
+trap '_rc=$?; rm -rf "${tmp:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 own="Library/Application Support/Portmanbeau"
 tree=$tmp/tree
 
@@ -218,4 +219,5 @@ mutant xdg $sys 's|(home, cfgdir\);\n)(#elif defined\(USE_XDG\))|$1\t\tif (geten
 	"another game's folder changed" "$tmp/m2"
 
 [ $fail = 0 ] && echo "check-own-folder: settings and saves are in $own; another Quake II's two folders are untouched"
+_ok=1
 exit $fail
