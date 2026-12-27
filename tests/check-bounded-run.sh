@@ -180,6 +180,7 @@ scripts/lib/supervise.sh sv_wait: its own supervisor is there
 scripts/test.sh the gate parent watch: it polls the caller, and sends TERM only
 scripts/check-mac-download.sh one file for a Mac without the repository: waits for the game that it started
 scripts/check-mac-download.sh one file for a Mac without the repository: ends the game that it started, five seconds after TERM
+scripts/release-mac.sh ends newfs_hfs and the helper of its own hdiutil, which are in groups of their own
 scripts/ios-sim.sh selftest: the fake xcrun terminate, only the app it started
 scripts/ios-sim.sh selftest: ends the fake hung call it checked
 scripts/ios-sim.sh selftest: a hung call ps cannot name

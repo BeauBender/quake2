@@ -14,6 +14,10 @@
 #     identity and the profile, which the stand-ins print, are never shown;
 #   - a signal in the middle leaves nothing, one after the image is in the
 #     folder leaves the image, and the message says which;
+#   - an hdiutil that stands still, with a disk attached and a newfs_hfs in a
+#     group of its own, is ended twice, and nothing of it is left (FIX546). The
+#     time limit comes from the supervisor's test clock, once the stand-in waits.
+#     The same after a signal;
 #   - every refusal before the build;
 #   - the build has an environment of its own, tested with MACOS_MIN (HOME and
 #     DEVELOPER_DIR are passed on purpose), and an image or a text that is in
@@ -43,13 +47,25 @@ export GIT_CONFIG_GLOBAL GIT_CONFIG_NOSYSTEM GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL GI
 for tool in cc codesign ditto git hdiutil otool plutil xattr; do
 	command -v "$tool" > /dev/null 2>&1 || { echo "$me: $tool not found: a missing tool is a failure" >&2; exit 1; }
 done
+. scripts/lib/supervise.sh
+SV_BIN=$(sv_path) || { echo "$me: no process supervisor" >&2; exit 1; }
+disk() { sv_run --timeout 120 --name hdiutil -- /usr/bin/hdiutil "$@"; }
 T=$(mktemp -d "${TMPDIR:-/tmp}/check-release-mac.XXXXXX") || exit 1
 T=$(cd "$T" && pwd -P) || exit 1
 export T
 mounted=0
+# attached DISK: it is there, and is of an image in $T
+attached() { disk info 2> /dev/null | awk -v w="${T:?}/" -v d="$1" '/^=/ { m = 0 } /^image-path/ { m = index($0, w) } m && $1 == d { f = 1 } END { exit !f }'; }
 cleanup()
 {
-	[ "$mounted" = 0 ] || hdiutil detach -quiet "${T:?}/mnt" || hdiutil detach -quiet -force "${T:?}/mnt" || return
+	local p
+	sv_stop
+	# what the case of the hdiutil that stands still left, if it failed. Its
+	# newfs_hfs ends when the folder is gone
+	for p in $(cat "${T:?}/still.disks" 2> /dev/null); do
+		! attached "$p" || disk detach -quiet -force "$p"
+	done
+	[ "$mounted" = 0 ] || disk detach -quiet "${T:?}/mnt" || disk detach -quiet -force "${T:?}/mnt" || return
 	rm -rf "${T:?}"
 }
 _ok=0
@@ -65,8 +81,9 @@ bad()
 # ---- the scratch repository -----------------------------------------------
 
 R=$T/repo
-mkdir -p "$R/scripts" "$R/src/common/header" "$R/stuff/macos" "$T/bin" "$T/tmp" "$T/out" "$T/mnt" || exit 1
-cp scripts/release-mac.sh scripts/release-mac-check.sh "$R/scripts/" && cp LICENSE "$R/" && cp src/common/header/common.h "$R/src/common/header/" &&
+mkdir -p "$R/scripts/lib" "$R/src/common/header" "$R/stuff/macos" "$T/bin" "$T/tmp" "$T/out" "$T/mnt" || exit 1
+cp scripts/release-mac.sh scripts/release-mac-check.sh "$R/scripts/" &&
+	cp scripts/lib/supervise.sh scripts/lib/supervise.c scripts/lib/supervise_group.h "$R/scripts/lib/" && cp LICENSE "$R/" && cp src/common/header/common.h "$R/src/common/header/" &&
 	cp stuff/macos/download.entitlements stuff/macos/Info.plist.in "$R/stuff/macos/" || exit 1
 for f in src/video/stb_image.h src/video/SDL_rotate.c src/video/khronos/KHR/khrplatform.h include/SDL3/SDL_opengl.h src/hidapi/mac/hid.c; do
 	mkdir -p "$R/third_party/SDL3/${f%/*}" && cp "third_party/SDL3/$f" "$R/third_party/SDL3/$f" || exit 1
@@ -157,14 +174,28 @@ exec /bin/mv "$@"
 END
 # an image is slow to make: with FAKE=1 it is an empty file, with FAKE=2 it cannot be made,
 # with FAKE=3 it is the first good one. AT: a signal while an image is attached,
-# before it is there or after; stuck: and no detach works
+# before it is there or after; stuck: and no detach works. FAKE=still: it
+# attaches a disk, starts newfs_hfs, tells the test clock that the time is over (AT=term: sends a
+# signal in its place), and waits for ever
 cat > "$T/bin/hdiutil" <<'END'
 #!/bin/bash
+# the script is the parent of the supervisor
+script() { ps -o ppid= -p "$PPID" | tr -d ' '; }
 case $1:${AT:-} in
-attach:not-there) kill -TERM "$PPID"; exit 1 ;;
-attach:there | attach:stuck) /usr/bin/hdiutil "$@"; kill -TERM "$PPID"; exit 0 ;;
+attach:not-there) kill -TERM "$(script)"; exit 1 ;;
+attach:there | attach:stuck) /usr/bin/hdiutil "$@"; kill -TERM "$(script)"; exit 0 ;;
 detach:stuck) exit 1 ;;
 esac
+if [ "$1:${FAKE:-}" = create:still ]; then
+	for a; do last=$a; done
+	cp "$T/good.dmg" "$last"
+	/usr/bin/hdiutil attach -nomount "$last" < /dev/null 3>&- | awk '/^\/dev\/disk/ && !n++ { print $1 }' >> "$T/still.disks"
+	"$T/newfs_hfs" > "$T/still.up" 3>&- &
+	read -r p < "$T/still.up"
+	echo "$p" >> "$T/still.pids"
+	if [ "${AT:-}" = term ]; then kill -TERM "$(script)"; else printf D > "$T/clock"; fi
+	read -r _ <> "$T/never"
+fi
 if [ "$1:${FAKE:-}" = create:3 ]; then
 	for a; do last=$a; done
 	exec cp "$T/good.dmg" "$last"
@@ -218,10 +249,10 @@ done
 cp "$T/out/$file.dmg" "$T/good.dmg" || exit 1
 printf '%s\n' "adhoc ref_metal.dylib" "adhoc Portmanbeau Quake II.app" "verify Portmanbeau Quake II.app" "verify Portmanbeau Quake II.app" |
 	cmp -s - "$T/calls.log" || bad "ad hoc, the calls are: $(cat "$T/calls.log")"
-hdiutil attach -quiet -nobrowse -readonly -noautoopen -mountpoint "$T/mnt" "$T/out/$file.dmg" < /dev/null || { bad "the image does not open"; exit 1; }
+disk attach -quiet -nobrowse -readonly -noautoopen -mountpoint "$T/mnt" "$T/out/$file.dmg" || { bad "the image does not open"; exit 1; }
 mounted=1
 mkdir "$T/good" && for f in "Portmanbeau Quake II.app" Applications Licences "Read me first.txt"; do cp -R "$T/mnt/$f" "$T/good/" || exit 1; done
-hdiutil detach -quiet "$T/mnt" && mounted=0 || exit 1
+disk detach -quiet "$T/mnt" && mounted=0 || exit 1
 
 for f in "$T/good/Read me first.txt" "$T/out/$file.txt"; do
 	grep -qF "built for macOS 13.1 or later" "$f" || bad "${f##*/} does not name the oldest macOS of the build, or a variable of the caller got into it"
@@ -317,6 +348,47 @@ unset RELEASE_MAC_IDENTITY RELEASE_MAC_NOTARY
 FAKE=2 no "no image can be made" "failed: making the disk image; no image was made" "$T/out"
 FAKE=1 no "the image is damaged" "failed: checking the image; no image was made" "$T/out"
 
+# hdiutil stands still. newfs_hfs is in a session of its own, as macOS's is
+cat > "$T/newfs.c" <<'END'
+#include <poll.h>
+#include <signal.h>
+#include <stdio.h>
+#include <unistd.h>
+int main(int n, char **v)
+{
+	if (n != 1) return 2;
+	setsid();
+	signal(SIGHUP, SIG_IGN);
+	for (int i = 3; i < 64; i++) close(i);
+	printf("%d\n", (int)getpid());
+	fclose(stdout);
+	/* until the check has removed its folder: none is left after a check that failed */
+	while (access(v[0], F_OK) == 0) poll(0, 0, 1000);
+	return 0;
+}
+END
+cc -o "$T/newfs_hfs" "$T/newfs.c" && mkfifo "$T/clock" "$T/never" "$T/still.up" || exit 1
+sv=$(SUPERVISE_CACHE=$T/cache sv_path) && cc -DSUPERVISE_TEST -o "$sv" scripts/lib/supervise.c || exit 1
+exec 7<> "$T/clock"
+SUPERVISE_CACHE=$T/cache SUPERVISE_TEST_CLOCK_FD=7 FAKE=still no "hdiutil stands still" "failed: making the disk image; no image was made" "$T/out"
+exec 7>&-
+case $said in *"ended after 120 seconds (try 1 of 2)"*"ended after 120 seconds (try 2 of 2)"*) ;; *) bad "hdiutil stands still: $said" ;; esac
+# gone TRIES: the stand-in ran so often, and nothing of it is left
+gone()
+{
+	local p
+	[ "$(grep -c . "$T/still.pids")" = "$1" ] && [ "$(grep -c '^/dev/disk' "$T/still.disks")" = "$1" ] || bad "hdiutil stands still: the stand-in did not run $1 times"
+	for p in $(cat "$T/still.pids"); do
+		case $(ps -o ucomm= -p "$p") in newfs_hfs*) bad "hdiutil stands still: newfs_hfs is left" ;; esac
+	done
+	for p in $(cat "$T/still.disks"); do
+		! attached "$p" || bad "hdiutil stands still: a disk is left"
+	done
+}
+gone 2
+AT=term FAKE=still no "a stop while hdiutil stands still" "stopped; no image was made" "$T/out"
+gone 3
+
 # a signal while the app is signed. A caller can have SIGINT ignored, and then no script can catch it
 skipped=
 for s in TERM INT; do
@@ -336,7 +408,7 @@ for i in not-there there stuck; do
 	if [ "$i" = stuck ]; then
 		case $said in *"cannot detach "*) ;; *) bad "a stop, image $i: $said" ;; esac
 		[ -d "$T/tmp/$left/mnt/$a" ] || bad "a stop, image $i: the folder was removed under the image"
-		/usr/bin/hdiutil detach -quiet "$T/tmp/$left/mnt" || { bad "cannot detach the image of the case"; exit 1; }
+		disk detach -quiet "$T/tmp/$left/mnt" || { bad "cannot detach the image of the case"; exit 1; }
 		rm -rf "${T:?}/tmp" && mkdir "$T/tmp"
 	else
 		[ -z "$left" ] || { bad "a stop, image $i: a folder is left in TMPDIR"; rm -rf "${T:?}/tmp" && mkdir "$T/tmp"; }

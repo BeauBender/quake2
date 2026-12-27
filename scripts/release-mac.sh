@@ -28,6 +28,9 @@
 # "Allow", never "Always Allow". This way has not been run yet: there is no
 # Developer ID. tests/check-release-mac.sh holds its order with stand-ins.
 #
+# Making the image has a limit of two minutes and is tried twice, because macOS's
+# newfs_hfs sometimes stands still for ever (FIX546, docs/runbook/FIX546.md).
+#
 # Needs only macOS and Xcode's command line tools; gh, logged in, for
 # release-tag.sh and --draft.
 set -u
@@ -57,9 +60,29 @@ done
 [ $# -eq 1 ] && [ -n "$1" ] || usage
 
 work='' part='' placing=0 drafting=0
+# leftovers: ends what an hdiutil that was ended leaves. newfs_hfs and a helper
+# of macOS put themselves into groups of their own, which the supervisor names
+# ("escaped") and does not end; a disk of the image may still be attached
+leftovers()
+{
+	local n p
+	[ -s "${work:?}/events" ] || return 0
+	for n in newfs_hfs diskimage; do
+		for p in $(sed -n 's/^escaped pid=//p' "${work:?}/events"); do
+			[ "$(ps -o ucomm= -p "$p" | cut -c 1-9)" != "$n" ] ||
+				kill -KILL "$p" 2> /dev/null # bounded-run: allowed: ends newfs_hfs and the helper of its own hdiutil, which are in groups of their own
+		done
+		sv_run --timeout 60 --name hdiutil -- hdiutil info > "${work:?}/disks" 2> /dev/null
+		for p in $(awk -v w="/$(basename "${work:?}")/" '/^=/ { m = 0 } /^image-path/ { m = index($0, w) } m && /^\/dev\/disk/ { print $1; m = 0 }' "${work:?}/disks"); do
+			sv_run --timeout 60 --name hdiutil -- hdiutil detach -quiet -force "$p"
+		done
+	done
+	rm -f "${work:?}/events"
+}
 cleanup()
 {
 	trap : HUP INT TERM
+	[ -z "$work" ] || { sv_stop; leftovers; }
 	# a second Ctrl-C is ignored in a shell of its own: bash 3.2 complains when
 	# a trap is set to nothing while its signal is still being handled
 	(
@@ -72,13 +95,15 @@ cleanup()
 }
 _ok=0
 trap '_rc=$?; cleanup; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
-# the image is in the folder from the moment that its name is there
+# the image is in the folder from the moment that its name is there. It speaks on
+# descriptor 3: a signal can come while step has the output in its log
+exec 3>&2
 stopped()
 {
 	local what="no image was made"
 	[ "$placing" = 0 ] || [ ! -e "$out/$base.dmg" ] || what="the image is in $out"
 	[ "$drafting" = 0 ] || what="$what; a draft release may be on GitHub: look there"
-	echo "$me: stopped; $what" >&2
+	echo "$me: stopped; $what" >&3
 	exit 1
 }
 trap stopped HUP INT TERM
@@ -97,9 +122,12 @@ if [ -n "$identity" ]; then
 elif [ -n "$profile" ]; then
 	refuse "RELEASE_MAC_NOTARY is set and RELEASE_MAC_IDENTITY is not"
 fi
-for tool in codesign ditto git hdiutil make otool plutil shasum xcrun; do
+for tool in cc codesign ditto git hdiutil make otool plutil shasum xcrun; do
 	command -v "$tool" > /dev/null 2>&1 || refuse "$tool is not there"
 done
+
+. scripts/lib/supervise.sh
+SV_BIN=$(sv_path) || refuse "there is no process supervisor"
 
 # ---- the commit -----------------------------------------------------------
 
@@ -362,8 +390,22 @@ fi
 
 # ---- the image ------------------------------------------------------------
 
-dmg=$work/$base.dmg
-step "making the disk image" hdiutil create -srcfolder "$img" -volname "$title" -fs HFS+ -format UDZO "$dmg"
+dmg=$work/$base.dmg limit=120
+make_image()
+{
+	local try
+	for try in 1 2; do
+		rm -f "${dmg:?}"
+		sv_run --timeout "$limit" --name hdiutil --events 9 -- \
+			hdiutil create -srcfolder "$img" -volname "$title" -fs HFS+ -format UDZO "$dmg" 9> "$work/events" &&
+			{ rm -f "$work/events"; return 0; }
+		[ "$SV_STATUS" = 124 ] || return 1
+		leftovers
+		echo "hdiutil stood still, and was ended after $limit seconds (try $try of 2)"
+	done
+	return 1
+}
+step "making the disk image" make_image
 if [ -n "$identity" ]; then
 	step "signing the image" codesign --timestamp --sign "$identity" "$dmg"
 	step "having the image notarized" notarize "$dmg"
