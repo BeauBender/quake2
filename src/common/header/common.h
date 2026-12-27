@@ -1176,6 +1176,7 @@ qboolean FS_WriteDataDir(const char *dir);
 qboolean FS_FindGameData(void);
 dataDirAnswer_t FS_AskGameData(fsAskDataDir_t ask);
 void FS_ChooseGameData(qboolean (*opened)(void), fsAskDataDir_t ask);
+void FS_RequireGameData(void);
 
 /* src/client/vid/vid.c, the macOS client only */
 qboolean VID_OpenedByFinder(void);
