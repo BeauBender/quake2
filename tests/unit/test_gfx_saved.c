@@ -9789,3 +9789,100 @@ TEST(gfxloan_a_preset_that_another_library_runs_after_is_put_back)
 		gs_measure_end();
 	}
 }
+
+/* the same, but the preset waits for that restart as the measurement begins, over a server's values */
+TEST(gfxloan_a_preset_from_before_the_measurement_fails_in_it)
+{
+	for (int p = 0; p < VIDGFX_COUNT; p++)
+	{
+		gs_measure(1);
+		gs_measured();
+		gs_line(false, va("vid_preset %s\noptimize speed\n", VidRules_GfxName(p)));
+		T_EQ_INT(Optimize_Running(), 1);
+		gs_named = "metal";
+		gs_fails_with = "vid_renderer";	/* whatever the preset writes */
+		gs_frame();
+		gs_measured();
+		T_EQ_STR(vid_loaded_renderer, "mylib2");
+		for (int i = 0; i < VidRules_GfxNum(); i++)
+		{
+			const char *cv = VidRules_GfxRow(i)->cvar;
+
+			T_EQ_STR(Cvar_VariableString(cv), gs_loan[i][1]);
+			T_EQ_INT(Cvar_ServerWrote(cv), TEXT_SERVER);
+			T_EQ_STR(Cvar_OwnString(cv), gs_loan[i][0]);
+		}
+		gs_measure_end();
+	}
+}
+
+/* a row moved over a server's 8, and the page left while the speed is measured: what is in force stays till the end, then
+   the own value. way 0: moved meanwhile, left by a key; 1: left in a line; 2: moved to 2 before it, and 8 is written again */
+TEST(gfxloan_a_moved_row_is_left_while_the_speed_is_measured)
+{
+	for (int way = 0; way < 3; way++)
+	{
+		const char *own = (way == 2) ? "2" : "4", *lent = (way == 2) ? "16" : "8";
+
+		gs_measure(1);
+		if (way == 2)
+		{
+			gs_measured();
+		}
+		M_Menu_Video_f();
+		gs_aniso_step(-1);
+		if (way == 2)
+		{
+			gs_aniso_step(-1);
+			gs_set(true, "r_anisotropic", "8");
+			gs_line(false, "optimize speed\n");
+			T_EQ_INT(Optimize_Running(), 1);
+		}
+		T_EQ_STR(Cvar_VariableString("r_anisotropic"), lent);
+		if (way == 1)
+		{
+			gs_line(false, "t_gs_close\n");
+		}
+		else
+		{
+			gs_leave();
+		}
+		T_CHECK(gs_menu != &s_video_menu);
+		T_EQ_STR(Cvar_VariableString("r_anisotropic"), lent);
+		gs_measured();
+		T_EQ_STR(Cvar_VariableString("r_anisotropic"), own);
+		T_EQ_STR(gs_saved("r_anisotropic"), own);
+		gs_measure_end();
+	}
+}
+
+/* a server's line ends it with another r_presentation: a restart only where the renderer runs another than comes back */
+TEST(gfxloan_the_end_restarts_for_what_the_renderer_runs)
+{
+	for (int lent = 0; lent < 2; lent++)
+	{
+		int restarts;
+
+		gs_measure(0);
+		gs_measured();
+		for (int i = 0; i < VidRules_GfxNum(); i++)
+		{
+			const char *value = gs_value(VIDGFX_PERFORMANCE, i);
+
+			gs_set(false, VidRules_GfxRow(i)->cvar, value ? value : "0");
+		}
+		gs_set(false, "r_presentation", lent ? "1" : "0");
+		gs_restart();
+		gs_line(false, lent ? "optimize speed\nvid_preset performance\n" : "optimize speed\n");
+		gs_frame();	/* the preset's own restart, with what is lent */
+		restarts = gs_restarts;
+		T_EQ_INT(Optimize_Running(), 1);
+		gs_line(true, lent ? "set r_presentation 0\n" : "set r_presentation 2\n");
+		gs_frame();
+		gs_frame();
+		T_EQ_INT(Optimize_Running(), 0);
+		T_EQ_STR(Cvar_VariableString("r_presentation"), "0");
+		T_EQ_INT(gs_restarts - restarts, lent);
+		gs_measure_end();
+	}
+}

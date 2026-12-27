@@ -687,7 +687,7 @@ MineLeave(void)
 		Cvar_AfterLoan(cvar, &servers, &own);
 		if (servers && own.value[0] && !(light && VidRules_PresentationIndex(atof(own.value)) == VIDPRES_RTPRIMARY))
 		{
-			Cvar_SetByPlayer(cvar, own.value);
+			Cvar_SetAfterLoan(cvar, own.value);
 			LeaveMark(s_mine[i].item, cvar, true);
 		}
 	}

@@ -100,7 +100,7 @@ nobody src/client/menu/videomenu.c GfxRestore Cvar_Set 1 known: the player's own
 nobody src/client/menu/videomenu.c GfxSave Cvar_Set 1 known: the player's own values for "go back to", saved; no server's line may write it
 player-reads src/client/menu/videomenu.c GfxWrite Cvar_SetAfterLoan 1 the number of the preset; what is read is compared with it
 player src/client/menu/videomenu.c ItemWrite Cvar_SetValueByPlayer 1 the item's own value
-player-reads src/client/menu/videomenu.c MineLeave Cvar_SetByPlayer 1 the choices of the page, again as it is left: the own value under a server's, never the one over it
+player-reads src/client/menu/videomenu.c MineLeave Cvar_SetAfterLoan 1 the choices of the page, again as it is left: the own value under a server's, never the one over it
 back src/client/menu/videomenu.c OptRun Cvar_SetBack 1 the target of the field, not edited
 player src/client/menu/videomenu.c OptRun Cvar_SetByPlayer 1 the target that the player typed
 player src/client/menu/videomenu.c OptWriteRank Cvar_SetByPlayer 1 the order of the row's words

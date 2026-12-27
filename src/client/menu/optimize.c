@@ -139,6 +139,7 @@ static int opt_speed_next;       /* Optimize_SpeedFromMenu: the next optimize sp
 static int opt_speed_shows;      /* the menu asked for it: its page opens again at the end */
 static int opt_speed_over;       /* the demo or its first part ended: the next tick takes what was timed */
 static int opt_speed_restarts;   /* it had to restart the renderer for the look, and does so again on the way back */
+static float opt_speed_drawn;    /* the r_presentation that the renderer started with; NAN: not known */
 static int opt_speed_asked;      /* the first of them has been asked for */
 static int opt_speed_waits;      /* that second restart has not come yet */
 static int opt_speed_ends;       /* no demo loop was on: its demo ends with it */
@@ -431,7 +432,6 @@ Opt_SpeedCvar(int i, const char **value)
 static void
 Opt_SpeedLook(int on)
 {
-	const float drawn = Cvar_VariableValue("r_presentation");
 	const char *cvar, *value;
 
 	for (int i = 0; (cvar = Opt_SpeedCvar(i, &value)); i++)
@@ -452,6 +452,7 @@ Opt_SpeedLook(int on)
 		const cvar_t *pres = Cvar_FindVar("r_presentation");
 
 		opt_speed_restarts = pres && (pres->modified || (pres->value != 0 && pres->value != 1));
+		opt_speed_drawn = !pres ? 0 : pres->modified ? NAN : pres->value;
 		if (pres)
 		{
 			Cvar_Borrow("r_presentation", opt_speed_restarts ? "1" : pres->string);
@@ -459,9 +460,16 @@ Opt_SpeedLook(int on)
 	}
 	else
 	{
-		/* another one comes back than was lent: a preset was chosen meanwhile, and the renderer runs without it (FIX544) */
+		/* the renderer runs another one than comes back: the look's, or a preset was chosen meanwhile (FIX544) */
+		cvar_t *pres;
+
 		Cvar_GiveBack("r_presentation");
-		opt_speed_restarts |= Cvar_VariableValue("r_presentation") != drawn;
+		pres = Cvar_FindVar("r_presentation");
+		opt_speed_restarts = pres && pres->value != opt_speed_drawn;
+		if (pres)
+		{
+			pres->modified = opt_speed_restarts;	/* the next measurement asks it */
+		}
 	}
 }
 
@@ -863,9 +871,13 @@ Optimize_Shutdown(int quit)
 			RTPreset_SetState(&opt_speed_side);
 			Opt_Stop();
 		}
-		else if (opt_speed_restarts && !opt_speed_took)
+		else
 		{
-			opt_speed_restart = Opt_Now();
+			opt_speed_drawn = Cvar_VariableValue("r_presentation");	/* the renderer starts with it now */
+			if (opt_speed_restarts && !opt_speed_took)
+			{
+				opt_speed_restart = Opt_Now();
+			}
 		}
 		return;
 	}
