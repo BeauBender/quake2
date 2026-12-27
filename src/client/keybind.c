@@ -355,20 +355,33 @@ Key_PadDefaultsWrite(const int *keys, int nkeys, paddef_rule_t rule, qboolean ha
  * Either way joy_autobind turns off: it happens once, and a key the
  * player unbinds later stays unbound. Under server text it does
  * nothing.
+ *
+ * TASK379: whether to fill is the player's own number of joy_autobind,
+ * never the one that a server's line put over it: its 1 does not fill the
+ * pad again, its 0 does not keep the defaults away. The 0 is written as
+ * the player's, also over a server's value, or config.cfg would have none
+ * and the next start would fill again.
  */
 void
 Key_PadDefaultsFill(qboolean physical)
 {
-	cvar_t *autobind = Cvar_Get("joy_autobind", "1", CVAR_ARCHIVE);
+	qboolean wanted;
 
-	if (Cbuf_ExecutingServerText() || !physical || !autobind->value)
+	Cvar_Get("joy_autobind", "1", CVAR_ARCHIVE);
+
+	if (Cbuf_ExecutingServerText() || !physical)
 	{
 		return;
 	}
 
-	Cvar_Set("joy_autobind", "0");
+	wanted = Cvar_PlayersNumber("joy_autobind") != 0;
 
-	if (!PadMap_Untouched(keybindplayer))
+	if (wanted || Cvar_ServerWrote("joy_autobind"))
+	{
+		Cvar_SetByPlayer("joy_autobind", "0");
+	}
+
+	if (!wanted || !PadMap_Untouched(keybindplayer))
 	{
 		return;
 	}
