@@ -132,7 +132,53 @@ saved after the pages were left, though the player had not chosen it there.
 `Cvar_PutBack` alone still does what E1 says, for the tests that call it. In the engine
 only values of the player's go through it alone.
 
+## The writes that still took the wrong owner
+
+A later change of the card. Each test failed before it, with the line given.
+
+| What it was | What holds now | The test and its red line |
+|---|---|---|
+| A server's line in the very frame of a step on a video row was taken for a refusal by the renderer | the server's value stays, a server's, with the step under it. No message comes. As the page is left, the step is the player's and saved | `vidapply_a_line_in_the_frame_of_a_step_is_no_refusal`: `Cvar_VariableString("r_anisotropic") == "2": got "4"` |
+| The player's own line there, the same | their value stays | the same test |
+| After such a line the row went on showing the step | the row shows the value in force | the same test: `curvalue == 1: got 3` |
+| The renderer refused the step in a line that draws, and a server's line wrote after it, or the player's own line had gone over a server's value before the step. The first repair took that for a server's line, and the renderer's number or an old one was saved | the value from before the step is back, with its owner, and the message comes | `vidapply_a_refusal_in_a_line_that_draws_is_not_missed`, eleven orders, each with the player's and a server's line that draws: `gs_saved("r_anisotropic") == saved: got "1", want "2"` |
+| The same over a server's value, and the server's line then wrote the very number of the step. The step was taken for one that stands, and the own number was lost | the same | two of those eleven orders: `gs_saved("r_anisotropic") == saved: got "(not saved)", want "8"` |
+| No line drew. A server's line went over the step, the player's own wrote the step's number again, and the renderer refused it with the server's number | the same | `vidapply_a_refusal_with_a_servers_number_is_not_missed`: `Cvar_VariableString("r_anisotropic") == "4": got "2"` |
+| `reset` of a lent setting that a server's line had created | the default waits as that server's, and is in no file | `cvar_reset_of_a_lent_one_keeps_the_defaults_owner`: `check failed: !file_has(path, "theirs")` |
+| A set saved during "measure speed" | each line has the player's own value, also under a server's from before or during the measurement, and one that they typed meanwhile | `rtpreset_a_set_saved_while_lent_holds_the_own_values`: `got "set r_rt_shadows "0.333"`, the lent value |
+| The slider of the gamepad's look speed over a pitch speed that a server named | the player's own sign | `joy_the_players_sensitivity_is_saved`: `joy_pitchspeed is "300", want -300`; and `joy_a_servers_number_does_not_skip_the_question`. Both had asked for the sign to go |
+
+**The music after a restart of the sound.** Two faults were looked for in
+`OGG_RecoverState`, and slice 2 had mended both: it looked for the old place in a file
+that was not open, and it wrote `ogg_shuffle`. With the guard taken out,
+`ogg_a_sound_restart_without_the_musics_file` ends with signal 11. With the write put
+back, `engine_a_sound_restart_leaves_the_shuffle_setting` is red. Nothing was changed.
+
+**The settings of OpenGL 3.2 in a mod's directory (AR-3).** The experiment is
+`old_renderers_settings_of_a_mod_that_a_running_game_enters`. The mod's `config.cfg` is
+from before the mark and has five of the six old settings, `gl3_particle_size 60` and
+`gl3_intensity 1.8` among them.
+
+| How the mod is first entered | `gl1_particle_size` and `gl1_intensity` at the next start in it |
+|---|---|
+| by a start of the game in it | 60 and 1.8 |
+| by a change of `game` in a running game | 40 and 2, the defaults |
+
+In the second case the mod's file is written with the mark `1` and without the old
+lines. So the player loses for good what they had set there for that renderer: the size
+and the shape of particles, their soft edge, the brightness of the world and of the menu,
+and the ripple under water turned off. Nothing else of the file is lost, and each can be
+set again under Metal's name. The limit stays; the record says why.
+
 ## Not shown
+
+- Of the later change: the measurement itself was not run with a save in it. The test
+  lends each setting as the measurement does. The step and the line in one frame were run
+  for "anisotropy"; every row that acts at once goes through the same functions. The
+  refusals are the test's: Metal takes every anisotropy that the menu offers. The orders
+  that the record says can remain have no test.
+- A refusal in a frame that does not draw the open page would be taken for a line's value
+  at the next frame. No such frame was found in the engine.
 
 - For O1, O2, V1 and V2 the owner was read and no file was written. By C2 and C5 the
   owner decides what the file holds.

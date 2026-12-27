@@ -144,7 +144,7 @@ not start and another renderer runs (`old_renderers_settings_are_saved_where_met
 - The mark belongs to the `config.cfg` that the game started with. A game directory with a `config.cfg` of its own has
   it done once for that file, when the game starts there. A change of `game` in a running game goes on with the settings
   that run and with their mark, where the new directory's file has no line of its own for it: what that file had for
-  OpenGL 3.2 is not taken then.
+  OpenGL 3.2 is not taken then, and is gone once that file is written ([TASK379](TASK379.md) has the experiment).
 - A setting at OpenGL 3.2's own default is no choice. One that was off stays off: `gl3_usefbo 0` gives
   `r_water_ripple 0`, `gl3_particle_fade_factor 0` gives `r_particle_fade 0`. That renderer had no switch for its lights.
 - "Reset defaults" and `resetall` leave the mark, or the next start could put the old renderer's values in the place of

@@ -2646,6 +2646,8 @@ void Key_Init(void);	/* the suite's keys, whose binds it writes, and not this fi
 extern char datadir[MAX_OSPATH];
 extern qboolean is_portable;
 
+static const char *gs_run_game;	/* "+set game" of the runs, or NULL */
+
 /* an engine's start up to its configuration, from gs_run/data and with gs_run as the home directory */
 static void
 gs_engine_files(void)
@@ -2659,6 +2661,10 @@ gs_engine_files(void)
 	is_portable = false;
 	Sys_ForgetHomeDir();
 	FS_ShutdownFilesystem();
+	if (gs_run_game)
+	{
+		Cvar_FullSet("game", gs_run_game, CVAR_LATCH | CVAR_SERVERINFO);
+	}
 	Com_sprintf(datadir, sizeof(datadir), "%s/data", home);
 	FS_InitFilesystem();
 	Key_Init();
@@ -2783,6 +2789,53 @@ gs_run_saved(void)
 	text[fread(text, 1, sizeof(text) - 1, f)] = '\0';
 	fclose(f);
 	return text;
+}
+
+/*
+ * TASK379, AR-3 of the review of 2026-12-27: the limit that doc/040_cvarlist.md names at vid_gl3_taken, and what it costs. A
+ * mod's config.cfg from before the mark has its OpenGL 3.2 settings taken over by a start in the mod. Entered in a running
+ * game, they are not, and the file that is written there has the mark and none of them: they are gone, but for one that is
+ * typed again. Not a wish: who mends it changes this test.
+ */
+TEST(old_renderers_settings_of_a_mod_that_a_running_game_enters)
+{
+	static const char *const old = "set gl3_particle_size \"60\"\nset gl3_intensity \"1.8\"\n"
+		"set gl3_particle_fade_factor \"3\"\nset gl3_intensity_2D \"2\"\nset gl3_usefbo \"0\"\n";
+	static const gsrun_t in_mod[] = { { "metal", NULL, "60 1.8" }, { "metal", NULL, "60 1.8" } };
+	static const gsrun_t enters = { "metal", "set game gsmod\n", "40 2" };
+	static const gsrun_t after = { "metal", NULL, "40 2" };
+	const char *const mods = va("%s/gs_run/" T_HOME_FOLDER "/gsmod/config.cfg", t_tmpdir());
+	char home[MAX_OSPATH], saved[MAX_OSPATH];
+	static char text[65536];
+	FILE *f;
+
+	Q_strlcpy(saved, mods, sizeof(saved));
+	Com_sprintf(home, sizeof(home), "%s/gs_run/" T_HOME_FOLDER "/baseq2/config.cfg", t_tmpdir());
+	remove(home);
+	gs_run_file("autoexec.cfg", "");
+	gs_run_file("config.cfg", "");
+	t_write_file("gs_run/data/gsmod/config.cfg", old, (int)strlen(old));
+
+	gs_run_game = "gsmod";
+	gs_runs(in_mod, ARRLEN(in_mod));
+	T_CHECK(!remove(saved));
+
+	gs_run_game = NULL;
+	gs_runs(&enters, 1);
+	T_REQUIRE((f = fopen(saved, "r")) != NULL);
+	text[fread(text, 1, sizeof(text) - 1, f)] = '\0';
+	fclose(f);
+	T_CHECK(strstr(text, "set vid_gl3_taken \"1\"") != NULL);
+	for (int i = 0; i < (int)ARRLEN(taken_over); i++)
+	{
+		T_CHECK(!strstr(text, va("set %s ", taken_over[i].old)));
+	}
+
+	gs_run_game = "gsmod";
+	gs_runs(&after, 1);
+	gs_run_game = NULL;
+	remove(saved);
+	remove(home);
 }
 
 /* TASK382: Metal does not start at the one start that takes the settings over: the engine ends with the configuration as it
@@ -3455,6 +3508,181 @@ TEST(try_leftovers_of_slice_d)
 		VID_MenuTick();
 		gs_menu->draw(gs_menu);
 		T_EQ_STR(gs_saved("r_anisotropic"), "4");
+		gs_set(false, "r_anisotropic", "0");
+	}
+	gs_teardown();
+}
+
+/*
+ * TASK379: a line writes a setting in the very frame of a step on its row, before the renderer draws. That is no refusal:
+ * the line's value stays, whose it is, over the player's step, and no message comes. draws: a line of the frame draws, as a
+ * level's loading does. As the pages are left the step is the player's again (MineLeave).
+ */
+TEST(vidapply_a_line_in_the_frame_of_a_step_is_no_refusal)
+{
+	enum { SERVER, GAME, PLAYER, LINES };
+
+	gs_commands();
+	for (int n = 0; n < LINES * 2 * 2; n++)
+	{
+		const int by = n % LINES, draws = n / LINES % 2, servers = n / LINES / 2;
+		const int fails = t_failures();
+
+		if (by == PLAYER && draws && !servers)
+		{
+			continue;	/* not told from a refusal in the line that draws: record 0021 */
+		}
+		if (servers)
+		{
+			gs_server_runs("mylib", "r_anisotropic", "4");
+		}
+		else
+		{
+			gs_open("mylib");
+			gs_leave();
+			gs_set(false, "r_anisotropic", "4");
+			gs_restart();
+			M_Menu_Video_f();
+		}
+		cls.key_dest = key_menu;
+		gs_said[0] = '\0';
+		gs_aniso();
+		T_CHECK(Menu_SlideItem(gs_menu, 1));
+		T_EQ_STR(gs_saved("r_anisotropic"), "8");
+
+		(by == SERVER ? Cbuf_AddServerText : by == GAME ? Cbuf_AddGameText : Cbuf_AddText)("set r_anisotropic 2\n");
+		Cbuf_Execute();
+		if (draws)
+		{
+			gs_line(by != PLAYER, "t_gs_draw\n");
+		}
+		VID_MenuTick();
+		gs_menu->draw(gs_menu);
+		T_EQ_STR(Cvar_VariableString("r_anisotropic"), "2");
+		T_EQ_STR(gs_said, "");
+		T_EQ_STR(gs_saved("r_anisotropic"), (by == PLAYER) ? "2" : GS_UNSAVED);
+		T_EQ_INT(((const menulist_s *)Menu_ItemAtCursor(gs_menu))->curvalue, 1);	/* and the row shows it */
+		T_EQ_STR(Cvar_ServerReplaced("r_anisotropic"), (by == PLAYER) ? "" : "8");
+		gs_force_off();
+		T_EQ_STR(gs_saved("r_anisotropic"), (by == PLAYER) ? "2" : "8");
+		if (t_failures() != fails)
+		{
+			printf("  line %d, draws %d, over a server's %d\n", by, draws, servers);
+		}
+		gs_set(false, "r_anisotropic", "0");
+	}
+	gs_teardown();
+}
+
+/*
+ * TASK379: the other way round. The renderer refuses the step in a line that draws, and what stands when the page is drawn
+ * hides it: a server's line that ran after, or the server's mark that came back with the refusal. The value from before the
+ * step is there again, with its owner, and the message says so. own: the player's first, server: a server's over it, typed:
+ * the player's line over that; the step goes one up from there.
+ */
+TEST(vidapply_a_refusal_in_a_line_that_draws_is_not_missed)
+{
+	static const struct { const char *own, *server, *typed, *step, *refused, *line, *back; } rows[] = {
+		{ "4", NULL, NULL, "8", "2", "3", "4" },	/* a server's line over the renderer's number */
+		{ "4", NULL, NULL, "8", "1", "16", "4" },
+		{ "2", NULL, NULL, "4", "1", "16", "2" },
+		{ "4", NULL, NULL, "8", "2", "8", "4" },	/* of the very number of the step */
+		{ "9", "4", "8", "16", "4", NULL, "8" },	/* the player's own line had gone over a server's value */
+		{ "9", "4", "8", "16", "1", NULL, "8" },
+		{ "16", "4", "8", "16", "1", NULL, "8" },	/* and the step is to what lay under that */
+		{ "9", "4", "8", "16", "1", "3", "8" },
+		{ "9", "4", NULL, "8", "2", "3", "4" },	/* a server's value is back as that server's */
+		{ "9", "4", NULL, "8", "2", "8", "4" },	/* and a server's line writes the number of the step over it */
+		{ "9", "4", "8", "16", "4", "16", "8" },
+	};
+
+	gs_commands();
+	for (int n = 0; n < (int)ARRLEN(rows) * 2; n++)
+	{
+		const int i = n / 2, fails = t_failures();
+		const char *const saved = (rows[i].server && !rows[i].typed) ? GS_UNSAVED : rows[i].back;
+
+		gs_open("mylib");
+		gs_leave();
+		gs_line(false, va("set r_anisotropic %s\n", rows[i].own));
+		if (rows[i].server)
+		{
+			gs_set(true, "r_anisotropic", rows[i].server);
+		}
+		gs_restart();
+		M_Menu_Video_f();
+		if (rows[i].typed)
+		{
+			gs_set(false, "r_anisotropic", rows[i].typed);
+		}
+		cls.key_dest = key_menu;
+		gs_said[0] = '\0';
+		gs_aniso();
+		T_CHECK(Menu_SlideItem(gs_menu, 1));
+		T_EQ_STR(gs_saved("r_anisotropic"), rows[i].step);
+
+		gs_begins = rows[i].refused;
+		gs_line(n % 2, "t_gs_draw\n");
+		gs_begins = NULL;
+		T_EQ_STR(Cvar_VariableString("r_anisotropic"), rows[i].refused);
+		if (rows[i].line)
+		{
+			gs_line(true, va("set r_anisotropic %s\n", rows[i].line));
+		}
+		VID_MenuTick();
+		gs_menu->draw(gs_menu);
+		T_EQ_STR(Cvar_VariableString("r_anisotropic"), rows[i].back);
+		T_EQ_STR(gs_said, "The renderer does not take this.\nThe old setting is back:\nanisotropy");
+		T_EQ_STR(gs_saved("r_anisotropic"), saved);
+		gs_force_off();
+		T_EQ_STR(Cvar_VariableString("r_anisotropic"), rows[i].back);
+		T_EQ_STR(gs_saved("r_anisotropic"), saved);
+		if (t_failures() != fails)
+		{
+			printf("  row %d, a server's line draws %d\n", i, n % 2);
+		}
+		gs_set(false, "r_anisotropic", "0");
+	}
+	gs_teardown();
+}
+
+/*
+ * TASK379: no line draws. A server's line goes over the step, the player's own writes the step's number again, and the
+ * renderer refuses that with the very number of the server's line, whose mark comes back with the step under it.
+ */
+TEST(vidapply_a_refusal_with_a_servers_number_is_not_missed)
+{
+	gs_commands();
+	for (int servers = 0; servers < 2; servers++)
+	{
+		const char *const saved = servers ? GS_UNSAVED : "4";
+
+		gs_open("mylib");
+		gs_leave();
+		gs_line(false, va("set r_anisotropic %s\n", servers ? "9" : "4"));
+		if (servers)
+		{
+			gs_set(true, "r_anisotropic", "4");
+		}
+		gs_restart();
+		M_Menu_Video_f();
+		cls.key_dest = key_menu;
+		gs_said[0] = '\0';
+		gs_aniso();
+		T_CHECK(Menu_SlideItem(gs_menu, 1));
+		gs_line(true, "set r_anisotropic 2\n");
+		gs_line(false, "set r_anisotropic 8\n");
+		T_EQ_STR(gs_saved("r_anisotropic"), "8");
+		VID_MenuTick();
+		Cvar_SetByRenderer("r_anisotropic", "2");
+		gs_menu->draw(gs_menu);
+		T_EQ_STR(Cvar_VariableString("r_anisotropic"), "4");
+		T_EQ_STR(gs_said, "The renderer does not take this.\nThe old setting is back:\nanisotropy");
+		T_EQ_STR(gs_saved("r_anisotropic"), saved);
+		T_EQ_STR(Cvar_ServerReplaced("r_anisotropic"), servers ? "9" : "");
+		gs_force_off();
+		T_EQ_STR(Cvar_VariableString("r_anisotropic"), "4");
+		T_EQ_STR(gs_saved("r_anisotropic"), saved);
 		gs_set(false, "r_anisotropic", "0");
 	}
 	gs_teardown();

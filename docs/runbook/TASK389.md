@@ -113,7 +113,7 @@ brightness and did not say so; HDR had a star under a waiting Quality on a displ
 Red after the review, and repaired: a server's line took the player's choice of "texture filter", "accumulate", "debug view",
 "flat light", each of the eight amounts, the optimizer's ranks, and all that "go back to" had brought back.
 
-Not mended: a server's line in the very frame of the player's step, before the picture is drawn, is taken for the renderer's
-refusal of the step (`NowCheck`). The old value comes back as the player's, with "The renderer does not take this."
+Mended later ([TASK379](TASK379.md)): a server's line in the very frame of the player's step, before the picture is drawn,
+was taken for the renderer's refusal of the step. It is a line like any other now (`NowLines`).
 
 Not shown: nothing here ran on a device, and the Mac of these tests traces no rays.
