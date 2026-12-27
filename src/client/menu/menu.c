@@ -66,6 +66,7 @@ static void M_Menu_AddressBook_f(void);
 static void M_Menu_StartServer_f(void);
 static void M_Menu_DMOptions_f(void);
 void M_Menu_Video_f(void);
+void VID_Preset_f(void);              /* videomenu.c: vid_preset, a graphics preset by its name (TASK396) */
 void M_Menu_GfxSpeed_f(void);         /* videomenu.c: the presets' page after "optimize speed" (TASK374) */
 void M_Menu_OptimizeResult_f(void);   /* videomenu.c: the optimizer's result screen (TASK332) */
 static void M_Menu_Options_f(void);
@@ -8148,6 +8149,7 @@ M_Init(void)
 	Cmd_AddCommand("menu_multiplayer_keys", M_Menu_Multiplayer_Keys_f);
 	Cmd_AddCommand("menu_video", M_Menu_Video_f);
 	Cmd_AddCommand("menu_options", M_Menu_Options_f);
+	Cmd_AddPlayerCommand("vid_preset", VID_Preset_f, "vid_preset: refused from a server's or a demo's text\n");
 	Cmd_AddCommand("menu_keys", M_Menu_Keys_f);
 	Cmd_AddCommand("menu_joy", M_Menu_Joy_f);
 	Cmd_AddCommand("menu_gyro", M_Menu_Gyro_f);

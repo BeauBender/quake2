@@ -35,6 +35,10 @@
 
 /* ---- stubs the two files link against ---- */
 
+/* of vid_preset, which no case here gives (tests/unit/test_gfx_saved.c does) */
+int Cmd_Argc(void) { return 1; }
+char *Cmd_Argv(int arg) { (void)arg; return ""; }
+
 client_static_t cls;
 client_state_t cl;
 viddef_t viddef;

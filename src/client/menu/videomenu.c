@@ -4811,3 +4811,34 @@ M_Menu_Video_f(void)
 	s_video_open = (M_GetActiveMenu() == &s_video_menu);
 	SayDue();
 }
+
+/* vid_preset <name>: that graphics preset, chosen on the video page and the page left, as the player's keys do it. So
+   which look it is, what is written and saved, and the restart are the page's (GfxLeave). No server's text comes here
+   (Cmd_AddPlayerCommand). */
+void
+VID_Preset_f(void)
+{
+	int p = 0;
+
+	while (p < VIDGFX_COUNT && Q_stricmp(Cmd_Argv(1), VidRules_GfxName(p)))
+	{
+		p++;
+	}
+	if (Cmd_Argc() != 2 || p == VIDGFX_COUNT)
+	{
+		Com_Printf("Usage: vid_preset performance|balanced|quality\n");
+		return;
+	}
+	M_ForceMenuOff();	/* what waited on an open page is in force, or dropped, first */
+	M_Menu_Video_f();
+	if (!s_video_open || (s_gfx_list.generic.flags & QMF_GRAYED))
+	{
+		Com_Printf("vid_preset: not now: %s\n", s_gfx_list.generic.statusbar ? s_gfx_list.generic.statusbar : "no video page");
+		M_ForceMenuOff();
+		return;
+	}
+	s_gfx_list.curvalue = p;
+	GfxChanged(NULL);
+	M_ForceMenuOff();
+	Com_Printf("vid_preset: %s\n", VidRules_GfxName(p));
+}
