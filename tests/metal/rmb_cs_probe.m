@@ -924,9 +924,64 @@ hud_case(void)
 	CHECK([hud_mode(c) isEqualToString:@"default"]);
 }
 
+/*
+ * FIX244 (docs/runbook/FIX244.md): the end of the probe. A return from main runs exit(), whose
+ * finalizers destroy the static C++ objects of every loaded image while libdispatch's threads go
+ * on; a std::mutex destroyed there and then locked by one of them is an abort ("mutex lock failed:
+ * Invalid argument") after a clean summary. Metal leaves such work behind: the release of a command
+ * queue finishes on other threads, and waitUntilCompleted does not wait for a command buffer's
+ * completed handlers or for the release of what it held.
+ *
+ * So the cases' autoreleased objects go first, with main's inner pool; then probe_quiesce commits a
+ * last, empty command buffer and waits for its completed handler, which runs after those of the
+ * earlier ones (the queue's completions are delivered in order); then probe_exit leaves without
+ * running a finalizer. The last buffer, the queue and the device are never released: that would
+ * start the queue's teardown with nothing to wait for it.
+ */
+static id<MTLCommandBuffer> probe_last;
+
+/* 1: the handler ran; 0: it did not within 10 s; -1: no command buffer or semaphore could be made */
+static int
+probe_quiesce(void)
+{
+	dispatch_semaphore_t done = dispatch_semaphore_create(0);
+
+	probe_cmd = nil;   /* never committed: fx_commit takes each one it runs */
+
+	@autoreleasepool
+	{
+		probe_last = [rmb_queue commandBuffer];
+
+		if (!probe_last || !done)
+		{
+			return -1;
+		}
+
+		[probe_last addCompletedHandler:^(id<MTLCommandBuffer> b) {
+			(void)b;
+			dispatch_semaphore_signal(done);
+		}];
+		[probe_last commit];
+	}
+
+	return dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 10 * (int64_t)NSEC_PER_SEC)) == 0;
+}
+
+/* the check sends stdout to a file, so the summary is still in the buffer: flush, then _exit. This
+   also covers what probe_quiesce cannot wait for, such as work on MetalFX's own queue */
+static void
+probe_exit(int status)
+{
+	fflush(stdout);
+	fflush(stderr);
+	_exit(status);
+}
+
 int
 main(int argc, char **argv)
 {
+	int measure, quiet;
+
 	@autoreleasepool
 	{
 		CGColorSpaceRef p3, own;
@@ -940,38 +995,44 @@ main(int argc, char **argv)
 			return 0;
 		}
 		rmb_queue = [rmb_device newCommandQueue];
+		measure = (argc > 1) && !strcmp(argv[1], "--measure");
 
-		if ((argc > 1) && !strcmp(argv[1], "--measure"))
+		@autoreleasepool   /* the layers of the cases are freed here, before probe_quiesce */
 		{
-			fx_measure();
-			printf("rmb_cs_probe: measure: %d checks, %d failed\n", checks, failures);
-			return failures != 0;
+			if (measure)
+			{
+				fx_measure();
+			}
+			else
+			{
+				run("layer with its default colour space", NULL, 0);
+
+				p3 = CGColorSpaceCreateWithName(kCGColorSpaceDisplayP3);
+				run("layer tagged Display P3", p3, 0);
+				CGColorSpaceRelease(p3);
+
+				own = CGColorSpaceCreateCalibratedRGB(white, NULL, gamma, matrix);
+				CHECK(own != NULL);
+				run("layer tagged with a colour space of the probe's own, retain counts checked", own, 1);
+				CGColorSpaceRelease(own);
+
+				hud_case();
+			}
 		}
 
-		run("layer with its default colour space", NULL, 0);
-
-		p3 = CGColorSpaceCreateWithName(kCGColorSpaceDisplayP3);
-		run("layer tagged Display P3", p3, 0);
-		CGColorSpaceRelease(p3);
-
-		own = CGColorSpaceCreateCalibratedRGB(white, NULL, gamma, matrix);
-		CHECK(own != NULL);
-		run("layer tagged with a colour space of the probe's own, retain counts checked", own, 1);
-		CGColorSpaceRelease(own);
-
-		hud_case();
-
-		probe_cmd = nil;
-		rmb_queue = nil;
-		rmb_device = nil;
+		quiet = probe_quiesce();
 	}
 
-	if (failures)
+	if (quiet < 0)
 	{
-		printf("rmb_cs_probe: %d checks, %d failed\n", checks, failures);
-		return 1;
+		fprintf(stderr, "rmb_cs_probe: could not make the last command buffer\n");
+	}
+	else if (!quiet)
+	{
+		fprintf(stderr, "rmb_cs_probe: the last command buffer's completed handler did not run within 10 s\n");
 	}
 
-	printf("rmb_cs_probe: %d checks, 0 failed\n", checks);
-	return 0;
+	printf("rmb_cs_probe: %s%d checks, %d failed\n", measure ? "measure: " : "", checks, failures);
+	probe_exit((failures != 0) || (quiet != 1));
+	return 1;   /* not reached */
 }
