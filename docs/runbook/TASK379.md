@@ -142,6 +142,19 @@ saved after the pages were left, though the player had not chosen it there.
 `Cvar_PutBack` alone still does what E1 says, for the tests that call it. In the engine
 only values of the player's go through it alone.
 
+Slice 7 changes the width of a mark and no owner. `CBUF_LOAD_LINE` is what `CBUF_MADE`
+beside `CBUF_LOAD` said. The test is `cbuf_src_a_mark_keeps_its_high_bits`
+(`tests/unit/test_cbuf_source.c`). Changed by hand in `src/common/cmdparser.c`, it was red:
+
+| The change | What is red |
+|---|---|
+| `Cbuf_MoveMarks` moves `count` bytes | the text behind the alias falls apart: `Unknown command "_"` |
+| `Cbuf_CopyToDefer` alone copies so many bytes | the same |
+| the mark is cut to a byte in `Cbuf_AddText` | `first=0000`, not `first=8000` |
+| it is cut in `Cbuf_Insert`, or where `Cbuf_Execute` runs the line | `front=0000`, not `front=0400` |
+| `saved` and `linesrc` in `Cbuf_Execute` are a `byte` again | the compiler: `implicit conversion loses integer precision` |
+| `CBUF_LOAD_LINE` is 256, as `CBUF_SLOT` | the static assertion: `no two flags share a bit` |
+
 ## The writes that still took the wrong owner
 
 A later change of the card. Each test failed before it, with the line given.
@@ -317,6 +330,9 @@ setting: "invert look" over a server's speed has `menu_invert_keeps_the_players_
 - A refusal in a frame that does not draw the open page would be taken for a line's value
   at the next frame. No such frame was found in the engine.
 
+- Of slice 7: with `CBUF_LOAD_LINE` left on the line that runs, the unit tests stay green.
+  An `exec` hands on no such flag (`Cbuf_SourceWith`), and the lines of a load are `exec` lines
+  and, at a first start, two of `set` (`Qcommon_LoadConfigs`, `src/common/frame.c`).
 - For O1, O2, V1 and V2 the owner was read and no file was written. By C2 and C5 the
   owner decides what the file holds.
 - For O1 and O2 `ogg.c` was built without its jump into the music file, which needs a
