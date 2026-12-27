@@ -317,29 +317,27 @@ mutfiles() {
 	done
 }
 
-# mut_reached <map> <check> <path>: true when a "mutants" glob of <check>
-# or a "full" glob matches <path>, as the selector matches
-mut_reached() {
-	local kind c gl x
-	# the paths the selector always runs everything for
-	case $3 in
-		tests/ci-map.txt | tests/ci-checks.txt | tests/ci-local-only.txt | \
-			scripts/ci-checks.sh | scripts/ci-select.sh | .github/*) return 0 ;;
-	esac
+# mut_unreached <map> <check>: of the paths on standard input, those that no
+# "mutants" glob of <check> and no "full" glob matches, as the selector
+# matches; the paths the selector always runs everything for are left out
+mut_unreached() {
 	(
+		globs=$(sed 's/#.*//' "$1" | awk -v c="$2" '$1 == "mutants" && $2 == c { print $3 } $1 == "full" { print $2 }')
 		shopt -s nocasematch
 		set -f
-		while read -r kind c gl x; do
-			case $kind in
-				mutants) [ "$c" = "$2" ] || continue ;;
-				full) gl=$c ;;
-				*) continue ;;
-			esac
-			# shellcheck disable=SC2254 # the glob is the pattern
-			case $3 in $gl) exit 0 ;; esac
-		done < <(sed 's/#.*//' "$1")
-		exit 1
+		grep -vxE 'tests/ci-(map|checks|local-only)\.txt|scripts/ci-(checks|select)\.sh|\.github/.*' |
+			while IFS= read -r p; do
+				for gl in $globs; do
+					# shellcheck disable=SC2254 # the glob is the pattern
+					case $p in $gl) continue 2 ;; esac
+				done
+				printf '%s\n' "$p"
+			done
 	)
+}
+# mut_reached <map> <check> <path>: true when that one is matched
+mut_reached() {
+	[ -z "$(printf '%s\n' "$3" | mut_unreached "$1" "$2")" ]
 }
 
 # mut_under <map> <check> <glob>: true when <glob> is textually under a
@@ -389,9 +387,9 @@ mutfiles_reached() {
 			missing:unknown-shape-*) echo "tests/$n line ${f#missing:unknown-shape-}: unknown-shape: a *mut* call that no rule of mutfiles matched"; rf=1; continue ;;
 			missing:*) echo "tests/$n mutates ${f#missing:}, which is not a file"; rf=1; continue ;;
 		esac
-		mut_reached "$r/$MAP" "$n" "$f" ||
-			{ echo "the mutants of $n change${rw} $f, which no \"mutants $n\" or \"full\" glob of $MAP matches"; rf=1; }
-	done <<< "$f"
+		echo "the mutants of $n change${rw} $f, which no \"mutants $n\" or \"full\" glob of $MAP matches"
+		rf=1
+	done <<< "$(printf '%s\n' "$f" | mut_unreached "$r/$MAP" "$n")"
 	return $rf
 }
 
