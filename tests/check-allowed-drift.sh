@@ -84,8 +84,8 @@
 # The known readers of an allowed path's content are check-doc-links.sh (every
 # *.md), check-removed-deps.sh (the package-manager scan, and in
 # README.md, doc/ and docs/README.md the scan for removed renderers),
-# check-doc-names.sh (a glob read of docs/plans/*.md, plus docs/README.md and
-# doc/085_unittests.md), check-unittest-doc.sh (doc/085_unittests.md),
+# check-doc-names.sh (a glob read of docs/plans/*.md, plus docs/README.md, README.md
+# and doc/085_unittests.md), check-unittest-doc.sh (doc/085_unittests.md),
 # check-license-entries.sh (docs/README.md, in a mutant),
 # check-stop-invariants.sh (a copy of HEAD) and
 # check-no-local-identity.sh (every blob); see docs/runbook/FIX377.md, "Readers
@@ -157,6 +157,9 @@ exempt() { # path check
 	# name; doc/100_renderpins.md is read with the folder doc, and its name stands only where a mutant copies it
 	"tests/check-removed-deps.sh README.md" | "tests/check-removed-deps.sh docs/README.md" | \
 		"tests/check-removed-deps.sh doc/100_renderpins.md") reads "$2"; return 0 ;;
+	# a real read (FIX545): the oldest macOS that README.md names. What a lane behind main can miss is a README.md changed
+	# there and another MACOS_MIN here, which the next run finds
+	"tests/check-doc-names.sh README.md") reads "$2"; return 0 ;;
 	esac
 	return 1
 }

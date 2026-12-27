@@ -11,6 +11,8 @@
 #   - Every library that a program in it loads, and every search path, is in
 #     the app or in macOS.
 #   - The whole app is signed, inside out (codesign --verify --deep --strict).
+#   - The app is signed with the one permission that the download needs, and
+#     no other: that of stuff/macos/download.entitlements.
 #   - No file, name, link or extended attribute holds a path of the build
 #     machine, its host name, this account's name or its home folder. The names are read
 #     when it runs, by absolute path, as tests/check-no-local-identity.sh
@@ -18,7 +20,7 @@
 #     image. The project's own public address may stand anywhere.
 #   - The app, the program in it and the read-me give the same version, and
 #     the app and the read-me the same source commit: VERSION and COMMIT when
-#     they are given.
+#     they are given. The read-me names the oldest macOS of the app's Info.plist.
 # What it cannot see: text inside compressed data, such as the icon's
 # pictures and the logs in .fseventsd. A host or account name shorter than
 # three characters is not looked for, and a line that starts with "note:" says so.
@@ -168,6 +170,11 @@ done < "$tmp/all"
 # the linker signs each program alone, and that is no signature of the bundle: make macos-app leaves it so
 codesign --verify --deep --strict "$top/$app" > "$tmp/sign" 2>&1 || bad "the app is not signed as a whole (codesign --verify --deep --strict)"
 
+# without it a notarized app refuses the game library of a mod
+[ "$(codesign -d --entitlements - --xml "$top/$app" 2> /dev/null | plutil -convert json -o - - 2> /dev/null)" = \
+	'{"com.apple.security.cs.disable-library-validation":true}' ] ||
+	bad "the app's signed permissions are not the one of stuff/macos/download.entitlements"
+
 # ---- names of the machine -------------------------------------------------
 
 host=$(/bin/hostname -s 2> /dev/null) user=$(/usr/bin/id -un 2> /dev/null)
@@ -229,6 +236,9 @@ case $c in *[!0-9a-f]* | '') bad "the app names no source commit" ;; esac
 [ "${#c}" -eq 40 ] && [ "$c" = "${commit:-$c}" ] || bad "the app's source commit is not the one of the image"
 grep -qF -e "$name $v" "$top/Read me first.txt" 2> /dev/null || bad "the read-me does not name version '$v'"
 grep -qF -e "$c" "$top/Read me first.txt" 2> /dev/null && [ -n "$c" ] || bad "the read-me does not name the app's source commit"
+m=$(plutil -extract LSMinimumSystemVersion raw -o - "$top/$in/Info.plist" 2> /dev/null) || m=
+[ -n "$m" ] && grep -qF -e "built for macOS ${m%.0} or later" "$top/Read me first.txt" 2> /dev/null ||
+	bad "the read-me does not name the app's oldest macOS, '$m'"
 tr '\0' '\n' < "$top/$in/MacOS/quake2" 2> /dev/null | grep -a -qE -e "(^|[^0-9.])${v//./[.]}\$" || bad "the program does not hold the version '$v'"
 
 [ "$hosted" = 0 ] || echo "$me: when the host name is also a word in these files, such as Mac in \"Macs\", it is always found:" \

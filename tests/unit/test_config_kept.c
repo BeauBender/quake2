@@ -2318,6 +2318,7 @@ typedef struct
 	const char *file, *text;   /* a file, below the home (h/) or the data directory (d/) */
 	char *argv[8];             /* the third one, "game": a mod starts */
 	const char *mode, *fullscreen;
+	qboolean locked;           /* the file cannot be read */
 } first_t;
 
 static void
@@ -2365,6 +2366,7 @@ first_child(void *arg)
 	{
 		ck_put_text((c->file[0] == 'h') ? va("%sbaseq2/%s", Sys_GetHomeDir(), c->file + 2) :
 				va("%s/baseq2/%s", datadir, c->file + 2), c->text, strlen(c->text));
+		T_CHECK(!c->locked || chmod(path, 0) == 0);
 	}
 
 	if (c->argv[1] && !strcmp(c->argv[2], "dedicated"))
@@ -2420,6 +2422,7 @@ TEST(config_first_start_fills_the_screen)
 		{"the old game's config.cfg beside the data", "d/config.cfg", "set gl_mode 3\nset vid_fullscreen 1\nset crosshair 1\n",
 			{"quake2"}, "-2", "2"},
 		{"a config.cfg that says nothing of the screen", "h/config.cfg", "set crosshair 1\n", {"quake2"}, "4", "1"},
+		{"a config.cfg that cannot be read", "h/config.cfg", "set crosshair 1\n", {"quake2"}, "4", "1", true},
 		{"a window in yq2.cfg", "d/yq2.cfg", "set vid_fullscreen 0\nset r_mode 6\n", {"quake2"}, "6", "0"},
 		{"a window in autoexec.cfg", "d/autoexec.cfg", "set vid_fullscreen 0\nset r_mode 6\n", {"quake2"}, "6", "0"},
 		{"a window on the command line", NULL, NULL, {"quake2", "+set", "vid_fullscreen", "0"}, "4", "0"},
