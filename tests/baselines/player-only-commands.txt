@@ -117,8 +117,8 @@ reader src/common/cmdparser.c Cmd_SecretRefused 1 refuse a server's line takes i
 reader src/common/cmdparser.c Cmd_WriteMode 1 refuse in a server's line record and serverrecord replace no file that is there (FIX500)
 reader src/common/cvar.c Cvar_Command 1 mark a game directory that a server line sets is not recorded as the player's choice
 reader src/common/cvar.c Cvar_RefusedFromServer 1 refuse the registry: server text does not set a listed cvar
-reader src/common/cvar.c Cvar_SetByPlayer 1 mark a value set while server text runs is not recorded as the player's choice
-reader src/common/cvar.c Cvar_Set_f 1 refuse server text puts no flag on the cvar game; the value goes in (FIX454)
+reader src/common/cvar.c Cvar_SetChosen 1 mark a value set while server text runs is not recorded as the player's choice
+reader src/common/cvar.c Cvar_Set_f 1 refuse server text puts no flag on the cvar game; the value goes in (FIX454). On any other it takes away no flag of the player's or the engine's (TASK379)
 reader src/common/cvar.c Cvar_Writer 1 mark says whether the write that comes now is a server's, for the mark on the value; Cvar_WaitsForGiveBack asks it too, and makes the player's write of a borrowed cvar wait
 reader src/common/cvar.c Cvar_WriterOwner 1 mark says which server's the write that comes now is, for the mark on the value (FIX455)
 

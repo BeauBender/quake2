@@ -2,7 +2,7 @@
 
 Status: accepted as the model. The code follows it in the slices below, and until
 a slice has landed the list of faults says where the code differs. Built so far:
-slices 2, 3, 5 and 6. The tables describe the code before the first slice. Card TASK379
+slices 2 to 6. The tables describe the code before the first slice. Card TASK379
 (#1651), from AR-1 of [the review of 2026-12-25](../reviews/2026-12-25-window-56c8bca9.md).
 The trace behind it, at d4154940d, is on [the card's page](../runbook/TASK379.md).
 
@@ -56,7 +56,8 @@ player's own. A model has to make that wrong step visible.
     moment the setting takes it. Until then the owner in force stays.
 
 The flags of a setting (saved, sent to a server) belong to the code that registers
-it. A server's line may add one to a setting, and takes none away.
+it, and to a player's line that names one. A server's line may add one to a setting, and
+takes none of these away. On a setting that only a server knows, its own last line counts.
 
 ## Table 1: the owners of a line
 
@@ -126,8 +127,8 @@ userinfo, which always holds the value in force, also a lent one (`Cvar_BitInfo`
 d4154940d. Numbers 1 and 2 are the fault that the menus kept repeating. Mended since:
 1 and 2, by the new menus ([TASK386](../runbook/TASK386.md) for the thresholds and
 "invert", [TASK385](../runbook/TASK385.md) for the save of a preset); 3 and 4, by slice
-2; 6 and the last part of 9 (`optimize_rank`), by slice 3; 5 and 7, by slice 5; 12, by
-the change that is told below the table.
+2; 6 and the last part of 9 (`optimize_rank`), by slice 3; 8, 10 and the rest of 9, by
+slice 4; 5 and 7, by slice 5; 12, by the change that is told below the table.
 
 | | Where | What a player sees | |
 |---|---|---|---|
@@ -139,7 +140,7 @@ the change that is told below the table.
 | 6 | The fixed values of a multiplayer game go over the player's own for good: `src/client/cl_main.c:847` | footsteps that the player had turned off are on, and saved as on, after one visit to a multiplayer game. `g_swap_speed` and `g_machinegun_norecoil` the same. The game module registers the three as saved | run K5 |
 | 7 | `Cvar_PutBack` keeps the owner and forgets the own value; `Cvar_SetBack` and `Cvar_GiveBack` keep both. Callers: `videomenu.c:510`, `:940`, `:967`, `:3082`, `vid.c:1172` | after a mode that did not work, the own value under a server's is gone | run E1, E2, K7 |
 | 8 | A menu's write that has to wait stays the server's once it is taken (`cvar.c:1593`). A typed one becomes the player's | nothing today: no menu item writes a setting that waits and is saved | run H3, H6 |
-| 9 | Menu items that write as the engine: `menu.c:4682` to `:4713`, `:5736` to `:5754`, `:6296`, and `videomenu.c:3278`, which borrows `optimize_rank` by hand | the choice counts as the server's that was there before. None of the first three is saved. If the game ends during a fit, the rank "resolution" is saved as the player's | run M5, M6; the last read |
+| 9 | Menu items that write as the engine: `menu.c:4682` to `:4713`, `:5736` to `:5754`, `:6296`, and `videomenu.c:3278`, which borrows `optimize_rank` by hand | the choice counts as the server's that was there before. None of the first three is saved, unless a server's line adds the flag for it (`a`). If the game ends during a fit, the rank "resolution" is saved as the player's | run M5, M6; the last read |
 | 10 | Flags. `Cvar_FullSet` (`cvar.c:1541`) puts the flags of a line in the place of those that the setting has, whoever wrote the line | a server can leave an own setting without its flag "saved". It is then missing in `config.cfg`, also after the player sets it again, until the engine registers it anew | run F1 to F3 |
 | 11 | `config.cfg` under a server's value depends on the order: a setting that was derived first and named later is written, one that was only named is not | the same two lines of a server save a speed or lose it | run D1 to D4 |
 | 12 | "The player's own number" has two answers. `Cvar_OwnNumber` says the default where a server named the setting, `Cvar_ServerReplaced` has the real one | the cause of 2 | run C2 |
@@ -255,7 +256,7 @@ It answers one question first: who chose this value?
 | Who chose it | What it calls |
 |---|---|
 | the text of the line that runs | `Cvar_Set` |
-| the player, by a key, a finger or a menu | `Cvar_SetByPlayer` |
+| the player, by a key, a finger or a menu | `Cvar_SetByPlayer`, or `Cvar_ForceSetByPlayer` where a setting that waits for the next game has to take it at once |
 | nobody: a limit, a report, a state | `Cvar_SetByNobody` (slice 2) |
 | the renderer, which limits, reports and also refuses | `Cvar_SetByRenderer`: the same, and a refused value of the player's gives way to the server's that was there |
 | another setting | `Cvar_SetFrom`, with `Cvar_StricterOf` for two sources |
@@ -306,7 +307,7 @@ sign is never taken they still ask.
 | 1, not built | The twin walk. Each menu item is stepped twice with the same own values, once with a server's value in every other setting. `config.cfg` must be the same but for the item's own number. Pairs and groups ask for the own values already (faults 1 and 2, by the new menus), and so does `IN_WriteJoyPreset`; `Cvar_OwnNumber` is gone (12). What is left is the walk | `tests/unit/test_menu_saved.c` | the walk itself, red on both gyro thresholds if `Cvar_PlayersNumber` gives the value in force |
 | 2, built | One write in nobody's name for the renderer and the client. The limits use it, and `ogg_shuffle` is not written (3, 4) | `cvar.c`, `cl_screen.c`, `sdl.c`, `ogg.c` | each limit in no line, in the player's and in a server's: V1, V2, O1, O2, K3 of the card's page (`tests/unit/test_engine_writes.c`) |
 | 3, built | The saved ones among the fixed values of a multiplayer game are lent, and `optimize_rank` is not written (6, 9) | `cl_main.c`, `cl_network.c`, `optimize.c`, `videomenu.c` | K5: the own 0 is in `config.cfg` during the game, and in force after it (`tests/unit/test_engine_writes.c`) |
-| 4, not built | A server's line takes no flag away, and a menu's write that waits is the player's once taken. The menu items of fault 9 write as the player (8, 9, 10) | `cvar.c`, `menu.c` | F1, H6, M5 |
+| 4, built | A server's line takes no flag away, and a menu's write that waits is the player's once taken. The menu items of fault 9 write as the player (8, 9, 10) | `cvar.c`, `menu.c` | F1, F2, H6, M5, M6 (`tests/unit/test_cvar_source.c`, `test_menu_saved.c`) |
 | 5, built | A value is put back with its whole state: value, owner, own value. The callers of `Cvar_PutBack` use it, and the last limits write in nobody's name (5, 7) | `cvar.c`, `videomenu.c`, `vid.c`, `frame.c`, `glimp_sdl3.c`, `menu.c` | E1, K3, K7, M4 (`tests/unit/test_gfx_saved.c`, `test_vid_start.c`, `test_engine_writes.c`) |
 | 6, built | The check of the next section | `tests/check-setting-owners.sh`, `tests/baselines/setting-owners.txt` | one wrong write of each writer |
 | 7 | The mark of 16 bits (Decision 4) | `cmdparser.c`, `common.h` | a static assertion that a free bit is there |
@@ -340,6 +341,17 @@ the engine does not write it any more. The run of "fit 3D resolution" takes the 
 `resolution` itself (`Optimize_FitFromMenu`). A lent rank would have waited for a run
 that may never start. The line that set the old rank again after the run is gone.
 
+**Slice 4, built.** The flags are joined in `set` itself, not in `Cvar_FullSet`: the engine
+calls that one too, inside a server's line, and means every flag that it names. A setting
+that a server created remembers which flags only a server gave it. Those the server may
+change, as before, also later. A flag that the engine registers or the player's line names
+is no longer one of them. The player's own line still puts its flag in the place of the others, so `set x 1 u`
+takes "saved" away until the next start. For what waits, the mark that a typed value has
+serves a menu's as well. The skill is forced, for a running game would make it wait.
+`dmflags` is one number with many items. A press on its page writes the bits that the
+items show, a server's among them, for the player saw those (Decision 2, points 2 and 3).
+The bits that no item shows come from the player's own number.
+
 **Slice 5, built.** The limits of fault 5 use the write of slice 2. For fault 7 a caller
 keeps one thing more beside the value and its owner: `cvar_own_t`, the player's own
 value and whether `config.cfg` has it. It is not one structure with all three, because
@@ -370,10 +382,9 @@ the sentence.
   with the word. A word that the directory may not have: a file of the menu has no
   `line`, and the renderer and `glimp_sdl3.c` only `nobody`. A function with the word
   `player` that also reads a value in force, unless its row says `player-reads` and why
-  no server's number gets in.
+  no server's number gets in, or that the item shows it.
 - **What does not follow the record yet** has a row whose reason starts with `known:`.
-  There are 35. Seven are fault 9, the menu items of slice 4. Most of the others are the
-  engine's own state, such as `paused` or the kind of game, written with `Cvar_Set`,
+  There are 28. Most are the engine's own state, such as `paused` or the kind of game, written with `Cvar_Set`,
   `Cvar_FullSet` or into `cvar_t`. Such a row goes when the write is mended: the check
   refuses a `known:` that is none.
 - **Why it reads no object code.** The first plan had the undefined names of each object

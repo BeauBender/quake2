@@ -112,7 +112,7 @@ static const char *const tm_other[] = {
 	"s_video_menu/s_gfx_restore",      /* gfx_restore_over_a_server_value_is_saved */
 	"s_video_menu/s_gfx_speed",        /* the command optimize */
 	"s_mfx_menu/s_gfx_fit",            /* the command optimize; gfx_fit_leaves_the_rank_alone */
-	"s_dmoptions_menu/",        /* dmflags, not archived: never in config.cfg */
+	"s_dmoptions_menu/",        /* dmflags: menu_the_deathmatch_flags_are_what_the_page_shows */
 	"s_keys_menu/", "s_multiplayer_keys_menu/", "s_controller_buttons_menu/",
 	/* bindings: tests/unit/test_keybind.c */
 	"s_video_menu/s_gfx_list",         /* gfx_preset_over_a_server_value_is_saved */
@@ -126,7 +126,8 @@ static const char *const tm_other[] = {
 	"s_startserver_menu/s_startserver_start_action",
 };
 
-/* no archive flag in the engine, so never in config.cfg, whoever wrote them (menu_unsaved_cvars_are_not_archived) */
+/* no archive flag in the engine (menu_unsaved_cvars_are_not_archived): in config.cfg only where a line gave them one,
+   as "set maxclients 6 a" of a server's does, and the value is the player's */
 static const char *const tm_unsaved[] = {
 	"capturelimit", "coop", "deathmatch", "fraglimit", "gamerules", "maxclients", "singleplayer", "timelimit",
 };
@@ -842,7 +843,7 @@ TEST(menu_every_item_over_a_server_value_is_saved)
 	tm_teardown();
 }
 
-/* the cvars left out above are in no config.cfg, whoever wrote them */
+/* the engine registers none of the cvars left out above as saved */
 TEST(menu_unsaved_cvars_are_not_archived)
 {
 	for (size_t i = 0; i < ARRLEN(tm_unsaved); i++)
@@ -1133,6 +1134,183 @@ TEST(menu_starts_a_level_during_a_servers_line)
 		T_EQ_INT(m_menudepth, 0);
 	}
 
+	tm_teardown();
+}
+
+/* TASK379: what the player chooses for a new game is theirs, over a server's values (M5, M6 of the page of TASK379):
+   the skill at once, also in a running game, and what waits for the next game (maxclients, say) once it is taken */
+TEST(menu_the_choices_for_a_new_game_are_the_players)
+{
+	static const struct { void (*open)(void); const char *item; int key; const char *cvars[8], *values[8]; } rows[] = {
+		{M_Menu_Game_f, "easy", K_ENTER, {"skill", "deathmatch", "coop"}, {"0", "0", "0"}},
+		{M_Menu_Game_f, "medium", K_ENTER, {"skill", "deathmatch", "coop"}, {"1", "0", "0"}},
+		{M_Menu_Game_f, "hard", K_ENTER, {"skill", "deathmatch", "coop"}, {"2", "0", "0"}},
+		{M_Menu_Game_f, "hard+", K_ENTER, {"skill", "deathmatch", "coop"}, {"3", "0", "0"}},
+		{M_Menu_DMOptions_f, "falling damage", K_LEFTARROW, {"dmflags"}, {"24"}},	/* the server's 16 and the item's 8 */
+		{M_Menu_StartServer_f, " begin", K_ENTER,
+			{"maxclients", "timelimit", "fraglimit", "singleplayer", "deathmatch", "coop"}, {"6", "6", "6", "0", "1", "0"}},
+	};
+	static const char *const latched[] = {"skill", "maxclients", "deathmatch", "coop", "singleplayer"};
+	const int state = Com_ServerState();
+
+	/* what these tests start with, a server's line that runs as the key is read, or no game here */
+	for (size_t i = 0; i < ARRLEN(rows) * 2 * 2; i++)
+	{
+		const int n = i / 4;
+		const tm_page_t page = {"", rows[n].open};
+		int flags[ARRLEN(latched)];
+
+		tm_setup();
+		Cvar_Get("dmflags", "0", 0);
+
+		for (int k = 0; k < 8 && rows[n].cvars[k]; k++)
+		{
+			const char *name = rows[n].cvars[k];
+
+			Cvar_Get(name, "1", 0);
+			tm_server(name, !strcmp(name, "dmflags") ? "16" : !strcmp(name, "deathmatch") ? "1" :
+				!strcmp(name, "coop") ? "0" : !strcmp(name, "skill") && n < 4 ? "5" : "6");
+		}
+
+		for (size_t k = 0; k < ARRLEN(latched); k++)
+		{
+			cvar_t *var = Cvar_Get(latched[k], "0", 0);
+
+			flags[k] = var->flags;
+			var->flags |= CVAR_LATCH;
+		}
+
+		Com_SetServerState((i & 1) ? 2 : 0);	/* ss_game or ss_dead of server.h */
+		T_REQUIRE(tm_open(&page) && tm_goto(rows[n].item));
+		tm_loading = (i & 2) ? TEXT_BOTH : TEXT_PLAYER;
+		tm_key(rows[n].key);
+		tm_loading = TEXT_PLAYER;
+
+		if (n < 4)
+		{
+			T_EQ_STR(Cvar_VariableString("skill"), rows[n].values[0]);
+			T_EQ_INT(Cvar_ServerWrote("skill"), TEXT_PLAYER);
+		}
+
+		tm_leave(&page, false);
+		Cvar_GetLatchedVars();
+
+		for (int k = 0; k < 8 && rows[n].cvars[k]; k++)
+		{
+			const char *name = rows[n].cvars[k];
+
+			if (strcmp(Cvar_VariableString(name), rows[n].values[k]) || Cvar_ServerWrote(name))
+			{
+				t_fail(__FILE__, __LINE__, "\"%s\" in state %d: %s is \"%s\", want \"%s\", owner %d", rows[n].item,
+					Com_ServerState(), name, Cvar_VariableString(name), rows[n].values[k], Cvar_ServerWrote(name));
+			}
+		}
+
+		Com_SetServerState(state);
+
+		for (size_t k = 0; k < ARRLEN(latched); k++)
+		{
+			Cvar_FindVar(latched[k])->flags = flags[k];
+		}
+
+		tm_teardown();
+	}
+}
+
+/* the items of the deathmatch flags page, each with its bits, and what it shows without one; "teamplay" has two bits */
+static const struct { const menulist_s *box; int bits; int clear; } tm_flags[] = {
+	{&s_falls_box, DF_NO_FALLING, 1}, {&s_weapons_stay_box, DF_WEAPONS_STAY, 0},
+	{&s_instant_powerups_box, DF_INSTANT_ITEMS, 0}, {&s_powerups_box, DF_NO_ITEMS, 1},
+	{&s_health_box, DF_NO_HEALTH, 1}, {&s_armor_box, DF_NO_ARMOR, 1}, {&s_spawn_farthest_box, DF_SPAWN_FARTHEST, 0},
+	{&s_samelevel_box, DF_SAME_LEVEL, 0}, {&s_force_respawn_box, DF_FORCE_RESPAWN, 0},
+	{&s_teamplay_box, DF_SKINTEAMS | DF_MODELTEAMS, 0}, {&s_allow_exit_box, DF_ALLOW_EXIT, 0},
+	{&s_infinite_ammo_box, DF_INFINITE_AMMO, 0}, {&s_fixed_fov_box, DF_FIXED_FOV, 0},
+	{&s_quad_drop_box, DF_QUAD_DROP, 0}, {&s_friendlyfire_box, DF_NO_FRIENDLY_FIRE, 1}, {&s_no_mines_box, DF_NO_MINES, 0},
+	{&s_no_nukes_box, DF_NO_NUKES, 0}, {&s_stack_double_box, DF_NO_STACK_DOUBLE, 0}, {&s_no_spheres_box, DF_NO_SPHERES, 0},
+};
+
+/* TASK379: in each game, each item of the page shows its bits of dmflags as the page opens. A press writes the bits that
+   an item shows, a server's too, and the player's own of those that none shows */
+TEST(menu_the_deathmatch_flags_are_what_the_page_shows)
+{
+	static const struct { const char *game; int nitems; } games[] = {{"", 15}, {"xatrix", 15}, {"rogue", 19}, {"ctf", 16}};
+	static const tm_page_t page = {"", M_Menu_DMOptions_f};
+	cvar_t *game = Cvar_Get("game", "", CVAR_LATCH | CVAR_SERVERINFO);
+	char *was = game->string;
+
+	Cvar_Get("dmflags", "0", 0);
+	tm_setup();
+
+	/* no bit, each one, and both of "teamplay", where the game takes the model's; then no server, a server's number over
+	   the own 0, and a server's 0 over the own number */
+	for (int i = 0; i < (int)ARRLEN(games) * 23 * 3; i++)
+	{
+		const int n = i / 3 % 23, how = i % 3;
+		const int bits = !n ? 0 : n == 22 ? DF_SKINTEAMS | DF_MODELTEAMS : 1 << (n - 1);
+		const int force = how == 2 ? 0 : bits, item = bits == DF_WEAPONS_STAY ? DF_ALLOW_EXIT : DF_WEAPONS_STAY;
+		int shown = 0, want;
+
+		game->string = (char *)games[i / 69].game;
+		tm_line(false, va("set dmflags 1\nset dmflags %d\n", how == 1 ? 0 : bits));
+		tm_line(true, !how ? "" : va("set dmflags %d\n", force));
+		T_REQUIRE(tm_open(&page));
+		T_EQ_INT(M_GetActiveMenu()->nitems, games[i / 69].nitems);
+		T_EQ_STR(dmoptions_statusbar, va("dmflags = %d", force));
+
+		for (int k = 0; k < M_GetActiveMenu()->nitems; k++)
+		{
+			const menulist_s *box = M_GetActiveMenu()->items[k];
+			size_t r = 0;
+
+			while (r < ARRLEN(tm_flags) && tm_flags[r].box != box)
+			{
+				r++;
+			}
+
+			T_REQUIRE(r < ARRLEN(tm_flags));
+			shown |= tm_flags[r].bits;
+			want = !(force & tm_flags[r].bits) ? tm_flags[r].clear :
+				(force & DF_MODELTEAMS) ? 2 : !tm_flags[r].clear;
+
+			if (box->curvalue != want)
+			{
+				t_fail(__FILE__, __LINE__, "game \"%s\", dmflags %d: \"%s\" shows %d, want %d", game->string, force,
+					box->generic.name, box->curvalue, want);
+			}
+		}
+
+		T_REQUIRE(tm_goto(item == DF_ALLOW_EXIT ? "allow exit" : "weapons stay"));
+		tm_key(K_RIGHTARROW);
+		want = ((!how || (how == 1) == !!(bits & shown)) ? bits : 0) | item;
+
+		if ((int)Cvar_VariableValue("dmflags") != want || Cvar_ServerWrote("dmflags") ||
+			strcmp(dmoptions_statusbar, va("dmflags = %d", want)))
+		{
+			t_fail(__FILE__, __LINE__, "game \"%s\", own %d, %s %d: a press writes %d, want %d; the line says \"%s\"",
+				game->string, how == 1 ? 0 : bits, how ? "a server's" : "no server,", force,
+				(int)Cvar_VariableValue("dmflags"), want, dmoptions_statusbar);
+		}
+
+		tm_leave(&page, false);
+	}
+
+	game->string = was;
+
+	/* a server's "by skin", which the page shows, and a bit that it does not, both to be saved: only the first is taken */
+	tm_line(false, "set dmflags 1\nset dmflags 0\n");
+	tm_line(true, "set dmflags 65600 a\n");
+	T_REQUIRE(tm_open(&page) && tm_goto("falling damage"));
+	T_EQ_INT(s_teamplay_box.curvalue, 1);
+	T_CHECK(tm_saved("dmflags", true) == NULL);
+	tm_key(K_LEFTARROW);
+	T_EQ_STR(tm_saved("dmflags", true), "72");
+
+	/* and what a server writes while the page is open is not on it */
+	tm_line(true, "set dmflags 1024\n");
+	tm_key(K_RIGHTARROW);
+	T_EQ_STR(Cvar_VariableString("dmflags"), "64");
+	T_EQ_STR(dmoptions_statusbar, "dmflags = 64");
+	tm_leave(&page, false);
 	tm_teardown();
 }
 

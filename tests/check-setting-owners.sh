@@ -154,7 +154,7 @@ AWK
 cat > "${tmpd:?}/judge.awk" <<'AWK'
 function words() {
 	go["line"] = "Cvar_Set Cvar_SetValue Cvar_ForceSet Cvar_FullSet"
-	go["player"] = "Cvar_SetByPlayer Cvar_SetValueByPlayer"
+	go["player"] = "Cvar_SetByPlayer Cvar_SetValueByPlayer Cvar_ForceSetByPlayer"
 	go["nobody"] = "Cvar_SetByNobody Cvar_SetByRenderer Cvar_SetValueByRenderer ri.Cvar_Set ri.Cvar_SetValue"
 	go["derived"] = "Cvar_SetFrom Cvar_SetValueFrom"
 	go["back"] = "Cvar_PutBackWhole Cvar_SetBack Cvar_PutBack"

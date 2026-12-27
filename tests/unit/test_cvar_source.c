@@ -1276,6 +1276,154 @@ TEST(cvar_reset_of_a_lent_one_keeps_the_defaults_owner)
 	cs_teardown();
 }
 
+/* TASK379: a server's line takes no flag from a cvar that the player or the engine gave it, above all not "saved"
+   (F1 to F3 of the page of TASK379). It adds one, as ever */
+TEST(cvar_a_servers_line_takes_no_flag_away)
+{
+	static const struct { const char *line; int flag; } rows[] = {
+		{"set %s 3 a\n", CVAR_ARCHIVE}, {"set %s 3 u\n", CVAR_USERINFO}, {"set %s 3 s\n", CVAR_SERVERINFO},
+	};
+	char path[MAX_OSPATH];
+
+	cs_setup();
+	Com_sprintf(path, sizeof(path), "%s/config_f.cfg", FS_Gamedir());
+
+	/* whose flag it is: the player's or the engine's; the line: another server's or the running game's */
+	for (int i = 0; i < 2 * 2 * 3 * 3; i++)
+	{
+		const int own = rows[i / 4 % 3].flag, added = rows[i / 12].flag;
+		cvar_t *var;
+		char cv[16];
+
+		Com_sprintf(cv, sizeof(cv), "t_cs_fl%d", i);
+
+		if (i & 1)
+		{
+			Cvar_Get(cv, "7", own);
+		}
+		else
+		{
+			player_line(va(rows[i / 4 % 3].line, cv));
+		}
+
+		player_line(va("set %s 3\n", cv));
+		var = Cvar_FindVar(cv);
+		T_REQUIRE(var && var->flags == own);
+
+		/* F1: the very value of the player's stays theirs, and is saved */
+		(i & 2 ? Cbuf_AddGameText : Cbuf_AddServerText)(va(rows[i / 12].line, cv));
+		Cbuf_Execute();
+		T_EQ_INT(var->flags, own | added);
+		T_EQ_INT(Cvar_ServerWrote(cv), TEXT_PLAYER);
+		write_cfg(path);
+		T_CHECK(file_has(path, va("set %s \"3\"", cv)) == (((own | added) & CVAR_ARCHIVE) != 0));
+
+		/* a second flag takes the first one away as little */
+		server_line(va("set %s 5 u\n", cv));
+		T_EQ_INT(var->flags, own | added | CVAR_USERINFO);
+
+		/* F2: the player's next value is saved */
+		player_line(va("set %s 4\n", cv));
+		write_cfg(path);
+		T_CHECK(file_has(path, va("set %s \"4\"", cv)) == (((own | added) & CVAR_ARCHIVE) != 0));
+
+		/* the player's own line puts its flag in the place of all, as ever */
+		player_line(va("set %s 4 u\n", cv));
+		T_EQ_INT(var->flags, CVAR_USERINFO);
+		var->flags = 0;	/* no later test sends it */
+	}
+
+	cs_teardown();
+}
+
+/* a cvar that only a server knows has the flag of that server's last line, until the player or the engine gives it one */
+TEST(cvar_a_servers_own_cvar_changes_its_flag)
+{
+	cvar_t *var;
+
+	cs_setup();
+	server_line("set t_cs_fs 1 u\n");
+	T_REQUIRE((var = Cvar_FindVar("t_cs_fs")) != NULL);
+	T_EQ_INT(var->flags, CVAR_USERINFO);
+	server_line("set t_cs_fs 2 s\n");
+	T_EQ_INT(var->flags, CVAR_SERVERINFO);
+
+	/* the engine registers it, also with the flag that it has */
+	Cvar_Get("t_cs_fs", "0", CVAR_SERVERINFO);
+	server_line("set t_cs_fs 3 u\nset t_cs_fs 4 a\n");
+	T_EQ_INT(var->flags, CVAR_SERVERINFO | CVAR_ARCHIVE);
+	var->flags = 0;
+
+	/* the player gives one to another server's cvar */
+	server_line("set t_cs_fp 1\nset t_cs_fp 1 s\n");
+	player_line("set t_cs_fp 1 a\n");
+	server_line("set t_cs_fp 2 u\nset t_cs_fp 2 s\n");
+	T_REQUIRE((var = Cvar_FindVar("t_cs_fp")) != NULL);
+	T_EQ_INT(var->flags, CVAR_ARCHIVE | CVAR_SERVERINFO);
+	var->flags = 0;
+	cs_teardown();
+}
+
+/* TASK379: a value that a menu writes and that waits is the player's once the cvar takes it, as a typed one is
+   (H3, H6), also where a server's line had made the very same one wait. A server's write after it is the server's */
+TEST(cvar_a_menus_value_that_waits_becomes_the_players)
+{
+	char path[MAX_OSPATH];
+
+	cs_setup();
+	Com_sprintf(path, sizeof(path), "%s/config_w.cfg", FS_Gamedir());
+
+	/* typed or chosen; the server's 5 in force or waiting; then nothing, or a server's 8 */
+	for (int i = 0; i < 2 * 2 * 2 * 2; i++)
+	{
+		const qboolean menu = i & 1, waits = (i & 2) != 0, after = (i & 4) != 0;
+		const char *chosen = (i & 8) ? "5" : "6";
+		char cv[16];
+
+		if ((i & 8) && (!menu || !waits))
+		{
+			continue;	/* the same value typed changes no owner, and in force it does not wait */
+		}
+
+		Com_sprintf(cv, sizeof(cv), "t_cs_w%d", i);
+		Com_SetServerState(ss_dead);
+		Cvar_Get(cv, "7", CVAR_LATCH | CVAR_ARCHIVE);
+		player_line(va("set %s 3\n", cv));
+		Com_SetServerState(waits ? ss_cinematic : ss_dead);
+		server_line(va("set %s 5\n", cv));
+		Com_SetServerState(ss_cinematic);
+
+		if (menu)
+		{
+			Cvar_SetByPlayer(cv, chosen);
+		}
+		else
+		{
+			player_line(va("set %s %s\n", cv, chosen));
+		}
+
+		/* until then the old one is in force, with its owner */
+		T_EQ_STR(Cvar_VariableString(cv), waits ? "3" : "5");
+		T_EQ_INT(Cvar_ServerWrote(cv), TEXT_SERVER);
+		T_EQ_STR(Cvar_ServerReplaced(cv), "3");
+
+		if (after)
+		{
+			server_line(va("set %s 8\n", cv));
+		}
+
+		Cvar_GetLatchedVars();
+		T_EQ_STR(Cvar_VariableString(cv), after ? "8" : chosen);
+		T_EQ_INT(Cvar_ServerWrote(cv), after ? TEXT_SERVER : TEXT_PLAYER);
+		write_cfg(path);
+		T_CHECK(file_has(path, va("set %s \"%s\"", cv, chosen)) == !after);
+		T_CHECK(!file_has(path, va("set %s \"8\"", cv)));
+		Cvar_FindVar(cv)->flags = 0;
+	}
+
+	cs_teardown();
+}
+
 /* FIX168 round 2, correctness I1: a server line created the cvar before
    the engine registered it. Cvar_Get replaced the default, so a reset
    to it is the player's own default and not the server's. */

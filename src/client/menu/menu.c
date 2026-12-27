@@ -4756,8 +4756,8 @@ StartGame(void)
 	/* disable updates and start the cinematic going */
 	cl.servercount = -1;
 	M_ForceMenuOff();
-	Cvar_SetValue("deathmatch", 0);
-	Cvar_SetValue("coop", 0);
+	Cvar_SetValueByPlayer("deathmatch", 0);
+	Cvar_SetValueByPlayer("coop", 0);
 
 	Cbuf_AddText("loading ; killserver ; wait ; newgame\n");
 	cls.key_dest = key_game;
@@ -4766,28 +4766,28 @@ StartGame(void)
 static void
 EasyGameFunc(void *data)
 {
-	Cvar_ForceSet("skill", "0");
+	Cvar_ForceSetByPlayer("skill", "0");
 	StartGame();
 }
 
 static void
 MediumGameFunc(void *data)
 {
-	Cvar_ForceSet("skill", "1");
+	Cvar_ForceSetByPlayer("skill", "1");
 	StartGame();
 }
 
 static void
 HardGameFunc(void *data)
 {
-	Cvar_ForceSet("skill", "2");
+	Cvar_ForceSetByPlayer("skill", "2");
 	StartGame();
 }
 
 static void
 HardpGameFunc(void *data)
 {
-	Cvar_ForceSet("skill", "3");
+	Cvar_ForceSetByPlayer("skill", "3");
 	StartGame();
 }
 
@@ -5810,25 +5810,25 @@ StartServerActionFunc(void *self)
 		float capturelimit;
 
 		capturelimit = (float)strtod(s_capturelimit_field.buffer, (char **)NULL);
-		Cvar_SetValue("capturelimit", ClampCvar(0, capturelimit, capturelimit));
+		Cvar_SetValueByPlayer("capturelimit", ClampCvar(0, capturelimit, capturelimit));
 	}
 
-	Cvar_SetValue("maxclients", ClampCvar(0, maxclients, maxclients));
-	Cvar_SetValue("timelimit", ClampCvar(0, timelimit, timelimit));
-	Cvar_SetValue("fraglimit", ClampCvar(0, fraglimit, fraglimit));
+	Cvar_SetValueByPlayer("maxclients", ClampCvar(0, maxclients, maxclients));
+	Cvar_SetValueByPlayer("timelimit", ClampCvar(0, timelimit, timelimit));
+	Cvar_SetValueByPlayer("fraglimit", ClampCvar(0, fraglimit, fraglimit));
 	M_FieldToCvar(&s_hostname_field, "hostname");
 
-	Cvar_SetValue("singleplayer", 0);
+	Cvar_SetValueByPlayer("singleplayer", 0);
 
 	if ((s_rules_box.curvalue < 2) || M_IsGame("rogue"))
 	{
-		Cvar_SetValue("deathmatch", (float)!s_rules_box.curvalue);
-		Cvar_SetValue("coop", (float)s_rules_box.curvalue);
+		Cvar_SetValueByPlayer("deathmatch", (float)!s_rules_box.curvalue);
+		Cvar_SetValueByPlayer("coop", (float)s_rules_box.curvalue);
 	}
 	else
 	{
-		Cvar_SetValue("deathmatch", 1); /* deathmatch is always true for rogue games */
-		Cvar_SetValue("coop", 0); /* This works for at least the main game and both addons */
+		Cvar_SetValueByPlayer("deathmatch", 1); /* deathmatch is always true for rogue games */
+		Cvar_SetValueByPlayer("coop", 0); /* This works for at least the main game and both addons */
 	}
 
 	spot = NULL;
@@ -6165,6 +6165,9 @@ M_Menu_StartServer_f(void)
 
 static char dmoptions_statusbar[128];
 
+/* the bits of dmflags that some item of the page shows, and those of them that are set as the items stand */
+static int dmoptions_bits, dmoptions_set;
+
 static menuframework_s s_dmoptions_menu;
 
 static menulist_s s_friendlyfire_box;
@@ -6194,7 +6197,9 @@ DMFlagCallback(void *self)
 	int flags;
 	int bit = 0;
 
-	flags = Cvar_VariableValue("dmflags");
+	/* a press writes what the page shows, a server's bits too, and the
+	   player's own bits where no item shows one (TASK379) */
+	flags = dmoptions_set | ((int)Cvar_PlayersNumber("dmflags") & ~dmoptions_bits);
 
 	if (f == &s_friendlyfire_box)
 	{
@@ -6373,11 +6378,12 @@ setvalue:
 	/* the page that opens asks for the line under it alone */
 	if (f)
 	{
-		Cvar_SetValue("dmflags", (float)flags);
+		dmoptions_set = flags & dmoptions_bits;
+		Cvar_SetValueByPlayer("dmflags", (float)flags);
 	}
 
 	Com_sprintf(dmoptions_statusbar, sizeof(dmoptions_statusbar),
-				"dmflags = %d", flags);
+				"dmflags = %d", (int)Cvar_VariableValue("dmflags"));
 }
 
 static void
@@ -6393,6 +6399,21 @@ DMOptions_MenuInit(void)
 	};
 	int dmflags = Cvar_VariableValue("dmflags");
 	unsigned short int y = 0;
+
+	/* every game has an item for each bit below "quadfire drop", which has none, but for ctf */
+	dmoptions_bits = DF_QUADFIRE_DROP - 1;
+
+	if (M_IsGame("rogue"))
+	{
+		dmoptions_bits |= DF_NO_MINES | DF_NO_NUKES | DF_NO_STACK_DOUBLE | DF_NO_SPHERES;
+	}
+	else if (M_IsGame("ctf"))
+	{
+		dmoptions_bits &= ~(DF_SKINTEAMS | DF_MODELTEAMS | DF_NO_FRIENDLY_FIRE);
+		dmoptions_bits |= DF_NO_MINES | DF_NO_NUKES | DF_NO_STACK_DOUBLE;
+	}
+
+	dmoptions_set = dmflags & dmoptions_bits;
 
 	s_dmoptions_menu.layout = Menu_LayoutColumns;
 	s_dmoptions_menu.title = "Deathmatch flags";
@@ -6481,6 +6502,9 @@ DMOptions_MenuInit(void)
 		s_teamplay_box.generic.name = "teamplay";
 		s_teamplay_box.generic.callback = DMFlagCallback;
 		s_teamplay_box.itemnames = teamplay_names;
+		/* with both bits the game takes the model (ClientTeam) */
+		s_teamplay_box.curvalue = (dmflags & DF_MODELTEAMS) ? 2 :
+			(dmflags & DF_SKINTEAMS) ? 1 : 0;
 	}
 
 	s_allow_exit_box.generic.type = MTYPE_SPINCONTROL;
