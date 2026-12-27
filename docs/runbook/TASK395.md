@@ -36,7 +36,7 @@ tried on a downloaded copy.
 
 ## Signing
 
-- **Ad hoc:** the two libraries, then the app, then `codesign --verify --deep --strict`.
+- **Ad hoc:** the two libraries, then the app with the same entitlement (FIX545), then `codesign --verify --deep --strict`.
 - **With a Developer ID: not run yet**, there is none. The libraries and the app are signed with the hardened runtime; the
   app goes to Apple as a ZIP and gets its ticket, so that a copy of it opens without a network; then the image is made, signed,
   notarized and stapled too. Each wait is an hour at most, and the answer must be "Accepted", because `notarytool` can end

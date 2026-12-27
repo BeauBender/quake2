@@ -4,14 +4,17 @@
 #
 # It runs the real script, with the real hdiutil and codesign, on an image
 # with a stand-in app: a small script in a bundle, which answers as the game
-# does, started by a program of one line. The game folder's pak0.pak says what is wrong with it. Each case needs
+# does, started by a program of one line. The lines of the game that the script
+# reads are the format strings of the engine's source, so another wording there
+# is red here. The preset that it names is the one that it was asked for. The game folder's pak0.pak says what is wrong with it. Each case needs
 # one line of the report:
 #   - a good app: every automatic step is PASS, and a game folder without a
 #     demo gives SKIPPED;
 #   - FAIL for a wrong checksum, a broken signature, a file that is no image, a
 #     game that does not start, one that hangs, a black picture, a view that
 #     stands still, a save that loads elsewhere, lost settings, an error in the
-#     second start, two plays of a demo in place of three, and a game that
+#     second start, two plays of a demo in place of three, another
+#     preset than the one asked for, an error or a crash in a demo that ends with status 0, and a game that
 #     writes into the player's own settings, or into a save folder that lies in
 #     the game folder. The steps after it still run;
 #   - that own folder is a link: a write behind it is seen. It holds a folder
@@ -127,8 +130,37 @@ int main(int argc, char **argv)
 }
 END
 cc -o "$app/MacOS/quake2" "$T/start.c" || { echo "$me: the stand-in cannot be built" >&2; exit 1; }
+# word NAME FILE AFTER: the first string constant of FILE from AFTER on, as NAME for the stand-in
+word()
+{
+	local s
+	s=$(AFTER=$3 perl -0777 -ne '
+		if (@ARGV) { $is{$1} = $2 while /^#define (DISPLAY\w+|VIDGFX_WORD) (".*")$/mg; next }
+		($at = index($_, $ENV{AFTER})) < 0 and exit 1;
+		$_ = substr($_, $at);
+		s/\b(DISPLAY\w+|VIDGFX_WORD)\b/$is{$1}/g;
+		s/"\s+"//g;
+		/"((?:[^"\\]|\\.)*)"/ and print $1' src/common/header/common.h src/client/menu/header/vidrules.h "$2") && [ -n "$s" ] ||
+		{ echo "$me: $2 has no text after: $3" >&2; exit 1; }
+	printf '%s=%q\n' "$1" "$s" >> "$app/Resources/words"
+}
+word version src/common/frame.c 'versionString = va('
+word ready src/common/frame.c 'Com_Printf("==== "'
+word position src/client/cl_view.c 'V_Viewpos_f(void)'
+word rate src/client/cl_network.c '- cl.timedemo_start;'
+word is src/common/cvar.c '/* perform a variable print or set */'
+word preset src/client/menu/vidrules.c 'const int n = l ? snprintf(out, len,'
+word mode_is src/client/refresh/metal/rm_main.c 'SetMode_impl(int *pwidth'
+word mode_size src/client/refresh/metal/rm_main.c 'R_Printf(PRINT_ALL, " %'
+word dropped src/common/clientserver.c 'Com_Printf("********************'
+word fatal src/backends/unix/system.c 'fprintf(stderr, "Error'
+word crashed src/backends/unix/signalhandler.c 'printf("\n" DISPLAYNAME'
+sed -nE 's/^#define VIDGFX_(PERFORMANCE|BALANCED|QUALITY) ([0-9])$/\1=\2/p' src/client/menu/header/vidrules.h >> "$app/Resources/words"
 cat > "$app/Resources/game" <<'END'
 #!/bin/bash
+. "${0%/*}/words"
+# shellcheck disable=SC2059
+say() { printf "$@"; }
 # the first line of pak0.pak is what is wrong, the second the folder of the case
 { read -r mode; IFS= read -r T; } < "$2/baseq2/pak0.pak"
 for file; do :; done
@@ -137,7 +169,7 @@ d="$HOME/Library/Application Support/Portmanbeau/baseq2"
 [ -s "$d/$file.cfg" ] || { echo "Error: no $file.cfg"; exit 1; }
 echo "$file $*" >> "$T/starts"
 echo $$ > "$T/pid"
-echo "Portmanbeau Quake II v1.0.0 (based on id Software's Quake II)"
+say "$version\n" 1.0.0
 case $mode in
 dead) echo "Error: the graphics of the game do not start"; exit 1 ;;
 hang)	# it says so, and then waits for a line that never comes
@@ -149,7 +181,7 @@ names) cat "$T/planted"; echo "Error: end of the names"; exit 1 ;;
 deep) echo x >> "$T/game/baseq2/save/save0/server.ssv" ;;
 meddle) echo x >> "$T/home/Library/Application Support/Portmanbeau/baseq2/config.cfg" ;;
 esac
-echo "==== Portmanbeau Quake II Initialized ===="
+say "$ready"
 picture() # NUMBER SEED: 1000 rows of 176 points
 {
 	mkdir -p "$d/scrnshot"
@@ -158,24 +190,35 @@ picture() # NUMBER SEED: 1000 rows of 176 points
 }
 case $file in
 map)
-	echo "Map: base1position: 1 2 3, angles: 0 0 0"
-	echo "position: 4 5 6, angles: 0 9 0"
+	say "Map: base1$position" 1 2 3 0 0 0
+	say "$position" 4 5 6 0 9 0
 	picture 0 1
 	picture 1 "$([ "$mode" = still ] && echo 1 || echo 2)"
 	echo 4.25 > "$d/config.cfg" ;;
 load)
 	[ -s "$d/config.cfg" ] || exit 1
-	[ "$mode" = noload ] && echo "position: 1 2 3, angles: 0 0 0" || echo "position: 4 5 6, angles: 0 9 0"
-	echo '"mapname" is "base1"'
-	[ "$mode" = forget ] && echo '"sensitivity" is "3"' || echo '"sensitivity" is "4.25"'
-	echo '"crosshair" is "2"'
-	echo 'Setting mode -1: 1280x720 (vid_fullscreen 0)'
-	[ "$mode" != second ] || printf '********************\nERROR: a bad thing\n' ;;
+	[ "$mode" = noload ] && say "$position" 1 2 3 0 0 0 || say "$position" 4 5 6 0 9 0
+	say "$is" mapname base1
+	[ "$mode" = forget ] && say "$is" sensitivity 3 || say "$is" sensitivity 4.25
+	say "$is" crosshair 2
+	say "$mode_is$mode_size" -1 1280 720 0
+	[ "$mode" != second ] || say "$dropped" "a bad thing" ;;
 performance | balanced | quality)
-	echo '"vid_preset_saved" is "preset=2:off:1 r_hdr=0"'
-	echo "688 frames, 1.0 seconds: 700.5 fps"
-	echo "688 frames, 1.0 seconds: 90.0 fps"
-	[ "$mode" = twice ] || echo "688 frames, 1.0 seconds: 1000.0 fps" ;;
+	case $(sed -n 's/^vid_preset //p' "$d/$file.cfg") in
+	performance) n=$PERFORMANCE ;;
+	balanced) n=$BALANCED ;;
+	quality) n=$QUALITY ;;
+	esac
+	[ "$mode" != other ] || n=$QUALITY
+	say "$is" vid_preset_saved "$(say "$preset" "$n" off 1 '') r_hdr=0"
+	say "$rate" 688 1 700.5
+	say "$rate" 688 1 90
+	[ "$mode" = twice ] || say "$rate" 688 1 1000
+	case $mode:$file in
+	errors:performance) say "$dropped" "a bad thing" ;;
+	errors:balanced) say "$fatal" "a bad thing" ;;
+	errors:quality) say "$crashed" ;;
+	esac ;;
 esac
 exit 0
 END
@@ -503,6 +546,8 @@ together
 also automatic forget forget
 also automatic second second
 also automatic twice twice
+also automatic other other
+also automatic errors errors
 also automatic meddle meddle
 also linked
 also closed
@@ -561,6 +606,8 @@ expect noload 1 'FAIL     a save loads after a restart' 'PASS     settings survi
 expect forget 1 'FAIL     settings survive'; no_fail_but forget 1
 expect second 1 'FAIL     the second start is clean'; no_fail_but second 1
 expect twice 1 'FAIL     demo, preset performance' 'FAIL     demo, preset balanced' 'FAIL     demo, preset quality'; no_fail_but twice 3
+expect other 1 'FAIL     demo, preset performance: this preset was not set' 'FAIL     demo, preset balanced' 'PASS     demo, preset quality'; no_fail_but other 2
+expect errors 1 'FAIL     demo, preset performance: there is an error' 'FAIL     demo, preset balanced: there is' 'FAIL     demo, preset quality: there is'; no_fail_but errors 3
 expect meddle 1 'FAIL     your own files are as before'; no_fail_but meddle 1
 expect linked 1 'FAIL     your own files are as before'; no_fail_but linked 1
 expect deep 1 'FAIL     your own files are as before'; no_fail_but deep 1

@@ -17,6 +17,8 @@
 #   - every refusal before the build.
 # No case leaves a file in the checkout or in $TMPDIR. Then the image's
 # contents, each time with one fault, each refused for its own reason.
+#   - no variable of the caller gets into the build, and an image or a text that
+#     is in the folder already stays as it is.
 #
 # Not here: a real identity, Apple's answer, and the real game, whose image the
 # script itself checks each time it makes one.
@@ -74,6 +76,7 @@ printf '#include "common/header/version.h"\nconst char *volatile v = V;\nint mai
 printf 'int part(void);\nint part(void) { return 1; }\n' > "$R/src/part.c"
 printf '#define V "%s"\n' "$version" > "$R/src/common/header/version.h"
 cat > "$R/Makefile" <<'END'
+MACOS_MIN ?= 13.1
 A = build/release/Portmanbeau Quake II.app/Contents
 macos-app:
 	mkdir -p '$(A)/MacOS/baseq2' '$(A)/Resources' build/x/sdl3
@@ -82,7 +85,7 @@ macos-app:
 	cc -dynamiclib -install_name build/game.dylib -o '$(A)/MacOS/baseq2/game.dylib' src/part.c
 	echo MTLB > '$(A)/MacOS/ref_metal.metallib'
 	echo icns > '$(A)/Resources/AppIcon.icns'
-	sed -e 's/@BUNDLE_ID@/org.example.t/' -e 's/@MIN_OS@/14.0/' -e "s/@VERSION@/$$(sed -n 's/^#define V "\(.*\)"/\1/p' src/common/header/version.h)/" \
+	sed -e 's/@BUNDLE_ID@/org.example.t/' -e 's/@MIN_OS@/$(MACOS_MIN)/' -e "s/@VERSION@/$$(sed -n 's/^#define V "\(.*\)"/\1/p' src/common/header/version.h)/" \
 		stuff/macos/Info.plist.in > '$(A)/Info.plist'
 	echo 'a.o: third_party/SDL3/src/video/../video/stb_image.h third_party/SDL3/src/hidapi/mac/hid.c' > build/x/sdl3/a.d
 END
@@ -108,6 +111,7 @@ END
 cat > "$T/bin/codesign" <<'END'
 #!/bin/bash
 case " $* " in
+*" -d "*) exec /usr/bin/codesign "$@" ;;
 *" --verify "*) call verify "$@" || exit 1; case ${FAKE:-}:$* in 1:*.dmg) exit 0 ;; esac; exec /usr/bin/codesign "$@" ;;
 *" --sign - "*) n=adhoc ;;
 *" --entitlements "*) n=sign-entitled ;;
@@ -118,9 +122,13 @@ case $n: in sign*) case " $* " in *.dmg\ ) ;; *" --options runtime "*) ;; *) n=$
 [ -z "${SIGNAL:-}" ] || kill "-$SIGNAL" "$PPID"
 call "$n" "$@" || exit 1
 case ${FAKE:-}:$* in 1:*.dmg) exit 0 ;; esac
-files=()
-for a; do case $a in "$T"/*.app | "$T"/*.dylib | "$T"/*.dmg) files+=("$a") ;; esac; done
-exec /usr/bin/codesign --force --timestamp=none --sign - "${files[@]}"
+files=() own=() before=
+for a; do
+	[ "$before" != --entitlements ] || own=(--entitlements "$a")
+	before=$a
+	case $a in "$T"/*.app | "$T"/*.dylib | "$T"/*.dmg) files+=("$a") ;; esac
+done
+exec /usr/bin/codesign --force --timestamp=none "${own[@]}" --sign - "${files[@]}"
 END
 cat > "$T/bin/xcrun" <<'END'
 #!/bin/bash
@@ -175,7 +183,8 @@ id='Developer ID Application: Zzq Synthetic (ZZQTEAM000)' keep=zzq-profile
 run()
 {
 	cases=$((cases + 1)) rc=0
-	rm -f "$T/calls.log" "$T/gh.log" "$T/tag.log" "$T/out/"*
+	rm -f "$T/calls.log" "$T/gh.log" "$T/tag.log"
+	[ "${KEEP:-0}" = 1 ] || rm -f "$T/out/"*
 	: > "$T/calls.log"
 	said=$(cd / && TMPDIR=$T/tmp bash "$R/scripts/release-mac.sh" "$@" 2>&1) || rc=$?
 	[ -z "$(ls -A "$T/tmp")" ] || { bad "case $*: a file is left in TMPDIR"; rm -rf "${T:?}/tmp" && mkdir "$T/tmp"; }
@@ -196,7 +205,8 @@ no()
 # ---- ad hoc ---------------------------------------------------------------
 
 file=Portmanbeau-Quake-II-$version
-run "$T/out"
+# the 12.0 of the caller's shell must not get into the build, whose Makefile says 13.1
+MACOS_MIN=12.0 run "$T/out"
 [ "$rc" = 0 ] || { bad "a good commit: $said"; exit 1; }
 [ "$(cat "$T/tag.log")" = "mac-image-$sha $sha" ] || bad "release-tag.sh was asked about something else"
 [ ! -e "$T/gh.log" ] || bad "gh was called without --draft"
@@ -212,6 +222,9 @@ mounted=1
 mkdir "$T/good" && for f in "Portmanbeau Quake II.app" Applications Licences "Read me first.txt"; do cp -R "$T/mnt/$f" "$T/good/" || exit 1; done
 hdiutil detach -quiet "$T/mnt" && mounted=0 || exit 1
 
+for f in "$T/good/Read me first.txt" "$T/out/$file.txt"; do
+	grep -qF "built for macOS 13.1 or later" "$f" || bad "${f##*/} does not name the oldest macOS of the build, or a variable of the caller got into it"
+done
 for t in '^Copyright (C) 1999-2006  Brian Paul ' '^Permission is hereby granted, free of charge, to any person obtaining a$' '^OTHER DEALINGS IN THE SOFTWARE\.$'; do
 	grep -q -e "$t" "$T/good/Licences/Other notices.txt" || bad "Other notices.txt has no line $t of SDL_opengl.h"
 done
@@ -226,6 +239,14 @@ case $said in *"note: the account name is shorter than three characters, and was
 grep -q 'TEST BUILD' "$T/out/"*.txt || bad "the text of a test build does not say so"
 
 # ---- refused before the build ---------------------------------------------
+
+for f in "$file.dmg" "$file.txt"; do
+	rm -f "$T/out/"*
+	echo mine > "$T/out/$f"
+	KEEP=1 FAKE=3 run "$T/out"
+	[ "$rc" != 0 ] && [ "$(ls -A "$T/out")" = "$f" ] && [ "$(cat "$T/out/$f")" = mine ] || bad "$f was there already, and was written over"
+	case $said in *"$f is there already"*) ;; *) bad "$f was there already: $said" ;; esac
+done
 
 : > "$T/no-tag"
 no no-nightly "release-tag.sh does not accept $sha" "$T/out"
@@ -326,7 +347,7 @@ done
 in="$a/Contents"
 # the contents in $T/case, changed by the case, signed again when S is 1
 fresh() { rm -rf "${T:?}/case" && cp -R "$T/good" "$T/case"; }
-sign_again() { /usr/bin/codesign --force --timestamp=none --sign - "$T/case/$in/MacOS/baseq2/game.dylib" "$T/case/$a" 2> "$T/err" || bad "cannot sign: $(cat "$T/err")"; }
+sign_again() { /usr/bin/codesign --force --timestamp=none --preserve-metadata=entitlements --sign - "$T/case/$in/MacOS/baseq2/game.dylib" "$T/case/$a" 2> "$T/err" || bad "cannot sign: $(cat "$T/err")"; }
 look()
 {
 	cases=$((cases + 1)) rc=0
@@ -363,6 +384,10 @@ fresh && rm -r "${T:?}/case/$in/_CodeSignature" && cc -I"$R/src" -o "$T/case/$in
 case $said in *"CodeResources is missing"*) ;; *) bad "a bundle without the list of its files: $said" ;; esac
 fresh && /usr/bin/codesign --remove-signature "$T/case/$in/MacOS/baseq2/game.dylib" && image unsigned-library "not signed as a whole"
 
+fresh && /usr/bin/codesign --force --timestamp=none --sign - "$T/case/$a" 2> "$T/err" && image no-permission "signed permissions are not the one of"
+cp stuff/macos/download.entitlements "$T/more" && plutil -insert 'com\.apple\.security\.cs\.allow-jit' -bool true "$T/more" || exit 1
+fresh && /usr/bin/codesign --force --timestamp=none --entitlements "$T/more" --sign - "$T/case/$a" 2> "$T/err" && image more-permissions "signed permissions are not the one of"
+
 fresh && echo "built in /Users/zzq/src" >> "$T/case/Read me first.txt" && image home "Read me first.txt holds a path of a home folder"
 fresh && printf 'const char *volatile z = "/var/folders/zz/x.c";\n' > "$T/z.c" && game "$T/z.c" && sign_again && image build-path "game.dylib holds a path of the build"
 fresh && printf 'const char *volatile z = "on ZZQ-Synthetic-Box.";\n' > "$T/z.c" && game "$T/z.c" && sign_again &&
@@ -389,6 +414,7 @@ fresh && plutil -replace CFBundleShortVersionString -string 9.9.9 "$T/case/$in/I
 fresh && plutil -replace SourceCommit -string "$other" "$T/case/$in/Info.plist" && sign_again && image commit "source commit is not the one of the image"
 fresh && sed "s/$sha/$other/" "$T/good/Read me first.txt" > "$T/case/Read me first.txt" && ARGS='' image commit-of-read-me "the read-me does not name the app's source commit"
 fresh && sed "s/$version/9.9.9/" "$T/good/Read me first.txt" > "$T/case/Read me first.txt" && image version-of-read-me "the read-me does not name version '$version'"
+fresh && sed "s/macOS 13.1 or/macOS 12 or/" "$T/good/Read me first.txt" > "$T/case/Read me first.txt" && image oldest-macos "the read-me does not name the app's oldest macOS, '13.1'"
 
 [ "$fails" = 0 ] || { echo "$me: $fails failed" >&2; exit 1; }
 echo "$me: ok ($cases cases$skipped)" && _ok=1
