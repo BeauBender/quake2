@@ -51,27 +51,17 @@ if [ "$(count $cm '^#define YQ2VERSION "[0-9]+\.[0-9]+[A-Za-z0-9.]*"$')" != 1 ];
 	echo "check-compat-names: $cm: YQ2VERSION must be a plain version number"
 	fail=1
 fi
-pin $cm '#define CFGDIRNAME_SHORT "yq2"'
-pin $cm '#define CFGDIRNAME "YamagiQ2"'
-pin $cm '#define CFGDIRNAME CFGDIRNAME_SHORT'
-pin $cm '#define CFGDIRNAME "." CFGDIRNAME_SHORT'
+pin $cm '#define CFGDIRNAME "Portmanbeau"'
 pin $cm '#define BASEDIRNAME "baseq2"'
 one_define $cm YQ2VERSION
-one_define $cm CFGDIRNAME_SHORT
+one_define $cm CFGDIRNAME
 one_define $cm BASEDIRNAME
 one_define $cm DISPLAYNAME
 one_define $cm DISPLAYCREDIT
-# CFGDIRNAME is defined in the three branches of one #if chain: exactly
-# three defines, each pinned above.
-n=$(count $cm '^[[:space:]]*#[[:space:]]*define[[:space:]]+CFGDIRNAME([[:space:]]|$)')
-u=$(count $cm '^[[:space:]]*#[[:space:]]*undef[[:space:]]+CFGDIRNAME([[:space:]]|$)')
-if [ "$n" != 3 ] || [ "$u" != 0 ]; then
-	echo "check-compat-names: $cm must have exactly three CFGDIRNAME defines and no #undef (defines $n, undefs $u)"
-	fail=1
-fi
 
-# The unix user directory is ~/.yq2/.
-pin src/backends/unix/system.c 'Com_sprintf(dir, MAX_OSPATH, "%s/.%s/", home, CFGDIRNAME_SHORT);'
+# The folder of settings and saves is the game's own (TASK392). What a start
+# does with it, and with another Quake II's: tests/check-own-folder.sh.
+pin src/backends/unix/system.c 'Com_sprintf(dir, MAX_OSPATH, "%s/Library/Application Support/%s/", home, cfgdir);'
 pin src/backends/unix/system.c 'char cfgdir[MAX_OSPATH] = CFGDIRNAME;'
 
 pin src/common/frame.c 's = va("%s %s %s %s", YQ2VERSION, YQ2ARCH, BUILD_DATE, YQ2OSTYPE);'
@@ -95,7 +85,7 @@ pin Makefile '$(BINDIR)/q2ded : $(SERVER_OBJS)'
 
 # The display strings must not leak into compared or stored identifiers
 # (the defines may be indented inside #if chains).
-if grep -nE '^[[:space:]]*#[[:space:]]*define[[:space:]]+(YQ2VERSION|CFGDIRNAME|CFGDIRNAME_SHORT|SAVEGAMEVER|BASEDIRNAME)[[:space:]].*(DISPLAY|Portmanbeau)' \
+if grep -nE '^[[:space:]]*#[[:space:]]*define[[:space:]]+(YQ2VERSION|CFGDIRNAME|SAVEGAMEVER|BASEDIRNAME)[[:space:]].*DISPLAY' \
 	$cm $sg; then
 	echo "check-compat-names: a compatibility constant is derived from a display string"
 	fail=1

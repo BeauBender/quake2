@@ -32,7 +32,8 @@ are prefixed with a `+`, arguments are starting with a `-`. For example
 it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
 (setting the `portable` argument).
 
-* **cfgdir**: The name (not the path) of the configuration directory.
+* **cfgdir**: The name (not the path) of the configuration directory. It is
+  then made in the users home directory itself.
 
 * **datadir**: Directory from which the game data is loaded. Can be used
   in startup scripts, to test binaries, etc. If not set, the directory

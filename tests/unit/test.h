@@ -173,6 +173,9 @@ void t_text_free(t_text_t *t);
 /* A fresh, empty, per-run scratch directory (created by the runner). */
 const char *t_tmpdir(void);
 
+/* Where the engine keeps configs and saves, below HOME (Sys_GetHomeDir). */
+#define T_HOME_FOLDER "Library/Application Support/Portmanbeau"
+
 /* Writes len bytes to <t_tmpdir()>/<relpath>, creating directories. */
 void t_write_file(const char *relpath, const void *data, size_t len);
 

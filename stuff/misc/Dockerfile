@@ -1,8 +1,8 @@
 # Build `docker build -f stuff/misc/Dockerfile . -t xyz/quake2`
-# Run `docker run -v ~/.yq2:/yquake2/.yq2 -p 27910:27910/udp xyz/quake2`
+# Run `docker run -v ~/.local/share/Portmanbeau:/quake2/.local/share/Portmanbeau -p 27910:27910/udp xyz/quake2`
 FROM ubuntu:24.04 AS build
 
-WORKDIR /yquake2
+WORKDIR /quake2
 RUN apt-get update
 RUN apt-get install build-essential -y
 COPY . .
@@ -16,19 +16,19 @@ EXPOSE 27910/udp
 # Remove default ubuntu user
 RUN userdel -r ubuntu
 
-# Add the user UID:1000, GID:1000, home at /yquake2
-RUN groupadd -r yquake2 -g 1000 && useradd -u 1000 -r -g yquake2 -m -d /yquake2 -s /sbin/nologin -c "yquake2 user" yquake2 && \
-    chmod 755 /yquake2
+# Add the user UID:1000, GID:1000, home at /quake2
+RUN groupadd -r quake2 -g 1000 && useradd -u 1000 -r -g quake2 -m -d /quake2 -s /sbin/nologin -c "quake2 user" quake2 && \
+    chmod 755 /quake2
 
-WORKDIR /yquake2
-COPY --from=build /yquake2/release ./
+WORKDIR /quake2
+COPY --from=build /quake2/release ./
 
 # Specify the user to execute all commands below
-USER yquake2
+USER quake2
 
-RUN mkdir .yq2
+RUN mkdir -p .local/share/Portmanbeau
 
-VOLUME ["/yquake2/.yq2"]
+VOLUME ["/quake2/.local/share/Portmanbeau"]
 ENTRYPOINT ["./q2ded"]
 CMD ["+exec", "server.cfg"]
 

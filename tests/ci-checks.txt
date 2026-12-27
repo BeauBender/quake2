@@ -52,6 +52,7 @@ check-mode-size.sh
 check-no-putenv.sh
 check-no-tracked-memory.sh
 check-outpath-refusal.sh
+check-own-folder.sh
 check-pin-chars.sh
 check-pins-latch.sh
 check-pins-prune.sh

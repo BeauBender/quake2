@@ -321,7 +321,7 @@ ck_setup(const char *home)
 	t_console_rearm();
 	Cmd_AddCommand("t_ck_write", T_CkWrite_f);
 	Cmd_AddCommand("t_ck_drop", T_CkDrop_f);
-	Com_sprintf(rel, sizeof(rel), "ck/%s/.local/share/.keep", home);
+	Com_sprintf(rel, sizeof(rel), "ck/%s/.keep", home);
 	t_write_file(rel, "", 0);
 	Com_sprintf(rel, sizeof(rel), "ck/%s/data/baseq2/.keep", home);
 	t_write_file(rel, "", 0);

@@ -49,17 +49,9 @@
 #define BUILD_DATE __DATE__
 #endif
 
-#define CFGDIRNAME_SHORT "yq2"
-
-#if defined(USE_XDG) || defined(_WIN32)
-    #define CFGDIRNAME "YamagiQ2"
-#else
-    #ifdef __HAIKU__
-        #define CFGDIRNAME CFGDIRNAME_SHORT
-    #else
-        #define CFGDIRNAME "." CFGDIRNAME_SHORT
-    #endif
-#endif
+/* The directory of the configs, savegames and so on. Sys_GetHomeDir says
+   where it is. No other Quake II uses this name. */
+#define CFGDIRNAME "Portmanbeau"
 
 #ifndef YQ2ARCH
   #ifdef _MSC_VER

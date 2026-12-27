@@ -149,7 +149,9 @@ Qcommon_Buildstring(void)
 #endif
 #endif
 
-#ifdef USE_XDG
+#if defined(__APPLE__)
+	/* no XDG directories: Sys_GetHomeDir */
+#elif defined(USE_XDG)
 	printf(" + XDG directory support\n");
 #else
 	printf(" - XDG directory support\n");
