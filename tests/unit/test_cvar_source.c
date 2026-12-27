@@ -1222,6 +1222,60 @@ TEST(cvar_fix168_reset_to_server_default_stays_marked)
 	cs_teardown();
 }
 
+/* TASK379: so it is where the engine uses the cvar for a while: the default that a server's line created waits as the
+   server's, and one that the engine registered as the player's */
+TEST(cvar_reset_of_a_lent_one_keeps_the_defaults_owner)
+{
+	static const char *const lent[] = { "lent", "theirs" };	/* also where the default itself is the lent value */
+	char path[MAX_OSPATH];
+
+	cs_setup();
+	Com_sprintf(path, sizeof(path), "%s/config_l.cfg", FS_Gamedir());
+
+	for (int i = 0; i < 2 * 2 * 2; i++)
+	{
+		const qboolean registered = i & 1, games = (i & 4) != 0;
+		const char *name = va("t_cs_lr%d", i);
+		char cv[16];
+
+		Q_strlcpy(cv, name, sizeof(cv));
+		(games ? Cbuf_AddGameText : Cbuf_AddServerText)(va("set %s theirs a\n", cv));
+		Cbuf_Execute();
+		if (registered)
+		{
+			Cvar_Get(cv, "engines", CVAR_ARCHIVE);
+		}
+		player_line(va("set %s mine\n", cv));
+		Cvar_Borrow(cv, lent[i / 2 % 2]);
+		player_line(va("reset %s\n", cv));
+		T_EQ_STR(Cvar_VariableString(cv), lent[i / 2 % 2]);
+
+		for (int back = 0; back < 2; back++)
+		{
+			write_cfg(path);
+			T_CHECK(!file_has(path, "theirs"));
+			T_CHECK(file_has(path, va("set %s \"engines\"", cv)) == registered);
+			if (!back)
+			{
+				Cvar_GiveBack(cv);
+			}
+		}
+		T_EQ_STR(Cvar_VariableString(cv), registered ? "engines" : "theirs");
+		T_EQ_INT(Cvar_ServerWrote(cv), registered ? TEXT_PLAYER : games ? TEXT_BOTH : TEXT_SERVER);
+		T_EQ_STR(Cvar_ServerReplaced(cv), "");
+		player_line(va("set %s done\n", cv));
+	}
+
+	/* a reset that changes nothing changes no owner: the player had typed that very value */
+	server_line("set t_cs_lr9 theirs a\n");
+	player_line("set t_cs_lr9 mine\nset t_cs_lr9 theirs\n");
+	Cvar_Borrow("t_cs_lr9", "lent");
+	player_line("reset t_cs_lr9\n");
+	Cvar_GiveBack("t_cs_lr9");
+	T_EQ_INT(Cvar_ServerWrote("t_cs_lr9"), TEXT_PLAYER);
+	cs_teardown();
+}
+
 /* FIX168 round 2, correctness I1: a server line created the cvar before
    the engine registered it. Cvar_Get replaced the default, so a reset
    to it is the player's own default and not the server's. */

@@ -75,7 +75,8 @@
 # 13. FIX443, FIX482: IN_WriteJoyPreset gives each of the five speeds the
 #     owner of joy_sensitivity (Cvar_SetValueFrom), so a server's number
 #     leaves the player's speeds in config.cfg, and takes the sign of
-#     joy_pitchspeed from the player's own number, never from a server's,
+#     joy_pitchspeed from the player's own number (Cvar_PlayersNumber), also
+#     where a server's is in force, never from that one,
 #     which the menu's "gamepad..." does not show. That item (IN_ApplyJoyPreset)
 #     first makes joy_sensitivity the player's where it is a server's, and
 #     IN_Update hands a changed one to IN_JoySensitivityChanged, which
@@ -401,7 +402,7 @@ check() { # file: prints a line per broken rule, returns 1 if any
 
 	# 13. FIX443, FIX482: the speeds are whose joy_sensitivity is, with no sign of a server's
 	b=$(body "$f" IN_WriteJoyPreset)
-	if ! has "$b" "[^A-Za-z0-9_]sign ?= ?Q_signf ?\( ?Cvar_OwnNumber ?\( ?\"joy_pitchspeed\" ?\) ?\) ?;" ||
+	if ! has "$b" "[^A-Za-z0-9_]sign ?= ?Q_signf ?\( ?Cvar_PlayersNumber ?\( ?\"joy_pitchspeed\" ?\) ?\) ?;" ||
 		! has "$b" "\"joy_pitchspeed\" ?, ?joy_presets ?\[ ?$id ?\] ?\. ?pitchspeed ?\* ?sign ?,"; then
 		echo "check-input-sites: IN_WriteJoyPreset does not give joy_pitchspeed the sign of the player's own number"
 		bad=1
@@ -553,7 +554,7 @@ mutant stick-kept-wrong-axis '/^IN_TouchSend(/,/^}/s/axes\[TOUCH_AXIS_RIGHTY\], 
 mutant calibration-in-the-line '/^IN_Update(/,/^}/s/= Cbuf_BeginKey();/= {0};/'
 mutant calibration-line-lost '/^IN_Update(/,/^}/s/Cbuf_EndKey(line);/;/'
 mutant calibration-the-engines '/^IN_Update(/,/^}/s/Cvar_SetValueByPlayer("gyro_calibration_z"/Cvar_SetValue("gyro_calibration_z"/'
-mutant preset-sign-of-a-server '/^IN_WriteJoyPreset(/,/^}/s/Cvar_OwnNumber("joy_pitchspeed")/joy_pitchspeed->value/'
+mutant preset-sign-of-a-server '/^IN_WriteJoyPreset(/,/^}/s/Cvar_PlayersNumber("joy_pitchspeed")/joy_pitchspeed->value/'
 mutant preset-no-sign '/^IN_WriteJoyPreset(/,/^}/s/pitchspeed \* sign,/pitchspeed,/'
 mutant preset-the-engines '/^IN_WriteJoyPreset(/,/^}/s/Cvar_SetValueFrom("joy_ramp_time", \(.*\), "joy_sensitivity")/Cvar_SetValue("joy_ramp_time", \1)/'
 mutant preset-the-players '/^IN_WriteJoyPreset(/,/^}/s/Cvar_SetValueFrom("joy_yawspeed", \(.*\), "joy_sensitivity")/Cvar_SetValueByPlayer("joy_yawspeed", \1)/'

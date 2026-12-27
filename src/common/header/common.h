@@ -765,7 +765,6 @@ const char *Cvar_StricterOf(const char *a, const char *b);
 /* from, for a value that is derived from two cvars: the one whose owner may */
 /* do less */
 
-float Cvar_OwnNumber(const char *var_name);
 float Cvar_PlayersNumber(const char *var_name);
 
 /* the player's own number, also while a server's is in force: the one that */
@@ -844,6 +843,11 @@ const char *Cvar_ServerReplaced(const char *var_name);
 /* is known (FIX444): a menu asks it whether the player had the number. */
 /* The string is valid until the next write of that cvar: a caller that */
 /* needs it longer copies it. */
+
+const char *Cvar_OwnString(const char *var_name);
+
+/* the player's own value for a file that they save, never a server's and */
+/* never one that the engine lent: "" if none is known (TASK379) */
 
 void Cvar_Borrow(const char *var_name, const char *value);
 void Cvar_GiveBack(const char *var_name);

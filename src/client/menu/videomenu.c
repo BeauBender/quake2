@@ -354,7 +354,9 @@ static leave_t s_leave[VIDLEAVE_NUM];
 static char s_leave_renderer[32];	/* the renderer that the restart starts again; empty: "apply" chose one, or no restart */
 static qboolean s_leave_servers;	/* a server chose it */
 static qboolean s_video_open;	/* the video page is open, or under the page that is */
-static struct { const char *cvar, *label; float want; was_t old; qboolean took; } s_now;	/* a change for the renderer's next frame */
+static struct { const char *cvar, *label; float want; was_t old; qboolean took;
+	qboolean drawn;	/* a line has drawn it since: another value may be the renderer's */
+} s_now;	/* a change for the renderer's next frame */
 static char s_said[384];	/* what was put back */
 static qboolean s_said_due;	/* and the player has not been told */
 
@@ -583,11 +585,13 @@ ItemWrite(const menucommon_s *item, const char *cvar, float value)
 		if (!s_now.cvar || strcmp(s_now.cvar, cvar))
 		{
 			s_now.old = Was(cvar);
+			s_now.took = false;
 		}
 		s_now.took |= servers;
 		s_now.cvar = cvar;
 		s_now.label = item->name;
 		s_now.want = value;
+		s_now.drawn = false;
 	}
 	Cvar_SetValueByPlayer(cvar, value);
 	LeaveMark(item, cvar, servers);
@@ -775,19 +779,56 @@ PagesRefresh(void)
 	ChoicesBack(&c);
 }
 
+/* what has become of the step: the value under a server's, for a server's line keeps there what it wrote over, else the one
+   in force */
+static float
+NowOwn(const char *cvar)
+{
+	return Cvar_ServerReplaced(cvar)[0] ? Cvar_PlayersNumber(cvar) : Cvar_VariableValue(cvar);
+}
+
+/* before the renderer draws a frame: another value than the step's is a line's, and no refusal (TASK379). A server's stays,
+   with the step under it, which MineLeave takes back. One of the player's is what the renderer may refuse now. Where a line
+   has drawn meanwhile, the renderer may have answered in it: then a server's value stays only if the step is still under it,
+   and any other value than the step's is taken for the refusal (NowCheck). */
+static void
+NowLines(void)
+{
+	const char *cvar = s_now.cvar;
+	const qboolean other = cvar && Differs(NowOwn(cvar), s_now.want);
+
+	if (cvar && Cvar_ServerReplaced(cvar)[0] && !(s_now.drawn && other))
+	{
+		s_now.cvar = NULL;
+	}
+	else if (other)
+	{
+		s_now.took = false;
+		s_now.want = s_now.drawn ? s_now.want : NowOwn(cvar);
+	}
+	else
+	{
+		return;
+	}
+	if (s_video_open)
+	{
+		PagesRefresh();	/* the row shows what the line wrote */
+	}
+}
+
 /* the frame after a change: the renderer may have put another value there (what the GPU has of
    r_anisotropic, R_TextureMode; ref_metal of r_metalfx, rm_fxscene.c) */
 static void
 NowCheck(void)
 {
 	const char *cvar = s_now.cvar;
-	const float now = cvar ? Cvar_VariableValue(cvar) : 0;
-	const qboolean other = cvar && Differs(now, s_now.want);
+	const qboolean other = cvar && Differs(NowOwn(cvar), s_now.want);
 
 	/* in a line that draws, the loading plaque's say, the line may have written the value itself: the next frame puts the
-	   old one back or not (took). Whose the renderer's own number is, cvar.c knows (Cvar_SetByRenderer, FIX508). */
+	   old one back or not (NowLines). Whose the renderer's own number is, cvar.c knows (Cvar_SetByRenderer, FIX508). */
 	if (Cmd_ExecutingLine())
 	{
+		s_now.drawn = true;
 		return;
 	}
 	s_now.cvar = NULL;
@@ -1435,7 +1476,7 @@ VID_MenuTick(void)
 
 		s_leave[i].took = s_leave[i].took && !Differs(Cvar_VariableValue(cvar), s_leave[i].set);
 	}
-	s_now.took = s_now.cvar && s_now.took && !Differs(Cvar_VariableValue(s_now.cvar), s_now.want);
+	NowLines();
 	if (s_try.state != TRY_ASK)
 	{
 		return;

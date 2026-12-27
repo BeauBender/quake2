@@ -1262,7 +1262,8 @@ game has) is blended at a quarter, without its lightmap.
   each game directory that has a `config.cfg` of its own has it done once for
   that file, when the game starts there; a file without the line that is
   loaded by a change of `game` in a running game goes on with the settings
-  that run, and with their `1`. `resetall` and "reset to defaults" leave it as it
+  that run, and with their `1`, and its `gl3_` settings are lost when it is
+  saved. To keep them, start the game once with `+set game <directory>`. `resetall` and "reset to defaults" leave it as it
   is. A server's line may not set it (it is player-only, as `nextserver` is).
 
 * **r_particle_fade**: Gives the round particles of the Metal renderer a
