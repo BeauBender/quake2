@@ -19,7 +19,8 @@ the picture was made with this program from a legally owned copy of the game.*
 * **macOS.** It was run on macOS 27.2 to 27.3.1. The app is built for
   macOS 14 or later, but no run on a version older than 27.2 is recorded.
 * **The files of Quake II.** They are not included. The free demo, or a copy
-  from GOG, Steam or the CD, has them.
+  from GOG, Steam or the CD, has them. The mission packs The Reckoning and
+  Ground Zero do not work with this app.
 * **Xcode,** to build the game. There is no finished app to download yet.
 
 ## How to play
@@ -47,6 +48,10 @@ the picture was made with this program from a legally owned copy of the game.*
    files are not there, it says what is wrong and asks again. It remembers the
    folder and writes nothing into it. Then the game starts and fills the
    screen.
+
+The keys are those of 1997: the arrow keys walk. For W, A, S and D choose
+"options" in the main menu, then "mouse speed...", "WASD and mouse" and
+"apply".
 
 Your settings and saved games are kept in
 `~/Library/Application Support/Portmanbeau`. A controller works as soon as it
