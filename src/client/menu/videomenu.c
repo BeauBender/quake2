@@ -3297,12 +3297,6 @@ GfxLookChosen(int p)
 	return (p == s_gfx_opened && !GfxSizeKnown()) ? s_gfx_look : GfxLookFor(p);
 }
 
-static qboolean
-GfxSame(const char *have, const char *v)
-{
-	return have[0] && fabs(atof(have) - atof(v)) < 1e-4;
-}
-
 /* row r needs a restart for a value: it is new, or was written after the renderer started (VID_MenuInit), whoever wrote
    it (FIX444). One put back to the value that it started with counts too: it may have loaded files in between */
 static qboolean
@@ -3324,7 +3318,7 @@ GfxRestarts(int p, int look, unsigned own)
 		const vidgfx_row_t *r = VidRules_GfxRow(i);
 		const char *v = VidRules_GfxValue(look, i, MetalModeMask(), hdr);
 
-		if (v && !(own & (1u << i)) && GfxNeeds(r, GfxSame(Cvar_VariableString(r->cvar), v)))
+		if (v && !(own & (1u << i)) && GfxNeeds(r, VidRules_GfxSame(Cvar_VariableString(r->cvar), v)))
 		{
 			return true;
 		}
@@ -3512,16 +3506,9 @@ GfxSave(int p, int look, int hdr)
 	Cvar_Set(VIDGFX_SAVED_CVAR, text);   /* archived by M_Init, saved with the configuration */
 }
 
-/* the text have is what v chose: the number, and for r_md5 and r_retexturing any that is on too, as VidRules_GfxMark says */
-static qboolean
-GfxMeans(const vidgfx_row_t *r, const char *have, const char *v)
-{
-	return GfxSame(have, v) || (have[0] && r->value && r->restart && (atof(have) != 0) == (atof(v) != 0));
-}
-
 /* writes value v, the preset's or the player's own, to row i's cvar when it differs, or when a server wrote the
    one there: it is the player's choice now, and saved (FIX426). With again set, v was chosen before: only where what it
-   means (GfxMeans) is there, and the number was there before the server wrote it, for else the player had left it
+   means (VidRules_GfxMeans) is there, and the number was there before the server wrote it, for else the player had left it
    (FIX444). True when the renderer needs a restart for v (GfxNeeds). */
 static qboolean
 GfxWrite(int i, const char *v, qboolean again)
@@ -3535,13 +3522,13 @@ GfxWrite(int i, const char *v, qboolean again)
 		return false;
 	}
 	have = Cvar_VariableString(r->cvar);
-	same = again ? GfxMeans(r, have, v) : GfxSame(have, v);
+	same = again ? VidRules_GfxMeans(i, have, v) : VidRules_GfxSame(have, v);
 	if (again && !same)
 	{
 		return false;
 	}
 	restart = GfxNeeds(r, same);
-	if (!same || (Cvar_ServerWrote(r->cvar) && (!again || GfxSame(Cvar_ServerReplaced(r->cvar), v))))
+	if (!same || (Cvar_ServerWrote(r->cvar) && (!again || VidRules_GfxSame(Cvar_ServerReplaced(r->cvar), v))))
 	{
 		Cvar_SetByPlayer(r->cvar, v);
 	}
@@ -3742,7 +3729,7 @@ GfxReclaims(int *look, int *hdr)
 
 /* "apply" with no preset chosen, or the page left where no "apply" is (LeavePage): when the one that was in force
    (s_gfx_found) is the one the player applied last, the values of it that a server wrote again over the same number, in
-   any spelling, or as another number that is on (GfxMeans), are the player's (FIX444) */
+   any spelling, or as another number that is on (VidRules_GfxMeans), are the player's (FIX444) */
 static qboolean
 GfxReclaim(void)
 {
@@ -3954,7 +3941,7 @@ GfxActs(const menucommon_s *item)
 	{
 		const vidgfx_row_t *r = VidRules_GfxRow(i);
 
-		if (VidRules_GfxSavedValue(saved, i, v, sizeof(v)) && GfxNeeds(r, GfxSame(Cvar_VariableString(r->cvar), v)))
+		if (VidRules_GfxSavedValue(saved, i, v, sizeof(v)) && GfxNeeds(r, VidRules_GfxSame(Cvar_VariableString(r->cvar), v)))
 		{
 			return true;
 		}
@@ -4712,7 +4699,7 @@ VID_MenuRestarted(void)
 	{
 		if (failed && (!s_leave_servers || Cvar_ServerWrote("vid_renderer")))
 		{
-			Cvar_Set("vid_renderer", s_leave_renderer);
+			Cvar_SetByNobody("vid_renderer", s_leave_renderer);	/* the player's own one stays under a server's */
 		}
 		Say(failed ? "The renderer did not start with this." : "The renderer does not take this.", labels);
 	}

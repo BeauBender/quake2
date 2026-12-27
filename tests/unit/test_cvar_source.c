@@ -1132,7 +1132,7 @@ rtsave_restore(cvar_t *saved, const char *path)
 	do { if (!(COND)) { rtsave_restore(saved, path); T_REQUIRE(COND); } } while (0)
 
 /* FIX168 step 4: the RT preset save writes no value a server wrote,
-   and writes the player's own. */
+   and writes the player's own, also the one under a server's (FIX541). */
 TEST(cvar_fix168_rt_preset_save_skips_marked)
 {
 	char path[MAX_OSPATH], text[4096];
@@ -1154,7 +1154,8 @@ TEST(cvar_fix168_rt_preset_save_skips_marked)
 	got = fread(text, 1, sizeof(text) - 1, f);
 	fclose(f);
 	text[got] = '\0';
-	T_CHECK(strstr(text, "r_rt_ao") == NULL);
+	T_CHECK(strstr(text, "set r_rt_ao \"1\"") != NULL);
+	T_CHECK(strstr(text, "\"2\"") == NULL);
 
 	/* the player's own write is saved */
 	player_line("set r_rt_ao \"3\"\n");
@@ -1167,6 +1168,27 @@ TEST(cvar_fix168_rt_preset_save_skips_marked)
 	T_CHECK(strstr(text, "set r_rt_ao \"3\"") != NULL);
 
 	rtsave_restore(saved, path);
+}
+
+/* a value that is put back and refused changes nothing: the own value under
+   the server's that is in force stays the one that was there (TASK379) */
+TEST(cvar_put_back_refused_keeps_the_own_value)
+{
+	const cvar_own_t wrong = { "wrong", true };
+
+	cs_setup();
+	Cvar_Get("t_f541", "a", CVAR_USERINFO);
+	player_line("set t_f541 mine\n");
+	server_line("set t_f541 theirs\n");
+	Cvar_PutBackWhole("t_f541", "no;value", TEXT_SERVER, &wrong);
+	T_EQ_STR(Cvar_VariableString("t_f541"), "theirs");
+	T_EQ_STR(Cvar_ServerReplaced("t_f541"), "mine");
+
+	/* and one that took brings its own value */
+	Cvar_PutBackWhole("t_f541", "before", TEXT_SERVER, &wrong);
+	T_EQ_STR(Cvar_ServerReplaced("t_f541"), "wrong");
+	player_line("set t_f541 a\n");
+	cs_teardown();
 }
 
 /* FIX168 step 2: a reset to a default a server line created leaves

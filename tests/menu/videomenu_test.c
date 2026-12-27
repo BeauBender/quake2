@@ -178,6 +178,7 @@ void Cvar_SetValueByPlayer(const char *n, float v) { Cvar_SetValue(n, v); if (Cv
 cvar_own_t Cvar_OwnUnder(const char *n) { (void)n; return (cvar_own_t){ "", false }; }
 void Cvar_PutBackWhole(const char *n, const char *v, int whose, const cvar_own_t *own) { (void)whose; (void)own; Cvar_Set(n, v); }
 void Cvar_SetBack(const char *n, const char *v, int whose) { (void)whose; Cvar_Set(n, v); }
+cvar_t *Cvar_SetByNobody(const char *n, const char *v) { return Cvar_Set(n, v); }
 qboolean Cmd_ExecutingLine(void) { return false; }
 qboolean Cbuf_ExecutingServerText(void) { return false; }
 static int restarts;	/* the restarts of the renderer asked for */

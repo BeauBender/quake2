@@ -457,6 +457,48 @@ TEST(ogg_a_damaged_track_is_passed_over)
 	t_child_timeout = saved;
 }
 
+/* random: a track without sound gives way to the list in order from there, so the one that can be played has its turn, also
+   among many that cannot. Another random one each time would often miss it before the search ends */
+static void
+OgOneOfMany(void *arg)
+{
+	char dir[512], path[600];
+
+	OgStart("3", dir, sizeof(dir));
+	og_speed = 22050;
+	snprintf(path, sizeof(path), "%s/good.ogg", dir);
+	OgWrite(path, &og_good);
+	ogg_tracks[2] = strdup(path);
+	snprintf(path, sizeof(path), "%s/bad.ogg", dir);
+	OgWrite(path, &og_damaged[0]);
+	for (int i = 3; i <= 10; i++)
+	{
+		ogg_tracks[i] = strdup(path);
+	}
+	ogg_maxfileindex = 10;
+
+	for (int i = 0; i < 40; i++)
+	{
+		OGG_PlayTrack(va("%d", 3 + i % 8), false, true);
+		paintedtime = s_rawend;
+		OGG_Stream();
+		T_EQ_INT(OGG_Status(), PLAY);
+		T_EQ_INT(ogg_curfile, 2);
+	}
+	OGG_Shutdown();
+}
+
+TEST(ogg_a_random_track_without_sound_gives_way_to_the_list)
+{
+	static char out[65536];
+	const int status = t_expect_exit(OgOneOfMany, NULL, out, sizeof(out));
+
+	if (status)
+	{
+		t_fail(__FILE__, __LINE__, "status %d: %.1500s", status, out);
+	}
+}
+
 /* where no track can be played there is silence, and the game goes on, in each mode and with the first track by its name */
 TEST(ogg_no_track_can_be_played)
 {
