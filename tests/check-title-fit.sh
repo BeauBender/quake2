@@ -16,7 +16,8 @@ cd "$(dirname "$0")/.."
 export LC_ALL=C
 
 tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
+_ok=0
+trap '_rc=$?; rm -rf "$tmp"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 cc=${CC:-cc}
 
 # try SIZE LITERAL: succeeds when sizeof(LITERAL) <= SIZE
@@ -51,4 +52,5 @@ if try 25 'DISPLAYNAME " " YQ2VERSION " - Metal"' || ! grep -q "does not fit" "$
 	fail=1
 fi
 
+_ok=1
 exit $fail

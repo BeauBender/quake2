@@ -219,7 +219,8 @@ lk_end() {
 	_kg= _kr= _kp=
 }
 cleanup() { lk_end; if [ -n "$W" ]; then chmod -R u+rwx "$W" 2> /dev/null; rm -rf "$W"; fi; }
-trap cleanup EXIT
+_ok=0
+trap '_rc=$?; cleanup; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 trap 'cleanup; exit 130' INT
 trap 'cleanup; exit 143' TERM
 trap 'cleanup; exit 129' HUP
@@ -1222,15 +1223,17 @@ open(sys.argv[2], "w").write(s.replace(sys.argv[3], sys.argv[4]))' "$here/script
 
 case ${1:-} in
 guard)
-	guard "${2:?usage: $0 guard <root>}"
+	guard "${2:?usage: $0 guard <root>}" && _ok=1
 	exit
 	;;
 probe)
 	probe "${2:?usage: $0 probe <root>}"
+	_ok=1
 	exit 0
 	;;
 pyprobe)
 	pyprobe "${2:?usage: $0 pyprobe <root>}"
+	_ok=1
 	exit 0
 	;;
 '') ;;
@@ -3711,7 +3714,9 @@ for _lm in \
 	set +e^	BENCH_LOCK_OWNED=
 	set +e" \
 	'term^release-in-exit-trap^scripts/bench/core/lock.sh^	bench_lock_release
+	_ok=1
 	exit "$_lh_st"^	trap "cat x/untold.0 2> /dev/null || :; bench_on_exit" EXIT
+	_ok=1
 	exit "$_lh_st"' \
 	"hand^release-errexit^scripts/bench/core/lock.sh^	trap '' INT TERM HUP
 	set +e^	trap '' INT TERM HUP" \
@@ -4047,6 +4052,7 @@ if [ -n "$fails" ]; then
 fi
 if [ -n "$mskip" ]; then
 	echo "$me: ok (guard, probe, the supervisor cases, pyprobe; $nskip mutants made and not run: CHECK_BOUNDED_RUN_MUTANTS=0, no file they edit changed)"
+	_ok=1
 	exit 0
 fi
-echo "$me: ok (guard, $nmut mutants refused, probe, the supervisor cases and their $nsvmut mutants, pyprobe and its 17 mutants)"
+echo "$me: ok (guard, $nmut mutants refused, probe, the supervisor cases and their $nsvmut mutants, pyprobe and its 17 mutants)" && _ok=1

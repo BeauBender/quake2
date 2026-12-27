@@ -30,7 +30,8 @@ root=$(pwd -P)
 unset $(git rev-parse --local-env-vars 2>/dev/null)
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/upscale-report.XXXXXX") || exit 1
-trap 'rm -rf "${tmp:?}"' EXIT
+_ok=0
+trap '_rc=$?; rm -rf "${tmp:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 tmp=$(cd "${tmp:?}" && pwd -P)
 fail=0
 bad() { echo "check-upscale-report: $*"; fail=1; }
@@ -39,6 +40,7 @@ gen="$root/scripts/upscale-report.sh"
 if [ -n "$(cd "${tmp:?}" && git rev-parse --show-toplevel 2>/dev/null)" ]; then
 	[ "${CHECK_UPSCALE_REPORT_REQUIRE:-0}" != 1 ] || { echo "check-upscale-report: CHECK_UPSCALE_REPORT_REQUIRE=1 and the temporary directory is inside a git work tree"; exit 1; }
 	echo "check-upscale-report: skipped: the temporary directory is inside a git work tree"
+	_ok=1
 	exit 0
 fi
 
@@ -217,4 +219,4 @@ if [ "$fail" != 0 ]; then
 	exit 1
 fi
 
-echo "check-upscale-report: OK (a fake run of 3 backends, the refusals, links and names refused, vt without its model, no network or git code)"
+echo "check-upscale-report: OK (a fake run of 3 backends, the refusals, links and names refused, vt without its model, no network or git code)" && _ok=1

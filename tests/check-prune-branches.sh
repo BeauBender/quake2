@@ -40,6 +40,7 @@ for f in "$script" "$wf"; do
 done
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/prune-check.XXXXXX")
 chmod 700 "${tmp:?}"
+_ok=0
 trap 'rm -rf "${tmp:?}"; [ "${_ok:-}" = 1 ] || exit 1' EXIT
 trap 'exit 1' HUP INT TERM
 # no inherited repository variable may point the scratch calls elsewhere

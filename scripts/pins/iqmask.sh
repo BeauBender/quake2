@@ -10,6 +10,8 @@
 # non-zero (imgq exits 2 when a pixel is no material id), the mask it should have made is removed, the region and
 # imgq's first line are named on standard error, and the exit status is 1 after every region was tried.
 set -u
+_ok=0
+trap '_rc=$?; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 export LC_ALL=C
 [ $# -eq 5 ] || { echo "usage: iqmask.sh <imgq> <material frame> <region frame> <prefix> <error file>" >&2; exit 2; }
 imgq=$1 mat=$2 reg=$3 p=$4 err=$5
@@ -37,4 +39,5 @@ fi
 one particles --matmask "$reg" "$p-particles.tga" 5
 one weapon --matmask "$reg" "$p-weapon.tga" 6
 rm -f "$p-solid.tga"
+_ok=1
 exit "$rc"

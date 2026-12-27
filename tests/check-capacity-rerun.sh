@@ -86,6 +86,7 @@ done
 command -v jq > /dev/null 2>&1 || { echo "$me: jq is needed to apply the script's --jq filters" >&2; exit 1; }
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/capacity-rerun-check.XXXXXX")
 chmod 700 "${tmp:?}"
+_ok=0
 trap 'rm -rf "${tmp:?}"; [ "${_ok:-}" = 1 ] || exit 1' EXIT
 trap 'exit 1' HUP INT TERM
 unset GITHUB_STEP_SUMMARY

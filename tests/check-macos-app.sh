@@ -51,7 +51,8 @@ done
 fail=0
 bad() { echo "check-macos-app: $*"; fail=1; }
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/check-macos-app.XXXXXX")
-trap 'rm -rf "${tmp:?}"' EXIT
+_ok=0
+trap '_rc=$?; rm -rf "${tmp:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 jobs=${CHECK_JOBS:-4}
 tree=$tmp/tree
 app=$tree/build/debug/Quake2.app
@@ -255,3 +256,4 @@ accepted "the bundle built again" assert_bundle "$app"
 
 [ "$fail" = 0 ] || exit 1
 echo "check-macos-app: ok ($nmacho Mach-O files of the bundle and $nobj objects for macOS 14.0, shader library: $shaders, build ${elapsed}s)"
+_ok=1

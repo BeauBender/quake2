@@ -461,6 +461,7 @@ objf=$td/obj
 objt=$td/obj.txt
 # A shell error must still refuse; bash 3.2 loses the status in an EXIT
 # trap, so only the normal end of the script may exit 0.
+_ok=0
 trap 'rm -rf "${td:?}"; [ "${_ok:-}" = 1 ] || exit 1' EXIT
 mkdir "$td/objects" || die "refused: cannot create a temporary directory: check that TMPDIR is a folder you can write to, with free space"
 true > "$td/table" || die "refused: cannot create a temporary file"

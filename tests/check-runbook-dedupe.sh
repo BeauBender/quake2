@@ -42,7 +42,8 @@ real=$(pwd -P)
 index=docs/runbook/INDEX.md
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/runbookdedupe.XXXXXX")
 tmp=$(CDPATH='' cd "${tmp:?}" && pwd -P)
-trap 'rm -rf "${tmp:?}"' EXIT
+_ok=0
+trap '_rc=$?; rm -rf "${tmp:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 mkdir -p "${tmp:?}/home/.config"
 
 sg()
@@ -275,4 +276,5 @@ fi
 
 cd "$real"
 [ "$fail" -eq 0 ] && echo "$me: ok"
+_ok=1
 exit "$fail"

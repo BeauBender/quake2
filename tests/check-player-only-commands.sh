@@ -122,7 +122,8 @@ if [ ! -f "$baseline" ] || [ ! -d src ]; then
 fi
 
 tmpd=$(mktemp -d "${TMPDIR:-/tmp}/playeronly.XXXXXX")
-trap 'rm -rf "${tmpd:?}"' EXIT
+_ok=0
+trap '_rc=$?; rm -rf "${tmpd:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 trap 'exit 1' INT TERM
 
 # The writer derivation of 5, in two stages so that a mutant rescans only the
@@ -1090,3 +1091,4 @@ if [ "$failed" -ne 0 ]; then
 fi
 
 echo "check-player-only-commands: ok ($(grep -c '^command \|^local \|^subcommand \|^cvar ' "$baseline") registrations, $(grep -c '^reader ' "$baseline") readers, $(grep -c '^open ' "$baseline") open commands, $(grep -c '^write ' "$baseline") writes, $mutants mutants)"
+_ok=1

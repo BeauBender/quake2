@@ -1633,7 +1633,7 @@ ev_commit() { git -C "$root" rev-parse --short=12 HEAD 2>/dev/null || echo nogit
 # ev_cleanup_trap: on every exit of the subshell that runs it, die included,
 # remove the scratch folder named by wd (never local: bash drops the locals
 # before an EXIT trap runs), keeping the exit status
-ev_cleanup_trap() { wd=""; trap 'ev_rc=$?; [ -z "$wd" ] || rm -rf "${wd:?}"; exit $ev_rc' EXIT; }
+ev_cleanup_trap() { wd=""; _ok=0; trap '_rc=$?; [ -z "$wd" ] || rm -rf "${wd:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT; }
 
 # cmd_evidence and cmd_evidence_publish run in a subshell of their own, so
 # that their EXIT trap removes the scratch folder however they end
@@ -1690,7 +1690,7 @@ cmd_evidence() (
         --meta "compare-exit=$rc" --meta "ref-caption=REFERENCE $ref" --meta "cand-caption=CANDIDATE $renderer" \
         || { rm -rf "${wd:?}"; die "the evidence step failed"; }
     rm -rf "${wd:?}"
-    echo "folder: ${out#"$root"/}"
+    echo "folder: ${out#"$root"/}" && _ok=1
 )
 
 # ev_repo: owner/name of the GitHub repository evidence is published to
@@ -1767,7 +1767,7 @@ cmd_evidence_publish() (
     echo "uploaded ${#ev_files[@]} files to the $tag pre-release of $repo"
     echo
     cat "$wd/body.md"
-    rm -rf "${wd:?}"
+    rm -rf "${wd:?}" && _ok=1
 )
 
 # ---- evidence self-test: no network, no game data --------------------------
@@ -2215,7 +2215,8 @@ cmd_evidence_selftest() {
         PINS_HIDPI
     ev_py selftest
     scratch_outside_git pins-ev
-    trap 'rm -rf "$tmp"' EXIT
+    _ok=0
+    trap '_rc=$?; rm -rf "$tmp"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
     export PINS_STORE="$tmp/store" PINS_EVIDENCE_DIR="$tmp/ev" PINS_EVIDENCE_REPO=example/repo PINS_EVIDENCE_UPLOADER="$tmp/fake-upload"
     # the stand-in uploader: "<it> <repo> <tag> -- <file>..."; keeps a copy of what it was given
     printf '%s\n' '#!/bin/sh' '[ "$3" = -- ] || { echo "fake-upload: no -- before the files" >&2; exit 3; }' \
@@ -4389,7 +4390,8 @@ cmd_selftest() {
     unset PINS_BIN PINS_BASEDIR PINS_DEMO PINS_WIDTH PINS_HEIGHT PINS_EVERY PINS_TIMEOUT PINS_DRYRUN PINS_STORE PINS_DIFF PINS_TRACE PINS_SEED PINS_HIDPI
     unset $(git rev-parse --local-env-vars 2>/dev/null) # nor on an inherited GIT_DIR
     scratch_outside_git pins
-    trap 'rm -rf "$tmp"' EXIT
+    _ok=0
+    trap '_rc=$?; rm -rf "$tmp"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
     export PINS_STORE="$tmp/store"
     diff=$(difftool)
     "$diff" --gen "$tmp/a.tga" 64 48 1 && "$diff" --perturb "$tmp/a.tga" "$tmp/b.tga" 3 && "$diff" --perturb "$tmp/a.tga" "$tmp/c.tga" 60
@@ -4481,3 +4483,4 @@ case "${1:-}" in
     evidence-selftest) cmd_evidence_selftest;;
     *) usage; exit 1;;
 esac
+_ok=1

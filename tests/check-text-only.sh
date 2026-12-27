@@ -35,7 +35,8 @@ S=$PWD/scripts/text-select.sh
 G=$PWD/scripts/test.sh
 I=$PWD/tests/check-identity-env.sh
 T=$(mktemp -d "${TMPDIR:-/tmp}/text-only.XXXXXX") || exit 1
-trap 'rm -rf "${T:?}"' EXIT
+_ok=0
+trap '_rc=$?; rm -rf "${T:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 fails=0
 bad() { echo "$me: $*" >&2; fails=$((fails + 1)); }
 CHECKS=$(bash "$S" --checks) && GLOBS=$(bash "$S" --globs) && [ -n "$CHECKS" ] && [ -n "$GLOBS" ] || { bad "text-select.sh lists nothing"; exit 1; }
@@ -346,4 +347,4 @@ if [ "$fails" -eq 0 ]; then
 fi
 
 [ "$fails" -eq 0 ] || { echo "$me: $fails of $n cases failed" >&2; exit 1; }
-echo "$me: ok, $n cases"
+echo "$me: ok, $n cases" && _ok=1

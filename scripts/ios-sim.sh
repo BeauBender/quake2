@@ -356,7 +356,8 @@ selftest()
 {
 	unset ST_SELF ST_CMD ST_CWD ST_OUTER # set by a case for its own run, never by the caller
 	sroot=$(mktemp -d "${TMPDIR:-/tmp}/ios-sim-selftest.XXXXXX") || die "no scratch directory"
-	trap 'rm -rf "${sroot:?}"' EXIT
+	_ok=0
+	trap '_rc=$?; rm -rf "${sroot:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 	mkdir -p "${sroot:?}/bin" || die "cannot create $sroot/bin"
 	cat > "${sroot:?}/bin/xcrun" <<'EOF'
 #!/bin/bash
@@ -1583,6 +1584,7 @@ EOF
 		exit 1
 	fi
 	echo "ios-sim: selftest: ok ($ncase cases)"
+	_ok=1
 	exit 0
 }
 
@@ -1745,7 +1747,8 @@ cleanup()
 	fi
 	rm -rf "${tmp:?}"
 }
-trap cleanup EXIT
+_ok=0
+trap '_rc=$?; cleanup; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 trap 'on_signal 1' INT TERM HUP
 
 # list_devices <file>: "simctl list devices -j" into <file>.json (bounded,
@@ -2251,6 +2254,7 @@ if [ "$mode" = run ]; then
 	[ "$launcher_bad" = 0 ] || die "the launcher line above fails the run (IOS_SIM_LAUNCHER_CRASH_OK=1 accepts it)"
 	[ "$toggle_bad" = 0 ] || die "a toggle line above fails the run"
 	echo "ios-sim: run ok, $n start(s) (artifacts in $out)"
+	_ok=1
 	exit 0
 fi
 
@@ -2595,4 +2599,4 @@ esac
 printf '%s\n' "ios-sim: ${dev:-no Metal device}" "ios-sim: ${fam:-no family line}" "ios-sim: drawable ${size:-?}, screen ${screen:-?}, frame ${frame:-?}, safe area ${safe:-?}, app.png outside ${out_lit:-?} inside ${in_lit:-?}/${in_n:-?}, against the frame ${ndiff:-?} of ${ncmp:-?} differ (largest ${maxd:-?}), vid_restarts $((${loads:-1} - 1))" \
 	"ios-sim: devices before $(grep -c . "${tmp:?}/udids.before"), after create $(grep -c . "${tmp:?}/udids.created"), after $(grep -c . "${tmp:?}/udids.after")"
 [ "$fail" -eq 0 ] || exit 1
-echo "ios-sim: smoke ok (artifacts in $out)"
+echo "ios-sim: smoke ok (artifacts in $out)" && _ok=1

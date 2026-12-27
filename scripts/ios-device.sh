@@ -286,7 +286,8 @@ selftest()
 {
 	local nfail=0 ncase=0
 	sroot=$(mktemp -d "${TMPDIR:-/tmp}/ios-device-selftest.XXXXXX") || die "no scratch directory"
-	trap 'rm -rf "${sroot:?}"' EXIT
+	_ok=0
+	trap '_rc=$?; rm -rf "${sroot:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 	mkdir -p "${sroot:?}/bin" || die "cannot create $sroot/bin"
 	# the bounded path's supervisor (TASK221): the scratch repository holds
 	# common.sh alone, so it finds scripts/lib here, and every case shares
@@ -826,6 +827,7 @@ Apple Development: no identity found, $cert2" -- sign --identity "Apple Developm
 		exit 1
 	fi
 	echo "ios-device: selftest: ok ($ncase cases)"
+	_ok=1
 	exit 0
 }
 
@@ -1265,7 +1267,8 @@ cleanup()
 	fi 2> /dev/null
 	rm -rf "${tmp:?}"
 }
-trap cleanup EXIT
+_ok=0
+trap '_rc=$?; cleanup; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 trap 'on_signal 1' INT TERM QUIT
 # HUP is trapped too, so one that comes while a command starts stops it
 # (FIX192; the supervisor's fork window is sv_pid's since TASK221); it
@@ -1567,9 +1570,9 @@ deploy()
 }
 
 case $mode in
-sign) do_sign; exit 0 ;;
-install) do_install; exit 0 ;;
-deploy) deploy; exit 0 ;;
+sign) do_sign; _ok=1; exit 0 ;;
+install) do_install; _ok=1; exit 0 ;;
+deploy) deploy; _ok=1; exit 0 ;;
 esac
 
 if ! bounded "$launch_s" "${tmp:?}/launch.out" xcrun devicectl device process launch --device "$device" --terminate-existing "$bid" -- ${engine_args[@]+"${engine_args[@]}"}; then
@@ -1577,4 +1580,5 @@ if ! bounded "$launch_s" "${tmp:?}/launch.out" xcrun devicectl device process la
 	die "devicectl device process launch failed"
 fi
 echo "ios-device: launched $bid"
+_ok=1
 exit 0

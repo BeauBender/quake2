@@ -79,6 +79,8 @@
 # (FIX320: a closed standard output, a full disk); part of it may be there
 # then, so a caller takes the status first.
 set -u
+_ok=0
+trap '_rc=$?; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 set -f
 shopt -s nocasematch
 me=ci-select
@@ -314,15 +316,18 @@ count=0
 if [ "$group" != harness ] && [ "$group" != mutants ]; then
 	emit "$group"
 	printf '%s: %s: %d checks\n' "$me" "$group" "$count" >&2
+	_ok=1
 	exit 0
 fi
 if [ "$changed" = - ]; then
 	if [ "$group" = mutants ]; then
 		printf '%s: mutants: every mutant runs: no list of changed paths (a push, the schedule, or a change that could not be read)\n' "$me" >&2
+		_ok=1
 		exit 0
 	fi
 	emit harness
 	printf '%s: harness: every harness check (%d): no list of changed paths (a push, the schedule, or a change that could not be read)\n' "$me" "$count" >&2
+	_ok=1
 	exit 0
 fi
 [ -f "$changed" ] && [ -r "$changed" ] || die "cannot read the changed paths"
@@ -401,10 +406,12 @@ fi
 if [ "$group" = mutants ]; then
 	if [ -n "$fwhy" ]; then
 		printf '%s: mutants: every mutant runs: %s\n' "$me" "$fwhy" >&2
+		_ok=1
 		exit 0
 	fi
 	mutes
 	printf '%s: mutants: the mutants of %d checks left out for the %d changed paths\n' "$me" "$count" "$np" >&2
+	_ok=1
 	exit 0
 fi
 [ -z "$fwhy" ] || why=$fwhy
@@ -412,9 +419,11 @@ if [ -n "$why" ]; then
 	every=1
 	emit harness
 	printf '%s: harness: every harness check (%d): %s\n' "$me" "$count" "$why" >&2
+	_ok=1
 	exit 0
 fi
 every=0
 emit harness
 printf '%s: harness: %d checks for the %d changed paths\n' "$me" "$count" "$np" >&2
+_ok=1
 exit 0

@@ -120,7 +120,9 @@ fi
 # Mutants: the same scan over a scratch tree with one Homebrew line added in
 # each place CI can run it from; the scan must refuse every one.
 mut=$(mktemp -d)
-trap 'rm -rf "$mut"' EXIT INT TERM
+_ok=0
+trap '_rc=$?; rm -rf "$mut"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
+trap 'rm -rf "$mut"' INT TERM
 mutant_tree()
 {
 	rm -rf "$mut/t"
@@ -416,4 +418,5 @@ for how in gone empty; do
 	done
 done
 [ "$fail" -eq 0 ] && echo "check-removed-deps: ok ($gl_mutants renderer mutants refused)"
+_ok=1
 exit "$fail"

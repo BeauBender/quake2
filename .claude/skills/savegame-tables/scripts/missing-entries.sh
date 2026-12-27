@@ -20,7 +20,8 @@ list_for() {
 status=0
 out="${TMPDIR:-/tmp}/sg-missing.$$"
 pairs="${TMPDIR:-/tmp}/sg-pairs.$$"
-trap 'rm -f "$out" "$pairs"' EXIT
+_ok=0
+trap '_rc=$?; rm -f "$out" "$pairs"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 
 # (list, name) pairs present in gamefunc_list.h; the loader searches only
 # the list that belongs to the field being saved.
@@ -56,4 +57,5 @@ if grep -qx missing "$out"; then
 	grep -vx missing "$out"
 	status=1
 fi
+_ok=1
 exit "$status"

@@ -35,7 +35,8 @@ fi
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/dedupeindex.XXXXXX")
 tmp=$(CDPATH='' cd "${tmp:?}" && pwd -P)
 new=
-trap 'rm -rf "${tmp:?}"; [ -z "$new" ] || rm -f "$new"' EXIT
+_ok=0
+trap '_rc=$?; rm -rf "${tmp:?}"; [ -z "$new" ] || rm -f "$new"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 
 sha=$(git rev-parse --verify -q --end-of-options "$ref^{commit}" 2> /dev/null) || sha=
 case $sha in
@@ -56,6 +57,7 @@ ids='s/^- \[([A-Za-z0-9_-]+)\]\(.*/\1/p'
 sed -n -E "$ids" "$index" | sort | uniq -d > "${tmp:?}/dups"
 if [ ! -s "${tmp:?}/dups" ]; then
 	echo "$me: no duplicated row in $index"
+	_ok=1
 	exit 0
 fi
 
@@ -106,3 +108,4 @@ chmod 644 "$new"
 mv "$new" "$index"
 new=
 echo "$me: kept $ref's row for: $(tr '\n' ' ' < "${tmp:?}/dups")"
+_ok=1
