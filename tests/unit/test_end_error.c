@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2026 Yamagi Quake II contributors
+ * Copyright (C) 2026 Portmanbeau Quake II contributors
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -177,7 +177,7 @@ ee_connect(const char *config)
 	int i;
 
 	no_paks = true; /* a change of the directory would look for hundreds */
-	t_write_file("ee/.local/share/.keep", "", 0);
+	t_write_file("ee/.keep", "", 0);
 	t_write_file("ee/data/baseq2/.keep", "", 0);
 	Com_sprintf(home, sizeof(home), "%s/ee", t_tmpdir());
 	setenv("HOME", home, 1);

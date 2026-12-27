@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2026 Yamagi Quake II contributors
+ * Copyright (C) 2026 Portmanbeau Quake II contributors
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -295,7 +295,7 @@ RTP_SaveRows(const char *cmd, const char *name, const char *const over[RTP_MAXCV
 	{
 		date[0] = '\0';
 	}
-	fprintf(f, "// rt preset %s: Yamagi Quake II %s, %s\n", name, YQ2VERSION, date);
+	fprintf(f, "// rt preset %s: " DISPLAYNAME " %s, %s\n", name, YQ2VERSION, date);
 
 	for (int i = 0; i < VidRules_PresetNum(); i++)
 	{

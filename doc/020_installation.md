@@ -167,8 +167,8 @@ repository at <https://github.com/BeauBender/quake2> is its home only.
 
 Portmanbeau Quake II has optional support for monster footstep sounds. These
 require some custom audio files. Obtain the footsteps archive
-`footsteps.pkz` (upstream Yamagi Quake II hosts it; this repository does
-not) and extract it. Copy the extracted sound directories into the
+`footsteps.pkz` (this repository does not host it; the project that
+[FORK.md](../FORK.md) names does) and extract it. Copy the extracted sound directories into the
 *baseq2/* directory as loose files, or repack them as a `.pak` archive
 and copy that instead.
 This fork does not load `.pkz`, `.pk3` or other ZIP based archives;
@@ -481,7 +481,8 @@ loaded as a mod, and a mod runs code. The window opens only for a start
 through the Finder, the Dock or `open` without arguments; from a terminal or
 a script, missing data is an error message, as before.
 
-`MACOS_BUNDLE_ID` sets the bundle identifier. `MACOS_MIN` (default 14.0) is
+`MACOS_BUNDLE_ID` sets the bundle identifier
+(`io.github.beaubender.portmanbeau`). `MACOS_MIN` (default 14.0) is
 the oldest macOS the bundle is built for: the engine, SDL, the game, the
 renderer and its shaders are compiled for it, and the Info.plist names it.
 These programs are built apart from the plain build, under

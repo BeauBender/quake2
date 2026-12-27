@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2026 Yamagi Quake II contributors
+ * Copyright (C) 2026 Portmanbeau Quake II contributors
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -760,16 +760,17 @@ t_engine_init(void)
 	/* Search path: <tmp>/data and the binary's directory
 	   (FS_BuildRawPath always adds it), never the user's home. <tmp>/data
 	   is the engine's home directory: HOME is <tmp> while the path is
-	   built, and ~/.yq2 there leads to data. So what the engine writes,
+	   built, and T_HOME_FOLDER there leads to data. So what the engine writes,
 	   in baseq2 and in a mod, lands in <tmp>/data. Then the
 	   tests get the user's HOME back, and an engine that takes itself for
 	   one started with -portable. */
 	t_write_file("data/baseq2/.keep", "", 0);
 	snprintf(datadir, sizeof(datadir), "%s/data", t_tmp);
-	snprintf(link, sizeof(link), "%s/.yq2", t_tmp);
+	t_write_file("Library/Application Support/.keep", "", 0);
+	snprintf(link, sizeof(link), "%s/" T_HOME_FOLDER, t_tmp);
 	Q_strlcpy(home, getenv("HOME") ? getenv("HOME") : "", sizeof(home));
 
-	if (symlink("data", link) != 0 || setenv("HOME", t_tmp, 1) != 0)
+	if (symlink("../../data", link) != 0 || setenv("HOME", t_tmp, 1) != 0)
 	{
 		perror("yq2test: the home directory");
 		exit(2);

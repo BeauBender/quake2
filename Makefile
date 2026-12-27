@@ -1,5 +1,5 @@
 # ------------------------------------------------------ #
-# Makefile for the "Yamagi Quake 2 Client"               #
+# Makefile for Portmanbeau Quake II                      #
 #                                                        #
 # Just type "make" to compile the                        #
 #  - Client (quake2)                                     #
@@ -217,6 +217,8 @@ ifeq ($(IOS_SDK), xrsimulator)
 IOS_MIN ?= 1.0
 endif
 IOS_MIN ?= 17.0
+# not the Mac app's: an installed app with another id is another app, and its
+# settings and saves stay behind (TASK392)
 IOS_BUNDLE_ID ?= org.yquake2.quake2
 ifeq ($(IOS_SDK), iphonesimulator)
 IOS_TARGET := arm64-apple-ios$(IOS_MIN)-simulator
@@ -355,7 +357,7 @@ override MACOS_APP_MODE :=
 endif
 ifeq ($(YQ2_OSTYPE), Darwin)
 ifneq ($(IOS_MODE),1)
-MACOS_BUNDLE_ID ?= org.yquake2.quake2
+MACOS_BUNDLE_ID ?= io.github.beaubender.portmanbeau
 MACOS_MIN ?= 14.0
 # the x keeps an empty value from passing as equal to no match
 ifneq (x$(shell printf '%s' '$(subst ',,$(MACOS_MIN))' | LC_ALL=C grep -E -x '[0-9]+(\.[0-9]+){0,2}'),$(if $(MACOS_MIN),x$(MACOS_MIN)))
@@ -758,9 +760,9 @@ cleanall:
 # The client
 ifeq ($(YQ2_OSTYPE), Windows)
 client:
-	@echo "===> Building yquake2.exe"
+	@echo "===> Building portmanbeau.exe"
 	${Q}mkdir -p $(BINDIR)
-	$(MAKE) $(BINDIR)/yquake2.exe
+	$(MAKE) $(BINDIR)/portmanbeau.exe
 	@echo "===> Building quake2.exe Wrapper"
 	$(MAKE) $(BINDIR)/quake2.exe
 
@@ -771,7 +773,7 @@ $(BUILDDIR)/client/%.o: %.c
 	${Q}mkdir -p $(@D)
 	${Q}$(CC) -c $(CFLAGS) $(SDLCFLAGS) $(INCLUDE) -o $@ $<
 
-$(BINDIR)/yquake2.exe : LDFLAGS += -mwindows
+$(BINDIR)/portmanbeau.exe : LDFLAGS += -mwindows
 
 else # not Windows
 
@@ -1542,7 +1544,7 @@ endif
 
 # quake2
 ifeq ($(YQ2_OSTYPE), Windows)
-$(BINDIR)/yquake2.exe : $(CLIENT_OBJS) icon
+$(BINDIR)/portmanbeau.exe : $(CLIENT_OBJS) icon
 	@echo "===> LD $@"
 	${Q}mkdir -p $(@D)
 	${Q}$(CC) $(LDFLAGS) $(BUILDROOT)/icon/icon.res $(CLIENT_OBJS) $(LDLIBS) $(SDLLDFLAGS) -o $@

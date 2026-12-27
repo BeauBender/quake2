@@ -334,6 +334,7 @@ fast check-card-close-labels.sh
 fast check-checkout-current.sh
 fast2 check-ci-map.sh
 fast check-ci-parity.sh
+fast check-compat-names-selftest.sh
 fast check-compat-names.sh
 fast check-coverage-floor.sh
 fast check-create-path-callers.sh
@@ -379,7 +380,9 @@ fast check-metal-struct-copies.sh
 fast check-mode-size.sh
 fast check-no-putenv.sh
 fast check-no-tracked-memory.sh
+fast check-notices.sh
 fast check-outpath-refusal.sh
+fast check-own-folder.sh
 fast check-pin-chars.sh
 fast check-pins-latch.sh
 fast check-pins-prune.sh

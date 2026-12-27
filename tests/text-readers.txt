@@ -90,6 +90,7 @@ tests/check-menu-audit.sh|1|grep -rhoE '[Cc]var[A-Za-z_]*\("[A-Za-z0-9_]+"' src 
 tests/check-metal-struct-copies.sh|1|cp -R ...|src/client/refresh
 tests/check-metalfx-report.sh|3|cp -R ...|reports of the self-test
 tests/check-metalfx-report.sh|2|doc|mutants of a variable
+tests/check-own-folder.sh|1|find . -mindepth 1 ...|the scratch home of the test
 tests/check-pins-prune.sh|1|find "$R" "$V" ...|stores of the self-test
 tests/check-pins-prune.sh|3|git ...|a scratch repository, a mutant and a message
 tests/check-player-only-commands.sh|1|cat "${1:?}"/*|its scan of src/
