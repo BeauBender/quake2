@@ -38,6 +38,7 @@
 #define M_Init tm_Init
 #define M_Menu_Main_f tm_Menu_Main_f
 #define M_UpscalePageShown tm_UpscalePageShown
+#define M_PreviewShown tm_PreviewShown
 #define Touch_Supported tm_Touch_Supported
 #include "../../src/client/menu/menu.c"
 #include "../../src/client/input/header/input.h"

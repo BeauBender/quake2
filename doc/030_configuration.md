@@ -37,9 +37,9 @@ brings your own switches back. "all light" keeps them too. "amounts..." opens th
 "water ripple". "tuning..." has the debug views and the comparison of two
 sets of values, and "optimizer..." looks for the settings that reach a
 frame rate. "reset ray tracing" asks first, then puts every row of both
-pages back to its default. The 3D view behind
-the pages is not dimmed, so the effect can be judged while it is
-changed. Every value is saved with the configuration. The row is
+pages back to its default. The 3D view beside the rows is not dimmed, so
+the effect can be judged while it is changed (see "The picture beside the
+rows" below). Every value is saved with the configuration. The row is
 greyed, and shut, under another renderer (a library of your own). On a device without ray
 tracing it is greyed too, but its page can be looked at. Under "all light" the switches that
 it decides are greyed, and so is a row while its effect is off, each with its reason on
@@ -135,6 +135,33 @@ graphics preset that you applied needs it (see below). "fullscreen window"
 has the size of the desktop, so it sets the resolution to that too (`r_mode -2`), and that
 stays if you later go back to a window. A value set in the console, by a
 configuration file or by a server is not asked about.
+
+### The picture beside the rows
+
+On the Video page and the pages behind it (but the optimizer's) the rows
+stand on a black panel, and the rest of the window shows the game's view,
+not dimmed, with the settings as they are now. It is a still picture: a
+moment after a change it is drawn anew, and a menu that you leave alone
+draws nothing. It shows neither motion nor speed. On a Mac and on an iPad
+held sideways the panel is at the left, on a phone held sideways between the
+touch buttons, and on a device held upright at the top. In a window less
+than 640 units of the interface size wide, or where the touch buttons leave
+no room, the page looks as it did before: over the whole window, and dimmed.
+
+A line under the picture says what it shows:
+
+* "as set now": the settings that are in force.
+* "Enter shows Quality": you chose a preset, and the rows show it already,
+  the picture not yet. Enter on the row of the preset (A on a gamepad)
+  applies it, and the page stays. With a finger "tap here for Quality", on a
+  Vision Pro "pinch here for Quality": anywhere on the picture. With the
+  cursor on another row it says "not Quality yet; Enter on its row". Leaving
+  the page applies the preset too, as before.
+* "Enter ends the run for Quality": the same, but the renderer starts again
+  for it, which ends the run that makes textures.
+* "as set now; the rest on leaving": a setting such as "brightness" waits
+  until you leave the page.
+* "start a game to see it here": no game runs, and it is black there.
 
 ### Graphics presets
 
@@ -267,8 +294,8 @@ on; the second starts it. It plays a demo as fast as it goes for at most 15
 seconds, in one look of its own, and then opens the page again with the
 result ("0.43 of an M6"). Escape, the menu button of a controller or of the
 touch controls, or a tap stops it; then none of your settings has changed. It writes none of
-your settings: where a preset would be another look now, its line says "pick
-it again to fit". A phone or a tablet is slower when it is warm, so measure
+your settings: where a preset would be another look now, its line says
+"aims at 60 fps; Enter fits it again". A phone or a tablet is slower when it is warm, so measure
 again after you have played for a while if the frame rate has dropped; the
 last result counts. Measure at the screen or window size that you play at.
 It is greyed on a device without ray tracing, where all three presets are the

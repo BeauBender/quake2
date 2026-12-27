@@ -184,6 +184,7 @@ static int restarts;	/* the restarts of the renderer asked for */
 void VID_Restart_f(void) { restarts++; }
 static int messages;
 void M_ShowMessage(const char *t) { (void)t; messages++; }
+qboolean M_BoxOpen(void) { return false; }
 static char cbuf_last[128];	/* TASK195: the last command queued */
 static qboolean cbuf_full;	/* the console's buffer has no room for a line */
 qboolean Cbuf_Fits(size_t len) { (void)len; return !cbuf_full; }
@@ -3877,6 +3878,7 @@ TurnKeep(turnkept_t *k, const menuframework_s *m)
 	memset(k, 0, sizeof(*k));
 	memcpy(&k->m, m, sizeof(*m));
 	k->m.x = k->m.y = k->m.placed_width = k->m.placed_height = 0;
+	memset(&k->m.placed_frame, 0, sizeof(k->m.placed_frame));
 	k->m.placed_scale = 0;
 	for (int i = 0; i < m->nitems; i++)
 	{
