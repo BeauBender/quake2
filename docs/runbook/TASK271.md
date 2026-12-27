@@ -1,12 +1,56 @@
-# TASK271: each harness check names the files its mutants use (slice 1 of 2)
+# TASK271: four harness checks name the files their mutants use
 
-This is slice 1 of 2 (issue 951; the pull request says `Refs`, not `Closes`).
-Two of the four harness checks, `check-bounded-run` and `check-metalfx-report`,
-are being changed by other lanes, so this slice covers `check-require-guards`
-and `check-bench` only. Slice 2 gives the other two the same mode, after those
-lanes merge.
+Issue 951, in two halves. The first gave `check-require-guards` and
+`check-bench` their lists. The second, next below, gave `check-bounded-run`
+and `check-metalfx-report` theirs, and holds `check-ref-metal` to the map. What
+follows it is the record of the first half, as it was then.
 
-## What changed
+## The second half
+
+- `tests/check-bounded-run.sh --mutant-inputs` prints 32 paths and
+  `tests/check-metalfx-report.sh --mutant-inputs` 34, each in less than a
+  second. The mode runs no mutant and makes no scratch directory.
+- The list is held to the mutants by where they run, not by a comparison at the
+  end. A run copies the listed files into a scratch tree, and the mutants
+  are made and run from that tree. A file that a helper edits or reads in the
+  checkout and that is not listed is missing there, and the run fails. With
+  the mutants switched off, `tests/check-bounded-run.sh` still makes 125 edits
+  and `tests/check-metalfx-report.sh` 150, from that tree, and runs none; the
+  three copies of `check-metalfx-report` itself are left out then.
+  - `check-metalfx-report` works on that tree from its start. Its mutant
+    `input-unlisted` is a copy of the check whose list lacks
+    `scripts/lib/outpath.py`; it fails at the copy of that file.
+  - `check-bounded-run` works on it from the end of the guard's mutants. The
+    probe of the callers (`pins.sh`, `ios-device.sh`, `ios-sim.sh`) has no
+    mutant and stays on the checkout. A guard mutant is refused when its file is
+    not listed; `input-unlisted` tries that with `scripts/setup.sh`.
+- Not listed: the other files of `scripts/` that the guard scans in a guard
+  mutant's copy. Only a finding in the edited file counts for the mutant, and the
+  `harness check-bounded-run.sh scripts/*` line runs the guard itself.
+- `tests/check-ci-map.sh` does not show that a listed file is used. A list that
+  is too long costs mutant runs.
+- `tests/check-ci-map.sh` reads these two lists in place of the scrape, and asks
+  a check for its list only where the line that serves the mode stands in it.
+  Seven mutants: for `check-bounded-run` an edited file and a read one with their
+  glob dropped, and a list that grew; for `check-metalfx-report` an edited and a
+  read one, and a check without the mode; for `check-ref-metal` the file that it
+  sources. The scratch copy of what the static rules read is gathered once and
+  then copied, not gathered for each mutant.
+- `check-ref-metal` has no such list. `mutfiles` reads from its source each file
+  that it names by its path, in full or under `$rm_dir`. A file whose name the
+  check puts together, or that it copies with a whole directory, is not seen: for
+  those its lines in the map are still kept by hand.
+
+`tests/check-ci-map.sh` refused the map without a `mutants` glob for these four
+files, which it did not have before:
+
+- `scripts/pins/scenarios/world-metalfx3.cfg` and
+  `scripts/pins/scenarios/world-metalfx-interp.cfg`: the case `e2e-own-line`
+  records them, and two mutants run on it;
+- `.gitignore`: the copies of `check-metalfx-report` read it;
+- `tests/lib/sanitize.sh`: `check-ref-metal` sources it.
+
+## What changed in the first half
 
 - `tests/check-require-guards.sh --mutant-inputs` and
   `tests/check-bench.sh --mutant-inputs` print, one repo-relative path per
