@@ -2056,9 +2056,8 @@ TEST(joy_the_players_sensitivity_is_saved)
 	{
 		const tj_own_t *own = &tj_owns[n / 4 / ARRLEN(before)];
 		const char *line = before[(n / 4) % ARRLEN(before)];
-		const qboolean named = line && strstr(line, "pitch") != NULL;
-		/* the sign of a server's that named the speed goes, with the player's (FIX443) */
-		const float sign = named ? 1.0f : Q_signf(atof(own->speeds[1]));
+		/* also where a server named the speed: its sign goes, and the player's stays (TASK379) */
+		const float sign = Q_signf(atof(own->speeds[1]));
 		int preset = 6;
 
 		tj_start(own);
@@ -2168,9 +2167,9 @@ TEST(joy_a_servers_number_does_not_skip_the_question)
 			T_CHECK(tj_row() == &s_options_joy_slider);
 			tm_leave(p, false);
 			tj_update();
-			/* the sign of a server's that named the speed goes, with the player's (FIX443) */
-			tj_in_force(__LINE__, 3, (line == p3) ? 1 : -1);
-			tj_saved(__LINE__, "3", tj_texts(3, (line == p3) ? 1 : -1));
+			/* the player's own sign, also where a server named the speed (TASK379) */
+			tj_in_force(__LINE__, 3, -1);
+			tj_saved(__LINE__, "3", tj_texts(3, -1));
 			continue;
 		}
 

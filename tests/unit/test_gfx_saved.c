@@ -2646,6 +2646,8 @@ void Key_Init(void);	/* the suite's keys, whose binds it writes, and not this fi
 extern char datadir[MAX_OSPATH];
 extern qboolean is_portable;
 
+static const char *gs_run_game;	/* "+set game" of the runs, or NULL */
+
 /* an engine's start up to its configuration, from gs_run/data and with gs_run as the home directory */
 static void
 gs_engine_files(void)
@@ -2659,6 +2661,10 @@ gs_engine_files(void)
 	is_portable = false;
 	Sys_ForgetHomeDir();
 	FS_ShutdownFilesystem();
+	if (gs_run_game)
+	{
+		Cvar_FullSet("game", gs_run_game, CVAR_LATCH | CVAR_SERVERINFO);
+	}
 	Com_sprintf(datadir, sizeof(datadir), "%s/data", home);
 	FS_InitFilesystem();
 	Key_Init();
@@ -2783,6 +2789,53 @@ gs_run_saved(void)
 	text[fread(text, 1, sizeof(text) - 1, f)] = '\0';
 	fclose(f);
 	return text;
+}
+
+/*
+ * TASK379, AR-3 of the review of 2026-12-27: the limit that doc/040_cvarlist.md names at vid_gl3_taken, and what it costs. A
+ * mod's config.cfg from before the mark has its OpenGL 3.2 settings taken over by a start in the mod. Entered in a running
+ * game, they are not, and the file that is written there has the mark and none of them: they are gone, but for one that is
+ * typed again. Not a wish: who mends it changes this test.
+ */
+TEST(old_renderers_settings_of_a_mod_that_a_running_game_enters)
+{
+	static const char *const old = "set gl3_particle_size \"60\"\nset gl3_intensity \"1.8\"\n"
+		"set gl3_particle_fade_factor \"3\"\nset gl3_intensity_2D \"2\"\nset gl3_usefbo \"0\"\n";
+	static const gsrun_t in_mod[] = { { "metal", NULL, "60 1.8" }, { "metal", NULL, "60 1.8" } };
+	static const gsrun_t enters = { "metal", "set game gsmod\n", "40 2" };
+	static const gsrun_t after = { "metal", NULL, "40 2" };
+	const char *const mods = va("%s/gs_run/" T_HOME_FOLDER "/gsmod/config.cfg", t_tmpdir());
+	char home[MAX_OSPATH], saved[MAX_OSPATH];
+	static char text[65536];
+	FILE *f;
+
+	Q_strlcpy(saved, mods, sizeof(saved));
+	Com_sprintf(home, sizeof(home), "%s/gs_run/" T_HOME_FOLDER "/baseq2/config.cfg", t_tmpdir());
+	remove(home);
+	gs_run_file("autoexec.cfg", "");
+	gs_run_file("config.cfg", "");
+	t_write_file("gs_run/data/gsmod/config.cfg", old, (int)strlen(old));
+
+	gs_run_game = "gsmod";
+	gs_runs(in_mod, ARRLEN(in_mod));
+	T_CHECK(!remove(saved));
+
+	gs_run_game = NULL;
+	gs_runs(&enters, 1);
+	T_REQUIRE((f = fopen(saved, "r")) != NULL);
+	text[fread(text, 1, sizeof(text) - 1, f)] = '\0';
+	fclose(f);
+	T_CHECK(strstr(text, "set vid_gl3_taken \"1\"") != NULL);
+	for (int i = 0; i < (int)ARRLEN(taken_over); i++)
+	{
+		T_CHECK(!strstr(text, va("set %s ", taken_over[i].old)));
+	}
+
+	gs_run_game = "gsmod";
+	gs_runs(&after, 1);
+	gs_run_game = NULL;
+	remove(saved);
+	remove(home);
 }
 
 /* TASK382: Metal does not start at the one start that takes the settings over: the engine ends with the configuration as it
@@ -3455,6 +3508,66 @@ TEST(try_leftovers_of_slice_d)
 		VID_MenuTick();
 		gs_menu->draw(gs_menu);
 		T_EQ_STR(gs_saved("r_anisotropic"), "4");
+		gs_set(false, "r_anisotropic", "0");
+	}
+	gs_teardown();
+}
+
+/*
+ * TASK379: a line writes a setting in the very frame of a step on its row, before the renderer draws. That is no refusal:
+ * the line's value stays, whose it is, over the player's step, and no message comes. draws: a line of the frame draws, as a
+ * level's loading does. As the pages are left the step is the player's again (MineLeave).
+ */
+TEST(vidapply_a_line_in_the_frame_of_a_step_is_no_refusal)
+{
+	enum { SERVER, GAME, PLAYER, LINES };
+
+	gs_commands();
+	for (int n = 0; n < LINES * 2 * 2; n++)
+	{
+		const int by = n % LINES, draws = n / LINES % 2, servers = n / LINES / 2;
+		const int fails = t_failures();
+
+		if (by == PLAYER && draws && !servers)
+		{
+			continue;	/* not told from a refusal in the line that draws: record 0021 */
+		}
+		if (servers)
+		{
+			gs_server_runs("mylib", "r_anisotropic", "4");
+		}
+		else
+		{
+			gs_open("mylib");
+			gs_leave();
+			gs_set(false, "r_anisotropic", "4");
+			gs_restart();
+			M_Menu_Video_f();
+		}
+		cls.key_dest = key_menu;
+		gs_said[0] = '\0';
+		gs_aniso();
+		T_CHECK(Menu_SlideItem(gs_menu, 1));
+		T_EQ_STR(gs_saved("r_anisotropic"), "8");
+
+		(by == SERVER ? Cbuf_AddServerText : by == GAME ? Cbuf_AddGameText : Cbuf_AddText)("set r_anisotropic 2\n");
+		Cbuf_Execute();
+		if (draws)
+		{
+			gs_line(by != PLAYER, "t_gs_draw\n");
+		}
+		VID_MenuTick();
+		gs_menu->draw(gs_menu);
+		T_EQ_STR(Cvar_VariableString("r_anisotropic"), "2");
+		T_EQ_STR(gs_said, "");
+		T_EQ_STR(gs_saved("r_anisotropic"), (by == PLAYER) ? "2" : GS_UNSAVED);
+		T_EQ_STR(Cvar_ServerReplaced("r_anisotropic"), (by == PLAYER) ? "" : "8");
+		gs_force_off();
+		T_EQ_STR(gs_saved("r_anisotropic"), (by == PLAYER) ? "2" : "8");
+		if (t_failures() != fails)
+		{
+			printf("  line %d, draws %d, over a server's %d\n", by, draws, servers);
+		}
 		gs_set(false, "r_anisotropic", "0");
 	}
 	gs_teardown();

@@ -1188,6 +1188,29 @@ Cvar_FreeBorrowed(cvar_borrowed_t **b)
 	Z_Free(gone);
 }
 
+/*
+ * The player's own value of a cvar, for a file that they save: the one that
+ * waits while the cvar is borrowed, or else the one in force. Under a server's
+ * it is the one that this replaced, "" if none is known. The string is valid
+ * until the next write of that cvar.
+ */
+const char *
+Cvar_OwnString(const char *var_name)
+{
+	const cvar_borrowed_t *b;
+
+	var_name = Cvar_CheckReplacement(var_name, false);
+	b = *Cvar_FindBorrowed(var_name);
+
+	if (b && b->value)
+	{
+		return (b->owner == TEXT_PLAYER) ? b->value : b->replaced;
+	}
+
+	return Cvar_ServerWrote(var_name) ? Cvar_ServerReplaced(var_name) :
+		Cvar_VariableString(var_name);
+}
+
 /* how often a server's line has changed a cvar that was borrowed then */
 int
 Cvar_LentWrites(void)
@@ -1803,15 +1826,17 @@ Cvar_SetValueFrom(const char *var_name, float value, const char *from)
 }
 
 /*
- * The number of a cvar that is the player's own: the one in force, or over
- * a server's the one that config.cfg keeps, or else the default. For what a
- * menu's item does not show of a number, its sign say (FIX443, FIX482).
+ * The number of a cvar that is the player's own: the one in force, or under a
+ * server's the one that this replaced, whether config.cfg has it (a derived
+ * one) or not (a named one), or else the default. For what a menu's item does
+ * not show of a number, its sign say (FIX443, FIX482), and for what a step
+ * would write over (TASK384).
  */
 float
-Cvar_OwnNumber(const char *var_name)
+Cvar_PlayersNumber(const char *var_name)
 {
 	const cvar_t *var = Cvar_FindVar(var_name);
-	const char *kept = Cvar_KeptValue(var_name);
+	const char *replaced = Cvar_ServerReplaced(var_name);
 
 	if (!var)
 	{
@@ -1819,20 +1844,7 @@ Cvar_OwnNumber(const char *var_name)
 	}
 
 	return !Cvar_ServerWrote(var_name) ? var->value :
-		(float)strtod(kept ? kept : var->default_string, (char **)NULL);
-}
-
-/*
- * The number that the player gave a cvar, or the default: also one that a
- * server's line named, which config.cfg does not have then and Cvar_OwnNumber
- * does not say. For what a step of a menu's item would write over (TASK384).
- */
-float
-Cvar_PlayersNumber(const char *var_name)
-{
-	const char *replaced = Cvar_ServerReplaced(var_name);
-
-	return replaced[0] ? (float)strtod(replaced, (char **)NULL) : Cvar_OwnNumber(var_name);
+		(float)strtod(replaced[0] ? replaced : var->default_string, (char **)NULL);
 }
 
 /*
@@ -2439,11 +2451,31 @@ Cvar_Inc_f(void)
 static void
 Cvar_ResetVar(cvar_t *var)
 {
-	const cvar_serverdefault_t *d;
+	const cvar_serverdefault_t *d = Cvar_FindServerDefault(var->name);
 	const char *was = var->latched_string ? var->latched_string : var->string;
 	const qboolean changed = strcmp(was, var->default_string) != 0;
 	const int before = Cvar_ServerWrote(var->name);
+	cvar_borrowed_t *b = *Cvar_FindBorrowed(var->name);
 	int owner;
+
+	/* the default will wait (Cvar_WaitsForGiveBack), and is whose it is there
+	   too, as below (TASK379) */
+	if (b && b->value && Cvar_Writer() == WRITER_PLAYER)
+	{
+		const qboolean waits = strcmp(b->value, var->default_string) != 0;
+
+		Cvar_SetVar(var, var->default_string, false);
+
+		if (waits && d && !strcmp(d->value, var->default_string) &&
+			!strcmp(b->value, var->default_string))
+		{
+			b->owner = Cvar_KeptOwner(d->owner);
+			b->replaced[0] = '\0';
+			b->kept = false;
+		}
+
+		return;
+	}
 
 	Cvar_SetVar(var, var->default_string, false);
 	was = var->latched_string ? var->latched_string : var->string;
@@ -2453,8 +2485,6 @@ Cvar_ResetVar(cvar_t *var)
 	{
 		return;
 	}
-
-	d = Cvar_FindServerDefault(var->name);
 
 	/* a default a server line created is the server's value: the
 	   reset leaves the cvar the server's (FIX168), and another server's
