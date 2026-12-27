@@ -2,8 +2,10 @@
 
 This guide shows how Portmanbeau Quake II should be packaged and what
 assumptions the games makes regarding binary and game data locations.
-This fork publishes no binary packages and targets Apple platforms only;
-the notes below describe the layout of a `make` build on macOS.
+This fork targets Apple platforms only. The one package that it makes is
+[the Mac download](#the-mac-download), a disk image; where a player finds it
+is under [Getting the game](020_installation.md#getting-the-game). The notes
+below describe the layout of a `make` build on macOS.
 
 Executables have no file extensions and libraries are given with the
 *.dylib* extension.

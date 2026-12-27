@@ -2,9 +2,25 @@
 
 This guide shows how to install Portmanbeau Quake II from scratch, for
 both the full and the demo version. Only Apple platforms are built and
-tested by this fork: macOS, iOS, iPadOS, tvOS and visionOS. It publishes no
-binary packages, so the game is built from source (see below). The game
+tested by this fork: macOS, iOS, iPadOS, tvOS and visionOS. The game
 data is the same on every platform.
+
+
+## Getting the game
+
+* **On a Mac, to play:** the download is on the page
+  [Releases](https://github.com/BeauBender/quake2/releases), as "Portmanbeau
+  Quake II" with a version number. Its file ends in *.dmg*. If there is no such
+  entry, there is no download yet. The entry "Pull request evidence" has pictures
+  for reviews and is not the game. [How to play](../README.md#how-to-play) has the
+  steps to open the app. It needs no Xcode.
+* **On a Mac, from source:** see
+  [Compiling from source](#compiling-from-source) and
+  [A macOS app bundle](#a-macos-app-bundle-and-game-mode).
+* **iPhone, iPad, Apple TV and Vision Pro:** there is no download. For an iPhone
+  or iPad you build the app and sign it yourself, see
+  [Running on an iPhone or iPad](#running-on-an-iphone-or-ipad). On Apple TV and
+  Vision Pro the game runs in Apple's simulators only.
 
 
 ## Game data on a Mac
@@ -317,8 +333,9 @@ The MD5 checksums of the pakfiles are:
 
 ## Executables
 
-This fork publishes no binary packages. Compile it from source, see
-below. The build writes everything to the *release/* directory (*debug/*
+The Mac download is one app with all of its parts inside, see
+[Getting the game](#getting-the-game). This part is about the plain programs,
+which you compile from source, see below. The build writes everything to the *release/* directory (*debug/*
 with `DEBUG=1`); the executable finds its renderer library and its
 game library next to itself, in the same directory, so copy everything from
 *release/* into one directory, for example the game data directory created

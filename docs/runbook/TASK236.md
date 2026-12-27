@@ -14,7 +14,7 @@ configuration and multiplayer text stays. One commit per file.
 - `doc/020_installation.md`: removed the Windows and Linux/BSD "Download and Extract the
   Executables" sections, the Defender note, the Linux/BSD/Solaris/Haiku package commands, the
   MinGW and `gmake` build text, the `cdparanoia` shell-script ripper (Linux package tooling) and
-  the "Windows release" footstep note. Added: this fork publishes no binaries, the build lives in
+  the "Windows release" footstep note. Added: a sentence on binaries (replaced by DOCS7), the build lives in
   `release/`, the data search order (home, binary directory, `-datadir`, systemwide if set, `game`
   mods first: `CLAUDE.md`), the macOS build (Xcode toolchain, vendored SDL3, `make ref_metal`,
   `METAL_SHADERS=no`, `make config`) and the `-portable` run line. The iOS, tvOS, visionOS and
