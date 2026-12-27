@@ -34,7 +34,7 @@ void IN_GetClipboardText(char *out, size_t n);
 int IN_SetClipboardText(const char *s);
 
 static void Action_Draw(menuaction_s *a);
-static void Menu_DrawStatusBar(const char *string);
+static void Menu_DrawStatusBar(const menuframework_s *menu, const char *string);
 static void MenuList_Draw(menulist_s *l);
 static void Separator_Draw(menuseparator_s *s);
 static void Slider_Draw(menuslider_s *s);
@@ -465,9 +465,154 @@ Menu_AdjustCursor(menuframework_s *m, int dir)
 	}
 }
 
+menupreview_t menu_preview;
+
+#define PANEL_WIDTH 328	/* 41 letters: the 320 units of a page's rows, and a half letter on each side */
+#define PANEL_HEIGHT 240	/* a page with its title and its help line, as in the smallest frame */
+#define PREVIEW_WIDTH 640	/* the least width of a frame with the panel at a side, and */
+#define PREVIEW_HEIGHT 120	/* the least height of the view under a panel at the top */
+#define PREVIEW_ATTOP(k) ((k)->y <= 0)
+
+void
+Menu_PreviewPlace(menupreview_t *p, int w, int h, float scale, const menurect_t *keys, int nkeys)
+{
+	const int width = (int)(PANEL_WIDTH * scale), height = (int)(PANEL_HEIGHT * scale);
+	int left = 0, right = w, low = h, top = 0, bottom, x = 0;
+
+	memset(p, 0, sizeof(*p));
+
+	/* the keys of the pad: the d-pad at one side, OK and Back at the other, and the highest of them. One at the very top is
+	   the console's (PREVIEW_ATTOP) */
+	for (int i = 0; i < nkeys; i++)
+	{
+		const menurect_t *k = &keys[i];
+
+		if (PREVIEW_ATTOP(k))
+		{
+			continue;
+		}
+
+		low = Q_min(low, k->y);
+
+		if (k->x + k->w / 2 < w / 2)
+		{
+			left = Q_max(left, k->x + k->w);
+		}
+		else
+		{
+			right = Q_min(right, k->x);
+		}
+	}
+
+	bottom = h;
+
+	if (h > w)
+	{
+		if (w < 320 * scale)
+		{
+			return;
+		}
+
+		p->panel.w = w;
+	}
+	else
+	{
+		if (w < PREVIEW_WIDTH * scale)
+		{
+			return;
+		}
+
+		p->panel.w = width;
+
+		if (left > 0 || right < width)
+		{
+			const qboolean between = right - left >= width;
+
+			/* a phone's frame is wide and low: between the keys the page has all of its height */
+			if (low >= height && !(between && w * 10 >= h * 17))
+			{
+				bottom = low;	/* over the keys */
+			}
+			else if (between)
+			{
+				x = Q_max(left, Q_min((w - width) / 2, right - width));
+			}
+			else
+			{
+				return;
+			}
+		}
+	}
+
+	/* the rows start under a key at the top, the console's */
+	for (int i = 0; i < nkeys; i++)
+	{
+		const menurect_t *k = &keys[i];
+
+		if (PREVIEW_ATTOP(k) && k->x < x + p->panel.w && k->x + k->w > x)
+		{
+			top = Q_max(top, k->y + k->h);
+		}
+	}
+
+	if (h > w)
+	{
+		bottom = top + height;
+
+		if (low - bottom < PREVIEW_HEIGHT * scale)
+		{
+			return;
+		}
+
+		p->view[p->nviews++] = (menurect_t){ 0, bottom, w, h - bottom };
+	}
+	else
+	{
+		if (bottom - top < height)
+		{
+			return;
+		}
+
+		if (x > 0)
+		{
+			p->view[p->nviews++] = (menurect_t){ 0, 0, x, h };
+		}
+
+		p->view[p->nviews++] = (menurect_t){ x + width, 0, w - x - width, h };
+	}
+
+	p->panel = (menurect_t){ x, 0, p->panel.w, bottom };
+	p->rows = (menurect_t){ x, top, p->panel.w, bottom - top };
+
+	/* the words: in the wider part of the view */
+	p->line = p->view[(p->nviews > 1 && p->view[1].w >= p->view[0].w) ? 1 : 0];
+
+	for (int i = 0; i < nkeys; i++)
+	{
+		const menurect_t *k = &keys[i];
+
+		if (!PREVIEW_ATTOP(k) && k->x < p->line.x + p->line.w && k->x + k->w > p->line.x)
+		{
+			p->line.h = Q_min(p->line.h, k->y - p->line.y);
+		}
+	}
+
+	p->on = 1;
+}
+
+qboolean
+Menu_Frame(const menuframework_s *menu, menurect_t *r)
+{
+	const qboolean panel = menu->preview && menu_preview.on;
+
+	*r = panel ? menu_preview.rows : (menurect_t){ 0, 0, VID_WIDTH, VID_HEIGHT };
+	return panel;
+}
+
 static void
 Menu_Placed(menuframework_s *menu)
 {
+	Menu_Frame(menu, &menu->placed_frame);
 	menu->placed_width = VID_WIDTH;
 	menu->placed_height = VID_HEIGHT;
 	menu->placed_scale = SCR_GetMenuScale();
@@ -479,11 +624,13 @@ Menu_Center(menuframework_s *menu)
 	const int gap = Menu_TitleGap(menu), top = gap ? ((menucommon_s *)menu->items[0])->y : 0;
 	int height;
 	float scale = SCR_GetMenuScale();
+	menurect_t in;
 
+	Menu_Frame(menu, &in);
 	height = ((menucommon_s *)menu->items[menu->nitems - 1])->y;
 	height += 10 - top + gap;
 
-	menu->y = (int)((VID_HEIGHT / scale - height) / 2) + gap - top;
+	menu->y = (int)(in.y / scale + (in.h / scale - height) / 2) + gap - top;
 	Menu_Placed(menu);
 }
 
@@ -516,7 +663,10 @@ Menu_TitleGap(const menuframework_s *menu)
 void
 Menu_LayoutColumns(menuframework_s *menu)
 {
-	menu->x = (int)(VID_WIDTH / 2 - 8 * SCR_GetMenuScale());
+	menurect_t in;
+
+	Menu_Frame(menu, &in);
+	menu->x = (int)(in.x + in.w / 2 - 8 * SCR_GetMenuScale());
 	Menu_Center(menu);
 }
 
@@ -524,6 +674,13 @@ void
 Menu_LayoutLeft(menuframework_s *menu)
 {
 	const int least = (int)(152 * SCR_GetMenuScale()), x = (int)(VID_WIDTH * 0.30f);
+	menurect_t in;
+
+	if (Menu_Frame(menu, &in))
+	{
+		Menu_LayoutColumns(menu);
+		return;
+	}
 
 	menu->x = (x > least) ? x : least;
 	Menu_Center(menu);
@@ -543,6 +700,8 @@ Menu_Layout(menuframework_s *menu)
  * Places the menu again if the window or the menu scale is not the one it
  * was placed for (FIX207): a device turned or folded, a vid_restart at
  * another size (no desktop window is resized by hand), r_menuscale set.
+ * The same where the panel of a Video page moved, came or went (Menu_Frame):
+ * a gamepad that is connected takes the touch pad away.
  * Only places change, so what the player chose or typed stays.
  */
 void
@@ -550,9 +709,12 @@ Menu_FollowWindow(menuframework_s *menu)
 {
 	float part;
 	int rest;
+	menurect_t in;
+
+	Menu_Frame(menu, &in);
 
 	if (!menu->placed_width || ((menu->placed_width == VID_WIDTH) &&
-		(menu->placed_height == VID_HEIGHT) &&
+		(menu->placed_height == VID_HEIGHT) && !memcmp(&menu->placed_frame, &in, sizeof(in)) &&
 		(menu->placed_scale == SCR_GetMenuScale())))
 	{
 		return;
@@ -578,10 +740,13 @@ Menu_Draw(menuframework_s *menu)
 	int i;
 	menucommon_s *item;
 	float scale = SCR_GetMenuScale();
+	menurect_t in;
+
+	Menu_Frame(menu, &in);
 
 	if (menu->title && menu->nitems)
 	{
-		Menu_DrawString((int)((VID_WIDTH - (int)strlen(menu->title) * 8 * scale) / 2),
+		Menu_DrawString((int)(in.x + (in.w - (int)strlen(menu->title) * 8 * scale) / 2),
 			menu->y + ((menucommon_s *)menu->items[0])->y - Menu_TitleGap(menu), menu->title);
 	}
 
@@ -650,24 +815,38 @@ Menu_Draw(menuframework_s *menu)
 
 		else if (item->statusbar)
 		{
-			Menu_DrawStatusBar(item->statusbar);
+			Menu_DrawStatusBar(menu, item->statusbar);
 		}
 
 		else
 		{
-			Menu_DrawStatusBar(menu->statusbar);
+			Menu_DrawStatusBar(menu, menu->statusbar);
 		}
 	}
 	else
 	{
-		Menu_DrawStatusBar(menu->statusbar);
+		Menu_DrawStatusBar(menu, menu->statusbar);
 	}
 }
 
 static void
-Menu_DrawStatusBar(const char *string)
+Menu_DrawStatusBar(const menuframework_s *menu, const char *string)
 {
 	float scale = SCR_GetMenuScale();
+	menurect_t in;
+
+	/* on the panel, whose foot is black already */
+	if (Menu_Frame(menu, &in))
+	{
+		if (string)
+		{
+			const int y = (int)((in.y + in.h) / scale) - 8;
+
+			Draw_Fill(in.x, (int)(y * scale), in.w, 8 * scale, 4);
+			Menu_DrawString((int)(in.x + (in.w - (int)strlen(string) * 8 * scale) / 2), y, string);
+		}
+		return;
+	}
 
 	if (string)
 	{

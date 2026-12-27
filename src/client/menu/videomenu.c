@@ -807,11 +807,17 @@ NowCheck(void)
  * so they are this frame's; whether there is one is V_RenderView's test.
  * Centred, for the longest one is nearly as wide as the narrowest screen.
  */
+static qboolean
+ViewDrawn(void)
+{
+	return cls.state == ca_active && cl.refresh_prepped && cl.cinematictime <= 0;
+}
+
 static void
 SizeLine(void)
 {
 	static char text[64];
-	int w = (cls.state == ca_active && cl.refresh_prepped) ? cl.refdef.width : 0, h = cl.refdef.height, sw = w, sh = h;
+	int w = ViewDrawn() ? cl.refdef.width : 0, h = cl.refdef.height, sw = w, sh = h;
 
 	if (w > 0 && VidRules_Renderer(s_built_renderer) == VIDREF_METAL &&
 		sscanf(Cvar_VariableString("metal_view_size"), "%dx%d %dx%d", &w, &h, &sw, &sh) != 4)
@@ -916,7 +922,15 @@ PageKey(menuframework_s *m, int key)
 {
 	const menucommon_s *item = Menu_ItemAtCursor(m);
 	const qboolean moves = item && !item->open && (item->type == MTYPE_SPINCONTROL || item->type == MTYPE_SLIDER);
-	const char *sound = Default_MenuKey(m, (moves && Key_GetMenuKey(key) == K_ENTER) ? 0 : key);
+	const char *sound;
+
+	/* a preset that waits is shown in the picture beside the page (VID_MenuPreviewLine); a message box is closed first */
+	if (item == &s_gfx_list.generic && Key_GetMenuKey(key) == K_ENTER && !M_BoxOpen() && menu_preview.on && VID_MenuPreviewPress())
+	{
+		return menu_move_sound;
+	}
+
+	sound = Default_MenuKey(m, (moves && Key_GetMenuKey(key) == K_ENTER) ? 0 : key);
 
 	ApplyRule();	/* a row can be moved, and "apply" pressed, in one frame */
 	return sound;
@@ -2203,7 +2217,7 @@ TuneMenu_Init(void)
 
 	memset(&s_tune_menu, 0, sizeof(s_tune_menu));
 	s_tune_menu.title = "Tuning";
-	s_tune_menu.keepview = 1;
+	s_tune_menu.keepview = s_tune_menu.preview = 1;
 
 	for (int n = 1; n <= VIDAT_ROWS; n++)
 	{
@@ -2839,7 +2853,7 @@ OpenAmounts(void *unused)
 	RTApplyWaiting();
 	memset(&s_amounts_menu, 0, sizeof(s_amounts_menu));
 	s_amounts_menu.title = "Ray tracing: amounts";
-	s_amounts_menu.keepview = 1;
+	s_amounts_menu.keepview = s_amounts_menu.preview = 1;
 
 	for (int n = 1; n <= VIDAT_ROWS; n++)
 	{
@@ -2878,7 +2892,7 @@ RTMenu_Init(void)
 	int y = 0;
 
 	memset(&s_rt_menu, 0, sizeof(s_rt_menu));
-	s_rt_menu.keepview = 1;
+	s_rt_menu.keepview = s_rt_menu.preview = 1;
 	M_SetArmed(&s_rt_reset_armed, 0);
 
 	for (int n = 1; n <= VIDAT_ROWS; n++)
@@ -3641,12 +3655,79 @@ GfxForPage(void)
 {
 	if (GfxChosen() >= 0)
 	{
-		if (GfxLeave() > 1)
+		const int left = GfxLeave();
+
+		/* the video page stays open: what was written is the player's choice there as a row's is (MineLeave) */
+		for (int i = 0; left && i < VidRules_GfxNum(); i++)
+		{
+			if (s_gfx_try.want[i][0])
+			{
+				MineNote(&s_gfx_list.generic, VidRules_GfxRow(i)->cvar);
+			}
+		}
+		if (left > 1)
 		{
 			LeaveRestart();
 		}
 		PagesRefresh();
 	}
+}
+
+/*
+ * THE PICTURE BESIDE THE PAGES (TASK390): what the words under it say. It is
+ * the game's view as the still picture behind a menu shows it (FIX533), with
+ * the settings in force, so a preset that waits is not in it. Only state that
+ * is the client's own now is read: with no level, one that loads, or a film,
+ * there is no picture, and what was drawn last is not taken for one.
+ */
+const char *
+VID_MenuPreviewLine(qboolean *view)
+{
+	static char text[64];
+	const int p = GfxChosen();
+	const vidplat_t platform = VidRules_Platform();
+	const char *press = (platform == VIDPLAT_IOS) ? "tap" : (platform == VIDPLAT_VISIONOS) ? "pinch" : NULL;
+	const char *name;
+
+	*view = ViewDrawn();
+	if (!*view)
+	{
+		return "start a game to see it here";
+	}
+	if (p < 0)
+	{
+		return LeaveWaits(NULL, NULL) ? "as set now; the rest on leaving" : "as set now";
+	}
+	name = VidRules_GfxName(p);
+	if (!press && Menu_ItemAtCursor(&s_video_menu) != (void *)&s_gfx_list)
+	{
+		snprintf(text, sizeof(text), "not %s yet; Enter on its row", name);
+	}
+	else if (CL_UpscaleRunning() && GfxRestarts(p, GfxLookChosen(p), s_gfx_own))
+	{
+		snprintf(text, sizeof(text), "%s ends the run for %s", press ? va("a %s here", press) : "Enter", name);
+	}
+	else if (press)
+	{
+		snprintf(text, sizeof(text), "%s here for %s", press, name);
+	}
+	else
+	{
+		snprintf(text, sizeof(text), "Enter shows %s", name);
+	}
+	return text;
+}
+
+/* Enter on the preset's row, or a press on the picture: the preset that waits is written, and the page stays */
+qboolean
+VID_MenuPreviewPress(void)
+{
+	if (GfxChosen() < 0 || !ViewDrawn())
+	{
+		return false;
+	}
+	GfxForPage();
+	return true;
 }
 
 /* after a restart; failed: another renderer runs. A preset that waited for it is then as if it had not been chosen, but
@@ -3664,6 +3745,10 @@ GfxRefused(qboolean failed)
 		if (s_gfx_try.want[i][0] && (Cvar_ServerWrote(cvar) || !strcmp(Cvar_VariableString(cvar), s_gfx_try.want[i])))
 		{
 			Cvar_PutBackWhole(cvar, s_gfx_try.old[i].value, s_gfx_try.old[i].servers, &s_gfx_try.old[i].own);
+			if (s_gfx_try.old[i].servers)
+			{
+				MineForget(cvar);
+			}
 		}
 	}
 	if (back)
@@ -4234,6 +4319,7 @@ OpenTextures(void *unused)
 
 	memset(&s_tex_menu, 0, sizeof(s_tex_menu));
 	s_tex_menu.title = "Textures and models";
+	s_tex_menu.preview = 1;
 	memset(&s_tex_pak, 0, sizeof(s_tex_pak));
 	s_tex_pak.generic.type = MTYPE_FIELD;
 	s_tex_pak.generic.name = "re-release pak0";
@@ -4585,6 +4671,7 @@ VideoMenu_Init(void)
 	s_adv_menu.title = "Video: advanced";
 	GfxSpeedRule();
 	VideoShow();
+	s_video_menu.preview = s_hdr_menu.preview = s_mfx_menu.preview = s_adv_menu.preview = 1;
 	s_video_menu.layout = s_hdr_menu.layout = s_mfx_menu.layout = s_adv_menu.layout = Menu_LayoutColumns;
 	Menu_Layout(&s_video_menu);
 	if (s_hdr_menu.nitems)

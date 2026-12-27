@@ -59,6 +59,12 @@ enum {
 	KEYS_CONTROLLER_ALT
 };
 
+/* a rectangle of the frame, in viddef pixels */
+typedef struct
+{
+	int x, y, w, h;
+} menurect_t;
+
 typedef struct _tag_menuframework
 {
 	int x, y;
@@ -80,6 +86,10 @@ typedef struct _tag_menuframework
 	/* 1: the 3D view behind this page is drawn undimmed (TASK194's ray-tracing screen) */
 	int keepview;
 
+	/* 1: a Video page, whose rows stand on a panel with the view undimmed beside it, where the window has the room
+	   (Menu_PreviewPlace, TASK390) */
+	int preview;
+
 	/* places the menu, and its items that move with the menu scale, for viddef and the menu scale as
 	   they are now, and changes nothing else. NULL: Menu_Center, and x a part of the window's width */
 	void (*layout)(struct _tag_menuframework *m);
@@ -87,6 +97,7 @@ typedef struct _tag_menuframework
 	/* the window and the menu scale it is placed for (Menu_Center, Menu_Layout); 0: not placed */
 	int placed_width, placed_height;
 	float placed_scale;
+	menurect_t placed_frame;	/* and the rectangle that it lies in (Menu_Frame) */
 } menuframework_s;
 
 typedef struct
@@ -174,6 +185,8 @@ menuframework_s *M_GetActiveMenu(void);
 void M_SetArmed(int *flag, int on);
 /* a message box over the open page, for videomenu.c; the text is not copied */
 void M_ShowMessage(const char *text);
+/* one is open */
+qboolean M_BoxOpen(void);
 /* the rows of upscale_textures (menu.c) on the page "Textures and models" (videomenu.c): added, as they are now, and
    the line of a download */
 int M_UpscaleRows(int y);
@@ -197,6 +210,34 @@ void Menu_LayoutColumns(menuframework_s *menu);
 void Menu_LayoutLeft(menuframework_s *menu);
 int Menu_TitleGap(const menuframework_s *menu);
 void Menu_FollowWindow(menuframework_s *menu);
+
+/*
+ * The panel of the Video pages and the view beside it (TASK390), for a frame
+ * of w by h at a menu scale, with the touch pad's keys as they are drawn on
+ * it. The panel is 41 letters wide at the left, down to the pad's keys where
+ * they reach under it; where those leave no room for a page above them it
+ * stands between them; in a frame taller than it is wide it is at the top,
+ * over the whole width. rows is the part of it for a page and its help line,
+ * clear of every key, view the part of the frame beside it, and line where the
+ * words about the picture go: in the view, above the keys. on is 0, and the
+ * page looks as it did before, where that does not fit.
+ */
+typedef struct
+{
+	int on;
+	menurect_t panel, rows, view[2], line;
+	int nviews;
+} menupreview_t;
+
+void Menu_PreviewPlace(menupreview_t *p, int w, int h, float scale, const menurect_t *keys, int nkeys);
+extern menupreview_t menu_preview;	/* as M_Draw placed it last */
+/* the rectangle that a page lies in: the panel's rows, or the whole frame; true for the panel's */
+qboolean Menu_Frame(const menuframework_s *menu, menurect_t *r);
+
+/* videomenu.c: the words about the picture beside a Video page, and whether there is one; a press on it, which shows the
+   preset that waits: true when it did */
+const char *VID_MenuPreviewLine(qboolean *view);
+qboolean VID_MenuPreviewPress(void);
 void Menu_Draw(menuframework_s *menu);
 void *Menu_ItemAtCursor(menuframework_s *m);
 qboolean Menu_SelectItem(menuframework_s *s);
