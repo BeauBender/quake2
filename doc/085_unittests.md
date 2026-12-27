@@ -115,6 +115,13 @@ suite. So does a text that lands behind a commit whose push run did not pass,
 unless that run was cancelled or still going on its first attempt and a pull
 request tested the change. The nightly run always runs everything.
 
+### Before a review and the gate
+
+A lane runs `scripts/lane-checks.sh` before its review and before the gate: it
+runs the checks that took 20 s or less in the gate's record and the slower steps
+that its path rules name for the change, and it names what it left out
+([runbook](../docs/runbook/TASK397.md)).
+
 ### The gate's record
 
 Every run of `scripts/test.sh` appends one JSON line to
