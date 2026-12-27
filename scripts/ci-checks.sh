@@ -230,15 +230,15 @@ if [ $# -eq 0 ]; then
 	exit 0
 fi
 # The long checks start first, longest first by run 45683223193 and, for the
-# four PERF13 added, docs/runbook/PERF13.md, so a group ends near half its
-# check time (the scheduler refuses a name it is not
+# five PERF13 and PERF18 added, docs/runbook/PERF13.md and PERF18.md, so a
+# group ends near half its check time (the scheduler refuses a name it is not
 # given, so only those given are named).
 first=
 for n in check-metalfx-report.sh check-bench.sh check-require-guards.sh \
 	check-bounded-run.sh check-gate-parallel.sh check-ci-map.sh \
 	check-scenario-parsers.sh check-bench-quake2.sh \
 	check-image-decoder-selftest.sh check-ref-metal.sh \
-	check-bench-entry.sh check-pins.sh check-ci-parity.sh; do
+	check-unit-sanitizers.sh check-bench-entry.sh check-pins.sh check-ci-parity.sh; do
 	case " $* " in *" tests/$n "*) first="$first${first:+ }$n" ;; esac
 done
 exec scripts/gate-checks.sh "" "$first" "$@"
