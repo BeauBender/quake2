@@ -37,7 +37,8 @@ for f in "$mk" "$doc"; do
 done
 
 tmpd=$(mktemp -d "${TMPDIR:-/tmp}/utdoc.XXXXXX")
-trap 'rm -rf "${tmpd:?}"' EXIT
+_ok=0
+trap '_rc=$?; rm -rf "${tmpd:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 trap 'exit 1' INT TERM
 
 # names MAKEFILE OUT: the basenames of the src/**.o of TEST_OBJS, one a
@@ -176,3 +177,4 @@ if [ -z "${1:-}" ]; then
 else
 	echo "check-unittest-doc: ok, $count files named, rules only"
 fi
+_ok=1

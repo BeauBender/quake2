@@ -74,6 +74,7 @@ done
 # checked against the real values and refused if it holds one.
 tmp=$(mktemp -d /tmp/q2-prepush.XXXXXX)
 # A shell error must not exit 0 (bash 3.2 loses the status in an EXIT trap).
+_ok=0
 trap 'rm -rf "${tmp:?}"; [ "${_ok:-}" = 1 ] || exit 1' EXIT
 _tl=$(printf '%s' "$tmp" | tr '[:upper:]' '[:lower:]')
 printf '%s\n' "$real_words" | while IFS= read -r _w; do
@@ -886,5 +887,5 @@ run "short words" HOME=/ YQ2_IDENTITY_TEST_EXTRA_WORD= YQ2_IDENTITY_TEST_HOST=zz
 [ -z "$(ls -A "$tmp/hooktmp")" ] || note "the hook left temporary files behind"
 
 [ "$fails" -eq 0 ] || exit 1
-_ok=1
 echo "check-pre-push-hook: ok"
+_ok=1

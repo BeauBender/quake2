@@ -52,6 +52,8 @@
 #       (r_metalfx 0, r_rt_gbuffer_scale 1, r_hdr 0), the G-buffer on, and the view: r_rt_gbuffer_show 3, 7 or 8.
 # Exit 0, 1 on a refused argument or input (one line on stderr).
 set -u
+_ok=0
+trap '_rc=$?; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 export LC_ALL=C
 
 die() {
@@ -231,4 +233,4 @@ case $c in
 	candidates) cmd_candidates "$@" ;;
 	mask) cmd_mask "$@" ;;
 	*) die "unknown command '$c'" ;;
-esac
+esac && _ok=1

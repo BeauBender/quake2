@@ -137,7 +137,8 @@ for f in "$dir/menu.c" "$dir/videomenu.c" "$dir/vidrules.c" "$dir/header/vidrule
 done
 
 tmpd=$(mktemp -d "${TMPDIR:-/tmp}/menuaudit.XXXXXX")
-trap 'rm -rf "${tmpd:?}"' EXIT
+_ok=0
+trap '_rc=$?; rm -rf "${tmpd:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 trap 'exit 1' INT TERM
 
 # bindlabels NAME: the label (last string) of each entry of menu.c's NAME[][2]
@@ -732,3 +733,4 @@ if [ "$bad" -ne 0 ]; then
 	exit 1
 fi
 echo "check-menu-audit: ok, $(wc -l < "$tmpd/code.s" | tr -d ' ') menu items, each with one row; $(wc -l < "$tmpd/changed" | tr -d ' ') cvars, each with an entry that says when it applies; $(sort -u "$tmpd/given" | wc -l | tr -d ' ') flags changed by M_SetArmed alone; $nstrings strings without a retired word; $nself self-tests refused"
+_ok=1

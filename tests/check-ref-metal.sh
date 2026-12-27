@@ -247,7 +247,8 @@ mskip=0
 if [ "${CHECK_REF_METAL_MUTANTS:-}" = 0 ]; then mskip=1; fi
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/ref-metal.XXXXXX")
-trap 'rm -rf "${tmp:?}"' EXIT
+_ok=0
+trap '_rc=$?; rm -rf "${tmp:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 
 # The summary line is built from segments: every sub-check block ends with one line
 #   seg <n> "<joiner><text>"
@@ -326,6 +327,7 @@ if [ -n "${CHECK_REF_METAL_GUARD_PROBE:-}" ]; then
 fi
 if [ -n "$skip" ] && [ -n "$gprobe" ]; then
 	echo "check-ref-metal: guard probe only, pins not run"
+	_ok=1
 	exit "$fail"
 fi
 
@@ -8819,4 +8821,5 @@ fi
 if [ "$fail" = 0 ]; then
 	echo "check-ref-metal: ok ($(sort -n "${tmp:?}/summary" | cut -f2- | tr -d '\n'))"
 fi
+_ok=1
 exit $fail

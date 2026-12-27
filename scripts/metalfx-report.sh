@@ -39,7 +39,9 @@ if [ -z "$host" ]; then
     set -- "$@" --host-name "$host"
 fi
 tools=$(mktemp -d "${TMPDIR:-/tmp}/mfxtools.XXXXXX")
-trap 'rm -rf "${tools:?}"' EXIT
+_ok=0
+trap '_rc=$?; rm -rf "${tools:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 sh "$here/pins/build-tool.sh" "$tools/framediff" "$here/pins/framediff.c"
 sh "$here/pins/build-tool.sh" "$tools/ssim" "$here/metalfx-report/ssim.c"
 python3 -I "$mfx" run "$@" --framediff "$tools/framediff" --ssim "$tools/ssim"
+_ok=1

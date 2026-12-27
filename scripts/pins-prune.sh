@@ -84,6 +84,8 @@
 # Exit: 0 every store done or kept by the rule, 1 a store refused or a gh
 # error, 2 a usage error or a refused root (nothing looked at).
 set -u
+_ok=0
+trap '_rc=$?; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 LC_ALL=C
 export LC_ALL
 unset CDPATH LANGUAGE GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY \
@@ -356,4 +358,5 @@ done
 
 echo "$me: $ndel $sum, $nkept kept, $nbad refused or failed"
 [ "$nbad" -eq 0 ] || exit 1
+_ok=1
 exit 0

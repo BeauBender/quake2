@@ -48,7 +48,8 @@ usage() { echo "usage: scripts/readers-of.sh [RANGE] [--path P]... [--name N]...
 root=$(cd "$(dirname "$0")/.." && pwd) || exit 2
 cd "$root" || exit 2
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/readers-of.XXXXXX") || exit 2
-trap 'rm -rf "${tmp:?}"' EXIT
+_ok=0
+trap '_rc=$?; rm -rf "${tmp:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 : > "$tmp/paths"; : > "$tmp/names"   # names: kind<TAB>name
 
 # Function names that nearly every check defines or contains as a word, so a match says
@@ -169,4 +170,5 @@ while IFS="	" read -r k n; do
 done < "$tmp/names.u"
 
 sort -u "$tmp/out.cand"
+_ok=1
 exit 0

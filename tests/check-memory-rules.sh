@@ -79,7 +79,8 @@ done
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/memrules.XXXXXX")
 chmod 700 "${tmp:?}"
 tmp=$(CDPATH='' cd "${tmp:?}" && pwd)
-trap 'rm -rf "${tmp:?}"' EXIT
+_ok=0
+trap '_rc=$?; rm -rf "${tmp:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 trap 'exit 1' HUP INT TERM
 
 # shellcheck disable=SC2088 # the rules and the documents spell ~ literally
@@ -774,3 +775,4 @@ check_pin .claude/settings.json || exit 1
 ( selftest_sync ) || exit 1
 ( selftest_checks ) || exit 1
 echo "$me: ok"
+_ok=1

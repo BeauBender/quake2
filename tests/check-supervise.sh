@@ -87,7 +87,8 @@ at_exit() {
 	if [ -s "$tmp/pids" ]; then "$tmp/runner" --bound 5 --left "$tmp/pids" > "$tmp/left" || cat "$tmp/left" >&2; fi
 	rm -rf "${tmp:?}"
 }
-trap at_exit EXIT
+_ok=0
+trap '_rc=$?; at_exit; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 # its physical path: sv_path prints the physical path of the binary
 rtmp=$(cd "$tmp" && pwd -P) || fail "cannot read the temporary directory's physical path"
 
@@ -551,4 +552,4 @@ if grep -nE "$pat" "$tdir/supervise_test.c" "$tdir/fake.c" "$0"; then
 	fail "a test waits on time or polls ps (above)"
 fi
 
-echo "check-supervise: ok ($((SECONDS - start)) s)"
+echo "check-supervise: ok ($((SECONDS - start)) s)" && _ok=1

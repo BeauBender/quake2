@@ -158,7 +158,8 @@ gp_exit() {
 	fi
 	rm -rf "${tmp:?}"
 }
-trap gp_exit EXIT
+_ok=0
+trap '_rc=$?; gp_exit; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 trap 'exit 1' HUP INT TERM
 unset GATE_JOBS GATE_PARENT GP_PATH GP_TD GP_NCPU GP_BOUND GP_FIRST GP_ONLY WIRING SELF TTY_BOUND TTY_HOLD TTY_MODE TTY_STATUS TTY_X
 export LC_ALL=C
@@ -1855,6 +1856,7 @@ done
 if [ -n "$only" ]; then
 	[ "$fail" -eq 0 ] || { echo "$me: FAILED"; exit 1; }
 	echo "$me: ok (cases $only alone, no mutants)"
+	_ok=1
 	exit 0
 fi
 # CHECK_GATE_PARALLEL_MUTANTS=0 (TASK305) runs every case and leaves out the
@@ -1868,6 +1870,7 @@ if [ -n "$gmskip" ]; then
 		exit 1
 	fi
 	echo "$me: ok ($(echo $cases | wc -w | tr -d ' ') cases; mutants not run: CHECK_GATE_PARALLEL_MUTANTS=0, no file they edit changed)"
+	_ok=1
 	exit 0
 fi
 
@@ -2098,3 +2101,4 @@ if [ "$intskipped" -eq 0 ]; then
 else
 	echo "$me: ok ($(echo $cases | wc -w | tr -d ' ') cases, $mutants mutants caught, $intskipped skipped as SIGINT is ignored here)"
 fi
+_ok=1
