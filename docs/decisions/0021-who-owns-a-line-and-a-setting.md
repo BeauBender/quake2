@@ -140,7 +140,7 @@ slice 4; 5 and 7, by slice 5; 12, by the change that is told below the table.
 | 6 | The fixed values of a multiplayer game go over the player's own for good: `src/client/cl_main.c:847` | footsteps that the player had turned off are on, and saved as on, after one visit to a multiplayer game. `g_swap_speed` and `g_machinegun_norecoil` the same. The game module registers the three as saved | run K5 |
 | 7 | `Cvar_PutBack` keeps the owner and forgets the own value; `Cvar_SetBack` and `Cvar_GiveBack` keep both. Callers: `videomenu.c:510`, `:940`, `:967`, `:3082`, `vid.c:1172` | after a mode that did not work, the own value under a server's is gone | run E1, E2, K7 |
 | 8 | A menu's write that has to wait stays the server's once it is taken (`cvar.c:1593`). A typed one becomes the player's | nothing today: no menu item writes a setting that waits and is saved | run H3, H6 |
-| 9 | Menu items that write as the engine: `menu.c:4682` to `:4713`, `:5736` to `:5754`, `:6296`, and `videomenu.c:3278`, which borrows `optimize_rank` by hand | the choice counts as the server's that was there before. None of the first three is saved. If the game ends during a fit, the rank "resolution" is saved as the player's | run M5, M6; the last read |
+| 9 | Menu items that write as the engine: `menu.c:4682` to `:4713`, `:5736` to `:5754`, `:6296`, and `videomenu.c:3278`, which borrows `optimize_rank` by hand | the choice counts as the server's that was there before. None of the first three is saved, unless a server's line adds the flag for it (`a`). If the game ends during a fit, the rank "resolution" is saved as the player's | run M5, M6; the last read |
 | 10 | Flags. `Cvar_FullSet` (`cvar.c:1541`) puts the flags of a line in the place of those that the setting has, whoever wrote the line | a server can leave an own setting without its flag "saved". It is then missing in `config.cfg`, also after the player sets it again, until the engine registers it anew | run F1 to F3 |
 | 11 | `config.cfg` under a server's value depends on the order: a setting that was derived first and named later is written, one that was only named is not | the same two lines of a server save a speed or lose it | run D1 to D4 |
 | 12 | "The player's own number" has two answers. `Cvar_OwnNumber` says the default where a server named the setting, `Cvar_ServerReplaced` has the real one | the cause of 2 | run C2 |
@@ -344,10 +344,13 @@ that may never start. The line that set the old rank again after the run is gone
 **Slice 4, built.** The flags are joined in `set` itself, not in `Cvar_FullSet`: the engine
 calls that one too, inside a server's line, and means every flag that it names. A setting
 that a server created remembers which flags only a server gave it. Those the server may
-change, as before, until the engine registers the setting or the player's line names a
-flag. The player's own line still puts its flag in the place of the others, so `set x 1 u`
+change, as before, also later. A flag that the engine registers or the player's line names
+is no longer one of them. The player's own line still puts its flag in the place of the others, so `set x 1 u`
 takes "saved" away until the next start. For what waits, the mark that a typed value has
 serves a menu's as well. The skill is forced, for a running game would make it wait.
+`dmflags` is one number with many items. A press on its page writes the bits that the
+items show, a server's among them, for the player saw those (Decision 2, points 2 and 3).
+The bits that no item shows come from the player's own number.
 
 **Slice 5, built.** The limits of fault 5 use the write of slice 2. For fault 7 a caller
 keeps one thing more beside the value and its owner: `cvar_own_t`, the player's own
@@ -379,7 +382,7 @@ the sentence.
   with the word. A word that the directory may not have: a file of the menu has no
   `line`, and the renderer and `glimp_sdl3.c` only `nobody`. A function with the word
   `player` that also reads a value in force, unless its row says `player-reads` and why
-  no server's number gets in.
+  no server's number gets in, or that the item shows it.
 - **What does not follow the record yet** has a row whose reason starts with `known:`.
   There are 28. Most are the engine's own state, such as `paused` or the kind of game, written with `Cvar_Set`,
   `Cvar_FullSet` or into `cvar_t`. Such a row goes when the write is mended: the check

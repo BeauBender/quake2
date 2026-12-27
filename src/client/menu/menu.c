@@ -6165,6 +6165,9 @@ M_Menu_StartServer_f(void)
 
 static char dmoptions_statusbar[128];
 
+/* the bits of dmflags that some item of the page shows, and those of them that are set as the items stand */
+static int dmoptions_bits, dmoptions_set;
+
 static menuframework_s s_dmoptions_menu;
 
 static menulist_s s_friendlyfire_box;
@@ -6194,7 +6197,9 @@ DMFlagCallback(void *self)
 	int flags;
 	int bit = 0;
 
-	flags = Cvar_VariableValue("dmflags");
+	/* a press writes what the page shows, a server's bits too, and the
+	   player's own bits where no item shows one (TASK379) */
+	flags = dmoptions_set | ((int)Cvar_PlayersNumber("dmflags") & ~dmoptions_bits);
 
 	if (f == &s_friendlyfire_box)
 	{
@@ -6373,11 +6378,12 @@ setvalue:
 	/* the page that opens asks for the line under it alone */
 	if (f)
 	{
+		dmoptions_set = flags & dmoptions_bits;
 		Cvar_SetValueByPlayer("dmflags", (float)flags);
 	}
 
 	Com_sprintf(dmoptions_statusbar, sizeof(dmoptions_statusbar),
-				"dmflags = %d", flags);
+				"dmflags = %d", (int)Cvar_VariableValue("dmflags"));
 }
 
 static void
@@ -6393,6 +6399,21 @@ DMOptions_MenuInit(void)
 	};
 	int dmflags = Cvar_VariableValue("dmflags");
 	unsigned short int y = 0;
+
+	/* every game has an item for each bit below "quadfire drop", which has none, but for ctf */
+	dmoptions_bits = DF_QUADFIRE_DROP - 1;
+
+	if (M_IsGame("rogue"))
+	{
+		dmoptions_bits |= DF_NO_MINES | DF_NO_NUKES | DF_NO_STACK_DOUBLE | DF_NO_SPHERES;
+	}
+	else if (M_IsGame("ctf"))
+	{
+		dmoptions_bits &= ~(DF_SKINTEAMS | DF_MODELTEAMS | DF_NO_FRIENDLY_FIRE);
+		dmoptions_bits |= DF_NO_MINES | DF_NO_NUKES | DF_NO_STACK_DOUBLE;
+	}
+
+	dmoptions_set = dmflags & dmoptions_bits;
 
 	s_dmoptions_menu.layout = Menu_LayoutColumns;
 	s_dmoptions_menu.title = "Deathmatch flags";
@@ -6481,6 +6502,9 @@ DMOptions_MenuInit(void)
 		s_teamplay_box.generic.name = "teamplay";
 		s_teamplay_box.generic.callback = DMFlagCallback;
 		s_teamplay_box.itemnames = teamplay_names;
+		/* with both bits the game takes the model (ClientTeam) */
+		s_teamplay_box.curvalue = (dmflags & DF_MODELTEAMS) ? 2 :
+			(dmflags & DF_SKINTEAMS) ? 1 : 0;
 	}
 
 	s_allow_exit_box.generic.type = MTYPE_SPINCONTROL;

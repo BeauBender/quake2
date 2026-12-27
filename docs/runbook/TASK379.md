@@ -184,14 +184,24 @@ set again under Metal's name. The limit stays; the record says why.
 - A mod's line `set x 1 u`, sent to a client (`stufftext`), leaves the flags that the
   player or the engine gave to `x`, and adds its own. Before, it took "saved" and "sent" from
   it. A setting that only the mod's lines know changes its flag with each line, as before.
-  A line cannot take a flag from any other setting any more, not even one that a server had
-  added to it.
+  On one that a mod's line created, only the flags that the engine or the player named are
+  safe from a line. From any other setting a line takes no flag, not even one that a server
+  had added to it.
+- The same holds for a line that the running game queues on the host (`gi.AddCommandString`),
+  on a dedicated server too. Its `set x 1 u` no longer takes a flag from `x` that the operator
+  or the engine gave: a setting that was in the serverinfo stays there.
 - `gi.cvar_set` and `gi.cvar_forceset` name no flag and write as before. One thing is new,
   and no game reads it: where `gi.cvar_set` writes outside a line, over a server's value, and
-  the new one has to wait, the engine still knows the player's own value until it is taken.
+  the new one has to wait, the engine still knows the player's own value, also once it is taken.
 - The deathmatch flags, the skill and the settings of a new game hold the player's mark
   after a choice in the menu. A line that takes such a value with `$` then runs as the
-  player's. Each of them is a number that the menu made.
+  player's. Each of them is a number that the menu made. None is saved, unless a server's
+  line added the flag for it (`a`): then the choice is.
+- A press on the deathmatch flags page makes the bits that its items show the player's, a
+  server's too. A bit that no item shows, "quadfire drop" (65536) say, stays as the player had
+  it, and a server's is dropped. "teamplay" shows its bits now; it always opened as "disabled".
+  `menu_the_deathmatch_flags_are_what_the_page_shows` was red before: `"teamplay" shows 0,
+  want 1`, and `own 0, a server's 65536: a press writes 65540, want 4`.
 
 ## The check of the writers
 
@@ -245,8 +255,8 @@ writes of the next function were listed under its name.
   and the emptied button was filled. `doc/040_cvarlist.md` says it too. The repair above
   holds from the moment a controller is opened.
 - Of slice 4: no game was started from a page. The test presses the item and lets the
-  waiting values be taken, as the start of a game does. Of the deathmatch flags one item was
-  pressed; all of them end in the same write. `capturelimit`, which only a CTF directory
+  waiting values be taken, as the start of a game does. Of the deathmatch flags three items
+  were pressed; all of them end in the same write. `capturelimit`, which only a CTF directory
   has, was read and not run.
 - Of the later change: the measurement itself was not run with a save in it. The test
   lends each setting as the measurement does. The step and the line in one frame were run
