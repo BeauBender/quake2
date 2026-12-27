@@ -41,6 +41,7 @@
 #define M_PreviewShown tm_PreviewShown
 #define Touch_Supported tm_Touch_Supported
 #define OGG_Status tm_OGG_Status
+#define CL_PingServers_f tm_PingServers_f   /* no packet leaves a test */
 #include "../../src/client/menu/menu.c"
 #include "../../src/client/input/header/input.h"
 #include "../../src/client/input/header/padmap.h"
@@ -54,6 +55,7 @@ void stub_video_restarts(void);
 
 /* what sdl3.c, vid.c, cl_view.c and the upscaler give menu.c */
 int Touch_Supported(void) { return 1; }
+void CL_PingServers_f(void) { }
 cvar_t *freelook, *gyro_mode, *joy_layout, *joy_pitchspeed, *lookstrafe, *m_pitch;
 qboolean japanese_confirm;
 float CalcFov(float fov_x, float w, float h) { return fov_x; }
@@ -841,6 +843,716 @@ TEST(menu_every_item_over_a_server_value_is_saved)
 	}
 
 	tm_teardown();
+}
+
+/*
+ * The twin walk (TASK379, record 0021): each item that a key can reach from the main menu is moved twice from the same own
+ * values, once alone and once with a server's value in every other setting of the menus. What config.cfg holds for the
+ * player is the same after both. The items are found by opening every door, the item's own settings are what it changed
+ * alone, and a server's value is one that a menu offers: the lowest of them in one run and the highest in another.
+ */
+enum { TW_DEEP = 6, TW_WROTE = 1, TW_DOOR = 2 };
+
+typedef struct { const menuframework_s *m; char by[TW_DEEP][40]; int depth; } tw_page_t;
+typedef struct { cvar_t *var; char own[256], less[256], most[256]; qboolean menu, moved, kept; } tw_var_t;
+
+static tw_page_t tw_pages[64];
+static tw_var_t tw_vars[2048];
+static struct { const cvar_t *var; qboolean line; char value[256]; } tw_alone[2][2048];
+static struct { char page[120], item[120]; int did, config; } tw_items[1024];
+static qboolean tw_own[ARRLEN(tw_pages)][MAXMENUITEMS][ARRLEN(tw_vars)];   /* what the first steps of an item change */
+static int tw_npages, tw_nvars, tw_nalone[2], tw_nitems, tw_config;
+
+/* the items that no step of the walk makes write a setting that is saved, with the reason; "*": the whole page */
+static const struct { const char *page, *items, *why; qboolean maybe; } tw_left[] = {
+	{"game", "|easy|medium|hard|hard+|", "a new game: its settings are not saved"},
+	{"game", "|save game...|", "no game runs"},
+	{"game > load game...", "*", "the command load"},
+	{"options", "|reset to defaults|", "lines that wait in the command buffer (menu_reset_is_the_players_beside_a_server)"},
+	{"options", "|go to console|", "no setting"},
+	{"options > key bindings...", "*", "bindings"},
+	{"options > gamepad... > buttons...", "*", "bindings"},
+	{"multiplayer >  chat and wave keys...", "*", "bindings"},
+	{"options > mouse speed...", "|classic Quake II|gamepad's own|undo the layout|", "bindings"},
+	{"options > mouse speed... > WASD and mouse", "*", "bindings"},
+	{"options > gamepad... > gyro...", "|calibrate|", "sdl3.c, a stub here"},
+	{"multiplayer >  join network server...", "|refresh server list|<no server>|", "the network"},
+	{"multiplayer >  start network server...", "|initial map|rules|time limit|frag limit|max players| begin|", "not saved (tm_unsaved)"},
+	{"multiplayer >  start network server... >  deathmatch flags...", "*", "dmflags is not saved"},
+	{"video", "|go back to|measure speed|apply|", "grey until something was chosen; the walk ends with apply"},
+	{"video > fine textures...", "|copy size|write again|MetalFX spatial|VideoToolbox ML|re-release pak0|import models|",
+		"the command upscale_textures"},
+	{"video > fine textures... > scale2x", "|back|", "no setting"},
+	{"video > fine textures... > scale2x > start", "|back|", "no setting"},
+	{"video > advanced...", "|showing A|B is the default|set name|save set|load set|set as B|", "files of sets, and the command rt_ab"},
+	{"video > advanced... > optimizer...", "|set name|run|cancel|see the result|save the result|", "the command optimize"},
+	{"video > MetalFX...", "|fit 3D resolution|", "the command optimize"},
+	/* there only after some other tests */
+	{"game > mods...", "*", "the command game", true},
+	{"video > advanced... > optimizer... > see the result", "*", "the command optimize", true},
+};
+
+/* the differences that stand: the item, the setting, and what is saved beside a server's values */
+static const struct { const char *item, *var, *value; } tw_stands[] = {
+	/* no fault: a server's r_presentation 1 has the effect on, the row says so, and the step goes from there (record 0021,
+	   decision 2, point 2) */
+	{"video > ray tracing..., \"water reflections\", right", "r_rt_water", "0"},
+};
+static int tw_stood[ARRLEN(tw_stands)];
+
+static const char *
+tw_name(const tw_page_t *p)
+{
+	static char name[120];
+
+	name[0] = '\0';
+
+	for (int i = 0; i < p->depth; i++)
+	{
+		Q_strlcat(name, i ? " > " : "", sizeof(name));
+		Q_strlcat(name, strncmp(p->by[i], "m_main_", 7) ? p->by[i] : p->by[i] + 7, sizeof(name));
+	}
+
+	return p->depth ? name : "main";
+}
+
+/* every setting the player's own again, and the others as they were */
+static void
+tw_reset(void)
+{
+	for (int i = 0; i < tw_nvars; i++)
+	{
+		tw_var_t *v = &tw_vars[i];
+
+		if (v->menu && (strcmp(v->var->string, v->own) || Cvar_ServerWrote(v->var->name)))
+		{
+			tm_line(false, va("set %s x\nset %s \"%s\"\n", v->var->name, v->var->name, v->own));
+		}
+		else if (!v->menu && strcmp(v->var->string, v->own))
+		{
+			Cvar_FullSet(v->var->name, v->own, v->var->flags);
+		}
+	}
+}
+
+/* the player's own values that are not tm_base's: the thresholds apart, so that no step has to take the other one along,
+   and in the first run, the last row, an effect off, so that one that a write turns on is seen */
+static const char *const tw_other[][2] = {
+	{"gyro_accel_lower_thresh", "20"}, {"gyro_accel_upper_thresh", "100"}, {"r_rt_water", "0"},
+};
+
+/* the settings, and a value of the player's for each that a menu writes */
+static void
+tw_start(const char *renderer, const char *hdr)
+{
+	tm_reset(renderer, hdr);
+	tw_nvars = tw_npages = 0;
+
+	for (cvar_t *var = cvar_vars; var; var = var->next)
+	{
+		tw_var_t *v = &tw_vars[tw_nvars++];
+
+		T_REQUIRE(tw_nvars < (int)ARRLEN(tw_vars));
+		memset(v, 0, sizeof(*v));
+		v->var = var;
+		var->flags &= strncmp(var->name, "t_", 2) ? ~0 : ~CVAR_ARCHIVE;   /* another test's, with a word for each on the console */
+
+		for (int i = 0; i < tm_ncvars; i++)
+		{
+			v->menu |= !strcmp(tm_cvars[i].name, var->name);
+		}
+
+		Q_strlcpy(v->own, var->string, sizeof(v->own));
+
+		for (size_t i = 0; i < ARRLEN(tw_other) - (tw_config != 0); i++)
+		{
+			if (!strcmp(var->name, tw_other[i][0]))
+			{
+				Q_strlcpy(v->own, tw_other[i][1], sizeof(v->own));
+			}
+		}
+
+		if (!strcmp(var->name, "r_presentation"))
+		{
+			strcpy(v->less, "1");   /* an older build's, which no item offers any more (LightOwn) */
+			strcpy(v->most, "1");
+		}
+	}
+
+	tm_line(false, va("set vid_renderer x\nset vid_renderer %s\n", renderer));
+	tw_reset();
+}
+
+/* the item of the page on top, with the cursor on it; NULL where it is not there, or no key moves it */
+static menucommon_s *
+tw_goto(const char *name, int at)
+{
+	menuframework_s *m = M_GetActiveMenu();
+
+	for (int i = -1; m && i < m->nitems; i++)
+	{
+		const int k = (i < 0) ? at : i;
+		menucommon_s *c = (k < m->nitems) ? m->items[k] : NULL;
+
+		if (c && !strcmp(c->name ? c->name : "", name))
+		{
+			m->cursor = k;
+			return (c->flags & (QMF_GRAYED | QMF_INACTIVE)) ? NULL : c;
+		}
+	}
+
+	return NULL;
+}
+
+/* a popup ends with time, or takes the next key */
+static void
+tw_key(int key)
+{
+	Menu_ClosePopup(&m_popup);
+	tm_key(key);
+}
+
+static qboolean
+tw_open(const tw_page_t *p)
+{
+	T_REQUIRE(m_menudepth == 0);
+	tm_Menu_Main_f();
+
+	for (int i = 0; i < p->depth; i++)
+	{
+		tm_goto(p->by[i]);   /* a door opens also where its value is grey */
+		tw_key(K_ENTER);
+	}
+
+	tm_see();
+
+	return M_GetActiveMenu() == p->m;
+}
+
+static void
+tw_leave(qboolean commit)
+{
+	static const char *const commits[] = {"apply", " begin", "run"};
+	tm_page_t p = {""};
+
+	for (size_t i = 0; i < ARRLEN(commits) && commit && !p.commit; i++)
+	{
+		p.commit = tm_goto(commits[i]) ? commits[i] : NULL;
+	}
+
+	tm_leave(&p, commit);
+}
+
+/* key on the item, and out of the menu: false where the item cannot be moved */
+static qboolean
+tw_step(const tw_page_t *p, const char *name, int at, int key)
+{
+	const menucommon_s *c = tw_open(p) ? tw_goto(name, at) : NULL;
+
+	if (c)
+	{
+		tw_key(key);
+
+		if (key == K_ENTER && M_GetActiveMenu() == p->m && !menukeyitem_bind)
+		{
+			tw_key(key);   /* some ask first */
+		}
+
+		tm_see();
+	}
+
+	tw_leave(c && key != K_ENTER);
+
+	return c != NULL;
+}
+
+/* what the keys on an item gave is what a server may write, and with own the item's; false if nothing of it is new */
+static qboolean
+tw_offers(qboolean *own)
+{
+	qboolean fresh = false;
+
+	for (int i = 0; i < tw_nvars; i++)
+	{
+		tw_var_t *v = &tw_vars[i];
+		const char *now = v->var->string;
+
+		if (v->menu && strcmp(now, v->own))
+		{
+			const qboolean less = !v->less[0] || atof(now) < atof(v->less), most = !v->most[0] || atof(now) > atof(v->most);
+
+			fresh |= less || most;
+
+			if (own)
+			{
+				own[i] = true;
+			}
+
+			if (less)
+			{
+				Q_strlcpy(v->less, now, sizeof(v->less));
+			}
+
+			if (most)
+			{
+				Q_strlcpy(v->most, now, sizeof(v->most));
+			}
+		}
+	}
+
+	return fresh;
+}
+
+/* the pages behind the doors of p, and what its items offer */
+static void
+tw_look(int page)
+{
+	int items = 1;
+
+	memset(tw_own[page], 0, sizeof(tw_own[page]));
+
+	for (int i = 0; i < items; i++)
+	{
+		for (int key = 0; key < 3; key++)
+		{
+			const tw_page_t *p = &tw_pages[page];
+			const menuframework_s *m;
+			const menucommon_s *c;
+
+			tw_reset();
+			T_REQUIRE(tw_open(p));
+			items = p->m->nitems;
+			c = (i < items) ? p->m->items[i] : NULL;
+			M_GetActiveMenu()->cursor = i;
+
+			if (!c || c->type == MTYPE_SEPARATOR || (c->flags & QMF_INACTIVE) || (key && c->type != MTYPE_SLIDER && c->type != MTYPE_SPINCONTROL))
+			{
+				tw_leave(false);
+				break;
+			}
+
+			/* to the end of a slider, and round a list. Its own are the settings of the first steps: a color is three, and one
+			   step may change one of them. Further on, one threshold takes the other along, which is another item's */
+			for (int n = 0, step = 0; key && n < 8; n++, step++)
+			{
+				tw_key((key == 1) ? K_LEFTARROW : K_RIGHTARROW);
+				n = tw_offers((step < 3) ? tw_own[page][i] : NULL) ? -1 : n;
+			}
+
+			if (!key)
+			{
+				tw_key((c->type == MTYPE_FIELD) ? '0' : K_ENTER);
+				m = M_GetActiveMenu();
+
+				for (int k = 0; k < tw_npages && m; k++)
+				{
+					m = (tw_pages[k].m == m) ? NULL : m;
+				}
+
+				if (m && p->depth < TW_DEEP)
+				{
+					T_REQUIRE(tw_npages < (int)ARRLEN(tw_pages));
+					tw_pages[tw_npages] = *p;
+					tw_pages[tw_npages].m = m;
+					Q_strlcpy(tw_pages[tw_npages].by[tw_pages[tw_npages].depth++], c->name ? c->name : "", sizeof(p->by[0]));
+					tw_npages++;
+				}
+			}
+
+			tw_leave(c->type != MTYPE_ACTION);
+			tw_offers(key ? NULL : tw_own[page][i]);
+		}
+	}
+}
+
+/* a server's value over the player's own, but in a setting of the item's */
+static qboolean
+tw_write(const tw_var_t *v, qboolean most)
+{
+	if (!v->less[0] || v->moved || Cvar_IsPlayerOnly(v->var->name))
+	{
+		return false;
+	}
+
+	tm_line(true, va("set %s \"%s\"\n", v->var->name, most ? v->most : v->less));
+	T_CHECK(Cvar_ServerWrote(v->var->name));
+
+	return true;
+}
+
+static void
+tw_serve(qboolean most)
+{
+	tw_reset();
+
+	for (int i = 0; i < tw_nvars; i++)
+	{
+		if (!tw_vars[i].kept)
+		{
+			tw_write(&tw_vars[i], most);
+		}
+	}
+}
+
+/* what config.cfg holds now is in tw_alone, or is compared with it */
+static void
+tw_saved(int key, qboolean compare, const char *what, qboolean most)
+{
+	static char told[16384];
+	const char *at = tm_file + 1;
+	const cvar_t *var = cvar_vars;
+	int n = 0;
+
+	tm_saved("", true);
+
+	for (; var; var = var->next)
+	{
+		const size_t len = strlen(var->name) + 6;
+		const qboolean line = !strncmp(at, va("set %s \"", var->name), len);
+		char value[256] = "";
+
+		if (line)
+		{
+			Q_strlcpy(value, at + len, Q_min(strcspn(at + len, "\"") + 1, sizeof(value)));
+			at += strcspn(at, "\n") + 1;
+		}
+
+		if (!compare)
+		{
+			T_REQUIRE(n < (int)ARRLEN(tw_alone[0]));
+			tw_alone[key][n].var = var;
+			tw_alone[key][n].line = line;
+			Q_strlcpy(tw_alone[key][n].value, value, sizeof(tw_alone[key][n].value));
+			tw_nalone[key] = ++n;
+			continue;
+		}
+
+		if (n == tw_nalone[key] || tw_alone[key][n].var != var)
+		{
+			continue;   /* made since */
+		}
+
+		/* no line is right only while a server's value is in force, with the player's own under it */
+		if (!line && Cvar_ServerWrote(var->name))
+		{
+			Q_strlcpy(value, Cvar_OwnString(var->name), sizeof(value));
+		}
+
+		if ((line != tw_alone[key][n].line && !Cvar_ServerWrote(var->name)) || (tw_alone[key][n].line && strcmp(value, tw_alone[key][n].value)))
+		{
+			const char *say = va("%s: the player's %s is \"%s\"", what, var->name, tw_alone[key][n].line ? tw_alone[key][n].value : "(no line)");
+
+			qboolean stands = false;
+
+			for (size_t i = 0; i < ARRLEN(tw_stands); i++)
+			{
+				if (!strncmp(what, tw_stands[i].item, strlen(tw_stands[i].item)) && !strcmp(var->name, tw_stands[i].var) &&
+					!strcmp(value, tw_stands[i].value))
+				{
+					tw_stood[i]++;
+					stands = true;
+				}
+			}
+
+			if (!stands && !strstr(told, say))
+			{
+				Q_strlcat(told, say, sizeof(told));
+				t_fail(__FILE__, __LINE__, "%s, and \"%s\" with a server's %s value in every other setting", say,
+					(line || Cvar_ServerWrote(var->name)) ? value : "(no line)", most ? "highest" : "lowest");
+			}
+		}
+
+		n++;
+	}
+}
+
+/* what was seen of the item, by the page's and its name, in this run or one before it */
+static int *
+tw_did(const char *page, const char *item)
+{
+	int i = 0;
+
+	while (i < tw_nitems && (strcmp(tw_items[i].page, page) || strcmp(tw_items[i].item, item)))
+	{
+		i++;
+	}
+
+	T_REQUIRE(i < (int)ARRLEN(tw_items));
+
+	if (i == tw_nitems)
+	{
+		Q_strlcpy(tw_items[i].page, page, sizeof(tw_items[0].page));
+		Q_strlcpy(tw_items[i].item, item, sizeof(tw_items[0].item));
+		tw_items[tw_nitems++].did = 0;
+	}
+
+	if (!(tw_items[i].did & TW_WROTE))
+	{
+		tw_items[i].config = tw_config;
+	}
+
+	/* walked in an earlier run: not again */
+	return (tw_items[i].config != tw_config) ? NULL : &tw_items[i].did;
+}
+
+static qboolean
+tw_reached(const tw_page_t *p, const char *name, int at)
+{
+	const qboolean there = tw_open(p) && tw_goto(name, at);
+
+	tw_leave(false);
+
+	return there;
+}
+
+static void
+tw_twins(const tw_page_t *p, const char *name, int at, const int *keys, int nkeys)
+{
+	int *did = tw_did(tw_name(p), name);
+	char what[200];
+
+	if (!did)
+	{
+		return;
+	}
+
+	for (int i = 0; i < tw_nvars; i++)
+	{
+		tw_vars[i].moved = tw_own[p - tw_pages][at][i];
+		tw_vars[i].kept = false;
+	}
+
+	/* and what one key changes that is written as the page is left */
+	for (int k = 0; k < nkeys; k++)
+	{
+		tw_reset();
+
+		if (!tw_step(p, name, at, keys[k]))
+		{
+			return;
+		}
+
+		tw_saved(k, false, "", false);
+
+		for (int i = 0; i < tw_nvars; i++)
+		{
+			const qboolean moved = strcmp(tw_vars[i].var->string, tw_vars[i].own) != 0;
+
+			tw_vars[i].moved |= moved;
+			*did |= (moved && (tw_vars[i].var->flags & CVAR_ARCHIVE)) ? TW_WROTE : 0;
+		}
+	}
+
+	for (int k = 0; k < nkeys * 2; k++)
+	{
+		const int key = keys[k % nkeys], most = k / nkeys;
+
+		Com_sprintf(what, sizeof(what), "%s, \"%s\", %s", tw_name(p), name, (key == K_LEFTARROW) ? "left" :
+			(key == K_RIGHTARROW) ? "right" : (key == K_ENTER) ? "Enter" : "a letter");
+
+		for (int i = 0; i < tw_nvars && k == nkeys; i++)
+		{
+			tw_vars[i].kept = false;
+		}
+
+		tw_serve(most);
+
+		if (!tw_step(p, name, at, key))
+		{
+			/* a server's value greys it: such a one stays the player's here */
+			tw_reset();
+
+			for (int i = 0; i < tw_nvars; i++)
+			{
+				tw_vars[i].kept = tw_write(&tw_vars[i], most) && !tw_reached(p, name, at);
+
+				if (tw_vars[i].kept)
+				{
+					tm_line(false, va("set %s x\nset %s \"%s\"\n", tw_vars[i].var->name, tw_vars[i].var->name, tw_vars[i].own));
+				}
+			}
+
+			tw_serve(most);
+
+			if (!tw_step(p, name, at, key))
+			{
+				t_fail(__FILE__, __LINE__, "%s: not to be moved beside a server's values", what);
+				continue;
+			}
+		}
+
+		tw_saved(k % nkeys, true, what, most);
+	}
+}
+
+static void
+tw_page(int page)
+{
+	const tw_page_t *p = &tw_pages[page];
+	int items = 1;
+
+	for (int k = 0; k < items; k++)
+	{
+		const menucommon_s *c;
+		char name[sizeof(p->by[0])];
+		int type, *did;
+
+		tw_reset();
+		T_REQUIRE(tw_open(p));
+		items = p->m->nitems;
+		c = (k < items) ? p->m->items[k] : NULL;
+		type = (!c || c->type == MTYPE_SEPARATOR || (c->flags & QMF_INACTIVE)) ? MTYPE_SEPARATOR : c->type;
+		Q_strlcpy(name, (c && c->name) ? c->name : "", sizeof(name));
+		tw_leave(false);
+
+		if (type == MTYPE_SLIDER || type == MTYPE_SPINCONTROL)
+		{
+			tw_twins(p, name, k, (const int[]){K_LEFTARROW, K_RIGHTARROW}, 2);
+		}
+		else if (type != MTYPE_SEPARATOR)
+		{
+			tw_twins(p, name, k, (const int[]){(type == MTYPE_FIELD) ? '0' : K_ENTER}, 1);
+
+			for (int d = page + 1; d < tw_npages && (did = tw_did(tw_name(p), name)); d++)
+			{
+				const tw_page_t *q = &tw_pages[d];
+
+				*did |= (q->depth == p->depth + 1 && !strcmp(q->by[p->depth], name) &&
+					!memcmp(q->by, p->by, p->depth * sizeof(p->by[0]))) ? TW_DOOR : 0;
+			}
+		}
+	}
+}
+
+static void
+tw_walk(void *unused)
+{
+	/* an item that wrote something in one run is not walked again in the next */
+	static const struct { int platform, run; } on[] = {
+		{VIDPLAT_MAC, 2}, {VIDPLAT_MAC, 1}, {VIDPLAT_MAC, 0}, {VIDPLAT_IOS, 2}, {VIDPLAT_TVOS, 1}, {VIDPLAT_VISIONOS, 2},
+	};
+	int wrote = 0, doors = 0, left = 0, pages = 0;
+	const menuframework_s *seen[ARRLEN(tw_pages)];
+	qboolean offered[TM_MAXCVARS] = {false}, used[ARRLEN(tw_left)] = {false};
+
+	/* a GPU of no known speed. With one that was measured, a preset is chosen for the size of the frame, and where a server
+	   has a part in that size, for one that is not known (GfxSizeKnown): it may be a lighter one then, on purpose */
+	Cvar_Get("r_gpu", "", 0);
+	Cvar_Set("r_gpu", "");
+	Cvar_Get(VIDGFX_SPEED_CVAR, "", CVAR_ARCHIVE);
+	Cvar_Set(VIDGFX_SPEED_CVAR, "");
+	tm_setup();
+	viddef.width = 640;
+	viddef.height = 480;
+	tw_nitems = 0;
+	memset(tw_stood, 0, sizeof(tw_stood));
+
+	for (tw_config = 0; tw_config < (int)ARRLEN(on); tw_config++)
+	{
+		VidRules_SetPlatform(on[tw_config].platform);
+		tw_start(tm_runs[on[tw_config].run].renderer, tm_runs[on[tw_config].run].hdr);
+		tm_Menu_Main_f();
+		tw_pages[tw_npages].depth = 0;
+		tw_pages[tw_npages++].m = M_GetActiveMenu();
+		tw_leave(false);
+
+		for (int i = 0; i < tw_npages; i++)
+		{
+			int k = 0;
+
+			tw_look(i);
+
+			while (k < pages && seen[k] != tw_pages[i].m)
+			{
+				k++;
+			}
+
+			T_REQUIRE(k < (int)ARRLEN(seen));
+			seen[k] = tw_pages[i].m;
+			pages += k == pages;
+		}
+
+		for (int i = 0; i < tw_nvars * tm_ncvars; i++)
+		{
+			const tw_var_t *v = &tw_vars[i / tm_ncvars];
+
+			offered[i % tm_ncvars] |= v->less[0] && !strcmp(tm_cvars[i % tm_ncvars].name, v->var->name);
+		}
+
+		for (int i = 0; i < tw_npages; i++)
+		{
+			tw_page(i);
+		}
+	}
+
+	for (int i = 0; i < tw_nitems; i++)
+	{
+		const char *page = tw_items[i].page, *item = tw_items[i].item;
+		char word[sizeof(tw_items[0].item) + 2];
+		qboolean listed = false;
+
+		wrote += (tw_items[i].did & TW_WROTE) != 0;
+		doors += tw_items[i].did == TW_DOOR;
+		left += !tw_items[i].did;
+		Com_sprintf(word, sizeof(word), "|%s|", item);
+
+		for (size_t k = 0; k < ARRLEN(tw_left); k++)
+		{
+			const qboolean here = !strcmp(tw_left[k].page, page) && (tw_left[k].items[0] == '*' || strstr(tw_left[k].items, word));
+
+			listed |= here;
+			used[k] |= here;
+		}
+
+		if (listed ? (tw_items[i].did & TW_WROTE) : !tw_items[i].did)
+		{
+			t_fail(__FILE__, __LINE__, "%s, \"%s\": %s", page, item, listed ? "it is in tw_left, and the walk moves it" :
+				"the walk made it write no setting, and tw_left has no reason for it");
+		}
+	}
+
+	for (size_t i = 0; i < ARRLEN(tw_left); i++)
+	{
+		if (!used[i] && !tw_left[i].maybe)
+		{
+			t_fail(__FILE__, __LINE__, "tw_left has %s, \"%s\", which the walk did not find", tw_left[i].page, tw_left[i].items);
+		}
+	}
+
+	for (int i = 0; i < tm_ncvars; i++)
+	{
+		if (!offered[i])
+		{
+			t_fail(__FILE__, __LINE__, "no key gave a value of %s that a server could write", tm_cvars[i].name);
+		}
+	}
+
+	printf("twin walk: %d pages, %d items walked, %d doors, %d not walked (tw_left)\n", pages, wrote, doors, left);
+	T_CHECK(wrote > 80);
+
+	for (size_t i = 0; i < ARRLEN(tw_stands); i++)
+	{
+		if (!tw_stood[i])
+		{
+			t_fail(__FILE__, __LINE__, "%s%s: no difference any more, take the row out of tw_stands", tw_stands[i].item, tw_stands[i].var);
+		}
+	}
+
+}
+
+/* in a process of its own: it presses all that a player can, and leaves nothing of it to the tests after it */
+TEST(menu_every_item_twice_beside_a_servers_values)
+{
+	static char out[1 << 20];
+	const unsigned timeout = t_child_timeout;
+	const char *numbers;
+
+	t_child_timeout = 120;   /* 14 s with the sanitizers on an M6 */
+	T_EQ_INT(t_expect_exit(tw_walk, NULL, out, sizeof(out)), 0);
+	t_child_timeout = timeout;
+	numbers = strstr(out, "twin walk: ");
+	T_REQUIRE(numbers != NULL);
+	printf("%s", numbers);
 }
 
 /* the engine registers none of the cvars left out above as saved */

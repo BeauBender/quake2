@@ -1248,7 +1248,7 @@ ApplyChanges(void *unused)
 	const choices_t c = ChoicesKeep();
 	const int moved[VIDSCREEN_NUM] = { -1, c.mode, c.fullscreen } /* no item has the renderer */;
 	char want[VIDSCREEN_NUM][64];
-	qboolean any = false, restart;
+	qboolean any = false, restart, desktop;
 
 	if (s_try.state != TRY_NONE || !ApplyWaits())
 	{
@@ -1273,8 +1273,12 @@ ApplyChanges(void *unused)
 	{
 		snprintf(want[VIDSCREEN_FULLSCREEN], sizeof(want[0]), "%i", c.fullscreen);
 	}
-	/* after the modes: auto, then custom; the fullscreen window has the size of the desktop */
-	if ((c.mode >= 0 || c.fullscreen >= 0) && !strcmp(want[VIDSCREEN_FULLSCREEN], "2"))
+	/* the fullscreen window has the size of the desktop: the player's own one, chosen now or before. A server's is in force
+	   beside the resolution that they chose, and is not saved with it (record 0021, decision 2, point 5) */
+	desktop = (c.fullscreen >= 0) ? (c.fullscreen == 2) :
+		(c.mode >= 0 && Cvar_PlayersNumber(VidRules_ScreenCvar(VIDSCREEN_FULLSCREEN)) == 2);
+	/* after the modes: auto, then custom */
+	if (desktop)
 	{
 		Q_strlcpy(want[VIDSCREEN_MODE], "-2", sizeof(want[0]));
 	}
@@ -1298,7 +1302,8 @@ ApplyChanges(void *unused)
 			s_try.old[i].own = now.own;	/* the player may have had another one since */
 		}
 		Q_strlcpy(s_try.want[i], want[i], sizeof(s_try.want[i]));
-		if (strcmp(want[i], now.value))
+		/* the desktop's size is the player's also where a server has written it already */
+		if (strcmp(want[i], now.value) || (i == VIDSCREEN_MODE && desktop && now.servers))
 		{
 			Cvar_SetByPlayer(VidRules_ScreenCvar(i), want[i]);
 		}

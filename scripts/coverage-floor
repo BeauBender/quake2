@@ -40,6 +40,10 @@
 # have no floor of their own. A file it does not link is not counted, and one
 # it links anew counts with all its lines, so the total can fall with no test
 # lost, and can rise when the test that includes a file is deleted.
+# Measured again on 2026-12-27 (TASK379, the walk of the menus): total 69.76% of
+# 60267 lines, src/client 68.04% of 42139, src/common 81.36% of 10958. The floor
+# of src/client is 67 all the same: 68.04% is 18 lines above 68, and a small
+# change of the client would be red with no test lost.
 # gcov: NOT measured. TASK29 was written on a host without gcc, and the
 # Linux CI job was removed (record 0008), so this floor is now measured
 # only when scripts/coverage.sh is run by hand on a host with gcc. 25 is a
@@ -48,11 +52,11 @@
 # so any gain over it is only printed. A run on a host with gcc prints the
 # line to write here; with a measured floor, let the two-point rule of
 # scripts/coverage-check.sh hold for gcov too, and add directory floors.
-llvm-cov 67
-llvm-cov src/client 65
+llvm-cov 69
+llvm-cov src/client 67
 llvm-cov src/client/cl_download.c 95
 llvm-cov src/client/cl_parse.c 62
 llvm-cov src/client/cl_tempentities.c 48
-llvm-cov src/common 80
+llvm-cov src/common 81
 llvm-cov src/server 72
 gcov 25

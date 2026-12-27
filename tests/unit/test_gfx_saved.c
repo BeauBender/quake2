@@ -3197,6 +3197,97 @@ TEST(try_a_server_does_not_answer)
 	gs_teardown();
 }
 
+/* the mode and fullscreen: each value, "s" after a server's with the player's own one under it, and what config.cfg has */
+static const char *
+gs_pair(void)
+{
+	static char text[256];
+
+	text[0] = '\0';
+	for (int i = 1; i < 3; i++)
+	{
+		const char *cv = gs_three[i];
+
+		Q_strlcat(text, va("%s%s%s ", Cvar_VariableString(cv), Cvar_ServerWrote(cv) ? "s" : "", Cvar_OwnUnder(cv).value),
+			sizeof(text));
+	}
+	Q_strlcat(text, va("| %s ", gs_saved("r_mode")), sizeof(text));
+	Q_strlcat(text, gs_saved("vid_fullscreen"), sizeof(text));
+	return text;
+}
+
+/* FIX547: the resolution and fullscreen are decided from the player's own two, whatever a server has in force of either;
+   a "no" and the end of the time bring back both, with what lies under them */
+TEST(try_a_pair_beside_a_servers_half)
+{
+#define GS_NOT GS_UNSAVED
+	static const struct { const char *full, *servers_full, *servers_mode; qboolean later;	/* no restart since the server's */
+		const char *item; int dir; const char *yes, *no; } cases[] = {
+		{ "1", "2", NULL, false, "resolution", 1, "7 2s1 | 7 " GS_NOT, "6 2s1 | 6 " GS_NOT },
+		{ "0", "2", NULL, false, "resolution", 1, "7 2s0 | 7 " GS_NOT, "6 2s0 | 6 " GS_NOT },
+		{ "1", "2", "8", false, "resolution", 1, "9 2s1 | 9 " GS_NOT, "8s6 2s1 | " GS_NOT " " GS_NOT },
+		/* a "no" is to the picture that ran: the player's own fullscreen */
+		{ "1", "2", NULL, true, "resolution", 1, "7 2s1 | 7 " GS_NOT, "6 1 | 6 1" },
+		/* the player's own is 2, or they choose it now: the desktop's size, theirs where a server has it already too */
+		{ "2", NULL, NULL, false, "resolution", 1, "-2 2 | -2 2", "6 2 | 6 2" },
+		{ "2", "1", NULL, false, "resolution", 1, "-2 1s2 | -2 " GS_NOT, "6 1s2 | 6 " GS_NOT },
+		{ "1", NULL, "8", false, "fullscreen", 1, "-2 2 | -2 2", "8s6 1 | " GS_NOT " 1" },
+		{ "1", NULL, "-2", false, "fullscreen", 1, "-2 2 | -2 2", "-2s6 1 | " GS_NOT " 1" },
+		/* another one leaves the server's resolution, with the own one under it */
+		{ "0", NULL, "8", false, "fullscreen", 1, "8s6 1 | " GS_NOT " 1", "8s6 0 | " GS_NOT " 0" },
+		{ "0", "2", NULL, false, "fullscreen", -1, "6 1 | 6 1", "6 2s0 | 6 " GS_NOT },
+	};
+	static const char *const ways[] = { "yes", "no", "time" };
+
+	for (int c = 0; c < (int)ARRLEN(cases) * 3; c++)
+	{
+		gs_full = cases[c / 3].full;
+		gs_move(0);
+		gs_full = "0";
+		if (cases[c / 3].servers_full)
+		{
+			gs_set(true, "vid_fullscreen", cases[c / 3].servers_full);
+		}
+		if (cases[c / 3].servers_mode)
+		{
+			gs_set(true, "r_mode", cases[c / 3].servers_mode);
+		}
+		if (!cases[c / 3].later)
+		{
+			gs_restart();
+			T_EQ_STR(gs_pair(), cases[c / 3].no);
+		}
+		gs_restarts = 0;
+		gs_step(cases[c / 3].item, cases[c / 3].dir);
+		gs_item("apply", true);
+		gs_frame();
+		gs_frame();
+		T_CHECK(gs_asks());
+		T_EQ_INT(gs_restarts, 1);
+		T_EQ_STR(strchr(gs_pair(), '|'), strchr(cases[c / 3].no, '|'));	/* no answer yet, so the old ones are saved */
+		if (c % 3 < 2)
+		{
+			gs_item((c % 3) ? GS_NO : GS_YES, true);
+		}
+		else
+		{
+			cls.realtime += 15000;
+		}
+		gs_frame();
+		cls.realtime += 60000;
+		gs_frame();
+		if (strcmp(gs_pair(), (c % 3) ? cases[c / 3].no : cases[c / 3].yes))
+		{
+			t_fail(__FILE__, __LINE__, "case %d, %s: got \"%s\", want \"%s\"", c / 3, ways[c % 3], gs_pair(),
+				(c % 3) ? cases[c / 3].no : cases[c / 3].yes);
+		}
+		T_EQ_INT(gs_restarts, (c % 3) ? 2 : 1);
+		T_EQ_STR(gs_said, "");
+	}
+	gs_teardown();
+#undef GS_NOT
+}
+
 /* a "yes" is to what the player tried: theirs, and saved, also when a server's line wrote the same value meanwhile; a
    server's own value stays the server's, one that ran before the page and one that it restarted the renderer with */
 TEST(try_yes_is_for_what_was_tried)

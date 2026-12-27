@@ -376,6 +376,9 @@ Its tests set `stub_real_menus`, so that the video menu of
 `tests/unit/test_gfx_saved.c` opens its pages in that file's stack too.
 It reads `docs/menus/AUDIT.md`, so a new menu item that writes a cvar
 needs its row there and a key of the test that reaches it.
+`menu_every_item_twice_beside_a_servers_values` finds the items by
+opening the pages from the main menu (TASK379). An item that writes no
+saved setting needs a row with the reason in its table `tw_left`.
 `tests/unit/test_menu_slots.c` opens that menu's pages of saved games over
 two game directories on the disk (FIX517), and every page that has a
 command as a server's line does (FIX523).
