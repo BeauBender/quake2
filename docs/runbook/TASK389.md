@@ -67,7 +67,11 @@ a Vision Pro "pinch name".
 The rows show the value in force, a server's too. A step starts from it and writes the player's own choice. A row that nobody
 moved writes nothing. Where the line comes between a choice and leaving, the choice is written again (`MineLeave`), also when
 the page was built anew in between, by "interface size" or by a restart. Before, that held for the rows of the light alone
-(`LightLeave`); now it holds for every row of these pages that writes a setting (`MineNote`).
+(`LightLeave`); now it holds for every row of these pages that writes a setting
+(`MineNote`), "texture filter", the sliders of "amounts..." and "tuning...", "debug view" and the ranks of the optimizer too,
+and for what "go back to" brought back. "graphics preset" is none of them: it writes as the page is left, and "apply" takes its
+values back from a server. "all light" is not written again (TASK388). A choice that the renderer refused, so that a server's
+value came back, is no choice any more (`MineForget`, [TASK379](TASK379.md)).
 
 ## A run that makes textures
 
@@ -86,11 +90,16 @@ nothing starts and nothing is written: "not started: try again in a moment".
 | three states, each with its stars, on a Mac and a phone | `vidpage_three_states_and_their_stars` (`tests/unit/test_gfx_saved.c`) |
 | a step changes the four rows and writes nothing; leaving, stepping back, "go back to" | `vidpage_a_step_shows_before_it_is_written`: from each preset and from none to each, on four devices |
 | a server's line before leaving, for 18 rows | `vidpage_a_servers_line_before_leaving` |
+| the same for every row, which the test finds itself, on each of the four platforms, with and without a restart in between; the rows left out stand in it with the reason | `vidpage_every_row_keeps_the_players_choice` |
+| the same with every row moved in one visit | `vidpage_every_row_in_one_visit` |
+| the two numbers of the sun, which are one setting | `vidpage_the_suns_pair_and_a_servers_line` |
+| "go back to", and a server's line after it | `vidpage_go_back_to_and_a_servers_line` |
 | the switches of the page "Ray tracing" have their stars, and each loses its own as it is moved | `vidpage_the_switches_of_ray_tracing_have_stars` |
 | no preset is named that was not chosen | `vidpage_a_change_by_hand_names_no_other_preset`: each preset moved by hand to each other one, at six sizes on three GPUs |
 | a waiting preset says that it restarts, and does | `vidpage_a_waiting_preset_says_that_it_restarts` |
 | "apply" grey, and what makes it free | `vidpage_apply_is_grey_where_nothing_waits` |
-| the manual names each row and page | `vidpage_the_manual_names_its_rows`, of `doc/040_cvarlist.md`; `doc/030_configuration.md` may change without a gate, so no test reads it |
+| the manual names each row and page | `vidpage_the_manual_names_its_rows`, of `doc/040_cvarlist.md`; `doc/030_configuration.md` may change without a gate, so no test reads it: its names of rows and pages were read by hand |
+| the manual names no page or row that is gone | `vidpage_the_manual_names_no_page_that_is_gone`, of `doc/040_cvarlist.md` and `doc/050_commands.md` |
 | a stale preset is fitted by one press, by each way to press it | `test_row_stale_preset` (`tests/menu/menurows.h`) |
 | each row that ends a run says so, on each platform | `test_every_row_that_ends_a_run` |
 | a full buffer | `tests/menu/videomenu_test.c`, after "fit in a full buffer" |
@@ -100,5 +109,11 @@ nothing starts and nothing is written: "not started: try again in a moment".
 Red while the slice was built, and repaired: with a preset waiting and a run on, the run's line covered the question of
 "measure speed"; with brightness waiting, "measure speed" restarted and did not say so; opening "ray tracing..." restarted for
 brightness and did not say so; HDR had a star under a waiting Quality on a display without HDR, and lost it once applied.
+
+Red after the review, and repaired: a server's line took the player's choice of "texture filter", "accumulate", "debug view",
+"flat light", each of the eight amounts, the optimizer's ranks, and all that "go back to" had brought back.
+
+Not mended: a server's line in the very frame of the player's step, before the picture is drawn, is taken for the renderer's
+refusal of the step (`NowCheck`). The old value comes back as the player's, with "The renderer does not take this."
 
 Not shown: nothing here ran on a device, and the Mac of these tests traces no rays.

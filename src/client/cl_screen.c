@@ -341,12 +341,12 @@ SCR_CalcVrect(void)
 	/* bound viewsize; one that is no number fails this comparison */
 	if (!(scr_viewsize->value >= 40))
 	{
-		Cvar_Set("viewsize", "40");
+		Cvar_SetByNobody("viewsize", "40");
 	}
 
 	if (scr_viewsize->value > 100)
 	{
-		Cvar_Set("viewsize", "100");
+		Cvar_SetByNobody("viewsize", "100");
 	}
 
 	size = scr_viewsize->value;
@@ -576,7 +576,7 @@ SCR_RunConsole(void)
 	   otherwise things go wrong. Clamp it. */
 	if (scr_conspeed->value < 0.1f)
 	{
-		Cvar_Set("scr_conspeed", "0.1");
+		Cvar_SetByNobody("scr_conspeed", "0.1");
 	}
 
 	/* decide on the height of the console */

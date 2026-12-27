@@ -464,8 +464,9 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   the behaviour of Vanilla Quake II. If set to `2` footestep sound
   always generated as long as the player is on ground. If set to `3`
   footsteps are always generated. If set to `0` footstep sounds are
-  never generated. Cheat protected to `1`. Note that there isn't a
-  reliable way to figure out if the player is on ground. Footsteps
+  never generated. Cheat protected to `1`: a multiplayer game uses that,
+  and your own value is saved and comes back after it. Note that there
+  isn't a reliable way to figure out if the player is on ground. Footsteps
   may not be generated in all circumstances, especially when the player
   is moving over stairs and slopes.
 
@@ -482,7 +483,8 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
 * **g_machinegun_norecoil**: Disable machine gun recoil in single player. 
   By default this is set to `0`, this keeps the original machine gun 
   recoil in single player. When set to `1` the recoil is disabled in
-  single player, the same way as in multiplayer.  
+  single player, the same way as in multiplayer. A multiplayer game uses
+  `0`, and your own value is saved and comes back after it.  
   This cvar only works if the game library implements this behaviour.
 
 * **g_quick_weap**: If set to `1`, both *weapprev* and *weapnext*
@@ -495,7 +497,9 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   Default is `1`. If set to `2`, it will be double the speed, `3` is
   the triple... up until the max of `8`, since there are at least 2
   frames of animation that will be played compulsorily, on every weapon.
-  Cheat-protected, has to be a positive integer. As with the last one,
+  Cheat-protected: a multiplayer game uses `1`, and your own value is
+  saved and comes back after it. Has to be a positive integer. As with
+  the last one,
   will only work if the game library implements this behaviour.
 
 * **g_disruptor (Ground Zero only)**: This boolean cvar controls the
@@ -885,7 +889,7 @@ on "Video: advanced".
   `vid_gpu_speed`, or a guess from `r_gpu` when it is empty), at
   the size in pixels of the frame, for Quality with the time that HDR takes,
   and the last one when none is (the first
-  item of Video options, Metal renderer only, see
+  item of the video page, Metal renderer only, see
   [Graphics presets](030_configuration.md#graphics-presets)):
 
   | The 3D view | `r_presentation` (restart) | `r_metalfx` | `r_metalfx_scale` | The four effects |

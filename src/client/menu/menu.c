@@ -7296,7 +7296,7 @@ PlayerConfig_MenuInit(void)
 
 	if (hand->value < 0 || hand->value > 2)
 	{
-		Cvar_SetValue("hand", 0);
+		Cvar_SetByNobody("hand", "0");
 	}
 
 	s_player_config_menu.nitems = 0;
