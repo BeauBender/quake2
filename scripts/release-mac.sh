@@ -238,6 +238,18 @@ first_start()
 		END
 	fi
 }
+needs()
+{
+	cat <<-END
+	- A Mac with Apple silicon. The app is built for macOS 14 or later. The game
+	  was run on macOS 27 only, on a Mac with an M6.
+	- The files of Quake II: the free demo, or your own copy. They are not
+	  included. How to get them:
+	  $home/blob/$sha/doc/020_installation.md#game-data-on-a-mac
+
+	The mission packs The Reckoning and Ground Zero do not work with this download.
+	END
+}
 readme()
 {
 	echo "$name $version"
@@ -248,11 +260,9 @@ readme()
 
 	WHAT YOU NEED
 
-	- A Mac with Apple silicon. The app is built for macOS 14 or later. The game
-	  was run on macOS 27 only, on a Mac with an M6.
-	- The files of Quake II: the free demo, or your own copy. They are not
-	  included. How to get them:
-	  $home/blob/$sha/doc/020_installation.md#game-data-on-a-mac
+	END
+	needs
+	cat <<-END
 
 	HOW TO OPEN IT THE FIRST TIME
 
@@ -263,13 +273,38 @@ readme()
 	The game then asks for the folder with the files of Quake II. Choose the folder
 	that has the folder "baseq2" in it.
 
-	HOW TO REMOVE IT
+	THE KEYS
 
-	Move the app to the Trash. Your settings and saved games stay in a folder that
-	the Finder does not show at first. To open it, choose "Go" and "Go to Folder"
-	in the menu bar of the Finder, type this path and press Return:
+	The keys are those of 1997: the arrow keys walk. For W, A, S and D choose
+	"options" in the main menu, then "mouse speed...", "WASD and mouse" and "apply".
+
+	YOUR SETTINGS AND SAVED GAMES
+
+	They are in a folder that the Finder does not show at first. To open it, choose
+	"Go" and "Go to Folder" in the menu bar of the Finder, type this path and press
+	Return:
 
 	    ~/Library/Application Support/Portmanbeau
+
+	IF IT DOES NOT START
+
+	END
+	[ -n "$identity" ] || cat <<-END
+	- macOS does not open it: do steps 2 to 4 above once more.
+	END
+	cat <<-END
+	- It does not find the game's files: the folder that you choose must have the
+	  folder "baseq2" in it, and that one the file "pak0.pak".
+	- To choose another folder: quit the game, delete the file "datadir.path" in the
+	  Portmanbeau folder, and open the game again.
+	- To start afresh: quit the game and move the Portmanbeau folder to the desktop.
+	  Your settings and saved games go with it. To have them again, move it back.
+	- The log of the last start is the file "qconsole.log" in the folder "baseq2" of
+	  the Portmanbeau folder. Its last lines may say what went wrong.
+
+	HOW TO REMOVE IT
+
+	Move the app to the Trash. The Portmanbeau folder stays until you delete it.
 
 	LICENCE
 
@@ -337,8 +372,13 @@ release_text()
 {
 	[ "$test" = 0 ] || printf 'THIS IS A TEST BUILD. It is not a release.\n\n'
 	cat <<-END
-	Quake II for Macs with Apple silicon. The files of the game are not included:
-	you need the free demo or your own copy.
+	Quake II for Macs with Apple silicon.
+
+	## What you need
+
+	END
+	needs
+	cat <<-END
 
 	Download \`$base.dmg\` and open it.
 

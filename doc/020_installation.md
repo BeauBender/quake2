@@ -23,15 +23,18 @@ quake2/
     video/        full game only: the films
 ```
 
-Then open the app and choose the folder *quake2*, not *baseq2*, and not the
-folder *rerelease* of Steam's copy: that is the 2023 edition, which the app
-refuses, because it cannot load its levels. If you built
+Then open the app and choose the folder *quake2*, not *baseq2*. If you built
 the plain programs, use `release/quake2 -datadir /path/to/quake2`.
 
-The addons, The Reckoning and Ground Zero, also need a game library of their
-own, see [Executables](#executables). An addon or a mod that has one for
-another system only, such as *gamex86.dll*, stays in the list of the page
-"mods...", which says so and does not start it.
+The app remembers the folder. To choose another one, for example when you had
+the demo and then bought the game, quit the game and delete the file
+*datadir.path* in *~/Library/Application Support/Portmanbeau*. The Finder opens
+that folder with "Go", "Go to Folder". The next start asks again.
+
+The mission packs, The Reckoning and Ground Zero, do not work with the app: each
+needs a game library of its own, see [Executables](#executables). An addon or a
+mod that has one for another system only, such as *gamex86.dll*, stays in the
+list of the page "mods...", which says so and does not start it.
 
 To see whether a file is the right one, type `md5` and its path in the
 Terminal, and compare with the sums under
@@ -49,89 +52,105 @@ temporary folder that it made; macOS keeps a small cache for the app, as for any
 app. So far it has been run on one Mac only.
 
 
+### From a Windows PC, without the Terminal
+
+*The game is run with the files of a Steam copy. Nobody has tried a GOG copy with
+this version yet.*
+
+Steam and GOG sell Quake II for Windows only. If you can use a Windows PC,
+install the game there and copy its folder to your Mac. From Steam it is
+*steamapps/common/Quake 2*.
+
+* **Steam:** choose the folder that has *baseq2* and *rerelease* in it.
+  Do not choose *rerelease* itself: that is the newer edition of 2023, which the
+  app refuses, because it cannot load its levels. The old edition has no music.
+  That of the newer one can be used: copy *rerelease/baseq2/music* to
+  *baseq2/music*. Nobody has tried this yet.
+* **GOG:** choose the folder that has *baseq2* in it. The music is the folder
+  *music* with files like *Track02.ogg*. It belongs next to *baseq2*, not in it.
+
+
 ### The Free Demo
 
 *Nobody has tried this way on a Mac with this version yet.*
 
 1. Download `q2-314-demo-x86.exe` from a source you trust. It is a Windows
    program, but also a ZIP archive, so it is unpacked and not run.
-2. In the Terminal: `unzip q2-314-demo-x86.exe -d q2demo`
-3. Make the folder *quake2/baseq2*, and copy *pak0.pak* and the folder
-   *players* into it from *q2demo/Install/Data/baseq2*.
+2. Open the Terminal and type these two lines. If your browser does not save to
+   *Downloads*, use its folder in the first one.
 
-The demo has the first few levels, no films and no music. Do not add the files
-of a patch to it.
+   ```sh
+   cd ~/Downloads
+   unzip q2-314-demo-x86.exe -d q2demo
+   ```
+
+   A warning about "extra bytes" does no harm.
+3. In the Finder, make a folder *quake2* and in it a folder *baseq2*. Copy
+   *pak0.pak* and the folder *players* into *baseq2*. They are in *Downloads*, in
+   *q2demo/Install/Data/baseq2*.
+
+The demo has the first few levels, no films and no music.
 
 
-### GOG
+### GOG, without a Windows PC
 
 *Nobody has tried this way on a Mac with this version yet.*
 
+This needs [innoextract](https://constexpr.org/innoextract/), a program that
+unpacks the installer. Its page has no finished program for the Mac: it comes
+through the package managers MacPorts and Homebrew, or you build it. If you have
+no package manager and want none, use a Windows PC as above.
+
 1. On GOG.com, download the offline installer for Windows from your library.
-2. Unpack it with a program that opens Inno Setup installers.
-   [innoextract](https://constexpr.org/innoextract/) is one:
-   `mkdir q2gog`, then `innoextract -d q2gog` and the name of the installer.
-   Or install the game on a Windows PC and copy its folder.
-3. Find the folder *baseq2* that has *pak0.pak*, *pak1.pak* and *pak2.pak* in it
-   (innoextract puts the game's folder at *app*). Copy it into *quake2*.
-4. For the music, copy the folder *music* that has files like *Track02.ogg*
-   into *quake2* too, next to *baseq2* and not in it.
+2. Open the Terminal and type these lines, with the name of your installer in the
+   last one:
+
+   ```sh
+   cd ~/Downloads
+   mkdir q2gog
+   innoextract --output-dir q2gog INSTALLER.exe
+   ```
+3. In *q2gog*, find the folder *baseq2* that has *pak0.pak*, *pak1.pak* and
+   *pak2.pak* in it. Copy it into a folder *quake2* of your own, and the folder
+   *music* next to it.
 
 
-### Steam
+### Steam, without a Windows PC
 
-*The game is run with the files of a Steam copy. The download on a Mac that is
-described below has no recorded try yet.*
+*No try of this way on a Mac is recorded yet.*
 
-Steam sells Quake II for Windows only, so the Steam app on a Mac does not
-install it. If you have it on a Windows PC, copy the folder
-*steamapps/common/Quake 2* from there. Otherwise Valve's tool
-[SteamCMD](https://developer.valvesoftware.com/wiki/SteamCMD) can download the
-Windows files with your own account. Start it and type, with your own path
-and account name:
+The Steam app on a Mac does not install Quake II. Valve's tool SteamCMD can
+download the Windows files with your own account.
 
-```
-@sSteamCmdForcePlatformType windows
-force_install_dir /path/to/quake2
-login ACCOUNT
-app_update 2320 validate
-quit
-```
+1. Install and start SteamCMD in the Terminal.
+   [Valve's page](https://developer.valvesoftware.com/wiki/SteamCMD) has the
+   steps, under "macOS".
+2. At its prompt, type these lines. Put the name of your Mac's home folder in
+   place of `NAME`, and your Steam account in place of `ACCOUNT`:
 
-* Choose the folder that has *baseq2* and *rerelease* in it. *rerelease* is the
-  newer edition of 2023, and this program does not play that one.
-* The files *pak1.pak* and *pak2.pak* are there already, so no patch is needed.
-* The old edition has no music. That of the newer one can be used: copy
-  *rerelease/baseq2/music* to *baseq2/music*. Nobody has tried this yet.
+   ```
+   @sSteamCmdForcePlatformType windows
+   force_install_dir /Users/NAME/quake2
+   login ACCOUNT
+   app_update 2320 validate
+   quit
+   ```
+3. The files are then in the folder *quake2* in your home folder. What is said
+   above of *rerelease* and the music is true here too.
 
 
 ## The Full Version
 
-This part is for the CD, and for a copy in which *pak1.pak* or *pak2.pak* is
-missing. The patch that it uses is a Windows program, but it is only unpacked
-here, never run.
+**Who needs the patch:** only a copy without *pak1.pak* or *pak2.pak*, such as
+the one on the CD. It brings these two files. A copy that has both in *baseq2*,
+as the one from Steam does, needs no patch. The demo must not get it: it breaks
+the demo.
 
-Over the years Quake II was distributed in a myriad of ways:
-
-* As retail release on CD.
-* As part of Quake IV.
-* Through Steam.
-* Through GOG.com.
-* etc.
-
-Portmanbeau Quake II is compatible with all of these versions. Some of them
-come with all patches applied, but not all distributors patched the game
-correctly, which leads to severe problems like missing assets or even
-crashes. If you see any, follow this part step by step and apply the patch by
-hand.
+This part is for a copy that needs it. The patch is a Windows program, but it is
+only unpacked here, never run.
 
 
 ### Game Data Setup
-
-The easiest way to install Portmanbeau Quake II is to start with the patch.
-Please note that the patch is **required** for the full version. Without
-its files, *pak1.pak* and *pak2.pak* among them, the game will not work
-correctly!
 
 1. Download the patch `q2-3.20-x86-full-ctf.exe` from a source you
    trust. Check its MD5 checksum against
@@ -224,17 +243,17 @@ named *TrackXX.ogg* with a capital T. Otherwise the game won't find them.
 
 ### Alternate Startup Configuration
 
-Portmanbeau Quake II ships with an alternative startup config that overrides
-some global settings to saner defaults. To use it copy *stuff/yq2.cfg*
-into the *baseq2/* directory.
+The source of Portmanbeau Quake II has an alternative startup config that sets
+some global settings to saner defaults. It is not in the download. To use it,
+copy [stuff/yq2.cfg](../stuff/yq2.cfg) into the *baseq2/* directory.
 
 
 ### Fixed Map Data Files
 
-As an optional feature, Portmanbeau Quake II provides fixed map data files
-(.ent files). These files provide a replacement entity list in order
-to fix some map bugs that have been discovered by players over the
-years.
+As an optional feature, the source of Portmanbeau Quake II has fixed map data
+files (.ent files). They are not in the download. These files provide a
+replacement entity list in order to fix some map bugs that have been
+discovered by players over the years.
 
 These fixes include fixes for bad monster counts in some maps /
 difficulty settings, fixing broken spawn chains that made it impossible
@@ -246,7 +265,7 @@ reading the comment section at the top (lines starting with "//").
 
 #### Download And Setup
 
-1. Take the .ent files from this repository's `stuff/mapfixes/`.
+1. Take the .ent files from this repository's [stuff/mapfixes](../stuff/mapfixes/).
    * **baseq2**: `stuff/mapfixes/baseq2/`
    * **juggernaut**: `stuff/mapfixes/juggernaut/`
    * The map fixes for the addons (**xatrix**, **rogue**) and for
@@ -287,16 +306,8 @@ no soundtrack.
 
 ### Game Data Setup
 
-1. Download the demo `q2-314-demo-x86.exe` from a source you trust.
-   Check its MD5 checksum against `4d1cd4618e80a38db59304132ea0856c`.
-2. Extract the downloaded file. It's a self-extract ZIP archive.
-   An archiver or the *unzip* command can be used.
-3. Create a new directory and a subdirectory *baseq2/* in it.
-4. Copy the *pak0.pak* and the *players/* subdirectory from the
-   extracted archive (*Install/Data/baseq2/*) into the newly created
-   *baseq2/* subdirectory.
-
-The demo **must not** be patched! Patching the demo will break it!
+The steps are under [The Free Demo](#the-free-demo). The MD5 checksum of
+`q2-314-demo-x86.exe` is `4d1cd4618e80a38db59304132ea0856c`.
 
 The MD5 checksums of the pakfiles are:
 
@@ -579,11 +590,11 @@ wrote there.
 
 Opened with a double click, the app needs no option: when it finds no game
 data it says so and offers to choose the folder that *baseq2/* is in. A
-folder is refused when it has no *baseq2/pak0.pak*, or when that file is not
-a pack file: the window then says what is wrong with the folder, and another
+folder is refused when it has no *baseq2/pak0.pak*, when that file is not
+a pack file, or when it holds the 2023 edition: the window then says what is wrong with the folder, and another
 one can be chosen. Quit or Cancel ends the app. The choice is saved in
 *datadir.path* in *~/Library/Application Support/Portmanbeau* (one line, the
-path; delete the file to forget it) and is used by every later start
+path; [how to forget it](#game-data-on-a-mac)) and is used by every later start
 that finds no game data elsewhere, except with `-datadir`, `+set basedir`,
 `-portable` or as a dedicated server. Nothing is written to the chosen
 folder. Choose a folder that holds Quake II only: every folder in it can be
