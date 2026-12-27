@@ -308,7 +308,9 @@ and empties the save, so the next preset keeps your values again. A
 value a server had written is not yours and is not kept; your own from
 before that is. Where that one is not known any more the setting stays at
 the preset's value, also when that is every one of them: "go back to" then
-says that none of yours was kept, and only empties the save. While the preset you
+says that none of yours was kept, and only empties the save. A preset
+chosen while "measure speed" runs is in force when that ends, and your own
+values are kept as at any other time. While the preset you
 applied last is in force, "apply" also takes back a value of it that a
 server wrote over with the same number, so that it is saved; where you
 had set another number before the server did, it does not. An iPhone, an
