@@ -85,7 +85,7 @@ What stays stock:
 - `vid_gamma` is not a pass: `R_InitImages`
   ([`rm_image.c`](../../src/client/refresh/metal/rm_image.c)) bakes
   `gammatable` into textures, lightmaps, the palette, particles and flashes
-  at `vid_restart`, as gl1 does.
+  at `vid_restart`, as gl1 did.
 - MetalFX ([`rmb_metalfx.m`](../../src/client/refresh/metal/rmb_metalfx.m))
   takes and gives `BGRA8Unorm` (`RMB_FX_COLOR`); the spatial scaler runs in
   its `perceptual` mode and the temporal scaler with auto exposure off. It
@@ -318,7 +318,7 @@ HD4's figures.
 | iPhone and iPad, LCD | iPhone 11, iPhone SE, iPad Air with LCD | greyed (`potentialEDRHeadroom` 1.0, to be read) | "this display reports no extended range" |
 | Apple TV | Apple TV 4K | greyed | "not built for Apple TV yet": `wantsExtendedDynamicRangeContent` is not listed for tvOS, and the system's HDR10 output follows the box's video format setting, which a game layer does not drive. `UIScreen.potentialEDRHeadroom` exists on tvOS 16; a device slice can find out (call H7) |
 | visionOS | Apple Vision Pro (TASK175) | greyed | "no headroom reading on visionOS": the layer property exists (visionOS 1) but `UIScreen` does not, so the peak cannot be clamped; a device slice after TASK175's later slices |
-| Other renderers | gl1, gl3, soft | greyed | "HDR is a Metal renderer feature" |
+| Another renderer | a renderer library of the player's own; gl1, gl3 and soft are removed ([record 0020](../decisions/0020-metal-only.md)) | greyed | "HDR is a Metal renderer feature" |
 
 A greyed item is shown, never hidden (the menu rule in
 [high-resolution.md](high-resolution.md)). The console still accepts

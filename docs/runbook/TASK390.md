@@ -5,9 +5,9 @@ still picture behind a menu ([FIX533](FIX533.md)) and on the page of [TASK389](T
 
 ## What a player sees
 
-The rows of Video and of every page behind it but the optimizer's stand on a black panel, 41 letters wide. The rest of the
+The rows of Video and of every page behind it stand on a black panel, 41 letters wide. The rest of the
 window is the game's view: the real pixels, not dimmed. No second picture is drawn. A page asks for it with
-`menuframework_s.preview`.
+`menuframework_s.preview`. The optimizer's two pages do so since slice 9 ([TASK391](TASK391.md), #1681).
 
 ## Where it is
 
@@ -105,4 +105,3 @@ They hold licensed game data and stay outside the repository. Three faults that 
   and the temporal scaler in the picture beside a page were not seen.
 - The progress of a run that makes textures (`SCR_DrawUpscale`) is drawn in the middle of the window over any menu, so over the
   panel's edge too, as it was over the rows before.
-- The optimizer's pages have no panel: slice 9.

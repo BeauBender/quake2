@@ -820,11 +820,13 @@ What exists:
   atlas pics of `DrawPicScaled` in `gl_buf` (`R_Buffer2DQuad`) and draws
   it when the texture changes, when it is full and where it calls
   `R_ApplyGLBuffer`. `ref_metal` keeps that order, because it is visible
-  in the frames: `DrawFill` and the cinematic do not flush gl1's buffer,
-  so a fill drawn after queued characters appears under them. The batch
+  in the frames, with one difference since TASK390 (#1680): a fill
+  (`RDraw_Fill`) draws the batch first, so it lies over the characters and
+  pics queued before it. In gl1 it appeared under them. The cinematic
+  still does not flush the batch, as in gl1. The batch
   (`RM_Flush2D`) is flushed at the start of `RenderFrame`, in
-  `EndFrame`, before a screenshot's readback, in `DrawFadeScreen`, and
-  before a non-atlas `DrawPicScaled` and a `DrawPicScaledCol` draw at
+  `EndFrame`, before a screenshot's readback, in `DrawFill` and
+  `DrawFadeScreen`, and before a non-atlas `DrawPicScaled` and a `DrawPicScaledCol` draw at
   once. It holds `RM_BATCH_QUADS` (1024, gl1's 4096) quads of one
   texture and sampler; `rm_batch_fits` decides every add (a full batch is
   drawn first, never written past) and `rm_quad_indices` makes the

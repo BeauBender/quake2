@@ -106,7 +106,10 @@ draws nothing. It shows neither motion nor speed. On a Mac and on an iPad
 held sideways the panel is at the left, on a phone held sideways between the
 touch buttons, and on a device held upright at the top. In a window less
 than 640 units of the interface size wide, or where the touch buttons leave
-no room, the page looks as it did before: over the whole window, and dimmed.
+no room, the page looks as it did before: over the whole window. The game's
+view behind it is dimmed then, but not behind "Ray tracing", "Ray tracing:
+amounts" and "Optimizer". Behind "Optimizer result" it is not dimmed while a
+game runs and a finished result waits for your choice.
 
 A line under the picture says what it shows:
 
