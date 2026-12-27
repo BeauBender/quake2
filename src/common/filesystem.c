@@ -3168,6 +3168,49 @@ FS_ChooseGameData(qboolean (*opened)(void), fsAskDataDir_t ask)
 	}
 }
 
+/*
+ * Ends a start that has no game data and opened no window for it, with an
+ * error that says what is missing (FIX543). Called right before the
+ * renderer loads, which ends without this very file: whatever has it, a mod
+ * or loose files too, starts.
+ */
+void
+FS_RequireGameData(void)
+{
+	char text[1000]; /* Sys_Error cuts at 1024 */
+
+	if (FS_HasGameData())
+	{
+		return;
+	}
+
+	Q_strlcpy(text, "The files of Quake II are missing or cannot be read.\n"
+		"The game needs the file pak0.pak in a folder named baseq2, from your own copy.\n"
+		"Name the folder that baseq2 is in, for example: -datadir /path/to/quake2-files\n"
+		"The game looked for baseq2 in these folders:", sizeof(text));
+
+	for (fsRawPath_t *raw = fs_rawPath; raw != NULL; raw = raw->next)
+	{
+		Q_strlcat(text, "\n  ", sizeof(text));
+
+		if (Q_strlcat(text, raw->path, sizeof(text)) >= sizeof(text))
+		{
+			/* too long: cut before a whole letter */
+			char *end = text + sizeof(text) - sizeof("...");
+
+			while ((*end & 0xc0) == 0x80)
+			{
+				end--;
+			}
+
+			strcpy(end, "...");
+			break;
+		}
+	}
+
+	Com_Error(ERR_FATAL, "%s", text);
+}
+
 #endif // FS_CHOSEN_DATADIR
 
 // --------
