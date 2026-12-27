@@ -70,16 +70,19 @@
 #define M_GetActiveMenu gs_active
 #define M_PushMenu gs_push
 #define M_ShowMessage gs_show
+#define M_BoxOpen gs_box
 qboolean stub_real_menus;
 void gs_force_off(void);
 menuframework_s *gs_active(void);
 void gs_push(menuframework_s *m);
 void gs_show(const char *text);
+qboolean gs_box(void) { return false; }
 #include "../../src/client/menu/videomenu.c"
 #undef M_ForceMenuOff
 #undef M_GetActiveMenu
 #undef M_PushMenu
 #undef M_ShowMessage
+#undef M_BoxOpen
 
 extern sizebuf_t cmd_text;     /* src/common/cmdparser.c */
 
@@ -5239,9 +5242,11 @@ TEST(gfxleave_the_players_own_value_stays_under_a_servers)
 	gs_line(false, "set gl1_intensity 1\n");
 
 	/* a preset, over a value that a server named, and over one that was derived from a server's: config.cfg has the own one
-	   there (FIX482), and still has it */
-	for (int derived = 0; derived < 2; derived++)
+	   there (FIX482), and still has it. The third time the page stays open for it, and is left after (TASK390) */
+	for (int k = 0; k < 3; k++)
 	{
+		const int derived = k == 1;
+
 		gs_custom(0);
 		gs_set(false, "r_metalfx_scale", "0.9");
 		if (derived)
@@ -5259,7 +5264,19 @@ TEST(gfxleave_the_players_own_value_stays_under_a_servers)
 		gs_choose(VIDGFX_BALANCED);
 		gs_named = "metal";
 		gs_fails_with = "r_rt_sun";
-		gs_leave();
+		if (k == 2)
+		{
+			gs_item(GS_ADV, true);
+			gs_frame();
+			while (gs_menu)
+			{
+				gs_leave();
+			}
+		}
+		else
+		{
+			gs_leave();
+		}
 		T_CHECK(strstr(gs_said, "did not start") != NULL);
 		gs_own_under("a preset", "r_metalfx_scale", "0.3", "0.9");
 		T_EQ_STR(gs_saved("r_metalfx_scale"), derived ? "0.9" : GS_UNSAVED);
@@ -8312,7 +8329,7 @@ TEST(vidpage_a_servers_line_before_leaving)
  */
 static const struct { const char *item, *why; vidplat_t only; } gs_no_rows[] = {	/* only: on that platform, but for 0 */
 	{ "scaler", "one scaler is there, so there is no step", VIDPLAT_VISIONOS },
-	{ "graphics preset", "waits until the page is left, and \"apply\" takes its values back: the gfxleave_ and gfx_ tests" },
+	{ "graphics preset", "waits until the page is left or Enter: vidpage_a_preset_shown_beside_the_page_and_a_servers_line, the gfxleave_ and gfx_ tests" },
 	{ "go back to", "grey without a preset: vidpage_go_back_to_and_a_servers_line" },
 	{ "resolution", "waits for \"apply\"" }, { "fullscreen", "waits for \"apply\"" },
 	{ "apply", "writes as every page closes" }, { "measure speed", "a run" }, { "fit 3D resolution", "a run" },
@@ -8743,13 +8760,86 @@ TEST(vidpage_go_back_to_and_a_servers_line)
 	gs_video_end();
 }
 
+/* TASK390: a preset that Enter puts in force while the page stays, or a page opened behind it, is the player's choice as well:
+   a server's line that comes after it takes none of it, and one that the renderer refused is no choice */
+TEST(vidpage_a_preset_shown_beside_the_page_and_a_servers_line)
+{
+	for (int way = 0; way < 3; way++)
+	{
+		char want[VIDGFX_ROWS][64];
+		int moved = 0;
+
+		gs_walk_open(VIDPLAT_MAC);
+		gs_choose(VIDGFX_PERFORMANCE);
+		cls.state = ca_active;
+		cl.refresh_prepped = true;
+		cl.cinematictime = 0;
+		if (way == 1)
+		{
+			gs_item(GS_MFX, true);
+			gs_leave();
+		}
+		else
+		{
+			T_CHECK(VID_MenuPreviewPress());
+		}
+		gs_frame();
+		T_CHECK(gs_menu != NULL);
+		for (int i = 0; i < VidRules_GfxNum(); i++)
+		{
+			Q_strlcpy(want[i], Cvar_VariableString(VidRules_GfxRow(i)->cvar), sizeof(want[i]));
+		}
+		if (way == 2)
+		{
+			/* the row that the player moves after it stands over it */
+			gs_page(GS_TEXTURES);
+			T_CHECK(gs_step("anisotropy", -1));
+			gs_leave();
+			for (int i = 0; i < VidRules_GfxNum(); i++)
+			{
+				Q_strlcpy(want[i], Cvar_VariableString(VidRules_GfxRow(i)->cvar), sizeof(want[i]));
+			}
+		}
+		for (int i = 0; i < VidRules_GfxNum(); i++)
+		{
+			gs_line(true, va("set %s %s\n", VidRules_GfxRow(i)->cvar, atof(want[i]) ? "0" : "1"));
+		}
+		gs_menu->draw(gs_menu);
+		while (gs_menu)
+		{
+			gs_leave();
+		}
+		for (int i = 0; i < VidRules_GfxNum(); i++)
+		{
+			const char *const cv = VidRules_GfxRow(i)->cvar;
+
+			if (!gs_value(VIDGFX_PERFORMANCE, i))
+			{
+				continue;	/* the preset leaves it as it is */
+			}
+			if (atof(gs_saved(cv)) != atof(want[i]) || !strcmp(gs_saved(cv), GS_UNSAVED) || Cvar_ServerWrote(cv))
+			{
+				t_fail(__FILE__, __LINE__, "way %d, %s: chosen %s, in force %s, saved %s", way, cv, want[i],
+					Cvar_VariableString(cv), gs_saved(cv));
+			}
+			moved++;
+		}
+		T_CHECK(moved > 5);
+		T_EQ_INT(s_nmine, 0);
+	}
+	cls.state = ca_disconnected;
+	cl.refresh_prepped = false;
+	gs_video_end();
+}
+
 /* no manual names a page or a row that is gone, nor sends the player to a page by a name that it does not have.
    The manual of the configuration may change without a gate, so it is read by hand: the runbook page of the ticket says so. */
 TEST(vidpage_the_manual_names_no_page_that_is_gone)
 {
 	static const char *const manuals[] = { "doc/040_cvarlist.md", "doc/050_commands.md" };
 	static const char *const gone[] = { "Video options", "video options", "preset actions", "renderer options", "render options",
-		"\"frame generation\"", "\"presentation\" item", "Video menu" };
+		"\"frame generation\"", "\"presentation\" item", "Video menu",
+		"\"MetalFX scaler\"" };
 
 	for (size_t m = 0; m < ARRLEN(manuals); m++)
 	{

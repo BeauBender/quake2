@@ -210,7 +210,12 @@ static void
 WalkCheck(menuframework_s *m, qboolean full)
 {
 	const menucommon_s *const at = Menu_ItemAtCursor(m), *first = m->items[0], *last = m->items[m->nitems - 1];
-	const float vh = viddef.height / SCR_GetMenuScale();
+	menurect_t in;	/* the whole screen, or the panel of a Video page (TASK390) */
+	float vy, vh;
+
+	Menu_Frame(m, &in);
+	vy = in.y / SCR_GetMenuScale();
+	vh = vy + in.h / SCR_GetMenuScale();
 
 	if (!at || at->type == MTYPE_SEPARATOR || (at->flags & QMF_INACTIVE))
 	{
@@ -219,7 +224,7 @@ WalkCheck(menuframework_s *m, qboolean full)
 
 	if (m != &s_main)
 	{
-		const int gap = m->banner ? 0 : Menu_TitleGap(m), top = m->banner ? (int)(vh / 2) - 110 : m->y + first->y - gap;
+		const int gap = m->banner ? 0 : Menu_TitleGap(m), top = m->banner ? (int)((vy + vh) / 2) - 110 : m->y + first->y - gap;
 		const int bottom = m->y + last->y + 8;
 		/* two pages fill the window by design: the list of a key layout, and the optimizer's result with every change */
 		const int most = (m == &s_keypreset_confirm_menu || !strcmp(WalkId(m), "Optimizer result")) ? (int)vh :
@@ -235,7 +240,7 @@ WalkCheck(menuframework_s *m, qboolean full)
 			WalkFault(m, first->name, "under the picture of the title", m->banner, m->y + first->y);
 		}
 
-		if (top < 0 || bottom > vh - 8 || bottom - top > most)
+		if (top < (int)vy || bottom > vh - 8 || bottom - top > most)
 		{
 			WalkFault(m, NULL, "too tall: its last row ends at", va("%d", bottom), bottom - top);
 		}
