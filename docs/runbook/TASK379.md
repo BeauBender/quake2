@@ -2,7 +2,7 @@
 
 Card #1651. [Record 0021](../decisions/0021-who-owns-a-line-and-a-setting.md) has the model, the
 faults and the slices. The record, its slices 2, 3 and 5 and the repair of two crashes of
-the music landed together, as one change. This page says how the tables of the record were
+the music landed together, as one change. Slice 6, the check, came later. This page says how the tables of the record were
 made, and which slices are built.
 
 ## What was read
@@ -169,6 +169,23 @@ lines. So the player loses for good what they had set there for that renderer: t
 and the shape of particles, their soft edge, the brightness of the world and of the menu,
 and the ripple under water turned off. Nothing else of the file is lost, and each can be
 set again under Metal's name. The limit stays; the record says why.
+
+## The check of the writers
+
+`tests/check-setting-owners.sh` is slice 6. Its table,
+`tests/baselines/setting-owners.txt`, has 136 rows. A new write needs a row there:
+`tests/check-setting-owners.sh --list` prints what the source has, and Decision 3 of the
+record says which function to use. It takes 1.3 s with its 28 mutants (M6, 2026-12-27),
+so it is one of the gate's quick checks.
+
+Four writes were found that the record does not name. They have a `known:` row and are
+not mended:
+
+| Where | What is so |
+|---|---|
+| `SCR_TouchPics` in `cl_screen.c` | a crosshair above 3 is made 3 in the structure itself. The text keeps the player's number, so `config.cfg` does too |
+| `R_SetLightLevel` and `R_DrawAliasModel` of Metal | the light at the player goes to the client in the structure of `r_lightlevel` |
+| `Key_PadDefaultsFill` in `keybind.c` | `joy_autobind 0` is written with `Cvar_Set`. Over a server's 1 it stays the server's by row C6, so it is not saved, and the buttons may be filled again at the next start. Read, not run |
 
 ## Not shown
 
