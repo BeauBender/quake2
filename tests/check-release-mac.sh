@@ -12,7 +12,8 @@
 #     then each call failing in its turn, and an answer of Apple's that is not
 #     "Accepted" with exit 0: the script stops there and leaves no image. The
 #     identity and the profile, which the stand-ins print, are never shown;
-#   - a signal in the middle leaves nothing;
+#   - a signal in the middle leaves nothing, one after the image is in the
+#     folder leaves the image, and the message says which;
 #   - every refusal before the build.
 # No case leaves a file in the checkout or in $TMPDIR. Then the image's
 # contents, each time with one fault, each refused for its own reason.
@@ -61,7 +62,7 @@ R=$T/repo
 mkdir -p "$R/scripts" "$R/src/common/header" "$R/stuff/macos" "$T/bin" "$T/tmp" "$T/out" "$T/mnt" || exit 1
 cp scripts/release-mac.sh scripts/release-mac-check.sh "$R/scripts/" && cp LICENSE "$R/" && cp src/common/header/common.h "$R/src/common/header/" &&
 	cp stuff/macos/download.entitlements stuff/macos/Info.plist.in "$R/stuff/macos/" || exit 1
-for f in src/video/stb_image.h src/video/SDL_rotate.c src/video/khronos/KHR/khrplatform.h src/hidapi/mac/hid.c; do
+for f in src/video/stb_image.h src/video/SDL_rotate.c src/video/khronos/KHR/khrplatform.h include/SDL3/SDL_opengl.h src/hidapi/mac/hid.c; do
 	mkdir -p "$R/third_party/SDL3/${f%/*}" && cp "third_party/SDL3/$f" "$R/third_party/SDL3/$f" || exit 1
 done
 version=$(sed -n 's/^#define APPVERSION "\(.*\)"$/\1/p' src/common/header/common.h)
@@ -131,10 +132,31 @@ stapler:*) call "$2" "$@" ;;
 *) echo "xcrun: unexpected: $*" >&2; exit 1 ;;
 esac
 END
-printf '#!/bin/sh\necho "$*" >> "$T/gh.log"\n' > "$T/bin/gh"
-# an image is slow to make: with FAKE=1 it is an empty file, with FAKE=2 it cannot be made
+printf '#!/bin/sh\necho "$*" >> "$T/gh.log"\n[ "${AT:-}" != gh ] || kill -TERM "$PPID"\n' > "$T/bin/gh"
+# a signal just before or just after the image gets its name in the folder
+cat > "$T/bin/mv" <<'END'
+#!/bin/bash
+for a; do last=$a; done
+case ${AT:-}:$last in
+before:"$T/out/"*.dmg) kill -TERM "$PPID"; exit 1 ;;
+after:"$T/out/"*.dmg) /bin/mv "$@" && kill -TERM "$PPID"; exit ;;
+esac
+exec /bin/mv "$@"
+END
+# an image is slow to make: with FAKE=1 it is an empty file, with FAKE=2 it cannot be made,
+# with FAKE=3 it is the first good one. AT: a signal while an image is attached,
+# before it is there or after; stuck: and no detach works
 cat > "$T/bin/hdiutil" <<'END'
 #!/bin/bash
+case $1:${AT:-} in
+attach:not-there) kill -TERM "$PPID"; exit 1 ;;
+attach:there | attach:stuck) /usr/bin/hdiutil "$@"; kill -TERM "$PPID"; exit 0 ;;
+detach:stuck) exit 1 ;;
+esac
+if [ "$1:${FAKE:-}" = create:3 ]; then
+	for a; do last=$a; done
+	exec cp "$T/good.dmg" "$last"
+fi
 [ "$1:${FAKE:-}" != create:2 ] || { echo "hdiutil: create failed"; exit 1; }
 [ "$1:${FAKE:-}" = create:1 ] || exec /usr/bin/hdiutil "$@"
 for a; do last=$a; done
@@ -179,6 +201,7 @@ sum=$(shasum -a 256 "$T/out/$file.dmg") && sum=${sum%% *}
 for t in "$sha" "    $sum" "Open Anyway"; do
 	grep -qF -e "$t" "$T/out/$file.txt" || bad "the text of the release does not say $t"
 done
+cp "$T/out/$file.dmg" "$T/good.dmg" || exit 1
 printf '%s\n' "adhoc ref_metal.dylib" "adhoc Portmanbeau Quake II.app" "verify Portmanbeau Quake II.app" "verify Portmanbeau Quake II.app" |
 	cmp -s - "$T/calls.log" || bad "ad hoc, the calls are: $(cat "$T/calls.log")"
 hdiutil attach -quiet -nobrowse -readonly -noautoopen -mountpoint "$T/mnt" "$T/out/$file.dmg" < /dev/null || { bad "the image does not open"; exit 1; }
@@ -186,7 +209,13 @@ mounted=1
 mkdir "$T/good" && for f in "Portmanbeau Quake II.app" Applications Licences "Read me first.txt"; do cp -R "$T/mnt/$f" "$T/good/" || exit 1; done
 hdiutil detach -quiet "$T/mnt" && mounted=0 || exit 1
 
-run --test "$T/out"
+for t in '^Copyright (C) 1999-2006  Brian Paul ' '^Permission is hereby granted, free of charge, to any person obtaining a$' '^OTHER DEALINGS IN THE SOFTWARE\.$'; do
+	grep -q -e "$t" "$T/good/Licences/Other notices.txt" || bad "Other notices.txt has no line $t of SDL_opengl.h"
+done
+grep -qF '~/Library/Application Support/Portmanbeau' "$T/good/Read me first.txt" || bad "the read-me does not say where the settings are"
+
+FAKE=3 RELEASE_CHECK_TEST_USER=zz run --test "$T/out"
+case $said in *"note: the account name is shorter than three characters, and was not looked for"*) ;; *) bad "a short name is skipped without a word: $said" ;; esac
 [ "$rc" = 0 ] && [ -f "$T/out/$file-TEST-$(printf '%.12s' "$sha").dmg" ] || bad "--test made no image with TEST in its name: $said"
 [ ! -e "$T/tag.log" ] || bad "--test asked release-tag.sh"
 grep -q 'TEST BUILD' "$T/out/"*.txt || bad "the text of a test build does not say so"
@@ -211,12 +240,28 @@ other=$(git -C "$R" commit-tree -m other "$sha^{tree}")
 git -C "$R" push -q origin "$other:refs/tags/v$version" || exit 1
 no draft-other-commit "origin has no tag v$version on $sha" --draft "$T/out"
 git -C "$R" tag -a -m t "v$version" "$sha" && git -C "$R" push -qf origin "refs/tags/v$version" || exit 1
-run --draft "$T/out"
+FAKE=3 run --draft "$T/out"
 [ "$rc" = 0 ] || bad "--draft: $said"
 case "$(cat "$T/gh.log" 2> /dev/null)" in
 "release create v$version --draft --verify-tag "*"$file.txt $T/out/$file.dmg") ;;
 *) bad "--draft ran gh with: $(cat "$T/gh.log" 2> /dev/null)" ;;
 esac
+
+# ---- a signal at the end --------------------------------------------------
+
+AT=before FAKE=3 no "a stop before the image is in the folder" "stopped; no image was made" "$T/out"
+# whole TEXT: after a signal the image and its text are there, and the message is TEXT
+whole()
+{
+	[ "$rc" = 1 ] || bad "$1: exit $rc"
+	[ "$(printf '%s\n' "$said" | tail -n 1)" = "release-mac: stopped; $1" ] || bad "a stop at the end says: $said"
+	[ "$(ls -A "$T/out")" = "$file.dmg
+$file.txt" ] || bad "$1: the folder has $(ls -A "$T/out")"
+}
+AT=after FAKE=3 run "$T/out"
+whole "the image is in $T/out"
+AT=gh FAKE=3 run --draft "$T/out"
+whole "the image is in $T/out; a draft release may be on GitHub: look there"
 
 # ---- with an identity -----------------------------------------------------
 
@@ -255,6 +300,22 @@ for s in TERM INT; do
 	fi
 done
 
+# a signal while the image is attached to be checked
+for i in not-there there stuck; do
+	cases=$((cases + 1)) rc=0
+	said=$(AT=$i TMPDIR=$T/tmp bash scripts/release-mac-check.sh "$T/good.dmg" 2>&1) || rc=$?
+	[ "$rc" = 1 ] || bad "a stop, image $i: exit $rc: $said"
+	left=$(ls -A "$T/tmp")
+	if [ "$i" = stuck ]; then
+		case $said in *"cannot detach "*) ;; *) bad "a stop, image $i: $said" ;; esac
+		[ -d "$T/tmp/$left/mnt/$a" ] || bad "a stop, image $i: the folder was removed under the image"
+		/usr/bin/hdiutil detach -quiet "$T/tmp/$left/mnt" || { bad "cannot detach the image of the case"; exit 1; }
+		rm -rf "${T:?}/tmp" && mkdir "$T/tmp"
+	else
+		[ -z "$left" ] || { bad "a stop, image $i: a folder is left in TMPDIR"; rm -rf "${T:?}/tmp" && mkdir "$T/tmp"; }
+	fi
+done
+
 # ---- a bad image ----------------------------------------------------------
 
 in="$a/Contents"
@@ -289,6 +350,9 @@ lib @executable_path/ref_metal.dylib && fresh && game -Wl,-needed_library,"$T/li
 [ "$rc" = 0 ] || bad "a library in the app is refused: $said"
 fresh && game -Wl,-rpath,/opt/zz/lib && sign_again && image search-path "outside the app and macOS: lib"
 
+fresh && game -arch x86_64 && sign_again && image intel "game.dylib is not built for Apple silicon (arm64) alone"
+fresh && game -arch x86_64 -arch arm64 && sign_again && image two-processors "game.dylib is not built for Apple silicon (arm64) alone"
+
 fresh && echo x >> "$T/case/$in/Resources/AppIcon.icns" && image changed-after-signing "not signed as a whole"
 fresh && rm -r "${T:?}/case/$in/_CodeSignature" && cc -I"$R/src" -o "$T/case/$in/MacOS/quake2" "$R/src/main.c" && image linker-signature-only "not signed as a whole"
 case $said in *"CodeResources is missing"*) ;; *) bad "a bundle without the list of its files: $said" ;; esac
@@ -298,6 +362,7 @@ fresh && echo "built in /Users/zzq/src" >> "$T/case/Read me first.txt" && image 
 fresh && printf 'const char *volatile z = "/var/folders/zz/x.c";\n' > "$T/z.c" && game "$T/z.c" && sign_again && image build-path "game.dylib holds a path of the build"
 fresh && printf 'const char *volatile z = "on ZZQ-Synthetic-Box.";\n' > "$T/z.c" && game "$T/z.c" && sign_again &&
 	RELEASE_CHECK_TEST_HOST=zzq-synthetic-box image host "game.dylib holds the host name"
+fresh && RELEASE_CHECK_TEST_HOST=Mac image host-called-mac "give this Mac another host name"
 fresh && echo "by zzquser." >> "$T/case/Licences/LICENSE.txt" && RELEASE_CHECK_TEST_USER=zzquser image user "LICENSE.txt holds the account name"
 fresh && xattr -w org.example.from "/srv/zzquser/x" "$T/case/Read me first.txt" && RELEASE_CHECK_TEST_USER=zzquser image attribute "an extended attribute holds the account name"
 fresh && ln -sf ../Resources/ref_metal.metallib "$T/case/$in/MacOS/ref_metal.metallib" && RELEASE_CHECK_TEST_USER=metallib image link-target "a link holds the account name"
@@ -305,6 +370,10 @@ fresh && RELEASE_CHECK_TEST_USER=beaubender look
 [ "$rc" = 0 ] || bad "the project's public address is taken for an account: $said"
 
 fresh && mkdir "$T/case/baseq2" && echo x > "$T/case/baseq2/pak0.pak" && image pak "a file that the download does not have: pak0.pak"
+fresh && mkdir "$T/case/.fseventsd" && echo x > "$T/case/.fseventsd/fseventsd-uuid" && echo x > "$T/case/.fseventsd/00000000001a2b3c" && look
+[ "$rc" = 0 ] || bad "what macOS puts into .fseventsd is refused: $said"
+echo x > "$T/case/.fseventsd/pak0.pak" && image log-folder "a file that the download does not have: pak0.pak"
+rm "$T/case/.fseventsd/pak0.pak" && echo /Users/zzq > "$T/case/.fseventsd/no_log" && image log-path ".fseventsd/no_log holds a path of a home folder"
 fresh && echo 'bind x y' > "$T/case/$in/MacOS/baseq2/config.cfg" && image config "a file that the download does not have: config.cfg"
 fresh && printf 'PACKxxxx' > "$T/case/Licences/Other notices.txt" && image pak-renamed "holds game data or an archive"
 fresh && rm "$T/case/Applications" && ln -s /tmp "$T/case/Applications" && image link "is no link to /Applications"

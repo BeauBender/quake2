@@ -16,7 +16,8 @@
 # when scripts/release-tag.sh accepts that commit. It builds from git's own
 # copy of the commit (git archive) in a folder below $TMPDIR, so nothing in the
 # checkout is written, and removes that folder at the end, after a failure
-# and after Ctrl-C too. FOLDER gets the image as the last thing, whole.
+# and after Ctrl-C too. FOLDER gets the image as the last thing, whole. After
+# Ctrl-C it says what there is: no image, the image in FOLDER, or perhaps a draft.
 #
 # Signing. Without an identity the app is signed ad hoc, inside out. With
 # both of these variables it is signed with a Developer ID, notarized by
@@ -53,14 +54,31 @@ while :; do
 done
 [ $# -eq 1 ] && [ -n "$1" ] || usage
 
-work='' part=''
+work='' part='' placing=0 drafting=0
 cleanup()
 {
-	[ -z "$work" ] || rm -rf "${work:?}"
-	[ -z "$part" ] || rm -f "${part:?}"
+	trap : HUP INT TERM
+	# a second Ctrl-C is ignored in a shell of its own: bash 3.2 complains when
+	# a trap is set to nothing while its signal is still being handled
+	(
+		trap '' HUP INT TERM
+		# the text without its image would make the next run refuse
+		[ "$placing" = 0 ] || [ -e "$out/$base.dmg" ] || rm -f "$out/$base.txt"
+		[ -z "$work" ] || rm -rf "${work:?}"
+		[ -z "$part" ] || rm -f "${part:?}"
+	)
 }
 trap cleanup EXIT
-trap 'echo "$me: stopped; no image was made" >&2; exit 1' HUP INT TERM
+# the image is in the folder from the moment that its name is there
+stopped()
+{
+	local what="no image was made"
+	[ "$placing" = 0 ] || [ ! -e "$out/$base.dmg" ] || what="the image is in $out"
+	[ "$drafting" = 0 ] || what="$what; a draft release may be on GitHub: look there"
+	echo "$me: stopped; $what" >&2
+	exit 1
+}
+trap stopped HUP INT TERM
 refuse() { echo "$me: refused: $*" >&2; exit 1; }
 
 [ "$(uname -s)" = Darwin ] || refuse "this makes a Mac app, and needs a Mac"
@@ -173,9 +191,11 @@ notices()
 	sed -n '/^Copyright (C) 2001/,/^Andreas Schiffler --/p' "$tree/$v/SDL_rotate.c"
 	printf '\nThe headers of OpenGL ES and EGL by the Khronos Group (%s/khronos):\n\n' "$v"
 	sed -n '/^\*\* Copyright (c)/,/^\*\* MATERIALS OR/s/^\*\* \{0,1\}//p' "$tree/$v/khronos/KHR/khrplatform.h"
+	printf '\nThe header of OpenGL by the Mesa project (include/SDL3/SDL_opengl.h):\n\n'
+	sed -n '/^ \* Copyright (C) 1999-2006  Brian Paul/,/^ \* OTHER DEALINGS/s/^ \* \{0,1\}//p' "$tree/third_party/SDL3/include/SDL3/SDL_opengl.h"
 	cat <<-END
 
-	The Vulkan headers beside them have the Apache License 2.0
+	The Vulkan headers of the Khronos Group ($v/khronos) have the Apache License 2.0
 	(https://www.apache.org/licenses/LICENSE-2.0).
 
 	The files of SDL 3 that were read for this app and name an owner besides or
@@ -242,8 +262,11 @@ readme()
 
 	HOW TO REMOVE IT
 
-	Move the app to the Trash. Your settings and saved games are in the folder
-	Library/Application Support/Portmanbeau in your home folder.
+	Move the app to the Trash. Your settings and saved games stay in a folder that
+	the Finder does not show at first. To open it, choose "Go" and "Go to Folder"
+	in the menu bar of the Finder, type this path and press Return:
+
+	    ~/Library/Application Support/Portmanbeau
 
 	LICENCE
 
@@ -260,7 +283,7 @@ readme()
 mkdir "$img/Licences" && cp "$tree/LICENSE" "$img/Licences/LICENSE.txt" &&
 	notices > "$img/Licences/Other notices.txt" && cp -R "$img/Licences" "$app/Contents/Resources/Licences" &&
 	readme > "$img/Read me first.txt" && ln -s /Applications "$img/Applications" || exit 1
-for f in 'Sean Barrett' 'Andreas Schiffler --' '^SOFTWARE\.$' '^MATERIALS OR THE USE' '^src/hidapi/mac/hid.c'; do
+for f in 'Sean Barrett' 'Andreas Schiffler --' '^SOFTWARE\.$' '^MATERIALS OR THE USE' '^OTHER DEALINGS IN THE SOFTWARE\.$' '^src/hidapi/mac/hid.c'; do
 	grep -q -e "$f" "$img/Licences/Other notices.txt" || refuse "a notice of SDL is not where it was: $f"
 done
 
@@ -303,6 +326,8 @@ if [ -n "$identity" ]; then
 	step "checking the signature of the image" codesign --verify --strict "$dmg"
 fi
 step "checking the image" bash "$tree/scripts/release-mac-check.sh" "$dmg" "$version" "$sha"
+# what the check did not look for
+grep '^release-mac-check: note: ' "$work/log"
 sum=$(shasum -a 256 "$dmg") && sum=${sum%% *} && [ "${#sum}" -eq 64 ] || exit 1
 
 release_text()
@@ -334,15 +359,16 @@ release_text()
 release_text > "$work/$base.txt" || exit 1
 
 # the image last, and under its own name only when it is whole
-part=$out/.$base.part
+part=$out/.$base.part placing=1
 cp "$dmg" "$part" && cp "$work/$base.txt" "$out/$base.txt" && mv "$part" "$out/$base.dmg" ||
 	refuse "the image cannot be written into the folder"
 echo "$me: made $base.dmg"
 echo "$me: SHA-256 $sum"
 [ "$test" = 0 ] || { echo "$me: a test build: not for a release"; exit 0; }
 if [ "$draft" = 1 ]; then
+	drafting=1
 	gh release create "$tag" --draft --verify-tag --title "$title" --notes-file "$out/$base.txt" "$out/$base.dmg" < /dev/null ||
-		{ echo "$me: gh made no draft release; the image is in the folder" >&2; exit 1; }
+		{ echo "$me: gh failed; the image is in the folder; a draft release may be on GitHub: look there" >&2; exit 1; }
 	echo "$me: made a draft release. Players do not see it until the owner publishes it"
 else
 	echo "$me: nothing was published. With --draft, and the tag $tag on origin, it would run:"

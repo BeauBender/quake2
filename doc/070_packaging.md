@@ -105,6 +105,14 @@ checks of `tests/ci-local-only.txt` never run there. Step 2 covers these.
 The tag of a release with a Mac download is `v` and `APPVERSION` of
 *src/common/header/common.h*, for example `v1.0.0`.
 
+GitHub chooses the commit of a nightly run: the tip of `main` when the run
+starts, which can be many hours after its planned time. To release a newer
+commit, wait for the next night. When a nightly run lost a job because no
+runner took it, "Re-run failed jobs" on that run is enough: it runs on the
+same commit. After a job was added or renamed on `main`, the script there
+refuses the nights before that change: check out the night's own commit and run
+the script of that commit, which judges its night.
+
 
 ### The Mac download
 
@@ -130,11 +138,3 @@ your keychain, and `RELEASE_MAC_NOTARY`, the name of a keychain profile that
 notarized by Apple and stapled. When macOS asks for the key, choose "Allow",
 never "Always Allow". **This way has not been run yet**: only the order of its
 steps is tested, with stand-ins for Apple's tools.
-
-GitHub chooses the commit of a nightly run: the tip of `main` when the run
-starts, which can be many hours after its planned time. To release a newer
-commit, wait for the next night. When a nightly run lost a job because no
-runner took it, "Re-run failed jobs" on that run is enough: it runs on the
-same commit. After a job was added or renamed on `main`, the script there
-refuses the nights before that change: check out the night's own commit and run
-the script of that commit, which judges its night.
