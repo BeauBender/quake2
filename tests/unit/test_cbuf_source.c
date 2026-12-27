@@ -374,3 +374,101 @@ TEST(cbuf_src_change_in_a_full_buffer)
 	T_EQ_STR(t_console(), "Line has unmatched quote, discarded.\nP<c>");
 	T_EQ_INT(cmd_text.cursize, 0);
 }
+
+/* Prints its word and the whole mark of the line that it stands in */
+static void
+T_CxMark_f(void)
+{
+	const cbufline_t line = Cbuf_BeginKey();
+
+	Cbuf_EndKey(line);
+	Com_Printf("%s=%04x ", Cmd_Args(), line.source);
+}
+
+static void
+T_CxQueue_f(void)
+{
+	Cbuf_AddText("t_cx_mark added\n");
+	Cbuf_InsertText("t_cx_mark inserted\n");
+}
+
+/* Queues text with a mark that the test chooses */
+static void
+cx_queue(void (*queue)(const char *text), const char *text, cbufmark_t mark)
+{
+	const cbufline_t was = Cbuf_BeginKey();
+
+	Cbuf_EndKey((cbufline_t){ mark, was.depth });
+	queue(text);
+	Cbuf_EndKey(was);
+}
+
+static void
+cx_in_front(const char *text)
+{
+	Cbuf_InsertText((char *)text);
+}
+
+/* The bits of a mark that no flag has: what CBUF_OWNER and CBUF_FLAGS
+   (src/common/cmdparser.c, not seen from here) leave free. Who gives one to a
+   new flag takes it out here. */
+#define CX_FREE_BITS 0xFC00
+
+/* A mark has 16 bits (TASK379). The scenario runs once for each free bit, with
+   that bit on every line that is queued. "front" is put in front of the lines
+   added before it. All these are deferred, and put back in front of "new".
+   "last" has an owner beside the bit.
+   What a line queues, added or inserted, has the bit of that line. A server's
+   line is dropped from between the others, and a wait leaves the rest for the
+   next run. The body of an alias gets no such bit: Cbuf_SourceWith gives it an
+   owner and the flags that it names. The text behind it keeps its own. */
+TEST(cbuf_src_a_mark_keeps_its_high_bits)
+{
+	unsigned bit;
+
+	for (bit = 1; bit <= 0x8000; bit <<= 1)
+	{
+		const cbufmark_t mark = (cbufmark_t)bit;
+		char want[128];
+
+		if (!(CX_FREE_BITS & bit))
+		{
+			continue;
+		}
+
+		cx_setup();
+
+		if (!Cmd_Exists("t_cx_mark"))
+		{
+			Cmd_AddCommand("t_cx_mark", T_CxMark_f);
+			Cmd_AddCommand("t_cx_queue", T_CxQueue_f);
+		}
+
+		Cbuf_AddPlayerText("alias cx_marked t_cx_mark body\n");
+		Cbuf_Execute();
+		t_console_reset();
+
+		cx_queue(Cbuf_AddText, "t_cx_mark first; wait\n", mark);
+		cx_queue(Cbuf_AddText, "t_cx_mark dropped\n", mark | TEXT_SERVER);
+		cx_queue(Cbuf_AddText, "cx_marked\n", mark);
+		cx_queue(Cbuf_AddText, "t_cx_queue\n", mark);
+		Cbuf_DropServerText();
+		cx_queue(Cbuf_AddText, "t_cx_mark last\n", mark | TEXT_LINE);
+		cx_queue(cx_in_front, "t_cx_mark front\n", mark);
+		Cbuf_CopyToDefer();
+		cx_queue(Cbuf_AddText, "t_cx_mark new\n", mark);
+		Cbuf_InsertFromDefer();
+
+		Cbuf_Execute();
+		snprintf(want, sizeof(want), "front=%04x first=%04x ", bit, bit);
+		T_EQ_STR(t_console(), want);
+		t_console_reset();
+		cmd_wait = 0;
+		Cbuf_Execute();
+		snprintf(want, sizeof(want),
+				"body=0000 inserted=%04x last=%04x new=%04x added=%04x ",
+				bit, bit | TEXT_LINE, bit, bit);
+		T_EQ_STR(t_console(), want);
+		T_EQ_INT(cmd_text.cursize, 0);
+	}
+}

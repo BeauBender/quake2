@@ -1551,6 +1551,8 @@ sl_load_waits(void)
 static void
 sl_config_child(void *arg)
 {
+	cbufline_t line;
+
 	sl_start();
 
 	/* the line of the page runs: what was loaded stays loaded, and what was not does not become it */
@@ -1590,6 +1592,24 @@ sl_config_child(void *arg)
 	T_EQ_STR(sl_changed(0), "");
 	T_EQ_STR(sl_changed(1), "");
 
+	/* a line of a page is in front of the end of a config.cfg, and the file is
+	   loaded again in front of both: the line does not make it "not loaded" */
+	sl_begin(SL_PLAYER, 0);
+	t_write_file("data/baseq2/config.cfg", "wait\nset t517_c 2\n", 18);
+	Cbuf_AddText("exec config.cfg\n");
+	Cbuf_Execute();
+	line = Cbuf_BeginSlots();
+	Cbuf_InsertText("wait\n");
+	Cbuf_EndKey(line);
+	t_write_file("data/baseq2/config.cfg", "set t517_c 3\n", 13);
+	Cbuf_InsertText("exec config.cfg\n");
+	cmd_wait = 0;
+	Cbuf_Execute();
+	T_EQ_STR(Cvar_VariableString("t517_c"), "3");
+	T_CHECK(Qcommon_ConfigMayBeWritten());
+	sl_run();
+	T_EQ_STR(Cvar_VariableString("t517_c"), "2");
+
 	/* another file is loaded in front of the rest of this one, which has the
 	   mark of a load then; the directory changes, and the rest still runs */
 	sl_load_waits();
@@ -1611,7 +1631,7 @@ sl_config_child(void *arg)
 	printf("slots end\n");
 }
 
-/* The mark of the page's line is made of the two of a config.cfg's load
+/* The mark of the page's line stands beside the two of a config.cfg's load
    (CBUF_SLOT). Neither is taken for the other: such a line loads and forgets
    no config.cfg, and a line of a load is not dropped with it (FIX491). */
 TEST(menu_slots_are_no_config)
