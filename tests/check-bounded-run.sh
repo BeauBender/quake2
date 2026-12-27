@@ -123,12 +123,35 @@
 #                                                  printed, not judged
 #        tests/check-bounded-run.sh pyprobe <root> the Python helper probe
 #                                                  alone, printed, not judged
+#        tests/check-bounded-run.sh --mutant-inputs   (TASK271: runs nothing;
+#        prints, one repo-relative path a line, sorted, every file the mutants
+#        edit or read. The files the guard's scan reads beside the one a guard
+#        mutant edits are not listed: only a finding in that one counts.
+#        tests/check-ci-map.sh compares the list with tests/ci-map.txt. In a
+#        whole run a guard mutant of a file not listed fails, and what comes
+#        after the guard, the probe of the callers excepted, runs on a copy of
+#        the listed files alone, where a file not listed is missing)
 # POSIX sh (dash, bash 3.2). Needs python3 (SIGINT reset), perl-free.
 set -u
 LC_ALL=C
 export LC_ALL
 me=check-bounded-run
 here=$(cd "$(dirname "$0")/.." && pwd -P) || exit 1
+# mutant_inputs: the list. First what the supervisor cases and the Python
+# helper's run on, then the callers, which the guard's mutants edit
+mutant_inputs() (
+	cd "$here" && printf '%s\n' tests/check-bounded-run.sh tests/lib/proc.sh tests/lib/cases.sh \
+		scripts/bench/bench.sh scripts/bench/core/* scripts/lib/supervise* scripts/lib/grant.* \
+		scripts/lib/bounded.py scripts/lib/outpath.py scripts/metalfx-report/mfx.py \
+		scripts/upscale-report/report.py scripts/pins/rtvar.py scripts/pins/evidence.py \
+		scripts/bench/adapters/quake2.sh scripts/gate-checks.sh scripts/ios-device.sh scripts/ios-sim.sh \
+		scripts/pins.sh scripts/pins/scenario-cases.txt scripts/test.sh | sort -u
+)
+if [ "${1:-}" = --mutant-inputs ]; then
+	[ "$#" -eq 1 ] || { echo "$me: --mutant-inputs takes no other argument" >&2; exit 2; }
+	mutant_inputs
+	exit
+fi
 mskip=
 if [ "${CHECK_BOUNDED_RUN_MUTANTS:-}" = 0 ]; then mskip=1; fi
 nskip=0
@@ -469,6 +492,7 @@ fails=
 mutant() {
 	_m_n=$1 _m_f=$2 _m_x=$3
 	shift 3
+	[ -e "$in/$_m_f" ] || { echo "$me: FAIL: mutant $_m_n edits $_m_f, which --mutant-inputs does not name"; fails="$fails $_m_n"; return; }
 	_m_d=$W/m-$_m_n
 	rm -rf "$_m_d"
 	mkdir -p "$_m_d" && cp -R "$here/scripts" "$_m_d/scripts" || { fails="$fails $_m_n"; return; }
@@ -1295,6 +1319,13 @@ else
 	fails="$fails marked-data"
 fi
 
+# the files --mutant-inputs names, and no other (TASK271)
+in=$W/inputs
+mutant_inputs > "$W/inputs.list"
+while IFS= read -r _f; do
+	mkdir -p "$in/${_f%/*}" && cp -p "$here/$_f" "$in/$_f" || { echo "$me: FAIL: cannot copy $_f, which --mutant-inputs names"; exit 1; }
+done < "$W/inputs.list"
+
 # 2. the mutants: each must be refused in its file, for its rule
 K='a KILL outside'
 mutant ios-sim-kill9 scripts/ios-sim.sh "$K" '	SV_PID=$1
@@ -1522,6 +1553,17 @@ EOF
 exec 8>&-'
 mutant unreadable scripts/pins/scenario-cases.txt 'cannot be read'
 mutant unreadable-dir scripts 'cannot list every file'
+# a guard mutant of a file the list does not name (TASK271)
+case $(mutant input-unlisted scripts/setup.sh "$K" '' '') in
+*'edits scripts/setup.sh, which --mutant-inputs does not name'*) echo "$me: mutant input-unlisted: refused" ;;
+*)
+	echo "$me: FAIL: mutant input-unlisted: a mutant of a file --mutant-inputs does not name was made"
+	fails="$fails input-unlisted"
+	;;
+esac
+# from here on the tree is the listed files; the probe of the callers alone
+# reads others
+whole=$here here=$in
 
 # 2b. a misspelled until test is refused before the command starts
 u=$(sh -c '. "$1/scripts/bench/core/common.sh"; BENCH_BOUNDED_UNTIL=no_such_test bench_bounded 5 true' sh "$here" 2>&1)
@@ -1799,7 +1841,7 @@ sv_judge pollint
 # 3. the probe: TERM and INT stop the child and the grandchild; the wall
 # time does too; after a KILL of the caller, the supervisor's parent watch
 # (parent-gone, TASK221 slice 3) stops both: on main they stayed
-pout=$(probe "$here")
+pout=$(probe "$whole")
 printf '%s\n' "$pout" | sed "s/^/$me: probe: /"
 for c in pins ios-sim ios-device; do
 	for k in term int wall; do
