@@ -3,7 +3,7 @@
 Card: PERF8 (#1156). It asks for shards of `check-ci-map`, `check-bench` and
 `check-ref-metal`. Three slices do less work instead: the first in `check-ci-map` and
 `check-ci-parity`, the second in `check-ref-metal` ("Slice 2" below), the third in `check-bench`
-("Slice 3" below). The cases and the mutants
+("Slice 3" below). A fourth only counts repeated gates ("Slice 4"). The cases and the mutants
 are the same, but for what slices 2 and 3 add: one case and one mutant in `check-ci-map`, in
 `check-ref-metal` the self-check of `cco`, and in `check-bench` the tests of its new runner, one
 case and 20 mutants. The shards are not made, and the card stays open.
@@ -353,6 +353,13 @@ start `bench.sh` some hundreds of times, and one `baseline put` takes about 2 s 
 must last: a mutant that takes a bound away is refused when the test's own bound of 20 to 40 s ends
 (`settle-no-bound`, `gate-no-bound`, `covers-no-old-hold`), and the test's bound is there for a
 loaded host, so it stays.
+
+## Slice 4: how often one tree is gated again
+
+`scripts/gate-times.sh --since` says how many trees were gated more than once and what the repeats
+took, a repeat after a green run apart from one after a red or stopped run. The record had the
+commit's tree, but not whether the worktree held other changes, so a line now has `dirty`. Older
+lines do not have it and count as unknown (`doc/085_unittests.md`, "The gate's record").
 
 ## Left
 

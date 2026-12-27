@@ -9,7 +9,8 @@
 #   <time> is YYYY-MM-DD (midnight UTC) or YYYY-MM-DDTHH:MM:SSZ (UTC). For
 #   the runs whose ts is at or after it, prints the count, the median and the
 #   maximum wall seconds of each outcome (pass, fail, signal, and short, a pass
-#   of the short check of a change of text, PERF16), then how many
+#   of the short check of a change of text, PERF16), then
+#   how often one tree was gated again (PERF8), then how many
 #   lines it skipped because they do not parse. A malformed or missing
 #   <time> is refused with status 2 and nothing on standard output; a record
 #   path that is not a regular file, status 1. No record yet: 0 runs.
@@ -93,13 +94,20 @@ gt_record() {
 	esac
 	GT_HEAD=$(git rev-parse -q --verify HEAD 2> /dev/null) || GT_HEAD=
 	GT_TREE=$(git rev-parse -q --verify 'HEAD^{tree}' 2> /dev/null) || GT_TREE=
+	# (untracked files count, whatever the configuration says of them)
+	if gt_st=$(git --no-optional-locks status --porcelain --untracked-files=normal 2> /dev/null); then
+		GT_DIRTY=${gt_st:+true}
+		GT_DIRTY=${GT_DIRTY:-false}
+	else
+		GT_DIRTY=null
+	fi
 	GT_LOAD1=$(sysctl -n vm.loadavg 2> /dev/null) || GT_LOAD1=
 	GT_JOBS=${GATE_JOBS-} GT_JOBS_SET=${GATE_JOBS+1}
 	GT_LOCK=${BENCH_LOCK-} GT_LOCK_SET=${BENCH_LOCK+1}
 	# merge-gate.sh exports no marker (docs/runbook/TASK312.md): its
 	# worktree's path is the only sign, and a direct run is never proven
 	case $(pwd -P) in */devloop-merge-gate.*/wt) GT_MG=yes ;; *) GT_MG=unknown ;; esac
-	export GT_OUTCOME GT_STATUS GT_LOAD0 GT_STEP GT_SEL GT_WALL GT_TS GT_HEAD GT_TREE GT_LOAD1 \
+	export GT_OUTCOME GT_STATUS GT_LOAD0 GT_STEP GT_SEL GT_WALL GT_TS GT_HEAD GT_TREE GT_DIRTY GT_LOAD1 \
 		GT_JOBS GT_JOBS_SET GT_LOCK GT_LOCK_SET GT_MG
 	gt_ck=/dev/null
 	[ -z "$5" ] || [ ! -f "$5" ] || [ ! -r "$5" ] || gt_ck=$5
@@ -157,6 +165,7 @@ gt_record() {
 			printf "{\"v\":1,\"ts\":%s,\"head\":%s,\"tree\":%s,\"outcome\":%s,\"status\":%s,\"wall_s\":%s,", \
 				"\"" ts "\"", hex(ENVIRON["GT_HEAD"]), hex(ENVIRON["GT_TREE"]), \
 				js(E["o"]), num(ENVIRON["GT_STATUS"]), num(ENVIRON["GT_WALL"])
+			printf "\"dirty\":%s,", ENVIRON["GT_DIRTY"]
 			printf "\"failed\":[%s],\"selection\":[%s],\"gate_jobs\":%s,\"bench_lock\":%s,", \
 				fl, sel, opt(ENVIRON["GT_JOBS_SET"], ENVIRON["GT_JOBS"]), opt(ENVIRON["GT_LOCK_SET"], ENVIRON["GT_LOCK"])
 			printf "\"load_start\":%s,\"load_end\":%s,\"merge_gate\":%s,\"checks\":{%s}}\n", \
@@ -202,7 +211,21 @@ gt_read() {
 			o = substr($0, index($0, ",\"outcome\":\"") + 12)
 			o = substr(o, 1, index(o, "\"") - 1)
 			w = substr($0, index($0, ",\"wall_s\":") + 10)
+			s = substr(w, index(w, ",") + 1)
 			w = substr(w, 1, index(w, ",") - 1) + 0
+			t = substr($0, index($0, ",\"tree\":") + 8)
+			t = substr(t, 1, index(t, ",") - 1)
+			if (s ~ /^"dirty":true,/) dirty++
+			else if (t == "null" || s !~ /^"dirty":(true|false),/) unknown++
+			else {
+				if (t in green) {
+					if (!again[t]++) trees++
+					rep[green[t]]++
+					sec[green[t]] += w
+				}
+				# (what the next run of this tree comes after)
+				green[t] = o == "pass" || o == "short"
+			}
 			k = ++n[o]
 			# insertion sort, ascending
 			while (k > 1 && v[o, k - 1] > w) { v[o, k] = v[o, k - 1]; k-- }
@@ -222,6 +245,9 @@ gt_read() {
 				else m = (v[o, c / 2] + v[o, c / 2 + 1]) / 2
 				printf "%s: %d runs, median %s s, max %d s\n", o, c, m, v[o, c]
 			}
+			printf "same tree again: %d trees, %d runs beyond the first, %d s: %d after a green run, %d s; %d after a red or stopped one, %d s\n", \
+				trees, rep[1] + rep[0], sec[1] + sec[0], rep[1], sec[1], rep[0], sec[0]
+			printf "same tree again, not compared: %d runs with uncommitted changes, %d unknown (no tree, or no field \"dirty\")\n", dirty, unknown
 			printf "gate-times: %d lines skipped: they do not parse\n", bad
 		}' "$gt_in"
 }
