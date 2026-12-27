@@ -618,7 +618,8 @@ that finds no game data elsewhere, except with `-datadir`, `+set basedir`,
 folder. Choose a folder that holds Quake II only: every folder in it can be
 loaded as a mod, and a mod runs code. The window opens only for a start
 through the Finder, the Dock or `open` without arguments; from a terminal or
-a script, missing data is an error message, as before.
+a script, missing data is an error message that names the missing file, the
+option `-datadir` and the folders that were searched.
 
 The first start, one with no saved settings, fills the screen at the
 display's own size. To change that, choose "video" in the main menu. The

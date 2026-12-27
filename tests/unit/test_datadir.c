@@ -971,6 +971,52 @@ TEST(datadir_2023_edition_is_refused)
 
 /* ------------------------------------------------------------------ */
 
+/* A start with arguments and no window: from[0] is -datadir, from[1] a mod. */
+static void
+require_child(void *arg)
+{
+	const char **from = arg;
+
+	dd_home("require");
+	dd_start(from[0] ? dd_path(from[0]) : NULL);
+
+	if (from[1])
+	{
+		FS_BuildGameSpecificSearchPath(from[1]);
+	}
+
+	FS_RequireGameData();
+}
+
+/* FIX543: without the data the error says what is missing; a mod with its
+   own colormap and loose files start with no pak0.pak. */
+TEST(datadir_missing_data_is_named)
+{
+	static const char *none[] = { NULL, NULL }, *empty[] = { "dd/hollow", NULL },
+		*loose[] = { "dd/loose", NULL }, *mod[] = { "dd/hollow", "total" };
+	const char **bad[] = { none, empty }, **good[] = { loose, mod };
+	char out[8192];
+
+	t_write_file("dd/hollow/baseq2/.keep", "", 0);
+	t_write_file("dd/hollow/total/pics/colormap.pcx", "mod", 3);
+	t_write_file("dd/loose/baseq2/pics/colormap.pcx", "loose", 5);
+
+	for (int i = 0; i < ARRLEN(bad); i++)
+	{
+		T_EQ_INT(t_expect_exit(require_child, bad[i], out, sizeof(out)), 1);
+		T_CHECK(strstr(out, "the file pak0.pak in a folder named baseq2") != NULL);
+		T_CHECK(strstr(out, "-datadir /path") != NULL);
+		T_CHECK(strstr(out, i ? "/dd/hollow\n" : "/dd/empty\n") != NULL);
+	}
+
+	for (int i = 0; i < ARRLEN(good); i++)
+	{
+		T_EQ_INT(t_expect_exit(require_child, good[i], out, sizeof(out)), 0);
+	}
+}
+
+/* ------------------------------------------------------------------ */
+
 /*
  * A server's lines, run as the client runs them. The worst start for the
  * file: the search path holds the directory the home directory is in, so
