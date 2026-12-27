@@ -35,7 +35,8 @@ S=$PWD/scripts/text-select.sh
 G=$PWD/scripts/test.sh
 I=$PWD/tests/check-identity-env.sh
 T=$(mktemp -d "${TMPDIR:-/tmp}/text-only.XXXXXX") || exit 1
-trap 'rm -rf "${T:?}"' EXIT
+_ok=0
+trap '_rc=$?; rm -rf "${T:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 fails=0
 bad() { echo "$me: $*" >&2; fails=$((fails + 1)); }
 CHECKS=$(bash "$S" --checks) && GLOBS=$(bash "$S" --globs) && [ -n "$CHECKS" ] && [ -n "$GLOBS" ] || { bad "text-select.sh lists nothing"; exit 1; }
@@ -137,6 +138,7 @@ tests/x.md
 scripts/pins/scenarios/README.md
 src/README.md
 third_party/SDL3/README.md
+doc/020_installation.md
 doc/040_cvarlist.md
 doc/050_commands.md
 docs/DEPENDENCIES.md
@@ -306,6 +308,7 @@ mutant() {
 if [ "$fails" -eq 0 ]; then
 	mutant sel never - 's|^docs/runbook/\*\.md$|docs/*|'
 	mutant sel never - 's|^doc/0\[!45\]|doc/0|'
+	mutant sel never - '/^	case $1 in doc\/020\*) return 1 ;; esac$/d'
 	mutant sel never - 's|^docs/plans/metal-\[!sS\]|docs/plans/metal-|'
 	mutant sel never - 's|^docs/plans/\[!mM\]|docs/plans/[!m]|'
 	mutant sel never - "s|^globs='README|globs='*|"
@@ -346,4 +349,4 @@ if [ "$fails" -eq 0 ]; then
 fi
 
 [ "$fails" -eq 0 ] || { echo "$me: $fails of $n cases failed" >&2; exit 1; }
-echo "$me: ok, $n cases"
+echo "$me: ok, $n cases" && _ok=1

@@ -23,7 +23,8 @@ fail=0
 bad() { echo "check-refrecord: $*"; fail=1; }
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/refrecord.XXXXXX")
-trap 'rm -rf "$tmp"' EXIT
+_ok=0
+trap '_rc=$?; rm -rf "$tmp"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 
 cc=${CC:-cc}
 srcs="tests/refrecord/refrecord-test.c src/client/vid/refrecord.c"
@@ -102,4 +103,5 @@ others=$(grep -rl 'RefRec_' src/client | grep -v -e '^src/client/vid/vid\.c$' \
 if [ "$fail" = 0 ]; then
 	echo "check-refrecord: ok ($(tail -n 1 "$tmp/out" | sed 's/^refrecord: //'))"
 fi
+_ok=1
 exit $fail

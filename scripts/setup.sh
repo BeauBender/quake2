@@ -45,7 +45,8 @@ fi
 # cc would open a window that offers to install them.
 if [ "$(uname -s)" = Darwin ] && xcode-select -p > /dev/null 2>&1 && d=$(mktemp -d "${TMPDIR:-/tmp}/setup.XXXXXX" 2> /dev/null); then
 	(
-		trap 'rm -rf "${d:?}"' EXIT
+		_ok=0
+		trap '_rc=$?; rm -rf "${d:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 		who="make needs it for the shaders of the Metal renderer"
 		if (. scripts/lib/rt-device.sh && rt_ask "$d" && [ -n "$rt_need" ]) > /dev/null 2>&1; then
 			who="the gate needs it, as this Mac's GPU traces rays, and $who"
@@ -57,6 +58,7 @@ if [ "$(uname -s)" = Darwin ] && xcode-select -p > /dev/null 2>&1 && d=$(mktemp 
 				echo "setup: miss the Metal compiler -- $who (make METAL_SHADERS=no builds without it, and the Metal renderer then does not start); the owner installs it (Xcode, then: xcodebuild -downloadComponent MetalToolchain)"
 			fi
 		fi
+		_ok=1
 	) || :
 fi
 

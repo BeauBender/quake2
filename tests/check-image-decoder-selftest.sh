@@ -116,7 +116,8 @@ cleanup()
 	done
 	rm -rf "${tmp:?}"
 }
-trap cleanup EXIT
+_ok=0
+trap '_rc=$?; cleanup; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 
 fails=0
 fail()
@@ -268,6 +269,7 @@ if [ "$(uname -s)" != Darwin ]; then
 	[ "$rc" -eq 0 ] || { cat "${tmp:?}/out"; fail "off Darwin, the check failed with a hanging leaks(1) on PATH (status $rc)"; }
 	[ "$fails" -eq 0 ] || exit 1
 	echo "$me: ok (off Darwin: the check passes with a hanging leaks(1) on PATH)"
+	_ok=1
 	exit 0
 fi
 
@@ -796,3 +798,4 @@ if [ "$fails" -ne 0 ]; then
 	exit 1
 fi
 echo "$me: ok (17 cases: a hang, a hang that passes without REQUIRE, a stopped probe target, a stopped leak-run target, a good leaks(1), a bad probe bound, the staged hang on events, an escaped helper, three mutants of the check, the self-test interrupted in its escape case, a TERM to the check's pid ending its run through the supervisor's parent watch, an unrelated group leader left running, an anchor's parent SIGKILLed, a byte while the check runs, the backstop)"
+_ok=1

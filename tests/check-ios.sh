@@ -160,7 +160,8 @@ for tool in $tools; do
 done
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/check-ios.XXXXXX")
-trap 'rm -rf "${tmp:?}"' EXIT
+_ok=0
+trap '_rc=$?; rm -rf "${tmp:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 jobs=${CHECK_JOBS:-4}
 extra=${IOS_CHECK_MAKE_ARGS:-}
 minos=17.0
@@ -415,6 +416,14 @@ assert_no_data() # <bundle>
 	fi
 }
 
+# AR-11 (TASK345): which game data is copied is said in scripts/lib/ios-data.sh
+# alone. A copy is a glob for the paks of baseq2, or a loop over the folders
+assert_data_rule() # <iOS script>...
+{
+	hit=$(grep -nE '^[^#]*(baseq2["}]*/\*\.|in "?players video music)' "$@" /dev/null | head -n 1)
+	[ -z "$hit" ] || { echo "a second copy of the data rule of scripts/lib/ios-data.sh: $hit"; return 1; }
+}
+
 # ---- the assertions on scratch mutants -----------------------------------
 
 mutants=0
@@ -444,6 +453,12 @@ accepted() # <name> <assertion> <args>...
 }
 
 m=$tmp/mut
+assert_data_rule scripts/ios-*.sh || bad "an iOS script does not take the data rule from the library"
+# shellcheck disable=SC2016 # the script's text
+for l in 'for f in "$data"/baseq2/*.pak; do' 'for d in players video music; do'; do
+	echo "$l" > "${tmp:?}/rule.sh"
+	refused "data rule: $l" "a second copy of the data rule" assert_data_rule "${tmp:?}/rule.sh"
+done
 mkdir -p "${m:?}/good.app" "${m:?}/data.app/baseq2" "${m:?}/signed.app"
 cc_ios() { xcrun -sdk iphonesimulator clang -target "$target" -isysroot "$sdk" "$@"; }
 
@@ -1092,3 +1107,4 @@ if [ "$mskip" = 1 ]; then
 	mtext="every test; $nskip mutants made and not run: CHECK_IOS_MUTANTS=0, no file they edit changed"
 fi
 echo "check-ios: ok ($mtext; $nself smoke selftest cases; $ndev device selftest cases; $nobj objects for the simulator; $ndevobj for a device; $goal)"
+_ok=1

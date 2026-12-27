@@ -88,6 +88,7 @@ wfcl=.github/workflows/card-close-labels.yml
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/cardacc-check.XXXXXX")
 chmod 700 "${tmp:?}"
 # A shell error must not exit 0 (bash 3.2 loses the status in an EXIT trap).
+_ok=0
 trap 'rm -rf "${tmp:?}"; [ "${_ok:-}" = 1 ] || exit 1' EXIT
 trap 'exit 1' HUP INT TERM
 
@@ -870,7 +871,7 @@ mutant id-not-needed 's/^		if (!ids) exit 0$//' title_cases
 mutant pr-no-title 's/^	title "$tmp\/title" || badtitle=1$//' pr_cases
 mutant pr-title-lost-no-card 's/exit "$badtitle"; }/exit 0; }/' pr_cases
 mutant pr-title-lost-cards 's/^	exit "$badtitle"$/	exit 0/' pr_cases
-mutant pr-title-read-fails-open '/cannot read the title/{n;s/exit 1/exit 0/;}' pr_cases
+mutant pr-title-read-fails-open '/cannot read the title/{n;s/exit 1/_ok=1; exit 0/;}' pr_cases
 
 # wmutant TAG SED-EXPR: a copy of the pull-request workflow edited by
 # SED-EXPR must be refused.

@@ -89,7 +89,9 @@ RTP_NameOk(const char *cmd, const char *name)
  * the cvar's value now, or the row's default where it is unset, where it may
  * not be held (RTP_ValueOk) and where a server wrote it. The B side is a
  * cvar of its own with no server's mark, so a server's value there would
- * count as the player's (FIX454).
+ * count as the player's (FIX454). The player's own one under it is what a
+ * saved set holds (RTP_SaveRows). Here the row stays at its default, as
+ * doc/040_cvarlist.md says of r_rt_ab (FIX541).
  */
 const char *
 RTPreset_RowValue(int i)
@@ -300,15 +302,17 @@ RTP_SaveRows(const char *cmd, const char *name, const char *const over[RTP_MAXCV
 	for (int i = 0; i < VidRules_PresetNum(); i++)
 	{
 		const char *cv = VidRules_PresetCvar(i, NULL);
-		const char *v = Cvar_VariableString(cv);
+		/* never a value that a server wrote (FIX168), nor one of the speed measurement's (TASK379): the player's own one
+		   under it (FIX541), "" where there is none */
+		const char *v = Cvar_OwnString(cv);
 
 		if (over && i < RTP_MAXCVARS && over[i])
 		{
 			fprintf(f, "set %s \"%s\"\n", cv, over[i]);
 			saved++;
 		}
-		/* unset (soft registers few of them), a value a server wrote (FIX168), or not a value a preset may hold: no line */
-		else if (v[0] && !Cvar_ServerWrote(cv) && RTP_ValueOk(v))
+		/* unset (soft registers few of them), or not a value a preset may hold: no line */
+		else if (v[0] && RTP_ValueOk(v))
 		{
 			fprintf(f, "set %s \"%s\"\n", cv, v);
 			saved++;

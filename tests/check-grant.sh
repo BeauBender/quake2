@@ -240,7 +240,8 @@ fail() {
 command -v cc > /dev/null 2>&1 || fail "cc is not on PATH"
 [ -f "$src" ] || fail "scripts/lib/grant.c is missing"
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/check-grant.XXXXXX") || fail "cannot make a temporary directory"
-trap '_x=$?; [ "$_x" -eq 0 ] || [ -n "$said" ] || echo "check-grant: FAIL: exited $_x during $part" >&2; rm -rf "${tmp:?}"' EXIT
+_ok=0
+trap '_x=$?; [ "$_x" -ne 0 ] || [ "$_ok" = 1 ] || _x=1; [ "$_x" -eq 0 ] || [ -n "$said" ] || echo "check-grant: FAIL: exited $_x during $part" >&2; rm -rf "${tmp:?}"; [ "$_x" -eq 0 ] || exit "$_x"' EXIT
 tmp=$(cd "${tmp:?}" && pwd -P) || fail "cannot read the temporary directory's physical path"
 
 W="-Wall -Wextra -Werror"
@@ -1487,9 +1488,10 @@ cases() (
 	for cname in ${2:-$CASES}; do
 		cd=$(mktemp -d "${tmp:?}/case-$cname.XXXXXX") || fail "cannot make a directory for case $cname"
 		(
-			trap cleanup EXIT
+			_ok=0
+			trap '_rc=$?; cleanup; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 			"c_$(printf '%s' "$cname" | tr - _)"
-			echo "PASS $cname"
+			echo "PASS $cname" && _ok=1
 		) || _rc=1
 		[ "$_rc" = 0 ] || [ "${FIRST_FAIL:-0}" = 0 ] || break
 	done
@@ -1981,4 +1983,4 @@ if grep -nE "$pat" "$0"; then
 	fail "a case waits on time or polls ps (above)"
 fi
 
-echo "check-grant: ok ($((SECONDS - start)) s)"
+echo "check-grant: ok ($((SECONDS - start)) s)" && _ok=1

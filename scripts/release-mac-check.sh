@@ -31,6 +31,8 @@
 #
 # Usage: scripts/release-mac-check.sh IMAGE|FOLDER [VERSION COMMIT]
 set -u
+_ok=0
+trap '_rc=$?; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 LC_ALL=C
 export LC_ALL
 me=release-mac-check
@@ -54,16 +56,17 @@ cleanup()
 		# rmdir fails on a folder with something mounted in it, and nothing can be
 		# mounted in one that is gone: so only then is the rest removed
 		while [ "$mounted" = 1 ]; do
-			hdiutil detach -quiet "$tmp/mnt" || hdiutil detach -quiet -force "$tmp/mnt"
-			rmdir "$tmp/mnt" 2> /dev/null && break
-			[ "$try" -lt 3 ] || { echo "$me: cannot detach $tmp/mnt" >&2; exit 1; }
+			hdiutil detach -quiet "${tmp:?}/mnt" || hdiutil detach -quiet -force "${tmp:?}/mnt"
+			rmdir "${tmp:?}/mnt" 2> /dev/null && break
+			[ "$try" -lt 3 ] || { echo "$me: cannot detach ${tmp:?}/mnt" >&2; exit 1; }
 			try=$((try + 1))
 			sleep 1
 		done
 		rm -rf "${tmp:?}"
 	)
 }
-trap cleanup EXIT
+_ok=0
+trap '_rc=$?; cleanup; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 trap 'exit 1' HUP INT TERM
 fails=0
 bad()
@@ -231,4 +234,4 @@ tr '\0' '\n' < "$top/$in/MacOS/quake2" 2> /dev/null | grep -a -qE -e "(^|[^0-9.]
 [ "$hosted" = 0 ] || echo "$me: when the host name is also a word in these files, such as Mac in \"Macs\", it is always found:" \
 	"give this Mac another host name (hostname -s shows it) and make the image again" >&2
 [ "$fails" = 0 ] || { echo "$me: refused" >&2; exit 1; }
-echo "$me: ok ($n files; version $v, commit $c)"
+echo "$me: ok ($n files; version $v, commit $c)" && _ok=1

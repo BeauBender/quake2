@@ -354,7 +354,9 @@ static leave_t s_leave[VIDLEAVE_NUM];
 static char s_leave_renderer[32];	/* the renderer that the restart starts again; empty: "apply" chose one, or no restart */
 static qboolean s_leave_servers;	/* a server chose it */
 static qboolean s_video_open;	/* the video page is open, or under the page that is */
-static struct { const char *cvar, *label; float want; was_t old; qboolean took; } s_now;	/* a change for the renderer's next frame */
+static struct { const char *cvar, *label; float want; was_t old; qboolean took;
+	qboolean drawn;	/* a line has drawn it since: another value may be the renderer's */
+} s_now;	/* a change for the renderer's next frame */
 static char s_said[384];	/* what was put back */
 static qboolean s_said_due;	/* and the player has not been told */
 
@@ -583,11 +585,13 @@ ItemWrite(const menucommon_s *item, const char *cvar, float value)
 		if (!s_now.cvar || strcmp(s_now.cvar, cvar))
 		{
 			s_now.old = Was(cvar);
+			s_now.took = false;
 		}
 		s_now.took |= servers;
 		s_now.cvar = cvar;
 		s_now.label = item->name;
 		s_now.want = value;
+		s_now.drawn = false;
 	}
 	Cvar_SetValueByPlayer(cvar, value);
 	LeaveMark(item, cvar, servers);
@@ -775,19 +779,70 @@ PagesRefresh(void)
 	ChoicesBack(&c);
 }
 
+/* what has become of the step: the value under a server's, for a server's line keeps there what it wrote over, else the one
+   in force */
+static float
+NowOwn(const char *cvar)
+{
+	return Cvar_ServerReplaced(cvar)[0] ? Cvar_PlayersNumber(cvar) : Cvar_VariableValue(cvar);
+}
+
+/* the step does not stand: another value has come over it, or a server's mark with nothing under it. A server's line after
+   the step keeps something there, so that mark came back with a refusal, whatever number stands by now. Where no line has
+   drawn, the value in force may differ too, with the step under it: NowLines lets go of a server's line there, and what
+   NowCheck still sees is the renderer's. */
+static qboolean
+NowOther(void)
+{
+	const char *cvar = s_now.cvar;
+
+	return cvar && (Differs(NowOwn(cvar), s_now.want) ||
+		(Cvar_ServerWrote(cvar) && !Cvar_ServerReplaced(cvar)[0]) ||
+		(!s_now.drawn && Differs(Cvar_VariableValue(cvar), s_now.want)));
+}
+
+/* before the renderer draws a frame: another value than the step's is a line's, and no refusal (TASK379). A server's stays,
+   with the step under it, which MineLeave takes back. One of the player's is what the renderer may refuse now. Where a line
+   has drawn meanwhile, the renderer may have answered in it: then a server's value stays only if the step is still under it,
+   and any other value than the step's is taken for the refusal (NowCheck). */
+static void
+NowLines(void)
+{
+	const char *cvar = s_now.cvar;
+	const qboolean other = NowOther();
+
+	if (cvar && Cvar_ServerReplaced(cvar)[0] && !(s_now.drawn && other))
+	{
+		s_now.cvar = NULL;
+	}
+	else if (other)
+	{
+		s_now.took = false;
+		s_now.want = s_now.drawn ? s_now.want : NowOwn(cvar);
+	}
+	else
+	{
+		return;
+	}
+	if (s_video_open)
+	{
+		PagesRefresh();	/* the row shows what the line wrote */
+	}
+}
+
 /* the frame after a change: the renderer may have put another value there (what the GPU has of
    r_anisotropic, R_TextureMode; ref_metal of r_metalfx, rm_fxscene.c) */
 static void
 NowCheck(void)
 {
 	const char *cvar = s_now.cvar;
-	const float now = cvar ? Cvar_VariableValue(cvar) : 0;
-	const qboolean other = cvar && Differs(now, s_now.want);
+	const qboolean other = NowOther();
 
 	/* in a line that draws, the loading plaque's say, the line may have written the value itself: the next frame puts the
-	   old one back or not (took). Whose the renderer's own number is, cvar.c knows (Cvar_SetByRenderer, FIX508). */
+	   old one back or not (NowLines). Whose the renderer's own number is, cvar.c knows (Cvar_SetByRenderer, FIX508). */
 	if (Cmd_ExecutingLine())
 	{
+		s_now.drawn = true;
 		return;
 	}
 	s_now.cvar = NULL;
@@ -1435,7 +1490,7 @@ VID_MenuTick(void)
 
 		s_leave[i].took = s_leave[i].took && !Differs(Cvar_VariableValue(cvar), s_leave[i].set);
 	}
-	s_now.took = s_now.cvar && s_now.took && !Differs(Cvar_VariableValue(s_now.cvar), s_now.want);
+	NowLines();
 	if (s_try.state != TRY_ASK)
 	{
 		return;
@@ -3297,12 +3352,6 @@ GfxLookChosen(int p)
 	return (p == s_gfx_opened && !GfxSizeKnown()) ? s_gfx_look : GfxLookFor(p);
 }
 
-static qboolean
-GfxSame(const char *have, const char *v)
-{
-	return have[0] && fabs(atof(have) - atof(v)) < 1e-4;
-}
-
 /* row r needs a restart for a value: it is new, or was written after the renderer started (VID_MenuInit), whoever wrote
    it (FIX444). One put back to the value that it started with counts too: it may have loaded files in between */
 static qboolean
@@ -3324,7 +3373,7 @@ GfxRestarts(int p, int look, unsigned own)
 		const vidgfx_row_t *r = VidRules_GfxRow(i);
 		const char *v = VidRules_GfxValue(look, i, MetalModeMask(), hdr);
 
-		if (v && !(own & (1u << i)) && GfxNeeds(r, GfxSame(Cvar_VariableString(r->cvar), v)))
+		if (v && !(own & (1u << i)) && GfxNeeds(r, VidRules_GfxSame(Cvar_VariableString(r->cvar), v)))
 		{
 			return true;
 		}
@@ -3512,16 +3561,9 @@ GfxSave(int p, int look, int hdr)
 	Cvar_Set(VIDGFX_SAVED_CVAR, text);   /* archived by M_Init, saved with the configuration */
 }
 
-/* the text have is what v chose: the number, and for r_md5 and r_retexturing any that is on too, as VidRules_GfxMark says */
-static qboolean
-GfxMeans(const vidgfx_row_t *r, const char *have, const char *v)
-{
-	return GfxSame(have, v) || (have[0] && r->value && r->restart && (atof(have) != 0) == (atof(v) != 0));
-}
-
 /* writes value v, the preset's or the player's own, to row i's cvar when it differs, or when a server wrote the
    one there: it is the player's choice now, and saved (FIX426). With again set, v was chosen before: only where what it
-   means (GfxMeans) is there, and the number was there before the server wrote it, for else the player had left it
+   means (VidRules_GfxMeans) is there, and the number was there before the server wrote it, for else the player had left it
    (FIX444). True when the renderer needs a restart for v (GfxNeeds). */
 static qboolean
 GfxWrite(int i, const char *v, qboolean again)
@@ -3535,13 +3577,13 @@ GfxWrite(int i, const char *v, qboolean again)
 		return false;
 	}
 	have = Cvar_VariableString(r->cvar);
-	same = again ? GfxMeans(r, have, v) : GfxSame(have, v);
+	same = again ? VidRules_GfxMeans(i, have, v) : VidRules_GfxSame(have, v);
 	if (again && !same)
 	{
 		return false;
 	}
 	restart = GfxNeeds(r, same);
-	if (!same || (Cvar_ServerWrote(r->cvar) && (!again || GfxSame(Cvar_ServerReplaced(r->cvar), v))))
+	if (!same || (Cvar_ServerWrote(r->cvar) && (!again || VidRules_GfxSame(Cvar_ServerReplaced(r->cvar), v))))
 	{
 		Cvar_SetByPlayer(r->cvar, v);
 	}
@@ -3742,7 +3784,7 @@ GfxReclaims(int *look, int *hdr)
 
 /* "apply" with no preset chosen, or the page left where no "apply" is (LeavePage): when the one that was in force
    (s_gfx_found) is the one the player applied last, the values of it that a server wrote again over the same number, in
-   any spelling, or as another number that is on (GfxMeans), are the player's (FIX444) */
+   any spelling, or as another number that is on (VidRules_GfxMeans), are the player's (FIX444) */
 static qboolean
 GfxReclaim(void)
 {
@@ -3954,7 +3996,7 @@ GfxActs(const menucommon_s *item)
 	{
 		const vidgfx_row_t *r = VidRules_GfxRow(i);
 
-		if (VidRules_GfxSavedValue(saved, i, v, sizeof(v)) && GfxNeeds(r, GfxSame(Cvar_VariableString(r->cvar), v)))
+		if (VidRules_GfxSavedValue(saved, i, v, sizeof(v)) && GfxNeeds(r, VidRules_GfxSame(Cvar_VariableString(r->cvar), v)))
 		{
 			return true;
 		}
@@ -4712,7 +4754,7 @@ VID_MenuRestarted(void)
 	{
 		if (failed && (!s_leave_servers || Cvar_ServerWrote("vid_renderer")))
 		{
-			Cvar_Set("vid_renderer", s_leave_renderer);
+			Cvar_SetByNobody("vid_renderer", s_leave_renderer);	/* the player's own one stays under a server's */
 		}
 		Say(failed ? "The renderer did not start with this." : "The renderer does not take this.", labels);
 	}

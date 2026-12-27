@@ -1132,7 +1132,7 @@ rtsave_restore(cvar_t *saved, const char *path)
 	do { if (!(COND)) { rtsave_restore(saved, path); T_REQUIRE(COND); } } while (0)
 
 /* FIX168 step 4: the RT preset save writes no value a server wrote,
-   and writes the player's own. */
+   and writes the player's own, also the one under a server's (FIX541). */
 TEST(cvar_fix168_rt_preset_save_skips_marked)
 {
 	char path[MAX_OSPATH], text[4096];
@@ -1154,7 +1154,8 @@ TEST(cvar_fix168_rt_preset_save_skips_marked)
 	got = fread(text, 1, sizeof(text) - 1, f);
 	fclose(f);
 	text[got] = '\0';
-	T_CHECK(strstr(text, "r_rt_ao") == NULL);
+	T_CHECK(strstr(text, "set r_rt_ao \"1\"") != NULL);
+	T_CHECK(strstr(text, "\"2\"") == NULL);
 
 	/* the player's own write is saved */
 	player_line("set r_rt_ao \"3\"\n");
@@ -1167,6 +1168,27 @@ TEST(cvar_fix168_rt_preset_save_skips_marked)
 	T_CHECK(strstr(text, "set r_rt_ao \"3\"") != NULL);
 
 	rtsave_restore(saved, path);
+}
+
+/* a value that is put back and refused changes nothing: the own value under
+   the server's that is in force stays the one that was there (TASK379) */
+TEST(cvar_put_back_refused_keeps_the_own_value)
+{
+	const cvar_own_t wrong = { "wrong", true };
+
+	cs_setup();
+	Cvar_Get("t_f541", "a", CVAR_USERINFO);
+	player_line("set t_f541 mine\n");
+	server_line("set t_f541 theirs\n");
+	Cvar_PutBackWhole("t_f541", "no;value", TEXT_SERVER, &wrong);
+	T_EQ_STR(Cvar_VariableString("t_f541"), "theirs");
+	T_EQ_STR(Cvar_ServerReplaced("t_f541"), "mine");
+
+	/* and one that took brings its own value */
+	Cvar_PutBackWhole("t_f541", "before", TEXT_SERVER, &wrong);
+	T_EQ_STR(Cvar_ServerReplaced("t_f541"), "wrong");
+	player_line("set t_f541 a\n");
+	cs_teardown();
 }
 
 /* FIX168 step 2: a reset to a default a server line created leaves
@@ -1197,6 +1219,60 @@ TEST(cvar_fix168_reset_to_server_default_stays_marked)
 	player_line("reset t_cs22\n");
 	T_CHECK(Cvar_ServerWrote("t_cs22"));
 
+	cs_teardown();
+}
+
+/* TASK379: so it is where the engine uses the cvar for a while: the default that a server's line created waits as the
+   server's, and one that the engine registered as the player's */
+TEST(cvar_reset_of_a_lent_one_keeps_the_defaults_owner)
+{
+	static const char *const lent[] = { "lent", "theirs" };	/* also where the default itself is the lent value */
+	char path[MAX_OSPATH];
+
+	cs_setup();
+	Com_sprintf(path, sizeof(path), "%s/config_l.cfg", FS_Gamedir());
+
+	for (int i = 0; i < 2 * 2 * 2; i++)
+	{
+		const qboolean registered = i & 1, games = (i & 4) != 0;
+		const char *name = va("t_cs_lr%d", i);
+		char cv[16];
+
+		Q_strlcpy(cv, name, sizeof(cv));
+		(games ? Cbuf_AddGameText : Cbuf_AddServerText)(va("set %s theirs a\n", cv));
+		Cbuf_Execute();
+		if (registered)
+		{
+			Cvar_Get(cv, "engines", CVAR_ARCHIVE);
+		}
+		player_line(va("set %s mine\n", cv));
+		Cvar_Borrow(cv, lent[i / 2 % 2]);
+		player_line(va("reset %s\n", cv));
+		T_EQ_STR(Cvar_VariableString(cv), lent[i / 2 % 2]);
+
+		for (int back = 0; back < 2; back++)
+		{
+			write_cfg(path);
+			T_CHECK(!file_has(path, "theirs"));
+			T_CHECK(file_has(path, va("set %s \"engines\"", cv)) == registered);
+			if (!back)
+			{
+				Cvar_GiveBack(cv);
+			}
+		}
+		T_EQ_STR(Cvar_VariableString(cv), registered ? "engines" : "theirs");
+		T_EQ_INT(Cvar_ServerWrote(cv), registered ? TEXT_PLAYER : games ? TEXT_BOTH : TEXT_SERVER);
+		T_EQ_STR(Cvar_ServerReplaced(cv), "");
+		player_line(va("set %s done\n", cv));
+	}
+
+	/* a reset that changes nothing changes no owner: the player had typed that very value */
+	server_line("set t_cs_lr9 theirs a\n");
+	player_line("set t_cs_lr9 mine\nset t_cs_lr9 theirs\n");
+	Cvar_Borrow("t_cs_lr9", "lent");
+	player_line("reset t_cs_lr9\n");
+	Cvar_GiveBack("t_cs_lr9");
+	T_EQ_INT(Cvar_ServerWrote("t_cs_lr9"), TEXT_PLAYER);
 	cs_teardown();
 }
 

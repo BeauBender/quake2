@@ -14,9 +14,9 @@
 #       counts with no path before it, and behind "$var/", "${var}/", "$(cmd)/",
 #       "%s/", var + "/" or ":-", also with "./", "../", "//" or "x/../" between,
 #       and where the variable has the name of its first folder ("$docs/...");
-#       "docs/README.md" is no use of "README.md". A line that starts with "#",
-#       "//" or "/*", or with "*" in a .c, .h or .m file, is a comment and no
-#       use. An exemption names one file and one path;
+#       "docs/README.md" is no use of "README.md". A line that starts with "#"
+#       (in a .c, .h or .m file it is a #define or the like, and counts), "//" or
+#       "/*", or with "*" in a .c, .h or .m file, is a comment and no use. An exemption names one file and one path;
 #   (c) README.md is listed; CLAUDE.md, LICENSE, doc/040_cvarlist.md,
 #       doc/050_commands.md and a Markdown file under docs/images/ are not;
 #   (d) the guard's decision on a scratch repository, by the plugin's
@@ -68,8 +68,8 @@
 #   - tar with an option before its letters (tar -C "$x" -czf y.tgz .), and a
 #     command in a string of C, or in one of Python with more after it
 #     (check_output("git ls-files", shell=True));
-#   - a line that starts as a comment does (#, //, /*, in C also *) and is
-#     none;
+#   - a line that starts as a comment does (//, /*, in C also *, elsewhere
+#     also #) and is none;
 #   - a file outside the searched ones: src/, third_party/ but sdl3.make, and
 #     in the folders of hooks, workflows and stuff/ each file that is no
 #     script, makefile or workflow;
@@ -103,7 +103,8 @@ unset $(git rev-parse --local-env-vars 2>/dev/null)
 cd "$(git rev-parse --show-toplevel)" || exit 1
 CFG=${ALLOWED_DRIFT_CONFIG:-.claude/maxine-agents.json}
 T=$(mktemp -d "${TMPDIR:-/tmp}/allowed-drift.XXXXXX") || exit 1
-trap 'rm -rf "${T:?}"' EXIT
+_ok=0
+trap '_rc=$?; rm -rf "${T:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 fails=0
 fail() { echo "check-allowed-drift: $*" >&2; fails=$((fails + 1)); }
 SHORT=" $(bash scripts/text-select.sh --checks | tr '\n' ' ')"
@@ -147,6 +148,11 @@ exempt() { # path check
 	"tests/check-doc-names.sh doc/085_unittests.md" | "tests/check-doc-names.sh docs/README.md" | \
 		"tests/check-unittest-doc.sh doc/085_unittests.md" | \
 		"tests/check-license-entries.sh docs/README.md") reads "$2"; return 0 ;;
+	# a real read (TASK345): the unit suite compares the key tables with the source. scripts/text-select.sh takes doc/020 for
+	# no text, so a change of it runs the suite. The merge guard still lets a lane land behind one: what that can miss is
+	# a key table changed on both sides, which the next run of the suite finds (docs/runbook/TASK345.md)
+	"tests/unit/test_keypreset.c doc/020_installation.md" | \
+		"tests/check-unit-sanitizers.sh doc/020_installation.md" | "tests/text-readers.txt doc/020_installation.md") return 0 ;;
 	# real reads (TASK382): the names of the renderers that were removed. README.md and docs/README.md are read by
 	# name; doc/100_renderpins.md is read with the folder doc, and its name stands only where a mutant copies it
 	"tests/check-removed-deps.sh README.md" | "tests/check-removed-deps.sh docs/README.md" | \
@@ -239,7 +245,7 @@ tops = {p.partition("/")[0] + p.partition("/")[1] for p in paths}
 for c in open(sys.argv[2]).read().split("\n")[:-1]:
     cf = c.endswith((".c", ".h", ".m"))
     lines = [l for l in open(c, errors="replace").read().split("\n")
-             if not l.lstrip().startswith(("#", "//", "/*")) and not (cf and l.lstrip().startswith("*"))]
+             if not l.lstrip().startswith(("//", "/*", "*" if cf else "#"))]
     text = "\n".join(l for l in lines if any(t in l for t in tops))
     for p in paths if text else ():
         if p not in text:
@@ -349,7 +355,7 @@ for p in CLAUDE.md LICENSE doc/040_cvarlist.md doc/050_commands.md docs/images/x
 done
 
 # a mutant is refused by one of the parts above
-[ "${1:-}" != --lists ] || exit "$((fails > 0))"
+[ "${1:-}" != --lists ] || { _ok=1; exit "$((fails > 0))"; }
 
 # the search itself, on scratch checks that name README.md in each spelling a
 # check uses for a path from the top of the repository, and one that names
@@ -385,6 +391,10 @@ plant check-slashes.sh 'cat "$root//docs/runbook/INDEX.md"' named docs/runbook/I
 plant check-dot-in.sh 'cat "$root/./docs/README.md"' named docs/README.md
 plant check-own-name.sh 'cat "$docs/runbook/INDEX.md"' named docs/runbook/INDEX.md
 plant check-format.c 'snprintf(b, n, "%s/doc/085_unittests.md", root);' named doc/085_unittests.md
+plant check-define.c '#define MANUAL "doc/020_installation.md"' named doc/020_installation.md
+plant check-include.h '	# include "../../README.md"' named
+plant check-comment.sh '# cat README.md' not
+plant check-comment.c ' * README.md' not
 plant check-other.sh 'cat "$root/tests/README.md" src/../tests/README.md' not
 plant check-up-docs.sh 'cat "$here/../docs/README.md"' not
 plant check-docs.sh 'cat docs/README.md' not
@@ -494,6 +504,8 @@ while IFS='|' read -r f l; do
 	esac
 done < "${T:?}/lp/lines"
 echo "ok: the looser search of $n scratch lines"
+printf '%s\n' '#define TEXTS "docs/runbook"' > "${T:?}/lp/define.c" && echo "${T:?}/lp/define.c" > "${T:?}/lp/list"
+loose "${T:?}/lp/list" "${T:?}/lp/none" | grep -qF 'define.c|' || fail "the looser search takes a #define of C for a comment"
 plant check-plus.py 'open(root + "/README.md")' named
 
 # (d) the matcher: the plugin's own, when its lib/doc-only.sh is installed
@@ -605,4 +617,4 @@ if [ "$fails" -eq 0 ] && [ -z "$ALLOWED_DRIFT_CONFIG" ]; then
 fi
 
 [ "$fails" -eq 0 ] || exit 1
-echo "check-allowed-drift: ok"
+echo "check-allowed-drift: ok" && _ok=1

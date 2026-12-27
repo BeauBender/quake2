@@ -243,6 +243,7 @@ VideoSet(const char *n, const char *v)
 		snprintf(video_set[num_video_set++].value, sizeof(video_set[0].value), "%s", v);
 	}
 }
+const char *Cvar_ServerReplaced(const char *n) { (void)n; return ""; }
 float Cvar_PlayersNumber(const char *n) { return Cvar_VariableValue(n); }
 void Cvar_SetValueByPlayer(const char *n, float v) { Cvar_SetValue(n, v); }
 void Cvar_SetByPlayer(const char *n, const char *v) { VideoSet(n, v); }
@@ -254,6 +255,8 @@ static qboolean video_opens;	/* the real one behind the main menu too (menuchoic
 void M_Menu_Video_f(void) { video_shown++; if (video_opens) { Video_Open(); } }
 /* a struct, which a stub that gives 0 would leave unset: no mod is there */
 strlist_t FS_ListMods(void) { effects++; return (strlist_t){0}; }
+static qboolean mod_foreign;	/* the real rule is tests/unit/test_filesystem.c's (FIX542) */
+qboolean FS_ModNeedsLibrary(const char *n) { (void)n; return mod_foreign; }
 static int unpaused; /* how often the game was let run again */
 cvar_t *
 Cvar_Set(const char *n, const char *v)
@@ -2331,6 +2334,23 @@ test_names_in_commands(void)
 		M_ForceMenuOff();
 	}
 
+	/* FIX542: with a library for another system only, "apply" sends nothing and the page stays with the reason */
+	for (int i = 0; i < 2; i++)
+	{
+		snprintf(entry, sizeof(entry), "rogue");
+		modnames.num = 1;
+		mod_foreign = i;
+		command[0] = '\0';
+		s_mods_list.curvalue = 0;
+		M_Menu_Mods_f();
+		CHECK(!strcmp(mods_statusbar, i ? "needs a game library this download lacks" : "Quake II Mission Pack: Ground Zero"));
+		CHECK(!(s_mods_apply_action.generic.flags & QMF_GRAYED) == !i);
+		ModsApplyActionFunc(NULL);
+		CHECK(!strcmp(command, i ? "" : "game rogue\n") && (M_GetActiveMenu() == &s_mods_menu) == i);
+		M_ForceMenuOff();
+	}
+
+	mod_foreign = false;
 	fake_same = false;
 	maplist.num = modnames.num = s_rules_box.curvalue = 0;
 }
@@ -6829,6 +6849,38 @@ test_text_written_back(void)
 	cvar_server = false;
 }
 
+/* TASK335: the rows of "Deathmatch flags" that a running game takes later than at once say when (the readers are in
+   docs/menus/AUDIT.md), and no other row has a line of its own */
+static void
+test_deathmatch_flags_say_when(void)
+{
+	static const struct { const char *row, *when; } later[] = {
+		{ "allow powerups", "next map" }, { "allow health", "next map" }, { "allow armor", "next map" },
+		{ "infinite ammo", "next map" }, { "fixed FOV", "next spawns" }
+	};
+	int said = 0;
+
+	M_Menu_DMOptions_f();
+	CHECK(M_GetActiveMenu() == &s_dmoptions_menu && s_dmoptions_menu.nitems >= 14);
+
+	for (int i = 0; i < s_dmoptions_menu.nitems; i++)
+	{
+		const menucommon_s *it = s_dmoptions_menu.items[i];
+		const char *when = NULL;
+
+		for (size_t k = 0; k < sizeof(later) / sizeof(later[0]); k++)
+		{
+			when = !strcmp(it->name, later[k].row) ? later[k].when : when;
+		}
+
+		CHECK(when ? (it->statusbar && strstr(it->statusbar, when)) : !it->statusbar);
+		said += when != NULL;
+	}
+
+	CHECK(said == 5);
+	M_ForceMenuOff();
+}
+
 #include "menuchoices.h"
 #include "menuwalk.h"
 #include "menurows.h"
@@ -6883,6 +6935,7 @@ main(void)
 	test_turn_with_the_pad_over_a_menu();
 	test_taps();
 	test_text_written_back();
+	test_deathmatch_flags_say_when();
 	test_choices_from_the_main_menu();
 	test_walk_of_every_platform();
 	walk_bare = -1;

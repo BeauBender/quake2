@@ -43,6 +43,7 @@ index=${GIT_INDEX_FILE:-$(git rev-parse --git-path index)}
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/identenv.XXXXXX")
 # A shell error must not exit 0 (bash 3.2 loses the status in an EXIT trap).
+_ok=0
 trap 'rm -rf "$tmp"; [ "${_ok:-}" = 1 ] || exit 1' EXIT
 cp "$index" "$tmp/index"
 cp "$index" "$tmp/index.orig"
@@ -283,6 +284,6 @@ case $login in
 esac
 
 [ "$fails" -eq 0 ] || exit 1
-_ok=1
 [ "$prepush" = 1 ] || echo "$me: tests/check-pre-push-hook.sh not run here: CHECK_IDENTITY_ENV_PRE_PUSH=0, no file of the change is one it reads"
 echo "$me: ok"
+_ok=1

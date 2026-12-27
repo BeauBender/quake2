@@ -12,7 +12,8 @@ fail=0
 cm=src/common/header/common.h
 sg=src/game/savegame/savegame.c
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/check-compat-names-selftest.XXXXXX")
-trap 'rm -rf "${tmp:?}"' EXIT
+_ok=0
+trap '_rc=$?; rm -rf "${tmp:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 mkdir "$tmp/tests"
 cp -R src stuff doc Makefile "$tmp/"
 cp tests/check-compat-names.sh "$tmp/tests/"
@@ -48,4 +49,5 @@ mutant doc/050_commands.md '3s/Portmanbeau/Yamagi/' 'an old name'
 mutant $sg 's/"YQ2-5"/"PMB-5"/' "$sg $gone"
 mutant src/common/frame.c 's/Cvar_Get("version", s/Cvar_Get("version", DISPLAYNAME/' "frame.c $gone"
 
+_ok=1
 exit $fail

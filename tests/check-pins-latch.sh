@@ -18,7 +18,8 @@ others=$(grep -rlE '"pins_(dir|scenario|capture|record|replay|seed)"' src | grep
 [ -z "$others" ] || bad "pins_* named outside src/client/cl_pins.c (read the latched CL_Pins* values instead): $others"
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/pinslatch.XXXXXX")
-trap 'rm -rf "$tmp"' EXIT
+_ok=0
+trap '_rc=$?; rm -rf "$tmp"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 cc -DYQ2OSTYPE='"test"' -DYQ2ARCH='"test"' -o "$tmp/latch" \
 	tests/pins/latch-test.c src/client/cl_pins.c src/common/argproc.c
 
@@ -225,4 +226,5 @@ for cfg in scripts/pins/scenarios/*.cfg; do
 done
 
 [ "$fail" -eq 0 ] && echo "check-pins-latch: ok"
+_ok=1
 exit "$fail"

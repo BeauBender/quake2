@@ -23,7 +23,8 @@ cd "$(dirname "$0")/.."
 export LC_ALL=C
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/licentries.XXXXXX")
-trap 'rm -rf "${tmp:?}"' EXIT
+_ok=0
+trap '_rc=$?; rm -rf "${tmp:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 
 # entries FILE: one line per entry of the first list, continuation lines joined
 entries()
@@ -183,3 +184,4 @@ done < "${tmp:?}/named"
 
 [ "$fail" = 0 ] || exit 1
 echo "check-license-entries: ok ($(wc -l < "${tmp:?}/entries" | tr -d ' ') entries, 9 mutants and $((n - 1)) notices without a body refused)"
+_ok=1

@@ -69,6 +69,7 @@ wf=${1:-.github/workflows/card-close-labels.yml}
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/cardclose.XXXXXX")
 chmod 700 "${tmp:?}"
 # A shell error must not exit 0 (bash 3.2 loses the status in an EXIT trap).
+_ok=0
 trap 'rm -rf "${tmp:?}"; [ "${_ok:-}" = 1 ] || exit 1' EXIT
 trap 'exit 1' HUP INT TERM
 
@@ -575,5 +576,5 @@ if [ "$fails" -ne 0 ]; then
 	echo "$me: $fails failure(s)" >&2
 	exit 1
 fi
-_ok=1
 echo "$me: ok (lint, $nm mutants, $nd decisions, $nr run-block cases)"
+_ok=1

@@ -74,7 +74,9 @@ if [ "$(uname -s)" != Darwin ]; then
 fi
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/check-sdl-dynapi.XXXXXX")
-trap 'rm -rf "${tmp:?}"' EXIT INT TERM
+_ok=0
+trap '_rc=$?; rm -rf "${tmp:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
+trap 'rm -rf "${tmp:?}"' INT TERM
 
 tree="${tmp:?}/tree"
 mkdir -p "${tree:?}/third_party"
@@ -267,3 +269,4 @@ if [ "$bad" -ne 0 ]; then
 	exit 1
 fi
 echo "check-sdl-dynapi: OK"
+_ok=1

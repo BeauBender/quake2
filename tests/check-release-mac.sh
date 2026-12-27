@@ -24,6 +24,8 @@
 # Only a Mac can make the image: on another system the check fails.
 # Usage: tests/check-release-mac.sh
 set -u
+_ok=0
+trap '_rc=$?; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 LC_ALL=C
 export LC_ALL
 me=check-release-mac
@@ -44,10 +46,11 @@ export T
 mounted=0
 cleanup()
 {
-	[ "$mounted" = 0 ] || hdiutil detach -quiet "$T/mnt" || hdiutil detach -quiet -force "$T/mnt" || return
+	[ "$mounted" = 0 ] || hdiutil detach -quiet "${T:?}/mnt" || hdiutil detach -quiet -force "${T:?}/mnt" || return
 	rm -rf "${T:?}"
 }
-trap cleanup EXIT
+_ok=0
+trap '_rc=$?; cleanup; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 trap 'exit 1' HUP INT TERM
 fails=0 cases=0
 bad()
@@ -212,7 +215,9 @@ hdiutil detach -quiet "$T/mnt" && mounted=0 || exit 1
 for t in '^Copyright (C) 1999-2006  Brian Paul ' '^Permission is hereby granted, free of charge, to any person obtaining a$' '^OTHER DEALINGS IN THE SOFTWARE\.$'; do
 	grep -q -e "$t" "$T/good/Licences/Other notices.txt" || bad "Other notices.txt has no line $t of SDL_opengl.h"
 done
-grep -qF '~/Library/Application Support/Portmanbeau' "$T/good/Read me first.txt" || bad "the read-me does not say where the settings are"
+for t in '~/Library/Application Support/Portmanbeau' qconsole.log datadir.path; do
+	grep -qF -e "$t" "$T/good/Read me first.txt" || bad "the read-me does not name $t"
+done
 
 FAKE=3 RELEASE_CHECK_TEST_USER=zz run --test "$T/out"
 case $said in *"note: the account name is shorter than three characters, and was not looked for"*) ;; *) bad "a short name is skipped without a word: $said" ;; esac
@@ -386,4 +391,4 @@ fresh && sed "s/$sha/$other/" "$T/good/Read me first.txt" > "$T/case/Read me fir
 fresh && sed "s/$version/9.9.9/" "$T/good/Read me first.txt" > "$T/case/Read me first.txt" && image version-of-read-me "the read-me does not name version '$version'"
 
 [ "$fails" = 0 ] || { echo "$me: $fails failed" >&2; exit 1; }
-echo "$me: ok ($cases cases$skipped)"
+echo "$me: ok ($cases cases$skipped)" && _ok=1

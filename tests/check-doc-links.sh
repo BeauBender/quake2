@@ -11,7 +11,8 @@ cd "$(dirname "$0")/.."
 export LC_ALL=C
 
 tmp=$(mktemp "${TMPDIR:-/tmp}/doclinks.XXXXXX")
-trap 'rm -f "$tmp"' EXIT
+_ok=0
+trap '_rc=$?; rm -f "$tmp"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 
 # One "doc<TAB>target" line per link; read line by line so names with
 # spaces or glob characters are taken literally.
@@ -31,4 +32,5 @@ while IFS='	' read -r doc target; do
 	fi
 done < "$tmp"
 [ "$fail" -eq 0 ] && echo "check-doc-links: ok"
+_ok=1
 exit "$fail"

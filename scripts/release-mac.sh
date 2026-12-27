@@ -31,6 +31,8 @@
 # Needs only macOS and Xcode's command line tools; gh, logged in, for
 # release-tag.sh and --draft.
 set -u
+_ok=0
+trap '_rc=$?; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 LC_ALL=C
 export LC_ALL
 me=release-mac
@@ -63,12 +65,13 @@ cleanup()
 	(
 		trap '' HUP INT TERM
 		# the text without its image would make the next run refuse
-		[ "$placing" = 0 ] || [ -e "$out/$base.dmg" ] || rm -f "$out/$base.txt"
+		[ "$placing" = 0 ] || [ -e "${out:?}/$base.dmg" ] || rm -f "${out:?}/$base.txt"
 		[ -z "$work" ] || rm -rf "${work:?}"
 		[ -z "$part" ] || rm -f "${part:?}"
 	)
 }
-trap cleanup EXIT
+_ok=0
+trap '_rc=$?; cleanup; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 # the image is in the folder from the moment that its name is there
 stopped()
 {
@@ -235,6 +238,18 @@ first_start()
 		END
 	fi
 }
+needs()
+{
+	cat <<-END
+	- A Mac with Apple silicon. The app is built for macOS 14 or later. The game
+	  was run on macOS 27 only, on a Mac with an M6.
+	- The files of Quake II: the free demo, or your own copy. They are not
+	  included. How to get them:
+	  $home/blob/$sha/doc/020_installation.md#game-data-on-a-mac
+
+	The mission packs The Reckoning and Ground Zero do not work with this download.
+	END
+}
 readme()
 {
 	echo "$name $version"
@@ -245,11 +260,9 @@ readme()
 
 	WHAT YOU NEED
 
-	- A Mac with Apple silicon. The app is built for macOS 14 or later. The game
-	  was run on macOS 27 only, on a Mac with an M6.
-	- The files of Quake II: the free demo, or your own copy. They are not
-	  included. How to get them:
-	  $home/blob/$sha/doc/020_installation.md#game-data-on-a-mac
+	END
+	needs
+	cat <<-END
 
 	HOW TO OPEN IT THE FIRST TIME
 
@@ -260,13 +273,41 @@ readme()
 	The game then asks for the folder with the files of Quake II. Choose the folder
 	that has the folder "baseq2" in it.
 
-	HOW TO REMOVE IT
+	THE KEYS
 
-	Move the app to the Trash. Your settings and saved games stay in a folder that
-	the Finder does not show at first. To open it, choose "Go" and "Go to Folder"
-	in the menu bar of the Finder, type this path and press Return:
+	The keys are those of 1997: the arrow keys walk, unless your copy of the game
+	brings its own settings. For W, A, S and D choose "options" in the main menu,
+	then "mouse speed...", "WASD and mouse" and "apply".
+
+	YOUR SETTINGS AND SAVED GAMES
+
+	They are in a folder that the Finder does not show at first. To open it, choose
+	"Go" and "Go to Folder" in the menu bar of the Finder, type this path and press
+	Return:
 
 	    ~/Library/Application Support/Portmanbeau
+
+	IF IT DOES NOT START
+
+	END
+	[ -n "$identity" ] || cat <<-END
+	- macOS does not open it: do steps 2 to 4 above once more.
+	END
+	cat <<-END
+	- It does not find the game's files: the folder that you choose must have the
+	  folder "baseq2" in it, and that one the file "pak0.pak".
+	- To choose another folder: quit the game, delete the file "datadir.path" in the
+	  Portmanbeau folder, and open the game again.
+	- To start afresh: quit the game and move the Portmanbeau folder to the desktop.
+	  Your settings and saved games go with it. To have them again, quit the game,
+	  move the new Portmanbeau folder away, and only then move the old one back.
+	  Each of the two folders has its own saved games.
+	- The log of the last start is the file "qconsole.log" in the folder "baseq2" of
+	  the Portmanbeau folder. Its last lines may say what went wrong.
+
+	HOW TO REMOVE IT
+
+	Move the app to the Trash. The Portmanbeau folder stays until you delete it.
 
 	LICENCE
 
@@ -334,8 +375,13 @@ release_text()
 {
 	[ "$test" = 0 ] || printf 'THIS IS A TEST BUILD. It is not a release.\n\n'
 	cat <<-END
-	Quake II for Macs with Apple silicon. The files of the game are not included:
-	you need the free demo or your own copy.
+	Quake II for Macs with Apple silicon.
+
+	## What you need
+
+	END
+	needs
+	cat <<-END
 
 	Download \`$base.dmg\` and open it.
 
@@ -364,13 +410,14 @@ cp "$dmg" "$part" && cp "$work/$base.txt" "$out/$base.txt" && mv "$part" "$out/$
 	refuse "the image cannot be written into the folder"
 echo "$me: made $base.dmg"
 echo "$me: SHA-256 $sum"
-[ "$test" = 0 ] || { echo "$me: a test build: not for a release"; exit 0; }
+[ "$test" = 0 ] || { echo "$me: a test build: not for a release"; _ok=1; exit 0; }
 if [ "$draft" = 1 ]; then
 	drafting=1
 	gh release create "$tag" --draft --verify-tag --title "$title" --notes-file "$out/$base.txt" "$out/$base.dmg" < /dev/null ||
 		{ echo "$me: gh failed; the image is in the folder; a draft release may be on GitHub: look there" >&2; exit 1; }
 	echo "$me: made a draft release. Players do not see it until the owner publishes it"
-else
-	echo "$me: nothing was published. With --draft, and the tag $tag on origin, it would run:"
-	echo "gh release create $tag --draft --verify-tag --title '$title' --notes-file $base.txt $base.dmg"
+	_ok=1
+	exit 0
 fi
+echo "$me: nothing was published. With --draft, and the tag $tag on origin, it would run:"
+echo "gh release create $tag --draft --verify-tag --title '$title' --notes-file $base.txt $base.dmg" && _ok=1

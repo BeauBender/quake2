@@ -526,13 +526,13 @@ BSideWithout(void (*add)(const char *text))
 	T_CHECK(strstr(spec, "r_rt_ao=1;") != NULL);   /* the player's own is */
 	RTPreset_AB();
 
-	/* the save leaves the server's value out, so the preset has no line for the row */
+	/* the save holds the player's own value under the server's, so B has that one (FIX541) */
 	T_EQ_INT(RTPreset_Save("srvrow"), 1);
 	T_EQ_INT(RTPreset_LoadAB("srvrow"), 1);
 	RTPreset_AB();
 	spec = Cvar_VariableString("r_rt_ab");
 	T_CHECK(strncmp(spec, "B: preset srvrow|", 17) == 0);
-	T_CHECK(strstr(spec, "r_rt_ao_range=128;") != NULL);
+	T_CHECK(strstr(spec, "r_rt_ao_range=512;") != NULL);
 	T_CHECK(strstr(spec, "0.777") == NULL);
 	T_CHECK(strstr(spec, "r_rt_ao=1;") != NULL);
 	RTPreset_AB();
@@ -617,4 +617,228 @@ TEST(rtpreset_result_of_an_older_optimizer)
 		T_EQ_STR(Cvar_VariableString(old[i][0]), old[i][1]);
 	}
 	Restore();
+}
+
+/* the set lines of a saved set, without the comment that has the date */
+static void
+SetLines(const char *name, char *out, size_t size)
+{
+	char path[MAX_OSPATH], line[256];
+	FILE *f;
+
+	snprintf(path, sizeof(path), "%s/presets/rt-%s.cfg", t_tmpdir(), name);
+	f = fopen(path, "r");
+	out[0] = '\0';
+	while (f && fgets(line, sizeof(line), f))
+	{
+		if (!strncmp(line, "set ", 4))
+		{
+			Q_strlcat(out, line, (int)size);
+		}
+	}
+	if (f)
+	{
+		fclose(f);
+	}
+}
+
+/* whether config.cfg would hold cvar with value */
+static int
+ConfigHas(const char *cvar, const char *value)
+{
+	char path[MAX_OSPATH], line[256], want[256];
+	int found = 0;
+	FILE *f;
+
+	snprintf(path, sizeof(path), "%s/rtpconfig.cfg", t_tmpdir());
+	snprintf(want, sizeof(want), "set %s \"%s\"\n", cvar, value);
+	Cvar_WriteVariables(path);
+	f = fopen(path, "r");
+	while (f && fgets(line, sizeof(line), f))
+	{
+		found |= !strcmp(line, want);
+	}
+	if (f)
+	{
+		fclose(f);
+		remove(path);
+	}
+	return found;
+}
+
+/* a server's 0.777 in cvar: a line of a server on another computer, of the game that runs here, or derived from one */
+enum { BY_SERVER, BY_GAME, BY_DERIVED, BY_COUNT };
+
+static void
+ServerSets(int by, const char *cvar)
+{
+	if (by == BY_DERIVED)
+	{
+		Cvar_Get("t_rtp_from", "0", 0);
+		Cbuf_AddText("set t_rtp_from 0\n");
+		Cbuf_Execute();
+		Cbuf_AddServerText("set t_rtp_from 1\n");
+		Cbuf_Execute();
+		Cvar_SetFrom(cvar, "0.777", "t_rtp_from");
+	}
+	else
+	{
+		((by == BY_GAME) ? Cbuf_AddGameText : Cbuf_AddServerText)(va("set %s 0.777\n", cvar));
+		Cbuf_Execute();
+	}
+}
+
+static void
+PlayerSets(const char *cvar, const char *value)
+{
+	Cbuf_AddText(va("set %s \"%s\"\n", cvar, value));
+	Cbuf_Execute();
+}
+
+/*
+ * TASK379: a set saved while the engine has a setting lent, as the speed measurement has all of them, holds what config.cfg
+ * would: the player's own value, also one typed meanwhile, and never the lent one or a server's, written before or during it
+ */
+TEST(rtpreset_a_set_saved_while_lent_holds_the_own_values)
+{
+	static char plain[8192], lent[8192];
+
+	FreshTable(1);
+	for (int i = 0; i < VidRules_PresetNum(); i++)
+	{
+		PlayerSets(VidRules_PresetCvar(i, NULL), Other(i));
+	}
+	T_EQ_INT(RTPreset_Save("plain"), 1);
+	SetLines("plain", plain, sizeof(plain));
+
+	for (int n = 0; n < 2 * 2 * 2; n++)
+	{
+		const int fails = t_failures();
+
+		for (int i = 0; i < VidRules_PresetNum(); i++)
+		{
+			const char *const cv = VidRules_PresetCvar(i, NULL);
+
+			if (n & 1)
+			{
+				ServerSets(BY_SERVER, cv);
+			}
+			Cvar_Borrow(cv, "0.333");
+			if (n & 2)
+			{
+				ServerSets(BY_SERVER, cv);
+			}
+			if (n & 4)
+			{
+				PlayerSets(cv, "0.444");
+				PlayerSets(cv, Other(i));
+			}
+		}
+		T_EQ_INT(RTPreset_Save("lent"), 1);
+		SetLines("lent", lent, sizeof(lent));
+		T_EQ_STR(lent, plain);
+		for (int i = 0; i < VidRules_PresetNum(); i++)
+		{
+			Cvar_GiveBack(VidRules_PresetCvar(i, NULL));
+			PlayerSets(VidRules_PresetCvar(i, NULL), Other(i));
+		}
+		if (t_failures() != fails)
+		{
+			printf("  case %d\n", n);
+		}
+	}
+	Restore();
+}
+
+/*
+ * FIX541: a server's value over each setting that a set holds. The set has the lines that it has without a server, so it
+ * holds the player's own value and no server's; and after a result that changes the setting, loading the set puts the own
+ * value in force, as the player's, and in config.cfg.
+ */
+TEST(rtpreset_a_set_keeps_the_own_value_under_a_servers)
+{
+	static char plain[8192], under[8192];
+
+	for (int by = 0; by < BY_COUNT; by++)
+	{
+		FreshTable(1);
+		for (int i = 0; i < VidRules_PresetNum(); i++)
+		{
+			PlayerSets(VidRules_PresetCvar(i, NULL), Other(i));
+		}
+		T_EQ_INT(RTPreset_Save("plain"), 1);
+		SetLines("plain", plain, sizeof(plain));
+
+		for (int i = 0; i < VidRules_PresetNum(); i++)
+		{
+			const char *const cv = VidRules_PresetCvar(i, NULL), *const result = "0.333";
+			const int fails = t_failures();
+			char own[RTPRESET_MAXVALUE];
+
+			Q_strlcpy(own, Other(i), sizeof(own));
+			ServerSets(by, cv);
+			T_CHECK(Cvar_ServerWrote(cv) && !strcmp(Cvar_VariableString(cv), "0.777"));
+			T_EQ_INT(RTPreset_Save("under"), 1);
+			SetLines("under", under, sizeof(under));
+			T_EQ_STR(under, plain);
+			T_EQ_STR(Cvar_VariableString(cv), "0.777");	/* a save writes no setting */
+
+			T_EQ_INT(RTPreset_LoadSet("result", &cv, &result, 1), 1);
+			T_EQ_STR(Cvar_VariableString(cv), "0.333");
+			T_EQ_INT(RTPreset_Load("under"), 1);
+			T_EQ_STR(Cvar_VariableString(cv), own);
+			T_EQ_INT(Cvar_ServerWrote(cv), TEXT_PLAYER);
+			T_CHECK(ConfigHas(cv, own));
+			if (t_failures() != fails)
+			{
+				printf("  %s, server %d\n", cv, by);
+			}
+			PlayerSets(cv, own);
+		}
+
+		/* all of them at once */
+		for (int i = 0; i < VidRules_PresetNum(); i++)
+		{
+			ServerSets(by, VidRules_PresetCvar(i, NULL));
+		}
+		T_EQ_INT(RTPreset_Save("under"), 1);
+		SetLines("under", under, sizeof(under));
+		T_EQ_STR(under, plain);
+		T_EQ_INT(RTPreset_Load("under"), 1);
+		Restore();
+	}
+}
+
+/* FIX541: where the player has no value of their own under a server's, or one that a set may not hold, the set has no line
+   for the setting */
+TEST(rtpreset_no_own_value_under_a_servers_is_no_line)
+{
+	static char text[8192];
+
+	for (int way = 0; way < 2; way++)
+	{
+		for (int i = 0; i < VidRules_PresetNum(); i++)
+		{
+			const char *def;
+			const char *const cv = VidRules_PresetCvar(i, &def);
+
+			FreshTable(0);
+			if (way)
+			{
+				Cvar_Get(cv, "1|2", CVAR_ARCHIVE);
+			}
+			ServerSets(BY_SERVER, cv);	/* it creates the setting where nobody had */
+			Cvar_Get(cv, def, CVAR_ARCHIVE);	/* and the renderer registers it after */
+			T_CHECK(Cvar_ServerWrote(cv));
+			T_EQ_STR(Cvar_ServerReplaced(cv), way ? "1|2" : "");
+			T_EQ_INT(RTPreset_Save("none"), 1);
+			SetLines("none", text, sizeof(text));
+			if (text[0])
+			{
+				t_fail(__FILE__, __LINE__, "%s, way %d: the set has %s", cv, way, text);
+			}
+			PlayerSets(cv, def);
+			Restore();
+		}
+	}
 }

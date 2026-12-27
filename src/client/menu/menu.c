@@ -4585,6 +4585,8 @@ Mods_NamesInit(void)
 static void
 ModsListFunc(void *unused)
 {
+	/* 40 letters, as wide as a menu is */
+	static const char needs_library[] = "needs a game library this download lacks";
 	const char *m, *sb;
 	int i;
 
@@ -4597,8 +4599,13 @@ ModsListFunc(void *unused)
 	}
 
 	m = modnames.data[i];
+	M_Grey(&s_mods_apply_action, QMF_GRAYED, FS_ModNeedsLibrary(m), needs_library, NULL);
 
-	if (!strcmp(BASEDIRNAME, m))
+	if (s_mods_apply_action.generic.flags & QMF_GRAYED)
+	{
+		sb = needs_library;
+	}
+	else if (!strcmp(BASEDIRNAME, m))
 	{
 		sb = "Quake II";
 	}
@@ -4632,7 +4639,7 @@ ModsApplyActionFunc(void *unused)
 		return;
 	}
 
-	if (M_IsGame(modnames.data[i]))
+	if (M_IsGame(modnames.data[i]) || FS_ModNeedsLibrary(modnames.data[i]))
 	{
 		return;
 	}
@@ -6420,6 +6427,7 @@ DMOptions_MenuInit(void)
 	s_powerups_box.generic.y = y += 10;
 	s_powerups_box.generic.name = "allow powerups";
 	s_powerups_box.generic.callback = DMFlagCallback;
+	s_powerups_box.generic.statusbar = "applies with the next map";
 	s_powerups_box.itemnames = yes_no_names;
 	s_powerups_box.curvalue = (dmflags & DF_NO_ITEMS) == 0;
 
@@ -6427,6 +6435,7 @@ DMOptions_MenuInit(void)
 	s_health_box.generic.x = 0;
 	s_health_box.generic.y = y += 10;
 	s_health_box.generic.callback = DMFlagCallback;
+	s_health_box.generic.statusbar = "applies with the next map";
 	s_health_box.generic.name = "allow health";
 	s_health_box.itemnames = yes_no_names;
 	s_health_box.curvalue = (dmflags & DF_NO_HEALTH) == 0;
@@ -6436,6 +6445,7 @@ DMOptions_MenuInit(void)
 	s_armor_box.generic.y = y += 10;
 	s_armor_box.generic.name = "allow armor";
 	s_armor_box.generic.callback = DMFlagCallback;
+	s_armor_box.generic.statusbar = "applies with the next map";
 	s_armor_box.itemnames = yes_no_names;
 	s_armor_box.curvalue = (dmflags & DF_NO_ARMOR) == 0;
 
@@ -6486,6 +6496,7 @@ DMOptions_MenuInit(void)
 	s_infinite_ammo_box.generic.y = y += 10;
 	s_infinite_ammo_box.generic.name = "infinite ammo";
 	s_infinite_ammo_box.generic.callback = DMFlagCallback;
+	s_infinite_ammo_box.generic.statusbar = "ammo on the map: with the next map";
 	s_infinite_ammo_box.itemnames = yes_no_names;
 	s_infinite_ammo_box.curvalue = (dmflags & DF_INFINITE_AMMO) != 0;
 
@@ -6494,6 +6505,7 @@ DMOptions_MenuInit(void)
 	s_fixed_fov_box.generic.y = y += 10;
 	s_fixed_fov_box.generic.name = "fixed FOV";
 	s_fixed_fov_box.generic.callback = DMFlagCallback;
+	s_fixed_fov_box.generic.statusbar = "applies when a player next spawns";
 	s_fixed_fov_box.itemnames = yes_no_names;
 	s_fixed_fov_box.curvalue = (dmflags & DF_FIXED_FOV) != 0;
 

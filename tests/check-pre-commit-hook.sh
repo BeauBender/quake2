@@ -70,6 +70,7 @@ done
 # holds the login name would put a real value into the output.
 tmp=$(mktemp -d /tmp/q2-precommit.XXXXXX)
 # A shell error must not exit 0 (bash 3.2 loses the status in an EXIT trap).
+_ok=0
 trap 'rm -rf "${tmp:?}"; [ "${_ok:-}" = 1 ] || exit 1' EXIT
 _tl=$(printf '%s' "$tmp" | tr '[:upper:]' '[:lower:]')
 printf '%s\n' "$real_words" | while IFS= read -r _w; do
@@ -395,5 +396,5 @@ leaks "an unreadable staged blob (secret scan)"
 git -C "$tmp/st" rm -q --cached -- scripts/zzq-gone.txt
 
 [ "$fails" -eq 0 ] || exit 1
-_ok=1
 echo "$me: ok"
+_ok=1

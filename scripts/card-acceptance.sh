@@ -320,20 +320,22 @@ closed)
 	n=$1 reason=$2
 	[ "$reason" = completed ] || { echo "issue $n closed as ${reason:-no reason}: not checked"; exit 0; }
 	tmp=$(mktemp -d "${TMPDIR:-/tmp}/cardacc.XXXXXX")
-	trap 'rm -rf "$tmp"' EXIT
+	_ok=0
+	trap '_rc=$?; rm -rf "$tmp"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 	# The run can start after the issue was reopened: check only a closed one.
 	st=$(gh api "repos/$GH_REPO/issues/$n" --jq .state </dev/null) ||
 		fail "the state read of #$n"
-	[ "$st" = closed ] || { echo "issue $n is $st: not checked"; exit 0; }
-	card "$n" "$tmp" || { echo "issue $n is not a card: not checked"; exit 0; }
+	[ "$st" = closed ] || { echo "issue $n is $st: not checked"; _ok=1; exit 0; }
+	card "$n" "$tmp" || { echo "issue $n is not a card: not checked"; _ok=1; exit 0; }
 	if grep -Fxq state:promoted "$tmp/labels"; then
 		echo "card $n was promoted: its criteria moved with it"
+		_ok=1
 		exit 0
 	fi
 	rc=0
 	unverdicted "$tmp/body" > "$tmp/missing" || rc=$?
 	[ "$rc" -eq 0 ] || { echo "$me: cannot read the body of $n" >&2; exit 1; }
-	[ -s "$tmp/missing" ] || { echo "card $n: every acceptance criterion has a verdict"; exit 0; }
+	[ -s "$tmp/missing" ] || { echo "card $n: every acceptance criterion has a verdict"; _ok=1; exit 0; }
 	{
 		echo "Reopened: this card was closed as completed, but these acceptance criteria have no verdict."
 		echo
@@ -377,7 +379,8 @@ pr)
 	numeric "$1"
 	need_repo
 	tmp=$(mktemp -d "${TMPDIR:-/tmp}/cardacc.XXXXXX")
-	trap 'rm -rf "$tmp"' EXIT
+	_ok=0
+	trap '_rc=$?; rm -rf "$tmp"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 	if ! gh api "repos/$GH_REPO/pulls/$1" --jq '.title // ""' > "$tmp/title" </dev/null ||
 		! grep -q '[^[:space:]]' "$tmp/title"; then
 		echo "$me: cannot read the title of pull request $1: not checked, so refused" >&2
@@ -388,7 +391,7 @@ pr)
 	gh api "repos/$GH_REPO/pulls/$1" --jq '.body // ""' > "$tmp/pr" </dev/null ||
 		fail "the body read of pull request $1"
 	refs "$tmp/pr" "$GH_REPO" > "$tmp/refs"
-	[ -s "$tmp/refs" ] || { echo "pull request $1 closes no issue"; exit "$badtitle"; }
+	[ -s "$tmp/refs" ] || { echo "pull request $1 closes no issue"; _ok=1; exit "$badtitle"; }
 	bad=0
 	while read -r c; do
 		mkdir "$tmp/$c"
@@ -411,9 +414,11 @@ pr)
 		echo "$me: give each criterion a verdict in its card (tick it, \"moved to #N\" or \"dropped: <reason>\"), then re-run this check (edit or push to the pull request)" >&2
 		exit 1
 	fi
+	_ok=1
 	exit "$badtitle"
 	;;
 *)
 	usage
 	;;
 esac
+_ok=1

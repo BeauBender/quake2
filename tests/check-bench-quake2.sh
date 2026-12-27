@@ -109,7 +109,8 @@ for v in $(git rev-parse --local-env-vars 2> /dev/null || :); do
 done
 
 T=$(mktemp -d "${TMPDIR:-/tmp}/check-bench-quake2.XXXXXX")
-trap 'rm -rf "${T:?}"' EXIT
+_ok=0
+trap '_rc=$?; rm -rf "${T:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 # the working directory's top-level files before the run (FIX385); the end of
 # the check compares. The assertion catches what a stray mutant write looks
 # like: a new regular file at the top level whose name has a `$` in it or is
@@ -2108,3 +2109,4 @@ if [ "$fails" -ne 0 ]; then
 	exit 1
 fi
 printf '%s: ok (%d cases)\n' "$me" "$n"
+_ok=1

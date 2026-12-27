@@ -25,12 +25,17 @@
 # merge.allowedDrift in .claude/maxine-agents.json, whose readers
 # tests/check-allowed-drift.sh looks for in every script, test and the
 # Makefile. A shell case pattern: "*" matches "/" too.
+# doc/020 is in that list and is no text here (TASK345): the unit suite compares
+# its key tables with the source (tests/unit/test_keypreset.c), so a change of
+# it runs the suite.
 # $checks is every check whose result a text can change: by what it holds, or
 # by its name and mode alone. tests/check-allowed-drift.sh fails on a reader
 # that is missing here. The caller sets CHECK_IDENTITY_ENV_PRE_PUSH=0 for
 # check-identity-env.sh, which then leaves out its run of
 # check-pre-push-hook.sh: minutes, and no text can change it.
 set -uf
+_ok=0
+trap '_rc=$?; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 LC_ALL=C
 export LC_ALL
 globs='README.md
@@ -66,17 +71,18 @@ full() {
 }
 
 case $#:${1-} in
-	1:--globs) printf '%s\n' "$globs"; exit ;;
-	1:--checks) printf '%s\n' "$checks"; exit ;;
+	1:--globs) printf '%s\n' "$globs" && _ok=1; exit ;;
+	1:--checks) printf '%s\n' "$checks" && _ok=1; exit ;;
 	2:*) ;;
 	*) full "usage: text-select.sh <base> <changed>" ;;
 esac
 base=$(git rev-parse -q --verify "$1^{commit}") || full "the base cannot be read"
 [ -f "$2" ] && [ -r "$2" ] || full "the changed paths cannot be read"
 
-# named <path>: one of the globs matches it
+# named <path>: one of the globs matches it, and the unit suite does not read it
 named() {
 	local g
+	case $1 in doc/020*) return 1 ;; esac
 	for g in $globs; do
 		# shellcheck disable=SC2254 # a pattern
 		case $1 in $g) return 0 ;; esac
@@ -108,4 +114,4 @@ while IFS= read -r -d '' p; do
 done < "$2"
 [ -z "$p" ] || full "the list of changed paths is not ended by a NUL"
 [ "$n" -gt 0 ] || full "the change holds no path"
-printf '%s\n' "$checks"
+printf '%s\n' "$checks" && _ok=1

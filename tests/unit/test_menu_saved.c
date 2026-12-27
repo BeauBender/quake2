@@ -2056,9 +2056,8 @@ TEST(joy_the_players_sensitivity_is_saved)
 	{
 		const tj_own_t *own = &tj_owns[n / 4 / ARRLEN(before)];
 		const char *line = before[(n / 4) % ARRLEN(before)];
-		const qboolean named = line && strstr(line, "pitch") != NULL;
-		/* the sign of a server's that named the speed goes, with the player's (FIX443) */
-		const float sign = named ? 1.0f : Q_signf(atof(own->speeds[1]));
+		/* also where a server named the speed: its sign goes, and the player's stays (TASK379) */
+		const float sign = Q_signf(atof(own->speeds[1]));
 		int preset = 6;
 
 		tj_start(own);
@@ -2168,9 +2167,9 @@ TEST(joy_a_servers_number_does_not_skip_the_question)
 			T_CHECK(tj_row() == &s_options_joy_slider);
 			tm_leave(p, false);
 			tj_update();
-			/* the sign of a server's that named the speed goes, with the player's (FIX443) */
-			tj_in_force(__LINE__, 3, (line == p3) ? 1 : -1);
-			tj_saved(__LINE__, "3", tj_texts(3, (line == p3) ? 1 : -1));
+			/* the player's own sign, also where a server named the speed (TASK379) */
+			tj_in_force(__LINE__, 3, -1);
+			tj_saved(__LINE__, "3", tj_texts(3, -1));
 			continue;
 		}
 
@@ -3059,4 +3058,54 @@ TEST(menu_vid_preset_lets_the_music_go_on)
 	Cmd_RemoveCommand("ogg");
 	Cvar_Set("ogg_pausewithgame", "0");
 	tm_teardown();
+}
+
+/*
+ * TASK345: both keyboard presets reach every action of the controls menu's
+ * Keys page, bindnames above, with a key of the keyboard or the mouse. The
+ * omissions, each with its reason (doc/020 and docs/runbook/TASK337.md say
+ * the same): classic binds no previous-weapon key in the original
+ * default.cfg; WASD turns and looks with the mouse (free look is on by
+ * default), so it has no key for these. An omission that the preset binds,
+ * or that is no action of the page, is out of date.
+ */
+TEST(menu_presets_reach_every_action_of_the_keys_page)
+{
+	static const char *const omits[][8] = {
+		[KEYPRESET_WASD] = { "+left", "+right", "+lookup", "+lookdown", "+mlook", "+klook", "+strafe" },
+		[KEYPRESET_CLASSIC] = { "weapprev" },
+	};
+
+	for (int p = KEYPRESET_WASD; p <= KEYPRESET_CLASSIC; p++)
+	{
+		size_t omitted = 0, listed = 0;
+
+		while (listed < ARRLEN(omits[p]) && omits[p][listed])
+		{
+			listed++;
+		}
+
+		for (size_t i = 0; i < ARRLEN(bindnames); i++)
+		{
+			const qboolean omit = tm_in(bindnames[i][0], omits[p], listed);
+			qboolean bound = false;
+			const char *cmd;
+			int key;
+
+			for (int row = 0; KeyPreset_Row(p, row, &key, &cmd); row++)
+			{
+				bound |= !strcmp(cmd, bindnames[i][0]) && KeyPreset_InScope(p, key);
+			}
+
+			omitted += omit;
+
+			if (bound == omit)
+			{
+				t_fail(__FILE__, __LINE__, "preset %d, \"%s\" (%s): %s", p, bindnames[i][1], bindnames[i][0],
+					omit ? "bound, and listed as left out" : "no key");
+			}
+		}
+
+		T_EQ_INT(omitted, listed);
+	}
 }

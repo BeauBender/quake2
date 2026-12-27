@@ -212,7 +212,8 @@ FAST_MUTFILES="check-grant.sh check-ios.sh"
 GROUP="\${{ github.workflow }}-\${{ github.event_name == 'push' && 'main' || github.event.pull_request.number || github.run_id }}"
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/ci-map.XXXXXX") || exit 1
-trap 'rm -rf "${tmp:?}"' EXIT
+_ok=0
+trap '_rc=$?; rm -rf "${tmp:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 trap 'exit 1' HUP INT TERM
 
 # names <file> <ci|local>: the names of a list, as tests/check-ci-parity.sh
@@ -2399,4 +2400,4 @@ if [ "$mskip" = 1 ]; then
 	echo "$me: ok ($(wc -l < "$tmp/s.map" | tr -d ' ') checks in the map, every test, harness-select under $HS_SHELLS; the mutants made and not run: CHECK_CI_MAP_MUTANTS=0, no file they edit changed)"
 else
 	echo "$me: ok ($(wc -l < "$tmp/s.map" | tr -d ' ') checks in the map, harness-select under $HS_SHELLS, $mutants mutants refused)"
-fi
+fi && _ok=1

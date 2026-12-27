@@ -144,7 +144,7 @@ def hits():
     for f in open(sys.argv[2]).read().split("\n")[:-1]:
         c, py = f.endswith((".c", ".h", ".m")), f.endswith(".py")
         lines = [l for l in open(f, errors="replace").read().split("\n")
-                 if not l.lstrip().startswith(("#", "//", "/*")) and not (c and l.lstrip().startswith("*"))]
+                 if not l.lstrip().startswith(("//", "/*", "*" if c else "#"))]
         for l in re.sub(r"\\\n\s*", " ", "\n".join(lines)).split("\n"):
             for m in list(FOLDER.finditer(l) if "doc" in l else ()) + list(GLOB.finditer(l) if ".md" in l else ()):
                 h = m.group(0).rstrip(".)")

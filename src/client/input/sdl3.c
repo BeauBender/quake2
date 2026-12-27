@@ -3714,8 +3714,9 @@ IN_WriteJoyPreset(void)
 {
 	static const int final_preset = ARRLEN(joy_presets) - 1;
 	const int i = lroundf(Q_clamp(joy_sensitivity->value, 0, final_preset));
-	/* no preset has a sign: the player's own stays, and a server's goes, as with "pitch speed" (FIX443) */
-	const float sign = Q_signf(Cvar_OwnNumber("joy_pitchspeed"));
+	/* no preset has a sign: the player's own stays, also under a server's, and a server's goes, as with "pitch speed"
+	   (FIX443, TASK379) */
+	const float sign = Q_signf(Cvar_PlayersNumber("joy_pitchspeed"));
 
 	joy_sensitivity->modified = false;
 

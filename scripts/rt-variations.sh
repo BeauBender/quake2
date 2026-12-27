@@ -37,6 +37,8 @@ done
 [ -n "$out" ] || { echo "rt-variations: --out is required" >&2; exit 1; }
 python3 -I "$here/metalfx-report/mfx.py" check-out "$out" >/dev/null || exit 1
 tools=$(mktemp -d "${TMPDIR:-/tmp}/rtvartools.XXXXXX")
-trap 'rm -rf "${tools:?}"' EXIT
+_ok=0
+trap '_rc=$?; rm -rf "${tools:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 sh "$here/pins/build-tool.sh" "${tools:?}/framediff" "$here/pins/framediff.c"
 python3 -I "$rtvar" run "$@" --framediff "${tools:?}/framediff"
+_ok=1
