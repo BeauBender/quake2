@@ -51,7 +51,6 @@ one_define() {
 allowed() {
 	grep -vE \
 		-e '^[^:]+:[0-9]+: \* Copyright \(C\) [0-9, ]+ Yamagi Burmeister$' \
-		-e '^[^:]+:[0-9]+: \* Copyright \(C\) 2026 Yamagi Quake II contributors$' \
 		-e '^src/common/shared/rand\.c:[0-9]+: \* and modified by the Yamagi Quake II developers\.$' \
 		-e '^src/game/savegame/savegame\.c:[0-9]+: \* This is the Quake 2 savegame system, fixed by Yamagi$' \
 		-e '^src/client/menu/menu\.c:[0-9]+:	"\+YAMAGI QUAKE II BY",$' \

@@ -380,6 +380,7 @@ fast check-metal-struct-copies.sh
 fast check-mode-size.sh
 fast check-no-putenv.sh
 fast check-no-tracked-memory.sh
+fast check-notices.sh
 fast check-outpath-refusal.sh
 fast check-own-folder.sh
 fast check-pin-chars.sh
