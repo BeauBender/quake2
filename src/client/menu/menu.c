@@ -4585,6 +4585,8 @@ Mods_NamesInit(void)
 static void
 ModsListFunc(void *unused)
 {
+	/* 40 letters, as wide as a menu is */
+	static const char needs_library[] = "needs a game library this download lacks";
 	const char *m, *sb;
 	int i;
 
@@ -4597,8 +4599,13 @@ ModsListFunc(void *unused)
 	}
 
 	m = modnames.data[i];
+	M_Grey(&s_mods_apply_action, QMF_GRAYED, FS_ModNeedsLibrary(m), needs_library, NULL);
 
-	if (!strcmp(BASEDIRNAME, m))
+	if (s_mods_apply_action.generic.flags & QMF_GRAYED)
+	{
+		sb = needs_library;
+	}
+	else if (!strcmp(BASEDIRNAME, m))
 	{
 		sb = "Quake II";
 	}
@@ -4632,7 +4639,7 @@ ModsApplyActionFunc(void *unused)
 		return;
 	}
 
-	if (M_IsGame(modnames.data[i]))
+	if (M_IsGame(modnames.data[i]) || FS_ModNeedsLibrary(modnames.data[i]))
 	{
 		return;
 	}

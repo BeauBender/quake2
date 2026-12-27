@@ -23,11 +23,15 @@ quake2/
     video/        full game only: the films
 ```
 
-Then open the app and choose the folder *quake2*, not *baseq2*. If you built
+Then open the app and choose the folder *quake2*, not *baseq2*, and not the
+folder *rerelease* of Steam's copy: that is the 2023 edition, which the app
+refuses, because it cannot load its levels. If you built
 the plain programs, use `release/quake2 -datadir /path/to/quake2`.
 
 The addons, The Reckoning and Ground Zero, also need a game library of their
-own, see [Executables](#executables).
+own, see [Executables](#executables). An addon or a mod that has one for
+another system only, such as *gamex86.dll*, stays in the list of the page
+"mods...", which says so and does not start it.
 
 To see whether a file is the right one, type `md5` and its path in the
 Terminal, and compare with the sums under

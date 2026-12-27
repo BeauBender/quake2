@@ -255,6 +255,8 @@ static qboolean video_opens;	/* the real one behind the main menu too (menuchoic
 void M_Menu_Video_f(void) { video_shown++; if (video_opens) { Video_Open(); } }
 /* a struct, which a stub that gives 0 would leave unset: no mod is there */
 strlist_t FS_ListMods(void) { effects++; return (strlist_t){0}; }
+static qboolean mod_foreign;	/* the real rule is tests/unit/test_filesystem.c's (FIX542) */
+qboolean FS_ModNeedsLibrary(const char *n) { (void)n; return mod_foreign; }
 static int unpaused; /* how often the game was let run again */
 cvar_t *
 Cvar_Set(const char *n, const char *v)
@@ -2332,6 +2334,23 @@ test_names_in_commands(void)
 		M_ForceMenuOff();
 	}
 
+	/* FIX542: with a library for another system only, "apply" sends nothing and the page stays with the reason */
+	for (int i = 0; i < 2; i++)
+	{
+		snprintf(entry, sizeof(entry), "rogue");
+		modnames.num = 1;
+		mod_foreign = i;
+		command[0] = '\0';
+		s_mods_list.curvalue = 0;
+		M_Menu_Mods_f();
+		CHECK(!strcmp(mods_statusbar, i ? "needs a game library this download lacks" : "Quake II Mission Pack: Ground Zero"));
+		CHECK(!(s_mods_apply_action.generic.flags & QMF_GRAYED) == !i);
+		ModsApplyActionFunc(NULL);
+		CHECK(!strcmp(command, i ? "" : "game rogue\n") && (M_GetActiveMenu() == &s_mods_menu) == i);
+		M_ForceMenuOff();
+	}
+
+	mod_foreign = false;
 	fake_same = false;
 	maplist.num = modnames.num = s_rules_box.curvalue = 0;
 }

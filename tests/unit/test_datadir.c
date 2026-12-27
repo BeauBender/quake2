@@ -878,6 +878,91 @@ TEST(datadir_wrong_folder_says_why)
 	dd_run(wrong_child);
 }
 
+/* The 2023 edition, known by the files in its folder, is refused: chosen now,
+   or remembered from before. The folder it lies in is not (FIX542). */
+static void
+edition_child(void *arg)
+{
+	static char *one[] = { "quake2" };
+	static const char *const signs[] = { "Q2Game.kpf", "baseq2/game_x64.dll" };
+	char dir[MAX_OSPATH], classic[MAX_OSPATH], line[MAX_OSPATH + 2];
+
+	(void)arg;
+	COM_InitArgv(1, one);
+	dd_home("edition");
+	dd_pak("dd/steam/baseq2/pak0.pak", "pics/colormap.pcx", "classic");
+	t_write_file("dd/steam/baseq2/gamex86.dll", "", 0);
+	Q_strlcpy(classic, dd_path("dd/steam"), sizeof(classic));
+
+	for (int i = 0; i < ARRLEN(signs); i++)
+	{
+		/* the second has another name than Steam's */
+		const char *rel = i ? "dd/renamed" : "dd/steam/rerelease";
+
+		dd_pak(va("%s/baseq2/pak0.pak", rel), "pics/colormap.pcx", "2023");
+		t_write_file(va("%s/%s", rel, signs[i]), "", 0);
+		Q_strlcpy(dir, dd_path(rel), sizeof(dir));
+
+		/* chosen: refused with the reason, and then the classic one */
+		unlink(va("%s%s", Sys_GetHomeDir(), DATADIR_FILE));
+		dd_start(NULL);
+		dd_answers[0] = dir;
+		dd_answers[1] = classic;
+		T_EQ_INT(FS_AskGameData(dd_ask), DATADIR_CHOSEN);
+		T_EQ_INT(dd_asked, 2);
+		T_CHECK(strstr(dd_text, "2023") == NULL);
+		T_CHECK(strstr(dd_later, "2023 edition") != NULL);
+		T_CHECK(strstr(dd_later, dir) != NULL);
+		T_CHECK(strstr(dd_later, "Choose the folder of the original game") != NULL);
+		T_CHECK(strstr(dd_later, "Choose a folder that holds only Quake II") != NULL);
+		T_EQ_STR(dd_load("pics/colormap.pcx"), "classic");
+
+		/* remembered: asked for again, with the reason at once */
+		Com_sprintf(line, sizeof(line), "%s\n", dir);
+		dd_put(line, strlen(line));
+		dd_start(NULL);
+		T_CHECK(FS_FindGameData());
+		T_EQ_STR(dd_load("pics/colormap.pcx"), "<missing>");
+		dd_answers[0] = classic;
+		T_EQ_INT(FS_AskGameData(dd_ask), DATADIR_CHOSEN);
+		T_EQ_INT(dd_asked, 1);
+		T_CHECK(strstr(dd_text, "2023 edition") != NULL);
+		T_EQ_STR(dd_remembered(), va("%s\n", classic));
+	}
+
+	/* the classic folder remembered, also with a newer library in it */
+	t_write_file("dd/steam/baseq2/game_x64.dll", "", 0);
+	dd_start(NULL);
+	T_CHECK(!FS_FindGameData());
+	T_EQ_STR(dd_load("pics/colormap.pcx"), "classic");
+}
+
+/* A folder on the command line is used, whichever it is. */
+static void
+edition_typed_child(void *arg)
+{
+	dd_home("edition");
+	dd_start(dd_path(arg));
+	T_CHECK(!FS_FindGameData());
+	T_CHECK(strcmp(dd_load("pics/colormap.pcx"), "<missing>") != 0);
+}
+
+TEST(datadir_2023_edition_is_refused)
+{
+	static char *typed[] = { "dd/steam/rerelease", "dd/renamed", "dd/steam" };
+
+	dd_run(edition_child);
+
+	/* and the console says it of the 2023 edition only */
+	for (int i = 0; i < ARRLEN(typed); i++)
+	{
+		char out[8192];
+
+		T_EQ_INT(t_expect_exit(edition_typed_child, typed[i], out, sizeof(out)), 0);
+		T_EQ_INT(strstr(out, "The 2023 edition of Quake II is in") != NULL, i < 2);
+	}
+}
+
 /* ------------------------------------------------------------------ */
 
 /*
