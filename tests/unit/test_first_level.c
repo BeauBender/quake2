@@ -303,3 +303,81 @@ TEST(first_level_in_a_new_directory_is_saved)
 		}
 	}
 }
+
+/* The page of mods: one whose game library is for another system stays in the
+   list, with the reason under it, and "apply" starts nothing (FIX542). */
+static void
+fl_mods_child(void *arg)
+{
+	static const struct { dpackheader_t head; dpackfile_t file; } pak = {
+		{IDPAKHEADER, sizeof(dpackheader_t), sizeof(dpackfile_t)}, {"t542.txt", 0, 1}
+	};
+	static const struct { const char *name, *library; qboolean starts; } mods[] = {
+		{"t542dll", "gamex86.dll", false}, {"t542data", NULL, true}, {"t542lib", FL_LIB, true}
+	};
+
+	for (int i = 0; i < ARRLEN(mods); i++)
+	{
+		t_write_file(va("t542/%s/a.pak", mods[i].name), &pak, sizeof(pak));
+
+		if (mods[i].library)
+		{
+			t_write_file(va("t542/%s/%s", mods[i].name, mods[i].library), "", 0);
+		}
+	}
+
+	/* data of their own: the page lists 32 mods, and the suite makes more */
+	FS_ShutdownFilesystem();
+	Com_sprintf(datadir, sizeof(datadir), "%s/t542", t_tmpdir());
+	FS_InitFilesystem();
+	fl_start();
+
+	for (int i = 0; i < ARRLEN(mods); i++)
+	{
+		const char *reason = mods[i].starts ? "" : "needs a game library this download lacks";
+		const menuframework_s *menu;
+		const menulist_s *list;
+		const menucommon_s *apply;
+
+		fl_line("game \"\"\n");
+		M_ForceMenuOff();	/* the page of the row before; opened twice it closes */
+		fl_line("menu_mods\n");
+		menu = M_GetActiveMenu();
+		T_REQUIRE(menu != NULL);
+		list = menu->items[0];
+		apply = menu->items[1];
+
+		if (menu->cursor)
+		{
+			M_Keydown(K_UPARROW);	/* where the row before left it */
+		}
+
+		for (int k = 0; k < 64 && !strstr(list->itemnames[list->curvalue], mods[i].name); k++)
+		{
+			M_Keydown(K_RIGHTARROW);
+		}
+
+		T_CHECK(strstr(list->itemnames[list->curvalue], mods[i].name) != NULL);
+		T_EQ_STR(menu->statusbar, reason);
+		T_EQ_INT((apply->flags & QMF_GRAYED) != 0, !mods[i].starts);
+		M_Keydown(K_DOWNARROW);
+		M_Keydown(K_ENTER);
+		fl_line("");
+		T_EQ_STR(Cvar_VariableString("game"), mods[i].starts ? mods[i].name : "");
+		T_EQ_INT(M_GetActiveMenu() == menu, !mods[i].starts);
+	}
+
+	/* the console's command is as it was */
+	fl_line("game t542dll\n");
+	T_EQ_STR(Cvar_VariableString("game"), "t542dll");
+}
+
+TEST(mods_page_names_a_missing_library)
+{
+	char out[8192];
+
+	if (t_expect_exit(fl_mods_child, NULL, out, sizeof(out)) != 0)
+	{
+		t_fail(__FILE__, __LINE__, "%s", out);
+	}
+}

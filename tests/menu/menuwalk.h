@@ -744,6 +744,7 @@ test_walk_of_every_platform(void)
 			const qboolean full = state != 1;
 
 			walk_bare = !full;
+			mod_foreign = !full;
 			devices = ALL_DEVICES;	/* with a motor and a gyro */
 			walk_saved = state == 2;
 			WalkForget();

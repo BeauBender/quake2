@@ -573,11 +573,7 @@ Sys_GetGameAPI(void *parms)
 
 	char name[MAX_OSPATH];
 	const char *path, *str_p;
-#ifdef __APPLE__
-	const char *gamename = "game.dylib";
-#else
-	const char *gamename = "game.so";
-#endif
+	const char *gamename = GAMELIBNAME;
 
 	if (game_library)
 	{
