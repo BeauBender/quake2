@@ -65,6 +65,9 @@
 #           after the clock) with one warning that names no path, and the
 #           reader takes every line the writer wrote; a record that is a
 #           directory: status 1 and a message that names no path;
+#   ragain  --since says how often one tree was gated again, a repeat after a
+#           green run apart from one after a red or stopped one; a run with
+#           uncommitted changes, and an old line, are counted apart;
 #   rhdr    the HDR light's GPU probe (FIX438), with a stand-in for the
 #           program that asks the GPU (tests/metal/rt_device.m) and one for
 #           tests/check-ref-metal.sh. Where the GPU traces rays the gate is
@@ -438,7 +441,7 @@ for l in ls:
     except Exception as e:
         print("a line does not parse: %s" % e); sys.exit(1)
 r = rs[-1]
-keys = ["v", "ts", "head", "tree", "outcome", "status", "wall_s", "failed", "selection",
+keys = ["v", "ts", "head", "tree", "outcome", "status", "wall_s", "dirty", "failed", "selection",
         "gate_jobs", "bench_lock", "load_start", "load_end", "merge_gate", "checks"]
 if sorted(r) != sorted(keys):
     print("fields %s" % sorted(r)); sys.exit(1)
@@ -763,6 +766,8 @@ pass: 3 runs, median 200 s, max 300 s
 fail: 2 runs, median 60 s, max 70 s
 signal: 1 runs, median 10 s, max 10 s
 short: 2 runs, median 4 s, max 5 s
+same tree again: 0 trees, 0 runs beyond the first, 0 s: 0 after a green run, 0 s; 0 after a red or stopped one, 0 s
+same tree again, not compared: 0 runs with uncommitted changes, 8 unknown (no tree, or no field "dirty")
 gate-times: 2 lines skipped: they do not parse'
 	_rg=$(cd "$d/r" && env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR sh "${RECW:-$RECWRITER}" --since 2026-12-01 2>&1) ||
 		{ say "rreader: status $? on a good --since"; return 1; }
@@ -824,6 +829,37 @@ gate-times: 2 lines skipped: they do not parse'
 	_rg=$(cd "$d/w" && env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR sh "${RECW:-$RECWRITER}" --since 2000-01-01 2>&1) || _rc=$?
 	[ "$_rc" -eq 1 ] && [ -n "$_rg" ] && case $_rg in */*) false ;; esac ||
 		{ say "rreader: a record that is a directory gave status $_rc: $_rg"; return 1; }
+}
+
+# ragain: the writer tells a clean tree from one with an untracked or a changed
+# file, then the reader's two lines for hand-made records of
+# <tree>:<outcome>:<seconds>:<dirty>, "old" for a line without the field: aa
+# twice green (and short), bb red, green, green, cc stopped and once more, dd
+# once, ee twice with changes, ff twice in old lines
+c_ragain() {
+	rlay
+	for _rs in clean untracked changed; do
+		case $_rs in
+			untracked) echo x > "$d/tree/new" ;;
+			changed) rm -f "$d/tree/new" && echo x >> "$d/tree/tests/check-zz.sh" ;;
+		esac
+		(cd "$d/tree" && env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR sh -c \
+			'git config status.showUntrackedFiles no && sh scripts/gate-times.sh record pass 0 "$(date +%s)" "" "" "" ""') || return 1
+	done
+	_rg=$(grep -oE '"dirty":[a-z]+' "$rf" | tr '\n' ' ')
+	[ "$_rg" = '"dirty":false "dirty":true "dirty":true ' ] || { say "ragain: a clean, an untracked and a changed file: the writer wrote '$_rg'"; return 1; }
+	for _rl in aa:pass:1:false bb:fail:2:false aa:pass:10:false dd:pass:4:false bb:pass:20:false ee:pass:5:true \
+		bb:fail:100:false aa:short:1000:false ee:pass:6:true cc:signal:7:false cc:pass:200:false ff:pass:8:old ff:pass:9:old; do
+		IFS=: read -r _rt _ro _rw _rs << EOF
+$_rl
+EOF
+		case $_rs in old) _rs= ;; *) _rs="\"dirty\":$_rs," ;; esac
+		printf '{"v":1,"ts":"2026-12-02T00:00:00Z","head":"0","tree":"%s","outcome":"%s","status":0,"wall_s":%s,%s"failed":[]}\n' "$_rt" "$_ro" "$_rw" "$_rs"
+	done > "$rf"
+	_rg=$(cd "$d/tree" && env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR sh scripts/gate-times.sh --since 2026-12-01 | grep '^same tree')
+	[ "$_rg" = 'same tree again: 3 trees, 5 runs beyond the first, 1330 s: 3 after a green run, 1110 s; 2 after a red or stopped one, 220 s
+same tree again, not compared: 2 runs with uncommitted changes, 2 unknown (no tree, or no field "dirty")' ] ||
+		{ say "ragain: printed: $(printf '%s' "$_rg" | tr '\n' '|')"; return 1; }
 }
 
 # rhdr: per row <the stand-in GPU's answer>|<what the stand-in
@@ -1022,7 +1058,7 @@ c_rleft() {
 }
 
 RED_WALL=
-for c in list whole union noleak nested red overlap rpass rfail rterm rsig rwatch rrefuse rtimes rjson rreader rhdr ralarm setup rfull rleft; do
+for c in list whole union noleak nested red overlap rpass rfail rterm rsig rwatch rrefuse rtimes rjson rreader ragain rhdr ralarm setup rfull rleft; do
 	if "c_$c"; then echo "  ok   $c"; else echo "  FAIL $c"; fail=1; fi
 done
 [ -z "$RED_WALL" ] || echo "$me: red: the gate failed in $RED_WALL s with a red quick check beside 90 s slow ones"
@@ -1086,6 +1122,10 @@ mutant path-in-warning rrefuse RECW "$RECWRITER" 'gt_warn "$gt_name is a symboli
 mutant path-in-reader rreader RECW "$RECWRITER" 'echo "gate-times: $gt_name is not' 'echo "gate-times: $gt_f is not'
 mutant wall-null rreader RECW "$RECWRITER" "case \$GT_WALL in '' | -*) gt_warn" "case \$GT_WALL in '' | -*) :"
 mutant ts-null rreader RECW "$RECWRITER" '*) gt_warn "the clock cannot be read (UTC)"' '*) :'
+mutant again-untracked ragain RECW "$RECWRITER" ' --untracked-files=normal' ''
+mutant again-after-red ragain RECW "$RECWRITER" 'green[t] = o == "pass" || o == "short"' 'green[t] = 1'
+mutant again-dirty ragain RECW "$RECWRITER" 'if (s ~ /^"dirty":true,/) dirty++' 'if (0) dirty++'
+mutant again-old ragain RECW "$RECWRITER" 's !~ /^"dirty":(true|false),/' '0'
 mutant signal-drops-failed rterm RECW "$RECWRITER" 'if (st == "fail") fl = fl' 'if (st == "fail" && ENVIRON["GT_OUTCOME"] != "signal") fl = fl'
 mutant t0-one-pattern rreader RECW "$RECWRITER" \
 	"case \$3 in '' | *[!0-9]* | 0?*) ;; *) case \$gt_now in '' | *[!0-9]* | 0?*) ;; *) GT_WALL=\$((gt_now - \$3)) ;; esac ;; esac" \
@@ -1116,5 +1156,5 @@ if [ "$fail" -ne 0 ]; then
 	echo "$me: FAILED"
 	exit 1
 fi
-echo "$me: ok (list, whole, union, noleak, nested, red, overlap, rpass, rfail, rterm, rsig, rwatch, rrefuse, rtimes, rjson, rreader, rhdr, ralarm, setup, rfull, rleft; $mutants mutants caught)"
+echo "$me: ok (list, whole, union, noleak, nested, red, overlap, rpass, rfail, rterm, rsig, rwatch, rrefuse, rtimes, rjson, rreader, ragain, rhdr, ralarm, setup, rfull, rleft; $mutants mutants caught)"
 _ok=1

@@ -151,6 +151,9 @@ The fields, in this order:
   command before the signal, not the signal's, so the gate cannot know it.
 - `wall_s`: whole seconds from the gate's clock start (after the host lock
   is granted) to the line.
+- `dirty`: `true` when the worktree held changes that were not committed, or
+  untracked files that git does not ignore, as the line was written; `null`
+  when git could not say. Lines from before PERF8 do not have it.
 - `failed`: the checks that failed. When a fail names no check, the step
   that failed: `make server game`, `make test`, `checks` (the scheduler
   failed without naming a check, for example when it refused its
@@ -193,7 +196,11 @@ scripts/gate-times.sh --since 2026-12-08            # or 2026-12-08T09:30:00Z
 ```
 
 prints the number of runs, and the median and maximum wall seconds of each
-outcome, for the lines at or after that time. It then counts the lines it
+outcome, for the lines at or after that time. Two lines say how many trees
+were gated more than once in that time, how many runs came after the first and their wall
+seconds, with a run after a green one (`pass` or `short`) apart from a run
+after a red or stopped one. A run with uncommitted changes tested no tree, and
+a line without `dirty` or `tree` cannot say: both are only counted. It then counts the lines it
 skipped because they do not parse. A malformed time is refused (status 2).
 
 ## Pins
