@@ -22,6 +22,7 @@ why the form is this one: the FIX459 runbook.
 import concurrent.futures
 import os
 import re
+import signal
 import subprocess
 import sys
 import tempfile
@@ -43,6 +44,11 @@ LINES = {
     ("tests/check-bench.sh", "trap 'kill -s TERM \"$_s\"; echo cleaned' EXIT"):
         "a planted trap that a signal runs; the status of its shell is not read",
 }
+# a trap (its whole line) that is planted in a subshell to try the check's own
+# clean-up, with the flag set before it: its ways out are not judged
+PLANTED = {
+    ("tests/check-bench.sh", "trap cleanup EXIT"): "the clean-up itself is to fail there, or to end by a signal",
+}
 # a file whose head is not run, only the form: why
 NO_HEAD = {
     "scripts/test.sh": "it takes the host's lock and writes the gate's record",
@@ -58,10 +64,12 @@ BEFORE_CMD = re.compile(r"(^|\W)(then|do|else|elif|if|while|until|in)$")
 def lex(text):
     """The commands of a script: the text without comments, here-documents
     and what stands in quotes and expansions. Returns the characters, for
-    each its line, for each whether it is inside ( ), $( ) or ` `, and
-    whether every quote and bracket was closed."""
+    each its line, for each the number of the ( ), $( ) or ` ` it stands in (0:
+    none; an inner one has a higher number), and whether every quote and
+    bracket was closed."""
     out, line, sub = [], [], []
     st = []         # open: " ${ $(( ( ` case, and ( in arithmetic
+    subs, made = [0], 0
     here = []
     i, n, ln = 0, len(text), 1
 
@@ -69,7 +77,17 @@ def lex(text):
         for ch in s:
             out.append(ch)
             line.append(ln)
-            sub.append(any(x in "(`" for x in st))
+            sub.append(subs[-1])
+
+    def enter(ch):
+        nonlocal made
+        made += 1
+        st.append(ch)
+        subs.append(made)
+
+    def leave():
+        st.pop()
+        subs.pop()
 
     while i < n:
         c = text[i]
@@ -98,7 +116,7 @@ def lex(text):
             i += 3
         elif text.startswith("$(", i):
             put("$")
-            st.append("(")
+            enter("(")
             i += 2
         elif text.startswith("${", i):
             put("$")
@@ -115,9 +133,9 @@ def lex(text):
             i += 1
         elif c == "`":
             if top == "`":
-                st.pop()
+                leave()
             else:
-                st.append("`")
+                enter("`")
             i += 1
         elif c == '"':
             if top == '"':
@@ -161,12 +179,12 @@ def lex(text):
             put(w)
             i += len(w)
         elif c == "(":
-            st.append("(")
+            enter("(")
             put("(")
             i += 1
         elif c == ")":
             if top == "(":
-                st.pop()
+                leave()
             put(")")
             i += 1
         else:
@@ -227,6 +245,71 @@ def traps(name, text, code, line):
     return [k for k in seen if (name, src[k].strip()) not in LINES]
 
 
+def ways_out(code, sub, a, b, words):
+    """Where one of <words> can end code[a:b] with status 0: without a
+    status or with 0, not after || and without _ok=1 right before it."""
+    for m in re.finditer(r"(?<![\w$./-])(%s)(?:[ \t]+0\b|(?=[ \t]*(?:[\n;&|}]|$|(\)))))" % words, code[a:b + 1]):
+        at, was = a + m.start(), code[a:a + m.start()].rstrip(" \t\n;")
+        if m[2] and sub[a + m.start(2)] == sub[at]:
+            continue    # a pattern of a case
+        if not was.endswith("_ok=1") and not was.endswith("||"):
+            yield at, m[1]
+
+
+def subshells(name, text, code, line, sub):
+    """The ways out of each subshell that sets an EXIT trap, itself or by
+    calling a function that does and leaves the flag to its caller."""
+    src = text.split("\n")
+    sets = "|".join(sorted({m[1] for m in re.finditer(r"(?m)^(\w+)\(\)[ \t]*\n?\{", code)
+                            for f in [function(text, m[1])]
+                            if re.search(r"(?m)(^|[;{])[ \t]*trap [^#\n]* EXIT\b", f) and not re.search(r"\b_ok=1\b", f)}))
+    at = [m.start() for m in SETS_TRAP.finditer(code) if (name, src[line[m.start()] - 1].strip()) not in {**LINES, **PLANTED}]
+    if sets:
+        at += [m.start() for m in re.finditer(r"(?m)(?:^|(?<=[;(&]))[ \t]*(?:%s)(?=[ \t]*([\n;&)]|$))" % sets, code)]
+    for a in sorted(at):
+        while code[a] in " \t":
+            a += 1
+        if not sub[a]:
+            continue
+        b = next((i for i in range(a, len(code)) if sub[i] < sub[a]), len(code))
+        inner = [m.span() for m in re.finditer(r"(?ms)^([ \t]*)\w+\(\)[ \t]*\n?[ \t]*\{(?:[^\n]*\}$|.*?^\1\})", code[a:b])]
+        for w, word in ways_out(code, sub, a, b, "exit|return"):
+            if sub[w] == sub[a] and not (word == "return" and any(p <= w - a < q for p, q in inner)):
+                yield line[w], "%s without _ok=1 right before it, in a subshell with an EXIT trap: the trap makes it 1" % word
+        end = code[a:b].rstrip(" \t\n;")
+        if not end.endswith("_ok=1") and not re.search(r"(^|[\s;])(exit|return)\b[^\n;]*$", end):
+            yield line[a + len(end) - 1], "a subshell with an EXIT trap whose last command is not _ok=1: the trap makes a good end 1"
+
+
+AND = re.compile(r"&&[^\n;|]*$")
+BLOCK = re.compile(r"(?:^|\n)([ \t]*)(?:esac|fi|done|\})$")
+
+
+def lost(code, line, sub, e):
+    """Each _ok=1 that hides the status of the command before it: set -e
+    does not act on the left side of a &&, nor on a list that ends there."""
+    for m in re.finditer(r"(?<![\w$])_ok=1\b", code):
+        was = code[:m.start()].rstrip(" \t\n;")
+        if was.endswith("&&"):
+            if e and BLOCK.search(was[:-2].rstrip()):
+                yield line[m.start()], "a whole block stands before && _ok=1: set -e does not act in it"
+            continue
+        if re.match(r"[ \t\n;]*exit[ \t]+\S", code[m.end():]):
+            continue    # the status is given
+        if not e and not sub[m.start()] and not code[m.end():].strip(" \t\n;"):
+            yield line[m.start()], "_ok=1 as a command of its own without set -e: write <last command> && _ok=1"
+        at = [was]
+        block = BLOCK.search(was)
+        if block:
+            top = [k.start() for k in re.finditer(r"(?m)^%s(?:case|if|for|while|until)\b" % block[1], was)]
+            part = was[top[-1]:] if top else ""
+            at = [part[:k.start()].rstrip() for k in re.finditer(r";;|(?m:^[ \t]*(?:else|elif|esac|fi|done)\b)", part)]
+        for a in at:
+            if AND.search(a):
+                yield line[len(was) - 1], "_ok=1 after a list with && whose failure set -e does not see: it ends with 0"
+                break
+
+
 def judge(name, text):
     bad = []
     src = text.split("\n")
@@ -245,6 +328,7 @@ def judge(name, text):
     for k in todo:
         if not flagged(text, src[k]):
             bad.append((k + 1, "an EXIT trap that does not read the flag: stopped on an unset variable, the script ends with 0"))
+    bad += subshells(name, text, code, line, sub)
     if not own:
         return bad
     for at in own:
@@ -256,10 +340,10 @@ def judge(name, text):
     for m in re.finditer(r"(?<![\w$])_ok=1\b", code):
         if m.start() > own[0] and not sub[m.start()] and not re.match(r"[ \t\n;]*(exit\b|\}|$)", code[m.end():]):
             bad.append((line[m.start()], "_ok=1 set too early: a command after it can still stop the script"))
-    for m in re.finditer(r"(?<![\w$./-])exit[ \t]+0\b", code):
-        if (m.start() > own[0] or any(a < m.start() < b for a, b in inside)) and not sub[m.start()] and \
-                not code[:m.start()].rstrip(" \t\n;").endswith("_ok=1"):
-            bad.append((line[m.start()], "exit 0 without _ok=1 right before it: the EXIT trap makes it 1"))
+    for at, _ in ways_out(code, sub, 0, len(code), "exit"):
+        if (at > own[0] or any(a < at < b for a, b in inside)) and not sub[at]:
+            bad.append((line[at], "exit 0 without _ok=1 right before it: the EXIT trap makes it 1"))
+    bad += lost(code, line, sub, any("e" in s for s in sets))
     end = code.rstrip(" \t\n;")
     if not end.endswith("_ok=1") and not re.search(r"(^|[\s;])exit\b[^\n;]*$", end):
         bad.append((line[len(end) - 1], "the last command is not _ok=1: the EXIT trap makes a good end 1"))
@@ -286,6 +370,7 @@ def rule(root):
 
 
 GONE = "fix459_no_such_variable"
+LIMIT = int(os.environ.get("EXITFLAG_LIMIT", "30"))     # seconds for one head
 STOP = ": $((%s + 1))\necho went on\n" % GONE
 GOOD = "_ok=1 gate_passed=1\nexit 0\n"
 
@@ -340,10 +425,20 @@ def run(root):
         def ends(path, text, shell):
             with open(path, "x", encoding="utf-8", errors="surrogateescape") as f:
                 f.write(text)
-            p = subprocess.run([shell, path], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                               stderr=subprocess.STDOUT, env=env, cwd=tmp, check=False)
-            os.remove(path)
-            return p.returncode, p.stdout.decode("utf-8", "replace")
+            # a file and no pipe: what a head leaves running cannot hold it
+            with tempfile.TemporaryFile(dir=tmp) as said:
+                p = subprocess.Popen([shell, path], stdin=subprocess.DEVNULL, stdout=said,
+                                     stderr=subprocess.STDOUT, env=env, cwd=tmp, start_new_session=True)
+                try:
+                    p.wait(LIMIT)
+                except subprocess.TimeoutExpired:
+                    os.killpg(p.pid, signal.SIGKILL)    # not yet waited for: the group is its own
+                    p.wait()
+                    raise
+                finally:
+                    os.remove(path)
+                said.seek(0)
+                return p.returncode, said.read().decode("utf-8", "replace")
 
         def one(job):
             name, k, nth = job
@@ -356,8 +451,11 @@ def run(root):
                 how = "form"
             for how, text in ((how, head), ("form", None))[how == "form":]:
                 text = text or assembled("\n".join(src), k)
-                good = ends(path, text + GOOD, SHELLS[0])
-                got = [ends(path, text + STOP, s) for s in SHELLS]
+                try:
+                    good = ends(path, text + GOOD, SHELLS[0])
+                    got = [ends(path, text + STOP, s) for s in SHELLS]
+                except subprocess.TimeoutExpired:
+                    return name, k, how, "it did not come to its end in %d s" % LIMIT
                 if good[0] == 0 and all(GONE + ": unbound variable" in o for _, o in got):
                     break
             else:

@@ -400,6 +400,24 @@ d=${FLAG_DIR:-$(mktemp -d)}'
 		flag_ flag-exit-0-above refused rule "check-zz.sh:3: exit 0 without _ok=1"
 	safe 'echo end' | flag_ flag-no-end refused rule "check-zz.sh:6: the last command is not _ok=1"
 	safe '_ok=1' | grep -v '^_ok=0$' | flag_ flag-inherited refused rule "check-zz.sh:4: no _ok=0 right before"
+	safe 'if x; then exit; fi' '_ok=1' | flag_ flag-exit-bare refused rule "check-zz.sh:6: exit 0 without _ok=1"
+	# a flag that hides a failure
+	safe 'case $x in' 'a) x ;;' 'b) y && echo ok ;;' 'esac' '_ok=1' | flag_ flag-hides-arm refused rule "check-zz.sh:9: _ok=1 after a list with &&"
+	safe 'x && y' '_ok=1' | flag_ flag-hides-list refused rule "check-zz.sh:6: _ok=1 after a list with &&"
+	safe 'if x; then' '	y' 'fi && _ok=1' | flag_ flag-hides-block refused rule "check-zz.sh:8: a whole block stands before && _ok=1"
+	safe 'x' '_ok=1' | sed 's/^set -eu$/set -u/' | flag_ flag-hides-last refused rule "check-zz.sh:7: _ok=1 as a command of its own without set -e"
+	# a subshell with a trap of its own, and one that a function gives it
+	safe 'f() (' '	_ok=0' "	$flagtrap" '	if x; then' '		return' '	fi' '	_ok=1' ')' '_ok=1' |
+		flag_ flag-sub-return refused rule "check-zz.sh:10: return without _ok=1"
+	safe '(' '	_ok=0' "	$flagtrap" '	exit 0' ')' '_ok=1' | flag_ flag-sub-exit refused rule "check-zz.sh:9: exit without _ok=1"
+	safe "start() { _ok=0; $flagtrap; }" '(' '	start' '	echo end' ')' '_ok=1' |
+		flag_ flag-sub-end refused rule "check-zz.sh:9: a subshell with an EXIT trap whose last command is not _ok=1"
+	safe "start() { _ok=0; $flagtrap; }" '(' '	start' '	g() { return; }' '	x || exit' '	if y; then _ok=1; exit 0; fi' '	case $z in' '	exit) echo ;;' '	esac' '	_ok=1' ')' '_ok=1' |
+		flag_ flag-sub-safe passes rule "ok (1 scripts)"
+	awk 'NR > 1 { if ($0 == "        return") sub(/ && _ok=1$/, "", held); print held } { held = $0 } END { print held }' scripts/pins.sh |
+		flag_ flag-real-return refused rule "return without _ok=1 right before it, in a subshell with an EXIT trap"
+	printf '%s\n' '#!/bin/sh' "$flagtop" 'mkfifo "$d/f"; read -r x < "$d/f"' "$flagset" "$flagtrap" '_ok=1' | EXITFLAG_LIMIT=1 \
+		flag_ flag-run-hangs refused run "check-zz.sh:6: (head) it did not come to its end in 1 s"
 	printf '%s\n' '#!/bin/sh' 'set -u' 'echo $((a + 1))' | flag_ flag-no-trap refused rule "check-zz.sh:2: set -u without -e and no EXIT trap"
 	# a real one, back in the form it had
 	sed "s|^trap .* EXIT\$|trap 'rm -f \"\$tmp\"' EXIT|" tests/check-doc-links.sh |

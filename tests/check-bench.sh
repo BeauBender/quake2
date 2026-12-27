@@ -2141,6 +2141,7 @@ t_stopped() {
 			printf '%s %s\n' "$_pp" "$(pid_id "$_pp")" > "${E:?}/../../plant"
 			_n=0
 			while [ "$_n" -lt 600 ]; do sleep 0.1; _n=$((_n + 1)); done
+			_ok=1 # never signalled: status 0, which is not the 143 wanted below
 		)
 	) > "${E:?}/out" 2>&1 &
 	_h=$!
@@ -2197,6 +2198,7 @@ t_end_look() {
 		case_start
 		CASE_LIVE="$_v@an_older_walk" CASE_WAIT=0 CASE_LOOK=0
 		PATH=${E:?}/bin:$PATH
+		_ok=1 # so that only case_end's own answer can fail this
 		exit 0
 	) > "${E:?}/out" 2>&1 || _st=$?
 	pid_running "$_v" || bad "look: with no answer from ps, case_end signalled pid $_v on an older walk's word"
@@ -5715,6 +5717,8 @@ self_edit() {
 	lit "${tmp:?}/self.sh" "$_so" "$_sw" || { echo "$me: $_sf does not hold the text to change"; return 1; }
 	. "${tmp:?}/self.sh"
 }
+# FIX459: what case_end finds left does not fail the case
+self_mutant case-end-unread case_end '"${E##*/}" $_cm || _ce=1' '"${E##*/}" $_cm || :' t_end_look 'case_end did not fail (status 0)' || mfail=1
 # FIX354: the long waits kept after a signal, by the check that t_stopped
 # stops alone: this one's own clean-up has the gate's 10 s too (FIX499).
 self_mutant long-waits stop_soon '	CASE_WAIT=2' '	case $tmp in *-sub) return 0 ;; esac; CASE_WAIT=2' t_stopped 'still ran; the scratch directory is left;' || mfail=1
