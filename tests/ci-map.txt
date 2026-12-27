@@ -431,4 +431,5 @@ fast check-vendored.sh
 fast check-video-menu.sh
 fast2 check-visionos.sh
 fast check-wallclock-selftests.sh
+fast check-wide-claims.sh
 fast check-workflow-pins.sh
