@@ -1821,6 +1821,20 @@ Cvar_AfterLoan(const char *var_name, int *whose, cvar_own_t *own)
 	return lent ? b->value : Cvar_VariableString(var_name);
 }
 
+/*
+ * The number of that, for a command that counts from it (FIX549). With nothing
+ * lent it is the one in force, which the engine may have limited where it left
+ * the text alone.
+ */
+float
+Cvar_ValueAfterLoan(const char *var_name)
+{
+	const cvar_t *var = Cvar_FindVar(Cvar_CheckReplacement(var_name, false));
+	const char *text = Cvar_AfterLoan(var_name, NULL, NULL);
+
+	return (var && text == var->string) ? var->value : (float)strtod(text, (char **)NULL);
+}
+
 void
 Cvar_PutBackAfterLoan(const char *var_name, const char *value, int whose, const cvar_own_t *own)
 {
@@ -2530,7 +2544,7 @@ Cvar_Serverinfo(void)
 static void
 Cvar_Inc_f(void)
 {
-	const char *var_name;
+	const char *var_name, *text;
 	char string[MAX_QPATH];
 	cvar_t *var;
 	float value;
@@ -2550,9 +2564,11 @@ Cvar_Inc_f(void)
 		return;
 	}
 
-	if (!Cvar_IsFloat(var->string))
+	text = Cvar_AfterLoan(var->name, NULL, NULL);
+
+	if (!Cvar_IsFloat(text))
 	{
-		Com_Printf("\"%s\" is \"%s\", can't %s\n", var->name, var->string, Cmd_Argv(0));
+		Com_Printf("\"%s\" is \"%s\", can't %s\n", var->name, text, Cmd_Argv(0));
 		return;
 	}
 
@@ -2568,7 +2584,7 @@ Cvar_Inc_f(void)
 		value = -value;
 	}
 
-	Com_sprintf(string, sizeof(string), "%f", var->value + value);
+	Com_sprintf(string, sizeof(string), "%f", Cvar_ValueAfterLoan(var->name) + value);
 	Cvar_SetVar(var, string, false);
 }
 
@@ -2695,7 +2711,7 @@ Cvar_ResetAll_f(void)
 static void
 Cvar_Toggle_f(void)
 {
-	const char *var_name;
+	const char *var_name, *text;
 	cvar_t *var;
 	int i, argc = Cmd_Argc();
 
@@ -2714,19 +2730,21 @@ Cvar_Toggle_f(void)
 		return;
 	}
 
+	text = Cvar_AfterLoan(var->name, NULL, NULL);
+
 	if (argc < 3)
 	{
-		if (!strcmp(var->string, "0"))
+		if (!strcmp(text, "0"))
 		{
 			Cvar_SetVar(var, "1", false);
 		}
-		else if (!strcmp(var->string, "1"))
+		else if (!strcmp(text, "1"))
 		{
 			Cvar_SetVar(var, "0", false);
 		}
 		else
 		{
-			Com_Printf("\"%s\" is \"%s\", can't toggle\n", var->name, var->string);
+			Com_Printf("\"%s\" is \"%s\", can't toggle\n", var->name, text);
 		}
 
 		return;
@@ -2734,7 +2752,7 @@ Cvar_Toggle_f(void)
 
 	for (i = 0; i < argc - 2; i++)
 	{
-		if (!Q_stricmp(var->string, Cmd_Argv(2 + i)))
+		if (!Q_stricmp(text, Cmd_Argv(2 + i)))
 		{
 			i = (i + 1) % (argc - 2);
 			Cvar_SetVar(var, Cmd_Argv(2 + i), false);
@@ -2743,7 +2761,7 @@ Cvar_Toggle_f(void)
 		}
 	}
 
-	Com_Printf("\"%s\" is \"%s\", can't cycle\n", var->name, var->string);
+	Com_Printf("\"%s\" is \"%s\", can't cycle\n", var->name, text);
 }
 
 /*

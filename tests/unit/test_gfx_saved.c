@@ -10320,3 +10320,111 @@ TEST(gfxloan_some_effects_come_back)
 	}
 	gs_measure_end();
 }
+
+/* FIX549 (AR-1 of the review of 2026-12-27): a line that counts from a value, a key's say, typed twice, saves in a measurement
+   what it does with none. The value it starts from is the player's or a server's; the last row's setting is not lent */
+TEST(gfxloan_a_line_that_counts_starts_from_what_comes_back)
+{
+	static const struct { const char *cvar, *from, *line, *once, *twice; } rows[] = {
+		{ "viewsize", "60", "dec viewsize 10\n", "50.000000", "40.000000" },
+		{ "viewsize", "60", "inc viewsize 10\n", "70.000000", "80.000000" },
+		{ "viewsize", "60", "sizeup\n", "70", "80" },
+		{ "viewsize", "60", "sizedown\n", "50", "40" },
+		{ "cl_gun", "1", "inc cl_gun\n", "2.000000", "3.000000" },
+		{ "r_vsync", "1", "toggle r_vsync\n", "0", "1" },
+		{ "hand", "1", "toggle hand 0 1 2\n", "2", "0" },
+		{ "gl_texturemode", "GL_NEAREST", "inc gl_texturemode\n", "GL_NEAREST", "GL_NEAREST" },
+		{ "t_gs_free", "5", "inc t_gs_free 2\n", "7.000000", "9.000000" },
+	};
+
+	for (int n = 0; n < (int)ARRLEN(rows) * 4; n++)
+	{
+		const char *cv = rows[n / 4].cvar, *from = rows[n / 4].from;
+		const int servers = n & 1, measure = (n >> 1) & 1, fails = t_failures();
+		const qboolean steps = strcmp(from, rows[n / 4].once) != 0;
+		char old[64], lent[64];
+		cvar_t *v;
+		int flags;
+
+		gs_measure(0);
+		gs_measured();
+		v = Cvar_Get(cv, "0", 0);
+		flags = v->flags;
+		v->flags |= CVAR_ARCHIVE;
+		Q_strlcpy(old, v->string, sizeof(old));
+		gs_set(false, cv, "33");	/* the own one under a server's */
+		gs_set(servers, cv, from);
+		if (measure)
+		{
+			gs_line(false, "optimize speed\n");
+			T_EQ_INT(Optimize_Running(), 1);
+		}
+		Q_strlcpy(lent, v->string, sizeof(lent));
+		T_EQ_INT(strcmp(lent, from) != 0, measure && strcmp(cv, "t_gs_free"));
+		for (int k = 0; k < 2; k++)
+		{
+			const char *want = k ? rows[n / 4].twice : rows[n / 4].once;
+
+			gs_line(false, rows[n / 4].line);
+			T_EQ_STR(Cvar_AfterLoan(cv, NULL, NULL), want);
+			T_EQ_STR(v->string, strcmp(lent, from) ? lent : want);
+			if (steps || !servers)
+			{
+				T_EQ_STR(gs_saved(cv), want);
+			}
+		}
+		if (measure)
+		{
+			gs_measured();
+		}
+		T_EQ_STR(v->string, rows[n / 4].twice);
+		T_EQ_INT(Cvar_ServerWrote(cv), (servers && !steps) ? TEXT_SERVER : TEXT_PLAYER);
+		if (t_failures() != fails)
+		{
+			printf("  %s of %s, servers %d, measure %d\n", rows[n / 4].line, from, servers, measure);
+		}
+		Cvar_SetByPlayer(cv, old);
+		v->flags = flags;
+		gs_measure_end();
+	}
+}
+
+/* and a server's line changes what is in force alone, twice the same: the player's value stays, and stays the player's */
+TEST(gfxloan_a_servers_line_that_counts_leaves_the_players)
+{
+	static const char *const rows[][2] = {
+		{ "dec viewsize 10\n", "50.000000" }, { "toggle viewsize 60 70\n", "70" }, { "sizeup\n", "70" },
+	};
+	int whose;
+
+	gs_measure(0);
+	gs_line(false, "set viewsize 60\n");	/* waits */
+	for (int n = 0; n < (int)ARRLEN(rows) * 2; n++)
+	{
+		gs_line(true, rows[n / 2][0]);
+		T_EQ_STR(Cvar_VariableString("viewsize"), rows[n / 2][1]);
+		T_EQ_STR(Cvar_AfterLoan("viewsize", &whose, NULL), "60");
+		T_EQ_INT(whose, TEXT_PLAYER);
+		T_EQ_STR(gs_saved("viewsize"), "60");
+	}
+	gs_measured();
+	T_EQ_STR(Cvar_VariableString("viewsize"), "60");
+	T_EQ_INT(Cvar_ServerWrote("viewsize"), TEXT_PLAYER);
+	gs_measure_end();
+}
+
+/* AR-4: a slider says of its step whose the value was that comes back, not whose the lent one is */
+TEST(gfxloan_a_slider_knows_a_servers_value_under_the_loan)
+{
+	menuslider_s s = { .cvar = "r_anisotropic", .minvalue = 1, .maxvalue = 16, .slidestep = 1 };
+
+	gs_measure(1);
+	T_CHECK(Slider_DoSlide(&s, -1));
+	T_EQ_INT(s.by_server, 1);
+	T_EQ_STR(gs_saved("r_anisotropic"), "7");
+	T_CHECK(Slider_DoSlide(&s, -1));
+	T_EQ_INT(s.by_server, 0);	/* the first step made it the player's */
+	T_EQ_STR(gs_saved("r_anisotropic"), "6");
+	gs_measured();
+	gs_measure_end();
+}

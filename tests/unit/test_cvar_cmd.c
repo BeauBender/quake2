@@ -845,3 +845,14 @@ TEST(cmd_complete_text_has_an_end)
 
 	T_EQ_INT(t_expect_exit(complete_child, NULL, out, sizeof(out)), 0);
 }
+
+/* FIX549: with nothing lent "inc" counts from the number in force, also where the engine has limited that and not the text */
+TEST(cvar_inc_counts_from_the_number_in_force)
+{
+	cvar_t *v = Cvar_Get("t_incnumber", "5", 0);
+
+	v->value = 3;
+	Cbuf_AddText("inc t_incnumber\n");
+	Cbuf_Execute();
+	T_EQ_STR(v->string, "4.000000");
+}

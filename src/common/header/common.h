@@ -828,6 +828,7 @@ void Cvar_PutBackWhole(const char *var_name, const char *value, int whose,
 /* its writer, and Cvar_PutBack of all three (TASK379) */
 
 const char *Cvar_AfterLoan(const char *var_name, int *whose, cvar_own_t *own);
+float Cvar_ValueAfterLoan(const char *var_name);
 void Cvar_PutBackAfterLoan(const char *var_name, const char *value, int whose,
 		const cvar_own_t *own);
 
