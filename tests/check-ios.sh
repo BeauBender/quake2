@@ -856,51 +856,71 @@ if ! mk -n ios_objects IOS_SDK=iphonesimulator METAL_SHADERS=no IOS_ROOT="$tmp/e
 	bad "make refused an IOS_ROOT and IOS_BUNDLE_DATA outside the tree: $(tail -n 1 "${tmp:?}/mk.out")"
 fi
 
-# (n)
-nself=0
-if bash scripts/ios-sim.sh selftest > "${tmp:?}/selftest.log" 2>&1; then
-	nself=$(grep -c '^ios-sim: selftest: ok [a-z]' "${tmp:?}/selftest.log") || nself=0
-else
-	grep -E 'FAIL|^    |cases failed' "${tmp:?}/selftest.log" | head -n 30
-	bad "scripts/ios-sim.sh selftest failed"
-fi
-# (p)
-ndev=0
-if bash scripts/ios-device.sh --selftest > "${tmp:?}/devselftest.log" 2>&1; then
-	ndev=$(grep -c '^ios-device: selftest: ok [a-z]' "${tmp:?}/devselftest.log") || ndev=0
-	[ "$ndev" -ge 1 ] || bad "scripts/ios-device.sh --selftest passed with no case"
-else
-	grep -E 'FAIL|^    |cases failed|No such file' "${tmp:?}/devselftest.log" | head -n 30
-	bad "scripts/ios-device.sh --selftest failed"
-fi
-# deploy (TASK329): a copy of the script with one line changed, and the one
-# case of the self-test that must refuse it
-mkdir -p "${tmp:?}/dev/scripts/bench/core" "${tmp:?}/dev/stuff/ios"
+# (n) and (p), side by side (PERF8): the smoke's self-test is one job of a
+# make, and the device's self-test and then each of its mutants, one after
+# another, are the other. Both mostly wait, for bounds and for fakes that hang,
+# so the two keep less than one CPU busy. Each writes its output and, at its
+# end, its status to files that are judged below in the order they always were;
+# one with no status did not run to its end, and is a failure.
+#
+# deploy (TASK329): for each mutant a copy of the script with one line changed,
+# and the one case of the self-test that must refuse it. dev is the tree a
+# copy is made from
+mkdir -p "${tmp:?}/dev/scripts/bench/core" "${tmp:?}/dev/stuff/ios" "${tmp:?}/dm"
 cp -R scripts/lib "${tmp:?}/dev/scripts/"
 cp scripts/bench/core/common.sh "${tmp:?}/dev/scripts/bench/core/"
 cp -R stuff/ios/profile-app "${tmp:?}/dev/stuff/ios/"
 cp Makefile "${tmp:?}/dev/" # the self-test takes the rules for the app's folder from it
+cp scripts/ios-device.sh "${tmp:?}/dev/scripts/ios-device.sh"
 # the resolved scratch directory: behind a link (/var) a path that a mutant
 # prints is named by another message of the self-test
 devtmp=$(cd "${tmp:?}" && pwd -P)
-devcase() { TMPDIR=$devtmp bash "${tmp:?}/dev/scripts/ios-device.sh" --selftest "$1"; }
+ndm=0
+: > "${tmp:?}/dm/list"
+# dev_item <case>: one more copy of dev for that case, dm/<ndm>, to be changed
+dev_item()
+{
+	ndm=$((ndm + 1))
+	cp -R "${tmp:?}/dev" "${tmp:?}/dm/$ndm"
+	printf '%s\n' "$1" > "${tmp:?}/dm/$ndm.case"
+}
+# dev_judge <refused|accepted> <name> <text its cause must hold, or nothing>:
+# how the last copy's run is judged; without the mutants no copy is run
+dev_judge()
+{
+	[ "$1" = accepted ] && [ "$mskip" = 1 ] && return 0
+	printf '%s\n' "$1" > "${tmp:?}/dm/$ndm.how"
+	printf '%s\n' "$2" > "${tmp:?}/dm/$ndm.name"
+	printf '%s\n' "$3" > "${tmp:?}/dm/$ndm.want"
+	echo "$ndm" >> "${tmp:?}/dm/list"
+}
 dev_refused() # <case> <text its cause must hold> <old text> <new text>
 {
+	dev_item "$1"
 	python3 -I -c 'import sys
 s = open(sys.argv[1]).read()
 if s.count(sys.argv[3]) != 1: sys.exit("not once in the script: " + sys.argv[3])
-open(sys.argv[2], "w").write(s.replace(sys.argv[3], sys.argv[4]))' scripts/ios-device.sh "${tmp:?}/dev/scripts/ios-device.sh" "$3" "$4" ||
+open(sys.argv[2], "w").write(s.replace(sys.argv[3], sys.argv[4]))' scripts/ios-device.sh "${tmp:?}/dm/$ndm/scripts/ios-device.sh" "$3" "$4" ||
 		bad "the mutant for $1 cannot be made"
-	refused "device: $1" "FAIL $1: $2" devcase "$1"
+	dev_judge refused "device: $1" "FAIL $1: $2"
 }
-cp scripts/ios-device.sh "${tmp:?}/dev/scripts/ios-device.sh"
-[ "$mskip" = 1 ] || accepted "device: one case" devcase deploy-ok
-[ "$mskip" = 1 ] || accepted "device: a case that needs another's folder" devcase deploy-int-hang
-refused "device: an unknown case" "no case is named no-such-case" devcase no-such-case
+# ran <files>: the output and the status of a run of the make below
+ran()
+{
+	[ -s "$1.st" ] || { echo "it did not run to its end"; return 1; }
+	cat "$1.out"
+	return "$(cat "$1.st")"
+}
+dev_item deploy-ok
+dev_judge accepted "device: one case" ""
+dev_item deploy-int-hang
+dev_judge accepted "device: a case that needs another's folder" ""
+dev_item no-such-case
+dev_judge refused "device: an unknown case" "no case is named no-such-case"
 # a cut whose rule would write to /Quake2.app: refused before the first case. The case asked for runs no make
-sed 's/^IOS_APP := $(IOS_ROOT)/IOS_APP := $(IOS_OUT)/' Makefile > "${tmp:?}/dev/Makefile"
-refused "device: the scratch Makefile" "would not write to" devcase no-command
-cp Makefile "${tmp:?}/dev/"
+dev_item no-command
+sed 's/^IOS_APP := $(IOS_ROOT)/IOS_APP := $(IOS_OUT)/' Makefile > "${tmp:?}/dm/$ndm/Makefile"
+dev_judge refused "device: the scratch Makefile" "would not write to"
 # shellcheck disable=SC2016 # the script's text, not this one's variables
 {
 	dev_refused sign-after-killed-codesign "it exited 1" '	unsign=1
@@ -914,10 +934,10 @@ cp Makefile "${tmp:?}/dev/"
 	dev_refused deploy-no-profile "its output does not hold" '[ -n "$renew" ] || die "no unexpired' 'true || die "no unexpired'
 	dev_refused deploy-same-size "its output does not hold" '"$(stat -L -f %z "$f") $name"' '"0 $name"'
 	# the folders it copies are the library's (TASK345): one more folder there is refused by the same case
-	sed 's/echo "players video music"/echo "save players video music"/' scripts/lib/ios-data.sh > "${tmp:?}/dev/scripts/lib/ios-data.sh" ||
+	dev_item deploy-ok
+	sed 's/echo "players video music"/echo "save players video music"/' scripts/lib/ios-data.sh > "${tmp:?}/dm/$ndm/scripts/lib/ios-data.sh" ||
 		bad "the mutant for deploy-ok cannot be made"
-	refused "device: deploy-ok" "FAIL deploy-ok: its calls are not the expected ones" devcase deploy-ok
-	cp scripts/lib/ios-data.sh "${tmp:?}/dev/scripts/lib/ios-data.sh"
+	dev_judge refused "device: deploy-ok" "FAIL deploy-ok: its calls are not the expected ones"
 	dev_refused deploy-skip-all "it exited" 'if skipped "$1"; then' 'if false; then'
 	dev_refused deploy-debug-env "its output does not hold" '*) app=$repo/$built ;;' '*) ;;'
 	dev_refused deploy-named-not-there "it exited 0" '|| die "the app that the build names is not there: nothing is signed"' '|| app=$repo/build/ios-iphoneos/release/Quake2.app'
@@ -955,6 +975,63 @@ cp Makefile "${tmp:?}/dev/"
 	dev_refused deploy-install-over-other-team "its output does not hold" '|| [ -z "$IOS_BUNDLE_ID" ] || hide_app_team' '|| :'
 	dev_refused deploy-unpaired-device "its output does not hold" 'unpaired:*|' ''
 }
+[ "$mskip" != 1 ] || : > "${tmp:?}/dm/torun"
+[ "$mskip" = 1 ] || cp "${tmp:?}/dm/list" "${tmp:?}/dm/torun"
+# the two jobs. -j has no number, so make opens no pipe of job slots that a
+# process a case leaves could hold (docs/runbook/PERF8.md, slice 3); there are
+# two jobs, so two run at a time. No self-test sees the variables of this make
+cat > "${tmp:?}/two.sh" <<'EOF'
+# <sim|dev> <scratch directory>
+unset MAKEFLAGS MFLAGS MAKELEVEL
+tmp=$2
+one() # <files> <command>...
+{
+	f=$1 st=0
+	shift
+	"$@" > "$f.out" 2>&1 || st=$?
+	echo "$st" > "$f.st"
+}
+case $1 in
+sim) one "${tmp:?}/sim" bash scripts/ios-sim.sh selftest ;;
+dev)
+	one "${tmp:?}/device" bash scripts/ios-device.sh --selftest
+	while read -r n; do
+		read -r c < "${tmp:?}/dm/$n.case"
+		one "${tmp:?}/dm/$n" env TMPDIR="$tmp" bash "${tmp:?}/dm/$n/scripts/ios-device.sh" --selftest "$c" < /dev/null
+	done < "${tmp:?}/dm/torun"
+	;;
+esac
+EOF
+# shellcheck disable=SC2016 # make's text
+printf '%s\n' 'all: sim dev' 'sim dev: ; @sh "$(D)/two.sh" $@ "$(D)" < /dev/null 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&-' '.PHONY: all sim dev' > "${tmp:?}/two.make"
+make -k -j -f "${tmp:?}/two.make" D="$devtmp" > "${tmp:?}/two.log" 2>&1 || bad "the make of the self-tests failed: $(tail -n 1 "${tmp:?}/two.log")"
+# (n)
+nself=0
+if ran "${tmp:?}/sim" > "${tmp:?}/selftest.log" 2>&1; then
+	nself=$(grep -c '^ios-sim: selftest: ok [a-z]' "${tmp:?}/selftest.log") || nself=0
+	[ "$nself" -ge 1 ] || bad "scripts/ios-sim.sh selftest passed with no case"
+else
+	grep -E 'FAIL|^    |cases failed|did not run' "${tmp:?}/selftest.log" | head -n 30
+	bad "scripts/ios-sim.sh selftest failed"
+fi
+# (p)
+ndev=0
+if ran "${tmp:?}/device" > "${tmp:?}/devselftest.log" 2>&1; then
+	ndev=$(grep -c '^ios-device: selftest: ok [a-z]' "${tmp:?}/devselftest.log") || ndev=0
+	[ "$ndev" -ge 1 ] || bad "scripts/ios-device.sh --selftest passed with no case"
+else
+	grep -E 'FAIL|^    |cases failed|No such file|did not run' "${tmp:?}/devselftest.log" | head -n 30
+	bad "scripts/ios-device.sh --selftest failed"
+fi
+while read -r n; do
+	read -r how < "${tmp:?}/dm/$n.how"
+	name=$(cat "${tmp:?}/dm/$n.name")
+	if [ "$how" = accepted ]; then
+		accepted "$name" ran "${tmp:?}/dm/$n"
+	else
+		refused "$name" "$(cat "${tmp:?}/dm/$n.want")" ran "${tmp:?}/dm/$n"
+	fi
+done < "${tmp:?}/dm/list"
 
 # what the build is to write, and the commands ios would compile it with
 # shellcheck disable=SC2086 # extra is a word list
