@@ -3,7 +3,9 @@
 Card: PERF8 (#1156). It asks for shards of `check-ci-map`, `check-bench` and
 `check-ref-metal`. Three slices do less work instead: the first in `check-ci-map` and
 `check-ci-parity`, the second in `check-ref-metal` ("Slice 2" below), the third in `check-bench`
-("Slice 3" below). A fourth only counts repeated gates ("Slice 4"). The cases and the mutants
+("Slice 3" below). A fourth only counts repeated gates ("Slice 4"), and a fifth is about the order
+of the checks, `check-ci-map` again, `check-ios` and `check-bench-quake2` ("Slice 5"). The cases
+and the mutants
 are the same, but for what slices 2 and 3 add: one case and one mutant in `check-ci-map`, in
 `check-ref-metal` the self-check of `cco`, and in `check-bench` the tests of its new runner, one
 case and 20 mutants. The shards are not made, and the card stays open.
@@ -364,7 +366,118 @@ took, a repeat after a green run apart from one after a red or stopped run. The 
 commit's tree, but not whether the worktree held other changes, so a line now has `dirty`. Older
 lines do not have it and count as unknown (`doc/085_unittests.md`, "The gate's record").
 
+## Slice 5: the order of the checks, and four long ones
+
+The median of the three quiet gates was 1,651 s (8 CPUs, four checks at a time). The target is
+1,500 s.
+
+### The gate's order
+
+`gate_first` in `scripts/test.sh` was written when other checks were the long ones.
+`check-bounded-run`, `check-bench-quake2`, `check-scenario-parsers` and `check-unit-sanitizers`,
+220 to 560 s each, were not in it. They started late, by their names, and at the end of the gate one
+of them ran beside idle slots. The list has ten names, as before: the longest checks that their
+names do not start early, `check-video-menu`, which its name would start last, and
+`check-identity-env`. The scheduler itself is as it was.
+
+`check-gate-parallel` stands first. The three gates left out its mutants (116 s); a gate that runs
+them, as one for a change of `scripts/test.sh` does, has it for 650 s.
+
+A list of 18 names was tried first, and `check-gate-parallel` failed with it: it makes gates with a
+fake of each name in the list, and one of its cases looks for a line among a gate's last 40. Another
+of its cases needs `check-identity-env` in the list.
+
+A replay of the scheduler on the recorded seconds of each check gives 1,593 s for the third gate, as
+that gate's own line does, and 1,564 and 1,855 s for the other two. In each, slots stand idle at the
+end, 330 to 480 s added up.
+
+### `check-ci-map`
+
+Most of its 175 mutants change one line of a workflow, of the map or of the selector, and each had
+everything judged again. Now:
+
+- The rules read two halves of the tree: the lists (all but `.github/`) and the flows (`.github/`).
+  A half that is the clean tree's byte for byte (`diff -r`) is not read again when the clean tree passed
+  that half. `half_cases` holds that a changed byte, a new file and a missing file are each seen, and
+  that no half reads the other. One rule of the lists does ask whether `macos.yml` is there; the
+  rules of the flows refuse a tree without it. With a comparison that always says "the same" the
+  check goes red.
+- A mutant of the selector or of `ci-checks.sh` ends at the first failed case that holds the text it
+  must be refused with. The cases behind it could not take that line back. Where that case stands
+  late, its function runs first, and after it all of them.
+- So judged, a mutant does not show that the real run still calls that function and takes its
+  status. One mutant of each group (`whole:`) is judged by all the cases, as the real run is, and
+  the check is red when a group has none. A text rule, with a mutant of its own (176 now), holds
+  that each case line hands its status on.
+
+### `check-ios`
+
+It took 707 s and used 260 s of processor time: the self-tests of `ios-sim.sh` (400 s) and of
+`ios-device.sh` (109 s) and the runs of the device script's mutants mostly wait for bounds and for
+fakes that hang, and a wait must last. The first is now one job of a `make`, the second with the
+mutants after it is the other. `make -j` has no number, for the reason in slice 3. The check keeps
+about half a CPU busy, where it kept a third of one busy, so it still counts as one check for the
+scheduler. A job that ends early leaves runs without a status, and each of those is a failure.
+
+### `check-bench-quake2`
+
+It is mostly waits too: a stand-in engine runs for the one second of `seconds=1`. The test of the
+bundle is now five parts, and a mutant of it runs the part that has its fault first. When that part
+does not refuse it with that fault, the whole test and the test of the bundle's build judge it, as
+before. One mutant of each part is judged only so, which shows that the whole test still has the part.
+
+### The same cases and mutants
+
+The lines of `check-ci-map` (176) and of `check-bench-quake2` (80) are the same before and after, in
+the same order, before that one mutant. `check-ios` prints only counts, so both versions were run with a trace of what they
+judge: 172 names with the text each must be refused with, the same in the same order. Its counts are
+the same: 149 mutants, 255 and 147 cases of the self-tests, 205 objects for each target.
+
+Planted in a copy: a job of `check-ios` that is killed after six runs, the sixth with the script
+unchanged. Each mutant that did not run was named, and the unchanged one as passed. A TERM to the
+group of `check-ios` after 40 and after 70 s ended it in under a second with no process left, as
+before the change.
+
+### Times
+
+One run each on the host of the quiet gates, beside one or two other checks (load 2 to 11). Every
+mutant ran:
+
+| Check | Wall before | Wall after | Processor before | Processor after |
+| --- | --- | --- | --- | --- |
+| `check-ci-map` | 588 s | 189 s | 456 s | 182 s |
+| `check-ios` | 707 s | 434 s | 261 s | 227 s |
+| `check-bench-quake2` | 405 s | 367 s | 155 s | 151 s |
+
+A second run of the three, two at a time, took 206, 446 and 324 s. `check-bench-quake2` gains little
+processor time, so most of its difference is waits not made, and one run each does not say how much.
+A third took 198, 440 and 317 s. The mutants judged whole came later: with them
+`check-ci-map` took 210 s for 185 s and `check-bench-quake2` 340 s for 311 s, one run each.
+
+The three gates left out the mutants of `check-ios` too; so run, it took 427 s, and 572 to 635 s in
+the gates. The replay, in seconds for the three gates, with the 2, 75 and 58 s that each gate took
+beside its checks (without them, the 1,564, 1,855 and 1,593 s above). Gate 1 was red, and its
+`check-bench` ended after 210 s (521 and 515 s in the others), so its column is too low:
+
+| | Gate 1 | Gate 2 | Gate 3 | Median |
+| --- | --- | --- | --- | --- |
+| As it was | 1,566 | 1,930 | 1,651 | 1,651 |
+| The new order alone | 1,482 | 1,820 | 1,573 | 1,573 |
+| With the shorter checks | 1,344 | 1,655 | 1,439 | 1,439 |
+| With them, and the mutants of `check-gate-parallel` and `check-bench-entry` | 1,491 | 1,798 | 1,584 | 1,584 |
+
+The sum of the checks' seconds falls by 535 to 654 s. These are estimates: no whole gate was run for
+this slice.
+
+### Limits
+
+- `check-ios` cannot be shorter than the self-test of `ios-sim.sh`, 400 s of waits in a row. To
+  divide its cases would take a change of that script.
+- `check-scenario-parsers`, `check-ref-metal`, `check-metalfx-report`, `check-unit-sanitizers` and
+  `check-pins` were left as they are.
+- `check-bounded-run` and `check-bench` belonged to other work at the time.
+
 ## Left
 
 - The shards or a decision against them, and the card's target of 25 minutes for the gate, with
-  three gate records on a quiet host.
+  three gate records on a quiet host after slice 5.
