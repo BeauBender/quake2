@@ -243,14 +243,14 @@ setup() {
 # record <set>: the one line a person pastes under a criterion that names the
 # case, "(bench: <case>)"; scripts/card-acceptance.sh reads it (TASK373). The
 # commit is the one the runs were made at; game_mode is none for a case
-# whose runs do not record it.
+# whose runs do not record it; source says who read the host (source_of).
 record() {
 	_rc_m=$(bench_case_get metric)
 	_rc_v=$(bench_store_values "$_rc_m" "$1" | bench_stats 2> /dev/null | sed 's/.* median=\([^ ]*\) .*/\1/')
 	_rc_f=$(bench_store_runs "$1" | sed -n 1p)
-	printf 'record case=%s case_hash=%s commit=%s runs=%d metric=%s median=%s quiet=%s game_mode=%s\n' \
+	printf 'record case=%s case_hash=%s commit=%s runs=%d metric=%s median=%s quiet=%s game_mode=%s source=%s\n' \
 		"$BENCH_CASE_NAME" "$BENCH_CASE_HASH" "$(bench_file_kv "$_rc_f" commit)" "$(bench_store_count "$1")" \
-		"$_rc_m" "${_rc_v:-none}" "$(quiet_of "$1")" "$(pre_of game_mode "$1")"
+		"$_rc_m" "${_rc_v:-none}" "$(quiet_of "$1")" "$(pre_of game_mode "$1")" "$(source_of "$1")"
 }
 
 # summary <set>: one stats line per metric of the set <set>, and its record.

@@ -20,8 +20,8 @@
 #             workflow command;
 #   record    a ticked criterion with "(bench: <case>)" is refused with no
 #             record line of the runner, with one of another case, another
-#             case text, not quiet, without Game Mode where the case asks for
-#             it, or with a part missing, and for a case that is not here;
+#             case text, not quiet, of a stand-in run or with no source, without
+#             Game Mode where the case asks for it, or with a part missing, and for a case that is not here;
 #             it passes with a good one, and unticked it is as before (TASK373);
 #   command   the command mode: an open card with a hardware label whose
 #             criteria name no command and no reason, or a script or a case
@@ -305,8 +305,8 @@ hash_of() { sh scripts/bench/bench.sh case "$1" | sed -n '1s/.* hash=//p'; }
 gmhash=$(hash_of "$gmcase")
 nullhash=$(hash_of null-sleep)
 sha=0123456789abcdef0123456789abcdef01234567
-good="record case=$gmcase case_hash=$gmhash commit=$sha runs=3 metric=fps median=61.5 quiet=yes game_mode=on"
-nullrec="record case=null-sleep case_hash=$nullhash commit=$sha runs=3 metric=ms median=11 quiet=yes game_mode=none"
+good="record case=$gmcase case_hash=$gmhash commit=$sha runs=3 metric=fps median=61.5 quiet=yes game_mode=on source=system"
+nullrec="record case=null-sleep case_hash=$nullhash commit=$sha runs=3 metric=ms median=11 quiet=yes game_mode=none source=system"
 # recase SCRIPT TAG RC WHY TEXT: a ticked criterion for gmcase with TEXT under
 # it; a refusal holds WHY.
 recase()
@@ -336,6 +336,9 @@ record_cases()
 	recase "$s" rec-game-mode-off 1 'does not say game_mode=on' "  $(echo "$good" | sed 's/mode=on/mode=off/')" || r=1
 	recase "$s" rec-game-mode-gone 1 'does not say game_mode=on' "  $(echo "$good" | sed 's/ game_mode=on//')" || r=1
 	recase "$s" rec-not-quiet 1 'does not say quiet=yes' "  $(echo "$good" | sed 's/quiet=yes/quiet=no/')" || r=1
+	recase "$s" rec-stub 1 'says source=stub' "  $(echo "$good" | sed 's/source=system/source=stub/')" || r=1
+	recase "$s" rec-source-unknown 1 'does not say source=system' "  $(echo "$good" | sed 's/source=system/source=unknown/')" || r=1
+	recase "$s" rec-source-gone 1 'does not say source=system' "  $(echo "$good" | sed 's/ source=system//')" || r=1
 	recase "$s" rec-short-commit 1 'no full commit' "  $(echo "$good" | sed "s/$sha/0123456/")" || r=1
 	recase "$s" rec-no-median 1 'lacks the runs' "  $(echo "$good" | sed 's/median=61.5/median=none/')" || r=1
 	expect "$s" rec-no-game-mode-needed 0 '' "## Acceptance criteria
@@ -1017,6 +1020,8 @@ mutant rec-any-hash 's/f\["case_hash"\] != hash\[c\]/0/' record_cases
 mutant rec-any-commit 's/length(f\["commit"\]) != 40/0/' record_cases
 mutant rec-any-median 's/ || f\["median"\] !~ .*) why/) why/' record_cases
 mutant rec-any-quiet 's/f\["quiet"\] != "yes"/0/' record_cases
+mutant rec-stub-unsaid '/f\["source"\] == "stub"/d' record_cases
+mutant rec-any-source 's/f\["source"\] != "system"/0/' record_cases
 mutant rec-any-game-mode 's/f\["game_mode"\] != "on"/0/' record_cases
 mutant rec-game-mode-always 's/gm\[c\] == 1 && //' record_cases
 mutant rec-first-marker 's/if (why != "") return why/return why/' record_cases

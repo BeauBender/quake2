@@ -685,15 +685,16 @@ TEST(optimize_time_cap_without_frames)
 TEST(optimize_timedemo_line_is_answered)
 {
 	static char *const lines[] = {"timedemo 0", "set timedemo 0", "set timedemo 0 a", "reset timedemo",
-		"toggle timedemo", "timedemo 1", "timedemo 2", "timedemo 2"};
+		"toggle timedemo", "toggle timedemo", "timedemo 1", "timedemo 2", "timedemo 2"};
+	static const char says[] = "111101011";	/* a toggle counts from the own 0, and the 1 that it chooses is in force (FIX549) */
 
-	Fresh();   /* timedemo 0, the default: the first five change no value */
+	Fresh();   /* timedemo 0, the default: the first four change no value */
 	Cmd_ExecuteString("optimize run");
 	for (int i = 0; i < (int)ARRLEN(lines); i++)
 	{
 		t_console_reset();
 		Cmd_ExecuteString(lines[i]);
-		if (!strstr(t_console(), "timedemo is in use") != !strcmp(lines[i], "timedemo 1"))
+		if (!strstr(t_console(), "timedemo is in use") != (says[i] == '0'))
 		{
 			t_fail(__FILE__, __LINE__, "%s, in a run, prints: \"%s\"", lines[i], t_console());
 		}
