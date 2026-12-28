@@ -319,10 +319,10 @@ fi
 # builds among them (autorelease-pool, ref-metal) copy the tree
 # into it; static-modules builds in the checkout with STATIC_ROOT in it.
 gate_serial=""
-# gate_first: the long checks, longest first, started before the others so
+# gate_first: the long checks, roughly longest first, started before the others so
 # that a long one does not start late and set the gate's wall time
-# (GATE_JOBS=1 ignores it). In seconds, in the middle one of the three quiet
-# gates of PERF8 (8 CPUs, four at a time, every harness check): bounded-run
+# (GATE_JOBS=1 ignores it). In seconds, the middle value of each check over the
+# three quiet gates of PERF8 (8 CPUs, four at a time, every harness check): bounded-run
 # 542, bench 515, ref-metal 459, metalfx-report 363, scenario-parsers 251,
 # unit-sanitizers 234, video-menu 86. gate-parallel took 116 there, without
 # its mutants, and takes 650 with them. ios is about 430 since slice 5

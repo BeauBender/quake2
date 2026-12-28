@@ -982,7 +982,7 @@ dev_judge refused "device: the scratch Makefile" "would not write to"
 # two jobs, so two run at a time. No self-test sees the variables of this make
 cat > "${tmp:?}/two.sh" <<'EOF'
 # <sim|dev> <scratch directory>
-unset MAKEFLAGS MFLAGS MAKELEVEL
+unset MAKEFLAGS MFLAGS MAKELEVEL MAKEOVERRIDES D
 tmp=$2
 one() # <files> <command>...
 {
