@@ -500,7 +500,7 @@ Reverse: a refusal is one test in the decide function.
 Context: section 3. The call: greyed with their reasons. Reverse: a slice
 per platform when there is a device.
 
-The owner decides:
+The owner may decide otherwise; no slice waits for it (record 0004):
 
 1. Whether emissive surfaces (`SURF_LIGHT` faces, sky, lava) go above white
    under the stock presentation. The plan says no: only additive effects

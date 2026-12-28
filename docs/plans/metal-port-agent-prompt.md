@@ -1,12 +1,13 @@
 # Unattended run prompt for the Metal port
 
+> History: the prompt of the runs of November 2026.
+> What waits for the owner: [record 0004](../decisions/0004-no-human-tier.md), not the text below.
+
 You are working in the BeauBender/quake2 repository on the macOS build VM. Follow CLAUDE.md throughout: a worktree and a branch for every change, pull requests only, `scripts/test.sh` green on every commit, no package installs, no game data or build output committed, and nothing about other repositories in issues, pull requests, commits or files.
 
 Goal: port the OpenGL renderer to Metal and add ray tracing, unattended. The pin harness and the design documents are in the tree.
 
-Owner decisions that come with this prompt
-
-Owner decisions (which branch lands when, which decision cards are accepted, where the game data is) are given by the owner with the prompt at run time and are recorded on the cards themselves. They are not stored in this file, and nothing in this file is an approval. Game data is kept outside the repository, in a directory that holds `baseq2/`; export its path as PINS_BASEDIR. It must never be copied into the repository, committed or uploaded. Keep the pin store outside the repository.
+Nothing in this file is an approval. Game data is kept outside the repository, in a directory that holds `baseq2/`; export its path as PINS_BASEDIR. It must never be copied into the repository, committed or uploaded. Keep the pin store outside the repository.
 
 Step 1. Land the branch: done; `metal-port-harness` was merged to main.
 
@@ -23,6 +24,5 @@ Limits
 - Ray tracing needs T1 and T2 hardware. On this VM, do only what the manifest marks T0.
 - If SDL3 or any other tool is missing, report it and stop that card. Do not install anything.
 - Do not change the savegame format, the network protocol or a module API.
-- RTA waits for the owner. Do not close it yourself.
 
-Report when you stop: the pull request for the branch, the id filed for each manifest key, each card finished with its pull request, and everything blocked, saying whether it waits on hardware or on the owner.
+Report when you stop: the pull request for the branch, the id filed for each manifest key, each card finished with its pull request, and everything blocked, with the reason.
