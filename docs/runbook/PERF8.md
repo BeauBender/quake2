@@ -4,7 +4,8 @@ Card: PERF8 (#1156). It asks for shards of `check-ci-map`, `check-bench` and
 `check-ref-metal`. Three slices do less work instead: the first in `check-ci-map` and
 `check-ci-parity`, the second in `check-ref-metal` ("Slice 2" below), the third in `check-bench`
 ("Slice 3" below). A fourth only counts repeated gates ("Slice 4"), and a fifth is about the order
-of the checks, `check-ci-map` again, `check-ios` and `check-bench-quake2` ("Slice 5"). The cases and the mutants
+of the checks, `check-ci-map` again, `check-ios` and `check-bench-quake2` ("Slice 5"). The cases
+and the mutants
 are the same, but for what slices 2 and 3 add: one case and one mutant in `check-ci-map`, in
 `check-ref-metal` the self-check of `cco`, and in `check-bench` the tests of its new runner, one
 case and 20 mutants. The shards are not made, and the card stays open.
@@ -375,9 +376,16 @@ The median of the three quiet gates was 1,651 s (8 CPUs, four checks at a time).
 `gate_first` in `scripts/test.sh` was written when other checks were the long ones.
 `check-bounded-run`, `check-bench-quake2`, `check-scenario-parsers` and `check-unit-sanitizers`,
 220 to 560 s each, were not in it. They started late, by their names, and at the end of the gate one
-of them ran beside idle slots. The list now has the long checks of those three gates, the longest
-first. The scheduler itself is as it was. `check-gate-quick` had the length of the old list as a
-number and counts the list now.
+of them ran beside idle slots. The list has ten names, as before: the longest checks that their
+names do not start early, `check-video-menu`, which its name would start last, and
+`check-identity-env`. The scheduler itself is as it was.
+
+`check-gate-parallel` stands first. The three gates left out its mutants (116 s); a gate that runs
+them, as one for a change of `scripts/test.sh` does, has it for 650 s.
+
+A list of 18 names was tried first, and `check-gate-parallel` failed with it: it makes gates with a
+fake of each name in the list, and one of its cases looks for a line among a gate's last 40. Another
+of its cases needs `check-identity-env` in the list.
 
 A replay of the scheduler on the recorded seconds of each check gives 1,593 s for the third gate, as
 that gate's own line does, and 1,564 and 1,855 s for the other two. In each, slots stand idle at the
@@ -435,9 +443,21 @@ mutant ran:
 | `check-ios` | 707 s | 434 s | 261 s | 227 s |
 | `check-bench-quake2` | 405 s | 367 s | 155 s | 151 s |
 
-The replay with the new order and these checks shortened in proportion gives 1,331, 1,642 and
-1,423 s for the three gates, so a median of about 1,420 s. This is an estimate: no whole gate was run
-for this slice.
+A second run of the three, two at a time, took 206, 446 and 324 s. `check-bench-quake2` gains little
+processor time, so most of its difference is waits not made, and one run each does not say how much.
+
+The three gates left out the mutants of `check-ios` too; so run, it took 427 s, and 572 to 635 s in
+the gates. The replay, in seconds for the three gates:
+
+| | Gate 1 | Gate 2 | Gate 3 | Median |
+| --- | --- | --- | --- | --- |
+| As it was | 1,566 | 1,930 | 1,651 | 1,651 |
+| The new order alone | 1,482 | 1,820 | 1,573 | 1,573 |
+| With the shorter checks | 1,344 | 1,655 | 1,439 | 1,439 |
+| With them, and the mutants of `check-gate-parallel` and `check-bench-entry` | 1,491 | 1,798 | 1,584 | 1,584 |
+
+The sum of the checks' seconds falls by 535 to 654 s. These are estimates: no whole gate was run for
+this slice.
 
 ### Limits
 
