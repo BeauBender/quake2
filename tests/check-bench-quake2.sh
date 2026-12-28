@@ -1986,6 +1986,7 @@ done
 # appended (not replacing the first), no verdict recorded empty, a log that
 # failed read for the lines it printed first, and a case
 # without bundle=1 given a Game Mode line
+_bs='' _bw=bundle_build_test # (which the real run calls itself)
 for mu in 's/_qr_bin=\$_qr_home\/quake2/_qr_bin=$_qr_d\/release\/quake2/@the bundle engine not run@the engine was not the bundle'"'"'s' \
 	's/^[[:space:]]*echo off$/echo on/@an off log read as on@a log with the status off is not off' \
 	's/^[[:space:]]*echo unknown$/echo on/@an unknown log read as on@a log with only '"'"'paused'"'"' is not unknown' \
@@ -2021,6 +2022,15 @@ for mu in 's/_qr_bin=\$_qr_home\/quake2/_qr_bin=$_qr_d\/release\/quake2/@the bun
 	'a game_mode=1 run was accepted'* | 'a pre-warm piece was asked'*) _mp=bt_held ;;
 	*) _mp=bt_status ;;
 	esac
+	# one mutant of each part is judged by bundle_test alone, with no part first: the others cannot see
+	# that bundle_test, which judges the real adapter, lost the part (after the loop: each part has one)
+	case $_ml in
+	'an off log read as on' | 'a second verdict appended' | 'the Game Mode line in every case' | 'game_mode=1 not held')
+		_bw="$_bw $_mp"
+		_mp=:
+		;;
+	*) _bs="$_bs ${_mp%% *}" ;;
+	esac
 	# run inside the check's own temp directory: a mutated quoting that
 	# redirects to a literal name (FIX385) writes there, not into the checkout
 	# shellcheck disable=SC2086 # a function and its argument
@@ -2038,6 +2048,9 @@ for mu in 's/_qr_bin=\$_qr_home\/quake2/_qr_bin=$_qr_d\/release\/quake2/@the bun
 		echo "$me: mutant ($_ml): caught by the bundle tests ($_mw)"
 	fi
 	unset Q2H_ROOT
+done
+for _mp in $_bs; do
+	case " $_bw " in *" $_mp "*) ;; *) bad "no bundle mutant of $_mp is judged by the whole bundle_test" ;; esac
 done
 # the library mutants (FIX363), <file under scripts/bench>@<sed>@<what>@<the
 # fault the tests must say>: release/'s library read for a bundle run,
