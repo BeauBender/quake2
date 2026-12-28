@@ -16,6 +16,10 @@
 #   timeout   the command with an option, a number or a variable
 #   ps        the command with an option, a variable or one of a fixed list of
 #             letters (ax, aux, eww, p 1 ...), or "ps" in a list
+#   setpgrp   setpgrp or setpgid as a whole word, in C text and prose too
+#   waitpid   that word, likewise
+#   group-kill  killpg with any signal, and kill with KILL or 9 on a negative
+#             pid or with a negative signal, as shell, perl, C or Python has it
 #   retry     a loop that runs a mutant or a case again because its first
 #             answer may be a matter of timing, marked on its line with a
 #             comment whose first word is retry-loop. No pattern finds such a
@@ -23,7 +27,8 @@
 #             change has to ask for the mark.
 # A use counts inside a string too, since planted scripts are strings. A
 # comment does not count, but for that mark. What the patterns miss:
-# docs/runbook/FIX350.md.
+# docs/runbook/FIX350.md. setpgrp, waitpid and group-kill are the supervisor's
+# work (decision 1 there, TASK307): their lines have to give a reason.
 #
 # Refused: a count above its line (no line is 0), a line of a file that is
 # gone or no longer counted, a line that is malformed, out of order or there
@@ -151,18 +156,23 @@ judge() {
 		name[4] = "ps"; re[4] = w "ps(" b "(-|" qt "?[$]|p[ \t]*" qt "?[0-9$]|(a?u?xu?e?w?w?[fjlmo]*|u|ew?w?|ww?)($|[^A-Za-z0-9_]))|" qt "[ \t]*,)"
 		name[5] = "sleep"; re[5] = w "slee[p]([(]|" b "([0-9.$%`\"" sq "\\\\]|--|inf(inity)?($|[^A-Za-z0-9_]))|" qt "[ \t]*,)|[.]slee[p]" b "[(]"
 		name[6] = "timeout"; re[6] = w "timeout" b "(-|[.]?[0-9]|" qt "?[$])"
-		for (i = 1; i <= 6; i++) any = any (i > 1 ? "|" : "") "(" re[i] ")"
-		name[7] = "retry"; mark = "#[ \t]*retry-loo[p]($|[^A-Za-z0-9_-])"
+		name[7] = "setpg" "rp"; re[7] = w "setp[g](rp|id)($|[^A-Za-z0-9_])"
+		name[8] = "wait" "pid"; re[8] = w "waitpi[d]($|[^A-Za-z0-9_])"
+		k9 = "(SIG)?(KILL|0*9)" qt "?"
+		name[9] = "group-kill"; re[9] = w "(kill[p]g($|[^A-Za-z0-9_])|kil[l](" b "-([sn][ \t]*)?" k9 "(" b "--)?" b "[\\\\]?" qt "?-[$0-9{(]|[ \t(]+" qt "?(" k9 "[ \t]*(=>|,)[ \t]*-|-" k9 "[ \t]*(=>|,))|[ \t]*[(][ \t]*-[^,;]*,[ \t]*(signal[.])?" k9 "))"
+		for (i = 1; i <= 9; i++) any = any (i > 1 ? "|" : "") "(" re[i] ")"
+		name[10] = "retry"; mark = "#[ \t]*retry-loo[p]($|[^A-Za-z0-9_-])"
 		for (i = 2; i < ARGC; i++) here[ARGV[i]] = 1
 	}
 	FILENAME == base {
 		if ($0 ~ /^#/) next
 		key = $1 " " $2
 		why = index($0, " # ") ? substr($0, index($0, " # ")) : ""
-		for (i = 7; i > 0; i--) if (name[i] == $2) break
+		for (i = 10; i > 0; i--) if (name[i] == $2) break
 		if (!i || $3 !~ /^[1-9][0-9]*$/ || (NF > 3 && $4 != "#")) {
 			bad(base " line " FNR " is not \"<file> <primitive> <count> # <reason>\""); next
 		}
+		if (i >= 7 && i <= 9 && why !~ /# *[^ ]/) { bad(base " line " FNR ": " key " gives no reason: add \" # <reason>\"") }
 		if (key <= last) { bad(base " line " FNR ": " key " is there twice or out of order (LC_ALL=C sort)"); next }
 		last = key; old[key] = $3; reason[key] = why
 		if (!($1 in here) && !($1 in gone)) {
@@ -171,21 +181,21 @@ judge() {
 		}
 		next
 	}
-	/SECOND|alarm|date|ps|retry-|sleep|timeout/ {
+	/SECOND|alarm|date|kill|ps|retry-|setpg|sleep|timeout|waitpi[d]/ {
 		if (k = count($0, mark)) new[FILENAME " retry"] += k
 		if (/^[ \t]*#/) next
 		gsub(/\\[nt]/, " ") # printf "\tcommand"
 		if ($0 !~ any) next # (code is slow)
 		s = code($0)
-		for (i = 1; i <= 6; i++) if (k = count(s, re[i])) new[FILENAME " " name[i]] += k
+		for (i = 1; i <= 9; i++) if (k = count(s, re[i])) new[FILENAME " " name[i]] += k
 	}
 	END {
-		for (f = 2; f < ARGC; f++) for (i = 1; i <= 7; i++) {
+		for (f = 2; f < ARGC; f++) for (i = 1; i <= 10; i++) {
 			key = ARGV[f] " " name[i]; n = new[key] + 0; o = old[key] + 0
 			if (mode == "list") { if (n) print key, n }
 			else if (n > o) {
 				bad(ARGV[f] ": " name[i] ": " o " -> " n)
-				print "  End on an event instead (decision 4 of docs/decisions/0016-harness-supervision.md),"
+				print (i >= 7 && i <= 9 ? "  Leave it to scripts/lib/supervise.c (decision 1" : "  End on an event instead (decision 4") " of docs/decisions/0016-harness-supervision.md),"
 				print "  or set this line of " base " in the same change, with the reason:"
 				print "  " key " " n " # <reason>"
 			} else if (n < o) {
@@ -207,6 +217,8 @@ die() {
 
 # ---- the self-test ---------------------------------------------------------
 sl=sle sc=SECO al=ala da=dat p=p ti=time
+pg=setpg wp=wait ki=kil
+pg=${pg}rp wp=${wp}pid ki=${ki}l
 sl=${sl}ep sc=${sc}NDS al=${al}rm da=${da}e p=${p}s ti=${ti}out
 
 rl=retry-
@@ -253,14 +265,17 @@ rm -r "${tmp:?}/good/scripts/zz" "$tmp/good/tests/zz.sh" "$tmp/good/tests/check-
 	printf '%s\n' "$p \$x; $p aux; $p ux; $p x; $p u; $p e; $p eww 1; $p ww 1; $p p\$x" "while :; do $rl: why" "$rl" "x #${rl#* }"
 	printf '%s\n' "# $sl 1" "x # $sl 1" "x	# $sl 1" "x;# $sl 1" "(# $sl 1" "echo 'a\\' # $sl 1" "null-$sl 1" "\$$sl 1" "the $sl ended" "the $sl information"
 	printf '%s\n' "X_$sc=3" "${sc}_x=3" "${al}_case 3" "an $al shifted" "--$ti 5" "the $ti of 5" "a ${rl#* }" "$rl-x"
+	printf '%s\n' "perl -e '$pg; $pg(0, 0)'" "os.${pg%rp}id(0, 0)" "$wp(\$p, 0); $wp \$p, 0" "os.${ki}pg(p, 15)" "$ki -KILL -- -\$p; $ki -9 -\$p; $ki -s KILL -- \"-\$p\""
+	printf '%s\n' "$ki KILL => -\$\$" "$ki 'KILL', -\$p; $ki(9, -\$p); $ki -9, \$p; $ki '-KILL' => \$p" "$ki(-pid, SIGKILL); os.$ki(-p, signal.SIGKILL)"
+	printf '%s\n' "# $pg $wp" "x$pg ${wp}s" "$ki -KILL \"\$p\"; $ki -9 1; $ki KILL => \$p; $ki(p, SIGKILL)" "$ki -TERM -- -\$p; $ki -0 -- -\$p; $ki TERM => -\$p" "wait \"\$p\""
 	printf '%s\n' "$da +%Y" "no $da (+%s)" "$da; x +%s" "$da -u; x +%s" "$da | x +%s" "no $p answer" "the $p we use" "$p axis" "$p use"
 } > "$tmp/good/tests/check-zz-forms.sh"
 : > "$tmp/good/$base"
 judge "$tmp/good" list | grep '^tests/check-zz-forms.sh ' | cut -d' ' -f2- | tr '\n' ' ' > "$tmp/out" || :
-want="$sc 2 $al 4 $da+%s 6 $p 16 $sl 18 $ti 5 retry 3 "
+want="$sc 2 $al 4 $da+%s 6 $p 16 $sl 18 $ti 5 $pg 3 $wp 2 group-kill 11 retry 3 "
 [ "$(cat "$tmp/out")" = "$want" ] || die "the spellings were not counted as $want"
 rm "$tmp/good/tests/check-zz-forms.sh"
-judge "$tmp/good" list | sort > "$tmp/lines"
+judge "$tmp/good" list | sed -E "s/ ($pg|$wp|group-kill) [0-9]+\$/& # why/" | sort > "$tmp/lines"
 cp "$tmp/lines" "$tmp/good/$base"
 br=$(sed -n "s|^$b retry ||p" "$tmp/lines") br=${br:-0}
 bn=$(sed -n "s|^$b $sl ||p" "$tmp/lines") bn=${bn:-0}
@@ -298,6 +313,12 @@ whole() {
 	case_ raised refused "$a: $sl: 1 -> 2" 'echo "$sl 1" >> "$a"'
 	case_ raised-script refused "$s: $p: 1 -> 2" 'printf "\n$p -o stat= -p 1\n" >> "$s"'
 	case_ retry-loop refused "$b: retry: $br -> $((br + 1))" 'printf "\nwhile :; do $rl: the first run may pass by luck\n" >> "$b"'
+	case_ date-bound refused "$a: $da+%s: 0 -> 1" 'echo "[ \$((\$($da +%s) - t)) -ge 3 ]" >> "$a"'
+	case_ group-heredoc refused "$a: $pg: 0 -> 1" 'printf "%s\n" "perl - << \"EOF\"" "$pg;" EOF >> "$a"'
+	case_ group-kill refused "$a: group-kill: 0 -> 1" 'echo "$ki KILL => -\$\$;" >> "$a"'
+	case_ wait-by-hand refused "$a: $wp: 0 -> 1" 'echo "$wp(\$p, 0);" >> "$a"'
+	case_ group-no-reason refused "$a $pg gives no reason" 'echo "$a $pg 1 # " | cat "$tmp/lines" - | sort > "$base"; echo "$pg;" >> "$a"'
+	case_ group-reason passes "" 'echo "$a $pg 1 # why" | cat "$tmp/lines" - | sort > "$base"; echo "$pg;" >> "$a"'
 	case_ moved refused "$b: $sl: $bn -> $((bn + 1))" ': > "$a"; printf "\n$sl 1\n" >> "$b"'
 	case_ line-deleted refused "$a: $sl: 0 -> 1" 'grep -v "^$a $sl " "$tmp/lines" > "$base"'
 	case_ file-gone refused "$a is in $base but is gone" 'rm "$a"'
