@@ -33,24 +33,29 @@ selector said `every harness check (0)` and exited 0. So a full disk did make it
 
 The callers take a non-zero selector as a doubt:
 
-- `scripts/test.sh:361` (every path) and `:372` (the changed paths) set `gate_why`, and every
-  check runs. At `:381` (the mutants) no mutant is left out.
-- `scripts/ci-checks.sh:139` goes to `ok=0` at `:150`, and from `:182` every check of the list
-  runs. At `:157` and `:164` no mutant is left out.
+- `scripts/test.sh:445` (every path) and `:455` (the changed paths) set `gate_why`, and every
+  check runs. At `:464` (the mutants) no mutant is left out.
+- `scripts/ci-checks.sh:168` goes to `ok=0` at `:180`, and from `:212` every check of the list
+  runs. At `:194` and `:198` no mutant is left out.
+
+A map line whose kind is not spelled as in the grammar (`Fast check-x.sh`, `nightly ...`) ends
+the selector with exit 2 too. It took a kind in any letter case before, and a check on a
+`Fast` line was then in a group that no job runs.
 
 ## The trace: which self-test reads another one's file
 
-Found by reading the six checks, their helpers and the file lists of their mutants. Lines
-are those of this branch.
+Found by reading the checks of the harness group, their helpers and the file lists of their
+mutants. Lines are those of 2026-12-27; the last two checks came with PERF20.
 
 | Self-test | Files it takes from `tests/` | Other self-tests it reads |
 | --- | --- | --- |
-| `check-metalfx-report` | itself (`:1278`, `:1288`) and `tests/metalfx-report-helper.py` (`:60`). Its trees copy from `scripts/` (`:302`, `:304`, `:787`, `:788`, `:901`, `:902`) | none |
-| `check-bench` | itself (`:867`). Its mutants copy `scripts/bench/` and `scripts/lib/` (`:3933`, `:3938`). The older trees it takes from git hold `scripts` alone (`:1908`, `:1925`) | none: `check-bounded-run`, `check-require-guards` and `check-bench-entry` are named in comments (`:3978`, `:1965`, `:197`) |
-| `check-bounded-run` | `tests/lib/proc.sh` (`:1326`). Its guard lists `scripts` (`:395`) and its trees copy `scripts` (`:448`, `:1567`) | none: `check-bench` is named in a comment (`:1864`) |
-| `check-gate-parallel` | itself (`:1745`, `:1771`, `:1987`) and `tests/lib/proc.sh` (`:169`, `:1986`). `tests/check-*.sh` is text it looks for in `scripts/test.sh` (`:659`). The checks in its tree are fakes it writes (`:835`, `:839`) | none: `check-bench` is named in a comment (`:110`) |
-| `check-require-guards` | every `tests/check-*.sh`, to count the guards (`:256`). Links to all of `tests/` in each mutant's tree (`:391`) | all five. It also runs `check-bench.sh` (`:107` to `:112`) and mutates it (`:459`, `:475`) |
-| `check-bench-entry` | itself (`:1261`). The checks in its tree are fakes it writes (`:426`, `:431`) | none: `check-bench` is named in comments (`:101`, `:136`) |
+| `check-metalfx-report` | itself (`:1487`, `:1497`, `:1506`) and `tests/metalfx-report-helper.py` (`:82`). It works in a copy of the files it lists (`:56`, `:78`), and its trees copy from `scripts/` there (`:351`, `:354`, `:847`, `:848`, `:962`, `:963`) | none |
+| `check-bench` | itself (`:1317`, `:5344`, `:5454`, `:5525`, `:5746`) and `tests/lib/cases.sh` (`:5453`). Its mutants copy `scripts/bench/` and `scripts/lib/` (`:5644`, `:5649`). The older trees it takes from git hold `scripts` alone (`:2713`) | none: `check-bounded-run`, `check-require-guards` and `check-bench-entry` are named in comments (`:5790`, `:2788`, `:270`) |
+| `check-bounded-run` | itself (`:189`, `:1313`, `:1642`), `tests/lib/proc.sh` (`:1632`) and `tests/lib/cases.sh` (`:1641`). It copies the files it lists (`:143`, `:1326`). Its guard lists `scripts` (`:444`) and its trees copy `scripts` (`:498`, `:1876`) | none: `check-bench` is named in a comment (`:2202`) |
+| `check-gate-parallel` | itself (`:1799`, `:1825`, `:2050`) and `tests/lib/proc.sh` (`:175`, `:2049`). `tests/check-*.sh` is text it looks for in `scripts/test.sh` (`:713`). The checks in its tree are fakes it writes (`:888`, `:891`) | none: `check-bench` is named in a comment (`:115`) |
+| `check-require-guards` | every `tests/check-*.sh`, to count the guards (`:305`). Links to all of `tests/` in each mutant's tree (`:535`) | all seven. It also runs `check-bench.sh` (`:121` to `:126`) and mutates it (`:614`, `:632`) |
+| `check-bench-entry` | itself (`:1264`). The checks in its tree are fakes it writes (`:427`, `:432`) | none: `check-bench` is named in comments (`:101`, `:136`) |
+| `check-release-mac`, `check-mac-download` | `tests/lib/listed.sh` (`:55`, `:73`), which copies the files that the map lists for the check, itself among them, and the check works in that copy | none |
 
 So `check-require-guards` is the one reader. The map already had its lines: `harness
 check-require-guards.sh tests/*`, and a `mutants` line for `tests/check-bench.sh`.
@@ -119,6 +124,7 @@ host, which ran other work too: 232 s, for 120 s. With its mutants left out it t
 ## Left
 
 - The gate's time on a head that changes only a self-test, before and after, is not measured.
-- `scripts/test.sh` was not run on this branch by its author; the merge gate runs it.
-- The trace by name in `tests/check-ci-map.sh` does not see a reader that builds the name or
-  uses a glob. The nightly run of every check is the backstop, as for every glob of the map.
+- The trace by name in `tests/check-ci-map.sh` covers the first six checks of the table, and does
+  not see a reader that builds the name or uses a glob. Since TASK271 four of them also print
+  the files of their mutants (`--mutant-inputs`), which it compares with the map. The nightly
+  run of every check is the backstop for the rest.
