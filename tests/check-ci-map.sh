@@ -2449,7 +2449,7 @@ for p in $(printf '%s\n' $short | sort -u); do
 	case " $whole " in *" $p "*) ;; *) bad "no mutant of $p is judged by the whole of the cases (whole:$p)" ;; esac
 done
 # PERF8: a case line whose status goes nowhere
-mut tests/check-ci-map.sh '	expect docs "" "$(sel "$s" "$m" harness "$l")" || cf=1' '	expect docs "" "$(sel "$s" "$m" harness "$l")"'
+mut tests/check-ci-map.sh '	expect unmapped-top "$HALL" "$(sel "$s" "$m" harness "$l")" || cf=1' '	expect unmapped-top "$HALL" "$(sel "$s" "$m" harness "$l")"'
 refused case-status-dropped static "drops the status of a case"
 smut() {
 	local o st=0
