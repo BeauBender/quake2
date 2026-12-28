@@ -4317,7 +4317,8 @@ t_store() {
 	[ "$_st" -eq 0 ] || bad "store: baseline put failed (status $_st): $(cat "${E:?}/err")"
 	_want="baseline=stored case=null-sleep inputs=$IA host=$TOK runs=3
 metric=frames n=3 median=3 p90=3 min=3 max=3
-metric=ms n=3 median=11 p90=12 min=10 max=12"
+metric=ms n=3 median=11 p90=12 min=10 max=12
+record case=null-sleep case_hash=$CH commit=$cA runs=3 metric=ms median=11 quiet=yes game_mode=none"
 	[ "$_out" = "$_want" ] || bad "store: put printed: $_out"
 	_d=${E:?}/home/.cache/zzqrepo-bench/$TOK/$IA/null-sleep/$CH
 	[ "$(ls "${_d:?}/set-1" | grep -c '^r-.*\.run$')" -eq 3 ] || bad "store: not three run files in <store>/<host>/<inputs>/<case>/<case-hash>/set-1/ under \$HOME/.cache/<repo>-bench"
@@ -4340,6 +4341,8 @@ metric=ms n=3 median=11 p90=12 min=10 max=12"
 	B baseline get null-sleep "$cA" > "${E:?}/get" || bad "store: baseline get found nothing"
 	[ "$(sed -n 1p "${E:?}/get")" = "baseline=present case=null-sleep inputs=$IA host=$TOK runs=3" ] || bad "store: get printed: $(sed -n 1p "${E:?}/get")"
 	grep -qx 'metric=ms n=3 median=11 p90=12 min=10 max=12' "${E:?}/get" || bad "store: get gave other statistics"
+	for _f in "${_d:?}"/set-1/r-*.run; do echo pre.game_mode=on >> "$_f"; done
+	B baseline get null-sleep "$cA" | grep '^record .* median=11 quiet=yes game_mode=on$' > /dev/null || bad "store: the record does not say the runs' pre.game_mode"
 	B baseline runs null-sleep "$cA" > "${E:?}/runs" || bad "store: baseline runs found nothing"
 	for _k in 1 2 3; do printf '%s\n' "${_d:?}"/set-1/r-*-"$_k".run; done | cmp -s - "${E:?}/runs" || bad "store: baseline runs printed: $(cat "${E:?}/runs")"
 	_st=0

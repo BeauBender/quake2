@@ -57,6 +57,7 @@ ships with releases; `docs/` (this directory) is for working on the code.
 |---|---|---|
 | `card-acceptance-pr.yml` | A pull request that is opened, edited, pushed to or reopened | Red until every criterion of the card it closes has a verdict ([record 0015](decisions/0015-acceptance-verdicts.md)) |
 | `card-acceptance.yml` | An issue that is closed | Reopens a card closed as completed that has a criterion without a verdict (record 0015) |
+| `card-command.yml` | An issue that is opened or edited | Comments once on an open card that needs hardware when its criteria name no command, or one that is not on `main` (record 0015) |
 | `card-close-labels.yml` | An issue that the owner closes | Sets the labels of a closed card (see "Card labels" above) |
 | `ci-capacity-rerun.yml` | A finished run of `macos.yml` | Runs the failed jobs again when no hosted runner took them, at most 10 times ([PERF9](runbook/PERF9.md)) |
 | `cppcheck.yml` | A pull request that is opened or pushed to, a push to `main` | Cppcheck |

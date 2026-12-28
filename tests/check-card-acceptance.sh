@@ -18,6 +18,15 @@
 #             title with no card id at its front pass; text holding shell syntax
 #             never runs, and what is printed is printable ASCII, with no
 #             workflow command;
+#   record    a ticked criterion with "(bench: <case>)" is refused with no
+#             record line of the runner, with one of another case, another
+#             case text, not quiet, without Game Mode where the case asks for
+#             it, or with a part missing, and for a case that is not here;
+#             it passes with a good one, and unticked it is as before (TASK373);
+#   command   the command mode: an open card with a hardware label whose
+#             criteria name no command and no reason, or a script or a case
+#             that is not here, gets one comment, and none again for the same
+#             findings, unless the earlier one is not the workflow's own;
 #   refs      the refs mode against pull-request bodies: every closing
 #             keyword form, "#N" and "REPO#N", another repository's
 #             number, a number glued to a word, duplicates;
@@ -85,6 +94,7 @@ script=scripts/card-acceptance.sh
 wf=.github/workflows/card-acceptance.yml
 wfpr=.github/workflows/card-acceptance-pr.yml
 wfcl=.github/workflows/card-close-labels.yml
+wfcmd=.github/workflows/card-command.yml
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/cardacc-check.XXXXXX")
 chmod 700 "${tmp:?}"
 # A shell error must not exit 0 (bash 3.2 loses the status in an EXIT trap).
@@ -92,7 +102,7 @@ _ok=0
 trap 'rm -rf "${tmp:?}"; [ "${_ok:-}" = 1 ] || exit 1' EXIT
 trap 'exit 1' HUP INT TERM
 
-for f in "$script" "$wf" "$wfpr" "$wfcl"; do
+for f in "$script" "$wf" "$wfpr" "$wfcl" "$wfcmd"; do
 	[ -f "$f" ] || { echo "$me: missing $f" >&2; exit 1; }
 done
 fails=0
@@ -285,8 +295,70 @@ Nothing to accept.
 }
 parse_cases "$script" || true
 
+# ── record ──────────────────────────────────────────────────────────────
+# A mutant runs from a tree of its own that has what the script looks up.
+mkdir -p "$tmp/root/scripts"
+ln -s "$PWD/scripts/bench" "$PWD/scripts/pins.sh" "$PWD/scripts/lib" "$tmp/root/scripts/"
+# gmcase asks for Game Mode, null-sleep does not.
+gmcase=preset-5k-stock
+hash_of() { sh scripts/bench/bench.sh case "$1" | sed -n '1s/.* hash=//p'; }
+gmhash=$(hash_of "$gmcase")
+nullhash=$(hash_of null-sleep)
+sha=0123456789abcdef0123456789abcdef01234567
+good="record case=$gmcase case_hash=$gmhash commit=$sha runs=3 metric=fps median=61.5 quiet=yes game_mode=on"
+nullrec="record case=null-sleep case_hash=$nullhash commit=$sha runs=3 metric=ms median=11 quiet=yes game_mode=none"
+# recase SCRIPT TAG RC WHY TEXT: a ticked criterion for gmcase with TEXT under
+# it; a refusal holds WHY.
+recase()
+{
+	_want=
+	[ "$3" = 0 ] || _want=2
+	expect "$1" "$2" "$3" "$_want" "## Acceptance criteria
+- [x] fast enough (bench: $gmcase)
+$5" || return 1
+	grep -qF -- "$4" "$tmp/out" && return 0
+	[ "$3" = 0 ] && return 0
+	[ "$1" = "$script" ] && bad "record: $2: no '$4' in: $(cat "$tmp/out")"
+	return 1
+}
+record_cases()
+{
+	s=$1 r=0
+	recase "$s" rec-good 0 '' "  $good" || r=1
+	recase "$s" rec-good-code 0 '' "  - \`$good\`" || r=1
+	recase "$s" rec-second-good 0 '' "  $nullrec
+  $good" || r=1
+	recase "$s" rec-none 1 "no record of the case $gmcase" '  61 fps, measured' || r=1
+	recase "$s" rec-not-under-it 1 "no record of the case $gmcase" "- [x] another
+  $good" || r=1
+	recase "$s" rec-other-case 1 "no record of the case $gmcase" "  $nullrec" || r=1
+	recase "$s" rec-other-text 1 'another text of the case' "  $(echo "$good" | sed "s/$gmhash/$nullhash/")" || r=1
+	recase "$s" rec-game-mode-off 1 'does not say game_mode=on' "  $(echo "$good" | sed 's/mode=on/mode=off/')" || r=1
+	recase "$s" rec-game-mode-gone 1 'does not say game_mode=on' "  $(echo "$good" | sed 's/ game_mode=on//')" || r=1
+	recase "$s" rec-not-quiet 1 'does not say quiet=yes' "  $(echo "$good" | sed 's/quiet=yes/quiet=no/')" || r=1
+	recase "$s" rec-short-commit 1 'no full commit' "  $(echo "$good" | sed "s/$sha/0123456/")" || r=1
+	recase "$s" rec-no-median 1 'lacks the runs' "  $(echo "$good" | sed 's/median=61.5/median=none/')" || r=1
+	expect "$s" rec-no-game-mode-needed 0 '' "## Acceptance criteria
+- [x] (bench: null-sleep)
+  $nullrec" || r=1
+	expect "$s" rec-unticked 1 2 "## Acceptance criteria
+- [ ] (bench: $gmcase)
+- [ ] (bench: $gmcase), moved to #7
+- [x] a tick with no marker" || r=1
+	expect "$s" rec-two-cases 1 2 "## Acceptance criteria
+- [x] (bench: null-sleep) and (bench: $gmcase)
+  $nullrec" || r=1
+	expect "$s" rec-bad-names 1 '2 3 4' "## Acceptance criteria
+- [x] (bench: no-such-case) $good
+- [x] (Bench: two words) $good
+- [x] (bench: ../cases/$gmcase) $good
+- [x] the form \`(bench: <case>)\` itself" || r=1
+	return $r
+}
+record_cases "$script" || true
+
 # usage errors
-for args in "" "title" "title $tmp/none" "check" "check $tmp/none" "refs" "closed 1" "pr" "nope x"; do
+for args in "" "title" "title $tmp/none" "check" "check $tmp/none" "refs" "closed 1" "command" "pr" "nope x"; do
 	rc=0
 	# shellcheck disable=SC2086 # the words are the arguments
 	sh "$script" $args > /dev/null 2>&1 || rc=$?
@@ -433,6 +505,9 @@ case "$1 $2" in
 	[ "$path" = --paginate ] && path=$3
 	n=${path##*/}
 	case $path in
+	*/comments) n=${path%/comments}; n=${n##*/}
+		case "$*" in *'select(.user.login == "github-actions[bot]")'*) cat "$SRV/$n/comments" 2>/dev/null ;; *) cat "$SRV/$n/comments" "$SRV/$n/others" 2>/dev/null ;; esac
+		exit 0 ;;
 	*/labels) n=${path%/labels}; n=${n##*/}; cat "$SRV/$n/labels" 2>/dev/null; exit 0 ;;
 	*/pulls/*)
 		case "$*" in
@@ -618,6 +693,62 @@ served 57 '' 'Closes #2'
 served 58 'FIX1: the change, in words' 'Closes #10'
 pr_cases "$script" || true
 
+# ── command ─────────────────────────────────────────────────────────────
+serve 20 open state:backlog,requires:physical-gpu '## Scope
+Run scripts/pins.sh
+## Acceptance criteria
+- [ ] it is fast @someone'
+serve 21 open state:backlog,requires:ios-device "## Acceptance
+- [ ] fast (bench: $gmcase)
+- [ ] same picture: scripts/pins.sh compare"
+serve 22 open state:backlog,requires:tvos-device '## Acceptance
+- [ ] a person looks; no command: only a hand on the remote shows it'
+serve 23 open state:backlog,requires:apple7-mac '## Acceptance
+- [ ] fast (bench: no-such-case)
+```
+scripts/no-such.sh; tests/../scripts/pins.sh $(touch '"$tmp"'/pwned4)
+```'
+serve 24 open state:backlog,requires:none "$open_body"
+serve 25 open requires:physical-gpu "$open_body"
+serve 26 closed state:done,requires:physical-gpu "$open_body"
+serve 27 open state:backlog,requires:physical-gpu '## Acceptance
+- [ ] no command:'
+# told SCRIPT N TEXT: card N gets one comment that holds TEXT.
+told()
+{
+	run "$1" command "$2"
+	[ "$rc" = 0 ] && [ "$(grep -c '^issue ' "$tmp/srv/log")" = 1 ] &&
+		logged "^issue comment $2 --body-file" && grep -qF -- "$3" "$tmp/srv/comment" && return 0
+	[ "$1" = "$script" ] && bad "command: $2: exit $rc, no '$3': $(cat "$tmp/srv/log" "$tmp/out" | tr '\n' '|')"
+	return 1
+}
+command_cases()
+{
+	s=$1 r=0
+	rm -f "$tmp"/srv/*/comments "$tmp"/srv/*/others
+	told "$s" 27 'they name no command and give no reason' || r=1
+	told "$s" 23 'no benchmark case `no-such-case`' || r=1
+	told "$s" 23 'no script `scripts/no-such.sh`' || r=1
+	told "$s" 20 'they name no command and give no reason' || r=1
+	# told again only for other findings, or when another person wrote it
+	cp "$tmp/srv/comment" "$tmp/srv/20/others" 2>/dev/null || return 1
+	told "$s" 20 'they name no command' || r=1
+	cp "$tmp/srv/20/others" "$tmp/srv/20/comments"
+	cp "$tmp/srv/20/others" "$tmp/srv/23/comments"
+	told "$s" 23 'no-such-case' || r=1
+	for c in 20 21 22 24 25 26; do
+		run "$s" command "$c"
+		if [ "$rc" != 0 ] || logged '^issue ' || logged '^stdin-read'; then
+			[ "$s" = "$script" ] && bad "command: $c: exit $rc, log: $(tr '\n' '|' < "$tmp/srv/log")"
+			r=1
+		fi
+	done
+	if [ -e "$tmp/pwned4" ]; then bad "command: text from a card was run"; fi
+	return $r
+}
+command_cases "$script" || true
+rm -f "$tmp"/srv/20/comments
+
 # ── failure matrix ──────────────────────────────────────────────────────
 # Each gh call fails in turn, in both modes (FIX203, AR-01): the mode must
 # exit non-zero, print the one line "card-acceptance: <name> failed", and make
@@ -659,6 +790,9 @@ pr 51|*issues/2 --jq .body*|1|the body read of #2
 pr 51|*/labels*|1|the labels read of #2
 pr 51|*has(*|2|the issue read of #4
 pr 51|*/labels*|2|the labels read of #4
+command 20|*--jq .state*|1|the state read of #20
+command 20|*/comments*|1|the comments read of #20
+command 20|issue comment*|1|the comment on #20
 closed 8 completed|*has(*|0|the issue read of #8 (neither true nor false)
 ROWS
 	fail_glob='' fail_n=1
@@ -674,6 +808,10 @@ has "$wf" 'on:'
 has "$wf" '  issues:'
 has "$wf" '    types: [closed]'
 has "$wf" '        scripts/card-acceptance.sh closed "$N" "$REASON"'
+has "$wfcmd" '    types: [opened, edited]'
+has "$wfcmd" '        scripts/card-acceptance.sh command "$N"'
+has "$wfcmd" '      issues: write'
+[ "$(lines "$wfcmd" | grep -c ': write')" = 1 ] || bad "workflow: $wfcmd asks for more than one write permission"
 # The pull-request workflow, whole: what is not in this text is refused.
 cat > "$tmp/wfpr_want" <<'EOF'
 name: Card acceptance (pull request)
@@ -714,7 +852,7 @@ lintpr()
 }
 lintpr "$wfpr" > "$tmp/out" ||
 	bad "workflow: $wfpr is not the text this check expects (< expected, > found): $(tr '\n' '|' < "$tmp/out")"
-for f in "$wf" "$wfpr"; do
+for f in "$wf" "$wfpr" "$wfcmd"; do
 	has "$f" 'permissions: {}'
 	has "$f" '      contents: read'
 	has "$f" '        persist-credentials: false'
@@ -831,15 +969,42 @@ yaml_cases "$wf" || true
 # fail CASES (parse_cases, closed_cases, title_cases or pr_cases).
 mutant()
 {
-	sed "$2" "$script" > "$tmp/mutant.sh"
-	if cmp -s "$script" "$tmp/mutant.sh"; then
+	sed "$2" "$script" > "$tmp/root/scripts/mutant.sh"
+	if cmp -s "$script" "$tmp/root/scripts/mutant.sh"; then
 		bad "mutant $1: the edit changed nothing"
 		return
 	fi
-	if "$3" "$tmp/mutant.sh"; then
+	if "$3" "$tmp/root/scripts/mutant.sh"; then
 		bad "mutant $1: not caught"
 	fi
 }
+# The copy unedited passes, so a mutant is caught for its edit alone.
+sed -n p "$script" > "$tmp/root/scripts/same.sh"
+if ! record_cases "$tmp/root/scripts/same.sh" || ! command_cases "$tmp/root/scripts/same.sh"; then
+	bad "mutants: the unedited copy fails"
+fi
+mutant rec-not-asked 's/ && (why = unproved(text)) != ""/ \&\& 0/' record_cases
+mutant rec-any-case '/f\["case"\] != c/d' record_cases
+mutant rec-any-hash 's/f\["case_hash"\] != hash\[c\]/0/' record_cases
+mutant rec-any-commit 's/length(f\["commit"\]) != 40/0/' record_cases
+mutant rec-any-median 's/ || f\["median"\] !~ .*) why/) why/' record_cases
+mutant rec-any-quiet 's/f\["quiet"\] != "yes"/0/' record_cases
+mutant rec-any-game-mode 's/f\["game_mode"\] != "on"/0/' record_cases
+mutant rec-game-mode-always 's/gm\[c\] == 1 && //' record_cases
+mutant rec-first-marker 's/if (why != "") return why/return why/' record_cases
+mutant rec-no-such-case 's/if (hash\[c\] == "none") return.*/if (hash[c] == "none") return ""/' record_cases
+mutant rec-bad-name 's/: "its marker names no case.*/: ""/' record_cases
+mutant cmd-any-label 's/ || ! grep -Exq "$hardware"[^;]*; then/; then/' command_cases
+mutant cmd-any-state 's/"$st" != open/"$st" = none/' command_cases
+mutant cmd-no-reason-kept 's/grep -qi .no command:.*"$1" ||/false ||/' command_cases
+mutant cmd-empty-reason 's/no command:\[\[:space:\]\]\*.*\]. "$1"/no command:'"'"' "$1"/' command_cases
+mutant cmd-whole-body 's/unverdicted "$tmp\/body" all >/cat "$tmp\/body" >/' command_cases
+mutant cmd-no-fence 's/else if (all) print line/else if (0) print line/' command_cases
+mutant cmd-any-script 's/\[ -f "$root\/$_c" \]/true/' command_cases
+mutant cmd-any-bench-case 's/\[ -f "$root\/scripts\/bench\/cases\/$_c.case" \] ||/true ||/' command_cases
+mutant cmd-told-again 's/if tr -d .*"$tmp\/told" .*; then/if false; then/' command_cases
+mutant cmd-told-by-anyone 's/select(.user.login == "github-actions\[bot\]") | //' command_cases
+mutant cmd-one-hash 's/$(cksum < "$tmp\/found" | tr . . -)/x/' command_cases
 mutant no-reopen '/gh issue reopen/d' closed_cases
 mutant no-nosec 's/^		if (box \&\& !named) print nosec$//' parse_cases
 mutant nosec-despite-heading 's/if (box \&\& !named)/if (box)/' parse_cases
@@ -951,6 +1116,8 @@ mutant no-issue-read-shape 's/^	true) return 1 ;;$/	*) return 1 ;;/' fail_cases
 mutant no-body-read-status 's/fail "the body read of #/true "/' fail_cases
 mutant no-labels-read-status 's/fail "the labels read/true "/' fail_cases
 mutant no-labels-reread-status 's/fail "the labels re-read/true "/' fail_cases
+mutant no-command-state-status 's/fail "the state read/true "/' fail_cases
+mutant no-comments-read-status 's/fail "the comments read/true "/' fail_cases
 mutant no-comment-status 's/fail "the comment on/true "/' fail_cases
 mutant no-reopen-status 's/fail "the reopen of/true "/' fail_cases
 mutant no-review-label-status 's/fail "the state:review label/true "/' fail_cases
