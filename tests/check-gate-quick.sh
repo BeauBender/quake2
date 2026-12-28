@@ -485,7 +485,8 @@ c_rpass() {
 	rlay
 	rrun
 	[ "$rc" -eq 0 ] || { say "rpass: the gate gave status $rc"; return 1; }
-	rjs 1 pass 0 "" 11 "test.sh: every check runs: no selector, or an empty or unreadable map (scripts/ci-select.sh, tests/ci-map.txt)" ||
+	# rlay's checks: every one of the first list, and check-zz.sh
+	rjs 1 pass 0 "" $(($(words gate_first "$TESTSH" | wc -w) + 1)) "test.sh: every check runs: no selector, or an empty or unreadable map (scripts/ci-select.sh, tests/ci-map.txt)" ||
 		{ say "rpass: the pass line is wrong"; return 1; }
 	[ "$(cat "$d/nload")" = 2 ] || { say "rpass: the load was read $(cat "$d/nload") times, not at start and at end"; return 1; }
 	if grep '^gt ' "$d/events" | grep -vqx 'gt unset'; then say "rpass: a check saw GATE_TIMES"; return 1; fi
