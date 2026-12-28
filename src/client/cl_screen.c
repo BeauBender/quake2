@@ -337,6 +337,7 @@ static void
 SCR_CalcVrect(void)
 {
 	int size;
+	float waits;
 
 	/* bound viewsize; one that is no number fails this comparison */
 	if (!(scr_viewsize->value >= 40))
@@ -347,6 +348,18 @@ SCR_CalcVrect(void)
 	if (scr_viewsize->value > 100)
 	{
 		Cvar_SetByNobody("viewsize", "100");
+	}
+
+	/* and one that comes back after a loan: the next step starts from it (FIX549) */
+	waits = Cvar_ValueAfterLoan("viewsize");
+
+	if (!(waits >= 40) || waits > 100)
+	{
+		cvar_own_t own;
+		int whose;
+
+		Cvar_AfterLoan("viewsize", &whose, &own);
+		Cvar_PutBackAfterLoan("viewsize", (waits > 100) ? "100" : "40", whose, &own);
 	}
 
 	size = scr_viewsize->value;
@@ -364,7 +377,7 @@ SCR_CalcVrect(void)
 static void
 SCR_SizeUp_f(void)
 {
-	Cvar_SetValue("viewsize", (float)scr_viewsize->value + 10);
+	Cvar_SetValue("viewsize", Cvar_ValueAfterLoan("viewsize") + 10);
 }
 
 /*
@@ -373,7 +386,7 @@ SCR_SizeUp_f(void)
 static void
 SCR_SizeDown_f(void)
 {
-	Cvar_SetValue("viewsize", (float)scr_viewsize->value - 10);
+	Cvar_SetValue("viewsize", Cvar_ValueAfterLoan("viewsize") - 10);
 }
 
 /*

@@ -411,3 +411,37 @@ TEST(engine_a_multiplayer_game_gives_the_players_values_back)
 		}
 	}
 }
+
+/* FIX549: the limits of the view size hold for one that waits too, a frame later, or the next step back would do nothing */
+TEST(engine_writes_limit_the_view_size_that_waits)
+{
+	static const struct { const char *own, *there, *back, *want; } rows[] = {
+		{ "90", "sizeup\n", "sizedown\n", "90" }, { "50", "sizedown\n", "sizeup\n", "50" },
+	};
+	const vrect_t rect = scr_vrect;
+	char old[64];
+
+	ew_setup();
+	Q_strlcpy(old, Cvar_VariableString("viewsize"), sizeof(old));
+
+	for (int n = 0; n < (int)ARRLEN(rows) * 2; n++)
+	{
+		Cvar_SetByPlayer("viewsize", rows[n / 2].own);
+		if (n & 1)
+		{
+			Cvar_Borrow("viewsize", "100");
+		}
+		for (int k = 0; k < 4; k++)
+		{
+			Cbuf_AddText((k < 3) ? rows[n / 2].there : rows[n / 2].back);
+			Cbuf_Execute();
+			SCR_CalcVrect();
+		}
+		T_EQ_STR(Cvar_AfterLoan("viewsize", NULL, NULL), rows[n / 2].want);
+		Cvar_GiveBack("viewsize");
+		T_EQ_STR(Cvar_VariableString("viewsize"), rows[n / 2].want);
+	}
+	Cvar_SetByPlayer("viewsize", old);
+	scr_vrect = rect;
+	Cmd_RemoveCommand("t_ew_run");
+}

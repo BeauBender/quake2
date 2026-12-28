@@ -153,8 +153,10 @@ Three things look like faults and are rules that a test or an earlier card holds
 - The same value typed at the console leaves a server's value the server's, and the
   same value chosen in a menu does not (rules 3 and 4,
   `cvar_player_same_value_keeps_server`).
-- `inc`, `dec` and `toggle` start from the value in force, as a slider does. The
-  result is the player's (run: G2).
+- `inc`, `dec`, `toggle`, `sizeup` and `sizedown` start from the value in force, or from
+  what comes back where the setting is lent, as a slider does (Decision 2, points 1 and
+  2; `Cvar_AfterLoan`, [FIX549](../runbook/FIX549.md)). A server's number that is in force
+  counts. The result is the player's (run: G2).
 - A number that the renderer writes over a player's new one goes back to the server
   where it is the server's old number (FIX508). A limit that happens to be that very
   number is taken for a refusal.
@@ -407,7 +409,9 @@ the sentence.
   with the word. A word that the directory may not have: a file of the menu has no
   `line`, and the renderer and `glimp_sdl3.c` only `nobody`. A function with the word
   `player` that also reads a value in force, unless its row says `player-reads` and why
-  no server's number gets in, or that the item shows it.
+  no server's number gets in, or that the item shows it. A `line` that reads one, which
+  may be lent, needs `line-reads` and a reason too, but for what `Cvar_AfterLoan` gives
+  (FIX549).
 - **What does not follow the record yet** has a row whose reason starts with `known:`.
   There are 27. Most are the engine's own state, such as `paused` or the kind of game, written with `Cvar_Set`,
   `Cvar_FullSet` or into `cvar_t`. Such a row goes when the write is mended: the check
