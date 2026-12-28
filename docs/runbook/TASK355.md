@@ -13,6 +13,8 @@ CI decides is in [record 0018](../decisions/0018-ci-once-per-change.md).
 - The queue is `started_at` minus `created_at` of the pull requests' Mac jobs
   that got a runner. GitHub creates a gated job when `gated` ends, so the
   deliberate wait is not in it.
+- Of the job requests that no runner took, only those that waited 10 minutes or
+  more and were not replaced by a newer push count.
 - Totals are divided by the pull requests merged to `main` in the window. A batch
   is one merge; tickets are the distinct ids at the start of its commit subjects,
   a lower bound where a subject names none.
@@ -30,17 +32,17 @@ CI decides is in [record 0018](../decisions/0018-ci-once-per-change.md).
 | both, per merge | 199.4 | 106.4 (47 % less) |
 | push runs with Mac work | 92 of 95 | 6 of 69 |
 | queue, median / p90 / longest, minutes | 10.0 / 36.3 / 78.5 | 5.0 / 10.1 / 25.5 |
-| first request to first runner, no CodeQL, the same | 11.7 / 39.4 / 141.4 | 10.1 / 76.7 / 301.2, worse |
+| first request to first runner, no CodeQL, the same | 11.7 / 39.4 / 141.4 | 10.1 / 76.7 / 301.2, median better, p90 and longest worse |
 | job requests that no runner took | 56 | 363, worse |
 | cancelled `macos.yml` pull request runs per merge | 0.55 | 0.12 |
 | attempts per `macos.yml` pull request run, mean / max | 1.18 / 5 | 3.89 / 17, worse |
 
 The saving is nearly all on the push side; on the pull request side the gain is
 CodeQL leaving. The queue row flatters the after side, since a request that was
-never served is not in it. Other changes landed between the two windows
-(TASK365, PERF15 to PERF17, batches from 12-25, new checks, two renderers
-removed), and their share was not split out. Why so many requests got no runner
-is not known.
+never served is not in it. Other changes landed during the after window
+(TASK365, PERF15 to PERF17, batches from 12-25, new checks, the three other
+renderers removed), and their share was not split out. Why so many requests got
+no runner is not known.
 
 ## A push whose own tree differs runs the suite
 

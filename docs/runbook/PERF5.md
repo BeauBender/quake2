@@ -123,9 +123,9 @@ host, which ran other work too: 232 s, for 120 s. With its mutants left out it t
 
 ## The gate on a self-test edit
 
-One gate each on 2026-12-27, one after the other, on one M6 virtual machine. The head is
-efa524617 with one comment line added to `tests/check-bounded-run.sh`. "Before" has the six
-own-file lines of the map put back to `all`. The gate ran four checks at a time.
+One gate each on 2026-12-27, one after the other, on one M6 virtual machine; "after" ran first.
+The head is efa524617 with one comment line added to `tests/check-bounded-run.sh`. "Before" has
+the six own-file lines of the map put back to `all`. The gate ran four checks at a time.
 
 | | Before | After |
 | --- | --- | --- |
@@ -146,8 +146,9 @@ own-file lines of the map put back to `all`. The gate ran four checks at a time.
   line that says the command ended. The case passed in "after" on the same text. So part of the
   808 s is that wait.
 
-Since PERF8 and PERF20 cut the plain cases, the choice spares the work of six checks and leaves
-their room to other work, but these two runs show no shorter wait. Processor time was not measured.
+The choice spares the work of six checks, two of them in the harness group since PERF20, and
+leaves their room to other work, but these two runs show no shorter wait. Processor time was not
+measured.
 
 ## Left
 
