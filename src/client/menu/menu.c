@@ -7441,7 +7441,7 @@ PlayerConfig_MenuInit(void)
 	s_player_handedness_box.generic.name = NULL;
 	s_player_handedness_box.generic.cursor_offset = -48;
 	s_player_handedness_box.generic.callback = HandednessCallback;
-	s_player_handedness_box.curvalue = ClampCvar(0, 2, hand->value);
+	s_player_handedness_box.curvalue = ClampCvar(0, 2, atof(Cvar_AfterLoan("hand", NULL, NULL)));
 	s_player_handedness_box.itemnames = handedness;
 
 	s_player_rate_title.generic.type = MTYPE_SEPARATOR;

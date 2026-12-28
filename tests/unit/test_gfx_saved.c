@@ -9937,12 +9937,12 @@ TEST(gfxloan_a_preset_from_before_the_measurement_fails_in_it)
 }
 
 /* a row moved over a server's 8, and the page left while the speed is measured: what is in force stays till the end, then
-   the own value. way 0: moved meanwhile, left by a key; 1: left in a line; 2: moved to 2 before it, and 8 is written again */
+   the moved one. way 0: moved meanwhile, left by a key; 1: left in a line; 2: moved to 2 before it, and 8 is written again */
 TEST(gfxloan_a_moved_row_is_left_while_the_speed_is_measured)
 {
 	for (int way = 0; way < 3; way++)
 	{
-		const char *own = (way == 2) ? "2" : "4", *lent = (way == 2) ? "16" : "8";
+		const char *own = (way == 2) ? "2" : "4", *lent = "16";
 
 		gs_measure(1);
 		if (way == 2)
@@ -10005,4 +10005,318 @@ TEST(gfxloan_the_end_restarts_for_what_the_renderer_runs)
 		T_EQ_INT(gs_restarts - restarts, lent);
 		gs_measure_end();
 	}
+}
+
+/* FIX548: each setting that the measurement lends, by its own table, chosen meanwhile: the player's at the end, and saved.
+   way 0: another value; 1: the one that is lent, which is another than the player had */
+TEST(gfxloan_every_lent_setting_keeps_the_players_choice)
+{
+	static struct { char old[64], want[64]; int flags; } was[256];
+
+	for (int way = 0; way < 2; way++)
+	{
+		const char *cv, *value;
+		int n = 0, all = 0;
+
+		gs_measure(0);
+		gs_measured();
+		for (int i = 0; (cv = Optimize_SpeedCvar(i, &value)); i++)
+		{
+			cvar_t *v = Cvar_Get(cv, "0", 0);
+
+			T_REQUIRE(i < (int)ARRLEN(was));
+			all++;
+			Q_strlcpy(was[i].old, v->string, sizeof(was[i].old));
+			was[i].flags = v->flags;
+			v->flags |= CVAR_ARCHIVE;
+			Cvar_SetByPlayer(cv, "5");
+		}
+		gs_restart();
+		gs_line(false, "optimize speed\n");
+		T_EQ_INT(Optimize_Running(), 1);
+		for (int i = 0; (cv = Optimize_SpeedCvar(i, &value)); i++)
+		{
+			char lent[64];
+
+			Q_strlcpy(lent, Cvar_VariableString(cv), sizeof(lent));
+			Q_strlcpy(was[i].want, !value ? "5" : way ? lent : "7", sizeof(was[i].want));
+			if (value)
+			{
+				T_CHECK(strcmp(lent, "5") != 0);
+				Cvar_SetByPlayer(cv, was[i].want);
+				T_EQ_STR(Cvar_VariableString(cv), lent);
+				T_EQ_STR(gs_saved(cv), was[i].want);
+				n++;
+			}
+		}
+		T_CHECK(n > 80);
+		gs_measured();
+		for (int i = 0; (cv = Optimize_SpeedCvar(i, &value)); i++)
+		{
+			const char *const want = was[i].want;
+
+			if (strcmp(Cvar_VariableString(cv), want) || strcmp(gs_saved(cv), want))
+			{
+				t_fail(__FILE__, __LINE__, "way %d, %s: chosen %s, in force %s, saved %s", way, cv, want, Cvar_VariableString(cv),
+					gs_saved(cv));
+			}
+		}
+		for (int i = all - 1; i >= 0; i--)	/* backwards: the table names some twice */
+		{
+			cv = Optimize_SpeedCvar(i, &value);
+			Cvar_SetByPlayer(cv, was[i].old);
+			Cvar_FindVar(cv)->flags = was[i].flags;
+		}
+		gs_measure_end();
+	}
+}
+
+/* what item i of the page on top shows */
+static const char *
+gs_shows(int i)
+{
+	const menucommon_s *it = gs_menu->items[i];
+
+	return (it->type == MTYPE_SLIDER) ? va("%g", Slider_Value((const menuslider_s *)it)) :
+		((const menulist_s *)it)->itemnames[((const menulist_s *)it)->curvalue];
+}
+
+/* item i of page p one step before, and two steps after, "optimize speed" where measure is set; all that the row showed, what
+   every setting holds at the end and what config.cfg has then, in one text. servers: a server's value lies over the first step.
+   false: it is no row that moves. lent: how many of the lent settings it changed */
+static qboolean
+gs_twin(const gs_path_t *p, int i, int dir, qboolean servers, qboolean measure, char *text, size_t size, int *lent)
+{
+	const char *cv, *value;
+
+	gs_walk_open(VIDPLAT_MAC);
+	gs_walk_to(p);
+	if (i >= gs_menu->nitems || gs_no_row(gs_menu->items[i]) || (((menucommon_s *)gs_menu->items[i])->flags & QMF_GRAYED) ||
+		(((menucommon_s *)gs_menu->items[i])->type != MTYPE_SLIDER && ((menucommon_s *)gs_menu->items[i])->type != MTYPE_SPINCONTROL))
+	{
+		return false;
+	}
+	gs_menu->cursor = i;
+	Menu_SlideItem(gs_menu, dir);
+	while (gs_menu)
+	{
+		gs_leave();
+	}
+	for (int k = 0; servers && k < gs_nwere; k++)
+	{
+		if (strcmp(Cvar_VariableString(gs_were[k].name), gs_were[k].value))
+		{
+			gs_line(true, va("set %s \"%s\"\n", gs_were[k].name, gs_were[k].value));
+		}
+	}
+	gs_restart();
+	if (measure)
+	{
+		gs_line(false, "optimize speed\n");
+		T_EQ_INT(Optimize_Running(), 1);
+	}
+	M_Menu_Video_f();
+	gs_menu->draw(gs_menu);
+	gs_walk_to(p);
+	text[0] = '\0';
+	for (int k = 0; k < 3; k++)
+	{
+		gs_menu->cursor = i;
+		if (k)
+		{
+			Menu_SlideItem(gs_menu, dir);
+		}
+		Q_strlcat(text, va("shows %s, ", gs_shows(i)), size);
+		gs_frame();
+		gs_menu->draw(gs_menu);
+		Q_strlcat(text, va("then %s\n", gs_shows(i)), size);
+	}
+	T_EQ_INT(Optimize_Running(), measure);
+	while (gs_menu)
+	{
+		gs_leave();
+	}
+	if (measure)
+	{
+		gs_measured();
+	}
+	*lent = 0;
+	for (int k = 0; k < gs_nwere; k++)
+	{
+		if (strncmp(gs_were[k].name, "metal_presented", 15) && strncmp(gs_were[k].name, "optimize_", 9))
+		{
+			Q_strlcat(text, va("%s %s %d\n", gs_were[k].name, Cvar_VariableString(gs_were[k].name),
+				Cvar_ServerWrote(gs_were[k].name)), size);
+		}
+	}
+	for (int k = 0; (cv = Optimize_SpeedCvar(k, &value)); k++)
+	{
+		for (int j = 0; value && j < gs_nwere; j++)
+		{
+			*lent += !strcmp(gs_were[j].name, cv) && strcmp(Cvar_VariableString(cv), gs_were[j].value);
+		}
+	}
+	gs_write();
+	Q_strlcat(text, gs_buf, size);
+	return true;
+}
+
+/* FIX548: every row of the video pages, moved twice while the speed is measured, shows, leaves and saves what it does with no
+   measurement */
+TEST(gfxloan_every_row_moves_as_with_no_measurement)
+{
+	static char plain[131072], measured[131072];
+	static gs_path_t pages[16];
+	int rows = 0, num;
+
+	gs_measure(0);
+	gs_measured();
+	num = gs_walk_pages(VIDPLAT_MAC, pages);
+	for (int n = 0; n < num * 4; n++)
+	{
+		const int dir = (n & 1) ? 1 : -1, servers = (n >> 1) & 1;
+
+		for (int i = 0; i < 40; i++)
+		{
+			int lent;
+
+			if (!gs_twin(&pages[n / 4], i, dir, servers, false, plain, sizeof(plain), &lent) || !lent)
+			{
+				continue;
+			}
+			gs_twin(&pages[n / 4], i, dir, servers, true, measured, sizeof(measured), &lent);
+			rows++;
+			if (strcmp(plain, measured))
+			{
+				const char *a = plain, *b = measured;
+
+				while (*a == *b)
+				{
+					a++;
+					b++;
+				}
+				while (a > plain && a[-1] != '\n')
+				{
+					a--;
+					b--;
+				}
+				t_fail(__FILE__, __LINE__, "\"%s\", item %d, %d, servers %d: \"%.*s\", and in a measurement \"%.*s\"", pages[n / 4].title, i,
+					dir, servers, (int)strcspn(a, "\n"), a, (int)strcspn(b, "\n"), b);
+			}
+		}
+	}
+	printf("  %d rows moved\n", rows);
+	T_CHECK(rows > 80);
+	gs_video_end();
+	gs_measure_end();
+}
+
+/* a row and a preset in one measurement: the later one counts for the row's setting */
+TEST(gfxloan_the_later_of_a_row_and_a_preset_counts)
+{
+	for (int n = 0; n < VIDGFX_COUNT * 2; n++)
+	{
+		const int p = n / 2, i = gs_row("r_anisotropic");
+		char want[16];
+
+		gs_measure(0);
+		if (n & 1)
+		{
+			gs_line(false, va("vid_preset %s\n", VidRules_GfxName(p)));
+		}
+		M_Menu_Video_f();
+		gs_aniso_step(-1);
+		Q_strlcpy(want, gs_saved("r_anisotropic"), sizeof(want));
+		if (!(n & 1))
+		{
+			T_EQ_STR(want, "2");
+			Q_strlcpy(want, gs_value(p, i), sizeof(want));
+			gs_choose(p);
+		}
+		gs_leave();
+		gs_measured();
+		T_EQ_STR(Cvar_VariableString("r_anisotropic"), want);
+		T_EQ_STR(gs_saved("r_anisotropic"), want);
+		T_CHECK(!(n & 1) == !strcmp(want, gs_value(p, i)));
+		T_EQ_STR(Cvar_VariableString("r_metalfx_scale"), gs_value(p, gs_row("r_metalfx_scale")));
+		gs_measure_end();
+	}
+}
+
+/* what the page says in a measurement goes by what waits: an older build's r_presentation 1 is lent as it is, and a preset
+   put the 0 under it, whose restart is over */
+TEST(gfxloan_the_words_go_by_what_waits)
+{
+	gs_measure(0);
+	gs_measured();
+	for (int i = 0; i < VidRules_GfxNum(); i++)
+	{
+		const char *value = gs_value(VIDGFX_PERFORMANCE, i);
+
+		gs_set(false, VidRules_GfxRow(i)->cvar, value ? value : "0");
+	}
+	gs_set(false, "r_presentation", "1");
+	gs_restart();
+	gs_line(false, "optimize speed\nvid_preset performance\n");
+	gs_frame();
+	T_EQ_INT(Optimize_Running(), 1);
+	T_EQ_STR(Cvar_VariableString("r_presentation"), "1");
+	M_Menu_Video_f();
+	gs_choose(VIDGFX_BALANCED);
+	T_CHECK(strstr(GfxNote(VIDGFX_BALANCED), "restart") == NULL);	/* GfxRestarts */
+	gs_choose(VIDGFX_PERFORMANCE);
+	gs_menu->draw(gs_menu);
+	T_EQ_INT(s_gfx_back, VIDGFX_CUSTOM);
+	T_CHECK(GfxActs(&s_gfx_restore.generic));	/* the own 1 comes back */
+	gs_measured();
+	gs_measure_end();
+}
+
+/* a server's other spelling of a preset's switch is the player's again as the page is left, also where the presentation that
+   is lent would decide that switch (GfxReclaim) */
+TEST(gfxloan_a_respelled_switch_is_taken_back)
+{
+	gs_measure(0);
+	gs_measured();
+	gs_line(false, "vid_preset quality\n");
+	gs_frame();
+	gs_line(true, "set r_rt_ao 1.0\n");
+	gs_set(false, "r_presentation", "2");
+	gs_set(false, "r_presentation", "0");	/* written since the start: "1" is lent */
+	gs_line(false, "optimize speed\n");
+	T_EQ_INT(Optimize_Running(), 1);
+	T_EQ_STR(Cvar_VariableString("r_presentation"), "1");
+	M_Menu_Video_f();
+	T_EQ_INT(s_gfx_found, VIDGFX_QUALITY);
+	GfxReclaim();
+	gs_measured();
+	T_EQ_STR(Cvar_VariableString("r_rt_ao"), "1");
+	T_EQ_INT(Cvar_ServerWrote("r_rt_ao"), TEXT_PLAYER);
+	gs_measure_end();
+}
+
+/* a mix of effects of the player's own stays a step of "ray tracing...", and comes back whole, though all are on in the look
+   that is measured */
+TEST(gfxloan_some_effects_come_back)
+{
+	gs_measure(0);
+	gs_measured();
+	for (int i = 0; i < VIDRT_SWITCHES; i++)
+	{
+		gs_set(false, VidRules_RTControl(i)->cvar, i ? "0" : "1");
+	}
+	gs_set(false, "r_presentation", "0");
+	gs_restart();
+	s_light_mix = 0;
+	gs_line(false, "optimize speed\n");
+	M_Menu_Video_f();
+	gs_light(VIDLIGHT_EFFECTS);
+	gs_light(VIDLIGHT_SOME);
+	gs_leave();
+	gs_measured();
+	for (int i = 0; i < VIDRT_SWITCHES; i++)
+	{
+		T_EQ_STR(Cvar_VariableString(VidRules_RTControl(i)->cvar), i ? "0" : "1");
+	}
+	gs_measure_end();
 }

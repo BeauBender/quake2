@@ -168,7 +168,31 @@ static void VideoMenu_Init(void);
 static void LeaveMark(const menucommon_s *item, const char *cvar, qboolean servers);
 static const char *Shown(const char *cvar);
 
-/* the same as a number */
+/* what a setting holds for the player: the value in force, but for one that the engine has lent, for "measure speed" say,
+   that which comes back. So a row stays where the player moved it (FIX548) */
+static const char *
+Held(const char *cvar)
+{
+	return Cvar_AfterLoan(cvar, NULL, NULL);
+}
+
+static float
+HeldValue(const char *cvar)
+{
+	return (float)atof(Held(cvar));
+}
+
+/* and its writer */
+static int
+HeldBy(const char *cvar)
+{
+	int whose;
+
+	Cvar_AfterLoan(cvar, &whose, NULL);
+	return whose;
+}
+
+/* the text of Shown as a number */
 static float
 ShownValue(const char *cvar)
 {
@@ -193,7 +217,7 @@ ApplyFilter(void* unused)
 {
 	if (VidRules_Renderer(VID_RunningRenderer()) == VIDREF_METAL && s_filter_list.curvalue < gl_filter_list_len)
 	{
-		const qboolean servers = Cvar_ServerWrote("gl_texturemode");
+		const qboolean servers = HeldBy("gl_texturemode");
 
 		Cvar_SetByPlayer("gl_texturemode", gl_filter_list[s_filter_list.curvalue]);
 		LeaveMark(&s_filter_list.generic, "gl_texturemode", servers);
@@ -229,7 +253,7 @@ DebugViewChosen(void)
 {
 	for (int v = 1; v < VidRules_NumDebugViews(); v++)
 	{
-		if (Cvar_VariableValue(VidRules_DebugView(v)) != 0)
+		if (HeldValue(VidRules_DebugView(v)) != 0)
 		{
 			return v;
 		}
@@ -286,8 +310,8 @@ ViewAsked(int available, float pres, const char *ab)
 {
 	for (int v = 0; v < VIDRT_NUM_VIEWS; v++)
 	{
-		if (VidRules_ViewAsked(v, s_built_renderer, available, pres, ab, Cvar_VariableValue(VidRules_ViewSwitch(v)),
-				Cvar_VariableValue(VidRules_ViewCvar(v)), SunSky()))
+		if (VidRules_ViewAsked(v, s_built_renderer, available, pres, ab, HeldValue(VidRules_ViewSwitch(v)),
+				HeldValue(VidRules_ViewCvar(v)), SunSky()))
 		{
 			return 1;
 		}
@@ -455,7 +479,10 @@ Differs(float a, float b)
 static was_t
 Was(const char *cvar)
 {
-	return (was_t){ Cvar_VariableValue(cvar), Cvar_ServerWrote(cvar), Cvar_OwnUnder(cvar) };
+	was_t was = { HeldValue(cvar) };
+
+	Cvar_AfterLoan(cvar, &was.servers, &was.own);
+	return was;
 }
 
 /* the settings that the player moved since the video page was opened, on it and on the pages behind it. Each row that writes
@@ -486,13 +513,12 @@ PutBack(const char *cvar, was_t old, qboolean took)
 {
 	char text[64];
 
-	if (old.servers && !took && !Cvar_ServerWrote(cvar))
+	if (old.servers && !took && !HeldBy(cvar))
 	{
 		return false;
 	}
-	Cvar_SetValue(cvar, old.value);
-	Q_strlcpy(text, Cvar_VariableString(cvar), sizeof(text));
-	Cvar_PutBackWhole(cvar, text, old.servers, &old.own);	/* the same one: it changes the writer alone */
+	Cvar_NumberText(text, sizeof(text), old.value);
+	Cvar_PutBackAfterLoan(cvar, text, old.servers, &old.own);
 	if (old.servers)
 	{
 		MineForget(cvar);
@@ -549,10 +575,10 @@ LeaveMark(const menucommon_s *item, const char *cvar, qboolean servers)
 		leave_t *l = LeaveRow(cvar);
 
 		/* set back to what it was, it is no change, and does not wait */
-		l->want = l->set = Cvar_VariableValue(cvar);
+		l->want = l->set = HeldValue(cvar);
 		l->took |= servers;
 		/* the player chose the number that a server had written: it is theirs, there too */
-		if (!Cvar_ServerWrote(cvar))
+		if (!HeldBy(cvar))
 		{
 			l->opened.servers = Differs(l->want, l->opened.value) ? l->opened.servers : TEXT_PLAYER;
 			l->running.servers = Differs(l->want, l->running.value) ? l->running.servers : TEXT_PLAYER;
@@ -574,7 +600,7 @@ SliderChanged(void *self)
 static void
 ItemWrite(const menucommon_s *item, const char *cvar, float value)
 {
-	const qboolean servers = cvar && Cvar_ServerWrote(cvar);
+	const qboolean servers = cvar && HeldBy(cvar);
 
 	if (!cvar)
 	{
@@ -633,7 +659,7 @@ LeaveRestart(void)
 	for (int i = 0; i < VIDLEAVE_NUM; i++)
 	{
 		leave_t *l = &s_leave[i];
-		const float now = Cvar_VariableValue(VidRules_LeaveCvar(i));
+		const float now = HeldValue(VidRules_LeaveCvar(i));
 
 		if (l->item && Differs(now, l->running.value))
 		{
@@ -656,7 +682,7 @@ LeaveWaits(const menuframework_s *page, const menucommon_s *item)
 	for (int i = 0; i < VIDLEAVE_NUM; i++)
 	{
 		const leave_t *l = &s_leave[i];
-		const float now = Cvar_VariableValue(VidRules_LeaveCvar(i));
+		const float now = HeldValue(VidRules_LeaveCvar(i));
 
 		if (l->item && (!item || l->item == item) && (!page || l->item->parent == page) && !l->waits && Differs(now, l->opened.value) &&
 			Differs(now, l->running.value))
@@ -683,11 +709,11 @@ MineLeave(void)
 		cvar_own_t own;
 		int servers;
 
-		/* over a preset that waits for the end of a measurement there is no server's (FIX544) */
+		/* over a choice that waits for the end of a measurement there is no server's (FIX544) */
 		Cvar_AfterLoan(cvar, &servers, &own);
 		if (servers && own.value[0] && !(light && VidRules_PresentationIndex(atof(own.value)) == VIDPRES_RTPRIMARY))
 		{
-			Cvar_SetAfterLoan(cvar, own.value);
+			Cvar_SetByPlayer(cvar, own.value);
 			LeaveMark(s_mine[i].item, cvar, true);
 		}
 	}
@@ -784,9 +810,9 @@ PagesRefresh(void)
 /* what has become of the step: the value under a server's, for a server's line keeps there what it wrote over, else the one
    in force */
 static float
-NowOwn(const char *cvar)
+NowOwn(const was_t *now)
 {
-	return Cvar_ServerReplaced(cvar)[0] ? Cvar_PlayersNumber(cvar) : Cvar_VariableValue(cvar);
+	return now->own.value[0] ? (float)atof(now->own.value) : now->value;
 }
 
 /* the step does not stand: another value has come over it, or a server's mark with nothing under it. A server's line after
@@ -796,11 +822,10 @@ NowOwn(const char *cvar)
 static qboolean
 NowOther(void)
 {
-	const char *cvar = s_now.cvar;
+	const was_t now = s_now.cvar ? Was(s_now.cvar) : (was_t){ 0 };
 
-	return cvar && (Differs(NowOwn(cvar), s_now.want) ||
-		(Cvar_ServerWrote(cvar) && !Cvar_ServerReplaced(cvar)[0]) ||
-		(!s_now.drawn && Differs(Cvar_VariableValue(cvar), s_now.want)));
+	return s_now.cvar && (Differs(NowOwn(&now), s_now.want) || (now.servers && !now.own.value[0]) ||
+		(!s_now.drawn && Differs(now.value, s_now.want)));
 }
 
 /* before the renderer draws a frame: another value than the step's is a line's, and no refusal (TASK379). A server's stays,
@@ -812,15 +837,16 @@ NowLines(void)
 {
 	const char *cvar = s_now.cvar;
 	const qboolean other = NowOther();
+	const was_t now = cvar ? Was(cvar) : (was_t){ 0 };
 
-	if (cvar && Cvar_ServerReplaced(cvar)[0] && !(s_now.drawn && other))
+	if (cvar && now.own.value[0] && !(s_now.drawn && other))
 	{
 		s_now.cvar = NULL;
 	}
 	else if (other)
 	{
 		s_now.took = false;
-		s_now.want = s_now.drawn ? s_now.want : NowOwn(cvar);
+		s_now.want = s_now.drawn ? s_now.want : NowOwn(&now);
 	}
 	else
 	{
@@ -1228,7 +1254,7 @@ ApplyWaits(void)
 	{
 		const vidgfx_row_t *r = VidRules_GfxRow(i);
 
-		waits |= Cvar_ServerWrote(r->cvar) || GfxNeeds(r, true);
+		waits |= HeldBy(r->cvar) || GfxNeeds(r, true);
 	}
 	return waits;
 }
@@ -1495,7 +1521,7 @@ VID_MenuTick(void)
 	{
 		const char *cvar = VidRules_LeaveCvar(i);
 
-		s_leave[i].took = s_leave[i].took && !Differs(Cvar_VariableValue(cvar), s_leave[i].set);
+		s_leave[i].took = s_leave[i].took && !Differs(HeldValue(cvar), s_leave[i].set);
 	}
 	NowLines();
 	if (s_try.state != TRY_ASK)
@@ -1695,7 +1721,7 @@ RTAvailable(void)
 static void
 RTWrite(const menucommon_s *item, const char *cvar, const char *value)
 {
-	const qboolean servers = Cvar_ServerWrote(cvar);
+	const qboolean servers = HeldBy(cvar);
 
 	Cvar_SetByPlayer(cvar, value);
 	LeaveMark(item, cvar, servers);
@@ -1847,7 +1873,7 @@ LightChanged(void *unused)
 		const char *cvar = VidRules_RTControl(i)->cvar, *v = VidRules_LightValue(light, cvar);
 		const int on = v ? atoi(v) : (bits >> i) & 1;
 
-		if (v || on != ((own >> i) & 1) || Cvar_ServerWrote(cvar))	/* else it is so already, and theirs */
+		if (v || on != ((own >> i) & 1) || HeldBy(cvar))	/* else it is so already, and theirs */
 		{
 			RTWrite(&s_rt_list.generic, cvar, on ? "1" : "0");
 		}
@@ -1869,7 +1895,7 @@ LightOwn(const menucommon_s *item)
 {
 	const float pres = Cvar_PlayersNumber("r_presentation");
 
-	if (VidRules_PresentationIndex(Cvar_VariableValue("r_presentation")) != VIDPRES_ENHANCED)
+	if (VidRules_PresentationIndex(HeldValue("r_presentation")) != VIDPRES_ENHANCED)
 	{
 		return;
 	}
@@ -1906,7 +1932,7 @@ static void
 RowPair(const vidrt_control_t *c, qboolean own, float *a, float *b)
 {
 	float def_a = 0.0f, def_b = 0.0f;
-	const char *text = (own && Cvar_ServerWrote(c->cvar)) ? Cvar_ServerReplaced(c->cvar) : Cvar_VariableString(c->cvar);
+	const char *text = own ? Cvar_OwnString(c->cvar) : Held(c->cvar);
 	const qboolean pair = sscanf(text, "%f %f", a, b) == 2;
 
 	sscanf(c->def, "%f %f", &def_a, &def_b);
@@ -1950,12 +1976,12 @@ static void
 RowValue(rtrow_t *r)
 {
 	const vidrt_control_t *c = r->c;
-	const float v = Cvar_VariableValue(c->cvar);
+	const float v = HeldValue(c->cvar);
 
 	if (RowIsSwitch(r))
 	{
 		r->list.curvalue = RTAvailable() && VidRules_RTEffective(r->i, s_built_renderer, 1,
-			Cvar_VariableValue("r_presentation"), v);
+			HeldValue("r_presentation"), v);
 	}
 	else if (c->part == VIDTUNE_PART_DEBUG)
 	{
@@ -1973,7 +1999,7 @@ static vidrule_t
 RowRule(const rtrow_t *r)
 {
 	const int available = RTAvailable();
-	const float pres = Cvar_VariableValue("r_presentation");
+	const float pres = HeldValue("r_presentation");
 	const char *ab = Cvar_VariableString("r_rt_ab"), *why = NULL;
 	const vidrt_control_t *c = r->c, *e = VidRules_RTControl(c->effect);
 	int on = 1;
@@ -1981,13 +2007,13 @@ RowRule(const rtrow_t *r)
 
 	if (e && !strcmp(e->cvar, "r_rt_ao"))
 	{
-		const int ao_on = VidRules_AOOn(s_built_renderer, available, pres, ab, Cvar_VariableValue("r_rt_ao"), &why);
+		const int ao_on = VidRules_AOOn(s_built_renderer, available, pres, ab, HeldValue("r_rt_ao"), &why);
 
 		on = ao_on;
 	}
 	else if (e)
 	{
-		const float user = Cvar_VariableValue(e->cvar);
+		const float user = HeldValue(e->cvar);
 
 		/* the B side of the comparison over the player's, as the renderer reads it (TASK266) */
 		on = VidRules_RTWantedAB(c->effect, s_built_renderer, available, pres, ab, user);
@@ -2270,7 +2296,7 @@ void
 VID_MenuSetWritten(const char *cvar)
 {
 	/* the line is asked too: a server's that loads the number which the player has leaves them its writer */
-	if (!s_video_open || Cbuf_ExecutingServerText() || Cvar_ServerWrote(cvar))
+	if (!s_video_open || Cbuf_ExecutingServerText() || HeldBy(cvar))
 	{
 		return;
 	}
@@ -3168,7 +3194,7 @@ GfxValues(const char *vals[VIDGFX_ROWS])
 {
 	for (int i = 0; i < VidRules_GfxNum(); i++)
 	{
-		vals[i] = Cvar_VariableString(VidRules_GfxRow(i)->cvar);
+		vals[i] = Held(VidRules_GfxRow(i)->cvar);
 	}
 }
 
@@ -3189,7 +3215,7 @@ Shown(const char *cvar)
 			return v;
 		}
 	}
-	return Cvar_VariableString(cvar);
+	return Held(cvar);
 }
 
 /* the table's values in one number: another one, and a line of the console's or of a server's has changed one */
@@ -3214,7 +3240,7 @@ GfxSeen(void)
 /* the preset the cvars hold now, VIDGFX_CUSTOM for none, and its look: the one the player applied last, with the look
    chosen then, whatever the size is now, or with the one for this size. No other preset is it then, whatever the player
    set by hand: they did not choose it (TASK389). With no word of one in the save, an older build's, each preset can be.
-   While the speed is measured the cvars hold its look, and what they hold after it counts (FIX544) */
+   While the speed is measured what they hold after it counts (Held) */
 static int
 GfxInForce(int *look)
 {
@@ -3224,7 +3250,7 @@ GfxInForce(int *look)
 
 	for (int i = 0; i < VidRules_GfxNum(); i++)
 	{
-		vals[i] = Cvar_AfterLoan(VidRules_GfxRow(i)->cvar, NULL, NULL);
+		vals[i] = Held(VidRules_GfxRow(i)->cvar);
 	}
 	if (*look >= 0 && VidRules_GfxHolds(vals, *look, GfxAvailable(), MetalModeMask(),
 		VidRules_GfxHdr(applied, hdr, GfxDisplayHdr(*look))))
@@ -3343,7 +3369,7 @@ StarsShow(void)
 static qboolean
 GfxHdrWaits(int p, int look)
 {
-	return p == VIDGFX_QUALITY && GfxDisplayHdr(look) && Cvar_VariableValue("r_hdr") != 1.0f;
+	return p == VIDGFX_QUALITY && GfxDisplayHdr(look) && HeldValue("r_hdr") != 1.0f;
 }
 
 /* the preset in force would be another look now: the size of the frame changed, say, but not while that size is not
@@ -3384,7 +3410,7 @@ GfxRestarts(int p, int look, unsigned own)
 		const vidgfx_row_t *r = VidRules_GfxRow(i);
 		const char *v = VidRules_GfxValue(look, i, MetalModeMask(), hdr);
 
-		if (v && !(own & (1u << i)) && GfxNeeds(r, VidRules_GfxSame(Cvar_AfterLoan(r->cvar, NULL, NULL), v)))
+		if (v && !(own & (1u << i)) && GfxNeeds(r, VidRules_GfxSame(Held(r->cvar), v)))
 		{
 			return true;
 		}
@@ -3598,7 +3624,7 @@ GfxWrite(int i, const char *v, qboolean again)
 	restart = GfxNeeds(r, same);
 	if (!same || (servers && (!again || VidRules_GfxSame(own.value, v))))
 	{
-		Cvar_SetAfterLoan(r->cvar, v);
+		Cvar_SetByPlayer(r->cvar, v);
 	}
 	return restart;
 }
@@ -3664,7 +3690,7 @@ GfxLeave(void)
 		restart |= GfxWrite(i, v, false);
 		if (LeaveRow(cvar))
 		{
-			LeaveRow(cvar)->set = Cvar_VariableValue(cvar);	/* the pages', no line's */
+			LeaveRow(cvar)->set = HeldValue(cvar);	/* the pages', no line's */
 		}
 	}
 	s_gfx_try.waits |= restart;
@@ -3811,7 +3837,7 @@ GfxReclaim(void)
 		return false;
 	}
 	look = (look < 0) ? GfxLookFor(s_gfx_found) : look;	/* an older build's save has none */
-	Q_strlcpy(pres, Cvar_AfterLoan("r_presentation", NULL, NULL), sizeof(pres));
+	Q_strlcpy(pres, Held("r_presentation"), sizeof(pres));
 	for (int i = 0; i < VidRules_GfxNum(); i++)
 	{
 		restart |= GfxWrite(i, VidRules_GfxHeld(look, i, MetalModeMask(), hdr, pres), true);
@@ -4010,7 +4036,7 @@ GfxActs(const menucommon_s *item)
 	{
 		const vidgfx_row_t *r = VidRules_GfxRow(i);
 
-		if (VidRules_GfxSavedValue(saved, i, v, sizeof(v)) && GfxNeeds(r, VidRules_GfxSame(Cvar_AfterLoan(r->cvar, NULL, NULL), v)))
+		if (VidRules_GfxSavedValue(saved, i, v, sizeof(v)) && GfxNeeds(r, VidRules_GfxSame(Held(r->cvar), v)))
 		{
 			return true;
 		}
@@ -4144,7 +4170,7 @@ TexturesLine(const char *cvar, qboolean there, const char *missing, const char *
 {
 	const leave_t *l = LeaveRow(cvar);
 
-	if (l->item && Differs(Cvar_VariableValue(cvar), l->running.value))
+	if (l->item && Differs(HeldValue(cvar), l->running.value))
 	{
 		return VidRules_AppliesText(cvar, s_built_renderer);
 	}
@@ -4246,7 +4272,7 @@ TexturesItems(void)
 	/* as gl_filter_list, but for "custom", which is shown and never chosen */
 	static const char *filter_names[] = { "pixelated", "linear", "standard", "trilinear", "custom", NULL };
 	const qboolean metal = VidRules_Renderer(s_built_renderer) == VIDREF_METAL;
-	const char *filter = Cvar_VariableString("gl_texturemode");
+	const char *filter = Held("gl_texturemode");
 	float aniso;
 
 	/* there with every renderer, as the renderers and the cinematics register them */
@@ -4257,7 +4283,7 @@ TexturesItems(void)
 	s_tex_switch.generic.open = OpenTextures;
 
 	TexturesList(&s_tex_models_list, "fine models", metal ? onoff_names : na_names, TexturesChanged);
-	s_tex_models_list.curvalue = metal && (Cvar_VariableValue("r_md5") != 0);
+	s_tex_models_list.curvalue = metal && (HeldValue("r_md5") != 0);
 
 	TexturesList(&s_filter_list, "texture filter", metal ? filter_names : na_names, ApplyFilter);
 	s_filter_list.generic.y = 10;
@@ -4268,7 +4294,7 @@ TexturesItems(void)
 		s_filter_list.curvalue++;
 	}
 
-	aniso = Cvar_VariableValue("r_anisotropic");
+	aniso = HeldValue("r_anisotropic");
 	TexturesList(&s_af_list, "anisotropy", pow2_names, AnisoChanged);
 	s_af_list.generic.y = 20;
 	s_af_list.curvalue = 0;
@@ -4602,7 +4628,7 @@ VideoMenu_Init(void)
 	s_vsync_list.generic.x = 0;
 	s_vsync_list.generic.y = (y += VidRules_Row(PLATITEM_SCREEN, 10));
 	s_vsync_list.itemnames = yesno_names;
-	s_vsync_list.curvalue = (r_vsync->value != 0);
+	s_vsync_list.curvalue = (HeldValue("r_vsync") != 0);
 
 	GfxAction(&s_adv_action, "advanced...", (y += 20), OpenAdvanced);
 	s_adv_action.generic.statusbar = "colors, frame rate, test tools";
@@ -4658,7 +4684,7 @@ VideoMenu_Init(void)
 	TexturesList(&s_colorlight_list, "color light", metal ? yesno_names : na_names, ListChanged);
 	s_colorlight_list.generic.localdata[0] = VIDITEM_COLORLIGHT;
 	s_colorlight_list.generic.y = 60;
-	s_colorlight_list.curvalue = metal && (Cvar_Get("gl3_colorlight", "1", CVAR_ARCHIVE)->value != 0);
+	s_colorlight_list.curvalue = metal && (HeldValue(Cvar_Get("gl3_colorlight", "1", CVAR_ARCHIVE)->name) != 0);
 
 	SetRule(&s_intensity_slider.generic, VIDITEM_INTENSITY, 0);
 	SetRule(&s_overbrightbits_slider.generic, VIDITEM_OVERBRIGHT, 0);
@@ -4737,7 +4763,7 @@ VID_MenuRestarted(void)
 		/* what this renderer put in the place of an item's value is no line's (VID_MenuTick) */
 		for (int i = 0; i < VIDLEAVE_NUM; i++)
 		{
-			s_leave[i].set = Cvar_VariableValue(VidRules_LeaveCvar(i));
+			s_leave[i].set = HeldValue(VidRules_LeaveCvar(i));
 		}
 		return;
 	}
@@ -4751,7 +4777,7 @@ VID_MenuRestarted(void)
 	{
 		leave_t *l = &s_leave[i];
 		const char *cvar = VidRules_LeaveCvar(i);
-		const float now = Cvar_VariableValue(cvar);
+		const float now = HeldValue(cvar);
 
 		if (l->waits && (failed || Differs(now, l->want)) && PutBack(cvar, l->running, l->took))
 		{
