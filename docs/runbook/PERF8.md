@@ -399,10 +399,16 @@ everything judged again. Now:
 - The rules read two halves of the tree: the lists (all but `.github/`) and the flows (`.github/`).
   A half that is the clean tree's byte for byte (`diff -r`) is not read again when the clean tree passed
   that half. `half_cases` holds that a changed byte, a new file and a missing file are each seen, and
-  that no half reads the other. With a comparison that always says "the same" the check goes red.
+  that no half reads the other. One rule of the lists does ask whether `macos.yml` is there; the
+  rules of the flows refuse a tree without it. With a comparison that always says "the same" the
+  check goes red.
 - A mutant of the selector or of `ci-checks.sh` ends at the first failed case that holds the text it
   must be refused with. The cases behind it could not take that line back. Where that case stands
   late, its function runs first, and after it all of them.
+- So judged, a mutant does not show that the real run still calls that function and takes its
+  status. One mutant of each group (`whole:`) is judged by all the cases, as the real run is, and
+  the check is red when a group has none. A text rule, with a mutant of its own (176 now), holds
+  that each case line hands its status on.
 
 ### `check-ios`
 
@@ -418,12 +424,12 @@ scheduler. A job that ends early leaves runs without a status, and each of those
 It is mostly waits too: a stand-in engine runs for the one second of `seconds=1`. The test of the
 bundle is now five parts, and a mutant of it runs the part that has its fault first. When that part
 does not refuse it with that fault, the whole test and the test of the bundle's build judge it, as
-before.
+before. One mutant of each part is judged only so, which shows that the whole test still has the part.
 
 ### The same cases and mutants
 
 The lines of `check-ci-map` (176) and of `check-bench-quake2` (80) are the same before and after, in
-the same order. `check-ios` prints only counts, so both versions were run with a trace of what they
+the same order, before that one mutant. `check-ios` prints only counts, so both versions were run with a trace of what they
 judge: 172 names with the text each must be refused with, the same in the same order. Its counts are
 the same: 149 mutants, 255 and 147 cases of the self-tests, 205 objects for each target.
 
@@ -445,9 +451,13 @@ mutant ran:
 
 A second run of the three, two at a time, took 206, 446 and 324 s. `check-bench-quake2` gains little
 processor time, so most of its difference is waits not made, and one run each does not say how much.
+A third took 198, 440 and 317 s. The mutants judged whole came later: with them
+`check-ci-map` took 210 s for 185 s and `check-bench-quake2` 340 s for 311 s, one run each.
 
 The three gates left out the mutants of `check-ios` too; so run, it took 427 s, and 572 to 635 s in
-the gates. The replay, in seconds for the three gates:
+the gates. The replay, in seconds for the three gates, with the 2, 75 and 58 s that each gate took
+beside its checks (without them, the 1,564, 1,855 and 1,593 s above). Gate 1 was red, and its
+`check-bench` ended after 210 s (521 and 515 s in the others), so its column is too low:
 
 | | Gate 1 | Gate 2 | Gate 3 | Median |
 | --- | --- | --- | --- | --- |
