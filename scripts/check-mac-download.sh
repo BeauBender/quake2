@@ -548,14 +548,18 @@ forget()
 	stty -icanon min 0 time 0 && cat > /dev/null
 	stty "$tty"
 }
+# Nobody answers for five minutes: then nobody is there, and no other question
+# waits (scripts/mac-run.sh goes on after this script)
+gone=0 patience=${CHECK_DOWNLOAD_PATIENCE:-300}
 # ask STEP QUESTION
 ask()
 {
 	local a
 	while :; do
+		[ "$gone" = 0 ] || { result SKIPPED "$1" "no answer"; return; }
 		forget
 		printf '\n%s\n(y = yes, n = no, s = skip) ' "$2"
-		read -r a || { echo; result SKIPPED "$1" "no answer"; return; }
+		read -r -t "$patience" a || { echo; gone=1; continue; }
 		case $a in
 		[Yy]*) result PASS "$1" "the person said yes to: $2"; return ;;
 		[Nn]*) result FAIL "$1" "the person said no to: $2"; return ;;
@@ -566,9 +570,10 @@ ask()
 key()
 {
 	local k
+	[ "$gone" = 0 ] || return 1
 	forget
 	printf '\n%s\n' "$1"
-	read -r -s -n 1 k
+	read -r -s -n 1 -t "$patience" k || { gone=1; return 1; }
 }
 
 if [ "$automatic" = 1 ]; then

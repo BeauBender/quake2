@@ -990,7 +990,7 @@ scripts/mac-run-push.sh                            # shows the results, asks, an
 
 The first ten minutes ask questions about picture, sound and input
 (`--no-questions` leaves them out). Then the Mac can be left alone, plugged in
-and unlocked, for up to 85 minutes (`--minutes N`). The results are text files
+and unlocked, for one to three hours (`--minutes N` ends it sooner). The results are text files
 in `build/mac-run/`, without the names of the Mac and the account. The second
 script puts them on a branch of their own, `results/mac-<date>`, where they are
 public. The self-test is `tests/check-mac-run.sh`.

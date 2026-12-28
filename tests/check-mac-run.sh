@@ -63,10 +63,10 @@ case "$1 $2" in
 	cp "$3" "$T_DIR/$c.case"
 	[ -f "$BENCH_Q2_BASEDIR/baseq2/pak0.pak" ] || exit 3
 	case $BENCH_Q2_BASEDIR in *[!A-Za-z0-9_./-]* | *..*) exit 3 ;; esac
-	case " ${T_FAIL:-} " in *" $c:"*) n=${T_FAIL#*"$c:"}; [ "$(grep -cx "$c" "$T_DIR/put")" -gt "${n%% *}" ] || { echo "why it failed, planted name"; exit 3; } ;; esac ;;
+	case " ${T_FAIL:-} " in *" $c:"*) n=${T_FAIL#*"$c:"}; [ "$(grep -cx "$c" "$T_DIR/put")" -gt "${n%% *}" ] || { echo "why it failed, planted name ${T_WHY:-}"; exit "${T_STATUS:-3}"; } ;; esac ;;
 "baseline runs")
 	for i in 1 2 3; do
-		printf 'metric.fps=%s\nmetric.presented_rate=30\nmetric.drawable_w=300\nmetric.drawable_h=200\nfreq.gpu.mhz=900\nsnap.before.top.1=9 Secret App\nlog=/x/PLANTED name/y\n' "$((i * 10))" > "$T_DIR/$c.$i"
+		printf 'metric.fps=%s\nmetric.presented_rate=30\nmetric.drawable_w=300\nmetric.drawable_h=200\nfreq.gpu.mhz=900\npre.game_mode=on\nsnap.before.top.1=9 Secret App\nlog=/x/PLANTED name/y\n' "$((i * 10))" > "$T_DIR/$c.$i"
 		echo "$T_DIR/$c.$i"
 	done ;;
 esac
@@ -76,9 +76,10 @@ macos-app:
 	@[ -z "$$T_NOBUILD" ] || { echo no compiler; exit 1; }
 	@mkdir -p "build/release/A Game.app/Contents/MacOS" && cp game "build/release/A Game.app/Contents/MacOS/quake2"
 END
-stand_in "$r/game" <<'END'
+# it gets an environment of its own, so what it says at vid_highdpiaware 1 is in a file
+stand_in "$r/game" <<END
 #!/bin/bash
-case "$*" in *"vid_highdpiaware 1"*) echo "Drawable size: 300x200" ;; *) echo "Drawable size: 150x100" ;; esac
+case "\$*" in *"vid_highdpiaware 1"*) cat "$work/pixels" ;; *) echo "Drawable size: 150x100" ;; esac
 END
 stand_in "$bin/sleep" < /dev/null
 stand_in "$bin/caffeinate" < /dev/null
@@ -88,7 +89,7 @@ stand_in "$bin/pgrep" <<'END'
 END
 stand_in "$bin/xcrun" <<'END'
 #!/bin/bash
-[ -z "$T_NOMETAL" ]
+case "$*" in *show-sdk-version*) echo "${T_SDK:-27.0}" ;; *) [ -z "$T_NOMETAL" ] ;; esac
 END
 stand_in "$bin/xcode-select" < /dev/null
 stand_in "$bin/xcodebuild" < /dev/null
@@ -106,6 +107,7 @@ case $2 in kern.hv_vmm_present) echo "${T_VM:-0}" ;; *) exec /usr/sbin/sysctl "$
 END
 for f in "$bin"/*; do [ -s "$f" ] || printf '#!/bin/bash\nexit 0\n' > "$f"; done
 echo "Planted Name" > "$work/names"
+echo "Drawable size: 300x200" > "$work/pixels"
 git -c init.defaultBranch=main init -q --bare "$work/remote" && git -C "$work/remote" config maintenance.auto false
 (
 	cd "$r" && git -c init.defaultBranch=main init -q && git config maintenance.auto false && git add -A &&
@@ -134,7 +136,7 @@ branches() { git -C "$work/remote" for-each-ref --format='%(refname)' | wc -l | 
 
 run -- --no-questions
 [ "$st" = 0 ] || { bad "all well: status $st"; tail -n 20 "$work/said"; }
-has "$res/summary.txt" '^stock  *10 20 30  *50.00  *30  *300x200  *900$' "all well"
+has "$res/summary.txt" '^stock  *10 20 30  *50.00  *30  *300x200  *900  *on on on$' "all well"
 has "$res/summary.txt" '^raytraced-1of3  *10 20 30 ' "all well"
 lacks "$res" 'FAIL\|SKIPPED\|no result' "all well"
 has "$work/t/stock.case" 'size=150x100 .*hidpi=1 .*r_presentation=0 ' "the case"
@@ -178,16 +180,36 @@ run T_FAIL="stock:2" -- --no-questions
 [ "$st" = 1 ] && [ "$(sort -u "$work/t/put")" = stock ] || bad "the first case fails: the others were run"
 has "$res/summary.txt" 'SKIPPED  the other speed tests' "the first case fails"
 
+run T_FAIL="stock:2" T_STATUS=1 -- --no-questions
+has "$res/summary.txt" '^stock  *no result$' "busy at the start"
+has "$res/summary.txt" '^enhanced-full  *10 20 30 ' "busy at the start"
+
+run T_FAIL="enhanced-full:2" T_WHY="the timedemo did not end before the TERM" -- --no-questions
+[ "$(grep -cx enhanced-full "$work/t/put")" = 1 ] || bad "a case too slow for its limit was tried again"
+
+echo "Drawable size: 150x100" > "$work/pixels"
+run -- --no-questions
+lacks "$res" '^points-enhanced' "a display without extra pixels"
+has "$res/summary.txt" '^points-raytraced-1of2  *10 20 30 ' "a display without extra pixels"
+
+printf 'Reverting to windowed r_mode 4 (640x480).\nDrawable size: 640x480\n' > "$work/pixels"
+run -- --no-questions
+has "$res/summary.txt" "FAIL     the display's size" "a window in place of the full screen"
+[ ! -e "$work/t/put" ] || bad "a window in place of the full screen: a case was run"
+echo "Drawable size: 300x200" > "$work/pixels"
+
 run T_NOBUILD=1 -- --no-questions
 [ "$st" = 1 ] || bad "no build: status $st"
 has "$res/summary.txt" 'FAIL     the game builds' "no build"
 has "$res/failures.txt" 'no compiler' "no build"
 
 run -- --no-questions --minutes 0
-has "$res/summary.txt" 'SKIPPED  speed, stock: the 0 minutes were over' "no time"
+has "$res/summary.txt" 'SKIPPED  speed, enhanced-full: the 0 minutes were over' "no time"
+has "$res/summary.txt" '^stock  *10 20 30 ' "no time"
 
 for c in 'T_LOCKED=CGSSessionScreenIsLocked|screen is locked' 'T_POWER=Battery Power|battery' 'T_VM=1|virtual machine' \
-	'T_NOMETAL=1|Metal compiler is missing' 'T_RUNNING=1|quake2 is running'; do
+	'T_NOMETAL=1|Metal compiler is missing' 'T_RUNNING=1|quake2 is running' \
+	'T_SDK=15.5|Xcode is too old' 'YQ2_IDENTITY_TEST_HOST=usage|could not be sent'; do
 	run "${c%%|*}" -- --no-questions
 	[ "$st" = 2 ] && [ ! -e "$r/build" ] || bad "${c%%|*}: status $st, or something was started"
 	has "$work/said" "${c#*|}" "${c%%|*}"
