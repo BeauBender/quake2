@@ -44,11 +44,26 @@
 # fails. Unset, or any other value, every mutant runs. Only the gate's selection sets it (scripts/test.sh and
 # scripts/ci-checks.sh, from the "mutants" lines of tests/ci-map.txt), when no file the mutants edit changed; a push
 # to main and the nightly run never set it.
+# tests/check-metalfx-report.sh --mutant-inputs (TASK271) prints, one repo-relative path a line, sorted, every file the
+# mutants edit or read, and runs nothing; tests/check-ci-map.sh compares it with the map. Every run of this check works
+# on a copy that holds those files alone, so a file a helper edits or reads that is not listed is missing, and the run fails.
 # Needs bash, cc, python3 (standard library) and git. Isolated from the caller's git
 # environment (GIT_*, global and system config) and home directory.
 set -u
 cd "$(dirname "$0")/.."
 root=$(pwd -P)
+mutant_inputs() {
+    printf '%s\n' tests/check-metalfx-report.sh tests/metalfx-report-helper.py .gitignore \
+        scripts/metalfx-report/mfx.py scripts/metalfx-report/ssim.c scripts/metalfx-report/options.tsv \
+        scripts/lib/bounded.py scripts/lib/outpath.py scripts/lib/gpu_ms.awk scripts/lib/supervise* scripts/lib/grant.* \
+        scripts/bench/bench.sh scripts/bench/core/* scripts/pins.sh scripts/pins/framediff.c scripts/pins/build-tool.sh \
+        scripts/pins/text/demo1.dm2-every*.txt scripts/pins/scenarios/models.cfg \
+        scripts/pins/scenarios/world.cfg scripts/pins/scenarios/world-metalfx3.cfg scripts/pins/scenarios/world-metalfx-interp.cfg | sort -u
+}
+if [ "${1:-}" = --mutant-inputs ]; then
+    [ $# -eq 1 ] || { echo "check-metalfx-report: --mutant-inputs takes no other argument" >&2; exit 2; }
+    mutant_inputs; exit 0
+fi
 
 for v in $(env | sed -n 's/^\(GIT_[A-Za-z_]*\)=.*/\1/p'); do unset "$v"; done
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0
@@ -57,6 +72,12 @@ tmp=$(cd "$(mktemp -d "${TMPDIR:-/tmp}/mfxtest.XXXXXX")" && pwd -P) || exit 1
 _ok=0
 trap '_rc=$?; unset -f kill ps wait 2>/dev/null || true; chmod -R u+w "${tmp:?}" 2>/dev/null; rm -rf "${tmp:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 export HOME="$tmp/home"; mkdir "$HOME" || exit 1
+# from here on the checkout is a copy of the listed files (TASK271)
+mutant_inputs > "$tmp/inputs"
+while IFS= read -r f; do
+    { mkdir -p "$tmp/in/$(dirname "$f")" && cp -p "$f" "$tmp/in/$f"; } || { echo "check-metalfx-report: cannot copy $f, which --mutant-inputs names"; exit 1; }
+done < "$tmp/inputs"
+root="$tmp/in"; cd "$root" || exit 1
 
 HELP="$root/tests/metalfx-report-helper.py"
 SRC="$root/scripts/metalfx-report"
@@ -1477,6 +1498,15 @@ elif python3 -I "$HELP" mutate "$0" "$tmp/self-mutant-load.sh" 'cd "$(dirname "$
     { [ $rc -ne 0 ] && case $out in *"failed: chunk-load ("*) true;; *) false;; esac; } || bad "chunk-load-blank-kept: the copy that keeps the blank before the load note was not refused (rc $rc): $(printf '%s' "$out" | tail -3 | tr '\n' ' ' | cut -c1-300)"
 else
     bad "chunk-load-blank-kept: $(cat "$tmp/self-mutant-load.log")"
+fi
+# and for TASK271: a copy whose --mutant-inputs leaves out scripts/lib/outpath.py, which mutants edit, must fail
+if [ -n "$msk" ]; then
+    ns=$((ns+1))
+elif python3 -I "$HELP" mutate "$0" "$tmp/self-mutant-inputs.sh" 'cd "$(dirname "$0")''/.."' "cd \"$root\"" 'scripts/lib/outpath.py scripts''/lib/gpu_ms.awk' 'scripts/lib/gpu_ms.awk' > "$tmp/self-mutant-inputs.log"; then
+    out=$(MFX_GROUPS=path MFX_ONLY=relative MFX_REAL_ONLY=1 VERBOSE=0 bash "$tmp/self-mutant-inputs.sh" 2>&1); rc=$?
+    { [ $rc -ne 0 ] && case $out in *"outpath.py: No such file"*) true;; *) false;; esac; } || bad "input-unlisted: the copy that does not list outpath.py was not refused (rc $rc): $(printf '%s' "$out" | tail -3 | tr '\n' ' ' | cut -c1-300)"
+else
+    bad "input-unlisted: $(cat "$tmp/self-mutant-inputs.log")"
 fi
 
 # mutants: one change of the line each assertion covers; the covered assertion must fail
