@@ -3999,3 +3999,19 @@ TEST(menu_presets_reach_every_action_of_the_keys_page)
 		T_EQ_INT(omitted, listed);
 	}
 }
+
+/* AR-4 of the review of 2026-12-27: "handedness" shows the player's while the engine has lent the setting its 0 (FIX548) */
+TEST(menu_handedness_shows_what_waits)
+{
+	tm_setup();
+	tm_reset(tm_runs[0].renderer, tm_runs[0].hdr);
+	Cvar_SetByPlayer("hand", "2");
+	Cvar_Borrow("hand", "0");
+	T_EQ_STR(Cvar_VariableString("hand"), "0");
+	M_Menu_PlayerConfig_f();
+	T_EQ_INT(s_player_handedness_box.curvalue, 2);
+	M_ForceMenuOff();
+	Cvar_GiveBack("hand");
+	T_EQ_STR(Cvar_VariableString("hand"), "2");
+	tm_teardown();
+}

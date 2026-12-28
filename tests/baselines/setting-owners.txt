@@ -7,7 +7,7 @@
 # function belongs to which word. "known:" is a write that does not follow it yet.
 # What the source has: tests/check-setting-owners.sh --list
 
-line src/client/cl_console.c Con_ToggleConsole_f Cvar_Set 2 "paused", by the command toggleconsole
+line-reads src/client/cl_console.c Con_ToggleConsole_f Cvar_Set 2 "paused", by the command toggleconsole: a constant; what is read says whether the game may stop
 
 player-reads src/client/cl_keyboard.c Key_Event Cvar_SetByPlayer 2 Alt+Enter: the other one of what the player sees
 saves src/client/cl_keyboard.c Key_WriteBindings reads 1 whether the bindings are cleared first, which is not written
@@ -17,7 +17,7 @@ nobody src/client/cl_main.c CL_FixCvarCheats Cvar_SetByNobody 1 the same for one
 derived src/client/cl_main.c CL_FixUpGender Cvar_SetFrom 3 "gender" out of the skin
 saves src/client/cl_main.c CL_Frame reads - the times of the frames for a log
 lent src/client/cl_main.c CL_GiveBackCheats Cvar_GiveBack 1 the fixed values of a multiplayer game, as it ends
-line src/client/cl_main.c CL_Pause_f Cvar_SetValue 2 "paused", by the command pause
+line-reads src/client/cl_main.c CL_Pause_f Cvar_SetValue 2 "paused", by the command pause: the other one of the game's state now, which is no setting and in no file
 nobody src/client/cl_main.c CL_UpdateWindowedMouse Cvar_SetValue 2 known: the engine's state in a saved setting (fault 13 of the record)
 
 nobody src/client/cl_network.c CL_ConnectionlessPacket Cvar_Set 1 known: "paused" is the engine's state and in no file; written with the plain function
@@ -26,7 +26,8 @@ nobody src/client/cl_parse.c CL_ParseFrame Cvar_Set 1 known: "paused" is the eng
 server src/client/cl_parse.c CL_ParseServerData Cvar_SetByServer 1 "game", out of the message that begins a level
 
 nobody src/client/cl_screen.c SCR_CalcVrect Cvar_SetByNobody 2 the limits of the view size
-line src/client/cl_screen.c SCR_PerfDisplayNext_f Cvar_SetValue 2 the command that steps through the performance displays
+back src/client/cl_screen.c SCR_CalcVrect Cvar_PutBackAfterLoan 1 the same limits for one that waits, whose owner stays
+line-reads src/client/cl_screen.c SCR_PerfDisplayNext_f Cvar_SetValue 2 the command that steps through the performance displays, whose two settings the engine never lends
 nobody src/client/cl_screen.c SCR_RunConsole Cvar_SetByNobody 1 the lowest speed of the console
 line src/client/cl_screen.c SCR_SizeDown_f Cvar_SetValue 1 the command sizedown
 line src/client/cl_screen.c SCR_SizeUp_f Cvar_SetValue 1 the command sizeup
@@ -163,9 +164,9 @@ derived src/common/filesystem.c FS_BuildGameSpecificSearchPath Cvar_FullSet 3 kn
 nobody src/common/frame.c Qcommon_Frame Cvar_SetByNobody 2 the limits of the two frame rates
 saves src/common/frame.c Qcommon_Frame reads - the times of the frames for a log
 
-line src/server/sv_cmd.c SV_Gamemode_f Cvar_Set 9 the three kinds of game, by the command gamemode
+line-reads src/server/sv_cmd.c SV_Gamemode_f Cvar_Set 9 constants: the three kinds of game, by the command gamemode
 saves src/server/sv_cmd.c SV_ServerRecord_f reads 1 the game directory in force, for the demo that is recorded in it
-line src/server/sv_cmd.c SV_SetMaster_f Cvar_Set 1 "public", by the command setmaster
+line-reads src/server/sv_cmd.c SV_SetMaster_f Cvar_Set 1 "public", by the command setmaster: a constant
 
 module src/server/sv_game.c PF_CvarForceSet Cvar_SetByGame 1 gi.cvar_forceset
 module src/server/sv_game.c PF_CvarSet Cvar_SetByGame 1 gi.cvar_set
@@ -175,7 +176,7 @@ nobody src/server/sv_init.c SV_ClearGamemodeCvar Cvar_FullSet 1 known: the kind 
 nobody src/server/sv_init.c SV_InitGame Cvar_FullSet 5 known: the kind of game or its limit, in no file; the flags need Cvar_FullSet, which has no form in nobody's name
 nobody src/server/sv_init.c SV_SpawnServer Cvar_FullSet 1 known: the level's name, a report in no file; the flags need Cvar_FullSet
 nobody src/server/sv_init.c SV_SpawnServer Cvar_Set 1 known: "paused" is the engine's state and in no file; written with the plain function
-line src/server/sv_init.c SV_StartMap Cvar_Set 4 the level after the one that the line names
+line-reads src/server/sv_init.c SV_StartMap Cvar_Set 4 the level after the one that the line names, a state and no setting
 
 server src/server/sv_save.c SV_Loadgame_f Cvar_SavedAdd 1 a savegame's settings, which cvar.c marks as both's (TEXT_BOTH)
 saves src/server/sv_save.c SV_WriteServerFile reads 3 the settings of the running game, as a savegame has always held them

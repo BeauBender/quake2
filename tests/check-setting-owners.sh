@@ -10,6 +10,9 @@
 #           line, player, nobody, derived, back, lent, server, module. And
 #           "player-reads": a player's write in a function that also reads a
 #           value in force; the reason says why no server's number gets in.
+#           And "line-reads" (FIX549): a line's write in a function that reads one,
+#           which the engine may have lent. A command that counts from a value asks
+#           Cvar_ValueAfterLoan or Cvar_AfterLoan and stays "line"; the reason says why not.
 #   name    the function of cvar.c, "ri.Cvar_Set" for a renderer's, or
 #           "->value", "->string", "->latched_string" for a write
 #           into the structure itself
@@ -25,7 +28,8 @@
 # (Cvar_VariableValue, Cvar_VariableString, Cvar_AfterLoan, "->value", "->string", also behind
 # an array's element with one plain index or a function's result, and Held and Shown of
 # the video pages), and
-# "player-reads" where it does not; a word that the place may not have (place());
+# "player-reads" where it does not; "line" and "line-reads" the same way; Cvar_Inc_f and
+# Cvar_Toggle_f of cvar.c with "var->value" or "var->string"; a word that the place may not have (place());
 # a function of cvar.c with "Set" in its name that goes with no word.
 #
 # And who SAVES (FIX548): a function that writes a file (fprintf, fwrite, fputs, fputc,
@@ -92,11 +96,11 @@ function strip(line,    n, i, c, two, out) {
 }
 function done(    k) {
 	for (k in seen) {
-		row[++rows] = file " " (fn == "" ? "-" : fn) " " k " " seen[k] " " (reads ? "reads" : "-")
+		row[++rows] = file " " (fn == "" ? "-" : fn) " " k " " seen[k] " " (reads > after ? "reads" : reads ? "after" : "-")
 		if (k in field) of[rows] = field[k]
 	}
 	if (saves && reads) row[++rows] = file " " (fn == "" ? "-" : fn) " reads " reads " reads"
-	split("", seen); split("", field); reads = saves = 0; fn = ""; body = 0
+	split("", seen); split("", field); reads = after = saves = 0; fn = ""; body = 0
 }
 # the result of Cvar_Get or Cvar_FindVar is a setting
 BEGIN { cvar[")"] = 1 }
@@ -123,7 +127,7 @@ line ~ /Cvar_/ {
 	while (match(s, /(ri(\.|->))?[A-Za-z_][A-Za-z_0-9]*/)) {
 		w = substr(s, RSTART, RLENGTH); s = substr(s, RSTART + RLENGTH)
 		sub(/^ri->/, "ri.", w)
-		if (w ~ /^Cvar_(Variable(Value|String)|AfterLoan)$/) reads++
+		if (w ~ /^Cvar_(Variable(Value|String)|(Value)?AfterLoan)$/) { reads++; after += (w ~ /AfterLoan/) }
 		else if (w ~ /^(ri\.)?Cvar_([A-Za-z0-9]*Set|PutBack|Borrow$|GiveBack$|SavedAdd$)/) seen[w]++
 	}
 }
@@ -177,6 +181,7 @@ function words() {
 	go["server"] = "Cvar_SetByServer Cvar_SavedAdd"
 	go["module"] = "Cvar_SetByGame"
 	go["player-reads"] = go["player"]
+	go["line-reads"] = go["line"]
 	go["saves"] = "reads"
 }
 function goes(word, name) { return index(" " go[word] " ", " " name " ") > 0 }
@@ -184,7 +189,7 @@ function first(list) { sub(/ .*/, "", list); return list }
 # the words that a file may not have
 function place(file, word) {
 	if (file ~ /^src\/client\/refresh\// || file == "src/client/vid/glimp_sdl3.c") return word == "nobody"
-	if (file ~ /^src\/client\/menu\// && word == "line") return 0
+	if (file ~ /^src\/client\/menu\// && word ~ /^line/) return 0
 	if (word == "module") return file == "src/server/sv_game.c"
 	if (word == "server") return file ~ /^src\/(client\/cl_parse|server\/sv_save)\.c$/
 	return 1
@@ -222,9 +227,12 @@ FNR == NR {
 	if (!(key in word)) { bad(at "a write with no row. Who chose the value? Use " use($1)); next }
 	got[key] = 1
 	if ($4 != count[key] && !($3 == "reads" && count[key] == "-")) bad(at $4 " in the source, " count[key] " in the row")
-	if (word[key] == "player" && goes("player", $3) && $5 == "reads")
+	if (word[key] == "player" && goes("player", $3) && $5 != "-")
 		bad(at "the function reads a value in force, which may be a server's: use Cvar_PlayersNumber or Cvar_OwnString, or say \"player-reads\" and why it is right")
-	if (word[key] == "player-reads" && $5 != "reads") bad(at "reads no value in force any more: \"player\"")
+	if (word[key] == "player-reads" && $5 == "-") bad(at "reads no value in force any more: \"player\"")
+	if (word[key] == "line" && goes("line", $3) && $5 == "reads")
+		bad(at "the function reads a value in force, which the engine may have lent: use Cvar_ValueAfterLoan or Cvar_AfterLoan, or say \"line-reads\" and why it is right")
+	if (word[key] == "line-reads" && $5 != "reads") bad(at "reads no value in force any more: \"line\"")
 }
 END {
 	if (!rows) bad("the table is empty")
@@ -246,6 +254,10 @@ if [ "${1:-}" = --list ]; then
 	exit 0
 fi
 [ -f "$table" ] || { echo "$me: $table is missing"; exit 1; }
+# the two commands of cvar.c that count from a value: what they do with one that is lent is in the unit tests
+counts() { awk '/^Cvar_(Inc|Toggle)_f\(/, /^}/ { if (/^Cvar_/) at[$1] = 1; if (/var->(value|string)|Cvar_Variable(Value|String)/) bad = 1 }
+	END { exit bad || !(("Cvar_Inc_f(void)" in at) && ("Cvar_Toggle_f(void)" in at)) }' "$1"; }
+counts src/common/cvar.c || { echo "$me: Cvar_Inc_f or Cvar_Toggle_f reads the value in force, or is gone: use Cvar_AfterLoan"; exit 1; }
 sum=$(awk -f "${tmpd:?}/judge.awk" "$table" "${tmpd:?}/got") || { printf '%s\n' "$sum"; exit 1; }
 
 # The mutants. Only the changed file is read again, with the headers, which
@@ -334,6 +346,17 @@ wrong metal src/client/refresh/metal/rm_image.c '$a\
 static void R_New(void) { ri.Cvar_Set("r_new", "1"); }' "R_New: ri.Cvar_Set: ${new}ri.Cvar_Set"
 wrong gone "$screen" 's/Cvar_SetByNobody("scr_conspeed", "0.1")/;/' "SCR_RunConsole: Cvar_SetByNobody: a row for nothing"
 wrong reads-no-more src/client/cl_keyboard.c '/^Key_Event(/,/^}/s/->value//g' "Key_Event: Cvar_SetByPlayer: reads no value in force any more"
+# a command that counts from the value in force (FIX549)
+wrong line-reads "$screen" 's/Cvar_ValueAfterLoan("viewsize") + 10/scr_viewsize->value + 10/' "SCR_SizeUp_f: Cvar_SetValue: the function reads a value in force"
+for s in 's/!strcmp(text, "0")/!strcmp(var->string, "0")/' 's/^Cvar_Inc_f(/Cvar_Step_f(/' 's/^Cvar_Toggle_f(/Cvar_Step_f(/' \
+	's/Cvar_ValueAfterLoan(var->name) + value/Cvar_VariableValue(var->name) + value/' \
+	'/^Cvar_Toggle_f(/,/^}/s/Cvar_AfterLoan(var->name, NULL, NULL)/Cvar_VariableString(var->name)/'; do
+	sed "$s" src/common/cvar.c > "${tmpd:?}/cvar.c"
+	m=$((m + 1))
+	if cmp -s src/common/cvar.c "${tmpd:?}/cvar.c" || counts "${tmpd:?}/cvar.c"; then
+		echo "$me: mutant $s of cvar.c was NOT refused"; fail=1
+	fi
+done
 # who saves: the two old faults (FIX541, FIX544), and a new place
 in_force="reads: it saves, and reads a value in force"
 wrong saves-again src/client/menu/videomenu.c '/^GfxSave(/,/^}/s/Cvar_OwnString(/Cvar_VariableString(/' "GfxSave: reads: 2 in the source, 1 in the row"
@@ -351,7 +374,7 @@ row twice '/ SCR_SizeUp_f /{p;}' "SCR_SizeUp_f: Cvar_SetValue: two rows"
 row no-such-word 's/^line \(.* SCR_SizeUp_f \)/engine \1/' 'SCR_SizeUp_f: Cvar_SetValue: no such writer as "engine"'
 row wrong-word 's/^line \(.* SCR_SizeUp_f \)/player \1/' 'SCR_SizeUp_f: Cvar_SetValue: is not how "player" writes: use Cvar_SetByPlayer'
 row menu-line 's/^nobody \(.* ConsoleFunc .* 1 \)known: /line \1/' 'ConsoleFunc: Cvar_Set: "line" is no writer for this file'
-row module-elsewhere 's/^line \(.* SV_SetMaster_f \)/module \1/' 'SV_SetMaster_f: Cvar_Set: "module" is no writer for this file'
+row module-elsewhere 's/^line \(.* SCR_SizeUp_f \)/module \1/' 'SCR_SizeUp_f: Cvar_SetValue: "module" is no writer for this file'
 row known-for-nothing 's/\( SCR_SizeUp_f Cvar_SetValue 1\) /\1 known: /' 'SCR_SizeUp_f: Cvar_SetValue: is how "line" writes'
 
 # harmless: a comment, a string, a comparison, a declaration, a read; and a
