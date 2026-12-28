@@ -2462,7 +2462,7 @@ fi
 # the mutant: sv_stop sends the supervisor no TERM, so a caller's INT
 # waits for the command to the wall time (30 s, past the 10 s bound), and
 # in the endgroup case no "signal name=TERM" comes before the stop's end
-if sv_stage "$W/stage-noterm" scripts/lib/supervise.sh '	[ -z "$SV_PID" ] || kill -s TERM "$SV_PID" 2> /dev/null || :' '	:'; then
+if sv_stage "$W/stage-noterm" scripts/lib/supervise.sh '	sv_send "$SV_PID"' '	:'; then
 	sv_case "$W/stage-noterm" spawned 30 - spawned 'exec sleep 30'
 	case $sv_why in
 	*'outlived the INT'*) echo "$me: mutant sv-no-term: refused by spawned ($sv_why)" ;;
@@ -2694,7 +2694,7 @@ fi
 # bound ends it)
 for _lm in \
 	'lock-freed-before-reaped^scripts/bench/bench.sh^	if [ -n "${BENCH_BOUNDED_PID:-}" ]; then bench_stop_group^	bench_lock_release; if [ -n "${BENCH_BOUNDED_PID:-}" ]; then bench_stop_group^the lock was freed before reaped' \
-	'sv-run-no-term^scripts/lib/supervise.sh^	[ -z "$SV_PID" ] || kill -s TERM "$SV_PID" 2> /dev/null || :^	:^sv_run did not forward TERM'; do
+	'sv-run-no-term^scripts/lib/supervise.sh^	sv_send "$SV_PID"^	:^sv_run did not forward TERM'; do
 	# fields apart by ^, since the edits hold |
 	_lmn=${_lm%%^*} _lmr=${_lm#*^}
 	_lmf=${_lmr%%^*} _lmr=${_lmr#*^}
