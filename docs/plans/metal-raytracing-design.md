@@ -260,9 +260,8 @@ measured frame (row RT9 (2); the scaler is 1.822 ms in frame, section 8,
 table "MetalFX upscaling to the native size"). A is one of the options
 the next subsection ("Targets per GPU family and display, and the
 options") costs over the whole matrix, beside option E, which RT13
-builds so that both can be measured. The decision is INFORM12 (#262),
-open: the owner put it on hold on 2026-11-14 until image-quality data
-exists.
+builds so that both can be measured. By record 0014
+both are selectable modes.
 
 **The switch and the scale (TASK109, reconciled).** No `r_rt_scale` is
 added. By the owner's direction of 2026-11-14 (on TASK109, #263, and
@@ -476,7 +475,7 @@ section 8's numbers (M6, 5120 x 2880 output):
 | What is denoised | each effect, before the resolve | the lit colour, all terms summed |
 | What it would replace | – | RT7's accumulation and both blurs, and the temporal scaler |
 
-Outcome for the defaults (TASK105; part of INFORM12, which is open): the
+Outcome for the defaults (TASK105): the
 denoised scaler is not a default, and section 2's accumulation and
 bilateral denoiser stay; TASK113 (#267) makes it selectable for the
 comparison (option B in the next subsection). The deciding reason is
@@ -548,12 +547,10 @@ open in record 0014.
 RT9's single criterion, every effect on at the native output at the
 display's refresh, is replaced by a matrix. A cell is a GPU family, a
 display class and an effect configuration; each cell has a frame budget
-and the cost of each option in it. INFORM12 (#262) is on hold by the
-owner's direction (2026-11-14) until image-quality data exists. The
+and the cost of each option in it. The
 subsection above describes option A as RT11 would build it; this one
 costs every option (A to E, the hybrids and dynamic resolution) in every
-cell the measurements allow, defines the image-quality program, and
-keeps the decision open (the end of this subsection).
+cell the measurements allow and defines the image-quality program.
 
 **Sources.** Every cost below is quoted from section 8 (the M6, the
 compute-dispatch ray queries, the synthetic closed scene, the later level
@@ -1127,9 +1124,9 @@ configuration:
 - RT10 applies the policy per cell from RT12's scores, the per-pass
   timings on T1 and T2, and TASK106's apple7 costs.
 
-**INFORM12: options A to E (decision open).** The owner put INFORM12
-(#262) on hold on 2026-11-14: TASK105's decision weighed cost only, at
-one cell. Restated over the matrix:
+**INFORM12: options A to E (closed on 2026-11-22 by record 0014: selectable
+modes).** TASK105's decision weighed cost only, at one cell. Restated over
+the matrix:
 
 | Option | Primary cell (5120 x 2880, 60 Hz, every effect on) | Elsewhere in the matrix | Built by | Image quality from |
 |---|---|---|---|---|
@@ -1891,13 +1888,10 @@ touches the scene files, as the shadows do: `RM_RTS_MapBuilt`,
    dlight in range and no sun visibility must equal the RT-off pixel within
    1/255, checked by a `framediff` run between the RT-off frame and the
    RT-on frame masked by the visibility buffer, a `--mask` option RT2 adds).
-   What it cannot judge: whether the look is right. **The owner
-   checkpoints:** after RT3 to RT6 each land, the owner views the four RT
-   scenarios once and either accepts (the pins are recorded) or sets the
-   cvar defaults differently (the card re-records). After RT12 the owner
-   may also set another image-quality floor than the one RT12 proposes,
-   and settles INFORM12 (section 2, the default policy); RT10 does not
-   wait for either. No other person-in-the-loop step exists on this path.
+   What it cannot judge: whether the look is right. The loop
+   records the pins and the defaults with its reasons and how to reverse
+   them, and goes on (record 0004); the owner may change the look, a
+   default or the image-quality floor afterwards.
 
 ## 6. Sub-cards
 
@@ -1918,7 +1912,7 @@ struck through in their rows.
 |---|---|---|
 | RT1 | Measure and build: world and alias triangle extraction, PAS per map and per model, IAS per frame, counts and memory logged by `r_rt_stats 1`; no visual change | all gl1 pins unchanged; `r_rt_stats` prints triangle and byte counts for base1 and the three demo maps, recorded in this document |
 | RT2 | G-buffer refactor in `ref_metal` (section 3) and the lighting-resolve shader that reproduces the stock product; `framediff --mask` | all gl1 pins unchanged at the accepted threshold (this is the risky card: byte-identical RT-off is the goal, 0.005 the cap) |
-| RT3 | Dlight shadows, replacing `R_AddDynamicLights` when on | RT off: pins unchanged; double-count invariant holds; `rt-shadows` scenario recorded after owner acceptance; ~~fps at 1080p on apple7 stated~~ (superseded by record 0014: an fps figure is information, from the host that runs the card) |
+| RT3 | Dlight shadows, replacing `R_AddDynamicLights` when on | RT off: pins unchanged; double-count invariant holds; `rt-shadows` scenario recorded; ~~fps at 1080p on apple7 stated~~ (superseded by record 0014: an fps figure is information, from the host that runs the card) |
 | RT4 | Sun/sky shadow with the direction table and the sky-area skip | same shape as RT3 with `rt-sun`; maps under the sky-area threshold render byte-identical to RT off. As built (TASK56): `r_rt_sun`, one ray a dim lightmapped world pixel facing the sun, after the AO; the sky colour is the mean of the sky box's upper faces at full brightness; the visibility is held in an 8-bit class; the table is built into the renderer; `docs/runbook/TASK56.md` |
 | RT5 | Ambient occlusion with blue noise and the lightmap-only multiply | same shape with `rt-ao`; AO never drops a pixel below `r_rt_ao_min × lightmap` |
 | RT6 | Water reflections, one bounce, warp-perturbed normal | same shape with `rt-water`; non-water pixels byte-identical to RT off |

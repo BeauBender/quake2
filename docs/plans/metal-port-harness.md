@@ -281,9 +281,6 @@ which refuse a host without the capability they require).
 
 ## Open decisions for the owner
 
-- INFORM7, INFORM8 and INFORM9 were closed as accepted by the owner on
-  2026-11-12. Groups P, R and S in the manifest no longer wait on them. The
-  unattended run prompt is [`metal-port-agent-prompt.md`](metal-port-agent-prompt.md).
 - Whether a freely distributable demo may be downloaded for a CI-side pin
   job (INFORM9, option C). Until then CI runs synthetic frames only.
 
