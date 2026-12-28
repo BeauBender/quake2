@@ -309,7 +309,8 @@ sv_wait() {
 # handler takes the signal and the exec forgets it. PROF is at its default
 # there (no script here traps it, and bash 3.2 sets no handler of its own
 # for it, as it does for USR1, ALRM and others when there is an EXIT trap),
-# so it ends the copy, and nothing has been run.
+# so it ends the copy, and nothing has been run. The pid is never the
+# grant's or a script's: PROF ends those without their cleanup.
 sv_send() {
 	kill -s PROF "$1" 2> /dev/null || :
 }
