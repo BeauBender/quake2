@@ -167,7 +167,7 @@ From the second run in a game directory on, both backends' lines say "3 director
 name" instead of 2: the first card's walk, not this slice (the same for both backends).
 
 **Time per backend** (release build, `vid_renderer soft`, a window, display sync off), by the
-owner's timing protocol: one host-lock hold per factor (batches `b2-2x` and `b3-4x`; a first
+owner's [timing protocol](../../doc/100_renderpins.md#the-timing-protocol): one host-lock hold per factor (batches `b2-2x` and `b3-4x`; a first
 batch `b1-2x` is void, its pre-warm stopped at once on a script fault), each with a 4-minute
 pre-warm of the case's own run back to back (`metalfx force`: 49 runs in 244 s at 2x, 22 in
 247 s at 4x, no thermal or performance warning recorded), then the backends alternated, three

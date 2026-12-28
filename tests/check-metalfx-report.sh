@@ -615,6 +615,7 @@ limit" "$out"
     want_has host-both "420.0 to 476.0 (5 runs)" "$html"      # host B, fx1-s50 (x1.4)
     want_has host-range "100.0 to 140.0 (5 runs)" "$html"
     want_has host-range "300.0 to 340.0 (5 runs)" "$html"
+    want_has host-times "no evidence for a timing criterion" "$html"
     want_has host-both "not run: unsupported: r_metalfx 3 is not in r_metalfx_modes 3" "$html"
     want_has load-mark "300.0 to 340.0 (5 runs) [measured under load (1-minute load up to 60.0" "$html"
     want_not load-quiet "140.0 (5 runs) [measured" "$html"
@@ -1601,6 +1602,7 @@ mutant scenario-gated-by-any-cvar plan-present py 'if c not in cvars and c.start
 mutant second-host-hidden host-both py 'cells, _ = host_cell(h, sc, oid)' 'cells, _ = host_cell(hosts[0], sc, oid)'
 mutant range-collapsed host-range py 't = ("%.*f" % (nd, lo)) if lo == hi else' 't = ("%.*f" % (nd, lo)) if True else'
 mutant other-host-images host-images py 'png = read_crop(local["where"][(oid, sc)], sc, oid)' 'png = read_crop(others[-1] if others else rdirs[0], sc, oid)'
+mutant times-note-off host-times py '% TIMES_NOTE)' '% "")'
 mutant external-allowed ext-refuse py 'raise Refuse("the report would refer outside itself: %r" % ext[:3])' 'pass'
 mutant external-emitted ext-none py 'raise Refuse("the report would refer outside itself: %r" % ext[:3])' 'pass' 'p.append("</main></body></html>\n")' 'p.append("<link rel=stylesheet href=x.css></main></body></html>\n")'
 mutant report-in-tree report-path py 'outp = check_out_path(os.path.abspath(out_html), file=True)' 'outp = os.path.abspath(out_html)'

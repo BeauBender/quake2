@@ -168,7 +168,7 @@ REAL=$(pwd -P)/scripts/bench
 # scripts/bench, or under scripts/lib as ../lib/<file>. The mutant helper
 # records each file it is given, and the end of the run fails when the
 # recorded set is not this one, so the list cannot drift from the mutants.
-MUTANT_EDITS="../lib/grant.c ../lib/supervise.c bench.sh core/common.sh core/freq.c core/host.sh core/lock.sh core/measure.sh core/snap.sh core/stats.sh core/store.sh ../lib/supervise.sh"
+MUTANT_EDITS="../lib/grant.c ../lib/supervise.c bench.sh core/case.sh core/common.sh core/freq.c core/host.sh core/lock.sh core/measure.sh core/snap.sh core/stats.sh core/store.sh ../lib/supervise.sh"
 if [ "${1:-}" = --mutant-inputs ]; then
 	[ "$#" -eq 1 ] || { echo "$me: --mutant-inputs takes no other argument" >&2; exit 2; }
 	{
@@ -4243,6 +4243,33 @@ t_case() {
 	[ "$fails" -eq 0 ]
 }
 
+# t_cases: the list has every case file and what it says it is, a file that
+# cannot be read ends it, and the error for a case that is not there says how
+# to list the cases and how to add one (TASK373).
+t_cases() {
+	fresh cases
+	cp -R "$R" "${E:?}/b"
+	printf '  description =  spaced out\n' > "${E:?}/b/cases/odd.case"
+	printf '# description=not this\n' > "${E:?}/b/cases/bare.case"
+	sh "${E:?}/b/bench.sh" cases > "${E:?}/list" || bad "cases: the list failed"
+	(cd "${E:?}/b/cases" && ls) | sed -n 's/\.case$//p' | sort > "${E:?}/names"
+	awk '{ print $1 }' "${E:?}/list" | sort | cmp -s - "${E:?}/names" || bad "cases: the list is not the case files, a line each"
+	for _w in 'null-sleep +sleeps and reports the values below; measures nothing' 'odd +spaced out' 'bare +\(no description\)'; do
+		grep -Eqx "$_w" "${E:?}/list" || bad "cases: no line '$_w'"
+	done
+	ln -s nowhere "${E:?}/b/cases/gone.case"
+	_st=0
+	sh "${E:?}/b/bench.sh" cases > /dev/null 2> "${E:?}/err" || _st=$?
+	[ "$_st" -eq 2 ] && grep -q 'cannot read the case file .*/gone.case' "${E:?}/err" || bad "cases: a file that cannot be read did not end the list (status $_st)"
+	_st=0
+	B case no-such-case > /dev/null 2> "${E:?}/err" || _st=$?
+	[ "$_st" -eq 2 ] || bad "cases: a case that is not there was not refused (status $_st)"
+	for _w in 'the case no-such-case' 'bench.sh cases lists' 'to add one, write scripts/bench/cases/<name>.case'; do
+		grep -qF "$_w" "${E:?}/err" || bad "cases: the error for a case that is not there does not say '$_w'"
+	done
+	[ "$fails" -eq 0 ]
+}
+
 t_stats() {
 	fresh stats
 	_chk() {
@@ -5411,7 +5438,7 @@ t_workers_alone() {
 
 # ---- The real tree. ---------------------------------------------------
 # (the two longest first: a worker is not left alone with one at the end)
-all="t_store t_settle t_hygiene t_generic t_cleanup_id t_reap_id t_reap_wait t_decoy_term t_lock_exclusion t_lock_tokens t_lock_needs t_lock_cpu_idle t_lock_cpu_overlap t_lock_stop t_lock_release_signal t_lock_release_fifo t_lock_tostop t_lock_stop_end t_stopped t_end_look t_spawn_stderr t_lock_defer t_bounded t_core_id t_lock_giveup t_lock_queue_status t_lock_status_grammar t_lock_bridge t_lock_bridge_zero t_lock_bridge_status t_lock_bridge_log t_lock_bridge_dead_records t_lock_hold_ends t_lock_state_dir t_store_guard t_host t_inputs t_sv_path t_case t_stats t_drift t_compare t_leading_zero t_quiet_case t_gate t_put_refused t_prewarm t_quiet_marker t_freq t_snap_system t_snap_argv t_freq_reason t_drift_quiet t_drift_waits t_gate_poll t_probe_first t_digit_cap t_cant_tell t_workers"
+all="t_store t_settle t_hygiene t_generic t_cleanup_id t_reap_id t_reap_wait t_decoy_term t_lock_exclusion t_lock_tokens t_lock_needs t_lock_cpu_idle t_lock_cpu_overlap t_lock_stop t_lock_release_signal t_lock_release_fifo t_lock_tostop t_lock_stop_end t_stopped t_end_look t_spawn_stderr t_lock_defer t_bounded t_core_id t_lock_giveup t_lock_queue_status t_lock_status_grammar t_lock_bridge t_lock_bridge_zero t_lock_bridge_status t_lock_bridge_log t_lock_bridge_dead_records t_lock_hold_ends t_lock_state_dir t_store_guard t_host t_inputs t_sv_path t_case t_cases t_stats t_drift t_compare t_leading_zero t_quiet_case t_gate t_put_refused t_prewarm t_quiet_marker t_freq t_snap_system t_snap_argv t_freq_reason t_drift_quiet t_drift_waits t_gate_poll t_probe_first t_digit_cap t_cant_tell t_workers"
 only=
 if [ "$#" -gt 0 ]; then
 	all=$*
@@ -5979,6 +6006,9 @@ mutant leading-zero-accepted core/common.sh "'' | *[!0-9]* | 0?*) return 1 ;;" "
 mutant gate-no-hold core/snap.sh '[ $((_gt_now - _gt_since)) -lt "$_gt_hold" ] || break' 'break' t_gate:wait || mfail=1
 mutant gate-no-reading core/snap.sh "'BEGIN { exit !(g <= lg && c <= lc) }'" "'BEGIN { exit 0 }'" t_gate:bound || mfail=1
 mutant foreign-gpu-ignored core/snap.sh "'BEGIN { exit !(g > l) }'" "'BEGIN { exit 1 }'" t_gate:foreign || mfail=1
+mutant cases-no-description bench.sh '"${_cs_d:-(no description)}"' '""' t_cases || mfail=1
+mutant cases-unread bench.sh '|| bench_die 2 "cannot read the case file $_cs_f"' '|| :' t_cases || mfail=1
+mutant case-error-bare core/case.sh ': bench.sh cases lists the cases; to add one,' ';' t_cases || mfail=1
 mutant put-not-quiet bench.sh 'if not_quiet "${BENCH_TMP:?}/new" new; then' 'if false; then' t_gate:bound || mfail=1
 # FIX301: every caller covered, a stranger's drift runs beside a timing hold
 mutant covers-any-caller core/lock.sh '	bench_lock_caller_holds || return 1' '	:' t_drift_waits || mfail=1

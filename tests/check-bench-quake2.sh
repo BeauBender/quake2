@@ -15,6 +15,8 @@
 #     ray-traced or MetalFX case requires the capability, and a case that
 #     runs the temporal scaler is refused on a device with the spatial one
 #     only;
+#   - a full-screen case has game_mode=1, or one line "# no game_mode=1: <why>"
+#     in its file, and not both (TASK373);
 #   - a key on the first line of a long text (FIX441): read with nothing on
 #     the standard error, also where a write to a left pipe is reported;
 #   - the settings refusals: an unknown word, a bad value, a word given
@@ -284,6 +286,33 @@ done
 
 # ---- every quake2 case -----------------------------------------------------
 
+# game_mode_said <case file>: a full-screen case needs Game Mode (game_mode=1)
+# or has one line "# no game_mode=1: <why>", not both; a windowed one, which
+# macOS never gives Game Mode, does not need it. A comment is not in the case
+# hash (core/case.sh), so the line leaves the stored baselines valid.
+game_mode_said() {
+	_gs_f=$(q2h "$1" q2_word fullscreen) && _gs_g=$(q2h "$1" q2_word game_mode) || return 1
+	case ${_gs_f:-0}.${_gs_g:-0}.$(grep -c '^# no game_mode=1: [^ ]' "$1") in
+	1.1.0 | 1.0.1 | 0.0.*) return 0 ;;
+	esac
+	return 1
+}
+gs_test() { # <name> <0 or 1: said> <settings> [line]
+	mkcase "$1" "renderer=metal size=640x480 vsync=0 seconds=5 $3"
+	printf '%s\n' "${4:-}" >> "${T:?}/$1.case"
+	_gs_rc=0
+	game_mode_said "${T:?}/$1.case" || _gs_rc=$?
+	[ "$_gs_rc" -eq "$2" ] || bad "$1: game_mode_said gave $_gs_rc, not $2"
+}
+gs_test gs-needs 0 'fullscreen=1 bundle=1 game_mode=1'
+gs_test gs-says 0 'fullscreen=1' '# no game_mode=1: a reason'
+gs_test gs-window 0 'fullscreen=0'
+gs_test gs-neither 1 'fullscreen=1 bundle=1'
+gs_test gs-off 1 'fullscreen=1 bundle=1 game_mode=0'
+gs_test gs-empty 1 'fullscreen=1' '# no game_mode=1: '
+gs_test gs-both 1 'fullscreen=1 bundle=1 game_mode=1' '# no game_mode=1: a reason'
+gs_test gs-window-needs 1 'bundle=1 game_mode=1'
+
 n=0
 temporal=0
 for f in "$REAL"/cases/*.case; do
@@ -294,6 +323,7 @@ for f in "$REAL"/cases/*.case; do
 	q2h "$f" q2_check_settings 2> "${T:?}/set.err" || bad "$c: its settings are refused: $(cat "${T:?}/set.err")"
 	q2h "$f" q2_check_requires "${T:?}/caps-all" > /dev/null 2> "${T:?}/req.err" ||
 		bad "$c: its requires are refused on a host with every capability: $(cat "${T:?}/req.err")"
+	game_mode_said "$f" || bad "$c: a full-screen case has game_mode=1 in its settings, or one line '# no game_mode=1: <why>' in its file, and not both"
 	s=$(sed -n 's/^settings=//p' "$f")
 	tg=$(sed -n 's/^targets=//p' "$f")
 	fl=$(sed -n 's/^build_flags=//p' "$f")
