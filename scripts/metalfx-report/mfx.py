@@ -53,7 +53,7 @@ CVAR_RE = re.compile(r"^[a-z0-9_]+$")
 VALUE_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
 PATH_OK_RE = re.compile(r"^[A-Za-z0-9_./-]+$")
 TIMES_NOTE = ("These times compare the options within one run. They are no evidence for a timing criterion: "
-              "scripts/bench/bench.sh measures for that (doc/100_renderpins.md, The timing protocol).")
+              "scripts/bench/bench.sh measures for that, by the timing protocol.")
 LOAD_QUIET = 8.0  # a 1-minute load above this at a run start marks its timings "measured under load"
 GATING_PREFIXES = ("r_rt_", "r_metalfx")  # the cvars whose absence stops a scenario from running
 # The capture cadence (every Nth rendered frame) of a run's records. scripts/pins.sh refuses a record whose captured demo

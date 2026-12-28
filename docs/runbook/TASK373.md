@@ -16,8 +16,8 @@ fresh agents are other slices.
   on a case with neither or with both, and on a windowed one with
   `game_mode=1`.
 - [The timing protocol](../../doc/100_renderpins.md#the-timing-protocol) is
-  defined in `doc/100_renderpins.md`. TASK61, TASK124 and TASK196, the runbooks
-  that used the words, link to it, and `docs/README.md` has it.
+  defined in `doc/100_renderpins.md`. TASK61, TASK124 and TASK196,
+  which used the words, link to it, and `docs/README.md` has it.
 - The reports of `scripts/metalfx-report.sh` and `scripts/upscale-report.sh` say
   under their times that they compare options within one run and are no evidence
   for a timing criterion.

@@ -302,7 +302,7 @@ Load average (1 min): %.2f at the start, %.2f at the end.</p>
 <h2>Time per backend (process wall time; command = process less the median start-up)</h2>
 <table><tr><th>backend</th><th>process</th><th>command</th><th>each run</th><th>exit</th></tr>%s</table>
 <p>These times compare the backends within one run. They are no evidence for a timing criterion:
-scripts/bench/bench.sh measures for that (doc/100_renderpins.md, The timing protocol).</p>
+scripts/bench/bench.sh measures for that, by the timing protocol.</p>
 <h2>What each backend's first run said</h2>%s
 <h2>Matched crops</h2>
 <table><tr><th>name</th>%s</tr>%s</table>
