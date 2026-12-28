@@ -1313,7 +1313,8 @@ grant_signal(struct run *r, struct chan *l, struct chan *m, int sig, const char 
 /*
  * One of the forwarded signals to the program, with a member beside the
  * leader. The supervisor sends the same signal to the group; for the grant
- * see grant_signal.
+ * see grant_signal. PROF is the supervisor's TERM by another name (FIX550):
+ * the events, the group and the status have TERM.
  */
 static int
 c_signal(struct run *r, int sig, const char *name)
@@ -1330,6 +1331,10 @@ c_signal(struct run *r, int sig, const char *name)
 		return grant_signal(r, l, m, sig, name);
 	}
 	kill(l->ppid, sig);
+	if (sig == SIGPROF)
+	{
+		sig = SIGTERM;
+	}
 	snprintf(want, sizeof(want), "term-sent name=%s", name);
 	snprintf(sw, sizeof(sw), "signal name=%s", name);
 	if (use_clock)
@@ -1377,6 +1382,66 @@ static int
 c_signal_quit(struct run *r)
 {
 	return c_signal(r, SIGQUIT, "QUIT");
+}
+
+static int
+c_signal_prof(struct run *r)
+{
+	return c_signal(r, SIGPROF, "TERM");
+}
+
+/*
+ * a stop sent again, by either name, while the supervisor stops its command
+ * (FIX550): it is named, and changes nothing. The group gets one signal, no
+ * KILL before the grace has passed, and the status is the first stop's.
+ */
+static int
+c_stop_again(struct run *r)
+{
+	struct chan *l;
+	const char *a, *p;
+	int n = 0;
+
+	if (start(r, "exec", NULL, NULL, NULL) || (l = leader(r)) == NULL)
+	{
+		return 1;
+	}
+	if ((a = ask(l, "ignore-term")) == NULL || strcmp(a, "ok") != 0)
+	{
+		return fail(r, "ignore-term answered %s", a != NULL ? a : "nothing");
+	}
+	kill(l->ppid, SIGPROF);
+	if (ev_wait(r, "term-sent") == NULL || expect_line(r, l, "sig=TERM ignored", "the leader"))
+	{
+		return fail(r, "the first stop was not forwarded (events: %s)", r->log);
+	}
+	kill(l->ppid, SIGTERM);
+	kill(l->ppid, SIGPROF);
+	kill(l->ppid, SIGHUP);
+	(void)probe(r);
+	if (at(r, "signal name=HUP") < 0)
+	{
+		return fail(r, "a later stop was not seen (events: %s)", r->log);
+	}
+	if ((a = ask(l, "ping")) == NULL || strcmp(a, "alive") != 0)
+	{
+		return fail(r, "a later stop changed the first one: the leader said %s (events: %s)", a != NULL ? a : "nothing", r->log);
+	}
+	tick(r, 'G');
+	if (ev_wait(r, "kill-sent") == NULL || expect_gone(r, l, "the leader"))
+	{
+		return fail(r, "no KILL after the grace (events: %s)", r->log);
+	}
+	finish(r);
+	for (p = r->log; (p = strstr(p, "term-sent")) != NULL; p++)
+	{
+		n++;
+	}
+	if (n != 1)
+	{
+		return fail(r, "a later stop changed the first one: %d signals to the group (events: %s)", n, r->log);
+	}
+	return want_status(r, 128 + SIGTERM);
 }
 
 /* clock_bytes: bytes for the test clock, on it before anything else is done; the supervisor has taken them on return */
@@ -3039,6 +3104,8 @@ static const struct
 	{ "signal-term", c_signal_term, 0, 1 },
 	{ "signal-hup", c_signal_hup, 0, 1 },
 	{ "signal-quit", c_signal_quit, 0, 1 },
+	{ "signal-prof", c_signal_prof, 0, 0 },
+	{ "stop-again", c_stop_again, 1, 0 },
 	{ "eperm-member", c_eperm_member, 1, 1 },
 	{ "kill-member", c_kill_member, 1, 1 },
 	{ "kill-leader", c_kill_leader, 1, 1 },
