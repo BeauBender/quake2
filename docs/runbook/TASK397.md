@@ -1,8 +1,11 @@
-# TASK397: the checks that a change can turn red, in one command
+# TASK397: the quick checks and the slow ones that a rule names, in one command
 
 Card: TASK397 (#1712). `scripts/lane-checks.sh [<base>]` runs before a review and the gate; `--list` only prints the
 choice. The script's header says what it runs, its table `rules` holds the path rules. The gate and CI are unchanged.
 The checks of `gate_quick` in `scripts/test.sh` always run, however long they took in the last gate.
+
+A slow check without a rule can still be red later. Since [PERF20](PERF20.md) a line of its own names the left-out checks
+that belong to a changed file.
 
 ## The replay
 
