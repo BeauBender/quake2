@@ -127,7 +127,8 @@
 # weighted, the host's reader with a key of its own, a top line read from
 # comm, the probe's own reason lost, BENCH_GATE_POLL or BENCH_QUIET_TTL
 # unchecked, a gate nap not cut, the probe built after the gate, the
-# snapshot's reader not named, a stub reader not printed by drift, the
+# snapshot's reader not named, a stub reader not printed by drift, a field
+# of the record line renamed in the runner or in its reader (TASK399), the
 # supervisor never taking a stop as seen, lock run without --stopped
 # (FIX239); and
 # 28 to this test itself: its fixture gc.sh with its standard error left
@@ -163,6 +164,8 @@ cd "$(dirname "$0")/.."
 export LC_ALL=C
 me=check-bench
 REAL=$(pwd -P)/scripts/bench
+# the reader of the record line, or a mutant of it (t_record)
+ACCEPT=$REAL/../card-acceptance.sh
 
 # The files the mutants edit, as the mutant helper names them: under
 # scripts/bench, or under scripts/lib as ../lib/<file>. The mutant helper
@@ -186,6 +189,8 @@ if [ "${1:-}" = --mutant-inputs ]; then
 		# only where git tracks none of them (a copy outside the repository)
 		git ls-files -- scripts/bench 'scripts/lib/supervise*' 'scripts/lib/grant.*' 2> /dev/null | grep . ||
 			{ find scripts/bench -type f; ls scripts/lib/supervise* scripts/lib/grant.*; }
+		# and the reader of the record line, which t_record runs (TASK399)
+		echo scripts/card-acceptance.sh
 	} | sort -u
 	exit 0
 fi
@@ -4308,6 +4313,42 @@ store_setup() {
 	[ "$R" != "$REAL" ] || printf '%s\n' "$TOK $IA $IC $CH" > "${tmp:?}/setup"
 }
 
+# t_record: the record line that the runner prints is the one that
+# scripts/card-acceptance.sh reads (TASK399), in a tree whose null-sleep asks
+# for Game Mode, so that every field counts. The stand-ins read the host here:
+# the line is refused for that alone, accepted with the real word, and refused
+# with any field under another name.
+record_asked() {
+	printf '## Acceptance criteria\n- [x] measured (bench: null-sleep)\n  %s\n' "$1" > "${E:?}/card"
+	_st=0
+	_o=$(sh "${_t:?}/card-acceptance.sh" check "${E:?}/card" 2>&1) || _st=$?
+}
+t_record() {
+	fresh record
+	store_setup
+	_t=${E:?}/tree/scripts
+	mkdir -p "$_t" && cp -R "$R" "$_t/bench" && cp "$ACCEPT" "$_t/card-acceptance.sh" || bad "record: cannot make the tree"
+	sed 's/^settings=.*/& game_mode=1/' "$R/cases/null-sleep.case" > "$_t/bench/cases/null-sleep.case"
+	sh "$_t/bench/bench.sh" baseline put null-sleep "$cA" > /dev/null 2> "${E:?}/err" || bad "record: baseline put failed: $(cat "${E:?}/err")"
+	sh "$_t/bench/bench.sh" baseline runs null-sleep "$cA" > "${E:?}/runs" || bad "record: baseline runs found nothing"
+	while IFS= read -r _f; do echo pre.game_mode=on >> "$_f"; done < "${E:?}/runs"
+	_l=$(sh "$_t/bench/bench.sh" baseline get null-sleep "$cA" | grep '^record ') || bad "record: baseline get printed no record"
+	record_asked "$_l"
+	[ "$_st" -eq 1 ] && [ "$_o" = 'line 2: - [x] measured (bench: null-sleep) -- ticked, but its record of null-sleep says source=stub: a stand-in read the host' ] ||
+		bad "record: the line the runner printed is not refused for its stub alone (status $_st): $_o"
+	_l=$(printf '%s\n' "$_l" | sed 's/ source=stub$/ source=system/')
+	record_asked "$_l"
+	[ "$_st" -eq 0 ] || bad "record: the line of a real run is refused: $_o"
+	_n=0
+	for _f in $(printf '%s\n' "$_l" | tr ' ' '\n' | sed -n 's/=.*//p'); do
+		_n=$((_n + 1))
+		record_asked "$(printf '%s\n' "$_l" | sed "s/ $_f=/ ${_f}_x=/")"
+		[ "$_st" -eq 1 ] || bad "record: the line with $_f renamed is accepted (status $_st)"
+	done
+	[ "$_n" -eq 9 ] || bad "record: $_n fields were renamed, not 9"
+	[ "$fails" -eq 0 ]
+}
+
 t_store() {
 	fresh store
 	store_setup
@@ -4318,7 +4359,7 @@ t_store() {
 	_want="baseline=stored case=null-sleep inputs=$IA host=$TOK runs=3
 metric=frames n=3 median=3 p90=3 min=3 max=3
 metric=ms n=3 median=11 p90=12 min=10 max=12
-record case=null-sleep case_hash=$CH commit=$cA runs=3 metric=ms median=11 quiet=yes game_mode=none"
+record case=null-sleep case_hash=$CH commit=$cA runs=3 metric=ms median=11 quiet=yes game_mode=none source=stub"
 	[ "$_out" = "$_want" ] || bad "store: put printed: $_out"
 	_d=${E:?}/home/.cache/zzqrepo-bench/$TOK/$IA/null-sleep/$CH
 	[ "$(ls "${_d:?}/set-1" | grep -c '^r-.*\.run$')" -eq 3 ] || bad "store: not three run files in <store>/<host>/<inputs>/<case>/<case-hash>/set-1/ under \$HOME/.cache/<repo>-bench"
@@ -4342,7 +4383,7 @@ record case=null-sleep case_hash=$CH commit=$cA runs=3 metric=ms median=11 quiet
 	[ "$(sed -n 1p "${E:?}/get")" = "baseline=present case=null-sleep inputs=$IA host=$TOK runs=3" ] || bad "store: get printed: $(sed -n 1p "${E:?}/get")"
 	grep -qx 'metric=ms n=3 median=11 p90=12 min=10 max=12' "${E:?}/get" || bad "store: get gave other statistics"
 	for _f in "${_d:?}"/set-1/r-*.run; do echo pre.game_mode=on >> "$_f"; done
-	B baseline get null-sleep "$cA" | grep '^record .* median=11 quiet=yes game_mode=on$' > /dev/null || bad "store: the record does not say the runs' pre.game_mode"
+	B baseline get null-sleep "$cA" | grep '^record .* median=11 quiet=yes game_mode=on source=stub$' > /dev/null || bad "store: the record does not say the runs' pre.game_mode"
 	B baseline runs null-sleep "$cA" > "${E:?}/runs" || bad "store: baseline runs found nothing"
 	for _k in 1 2 3; do printf '%s\n' "${_d:?}"/set-1/r-*-"$_k".run; done | cmp -s - "${E:?}/runs" || bad "store: baseline runs printed: $(cat "${E:?}/runs")"
 	_st=0
@@ -5441,7 +5482,7 @@ t_workers_alone() {
 
 # ---- The real tree. ---------------------------------------------------
 # (the two longest first: a worker is not left alone with one at the end)
-all="t_store t_settle t_hygiene t_generic t_cleanup_id t_reap_id t_reap_wait t_decoy_term t_lock_exclusion t_lock_tokens t_lock_needs t_lock_cpu_idle t_lock_cpu_overlap t_lock_stop t_lock_release_signal t_lock_release_fifo t_lock_tostop t_lock_stop_end t_stopped t_end_look t_spawn_stderr t_lock_defer t_bounded t_core_id t_lock_giveup t_lock_queue_status t_lock_status_grammar t_lock_bridge t_lock_bridge_zero t_lock_bridge_status t_lock_bridge_log t_lock_bridge_dead_records t_lock_hold_ends t_lock_state_dir t_store_guard t_host t_inputs t_sv_path t_case t_cases t_stats t_drift t_compare t_leading_zero t_quiet_case t_gate t_put_refused t_prewarm t_quiet_marker t_freq t_snap_system t_snap_argv t_freq_reason t_drift_quiet t_drift_waits t_gate_poll t_probe_first t_digit_cap t_cant_tell t_workers"
+all="t_store t_settle t_hygiene t_generic t_cleanup_id t_reap_id t_reap_wait t_decoy_term t_lock_exclusion t_lock_tokens t_lock_needs t_lock_cpu_idle t_lock_cpu_overlap t_lock_stop t_lock_release_signal t_lock_release_fifo t_lock_tostop t_lock_stop_end t_stopped t_end_look t_spawn_stderr t_lock_defer t_bounded t_core_id t_lock_giveup t_lock_queue_status t_lock_status_grammar t_lock_bridge t_lock_bridge_zero t_lock_bridge_status t_lock_bridge_log t_lock_bridge_dead_records t_lock_hold_ends t_lock_state_dir t_store_guard t_host t_inputs t_sv_path t_case t_cases t_record t_stats t_drift t_compare t_leading_zero t_quiet_case t_gate t_put_refused t_prewarm t_quiet_marker t_freq t_snap_system t_snap_argv t_freq_reason t_drift_quiet t_drift_waits t_gate_poll t_probe_first t_digit_cap t_cant_tell t_workers"
 only=
 if [ "$#" -gt 0 ]; then
 	all=$*
@@ -6012,6 +6053,17 @@ mutant foreign-gpu-ignored core/snap.sh "'BEGIN { exit !(g > l) }'" "'BEGIN { ex
 mutant cases-no-description bench.sh '"${_cs_d:-(no description)}"' '""' t_cases || mfail=1
 mutant cases-unread bench.sh '|| bench_die 2 "cannot read the case file $_cs_f"' '|| :' t_cases || mfail=1
 mutant case-error-bare core/case.sh ': bench.sh cases lists the cases; to add one,' ';' t_cases || mfail=1
+# one field renamed on one side, and refused for that field (TASK399)
+record_runner() {
+	R=${tmp:?}/mutant.record-runner
+	cp -R "$REAL" "$R" && lit "$R/bench.sh" 'quiet=%s game_mode=' 'quiet_runs=%s game_mode='
+}
+record_reader() {
+	ACCEPT=${tmp:?}/mutant.record-reader
+	cp "$REAL/../card-acceptance.sh" "$ACCEPT" && lit "$ACCEPT" 'f["quiet"]' 'f["quiet_runs"]'
+}
+own_mutant record-runner record_runner t_record 'the line the runner printed is not refused for its stub alone' 'does not say quiet=yes' || mfail=1
+own_mutant record-reader record_reader t_record 'the line the runner printed is not refused for its stub alone' 'does not say quiet=yes' || mfail=1
 mutant put-not-quiet bench.sh 'if not_quiet "${BENCH_TMP:?}/new" new; then' 'if false; then' t_gate:bound || mfail=1
 # FIX301: every caller covered, a stranger's drift runs beside a timing hold
 mutant covers-any-caller core/lock.sh '	bench_lock_caller_holds || return 1' '	:' t_drift_waits || mfail=1
