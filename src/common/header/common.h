@@ -482,9 +482,13 @@ void Cbuf_ResetSource(void);
 /* called by Com_Error before its teardown: the error ends the line, */
 /* and the next line is the player's unless it holds the server's bytes. */
 
+/* Whose a text is and what it is for: the CBUF_* of cmdparser.c, which has one */
+/* for each byte of the text. A byte is too narrow for it (TASK379). */
+typedef unsigned short cbufmark_t;
+
 typedef struct
 {
-	byte source;
+	cbufmark_t source;
 	int depth;
 } cbufline_t;
 
