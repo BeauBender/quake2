@@ -687,12 +687,56 @@ end
 exit($bad ? 1 : 0)
 '
 
+# static_ok <root> [<clean>]: (a), (b), (f) and (g) on the tree <root>. The
+# rules read two halves of it: the lists (everything but .github/) and the
+# flows (.github/); but mut_static asks whether macos.yml is there, and static_flows
+# refuses a tree without it. With <clean>, the copy of this tree that a mutant was made
+# from, a half that is the clean one's byte for byte is not read again when
+# the clean one passed it (PERF8): the same bytes give the same answer
 static_ok() {
-	local r=$1 m=$1/$MAP n g c st
-	if [ ! -f "$m" ]; then
+	local r=$1 sf=0
+	if [ ! -f "$r/$MAP" ]; then
 		echo "$MAP is missing: no check is in a group"
 		return 1
 	fi
+	half_passed lists "$r" "${2-}" || static_lists "$r" || sf=1
+	half_passed flows "$r" "${2-}" || static_flows "$r" || sf=1
+	return $sf
+}
+
+# half_same <lists|flows> <root> <clean>: that half of <root> is the one of
+# <clean>: the same names, the same bytes
+half_same() {
+	case $1 in
+		lists) diff -r -q -x .github "$3" "$2" > /dev/null 2>&1 ;;
+		flows) diff -r -q "$3/.github" "$2/.github" > /dev/null 2>&1 ;;
+		*) return 1 ;;
+	esac
+}
+
+# half_passed <lists|flows> <root> <clean>: half_same, and <clean> passes it,
+# which is found out once (its file is beside <clean>). No <clean>: false
+half_passed() {
+	[ -n "$3" ] && half_same "$1" "$2" "$3" || return 1
+	[ -f "$3.$1" ] || { "static_$1" "$3" > /dev/null 2>&1; echo $? > "$3.$1"; }
+	[ "$(cat "$3.$1")" = 0 ]
+}
+
+# status_static <this check>: every case line, and every call of a function of
+# cases, hands its status on (|| cf=1 or the like, or the function ends there).
+# A mutant judged with STOP does not see one that does not (PERF8)
+status_static() {
+	awk 'BEGIN { c = "((^|[;({]|then|else|do)[ \t]*(expect|member|base_run|gt_left|gt_all|gt_clean|[a-z0-9]+_cases) |\\{ +say )" }
+	bad != "" { if ($0 !~ /^}/) { print bad; e = 1 }; bad = "" }
+	l == "" && ($0 !~ c || /^[ \t]*#/) { next }
+	{ l = l $0 }
+	gsub(/"/, "&", l) % 2 { next }
+	{ t = l; if (gsub(c, "", t) > gsub(/(\|\||;) *[a-z]+=1/, "", l)) bad = "tests/check-ci-map.sh line " NR " drops the status of a case: " $0; l = "" }
+	END { exit e || l != "" }' "$1"
+}
+
+static_lists() {
+	local r=$1 m=$1/$MAP n g c
 	local sf=0
 	names "$r/tests/ci-checks.txt" ci > "$tmp/s.ci"
 	names "$r/tests/ci-local-only.txt" local > "$tmp/s.lo"
@@ -738,7 +782,16 @@ static_ok() {
 		echo "the ios group of $MAP is not check-ios.sh alone"
 		sf=1
 	fi
-	# (b)
+	status_static "$r/tests/check-ci-map.sh" || sf=1
+	mut_static "$r" || sf=1
+	fix316_static "$r" || sf=1
+	perf5_static "$r" || sf=1
+	return $sf
+}
+
+# (b) and (g)
+static_flows() {
+	local r=$1 g st sf=0
 	if ! command -v ruby > /dev/null 2>&1; then
 		echo "no ruby on PATH (its yaml reads the workflows); nothing was checked"
 		sf=1
@@ -753,9 +806,6 @@ static_ok() {
 	done
 	! grep -qF '"context": "invariants_macos"' "$r/.github/rulesets/main-protect.json" ||
 		{ echo ".github/rulesets/main-protect.json requires invariants_macos, a job name the matrix no longer has"; sf=1; }
-	mut_static "$r" || sf=1
-	fix316_static "$r" || sf=1
-	perf5_static "$r" || sf=1
 	return $sf
 }
 
@@ -809,6 +859,16 @@ minus() {
 	printf '%s' "${o# }"
 }
 
+# say <line>: a failed case's line. With STOP set (refused, below), the subshell
+# of a mutant ends at the first line that holds that text, with status 1: the
+# rest of its cases could not take the line back (PERF8). That the case's own
+# status reaches the end is not seen then: status_static and whole: hold that
+STOP=
+say() {
+	printf '%s\n' "$1"
+	[ -z "$STOP" ] || case $1 in *"$STOP"*) exit 1 ;; esac
+}
+
 # member <label> <list> <want> <name>...: each <name> is in <list> (<want>
 # in) or not (<want> out)
 member() {
@@ -816,8 +876,8 @@ member() {
 	shift 3
 	for n; do
 		case " $li " in
-			*" $n "*) [ "$w" = in ] || { printf 'case %s: [%s] holds %s\n' "$lb" "$li" "$n"; lf=1; } ;;
-			*) [ "$w" = out ] || { printf 'case %s: [%s] lacks %s\n' "$lb" "$li" "$n"; lf=1; } ;;
+			*" $n "*) [ "$w" = in ] || { say "case $lb: [$li] holds $n"; lf=1; } ;;
+			*) [ "$w" = out ] || { say "case $lb: [$li] lacks $n"; lf=1; } ;;
 		esac
 	done
 	return $lf
@@ -826,7 +886,7 @@ member() {
 # expect <label> <want> <got>
 expect() {
 	if [ "$3" != "$2" ]; then
-		printf 'case %s: want [%s], got [%s]\n' "$1" "$2" "$3"
+		say "case $1: want [$2], got [$3]"
 		return 1
 	fi
 	return 0
@@ -938,6 +998,21 @@ write_cases() {
 	return $cf
 }
 
+# kind_cases <selector> <map>: the lines of an unknown kind
+kind_cases() {
+	local s=$1 m=$2 cf=0 n p
+	# (PERF5) a kind in another letter case, or one there is not, is refused in
+	# every group, so the caller runs every check
+	for n in 'Fast check-zz-new.sh' 'Mutants check-bench.sh zz-only/*' 'ALL zz-only/*' 'nightly check-zz-new.sh'; do
+		cp "$m" "$tmp/m.kind"
+		echo "$n" >> "$tmp/m.kind"
+		for p in fast harness mutants; do
+			expect "map-kind:${n%% *}:$p" STATUS2 "$(sel "$s" "$tmp/m.kind" "$p" -)" || cf=1
+		done
+	done
+	return $cf
+}
+
 # mut_cases <selector> <map>: (f)'s cases of the selector
 mut_cases() {
 	local s=$1 m=$2 cf=0 l=$tmp/l p n
@@ -1001,15 +1076,7 @@ mut_cases() {
 	paths "$l" zz-only/x
 	expect mut-runs "check-bench.sh" "$(sel "$s" "$tmp/m.mut" harness "$l")" || cf=1
 	member mut-runs:mutants "$(sel "$s" "$tmp/m.mut" mutants "$l")" out check-bench.sh || cf=1
-	# (PERF5) a kind in another letter case, or one there is not, is refused in
-	# every group, so the caller runs every check
-	for n in 'Fast check-zz-new.sh' 'Mutants check-bench.sh zz-only/*' 'ALL zz-only/*' 'nightly check-zz-new.sh'; do
-		cp "$m" "$tmp/m.kind"
-		echo "$n" >> "$tmp/m.kind"
-		for p in fast harness mutants; do
-			expect "map-kind:${n%% *}:$p" STATUS2 "$(sel "$s" "$tmp/m.kind" "$p" -)" || cf=1
-		done
-	done
+	kind_cases "$s" "$m" || cf=1
 	# a "mutants" line for a check that is in no group, or short
 	cp "$m" "$tmp/m.bad"
 	echo 'mutants check-no-such.sh tests/x' >> "$tmp/m.bad"
@@ -1859,7 +1926,7 @@ tree() {
 tree_new() {
 	mkdir -p "$1/tests" "$1/scripts" "$1/.github/workflows" "$1/.github/rulesets"
 	cp tests/check-*.sh tests/ci-checks.txt tests/ci-local-only.txt "$MAP" "$1/tests/"
-	cp "$SEL" "$1/scripts/"
+	cp "$SEL" scripts/ci-checks.sh "$1/scripts/"
 	mkdir -p "$1/scripts/lib" && cp scripts/lib/* "$1/scripts/lib/"
 	# the files the mutants of MUT_CHECKS and FAST_MUTFILES change, for (f)'s
 	# rule
@@ -1880,23 +1947,49 @@ tree_new() {
 told() {
 	printf '%s: mutant %s: refused (%s)\n' "$me" "$1" "$(printf '%s\n' "$2" | grep -F -e "$3" | head -n 1 | cut -c1-200)"
 }
+# sel_first <cases> <selector> <map>: one function of the cases of (c) first,
+# then all of them: STOP ends the first run where the mutant is refused by it.
+# With no STOP (whole:), all of them alone, as the real run has them
+sel_first() {
+	[ -z "$STOP" ] || "$1" "$2" "$3"
+	sel_cases "$2" "$3"
+}
 # refused <name> <part> <text>: the mutant in $tmp/mut is refused by the
-# part, with <text> in what it prints
+# part, with <text> in what it prints. sel:<cases> and selmap:<cases> name the
+# function that has the case (sel_first).
+# whole:<part>: judged by all the cases of the part, with no STOP and nothing
+# run first. The short way cannot see a group that sel_cases or mut_cases (or
+# bundle_test, in check-bench-quake2) no longer calls, or a status dropped
+# inside a group; one mutant of each group does, and the check is red when a
+# part judged the short way has none (after the last mutant). That the real run
+# calls sel_cases, base_cases and e2e_cases at all is not checked
+short='' whole=''
 refused() {
-	local o st=0
+	local o st=0 stop=$3
 	mutants=$((mutants + 1))
 	case $2 in
-		static) o=$(static_ok "$tmp/mut" 2>&1) || st=1 ;;
-		sel) o=$(sel_cases "$tmp/mut/$SEL" "$MAP" 2>&1) || st=1 ;;
-		selmap) o=$(sel_cases "$SEL" "$tmp/mut/$MAP" 2>&1) || st=1 ;;
+		whole:*)
+			stop=
+			set -- "$1" "${2#whole:}" "$3"
+			whole="$whole $2 ${2%%:*}"
+			;;
+		static | xcode) ;;
+		*) short="$short $2" ;;
+	esac
+	case $2 in
+		static) o=$(static_ok "$tmp/mut" "$tmp/tree0" 2>&1) || st=1 ;;
+		sel) o=$(STOP=$stop; sel_cases "$tmp/mut/$SEL" "$MAP" 2>&1) || st=1 ;;
+		sel:*) o=$(STOP=$stop; sel_first "${2#*:}" "$tmp/mut/$SEL" "$MAP" 2>&1) || st=1 ;;
+		selmap) o=$(STOP=$stop; sel_cases "$SEL" "$tmp/mut/$MAP" 2>&1) || st=1 ;;
+		selmap:*) o=$(STOP=$stop; sel_first "${2#*:}" "$SEL" "$tmp/mut/$MAP" 2>&1) || st=1 ;;
 		base)
 			# (the one case the mutant names: a whole pass for each is slow)
 			o=${3#case }
-			o=$(base_cases "$tmp/mut/$SEL" "${o%%:*}" 2>&1) || st=1
+			o=$(STOP=$stop; base_cases "$tmp/mut/$SEL" "${stop:+${o%%:*}}" 2>&1) || st=1
 			;;
-		e2e) o=$(e2e_cases "$tmp/mut/scripts/ci-checks.sh" "$SEL" 2>&1) || st=1 ;;
+		e2e) o=$(STOP=$stop; e2e_cases "$tmp/mut/scripts/ci-checks.sh" "$SEL" 2>&1) || st=1 ;;
 		xcode) o=$(xcode_cases "$tmp/mut/.github/scripts/macos-xcode.sh" 2>&1) || st=1 ;;
-		e2esel) o=$(e2e_cases scripts/ci-checks.sh "$tmp/mut/$SEL" 2>&1) || st=1 ;;
+		e2esel) o=$(STOP=$stop; e2e_cases scripts/ci-checks.sh "$tmp/mut/$SEL" 2>&1) || st=1 ;;
 	esac
 	if [ "$st" -eq 0 ]; then
 		bad "mutant $1 passed"
@@ -1912,9 +2005,29 @@ refused() {
 mut() {
 	rm -rf "${tmp:?}/mut"
 	tree "$tmp/mut"
-	cp scripts/ci-checks.sh "$tmp/mut/scripts/"
 	[ -z "${1-}" ] || swap "$tmp/mut/$1" "$2" "$3" || bad "mutant: no single line '$2' in $1"
 }
+
+# half_same, which lets a mutant's half go unread: true on a plain copy, and
+# false for a byte changed, a file added and a file gone in that half alone
+half_cases() {
+	local h o f c=0
+	for h in lists flows; do
+		if [ $h = lists ]; then f=$tmp/mut/$MAP o=flows; else f=$tmp/mut/.github/workflows/macos.yml o=lists; fi
+		mut "" "" ""
+		half_same $h "$tmp/mut" "$tmp/tree0" || { echo "half $h: a plain copy is not the same"; c=1; }
+		tr '#' '%' < "$f" > "$f.n" && mv "$f.n" "$f"
+		! half_same $h "$tmp/mut" "$tmp/tree0" || { echo "half $h: changed bytes are not seen"; c=1; }
+		half_same $o "$tmp/mut" "$tmp/tree0" || { echo "half $o: it reads a file of the half $h"; c=1; }
+		rm "$f"
+		! half_same $h "$tmp/mut" "$tmp/tree0" || { echo "half $h: a file that is gone is not seen"; c=1; }
+		mut "" "" ""
+		: > "${f%/*}/zz-new"
+		! half_same $h "$tmp/mut" "$tmp/tree0" || { echo "half $h: a new file is not seen"; c=1; }
+	done
+	return $c
+}
+half_cases > "$tmp/half.out" 2>&1 || { sed "s/^/$me: /" "$tmp/half.out"; fail=1; }
 
 mut "" "" ""
 awk '!/^mutants check-bench-entry\.sh scripts\/lib\/grant\*/' "$tmp/mut/$MAP" > "$tmp/mut/m" && mv "$tmp/mut/m" "$tmp/mut/$MAP"
@@ -1976,9 +2089,9 @@ mut "$SEL" '		[ "$_w" = "$1" ] || continue' '		[ "$_w" = "${1%2}" ] || continue'
 refused fast2-as-fast sel "case fast2:"
 # a kind taken in any letter case, and a line of an unknown kind left out (PERF5)
 mut "$SEL" 'k=()' 'shopt -s nocasematch; k=()'
-refused kind-any-case sel "case map-kind:Fast:fast:"
+refused kind-any-case sel:kind_cases "case map-kind:Fast:fast:"
 mut "$SEL" '		*) die "map line $ln: an unknown kind (fast, fast2, ios, harness, mutants, all, full, product)" ;;' '		*) continue ;;'
-refused kind-unknown-skipped sel "case map-kind:nightly:fast:"
+refused kind-unknown-skipped whole:sel:kind_cases "case map-kind:nightly:fast:"
 # a map entry naming a check that does not exist
 mut "$MAP" 'fast check-doc-links.sh' 'fast check-doc-linkz.sh'
 refused no-such-check static "names check-doc-linkz.sh, which is not a check"
@@ -2009,7 +2122,7 @@ refused unterminated sel "case unterminated:"
 # mutants; another spelling of the path
 if command -v git > /dev/null 2>&1; then
 	mut "$SEL" '		[ "$i" -eq "${#bl[@]}" ] || return 1' '		:'
-	refused added-line-removed base "case base-remove-checks:"
+	refused added-line-removed whole:base "case base-remove-checks:"
 	mut "$SEL" '					fast | fast2 | ios | harness | mutants) ;;' '					fast | ios | harness | mutants) ;;'
 	refused added-fast2-refused base "case base-add-fast2:"
 	mut "$SEL" '					*) return 1 ;;' '					*) continue ;;'
@@ -2036,9 +2149,9 @@ refused case-fold sel "case fold:"
 # FIX320: the status of the write not taken, and the map read through a
 # here-string, which is a temporary file
 mut "$SEL" '	(printf '"'%s'"' "$out") 2> /dev/null || die "cannot write the answer"' '	(printf '"'%s'"' "$out") 2> /dev/null'
-refused write-status-dropped sel "case write-cut:"
+refused write-status-dropped whole:sel:write_cases "case write-cut:"
 mut "$SEL" '	f=($line)' '	f=(); IFS=$'"' \\t'"' read -r -a f <<< "$line"'
-refused map-temp-file sel "case no-temp-file:"
+refused map-temp-file sel:write_cases "case no-temp-file:"
 # ci-checks.sh: the wrong parent, and a fallback that runs nothing
 mut scripts/ci-checks.sh "			git diff --no-renames --no-relative --name-only -z 'HEAD^1' HEAD > \"\$tmp/changed\" 2> /dev/null; then" "			git diff --no-renames --no-relative --name-only -z 'HEAD^2' HEAD > \"\$tmp/changed\" 2> /dev/null; then"
 refused wrong-parent e2e "case pr-merge:"
@@ -2227,21 +2340,21 @@ refused policy-cancel-cppcheck static "cppcheck.yml: concurrency cancel-in-progr
 # takes an "all" path for a "full" one, does not record a check's mutant
 # path, or names a check that has no mutants line
 mut "$SEL" '	if [ -n "$fwhy" ]; then' '	if false; then'
-refused mut-doubt-open sel "case mut-unmapped:"
+refused mut-doubt-open whole:sel:mut_cases "case mut-unmapped:"
 mut "$SEL" '			full)' '			full | all)'
-refused all-as-full sel "case all-not-full:"
+refused all-as-full sel:mut_cases "case all-not-full:"
 mut "$SEL" '				case $msel in *" ${c[i]} "*) ;; *) msel="$msel${c[i]} " ;; esac' '				:'
-refused mutants-unrecorded sel "case own:"
+refused mutants-unrecorded sel:mut_cases "case own:"
 mut "$SEL" '		case $hasmut in *" ${cand[j]} "*) ;; *) continue ;; esac' '		:'
-refused hasmut-ignored sel "case mut-none:"
+refused hasmut-ignored sel:mut_cases "case mut-none:"
 # the map: rubric item 5's paths dropped, the narrowed glob put back, a
 # check's own file or a file its mutants change dropped from its triggers
 for p in scripts/gate-checks.sh scripts/lib/gate-env.sh 'scripts/lib/supervise*' scripts/bench/core/lock.sh; do
 	mut "$MAP" "full $p" ''
-	refused "full-dropped:$p" selmap "case full"
+	refused "full-dropped:$p" selmap:mut_cases "case full"
 done
 mut "$MAP" 'harness check-gate-parallel.sh tests/lib/*' 'harness check-gate-parallel.sh tests/check-*.sh'
-refused gate-parallel-wide selmap "case other-check:"
+refused gate-parallel-wide whole:selmap:mut_cases "case other-check:"
 # PERF5: a self-test's own file on an "all" line again, and the line of the
 # self-test that reads all of them dropped
 mut "$MAP" 'harness check-bounded-run.sh tests/check-bounded-run.sh' 'all tests/check-bounded-run.sh'
@@ -2327,13 +2440,19 @@ refused env-kept e2e "case run-harness-env:"
 mut scripts/ci-checks.sh '				case $cands in *" $n "*) ;; *) muts=-; break ;; esac' '				:'
 refused mut-stranger-trusted e2e "case mut-sel-stranger:"
 mut scripts/ci-checks.sh '				case " $muts " in *" $n "*) muts=-; break ;; esac' '				:'
-refused mut-twice-trusted e2e "case mut-sel-twice:"
+refused mut-twice-trusted whole:e2e "case mut-sel-twice:"
 
 # FIX337: the selector's one doubt of a map with no harness check, dropped:
 # CI trusts an empty choice and skips the harness job, the local gate runs
 # no harness check
 mut scripts/ci-select.sh '	[ "$nh" -gt 0 ] || die "the map names no harness check among the candidates (fail closed)"' '	:'
-refused noharness-trusted-ci e2esel "case map-noharness:"
+refused noharness-trusted-ci whole:e2esel "case map-noharness:"
+for p in $(printf '%s\n' $short | sort -u); do
+	case " $whole " in *" $p "*) ;; *) bad "no mutant of $p is judged by the whole of the cases (whole:$p)" ;; esac
+done
+# PERF8: a case line whose status goes nowhere
+mut tests/check-ci-map.sh '	expect unmapped-top "$HALL" "$(sel "$s" "$m" harness "$l")" || cf=1' '	expect unmapped-top "$HALL" "$(sel "$s" "$m" harness "$l")"'
+refused case-status-dropped static "drops the status of a case"
 smut() {
 	local o st=0
 	mutants=$((mutants + 1))

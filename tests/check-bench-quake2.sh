@@ -796,7 +796,9 @@ gp_no_verdict() { # q2_game_mode gives nothing (bench_bounded killed inside it, 
 	q2_record_game_mode '2026-01-01 00:00:00' '2026-01-01 00:00:01' 2> /dev/null || return
 	cp "${BENCH_TMP:?}/pre" "${T:?}/noverdict.pre"
 }
-bundle_test() { # says the first fault; 1 when there is one
+# the bundle's tests, in parts (PERF8): each says its first fault, 1 when there is one, and starts from
+# nothing an earlier part left, so that a mutant can run the part that refuses it first
+bt_status() {
 	bundle_run "${T:?}/gp-on" || { echo "a bundle run failed: $(cat "${T:?}/run.err")"; return 1; }
 	grep -qx 'from the bundle' "${T:?}/run.log" || { echo "the engine was not the bundle's"; return 1; }
 	grep -q 'a saved configuration was read' "${T:?}/run.log" && { echo "the bundle's saved configuration was kept"; return 1; }
@@ -813,6 +815,8 @@ bundle_test() { # says the first fault; 1 when there is one
 	grep -qx 'pre.game_mode=unknown' "${T:?}/run.pre" || { echo "an empty log is not unknown"; return 1; }
 	bundle_run "${T:?}/gp-missing" || { echo "a bundle run failed: $(cat "${T:?}/run.err")"; return 1; }
 	grep -qx 'pre.game_mode=unknown' "${T:?}/run.pre" || { echo "an unreadable log is not unknown"; return 1; }
+}
+bt_record() {
 	rm -f "${T:?}/onfail.pre"
 	q2h "${T:?}/brun.case" gp_fail_after_on 2> /dev/null || { echo "recording a failed log failed"; return 1; }
 	grep -qx 'pre.game_mode=unknown' "${T:?}/onfail.pre" || { echo "a log that failed after an on line is not unknown: $(cat "${T:?}/onfail.pre")"; return 1; }
@@ -826,10 +830,14 @@ bundle_test() { # says the first fault; 1 when there is one
 	rm -f "${T:?}/noverdict.pre"
 	q2h "${T:?}/brun.case" gp_no_verdict 2> /dev/null || { echo "recording no verdict failed"; return 1; }
 	grep -qx 'pre.game_mode=unknown' "${T:?}/noverdict.pre" || { echo "an empty verdict is not recorded as unknown: $(cat "${T:?}/noverdict.pre")"; return 1; }
+}
+bt_without() {
 	# a case without bundle=1 runs release/quake2 and records no Game Mode line
 	gp_run "${T:?}/gp-on" "${T:?}/nbrun.case" || { echo "a run without the bundle failed: $(cat "${T:?}/run.err")"; return 1; }
 	! grep -qx 'from the bundle' "${T:?}/run.log" || { echo "a case without bundle=1 ran the bundle"; return 1; }
 	! grep -q '^pre\.game_mode=' "${T:?}/run.pre" || { echo "a case without bundle=1 recorded a Game Mode line"; return 1; }
+}
+bt_held() {
 	# game_mode=1 (TASK354): only a run with Game Mode on counts; a pre-warm piece is not asked
 	gp_run "${T:?}/gp-on" "${T:?}/gmrun.case" || { echo "a run with Game Mode on was refused: $(cat "${T:?}/run.err")"; return 1; }
 	for _bg in off:off paused:unknown; do
@@ -838,6 +846,8 @@ bundle_test() { # says the first fault; 1 when there is one
 	done
 	gp_run "${T:?}/gp-off" "${T:?}/gmrun.case" gp_piece || { echo "a pre-warm piece was asked for Game Mode: $(cat "${T:?}/run.err")"; return 1; }
 	! gp_run "${T:?}/gp-on" "${T:?}/gmnb.case" || { echo "a game_mode=1 run without the bundle was accepted"; return 1; }
+}
+bt_files() {
 	# bundle=1 with no bundle in the build is refused
 	rm -rf "${T:?}/nobundle"
 	mkdir -p "${T:?}/nobundle/release"
@@ -862,6 +872,9 @@ bundle_test() { # says the first fault; 1 when there is one
 	rm -f "$B/release/baseq2/demos/water.dm2"
 	[ "$_bt" = 0 ] || { echo "a bundle run of a demo replaced after the preflight was accepted"; return 1; }
 	grep -q 'is not the one the preflight hashed' "${T:?}/run.err" || { echo "a bundle's replaced demo is refused without saying so: $(cat "${T:?}/run.err")"; return 1; }
+}
+bundle_test() { # every part, in order: says the first fault; 1 when there is one
+	bt_status && bt_record && bt_without && bt_held && bt_files
 }
 gp_piece() { # gp_pre's place: a pre-warm piece
 	gp_stub "$1"
@@ -1973,6 +1986,7 @@ done
 # appended (not replacing the first), no verdict recorded empty, a log that
 # failed read for the lines it printed first, and a case
 # without bundle=1 given a Game Mode line
+_bs='' _bw=bundle_build_test # (which the real run calls itself)
 for mu in 's/_qr_bin=\$_qr_home\/quake2/_qr_bin=$_qr_d\/release\/quake2/@the bundle engine not run@the engine was not the bundle'"'"'s' \
 	's/^[[:space:]]*echo off$/echo on/@an off log read as on@a log with the status off is not off' \
 	's/^[[:space:]]*echo unknown$/echo on/@an unknown log read as on@a log with only '"'"'paused'"'"' is not unknown' \
@@ -1999,10 +2013,33 @@ for mu in 's/_qr_bin=\$_qr_home\/quake2/_qr_bin=$_qr_d\/release\/quake2/@the bun
 	Q2H_ROOT=$M
 	export Q2H_ROOT
 	_mc=0
+	# the part that has the fault, first and alone (PERF8): when it refuses the mutant with that fault,
+	# the whole does. Any other answer, and every test is run, so a mutant is judged by all of them
+	case $_mw in
+	'Quake2.app was not copied'*) _mp="bundle_build_test $M" ;;
+	'more than one pre.'* | 'an empty verdict'* | 'a log that failed after'*) _mp=bt_record ;;
+	'a case without bundle=1'*) _mp=bt_without ;;
+	'a game_mode=1 run was accepted'* | 'a pre-warm piece was asked'*) _mp=bt_held ;;
+	*) _mp=bt_status ;;
+	esac
+	# one mutant of each part is judged by bundle_test alone, with no part first: the others cannot see
+	# that bundle_test, which judges the real adapter, lost the part (after the loop: each part has one)
+	case $_ml in
+	'an off log read as on' | 'a second verdict appended' | 'the Game Mode line in every case' | 'game_mode=1 not held')
+		_bw="$_bw $_mp"
+		_mp=:
+		;;
+	*) _bs="$_bs ${_mp%% *}" ;;
+	esac
 	# run inside the check's own temp directory: a mutated quoting that
 	# redirects to a literal name (FIX385) writes there, not into the checkout
-	(cd "${T:?}" && bundle_test) > "${T:?}/mut.why" 2>&1 || _mc=1
-	(cd "${T:?}" && bundle_build_test "$M") >> "${T:?}/mut.why" 2>&1 || _mc=1
+	# shellcheck disable=SC2086 # a function and its argument
+	if (cd "${T:?}" && $_mp) > "${T:?}/mut.why" 2>&1 || ! grep -qF -- "$_mw" "${T:?}/mut.why"; then
+		(cd "${T:?}" && bundle_test) > "${T:?}/mut.why" 2>&1 || _mc=1
+		(cd "${T:?}" && bundle_build_test "$M") >> "${T:?}/mut.why" 2>&1 || _mc=1
+	else
+		_mc=1
+	fi
 	if [ "$_mc" -eq 0 ]; then
 		bad "the mutant ($_ml) passed the bundle tests"
 	elif ! grep -qF -- "$_mw" "${T:?}/mut.why"; then
@@ -2011,6 +2048,9 @@ for mu in 's/_qr_bin=\$_qr_home\/quake2/_qr_bin=$_qr_d\/release\/quake2/@the bun
 		echo "$me: mutant ($_ml): caught by the bundle tests ($_mw)"
 	fi
 	unset Q2H_ROOT
+done
+for _mp in $_bs; do
+	case " $_bw " in *" $_mp "*) ;; *) bad "no bundle mutant of $_mp is judged by the whole bundle_test" ;; esac
 done
 # the library mutants (FIX363), <file under scripts/bench>@<sed>@<what>@<the
 # fault the tests must say>: release/'s library read for a bundle run,
