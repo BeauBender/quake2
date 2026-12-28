@@ -1,0 +1,41 @@
+name: Card command
+run-name: card-command
+# An open card that needs hardware names the command that gives its evidence,
+# or says why there is none; otherwise a comment tells it so, and so it does
+# for a script or a benchmark case that is not on main, one comment for each
+# set of findings (TASK373,
+# docs/decisions/0015-acceptance-verdicts.md). The rules and the gh calls are
+# in scripts/card-acceptance.sh, which tests/check-card-acceptance.sh checks,
+# with this file. The run is green also when it comments.
+on:
+  issues:
+    types: [opened, edited]
+permissions: {}
+concurrency:
+  # One run per issue at a time, so two edits do not both comment. A run reads
+  # the issue as it is then, so the newest waiting one is enough.
+  group: ${{ github.workflow }}-${{ github.event.issue.number }}
+  cancel-in-progress: false
+jobs:
+  command:
+    name: Command
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+    - name: Check out repository code
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+    - name: Check that the criteria name their command
+      env:
+        GH_TOKEN: ${{ github.token }}
+        GH_REPO: ${{ github.repository }}
+        # Only the number comes from the event; the body and the labels are
+        # read with gh api into files by the script.
+        N: ${{ github.event.issue.number }}
+      shell: sh
+      run: |
+        scripts/card-acceptance.sh command "$N"
