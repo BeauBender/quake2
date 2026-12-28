@@ -19,8 +19,9 @@
 # A ticked criterion that holds "(bench: <case>)" is met only when its own
 # text also holds a good "record" line of that case, as scripts/bench/bench.sh
 # baseline put and get print it: the case hash of the case file here, a
-# commit, runs, a median, quiet=yes, and game_mode=on where the case's
-# settings ask for game_mode=1. That stops a slip, not a forgery (TASK373).
+# commit, runs, a median, quiet=yes, source=system (not a stand-in of the
+# self-test), and game_mode=on where the case's settings ask for game_mode=1. That
+# stops a slip, not a forgery (TASK373).
 # A body with no such heading but with a task item outside fenced code, ticked
 # or not, is refused too: its criteria stand where they are not read (FIX509).
 #
@@ -230,6 +231,8 @@ unverdicted()
 			else if (f["runs"] !~ /^[1-9][0-9]*$/ || f["metric"] == "" || f["median"] !~ /^-?[0-9]+(\.[0-9]+)?$/) why = "its record of " c " lacks the runs, the metric or the median"
 			else if (f["quiet"] != "yes") why = "its record of " c " does not say quiet=yes"
 			else if (gm[c] == 1 && f["game_mode"] != "on") why = "the case " c " needs Game Mode, and its record does not say game_mode=on"
+			else if (f["source"] == "stub") why = "its record of " c " says source=stub: a stand-in read the host"
+			else if (f["source"] != "system") why = "its record of " c " does not say source=system"
 			else return ""
 		}
 		return why
