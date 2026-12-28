@@ -321,15 +321,17 @@ fi
 gate_serial=""
 # gate_first: the long checks, longest first, started before the others so
 # that a long one does not start late and set the gate's wall time
-# (GATE_JOBS=1 ignores it). Wall seconds of one gate on the 6-core build VM
-# with other lanes on it, from the per-check times of a full gate run for
-# TASK299 (measured on this host's TASK299 gate run: a local log, not in the
-# tree; reported in the TASK305 runbook): metalfx-report 2221, bench 870, ref-metal 835, gate-parallel 661, ios 554,
-# ci-map 523, identity-env 255, pins 237, ci-parity 169, image-decoder-selftest
-# 86; every other check 114 s or less, except check-grant and
-# check-gate-quick, which were never measured (check-grant builds twice, runs
-# an ASAN pass and a 10-round burst; neither is in a list below). An
-# unloaded host is faster, and the order is by these times.
+# (GATE_JOBS=1 ignores it). In seconds, in the middle one of the three quiet
+# gates of PERF8 (8 CPUs, four at a time, every harness check): bounded-run
+# 542, bench 515, ref-metal 459, metalfx-report 363, scenario-parsers 251,
+# unit-sanitizers 234, video-menu 86. gate-parallel took 116 there, without
+# its mutants, and takes 650 with them. ios is about 430 since slice 5
+# (docs/runbook/PERF8.md). video-menu is here because its name would start it
+# last. The other long checks start early enough by their names. Time them
+# again when a check outside the list ends the gate. Keep identity-env (83)
+# in it, and the list near ten names: check-gate-parallel makes gates with a
+# fake of each name here, one of its cases needs identity-env, and another
+# reads a gate's last 40 lines.
 # gate_quick (FIX303): the checks that need no build and no bench lock and
 # end in seconds, run by the scheduler as a stage of their own before every
 # other check (GATE_QUICK); when one fails, the gate names it and stops
@@ -348,7 +350,7 @@ gate_serial=""
 # wallclock-selftests 2 (FIX350), 15 with the exit flag at load 7 (FIX459). allowed-drift 48 to 64 at a load of 10 to 15 (PERF16; 29 s of processor time, where FIX377 had 13 s in all). no-putenv 1.3 (FIX413). include-edges 12 (TASK343, measured 12 to 17 s). setting-owners about 2 (TASK379). tests/check-gate-quick.sh holds the
 # rules for this list.
 gate_quick="check-runbook-index.sh check-runbook-headings.sh check-runbook-dedupe.sh check-doc-links.sh check-removed-deps.sh check-workflow-pins.sh check-no-tracked-memory.sh check-memory-rules.sh check-compat-names.sh check-safe-names.sh check-script-imports.sh check-vendored.sh check-card-close-labels.sh check-keyboard-sites.sh check-wallclock-selftests.sh check-allowed-drift.sh check-no-putenv.sh check-include-edges.sh check-input-sites.sh check-unittest-doc.sh check-setting-owners.sh"
-gate_first="check-metalfx-report.sh check-bench.sh check-ref-metal.sh check-gate-parallel.sh check-ios.sh check-ci-map.sh check-identity-env.sh check-pins.sh check-ci-parity.sh check-image-decoder-selftest.sh"
+gate_first="check-gate-parallel.sh check-bounded-run.sh check-bench.sh check-ref-metal.sh check-metalfx-report.sh check-ios.sh check-scenario-parsers.sh check-unit-sanitizers.sh check-video-menu.sh check-identity-env.sh"
 
 # The harness checks a change cannot affect are left out (TASK227), as a
 # pull request's CI leaves them out (TASK211, docs/runbook/TASK211.md). The
