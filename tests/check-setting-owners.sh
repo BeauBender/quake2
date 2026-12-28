@@ -23,12 +23,20 @@
 # row with no reason; a name that does not go with its word, but for a "known:";
 # a "known:" where it does; "player" where the function reads a value in force
 # (Cvar_VariableValue, Cvar_VariableString, Cvar_AfterLoan, "->value", "->string", also behind
-# an array's element with one plain index or a function's result), and
+# an array's element with one plain index or a function's result, and Held and Shown of
+# the video pages), and
 # "player-reads" where it does not; a word that the place may not have (place());
 # a function of cvar.c with "Set" in its name that goes with no word.
 #
+# And who SAVES (FIX548): a function that writes a file (fprintf, fwrite, fputs, fputc,
+# putc, or a fopen that writes) or a setting named "..._saved" or ..._SAVED_CVAR, and
+# reads a value in force, has a row "saves <file> <function> reads <count> <reason>".
+# The player's own value for a file comes from Cvar_OwnString, which counts as no such
+# read. The count is of the reads, so one more is red; it is "-" where the function
+# writes no value of a setting at all.
+#
 # NOT seen: whether a word or a reason is true, which the reviewer and the unit
-# tests say; a value in force that another function read (the walk of slice 1 of
+# tests say; a value in force that another function read or saves (the walk of slice 1 of
 # the record is for that); a read of one behind a nested or a second index
 # ("a[b[i]]->value", "a[i][j]->value"), as "(*name).value", with blanks before
 # the arrow, or with "->value" alone on the next line; a call through a pointer
@@ -87,7 +95,8 @@ function done(    k) {
 		row[++rows] = file " " (fn == "" ? "-" : fn) " " k " " seen[k] " " (reads ? "reads" : "-")
 		if (k in field) of[rows] = field[k]
 	}
-	split("", seen); split("", field); reads = 0; fn = ""; body = 0
+	if (saves && reads) row[++rows] = file " " (fn == "" ? "-" : fn) " reads " reads " reads"
+	split("", seen); split("", field); reads = saves = 0; fn = ""; body = 0
 }
 # the result of Cvar_Get or Cvar_FindVar is a setting
 BEGIN { cvar[")"] = 1 }
@@ -114,7 +123,7 @@ line ~ /Cvar_/ {
 	while (match(s, /(ri(\.|->))?[A-Za-z_][A-Za-z_0-9]*/)) {
 		w = substr(s, RSTART, RLENGTH); s = substr(s, RSTART + RLENGTH)
 		sub(/^ri->/, "ri.", w)
-		if (w ~ /^Cvar_(Variable(Value|String)|AfterLoan)$/) reads = 1
+		if (w ~ /^Cvar_(Variable(Value|String)|AfterLoan)$/) reads++
 		else if (w ~ /^(ri\.)?Cvar_([A-Za-z0-9]*Set|PutBack|Borrow$|GiveBack$|SavedAdd$)/) seen[w]++
 	}
 }
@@ -129,9 +138,15 @@ line ~ /->(value|string|latched_string)/ {
 			at = index(w, "->")
 			seen[substr(w, at)]++
 			field[substr(w, at)] = field[substr(w, at)] " " substr(w, 1, at - 1)
-		} else if (w ~ /->(value|string)$/) reads = 1
+		} else if (w ~ /->(value|string)$/) reads++
 	}
 }
+# the video pages' own names for a value in force
+line ~ /(^|[^A-Za-z_0-9])(Held|Shown)(Value)?[ \t]*\(/ { reads++ }
+# it writes a file, or a setting that keeps others: their names stand in $0, for the strings of line are empty
+line ~ /(^|[^A-Za-z_0-9])(v?fprintf|fwrite|fputs|fputc|putc)[ \t]*\(/ && line !~ /\([ \t]*std(err|out)|,[ \t]*std(err|out)[ \t]*\)/ { saves = 1 }
+line ~ /fopen[ \t]*\(/ && $0 ~ /"[wa][b+x]*"/ { saves = 1 }
+line ~ /Cvar_[A-Za-z]*(Set|Put)[A-Za-z]*[ \t]*\(/ && $0 ~ /SAVED_CVAR|_saved"/ { saves = 1 }
 index(line, "{") { body = 1 }
 # a declaration over several lines ends with its ";"
 fn != "" && !body && line ~ /;[ \t\r]*$/ { done() }
@@ -154,7 +169,7 @@ AWK
 cat > "${tmpd:?}/judge.awk" <<'AWK'
 function words() {
 	go["line"] = "Cvar_Set Cvar_SetValue Cvar_ForceSet Cvar_FullSet"
-	go["player"] = "Cvar_SetByPlayer Cvar_SetValueByPlayer Cvar_ForceSetByPlayer Cvar_SetAfterLoan"
+	go["player"] = "Cvar_SetByPlayer Cvar_SetValueByPlayer Cvar_ForceSetByPlayer"
 	go["nobody"] = "Cvar_SetByNobody Cvar_SetByRenderer Cvar_SetValueByRenderer ri.Cvar_Set ri.Cvar_SetValue"
 	go["derived"] = "Cvar_SetFrom Cvar_SetValueFrom"
 	go["back"] = "Cvar_PutBackWhole Cvar_SetBack Cvar_PutBack Cvar_PutBackAfterLoan"
@@ -162,6 +177,7 @@ function words() {
 	go["server"] = "Cvar_SetByServer Cvar_SavedAdd"
 	go["module"] = "Cvar_SetByGame"
 	go["player-reads"] = go["player"]
+	go["saves"] = "reads"
 }
 function goes(word, name) { return index(" " go[word] " ", " " name " ") > 0 }
 function first(list) { sub(/ .*/, "", list); return list }
@@ -202,9 +218,10 @@ FNR == NR {
 	named = 0
 	for (w in go) if (goes(w, $3)) named = 1
 	if (!named && $3 !~ /^->/) bad(at "goes with no writer: give it a word in the check and in Decision 3")
+	if (!(key in word) && $3 == "reads") { bad(at "it saves, and reads a value in force, which a server or the engine may have put there: use Cvar_OwnString, or give it a row \"saves\" with the reason"); next }
 	if (!(key in word)) { bad(at "a write with no row. Who chose the value? Use " use($1)); next }
 	got[key] = 1
-	if ($4 != count[key]) bad(at $4 " in the source, " count[key] " in the row")
+	if ($4 != count[key] && !($3 == "reads" && count[key] == "-")) bad(at $4 " in the source, " count[key] " in the row")
 	if (word[key] == "player" && goes("player", $3) && $5 == "reads")
 		bad(at "the function reads a value in force, which may be a server's: use Cvar_PlayersNumber or Cvar_OwnString, or say \"player-reads\" and why it is right")
 	if (word[key] == "player-reads" && $5 != "reads") bad(at "reads no value in force any more: \"player\"")
@@ -317,6 +334,15 @@ wrong metal src/client/refresh/metal/rm_image.c '$a\
 static void R_New(void) { ri.Cvar_Set("r_new", "1"); }' "R_New: ri.Cvar_Set: ${new}ri.Cvar_Set"
 wrong gone "$screen" 's/Cvar_SetByNobody("scr_conspeed", "0.1")/;/' "SCR_RunConsole: Cvar_SetByNobody: a row for nothing"
 wrong reads-no-more src/client/cl_keyboard.c '/^Key_Event(/,/^}/s/->value//g' "Key_Event: Cvar_SetByPlayer: reads no value in force any more"
+# who saves: the two old faults (FIX541, FIX544), and a new place
+in_force="reads: it saves, and reads a value in force"
+wrong saves-again src/client/menu/videomenu.c '/^GfxSave(/,/^}/s/Cvar_OwnString(/Cvar_VariableString(/' "GfxSave: reads: 2 in the source, 1 in the row"
+wrong saves-held src/client/menu/videomenu.c '/^GfxSave(/,/^}/s/Cvar_OwnString(/Held(/' "GfxSave: reads: 2 in the source, 1 in the row"
+wrong saves-a-set src/client/menu/rtpreset.c '/^RTP_SaveRows(/,/^}/s/Cvar_OwnString(/Cvar_VariableString(/' "RTP_SaveRows: $in_force"
+wrong saves-a-file "$screen" '$a\
+static void SCR_New(FILE *f) { fputs(Cvar_VariableString("viewsize"), f); }' "SCR_New: $in_force"
+wrong saves-a-setting "$screen" '$a\
+static void SCR_New(void) { Cvar_SetByNobody("scr_saved", scr_viewsize->string); }' "SCR_New: $in_force"
 # the table
 row empty 's/^/#/' "the table is empty"
 row no-reason 's/\( SCR_SizeUp_f Cvar_SetValue 1\) .*/\1/' "SCR_SizeUp_f: Cvar_SetValue: the row gives no reason"

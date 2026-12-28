@@ -184,8 +184,8 @@ void Cvar_PutBackWhole(const char *n, const char *v, int whose, const cvar_own_t
 /* nothing is lent here (FIX544) */
 const char *Cvar_OwnString(const char *n) { return Cvar_ServerWrote(n) ? Cvar_ServerReplaced(n) : Cvar_VariableString(n); }
 const char *Cvar_AfterLoan(const char *n, int *whose, cvar_own_t *own) { if (whose) { *whose = Cvar_ServerWrote(n); } if (own) { *own = Cvar_OwnUnder(n); } return Cvar_VariableString(n); }
+void Cvar_NumberText(char *t, int n, float v) { snprintf(t, n, "%g", v); }
 void Cvar_PutBackAfterLoan(const char *n, const char *v, int whose, const cvar_own_t *own) { Cvar_PutBackWhole(n, v, whose, own); }
-void Cvar_SetAfterLoan(const char *n, const char *v) { Cvar_SetByPlayer(n, v); }
 void Cvar_SetBack(const char *n, const char *v, int whose) { (void)whose; Cvar_Set(n, v); }
 cvar_t *Cvar_SetByNobody(const char *n, const char *v) { return Cvar_Set(n, v); }
 qboolean Cmd_ExecutingLine(void) { return false; }

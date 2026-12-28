@@ -20,7 +20,7 @@ gate_env_keep() {
 	CI | GITHUB_* | RUNNER_*) ;; # GitHub Actions: no host lock there, the event ci-checks.sh reads
 	CI_CHECKS_GROUP | CI_CHECKS_TEXT | GATE_ALL | GATE_JOBS) ;; # which checks the two scripts run, and how many at a time
 	BENCH_LOCK | BENCH_LOCK_CPU | BENCH_LOCK_ENTRY | BENCH_LOCK_TOKEN | BENCH_LOCK_WAIT | BENCH_STATE | BENCH_STOP_GRACE | GRANT_TOKEN) ;; # the host lock, which test.sh runs itself under
-	*_REQUIRE | IMGDEC_SELFTEST_STRICT) ;; # 1 turns a check's skip, or an inconclusive case, into a failure
+	*_REQUIRE) ;; # 1 turns a check's skip into a failure
 	CHECK_JOBS) ;; # how many jobs a check's build has
 	CHECK_GRANT_BOUND | CHECK_GRANT_MUTANT_BOUND | IMGDEC_CHECK_SECONDS | PROC_BOUND | REQUIRE_GUARDS_WALL | UPSCALE_METALFX_CHECK_SECONDS | UPSCALE_VT_CHECK_SECONDS | VIDEOMENU_CHECK_SECONDS) ;; # wall bounds: a run that outlives one fails
 	CHECK_READERS_OF_VERBOSE | HDR_MUTANT_SHOW | RM_CHECK_VERBOSE | VERBOSE) ;; # print more

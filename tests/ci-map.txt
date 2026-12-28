@@ -123,8 +123,10 @@ harness check-metalfx-report.sh .gitignore
 # copies scripts/pins/scenarios, its stub pins.sh runs the real one for
 # scenario-args, and the runs read scripts/pins/framediff.c and
 # scripts/pins/text/ (TASK257 review round 1). Of the scenarios the runs
-# read world.cfg and models.cfg alone (--scenarios world, and world,models
-# for the chunks; TASK306): another scenario's change runs the plain cases
+# read world.cfg and models.cfg (--scenarios world, and world,models
+# for the chunks; TASK306) and the two of e2e-own-line, and the copies of the
+# check read .gitignore (TASK271: the check runs on the files its
+# --mutant-inputs names, and no other)
 mutants check-metalfx-report.sh tests/check-metalfx-report.sh
 mutants check-metalfx-report.sh tests/metalfx-report-helper.py
 mutants check-metalfx-report.sh scripts/metalfx-report/*
@@ -146,6 +148,9 @@ mutants check-metalfx-report.sh scripts/pins/build-tool.sh
 mutants check-metalfx-report.sh scripts/pins/text/*
 mutants check-metalfx-report.sh scripts/pins/scenarios/world.cfg
 mutants check-metalfx-report.sh scripts/pins/scenarios/models.cfg
+mutants check-metalfx-report.sh scripts/pins/scenarios/world-metalfx3.cfg
+mutants check-metalfx-report.sh scripts/pins/scenarios/world-metalfx-interp.cfg
+mutants check-metalfx-report.sh .gitignore
 # scripts/bench/ in a throwaway repository, and the grant its lock runs,
 # which scripts/lib/grant.sh builds from scripts/lib/grant.c (TASK258 slice
 # 3b-2)
@@ -264,7 +269,8 @@ mutants check-require-guards.sh tests/check-*.sh
 # check-ref-metal: its mutants copy and edit the metal renderer's sources,
 # headers and shaders, the shared MD2 and surface loaders, the menu rules, the
 # touch overlay, the test sources and fixtures, and the
-# Makefile (the build probe); scripts/rt/ holds the preset table it reads.
+# Makefile (the build probe); scripts/rt/ holds the preset table it reads, and
+# tests/lib/sanitize.sh, which it sources, the sanitizer flags' probe (TASK271).
 mutants check-ref-metal.sh tests/check-ref-metal.sh
 mutants check-ref-metal.sh tests/metal/*
 mutants check-ref-metal.sh tests/fixtures/*
@@ -274,6 +280,7 @@ mutants check-ref-metal.sh third_party/SDL3/include/*
 mutants check-ref-metal.sh third_party/sdl3.make
 mutants check-ref-metal.sh Makefile
 mutants check-ref-metal.sh scripts/rt/*
+mutants check-ref-metal.sh tests/lib/sanitize.sh
 # check-ci-map: its mutants edit the selector, scripts/ci-checks.sh and the
 # workflows (all fixed paths), the map (under tests/), scripts/test.sh, read
 # the list of scripts/text-select.sh (PERF16), and run in

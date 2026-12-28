@@ -139,7 +139,10 @@
 #     mutant), and every file its mutants change (read from the check) is
 #     matched by one of its "mutants" globs or a "full" glob; so is each
 #     file the mutants of check-grant (FIX316 round 1) and of check-ios
-#     (TASK326) change.
+#     (TASK326) change. TASK271: those four checks print the list
+#     themselves (--mutant-inputs), with the files their mutants read; and
+#     each file that check-ref-metal names by its path, tests/lib/sanitize.sh
+#     among them, is matched too.
 #     FIX316: a check that reads its switch has a "mutants" line; one whose
 #     tests copy a scripts/lib/ file into a tree has a "mutants" or "full"
 #     glob for it; every file of scripts/lib/ is named by a glob of a named
@@ -207,7 +210,7 @@ FAST_MUT_CHECKS="check-ref-metal.sh check-ci-map.sh check-ios.sh check-grant.sh"
 # of those, the ones whose mutated files mutfiles reads from the check, so
 # that (f)'s glob rule holds for them as for MUT_CHECKS (FIX316 round 1);
 # the mutants of the others edit scratch copies, mapped by hand
-FAST_MUTFILES="check-grant.sh check-ios.sh"
+FAST_MUTFILES="check-grant.sh check-ios.sh check-ref-metal.sh"
 # the one concurrency group of both workflows
 GROUP="\${{ github.workflow }}-\${{ github.event_name == 'push' && 'main' || github.event.pull_request.number || github.run_id }}"
 
@@ -248,41 +251,26 @@ mvar() {
 }
 
 # mutfiles <root> <check>: the files the mutants of <check> change, as
-# paths from the root (one a line; only files that exist). check-bench.sh
-# and check-require-guards.sh print their own list, every file their mutants
-# edit or read (--mutant-inputs, TASK271). The scrape of the other two,
-# check-bounded-run.sh and check-metalfx-report.sh, stays until TASK271
-# slice 2 gives them the same mode (other lanes change them first)
+# paths from the root (one a line; only files that exist). The checks of
+# the first case print their own list, every file their mutants edit or read
+# (--mutant-inputs, TASK271); the others are read from their source
 mutfiles() {
 	local r=$1 n=$2 f
 	case $n in
-		check-bench.sh | check-require-guards.sh)
+		check-bench.sh | check-require-guards.sh | check-bounded-run.sh | check-metalfx-report.sh)
 			# the check's own list (TASK271): every file its mutants edit or read,
 			# printed by the check without building or running anything. A check
 			# without the mode would run whole, so it is not asked.
-			if grep -qF -e '--mutant-inputs' "$r/tests/$n"; then
+			if grep -qxF 'if [ "${1:-}" = --mutant-inputs ]; then' "$r/tests/$n"; then
 				bash "$r/tests/$n" --mutant-inputs
 			fi
 			;;
-		check-bounded-run.sh)
-			awk -v q="'" '
-				/^mutant / { print $3 }
-				/^pymutant / { print "scripts/lib/bounded.py" }
-				/sv_stage "\$W\/stage-[a-z0-9-]+" scripts\// {
-					for (i = 1; i < NF; i++)
-						if ($i ~ /^"\$W\/stage-/) { print $(i + 1); break }
-				}
-				$0 ~ ("^\t+" q "[a-z0-9-]+[|^]") && match($0, /scripts\/[A-Za-z0-9_.\/-]+/) { print substr($0, RSTART, RLENGTH) }
-			' "$r/tests/$n"
-			;;
-		check-metalfx-report.sh)
-			awk '/^mutant / {
-				if ($4 == "py") print "scripts/metalfx-report/mfx.py"
-				else if ($4 == "c") print "scripts/metalfx-report/ssim.c"
-				else if ($4 == "lib") print "scripts/lib/bounded.py"
-				else if ($4 == "out") print "scripts/lib/outpath.py"
-				else print "unknown-kind-" $4
-			}' "$r/tests/$n"
+		check-ref-metal.sh)
+			# the files it names in full or under $rm_dir (TASK271); one it
+			# makes a name for, or copies with a directory, is not seen here
+			grep -v '^[[:space:]]*#' "$r/tests/$n" | sed 's|\${*rm_dir}*|src/client/refresh/metal|g' |
+				grep -oE '(src|tests|scripts|third_party)/[A-Za-z0-9_./-]+|Makefile' | sort -u |
+				while IFS= read -r f; do [ ! -f "$r/$f" ] || printf '%s\n' "$f"; done
 			;;
 		check-gate-parallel.sh)
 			# (AR-10: a call of a *mut* function that no rule names is
@@ -329,29 +317,27 @@ mutfiles() {
 	done
 }
 
-# mut_reached <map> <check> <path>: true when a "mutants" glob of <check>
-# or a "full" glob matches <path>, as the selector matches
-mut_reached() {
-	local kind c gl x
-	# the paths the selector always runs everything for
-	case $3 in
-		tests/ci-map.txt | tests/ci-checks.txt | tests/ci-local-only.txt | \
-			scripts/ci-checks.sh | scripts/ci-select.sh | .github/*) return 0 ;;
-	esac
+# mut_unreached <map> <check>: of the paths on standard input, those that no
+# "mutants" glob of <check> and no "full" glob matches, as the selector
+# matches; the paths the selector always runs everything for are left out
+mut_unreached() {
 	(
+		globs=$(sed 's/#.*//' "$1" | awk -v c="$2" '$1 == "mutants" && $2 == c { print $3 } $1 == "full" { print $2 }')
 		shopt -s nocasematch
 		set -f
-		while read -r kind c gl x; do
-			case $kind in
-				mutants) [ "$c" = "$2" ] || continue ;;
-				full) gl=$c ;;
-				*) continue ;;
-			esac
-			# shellcheck disable=SC2254 # the glob is the pattern
-			case $3 in $gl) exit 0 ;; esac
-		done < <(sed 's/#.*//' "$1")
-		exit 1
+		grep -vxE 'tests/ci-(map|checks|local-only)\.txt|scripts/ci-(checks|select)\.sh|\.github/.*' |
+			while IFS= read -r p; do
+				for gl in $globs; do
+					# shellcheck disable=SC2254 # the glob is the pattern
+					case $p in $gl) continue 2 ;; esac
+				done
+				printf '%s\n' "$p"
+			done
 	)
+}
+# mut_reached <map> <check> <path>: true when that one is matched
+mut_reached() {
+	[ -z "$(printf '%s\n' "$3" | mut_unreached "$1" "$2")" ]
 }
 
 # mut_under <map> <check> <glob>: true when <glob> is textually under a
@@ -391,8 +377,8 @@ mut_under() {
 # glob of the map under <root>
 mutfiles_reached() {
 	local r=$1 n=$2 f rf=0 rw=
-	# the two checks that list their own inputs name the files they read too
-	case $n in check-bench.sh | check-require-guards.sh) rw=' or read' ;; esac
+	# those that list their own inputs, and check-ref-metal, name the files they read too
+	case $n in check-bench.sh | check-require-guards.sh | check-bounded-run.sh | check-metalfx-report.sh | check-ref-metal.sh) rw=' or read' ;; esac
 	f=$(mutfiles "$r" "$n")
 	[ -n "$f" ] || { echo "no file the mutants of $n change was found in tests/$n"; return 1; }
 	while IFS= read -r f; do
@@ -401,9 +387,9 @@ mutfiles_reached() {
 			missing:unknown-shape-*) echo "tests/$n line ${f#missing:unknown-shape-}: unknown-shape: a *mut* call that no rule of mutfiles matched"; rf=1; continue ;;
 			missing:*) echo "tests/$n mutates ${f#missing:}, which is not a file"; rf=1; continue ;;
 		esac
-		mut_reached "$r/$MAP" "$n" "$f" ||
-			{ echo "the mutants of $n change${rw} $f, which no \"mutants $n\" or \"full\" glob of $MAP matches"; rf=1; }
-	done <<< "$f"
+		echo "the mutants of $n change${rw} $f, which no \"mutants $n\" or \"full\" glob of $MAP matches"
+		rf=1
+	done <<< "$(printf '%s\n' "$f" | mut_unreached "$r/$MAP" "$n")"
 	return $rf
 }
 
@@ -1861,8 +1847,12 @@ swap() {
 	awk -v o="$2" -v n="$3" '$0 == o { print n; c++; next } { print } END { exit c != 1 }' "$1" > "$1.new" &&
 		mv "$1.new" "$1"
 }
-# tree <dir>: a copy of what static_ok reads
+# tree <dir>: a copy of what static_ok reads, gathered once
 tree() {
+	[ -d "$tmp/tree0" ] || tree_new "$tmp/tree0"
+	mkdir -p "$1" && cp -R "$tmp/tree0/." "$1/"
+}
+tree_new() {
 	mkdir -p "$1/tests" "$1/scripts" "$1/.github/workflows" "$1/.github/rulesets"
 	cp tests/check-*.sh tests/ci-checks.txt tests/ci-local-only.txt "$MAP" "$1/tests/"
 	cp "$SEL" "$1/scripts/"
@@ -1873,7 +1863,7 @@ tree() {
 	for n in $MUT_CHECKS $FAST_MUTFILES; do
 		mutfiles . "$n"
 	done | sort -u | while IFS= read -r f; do
-		case $f in missing:* | tests/*) continue ;; esac
+		case $f in missing:* | tests/check-*) continue ;; esac
 		case $f in */*) mkdir -p "$1/${f%/*}" ;; esac
 		cp "$f" "$1/$f"
 	done
@@ -2273,6 +2263,23 @@ refused grant-sh-read static "the mutants of check-bench.sh change or read scrip
 # names (every tests/check-*.sh is under one, so the file is the Makefile)
 mut tests/check-require-guards.sh '		for _p in tests/check-*.sh; do' '		for _p in tests/check-*.sh Makefile; do'
 refused list-grew static "the mutants of check-require-guards.sh change or read Makefile"
+# the same for check-bounded-run and check-metalfx-report: a file their
+# mutants edit, one they only read, a list that grew, and no such mode
+mut "$MAP" 'mutants check-bounded-run.sh scripts/ios-sim.sh' ''
+refused bounded-edit-dropped static "the mutants of check-bounded-run.sh change or read scripts/ios-sim.sh"
+mut "$MAP" 'mutants check-bounded-run.sh tests/lib/*' ''
+refused bounded-read-dropped static "the mutants of check-bounded-run.sh change or read tests/lib/proc.sh"
+mut tests/check-bounded-run.sh '		scripts/pins.sh scripts/pins/scenario-cases.txt scripts/test.sh | sort -u' '		scripts/pins.sh scripts/pins/scenario-cases.txt scripts/test.sh Makefile | sort -u'
+refused bounded-list-grew static "the mutants of check-bounded-run.sh change or read Makefile"
+mut "$MAP" 'mutants check-metalfx-report.sh scripts/metalfx-report/*' ''
+refused metalfx-edit-dropped static "the mutants of check-metalfx-report.sh change or read scripts/metalfx-report/ssim.c"
+mut "$MAP" 'mutants check-metalfx-report.sh scripts/pins/scenarios/world-metalfx3.cfg' ''
+refused metalfx-read-dropped static "the mutants of check-metalfx-report.sh change or read scripts/pins/scenarios/world-metalfx3.cfg"
+mut tests/check-metalfx-report.sh 'if [ "${1:-}" = --mutant-inputs ]; then' 'if false; then'
+refused metalfx-no-list static "no file the mutants of check-metalfx-report.sh change was found"
+# and a file that check-ref-metal sources
+mut "$MAP" 'mutants check-ref-metal.sh tests/lib/sanitize.sh' ''
+refused ref-metal-sourced-dropped static "the mutants of check-ref-metal.sh change or read tests/lib/sanitize.sh"
 # a "mutants" glob wider than every glob that runs its check, or under
 # another check's "harness" glob only (review round 1, N2)
 mut "$MAP" 'mutants check-bench.sh scripts/bench/adapters/*' 'mutants check-bench.sh scripts/*'

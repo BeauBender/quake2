@@ -39,6 +39,8 @@ player's own. A model has to make that wrong step visible.
 4. **A choice with a key, a finger or a button is the player's**, whatever line runs
    at that moment, and also where the value stays the same. A key runs in no line
    (`Cbuf_BeginKey`). A page that a server's own line closes makes no such choice.
+   A choice of a setting that is lent waits, as a typed value does, and is in force and
+   saved as the player's once it is given back (FIX548).
 5. **A value that comes from elsewhere has the owner of where it came from.** That
    holds for a value that is derived, copied, put back or read from a savegame. Of
    two sources, the one that may do less counts.
@@ -219,6 +221,10 @@ Three more writes took the wrong owner, and are mended with it:
   the player saves: the value that waits, or the one in force, or the own one under a
   server's. The save of a graphics preset (`GfxSave`) asks it too since
   [FIX544](../runbook/FIX544.md), and a preset chosen meanwhile waits like a typed value.
+- **A row moved while its setting is lent** was lost: the key wrote over the lent value,
+  and the end of the measurement brought the old one back. A choice had two functions, and
+  each page had to know which. Now `Cvar_SetByPlayer` and its forms let it wait
+  themselves, and the video pages show what waits ([FIX548](../runbook/FIX548.md)).
 
 The check of slice 6 found one more, mended with it: `joy_autobind`, the mark that the
 controller's buttons were filled once (`Key_PadDefaultsFill` in `src/client/keybind.c`).
@@ -229,7 +235,10 @@ fill is the player's own matter, so it asks `Cvar_PlayersNumber`, and the 0 is w
 
 ## Decision 2: what a menu does
 
-1. **It shows the value in force.** That is what the player sees in the game.
+1. **It shows the value in force.** That is what the player sees in the game. Of a
+   setting that is lent it shows what comes back (`Cvar_AfterLoan`), so a row stays where
+   the player moved it, and its next step starts there. A slider, the video pages and
+   "handedness" do so.
 2. **A step starts from what the item shows.** A slider that shows a server's 5 goes
    to 6, and the 6 is the player's: they saw it.
 3. **What the item does not show comes from the player's own value**: the sign of a
@@ -263,7 +272,7 @@ It answers one question first: who chose this value?
 | another setting | `Cvar_SetFrom`, with `Cvar_StricterOf` for two sources |
 | someone earlier, and it is put back | `Cvar_PutBackWhole`, with the own value that `Cvar_OwnUnder` read beside value and owner (slice 5). For a text field `Cvar_SetBack` |
 | the engine, for a while | `Cvar_Borrow` and `Cvar_GiveBack` |
-| the player, or someone earlier, where the engine may have lent the setting | `Cvar_SetAfterLoan` and `Cvar_PutBackAfterLoan`; `Cvar_AfterLoan` reads what waits (FIX544) |
+| someone earlier, where the engine may have lent the setting | `Cvar_PutBackAfterLoan`, with what `Cvar_AfterLoan` read (FIX544). The player's choice needs no other function there (FIX548) |
 | a message, a savegame, the game module | a write that names its `TEXT_*`, as `Cvar_SetByServer` and `Cvar_SetByGame` do |
 
 A new source of text gets its owner in one place, where its bytes enter the buffer. If
@@ -400,9 +409,13 @@ the sentence.
   `player` that also reads a value in force, unless its row says `player-reads` and why
   no server's number gets in, or that the item shows it.
 - **What does not follow the record yet** has a row whose reason starts with `known:`.
-  There are 28. Most are the engine's own state, such as `paused` or the kind of game, written with `Cvar_Set`,
+  There are 27. Most are the engine's own state, such as `paused` or the kind of game, written with `Cvar_Set`,
   `Cvar_FullSet` or into `cvar_t`. Such a row goes when the write is mended: the check
   refuses a `known:` that is none.
+- **Who saves** (FIX548). A function that writes a file or a setting that keeps others
+  (`..._saved`), and reads a value in force, has a row `saves` with the number of its reads
+  and the reason. The player's own value for a file comes from `Cvar_OwnString`. The two old
+  faults, in `GfxSave` and in `RTP_SaveRows`, are red when they are put back.
 - **Why it reads no object code.** The first plan had the undefined names of each object
   compared (`nm -u`), to find a call through a macro or a pointer. That needs a build.
   A mention counts as a call does, so the place where the macro or the pointer gets the

@@ -384,8 +384,8 @@ Opt_SaveResult(void)
    starts with it. A server's line that changes one of them in the run ends it (Opt_Check).
    NULL past the last; r_presentation is Opt_SpeedLook's. What Metal or the client reads and is not here is in
    speed_free of tests/unit/test_optimize.c, with the reason */
-static const char *
-Opt_SpeedCvar(int i, const char **value)
+const char *
+Optimize_SpeedCvar(int i, const char **value)
 {
 	static const char *const own[][2] = { { "r_vsync", "0" }, { "viewsize", "100" },
 		/* the effects' sizes, the debug views and the passes that nothing but a cvar asks for */
@@ -434,7 +434,7 @@ Opt_SpeedLook(int on)
 {
 	const char *cvar, *value;
 
-	for (int i = 0; (cvar = Opt_SpeedCvar(i, &value)); i++)
+	for (int i = 0; (cvar = Optimize_SpeedCvar(i, &value)); i++)
 	{
 		if (!on)
 		{
