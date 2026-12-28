@@ -102,7 +102,8 @@ if [ ! -f "$rep" ]; then
 else
 	for want in '<th>scale2x</th>' '<th>metalfx</th>' '<th>vt</th>' \
 		'vt is unsupported here' 'data:image/png;base64,' '<td>start-up</td>' \
-		'textures/e1u1/floor1_3.png' 'models/monsters/soldier/skin.png' 'Load average'; do
+		'textures/e1u1/floor1_3.png' 'models/monsters/soldier/skin.png' 'Load average' \
+		'no evidence for a timing criterion'; do
 		grep -q -F "$want" "$rep" || bad "the report lacks: $want"
 	done
 	for no in 'http://' 'https://' '<script' '<link' 'src="'; do
@@ -111,6 +112,7 @@ else
 	[ "$(grep -o 'class="crop"' "$rep" | wc -l | tr -d ' ')" = 12 ] || bad "not 4 names by 3 backends of matched crops"
 fi
 grep -q 'scale2x: .* to .* s (median' "${tmp:?}/run.log" || bad "the run printed no time range"
+grep -q 'no evidence for a timing criterion' "${tmp:?}/run.log" || bad "the run did not say what its times are for"
 ls "$out" | grep -q '\.html$' || bad "no html in the output"
 
 # 2. refusals: nothing is made

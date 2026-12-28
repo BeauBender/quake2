@@ -74,7 +74,7 @@ bench_case_load() {
 	if ! bench_is_name "$_cl_n" || [ "${#_cl_n}" -gt 58 ]; then
 		bench_die 2 "a case name is 1 to 58 of A-Z a-z 0-9 . _ - (bench.<case> is its lock label)"
 	fi
-	[ -f "$_cl_f" ] || bench_die 2 "no case file for the case $_cl_n"
+	[ -f "$_cl_f" ] || bench_die 2 "no case file for the case $_cl_n: bench.sh cases lists the cases; to add one, write scripts/bench/cases/<name>.case (its keys: scripts/bench/core/case.sh)"
 	bench_tmp
 	BENCH_CASE_NAME=$_cl_n
 	BENCH_CASE_FILE=${BENCH_TMP:?}/case

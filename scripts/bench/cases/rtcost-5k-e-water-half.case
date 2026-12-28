@@ -3,6 +3,7 @@
 # before the timedemo line), pin scenario rt-water-half, 2560x1440 full screen (vid_fullscreen 1) with vid_highdpiaware 1 (5120x2880 pixels),
 # seeded, water.dm2, display sync on, r_rt_stats 2 and metal_stats 2. One window's measurement: the aid idles the GPU
 # between frames, so the figures compare only within one window.
+# no game_mode=1: a run records pre.game_mode and is not refused without it; the setting would be a new case hash, so the stored baselines would not be found.
 adapter=quake2
 description=TASK243: configuration E, water at half size, water.dm2
 targets=client game ref_metal macos-app

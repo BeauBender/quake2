@@ -374,7 +374,7 @@ doc checks again (see the lane's report). The gate (`scripts/test.sh`) is the pa
   force is 1.0 everywhere and the shoulder never runs in the engine yet (it runs, at `P = 1` as the
   clamp, in every `r_hdr 1` frame; the host test covers `P > 1`).
 - The owner's frames: HDR on and off pairs on the M6's display, awake and unlocked, the display named.
-- The 5K cost of `r_hdr 1` (the plan's section 6 estimate, measured), with the timing protocol.
+- The 5K cost of `r_hdr 1` (the plan's section 6 estimate, measured), with the [timing protocol](../../doc/100_renderpins.md#the-timing-protocol).
 - `metal_hdr_probe` reading a value above 1.0 from the drawable on an EDR display, on an explosion
   core with `r_hdr_peak` above 1.0, and `metal_hdr_info` showing a headroom above 1.0.
 

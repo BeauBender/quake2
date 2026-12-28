@@ -449,12 +449,14 @@ run) runs at a time, and a per-host store of measured baselines, so that
 an unchanged build is measured once and reused. The design and the rules
 are in `docs/plans/bench-harness.md`. It is `sh` and `awk` only, and
 needs no engine for its own self-test, `tests/check-bench.sh` (in the
-gate).
+gate). `bench.sh cases` lists the cases, a line each. How the game is timed
+is in [The timing protocol](100_renderpins.md#the-timing-protocol).
 
 ```sh
 scripts/bench/bench.sh lock run build -- make -j8 ref_metal
 scripts/bench/bench.sh lock status
 scripts/bench/bench.sh host
+scripts/bench/bench.sh cases
 scripts/bench/bench.sh inputs --list HEAD null-sleep
 scripts/bench/bench.sh baseline put null-sleep HEAD
 scripts/bench/bench.sh baseline get null-sleep HEAD

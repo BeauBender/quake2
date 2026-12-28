@@ -52,6 +52,8 @@ NAME_RE = re.compile(r"^[a-z0-9_][a-z0-9_-]*$")
 CVAR_RE = re.compile(r"^[a-z0-9_]+$")
 VALUE_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
 PATH_OK_RE = re.compile(r"^[A-Za-z0-9_./-]+$")
+TIMES_NOTE = ("These times compare the options within one run. They are no evidence for a timing criterion: "
+              "scripts/bench/bench.sh measures for that, by the timing protocol.")
 LOAD_QUIET = 8.0  # a 1-minute load above this at a run start marks its timings "measured under load"
 GATING_PREFIXES = ("r_rt_", "r_metalfx")  # the cvars whose absence stops a scenario from running
 # The capture cadence (every Nth rendered frame) of a run's records. scripts/pins.sh refuses a record whose captured demo
@@ -1660,7 +1662,7 @@ def build_report(rdirs, others, out_html):
                 cells, _ = host_cell(h, sc, oid)
                 p.append("".join(cells))
             p.append("</tr>")
-        p.append("</table></div>")
+        p.append("</table></div><p class=\"mut\">%s</p>" % TIMES_NOTE)
     p.append("<h2>Skipped options</h2><p class=\"mut\">An option the engine does not report, or reports without accepting its value, is not run.</p><div class=\"scroll\"><table><tr><th>Host</th><th>Option</th><th>Scenario</th><th>Reason</th></tr>")
     for h, lab in zip(hosts, labels):
         for s in h["skipped"]:

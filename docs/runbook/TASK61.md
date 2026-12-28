@@ -303,7 +303,7 @@ default frame changes in none of slices 1 to 4: the render stage runs only with 
   first frames of a process excluded) and the `timedemo` rate with `r_vsync 1`, against the 16.7 ms
   frame and the 15.0 ms target, into `docs/audits/rt-performance.md` with the option and the internal,
   effect and output sizes, the compute path beside the render stage. Taken in the owner's quiet
-  window by the timing protocol; no timing run is planned on this host before then.
+  window by the [timing protocol](../../doc/100_renderpins.md#the-timing-protocol); no timing run is planned on this host before then.
 
 ## Slice 1: results
 

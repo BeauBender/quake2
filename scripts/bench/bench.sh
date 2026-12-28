@@ -13,6 +13,7 @@
 #   bench.sh lock status
 #   bench.sh host [--facts]
 #   bench.sh inputs [--list] <commit> [<case>]
+#   bench.sh cases                       (each case: its name and what it is)
 #   bench.sh case <case>
 #   bench.sh baseline get <case> <commit>
 #   bench.sh baseline runs <case> <commit>    (its run files, a path a line)
@@ -239,11 +240,25 @@ setup() {
 	LIVE=$(bench_store_live "$DIR")
 }
 
-# summary <set>: one stats line per metric of the set <set>.
+# record <set>: the one line a person pastes under a criterion that names the
+# case, "(bench: <case>)"; scripts/card-acceptance.sh reads it (TASK373). The
+# commit is the one the runs were made at; game_mode is none for a case
+# whose runs do not record it.
+record() {
+	_rc_m=$(bench_case_get metric)
+	_rc_v=$(bench_store_values "$_rc_m" "$1" | bench_stats 2> /dev/null | sed 's/.* median=\([^ ]*\) .*/\1/')
+	_rc_f=$(bench_store_runs "$1" | sed -n 1p)
+	printf 'record case=%s case_hash=%s commit=%s runs=%d metric=%s median=%s quiet=%s game_mode=%s\n' \
+		"$BENCH_CASE_NAME" "$BENCH_CASE_HASH" "$(bench_file_kv "$_rc_f" commit)" "$(bench_store_count "$1")" \
+		"$_rc_m" "${_rc_v:-none}" "$(quiet_of "$1")" "$(pre_of game_mode "$1")"
+}
+
+# summary <set>: one stats line per metric of the set <set>, and its record.
 summary() {
 	for _su_m in $(bench_store_metrics "$1"); do
 		printf 'metric=%s %s\n' "$_su_m" "$(bench_store_values "$_su_m" "$1" | bench_stats)"
 	done
+	record "$1"
 }
 
 # measure_baseline: measures a full baseline into ${BENCH_TMP:?}/new and
@@ -454,6 +469,16 @@ cmd_host() {
 	printf '%s\n%s\n' "$BENCH_HOST_TOKEN" "$BENCH_HOST_CLASS"
 }
 
+# cmd_cases: a line for each case file, its name and its description.
+cmd_cases() {
+	[ "$#" -eq 0 ] || usage
+	for _cs_f in "$BENCH_ROOT"/cases/*.case; do
+		_cs_d=$(sed -n 's/^[[:blank:]]*description[[:blank:]]*=[[:blank:]]*//p' "$_cs_f") || bench_die 2 "cannot read the case file $_cs_f"
+		_cs_n=${_cs_f##*/}
+		printf '%-42s %s\n' "${_cs_n%.case}" "${_cs_d:-(no description)}"
+	done
+}
+
 cmd_case() {
 	[ "$#" -eq 1 ] || usage
 	bench_case_load "$1"
@@ -479,6 +504,7 @@ lock)
 	;;
 host) cmd_host "$@" ;;
 inputs) cmd_inputs "$@" ;;
+cases) cmd_cases "$@" ;;
 case) cmd_case "$@" ;;
 baseline)
 	[ "$#" -ge 1 ] || usage
