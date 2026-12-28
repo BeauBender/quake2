@@ -226,16 +226,17 @@ sv_path() {
 # and is the only shell code that signals it (TASK221). The supervisor is a
 # background job without job control: it starts with SIGINT and SIGQUIT
 # ignored, which it keeps (it names them "ignored"), so every stop it is
-# sent is a TERM, whatever signal the caller got. sv_run sets no trap: a
+# sent is the one of sv_send, whatever signal the caller got. sv_run sets no trap: a
 # trap it replaced could not be put back without eval. The caller's own
 # INT, TERM or HUP trap, which runs in sv_wait's wait at once, calls
-# sv_stop, which sends the supervisor TERM and waits for it again; the
+# sv_stop, which sends the supervisor its stop and waits for it again; the
 # supervisor stops the command's group (TERM and CONT, KILL after --grace)
 # and exits once the group is empty.
 SV_BIN=
 SV_PID=
 SV_LAST=
 SV_FORK=
+SV_SENT=
 SV_STATUS=0
 
 # sv_run <options> -- cmd args...: the supervisor (sv_path, found once per
@@ -258,6 +259,7 @@ sv_start() {
 	_ss_b=$1
 	shift
 	case $- in *u*) set +u && SV_LAST=$! && set -u ;; *) SV_LAST=$! ;; esac
+	SV_SENT=
 	SV_FORK=1
 	if [ -n "${SV_STDIN3:-}" ]; then
 		"$_ss_b" "$@" <&3 3<&- &
@@ -291,16 +293,34 @@ sv_wait() {
 			wait "$SV_PID" 2> /dev/null || _sw_s=$?
 			[ "$_sw_s" -eq 127 ] || _sw_r=$_sw_s
 		fi
-		SV_STATUS=$_sw_r
+		# ended by the stop itself, before it was there to take it: as a TERM would have
+		[ -z "$SV_SENT" ] || [ "$_sw_r" -ne 155 ] || _sw_r=143
+		# collected: a second stop in sv_start's fork window finds nothing (sv_pid)
+		SV_STATUS=$_sw_r SV_FORK=
 		SV_PID=
 	done
 	return "$SV_STATUS"
 }
 
-# sv_term: TERM to the supervisor (it begins its stop), no wait
+# sv_send <pid>: the stop of a supervisor this shell started, of any age
+# (FIX550). The signal is PROF, which the supervisor takes as a TERM. A
+# TERM could be lost: until its exec the forked child is a copy of this
+# shell with this shell's handler for each signal it traps, and that
+# handler takes the signal and the exec forgets it. PROF is at its default
+# there (no script here traps it, and bash 3.2 sets no handler of its own
+# for it, as it does for USR1, ALRM and others when there is an EXIT trap),
+# so it ends the copy, and nothing has been run. The pid is never the
+# grant's or a script's: PROF ends those without their cleanup.
+sv_send() {
+	kill -s PROF "$1" 2> /dev/null || :
+}
+
+# sv_term: the stop to the supervisor (it begins to stop its command), no wait
 sv_term() {
 	sv_pid
-	[ -z "$SV_PID" ] || kill -s TERM "$SV_PID" 2> /dev/null || :
+	[ -n "$SV_PID" ] || return 0
+	SV_SENT=1
+	sv_send "$SV_PID"
 }
 
 # sv_stop: for a trap: sv_term, then sv_wait; 0 when no supervisor runs

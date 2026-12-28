@@ -24,6 +24,11 @@
 #             and a cache named through a symbolic link (the path printed
 #             is the physical one); then two one-line mutants of a copy of
 #             supervise.sh, each failing its own case.
+#   held      a stop sent while the forked child is still a copy of its
+#             caller (FIX550), through sv_term, a trap's sv_stop and the
+#             gate's own sv_send, and one between the supervisor's watch of
+#             its signals and its block of them: the command does not run;
+#             then three mutants of supervise.sh.
 #   cases     tests/supervise/supervise_test.c runs every case against the
 #             test build, with /bin/bash (3.2) and then /bin/sh as the
 #             caller shell, the cases that need no test clock against the
@@ -285,6 +290,128 @@ hmutant() {
 hmutant parents-ok parent-0777 's/^	_sp_d=\$1$/	return 0/'
 hmutant acl-unread acl-cache 's/^	\[ "\${_sv_n:-0}" -eq 1 \]$/	:/'
 
+# held (FIX550): a stop sent while the forked child is still a copy of the
+# caller. sv_held <directory of scripts> <caller shell> <form>: a copy of
+# the directory's supervise.sh (or gate-checks.sh) whose fork has one word
+# more, $(held). The shell expands it in the child, before the exec, with the
+# caller's signal handlers in place: held says so on a FIFO and waits there
+# until the stop has been sent, so the moment is open each time. The command
+# leaves a file, so a lost stop is seen by the file, not by a time.
+cat > "$tmp/held.sh" << 'HELD' || fail "cannot write the held caller"
+set -eu
+form=$1 d=$2 sv=$3
+. "$d/lib/supervise.sh"
+exec 7<> "$d/go" 8<> "$d/in"
+held() { echo in >&8; read -r -t 60 _x <&7 || :; }
+# each signal sent is noted, and what the child waits for follows it
+kill() { case "$*" in "-0 "*) ;; *) echo "sent $2" >> "$d/log"; esac; command kill "$@"; _k=$?; case "$*" in "-0 "*) ;; *) echo go >&7 ;; esac; return "$_k"; }
+trap 'echo "exit $?" >> "$d/log"' EXIT
+# the child says it is there, or the test build does, between its watch and its block
+there() { read -r -t 60 _l <&8 || { echo "no child" >> "$d/log"; exit 9; }; }
+case $form in
+term | stdin3)
+	trap : TERM
+	exec 3< /dev/null
+	[ "$form" = term ] || SV_STDIN3=1
+	sv_start "$sv" --grace 1 -- /usr/bin/touch "$d/ran"
+	there
+	sv_term
+	sv_wait
+	;;
+trap | window)
+	# the trap runs once sv_start has returned (trap), or between its fork and its store of the
+	# pid (window, where sv_held puts the TERM); its second stop finds nothing to do
+	trap '_s=0; sv_stop || _s=$?; sv_stop || _s=2; exit "$_s"' TERM
+	sv_start "$sv" --grace 1 -- /usr/bin/touch "$d/ran"
+	there
+	command kill -s TERM "$$"
+	sv_wait
+	;;
+start)
+	trap : TERM
+	SUPERVISE_TEST_PARENT_HOLD=7
+	export SUPERVISE_TEST_PARENT_HOLD
+	sv_start "$sv" --events 8 --grace 1 -- /usr/bin/touch "$d/ran"
+	there
+	sv_term
+	sv_wait
+	;;
+esac
+HELD
+held_n=0
+sv_held() {
+	held_n=$((held_n + 1))
+	_hd=$rtmp/held-$held_n _hv=$tmp/supervise
+	mkdir "$_hd" "$_hd/lib" && mkfifo "$_hd/go" "$_hd/in" && : > "$_hd/log" || fail "held: no directory"
+	cp "$1/lib/supervise.c" "$1/lib/supervise_group.h" "$1/lib/supervise.sh" "$_hd/lib/" || fail "held: no copy"
+	_hw=143
+	case $3 in
+	start) _hv=$tmp/supervise-test _hn=0 ;;
+	gate)
+		mkdir -p "$_hd/bench/core" && cp "$1/bench/core/common.sh" "$_hd/bench/core/" || fail "held: no copy"
+		# the child tells the gate to stop, and waits until the stop has been sent
+		sed -e 's/^\(	"\$gate_sv" .* -- "\$_gsc"\) < /\1 $(command kill -s TERM "$$"; read -r -t 60 _x <\&7 || :) < /' \
+			-e 's/^gate_last() {$/kill() { command kill "$@" || :; case $1 in -0) ;; *) echo "sent $2" >> "$HELD_D\/log"; echo go >\&7 ;; esac; }\
+&/' "$1/gate-checks.sh" > "$_hd/gate-checks.sh" || fail "held: sed failed"
+		_hn=$(diff "$1/gate-checks.sh" "$_hd/gate-checks.sh" | grep -c '^>') || _hn=0
+		[ "$_hn" -eq 2 ] || fail "held: $_hn lines of gate-checks.sh changed, not 2: the pattern no longer fits"
+		printf '#!/bin/sh\n: > "%s/ran"\n' "$_hd" > "$_hd/check-a.sh" && chmod 755 "$_hd/check-a.sh" || fail "held: no check"
+		;;
+	*)
+		_hx=2 _he=
+		[ "$3" != window ] || _hx=3 _he='s/^	SV_PID=\$!$/	command kill -s TERM "$$"; SV_PID=$!/'
+		sed -e "$_he" -e 's/^\(		"\$_ss_b" "\$@"\)\( .*\)\{0,1\} &$/\1 $(held)\2 \&/' "$1/lib/supervise.sh" > "$_hd/lib/supervise.sh" || fail "held: sed failed"
+		_hn=$(diff "$1/lib/supervise.sh" "$_hd/lib/supervise.sh" | grep -c '^>') || _hn=0
+		[ "$_hn" -eq "$_hx" ] || fail "held: $_hn lines of supervise.sh changed, not $_hx: the pattern no longer fits"
+		;;
+	esac
+	_hs=0
+	if [ "$3" = gate ]; then
+		HELD_D=$_hd GATE_JOBS=1 SUPERVISE_CACHE=$tmp/cache "$2" "$_hd/gate-checks.sh" "" "" "$_hd/check-a.sh" 7<> "$_hd/go" > "$_hd/out" 2>&1 || _hs=$?
+	else
+		"$2" "$tmp/held.sh" "$3" "$_hd" "$_hv" > "$_hd/out" 2>&1 || _hs=$?
+	fi
+	held_why=
+	if [ -e "$_hd/ran" ]; then
+		held_why="the stop was lost: the command ran (status $_hs)"
+	elif [ "$_hs" -ne "$_hw" ]; then
+		held_why="status $_hs, want $_hw: $(cat "$_hd/log" "$_hd/out")"
+	elif [ "$(grep -c '^sent ' "$_hd/log")" -ne 1 ]; then
+		held_why="not one signal sent: $(cat "$_hd/log")"
+	fi
+	[ -z "$held_why" ]
+}
+for sh in /bin/sh /bin/bash; do
+	for form in start term stdin3 trap window gate; do
+		sv_held "$root/scripts" "$sh" "$form" || fail "held $form ($sh): $held_why"
+	done
+done
+# its mutants, each in the shared sv_send or beside it: the stop is a TERM
+# again, the status of a child that the stop ended is not a TERM's, and a
+# collected child is found again in the fork window
+held_mutant() {
+	mkdir -p "$tmp/hs-$1/lib" && cp "$lib/supervise.c" "$lib/supervise_group.h" "$tmp/hs-$1/lib/" &&
+		sed "$2" "$helper" > "$tmp/hs-$1/lib/supervise.sh" && cp "$root/scripts/gate-checks.sh" "$tmp/hs-$1/" &&
+		mkdir -p "$tmp/hs-$1/bench/core" && cp "$root/scripts/bench/core/common.sh" "$tmp/hs-$1/bench/core/" || fail "held mutant $1: no copy"
+	_hd=$(diff "$helper" "$tmp/hs-$1/lib/supervise.sh" | grep -c '^>') || _hd=0
+	[ "$_hd" -eq 1 ] || fail "held mutant $1 changes $_hd lines, not 1: its pattern no longer fits supervise.sh"
+	shift
+	_hr=$2
+	shift 2
+	for form; do
+		sv_held "$tmp/hs-$_hm" /bin/sh "$form" && fail "held mutant $_hm survived $form"
+		case $held_why in "$_hr"*) ;; *) fail "held mutant $_hm failed $form, but not for its reason: $held_why" ;; esac
+	done
+	echo "check-supervise: held mutant $_hm fails $*: $_hr"
+}
+_hm=term-lost
+held_mutant "$_hm" 's/^	kill -s PROF /	kill -s TERM /' "the stop was lost: the command ran" term stdin3 trap gate
+_hm=status-155
+held_mutant "$_hm" 's/^		\[ -z "\$SV_SENT" \] .* _sw_r=143$/		:/' "status 155, want 143" term stdin3 trap start
+_hm=fork-kept
+held_mutant "$_hm" 's/^\(		SV_STATUS=\$_sw_r\) SV_FORK=$/\1/' "status 2, want 143" window
+echo "check-supervise: a stop sent before the forked child is the supervisor ends it, and the command does not run"
+
 # cases: each process that a runner starts is added to $tmp/pids (left, below)
 run() { "$tmp/runner" --pids "$tmp/pids" "$@"; }
 for sh in /bin/bash /bin/sh; do
@@ -350,6 +477,10 @@ mutant no-forward-term supervise_group.h signal-term "TERM to the supervisor was
 	's/^static const int sg_forward\[\] = { SIGINT, SIGTERM, SIGHUP, SIGQUIT };$/static const int sg_forward[] = { SIGINT, SIGHUP, SIGQUIT };/'
 mutant no-forward-quit supervise_group.h signal-quit "QUIT to the supervisor was not forwarded" \
 	's/^static const int sg_forward\[\] = { SIGINT, SIGTERM, SIGHUP, SIGQUIT };$/static const int sg_forward[] = { SIGINT, SIGTERM, SIGHUP };/'
+mutant prof-untaken supervise.c signal-prof "TERM to the supervisor was not forwarded" \
+	's/^#define SV_STOP SIGPROF$/#define SV_STOP SIGUSR2/'
+mutant stop-anew supervise.c stop-again "a later stop changed the first one" \
+	'/^sv_signal(int sig)$/,/^}$/s/^	if (sv_phase == PH_RUN \&\& !sv_exited \&\& sv_why == 0)$/	sv_phase = PH_RUN;/'
 mutant g-no-forward-quit supervise_group.h signal-quit "QUIT to the grant was not sent on" \
 	's/^static const int sg_forward\[\] = { SIGINT, SIGTERM, SIGHUP, SIGQUIT };$/static const int sg_forward[] = { SIGINT, SIGTERM, SIGHUP };/'
 # FIX240: the stop's TERM not sent to the group (a KILL in its place), so

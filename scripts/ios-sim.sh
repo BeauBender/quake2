@@ -334,7 +334,7 @@ await_launch()
 }
 
 # stop_spawned <pid>: ends the launch client spawn_launch started as <pid>,
-# with its whole process group: TERM to its supervisor, which sends the
+# with its whole process group: the stop to its supervisor, which sends the
 # group TERM, 5 s of grace, then SIGKILL, and a wait for it (sv_stop)
 stop_spawned()
 {

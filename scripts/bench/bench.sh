@@ -98,7 +98,7 @@ bench_on_exit() {
 # bench_on_signal <status>: stops what this process started (the command
 # under the lock, or a bounded command: each runs under its supervisor,
 # TASK221), then exits; the EXIT trap releases the lock after that. The
-# stop sends the supervisor TERM and waits for it (bench_stop_group), also
+# stop signals the supervisor and waits for it (bench_stop_group), also
 # in sv_start's fork window (sv_pid), so the lock is never freed before the
 # supervisor's "reaped" event. A group it could not empty (its 126) is
 # recorded in the hold's records directory, <state>/held/<token>, first

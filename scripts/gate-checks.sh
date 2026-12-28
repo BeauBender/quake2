@@ -59,7 +59,7 @@
 # this script's directory, TASK218; TASK221): the supervisor starts it as the
 # leader of a new process group, with every signal at its default, and owns
 # its reap. When the check exits and left members behind, and when this
-# script sends the supervisor SIGTERM, the supervisor sends the group TERM
+# script sends the supervisor its stop (sv_send), it sends the group TERM
 # and CONT, KILL after gate_grace s, and exits once the group is empty. So a
 # stop that has begun ends even when this script is killed during it. A
 # group that cannot be emptied makes the supervisor exit 126, and the check
@@ -251,7 +251,7 @@ gate_parent() {
 }
 
 # gate_end <supervisor>...: ends those checks and every process in their
-# groups: SIGTERM to each supervisor, which stops its group (TERM and CONT,
+# groups: the stop (sv_send) to each supervisor, which stops its group (TERM and CONT,
 # KILL after gate_grace s), then waits for each. The shell reaps a
 # background job as soon as it exits, before any wait: a supervisor that
 # ended after the reap's last poll still has its entry, but its pid is back
@@ -266,7 +266,7 @@ gate_parent() {
 gate_end() {
 	for _gep; do
 		bench_pid_alive "$_gep" || continue
-		kill -s TERM "$_gep" 2> /dev/null || :
+		sv_send "$_gep"
 	done
 	for _gep; do wait "$_gep" 2> /dev/null || :; done
 }

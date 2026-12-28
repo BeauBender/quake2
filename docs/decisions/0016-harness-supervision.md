@@ -71,6 +71,9 @@ and #723.
    (`scripts/lib/grant.c`, record 0017) both include; `supervise.c` and that
    header need nothing else of this repository.
 
+   *Amended 2026-12-28 (FIX550).* The shell side's stop is PROF, which the
+   supervisor takes as a TERM.
+
    *Amended 2026-12-27 (TASK74).* The grant is a second owner that this record
    allows: it starts, stops and reaps the one command it is given (record 0017,
    section 4, with the reason).

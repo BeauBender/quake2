@@ -79,7 +79,7 @@
 # grant.c, the stop of cmd). A signal that comes once the release has
 # begun is ignored: the command is over, and the status is its own (or
 # 125), not 143. The lock shell's INT, TERM and HUP traps
-# stop the command (bench_stop_group: TERM to the supervisor, which sends
+# stop the command (bench_stop_group: the stop to the supervisor, which sends
 # the group TERM and CONT, KILL after bench_lock_grace) and wait for the
 # supervisor's "reaped" event before the release. The supervisor is in the
 # lock shell's group. A KILL of the lock shell: the grant stops that group

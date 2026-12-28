@@ -10,8 +10,8 @@
  * other member of its group is left, so its pid, and so the group's id,
  * cannot go to another process while anything of the group runs. One
  * kqueue watches the leader and every member it can see (EVFILT_PROC,
- * NOTE_EXIT and NOTE_FORK), the deadline (EVFILT_TIMER) and INT, TERM, HUP
- * and QUIT (EVFILT_SIGNAL; the four are blocked here). The members are
+ * NOTE_EXIT and NOTE_FORK), the deadline (EVFILT_TIMER) and INT, TERM, HUP,
+ * QUIT and PROF (EVFILT_SIGNAL; all five are blocked here). The members are
  * listed with proc_listpgrppids, never with ps. Which signals stop a group,
  * how it is stopped and when it is gone are in supervise_group.h beside
  * this file, shared with the heavy-job lock's grant (TASK372). The two files
@@ -24,6 +24,9 @@
  * exits while members of its group are left. A process that moved itself
  * into another session or group is named (escaped) and never signalled; a
  * process that does so before this program sees it is not seen at all.
+ * PROF is a TERM by another name (FIX550), named TERM in the events and
+ * ignored when TERM is: supervise.sh sends it for a stop, since no handler
+ * of a shell takes it in the child before the exec of this program.
  * A signal ignored when this program starts stays ignored: it is named
  * (ignored) and not forwarded. The caller (the parent) is watched too: its
  * exit starts a stop as a TERM does (parent-gone, TASK221), so a caller
@@ -61,8 +64,8 @@
  * "reaped status=S". On standard error it writes only its own lines, each
  * starting "supervise: " (a control byte in an argument it names is
  * written as \ooo), and never a job notice: it exits with a status and is
- * never ended by INT, TERM, HUP or QUIT. A closed standard descriptor is
- * opened on /dev/null first, for this program and the command.
+ * never ended by INT, TERM, HUP, QUIT or PROF once it has blocked them.
+ * A closed standard descriptor is opened on /dev/null first, for this program and the command.
  *
  * The test build (-DSUPERVISE_TEST) reads the timers from the descriptor
  * SUPERVISE_TEST_CLOCK_FD when it is set: the byte D ends the deadline, G
@@ -110,6 +113,11 @@ extern char **environ;
 #define SV_MAXPIDS 4096
 #endif
 #define SV_DEADLINE 124
+/* the shell wrapper's stop: a TERM by another name (sv_signal); a command gets it as TERM */
+#define SV_STOP SIGPROF
+/* the signals watched and blocked here: the forwarded ones and SV_STOP */
+#define SV_NWATCH (SG_NFORWARD + 1)
+#define SV_WATCH(i) ((i) < SG_NFORWARD ? sg_forward[i] : SV_STOP)
 
 enum { T_DEADLINE, T_GRACE, T_AFTER, T_STOPPED, T_COUNT };
 enum { PH_RUN, PH_GRACE, PH_AFTER };
@@ -781,10 +789,14 @@ sv_stopped(void)
 	return (si.si_pid == sv_leader && si.si_code == CLD_STOPPED) ? si.si_status : 0;
 }
 
-/* sv_signal: one of sg_forward to this program; the first one, while the command runs, starts a stop */
+/* sv_signal: one of sg_forward, or SV_STOP, to this program; the first one, while the command runs, starts a stop */
 static void
 sv_signal(int sig)
 {
+	if (sig == SV_STOP)
+	{
+		sig = SIGTERM;
+	}
 	if (sv_ignored[sig])
 	{
 		sv_emit("ignored name=%s", sg_signame(sig));
@@ -1021,12 +1033,12 @@ main(int argc, char **argv)
 	 * signal falls between the block and the watch
 	 */
 	sigemptyset(&block);
-	for (i = 0; i < SG_NFORWARD; i++)
+	for (i = 0; i < SV_NWATCH; i++)
 	{
-		sigaddset(&block, sg_forward[i]);
-		if (sigaction(sg_forward[i], NULL, &sa) == 0 && sa.sa_handler == SIG_IGN)
+		sigaddset(&block, SV_WATCH(i));
+		if (sigaction(SV_WATCH(i), NULL, &sa) == 0 && sa.sa_handler == SIG_IGN)
 		{
-			sv_ignored[sg_forward[i]] = 1;
+			sv_ignored[SV_WATCH(i)] = 1;
 		}
 	}
 	/*
@@ -1047,12 +1059,12 @@ main(int argc, char **argv)
 		sv_say("cannot make a kqueue: %s", strerror(errno));
 		return 125;
 	}
-	for (i = 0; i < SG_NFORWARD; i++)
+	for (i = 0; i < SV_NWATCH; i++)
 	{
-		EV_SET(&ev, sg_forward[i], EVFILT_SIGNAL, EV_ADD, 0, 0, NULL);
+		EV_SET(&ev, SV_WATCH(i), EVFILT_SIGNAL, EV_ADD, 0, 0, NULL);
 		if (kevent(sv_kq, &ev, 1, NULL, 0, NULL) < 0)
 		{
-			sv_say("cannot watch %s: %s", sg_signame(sg_forward[i]), strerror(errno));
+			sv_say("cannot watch %s: %s", sg_signame(SV_WATCH(i)), strerror(errno));
 			return 125;
 		}
 	}
@@ -1192,11 +1204,11 @@ main(int argc, char **argv)
 		sv_arm(T_DEADLINE);
 	}
 	/* a stop signal pending at entry was never posted to the kqueue */
-	for (i = 0; i < SG_NFORWARD; i++)
+	for (i = 0; i < SV_NWATCH; i++)
 	{
-		if (sigismember(&pend, sg_forward[i]) == 1)
+		if (sigismember(&pend, SV_WATCH(i)) == 1)
 		{
-			sv_signal(sg_forward[i]);
+			sv_signal(SV_WATCH(i));
 		}
 	}
 
