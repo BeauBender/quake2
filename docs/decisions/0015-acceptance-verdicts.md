@@ -1,6 +1,7 @@
 # 0015. A card closes only when every acceptance criterion has a verdict
 
-Status: decided by the owner, 2026-11-25.
+Status: decided by the owner, 2026-11-25. Amended by the loop, 2026-12-27
+(TASK373): decisions 6 and 7.
 Card: TASK210. Enforced by [`scripts/card-acceptance.sh`](../../scripts/card-acceptance.sh),
 [the close workflow](../../.github/workflows/card-acceptance.yml), [the pull-request
 check](../../.github/workflows/card-acceptance-pr.yml) and
@@ -40,6 +41,20 @@ every box unticked, so a ticked box said nothing either.
    `main` (FIX351, [runbook](../runbook/FIX351.md)).
 5. A card closed as not planned or as a duplicate, a promoted card, and an
    issue with no `state:*` label are not checked.
+6. *Amended by the loop, 2026-12-27 (TASK373).* A criterion that holds
+   `(bench: <case>)` is measured with that case of `scripts/bench/cases/`. Its
+   tick counts only with a `record` line of the benchmark runner for that case
+   in the criterion's own text; decisions 3 and 4 treat it as one with no
+   verdict otherwise. The script reads the case hash, the commit, the runs,
+   the median, `quiet=yes`, and `game_mode=on` where the case asks for it.
+   The limit: this stops a slip, not a forgery. The baseline stays on the host
+   that measured it, so nobody checks that the line is genuine or that its
+   commit is the right one. A criterion without the marker is as before.
+7. *Amended by the loop, 2026-12-27 (TASK373).* An open card with a label for
+   hardware names in its criteria the command that gives the evidence, or says
+   `no command: <reason>`. A comment tells a card that does not, or that
+   names a script or a case which is not on `main`: one comment for each set
+   of findings ([workflow](../../.github/workflows/card-command.yml)). It blocks nothing.
 
 ## Costs
 
@@ -57,5 +72,5 @@ every box unticked, so a ticked box said nothing either.
 
 ## Reversing it
 
-Delete the two workflows, the script and its check (and its line in
+Delete the three workflows, the script and its check (and its line in
 `tests/ci-checks.txt`), and write a record that supersedes this one.

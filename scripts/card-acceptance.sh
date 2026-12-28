@@ -16,6 +16,11 @@
 #   dropped   its text holds "dropped:" followed by a reason that is not empty.
 # Anything else, an unticked box or a plain item with no marker among them,
 # has none. The markers are matched in any letter case.
+# A ticked criterion that holds "(bench: <case>)" is met only when its own
+# text also holds a good "record" line of that case, as scripts/bench/bench.sh
+# baseline put and get print it: the case hash of the case file here, a
+# commit, runs, a median, quiet=yes, and game_mode=on where the case's
+# settings ask for game_mode=1. That stops a slip, not a forgery (TASK373).
 # A body with no such heading but with a task item outside fenced code, ticked
 # or not, is refused too: its criteria stand where they are not read (FIX509).
 #
@@ -57,12 +62,20 @@
 #                                      criterion has no verdict, comment the
 #                                      lines, reopen it as state:review, and
 #                                      exit 1
+#   card-acceptance.sh command N       (.github/workflows/card-command.yml)
+#                                      comment, once for each set of findings,
+#                                      on open card N when it has a label of
+#                                      $hardware and its criteria
+#                                      name no command ("(bench: <case>)" or
+#                                      a scripts/ or tests/ path to a .sh)
+#                                      and hold no "no command: <reason>", or
+#                                      name one that is not in this tree
 #   card-acceptance.sh pr N            (.github/workflows/card-acceptance-
 #                                      pr.yml) exit 1 when the title of pull
 #                                      request N is refused or cannot be
 #                                      read, or when a card that it closes
 #                                      has a criterion with no verdict
-# The closed and pr modes call gh with GH_REPO set (owner/name) and read the
+# The closed, command and pr modes call gh with GH_REPO set (owner/name) and read the
 # bodies and labels into files. Text from an issue or a pull request is only
 # compared by awk and grep, never run, and never passed as a gh argument
 # but through a file. A title is printed in printable ASCII only, after other
@@ -77,12 +90,15 @@ me=card-acceptance
 # "|" between phrases) and the least number of characters after the id.
 stock='swarm lane|work in progress'
 title_min=15
+# The labels of a card that needs hardware, and the tree the names are in.
+hardware='requires:(physical-gpu|metal-gpu|high-refresh-display|ios-device|tvos-device|apple7-mac)'
+root=$(dirname "$0")/..
 # What a card with task boxes and no acceptance section is told (FIX509).
 nosec='no acceptance section: this card has task boxes; expected a heading "Acceptance" or "Acceptance criteria" (level 2 to 4)'
 
 usage()
 {
-	echo "usage: $me title FILE | check FILE | refs FILE [REPO] | closed N REASON | pr N" >&2
+	echo "usage: $me title FILE | check FILE | refs FILE [REPO] | closed N REASON | command N | pr N" >&2
 	exit 2
 }
 
@@ -142,11 +158,94 @@ title()
 	}' >&2
 }
 
-# unverdicted FILE: the "line N: text" lines of the criteria with no verdict,
-# and the line $nosec for task boxes with no acceptance section.
+# marker(s), for awk: is there a "(bench: <case>)" in s? Sets name to what it
+# names and after to what follows it. is_case(): is name a case name?
+marker_awk='
+	function marker(s) {
+		if (!match(s, /\([ \t]*[Bb][Ee][Nn][Cc][Hh][ \t]*:[^()]*\)?/)) return 0
+		name = substr(s, RSTART, RLENGTH)
+		after = substr(s, RSTART + RLENGTH)
+		sub(/^[^:]*:[ \t`]*/, "", name)
+		sub(/[ \t`]*\)?$/, "", name)
+		return 1
+	}
+	function is_case() { return name ~ /^[A-Za-z0-9._-]+$/ && length(name) <= 58 }
+'
+
+# bench_names FILE: the case names in FILE's markers, once each, read without
+# backticks as unproved reads them. Only the characters of is_case pass, so a
+# name is a word to the shell and stays in its folder.
+bench_names()
+{
+	tr -d '`' < "$1" | tr '\r\n' '  ' | awk "$marker_awk"'
+		{ s = $0; while (marker(s)) { s = after; if (is_case()) print name } }' | sort -u
+}
+
+# bench_table FILE: for each name, "name|hash|1 when it needs Game Mode"; the
+# hash is none for a case that is not here, unread when it cannot be read.
+bench_table()
+{
+	for _c in $(bench_names "$1"); do
+		_h=none _t=
+		if [ -f "$root/scripts/bench/cases/$_c.case" ]; then
+			_t=$(sh "$root/scripts/bench/bench.sh" case "$_c" </dev/null) || _t=
+			_h=$(printf '%s\n' "$_t" | sed -n '1s/^case=.* hash=\(c-[0-9a-f]*\)$/\1/p')
+		fi
+		case " $(printf '%s\n' "$_t" | sed -n 's/^settings=//p') " in
+		*' game_mode=1 '*) _g=1 ;;
+		*) _g=0 ;;
+		esac
+		printf '%s|%s|%s ' "$_c" "${_h:-unread}" "$_g"
+	done
+}
+
+# unverdicted FILE [all]: the "line N: text" lines of the criteria with no
+# verdict, or ticked with no record of the case they name, and the line $nosec
+# for task boxes with no acceptance section. With all, every line of the
+# acceptance sections instead, and no judgement.
 unverdicted()
 {
-	awk -v nosec="$nosec" '
+	_tab=
+	[ "${2:-}" = all ] || _tab=$(bench_table "$1") || return 2
+	awk -v nosec="$nosec" -v all="${2:-}" -v table="$_tab" "$marker_awk"'
+	BEGIN {
+		n = split(table, row, " ")
+		for (i = 1; i <= n; i++) { split(row[i], c, "|"); hash[c[1]] = c[2]; gm[c[1]] = c[3] }
+	}
+	# proof(c, t): what is wrong with the records of the case c in t; "" when
+	# one is good.
+	function proof(c, t,   n, i, j, w, f, why) {
+		if (hash[c] == "none") return "there is no case " c " in scripts/bench/cases"
+		if (hash[c] !~ /^c-/) return "the case " c " cannot be read"
+		why = "it has no record of the case " c ": paste it under the criterion, outside a code block, two spaces in front"
+		n = split(t, w, /[ \t]+/)
+		for (i = 1; i <= n; i++) {
+			if (w[i] != "record") continue
+			split("", f)
+			for (j = i + 1; j <= n && w[j] ~ /^[a-z_]+=/; j++)
+				f[substr(w[j], 1, index(w[j], "=") - 1)] = substr(w[j], index(w[j], "=") + 1)
+			if (f["case"] != c) continue
+			if (f["case_hash"] != hash[c]) why = "its record is of another text of the case " c " (case_hash is not " hash[c] ")"
+			else if (length(f["commit"]) != 40 || f["commit"] ~ /[^0-9a-f]/) why = "its record of " c " has no full commit"
+			else if (f["runs"] !~ /^[1-9][0-9]*$/ || f["metric"] == "" || f["median"] !~ /^-?[0-9]+(\.[0-9]+)?$/) why = "its record of " c " lacks the runs, the metric or the median"
+			else if (f["quiet"] != "yes") why = "its record of " c " does not say quiet=yes"
+			else if (gm[c] == 1 && f["game_mode"] != "on") why = "the case " c " needs Game Mode, and its record does not say game_mode=on"
+			else return ""
+		}
+		return why
+	}
+	# unproved(t): the first marker of t with no good record, as a reason.
+	# The literal "<case>" is the form itself, quoted.
+	function unproved(t,   s, why) {
+		gsub(/`/, "", t)
+		for (s = t; marker(s); ) {
+			s = after
+			if (name == "<case>") continue
+			why = is_case() ? proof(name, t) : "its marker names no case: write (bench: <case>)"
+			if (why != "") return why
+		}
+		return ""
+	}
 	function heading(s) {
 		if (s !~ /^(##|###|####)[ \t]/) return 0
 		s = tolower(s)
@@ -154,13 +253,26 @@ unverdicted()
 		return s ~ /^acceptance( criteria)?[ \t]*:?[ \t]*$/
 	}
 	function lead(s) { match(s, /^[ \t]*/); return RLENGTH }
-	function flush() {
+	# shown(s): the start of s for a log: no control character but a tab, so
+	# it starts no line there, and no "##[", which the runner reads anywhere.
+	function shown(s) {
+		s = substr(s, 1, 160)
+		gsub(/[\001-\010\012-\037\177]/, " ", s)
+		gsub(/##\[/, "# #[", s)
+		return s
+	}
+	function flush(   why) {
 		if (open && !ok(text))
-			printf "line %d: %s\n", start, substr(first, 1, 160)
+			printf "line %d: %s\n", start, shown(first)
+		else if (open && ticked && !settled(text) && (why = unproved(text)) != "")
+			printf "line %d: %s -- ticked, but %s\n", start, shown(first), why
 		open = 0
 	}
-	function ok(t,   l) {
+	function ok(t) {
 		if (ticked) return 1
+		return settled(t)
+	}
+	function settled(t,   l) {
 		l = tolower(t)
 		if (l ~ /moved to #[0-9]+/) return 1
 		if (l ~ /dropped:[ \t]*[^ \t]/) return 1
@@ -186,6 +298,7 @@ unverdicted()
 	}
 	fence != "" {
 		if (line ~ ("^[ \t]*" fence)) fence = ""
+		else if (all) print line
 		next
 	}
 	/^[ \t]*(```|~~~)/ {
@@ -199,6 +312,7 @@ unverdicted()
 	}
 	/^---[ \t]*$/ { flush(); insec = 0; next }
 	!insec { next }
+	all { print line; next }
 	{
 		ind = lead(line)
 		rest = substr(line, ind + 1)
@@ -216,9 +330,40 @@ unverdicted()
 	}
 	END {
 		flush()
+		if (all) exit
 		if (box && !named) print nosec
 	}
 	' "$1"
+}
+
+# uncommanded FILE: a line for each command that the criteria in FILE name and
+# this tree does not have, and one when they name none and give no reason.
+# FILE holds the lines of the acceptance sections. A path is read from its own
+# start: .github/scripts/x.sh is not scripts/x.sh. The benchmark runner is no
+# command without a marker: its case is not read from its arguments.
+uncommanded()
+{
+	_n=0 _r=
+	for _c in $(bench_names "$1"); do
+		_n=1
+		[ -f "$root/scripts/bench/cases/$_c.case" ] || echo "- there is no benchmark case \`$_c\` on \`main\`"
+	done
+	for _c in $(awk '{
+		s = $0
+		while (match(s, /(^|[^A-Za-z0-9_.\/-])(\.\/)?(scripts|tests)\/[A-Za-z0-9_.\/-]*\.sh/)) {
+			c = substr(s, RSTART, RLENGTH)
+			s = substr(s, RSTART + RLENGTH)
+			sub(/^[^st]*/, "", c)
+			if (s !~ /^[A-Za-z0-9_]/ && c !~ /\.\./) print c
+		}
+	}' "$1" | sort -u); do
+		[ "$_c" = scripts/bench/bench.sh ] && { _r=1; continue; }
+		_n=1
+		[ -f "$root/$_c" ] || echo "- there is no script \`$_c\` on \`main\`"
+	done
+	[ -z "$_r" ] || [ -n "$(bench_names "$1")" ] || { _n=1; echo "- they name \`scripts/bench/bench.sh\` with no marker: write \`(bench: <case>)\`"; }
+	[ "$_n" = 1 ] || grep -qi 'no command:[[:space:]]*[^[:space:]]' "$1" ||
+		echo "- they name no command and give no reason"
 }
 
 # refs FILE REPO: the issue numbers that the pull-request body in FILE closes.
@@ -342,7 +487,7 @@ closed)
 		quote "$tmp/missing"
 		echo
 		echo "Give each one a verdict in the card body, then close it again:"
-		echo "- met: tick its box (\`- [x]\`);"
+		echo "- met: tick its box (\`- [x]\`); one with \`(bench: <case>)\` also needs the \`record\` line that \`scripts/bench/bench.sh baseline put\` and \`get\` print, pasted under it with two spaces in front;"
 		echo "- moved: add \"moved to #N\", the card that now holds it;"
 		echo "- dropped: add \"dropped: <reason>\", with the owner's agreement."
 		echo
@@ -373,6 +518,50 @@ closed)
 	echo "card $n reopened: $(wc -l < "$tmp/missing" | tr -d ' ') criteria with no verdict" >&2
 	cat "$tmp/missing" >&2
 	exit 1
+	;;
+command)
+	[ $# -eq 1 ] || usage
+	numeric "$1"
+	need_repo
+	n=$1
+	tmp=$(mktemp -d "${TMPDIR:-/tmp}/cardacc.XXXXXX")
+	_ok=0
+	trap '_rc=$?; rm -rf "$tmp"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
+	st=$(gh api "repos/$GH_REPO/issues/$n" --jq .state </dev/null) ||
+		fail "the state read of #$n"
+	if [ "$st" != open ] || ! card "$n" "$tmp" || ! grep -Exq "$hardware" "$tmp/labels"; then
+		echo "issue $n is not an open card that needs hardware: not checked"
+		_ok=1
+		exit 0
+	fi
+	unverdicted "$tmp/body" all > "$tmp/criteria"
+	uncommanded "$tmp/criteria" > "$tmp/found"
+	[ -s "$tmp/found" ] || { echo "card $n: its criteria name their command or say why there is none"; _ok=1; exit 0; }
+	# The first line tells a later run that these findings were told. Only
+	# the workflow's own comments count, so nobody else can silence it.
+	told="<!-- card-command $(cksum < "$tmp/found" | tr ' ' -) -->"
+	gh api --paginate "repos/$GH_REPO/issues/$n/comments" \
+		--jq '.[] | select(.user.login == "github-actions[bot]") | .body' > "$tmp/told" </dev/null ||
+		fail "the comments read of #$n"
+	if tr -d '\r' < "$tmp/told" | grep -Fx -- "$told" > /dev/null; then
+		echo "card $n: told before"
+		_ok=1
+		exit 0
+	fi
+	{
+		echo "$told"
+		echo "This card needs hardware, and its acceptance criteria do not name a command on \`main\` that gives the evidence:"
+		head -n 20 "$tmp/found"
+		_n=$(wc -l < "$tmp/found")
+		[ "$_n" -le 20 ] || echo "- and $((_n - 20)) more"
+		echo
+		echo "Name the script (\`scripts/...\`), or the benchmark case as \`(bench: <case>)\`, in the criterion that it proves. If there is none, write \`no command: <reason>\` there."
+		echo
+		echo "(.github/workflows/card-command.yml, docs/decisions/0015-acceptance-verdicts.md)"
+	} > "$tmp/comment"
+	gh issue comment "$n" --body-file "$tmp/comment" </dev/null ||
+		fail "the comment on #$n"
+	echo "card $n: told that its criteria do not name their command"
 	;;
 pr)
 	[ $# -eq 1 ] || usage
@@ -411,7 +600,7 @@ pr)
 		fi
 	done < "$tmp/refs"
 	if [ "$bad" -ne 0 ]; then
-		echo "$me: give each criterion a verdict in its card (tick it, \"moved to #N\" or \"dropped: <reason>\"), then re-run this check (edit or push to the pull request)" >&2
+		echo "$me: give each criterion a verdict in its card (tick it, \"moved to #N\" or \"dropped: <reason>\"; a ticked one with \"(bench: <case>)\" needs the record line of scripts/bench/bench.sh baseline put or get under it, two spaces in front), then re-run this check (edit or push to the pull request)" >&2
 		exit 1
 	fi
 	_ok=1
