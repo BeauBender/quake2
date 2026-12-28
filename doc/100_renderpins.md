@@ -976,6 +976,25 @@ scripts/bench/presets.sh --take-screen HEAD              # every case
 scripts/bench/presets.sh --take-screen HEAD stock balanced
 ```
 
+### On a Mac without a coding agent
+
+`scripts/mac-run.sh` runs what needs a real Mac, one after the other: it
+builds the disk image and the game, checks the image
+(`scripts/check-mac-download.sh`), and times 22 looks in full screen, at the
+size that the game draws on that display.
+
+```sh
+git pull && scripts/mac-run.sh /path/to/quake2     # the folder that holds baseq2/
+scripts/mac-run-push.sh                            # shows the results, asks, and sends them
+```
+
+The first ten minutes ask questions about picture, sound and input
+(`--no-questions` leaves them out). Then the Mac can be left alone, plugged in
+and unlocked, for up to 85 minutes (`--minutes N`). The results are text files
+in `build/mac-run/`, without the names of the Mac and the account. The second
+script puts them on a branch of their own, `results/mac-<date>`, where they are
+public. The self-test is `tests/check-mac-run.sh`.
+
 It takes the whole screen for about 50 minutes, so it runs nothing without
 `--take-screen`; run it without arguments for its usage. A case that has a
 baseline at the commit is not run again.

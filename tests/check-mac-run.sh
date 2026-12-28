@@ -1,0 +1,204 @@
+#!/bin/bash
+# scripts/mac-run.sh and scripts/mac-run-push.sh: the tests for a Mac without
+# a coding agent end with results, say what failed, and send no name.
+#
+# It runs both real scripts in a scratch clone, with stand-ins for the build,
+# the image, the download check, the bench harness, the game and the tools that
+# ask about the hardware. The remote is a folder. The commit and push hooks are
+# the repository's own.
+#   - all well: every case has a result, the size asked for is the one that
+#     the game drew, and the folder of the game may have a blank in its name;
+#   - a planted name and the list of running programs are in no result, and
+#     the lines beside them are;
+#   - the push: "n" sends nothing; "y" makes one commit on one new branch, main
+#     and the checkout stay as they are, and no worktree is left. The same when
+#     the hook refuses the commit, and nothing is sent;
+#   - a case that fails once has a result by its second try; the first case
+#     failing twice ends the speed tests; a later one does not;
+#   - a build that fails, and a time that is over, leave a summary;
+#   - each thing that the Mac lacks is named, status 2, and nothing starts.
+# Not here: the real game, display and harness, which only a real run shows.
+# Usage: tests/check-mac-run.sh
+set -u
+work=
+_ok=0
+trap '_rc=$?; [ -z "$work" ] || rm -rf "${work:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
+LC_ALL=C
+export LC_ALL
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_PREFIX CDPATH
+cd "$(dirname "$0")/.." || exit 1
+top=$(pwd -P)
+[ "$(uname -s)" = Darwin ] || { echo "check-mac-run: this needs a Mac"; exit 1; }
+work=$(mktemp -d "${TMPDIR:-/tmp}/check-mac-run.XXXXXX") || exit 1
+work=$(cd "$work" && pwd -P)
+fail=0
+before_tmp=$(ls -d /private/tmp/mac-run.* 2> /dev/null | wc -l)
+bad() { echo "check-mac-run: $*"; fail=1; }
+
+# ---- the clone and its stand-ins ------------------------------------------
+
+r=$work/clone bin=$work/bin
+mkdir -p "$r/scripts/bench" "$r/scripts/lib" "$r/tests" "$r/.githooks" "$bin" "$work/my game/baseq2" || exit 1
+: > "$work/my game/baseq2/pak0.pak"
+cp scripts/mac-run.sh scripts/mac-run-push.sh "$r/scripts/" &&
+	cp scripts/lib/supervise* "$r/scripts/lib/" && cp .githooks/pre-commit .githooks/pre-push "$r/.githooks/" &&
+	cp tests/check-no-tracked-memory.sh tests/check-no-local-identity.sh "$r/tests/" && printf '/build/\n.claude/memory\n.claude/settings.local.json\n' > "$r/.gitignore" || exit 1
+stand_in() { cat > "$1" && chmod +x "$1"; }
+stand_in "$r/scripts/release-mac.sh" <<'END'
+#!/bin/bash
+echo image > "$2/a.dmg"
+END
+stand_in "$r/scripts/check-mac-download.sh" <<'END'
+#!/bin/bash
+echo "$# $1" > "$T_DIR/download"
+echo "PASS     Planted Name says hello" > quake2-check.txt
+END
+# the harness: a case named in $T_FAIL fails as often as the number before it says
+stand_in "$r/scripts/bench/bench.sh" <<'END'
+#!/bin/bash
+c=$(basename "$3" .case)
+case "$1 $2" in
+"baseline put")
+	echo "$c" >> "$T_DIR/put"
+	cp "$3" "$T_DIR/$c.case"
+	[ -f "$BENCH_Q2_BASEDIR/baseq2/pak0.pak" ] || exit 3
+	case $BENCH_Q2_BASEDIR in *[!A-Za-z0-9_./-]* | *..*) exit 3 ;; esac
+	case " ${T_FAIL:-} " in *" $c:"*) n=${T_FAIL#*"$c:"}; [ "$(grep -cx "$c" "$T_DIR/put")" -gt "${n%% *}" ] || { echo "why it failed, planted name"; exit 3; } ;; esac ;;
+"baseline runs")
+	for i in 1 2 3; do
+		printf 'metric.fps=%s\nmetric.presented_rate=30\nmetric.drawable_w=300\nmetric.drawable_h=200\nfreq.gpu.mhz=900\nsnap.before.top.1=9 Secret App\nlog=/x/PLANTED name/y\n' "$((i * 10))" > "$T_DIR/$c.$i"
+		echo "$T_DIR/$c.$i"
+	done ;;
+esac
+END
+cat > "$r/Makefile" <<'END'
+macos-app:
+	@[ -z "$$T_NOBUILD" ] || { echo no compiler; exit 1; }
+	@mkdir -p "build/release/A Game.app/Contents/MacOS" && cp game "build/release/A Game.app/Contents/MacOS/quake2"
+END
+stand_in "$r/game" <<'END'
+#!/bin/bash
+case "$*" in *"vid_highdpiaware 1"*) echo "Drawable size: 300x200" ;; *) echo "Drawable size: 150x100" ;; esac
+END
+stand_in "$bin/sleep" < /dev/null
+stand_in "$bin/caffeinate" < /dev/null
+stand_in "$bin/pgrep" <<'END'
+#!/bin/bash
+[ -n "$T_RUNNING" ]
+END
+stand_in "$bin/xcrun" <<'END'
+#!/bin/bash
+[ -z "$T_NOMETAL" ]
+END
+stand_in "$bin/xcode-select" < /dev/null
+stand_in "$bin/xcodebuild" < /dev/null
+stand_in "$bin/pmset" <<'END'
+#!/bin/bash
+echo "Now drawing from '${T_POWER:-AC Power}'"
+END
+stand_in "$bin/ioreg" <<'END'
+#!/bin/bash
+echo "+-o Root ${T_LOCKED:-}"
+END
+stand_in "$bin/sysctl" <<'END'
+#!/bin/bash
+case $2 in kern.hv_vmm_present) echo "${T_VM:-0}" ;; *) exec /usr/sbin/sysctl "$@" ;; esac
+END
+for f in "$bin"/*; do [ -s "$f" ] || printf '#!/bin/bash\nexit 0\n' > "$f"; done
+echo "Planted Name" > "$work/names"
+git -c init.defaultBranch=main init -q --bare "$work/remote" && git -C "$work/remote" config maintenance.auto false
+(
+	cd "$r" && git -c init.defaultBranch=main init -q && git config maintenance.auto false && git add -A &&
+		git -c user.name=t -c user.email=t@users.noreply.github.com commit -q -m one &&
+		git remote add origin "$work/remote" && git push -q origin HEAD:main
+) || { echo "check-mac-run: no scratch clone"; exit 1; }
+
+# run [NAME=VALUE...] -- ARGUMENT...: mac-run.sh in the clone, from scratch
+run()
+{
+	local set=()
+	while [ "$1" != -- ]; do set+=("$1"); shift; done
+	shift
+	rm -rf "${r:?}/build" "${work:?}/t" && mkdir "$work/t"
+	env PATH="$bin:$PATH" T_DIR="$work/t" MAC_RUN_NAMES="$work/names" T_NOBUILD= T_RUNNING= T_NOMETAL= ${set[@]+"${set[@]}"} \
+		"$r/scripts/mac-run.sh" "$@" "$work/my game" > "$work/said" 2>&1 < /dev/null
+	st=$?
+	res=$(echo "$r"/build/mac-run/*)
+}
+has() { grep -e "$2" "$1" > /dev/null 2>&1 || { bad "$3: no \"$2\""; tail -n 15 "$1" "$work/said" 2> /dev/null; }; }
+lacks() { ! grep -ri -e "$2" "$1" > /dev/null || bad "$3: \"$2\" is there"; }
+push() { (cd "$r" && printf '%s\n' "$1" | env PATH="$bin:$PATH" ${2:+"$2"} scripts/mac-run-push.sh > "$work/said" 2>&1); }
+branches() { git -C "$work/remote" for-each-ref --format='%(refname)' | wc -l | tr -d ' '; }
+
+# ---- the cases ------------------------------------------------------------
+
+run -- --no-questions
+[ "$st" = 0 ] || { bad "all well: status $st"; tail -n 20 "$work/said"; }
+has "$res/summary.txt" '^stock  *10 20 30  *50.00  *30  *300x200  *900$' "all well"
+has "$res/summary.txt" '^raytraced-1of3  *10 20 30 ' "all well"
+lacks "$res" 'FAIL\|SKIPPED\|no result' "all well"
+has "$work/t/stock.case" 'size=150x100 .*hidpi=1 .*r_presentation=0 ' "the case"
+has "$work/t/points-enhanced-1of2.case" 'hidpi=0 .*r_presentation=1 cvar.r_metalfx=2 cvar.r_metalfx_scale=0.5 ' "the case"
+has "$work/t/stock-ao-third.case" 'cvar.r_rt_ao=1 cvar.r_rt_ao_scale=0.33$' "the case"
+has "$work/t/download" '^4 --automatic$' "--no-questions"
+lacks "$res" 'planted\|secret app' "the names"
+has "$res/runs/stock-1.txt" '^log=/x/(name)/y$' "the names"
+has "$res/download.txt" '(name) says hello' "the names"
+
+push n
+[ $? = 1 ] && [ "$(branches)" = 1 ] || bad "n: something was sent"
+# the test of the hook itself: a name in a result that the script did not know
+echo "here is qqhostqq" >> "$res/summary.txt"
+push y YQ2_IDENTITY_TEST_HOST=qqhostqq
+[ $? = 1 ] && [ "$(branches)" = 1 ] || bad "a name in a result: it was sent"
+has "$work/said" "check-no-local-identity: " "a name in a result"
+has "$work/said" "the commit was refused" "a name in a result"
+sed -i '' '/qqhostqq/d' "$res/summary.txt"
+before=$(git -C "$r" rev-parse HEAD; git -C "$r" status --porcelain; git -C "$work/remote" rev-parse main)
+push y || { bad "y: it was not sent"; cat "$work/said"; }
+b=$(git -C "$work/remote" for-each-ref --format='%(refname)' refs/heads/results)
+[ "$(branches)" = 2 ] && [ "$b" = "refs/heads/results/mac-$(basename "$res")" ] || bad "y: the branch is \"$b\""
+[ "$(git -C "$work/remote" rev-list --count "main..$b")" = 1 ] || bad "y: not one commit"
+[ "$(git -C "$work/remote" diff --name-only main "$b" | grep -vc "^mac-runs/$(basename "$res")/")" = 0 ] || bad "y: another file was sent"
+[ "$(git -C "$work/remote" ls-tree -r --name-only "$b" mac-runs | wc -l)" -eq "$(find "$res" -type f | wc -l)" ] || bad "y: a result is missing"
+[ "$before" = "$(git -C "$r" rev-parse HEAD; git -C "$r" status --porcelain; git -C "$work/remote" rev-parse main)" ] || bad "y: main or the checkout moved"
+[ "$(git -C "$r" worktree list | wc -l)" -eq 1 ] || bad "y: a worktree is left"
+
+run -- # with the questions
+has "$work/t/download" '^3 /' "with questions"
+
+run T_FAIL="enhanced-full:1 stock-ao:2" -- --no-questions
+[ "$st" = 1 ] || bad "a case without a result: status $st"
+has "$res/summary.txt" '^enhanced-full  *10 20 30 ' "a second try"
+has "$res/summary.txt" '^stock-ao  *no result$' "a case without a result"
+has "$res/summary.txt" '^raytraced-1of3  *10 20 30 ' "the cases after it"
+has "$res/failures.txt" 'why it failed, (name)' "a case without a result"
+
+run T_FAIL="stock:2" -- --no-questions
+[ "$st" = 1 ] && [ "$(sort -u "$work/t/put")" = stock ] || bad "the first case fails: the others were run"
+has "$res/summary.txt" 'SKIPPED  the other speed tests' "the first case fails"
+
+run T_NOBUILD=1 -- --no-questions
+[ "$st" = 1 ] || bad "no build: status $st"
+has "$res/summary.txt" 'FAIL     the game builds' "no build"
+has "$res/failures.txt" 'no compiler' "no build"
+
+run -- --no-questions --minutes 0
+has "$res/summary.txt" 'SKIPPED  speed, stock: the 0 minutes were over' "no time"
+
+for c in 'T_LOCKED=CGSSessionScreenIsLocked|screen is locked' 'T_POWER=Battery Power|battery' 'T_VM=1|virtual machine' \
+	'T_NOMETAL=1|Metal compiler is missing' 'T_RUNNING=1|quake2 is running'; do
+	run "${c%%|*}" -- --no-questions
+	[ "$st" = 2 ] && [ ! -e "$r/build" ] || bad "${c%%|*}: status $st, or something was started"
+	has "$work/said" "${c#*|}" "${c%%|*}"
+done
+echo x > "$r/extra"
+run -- --no-questions
+has "$work/said" 'changes of its own' "a changed checkout"
+
+left=$(($(ls -d /private/tmp/mac-run.* 2> /dev/null | wc -l) - before_tmp))
+[ "$left" = 0 ] || bad "$left folders are left in /private/tmp"
+[ "$fail" = 0 ] || exit 1
+echo "check-mac-run: ok"
+_ok=1
+exit 0
