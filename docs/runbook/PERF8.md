@@ -408,7 +408,10 @@ everything judged again. Now:
 - So judged, a mutant does not show that the real run still calls that function and takes its
   status. One mutant of each group (`whole:`) is judged by all the cases, as the real run is, and
   the check is red when a group has none. A text rule, with a mutant of its own (176 now), holds
-  that each case line hands its status on.
+  that each case line hands its status on. So a group that `sel_cases`, `mut_cases` or `bundle_test`
+  (of `check-bench-quake2`) no longer calls, or a case whose status is dropped inside a group, is
+  red. That the real run calls `sel_cases`, `base_cases` and `e2e_cases` at all is not checked, as
+  before the slice.
 
 ### `check-ios`
 
