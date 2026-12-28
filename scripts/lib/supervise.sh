@@ -295,7 +295,8 @@ sv_wait() {
 		fi
 		# ended by the stop itself, before it was there to take it: as a TERM would have
 		[ -z "$SV_SENT" ] || [ "$_sw_r" -ne 155 ] || _sw_r=143
-		SV_STATUS=$_sw_r
+		# collected: a second stop in sv_start's fork window finds nothing (sv_pid)
+		SV_STATUS=$_sw_r SV_FORK=
 		SV_PID=
 	done
 	return "$SV_STATUS"

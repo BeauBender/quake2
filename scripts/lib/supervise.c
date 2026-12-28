@@ -10,8 +10,8 @@
  * other member of its group is left, so its pid, and so the group's id,
  * cannot go to another process while anything of the group runs. One
  * kqueue watches the leader and every member it can see (EVFILT_PROC,
- * NOTE_EXIT and NOTE_FORK), the deadline (EVFILT_TIMER) and INT, TERM, HUP
- * and QUIT (EVFILT_SIGNAL; the four are blocked here). The members are
+ * NOTE_EXIT and NOTE_FORK), the deadline (EVFILT_TIMER) and INT, TERM, HUP,
+ * QUIT and PROF (EVFILT_SIGNAL; all five are blocked here). The members are
  * listed with proc_listpgrppids, never with ps. Which signals stop a group,
  * how it is stopped and when it is gone are in supervise_group.h beside
  * this file, shared with the heavy-job lock's grant (TASK372). The two files
@@ -64,8 +64,8 @@
  * "reaped status=S". On standard error it writes only its own lines, each
  * starting "supervise: " (a control byte in an argument it names is
  * written as \ooo), and never a job notice: it exits with a status and is
- * never ended by INT, TERM, HUP or QUIT. A closed standard descriptor is
- * opened on /dev/null first, for this program and the command.
+ * never ended by INT, TERM, HUP, QUIT or PROF once it has blocked them.
+ * A closed standard descriptor is opened on /dev/null first, for this program and the command.
  *
  * The test build (-DSUPERVISE_TEST) reads the timers from the descriptor
  * SUPERVISE_TEST_CLOCK_FD when it is set: the byte D ends the deadline, G
@@ -789,7 +789,7 @@ sv_stopped(void)
 	return (si.si_pid == sv_leader && si.si_code == CLD_STOPPED) ? si.si_status : 0;
 }
 
-/* sv_signal: one of sg_forward to this program; the first one, while the command runs, starts a stop */
+/* sv_signal: one of sg_forward, or SV_STOP, to this program; the first one, while the command runs, starts a stop */
 static void
 sv_signal(int sig)
 {

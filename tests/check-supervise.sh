@@ -28,7 +28,7 @@
 #             caller (FIX550), through sv_term, a trap's sv_stop and the
 #             gate's own sv_send, and one between the supervisor's watch of
 #             its signals and its block of them: the command does not run;
-#             then two mutants of supervise.sh.
+#             then three mutants of supervise.sh.
 #   cases     tests/supervise/supervise_test.c runs every case against the
 #             test build, with /bin/bash (3.2) and then /bin/sh as the
 #             caller shell, the cases that need no test clock against the
@@ -302,7 +302,7 @@ set -eu
 form=$1 d=$2 sv=$3
 . "$d/lib/supervise.sh"
 exec 7<> "$d/go" 8<> "$d/in"
-held() { echo in >&8; [ -z "${told:-}" ] || command kill -s TERM "$$"; read -r -t 60 _x <&7 || :; }
+held() { echo in >&8; read -r -t 60 _x <&7 || :; }
 # each signal sent is noted, and what the child waits for follows it
 kill() { case "$*" in "-0 "*) ;; *) echo "sent $2" >> "$d/log"; esac; command kill "$@"; _k=$?; case "$*" in "-0 "*) ;; *) echo go >&7 ;; esac; return "$_k"; }
 trap 'echo "exit $?" >> "$d/log"' EXIT
@@ -318,11 +318,13 @@ term | stdin3)
 	sv_term
 	sv_wait
 	;;
-trap)
-	# the trap comes in sv_start or in sv_wait, as it falls; its second stop finds nothing to do
-	told=1
+trap | window)
+	# the trap runs once sv_start has returned (trap), or between its fork and its store of the
+	# pid (window, where sv_held puts the TERM); its second stop finds nothing to do
 	trap '_s=0; sv_stop || _s=$?; sv_stop || _s=2; exit "$_s"' TERM
 	sv_start "$sv" --grace 1 -- /usr/bin/touch "$d/ran"
+	there
+	command kill -s TERM "$$"
 	sv_wait
 	;;
 start)
@@ -356,9 +358,11 @@ sv_held() {
 		printf '#!/bin/sh\n: > "%s/ran"\n' "$_hd" > "$_hd/check-a.sh" && chmod 755 "$_hd/check-a.sh" || fail "held: no check"
 		;;
 	*)
-		sed 's/^\(		"\$_ss_b" "\$@"\)\( .*\)\{0,1\} &$/\1 $(held)\2 \&/' "$1/lib/supervise.sh" > "$_hd/lib/supervise.sh" || fail "held: sed failed"
+		_hx=2 _he=
+		[ "$3" != window ] || _hx=3 _he='s/^	SV_PID=\$!$/	command kill -s TERM "$$"; SV_PID=$!/'
+		sed -e "$_he" -e 's/^\(		"\$_ss_b" "\$@"\)\( .*\)\{0,1\} &$/\1 $(held)\2 \&/' "$1/lib/supervise.sh" > "$_hd/lib/supervise.sh" || fail "held: sed failed"
 		_hn=$(diff "$1/lib/supervise.sh" "$_hd/lib/supervise.sh" | grep -c '^>') || _hn=0
-		[ "$_hn" -eq 2 ] || fail "held: $_hn lines of supervise.sh changed, not 2: the pattern no longer fits"
+		[ "$_hn" -eq "$_hx" ] || fail "held: $_hn lines of supervise.sh changed, not $_hx: the pattern no longer fits"
 		;;
 	esac
 	_hs=0
@@ -378,12 +382,13 @@ sv_held() {
 	[ -z "$held_why" ]
 }
 for sh in /bin/sh /bin/bash; do
-	for form in start term stdin3 trap gate; do
+	for form in start term stdin3 trap window gate; do
 		sv_held "$root/scripts" "$sh" "$form" || fail "held $form ($sh): $held_why"
 	done
 done
 # its mutants, each in the shared sv_send or beside it: the stop is a TERM
-# again, and the status of a child that the stop ended is not a TERM's
+# again, the status of a child that the stop ended is not a TERM's, and a
+# collected child is found again in the fork window
 held_mutant() {
 	mkdir -p "$tmp/hs-$1/lib" && cp "$lib/supervise.c" "$lib/supervise_group.h" "$tmp/hs-$1/lib/" &&
 		sed "$2" "$helper" > "$tmp/hs-$1/lib/supervise.sh" && cp "$root/scripts/gate-checks.sh" "$tmp/hs-$1/" &&
@@ -403,6 +408,8 @@ _hm=term-lost
 held_mutant "$_hm" 's/^	kill -s PROF /	kill -s TERM /' "the stop was lost: the command ran" term stdin3 trap gate
 _hm=status-155
 held_mutant "$_hm" 's/^		\[ -z "\$SV_SENT" \] .* _sw_r=143$/		:/' "status 155, want 143" term stdin3 trap start
+_hm=fork-kept
+held_mutant "$_hm" 's/^\(		SV_STATUS=\$_sw_r\) SV_FORK=$/\1/' "status 2, want 143" window
 echo "check-supervise: a stop sent before the forked child is the supervisor ends it, and the command does not run"
 
 # cases: each process that a runner starts is added to $tmp/pids (left, below)

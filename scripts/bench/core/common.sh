@@ -272,7 +272,7 @@ bench_now() {
 }
 # bench_stop_group <pid>: a caller's trap stops the bounded command
 # (bench_bounded, or the command under the lock): <pid> is
-# BENCH_BOUNDED_PID, and the supervisor gets TERM and is waited for
+# BENCH_BOUNDED_PID, and the supervisor gets the stop and is waited for
 # (bench_bounded_stop). Any other pid gets nothing: since TASK221 the
 # supervisor is the only stop. Returns 0.
 bench_stop_group() {
@@ -359,7 +359,7 @@ bench_sv() {
 # that long is said, its group stopped, and the status is 74 with
 # BENCH_BOUNDED_HOW "stopped". Two settings, each empty for none, read at a poll
 # of the supervisor every second (bench_nap 1) while it runs:
-# BENCH_BOUNDED_QUIT, whole seconds: at that time the supervisor gets TERM
+# BENCH_BOUNDED_QUIT, whole seconds: at that time the supervisor gets the stop
 # once (the group's stop, with its grace), the line
 # "bench: <BENCH_BOUNDED_TAG>TERM after <n> s" goes to standard output, and
 # the status is the command's own (the supervisor's "reaped" event; a quit
@@ -637,7 +637,7 @@ bench_bounded_end() {
 	BENCH_BOUNDED_EV=
 }
 
-# bench_bounded_stop: bench_stop_group for the bounded command: TERM to its
+# bench_bounded_stop: bench_stop_group for the bounded command: the stop to its
 # supervisor, which stops the group, and a wait for it (sv_stop); its 126
 # is recorded as bench_bounded records it. When bench_bounded's sv_wait has
 # already collected the supervisor's status (SV_PID empty, SV_STATUS set),
