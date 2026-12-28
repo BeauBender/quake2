@@ -118,7 +118,8 @@ request tested the change. The nightly run always runs everything.
 ### Before a review and the gate
 
 A lane runs `scripts/lane-checks.sh` first: the quick checks and the slow steps
-that the change can turn red. It names what it left out.
+that one of its path rules names for the change. It names what it left out, and
+on a line of its own the checks among them that belong to a changed file.
 
 ### The gate's record
 

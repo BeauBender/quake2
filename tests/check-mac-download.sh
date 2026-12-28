@@ -67,10 +67,13 @@ cd "$(dirname "$0")/.." || exit 1
 for tool in cc codesign hdiutil perl plutil python3 xattr; do
 	command -v "$tool" > /dev/null 2>&1 || { echo "$me: $tool not found: a missing tool is a failure" >&2; exit 1; }
 done
-. scripts/lib/supervise.sh
-sv=$(sv_path) || { echo "$me: no process supervisor" >&2; exit 1; }
 T=$(mktemp -d "${TMPDIR:-/tmp}/check-mac-download.XXXXXX") || exit 1
 T=$(cd "$T" && pwd -P) || exit 1
+# from here on it reads only what tests/ci-map.txt lists for it
+. tests/lib/listed.sh
+listed "$me.sh" "$T/listed" && cd "$T/listed" || { rm -rf "${T:?}"; exit 1; }
+. scripts/lib/supervise.sh
+sv=$(sv_path) || { echo "$me: no process supervisor" >&2; rm -rf "${T:?}"; exit 1; }
 cleanup()
 {
 	local p

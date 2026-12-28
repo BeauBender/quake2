@@ -18,7 +18,11 @@
 #   - each one with no such time. Without a record that is every check.
 # One line names what is left out: every other check, the rules' other steps,
 # the gate's builds and "make test", and the mutants of each check that has a
-# "mutants" line in tests/ci-map.txt.
+# "mutants" line in tests/ci-map.txt. One more line names those of them that
+# belong to the change, with the command that runs them: a changed file is the
+# check itself, or scripts/ci-select.sh, which reads that map for the gate,
+# chooses the check or its mutants for the change. A check that runs here
+# without its mutants is not named. No such check, no line.
 #
 # The checks run through scripts/gate-checks.sh, GATE_JOBS at a time (default
 # 4). The whole output is in build/lane-checks.log; printed are the last lines
@@ -119,7 +123,20 @@ EOF
 [ -n "$name" ] || die "the rules cannot be read"
 quick=$(sed -n 's/^gate_quick="\(.*\)"$/\1/p' scripts/test.sh) && [ -n "$quick" ] ||
 	die "scripts/test.sh has no gate_quick list that can be read"
-left=
+: > "$tmp/own"
+left= own=
+# what the map chooses for the change: harness checks, and checks with mutants
+if [ -s "$tmp/paths" ]; then
+	names=$(set +f && cd tests && printf '%s\n' check-*.sh)
+	# shellcheck disable=SC2086 # names, one word each
+	{
+		bash scripts/ci-select.sh tests/ci-map.txt harness "$tmp/paths" --base "$base" $names > "$tmp/own" &&
+			bash scripts/ci-select.sh tests/ci-map.txt mutants "$tmp/paths" --base "$base" $names > "$tmp/unmoved"
+	} 2> "$tmp/err" || die "$(cat "$tmp/err")"
+	awk 'FILENAME == ARGV[1] { off[$1] = 1; next }
+		$1 == "mutants" && !($2 in off) { print $2 }' "$tmp/unmoved" tests/ci-map.txt >> "$tmp/own"
+	sed -n 's/^tests\///p' "$tmp/changed" >> "$tmp/own"
+fi
 for name in coverage.sh check-static-modules.sh--full; do
 	case " $slow " in *" $name "*) ;; *) left="$left $name" ;; esac
 done
@@ -132,6 +149,7 @@ for step in $(set +f && printf '%s\n' tests/check-*.sh); do
 		set -- "$@" "$step"
 	else
 		left="$left $name ($secs s)"
+		! grep -qxF "$name" "$tmp/own" || own="$own${own:+; }$step"
 	fi
 done
 
@@ -144,6 +162,7 @@ elif [ -n "$slow" ] && [ "${BENCH_LOCK:-}" != 0 ] && [ -z "${BENCH_LOCK_TOKEN:-}
 fi
 echo "lane-checks: $# steps; by a rule:${slow:- none}"
 echo "lane-checks: left out, the gate or GitHub runs them: the builds, make test,$left; and the mutants of the checks that have a mutants line in tests/ci-map.txt"
+[ -z "$own" ] || echo "lane-checks: left out, and a changed file belongs to them; to run them: $own"
 rc=0
 if [ -z "$list" ]; then
 	for name in $(awk '$1 == "mutants" { print $2 }' tests/ci-map.txt | sort -u); do

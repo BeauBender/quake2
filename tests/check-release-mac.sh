@@ -17,7 +17,8 @@
 #   - an hdiutil that stands still, with a disk attached and a newfs_hfs in a
 #     group of its own, is ended twice, and nothing of it is left (FIX546). The
 #     time limit comes from the supervisor's test clock, once the stand-in waits.
-#     The same after a signal, and after an opening that fails half way;
+#     The same after a signal, and after an opening that fails half way. A
+#     process that it started under a name of its own lives on;
 #   - every refusal before the build;
 #   - the build has an environment of its own, tested with MACOS_MIN (HOME and
 #     DEVELOPER_DIR are passed on purpose), and an image or a text that is in
@@ -47,14 +48,20 @@ export GIT_CONFIG_GLOBAL GIT_CONFIG_NOSYSTEM GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL GI
 for tool in cc codesign ditto git hdiutil otool plutil xattr; do
 	command -v "$tool" > /dev/null 2>&1 || { echo "$me: $tool not found: a missing tool is a failure" >&2; exit 1; }
 done
-. scripts/lib/supervise.sh
-SV_BIN=$(sv_path) || { echo "$me: no process supervisor" >&2; exit 1; }
 disk() { sv_run --timeout 120 --name hdiutil -- /usr/bin/hdiutil "$@"; }
 T=$(mktemp -d "${TMPDIR:-/tmp}/check-release-mac.XXXXXX") || exit 1
 T=$(cd "$T" && pwd -P) || exit 1
+# from here on it reads only what tests/ci-map.txt lists for it
+. tests/lib/listed.sh
+listed "$me.sh" "$T/listed" && cd "$T/listed" || { rm -rf "${T:?}"; exit 1; }
+. scripts/lib/supervise.sh
+SV_BIN=$(sv_path) || { echo "$me: no process supervisor" >&2; rm -rf "${T:?}"; exit 1; }
 # a name of its own: release-mac.sh sets SV_BIN, to the supervisor with the test clock in one case
 limiter=$SV_BIN
-export T limiter
+# every case has a TMPDIR of the check's own, which is empty at the end
+mkdir "$T/outer" || { rm -rf "${T:?}"; exit 1; }
+TMPDIR=$T/outer
+export T TMPDIR limiter
 mounted=0
 # attached: the disks whose image is in $T, one a line
 attached() { disk info 2> /dev/null | awk -v w="${T:?}/" '/^=/ { m = 0 } /^image-path/ { m = index($0, w) } m && /^\/dev\/disk/ { print $1; m = 0 }'; }
@@ -200,9 +207,12 @@ if [ "$1:${FAKE:-}" = create:still ]; then
 	# no pipe: what an attach that was ended leaves could hold it open
 	real attach -nomount "$last" < /dev/null > "$T/still.out"
 	awk '/^\/dev\/disk/ && !n++ { print $1 }' "$T/still.out" >> "$T/still.disks"
-	"$T/newfs_hfs" > "$T/still.up" 3>&- &
-	read -r p < "$T/still.up"
-	echo "$p" >> "$T/still.pids"
+	# and the same program under a name that is not the image step's to end
+	for n in newfs_hfs bystander; do
+		"$T/$n" > "$T/still.up" 3>&- &
+		read -r p < "$T/still.up"
+		echo "$p" >> "$T/$n.pids"
+	done
 	if [ "${AT:-}" = term ]; then kill -TERM "$(script)"; else printf D > "$T/clock"; fi
 	read -r _ <> "$T/never"
 fi
@@ -377,25 +387,31 @@ int main(int n, char **v)
 	return 0;
 }
 END
-cc -o "$T/newfs_hfs" "$T/newfs.c" && mkfifo "$T/clock" "$T/never" "$T/still.up" || exit 1
+cc -o "$T/newfs_hfs" "$T/newfs.c" && cp "$T/newfs_hfs" "$T/bystander" && mkfifo "$T/clock" "$T/never" "$T/still.up" || exit 1
 sv=$(SUPERVISE_CACHE=$T/cache sv_path) && cc -DSUPERVISE_TEST -o "$sv" scripts/lib/supervise.c || exit 1
 exec 7<> "$T/clock"
 SUPERVISE_CACHE=$T/cache SUPERVISE_TEST_CLOCK_FD=7 FAKE=still no "hdiutil stands still" "failed: making the disk image; no image was made" "$T/out"
 exec 7>&-
 case $said in *"ended after 120 seconds (try 1 of 2)"*"ended after 120 seconds (try 2 of 2)"*) ;; *) bad "hdiutil stands still: $said" ;; esac
-# gone TRIES: the stand-in ran so often, and nothing of it is left
+# gone TRIES NEW: the stand-in ran TRIES times by now, and nothing of it is left
+# but the NEW bystanders, which the script must not end: the case does
 gone()
 {
-	local p
-	[ "$(grep -c . "$T/still.pids")" = "$1" ] && [ "$(grep -c '^/dev/disk' "$T/still.disks")" = "$1" ] || bad "hdiutil stands still: the stand-in did not run $1 times"
-	for p in $(cat "$T/still.pids"); do
-		case $(ps -o ucomm= -p "$p") in newfs_hfs*) bad "hdiutil stands still: newfs_hfs is left" ;; esac
+	local p alive=0
+	[ "$(grep -c . "$T/newfs_hfs.pids")" = "$1" ] && [ "$(grep -c '^/dev/disk' "$T/still.disks")" = "$1" ] || bad "hdiutil stands still: the stand-in did not run $1 times"
+	for p in $(cat "$T/newfs_hfs.pids" "$T/bystander.pids"); do
+		case $(ps -o ucomm= -p "$p") in
+		newfs_hfs*) bad "hdiutil stands still: newfs_hfs is left" ;;
+		bystander*) alive=$((alive + 1)); kill -KILL "$p" ;;
+		esac
 	done
+	: > "$T/bystander.pids"
+	[ "$alive" = "$2" ] || bad "hdiutil stands still: a process with another name was ended, $alive of $2 live"
 	[ -z "$(attached)" ] || bad "hdiutil stands still: a disk is left"
 }
-gone 2
+gone 2 2
 AT=term FAKE=still no "a stop while hdiutil stands still" "stopped; no image was made" "$T/out"
-gone 3
+gone 3 1
 AT=half FAKE=3 no "an opening that ends half way" "failed: checking the image; no image was made" "$T/out"
 [ -z "$(attached)" ] || bad "an opening that ends half way: a disk is left"
 AT=held FAKE=3 no "a disk that stays" "release-mac: cannot detach /dev/disk" "$T/out"
@@ -450,7 +466,8 @@ image() # <name> <text>: the case is refused, for this text
 	[ "$rc" = 1 ] || bad "image, $1: exit $rc"
 	case $said in *"$2"*) ;; *) bad "image, $1: refused, but not for '$2': $said" ;; esac
 }
-game() { cc -dynamiclib -install_name build/game.dylib "$@" -o "$T/case/$in/MacOS/baseq2/game.dylib" "$R/src/part.c" 2> "$T/err" || bad "cannot build: $(cat "$T/err")"; }
+# for two processors cc leaves empty folders, part-*, in its TMPDIR
+game() { TMPDIR=$T cc -dynamiclib -install_name build/game.dylib "$@" -o "$T/case/$in/MacOS/baseq2/game.dylib" "$R/src/part.c" 2> "$T/err" || bad "cannot build: $(cat "$T/err")"; }
 
 fresh
 look
@@ -506,6 +523,9 @@ fresh && plutil -replace SourceCommit -string "$other" "$T/case/$in/Info.plist" 
 fresh && sed "s/$sha/$other/" "$T/good/Read me first.txt" > "$T/case/Read me first.txt" && ARGS='' image commit-of-read-me "the read-me does not name the app's source commit"
 fresh && sed "s/$version/9.9.9/" "$T/good/Read me first.txt" > "$T/case/Read me first.txt" && image version-of-read-me "the read-me does not name version '$version'"
 fresh && sed "s/macOS 13.1 or/macOS 12 or/" "$T/good/Read me first.txt" > "$T/case/Read me first.txt" && image oldest-macos "the read-me does not name the app's oldest macOS, '13.1'"
+
+cases=$((cases + 1)) left=$(ls -A "$T/outer") || bad "cannot read the check's TMPDIR"
+[ -z "$left" ] || bad "left in TMPDIR: $left"
 
 [ "$fails" = 0 ] || { echo "$me: $fails failed" >&2; exit 1; }
 echo "$me: ok ($cases cases$skipped)" && _ok=1
