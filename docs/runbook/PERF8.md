@@ -37,6 +37,7 @@ paths, odd names, an empty list, and every group with and without a list. Standa
 standard error and the exit code were the same in all. The review ran 7,000 random maps, with the
 same output and exit code; of 1,500 with kinds in other letter case it found some that differed,
 since the parser takes `Mutants` as `mutants` and the new table did not. It does now.
+Replaced by PERF5: such a line is refused (`map-kind:*`).
 
 ## `tests/check-ci-parity.sh`
 
@@ -158,6 +159,8 @@ text checks (`awk`, `sed`, `grep`), which are as before.
 `tests/check-ci-map.sh` has a case with a `Mutants` line, in that letter case: it must not be
 taken for a second group. The mutant `kind-as-written` compares the kind as it is written
 and is refused by that case.
+
+Replaced by PERF5: such a line is refused (`map-kind:*`).
 
 ## Slice 3: `tests/check-bench.sh`
 
