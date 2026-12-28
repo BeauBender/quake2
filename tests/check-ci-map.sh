@@ -1001,11 +1001,15 @@ mut_cases() {
 	paths "$l" zz-only/x
 	expect mut-runs "check-bench.sh" "$(sel "$s" "$tmp/m.mut" harness "$l")" || cf=1
 	member mut-runs:mutants "$(sel "$s" "$tmp/m.mut" mutants "$l")" out check-bench.sh || cf=1
-	# (PERF8) the kind is read in any letter case: such a line is no second group
-	cp "$m" "$tmp/m.kind"
-	echo 'Mutants check-bench.sh zz-only/*' >> "$tmp/m.kind"
-	paths "$l" src/game/g_main.c
-	expect map-kind-case "$MALL" "$(sel "$s" "$tmp/m.kind" mutants "$l")" || cf=1
+	# (PERF5) a kind in another letter case, or one there is not, is refused in
+	# every group, so the caller runs every check
+	for n in 'Fast check-zz-new.sh' 'Mutants check-bench.sh zz-only/*' 'ALL zz-only/*' 'nightly check-zz-new.sh'; do
+		cp "$m" "$tmp/m.kind"
+		echo "$n" >> "$tmp/m.kind"
+		for p in fast harness mutants; do
+			expect "map-kind:${n%% *}:$p" STATUS2 "$(sel "$s" "$tmp/m.kind" "$p" -)" || cf=1
+		done
+	done
 	# a "mutants" line for a check that is in no group, or short
 	cp "$m" "$tmp/m.bad"
 	echo 'mutants check-no-such.sh tests/x' >> "$tmp/m.bad"
@@ -1970,9 +1974,11 @@ mut "$SEL" '		[ -n "$_w" ] || _w=fast' '		[ -n "$_w" ] || continue'
 refused unnamed-dropped sel "case fast:"
 mut "$SEL" '		[ "$_w" = "$1" ] || continue' '		[ "$_w" = "${1%2}" ] || continue'
 refused fast2-as-fast sel "case fast2:"
-# the kind of a line compared as it is written (PERF8)
-mut "$SEL" '	case ${k[j]} in mutants) continue ;; esac' '	[ "${k[j]}" != mutants ] || continue'
-refused kind-as-written sel "case map-kind-case:"
+# a kind taken in any letter case, and a line of an unknown kind left out (PERF5)
+mut "$SEL" 'k=()' 'shopt -s nocasematch; k=()'
+refused kind-any-case sel "case map-kind:Fast:fast:"
+mut "$SEL" '		*) die "map line $ln: an unknown kind (fast, fast2, ios, harness, mutants, all, full, product)" ;;' '		*) continue ;;'
+refused kind-unknown-skipped sel "case map-kind:nightly:fast:"
 # a map entry naming a check that does not exist
 mut "$MAP" 'fast check-doc-links.sh' 'fast check-doc-linkz.sh'
 refused no-such-check static "names check-doc-linkz.sh, which is not a check"
@@ -1990,6 +1996,8 @@ refused word-split sel "case odd-names:"
 # the fixed list left to the map
 mut "$SEL" '			scripts/ci-checks.sh | scripts/ci-select.sh | .github/*)' '			scripts/ci-checks.sh | scripts/ci-select.sh)'
 refused fixed-github sel "case fixed:.github/workflows/macos.yml:"
+mut "$SEL" '			scripts/ci-checks.sh | scripts/ci-select.sh | .github/*)' '			scripts/ci-checks.sh | .github/*)'
+refused fixed-selector sel "case fixed:scripts/ci-select.sh:"
 # an empty list, and one not ended by a NUL, run nothing
 mut "$SEL" 'if [ -z "$fwhy" ] && [ "$np" -eq 0 ]; then' 'if false; then'
 refused empty sel "case empty:"

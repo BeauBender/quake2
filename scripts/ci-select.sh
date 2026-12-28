@@ -62,7 +62,7 @@
 #
 # The map, one entry a line; a "#" starts a comment, blanks (space, tab)
 # separate the fields, a blank line is skipped, a carriage return anywhere
-# is refused:
+# is refused, and so is a kind that is not spelled as here, in small letters:
 #   fast <check>            fast2 <check>    ios <check>
 #   harness <check> <glob>  all <glob>  product <glob>
 #   mutants <check> <glob>  full <glob>
@@ -82,7 +82,6 @@ set -u
 _ok=0
 trap '_rc=$?; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 set -f
-shopt -s nocasematch
 me=ci-select
 
 die() {
@@ -159,6 +158,9 @@ while IFS= read -r line || [ -n "$line" ]; do
 	g[${#g[@]}]=$p
 	e[${#e[@]}]=$ln
 done < "$map"
+# from here on, so that the globs mind no letter case and a kind does: a
+# "Fast" line would put its check in a group no job runs (PERF5)
+shopt -s nocasematch
 
 # The checks the map puts in a group and their groups, one entry a check, in
 # parallel arrays (PERF8: built once; a scan of the whole map in a subshell
@@ -178,9 +180,7 @@ group_of() {
 # every named check's, so a conflict is an error whatever the candidates
 for ((j = 0; j < ${#c[@]}; j++)); do
 	[ -n "${c[j]}" ] || continue
-	# (a case, not "[": the parser above takes a kind in any letter case, and a
-	# "Mutants" line is no group either)
-	case ${k[j]} in mutants) continue ;; esac
+	[ "${k[j]}" != mutants ] || continue
 	group_of "${c[j]}"
 	if [ -z "$_r" ]; then
 		gn[${#gn[@]}]=${c[j]}
