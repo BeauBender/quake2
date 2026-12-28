@@ -76,6 +76,10 @@ ships with releases; `docs/` (this directory) is for working on the code.
 | `src/backends/` | OS specifics: `unix`, `windows`, `generic` |
 | `src/win-wrapper/` | Windows launcher wrapper |
 
+- To time anything (a frame rate, a frame time, GPU time): the timing protocol,
+  defined in [`doc/100_renderpins.md`](../doc/100_renderpins.md#the-timing-protocol);
+  `scripts/bench/bench.sh cases` lists what can be measured.
+
 ## Everything else
 
 | Path | What it is |

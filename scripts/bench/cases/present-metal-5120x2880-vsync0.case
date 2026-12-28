@@ -6,6 +6,7 @@
 # window (from metal_rate_start, 1 s, after the first frame), reported as the
 # metric presented_rate beside fps, and the frames that found every present
 # slot held as held.
+# no game_mode=1: it runs the engine in release/, not the app bundle (bundle=1), and only a run of the bundle records pre.game_mode.
 adapter=quake2
 description=FIX51 presents: metal, 5120x2880 vid_fullscreen 1, r_vsync 0, timedemo of demo1.dm2
 targets=client game ref_metal

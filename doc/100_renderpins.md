@@ -823,6 +823,42 @@ scripts/bench/bench.sh drift rt-ao-gpu-1920x1080 HEAD
 scripts/bench/bench.sh compare rt-ao-gpu-1920x1080 --before HEAD~1 --after HEAD
 ```
 
+### The timing protocol
+
+A frame rate, a frame time or a GPU time is taken "by the timing protocol"
+when `scripts/bench/bench.sh` measured it, from a case, and stored or
+compared it:
+
+```sh
+scripts/bench/bench.sh cases                         # every case, and what it is
+scripts/bench/bench.sh baseline put <case> HEAD      # measure it and store it
+scripts/bench/bench.sh baseline runs <case> HEAD     # the files of its runs
+scripts/bench/bench.sh drift <case> HEAD             # one more run against it
+scripts/bench/bench.sh compare <case> --before HEAD~1 --after HEAD
+scripts/bench/presets.sh --take-screen HEAD          # the graphics presets
+```
+
+A job that no case fits gets a new file in `scripts/bench/cases/`, not a
+script of its own. The rest of this section says what these commands do:
+
+- **Pre-warm.** The case's own run warms the Mac up first, in the same hold
+  of the lock, unless the case has `prewarm=0`.
+- **Quiet.** Each counted run waits, for a bounded time, until the GPU and the
+  CPU are quiet, and `baseline put` stores no set with a run that was not.
+- **Screen.** A run is refused while the screen is locked, and a full-screen
+  run is refused when the size drawn is smaller than the case's.
+- **Game Mode.** A run of a case with `game_mode=1` is refused unless Game
+  Mode was on. A full-screen case without it says why in its file, in a line
+  that starts `# no game_mode=1:` (`tests/check-bench-quake2.sh` asks for it).
+- **Frequencies.** Each run's file has those of the CPU clusters and the GPU,
+  with the load and the thermal state before and after.
+
+A full-screen case takes the screen, so nobody uses the Mac meanwhile. The
+times that `scripts/metalfx-report.sh` and `scripts/upscale-report.sh` print
+compare options within one run and are not taken by this protocol.
+
+### Settings, cases and what a run records
+
 | Variable | Meaning |
 |---|---|
 | `BENCH_Q2_BASEDIR` | the directory that holds `baseq2/`; default `PINS_BASEDIR` |

@@ -7,6 +7,7 @@
 # frames a second on a quiet host the GPU clocks down between frames and
 # the pass reads about twice its time, spread over 9 percent between runs
 # (docs/runbook/TASK154.md); kept busy it repeats to the microsecond.
+# no game_mode=1: it runs the engine in release/, not the app bundle (bundle=1), and only a run of the bundle records pre.game_mode.
 adapter=quake2
 description=TASK111 MetalFX scaler GPU time: 5120x2880, r_metalfx 1, scale 0.5, display sync off
 targets=client game ref_metal
