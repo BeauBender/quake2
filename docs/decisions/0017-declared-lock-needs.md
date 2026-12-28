@@ -162,6 +162,14 @@ of 0016's point 5) is not hardened for it. The slices delete the lock's
 `mkdir` holder, its queue tickets and its reclaim path once the grant
 replaces them, and keep nothing of them as a fallback.
 
+*Amended 2026-12-27 (TASK74).* The grant owns the process of its command:
+`scripts/lib/grant.c` forks it into a process group of its own, stops that
+group and reaps it, by the rule in `scripts/lib/supervise_group.h` that the
+supervisor follows too. It does not run the command through `supervise`,
+because the units may be freed only when the group is gone, and the process
+that holds their locks has to see that itself. Under `lock run` its command is
+the lock shell, which runs the job under the supervisor.
+
 For record 0016 this means:
 
 - **Point 3.** 0016 left any change to the lock's acquire and queue

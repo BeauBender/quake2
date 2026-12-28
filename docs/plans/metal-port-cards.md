@@ -1,5 +1,8 @@
 # Card manifest: Metal port and ray tracing
 
+> History: the cards were filed in November 2026, and their state is on the cards.
+> What waits for the owner: [record 0004](../decisions/0004-no-human-tier.md), not the text below.
+
 Status: **filed on 2026-11-12.** Each table row below is one card filed
 under the epic `metal-renderer`. The keys in the first column (P1, R1, S1,
 RT1 and so on) are placeholders, not card ids; card bodies refer to them as
@@ -164,7 +167,7 @@ their rows.
 | RT4 | Sun and sky shadow with a per-map direction table | RT3 | T1 | opus | section 2; row RT4 | As RT3 with `rt-sun`. Maps under the sky-area threshold render byte-identical to effect off | TASK56 (#98) |
 | RT5 | Ambient occlusion | RT3 | T1 | opus | section 2; row RT5 | As RT3 with `rt-ao`. No pixel falls below the configured floor times the lightmap | TASK57 (#99) |
 | RT6 | Water reflections, one bounce | RT3 | T1 | opus | section 2; row RT6 | As RT3 with `rt-water`. Pixels that are not water are byte-identical to effect off | TASK58 (#100) |
-| RTA | INFORM: the look of the four ray-traced effects, accepted by the owner from the frames RT3 to RT6 captured (owner-gated, `gate:manual:BeauBender`) | RT3, RT4, RT5, RT6 | none | opus | section 5 | The owner closes the card. The commit accepted becomes the reference each effect scenario is pinned against | INFORM11 (#101) |
+| RTA | INFORM: the look of the four ray-traced effects, accepted by the owner from the frames RT3 to RT6 captured (owner-gated, `gate:manual:BeauBender`) | RT3, RT4, RT5, RT6 | none | opus | section 5 | Closed on 2026-11-22: the look is tuned in the game (TASK195), so no commit was accepted as the reference. A change of a shipped default needs the owner's yes | INFORM11 (#101) |
 | RT7 | Temporal accumulation and the denoiser | RTA | T1 | opus | section 2; row RT7 | Pins unchanged with temporal accumulation off. Every effect on: ~~the fps target in the design document is met on the T1 host and the number is recorded~~ (replaced by record 0014: the GPU time and `timedemo` rate are recorded as information on the host that runs the card; no fps target and no T1 host) | TASK59 (#102) |
 | RT8 | Hardware gating and fallbacks, with ray tracing forced off on the VM | RT2 | T0 and T1 | opus | section 4; row RT8 | On the VM every effect cvar (the `r_rt_*` cvars that switch an effect on) reads 0 with a report line at start-up, and all pins are unchanged there. `r_rt_scale` is RT11's | TASK60 (#103) |
 | RT11 | Option A: internal resolution and the MetalFX temporal scaler for the ray-traced path, on TASK111's `r_metalfx` and `r_metalfx_scale` (no `r_rt_scale`, the owner's direction of 2026-11-14 on #263): the world view's 3D frame at `r_metalfx_scale` with a jittered projection, upscaled to that view's rectangle, 2D at the window size, the reset events and option A's per-family design defaults | RT7, RT8 | T0 (the VM check), T1 and T2 | opus | section 2, internal resolution (TASK105) and target matrix (TASK116); row RT11; INFORM12 (#262) | `r_metalfx 0`: all gl1 pins unchanged and no scaler is created. The four effect scenarios run at `r_metalfx 0` and their pins are unchanged. At `r_metalfx 2`, with an effect on and the scale below 1, each reset event (map load, `vid_restart`, camera cut, teleport, a change of the scale or of the world view's rectangle through `viewsize` or the window size, an effect turned back on after a scaled view with every effect off) resets the scaler and the temporal history on that frame, shown by a `r_rt_stats 1` line naming both sets of reasons, and the player-setup menu's model view open in game and a `fov` change from 90 to 30 reset neither, shown by the absence of the line. At `viewsize` below 100 the upscaled view fills the same centred rectangle as with the scaler off. Where the scaler is unsupported, `r_metalfx` is set back to the best supported mode with a report line (TASK111). The new reset reason and the line are in `doc/040_cvarlist.md`. For each effect alone and every effect on at the default scale on the T1 and T2 hosts, the GPU time per presented frame, the `timedemo` rate, the scaler's GPU time at each host's output and the internal and output sizes are recorded in `docs/audits/rt-performance.md` | TASK109 (#263) |
@@ -193,10 +196,8 @@ outside a port card's scope goes to a parked card.
    merged to main.
 2. TASK13 and TASK9, then TASK29. These existing cards gate the harness
    through TASK27's labels. TASK13 is merged (#106); TASK9 and TASK29 remain.
-3. Owner gates: INFORM8 and INFORM9 for groups P, R and S; INFORM7 for
-   group RT. All three were closed as accepted by the owner on 2026-11-12;
-   nothing waits on them. The cards still carry the `depends` labels the
-   group headings list.
+3. The decision cards INFORM7, INFORM8, INFORM9 and INFORM11 (RTA) are
+   closed; nothing waits on them.
 4. P1, P2, P3 and R1 to R5, then TASK27 itself.
 5. S1 to S6, then TASK21.
 6. N1 to N10, then TASK28.

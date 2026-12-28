@@ -504,8 +504,8 @@ intersection performance (RT9, RT10) only.
    this card closes, then is removed from the build". The GL-subset shim
    stays in the tree and in the build: it is the same-machine reference
    for `ref_metal` and keeps `gl1` working on macOS (which the card's
-   scope also asks for "until the owner decides otherwise"). Removing it
-   from the build is a later decision of the owner, not part of group N.
+   scope also asks for "until the owner decides otherwise"). Both went
+   with record 0020.
 3. **Build and CI.** `ref_metal` was not part of `make all` until TASK382,
    which made it the default on macOS; since TASK96
    the CodeQL `c-cpp` job builds it on macOS for analysis with

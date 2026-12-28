@@ -22,6 +22,7 @@ Remove the optional pieces whose feature the game does not need:
 
 Further removals (stb libraries, the GL3 renderer, SDL provenance) are open
 cards in the plan, several gated on owner decisions.
+(2026-12-27: those decision cards are closed; record 0004 holds since.)
 
 ## Consequences
 

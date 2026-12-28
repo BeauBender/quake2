@@ -17,9 +17,8 @@ on or the account it runs under.
   makes the token when the machine has none, and refuses to claim a card or clear
   a gate when it can read none. Run its scripts with no identity shim on `PATH` (a
   directory whose `hostname` prints a token and whose `whoami` prints `agent`).
-  An earlier form of this rule asked for the shim. It is no longer needed, and
-  with it a hook that looks for the account name looks for the word `agent`,
-  which stands in every holder and in the name of every marker ref. The
+  With a shim, a hook that looks for the account name looks for the word
+  `agent`, which stands in every holder and in the name of every marker ref. The
   markers are under `refs/maxine-agents/`: `claim/<ID>`, `gate-clear/<ID>`,
   `cadence/` and `cadence-lock/`. Refs under `refs/heads/claim/` and
   `refs/heads/gate-clear/` are from older versions.

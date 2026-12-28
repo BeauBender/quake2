@@ -70,6 +70,10 @@ and #723.
    `scripts/lib/supervise_group.h`, which `supervise.c` and the lock's grant
    (`scripts/lib/grant.c`, record 0017) both include; `supervise.c` and that
    header need nothing else of this repository.
+
+   *Amended 2026-12-27 (TASK74).* The grant is a second owner that this record
+   allows: it starts, stops and reaps the one command it is given (record 0017,
+   section 4, with the reason).
 2. **The shells.** The bench core supports `/bin/bash` 3.2 (also as `sh`) as
    its caller shell. Dash and the paths for a shell without job control are
    dropped. The dash cases and paths stay until the migration card that
