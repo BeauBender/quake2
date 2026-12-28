@@ -1957,10 +1957,12 @@ sel_first() {
 # refused <name> <part> <text>: the mutant in $tmp/mut is refused by the
 # part, with <text> in what it prints. sel:<cases> and selmap:<cases> name the
 # function that has the case (sel_first).
-# whole:<part>: judged by all that the real run calls, with no STOP and nothing
-# run first. The short way cannot see that the real run lost a group of cases,
-# or its status; one mutant of each group does, and the check is red when a
-# part judged the short way has none (after the last mutant)
+# whole:<part>: judged by all the cases of the part, with no STOP and nothing
+# run first. The short way cannot see a group that sel_cases or mut_cases (or
+# bundle_test, in check-bench-quake2) no longer calls, or a status dropped
+# inside a group; one mutant of each group does, and the check is red when a
+# part judged the short way has none (after the last mutant). That the real run
+# calls sel_cases, base_cases and e2e_cases at all is not checked
 short='' whole=''
 refused() {
 	local o st=0 stop=$3
