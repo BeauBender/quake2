@@ -3690,7 +3690,7 @@ def dup(top, known_path, cap, stats):
 READERS = {'rm_fx_read': 'r_metalfx', 'rm_dn_read': 'r_rt_denoiser', 'rm_ao_read': 'r_rt_ao',
 	'rm_show_read': None, 'rm_fx_full': None, 'rm_rtdir_on': None, 'rm_rtm_wants': None, 'rm_rtm_gunshadow': None}
 # the functions of src/client/menu that take a cvar's name and return its value, called with an "r_..." name (FIX510)
-VALUEOF = ('Opt_RowValue',)
+VALUEOF = ('Opt_RowValue', 'Held', 'HeldValue')
 # what makes a cvar_t * a read: ->value, or .value of the pointer dereferenced, (*p).value or p[0].value
 FIELD = re.compile(r'[\s)]*(?:\[\s*0\s*\][\s)]*)?(?:->|\.)\s*(?:value|string)\b')
 PAREN = re.compile(r'"(?:[^"\\\n]|\\.)*"|\'(?:[^\'\\\n]|\\.)*\'|[()]')
@@ -3882,9 +3882,9 @@ menu_exempt() { # "<cvar> <file under src/client/menu> <reads> | <why it is allo
 	cat <<'EOF'
 (by-name) menu.c 3 | the generic slider's value text, any cvar a slider names (2), and the text a field of the address book, the player setup or the start server menu shows and writes back (M_FieldFromCvar, FIX454), none a renderer cvar
 (by-name) optimize.c 3 | TASK391: Opt_InForce compares the settings as the player saved them with a kept result, not what the renderer makes of them; FIX474: the player's four effect switches (OptSearch_CvarName through Opt_RowValue), into VidRules_EffectsWanted; FIX510: Opt_RowValue's own read, of a cvar that is no preset row, none today
-(by-name) qmenu.c 1 | the generic slider's value, any cvar a slider names (the menu framework)
+(by-name) qmenu.c 2 | the generic slider's value and who wrote it, any cvar a slider names (the menu framework)
 (by-name) rtpreset.c 5 | the RT presets compare, show (RTPreset_RowValue) and print each preset cvar as a string (VidRules_PresetCvar, and TASK332's overrides); a save asks Cvar_OwnString (TASK379); no rule is applied
-(by-name) videomenu.c 41 | 1 is Shown's (TASK389), a cvar's text as a row of the video page shows it, where no preset waits: its callers hand it to VidRules_* functions as they did the cvar's; 1 is vid_gpu_speed (TASK374, through VIDGFX_SPEED_CVAR, not a renderer cvar), into VidRules_GfxSpeedKept; 6 are the rows of the ray tracing pages (c->cvar, e->cvar, the debug views, TASK266's VidRules_ViewSwitch and VidRules_ViewCvar into VidRules_ViewAsked, and TASK388's switches, twice: into VidRules_Light, and in LightChanged as the player's own, to be written back): each goes into a VidRules_* function, mirrored ones held by the parity tests (segments 10.25 to 10.27), or is the row's shown value; 12 are TASK335's, a value compared with the one an item wrote, the page opened with or the renderer started with, or kept to be put back (Was, LeaveMark, LeaveRestart, LeavePage, NowOwn and NowOther for NowLines and NowCheck (TASK379), VID_MenuRestarted, ScreenNow, which has two, and FIX443's PutBack, its text again, VID_MenuTick, whether an item's value still stands, and VID_MenuRestarted once more, what the renderer wrote in its place), no rule applied; 1 is MineLeave's, who wrote the value (FIX544); 19 are TASK354's graphics presets: 5 the preset table's rows (VidRules_GfxRow(i)->cvar, the values that GfxValues reads for GfxSeen, those that GfxInForce reads, and GfxWrite's compare, which TASK387's GfxRestarts and GfxActs make too, to say that a restart ends a run, into VidRules_Gfx* functions), 3 TASK368's and FIX443's, a row's string kept to be put back and compared with the one the preset wrote (GfxLeave and GfxRefused) and the value that GfxLeave wrote, noted for LeaveMark's row, no rule applied, 11 the saved-value text (vid_preset_saved through VIDGFX_SAVED_CVAR, not a renderer cvar: TASK374's in GfxInForce, the look that was chosen, TASK385's in GfxByHand and GfxMarks, the same, and in GfxNote, whether one was, GfxSave's once-only test, FIX444's GfxReclaims, the restore item's rule, GfxRestore's copy and TASK387's in GfxActs, and TASK368's, kept by GfxLeave and put back by GfxRefused); 1 is TexturesLine's (TASK387), whether r_retexturing or r_md5 differs from what the renderer started with
+(by-name) videomenu.c 43 | 2 are Held's and HeldBy's own (FIX548), whose callers are counted as Held and HeldValue; 1 is Shown's (TASK389), a cvar's text as a row of the video page shows it, where no preset waits: its callers hand it to VidRules_* functions as they did the cvar's; 1 is vid_gpu_speed (TASK374, through VIDGFX_SPEED_CVAR, not a renderer cvar), into VidRules_GfxSpeedKept; 6 are the rows of the ray tracing pages (c->cvar, e->cvar, the debug views, TASK266's VidRules_ViewSwitch and VidRules_ViewCvar into VidRules_ViewAsked, and TASK388's switches, twice: into VidRules_Light, and in LightChanged as the player's own, to be written back): each goes into a VidRules_* function, mirrored ones held by the parity tests (segments 10.25 to 10.27), or is the row's shown value; 12 are TASK335's, a value compared with the one an item wrote, the page opened with or the renderer started with, or kept to be put back (Was, LeaveMark, LeaveRestart, LeavePage, NowOwn and NowOther for NowLines and NowCheck (TASK379), VID_MenuRestarted, ScreenNow, which has two, and FIX443's PutBack, its text again, VID_MenuTick, whether an item's value still stands, and VID_MenuRestarted once more, what the renderer wrote in its place), no rule applied; 1 is MineLeave's, who wrote the value (FIX544); 19 are TASK354's graphics presets: 5 the preset table's rows (VidRules_GfxRow(i)->cvar, the values that GfxValues reads for GfxSeen, those that GfxInForce reads, and GfxWrite's compare, which TASK387's GfxRestarts and GfxActs make too, to say that a restart ends a run, into VidRules_Gfx* functions), 3 TASK368's and FIX443's, a row's string kept to be put back and compared with the one the preset wrote (GfxLeave and GfxRefused) and the value that GfxLeave wrote, noted for LeaveMark's row, no rule applied, 11 the saved-value text (vid_preset_saved through VIDGFX_SAVED_CVAR, not a renderer cvar: TASK374's in GfxInForce, the look that was chosen, TASK385's in GfxByHand and GfxMarks, the same, and in GfxNote, whether one was, GfxSave's once-only test, FIX444's GfxReclaims, the restore item's rule, GfxRestore's copy and TASK387's in GfxActs, and TASK368's, kept by GfxLeave and put back by GfxRefused); 1 is TexturesLine's (TASK387), whether r_retexturing or r_md5 differs from what the renderer started with
 r_anisotropic videomenu.c 1 | the item's shown value; an on-change setting, no renderer rule
 r_consolescale videomenu.c 1 | the UI scale item compares the scales with each other; no renderer rule
 r_gpu optimize.c 1 | written by the renderer (rm_fxscene.c), kept beside the speed that was measured on it (VidRules_GfxSpeedText, TASK374)
@@ -4107,14 +4107,14 @@ else
 			again) mm_new 'return Cvar_VariableValue ( "r_presentation" );'; mm_more r_presentation 5 ;;
 			getval) mm_f=optimize.c; mm_new 'return Cvar_Get("r_rt_sun", "0", 0)->value;'; mm_one r_rt_sun ;;
 			# a name that is not a literal, with the parentheses of a call in the arguments
-			getname) mm_new 'return Cvar_Get(Name(name), va("%d)", 1), CVAR_ARCHIVE)->value;'; mm_more '(by-name)' 41 ;;
+			getname) mm_new 'return Cvar_Get(Name(name), va("%d)", 1), CVAR_ARCHIVE)->value;'; mm_more '(by-name)' 43 ;;
 			findval) mm_new 'return atof(Cvar_FindVar("r_rt_sun")->string);'; mm_one r_rt_sun ;;
 			derefget) mm_new 'return (*Cvar_Get("r_rt_sun", "0", 0)).value;'; mm_one r_rt_sun ;;
 			indexget) mm_new 'return Cvar_Get("r_rt_sun", "0", 0)[0].value;'; mm_one r_rt_sun ;;
 			cached) mm_new 'return r_vsync->value;'; mm_more r_vsync 1 ;;
 			deref) mm_new 'return (*r_vsync).value;'; mm_more r_vsync 1 ;;
 			member) mm_new 's.cv = Cvar_Get("r_rt_sun", "0", 0); return s.cv->value;'; mm_one r_rt_sun ;;
-			byname) mm_new 'return Cvar_VariableValue(name);'; mm_more '(by-name)' 41 ;;
+			byname) mm_new 'return Cvar_VariableValue(name);'; mm_more '(by-name)' 43 ;;
 			# a reader is its own cvar's alone
 			wrongreader) mm_f=vidrules.c; mm_new 'return rm_fx_read(Cvar_VariableValue("r_rt_denoiser"));'; mm_one r_rt_denoiser ;;
 			# a rule over values (None in READERS) is no cvar's reader, not even of the one it is about (FIX474)
@@ -4122,7 +4122,7 @@ else
 			# through the function that takes the name and returns the value (FIX510)
 			valueof) mm_f=optimize.c; mm_new 'return Opt_RowValue("r_rt_temporal");'; mm_one r_rt_temporal ;;
 			valueofname) mm_f=optimize.c; mm_new 'return Opt_RowValue(name);'; mm_more '(by-name)' 3 ;;
-			stale) grep -vF 'Cvar_VariableValue("r_hdr")' src/client/menu/$mm_f > "${tmp:?}/menu/$mm_f" || :
+			stale) grep -vF 'HeldValue("r_hdr")' src/client/menu/$mm_f > "${tmp:?}/menu/$mm_f" || :
 				mm_pat='menu: videomenu.c reads r_hdr 0 times, menu_exempt says 1: lower its count or strike it off' ;;
 			# a cvar and file listed twice (the count one read, as the lines say)
 			dupkey) mm_new 'return Cvar_VariableValue("r_rt_sunscale");'

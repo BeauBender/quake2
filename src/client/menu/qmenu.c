@@ -1245,7 +1245,7 @@ Separator_Draw(menuseparator_s *s)
 static float
 Slider_Value(const menuslider_s *s)
 {
-	return s->read ? s->read(s) : Cvar_VariableValue(s->cvar);
+	return s->read ? s->read(s) : (float)atof(Cvar_AfterLoan(s->cvar, NULL, NULL));
 }
 
 static qboolean
@@ -1254,6 +1254,7 @@ Slider_DoSlide(menuslider_s *s, int dir)
 	const float step = (s->slidestep)? s->slidestep : 0.1f;
 	float value;
 	float sign = 1.0f;
+	int whose;
 
 	if (!s->cvar)
 	{
@@ -1278,7 +1279,8 @@ Slider_DoSlide(menuslider_s *s, int dir)
 	}
 
 	value += dir * step;
-	s->by_server = Cvar_ServerWrote(s->cvar) != TEXT_PLAYER;
+	Cvar_AfterLoan(s->cvar, &whose, NULL);
+	s->by_server = whose != TEXT_PLAYER;
 	value = ClampCvar(s->minvalue, s->maxvalue, value) * sign;
 
 	if (s->write)

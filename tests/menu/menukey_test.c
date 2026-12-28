@@ -251,9 +251,9 @@ cvar_own_t Cvar_OwnUnder(const char *n) { (void)n; return (cvar_own_t){ "", fals
 void Cvar_PutBackWhole(const char *n, const char *v, int whose, const cvar_own_t *own) { (void)whose; (void)own; VideoSet(n, v); }
 /* nothing is lent here (FIX544) */
 const char *Cvar_OwnString(const char *n) { return Cvar_ServerWrote(n) ? Cvar_ServerReplaced(n) : Cvar_VariableString(n); }
-const char *Cvar_AfterLoan(const char *n, int *whose, cvar_own_t *own) { if (whose) { *whose = Cvar_ServerWrote(n); } if (own) { *own = Cvar_OwnUnder(n); } return Cvar_VariableString(n); }
+const char *Cvar_AfterLoan(const char *n, int *whose, cvar_own_t *own) { if (whose) { *whose = Cvar_ServerWrote(n); } if (own) { *own = Cvar_OwnUnder(n); } return strcmp(n, "sensitivity") ? Cvar_VariableString(n) : va("%g", speed); }
+void Cvar_NumberText(char *t, int n, float v) { snprintf(t, n, "%g", v); }
 void Cvar_PutBackAfterLoan(const char *n, const char *v, int whose, const cvar_own_t *own) { Cvar_PutBackWhole(n, v, whose, own); }
-void Cvar_SetAfterLoan(const char *n, const char *v) { Cvar_SetByPlayer(n, v); }
 cvar_t *Cvar_SetByNobody(const char *n, const char *v) { (void)n; (void)v; effects++; return &cvar; }
 static int video_shown;
 static qboolean video_opens;	/* the real one behind the main menu too (menuchoices.h) */

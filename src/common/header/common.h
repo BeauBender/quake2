@@ -738,7 +738,8 @@ void Cvar_SetValue(const char *var_name, float value);
 void Cvar_SetByPlayer(const char *var_name, const char *value);
 
 /* Cvar_Set for a value the player chose in a menu: it is the player's */
-/* from now on, and saved, also where a server wrote the cvar (FIX426) */
+/* from now on, and saved, also where a server wrote the cvar (FIX426). */
+/* One that the engine has lent takes it once that is over (FIX548) */
 
 void Cvar_ForceSetByPlayer(const char *var_name, const char *value);
 
@@ -747,6 +748,10 @@ void Cvar_ForceSetByPlayer(const char *var_name, const char *value);
 void Cvar_SetValueByPlayer(const char *var_name, float value);
 
 /* the same for a number, written as Cvar_SetValue writes it (FIX443) */
+
+void Cvar_NumberText(char *val, int size, float value);
+
+/* that text */
 
 qboolean Cvar_SetByServer(const char *var_name, const char *value);
 
@@ -825,11 +830,10 @@ void Cvar_PutBackWhole(const char *var_name, const char *value, int whose,
 const char *Cvar_AfterLoan(const char *var_name, int *whose, cvar_own_t *own);
 void Cvar_PutBackAfterLoan(const char *var_name, const char *value, int whose,
 		const cvar_own_t *own);
-void Cvar_SetAfterLoan(const char *var_name, const char *value);
 
 /* the value, its writer and the own one under it that a cvar has once the */
-/* engine has given it back (Cvar_Borrow), Cvar_PutBackWhole and */
-/* Cvar_SetByPlayer of that; with nothing lent, those of the cvar (FIX544) */
+/* engine has given it back (Cvar_Borrow), and Cvar_PutBackWhole of that; */
+/* with nothing lent, those of the cvar (FIX544). A menu shows this value */
 
 float Cvar_VariableValue(const char *var_name);
 
