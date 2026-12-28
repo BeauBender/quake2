@@ -121,9 +121,37 @@ they keep four. The four changes the card names now select 12 checks in place of
 host, which ran other work too: 232 s, for 120 s. With its mutants left out it takes 22 s, for
 16 s.
 
+## The gate on a self-test edit
+
+One gate each on 2026-12-27, one after the other, on one M6 virtual machine; "after" ran first.
+The head is efa524617 with one comment line added to `tests/check-bounded-run.sh`. "Before" has
+the six own-file lines of the map put back to `all`. The gate ran four checks at a time.
+
+| | Before | After |
+| --- | --- | --- |
+| Harness checks run | 8 | 2 |
+| Checks run in the gate | 102 | 96 |
+| Time of the checks | 1,344 s | 1,368 s |
+| `check-bounded-run`, with its mutants | 808 s, failed | 554 s |
+| `check-ci-map` | 468 s, failed | 655 s |
+| `check-ios` | 562 s | 631 s |
+| Load at the start | 2.4 | 6.5 |
+
+- The six harness checks left out took 437 s in "before", their own times added up.
+- One run each shows no gain in the time of the checks. The edited check runs its mutants either
+  way, and it, `check-ci-map` and `check-ios` are long in both.
+- "Before" ended red, so it stopped before the builds, and its figure is that of the checks alone.
+  `check-ci-map` refuses the old map, as it must. `check-bounded-run` failed in one case,
+  `sv-126-nospawn`: the lock was held for 301 s and then freed, and the case did not see the
+  line that says the command ended. The case passed in "after" on the same text. So part of the
+  808 s is that wait.
+
+The choice spares the work of six checks, two of them in the harness group since PERF20, and
+leaves their room to other work, but these two runs show no shorter wait. Processor time was not
+measured.
+
 ## Left
 
-- The gate's time on a head that changes only a self-test, before and after, is not measured.
 - The trace by name in `tests/check-ci-map.sh` covers the first six checks of the table, and does
   not see a reader that builds the name or uses a glob. Since TASK271 four of them also print
   the files of their mutants (`--mutant-inputs`), which it compares with the map. The nightly
