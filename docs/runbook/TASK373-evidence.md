@@ -16,7 +16,7 @@ spaces in front and outside a code block:
 
 ```
 - [x] The stock look reaches 60 frames a second (bench: preset-5k-stock)
-  record case=preset-5k-stock case_hash=c-55f2c15156b3 commit=0123456789abcdef0123456789abcdef01234567 runs=3 metric=fps median=61.5 quiet=yes game_mode=on
+  record case=preset-5k-stock case_hash=c-55f2c15156b3 commit=0123456789abcdef0123456789abcdef01234567 runs=3 metric=fps median=61.5 quiet=yes game_mode=on source=system
 ```
 
 The figures in this example are made up. `scripts/bench/bench.sh baseline put
@@ -32,14 +32,19 @@ acceptance section, or says `no command: <reason>` there.
 
 The refusal says which of these it is: no record of the case; a record of
 another text of the case file (the hash differs); no full commit; no runs,
-metric or median; not `quiet=yes`; not `game_mode=on` where the settings of
-the case have `game_mode=1`; a case that does not exist; a marker with no case
-name. An unticked, moved or dropped criterion is judged as before, but in a
+metric or median; not `quiet=yes`; not `source=system`; not `game_mode=on`
+where the settings of the case have `game_mode=1`; a case that does not exist;
+a marker with no case name. An unticked, moved or dropped criterion is judged as before, but in a
 ticked one with a marker "dropped:" right after a word ("frames dropped: 0") is
 a result, not a verdict.
 
 A case file that is edited after the measurement refuses the old record: a new
 setting is a new measurement.
+
+`source` says who read the state of the host, as `drift` prints it: `stub` is a
+stand-in of the self-test, `unknown` a run that does not say. A line printed
+before TASK399 has no `source` and is refused too. Nobody had pasted one then;
+`baseline get` prints a stored baseline's line anew, with the field.
 
 ## What is not checked
 
@@ -61,5 +66,7 @@ setting is a new measurement.
 ## The proof
 
 `tests/check-card-acceptance.sh` (its parts record, command and failure, and its mutants
-`rec-*` and `cmd-*`) and the case `store` of
-`tests/check-bench.sh`. No issue and no workflow run on GitHub was used.
+`rec-*` and `cmd-*`) and the cases `t_store` and `t_record` of
+`tests/check-bench.sh`. `t_record` gives the line that the runner printed to
+`card-acceptance.sh check`: a field renamed on one side alone is red (TASK399).
+No issue and no workflow run on GitHub was used.

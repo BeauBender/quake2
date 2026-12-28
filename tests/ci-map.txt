@@ -159,6 +159,9 @@ harness check-bench.sh scripts/bench/*
 harness check-bench.sh scripts/lib/grant*
 # the rule that every case is in its list (TASK320)
 harness check-bench.sh tests/lib/cases.sh
+# the reader of the runner's record line (t_record, TASK399); its two mutants
+# read it, so there is a "mutants" line below too
+harness check-bench.sh scripts/card-acceptance.sh
 # its mutants change scripts/bench/bench.sh, scripts/bench/core/ and
 # scripts/lib/supervise.sh (a "full" path), each in a copy of all of
 # scripts/bench/, whose adapters and cases they run (t_drift runs
@@ -167,6 +170,7 @@ harness check-bench.sh tests/lib/cases.sh
 mutants check-bench.sh tests/check-bench.sh
 mutants check-bench.sh scripts/lib/grant*
 mutants check-bench.sh scripts/bench/bench.sh
+mutants check-bench.sh scripts/card-acceptance.sh
 mutants check-bench.sh scripts/bench/core/*
 mutants check-bench.sh scripts/bench/adapters/*
 mutants check-bench.sh scripts/bench/cases/*

@@ -46,7 +46,9 @@ every box unticked, so a ticked box said nothing either.
    tick counts only with a `record` line of the benchmark runner for that case
    in the criterion's own text; decisions 3 and 4 treat it as one with no
    verdict otherwise. The script reads the case hash, the commit, the runs,
-   the median, `quiet=yes`, and `game_mode=on` where the case asks for it.
+   the median, `quiet=yes`, `source=system` (the host was read by the real
+   readers, not by a stand-in of the self-test, TASK399), and `game_mode=on`
+   where the case asks for it.
    The limit: this stops a slip, not a forgery. The baseline stays on the host
    that measured it, so nobody checks that the line is genuine or that its
    commit is the right one. A criterion without the marker is as before.
