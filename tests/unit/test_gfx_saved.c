@@ -10389,6 +10389,30 @@ TEST(gfxloan_a_line_that_counts_starts_from_what_comes_back)
 	}
 }
 
+/* and a server's line changes what is in force alone, twice the same: the player's value stays, and stays the player's */
+TEST(gfxloan_a_servers_line_that_counts_leaves_the_players)
+{
+	static const char *const rows[][2] = {
+		{ "dec viewsize 10\n", "50.000000" }, { "toggle viewsize 60 70\n", "70" }, { "sizeup\n", "70" },
+	};
+	int whose;
+
+	gs_measure(0);
+	gs_line(false, "set viewsize 60\n");	/* waits */
+	for (int n = 0; n < (int)ARRLEN(rows) * 2; n++)
+	{
+		gs_line(true, rows[n / 2][0]);
+		T_EQ_STR(Cvar_VariableString("viewsize"), rows[n / 2][1]);
+		T_EQ_STR(Cvar_AfterLoan("viewsize", &whose, NULL), "60");
+		T_EQ_INT(whose, TEXT_PLAYER);
+		T_EQ_STR(gs_saved("viewsize"), "60");
+	}
+	gs_measured();
+	T_EQ_STR(Cvar_VariableString("viewsize"), "60");
+	T_EQ_INT(Cvar_ServerWrote("viewsize"), TEXT_PLAYER);
+	gs_measure_end();
+}
+
 /* AR-4: a slider says of its step whose the value was that comes back, not whose the lent one is */
 TEST(gfxloan_a_slider_knows_a_servers_value_under_the_loan)
 {

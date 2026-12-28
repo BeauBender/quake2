@@ -255,7 +255,8 @@ if [ "${1:-}" = --list ]; then
 fi
 [ -f "$table" ] || { echo "$me: $table is missing"; exit 1; }
 # the two commands of cvar.c that count from a value: what they do with one that is lent is in the unit tests
-counts() { awk '/^Cvar_(Inc|Toggle)_f\(/, /^}/ { n++; if (/var->(value|string)/) bad = 1 } END { exit bad || n < 40 }' "$1"; }
+counts() { awk '/^Cvar_(Inc|Toggle)_f\(/, /^}/ { if (/^Cvar_/) at[$1] = 1; if (/var->(value|string)|Cvar_Variable(Value|String)/) bad = 1 }
+	END { exit bad || !(("Cvar_Inc_f(void)" in at) && ("Cvar_Toggle_f(void)" in at)) }' "$1"; }
 counts src/common/cvar.c || { echo "$me: Cvar_Inc_f or Cvar_Toggle_f reads the value in force, or is gone: use Cvar_AfterLoan"; exit 1; }
 sum=$(awk -f "${tmpd:?}/judge.awk" "$table" "${tmpd:?}/got") || { printf '%s\n' "$sum"; exit 1; }
 
@@ -347,11 +348,15 @@ wrong gone "$screen" 's/Cvar_SetByNobody("scr_conspeed", "0.1")/;/' "SCR_RunCons
 wrong reads-no-more src/client/cl_keyboard.c '/^Key_Event(/,/^}/s/->value//g' "Key_Event: Cvar_SetByPlayer: reads no value in force any more"
 # a command that counts from the value in force (FIX549)
 wrong line-reads "$screen" 's/Cvar_ValueAfterLoan("viewsize") + 10/scr_viewsize->value + 10/' "SCR_SizeUp_f: Cvar_SetValue: the function reads a value in force"
-sed 's/!strcmp(text, "0")/!strcmp(var->string, "0")/' src/common/cvar.c > "${tmpd:?}/cvar.c"
-m=$((m + 1))
-if cmp -s src/common/cvar.c "${tmpd:?}/cvar.c" || counts "${tmpd:?}/cvar.c"; then
-	echo "$me: mutant toggle-in-force was NOT refused"; fail=1
-fi
+for s in 's/!strcmp(text, "0")/!strcmp(var->string, "0")/' 's/^Cvar_Inc_f(/Cvar_Step_f(/' 's/^Cvar_Toggle_f(/Cvar_Step_f(/' \
+	's/Cvar_ValueAfterLoan(var->name) + value/Cvar_VariableValue(var->name) + value/' \
+	'/^Cvar_Toggle_f(/,/^}/s/Cvar_AfterLoan(var->name, NULL, NULL)/Cvar_VariableString(var->name)/'; do
+	sed "$s" src/common/cvar.c > "${tmpd:?}/cvar.c"
+	m=$((m + 1))
+	if cmp -s src/common/cvar.c "${tmpd:?}/cvar.c" || counts "${tmpd:?}/cvar.c"; then
+		echo "$me: mutant $s of cvar.c was NOT refused"; fail=1
+	fi
+done
 # who saves: the two old faults (FIX541, FIX544), and a new place
 in_force="reads: it saves, and reads a value in force"
 wrong saves-again src/client/menu/videomenu.c '/^GfxSave(/,/^}/s/Cvar_OwnString(/Cvar_VariableString(/' "GfxSave: reads: 2 in the source, 1 in the row"

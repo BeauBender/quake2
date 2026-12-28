@@ -389,6 +389,15 @@ EwVisit(void *arg)
 		ew_check("without the game module, after the game", name, own, false, "");
 	}
 
+	/* a toggle counts from the own 0, not from the lent 1 (FIX549) */
+	Cvar_Get("g_footsteps", "1", CVAR_ARCHIVE);
+	ew_own("g_footsteps", "0");
+	ew_join("8");
+	ew_line(false, "toggle g_footsteps\n");
+	ew_lent_check("after a toggle", "g_footsteps", "1", "1");
+	ew_leave(end);
+	ew_check("the toggled one after the game", "g_footsteps", "1", false, "");
+
 	/* the others are the engine's or are not saved: they stay as the game left them */
 	Cvar_Get("cl_kickangles", "1", 0);
 	ew_line(false, "set cl_kickangles 0\n");
@@ -417,6 +426,7 @@ TEST(engine_writes_limit_the_view_size_that_waits)
 {
 	static const struct { const char *own, *there, *back, *want; } rows[] = {
 		{ "90", "sizeup\n", "sizedown\n", "90" }, { "50", "sizedown\n", "sizeup\n", "50" },
+		{ "60", "\n", "\n", "100" },	/* a server's 200, over the own 60 */
 	};
 	const vrect_t rect = scr_vrect;
 	char old[64];
@@ -426,7 +436,10 @@ TEST(engine_writes_limit_the_view_size_that_waits)
 
 	for (int n = 0; n < (int)ARRLEN(rows) * 2; n++)
 	{
+		const int servers = n / 2 == 2;
+
 		Cvar_SetByPlayer("viewsize", rows[n / 2].own);
+		ew_line(true, servers ? "set viewsize 200\n" : "\n");
 		if (n & 1)
 		{
 			Cvar_Borrow("viewsize", "100");
@@ -440,6 +453,8 @@ TEST(engine_writes_limit_the_view_size_that_waits)
 		T_EQ_STR(Cvar_AfterLoan("viewsize", NULL, NULL), rows[n / 2].want);
 		Cvar_GiveBack("viewsize");
 		T_EQ_STR(Cvar_VariableString("viewsize"), rows[n / 2].want);
+		T_EQ_INT(Cvar_ServerWrote("viewsize"), servers ? TEXT_SERVER : TEXT_PLAYER);
+		T_EQ_STR(Cvar_OwnString("viewsize"), servers ? rows[n / 2].own : rows[n / 2].want);
 	}
 	Cvar_SetByPlayer("viewsize", old);
 	scr_vrect = rect;

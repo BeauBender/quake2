@@ -312,7 +312,8 @@ says that none of yours was kept, and only empties the save. A preset
 chosen while "measure speed" runs is in force when that ends, and your own
 values are kept as at any other time. A setting that you change while it runs, in a menu,
 in the console or with a key (`inc`, `dec`, `toggle`, `sizeup`, `sizedown`), is kept too: it
-counts from your own value, and is in force and saved when the measurement ends. While the preset you
+counts from the value that comes back when the measurement ends (your own, or a server's that
+was in force), and is in force and saved from then on. While the preset you
 applied last is in force, "apply" also takes back a value of it that a
 server wrote over with the same number, so that it is saved; where you
 had set another number before the server did, it does not. An iPhone, an
