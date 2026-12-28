@@ -736,6 +736,8 @@ int Optimize_EndsGame(void);
 void Optimize_SpeedFromMenu(void);
 void Optimize_SetSpeedShow(void (*show)(void));
 int Optimize_StopSpeed(void);
+/* the settings that the measurement lends, by number, and what it gives each; NULL past the last, *value NULL: not lent */
+const char *Optimize_SpeedCvar(int i, const char **value);
 const char *Optimize_SpeedWhy(void);
 void Optimize_SetShow(void (*show)(void));
 int Optimize_View(vidoptres_in_t *in, const char *before[RTPRESET_MAXROWS], const char *after[RTPRESET_MAXROWS]);

@@ -1026,7 +1026,7 @@ mutant put-back-write 'no write line says whose the value is: src/client/cl_main
 mutant put-back-whole-write 'no write line says whose the value is: src/client/cl_main.c T_Whole_f 1' src/client/cl_main.c '
 { print } END { print "static void\nT_Whole_f(void)\n{\n\tCvar_PutBackWhole(\"t_a\", t_old, false, &t_own);\n}" }'
 mutant after-loan-writes 'no write line says whose the value is: src/client/cl_main.c T_Loan_f 2' src/client/cl_main.c '
-{ print } END { print "static void\nT_Loan_f(void)\n{\n\tCvar_SetAfterLoan(\"t_a\", t_old);\n\tCvar_PutBackAfterLoan(\"t_a\", t_old, 0, &t_own);\n}" }'
+{ print } END { print "static void\nT_Loan_f(void)\n{\n\tCvar_SetByPlayer(\"t_a\", t_old);\n\tCvar_PutBackAfterLoan(\"t_a\", t_old, 0, &t_own);\n}" }'
 mutant nobodys-write 'no write line says whose the value is: src/client/cl_main.c T_Limit_f 1' src/client/cl_main.c '
 { print } END { print "static void\nT_Limit_f(void)\n{\n\tCvar_SetByNobody(\"t_a\", t_old);\n}" }'
 mutant constant-write pass src/client/cl_main.c '

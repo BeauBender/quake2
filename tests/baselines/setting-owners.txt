@@ -10,10 +10,12 @@
 line src/client/cl_console.c Con_ToggleConsole_f Cvar_Set 2 "paused", by the command toggleconsole
 
 player-reads src/client/cl_keyboard.c Key_Event Cvar_SetByPlayer 2 Alt+Enter: the other one of what the player sees
+saves src/client/cl_keyboard.c Key_WriteBindings reads 1 whether the bindings are cleared first, which is not written
 
 lent src/client/cl_main.c CL_FixCvarCheats Cvar_Borrow 1 a fixed value of a multiplayer game, for a saved setting
 nobody src/client/cl_main.c CL_FixCvarCheats Cvar_SetByNobody 1 the same for one that is not saved
 derived src/client/cl_main.c CL_FixUpGender Cvar_SetFrom 3 "gender" out of the skin
+saves src/client/cl_main.c CL_Frame reads - the times of the frames for a log
 lent src/client/cl_main.c CL_GiveBackCheats Cvar_GiveBack 1 the fixed values of a multiplayer game, as it ends
 line src/client/cl_main.c CL_Pause_f Cvar_SetValue 2 "paused", by the command pause
 nobody src/client/cl_main.c CL_UpdateWindowedMouse Cvar_SetValue 2 known: the engine's state in a saved setting (fault 13 of the record)
@@ -29,6 +31,7 @@ nobody src/client/cl_screen.c SCR_RunConsole Cvar_SetByNobody 1 the lowest speed
 line src/client/cl_screen.c SCR_SizeDown_f Cvar_SetValue 1 the command sizedown
 line src/client/cl_screen.c SCR_SizeUp_f Cvar_SetValue 1 the command sizeup
 nobody src/client/cl_screen.c SCR_TouchPics ->value 1 known: a crosshair above 3 counts as 3; the text, and so config.cfg, keeps the player's number
+saves src/client/cl_view.c V_RenderView reads - the times of the frames for a log
 
 player src/client/input/sdl3.c IN_ApplyJoyPreset Cvar_SetValueByPlayer 1 the slider of the look speed
 back src/client/input/sdl3.c IN_JoySensitivityChanged Cvar_PutBack 1 the player's own speed, from under a server's
@@ -83,7 +86,7 @@ lent src/client/menu/optimize.c Opt_SpeedLook Cvar_GiveBack 2 what is measured, 
 lent src/client/menu/optimize.c Opt_Stop Cvar_GiveBack 1 "timedemo", for a run
 lent src/client/menu/optimize.c Optimize_Init Cvar_Borrow 4 four of the engine's own, for good: never saved
 
-player src/client/menu/qmenu.c Slider_DoSlide Cvar_SetValueByPlayer 1 the step of a slider, with the sign of the own number
+player-reads src/client/menu/qmenu.c Slider_DoSlide Cvar_SetValueByPlayer 1 the step of a slider, from the number that it shows, with the sign of the own number
 
 nobody src/client/menu/rtpreset.c RTP_Publish Cvar_Set 2 known: the text of side B for the renderer; held for good by Cvar_Borrow
 lent src/client/menu/rtpreset.c RTPreset_Init Cvar_Borrow 1 the same, for good: never saved
@@ -96,17 +99,19 @@ player src/client/menu/videomenu.c ApplyFilter Cvar_SetByPlayer 1 the item's own
 player src/client/menu/videomenu.c AskAnswer Cvar_SetByPlayer 1 the same, which the player keeps
 back src/client/menu/videomenu.c GfxRefused Cvar_PutBackAfterLoan 1 the settings from before the preset
 nobody src/client/menu/videomenu.c GfxRefused Cvar_Set 1 known: the player's own values for "go back to", saved; no server's line may write it
+saves src/client/menu/videomenu.c GfxRefused reads 2 the save itself, put back as it was, and what a row waits with, which is compared
 nobody src/client/menu/videomenu.c GfxRestore Cvar_Set 1 known: the player's own values for "go back to", saved; no server's line may write it
+saves src/client/menu/videomenu.c GfxRestore reads 1 the save itself, which it empties
 nobody src/client/menu/videomenu.c GfxSave Cvar_Set 1 known: the player's own values for "go back to", saved; no server's line may write it
-player-reads src/client/menu/videomenu.c GfxWrite Cvar_SetAfterLoan 1 the number of the preset; what is read is compared with it
+saves src/client/menu/videomenu.c GfxSave reads 1 the save itself, whose older part stays; the rows come from Cvar_OwnString
+player-reads src/client/menu/videomenu.c GfxWrite Cvar_SetByPlayer 1 the number of the preset; what is read is compared with it
 player src/client/menu/videomenu.c ItemWrite Cvar_SetValueByPlayer 1 the item's own value
-player-reads src/client/menu/videomenu.c MineLeave Cvar_SetAfterLoan 1 the choices of the page, again as it is left: the own value under a server's, never the one over it
+player-reads src/client/menu/videomenu.c MineLeave Cvar_SetByPlayer 1 the choices of the page, again as it is left: the own value under a server's, never the one over it
 back src/client/menu/videomenu.c OptRun Cvar_SetBack 1 the target of the field, not edited
 player src/client/menu/videomenu.c OptRun Cvar_SetByPlayer 1 the target that the player typed
 player src/client/menu/videomenu.c OptWriteRank Cvar_SetByPlayer 1 the order of the row's words
 player src/client/menu/videomenu.c PerfDisplayChanged Cvar_SetValueByPlayer 2 the two settings of one row
-back src/client/menu/videomenu.c PutBack Cvar_PutBackWhole 1 what an item's value took the place of
-back src/client/menu/videomenu.c PutBack Cvar_SetValue 1 known: it makes the text of the number; Cvar_PutBackWhole, two lines on, gives the owner and the own value
+back src/client/menu/videomenu.c PutBack Cvar_PutBackAfterLoan 1 what an item's value took the place of
 player src/client/menu/videomenu.c RTWrite Cvar_SetByPlayer 1 the row that the player moved
 player src/client/menu/videomenu.c RowChanged Cvar_SetValueByPlayer 1 the view that the row names
 player src/client/menu/videomenu.c RowPairWrite Cvar_SetByPlayer 1 the row that moved, beside the own number of the other one
@@ -149,14 +154,17 @@ nobody src/client/vid/vid.c VID_LoadRenderer ri.Cvar_SetValue 1 which function t
 line src/client/vid/vid.c VID_ReplaySetCvar Cvar_Set 1 the lines of a recorded run of the pins, which has no connection and saves nothing
 nobody src/client/vid/vid.c VID_TakeOverGL3 Cvar_Set 1 known: the mark that the old settings were taken over, saved; no server's line may write it
 derived src/client/vid/vid.c VID_TakeOverGL3 Cvar_SetFrom 1 Metal's setting out of the old renderer's
+saves src/common/clientserver.c Com_VPrintf reads - the console's text for its log
 
 line src/common/cmdparser.c Cbuf_SetCvarHeld Cvar_Set 1 "game" back to the player's, by Cvar_RestoreGame, in a line of its own (CBUF_HELD)
 
 derived src/common/filesystem.c FS_BuildGameSpecificSearchPath Cvar_FullSet 3 known: "gamedir" out of "game", and the base game's name as none; Cvar_GameChanges, before it, keeps the owner of "game"
 
 nobody src/common/frame.c Qcommon_Frame Cvar_SetByNobody 2 the limits of the two frame rates
+saves src/common/frame.c Qcommon_Frame reads - the times of the frames for a log
 
 line src/server/sv_cmd.c SV_Gamemode_f Cvar_Set 9 the three kinds of game, by the command gamemode
+saves src/server/sv_cmd.c SV_ServerRecord_f reads 1 the game directory in force, for the demo that is recorded in it
 line src/server/sv_cmd.c SV_SetMaster_f Cvar_Set 1 "public", by the command setmaster
 
 module src/server/sv_game.c PF_CvarForceSet Cvar_SetByGame 1 gi.cvar_forceset
@@ -170,5 +178,6 @@ nobody src/server/sv_init.c SV_SpawnServer Cvar_Set 1 known: "paused" is the eng
 line src/server/sv_init.c SV_StartMap Cvar_Set 4 the level after the one that the line names
 
 server src/server/sv_save.c SV_Loadgame_f Cvar_SavedAdd 1 a savegame's settings, which cvar.c marks as both's (TEXT_BOTH)
+saves src/server/sv_save.c SV_WriteServerFile reads 3 the settings of the running game, as a savegame has always held them
 
 nobody src/server/sv_user.c SV_Nextserver Cvar_Set 1 known: the level that was started, taken out; no server's line may write it

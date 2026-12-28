@@ -1516,3 +1516,41 @@ TEST(cvar_borrowed_keeps_what_the_server_replaced)
 		T_CHECK(found);
 	}
 }
+
+/* FIX548: the player's choice over a value that the engine derived from a server's is taken back while the cvar is lent (a
+   preset whose restart fails, say): the own value under it is in config.cfg again, during the loan and after it */
+TEST(cvar_put_back_in_a_loan_keeps_what_is_saved)
+{
+	char path[512];
+	cvar_own_t own;
+	int whose;
+
+	cs_setup();
+	Cvar_Get("t_cs_lfrom", "1", CVAR_ARCHIVE);
+	Cvar_Get("t_cs_lown", "mine", CVAR_ARCHIVE);
+	Cbuf_AddServerText("set t_cs_lfrom 2\n");
+	Cbuf_Execute();
+	Cvar_SetFrom("t_cs_lown", "theirs", "t_cs_lfrom");
+	T_EQ_STR(Cvar_AfterLoan("t_cs_lown", &whose, &own), "theirs");
+	T_CHECK(own.saved);
+	Cvar_SetByPlayer("t_cs_lown", "first");
+	Cvar_Borrow("t_cs_lown", "lent");
+	Cvar_SetByPlayer("t_cs_lown", "chosen");
+	T_EQ_STR(Cvar_VariableString("t_cs_lown"), "lent");
+	T_EQ_STR(Cvar_OwnString("t_cs_lown"), "chosen");
+	Cvar_PutBackAfterLoan("t_cs_lown", "theirs", whose, &own);
+	for (int over = 0; over < 2; over++)
+	{
+		if (over)
+		{
+			Cvar_GiveBack("t_cs_lown");
+			T_EQ_STR(Cvar_VariableString("t_cs_lown"), "theirs");
+		}
+		Com_sprintf(path, sizeof(path), "%s/config_l.cfg", FS_Gamedir());
+		remove(path);
+		Cvar_WriteVariables(path);
+		T_CHECK(file_has(path, "set t_cs_lown \"mine\""));
+	}
+	remove(path);
+	cs_teardown();
+}

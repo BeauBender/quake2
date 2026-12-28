@@ -1607,7 +1607,7 @@ Cvar_FullSet(const char *var_name, const char *value, int flags)
 	return var;
 }
 
-static void
+void
 Cvar_NumberText(char *val, int size, float value)
 {
 	/* only a value that an int holds is cast: "nan" is not one */
@@ -1745,13 +1745,22 @@ Cvar_PutBackWhole(const char *var_name, const char *value, int whose, const cvar
  * Cvar_Set: no key was pressed, and the server owns what its line writes.
  * A write that was refused, or that waits latched, leaves the old value in
  * the cvar, and so its mark too, until the cvar takes the one that waits.
+ * One that the engine has lent takes it once that is over, as it does a typed
+ * one (Cvar_WaitsForGiveBack), and Cvar_AfterLoan has it till then (FIX548).
  */
 static void
 Cvar_SetChosen(const char *var_name, const char *value, qboolean force)
 {
+	static const cvar_own_t none;
+	const cvar_borrowed_t *b = *Cvar_FindBorrowed(Cvar_CheckReplacement(var_name, false));
+
 	if (Cbuf_ExecutingServerText())
 	{
 		Cvar_Set2(var_name, value, force);
+	}
+	else if (b && b->value)
+	{
+		Cvar_PutBackAfterLoan(var_name, value, TEXT_PLAYER, &none);
 	}
 	else
 	{
@@ -1782,11 +1791,10 @@ Cvar_SetValueByPlayer(const char *var_name, float value)
 }
 
 /*
- * The three for a choice that may come while the engine has lent the cvar
- * (FIX544): what it holds once that is given back, with its writer and the own
- * value under it, and a write of that. The value in force stays the borrower's.
- * With nothing lent they are Cvar_VariableString, Cvar_PutBackWhole and
- * Cvar_SetByPlayer. whose and own may be NULL.
+ * What a cvar holds once the engine has given it back, with its writer and the
+ * own value under it, and a write of all three (FIX544). The value in force
+ * stays the borrower's. With nothing lent they are Cvar_VariableString and
+ * Cvar_PutBackWhole. whose and own may be NULL.
  */
 const char *
 Cvar_AfterLoan(const char *var_name, int *whose, cvar_own_t *own)
@@ -1822,22 +1830,6 @@ Cvar_PutBackAfterLoan(const char *var_name, const char *value, int whose, const 
 	b->replaced = Cvar_CopyString(b->replaced, own->value);
 	b->owner = Cvar_KeptOwner(whose);
 	b->kept = own->saved;
-}
-
-void
-Cvar_SetAfterLoan(const char *var_name, const char *value)
-{
-	const cvar_own_t none = { "", false };
-	const cvar_borrowed_t *b = *Cvar_FindBorrowed(Cvar_CheckReplacement(var_name, false));
-
-	if (b && b->value && !Cbuf_ExecutingServerText())
-	{
-		Cvar_PutBackAfterLoan(var_name, value, TEXT_PLAYER, &none);
-	}
-	else
-	{
-		Cvar_SetByPlayer(var_name, value);
-	}
 }
 
 /*
@@ -1945,15 +1937,17 @@ float
 Cvar_PlayersNumber(const char *var_name)
 {
 	const cvar_t *var = Cvar_FindVar(var_name);
-	const char *replaced = Cvar_ServerReplaced(var_name);
+	const char *own = Cvar_OwnString(var_name);
+	int whose;
 
 	if (!var)
 	{
 		return 0;
 	}
 
-	return !Cvar_ServerWrote(var_name) ? var->value :
-		(float)strtod(replaced[0] ? replaced : var->default_string, (char **)NULL);
+	Cvar_AfterLoan(var_name, &whose, NULL);
+
+	return (float)strtod((whose && !own[0]) ? var->default_string : own, (char **)NULL);
 }
 
 /*
