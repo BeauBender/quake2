@@ -260,7 +260,7 @@ static SDL_Joystick *imu_joystick = NULL;	// gyro "joystick"
 #define IMU_JOY_AXIS_GYRO_ROLL 3
 #endif
 
-// To ignore SDL_EVENT_JOYSTICK_ADDED at game init. Allows for hot plugging of gamepad afterwards.
+// The countdown of the start: SDL_EVENT_JOYSTICK_ADDED comes then for the joysticks IN_Init has looked at, too.
 static qboolean first_init = true;
 
 // Countdown of calls to IN_Update(), needed for controller init and gyro calibration
@@ -268,6 +268,13 @@ static unsigned short int updates_countdown = 30;
 
 // Reason for the countdown
 static updates_countdown_reasons countdown_reason = REASON_CONTROLLERINIT;
+
+// A joystick came that IN_Controller_Init has not looked at: it looks again when the countdown ends (FIX331)
+static qboolean pad_waits = false;
+
+// The joysticks that IN_Controller_Init looked at last, as SDL listed them
+static SDL_JoystickID *pads_seen = NULL;
+static int num_pads_seen = 0;
 
 // Flick Stick
 #define FLICK_TIME 100		// time it takes for a flick to execute, in ms
@@ -620,6 +627,9 @@ IN_TranslateScancodeToQ2Key(SDL_Scancode sc)
 
 static void IN_Controller_Init(qboolean notify_user);
 static void IN_Controller_Shutdown(qboolean notify_user);
+static void IN_PadAdded(SDL_JoystickID id);
+static void IN_PadRemoved(SDL_JoystickID id);
+static void IN_PadCountdownEnds(void);
 #ifdef YQ2_INPUT_PROBE
 static void IN_Probe_Frame(void);
 static int probe_nokbd;	/* FIX382: in_probe nokbd 1 hides the simulator's keyboard from the touch controls */
@@ -1161,7 +1171,7 @@ IN_TouchShown(void)
 	int keyboard = 0;
 
 	/* a controller was plugged in: the swap comes when the countdown of IN_Update ends */
-	const int coming = !first_init && updates_countdown && countdown_reason == REASON_CONTROLLERINIT;
+	const int coming = pad_waits && updates_countdown && countdown_reason == REASON_CONTROLLERINIT;
 
 #if defined(__APPLE__) && TARGET_OS_IOS
 	keyboard = (IN_Devices() & INDEV_KEYBOARD) != 0;
@@ -1936,11 +1946,7 @@ IN_Update(void)
 				{
 					break;
 				}
-				if (controller && event.gdevice.which == SDL_GetJoystickID(SDL_GetGamepadJoystick(controller))) {
-					Cvar_SetValue("paused", 1);
-					IN_Controller_Shutdown(true);
-					IN_Controller_Init(false);
-				}
+				IN_PadRemoved(event.gdevice.which);
 				break;
 
 			case SDL_EVENT_JOYSTICK_ADDED :
@@ -1949,19 +1955,7 @@ IN_Update(void)
 				{
 					break;
 				}
-				// a physical device is preferred over the touch controls: look again
-				if (!controller || (touch_in_use && event.jdevice.which != touch_joy_id)
-#if defined(__APPLE__) && (TARGET_OS_TV || (defined(TARGET_OS_VISION) && TARGET_OS_VISION && TARGET_OS_SIMULATOR))
-					/* and a gamepad over the tvOS simulator's own */
-					|| (IN_IsTVSimulatorPad(SDL_GetJoystickID(SDL_GetGamepadJoystick(controller)))
-						&& !IN_IsTVSimulatorPad(event.jdevice.which))
-#endif
-					)
-				{
-					// This should be lower, but some controllers just don't want to get detected by the OS
-					updates_countdown = 100;
-					countdown_reason = REASON_CONTROLLERINIT;
-				}
+				IN_PadAdded(event.jdevice.which);
 				break;
 
 			case SDL_EVENT_JOYSTICK_BATTERY_UPDATED :
@@ -2039,15 +2033,7 @@ IN_Update(void)
 			switch (countdown_reason)
 			{
 				case REASON_CONTROLLERINIT:
-					if (!first_init)
-					{
-						IN_Controller_Shutdown(false);
-						IN_Controller_Init(true);
-					}
-					else
-					{
-						first_init = false;
-					}
+					IN_PadCountdownEnds();
 					break;
 
 				case REASON_GYROCALIBRATION:	// finish and save calibration
@@ -3482,6 +3468,28 @@ IN_GameController_Verify_Init_Complete(void)
 #endif	// NO_SDL_GYRO
 
 /*
+ * A controller's name for the console, up to its first control character: the name is the device's own, and a line
+ * break in it would begin a line that looks like one of ours.
+ */
+static const char *
+IN_PadName(const char *name)
+{
+	static char shown[128];
+	const byte *c = (const byte *)(name ? name : "");
+	size_t n = 0;
+
+	/* 0xc2 and up to 0x9f are the control characters above ASCII */
+	while (n < sizeof(shown) - 1 && c[n] >= ' ' && c[n] != 0x7f && !(c[n] == 0xc2 && c[n + 1] < 0xa0))
+	{
+		shown[n] = c[n];
+		n++;
+	}
+
+	shown[n] = '\0';
+	return shown;
+}
+
+/*
  * Game Controller initialization
  */
 static void
@@ -3507,14 +3515,39 @@ IN_Controller_Init(qboolean notify_user)
 		}
 	}
 
-	const SDL_JoystickID *joysticks = SDL_GetJoysticks(&numjoysticks);
+	SDL_JoystickID *joysticks = SDL_GetJoysticks(&numjoysticks);
+
+	// kept until the next look, for IN_PadAdded
+	SDL_free(pads_seen);
+	pads_seen = joysticks;
+	num_pads_seen = joysticks ? numjoysticks : 0;
 
 	if (joysticks != NULL)
 	{
 		Com_Printf ("%i joysticks were found.\n", numjoysticks);
 	}
 
-	// A physical gamepad is preferred over the touch controls
+	if (numjoysticks == 0)
+	{
+		joystick_haptic = SDL_OpenHapticFromMouse();
+		IN_Haptic_Prepare();
+		return;
+	}
+
+	if (touch_joy_id && numjoysticks == 1 && joysticks[0] == touch_joy_id)
+	{
+		Com_Printf("No controller is connected, only the touch controls are there.\n");
+	}
+
+	for (const char* rawPath = FS_GetNextRawPath(NULL); rawPath != NULL; rawPath = FS_GetNextRawPath(rawPath))
+	{
+		snprintf(controllerdb, MAX_OSPATH, "%s/gamecontrollerdb.txt", rawPath);
+		int nummappings = SDL_AddGamepadMappingsFromFile(controllerdb);
+		if (nummappings > 0)
+			Com_Printf ("%d mappings loaded from gamecontrollerdb.txt\n", nummappings);
+	}
+
+	// A physical gamepad is preferred over the touch controls, one that only the mappings above know too
 	bool physical = false;
 
 	for (i = 0; joysticks != NULL && i < numjoysticks; i++)
@@ -3537,23 +3570,6 @@ IN_Controller_Init(qboolean notify_user)
 		}
 	}
 #endif
-
-	if (numjoysticks == 0)
-	{
-		joystick_haptic = SDL_OpenHapticFromMouse();
-		IN_Haptic_Prepare();
-
-		SDL_free((void *)joysticks);
-		return;
-	}
-
-	for (const char* rawPath = FS_GetNextRawPath(NULL); rawPath != NULL; rawPath = FS_GetNextRawPath(rawPath))
-	{
-		snprintf(controllerdb, MAX_OSPATH, "%s/gamecontrollerdb.txt", rawPath);
-		int nummappings = SDL_AddGamepadMappingsFromFile(controllerdb);
-		if (nummappings > 0)
-			Com_Printf ("%d mappings loaded from gamecontrollerdb.txt\n", nummappings);
-	}
 
 	if (joy_num > numjoysticks) joy_num = 1;
 	joy_num--;
@@ -3584,7 +3600,7 @@ IN_Controller_Init(qboolean notify_user)
 		const char* joystick_name = SDL_GetJoystickName(joystick);
 		const size_t name_len = strlen(joystick_name);
 
-		Com_Printf ("Trying joystick %d, '%s'\n", i+1, joystick_name);
+		Com_Printf ("Trying joystick %d, '%s'\n", i+1, IN_PadName(joystick_name));
 
 		// Ugly hack to detect IMU-only devices - works for Switch controllers at least
 		if ( name_len > 6 && strstr(joystick_name + name_len - 6, "IMU") )
@@ -3606,7 +3622,7 @@ IN_Controller_Init(qboolean notify_user)
 			Com_Printf ("To identify joystick as Gamepad, provide its config by either:\n"
 				" * Putting 'gamecontrollerdb.txt' file in your game directory.\n"
 				" * Or setting SDL_GAMECONTROLLERCONFIG environment variable. E.g.:\n");
-			Com_Printf ("SDL_GAMECONTROLLERCONFIG='%s,%s,leftx:a0,lefty:a1,rightx:a2,righty:a3,back:b1,...'\n", joystick_guid, joystick_name);
+			Com_Printf ("SDL_GAMECONTROLLERCONFIG='%s,%s,leftx:a0,lefty:a1,rightx:a2,righty:a3,back:b1,...'\n", joystick_guid, IN_PadName(joystick_name));
 		}
 
 		SDL_CloseJoystick(joystick);
@@ -3628,7 +3644,7 @@ IN_Controller_Init(qboolean notify_user)
 
 			if (touch_joy_id)
 			{
-				Com_Printf("Gamepad in use: '%s'%s\n", SDL_GetGamepadName(controller),
+				Com_Printf("Gamepad in use: '%s'%s\n", IN_PadName(SDL_GetGamepadName(controller)),
 					touch_in_use ? "" : ", the touch controls are idle.");
 			}
 
@@ -3663,8 +3679,6 @@ next_joy:
 	}
 	while (i != joy_num);
 
-	SDL_free((void *)joysticks);
-
 	/* a physical controller with no binding of the person's gets the defaults (TASK333) */
 	if (controller)
 	{
@@ -3675,6 +3689,76 @@ next_joy:
 	IN_GamepadConfirm_Changed();
 	IN_GamepadTrigger_Changed();
 	IN_InitGyro();
+}
+
+/* Joysticks that come and go, down to IN_PadCountdownEnds: the unit tests build this part, IN_Controller_Init,
+   IN_Controller_Shutdown, IN_PadName and IN_TouchShown (pad_plug.inc, Makefile) */
+static qboolean
+IN_PadSeen(SDL_JoystickID id)
+{
+	for (int i = 0; i < num_pads_seen; i++)
+	{
+		if (pads_seen[i] == id)
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+/*
+ * SDL has a joystick more. The gamepad in use stays, but a physical one is preferred over the touch controls: then
+ * IN_Controller_Init looks again when the countdown ends. In the countdown of the start that is only for one it has not
+ * looked at yet: iOS lists no controller at the first question and tells of a paired one shortly after it (FIX331).
+ */
+static void
+IN_PadAdded(SDL_JoystickID id)
+{
+	const qboolean seen = IN_PadSeen(id);
+
+	if (!seen && id != touch_joy_id)
+	{
+		Com_Printf("Controller connected: '%s'\n", IN_PadName(SDL_GetJoystickNameForID(id)));
+	}
+
+	if (!controller || (touch_in_use && id != touch_joy_id)
+#if defined(__APPLE__) && (TARGET_OS_TV || (defined(TARGET_OS_VISION) && TARGET_OS_VISION && TARGET_OS_SIMULATOR))
+		/* and a gamepad over the tvOS simulator's own */
+		|| (IN_IsTVSimulatorPad(SDL_GetJoystickID(SDL_GetGamepadJoystick(controller))) && !IN_IsTVSimulatorPad(id))
+#endif
+		)
+	{
+		// This should be lower, but some controllers just don't want to get detected by the OS
+		updates_countdown = 100;
+		countdown_reason = REASON_CONTROLLERINIT;
+		pad_waits |= !first_init || !seen;
+	}
+}
+
+/* The gamepad in use is gone: the game pauses, and another one, or the touch controls, is in use at once. */
+static void
+IN_PadRemoved(SDL_JoystickID id)
+{
+	if (controller && id == SDL_GetJoystickID(SDL_GetGamepadJoystick(controller)))
+	{
+		Cvar_SetValue("paused", 1);
+		IN_Controller_Shutdown(true);
+		IN_Controller_Init(false);
+	}
+}
+
+static void
+IN_PadCountdownEnds(void)
+{
+	first_init = false;
+
+	if (pad_waits)
+	{
+		pad_waits = false;
+		IN_Controller_Shutdown(false);
+		IN_Controller_Init(true);
+	}
 }
 
 /* The speeds of joy_sensitivity, down to IN_MatchJoyPreset: the unit tests build this part (joy_preset.inc, Makefile) */
@@ -3854,8 +3938,8 @@ IN_MatchJoyPreset(void)
  * hands, since simctl cannot press a controller button.
  *   in_probe pad                  attaches an SDL virtual gamepad, which
  *                                 the engine finds as any controller
- *                                 plugged in after the start (refused
- *                                 while first_init is set)
+ *                                 plugged in after the start
+ *   in_probe pad off              detaches it, as one that is turned off
  *   in_probe button <name> <0|1>  presses or releases its button (SDL's
  *                                 names: a, b, x, y, start, dpup, ...)
  *   in_probe axis <name> <value>  moves its axis (leftx, righty, ...)
@@ -3968,13 +4052,12 @@ IN_Probe_f(void)
 		SDL_VirtualJoystickDesc desc;
 		SDL_JoystickID id;
 
-		/* a device added in the start's first updates is taken as one that
-		   was there at start (IN_Controller_Init opened those): when the
-		   countdown runs out with first_init still set, nothing is opened.
-		   A pad is attached after it, as a person plugs one in. */
-		if (first_init)
+		if (!strcmp(Cmd_Argv(2), "off"))
 		{
-			Com_Printf("in_probe: pad not attached: the start's controller countdown is not over, try again later\n");
+			id = probe_joy ? SDL_GetJoystickID(probe_joy) : 0;
+			SDL_CloseJoystick(probe_joy);
+			probe_joy = NULL;
+			Com_Printf("in_probe: pad %s\n", id && SDL_DetachVirtualJoystick(id) ? "detached" : "not there");
 			return;
 		}
 
@@ -4234,7 +4317,7 @@ IN_Probe_f(void)
 	}
 	else
 	{
-		Com_Printf("Usage: in_probe pad|pads|button <name> <0|1>|axis <name> <value>|key <name> <0|1>|state|"
+		Com_Printf("Usage: in_probe pad [off]|pads|button <name> <0|1>|axis <name> <value>|key <name> <0|1>|state|"
 				"mark|expect <field> <what>|bound <key>|script <file>\n");
 	}
 }
@@ -4436,6 +4519,9 @@ IN_Shutdown(void)
 
 	IN_Controller_Shutdown(false);
 	IN_TouchDetach();
+	SDL_free(pads_seen);
+	pads_seen = NULL;
+	num_pads_seen = 0;
 
 	const Uint32 subsystems = SDL_INIT_GAMEPAD | SDL_INIT_JOYSTICK | SDL_INIT_HAPTIC | SDL_INIT_EVENTS;
 	if (SDL_WasInit(subsystems) == subsystems)

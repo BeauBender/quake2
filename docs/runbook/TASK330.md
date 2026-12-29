@@ -33,8 +33,8 @@ control is released, and a finger already on the glass presses nothing when the 
 - **A controller that is plugged in** takes over after a countdown of 100 updates. The controls go at once
   (`pad_coming`), while the touch pad is still open: SDL sends button events only for an open gamepad
   (`S/joystick/SDL_gamepad.c:475`) and closing one sends none (`:4303`), so a trigger held through the swap would
-  have kept firing. In the first countdown after the start the engine opens nothing (`first_init`, #1133), and the
-  controls stay.
+  have kept firing. In the first countdown after the start the engine opened nothing and the controls stayed, until
+  [FIX331](FIX331.md): a controller that comes in it is one that is plugged in.
 - **A stick's return to rest** is dropped by `IN_Update` in a menu or a pause. Hidden controls send no later one,
   so `IN_TouchSend` rests the sticks itself.
 - A pin run (FIX48) asks for no keyboard and draws what it drew.

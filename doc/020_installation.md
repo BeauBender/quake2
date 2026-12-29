@@ -1064,6 +1064,9 @@ Back, and its items can be tapped. A physical controller is used instead of
 them, and then they are not drawn anywhere and a tap does nothing. Both
 count from the moment they are connected, at the start or later, and the
 controls come back without a restart when the last of them is disconnected.
+A controller is in use about two seconds after it is connected. The console
+says which one: `Gamepad in use: '<name>', the touch controls are idle.`, or
+`No controller is connected, only the touch controls are there.`
 A control that is held when they go is released, and a finger that is down
 when they come back has to be lifted first.
 
