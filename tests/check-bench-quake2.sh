@@ -17,8 +17,10 @@
 #     only;
 #   - a full-screen case has game_mode=1, or one line "# no game_mode=1: <why>"
 #     in its file, and not both (TASK373);
-#   - a case with display sync off runs at the engine's own pace or ends with
-#     its demo, and one judged by presented_rate runs at that pace (FIX107);
+#   - with display sync off a case runs at the engine's own pace or ends with
+#     its demo, and there one judged by presented_rate runs at that pace; a
+#     run whose demo was not there, broke off or ended before the TERM is
+#     refused (FIX107);
 #   - a key on the first line of a long text (FIX441): read with nothing on
 #     the standard error, also where a write to a left pipe is reported;
 #   - the settings refusals: an unknown word, a bad value, a word given
@@ -319,8 +321,8 @@ gs_test gs-window-needs 1 'bundle=1 game_mode=1'
 # timedemo: the engine draws as fast as it can, and after the demo's end it
 # goes on with the console until the TERM (FIX107). So a case with vsync=0
 # runs at the engine's own pace (pace=own) or ends with its demo
-# (cvar.nextdemo=quit), and one whose metric is presented_rate, which is
-# counted over seconds, has pace=own.
+# (cvar.nextdemo=quit), and one with vsync=0 whose metric is presented_rate,
+# which is counted over seconds, has pace=own.
 pace_holds() {
 	case " $1 " in
 	*' vsync=1 '* | *' pace=own '*) return 0 ;;
@@ -586,7 +588,9 @@ echo "Loading library: game.dylib"
 [ -n "${FAKE_NORT:-}" ] || echo "Metal supportsRaytracing: yes, supportsRaytracingFromRender: yes"
 echo "ref_metal: MetalFX supportsDevice: spatial yes, temporal ${FAKE_TEMPORAL:-yes}, temporal denoised no, frame interpolator no (r_metalfx_modes 7)"
 [ -z "${FAKE_EXIT:-}" ] || exit "$FAKE_EXIT"
+[ "${FAKE_DEMO:-}" != ended ] || echo "==== ShutdownGame ===="
 while [ -z "${standin_term:-}" ]; do sleep 0.1; done
+[ "${FAKE_DEMO:-}" = ended ] || echo "==== ShutdownGame ===="
 [ "${FAKE_TD:-}" != late ] || echo "543 frames, 57.8 seconds: 9.4 fps"
 echo "ref_metal: metal_stats: 10 frames, 2 without a drawable, 0 skipped, 0 failed command buffers, 0 readbacks"
 EOF
@@ -727,6 +731,49 @@ for d in 543:1 688:0 689:0 543:0:prewarm; do
 	[ "$_dr" -eq "$_dw" ] || bad "frames=688, ${_dk:-timed}, a demo of $_dn frames: status $_dr, not $_dw: $(cat "${T:?}/run.err")"
 	[ "$_dw" -eq 0 ] || grep -q 'ended after 543 frames, and the case says that the demo has 688' "${T:?}/run.err" || bad "the frames missing are not said: $(cat "${T:?}/run.err")"
 done
+# pace=own (FIX107): the demo is still playing at the TERM. The lines are the engine's, from a demo that is
+# not there, one that breaks off, one that ended first and one that plays on: its game says ShutdownGame when
+# the demo ends, and at the quit when it does not. An error is refused for both paces: a timedemo that breaks
+# off prints its timedemo line. A pre-warm piece is not asked.
+demo_test() { # says what is wrong
+	_dt_n=0
+	for _dt_p in own timedemo; do
+		mkcase "demo-$_dt_p" "renderer=metal size=640x480 vsync=0 seconds=8 pace=$_dt_p"
+	done
+	# <name>|<pace>|<kind>|<what the refusal says, or - when it passes>|<the log after the library's line>
+	while IFS='|' read -r _dt_c _dt_p _dt_k _dt_w _dt_l; do
+		_dt_n=$((_dt_n + 1))
+		{ echo 'Loading library: ref_metal.dylib' && printf "$_dt_l"; } > "${T:?}/demo.log"
+		_dt_rc=0
+		q2h "${T:?}/demo-$_dt_p.case" q2_check_log "${T:?}/demo.log" "$_dt_k" 2> "${T:?}/demo.err" || _dt_rc=1
+		case $_dt_w.$_dt_rc in
+		-.0) ;;
+		-.1) echo "$_dt_c, $_dt_p: refused: $(cat "${T:?}/demo.err")" && return 1 ;;
+		*.0) echo "$_dt_c, $_dt_p: accepted" && return 1 ;;
+		*) grep -q "$_dt_w" "${T:?}/demo.err" || { echo "$_dt_c, $_dt_p: refused without '$_dt_w': $(cat "${T:?}/demo.err")" && return 1; } ;;
+		esac
+	done <<- 'EOF'
+		playing|own|timed|-|Map: base2\nbench: quake2: TERM after 8 s\n\n----------- shutting down ----------\n==== ShutdownGame ====\n
+		missing|own|timed|met an error before the TERM.*ERROR: Couldn't open demos/nosuch.dm2|********************\nERROR: Couldn't open demos/nosuch.dm2\n********************\n==== ShutdownGame ====\nbench: quake2: TERM after 8 s\n
+		missing-joined|own|timed|met an error before the TERM.*gpu_ms 1.0ERROR: Couldn't open demos/nosuch.dm2|ref_metal: gpu_ms 1.0ERROR: Couldn't open demos/nosuch.dm2\nbench: quake2: TERM after 8 s\n==== ShutdownGame ====\n
+		broken|own|timed|met an error before the TERM.*Illegible server message|********************\nERROR: CL_ParseServerMessage: Illegible server message\n********************\n==== ShutdownGame ====\nbench: quake2: TERM after 8 s\n
+		broken|timedemo|timed|met an error before the TERM.*Illegible server message|********************\nERROR: CL_ParseServerMessage: Illegible server message\n********************\n==== ShutdownGame ====\n300 frames, 0.1 seconds: 3000.0 fps\nbench: quake2: TERM after 8 s\n
+		ended|own|timed|the demo ended before the TERM (seconds=8)|Map: base1\n==== ShutdownGame ====\nServer was killed.\nServer disconnected\nbench: quake2: TERM after 8 s\n\n----------- shutting down ----------\n
+		ended|timedemo|timed|-|Map: base1\n689 frames, 0.1 seconds: 6890.0 fps\n==== ShutdownGame ====\nServer was killed.\nbench: quake2: TERM after 8 s\n
+		no-game|own|timed|no demo was playing at the TERM (seconds=8)|bench: quake2: TERM after 8 s\n\n----------- shutting down ----------\n
+		quit-first|own|timed|the demo ended before the TERM (seconds=8)|Map: base2\n\n----------- shutting down ----------\n==== ShutdownGame ====\n
+		late-error|own|timed|-|Map: base2\nbench: quake2: TERM after 8 s\n==== ShutdownGame ====\nERROR: at the quit\n
+		ended|own|prewarm|-|==== ShutdownGame ====\nbench: quake2: TERM after 8 s\n
+	EOF
+	[ "$_dt_n" -eq 11 ] || { echo "$_dt_n cases were run, not 11" && return 1; }
+}
+demo_test > "${T:?}/demo.why" || bad "a demo that did not play to the TERM: $(cat "${T:?}/demo.why")"
+mkcase ownrun 'renderer=metal size=640x480 vsync=0 seconds=1 pace=own'
+if run_fake "${T:?}/ownrun.case" FAKE_DEMO=ended > /dev/null; then
+	bad "a run whose demo ended before the TERM was accepted"
+elif ! grep -q 'the demo ended before the TERM (seconds=1)' "${T:?}/run.err"; then
+	bad "a demo that ended before the TERM is refused without saying so: $(cat "${T:?}/run.err")"
+fi
 # fullscreen=1: the engine's last mode line must say vid_fullscreen 1; a window, or no line, is refused
 mkcase fsrun 'renderer=metal size=640x480 vsync=0 seconds=1 pace=own fullscreen=1'
 run_fake "${T:?}/fsrun.case" FAKE_FS=1 > /dev/null || bad "a full screen run whose engine made a full screen window failed: $(cat "${T:?}/run.err")"
@@ -1904,6 +1951,30 @@ for mu in 's/\[ "\${2:-}" != prewarm \] \&\& \[ "\$(q2_word pace)" != own \] \&\
 	else
 		bad "the mutant (${mu#*@}) passed the refusal cases"
 	fi
+done
+# the demo mutants (FIX107), <sed>@<what>@<the fault demo_test must say>
+for mu in 's/if (ended) print "ended"$/if (0) print "ended"/@a demo that ended is not refused@ended, own: refused without' \
+	's/else if (!up) print "none"/else if (0) print "none"/@no sign of a game is not refused@no-game, own: accepted' \
+	's/(\/^ERROR: \/ || /(/@an error block not refused@broken, own: refused without' \
+	's/ || \/Couldn\.t open demos\\\/\/)/)/@a joined line not read@missing-joined, own: accepted' \
+	's/{ t = 1; next } # the TERM/{ next } # the TERM/@the TERM line passed over for the demo@playing, own: refused' \
+	's/if (f || own != "own") exit/if (f) exit/@a timedemo asked to play on@ended, timedemo: refused' \
+	's/\[ "\${2:-}" = prewarm \] || q2_check_demo/q2_check_demo/@a pre-warm piece asked@ended, own: refused'; do
+	_mr=${mu#*@}
+	_mw=${_mr#*@}
+	sed "${mu%%@*}" "$REAL/adapters/quake2.sh" > "$M/adapters/quake2.sh"
+	if cmp -s "$REAL/adapters/quake2.sh" "$M/adapters/quake2.sh"; then
+		bad "the demo mutant (${_mr%%@*}) did not apply"
+		continue
+	fi
+	Q2H_ROOT=$M
+	export Q2H_ROOT
+	if demo_test > "${T:?}/mut.why" || ! grep -qF "$_mw" "${T:?}/mut.why"; then
+		bad "the demo mutant (${_mr%%@*}) was not caught with '$_mw': $(cat "${T:?}/mut.why")"
+	else
+		echo "$me: mutant (${_mr%%@*}): caught by the demo cases ($_mw)"
+	fi
+	unset Q2H_ROOT
 done
 # the judge mutants (FIX372), <sed>@<what>@<the fault the tests must say>: the call dropped, the line passed
 # over, every log without a scenario passed, fallback= not read, read as one line, today's scenario in

@@ -989,9 +989,11 @@ and the pass reads about twice its time, varying between runs. With
 display sync off nothing paces a timedemo, and after the demo the engine
 draws the console as fast as it can until the run ends. So a case with
 `vsync=0` has `pace=own`, or `cvar.nextdemo=quit`, which ends the run with
-the demo; `tests/check-bench-quake2.sh` refuses any other
-(`docs/runbook/FIX107.md`). The reproductions of each family against its
-card are in `docs/runbook/TASK154.md`.
+the demo and does not go with `metric=presented_rate`;
+`tests/check-bench-quake2.sh` refuses any other. A run at `pace=own` is
+refused when its demo ended before `seconds=`, and a run of either pace when
+the engine met an error (`docs/runbook/FIX107.md`). The reproductions of each
+family against its card are in `docs/runbook/TASK154.md`.
 
 Every measurement first warms the host up: the case's own run with
 display sync off, again and again, for the case's `prewarm` seconds
