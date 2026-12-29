@@ -211,7 +211,7 @@ force, applied to the largest of the three linear components and the
 pixel scaled by `f(m) / m`, so hue is kept. The curve has slope 1 at white
 (no visible knee), is monotonic, and never reaches `P`. Every SDR pixel is
 untouched, which is the stock rule. At `P = 1` the formula divides by zero
-(and Metal's fast math does not guarantee inf semantics), so the shared
+(and fast math, the shaders' mode until TASK261, does not guarantee inf semantics), so the shared
 header special-cases `P <= 1` as a clamp. The arithmetic goes in a shared header
 under `src/client/refresh/metal/common/`, as `mtl_retro_math.h` does for
 Retro, so the host test checks the shader's numbers.

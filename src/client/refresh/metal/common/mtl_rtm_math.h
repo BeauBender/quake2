@@ -163,12 +163,9 @@ mtl_rtm_shade(mtl_rtm_v3_t l, unsigned f, float glow, float overbright)
 
 /*
  * The bit pattern of a float. The colour index tests it with integer
- * compares in place of float ones: the Metal shaders build with fast
- * math, under which a float compare may be folded as if no NaN came (the
- * compiler emits "fcmp fast"), while an integer test of the pattern is no
- * float operation and keeps its meaning. Metal's own isnan lowers to the
- * same integer test, but its specification promises nothing under fast
- * math, so the test is written out.
+ * compares in place of float ones, which the shaders' fast math could fold
+ * as if no NaN came until TASK261 turned it off (see MTL_RTT_BITS in
+ * mtl_rtt_math.h, the same macro).
  */
 #ifdef __METAL_VERSION__
 #define MTL_RTM_BITS(f) as_type<uint>(f)
@@ -199,8 +196,8 @@ mtl_rtm_bits(float f)
  * factor dot times the shade light times 255, truncated and clamped to 0
  * .. 255. A NaN, -inf, -0 and every negative value are 0, +inf is 255,
  * as gl1's float compares give them; the tests are on the bit pattern
- * (MTL_RTM_BITS), so the index stays in 0 .. 255 under fast math too, and
- * the truncation only ever sees a finite value in 0 .. 255. The caller
+ * (MTL_RTM_BITS), so the index stays in 0 .. 255 and the truncation only
+ * ever sees a finite value in 0 .. 255. The caller
  * then takes the minlight table and the gamma table (gl1_minlight,
  * vid_gamma) at the index: neither is a closed form the GPU can repeat to
  * the bit (the gamma table is a pow), so both are inputs.

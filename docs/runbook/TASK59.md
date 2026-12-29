@@ -133,7 +133,7 @@ No pin is made of an accumulated scenario in this slice.
   inlines the whole trace into `rm_rts_trace` but `mtl_rts_surf`; with the helpers it called
   `rm_rts_shade` and `rm_rts_finish` as functions, and with `rm_rts_trace` restored to main's
   text but the copy in the same unit, `rm_rts_visibility` and `mtl_rts_surf_light` had a
-  second caller and stopped being inlined into it. Under Metal's default fast math, the GPU
+  second caller and stopped being inlined into it. Under fast math (on until TASK261), the GPU
   compiler is then free to contract and reorder a different program, which is the likely way
   a few pixels round differently. That last step happens below the AIR and is not traced. So
   `rm_rts_temporal` and its copy are compiled apart: they sit behind `RM_RTS_TEMPORAL_TU`, and

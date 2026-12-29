@@ -283,8 +283,8 @@ slice 2 at b49fb42. The results above were taken before it, at 25e2ce98.
   light read the raster lightmap, not the traced light. That predates this slice.
 - **The kernel mutants are text pins.** No GPU test runs the kernel; the pins hold its
   text and each mutant compiles under `xcrun metal`.
-- **The model colour index under fast math.** The Metal shaders build with fast math,
-  where the compare `!(f > 0.0f)` that sent a NaN to index 0 may be folded as if no NaN
+- **The model colour index under fast math.** The Metal shaders were built with fast math
+  (off since [TASK261](TASK261.md)), where the compare `!(f > 0.0f)` that sent a NaN to index 0 may be folded as if no NaN
   came. `mtl_rtm_index1` now tests the float's bit pattern with integer compares
   (`MTL_RTM_BITS`, `as_type<uint>` under Metal): a pattern above +inf's (a NaN, or the
   sign set) gives 0, one at or above 255.0f's gives 255, and only a finite value in
@@ -341,7 +341,7 @@ presentation changes.
     and a model is no wall. With a hit, the pixel is shaded at `mtl_rtm_pullback`'s point,
     0.25 units before the wall. With none it is shaded at the weapon point.
   - Since the review, a ray that meets no wall returns `2 * len + 1`, a finite distance
-    past the weapon. Under fast math, `len` itself may come out an ulp below the length
+    past the weapon. Under fast math, on until TASK261, `len` itself may come out an ulp below the length
     `mtl_rtm_pullback` computes. The pull-back would then fire on an unoccluded pixel.
     An infinity is not used, because fast math may fold the compare against it.
   - `mtl_rtm_wall` names the materials: `MTL_GB_MAT_WATER` and `MTL_GB_MAT_TRANS`.

@@ -33,8 +33,7 @@
  * RM_RTS_TEMPORAL_TU, after rm_rts_shade, so the stock trace's unit
  * (rm_rts_trace and its resolve) holds none of it and its code is
  * main's. Each function keeps the arithmetic, and its order, of the
- * kernel it came from: the shaders build with fast math, and a reordered
- * sum can change a frame's bits.
+ * kernel it came from: a reordered sum can change a frame's bits.
  *
  * =======================================================================
  */
