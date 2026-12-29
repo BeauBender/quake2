@@ -1562,7 +1562,7 @@ again on its way to the screen, and the line does not say so.
   them: opaque ones in RGB565, ones with alpha in ARGB4444, both
   dithered, in the usual 8-bit textures. The sides of walls, skins and
   sprites are powers of two, rounded down, and at most 256, resampled as
-  the game's first OpenGL renderer did it, so some skins are softer than
+  id Software's own code did it on such a board, so some skins are softer than
   in the other presentations. The textures are
   sampled with bilinear magnification and the nearest mip level, with no
   anisotropy, in place of `gl_texturemode` and `r_anisotropic`, which keep
