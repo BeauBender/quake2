@@ -64,6 +64,7 @@
  * system and architecture are in the hands of the user.
  */
 
+#include <errno.h>
 #include <limits.h>
 
 #include "../../common/header/common.h" // YQ2ARCH
@@ -254,10 +255,40 @@ sg_fread(void *dest, size_t n, FILE *f)
 static void
 sg_fwrite(const void *src, size_t n, FILE *f)
 {
-	if (fwrite(src, n, 1, f) != 1)
+	/* nothing behind a failed write: EndWrite finds that one */
+	if (!ferror(f))
 	{
-		fclose(f);
-		gi.error("Error writing " YQ2_COM_PRIdS " bytes to save file", n);
+		fwrite(src, n, 1, f);
+	}
+}
+
+/*
+ * Closes a file of a save, or gets NULL if it
+ * could not be made. One that is not whole is
+ * not left there: the engine sees that, says
+ * so, and the game goes on (FIX554).
+ */
+static void
+EndWrite(FILE *f, const char *filename)
+{
+	qboolean ok = f && !ferror(f);
+	int err = errno;
+
+	/* the last write is this one's */
+	if (f && fclose(f) && ok)
+	{
+		ok = false;
+		err = errno;
+	}
+
+	if (!ok)
+	{
+		if (f)
+		{
+			remove(filename);
+		}
+
+		gi.dprintf("Couldn't write %s: %s\n", filename, strerror(err));
 	}
 }
 
@@ -1069,7 +1100,7 @@ WriteGame(const char *filename, qboolean autosave)
 
 	if (!f)
 	{
-		gi.error("%s: Couldn't open %s", __func__, filename);
+		EndWrite(f, filename);
 		return;
 	}
 
@@ -1081,7 +1112,7 @@ WriteGame(const char *filename, qboolean autosave)
 		WriteClient(f, &game.clients[i]);
 	}
 
-	fclose(f);
+	EndWrite(f, filename);
 }
 
 /*
@@ -1294,7 +1325,7 @@ WriteLevel(const char *filename)
 
 	if (!f)
 	{
-		gi.error("%s: Couldn't open %s", __func__, filename);
+		EndWrite(f, filename);
 		return;
 	}
 
@@ -1324,7 +1355,7 @@ WriteLevel(const char *filename)
 	i = -1;
 	sg_fwrite(&i, sizeof(i), f);
 
-	fclose(f);
+	EndWrite(f, filename);
 }
 
 /* ========================================================== */

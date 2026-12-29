@@ -159,6 +159,11 @@ ck_failing(const char *step)
 	return true;
 }
 
+/* test_save_whole.c's: they get each rename and each file that is opened, and
+   the real call */
+int (*t_rename_hook)(int (*real)(const char *, const char *), const char *from, const char *to);
+FILE *(*t_fopen_hook)(FILE *(*real)(const char *, const char *), const char *path, const char *mode);
+
 /* these two and the next for the whole suite: Q_fopen's too */
 __attribute__((visibility("default"))) int
 rename(const char *from, const char *to)
@@ -168,6 +173,11 @@ rename(const char *from, const char *to)
 	if (!real)
 	{
 		*(void **)&real = dlsym(RTLD_NEXT, "rename");
+	}
+
+	if (t_rename_hook)
+	{
+		return t_rename_hook(real, from, to);
 	}
 
 	return ck_failing("rename") ? -1 : real(from, to);
@@ -205,6 +215,11 @@ fopen(const char *path, const char *mode)
 	if (no_paks && strstr(path, ".pak"))
 	{
 		return NULL;
+	}
+
+	if (t_fopen_hook)
+	{
+		return t_fopen_hook(real, path, mode);
 	}
 
 	if (ck_failing(mode))

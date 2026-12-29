@@ -243,7 +243,6 @@ sl_make(void)
 /* A game module that spawns nothing and saves the name of a file, and a live player. */
 static void sl_spawn(const char *mapname, char *entities, const char *spawnpoint) { }
 static void sl_void(void) { }
-static void sl_write_game(const char *filename, qboolean autosave) { }
 static void sl_file(const char *filename) { }
 
 static void
@@ -255,6 +254,8 @@ sl_write_level(const char *filename)
 	fputs("level\n", f);
 	fclose(f);
 }
+
+static void sl_write_game(const char *filename, qboolean autosave) { sl_write_level(filename); }
 
 static void
 sl_module(void)

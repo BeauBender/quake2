@@ -314,9 +314,17 @@ static int race_kind; /* 'd', 'l' (a link to race_target) or 'f' */
 static char race_target[MAX_OSPATH];
 static int race_hits;
 
+/* test_save_whole.c's: each mkdir calls it first, and fails if it says no */
+qboolean (*t_mkdir_hook)(const char *path);
+
 int
 mkdir(const char *path, mode_t mode)
 {
+	if (t_mkdir_hook && !t_mkdir_hook(path))
+	{
+		return -1;
+	}
+
 	if (race_path[0] && !strcmp(path, race_path))
 	{
 		int fd;

@@ -282,7 +282,8 @@ void Cbuf_AddText(const char *t) { effects++; snprintf(command, sizeof(command),
 static qboolean cbuf_full;	/* the real rule is tests/unit/test_menu_saved.c's (FIX526, TASK384) */
 qboolean Cbuf_Fits(size_t n) { (void)n; return !cbuf_full; }
 void Cbuf_InsertText(char *t) { effects++; snprintf(command, sizeof(command), "%s", t); }
-void Sys_RemoveDir(const char *n) { snprintf(removed, sizeof(removed), "%s", n); }
+/* sv_save.c's; the slot's name is what counts */
+void SV_DeleteSave(const char *slot) { snprintf(removed, sizeof(removed), "gd/save/%s/", slot); }
 static qboolean fake_named; /* the comment is the name of the slot it is read from */
 /* sv_save.c's, whose marks tests/unit/test_sv_levelname.c holds */
 savestate_t

@@ -44,6 +44,8 @@
 # 60267 lines, src/client 68.04% of 42139, src/common 81.36% of 10958. The floor
 # of src/client is 67 all the same: 68.04% is 18 lines above 68, and a small
 # change of the client would be red with no test lost.
+# src/server was measured again on 2026-12-29 (FIX554, the saves): 74.26% of 4658
+# lines. Its floor is 73 for the same reason: 74.26% is 12 lines above 74.
 # gcov: NOT measured. TASK29 was written on a host without gcc, and the
 # Linux CI job was removed (record 0008), so this floor is now measured
 # only when scripts/coverage.sh is run by hand on a host with gcc. 25 is a
@@ -58,5 +60,5 @@ llvm-cov src/client/cl_download.c 95
 llvm-cov src/client/cl_parse.c 62
 llvm-cov src/client/cl_tempentities.c 48
 llvm-cov src/common 81
-llvm-cov src/server 72
+llvm-cov src/server 73
 gcov 25

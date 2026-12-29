@@ -264,7 +264,7 @@ fails: a `T_REQUIRE` or a `Com_Error(ERR_DROP)` that nothing in it catches
 never goes back into the runner (FIX468). `t_pin(name, text)` compares against a pin.
 A new `test_*.c` file is picked up by the Makefile automatically.
 `tests/unit/level_server.c` is a server for one client of `tests/unit/test_download_dirs.c`: the real functions of `sv_user.c` and `sv_send.c` and a real netchan over the loopback, with a level and two files of its own (FIX267).
-`tests/unit/test_savegame.c` (FIX1, FIX450, FIX472, FIX488) loads the game module that ships, as the
+`tests/unit/test_savegame.c` (FIX1, FIX450, FIX472, FIX488, FIX554) loads the game module that ships, as the
 engine does, so `make test` builds that first.
 `tests/unit/test_ipfilter.c` includes the game module's `src/game/g_svcmds.c` whole, with a fake `gi` and `filterban`, to test the IP filter; the `cmd_write_` tests of `tests/unit/test_cmd_playeronly.c` run its `ServerCommand` (FIX500).
 `tests/unit/test_gamemap.c` includes `src/game/g_main.c` in the same way, with small stand-ins for the rest of the game, to test the end of a level.
@@ -387,6 +387,16 @@ saved setting needs a row with the reason in its table `tw_left`.
 `tests/unit/test_menu_slots.c` opens that menu's pages of saved games over
 two game directories on the disk (FIX517), and every page that has a
 command as a server's line does (FIX523).
+`tests/unit/test_save_whole.c` (FIX554, macOS only) lets each file of a save
+fail as it is made, at its first and at its last write, and ends the program
+in front of each step that changes the disk, lets each move of a file and
+each listing of a folder fail, and forks a second program that saves in the
+same folder. Its `remove`, `nanosleep`, `opendir` and `readdir` stand in front
+of the system's for the whole suite. The stand-ins
+of `fopen` and `rename` (`test_config_kept.c`) and of `mkdir`
+(`test_filesystem.c`) ask `t_fopen_hook`, `t_rename_hook` and `t_mkdir_hook`,
+which this test sets, so that each system call has one stand-in for all tests.
+No test fills a volume.
 `tests/unit/test_vidrules.c` reads the table of the graphics presets in
 `doc/040_cvarlist.md` and compares it with the code's.
 

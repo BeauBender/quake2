@@ -138,6 +138,8 @@ tests/check-wide-claims.sh|1|docs/runbook|the same
 tests/check-wide-claims.sh|2|docs/runbook/b|the same
 tests/unit/main.c|1|opendir(path)|the suite's scratch directory
 tests/unit/test_md5import.c|1|opendir(dir)|the suite's scratch directory
+tests/unit/test_save_whole.c|1|opendir(const char *path)|the suite's stand-in; its callers are counted by themselves
+tests/unit/test_save_whole.c|2|opendir(sw_path(slot, "")|the suite's scratch directory
 scripts/bench/core/lock.sh|1|for _ls_x in "$_ls_d"/*|the state of the lock
 scripts/video-page-time.sh|1|git archive "$1"|the tree of an engine build, whose Makefile reads no text
 scripts/wide-claims.sh|2|doc/*.md|the author's own change; a list that is always status 0, and no check runs it on this tree

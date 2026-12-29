@@ -173,6 +173,7 @@ typedef struct
 	int realtime;                       /* always increasing, no clamping, etc */
 
 	char mapcmd[MAX_SAVE_TOKEN_CHARS];  /* ie: *intro.cin+base */
+	qboolean notsaved;                  /* the player is told so as they enter the level */
 
 	int spawncount;                     /* incremented each server start */
 										/* used to check late spawns */
@@ -277,10 +278,12 @@ void SV_ShutdownGameProgs(void);
 void SV_InitEdict(edict_t *e);
 
 /* server side savegame stuff */
+void SV_OpenSlot(const char *slot);
+void SV_CloseSaves(void);
 void SV_WipeSavegame(char *savename);
 qboolean SV_CopySaveGame(char *src, char *dst);
-void SV_WriteLevelFile(void);
-void SV_WriteServerFile(qboolean autosave);
+qboolean SV_KeepLevel(void);
+qboolean SV_SaveGame(char *slot, qboolean autosave);
 void SV_Loadgame_f(void);
 void SV_Savegame_f(void);
 

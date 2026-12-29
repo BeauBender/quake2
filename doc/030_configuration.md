@@ -525,6 +525,8 @@ The file can also be one that cannot be written, on a full disk for example.
 Then the console says `Couldn't write config.cfg, this session's settings are
 not saved:` with the reason behind it, and the file holds what it held before.
 A file that you have protected against changes is kept in the same way.
+The game writes the new file as `config.cfg.<number>.tmp` first; a game that is
+killed in the middle of that leaves this small file, and you can delete it.
 
 ## Saves that earlier versions made after a mod
 

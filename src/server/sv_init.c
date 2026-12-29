@@ -205,10 +205,12 @@ SV_CheckForSavegame(qboolean isautosave)
 
 	Com_sprintf(name, sizeof(name), "%s/save/current/%s.sav",
 			FS_Gamedir(), sv.name);
+	SV_OpenSlot("current");
 	f = Q_fopen(name, "rb");
 
 	if (!f)
 	{
+		SV_CloseSaves();
 		return; /* no savegame */
 	}
 
@@ -218,6 +220,7 @@ SV_CheckForSavegame(qboolean isautosave)
 
 	/* get configstrings and areaportals */
 	SV_ReadLevelFile();
+	SV_CloseSaves();
 
 	if (!sv.loadgame || (sv.loadgame && isautosave))
 	{

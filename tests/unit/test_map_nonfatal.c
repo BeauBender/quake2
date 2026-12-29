@@ -172,6 +172,22 @@ TEST(serverrecord_demos_held_by_a_file_keeps_running)
 }
 
 static void
+save_level(const char *filename)
+{
+	FILE *f = fopen(filename, "wb");
+
+	T_REQUIRE(f != NULL);
+	fclose(f);
+}
+
+static void
+save_game(const char *filename, qboolean autosave)
+{
+	(void)autosave;
+	save_level(filename);
+}
+
+static void
 save_child(void *arg)
 {
 	char cmd[] = "save t_299s";
@@ -180,6 +196,8 @@ save_child(void *arg)
 	(void)arg;
 	/* the engine writes the game state through the game module */
 	memset(&fake, 0, sizeof(fake));
+	fake.WriteGame = save_game;
+	fake.WriteLevel = save_level;
 	ge = &fake;
 	/* more than one client: the single player health check is skipped */
 	maxclients = Cvar_FullSet("maxclients", "2", CVAR_SERVERINFO | CVAR_LATCH);
@@ -213,7 +231,7 @@ TEST(save_slot_held_by_a_file_keeps_running)
 
 	T_EQ_INT(status, 0);
 
-	if (!strstr(out, "The save was not made."))
+	if (!strstr(out, "The save was not made: save/t_299s: File exists."))
 	{
 		t_fail(__FILE__, __LINE__, "child lacks the message; it said:\n%s", out);
 	}
