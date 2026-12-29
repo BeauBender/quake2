@@ -705,11 +705,10 @@ before.
   written whose own directory is in one, such as a `textures`
   directory that is a repository or a link into one: the results come
   from id Software's data and must not be committed anywhere.
-* The command is refused while a demo plays and while the client is
-  connected to a server that is not local. That stops it when a demo
-  or a connected remote server sends it as console text, and nothing
-  more: console text from a server is not filtered, by design, so a
-  server that has the client disconnect first can still start it.
+* Only you can start the command: the text of a server or a demo does
+  not, also when the server ends the connection first. Your own line is
+  refused while a demo plays and while you are connected to a server that
+  is not local.
 * The stock sky faces are also shipped as `.tga` files, and for every
   other image the loader looks for a `.tga` before a `.png`. For a sky
   face, with `r_retexturing 1`, a `.png` that is at least the size of
