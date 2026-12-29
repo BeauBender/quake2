@@ -17,6 +17,8 @@
 #     only;
 #   - a full-screen case has game_mode=1, or one line "# no game_mode=1: <why>"
 #     in its file, and not both (TASK373);
+#   - a case with display sync off runs at the engine's own pace or ends with
+#     its demo, and one judged by presented_rate runs at that pace (FIX107);
 #   - a key on the first line of a long text (FIX441): read with nothing on
 #     the standard error, also where a write to a left pipe is reported;
 #   - the settings refusals: an unknown word, a bad value, a word given
@@ -313,6 +315,31 @@ gs_test gs-empty 1 'fullscreen=1' '# no game_mode=1: '
 gs_test gs-both 1 'fullscreen=1 bundle=1 game_mode=1' '# no game_mode=1: a reason'
 gs_test gs-window-needs 1 'bundle=1 game_mode=1'
 
+# pace_holds <settings> <metric>: with display sync off nothing paces a
+# timedemo: the engine draws as fast as it can, and after the demo's end it
+# goes on with the console until the TERM (FIX107). So a case with vsync=0
+# runs at the engine's own pace (pace=own) or ends with its demo
+# (cvar.nextdemo=quit), and one whose metric is presented_rate, which is
+# counted over seconds, has pace=own.
+pace_holds() {
+	case " $1 " in
+	*' vsync=1 '* | *' pace=own '*) return 0 ;;
+	*' cvar.nextdemo=quit '*) [ "$2" != presented_rate ] ;;
+	*) return 1 ;;
+	esac
+}
+ph_test() { # <0 or 1: holds> <settings> <metric>
+	_ph_rc=0
+	pace_holds "renderer=metal size=640x480 $2 seconds=5" "$3" || _ph_rc=$?
+	[ "$_ph_rc" -eq "$1" ] || bad "pace_holds gave $_ph_rc, not $1, for '$2' and metric=$3"
+}
+ph_test 0 'vsync=0 pace=own maxfps=999' presented_rate
+ph_test 0 'vsync=0 pace=timedemo cvar.nextdemo=quit' fps
+ph_test 0 'vsync=1 pace=timedemo' fps
+ph_test 1 'vsync=0 pace=timedemo' fps
+ph_test 1 'vsync=0' fps
+ph_test 1 'vsync=0 pace=timedemo cvar.nextdemo=quit' presented_rate
+
 n=0
 temporal=0
 for f in "$REAL"/cases/*.case; do
@@ -325,6 +352,8 @@ for f in "$REAL"/cases/*.case; do
 		bad "$c: its requires are refused on a host with every capability: $(cat "${T:?}/req.err")"
 	game_mode_said "$f" || bad "$c: a full-screen case has game_mode=1 in its settings, or one line '# no game_mode=1: <why>' in its file, and not both"
 	s=$(sed -n 's/^settings=//p' "$f")
+	pace_holds "$s" "$(sed -n 's/^metric=//p' "$f")" ||
+		bad "$c: with vsync=0 a timedemo draws on, uncapped, after its demo: pace=own, or cvar.nextdemo=quit where the metric is not presented_rate (FIX107)"
 	tg=$(sed -n 's/^targets=//p' "$f")
 	fl=$(sed -n 's/^build_flags=//p' "$f")
 	rq=$(sed -n 's/^requires=//p' "$f")
