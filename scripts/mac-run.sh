@@ -1,8 +1,8 @@
 #!/bin/bash
 # Checks the app and times it on a real Mac, on one without a coding agent, and
 # keeps the results for scripts/mac-run-push.sh. It is not the gate: what a
-# release needs from a real Mac besides is step 2 of "Making a release" in
-# doc/070_packaging.md.
+# release needs from a real Mac besides is step 2 of "Making a release" in the
+# manual.
 #
 # Usage: scripts/mac-run.sh [--questions] [--minutes N] [--image FILE.dmg] GAMEFOLDER
 #   GAMEFOLDER       the folder that has the folder baseq2 in it
@@ -172,7 +172,7 @@ summary()
 		echo "Commit:   $commit"
 		echo "Display:  ${points:-not measured} points, ${pixels:-not measured} pixels"
 		echo "Minutes:  $((SECONDS / 60))${took:+ ($took)}"
-		echo "Not here: the gate and its checks of the GPU (doc/070_packaging.md, step 2)"
+		echo "Not here: the gate and its checks of the GPU (step 2 of Making a release, in the manual)"
 		[ "$_ok" = 1 ] || { echo; echo "It was stopped before its end."; }
 		echo
 		cat "${out:?}/steps.txt"
