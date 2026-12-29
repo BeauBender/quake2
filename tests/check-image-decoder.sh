@@ -53,6 +53,7 @@
 # ("escaped pid"). tests/check-image-decoder-selftest.sh runs this check
 # against stub leaks(1).
 set -eu
+export SUPERVISE_LEDGER=/dev/null # what this check starts is no use of the supervisor (TASK232)
 cd "$(dirname "$0")/.."
 # a sanitizer's report names no frame, so it never waits for atos (FIX358)
 . tests/lib/sanitize.sh

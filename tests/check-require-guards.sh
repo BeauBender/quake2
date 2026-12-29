@@ -82,6 +82,7 @@
 # by name. The supervisor forwards INT, TERM and HUP, so Ctrl-C still reaches
 # the run.
 set -eu
+export SUPERVISE_LEDGER=/dev/null # what this check starts is no use of the supervisor (TASK232)
 cd "$(dirname "$0")/.."
 root=$(pwd -P)
 me=check-require-guards

@@ -98,6 +98,7 @@
 #
 # Usage: tests/check-bench-quake2.sh
 set -eu
+export SUPERVISE_LEDGER=/dev/null # what this check starts is no use of the supervisor (TASK232)
 cd "$(dirname "$0")/.."
 export LC_ALL=C
 me=check-bench-quake2

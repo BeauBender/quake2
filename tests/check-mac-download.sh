@@ -57,6 +57,7 @@
 # Only a Mac can open the image: on another system the check fails.
 # Usage: tests/check-mac-download.sh
 set -u
+export SUPERVISE_LEDGER=/dev/null # what this check starts is no use of the supervisor (TASK232)
 _ok=0
 trap '_rc=$?; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 LC_ALL=C

@@ -240,8 +240,23 @@ gate_record() {
 		sh scripts/gate-times.sh record "$1" "$2" "$gate_t0" "$gate_load0" "$gate_ctimes" "$gate_step" "$gate_sel" < /dev/null || :
 	[ -z "$gate_ctimes" ] || rm -f "$gate_ctimes" 2> /dev/null || :
 }
+# gate_ready: one line that says whether the process supervisor has earned its
+# promotion, as scripts/supervise-ready.sh reads it from the run ledger
+# (TASK232, docs/runbook/TASK232.md). It is a report and never the gate's
+# status: a script that is not there, fails or does not end within 10 s has
+# a line too. After a signal, or before the first step, there is none.
+gate_ready() {
+	_gl=
+	[ ! -f scripts/supervise-ready.sh ] || _gl=$(sh -c '. scripts/lib/supervise.sh && SV_SRC_DIR=${PWD:?}/scripts/lib &&
+		sv_run --timeout 10 --grace 1 --name supervise-ready -- bash scripts/supervise-ready.sh --mark' < /dev/null 2> /dev/null) || :
+	_gl=${_gl%%
+*}
+	case $_gl in READY | "NOT-READY "*) ;; *) _gl="no answer from scripts/supervise-ready.sh" ;; esac
+	echo "test.sh: the process supervisor: $_gl" || :
+}
 gate_exit() {
 	_gx=$?
+	_gr=1
 	gate_unwatch # (the lock's EXIT trap did this; this one took its place)
 	trap '' PIPE # (a reader that is gone must not change the status: the print below)
 	gate_hdr_read
@@ -252,8 +267,10 @@ gate_exit() {
 		gate_record pass "$_gx"
 	elif [ -z "$gate_step" ] || [ "$_gx" -eq 0 ]; then
 		gate_record signal ''
+		_gr=
 	elif [ "$_gx" -gt 128 ]; then
 		gate_record signal "$_gx"
+		_gr=
 	else
 		gate_record fail "$_gx"
 	fi
@@ -262,6 +279,7 @@ gate_exit() {
 	# the shell reports the command the signal killed on its standard error)
 	[ -z "$gate_hdrd" ] || rm -rf "$gate_hdrd" 2> /dev/null || :
 	echo "test.sh: HDR GPU probe: $gate_hdr" || :
+	[ -z "$_gr" ] || gate_ready
 	# a failed "." (or an unset variable) ends bash 3.2 with status 0 when there is an
 	# EXIT trap (FIX469). A signal's status stays: bash sends it again after this trap
 	[ -n "$gate_passed" ] || [ "$_gx" -ne 0 ] || exit 1

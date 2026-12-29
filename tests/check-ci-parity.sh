@@ -1006,7 +1006,7 @@ cleared() {
 	printf '%s\n' '#!/bin/sh' "command awk 'BEGIN { for (n in ENVIRON) print \"<\" n \"=\" ENVIRON[n] \">\" }'" 'exit "$(cat rc)"' > "$_ct/scripts/gate-checks.sh"
 	chmod +x "$_ct/tests/check-a.sh" "$_ct/bin/make" "$_ct/scripts/gate-checks.sh"
 	_co="QFOPEN_ROOT QFOPEN_BASELINE QFOPEN_NO_SELFTEST DOCNAMES_NOSELF ZZ_MADE_UP zz_lower GIT_DIR MAKEFLAGS CHECK_ZZ_MUTANTS UID zz-odd.name"
-	_ci="CHECK_ZZ_REQUIRE CHECK_JOBS GATE_JOBS PROC_BOUND REQUIRE_GUARDS_WALL RM_CHECK_VERBOSE CC BENCH_STATE GITHUB_SHA SSH_AUTH_SOCK GATE_ALL BENCH_LOCK_CPU BENCH_LOCK_TOKEN BENCH_LOCK_WAIT BENCH_STOP_GRACE GRANT_TOKEN"
+	_ci="CHECK_ZZ_REQUIRE CHECK_JOBS GATE_JOBS PROC_BOUND REQUIRE_GUARDS_WALL RM_CHECK_VERBOSE CC BENCH_STATE GITHUB_SHA SSH_AUTH_SOCK GATE_ALL BENCH_LOCK_CPU BENCH_LOCK_TOKEN BENCH_LOCK_WAIT BENCH_STOP_GRACE GRANT_TOKEN SUPERVISE_LEDGER"
 	# test.sh takes BENCH_LOCK_ENTRY away itself, ci-checks.sh refuses a made-up
 	# CI_CHECKS_GROUP, and CI sets the names of its steps for a reason
 	case " $(echo $step_names) " in

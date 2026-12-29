@@ -50,6 +50,7 @@
 # Needs bash, cc, python3 (standard library) and git. Isolated from the caller's git
 # environment (GIT_*, global and system config) and home directory.
 set -u
+export SUPERVISE_LEDGER=/dev/null # what this check starts is no use of the supervisor (TASK232)
 cd "$(dirname "$0")/.."
 root=$(pwd -P)
 mutant_inputs() {

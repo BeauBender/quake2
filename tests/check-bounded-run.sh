@@ -133,6 +133,7 @@
 #        the listed files alone, where a file not listed is missing)
 # POSIX sh (dash, bash 3.2). Needs python3 (SIGINT reset), perl-free.
 set -u
+export SUPERVISE_LEDGER=/dev/null # what this check starts is no use of the supervisor (TASK232)
 LC_ALL=C
 export LC_ALL
 me=check-bounded-run
