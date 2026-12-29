@@ -169,7 +169,7 @@ RM_RT_Summary(void)
 
 		if (rm_rt_summary_format(rt_map, rt_frames, &sa, &si, rt_busy_aliases, rt_busy_tris, line, sizeof(line)))
 		{
-			R_Printf(PRINT_ALL, "%s\n", line);
+			R_Printf(PRINT_REPORT, "%s\n", line);
 		}
 
 		/* TASK126 slice 6, under r_rt_stats 1: each effect that upsampled, its fallbacks and their share */
@@ -392,7 +392,7 @@ RM_RT_BuildMap(void)
 
 		if (rm_rt_map_format(rt_map, &s, line, sizeof(line)))
 		{
-			R_Printf(PRINT_ALL, "%s\n", line);
+			R_Printf(PRINT_REPORT, "%s\n", line);
 		}
 	}
 }

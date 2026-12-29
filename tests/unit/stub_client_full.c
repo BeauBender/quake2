@@ -53,7 +53,27 @@ void V_AddLight(vec3_t org, float intensity, float r, float g, float b)
 	stub_calls.last_light = intensity;
 }
 
-void Draw_CharScaled(int x, int y, int num, float scale) { stub_calls.chars++; }
+char *stub_drawn;
+size_t stub_drawn_size;
+void
+Draw_CharScaled(int x, int y, int num, float scale)
+{
+	stub_calls.chars++;
+
+	if (stub_drawn)
+	{
+		static int last;
+		const char row[] = "\n", c[] = { (char)num, '\0' };
+
+		if (!*stub_drawn || (x <= last))
+		{
+			Q_strlcat(stub_drawn, row, stub_drawn_size);
+		}
+
+		Q_strlcat(stub_drawn, c, stub_drawn_size);
+		last = x;
+	}
+}
 void Draw_PicScaled(int x, int y, const char *pic, float f) { stub_calls.pics++; }
 void Draw_GetPicSize(int *w, int *h, const char *name) { *w = 8; *h = 8; }
 
@@ -270,8 +290,24 @@ CL_WriteConfiguration(void)
 
 void CL_WriteDemoMessage(void) { }
 
-/* What clientserver.c calls for Con_Print, CL_Drop and CL_Shutdown (Makefile). */
-void stub_print(char *text) { }
+/* What clientserver.c calls for Con_Print, Con_PrintReport, CL_Drop and CL_Shutdown (Makefile). */
+qboolean stub_console_prints;
+void
+stub_print(char *text)
+{
+	if (stub_console_prints)
+	{
+		Con_Print(text);
+	}
+}
+void
+stub_print_report(char *text)
+{
+	if (stub_console_prints)
+	{
+		Con_PrintReport(text);
+	}
+}
 qboolean stub_error_ends_connection;
 void stub_error_shutdown(void) { }
 void

@@ -1107,6 +1107,13 @@ was built: no animated lightstyle and no dynamic light), `gl_zfix` and
 `gl3_colorlight`. A brush entity drawn translucent (which no map of the
 game has) is blended at a quarter, without its lightmap.
 
+A line that only reports what this renderer does (the ray-traced sun's
+for a map, a model's MD5, HDR turned on) is in the console, on the
+terminal and in `qconsole.log`, and is not drawn over the game. The answer
+to a command, what a setting such as `metal_stats` prints, and a line that
+says that something you set is not done here are drawn, as every other line
+of the console is.
+
 * **metal_stats**: When set to `1`, the Metal renderer prints one line
   per screenshot (so per frame the pin harness captures) and one at
   shutdown: frames ended (those without a drawable included), frames
@@ -1345,7 +1352,8 @@ again on its way to the screen, and the line does not say so.
   MetalFX scalers (`r_metalfx`) run on the 16-bit colour as well, before
   the tone map; a scaler the GPU will not make in 16-bit colour is off
   with one line, and the view is stretched as without one. A live change
-  prints one line: `off`; or, on a display with extended range (a
+  prints one line, which is drawn over the game only when it says `shown at
+  SDR` or a pipeline failed: `off`; or, on a display with extended range (a
   potential headroom above SDR white), `on` with the peak in force,
   `r_hdr_peak` and the display's headroom now and its potential (macOS
   raises the headroom now from `1` once the layer is on screen, so the

@@ -30,7 +30,8 @@
 #define CON_INPUT_INDICATOR ']'
 #define CON_INPUT_CURSOR 11
 
-#define	NUM_CON_TIMES 4
+#define	NUM_CON_TIMES 4 /* lines drawn over the game */
+#define	CON_TIMED_LINES 32 /* the newest lines, a report's among them, that those are taken from */
 #define	CON_TEXTSIZE	32768
 
 typedef struct {
@@ -50,7 +51,7 @@ typedef struct {
 
 	int		vislines;
 
-	float	times[NUM_CON_TIMES]; /* cls.realtime time the line was generated */
+	float	times[CON_TIMED_LINES]; /* cls.realtime time the line was generated, 0: not to draw over the game */
 } console_t;
 
 extern	console_t	con;
@@ -62,6 +63,7 @@ void Con_DrawConsole (float frac);
 void Con_BackRect(int vw, int vh, int lines, int keep43, int *x, int *y, int *w, int *h);
 int Con_BackKeep43(float aspect);
 void Con_Print (char *txt);
+void Con_PrintReport (char *txt);
 void Con_CenteredPrint (char *text);
 void Con_Clear_f (void);
 void Con_DrawNotify (void);

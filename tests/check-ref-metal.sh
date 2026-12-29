@@ -244,6 +244,9 @@
 #     compares and calls no function: the library's max and min are the fast ones in every math
 #     mode, and the host's give that bound too, so the host test cannot tell. Sixteen mutants,
 #     each refused by the very lines it earns.
+# (o) Always: how many lines with PRINT_ALL each .c file of the renderer has (FIX558). The console
+#     draws such a line over the game; what nobody asked for is PRINT_REPORT. A new line in each
+#     file, one at a time, must be refused. One line in the place of another is not seen.
 set -eu
 cd "$(dirname "$0")/.."
 # a sanitizer's report names no frame, so it never waits for atos (FIX358)
@@ -8699,6 +8702,48 @@ iq_near rm_gbufscene.c "rmb_gbuf_set_show_proj(" 1 "rmb_gbuf_set_show(rm_gb_show
 [ "$iq_pins" = 30 ] || bad "the image-quality outputs' wiring holds $iq_pins of its 30 pins"
 rm -rf "${tmp:?}/iq"
 seg 7.99 "; image-quality outputs ${iq:-host test}, $iq_mutants mutants refused by their own cases, $iq_pins wiring pins"
+
+# FIX558: the console draws a PRINT_ALL line over the game when a map runs. A line that only says what the renderer
+# does is PRINT_REPORT; PRINT_ALL is for an answer to the player, or for what they set and do not get
+# (docs/runbook/FIX558.md has the groups). So each file's lines with PRINT_ALL are counted here, and the mutants, a
+# new line in each file, are refused.
+say_count() { # <dir>
+	(cd "$1" && grep -c PRINT_ALL ./*.c | sed -n 's|^\./\(.*\):\([1-9][0-9]*\)$|\1 \2|p')
+}
+say_want='rm_draw.c 5
+rm_fxscene.c 1
+rm_image.c 7
+rm_main.c 34
+rm_md5.c 2
+rm_misc.c 4
+rm_model.c 6
+rm_rtaoscene.c 3
+rm_rtdata.c 1
+rm_rtdirscene.c 10
+rm_rtmodelscene.c 2
+rm_rtscene.c 8
+rm_rtshadowscene.c 4
+rm_rtsunscene.c 7
+rm_rtwaterscene.c 4
+rm_scrap.c 1
+rm_warp.c 2'
+say_mut=0
+if [ "$(say_count "$rm_dir")" != "$say_want" ]; then
+	say_count "$rm_dir" > "${tmp:?}/say.out"
+	printf '%s\n' "$say_want" | diff - "${tmp:?}/say.out" || true
+	bad "the lines with PRINT_ALL changed (< the count here, > the files): a line that nobody asked for is PRINT_REPORT; else correct the count"
+fi
+for f in "$rm_dir"/*.c; do
+	mkdir -p "${tmp:?}/say" && cp "$rm_dir"/*.c "${tmp:?}/say/"
+	printf '\tR_Printf(PRINT_ALL, "ref_metal: a new line\\n");\n' >> "${tmp:?}/say/${f##*/}"
+	if [ "$(say_count "${tmp:?}/say")" = "$say_want" ]; then
+		bad "a new PRINT_ALL line in ${f##*/} is not refused"
+	else
+		say_mut=$((say_mut + 1))
+	fi
+	rm -rf "${tmp:?}/say"
+done
+seg 7.995 "; PRINT_ALL counted in $(printf '%s\n' "$say_want" | wc -l | tr -d ' ') files, a new line in each of $say_mut refused"
 
 [ "$ml_n$ml_text" = 00 ] || bad "a group gave mtl_later a kernel mutant and never called mtl_wait"
 if [ "$mskip" = 1 ]; then

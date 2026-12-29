@@ -250,7 +250,7 @@ Con_ClearNotify(void)
 {
 	int i;
 
-	for (i = 0; i < NUM_CON_TIMES; i++)
+	for (i = 0; i < CON_TIMED_LINES; i++)
 	{
 		con.times[i] = 0;
 	}
@@ -380,14 +380,19 @@ Con_Linefeed(void)
 			' ', con.linewidth);
 }
 
+/* the text of a line that has a time is still there: the console holds that many lines at its widest */
+YQ2_STATIC_ASSERT(CON_TEXTSIZE / (MAXCMDLINE - 2) >= CON_TIMED_LINES, "a line drawn over the game is out of the console's text");
+
 /*
- * Handles cursor positioning, line wrapping, etc All console printing
- * must go through this in order to be logged to disk If no console is
- * visible, the text will appear at the top of the game window
+ * Handles cursor positioning, line wrapping, etc. The lines of a report
+ * get no time, so they are not drawn over the game (Con_DrawNotify). One
+ * line is never both: where a text goes on with the line of the other
+ * kind, it starts a line of its own.
  */
-void
-Con_Print(char *txt)
+static void
+Con_PrintLines(char *txt, qboolean report)
 {
+	static qboolean in_report; /* the last line is a report's */
 	int y;
 	int c, l;
 	static int cr;
@@ -406,6 +411,12 @@ Con_Print(char *txt)
 	else
 	{
 		mask = 0;
+	}
+
+	if (*txt && (report != in_report))
+	{
+		con.x = 0;
+		in_report = report;
 	}
 
 	while ((c = *txt))
@@ -440,7 +451,7 @@ Con_Print(char *txt)
 			/* mark time for transparent overlay */
 			if (con.current >= 0)
 			{
-				con.times[con.current % NUM_CON_TIMES] = cls.realtime;
+				con.times[con.current % CON_TIMED_LINES] = report ? 0 : cls.realtime;
 			}
 		}
 
@@ -468,6 +479,27 @@ Con_Print(char *txt)
 				break;
 		}
 	}
+}
+
+/*
+ * All console printing must go through this in order to be logged to disk
+ * If no console is visible, the text will appear at the top of the game
+ * window
+ */
+void
+Con_Print(char *txt)
+{
+	Con_PrintLines(txt, false);
+}
+
+/*
+ * The same for a line that nobody asked for (PRINT_REPORT): it is in the
+ * console's text only.
+ */
+void
+Con_PrintReport(char *txt)
+{
+	Con_PrintLines(txt, true);
 }
 
 /*
@@ -553,6 +585,7 @@ Con_DrawNotify(void)
 	int x, v;
 	char *text;
 	int i;
+	int lines;
 	int time;
 	char *s;
 	int skip;
@@ -561,14 +594,23 @@ Con_DrawNotify(void)
 	v = 0;
 	scale = SCR_GetConsoleScale();
 
-	for (i = con.current - NUM_CON_TIMES + 1; i <= con.current; i++)
-	{
-		if (i < 0)
-		{
-			continue;
-		}
+	/* back to the first of the last few lines that have a time */
+	i = con.current + 1;
+	lines = 0;
 
-		time = con.times[i % NUM_CON_TIMES];
+	while ((lines < NUM_CON_TIMES) && (i > 0) && (con.current - i < CON_TIMED_LINES - 1))
+	{
+		i--;
+
+		if (con.times[i % CON_TIMED_LINES])
+		{
+			lines++;
+		}
+	}
+
+	for (; i <= con.current; i++)
+	{
+		time = con.times[i % CON_TIMED_LINES];
 
 		if (time == 0)
 		{

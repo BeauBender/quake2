@@ -40,6 +40,14 @@ typedef struct
 
 extern stub_calls_t stub_calls;
 
+/* Where Draw_CharScaled writes its characters, each row after a newline; NULL: nowhere. */
+extern char *stub_drawn;
+extern size_t stub_drawn_size;
+
+/* True, in a forked child after stub_client_cmds(): what the engine prints goes
+   to the real console too (test_con_notify.c). */
+extern qboolean stub_console_prints;
+
 /* what M_PreviewShown says: a Video page has the view undimmed beside it */
 extern qboolean stub_preview_shown;
 /* what M_UpscalePageShown says: the menu's upscale progress page is drawn */

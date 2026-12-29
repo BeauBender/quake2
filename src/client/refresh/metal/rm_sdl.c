@@ -133,7 +133,7 @@ RI_GetSafeInsets(rm_inset_t *in)
 	if (memcmp(now, logged, sizeof(now)) != 0)
 	{
 		memcpy(logged, now, sizeof(now));
-		R_Printf(PRINT_ALL, "ref_metal: safe area: window %ix%i pixels, insets left %i top %i right %i bottom %i\n",
+		R_Printf(PRINT_REPORT, "ref_metal: safe area: window %ix%i pixels, insets left %i top %i right %i bottom %i\n",
 				pw, ph, in->left, in->top, in->right, in->bottom);
 	}
 }

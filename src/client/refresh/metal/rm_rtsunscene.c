@@ -258,7 +258,7 @@ RM_RTSun_SkyOk(void)
 			if (rm_rtsun_map_format(sun_key, sun_sky_area, sun_total_area, sun_entry != NULL, pitch, yaw, line,
 					sizeof(line)))
 			{
-				R_Printf(PRINT_ALL, "%s\n", line);
+				R_Printf(PRINT_REPORT, "%s\n", line);
 			}
 		}
 	}

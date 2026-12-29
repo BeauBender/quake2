@@ -203,6 +203,7 @@ typedef unsigned char byte;
 #define PRINT_ALL 0
 #define PRINT_DEVELOPER 1           /* only print when "developer 1" */
 #define PRINT_ALERT 2
+#define PRINT_REPORT 3              /* what nobody asked for: in the console and the log, not over the game */
 
 /* destination class for gi.multicast() */
 typedef enum

@@ -9274,6 +9274,11 @@ test_hdr_tonemap(void)
 	CHECK(!rm_hdr_report(1, 4.0f, 3.2f, 16.0f, small, sizeof(small)) && small[0] == '\0');
 	CHECK(!rm_hdr_report(1, 4.0f, 3.2f, 16.0f, small, 0));
 
+	/* FIX558: the displays above that show it, whose line is a report; at the others the player is told */
+	CHECK(rm_hdr_range(3.2f, 16.0f) && rm_hdr_range(3.2f, -1.0f) && rm_hdr_range(1.0f, 2.0f));
+	CHECK(!rm_hdr_range(1.0f, 1.0f) && !rm_hdr_range(1.0f, -1.0f) && !rm_hdr_range(1.0f, INFINITY));
+	CHECK(!rm_hdr_range(-1.0f, -1.0f) && !rm_hdr_range(NAN, 16.0f) && !rm_hdr_range(INFINITY, 16.0f));
+
 	/* metal_hdr_info's second line: the peak in force and what it is held to */
 	CHECK(rm_hdr_peak_line(4.0f, -1.0f, line, sizeof(line)));
 	CHECK(!strcmp(line, "ref_metal: hdr: peak 1.00 in force (r_hdr_peak 4.00, headroom unavailable)"));

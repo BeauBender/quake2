@@ -114,7 +114,7 @@ RM_RTW_BuildShade(void)
 		}
 		else
 		{
-			R_Printf(PRINT_ALL, "ref_metal: rt water: %s: no world-space shading (%ld images)\n", wm->name, n);
+			R_Printf(PRINT_REPORT, "ref_metal: rt water: %s: no world-space shading (%ld images)\n", wm->name, n);
 		}
 	}
 
