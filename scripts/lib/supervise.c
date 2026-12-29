@@ -44,6 +44,7 @@
  * end tells), and one that stays stopped holds its caller no longer than
  * S seconds and the stop. Only the leader is asked: a stop of another
  * member alone is not seen (a terminal's stop goes to the whole group).
+ * With or without --stopped a stop is never taken for the end (sv_wait).
  *
  * Status: the command's own (128+n when a signal this program did not send
  * ended it); 124 when the deadline stopped it; 128+n when a forwarded
@@ -733,23 +734,56 @@ sv_arm(int t)
 	}
 }
 
+/*
+ * sv_wait: waitid for the leader's end, the report in *si: 1 once it has ended,
+ * 0 not yet (WNOHANG), -1 for an error. XNU reports a stopped child too, though
+ * only WEXITED is asked (FIX553, docs/runbook/FIX553.md), so the code of the
+ * report is read, and only that of an end counts. With WNOHANG the report of a
+ * stop is left for sv_stopped. Without, it is taken, so that the next call
+ * waits. That wait has an end: it is made only of a leader whose exit the
+ * kernel has posted, on the way to the zombie, that could not be watched, since
+ * it is that far already (sv_track), or whose end was seen (sv_finish).
+ */
+static int
+sv_wait(siginfo_t *si, int options)
+{
+	siginfo_t was;
+
+	for (;;)
+	{
+		memset(si, 0, sizeof(*si));
+		if (waitid(P_PID, (id_t)sv_leader, si, options) < 0)
+		{
+			if (errno != EINTR)
+			{
+				return -1;
+			}
+		}
+		else if (si->si_code == CLD_EXITED || si->si_code == CLD_KILLED || si->si_code == CLD_DUMPED)
+		{
+			return 1;
+		}
+		else if (options & WNOHANG)
+		{
+			return 0;
+		}
+		else
+		{
+			(void)waitid(P_PID, (id_t)sv_leader, &was, WSTOPPED | WCONTINUED | WNOHANG);
+		}
+	}
+}
+
 /* sv_peek: the leader's status, leaving it unreaped; 1 once it has exited, 0 not yet (WNOHANG) */
 static int
 sv_peek(int options)
 {
 	siginfo_t si;
+	int ended = sv_wait(&si, WEXITED | WNOWAIT | options);
 
-	memset(&si, 0, sizeof(si));
-	while (waitid(P_PID, (id_t)sv_leader, &si, WEXITED | WNOWAIT | options) < 0)
+	if (ended <= 0)
 	{
-		if (errno != EINTR)
-		{
-			return -1;
-		}
-	}
-	if (si.si_pid != sv_leader)
-	{
-		return 0;
+		return ended;
 	}
 	sv_status = (si.si_code == CLD_EXITED) ? si.si_status : 128 + si.si_status;
 	if (!sv_exited)
@@ -773,14 +807,10 @@ sv_finish(void)
 	}
 	/* for the ledger: the group as the kernel's process table has it, not as the events said */
 	sv_remained = sg_left(sv_leader, NULL, desc, sizeof(desc)) > 0;
-	memset(&si, 0, sizeof(si));
-	while (waitid(P_PID, (id_t)sv_leader, &si, WEXITED) < 0)
+	if (sv_wait(&si, WEXITED) < 0)
 	{
-		if (errno != EINTR)
-		{
-			sv_say("cannot reap the command %d: %s", (int)sv_leader, strerror(errno));
-			return 126;
-		}
+		sv_say("cannot reap the command %d: %s", (int)sv_leader, strerror(errno));
+		return 126;
 	}
 	sv_emit("reaped status=%d", sv_status);
 	if (sv_why == SV_DEADLINE)

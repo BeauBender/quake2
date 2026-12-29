@@ -83,6 +83,7 @@ struct run
 {
 	pid_t shell;
 	int ev, clk, hel, err, live;
+	size_t held; /* bytes that fill the events pipe (hold_first) */
 	char evq[4096];
 	size_t evqlen;
 	int ev_eof;
@@ -340,6 +341,46 @@ left_over(const char *file)
 	return st;
 }
 
+/*
+ * hold_first: the held step of the "-first" cases (FIX553). The events pipe is
+ * full when the supervisor starts, so it waits in its write of "spawned", after
+ * the spawn and before its first look at the leader, until leader() has stopped
+ * the leader and empties the pipe.
+ */
+static int hold_first;
+
+/* fill: fd, the events pipe's write end, takes no byte more; it blocks again after */
+static void
+fill(struct run *r, int fd)
+{
+	static const char dots[512] = { '.' };
+	size_t size;
+	ssize_t n;
+
+	(void)fcntl(fd, F_SETFL, O_NONBLOCK);
+	for (size = sizeof(dots); size > 0; size /= sizeof(dots))
+	{
+		while ((n = write(fd, dots, size)) > 0)
+		{
+			r->held += (size_t)n;
+		}
+	}
+	(void)fcntl(fd, F_SETFL, 0);
+}
+
+/* let_go: what fill wrote is read again, so the supervisor goes on */
+static void
+let_go(struct run *r)
+{
+	char b[512];
+	ssize_t n;
+
+	while (r->held > 0 && (n = rd(r->ev, b, r->held < sizeof(b) ? r->held : sizeof(b))) > 0)
+	{
+		r->held -= (size_t)n;
+	}
+}
+
 /* start: the caller shell with the supervisor and the fake (or cmd) under it */
 static int
 start(struct run *r, const char *form, const char **opts, const char *cmd, const char **args)
@@ -420,6 +461,10 @@ start(struct run *r, const char *form, const char **opts, const char *cmd, const
 	cloexec(errp[0]);
 	cloexec(hs[0]);
 	cloexec(lv[1]);
+	if (hold_first)
+	{
+		fill(r, evp[1]);
+	}
 	r->shell = fork();
 	if (r->shell < 0)
 	{
@@ -703,7 +748,7 @@ hello(struct run *r)
 	{
 		pf[0].fd = r->hel;
 		pf[0].events = POLLIN;
-		pf[1].fd = r->ev_eof ? -1 : r->ev;
+		pf[1].fd = r->ev_eof || r->held > 0 ? -1 : r->ev;
 		pf[1].events = POLLIN;
 		if (poll(pf, 2, -1) < 0)
 		{
@@ -1030,6 +1075,24 @@ want_status(struct run *r, int want)
 	return 0;
 }
 
+/* stop_it: the runner stops the leader, which is stopped when this returns */
+static int
+stop_it(struct run *r, struct chan *l)
+{
+	struct timeval t;
+	int i;
+
+	kill(l->pid, SIGSTOP);
+	for (i = 0; i < 10000000 && look(l->pid, &t) != SSTOP; i++)
+	{
+	}
+	if (look(l->pid, &t) != SSTOP)
+	{
+		return fail(r, "the leader did not stop");
+	}
+	return 0;
+}
+
 /* leader: the leader's hello, and the spawned event */
 static struct chan *
 leader(struct run *r)
@@ -1041,6 +1104,14 @@ leader(struct run *r)
 	{
 		fail(r, "no hello from the command");
 		return NULL;
+	}
+	if (r->held > 0)
+	{
+		if (stop_it(r, c))
+		{
+			return NULL;
+		}
+		let_go(r);
 	}
 	/* the grant names no group: the command says its own */
 	if ((s = grant_dir != NULL ? c->hello : ev_wait(r, "spawned")) == NULL)
@@ -2909,18 +2980,15 @@ c_hello_unread(struct run *r)
 static int
 stop_now(struct run *r, struct chan *l)
 {
-	struct timeval t;
-	int i;
-
-	kill(l->pid, SIGSTOP);
-	for (i = 0; i < 10000000 && look(l->pid, &t) != SSTOP; i++)
+	if (stop_it(r, l))
 	{
-	}
-	if (look(l->pid, &t) != SSTOP)
-	{
-		return fail(r, "the leader did not stop");
+		return 1;
 	}
 	probe_or_end(r);
+	if (at(r, "exited") >= 0 && at(r, "term-sent") < 0)
+	{
+		return fail(r, "a leader that was only stopped was said to have ended (events: %s)", r->log);
+	}
 	return 0;
 }
 
@@ -3088,12 +3156,13 @@ c_stopped_off(struct run *r)
 	return want_status(r, 124);
 }
 
+#define FIRST 2
 static const struct
 {
 	const char *name;
 	int (*fn)(struct run *);
 	int clock;
-	int both; /* a case of the grant too (--grant) */
+	int both; /* 1: a case of the grant too (--grant); FIRST: the supervisor's alone, with hold_first */
 } cases[] = {
 	{ "exit0", c_exit0, 0, 0 },
 	{ "exit3", c_exit3, 0, 0 },
@@ -3140,6 +3209,10 @@ static const struct
 	{ "stopped-continued", c_stopped_continued, 1, 0 },
 	{ "stopped-again", c_stopped_again, 1, 0 },
 	{ "stopped-off", c_stopped_off, 1, 0 },
+	{ "stopped-end-first", c_stopped_end, 1, FIRST },
+	{ "stopped-continued-first", c_stopped_continued, 1, FIRST },
+	{ "stopped-again-first", c_stopped_again, 1, FIRST },
+	{ "stopped-off-first", c_stopped_off, 1, FIRST },
 };
 
 static struct run now;
@@ -3219,7 +3292,7 @@ main(int argc, char **argv)
 				continue;
 			}
 		}
-		if (grant_dir != NULL && !cases[i].both)
+		if (grant_dir != NULL && cases[i].both != 1)
 		{
 			continue;
 		}
@@ -3229,6 +3302,7 @@ main(int argc, char **argv)
 			continue;
 		}
 		cur = cases[i].name;
+		hold_first = cases[i].both == FIRST;
 		alarm((unsigned)bound);
 		bad = cases[i].fn(r);
 		if (bad)
