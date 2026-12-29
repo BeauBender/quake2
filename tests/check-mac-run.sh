@@ -256,6 +256,7 @@ has "$work/t/made" '+import_md5 [^ ]*/rerelease\.pak +upscale_textures' "the re-
 has "$work/t/fine-models-enhanced-1of2.data" '^baseq2/models/m/md5/tris\.md5mesh$' "the re-release"
 has "$work/t/fine-models-enhanced-1of2.case" 'cvar.r_retexturing=0 cvar.r_md5=1 ' "the re-release"
 has "$work/t/fine-stock.case" 'cvar.r_retexturing=1 cvar.r_md5=1 ' "the re-release"
+has "$work/t/fine-stock.case" 'cvar.con_notifytime=-1 ' "the messages over the picture"
 has "$res/summary.txt" 'PASS     the better models and textures: 1 models, 1 textures of the world, [0-9]* MB, made in [0-9]* seconds' "the re-release"
 mv "$work/my game/rerelease" "$work/other"
 run -- --rerelease "$work/other/baseq2/pak0.pak"

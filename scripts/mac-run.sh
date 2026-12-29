@@ -395,6 +395,7 @@ again=nothing
 [ "$models" -gt 0 ] || again="$again\\|^fine-models-"
 sed 's,/,of,' "$work/list" | grep -v "$again" > "$work/list.new" && mv "$work/list.new" "$work/list"
 
+# The game's messages go to the log alone (con_notifytime -1), not over the picture.
 # case_file NAME SETTINGS: the case as the bench harness takes it, as
 # scripts/bench/cases/preset-5k-*.case
 case_file()
@@ -417,7 +418,7 @@ case_file()
 	description=mac-run: $1
 	# no game_mode=1: a Mac that does not turn it on would give no result; each run says whether it was on
 	targets=client game ref_metal macos-app
-	settings=renderer=metal size=$points fullscreen=1 bundle=1 game_mode=0 hidpi=$hidpi vsync=$vsync maxfps=999 pace=timedemo frames=688 seconds=600 cvar.metal_stats=1 cvar.metal_rate_start=0.1 cvar.cl_maxfps=1000 cvar.cl_async=0 cvar.nextdemo=quit cvar.vid_pauseonfocuslost=0 cvar.r_presentation=$p cvar.r_metalfx=$fx cvar.r_metalfx_scale=$scale cvar.r_rt_denoiser=$den cvar.r_anisotropic=16 cvar.r_retexturing=$tex cvar.r_md5=1 cvar.r_hdr=0$rest
+	settings=renderer=metal size=$points fullscreen=1 bundle=1 game_mode=0 hidpi=$hidpi vsync=$vsync maxfps=999 pace=timedemo frames=688 seconds=600 cvar.metal_stats=1 cvar.metal_rate_start=0.1 cvar.cl_maxfps=1000 cvar.cl_async=0 cvar.nextdemo=quit cvar.vid_pauseonfocuslost=0 cvar.con_notifytime=-1 cvar.r_presentation=$p cvar.r_metalfx=$fx cvar.r_metalfx_scale=$scale cvar.r_rt_denoiser=$den cvar.r_anisotropic=16 cvar.r_retexturing=$tex cvar.r_md5=1 cvar.r_hdr=0$rest
 	requires=physical-gpu raytracing metalfx
 	runs=3
 	warmup=0
