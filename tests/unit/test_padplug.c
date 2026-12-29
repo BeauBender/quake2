@@ -48,6 +48,8 @@ static SDL_JoystickID tp_list[TP_MAX], tp_events[TP_MAX];
 static int tp_num, tp_num_events, tp_inits, tp_kept;
 static qboolean tp_db;          /* there is a gamecontrollerdb.txt */
 static char tp_said[4096];
+static cvar_t tp_initjoy;       /* in_initjoy and "paused": the engine's own are other tests' */
+static float tp_paused;
 
 static SDL_JoystickID touch_joy_id;
 static qboolean tp_touch_in_use;
@@ -131,10 +133,26 @@ tp_AddMappings(void)
 	return n;
 }
 
+static cvar_t *
+tp_Cvar_Get(const char *name)
+{
+	T_EQ_STR(name, "in_initjoy");
+	return &tp_initjoy;
+}
+
+static void
+tp_Cvar_SetValue(const char *name, float value)
+{
+	T_EQ_STR(name, "paused");
+	tp_paused = value;
+}
+
 static void tp_nothing(void) {}
 
 #define Com_Printf tp_printf
 #define Com_DPrintf(...) ((void)0)
+#define Cvar_Get(name, value, flags) tp_Cvar_Get(name)
+#define Cvar_SetValue tp_Cvar_SetValue
 #define FS_GetNextRawPath tp_NextRawPath
 #define SDL_INIT_GAMEPAD 1
 #define SDL_INIT_HAPTIC 2
@@ -177,6 +195,8 @@ static void IN_Controller_Shutdown(qboolean notify_user);
 #include "pad_plug.inc"
 #undef Com_Printf
 #undef Com_DPrintf
+#undef Cvar_Get
+#undef Cvar_SetValue
 
 /* a physical one goes before the touch pad, which is the last of SDL's drivers here */
 static SDL_JoystickID
@@ -265,7 +285,8 @@ tp_reset(void)
 	touch_joy_id = 0;
 	num_pads_seen = tp_num = tp_num_events = tp_ids = tp_inits = tp_kept = 0;
 	tp_said[0] = 0;
-	Cvar_Set("paused", "0");
+	tp_paused = 0;
+	tp_initjoy.value = 1;
 }
 
 /* IN_Init: the touch pad where there is a touch screen, then the first look */
@@ -364,9 +385,9 @@ TEST(padplug_turned_off_and_on_again)
 				TP_USES(pad);
 				tp_unplug(pad);
 				TP_USES(touch_joy_id);
-				T_EQ_INT((int)Cvar_VariableValue("paused"), 1);
+				T_EQ_INT((int)tp_paused, 1);
 				T_EQ_INT(tp_says("Gamepad in use: 'Touch controls'"), touch);
-				Cvar_Set("paused", "0");
+				tp_paused = 0;
 				tp_frames(at);
 				TP_USES(touch_joy_id);
 				pad = tp_plug("DualSense", true);
@@ -426,21 +447,18 @@ TEST(padplug_two_gamepads)
    gamecontrollerdb.txt knows included */
 TEST(padplug_never_the_touch_pad_beside_a_gamepad)
 {
-	Cvar_ForceSet("in_initjoy", "2");
-
 	for (int db = 0; db < 2; db++)
 	{
 		SDL_JoystickID pad;
 
 		tp_reset();
 		tp_db = db;
+		tp_initjoy.value = 2;
 		pad = tp_plug("Some pad", !db);
 		tp_all[pad].in_db = db;
 		tp_start(true);
 		TP_USES(pad);
 	}
-
-	Cvar_ForceSet("in_initjoy", "1");
 }
 
 /* a joystick that is no gamepad: looked at once at the start, as before, and the touch controls stay in use */
