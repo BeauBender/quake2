@@ -219,6 +219,7 @@ clean()
 		}
 		{
 			rest = $0
+			gsub(/Portmanbeau/, "\001", rest); gsub(/portmanbeau/, "\002", rest) # a name in the name of the game stays
 			for (i = 1; i <= n; i++) {
 				out = ""; len = length(word[i])
 				while (at = index(tolower(rest), word[i])) {
@@ -228,6 +229,7 @@ clean()
 				}
 				rest = out rest
 			}
+			gsub(/\001/, "Portmanbeau", rest); gsub(/\002/, "portmanbeau", rest)
 			print rest
 		}' "${work:?}/names" - | cut -c 1-300
 }

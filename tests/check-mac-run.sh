@@ -65,6 +65,7 @@ case "$1 $2" in
 "baseline put")
 	echo "$c" >> "$T_DIR/put"
 	cp "$3" "$T_DIR/$c.case"
+	find -L "$BENCH_Q2_BASEDIR" -type f | sed "s,$BENCH_Q2_BASEDIR/,," | sort > "$T_DIR/$c.data"
 	[ -f "$BENCH_Q2_BASEDIR/baseq2/pak0.pak" ] || exit 3
 	case $BENCH_Q2_BASEDIR in *[!A-Za-z0-9_./-]* | *..*) exit 3 ;; esac
 	case " ${T_FAIL:-} " in *" $c:"*) n=${T_FAIL#*"$c:"}; [ "$(grep -cx "$c" "$T_DIR/put")" -gt "${n%% *}" ] || { echo "why it failed, planted name ${T_WHY:-}"; exit "${T_STATUS:-3}"; } ;; esac ;;
@@ -88,6 +89,14 @@ printf '#!/bin/bash\necho "Drawable size: 11x11"\n' > "$r/old" && chmod +x "$r/o
 mkfifo "$work/never" || exit 1
 stand_in "$r/game" <<END
 #!/bin/bash
+case "\$*" in *upscale_textures*)
+	echo "\$*" > "$work/t/made"
+	d="\$HOME/Library/Application Support/Portmanbeau/baseq2"
+	[ ! -e "$work/nofine" ] || { echo "no scaler, planted name"; exit 0; }
+	mkdir -p "\$d/textures/e1u1" && echo png > "\$d/textures/e1u1/a.png"
+	case "\$*" in *import_md5*) mkdir -p "\$d/models/m/md5" && echo mesh > "\$d/models/m/md5/tris.md5mesh" ;; esac
+	exit 0 ;;
+esac
 [ ! -e "$work/slow" ] || { kill -TERM "\$(cat "$work/t/pid")"; read -r -t 20 _ <> "$work/never"; echo > "$work/t/went_on"; }
 case "\$*" in *"vid_highdpiaware 1"*) cat "$work/pixels" ;; *) echo "Drawable size: 150x100" ;; esac
 END
@@ -123,7 +132,7 @@ stand_in "$bin/sysctl" <<'END'
 case $2 in kern.hv_vmm_present) echo "${T_VM:-0}" ;; *) exec /usr/sbin/sysctl "$@" ;; esac
 END
 for f in "$bin"/*; do [ -s "$f" ] || printf '#!/bin/bash\nexit 0\n' > "$f"; done
-echo "Planted Name" > "$work/names"
+printf 'Planted Name\nbeau\n' > "$work/names" # and one that is in the name of the game
 echo "Drawable size: 300x200" > "$work/pixels"
 git -c init.defaultBranch=main init -q --bare "$work/remote" && git -C "$work/remote" config maintenance.auto false
 (
@@ -155,18 +164,26 @@ run RELEASE_MAC_IDENTITY=x RELEASE_MAC_NOTARY=x --
 [ "$st" = 0 ] || { bad "all well: status $st"; tail -n 20 "$work/said"; }
 has "$res/summary.txt" '^stock  *10 20 30  *50.00  *30  *300x200  *900  *on on on$' "all well"
 has "$res/summary.txt" '^raytraced-1of3  *10 20 30 ' "all well"
-lacks "$res" 'FAIL\|SKIPPED\|no result' "all well"
+lacks "$res" 'FAIL\|SKIPPED  speed\|no result' "all well"
 has "$work/t/stock.case" 'size=150x100 .*hidpi=1 .*r_presentation=0 ' "the case"
 has "$work/t/points-enhanced-1of2.case" 'hidpi=0 .*r_presentation=1 cvar.r_metalfx=2 cvar.r_metalfx_scale=0.5 ' "the case"
 has "$work/t/stock-ao-third.case" 'cvar.r_rt_ao=1 cvar.r_rt_ao_scale=0.33$' "the case"
 has "$work/t/download" '^4 --automatic$' "no questions"
 has "$work/said" '^Nobody is needed\. You can walk away now\.$' "the plan"
 has "$work/said" '60 minutes after the first one, no new one starts\.$' "the plan"
-has "$work/said" ' test 1 of 22: stock$' "the count"
-has "$work/said" ' test 22 of 22: raytraced-1of3, about [0-9]* minutes left$' "the count"
-has "$res/summary.txt" '^Minutes:  [0-9]* (building [0-9]*, the check of the app [0-9]*, the speed tests [0-9]*)$' "the times"
+has "$work/said" ' test 1 of 25: stock$' "the count"
+has "$work/said" ' test 25 of 25: raytraced-1of3, about [0-9]* minutes left$' "the count"
+has "$work/t/made" 'upscale_textures 4 metalfx quit$' "the better textures"
+has "$work/t/fine-stock.data" '^baseq2/textures/e1u1/a\.png$' "the better textures"
+has "$work/t/fine-stock.data" '^baseq2/pak0\.pak$' "the better textures"
+[ "$(cat "$work/t/stock.data")" = baseq2/pak0.pak ] && [ "$(cat "$work/t/enhanced-1of3.data")" = baseq2/pak0.pak ] ||
+	bad "the better textures: a look without them has more than the game's data"
+has "$res/summary.txt" 'SKIPPED  the detailed models: there is no rerelease' "no re-release"
+! grep '^fine-models' "$work/t/put" > /dev/null || bad "no re-release: a look with its models was run"
+has "$res/summary.txt" '^Minutes:  [0-9]* (building [0-9]*, the check of the app [0-9]*, the better textures [0-9]*, the speed tests [0-9]*)$' "the times"
 lacks "$res" 'planted\|fullname\|secret app' "the names"
 has "$res/runs/stock-1.txt" '^log=/x/(name)/y$' "the names"
+has "$res/summary.txt" '^Portmanbeau Quake II: tests on a real Mac$' "the names"
 has "$res/download.txt" '(name) says hello' "the names"
 
 push n
@@ -230,6 +247,29 @@ has "$res/summary.txt" '^enhanced-full  *10 20 30 ' "busy at the start"
 
 run T_FAIL="enhanced-full:2" T_WHY="the timedemo did not end before the TERM" --
 [ "$(grep -cx enhanced-full "$work/t/put")" = 1 ] || bad "a case too slow for its limit was tried again"
+
+# the re-release in the game folder, and somewhere else
+mkdir -p "$work/my game/rerelease/baseq2" && echo pak > "$work/my game/rerelease/baseq2/pak0.pak"
+run --
+[ "$st" = 0 ] || bad "the re-release: status $st"
+has "$work/t/made" '+import_md5 [^ ]*/rerelease\.pak +upscale_textures' "the re-release"
+has "$work/t/fine-models-enhanced-1of2.data" '^baseq2/models/m/md5/tris\.md5mesh$' "the re-release"
+has "$work/t/fine-models-enhanced-1of2.case" 'cvar.r_retexturing=0 cvar.r_md5=1 ' "the re-release"
+has "$work/t/fine-stock.case" 'cvar.r_retexturing=1 cvar.r_md5=1 ' "the re-release"
+has "$res/summary.txt" 'PASS     the better models and textures: 1 models, 1 textures of the world, [0-9]* MB, made in [0-9]* seconds' "the re-release"
+mv "$work/my game/rerelease" "$work/other"
+run -- --rerelease "$work/other/baseq2/pak0.pak"
+has "$work/t/fine-models-enhanced-1of2.data" '^baseq2/models/m/md5/tris\.md5mesh$' "--rerelease"
+run -- --rerelease "$work/other/none.pak"
+[ "$st" = 2 ] && [ ! -e "$r/build" ] || bad "--rerelease without a file: status $st, or something was started"
+: > "$work/nofine"
+run --
+rm -f "$work/nofine"
+[ "$st" = 1 ] || bad "no better textures: status $st"
+has "$res/summary.txt" 'FAIL     the better models and textures' "no better textures"
+has "$res/failures.txt" 'no scaler, (name)' "no better textures"
+! grep '^fine-' "$work/t/put" > /dev/null || bad "no better textures: a look with them was run"
+has "$res/summary.txt" '^raytraced-1of3  *10 20 30 ' "no better textures"
 
 echo "Drawable size: 150x100" > "$work/pixels"
 run --

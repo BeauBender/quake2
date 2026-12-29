@@ -4,8 +4,12 @@
 # release needs from a real Mac besides is step 2 of "Making a release" in the
 # manual.
 #
-# Usage: scripts/mac-run.sh [--questions] [--minutes N] [--image FILE.dmg] GAMEFOLDER
+# Usage: scripts/mac-run.sh [--questions] [--minutes N] [--image FILE.dmg]
+#                           [--rerelease FILE.pak] GAMEFOLDER
 #   GAMEFOLDER       the folder that has the folder baseq2 in it
+#   --rerelease FILE the pak0.pak of the re-release of 2023, for its detailed
+#                    models. Without it: GAMEFOLDER/rerelease/baseq2/pak0.pak,
+#                    if that is there
 #   --questions      you also play for two minutes and say how it was: about
 #                    five minutes of your time, before the speed tests
 #   --minutes N      N minutes (60) after the first speed test, no new one
@@ -18,7 +22,10 @@
 #   2. it builds the disk image and the game (a few minutes, nothing on screen);
 #   3. scripts/check-mac-download.sh checks the image: the game opens a few
 #      times in a window;
-#   4. the speed tests take the whole screen, again and again. Leave the
+#   4. the game makes sharper textures from its own, and takes the detailed
+#      models from the re-release, into a scratch folder (some minutes, in a
+#      window). The looks named fine-* are drawn with them;
+#   5. the speed tests take the whole screen, again and again. Leave the
 #      keyboard and the mouse alone, plugged in, with the screen unlocked.
 #
 # It needs nobody, but for --questions. It says at the start how long it takes,
@@ -38,12 +45,13 @@ export LC_ALL
 unset CDPATH MTL_GPU_TIME MTL_DEBUG_LAYER
 usage() { sed -n '/^# Usage:/,/^#$/s/^# \{0,1\}//p' "$0" >&2; exit 2; }
 
-questions=0 minutes=60 image=
+questions=0 minutes=60 image= rerelease=
 while :; do
 	case ${1:-} in
 	--questions) questions=1; shift ;;
 	--minutes) case ${2:-} in '' | *[!0-9]*) usage ;; esac; minutes=$((10#$2)); shift 2 ;;
 	--image) [ -n "${2:-}" ] || usage; image=$2; shift 2 ;;
+	--rerelease) [ -n "${2:-}" ] || usage; rerelease=$2; shift 2 ;;
 	-*) usage ;;
 	*) break ;;
 	esac
@@ -53,6 +61,12 @@ game=$(cd "$1" 2> /dev/null && pwd -P) || { echo "mac-run: there is no folder $1
 if [ -n "$image" ]; then
 	[ -f "$image" ] || { echo "mac-run: there is no file $image" >&2; exit 2; }
 	image=$(cd "$(dirname "$image")" && pwd -P)/$(basename "$image")
+fi
+if [ -n "$rerelease" ]; then
+	[ -f "$rerelease" ] || { echo "mac-run: there is no file $rerelease" >&2; exit 2; }
+	rerelease=$(cd "$(dirname "$rerelease")" && pwd -P)/$(basename "$rerelease")
+else
+	rerelease=$game/rerelease/baseq2/pak0.pak
 fi
 cd "$(dirname "$0")/.." || exit 2
 top=$(pwd -P)
@@ -88,19 +102,25 @@ SV_BIN=$(sv_path) || { echo "mac-run: there is no process supervisor" >&2; exit 
 commit=$(git rev-parse HEAD) || exit 2
 out=$top/build/mac-run/$(date +%Y-%m-%d-%H%M%S)
 work=$(mktemp -d "$tmp/mac-run.XXXXXX") || exit 2
-mkdir -p "$out/runs" "$work/data/baseq2/demos" "$work/cases" "$work/logs" "$work/image" || exit 2
+mkdir -p "$out/runs" "$work/cases" "$work/logs" "$work/image" || exit 2
 : > "$out/steps.txt"
 # the game folder may have a blank in its name, which the bench harness refuses,
 # and settings of its own, which must have no say: so only the game's data
-for f in pak0.pak pak1.pak pak2.pak demos/demo1.dm2; do
-	[ ! -f "$game/baseq2/$f" ] || ln -s "$game/baseq2/$f" "$work/data/baseq2/$f" || exit 2
-done
+link_data() # FOLDER: that, in FOLDER/baseq2
+{
+	local f
+	mkdir -p "$1/baseq2/demos" || return 1
+	for f in pak0.pak pak1.pak pak2.pak demos/demo1.dm2; do
+		[ ! -f "$game/baseq2/$f" ] || ln -s "$game/baseq2/$f" "$1/baseq2/$f" || return 1
+	done
+}
+link_data "$work/data" || exit 2
 
 # ---- what is kept ---------------------------------------------------------
 
 {
 	[ -z "${TMPDIR:-}" ] || printf '%s\n' "${TMPDIR%/}" "$(cd "$TMPDIR" && pwd -P)"
-	printf '%s\n' "$work" "$game" "$top" "$HOME" "$(id -F)" "$(id -un)" "$(hostname)" "$(hostname -s)"
+	printf '%s\n' "$work" "$game" "$(dirname "$rerelease")" "$top" "$HOME" "$(id -F)" "$(id -un)" "$(hostname)" "$(hostname -s)"
 	id -F | tr ' ' '\n' # "Jane Doe": each of the two alone, too
 	for f in ComputerName LocalHostName HostName; do scutil --get "$f" 2> /dev/null; done
 	ioreg -rd1 -c IOPlatformExpertDevice | sed -n 's/.*"IOPlatform\(SerialNumber\|UUID\)" = "\(.*\)"/\2/p'
@@ -117,6 +137,7 @@ clean()
 		/^snap\.(before|after)\.top\./ { next }
 		{
 			rest = $0
+			gsub(/Portmanbeau/, "\001", rest); gsub(/portmanbeau/, "\002", rest) # a name in the name of the game stays
 			for (i = 1; i <= n; i++) {
 				out = ""
 				while (at = index(tolower(rest), word[i])) {
@@ -125,6 +146,7 @@ clean()
 				}
 				rest = out rest
 			}
+			gsub(/\001/, "Portmanbeau", rest); gsub(/\002/, "portmanbeau", rest)
 			print rest
 		}' "${work:?}/names" -
 }
@@ -213,6 +235,7 @@ caffeinate -d -i -w $$ &
 echo "What happens now:"
 echo "  1. Building: a few minutes, and nothing opens."
 echo "  2. The check of the app: a minute or two. The game opens a few times in a window."
+echo "     Then it makes sharper textures in a window: some minutes."
 [ "$questions" = 0 ] || echo "     THEN YOU ARE NEEDED, for about five minutes: you play twice and answer five questions."
 echo "  3. The speed tests: the whole screen, again and again. $minutes minutes after the first one, no new one starts."
 [ "$questions" = 1 ] || echo "Nobody is needed. You can walk away now."
@@ -263,7 +286,40 @@ fi
 
 part "the check of the app"
 
-# ---- 4. the speed tests ---------------------------------------------------
+# ---- 4. the better models and textures ------------------------------------
+
+fine=0 models=0
+if [ -n "$app" ] && [ -x "$app" ]; then
+	echo
+	echo "         making the better models and textures: some minutes, in a window"
+	mkdir -p "$work/finehome" && link_data "$work/fine" || exit 1
+	set --
+	if [ -f "$rerelease" ]; then
+		ln -s "$rerelease" "$work/rerelease.pak" && set -- +import_md5 "$work/rerelease.pak"
+	else
+		step SKIPPED "the detailed models" "there is no rerelease/baseq2/pak0.pak in the game folder (--rerelease)"
+	fi
+	from=$SECONDS
+	sv_run --timeout 1500 --name quake2 -- env -i PATH="$PATH" HOME="$work/finehome" CFFIXED_USER_HOME="$work/finehome" TMPDIR="$work" \
+		"$app" -datadir "$work/data" +set vid_renderer metal +set vid_fullscreen 0 +set s_initsound 0 +set r_vsync 0 \
+		"$@" +upscale_textures 4 metalfx quit > "$work/fine.log" 2>&1 < /dev/null
+	for f in models textures env players; do
+		[ ! -d "$work/finehome/Library/Application Support/Portmanbeau/baseq2/$f" ] ||
+			mv "$work/finehome/Library/Application Support/Portmanbeau/baseq2/$f" "$work/fine/baseq2/$f"
+	done
+	models=$(find "$work/fine/baseq2" -type f -name '*.md5mesh' | wc -l | tr -d ' ')
+	n=$(find "$work/fine/baseq2/textures" -type f -name '*.png' 2> /dev/null | wc -l | tr -d ' ')
+	if [ "$n" -gt 0 ] && { [ $# = 0 ] || [ "$models" -gt 0 ]; }; then
+		fine=1
+		step PASS "the better models and textures" \
+			"$models models, $n textures of the world, $(du -sm "$work/fine" | cut -f 1) MB, made in $((SECONDS - from)) seconds"
+	else
+		step FAIL "the better models and textures" "$models models, $n textures of the world" "$work/fine.log"
+	fi
+fi
+part "the better textures"
+
+# ---- 5. the speed tests ---------------------------------------------------
 
 if [ -z "$app" ] || [ ! -x "$app" ]; then
 	step SKIPPED "the speed tests" "there is no game to run"
@@ -308,6 +364,10 @@ stock|
 enhanced-full|r_presentation=1
 enhanced-3/4|r_presentation=1 r_metalfx=2 r_metalfx_scale=0.75
 enhanced-1/2|r_presentation=1 r_metalfx=2 r_metalfx_scale=0.5
+fine-stock|
+fine-enhanced-full|r_presentation=1
+fine-enhanced-1/2|r_presentation=1 r_metalfx=2 r_metalfx_scale=0.5
+fine-models-enhanced-1/2|r_presentation=1 r_metalfx=2 r_metalfx_scale=0.5 r_retexturing=0
 points-enhanced-full|hidpi=0 r_presentation=1
 points-enhanced-3/4|hidpi=0 r_presentation=1 r_metalfx=2 r_metalfx_scale=0.75
 points-enhanced-1/2|hidpi=0 r_presentation=1 r_metalfx=2 r_metalfx_scale=0.5
@@ -330,13 +390,16 @@ END
 # on a display without extra pixels these would be the same cases again
 again=nothing
 [ "$points" != "$pixels" ] || again='^points-enhanced'
+# and those with the better textures or models, when there are none
+[ "$fine" = 1 ] || again="$again\\|^fine-"
+[ "$models" -gt 0 ] || again="$again\\|^fine-models-"
 sed 's,/,of,' "$work/list" | grep -v "$again" > "$work/list.new" && mv "$work/list.new" "$work/list"
 
 # case_file NAME SETTINGS: the case as the bench harness takes it, as
 # scripts/bench/cases/preset-5k-*.case
 case_file()
 {
-	local hidpi=1 vsync=0 p=0 fx=0 scale=1 den=1 rest= w
+	local hidpi=1 vsync=0 p=0 fx=0 scale=1 den=1 tex=1 rest= w
 	for w in $2; do
 		case $w in
 		hidpi=*) hidpi=${w#*=} ;;
@@ -345,6 +408,7 @@ case_file()
 		r_metalfx=*) fx=${w#*=} ;;
 		r_metalfx_scale=*) scale=${w#*=} ;;
 		r_rt_denoiser=*) den=${w#*=} ;;
+		r_retexturing=*) tex=${w#*=} ;;
 		*) rest="$rest cvar.$w" ;;
 		esac
 	done
@@ -353,7 +417,7 @@ case_file()
 	description=mac-run: $1
 	# no game_mode=1: a Mac that does not turn it on would give no result; each run says whether it was on
 	targets=client game ref_metal macos-app
-	settings=renderer=metal size=$points fullscreen=1 bundle=1 game_mode=0 hidpi=$hidpi vsync=$vsync maxfps=999 pace=timedemo frames=688 seconds=600 cvar.metal_stats=1 cvar.metal_rate_start=0.1 cvar.cl_maxfps=1000 cvar.cl_async=0 cvar.nextdemo=quit cvar.vid_pauseonfocuslost=0 cvar.r_presentation=$p cvar.r_metalfx=$fx cvar.r_metalfx_scale=$scale cvar.r_rt_denoiser=$den cvar.r_anisotropic=16 cvar.r_retexturing=1 cvar.r_md5=1 cvar.r_hdr=0$rest
+	settings=renderer=metal size=$points fullscreen=1 bundle=1 game_mode=0 hidpi=$hidpi vsync=$vsync maxfps=999 pace=timedemo frames=688 seconds=600 cvar.metal_stats=1 cvar.metal_rate_start=0.1 cvar.cl_maxfps=1000 cvar.cl_async=0 cvar.nextdemo=quit cvar.vid_pauseonfocuslost=0 cvar.r_presentation=$p cvar.r_metalfx=$fx cvar.r_metalfx_scale=$scale cvar.r_rt_denoiser=$den cvar.r_anisotropic=16 cvar.r_retexturing=$tex cvar.r_md5=1 cvar.r_hdr=0$rest
 	requires=physical-gpu raytracing metalfx
 	runs=3
 	warmup=0
@@ -392,6 +456,7 @@ while IFS='|' read -r c settings <&3; do
 		continue
 	fi
 	case_file "$c" "$settings"
+	case $c in fine-*) BENCH_Q2_BASEDIR=$work/fine ;; *) BENCH_Q2_BASEDIR=$work/data ;; esac
 	echo "         test $at of $total: $c$(left "$SECONDS")"
 	st=1
 	for try in 1 2; do # a second time, as a run is refused when the Mac was busy
