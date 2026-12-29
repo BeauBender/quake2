@@ -42,7 +42,8 @@
 #             a late fork, a stopped member, a group that cannot be listed or
 #             read) against the grant: its test build, with both fakes, and
 #             its release build, each grant with a state directory of its
-#             own.
+#             own. The "-first" cases (FIX553) hold the moment between the
+#             command's start and the supervisor's first look at it.
 #   sanitizer the same cases built with -fsanitize=address,undefined.
 #   mutants   one-line changes to a copy of supervise.c, of grant.c or of
 #             the shared header, each built as the test build of the
@@ -58,6 +59,10 @@
 #   guard     a stop of a group id of 0 or 1, or of the caller's own group,
 #             signals nothing: a program of a few lines over the header, with
 #             a stand-in for kill(2), and a mutant for each half of the test.
+#   ends      the two waits that no case can hold open, the one at the
+#             kernel's exit event and the reap (FIX553): waitid is a stand-in
+#             that first reports a stop or a continue, or that gives an end by
+#             a signal as a core dump; two mutants.
 #   left      none of the processes that the runners started still runs, each
 #             known by its pid and its start time; first, that a process left
 #             on purpose is found, and ended.
@@ -530,6 +535,9 @@ mutant stopped-once supervise.c stopped-again "a leader that stopped again after
 	's/^		sv_arm(T_STOPPED);$/		{ static int once; if (once++ == 0) sv_arm(T_STOPPED); }/'
 mutant stopped-always supervise.c stopped-off "a stopped leader was ended without --stopped" \
 	's/^static long long sv_ms\[T_COUNT\] = { 0, 10000, 2000, 0 };$/static long long sv_ms[T_COUNT] = { 0, 10000, 2000, 1 };/'
+# FIX553: whatever waitid reports taken for the end
+mutant stop-is-end supervise.c stopped-off-first "a leader that was only stopped was said to have ended" \
+	's/^		else if (si->si_code == CLD_EXITED || .*$/		else if (si->si_code != 0)/'
 # TASK221 slice 3 round 7: a zombie taken to run, so the EPERM of a group
 # whose stop's TERM ended every member before its CONT is said (the CI
 # runner's t_lock_stop line)
@@ -802,6 +810,73 @@ for g in 'pgid <= 1' 'pgid == getpgrp()'; do
 	[ "$_gs" -eq 1 ] || { cat "$tmp/guard.out" >&2; fail "guard mutant $g gave $_gs, not 1"; }
 	echo "check-supervise: with no \"$g\" a stop would have $(cat "$tmp/guard.out")"
 done
+# ends (FIX553): the first look sees nothing, so the end is read at the exit
+# event and again by the reap, and each of the two is told of $ENDS first.
+cat > "$tmp/ends.c" << 'EOC'
+#include <sys/wait.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+static int told[2];
+static int
+a_wait(idtype_t type, id_t id, siginfo_t *si, int options)
+{
+	const char *kind = getenv("ENDS");
+	int r;
+
+	if ((options & WEXITED) && (options & WNOHANG))
+	{
+		memset(si, 0, sizeof(*si));
+		return 0;
+	}
+	if ((options & WEXITED) && strcmp(kind, "dumped") != 0 && told[(options & WNOWAIT) == 0]++ == 0)
+	{
+		si->si_pid = (pid_t)id;
+		si->si_code = strcmp(kind, "stopped") == 0 ? CLD_STOPPED : CLD_CONTINUED;
+		si->si_status = strcmp(kind, "stopped") == 0 ? SIGSTOP : SIGCONT;
+		return 0;
+	}
+	r = waitid(type, id, si, options);
+	if (strcmp(kind, "dumped") == 0 && si->si_code == CLD_KILLED)
+	{
+		si->si_code = CLD_DUMPED;
+	}
+	return r;
+}
+static void __attribute__((destructor))
+at_end(void)
+{
+	siginfo_t si;
+
+	printf("told at the event %d, at the reap %d; %s\n", told[0] > 0, told[1] > 0,
+		waitid(P_ALL, 0, &si, WEXITED | WNOHANG) < 0 ? "reaped" : "not reaped");
+}
+#define waitid a_wait
+#include "supervise.c"
+EOC
+# ends <directory of supervise.c> <kind> <told: 0 or 1> <status> <command>: 1 with $ewhy when it fails
+ends() {
+	# shellcheck disable=SC2086
+	cc -O1 $W -I "$1" -o "$tmp/ends" "$tmp/ends.c" > "$tmp/ends.log" 2>&1 || { cat "$tmp/ends.log" >&2; fail "the program of ends does not build"; }
+	_es=0
+	ENDS=$2 SUPERVISE_LEDGER=/dev/null "$tmp/ends" --events 3 -- /bin/sh -c "$5" 3> "$tmp/ends.ev" > "$tmp/ends.out" || _es=$?
+	ewhy="status $_es, $(sed 1d "$tmp/ends.ev" | tr '\n' ',') $(cat "$tmp/ends.out")"
+	[ "$ewhy" = "status $4, exited status=$4,group-empty,reaped status=$4, told at the event $3, at the reap $3; reaped" ]
+}
+for k in stopped continued; do ends "$lib" "$k" 1 3 'exit 3' || fail "ends: a report of \"$k\" was taken for the end: $ewhy"; done
+ends "$lib" dumped 0 137 'kill -KILL $$' || fail "ends: a core dump: $ewhy"
+echo "check-supervise: a stop or a continue reported at the exit event or at the reap is no end, and a core dump is one"
+# emutant <name> <reason> <sed expression>
+emutant() {
+	mkdir "$tmp/em-$1" && cp "$lib/supervise_group.h" "$tmp/em-$1/" && sed "$3" "$src" > "$tmp/em-$1/supervise.c" || fail "ends mutant $1: no copy"
+	[ "$(diff "$src" "$tmp/em-$1/supervise.c" | grep -c '^>')" = 1 ] || fail "ends mutant $1 does not change one line: its pattern no longer fits supervise.c"
+	ends "$tmp/em-$1" stopped 1 3 'exit 3' && fail "ends mutant $1 survived"
+	case $ewhy in *"$2"*) ;; *) fail "ends mutant $1 failed, but not for its reason: $ewhy" ;; esac
+	echo "check-supervise: ends mutant $1 fails: $ewhy"
+}
+emutant event-any "status 145, exited status=145," 's/^	int ended = sv_ended(&si, WEXITED | WNOWAIT | options);$/	int ended = waitid(P_PID, (id_t)sv_leader, \&si, WEXITED | WNOWAIT | options) < 0 ? -1 : si.si_code != 0;/'
+emutant reap-any "; not reaped" 's/^	if (sv_ended(&si, WEXITED) < 0)$/	if (waitid(P_PID, (id_t)sv_leader, \&si, WEXITED) < 0)/'
 # The fake's mutant (FIX225): the handlers and the channel set after the
 # hello, not before. It moves one line of a copy of fake.c, built as the
 # held fake, and int-ignored must refuse it with the line the merge gate
