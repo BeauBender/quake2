@@ -182,7 +182,7 @@ has "$work/said" 'THEN YOU ARE NEEDED, for about five minutes' "--questions"
 left_is()
 {
 	local got
-	got=$(eval "$(sed -n '/^left()$/,/^}$/p' "$r/scripts/mac-run.sh")"; at=$2 total=22 minutes=$3 SECONDS=$((1000 + $4)) end=$((1000 + $3 * 60)); left)
+	got=$(eval "$(sed -n '/^left()$/,/^}$/p' "$r/scripts/mac-run.sh")"; at=$2 total=22 minutes=$3 end=$((1000 + $3 * 60)); left $((1000 + $4)))
 	[ "$got" = ", about $1 minutes left" ] || bad "the time left before case $2 of 22, $4 s of $3 minutes: \"$got\", not $1"
 }
 left_is 60 2 60 0	# nothing is known yet: the whole time

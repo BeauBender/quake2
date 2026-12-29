@@ -354,14 +354,14 @@ export BENCH_Q2_BASEDIR=$work/data BENCH_STORE=$work/store BENCH_Q2_LOGS=$work/l
 unset BENCH_Q2_CAPS
 bench() { scripts/bench/bench.sh "$@"; }
 
-# left: what is left of the time, from what the cases behind the first one took
+# left NOW: what is left of the time, from what the cases behind the first one took
 left()
 {
 	local l w
 	[ -n "$end" ] || return 0
-	l=$((end - SECONDS))
+	l=$((end - $1))
 	if [ "$at" -gt 2 ]; then
-		w=$(((SECONDS - end + minutes * 60) * (total - at + 1) / (at - 2)))
+		w=$((($1 - end + minutes * 60) * (total - at + 1) / (at - 2)))
 		[ "$w" -ge "$l" ] || l=$w
 	fi
 	echo ", about $(((l + 59) / 60)) minutes left"
@@ -375,7 +375,7 @@ while IFS='|' read -r c settings <&3; do
 		continue
 	fi
 	case_file "$c" "$settings"
-	echo "         test $at of $total: $c$(left)"
+	echo "         test $at of $total: $c$(left "$SECONDS")"
 	st=1
 	for try in 1 2; do # a second time, as a run is refused when the Mac was busy
 		bench baseline put "$work/cases/$c.case" "$commit" > "$work/$c.log" 2>&1 < /dev/null 3<&-
