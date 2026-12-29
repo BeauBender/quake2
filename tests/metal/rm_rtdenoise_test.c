@@ -230,6 +230,11 @@ test_acc(void)
 	CHECK(mtl_rtd_result(a, 1.0f, 200.0f) == 1.0f);
 	CHECK(mtl_rtd_result(a, 1.0f, NAN) == 1.0f);
 	CHECK(mtl_rtd_result(a, 1.0f, 0.0f) == 1.0f);
+	/* a value that is not finite takes the mean only where the count has a strength */
+	CHECK(mtl_rtd_result(a, NAN, 1.0f) == 0.25f);
+	CHECK(isnan(mtl_rtd_result(a, NAN, 0.0f)));
+	CHECK(isnan(mtl_rtd_result(a, NAN, 16.0f)));
+	CHECK(isnan(mtl_rtd_result(a, NAN, NAN)));
 }
 
 static void

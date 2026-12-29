@@ -781,7 +781,7 @@ mtl_rtw_mark_blend(float a)
 /*
  * the two-bit level the normal attachment stores for alpha a, to the
  * nearest (0 for NaN). FIX219: a > 0 is an integer test of the pattern
- * (mtl_rtt_positive), so a NaN is level 0 under the shaders' fast math too.
+ * (mtl_rtt_positive).
  */
 static inline unsigned
 mtl_rtw_alpha_level(float a)

@@ -96,8 +96,7 @@ rm_rtm_px_flags(uint m, float4 c)
  * to the first wall it meets (mtl_rtm_wall: a map face that is not water
  * or translucent; an alias model passes), within |w - eye|, at most
  * MTL_RTDIR_LAYERS + 1 intersections; past |w - eye| when it meets none
- * (2 |w - eye| + 1, finite: fast math may fold a compare with an
- * infinity, and |w - eye| itself may differ by an ulp from the length
+ * (2 |w - eye| + 1: |w - eye| itself may differ by an ulp from the length
  * mtl_rtm_pullback computes), so mtl_rtm_pullback keeps w. The view
  * weapon is never in the scene under the traced models
  * (rm_rtm_gunshadow), so the ray cannot meet the weapon itself.

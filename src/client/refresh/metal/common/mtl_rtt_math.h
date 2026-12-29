@@ -54,13 +54,13 @@
 /*
  * The guards of the history (a NaN fails, a count below 1 is empty, a light
  * outside [0, 1] is bad) test the float's bit pattern as an integer, not
- * with a float compare. The Metal shaders build with fast math, under which
- * a float compare may be folded as if no NaN came (the compiler emits
- * "fcmp fast" with nnan), so a NaN could pass a guard written as "a NaN
- * fails this compare" and be reprojected from frame to frame. An integer
- * test is no float operation and keeps its meaning (as mtl_rtm_index1's).
- * For every input each test gives the float compare's answer, -0 included
- * (-0 >= 0 holds, so -0 is non-negative, as in the compares).
+ * with a float compare. They were written while the Metal shaders were
+ * built with fast math, under which a float compare may be folded as if no
+ * NaN came (the compiler emits "fcmp fast" with nnan). Fast math is off
+ * since TASK261 (METAL_FAST_MATH in the Makefile), so a new guard is a
+ * plain float compare. For every input each test gives the float compare's
+ * answer, -0 included (-0 >= 0 holds, so -0 is non-negative, as in the
+ * compares).
  */
 #ifdef __METAL_VERSION__
 #define MTL_RTT_BITS(f) as_type<uint>(f)
