@@ -368,6 +368,9 @@ compare that with `doc/040_cvarlist.md` and `docs/menus/AUDIT.md`, and
 its `try_*` tests hold the question after "apply". A restart runs the
 engine's own `VID_CheckChanges`, which the Makefile cuts out of `vid.c`,
 over a stand-in for the loading of a renderer.
+`tests/unit/test_padplug.c` (FIX331) runs what looks for a gamepad when one
+comes or goes, which the Makefile cuts out of `input/sdl3.c`, over a list of
+joysticks in SDL's place.
 `tests/unit/test_menu_saved.c` includes the other menus, `menu.c`
 (FIX443), and stubs the few things it uses from the rest of the client.
 The Makefile cuts the speeds of `joy_sensitivity` out of `input/sdl3.c` for
