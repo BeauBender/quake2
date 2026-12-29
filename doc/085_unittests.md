@@ -330,8 +330,9 @@ way, for the console, the chat and the keys (FIX487).
 `tests/unit/test_config_kept.c` holds which start is a first one (TASK394), runs the real `CL_WriteConfiguration` and
 the real key code of these two files in a child with a home directory of
 its own, so that `config.cfg` is written and loaded as in the game. It
-defines `fopen` for the whole suite, so that a test can have the reads of
-one file fail, and gives `CL_Disconnect` the real writer through
+defines `fopen`, `rename` and `fsync` for the whole suite, so that a test can
+have the reads of one file fail, or one step of a write of `config.cfg`
+(FIX555), and gives `CL_Disconnect` the real writer through
 `stub_write_configuration` (FIX491).
 `tests/unit/test_end_error.c` ends a connection with an error, and has the
 player's config files, which the way back to their game directory loads, raise

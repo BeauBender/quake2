@@ -521,6 +521,11 @@ and what you change in that session is not saved. You then have two ways:
 See `exec` in the [list of commands](050_commands.md) for the files that
 cannot be loaded.
 
+The file can also be one that cannot be written, on a full disk for example.
+Then the console says `Couldn't write config.cfg, this session's settings are
+not saved:` with the reason behind it, and the file holds what it held before.
+A file that you have protected against changes is kept in the same way.
+
 ## Saves that earlier versions made after a mod
 
 Once you had gone back from a mod to the base game, earlier versions wrote

@@ -18,7 +18,7 @@ macro, a ternary) reads `?`. A call of `creat` reads `creat`, and a line with
 definition of one of those names is not a call. Renames and removals are not
 opens and are not counted (see "Rework round 1").
 
-## The 25 sites (read from the code)
+## The sites (read from the code)
 
 Validator `FS_SafeRelativeName`, `RTP_NameOk`, `CL_DownloadFilter` or
 `dotdot-test` is checked by the script: an `if (` line in the same function,
@@ -34,7 +34,7 @@ that builds it.
 | `src/client/cl_download.c` | `CL_ParseDownload` | wb | engine-path | the temp name set by the call above after the filter |
 | `src/client/cl_keyboard.c` | `Key_WriteConsoleHistory` | w | fixed-name | `console_history.txt` |
 | `src/client/cl_main.c` | `CL_Record_f` | ? | `FS_SafeRelativeName` | `record <name>`; the mode is `Cmd_WriteMode`'s, `wb` or `wbx` ([FIX500](FIX500.md)) |
-| `src/client/cl_main.c` | `CL_WriteConfiguration` | w | fixed-name | `config.cfg` |
+| `src/client/cl_main.c` | `CL_ReplaceConfig` | wx | fixed-name | `config.cfg.<number>.tmp`, or the file behind a link at `config.cfg` with that ending; a name that nothing has ([FIX555](FIX555.md)) |
 | `src/client/cl_upscale.c` | `CL_UpscaleWriteFile` | open | engine-path | `CL_UpscaleTempPath`, exclusive create, no symlink follow; the name comes from game data, and the callers refuse a bad one first: `CL_UpscaleNameOk` (`src/client/cl_upscale.c:62`, refuses `..` and a leading `/`; called at lines 107 and 1016), the `strstr(path, "..")` refusal (`src/client/cl_upscale_cmd.c:313`) and `FS_SafeRelativeName` (`src/client/cl_md5import.c:134`) |
 | `src/client/menu/rtpreset.c` | `RTP_SaveRows` | w | `RTP_NameOk` | `rt_preset save <name>` |
 | `src/client/refresh/gl1/metal/mgl_frame.c` | `mgl_dump_open` | open | engine-path | pin harness directory, exclusive create, no symlink follow |
@@ -44,7 +44,6 @@ that builds it.
 | `src/client/vid/vid.c` | `VID_WriteTGA` | wb | engine-path | pin frame (callers refuse `..`) or `scrnshot/q2_NNNN.tga` |
 | `src/common/clientserver.c` | `Com_VPrintf` | a | fixed-name | `qconsole.log` |
 | `src/common/clientserver.c` | `Com_VPrintf` | w | fixed-name | `qconsole.log` |
-| `src/common/cvar.c` | `Cvar_WriteVariables` | a | engine-path | the one caller passes `config.cfg` |
 | `src/common/frame.c` | `Qcommon_Frame` | w | fixed-name | `stats.log` |
 | `src/common/shared/shared.c` | `Q_fopen` | ? | wrapper | the wrapper's own `fopen(file, mode)`; every caller is its own site |
 | `src/game/g_svcmds.c` | `SVCmd_WriteIP_f` | wb | engine-path | `<game>/listip.cfg`; every set of `game` passes `FS_GameDirValid` |

@@ -334,7 +334,7 @@ tm_saved(const char *name, qboolean write)
 
 		snprintf(path, sizeof(path), "%s/menusaved.cfg", t_tmpdir());
 		unlink(path);
-		Cvar_WriteVariables(path);
+		t_write_variables(path);
 		f = fopen(path, "r");
 		T_REQUIRE(f != NULL);
 		tm_file[0] = '\n';
