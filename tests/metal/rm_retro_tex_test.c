@@ -6,7 +6,7 @@
  *
  * It covers the RGB565 and ARGB4444 values against an independent
  * floating-point reference, the dither pattern, the alpha kept for the
- * 4444 class, the 256 cap's dimensions and its box average, the sampler's
+ * 4444 class, the sides and the resampling of id's renderer, the sampler's
  * filter name and the 480-line view's scale, one assertion a case.
  */
 

@@ -11,7 +11,8 @@
  * R_TextureMode of the Metal renderer (rm_image.c, included whole): a
  * change of r_anisotropic reaches the samplers of the loaded textures, down
  * to none, and a level above the largest is written back as the largest.
- * And r_retexturing: any number but 0 loads the finer textures.
+ * And r_retexturing: any number but 0 loads the finer textures. And what
+ * Retro uploads (TASK186).
  * The OpenGL renderers had a test each of their own code until TASK382.
  *
  * =======================================================================
@@ -42,17 +43,28 @@
 #define R_LoadImage(name, namewe, ext, type, finer, load) t_rmi_LoadImage(name, namewe, ext, type, finer)
 #define r_retexturing t_rmi_retexturing
 #define r_validation t_rmi_validation
+#define r_scale8bittextures t_rmi_scale8bittextures
+#define gl_texturemode t_rmi_texturemode
+#define vid_gamma t_rmi_vid_gamma
+#define rm_upload_bytes t_rmi_upload_bytes
+#define rmb_upload_refused t_rmi_upload_refused
+#define rmb_texture_upload t_rmi_texture_upload
+#define SmoothColorImage t_rmi_SmoothColorImage
+#define rm_rtsun_mean t_rmi_rtsun_mean
+#define rm_inverse_intensity t_rmi_inverse_intensity
+#define Scrap_Init t_rmi_Scrap_Init
+#define GetPCXPalette t_rmi_GetPCXPalette
 
 #include "../../src/client/refresh/metal/rm_image.c"
 
 cvar_t *gl_anisotropic, *r_2D_unfiltered, *gl_nolerp_list, *r_lerp_list;
 static cvar_t t_aniso;
-static int t_level;
+static int t_level, t_mode = RM_PRES_STOCK;
 
 int
 RM_PresentationMode(void)
 {
-	return RM_PRES_STOCK;
+	return t_mode;
 }
 
 void
@@ -152,4 +164,102 @@ TEST(rm_any_number_but_0_loads_the_finer_textures)
 	t_retex.value = 0;
 	R_FindImage("textures/t.wal", it_wall);
 	T_CHECK(!t_finer);
+}
+
+static cvar_t t_vid_gamma, t_scale8, t_intensity = {.value = 2}, t_texmode = {.string = "GL_LINEAR_MIPMAP_LINEAR"};
+cvar_t *vid_gamma = &t_vid_gamma, *r_scale8bittextures = &t_scale8, *gl_texturemode = &t_texmode;
+static int t_w, t_h;
+static byte t_texel[4];
+
+int
+rm_upload_bytes(long w, long h, size_t max, size_t *bytes)
+{
+	*bytes = (size_t)w * (size_t)h * 4;
+	return *bytes <= max;
+}
+
+int
+rmb_texture_upload(int texnum, const unsigned char *data, int w, int h, int mipmap, int opaque)
+{
+	(void)texnum;
+	(void)mipmap;
+	(void)opaque;
+	t_w = w;
+	t_h = h;
+	memcpy(t_texel, data, 4);
+	return 1;
+}
+
+void rmb_upload_refused(void) {}
+void SmoothColorImage(unsigned *dst, size_t size, size_t rstep) { (void)dst; (void)size; (void)rstep; }
+void rm_rtsun_mean(const unsigned char *px, size_t n, float *mean) { (void)px; (void)n; (void)mean; }
+float rm_inverse_intensity(float g, float i) { return g / i; }
+void Scrap_Init(void) {}
+void GetPCXPalette(byte **colormap, unsigned *table) { (void)colormap; (void)table; }
+
+static cvar_t *
+t_cvar_get(const char *name, const char *value, int flags)
+{
+	(void)value;
+	(void)flags;
+	T_EQ_STR(name, "gl1_intensity");
+	return &t_intensity;
+}
+
+/* one flat image of w by h texels of the grey 40 through R_Upload32; its size and first texel are in t_w, t_h and t_texel */
+static void
+t_upload(imagetype_t type, int w, int h)
+{
+	unsigned *px = malloc((size_t)w * h * 4);
+	image_t image = {.type = type};
+
+	for (int i = 0; i < w * h; i++)
+	{
+		memcpy(&px[i], (const byte[4]){40, 40, 40, 255}, 4);
+	}
+
+	R_Upload32(&image, px, w, h, type != it_pic);
+	T_CHECK((image.upload_width == t_w) && (image.upload_height == t_h));
+	free(px);
+}
+
+/*
+ * TASK186: under Retro vid_gamma is in no texture, table or colour of the
+ * 3D view, whose pass has it, and a skin's sides are powers of two; a
+ * picture of the 2D layer is what it is in stock, and so is stock itself.
+ */
+TEST(rm_retro_leaves_the_gamma_to_its_pass)
+{
+	static cvar_t zero, none = {.string = ""};
+	byte pic;
+
+	gl_anisotropic = &t_aniso;
+	r_2D_unfiltered = &zero;
+	gl_nolerp_list = r_lerp_list = &none;
+	ri.Cvar_Get = t_cvar_get;
+	t_vid_gamma.value = 1.6f;
+
+	t_mode = RM_PRES_STOCK;
+	R_InitImages();
+	T_CHECK((rm_sw_gamma == 1.6f) && (rm_2d_gamma == 1.6f));
+	T_CHECK((gammatable[40] > 70) && !memcmp(gammatable, gammatable2d, sizeof(gammatable)));
+	t_upload(it_skin, 260, 195);
+	T_CHECK((t_w == 260) && (t_h == 195) && (t_texel[0] == gammatable[80]));
+	t_upload(it_pic, 260, 195);
+	pic = t_texel[0];
+	T_CHECK((t_w == 260) && (t_h == 195) && (pic == gammatable[40]));
+
+	t_mode = RM_PRES_RETRO;
+	R_InitImages();
+	T_CHECK((rm_sw_gamma == 1) && (rm_2d_gamma == 1.6f));
+	T_CHECK((gammatable[40] == 40) && (gammatable2d[40] == pic));
+	t_upload(it_skin, 260, 195);
+	T_CHECK((t_w == 256) && (t_h == 128) && (t_texel[0] == mtl_retro_quant(80, 5, 0)));
+	t_upload(it_wall, 64, 128);
+	T_CHECK((t_w == 64) && (t_h == 128) && (t_texel[0] == mtl_retro_quant(80, 5, 0)));
+	t_upload(it_pic, 260, 195);
+	T_CHECK((t_w == 260) && (t_h == 195) && (t_texel[0] == pic));
+
+	t_mode = RM_PRES_STOCK;
+	ri.Cvar_Get = NULL;
 }
