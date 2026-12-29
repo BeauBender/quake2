@@ -80,7 +80,7 @@ taken to shrink with the output, for all of it is work per pixel; nobody has
 measured it at the small size. If it did not, Quality at 2560x1440 would still
 have 27.2 + 3.8 = 31.0 of its 33.3 ms.
 
-**Another GPU.** None but the M6 has been measured. The starts are guesses,
+**Another GPU.** None but the M6 was measured here; the M1 Max has been since, with a row of its own ([TASK401](TASK401.md)). The starts are guesses,
 meant to be cautious and marked so in the table: a third of the M6's speed
 from Apple family 9 on, and 4/27 of it below. The third has no better reason
 than caution: too low a guess costs looks, too high a one costs the rate that
@@ -156,7 +156,7 @@ second, not measured.
 ## The measurement
 
 `optimize speed`, behind "measure this device" of "preset actions...". Its
-result is `vid_gpu_speed`, `<speed> v2 <r_gpu>`, which `GfxSpeed` takes before
+result is `vid_gpu_speed`, `<speed> v2 <r_gpu>`, which `GfxLookFor` takes before
 the guess when the name is this GPU's.
 
 **A speed of before FIX536** has no `v2`. It was worked out by the old part that

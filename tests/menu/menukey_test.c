@@ -175,7 +175,7 @@ Cvar_VariableString(const char *n)
 		if (!strcmp(n, VidRules_GfxRow(i)->cvar))
 		{
 			const int mask = (VidRules_Platform() == VIDPLAT_VISIONOS) ? VIDMFX_OFF | VIDMFX_SPATIAL : VIDMFX_ALL;
-			const char *v = VidRules_GfxValue(VidRules_GfxFit(VIDGFX_BALANCED, 1, 0, 0, 1, mask), i, mask, 0);
+			const char *v = VidRules_GfxValue(VidRules_GfxFit(VIDGFX_BALANCED, 1, 1, 0, 0, 1, mask), i, mask, 0);
 
 			if (v)
 			{

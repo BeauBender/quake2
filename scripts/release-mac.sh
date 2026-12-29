@@ -274,7 +274,8 @@ needs()
 {
 	cat <<-END
 	- A Mac with Apple silicon. The app is built for macOS $oldest or later. The game
-	  was run on macOS 27 only, on a Mac with an M6.
+	  was run on macOS 27 only, on a Mac with an M6 and on one with an M1 Max. On
+	  the M1 Max sound, mouse, keyboard and controller were not tested.
 	- The files of Quake II: the free demo, or your own copy. They are not
 	  included. How to get them:
 	  $home/blob/$sha/doc/020_installation.md#game-data-on-a-mac

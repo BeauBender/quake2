@@ -14,8 +14,10 @@ the picture was made with this program from a legally owned copy of the game.*
 
 ## What you need
 
-* **A Mac with Apple silicon.** The game was run on a Mac with an M6. Other
-  Apple chips should work, but no run on one is recorded.
+* **A Mac with Apple silicon.** The game was run on a Mac with an M6, and
+  built and run on one with an M1 Max. On the M1 Max sound, mouse, keyboard
+  and controller were not tested. Other Apple chips should work, but no run on
+  one is recorded.
 * **macOS.** It was run on macOS 27.2 to 27.3.1. The app is built for
   macOS 14 or later, but no run on a version older than 27.2 is recorded.
 * **The files of Quake II.** They are not included. The free demo, or a copy

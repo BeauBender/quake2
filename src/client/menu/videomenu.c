@@ -3120,16 +3120,6 @@ GfxMeasured(void)
 	return (float)VidRules_GfxSpeedKept(Cvar_VariableString(VIDGFX_SPEED_CVAR), Cvar_VariableString("r_gpu"));
 }
 
-/* the speed of the GPU, the M6's being 1: as measured on this device, else by its family and name, as the renderer
-   says (r_gpu) */
-static float
-GfxSpeed(void)
-{
-	const float measured = GfxMeasured();
-
-	return (measured > 0) ? measured : VidRules_GfxSpeed(Cvar_VariableString("r_gpu"));
-}
-
 /* what the fit rests on */
 static qboolean
 GfxGuess(void)
@@ -3167,15 +3157,19 @@ GfxSizeKnown(void)
 }
 
 /* the look that preset p gives now, at the size of the frame; 0 x 0 is not known, and taken as VIDGFX_REF_W x
-   VIDGFX_REF_H. A frame of more pixels than that counts whoever set its size: the look is only the lighter for it */
+   VIDGFX_REF_H. A frame of more pixels than that counts whoever set its size: the look is only the lighter for it.
+   The speed of the GPU, the M6's being 1, is the one measured on this device, else by its family and name, as the
+   renderer says (r_gpu) */
 static int
 GfxLookFor(int p)
 {
+	const char *gpu = Cvar_VariableString("r_gpu");
+	const float measured = GfxMeasured();
 	const qboolean fits = GfxSizeKnown() ||
 		(double)viddef.width * viddef.height > (double)VIDGFX_REF_W * VIDGFX_REF_H;
 
-	return VidRules_GfxFit(p, GfxSpeed(), fits ? viddef.width : 0, fits ? viddef.height : 0, GfxAvailable(),
-		MetalModeMask());
+	return VidRules_GfxFit(p, (measured > 0) ? measured : VidRules_GfxSpeed(gpu), VidRules_GfxTraced(gpu),
+		fits ? viddef.width : 0, fits ? viddef.height : 0, GfxAvailable(), MetalModeMask());
 }
 
 /* the display can show HDR with that look, by the rule of the page's own item: Quality turns it on there (FIX534) */
@@ -3982,7 +3976,7 @@ GfxSpeedRule(void)
 	}
 	else
 	{
-		snprintf(text, sizeof(text), "speed %s; 15 s demo, %s", GfxGuess() ? "guessed" : "of an M6", GFX_STOPS);
+		snprintf(text, sizeof(text), "speed %s; 15 s demo, %s", GfxGuess() ? "guessed" : "known", GFX_STOPS);
 	}
 	RTSetRule(&s_gfx_speed.generic, (vidrule_t){ !why, text });
 }

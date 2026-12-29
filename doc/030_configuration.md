@@ -212,8 +212,9 @@ your screen or window:
 So the same preset can have all light traced in a small window, the effects
 on a large screen, and no ray tracing on a slower GPU, and two presets can be
 the same look; the item's line then names the other one ("30 fps, as Balanced"). The
-rate is an estimate, not a promise: only the Apple M6 has been measured, and
-for every other GPU the speed is a guess, meant to be cautious, until you
+rate is an estimate, not a promise: only the Apple M6 and the Apple M1 Max have
+been measured (the M1 Max without HDR), and for every other GPU, a plain M1 or
+an M1 Pro too, the speed is a guess, meant to be cautious, until you
 measure your own device (below). The line says which of the two it is
 ("speed guessed" or "speed measured"). A speed that an older version measured
 no longer counts, since it was too high on a small screen: measure the device

@@ -753,7 +753,8 @@ int Optimize_Choose(int choice);
  *
  * VidRules_GfxFit: the look for preset p on a GPU of that speed
  * (VidRules_GfxSpeed's for r_gpu, "<Apple family> <name>"; 1 is an Apple
- * M6), at an output of w x h pixels (the size the times were measured at
+ * M6; a Ray traced look has traced times that, VidRules_GfxTraced's for
+ * r_gpu), at an output of w x h pixels (the size the times were measured at
  * when it is not known), on this device (available, r_rt_available;
  * modemask, VidRules_ModeMask's, 0 when not published yet). It never fails:
  * the last look, Stock at full size, is the last answer. Quality's look has
@@ -853,8 +854,9 @@ int VidRules_GfxTarget(int p);
 /* NULL past the last */
 const vidgfx_look_t *VidRules_GfxLook(int look);
 float VidRules_GfxSpeed(const char *gpu);
+float VidRules_GfxTraced(const char *gpu);
 double VidRules_GfxTime(int look, float speed, int w, int h, int hdr);
-int VidRules_GfxFit(int p, float speed, int w, int h, int available, int modemask);
+int VidRules_GfxFit(int p, float speed, float traced, int w, int h, int available, int modemask);
 int VidRules_GfxHdr(int p, int on, int display);
 const char *VidRules_GfxValue(int look, int i, int modemask, int hdr);
 const char *VidRules_GfxHeld(int look, int i, int modemask, int hdr, const char *pres);
