@@ -875,8 +875,8 @@ emutant() {
 	case $ewhy in *"$2"*) ;; *) fail "ends mutant $1 failed, but not for its reason: $ewhy" ;; esac
 	echo "check-supervise: ends mutant $1 fails: $ewhy"
 }
-emutant event-any "status 145, exited status=145," 's/^	int ended = sv_wait(&si, WEXITED | WNOWAIT | options);$/	int ended = waitid(P_PID, (id_t)sv_leader, \&si, WEXITED | WNOWAIT | options) < 0 ? -1 : si.si_code != 0;/'
-emutant reap-any "; not reaped" 's/^	if (sv_wait(&si, WEXITED) < 0)$/	if (waitid(P_PID, (id_t)sv_leader, \&si, WEXITED) < 0)/'
+emutant event-any "status 145, exited status=145," 's/^	int ended = sv_ended(&si, WEXITED | WNOWAIT | options);$/	int ended = waitid(P_PID, (id_t)sv_leader, \&si, WEXITED | WNOWAIT | options) < 0 ? -1 : si.si_code != 0;/'
+emutant reap-any "; not reaped" 's/^	if (sv_ended(&si, WEXITED) < 0)$/	if (waitid(P_PID, (id_t)sv_leader, \&si, WEXITED) < 0)/'
 # The fake's mutant (FIX225): the handlers and the channel set after the
 # hello, not before. It moves one line of a copy of fake.c, built as the
 # held fake, and int-ignored must refuse it with the line the merge gate

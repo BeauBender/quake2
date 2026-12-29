@@ -44,7 +44,7 @@
  * end tells), and one that stays stopped holds its caller no longer than
  * S seconds and the stop. Only the leader is asked: a stop of another
  * member alone is not seen (a terminal's stop goes to the whole group).
- * With or without --stopped a stop is never taken for the end (sv_wait).
+ * With or without --stopped a stop is never taken for the end (sv_ended).
  *
  * Status: the command's own (128+n when a signal this program did not send
  * ended it); 124 when the deadline stopped it; 128+n when a forwarded
@@ -735,7 +735,7 @@ sv_arm(int t)
 }
 
 /*
- * sv_wait: waitid for the leader's end, the report in *si: 1 once it has ended,
+ * sv_ended: waitid for the leader's end, the report in *si: 1 once it has ended,
  * 0 not yet (WNOHANG), -1 for an error. XNU reports a stopped child too, though
  * only WEXITED is asked (FIX553, docs/runbook/FIX553.md), so the code of the
  * report is read, and only that of an end counts. With WNOHANG the report of a
@@ -745,7 +745,7 @@ sv_arm(int t)
  * it is that far already (sv_track), or whose end was seen (sv_finish).
  */
 static int
-sv_wait(siginfo_t *si, int options)
+sv_ended(siginfo_t *si, int options)
 {
 	siginfo_t was;
 
@@ -779,7 +779,7 @@ static int
 sv_peek(int options)
 {
 	siginfo_t si;
-	int ended = sv_wait(&si, WEXITED | WNOWAIT | options);
+	int ended = sv_ended(&si, WEXITED | WNOWAIT | options);
 
 	if (ended <= 0)
 	{
@@ -807,7 +807,7 @@ sv_finish(void)
 	}
 	/* for the ledger: the group as the kernel's process table has it, not as the events said */
 	sv_remained = sg_left(sv_leader, NULL, desc, sizeof(desc)) > 0;
-	if (sv_wait(&si, WEXITED) < 0)
+	if (sv_ended(&si, WEXITED) < 0)
 	{
 		sv_say("cannot reap the command %d: %s", (int)sv_leader, strerror(errno));
 		return 126;
