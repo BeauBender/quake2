@@ -32,7 +32,9 @@
 # the gate's layout that is a git repository:
 #   rpass   a gate that passes writes one pass line with every field: the
 #           per-check seconds, the selection line, head, tree, the loads at
-#           start and at end; no check sees GATE_TIMES;
+#           start and at end; no check sees GATE_TIMES. The caller has
+#           GATE_ALL=1 here, as in the gate of a release, and the copy does
+#           not get it (FIX551);
 #   rfail   a failed check writes one fail line that names it; a failed
 #           build one that names the make; a scheduler that refuses its
 #           arguments one that names the step, checks;
@@ -411,9 +413,10 @@ rsel() {
 }
 
 # rrun [<name>=<value>...]: test.sh on that layout, bound 60 s, the lock
-# off, GATE_JOBS=4, with those settings last
+# off, GATE_JOBS=4, with those settings last. The caller's GATE_ALL stays out:
+# with it the copy would not select (FIX551)
 rrun() {
-	bounded 60 "$d" env -u GATE_QUICK -u BENCH_LOCK_ENTRY -u BENCH_LOCK_TOKEN -u GATE_TIMES -u GIT_DIR \
+	bounded 60 "$d" env -u GATE_QUICK -u BENCH_LOCK_ENTRY -u BENCH_LOCK_TOKEN -u GATE_ALL -u GATE_TIMES -u GIT_DIR \
 		-u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR GATE_JOBS=4 BENCH_LOCK=0 GQ_EVENTS="$d/events" \
 		GQ_DIR="$d" PATH="$d/bin:$PATH" TMPDIR="$d/td" "$@" sh "$d/tree/scripts/test.sh"
 }
@@ -480,10 +483,13 @@ rjs() {
 
 # rpass: a gate that passes writes one pass line: status 0, every check's
 # seconds, the selection line it printed, head and tree, the loads read at
-# start and at end (two reads); no check sees GATE_TIMES
+# start and at end (two reads); no check sees GATE_TIMES. The caller's
+# GATE_ALL=1 does not reach the gate: the selection line would name it
 c_rpass() {
 	rlay
+	export GATE_ALL=1
 	rrun
+	unset GATE_ALL
 	[ "$rc" -eq 0 ] || { say "rpass: the gate gave status $rc"; return 1; }
 	rjs 1 pass 0 "" 11 "test.sh: every check runs: no selector, or an empty or unreadable map (scripts/ci-select.sh, tests/ci-map.txt)" ||
 		{ say "rpass: the pass line is wrong"; return 1; }
