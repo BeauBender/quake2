@@ -236,13 +236,14 @@
 # (n) On Darwin: the shaders' math mode (TASK261). The dry run of every build that makes a
 #     ref_metal.metallib (macOS release, debug, app bundle and static; "make ios" for each
 #     IOS_SDK the Makefile names, without that SDK) compiles every .metal file under src/ with
-#     -fmetal-math-mode=safe and no other math option, and the Makefile has one recipe that
-#     compiles a shader. Then the library that (b) built, disassembled: no instruction of it
-#     carries a fast-math flag, since a pragma in a source beats the command line. And the
-#     clamp that gives its low bound for a NaN (mtl_clamp_range) compiles to two compares and
-#     calls no function: the library's max and min are the fast ones in every math mode, and
-#     the host's give that bound too, so the host test cannot tell. Nine mutants, each
-#     refused by the very lines it earns.
+#     -fmetal-math-mode=safe and no option but those of an allow list (mode_why), and the
+#     Makefile has one recipe that compiles a shader. No file of the renderer holds a pragma
+#     but a clang diagnostic's, or another float control: a pragma beats the command line. Then
+#     the library that (b) built, disassembled: no instruction of it carries a fast-math flag.
+#     And the clamp that gives its low bound for a NaN (mtl_clamp_range) compiles to two
+#     compares and calls no function: the library's max and min are the fast ones in every math
+#     mode, and the host's give that bound too, so the host test cannot tell. Sixteen mutants,
+#     each refused by the very lines it earns.
 set -eu
 cd "$(dirname "$0")/.."
 # a sanitizer's report names no frame, so it never waits for atos (FIX358)
@@ -5740,7 +5741,15 @@ else
 	cp Makefile "$mt/Makefile"
 	find src -name '*.metal' | sort > "$mt/files"
 	mode_files=$(($(wc -l < "$mt/files")))
-	mode_sdks=$(sed -n 's/^\(else \)\{0,1\}ifeq (\$(IOS_SDK), \([a-z]*\))$/\2/p' Makefile | sort -u)
+	mode_sdk_names() { # <Makefile>: the SDK of each "ifeq" on $(IOS_SDK), "unread" (a build that fails) for one written otherwise
+		awk '/^[[:space:]]*(else[[:space:]]+)?ifeq.*IOS_SDK[)}]/ {
+				s = $0
+				sub(/^.*ifeq[[:space:]]*[(][$][(]IOS_SDK[)][[:space:]]*,[[:space:]]*/, "", s)
+				sub(/[[:space:]]*[)][[:space:]]*(#.*)?$/, "", s)
+				print (s ~ /^[A-Za-z0-9]+$/) ? s : "unread"
+			}' "$1" | sort -u
+	}
+	mode_sdks=$(mode_sdk_names Makefile)
 	mode_builds="release debug app static"
 	for f in $mode_sdks; do mode_builds="$mode_builds ios-$f"; done
 	# shellcheck disable=SC2086 # a word list
@@ -5767,18 +5776,25 @@ else
 		done
 		(unset MAKEFLAGS GNUMAKEFLAGS MFLAGS MAKEFILES; make -C "$mt" -k -j"$jobs" -f runs.mk all) > "$mt/runs.out" 2>&1 || :
 	}
-	mode_why() { # <build>...: one line per shader that a build compiles in another mode, or not at all
+	# an allow list: -ffp-model=fast, -fno-signed-zeros and others flag the instructions beside the safe mode, and a
+	# response file (@file) hides what it holds, so whatever is not known here is left over and refused
+	mode_why() { # <build>...: one line per shader that a build compiles with other options, or not at all
 		for f in "$@"; do
 			awk -v b="$f" '
 				NR == FNR { want[$0] = 1; next }
 				/^mode: / { print; next }
-				/ metal / {
+				/(^|[ \/])metal( |$)/ {
 					f = o = ""
-					for (i = 1; i <= NF; i++) {
-						if (($i == "-c") && ($(i + 1) ~ /[.]metal$/)) f = $(i + 1)
-						if ($i ~ /^-.*(math|nans|infs|infinities|approx|Ofast)/) o = o " " $i
+					for (i = (($1 == "xcrun") && ($2 == "-sdk") && ($4 == "metal")) ? 5 : 1; i <= NF; i++) {
+						if (($i ~ /^-(c|o|MF)$/) && ($(i + 1) ~ /^[A-Za-z0-9_.\/]/)) {
+							if ($i == "-c") f = $(i + 1)
+							i++
+						} else if (($i != "-MMD") && ($i != "-MP") && ((b != "app") || ($i !~ /^-mmacosx-version-min=[0-9.]+$/))) {
+							o = o " " $i
+							if ($i ~ /[.]metal$/) f = $i
+						}
 					}
-					if (f == "") next
+					if (f !~ /[.]metal$/) next
 					seen[f] = 1
 					if (o != " -fmetal-math-mode=safe")
 						print "mode: " b ": " f " is compiled with" (o == "" ? " no math option, which is fast" : o)
@@ -5787,8 +5803,13 @@ else
 		done | sort
 	}
 	mode_recipes() { # <Makefile>: a line when it does not hold one recipe line that compiles a shader
-		f=$(grep -cE '^	.*xcrun +-sdk +[^ ]+ +metal ' "$1") || :
+		f=$(grep -cE '^	.*[[:space:]/]metal[[:space:]]+[-$@"]' "$1") || :
 		[ "$f" = 1 ] || echo "mode: $f recipe lines compile a shader, not the 1 whose options this check reads"
+	}
+	mode_text() { # <directory>: a line for each line under it that holds a pragma, but a clang diagnostic's, or a float control
+		(cd "$1" && find . -type f -exec grep -nE '[Pp]ragma|float_control|FP_CONTRACT' /dev/null {} +) |
+			grep -vE '^[^:]*:[0-9]+:[[:space:]]*#[[:space:]]*pragma clang diagnostic (push|pop|ignored "-W[a-z-]+")[[:space:]]*$' |
+			sed 's|^\./|mode: |' | sort
 	}
 	# shellcheck disable=SC2086 # a word list
 	mode_runs Makefile $mode_builds
@@ -5799,7 +5820,13 @@ else
 		tail -n 3 "$mt"/*.err
 		bad "a build of ref_metal.metallib does not compile every shader with fast math off (METAL_FAST_MATH=no, the Makefile's default)"
 	fi
-	mode_mut=0 mode_due=6
+	# a pragma may leave no trace in the library (a guard that folds to a constant), or be under an #if of a platform whose library is not read
+	mode_text "$rm_dir" > "$mt/why"
+	if [ -s "$mt/why" ]; then
+		cat "$mt/why"
+		bad "a file under $rm_dir sets how its floats are computed, or holds a pragma that is not known here"
+	fi
+	mode_mut=0 mode_due=13
 	mode_refused() { # <mutant>: the check says of it what $mt/want holds, and nothing else
 		if [ -s "$mt/want" ] && cmp -s "$mt/why" "$mt/want"; then
 			mode_mut=$((mode_mut + 1))
@@ -5808,7 +5835,9 @@ else
 			bad "the math mode mutant ($1) is not refused by its own lines"
 		fi
 	}
-	mode_all() { sed "s|.*|mode: $1: & is compiled with no math option, which is fast|" "$mt/files"; } # <build>: a line for each file
+	mode_all() { # <build> [<options>]: a line for each file
+		sed "s|.*|mode: $1: & is compiled with ${2:-no math option, which is fast}|" "$mt/files"
+	}
 	if [ "$mskip" != 1 ]; then
 		# the default put back
 		sed 's/^METAL_FAST_MATH:=no$/METAL_FAST_MATH:=yes/' Makefile > "$mt/Makefile.default"
@@ -5822,7 +5851,17 @@ else
 		grep -v '/rm_rtdir\.air ' Makefile > "$mt/Makefile.unlisted"
 		# a recipe that no build above runs
 		{ cat Makefile; printf 'other.air:\n\txcrun -sdk macosx metal -c x.metal -o $@\n'; } > "$mt/Makefile.recipe"
-		for m in default app ios file unlisted recipe; do
+		{ cat Makefile; printf 'other.air:\n\txcrun metal -c x.metal -o $@\n'; } > "$mt/Makefile.bare"
+		# an option beside the safe mode that is no math option by its name: the bundle's shaders, and the iOS builds'
+		sed 's/^REFMETAL_MATH_FLAGS += \$(MACOS_MIN_FLAGS)$/& -ffp-model=fast/' Makefile > "$mt/Makefile.model-app"
+		awk '{ print } $0 == "METAL_SDK := $(IOS_SDK)" { print "override REFMETAL_MATH_FLAGS := -fmetal-math-mode=safe -ffp-model=fast" }' \
+			Makefile > "$mt/Makefile.model-ios"
+		# options in a file
+		{ cat Makefile; echo "REFMETAL_MATH_FLAGS += @flags"; } > "$mt/Makefile.response"
+		# a fifth SDK, its condition without the space, with flags of its own
+		awk '$0 == "else ifeq ($(IOS_SDK), xrsimulator)" { print "else ifeq ($(IOS_SDK),watchsimulator)\noverride REFMETAL_MATH_FLAGS :=" } { print }' \
+			Makefile > "$mt/Makefile.fifth"
+		for m in default app ios file unlisted recipe bare model-app model-ios response fifth; do
 			! cmp -s Makefile "$mt/Makefile.$m" || bad "the math mode mutant ($m) changed nothing"
 			case $m in
 				default) set -- release; mode_all release ;;
@@ -5830,14 +5869,40 @@ else
 				ios) set -- ios-iphoneos release; mode_all ios-iphoneos ;;
 				file) set -- static; echo "mode: static: $rm_dir/rm_rtsun.metal is compiled with -fmetal-math-mode=safe -ffast-math" ;;
 				unlisted) set -- debug; echo "mode: debug: $rm_dir/rm_rtdir.metal is not compiled" ;;
-				recipe) set --; echo "mode: 2 recipe lines compile a shader, not the 1 whose options this check reads" ;;
+				recipe | bare) set --; echo "mode: 2 recipe lines compile a shader, not the 1 whose options this check reads" ;;
+				model-app) set -- app release; mode_all app "-fmetal-math-mode=safe -ffp-model=fast" ;;
+				model-ios)
+					set --
+					for f in $mode_sdks; do set -- "$@" "ios-$f"; mode_all "ios-$f" "-fmetal-math-mode=safe -ffp-model=fast"; done ;;
+				response) set -- release; mode_all release "-fmetal-math-mode=safe @flags" ;;
+				fifth)
+					set --
+					for f in $(mode_sdk_names "$mt/Makefile.fifth"); do set -- "$@" "ios-$f"; done
+					mode_all ios-watchsimulator ;;
 			esac > "$mt/want"
 			[ $# = 0 ] || mode_runs "Makefile.$m" "$@"
 			{ mode_why "$@"; mode_recipes "$mt/Makefile.$m"; } > "$mt/why"
 			mode_refused "$m"
 		done
+		# a NaN test that a pragma in its function lets the compiler fold away: the library holds no instruction that shows it
+		mkdir "$mt/folded" "$mt/ios"
+		sed 's/^#define MTL_RTAO_MATH_H$/&\
+static int rtao_nan(float f) {\
+#pragma METAL fp math_mode(fast)\
+	return f != f; }/; s/^#define MTL_RTAO_ISNAN isnan$/#define MTL_RTAO_ISNAN rtao_nan/' "$rm_dir/common/mtl_rtao_math.h" > "$mt/folded/a.h"
+		# a pragma that the macOS library does not hold
+		sed '1s/^/#if __is_target_os(ios)\
+#pragma METAL fp math_mode(fast)\
+#endif\
+/' "$rm_dir/common/mtl_rtd_math.h" > "$mt/ios/a.h"
+		for m in folded ios; do
+			f=$(grep -n '^#pragma METAL fp math_mode(fast)$' "$mt/$m/a.h") || bad "the math mode mutant ($m) changed nothing"
+			echo "mode: a.h:$f" > "$mt/want"
+			mode_text "$mt/$m" > "$mt/why"
+			mode_refused "$m, by its text"
+		done
 	fi
-	mode="fast math off in $mode_files shaders of $mode_n builds"
+	mode="no pragma sets the math mode, fast math off in $mode_files shaders of $mode_n builds"
 
 	lib_why() { # <library>: one line per function that holds an instruction with a fast-math flag
 		if ! xcrun -sdk macosx metal-objdump -d "$1" > "$mt/dis" 2>&1; then
@@ -5879,7 +5944,7 @@ else
 		mode="$mode, mtl_clamp_range two compares"
 		# the library again with one file fast: by a pragma in a header it reaches, which no command line shows, and by its option
 		if [ "$mskip" != 1 ]; then
-		mode_due=9
+		mode_due=16
 		for m in pragma option; do
 			cp "$rm_dir/rm_rtwdenoise.metal" "$mt/one.metal"
 			cp -R "$rm_dir/common" "$mt/"

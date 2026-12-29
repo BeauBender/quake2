@@ -58,7 +58,10 @@
  * built with fast math, under which a float compare may be folded as if no
  * NaN came (the compiler emits "fcmp fast" with nnan). Fast math is off
  * since TASK261 (METAL_FAST_MATH in the Makefile), so a new guard is a
- * plain float compare. For every input each test gives the float compare's
+ * plain float compare: the one that a NaN fails, d < 1.0f and not
+ * !(d >= 1.0f). The host tests hold that for the guards of the headers;
+ * no check holds it in a .metal file.
+ * For every input each test here gives the float compare's
  * answer, -0 included (-0 >= 0 holds, so -0 is non-negative, as in the
  * compares).
  */
