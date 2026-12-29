@@ -48,7 +48,8 @@ A staged fault would stand as an anomaly for ever.
   name one and start no supervisor; they are listed there.
 - A self-test that a person starts has no check around it. `scripts/pins.sh selftest`, `scripts/ios-sim.sh
   selftest` (2,448 runs) and `scripts/rt-variations.sh selftest` set the variable to `/dev/null` for
-  themselves, and `scripts/ios-device.sh --selftest` has a tool cache of its own. A recording or a run on a
+  themselves, and `scripts/ios-device.sh --selftest` has a tool cache of its own. The card has the callers
+  under "Not to touch": only the entry of their self-test sets the variable. A recording or a run on a
   simulator is a real use and is in the ledger, and so is the host lock's run around `pins.sh selftest`. No
   test holds these four to it, or finds a new one.
 - `scripts/lib/gate-env.sh` lets the variable through. Without that line the stand-in checks of
