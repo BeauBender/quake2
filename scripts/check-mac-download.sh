@@ -1,7 +1,8 @@
 #!/bin/bash
 # Checks the Mac download of Portmanbeau Quake II on this Mac, and writes a
 # short report that you can send back (TASK396, docs/runbook/TASK396.md). It
-# needs a minute or two by itself, and then about five minutes of you.
+# needs a minute or two by itself, and then about five minutes of you. When you
+# do not answer for five minutes, it leaves out the questions that are left.
 #
 # Before you start: open the disk image, drag the app onto Applications and
 # open it there, as "Read me first.txt" in the image says. How that went is a
@@ -282,6 +283,7 @@ if [ "$automatic" = 1 ]; then
 else
 	echo "The first minute or two run by themselves. Then you play twice, for a minute each, and answer"
 	echo "$((5 + installed)) short questions: about five minutes of your time. Ctrl-C stops it."
+	echo "A question that waits for five minutes is taken as nobody there, and the rest is left out."
 fi
 echo "macOS keeps a small cache for the app afterwards, as it does for any app."
 echo

@@ -1,13 +1,15 @@
 #!/bin/bash
-# Runs every test that needs a real Mac, on a Mac without a coding agent, and
-# keeps the results for scripts/mac-run-push.sh.
+# Checks the app and times it on a real Mac, on one without a coding agent, and
+# keeps the results for scripts/mac-run-push.sh. It is not the gate: what a
+# release needs from a real Mac besides is step 2 of "Making a release" in
+# doc/070_packaging.md.
 #
 # Usage: scripts/mac-run.sh [--questions] [--minutes N] [--image FILE.dmg] GAMEFOLDER
 #   GAMEFOLDER       the folder that has the folder baseq2 in it
 #   --questions      you also play for two minutes and say how it was: about
 #                    five minutes of your time, before the speed tests
-#   --minutes N      the speed tests start no new case after N minutes (60).
-#                    The most important ones come first
+#   --minutes N      N minutes (60) after the first speed test, no new one
+#                    starts. The most important ones come first
 #   --image FILE     a disk image to check, in place of one made here
 #
 # What happens, in this order:
@@ -20,7 +22,7 @@
 #      keyboard and the mouse alone, plugged in, with the screen unlocked.
 #
 # It needs nobody, but for --questions. It says at the start how long it takes,
-# and before each speed test how much time is left.
+# and before each speed test but the first how much time is left.
 #
 # A test that fails is written down, and the next one starts. Ctrl-C ends it,
 # and what was finished is kept. The results are text files in
@@ -40,7 +42,7 @@ questions=0 minutes=60 image=
 while :; do
 	case ${1:-} in
 	--questions) questions=1; shift ;;
-	--minutes) case ${2:-} in '' | *[!0-9]*) usage ;; esac; minutes=$2; shift 2 ;;
+	--minutes) case ${2:-} in '' | *[!0-9]*) usage ;; esac; minutes=$((10#$2)); shift 2 ;;
 	--image) [ -n "${2:-}" ] || usage; image=$2; shift 2 ;;
 	-*) usage ;;
 	*) break ;;
@@ -57,7 +59,7 @@ top=$(pwd -P)
 
 # ---- 1. what this Mac has -------------------------------------------------
 
-bad=0
+bad=0 d= tmp=${MAC_RUN_TMP:-/private/tmp} # another one is for tests/check-mac-run.sh
 miss() { echo "mac-run: $*" >&2; bad=1; }
 [ "$(uname -s)" = Darwin ] || { echo "mac-run: this needs a Mac" >&2; exit 2; }
 [ "$(sysctl -n kern.hv_vmm_present 2> /dev/null)" = 0 ] || miss "this is a virtual machine; the tests need a real Mac"
@@ -65,13 +67,13 @@ miss() { echo "mac-run: $*" >&2; bad=1; }
 [ -z "$(git status --porcelain 2>&1)" ] || miss "the checkout has changes of its own (git status)"
 if ! xcode-select -p > /dev/null 2>&1; then
 	miss "Xcode is missing: install it from the App Store and open it once"
-elif ! { d=$(mktemp -d /private/tmp/mac-run.XXXXXX) && echo 'kernel void probe() {}' > "$d/k.metal" &&
+elif ! { d=$(mktemp -d "$tmp/mac-run.XXXXXX") && echo 'kernel void probe() {}' > "$d/k.metal" &&
 	xcrun -sdk macosx metal -c "$d/k.metal" -o "$d/k.air" > /dev/null 2>&1; }; then
 	miss "the Metal compiler is missing: with Xcode installed, type  xcodebuild -downloadComponent MetalToolchain"
 elif sdk=$(xcrun -sdk macosx --show-sdk-version 2> /dev/null) && [ "${sdk%%.*}" -lt 26 ]; then
 	miss "Xcode is too old: it has the SDK of macOS $sdk, and the game needs 26 or later"
 fi
-[ -z "${d:-}" ] || rm -rf "${d:?}"
+[ -z "$d" ] || rm -rf "${d:?}"
 pmset -g batt | grep "AC Power" > /dev/null || miss "the Mac runs on its battery: plug it in"
 ! ioreg -n Root -d1 | grep CGSSessionScreenIsLocked > /dev/null || miss "the screen is locked"
 ! pgrep -x quake2 > /dev/null || miss "a quake2 is running: quit it first"
@@ -85,7 +87,7 @@ tests/check-no-local-identity.sh --no-selftest > /dev/null 2>&1 ||
 SV_BIN=$(sv_path) || { echo "mac-run: there is no process supervisor" >&2; exit 2; }
 commit=$(git rev-parse HEAD) || exit 2
 out=$top/build/mac-run/$(date +%Y-%m-%d-%H%M%S)
-work=$(mktemp -d /private/tmp/mac-run.XXXXXX) || exit 2
+work=$(mktemp -d "$tmp/mac-run.XXXXXX") || exit 2
 mkdir -p "$out/runs" "$work/data/baseq2/demos" "$work/cases" "$work/logs" "$work/image" || exit 2
 : > "$out/steps.txt"
 # the game folder may have a blank in its name, which the bench harness refuses,
@@ -99,6 +101,7 @@ done
 {
 	[ -z "${TMPDIR:-}" ] || printf '%s\n' "${TMPDIR%/}" "$(cd "$TMPDIR" && pwd -P)"
 	printf '%s\n' "$work" "$game" "$top" "$HOME" "$(id -F)" "$(id -un)" "$(hostname)" "$(hostname -s)"
+	id -F | tr ' ' '\n' # "Jane Doe": each of the two alone, too
 	for f in ComputerName LocalHostName HostName; do scutil --get "$f" 2> /dev/null; done
 	ioreg -rd1 -c IOPlatformExpertDevice | sed -n 's/.*"IOPlatform\(SerialNumber\|UUID\)" = "\(.*\)"/\2/p'
 	ioreg -rd1 -c IOPlatformExpertDevice | awk -F'"' '/IOPlatformSerialNumber|IOPlatformUUID/ { print $4 }'
@@ -128,9 +131,9 @@ clean()
 # step STATUS NAME DETAIL [LOG]: the end of LOG is kept with a failure
 step()
 {
-	printf '%-8s %s%s\n' "$1" "$2" "${3:+: $3}" | clean | tee -a "$out/steps.txt"
+	printf '%-8s %s%s\n' "$1" "$2" "${3:+: $3}" | clean | tee -a "${out:?}/steps.txt"
 	if [ "$1" = FAIL ] && [ -s "${4:-}" ]; then
-		{ echo "== $2"; tail -n 60 "$4"; echo; } | clean >> "$out/failures.txt"
+		{ echo "== $2"; tail -n 60 "$4"; echo; } | clean >> "${out:?}/failures.txt"
 	fi
 }
 # value FILE KEY
@@ -169,16 +172,25 @@ summary()
 		echo "Commit:   $commit"
 		echo "Display:  ${points:-not measured} points, ${pixels:-not measured} pixels"
 		echo "Minutes:  $((SECONDS / 60))${took:+ ($took)}"
+		echo "Not here: the gate and its checks of the GPU (doc/070_packaging.md, step 2)"
 		[ "$_ok" = 1 ] || { echo; echo "It was stopped before its end."; }
 		echo
 		cat "${out:?}/steps.txt"
 		[ ! -s "${work:?}/list" ] || { echo; table; }
 	} | clean > "${out:?}/summary.txt"
 }
+# download: the report of the download check, without the names. After Ctrl-C too
+download()
+{
+	[ -f "${out:?}/quake2-check.txt" ] || return 0
+	clean < "${out:?}/quake2-check.txt" > "${out:?}/download.txt"
+	rm -f "${out:?}/quake2-check.txt"
+}
 finish()
 {
 	trap : HUP INT TERM
 	sv_stop
+	download
 	summary
 	rm -rf "${work:?}"
 	echo
@@ -202,14 +214,15 @@ echo "What happens now:"
 echo "  1. Building: a few minutes, and nothing opens."
 echo "  2. The check of the app: a minute or two. The game opens a few times in a window."
 [ "$questions" = 0 ] || echo "     THEN YOU ARE NEEDED, for about five minutes: you play twice and answer five questions."
-echo "  3. The speed tests: the whole screen, again and again. After $minutes minutes no new one starts."
+echo "  3. The speed tests: the whole screen, again and again. $minutes minutes after the first one, no new one starts."
 [ "$questions" = 1 ] || echo "Nobody is needed. You can walk away now."
 echo "Leave the keyboard and the mouse alone, keep the Mac plugged in, and do not lock the screen."
 echo "Ctrl-C ends it at any time and keeps what is finished."
 echo
 echo "1 of 3: building"
 if [ -z "$image" ]; then
-	if scripts/release-mac.sh --test "$work/image" > "$work/image.log" 2>&1; then
+	# a test build goes to nobody: no Developer ID, and nothing is sent to Apple
+	if env -u RELEASE_MAC_IDENTITY -u RELEASE_MAC_NOTARY scripts/release-mac.sh --test "$work/image" > "$work/image.log" 2>&1; then
 		image=$(ls "$work"/image/*.dmg)
 		step PASS "the disk image builds"
 	else
@@ -218,7 +231,7 @@ if [ -z "$image" ]; then
 fi
 app=
 if make -j"$(sysctl -n hw.ncpu)" macos-app > "$work/build.log" 2>&1; then
-	for f in build/release/*.app; do app=$top/$f/Contents/MacOS/quake2; done
+	app="$top/build/release/Portmanbeau Quake II.app/Contents/MacOS/quake2"
 	step PASS "the game builds"
 else
 	step FAIL "the game builds" "" "$work/build.log"
@@ -239,9 +252,7 @@ if [ -n "$image" ]; then
 	fi
 	(cd "$out" && bash "$top/scripts/check-mac-download.sh" "$@")
 	st=$?
-	if [ -f "$out/quake2-check.txt" ]; then
-		clean < "$out/quake2-check.txt" > "$out/download.txt" && rm -f "$out/quake2-check.txt"
-	fi
+	download
 	case $st in
 	0) step PASS "the download check" "download.txt" ;;
 	1) step FAIL "the download check" "download.txt says which step" ;;
@@ -261,14 +272,15 @@ if [ -z "$app" ] || [ ! -x "$app" ]; then
 fi
 echo
 echo "3 of 3: the speed tests. THE GAME TAKES THE WHOLE SCREEN IN 20 SECONDS, again and again."
-echo "After $minutes minutes no new test starts; the one that runs then is finished."
+echo "$minutes minutes after the first test, no new one starts; the one that runs then is finished."
 echo "You can walk away. Please leave the keyboard and the mouse alone, and do not lock the screen."
 sleep 20
 
-# size_drawn HIDPI: what the game draws in full screen on this display. A Mac with a
+# size_drawn HIDPI: in $drawn, what the game draws in full screen on this display. A Mac with a
 # camera in its screen, or a scaled one, has a size that no list can know
 size_drawn()
 {
+	drawn=
 	mkdir -p "$work/home"
 	sv_run --timeout 60 --name quake2 -- env -i PATH="$PATH" HOME="$work/home" CFFIXED_USER_HOME="$work/home" TMPDIR="$work" \
 		"$app" -datadir "$work/data" +set vid_renderer metal +set vid_fullscreen 1 +set r_mode -2 \
@@ -276,9 +288,12 @@ size_drawn()
 		> "$work/drawn$1.log" 2>&1 < /dev/null
 	# in a window it says a size too
 	! grep "Reverting to windowed" "$work/drawn$1.log" > /dev/null || return 0
-	sed -n 's/.*Drawable size: \([0-9][0-9]*x[0-9][0-9]*\)$/\1/p' "$work/drawn$1.log" | tail -n 1
+	drawn=$(sed -n 's/.*Drawable size: \([0-9][0-9]*x[0-9][0-9]*\)$/\1/p' "$work/drawn$1.log" | tail -n 1)
 }
-points=$(size_drawn 0) pixels=$(size_drawn 1)
+size_drawn 0
+points=$drawn
+size_drawn 1
+pixels=$drawn
 if [ -z "$points" ] || [ -z "$pixels" ]; then
 	step FAIL "the display's size" "the game did not say it" "$work/drawn1.log"
 	_ok=1
@@ -336,6 +351,7 @@ case_file()
 	cat > "$work/cases/$1.case" <<-END
 	adapter=quake2
 	description=mac-run: $1
+	# no game_mode=1: a Mac that does not turn it on would give no result; each run says whether it was on
 	targets=client game ref_metal macos-app
 	settings=renderer=metal size=$points fullscreen=1 bundle=1 game_mode=0 hidpi=$hidpi vsync=$vsync maxfps=999 pace=timedemo frames=688 seconds=600 cvar.metal_stats=1 cvar.metal_rate_start=0.1 cvar.cl_maxfps=1000 cvar.cl_async=0 cvar.nextdemo=quit cvar.vid_pauseonfocuslost=0 cvar.r_presentation=$p cvar.r_metalfx=$fx cvar.r_metalfx_scale=$scale cvar.r_rt_denoiser=$den cvar.r_anisotropic=16 cvar.r_retexturing=1 cvar.r_md5=1 cvar.r_hdr=0$rest
 	requires=physical-gpu raytracing metalfx
@@ -371,6 +387,7 @@ lost=0 any=0 end= at=0
 while IFS='|' read -r c settings <&3; do
 	at=$((at + 1))
 	if [ -n "$end" ] && [ "$SECONDS" -ge "$end" ]; then
+		lost=1
 		step SKIPPED "speed, $c" "the $minutes minutes were over"
 		continue
 	fi

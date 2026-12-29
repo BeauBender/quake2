@@ -467,6 +467,7 @@ mutant attach 'PATH=/usr/bin:' "PATH=$T/bin:/usr/bin:"
 mutant m-attach 'rmdir "${work:?}/open" 2> /dev/null && break' 'break' attach
 mutant m-key '	[ -z "$tty" ] || stty "$tty" 2> /dev/null
 ' ''
+mutant m-away 'read -r -t "$patience" a' 'read -r a'
 mutant m-early '		forget
 ' ''
 mutant m-pipe "(trap '' HUP INT TERM PIPE; " "(trap '' HUP INT TERM; trap - PIPE; "
@@ -498,6 +499,17 @@ signature() { setup signature good; image=$T/broken.dmg; go "$real_script" --aut
 noimage() { setup noimage good; image=$T/text.dmg; go "$real_script" --automatic "$image" "$data"; }
 asked() { setup asked good; printf 'y\nxhello\nn\ns\ny\n' > "$c/answers"; go "$real_script" "$image" "$data" "$sum" < "$c/answers"; }
 notmine() { setup notmine good; printf 'xy\n' > "$c/answers"; go "$real_script" --not-installed "$image" "$data" "$sum" < "$c/answers"; }
+# away CASE SCRIPT: nobody answers, and the input stays open. A script that waits
+# for ever finds it closed after 30 seconds, and $c/waited is there
+away()
+{
+	setup "$1" good
+	(read -r -t 30 _ <> "$c/late" || : > "$c/waited") | {
+		export CHECK_DOWNLOAD_PATIENCE=1
+		go "$2" "$image" "$data" "$sum"
+		echo 1<> "$c/late"
+	}
+}
 # the image has the mark of a download, and the player has allowed the same app,
 # which has none here: the marked copy is never started
 marked()
@@ -561,6 +573,8 @@ also automatic names names
 also automatic m-clean names "$T/m-clean.sh"
 also asked
 also notmine
+also away away "$real_script"
+also away m-away "$T/m-away.sh"
 also stopped m-game "$T/m-game.sh" hangs
 also automatic m-image good "$T/m-image.sh"
 also automatic deep deep
@@ -639,6 +653,9 @@ expect asked 1 'PASS     first opening' 'FAIL     picture' 'SKIPPED  sound' 'PAS
 grep '^Question 5 of 6\. Did the controller' "$T/asked/said" > /dev/null || bad "asked: the questions are not counted"
 grep "^6 short questions: about five minutes" "$T/asked/said" > /dev/null || bad "asked: it does not say how long it takes"
 grep 'nobody is needed' "$T/good/said" > /dev/null || bad "good: it does not say that nobody is needed"
+expect away 0 'SKIPPED  first opening: no answer' 'SKIPPED  controller: no answer' 'SKIPPED  full screen: no key was pressed'
+left_alone() { [ ! -e "$T/$1/waited" ] || { echo "it waits for an answer for ever"; return 1; }; }
+why=$(left_alone away) || bad "away: $why"
 expect notmine 0 'SKIPPED  first opening: --not-installed' 'PASS     picture' 'SKIPPED  sound: no answer'
 grep '^Question 1 of 5\. Did the picture' "$T/notmine/said" > /dev/null || bad "notmine: the questions are not counted"
 grep '^full ' "$T/asked/starts" && bad "asked: the full screen came without a key"
@@ -688,6 +705,7 @@ caught m-attach left
 caught m-pipe left
 caught m-text left
 caught m-key kept
+caught m-away left_alone
 caught m-early answered
 caught m-deep seen
 removed() { removes "$T/$1.sh"; }

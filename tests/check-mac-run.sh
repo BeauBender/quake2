@@ -15,7 +15,7 @@
 #     the hook refuses the commit, and nothing is sent;
 #   - a case that fails once has a result by its second try; the first case
 #     failing twice ends the speed tests; a later one does not;
-#   - a build that fails, and a time that is over, leave a summary;
+#   - a build that fails, a time that is over and Ctrl-C leave a summary;
 #   - it says who is needed and for how long, and before each case how much
 #     time is left;
 #   - each thing that the Mac lacks is named, status 2, and nothing starts.
@@ -35,7 +35,6 @@ top=$(pwd -P)
 work=$(mktemp -d "${TMPDIR:-/tmp}/check-mac-run.XXXXXX") || exit 1
 work=$(cd "$work" && pwd -P)
 fail=0
-before_tmp=$(ls -d /private/tmp/mac-run.* 2> /dev/null | wc -l)
 bad() { echo "check-mac-run: $*"; fail=1; }
 
 # ---- the clone and its stand-ins ------------------------------------------
@@ -49,12 +48,14 @@ cp scripts/mac-run.sh scripts/mac-run-push.sh "$r/scripts/" &&
 stand_in() { cat > "$1" && chmod +x "$1"; }
 stand_in "$r/scripts/release-mac.sh" <<'END'
 #!/bin/bash
+[ -z "${RELEASE_MAC_IDENTITY:-}${RELEASE_MAC_NOTARY:-}" ] || exit 1
 echo image > "$2/a.dmg"
 END
 stand_in "$r/scripts/check-mac-download.sh" <<'END'
 #!/bin/bash
 echo "$# $1" > "$T_DIR/download"
-echo "PASS     Planted Name says hello" > quake2-check.txt
+echo "PASS     Planted Name says hello to the pad of Fullname" > quake2-check.txt
+[ -z "${T_STOP:-}" ] || { kill -TERM "$(cat "$T_DIR/pid")"; exit 130; }
 END
 # the harness: a case named in $T_FAIL fails as often as the number before it says
 stand_in "$r/scripts/bench/bench.sh" <<'END'
@@ -77,11 +78,17 @@ END
 cat > "$r/Makefile" <<'END'
 macos-app:
 	@[ -z "$$T_NOBUILD" ] || { echo no compiler; exit 1; }
-	@mkdir -p "build/release/A Game.app/Contents/MacOS" && cp game "build/release/A Game.app/Contents/MacOS/quake2"
+	@n='Portmanbeau Quake II'; mkdir -p "build/release/$$n.app/Contents/MacOS" && cp game "build/release/$$n.app/Contents/MacOS/quake2"
+	@mkdir -p build/release/Quake2.app/Contents/MacOS && cp old build/release/Quake2.app/Contents/MacOS/quake2
 END
+# the app of before its new name, which a checkout may still have
+printf '#!/bin/bash\necho "Drawable size: 11x11"\n' > "$r/old" && chmod +x "$r/old"
 # it gets an environment of its own, so what it says at vid_highdpiaware 1 is in a file
+# with $work/slow there, Ctrl-C comes while it runs, and it would go on for 20 seconds
+mkfifo "$work/never" || exit 1
 stand_in "$r/game" <<END
 #!/bin/bash
+[ ! -e "$work/slow" ] || { kill -TERM "\$(cat "$work/t/pid")"; read -r -t 20 _ <> "$work/never"; echo > "$work/t/went_on"; }
 case "\$*" in *"vid_highdpiaware 1"*) cat "$work/pixels" ;; *) echo "Drawable size: 150x100" ;; esac
 END
 stand_in "$bin/sleep" < /dev/null
@@ -94,8 +101,15 @@ stand_in "$bin/xcrun" <<'END'
 #!/bin/bash
 case "$*" in *show-sdk-version*) echo "${T_SDK:-27.0}" ;; *) [ -z "$T_NOMETAL" ] ;; esac
 END
-stand_in "$bin/xcode-select" < /dev/null
+stand_in "$bin/xcode-select" <<'END'
+#!/bin/bash
+[ -z "${T_NOXCODE:-}" ]
+END
 stand_in "$bin/xcodebuild" < /dev/null
+stand_in "$bin/id" <<'END'
+#!/bin/bash
+case $1 in -F) echo "Given Fullname" ;; *) exec /usr/bin/id "$@" ;; esac
+END
 stand_in "$bin/pmset" <<'END'
 #!/bin/bash
 echo "Now drawing from '${T_POWER:-AC Power}'"
@@ -124,9 +138,9 @@ run()
 	local set=()
 	while [ "$1" != -- ]; do set+=("$1"); shift; done
 	shift
-	rm -rf "${r:?}/build" "${work:?}/t" && mkdir "$work/t"
-	env PATH="$bin:$PATH" T_DIR="$work/t" MAC_RUN_NAMES="$work/names" T_NOBUILD= T_RUNNING= T_NOMETAL= ${set[@]+"${set[@]}"} \
-		"$r/scripts/mac-run.sh" "$@" "$work/my game" > "$work/said" 2>&1 < /dev/null
+	rm -rf "${r:?}/build" "${work:?}/t" && mkdir -p "$work/t" "$work/tmp"
+	env PATH="$bin:$PATH" T_DIR="$work/t" MAC_RUN_TMP="$work/tmp" MAC_RUN_NAMES="$work/names" T_NOBUILD= T_RUNNING= T_NOMETAL= ${set[@]+"${set[@]}"} \
+		/bin/bash -c 'echo $$ > "$T_DIR/pid"; exec "$0" "$@"' "$r/scripts/mac-run.sh" "$@" "$work/my game" > "$work/said" 2>&1 < /dev/null
 	st=$?
 	res=$(echo "$r"/build/mac-run/*)
 }
@@ -137,7 +151,7 @@ branches() { git -C "$work/remote" for-each-ref --format='%(refname)' | wc -l | 
 
 # ---- the cases ------------------------------------------------------------
 
-run --
+run RELEASE_MAC_IDENTITY=x RELEASE_MAC_NOTARY=x --
 [ "$st" = 0 ] || { bad "all well: status $st"; tail -n 20 "$work/said"; }
 has "$res/summary.txt" '^stock  *10 20 30  *50.00  *30  *300x200  *900  *on on on$' "all well"
 has "$res/summary.txt" '^raytraced-1of3  *10 20 30 ' "all well"
@@ -147,11 +161,11 @@ has "$work/t/points-enhanced-1of2.case" 'hidpi=0 .*r_presentation=1 cvar.r_metal
 has "$work/t/stock-ao-third.case" 'cvar.r_rt_ao=1 cvar.r_rt_ao_scale=0.33$' "the case"
 has "$work/t/download" '^4 --automatic$' "no questions"
 has "$work/said" '^Nobody is needed\. You can walk away now\.$' "the plan"
-has "$work/said" 'After 60 minutes no new one starts\.$' "the plan"
+has "$work/said" '60 minutes after the first one, no new one starts\.$' "the plan"
 has "$work/said" ' test 1 of 22: stock$' "the count"
 has "$work/said" ' test 22 of 22: raytraced-1of3, about [0-9]* minutes left$' "the count"
 has "$res/summary.txt" '^Minutes:  [0-9]* (building [0-9]*, the check of the app [0-9]*, the speed tests [0-9]*)$' "the times"
-lacks "$res" 'planted\|secret app' "the names"
+lacks "$res" 'planted\|fullname\|secret app' "the names"
 has "$res/runs/stock-1.txt" '^log=/x/(name)/y$' "the names"
 has "$res/download.txt" '(name) says hello' "the names"
 
@@ -164,9 +178,17 @@ push y YQ2_IDENTITY_TEST_HOST=qqhostqq
 has "$work/said" "check-no-local-identity: " "a name in a result"
 has "$work/said" "the commit was refused" "a name in a result"
 sed -i '' '/qqhostqq/d' "$res/summary.txt"
+# a commit that is only here, and a person whose name git knows in every way: neither is sent
+echo mine > "$r/mine" && git -C "$r" add mine && git -C "$r" -c user.name=t -c user.email=t@users.noreply.github.com commit -q -m mine ||
+	bad "no commit of the person's own"
+for k in user author committer; do git -C "$r" config "$k.name" "Jane Doe" && git -C "$r" config "$k.email" jane@example.org; done
 before=$(git -C "$r" rev-parse HEAD; git -C "$r" status --porcelain; git -C "$work/remote" rev-parse main)
+export GIT_AUTHOR_NAME="Jane Doe" GIT_AUTHOR_EMAIL=jane@example.org GIT_COMMITTER_NAME="Jane Doe" GIT_COMMITTER_EMAIL=jane@example.org
 push y || { bad "y: it was not sent"; cat "$work/said"; }
 b=$(git -C "$work/remote" for-each-ref --format='%(refname)' refs/heads/results)
+unset GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL GIT_COMMITTER_NAME GIT_COMMITTER_EMAIL
+who=$(git -C "$work/remote" log -1 --format='%an %ae %cn %ce' "$b")
+[ "$who" = "Mac test run mac-run@example.invalid Mac test run mac-run@example.invalid" ] || bad "y: the commit is by \"$who\""
 [ "$(branches)" = 2 ] && [ "$b" = "refs/heads/results/mac-$(basename "$res")" ] || bad "y: the branch is \"$b\""
 [ "$(git -C "$work/remote" rev-list --count "main..$b")" = 1 ] || bad "y: not one commit"
 [ "$(git -C "$work/remote" diff --name-only main "$b" | grep -vc "^mac-runs/$(basename "$res")/")" = 0 ] || bad "y: another file was sent"
@@ -226,13 +248,33 @@ has "$res/summary.txt" 'FAIL     the game builds' "no build"
 has "$res/failures.txt" 'no compiler' "no build"
 
 run -- --minutes 0
+[ "$st" = 1 ] || bad "no time: status $st, and tests are left out"
 has "$res/summary.txt" 'SKIPPED  speed, enhanced-full: the 0 minutes were over' "no time"
 has "$res/summary.txt" '^stock  *10 20 30 ' "no time"
 
+run -- --minutes 09
+[ "$st" = 0 ] || bad "09 minutes: status $st"
+has "$res/summary.txt" '^raytraced-1of3  *10 20 30 ' "09 minutes"
+
+# the signal of Ctrl-C to the script while the download check runs, which ends
+# by it too. TERM, for a gate may start this with INT ignored; the trap is one
+run T_STOP=1 --
+[ "$st" = 130 ] || bad "stopped: status $st"
+has "$res/summary.txt" '^It was stopped before its end\.$' "stopped"
+has "$res/download.txt" '(name) says hello' "stopped"
+lacks "$res" 'planted\|fullname' "stopped"
+[ ! -e "$res/quake2-check.txt" ] && [ ! -e "$work/t/put" ] || bad "stopped: a file with names is left, or it went on"
+: > "$work/slow"
+run --
+rm -f "$work/slow"
+[ "$st" = 130 ] && [ ! -e "$work/t/went_on" ] || bad "stopped while the game says its size: status $st, or the game went on"
+
 for c in 'T_LOCKED=CGSSessionScreenIsLocked|screen is locked' 'T_POWER=Battery Power|battery' 'T_VM=1|virtual machine' \
-	'T_NOMETAL=1|Metal compiler is missing' 'T_RUNNING=1|quake2 is running' \
+	'T_NOXCODE=1|Xcode is missing' 'T_NOMETAL=1|Metal compiler is missing' 'T_RUNNING=1|quake2 is running' \
 	'T_SDK=15.5|Xcode is too old' 'YQ2_IDENTITY_TEST_HOST=usage|could not be sent'; do
-	run "${c%%|*}" --
+	mkdir -p "$work/precious"
+	run "${c%%|*}" d="$work/precious" --
+	[ -d "$work/precious" ] || bad "${c%%|*}: a folder that a variable of the caller names is gone"
 	[ "$st" = 2 ] && [ ! -e "$r/build" ] || bad "${c%%|*}: status $st, or something was started"
 	has "$work/said" "${c#*|}" "${c%%|*}"
 done
@@ -240,8 +282,7 @@ echo x > "$r/extra"
 run --
 has "$work/said" 'changes of its own' "a changed checkout"
 
-left=$(($(ls -d /private/tmp/mac-run.* 2> /dev/null | wc -l) - before_tmp))
-[ "$left" = 0 ] || bad "$left folders are left in /private/tmp"
+[ -z "$(ls "$work/tmp")" ] || bad "a scratch folder is left"
 [ "$fail" = 0 ] || exit 1
 echo "check-mac-run: ok"
 _ok=1
