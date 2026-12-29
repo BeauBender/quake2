@@ -29,7 +29,7 @@ set -u
 export SUPERVISE_LEDGER=/dev/null # what this check starts is no use of the supervisor (TASK232)
 cd "$(dirname "$0")/.." || exit 1
 # shellcheck disable=SC2046 # the names have no blank
-unset $(git rev-parse --local-env-vars 2> /dev/null) GATE_ALL
+unset $(git rev-parse --local-env-vars 2> /dev/null)
 export LC_ALL=C GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 me=check-text-only
 S=$PWD/scripts/text-select.sh
