@@ -24,10 +24,9 @@
  * 4 x 4 ordered (Bayer) threshold of a pixel, a channel of 8 bits
  * quantized to 5 or 6 bits with it (RGB565, as a 16-bit frame buffer
  * stored it), the byte read back from the filter's scratch target, the
- * 2 x 2 box output filter's average and the gamma curve's exponent.
- * Integer arithmetic on
- * 8-bit values, so the shader and the test give the same bytes. Plain C99
- * and Metal Shading Language alike.
+ * two boards' output filter with its threshold (TASK186) and the gamma
+ * curve's exponent. Integer arithmetic on 8-bit values, so the shader and
+ * the test give the same bytes. Plain C99 and Metal Shading Language alike.
  *
  * =======================================================================
  */
@@ -37,6 +36,19 @@
 
 /* the gamma curves r_retro_gamma selects: none, then two exponents (mtl_retro_gamma) */
 #define MTL_RETRO_CURVES 3
+
+/* the board whose output filter r_retro_filter selects (mtl_retro_board) */
+#define MTL_RETRO_NO_FILTER 0
+#define MTL_RETRO_VOODOO3 1
+#define MTL_RETRO_VOODOO2 2
+
+/* what the pass gives its shaders (buffer 0): the rectangle in pixels, the board and the curve's exponent */
+typedef struct
+{
+	int x, y, w, h;
+	int board;
+	float expo;
+} mtl_retro_args_t;
 
 /*
  * The 4 x 4 Bayer rank, 0 to 15, of the pixel (x, y): the bits of x ^ y
@@ -65,11 +77,70 @@ mtl_retro_quant(unsigned c, unsigned bits, unsigned r)
 	return (k * 255u + l / 2u) / l;
 }
 
-/* the 2 x 2 box filter of four quantized bytes, rounded */
+/* the average of four quantized bytes, rounded */
 static inline unsigned
 mtl_retro_box(unsigned a, unsigned b, unsigned c, unsigned d)
 {
 	return (a + b + c + d + 2u) / 4u;
+}
+
+/* r_retro_filter's value as a board: 0 no filter, 2 the Voodoo2, any other the Voodoo3 */
+static inline int
+mtl_retro_board(float v)
+{
+	return (v == 0.0f) ? MTL_RETRO_NO_FILTER : (v == 2.0f) ? MTL_RETRO_VOODOO2 : MTL_RETRO_VOODOO3;
+}
+
+/*
+ * Where the neighbour k (0 to 2) of the output filter is, right of the
+ * pixel and below it: the Voodoo3's 2 x 2 has the right, the lower and the
+ * lower right one. The Voodoo2's 4 x 1 has the next three to the right:
+ * no source gives that board's kernel, and this is the Banshee's 4 x 1 as
+ * its specification describes the edges (docs/runbook/TASK186.md).
+ */
+static inline unsigned
+mtl_retro_tap_x(int board, int k)
+{
+	return (board == MTL_RETRO_VOODOO2) ? (unsigned)k + 1u : (k == 1) ? 0u : 1u;
+}
+
+static inline unsigned
+mtl_retro_tap_y(int board, int k)
+{
+	return ((board == MTL_RETRO_VOODOO2) || (k == 0)) ? 0u : 1u;
+}
+
+/* the threshold of channel ch (0 red, 1 green, 2 blue) that 3dfx's drivers set: 16/8/16 on the Voodoo3, 8/4/8 on the Voodoo2 */
+static inline unsigned
+mtl_retro_delta(int board, int ch)
+{
+	const unsigned d = (board == MTL_RETRO_VOODOO2) ? 8u : 16u;
+
+	return (ch == 1) ? d / 2u : d;
+}
+
+/*
+ * The channel ch of a neighbour n as the filter reads it: the pixel's own
+ * when the two differ by more than the threshold. Both are compared as the
+ * 16-bit frame buffer has them, 5 or 6 bits with zeros below, so a level is
+ * 8 or 4 and a threshold two levels (Voodoo3) or one (Voodoo2) wherever
+ * they lie; the widened bytes are 8 or 9 apart, 4 or 5.
+ */
+static inline unsigned
+mtl_retro_tap(int board, int ch, unsigned own, unsigned n)
+{
+	const unsigned zeros = (ch == 1) ? 2u : 3u;
+	const unsigned a = (own >> zeros) << zeros, b = (n >> zeros) << zeros;
+
+	return (((a > b) ? a - b : b - a) > mtl_retro_delta(board, ch)) ? own : n;
+}
+
+/* the output filter of channel ch: the pixel's quantized byte and its three neighbours' */
+static inline unsigned
+mtl_retro_filter(int board, int ch, unsigned own, unsigned a, unsigned b, unsigned c)
+{
+	return mtl_retro_box(own, mtl_retro_tap(board, ch, own, a), mtl_retro_tap(board, ch, own, b),
+			mtl_retro_tap(board, ch, own, c));
 }
 
 /*
@@ -91,6 +162,13 @@ static inline float
 mtl_retro_gamma(int curve)
 {
 	return (curve == 1) ? (1.0f / 1.15f) : (curve == 2) ? (1.0f / 1.3f) : 1.0f;
+}
+
+/* the exponent of the whole pass: the curve's with vid_gamma (above 0), which Retro keeps out of its textures (TASK186) */
+static inline float
+mtl_retro_expo(int curve, float gamma)
+{
+	return mtl_retro_gamma(curve) / gamma;
 }
 
 #endif

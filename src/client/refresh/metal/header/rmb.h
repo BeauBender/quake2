@@ -1832,14 +1832,14 @@ int rmb_pass_2d(void);
  * TASK184 (PM2): the Retro post-process over the rectangle (x, y, w, h)
  * of the frame's colour target, in pixels from its top left: the open
  * pass ends and the rectangle is written back quantized to RGB565 with
- * the 4 x 4 dither, box-filtered when filter is set, through the gamma
- * curve (r_retro_gamma's 0 to 2; common/mtl_retro_math.h), with no copy
+ * the 4 x 4 dither, through the output filter of the board (MTL_RETRO_*;
+ * common/mtl_retro_math.h) and to the power expo (1: none), with no copy
  * of it (TASK201): in place through framebuffer fetch with the filter
  * off, else in two passes through a scratch target. The rectangle is
  * clipped to the target. 0, the frame untouched, outside a frame, for an
  * empty rectangle or when a pipeline did not build.
  */
-int rmb_retro_pass(int x, int y, int w, int h, int filter, int curve);
+int rmb_retro_pass(int x, int y, int w, int h, int board, float expo);
 
 /*
  * r_water_ripple (TASK382): the rectangle of the frame rippled in place

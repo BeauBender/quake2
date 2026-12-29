@@ -779,7 +779,7 @@ r_rt_stage one||ref_metal: rt @: render stage (r_rt_stage 1): the queries in *
 r_presentation retro|r_retro_filter off|ref_metal: retro: drawn in one pass, *
 r_presentation retro|r_retro_filter on|ref_metal: retro: drawn in two passes, *'
 # cvar_reads <cfg> <cvar> <rule>: whether the engine reads the value the
-# scenario sets (none: 0, the default of every cvar of the table) that way. The
+# scenario sets (none: the default, 1 for r_retro_filter and 0 for the others of the table) that way. The
 # engine takes strtod of the text as a float (Cvar_SetVar, src/common/cvar.c), so
 # the number the text starts with counts and the rest of it does not: 1.0, 01,
 # 0x1 and 1abc are 1, 1e is 1, 0x is 0, and abc is 0. The shell's printf refuses
@@ -789,6 +789,7 @@ r_presentation retro|r_retro_filter on|ref_metal: retro: drawn in two passes, *'
 cvar_reads() {
     local LC_ALL=C v num='^[-+]?(0[xX]([0-9a-fA-F]+[.]?[0-9a-fA-F]*|[.][0-9a-fA-F]+)([pP][-+]?[0-9]+)?|([0-9]+[.]?[0-9]*|[.][0-9]+)([eE][-+]?[0-9]+)?|[iI][nN][fF]|[nN][aA][nN])'
     v=$(cfg_value "$1" "$2")
+    if [ -z "$v" ] && [ "$2" = r_retro_filter ]; then v=1; fi
     if [[ $v =~ $num ]]; then v=$(printf '%.17g' "${BASH_REMATCH[0]}" 2>/dev/null); else v=0; fi
     # shellcheck disable=SC2194  # the pair is what is matched
     case "$3 $v" in
@@ -3291,8 +3292,9 @@ pass|r_rt_stage 0.5,r_rt_ao 1|
 pass|r_rt_stage inf,r_rt_ao 1|
 refuse|r_presentation 2|
 refuse|r_presentation 2|r_presentation: retro
-pass|r_presentation 2|$one
-refuse|r_presentation 2|$two
+refuse|r_presentation 2|$one
+pass|r_presentation 2|$two
+pass|r_presentation 2,r_retro_filter 0|$one
 refuse|r_presentation 2,r_retro_filter 0|$two
 refuse|r_presentation 2,r_retro_filter 1|$one
 refuse|r_presentation 2,r_retro_filter 2|$one

@@ -41,11 +41,13 @@
 image_t gltextures[MAX_GLTEXTURES];
 int numgltextures;
 unsigned d_8to24table[256];
-byte gammatable[256];
+byte gammatable[256];     /* the 3D view's: vid_gamma, or none under Retro, whose pass has it (TASK186) */
+byte gammatable2d[256];   /* the 2D layer's: vid_gamma */
 
 image_t *r_notexture;    /* the fallback of a missing world texture (rm_misc.c makes it) */
 image_t *r_particletexture;  /* little dot for particles (rm_misc.c makes it) */
-float rm_sw_gamma = 1;   /* gl1's gl_state.sw_gamma: vid_gamma, at least 0.1, as R_InitImages read it */
+float rm_sw_gamma = 1;   /* gl1's gl_state.sw_gamma: vid_gamma, at least 0.1, as R_InitImages read it; 1 under Retro (TASK186) */
+float rm_2d_gamma = 1;   /* the same, under Retro too */
 float rm_inverse_intensity_value = 0.5f;   /* gl1's gl_state.inverse_intensity: the gamma over gl1_intensity, as R_InitImages computed it */
 int registration_sequence;
 
@@ -56,15 +58,15 @@ static cvar_t *intensity;
 /* TASK185: what the Retro uploads of this renderer start did, for the report line (RM_RetroImageCounts) */
 static struct
 {
-	int rgb565, argb4444, capped, maxside;
+	int rgb565, argb4444, resampled, maxside;
 } retro_counts;
 
 void
-RM_RetroImageCounts(int *rgb565, int *argb4444, int *capped, int *maxside)
+RM_RetroImageCounts(int *rgb565, int *argb4444, int *resampled, int *maxside)
 {
 	*rgb565 = retro_counts.rgb565;
 	*argb4444 = retro_counts.argb4444;
-	*capped = retro_counts.capped;
+	*resampled = retro_counts.resampled;
 	*maxside = retro_counts.maxside;
 }
 
@@ -192,9 +194,9 @@ R_ImageList_f(void)
 	R_Printf(PRINT_ALL, "Used %d of %d / %d images.\n", used, image_max, MAX_GLTEXTURES);
 }
 
-/* from gl1_image.c: scale up the pixel values to increase the lighting range */
+/* from gl1_image.c: scale up the pixel values to increase the lighting range; gamma is gammatable or gammatable2d */
 void
-R_LightScaleTexture(unsigned *in, int inwidth, int inheight, qboolean only_gamma)
+R_LightScaleTexture(unsigned *in, int inwidth, int inheight, qboolean only_gamma, const byte *gamma)
 {
 	int i, c = inwidth * inheight;
 	byte *p = (byte *)in;
@@ -203,15 +205,15 @@ R_LightScaleTexture(unsigned *in, int inwidth, int inheight, qboolean only_gamma
 	{
 		if (only_gamma)
 		{
-			p[0] = gammatable[p[0]];
-			p[1] = gammatable[p[1]];
-			p[2] = gammatable[p[2]];
+			p[0] = gamma[p[0]];
+			p[1] = gamma[p[1]];
+			p[2] = gamma[p[2]];
 		}
 		else
 		{
-			p[0] = gammatable[intensitytable[p[0]]];
-			p[1] = gammatable[intensitytable[p[1]]];
-			p[2] = gammatable[intensitytable[p[2]]];
+			p[0] = gamma[intensitytable[p[0]]];
+			p[1] = gamma[intensitytable[p[1]]];
+			p[2] = gamma[intensitytable[p[2]]];
 		}
 	}
 }
@@ -224,8 +226,11 @@ R_LightScaleTexture(unsigned *in, int inwidth, int inheight, qboolean only_gamma
 static qboolean
 R_Upload32(image_t *image, unsigned *data, int width, int height, qboolean mipmap)
 {
+	static unsigned texels[MTL_RETRO_TEX_CAP * MTL_RETRO_TEX_CAP];   /* Retro's resampled image */
+	const int retro = (RM_PresentationMode() == RM_PRES_RETRO) && (image->type != it_pic);
 	size_t bytes, i, c;
 	qboolean has_alpha = false;
+	int alpha = 0;
 
 	if (!rm_upload_bytes(width, height, RMB_STAGING_BYTES, &bytes))
 	{
@@ -243,36 +248,40 @@ R_Upload32(image_t *image, unsigned *data, int width, int height, qboolean mipma
 		SmoothColorImage(data, (size_t)width * (size_t)height, (size_t)width);
 	}
 
-	R_LightScaleTexture(data, width, height, !mipmap);
-
 	/*
 	 * TASK185 (PM3), Retro: the texels as a 16-bit board stored them, in
-	 * the same BGRA8 texture. The 2D pics stay stock (plan call P6). The
-	 * 256 cap first, in place, then RGB565 for an opaque image and ARGB4444
-	 * for one with alpha, dithered by the texel's place in the image.
+	 * the same BGRA8 texture. The 2D pics stay stock (plan call P6). First
+	 * the sides and the resampling of id's renderer (TASK186), before the
+	 * intensity as there; the texture's class is by the source's alpha.
 	 */
-	if ((RM_PresentationMode() == RM_PRES_RETRO) && (image->type != it_pic))
+	if (retro)
 	{
-		int alpha = 0;
+		const int sw = mtl_retro_side(width, mipmap), sh = mtl_retro_side(height, mipmap);
 
-		const int was_w = width, was_h = height;
+		for (i = 0; (i < c) && !alpha; i++)
+		{
+			alpha = ((byte *)data)[i * 4 + 3] != 255;
+		}
 
-		mtl_retro_cap_apply((unsigned char *)data, &width, &height, MTL_RETRO_TEX_CAP);
-		c = (size_t)width * (size_t)height;
-		retro_counts.capped += (width != was_w) || (height != was_h);
+		if ((sw != width) || (sh != height))
+		{
+			mtl_retro_resample((const unsigned char *)data, width, height, (unsigned char *)texels, sw, sh);
+			data = texels;
+			width = sw;
+			height = sh;
+			c = (size_t)width * (size_t)height;
+			retro_counts.resampled++;
+		}
+	}
 
+	R_LightScaleTexture(data, width, height, !mipmap, (image->type == it_pic) ? gammatable2d : gammatable);
+
+	/* then RGB565 for an opaque image and ARGB4444 for one with alpha, dithered by the texel's place in the image */
+	if (retro)
+	{
 		if (Q_max(width, height) > retro_counts.maxside)
 		{
 			retro_counts.maxside = Q_max(width, height);
-		}
-
-		for (i = 0; i < c; i++)
-		{
-			if (((byte *)data)[i * 4 + 3] != 255)
-			{
-				alpha = 1;
-				break;
-			}
 		}
 
 		mtl_retro_tex_quantize((unsigned char *)data, width, height, alpha);
@@ -703,6 +712,26 @@ R_ImageHasFreeSpace(void)
 	return (numgltextures + used) < MAX_GLTEXTURES;
 }
 
+/* gl1's gammatable for vid_gamma g */
+static void
+R_GammaTable(byte *table, float g)
+{
+	int i;
+
+	for (i = 0; i < 256; i++)
+	{
+		float inf = i;
+
+		if (g != 1)
+		{
+			inf = pow((float)(i + 0.5f) / 255.5f, 1.0f / g) * 255.0f + 0.5f;
+			inf = Q_clamp(inf, 0, 255);
+		}
+
+		table[i] = inf;
+	}
+}
+
 /* from gl1_image.c, with GL1_GAMMATABLE (gl1's header/local.h defines it) */
 void
 R_InitImages(void)
@@ -712,6 +741,18 @@ R_InitImages(void)
 	int i;
 
 	g = Q_max(g, 0.1f);
+	rm_2d_gamma = g;
+
+	/*
+	 * TASK186: under Retro the 3D view's textures, lightmaps and colours are
+	 * without vid_gamma, as id's renderer had them on these boards (its
+	 * gl_image.c), and the pass's curve has it (mtl_retro_expo)
+	 */
+	if (RM_PresentationMode() == RM_PRES_RETRO)
+	{
+		g = 1;
+	}
+
 	rm_sw_gamma = g;
 	registration_sequence = 1;
 	image_max = 0;
@@ -730,26 +771,8 @@ R_InitImages(void)
 	GetPCXPalette(&colormap, d_8to24table);
 	free(colormap);
 
-	if (g == 1)
-	{
-		for (i = 0; i < 256; i++)
-		{
-			gammatable[i] = i;
-		}
-	}
-	else
-	{
-		g = 1.0f / g;
-
-		for (i = 0; i < 256; i++)
-		{
-			float inf;
-
-			inf = pow((float)(i + 0.5f) / 255.5f, g) * 255.0f + 0.5f;
-			inf = Q_clamp(inf, 0, 255);
-			gammatable[i] = inf;
-		}
-	}
+	R_GammaTable(gammatable2d, rm_2d_gamma);
+	R_GammaTable(gammatable, rm_sw_gamma);
 
 	for (i = 0; i < 256; i++)
 	{

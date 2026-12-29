@@ -2546,8 +2546,8 @@ seg 10.15 "; shadows', AO's, water's and sun's stage ${rst:-host test}, $rst_mut
 # mutant, one a row (two rows may pin the same lines), puts to for from, which is once in the function, and the same test must refuse it; the
 # last, swap, exchanges the two texture binds, which keeps every line.
 cat > "${tmp:?}/rp-rows" << 'EOF'
-route~rmb_encode.m~rmb_retro_pass_on~if (!filter) ^ one = rmb_retro_pipe(RMB_RETRO_FETCH);~one = rmb_retro_pipe(RMB_RETRO_FETCH);~one = rmb_retro_pipe(RMB_RETRO_BOX);
-filter~rmb_encode.m~rmb_retro_pass_on~if (!filter) ^ one = rmb_retro_pipe(RMB_RETRO_FETCH);~if (!filter)~if (filter)
+route~rmb_encode.m~rmb_retro_pass_on~if (board == MTL_RETRO_NO_FILTER) ^ one = rmb_retro_pipe(RMB_RETRO_FETCH);~one = rmb_retro_pipe(RMB_RETRO_FETCH);~one = rmb_retro_pipe(RMB_RETRO_BOX);
+filter~rmb_encode.m~rmb_retro_pass_on~if (board == MTL_RETRO_NO_FILTER) ^ one = rmb_retro_pipe(RMB_RETRO_FETCH);~if (board == MTL_RETRO_NO_FILTER)~if (board != MTL_RETRO_NO_FILTER)
 two~rmb_encode.m~rmb_retro_pass_on~if (!one && (!(quant = rmb_retro_pipe(RMB_RETRO_QUANT)) || !(box = rmb_retro_pipe(RMB_RETRO_BOX))))~if (!one && (!(quant = rmb_retro_pipe(RMB_RETRO_QUANT)) || !(box = rmb_retro_pipe(RMB_RETRO_BOX))))~if ((!(quant = rmb_retro_pipe(RMB_RETRO_QUANT)) || !(box = rmb_retro_pipe(RMB_RETRO_BOX))))
 made~rmb_encode.m~rmb_retro_pass_on~if (!one && (!*scratch || ((*scratch).width != tgt.width) || ((*scratch).height != tgt.height)~if (!one && (!*scratch || ((*scratch).width != tgt.width) || ((*scratch).height != tgt.height)~if (!one && (!*scratch
 into~rmb_encode.m~rmb_retro_pass_on~if (!one) ^ rp = [MTLRenderPassDescriptor renderPassDescriptor]; ^ rp.colorAttachments[0].texture = *scratch; ^ rp.colorAttachments[0].loadAction = MTLLoadActionDontCare; ^ rp.colorAttachments[0].storeAction = MTLStoreActionStore;~rp.colorAttachments[0].texture = *scratch;~rp.colorAttachments[0].texture = tgt;
@@ -2556,8 +2556,8 @@ from~rmb_encode.m~rmb_retro_pass_on~[enc setFragmentTexture:tgt atIndex:0]; ^ [e
 load~rmb_encode.m~rmb_retro_pass_on~rp = [MTLRenderPassDescriptor renderPassDescriptor]; ^ rp.colorAttachments[0].texture = tgt; ^ rp.colorAttachments[0].loadAction = MTLLoadActionLoad; ^ rp.colorAttachments[0].storeAction = MTLStoreActionStore;~rp.colorAttachments[0].loadAction = MTLLoadActionLoad;~rp.colorAttachments[0].loadAction = MTLLoadActionDontCare;
 onto~rmb_encode.m~rmb_retro_pass_on~rp = [MTLRenderPassDescriptor renderPassDescriptor]; ^ rp.colorAttachments[0].texture = tgt; ^ rp.colorAttachments[0].loadAction = MTLLoadActionLoad; ^ rp.colorAttachments[0].storeAction = MTLStoreActionStore;~rp.colorAttachments[0].texture = tgt;~rp.colorAttachments[0].texture = *scratch;
 pipe~rmb_encode.m~rmb_retro_pass_on~if (!rmb_fmt_bind(enc, one ? one : box))~if (!rmb_fmt_bind(enc, one ? one : box))~if (!rmb_fmt_bind(enc, one ? one : quant))
-bind~rmb_encode.m~rmb_retro_pass_on~if (!one) ^ [enc setFragmentTexture:*scratch atIndex:0]; ^ } ^ [enc setFragmentBytes:p length:sizeof(p) atIndex:0];~[enc setFragmentTexture:*scratch atIndex:0];~[enc setFragmentTexture:tgt atIndex:0];
-args~rmb_encode.m~rmb_retro_pass_on~if (!one) ^ [enc setFragmentTexture:*scratch atIndex:0]; ^ } ^ [enc setFragmentBytes:p length:sizeof(p) atIndex:0];~[enc setFragmentBytes:p length:sizeof(p) atIndex:0];~(void)p;
+bind~rmb_encode.m~rmb_retro_pass_on~if (!one) ^ [enc setFragmentTexture:*scratch atIndex:0]; ^ } ^ [enc setFragmentBytes:&p length:sizeof(p) atIndex:0];~[enc setFragmentTexture:*scratch atIndex:0];~[enc setFragmentTexture:tgt atIndex:0];
+args~rmb_encode.m~rmb_retro_pass_on~if (!one) ^ [enc setFragmentTexture:*scratch atIndex:0]; ^ } ^ [enc setFragmentBytes:&p length:sizeof(p) atIndex:0];~[enc setFragmentBytes:&p length:sizeof(p) atIndex:0];~(void)p;
 once~rmb_encode.m~rmb_retro_pass_on~if (retro_said != (one ? 1 : 2))~if (retro_said != (one ? 1 : 2))~if (1)
 said~rmb_encode.m~rmb_retro_pass_on~retro_said = one ? 1 : 2;~retro_said = one ? 1 : 2;~retro_said = 0;
 line~rmb_encode.m~rmb_retro_pass_on~fprintf(stderr, "ref_metal: retro: drawn in %s\n", one ? "one pass, through framebuffer fetch" :~fprintf(stderr, "ref_metal: retro: drawn in %s\n", one ? "one pass, through framebuffer fetch" :~fprintf(stderr, "ref_metal: retro: drawn in %s\n", !one ? "one pass, through framebuffer fetch" :
@@ -2565,11 +2565,13 @@ tried~rmb_resource.m~rmb_retro_pipe~retro_tried[which] = 1;~retro_tried[which] =
 fail~rmb_resource.m~rmb_retro_pipe~(which == RMB_RETRO_FETCH) ? "takes two passes for one" : "is off", fs[which].UTF8String,~(which == RMB_RETRO_FETCH) ? "takes two passes for one" : "is off", fs[which].UTF8String,~"is off", fs[which].UTF8String,
 bayer~rm_shaders.metal~rm_retro_quant~unsigned r = mtl_retro_bayer(at.x, at.y);~unsigned r = mtl_retro_bayer(at.x, at.y);~unsigned r = mtl_retro_bayer(at.y, at.x);
 levels~rm_shaders.metal~rm_retro_quant~return uint3(mtl_retro_quant(c.r, 5u, r), mtl_retro_quant(c.g, 6u, r), mtl_retro_quant(c.b, 5u, r));~return uint3(mtl_retro_quant(c.r, 5u, r), mtl_retro_quant(c.g, 6u, r), mtl_retro_quant(c.b, 5u, r));~return uint3(mtl_retro_quant(c.r, 5u, r), mtl_retro_quant(c.g, 5u, r), mtl_retro_quant(c.b, 5u, r));
-curve~rm_shaders.metal~rm_retro_out~v = pow(v, float3(mtl_retro_gamma(curve)));~v = pow(v, float3(mtl_retro_gamma(curve)));~v = v;
+curve~rm_shaders.metal~rm_retro_out~v = pow(v, float3(expo));~v = pow(v, float3(expo));~v = v;
 alpha~rm_shaders.metal~rm_retro_out~return float4(v, a);~return float4(v, a);~return float4(v, 1.0f);
-fetch~rm_shaders.metal~rm_fragment_retro_fetch~return rm_retro_out(rm_retro_quant(dst, uint2(pos.xy)), dst.a, p[5]);~return rm_retro_out(rm_retro_quant(dst, uint2(pos.xy)), dst.a, p[5]);~return float4(float3(rm_retro_quant(dst, uint2(pos.xy))) / 255.0f, dst.a);
+fetch~rm_shaders.metal~rm_fragment_retro_fetch~return rm_retro_out(rm_retro_quant(dst, uint2(pos.xy)), dst.a, p.expo);~return rm_retro_out(rm_retro_quant(dst, uint2(pos.xy)), dst.a, p.expo);~return float4(float3(rm_retro_quant(dst, uint2(pos.xy))) / 255.0f, dst.a);
 first~rm_shaders.metal~rm_fragment_retro_quant~return float4(float3(rm_retro_quant(s, at)) / 255.0f, s.a);~return float4(float3(rm_retro_quant(s, at)) / 255.0f, s.a);~return s;
-second~rm_shaders.metal~rm_fragment_retro_box~return rm_retro_out(q, s.a, p[5]);~return rm_retro_out(q, s.a, p[5]);~return float4(float3(q) / 255.0f, s.a);
+taps~rm_shaders.metal~rm_fragment_retro_box~n[k] = rm_retro_bytes(qt.read(min(at + uint2(mtl_retro_tap_x(p.board, k), mtl_retro_tap_y(p.board, k)), hi)));~mtl_retro_tap_y(p.board, k)~0u
+boards~rm_shaders.metal~rm_fragment_retro_box~q = uint3(mtl_retro_filter(p.board, 0, q.r, n[0].r, n[1].r, n[2].r), ^ mtl_retro_filter(p.board, 1, q.g, n[0].g, n[1].g, n[2].g), ^ mtl_retro_filter(p.board, 2, q.b, n[0].b, n[1].b, n[2].b));~mtl_retro_filter(p.board, 1, q.g~mtl_retro_filter(p.board, 0, q.g
+second~rm_shaders.metal~rm_fragment_retro_box~return rm_retro_out(q, s.a, p.expo);~return rm_retro_out(q, s.a, p.expo);~return float4(float3(q) / 255.0f, s.a);
 EOF
 rp_ok() { # <dir>: 0 when every row holds over the files of <dir>; names the first that does not in rp_why
 	rp_last= rp_at=0

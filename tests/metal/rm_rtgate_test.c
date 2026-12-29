@@ -890,6 +890,97 @@ test_retro_math(void)
 	CHECK(fabsf(mtl_retro_gamma(2) - 1.0f / 1.3f) < 1e-6f);
 	CHECK(mtl_retro_gamma(3) == 1.0f && mtl_retro_gamma(-1) == 1.0f);
 	CHECK(MTL_RETRO_CURVES == 3);
+
+	/* TASK186: vid_gamma in the pass's exponent; none of either is exactly 1, which the shader leaves out */
+	CHECK(mtl_retro_expo(0, 1.0f) == 1.0f);
+	CHECK(mtl_retro_expo(2, 1.0f) == mtl_retro_gamma(2));
+	CHECK(fabsf(mtl_retro_expo(0, 1.6f) - 1.0f / 1.6f) < 1e-6f);
+	CHECK(fabsf(mtl_retro_expo(2, 2.0f) - 1.0f / 2.6f) < 1e-6f);
+	CHECK(fabsf(mtl_retro_expo(2, 0.1f) - 10.0f / 1.3f) < 1e-5f);
+}
+
+/* the 5- or 6-bit level k as the frame buffer's byte */
+static unsigned
+retro_level(unsigned k, unsigned bits)
+{
+	const unsigned l = (1u << bits) - 1u;
+
+	return (k * 255u + l / 2u) / l;
+}
+
+/*
+ * TASK186: the two boards' output filter. A neighbour's channel counts up
+ * to the threshold and is left out above it: at each pair of levels, so one
+ * below, at and one above it at each level that has them, per channel.
+ */
+static void
+test_retro_filter(void)
+{
+	static const unsigned delta[2][3] = { { 16, 8, 16 }, { 8, 4, 8 } };
+	static const unsigned at[2][3][2] = { { { 1, 0 }, { 0, 1 }, { 1, 1 } }, { { 1, 0 }, { 2, 0 }, { 3, 0 } } };
+	int board, ch, k;
+
+	CHECK(mtl_retro_board(0.0f) == MTL_RETRO_NO_FILTER && mtl_retro_board(-0.0f) == MTL_RETRO_NO_FILTER);
+	CHECK(mtl_retro_board(1.0f) == MTL_RETRO_VOODOO3 && mtl_retro_board(2.0f) == MTL_RETRO_VOODOO2);
+	CHECK(mtl_retro_board(0.5f) == MTL_RETRO_VOODOO3 && mtl_retro_board(3.0f) == MTL_RETRO_VOODOO3
+			&& mtl_retro_board(-1.0f) == MTL_RETRO_VOODOO3);
+
+	for (board = MTL_RETRO_VOODOO3; board <= MTL_RETRO_VOODOO2; board++)
+	{
+		for (k = 0; k < 3; k++)
+		{
+			CHECK(mtl_retro_tap_x(board, k) == at[board - 1][k][0] && mtl_retro_tap_y(board, k) == at[board - 1][k][1]);
+		}
+
+		for (ch = 0; ch < 3; ch++)
+		{
+			const unsigned bits = (ch == 1) ? 6u : 5u, d = delta[board - 1][ch], one = (ch == 1) ? 4u : 8u;
+			unsigned a, b, c, r, below = 0, equal = 0, above = 0;
+			int bad = 0, flat = 1;
+
+			CHECK(mtl_retro_delta(board, ch) == d);
+
+			for (a = 0; a < (1u << bits); a++)
+			{
+				for (b = 0; b < (1u << bits); b++)
+				{
+					const unsigned own = retro_level(a, bits), n = retro_level(b, bits);
+					const unsigned diff = ((a > b) ? a - b : b - a) * one;
+
+					bad += mtl_retro_tap(board, ch, own, n) != ((diff <= d) ? n : own);
+					below += diff + one == d;
+					equal += diff == d;
+					above += diff == d + one;
+				}
+			}
+
+			CHECK(bad == 0);
+			CHECK(below && equal && above);
+
+			/* an edge stays where it is, and one neighbour over the threshold does not take the others out */
+			CHECK(mtl_retro_filter(board, ch, 255, 0, 0, 0) == 255 && mtl_retro_filter(board, ch, 0, 255, 255, 255) == 0);
+			CHECK(mtl_retro_filter(board, ch, retro_level(9, bits), retro_level(10, bits), 255, retro_level(9, bits))
+					== (3 * retro_level(9, bits) + retro_level(10, bits) + 2) / 4);
+
+			/* the Voodoo2's four pixels in a row hold each rank of the row, so a flat colour's dither is gone from the row */
+			for (c = 0; (c < 256) && (board == MTL_RETRO_VOODOO2); c++)
+			{
+				for (r = 0; r < 16; r++)
+				{
+					unsigned q[4];
+
+					for (k = 0; k < 4; k++)
+					{
+						q[k] = mtl_retro_quant(c, bits, mtl_retro_bayer((r & 3u) + (unsigned)k, r >> 2));
+					}
+
+					flat &= mtl_retro_filter(board, ch, q[0], q[1], q[2], q[3]) == mtl_retro_box(q[0], q[1], q[2], q[3]);
+				}
+			}
+
+			CHECK(flat);
+		}
+	}
 }
 
 /* TASK201: the one-pass reference, the byte's channel quantized at (x, y) with its own rank */
@@ -989,6 +1080,7 @@ main(int argc, char **argv)
 	test_ab_header();
 	test_effect_overlaid();
 	test_retro_math();
+	test_retro_filter();
 	test_retro_two_pass();
 
 	test_decide();
