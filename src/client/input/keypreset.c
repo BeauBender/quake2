@@ -170,11 +170,14 @@ KeyPreset_Target(int preset, int key)
 }
 
 /* The movement and look commands of the controls menu's Keys page
-   (bindnames in menu/menu.c), the only ones a preset clears. */
+   (bindnames in menu/menu.c), the only ones a preset clears. The first
+   WALK_CMDS of them walk, turn and look (WalksAs). */
+#define WALK_CMDS 11
+
 static const char *const move_cmds[] = {
-	"+forward", "+back", "+left", "+right", "+speed", "+moveleft",
-	"+moveright", "+strafe", "+lookup", "+lookdown", "centerview",
-	"+mlook", "+klook", "+moveup", "+movedown"
+	"+forward", "+back", "+left", "+right", "+moveleft", "+moveright",
+	"+lookup", "+lookdown", "centerview", "+mlook", "+klook",
+	"+speed", "+strafe", "+moveup", "+movedown"
 };
 
 /* Whether cmd is one of them and the preset gives it to a key. */
@@ -323,6 +326,91 @@ KeyPreset_Undo(keyplan_t *plan)
 
 	KeyPreset_FreePlan(plan);
 	return n;
+}
+
+/* Whether cmd walks, turns or looks. */
+static qboolean
+Walks(const char *cmd)
+{
+	int i;
+
+	for (i = 0; i < WALK_CMDS && strcmp(cmd, move_cmds[i]); i++)
+	{
+	}
+
+	return i < WALK_CMDS;
+}
+
+/*
+ * TASK400: whether the player walks and looks with the keys of 1997, or with
+ * what the preset makes of those: of the keyboard and the mouse, the keys
+ * that walk, turn or look are these, all of them and no other. default.cfg
+ * has one more, MOUSE3 for +forward, which the classic table leaves out. The
+ * player's own bindings count, not a server's.
+ */
+static qboolean
+WalksAs(int preset)
+{
+	int key;
+
+	for (key = 0; key < K_JOY_FIRST_BTN; key++)
+	{
+		const char *has = Key_PlayerBinding(key);
+		const char *old = KeyPreset_Target(KEYPRESET_CLASSIC, key);
+		const char *to = KeyPreset_Target(preset, key);
+
+		if (!to)
+		{
+			to = (old && !Moves(preset, old)) ? old : "";
+		}
+
+		if (strcmp(has, to) && (Walks(has) || Walks(to)) &&
+			!(preset == KEYPRESET_CLASSIC && key == K_MOUSE3 && !strcmp(has, "+forward")))
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
+qboolean
+KeyPreset_WalksClassic(void)
+{
+	return WalksAs(KEYPRESET_CLASSIC);
+}
+
+qboolean
+KeyPreset_WalksWasd(void)
+{
+	return WalksAs(KEYPRESET_WASD);
+}
+
+/*
+ * TASK400: the command bind_wasd, a line behind the config files at a first
+ * start (Qcommon_LoadConfigs) and in the options menu's "reset to
+ * defaults". It runs when the files have, however long a "wait" holds them
+ * back. Other walking keys than those of 1997 are somebody's choice, and so
+ * is a yq2.cfg. With "look" the mouse looks up and down as well: a config.cfg
+ * that the old game wrote has freelook 0, its default. The registry refuses a
+ * server's line (Key_Init).
+ */
+void
+KeyPreset_BindWasd(void)
+{
+	static keyplan_t plan;
+
+	if (KeyPreset_WalksClassic() && FS_LoadFile("yq2.cfg", NULL) < 0)
+	{
+		KeyPreset_Plan(KEYPRESET_WASD, &plan);
+		KeyPreset_Apply(&plan);
+		KeyPreset_FreePlan(&plan);
+
+		if (!strcmp(Cmd_Argv(1), "look"))
+		{
+			Cvar_Set("freelook", "1");
+		}
+	}
 }
 
 void

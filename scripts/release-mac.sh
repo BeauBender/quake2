@@ -307,9 +307,10 @@ readme()
 
 	THE KEYS
 
-	The keys are those of 1997: the arrow keys walk, unless your copy of the game
-	brings its own settings. For W, A, S and D choose "options" in the main menu,
-	then "mouse speed...", "WASD and mouse" and "apply".
+	W, A, S and D walk, the mouse looks around, its left button shoots, and Space
+	jumps. The game of 1997 walked with the arrow keys. To have its keys, choose
+	"options" in the main menu, then "mouse speed...", "classic Quake II" and
+	"apply". If your copy of the game brings other keys to walk with, those stay.
 
 	YOUR SETTINGS AND SAVED GAMES
 

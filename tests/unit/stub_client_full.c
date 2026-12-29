@@ -184,11 +184,20 @@ stub_keys_t stub_keys;
 
 /* The writer's key names (keybind.c, test_keybind.c): a printable
    character is itself, as in cl_keyboard.c; any other key, a gamepad
-   one say (FIX383), a name config.cfg could write back. */
+   one say (FIX383), a name config.cfg could write back. With
+   stub_key_names the names are the real ones, which "bind" knows. */
+qboolean stub_key_names;
+char *kbd_Key_KeynumToString(int keynum);   /* cl_keyboard.c, in test_cbuf_lines.c */
+
 char *
 Key_KeynumToString(int keynum)
 {
 	static char name[16];
+
+	if (stub_key_names)
+	{
+		return kbd_Key_KeynumToString(keynum);
+	}
 
 	if ((keynum > 32) && (keynum < 127))
 	{

@@ -55,6 +55,7 @@ root=${1:-.}
 #allow src/client/cl_console.c | src/client/sound/header/local.h | the S_* calls of the sound layer, whose one header the client files share
 #allow src/client/cl_image.c | src/client/refresh/files/imgdecode.h | the shared image loaders (decision 0010), pure code any client file may call
 #allow src/client/cl_input.c | src/client/input/header/input.h | the input layer's API, called by the client's frame and key code
+#allow src/client/cl_keyboard.c | src/client/input/header/keypreset.h | the keyboard layouts' API: Key_Init registers their command bind_wasd (TASK400)
 #allow src/client/cl_keyboard.c | src/client/input/header/padmap.h | the input layer's API, called by the client's frame and key code
 #allow src/client/cl_keyboard.c | src/client/input/header/touch.h | the input layer's API, called by the client's frame and key code
 #allow src/client/cl_main.c | src/client/input/header/input.h | the input layer's API, called by the client's frame and key code

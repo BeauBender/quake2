@@ -229,7 +229,9 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   In the menu it applies at once.
 
 * **freelook**: With `1` (the default) the mouse always looks up and down,
-  with `0` only while `+mlook` is held. Archived.
+  with `0` only while `+mlook` is held. Archived. A first start and "reset to
+  defaults" of the options menu set it to `1` where they give the keys of "WASD
+  and mouse" ([020_installation.md](020_installation.md#keyboard)).
   In the menu it applies at once.
 
 * **lookstrafe**: With `1` the mouse steps sideways instead of turning while

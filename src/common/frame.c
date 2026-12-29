@@ -406,14 +406,15 @@ Qcommon_ConfigMayBeWritten(void)
 static qboolean config_due;
 static int config_due_held;
 
-/* The Mac app's first start: the macOS client, and the unit tests, which
-   build no client. */
-#if defined(YQ2_UNIT_TESTS) || \
-	(!defined(DEDICATED_ONLY) && defined(TARGET_OS_OSX) && TARGET_OS_OSX)
+/* A client's first start, on every platform, and the unit tests, which build
+   no client. */
+#if defined(YQ2_UNIT_TESTS) || !defined(DEDICATED_ONLY)
 #define FIRST_START
 #endif
 
 #ifdef FIRST_START
+qboolean KeyPreset_WalksWasd(void);
+
 /*
  * Whether dir, a directory the game writes in, has a config.cfg with
  * something in it. One that cannot be read may have.
@@ -444,15 +445,13 @@ Qcommon_HasSaved(const char *dir)
 }
 
 /*
- * The one decision about a start without saved settings (TASK394). Then,
- * and only then, the game fills the screen at the display's own size
- * (Qcommon_LoadConfigs). Settings are saved when the game's own folder has
- * a config.cfg: of the mod that starts, or of the game without one. A
- * config.cfg beside the game data is no such file: the old Quake II left
- * one in almost every folder that a player can choose, with a mode for a
- * screen of its time. A yq2.cfg, which a player puts there by hand, and a
- * command line that names the mode or the window are choices, and get what
- * they always got.
+ * The one decision about a start without saved settings (TASK394, TASK400):
+ * Qcommon_LoadConfigs has what follows from it. Settings are saved when the
+ * game's own folder has a config.cfg: of the mod that starts, or of the
+ * game without one. A config.cfg beside the game data is no such file: the
+ * old Quake II left one in almost every folder that a player can choose,
+ * with a mode for a screen of its time. A yq2.cfg, which a player puts
+ * there by hand, is a choice, and gets what it always got.
  */
 static qboolean
 Qcommon_FirstStart(void)
@@ -460,19 +459,27 @@ Qcommon_FirstStart(void)
 	/* Where the game writes, as FS_BuildRawPath has it. Not FS_Gamedir()
 	   and "..": the folder of a mod may be a link to another place. */
 	const char *root = is_portable ? NULL : Sys_GetHomeDir();
-	int i;
 
 	if (!root)
 	{
 		root = Sys_GetBinaryDir();
 	}
 
-	if (Cvar_VariableValue("dedicated") || Qcommon_HasSaved(FS_Gamedir()) ||
-		Qcommon_HasSaved(va("%s/%s", root, BASEDIRNAME)) ||
-		FS_LoadFile("yq2.cfg", NULL) >= 0)
-	{
-		return false;
-	}
+	return !Cvar_VariableValue("dedicated") && !Qcommon_HasSaved(FS_Gamedir()) &&
+		!Qcommon_HasSaved(va("%s/%s", root, BASEDIRNAME)) &&
+		FS_LoadFile("yq2.cfg", NULL) < 0;
+}
+
+/*
+ * Whether a first start fills the screen at the display's own size: that of
+ * the Mac app does, but for a command line that names the mode or the
+ * window. The unit tests are a Mac's.
+ */
+static qboolean
+Qcommon_FirstStartFillsScreen(void)
+{
+#if defined(YQ2_UNIT_TESTS) || (defined(TARGET_OS_OSX) && TARGET_OS_OSX)
+	int i;
 
 	for (i = 1; i + 1 < COM_Argc(); i++)
 	{
@@ -486,6 +493,9 @@ Qcommon_FirstStart(void)
 	}
 
 	return true;
+#else
+	return false;
+#endif
 }
 #endif
 
@@ -500,11 +510,38 @@ Qcommon_LoadConfigs(qboolean gameStartUp, int held)
 	size_t len;
 
 #ifdef FIRST_START
+	/* The session began without saved settings, and at each change of the
+	   mod the player walked with the keys, and looked with the mouse, that
+	   a first start gives. */
+	static qboolean first, look;
+
 	/* Behind default.cfg and a config.cfg beside the game data, which have
-	   a small mode of 1997, and in front of autoexec.cfg, which wins. */
-	if (gameStartUp && Qcommon_FirstStart())
+	   a small mode, the keys of 1997 and a mouse that walks, and in front of
+	   autoexec.cfg, which wins. */
+	if (gameStartUp)
 	{
-		rest = "set vid_fullscreen 2\nset r_mode -2\nexec autoexec.cfg\n";
+		first = look = Qcommon_FirstStart();
+
+		if (first)
+		{
+			rest = Qcommon_FirstStartFillsScreen() ?
+				"set vid_fullscreen 2\nset r_mode -2\nbind_wasd look\nexec autoexec.cfg\n" :
+				"bind_wasd look\nexec autoexec.cfg\n";
+		}
+	}
+	else if (first)
+	{
+		/* A mod that is chosen in that session does not bring those back.
+		   Other keys are a choice, of the player or of a mod, and end it for
+		   good: the files that come may hold what the player chose. */
+		first = KeyPreset_WalksWasd();
+		look = look && Cvar_PlayersNumber("freelook");
+
+		if (first && !Qcommon_HasSaved(FS_Gamedir()))
+		{
+			rest = look ? "bind_wasd look\nexec autoexec.cfg\n" :
+				"bind_wasd\nexec autoexec.cfg\n";
+		}
 	}
 #endif
 

@@ -111,4 +111,11 @@ int KeyPreset_Undo(keyplan_t *plan);
 /* Frees what plan holds and zeroes it. */
 void KeyPreset_FreePlan(keyplan_t *plan);
 
+/* Whether the player walks and looks with the keys of 1997, or with what KEYPRESET_WASD makes of them. */
+qboolean KeyPreset_WalksClassic(void);
+qboolean KeyPreset_WalksWasd(void);
+
+/* The command bind_wasd [look]: with the keys of 1997, and without a yq2.cfg, applies KEYPRESET_WASD. */
+void KeyPreset_BindWasd(void);
+
 #endif

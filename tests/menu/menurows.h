@@ -411,7 +411,7 @@ test_reset_names_full_screen(void)
 		yq2_there = k & 1;
 		RowAt(m, &s_options_defaults_action, &i);
 		m->cursor = i;
-		CHECK(strstr(kp_draw(), "controls and crosshair; asks first"));
+		CHECK(strstr(kp_draw(), "controls as at a first start; asks first"));
 		M_Keydown(K_ENTER);
 		CHECK(!strstr(kp_draw(), "again: controls, crosshair, full screen") == !named);
 		CHECK(!strstr(drawn, "again: keys, buttons, mouse, crosshair") == named);
@@ -421,8 +421,9 @@ test_reset_names_full_screen(void)
 	OptionsEnd();
 }
 
-/* what the reset queues, all of it or nothing: the step of the gamepad behind the files, whatever holds them back */
-#define OPTIONS_RESET "exec default.cfg\nexec yq2.cfg\nbind_gamepad\n"
+/* what the reset queues, all of it or nothing: the steps of the gamepad and of the keys behind the files, whatever holds
+   them back */
+#define OPTIONS_RESET "exec default.cfg\nexec yq2.cfg\nbind_gamepad\nbind_wasd look\n"
 
 /* the reset asks first, and once more after another row, another page or another finger */
 static void
@@ -480,7 +481,7 @@ test_reset_asks_twice(void)
 		M_Keydown(K_UPARROW);
 		kp_draw();
 		M_Keydown(K_DOWNARROW);
-		CHECK(strstr(kp_draw(), "controls and crosshair; asks first"));
+		CHECK(strstr(kp_draw(), "controls as at a first start; asks first"));
 		cbuf_full = false;
 		Open(m, i, way);
 		CHECK(!command[0] && strstr(kp_draw(), "again: keys, buttons, mouse, crosshair"));

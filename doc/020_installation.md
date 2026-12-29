@@ -391,7 +391,8 @@ no other button would hold it: the alternate layer is out of reach until
 a button is bound to it again. The alternate layer's own bindings and the
 paddles are left as they are. "reset to defaults" of the options menu gives
 the buttons of the table their commands too, but for those that the game's
-*default.cfg* or a *yq2.cfg* binds: these keep the file's.
+*default.cfg* or a *yq2.cfg* binds: these keep the file's. The keyboard and the
+mouse get the keys of a first start (see [Keyboard](#keyboard)).
 
 | button (Xbox) | PlayStation | command | action |
 |---|---|---|---|
@@ -427,7 +428,35 @@ controls and a page shown with no controller keep the SDL names
 
 ## Keyboard
 
-The options menu offers two key layouts behind "mouse speed..."
+W, A, S and D walk and the mouse looks around: a first start gives the keys of
+the layout "WASD and mouse", the first of the two tables below, and turns mouse
+look on (`freelook`). A first start is one with no settings saved by the game
+itself or by the mod that starts: no *config.cfg* of theirs in the folder that
+the game saves in. If only another mod has saved settings there, a start of the
+game itself is a first start too. The keys are yours from then on: *config.cfg*
+gets them when the game ends, and what you change stays changed.
+
+- The game's *default.cfg* walks with the arrow keys, as in 1997. The layout
+  comes behind it, and behind a *config.cfg* that an older Quake II left beside
+  the game data, but only where the keys to walk, to turn and to look are still
+  those of 1997. A file, a mod's too, that has another key for one of these keeps
+  all of its keys, and its `freelook`.
+- With a *yq2.cfg* nothing is changed, and *autoexec.cfg*, which runs last, wins.
+- A mod that you choose in the first session gets the same keys while you walk
+  with those of the first start. Once you have chosen others, or a mod has
+  brought others, that is over, and the keys are what the files say: a mod
+  without a *config.cfg* has those that you saved in the game. In rare cases the
+  arrow keys come back with a mod, or with the game behind one: after such a
+  choice, or if the mod has a *yq2.cfg* or a *default.cfg* without `unbindall`.
+  The layout "WASD and mouse" of the options menu changes them again.
+- "reset to defaults" of the options menu reads *default.cfg* and *yq2.cfg* again
+  and follows the same rule, for the keys and for mouse look.
+- For the keys of 1997 choose "options", "mouse speed...", "classic Quake II" and
+  "apply". Chosen in the game itself they stay there, at a later start too, until
+  you change them, and a mod without a *config.cfg* has them as well. Chosen in a
+  mod, they are that mod's.
+
+The options menu has the two key layouts behind "mouse speed..."
 (TASK337): "WASD and mouse" and "classic Quake II". Choosing one shows every
 change first (the key, what it does
 now and what it will do); "apply" writes them and "back" writes nothing.
@@ -625,7 +654,8 @@ the command line does not exist, the message names that folder instead.
 The first start, one with no saved settings, fills the screen at the
 display's own size. To change that, choose "video" in the main menu. The
 exact rule is under `vid_fullscreen` in
-[the list of cvars](040_cvarlist.md).
+[the list of cvars](040_cvarlist.md). The keys of a first start are under
+[Keyboard](#keyboard).
 
 `MACOS_BUNDLE_ID` sets the bundle identifier
 (`io.github.beaubender.portmanbeau`). `MACOS_MIN` (default 14.0) is
@@ -1078,9 +1108,9 @@ the help computer or the inventory is up, the menu button's first press puts
 it away, and ends a deathmatch intermission once it has lasted five seconds;
 if it is still up, the next press opens the menu.
 
-A hardware keyboard works with nothing to configure: the keys are those of
-the game's own *default.cfg*, and of *config.cfg* once there is one, as on
-a desktop, and "key bindings..." of the options menu changes them; with
+A hardware keyboard works with nothing to configure: W, A, S and D walk after
+a first start, as on a desktop ([Keyboard](#keyboard)), and "key bindings..."
+of the options menu changes the keys; with
 neither a keyboard nor a mouse it is grey. On a keyboard without an
 Esc key, press and release the Command key alone,
 within half a second: that is Esc, which opens the menu and goes back in

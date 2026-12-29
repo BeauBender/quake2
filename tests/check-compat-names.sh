@@ -99,7 +99,7 @@ pin src/common/frame.c 'Cvar_Get("version", s, CVAR_SERVERINFO | CVAR_NOSET);'
 # Queued as the player's text (FIX156), held when a server is why it runs
 # (FIX454).
 pin src/common/frame.c 'const char *start = "exec default.cfg\nexec yq2.cfg\nexec config.cfg\n";'
-pin src/client/menu/menu.c '#define RESET_LINES "exec default.cfg\nexec yq2.cfg\nbind_gamepad\n"'
+pin src/client/menu/menu.c '#define RESET_LINES "exec default.cfg\nexec yq2.cfg\nbind_gamepad\nbind_wasd look\n"'
 pin src/common/cmdparser.c 'if(Cmd_Argc() > 1 && Q_strcasecmp(cmd_argv[0], "exec") == 0 && Q_strcasecmp(cmd_argv[1], "yq2.cfg") == 0)'
 
 pin Makefile 'MACOS_BUNDLE_ID ?= io.github.beaubender.portmanbeau'

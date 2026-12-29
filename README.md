@@ -47,9 +47,11 @@ the picture was made with this program from a legally owned copy of the game.*
    remembers the folder and writes nothing into it. Then the game starts and
    fills the screen.
 
-The keys are those of 1997: the arrow keys walk, unless your copy of the game
-brings its own settings. For W, A, S and D choose "options" in the main menu,
-then "mouse speed...", "WASD and mouse" and "apply".
+W, A, S and D walk, the mouse looks around, its left button shoots, and Space
+jumps. The game of 1997 walked with the arrow keys. To have its keys, choose
+"options" in the main menu, then "mouse speed...", "classic Quake II" and
+"apply". If a *config.cfg* or a *yq2.cfg* in the folder of your copy of the game
+has other keys to walk with, those stay.
 
 Your settings and saved games are kept in
 `~/Library/Application Support/Portmanbeau`. A controller works as soon as it

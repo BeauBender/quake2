@@ -549,7 +549,7 @@ info).
 | touch controls... | Gamepad: touch controls | iPhone, iPad | never | no: only the buttons for the menus |
 | crosshair | Options: crosshair | both | never | the mark in the middle of the view |
 | crosshair color | Options: crosshair color | both | no crosshair: `SCR_DrawCrosshair`, `cl_screen.c:2157`; "the crosshair is off" | applies at once |
-| reset to defaults | Options: reset defaults | both | never | controls and crosshair; asks first |
+| reset to defaults | Options: reset defaults | both | never | controls as at a first start; asks first |
 | go to console | Options: go to console | both | never | for typed commands |
 | **Mouse and keys** | | | | |
 | always run | Options: always run | both | never | the run key then walks |
