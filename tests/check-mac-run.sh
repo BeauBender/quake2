@@ -221,7 +221,7 @@ stranger 128 "fatal: could not read Username for 'https://github.com': terminal 
 # a commit that is only here, and a person whose name git knows in every way: neither is sent
 echo mine > "$r/mine" && git -C "$r" add mine && git -C "$r" -c user.name=t -c user.email=t@users.noreply.github.com commit -q -m mine ||
 	bad "no commit of the person's own"
-for k in user author committer; do git -C "$r" config "$k.name" "Jane Doe" && git -C "$r" config "$k.email" jane@example.org; done
+for k in user author committer; do printf '[%s]\n\tname = Jane Doe\n\temail = jane@example.org\n' "$k"; done > "$work/me/.gitconfig"
 state() { git -C "$r" rev-parse HEAD; git -C "$r" status --porcelain; git -C "$work/remote" for-each-ref; git -C "$work/private" rev-parse main; }
 before=$(state)
 export GIT_AUTHOR_NAME="Jane Doe" GIT_AUTHOR_EMAIL=jane@example.org GIT_COMMITTER_NAME="Jane Doe" GIT_COMMITTER_EMAIL=jane@example.org

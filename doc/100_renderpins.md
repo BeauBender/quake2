@@ -1050,10 +1050,12 @@ private repository of yours on GitHub: the one that `~/.config/agents/memory_rep
 names, or else the one that you type the first time. It refuses a repository that
 can be read without signing in. The self-test is `tests/check-mac-run.sh`.
 
-The script also makes the better models and textures of *Textures and models* in a
-scratch folder and times four looks with them (`fine-*`). The detailed models come
-from the re-release of 2023: `rerelease/baseq2/pak0.pak` in the folder of the game,
-or the file after `--rerelease`.
+The script also makes the finer models and textures (`import_md5` and
+`upscale_textures`) in a scratch folder, and times four of the looks a second time
+with them (`fine-*`), so that their cost can be read off. The models come from the
+re-release of 2023: `rerelease/baseq2/pak0.pak` in the folder of the game, or the
+file after `--rerelease`; without it those looks have the finer textures alone, or
+are left out.
 
 ## Other commands
 
