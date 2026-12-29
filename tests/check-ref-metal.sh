@@ -238,8 +238,11 @@
 #     IOS_SDK the Makefile names, without that SDK) compiles every .metal file under src/ with
 #     -fmetal-math-mode=safe and no other math option, and the Makefile has one recipe that
 #     compiles a shader. Then the library that (b) built, disassembled: no instruction of it
-#     carries a fast-math flag, since a pragma in a source beats the command line. Eight
-#     mutants, each refused by the very lines it earns.
+#     carries a fast-math flag, since a pragma in a source beats the command line. And the
+#     clamp that gives its low bound for a NaN (mtl_clamp_range) compiles to two compares and
+#     calls no function: the library's max and min are the fast ones in every math mode, and
+#     the host's give that bound too, so the host test cannot tell. Nine mutants, each
+#     refused by the very lines it earns.
 set -eu
 cd "$(dirname "$0")/.."
 # a sanitizer's report names no frame, so it never waits for atos (FIX358)
@@ -5856,9 +5859,27 @@ else
 			cat "$mt/why"
 			bad "ref_metal.metallib, as built, holds fast-math instructions"
 		fi
+		clamp_why() { # <the directory that holds common/>: what mtl_clamp_range compiles to, when it is not two compares and no call
+			printf '%s\n' '#include <metal_stdlib>' 'using namespace metal;' '#include "common/mtl_shader_math.h"' \
+				'kernel void clamp_probe(device float *f [[buffer(0)]]) { f[0] = mtl_clamp_range(f[1], f[2], f[3]); }' > "$mt/clamp.metal"
+			if ! xcrun -sdk macosx metal "$mtl_math" -S -emit-llvm -I"$1" "$mt/clamp.metal" -o "$mt/clamp.ll" > "$mt/clamp.out" 2>&1; then
+				cat "$mt/clamp.out"
+				echo "mode: mtl_clamp_range does not compile"
+				return
+			fi
+			awk '/^[[:space:]].* call / { f = $0; sub(/^[^@]*@/, "", f); sub(/[(].*/, "", f); print "mode: mtl_clamp_range calls " f }
+				/^[[:space:]].* fcmp / { n++ }
+				END { if (n != 2) print "mode: mtl_clamp_range holds " n + 0 " float compares, not 2" }' "$mt/clamp.ll" | sort
+		}
+		clamp_why "$rm_dir" > "$mt/why"
+		if [ -s "$mt/why" ]; then
+			cat "$mt/why"
+			bad "mtl_clamp_range counts on more than compares for a NaN"
+		fi
+		mode="$mode, mtl_clamp_range two compares"
 		# the library again with one file fast: by a pragma in a header it reaches, which no command line shows, and by its option
 		if [ "$mskip" != 1 ]; then
-		mode_due=8
+		mode_due=9
 		for m in pragma option; do
 			cp "$rm_dir/rm_rtwdenoise.metal" "$mt/one.metal"
 			cp -R "$rm_dir/common" "$mt/"
@@ -5881,6 +5902,13 @@ else
 			lib_why "$mt/all.metallib" > "$mt/why"
 			mode_refused "$m"
 		done
+		# the clamp by the library's max and min again
+		sed 's/^	return (v > lo) ? ((v < hi) ? v : hi) : lo;$/	return fmin(fmax(v, lo), hi);/' \
+			"$rm_dir/common/mtl_shader_math.h" > "$mt/common/mtl_shader_math.h"
+		! cmp -s "$rm_dir/common/mtl_shader_math.h" "$mt/common/mtl_shader_math.h" || bad "the math mode mutant (fmax) changed nothing"
+		printf 'mode: mtl_clamp_range %s\n' "calls air.fast_fmax.f32" "calls air.fast_fmin.f32" "holds 0 float compares, not 2" > "$mt/want"
+		clamp_why "$mt" > "$mt/why"
+		mode_refused fmax
 		fi
 	fi
 	[ "$mskip" = 1 ] || [ "$mode_mut" = "$mode_due" ] || bad "the math mode check refused $mode_mut of its $mode_due mutants by their own lines"

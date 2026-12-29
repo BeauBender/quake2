@@ -49,7 +49,7 @@ There is no build for the Apple TV or Vision Pro device: the Makefile refuses th
 
 ## The check
 
-Block (n) of `tests/check-ref-metal.sh` (segment 24.5 of its line) reads the mode twice.
+Block (n) of `tests/check-ref-metal.sh` (segment 24.5 of its line) reads the mode twice, and one clamp.
 
 - **The commands.** The dry run of each of the eight builds above (the four of `make ios` are read out of the
   Makefile, so a fifth SDK is one more build) must compile each `.metal` file under `src/`, found by
@@ -60,12 +60,17 @@ Block (n) of `tests/check-ref-metal.sh` (segment 24.5 of its line) reads the mod
   fast-math flag. This is needed beside the commands: with `#pragma METAL fp math_mode(fast)` in a file
   or in a header it includes, the compiler emits `fdiv fast` under `-fmetal-math-mode=safe`, and the library
   still says `air.compile.fast_math_disable`.
+- **The clamp.** `mtl_clamp_range` (`common/mtl_shader_math.h`, the taps of the bicubic lightmap filter) gives its
+  low bound for a NaN. A kernel of one call to it, compiled in the build's mode, must hold two float compares and
+  call no function. The host test holds the values (a NaN, the infinities, below, at and above each bound) and
+  cannot hold this: `fminf(fmaxf(v, lo), hi)` passes it, since the host's `fmaxf` gives that bound too.
 
 On 13d7c2a62 the library with fast math holds 12119 flagged instructions in 170 functions; with it off, none
-in 164. Eight mutants, each refused by exactly the lines it earns: the default put back; the app bundle's shaders
+in 164. Nine mutants, each refused by exactly the lines it earns: the default put back; the app bundle's shaders
 losing the mode as they get their system version; the iOS builds with flags of their own; one file with
-`-ffast-math`; one file left out of the library; a second recipe; and the whole library relinked with
-`rm_rtwdenoise` fast, by the pragma in a header it includes and by its option.
+`-ffast-math`; one file left out of the library; a second recipe; the whole library relinked with
+`rm_rtwdenoise` fast, by the pragma in a header it includes and by its option; and the clamp written with `fmin`
+and `fmax`.
 
 ### What went, and what holds it now
 
@@ -247,7 +252,9 @@ On a virtual machine without ray tracing, 640 x 480, `PINS_SEED=12345`. `quake2`
 `game.dylib` of the two builds are byte-identical; only the library differs. The old build was recorded twice,
 and the second record is byte-identical in each scenario. Each frame passes the comparator
 (`scripts/pins/framediff.c`, limits 0.02 and 0.005). `demo1.dm2` with 23 frames a scenario, but `skywater`
-(`water.dm2`, 4 frames):
+(`water.dm2`, 4 frames). The two bicubic scenarios were recorded again with `mtl_clamp_range` as two compares, and
+their frames are byte-identical to the ones before that change. The others were recorded before it; it changes two
+functions of the library, `rm_lm_sample_cubic` and its copy for the G-buffer, `rm_gb_lm_sample`:
 
 | Scenario | Frames that differ | Most pixels in a frame (of 307200) | Largest channel difference | Worst score, worst share of bad pixels |
 |---|---|---|---|---|
@@ -398,11 +405,16 @@ thresholds. Delete the copied `release/` products before the gate.
 
 ## Limits, and what is left
 
-- **`min`, `max`, `clamp` and `saturate` are not covered.** They compile to the library's fast functions
+- **The library's `min`, `max`, `clamp` and `saturate` are not covered.** They compile to its fast functions
   (`air.fast_fmax`, `air.fast_clamp`) in every math mode: that is the other option, `-fmetal-math-fp32-functions`,
-  which stays at its default. What these do with a NaN no test here shows. So a guard is a compare, `isfinite` or
-  `isnan`, not a `max`. `mtl_clamp_range` (`common/mtl_shader_math.h`) is written so: its comment takes `fmax` to
-  return its other argument for a NaN.
+  which stays at its default. So a guard is a compare, `isfinite` or `isnan`, not a `max`. One place counted on
+  `fmax` for a NaN, `mtl_clamp_range`, and is two compares now. The calls that are left were read with the code
+  around them, and none was found that counts on the function for a NaN: `saturate` of a vertex colour, of the lit
+  texel (`mtl_pixel_light` and `mtl_pixel_light_add` end in compares), of the motion view, of the AO's light and of
+  the Retro pass's 8-bit target; `min` of the 2D brightness; `max` of the sky's and the sun's colour, which the C
+  side makes finite, and of the shadow ray's tolerance, whose next line is a compare that a NaN fails; `clamp` of
+  the ripple's position. No check refuses a new one. On the GPU of the Mac this was written on the fast `fmax`,
+  `fmin` and `saturate` gave the low bound for a NaN too (tried by hand on nine values): one GPU, not a rule.
 - **What is read is the compiler's front end.** The library is compiled again, to the GPU's code, when it is
   loaded, and no test here sees that step.
 - **The product is read for the macOS release build**, the others by their commands.

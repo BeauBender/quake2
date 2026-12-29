@@ -2049,8 +2049,21 @@ test_lm_cubic_edges(void)
 		CHECK(t.x0 == 3.5f && t.x1 == 3.5f);
 		t = mtl_lm_cubic(1.0f, NAN, 3.0f, 2.0f, 9.0f, 6.0f);
 		CHECK(t.y0 == 2.5f && t.y1 == 2.5f);
-		CHECK(mtl_clamp_range(NAN, 1.0f, 2.0f) == 1.0f && mtl_clamp_range(INFINITY, 1.0f, 2.0f) == 2.0f &&
-			mtl_clamp_range(-INFINITY, 1.0f, 2.0f) == 1.0f);
+
+		/* the clamp itself: a NaN, the infinities, and below, at and above each bound; the last has both bounds alike */
+		for (a = 0; a < 3; a++)
+		{
+			static const float bounds[3][2] = { { 1.0f, 2.0f }, { -3.5f, 8.5f }, { 3.5f, 3.5f } };
+			const float lo = bounds[a][0], hi = bounds[a][1];
+			const float over = nextafterf(lo, INFINITY), under = nextafterf(hi, -INFINITY);
+
+			CHECK(mtl_clamp_range(NAN, lo, hi) == lo && mtl_clamp_range(-NAN, lo, hi) == lo);
+			CHECK(mtl_clamp_range(-INFINITY, lo, hi) == lo && mtl_clamp_range(INFINITY, lo, hi) == hi);
+			CHECK(mtl_clamp_range(nextafterf(lo, -INFINITY), lo, hi) == lo && mtl_clamp_range(lo, lo, hi) == lo);
+			CHECK(mtl_clamp_range(hi, lo, hi) == hi && mtl_clamp_range(nextafterf(hi, INFINITY), lo, hi) == hi);
+			CHECK(mtl_clamp_range(over, lo, hi) == ((lo < hi) ? over : hi));
+			CHECK(mtl_clamp_range(under, lo, hi) == ((lo < hi) ? under : lo));
+		}
 	}
 
 	/* a rectangle that cannot hold a luxel is not filtered: a vertex without a lightmap has the rectangle 0 */
