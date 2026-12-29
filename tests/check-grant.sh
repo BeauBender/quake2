@@ -238,6 +238,7 @@
 # mutants), and every grant is given the same bound as its --wait. The
 # check needs no lock.
 set -u
+export SUPERVISE_LEDGER=/dev/null # what this check starts is no use of the supervisor (TASK232)
 LC_ALL=C
 export LC_ALL
 start=$SECONDS

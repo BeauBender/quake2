@@ -116,6 +116,7 @@
 # Needs sh, bash, git, python3, perl, cc, awk and find; no network.
 # Usage: tests/check-pins-prune.sh
 set -u
+export SUPERVISE_LEDGER=/dev/null # what this check starts is no use of the supervisor (TASK232)
 CDPATH='' cd "$(dirname "$0")/.." || exit 1
 # the prune refuses group- or other-writable folders; the cases make
 # their folders with mkdir and set the modes they test by hand

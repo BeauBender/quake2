@@ -185,7 +185,8 @@ checked:
   (464.8 against 476.1) while rendering about 14 times as many frames (the
   timedemo line reports the demo's 689 frames in 0.1 s, and the run's 110,455
   frames over 8 s are mostly not presented: `no_drawable` 96.7 percent). Why
-  the engine renders on after the demo ends was not investigated here. The
+  the engine renders on after the demo ends was not investigated here;
+  [FIX107](FIX107.md) did, and gave the case the matched one's pace. The
   rendered rate of the case as it is says nothing about what is shown, which
   is why the headline is the presented rate.
 
@@ -212,8 +213,9 @@ cell, the same host state and two renderers within 1 percent; FIX51's round
 
 The other 9 `present-*` cases keep `fps` as headline; their stored baselines
 remain valid, and `presented_rate` shows as a second metric from the next
-run. The two raw logs and snapshots of the batches are kept outside the
-repository.
+run. ([FIX107](FIX107.md) has since changed the three
+`present-metal-*-vsync0`.) The two raw logs and snapshots of the batches are
+kept outside the repository.
 
 **Files beyond the card's list.** `src/client/refresh/metal/header/rmb.h`
 (`rmb_stats_t.present_held`), `src/client/refresh/metal/common/mtl_rate.h`

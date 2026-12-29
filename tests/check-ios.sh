@@ -112,6 +112,7 @@
 #
 # Usage: tests/check-ios.sh [--full]
 set -eu
+export SUPERVISE_LEDGER=/dev/null # what this check starts is no use of the supervisor (TASK232)
 cd "$(dirname "$0")/.."
 export LC_ALL=C
 unset MAKEFLAGS GNUMAKEFLAGS MFLAGS
@@ -248,6 +249,12 @@ assert_plist() # <Info.plist> [iPhoneOS]
 	[ "$v" = true ] || { echo "$1: $key is $v, not true (SDL asks for the pointer lock only with it)"; rc=1; }
 	t=$(plutil -type "$key" "$1" 2>/dev/null) || t="(none)"
 	[ "$t" = bool ] || { echo "$1: $key is of type $t, not bool"; rc=1; }
+	# FIX331: the keys of Xcode's Game Controllers capability, in the shape it writes them
+	v=$(plutil -extract GCSupportsControllerUserInteraction raw -o - "$1" 2>/dev/null) || v="(none)"
+	t=$(plutil -type GCSupportsControllerUserInteraction "$1" 2>/dev/null) || t="(none)"
+	[ "$v $t" = "true bool" ] || { echo "$1: GCSupportsControllerUserInteraction is $v of type $t, not a boolean true"; rc=1; }
+	v=$(plutil -extract GCSupportedGameControllers json -o - "$1" 2>/dev/null) || v="(none)"
+	[ "$v" = '[{"ProfileName":"ExtendedGamepad"}]' ] || { echo "$1: GCSupportedGameControllers is $v, not the extended gamepad"; rc=1; }
 	# TASK247: the keys that let the system know this is a game (Game Mode)
 	for key in GCSupportsGameMode LSSupportsGameMode; do
 		v=$(plutil -extract "$key" raw -o - "$1" 2>/dev/null) || v="(none)"
@@ -538,6 +545,18 @@ refused "Info.plist without GCSupportsGameMode" "GCSupportsGameMode is (none)" a
 cp "${m:?}/good.app/Info.plist" "${m:?}/nolsgm.plist"
 plutil -replace LSSupportsGameMode -bool NO "${m:?}/nolsgm.plist"
 refused "Info.plist with LSSupportsGameMode off" "LSSupportsGameMode is false" assert_plist "${m:?}/nolsgm.plist"
+for how in none false string nolist name flat; do
+	cp "${m:?}/good.app/Info.plist" "${m:?}/pads.plist"
+	case $how in
+	none) plutil -remove GCSupportsControllerUserInteraction "${m:?}/pads.plist"; want="GCSupportsControllerUserInteraction is (none)" ;;
+	false) plutil -replace GCSupportsControllerUserInteraction -bool NO "${m:?}/pads.plist"; want="GCSupportsControllerUserInteraction is false" ;;
+	string) plutil -replace GCSupportsControllerUserInteraction -string true "${m:?}/pads.plist"; want="GCSupportsControllerUserInteraction is true of type string" ;;
+	nolist) plutil -remove GCSupportedGameControllers "${m:?}/pads.plist"; want="GCSupportedGameControllers is (none)" ;;
+	name) plutil -replace GCSupportedGameControllers -json '[{"ProfileName":"GCExtendedGamepad"}]' "${m:?}/pads.plist"; want='GCSupportedGameControllers is [{"ProfileName":"GCExtendedGamepad"}]' ;;
+	flat) plutil -replace GCSupportedGameControllers -json '["ExtendedGamepad"]' "${m:?}/pads.plist"; want='GCSupportedGameControllers is ["ExtendedGamepad"]' ;;
+	esac
+	refused "Info.plist, game controllers: $how" "$want" assert_plist "${m:?}/pads.plist"
+done
 for how in none false string; do
 	cp "${m:?}/good.app/Info.plist" "${m:?}/indirect.plist"
 	case $how in

@@ -104,9 +104,10 @@ What stays stock:
   (taken by `rmb_present_take`, `rmb_encode.m`): `RMB_PRESENTS` = 4 slots
   (`rmb_device.m`, `header/rmb.h`), made `BGRA8Unorm` and dropped only on a
   size change.
-- TASK184 (branch `task184`, not on main) runs the Retro pass at the end of
-  `RI_RenderFrame`, on the view's rectangle of the frame target, before the
-  2D draws: RGB565 with a dither, an optional box filter and `r_retro_gamma`.
+- The Retro pass (TASK184) runs at the end of `RI_RenderFrame`, on the view's
+  rectangle of the frame target, before the 2D draws: RGB565 with a dither,
+  the output filter of a board (`r_retro_filter`, on by default), and a curve
+  of `r_retro_gamma` and `vid_gamma` (TASK186).
 - The 2D layer (HUD, console, menus, cinematics) is drawn after the 3D view
   into the same target, by `rmb_draw_2d`, with saturated outputs.
 

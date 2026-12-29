@@ -124,6 +124,7 @@
 #
 # Usage: tests/check-gate-parallel.sh
 set -eu
+export SUPERVISE_LEDGER=/dev/null # what this check starts is no use of the supervisor (TASK232)
 cd "$(dirname "$0")/.."
 me=check-gate-parallel
 top=$(pwd -P)

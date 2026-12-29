@@ -51,6 +51,10 @@
 #             (the runner's FAIL line names both). Then one line of a copy of
 #             fake.c moved, built as the held fake: late-arm, which sets
 #             the handlers after the hello, must fail int-ignored.
+#   ledger    the line that each run leaves about itself (TASK232): an "ok",
+#             each anomaly from a fault of the test build, where the file is, one
+#             that cannot be written, its bound, 40 runs that end together; the
+#             lines that the cases above left; then eleven mutants.
 #   guard     a stop of a group id of 0 or 1, or of the caller's own group,
 #             signals nothing: a program of a few lines over the header, with
 #             a stand-in for kill(2), and a mutant for each half of the test.
@@ -67,6 +71,7 @@
 set -u
 LC_ALL=C
 export LC_ALL
+unset SUPERVISE_LEDGER # (each ledger here is a case's, or is beside a binary of this check)
 start=$SECONDS
 root=$(cd "$(dirname "$0")/.." && pwd -P) || exit 1
 # a sanitizer's report names no frame, so it never waits for atos (FIX358)
@@ -581,6 +586,166 @@ mutant g-one-listing supervise_group.h fork-late "a process forked after the lis
 	's/^			more |= j == nended;$/			more |= 0;/'
 mutant g-zombie-holds supervise_group.h signal-term "a group whose processes had all ended was taken to run" \
 	's/^	return kp->kp_proc.p_stat == SZOMB || (kp->kp_proc.p_flag \& P_WEXIT) != 0;$/	return 0;/' -Wno-unused-parameter
+# ledger (TASK232): the line that each run leaves about itself. Every case
+# has a directory and a ledger of its own. lcase <program> <test build>
+# <case>: 1 with $lwhy when it fails.
+utc='[0-9]\{4\}-[01][0-9]-[0-3][0-9]T[0-2][0-9]:[0-5][0-9]:[0-6][0-9]Z'
+ledger_n=0
+lcase() {
+	ledger_n=$((ledger_n + 1))
+	ld=$tmp/ledger-$ledger_n lwhy=
+	mkdir "$ld" || fail "ledger: no directory"
+	SUPERVISE_LEDGER=$ld/ledger
+	export SUPERVISE_LEDGER
+	"l_$3" "$1" "$2" || [ -n "$lwhy" ] || lwhy="it failed"
+	unset SUPERVISE_LEDGER
+	[ -z "$lwhy" ]
+}
+# lrun <want> <program> <option or -->...: a run with the status <want>, its standard error in $ld/err
+lrun() {
+	_lw=$1 _ls=0
+	shift
+	"$@" 2> "$ld/err" || _ls=$?
+	[ "$_ls" -eq "$_lw" ] || { lwhy="the exit status changed: $_ls, want $_lw"; return 1; }
+}
+# lhas <file> <text>...: the file has these lines, each after its time, and nothing else
+lhas() {
+	_lf=$1
+	shift
+	[ -f "$_lf" ] || { lwhy="there is no ledger"; return 1; }
+	[ "$(wc -l < "$_lf")" -eq $# ] || { lwhy="$(wc -l < "$_lf" | tr -d ' ') lines, want $#: $(cat "$_lf")"; return 1; }
+	for _lt; do
+		grep -qx "$utc $_lt" "$_lf" || { lwhy="no line \"<utc> $_lt\": $(cat "$_lf")"; return 1; }
+	done
+}
+# lquiet: nothing on standard error; lsaid: one line there, the supervisor's own, that names no path
+lquiet() { [ ! -s "$ld/err" ] || { lwhy="it said: $(cat "$ld/err")"; return 1; }; }
+lsaid() {
+	[ "$(grep -c '^supervise: sh: cannot write the run ledger: ' "$ld/err")" -eq 1 ] && [ "$(wc -l < "$ld/err")" -eq 1 ] &&
+		! grep -qF "$tmp" "$ld/err" || { lwhy="not one line of its own, or one with a path: $(cat "$ld/err")"; return 1; }
+}
+three='exit 3'
+l_line() { lrun 3 "$1" --name gate-a -- /bin/sh -c "$three" && lrun 0 "$1" -- /usr/bin/true && lquiet && lhas "$ld/ledger" "gate-a ok" "unnamed ok" &&
+	{ case $(ls -l "$ld/ledger") in -rw-------*) ;; *) lwhy="its mode is $(ls -l "$ld/ledger")"; return 1 ;; esac; }; }
+# with no SUPERVISE_LEDGER, or an empty one, the file is beside the program; /dev/null is no ledger
+l_beside() {
+	mkdir "$ld/bin" && cp "$1" "$ld/bin/sv" && ln -s bin "$ld/link" || return 1
+	(unset SUPERVISE_LEDGER && "$ld/link/sv" --name one -- /usr/bin/true) && SUPERVISE_LEDGER='' "$ld/bin/sv" --name two -- /usr/bin/true &&
+		SUPERVISE_LEDGER=/dev/null "$ld/bin/sv" -- /usr/bin/true && [ ! -e "$ld/ledger" ] && lhas "$ld/bin/supervise-ledger" "one ok" "two ok"
+}
+# no command was started: the usage, a label that is refused, a command that is not there
+l_nothing() {
+	lrun 125 "$1" --nothing 1 -- /usr/bin/true && lrun 125 "$1" --name "a b" -- /usr/bin/true && lrun 125 "$1" -- /no/such/program || return 1
+	[ ! -e "$ld/ledger" ] || { lwhy="a run that started nothing left a line: $(cat "$ld/ledger")"; return 1; }
+}
+# the anomalies, each staged by a fault of the test build
+l_order() { SUPERVISE_TEST_FAULT=order lrun 0 "$2" -- /usr/bin/true && lhas "$ld/ledger" "unnamed anomaly:order"; }
+l_status() { SUPERVISE_TEST_FAULT=status lrun 1 "$2" -- /usr/bin/true && lhas "$ld/ledger" "unnamed anomaly:status"; }
+# a member that waits at a FIFO is left at the reap; it ends when the FIFO has a writer
+l_left() {
+	mkfifo "$ld/hold" && SUPERVISE_TEST_FAULT=left lrun 0 "$2" -- /bin/sh -c '(: < "$1") > /dev/null 2>&1 & exit 0' sh "$ld/hold"
+	{ : > "$ld/hold"; } &
+	wait "$!"
+	[ -z "$lwhy" ] && lhas "$ld/ledger" "unnamed anomaly:left"
+}
+# two stops, and a signal to a member that left the group, in the runner's cases
+l_runner() {
+	SUPERVISE_TEST_FAULT=$1 run "$2" "$tmp/fake" /bin/bash "$3" > "$ld/out" 2>&1
+	[ -s "$ld/ledger" ] || { lwhy="no line: $(cat "$ld/out")"; return 1; }
+}
+l_stops() { l_runner stops "$2" term-trap && lhas "$ld/ledger" "unnamed anomaly:order"; }
+l_escaped() { l_runner escaped "$2" escaped && lhas "$ld/ledger" "unnamed anomaly:escaped"; }
+# a ledger that cannot be written: the status stays, nothing waits, one line is said and the target is as it was
+l_link() { : > "$ld/target" && ln -s target "$ld/ledger" && lrun 3 "$1" -- /bin/sh -c "$three" && lsaid && [ ! -s "$ld/target" ]; }
+l_folder() { mkdir "$ld/ledger" && lrun 3 "$1" -- /bin/sh -c "$three" && lsaid; }
+l_hardlink() { : > "$ld/target" && ln "$ld/target" "$ld/ledger" && lrun 3 "$1" -- /bin/sh -c "$three" && lsaid && [ ! -s "$ld/target" ]; }
+l_fifo() {
+	mkfifo "$ld/ledger" && lrun 3 "$1" -- /bin/sh -c "$three" && lsaid || return 1
+	# and with a reader there
+	exec 9<> "$ld/ledger"
+	lrun 3 "$1" -- /bin/sh -c "$three" && lsaid
+	_lm=$?
+	exec 9>&-
+	return "$_lm"
+}
+l_readonly() { : > "$ld/ledger" && chmod 400 "$ld/ledger" && lrun 3 "$1" -- /bin/sh -c "$three" && lsaid && [ ! -s "$ld/ledger" ]; }
+l_nodir() { SUPERVISE_LEDGER=$ld/none/ledger lrun 3 "$1" -- /bin/sh -c "$three" && lsaid; }
+l_relative() { (cd "$ld" && SUPERVISE_LEDGER=ledger lrun 3 "$1" -- /bin/sh -c "$three" && lsaid && [ ! -e ledger ]) || { lwhy="a relative name: $(cat "$ld/err")"; return 1; }; }
+# an anomaly that cannot be written is in the line that is said
+l_lost() {
+	mkdir "$ld/ledger" && SUPERVISE_TEST_FAULT=status lrun 1 "$2" -- /usr/bin/true || return 1
+	grep -qx "supervise: true: cannot write the run ledger (anomaly:status): .*" "$ld/err" || { lwhy="the anomaly is lost: $(cat "$ld/err")"; return 1; }
+}
+# a caller that lets no file grow: the write gives an error, and no signal ends the supervisor
+l_fsize() {
+	: > "$ld/ledger" && mkfifo "$ld/said" || return 1
+	cat < "$ld/said" > "$ld/err" &
+	_ls=0
+	(ulimit -f 0 && exec "$1" -- /bin/sh -c "$three") 2> "$ld/said" || _ls=$?
+	wait "$!"
+	[ "$_ls" -eq 3 ] || { lwhy="the exit status changed: $_ls, want 3"; return 1; }
+	lsaid && [ ! -s "$ld/ledger" ]
+}
+# the bound, 4 MiB: an "ok" that just fits goes in, the next one does not, an anomaly still does, up to 64 KiB more
+l_full() {
+	_lo=$((4 * 1024 * 1024)) _ll=$((20 + 1 + 7 + 1 + 2 + 1)) _la=$((20 + 1 + 7 + 1 + 14 + 1))
+	lsize() { [ "$(wc -c < "$ld/ledger" | tr -d ' ')" -eq "$1" ] || { lwhy="$2: $(wc -c < "$ld/ledger" | tr -d ' ') bytes, want $1"; return 1; }; }
+	lfill() { dd if=/dev/zero of="$ld/ledger" bs="$1" count=1 2> /dev/null; }
+	lfill "$((_lo - _ll))" && lrun 3 "$1" -- /bin/sh -c "$three" && lquiet && lsize "$_lo" "an ok that fits" &&
+		lrun 3 "$1" -- /bin/sh -c "$three" && lquiet && lsize "$_lo" "an ok past the bound" &&
+		SUPERVISE_TEST_FAULT=status lrun 1 "$2" -- /usr/bin/true && lsize "$((_lo + _la))" "an anomaly past the bound of ok" &&
+		lfill "$((_lo + 65536 - _la + 1))" && SUPERVISE_TEST_FAULT=status lrun 1 "$2" -- /usr/bin/true && lquiet &&
+		lsize "$((_lo + 65536 - _la + 1))" "an anomaly past the last bound"
+}
+# 40 runs that end together: a member of none waits, and each line is whole
+l_many() {
+	mkfifo "$ld/go" || return 1
+	_li=0 _lp=
+	while [ "$_li" -lt 40 ]; do
+		"$1" --name "run-$_li" -- /bin/sh -c ': < "$1"' sh "$ld/go" &
+		_lp="$_lp $!" _li=$((_li + 1))
+	done
+	exec 9<> "$ld/go"
+	for _lj in $_lp; do wait "$_lj" || lwhy="a run gave $?"; done
+	exec 9>&-
+	set --
+	while [ "$_li" -gt 0 ]; do _li=$((_li - 1)) && set -- "$@" "run-$_li ok"; done
+	[ -z "$lwhy" ] && lhas "$ld/ledger" "$@"
+}
+ledger_all="line beside nothing order stops status left escaped link folder hardlink fifo readonly nodir relative lost fsize full many"
+for c in $ledger_all; do
+	lcase "$tmp/supervise" "$tmp/supervise-test" "$c" || fail "ledger case $c: $lwhy"
+done
+echo "check-supervise: the ledger's cases pass:" $ledger_all
+# the runners' cases above wrote beside their program: a stop of each kind,
+# a KILL that a member outlived (126) among them, is no anomaly
+grep -v "^$utc [a-z-]* ok\$" "$tmp/supervise-ledger" >&2 && fail "a run of the cases above left a line that is no ok (above)"
+_ln=$(wc -l < "$tmp/supervise-ledger" | tr -d ' ')
+[ "$_ln" -ge 150 ] || fail "the cases above left only $_ln lines"
+echo "check-supervise: the $_ln runs of the cases above each left an ok"
+# lmutant <name> <case> <reason> <sed expression>: one line of supervise.c, the test build for both programs
+lmutant() {
+	mkdir "$tmp/lm-$1" && cp "$lib/supervise_group.h" "$tmp/lm-$1/" && sed "$4" "$src" > "$tmp/lm-$1/supervise.c" || fail "ledger mutant $1: no copy"
+	_lk=$(diff "$src" "$tmp/lm-$1/supervise.c" | grep -c '^>') || _lk=0
+	[ "$_lk" -eq 1 ] || fail "ledger mutant $1 changes $_lk lines, not 1: its pattern no longer fits supervise.c"
+	# shellcheck disable=SC2086
+	cc -O1 $W -Wno-unused-variable -Wno-unused-but-set-variable -Wno-unused-parameter -DSUPERVISE_TEST -o "$tmp/lm-$1/bin" "$tmp/lm-$1/supervise.c" > "$tmp/lm-$1/cc.log" 2>&1 ||
+		{ cat "$tmp/lm-$1/cc.log" >&2; fail "ledger mutant $1 does not build"; }
+	lcase "$tmp/lm-$1/bin" "$tmp/lm-$1/bin" "$2" && fail "ledger mutant $1 survived case $2"
+	case $lwhy in "$3"*) ;; *) fail "ledger mutant $1 failed case $2, but not for its reason: $lwhy" ;; esac
+	echo "check-supervise: ledger mutant $1 fails $2: $3"
+}
+lmutant write-counts link "the exit status changed: 125, want 3" 's/^		(void)sv_ledger(sv_verdict(st));$/		if (sv_ledger(sv_verdict(st)) < 0) st = 125;/'
+lmutant xfsz-kills fsize "the exit status changed: 153, want 3" 's/^	signal(SIGXFSZ, SIG_IGN);$//'
+lmutant follows-link link "not one line of its own" 's/ | O_NOFOLLOW | / | /'
+lmutant no-order order 'no line "<utc> unnamed anomaly:order"' 's/^	if (sv_disorder || .*$/	if (0)/'
+lmutant any-order stops 'no line "<utc> unnamed anomaly:order"' 's/^			sv_disorder |= (sv_order\[i\]\.after .*$//'
+lmutant no-status status 'no line "<utc> unnamed anomaly:status"' 's/^	if (st != (sv_at == AT_LEFT .*$/	if (0)/'
+lmutant no-left left 'no line "<utc> unnamed anomaly:left"' 's/^	sv_remained = sg_left(.*$//'
+lmutant no-escaped escaped 'no line "<utc> unnamed anomaly:escaped"' 's/^	sv_astray |= to != -sv_leader;$//'
+lmutant relative-taken relative "a relative name: " 's/^	else if (env\[0\] != .*$/	else if (0)/'
+lmutant anomaly-lost lost "the anomaly is lost: " 's/^		sv_say("cannot write the run ledger%s.*$/		sv_say("cannot write the run ledger: %s", why);/'
+lmutant no-bound full "an ok past the bound: " 's/^	if (why == NULL && st.st_size + len <= most)$/	if (why == NULL)/'
 # guard: a stop of a group id of 0 or 1 or of the caller's own group signals
 # nothing. kill(2) is a stand-in here, so what drops the guard signals
 # nothing either; that the header calls the stand-in is shown first, with

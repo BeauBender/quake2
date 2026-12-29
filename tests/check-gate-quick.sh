@@ -135,6 +135,7 @@
 #
 # Usage: tests/check-gate-quick.sh
 set -eu
+export SUPERVISE_LEDGER=/dev/null # what this check starts is no use of the supervisor (TASK232)
 cd "$(dirname "$0")/.."
 me=check-gate-quick
 top=$(pwd -P)

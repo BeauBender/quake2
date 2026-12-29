@@ -38,6 +38,7 @@
 # Off Darwin the check runs no leaks(1); there the hanging stub must leave
 # the check passing.
 set -eu
+export SUPERVISE_LEDGER=/dev/null # what this check starts is no use of the supervisor (TASK232)
 cd "$(dirname "$0")/.."
 me=check-image-decoder-selftest
 check=tests/check-image-decoder.sh

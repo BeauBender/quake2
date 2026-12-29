@@ -210,8 +210,9 @@ before any frame. `IN_Update` counts down the start's first 30 updates with `fir
 `updates_countdown`, `REASON_CONTROLLERINIT`); a device added in that window restarts the count, and when it runs out
 with `first_init` set, nothing is opened, since the devices present at the start were already opened by
 `IN_Controller_Init` in `IN_Init`. The pad was taken as one of those. A person who plugs a controller in after the
-start gets it opened 100 updates later. `in_probe pad` now refuses while `first_init` is set, and the probe attaches
-the pad after the map has loaded, as a person plugs one in.
+start gets it opened 100 updates later. `in_probe pad` refused while `first_init` is set, until
+[FIX331](FIX331.md): a pad that comes in that window is opened now. The probe attaches the pad after the map has
+loaded, as a person plugs one in.
 
 #### Round 2: measured
 

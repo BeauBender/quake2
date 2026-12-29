@@ -16,6 +16,7 @@
 #
 # Usage: tests/check-lane-checks.sh
 set -eu
+export SUPERVISE_LEDGER=/dev/null # what this check starts is no use of the supervisor (TASK232)
 cd "$(dirname "$0")/.."
 me=check-lane-checks
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/lanechecks.XXXXXX")

@@ -42,6 +42,7 @@
 #
 # Usage: tests/check-iqcases.sh
 set -u
+export SUPERVISE_LEDGER=/dev/null # what this check starts is no use of the supervisor (TASK232)
 cd "$(dirname "$0")/.." || exit 1
 root=$(pwd -P)
 me=check-iqcases

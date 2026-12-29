@@ -75,7 +75,8 @@
 #     vsync=0|1                  required; r_vsync
 #     seconds=<n>                required; the engine gets TERM n seconds
 #                                after launch, and quits at its next frame.
-#                                A timedemo it cuts short is refused
+#                                A timedemo it cuts short is refused, and
+#                                so is a demo at pace=own that ends first
 #     fullscreen=0|1             vid_fullscreen (0)
 #     hidpi=0|1                  vid_highdpiaware (0)
 #     bundle=0|1                 run the engine from the macOS app bundle
@@ -862,6 +863,32 @@ q2_timing_refusals() {
 	printf '%s\n' "$_qt"
 }
 
+# q2_check_demo <log>: what the engine drew up to the TERM was the case's demo
+# (FIX107). An error of the engine's (a demo that is not there or cannot be
+# read) leaves it at the console: refused, also in a timedemo, whose line is
+# printed there too. A demo's end shuts its game down, which prints
+# "==== ShutdownGame ====", and so does the quit at the TERM while the demo
+# plays. So with pace=own, which prints no timedemo line, that line comes after
+# the TERM and not before it. A game that is paused is not seen here.
+q2_check_demo() {
+	_qd_s=$(awk -v own="$(q2_word pace)" '
+		/bench: quake2: TERM after / { t = 1; next } # the TERM
+		!t && (/^ERROR: / || /Couldn.t open demos\//) { print; f = 1; exit }
+		/==== ShutdownGame ====/ { if (t) up = 1; else ended = 1 }
+		END {
+			if (f || own != "own") exit
+			if (ended) print "ended"
+			else if (!up) print "none"
+		}' "$1") || return 1
+	case $_qd_s in
+	'') return 0 ;;
+	ended) q2_say "the demo ended before the TERM (seconds=$(q2_word seconds)), so the run is refused: what the engine drew after it is the console; a case with pace=own needs a demo longer than its seconds=" ;;
+	none) q2_say "no demo was playing at the TERM (seconds=$(q2_word seconds)), so the run is refused: the engine shut no game down at its quit" ;;
+	*) q2_say "the engine met an error before the TERM, so the run is refused: what it drew after it is the console: $_qd_s" ;;
+	esac
+	return 1
+}
+
 # q2_check_log <log> [prewarm | timed <build dir>]: the run used the case's renderer, and the engine
 # reports each capability the case requires; says what is missing. A timed run
 # of a timedemo (pace is not own) must have printed the timedemo line before
@@ -872,7 +899,8 @@ q2_timing_refusals() {
 # from an engine that left the demo by itself. A pre-warm piece is cut short by
 # design, is not timed, and is not asked for the line. Nor is it judged
 # (q2_judge_log), since it can end before the frame that prints a line its
-# scenario names; the warm-up and the counted runs after it all are.
+# scenario names; the warm-up and the counted runs after it all are. A timed
+# run of either pace is one of its demo (q2_check_demo).
 q2_check_log() {
 	_ql_r=$(q2_word renderer)
 	# the last renderer library loaded (the game module is loaded the same way)
@@ -888,6 +916,7 @@ q2_check_log() {
 		q2_say "the engine crashed"
 		return 1
 	fi
+	[ "${2:-}" = prewarm ] || q2_check_demo "$1" || return 1
 	_ql_td=
 	if [ "${2:-}" != prewarm ] && [ "$(q2_word pace)" != own ] &&
 		! _ql_td=$(awk '

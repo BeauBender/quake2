@@ -172,14 +172,14 @@ RM_GB_Begin(rm_view_t *view, int stencil, const float *clear_rgba)
 	{
 		if ((fw != said_fw) || (fh != said_fh) || (rw != said_rw) || (rh != said_rh))
 		{
-			int n565, n4444, ncap, maxside;
+			int n565, n4444, npot, maxside;
 
-			RM_RetroImageCounts(&n565, &n4444, &ncap, &maxside);
+			RM_RetroImageCounts(&n565, &n4444, &npot, &maxside);
 			/* rw x rh is the whole target's render size (the view's rectangle maps into it in proportion), not the view's */
 			fprintf(stderr, "ref_metal: retro: 3D layer drawn at %dx%d, the %dx%d target as if %d lines tall, enlarged by a "
-					"bilinear blit, no MetalFX; textures %d RGB565 and %d ARGB4444, %d capped to %dx%d, largest side %d, "
+					"bilinear blit, no MetalFX; textures %d RGB565 and %d ARGB4444, %d resampled to powers of two, largest side %d, "
 					"filter %s, no anisotropy\n",
-					rw, rh, fw, fh, rh, n565, n4444, ncap, MTL_RETRO_TEX_CAP, MTL_RETRO_TEX_CAP, maxside, MTL_RETRO_TEXMODE);
+					rw, rh, fw, fh, rh, n565, n4444, npot, maxside, MTL_RETRO_TEXMODE);
 			said_fw = fw;
 			said_fh = fh;
 			said_rw = rw;

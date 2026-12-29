@@ -67,6 +67,19 @@
  * never ended by INT, TERM, HUP, QUIT or PROF once it has blocked them.
  * A closed standard descriptor is opened on /dev/null first, for this program and the command.
  *
+ * The run ledger (TASK232, docs/runbook/TASK232.md). At its end each run
+ * checks itself and appends one line, "<utc> <label> ok" or "<utc> <label>
+ * anomaly:<kind>", to supervise-ledger beside this program's own binary (the
+ * tool cache), or to the file SUPERVISE_LEDGER names; /dev/null there is no
+ * ledger. The label is --name's, else "unnamed". The kinds: order (the events
+ * above did not come in their order, or are not all there), status (it is not
+ * the one that the events call for), left (a member of the group could still
+ * run just before the reap) and escaped (a signal went to something other
+ * than the group). A run that started no command writes nothing. The file is
+ * never waited for, and takes no "ok" past SV_LEDGER_MAX. A line that cannot
+ * be written is said once on standard error, with its anomaly, and the status
+ * stays as it is; so is a SUPERVISE_LEDGER that does not begin with a slash.
+ *
  * The test build (-DSUPERVISE_TEST) reads the timers from the descriptor
  * SUPERVISE_TEST_CLOCK_FD when it is set: the byte D ends the deadline, G
  * the grace, A the after-kill wait and Z the --stopped time (a byte that comes before its timer
@@ -76,7 +89,8 @@
  * step of a stop or make one fail, are the shared header's. With
  * SUPERVISE_TEST_PARENT_HOLD, a descriptor, it says "parent-hold pid=Q"
  * between its read of the caller's pid and the watch, and waits there for a
- * byte (the case parent-race). SV_MAXPIDS, the size of the watch table
+ * byte (the case parent-race). SUPERVISE_TEST_FAULT names a fault to stage for
+ * the ledger: order, stops, status, left or escaped (sv_fault). SV_MAXPIDS, the size of the watch table
  * (4096), can be set smaller for a test. Built on first use by
  * scripts/lib/supervise.sh; tested by tests/check-supervise.sh.
  */
@@ -84,6 +98,7 @@
 #include <sys/types.h>
 #include <sys/event.h>
 #include <sys/proc_info.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -102,9 +117,11 @@ static void sv_emit(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 #ifdef SUPERVISE_TEST
 static void sv_byte(char c);
 #endif
+static void sv_sent(pid_t to);
 #define SG_SAY sv_say
 #define SG_EMIT sv_emit
 #define SG_BYTE sv_byte
+#define SG_SENT sv_sent
 #include "supervise_group.h"
 
 extern char **environ;
@@ -121,6 +138,13 @@ extern char **environ;
 
 enum { T_DEADLINE, T_GRACE, T_AFTER, T_STOPPED, T_COUNT };
 enum { PH_RUN, PH_GRACE, PH_AFTER };
+
+/* the run ledger: its name, the size up to which it takes an "ok", and what an anomaly may take beyond it */
+#define SV_LEDGER "supervise-ledger"
+#ifndef SV_LEDGER_MAX
+#define SV_LEDGER_MAX (4 * 1024 * 1024)
+#endif
+#define SV_LEDGER_MORE (64 * 1024)
 
 static char sv_label[65] = "supervise";
 static int sv_events = -1;
@@ -225,6 +249,181 @@ sv_say(const char *fmt, ...)
 	(void)sv_write_all(STDERR_FILENO, line, n);
 }
 
+/*
+ * What the ledger's verdict goes by: the event lines, read as a caller reads
+ * them (sv_saw), and not the state that sv_step decides with. sv_at is the
+ * last event of the order below. A cause is an event that starts a stop, and
+ * counts while the command runs and no stop was sent.
+ */
+enum { AT_NONE, AT_RUNS, AT_STOP, AT_GRACE, AT_KILL, AT_EMPTY, AT_REAPED, AT_LEFT };
+static const struct
+{
+	const char *event;
+	unsigned after;
+	int at;
+} sv_order[] = {
+	{ "spawned ", 1 << AT_NONE, AT_RUNS },
+	{ "term-sent ", 1 << AT_RUNS, AT_STOP },
+	{ "grace-end", 1 << AT_STOP, AT_GRACE },
+	{ "kill-sent", 1 << AT_GRACE, AT_KILL },
+	{ "group-empty", 1 << AT_RUNS | 1 << AT_STOP | 1 << AT_KILL, AT_EMPTY },
+	{ "reaped ", 1 << AT_EMPTY, AT_REAPED },
+	{ "group-left ", 1 << AT_KILL, AT_LEFT },
+};
+static int sv_at = AT_NONE;
+static int sv_cause;         /* the status that the first cause calls for */
+static int sv_own = -1;      /* the command's own status, from "exited" */
+static int sv_disorder;      /* an event out of its order */
+static int sv_remained;      /* a member could still run just before the reap */
+static int sv_astray;        /* a signal went to something other than the group */
+static const char *sv_caller = "unnamed";
+
+static void
+sv_saw(const char *line)
+{
+	char name[8];
+	size_t i;
+	int v, cause = 0;
+
+	for (i = 0; i < sizeof(sv_order) / sizeof(sv_order[0]); i++)
+	{
+		if (strncmp(line, sv_order[i].event, strlen(sv_order[i].event)) == 0)
+		{
+			sv_disorder |= (sv_order[i].after >> sv_at & 1) == 0;
+			sv_at = sv_order[i].at;
+			sv_disorder |= sv_own < 0 && (sv_at == AT_EMPTY || (sv_at == AT_STOP && sv_cause == 0));
+		}
+	}
+	if (sscanf(line, "exited status=%d", &v) == 1)
+	{
+		sv_disorder |= sv_own >= 0 || sv_at < AT_RUNS || sv_at > AT_KILL;
+		sv_own = v;
+	}
+	else if (sscanf(line, "reaped status=%d", &v) == 1)
+	{
+		sv_disorder |= v != sv_own;
+	}
+	else if (strcmp(line, "deadline\n") == 0)
+	{
+		cause = SV_DEADLINE;
+	}
+	else if (strncmp(line, "parent-gone ", 12) == 0 || strncmp(line, "stopped ", 8) == 0)
+	{
+		cause = 128 + SIGTERM;
+	}
+	else if (sscanf(line, "signal name=%7s", name) == 1)
+	{
+		for (i = 0; i < SG_NFORWARD; i++)
+		{
+			cause = strcmp(name, sg_signame(sg_forward[i])) == 0 ? 128 + sg_forward[i] : cause;
+		}
+	}
+	if (cause != 0 && sv_cause == 0 && sv_own < 0 && sv_at == AT_RUNS)
+	{
+		sv_cause = cause;
+	}
+}
+
+/* sv_sent: a signal goes to to (sg_send): nothing but the command's group may get one */
+static void
+sv_sent(pid_t to)
+{
+	sv_astray |= to != -sv_leader;
+}
+
+/* sv_verdict: the ledger's word for this run, which ends with the status st */
+static const char *
+sv_verdict(int st)
+{
+	if (sv_disorder || (sv_at != AT_REAPED && sv_at != AT_LEFT))
+	{
+		return "anomaly:order";
+	}
+	if (st != (sv_at == AT_LEFT ? 126 : sv_cause != 0 ? sv_cause : sv_own))
+	{
+		return "anomaly:status";
+	}
+	if (sv_remained)
+	{
+		return "anomaly:left";
+	}
+	return sv_astray ? "anomaly:escaped" : "ok";
+}
+
+/* sv_ledger: this run's line; -1 when it could not be written, which is said here */
+static int
+sv_ledger(const char *verdict)
+{
+	char path[PROC_PIDPATHINFO_MAXSIZE + sizeof(SV_LEDGER)], line[160], when[32];
+	const char *env = getenv("SUPERVISE_LEDGER"), *why = NULL;
+	int bad = strcmp(verdict, "ok") != 0;
+	long long most = SV_LEDGER_MAX + (bad ? SV_LEDGER_MORE : 0);
+	time_t now = time(NULL);
+	struct stat st;
+	int fd = -1, len;
+
+	if (env != NULL && strcmp(env, "/dev/null") == 0)
+	{
+		return 0;
+	}
+	if (env == NULL || env[0] == '\0')
+	{
+		if (proc_pidpath(getpid(), path, PROC_PIDPATHINFO_MAXSIZE) <= 0 || strrchr(path, '/') == NULL)
+		{
+			why = "this program's own path cannot be read";
+		}
+		else
+		{
+			memcpy(strrchr(path, '/') + 1, SV_LEDGER, sizeof(SV_LEDGER));
+			env = path;
+		}
+	}
+	else if (env[0] != '/')
+	{
+		why = "SUPERVISE_LEDGER is not an absolute path";
+	}
+	strftime(when, sizeof(when), "%Y-%m-%dT%H:%M:%SZ", gmtime(&now));
+	len = snprintf(line, sizeof(line), "%s %s %s\n", when, sv_caller, verdict);
+	/* a caller's limit on the size of a file is an error of the write, not a signal */
+	signal(SIGXFSZ, SIG_IGN);
+	if (why == NULL && ((fd = open(env, O_WRONLY | O_APPEND | O_CREAT | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC, 0600)) < 0 || fstat(fd, &st) < 0))
+	{
+		why = strerror(errno);
+	}
+	if (why == NULL && (!S_ISREG(st.st_mode) || st.st_uid != geteuid() || st.st_nlink != 1))
+	{
+		why = "not a regular file of this user's with one name";
+	}
+	if (why == NULL && st.st_size + len <= most)
+	{
+		ssize_t w = write(fd, line, (size_t)len);
+
+		why = w == len ? NULL : w < 0 ? strerror(errno) : "only a part of the line went in";
+	}
+	if (why != NULL)
+	{
+		sv_say("cannot write the run ledger%s%s%s: %s", bad ? " (" : "", bad ? verdict : "", bad ? ")" : "", why);
+	}
+	if (fd >= 0)
+	{
+		(void)close(fd);
+	}
+	return why != NULL ? -1 : 0;
+}
+
+#ifdef SUPERVISE_TEST
+/* sv_fault: SUPERVISE_TEST_FAULT names this fault */
+static int
+sv_fault(const char *name)
+{
+	const char *f = getenv("SUPERVISE_TEST_FAULT");
+
+	return f != NULL && strcmp(f, name) == 0;
+}
+#else
+#define sv_fault(name) 0
+#endif
+
 /* sv_emit: one event line on --events; a reader that went away ends the events, not the run */
 static void
 sv_emit(const char *fmt, ...)
@@ -233,14 +432,12 @@ sv_emit(const char *fmt, ...)
 	va_list ap;
 	int n;
 
-	if (sv_events < 0)
-	{
-		return;
-	}
 	va_start(ap, fmt);
 	n = sv_vline(line, sizeof(line), 0, fmt, ap);
 	va_end(ap);
-	if (sv_write_all(sv_events, line, (size_t)n) < 0)
+	line[n] = '\0';
+	sv_saw(line);
+	if (sv_events >= 0 && sv_write_all(sv_events, line, (size_t)n) < 0)
 	{
 		sv_events = -1;
 	}
@@ -499,6 +696,10 @@ sv_scan(void)
 		{
 			sv_named[i] = 1;
 			sv_emit("escaped pid=%d", (int)sv_known[i]);
+			if (sv_fault("escaped"))
+			{
+				(void)sg_send(sv_known[i], SIGCONT);
+			}
 		}
 	}
 	return live;
@@ -563,9 +764,15 @@ sv_peek(int options)
 static int
 sv_finish(void)
 {
+	char desc[SG_DESC];
 	siginfo_t si;
 
-	sv_emit("group-empty");
+	if (!sv_fault("order"))
+	{
+		sv_emit("group-empty");
+	}
+	/* for the ledger: the group as the kernel's process table has it, not as the events said */
+	sv_remained = sg_left(sv_leader, NULL, desc, sizeof(desc)) > 0;
 	memset(&si, 0, sizeof(si));
 	while (waitid(P_PID, (id_t)sv_leader, &si, WEXITED) < 0)
 	{
@@ -593,6 +800,10 @@ sv_stop(int sig)
 	sv_phase = PH_GRACE;
 	sg_stop(sv_leader, sig);
 	sv_emit("term-sent name=%s", sg_signame(sig));
+	if (sv_fault("stops"))
+	{
+		sv_emit("term-sent name=%s", sg_signame(sig));
+	}
 	sv_arm(T_GRACE);
 }
 
@@ -613,6 +824,10 @@ sv_count(void)
 	struct kevent evs[64];
 	int nseen = 0, live, i, j, k, more, n;
 
+	if (sv_fault("left"))
+	{
+		return 0;
+	}
 	for (;;)
 	{
 		live = sv_scan();
@@ -926,8 +1141,8 @@ sv_usage(const char *why)
 	return 125;
 }
 
-int
-main(int argc, char **argv)
+static int
+sv_supervise(int argc, char **argv)
 {
 	posix_spawnattr_t attr;
 	posix_spawn_file_actions_t fa;
@@ -996,6 +1211,7 @@ main(int argc, char **argv)
 				return sv_usage("--name is 1 to 64 of A-Z a-z 0-9 . _ : @ + -");
 			}
 			snprintf(sv_label, sizeof(sv_label), "%s", argv[i + 1]);
+			sv_caller = argv[i + 1];
 			continue;
 		}
 		else
@@ -1242,4 +1458,21 @@ main(int argc, char **argv)
 		}
 		sv_batch(evs, n);
 	}
+}
+
+int
+main(int argc, char **argv)
+{
+	int st = sv_supervise(argc, argv);
+
+	if (sv_fault("status"))
+	{
+		st ^= 1;
+	}
+	/* no command was started: there is no run to judge */
+	if (sv_at != AT_NONE)
+	{
+		(void)sv_ledger(sv_verdict(st));
+	}
+	return st;
 }

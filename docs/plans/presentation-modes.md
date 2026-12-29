@@ -291,8 +291,10 @@ network protocol, savegames and the renderer API.
 The look of Quake II's OpenGL path on a 3dfx Voodoo-class board through
 3dfx's MiniGL: the gl1 lighting (bilinear lightmaps, coloured light, which
 `ref_metal` already draws) finished as that hardware finished it. The traits
-below come from period descriptions of the hardware, not from a
-measurement; the owner judges them from frames.
+were first taken from period descriptions of the hardware; TASK186 compared
+them with captures from a Voodoo3 and a Voodoo2 and with 3dfx's and id's
+sources ([its runbook](../runbook/TASK186.md)), and what follows is as
+changed by it. The owner judges the look from frames.
 
 ### 5.1 A post-process pass
 
@@ -302,10 +304,13 @@ and before the 2D layer:
 - **16-bit colour**: each pixel quantized to RGB565 (5, 6 and 5 bits) with
   a 4 x 4 ordered (Bayer) dither, as the board dithered its 16-bit frame
   buffer;
-- **the output filter** some boards applied to hide the dither, a small box
-  filter, as an option the owner turns on or off from frames;
-- **gamma and colour response**: one curve, picked by the owner from
-  frames, on top of `vid_gamma`;
+- **the output filter** the boards applied to hide the dither, on by default:
+  the pixel averaged with three neighbours, a channel left out where it
+  differs by more than the board's threshold (`r_retro_filter`: the
+  Voodoo3's, the Voodoo2's or none);
+- **gamma and colour response**: one curve, 1.3 by default as on both boards
+  (`r_retro_gamma`), with `vid_gamma` in it, which the 3D view's textures do
+  not have here;
 - **no fog**: Quake II drew none on that hardware (INFORM P7).
 
 ### 5.2 A texture-upload and sampling path
@@ -314,13 +319,13 @@ and before the 2D layer:
   `rm_image.c`), opaque texels quantized to RGB565 and texels with alpha
   to ARGB4444, with a dither, and stored in the existing `BGRA8` textures:
   the same look, one code path, no new pixel format on any device;
-- **a 256 x 256 texture cap**, the board's limit, which matters only for
-  upscaled or high-colour replacements (high-resolution plan, P3 and P6);
+- **texture sides as id's renderer had them**: powers of two, rounded down,
+  at most 256, with its resampling. The skins change size by it, the walls hardly;
 - **filtering**: bilinear magnification with the nearest mip level, the
   era's `GL_LINEAR_MIPMAP_NEAREST`, through the existing `gl_texturemode`
   sampler classes (`R_TextureMode`), no anisotropy;
 - **a low-resolution 3D view**: the 3D frame at 480 lines and the window's
-  aspect, enlarged to the view's rectangle with a nearest or bilinear blit
+  aspect, enlarged to the view's rectangle with a bilinear blit
   (no MetalFX), through the internal-size target the scaler path already
   makes. The 2D layer stays at the window size.
 
@@ -485,5 +490,6 @@ filter choice is one setting.
 - TASK59's denoiser, the sun pass of TASK56 as built, and the hit shading
   of RT-primary's bounce.
 - RT-primary's buffers and the retro pass: their costs above are estimates.
-- Whether the retro traits match a real board: they are period
-  descriptions, judged by the owner from frames.
+- The retro traits that no reference settles: the kernel of the Voodoo2's
+  output filter, on whose horizontal lines an article and the one capture
+  named Voodoo2 disagree, the look of a Voodoo Graphics, water (TASK186's runbook).
