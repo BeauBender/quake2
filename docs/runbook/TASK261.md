@@ -16,9 +16,12 @@ were open:
   makes a guard that is a compare, `isfinite` or `isnan` mean what it says, those of `mtl_rtup_math.h` and
   `mtl_rtd_math.h` included, which are unchanged (the table of the lowering below).
 - **(b) Fast math kept**, one bit helper, a guard over the files that the `.metal` files include, and a ban
-  of `isfinite`, `isnan` and the "a NaN fails" form there. Not taken: `isfinite` already compiles to the
-  integer test that the helper writes (below), and under fast math both test a value that is undefined when it
-  is a NaN. So the ban would change the text and not the guarantee, and each new kernel would have to keep to it.
+  of `isfinite`, `isnan` and the "a NaN fails" form there. Not taken. The helper and `isfinite` are both integer
+  tests of the pattern, though not the same one (below), and under fast math each tests a value that is undefined
+  when it is a NaN: the ban would leave that as it is, and each new kernel would have to keep to it. It would change
+  the code too: `mtl_rtup_tap_w` is a `maxnum` call under fast math and would be a compare and a select. (b) keeps
+  fast math, so its numbers are the fast column of the cost and the frames of the compiler's default; its
+  rewritten guards were never built or timed.
 
 `make METAL_FAST_MATH=yes` or `relaxed` builds the other two modes; one line of the Makefile takes the
 default back.
@@ -49,13 +52,25 @@ There is no build for the Apple TV or Vision Pro device: the Makefile refuses th
 
 ## The check
 
-Block (n) of `tests/check-ref-metal.sh` (segment 24.5 of its line) reads the mode twice, and one clamp.
+Block (n) of `tests/check-ref-metal.sh` (segment 24.5 of its line) reads the mode in three places, and one clamp.
 
-- **The commands.** The dry run of each of the eight builds above (the four of `make ios` are read out of the
-  Makefile, so a fifth SDK is one more build) must compile each `.metal` file under `src/`, found by
-  `find`, with `-fmetal-math-mode=safe` and no other math option. A command with no option is refused, since
-  fast is what the compiler does then. The Makefile must hold one recipe line that compiles a shader. No SDK
-  and no Metal compiler is needed: with an `xcrun` that knows only the macOS SDK the result was the same.
+- **The commands.** The dry run of each of the eight builds above must compile each `.metal` file under `src/`,
+  found by `find`. A command is judged by a list of what it may hold: after `xcrun -sdk <sdk> metal`, without
+  `-MMD`, `-MP` and the files of `-MF`, `-c` and `-o`, what is left must be `-fmetal-math-mode=safe`, and for the
+  app bundle its `-mmacosx-version-min=` too. A list of what is refused would not do: `-ffp-model=fast`,
+  `-ffp-contract=fast`, `-fno-signed-zeros` and `-Xclang -mreassociate` each make the compiler flag a division
+  beside the safe mode, and a response file (`@file`) hides what it holds. A command with no option is refused,
+  since fast is what the compiler does then. The four builds of `make ios` are read out of the Makefile: a line that
+  starts with `ifeq` or `else ifeq` and names `$(IOS_SDK)` is one more build, and one that cannot be read is red.
+  One recipe line of the Makefile may call `metal` with an option or a variable after it; a call that is itself in
+  a variable is not counted. No SDK and no Metal compiler is needed: with an `xcrun` that knows only the macOS SDK
+  the result was the same.
+- **The text.** No file under `src/client/refresh/metal/` may hold a pragma, but a clang diagnostic's, or the
+  words `_Pragma`, `float_control` or `FP_CONTRACT`. A pragma beats the command line, and the library does not show
+  each one: with `MTL_RTAO_ISNAN` as a function that returns `f != f` under `#pragma METAL fp math_mode(fast)` the
+  test folds to a constant and leaves no flagged instruction (tried on `rm_rtsun` and `rm_rtao`), and a pragma under
+  `#if __is_target_os(ios)` is not in the macOS library. The shaders include no file of the repository from outside
+  that folder.
 - **The product.** `metal-objdump -d` of the library that the check has built: no instruction carries a
   fast-math flag. This is needed beside the commands: with `#pragma METAL fp math_mode(fast)` in a file
   or in a header it includes, the compiler emits `fdiv fast` under `-fmetal-math-mode=safe`, and the library
@@ -66,11 +81,16 @@ Block (n) of `tests/check-ref-metal.sh` (segment 24.5 of its line) reads the mod
   cannot hold this: `fminf(fmaxf(v, lo), hi)` passes it, since the host's `fmaxf` gives that bound too.
 
 On 13d7c2a62 the library with fast math holds 12119 flagged instructions in 170 functions; with it off, none
-in 164. Nine mutants, each refused by exactly the lines it earns: the default put back; the app bundle's shaders
-losing the mode as they get their system version; the iOS builds with flags of their own; one file with
-`-ffast-math`; one file left out of the library; a second recipe; the whole library relinked with
-`rm_rtwdenoise` fast, by the pragma in a header it includes and by its option; and the clamp written with `fmin`
-and `fmax`.
+in 164. Sixteen mutants, each refused by exactly the lines it earns:
+
+- the commands: the default put back; the app bundle's shaders losing the mode as they get their system version;
+  the iOS device build with flags of its own; one file with `-ffast-math`; `-ffp-model=fast` in the app bundle, and in
+  the four iOS builds; options in a response file; one file left out of the library; a second recipe, with `-sdk` and
+  without; a fifth SDK, its condition written without the space, with flags of its own;
+- the text: the folded NaN test, and a pragma for iOS alone;
+- the product: the whole library relinked with `rm_rtwdenoise` fast, by the pragma in a header it includes and by its
+  option;
+- the clamp written with `fmin` and `fmax`.
 
 ### What went, and what holds it now
 
@@ -78,8 +98,8 @@ and `fmax`.
 |---|---|---|
 | FIX212's (segment 7.7) | a float compare in the history's guards (`mtl_rtt_math.h`, `mtl_rtp_math.h`) | block (n); the guards' answers, NaN included, by `rm_rttemporal_test.c` and `rm_rtptemporal_test.c` |
 | FIX213's (7.7) | a float compare in `mtl_rtp_world` | block (n); `rm_rtptemporal_test.c` |
-| FIX219's (7.97) | a float compare of a G-buffer depth or normal alpha with a number, in a list of files and names; another test in `mtl_rtw_alpha_level` | block (n); `rm_rtwater_test.c` |
-| FIX222's (7.98) | a float compare of a history weight, in a list of files and names; another test in six functions of `mtl_rtd_math.h` and `mtl_rtpd_math.h` | block (n); `rm_rtdenoise_test.c`, `rm_rtpdenoise_test.c` |
+| FIX219's (7.97) | a float compare of a G-buffer depth or normal alpha with a number, in a list of files and names; another test in `mtl_rtw_alpha_level` | for the headers, block (n) and `rm_rtwater_test.c`; a compare written the wrong way round in a `.metal` file, by nothing (Limits) |
+| FIX222's (7.98) | a float compare of a history weight, in a list of files and names; another test in six functions of `mtl_rtd_math.h` and `mtl_rtpd_math.h` | for the headers, block (n), `rm_rtdenoise_test.c` and `rm_rtpdenoise_test.c`; a compare written the wrong way round in a `.metal` file, by nothing (Limits) |
 | TASK191's, in part | another test than the bit pattern in `mtl_rtm_index1` | block (n); `rm_rtmodel_test.c` with its mutant `nan-guard` |
 
 One thing in them is not the math mode's and stays pinned, with a mutant for each header: under Metal
@@ -90,7 +110,7 @@ To see that the host tests hold the rest, 29 wrong guards were written into the 
 NaN of either sign let through, a test dropped, a bound one step off). The tests refuse 28. The 29th, the
 reprojection without its test for a negative position, answers the same, since `mtl_rtt_below` refuses a negative
 too. One of the 28, `mtl_rtd_result` without its test of the count, was held by the text pin alone, and is a
-case of `rm_rtdenoise_test.c` now.
+case of `rm_rtdenoise_test.c` now. So is its test of a mean that is not finite, which had none.
 
 ## The compiler and its math modes
 
@@ -394,9 +414,9 @@ done
 The two default stores and the two other modes' stores were compared frame by frame against
 `store-yes`. The byte and per-pixel comparison (the count of differing pixels and the largest
 channel difference) was a local script that is not in this repository; the comparator result is
-`scripts/pins/framediff.c` at its default thresholds. All of it was recorded from d56ef7500, whose
-Makefile and sources equal this slice's head for the metallib (the later commits change only
-documentation).
+`scripts/pins/framediff.c` at its default thresholds. All of it was recorded from d56ef7500, when the
+compiler's default was the build's. The Makefile and the shaders have changed since, so these stores show
+the three modes of that commit's library and not this one's.
 
 The engine is copied out (`PINS_BIN`) because `record` asks `make -q` about `release/`, which is
 current only for the mode it was last built in. Each frame pair is then compared byte for byte and
@@ -415,9 +435,16 @@ thresholds. Delete the copied `release/` products before the gate.
   side makes finite, and of the shadow ray's tolerance, whose next line is a compare that a NaN fails; `clamp` of
   the ripple's position. No check refuses a new one. On the GPU of the Mac this was written on the fast `fmax`,
   `fmin` and `saturate` gave the low bound for a NaN too (tried by hand on nine values): one GPU, not a rule.
+- **A guard written the wrong way round in a `.metal` file is held by nothing.** A guard is the compare that a NaN
+  fails: `d < 1.0f`, and not `!(d >= 1.0f)`, which a NaN passes in the safe mode too. The host tests hold that for the
+  headers, which they compile. A `.metal` file they do not: `rm_rtdenoise.metal` with
+  `(hc.w < 1.0f) || (hc.w >= 16.0f)` in place of `!mtl_rtd_counted(hc.w)`, or `rm_rtdir.metal` with
+  `((d >= 1.0f) || (nn.a <= 0.5f)) ? 0u : 1u` for its world test, lets a NaN through, and no check here reads it. The
+  pins of FIX219 and FIX222 refused both, as they refused each float compare of those names with a number, right or
+  wrong.
 - **What is read is the compiler's front end.** The library is compiled again, to the GPU's code, when it is
   loaded, and no test here sees that step.
-- **The product is read for the macOS release build**, the others by their commands.
+- **The product is read for the macOS release build**, the others by their commands and the text they share.
 - **The ray-traced scenarios were not recorded for this commit.** The table for d56ef7500 is the last
   measurement of them, and the engine has changed since; the M6 records them again.
 - **References.** No recorded frame is stored in this repository, and no text pin in `tests/pins/` holds a renderer's

@@ -235,6 +235,16 @@ test_acc(void)
 	CHECK(isnan(mtl_rtd_result(a, NAN, 0.0f)));
 	CHECK(isnan(mtl_rtd_result(a, NAN, 16.0f)));
 	CHECK(isnan(mtl_rtd_result(a, NAN, NAN)));
+	/* a mean that is not finite keeps the value: a sum past float's range, either way, and a sum that is a NaN */
+	a = mtl_rtd_acc();
+	a = mtl_rtd_add(a, 1.0f, 3e38f);
+	a = mtl_rtd_add(a, 1.0f, 3e38f);
+	CHECK(isinf(a.sum) && (a.wsum == 2.0f));
+	CHECK(mtl_rtd_result(a, 0.25f, 1.0f) == 0.25f);
+	a.sum = -INFINITY;
+	CHECK(mtl_rtd_result(a, 0.25f, 1.0f) == 0.25f);
+	a.sum = NAN;
+	CHECK(mtl_rtd_result(a, 0.25f, 1.0f) == 0.25f);
 }
 
 static void
