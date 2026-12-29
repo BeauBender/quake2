@@ -146,7 +146,7 @@ typedef struct image_s
 	char name[MAX_QPATH];               /* game path, including extension */
 	imagetype_t type;
 	int width, height;                  /* source image */
-	int upload_width, upload_height;    /* as uploaded: the source size, no power of two */
+	int upload_width, upload_height;    /* as uploaded: the source size; under Retro powers of two, at most 256, but for a 2D pic (TASK186) */
 	int registration_sequence;          /* 0 = free */
 	struct msurface_s *texturechain;    /* for sort-by-texture world drawing */
 	int texnum;                         /* the back end's texture id, 0 = free slot, RM_TEXNUM_SCRAP for a scrap image */
@@ -169,11 +169,13 @@ extern image_t *r_notexture;
 extern image_t *r_particletexture;  /* gl1's: the textured particles' dot (rm_misc.c makes it, N9) */
 extern int registration_sequence;
 extern float rm_sw_gamma;
+extern float rm_2d_gamma;
 extern float rm_inverse_intensity_value;
 extern int numgltextures;
 extern unsigned d_8to24table[256];
 extern unsigned r_rawpalette[256];
 extern byte gammatable[256];
+extern byte gammatable2d[256];
 
 /* rm_image.c */
 void R_InitImages(void);
@@ -183,10 +185,10 @@ qboolean R_ImageHasFreeSpace(void);
 void R_BeginImageRegistration(void);
 void R_TextureMode(const char *string);
 int rm_image_flat_linear(void);
-/* TASK185: the Retro uploads since R_InitImages: textures kept as RGB565 and as ARGB4444, how many the 256 cap reduced, the largest side kept */
-void RM_RetroImageCounts(int *rgb565, int *argb4444, int *capped, int *maxside);
+/* TASK185: the Retro uploads since R_InitImages: textures kept as RGB565 and as ARGB4444, how many were resampled to other sides (TASK186), the largest side kept */
+void RM_RetroImageCounts(int *rgb565, int *argb4444, int *resampled, int *maxside);
 void R_ImageList_f(void);
-void R_LightScaleTexture(unsigned *in, int inwidth, int inheight, qboolean only_gamma);
+void R_LightScaleTexture(unsigned *in, int inwidth, int inheight, qboolean only_gamma, const byte *gamma);
 image_t *R_FindImage(const char *name, imagetype_t type);
 image_t *R_LoadPic(const char *name, byte *pic, int width, int realwidth,
 		int height, int realheight, size_t data_size, imagetype_t type, int bits);

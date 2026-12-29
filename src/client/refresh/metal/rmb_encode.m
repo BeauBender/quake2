@@ -50,6 +50,7 @@
 #include "header/rm_metalfx.h"
 #include "header/rmb_internal.h"
 #include "common/mtl_ring.h"
+#include "common/mtl_retro_math.h"
 
 #if !__has_feature(objc_arc)
 #error "rmb_encode.m is written for ARC: compile it with -fobjc-arc"
@@ -679,16 +680,17 @@ static int retro_said;
  * pixel in place from its own value; otherwise each pixel is quantized
  * once into the slot scratch (tgt's size and format, made at the first
  * use and again at a new size or format) and a second pass writes the
- * box of its bytes (or, with the filter off, its own) from there into
+ * board's average (or, with the filter off, its own bytes) from there into
  * tgt. 0, tgt untouched, outside a frame, for an empty rectangle or when
  * a pipeline did not build. Once drawn, one line says which of the two it
  * was, at the first and when that changes.
  */
 static int
-rmb_retro_pass_on(id<MTLTexture> tgt, __strong id<MTLTexture> *scratch, int x, int y, int w, int h, int filter, int curve)
+rmb_retro_pass_on(id<MTLTexture> tgt, __strong id<MTLTexture> *scratch, int x, int y, int w, int h, int board, float expo)
 {
 	id<MTLRenderPipelineState> one = nil, quant = nil, box = nil;
-	int tw, th, slot, p[6];
+	mtl_retro_args_t p;
+	int tw, th, slot;
 
 	if (!frame_open || frame_skipped || !frame_cmd || !tgt)
 	{
@@ -698,7 +700,7 @@ rmb_retro_pass_on(id<MTLTexture> tgt, __strong id<MTLTexture> *scratch, int x, i
 	tw = (int)tgt.width;
 	th = (int)tgt.height;
 
-	/* clipped to the target; the box filter holds to the far corner of that rectangle */
+	/* clipped to the target; the output filter holds to the far corner of that rectangle */
 	if (x < 0)
 	{
 		w += x;
@@ -719,14 +721,14 @@ rmb_retro_pass_on(id<MTLTexture> tgt, __strong id<MTLTexture> *scratch, int x, i
 		return 0;
 	}
 
-	p[0] = x;
-	p[1] = y;
-	p[2] = w;
-	p[3] = h;
-	p[4] = filter ? 1 : 0;
-	p[5] = curve;
+	p.x = x;
+	p.y = y;
+	p.w = w;
+	p.h = h;
+	p.board = board;
+	p.expo = expo;
 
-	if (!filter)
+	if (board == MTL_RETRO_NO_FILTER)
 	{
 		one = rmb_retro_pipe(RMB_RETRO_FETCH);
 	}
@@ -816,7 +818,7 @@ rmb_retro_pass_on(id<MTLTexture> tgt, __strong id<MTLTexture> *scratch, int x, i
 			[enc setFragmentTexture:*scratch atIndex:0];
 		}
 
-		[enc setFragmentBytes:p length:sizeof(p) atIndex:0];
+		[enc setFragmentBytes:&p length:sizeof(p) atIndex:0];
 		[enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
 		[enc endEncoding];
 	}
@@ -832,16 +834,16 @@ rmb_retro_pass_on(id<MTLTexture> tgt, __strong id<MTLTexture> *scratch, int x, i
 }
 
 int
-rmb_retro_pass(int x, int y, int w, int h, int filter, int curve)
+rmb_retro_pass(int x, int y, int w, int h, int board, float expo)
 {
-	return rmb_retro_pass_on(color, &retro_src, x, y, w, h, filter, curve);
+	return rmb_retro_pass_on(color, &retro_src, x, y, w, h, board, expo);
 }
 
 /* TASK185 (PM3): the same pass over a view's render-size target t, with a scratch target of its own (rmb_gbuf_view_end's seat) */
 int
-rmb_retro_pass_view(id<MTLTexture> t, int x, int y, int w, int h, int filter, int curve)
+rmb_retro_pass_view(id<MTLTexture> t, int x, int y, int w, int h, int board, float expo)
 {
-	return rmb_retro_pass_on(t, &retro_view_src, x, y, w, h, filter, curve);
+	return rmb_retro_pass_on(t, &retro_view_src, x, y, w, h, board, expo);
 }
 
 int

@@ -523,16 +523,16 @@ rm_fragment_hdr_read(float4 pos [[position]], texture2d<float, access::read> fra
  * TASK184 (PM2): the Retro post-process over the 3D view's rectangle, as a
  * 16-bit frame buffer of a 3dfx Voodoo-class board finished it
  * (common/mtl_retro_math.h): each pixel quantized to RGB565 with the 4 x 4
- * ordered dither, with the filter on the 2 x 2 box of the quantized pixels
- * (the right and lower ones clamped to the rectangle), then the gamma
- * curve. p: the rectangle's x, y, width and height in pixels, the filter
- * (0 or 1) and the curve (r_retro_gamma).
+ * ordered dither, with the filter on the average of the pixel and three
+ * neighbours (clamped to the rectangle), each channel under its board's
+ * threshold (TASK186), then the gamma curve. p: the rectangle, the board
+ * and the curve's exponent (mtl_retro_args_t).
  *
  * TASK201: no copy of the view. Without the filter, one pass reads its own
  * pixel through framebuffer fetch (rm_fragment_retro_fetch). With the
  * filter, or on a device without framebuffer fetch, two: each pixel is
  * quantized once into a scratch target (rm_fragment_retro_quant), and the
- * box reads its four bytes from there into the view (rm_fragment_retro_box),
+ * filter reads its four pixels from there into the view (rm_fragment_retro_box),
  * where TASK184's one pass quantized four pixels for each one. The bytes
  * are the same: the levels survive the scratch target (mtl_retro_byte).
  */
@@ -545,15 +545,22 @@ rm_retro_quant(float4 s, uint2 at)
 	return uint3(mtl_retro_quant(c.r, 5u, r), mtl_retro_quant(c.g, 6u, r), mtl_retro_quant(c.b, 5u, r));
 }
 
-/* the quantized bytes q through the curve, with the pixel's own alpha a */
+/* a pixel of the scratch target as its quantized bytes */
+static uint3
+rm_retro_bytes(float4 s)
+{
+	return uint3(mtl_retro_byte(s.r), mtl_retro_byte(s.g), mtl_retro_byte(s.b));
+}
+
+/* the quantized bytes q to the power expo, with the pixel's own alpha a */
 static float4
-rm_retro_out(uint3 q, float a, int curve)
+rm_retro_out(uint3 q, float a, float expo)
 {
 	float3 v = float3(q) / 255.0f;
 
-	if (curve > 0)
+	if (expo != 1.0f)
 	{
-		v = pow(v, float3(mtl_retro_gamma(curve)));
+		v = pow(v, float3(expo));
 	}
 
 	return float4(v, a);
@@ -561,9 +568,9 @@ rm_retro_out(uint3 q, float a, int curve)
 
 /* the filter off, in place: the pixel's own value through framebuffer fetch */
 fragment float4
-rm_fragment_retro_fetch(float4 pos [[position]], float4 dst [[color(0)]], constant int *p [[buffer(0)]])
+rm_fragment_retro_fetch(float4 pos [[position]], float4 dst [[color(0)]], constant mtl_retro_args_t &p [[buffer(0)]])
 {
-	return rm_retro_out(rm_retro_quant(dst, uint2(pos.xy)), dst.a, p[5]);
+	return rm_retro_out(rm_retro_quant(dst, uint2(pos.xy)), dst.a, p.expo);
 }
 
 /* the first of the two passes: the pixel quantized once into the scratch target, its alpha kept */
@@ -576,27 +583,31 @@ rm_fragment_retro_quant(float4 pos [[position]], texture2d<float, access::read> 
 	return float4(float3(rm_retro_quant(s, at)) / 255.0f, s.a);
 }
 
-/* the second: the pixel's quantized bytes from the scratch target, boxed with its neighbours' under the filter */
+/* the second: the pixel's quantized bytes from the scratch target, averaged with its neighbours' under the filter */
 fragment float4
 rm_fragment_retro_box(float4 pos [[position]], texture2d<float, access::read> qt [[texture(0)]],
-		constant int *p [[buffer(0)]])
+		constant mtl_retro_args_t &p [[buffer(0)]])
 {
 	uint2 at = uint2(pos.xy);
 	float4 s = qt.read(at);
-	uint3 q = uint3(mtl_retro_byte(s.r), mtl_retro_byte(s.g), mtl_retro_byte(s.b));
+	uint3 q = rm_retro_bytes(s);
 
-	if (p[4])
+	if (p.board != MTL_RETRO_NO_FILTER)
 	{
-		uint2 hi = uint2(uint(p[0] + p[2] - 1), uint(p[1] + p[3] - 1));
-		uint2 nx = min(at + uint2(1u, 0u), hi), ny = min(at + uint2(0u, 1u), hi), nxy = min(at + 1u, hi);
-		float4 a = qt.read(nx), b = qt.read(ny), c = qt.read(nxy);
+		uint2 hi = uint2(uint(p.x + p.w - 1), uint(p.y + p.h - 1));
+		uint3 n[3];
 
-		q = uint3(mtl_retro_box(q.r, mtl_retro_byte(a.r), mtl_retro_byte(b.r), mtl_retro_byte(c.r)),
-				mtl_retro_box(q.g, mtl_retro_byte(a.g), mtl_retro_byte(b.g), mtl_retro_byte(c.g)),
-				mtl_retro_box(q.b, mtl_retro_byte(a.b), mtl_retro_byte(b.b), mtl_retro_byte(c.b)));
+		for (int k = 0; k < 3; k++)
+		{
+			n[k] = rm_retro_bytes(qt.read(min(at + uint2(mtl_retro_tap_x(p.board, k), mtl_retro_tap_y(p.board, k)), hi)));
+		}
+
+		q = uint3(mtl_retro_filter(p.board, 0, q.r, n[0].r, n[1].r, n[2].r),
+				mtl_retro_filter(p.board, 1, q.g, n[0].g, n[1].g, n[2].g),
+				mtl_retro_filter(p.board, 2, q.b, n[0].b, n[1].b, n[2].b));
 	}
 
-	return rm_retro_out(q, s.a, p[5]);
+	return rm_retro_out(q, s.a, p.expo);
 }
 
 /*

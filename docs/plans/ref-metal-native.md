@@ -669,7 +669,8 @@ What exists:
   native upload path: `R_FindImage`, `R_LoadPic` (skin flood fill, the
   crosshair normalisation), `R_Upload8` and `R_Upload32` as
   `R_Upload32Native` (light scale, the gamma and intensity tables, the
-  alpha scan; an image keeps its size), `R_FreeUnusedImages` (called at
+  alpha scan; an image keeps its size, but for the 3D view's textures
+  under Retro since TASK186), `R_FreeUnusedImages` (called at
   every registration here; as built by N4, gl1's rule, only when the
   model or image table runs short: see section 19),
   `R_TextureMode` and `imagelist`. Each image carries a sampler: one of
