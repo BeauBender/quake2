@@ -46,6 +46,7 @@ check-keyboard-sites.sh
 check-lane-checks.sh
 check-license-entries.sh
 check-mac-download.sh
+check-mac-run.sh
 check-macos-app.sh
 check-memory-rules.sh
 check-menu-audit.sh

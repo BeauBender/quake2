@@ -50,6 +50,7 @@ tests/check-image-decoder-selftest.sh ps 2 # names, not timing, one look each: w
 tests/check-ios.sh date+%s 4
 tests/check-mac-download.sh group-kill 1 # an INT, not a KILL: ends the script and its test when a question never comes
 tests/check-mac-download.sh setpgrp 1 # the group that a Terminal gives the script under test
+tests/check-mac-run.sh setpgrp 1 # the group that a Terminal gives the script under test: a second and a third stop go to all of it
 tests/check-macos-app.sh date+%s 2
 tests/check-metalfx-report.sh ps 4
 tests/check-metalfx-report.sh sleep 38

@@ -104,7 +104,11 @@ bench_snap_system() {
 			[ "$_sy_k" = thermal ] || _sy_k=perf
 			printf '%s=%s\n' "$_sy_k" "${_sy_w:-unknown}"
 		done
-		_sy_v=$(pmset -g 2> /dev/null | awk '$1 == "lowpowermode" && $2 ~ /^[01]$/ { print $2; exit }') || _sy_v=
+		# "powermode" (0 automatic, 1 low, 2 high) is most likely the line of
+		# a Mac with a High Power Mode: not proven, no output of one was seen
+		_sy_v=$(pmset -g 2> /dev/null | awk '
+			($1 == "lowpowermode" || $1 == "powermode") && $2 ~ /^[0-9]+$/ { n = 1; if ($2 == 1) low = 1 }
+			END { if (n) print low + 0 }') || _sy_v=
 		printf 'lowpower=%s\n' "${_sy_v:-unknown}"
 		bench_identity_words "${BENCH_TMP:?}/snap.words"
 		# ucomm, the kernel's name for the process, set at exec (at most 16

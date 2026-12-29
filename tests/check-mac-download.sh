@@ -250,22 +250,23 @@ echo 'no image' > "$T/text.dmg"
 good=$(shasum -a 256 "$T/good.dmg")
 good=${good%% *}
 # hdiutil, but its image opens late: attach waits, and is ended by Ctrl-C; the
-# image comes as the script has tried to close it by force. Then comes one more
-# Ctrl-C, in the clean-up
+# image comes as the script has tried to close it by force. One more Ctrl-C, in
+# the clean-up, comes only when the image is really open: before that, a script
+# that closes it once would find nothing to leave behind, and m-attach would not
+# be caught
 mkdir "$T/bin" || exit 1
 cat > "$T/bin/hdiutil" <<'END'
 #!/bin/bash
 c=$CHECK_CASE
 case "$* " in
 attach*)
-	(trap '' INT; read -r -t 20 _ <> "$c/late"; /usr/bin/hdiutil "$@"; : > "$c/opened"; echo here > "$c/came") > /dev/null 2>&1 &
-	echo here > "$c/at"
-	read -r -t 20 _ <> "$c/never" ;;
+	(trap '' INT; echo here > "$c/at"; read -r -t 60 _ <> "$c/late"; /usr/bin/hdiutil "$@" && : > "$c/opened"; echo here > "$c/came") > /dev/null 2>&1 &
+	read -r -t 60 _ <> "$c/never" ;;
 *-force\ *)
 	[ ! -e "$c/forced" ] || exec /usr/bin/hdiutil "$@"
 	: > "$c/forced"
 	echo now > "$c/late"
-	read -r -t 20 _ <> "$c/came"
+	read -r -t 60 _ <> "$c/came"
 	kill -INT 0
 	exit 1 ;;
 esac
@@ -419,7 +420,7 @@ def until(what, ready):
 		if select.select([person], [], [], 0.05)[0]:
 			said += os.read(person, 65536)
 os.write(person, b"n\n")
-until("the question", lambda: b"= skip) " in said)
+until("the question", lambda: b"then Return) " in said)
 os.write(person, b"y\n")
 until("the key", lambda: b"Press a key to start." in said and not state()[0] & termios.ECHO)
 os.write(person, b"\x03")
@@ -473,6 +474,7 @@ mutant attach 'PATH=/usr/bin:' "PATH=$T/bin:/usr/bin:"
 mutant m-attach 'rmdir "${work:?}/open" 2> /dev/null && break' 'break' attach
 mutant m-key '	[ -z "$tty" ] || stty "$tty" 2> /dev/null
 ' ''
+mutant m-away 'read -r -t "$patience" a' 'read -r a'
 mutant m-early '		forget
 ' ''
 mutant pipe 'attached=1
@@ -507,6 +509,18 @@ checksum() { setup checksum good; go "$real_script" --automatic "$image" "$data"
 signature() { setup signature good; image=$T/broken.dmg; go "$real_script" --automatic "$image" "$data"; }
 noimage() { setup noimage good; image=$T/text.dmg; go "$real_script" --automatic "$image" "$data"; }
 asked() { setup asked good; printf 'y\nxhello\nn\ns\ny\n' > "$c/answers"; go "$real_script" "$image" "$data" "$sum" < "$c/answers"; }
+notmine() { setup notmine good; printf 'xy\n' > "$c/answers"; go "$real_script" --not-installed "$image" "$data" "$sum" < "$c/answers"; }
+# away CASE SCRIPT: nobody answers, and the input stays open. A script that waits
+# for ever finds it closed after 30 seconds, and $c/waited is there
+away()
+{
+	setup "$1" good
+	(read -r -t 30 _ <> "$c/late" || : > "$c/waited") | {
+		export CHECK_DOWNLOAD_PATIENCE=1
+		go "$2" "$image" "$data" "$sum"
+		echo 1<> "$c/late"
+	}
+}
 # the image has the mark of a download, and the player has allowed the same app,
 # which has none here: the marked copy is never started
 marked()
@@ -569,6 +583,9 @@ together
 also automatic names names
 also automatic m-clean names "$T/m-clean.sh"
 also asked
+also notmine
+also away away "$real_script"
+also away m-away "$T/m-away.sh"
 also stopped m-game "$T/m-game.sh" hangs
 also automatic m-image good "$T/m-image.sh"
 also automatic deep deep
@@ -639,11 +656,21 @@ for n in stopped fork again; do
 	expect "$n" 130 'The check was stopped before its end' 'SKIPPED  a map is drawn: not reached' 'SKIPPED  full screen: not reached' 'PASS     signature'
 done
 expect attach 130 'The check was stopped before its end' 'PASS     checksum' 'SKIPPED  image opens: not reached' 'SKIPPED  signature: not reached'
-[ -e "$T/attach/opened" ] || bad "attach: the image did not come after the signal"
+for n in attach m-attach; do
+	[ -e "$T/$n/opened" ] || bad "$n: the image did not come after the signal"
+done
 ! grep 'stopped before' "$T/good/out/quake2-check.txt" || bad "good: the report says that it was stopped"
 # x is the key that starts the window; hello is no answer, and the question comes again. No key is left for the full screen
 expect asked 1 'PASS     first opening' 'FAIL     picture' 'SKIPPED  sound' 'PASS     mouse and keyboard' 'SKIPPED  controller: no answer' \
 	'SKIPPED  full screen: no key was pressed'
+grep '^Question 5 of 6\. Did the controller' "$T/asked/said" > /dev/null || bad "asked: the questions are not counted"
+grep "^6 short questions: about five minutes" "$T/asked/said" > /dev/null || bad "asked: it does not say how long it takes"
+grep 'nobody is needed' "$T/good/said" > /dev/null || bad "good: it does not say that nobody is needed"
+expect away 0 'SKIPPED  first opening: no answer' 'SKIPPED  controller: no answer' 'SKIPPED  full screen: no key was pressed'
+left_alone() { [ ! -e "$T/$1/waited" ] || { echo "it waits for an answer for ever"; return 1; }; }
+why=$(left_alone away) || bad "away: $why"
+expect notmine 0 'SKIPPED  first opening: --not-installed' 'PASS     picture' 'SKIPPED  sound: no answer'
+grep '^Question 1 of 5\. Did the picture' "$T/notmine/said" > /dev/null || bad "notmine: the questions are not counted"
 grep '^full ' "$T/asked/starts" && bad "asked: the full screen came without a key"
 expect names 1
 why=$(named names) || bad "names: $why"
@@ -691,6 +718,7 @@ caught m-attach left
 caught m-pipe left
 caught m-text left
 caught m-key kept
+caught m-away left_alone
 caught m-early answered
 caught m-deep seen
 removed() { removes "$T/$1.sh"; }

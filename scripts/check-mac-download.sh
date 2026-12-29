@@ -1,7 +1,8 @@
 #!/bin/bash
-# Checks the Mac download of Portmanbeau Quake II on this Mac, in about ten
-# minutes, and writes a short report that you can send back (TASK396,
-# docs/runbook/TASK396.md).
+# Checks the Mac download of Portmanbeau Quake II on this Mac, and writes a
+# short report that you can send back (TASK396, docs/runbook/TASK396.md). It
+# needs a minute or two by itself, and then about five minutes of you. When you
+# do not answer for five minutes, it leaves out the questions that are left.
 #
 # Before you start: open the disk image, drag the app onto Applications and
 # open it there, as "Read me first.txt" in the image says. How that went is a
@@ -14,6 +15,8 @@
 # CHECKSUM     the SHA-256 in the text of the release, 64 characters.
 #              Without it that step is SKIPPED
 # --automatic  in front of them: no questions, and nothing in full screen
+# --not-installed  in front of them: you did not install the app from the image,
+#              so there is no question about that
 #
 # What it does. It looks at the image, copies the app out of it into a
 # temporary folder, and starts that copy a few times, in a window: a map, a
@@ -56,11 +59,17 @@ unset CDPATH GREP_OPTIONS
 name='Portmanbeau Quake II'
 stop() { echo "$*" >&2; exit 2; }
 
-automatic=0
-[ "${1:-}" != --automatic ] || { automatic=1; shift; }
+automatic=0 installed=1
+while :; do
+	case ${1:-} in
+	--automatic) automatic=1; shift ;;
+	--not-installed) installed=0; shift ;;
+	*) break ;;
+	esac
+done
 nl='
 '
-case $# in 2 | 3) ;; *) stop "usage: bash check-mac-download.sh [--automatic] IMAGE.dmg GAMEFOLDER [CHECKSUM]" ;; esac
+case $# in 2 | 3) ;; *) stop "usage: bash check-mac-download.sh [--automatic] [--not-installed] IMAGE.dmg GAMEFOLDER [CHECKSUM]" ;; esac
 [ "$(uname -s)" = Darwin ] || stop "This checks a Mac app, and needs a Mac."
 case "$1$2${HOME:-}${TMPDIR:-}$PWD" in *"$nl"*) stop "A file or folder has a line end in its name. Give it another name first." ;; esac
 [ -f "$1" ] || stop "There is no file $1"
@@ -195,10 +204,12 @@ set +f
 [ -n "$(id -un)" ] && cp "$work/all names" "$work/names" || quit
 
 # clean: standard input without those names, in any letter case, the longest
-# first; one of three letters or less only where it stands alone
+# first; one of three letters or less only where it stands alone. The name of the
+# chip stays, for a person may be called Max. scripts/mac-run.sh takes names and
+# clean out of this file, from the line of the name to the first } alone on one
 clean()
 {
-	tr -d '\000-\010\013-\037\177' | awk '
+	tr -d '\000-\010\013-\037\177' | awk -v chip="$(sysctl -n machdep.cpu.brand_string)" '
 		function alone(s, at, len) {
 			return substr(s, at - 1, at > 1) !~ /[A-Za-z0-9]/ && substr(s, at + len, 1) !~ /[A-Za-z0-9]/
 		}
@@ -210,8 +221,10 @@ clean()
 		}
 		{
 			rest = $0
+			gsub(/Portmanbeau/, "\001", rest); gsub(/portmanbeau/, "\002", rest) # a name in the name of the game stays
 			for (i = 1; i <= n; i++) {
 				out = ""; len = length(word[i])
+				if (chip != "" && len <= length(chip)) gsub(chip, "\003", rest)
 				while (at = index(tolower(rest), word[i])) {
 					put = (len > 3 || alone(rest, at, len)) ? "(" label[i] ")" : substr(rest, at, len)
 					out = out substr(rest, 1, at - 1) put
@@ -219,18 +232,19 @@ clean()
 				}
 				rest = out rest
 			}
+			gsub(/\001/, "Portmanbeau", rest); gsub(/\002/, "portmanbeau", rest); gsub(/\003/, chip, rest)
 			print rest
-		}' "${work:?}/names" - | cut -c 1-300
+		}' "${work:?}/names" -
 }
 # result STATUS STEP DETAIL [LOG]: the last lines of LOG go with a FAIL
 result()
 {
 	{
 		printf '%-8s %s' "$1" "$2"
-		[ -z "$3" ] || printf ': %s' "$(printf '%s\n' "$3" | clean)"
+		[ -z "$3" ] || printf ': %s' "$(printf '%s\n' "$3" | clean | cut -c 1-300)"
 		echo
 		if [ "$1" = FAIL ] && [ -s "${4:-}" ]; then
-			grep -v '^r_md5: ' "$4" | tail -n 20 | clean | sed 's/^/         | /'
+			grep -v '^r_md5: ' "$4" | tail -n 20 | clean | cut -c 1-300 | sed 's/^/         | /'
 		fi
 	} > "${work:?}/result"
 	cat "${work:?}/result"
@@ -269,7 +283,13 @@ write_report()
 
 # ---- the image ------------------------------------------------------------
 
-echo "This takes about ten minutes. Ctrl-C stops it."
+if [ "$automatic" = 1 ]; then
+	echo "This takes a minute or two, and nobody is needed. Ctrl-C stops it."
+else
+	echo "The first minute or two run by themselves. Then you play twice, for a minute each, and answer"
+	echo "$((5 + installed)) short questions: about five minutes of your time. Ctrl-C stops it."
+	echo "A question that waits for five minutes is taken as nobody there, and the rest is left out."
+fi
 echo "macOS keeps a small cache for the app afterwards, as it does for any app."
 echo
 cp "$image" "$work/image/image.dmg" || quit	# opening an image writes into its attributes
@@ -548,14 +568,19 @@ forget()
 	stty -icanon min 0 time 0 && cat > /dev/null
 	stty "$tty"
 }
+# Nobody answers for five minutes: then nobody is there, and no other question
+# waits (scripts/mac-run.sh goes on after this script)
+gone=0 patience=${CHECK_DOWNLOAD_PATIENCE:-300} number=0
 # ask STEP QUESTION
 ask()
 {
 	local a
+	number=$((number + 1))
 	while :; do
+		[ "$gone" = 0 ] || { result SKIPPED "$1" "no answer"; return; }
 		forget
-		printf '\n%s\n(y = yes, n = no, s = skip) ' "$2"
-		read -r a || { echo; result SKIPPED "$1" "no answer"; return; }
+		printf '\nQuestion %s of %s. %s\n(y = yes, n = no, s = skip, then Return) ' "$number" "$((5 + installed))" "$2"
+		read -r -t "$patience" a || { echo; gone=1; continue; }
 		case $a in
 		[Yy]*) result PASS "$1" "the person said yes to: $2"; return ;;
 		[Nn]*) result FAIL "$1" "the person said no to: $2"; return ;;
@@ -566,9 +591,10 @@ ask()
 key()
 {
 	local k
+	[ "$gone" = 0 ] || return 1
 	forget
 	printf '\n%s\n' "$1"
-	read -r -s -n 1 k
+	read -r -s -n 1 -t "$patience" k || { gone=1; return 1; }
 }
 
 if [ "$automatic" = 1 ]; then
@@ -578,10 +604,14 @@ if [ "$automatic" = 1 ]; then
 elif [ -n "$app" ]; then
 	limit=${CHECK_DOWNLOAD_LIMIT:-300}
 	echo
-	echo "Now it is your turn."
-	ask "first opening" "You opened the app in Applications by the steps of the read-me. Did it open in the end, as they say?"
+	echo "Now it is your turn, for about five minutes."
+	if [ "$installed" = 0 ]; then
+		result SKIPPED "first opening" "--not-installed: the app was not installed from this image"
+	else
+		ask "first opening" "You opened the app in Applications by the steps of the read-me. Did it open in the end, as they say?"
+	fi
 	echo 'map base1' | lines play play
-	key "The game opens in a window now, with sound. Walk, look around and shoot, for a minute or two.
+	key "Part 1 of 2. The game opens in a window, with sound. Walk, look around and shoot, for a minute.
 If you have a controller, connect it and try it too. To end: Esc, then Quit, then Y.
 After $((limit / 60)) minutes it ends by itself. Press a key to start." && {
 		# shellcheck disable=SC2086
@@ -593,7 +623,7 @@ After $((limit / 60)) minutes it ends by itself. Press a key to start." && {
 	ask "mouse and keyboard" "Did mouse and keyboard work, for walking, looking, shooting and in the menu?"
 	ask controller "Did the controller work? (s if you have none)"
 	echo 'map base1' | lines full full
-	if key "THE GAME FILLS THE WHOLE SCREEN NEXT. Look at it, press Command-Tab once to leave it and once to come back.
+	if key "Part 2 of 2. THE GAME FILLS THE WHOLE SCREEN NEXT. Look at it, press Command-Tab once to leave it and once to come back.
 Then end it: Esc, then Quit, then Y. After $((limit / 60)) minutes it ends by itself. Press a key when you are ready."; then
 		start full full
 		[ -z "$ended" ] || echo "(The game: $ended.)"
