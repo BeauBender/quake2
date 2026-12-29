@@ -4,15 +4,17 @@
 #
 # It runs both real scripts in a scratch clone, with stand-ins for the build,
 # the image, the download check, the bench harness, the game and the tools that
-# ask about the hardware. The remote is a folder. The commit and push hooks are
-# the repository's own.
+# ask about the hardware. GitHub is a folder, behind a stand-in for git that
+# answers a stranger as GitHub does.
 #   - all well: every case has a result, the size asked for is the one that
 #     the game drew, and the folder of the game may have a blank in its name;
 #   - a planted name and the list of running programs are in no result, and
 #     the lines beside them are;
-#   - the push: "n" sends nothing; "y" makes one commit on one new branch, main
-#     and the checkout stay as they are, and no worktree is left. The same when
-#     the hook refuses the commit, and nothing is sent;
+#   - the push: it goes to the private repository that a file, the checkout's
+#     settings or the person names; a public one, one that cannot be judged and
+#     a name that is none are refused; "n" sends nothing; "y" makes one commit of
+#     the results alone on one new branch, by nobody, and the checkout, the
+#     game's own repository and the other branches stay as they are;
 #   - a case that fails once has a result by its second try; the first case
 #     failing twice ends the speed tests; a later one does not;
 #   - a build that fails, a time that is over and Ctrl-C leave a summary;
@@ -40,11 +42,10 @@ bad() { echo "check-mac-run: $*"; fail=1; }
 # ---- the clone and its stand-ins ------------------------------------------
 
 r=$work/clone bin=$work/bin
-mkdir -p "$r/scripts/bench" "$r/scripts/lib" "$r/tests" "$r/.githooks" "$bin" "$work/my game/baseq2" || exit 1
+mkdir -p "$r/scripts/bench" "$r/scripts/lib" "$bin" "$work/my game/baseq2" || exit 1
 : > "$work/my game/baseq2/pak0.pak"
 cp scripts/mac-run.sh scripts/mac-run-push.sh "$r/scripts/" &&
-	cp scripts/lib/supervise* "$r/scripts/lib/" && cp .githooks/pre-commit .githooks/pre-push "$r/.githooks/" &&
-	cp tests/check-no-tracked-memory.sh tests/check-no-local-identity.sh "$r/tests/" && printf '/build/\n.claude/memory\n.claude/settings.local.json\n' > "$r/.gitignore" || exit 1
+	cp scripts/lib/supervise* "$r/scripts/lib/" && printf '/build/\n.claude/memory\n.claude/settings.local.json\n' > "$r/.gitignore" || exit 1
 stand_in() { cat > "$1" && chmod +x "$1"; }
 stand_in "$r/scripts/release-mac.sh" <<'END'
 #!/bin/bash
@@ -100,6 +101,19 @@ esac
 [ ! -e "$work/slow" ] || { kill -TERM "\$(cat "$work/t/pid")"; read -r -t 20 _ <> "$work/never"; echo > "$work/t/went_on"; }
 case "\$*" in *"vid_highdpiaware 1"*) cat "$work/pixels" ;; *) echo "Drawable size: 150x100" ;; esac
 END
+# me/private is a folder; who asks for it without the person's settings is a stranger, whom $work/stranger answers
+stand_in "$bin/git" <<END
+#!/bin/bash
+g=$(command -v git)
+[ "\${GIT_CONFIG_GLOBAL:-}" != /dev/null ] || { cat "$work/stranger" >&2; exit "\$(cat "$work/stranger.st")"; }
+a=()
+for w in "\$@"; do
+	case \$w in https://github.com/me/private.git | git@github.com:me/private.git) echo "\$w" >> "$work/asked"; w=$work/private ;;
+	*github.com*) echo "no such repository" >&2; exit 128 ;; esac
+	a+=("\$w")
+done
+exec "\$g" "\${a[@]}"
+END
 stand_in "$bin/sleep" < /dev/null
 stand_in "$bin/caffeinate" < /dev/null
 stand_in "$bin/pgrep" <<'END'
@@ -140,6 +154,9 @@ git -c init.defaultBranch=main init -q --bare "$work/remote" && git -C "$work/re
 		git -c user.name=t -c user.email=t@users.noreply.github.com commit -q -m one &&
 		git remote add origin "$work/remote" && git push -q origin HEAD:main
 ) || { echo "check-mac-run: no scratch clone"; exit 1; }
+git clone -q --bare "$work/remote" "$work/private" 2> /dev/null && git -C "$work/private" config maintenance.auto false || exit 1
+stranger() { echo "$1" > "$work/stranger.st"; echo "$2" > "$work/stranger"; } # what GitHub says to one
+stranger 128 "fatal: could not read Username for 'https://github.com': terminal prompts disabled"
 
 # run [NAME=VALUE...] -- ARGUMENT...: mac-run.sh in the clone, from scratch
 run()
@@ -155,8 +172,8 @@ run()
 }
 has() { grep -e "$2" "$1" > /dev/null 2>&1 || { bad "$3: no \"$2\""; tail -n 15 "$1" "$work/said" 2> /dev/null; }; }
 lacks() { ! grep -ri -e "$2" "$1" > /dev/null || bad "$3: \"$2\" is there"; }
-push() { (cd "$r" && printf '%s\n' "$1" | env PATH="$bin:$PATH" ${2:+"$2"} scripts/mac-run-push.sh > "$work/said" 2>&1); }
-branches() { git -C "$work/remote" for-each-ref --format='%(refname)' | wc -l | tr -d ' '; }
+push() { (cd "$r" && printf -- "$1" | env PATH="$bin:$PATH" HOME="$work/me" scripts/mac-run-push.sh > "$work/said" 2>&1); }
+branches() { git -C "$work/private" for-each-ref --format='%(refname)' | wc -l | tr -d ' '; }
 
 # ---- the cases ------------------------------------------------------------
 
@@ -186,32 +203,45 @@ has "$res/runs/stock-1.txt" '^log=/x/(name)/y$' "the names"
 has "$res/summary.txt" '^Portmanbeau Quake II: tests on a real Mac$' "the names"
 has "$res/download.txt" '(name) says hello' "the names"
 
-push n
-[ $? = 1 ] && [ "$(branches)" = 1 ] || bad "n: something was sent"
-# the test of the hook itself: a name in a result that the script did not know
-echo "here is qqhostqq" >> "$res/summary.txt"
-push y YQ2_IDENTITY_TEST_HOST=qqhostqq
-[ $? = 1 ] && [ "$(branches)" = 1 ] || bad "a name in a result: it was sent"
-has "$work/said" "check-no-local-identity: " "a name in a result"
-has "$work/said" "the commit was refused" "a name in a result"
-sed -i '' '/qqhostqq/d' "$res/summary.txt"
+refused() { [ "$1" = 1 ] && [ "$(branches)" = 1 ] || bad "$2: status $1, or something was sent"; has "$work/said" "$3" "$2"; }
+mkdir -p "$work/me/.config/agents"
+push 'me/private\nn\n'; refused $? "n" 'nothing was sent'
+[ -z "$(git -C "$r" config mac-run.results)" ] || bad "n: the name was remembered"
+push '\n'; refused $? "no name" 'no owner/name'
+for w in private me/private/x '../private' '-x/y' 'me/pri vate' 'https://github.com/me/private'; do
+	push "$w\\ny\\n"; refused $? "the name $w" 'no owner/name'
+done
+push 'me/other\ny\n'; refused $? "a repository that is not there" 'does not let you into'
+stranger 0 ""
+push 'me/private\ny\n'; refused $? "a public repository" 'is PUBLIC'
+stranger 128 "fatal: unable to access: Could not resolve host: github.com"
+push 'me/private\ny\n'; refused $? "a network that is down for the question" 'not certain'
+stranger 128 "fatal: could not read Username for 'https://github.com': terminal prompts disabled"
 # a commit that is only here, and a person whose name git knows in every way: neither is sent
 echo mine > "$r/mine" && git -C "$r" add mine && git -C "$r" -c user.name=t -c user.email=t@users.noreply.github.com commit -q -m mine ||
 	bad "no commit of the person's own"
 for k in user author committer; do git -C "$r" config "$k.name" "Jane Doe" && git -C "$r" config "$k.email" jane@example.org; done
-before=$(git -C "$r" rev-parse HEAD; git -C "$r" status --porcelain; git -C "$work/remote" rev-parse main)
+state() { git -C "$r" rev-parse HEAD; git -C "$r" status --porcelain; git -C "$work/remote" for-each-ref; git -C "$work/private" rev-parse main; }
+before=$(state)
 export GIT_AUTHOR_NAME="Jane Doe" GIT_AUTHOR_EMAIL=jane@example.org GIT_COMMITTER_NAME="Jane Doe" GIT_COMMITTER_EMAIL=jane@example.org
-push y || { bad "y: it was not sent"; cat "$work/said"; }
-b=$(git -C "$work/remote" for-each-ref --format='%(refname)' refs/heads/results)
+push 'me/private\ny\n' || { bad "y: it was not sent"; cat "$work/said"; }
 unset GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL GIT_COMMITTER_NAME GIT_COMMITTER_EMAIL
-who=$(git -C "$work/remote" log -1 --format='%an %ae %cn %ce' "$b")
+b=$(git -C "$work/private" for-each-ref --format='%(refname)' refs/heads/quake2-results)
+who=$(git -C "$work/private" log -1 --format='%an %ae %cn %ce' "$b")
 [ "$who" = "Mac test run mac-run@example.invalid Mac test run mac-run@example.invalid" ] || bad "y: the commit is by \"$who\""
-[ "$(branches)" = 2 ] && [ "$b" = "refs/heads/results/mac-$(basename "$res")" ] || bad "y: the branch is \"$b\""
-[ "$(git -C "$work/remote" rev-list --count "main..$b")" = 1 ] || bad "y: not one commit"
-[ "$(git -C "$work/remote" diff --name-only main "$b" | grep -vc "^mac-runs/$(basename "$res")/")" = 0 ] || bad "y: another file was sent"
-[ "$(git -C "$work/remote" ls-tree -r --name-only "$b" mac-runs | wc -l)" -eq "$(find "$res" -type f | wc -l)" ] || bad "y: a result is missing"
-[ "$before" = "$(git -C "$r" rev-parse HEAD; git -C "$r" status --porcelain; git -C "$work/remote" rev-parse main)" ] || bad "y: main or the checkout moved"
-[ "$(git -C "$r" worktree list | wc -l)" -eq 1 ] || bad "y: a worktree is left"
+[ "$(branches)" = 2 ] && [ "$b" = "refs/heads/quake2-results/mac-$(basename "$res")" ] || bad "y: the branch is \"$b\""
+[ "$(git -C "$work/private" rev-list --count "$b")" = 1 ] || bad "y: not one commit alone"
+[ "$(git -C "$work/private" ls-tree -r --name-only "$b" | sed "s,^quake2-mac-runs/$(basename "$res")/,," | sort)" = "$(cd "$res" && find . -type f | sed 's,^\./,,' | sort)" ] ||
+	bad "y: not the results, or more than them"
+[ "$before" = "$(state)" ] || bad "y: the checkout, the game's repository or main moved"
+# the name is known now, by the checkout or by the file, and the way in is the checkout's own
+git -C "$work/private" update-ref -d "$b" && push 'y\n' || bad "a second time: it asked again"
+git -C "$work/private" update-ref -d "$b" && git -C "$r" config --unset mac-run.results
+echo me/private > "$work/me/.config/agents/memory_repo"
+git -C "$r" remote set-url origin git@github.com:some/game.git && : > "$work/asked"
+push 'y\n' || { bad "the file: it was not read"; cat "$work/said"; }
+! grep -v '^git@github.com:' "$work/asked" > /dev/null || bad "ssh: it went in another way"
+git -C "$r" remote set-url origin "$work/remote"
 
 run -- --questions
 has "$work/t/download" '^4 --not-installed$' "--questions"
@@ -312,7 +342,7 @@ rm -f "$work/slow"
 
 for c in 'T_LOCKED=CGSSessionScreenIsLocked|screen is locked' 'T_POWER=Battery Power|battery' 'T_VM=1|virtual machine' \
 	'T_NOXCODE=1|Xcode is missing' 'T_NOMETAL=1|Metal compiler is missing' 'T_RUNNING=1|quake2 is running' \
-	'T_SDK=15.5|Xcode is too old' 'YQ2_IDENTITY_TEST_HOST=usage|could not be sent'; do
+	'T_SDK=15.5|Xcode is too old'; do
 	mkdir -p "$work/precious"
 	run "${c%%|*}" d="$work/precious" --
 	[ -d "$work/precious" ] || bad "${c%%|*}: a folder that a variable of the caller names is gone"

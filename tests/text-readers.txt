@@ -24,10 +24,8 @@ scripts/bench/core/lock.sh|1|for _lu_f in "${BENCH_LOCK_HOLD:?}/$_lu_x".[0-9]*|t
 scripts/capacity-split.sh|1|docs|a label of the cards
 scripts/check-mac-download.sh|1|cp -R "$own" "$work/own/$name.app"|the app that the player installed
 scripts/check-mac-download.sh|1|find -H "$p" -exec ...|the player's own files, by name, size and time
-scripts/mac-run-push.sh|1|cp -R "$run" "$work/tree/mac-runs/$name"|the results of a run
+scripts/mac-run-push.sh|1|cp -R "$run" "$work/repo/quake2-mac-runs/$name"|the results of a run
 scripts/mac-run-push.sh|1|find . -type f|the results of a run, by name
-scripts/mac-run-push.sh|1|git worktree add -q --detach "$work/tree" refs/remotes/origin/main|a tree for one commit of results; no file of it is read
-scripts/mac-run-push.sh|1|git worktree remove --force "${work:?}/tree"|the same tree
 scripts/check-vendored.sh|2|find ...|third_party/
 scripts/ci-checks.sh|1|git diff --no-renames --no-relative --name-only -z 'HEAD^1' HEAD|the names of the changed paths, for the selection of CI
 scripts/ci-select.sh|2|git cat-file blob ...|tests/ci-map.txt and tests/ci-checks.txt

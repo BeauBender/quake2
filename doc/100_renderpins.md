@@ -1028,14 +1028,14 @@ fields are listed in `docs/plans/bench-harness.md` ("Determinism").
 
 `scripts/mac-run.sh` checks the app and times it on a real Mac. It
 builds the disk image and the game, checks the image
-(`scripts/check-mac-download.sh`), and times 22 looks in full screen, at the
+(`scripts/check-mac-download.sh`), and times up to 26 looks in full screen, at the
 size that the game draws on that display. It is not the gate: the checks of
 the GPU that a release needs from a real Mac are step 2 of
 *Making a release* in *doc/070_packaging.md*.
 
 ```sh
 git pull && scripts/mac-run.sh /path/to/quake2     # the folder that holds baseq2/
-scripts/mac-run-push.sh                            # shows the results, asks, and sends them
+scripts/mac-run-push.sh                            # shows the results, asks, and sends them to a private repository
 ```
 
 It needs nobody: the Mac is left alone, plugged in and unlocked. The script
@@ -1045,8 +1045,15 @@ the most important looks come first. With `--questions` a person also plays twic
 says how picture, sound and input were, about five minutes before the speed
 tests. The results are text files
 in `build/mac-run/`, without the names of the Mac and the account. The second
-script puts them on a branch of their own, `results/mac-<date>`, where they are
-public. The self-test is `tests/check-mac-run.sh`.
+script puts them on a branch of their own, `quake2-results/mac-<date>`, in a
+private repository of yours on GitHub: the one that `~/.config/agents/memory_repo`
+names, or else the one that you type the first time. It refuses a repository that
+can be read without signing in. The self-test is `tests/check-mac-run.sh`.
+
+The script also makes the better models and textures of *Textures and models* in a
+scratch folder and times four looks with them (`fine-*`). The detailed models come
+from the re-release of 2023: `rerelease/baseq2/pak0.pak` in the folder of the game,
+or the file after `--rerelease`.
 
 ## Other commands
 

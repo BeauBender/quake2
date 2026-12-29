@@ -92,9 +92,6 @@ pmset -g batt | grep "AC Power" > /dev/null || miss "the Mac runs on its battery
 ! ioreg -n Root -d1 | grep CGSSessionScreenIsLocked > /dev/null || miss "the screen is locked"
 ! pgrep -x quake2 > /dev/null || miss "a quake2 is running: quit it first"
 [ "$(df -g "$top" | awk 'NR == 2 { print $4 }')" -ge 10 ] || miss "less than 10 GB of the disk are free"
-# the push hook looks for this Mac's name in every file: a name such as "mac" is in many
-tests/check-no-local-identity.sh --no-selftest > /dev/null 2>&1 ||
-	miss "the results could not be sent from here: type  tests/check-no-local-identity.sh  to see why. If this Mac's name is a common word, give it another one in System Settings, General, Sharing"
 [ "$bad" = 0 ] || { echo "mac-run: nothing was started" >&2; exit 2; }
 
 . scripts/lib/supervise.sh

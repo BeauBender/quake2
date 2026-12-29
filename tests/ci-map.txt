@@ -301,10 +301,6 @@ harness check-mac-download.sh tests/lib/listed.sh
 harness check-mac-download.sh tests/check-mac-download.sh
 harness check-mac-run.sh scripts/mac-run.sh
 harness check-mac-run.sh scripts/mac-run-push.sh
-harness check-mac-run.sh .githooks/pre-commit
-harness check-mac-run.sh .githooks/pre-push
-harness check-mac-run.sh tests/check-no-tracked-memory.sh
-harness check-mac-run.sh tests/check-no-local-identity.sh
 harness check-mac-run.sh tests/check-mac-run.sh
 
 # TASK310: three checks that run on every change (the fast, fast2 and ios groups)
