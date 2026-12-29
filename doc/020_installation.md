@@ -516,8 +516,8 @@ build and linked statically; see *docs/DEPENDENCIES.md* for what the build
 links. The Metal shaders of
 `ref_metal` are compiled with that compiler (`xcrun metal`);
 `make METAL_SHADERS=no` skips that step and does not need it.
-`METAL_FAST_MATH` sets their math mode: `yes` (the default) is the compiler's fast math, `relaxed` keeps NaNs
-and infinities, `no` is IEEE-safe math; changing it rebuilds
+`METAL_FAST_MATH` sets their math mode: `no` (the default) is IEEE-safe math, `relaxed` is fast math that keeps
+NaNs and infinities, `yes` is the compiler's own default, fast math; changing it rebuilds
 *ref_metal.metallib*.
 
 Clone the source from https://github.com/BeauBender/quake2.git, change
