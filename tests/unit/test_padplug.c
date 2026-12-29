@@ -557,3 +557,52 @@ TEST(padplug_a_name_with_control_characters)
 	T_EQ_STR(IN_PadName("Pro Controller \302\256 \303\251"), "Pro Controller \302\256 \303\251");
 	T_EQ_STR(IN_PadName(NULL), "");
 }
+
+/* FIX552: the example of SDL_GAMECONTROLLERCONFIG for a joystick that SDL does not know: one value in quotes, whose
+   second field is the name, with any printable character in it, first, last and between */
+TEST(padplug_the_example_is_one_quoted_value)
+{
+	static const char start[] = "\nSDL_GAMECONTROLLERCONFIG='1,";
+	static const char end[] = ",leftx:a0,lefty:a1,rightx:a2,righty:a3,back:b1,...'\n";
+
+	for (int c = ' '; c < 0x7f; c++)
+	{
+		const char name[] = {c, 'P', 'a', 'd', ' ', c, '2', c, 0};
+		const char *shown;
+		char trying[64];
+		size_t n;
+
+		tp_reset();
+		tp_plug(name, false);
+		tp_start(false);
+		shown = strstr(tp_said, start);
+		T_CHECK(shown != NULL);
+		shown += strlen(start);
+		n = strcspn(shown, ",:'\"\\\n");
+		T_CHECK(!strncmp(shown + n, end, strlen(end)));
+
+		if (isalnum(c) || c == ' ')
+		{
+			T_CHECK(n == strlen(name) && !strncmp(shown, name, n));
+		}
+
+		/* the other line has the device's own */
+		snprintf(trying, sizeof(trying), "\nTrying joystick 1, '%s'\n", name);
+		T_CHECK(strstr(tp_said, trying) != NULL);
+	}
+
+	tp_reset();
+	tp_plug("Contr\303\264leur", false);
+	tp_start(false);
+	T_CHECK(tp_says("='1,Contr\303\264leur,leftx:a0,"));
+}
+
+/* SDL has no name for it: a slot in Steam's file of virtual gamepads that gives none */
+TEST(padplug_a_joystick_without_a_name)
+{
+	tp_reset();
+	tp_plug(NULL, false);
+	tp_start(false);
+	T_CHECK(strstr(tp_said, "\nTrying joystick 1, ''\n") != NULL);
+	T_CHECK(tp_says("='1,,leftx:a0,"));
+}
