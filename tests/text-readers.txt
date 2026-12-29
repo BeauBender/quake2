@@ -115,11 +115,11 @@ tests/check-mac-download.sh|1|cp -R "$own" "$c/elsewhere/"|a scratch home
 tests/check-mac-download.sh|5|find . -exec stat -f '%N %z %m' {} +|a scratch home
 tests/check-mac-download.sh|1|for p in "${T:?}"/*/|a scratch folder
 tests/check-mac-download.sh|1|for p in "${T:?}"/*/pid|a scratch folder
-tests/check-mac-run.sh|1|find "$res" -type f|a scratch folder
+tests/check-mac-run.sh|1|find -L "$BENCH_Q2_BASEDIR" -type f|the names of a stand-in's game data
+tests/check-mac-run.sh|1|find . -type f|the results in its scratch clone, by name
+tests/check-mac-run.sh|1|git -C "$work/private" ls-tree -r --name-only "$b"|its scratch repository, by name
+tests/check-mac-run.sh|1|git clone -q --bare "$work/remote" "$work/private"|its scratch repository
 tests/check-mac-run.sh|1|for f in "$bin"/*|a scratch folder
-tests/check-mac-run.sh|1|git -C "$r" worktree list|a scratch repository
-tests/check-mac-run.sh|1|git -C "$work/remote" diff --name-only main "$b"|a scratch repository
-tests/check-mac-run.sh|1|git -C "$work/remote" ls-tree -r --name-only "$b" mac-runs|a scratch repository
 tests/check-mac-run.sh|1|grep -ri -e "$2" "$1"|a scratch folder
 tests/check-ref-metal.sh|2|find "$d" -type ...|src/client/refresh/metal
 tests/check-ref-metal.sh|1|find . -type f -exec ...|src/client/refresh/metal, and scratch
