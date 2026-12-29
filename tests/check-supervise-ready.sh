@@ -120,6 +120,10 @@ c_full() {
 c_marker() {
 	rm -f "${tmp:?}/supervise-ready"
 	ledger "$tmp/l" 499 3 7 && says 1 "NOT-READY 499/500 callers 3/3 days 7/7 anomalies 0" --mark && [ ! -e "$tmp/supervise-ready" ] || return 1
+	# nor where the line cannot be printed
+	_ms=0
+	SUPERVISE_LEDGER=$tmp/l bash "$prog" --mark >&- 2> /dev/null || _ms=$?
+	[ "$_ms" -eq 1 ] && [ ! -e "$tmp/supervise-ready" ] || { why="with a closed standard output: status $_ms, or there is a marker"; return 1; }
 	ledger "$tmp/l" 500 3 7 && says 0 READY && [ ! -e "$tmp/supervise-ready" ] || { why="with no --mark there is a marker; ${why:-}"; return 1; }
 	says 0 READY --mark && grep -qx '20[0-9-]*T[0-9:]*Z READY' "$tmp/supervise-ready" || { why="no marker at the first READY; ${why:-}"; return 1; }
 	echo first > "$tmp/supervise-ready" && says 0 READY --mark && [ "$(cat "$tmp/supervise-ready")" = first ] || { why="the marker was written again"; return 1; }
@@ -148,6 +152,7 @@ mutant no-leap calendar 'y % 4 == 0' '0'
 mutant cut-line malformed '< "$ledger" && printf' '< "$ledger" && :'
 mutant days-from-lines days 'days += !day[substr($1, 1, 10)]++' 'days++'
 mutant callers-from-lines callers 'callers += !caller[$2]++' 'callers++'
+mutant exit-after-echo marker '|| :; exit 1' '\&\& exit 1'
 
 # gate: the tree has the script to try as scripts/supervise-ready.sh, and a
 # ledger of its own; its checks and its make are stand-ins

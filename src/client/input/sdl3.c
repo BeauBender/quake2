@@ -3598,6 +3598,13 @@ IN_Controller_Init(qboolean notify_user)
 		}
 
 		const char* joystick_name = SDL_GetJoystickName(joystick);
+
+		/* NULL for a slot in Steam's file of virtual gamepads that gives no name */
+		if (!joystick_name)
+		{
+			joystick_name = "";
+		}
+
 		const size_t name_len = strlen(joystick_name);
 
 		Com_Printf ("Trying joystick %d, '%s'\n", i+1, IN_PadName(joystick_name));
@@ -3616,13 +3623,28 @@ IN_Controller_Init(qboolean notify_user)
 		if (!is_controller)
 		{
 			char joystick_guid[65] = {0};
+			char plain[128];
 			SDL_GUID guid = SDL_GetJoystickGUIDForID(joysticks[i]);
 			SDL_GUIDToString(guid, joystick_guid, 64);
+
+			/* The name is one field of a value in single quotes. The letters and digits of ASCII and -._() stay.
+			   The others, a quote, a comma and the colon of a "hint:" among them, become spaces, as SDL does with
+			   a comma, so the words stay apart; so does each byte from 0x80 up, of which condump writes seven bits
+			   (0xa7 is a quote then). SDL finds a mapping by its GUID, whatever the name is. */
+			Q_strlcpy(plain, IN_PadName(joystick_name), sizeof(plain));
+
+			for (char *c = plain; *c; c++)
+			{
+				if (((byte)*c & 0x80) || (!isalnum((byte)*c) && !strchr("-._()", *c)))
+				{
+					*c = ' ';
+				}
+			}
 
 			Com_Printf ("To identify joystick as Gamepad, provide its config by either:\n"
 				" * Putting 'gamecontrollerdb.txt' file in your game directory.\n"
 				" * Or setting SDL_GAMECONTROLLERCONFIG environment variable. E.g.:\n");
-			Com_Printf ("SDL_GAMECONTROLLERCONFIG='%s,%s,leftx:a0,lefty:a1,rightx:a2,righty:a3,back:b1,...'\n", joystick_guid, IN_PadName(joystick_name));
+			Com_Printf ("SDL_GAMECONTROLLERCONFIG='%s,%s,leftx:a0,lefty:a1,rightx:a2,righty:a3,back:b1,...'\n", joystick_guid, plain);
 		}
 
 		SDL_CloseJoystick(joystick);

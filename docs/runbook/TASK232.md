@@ -46,6 +46,12 @@ A staged fault would stand as an anomaly for ever.
 - `tests/check-supervise-ready.sh` follows the names from `supervise.sh` through `scripts/` and the
   hooks and refuses a check that names one of these scripts and does not set the variable. Sixteen
   name one and start no supervisor; they are listed there.
+- A self-test that a person starts has no check around it. `scripts/pins.sh selftest`, `scripts/ios-sim.sh
+  selftest` (2,448 runs) and `scripts/rt-variations.sh selftest` set the variable to `/dev/null` for
+  themselves, and `scripts/ios-device.sh --selftest` has a tool cache of its own. The card has the callers
+  under "Not to touch": only the entry of their self-test sets the variable. A recording or a run on a
+  simulator is a real use and is in the ledger, and so is the host lock's run around `pins.sh selftest`. No
+  test holds these four to it, or finds a new one.
 - `scripts/lib/gate-env.sh` lets the variable through. Without that line the stand-in checks of
   `tests/check-lane-checks.sh`, which runs a copy of the gate's scripts, are in the machine's ledger.
 
@@ -81,7 +87,8 @@ every version of it on the machine, so `READY` can rest on runs of older code.
 - The card has the gate write the marker. The script does, since it knows where the ledger is.
 - Outside the card's list of files are: `scripts/lib/supervise_group.h` (four lines: signals are sent
   there, and `escaped` has to see to whom); `scripts/lib/gate-env.sh` and the line of
-  `tests/check-ci-parity.sh` that holds its list; one line in each of 25 checks (both above);
+  `tests/check-ci-parity.sh` that holds its list; one line in each of 25 checks and of three self-tests
+  (all above);
   `tests/ci-map.txt`, where a new check needs a group; and the script's row in `docs/README.md`.
 
 ## Limits
