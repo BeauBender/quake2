@@ -79,10 +79,9 @@
 #     sun, common/mtl_rtsky_math.h, and the kernel's mutants of them),
 #     tests/metal/rm_rtptemporal_test.c, RT-primary's temporal accumulation
 #     (common/mtl_rtp_math.h, TASK190 slice 1), with five mutants of the
-#     header it must fail, the history's guards as integer tests of the bit
-#     pattern with seven float-compare mutants (FIX212), the world-pixel
-#     test likewise with three (FIX213), and four pins of
-#     rm_rtptemporal.metal with seven
+#     header it must fail, the bit pattern that the guards read under Metal
+#     (as_type, in two headers, a mutant each; the host tests run the C
+#     branch), and four pins of rm_rtptemporal.metal with seven
 #     mutants, compiled with xcrun metal where it is there,
 #     tests/metal/rm_rtpdenoise_test.c, RT-primary's 5 x 5 filter of that
 #     light (common/mtl_rtpd_math.h, TASK190 slice 2), with five mutants of
@@ -234,6 +233,17 @@
 #     menu_exempt's counts. FIX419: no two rm_*_show functions of the renderer have one body,
 #     and no menu file splits an r_rt_ab spec by hand in the forms segment 10.291 names. Each
 #     with mutants it must refuse.
+# (n) On Darwin: the shaders' math mode (TASK261). The dry run of every build that makes a
+#     ref_metal.metallib (macOS release, debug, app bundle and static; "make ios" for each
+#     IOS_SDK the Makefile names, without that SDK) compiles every .metal file under src/ with
+#     -fmetal-math-mode=safe and no option but those of an allow list (mode_why), and the
+#     Makefile has one recipe that compiles a shader. No file of the renderer holds a pragma
+#     but a clang diagnostic's, or another float control: a pragma beats the command line. Then
+#     the library that (b) built, disassembled: no instruction of it carries a fast-math flag.
+#     And the clamp that gives its low bound for a NaN (mtl_clamp_range) compiles to two
+#     compares and calls no function: the library's max and min are the fast ones in every math
+#     mode, and the host's give that bound too, so the host test cannot tell. Sixteen mutants,
+#     each refused by the very lines it earns.
 set -eu
 cd "$(dirname "$0")/.."
 # a sanitizer's report names no frame, so it never waits for atos (FIX358)
@@ -403,6 +413,8 @@ cco $flags -o "${tmp:?}/obj/k" "${tmp:?}/obj/k.c" && "${tmp:?}/obj/k" || co_st=$
 # compiler, of all that were given). At most $jobs run at a time, the number the build of ref_metal below gives to make.
 jobs=$(sysctl -n hw.ncpu 2>/dev/null || echo 4)
 [ "$jobs" -le 4 ] || jobs=4
+# the math mode the Makefile gives every shader ((n) below), for the compiles of this file
+mtl_math=-fmetal-math-mode=safe
 ml_n=0 ml_text=0 ml_ok=0
 # the compile functions, as they stand in this file
 sed -n '/^[a-z]*_compile() {/,/^}/p' "tests/${0##*/}" > "${tmp:?}/ml.sh"
@@ -427,7 +439,7 @@ mtl_wait() {
 	[ "$ml_n" != 0 ] || return 0
 	(
 		unset MAKEFLAGS GNUMAKEFLAGS MFLAGS MAKEFILES
-		export tmp rm_dir wlo_clean
+		export tmp rm_dir wlo_clean mtl_math
 		make -k -j"$jobs" -f "${tmp:?}/ml.mk" all
 	) > "${tmp:?}/ml.out" 2>&1 || ml_st=$?
 	while [ "$ml_i" != "$ml_n" ]; do
@@ -1232,14 +1244,6 @@ if [ -n "$rtm" ]; then
 	done
 	fi
 	[ "$mskip" = 1 ] || [ "$rtm_mutants" -eq 18 ] || bad "tests/metal/rm_rtmodel_test.c refused $rtm_mutants of the 18 model-light mutants"
-fi
-# slice 2's review: under Metal the colour index's guard reads the bit pattern by as_type, which fast math
-# does not fold (the host test sees only the host's union); the index tests the pattern, not the float
-if [ "$(grep -cxF '#define MTL_RTM_BITS(f) as_type<uint>(f)' "$rm_dir/common/mtl_rtm_math.h")" != 1 ] ||
-	! awk '/^#ifdef __METAL_VERSION__$/ { m = 1; next } m && /^#define MTL_RTM_BITS\(/ { print; exit }' \
-		"$rm_dir/common/mtl_rtm_math.h" | grep -qF 'as_type<uint>(f)' ||
-	[ "$(grep -cxF '	const unsigned u = MTL_RTM_BITS(f);' "$rm_dir/common/mtl_rtm_math.h")" != 1 ]; then
-	bad "common/mtl_rtm_math.h: the colour index under Metal does not test the bit pattern (as_type<uint>)"
 fi
 # slice 2: under Metal the minlight floor's test is s >= 0.1f, gl1's double test s > 0.1 (the host test holds
 # the two the same for every float near 0.1); the host keeps the double test
@@ -5080,7 +5084,7 @@ if [ "$(uname -s)" = Darwin ] && command -v xcrun >/dev/null 2>&1 && xcrun -f me
 	rtd_metal=1
 fi
 rtd_compile() { # <file.metal>: 0 when it compiles as the Makefile compiles rm_rtdenoise.metal
-	xcrun -sdk macosx metal -c -I"$rm_dir" "$1" -o "${tmp:?}/rtd.air" > "${tmp:?}/metal.out" 2>&1
+	xcrun -sdk macosx metal "$mtl_math" -c -I"$rm_dir" "$1" -o "${tmp:?}/rtd.air" > "${tmp:?}/metal.out" 2>&1
 }
 rtd_body() { # <file> <function>: the function's body, its name at the start of a line up to the next "}" in column 0
 	strip "$1" | awk -v fn="$2" '$0 ~ "^" fn "\\(" { b = 1 } b && /^}/ { b = 0 } b { print }' | tr -s ' \t' '  '
@@ -5721,6 +5725,261 @@ else
 	build="ref_metal built"
 fi
 seg 24 "; $build"
+
+# (n) TASK261: fast math is off in every build of ref_metal.metallib, so a float compare written so that a NaN fails
+# means it, and a new kernel has no list or helper to keep to (docs/runbook/TASK261.md). Fast is what the compiler
+# does without an option, so a command that lost its option is as red as one that asks for fast math.
+mode="math mode skipped"
+if [ "$(uname -s)" != Darwin ] || ! command -v make >/dev/null 2>&1; then
+	echo "check-ref-metal: the shaders' math mode skipped: not macOS, or no make"
+else
+	# a tree of links without config.mk, whose settings are this checkout's own
+	mt=${tmp:?}/mode
+	mkdir "$mt" "$mt/sdk"
+	: > "$mt/sdk/SDKSettings.plist"
+	for f in src third_party scripts stuff; do ln -s "$PWD/$f" "$mt/$f"; done
+	cp Makefile "$mt/Makefile"
+	find src -name '*.metal' | sort > "$mt/files"
+	mode_files=$(($(wc -l < "$mt/files")))
+	mode_sdk_names() { # <Makefile>: the SDK of each "ifeq" on $(IOS_SDK), "unread" (a build that fails) for one written otherwise
+		awk '/^[[:space:]]*(else[[:space:]]+)?ifeq.*IOS_SDK[)}]/ {
+				s = $0
+				sub(/^.*ifeq[[:space:]]*[(][$][(]IOS_SDK[)][[:space:]]*,[[:space:]]*/, "", s)
+				sub(/[[:space:]]*[)][[:space:]]*(#.*)?$/, "", s)
+				print (s ~ /^[A-Za-z0-9]+$/) ? s : "unread"
+			}' "$1" | sort -u
+	}
+	mode_sdks=$(mode_sdk_names Makefile)
+	mode_builds="release debug app static"
+	for f in $mode_sdks; do mode_builds="$mode_builds ios-$f"; done
+	# shellcheck disable=SC2086 # a word list
+	set -- $mode_builds
+	mode_n=$#
+	[ "$mode_files" -gt 0 ] || bad "no .metal file was found under src/"
+	[ "$mode_n" -ge 8 ] || bad "$mode_n builds of ref_metal.metallib were found, fewer than the 8 it should ($mode_builds)"
+	mode_runs() { # <Makefile of the tree> <build>...: the dry run of each build, side by side as make's jobs, into <build>.n
+		mode_mk=$1
+		shift
+		printf '.PHONY: all %s\nall: %s\n' "$*" "$*" > "$mt/runs.mk"
+		for f in "$@"; do
+			case $f in
+				release) mode_goal="ref_metal" ;;
+				debug) mode_goal="ref_metal DEBUG=1" ;;
+				app) mode_goal="macos-app" ;;
+				static) mode_goal="client STATIC_MODULES=1" ;;
+				# the commands name the SDK and do not read it, so a host without it proves them too
+				ios-*) mode_goal="ios IOS_SDK=${f#ios-} IOS_SDK_PATH=sdk" ;;
+			esac
+			: > "$mt/$f.n"
+			printf '%s:\n\t@unset MAKEFLAGS GNUMAKEFLAGS MFLAGS; make -n -B -f %s MAKE="make -f %s" METAL_SHADERS=yes %s > %s.n 2> %s.err || echo "mode: %s: make -n failed" >> %s.n\n' \
+				"$f" "$mode_mk" "$mode_mk" "$mode_goal" "$f" "$f" "$f" "$f" >> "$mt/runs.mk"
+		done
+		(unset MAKEFLAGS GNUMAKEFLAGS MFLAGS MAKEFILES; make -C "$mt" -k -j"$jobs" -f runs.mk all) > "$mt/runs.out" 2>&1 || :
+	}
+	# an allow list: -ffp-model=fast, -fno-signed-zeros and others flag the instructions beside the safe mode, and a
+	# response file (@file) hides what it holds, so whatever is not known here is left over and refused
+	mode_why() { # <build>...: one line per shader that a build compiles with other options, or not at all
+		for f in "$@"; do
+			awk -v b="$f" '
+				NR == FNR { want[$0] = 1; next }
+				/^mode: / { print; next }
+				/(^|[ \/])metal( |$)/ {
+					f = o = ""
+					for (i = (($1 == "xcrun") && ($2 == "-sdk") && ($4 == "metal")) ? 5 : 1; i <= NF; i++) {
+						if (($i ~ /^-(c|o|MF)$/) && ($(i + 1) ~ /^[A-Za-z0-9_.\/]/)) {
+							if ($i == "-c") f = $(i + 1)
+							i++
+						} else if (($i != "-MMD") && ($i != "-MP") && ((b != "app") || ($i !~ /^-mmacosx-version-min=[0-9.]+$/))) {
+							o = o " " $i
+							if ($i ~ /[.]metal$/) f = $i
+						}
+					}
+					if (f !~ /[.]metal$/) next
+					seen[f] = 1
+					if (o != " -fmetal-math-mode=safe")
+						print "mode: " b ": " f " is compiled with" (o == "" ? " no math option, which is fast" : o)
+				}
+				END { for (f in want) if (!(f in seen)) print "mode: " b ": " f " is not compiled" }' "$mt/files" "$mt/$f.n" 2>&1
+		done | sort
+	}
+	mode_recipes() { # <Makefile>: a line when it does not hold one recipe line that compiles a shader
+		f=$(grep -cE '^	.*[[:space:]/]metal[[:space:]]+[-$@"]' "$1") || :
+		[ "$f" = 1 ] || echo "mode: $f recipe lines compile a shader, not the 1 whose options this check reads"
+	}
+	mode_text() { # <directory>: a line for each line under it that holds a pragma, but a clang diagnostic's, or a float control
+		(cd "$1" && find . -type f -exec grep -nE '[Pp]ragma|float_control|FP_CONTRACT' /dev/null {} +) |
+			grep -vE '^[^:]*:[0-9]+:[[:space:]]*#[[:space:]]*pragma clang diagnostic (push|pop|ignored "-W[a-z-]+")[[:space:]]*$' |
+			sed 's|^\./|mode: |' | sort
+	}
+	# shellcheck disable=SC2086 # a word list
+	mode_runs Makefile $mode_builds
+	# shellcheck disable=SC2086 # a word list
+	{ mode_why $mode_builds; mode_recipes Makefile; } > "$mt/why"
+	if [ -s "$mt/why" ]; then
+		cat "$mt/why"
+		tail -n 3 "$mt"/*.err
+		bad "a build of ref_metal.metallib does not compile every shader with fast math off (METAL_FAST_MATH=no, the Makefile's default)"
+	fi
+	# a pragma may leave no trace in the library (a guard that folds to a constant), or be under an #if of a platform whose library is not read
+	mode_text "$rm_dir" > "$mt/why"
+	if [ -s "$mt/why" ]; then
+		cat "$mt/why"
+		bad "a file under $rm_dir sets how its floats are computed, or holds a pragma that is not known here"
+	fi
+	mode_mut=0 mode_due=13
+	mode_refused() { # <mutant>: the check says of it what $mt/want holds, and nothing else
+		if [ -s "$mt/want" ] && cmp -s "$mt/why" "$mt/want"; then
+			mode_mut=$((mode_mut + 1))
+		else
+			diff "$mt/want" "$mt/why" | head -n 10
+			bad "the math mode mutant ($1) is not refused by its own lines"
+		fi
+	}
+	mode_all() { # <build> [<options>]: a line for each file
+		sed "s|.*|mode: $1: & is compiled with ${2:-no math option, which is fast}|" "$mt/files"
+	}
+	if [ "$mskip" != 1 ]; then
+		# the default put back
+		sed 's/^METAL_FAST_MATH:=no$/METAL_FAST_MATH:=yes/' Makefile > "$mt/Makefile.default"
+		# one build: the bundle's shaders lose the mode as they get their system version
+		sed 's/^REFMETAL_MATH_FLAGS += \$(MACOS_MIN_FLAGS)$/REFMETAL_MATH_FLAGS := $(MACOS_MIN_FLAGS)/' Makefile > "$mt/Makefile.app"
+		# the iOS builds: flags of their own
+		awk '{ print } $0 == "METAL_SDK := $(IOS_SDK)" { print "override REFMETAL_MATH_FLAGS :=" }' Makefile > "$mt/Makefile.ios"
+		# one file
+		{ cat Makefile; echo "\$(BUILDDIR)/ref_metal/$rm_dir/rm_rtsun.air : REFMETAL_MATH_FLAGS += -ffast-math"; } > "$mt/Makefile.file"
+		# a file that no library holds
+		grep -v '/rm_rtdir\.air ' Makefile > "$mt/Makefile.unlisted"
+		# a recipe that no build above runs
+		{ cat Makefile; printf 'other.air:\n\txcrun -sdk macosx metal -c x.metal -o $@\n'; } > "$mt/Makefile.recipe"
+		{ cat Makefile; printf 'other.air:\n\txcrun metal -c x.metal -o $@\n'; } > "$mt/Makefile.bare"
+		# an option beside the safe mode that is no math option by its name: the bundle's shaders, and the iOS builds'
+		sed 's/^REFMETAL_MATH_FLAGS += \$(MACOS_MIN_FLAGS)$/& -ffp-model=fast/' Makefile > "$mt/Makefile.model-app"
+		awk '{ print } $0 == "METAL_SDK := $(IOS_SDK)" { print "override REFMETAL_MATH_FLAGS := -fmetal-math-mode=safe -ffp-model=fast" }' \
+			Makefile > "$mt/Makefile.model-ios"
+		# options in a file
+		{ cat Makefile; echo "REFMETAL_MATH_FLAGS += @flags"; } > "$mt/Makefile.response"
+		# a fifth SDK, its condition without the space, with flags of its own
+		awk '$0 == "else ifeq ($(IOS_SDK), xrsimulator)" { print "else ifeq ($(IOS_SDK),watchsimulator)\noverride REFMETAL_MATH_FLAGS :=" } { print }' \
+			Makefile > "$mt/Makefile.fifth"
+		for m in default app ios file unlisted recipe bare model-app model-ios response fifth; do
+			! cmp -s Makefile "$mt/Makefile.$m" || bad "the math mode mutant ($m) changed nothing"
+			case $m in
+				default) set -- release; mode_all release ;;
+				app) set -- app release; mode_all app ;;
+				ios) set -- ios-iphoneos release; mode_all ios-iphoneos ;;
+				file) set -- static; echo "mode: static: $rm_dir/rm_rtsun.metal is compiled with -fmetal-math-mode=safe -ffast-math" ;;
+				unlisted) set -- debug; echo "mode: debug: $rm_dir/rm_rtdir.metal is not compiled" ;;
+				recipe | bare) set --; echo "mode: 2 recipe lines compile a shader, not the 1 whose options this check reads" ;;
+				model-app) set -- app release; mode_all app "-fmetal-math-mode=safe -ffp-model=fast" ;;
+				model-ios)
+					set --
+					for f in $mode_sdks; do set -- "$@" "ios-$f"; mode_all "ios-$f" "-fmetal-math-mode=safe -ffp-model=fast"; done ;;
+				response) set -- release; mode_all release "-fmetal-math-mode=safe @flags" ;;
+				fifth)
+					set --
+					for f in $(mode_sdk_names "$mt/Makefile.fifth"); do set -- "$@" "ios-$f"; done
+					mode_all ios-watchsimulator ;;
+			esac > "$mt/want"
+			[ $# = 0 ] || mode_runs "Makefile.$m" "$@"
+			{ mode_why "$@"; mode_recipes "$mt/Makefile.$m"; } > "$mt/why"
+			mode_refused "$m"
+		done
+		# a NaN test that a pragma in its function lets the compiler fold away: the library holds no instruction that shows it
+		mkdir "$mt/folded" "$mt/ios"
+		sed 's/^#define MTL_RTAO_MATH_H$/&\
+static int rtao_nan(float f) {\
+#pragma METAL fp math_mode(fast)\
+	return f != f; }/; s/^#define MTL_RTAO_ISNAN isnan$/#define MTL_RTAO_ISNAN rtao_nan/' "$rm_dir/common/mtl_rtao_math.h" > "$mt/folded/a.h"
+		# a pragma that the macOS library does not hold
+		sed '1s/^/#if __is_target_os(ios)\
+#pragma METAL fp math_mode(fast)\
+#endif\
+/' "$rm_dir/common/mtl_rtd_math.h" > "$mt/ios/a.h"
+		for m in folded ios; do
+			f=$(grep -n '^#pragma METAL fp math_mode(fast)$' "$mt/$m/a.h") || bad "the math mode mutant ($m) changed nothing"
+			echo "mode: a.h:$f" > "$mt/want"
+			mode_text "$mt/$m" > "$mt/why"
+			mode_refused "$m, by its text"
+		done
+	fi
+	mode="no pragma sets the math mode, fast math off in $mode_files shaders of $mode_n builds"
+
+	lib_why() { # <library>: one line per function that holds an instruction with a fast-math flag
+		if ! xcrun -sdk macosx metal-objdump -d "$1" > "$mt/dis" 2>&1; then
+			echo "mode: metal-objdump cannot read ${1##*/}"
+			return
+		fi
+		awk '/^define / { n++; f = $0; sub(/[(].*/, "", f); sub(/.*@/, "", f); next }
+			/^[[:space:]]/ && / (fast|nnan|ninf|nsz|arcp|contract|afn|reassoc) / && !(f in hit) { hit[f] = 1; print "mode: " f " holds fast-math instructions" }
+			END { if (!n) print "mode: the library holds no function" }' "$mt/dis" | sort
+	}
+	mode_lib=${tmp:?}/tree/release/ref_metal.metallib
+	if [ ! -s "$mode_lib" ] || ! xcrun -sdk macosx -f metal-objdump >/dev/null 2>&1; then
+		[ "${CHECK_REF_METAL_REQUIRE:-0}" != 1 ] || bad "CHECK_REF_METAL_REQUIRE=1 and the built library cannot be read: no ref_metal.metallib (${skip:-the build failed}) or no metal-objdump"
+		echo "check-ref-metal: the math mode of the built library skipped: no ref_metal.metallib (${skip:-the build failed}) or no metal-objdump"
+	else
+		lib_why "$mode_lib" > "$mt/why"
+		mode="$mode and in the $(grep -c '^define ' "$mt/dis") functions of the built library"
+		if [ -s "$mt/why" ]; then
+			cat "$mt/why"
+			bad "ref_metal.metallib, as built, holds fast-math instructions"
+		fi
+		clamp_why() { # <the directory that holds common/>: what mtl_clamp_range compiles to, when it is not two compares and no call
+			printf '%s\n' '#include <metal_stdlib>' 'using namespace metal;' '#include "common/mtl_shader_math.h"' \
+				'kernel void clamp_probe(device float *f [[buffer(0)]]) { f[0] = mtl_clamp_range(f[1], f[2], f[3]); }' > "$mt/clamp.metal"
+			if ! xcrun -sdk macosx metal "$mtl_math" -S -emit-llvm -I"$1" "$mt/clamp.metal" -o "$mt/clamp.ll" > "$mt/clamp.out" 2>&1; then
+				cat "$mt/clamp.out"
+				echo "mode: mtl_clamp_range does not compile"
+				return
+			fi
+			awk '/^[[:space:]].* call / { f = $0; sub(/^[^@]*@/, "", f); sub(/[(].*/, "", f); print "mode: mtl_clamp_range calls " f }
+				/^[[:space:]].* fcmp / { n++ }
+				END { if (n != 2) print "mode: mtl_clamp_range holds " n + 0 " float compares, not 2" }' "$mt/clamp.ll" | sort
+		}
+		clamp_why "$rm_dir" > "$mt/why"
+		if [ -s "$mt/why" ]; then
+			cat "$mt/why"
+			bad "mtl_clamp_range counts on more than compares for a NaN"
+		fi
+		mode="$mode, mtl_clamp_range two compares"
+		# the library again with one file fast: by a pragma in a header it reaches, which no command line shows, and by its option
+		if [ "$mskip" != 1 ]; then
+		mode_due=16
+		for m in pragma option; do
+			cp "$rm_dir/rm_rtwdenoise.metal" "$mt/one.metal"
+			cp -R "$rm_dir/common" "$mt/"
+			o=-fmetal-math-mode=fast
+			if [ "$m" = pragma ]; then
+				o=$mtl_math
+				{ echo "#pragma METAL fp math_mode(fast)"; cat "$rm_dir/common/mtl_rtd_math.h"; } > "$mt/common/mtl_rtd_math.h"
+			fi
+			# shellcheck disable=SC2046 # a word list: the build's own objects
+			if ! xcrun -sdk macosx metal "$o" -c -I"$rm_dir" "$mt/one.metal" -o "$mt/one.air" > "$mt/one.out" 2>&1 ||
+				! xcrun -sdk macosx metallib "$mt/one.air" -o "$mt/one.metallib" >> "$mt/one.out" 2>&1 ||
+				! xcrun -sdk macosx metallib $(find "${tmp:?}/tree/build/release/ref_metal" -name '*.air' ! -name rm_rtwdenoise.air) "$mt/one.air" \
+					-o "$mt/all.metallib" >> "$mt/one.out" 2>&1; then
+				cat "$mt/one.out"
+				bad "the math mode mutant ($m) does not build, so it tests nothing"
+				continue
+			fi
+			# what the whole library is refused for is that file's functions
+			lib_why "$mt/one.metallib" > "$mt/want"
+			lib_why "$mt/all.metallib" > "$mt/why"
+			mode_refused "$m"
+		done
+		# the clamp by the library's max and min again
+		sed 's/^	return (v > lo) ? ((v < hi) ? v : hi) : lo;$/	return fmin(fmax(v, lo), hi);/' \
+			"$rm_dir/common/mtl_shader_math.h" > "$mt/common/mtl_shader_math.h"
+		! cmp -s "$rm_dir/common/mtl_shader_math.h" "$mt/common/mtl_shader_math.h" || bad "the math mode mutant (fmax) changed nothing"
+		printf 'mode: mtl_clamp_range %s\n' "calls air.fast_fmax.f32" "calls air.fast_fmin.f32" "holds 0 float compares, not 2" > "$mt/want"
+		clamp_why "$mt" > "$mt/why"
+		mode_refused fmax
+		fi
+	fi
+	[ "$mskip" = 1 ] || [ "$mode_mut" = "$mode_due" ] || bad "the math mode check refused $mode_mut of its $mode_due mutants by their own lines"
+	mode="$mode, $mode_mut mutants refused by their own lines"
+fi
+seg 24.5 "; $mode"
 
 # (f3) TASK196 HD6: the ray-traced light's limit. At r_hdr 0 it is exactly 1 and every light texture is
 # RGBA16Unorm; under r_hdr 1 it is RM_HDR_LIGHT_MAX and they are RGBA16Float.
@@ -6567,138 +6826,28 @@ for m in reset count mix bad pass; do
 done
 fi
 [ "$mskip" = 1 ] || [ "$rtp_mutants" = 5 ] || bad "the RT-primary temporal test refused $rtp_mutants of its 5 header mutants"
-# The history's guards under fast math (FIX212): the Metal shaders build with fast math, which may fold a
-# float compare that is meant to fail for a NaN (fcmp fast, nnan), so every NaN and range guard of the temporal
-# history and the light clamp tests the float's bit pattern as an integer (MTL_RTT_BITS, as mtl_rtm_index1
-# does), and the headers' code holds no float compare of those guards. Pinned as text on the two headers
-# (comments and literals blanked): the bit-pattern macro under Metal and on the host, each guard's integer
-# form once, and none of the float compares they replaced; then each pin against a mutant that restores
-# the float compare, which must still compile as C (the host test builds it) and be refused.
-rtg_files="common/mtl_rtt_math.h common/mtl_rtp_math.h"
-rtg_ok() { # <rtt header> <rtp header>: 0 when both hold the integer forms and no float compare of a guard
-	rgt=$1 rgp=$2
-	[ "$(grep -cxF '#define MTL_RTT_BITS(f) as_type<uint>(f)' "$rgt")" = 1 ] &&
-		[ "$(grep -cxF '#define MTL_RTT_BITS(f) mtl_rtt_bits(f)' "$rgt")" = 1 ] &&
-		[ "$(strip "$rgt" | grep -cF 'const unsigned u = MTL_RTT_BITS(')" -ge 5 ] &&
-		[ "$(strip "$rgt" | grep -cF 'return (u <= MTL_RTT_BITS_INF) || (u == MTL_RTT_SIGN);')" = 1 ] &&
-		[ "$(strip "$rgt" | grep -cF 'return (u <= MTL_RTT_BITS(lim)) || (u == MTL_RTT_SIGN);')" = 1 ] &&
-		[ "$(strip "$rgt" | grep -cF 'return (u >= MTL_RTT_BITS_1) && (u <= MTL_RTT_BITS_INF);')" = 1 ] &&
-		[ "$(strip "$rgt" | grep -cF 'return (u != 0u) && (u <= MTL_RTT_BITS_INF);')" = 1 ] &&
-		[ "$(strip "$rgt" | grep -cF 'return (ad <= MTL_RTT_BITS_INF) && (t <= MTL_RTT_BITS_INF) && (ad <= t);')" = 1 ] &&
-		[ "$(strip "$rgt" | grep -cF 'if (!mtl_rtt_atleast1(hcount))')" = 1 ] &&
-		[ "$(strip "$rgt" | grep -cF 'if (rejected || !mtl_rtt_atleast1(hcount))')" = 1 ] &&
-		[ "$(strip "$rgt" | grep -cF 'if (rejected || !mtl_rtt_atleast1(hcount) || !mtl_rtt_positive(alpha))')" = 1 ] &&
-		[ "$(strip "$rgt" | grep -cF 'if (!(mtl_rtt_nonneg(hx) && mtl_rtt_nonneg(hy) && mtl_rtt_below(hx, (float)w) && mtl_rtt_below(hy, (float)h)))')" = 1 ] &&
-		[ "$(strip "$rgp" | grep -cF 'return mtl_rtt_within(v, lim);')" = 1 ] &&
-		[ "$(strip "$rgp" | grep -cF 'if (!mtl_rtt_nonneg(v))')" = 1 ] &&
-		[ "$(strip "$rgp" | grep -cF 'mtl_rtt_atmost_max(h.a)')" = 1 ] &&
-		! { strip "$rgt"; strip "$rgp"; } | grep -qE '(>= 0\.0f|> 0\.0f|>= 1\.0f|<= 1\.0f|> 1\.0f|<= tol|<= MTL_RTT_COUNT_MAX|isnan|isfinite)'
+# The bit pattern under Metal (TASK191 slice 2, FIX212): the guards of the history and the colour index of a
+# model's light read a float's bits through a macro, which is as_type under Metal and a union in C. The host
+# tests run the guards whole, but in the C branch, so the Metal branch is pinned as text: as_type, not a
+# conversion, which compiles too. No math mode makes up for a wrong one. A mutant of each header.
+bits_ok() { # <header> <macro>: 0 when the macro is as_type, and is that under Metal
+	[ "$(grep -cxF "#define $2(f) as_type<uint>(f)" "$1")" = 1 ] &&
+		awk -v d="#define $2(f)" '/^#ifdef __METAL_VERSION__$/ { m = 1; next } m && index($0, d) == 1 { print; exit }' "$1" |
+		grep -qF 'as_type<uint>(f)'
 }
-rtg_mutants=0 rtg_pin=""
-if rtg_ok "$rm_dir/common/mtl_rtt_math.h" "$rm_dir/common/mtl_rtp_math.h"; then
-	rtg_pin=1
-else
-	bad "common/mtl_rtt_math.h and common/mtl_rtp_math.h: a guard of the temporal history is not the integer test of the float's bit pattern (FIX212), or holds a float compare"
-fi
-if [ "$mskip" != 1 ]; then
-for m in bits clamp light depth empty alpha reproject; do
-	rtp_tree "${tmp:?}/rtpm"
-	t=${tmp:?}/rtpm/src/client/refresh/metal/common/mtl_rtt_math.h
-	p=${tmp:?}/rtpm/src/client/refresh/metal/common/mtl_rtp_math.h
-	case $m in
-		bits) sed 's/^#define MTL_RTT_BITS(f) as_type<uint>(f)$/#define MTL_RTT_BITS(f) ((uint)(f))/' "$rm_dir/common/mtl_rtt_math.h" > "$t" ;;
-		clamp) sed 's/if (!mtl_rtt_nonneg(v))/if (!(v >= 0.0f))/' "$rm_dir/common/mtl_rtp_math.h" > "$p" ;;
-		light) sed 's/return mtl_rtt_within(v, lim);/return (v >= 0.0f) \&\& (v <= lim);/' "$rm_dir/common/mtl_rtp_math.h" > "$p" ;;
-		depth) sed 's/(ad <= t);/(ad <= t) \&\& (d <= tol) \&\& (-d <= tol);/' "$rm_dir/common/mtl_rtt_math.h" > "$t" ;;
-		empty) sed 's/!mtl_rtt_atleast1(hcount)/!(hcount >= 1.0f)/' "$rm_dir/common/mtl_rtt_math.h" > "$t" ;;
-		alpha) sed 's/!mtl_rtt_positive(alpha)/!(alpha > 0.0f)/' "$rm_dir/common/mtl_rtt_math.h" > "$t" ;;
-		reproject) sed 's/if (!(mtl_rtt_nonneg(hx) && mtl_rtt_nonneg(hy) && mtl_rtt_below(hx, (float)w) && mtl_rtt_below(hy, (float)h)))/if (!((hx >= 0.0f) \&\& (hy >= 0.0f) \&\& (hx < (float)w) \&\& (hy < (float)h)))/' "$rm_dir/common/mtl_rtt_math.h" > "$t" ;;
-	esac
-	if cmp -s "$rm_dir/common/mtl_rtt_math.h" "$t" && cmp -s "$rm_dir/common/mtl_rtp_math.h" "$p"; then
-		bad "the guard mutant ($m) changed nothing"
-	elif ! rtp_build "${tmp:?}/rtpm"; then
-		cat "${tmp:?}/cc.out"
-		bad "the guard mutant ($m) does not compile, so it tests nothing"
-	elif rtg_ok "$t" "$p"; then
-		bad "the integer-form pin of the history's guards passes its mutant ($m)"
-	else
-		rtg_mutants=$((rtg_mutants + 1))
+bits_mut=0
+for m in mtl_rtt_math.h:MTL_RTT_BITS mtl_rtm_math.h:MTL_RTM_BITS; do
+	if ! bits_ok "$rm_dir/common/${m%:*}" "${m#*:}"; then
+		bad "common/${m%:*}: ${m#*:} under Metal is not the float's bit pattern (as_type<uint>)"
+	elif [ "$mskip" != 1 ]; then
+		sed "s/^#define ${m#*:}(f) as_type<uint>(f)\$/#define ${m#*:}(f) ((uint)(f))/" "$rm_dir/common/${m%:*}" > "${tmp:?}/bits.h"
+		if cmp -s "$rm_dir/common/${m%:*}" "${tmp:?}/bits.h" || bits_ok "${tmp:?}/bits.h" "${m#*:}"; then
+			bad "the pin of ${m#*:} passes its mutant (a conversion in place of as_type)"
+		else
+			bits_mut=$((bits_mut + 1))
+		fi
 	fi
 done
-fi
-[ "$mskip" = 1 ] || [ "$rtg_mutants" = 7 ] || bad "the history's guard pin refused $rtg_mutants of its 7 mutants"
-# The world-pixel test under fast math (FIX213), FIX212's pin extended: mtl_rtp_world's depth and normal
-# alpha tests are integer tests of the bit pattern (mtl_rtp_below1 and mtl_rtp_above_half, beside it in
-# common/mtl_rtp_math.h), so a NaN depth or normal alpha is not a world pixel however fast math folds a
-# float compare, and the header holds no float compare of either. Pinned as text (comments and literals
-# blanked); each pin that fails prints its own line. Each mutant restores a float compare: it must compile
-# as C and pass the host test (without fast math the compare gives the same answers, so only the pin can
-# see it), and it must be refused by the very line it breaks, not by a failure alone.
-rtw_why() { # <rtp header>: one line per pin it fails, none when it holds
-	rwp=$1
-	[ "$(strip "$rwp" | grep -cF 'return (mat == MTL_GB_MAT_WORLD) && mtl_rtp_below1(depth) && mtl_rtp_above_half(normal_a);')" = 1 ] ||
-		echo "rtw: mtl_rtp_world is not the material and the integer tests mtl_rtp_below1 and mtl_rtp_above_half"
-	[ "$(strip "$rwp" | grep -cE '^#define MTL_RTP_BITS_HALF 0x3f000000u *$')" = 1 ] ||
-		echo "rtw: MTL_RTP_BITS_HALF is not the pattern of 0.5f"
-	[ "$(strip "$rwp" | grep -cF 'const unsigned u = MTL_RTT_BITS(f);')" = 2 ] ||
-		echo "rtw: mtl_rtp_below1 and mtl_rtp_above_half do not each read the bit pattern"
-	[ "$(strip "$rwp" | grep -cF 'return (u < MTL_RTT_BITS_1) || ((u >= MTL_RTT_SIGN) && (u <= (MTL_RTT_SIGN | MTL_RTT_BITS_INF)));')" = 1 ] ||
-		echo "rtw: mtl_rtp_below1 is not the integer test of depth < 1"
-	[ "$(strip "$rwp" | grep -cF 'return (u > MTL_RTP_BITS_HALF) && (u <= MTL_RTT_BITS_INF);')" = 1 ] ||
-		echo "rtw: mtl_rtp_above_half is not the integer test of normal alpha > 0.5"
-	if strip "$rwp" | grep -qE '< *1\.0f|1\.0f *>'; then
-		echo "rtw: a float compare of the depth (< 1.0f)"
-	fi
-	if strip "$rwp" | grep -qE '> *0\.5f|0\.5f *<'; then
-		echo "rtw: a float compare of the normal alpha (> 0.5f)"
-	fi
-	return 0
-}
-rtw_mutants=0 rtw_pin=""
-rtw_why "$rm_dir/common/mtl_rtp_math.h" > "${tmp:?}/rtw.out"
-if [ -s "${tmp:?}/rtw.out" ]; then
-	cat "${tmp:?}/rtw.out"
-	bad "common/mtl_rtp_math.h: the world-pixel test is not the integer test of the float's bit pattern (FIX213), or holds a float compare"
-else
-	rtw_pin=1
-fi
-if [ "$mskip" != 1 ]; then
-for m in world worlddepth worldnormal; do
-	rtp_tree "${tmp:?}/rtpm"
-	p=${tmp:?}/rtpm/src/client/refresh/metal/common/mtl_rtp_math.h
-	case $m in
-		world)
-			sed 's/return (mat == MTL_GB_MAT_WORLD) \&\& mtl_rtp_below1(depth) \&\& mtl_rtp_above_half(normal_a);/return (mat == MTL_GB_MAT_WORLD) \&\& (depth < 1.0f) \&\& (normal_a > 0.5f);/' \
-				"$rm_dir/common/mtl_rtp_math.h" > "$p"
-			want="rtw: a float compare of the depth (< 1.0f)|rtw: a float compare of the normal alpha (> 0.5f)" ;;
-		worlddepth)
-			sed 's/mtl_rtp_below1(depth)/(depth < 1.0f)/' "$rm_dir/common/mtl_rtp_math.h" > "$p"
-			want="rtw: a float compare of the depth (< 1.0f)" ;;
-		worldnormal)
-			sed 's/mtl_rtp_above_half(normal_a)/(normal_a > 0.5f)/' "$rm_dir/common/mtl_rtp_math.h" > "$p"
-			want="rtw: a float compare of the normal alpha (> 0.5f)" ;;
-	esac
-	rtw_why "$p" > "${tmp:?}/rtw.out"
-	rtw_lost=""
-	old_ifs=$IFS IFS='|'
-	for w in $want; do
-		grep -qxF "$w" "${tmp:?}/rtw.out" || rtw_lost=1
-	done
-	IFS=$old_ifs
-	if cmp -s "$rm_dir/common/mtl_rtp_math.h" "$p"; then
-		bad "the world-pixel mutant ($m) changed nothing"
-	elif ! rtp_run "${tmp:?}/rtpm"; then
-		cat "${tmp:?}/cc.out" "${tmp:?}/out"
-		bad "the world-pixel mutant ($m) does not compile or fails the host test, so it is not the float compare it restores"
-	elif [ -n "$rtw_lost" ]; then
-		cat "${tmp:?}/rtw.out"
-		bad "the world-pixel pin does not refuse its mutant ($m) by its own line ($want)"
-	else
-		rtw_mutants=$((rtw_mutants + 1))
-	fi
-done
-fi
-[ "$mskip" = 1 ] || [ "$rtw_mutants" = 3 ] || bad "the world-pixel pin refused $rtw_mutants of its 3 mutants by their own lines"
 # The kernel, rm_rtptemporal.metal, pinned as text: the reprojection with the motion vector as the
 # G-buffer wrote it (mutants: its sign flipped, no motion read), the view's reset and the material
 # reaching the rule (mutants: the reset not passed, a material compared with itself), no lightmap
@@ -6713,7 +6862,7 @@ if [ "$(uname -s)" = Darwin ] && command -v xcrun >/dev/null 2>&1 && xcrun -f me
 	rtp_metal=1
 fi
 rtp_compile() { # <file.metal>: 0 when it compiles as the Makefile compiles rm_rtptemporal.metal
-	xcrun -sdk macosx metal -c -I"$rm_dir" "$1" -o "${tmp:?}/rtp.air" > "${tmp:?}/metal.out" 2>&1
+	xcrun -sdk macosx metal "$mtl_math" -c -I"$rm_dir" "$1" -o "${tmp:?}/rtp.air" > "${tmp:?}/metal.out" 2>&1
 }
 rtp_body() { # <file>: rm_rtp_temporal's code, comments and literals blanked, whitespace squeezed
 	strip "$1" | awk '/^rm_rtp_temporal\(/ { b = 1 } b && /^}/ { b = 0 } b { print }' | tr -s ' \t' '  '
@@ -6790,7 +6939,7 @@ if [ "$(grep -cF 'rmb_rtdir_temporal(RM_RTT_ViewFor(view), (unsigned long)w, (un
 	! grep -qF 'src/client/refresh/metal/rm_rtptemporal.air' Makefile; then
 	bad "the RT-primary accumulation is not stepped by rm_rtdirscene.c or not linked into ref_metal.metallib"
 fi
-seg 7.7 "; RT-primary temporal ${rtp:-host test}, $rtp_mutants rule mutants, ${rtg_pin:+history guards as integer tests with $rtg_mutants float-compare mutants refused,}${rtw_pin:+ the world-pixel test as integer tests with $rtw_mutants float-compare mutants refused by their own lines,} $rtp_kpins kernel pins with $rtp_kmut kernel mutants refused${rtp_metal:+ and compiled}"
+seg 7.7 "; RT-primary temporal ${rtp:-host test}, $rtp_mutants rule mutants, the bit pattern under Metal in 2 headers with $bits_mut mutants refused, $rtp_kpins kernel pins with $rtp_kmut kernel mutants refused${rtp_metal:+ and compiled}"
 
 # RT-primary's light on rastered alias models (TASK191 slice 2): rm_rtmodel.metal pinned as text, each
 # pin with its mutants, each of which must compile with the Metal compiler where it is there and be refused.
@@ -6813,7 +6962,7 @@ if [ "$(uname -s)" = Darwin ] && command -v xcrun >/dev/null 2>&1 && xcrun -f me
 	rtk_metal=1
 fi
 rtk_compile() { # <file.metal>: 0 when it compiles as the Makefile compiles rm_rtmodel.metal
-	xcrun -sdk macosx metal -c -I"$rm_dir" "$1" -o "${tmp:?}/rtk.air" > "${tmp:?}/metal.out" 2>&1
+	xcrun -sdk macosx metal "$mtl_math" -c -I"$rm_dir" "$1" -o "${tmp:?}/rtk.air" > "${tmp:?}/metal.out" 2>&1
 }
 rtk_body() { # <file>: rm_rtm_trace's code, comments and literals blanked, whitespace squeezed
 	strip "$1" | awk '/^rm_rtm_trace\(/ { b = 1 } b && /^}/ { b = 0 } b { print }' | tr -s ' \t' '  '
@@ -7523,7 +7672,7 @@ sunlo_compile() { # <rm_rtsun.metal>: 0 when it compiles as the Makefile compile
 	mkdir -p "${tmp:?}/sunlo"
 	cp "$1" "${tmp:?}/sunlo/rm_rtsun.metal"
 	cp "$rm_dir/rm_rtsun_lo.metal" "${tmp:?}/sunlo/"
-	xcrun -sdk macosx metal -c -I"$rm_dir" "${tmp:?}/sunlo/rm_rtsun_lo.metal" -o "${tmp:?}/sunlo.air" \
+	xcrun -sdk macosx metal "$mtl_math" -c -I"$rm_dir" "${tmp:?}/sunlo/rm_rtsun_lo.metal" -o "${tmp:?}/sunlo.air" \
 		> "${tmp:?}/metal.out" 2>&1
 }
 sunlo_f=$rm_dir/rm_rtsun.metal
@@ -7674,7 +7823,7 @@ shlo_compile() { # <rm_rtshadow.metal>: 0 when it compiles as the Makefile compi
 	mkdir -p "${tmp:?}/shlo"
 	cp "$1" "${tmp:?}/shlo/rm_rtshadow.metal"
 	cp "$rm_dir/rm_rtshadow_lo.metal" "${tmp:?}/shlo/"
-	xcrun -sdk macosx metal -c -I"$rm_dir" "${tmp:?}/shlo/rm_rtshadow_lo.metal" -o "${tmp:?}/shlo.air" \
+	xcrun -sdk macosx metal "$mtl_math" -c -I"$rm_dir" "${tmp:?}/shlo/rm_rtshadow_lo.metal" -o "${tmp:?}/shlo.air" \
 		> "${tmp:?}/metal.out" 2>&1
 }
 shlo_in() { # <kernel> <regex> <text>: stdin with the regex's first match on each line of the kernel's body replaced
@@ -7902,7 +8051,7 @@ wlo_compile() { # <rm_rtwater.metal>: 0 when it compiles as the Makefile compile
 			cmp -s "${tmp:?}/wlo/$wlo_u.i" "$wlo_clean/$wlo_u.i"; then
 			continue
 		fi
-		xcrun -sdk macosx metal -c -I"$rm_dir" "${tmp:?}/wlo/$wlo_u.metal" -o "${tmp:?}/wlo.air" \
+		xcrun -sdk macosx metal "$mtl_math" -c -I"$rm_dir" "${tmp:?}/wlo/$wlo_u.metal" -o "${tmp:?}/wlo.air" \
 			> "${tmp:?}/metal.out" 2>&1 || return 1
 	done
 }
@@ -8261,7 +8410,7 @@ aofb_kernel() { # <rm_rtao.metal>: 0 when rm_rtao_upsample takes, counts and iso
 		grep -qF 'atomic_fetch_add_explicit(&counts[RM_RTAO_C_FALLBACKS], c_fb, memory_order_relaxed);'
 }
 aofb_compile() { # <rm_rtao.metal>: 0 when it compiles as the Makefile compiles it
-	xcrun -sdk macosx metal -c -I"$rm_dir" "$1" -o "${tmp:?}/aofb.air" > "${tmp:?}/metal.out" 2>&1
+	xcrun -sdk macosx metal "$mtl_math" -c -I"$rm_dir" "$1" -o "${tmp:?}/aofb.air" > "${tmp:?}/metal.out" 2>&1
 }
 if ! aofb_kernel "$aofb_k"; then
 	bad "rm_rtao.metal: rm_rtao_upsample does not take, count and isolate the fallback as pinned"
@@ -8392,284 +8541,6 @@ else
 fi
 seg 7.89 "; AO's fallback count and the upsample lines $aofb_pins pins with $aofb_mut mutants${aofb_metal:+ compiled and} refused"
 
-# FIX219: no float compare of a G-buffer depth or normal alpha in any kernel. Metal compiles a float
-# compare as "fcmp fast", whose nnan lets a NaN pass a compare written so that a NaN fails, so every
-# kernel takes the depth's "short of the far plane" (depth < 1) and the normal's "written" (alpha > 0.5)
-# through the shared integer helpers mtl_rtp_below1 and mtl_rtp_above_half (common/mtl_rtp_math.h,
-# FIX213), and the water mark's level its "alpha > 0" through mtl_rtt_positive (common/mtl_rtt_math.h,
-# FIX212). The rule, read as text with comments and literals blanked: in every .metal file under
-# src/client/refresh/metal/ and in the headers that test a G-buffer value for a kernel
-# (common/mtl_rtp_math.h, mtl_rtpd_math.h, mtl_rtmt_math.h and mtl_rtw_math.h, and TASK262's
-# rm_rtao_stages.h, which holds the AO kernels' depth and normal test), no <, >, <= or >= has a
-# depth name on one side and a float literal on the other: d, ds, qd, depth or a depth.read(...), the
-# names the kernels give the G-buffer's depth; nor a normal alpha name: a .a or .w of a vector whose
-# name starts with n (nn, ns, nv, ncv), normal_a, nn_a or a normal.read(...).a or .w. The literal is
-# an integer, a leading-dot, a decimal or an exponent form, with an f, F, h or H suffix; the name, or
-# the literal, may sit in a parenthesis or behind a (float) or (half) cast or a half(...) call, and a
-# .read(...) may hold one level of nested parentheses. mtl_rtw_alpha_level's own alpha is the
-# parameter a, a name too short for the rule, so it is pinned by itself. Out of scope, by design: a
-# compare against a variable (d < far), step() and select() with a variable, and a depth or normal
-# alpha held under a name other than these (a new kernel keeps to these names). Each failure prints its
-# own line, naming the file. Each mutant puts back one of main's compares (the kernel ones are main's
-# text, which compiled), so only this pin sees it, and each must be refused by its own line.
-gbf_num='([0-9]+[.]?[0-9]*|[.][0-9]+)([eE][-+]?[0-9]+)?[fFhH]?'
-gbf_dep='(d|ds|qd|depth|depth[.]read[(]([^()]|[(][^()]*[)])*[)])'
-gbf_nrm='(n[a-z]*[.][aw]|normal_a|nn_a|normal[.]read[(]([^()]|[(][^()]*[)])*[)][.][aw])'
-gbf_pre='([(](float|half)[)]|(float|half)?[(])?'	# an optional cast or parenthesis before the name
-gbf_lit='[(]*([(](float|half)[)])?-?'	# the same before the literal
-gbf_pat() { # <name pattern>: a float compare of the name against a float literal, either side
-	printf '(^|[^A-Za-z0-9_.])%s%s[)]?[[:space:]]*[<>]=?[[:space:]]*%s%s|(^|[^A-Za-z0-9_.])%s%s[)]?[[:space:]]*[<>]=?[[:space:]]*%s%s[)]?([^A-Za-z0-9_.(]|$)' \
-		"$gbf_pre" "$1" "$gbf_lit" "$gbf_num" "$gbf_lit" "$gbf_num" "$gbf_pre" "$1"
-}
-gbf_dpat=$(gbf_pat "$gbf_dep")
-gbf_npat=$(gbf_pat "$gbf_nrm")
-gbf_why() { # <metal dir>: one line per file and kind of float compare it holds, none when it holds none
-	gbf_n=0
-	for gf in "$1"/*.metal "$1/common/mtl_rtp_math.h" "$1/common/mtl_rtpd_math.h" "$1/common/mtl_rtmt_math.h" \
-		"$1/common/mtl_rtw_math.h" "$1/common/rm_rtao_stages.h"; do
-		[ -f "$gf" ] || { echo "gbf: ${gf#"$1"/} is missing"; continue; }
-		gbf_n=$((gbf_n + 1))
-		strip "$gf" > "${tmp:?}/gbf.c"
-		if grep -qE "$gbf_dpat" "${tmp:?}/gbf.c"; then
-			echo "gbf: a float compare of a G-buffer depth in ${gf#"$1"/}"
-		fi
-		if grep -qE "$gbf_npat" "${tmp:?}/gbf.c"; then
-			echo "gbf: a float compare of a G-buffer normal alpha in ${gf#"$1"/}"
-		fi
-	done
-	strip "$1/common/mtl_rtw_math.h" | awk '/^mtl_rtw_alpha_level\(float a\)$/ { b = 1 } b { print } b && /^}/ { exit }' \
-		> "${tmp:?}/gbf.lvl"
-	if ! grep -qF 'if (!mtl_rtt_positive(a))' "${tmp:?}/gbf.lvl" ||
-			grep -qE "(^|[^A-Za-z0-9_.])a[[:space:]]*[<>]=?[[:space:]]*-?$gbf_num" "${tmp:?}/gbf.lvl"; then
-		echo "gbf: mtl_rtw_alpha_level does not test its alpha with mtl_rtt_positive alone"
-	fi
-	[ "$gbf_n" -ge 22 ] || echo "gbf: read $gbf_n files, fewer than the 22 it should"
-	return 0
-}
-gbf_sub() { # <file> <old> <new>: the file with the first <old> replaced by <new>, on stdout
-	awk -v o="$2" -v n="$3" '!done && (i = index($0, o)) { $0 = substr($0, 1, i - 1) n substr($0, i + length(o)); done = 1 } { print }' "$1"
-}
-gbf_mutants=0
-gbf_why "$rm_dir" > "${tmp:?}/gbf.out"
-gbf_files=$gbf_n
-if [ -s "${tmp:?}/gbf.out" ]; then
-	cat "${tmp:?}/gbf.out"
-	bad "a kernel compares a G-buffer depth or normal alpha with a float compare (FIX219): use mtl_rtp_below1, mtl_rtp_above_half or mtl_rtt_positive"
-fi
-if [ "$mskip" != 1 ]; then
-for m in aodepth dirnormal readnormal reversed pdnormal mtnormal alphalevel dotlit lanew intlit bigf expo castname \
-		parenname halfread nestedread stagedepth; do
-	rm -rf "${tmp:?}/gbfm"
-	cp -R "$rm_dir" "${tmp:?}/gbfm"
-	case $m in
-		aodepth) f=rm_rtao.metal o='u.world[i] = (mat.read(sp).r == MTL_GB_MAT_WORLD) && mtl_rtp_below1(ds)'
-			n='u.world[i] = (mat.read(sp).r == MTL_GB_MAT_WORLD) && (ds < 1.0f)'
-			want="gbf: a float compare of a G-buffer depth in rm_rtao.metal" ;;
-		dirnormal) f=rm_rtdir.metal o='mtl_rtp_above_half(nn.a)' n='(nn.a > 0.5f)'
-			want="gbf: a float compare of a G-buffer normal alpha in rm_rtdir.metal" ;;
-		readnormal) f=rm_rtdenoise.metal o='!mtl_rtp_above_half(normal.read(px).a)' n='!(normal.read(px).a > 0.5f)'
-			want="gbf: a float compare of a G-buffer normal alpha in rm_rtdenoise.metal" ;;
-		reversed) f=rm_rtwater.metal o='in.dn[i] = mtl_rtp_below1(ds) ?' n='in.dn[i] = (1.0f > ds) ?'
-			want="gbf: a float compare of a G-buffer depth in rm_rtwater.metal" ;;
-		pdnormal) f=common/mtl_rtpd_math.h o='!mtl_rtp_above_half(nn_a)' n='!(nn_a > 0.5f)'
-			want="gbf: a float compare of a G-buffer normal alpha in common/mtl_rtpd_math.h" ;;
-		mtnormal) f=common/mtl_rtmt_math.h o='mtl_rtp_above_half(normal_a)' n='(normal_a > 0.5f)'
-			want="gbf: a float compare of a G-buffer normal alpha in common/mtl_rtmt_math.h" ;;
-		alphalevel) f=common/mtl_rtw_math.h o='if (!mtl_rtt_positive(a))' n='if (!(a > 0.0f))'
-			want="gbf: mtl_rtw_alpha_level does not test its alpha with mtl_rtt_positive alone" ;;
-		dotlit) f=rm_rtdir.metal o='mtl_rtp_above_half(nn.a)' n='(nn.a > .5f)'
-			want="gbf: a float compare of a G-buffer normal alpha in rm_rtdir.metal" ;;
-		lanew) f=rm_rtdir.metal o='mtl_rtp_above_half(nn.a)' n='(nn.w > 0.5f)'
-			want="gbf: a float compare of a G-buffer normal alpha in rm_rtdir.metal" ;;
-		intlit) f=rm_rtao.metal o='u.world[i] = (mat.read(sp).r == MTL_GB_MAT_WORLD) && mtl_rtp_below1(ds)'
-			n='u.world[i] = (mat.read(sp).r == MTL_GB_MAT_WORLD) && (ds < 1)'
-			want="gbf: a float compare of a G-buffer depth in rm_rtao.metal" ;;
-		bigf) f=rm_rtwater.metal o='in.dn[i] = mtl_rtp_below1(ds) ?' n='in.dn[i] = (1.0F > ds) ?'
-			want="gbf: a float compare of a G-buffer depth in rm_rtwater.metal" ;;
-		expo) f=rm_rtwater.metal o='in.dn[i] = mtl_rtp_below1(ds) ?' n='in.dn[i] = (ds < 1e0f) ?'
-			want="gbf: a float compare of a G-buffer depth in rm_rtwater.metal" ;;
-		castname) f=rm_rtwater.metal o='in.dn[i] = mtl_rtp_below1(ds) ?' n='in.dn[i] = ((float)ds < (float)1) ?'
-			want="gbf: a float compare of a G-buffer depth in rm_rtwater.metal" ;;
-		parenname) f=rm_rtwater.metal o='in.dn[i] = mtl_rtp_below1(ds) ?' n='in.dn[i] = ((ds) < 1.0f) ?'
-			want="gbf: a float compare of a G-buffer depth in rm_rtwater.metal" ;;
-		halfread) f=rm_rtdenoise.metal o='!mtl_rtp_above_half(normal.read(px).a)' n='!(half(normal.read(px).a) > 0.5h)'
-			want="gbf: a float compare of a G-buffer normal alpha in rm_rtdenoise.metal" ;;
-		nestedread) f=rm_rtwater.metal o='in.dn[i] = mtl_rtp_below1(ds) ?' n='in.dn[i] = (depth.read(uint2(px.x, px.y)) < 1.0f) ?'
-			want="gbf: a float compare of a G-buffer depth in rm_rtwater.metal" ;;
-		# TASK262: the AO kernels' depth test, moved into the header both of the AO's stages call
-		stagedepth) f=common/rm_rtao_stages.h o='if (mtl_rtp_below1(d) && mtl_rtp_above_half(nn.a))'
-			n='if ((d < 1.0f) && mtl_rtp_above_half(nn.a))'
-			want="gbf: a float compare of a G-buffer depth in common/rm_rtao_stages.h" ;;
-	esac
-	gbf_sub "$rm_dir/$f" "$o" "$n" > "${tmp:?}/gbfm/$f"
-	gbf_why "${tmp:?}/gbfm" > "${tmp:?}/gbf.out"
-	if [ "$(grep -cF -- "$o" "$rm_dir/$f")" != 1 ]; then
-		bad "the G-buffer compare mutant ($m): its target is not in $f exactly once"
-	elif cmp -s "$rm_dir/$f" "${tmp:?}/gbfm/$f"; then
-		bad "the G-buffer compare mutant ($m) changed nothing"
-	elif ! grep -qxF "$want" "${tmp:?}/gbf.out"; then
-		cat "${tmp:?}/gbf.out"
-		bad "the G-buffer compare pin does not refuse its mutant ($m) by its own line ($want)"
-	else
-		gbf_mutants=$((gbf_mutants + 1))
-	fi
-done
-fi
-rm -rf "${tmp:?}/gbfm"
-[ "$mskip" = 1 ] || [ "$gbf_mutants" = 17 ] || bad "the G-buffer compare pin refused $gbf_mutants of its 17 mutants by their own lines"
-seg 7.97 "; no G-buffer depth or normal float compare in $gbf_files files, $gbf_mutants mutants refused by their own lines"
-
-# FIX222: no float compare of a history weight. The denoisers read the temporal kernels' history, whose
-# weight lane (.w, or .a in RT-primary's light history) is the pixel's sample count; Metal compiles a
-# float compare as "fcmp fast", whose nnan lets a NaN pass a compare written so that a NaN fails. So the
-# count's "strength above 0" (1 <= n < 16) is mtl_rtd_counted, an integer test of the pattern
-# (common/mtl_rtd_math.h), and a neighbour's "at least one sample" FIX212's mtl_rtt_atleast1. The rule,
-# read as text with comments and literals blanked and the template arguments of as_type, static_cast,
-# texture*, depth*, vec and array removed: in every .metal file under src/client/refresh/metal/ and in
-# common/mtl_rtd_math.h and mtl_rtpd_math.h, no <, >, <= or >= has a history weight on either side,
-# against anything (a literal, a macro or a variable): a .w or .a of hc, hn or hl (the names every
-# denoiser and temporal kernel gives a history read), of a hist.read(...), or a mtl_rtd_strength(...)
-# (the strength is above 0 just when mtl_rtd_counted holds). The name may sit in parentheses or behind a
-# (float) or (half) cast or a float(...) or half(...) call, and a .read(...) or the strength's call may
-# hold one level of nested parentheses. The header functions that take the count as a parameter (n, cn)
-# are pinned one by one: mtl_rtd_counted is the integer test of its pattern, and mtl_rtd_strength,
-# mtl_rtd_weight, mtl_rtd_result, mtl_rtpd_on and mtl_rtpd_weight (which hands the count to mtl_rtd_weight)
-# test the count with their helper and compare neither it nor the strength. Out of scope, by design: a history held under another name (h is also the homogeneous
-# point in rm_rtmodel.metal, whose h.w > 0.0f is not a history; the kernels that call a history h pass
-# its .w only to FIX212's mtl_rtt helpers), step() and select(), and mtl_rtt_count's hcount + 1.0f
-# below MTL_RTT_COUNT_MAX, which lies behind mtl_rtt_atleast1. Each failure prints its own line, naming
-# the file or the function, and each mutant must be refused by its own line.
-hw_nm='([(]*([(](float|half)[)]|(float|half)[(])?[(]*)((hc|hn|hl|hist[.]read[(]([^()]|[(][^()]*[)])*[)])[.][wa]|mtl_rtd_strength[(]([^()]|[(][^()]*[)])*[)])'
-hw_pat="(^|[^A-Za-z0-9_.])$hw_nm[)]*[[:space:]]*[<>]=?([^<>=]|\$)|(^|[^-<>=])[<>]=?[[:space:]]*$hw_nm([^A-Za-z0-9_(]|\$)"
-hw_tpl='(as_type|static_cast|texture[a-z0-9_]*|depth[a-z0-9_]*|vec|array)<[^<>;]*>'
-hw_fn() { # <file> <function>: the function's body, its name at the start of a line up to the next "}" in column 0
-	strip "$1" | awk -v fn="$2" '$0 ~ "^" fn "\\(" { b = 1 } b { print } b && /^}/ { exit }' | tr -s ' \t' '  '
-}
-hw_cmp() { # <name>: 0 when stdin compares the name with <, >, <= or >=, either side
-	grep -qE "(^|[^A-Za-z0-9_.])$1[)]*[[:space:]]*[<>]=?([^<>=]|\$)|(^|[^-<>=])[<>]=?[[:space:]]*[(]*$1([^A-Za-z0-9_(]|\$)"
-}
-hw_why() { # <metal dir>: one line per file or function that compares a history weight as a float, none when none does
-	hw_n=0
-	for hf in "$1"/*.metal "$1/common/mtl_rtd_math.h" "$1/common/mtl_rtpd_math.h"; do
-		[ -f "$hf" ] || { echo "hw: ${hf#"$1"/} is missing"; continue; }
-		hw_n=$((hw_n + 1))
-		strip "$hf" | sed -E "s/$hw_tpl/ /g" > "${tmp:?}/hw.c"
-		if grep -qE "$hw_pat" "${tmp:?}/hw.c"; then
-			echo "hw: a float compare of a history weight in ${hf#"$1"/}"
-		fi
-	done
-	hd=$1/common/mtl_rtd_math.h
-	hw_fn "$hd" mtl_rtd_counted > "${tmp:?}/hw.fn"
-	if ! grep -qF 'const unsigned u = MTL_RTT_BITS(n);' "${tmp:?}/hw.fn" ||
-			! grep -qF 'return (u >= MTL_RTD_BITS_FULL) && (u < MTL_RTD_BITS_NONE);' "${tmp:?}/hw.fn" ||
-			hw_cmp n < "${tmp:?}/hw.fn"; then
-		echo "hw: mtl_rtd_counted is not the integer test of its pattern"
-	fi
-	grep -qE '^#define MTL_RTD_BITS_FULL 0x3f800000u([^0-9A-Za-z]|$)' "$hd" &&
-		grep -qE '^#define MTL_RTD_BITS_NONE 0x41800000u([^0-9A-Za-z]|$)' "$hd" ||
-		echo "hw: MTL_RTD_BITS_FULL and MTL_RTD_BITS_NONE are not the patterns of 1 and 16"
-	for spec in "$hd mtl_rtd_strength n if (!mtl_rtd_counted(n))" \
-			"$hd mtl_rtd_weight cn if ((m != mn) || !mtl_rtt_atleast1(cn))" \
-			"$hd mtl_rtd_result n if (!mtl_rtd_counted(n) || !(a.wsum > 0.0f))" \
-			"$1/common/mtl_rtpd_math.h mtl_rtpd_on n return world && mtl_rtd_counted(n);" \
-			"$1/common/mtl_rtpd_math.h mtl_rtpd_weight cn return mtl_rtd_weight(dx, dy, d, dn, n, nn, m, mn, cn);"; do
-		# shellcheck disable=SC2086 # spec is a word list: the file, the function, the name, the text
-		set -- $spec
-		hfile=$1 hfunc=$2 hname=$3
-		shift 3
-		hw_fn "$hfile" "$hfunc" > "${tmp:?}/hw.fn"
-		hhelper=mtl_rtd_counted
-		[ "$hname" = cn ] && hhelper=mtl_rtt_atleast1
-		[ "$hfunc" = mtl_rtpd_weight ] && hhelper=mtl_rtd_weight
-		if ! grep -qF -- "$*" "${tmp:?}/hw.fn" || hw_cmp "$hname" < "${tmp:?}/hw.fn" || hw_cmp s < "${tmp:?}/hw.fn" ||
-				hw_cmp 'mtl_rtd_strength[(][^()]*[)]' < "${tmp:?}/hw.fn"; then
-			echo "hw: $hfunc does not test its count with $hhelper alone"
-		fi
-	done
-	return 0
-}
-hw_mutants=0
-hw_why "$rm_dir" > "${tmp:?}/hw.out"
-hw_files=$hw_n
-[ "$hw_files" -ge 20 ] || bad "the history weight pin read $hw_files files, fewer than the 20 it should"
-if [ -s "${tmp:?}/hw.out" ]; then
-	cat "${tmp:?}/hw.out"
-	bad "a kernel compares a history weight with a float compare (FIX222): use mtl_rtd_counted or mtl_rtt_atleast1"
-fi
-if [ "$mskip" != 1 ]; then
-for m in aostrength sunlo rawlane reversed neighbour alane histread macro castname parenname halfcall strength weight \
-		result pdon pdweight counted; do
-	rm -rf "${tmp:?}/hwm"
-	cp -R "$rm_dir" "${tmp:?}/hwm"
-	case $m in
-		aostrength) f=rm_rtdenoise.metal o='(m != MTL_GB_MAT_WORLD) || !mtl_rtd_counted(hc.w) ||'
-			n='(m != MTL_GB_MAT_WORLD) || !(mtl_rtd_strength(hc.w) > 0.0f) ||'
-			want="hw: a float compare of a history weight in rm_rtdenoise.metal" ;;
-		sunlo) f=rm_rtsun.metal o='if (!mtl_rtd_counted(hc.w) || !mtl_rtp_above_half(nv.a))'
-			n='if (!(mtl_rtd_strength(hc.w) > 0.0f) || !mtl_rtp_above_half(nv.a))'
-			want="hw: a float compare of a history weight in rm_rtsun.metal" ;;
-		rawlane) f=rm_rtdenoise.metal o='(m != MTL_GB_MAT_WORLD) || !mtl_rtd_counted(hc.w) ||'
-			n='(m != MTL_GB_MAT_WORLD) || !(hc.w >= 1.0f) ||'
-			want="hw: a float compare of a history weight in rm_rtdenoise.metal" ;;
-		reversed) f=rm_rtsun.metal o='if (!mtl_rtd_counted(hc.w) || !mtl_rtp_above_half(nv.a))'
-			n='if (!(16.0f > hc.w) || !mtl_rtp_above_half(nv.a))'
-			want="hw: a float compare of a history weight in rm_rtsun.metal" ;;
-		neighbour) f=rm_rtdenoise.metal o='const float wt = mtl_rtp_above_half(nv.a) ? mtl_rtd_weight('
-			n='const float wt = (mtl_rtp_above_half(nv.a) && (hn.w >= 1.0f)) ? mtl_rtd_weight('
-			want="hw: a float compare of a history weight in rm_rtdenoise.metal" ;;
-		alane) f=rm_rtpdenoise.metal o='ncv.a), hc.a))' n='ncv.a), hc.a) || !(hc.a < 16.0f))'
-			want="hw: a float compare of a history weight in rm_rtpdenoise.metal" ;;
-		histread) f=rm_rtsun.metal o='if (!mtl_rtd_counted(hc.w) || !mtl_rtp_above_half(nv.a))'
-			n='if (!(hist.read(uint2(px.x, px.y)).w >= 1.0f) || !mtl_rtp_above_half(nv.a))'
-			want="hw: a float compare of a history weight in rm_rtsun.metal" ;;
-		macro) f=rm_rtdenoise.metal o='if (!mtl_rtd_counted(hc.w) || !mtl_rtp_above_half(nv.a))'
-			n='if (!mtl_rtd_counted(hc.w) || !(hc.w < MTL_RTD_COUNT_NONE) || !mtl_rtp_above_half(nv.a))'
-			want="hw: a float compare of a history weight in rm_rtdenoise.metal" ;;
-		castname) f=rm_rtsun.metal o='if (!mtl_rtd_counted(hc.w) || !mtl_rtp_above_half(nv.a))'
-			n='if (!((float)hc.w >= (float)1) || !mtl_rtp_above_half(nv.a))'
-			want="hw: a float compare of a history weight in rm_rtsun.metal" ;;
-		parenname) f=rm_rtsun.metal o='if (!mtl_rtd_counted(hc.w) || !mtl_rtp_above_half(nv.a))'
-			n='if (!((hc.w) >= 1.0f) || !mtl_rtp_above_half(nv.a))'
-			want="hw: a float compare of a history weight in rm_rtsun.metal" ;;
-		halfcall) f=rm_rtsun.metal o='if (!mtl_rtd_counted(hc.w) || !mtl_rtp_above_half(nv.a))'
-			n='if (!(half(hc.w) >= 1.0h) || !mtl_rtp_above_half(nv.a))'
-			want="hw: a float compare of a history weight in rm_rtsun.metal" ;;
-		strength) f=common/mtl_rtd_math.h o='if (!mtl_rtd_counted(n))'
-			n='if (!(n >= MTL_RTD_COUNT_FULL) || !(n < MTL_RTD_COUNT_NONE))'
-			want="hw: mtl_rtd_strength does not test its count with mtl_rtd_counted alone" ;;
-		weight) f=common/mtl_rtd_math.h o='!mtl_rtt_atleast1(cn)' n='!(cn >= 1.0f)'
-			want="hw: mtl_rtd_weight does not test its count with mtl_rtt_atleast1 alone" ;;
-		result) f=common/mtl_rtd_math.h o='if (!mtl_rtd_counted(n) || !(a.wsum > 0.0f))'
-			n='if (!(s > 0.0f) || !(a.wsum > 0.0f))'
-			want="hw: mtl_rtd_result does not test its count with mtl_rtd_counted alone" ;;
-		pdon) f=common/mtl_rtpd_math.h o='return world && mtl_rtd_counted(n);'
-			n='return world && (mtl_rtd_strength(n) > 0.0f);'
-			want="hw: mtl_rtpd_on does not test its count with mtl_rtd_counted alone" ;;
-		pdweight) f=common/mtl_rtpd_math.h o='if (!mtl_rtp_above_half(nn_a))'
-			n='if (!mtl_rtp_above_half(nn_a) || !(cn >= 1.0f))'
-			want="hw: mtl_rtpd_weight does not test its count with mtl_rtd_weight alone" ;;
-		counted) f=common/mtl_rtd_math.h o='return (u >= MTL_RTD_BITS_FULL) && (u < MTL_RTD_BITS_NONE);'
-			n='return (u == u) && (n >= MTL_RTD_COUNT_FULL) && (n < MTL_RTD_COUNT_NONE);'
-			want="hw: mtl_rtd_counted is not the integer test of its pattern" ;;
-	esac
-	gbf_sub "$rm_dir/$f" "$o" "$n" > "${tmp:?}/hwm/$f"
-	hw_why "${tmp:?}/hwm" > "${tmp:?}/hw.out"
-	if [ "$(grep -cF -- "$o" "$rm_dir/$f")" != 1 ]; then
-		bad "the history weight mutant ($m): its target is not in $f exactly once"
-	elif cmp -s "$rm_dir/$f" "${tmp:?}/hwm/$f"; then
-		bad "the history weight mutant ($m) changed nothing"
-	elif ! grep -qxF "$want" "${tmp:?}/hw.out"; then
-		cat "${tmp:?}/hw.out"
-		bad "the history weight pin does not refuse its mutant ($m) by its own line ($want)"
-	else
-		hw_mutants=$((hw_mutants + 1))
-	fi
-done
-fi
-rm -rf "${tmp:?}/hwm"
-[ "$mskip" = 1 ] || [ "$hw_mutants" = 17 ] || bad "the history weight pin refused $hw_mutants of its 17 mutants by their own lines"
-seg 7.98 "; no history weight float compare in $hw_files files, $hw_mutants mutants refused by their own lines"
-
 # TASK110 slice 3a: the image-quality program's renderer outputs (docs/runbook/TASK110.md). The
 # decisions are host-tested by tests/metal/rm_iqout_test.c: the region view's class of a pixel and the
 # levels (common/mtl_iq_math.h), which draws mark the stencil and the forward codes (rm_gbuf.c,
@@ -8685,6 +8556,9 @@ iq_cp() { # <dir>: a copy of the test and the files it builds from, laid out as 
 	cp -R src/client/refresh/constants "$1/src/client/refresh/"
 	cp -R src/common/shared src/common/header "$1/src/common/"
 	cp tests/metal/rm_iqout_test.c "$1/tests/metal/"
+}
+iq_sub() { # <file> <old> <new>: the file with the first <old> replaced by <new>, on stdout
+	awk -v o="$2" -v n="$3" '!done && (i = index($0, o)) { $0 = substr($0, 1, i - 1) n substr($0, i + length(o)); done = 1 } { print }' "$1"
 }
 iq_run() { # <tree>: 0 when the tree's test builds and passes; its output in iq.out
 	# shellcheck disable=SC2086 # flags is a word list
@@ -8756,7 +8630,7 @@ for m in weapon water forward lowbits matrange level levelrange refshow refpath 
 		bad "the image-quality output mutant ($m): its target is not in $f exactly once"
 		continue
 	fi
-	gbf_sub "$rm_dir/$f" "$o" "$n" > "${tmp:?}/iq/$rm_dir/$f"
+	iq_sub "$rm_dir/$f" "$o" "$n" > "${tmp:?}/iq/$rm_dir/$f"
 	if cmp -s "$rm_dir/$f" "${tmp:?}/iq/$rm_dir/$f"; then
 		bad "the image-quality output mutant ($m) changed nothing"
 	else

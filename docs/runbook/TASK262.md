@@ -29,8 +29,8 @@ Each shared piece is one `static inline` function in a header under
   `static inline`, and the compiler kept `rm_rtao_px` as a function of its own in `rm_rtao.metal`'s
   unit: 269 of 506 recorded frames changed (every AO scenario of the compute path, and the AO at the
   traced size on the render stage), while every shadows frame stayed the same. Each function now
-  keeps the arithmetic, and its order, of the code it replaced: fast math is still on, and the
-  shaders' frames depend on what the compiler inlines (TASK59 slice 1b found the same for
+  keeps the arithmetic, and its order, of the code it replaced: fast math was on (off since
+  [TASK261](TASK261.md)), and the shaders' frames depend on what the compiler inlines (TASK59 slice 1b found the same for
   `rm_rts_trace`).
 - `rm_rts_finish` packs its words once and hands them to the term, as it did before; a version that
   packed them twice compiled to a different `rm_rts_temporal`, so the words are an argument of

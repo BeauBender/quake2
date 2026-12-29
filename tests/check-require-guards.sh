@@ -135,6 +135,7 @@ printf '%s\n' \
 printf '%s\n' \
 	'check-ios.sh|CHECK_IOS_REQUIRE|the device parts: the guard is reached only after the simulator build of the client, game and ref_metal objects, minutes of compiling (forced once in docs/runbook/FIX115.md)' \
 	'check-ref-metal.sh|CHECK_REF_METAL_DEVICE_REQUIRE|the colour-space probe without a Metal device needs a host that has none; neither CI nor the gate sets it: the gate judges the light probe by what it records (GATE_HDR_PROBE, tests/check-gate-quick.sh rhdr)' \
+	'check-ref-metal.sh|CHECK_REF_METAL_REQUIRE|the math mode of the built library without a ref_metal.metallib or metal-objdump: the guard is reached only after the build, minutes of work' \
 	'check-ref-metal.sh|CHECK_REF_METAL_REQUIRE|the light probe without a ref_metal.metallib: the guard is reached only after every pin and the build, minutes of work' \
 	'check-ref-metal.sh|CHECK_REF_METAL_REQUIRE|the look probe without a ref_metal.metallib: the guard is reached only after every pin and the build, minutes of work' \
 	'check-upscale-metalfx.sh|UPSCALE_METALFX_REQUIRE|the no-Metal-device guard needs a host that has none; neither CI nor the gate sets it' \

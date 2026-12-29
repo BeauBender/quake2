@@ -2083,8 +2083,8 @@ is.
   range of their own, do not give its true distance. The code is made
   from the 32-bit float depth attachment; its rounding is exact below
   2^23 sixteenths (524,288 units), beyond any far plane the views use,
-  but the GPU divides with Metal's default fast math, so at a rounding
-  boundary the code can differ by one from the host function. Both are exact only
+  but no test holds the GPU's division to the host's, so at a rounding
+  boundary the code may differ by one from the host function. Both are exact only
   where the view is drawn at the output (`r_metalfx 0`,
   `r_rt_gbuffer_scale 1`) and read back without a curve (`r_hdr 0`):
   scaling resamples the levels and the bytes. `0` (the default) shows the
