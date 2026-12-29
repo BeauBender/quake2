@@ -4407,6 +4407,7 @@ st_hidpi() { # TASK118: vid_highdpiaware 0 unless PINS_HIDPI=1, which alone chan
 }
 
 cmd_selftest() {
+    export SUPERVISE_LEDGER=/dev/null # what the selftest starts is no use of the supervisor (TASK232)
     # the selftest must not depend on, or act on, the caller's environment
     unset PINS_BIN PINS_BASEDIR PINS_DEMO PINS_WIDTH PINS_HEIGHT PINS_EVERY PINS_TIMEOUT PINS_DRYRUN PINS_STORE PINS_DIFF PINS_TRACE PINS_SEED PINS_HIDPI
     unset $(git rev-parse --local-env-vars 2>/dev/null) # nor on an inherited GIT_DIR

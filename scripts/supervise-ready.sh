@@ -71,7 +71,7 @@ line=$({ tr '\000\001' '??' < "$ledger" && printf '\001'; } | awk -v want_ok="$w
 	}') || line=
 case $line in
 READY) ;;
-"NOT-READY "*) echo "$line" && exit 1 ;;
+"NOT-READY "*) echo "$line" || :; exit 1 ;; # also where it cannot be printed: no marker
 *) nothing "the ledger cannot be read" ;;
 esac
 if [ "${1:-}" = --mark ]; then
