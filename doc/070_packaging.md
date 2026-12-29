@@ -32,10 +32,14 @@ So the binary directory should look somehow like this:
 Portmanbeau Quake II will get the directory, the `quake2` executable is in,
 from the system and then look in that directory (and nowhere else!) for
 the renderer library, `ref_metal.dylib`, or the `ref_<name>.dylib` of your
-own that `vid_renderer` names. It will look for `game.dylib` there
-first, but if it's not found in the binary directory, it will look for
-it in all directories that are also searched for game data.  This is for
-better compatibility with mods that might ship their own game library.
+own that `vid_renderer` names. It looks for `game.dylib` in the directories
+that it searches for game data, in the same order (see
+[Executables](020_installation.md#executables)), and takes the first one that
+it finds. So the directory that it writes to comes first: a `game.dylib` in
+*~/Library/Application Support/Portmanbeau/baseq2/* is taken before the one in
+*baseq2/* beside the executable. With `-portable` the one beside the executable
+is the first. A mod's own directories come before every *baseq2/*, so that a
+mod can ship its own game library.
 
 We want all binaries to be in the same directory to ensure that people
 don't accidentally update only parts of their Portmanbeau Quake II

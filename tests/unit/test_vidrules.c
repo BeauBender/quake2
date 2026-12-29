@@ -910,7 +910,7 @@ TEST(vidrules_rt_controls_persist)
 		T_CHECK(strcmp(want[i], c->def) != 0);
 	}
 
-	Cvar_WriteVariables(path);
+	t_write_variables(path);
 	free_cvars(cvar_vars);
 	cvar_vars = NULL;   /* a fresh table: the next start */
 
@@ -1277,7 +1277,7 @@ TEST(vidrules_presentation_persists)
 	Cvar_Get("r_rt_ao", "0", CVAR_ARCHIVE);
 	Cvar_SetValue("r_rt_ao", 0);        /* the user's own switch, off */
 	Cvar_SetValue(p->cvar, VIDPRES_ENHANCED);   /* the menu's Apply */
-	Cvar_WriteVariables(path);
+	t_write_variables(path);
 	free_cvars(cvar_vars);
 	cvar_vars = NULL;   /* a fresh table: the next start */
 

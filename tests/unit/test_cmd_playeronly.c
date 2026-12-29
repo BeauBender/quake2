@@ -1274,7 +1274,7 @@ PO_CHILD(cmd_playeronly_rcon_marks)
 	run_player("t_poal\n");
 	T_EQ_INT(po_runs, 0);
 
-	Cvar_WriteVariables(path);
+	t_write_variables(path);
 	f = Q_fopen(path, "a");
 	T_CHECK(f != NULL);
 	Key_WriteBindingLines(f);
@@ -1683,7 +1683,7 @@ static qboolean
 sc_config_names_game(void)
 {
 	remove(va("%s/t_po_out.cfg", FS_Gamedir()));
-	Cvar_WriteVariables(va("%s/t_po_out.cfg", FS_Gamedir()));
+	t_write_variables(va("%s/t_po_out.cfg", FS_Gamedir()));
 	return strstr(po_file_text("t_po_out.cfg"), "set game ") != NULL;
 }
 
@@ -1837,7 +1837,7 @@ PO_CHILD(cmd_secret_gamedir_without_a_mod)
 	run_player(uses[2]);
 	T_EQ_INT(sc_sent(&text), 1);
 
-	Cvar_WriteVariables(va("%s/t_po_out.cfg", FS_Gamedir()));
+	t_write_variables(va("%s/t_po_out.cfg", FS_Gamedir()));
 	T_CHECK(!strstr(po_file_text("t_po_out.cfg"), "gamedir"));
 
 	/* the player's own mod is the player's, as with one at the start */
@@ -2657,7 +2657,7 @@ PO_CHILD(cmd_secret_text_put_back_in_a_servers_line)
 	run_server("t_back\n");
 	T_EQ_STR(Cvar_VariableString("name"), "typed");
 	T_CHECK(!Cvar_ServerWrote("name"));
-	Cvar_WriteVariables(va("%s/t_po_out.cfg", FS_Gamedir()));
+	t_write_variables(va("%s/t_po_out.cfg", FS_Gamedir()));
 	T_CHECK(strstr(po_file_text("t_po_out.cfg"), "set name \"typed\"") != NULL);
 }
 
@@ -4470,7 +4470,7 @@ sw_saved(void)
 
 	snprintf(path, sizeof(path), "%s/data/t_sw_out.cfg", t_tmpdir());
 	remove(path);
-	Cvar_WriteVariables(path);
+	t_write_variables(path);
 	f = fopen(path, "a+");
 	T_CHECK(f != NULL);
 	kbd_Key_WriteBindings(f);
@@ -5163,12 +5163,21 @@ PO_CHILD(cmd_exec_of_a_download_again_and_again_stops_as_the_servers)
 	remove(va("%s/data/baseq2/" DL_NAME, t_tmpdir()));
 }
 
+/* the next new file gets the number of one that a server sent and that is gone */
+extern void (*ck_made)(FILE *f); /* test_config_kept.c */
+
+static void
+dl_number(FILE *f)
+{
+	ck_made = NULL;
+	T_CHECK(FS_ServerFile(f, SENT_MARK));
+}
+
 /* It is the file that counts, not its name, and however it came. */
 PO_CHILD(cmd_exec_tells_the_file_that_a_server_sent)
 {
 	static const struct { dpackheader_t header; dpackfile_t file; char text[5]; } pak = {
 		{ IDPAKHEADER, 12, 64 }, { DL_NAME, 76, 5 }, { 't', '_', 'p', 'o', '\n' } };
-	FILE *own;
 
 	sk_setup();
 	run_player("game t_dl\n");
@@ -5207,10 +5216,9 @@ PO_CHILD(cmd_exec_tells_the_file_that_a_server_sent)
 
 	/* FAT32 gives the number of a file that is gone to the next one: the config.cfg that
 	   the engine writes with it is the player's, and what was sent stays the server's */
-	own = fopen("config.cfg", "rb");
-	T_CHECK(own && FS_ServerFile(own, SENT_MARK) && !fclose(own));
+	ck_made = dl_number;
 	stub_whole_client = 1; /* without the keys, which need Key_Init */
-	T_CHECK(cmds_CL_WriteConfiguration());
+	T_CHECK(cmds_CL_WriteConfiguration() && !ck_made);
 	stub_whole_client = 0;
 	t_console_reset();
 	run_player("exec config.cfg\n");

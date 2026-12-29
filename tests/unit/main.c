@@ -299,6 +299,16 @@ t_write_file(const char *relpath, const void *data, size_t len)
 	fclose(f);
 }
 
+void
+t_write_variables(const char *path)
+{
+	FILE *f = Q_fopen(path, "a");
+
+	T_REQUIRE(f != NULL);
+	Cvar_WriteVariables(f);
+	T_CHECK(!fclose(f));
+}
+
 /* Removes a directory tree (no nftw: glibc hides it by default). */
 static void
 t_rm_tree(const char *path)

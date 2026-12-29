@@ -2391,16 +2391,14 @@ Cvar_WriteSafe(const char *name, const char *value)
 }
 
 /*
- * Appends lines containing "set variable value" for all variables
- * with the archive flag set to true.
+ * Writes lines containing "set variable value" for all variables
+ * with the archive flag set to true. The caller looks at the results,
+ * as for Key_WriteBindings.
  */
 void
-Cvar_WriteVariables(const char *path)
+Cvar_WriteVariables(FILE *f)
 {
 	const cvar_t *var;
-	FILE *f;
-
-	f = Q_fopen(path, "a");
 
 	for (var = cvar_vars; var; var = var->next)
 	{
@@ -2436,8 +2434,6 @@ Cvar_WriteVariables(const char *path)
 			fprintf(f, "set %s \"%s\"\n", var->name, value);
 		}
 	}
-
-	fclose(f);
 }
 
 static void

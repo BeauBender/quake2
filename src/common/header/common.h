@@ -912,9 +912,9 @@ qboolean Cvar_Command(void);
 /* command.  Returns true if the command was a variable reference that */
 /* was handled. (print or change) */
 
-void Cvar_WriteVariables(const char *path);
+void Cvar_WriteVariables(FILE *f);
 
-/* appends lines containing "set variable value" for all variables */
+/* writes lines containing "set variable value" for all variables */
 /* with the archive flag set to true, but not what a server wrote or gave */
 /* rise to (Cvar_SetFrom), and not the value Cvar_Borrow set. */
 

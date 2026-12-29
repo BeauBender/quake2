@@ -630,7 +630,7 @@ fix165_write(void)
 	snprintf(path, sizeof(path), "%s/cvarwrite.cfg", t_tmpdir());
 	unlink(path);
 	t_console_reset();
-	Cvar_WriteVariables(path);
+	t_write_variables(path);
 
 	f = fopen(path, "r");
 	T_REQUIRE(f != NULL);
