@@ -13,8 +13,8 @@ hand-kept list of files and names, and `common/mtl_rtup_math.h` (TASK126) was in
 were open:
 
 - **(a) Fast math off for the library.** Taken: #925, applied as its stated default (record 0019). It
-  makes every guard mean what it says, the ones of `mtl_rtup_math.h` and `mtl_rtd_math.h` included, which
-  are unchanged.
+  makes a guard that is a compare, `isfinite` or `isnan` mean what it says, those of `mtl_rtup_math.h` and
+  `mtl_rtd_math.h` included, which are unchanged (the table of the lowering below).
 - **(b) Fast math kept**, one bit helper, a guard over the files that the `.metal` files include, and a ban
   of `isfinite`, `isnan` and the "a NaN fails" form there. Not taken: `isfinite` already compiles to the
   integer test that the helper writes (below), and under fast math both test a value that is undefined when it
