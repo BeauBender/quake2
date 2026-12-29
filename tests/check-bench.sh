@@ -1898,16 +1898,18 @@ t_lock_stop() {
 # first looks at it. A line more in a copy of supervise.c holds that moment open
 # until the command has stopped itself. The lock must not be given up while the
 # command lives: it is stopped with 74 like any other. It ignores the HUP that
-# the kernel sends to a stopped group whose supervisor has gone.
+# the kernel sends to a stopped group whose supervisor has gone, and once it is
+# continued it waits on a FIFO that nobody opens.
 t_lock_stop_first() {
 	fresh stopfirst
 	case_start
+	mkfifo "${E:?}/never"
 	mkdir "${E:?}/tree"
 	cp -R "$R" "${E:?}/tree/bench"
 	cp -R "$BENCH_SV_LIB" "${E:?}/tree/lib"
 	lit "${E:?}/tree/lib/supervise.c" '	sv_track(sv_leader);' '	{ struct kinfo_proc k; while (sg_read(sv_leader, &k) == 1 && k.kp_proc.p_stat != SSTOP && !sg_exiting(&k)) usleep(1000); } sv_track(sv_leader);' ||
 		bad "stop-first: the held copy of supervise.c could not be made"
-	start env BENCH_SV_LIB= BENCH_STOP_GRACE=0 sh "${E:?}/tree/bench/bench.sh" lock run first -- sh -c 'trap "" HUP; echo "$$" > "$1"; kill -s STOP "$$"; exec sleep 30' x "${E:?}/gc.first" > "${E:?}/first.out" 2>&1
+	start env BENCH_SV_LIB= BENCH_STOP_GRACE=0 sh "${E:?}/tree/bench/bench.sh" lock run first -- sh -c 'trap "" HUP; echo "$$" > "$1"; kill -s STOP "$$"; : < "$2"' x "${E:?}/gc.first" "${E:?}/never" > "${E:?}/first.out" 2>&1
 	_h=$BG
 	_st=0
 	if ended 30 "$_h" "stop-first: lock run still waits on a stopped command"; then collect "$_h" || _st=$?; fi
