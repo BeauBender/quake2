@@ -491,4 +491,5 @@ filter choice is one setting.
   of RT-primary's bounce.
 - RT-primary's buffers and the retro pass: their costs above are estimates.
 - The retro traits that no reference settles: the kernel of the Voodoo2's
-  output filter, the look of a Voodoo Graphics, water (TASK186's runbook).
+  output filter, on whose horizontal lines an article and the one capture
+  named Voodoo2 disagree, the look of a Voodoo Graphics, water (TASK186's runbook).

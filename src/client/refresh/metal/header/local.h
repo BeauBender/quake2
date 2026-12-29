@@ -146,7 +146,7 @@ typedef struct image_s
 	char name[MAX_QPATH];               /* game path, including extension */
 	imagetype_t type;
 	int width, height;                  /* source image */
-	int upload_width, upload_height;    /* as uploaded: the source size, no power of two */
+	int upload_width, upload_height;    /* as uploaded: the source size; under Retro powers of two, at most 256, but for a 2D pic (TASK186) */
 	int registration_sequence;          /* 0 = free */
 	struct msurface_s *texturechain;    /* for sort-by-texture world drawing */
 	int texnum;                         /* the back end's texture id, 0 = free slot, RM_TEXNUM_SCRAP for a scrap image */

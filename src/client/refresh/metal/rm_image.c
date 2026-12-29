@@ -21,11 +21,13 @@
  *
  * The image registry and uploads, from gl1_image.c
  * (docs/plans/ref-metal-native.md, section 5). gl1's upload decisions as
- * the shim takes them: it advertises non-power-of-two textures, so every
+ * the shim takes them: it advertises non-power-of-two textures, so an
  * image keeps its size (R_Upload32Native), with R_LightScaleTexture, the
- * gamma and intensity tables and the skin flood fill. Not copied: the
- * power-of-two path (R_Upload32Soft, gl1_picmip, gl1_round_down), the
- * paletted path. r_scale8bittextures is taken as gl1 takes it (TASK119,
+ * gamma and intensity tables and the skin flood fill. Under Retro the
+ * textures of the 3D view do not: they take the power-of-two sides and the
+ * resampling of id's renderer (common/mtl_retro_tex.h, TASK186). Not
+ * copied: gl1's own power-of-two path (R_Upload32Soft, gl1_picmip,
+ * gl1_round_down), the paletted path. r_scale8bittextures is taken as gl1 takes it (TASK119,
  * docs/plans/high-resolution.md P4): R_Upload32 smooths every upload and
  * R_LoadPic scales the 8-bit images outside the scrap with scale2x or
  * scale3x of files/. The scrap is rm_scrap.c's (N3). The shared loaders in files/ parse the files.
@@ -220,8 +222,10 @@ R_LightScaleTexture(unsigned *in, int inwidth, int inheight, qboolean only_gamma
 
 /*
  * from gl1_image.c, R_Upload32Native (gl1's R_Upload32 on the shim):
- * returns has_alpha; the texture keeps its size. The size check of
- * rmb_texture_upload comes before anything is scaled or written.
+ * returns has_alpha; the texture keeps its size, but under Retro, where
+ * a texture of the 3D view gets the sides id's renderer gave it (TASK186).
+ * The size check of rmb_texture_upload comes before anything is scaled or
+ * written.
  */
 static qboolean
 R_Upload32(image_t *image, unsigned *data, int width, int height, qboolean mipmap)

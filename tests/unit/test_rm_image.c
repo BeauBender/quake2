@@ -224,6 +224,42 @@ t_upload(imagetype_t type, int w, int h)
 }
 
 /*
+ * TASK186: Retro resamples a texture before the intensity, as id's
+ * renderer did, so a texel between a dark and a bright one is the
+ * intensity of their mean and not the mean of two clamped values; and one
+ * texel with alpha in the source makes the whole image ARGB4444.
+ */
+TEST(rm_retro_resamples_before_the_intensity_and_keeps_the_alpha_class)
+{
+	static cvar_t zero, none = {.string = ""};
+	static const byte dark[3][4] = {{0, 0, 0, 255}, {200, 200, 200, 255}, {200, 200, 200, 255}};
+	static const byte clear[2][4] = {{100, 100, 100, 255}, {100, 100, 100, 0}};
+	image_t image = {.type = it_skin};
+	unsigned px[3];
+
+	gl_anisotropic = &t_aniso;
+	r_2D_unfiltered = &zero;
+	gl_nolerp_list = r_lerp_list = &none;
+	ri.Cvar_Get = t_cvar_get;
+	t_vid_gamma.value = 1;
+	t_mode = RM_PRES_RETRO;
+	R_InitImages();
+
+	/* 3 texels become 2: the first is half 0 and half 200, 100, and the intensity makes it 200; the other way round it is 127 */
+	memcpy(px, dark, sizeof(dark));
+	R_Upload32(&image, px, 3, 1, true);
+	T_CHECK((t_w == 2) && (t_h == 1) && (t_texel[0] == mtl_retro_quant(200, 5, 0)));
+
+	memcpy(px, clear, sizeof(clear));
+	R_Upload32(&image, px, 2, 1, true);
+	T_CHECK((t_w == 2) && (t_h == 1) && (t_texel[0] == mtl_retro_quant(200, 4, 0)));
+	T_CHECK(mtl_retro_quant(200, 4, 0) != mtl_retro_quant(200, 5, 0));
+
+	t_mode = RM_PRES_STOCK;
+	ri.Cvar_Get = NULL;
+}
+
+/*
  * TASK186: under Retro vid_gamma is in no texture, table or colour of the
  * 3D view, whose pass has it, and a skin's sides are powers of two; a
  * picture of the 2D layer is what it is in stock, and so is stock itself.

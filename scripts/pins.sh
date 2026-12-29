@@ -789,7 +789,7 @@ r_presentation retro|r_retro_filter on|ref_metal: retro: drawn in two passes, *'
 cvar_reads() {
     local LC_ALL=C v num='^[-+]?(0[xX]([0-9a-fA-F]+[.]?[0-9a-fA-F]*|[.][0-9a-fA-F]+)([pP][-+]?[0-9]+)?|([0-9]+[.]?[0-9]*|[.][0-9]+)([eE][-+]?[0-9]+)?|[iI][nN][fF]|[nN][aA][nN])'
     v=$(cfg_value "$1" "$2")
-    if [ -z "$v" ] && [ "$2" = r_retro_filter ]; then v=1; fi
+    if [ -z "$v" ] && [ "$2" = r_retro_filter ] && ! grep -q "^set $2 " "$1"; then v=1; fi   # a line that sets it to "" is 0
     if [[ $v =~ $num ]]; then v=$(printf '%.17g' "${BASH_REMATCH[0]}" 2>/dev/null); else v=0; fi
     # shellcheck disable=SC2194  # the pair is what is matched
     case "$3 $v" in
@@ -3299,6 +3299,8 @@ refuse|r_presentation 2,r_retro_filter 0|$two
 refuse|r_presentation 2,r_retro_filter 1|$one
 refuse|r_presentation 2,r_retro_filter 2|$one
 pass|r_presentation 2,r_retro_filter 1|$two
+pass|r_presentation 2,r_retro_filter \"\"|$one
+refuse|r_presentation 2,r_retro_filter \"\"|$two
 refuse|r_presentation 2.5|
 refuse|r_presentation 02|
 pass|r_presentation 1|
