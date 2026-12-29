@@ -3468,6 +3468,28 @@ IN_GameController_Verify_Init_Complete(void)
 #endif	// NO_SDL_GYRO
 
 /*
+ * A controller's name for the console, up to its first control character: the name is the device's own, and a line
+ * break in it would begin a line that looks like one of ours.
+ */
+static const char *
+IN_PadName(const char *name)
+{
+	static char shown[128];
+	const byte *c = (const byte *)(name ? name : "");
+	size_t n = 0;
+
+	/* 0xc2 and up to 0x9f are the control characters above ASCII */
+	while (n < sizeof(shown) - 1 && c[n] >= ' ' && c[n] != 0x7f && !(c[n] == 0xc2 && c[n + 1] < 0xa0))
+	{
+		shown[n] = c[n];
+		n++;
+	}
+
+	shown[n] = '\0';
+	return shown;
+}
+
+/*
  * Game Controller initialization
  */
 static void
@@ -3578,7 +3600,7 @@ IN_Controller_Init(qboolean notify_user)
 		const char* joystick_name = SDL_GetJoystickName(joystick);
 		const size_t name_len = strlen(joystick_name);
 
-		Com_Printf ("Trying joystick %d, '%s'\n", i+1, joystick_name);
+		Com_Printf ("Trying joystick %d, '%s'\n", i+1, IN_PadName(joystick_name));
 
 		// Ugly hack to detect IMU-only devices - works for Switch controllers at least
 		if ( name_len > 6 && strstr(joystick_name + name_len - 6, "IMU") )
@@ -3600,7 +3622,7 @@ IN_Controller_Init(qboolean notify_user)
 			Com_Printf ("To identify joystick as Gamepad, provide its config by either:\n"
 				" * Putting 'gamecontrollerdb.txt' file in your game directory.\n"
 				" * Or setting SDL_GAMECONTROLLERCONFIG environment variable. E.g.:\n");
-			Com_Printf ("SDL_GAMECONTROLLERCONFIG='%s,%s,leftx:a0,lefty:a1,rightx:a2,righty:a3,back:b1,...'\n", joystick_guid, joystick_name);
+			Com_Printf ("SDL_GAMECONTROLLERCONFIG='%s,%s,leftx:a0,lefty:a1,rightx:a2,righty:a3,back:b1,...'\n", joystick_guid, IN_PadName(joystick_name));
 		}
 
 		SDL_CloseJoystick(joystick);
@@ -3622,7 +3644,7 @@ IN_Controller_Init(qboolean notify_user)
 
 			if (touch_joy_id)
 			{
-				Com_Printf("Gamepad in use: '%s'%s\n", SDL_GetGamepadName(controller),
+				Com_Printf("Gamepad in use: '%s'%s\n", IN_PadName(SDL_GetGamepadName(controller)),
 					touch_in_use ? "" : ", the touch controls are idle.");
 			}
 
@@ -3669,8 +3691,8 @@ next_joy:
 	IN_InitGyro();
 }
 
-/* Joysticks that come and go, down to IN_PadCountdownEnds: the unit tests build this part, IN_Controller_Init and
-   IN_Controller_Shutdown (pad_plug.inc, Makefile) */
+/* Joysticks that come and go, down to IN_PadCountdownEnds: the unit tests build this part, IN_Controller_Init,
+   IN_Controller_Shutdown, IN_PadName and IN_TouchShown (pad_plug.inc, Makefile) */
 static qboolean
 IN_PadSeen(SDL_JoystickID id)
 {
@@ -3697,9 +3719,7 @@ IN_PadAdded(SDL_JoystickID id)
 
 	if (!seen && id != touch_joy_id)
 	{
-		const char *name = SDL_GetJoystickNameForID(id);
-
-		Com_Printf("Controller connected: '%s'\n", name ? name : "");
+		Com_Printf("Controller connected: '%s'\n", IN_PadName(SDL_GetJoystickNameForID(id)));
 	}
 
 	if (!controller || (touch_in_use && id != touch_joy_id)

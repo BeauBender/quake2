@@ -1816,12 +1816,12 @@ $(TESTDIR)/in_devices.inc: src/client/input/sdl3.c
 	${Q}mkdir -p $(@D)
 	${Q}sed -n '/^IN_Devices(void)/,/^}/{s/^IN_/td_/;p;}' $< > $@
 
-# test_padplug.c the gamepads that come and go: the countdown's start values, and what looks for a gamepad
+# test_padplug.c the gamepads that come and go: the countdown's start values, what looks for a gamepad, and whether the touch controls are shown
 $(TESTDIR)/tests/unit/test_padplug.o: $(TESTDIR)/pad_plug.inc
 $(TESTDIR)/tests/unit/test_padplug.o: TEST_CFLAGS += -I$(TESTDIR)
 $(TESTDIR)/pad_plug.inc: src/client/input/sdl3.c
 	${Q}mkdir -p $(@D)
-	${Q}sed -n -E '/^static qboolean first_init/,/^static int num_pads_seen/p;/^IN_Controller_(Init|Shutdown)\(qboolean notify_user\)$$/,/^}/{s/^IN_/static void IN_/;p;};/^.. Joysticks that come and go, down to/,/^.. The speeds of joy_sensitivity/{/^.. The speeds/!p;}' $< > $@
+	${Q}sed -n -E '/^static qboolean first_init/,/^static int num_pads_seen/p;/^IN_(Controller_(Init|Shutdown)\(qboolean notify_user\)|TouchShown\(void\))$$/,/^}/{s/^IN_/static void IN_/;p;};/^IN_PadName\(/,/^}/{s/^IN_/static const char *IN_/;p;};/^.. Joysticks that come and go, down to/,/^.. The speeds of joy_sensitivity/{/^.. The speeds/!p;}' $< > $@
 
 # and test_engine_writes.c what the client writes into a setting by itself, out of files that need SDL
 $(TESTDIR)/tests/unit/test_engine_writes.o: $(TESTDIR)/engine_writes.inc

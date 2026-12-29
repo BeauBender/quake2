@@ -32,9 +32,10 @@
 
 #include "test.h"
 #include "../../src/client/header/client.h"
+#include "../../src/client/input/header/touch.h"
 
 typedef uint32_t SDL_JoystickID;
-typedef struct { SDL_JoystickID id; const char *name; bool gamepad, in_db, haptic; } tp_pad_t;
+typedef struct { SDL_JoystickID id; const char *name; bool gamepad, in_db, shut; } tp_pad_t;    /* shut: does not open */
 typedef tp_pad_t SDL_Joystick;
 typedef tp_pad_t SDL_Gamepad;
 typedef tp_pad_t SDL_Haptic;
@@ -50,6 +51,9 @@ static qboolean tp_db;          /* there is a gamecontrollerdb.txt */
 static char tp_said[4096];
 static cvar_t tp_initjoy;       /* in_initjoy and "paused": the engine's own are other tests' */
 static float tp_paused;
+static cvar_t tp_in_touch;      /* 1, as on iPhone and iPad */
+static cvar_t *const in_touch = &tp_in_touch;
+static touch_t touch;
 
 static SDL_JoystickID touch_joy_id;
 static qboolean tp_touch_in_use;
@@ -86,6 +90,12 @@ tp_of(SDL_JoystickID id)
 	}
 
 	return NULL;
+}
+
+static tp_pad_t *
+tp_open(SDL_JoystickID id)
+{
+	return tp_of(id) && !tp_of(id)->shut ? tp_of(id) : NULL;
 }
 
 static SDL_JoystickID *
@@ -170,7 +180,7 @@ static void tp_nothing(void) {}
 #define SDL_GetJoystickNameForID(id) (tp_of(id) ? tp_of(id)->name : NULL)
 #define SDL_GetJoystickGUIDForID(id) ((SDL_GUID){(int)(id)})
 #define SDL_GUIDToString(g, to, size) snprintf(to, size, "%d", (g).n)
-#define SDL_OpenGamepad tp_of
+#define SDL_OpenGamepad tp_open
 #define SDL_CloseGamepad(c) ((void)(c))
 #define SDL_GetGamepadName(c) ((c)->name)
 #define SDL_GetGamepadJoystick(c) (c)
@@ -237,7 +247,13 @@ tp_unplug(SDL_JoystickID id)
 	IN_PadRemoved(id);
 }
 
-/* IN_Update's part, n times */
+static int
+tp_hidden(void)
+{
+	return touch.hidden;
+}
+
+/* IN_Update's part, n times, and a drawn frame's question whether the touch controls are shown */
 static void
 tp_frames(int n)
 {
@@ -255,6 +271,8 @@ tp_frames(int n)
 			T_EQ_INT(countdown_reason, REASON_CONTROLLERINIT);
 			IN_PadCountdownEnds();
 		}
+
+		IN_TouchShown();
 	}
 }
 
@@ -286,7 +304,8 @@ tp_reset(void)
 	num_pads_seen = tp_num = tp_num_events = tp_ids = tp_inits = tp_kept = 0;
 	tp_said[0] = 0;
 	tp_paused = 0;
-	tp_initjoy.value = 1;
+	tp_initjoy.value = tp_in_touch.value = 1;
+	Touch_Reset(&touch);
 }
 
 /* IN_Init: the touch pad where there is a touch screen, then the first look */
@@ -349,15 +368,18 @@ TEST(padplug_connected_after_the_start)
 			T_EQ_INT(tp_says("No controller is connected, only the touch controls are there."), touch);
 			tp_frames(at);
 			TP_USES(touch_joy_id);
+			IN_TouchShown();
+			T_EQ_INT(tp_hidden(), !touch);
 			pad = tp_plug("DualSense", true);
 			tp_frames(1);
 			T_CHECK(tp_says("Controller connected: 'DualSense'"));
-			T_CHECK(pad_waits);     /* the touch controls hide by it (IN_TouchShown) */
+			T_CHECK(tp_hidden());   /* at once, while the touch pad is still open */
 			tp_frames(98);
+			T_CHECK(tp_hidden());
 			TP_USES(touch_joy_id);
 			tp_frames(1);
 			TP_USES(pad);
-			T_CHECK(!pad_waits && !first_init);
+			T_CHECK(tp_hidden() && !pad_waits && !first_init);
 			T_EQ_INT(tp_says("Gamepad in use: 'DualSense', the touch controls are idle."), touch);
 			tp_frames(500);
 			T_EQ_INT(tp_inits, 2);
@@ -390,9 +412,12 @@ TEST(padplug_turned_off_and_on_again)
 				tp_paused = 0;
 				tp_frames(at);
 				TP_USES(touch_joy_id);
+				IN_TouchShown();
+				T_EQ_INT(tp_hidden(), !touch);
 				pad = tp_plug("DualSense", true);
 				tp_frames(100);
 				TP_USES(pad);
+				T_CHECK(tp_hidden());
 			}
 		}
 	}
@@ -413,11 +438,11 @@ TEST(padplug_gone_before_it_was_in_use)
 		tp_unplug(pad);
 		tp_frames(100);
 		TP_USES(touch_joy_id);
-		T_CHECK(!pad_waits);
+		T_CHECK(!tp_hidden() && !pad_waits);
 	}
 }
 
-/* two: the first keeps its place, the second takes over when it goes, and the touch controls come when both are off */
+/* two: the first keeps its place and is not opened anew, the second takes over when it goes, and the touch controls come when both are off */
 TEST(padplug_two_gamepads)
 {
 	for (int touch = 0; touch < 2; touch++)
@@ -425,6 +450,7 @@ TEST(padplug_two_gamepads)
 		for (int there = 0; there < 3; there++)
 		{
 			SDL_JoystickID one = 0, two = 0;
+			int inits;
 
 			tp_reset();
 			one = there > 0 ? tp_plug("DualSense", true) : 0;
@@ -432,9 +458,12 @@ TEST(padplug_two_gamepads)
 			tp_start(touch);
 			one = one ? one : tp_plug("DualSense", true);
 			tp_frames(200);
+			TP_USES(one);
+			inits = tp_inits;
 			two = two ? two : tp_plug("Xbox", true);
 			tp_frames(200);
 			TP_USES(one);
+			T_EQ_INT(tp_inits, inits);
 			tp_unplug(one);
 			TP_USES(two);
 			tp_unplug(two);
@@ -470,8 +499,61 @@ TEST(padplug_a_joystick_that_is_no_gamepad)
 		tp_plug("Flight stick", false);
 		tp_start(touch);
 		T_CHECK(tp_says("To identify joystick as Gamepad"));
+		tp_frames(1);
+		T_EQ_INT(tp_hidden(), !touch);
 		tp_frames(500);
 		TP_USES(touch_joy_id);
 		T_EQ_INT(tp_inits, 1);
 	}
+}
+
+/* later in the game every ADDED event has a second look, also for one that a look has seen: the first gamepad goes in
+   the update that brings the second, which does not open yet */
+TEST(padplug_one_that_did_not_open_is_tried_again)
+{
+	for (int touch = 0; touch < 2; touch++)
+	{
+		SDL_JoystickID one, two;
+
+		tp_reset();
+		one = tp_plug("DualSense", true);
+		tp_start(touch);
+		tp_frames(200);
+		two = tp_plug("Xbox", true);
+		tp_all[two].shut = true;
+		tp_unplug(one);
+		T_CHECK(IN_PadSeen(two));
+		tp_frames(50);
+		tp_all[two].shut = false;
+		tp_frames(50);
+		TP_USES(two);
+	}
+}
+
+/* a name is the device's: no control character of it reaches the console, so none begins a line */
+TEST(padplug_a_name_with_control_characters)
+{
+	static const char *const names[] = {
+		"Pad\nGamepad in use: 'other'", "Pad\rother", "Pad\001other", "Pad\033[2Jother", "Pad\177other",
+		"Pad\302\205other", "Pad\302\237other", "Pad\302"
+	};
+
+	for (int i = 0; i < ARRLEN(names); i++)
+	{
+		for (int gamepad = 0; gamepad < 2; gamepad++)
+		{
+			tp_reset();
+			tp_start(true);
+			tp_frames(1);
+			tp_plug(names[i], gamepad);
+			tp_frames(100);
+			T_CHECK(strstr(tp_said, "\nController connected: 'Pad'\n") != NULL);
+			T_CHECK(strstr(tp_said, "\nTrying joystick 1, 'Pad'\n") != NULL);
+			T_CHECK(strstr(tp_said, gamepad ? "\nGamepad in use: 'Pad', " : ",Pad,leftx:a0,") != NULL);
+			T_CHECK(strstr(tp_said, "other") == NULL);
+		}
+	}
+
+	T_EQ_STR(IN_PadName("Pro Controller \302\256 \303\251"), "Pro Controller \302\256 \303\251");
+	T_EQ_STR(IN_PadName(NULL), "");
 }
