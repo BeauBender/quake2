@@ -739,6 +739,8 @@ SV_RunsGame(void)
 void
 SV_Shutdown(char *finalmsg, qboolean reconnect)
 {
+	SV_CloseSaves();
+
 	if (svs.clients)
 	{
 		SV_FinalMessage(finalmsg, reconnect);

@@ -5006,14 +5006,13 @@ ExecDeleteSaveFunc(menuframework_s *m, int menu_key)
 		char name[MAX_OSPATH] = {0};
 		if (item->localdata[0] == -1)	// quicksave
 		{
-			Com_sprintf(name, sizeof(name), "%s/save/quick/", FS_Gamedir());
+			Q_strlcpy(name, "quick", sizeof(name));
 		}
 		else
 		{
-			Com_sprintf(name, sizeof(name), "%s/save/save%d/", FS_Gamedir(),
-						item->localdata[0]);
+			Com_sprintf(name, sizeof(name), "save%d", item->localdata[0]);
 		}
-		Sys_RemoveDir(name);
+		SV_DeleteSave(name);
 		return true;
 	}
 	Menu_SetStatusBar( m, m_loadsave_statusbar );

@@ -629,6 +629,20 @@ Sys_Rename(const char *from, const char *to)
 	return _wrename(wfrom, wto);
 }
 
+/* no lock here */
+qboolean
+Sys_LockDir(const char *path, int *lock)
+{
+	*lock = -1;
+
+	return true;
+}
+
+void
+Sys_UnlockDir(int lock)
+{
+}
+
 qboolean
 Sys_FileId(FILE *f, unsigned long long id[2])
 {

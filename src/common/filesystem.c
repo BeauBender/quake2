@@ -25,6 +25,8 @@
  * =======================================================================
  */
 
+#include <errno.h>
+
 #ifndef _MSC_VER
 #include <libgen.h>
 #endif
@@ -275,6 +277,7 @@ FS_MakeDirs(char *dir, size_t from, qboolean nolink, size_t *kept)
 	char *cur; /* Current '/'. */
 #ifndef _WIN32
 	qboolean there;
+	int err;
 #endif
 
 	if (*old == '\0')
@@ -303,10 +306,12 @@ FS_MakeDirs(char *dir, size_t from, qboolean nolink, size_t *kept)
 		{
 			/* someone else made it since the look: as if it had been
 			   there, and not this call's to remove */
+			err = errno;
 			there = FS_IsDirectory(dir, nolink);
 
 			if (!there)
 			{
+				errno = err; /* the reason, for the caller */
 				return false;
 			}
 		}
@@ -1691,7 +1696,9 @@ FS_Link_f(void)
 }
 
 /*
- * Create a list of files that match a criteria.
+ * Create a list of files that match a criteria. If the system could not list
+ * all of the directory, the reason is in errno, else that is 0; ENOENT is for
+ * a directory that is not there.
  */
 strlist_t
 FS_ListFiles(const char *findname,
@@ -1699,6 +1706,7 @@ FS_ListFiles(const char *findname,
 {
 	strlist_t list;
 	const char *s;
+	int err;
 
 	StrList_Init(&list, 0);
 
@@ -1711,10 +1719,13 @@ FS_ListFiles(const char *findname,
 			StrList_Append(&list, s);
 		}
 
+		errno = 0; /* and it stays so if all names were listed */
 		s = Sys_FindNext(musthave, canthave);
 	}
 
+	err = errno;
 	Sys_FindClose();
+	errno = err;
 
 	return list;
 }

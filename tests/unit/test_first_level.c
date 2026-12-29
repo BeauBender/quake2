@@ -18,6 +18,7 @@
  * =======================================================================
  */
 
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include "test.h"
@@ -228,6 +229,12 @@ fl_child(void *arg)
 		if (r->file)
 		{
 			t_write_file(va("data/%s/%s", mod, r->file), "", 0);
+
+			/* an older game's autosave there */
+			if (strcmp(r->file, "save"))
+			{
+				t_write_file(va("data/%s/save/save0/server.ssv", mod), "older", 5);
+			}
 		}
 
 		fl_line("killserver\n");
@@ -263,7 +270,11 @@ fl_child(void *arg)
 
 		if (r->file)
 		{
-			T_CHECK(access(va("%s/save/save0/server.ssv", FS_Gamedir()), F_OK) != 0);
+			/* none in the place of an older one, which stays (FIX554) */
+			struct stat st;
+			const int size = stat(va("%s/save/save0/server.ssv", FS_Gamedir()), &st) ? -1 : (int)st.st_size;
+
+			T_EQ_INT(size, strcmp(r->file, "save") ? 5 : -1);
 			continue;
 		}
 

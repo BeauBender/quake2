@@ -1338,6 +1338,7 @@ typedef enum
 #define SAVE_COMMENT_CHARS 32
 
 savestate_t SV_SaveSlotState(const char *slot, char comment[SAVE_COMMENT_CHARS]);
+void SV_DeleteSave(const char *slot);
 
 /* How the last demo ended, for the pin harness: nothing has ended yet,
    it reached its end marker, or the file ended before the marker. */
@@ -1372,6 +1373,8 @@ extern const char *sys_test_binary_dir;
 #endif
 void Sys_Remove(const char *path);
 int Sys_Rename(const char *from, const char *to);
+qboolean Sys_LockDir(const char *path, int *lock);
+void Sys_UnlockDir(int lock);
 qboolean Sys_FileId(FILE *f, unsigned long long id[2]);
 void Sys_RemoveDir(const char *path);
 long long Sys_Microseconds(void);

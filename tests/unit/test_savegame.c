@@ -25,7 +25,7 @@
  * state, none of which is refused.
  *
  * And the names of a savegame (FIX1), in the same game: what `save` and `load`
- * take.
+ * take, and a save that the module cannot write (FIX554).
  *
  * =======================================================================
  */
@@ -34,8 +34,10 @@
 #include <dlfcn.h>
 #include <limits.h>
 #include <math.h>
+#include <signal.h>
 #include <stdint.h>
 #include <stdlib.h>
+#include <sys/resource.h>
 #include <unistd.h>
 
 #ifdef __APPLE__
@@ -4377,5 +4379,134 @@ TEST(savegame_old_name)
 	t450_save("");
 	T_EQ_INT(t_expect_exit(t1_load_child, NULL, out, sizeof(out)), 0);
 	T_CHECK(strstr(out, "t1 end") != NULL);
+	T_CHECK(unlink(va("%s/%s", FS_Gamedir(), T450_LIB)) == 0);
+}
+
+/* The stock module's writers, under a limit of the size of a file, or with no
+   file left to open (-1): the system refuses it the write, as a full disk does. */
+static void (*t554_level)(const char *filename);
+static void (*t554_game)(const char *filename, qboolean autosave);
+static const char *t554_fails; /* that file, or NULL */
+static int t554_size;
+
+static void
+t554_write(const char *filename, qboolean autosave)
+{
+	struct rlimit size, files, low;
+	const qboolean fails = t554_fails && !strcmp(filename, t554_fails);
+
+	T_REQUIRE(!getrlimit(RLIMIT_FSIZE, &size) && !getrlimit(RLIMIT_NOFILE, &files));
+
+	if (fails)
+	{
+		low = (t554_size < 0) ? files : size;
+		low.rlim_cur = (t554_size < 0) ? 3 : t554_size;
+		T_EQ_INT(setrlimit((t554_size < 0) ? RLIMIT_NOFILE : RLIMIT_FSIZE, &low), 0);
+	}
+
+	if (strstr(filename, ".sav"))
+	{
+		t554_level(filename);
+	}
+	else
+	{
+		t554_game(filename, autosave);
+	}
+
+	T_CHECK(!setrlimit(RLIMIT_FSIZE, &size) && !setrlimit(RLIMIT_NOFILE, &files));
+	T_EQ_INT(access(filename, F_OK) != 0, fails);
+}
+
+static void
+t554_write_level(const char *filename)
+{
+	t554_write(filename, false);
+}
+
+/* the four files of a slot, in one number */
+static unsigned
+t554_sum(const char *slot)
+{
+	static const char *const files[] = {"server.ssv", "game.ssv", "t450.sav", "t450.sv2"};
+	unsigned sum = 0;
+	size_t i;
+	int k;
+
+	for (i = 0; i < ARRLEN(files); i++)
+	{
+		t450_read_from(slot, files[i]);
+
+		for (k = 0; k < t450_size; k++)
+		{
+			sum = sum * 31 + t450_buf[k];
+		}
+	}
+
+	return sum;
+}
+
+static void
+t554_child(void *arg)
+{
+	static const char *const files[] = {"t450.sav", "game.ssv"};
+	unsigned older;
+	int i;
+
+	signal(SIGXFSZ, SIG_IGN);
+	t450_start();
+	t554_level = ge->WriteLevel;
+	t554_game = ge->WriteGame;
+	ge->WriteLevel = t554_write_level;
+	ge->WriteGame = t554_write;
+	t450_exec("save t554s");
+	older = t554_sum("t554s");
+	t450_play();
+	t450_exec("save t554now"); /* 2 */
+
+	for (i = 0; i < 2 * 3; i++)
+	{
+		/* no file; the first write; the last one, at the close */
+		t450_read_from("t554now", files[i / 3]);
+		t554_size = (i % 3 == 2) ? t450_size - 1 : (i % 3) - 1;
+		t554_fails = files[i / 3];
+		t450_exec("save t554s");
+		T_EQ_INT(Com_ServerState(), T450_RUNS);
+		T_CHECK(t554_sum("t554s") == older);
+	}
+
+	/* the game goes on, and into the next level, here the same one */
+	t554_fails = files[0];
+	t554_size = 0;
+	t450_play();
+	t450_next_level();
+	t450_play();
+	t554_fails = NULL;
+	t450_exec("save t554now"); /* 3 */
+	t450_exec("load t554s");
+	T_EQ_INT(Com_ServerState(), T450_RUNS);
+	t450_join();
+	t450_play();
+	printf("t554 end\n");
+}
+
+/* The stock module cannot make a file, or write its first or its last byte:
+   it says so, the older save is byte for byte what it was, and the game goes
+   on. Red before: the first two end the game, and the last one is said to be
+   Done. */
+TEST(savegame_that_cannot_be_written)
+{
+	static char out[65536];
+
+	t450_save("");
+	T_EQ_INT(t_expect_exit(t554_child, NULL, out, sizeof(out)), 0);
+	T_CHECK(strstr(out, "t554 end") != NULL);
+	T_EQ_INT(t1_count(out, "Done."), 3);
+	T_EQ_INT(t1_count(out, "Couldn't write t450.sav: File too large\n"), 3);
+	T_EQ_INT(t1_count(out, "Couldn't write game.ssv: File too large\n"), 2);
+	T_EQ_INT(t1_count(out, ": Too many open files\n"), 2);
+	T_EQ_INT(t1_count(out, "The save was not made: t450.sav: the game did not write it.\n"), 3);
+	T_EQ_INT(t1_count(out, "The save was not made: game.ssv: the game did not write it.\n"), 3);
+	T_EQ_INT(t1_count(out, "The level t450 was not kept: t450.sav: the game did not write it.\n"), 1);
+	T_CHECK(strstr(out, "Game Error") == NULL);
 	T_CHECK(unlink(va("%s/%s", FS_Gamedir(), T450_LIB)) == 0);
 }

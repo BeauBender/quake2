@@ -179,6 +179,7 @@ static void
 SV_GameMap(qboolean anew)
 {
 	char *map, mapvalue[MAX_QPATH];
+	qboolean kept = true;
 	int i;
 	edict_t *clent;
 
@@ -235,7 +236,7 @@ SV_GameMap(qboolean anew)
 				clent->inuse = false;
 			}
 
-			SV_WriteLevelFile();
+			kept = SV_KeepLevel();
 
 			/* we must restore these for clients to transfer over correctly */
 			for (i = 0; i < maxclients->value; i++)
@@ -294,8 +295,8 @@ SV_GameMap(qboolean anew)
 	/* copy off the level to the autosave slot */
 	if (!dedicated->value)
 	{
-		SV_WriteServerFile(true);
-		SV_CopySaveGame("current", "save0");
+		kept = SV_SaveGame("save0", true) && kept;
+		svs.notsaved = !kept && !Cvar_VariableValue("deathmatch"); /* which has no way back */
 	}
 }
 

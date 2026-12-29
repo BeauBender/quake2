@@ -53,7 +53,8 @@
 #include "../../src/server/header/server.h"
 #undef client_state_t
 
-/* A game module that spawns nothing and saves nothing. */
+/* A game module that spawns nothing and saves a word: a file that it does
+   not write is a save that is not made (FIX554). */
 static void
 sd_spawn(const char *mapname, char *entities, const char *spawnpoint)
 {
@@ -65,13 +66,28 @@ sd_void(void)
 }
 
 static void
-sd_write_game(const char *filename, qboolean autosave)
+sd_file(const char *filename)
 {
 }
 
 static void
-sd_file(const char *filename)
+sd_write_level(const char *filename)
 {
+	FILE *f = fopen(filename, "wb");
+
+	T_CHECK(f != NULL);
+
+	if (f)
+	{
+		fputs("game\n", f);
+		fclose(f);
+	}
+}
+
+static void
+sd_write_game(const char *filename, qboolean autosave)
+{
+	sd_write_level(filename);
 }
 
 static void
@@ -89,7 +105,7 @@ sd_server(void)
 	fake.Shutdown = sd_void;
 	fake.WriteGame = sd_write_game;
 	fake.ReadGame = sd_file;
-	fake.WriteLevel = sd_file;
+	fake.WriteLevel = sd_write_level;
 	fake.ReadLevel = sd_file;
 	fake.edicts = edicts;
 	fake.edict_size = sizeof(edict_t);
@@ -151,6 +167,18 @@ sd_kind(const char *rel)
 	}
 
 	return S_ISDIR(st.st_mode) ? 'd' : (S_ISREG(st.st_mode) ? 'f' : '?');
+}
+
+/* a file's bytes, -1 for no file */
+static int
+sd_size(const char *rel)
+{
+	char path[MAX_OSPATH];
+	struct stat st;
+
+	sd_path(path, sizeof(path), rel);
+
+	return (stat(path, &st) == 0) ? (int)st.st_size : -1;
 }
 
 /* Runs fn in a child; it must end normally. Its output is in out. */
@@ -521,18 +549,18 @@ t272_subdir_child(void *arg)
 }
 
 /* A map in a subdirectory, maps/t272dir/m.bsp, comes up as `gamemap
-   t272dir/m`, as on the base; leaving it, its level file is tried at
-   save/current/t272dir/m.sv2, inside save/current. Today that directory
-   is not made, so the level is not saved (reported). Green on the base
-   by design. Mutant: SV_GameMap_f refusing any name with a '/' (an
-   over-broad refusal; the map never comes up). */
+   t272dir/m`; leaving it, its state is not saved, for there is no
+   directory save/current/t272dir, and the console says so. Mutant:
+   SV_GameMap_f refusing any name with a '/' (an over-broad refusal; the
+   map never comes up). */
 TEST(sv_gamemap_subdir_map_kept)
 {
 	char out[8192];
 
 	t272_write_map("maps/t272dir/m.bsp");
 	sd_run(t272_subdir_child, NULL, out, sizeof(out));
-	T_CHECK(strstr(out, "save/current/t272dir/m.sv2") != NULL);
+	T_CHECK(strstr(out, "The state of level t272dir/m is not saved") != NULL);
+	T_CHECK(strstr(out, "was not kept") == NULL);
 	T_EQ_INT(sd_kind("save/t272dir"), '-');
 }
 
@@ -1346,6 +1374,7 @@ t455_make_files(void)
 
 	t273_write_ssv("save1", "t455c.pcx", NULL, 0, 0);
 	unlink(va("%s/save/current/t272ok.sv2", FS_Gamedir()));
+	unlink(va("%s/save/current/t272ok.sav", FS_Gamedir()));
 }
 
 /* The first of the player's files that is not as it was made, or NULL. */
@@ -2994,7 +3023,7 @@ t482_new_game(const t482_start_t *r)
 	{
 		T_EQ_INT(sd_kind("save/current/server.ssv"), 'f');
 		T_EQ_INT(sd_kind("save/save0/server.ssv"), 'f');
-		T_EQ_INT(sd_kind("save/current/game.ssv") == 'f', r->kept);
+		T_EQ_INT(sd_size("save/current/game.ssv"), 5); /* the new game's, not "old" */
 	}
 
 	if (!r->kept)

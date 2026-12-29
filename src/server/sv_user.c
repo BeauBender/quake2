@@ -376,6 +376,16 @@ SV_Begin_f(void)
 	/* call the game begin function */
 	ge->ClientBegin(sv_player);
 
+	/* for the player whose console said it, before the start of the level
+	   cleared those lines (FIX554) */
+	if (svs.notsaved && NET_IsLocalAddress(sv_client->netchan.remote_address))
+	{
+		svs.notsaved = false;
+		MSG_WriteByte(&sv_client->netchan.message, svc_centerprint);
+		MSG_WriteString(&sv_client->netchan.message,
+				"The game could not save\nas the level changed.\nThe console says why.");
+	}
+
 	Cbuf_InsertFromDefer();
 }
 

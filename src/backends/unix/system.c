@@ -35,6 +35,7 @@
 #include <time.h>
 #include <unistd.h>
 #include <errno.h>
+#include <sys/file.h>
 #include <sys/stat.h>
 #include <sys/select.h> /* for fd_set */
 #ifndef FNDELAY
@@ -479,6 +480,8 @@ Sys_FindFirst(const char *path, unsigned musthave, unsigned canhave)
 	{
 		return NULL;
 	}
+
+	errno = 0; /* and it stays so if no name matches */
 
 	while ((d = readdir(fdir)) != NULL)
 	{
@@ -967,8 +970,11 @@ Sys_Remove(const char *path)
 {
 	if (remove(path) == -1 && errno != ENOENT)
 	{
+		const int err = errno;
+
 		Com_Printf("%s: remove %s: %s\n",
-			__func__, path, strerror(errno));
+			__func__, path, strerror(err));
+		errno = err; /* for the caller */
 	}
 }
 
@@ -976,6 +982,28 @@ int
 Sys_Rename(const char *from, const char *to)
 {
 	return rename(from, to);
+}
+
+/*
+ * Takes a directory for this program, until Sys_UnlockDir or the end of the
+ * program. False if another one has it, which has to be unlocked too. Where
+ * the volume knows no locks, or no directory is there, every program gets it.
+ */
+qboolean
+Sys_LockDir(const char *path, int *lock)
+{
+	*lock = open(path, O_RDONLY | O_CLOEXEC | O_DIRECTORY);
+
+	return (*lock < 0) || !flock(*lock, LOCK_EX | LOCK_NB) || (errno != EWOULDBLOCK);
+}
+
+void
+Sys_UnlockDir(int lock)
+{
+	if (lock >= 0)
+	{
+		close(lock);
+	}
 }
 
 /*
@@ -1012,6 +1040,11 @@ Sys_RemoveDir(const char *path)
 		{
 			while ((file = readdir(directory)) != NULL)
 			{
+				if (!strcmp(file->d_name, ".") || !strcmp(file->d_name, ".."))
+				{
+					continue;
+				}
+
 				snprintf(filepath, MAX_OSPATH, "%s/%s", path, file->d_name);
 				Sys_Remove(filepath);
 			}

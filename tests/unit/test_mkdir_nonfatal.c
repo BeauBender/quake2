@@ -410,7 +410,7 @@ TEST(mkdir_loadgame_save_held_by_a_file)
 	make_file(va("%s/save/current", FS_Gamedir()));
 
 	status = t_expect_exit(loadgame_child, NULL, out, sizeof(out));
-	survived(status, out, "Couldn't make the savegame");
+	survived(status, out, "The game was not loaded: save/current: File exists.");
 
 	Sys_Remove(va("%s/save/current", FS_Gamedir()));
 	Sys_Remove(va("%s/save/t299s/server.ssv", FS_Gamedir()));
@@ -531,16 +531,16 @@ typedef struct
 } dot_run_t;
 
 static void
-dot_writegame(const char *filename, qboolean autosave)
+dot_writelevel(const char *filename)
 {
-	(void)filename;
-	(void)autosave;
+	make_file(filename);
 }
 
 static void
-dot_writelevel(const char *filename)
+dot_writegame(const char *filename, qboolean autosave)
 {
-	(void)filename;
+	(void)autosave;
+	make_file(filename);
 }
 
 #define DOT_LOADED "dotdir: the load ends the running game"

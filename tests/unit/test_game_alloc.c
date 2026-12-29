@@ -13,12 +13,14 @@
  * engine's allocator that records the size and hands out nothing, so no
  * value of maxentities asks this test for memory. The rest of the file,
  * and the tables that name every function of the game, are left out of the
- * test binary by the linker (TEST_LDFLAGS).
+ * test binary by the linker (TEST_LDFLAGS). And its writes: one that fails
+ * leaves no file (FIX554).
  *
  * =======================================================================
  */
 
 #include <math.h>
+#include <unistd.h>
 
 #include "test.h"
 
@@ -150,3 +152,52 @@ TEST(game_alloc_bounds_maxclients)
 	a_run(2147483648.0f, 32768, 32767, 32768, "maxclients 32767");
 	a_run(INFINITY, 32768, 32767, 32768, "maxclients 32767");
 }
+
+#ifdef __APPLE__ /* funopen */
+static int a_writes;
+static char a_said[256];
+
+static int
+a_full_once(void *cookie, const char *buf, int n)
+{
+	if (a_writes++ == 0)
+	{
+		errno = ENOSPC;
+		return -1;
+	}
+
+	return n;
+}
+
+static void
+a_dprintf(const char *fmt, ...)
+{
+	va_list args;
+
+	va_start(args, fmt);
+	vsnprintf(a_said, sizeof(a_said), fmt, args);
+	va_end(args);
+}
+
+/* The disk is full for one write alone, and the close finds nothing wrong: the
+   file is cut all the same, so nothing more goes into it and it does not stay
+   (FIX554). Mutant: EndWrite asks only the close. */
+TEST(game_write_that_fails_once_is_no_file)
+{
+	char path[MAX_OSPATH];
+	FILE *f = funopen(NULL, NULL, a_full_once, NULL, NULL);
+
+	T_REQUIRE(f != NULL);
+	setvbuf(f, NULL, _IONBF, 0);
+	gi.dprintf = a_dprintf;
+	snprintf(path, sizeof(path), "%s/a.sav", t_tmpdir());
+	t_write_file("a.sav", "cut", 3);
+	T_EQ_INT(access(path, F_OK), 0);
+	sg_fwrite("a", 1, f);
+	sg_fwrite("b", 1, f);
+	EndWrite(f, path);
+	T_EQ_INT(a_writes, 1);
+	T_CHECK(access(path, F_OK) != 0);
+	T_CHECK(strstr(a_said, "Couldn't write ") && strstr(a_said, ": No space left on device\n"));
+}
+#endif

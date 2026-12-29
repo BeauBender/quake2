@@ -349,7 +349,8 @@ before.
   quotes. A name with `..`, `/` or `\` is refused with `Bad savedir.` An
   empty name (`""`) and `.` are the save that an earlier version wrote
   straight into `save/`. A save whose `server.ssv` is damaged is refused and
-  the running game goes on. A cut exactly between two settings is not noticed. If another of its files is cut short, if
+  the running game goes on. So is one whose files cannot be copied to `save/current`, on a full disk for
+  example, or while another copy of the game saves (`The game was not loaded: ...`, with the reason). A cut exactly between two settings is not noticed. If another of its files is cut short, if
   `game.ssv` or a level's `.sav` holds a length, an index or a name that is
   out of its range or unknown to the game, or if a level's `.sv2` is
   missing, the game ends with a message in the console when that file is
@@ -542,8 +543,18 @@ before.
 * **save <name>**: Saves the single-player game as `save/<name>` in the
   write directory. `<name>` is letters, digits, `_` and `-` only, at most 63
   characters; any other name is refused with a line that says so. `current`
-  is the engine's own slot and is refused too, in upper or lower case. Like
-  `load`, `map`, `gamemap` and `demomap` it is refused in the text of
+  is the engine's own slot and is refused too, in upper or lower case. A save
+  that cannot be written whole, on a full disk for example, is not made: the
+  console says `The save was not made: ...` with the reason, an older save of
+  that name stays as it was, and the game goes on. For a moment the disk holds
+  both saves. The same holds for the game's own save at the start of a level,
+  `save0`. A level that you leave and that cannot be kept lets the next one
+  start: the console says `The level ... was not kept: ...`, outside a
+  deathmatch a note on the screen points to it, and when you come back that level is as
+  an earlier visit left it, or starts anew. Two copies of the game that use the
+  same folder take turns: one waits for the other for about two seconds, and
+  gives up with the reason `another program saves or loads`. Like
+  `load`, `map`, `gamemap` and `demomap`, `save` is refused in the text of
   [another server or a demo](#server-text).
 
 * **serverrecord <name>**: Records the game that runs in this program, or on
