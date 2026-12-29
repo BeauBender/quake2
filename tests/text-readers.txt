@@ -114,6 +114,7 @@ tests/check-mac-download.sh|5|find . -exec stat -f '%N %z %m' {} +|a scratch hom
 tests/check-mac-download.sh|1|for p in "${T:?}"/*/|a scratch folder
 tests/check-mac-download.sh|1|for p in "${T:?}"/*/pid|a scratch folder
 tests/check-ref-metal.sh|2|find "$d" -type ...|src/client/refresh/metal
+tests/check-ref-metal.sh|1|find . -type f -exec ...|src/client/refresh/metal, and scratch
 tests/check-ref-metal.sh|2|find failed ...|a message
 tests/check-ref-metal.sh|1|grep -rlF 'SDL_GetWindowSafeArea(' "$1"|src/, and scratch
 tests/check-ref-metal.sh|1|grep -rqw 'rm_rtt_wblur' "$rm_dir"|src/client/refresh/metal
