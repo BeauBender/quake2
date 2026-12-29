@@ -27,6 +27,7 @@ _ok=0
 trap '_rc=$?; [ -z "$work" ] || rm -rf "${work:?}"; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 LC_ALL=C
 export LC_ALL
+export SUPERVISE_LEDGER=/dev/null # what this check starts is no use of the supervisor (TASK232)
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_PREFIX CDPATH
 cd "$(dirname "$0")/.." || exit 1
 top=$(pwd -P)
