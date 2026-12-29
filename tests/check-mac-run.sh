@@ -16,6 +16,8 @@
 #   - a case that fails once has a result by its second try; the first case
 #     failing twice ends the speed tests; a later one does not;
 #   - a build that fails, and a time that is over, leave a summary;
+#   - it says who is needed and for how long, and before each case how much
+#     time is left;
 #   - each thing that the Mac lacks is named, status 2, and nothing starts.
 # Not here: the real game, display and harness, which only a real run shows.
 # Usage: tests/check-mac-run.sh
@@ -134,7 +136,7 @@ branches() { git -C "$work/remote" for-each-ref --format='%(refname)' | wc -l | 
 
 # ---- the cases ------------------------------------------------------------
 
-run -- --no-questions
+run --
 [ "$st" = 0 ] || { bad "all well: status $st"; tail -n 20 "$work/said"; }
 has "$res/summary.txt" '^stock  *10 20 30  *50.00  *30  *300x200  *900  *on on on$' "all well"
 has "$res/summary.txt" '^raytraced-1of3  *10 20 30 ' "all well"
@@ -142,7 +144,12 @@ lacks "$res" 'FAIL\|SKIPPED\|no result' "all well"
 has "$work/t/stock.case" 'size=150x100 .*hidpi=1 .*r_presentation=0 ' "the case"
 has "$work/t/points-enhanced-1of2.case" 'hidpi=0 .*r_presentation=1 cvar.r_metalfx=2 cvar.r_metalfx_scale=0.5 ' "the case"
 has "$work/t/stock-ao-third.case" 'cvar.r_rt_ao=1 cvar.r_rt_ao_scale=0.33$' "the case"
-has "$work/t/download" '^4 --automatic$' "--no-questions"
+has "$work/t/download" '^4 --automatic$' "no questions"
+has "$work/said" '^Nobody is needed\. You can walk away now\.$' "the plan"
+has "$work/said" 'After 60 minutes no new one starts\.$' "the plan"
+has "$work/said" ' test 1 of 22: stock$' "the count"
+has "$work/said" ' test 22 of 22: raytraced-1of3, about [0-9]* minutes left$' "the count"
+has "$res/summary.txt" '^Minutes:  [0-9]* (building [0-9]*, the check of the app [0-9]*, the speed tests [0-9]*)$' "the times"
 lacks "$res" 'planted\|secret app' "the names"
 has "$res/runs/stock-1.txt" '^log=/x/(name)/y$' "the names"
 has "$res/download.txt" '(name) says hello' "the names"
@@ -166,56 +173,70 @@ b=$(git -C "$work/remote" for-each-ref --format='%(refname)' refs/heads/results)
 [ "$before" = "$(git -C "$r" rev-parse HEAD; git -C "$r" status --porcelain; git -C "$work/remote" rev-parse main)" ] || bad "y: main or the checkout moved"
 [ "$(git -C "$r" worktree list | wc -l)" -eq 1 ] || bad "y: a worktree is left"
 
-run -- # with the questions
-has "$work/t/download" '^3 /' "with questions"
+run -- --questions
+has "$work/t/download" '^4 --not-installed$' "--questions"
+has "$work/said" 'THEN YOU ARE NEEDED, for about five minutes' "--questions"
+! grep 'Nobody is needed' "$work/said" > /dev/null || bad "--questions: it says that nobody is needed"
 
-run T_FAIL="enhanced-full:1 stock-ao:2" -- --no-questions
+# left_is WANT AT MINUTES GONE: the time left before case AT of 22, GONE seconds after the first one
+left_is()
+{
+	local got
+	got=$(eval "$(sed -n '/^left()$/,/^}$/p' "$r/scripts/mac-run.sh")"; at=$2 total=22 minutes=$3 SECONDS=$((1000 + $4)) end=$((1000 + $3 * 60)); left)
+	[ "$got" = ", about $1 minutes left" ] || bad "the time left before case $2 of 22, $4 s of $3 minutes: \"$got\", not $1"
+}
+left_is 60 2 60 0	# nothing is known yet: the whole time
+left_is 20 3 60 60	# one case took a minute, 20 are left
+left_is 50 3 60 600	# slow ones: the time ends first
+left_is 2 22 60 2400	# the last one
+
+run T_FAIL="enhanced-full:1 stock-ao:2" --
 [ "$st" = 1 ] || bad "a case without a result: status $st"
 has "$res/summary.txt" '^enhanced-full  *10 20 30 ' "a second try"
 has "$res/summary.txt" '^stock-ao  *no result$' "a case without a result"
 has "$res/summary.txt" '^raytraced-1of3  *10 20 30 ' "the cases after it"
 has "$res/failures.txt" 'why it failed, (name)' "a case without a result"
 
-run T_FAIL="stock:2" -- --no-questions
+run T_FAIL="stock:2" --
 [ "$st" = 1 ] && [ "$(sort -u "$work/t/put")" = stock ] || bad "the first case fails: the others were run"
 has "$res/summary.txt" 'SKIPPED  the other speed tests' "the first case fails"
 
-run T_FAIL="stock:2" T_STATUS=1 -- --no-questions
+run T_FAIL="stock:2" T_STATUS=1 --
 has "$res/summary.txt" '^stock  *no result$' "busy at the start"
 has "$res/summary.txt" '^enhanced-full  *10 20 30 ' "busy at the start"
 
-run T_FAIL="enhanced-full:2" T_WHY="the timedemo did not end before the TERM" -- --no-questions
+run T_FAIL="enhanced-full:2" T_WHY="the timedemo did not end before the TERM" --
 [ "$(grep -cx enhanced-full "$work/t/put")" = 1 ] || bad "a case too slow for its limit was tried again"
 
 echo "Drawable size: 150x100" > "$work/pixels"
-run -- --no-questions
+run --
 lacks "$res" '^points-enhanced' "a display without extra pixels"
 has "$res/summary.txt" '^points-raytraced-1of2  *10 20 30 ' "a display without extra pixels"
 
 printf 'Reverting to windowed r_mode 4 (640x480).\nDrawable size: 640x480\n' > "$work/pixels"
-run -- --no-questions
+run --
 has "$res/summary.txt" "FAIL     the display's size" "a window in place of the full screen"
 [ ! -e "$work/t/put" ] || bad "a window in place of the full screen: a case was run"
 echo "Drawable size: 300x200" > "$work/pixels"
 
-run T_NOBUILD=1 -- --no-questions
+run T_NOBUILD=1 --
 [ "$st" = 1 ] || bad "no build: status $st"
 has "$res/summary.txt" 'FAIL     the game builds' "no build"
 has "$res/failures.txt" 'no compiler' "no build"
 
-run -- --no-questions --minutes 0
+run -- --minutes 0
 has "$res/summary.txt" 'SKIPPED  speed, enhanced-full: the 0 minutes were over' "no time"
 has "$res/summary.txt" '^stock  *10 20 30 ' "no time"
 
 for c in 'T_LOCKED=CGSSessionScreenIsLocked|screen is locked' 'T_POWER=Battery Power|battery' 'T_VM=1|virtual machine' \
 	'T_NOMETAL=1|Metal compiler is missing' 'T_RUNNING=1|quake2 is running' \
 	'T_SDK=15.5|Xcode is too old' 'YQ2_IDENTITY_TEST_HOST=usage|could not be sent'; do
-	run "${c%%|*}" -- --no-questions
+	run "${c%%|*}" --
 	[ "$st" = 2 ] && [ ! -e "$r/build" ] || bad "${c%%|*}: status $st, or something was started"
 	has "$work/said" "${c#*|}" "${c%%|*}"
 done
 echo x > "$r/extra"
-run -- --no-questions
+run --
 has "$work/said" 'changes of its own' "a changed checkout"
 
 left=$(($(ls -d /private/tmp/mac-run.* 2> /dev/null | wc -l) - before_tmp))

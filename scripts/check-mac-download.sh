@@ -1,7 +1,7 @@
 #!/bin/bash
-# Checks the Mac download of Portmanbeau Quake II on this Mac, in about ten
-# minutes, and writes a short report that you can send back (TASK396,
-# docs/runbook/TASK396.md).
+# Checks the Mac download of Portmanbeau Quake II on this Mac, and writes a
+# short report that you can send back (TASK396, docs/runbook/TASK396.md). It
+# needs a minute or two by itself, and then about five minutes of you.
 #
 # Before you start: open the disk image, drag the app onto Applications and
 # open it there, as "Read me first.txt" in the image says. How that went is a
@@ -14,6 +14,8 @@
 # CHECKSUM     the SHA-256 in the text of the release, 64 characters.
 #              Without it that step is SKIPPED
 # --automatic  in front of them: no questions, and nothing in full screen
+# --not-installed  in front of them: you did not install the app from the image,
+#              so there is no question about that
 #
 # What it does. It looks at the image, copies the app out of it into a
 # temporary folder, and starts that copy a few times, in a window: a map, a
@@ -56,11 +58,17 @@ unset CDPATH GREP_OPTIONS
 name='Portmanbeau Quake II'
 stop() { echo "$*" >&2; exit 2; }
 
-automatic=0
-[ "${1:-}" != --automatic ] || { automatic=1; shift; }
+automatic=0 installed=1
+while :; do
+	case ${1:-} in
+	--automatic) automatic=1; shift ;;
+	--not-installed) installed=0; shift ;;
+	*) break ;;
+	esac
+done
 nl='
 '
-case $# in 2 | 3) ;; *) stop "usage: bash check-mac-download.sh [--automatic] IMAGE.dmg GAMEFOLDER [CHECKSUM]" ;; esac
+case $# in 2 | 3) ;; *) stop "usage: bash check-mac-download.sh [--automatic] [--not-installed] IMAGE.dmg GAMEFOLDER [CHECKSUM]" ;; esac
 [ "$(uname -s)" = Darwin ] || stop "This checks a Mac app, and needs a Mac."
 case "$1$2${HOME:-}${TMPDIR:-}$PWD" in *"$nl"*) stop "A file or folder has a line end in its name. Give it another name first." ;; esac
 [ -f "$1" ] || stop "There is no file $1"
@@ -269,7 +277,12 @@ write_report()
 
 # ---- the image ------------------------------------------------------------
 
-echo "This takes about ten minutes. Ctrl-C stops it."
+if [ "$automatic" = 1 ]; then
+	echo "This takes a minute or two, and nobody is needed. Ctrl-C stops it."
+else
+	echo "The first minute or two run by themselves. Then you play twice, for a minute each, and answer"
+	echo "$((5 + installed)) short questions: about five minutes of your time. Ctrl-C stops it."
+fi
 echo "macOS keeps a small cache for the app afterwards, as it does for any app."
 echo
 cp "$image" "$work/image/image.dmg" || quit	# opening an image writes into its attributes
@@ -550,15 +563,16 @@ forget()
 }
 # Nobody answers for five minutes: then nobody is there, and no other question
 # waits (scripts/mac-run.sh goes on after this script)
-gone=0 patience=${CHECK_DOWNLOAD_PATIENCE:-300}
+gone=0 patience=${CHECK_DOWNLOAD_PATIENCE:-300} number=0
 # ask STEP QUESTION
 ask()
 {
 	local a
+	number=$((number + 1))
 	while :; do
 		[ "$gone" = 0 ] || { result SKIPPED "$1" "no answer"; return; }
 		forget
-		printf '\n%s\n(y = yes, n = no, s = skip) ' "$2"
+		printf '\nQuestion %s of %s. %s\n(y = yes, n = no, s = skip, then Return) ' "$number" "$((5 + installed))" "$2"
 		read -r -t "$patience" a || { echo; gone=1; continue; }
 		case $a in
 		[Yy]*) result PASS "$1" "the person said yes to: $2"; return ;;
@@ -583,10 +597,14 @@ if [ "$automatic" = 1 ]; then
 elif [ -n "$app" ]; then
 	limit=${CHECK_DOWNLOAD_LIMIT:-300}
 	echo
-	echo "Now it is your turn."
-	ask "first opening" "You opened the app in Applications by the steps of the read-me. Did it open in the end, as they say?"
+	echo "Now it is your turn, for about five minutes."
+	if [ "$installed" = 0 ]; then
+		result SKIPPED "first opening" "--not-installed: the app was not installed from this image"
+	else
+		ask "first opening" "You opened the app in Applications by the steps of the read-me. Did it open in the end, as they say?"
+	fi
 	echo 'map base1' | lines play play
-	key "The game opens in a window now, with sound. Walk, look around and shoot, for a minute or two.
+	key "Part 1 of 2. The game opens in a window, with sound. Walk, look around and shoot, for a minute.
 If you have a controller, connect it and try it too. To end: Esc, then Quit, then Y.
 After $((limit / 60)) minutes it ends by itself. Press a key to start." && {
 		# shellcheck disable=SC2086
@@ -598,7 +616,7 @@ After $((limit / 60)) minutes it ends by itself. Press a key to start." && {
 	ask "mouse and keyboard" "Did mouse and keyboard work, for walking, looking, shooting and in the menu?"
 	ask controller "Did the controller work? (s if you have none)"
 	echo 'map base1' | lines full full
-	if key "THE GAME FILLS THE WHOLE SCREEN NEXT. Look at it, press Command-Tab once to leave it and once to come back.
+	if key "Part 2 of 2. THE GAME FILLS THE WHOLE SCREEN NEXT. Look at it, press Command-Tab once to leave it and once to come back.
 Then end it: Esc, then Quit, then Y. After $((limit / 60)) minutes it ends by itself. Press a key when you are ready."; then
 		start full full
 		[ -z "$ended" ] || echo "(The game: $ended.)"

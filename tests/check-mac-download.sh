@@ -416,7 +416,7 @@ def until(what, ready):
 		if select.select([person], [], [], 0.05)[0]:
 			said += os.read(person, 65536)
 os.write(person, b"n\n")
-until("the question", lambda: b"= skip) " in said)
+until("the question", lambda: b"then Return) " in said)
 os.write(person, b"y\n")
 until("the key", lambda: b"Press a key to start." in said and not state()[0] & termios.ECHO)
 os.write(person, b"\x03")
@@ -497,6 +497,7 @@ checksum() { setup checksum good; go "$real_script" --automatic "$image" "$data"
 signature() { setup signature good; image=$T/broken.dmg; go "$real_script" --automatic "$image" "$data"; }
 noimage() { setup noimage good; image=$T/text.dmg; go "$real_script" --automatic "$image" "$data"; }
 asked() { setup asked good; printf 'y\nxhello\nn\ns\ny\n' > "$c/answers"; go "$real_script" "$image" "$data" "$sum" < "$c/answers"; }
+notmine() { setup notmine good; printf 'xy\n' > "$c/answers"; go "$real_script" --not-installed "$image" "$data" "$sum" < "$c/answers"; }
 # the image has the mark of a download, and the player has allowed the same app,
 # which has none here: the marked copy is never started
 marked()
@@ -559,6 +560,7 @@ together
 also automatic names names
 also automatic m-clean names "$T/m-clean.sh"
 also asked
+also notmine
 also stopped m-game "$T/m-game.sh" hangs
 also automatic m-image good "$T/m-image.sh"
 also automatic deep deep
@@ -634,6 +636,11 @@ expect attach 130 'The check was stopped before its end' 'PASS     checksum' 'SK
 # x is the key that starts the window; hello is no answer, and the question comes again. No key is left for the full screen
 expect asked 1 'PASS     first opening' 'FAIL     picture' 'SKIPPED  sound' 'PASS     mouse and keyboard' 'SKIPPED  controller: no answer' \
 	'SKIPPED  full screen: no key was pressed'
+grep '^Question 5 of 6\. Did the controller' "$T/asked/said" > /dev/null || bad "asked: the questions are not counted"
+grep "^6 short questions: about five minutes" "$T/asked/said" > /dev/null || bad "asked: it does not say how long it takes"
+grep 'nobody is needed' "$T/good/said" > /dev/null || bad "good: it does not say that nobody is needed"
+expect notmine 0 'SKIPPED  first opening: --not-installed' 'PASS     picture' 'SKIPPED  sound: no answer'
+grep '^Question 1 of 5\. Did the picture' "$T/notmine/said" > /dev/null || bad "notmine: the questions are not counted"
 grep '^full ' "$T/asked/starts" && bad "asked: the full screen came without a key"
 expect names 1
 why=$(named names) || bad "names: $why"

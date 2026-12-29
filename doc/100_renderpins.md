@@ -989,9 +989,12 @@ git pull && scripts/mac-run.sh /path/to/quake2     # the folder that holds baseq
 scripts/mac-run-push.sh                            # shows the results, asks, and sends them
 ```
 
-The first ten minutes ask questions about picture, sound and input
-(`--no-questions` leaves them out). Then the Mac can be left alone, plugged in
-and unlocked, for one to three hours (`--minutes N` ends it sooner). The results are text files
+It needs nobody: the Mac is left alone, plugged in and unlocked. The script
+says at the start what comes and before each speed test how much time is left.
+No new speed test starts after 60 minutes (`--minutes N`), and the most
+important looks come first. With `--questions` a person also plays twice and
+says how picture, sound and input were, about five minutes before the speed
+tests. The results are text files
 in `build/mac-run/`, without the names of the Mac and the account. The second
 script puts them on a branch of their own, `results/mac-<date>`, where they are
 public. The self-test is `tests/check-mac-run.sh`.

@@ -60,7 +60,8 @@ To check the Mac download on your Mac, save the file
 [check-mac-download.sh](../scripts/check-mac-download.sh) and type
 `bash check-mac-download.sh IMAGE.dmg quake2-files CHECKSUM` in the Terminal,
 with the paths of the disk image and of your folder, and the SHA-256 from the
-text of the release. It starts the game a few times, asks you a few questions, and writes a
+text of the release. It starts the game a few times by itself, for a minute or two. Then it needs
+you for about five minutes: you play twice and answer six questions. It writes a
 report that you can send back. The report is without your name, except that a very
 short name or one with an accented letter may stay in some places (the top of the
 script says which), so read it before you send it. The script removes only the

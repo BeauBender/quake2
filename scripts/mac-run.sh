@@ -2,20 +2,25 @@
 # Runs every test that needs a real Mac, on a Mac without a coding agent, and
 # keeps the results for scripts/mac-run-push.sh.
 #
-# Usage: scripts/mac-run.sh [--no-questions] [--minutes N] [--image FILE.dmg] GAMEFOLDER
+# Usage: scripts/mac-run.sh [--questions] [--minutes N] [--image FILE.dmg] GAMEFOLDER
 #   GAMEFOLDER       the folder that has the folder baseq2 in it
-#   --no-questions   leaves out the ten minutes at the start that need you
-#   --minutes N      the speed tests start no new case after N minutes (150)
+#   --questions      you also play for two minutes and say how it was: about
+#                    five minutes of your time, before the speed tests
+#   --minutes N      the speed tests start no new case after N minutes (60).
+#                    The most important ones come first
 #   --image FILE     a disk image to check, in place of one made here
 #
 # What happens, in this order:
 #   1. it looks at what the Mac has, and stops with one line for each thing
 #      that is missing. It installs nothing;
 #   2. it builds the disk image and the game (a few minutes, nothing on screen);
-#   3. scripts/check-mac-download.sh checks the image and asks you a few
-#      questions. Stay for this part;
+#   3. scripts/check-mac-download.sh checks the image: the game opens a few
+#      times in a window;
 #   4. the speed tests take the whole screen, again and again. Leave the
 #      keyboard and the mouse alone, plugged in, with the screen unlocked.
+#
+# It needs nobody, but for --questions. It says at the start how long it takes,
+# and before each speed test how much time is left.
 #
 # A test that fails is written down, and the next one starts. Ctrl-C ends it,
 # and what was finished is kept. The results are text files in
@@ -31,10 +36,10 @@ export LC_ALL
 unset CDPATH MTL_GPU_TIME MTL_DEBUG_LAYER
 usage() { sed -n '/^# Usage:/,/^#$/s/^# \{0,1\}//p' "$0" >&2; exit 2; }
 
-questions=1 minutes=150 image=
+questions=0 minutes=60 image=
 while :; do
 	case ${1:-} in
-	--no-questions) questions=0; shift ;;
+	--questions) questions=1; shift ;;
 	--minutes) case ${2:-} in '' | *[!0-9]*) usage ;; esac; minutes=$2; shift 2 ;;
 	--image) [ -n "${2:-}" ] || usage; image=$2; shift 2 ;;
 	-*) usage ;;
@@ -163,7 +168,7 @@ summary()
 		echo "Xcode:    $(xcodebuild -version 2> /dev/null | tr '\n' ' ')"
 		echo "Commit:   $commit"
 		echo "Display:  ${points:-not measured} points, ${pixels:-not measured} pixels"
-		echo "Minutes:  $((SECONDS / 60))"
+		echo "Minutes:  $((SECONDS / 60))${took:+ ($took)}"
 		[ "$_ok" = 1 ] || { echo; echo "It was stopped before its end."; }
 		echo
 		cat "${out:?}/steps.txt"
@@ -184,13 +189,25 @@ _ok=0
 trap '_rc=$?; finish; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 trap 'echo; echo "Stopped."; exit 130' HUP INT TERM
 
-points= pixels=
+points= pixels= took=
 : > "$work/list"
+# part NAME: what the part that ends now took, for the summary
+since=$SECONDS
+part() { took="$took${took:+, }$1 $(((SECONDS - since + 30) / 60))"; since=$SECONDS; }
 caffeinate -d -i -w $$ &
 
 # ---- 2. the builds --------------------------------------------------------
 
-echo "Building. This takes a few minutes, and nothing opens yet."
+echo "What happens now:"
+echo "  1. Building: a few minutes, and nothing opens."
+echo "  2. The check of the app: a minute or two. The game opens a few times in a window."
+[ "$questions" = 0 ] || echo "     THEN YOU ARE NEEDED, for about five minutes: you play twice and answer five questions."
+echo "  3. The speed tests: the whole screen, again and again. After $minutes minutes no new one starts."
+[ "$questions" = 1 ] || echo "Nobody is needed. You can walk away now."
+echo "Leave the keyboard and the mouse alone, keep the Mac plugged in, and do not lock the screen."
+echo "Ctrl-C ends it at any time and keeps what is finished."
+echo
+echo "1 of 3: building"
 if [ -z "$image" ]; then
 	if scripts/release-mac.sh --test "$work/image" > "$work/image.log" 2>&1; then
 		image=$(ls "$work"/image/*.dmg)
@@ -207,16 +224,18 @@ else
 	step FAIL "the game builds" "" "$work/build.log"
 fi
 
+part building
+
 # ---- 3. the download ------------------------------------------------------
 
+echo
+echo "2 of 3: the check of the app"
 if [ -n "$image" ]; then
 	set -- "$image" "$game" "$(shasum -a 256 "$image" | awk '{ print $1 }')"
 	if [ "$questions" = 0 ]; then
 		set -- --automatic "$@"
 	else
-		echo
-		echo "PLEASE STAY for the next ten minutes. The game opens a few times, then come questions."
-		echo "Answer s to the first one (\"did it open in the end\"), unless you opened this image yourself."
+		set -- --not-installed "$@"
 	fi
 	(cd "$out" && bash "$top/scripts/check-mac-download.sh" "$@")
 	st=$?
@@ -231,6 +250,8 @@ if [ -n "$image" ]; then
 	esac
 fi
 
+part "the check of the app"
+
 # ---- 4. the speed tests ---------------------------------------------------
 
 if [ -z "$app" ] || [ ! -x "$app" ]; then
@@ -239,7 +260,8 @@ if [ -z "$app" ] || [ ! -x "$app" ]; then
 	exit 1
 fi
 echo
-echo "THE GAME TAKES THE WHOLE SCREEN IN 20 SECONDS, again and again. It takes one to three hours."
+echo "3 of 3: the speed tests. THE GAME TAKES THE WHOLE SCREEN IN 20 SECONDS, again and again."
+echo "After $minutes minutes no new test starts; the one that runs then is finished."
 echo "You can walk away. Please leave the keyboard and the mouse alone, and do not lock the screen."
 sleep 20
 
@@ -332,14 +354,28 @@ export BENCH_Q2_BASEDIR=$work/data BENCH_STORE=$work/store BENCH_Q2_LOGS=$work/l
 unset BENCH_Q2_CAPS
 bench() { scripts/bench/bench.sh "$@"; }
 
-lost=0 any=0 end=
+# left: what is left of the time, from what the cases behind the first one took
+left()
+{
+	local l w
+	[ -n "$end" ] || return 0
+	l=$((end - SECONDS))
+	if [ "$at" -gt 2 ]; then
+		w=$(((SECONDS - end + minutes * 60) * (total - at + 1) / (at - 2)))
+		[ "$w" -ge "$l" ] || l=$w
+	fi
+	echo ", about $(((l + 59) / 60)) minutes left"
+}
+total=$(awk 'END { print NR }' "$work/list")
+lost=0 any=0 end= at=0
 while IFS='|' read -r c settings <&3; do
+	at=$((at + 1))
 	if [ -n "$end" ] && [ "$SECONDS" -ge "$end" ]; then
 		step SKIPPED "speed, $c" "the $minutes minutes were over"
 		continue
 	fi
 	case_file "$c" "$settings"
-	echo "         speed, $c"
+	echo "         test $at of $total: $c$(left)"
 	st=1
 	for try in 1 2; do # a second time, as a run is refused when the Mac was busy
 		bench baseline put "$work/cases/$c.case" "$commit" > "$work/$c.log" 2>&1 < /dev/null 3<&-
@@ -369,6 +405,7 @@ while IFS='|' read -r c settings <&3; do
 	fi
 done 3< "$work/list"
 
+part "the speed tests"
 ! grep '^FAIL ' "$out/steps.txt" > /dev/null || lost=1
 _ok=1
 exit "$lost"
