@@ -558,43 +558,75 @@ TEST(padplug_a_name_with_control_characters)
 	T_EQ_STR(IN_PadName(NULL), "");
 }
 
-/* FIX552: the example of SDL_GAMECONTROLLERCONFIG for a joystick that SDL does not know: one value in quotes, whose
-   second field is the name, with any printable character in it, first, last and between */
-TEST(padplug_the_example_is_one_quoted_value)
+/* FIX552: the name's field in the example for a joystick of that name that SDL does not know. The example has to be
+   one value in quotes, whose second field that is, in the seven bits of each byte that condump writes. */
+static const char *
+tp_example(const char *name)
 {
 	static const char start[] = "\nSDL_GAMECONTROLLERCONFIG='1,";
 	static const char end[] = ",leftx:a0,lefty:a1,rightx:a2,righty:a3,back:b1,...'\n";
-
-	for (int c = ' '; c < 0x7f; c++)
-	{
-		const char name[] = {c, 'P', 'a', 'd', ' ', c, '2', c, 0};
-		const char *shown;
-		char trying[64];
-		size_t n;
-
-		tp_reset();
-		tp_plug(name, false);
-		tp_start(false);
-		shown = strstr(tp_said, start);
-		T_CHECK(shown != NULL);
-		shown += strlen(start);
-		n = strcspn(shown, ",:'\"\\\n");
-		T_CHECK(!strncmp(shown + n, end, strlen(end)));
-
-		if (isalnum(c) || c == ' ')
-		{
-			T_CHECK(n == strlen(name) && !strncmp(shown, name, n));
-		}
-
-		/* the other line has the device's own */
-		snprintf(trying, sizeof(trying), "\nTrying joystick 1, '%s'\n", name);
-		T_CHECK(strstr(tp_said, trying) != NULL);
-	}
+	static char field[256];
+	char *shown;
+	size_t n;
 
 	tp_reset();
-	tp_plug("Contr\303\264leur", false);
+	tp_plug(name, false);
 	tp_start(false);
-	T_CHECK(tp_says("='1,Contr\303\264leur,leftx:a0,"));
+	shown = strstr(tp_said, start);
+	T_REQUIRE(shown != NULL);
+	shown += strlen(start);
+
+	for (char *c = shown; *c; c++)
+	{
+		*c &= 0x7f;
+	}
+
+	n = strcspn(shown, ",:'\"\\\n");
+	T_CHECK(!strncmp(shown + n, end, strlen(end)));
+	snprintf(field, sizeof(field), "%.*s", (int)n, shown);
+	return field;
+}
+
+/* any printable character and any byte above ASCII in the name, first, last and between */
+TEST(padplug_the_example_is_one_quoted_value)
+{
+	for (int c = ' '; c <= 0xff; c++)
+	{
+		const char name[] = {(char)c, 'P', 'a', 'd', ' ', (char)c, '2', (char)c, 0};
+		const char *field = tp_example(name);
+
+		if (c < 0x7f)
+		{
+			char trying[64];
+
+			/* the other line has the device's own */
+			snprintf(trying, sizeof(trying), "\nTrying joystick 1, '%s'\n", name);
+			T_CHECK(strstr(tp_said, trying) != NULL);
+
+			if (isalnum(c) || c == ' ')
+			{
+				T_EQ_STR(field, name);
+			}
+		}
+	}
+
+	T_EQ_STR(tp_example("Contr\303\264leur \302\247\303\247"), "Contr  leur     ");
+}
+
+/* a name longer than the 127 bytes that are shown, with a comma and a quote before, at and behind the cut */
+TEST(padplug_the_example_of_a_long_name)
+{
+	char name[201];
+
+	for (int at = 120; at < 200; at++)
+	{
+		memset(name, 'a', sizeof(name) - 1);
+		name[sizeof(name) - 1] = 0;
+		T_CHECK(strlen(tp_example(name)) == 127 && !strncmp(tp_example(name), name, 127));
+		name[at - 1] = ',';
+		name[at] = '\'';
+		T_EQ_INT(strlen(tp_example(name)), 127);
+	}
 }
 
 /* SDL has no name for it: a slot in Steam's file of virtual gamepads that gives none */
