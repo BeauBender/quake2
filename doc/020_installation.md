@@ -516,8 +516,8 @@ build and linked statically; see *docs/DEPENDENCIES.md* for what the build
 links. The Metal shaders of
 `ref_metal` are compiled with that compiler (`xcrun metal`);
 `make METAL_SHADERS=no` skips that step and does not need it.
-`METAL_FAST_MATH` sets their math mode: `yes` (the default) is the compiler's fast math, `relaxed` keeps NaNs
-and infinities, `no` is IEEE-safe math; changing it rebuilds
+`METAL_FAST_MATH` sets their math mode: `no` (the default) is IEEE-safe math, `relaxed` is fast math that keeps
+NaNs and infinities, `yes` is the compiler's own default, fast math; changing it rebuilds
 *ref_metal.metallib*.
 
 Clone the source from https://github.com/BeauBender/quake2.git, change
@@ -1064,6 +1064,9 @@ Back, and its items can be tapped. A physical controller is used instead of
 them, and then they are not drawn anywhere and a tap does nothing. Both
 count from the moment they are connected, at the start or later, and the
 controls come back without a restart when the last of them is disconnected.
+A controller is in use about two seconds after it is connected. The console
+says which one: `Gamepad in use: '<name>', the touch controls are idle.`, or
+`No controller is connected, only the touch controls are there.`
 A control that is held when they go is released, and a finger that is down
 when they come back has to be lifted first.
 

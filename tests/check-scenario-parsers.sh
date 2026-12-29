@@ -41,6 +41,7 @@
 # the cases are always this checkout's). Needs bash and python3; no engine
 # and no game data.
 set -u
+export SUPERVISE_LEDGER=/dev/null # what this check starts is no use of the supervisor (TASK232)
 export LC_ALL=C
 
 here=$(cd "$(dirname "$0")/.." && pwd -P)

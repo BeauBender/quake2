@@ -480,6 +480,7 @@ def pixdiff(x, y):
 
 def cmd_selftest(a):
     import tempfile
+    os.environ["SUPERVISE_LEDGER"] = "/dev/null"  # what the selftest starts is no use of the supervisor (TASK232)
     fails = []
 
     def ok(cond, what):

@@ -76,10 +76,9 @@ typedef struct
 
 /*
  * 1 when a pixel of n samples (the history's weight) has a strength above
- * 0: n in [1, 16). An integer test of the pattern, not a float compare:
- * the shaders build with fast math, under which a float compare may be
- * folded as if no NaN came, so a NaN count is not counted here. For
- * every n that is not a NaN it gives (n >= 1.0f) && (n < 16.0f).
+ * 0: n in [1, 16). An integer test of the pattern (see MTL_RTT_BITS), and
+ * a NaN count is not counted: for every n it gives
+ * (n >= 1.0f) && (n < 16.0f).
  */
 static inline int
 mtl_rtd_counted(float n)

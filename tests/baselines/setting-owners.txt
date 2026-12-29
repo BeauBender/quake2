@@ -37,7 +37,8 @@ saves src/client/cl_view.c V_RenderView reads - the times of the frames for a lo
 player src/client/input/sdl3.c IN_ApplyJoyPreset Cvar_SetValueByPlayer 1 the slider of the look speed
 back src/client/input/sdl3.c IN_JoySensitivityChanged Cvar_PutBack 1 the player's own speed, from under a server's
 back src/client/input/sdl3.c IN_MatchJoyPreset Cvar_PutBack 1 the step that the player's own speeds are
-nobody src/client/input/sdl3.c IN_Update Cvar_SetValue 4 known: "paused" is the engine's state and in no file; written with the plain function
+nobody src/client/input/sdl3.c IN_PadRemoved Cvar_SetValue 1 known: "paused" is the engine's state and in no file; written with the plain function
+nobody src/client/input/sdl3.c IN_Update Cvar_SetValue 3 known: "paused" is the engine's state and in no file; written with the plain function
 player-reads src/client/input/sdl3.c IN_Update Cvar_SetValueByPlayer 4 the calibration that the player asked for: numbers that were measured, none that was read
 derived src/client/input/sdl3.c IN_WriteJoyPreset Cvar_SetValueFrom 5 the speeds out of "joy_sensitivity"
 

@@ -66,6 +66,7 @@
 #
 # Usage: tests/check-bench-entry.sh [<test>...]   (named tests only, no mutants)
 set -eu
+export SUPERVISE_LEDGER=/dev/null # what this check starts is no use of the supervisor (TASK232)
 cd "$(dirname "$0")/.."
 export LC_ALL=C
 me=check-bench-entry

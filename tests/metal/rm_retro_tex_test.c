@@ -6,7 +6,7 @@
  *
  * It covers the RGB565 and ARGB4444 values against an independent
  * floating-point reference, the dither pattern, the alpha kept for the
- * 4444 class, the 256 cap's dimensions and its box average, the sampler's
+ * 4444 class, the sides and the resampling of id's renderer, the sampler's
  * filter name and the 480-line view's scale, one assertion a case.
  */
 
@@ -205,226 +205,120 @@ test_dither(void)
 	CHECK(abs(sum / 16 - 128) <= 1);
 }
 
-/* the cap's dimensions */
-static void
-test_cap_dims(void)
+/* a side as id's loop has it, with its gl_round_down 1 for an image with mip levels (GL_Upload32, gl_image.c) */
+static int
+ref_side(int n, int mipmap)
 {
-	int w, h;
+	int s;
 
-	mtl_retro_cap_dims(512, 512, MTL_RETRO_TEX_CAP, &w, &h);
-	CHECK((w == 256) && (h == 256));
-	mtl_retro_cap_dims(256, 256, MTL_RETRO_TEX_CAP, &w, &h);
-	CHECK((w == 256) && (h == 256));
-	mtl_retro_cap_dims(64, 128, MTL_RETRO_TEX_CAP, &w, &h);
-	CHECK((w == 64) && (h == 128));
-	mtl_retro_cap_dims(1024, 256, MTL_RETRO_TEX_CAP, &w, &h);
-	CHECK((w == 256) && (h == 64));
-	mtl_retro_cap_dims(2048, 2048, MTL_RETRO_TEX_CAP, &w, &h);
-	CHECK((w == 256) && (h == 256));
-	mtl_retro_cap_dims(300, 200, MTL_RETRO_TEX_CAP, &w, &h);
-	CHECK((w == 150) && (h == 100));
-	mtl_retro_cap_dims(257, 1, MTL_RETRO_TEX_CAP, &w, &h);
-	CHECK((w == 129) && (h == 1));
-	/* a side of one never goes to zero */
-	mtl_retro_cap_dims(4096, 1, MTL_RETRO_TEX_CAP, &w, &h);
-	CHECK((w == 256) && (h == 1));
+	for (s = 1; s < n; s <<= 1)
+	{
+	}
+
+	if ((s > n) && mipmap)
+	{
+		s >>= 1;
+	}
+
+	return (s > 256) ? 256 : (s < 1) ? 1 : s;
 }
 
-/* the cap's box average, in place: a checker of 0 and 200 becomes 100, a gradient the average of its four sources */
+/* the sides: every one up to 4096, and the ones the game has: the banner's 260 x 195, a wall's 176, a skin's 308 */
 static void
-test_cap_apply(void)
+test_sides(void)
 {
-	const int n = 512;
-	unsigned char *px = malloc((size_t)n * n * 4), *ref = malloc((size_t)n * n * 4);
-	int w = n, h = n, x, y, bad = 0;
+	int n, bad = 0;
 
-	CHECK(px && ref);
-
-	if (!px || !ref)
+	for (n = 1; n <= 4096; n++)
 	{
-		free(px);
-		free(ref);
-		return;
-	}
-
-	for (y = 0; y < n; y++)
-	{
-		for (x = 0; x < n; x++)
-		{
-			unsigned char *p = px + ((size_t)y * n + x) * 4;
-
-			p[0] = p[1] = p[2] = (unsigned char)(((x + y) & 1) ? 200 : 0);
-			p[3] = 255;
-		}
-	}
-
-	mtl_retro_cap_apply(px, &w, &h, MTL_RETRO_TEX_CAP);
-	CHECK((w == 256) && (h == 256));
-
-	for (y = 0; y < h; y++)
-	{
-		for (x = 0; x < w; x++)
-		{
-			const unsigned char *p = px + ((size_t)y * w + x) * 4;
-
-			bad += (p[0] != 100) || (p[1] != 100) || (p[2] != 100) || (p[3] != 255);
-		}
+		bad += (mtl_retro_side(n, 0) != ref_side(n, 0)) || (mtl_retro_side(n, 1) != ref_side(n, 1));
 	}
 
 	CHECK(bad == 0);
-
-	for (y = 0; y < n; y++)
-	{
-		for (x = 0; x < n; x++)
-		{
-			unsigned char *p = ref + ((size_t)y * n + x) * 4;
-
-			p[0] = (unsigned char)x;
-			p[1] = (unsigned char)y;
-			p[2] = (unsigned char)(x ^ y);
-			p[3] = (unsigned char)(x + y);
-		}
-	}
-
-	memcpy(px, ref, (size_t)n * n * 4);
-	w = h = n;
-	mtl_retro_cap_apply(px, &w, &h, MTL_RETRO_TEX_CAP);
-	bad = 0;
-
-	for (y = 0; y < h; y++)
-	{
-		for (x = 0; x < w; x++)
-		{
-			int c;
-
-			for (c = 0; c < 4; c++)
-			{
-				const unsigned a = ref[((size_t)(2 * y) * n + 2 * x) * 4 + c];
-				const unsigned b = ref[((size_t)(2 * y) * n + 2 * x + 1) * 4 + c];
-				const unsigned d = ref[((size_t)(2 * y + 1) * n + 2 * x) * 4 + c];
-				const unsigned e = ref[((size_t)(2 * y + 1) * n + 2 * x + 1) * 4 + c];
-
-				bad += (px[((size_t)y * w + x) * 4 + c] != (a + b + d + e + 2) / 4);
-			}
-		}
-	}
-
-	CHECK(bad == 0);
-
-	/* an image within the cap is untouched */
-	w = 64;
-	h = 64;
-	mtl_retro_cap_apply(px, &w, &h, MTL_RETRO_TEX_CAP);
-	CHECK((w == 64) && (h == 64));
-	free(px);
-	free(ref);
-}
-
-/* one halving of src (sw by sh) into dst, a second buffer: an odd side repeats its last texel */
-static void
-ref_halve(const unsigned char *src, int sw, int sh, unsigned char *dst, int *dw, int *dh)
-{
-	const int nw = (sw + 1) / 2, nh = (sh + 1) / 2;
-	int x, y, c;
-
-	for (y = 0; y < nh; y++)
-	{
-		const int y0 = 2 * y, y1 = (2 * y + 1 < sh) ? 2 * y + 1 : sh - 1;
-
-		for (x = 0; x < nw; x++)
-		{
-			const int x0 = 2 * x, x1 = (2 * x + 1 < sw) ? 2 * x + 1 : sw - 1;
-
-			for (c = 0; c < 4; c++)
-			{
-				const unsigned s = (unsigned)src[((size_t)y0 * sw + x0) * 4 + c] + src[((size_t)y0 * sw + x1) * 4 + c]
-					+ src[((size_t)y1 * sw + x0) * 4 + c] + src[((size_t)y1 * sw + x1) * 4 + c];
-
-				dst[((size_t)y * nw + x) * 4 + c] = (unsigned char)((s + 2) / 4);
-			}
-		}
-	}
-
-	*dw = nw;
-	*dh = nh;
+	CHECK((mtl_retro_side(260, 1) == 256) && (mtl_retro_side(195, 1) == 128));
+	CHECK((mtl_retro_side(176, 1) == 128) && (mtl_retro_side(176, 0) == 256));
+	CHECK((mtl_retro_side(255, 1) == 128) && (mtl_retro_side(256, 1) == 256) && (mtl_retro_side(257, 1) == 256));
+	CHECK((mtl_retro_side(308, 1) == 256) && (mtl_retro_side(1, 1) == 1) && (mtl_retro_side(3, 1) == 2));
+	CHECK(mtl_retro_side(0x7fffffff, 0) == 256);
 }
 
 /*
- * The cap in place at odd and non-square sizes (review TASK185 I1): each
- * image in a buffer of exactly w * h * 4 bytes, so a read past its last
- * row or column is a sanitizer error, against a reference halving into a
- * second buffer; the size is mtl_retro_cap_dims's.
+ * The resampling against the four texels id's GL_ResampleTexture reads,
+ * written out: a quarter and three quarters of the output texel's width in
+ * 16.16 steps, the same of its height, the average rounded down. Smaller,
+ * larger, odd and one-texel sizes; each buffer is of exactly its size, so
+ * a read or a write past it is a sanitizer error.
  */
 static void
-test_cap_odd(void)
+test_resample(void)
 {
 	static const int sizes[][2] = {
-		{ 1, 1000 }, { 1000, 1 }, { 257, 3 }, { 3, 257 }, { 301, 299 },
-		{ 1025, 513 }, { 2049, 1 }, { 512, 64 }, { 257, 257 }, { 4096, 4096 }
+		{ 260, 195 }, { 176, 64 }, { 308, 196 }, { 1, 1000 }, { 1000, 1 }, { 3, 3 },
+		{ 257, 257 }, { 1025, 513 }, { 4096, 4096 }, { 16384, 2 }
 	};
 	size_t i;
+	int mip;
 
-	for (i = 0; i < sizeof(sizes) / sizeof(sizes[0]); i++)
+	for (i = 0; i < 2 * sizeof(sizes) / sizeof(sizes[0]); i++)
 	{
-		const int w0 = sizes[i][0], h0 = sizes[i][1];
-		const size_t len = (size_t)w0 * (size_t)h0 * 4;
-		unsigned char *px = malloc(len), *a = malloc(len), *b = malloc(len);
-		int w = w0, h = h0, rw = w0, rh = h0, dw, dh, x, y;
+		const int w = sizes[i / 2][0], h = sizes[i / 2][1];
+		const size_t len = (size_t)w * (size_t)h * 4;
+		unsigned char *in = malloc(len), *out;
+		int ow, oh, x, y, c, bad = 0;
+		size_t k;
 
-		CHECK(px && a && b);
+		mip = (int)(i & 1);
+		ow = mtl_retro_side(w, mip);
+		oh = mtl_retro_side(h, mip);
+		out = malloc((size_t)ow * (size_t)oh * 4);
+		CHECK(in && out);
 
-		if (!px || !a || !b)
+		if (!in || !out)
 		{
-			free(px);
-			free(a);
-			free(b);
+			free(in);
+			free(out);
 			return;
 		}
 
-		for (y = 0; y < h0; y++)
+		for (k = 0; k < len; k++)
 		{
-			for (x = 0; x < w0; x++)
-			{
-				unsigned char *p = px + ((size_t)y * w0 + x) * 4;
+			in[k] = (unsigned char)((k * 7) ^ (k >> 5) ^ (k >> 11));
+		}
 
-				p[0] = (unsigned char)(x * 7 + y * 3);
-				p[1] = (unsigned char)(x ^ (y * 5));
-				p[2] = (unsigned char)((x * 13) ^ (y * 11) ^ (x >> 3));
-				p[3] = (unsigned char)(y * 9 + (x >> 2));
+		mtl_retro_resample(in, w, h, out, ow, oh);
+
+		for (y = 0; y < oh; y++)
+		{
+			const int y1 = (int)((y + 0.25) * h / oh), y2 = (int)((y + 0.75) * h / oh);
+
+			for (x = 0; x < ow; x++)
+			{
+				const unsigned step = (unsigned)w * 0x10000u / (unsigned)ow;
+				const unsigned x1 = ((step >> 2) + (unsigned)x * step) >> 16;
+				const unsigned x2 = (3 * (step >> 2) + (unsigned)x * step) >> 16;
+
+				for (c = 0; c < 4; c++)
+				{
+					const unsigned s = (unsigned)in[((size_t)y1 * w + x1) * 4 + c] + in[((size_t)y1 * w + x2) * 4 + c]
+						+ in[((size_t)y2 * w + x1) * 4 + c] + in[((size_t)y2 * w + x2) * 4 + c];
+
+					bad += out[((size_t)y * ow + x) * 4 + c] != (s >> 2);
+				}
 			}
 		}
 
-		memcpy(a, px, len);
+		CHECK(bad == 0);
+		free(in);
+		free(out);
+	}
 
-		/* the reference: halvings between two buffers until both sides are within the cap */
-		while ((rw > MTL_RETRO_TEX_CAP) || (rh > MTL_RETRO_TEX_CAP))
-		{
-			unsigned char *t;
+	/* half the size is the plain average of each 2 x 2, rounded down */
+	{
+		const unsigned char in[16] = { 0, 10, 20, 255, 1, 10, 21, 255, 1, 11, 20, 255, 1, 12, 20, 0 };
+		unsigned char out[4];
 
-			ref_halve(a, rw, rh, b, &rw, &rh);
-			t = a;
-			a = b;
-			b = t;
-		}
-
-		mtl_retro_cap_apply(px, &w, &h, MTL_RETRO_TEX_CAP);
-		mtl_retro_cap_dims(w0, h0, MTL_RETRO_TEX_CAP, &dw, &dh);
-
-		{
-			const int before = failures;
-
-			CHECK((w == dw) && (h == dh) && (w == rw) && (h == rh));
-			CHECK((w == rw) && (h == rh) && (memcmp(px, a, (size_t)w * (size_t)h * 4) == 0));
-
-			if (failures != before)
-			{
-				printf("  cap %dx%d: in place %dx%d, reference %dx%d, dims %dx%d\n", w0, h0, w, h, rw, rh, dw, dh);
-			}
-		}
-
-		free(px);
-		free(a);
-		free(b);
+		mtl_retro_resample(in, 2, 2, out, 1, 1);
+		CHECK((out[0] == 0) && (out[1] == 10) && (out[2] == 20) && (out[3] == 191));
 	}
 }
 
@@ -452,9 +346,8 @@ main(void)
 	test_565();
 	test_4444();
 	test_dither();
-	test_cap_dims();
-	test_cap_apply();
-	test_cap_odd();
+	test_sides();
+	test_resample();
 	test_view();
 	printf("rm_retro_tex_test: %d checks, %d failed\n", checks, failures);
 	return failures ? 1 : 0;

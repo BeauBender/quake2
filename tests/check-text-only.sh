@@ -26,6 +26,7 @@
 #
 # Usage: tests/check-text-only.sh (from any directory; seconds)
 set -u
+export SUPERVISE_LEDGER=/dev/null # what this check starts is no use of the supervisor (TASK232)
 cd "$(dirname "$0")/.." || exit 1
 # shellcheck disable=SC2046 # the names have no blank
 unset $(git rev-parse --local-env-vars 2> /dev/null) GATE_ALL

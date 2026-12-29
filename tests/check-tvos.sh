@@ -431,6 +431,12 @@ assert_plist() # <Info.plist>
 	[ "$(plutil -extract MinimumOSVersion raw -o - "$1" 2>/dev/null)" = 17.0 ] || { echo "$1: MinimumOSVersion is not 17.0"; rc=1; }
 	[ "$(plutil -extract UIDeviceFamily.0 raw -o - "$1" 2>/dev/null)" = 3 ] || { echo "$1: UIDeviceFamily is not 3"; rc=1; }
 	[ "$(plutil -extract UIDeviceFamily raw -o - "$1" 2>/dev/null)" = 1 ] || { echo "$1: UIDeviceFamily holds more than the Apple TV"; rc=1; }
+	# FIX331: the keys of Xcode's Game Controllers capability, in the shape it writes them
+	v=$(plutil -extract GCSupportsControllerUserInteraction raw -o - "$1" 2>/dev/null) || v="(none)"
+	t=$(plutil -type GCSupportsControllerUserInteraction "$1" 2>/dev/null) || t="(none)"
+	[ "$v $t" = "true bool" ] || { echo "$1: GCSupportsControllerUserInteraction is $v of type $t, not a boolean true"; rc=1; }
+	v=$(plutil -extract GCSupportedGameControllers json -o - "$1" 2>/dev/null) || v="(none)"
+	[ "$v" = '[{"ProfileName":"ExtendedGamepad"}]' ] || { echo "$1: GCSupportedGameControllers is $v, not the extended gamepad"; rc=1; }
 	if grep -q '@[A-Z_]*@' "$1"; then
 		echo "$1 holds a template key"
 		rc=1
@@ -574,6 +580,23 @@ for mk in UIFileSharingEnabled UISupportedInterfaceOrientations UIStatusBarHidde
 		bad "mutant: a plist with $mk passed"
 	elif ! grep -q "the iPhone's $mk" "${tmp:?}/o"; then
 		bad "mutant: the plist with $mk was refused without naming it"
+	fi
+done
+# FIX331: one change each to the game controller keys
+for how in none false string nolist name flat; do
+	cp "${tmp:?}/good.plist" "${tmp:?}/m.plist"
+	case $how in
+	none) plutil -remove GCSupportsControllerUserInteraction "${tmp:?}/m.plist"; want="GCSupportsControllerUserInteraction is (none)" ;;
+	false) plutil -replace GCSupportsControllerUserInteraction -bool NO "${tmp:?}/m.plist"; want="GCSupportsControllerUserInteraction is false" ;;
+	string) plutil -replace GCSupportsControllerUserInteraction -string true "${tmp:?}/m.plist"; want="GCSupportsControllerUserInteraction is true of type string" ;;
+	nolist) plutil -remove GCSupportedGameControllers "${tmp:?}/m.plist"; want="GCSupportedGameControllers is (none)" ;;
+	name) plutil -replace GCSupportedGameControllers -json '[{"ProfileName":"GCExtendedGamepad"}]' "${tmp:?}/m.plist"; want='GCSupportedGameControllers is [{"ProfileName":"GCExtendedGamepad"}]' ;;
+	flat) plutil -replace GCSupportedGameControllers -json '["ExtendedGamepad"]' "${tmp:?}/m.plist"; want='GCSupportedGameControllers is ["ExtendedGamepad"]' ;;
+	esac
+	if assert_plist "${tmp:?}/m.plist" > "${tmp:?}/o" 2>&1; then
+		bad "mutant: a plist with the game controller keys changed ($how) passed"
+	elif ! grep -F -q "$want" "${tmp:?}/o"; then
+		bad "mutant: the plist with the game controller keys changed ($how) was refused without naming it"
 	fi
 done
 # the same key with an XML character reference (&#83; is S): plutil reads UIFileSharingEnabled

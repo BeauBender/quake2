@@ -25,8 +25,7 @@
  * rm_rtao_view, rm_rtao_position, rm_rtao_hit and rm_rtao_rays, and
  * rm_rtao.metal includes it after them, outside RM_RTAO_RS_TU, so both
  * units hold it. Each function keeps the arithmetic, and its order, of
- * the kernel it came from: the shaders build with fast math, and a
- * reordered sum can change a frame's bits.
+ * the kernel it came from: a reordered sum can change a frame's bits.
  *
  * =======================================================================
  */

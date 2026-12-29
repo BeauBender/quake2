@@ -30,6 +30,8 @@
 #     group, and stty on a pty from script when there is one) said, its
 #     group stopped and the lock freed with 74, with no signal to the lock
 #     shell, and one that is continued at once left to run (FIX239);
+#     one that is stopped before the supervisor first looks at it the same
+#     (t_lock_stop_first, FIX553);
 #     a lock shell that writes to a terminal set to tostop starts its
 #     command (t_lock_tostop, FIX314);
 #     work a command leaves running on a normal exit stopped before the
@@ -130,7 +132,7 @@
 # snapshot's reader not named, a stub reader not printed by drift, a field
 # of the record line renamed in the runner or in its reader (TASK399), the
 # supervisor never taking a stop as seen, lock run without --stopped
-# (FIX239); and
+# (FIX239), a report of a stop taken for the command's end (FIX553); and
 # 28 to this test itself: its fixture gc.sh with its standard error left
 # open, six to the clean-up of what a case leaves running (FIX354), a process
 # of another user that ended not told from one that runs (FIX492), and 20 to
@@ -160,6 +162,7 @@
 #        compares the list with this check's "mutants" and "full" globs in
 #        tests/ci-map.txt)
 set -eu
+export SUPERVISE_LEDGER=/dev/null # what this check starts is no use of the supervisor (TASK232)
 cd "$(dirname "$0")/.."
 export LC_ALL=C
 me=check-bench
@@ -1888,6 +1891,31 @@ t_lock_stop() {
 	# by now: the last of those locks was freed before the 5 s of l2 began.
 	if grep -q 'late$' "${E:?}/log"; then bad "stop: something wrote after the lock was free: $(grep 'late$' "${E:?}/log" | tr '\n' ' ')"; fi
 	outlived "$(cat "${E:?}/gc.left" 2> /dev/null)" "stop: the work a command left running outlived the lock"
+	[ "$fails" -eq 0 ]
+}
+
+# t_lock_stop_first (FIX553): a command that is stopped before the supervisor
+# first looks at it. A line more in a copy of supervise.c holds that moment open
+# until the command has stopped itself. The lock must not be given up while the
+# command lives: it is stopped with 74 like any other. It ignores the HUP that
+# the kernel sends to a stopped group whose supervisor has gone, and once it is
+# continued it waits on a FIFO that nobody opens.
+t_lock_stop_first() {
+	fresh stopfirst
+	case_start
+	mkfifo "${E:?}/never"
+	mkdir "${E:?}/tree"
+	cp -R "$R" "${E:?}/tree/bench"
+	cp -R "$BENCH_SV_LIB" "${E:?}/tree/lib"
+	lit "${E:?}/tree/lib/supervise.c" '	sv_track(sv_leader);' '	{ struct kinfo_proc k; while (sg_read(sv_leader, &k) == 1 && k.kp_proc.p_stat != SSTOP && !sg_exiting(&k)) usleep(1000); } sv_track(sv_leader);' ||
+		bad "stop-first: the held copy of supervise.c could not be made"
+	start env BENCH_SV_LIB= BENCH_STOP_GRACE=0 sh "${E:?}/tree/bench/bench.sh" lock run first -- sh -c 'trap "" HUP; echo "$$" > "$1"; kill -s STOP "$$"; : < "$2"' x "${E:?}/gc.first" "${E:?}/never" > "${E:?}/first.out" 2>&1
+	_h=$BG
+	_st=0
+	if ended 30 "$_h" "stop-first: lock run still waits on a stopped command"; then collect "$_h" || _st=$?; fi
+	[ "$_st" -eq 74 ] || bad "stop-first: wanted exit 74 from a command stopped in its first moment, got $_st: $(cat "${E:?}/first.out")"
+	outlived "$(cat "${E:?}/gc.first" 2> /dev/null)" "stop-first: the lock was given up while its command lived"
+	[ "$(B lock status)" = lock=free ] || bad "stop-first: the lock was not released"
 	[ "$fails" -eq 0 ]
 }
 
@@ -5482,7 +5510,7 @@ t_workers_alone() {
 
 # ---- The real tree. ---------------------------------------------------
 # (the two longest first: a worker is not left alone with one at the end)
-all="t_store t_settle t_hygiene t_generic t_cleanup_id t_reap_id t_reap_wait t_decoy_term t_lock_exclusion t_lock_tokens t_lock_needs t_lock_cpu_idle t_lock_cpu_overlap t_lock_stop t_lock_release_signal t_lock_release_fifo t_lock_tostop t_lock_stop_end t_stopped t_end_look t_spawn_stderr t_lock_defer t_bounded t_core_id t_lock_giveup t_lock_queue_status t_lock_status_grammar t_lock_bridge t_lock_bridge_zero t_lock_bridge_status t_lock_bridge_log t_lock_bridge_dead_records t_lock_hold_ends t_lock_state_dir t_store_guard t_host t_inputs t_sv_path t_case t_cases t_record t_stats t_drift t_compare t_leading_zero t_quiet_case t_gate t_put_refused t_prewarm t_quiet_marker t_freq t_snap_system t_snap_argv t_freq_reason t_drift_quiet t_drift_waits t_gate_poll t_probe_first t_digit_cap t_cant_tell t_workers"
+all="t_store t_settle t_hygiene t_generic t_cleanup_id t_reap_id t_reap_wait t_decoy_term t_lock_exclusion t_lock_tokens t_lock_needs t_lock_cpu_idle t_lock_cpu_overlap t_lock_stop t_lock_stop_first t_lock_release_signal t_lock_release_fifo t_lock_tostop t_lock_stop_end t_stopped t_end_look t_spawn_stderr t_lock_defer t_bounded t_core_id t_lock_giveup t_lock_queue_status t_lock_status_grammar t_lock_bridge t_lock_bridge_zero t_lock_bridge_status t_lock_bridge_log t_lock_bridge_dead_records t_lock_hold_ends t_lock_state_dir t_store_guard t_host t_inputs t_sv_path t_case t_cases t_record t_stats t_drift t_compare t_leading_zero t_quiet_case t_gate t_put_refused t_prewarm t_quiet_marker t_freq t_snap_system t_snap_argv t_freq_reason t_drift_quiet t_drift_waits t_gate_poll t_probe_first t_digit_cap t_cant_tell t_workers"
 only=
 if [ "$#" -gt 0 ]; then
 	all=$*
@@ -5878,6 +5906,8 @@ mutant status-label-last core/lock.sh 'i = index($0, " label=")' 'i = index($0, 
 # either the stopped command holds the lock, and t_lock_stop's bound fails it.
 mutant sv-ignores-stop ../lib/supervise.c '				sv_restopped = sv_phase == PH_RUN' '				sv_restopped = 0' t_lock_stop || mfail=1
 mutant lock-no-stopped core/lock.sh '	BENCH_BOUNDED_STOPPED=$BENCH_LOCK_STOPPED' '	BENCH_BOUNDED_STOPPED=' t_lock_stop || mfail=1
+# FIX553: whatever waitid reports taken for the command's end
+mutant sv-stop-is-end ../lib/supervise.c '		else if (si->si_code == CLD_EXITED ||' '		else if (si->si_code != 0 ||' t_lock_stop_first || mfail=1
 mutant int-trap-gone bench.sh "trap 'bench_on_signal 130' INT" ':' t_lock_stop || mfail=1
 # FIX499: the ignore of the signals gone, in the release and in bench.sh's
 # EXIT trap.

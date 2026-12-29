@@ -800,7 +800,8 @@ shows: "The picture beside the rows" in [`030_configuration.md`](030_configurati
   renderer computes its tables at its start, so it needs a `vid_restart`.
   The brightness slider in the video menu sets it: the Metal renderer
   restarts by itself when the page is left; under another renderer it applies
-  at once.
+  at once. Under the *Retro* presentation (`r_presentation 2`) the 3D view has it
+  in the curve of `r_retro_gamma` and not in its textures.
 
 * **r_mode**: The video mode, by its number in `r_listmodes`; `-1` is
   `r_customwidth` x `r_customheight`, `-2` the size of the desktop. Read
@@ -1553,12 +1554,16 @@ again on its way to the screen, and the line does not say so.
   and they are on by default. `2` is *Retro*, the look of a 16-bit 3dfx
   Voodoo-class board: after the world and the models, the 3D view is
   quantized to RGB565 (5, 6 and 5 bits) with a 4 x 4 ordered dither,
-  optionally box-filtered (`r_retro_filter`), through one gamma curve
-  on top of `vid_gamma` (`r_retro_gamma`); the 2D layer stays stock and
-  no fog is drawn. The textures are uploaded as such a board stored
+  through the output filter of a board (`r_retro_filter`) and one gamma
+  curve (`r_retro_gamma`); the 2D layer stays stock and
+  no fog is drawn. `vid_gamma` is a part of that curve here, not of the
+  textures, so the brightness slider acts on the 3D view as in the other
+  presentations and the 16-bit colours stay the same at each setting. The textures are uploaded as such a board stored
   them: opaque ones in RGB565, ones with alpha in ARGB4444, both
-  dithered, in the usual 8-bit textures, and no texture is larger than
-  256 x 256 (a larger one is halved until it fits). The textures are
+  dithered, in the usual 8-bit textures. The sides of walls, skins and
+  sprites are powers of two, rounded down, and at most 256, resampled as
+  id Software's own code did it on such a board, so some skins are softer than
+  in the other presentations. The textures are
   sampled with bilinear magnification and the nearest mip level, with no
   anisotropy, in place of `gl_texturemode` and `r_anisotropic`, which keep
   their values. In a window taller than 480 lines the frame's 3D layer
@@ -1569,7 +1574,8 @@ again on its way to the screen, and the line does not say so.
   `r_rt_shadows`, `r_rt_sun`, `r_rt_ao`, `r_rt_water`, `r_rt_gunshadow`
   and `r_metalfx`, and `r_pixel_dlights`, `r_particle_fade` and
   `r_water_ripple`, as `0` (no cvar is written, and the menu greys those rows, "Retro does this itself"), so no
-  ray-traced layer and no MetalFX scaler runs. The player model of the menu is quantized at the window's size. The pictures
+  ray-traced layer and no MetalFX scaler runs. The player model of the menu is quantized at the window's size, and the
+  filter and the curve act on the grey behind it too. The pictures
   of the 2D layer are not changed. It needs no ray tracing and runs on
   every device. `3` is *Ray traced* (RT-primary), on a device that
   traces rays: the lightmap is off at the visible world surface, and in
@@ -1629,19 +1635,31 @@ again on its way to the screen, and the line does not say so.
   configuration.
 
 * **r_retro_filter**: The output filter of the Metal renderer's *Retro*
-  presentation (`r_presentation 2`), which some boards of that era
-  applied to hide the dither. `0` (the default) shows the dithered
-  16-bit pixels as they are; any other value averages each pixel with
-  its right, lower and lower-right neighbours after the quantize (a 2 x
-  2 box, kept inside the 3D view). Read every frame; has no effect under
+  presentation (`r_presentation 2`), which the 3dfx boards applied on the
+  way to the monitor to hide the dither. `0` shows the dithered 16-bit
+  pixels as they are. `1` (the default) is the Voodoo3's: each pixel is
+  averaged with its right, lower and lower-right neighbours, but where a
+  neighbour's red or blue is more than 16 of 255 away, or its green more
+  than 8, the pixel's own value is taken in its place, so edges stay
+  sharp. `2` is the Voodoo2's, with half those distances and four pixels
+  in a row; fine lines from the dither are left in it. Which four pixels
+  a real Voodoo2 took is not known: 3dfx's papers do not say, so `2`
+  takes the pixel and the three to its right, and that part is a guess.
+  Any other value is `1`. In earlier builds each value but `0` was a
+  plain average of the four pixels, which blurred edges as no board did,
+  and the default was `0`. A configuration that such a build saved keeps
+  its `0`: `reset r_retro_filter` gives the new default. Read every frame; has no effect under
   another presentation. Saved with the configuration.
 
 * **r_retro_gamma**: The gamma curve of the Metal renderer's *Retro*
   presentation (`r_presentation 2`), applied to the 3D view after the
-  quantize and the filter, on top of `vid_gamma`. `0` (the default) is
-  none; `1` raises each channel to the power `1 / 1.15` and `2` to `1 /
-  1.3`, brightening the dark tones. Any other value counts as `0` (a
-  fraction is truncated). Read every frame; has no effect under another
+  quantize and the filter, together with `vid_gamma`. `0` is
+  none; `1` raises each channel to the power `1 / 1.15` and `2` (the
+  default) to `1 / 1.3`, brightening the dark tones: a gamma of 1.3 is
+  what 3dfx's drivers set on a Voodoo2 and a Voodoo3. Any other value counts as `0` (a
+  fraction is truncated). In earlier builds the default was `0`, and a
+  configuration that such a build saved keeps it: `reset r_retro_gamma`
+  gives the new default. Read every frame; has no effect under another
   presentation. Saved with the configuration.
 
 The `r_rt_*` cvars belong to the Metal renderer's ray tracing, which is
@@ -2065,8 +2083,8 @@ is.
   range of their own, do not give its true distance. The code is made
   from the 32-bit float depth attachment; its rounding is exact below
   2^23 sixteenths (524,288 units), beyond any far plane the views use,
-  but the GPU divides with Metal's default fast math, so at a rounding
-  boundary the code can differ by one from the host function. Both are exact only
+  but no test holds the GPU's division to the host's, so at a rounding
+  boundary the code may differ by one from the host function. Both are exact only
   where the view is drawn at the output (`r_metalfx 0`,
   `r_rt_gbuffer_scale 1`) and read back without a curve (`r_hdr 0`):
   scaling resamples the levels and the bytes. `0` (the default) shows the

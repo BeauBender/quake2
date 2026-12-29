@@ -8,6 +8,7 @@
  *   SG_SAY(fmt, ...)    one line on standard error, in the program's name
  *   SG_EMIT(fmt, ...)   one event line
  *   SG_BYTE(c)          with SUPERVISE_TEST: one byte of the test clock
+ *   SG_SENT(to)         if it is there: a signal goes to to, as in kill(2)
  *
  * The rule:
  *
@@ -400,6 +401,9 @@ sg_send(pid_t to, int sig)
 	{
 		return 0;
 	}
+#endif
+#ifdef SG_SENT
+	SG_SENT(to);
 #endif
 	r = kill(to, sig);
 #ifdef SUPERVISE_TEST

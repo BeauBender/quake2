@@ -104,9 +104,10 @@ What stays stock:
   (taken by `rmb_present_take`, `rmb_encode.m`): `RMB_PRESENTS` = 4 slots
   (`rmb_device.m`, `header/rmb.h`), made `BGRA8Unorm` and dropped only on a
   size change.
-- TASK184 (branch `task184`, not on main) runs the Retro pass at the end of
-  `RI_RenderFrame`, on the view's rectangle of the frame target, before the
-  2D draws: RGB565 with a dither, an optional box filter and `r_retro_gamma`.
+- The Retro pass (TASK184) runs at the end of `RI_RenderFrame`, on the view's
+  rectangle of the frame target, before the 2D draws: RGB565 with a dither,
+  the output filter of a board (`r_retro_filter`, on by default), and a curve
+  of `r_retro_gamma` and `vid_gamma` (TASK186).
 - The 2D layer (HUD, console, menus, cinematics) is drawn after the 3D view
   into the same target, by `rmb_draw_2d`, with saturated outputs.
 
@@ -211,7 +212,7 @@ force, applied to the largest of the three linear components and the
 pixel scaled by `f(m) / m`, so hue is kept. The curve has slope 1 at white
 (no visible knee), is monotonic, and never reaches `P`. Every SDR pixel is
 untouched, which is the stock rule. At `P = 1` the formula divides by zero
-(and Metal's fast math does not guarantee inf semantics), so the shared
+(and fast math, the shaders' mode until TASK261, does not guarantee inf semantics), so the shared
 header special-cases `P <= 1` as a clamp. The arithmetic goes in a shared header
 under `src/client/refresh/metal/common/`, as `mtl_retro_math.h` does for
 Retro, so the host test checks the shader's numbers.

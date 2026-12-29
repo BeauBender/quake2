@@ -354,6 +354,7 @@ on_signal()
 
 selftest()
 {
+	export SUPERVISE_LEDGER=/dev/null # what the selftest starts is no use of the supervisor (TASK232)
 	unset ST_SELF ST_CMD ST_CWD ST_OUTER # set by a case for its own run, never by the caller
 	sroot=$(mktemp -d "${TMPDIR:-/tmp}/ios-sim-selftest.XXXXXX") || die "no scratch directory"
 	_ok=0

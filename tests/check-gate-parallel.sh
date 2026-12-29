@@ -124,6 +124,7 @@
 #
 # Usage: tests/check-gate-parallel.sh
 set -eu
+export SUPERVISE_LEDGER=/dev/null # what this check starts is no use of the supervisor (TASK232)
 cd "$(dirname "$0")/.."
 me=check-gate-parallel
 top=$(pwd -P)
@@ -161,7 +162,8 @@ gp_exit() {
 _ok=0
 trap '_rc=$?; gp_exit; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 trap 'exit 1' HUP INT TERM
-unset GATE_JOBS GATE_PARENT GP_PATH GP_TD GP_NCPU GP_BOUND GP_FIRST GP_ONLY WIRING SELF TTY_BOUND TTY_HOLD TTY_MODE TTY_STATUS TTY_X
+# (GATE_ALL: with it a copy of the gate would not select, FIX551)
+unset GATE_ALL GATE_JOBS GATE_PARENT GP_PATH GP_TD GP_NCPU GP_BOUND GP_FIRST GP_ONLY WIRING SELF TTY_BOUND TTY_HOLD TTY_MODE TTY_STATUS TTY_X
 export LC_ALL=C
 # INT_OK: SIGINT reaches a command started here (see the top of this file)
 INT_OK=
@@ -1815,18 +1817,19 @@ c_intskip() {
 	done
 }
 
-# ttyself [<cases>]: those cases (tdesc scrub ttymsg ttylate by default),
-# run alone by this self-test (or $SELF) in a process of its own, so a
-# mutant of this self-test's tty lines (smut) is run and caught. With
+# ttyself [<cases>]: those cases (tdesc scrub ttymsg ttylate prepush by
+# default), run alone by this self-test (or $SELF) in a process of its own,
+# so a mutant of this self-test's own lines (smut) is run and caught. That
+# process gets GATE_ALL=1, as in the gate of a release (FIX551: prepush). With
 # <want> (a mutant's own reason), a run that fails without <want> in its
 # output passes this case, so that mutant counts as not caught: it is caught
 # by that reason alone, never by any failure
 c_ttyself() {
 	_xf=${SELF:-$top/tests/check-gate-parallel.sh}
-	_xo=${1:-tdesc scrub ttymsg ttylate}
+	_xo=${1:-tdesc scrub ttymsg ttylate prepush}
 	d=$(newcase)
 	rc=0
-	bounded 240 "$d/out" env GP_ONLY="$_xo" TMPDIR="$d/td" sh "$_xf" || rc=$?
+	bounded 240 "$d/out" env GATE_ALL=1 GP_ONLY="$_xo" TMPDIR="$d/td" sh "$_xf" || rc=$?
 	if [ "$rc" -ne 0 ] && [ -n "${2:-}" ] && ! grep -qF -- "$2" "$d/out"; then
 		say "ttyself: $_xo failed (status $rc), but not with: $2"
 		return 0
@@ -2090,6 +2093,7 @@ smut tty-gone-kept ttyself '[ -n "$_tst" ] || continue' ':' tdesc
 smut tdesc-cont ttyself 'kill -s STOP "$_dp"' 'kill -s STOP "$_dp"; kill -s CONT "$_dp"' tdesc 'tdesc: the shell never showed state T (stat='
 smut tty-no-early-stop ttyself 'lwait "$_tb" keep tstopped "$d"' 'lwait "$_tb" keep' ttylate
 smut tty-probe-always ttyself '$2 ~ /T/ { f = 1 }' '{ f = 1 }' ttymsg
+smut gate-all-kept ttyself 'unset GATE_ALL ' 'unset ' prepush 'prepush: filtered: the scheduler was given check-identity-env.sh'
 smut launch-no-group intskip '{ "$@" > "$_ld/out"' '{ set +m; "$@" > "$_ld/out"'
 
 if [ "$fail" -ne 0 ]; then

@@ -21,8 +21,9 @@
  * 3D view (TASK185, PM3; docs/plans/presentation-modes.md, sections 5.2):
  * the texels of an image quantized to RGB565 (opaque) or ARGB4444 (with
  * alpha) with the 4 x 4 ordered dither of mtl_retro_math.h and kept in 8
- * bits a channel (the existing BGRA8 textures hold them), the 256 x 256
- * cap, the sampler's filter name and the 3D view's scale for 480 lines.
+ * bits a channel (the existing BGRA8 textures hold them), the sides as
+ * powers of two of at most 256 with id's resampling (TASK186), the
+ * sampler's filter name and the 3D view's scale for 480 lines.
  * Plain C99, no engine state; tests/metal/rm_retro_tex_test.c runs it.
  *
  * =======================================================================
@@ -32,7 +33,6 @@
 #define MTL_RETRO_TEX_H
 
 #include <stddef.h>
-#include <string.h>
 
 #include "mtl_retro_math.h"
 
@@ -75,58 +75,56 @@ mtl_retro_tex_quantize(unsigned char *px, int w, int h, int alpha)
 	}
 }
 
-/* the size an image of w by h has under a cap: both sides halved (rounding up) until each is within cap */
-static inline void
-mtl_retro_cap_dims(int w, int h, int cap, int *ow, int *oh)
+/*
+ * The side id's renderer uploads for a side of n texels (GL_Upload32 of its
+ * gl_image.c): the power of two at or above n, with down (an image with mip
+ * levels, gl_round_down 1) the one below it when n is none, at most 256.
+ */
+static inline int
+mtl_retro_side(int n, int down)
 {
-	while ((cap > 0) && ((w > cap) || (h > cap)))
+	int s = 1;
+
+	while ((s < n) && (s < 2 * MTL_RETRO_TEX_CAP))
 	{
-		w = (w + 1) / 2;
-		h = (h + 1) / 2;
+		s <<= 1;
 	}
 
-	*ow = w;
-	*oh = h;
+	if (down && (s > n))
+	{
+		s >>= 1;
+	}
+
+	return (s > MTL_RETRO_TEX_CAP) ? MTL_RETRO_TEX_CAP : s;
 }
 
 /*
- * px (4 bytes a texel) reduced in place to the size mtl_retro_cap_dims
- * gives, by 2 x 2 box averages (an odd side repeats its last texel);
- * *w and *h are the new size. Each output texel is written after its four
- * sources are read and below every source still to read, so one buffer does.
+ * in (w by h, 4 bytes a texel) resampled into out (ow by oh) as id's
+ * renderer does (GL_ResampleTexture of its gl_image.c): each texel is the
+ * average, rounded down, of the four at a quarter and three quarters of its
+ * width and height in the image, whatever the ratio of the two sizes.
  */
 static inline void
-mtl_retro_cap_apply(unsigned char *px, int *w, int *h, int cap)
+mtl_retro_resample(const unsigned char *in, int w, int h, unsigned char *out, int ow, int oh)
 {
-	while ((cap > 0) && ((*w > cap) || (*h > cap)))
+	const size_t step = ((size_t)w << 16) / (size_t)ow;
+	int x, y, c;
+
+	for (y = 0; y < oh; y++)
 	{
-		const int nw = (*w + 1) / 2, nh = (*h + 1) / 2;
-		int x, y, c;
+		const unsigned char *r1 = in + (size_t)w * (size_t)((y + 0.25) * h / oh) * 4;
+		const unsigned char *r2 = in + (size_t)w * (size_t)((y + 0.75) * h / oh) * 4;
 
-		for (y = 0; y < nh; y++)
+		for (x = 0; x < ow; x++, out += 4)
 		{
-			const int y1 = (2 * y + 1 < *h) ? 2 * y + 1 : *h - 1;
+			const size_t x1 = (((step >> 2) + (size_t)x * step) >> 16) * 4;
+			const size_t x2 = ((3 * (step >> 2) + (size_t)x * step) >> 16) * 4;
 
-			for (x = 0; x < nw; x++)
+			for (c = 0; c < 4; c++)
 			{
-				const int x1 = (2 * x + 1 < *w) ? 2 * x + 1 : *w - 1;
-				const unsigned char *a = px + ((size_t)(2 * y) * (size_t)*w + (size_t)(2 * x)) * 4;
-				const unsigned char *b = px + ((size_t)(2 * y) * (size_t)*w + (size_t)x1) * 4;
-				const unsigned char *d = px + ((size_t)y1 * (size_t)*w + (size_t)(2 * x)) * 4;
-				const unsigned char *e = px + ((size_t)y1 * (size_t)*w + (size_t)x1) * 4;
-				unsigned char o[4];
-
-				for (c = 0; c < 4; c++)
-				{
-					o[c] = (unsigned char)mtl_retro_box(a[c], b[c], d[c], e[c]);
-				}
-
-				memcpy(px + ((size_t)y * (size_t)nw + (size_t)x) * 4, o, 4);
+				out[c] = (unsigned char)((r1[x1 + c] + r1[x2 + c] + r2[x1 + c] + r2[x2 + c]) >> 2);
 			}
 		}
-
-		*w = nw;
-		*h = nh;
 	}
 }
 

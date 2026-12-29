@@ -118,13 +118,14 @@ METAL_SHADERS:=yes
 
 # METAL_FAST_MATH
 # macOS only, ref_metal.metallib. The Metal compiler's math mode for the
-# ref_metal shaders (xcrun metal -fmetal-math-mode): "yes" is the
-# compiler's default, fast, which assumes no NaN and no infinity; "relaxed"
-# keeps the other fast optimizations but preserves NaNs and infinities;
-# "no" is safe, IEEE compares and no unsafe optimizations. Changing it
-# rebuilds the metallib. TASK261 (docs/runbook/TASK261.md) measures the
-# three; the default stays fast until the owner's choice there.
-METAL_FAST_MATH:=yes
+# ref_metal shaders (xcrun metal -fmetal-math-mode), for every platform:
+# "no", the default here, is safe, IEEE compares and no unsafe
+# optimizations, so a guard written so that a NaN fails means it; "relaxed"
+# keeps the fast optimizations that preserve NaNs and infinities; "yes" is
+# the compiler's own default, fast, which assumes no NaN and no infinity.
+# Changing it rebuilds the metallib. TASK261 (docs/runbook/TASK261.md)
+# measured the three; tests/check-ref-metal.sh holds the default.
+METAL_FAST_MATH:=no
 
 # OSX_APP
 # This will set the build options to create an MacOS .app-bundle.
@@ -906,9 +907,9 @@ ifeq ($(METAL_SHADERS), yes)
 $(BINDIR)/ref_metal.dylib : $(BINDIR)/ref_metal.metallib
 endif
 
-# METAL_FAST_MATH as the compiler's math mode (TASK261). The default, yes,
-# passes no option, so the commands are the ones it always ran. A stamp per
-# mode rebuilds the metallib whenever the mode changes.
+# METAL_FAST_MATH as the compiler's math mode (TASK261). yes passes no
+# option: fast is the compiler's own default. A stamp per mode rebuilds the
+# metallib whenever the mode changes.
 ifeq ($(METAL_FAST_MATH), yes)
 REFMETAL_MATH_MODE := fast
 REFMETAL_MATH_FLAGS :=
@@ -1815,6 +1816,13 @@ $(TESTDIR)/joy_update.inc: src/client/input/sdl3.c
 $(TESTDIR)/in_devices.inc: src/client/input/sdl3.c
 	${Q}mkdir -p $(@D)
 	${Q}sed -n '/^IN_Devices(void)/,/^}/{s/^IN_/td_/;p;}' $< > $@
+
+# test_padplug.c the gamepads that come and go: the countdown's start values, what looks for a gamepad, and whether the touch controls are shown
+$(TESTDIR)/tests/unit/test_padplug.o: $(TESTDIR)/pad_plug.inc
+$(TESTDIR)/tests/unit/test_padplug.o: TEST_CFLAGS += -I$(TESTDIR)
+$(TESTDIR)/pad_plug.inc: src/client/input/sdl3.c
+	${Q}mkdir -p $(@D)
+	${Q}sed -n -E '/^static qboolean first_init/,/^static int num_pads_seen/p;/^IN_(Controller_(Init|Shutdown)\(qboolean notify_user\)|TouchShown\(void\))$$/,/^}/{s/^IN_/static void IN_/;p;};/^IN_PadName\(/,/^}/{s/^IN_/static const char *IN_/;p;};/^.. Joysticks that come and go, down to/,/^.. The speeds of joy_sensitivity/{/^.. The speeds/!p;}' $< > $@
 
 # and test_engine_writes.c what the client writes into a setting by itself, out of files that need SDL
 $(TESTDIR)/tests/unit/test_engine_writes.o: $(TESTDIR)/engine_writes.inc

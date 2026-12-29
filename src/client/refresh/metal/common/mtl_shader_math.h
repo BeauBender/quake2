@@ -65,16 +65,12 @@ mtl_gl_clip_z(float z, float w)
 #ifdef __METAL_VERSION__
 #define MTL_SQRT sqrt
 #define MTL_FLOOR floor
-#define MTL_FMIN fmin
-#define MTL_FMAX fmax
 #define MTL_SIN sin
 #define MTL_POW pow
 #else
 #include <math.h>
 #define MTL_SQRT sqrtf
 #define MTL_FLOOR floorf
-#define MTL_FMIN fminf
-#define MTL_FMAX fmaxf
 #define MTL_SIN sinf
 #define MTL_POW powf
 #endif
@@ -314,11 +310,16 @@ typedef struct
 	float p0, p1, g0, g1;
 } mtl_cubic_axis_t;
 
-/* v clamped to [lo, hi]; lo for a NaN (fmax returns its other argument for a NaN), the bounds for the infinities */
+/*
+ * v clamped to [lo, hi]; lo for a NaN, the bounds for the infinities.
+ * Two compares, which a NaN fails, and not the library's max and min:
+ * the Metal compiler takes the fast ones (air.fast_fmax) in every math
+ * mode (docs/runbook/TASK261.md).
+ */
 static inline float
 mtl_clamp_range(float v, float lo, float hi)
 {
-	return MTL_FMIN(MTL_FMAX(v, lo), hi);
+	return (v > lo) ? ((v < hi) ? v : hi) : lo;
 }
 
 static inline mtl_cubic_axis_t

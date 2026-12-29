@@ -79,10 +79,9 @@ mtl_rtp_above_half(float f)
  * world material, a depth short of the far plane and a written normal
  * (rm_rtdir_trace's rule). Every other pixel's light is passed through.
  * FIX213: the depth and normal alpha tests are integer tests of the bit
- * pattern, as FIX212's guards (see MTL_RTT_BITS), so under the shaders'
- * fast math a NaN depth or normal alpha is still not a world pixel; on
- * every other input, -0 and the infinities included, the answer is the
- * float compares' (depth < 1, normal_a > 0.5).
+ * pattern, as FIX212's guards (see MTL_RTT_BITS). A NaN depth or normal
+ * alpha is not a world pixel; on every other input, -0 and the infinities
+ * included, the answer is the float compares' (depth < 1, normal_a > 0.5).
  */
 static inline int
 mtl_rtp_world(unsigned mat, float depth, float normal_a)

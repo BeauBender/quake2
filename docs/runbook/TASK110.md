@@ -499,8 +499,9 @@ level. Particles and translucent entities write no depth, so translucent water d
 in front of it reads 120, not 200.
 
 The depth code comes from the float32 depth attachment. The rounding is exact below 2^23 sixteenths
-(524,288 units), beyond any far plane the views use. The GPU divides with Metal's default fast math, so
-at a rounding boundary the code can differ by one from the host function.
+(524,288 units), beyond any far plane the views use. The GPU divided with fast math when this was
+written ([TASK261](TASK261.md) turned it off), so at a rounding boundary the code can differ by one from the host
+function; no test holds the two divisions to each other.
 
 Both views are exact only at the output size and without a curve on the readback (`r_metalfx 0`,
 `r_rt_gbuffer_scale 1`, `r_hdr 0`): scaling resamples the levels and the bytes.

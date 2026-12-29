@@ -1,29 +1,121 @@
-# Fast math and the NaN guards of the RT shaders: the evidence for the choice (TASK261)
+# The Metal shaders are built with fast math off (TASK261)
+
+`METAL_FAST_MATH=no` is the Makefile's default: each shader of `ref_metal.metallib` is compiled with
+`-fmetal-math-mode=safe`, in every build that makes the library. A float compare written so that a NaN
+fails then means that, and a new kernel has no list, name or helper to keep to.
+
+## The decision
 
 The architecture review's AR-17 (window 62) found that FIX212, FIX213, FIX219 and FIX222 fixed one
-cause four times: the Metal shaders build with fast math, so a float compare "written so that a NaN
-fails" lowers to a compare that assumes no NaN. Each fix is pinned in `tests/check-ref-metal.sh`
-over a hand-kept list of files and names, and `common/mtl_rtup_math.h` (TASK126) escaped the lists.
-The card asks the owner to choose between (a) fast math off for `ref_metal.metallib`, and (b) fast
-math kept, with a guard whose file set is derived from the shaders' includes. This first slice
-gathers the evidence for that choice: the compiler's own lowering of the guards, a build switch for
-option (a) with its pins, and the file set and guard forms option (b) would cover. It times
-nothing (decision 0014): the RT cells' GPU time is measured in a quiet window, and the choice is
-the owner's. `mtl_rtup_math.h` and `mtl_rtd_math.h` are unchanged; their fix depends on the choice.
+cause four times: the Metal shaders were built with fast math, so a float compare "written so that a NaN
+fails" became a compare that assumes no NaN. Each fix was pinned in `tests/check-ref-metal.sh` over a
+hand-kept list of files and names, and `common/mtl_rtup_math.h` (TASK126) was in none of them. Two ways
+were open:
 
-**So far.** The compiler emits every float compare as `fcmp fast` (no NaN, no infinity assumed),
-turns `(w > 0.0f) ? w : 0.0f` into a `maxnum` that carries the same flags, and folds a plain
-`x != x` NaN test to the constant 0. `isfinite` and `isnan` do not fold: the Metal library lowers
-them to an integer test of the float's bit pattern in every math mode, the same IR as the bit
-helper the four fixes introduced (`MTL_RTT_BITS`). Both the library call and the helper test a
-value that fast math produced, which LLVM's rules leave undefined when it is a NaN, so under fast
-math neither is a guarantee past the compiler's front end; with fast math off both are exact. With
-`METAL_FAST_MATH=no` every pin below passes the pins' comparator against the default build; frames
-change by at most 20 levels in a channel, on at most 8.5% of the pixels (`rt-all-metalfx2`), and
-most RT frames by a few levels on under 0.1%. `relaxed` stays within 1 level of the default, 3 in
-`rt-all-metalfx2`.
+- **(a) Fast math off for the library.** Taken: #925, applied as its stated default (record 0019). It
+  makes a guard that is a compare, `isfinite` or `isnan` mean what it says, those of `mtl_rtup_math.h` and
+  `mtl_rtd_math.h` included, which are unchanged (the table of the lowering below).
+- **(b) Fast math kept**, one bit helper, a guard over the files that the `.metal` files include, and a ban
+  of `isfinite`, `isnan` and the "a NaN fails" form there. Not taken. The helper and `isfinite` are both integer
+  tests of the pattern, though not the same one (below), and under fast math each tests a value that is undefined
+  when it is a NaN: the ban would leave that as it is, and each new kernel would have to keep to it. It would change
+  the code too: `mtl_rtup_tap_w` is a `maxnum` call under fast math and would be a compare and a select. (b) keeps
+  fast math, so its numbers are the fast column of the cost and the frames of the compiler's default; its
+  rewritten guards were never built or timed.
+
+`make METAL_FAST_MATH=yes` or `relaxed` builds the other two modes; one line of the Makefile takes the
+default back.
+
+**The cost**, measured for #905 on 2026-11-30 on the bare-metal M6 (5120x2880 full screen, `demo1.dm2`, 3
+runs a cell, information only, record 0014):
+
+| Cell | fast: GPU ms | relaxed | off |
+|---|---|---|---|
+| `rtcost-5k-a-all-default` | 12.06 / 12.15 / 12.40 stored, 12.36 in that window | 12.30 / 12.41 / 12.42 | 12.38 / 12.44 / 12.53 |
+| `rtcost-5k-h-all` | 13.85 / 13.90 / 13.91 stored, 13.96 in that window | 13.73 / 13.92 / 14.06 | 13.93 / 13.95 / 14.02 |
+
+That is at most about 0.3 ms, about 2 percent, inside the cells' stored drift bands, at an unchanged frame
+rate (58.8 to 59.2). Nothing was timed since.
+
+## Where a shader is compiled
+
+| Place | Mode before | Mode now |
+|---|---|---|
+| The Makefile's one recipe for a `.air` file, which serves `make ref_metal`, `DEBUG=1`, `macos-app`, `STATIC_MODULES=1 client`, and `make ios` with each `IOS_SDK` the Makefile takes (`iphoneos`, `iphonesimulator`, `appletvsimulator`, `xrsimulator`) | fast | safe |
+| CI's build, `scripts/ios-sim.sh`, `ios-device.sh`, `release-mac.sh`, the bench and the pins | that recipe, through `make` | the same |
+| CI's CodeQL job | no shader (`METAL_SHADERS=no`) | the same |
+| The seven compiles in `tests/check-ref-metal.sh` that ask whether a kernel or a mutant of it compiles; the object is thrown away | fast | safe |
+| `scripts/setup.sh`: one kernel of its own, to see whether the compiler is there; the object is thrown away | fast | fast |
+| The renderer at run time | none: it loads the library (`rmb_resource.m`, `newLibraryWithURL:`) and compiles no source | the same |
+
+There is no build for the Apple TV or Vision Pro device: the Makefile refuses those SDKs.
+
+## The check
+
+Block (n) of `tests/check-ref-metal.sh` (segment 24.5 of its line) reads the mode in three places, and one clamp.
+
+- **The commands.** The dry run of each of the eight builds above must compile each `.metal` file under `src/`,
+  found by `find`. A command is judged by a list of what it may hold: after `xcrun -sdk <sdk> metal`, without
+  `-MMD`, `-MP` and the files of `-MF`, `-c` and `-o`, what is left must be `-fmetal-math-mode=safe`, and for the
+  app bundle its `-mmacosx-version-min=` too. A list of what is refused would not do: `-ffp-model=fast`,
+  `-ffp-contract=fast`, `-fno-signed-zeros` and `-Xclang -mreassociate` each make the compiler flag a division
+  beside the safe mode, and a response file (`@file`) hides what it holds. A command with no option is refused,
+  since fast is what the compiler does then. The four builds of `make ios` are read out of the Makefile: a line that
+  starts with `ifeq` or `else ifeq` and names `$(IOS_SDK)` is one more build, and one that cannot be read is red.
+  One recipe line of the Makefile may call `metal` with an option or a variable after it; a call that is itself in
+  a variable is not counted. No SDK and no Metal compiler is needed: with an `xcrun` that knows only the macOS SDK
+  the result was the same.
+- **The text.** No file under `src/client/refresh/metal/` may hold a pragma, but a clang diagnostic's, or the
+  words `_Pragma`, `float_control` or `FP_CONTRACT`. A pragma beats the command line, and the library does not show
+  each one: with `MTL_RTAO_ISNAN` as a function that returns `f != f` under `#pragma METAL fp math_mode(fast)` the
+  test folds to a constant and leaves no flagged instruction (tried on `rm_rtsun` and `rm_rtao`), and a pragma under
+  `#if __is_target_os(ios)` is not in the macOS library. The shaders include no file of the repository from outside
+  that folder.
+- **The product.** `metal-objdump -d` of the library that the check has built: no instruction carries a
+  fast-math flag. This is needed beside the commands: with `#pragma METAL fp math_mode(fast)` in a file
+  or in a header it includes, the compiler emits `fdiv fast` under `-fmetal-math-mode=safe`, and the library
+  still says `air.compile.fast_math_disable`.
+- **The clamp.** `mtl_clamp_range` (`common/mtl_shader_math.h`, the taps of the bicubic lightmap filter) gives its
+  low bound for a NaN. A kernel of one call to it, compiled in the build's mode, must hold two float compares and
+  call no function. The host test holds the values (a NaN, the infinities, below, at and above each bound) and
+  cannot hold this: `fminf(fmaxf(v, lo), hi)` passes it, since the host's `fmaxf` gives that bound too.
+
+On 13d7c2a62 the library with fast math holds 12119 flagged instructions in 170 functions; with it off, none
+in 164. Sixteen mutants, each refused by exactly the lines it earns:
+
+- the commands: the default put back; the app bundle's shaders losing the mode as they get their system version;
+  the iOS device build with flags of its own; one file with `-ffast-math`; `-ffp-model=fast` in the app bundle, and in
+  the four iOS builds; options in a response file; one file left out of the library; a second recipe, with `-sdk` and
+  without; a fifth SDK, its condition written without the space, with flags of its own;
+- the text: the folded NaN test, and a pragma for iOS alone;
+- the product: the whole library relinked with `rm_rtwdenoise` fast, by the pragma in a header it includes and by its
+  option;
+- the clamp written with `fmin` and `fmax`.
+
+### What went, and what holds it now
+
+| Text pin that went | It refused | Held now by |
+|---|---|---|
+| FIX212's (segment 7.7) | a float compare in the history's guards (`mtl_rtt_math.h`, `mtl_rtp_math.h`) | block (n); the guards' answers, NaN included, by `rm_rttemporal_test.c` and `rm_rtptemporal_test.c` |
+| FIX213's (7.7) | a float compare in `mtl_rtp_world` | block (n); `rm_rtptemporal_test.c` |
+| FIX219's (7.97) | a float compare of a G-buffer depth or normal alpha with a number, in a list of files and names; another test in `mtl_rtw_alpha_level` | for the headers, block (n) and `rm_rtwater_test.c`; a compare written the wrong way round in a `.metal` file, by nothing (Limits) |
+| FIX222's (7.98) | a float compare of a history weight, in a list of files and names; another test in six functions of `mtl_rtd_math.h` and `mtl_rtpd_math.h` | for the headers, block (n), `rm_rtdenoise_test.c` and `rm_rtpdenoise_test.c`; a compare written the wrong way round in a `.metal` file, by nothing (Limits) |
+| TASK191's, in part | another test than the bit pattern in `mtl_rtm_index1` | block (n); `rm_rtmodel_test.c` with its mutant `nan-guard` |
+
+One thing in them is not the math mode's and stays pinned, with a mutant for each header: under Metal
+`MTL_RTT_BITS` and `MTL_RTM_BITS` are `as_type<uint>(f)`. The host tests run the other branch, and `(uint)(f)`
+compiles too.
+
+To see that the host tests hold the rest, 29 wrong guards were written into the headers one at a time (a
+NaN of either sign let through, a test dropped, a bound one step off). The tests refuse 28. The 29th, the
+reprojection without its test for a negative position, answers the same, since `mtl_rtt_below` refuses a negative
+too. One of the 28, `mtl_rtd_result` without its test of the count, was held by the text pin alone, and is a
+case of `rm_rtdenoise_test.c` now. So is its test of a mean that is not finite, which had none.
 
 ## The compiler and its math modes
+
+From here to the switch, and in the table of the ray-traced frames, "default" is the compiler's own default, fast,
+which was the build's at d56ef7500.
 
 The toolchain on this host is `Apple metal version 32023.922 (metalfe-32023.922.4)`, macOS SDK
 27.2. `xcrun metal --help` names the option:
@@ -165,17 +257,50 @@ Counts over the whole unit, per mode (`fcmp`, the integer `isfinite` tests, and 
 
 Fast math removes a fifth to two fifths of the compares (folded, or merged into `maxnum`/`minnum`).
 
-## Option (a) prepared: `METAL_FAST_MATH`
+## The switch
 
-`make ref_metal METAL_FAST_MATH=<yes|relaxed|no>` (Makefile, documented there and in
-`doc/020_installation.md`; `make config` prints it). `yes`, the default, passes no option, so the
-shader commands are the ones the build always ran; `relaxed` passes `-fmetal-math-mode=relaxed`,
-`no` `-fmetal-math-mode=safe`. A stamp per mode (`build/<release|debug>/ref_metal.math-<mode>.mode`,
-as `ref_gl1`'s mode stamp) rebuilds `ref_metal.metallib` whenever the mode changes, and `make -q`
-stays true for a build in its own mode. Any other value stops the build with an error. The default
-is unchanged; changing it is the owner's choice.
+`METAL_FAST_MATH=<yes|relaxed|no>` (Makefile, `doc/020_installation.md`; `make config` prints it). `yes` passes no
+option, `relaxed` `-fmetal-math-mode=relaxed`, `no` `-fmetal-math-mode=safe`; another value stops the build with
+an error. A stamp for each mode (`build/<release|debug>/ref_metal.math-<mode>.mode`) rebuilds the library when
+the mode changes, so a checkout that was built with fast math builds its library anew at the next `make`.
 
-## Pins
+## The frames
+
+### Without ray tracing: 13d7c2a62 against the new default
+
+On a virtual machine without ray tracing, 640 x 480, `PINS_SEED=12345`. `quake2`, `ref_metal.dylib` and
+`game.dylib` of the two builds are byte-identical; only the library differs. The old build was recorded twice,
+and the second record is byte-identical in each scenario. Each frame passes the comparator
+(`scripts/pins/framediff.c`, limits 0.02 and 0.005). `demo1.dm2` with 23 frames a scenario, but `skywater`
+(`water.dm2`, 4 frames). The two bicubic scenarios were recorded again with `mtl_clamp_range` as two compares, and
+their frames are byte-identical to the ones before that change. The others were recorded before it; it changes two
+functions of the library, `rm_lm_sample_cubic` and its copy for the G-buffer, `rm_gb_lm_sample`:
+
+| Scenario | Frames that differ | Most pixels in a frame (of 307200) | Largest channel difference | Worst score, worst share of bad pixels |
+|---|---|---|---|---|
+| `hud2d`, `hud2d-scale8`, `hud2d-sharp`, `iq-mask-region` | 0 | 0 | 0 | 0, 0 |
+| `world`, `dlights` | 2 | 91 | 4 | 0, 0 |
+| `world-scale8` | 2 | 89 | 4 | 0, 0 |
+| `world-fullbright` | 2 | 57 | 19, on one pixel | 0, 0.000003 |
+| `world-lmcubic` | 23 | 114 | 4 | 0.000001, 0 |
+| `dlights-lmcubic` | 23 | 985 | 4 | 0.000004, 0 |
+| `world-metalfx1` | 1 | 99 | 6 | 0.000001, 0 |
+| `models` | 3 | 91 | 170, on one pixel | 0.000002, 0.000003 |
+| `particles`, `particles-cap` | 3 | 91 | 14, on one pixel | 0, 0.000003 |
+| `retro` | 1 | 4 | 8 | 0, 0 |
+| `retro-filter` | 1 | 16 | 2 | 0, 0 |
+| `hdr` | 2 | 1 | 4 | 0, 0 |
+| `skywater` | 3 | 6 | 1 | 0, 0 |
+| `iq-mask-mat` | 1 | 1 | 40, on one pixel | 0.000001, 0.000003 |
+| `iq-mask-depth` | 23 | 47238 | a code of its distance, see below | 0.000519, 0.000866 |
+
+`iq-mask-depth` writes a distance as a 24-bit number over the three channels, so its channel differences say
+little: read as numbers, the codes differ by at most 3 (1 on 107057 of the 113639 pixels that differ), in units of
+1/16. Why one pixel of `models` differs by 170 levels was not traced. The GPU refuses the temporal and the
+denoised scaler and the frame interpolator, and the replacement models are not in the game data here, so
+`world-metalfx2`, `world-metalfx3`, `world-metalfx-interp`, `hdr-metalfx2` and the `-md5` scenarios say nothing.
+
+### With ray tracing: d56ef7500, the three modes
 
 Recorded on the build host from commit d56ef7500 (this branch's switch), 640 x 480, demo1,
 every 30th frame (23 frames a scenario), `PINS_SEED=12345` for every scenario, `vid_renderer
@@ -212,55 +337,7 @@ the picture would leave. The IR's flags say how the two modes differ: `safe` dro
 (`contract`) and the approximate functions (`afn`) as well as the NaN and infinity assumptions, and
 moves up to 20 levels; `relaxed` keeps `contract` and `afn` and moves at most 3. Why
 `rt-all-metalfx2` differs on nearly every frame in both modes, while the single effects differ on a
-few, was not traced here (it runs every effect, the temporal history and MetalFX upscaling). Either
-mode changes some frame, so option (a) re-pins.
-
-## Option (b) sketched, not applied
-
-**The file set, derived.** Every file reachable by `#include` from a `.metal` file, from the
-compiler's own dependency output:
-
-```
-for f in src/client/refresh/metal/*.metal; do xcrun -sdk macosx metal -MM "$f"; done |
-    tr ' \\' '\n\n' | grep -E '\.(h|metal)$' | sort -u
-```
-
-39 files: the 20 `.metal` files, `rm_rtshadow_rs_count.h`, and 18 headers under `common/`:
-`mtl_gbuf_math.h`, `mtl_hdr_math.h`, `mtl_iq_math.h`, `mtl_retro_math.h`, `mtl_rtao_math.h`,
-`mtl_rtd_math.h`, `mtl_rtdir_math.h`, `mtl_rtm_math.h`, `mtl_rtmt_math.h`, `mtl_rtp_math.h`,
-`mtl_rtpd_math.h`, `mtl_rts_math.h`, `mtl_rtsky_math.h`, `mtl_rtsun_math.h`, `mtl_rtt_math.h`,
-`mtl_rtup_math.h`, `mtl_rtw_math.h`, `mtl_shader_math.h`. A text walk of the quoted includes (each
-resolved against the including file's directory, then `src/client/refresh/metal/`) gives the same
-39. `mtl_iq_math.h` (included by `rm_gbuf.metal`) is in the set but not among the Makefile's
-`ref_metal.metallib` prerequisites, so an edit to it does not rebuild the library: AR-22's
-hand-kept list, one header short (TASK263).
-
-**The guard forms in that set**, comments left out (`grep -nE '\bisfinite\b|\bisnan\b|NaN fails'`,
-then the negated-compare form `!(x op c)`):
-
-- `isfinite`: `common/mtl_rtd_math.h:187` (twice), `:216`, `:221`; `common/mtl_rtup_math.h:62`, `:205`.
-- `isnan`: `common/mtl_rtao_math.h:94` (`#define MTL_RTAO_ISNAN isnan`), used at
-  `common/mtl_rtao_math.h:455` and `common/mtl_rtsun_math.h:92` (three calls).
-- "written so that a NaN fails": `common/mtl_rtd_math.h:123`, `:134`, `:162`, `:280`;
-  `common/mtl_rtup_math.h:61`, `:151`, `:335`.
-- The negated compare `!(x > c)` and kin, which reads as a NaN guard whether or not it is commented:
-  `common/mtl_hdr_math.h:132`, `:137`, `:168`, `:173`, `:178`; `common/mtl_rtd_math.h:135`, `:187`,
-  `:209`; `common/mtl_shader_math.h:274`; `common/mtl_gbuf_math.h:103`; `common/mtl_rtm_math.h:340`;
-  `common/mtl_rtao_math.h:247`; `common/mtl_rts_math.h:197`, `:241`, `:272`, `:299`, `:324`, `:620`,
-  `:675`, `:778`; `common/mtl_rtsky_math.h:105`, `:138`; `common/mtl_rtup_math.h:62`, `:69`, `:144`,
-  `:336`; `common/mtl_rtw_math.h:238`, `:326`, `:357`, `:399`, `:587`, `:679`, `:810`, `:868`;
-  `common/mtl_rtdir_math.h:243`, `:267`, `:292`, `:383`, `:428`; `rm_gbuf.metal:329`;
-  `rm_rtmodel.metal:113`, `:146`; `rm_rtdir.metal:176`, `:242`, `:307`, `:389`, `:477`, `:640`;
-  `rm_rtshadow.metal:192`, `:242`, `:490`, `:800`; `rm_rtwater.metal:223`, `:728`, `:1015`;
-  `rm_rtsun.metal:134`, `:210`, `:673`; `rm_rtao.metal:140`; `rm_shaders.metal:113`, `:232`.
-  Not all of these meet a NaN (a ray's `min_distance < max_distance` is the host's numbers); the
-  list is what a text rule over the derived set would have to judge.
-- Two copies of the bit-pattern helper: `MTL_RTT_BITS` (`common/mtl_rtt_math.h`) and `MTL_RTM_BITS`
-  (`common/mtl_rtm_math.h:174`, `:189`).
-
-What option (b) would still not settle: the compiler lowers `isfinite` to the very integer test the
-helper writes (above), so banning `isfinite` in favour of the helper changes the text, not the IR;
-both rest on a value fast math may already have made poison.
+few, was not traced here (it runs every effect, the temporal history and MetalFX upscaling).
 
 ## Reproduce
 
@@ -337,33 +414,43 @@ done
 The two default stores and the two other modes' stores were compared frame by frame against
 `store-yes`. The byte and per-pixel comparison (the count of differing pixels and the largest
 channel difference) was a local script that is not in this repository; the comparator result is
-`scripts/pins/framediff.c` at its default thresholds. All of it was recorded from d56ef7500, whose
-Makefile and sources equal this slice's head for the metallib (the later commits change only
-documentation).
+`scripts/pins/framediff.c` at its default thresholds. All of it was recorded from d56ef7500, when the
+compiler's default was the build's. The Makefile and the shaders have changed since, so these stores show
+the three modes of that commit's library and not this one's.
 
 The engine is copied out (`PINS_BIN`) because `record` asks `make -q` about `release/`, which is
 current only for the mode it was last built in. Each frame pair is then compared byte for byte and
 per pixel (the largest channel difference), and with `scripts/pins/framediff.c` at its default
 thresholds. Delete the copied `release/` products before the gate.
 
-## Open decision
+## Limits, and what is left
 
-The owner chooses; this slice changes no default.
-
-- **(a) Fast math off for `ref_metal.metallib`**, pinned once: `METAL_FAST_MATH=no`
-  (`-fmetal-math-mode=safe`), or `relaxed`, which the compiler documents as keeping NaNs and
-  infinities while keeping the other fast optimizations. Either makes every guard in the shaders
-  mean what its comment says, the four fixes' bit helpers included, with no list to keep. Measured
-  so far: every pin passes the comparator; safe changes up to 20 levels on up to 8.5% of a frame,
-  relaxed up to 3 levels (1 outside `rt-all-metalfx2`); safe keeps 27% to 67% more compares in
-  the IR than fast (relaxed 15% to 56%), the compares fast math folds away. The pins would be
-  re-recorded once, with this reason.
-- **(b) Keep fast math**, merge `MTL_RTT_BITS` and `MTL_RTM_BITS` into one header, derive the guard's
-  file set from the `.metal` files' includes (the `-MM` command above: 39 files today), and ban
-  `isfinite`, `isnan` and the "a NaN fails" form there. Measured so far: no pin change (nothing is
-  applied). The IR above shows the limit: `isfinite` already is the integer test the helper writes,
-  and under fast math both test a value that is undefined when it is a NaN.
-
-What the timing window must still measure (decision 0014, information only): the RT cells' GPU
-time, from the bench's RT cases, with the default metallib, `METAL_FAST_MATH=relaxed` and
-`METAL_FAST_MATH=no`, swapped beside the same `quake2` and `ref_metal.dylib`.
+- **The library's `min`, `max`, `clamp` and `saturate` are not covered.** They compile to its fast functions
+  (`air.fast_fmax`, `air.fast_clamp`) in every math mode: that is the other option, `-fmetal-math-fp32-functions`,
+  which stays at its default. So a guard is a compare, `isfinite` or `isnan`, not a `max`. One place counted on
+  `fmax` for a NaN, `mtl_clamp_range`, and is two compares now. The calls that are left were read with the code
+  around them, and none was found that counts on the function for a NaN: `saturate` of a vertex colour, of the lit
+  texel (`mtl_pixel_light` and `mtl_pixel_light_add` end in compares), of the motion view, of the AO's light and of
+  the Retro pass's 8-bit target; `min` of the 2D brightness; `max` of the sky's and the sun's colour, which the C
+  side makes finite, and of the shadow ray's tolerance, whose next line is a compare that a NaN fails; `clamp` of
+  the ripple's position. No check refuses a new one. On the GPU of the Mac this was written on the fast `fmax`,
+  `fmin` and `saturate` gave the low bound for a NaN too (tried by hand on nine values): one GPU, not a rule.
+- **A guard written the wrong way round in a `.metal` file is held by nothing.** A guard is the compare that a NaN
+  fails: `d < 1.0f`, and not `!(d >= 1.0f)`, which a NaN passes in the safe mode too. The host tests hold that for the
+  headers, which they compile. A `.metal` file they do not: `rm_rtdenoise.metal` with
+  `(hc.w < 1.0f) || (hc.w >= 16.0f)` in place of `!mtl_rtd_counted(hc.w)`, or `rm_rtdir.metal` with
+  `((d >= 1.0f) || (nn.a <= 0.5f)) ? 0u : 1u` for its world test, lets a NaN through, and no check here reads it. The
+  pins of FIX219 and FIX222 refused both, as they refused each float compare of those names with a number, right or
+  wrong.
+- **What is read is the compiler's front end.** The library is compiled again, to the GPU's code, when it is
+  loaded, and no test here sees that step.
+- **The product is read for the macOS release build**, the others by their commands and the text they share.
+- **The ray-traced scenarios were not recorded for this commit.** The table for d56ef7500 is the last
+  measurement of them, and the engine has changed since; the M6 records them again.
+- **References.** No recorded frame is stored in this repository, and no text pin in `tests/pins/` holds a renderer's
+  output, so none changes. Frames recorded with an older commit, in the stores outside the repository, differ from
+  new ones as the tables show; a comparison that asks for identical bytes across this commit fails.
+- **May be simplified later.** With fast math off the integer guards are correct and not needed: `mtl_rtp_below1`,
+  `mtl_rtp_above_half`, `mtl_rtd_counted` and the `mtl_rtt_*` tests can become the float compares that their host tests
+  already hold them to, and then `MTL_RTT_BITS` and `MTL_RTM_BITS`, two copies of one macro, go with their pin.
+  Nothing depends on it, and each such change alters the compiled kernel, so it needs the ray-traced pins.

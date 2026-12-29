@@ -5,5 +5,6 @@
 # copy of the scripts) gives the expected records, captures and file layout, and an output path
 # inside a git work tree is refused before anything runs. Needs cc and python3; no engine, no game data.
 set -eu
+export SUPERVISE_LEDGER=/dev/null # what this check starts is no use of the supervisor (TASK232)
 cd "$(dirname "$0")/.."
 exec /bin/bash scripts/rt-variations.sh selftest

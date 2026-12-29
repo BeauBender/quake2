@@ -295,14 +295,13 @@ test_passthrough(void)
 
 /*
  * FIX212: the guards of the temporal history and the light clamp, against
- * the float compares they replace. The Metal shaders build with fast math,
- * which may fold "a NaN fails this compare" away, so the guards test the
- * float's bit pattern as an integer. For every input the result must be
+ * the float compares they replace. The Metal shaders were built with fast
+ * math then, which may fold "a NaN fails this compare" away, so the guards
+ * test the float's bit pattern as an integer. For every input the result must be
  * the old compare's, bit for bit (-0 included: -0 >= 0 holds, so -0 is a
  * light, a count of -0 is empty, and clamp keeps -0). The host build has no
- * fast math (the NAN macros do not even compile under it), so these pass
- * on a header that still uses the compare; they pin what the integer form
- * must keep, and the Metal compile (check-ref-metal) pins the integer form.
+ * fast math (the NAN macros do not even compile under it), nor have the
+ * shaders since TASK261, so a header that uses the compares passes too.
  */
 static int
 ref_light_ok(float v)
@@ -625,8 +624,7 @@ test_history_guards(void)
 }
 
 /*
- * FIX213: the world-pixel test (mtl_rtp_world) under fast math, as FIX212's
- * guards: its depth and normal alpha tests are integer tests of the bit
+ * FIX213: the world-pixel test (mtl_rtp_world), as FIX212's guards: its depth and normal alpha tests are integer tests of the bit
  * pattern (mtl_rtp_below1, mtl_rtp_above_half). Against the float compares
  * they replace, compiled here without fast math (refused below if it is
  * on), on every input that is not a NaN, ±inf included; a NaN depth or
