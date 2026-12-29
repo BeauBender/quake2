@@ -830,7 +830,7 @@ kb_pad_saved(char *out, size_t len)
 	out[0] = 0;
 	snprintf(path, sizeof(path), "%s/t_kb_cvars.cfg", t_tmpdir());
 	remove(path);
-	Cvar_WriteVariables(path);
+	t_write_variables(path);
 	f = fopen(path, "r");
 	T_REQUIRE(f != NULL);
 

@@ -101,7 +101,7 @@ gs_write(void)
 	snprintf(path, sizeof(path), "%s/gfxsaved.cfg", t_tmpdir());
 	unlink(path);
 	VID_MenuHoldScreen(true);	/* as CL_WriteConfiguration */
-	Cvar_WriteVariables(path);
+	t_write_variables(path);
 	VID_MenuHoldScreen(false);
 	f = fopen(path, "r");
 	T_REQUIRE(f != NULL);
@@ -5836,13 +5836,14 @@ TEST(gfxleave_the_window_closed_keeps_it)
 /* cl_main.c is not linked here: each frame gives the question its time, and the configuration is written around it */
 TEST(try_the_client_runs_it)
 {
-	const char *text = gs_file("src/client/cl_main.c"), *at;
+	const char *text = gs_file("src/client/cl_main.c"), *at, *end;
 
 	T_REQUIRE(text != NULL);
-	at = strstr(text, "\nCL_WriteConfiguration(void)");
+	at = strstr(text, "\nCL_WriteConfigFile(FILE *f, mode_t rights)");
 	T_REQUIRE(at != NULL);
-	at = strstr(at, "VID_MenuHoldScreen(true);\n\tCvar_WriteVariables(path);\n\tVID_MenuHoldScreen(false);");
-	T_CHECK(at && at < strstr(strstr(text, "\nCL_WriteConfiguration(void)"), "\n}"));
+	end = strstr(at, "\n}");
+	at = strstr(at, "VID_MenuHoldScreen(true);\n\tCvar_WriteVariables(f);\n\tVID_MenuHoldScreen(false);");
+	T_CHECK(at && at < end);
 	at = strstr(text, "\nCL_Frame(int");
 	T_REQUIRE(at != NULL);
 	T_CHECK(strstr(at, "VID_MenuTick();") && strstr(at, "VID_MenuTick();") < strstr(at, "VID_CheckChanges();"));

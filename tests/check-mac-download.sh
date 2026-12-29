@@ -27,8 +27,9 @@
 #     report is there;
 #   - at a terminal: a line typed long before a question is not its answer, and
 #     Ctrl-C at "Press a key" leaves the terminal as it was;
-#   - the output goes to a program that ends after one line: the script stops,
-#     with its report, and cleans up;
+#   - the output goes to a program that ends after the line of the checksum: the
+#     script stops, with its report, and cleans up. A copy of the script waits
+#     after that line until the program has ended;
 #   - planted names (user, computer, serial number, home, folders), and the
 #     real ones of this machine, in the game's text and in folder names, are
 #     not in the report, whose log lines are there;
@@ -372,12 +373,14 @@ stopped()
 	wait "$pid"
 }
 
-# piped CASE SCRIPT: its output goes to a program that ends after one line
+# piped CASE SCRIPT: its output goes to a program that ends after the line of the
+# checksum. The copy of the script goes on when that program has ended
 piped()
 {
 	setup "$1" good
 	mkfifo "$c/said" || exit 1
-	head -n 1 < "$c/said" > "$c/first" &
+	exec 6<> "$c/go"
+	{ sed '/^[A-Z]* *checksum/q' < "$c/said" > "$c/first"; echo go >&6; } &
 	go "$2" --automatic "$image" "$data" "$sum"
 	wait "$!"
 	rm "${c:?}/said" && mv "$c/first" "$c/said"
@@ -453,8 +456,11 @@ mutant m-image 'while [ "$attached" = 1 ]' 'while false'
 perl -0pi -e 's/\n! hdiutil detach [^\n]*\n/\n/ or die' "$T/m-image.sh" || bad "m-image cannot be made"
 # the copies that wait at a moment, and what each moment needs taken out
 here='echo here > "$CHECK_CASE/at"; read -r _ < "$CHECK_CASE/go"'
+# first the game says that it runs: one that has not started yet would end by
+# itself when the clean-up takes its files away, and m-fork would not be caught
 mutant fork '	game=$!
-	starting=0' "	$here"'
+	starting=0' '	read -r -t 60 _ < "$CHECK_CASE/hangs"
+	'"$here"'
 	game=$!
 	starting=0'
 mutant m-fork '	[ "$starting" = 0 ]' '	true' fork
@@ -470,8 +476,12 @@ mutant m-key '	[ -z "$tty" ] || stty "$tty" 2> /dev/null
 mutant m-away 'read -r -t "$patience" a' 'read -r a'
 mutant m-early '		forget
 ' ''
-mutant m-pipe "(trap '' HUP INT TERM PIPE; " "(trap '' HUP INT TERM; trap - PIPE; "
-mutant m-text ' || { exec > /dev/null; echo; }' ''
+mutant pipe 'attached=1
+if ' 'read -r -t 60 _ < "$CHECK_CASE/go"
+attached=1
+if '
+mutant m-pipe "(trap '' HUP INT TERM PIPE; " "(trap '' HUP INT TERM; trap - PIPE; " pipe
+mutant m-text ' || { exec > /dev/null; echo; }' '' pipe
 mutant m-deep '"$given/baseq2" -exec' '"$given/baseq2" -maxdepth 2 -exec'
 # these are never run
 mutant m-cache '	return "$st"
@@ -580,7 +590,7 @@ also automatic m-image good "$T/m-image.sh"
 also automatic deep deep
 also automatic m-deep deep "$T/m-deep.sh"
 together
-also piped pipe "$real_script"
+also piped pipe "$T/pipe.sh"
 also piped m-pipe "$T/m-pipe.sh"
 also piped m-text "$T/m-text.sh"
 also at_key key "$real_script"
@@ -631,7 +641,7 @@ expect errors 1 'FAIL     demo, preset performance: there is an error' 'FAIL    
 expect meddle 1 'FAIL     your own files are as before'; no_fail_but meddle 1
 expect linked 1 'FAIL     your own files are as before'; no_fail_but linked 1
 expect deep 1 'FAIL     your own files are as before'; no_fail_but deep 1
-expect pipe 130 'The check was stopped before its end' 'PASS     checksum'
+expect pipe 130 'The check was stopped before its end' 'PASS     checksum' 'SKIPPED  the app starts: not reached'
 expect key 130 'The check was stopped before its end' 'PASS     first opening' 'SKIPPED  picture: not reached'
 kept() { [ ! -e "$T/$1/changed" ] || { echo "the terminal is not as it was"; return 1; }; }
 answered() { grep '^PASS     first opening' "$T/$1/out/quake2-check.txt" > /dev/null || { echo "a line typed before the question is its answer"; return 1; }; }

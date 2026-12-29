@@ -652,7 +652,7 @@ ConfigHas(const char *cvar, const char *value)
 
 	snprintf(path, sizeof(path), "%s/rtpconfig.cfg", t_tmpdir());
 	snprintf(want, sizeof(want), "set %s \"%s\"\n", cvar, value);
-	Cvar_WriteVariables(path);
+	t_write_variables(path);
 	f = fopen(path, "r");
 	while (f && fgets(line, sizeof(line), f))
 	{

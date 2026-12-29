@@ -179,4 +179,7 @@ const char *t_tmpdir(void);
 /* Writes len bytes to <t_tmpdir()>/<relpath>, creating directories. */
 void t_write_file(const char *relpath, const void *data, size_t len);
 
+/* Appends what config.cfg has of the cvars (Cvar_WriteVariables) to path. */
+void t_write_variables(const char *path);
+
 #endif

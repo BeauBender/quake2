@@ -1324,7 +1324,7 @@ Saved(const char *cvar)
 	int found = 0;
 
 	snprintf(path, sizeof(path), "%s/optsaved.cfg", t_tmpdir());
-	Cvar_WriteVariables(path);
+	t_write_variables(path);
 	f = fopen(path, "r");
 	snprintf(want, sizeof(want), "set %s \"", cvar);
 

@@ -9,7 +9,8 @@
  * =======================================================================
  *
  * A config.cfg that was not loaded whole is never written over, and what
- * is written is what the next start reads (FIX491).
+ * is written is what the next start reads (FIX491). It is written whole or
+ * stays as it was (FIX555).
  *
  * The real CL_WriteConfiguration (stub_client_cmds.c) and the real key
  * code (test_cbuf_lines.c) write the file, the real filesystem, command
@@ -26,7 +27,10 @@
 
 #include <dlfcn.h>
 #include <errno.h>
+#include <signal.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #include "test.h"
@@ -59,6 +63,20 @@ static int bad_after;
    place. The tests with a thousand changes have none, and say so. */
 qboolean no_paks;
 
+/* The next step of this name that writes config.cfg fails: the mode of a
+   fopen, "rename" or "fsync". ck_made is told of each new file. */
+static const char *ck_fails;
+void (*ck_made)(FILE *f);
+
+/* The next file that is opened in this mode loses one write, the one with
+   this number from 1 on, or with 0 the close; what comes behind it works. */
+static const char *ck_loses;
+static int ck_lost;
+
+/* With this, the step or the write that would fail works, and this comes
+   just before it. */
+static void (*ck_meets)(void);
+
 #ifdef __APPLE__
 static int bad_left;
 
@@ -88,7 +106,91 @@ ck_bad_close(void *file)
 	return fclose(file);
 }
 
-/* for the whole suite: Q_fopen's too */
+static int
+ck_bad_write(void *file, const char *buf, int n)
+{
+	if (ck_lost > 0 && --ck_lost == 0)
+	{
+		ck_lost = -1;
+
+		if (!ck_meets)
+		{
+			errno = EIO;
+			return -1;
+		}
+
+		ck_meets();
+	}
+
+	return (int)fwrite(buf, 1, n, file);
+}
+
+static int
+ck_bad_end(void *file)
+{
+	int ok = fclose(file);
+
+	if (ck_lost != 0)
+	{
+		return ok;
+	}
+
+	errno = EIO;
+	return -1;
+}
+
+static qboolean
+ck_failing(const char *step)
+{
+	if (!ck_fails || strcmp(ck_fails, step))
+	{
+		return false;
+	}
+
+	ck_fails = NULL;
+
+	if (ck_meets)
+	{
+		ck_meets();
+		return false;
+	}
+
+	errno = EIO;
+	return true;
+}
+
+/* these two and the next for the whole suite: Q_fopen's too */
+__attribute__((visibility("default"))) int
+rename(const char *from, const char *to)
+{
+	static int (*real)(const char *, const char *);
+
+	if (!real)
+	{
+		*(void **)&real = dlsym(RTLD_NEXT, "rename");
+	}
+
+	return ck_failing("rename") ? -1 : real(from, to);
+}
+
+__attribute__((visibility("default"))) int
+fsync(int fd)
+{
+	static int (*real)(int);
+
+	if (!real)
+	{
+		*(void **)&real = dlsym(RTLD_NEXT, "fsync");
+	}
+
+	if (fd < 0)
+	{
+		return 0; /* the file of ck_loses, which has no number */
+	}
+
+	return ck_failing("fsync") ? -1 : real(fd);
+}
+
 __attribute__((visibility("default"))) FILE *
 fopen(const char *path, const char *mode)
 {
@@ -105,7 +207,23 @@ fopen(const char *path, const char *mode)
 		return NULL;
 	}
 
+	if (ck_failing(mode))
+	{
+		return NULL;
+	}
+
 	f = real(path, mode);
+
+	if (f && ck_made && mode[0] == 'w')
+	{
+		ck_made(f);
+	}
+
+	if (f && ck_loses && !strcmp(ck_loses, mode))
+	{
+		ck_loses = NULL;
+		return funopen(f, NULL, ck_bad_write, NULL, ck_bad_end);
+	}
 
 	if (f && bad_path[0] && (mode[0] == 'r') && !strcmp(path, bad_path))
 	{
@@ -2396,7 +2514,7 @@ first_child(void *arg)
 		/* saved at the end, they are the player's settings from then on */
 		Cvar_Get("r_mode", "4", CVAR_ARCHIVE);
 		Cvar_Get("vid_fullscreen", "0", CVAR_ARCHIVE);
-		Cvar_WriteVariables(path);
+		t_write_variables(path);
 		T_CHECK(strstr(ck_get(path, &argc), "set r_mode \"-2\"\n") != NULL);
 		T_CHECK(strstr(ck_get(path, &argc), "set vid_fullscreen \"2\"\n") != NULL);
 
@@ -2437,3 +2555,503 @@ TEST(config_first_start_fills_the_screen)
 		ck_child(first_child, &starts[i], starts[i].name);
 	}
 }
+
+/* ---- config.cfg is written whole or stays as it was (FIX555) ---- */
+
+#ifdef __APPLE__
+
+void kbd_Key_WriteBindings(FILE *f);   /* cl_keyboard.c, in test_cbuf_lines.c */
+
+#define OLD_CONFIG "set t_ck 7\nbind g \"t_ck_bound 7\"\n// the older one"
+
+/* what the writer has to write now, byte by byte, and how much of it are the bindings */
+static char whole[40000];
+static int whole_len, whole_binds;
+
+static void
+ck_whole(void)
+{
+	const char *path = va("%s/t_whole.txt", FS_Gamedir());
+	FILE *f = fopen(path, "w");
+
+	T_REQUIRE(f != NULL);
+	fprintf(f, GENERATED);
+	kbd_Key_WriteBindings(f);
+	whole_binds = (int)ftell(f);
+	T_CHECK(!fclose(f));
+	t_write_variables(path);
+	memcpy(whole, ck_get(path, &whole_len), sizeof(whole));
+	remove(path);
+}
+
+/* The player's file at path has been loaded, and since then there are more
+   bindings and settings than one write to the system takes. */
+static void
+ck_cut_setup(const char *path)
+{
+	static char text[400];
+	char i;
+
+	ck_put_text(path, OLD_CONFIG, sizeof(OLD_CONFIG) - 1);
+	ck_player("exec config.cfg");
+	memset(text, 'x', sizeof(text) - 1);
+
+	for (i = 'a'; i <= 'z'; i++)
+	{
+		ck_player(va("bind %c \"echo %s\"", i, text));
+		Cvar_Get(va("t_ck_long_%c", i), text, CVAR_ARCHIVE);
+	}
+
+	ck_player("set t_ck 8");
+	ck_whole();
+	T_CHECK(whole_binds > 2 * BUFSIZ && whole_len - whole_binds > 2 * BUFSIZ);
+	t_console_reset();
+}
+
+static int
+ck_count(const char *what)
+{
+	const char *p = t_console();
+	int n = 0;
+
+	while ((p = strstr(p, what)) != NULL)
+	{
+		n++;
+		p++;
+	}
+
+	return n;
+}
+
+/* the names beside path that begin as it does: a temporary file is one */
+static int
+ck_beside(const char *path)
+{
+	strlist_t files = FS_ListFiles(va("%s*", path), 0, 0);
+	int n = files.num;
+
+	StrList_Free(&files);
+	return n;
+}
+
+/* The write fails: file keeps its bytes, or stays away without any (len -1),
+   the console says so in one line, with the reason, and nothing else is left. */
+static void
+ck_fails_whole(int at, const char *step, const char *file, const char *why)
+{
+	char what[128];
+	static char before[40000];
+	int was, is, beside;
+
+	Q_strlcpy(what, step, sizeof(what)); /* a va() */
+	beside = ck_beside(file);
+	memcpy(before, ck_get(file, &was), sizeof(before));
+	t_console_reset();
+
+	if (cmds_CL_WriteConfiguration())
+	{
+		t_fail(__FILE__, at, "%s: the writer says that it wrote", what);
+	}
+
+	ck_get(file, &is);
+
+	if (is != was || memcmp(before, ck_get(file, &is), was < 0 ? 0 : was))
+	{
+		t_fail(__FILE__, at, "%s: %d bytes became %d", what, was, is);
+	}
+
+	if (strcmp(t_console(), va("Couldn't write config.cfg, this session's settings are not saved: %s.\n", why)))
+	{
+		t_fail(__FILE__, at, "%s: the console says \"%s\"", what, t_console());
+	}
+
+	if (ck_beside(file) != beside)
+	{
+		t_fail(__FILE__, at, "%s: %d files, %d before", what, ck_beside(file), beside);
+	}
+}
+
+/* The write gives file the bytes that it has to have, and leaves nothing else. */
+static void
+ck_writes_whole(int at, const char *step, const char *file)
+{
+	char what[128];
+	int len;
+
+	Q_strlcpy(what, step, sizeof(what));
+	t_console_reset();
+
+	if (!cmds_CL_WriteConfiguration() || ck_count("Couldn't write"))
+	{
+		t_fail(__FILE__, at, "%s: not written: %s", what, t_console());
+	}
+
+	if (memcmp(ck_get(file, &len), whole, whole_len) || len != whole_len)
+	{
+		t_fail(__FILE__, at, "%s: %d bytes, not the %d of the settings", what, len, whole_len);
+	}
+
+	if (ck_beside(file) != 1)
+	{
+		t_fail(__FILE__, at, "%s: %d files", what, ck_beside(file));
+	}
+}
+
+#define FAILS(WHAT, FILE, WHY) ck_fails_whole(__LINE__, WHAT, FILE, WHY)
+#define WRITES(WHAT, FILE) ck_writes_whole(__LINE__, WHAT, FILE)
+
+/* no file gets longer than this */
+static void
+ck_limit(rlim_t bytes)
+{
+	struct rlimit limit;
+
+	signal(SIGXFSZ, SIG_IGN);
+	T_CHECK(!getrlimit(RLIMIT_FSIZE, &limit));
+	limit.rlim_cur = bytes;
+	T_CHECK(!setrlimit(RLIMIT_FSIZE, &limit));
+}
+
+/* The system takes no more than some bytes: none, all of the bindings but
+   the last, all of them, and all of the settings but the last; and each
+   hundred and first number between. */
+static void
+cut_child(void *arg)
+{
+	const char *path;
+	int at;
+
+	ck_setup("cut");
+	path = ck_path("t_ck_a");
+	ck_cut_setup(path);
+
+	const int limits[] = {0, whole_binds - 1, whole_binds, whole_len - 1};
+
+	for (at = -(int)ARRLEN(limits); at < whole_len; at += (at < 0) ? 1 : 101)
+	{
+		int bytes = (at < 0) ? limits[-at - 1] : at;
+
+		ck_limit(bytes);
+		FAILS(va("%d bytes of %d, %d of them bindings", bytes, whole_len, whole_binds), path, "File too large");
+	}
+
+	/* the older file still counts as loaded, and the next write is one */
+	ck_limit(whole_len);
+	WRITES("all the bytes", path);
+	WRITES("again", path);
+	T_CHECK(Qcommon_ConfigMayBeWritten());
+
+	/* where there is no file yet, none is there after a write that fails */
+	T_CHECK(!remove(path));
+	ck_limit(whole_len - 1);
+	FAILS("a first file", path, "File too large");
+	ck_limit(whole_len);
+	WRITES("a first file", path);
+}
+
+TEST(config_whole_or_as_it_was_when_a_write_fails)
+{
+	ck_child(cut_child, NULL, "a limit on the size of a file");
+}
+
+/* The same when one write fails and those behind it do not, and when the
+   close fails. */
+static void
+lost_child(void *arg)
+{
+	const char *path;
+	int n;
+
+	ck_setup("lost");
+	path = ck_path("t_ck_a");
+	ck_cut_setup(path);
+
+	/* until there are fewer writes than that */
+	for (n = 1; n < 1000; n++)
+	{
+		ck_loses = "wx";
+		ck_lost = n;
+
+		if (cmds_CL_WriteConfiguration())
+		{
+			break;
+		}
+
+		ck_loses = "wx";
+		ck_lost = n;
+		FAILS(va("write %d", n), path, "Input/output error");
+	}
+
+	T_CHECK(n > 3 && n < 1000);
+	ck_cut_setup(path);
+	ck_loses = "wx";
+	ck_lost = 0;
+	FAILS("the close", path, "Input/output error");
+	WRITES("no step fails", path);
+}
+
+TEST(config_whole_or_as_it_was_when_one_write_is_lost)
+{
+	ck_child(lost_child, NULL, "one write is lost");
+}
+
+/* A second game with the same home folder, and another value of a setting,
+   writes from its first step to its last. */
+static void
+ck_second_game(void)
+{
+	pid_t pid = fork();
+	int status;
+
+	if (pid == 0)
+	{
+		ck_player("set t_ck 9");
+		_exit(cmds_CL_WriteConfiguration() ? 0 : 1);
+	}
+
+	T_CHECK(waitpid(pid, &status, 0) == pid && WIFEXITED(status) && WEXITSTATUS(status) == 0);
+}
+
+/* Two games write at the same moment: the second one does all of it at a
+   step of the first one, or at one of its writes. Both say that they wrote,
+   and the file is what the last one had to write, whole. */
+static void
+two_child(void *arg)
+{
+	static const char *const steps[] = {"wx", "fsync", "rename"};
+	const char *path;
+	int i, n;
+
+	ck_setup("two");
+	path = ck_path("t_ck_a");
+	ck_cut_setup(path);
+	ck_meets = ck_second_game;
+
+	for (i = 0; i < ARRLEN(steps); i++)
+	{
+		ck_fails = steps[i];
+		WRITES(va("the second game at \"%s\"", steps[i]), path);
+		T_CHECK(!ck_fails);
+	}
+
+	/* until there are fewer writes than that */
+	for (n = 1; n < 1000 && ck_lost <= 0; n++)
+	{
+		ck_loses = "wx";
+		ck_lost = n;
+		WRITES(va("the second game at write %d", n), path);
+	}
+
+	T_CHECK(n > 3 && n < 1000);
+}
+
+TEST(config_whole_when_two_games_write)
+{
+	ck_child(two_child, NULL, "two games");
+}
+
+/* The same when another step fails than the write itself. */
+static void
+step_child(void *arg)
+{
+	static const char *const steps[] = {"wx", "fsync", "rename"};
+	const char *path;
+	struct stat st;
+	int i;
+
+	ck_setup("step");
+	path = ck_path("t_ck_a");
+	ck_cut_setup(path);
+
+	for (i = 0; i < ARRLEN(steps); i++)
+	{
+		ck_fails = steps[i];
+		FAILS(steps[i], path, "Input/output error");
+		T_CHECK(!ck_fails);
+	}
+
+	/* no new file in the directory; and a file that the player protects,
+	   which was not written to before either */
+	T_CHECK(!chmod(FS_Gamedir(), 0555));
+	FAILS("no new file", path, "Permission denied");
+	T_CHECK(!chmod(FS_Gamedir(), 0755) && !chmod(path, 0444));
+	FAILS("a protected file", path, "Permission denied");
+	T_CHECK(!stat(path, &st) && (st.st_mode & 0777) == 0444);
+	T_CHECK(!chmod(path, 0644) && !system(va("/bin/chmod +a 'everyone deny write' '%s'", path)));
+	FAILS("a file protected by a list of rights", path, "Permission denied");
+	T_CHECK(!system(va("/bin/chmod -N '%s'", path)));
+
+	/* the new file has the rights of the old one */
+	T_CHECK(!chmod(path, 0600));
+	WRITES("a private file", path);
+	T_CHECK(!stat(path, &st) && (st.st_mode & 0777) == 0600);
+}
+
+TEST(config_whole_or_as_it_was_when_another_step_fails)
+{
+	ck_child(step_child, NULL, "a step fails");
+}
+
+/* A link at config.cfg stays, with what it says, and the file behind it is
+   the one that is written, or left as it is. */
+static void
+link_child(void *arg)
+{
+	static const struct
+	{
+		const char *what, *to;
+		qboolean there;
+	} links[] = {
+		{"a link", "%st_ck_own/mine.cfg", true},
+		{"a relative link", "../t_ck_own/mine.cfg", true},
+		{"a link to a link", "t_ck_other", true},
+		{"a link to no file yet", "%st_ck_own/mine.cfg", false},
+		{"a link to a link to no file yet", "t_ck_other", false},
+	};
+	char path[MAX_OSPATH], file[MAX_OSPATH], to[MAX_OSPATH], is[MAX_OSPATH], home[MAX_OSPATH];
+	struct stat st;
+	ssize_t len;
+	int i;
+
+	ck_setup("link");
+	strcpy(path, ck_path("t_ck_a"));
+	Com_sprintf(home, sizeof(home), "%s", Sys_GetHomeDir());
+	Com_sprintf(file, sizeof(file), "%st_ck_own/mine.cfg", home);
+	T_CHECK(!symlink("../t_ck_own/mine.cfg", va("%s/t_ck_other", FS_Gamedir())));
+
+	for (i = 0; i < ARRLEN(links); i++)
+	{
+		remove(path);
+		ck_put_text(file, "", 0);
+		Com_sprintf(to, sizeof(to), links[i].to, home);
+		T_CHECK(!symlink(to, path));
+		ck_cut_setup(file);
+
+		if (!links[i].there)
+		{
+			remove(file);
+		}
+
+		ck_limit(whole_len - 1);
+		FAILS(links[i].what, file, "File too large");
+		ck_limit(whole_len);
+		WRITES(links[i].what, file);
+		len = readlink(path, is, sizeof(is) - 1);
+		is[len < 0 ? 0 : len] = '\0';
+		T_EQ_STR(is, to);
+		T_EQ_INT(ck_beside(path), 1);
+	}
+
+	/* a link without a text leads to no file, and gives its place to one */
+	remove(path);
+	T_CHECK(!symlink("", path));
+	ck_whole();
+	T_CHECK(cmds_CL_WriteConfiguration());
+	T_CHECK(!lstat(path, &st) && S_ISREG(st.st_mode));
+	T_CHECK(!memcmp(ck_get(path, &i), whole, whole_len) && i == whole_len);
+
+	/* links that go round and round lead to no file */
+	remove(path);
+	T_CHECK(!symlink("config.cfg", path));
+	T_CHECK(!cmds_CL_WriteConfiguration());
+	T_CONSOLE_HAS("not saved: Too many levels of symbolic links.\n");
+	T_CHECK(!lstat(path, &st) && S_ISLNK(st.st_mode));
+
+	/* what is no file is not written to, as before, and not replaced */
+	remove(path);
+	T_CHECK(!symlink("/dev/null", path));
+	T_CHECK(!cmds_CL_WriteConfiguration());
+	T_CONSOLE_HAS("not saved: Operation not supported.\n");
+	T_CHECK(!stat(path, &st) && S_ISCHR(st.st_mode) && !lstat(path, &st) && S_ISLNK(st.st_mode));
+}
+
+TEST(config_link_stays_one)
+{
+	ck_child(link_child, NULL, "links");
+}
+
+static void
+ck_ends(int sig)
+{
+	_exit(7);
+}
+
+/* A game that ends in the middle of a write leaves config.cfg as it was.
+   What else it leaves is loaded by no start, a server neither runs nor sends
+   it, and it stays as it is: it could be a second game's that writes. */
+static void
+left_child(void *arg)
+{
+	const char *path, *left;
+	int i, len, status;
+	pid_t pid;
+
+	ck_setup("left");
+	path = ck_path("t_ck_a");
+	ck_cut_setup(path);
+	left = "t_ck_a/config.cfg.1.tmp";
+	T_CHECK(!mkdir(va("%s.0.tmp", path), 0755));
+	pid = fork();
+
+	if (pid == 0)
+	{
+		ck_limit(whole_len - 1);
+		signal(SIGXFSZ, ck_ends);
+		cmds_CL_WriteConfiguration();
+		_exit(0);
+	}
+
+	T_CHECK(waitpid(pid, &status, 0) == pid && WIFEXITED(status) && WEXITSTATUS(status) == 7);
+	T_EQ_STR(ck_get(path, &len), OLD_CONFIG);
+	ck_get(va("%s%s", Sys_GetHomeDir(), left), &len);
+	T_EQ_INT(len, whole_len - 1);
+
+	ck_put_text(va("%s%s", Sys_GetHomeDir(), left), "set t_ck 99\n", 12);
+	T_EQ_INT(ck_beside(path), 3);
+
+	ck_player("set t_ck 0");
+	FS_BuildGameSpecificSearchPath("t_ck_a");
+	ck_run();
+	T_EQ_STR(Cvar_VariableString("t_ck"), "7");
+	t_console_reset();
+	Cbuf_AddServerText("exec config.cfg.1.tmp\n");
+	Cbuf_Execute();
+	T_EQ_STR(Cvar_VariableString("t_ck"), "7");
+	T_CHECK(!strstr(t_console(), "execing"));
+	T_CHECK(CL_CheckOrDownloadFile("config.cfg.1.tmp"));
+	T_CONSOLE_HAS("Refusing to download");
+
+	/* the next writes go past it, and past what else has such a name */
+	ck_player("set t_ck 8");
+	ck_whole();
+	ck_put_text(ck_path("t_ck_own"), "mine", 4);
+	T_CHECK(!symlink("../t_ck_own/config.cfg", va("%s.2.tmp", path)));
+	T_CHECK(!symlink("no-file", va("%s.3.tmp", path)));
+	ck_limit(whole_len - 1);
+	FAILS("past what is there", path, "File too large");
+	ck_limit(whole_len);
+	T_CHECK(cmds_CL_WriteConfiguration());
+	T_CHECK(!memcmp(ck_get(path, &len), whole, whole_len) && len == whole_len);
+	T_EQ_INT(ck_beside(path), 5);
+	T_EQ_STR(ck_get(va("%s.1.tmp", path), &len), "set t_ck 99\n");
+	T_EQ_STR(ck_get(ck_path("t_ck_own"), &len), "mine");
+	ck_get(va("%s/no-file", FS_Gamedir()), &len);
+	T_EQ_INT(len, -1);
+
+	/* as far as a thousand */
+	for (i = 4; i < 999; i++)
+	{
+		ck_put_text(va("%s.%d.tmp", path, i), "", 0);
+	}
+
+	T_CHECK(cmds_CL_WriteConfiguration());
+	T_EQ_INT(ck_beside(path), 1000);
+	ck_put_text(va("%s.999.tmp", path), "", 0);
+	FAILS("a thousand files", path, "File exists");
+}
+
+TEST(config_what_a_write_left_is_no_config)
+{
+	ck_child(left_child, NULL, "a file that was left");
+}
+#endif

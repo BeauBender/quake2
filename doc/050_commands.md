@@ -593,8 +593,8 @@ before.
   below the write directory should be is refused: the file fails. Names that are not plain
   paths (letters, digits, `_`, `-`, `+`, `.` and `/`) are refused,
   nothing is written inside a git work tree, and the command is refused
-  while a demo plays or while connected to a remote server (a server
-  that first ends the connection itself can still start it). The
+  from a server's or a demo's text, while a demo plays and while connected
+  to a remote server. The
   page "Textures and models" of the menu runs it (the video page,
   "fine textures..."). The run goes on
   across frames, about 12 ms of each (one file at least), so the game
