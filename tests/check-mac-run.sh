@@ -109,7 +109,7 @@ g=$(command -v git)
 a=()
 for w in "\$@"; do
 	case \$w in https://github.com/me/private.git | git@github.com:me/private.git) echo "\$w" >> "$work/asked"; w=$work/private ;;
-	*github.com*) echo "no such repository" >&2; exit 128 ;; esac
+	*github.com*) echo "no such repository, \${GIT_TERMINAL_PROMPT:-it asks for a password}" >&2; exit 128 ;; esac
 	a+=("\$w")
 done
 exec "\$g" "\${a[@]}"
@@ -211,7 +211,8 @@ push '\n'; refused $? "no name" 'no owner/name'
 for w in private me/private/x '../private' '-x/y' 'me/pri vate' 'https://github.com/me/private'; do
 	push "$w\\ny\\n"; refused $? "the name $w" 'no owner/name'
 done
-push 'me/other\ny\n'; refused $? "a repository that is not there" 'does not let you into'
+push 'me/other\ny\n'; refused $? "a repository that is not there" 'copy the folder build/mac-run/'
+has "$work/said" 'no such repository, 0$' "a repository that is not there: no question for a password"
 stranger 0 ""
 push 'me/private\ny\n'; refused $? "a public repository" 'is PUBLIC'
 stranger 128 "fatal: unable to access: Could not resolve host: github.com"

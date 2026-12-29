@@ -57,8 +57,10 @@ git@github.com:*) url=git@github.com:$to.git ;;
 *) url=https://github.com/$to.git ;;
 esac
 work=$(mktemp -d "${TMPDIR:-/tmp}/mac-run-push.XXXXXX") && mkdir "$work/home" || exit 1
-git ls-remote "$url" > "$work/refs" 2> "$work/why" ||
-	{ cat "$work/why" >&2; stop "GitHub does not let you into that repository, for the reason above; nothing was sent"; }
+# without a question for a password, which GitHub would not take
+GIT_TERMINAL_PROMPT=0 git ls-remote "$url" > /dev/null 2> "$work/why" ||
+	{ cat "$work/why" >&2; stop "this Mac is not signed in to GitHub, or not as somebody who may see $to; nothing was sent.
+Without signing in: copy the folder $run to the Mac with the agent, for example with AirDrop"; }
 # as a stranger: no settings, no helper that knows a password, and nobody to ask
 if (cd "$work/home" && env HOME="$work/home" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=/usr/bin/false \
 	git -c credential.helper= ls-remote "https://github.com/$to.git") > /dev/null 2> "$work/stranger"; then
@@ -78,6 +80,7 @@ who="Mac test run" mail=mac-run@example.invalid # an address of nobody
 git init -q "$work/repo" && mkdir "$work/repo/quake2-mac-runs" && cp -R "$run" "$work/repo/quake2-mac-runs/$name" || exit 1
 send() { git -C "$work/repo" -c core.hooksPath=/dev/null -c commit.gpgsign=false -c user.name="$who" -c user.email="$mail" \
 	-c author.name="$who" -c author.email="$mail" -c committer.name="$who" -c committer.email="$mail" "$@"; }
+export GIT_TERMINAL_PROMPT=0
 send add quake2-mac-runs && send commit -q -m "Quake II: test results of a real Mac, $name" ||
 	stop "git made no commit; nothing was sent. The results stay in $run"
 send push -q "$url" "HEAD:refs/heads/$branch" ||
