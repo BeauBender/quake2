@@ -159,7 +159,7 @@ wait
 
 is good 0
 [ "$(grep -c '^ok  ' "$T/good/said")" = 51 ] && ! grep '^FAIL' "$T/good/said" || bad "good: not 51 lines that are ok"
-says good "50 starts, 57 saves, 58 loads, 0 not good"
+says good "50 starts, 57 saves, 58 loads, 0 failed"
 [ "$(sort -u -k 2 "$T/good/starts" | wc -l | tr -d ' ')" = 1 ] &&
 	grep "^maps $T/good/tmp/play-maps\.[A-Za-z0-9]*/one dummy 0\$" "$T/good/starts" > /dev/null || bad "good: the game got another home, or is heard"
 (cd "$T/good" && find home "game folder" -exec stat -f '%N %z %m' {} +) | cmp -s - "$T/good/before" || bad "good: the person's files changed"
@@ -178,7 +178,7 @@ says wrong "models: the texture cannot be made   (first in ware1, 1 times)"
 says wrong "campaign  visit 1.2 is not in base2; visit 1.6 is not in base2; no *mintro\$start behind its cinematic; what was left in base2"
 says wrong "again     the load ended in another place"
 says wrong "your settings or saves, or the game folder, are not as before"
-says wrong ", 9 not good"
+says wrong ", 9 failed"
 
 is screen 1
 says screen "base1: not started: with these settings the game would fill the screen (set vid_fullscreen \"2\")"

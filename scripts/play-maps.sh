@@ -327,6 +327,7 @@ fi
 [ ! -s "$work/faults" ] || echo "These lines sound like a fault, and the table in this script does not have them:"
 awk -F '\t' '!n[$2]++ { line[++k] = $2; first[k] = $1 }
 	END { for (i = 1; i <= k; i++) printf "  %s   (first in %s, %d times)\n", line[i], first[i], n[line[i]] }' "$work/faults"
-echo "$starts starts, $saves saves, $loads loads, $failed not good, $(((SECONDS + 30) / 60)) minutes"
+echo "$starts starts, $saves saves, $loads loads, $failed failed, $(((SECONDS + 30) / 60)) minutes"
+[ "$failed" = 0 ] || exit 1
 _ok=1
-[ "$failed" = 0 ]
+exit 0
