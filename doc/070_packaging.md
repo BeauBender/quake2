@@ -98,9 +98,9 @@ and run the script of that commit, which judges its night.
 These are the steps, in the order in which they are done. Nothing is published
 before step 8. From then on the tag is public, and from step 11 on the download.
 
-1. Choose the commit and the name of the tag. The tag of a release with a Mac
-   download is `v` and `APPVERSION` of *src/common/header/common.h* in that
-   commit, for example `v1.0.0`. Then `git fetch origin`, and
+1. `git fetch origin`. Then choose the commit and the name of the tag. The tag
+   of a release with a Mac download is `v` and `APPVERSION` of
+   *src/common/header/common.h* in that commit, for example `v1.0.0`. Then
    `scripts/release-tag.sh TAG SHA` with the full commit id. It makes nothing.
    On a releasable commit it prints the `git tag` command. On any other it says
    why not, and names the newest commit that is releasable, if there is one.
@@ -122,6 +122,10 @@ before step 8. From then on the tag is public, and from step 11 on the download.
    second time, as `scripts/play-maps.sh --app APP --preset quality GAMEFOLDER`.
    Each run has to end with status 0. [The run over all maps](#the-run-over-all-maps)
    says what APP and GAMEFOLDER are, how long it takes and what it does not show.
+   A line of the console that the script names can be harmless. Then it needs a
+   row in the table `harmless` of the script. That is a new commit, which needs a
+   nightly run of its own. So if you can, do this step before the day of the
+   release too, with an app of `make macos-app`.
 7. `scripts/release-tag.sh --create TAG SHA` makes the annotated tag in your
    clone.
 8. `git push origin refs/tags/TAG` publishes it. The script never pushes.
@@ -130,16 +134,25 @@ before step 8. From then on the tag is public, and from step 11 on the download.
    it. This image is the one that players get. It has the same file name as that
    of step 4 and another SHA-256. The SHA-256 to give to others is the one of this
    step: the script prints it, and it stands in the text of the draft.
-10. Check that image, the `.dmg` in the FOLDER of step 9:
-    `bash scripts/check-mac-download.sh --automatic IMAGE.dmg GAMEFOLDER CHECKSUM`.
-    CHECKSUM is the SHA-256 in the text of the draft. The script starts the app
-    out of the image, draws a map, loads a save after a restart and plays a demo
-    with each graphics preset. Status 0 means that no step failed. When one
-    failed, do not publish the draft. Without `--automatic` the script also asks a
+10. Check that image. Go to the FOLDER of step 9 (`cd`) and type
+    `bash CHECKOUT/scripts/check-mac-download.sh --automatic IMAGE.dmg GAMEFOLDER CHECKSUM`,
+    with the whole paths of your checkout and of GAMEFOLDER. CHECKSUM is the SHA-256
+    in the text of the draft. The script starts the app out of the image, draws a
+    map, loads a save after a restart and plays a demo with each graphics preset.
+    Status 0 means that no step failed. Without `--automatic` it also asks a
     person about the picture, the sound and the controls, see
-    [Game data on a Mac](020_installation.md#game-data-on-a-mac). It writes its
-    report into the folder that you are in.
-11. Read the draft on GitHub, and publish it there. The script never does.
+    [Game data on a Mac](020_installation.md#game-data-on-a-mac).
+    It writes its report, `quake2-check.txt`, into the folder that you are in. In
+    the checkout git would show that file, and step 9 would refuse the checkout as
+    not clean. Never commit it.
+
+    When a step failed, do not publish. Delete the draft on GitHub, and only the
+    draft. If the image alone was at fault, do step 9 again with a new empty
+    FOLDER. If the code has to change, the tag stays where it is, since it is
+    public, and the repaired release gets the next version number, from step 1 on.
+11. Read the draft on GitHub. Download the image from it once, and compare its
+    `shasum -a 256` with the text of the draft. Then publish the draft there. The
+    script never does.
 
 Make a GitHub release only from a tag that is there already, since GitHub
 otherwise makes the tag itself, on the tip of `main`. Step 9 sees to that. For a

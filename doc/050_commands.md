@@ -493,7 +493,8 @@ before.
   the measurement ends with no result. A demo that a server's line named is
   not played, but your own `optimize_demo`. It is refused
   under another renderer, on a device without ray tracing or without
-  MetalFX's temporal scaler, and while a run is on.
+  MetalFX's temporal scaler, while a run is on, and when the recording is not
+  there, as with the files of the free demo.
 
 * **record <name>**: Records the game being played to `demos/<name>.dm2`
   in the write directory. The directories of the name are made, with the
