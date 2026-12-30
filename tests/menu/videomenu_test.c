@@ -1529,14 +1529,12 @@ test_ray_tracing_row(void)
 		{ "3", "00000", "all light" }, { "7", "11110", "effects" }, { "nan", "00000", "off" },
 	};
 	menulist_s *l;
-	int mix = 0;	/* the row has said "some effects", which stays in the list */
+	int wrote, mix = 0;	/* mix: the row has said "some effects", which stays in the list */
 
-	/* 1: every state by its name, on Metal; Retro is in the list only while it is set */
+	/* 1: every state by its name, on Metal */
 	SetCv("r_rt_available", "1");
 	for (int i = 0; i < (int)ARRLEN(states); i++)
 	{
-		int extra;
-
 		SetCv("r_presentation", states[i].pres);
 		RTSwitches(states[i].on);
 		Open("metal", "15");
@@ -1544,8 +1542,7 @@ test_ray_tracing_row(void)
 		CHECK(!Greyed("ray tracing...") && !strcmp(Shown("ray tracing..."), states[i].shows), "r_presentation %s, %s: %s, not %s",
 			states[i].pres, states[i].on, Shown("ray tracing..."), states[i].shows);
 		mix |= !strcmp(states[i].shows, "some effects");
-		extra = mix + !strcmp(states[i].shows, "Retro");
-		CHECK(NumChoices(List("ray tracing...")) == 3 + extra, "%s: %d choices", states[i].shows,
+		CHECK(NumChoices(List("ray tracing...")) == 4 + mix, "%s: %d choices", states[i].shows,
 			NumChoices(List("ray tracing...")));
 		main_menu->close(main_menu);
 		CHECK(!Writes("r_presentation") && !Writes("r_rt_sun"), "%s: opening the page wrote", states[i].shows);
@@ -1566,7 +1563,7 @@ test_ray_tracing_row(void)
 		Item("ray tracing...")->statusbar);
 	/* the player's own switches are a step of the list from then on, and "all light" keeps them */
 	Slide("ray tracing...", -1);
-	CHECK(RTHolds("01001") && !strcmp(Shown("ray tracing..."), "some effects") && NumChoices(List("ray tracing...")) == 4,
+	CHECK(RTHolds("01001") && !strcmp(Shown("ray tracing..."), "some effects") && NumChoices(List("ray tracing...")) == 5,
 		"back to some effects: %s", Shown("ray tracing..."));
 	Slide("ray tracing...", -1);
 	CHECK(RTHolds("00000") && !strcmp(Shown("ray tracing..."), "off") && !strcmp(Item("ray tracing...")->statusbar,
@@ -1615,15 +1612,32 @@ test_ray_tracing_row(void)
 	/* "reset ray tracing" forgets them */
 	RTForget();
 
-	/* 3: from Retro, which the list has only now, a step is "off" */
-	SetCv("r_presentation", "2");
+	/* 3: Retro (TASK186) is the step before "off": it waits for the restart, says so, and leaves the player's switches */
+	SetCv("r_presentation", "0");
+	RTSwitches("11110");
 	Open("metal", "15");
 	menu = main_menu;
-	CHECK(!strcmp(Item("ray tracing...")->statusbar, "a 16-bit look; set at the console"), "Retro: %s",
+	restarts = 0;
+	Slide("ray tracing...", -1);
+	Slide("ray tracing...", -1);
+	CHECK(!strcmp(Str("r_presentation"), "2") && RTHolds("11110") && !strcmp(Shown("ray tracing..."), "Retro") && !restarts &&
+		!strcmp(Item("ray tracing...")->statusbar, "the renderer restarts when you leave"), "Retro: r_presentation %s, %s, %s",
+		Str("r_presentation"), Shown("ray tracing..."), Item("ray tracing...")->statusbar);
+	CHECK(!Slide("ray tracing...", -1), "a step before the first choice");
+	CHECK(Greyed("HDR...") && Greyed("MetalFX..."), "HDR or MetalFX is live under Retro: %s, %s", Item("HDR...")->statusbar,
+		Item("MetalFX...")->statusbar);
+	main_menu->close(main_menu);
+	CHECK(restarts == 1, "Retro asked for %d restarts", restarts);
+	VID_MenuRestarted();
+	main_menu->draw(main_menu);
+	CHECK(!strcmp(Item("ray tracing...")->statusbar, "the game as a 3dfx card of 1999 drew it"), "once Retro runs: %s",
 		Item("ray tracing...")->statusbar);
 	Slide("ray tracing...", 1);
-	CHECK(!strcmp(Str("r_presentation"), "0") && RTHolds("00000") && NumChoices(List("ray tracing...")) == 3, "from Retro: %s",
-		Str("r_presentation"));
+	CHECK(!strcmp(Str("r_presentation"), "0") && RTHolds("00000") && NumChoices(List("ray tracing...")) == 4 && !strcmp(
+		Item("ray tracing...")->statusbar, "the renderer restarts when you leave"), "from Retro: %s, %s", Str("r_presentation"),
+		Item("ray tracing...")->statusbar);
+	main_menu->close(main_menu);
+	VID_MenuRestarted();
 
 	/* 4: a GPU without the temporal scaler: "all light" is there with its reason, and is never written; a frame later it is
 	   still shown, and with the cursor off the row what is in force again. No mask yet marks nothing */
@@ -1632,7 +1646,7 @@ test_ray_tracing_row(void)
 	Open("metal", "3");
 	menu = main_menu;
 	l = List("ray tracing...");
-	CHECK(!strcmp(l->itemnames[2], "all light (n/a)"), "the third choice is %s", l->itemnames[2]);
+	CHECK(!strcmp(l->itemnames[3], "all light (n/a)"), "the fourth choice is %s", l->itemnames[3]);
 	Slide("ray tracing...", 1);
 	main_menu->draw(main_menu);
 	CHECK(!strcmp(Shown("ray tracing..."), "all light (n/a)") && !strcmp(Item("ray tracing...")->statusbar,
@@ -1643,16 +1657,42 @@ test_ray_tracing_row(void)
 	CHECK(!strcmp(l->itemnames[l->curvalue], "effects"), "the cursor left it, and it shows %s", l->itemnames[l->curvalue]);
 	Open("metal", "");
 	menu = main_menu;
-	CHECK(!strcmp(List("ray tracing...")->itemnames[2], "all light"), "with no mask yet: %s", List("ray tracing...")->itemnames[2]);
+	CHECK(!strcmp(List("ray tracing...")->itemnames[3], "all light"), "with no mask yet: %s", List("ray tracing...")->itemnames[3]);
 
-	/* 5: no ray tracing on the device: grey with the reason, and the page can still be looked at */
+	/* 5: no ray tracing on the device: Retro and "off" can be chosen, what needs rays is there with its reason and is never
+	   written, a mix of the player's too, and the page can still be looked at */
 	SetCv("r_rt_available", "0");
 	Open("metal", "15");
 	menu = main_menu;
-	CHECK(Greyed("ray tracing...") && !(Item("ray tracing...")->flags & QMF_SHUT) && !strcmp(Shown("ray tracing..."), "off") &&
-		!strcmp(Item("ray tracing...")->statusbar, "this device traces no rays"), "without rays: %s, %s", Shown("ray tracing..."),
-		Item("ray tracing...")->statusbar);
-	CHECK(!Slide("ray tracing...", 1) && !Writes("r_rt_sun"), "a grey row moved");
+	l = List("ray tracing...");
+	CHECK(!Greyed("ray tracing...") && !strcmp(Shown("ray tracing..."), "off") && NumChoices(l) == 4 &&
+		!strcmp(l->itemnames[0], "Retro") && !strcmp(l->itemnames[2], "effects (n/a)") && !strcmp(l->itemnames[3],
+		"all light (n/a)"), "without rays: %s, %s", Shown("ray tracing..."), Item("ray tracing...")->statusbar);
+	for (int i = 0; i < 2; i++)
+	{
+		Slide("ray tracing...", 1);
+		main_menu->draw(main_menu);
+		CHECK(!strcmp(Item("ray tracing...")->statusbar, "this device traces no rays") && !Writes("r_rt_sun") &&
+			!Writes("r_presentation"), "without rays, step %d: %s, %s", i, Shown("ray tracing..."),
+			Item("ray tracing...")->statusbar);
+	}
+	Cursor("brightness");
+	main_menu->draw(main_menu);
+	Slide("ray tracing...", -1);
+	CHECK(!strcmp(Str("r_presentation"), "2") && RTHolds("11110") && !strcmp(Shown("ray tracing..."), "Retro"),
+		"Retro without rays: %s, %s", Str("r_presentation"), Shown("ray tracing..."));
+	Slide("ray tracing...", 1);
+	CHECK(!strcmp(Str("r_presentation"), "0") && !strcmp(Shown("ray tracing..."), "off"), "and back: %s", Str("r_presentation"));
+	RTForget();	/* it turns ray tracing on */
+	SetCv("r_rt_available", "0");
+	RTSwitches("01001");
+	Open("metal", "15");
+	menu = main_menu;
+	l = List("ray tracing...");
+	CHECK(NumChoices(l) == 5 && !strcmp(l->itemnames[2], "some effects (n/a)"), "a mix without rays: %s", l->itemnames[2]);
+	wrote = Writes("r_rt_sun") + Writes("r_presentation");
+	Slide("ray tracing...", 1);
+	CHECK(RTHolds("01001") && Writes("r_rt_sun") + Writes("r_presentation") == wrote, "a mix without rays was written");
 	Menu_SelectItem(menu);
 	CHECK(menu != main_menu && !strcmp(menu->title, "Ray tracing: off"), "its page does not open");
 
@@ -1688,7 +1728,7 @@ test_ray_tracing_on_every_platform(void)
 			RTSwitches("11110");
 			RTPage("metal", modes);
 			menu = main_menu;
-			CHECK(Greyed("ray tracing...") == !avail && NumChoices(List("ray tracing...")) == 2 + temporal, "platform %d, rays %d: "
+			CHECK(!Greyed("ray tracing...") && NumChoices(List("ray tracing...")) == 3 + temporal, "platform %d, rays %d: "
 				"grey %d, %d choices", p, avail, Greyed("ray tracing..."), NumChoices(List("ray tracing...")));
 			menu = rt_menu;
 			RTHas(rt_page, ARRLEN(rt_page));
@@ -2552,6 +2592,53 @@ test_graphics_presets(void)
 	}
 	CHECK(lives > 0, "no preset below full size");
 	SetCv("r_rt_available", "1");
+
+	/* 10: TASK186: with Retro in use. It is no preset's look, so the page reads Custom; a preset ends it, with one restart,
+	   and keeps it as the player's; "go back to" brings it back, and from Retro chosen over a preset the preset */
+	for (int rays = 0; rays < 2; rays++)
+	{
+		SetCv("r_rt_available", rays ? "1" : "0");
+		for (int p = 0; p < VIDGFX_COUNT; p++)
+		{
+			SetCv(VIDGFX_SAVED_CVAR, "");
+			GfxSet(p, rays);
+			SetCv("r_presentation", "2");
+			EndTry();
+			Open("metal", "15");
+			CHECK(!strcmp(Shown("graphics preset"), "Custom"), "Retro, rays %d, preset %d reads %s", rays, p,
+				Shown("graphics preset"));
+			GfxChoose(p);
+			restarts = 0;
+			Apply();
+			CHECK(GfxHolds(p, rays) && !strcmp(Str("r_presentation"), "0") && restarts == 1, "from Retro, rays %d: preset %d has "
+				"r_presentation %s, %d restarts", rays, p, Str("r_presentation"), restarts);
+			EndTry();
+			Open("metal", "15");
+			CHECK(!strcmp(Shown("graphics preset"), VidRules_GfxName(p)), "after Retro preset %d reads %s", p,
+				Shown("graphics preset"));
+
+			/* Retro over the preset, and back to the preset */
+			while (strcmp(Shown("ray tracing..."), "Retro") && Slide("ray tracing...", -1))
+			{
+			}
+			CHECK(!strcmp(Str("r_presentation"), "2") && !strcmp(Shown("graphics preset"), "Custom"), "Retro over preset %d: %s, "
+				"%s", p, Str("r_presentation"), Shown("graphics preset"));
+			page = GfxPage();
+			CheckStatus("Retro over a preset", Item("graphics preset")->statusbar);
+			Menu_SelectItem((GfxItem(page, "go back to"), page));
+			CHECK(GfxHolds(p, rays) && !strcmp(Str("r_presentation"), "0"), "back to preset %d: r_presentation %s", p,
+				Str("r_presentation"));
+
+			/* and to the player's own, which was Retro */
+			page = GfxPage();
+			Menu_SelectItem((GfxItem(page, "go back to"), page));
+			CHECK(!strcmp(Str("r_presentation"), "2") && !Str(VIDGFX_SAVED_CVAR)[0], "the player's Retro came back as %s",
+				Str("r_presentation"));
+		}
+	}
+	SetCv("r_presentation", "0");
+	RTSwitches("00000");
+	EndTry();
 
 	/* 11: off Metal every item is shown, greyed with its reason */
 	Open("mylib", "15");

@@ -251,12 +251,11 @@ int VidRules_PresentationIndex(float value);
 /*
  * Whether mode can be chosen, and the reason when not; mode -1 is the
  * item itself. Every mode is shown; one that does not apply is greyed
- * with its reason: off Metal "ref_metal only"; Retro "awaiting review"
- * (the owner has not accepted its frames, #533); Enhanced and Ray traced
+ * with its reason: off Metal "ref_metal only"; Enhanced and Ray traced
  * "needs ray tracing" where the device has none (available,
  * r_rt_available 0); Ray traced "needs the MetalFX temporal scaler" on a
  * GPU without it (modemask, VidRules_ModeMask's; 0 is a mask not
- * published yet, which greys nothing). An unknown mode is greyed. The
+ * published yet, which greys nothing). Retro needs neither. An unknown mode is greyed. The
  * presets (VidRules_GfxFit) and the optimizer's presentation row
  * (vidopt_in_t's pres_why) ask this rule too.
  */
@@ -407,10 +406,11 @@ const char *VidRules_DecidedText(float presentation);
  * r_presentation 1, which older builds wrote, reads the same. VidRules_Light
  * is what the renderer runs of sw, the switches' cvars: VIDLIGHT_SOME where
  * they are neither "off" nor "effects", VIDLIGHT_OFF where the device traces
- * no rays. VidRules_LightListed: the ones that can be chosen on the platform;
+ * no rays, unless Retro is in force. VidRules_LightListed: the ones that can be chosen on the platform;
  * another one is in the list only while it is in force, but for the player's
  * own "some effects", which the menu keeps (videomenu.c). VidRules_LightRule:
- * whether one can be chosen on this GPU and its line, -1 for the row itself.
+ * whether one can be chosen on this GPU and its line, -1 for the row itself:
+ * Retro and "off" can on a device that traces no rays too (TASK186).
  * VidRules_LightValue: what choosing it writes to cvar, NULL for nothing.
  */
 typedef enum

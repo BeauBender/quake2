@@ -1698,7 +1698,7 @@ static menulist_s s_rt_list;	/* "ray tracing..." on the video page */
 static int s_light = -1;	/* what it shows, a VIDLIGHT_*, */
 static int s_light_ids[VIDLIGHT_COUNT];	/* and the one of each step of it */
 /* the switches, a bit for each that is on: */
-static int s_light_own;	/* the player's as they were before the row wrote them; "all light" leaves them so */
+static int s_light_own;	/* the player's as they were before the row wrote them; "all light" and Retro leave them so */
 static int s_light_wrote = -1;	/* what the row wrote last; -1: the page opened, the renderer started or something else set them since */
 static int s_light_mix;	/* the last "some effects" of the player's that the row said, which stays a step of it; 0: none */
 static int s_denoiser = -1;	/* the denoiser that is in force */
@@ -1756,12 +1756,12 @@ LightWaitsText(void)
 	return CL_UpscaleRunning() ? LEAVE_ENDS_RUN : VidRules_AppliesText("r_presentation", s_built_renderer);
 }
 
-/* light can be chosen: "some effects" only where the player had a mix of their own, which it brings back */
+/* light can be chosen: "some effects" only where the player had a mix of their own, which it brings back, and "effects" can */
 static qboolean
 LightCan(int light)
 {
-	return VidRules_LightRule((light == VIDLIGHT_SOME && s_light_mix) ? -1 : light, s_built_renderer, RTAvailable(),
-		MetalModeMask()).enabled;
+	return VidRules_LightRule((light == VIDLIGHT_SOME && s_light_mix) ? VIDLIGHT_EFFECTS : light, s_built_renderer,
+		RTAvailable(), MetalModeMask()).enabled;
 }
 
 /* the player's own switches, a bit for each that is on, whatever a server's line wrote over them. What the row did not
@@ -1797,7 +1797,7 @@ static void
 LightShow(void)
 {
 	static const char *names[VIDLIGHT_COUNT][VIDLIGHT_COUNT + 1], *none[] = { "n/a", NULL };	/* a list for each state */
-	static char na[24];
+	static char na[VIDLIGHT_COUNT][24];
 	const int available = RTAvailable(), mask = MetalModeMask(), light = LightNow(), was = s_light;
 	const qboolean metal = VidRules_Renderer(s_built_renderer) == VIDREF_METAL;
 	const vidrule_t row = VidRules_LightRule(-1, s_built_renderer, available, mask);
@@ -1820,8 +1820,8 @@ LightShow(void)
 		names[light][n] = VidRules_LightName(i);
 		if (i != light && row.enabled && !LightCan(i))
 		{
-			snprintf(na, sizeof(na), "%s (n/a)", VidRules_LightName(i));
-			names[light][n] = na;
+			snprintf(na[i], sizeof(na[i]), "%s (n/a)", VidRules_LightName(i));
+			names[light][n] = na[i];
 		}
 		s_light_ids[n++] = i;
 	}
@@ -1839,8 +1839,7 @@ LightShow(void)
 	l->generic.flags &= ~(QMF_GRAYED | QMF_SHUT);
 	if (!row.enabled)
 	{
-		/* its page can be looked at without ray tracing, and has the door of the optimizer */
-		l->generic.flags |= metal ? QMF_GRAYED : (QMF_GRAYED | QMF_SHUT);
+		l->generic.flags |= QMF_GRAYED | QMF_SHUT;
 		l->generic.statusbar = row.text;
 	}
 	else
@@ -1850,8 +1849,8 @@ LightShow(void)
 	}
 }
 
-/* a choice of the row: r_presentation and the switches. The step to "all light" may have come over "effects", which wrote
-   them: they are the player's again there, so that "some effects" is not lost and a renderer that does not start with it
+/* a choice of the row: r_presentation and the switches. The step to "all light" or Retro may have come over "effects", which
+   wrote them: they are the player's again there, so that "some effects" is not lost and a renderer that does not start with it
    leaves all as it was */
 static void
 LightChanged(void *unused)

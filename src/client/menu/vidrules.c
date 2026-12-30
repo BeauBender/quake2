@@ -728,10 +728,9 @@ VidRules_RTItem(int i, const char *renderer, int available, int effect_on)
  * which is r_presentation's value) is the one the renderer runs, as its
  * rm_pres_decide has it: on Metal, and for a mode that needs ray tracing
  * (rm_pres_needs_rt: Enhanced and Ray traced) only where the device
- * traces rays. Retro runs on every device. The menu greys Retro "awaiting
- * review" and Ray traced where there is no temporal scaler, but the console
- * sets both and the renderer runs them (decision 0014), so this is not
- * VidRules_PresentationMode's rule.
+ * traces rays. Retro runs on every device. The menu greys Ray traced where
+ * there is no temporal scaler, but the console sets it and the renderer runs
+ * it (decision 0014), so this is not VidRules_PresentationMode's rule.
  */
 static int
 PresInForce(int pres, const char *renderer, int available)
@@ -1240,6 +1239,15 @@ VidRules_PresentationIndex(float value)
 	return (int)value;
 }
 
+/* TASK388: the one choice of ray tracing (vidrules.h) */
+static const struct { const char *name, *help; } lights[VIDLIGHT_COUNT] = {
+	{ "Retro", "the game as a 3dfx card of 1999 drew it" },
+	{ "off", "the light of 1997" },
+	{ "some effects", "set one by one on its page" },
+	{ "effects", "shadows, sun, dark corners and water" },
+	{ "all light", "traced light in place of the light maps" }
+};
+
 vidrule_t
 VidRules_PresentationMode(int mode, const char *renderer, int available, int modemask)
 {
@@ -1257,7 +1265,7 @@ VidRules_PresentationMode(int mode, const char *renderer, int available, int mod
 	}
 	if (mode == VIDPRES_RETRO)
 	{
-		return (vidrule_t){ 0, "awaiting review" };
+		return (vidrule_t){ 1, lights[VIDLIGHT_RETRO].help };
 	}
 	if ((mode == VIDPRES_ENHANCED || mode == VIDPRES_RTPRIMARY) && !available)
 	{
@@ -1279,15 +1287,6 @@ VidRules_PresentationMode(int mode, const char *renderer, int available, int mod
 	return (vidrule_t){ 1, "the original look; your own settings" };
 }
 
-/* TASK388: the one choice of ray tracing (vidrules.h) */
-static const struct { const char *name, *help; } lights[VIDLIGHT_COUNT] = {
-	{ "Retro", "a 16-bit look; set at the console" },
-	{ "off", "the light of 1997" },
-	{ "some effects", "set one by one on its page" },
-	{ "effects", "shadows, sun, dark corners and water" },
-	{ "all light", "traced light in place of the light maps" }
-};
-
 _Static_assert(RT_GUNSHADOW + 1 == VIDRT_SWITCHES, "the switches are the first rows of rt_controls");
 
 const char *
@@ -1300,7 +1299,8 @@ VidRules_LightName(int light)
 int
 VidRules_LightListed(int light)
 {
-	return light == VIDLIGHT_OFF || light == VIDLIGHT_EFFECTS || (light == VIDLIGHT_ALL && VidRules_Has(PLATITEM_TEMPORAL));
+	return light == VIDLIGHT_RETRO || light == VIDLIGHT_OFF || light == VIDLIGHT_EFFECTS ||
+		(light == VIDLIGHT_ALL && VidRules_Has(PLATITEM_TEMPORAL));
 }
 
 const char *
@@ -1308,15 +1308,15 @@ VidRules_LightValue(int light, const char *cvar)
 {
 	float v = 0.0f;
 
-	if (light != VIDLIGHT_OFF && light != VIDLIGHT_EFFECTS && light != VIDLIGHT_ALL)
+	if (light < 0 || light == VIDLIGHT_SOME || light >= VIDLIGHT_COUNT)
 	{
 		return NULL;
 	}
 	if (!strcmp(cvar, "r_presentation"))
 	{
-		return (light == VIDLIGHT_ALL) ? "3" : "0";
+		return (light == VIDLIGHT_ALL) ? "3" : (light == VIDLIGHT_RETRO) ? "2" : "0";
 	}
-	for (int i = 0; light != VIDLIGHT_ALL && i < VIDRT_SWITCHES; i++)
+	for (int i = 0; light != VIDLIGHT_ALL && light != VIDLIGHT_RETRO && i < VIDRT_SWITCHES; i++)
 	{
 		if (!strcmp(cvar, rt_controls[i].cvar))
 		{
@@ -1362,7 +1362,7 @@ VidRules_LightRule(int light, const char *renderer, int available, int modemask)
 	{
 		return (vidrule_t){ 0, "needs the Metal renderer" };
 	}
-	if (!available)
+	if (!available && light > VIDLIGHT_OFF && light < VIDLIGHT_COUNT)
 	{
 		return (vidrule_t){ 0, "this device traces no rays" };
 	}
@@ -1377,7 +1377,7 @@ VidRules_LightRule(int light, const char *renderer, int available, int modemask)
 	}
 	if (light < 0 || light >= VIDLIGHT_COUNT)
 	{
-		return (vidrule_t){ light == -1, "off, effects, or all light traced" };
+		return (vidrule_t){ light == -1, "Retro, off, effects or all light traced" };
 	}
 	return (vidrule_t){ VidRules_LightListed(light), lights[light].help };
 }

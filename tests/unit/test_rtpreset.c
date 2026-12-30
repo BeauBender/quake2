@@ -236,6 +236,33 @@ TEST(rtpreset_cvars_are_the_look)
  * an empty value in a file is no setting, and the B side reads the row's
  * default where the current value is unset or may not reach r_rt_ab.
  */
+/* TASK186: a set and the side B have no line for the look, so Retro, which the video menu offers now, stands under both */
+TEST(rtpreset_sets_leave_retro_as_it_is)
+{
+	T_CHECK(!VidRules_IsPresetCvar("r_presentation"));
+	FreshTable(1);
+	Cvar_Get("r_rt_ab", "", 0);
+	Cvar_Get("r_presentation", "0", CVAR_ARCHIVE);
+	Cvar_Set("r_presentation", "2");
+	Cvar_Set("r_rt_ao", "1");
+	T_EQ_INT(RTPreset_Save("fromretro"), 1);
+	Cvar_Set("r_rt_ao", "0");
+
+	T_EQ_INT(RTPreset_Load("fromretro"), 1);
+	T_EQ_STR(Cvar_VariableString("r_rt_ao"), "1");
+	T_EQ_STR(Cvar_VariableString("r_presentation"), "2");
+	RTPreset_AB();
+	T_CHECK(strstr(Cvar_VariableString("r_rt_ab"), "r_rt_ao=") && !strstr(Cvar_VariableString("r_rt_ab"), "r_presentation"));
+	T_EQ_STR(Cvar_VariableString("r_presentation"), "2");
+	RTPreset_AB();
+
+	/* and a set saved under Retro is loaded as such a one under another look */
+	Cvar_Set("r_presentation", "0");
+	T_EQ_INT(RTPreset_Load("fromretro"), 1);
+	T_EQ_STR(Cvar_VariableString("r_presentation"), "0");
+	Restore();
+}
+
 TEST(rtpreset_unset_cvars_stay_unset)
 {
 	char path[MAX_OSPATH], text[4096];

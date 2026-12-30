@@ -969,9 +969,12 @@ TEST(vidrules_presentation_modes)
 		/* stock always; the item itself on Metal */
 		T_CHECK(VidRules_PresentationMode(VIDPRES_STOCK, "metal", avail, VIDMFX_ALL).enabled);
 		T_CHECK(VidRules_PresentationMode(-1, "metal", avail, VIDMFX_ALL).enabled);
-		/* Retro waits for the owner's review (#533), whatever the device */
-		T_CHECK(!VidRules_PresentationMode(VIDPRES_RETRO, "metal", avail, VIDMFX_ALL).enabled);
-		T_EQ_STR(VidRules_PresentationMode(VIDPRES_RETRO, "metal", avail, VIDMFX_ALL).text, "awaiting review");
+		/* TASK186: and Retro, which asks for no ray tracing and no scaler */
+		for (int mask = 0; mask <= VIDMFX_ALL; mask++)
+		{
+			T_CHECK(VidRules_PresentationMode(VIDPRES_RETRO, "metal", avail, mask).enabled);
+			T_EQ_STR(VidRules_PresentationMode(VIDPRES_RETRO, "metal", avail, mask).text, "the game as a 3dfx card of 1999 drew it");
+		}
 
 		/* off Metal every mode but stock, and the item, are greyed with the one reason */
 		for (int r = 1; r < NREFS; r++)
@@ -1063,9 +1066,9 @@ TEST(vidrules_light_of_every_setting)
 /* what a choice writes reads back as that choice, over whatever was there; the ones that cannot be chosen write nothing */
 TEST(vidrules_light_writes_what_it_reads)
 {
-	static const int can[] = { VIDLIGHT_OFF, VIDLIGHT_EFFECTS, VIDLIGHT_ALL };
+	static const int can[] = { VIDLIGHT_RETRO, VIDLIGHT_OFF, VIDLIGHT_EFFECTS, VIDLIGHT_ALL };
 
-	for (int k = 0; k < 3; k++)
+	for (int k = 0; k < (int)(sizeof(can) / sizeof(can[0])); k++)
 	{
 		for (int pres = 0; pres < 4; pres++)
 		{
@@ -1079,16 +1082,18 @@ TEST(vidrules_light_writes_what_it_reads)
 				{
 					const char *w = VidRules_LightValue(can[k], VidRules_RTControl(i)->cvar);
 
-					T_EQ_INT(w == NULL, can[k] == VIDLIGHT_ALL);	/* it leaves the switches: they are there afterwards */
+					/* these two leave the switches: they are there afterwards */
+					T_EQ_INT(w == NULL, can[k] == VIDLIGHT_ALL || can[k] == VIDLIGHT_RETRO);
 					sw[i] = w ? (float)atof(w) : (float)((set >> i) & 1);
 				}
 				T_EQ_INT(VidRules_Light("metal", 1, (float)atof(v), sw), can[k]);
+				T_EQ_INT(VidRules_Light("metal", 0, (float)atof(v), sw), (can[k] == VIDLIGHT_RETRO) ? can[k] : VIDLIGHT_OFF);
 			}
 		}
 	}
 	for (int l = -1; l <= VIDLIGHT_COUNT; l++)
 	{
-		if (l != VIDLIGHT_OFF && l != VIDLIGHT_EFFECTS && l != VIDLIGHT_ALL)
+		if (l < 0 || l == VIDLIGHT_SOME || l == VIDLIGHT_COUNT)
 		{
 			T_CHECK(!VidRules_LightValue(l, "r_presentation") && !VidRules_LightValue(l, "r_rt_sun"));
 			T_CHECK(!VidRules_LightListed(l));
@@ -1108,14 +1113,27 @@ TEST(vidrules_light_rules)
 
 		T_EQ_STR(VidRules_LightName(l), names[l]);
 		T_CHECK(strlen(names[l]) <= 19 && r.text && strlen(r.text) <= 40);
-		T_EQ_INT(r.enabled != 0, l == VIDLIGHT_OFF || l == VIDLIGHT_EFFECTS || l == VIDLIGHT_ALL);
-		T_EQ_STR(VidRules_LightRule(l, "metal", 0, VIDMFX_ALL).text, "this device traces no rays");
+		T_EQ_INT(r.enabled != 0, l != VIDLIGHT_SOME);
 		T_EQ_STR(VidRules_LightRule(l, "mylib", 1, VIDMFX_ALL).text, "needs the Metal renderer");
-		T_CHECK(!VidRules_LightRule(l, "metal", 0, VIDMFX_ALL).enabled && !VidRules_LightRule(l, "mylib", 1, 0).enabled);
+		T_CHECK(!VidRules_LightRule(l, "mylib", 1, 0).enabled);
+
+		/* TASK186: without ray tracing there are the two looks that need none */
+		if (l == VIDLIGHT_RETRO || l == VIDLIGHT_OFF)
+		{
+			T_CHECK(VidRules_LightRule(l, "metal", 0, 0).enabled && VidRules_LightRule(l, "metal", 0, VIDMFX_ALL).enabled);
+			T_EQ_STR(VidRules_LightRule(l, "metal", 0, VIDMFX_ALL).text, r.text);
+		}
+		else
+		{
+			T_CHECK(!VidRules_LightRule(l, "metal", 0, VIDMFX_ALL).enabled);
+			T_EQ_STR(VidRules_LightRule(l, "metal", 0, VIDMFX_ALL).text, "this device traces no rays");
+		}
 	}
 	T_CHECK(!VidRules_LightName(-1) && !VidRules_LightName(VIDLIGHT_COUNT));
 	T_CHECK(VidRules_LightRule(-1, "metal", 1, 0).enabled && !VidRules_LightRule(VIDLIGHT_COUNT, "metal", 1, 0).enabled);
-	T_EQ_STR(VidRules_LightRule(-1, "metal", 1, 0).text, "off, effects, or all light traced");
+	T_CHECK(VidRules_LightRule(-1, "metal", 0, 0).enabled && !VidRules_LightRule(-1, "mylib", 0, 0).enabled);
+	T_EQ_STR(VidRules_LightRule(-1, "metal", 1, 0).text, "Retro, off, effects or all light traced");
+	T_EQ_STR(VidRules_LightRule(VIDLIGHT_RETRO, "metal", 1, 0).text, "the game as a 3dfx card of 1999 drew it");
 	for (int mask = 0; mask <= VIDMFX_ALL; mask++)
 	{
 		const vidrule_t r = VidRules_LightRule(VIDLIGHT_ALL, "metal", 1, mask);
@@ -1125,9 +1143,14 @@ TEST(vidrules_light_rules)
 		T_EQ_STR(r.text, want ? "traced light in place of the light maps" : "needs the MetalFX temporal scaler");
 		T_CHECK(VidRules_LightRule(VIDLIGHT_EFFECTS, "metal", 1, mask).enabled);
 	}
-	/* a Vision Pro never has the temporal scaler: "all light" is not in its list */
+	/* a Vision Pro never has the temporal scaler: "all light" is not in its list; Retro is in the list of every platform */
 	VidRules_SetPlatform(VIDPLAT_VISIONOS);
 	T_CHECK(!VidRules_LightListed(VIDLIGHT_ALL) && VidRules_LightListed(VIDLIGHT_EFFECTS));
+	for (int p = 0; p < VIDPLAT_COUNT; p++)
+	{
+		VidRules_SetPlatform((vidplat_t)p);
+		T_CHECK(VidRules_LightListed(VIDLIGHT_RETRO) && VidRules_LightListed(VIDLIGHT_OFF));
+	}
 	VidRules_SetPlatform(VIDPLAT_MAC);
 	T_CHECK(VidRules_LightListed(VIDLIGHT_ALL));
 }
