@@ -1506,8 +1506,9 @@ endif
 # that were built, and baseq2/game.dylib. Its programs are built for
 # MACOS_MIN under build/macos-<MACOS_MIN>/ (MACOS_APP_MODE, at the top), and
 # it is written to build/<release|debug>/, never to release/. Its icon is
-# drawn by stuff/macos/icon.c, a program that runs on the build host, and
-# its version is APPVERSION in common.h (TASK394). The
+# drawn by stuff/macos/icon.c, a program that runs on the build host (the
+# pictures of an earlier build go first: iconutil takes every one there),
+# and its version is APPVERSION in common.h (TASK394). The
 # ref_* files an earlier make left in it go first: one that is not built for
 # this bundle may need a newer system (FIX356). The bundle is not
 # signed beyond the linker's ad hoc signature, so that -portable can
@@ -1537,6 +1538,7 @@ macos-app: client game ref_metal
 		-e 's/@MIN_OS@/$(MACOS_MIN)/g' stuff/macos/Info.plist.in > '$(MACOS_APP)/Contents/Info.plist'
 	${Q}plutil -lint -s '$(MACOS_APP)/Contents/Info.plist'
 	${Q}mkdir -p '$(MACOS_ICON)/AppIcon.iconset' '$(MACOS_APP)/Contents/Resources'
+	${Q}rm -f '$(MACOS_ICON)/AppIcon.iconset'/icon_*.png
 	${Q}$(CC) -O1 -o '$(MACOS_ICON)/icon' stuff/macos/icon.c \
 		-framework CoreGraphics -framework ImageIO -framework CoreFoundation
 	${Q}'$(MACOS_ICON)/icon' '$(MACOS_ICON)/AppIcon.iconset'

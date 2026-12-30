@@ -121,7 +121,8 @@ assert_look() # <the bundle>
 	iconutil --convert iconset --output "${tmp:?}/icon.iconset" "$1/Contents/Resources/AppIcon.icns" 2>/dev/null ||
 		{ echo "Contents/Resources/AppIcon.icns is no icon"; return 1; }
 	n=$(find "${tmp:?}/icon.iconset" -name 'icon_*.png' | grep -c .) || n=0
-	[ "$n" = 10 ] || { echo "the icon has $n sizes, not 10"; rc=1; }
+	# one of 32 pixels or less would put it in a grey frame there (TASK409)
+	[ "$n" = 7 ] || { echo "the icon has $n sizes, not 7"; rc=1; }
 	return $rc
 }
 
