@@ -126,8 +126,8 @@ GAMEFOLDER. The line `preset=2:...` then says which look that was.
 
 It does not show these:
 
-- the films between the units and the end picture: it uses the `.pak` files
-  alone, and a film that is not there ends at once;
+- the films between the units and the end picture: it gives the game no `video`
+  folder, and a film that is not there ends at once;
 - sound as a person hears it, and music;
 - a controller, a key or the mouse: the player walks by commands;
 - the menus, the full screen and the first start without settings;
