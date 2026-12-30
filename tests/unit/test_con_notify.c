@@ -474,3 +474,80 @@ CN_TEST(con_chat_in_a_narrow_window)
 		}
 	}
 }
+
+/*
+ * FIX561: the chat line in the size that its letters are drawn at. What fits
+ * beside the prefix and the cursor is drawn whole from the prefix on; of a
+ * longer text it is the end, as many letters as there is room for. The room
+ * is to a hundredth of a pixel, the rounding of a scale such as 2.4.
+ */
+CN_TEST(con_chat_end_is_in_the_window)
+{
+	static const char *const scales[] = { "1", "4", "2.4", "-1", "1e30" };
+	static const float at_2560[] = { 1, 4, 2.4f, 4, 6 };
+	static char text[MAXCMDLINE], want[MAXCMDLINE + 16];
+	int width, i, k, l, sizes = 0;
+
+	cn_start(78);
+	cls.key_dest = key_message;
+
+	for (i = 0; i < MAXCMDLINE - 1; i++)
+	{
+		text[i] = 'a' + i % 23;
+	}
+
+	for (i = 0; i < ARRLEN(scales); i++)
+	{
+		Cvar_Set("r_consolescale", (char *)scales[i]);
+
+		for (width = 0; width <= 5120; width += (width < 1000) ? 1 : 40)
+		{
+			viddef.width = width;
+			viddef.height = width * 9 / 16;
+
+			const float scale = SCR_GetConsoleScale();
+			const double letter = 8.0 * scale;
+
+			sizes += (width == 2560) && (scale == at_2560[i]);
+
+			for (chat_team = false; chat_team <= true; chat_team++)
+			{
+				const char *const say = chat_team ? "say_team:" : "say:";
+				const int first = chat_team ? 11 : 5; /* the first letter's place, in letters */
+				const int room = (int)(width / letter) - first - 1;
+				const int lens[] = { 0, 1, room - 1, room, room + 1, room + 2, MAXCMDLINE - 1 };
+
+				for (l = 0; l < ARRLEN(lens); l++)
+				{
+					const char *drawn;
+					int shown;
+
+					if ((lens[l] < 0) || (room < 0)) /* no room for the cursor: con_chat_in_a_narrow_window */
+					{
+						continue;
+					}
+
+					Q_strlcpy(chat_buffer, text, lens[l] + 1);
+					chat_bufferlen = lens[l];
+					drawn = cn_drawn();
+					shown = (int)(strlen(drawn) - strlen(say)) - 2;
+					T_REQUIRE((shown >= 0) && (shown <= lens[l]));
+					Com_sprintf(want, sizeof(want), "%s%s\v|", say, chat_buffer + lens[l] - shown);
+					T_EQ_STR(drawn, want);
+
+					/* the letters and the cursor behind them, each in its place */
+					for (k = 0; k <= shown; k++)
+					{
+						T_EQ_INT(stub_drawn_x[(int)strlen(say) + k], (int)((first + k) * 8 * scale));
+					}
+
+					T_CHECK((first + shown + 1) * letter < width + 0.01); /* in the window */
+					T_CHECK((shown == lens[l]) || ((first + shown + 2) * letter > width - 0.01)); /* and no room left */
+					T_REQUIRE(!t_failures());
+				}
+			}
+		}
+	}
+
+	T_EQ_INT(sizes, ARRLEN(scales));
+}

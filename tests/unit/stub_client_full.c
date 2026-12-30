@@ -55,6 +55,7 @@ void V_AddLight(vec3_t org, float intensity, float r, float g, float b)
 
 char *stub_drawn;
 size_t stub_drawn_size;
+int stub_drawn_x[STUB_MAX_ROW];
 void
 Draw_CharScaled(int x, int y, int num, float scale)
 {
@@ -62,16 +63,22 @@ Draw_CharScaled(int x, int y, int num, float scale)
 
 	if (stub_drawn)
 	{
-		static int last;
+		static int last, n;
 		const char row[] = "\n", c[] = { (char)num, '\0' };
 
 		if (!*stub_drawn || (x <= last))
 		{
 			Q_strlcat(stub_drawn, row, stub_drawn_size);
+			n = 0;
 		}
 
 		Q_strlcat(stub_drawn, c, stub_drawn_size);
 		last = x;
+
+		if (n < STUB_MAX_ROW)
+		{
+			stub_drawn_x[n++] = x;
+		}
 	}
 }
 void Draw_PicScaled(int x, int y, const char *pic, float f) { stub_calls.pics++; }
