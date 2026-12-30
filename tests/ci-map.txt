@@ -83,8 +83,8 @@ ios check-ios.sh
 # 584 s, check-bounded-run 555 s, check-gate-parallel 517 s,
 # check-bench-entry 169 s.
 
-# The harness self-tests' own files (PERF5): each runs its own check. Of the
-# six, only check-require-guards reads another's file: it counts the guards of
+# The harness self-tests' own files (PERF5): each runs its own check. Of those in
+# this block, only check-require-guards reads another's file: it counts the guards of
 # every tests/check-*.sh and runs check-bench.sh, and its line for all of them
 # is "harness check-require-guards.sh tests/*" below. A self-test that comes
 # to read another's file needs a "harness" line for it, and a "mutants" line
