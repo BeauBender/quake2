@@ -1160,6 +1160,7 @@ CLIENT_OBJS_ := \
 	src/client/input/padmap.o \
 	src/client/input/pointer.o \
 	src/client/input/touch.o \
+	src/client/menu/gfxrounds.o \
 	src/client/menu/menu.o \
 	src/client/menu/optdisplay.o \
 	src/client/menu/optimize.o \
@@ -1717,6 +1718,7 @@ TEST_OBJS = $(patsubst %,$(TESTDIR)/%,$(filter-out src/backends/unix/main.o,$(SE
 	$(TESTDIR)/src/client/input/padmap.o \
 	$(TESTDIR)/src/client/input/pointer.o \
 	$(TESTDIR)/src/client/input/touch.o \
+	$(TESTDIR)/src/client/menu/gfxrounds.o \
 	$(TESTDIR)/src/client/keybind.o \
 	$(TESTDIR)/src/client/perfdisplay.o \
 	$(TESTDIR)/src/client/menu/optdisplay.o \
