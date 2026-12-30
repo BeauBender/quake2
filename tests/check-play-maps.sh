@@ -16,7 +16,8 @@
 #     write into the person's own settings;
 #   - screen: the game leaves settings that would fill the screen. It is not
 #     started again;
-#   - hang: Ctrl-C ends the game too, status 130.
+#   - hang: TERM, which the script takes as it takes Ctrl-C, ends the game too,
+#     status 130.
 # After each: the temporary folder is empty.
 # Not here: the real game (docs/runbook/TASK408.md), and what drawn, own_files
 # and the others that the script takes from scripts/check-mac-download.sh find
@@ -129,8 +130,7 @@ exit 3;
 END
 chmod +x "$app/MacOS/quake2"
 
-# go MODE ARGUMENT...: the script on that, as a Terminal starts it: in a process
-# group of its own, with SIGINT as it is by default
+# go MODE ARGUMENT...: the script on that, with its process id in a file
 go()
 {
 	local c=$T/$1
@@ -139,8 +139,8 @@ go()
 	echo 'set mine 1' > "$c/home/Library/Application Support/Portmanbeau/baseq2/config.cfg"
 	(cd "$c" && find home "game folder" -exec stat -f '%N %z %m' {} +) > "$c/before"
 	shift
-	HOME="$c/home" TMPDIR="$c/tmp" OUT="$c/group" perl -e 'setpgrp; $SIG{INT} = "DEFAULT"; open F, ">", $ENV{OUT}; print F $$; close F; exec @ARGV' \
-		/bin/bash scripts/play-maps.sh --app "$T/Stand In.app" "$@" "$c/game folder" > "$c/said" 2>&1
+	HOME="$c/home" TMPDIR="$c/tmp" /bin/bash -c 'echo $$ > "$0"; exec /bin/bash scripts/play-maps.sh "$@"' "$c/script" \
+		--app "$T/Stand In.app" "$@" "$c/game folder" > "$c/said" 2>&1
 	echo $? > "$c/status"
 }
 # is MODE STATUS: it ended with that, and left nothing
@@ -187,14 +187,14 @@ says screen "base1: not started: with these settings the game would fill the scr
 mkdir "$T/hang" && mkfifo "$T/hang/never" "$T/hang/hangs" || exit 1
 go hang &
 if read -r -t 60 _ <> "$T/hang/hangs"; then
-	kill -INT -- "-$(cat "$T/hang/group")"
+	kill -TERM "$(cat "$T/hang/script")"
 	wait
 	is hang 130
 	says hang Stopped.
 	! kill -0 "$(cat "$T/hang/pid")" 2> /dev/null || bad "hang: the game still runs"
 else
 	bad "hang: the game was not started in 60 seconds"
-	kill -TERM -- "-$(cat "$T/hang/group")"
+	kill -TERM "$(cat "$T/hang/script")"
 	wait
 fi
 
