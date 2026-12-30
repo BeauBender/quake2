@@ -1,6 +1,6 @@
 # DOCS9: "Making a release" has its steps in the order in which they are done
 
-Card #1777, from [the review of 2026-12-30](../reviews/2026-12-30-window-2ce76fc6.md), AR-2, AR-3 and AR-5. The list is in [`doc/070_packaging.md`](../../doc/070_packaging.md).
+Card #1777, from [the review of 2026-12-30](../reviews/2026-12-30-window-2ce76fc6.md), AR-2 and AR-3. The list is in [`doc/070_packaging.md`](../../doc/070_packaging.md).
 
 ## Decided
 
@@ -27,6 +27,6 @@ Each command of the list with the usage and the refusals of its script, by readi
 | the `ruby` row of `docs/DEPENDENCIES.md` | names `check-pull-image.sh` too |
 | title and index row of [FIX395](FIX395.md) | say that FIX564 replaced it |
 | [FIX564](FIX564.md) | names the real runs, among them the first in which one registry refused and the next one gave the image |
-| a comment in `tests/ci-map.txt` | counts no harness self-tests |
 
-`CLAUDE.md` still says "the six slow harness self-tests". That file was left alone.
+Two counts of six slow harness self-tests were left, though there are ten: the one in `CLAUDE.md`, and the one in a comment of
+`tests/ci-map.txt`, because a change of the map that is more than added lines makes CI run each slow self-test with its mutants.
