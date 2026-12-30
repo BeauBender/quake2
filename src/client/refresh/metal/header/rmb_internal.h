@@ -50,7 +50,8 @@ id<MTLRenderPipelineState> rmb_present_pipe(void);
 #define RMB_RETRO_FETCH 0   /* the filter off, one pass through framebuffer fetch */
 #define RMB_RETRO_QUANT 1   /* the two passes': each pixel quantized once into the scratch target */
 #define RMB_RETRO_BOX   2   /* and the output filter (or, with it off, the pixel) from there into the view */
-#define RMB_RETRO_PIPES 3
+#define RMB_RETRO_END   3   /* TASK186: the frame's last pass: the 2D layer quantized and filtered, the curve over the whole */
+#define RMB_RETRO_PIPES 4
 id<MTLRenderPipelineState> rmb_retro_pipe(int which);
 id<MTLSamplerState> rmb_sampler(int i);
 id<MTLRenderPipelineState> rmb_pipe3d(int i);
@@ -75,7 +76,7 @@ void rmb_frame_close_pass_keep(void);
 id<MTLDepthStencilState> rmb_gbuf_region_ds(int ds, id<MTLDepthStencilState> stock, unsigned *ref);
 id<MTLTexture> rmb_frame_color(void);
 /* TASK185 (PM3): the Retro pass (rmb_retro_pass's) over the rectangle of a view's render-size target t, with a scratch target of its own */
-int rmb_retro_pass_view(id<MTLTexture> t, int x, int y, int w, int h, int board, float expo);
+int rmb_retro_pass_view(id<MTLTexture> t, int x, int y, int w, int h, int board);
 int rmb_frame_cut(void);
 id<MTLCommandBuffer> rmb_frame_compute(unsigned long *frame);
 /* TASK61 slice 4, round 2: the frame's command buffer now, the open pass kept (a draw's, for its completed handler) */

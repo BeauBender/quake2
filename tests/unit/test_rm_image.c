@@ -260,14 +260,14 @@ TEST(rm_retro_resamples_before_the_intensity_and_keeps_the_alpha_class)
 }
 
 /*
- * TASK186: under Retro vid_gamma is in no texture, table or colour of the
- * 3D view, whose pass has it, and a skin's sides are powers of two; a
- * picture of the 2D layer is what it is in stock, and so is stock itself.
+ * TASK186: under Retro vid_gamma is in no texture, table or colour, of the
+ * 3D view or of the 2D layer: the pass at the frame's end has it for the
+ * whole picture. A skin's sides are powers of two; a picture of the 2D layer
+ * keeps its size and its texels. In stock the gamma is in both, as it was.
  */
 TEST(rm_retro_leaves_the_gamma_to_its_pass)
 {
 	static cvar_t zero, none = {.string = ""};
-	byte pic;
 
 	gl_anisotropic = &t_aniso;
 	r_2D_unfiltered = &zero;
@@ -277,24 +277,23 @@ TEST(rm_retro_leaves_the_gamma_to_its_pass)
 
 	t_mode = RM_PRES_STOCK;
 	R_InitImages();
-	T_CHECK((rm_sw_gamma == 1.6f) && (rm_2d_gamma == 1.6f));
-	T_CHECK((gammatable[40] > 70) && !memcmp(gammatable, gammatable2d, sizeof(gammatable)));
+	T_CHECK((rm_sw_gamma == 1.6f) && (rm_vid_gamma == 1.6f));
+	T_CHECK(gammatable[40] > 70);
 	t_upload(it_skin, 260, 195);
 	T_CHECK((t_w == 260) && (t_h == 195) && (t_texel[0] == gammatable[80]));
 	t_upload(it_pic, 260, 195);
-	pic = t_texel[0];
-	T_CHECK((t_w == 260) && (t_h == 195) && (pic == gammatable[40]));
+	T_CHECK((t_w == 260) && (t_h == 195) && (t_texel[0] == gammatable[40]));
 
 	t_mode = RM_PRES_RETRO;
 	R_InitImages();
-	T_CHECK((rm_sw_gamma == 1) && (rm_2d_gamma == 1.6f));
-	T_CHECK((gammatable[40] == 40) && (gammatable2d[40] == pic));
+	T_CHECK((rm_sw_gamma == 1) && (rm_vid_gamma == 1.6f));
+	T_CHECK((gammatable[40] == 40) && (gammatable[255] == 255));
 	t_upload(it_skin, 260, 195);
 	T_CHECK((t_w == 256) && (t_h == 128) && (t_texel[0] == mtl_retro_quant(80, 5, 0)));
 	t_upload(it_wall, 64, 128);
 	T_CHECK((t_w == 64) && (t_h == 128) && (t_texel[0] == mtl_retro_quant(80, 5, 0)));
 	t_upload(it_pic, 260, 195);
-	T_CHECK((t_w == 260) && (t_h == 195) && (t_texel[0] == pic));
+	T_CHECK((t_w == 260) && (t_h == 195) && (t_texel[0] == 40));
 
 	t_mode = RM_PRES_STOCK;
 	ri.Cvar_Get = NULL;

@@ -805,7 +805,7 @@ RI_Init(void)
 		}
 
 		/* TASK185: no Retro view pass left from before a vid_restart (the image stays mapped); RI_RenderFrame sets it per frame */
-		rmb_gbuf_set_retro(0, MTL_RETRO_NO_FILTER, 1.0f);
+		rmb_gbuf_set_retro(0, MTL_RETRO_NO_FILTER);
 	}
 
 	if (!rm_caps_floor_ok(caps.families))
@@ -880,6 +880,15 @@ RI_Shutdown(void)
 	R_ShutdownImages();
 	RI_ShutdownContext();
 	RM_Close();
+}
+
+/* the exponent of a Retro frame's last pass: r_retro_gamma's curve (a value out of range is none) and vid_gamma as the renderer's start read it */
+static float
+R_RetroExpo(void)
+{
+	const float curve = r_retro_gamma->value;
+
+	return mtl_retro_expo(((curve >= 0.0f) && (curve < (float)MTL_RETRO_CURVES)) ? (int)curve : 0, rm_vid_gamma);
 }
 
 static void
@@ -999,7 +1008,7 @@ RI_BeginFrame(float camera_separation)
 	}
 #endif
 
-	rmb_2d_bright_set(rm_2d_bright(r_2d_brightness->value, rm_2d_gamma));
+	rmb_2d_bright_set(rm_2d_bright(r_2d_brightness->value, rm_sw_gamma));
 
 	/* the mode's size, as gl1 draws and reads it; the window's pixels for the drawable (FIX45) */
 	{
@@ -1020,6 +1029,8 @@ RI_BeginFrame(float camera_separation)
 		rmb_present_inset_set(&l.present);
 		rmb_2d_place_set(&l.place);
 	}
+	/* set for each frame, off in every other mode: the renderer stays mapped across vid_restart (TASK186) */
+	rmb_retro_frame_set(rm_presentation == RM_PRES_RETRO, mtl_retro_board(r_retro_filter->value), R_RetroExpo());
 	rmb_frame_begin(l.w, l.h, dw, dh, r_clear->value ? rm_clear_color : NULL);
 }
 
@@ -1588,20 +1599,12 @@ R_RenderViewGB(refdef_t *fd, int stencil)
 	RM_GB_End();
 }
 
-/* the exponent of Retro's pass: r_retro_gamma's curve (a value out of range is none) and vid_gamma as the renderer's start read it */
-static float
-R_RetroExpo(void)
-{
-	const float curve = r_retro_gamma->value;
-
-	return mtl_retro_expo(((curve >= 0.0f) && (curve < (float)MTL_RETRO_CURVES)) ? (int)curve : 0, rm_2d_gamma);
-}
-
 /*
  * TASK184 (PM2): under Retro, the post-process over the rectangle of the
  * view fd just drawn, after the world, the models and the blend and
  * before the 2D layer, whose first draw opens a pass of its own
- * (rmb_draw_2d). Stock never calls it.
+ * (rmb_draw_2d). The curve, and all of it for the 2D layer, is the pass at
+ * the frame's end (rmb_retro_frame_set, TASK186). Stock never calls it.
  */
 static void
 R_RetroFinish(const refdef_t *fd)
@@ -1617,7 +1620,7 @@ R_RetroFinish(const refdef_t *fd)
 
 	rmb_target_size(&tw, &th);
 	rm_view_rect(fd->x, fd->y, fd->width, fd->height, vid.width, vid.height, &rm_place, fd->rdflags, th, &vp);
-	rmb_retro_pass((int)vp.x, (int)vp.y, (int)vp.w, (int)vp.h, mtl_retro_board(r_retro_filter->value), R_RetroExpo());
+	rmb_retro_pass((int)vp.x, (int)vp.y, (int)vp.w, (int)vp.h, mtl_retro_board(r_retro_filter->value));
 }
 
 /*
@@ -1775,7 +1778,7 @@ RI_RenderFrame(refdef_t *fd)
 	 * every other mode: the renderer stays mapped across vid_restart, so
 	 * a Retro session's setting would otherwise outlive it.
 	 */
-	rmb_gbuf_set_retro(rm_presentation == RM_PRES_RETRO, mtl_retro_board(r_retro_filter->value), R_RetroExpo());
+	rmb_gbuf_set_retro(rm_presentation == RM_PRES_RETRO, mtl_retro_board(r_retro_filter->value));
 
 	/*
 	 * Colour loaded, so 2D drawn before a view (the player-config menu)

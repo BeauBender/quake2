@@ -90,14 +90,12 @@ static int surf_pipes_state;   /* as pipes_state, made at the first view with th
 static int pass_kind, view_path, view_scaled, view_cleared;
 /* TASK185 (PM3): Retro's pass at the view's own size (rmb_gbuf_set_retro), and whether the last view end ran it */
 static int retro_on, retro_board, retro_done;
-static float retro_expo;
 
 void
-rmb_gbuf_set_retro(int on, int board, float expo)
+rmb_gbuf_set_retro(int on, int board)
 {
 	retro_on = on;
 	retro_board = board;
-	retro_expo = expo;
 	retro_done = 0;
 }
 
@@ -1095,7 +1093,7 @@ rmb_gbuf_view_end(const rm_viewport_t *src, const rm_viewport_t *dst)
 	}
 
 	/* TASK185: Retro's pass at the view's own lines, then the stretch below enlarges it (no scaler runs under Retro) */
-	if (retro_on && rmb_retro_pass_view(t_rcolor, (int)src->x, (int)src->y, (int)src->w, (int)src->h, retro_board, retro_expo))
+	if (retro_on && rmb_retro_pass_view(t_rcolor, (int)src->x, (int)src->y, (int)src->w, (int)src->h, retro_board))
 	{
 		retro_done = 1;
 	}

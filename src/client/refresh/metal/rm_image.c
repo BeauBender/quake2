@@ -43,13 +43,12 @@
 image_t gltextures[MAX_GLTEXTURES];
 int numgltextures;
 unsigned d_8to24table[256];
-byte gammatable[256];     /* the 3D view's: vid_gamma, or none under Retro, whose pass has it (TASK186) */
-byte gammatable2d[256];   /* the 2D layer's: vid_gamma */
+byte gammatable[256];   /* vid_gamma, or none under Retro, whose last pass has it for the whole picture (TASK186) */
 
 image_t *r_notexture;    /* the fallback of a missing world texture (rm_misc.c makes it) */
 image_t *r_particletexture;  /* little dot for particles (rm_misc.c makes it) */
 float rm_sw_gamma = 1;   /* gl1's gl_state.sw_gamma: vid_gamma, at least 0.1, as R_InitImages read it; 1 under Retro (TASK186) */
-float rm_2d_gamma = 1;   /* the same, under Retro too */
+float rm_vid_gamma = 1;   /* the same, under Retro too: what the exponent of its last pass has */
 float rm_inverse_intensity_value = 0.5f;   /* gl1's gl_state.inverse_intensity: the gamma over gl1_intensity, as R_InitImages computed it */
 int registration_sequence;
 
@@ -254,7 +253,8 @@ R_Upload32(image_t *image, unsigned *data, int width, int height, qboolean mipma
 
 	/*
 	 * TASK185 (PM3), Retro: the texels as a 16-bit board stored them, in
-	 * the same BGRA8 texture. The 2D pics stay stock (plan call P6). First
+	 * the same BGRA8 texture. The 2D pics keep their texels and their sides,
+	 * so text stays readable; the passes quantize what is drawn of them. First
 	 * the sides and the resampling of id's renderer (TASK186), before the
 	 * intensity as there; the texture's class is by the source's alpha.
 	 */
@@ -278,7 +278,7 @@ R_Upload32(image_t *image, unsigned *data, int width, int height, qboolean mipma
 		}
 	}
 
-	R_LightScaleTexture(data, width, height, !mipmap, (image->type == it_pic) ? gammatable2d : gammatable);
+	R_LightScaleTexture(data, width, height, !mipmap, gammatable);
 
 	/* then RGB565 for an opaque image and ARGB4444 for one with alpha, dithered by the texel's place in the image */
 	if (retro)
@@ -745,12 +745,13 @@ R_InitImages(void)
 	int i;
 
 	g = Q_max(g, 0.1f);
-	rm_2d_gamma = g;
+	rm_vid_gamma = g;
 
 	/*
-	 * TASK186: under Retro the 3D view's textures, lightmaps and colours are
-	 * without vid_gamma, as id's renderer had them on these boards (its
-	 * gl_image.c), and the pass's curve has it (mtl_retro_expo)
+	 * TASK186: under Retro textures, lightmaps and colours are without
+	 * vid_gamma, those of the 2D layer too, as id's renderer had them on
+	 * these boards (its gl_image.c), and the curve of the frame's last pass
+	 * has it (mtl_retro_expo)
 	 */
 	if (RM_PresentationMode() == RM_PRES_RETRO)
 	{
@@ -775,7 +776,6 @@ R_InitImages(void)
 	GetPCXPalette(&colormap, d_8to24table);
 	free(colormap);
 
-	R_GammaTable(gammatable2d, rm_2d_gamma);
 	R_GammaTable(gammatable, rm_sw_gamma);
 
 	for (i = 0; i < 256; i++)

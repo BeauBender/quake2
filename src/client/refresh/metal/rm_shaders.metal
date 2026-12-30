@@ -520,13 +520,19 @@ rm_fragment_hdr_read(float4 pos [[position]], texture2d<float, access::read> fra
 }
 
 /*
- * TASK184 (PM2): the Retro post-process over the 3D view's rectangle, as a
- * 16-bit frame buffer of a 3dfx Voodoo-class board finished it
- * (common/mtl_retro_math.h): each pixel quantized to RGB565 with the 4 x 4
- * ordered dither, with the filter on the average of the pixel and three
- * neighbours (clamped to the rectangle), each channel under its board's
- * threshold (TASK186), then the gamma curve. p: the rectangle, the board
- * and the curve's exponent (mtl_retro_args_t).
+ * TASK184 (PM2): the Retro post-process, as a 16-bit frame buffer of a
+ * 3dfx Voodoo-class board finished it (common/mtl_retro_math.h): each pixel
+ * quantized to RGB565 with the 4 x 4 ordered dither, with the filter on the
+ * average of the pixel and three neighbours (clamped to the rectangle), each
+ * channel under its board's threshold (TASK186), then the gamma curve. p: the
+ * rectangle, the board and the curve's exponent (mtl_retro_args_t).
+ *
+ * TASK186: the 3D view and the 2D layer were in one frame buffer on a board,
+ * behind one filter and one gamma table. Here the view has 480 lines and the
+ * 2D layer the window's, so the passes over the view quantize and filter it
+ * at its own lines and mark it (MTL_RETRO_DONE), and one pass at the frame's
+ * end (rm_fragment_retro_end) does the same for what the 2D layer drew and
+ * gives the whole picture the curve.
  *
  * TASK201: no copy of the view. Without the filter, one pass reads its own
  * pixel through framebuffer fetch (rm_fragment_retro_fetch). With the
@@ -552,35 +558,44 @@ rm_retro_bytes(float4 s)
 	return uint3(mtl_retro_byte(s.r), mtl_retro_byte(s.g), mtl_retro_byte(s.b));
 }
 
-/* the quantized bytes q to the power expo, with the pixel's own alpha a */
+/* the bytes q of a finished pixel of the view, marked as such */
 static float4
-rm_retro_out(uint3 q, float a, float expo)
+rm_retro_done(uint3 q)
 {
-	float3 v = float3(q) / 255.0f;
+	return float4(float3(q) / 255.0f, MTL_RETRO_DONE);
+}
 
-	if (expo != 1.0f)
-	{
-		v = pow(v, float3(expo));
-	}
+/* the output filter of the board: the pixel's quantized bytes and its three neighbours' */
+static uint3
+rm_retro_filter(int board, uint3 q, thread const uint3 *n)
+{
+	return uint3(mtl_retro_filter(board, 0, q.r, n[0].r, n[1].r, n[2].r),
+			mtl_retro_filter(board, 1, q.g, n[0].g, n[1].g, n[2].g),
+			mtl_retro_filter(board, 2, q.b, n[0].b, n[1].b, n[2].b));
+}
 
-	return float4(v, a);
+/* the pixel of the neighbour k of at under the board's filter, not beyond the rectangle's far corner */
+static uint2
+rm_retro_at(constant mtl_retro_args_t &p, uint2 at, int k)
+{
+	return min(at + uint2(mtl_retro_tap_x(p.board, k), mtl_retro_tap_y(p.board, k)),
+			uint2(uint(p.x + p.w - 1), uint(p.y + p.h - 1)));
 }
 
 /* the filter off, in place: the pixel's own value through framebuffer fetch */
 fragment float4
-rm_fragment_retro_fetch(float4 pos [[position]], float4 dst [[color(0)]], constant mtl_retro_args_t &p [[buffer(0)]])
+rm_fragment_retro_fetch(float4 pos [[position]], float4 dst [[color(0)]])
 {
-	return rm_retro_out(rm_retro_quant(dst, uint2(pos.xy)), dst.a, p.expo);
+	return rm_retro_done(rm_retro_quant(dst, uint2(pos.xy)));
 }
 
-/* the first of the two passes: the pixel quantized once into the scratch target, its alpha kept */
+/* the first of the two passes: the pixel quantized once into the scratch target */
 fragment float4
 rm_fragment_retro_quant(float4 pos [[position]], texture2d<float, access::read> src [[texture(0)]])
 {
 	uint2 at = uint2(pos.xy);
-	float4 s = src.read(at);
 
-	return float4(float3(rm_retro_quant(s, at)) / 255.0f, s.a);
+	return rm_retro_done(rm_retro_quant(src.read(at), at));
 }
 
 /* the second: the pixel's quantized bytes from the scratch target, averaged with its neighbours' under the filter */
@@ -589,25 +604,58 @@ rm_fragment_retro_box(float4 pos [[position]], texture2d<float, access::read> qt
 		constant mtl_retro_args_t &p [[buffer(0)]])
 {
 	uint2 at = uint2(pos.xy);
-	float4 s = qt.read(at);
-	uint3 q = rm_retro_bytes(s);
+	uint3 q = rm_retro_bytes(qt.read(at));
 
 	if (p.board != MTL_RETRO_NO_FILTER)
 	{
-		uint2 hi = uint2(uint(p.x + p.w - 1), uint(p.y + p.h - 1));
 		uint3 n[3];
 
 		for (int k = 0; k < 3; k++)
 		{
-			n[k] = rm_retro_bytes(qt.read(min(at + uint2(mtl_retro_tap_x(p.board, k), mtl_retro_tap_y(p.board, k)), hi)));
+			n[k] = rm_retro_bytes(qt.read(rm_retro_at(p, at, k)));
 		}
 
-		q = uint3(mtl_retro_filter(p.board, 0, q.r, n[0].r, n[1].r, n[2].r),
-				mtl_retro_filter(p.board, 1, q.g, n[0].g, n[1].g, n[2].g),
-				mtl_retro_filter(p.board, 2, q.b, n[0].b, n[1].b, n[2].b));
+		q = rm_retro_filter(p.board, q, n);
 	}
 
-	return rm_retro_out(q, s.a, p.expo);
+	return rm_retro_done(q);
+}
+
+/* a pixel of the frame as the frame buffer holds it: a finished one of the view as it is, any other quantized */
+static uint3
+rm_retro_held(float4 s, uint2 at)
+{
+	return (s.a == MTL_RETRO_DONE) ? rm_retro_bytes(s) : rm_retro_quant(s, at);
+}
+
+/*
+ * TASK186: the end of a Retro frame, from the target it was drawn into onto
+ * the one that is shown: the board's filter where the 2D layer drew, and the
+ * curve over all of it. The far corner is the frame's.
+ */
+fragment float4
+rm_fragment_retro_end(float4 pos [[position]], texture2d<float, access::read> frame [[texture(0)]],
+		constant mtl_retro_args_t &p [[buffer(0)]])
+{
+	uint2 at = uint2(pos.xy);
+	float4 s = frame.read(at);
+	uint3 q = rm_retro_held(s, at);
+
+	if ((s.a != MTL_RETRO_DONE) && (p.board != MTL_RETRO_NO_FILTER))
+	{
+		uint3 n[3];
+
+		for (int k = 0; k < 3; k++)
+		{
+			uint2 to = rm_retro_at(p, at, k);
+
+			n[k] = rm_retro_held(frame.read(to), to);
+		}
+
+		q = rm_retro_filter(p.board, q, n);
+	}
+
+	return float4(pow(float3(q) / 255.0f, float3(p.expo)), 1.0f);
 }
 
 /*

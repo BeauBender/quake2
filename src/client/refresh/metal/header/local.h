@@ -169,13 +169,12 @@ extern image_t *r_notexture;
 extern image_t *r_particletexture;  /* gl1's: the textured particles' dot (rm_misc.c makes it, N9) */
 extern int registration_sequence;
 extern float rm_sw_gamma;
-extern float rm_2d_gamma;
+extern float rm_vid_gamma;
 extern float rm_inverse_intensity_value;
 extern int numgltextures;
 extern unsigned d_8to24table[256];
 extern unsigned r_rawpalette[256];
 extern byte gammatable[256];
-extern byte gammatable2d[256];
 
 /* rm_image.c */
 void R_InitImages(void);

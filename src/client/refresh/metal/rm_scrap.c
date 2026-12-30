@@ -184,7 +184,7 @@ Scrap_Update(void)
 					(size_t)RM_SCRAP_WIDTH);
 		}
 
-		R_LightScaleTexture(tmp, RM_SCRAP_WIDTH, RM_SCRAP_HEIGHT, true, gammatable2d);
+		R_LightScaleTexture(tmp, RM_SCRAP_WIDTH, RM_SCRAP_HEIGHT, true, gammatable);
 
 		for (i = 0; i < scrap_size / 4; i++)
 		{

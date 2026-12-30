@@ -19,9 +19,9 @@
  *
  * The per-pixel arithmetic of ref_metal's Retro post-process (TASK184,
  * PM2; docs/plans/presentation-modes.md, section 5.1) that the fragment
- * shaders (rm_fragment_retro_fetch, _quant and _box in rm_shaders.metal,
- * TASK201) and the host test (tests/metal/rm_rtgate_test.c) share: the
- * 4 x 4 ordered (Bayer) threshold of a pixel, a channel of 8 bits
+ * shaders (rm_fragment_retro_fetch, _quant, _box and _end in
+ * rm_shaders.metal, TASK201, TASK186) and the host test
+ * (tests/metal/rm_rtgate_test.c) share: the 4 x 4 ordered (Bayer) threshold of a pixel, a channel of 8 bits
  * quantized to 5 or 6 bits with it (RGB565, as a 16-bit frame buffer
  * stored it), the byte read back from the filter's scratch target, the
  * two boards' output filter with its threshold (TASK186) and the gamma
@@ -42,7 +42,16 @@
 #define MTL_RETRO_VOODOO3 1
 #define MTL_RETRO_VOODOO2 2
 
-/* what the pass gives its shaders (buffer 0): the rectangle in pixels, the board and the curve's exponent */
+/*
+ * The alpha that the passes over a view leave (TASK186): its pixels are
+ * quantized and filtered, and the pass at the frame's end gives them the
+ * curve alone. A draw of the 2D layer over one leaves more (its own alpha
+ * squared, or 1), and the last pass takes that pixel through all of it. A
+ * draw too faint to leave 1 of 255 changes the colour by 4 % at most.
+ */
+#define MTL_RETRO_DONE 0.0f
+
+/* what the passes give their shaders (buffer 0): the rectangle in pixels, the board and, for the last pass, the curve's exponent */
 typedef struct
 {
 	int x, y, w, h;
@@ -164,7 +173,7 @@ mtl_retro_gamma(int curve)
 	return (curve == 1) ? (1.0f / 1.15f) : (curve == 2) ? (1.0f / 1.3f) : 1.0f;
 }
 
-/* the exponent of the whole pass: the curve's with vid_gamma (above 0), which Retro keeps out of its textures (TASK186) */
+/* the exponent of the frame's last pass: the curve's with vid_gamma (above 0), which Retro keeps out of its textures (TASK186) */
 static inline float
 mtl_retro_expo(int curve, float gamma)
 {

@@ -83,6 +83,8 @@ static id<MTLTexture> own;       /* the frame's own colour target, private */
 static id<MTLTexture> depth;     /* depth32Float_stencil8, private */
 static id<MTLTexture> retro_src; /* TASK184: the scratch target of the Retro pass over the frame (TASK201) and the tone map's copy, made at its first use */
 static id<MTLTexture> retro_view_src; /* TASK185: the Retro pass's scratch target over a view's render-size target at its seat in the view */
+static id<MTLTexture> retro_frame; /* TASK186: what a Retro frame is drawn into, private; made at its first use */
+static id<MTLTexture> retro_into;  /* where its last pass writes it, own or a present slot's; nil in any other frame and outside one */
 static id<MTLTexture> keep;      /* FIX533: the last view behind an open menu, private; made at its first use */
 static id<MTLBuffer> readbuf;    /* shared, for rmb_read */
 static id<MTLTexture> hdr_read;  /* TASK196: rmb_read's 8-bit copy of a float16 frame, made at its first use */
@@ -160,6 +162,14 @@ rmb_end_encoder(void)
 static void
 rmb_frame_reset(void)
 {
+	/* a Retro frame that did not reach its last pass leaves nothing to read */
+	if (retro_into)
+	{
+		color = retro_into;
+		color_defined = 0;
+		retro_into = nil;
+	}
+
 	frame_open = frame_skipped = frame_passes = frame_depth = 0;
 	frame_stencil = frame_keep = 0;
 	rmb_gbuf_frame_reset();
@@ -180,6 +190,37 @@ rmb_commit_partial(void)
 }
 
 static int rmb_pass(const float *clear_rgba, int with_depth);
+
+/* the Retro frames to come (rmb_retro_frame_set): on, and what their last pass takes */
+static int retro_end_on;
+static mtl_retro_args_t retro_end;
+
+void
+rmb_retro_frame_set(int on, int board, float expo)
+{
+	retro_end_on = on;
+	retro_end.board = board;
+	retro_end.expo = expo;
+}
+
+/* 1 when a Retro frame can be drawn apart from the target it ends in: the last pass's pipeline, and retro_frame like target */
+static int
+rmb_retro_frame_ready(id<MTLTexture> target)
+{
+	if (!rmb_retro_pipe(RMB_RETRO_END) || (target.pixelFormat != MTLPixelFormatBGRA8Unorm))
+	{
+		return 0;
+	}
+
+	if (!retro_frame || (retro_frame.width != target.width) || (retro_frame.height != target.height))
+	{
+		rmb_set_texture(&retro_frame, nil);
+		rmb_set_texture(&retro_frame, rmb_new_target(target.pixelFormat, (int)target.width, (int)target.height,
+				MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead));
+	}
+
+	return retro_frame != nil;
+}
 
 /* the stencil the next 3D pass clears to (rmb_pass_3d): gl1's glClearStencil */
 static unsigned pass_stencil;
@@ -273,6 +314,12 @@ rmb_frame_begin(int w, int h, int dw, int dh, const float *clear_rgba)
 		if (make & RM_REMAKE_DEPTH)
 		{
 			rmb_set_texture(&depth, rmb_new_target(MTLPixelFormatDepth32Float_Stencil8, w, h, rt));
+		}
+
+		if (retro_end_on && target && rmb_retro_frame_ready(target))
+		{
+			retro_into = target;
+			target = retro_frame;
 		}
 
 		/* another frame's contents: the first pass clears it (rm_color_load) */
@@ -416,11 +463,12 @@ rmb_pass_2d(void)
 
 /*
  * MTL_RETRO_TIME set in the environment (a measuring aid, TASK201): one
- * line on stderr for each Retro pass, "ref_metal: retro_ms <ms>", its GPU
+ * line on stderr for each Retro pass over a view, "ref_metal: retro_ms
+ * <ms>", and one for each frame's last (TASK186), "retro_end_ms", its GPU
  * time from the start of its first encoder to the end of its last, read
  * from timestamps sampled at the encoders' stage boundaries; nothing on a
  * device that samples none there. A pass's two samples are a slot of a
- * ring that the frames in flight never wrap at a view or two a frame.
+ * ring that the frames in flight never wrap at a few passes a frame.
  * "timerefresh 1" draws 128 views in one frame: its lines repeat the last
  * 32 passes' times.
  */
@@ -535,7 +583,7 @@ rmb_retro_time_render(MTLRenderPassDescriptor *rp, int slot, int first, int last
 
 /* the line of the slot, once the command buffer cmd that holds its encoders has completed */
 static void
-rmb_retro_time_done(id<MTLCommandBuffer> cmd, int slot)
+rmb_retro_time_done(id<MTLCommandBuffer> cmd, int slot, const char *what)
 {
 	id<MTLCounterSampleBuffer> sb = retro_samples;
 
@@ -563,7 +611,7 @@ rmb_retro_time_done(id<MTLCommandBuffer> cmd, int slot)
 
 			if (ms >= 0.0)
 			{
-				fprintf(stderr, "ref_metal: retro_ms %.4f\n", ms);
+				fprintf(stderr, "ref_metal: %s %.4f\n", what, ms);
 			}
 		}
 	}];
@@ -686,7 +734,7 @@ static int retro_said;
  * was, at the first and when that changes.
  */
 static int
-rmb_retro_pass_on(id<MTLTexture> tgt, __strong id<MTLTexture> *scratch, int x, int y, int w, int h, int board, float expo)
+rmb_retro_pass_on(id<MTLTexture> tgt, __strong id<MTLTexture> *scratch, int x, int y, int w, int h, int board)
 {
 	id<MTLRenderPipelineState> one = nil, quant = nil, box = nil;
 	mtl_retro_args_t p;
@@ -726,7 +774,7 @@ rmb_retro_pass_on(id<MTLTexture> tgt, __strong id<MTLTexture> *scratch, int x, i
 	p.w = w;
 	p.h = h;
 	p.board = board;
-	p.expo = expo;
+	p.expo = 1;   /* the frame's last pass has the curve */
 
 	if (board == MTL_RETRO_NO_FILTER)
 	{
@@ -809,7 +857,7 @@ rmb_retro_pass_on(id<MTLTexture> tgt, __strong id<MTLTexture> *scratch, int x, i
 			return 0;
 		}
 
-		rmb_retro_time_done(frame_cmd, slot);
+		rmb_retro_time_done(frame_cmd, slot, "retro_ms");
 		[enc setViewport:vp];
 		[enc setScissorRect:sc];
 
@@ -834,16 +882,56 @@ rmb_retro_pass_on(id<MTLTexture> tgt, __strong id<MTLTexture> *scratch, int x, i
 }
 
 int
-rmb_retro_pass(int x, int y, int w, int h, int board, float expo)
+rmb_retro_pass(int x, int y, int w, int h, int board)
 {
-	return rmb_retro_pass_on(color, &retro_src, x, y, w, h, board, expo);
+	return rmb_retro_pass_on(color, &retro_src, x, y, w, h, board);
 }
 
 /* TASK185 (PM3): the same pass over a view's render-size target t, with a scratch target of its own (rmb_gbuf_view_end's seat) */
 int
-rmb_retro_pass_view(id<MTLTexture> t, int x, int y, int w, int h, int board, float expo)
+rmb_retro_pass_view(id<MTLTexture> t, int x, int y, int w, int h, int board)
 {
-	return rmb_retro_pass_on(t, &retro_view_src, x, y, w, h, board, expo);
+	return rmb_retro_pass_on(t, &retro_view_src, x, y, w, h, board);
+}
+
+/*
+ * TASK186: the last pass of a Retro frame (rm_fragment_retro_end), from
+ * color, which is retro_frame, over the whole of retro_into, with no pass
+ * open. 0, nothing written, when it could not be encoded.
+ */
+static int
+rmb_retro_end_pass(void)
+{
+	MTLRenderPassDescriptor *rp = [MTLRenderPassDescriptor renderPassDescriptor];
+	id<MTLRenderCommandEncoder> enc;
+	const int slot = rmb_retro_time_slot();
+
+	retro_end.x = retro_end.y = 0;
+	retro_end.w = (int)color.width;
+	retro_end.h = (int)color.height;
+	rp.colorAttachments[0].texture = retro_into;
+	rp.colorAttachments[0].loadAction = MTLLoadActionDontCare;
+	rp.colorAttachments[0].storeAction = MTLStoreActionStore;
+	rmb_retro_time_render(rp, slot, 1, 1);
+	enc = [frame_cmd renderCommandEncoderWithDescriptor:rp];
+
+	if (!enc)
+	{
+		return 0;
+	}
+
+	if (!rmb_fmt_bind(enc, rmb_retro_pipe(RMB_RETRO_END)))
+	{
+		[enc endEncoding];
+		return 0;
+	}
+
+	rmb_retro_time_done(frame_cmd, slot, "retro_end_ms");
+	[enc setFragmentTexture:color atIndex:0];
+	[enc setFragmentBytes:&retro_end length:sizeof(retro_end) atIndex:0];
+	[enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
+	[enc endEncoding];
+	return 1;
 }
 
 int
@@ -1138,6 +1226,13 @@ rmb_read(unsigned char *bgra, size_t len)
 		}
 
 		rmb_end_encoder();
+
+		/* a Retro frame as it would be shown now; the draws to come go on in color, which the pass leaves as it is */
+		if (retro_into && rmb_retro_end_pass())
+		{
+			src = retro_into;
+		}
+
 		rmb_upload_flush();     /* the frame reads what was written before it */
 		own = !frame_open;
 		cmd = own ? [rmb_queue commandBuffer] : frame_cmd;
@@ -1371,6 +1466,18 @@ rmb_frame_end(void)
 
 		rmb_end_encoder();
 
+		/* TASK186: the picture of a Retro frame, which is shown and read back from here on; unfinished where the pass failed */
+		if (retro_into)
+		{
+			if (!rmb_retro_end_pass())
+			{
+				rmb_keep_copy(color, retro_into);
+			}
+
+			color = retro_into;
+			retro_into = nil;
+		}
+
 		/*
 		 * MTL_GPU_TIME (a measuring aid, TASK54): the frame's drawing is
 		 * committed on its own, named, before the copy to the drawable, so
@@ -1547,6 +1654,7 @@ rmb_encode_release(void)
 
 		color_defined = 0;
 		color = nil;   /* own, or a present slot's, which rmb_device.m dropped */
+		rmb_set_texture(&retro_frame, nil);
 		rmb_set_texture(&own, nil);
 		rmb_set_texture(&depth, nil);
 		rmb_set_texture(&retro_src, nil);

@@ -1108,7 +1108,8 @@ rmb_present_pipe(void)
  * triangle, for rmb_retro_pass (rmb_encode.m); TASK201: which is one of
  * RMB_RETRO_FETCH (rm_fragment_retro_fetch, the filter off in one pass
  * through framebuffer fetch), RMB_RETRO_QUANT and RMB_RETRO_BOX (the two
- * passes of rm_fragment_retro_quant and rm_fragment_retro_box). Built at
+ * passes of rm_fragment_retro_quant and rm_fragment_retro_box), and
+ * RMB_RETRO_END (rm_fragment_retro_end, TASK186), the frame's last. Built at
  * the first frame that runs it, so a stock run builds nothing more; each
  * tried once until the pipelines are released, nil when it does not
  * build, with one line then (FETCH's too since FIX362: its caller takes
@@ -1120,7 +1121,7 @@ id<MTLRenderPipelineState>
 rmb_retro_pipe(int which)
 {
 	static NSString *const fs[RMB_RETRO_PIPES] = {
-		@"rm_fragment_retro_fetch", @"rm_fragment_retro_quant", @"rm_fragment_retro_box"
+		@"rm_fragment_retro_fetch", @"rm_fragment_retro_quant", @"rm_fragment_retro_box", @"rm_fragment_retro_end"
 	};
 
 	if ((which < 0) || (which >= RMB_RETRO_PIPES))

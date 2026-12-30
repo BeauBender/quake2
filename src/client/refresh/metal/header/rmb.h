@@ -1832,14 +1832,27 @@ int rmb_pass_2d(void);
  * TASK184 (PM2): the Retro post-process over the rectangle (x, y, w, h)
  * of the frame's colour target, in pixels from its top left: the open
  * pass ends and the rectangle is written back quantized to RGB565 with
- * the 4 x 4 dither, through the output filter of the board (MTL_RETRO_*;
- * common/mtl_retro_math.h) and to the power expo (1: none), with no copy
- * of it (TASK201): in place through framebuffer fetch with the filter
- * off, else in two passes through a scratch target. The rectangle is
- * clipped to the target. 0, the frame untouched, outside a frame, for an
- * empty rectangle or when a pipeline did not build.
+ * the 4 x 4 dither and through the output filter of the board (MTL_RETRO_*;
+ * common/mtl_retro_math.h), with no copy of it (TASK201): in place through
+ * framebuffer fetch with the filter off, else in two passes through a
+ * scratch target. Its alpha says that it is finished (MTL_RETRO_DONE), so
+ * the frame's last pass gives it the curve alone. The rectangle is clipped
+ * to the target. 0, the frame untouched, outside a frame, for an empty
+ * rectangle or when a pipeline did not build.
  */
-int rmb_retro_pass(int x, int y, int w, int h, int board, float expo);
+int rmb_retro_pass(int x, int y, int w, int h, int board);
+
+/*
+ * TASK186: with on, the frames that begin from here on are Retro's whole:
+ * each is drawn into a target of its own, and one pass at its end writes it
+ * into the target that is shown and read back: what the 2D layer drew
+ * quantized and through the filter of the board, as rmb_retro_pass does the
+ * view, and the whole picture to the power expo (1: none). So a menu, the
+ * console, the status bar and a video have the brightness of the view, and
+ * the view the same with and without them. Without the pass's pipeline or
+ * target the frame is drawn as in stock. Set before each rmb_frame_begin.
+ */
+void rmb_retro_frame_set(int on, int board, float expo);
 
 /*
  * r_water_ripple (TASK382): the rectangle of the frame rippled in place
@@ -1851,7 +1864,8 @@ int rmb_ripple_pass(int x, int y, int w, int h, float time);
 /*
  * Reads the colour target into bgra (rows top down, w * 4 bytes each,
  * w and h from rmb_target_size); len is the size of bgra. Inside a frame
- * it reads what was drawn so far, outside one the last frame. Returns 0
+ * it reads what was drawn so far (a Retro frame as its last pass would show
+ * it, TASK186), outside one the last frame. Returns 0
  * (nothing written) when the frame is skipped, there is no target, no
  * pass has written the target since it was made, bgra is too small or
  * the GPU did not finish within its wait.
