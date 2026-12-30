@@ -56,6 +56,20 @@ static const char *const rm_md5_scales[] = {
 	NULL
 };
 
+/*
+ * The skins the re-release's own MD2 of a model names otherwise than the
+ * 1997 one at the same index. These two are the tank commander's: their
+ * last parts alone are the ordinary tank's skins (FIX566).
+ */
+static const struct
+{
+	const char *skin, *now;
+} rm_md5_renamed[] = {
+	{ "models/monsters/tank/../ctank/skin.pcx", "models/monsters/tank/cskin.pcx" },
+	{ "models/monsters/tank/../ctank/pain.pcx", "models/monsters/tank/cpain.pcx" },
+	{ NULL, NULL }
+};
+
 const rm_md5_range_t rm_md5_ranges[] = {
 	/* the first attack was animated anew, the old one kept as the third */
 	{ "models/monsters/infantry/tris.md2", 207, 264, 184, 15, 217, "attak101", "attak115" },
@@ -241,6 +255,40 @@ rm_md5_skin_path(const char *md2, const char *skin, const char *ext, char *out, 
 	}
 
 	return rm_md5_join(out, size, md2, rm_md5_dirlen(md2), base, baselen, ext);
+}
+
+int
+rm_md5_skin_file(const char *md2, const char *skin, int (*has)(const char *name), char *out, size_t size)
+{
+	static const char *const ext[] = { ".png", ".tga" };
+	const char *names[2] = { NULL, skin };
+	int i, k;
+
+	for (i = 0; rm_md5_renamed[i].skin; i++)
+	{
+		if (!strcmp(rm_md5_renamed[i].skin, skin))
+		{
+			names[0] = rm_md5_renamed[i].now;
+		}
+	}
+
+	for (i = 0; i < 2; i++)
+	{
+		for (k = 0; names[i] && (k < 2); k++)
+		{
+			if (rm_md5_skin_path(md2, names[i], ext[k], out, size) && has(out))
+			{
+				return 1;
+			}
+		}
+	}
+
+	if (size)
+	{
+		out[0] = '\0';
+	}
+
+	return 0;
 }
 
 rm_md5_why_t

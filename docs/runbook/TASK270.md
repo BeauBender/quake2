@@ -63,7 +63,8 @@ Each MD2 skin's name gives the MD5
 skin `<dir>/md5/<base of the skin name>.png` (then `.tga`), when the md5
 directory has it; the base is refused unless it is plain (`A-Z a-z 0-9 _ -
 .`, not dot-led), since it comes from the model file. Without an image for the
-first skin the model draws its MD2. The images load through `R_FindImage`,
+first skin the model draws its MD2. The tank commander's two skins have names of
+their own there ([FIX566](FIX566.md)). The images load through `R_FindImage`,
 the normal loader. Every refusal frees what was taken and prints one line,
 `r_md5: <model>: drawn as MD2: <why>`, a parser refusal with its file, its
 reason (printed with `"%s"`) and its line; an accepted model prints
