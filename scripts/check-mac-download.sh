@@ -11,7 +11,8 @@
 # Then type this in the Terminal, with your own two paths:
 #   bash check-mac-download.sh IMAGE.dmg GAMEFOLDER [CHECKSUM]
 # IMAGE.dmg    the file that you downloaded
-# GAMEFOLDER   the folder that has the folder baseq2 in it
+# GAMEFOLDER   the folder that has the folder baseq2 in it, of the full game or
+#              of the free demo
 # CHECKSUM     the SHA-256 in the text of the release, 64 characters.
 #              Without it that step is SKIPPED
 # --automatic  in front of them: no questions, and nothing in full screen
@@ -114,6 +115,9 @@ temporary=$(cd "${TMPDIR:-/tmp}" && pwd -P) || exit 2
 : & wait	# so that $! is set
 work='' game='' starting=0 last='' attached=0 tty=''
 app='' id='' version='' commit='' sum='' copy='none'
+# the first map and the recording of the full game. The first start of the game
+# finds out whether the folder has those of the free demo
+map=base1 recording=demo1
 
 end_game()
 {
@@ -272,7 +276,7 @@ write_report()
 		echo
 		cat "${work:?}/results"
 		echo
-		echo "The frame rates are the median of three plays of demo1 as fast as it goes, in a"
+		echo "The frame rates are the median of three plays of $recording as fast as it goes, in a"
 		echo "window of 1280x720 points, without waiting for the display. They are no benchmark:"
 		echo "a play can take under a second, and nothing else on the Mac was stopped."
 	} > "${work:?}/report"
@@ -452,9 +456,11 @@ if [ -n "$app" ]; then
 	lines one map <<-'END'
 	set sensitivity 4.25
 	set crosshair 2
+	map demo1
 	map base1
 	w2;w2
 	viewpos
+	mapname
 	screenshot
 	w1
 	+right
@@ -480,8 +486,12 @@ if [ -n "$app" ]; then
 	else
 		result FAIL "the app starts" "${ended:-it does not say that it is version $version}" "$log"
 	fi
-	if drawn && [ -n "$first" ]; then
-		result PASS "a map is drawn" "two screenshots of base1: $why"
+	# a map that the folder does not have is left out, and the game says so
+	! grep '^"mapname" is "demo1"' "$log" > /dev/null || map=demo1 recording=q2demo1
+	if [ "$(grep -c -e "^Can't find maps/base1.bsp" -e "^Can't find maps/demo1.bsp" "$log")" = 2 ]; then
+		result FAIL "a map is drawn" "the game folder has neither base1, the first map of the full game, nor demo1, that of the free demo" "$log"
+	elif drawn && [ -n "$first" ]; then
+		result PASS "a map is drawn" "two screenshots of $map: $why"
 	else
 		result FAIL "a map is drawn" "$why" "$log"
 	fi
@@ -499,7 +509,7 @@ if [ -n "$app" ]; then
 	start one load
 	clean_end || true
 	loaded=$(places | sed -n 1p)
-	if [ -n "$saved" ] && [ "$saved" != "$first" ] && [ "$saved" = "$loaded" ] && grep '^"mapname" is "base1"' "$log" > /dev/null; then
+	if [ -n "$saved" ] && [ "$saved" != "$first" ] && [ "$saved" = "$loaded" ] && grep "^\"mapname\" is \"$map\"" "$log" > /dev/null; then
 		result PASS "a save loads after a restart" "the player stands where the game was saved, which is not the start of the map"
 	else
 		result FAIL "a save loads after a restart" "saved at ${saved:-no place}, loaded at ${loaded:-no place}" "$log"
@@ -518,12 +528,12 @@ if [ -n "$app" ]; then
 
 	limit=${CHECK_DOWNLOAD_LIMIT:-240}
 	demo=0
-	for f in "$work/data/baseq2"/*.pak; do ! grep -a -F 'demos/demo1.dm2' "$f" > /dev/null || demo=1; done
-	[ ! -f "$work/data/baseq2/demos/demo1.dm2" ] || demo=1
+	for f in "$work/data/baseq2"/*.pak; do ! grep -a -F "demos/$recording.dm2" "$f" > /dev/null || demo=1; done
+	[ ! -f "$work/data/baseq2/demos/$recording.dm2" ] || demo=1
 	number=-1	# the game's number of the preset, VIDGFX_PERFORMANCE and so on
 	for preset in performance balanced quality; do
 		number=$((number + 1))
-		[ "$demo" = 1 ] || { result SKIPPED "demo, preset $preset" "the game folder has no demo1.dm2"; continue; }
+		[ "$demo" = 1 ] || { result SKIPPED "demo, preset $preset" "the game folder has no $recording.dm2"; continue; }
 		# vid_preset is the preset's row of the video page, and vid_preset_saved
 		# has the look that the page chose. Each play tells its
 		# rate as the server ends
@@ -533,9 +543,9 @@ if [ -n "$app" ]; then
 		w2
 		vid_preset_saved
 		set timedemo 1
-		alias d3 "killserver;w1;set nextdemo quit;demomap demo1.dm2"
-		alias d2 "killserver;w1;set nextdemo d3;demomap demo1.dm2"
-		alias d1 "set nextdemo d2;demomap demo1.dm2"
+		alias d3 "killserver;w1;set nextdemo quit;demomap $recording.dm2"
+		alias d2 "killserver;w1;set nextdemo d3;demomap $recording.dm2"
+		alias d1 "set nextdemo d2;demomap $recording.dm2"
 		d1
 		END
 		# shellcheck disable=SC2086
@@ -611,7 +621,7 @@ elif [ -n "$app" ]; then
 	else
 		ask "first opening" "You opened the app in Applications by the steps of the read-me. Did it open in the end, as they say?"
 	fi
-	echo 'map base1' | lines play play
+	echo "map $map" | lines play play
 	key "Part 1 of 2. The game opens in a window, with sound. Walk, look around and shoot, for a minute.
 If you have a controller, connect it and try it too. To end: Esc, then Quit, then Y.
 After $((limit / 60)) minutes it ends by itself. Press a key to start." && {
@@ -623,7 +633,7 @@ After $((limit / 60)) minutes it ends by itself. Press a key to start." && {
 	ask sound "Did you hear the sounds of the game, clean and at the right moment?"
 	ask "mouse and keyboard" "Did mouse and keyboard work, for walking, looking, shooting and in the menu?"
 	ask controller "Did the controller work? (s if you have none)"
-	echo 'map base1' | lines full full
+	echo "map $map" | lines full full
 	if key "Part 2 of 2. THE GAME FILLS THE WHOLE SCREEN NEXT. Look at it, press Command-Tab once to leave it and once to come back.
 Then end it: Esc, then Quit, then Y. After $((limit / 60)) minutes it ends by itself. Press a key when you are ready."; then
 		start full full

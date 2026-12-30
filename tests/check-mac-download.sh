@@ -10,6 +10,9 @@
 # one line of the report:
 #   - a good app: every automatic step is PASS, and a game folder without a
 #     demo gives SKIPPED;
+#   - the folder of the free demo, which has demo1 and q2demo1.dm2 in place of
+#     base1 and demo1.dm2: every automatic step is PASS too. A folder with
+#     neither map: the report says so;
 #   - FAIL for a wrong checksum, a broken signature, a file that is no image, a
 #     game that does not start, one that hangs, a black picture, a view that
 #     stands still, a save that loads elsewhere, lost settings, an error in the
@@ -153,6 +156,7 @@ word()
 }
 word version src/common/frame.c 'versionString = va('
 word ready src/common/frame.c 'Com_Printf("==== "'
+word nomap src/server/sv_cmd.c 'if (!FS_FileExists(expanded))'
 word position src/client/cl_view.c 'V_Viewpos_f(void)'
 word rate src/client/cl_network.c '- cl.timedemo_start;'
 word is src/common/cvar.c '/* perform a variable print or set */'
@@ -195,17 +199,37 @@ picture() # NUMBER SEED: 1000 rows of 176 points
 	perl -e 'srand($ARGV[0]); print "\0" x 18; for (1 .. 1000) { print $ARGV[1] ? "\1\1\1" : pack("C3", map { rand 256 } 1 .. 3), "\0" x 525 }' \
 		"$2" "$([ "$mode" != black ] || echo 1)" > "$d/scrnshot/q2_000$1.tga"
 }
+# what the folder has: the free demo's map and recording, or the full game's
+map=base1 recording=demo1
+case $mode in
+demo) map=demo1 recording=q2demo1 ;;
+neither) map= ;;
+esac
+# goes MAP...: the player is in the folder's map, if the file of commands asks for it. As
+# the game does, it says which of the others it does not have, and stays where it is
+goes()
+{
+	local m in=
+	for m; do [ "$m" = "$map" ] && in=$m || say "$nomap" "maps/$m.bsp"; done
+	[ -n "$in" ]
+}
 case $file in
 map)
-	say "Map: base1$position" 1 2 3 0 0 0
-	say "$position" 4 5 6 0 9 0
+	# shellcheck disable=SC2046
+	if goes $(sed -n 's/^map //p' "$d/$file.cfg"); then
+		say "Map: $map$position" 1 2 3 0 0 0
+		! grep '^mapname$' "$d/$file.cfg" > /dev/null || say "$is" mapname "$map"
+		say "$position" 4 5 6 0 9 0
+	else
+		say "$position$position" 0 0 0 0 0 0 0 0 0 0 0 0
+	fi
 	picture 0 1
 	picture 1 "$([ "$mode" = still ] && echo 1 || echo 2)"
 	echo 4.25 > "$d/config.cfg" ;;
 load)
 	[ -s "$d/config.cfg" ] || exit 1
 	[ "$mode" = noload ] && say "$position" 1 2 3 0 0 0 || say "$position" 4 5 6 0 9 0
-	say "$is" mapname base1
+	[ -z "$map" ] || say "$is" mapname "$map"
 	[ "$mode" = forget ] && say "$is" sensitivity 3 || say "$is" sensitivity 4.25
 	say "$is" crosshair 2
 	say "$mode_is$mode_size" -1 1280 720 0
@@ -218,6 +242,8 @@ performance | balanced | quality)
 	esac
 	[ "$mode" != other ] || n=$QUALITY
 	say "$is" vid_preset_saved "$(say "$preset" "$n" off 1 '') r_hdr=0"
+	# a recording that the folder does not have is never played
+	[ "$(sed -n 's/.*;demomap \(.*\)\.dm2"$/\1/p' "$d/$file.cfg" | sort -u)" = "$recording" ] || exit 0
 	say "$rate" 688 1 700.5
 	say "$rate" 688 1 90
 	[ "$mode" = twice ] || say "$rate" 688 1 1000
@@ -303,7 +329,11 @@ setup()
 	[ "$2" != names ] || data="$c/jd7 Zoë O'Neil C02PLANTED9 [x] Portmanbeau"
 	mkdir -p "$c/tmp" "$c/out" "$own" "$data/baseq2" || exit 1
 	printf '%s\n%s\n' "$2" "$c" > "$data/baseq2/pak0.pak"
-	[ "$1" = nodemo ] || echo 'demos/demo1.dm2' >> "$data/baseq2/pak0.pak"
+	case $1 in
+	nodemo | neither) ;;
+	demo) echo 'demos/q2demo1.dm2' >> "$data/baseq2/pak0.pak" ;;
+	*) echo 'demos/demo1.dm2' >> "$data/baseq2/pak0.pak" ;;
+	esac
 	echo 'set mine 1' > "$own/config.cfg"
 	[ "$2" != deep ] || { mkdir -p "$data/baseq2/save/save0" && echo x > "$data/baseq2/save/save0/server.ssv"; } || exit 1
 	mkfifo "$c/never" "$c/hangs" "$c/at" "$c/go" "$c/late" "$c/came" || exit 1
@@ -562,6 +592,8 @@ also stopped again "$T/again.sh" hangs at
 also stopped m-again "$T/m-again.sh" hangs at
 also automatic good good
 also automatic nodemo good
+also automatic demo demo
+also automatic neither neither
 also checksum
 also signature
 also marked
@@ -628,6 +660,10 @@ expect good 0 'PASS     checksum' 'PASS     image opens' 'PASS     signature' 'P
 [ "$(cut -d ' ' -f 1 "$T/good/starts" | tr '\n' ' ')" = 'map load performance balanced quality ' ] || bad "good: other starts than expected"
 grep -v 'vid_fullscreen 0' "$T/good/starts" | grep -v '^load ' && bad "good: a start that is not in a window"
 expect nodemo 0 'SKIPPED  demo, preset performance: the game folder has no demo1.dm2' 'SKIPPED  demo, preset balanced' 'SKIPPED  demo, preset quality'
+expect demo 0 'PASS     a map is drawn: two screenshots of demo1' 'PASS     a save loads' 'PASS     demo, preset performance: median 700.5 ' \
+	'PASS     demo, preset balanced' 'PASS     demo, preset quality' 'The frame rates are the median of three plays of q2demo1 '
+expect neither 1 'FAIL     a map is drawn: the game folder has neither base1, the first map of the full game, nor demo1, that of the free demo' \
+	'SKIPPED  demo, preset quality: the game folder has no demo1.dm2'
 expect checksum 1 'FAIL     checksum' 'PASS     demo, preset quality'; no_fail_but checksum 1
 expect signature 1 "SKIPPED  checksum: none was given. The SHA-256 of this file is $(shasum -a 256 "$T/broken.dmg" | cut -c 1-64)" 'FAIL     signature' 'PASS     demo, preset quality'; no_fail_but signature 1
 expect marked 0 'The app that ran: a copy of the app in Applications, which is the same as in the image' 'PASS     the app starts'
