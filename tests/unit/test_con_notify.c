@@ -25,6 +25,10 @@
 void cmds_Con_CheckResize(void);
 void cmds_Con_DrawNotify(void);
 
+/* the real ones, of cl_keyboard.c (test_cbuf_lines.c) */
+void kbd_Key_Event(int key, qboolean down, qboolean special);
+void kbd_Char_Event(int key);
+
 extern cvar_t *con_notifytime, *logfile_active;
 
 static char cn_rows[65536];
@@ -447,7 +451,10 @@ CN_TEST(con_resize_goes_on_with_the_line)
 	}
 }
 
-/* the chat line in windows from no width to one with room for it: its own text is drawn, from some character of it on */
+/*
+ * the chat line in windows from no width to one with room for it: its own text
+ * is drawn, from some character of it on, and nothing where the cursor has no room
+ */
 CN_TEST(con_chat_in_a_narrow_window)
 {
 	const char *drawn, *want;
@@ -457,7 +464,7 @@ CN_TEST(con_chat_in_a_narrow_window)
 	cls.key_dest = key_message;
 	memset(chat_buffer, 'x', MAXCMDLINE - 1); /* what a longer text left behind the end of this one */
 	Q_strlcpy(chat_buffer, "t_chat", MAXCMDLINE);
-	chat_bufferlen = strlen(chat_buffer);
+	chat_cursorpos = chat_bufferlen = strlen(chat_buffer);
 
 	for (width = 0; width <= 200; width++)
 	{
@@ -468,7 +475,7 @@ CN_TEST(con_chat_in_a_narrow_window)
 			const char *const say = chat_team ? "say_team:" : "say:";
 			const int room = (width >> 3) - (chat_team ? 12 : 6);
 
-			want = va("%s%s\v|", say, chat_buffer + (((room < 0) || (room > 6)) ? 0 : 6 - room));
+			want = (room < 0) ? "" : va("%s%s\v|", say, chat_buffer + ((room > 6) ? 0 : 6 - room));
 			drawn = cn_drawn();
 			T_EQ_STR(drawn, want);
 		}
@@ -528,7 +535,7 @@ CN_TEST(con_chat_end_is_in_the_window)
 					}
 
 					Q_strlcpy(chat_buffer, text, lens[l] + 1);
-					chat_bufferlen = lens[l];
+					chat_cursorpos = chat_bufferlen = lens[l];
 					drawn = cn_drawn();
 					shown = (int)(strlen(drawn) - strlen(say)) - 2;
 					T_REQUIRE((shown >= 0) && (shown <= lens[l]));
@@ -550,4 +557,251 @@ CN_TEST(con_chat_end_is_in_the_window)
 	}
 
 	T_EQ_INT(sizes, ARRLEN(scales));
+}
+
+/*
+ * FIX567: the cursor of the chat line is where the next key acts. It blinks:
+ * for a quarter of a second it is drawn, and for the next one the letter
+ * under it is, or a blank behind the last letter. The keys go through the
+ * real Key_Event and Char_Event.
+ */
+#define CN_ON 5000
+#define CN_OFF (CN_ON + 256)
+
+static void
+cn_key(int key)
+{
+	if ((key >= ' ') && (key < K_BACKSPACE))
+	{
+		kbd_Char_Event(key);
+		return;
+	}
+
+	kbd_Key_Event(key, true, true);
+	kbd_Key_Event(key, false, true);
+}
+
+/* the chat line is drawn with this text and the cursor at this place of it, in a window with room for both */
+static void
+cn_chat_is(const char *text, int at)
+{
+	const int len = strlen(text);
+	char want[128];
+
+	for (chat_team = false; chat_team <= true; chat_team++)
+	{
+		const char *const say = chat_team ? "say_team:" : "say:";
+
+		cls.realtime = CN_ON;
+		Com_sprintf(want, sizeof(want), "%s%.*s\v%s|", say, at, text, (at < len) ? text + at + 1 : "");
+		T_EQ_STR(cn_drawn(), want);
+		T_EQ_INT(stub_drawn_x[(int)strlen(say) + at], ((chat_team ? 11 : 5) + at) * 8);
+
+		cls.realtime = CN_OFF;
+		Com_sprintf(want, sizeof(want), "%s%s|%s", say, text, (at < len) ? "" : "|"); /* the blank is a newline */
+		T_EQ_STR(cn_drawn(), want);
+	}
+
+	chat_team = false;
+}
+
+/* a key from here draws this text and cursor; the line is then what it was */
+static void
+cn_chat_next(int key, const char *text, int at)
+{
+	static char was[MAXCMDLINE];
+	const int len = chat_bufferlen, pos = chat_cursorpos;
+
+	memcpy(was, chat_buffer, sizeof(was));
+	cn_key(key);
+	cn_chat_is(text, at);
+	memcpy(chat_buffer, was, sizeof(was));
+	chat_bufferlen = len;
+	chat_cursorpos = pos;
+}
+
+CN_TEST(con_chat_cursor_is_where_the_next_key_acts)
+{
+	static const struct { int key; const char *text; int at; } c[] = {
+		{ 0, "", 0 }, { K_LEFTARROW, "", 0 }, { K_RIGHTARROW, "", 0 }, { K_BACKSPACE, "", 0 }, { K_DEL, "", 0 },
+		{ 'a', "a", 1 }, { 'b', "ab", 2 }, { 'c', "abc", 3 }, { 'd', "abcd", 4 },
+		{ K_RIGHTARROW, "abcd", 4 }, { K_DEL, "abcd", 4 },
+		{ K_LEFTARROW, "abcd", 3 }, { K_LEFTARROW, "abcd", 2 }, { 'e', "abecd", 3 }, { K_BACKSPACE, "abcd", 2 },
+		{ K_DEL, "abd", 2 }, { K_RIGHTARROW, "abd", 3 }, { K_HOME, "abd", 0 }, { K_LEFTARROW, "abd", 0 },
+		{ K_BACKSPACE, "abd", 0 }, { K_RIGHTARROW, "abd", 1 }, { K_HOME, "abd", 0 }, { K_DEL, "bd", 0 },
+		{ 'f', "fbd", 1 }, { K_END, "fbd", 3 }, { K_BACKSPACE, "fb", 2 }, { 'g', "fbg", 3 },
+	};
+	char want[128];
+	int i;
+
+	cn_start(78);
+	cls.key_dest = key_message;
+	memset(chat_buffer + 1, 'x', MAXCMDLINE - 2); /* what a longer text left behind this one */
+
+	for (i = 0; i < ARRLEN(c); i++)
+	{
+		const int at = c[i].at, len = strlen(c[i].text);
+
+		if (c[i].key)
+		{
+			cn_key(c[i].key);
+		}
+
+		cn_chat_is(c[i].text, at);
+
+		/* a letter goes in there, Delete takes the letter there, and Backspace the one before */
+		Com_sprintf(want, sizeof(want), "%.*s#%s", at, c[i].text, c[i].text + at);
+		cn_chat_next('#', want, at + 1);
+		Com_sprintf(want, sizeof(want), "%.*s%s", at, c[i].text, c[i].text + at + (at < len));
+		cn_chat_next(K_DEL, want, at);
+		Com_sprintf(want, sizeof(want), "%.*s%s", at - (at > 0), c[i].text, c[i].text + at);
+		cn_chat_next(K_BACKSPACE, want, at - (at > 0));
+
+		if (t_failures())
+		{
+			t_fail(__FILE__, __LINE__, "after step %d", i);
+			return;
+		}
+	}
+}
+
+/* types the longest line there is, whose text it returns */
+static const char *
+cn_type_full(void)
+{
+	static char text[MAXCMDLINE];
+	int i;
+
+	for (i = 0; i < MAXCMDLINE - 1; i++)
+	{
+		text[i] = 'a' + i % 23;
+		cn_key(text[i]);
+	}
+
+	cn_key('#'); /* no room for it */
+	T_EQ_INT(chat_bufferlen, MAXCMDLINE - 1);
+	T_EQ_INT(chat_cursorpos, MAXCMDLINE - 1);
+	T_EQ_STR(chat_buffer, text);
+	return text;
+}
+
+/* The cursor at each place of the longest line: it is in the window, with the letters around it, and so is all that is drawn. */
+CN_TEST(con_chat_cursor_is_in_the_window)
+{
+	/* room: the letters beside "say:" and the cursor; 6 fewer beside "say_team:" */
+	static const struct { int width; const char *scale; int room; } c[] = {
+		{ 0, "1", -6 }, { 8, "1", -5 }, { 47, "1", -1 }, { 48, "1", 0 }, { 56, "1", 1 }, { 88, "1", 5 }, { 95, "1", 5 },
+		{ 96, "1", 6 }, { 104, "1", 7 }, { 640, "1", 74 }, { 2560, "4", 74 }, { 2560, "2.4", 127 }, { 8800, "1", 1094 },
+	};
+	const int len = MAXCMDLINE - 1;
+	static char want[MAXCMDLINE + 32];
+	const char *text;
+	int at, i, k;
+
+	cn_start(78);
+	cls.key_dest = key_message;
+	text = cn_type_full();
+	cn_key(K_HOME);
+
+	for (at = 0; at <= len; at++)
+	{
+		for (i = 0; i < ARRLEN(c); i++)
+		{
+			viddef.width = c[i].width;
+			viddef.height = c[i].width * 9 / 16;
+			Cvar_Set("r_consolescale", (char *)c[i].scale);
+
+			const float scale = SCR_GetConsoleScale();
+
+			if ((c[i].room > len) && at && (at != len / 2) && (at != len)) /* the whole line: three places are enough */
+			{
+				continue;
+			}
+
+			for (chat_team = false; chat_team <= true; chat_team++)
+			{
+				const char *const say = chat_team ? "say_team:" : "say:";
+				const int pre = strlen(say), room = c[i].room - (chat_team ? 6 : 0);
+				const char *drawn, *cursor;
+				int first, cells;
+
+				cls.realtime = CN_ON;
+				drawn = cn_drawn();
+
+				if (room < 0)
+				{
+					T_EQ_STR(drawn, "");
+					cls.realtime = CN_OFF;
+					T_EQ_STR(cn_drawn(), "");
+					T_REQUIRE(!t_failures());
+					continue;
+				}
+
+				cursor = strchr(drawn, '\v');
+				T_REQUIRE(cursor != NULL);
+				first = at - (int)(cursor - drawn - pre); /* the first letter drawn */
+				T_REQUIRE((first >= 0) && (first <= at));
+				cells = (int)strlen(drawn) - pre - 1;
+				T_EQ_INT(cells, Q_min(room + 1, len + (at == len))); /* the window is full, or has all of it */
+
+				Com_sprintf(want, sizeof(want), "%s%.*s|", say, cells, text + first);
+				want[pre + at - first] = '\v';
+				Q_strlcpy(want + pre + cells, "|", sizeof(want) - pre - cells);
+				T_EQ_STR(drawn, want);
+
+				for (k = 0; k < cells; k++)
+				{
+					T_EQ_INT(stub_drawn_x[pre + k], (int)(((chat_team ? 11 : 5) + k) * 8 * scale));
+				}
+
+				T_CHECK(((chat_team ? 11 : 5) + cells) * 8.0 * scale < c[i].width + 0.01);
+
+				/* and then the letter under it */
+				cls.realtime = CN_OFF;
+				want[pre + at - first] = (at < len) ? text[at] : '|';
+				T_EQ_STR(cn_drawn(), want);
+				T_REQUIRE(!t_failures());
+			}
+		}
+
+		cn_key((at < len) ? K_RIGHTARROW : K_END);
+	}
+
+	T_EQ_INT(chat_cursorpos, len);
+}
+
+/*
+ * Delete at each place of the longest line. That it touches nothing behind the
+ * buffer is for the address sanitizer to say (make ASAN=1 test).
+ */
+CN_TEST(con_chat_delete_in_a_full_line)
+{
+	const char *text;
+	int at;
+
+	cn_start(78);
+	cls.key_dest = key_message;
+	text = cn_type_full();
+
+	for (at = MAXCMDLINE - 1; at >= 0; at--)
+	{
+		const int gone = at < MAXCMDLINE - 1; /* behind the last letter there is none to take */
+
+		T_REQUIRE(chat_cursorpos == at);
+		cn_key(K_DEL);
+		T_EQ_INT(chat_cursorpos, at);
+		T_EQ_INT(chat_bufferlen, MAXCMDLINE - 1 - gone);
+		T_EQ_INT((int)strlen(chat_buffer), chat_bufferlen);
+		T_CHECK(!memcmp(chat_buffer, text, at) && !strcmp(chat_buffer + at, text + at + gone));
+		T_REQUIRE(!t_failures());
+
+		if (gone)
+		{
+			cn_key(text[at]);
+			cn_key(K_LEFTARROW);
+			T_EQ_STR(chat_buffer, text);
+		}
+
+		cn_key(K_LEFTARROW);
+	}
 }
