@@ -9581,6 +9581,215 @@ TEST(vidpage_save_set_holds_the_own_values_under_a_servers)
 	gs_video_end();
 }
 
+/*
+ * TASK410: the settings optimizer's search is gone. What a player has of it when they update: its settings and the result
+ * they kept in config.cfg, and the sets that it saved. The texts are as the last build that had the search wrote them:
+ * "fitted" is what "fit 3D resolution" found under Balanced, "before-optimize" what was in force before that run.
+ */
+#define GS_SEARCHED(scale) "// rt preset: Portmanbeau Quake II 1.0.0, 2026-12-30 15:37\n" \
+	"set r_rt_shadows \"1\"\nset r_rt_sun \"1\"\nset r_rt_ao \"1\"\nset r_rt_water \"1\"\nset r_rt_gunshadow \"0\"\n" \
+	"set r_rt_sunfloor \"0.5\"\nset r_rt_sunscale \"0.4\"\nset r_rt_ao_range \"128\"\nset r_rt_ao_min \"0.4\"\n" \
+	"set r_rt_ao_scale \"0.5\"\nset r_rt_water_reflect \"0.5\"\nset r_rt_water_normal \"0.08\"\n" \
+	"set r_rt_sun_angles \"55 45\"\nset r_rt_ao_rays \"2\"\nset r_rt_water_hits \"1\"\nset r_rt_temporal \"0.9\"\n" \
+	"set r_rt_flatlight \"0\"\nset r_metalfx \"2\"\nset r_hdr \"0\"\nset r_hdr_peak \"4\"\nset r_metalfx_scale \"" scale "\"\n"
+
+static void
+gs_searched_sets(void)
+{
+	static const char fitted[] = GS_SEARCHED("0.34"), was[] = GS_SEARCHED("0.6667");
+
+	t_write_file("presets/rt-fitted.cfg", fitted, sizeof(fitted) - 1);
+	t_write_file("presets/rt-before-optimize.cfg", was, sizeof(was) - 1);
+	RTPreset_SetDir(t_tmpdir());
+	if (!Cmd_Exists("rt_preset"))
+	{
+		RTPreset_Init();
+	}
+	for (int i = 0; i < VidRules_PresetNum(); i++)
+	{
+		const char *def, *cv = VidRules_PresetCvar(i, &def);
+
+		Cvar_Get(cv, def, CVAR_ARCHIVE);
+	}
+}
+
+static void
+gs_searched_end(void)
+{
+	remove(va("%s/presets/rt-fitted.cfg", t_tmpdir()));
+	remove(va("%s/presets/rt-before-optimize.cfg", t_tmpdir()));
+	RTPreset_SetDir(NULL);
+}
+
+/* the row of "Video: advanced" selected with name as the "set name" */
+static void
+gs_set_named(const char *name, const char *row)
+{
+	Q_strlcpy(s_tune_name.buffer, name, sizeof(s_tune_name.buffer));
+	gs_menu->draw(gs_menu);
+	gs_item(row, true);
+	gs_frame();
+}
+
+/* each value of such a set, scale the one that the two differ in, is in force and saved as the player's */
+static void
+gs_searched_is(const char *scale)
+{
+	static const char text[] = GS_SEARCHED("%s");
+	char set[sizeof(text) + 16], cv[64], value[64];
+	int n = 0;
+
+	snprintf(set, sizeof(set), GS_SEARCHED("%s"), scale);
+	for (const char *at = set; (at = strstr(at, "\nset ")) != NULL && sscanf(at, "\nset %63s \"%63[^\"]", cv, value) == 2; at++)
+	{
+		n++;
+		if (strcmp(Cvar_VariableString(cv), value) || strcmp(gs_saved(cv), value))
+		{
+			t_fail(__FILE__, __LINE__, "%s: want %s, in force %s, saved %s", cv, value, Cvar_VariableString(cv), gs_saved(cv));
+		}
+	}
+	T_EQ_INT(n, VidRules_PresetNum());
+}
+
+/* the config.cfg that the search and a kept result left: what is the search's own is in no other line's way */
+static const char *const gs_searched_config[][2] = {
+	{ "vid_gamma", "1.3" }, { "r_metalfx", "2" }, { "r_metalfx_scale", "0.34" }, { "r_rt_shadows", "1" }, { "r_rt_sun", "1" },
+	{ "r_rt_ao", "0" }, { "r_rt_water", "1" }, { "r_presentation", "1" }, { "optimize_demo", "mine.dm2" },
+	{ VIDGFX_SPEED_CVAR, GS_SPEED_TEXT }, { VIDGFX_SAVED_CVAR, "preset=1:7:0 r_metalfx=0 r_metalfx_scale=1" },
+	{ "crosshair_scale", "2" }
+};
+
+static void
+GsSearchedStart(void *unused)
+{
+	gs_open("metal");
+	Cvar_Get(VIDGFX_SAVED_CVAR, "", CVAR_ARCHIVE);
+	gs_engine_files();
+	Optimize_Init();	/* as the client does, after the configuration */
+	VID_Restart_f();
+	gs_frame();
+	for (size_t i = 0; i < ARRLEN(gs_searched_config); i++)
+	{
+		T_EQ_STR(Cvar_VariableString(gs_searched_config[i][0]), gs_searched_config[i][1]);
+		T_EQ_STR(gs_saved(gs_searched_config[i][0]), gs_searched_config[i][1]);
+	}
+	T_CHECK(cmds_CL_WriteConfiguration());
+}
+
+/* the start says the same as without the search's settings, and saves the same but for them; so does the next one, which
+   reads what the first one saved */
+TEST(update_a_config_of_the_search_loses_nothing_else)
+{
+	static char said[2][2][16384], saved[2][2][65536];
+	char config[4096];
+
+	gs_run_file("autoexec.cfg", "");
+	for (int had = 0; had < 2; had++)
+	{
+		Q_strlcpy(config, had ? "set optimize_rank \"hdr resolution\"\nset optimize_target \"90\"\n" : "", sizeof(config));
+		for (size_t i = 0; i < ARRLEN(gs_searched_config); i++)
+		{
+			Q_strlcat(config, va("set %s \"%s\"\n", gs_searched_config[i][0], gs_searched_config[i][1]), sizeof(config));
+			if (had && i == 4)
+			{
+				Q_strlcat(config, "set optimize_rounds \"20\"\nset optimize_seconds \"600\"\nset optimize_stat \"mean\"\n",
+					sizeof(config));
+			}
+		}
+		Q_strlcat(config, had ? "set optimize_warmup \"1\"\n" : "", sizeof(config));
+		gs_run_file("config.cfg", config);
+		remove(va("%s/gs_run/" T_HOME_FOLDER "/baseq2/config.cfg", t_tmpdir()));
+		for (int start = 0; start < 2; start++)
+		{
+			T_EQ_INT(t_expect_exit(GsSearchedStart, NULL, gs_run_said, sizeof(gs_run_said)), 0);
+			Q_strlcpy(said[had][start], gs_run_said, sizeof(said[had][start]));
+			Q_strlcpy(saved[had][start], gs_run_saved(), sizeof(saved[had][start]));
+		}
+	}
+	for (int k = 0; k < 4; k++)
+	{
+		const int start = k / 2, had = k % 2;
+		int lines = 0;
+
+		T_EQ_STR(said[1][start], said[0][start]);
+		for (const char *at = saved[had][start], *end; (end = strchr(at, '\n')) != NULL; at = end + 1)
+		{
+			char line[1024];
+
+			Com_sprintf(line, sizeof(line), "%.*s\n", (int)(end - at), at);
+			lines++;
+			if (!strstr(saved[!had][start], line) &&
+				(strncmp(line, "set optimize_", 13) || !strncmp(line, "set optimize_demo ", 18)))
+			{
+				t_fail(__FILE__, __LINE__, "start %d: only in the file %s the search's settings: %s", start,
+					had ? "with" : "without", line);
+			}
+		}
+		T_CHECK(lines > 50);
+	}
+	remove(va("%s/gs_run/" T_HOME_FOLDER "/baseq2/config.cfg", t_tmpdir()));
+}
+
+/* a set that the search saved loads, and is compared with what is in force, from the rows of "Video: advanced" */
+TEST(update_a_set_of_the_search_loads_and_compares)
+{
+	gs_walk_open(VIDPLAT_MAC);
+	gs_searched_sets();
+	gs_item(GS_ADV, true);
+	gs_set_named("fitted", "load set");
+	gs_searched_is("0.34");
+
+	gs_set_named("before-optimize", "set as B");
+	T_EQ_STR(Cvar_VariableString("r_rt_ab"), "");
+	gs_line(false, "rt_ab\n");
+	T_CHECK(strstr(Cvar_VariableString("r_rt_ab"), "B: preset before-optimize|r_rt_shadows=1;") == Cvar_VariableString("r_rt_ab"));
+	T_CHECK(strstr(Cvar_VariableString("r_rt_ab"), "r_metalfx_scale=0.6667;") != NULL);
+	gs_searched_is("0.34");	/* B is only shown */
+	gs_line(false, "rt_ab\n");
+	T_EQ_STR(Cvar_VariableString("r_rt_ab"), "");
+
+	gs_set_named("before-optimize", "load set");	/* what undid a kept result */
+	gs_searched_is("0.6667");
+	gs_line(false, "rt_ab stock\n");
+	while (gs_menu)
+	{
+		gs_leave();
+	}
+	gs_searched_end();
+	gs_video_end();
+}
+
+/* a kept result over a preset is in force still after a start, and "go back to" has the preset, then the player's own */
+TEST(update_a_result_in_force_stays_and_goes_back)
+{
+	gs_custom(0);
+	gs_leave();
+	gs_searched_sets();
+	gs_pick(VIDGFX_BALANCED);
+	gs_in_force(VIDGFX_BALANCED);
+	T_CHECK(RTPreset_Load("fitted"));	/* the values that "keep the result" wrote, and as the player's */
+	gs_restart();
+	gs_searched_is("0.34");
+	M_Menu_Video_f();
+	T_EQ_INT(s_gfx_list.curvalue, VIDGFX_CUSTOM);
+	T_EQ_STR(s_gfx_list.generic.statusbar, "Balanced but for: MetalFX");
+	gs_leave();
+	gs_searched_is("0.34");	/* the page changes nothing */
+
+	T_CHECK(!(gs_back()->flags & QMF_GRAYED));
+	T_EQ_INT(s_gfx_back, VIDGFX_BALANCED);
+	gs_item("go back to", true);
+	gs_in_force(VIDGFX_BALANCED);
+	T_CHECK(!(gs_back()->flags & QMF_GRAYED));
+	T_EQ_INT(s_gfx_back, VIDGFX_CUSTOM);
+	gs_item("go back to", true);
+	T_EQ_STR(gs_saved("r_metalfx_scale"), "0.9");
+	T_EQ_STR(gs_saved("r_rt_sun"), "0");
+	gs_force_off();
+	gs_searched_end();
+	gs_custom_end();
+}
+
 /* TASK389, held by FIX541: a server's line that closes the page takes nothing back: it would choose the moment. The value
    stays the server's, and the player's own one stays under it, on each row that one could move */
 TEST(vidpage_a_servers_line_that_closes_it_takes_nothing_back)
