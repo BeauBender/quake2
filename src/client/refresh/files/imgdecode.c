@@ -40,8 +40,11 @@
  *  7. the decoded pixels are read in the image's own layout and
  *     converted to straight-alpha RGBA8 with no colour conversion, as
  *     stb_image returned them. Nothing is drawn into a bitmap context,
- *     which would premultiply texels with partial alpha; a premultiplied
- *     or other unconverted layout is refused.
+ *     which would premultiply texels with partial alpha. iOS hands on a
+ *     PNG with alpha premultiplied (FIX563): that is undone, exact at
+ *     alpha 255; a texel of alpha 0 has lost its colour there and takes a
+ *     neighbour's. A layout not known here is refused, and the refusal's
+ *     text names it.
  *
  * Elsewhere there is no decoder: after checks 1 and 2 every file is
  * refused with IMGDEC_ERR_UNSUPPORTED. Host-tested by
@@ -55,10 +58,16 @@
  */
 
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "imgdecode.h"
+
+#define IMGDEC_LAYOUT_TEXT "a pixel layout that is not converted"
+
+/* IMGDEC_ERR_LAYOUT's text, with the numbers of the last image refused for it */
+static char imgdec_layout_text[192] = IMGDEC_LAYOUT_TEXT;
 
 #ifdef __APPLE__
 #include <CoreFoundation/CoreFoundation.h>
@@ -239,12 +248,72 @@ IMGDEC_PixelByte(const unsigned char *pixel, size_t i, size_t swap)
 	return pixel[i];
 }
 
+/*
+ * The straight colour of one premultiplied by alpha: the nearest, exact at
+ * alpha 255. A colour larger than its alpha is no such product: 255.
+ */
+static unsigned char
+IMGDEC_Unmultiply(unsigned color, unsigned alpha)
+{
+	if (alpha == 0)
+	{
+		return 0;
+	}
+
+	return color >= alpha ? 255 : (color * 255 + alpha / 2) / alpha;
+}
+
+/*
+ * A premultiplied texel of alpha 0 has no colour left, and a black one
+ * darkens the visible texels beside it when the texture is filtered. It
+ * takes a neighbour's colour in the order of R_Convert8to32 (imgscale.c),
+ * which does that for palette index 255: so a file upscale_textures made
+ * from indices gets back the colours it was written with.
+ */
+static void
+IMGDEC_ColorTransparent(unsigned char *rgba, size_t width, size_t height)
+{
+	size_t s = width * height, i, n;
+
+	for (i = 0; i < s; i++)
+	{
+		if (rgba[i * 4 + 3] != 0)
+		{
+			continue;
+		}
+
+		if (i > width && rgba[(i - width) * 4 + 3] != 0)
+		{
+			n = i - width;
+		}
+		else if (i < s - width && rgba[(i + width) * 4 + 3] != 0)
+		{
+			n = i + width;
+		}
+		else if (i > 0 && rgba[(i - 1) * 4 + 3] != 0)
+		{
+			n = i - 1;
+		}
+		else if (i < s - 1 && rgba[(i + 1) * 4 + 3] != 0)
+		{
+			n = i + 1;
+		}
+		else
+		{
+			continue;
+		}
+
+		memcpy(rgba + i * 4, rgba + n * 4, 3);
+	}
+}
+
 imgdec_result_t
 IMGDEC_ToRGBA(const imgdec_layout_t *l, const unsigned char *src, size_t srclen,
 	unsigned char *dst, size_t dstlen)
 {
 	size_t comp, channels, pixel, row, color, alpha, x, y, bytes;
-	int has_alpha;
+	unsigned char *rgba = dst;
+	int has_alpha, premultiplied;
 
 	if (!IMGDEC_PixelBytes(l->width, l->height, IMGDEC_MAX_SIDE, &bytes) ||
 		bytes > dstlen)
@@ -270,12 +339,14 @@ IMGDEC_ToRGBA(const imgdec_layout_t *l, const unsigned char *src, size_t srclen,
 			alpha = 0;
 			break;
 		case IMGDEC_ALPHA_LAST:
+		case IMGDEC_ALPHA_PREMUL_LAST:
 		case IMGDEC_ALPHA_SKIP_LAST:
 			channels = l->colors + 1;
 			color = 0;
 			alpha = l->colors;
 			break;
 		case IMGDEC_ALPHA_FIRST:
+		case IMGDEC_ALPHA_PREMUL_FIRST:
 		case IMGDEC_ALPHA_SKIP_FIRST:
 			channels = l->colors + 1;
 			color = 1;
@@ -284,7 +355,8 @@ IMGDEC_ToRGBA(const imgdec_layout_t *l, const unsigned char *src, size_t srclen,
 		default:
 			return IMGDEC_ERR_LAYOUT;
 	}
-	has_alpha = (l->alpha == IMGDEC_ALPHA_LAST || l->alpha == IMGDEC_ALPHA_FIRST);
+	premultiplied = (l->alpha == IMGDEC_ALPHA_PREMUL_LAST || l->alpha == IMGDEC_ALPHA_PREMUL_FIRST);
+	has_alpha = (premultiplied || l->alpha == IMGDEC_ALPHA_LAST || l->alpha == IMGDEC_ALPHA_FIRST);
 
 	comp = l->bits_per_component / 8;
 	if (l->bits_per_pixel != channels * l->bits_per_component)
@@ -351,7 +423,19 @@ IMGDEC_ToRGBA(const imgdec_layout_t *l, const unsigned char *src, size_t srclen,
 				dst[2] = dst[0];
 			}
 			dst[3] = has_alpha ? IMGDEC_PixelByte(s, alpha * comp, l->swap) : 255;
+
+			if (premultiplied)
+			{
+				dst[0] = IMGDEC_Unmultiply(dst[0], dst[3]);
+				dst[1] = IMGDEC_Unmultiply(dst[1], dst[3]);
+				dst[2] = IMGDEC_Unmultiply(dst[2], dst[3]);
+			}
 		}
+	}
+
+	if (premultiplied)
+	{
+		IMGDEC_ColorTransparent(rgba, l->width, l->height);
 	}
 
 	return IMGDEC_OK;
@@ -385,7 +469,7 @@ IMGDEC_BitmapLayout(uint32_t bitmap_info, uint32_t alpha_info, size_t *swap,
 			return 0;
 	}
 
-	/* premultiplied and alpha-only images are not converted */
+	/* alpha-only images are not converted */
 	switch (alpha_info)
 	{
 		case kCGImageAlphaNone:
@@ -396,6 +480,12 @@ IMGDEC_BitmapLayout(uint32_t bitmap_info, uint32_t alpha_info, size_t *swap,
 			break;
 		case kCGImageAlphaFirst:
 			*alpha = IMGDEC_ALPHA_FIRST;
+			break;
+		case kCGImageAlphaPremultipliedLast:
+			*alpha = IMGDEC_ALPHA_PREMUL_LAST;
+			break;
+		case kCGImageAlphaPremultipliedFirst:
+			*alpha = IMGDEC_ALPHA_PREMUL_FIRST;
 			break;
 		case kCGImageAlphaNoneSkipLast:
 			*alpha = IMGDEC_ALPHA_SKIP_LAST;
@@ -453,7 +543,7 @@ IMGDEC_GetSide(CFDictionaryRef props, CFStringRef key, size_t *side)
  * The image's own layout, in the converter's terms. palette has room
  * for 256 RGB triples.
  */
-static imgdec_result_t
+imgdec_result_t
 IMGDEC_LayoutOf(CGImageRef image, imgdec_layout_t *l, unsigned char *palette)
 {
 	CGBitmapInfo info = CGImageGetBitmapInfo(image);
@@ -509,6 +599,30 @@ IMGDEC_LayoutOf(CGImageRef image, imgdec_layout_t *l, unsigned char *palette)
 	}
 
 	return IMGDEC_OK;
+}
+
+/*
+ * Names the layout of a refused image in imgdec_layout_text, so that a
+ * system that hands on an unknown one says which. No image: a TGA refused
+ * by its header.
+ */
+static void
+IMGDEC_NameLayout(CGImageRef image)
+{
+	CGColorSpaceRef space = image ? CGImageGetColorSpace(image) : NULL;
+
+	if (!image)
+	{
+		snprintf(imgdec_layout_text, sizeof(imgdec_layout_text), "%s", IMGDEC_LAYOUT_TEXT);
+		return;
+	}
+
+	snprintf(imgdec_layout_text, sizeof(imgdec_layout_text), "%s (alpha info %u, "
+		"bitmap info 0x%x, %zu of %zu bits, %zu bytes per row, colour model %d)",
+		IMGDEC_LAYOUT_TEXT, (unsigned)CGImageGetAlphaInfo(image),
+		(unsigned)CGImageGetBitmapInfo(image), CGImageGetBitsPerComponent(image),
+		CGImageGetBitsPerPixel(image), CGImageGetBytesPerRow(image),
+		space ? (int)CGColorSpaceGetModel(space) : -1);
 }
 
 static imgdec_result_t
@@ -689,6 +803,11 @@ IMGDEC_DecodeImageIO(const unsigned char *data, size_t size, imgdec_type_t want,
 
 done:
 	free(out);
+
+	if (r == IMGDEC_ERR_LAYOUT)
+	{
+		IMGDEC_NameLayout(image);
+	}
 
 	if (decoded)
 	{
@@ -905,7 +1024,7 @@ IMGDEC_ResultString(imgdec_result_t result)
 		case IMGDEC_ERR_SIZE:
 			return "a side is 0 or larger than 16384, or more than 2^26 pixels";
 		case IMGDEC_ERR_LAYOUT:
-			return "a pixel layout that is not converted";
+			return imgdec_layout_text;
 		case IMGDEC_ERR_DECODE:
 			return "the pixels could not be decoded";
 		case IMGDEC_ERR_MEMORY:

@@ -16,7 +16,8 @@
  * files are the engine's own. The game module here writes files of one byte
  * repeated, the mark, by which a file, its save and a cut one are known;
  * the stock module is in test_savegame.c. No volume is filled: the suite's
- * own fopen, rename, remove, mkdir and nanosleep stand in front of the system's.
+ * own fopen, rename, remove, mkdir, nanosleep and flock stand in front of the
+ * system's.
  *
  * =======================================================================
  */
@@ -245,6 +246,30 @@ remove(const char *path)
 
 	sw_step();
 	return sw_denied(2, path) ? -1 : real(path);
+}
+
+/* A volume that knows no locks says so to each program that asks. */
+static qboolean sw_lockless;
+static int sw_asked;               /* so often */
+
+__attribute__((visibility("default"))) int
+flock(int fd, int operation)
+{
+	static int (*real)(int, int);
+
+	if (!real)
+	{
+		*(void **)&real = dlsym(RTLD_NEXT, "flock");
+	}
+
+	if (sw_lockless)
+	{
+		sw_asked++;
+		errno = ENOTSUP;
+		return -1;
+	}
+
+	return real(fd, operation);
 }
 
 /* A test with many steps has three children, each with a time limit of its
@@ -510,7 +535,7 @@ sw_free(void)
 {
 	const int lock = open(va("%s/save", FS_Gamedir()), O_RDONLY | O_DIRECTORY);
 
-	T_CHECK(sw_two || (lock < 0) || !flock(lock, LOCK_EX | LOCK_NB));
+	T_CHECK(sw_two || sw_lockless || (lock < 0) || !flock(lock, LOCK_EX | LOCK_NB));
 	close(lock);
 }
 
@@ -1812,6 +1837,32 @@ sw_two_child(void *arg)
 TEST(save_of_two_programs_at_a_time)
 {
 	sw_run(sw_two_child);
+}
+
+static void
+sw_lockless_child(void *arg)
+{
+	sw_start();
+	sw_lockless = true;
+	sw_mark = 1;
+	sw_line("map t554c");
+	T_CHECK(!sw_says(SW_BUSY));
+	sw_line("gamemap t554b");
+	T_CHECK(!sw_says(SW_BUSY));
+	T_CHECK(sw_line("save t554s") && sw_says("Done."));
+	sw_mark = 2;
+	sw_line("map t554a");
+	sw_line("load t554s");
+	T_CHECK(!sw_says(SW_BUSY));
+	T_CHECK((Com_ServerState() == ss_game) && !strcmp(sv.name, "t554b"));
+	T_CHECK((sw_game_read == 1) && (sw_level_read == 1));
+	T_CHECK(sw_asked > 0);
+}
+
+/* TASK407: a network folder, say. There the saves have no lock, and work. */
+TEST(save_on_a_volume_without_locks)
+{
+	sw_run(sw_lockless_child);
 }
 
 /* The other way round: the other program is in the middle of its save, and

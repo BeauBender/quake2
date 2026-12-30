@@ -80,7 +80,8 @@ taken to shrink with the output, for all of it is work per pixel; nobody has
 measured it at the small size. If it did not, Quality at 2560x1440 would still
 have 27.2 + 3.8 = 31.0 of its 33.3 ms.
 
-**Another GPU.** None but the M6 was measured here; the M1 Max has been since, with a row of its own ([TASK401](TASK401.md)). The starts are guesses,
+**Another GPU.** None but the M6 was measured here; the M1 Max has been since, with a row of its own ([TASK401](TASK401.md)), and so have an iPad Pro with M4 and an
+iPhone 15 Pro Max ([TASK404](TASK404.md)). The starts are guesses,
 meant to be cautious and marked so in the table: a third of the M6's speed
 from Apple family 9 on, and 4/27 of it below. The third has no better reason
 than caution: too low a guess costs looks, too high a one costs the rate that

@@ -890,7 +890,9 @@ int VidRules_GfxSavedValue(const char *saved, int i, char *out, size_t len);
  * the speed was worked out from: a text of before FIX536 has none, and its
  * speed is up to 2.5 times too high at a small output. It has no size in
  * it, so it cannot be worked out anew. Count the mark up whenever ms or
- * fixed of VIDGFX_SPEED_LOOK changes.
+ * fixed of VIDGFX_SPEED_LOOK changes. GfxSpeedKept gives no more than the
+ * table's own speed for a GPU that slows down as it warms up (TASK404): the
+ * measurement takes seconds, and would be the cool device's.
  * VidRules_GfxGuessed: 1 when VidRules_GfxSpeed has no measured time for gpu.
  * VidRules_GfxTwin: another preset that has preset p's look, -1 for none;
  * looks holds the look of each.

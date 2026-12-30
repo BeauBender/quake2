@@ -24,8 +24,11 @@ jobs:
   cppcheck:
     name: Cppcheck
     runs-on: ubuntu-latest
-    container:
-      image: public.ecr.aws/docker/library/debian@sha256:2d46f43b677a047cfab870549eea0d83d0a9bea2f55b3f481efc901043916c2a # debian:testing
+    env:
+      # The image Cppcheck runs in, one digest for every registry of
+      # pull-image.sh. The key is image: tests/check-workflow-pins.sh holds
+      # its value to a sha256 digest.
+      IMAGE: debian@sha256:2d46f43b677a047cfab870549eea0d83d0a9bea2f55b3f481efc901043916c2a # debian:testing
     permissions:
       # actions/checkout reads the repository; upload-sarif uploads to
       # code scanning. The repository is public, so actions: read is not
@@ -33,19 +36,27 @@ jobs:
       contents: read
       security-events: write
     steps:
-    - name: Install build dependencies
-      run: |
-        apt update
-        apt install -y cppcheck
     - name: Check out repository code
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+    # No container: of the job, which asks one registry only (FIX564,
+    # docs/runbook/FIX564.md). The script ends within 400 seconds.
+    - name: Pull the image
+      timeout-minutes: 8
+      run: sh .github/scripts/pull-image.sh "$IMAGE"
+    # The packages come from Debian's servers at the time of the run.
     - name: Run Cppcheck
       run: |
-        cppcheck -j 4 --enable=all --output-format=sarif \
-          --output-file=cppcheck_results.sarif --inconclusive --library=posix \
-          --check-level=exhaustive \
-          --suppress=missingIncludeSystem \
-          -DYQ2OSTYPE=\"Linux\" src
+        docker run --pull=never --rm -v "$PWD:$PWD" -w "$PWD" "$PULLED_IMAGE" sh -ec '
+          apt update
+          apt install -y cppcheck
+          cppcheck -j 4 --enable=all --output-format=sarif \
+            --output-file=cppcheck_results.sarif --inconclusive --library=posix \
+            --check-level=exhaustive \
+            --suppress=missingIncludeSystem \
+            -DYQ2OSTYPE=\"Linux\" src
+        '
     - name: Upload SARIF to GitHub Code Scanning
       uses: github/codeql-action/upload-sarif@b96794f015dfd88f77b49b1c93e0fa7110f94c63 # v4.38.0
       with:

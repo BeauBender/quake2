@@ -380,7 +380,8 @@ and the most frequent one covers 10.2% at most. A sheet of 47 of them was looked
 status bar. A map that is not there ends the engine with status 0, so the status alone was not taken as proof.
 
 The log has the same lines as main's, apart from numbers. Two things in it sound like a warning, in both: there is no
-`yq2.cfg`, and in 17 maps two skins of the tank with `..` in their path are not asked for. After the run through all maps
+`yq2.cfg`, and in 17 maps two skins of the tank with `..` in their path are not asked for. That second line is harmless, but the
+two are the tank commander's own skins, and neither build could load them from the pak: [FIX565](FIX565.md). After the run through all maps
 Metal had freed what it made: 4296 of 4296 textures, 146 of 146 buffers.
 
 What this does not show: only the view from the start of each map was drawn, for about two seconds, and nobody moved. The

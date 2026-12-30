@@ -2062,21 +2062,37 @@ static const vidgfx_look_t gfx_looks[] = {
  * an M1 or an M1 Pro, has fewer GPU cores and was not measured. The M1 Max
  * itself is sold with 24 or 32 of them under one name (TASK401.md, "Limits").
  *
+ * The M4 of an iPad Pro and the A17 Pro of an iPhone 15 Pro Max (TASK404)
+ * were timed the same way, at 2384x1610 and 2442x1230, one run each. Their
+ * names end in " GPU" there; a Mac's M4 has none, was not measured, and
+ * keeps the guess. The iPad's Enhanced looks had 0.367 to 0.422 of the M6's
+ * speed, the iPhone's 0.0998 at 3/4, and at 1/2 0.185 in the first minutes
+ * and 0.110 after twenty.
+ *
  * traced is what a Ray traced look keeps of that speed, or of the one that
  * was measured on the device. The M1 Max has no ray tracing in hardware: the
  * one such look that was timed on it, at 0.34 of the width, had 0.34 of the
  * M6's speed, about half of what Enhanced had at 1/2. With one number for
- * both Quality took Ray traced at 1/2 at 1920x1080, too slow for 30.
+ * both Quality took Ray traced at 1/2 at 1920x1080, too slow for 30. The
+ * iPad had 0.375 with Ray traced at 1/2, 0.9 of what Enhanced had there, and
+ * the number is a little under that. The iPhone had 0.123, but nobody timed it
+ * warm: 0.6 of that, what Enhanced at 1/2 kept, is 0.074, and the number is a
+ * little under the share of it in 0.099.
+ *
+ * warms is 1 for a GPU that slows down as the device warms up: a speed that
+ * "measure speed" took there in seconds counts for no more than the row's.
  *
  * The last two are guesses, meant to be cautious: a third of the M6's from
  * family 9 on, and below that as much less as the renderer's own default
  * height has fewer pixels there (rm_fx_default_rows: 720 lines, not 1080).
  */
-static const struct { const char *name; int family; float speed, traced; } gfx_speeds[] = {
-	{ "Apple M6", 0, 1.0f, 1.0f },
-	{ "Apple M1 Max", 0, 0.51f, 0.5f },
-	{ NULL, 9, 1.0f / 3.0f, 1.0f },	/* not measured */
-	{ NULL, 0, 4.0f / 27.0f, 1.0f },	/* not measured */
+static const struct { const char *name; int family; float speed, traced; int warms; } gfx_speeds[] = {
+	{ "Apple M6", 0, 1.0f, 1.0f, 0 },
+	{ "Apple M1 Max", 0, 0.51f, 0.5f, 0 },
+	{ "Apple M4 GPU", 0, 0.36f, 0.85f, 0 },
+	{ "Apple A17 Pro GPU", 0, 0.099f, 0.7f, 1 },
+	{ NULL, 9, 1.0f / 3.0f, 1.0f, 0 },	/* not measured */
+	{ NULL, 0, 4.0f / 27.0f, 1.0f, 0 },	/* not measured */
 };
 
 static const int gfx_targets[VIDGFX_COUNT] = { 120, 60, 30 };
@@ -2573,6 +2589,7 @@ VidRules_GfxSpeedKept(const char *text, const char *gpu)
 {
 	static const char mark[] = " " VIDGFX_SPEED_MARK " ";
 	const size_t n = text ? strspn(text, "0123456789.") : 0;
+	const int row = GfxSpeedRow(gpu);
 	char num[VIDGFX_VALUELEN];
 	double v;
 
@@ -2583,7 +2600,11 @@ VidRules_GfxSpeedKept(const char *text, const char *gpu)
 	}
 	memcpy(num, text, n);
 	num[n] = '\0';
-	return (GfxNumber(num, &v) && GfxSpeedSane(v)) ? v : 0.0;
+	if (!GfxNumber(num, &v) || !GfxSpeedSane(v))
+	{
+		return 0.0;
+	}
+	return (gfx_speeds[row].warms && v > gfx_speeds[row].speed) ? gfx_speeds[row].speed : v;
 }
 
 int

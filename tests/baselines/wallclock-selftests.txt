@@ -59,6 +59,7 @@ tests/check-own-folder.sh waitpid 1 # the exit status of a server that perl talk
 tests/check-pins-prune.sh alarm 1
 tests/check-pins-prune.sh retry 1
 tests/check-pins-prune.sh sleep 1
+tests/check-pull-image.sh timeout 4 # the text of two mutants, which take the limit or its KILL out of the script; the check itself waits for nothing
 tests/check-release-mac.sh ps 2 # FIX546: names, not timing, one look each: the parent of the supervisor, which the signal goes to, and whether a process id that the stand-in gave is still newfs_hfs
 tests/check-require-guards.sh date+%s 2
 tests/check-sanitizer-options.sh alarm 1

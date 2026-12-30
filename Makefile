@@ -1624,7 +1624,7 @@ endif
 # binary links the dedicated server's own objects (SERVER_OBJS_ below,
 # built with q2ded's flags into a tree of their own) except the unix
 # main.c; tests/unit/main.c supplies main(). The client objects
-# (cl_cinsize, cl_conback, cl_download, cl_entities, cl_network, cl_parse, cl_prediction,
+# (cl_cinsize, cl_conback, cl_download, cl_entities, cl_image, cl_network, cl_parse, cl_prediction,
 # cl_screen, the input gate input/ingate.c, the touch layer input/touch.c,
 # the controller's default mapping and button names input/padmap.c,
 # the keyboard presets' tables input/keypreset.c,
@@ -1637,8 +1637,9 @@ endif
 # the video menu's rules menu/vidrules.c)
 # are linked against the stubs in tests/unit/stub_client.c
 # and stub_client_full.c, and two renderer objects, refresh/files/imgscale.c and refresh/files/surf.c,
-# which need only shared.c, and the MD5 parser refresh/files/md5.c, which
-# needs only the C library; none of those includes SDL. Three test files include
+# which need only shared.c, the MD5 parser refresh/files/md5.c, which
+# needs only the C library, and the image decoder refresh/files/imgdecode.c, which
+# needs ImageIO (FIX562); none of those includes SDL. Three test files include
 # product files that do: the suite needs SDL's headers (vendored on macOS, from
 # the system elsewhere), no SDL library and no game data. `make test` builds and runs it; UPDATE_PINS=1 (exactly 1, any
 # other value is ignored) rewrites the pins under tests/pins/unit/
@@ -1702,6 +1703,7 @@ TEST_OBJS = $(patsubst %,$(TESTDIR)/%,$(filter-out src/backends/unix/main.o,$(SE
 	$(TESTDIR)/src/client/cl_conback.o \
 	$(TESTDIR)/src/client/cl_download.o \
 	$(TESTDIR)/src/client/cl_entities.o \
+	$(TESTDIR)/src/client/cl_image.o \
 	$(TESTDIR)/src/client/cl_input.o \
 	$(TESTDIR)/src/client/cl_md5import.o \
 	$(TESTDIR)/src/client/cl_network.o \
@@ -1725,6 +1727,7 @@ TEST_OBJS = $(patsubst %,$(TESTDIR)/%,$(filter-out src/backends/unix/main.o,$(SE
 	$(TESTDIR)/src/client/sound/sound.o \
 	$(TESTDIR)/src/client/sound/wave.o \
 	$(TESTDIR)/src/client/vid/glimp_hidpi.o \
+	$(TESTDIR)/src/client/refresh/files/imgdecode.o \
 	$(TESTDIR)/src/client/refresh/files/imgscale.o \
 	$(TESTDIR)/src/client/refresh/files/md5.o \
 	$(TESTDIR)/src/client/refresh/metal/common/mtl_matrix.o \
@@ -1853,7 +1856,7 @@ test: $(TEST_GAME)
 # an object does: the line is kept in a file that is written only when it
 # differs (FIX468). It is one word of the shell there, whatever quotes the
 # flags hold.
-TEST_LINK_LINE = $(CC) $(LDFLAGS) $(TEST_LDFLAGS) $(TEST_COVFLAGS) $(LDLIBS)
+TEST_LINK_LINE = $(CC) $(LDFLAGS) $(TEST_LDFLAGS) $(TEST_COVFLAGS) $(LDLIBS) $(IMGDECODE_LDLIBS)
 TEST_LINK_QUOTED = '$(subst ','\'',$(TEST_LINK_LINE))'
 TEST_LINK_STAMP = $(TESTDIR)/yq2test.link
 
@@ -1865,7 +1868,7 @@ $(TEST_LINK_STAMP): test_link_check
 $(TEST_BIN) : $(TEST_OBJS) $(TEST_LINK_STAMP)
 	@echo "===> LD $@"
 	${Q}mkdir -p $(@D)
-	${Q}$(CC) $(LDFLAGS) $(TEST_LDFLAGS) $(TEST_COVFLAGS) $(TEST_OBJS) $(LDLIBS) -o $@
+	${Q}$(CC) $(LDFLAGS) $(TEST_LDFLAGS) $(TEST_COVFLAGS) $(TEST_OBJS) $(LDLIBS) $(IMGDECODE_LDLIBS) -o $@
 
 # test_ipfilter.c includes the game's g_svcmds.c whole
 $(TESTDIR)/tests/unit/test_ipfilter.o : src/game/g_svcmds.c
