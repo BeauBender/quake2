@@ -23,7 +23,7 @@ with the two skins of the tank; more about those is under "Limits".
 
 ## Shown
 
-The script of commit 180e8cde9, on 2026-12-30, on the virtual Mac of the development host, which has no ray tracing, with the
+The script of commit b06b065a6, on 2026-12-30, on the virtual Mac of the development host, which has no ray tracing, with the
 app of `make macos-app` and the full game, `--preset quality`. Its last lines:
 
 ```
@@ -45,7 +45,7 @@ With earlier states of the script, on the same Mac:
 - a folder with `pak0.pak` alone: `FAIL  maps      the game does not have q2dm1 q2dm2 q2dm3 q2dm4 q2dm5 q2dm6 q2dm7 q2dm8`.
   It was stopped after `base1`.
 
-The self-test was run on 36 copies of the script of commit 180e8cde9, one part taken out of each: 35 were red. The one that stayed
+The self-test was run on 36 copies of the script of commit b06b065a6, one part taken out of each: 35 were red. The one that stayed
 green has no stop for the game in its clean-up, which is the row about the supervisor in the table above.
 
 ## Beyond the card
@@ -80,7 +80,7 @@ The script does the first, the fourth (one round, without the films) and the fir
   the table, with its reason.
 - A line that sounds like a fault is found by a list of words. A fault that is told in other words is not named.
 - A skin that is missing is not named. The game says so only with `r_validation 1`. That was tried, and left out: with the preset
-  Quality the full game then names four in the first 31 maps. `players/male/grunt.pcx` and `grunt_i.pcx` are missing because the
+  Quality the full game then names four in the first 34 maps, where the trial was stopped. `players/male/grunt.pcx` and `grunt_i.pcx` are missing because the
   script gives the game no `players` folder. The two of the tank commander, with `..` in their names, are refused by
   `FS_FOpenFile` since FIX170: in `jail4` a build without that check loads both.
 - With the free demo it is red, since that has other maps.
