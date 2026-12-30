@@ -979,8 +979,13 @@ FS_FOpenFile(const char *rawname, fileHandle_t *f, qboolean gamedir_only)
 
 	// Never leave the search paths: a ".." component is refused as if
 	// the file were missing. Checked after the clean-up above, so
-	// ".//../x" is caught too.
-	if (FS_NameEscapes(name))
+	// ".//../x" is caught too. Below models/ such a name may still be an
+	// entry of a pak: the game's own data names the tank commander's
+	// skins "models/monsters/tank/../ctank/...". Then only the paks are
+	// searched, and the name is never joined onto a directory.
+	const qboolean pak_only = FS_NameEscapes(name);
+
+	if (pak_only && Q_strncasecmp(name, "models/", 7) != 0)
 	{
 		Com_DPrintf("%s: refusing name with '..' component: %.64s\n",
 				__func__, name);
@@ -1082,7 +1087,7 @@ FS_FOpenFile(const char *rawname, fileHandle_t *f, qboolean gamedir_only)
 				return 0;
 			}
 		}
-		else
+		else if (!pak_only)
 		{
 			/* Search in a directory tree. */
 			Com_sprintf(path, sizeof(path), "%s/%s", search->path, handle->name);
