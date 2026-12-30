@@ -460,8 +460,8 @@ gets them when the game ends, and what you change stays changed.
   The layout "WASD and mouse" of the options menu changes them again.
 - "reset to defaults" of the options menu reads *default.cfg* and *yq2.cfg* again
   and follows the same rule, for the keys and for mouse look.
-- For the keys of 1997 choose "options", "mouse speed...", "classic Quake II" and
-  "apply". Chosen in the game itself they stay there, at a later start too, until
+- For the arrow keys of 1997 choose "options", "mouse speed...", "classic Quake II"
+  and "apply". Chosen in the game itself they stay there, at a later start too, until
   you change them, and a mod without a *config.cfg* has them as well. Chosen in a
   mod, they are that mod's.
 - Five keys of 1997 do something else after a first start: A looked up, E was the
