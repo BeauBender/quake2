@@ -10,29 +10,31 @@
 #     players, and the person's home and the game folder are as before;
 #   - wrong, all in one run, and no line but theirs is red: a map that the game
 #     does not have, and one that the script does not know, which is started all
-#     the same; another preset than the one asked for; a save that is not written;
-#     a load that ends in another place, and one at the right place that looks
-#     another way; a player who does not walk away; a crash; an error in the text
-#     of a start that ends well; a picture of one colour; a skin that is missing,
-#     but not the two of the player, since this game folder has no folder players;
-#     in the campaign a level that is not there, one that forgot what was left in
+#     the same; another preset than the one asked for; a save that is not written,
+#     and one without its file server.ssv; a load that ends in another place, one at
+#     the right place that looks another way, and one at that place in another map;
+#     a player who does not walk away; a crash; a start without a window; an error
+#     in the text of a start that ends well; a picture of one colour; a skin that is
+#     missing, but not the two of the player, since this game folder has no folder
+#     players; in the campaign a level that is not there, one that forgot what was left in
 #     it, and a film with the wrong level behind it; the last save read wrongly in
 #     a new start; a write into the person's own settings;
 #   - screen: the game leaves settings that would fill the screen. It is not
 #     started again;
-#   - window: the game says that its window is another one. No more is started, and
-#     a line that sounded like a fault before that is named: a skin of the player
-#     that is missing in a folder players;
-#   - late: a start that does not end, with a limit of one second, in a copy of
-#     the script;
-#   - twice: a start that does not end, a good one, then two in a row that do not
-#     come to their end: one at its limit, and one that the supervisor gives up.
-#     No more is started;
+#   - window: the game says that its window is another one. No more is started. The
+#     lines that sound like a fault are named, of this start and of the one before
+#     it: one is a skin of the player that is missing in a folder players;
+#   - late: the first start does not end, with a limit of one second, in a copy of
+#     the script. So the game lists no map, and no more is started;
+#   - twice: a start that does not end, a good one, another that does not end, one
+#     that ends with a status, then two in a row that do not come to their end: one
+#     that the supervisor gives up, and one at its limit. No more is started;
 #   - open: others can write to the folder for temporary files. Nothing is started;
 #   - an app without an id in its bundle is refused;
 #   - hang: TERM, which the script takes as it takes Ctrl-C, ends the game too,
-#     status 130.
-# After each: the temporary folder is empty.
+#     status 130, and a line of that start that sounds like a fault is named.
+# After each: the temporary folder is empty. A run that ended early says that it
+# did not compare the person's files.
 # Not here: the real game (docs/runbook/TASK408.md), and what drawn, own_files
 # and the others that the script takes from scripts/check-mac-download.sh find
 # (tests/check-mac-download.sh).
@@ -71,12 +73,15 @@ $file =~ s/\.cfg$//;
 sub put { my ($how, $f, $text) = @_; open(my $o, $how, $f) or die "$f"; print $o $text; close $o }
 put('>>', "$T/starts", "$file $ENV{HOME} $ENV{SDL_AUDIO_DRIVER} $set{s_volume}\n");
 put('>', "$T/pid", $$);
-put('>', "$T/hangs", "here\n") if $mode eq 'hang';
-exit 126 if $mode eq 'twice' && $file eq 'train';
-if ($mode =~ /^(hang|late)$/ || $mode eq 'twice' && $file =~ /^base[13]$/) { open(my $n, '+<', "$T/never"); <$n> }
+if ($mode eq 'hang') { print "R_FindImage: can't load pics/hang.pcx\n"; put('>', "$T/hangs", "here\n") }
+exit 3 if $mode eq 'twice' && $file eq 'train';
+exit 126 if $mode eq 'twice' && $file eq 'bunk1';
+if ($mode eq 'hang' || $mode eq 'late' && $file eq 'maps' || $mode eq 'twice' && $file =~ /^(base1|base3|ware1)$/) { open(my $n, '+<', "$T/never"); <$n> }
 print "Portmanbeau Quake II v1.0.0 (based on id Software's Quake II)\ncouldn't exec yq2.cfg\ncouldn't exec autoexec.cfg\n";
 my $size = $set{r_mode} != 4 ? '2560x1440' : $mode eq 'window' && $file eq 'base1' ? '1280x960' : '640x480';
-print "Metal device: Stand-in\nSetting mode $set{r_mode}: $size (vid_fullscreen $set{vid_fullscreen})\n";
+print "Metal device: Stand-in\n";
+print "Setting mode $set{r_mode}: $size (vid_fullscreen $set{vid_fullscreen})\n" if $mode ne 'wrong' || $file ne 'mintro';
+print "R_FindImage: can't load pics/window.pcx\n" if $mode eq 'window' && $file eq 'base1';
 # the game names a skin that is missing only with this setting
 my $names = $set{r_validation};
 if ($names) { -f "$data/baseq2/players/male/$_.pcx" or print "clientsR_FindImage: can't load players/male/$_.pcx\n" for 'grunt', 'grunt_i' }
@@ -120,16 +125,19 @@ sub command
 	elsif ($c eq 'save' && $here ne 'base3')
 	{
 		mkdir "$d/save"; mkdir $s;
-		put('>', "$s/server.ssv", "$map $x $yaw");
+		put('>', "$s/server.ssv", "x") if $here ne 'security';
+		put('>', "$s/at", "$map $x $yaw");
 		put('>', "$s/$map.sav", "ammo_shells\0" x $shells);
 	}
 	elsif ($c eq 'load')
 	{
 		kill 'SEGV', $$ if $here eq 'bunk1';
-		open(my $i, '<', "$s/server.ssv") or return print "Savegame not there\n";
+		open(my $i, '<', "$s/at") or return print "Savegame not there\n";
 		($map, $x, $yaw) = split ' ', <$i>;
 		$x += 500 if $here =~ /^(train|again)$/;
 		$yaw += 90 if $here eq 'jail1';
+		$map = 'jail4' if $here eq 'jail5';
+		print "R_FindImage: can't load pics/again.pcx\n" if $here eq 'again';
 	}
 	elsif ($c eq 'screenshot')
 	{
@@ -191,7 +199,7 @@ mkdir -p "$copy/lib" && mkfifo "$T/late/never" && cp scripts/check-mac-download.
 	cp scripts/lib/supervise* "$copy/lib/" && sed 's/^play maps 60$/play maps 1/' scripts/play-maps.sh > "$copy/play-maps.sh" || exit 1
 script=$copy/play-maps.sh go late &
 mkdir "$T/twice" && mkfifo "$T/twice/never" &&
-	sed 's/^	play "$m" 60$/	case $m in base[13]) play "$m" 1 ;; *) play "$m" 60 ;; esac/' scripts/play-maps.sh > "$copy/twice.sh" || exit 1
+	sed 's/^	play "$m" 60$/	case $m in base1 | base3 | ware1) play "$m" 1 ;; *) play "$m" 60 ;; esac/' scripts/play-maps.sh > "$copy/twice.sh" || exit 1
 script=$copy/twice.sh go twice &
 mkdir -p "$T/open/tmp" && chmod 777 "$T/open/tmp" && go open &
 cp -R "$T/Stand In.app" "$T/No Id.app" && plutil -replace CFBundleIdentifier -string '' "$T/No Id.app/Contents/Info.plist" || exit 1
@@ -201,13 +209,14 @@ wait
 is good 0
 [ "$(grep -c '^ok  ' "$T/good/said")" = 51 ] && ! grep '^FAIL' "$T/good/said" || bad "good: not 51 lines that are ok"
 says good "50 starts, 57 saves, 58 loads, 0 failed"
+! grep "ended early" "$T/good/said" || bad "good: it did not end early"
 [ "$(sort -u -k 2 "$T/good/starts" | wc -l | tr -d ' ')" = 1 ] &&
 	grep "^maps $T/good/tmp/play-maps\.[A-Za-z0-9]*/one dummy 0\$" "$T/good/starts" > /dev/null || bad "good: the game got another home, or is heard"
 (cd "$T/good" && find home "game folder" -exec stat -f '%N %z %m' {} +) | cmp -s - "$T/good/before" || bad "good: the person's files changed"
 [ "$(cat "$T/good/preset")" = quality ] || bad "good: the preset was not asked for"
 
 is wrong 1
-want='maps base2 base3 train bunk1 ware1 ware2 jail1 jail2 jail3 campaign again your '
+want='maps base2 base3 train bunk1 ware1 ware2 jail1 jail2 jail3 jail5 security mintro campaign again your '
 [ "$(sed -n 's/^FAIL  \([a-z0-9]*\).*/\1/p' "$T/wrong/said" | tr '\n' ' ')" = "$want" ] || bad "wrong: other lines than these are red: $want"
 says wrong "maps      the game does not have base2; the game has maps that the table of this script does not: test?; the preset was not set"
 says wrong "ok    test?     drawn, saved and loaded"
@@ -221,30 +230,41 @@ says wrong "ware2     the player did not walk away"
 says wrong "jail1     the load ended in another place"
 says wrong "jail2     the pictures are not those of a map: 1 colours"
 says wrong "jail3     there is an error in its text"
+says wrong "jail5     the load ended in another place"
+says wrong "security  the save was not written"
+says wrong "mintro    it opened no window"
 says wrong "campaign  visit 1.2 is not in base2; visit 1.6 is not in base2; no *mintro\$start behind its film; what was left in base2"
 says wrong "again     the load ended in another place"
+says wrong "  R_FindImage: can't load pics/again.pcx   (first in again, 1 times)"
 says wrong "your settings or saves, or the game folder, are not as before"
-says wrong ", 13 failed"
+says wrong ", 16 failed"
 
+early="This run ended early: your settings and saves and the game folder were not compared with before."
 is screen 1
 says screen "base1: not started: with these settings the game would fill the screen (set vid_fullscreen \"2\")"
+says screen "$early"
 [ "$(wc -l < "$T/screen/starts")" -eq 1 ] || bad "screen: the game was started again"
 
 is window 1
 says window "base1: the game was not in its window of 640x480, so no more is started: Setting mode 4: 1280x960 (vid_fullscreen 0)"
-says window "  clientsR_FindImage: can't load players/male/grunt.pcx   (first in maps, 1 times)"
+says window "  clientsR_FindImage: can't load players/male/grunt.pcx   (first in maps, 2 times)"
+says window "  R_FindImage: can't load pics/window.pcx   (first in base1, 1 times)"
+says window "$early"
 [ "$(wc -l < "$T/window/starts")" -eq 2 ] || bad "window: the game was started again"
 
 is late 1
 says late "maps      it did not end within 1 seconds; the game does not have any map"
+[ "$(wc -l < "$T/late/starts")" -eq 1 ] || bad "late: the game was started again"
 
 is twice 1
 says twice "base1     it did not end within 1 seconds"
 says twice "ok    base2 "
 says twice "base3     it did not end within 1 seconds"
-says twice "train     it could not be started, or not be ended"
-says twice "FAIL  bunk1: not started, and no other: the last two starts did not come to their end"
-[ "$(wc -l < "$T/twice/starts")" -eq 5 ] || bad "twice: other starts than maps, base1, base2, base3 and train"
+says twice "train     it ended with status 3"
+says twice "bunk1     it could not be started, or not be ended"
+says twice "ware1     it did not end within 1 seconds"
+says twice "FAIL  ware2: not started, and no other: the last two starts did not come to their end"
+[ "$(wc -l < "$T/twice/starts")" -eq 7 ] || bad "twice: other starts than maps and the first six maps"
 
 is open 2
 says open "somebody else could write to the folder for temporary files"
@@ -259,6 +279,8 @@ if read -r -t 60 _ <> "$T/hang/hangs"; then
 	wait
 	is hang 130
 	says hang Stopped.
+	says hang "  R_FindImage: can't load pics/hang.pcx   (first in maps, 1 times)"
+	says hang "$early"
 	! kill -0 "$(cat "$T/hang/pid")" 2> /dev/null || bad "hang: the game still runs"
 else
 	bad "hang: the game was not started in 60 seconds"

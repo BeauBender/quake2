@@ -27,7 +27,8 @@
 # at the settings, and starts nothing when they would fill the screen. The game
 # has a temporary folder as its home, which is removed at the end, after Ctrl-C
 # too. Of GAMEFOLDER it uses pak0 to pak2, demos/demo1.dm2 and players alone. At
-# the end it looks whether your own settings and saves and that folder are as before.
+# the end it looks whether your own settings and saves and that folder are as before;
+# when it ends early it does not, and says so.
 #
 # Exit status: 0 all was good, 1 something was not, 2 it could not start,
 # 130 stopped.
@@ -104,21 +105,34 @@ tmp=$(cd "${TMPDIR:-/tmp}" && pwd -P) && sv_parents "$tmp/x" ||
 
 # ---- the end, whatever happens --------------------------------------------
 
-work=''
-# name_faults: the lines that sound like a fault, of all starts. An early end has them too
-name_faults()
+work='' starts=0 now='' compared=''
+# faults: the lines in the text of $now, the start that ran last, that sound like a fault go into the list. 1: there is none
+faults()
 {
-	[ -s "${work:?}/faults" ] || return 0
-	echo "These lines sound like a fault, and the table in this script does not have them:"
-	awk -F '\t' '!n[$2]++ { line[++k] = $2; first[k] = $1 }
-		END { for (i = 1; i <= k; i++) printf "  %s   (first in %s, %d times)\n", line[i], first[i], n[line[i]] }' "${work:?}/faults"
+	grep -siE "$words" "$log" | grep -vFf "${work:?}/harmless" > "${work:?}/new" || return 1
+	sed "s/^/$now	/" "${work:?}/new" >> "${work:?}/faults"
+}
+# report: the last lines of a run, also of one that ends early, in the middle of a start
+report()
+{
+	[ -z "$now" ] || faults
+	if [ -s "${work:?}/faults" ]; then
+		echo "These lines sound like a fault, and the table in this script does not have them:"
+		awk -F '\t' '!n[$2]++ { line[++k] = $2; first[k] = $1 }
+			END { for (i = 1; i <= k; i++) printf "  %s   (first in %s, %d times)\n", line[i], first[i], n[line[i]] }' "${work:?}/faults"
+	fi
+	if [ -n "$compared" ]; then
+		echo "$starts starts, $saves saves, $loads loads, $failed failed, $(((SECONDS + 30) / 60)) minutes"
+	else
+		echo "This run ended early: your settings and saves and the game folder were not compared with before."
+	fi
 }
 finish()
 {
 	trap : HUP INT TERM PIPE
 	[ -n "$work" ] || return 0
 	sv_stop
-	(trap '' HUP INT TERM PIPE; name_faults >&3; rm -rf "${work:?}")
+	(trap '' HUP INT TERM PIPE; [ "$starts" = 0 ] || report >&3 2> /dev/null; rm -rf "${work:?}")
 }
 _ok=0
 trap '_rc=$?; finish; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
@@ -133,7 +147,7 @@ printf '%s\n' "$harmless" | cut -d '|' -f 1 | { [ -L "$work/data/baseq2/players"
 
 # ---- one start, and what is read out of it --------------------------------
 
-starts=0 saves=0 loads=0 failed=0 late=0 bad=''
+saves=0 loads=0 failed=0 late=0 bad=''
 # play NAME SECONDS: one start, with the commands of NAME.cfg. $log has its text
 play()
 {
@@ -144,7 +158,7 @@ play()
 		echo "FAIL  $1: not started: with these settings the game would fill the screen (${w:-no vid_fullscreen})"
 		exit 1
 	fi
-	log=$work/$1.log ended='' starts=$((starts + 1)) late=$((late + 1))
+	log=$work/$1.log now=$1 ended='' starts=$((starts + 1)) late=$((late + 1))
 	sv_run --timeout "$2" --grace 5 --name quake2 -- \
 		env -i PATH="$PATH" HOME="$work/one" CFFIXED_USER_HOME="$work/one" TMPDIR="$work" SDL_AUDIO_DRIVER=dummy \
 		"$app" -datadir "$work/data" +set vid_fullscreen 0 +set r_mode 4 +set s_volume 0 +set ogg_volume 0 \
@@ -208,10 +222,8 @@ saved_and_loaded()
 verdict()
 {
 	clean_end || bad="; $ended$bad"
-	if grep -iE "$words" "$log" | grep -vFf "$work/harmless" > "$work/new"; then
-		bad="$bad; a line sounds like a fault: see the end"
-		sed "s/^/$1	/" "$work/new" >> "$work/faults"
-	fi
+	! faults || bad="$bad; a line sounds like a fault: see the end"
+	now=''
 	if [ -z "$bad" ]; then
 		printf 'ok    %-9s %s\n' "$1" "$2"
 	else
@@ -342,9 +354,7 @@ else
 	echo "FAIL  your settings or saves, or the game folder, are not as before: $(diff "$work/before" "$work/after" | sed -n 2p)"
 	failed=$((failed + 1))
 fi
-name_faults
-: > "$work/faults" # they were named
-echo "$starts starts, $saves saves, $loads loads, $failed failed, $(((SECONDS + 30) / 60)) minutes"
+compared=1
 [ "$failed" = 0 ] || exit 1
 _ok=1
 exit 0
