@@ -1045,11 +1045,19 @@ the most important looks come first. With `--questions` a person also plays twic
 says how picture, sound and input were, about five minutes before the speed
 tests. A second run beside it is refused.
 
-A test that fails is written down, and the next one starts. One exception: when the
-first speed test cannot run, twice, the others are left out, unless the Mac was only
-busy. A look is `PASS` only with the result files of its three runs, each with a
-frame rate. The power is asked for before and after each look: on the battery it is no
-result, and the next look waits for the plug. `summary.txt` also says whether Low Power
+A test that fails is written down, and the next one starts. A look is `PASS` only with
+the result files of its three runs, each with a frame rate. The power is asked for
+before and after each look: on the battery it is no result, and the next look waits for
+the plug. Looks are left out, and `summary.txt` says so and why:
+
+* all of them, when the game does not build, or does not say in full screen which size
+  it draws;
+* the others, when one cannot run, twice, or is too slow for its time limit, and none
+  before it gave a result. A Mac that was only busy, or on its battery, is no such case;
+* those that are left when the minutes are over, also while it waits for the plug.
+
+On a display without extra pixels the looks that would be the same twice are not in the
+list. `summary.txt` also says whether Low Power
 Mode was on, and marks the looks that had it. The checksum of the image is printed, not
 compared: a sum made on the same Mac would prove nothing.
 

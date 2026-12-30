@@ -1108,11 +1108,11 @@ was built: no animated lightstyle and no dynamic light), `gl_zfix` and
 game has) is blended at a quarter, without its lightmap.
 
 A line that only reports what this renderer does (the ray-traced sun's
-for a map, a model's MD5, HDR turned on) is in the console, on the
-terminal and in `qconsole.log`, and is not drawn over the game. The answer
-to a command, what a setting such as `metal_stats` prints, and a line that
-says that something you set is not done here are drawn, as every other line
-of the console is.
+for a map, a model's MD5 or that it is drawn from its MD2, HDR turned on) is
+in the console, on the terminal and in `qconsole.log`, and is not drawn over
+the game. The answer to a command, what a setting such as `metal_stats` prints,
+and a line that says that something else you set is not done here are drawn, as
+every other line of the console is.
 
 * **metal_stats**: When set to `1`, the Metal renderer prints one line
   per screenshot (so per frame the pin harness captures) and one at

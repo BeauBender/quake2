@@ -218,7 +218,9 @@ an M1 Pro too, the speed is a guess, meant to be cautious, until you
 measure your own device (below). The line says which of the two it is
 ("speed guessed" or "speed measured"). A speed that an older version measured
 no longer counts, since it was too high on a small screen: measure the device
-again. The list of the
+again. The M1 Max comes with 24 or with 32 GPU cores, and it was not recorded
+which one was measured. When a preset is slower on your Mac than it says, choose
+"measure speed" (below). The list of the
 looks is in [the cvar list](040_cvarlist.md), at `vid_preset_saved`.
 
 A preset keeps the look it had when you chose it. When the window or the
