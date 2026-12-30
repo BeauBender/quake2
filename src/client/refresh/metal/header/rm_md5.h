@@ -85,6 +85,15 @@ rm_md5_why_t rm_md5_file_why(long len, rm_md5_why_t none);
 int rm_md5_skin_path(const char *md2, const char *skin, const char *ext, char *out, size_t size);
 
 /*
+ * The image file of an MD2 skin in the md5 directory: the first that has()
+ * knows of rm_md5_skin_path's names with ".png" and ".tga". The two skins
+ * of the tank commander are looked for as the re-release's "cskin" and
+ * "cpain" first, and under their own last part ("skin", "pain") when it
+ * has neither file. 1 when there is one; 0 (out empty) when not.
+ */
+int rm_md5_skin_file(const char *md2, const char *skin, int (*has)(const char *name), char *out, size_t size);
+
+/*
  * Whether a parsed and paired model and animation can stand for an MD2
  * of md2_frames frames in one alias draw of at most vcap vertices and
  * icap indices (and 65535 vertices, the 16-bit index): RM_MD5_EMPTY,
