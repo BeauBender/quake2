@@ -143,11 +143,11 @@ Expected(const gfxrounds_t *in, const gfxtimes_t *t, int look, int hdr)
 		{
 			continue;
 		}
-		if (d <= x && (!lo || d > Drawn(lo->look) || (d == Drawn(lo->look) && !e->hdr == !hdr)))
+		if (d <= x && (!lo || d > Drawn(lo->look)))
 		{
 			lo = e;
 		}
-		if (d >= x && (!hi || d < Drawn(hi->look) || (d == Drawn(hi->look) && !e->hdr == !hdr)))
+		if (d >= x && (!hi || d < Drawn(hi->look)))
 		{
 			hi = e;
 		}
@@ -208,7 +208,7 @@ BestHeld(const gfxrounds_t *in, const gfxtimes_t *t, int p)
 {
 	for (int look = 0; look < Last(); look++)
 	{
-		if (Runs(in, look) && Verdict(in, t, look, p) == HELD)
+		if (Verdict(in, t, look, p) == HELD)
 		{
 			return look;
 		}

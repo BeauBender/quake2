@@ -609,6 +609,76 @@ TEST(gfxrounds_the_look_in_use_is_timed)
 	}
 }
 
+/* and not where a better one held, which is the answer then */
+TEST(gfxrounds_the_look_in_use_is_not_timed_for_nothing)
+{
+	play_t g;
+
+	SmallM6(&g, UNKNOWN_GPU, 0, VIDGFX_BALANCED, E_23);
+	while (Round(&g))
+	{
+		T_CHECK(g.t.t[g.t.n - 1].look != E_23);
+	}
+	T_EQ_INT(GfxRounds_Change(&g.in, &g.t), E_FULL);
+}
+
+/* Quality with HDR after a round without it: only where half of the time is left */
+TEST(gfxrounds_hdr_needs_half_of_the_time_until_it_is_timed)
+{
+	play_t g;
+
+	for (int slow = 0; slow < 2; slow++)
+	{
+		const gfxtimes_t t = Given(5120, 2880, (const double[][3]){ { E_HALF, 0, slow ? 16.667 : 16.666 }, { -1 } });
+
+		Start(&g, UNKNOWN_GPU, 5120, 2880, ALL_RUN, 1, VIDGFX_CUSTOM, -1);
+		T_EQ_INT(GfxRounds_Look(&g.in, &t, VIDGFX_QUALITY), slow ? STOCK : E_HALF);
+		g.in.hdr = 0;
+		T_EQ_INT(GfxRounds_Look(&g.in, &t, VIDGFX_QUALITY), E_HALF);
+	}
+}
+
+/* what is expected: a chip without ray tracing in hardware loses more with Ray traced (TASK401.md), so the M1 Max does
+   not try it at 1920x1080, where the other looks alone would say 32 ms; and a look that could not be timed says nothing */
+TEST(gfxrounds_what_is_expected_of_a_look)
+{
+	const device_t *m1 = &devices[1];
+	play_t g;
+
+	Start(&g, m1->gpu, 1920, 1080, ALL_RUN, 1, VIDGFX_CUSTOM, -1);
+	Times(&g, m1, 1920.0 * 1080 / (m1->w * m1->h));
+	while (Round(&g))
+	{
+		T_CHECK(!AllLight(g.t.t[g.t.n - 1].look));
+	}
+	T_CHECK(g.in.rounds > 0);
+
+	for (int hdr = 0; hdr < 2; hdr++)
+	{
+		Start(&g, "10 Apple M6", 5120, 2880, ALL_RUN, hdr, VIDGFX_CUSTOM, -1);
+		Times(&g, &devices[0], 1);
+		g.broken = 1 << E_HALF;
+		while (Round(&g))
+		{
+		}
+		T_CHECK(g.played == 2 && g.t.t[1].look == E_FULL);
+	}
+
+	{
+		/* the timed looks next to it count, in whatever order they came: 14.4 ms for 2/3 and 12.3 for 3/4, where the
+		   ones farther away would say 17.3 and 17.6 of the 16.7 */
+		const gfxtimes_t above = Given(5120, 2880, (const double[][3]){ { E_HALF, 0, 10 }, { E_34, 0, 17 },
+			{ E_FULL, 0, 36 }, { -1 } });
+		const gfxtimes_t below = Given(5120, 2880, (const double[][3]){ { E_23, 0, 10 }, { E_HALF, 0, 12 },
+			{ E_FULL, 0, 17 }, { -1 } });
+		int hdr;
+
+		Start(&g, UNKNOWN_GPU, 5120, 2880, ALL_RUN, 0, VIDGFX_BALANCED, STOCK);
+		T_EQ_INT(GfxRounds_Next(&g.in, &above, &hdr), E_23);
+		T_EQ_INT(GfxRounds_Next(&g.in, &below, &hdr), E_34);
+	}
+}
+
 /* the times at another size of the output: they follow the pixels */
 TEST(gfxrounds_another_output_takes_the_times_by_its_pixels)
 {
