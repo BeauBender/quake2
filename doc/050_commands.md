@@ -592,6 +592,10 @@ before.
   versions, twice or four times the size, of the world textures, the
   faces of the skies and the model and player skin images of the game
   data into the write directory, where `r_retexturing 1` loads them.
+  A sky is made from its `.tga`, the full-colour file that the game draws,
+  and from the `.pcx` with 256 colours where no `.tga` can be read. Skies
+  that an earlier version made, all from the `.pcx`, are replaced with
+  `force`, or by deleting them first.
   The backend is `scale2x` (the default: pixel-art edges, no new
   colour) or, on macOS, `metalfx` (MetalFX's spatial scaler) or `vt`
   (VideoToolbox's machine-learning super-resolution scaler, macOS 26 or

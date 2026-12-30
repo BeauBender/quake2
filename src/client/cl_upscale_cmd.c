@@ -19,7 +19,8 @@
  *
  * upscale_textures <2|4> [scale2x|metalfx|vt] [force]: writes 2x or 4x PNG
  * versions of the
- * world textures (textures/ .wal), the sky faces (env/ .pcx) and the
+ * world textures (textures/ .wal), the sky faces (env/ .tga, which the
+ * game draws, else .pcx; FIX562) and the
  * model and player skins (models/ and players/ .pcx, not the players'
  * _i.pcx icons) of the player's own data into the write directory,
  * FS_Gamedir(), under the same names with .png, where r_retexturing
@@ -54,6 +55,7 @@
 #include "header/upscale_metalfx.h"
 #include "header/upscale_vt.h"
 #include "refresh/files/imgdecode.h"
+#include "refresh/files/skyorder.h"
 
 #ifdef __APPLE__
 #include <TargetConditionals.h>
@@ -159,7 +161,7 @@ CL_UpscaleVTEnd(void)
 #endif
 
 /*
- * Every name with the extension ext in dir and the directories below
+ * Every name with an extension of kind in its directory and the ones below
  * it, from the paks and the loose files of every search path, into
  * files (once each). The listing is bounded: UPSCALE_MAX_DIRS
  * directories, UPSCALE_MAX_FILES names; n->cut is set when it stops at
@@ -167,35 +169,39 @@ CL_UpscaleVTEnd(void)
  * n->baddirs.
  */
 static void
-CL_UpscaleList(const char *dir, const char *ext, strlist_t *files,
+CL_UpscaleList(const upscale_kind_t *kind, strlist_t *files,
 		upscale_count_t *n)
 {
+	const char *const exts[] = { kind->ext, kind->full };
 	strlist_t dirs;
 	int d;
 
 	StrList_Init(&dirs, 0);
-	StrList_Append(&dirs, dir);
+	StrList_Append(&dirs, kind->dir);
 
 	/* CL_UpscaleListAdd keeps dirs.num at most UPSCALE_MAX_DIRS */
 	for (d = 0; d < dirs.num; d++)
 	{
 		char pattern[MAX_OSPATH];
 		strlist_t found;
-		int i;
+		int i, e;
 
-		/* in a pak the star also matches '/': everything below */
-		Com_sprintf(pattern, sizeof(pattern), "%s/*.%s", dirs.data[d], ext);
-		found = FS_ListFiles2(pattern, 0, SFF_SUBDIR);
-
-		for (i = 0; i < found.num; i++)
+		for (e = 0; (e < (int)ARRLEN(exts)) && exts[e]; e++)
 		{
-			if (!CL_UpscaleListAdd(files, found.data[i], UPSCALE_MAX_FILES, &n->cut))
-			{
-				break;
-			}
-		}
+			/* in a pak the star also matches '/': everything below */
+			Com_sprintf(pattern, sizeof(pattern), "%s/*.%s", dirs.data[d], exts[e]);
+			found = FS_ListFiles2(pattern, 0, SFF_SUBDIR);
 
-		StrList_Free(&found);
+			for (i = 0; i < found.num; i++)
+			{
+				if (!CL_UpscaleListAdd(files, found.data[i], UPSCALE_MAX_FILES, &n->cut))
+				{
+					break;
+				}
+			}
+
+			StrList_Free(&found);
+		}
 
 		/* loose directories are listed one level at a time */
 		Com_sprintf(pattern, sizeof(pattern), "%s/*", dirs.data[d]);
@@ -281,6 +287,90 @@ CL_UpscaleLoad(const char *name, int wal, int *w, int *h, int *refused)
 	return idx;
 }
 
+/*
+ * The first size bytes of the file name into head, zeros after its end: the
+ * file's length, 0 when it cannot be read.
+ */
+static int
+CL_UpscaleReadHead(const char *name, unsigned char *head, int size)
+{
+	fileHandle_t f = 0;
+	int len;
+
+	memset(head, 0, size);
+	len = FS_FOpenFile(name, &f, false);
+
+	if (!f)
+	{
+		return 0;
+	}
+
+	if ((len <= 0) || (FS_Read(head, (len < size) ? len : size, f) <= 0))
+	{
+		len = 0;
+	}
+
+	FS_FCloseFile(f);
+
+	return len;
+}
+
+/*
+ * The size a .tga's header gives: 0 when the decoder refuses the file for
+ * what the header says, or for its length, so that it is not loaded for that.
+ */
+static int
+CL_UpscaleFullSize(const char *name, int *w, int *h)
+{
+	unsigned char head[18];
+	int len = CL_UpscaleReadHead(name, head, sizeof(head));
+
+	return IMGDEC_FileSizeOk((size_t)len, IMGDEC_MAX_FILE) &&
+		!IMGDEC_TgaLayoutRefused(head, (size_t)len) &&
+		SkyOrder_TgaSize(head, (size_t)len, w, h) &&
+		IMGDEC_AreaOk((size_t)*w, (size_t)*h, IMGDEC_MAX_AREA);
+}
+
+/*
+ * The RGBA8 texels of the .tga name, w by h, as the client's image loader
+ * reads it. NULL when it cannot be decoded, whatever size its header gives,
+ * and, with *refused set, when it decodes, so that the game draws it, but is
+ * larger than what is scaled. Such a file is decoded to tell the two apart.
+ */
+static unsigned char *
+CL_UpscaleLoadFull(const char *name, int *w, int *h, int *refused)
+{
+	char path[MAX_QPATH];
+	byte *pic = NULL;
+	int pw = 0, ph = 0, bits = 0;
+
+	*refused = 0;
+
+	if (!CL_UpscaleFullSize(name, w, h))
+	{
+		return NULL;
+	}
+
+	Q_strlcpy(path, name, sizeof(path));
+	SCR_LoadImageWithPalette(path, &pic, NULL, &pw, &ph, &bits);
+
+	/* what the header said */
+	if (pic && ((bits != 32) || (pw != *w) || (ph != *h)))
+	{
+		free(pic);
+		pic = NULL;
+	}
+
+	if (pic && !CL_UpscaleSizeOk(*w, *h))
+	{
+		free(pic);
+		pic = NULL;
+		*refused = 1;
+	}
+
+	return pic;
+}
+
 /* one source and what is needed to scale it: the steps' context */
 typedef struct
 {
@@ -326,34 +416,63 @@ CL_UpscaleStepGit(void *ctx, const char *path)
 	return CL_UpscalePathInGitTree(((upscale_job_t *)ctx)->git, path);
 }
 
+/* what scales RGBA texels for a backend */
+static upscale_scaler_t
+CL_UpscaleScaler(upscale_backend_t backend)
+{
+	switch (backend)
+	{
+		case UPSCALE_VT:
+			return CL_UpscaleVTScale;
+		case UPSCALE_METALFX:
+			return CL_UpscaleMetalFXScale;
+		default:
+			return CL_UpscaleScale2xRGBA;
+	}
+}
+
 /* the source loaded, scaled and encoded as a PNG */
 static upscale_outcome_t
 CL_UpscaleStepMake(void *ctx, unsigned char **png, size_t *pnglen)
 {
 	const upscale_job_t *job = ctx;
-	unsigned char *idx, *big, *rgba = NULL;
+	char name[MAX_QPATH];
+	unsigned char *idx = NULL, *full = NULL, *big, *rgba = NULL;
 	int w = 0, h = 0, refused = 0, factor = job->factor;
 
-	idx = CL_UpscaleLoad(job->name, job->kind->wal, &w, &h, &refused);
+	/* the game draws this one, and the other where it does not decode */
+	if (job->kind->full && CL_UpscaleWithExt(job->name, job->kind->full, name, sizeof(name)))
+	{
+		full = CL_UpscaleLoadFull(name, &w, &h, &refused);
+	}
 
-	if (!idx)
+	if (!full && !refused && CL_UpscaleWithExt(job->name, job->kind->ext, name, sizeof(name)))
+	{
+		idx = CL_UpscaleLoad(name, job->kind->wal, &w, &h, &refused);
+	}
+
+	if (!full && !idx)
 	{
 		Com_DPrintf("upscale_textures: %s %s\n", refused ? "refused size of" :
 			"cannot read", job->name);
 		return refused ? UPSCALE_REFUSED : UPSCALE_FAILED;
 	}
 
-	if (job->kind->skin)
+	if (idx && job->kind->skin)
 	{
 		CL_UpscaleFloodFillSkin(idx, w, h, job->table);
 	}
 
-	if (CL_UpscaleBackendRGBA(job->backend))
+	if (full)
+	{
+		rgba = CL_UpscaleFull(full, w, h, factor, CL_UpscaleScaler(job->backend), NULL);
+		free(full);
+	}
+	else if (CL_UpscaleBackendRGBA(job->backend))
 	{
 		/* the RGBA padded, scaled in one pass, cropped, its alpha from the indices */
 		rgba = CL_UpscaleRGBA(idx, w, h, factor, job->kind->wrap, job->table,
-			(job->backend == UPSCALE_VT) ? CL_UpscaleVTScale :
-			CL_UpscaleMetalFXScale, NULL);
+			CL_UpscaleScaler(job->backend), NULL);
 		free(idx);
 	}
 	else
@@ -637,15 +756,18 @@ CL_UpscaleSources(strlist_t *sources, upscale_count_t *n)
 	for (k = 0; k < UPSCALE_KINDS; k++)
 	{
 		const upscale_kind_t *kind = CL_UpscaleKind(k);
+		const int first = sources->num;
 		strlist_t files;
 		int i;
 
 		StrList_Init(&files, 0);
-		CL_UpscaleList(kind->dir, kind->ext, &files, n);
+		CL_UpscaleList(kind, &files, n);
 
 		for (i = 0; i < files.num; i++)
 		{
-			if (CL_UpscaleIsSource(kind, files.data[i]))
+			/* a face that has both files is one source */
+			if (CL_UpscaleIsSource(kind, files.data[i]) &&
+				!(kind->full && CL_UpscaleListed(sources, first, files.data[i])))
 			{
 				StrList_Append(sources, files.data[i]);
 			}
@@ -855,52 +977,21 @@ CL_UpscaleProgress(char *out, size_t size)
 }
 
 /*
- * The size of the source name from its header, checked as the run's load
- * checks it (CL_UpscaleWalPixels, CL_UpscalePcxSize): 1 with w and h; 0
+ * The size of the .wal or .pcx name from its header, checked as the run's
+ * load checks it (CL_UpscaleWalPixels, CL_UpscalePcxSize): 1 with w and h; 0
  * when the run refuses it or it cannot be opened. Only the header is
  * read: both checks look at the header alone and at the file's length,
  * which is passed whole.
  */
 static int
-CL_UpscaleSourceSize(const char *name, int *w, int *h)
+CL_UpscaleSourceSize(const char *name, int wal, int *w, int *h)
 {
 	unsigned char head[sizeof(miptex_t) + sizeof(pcx_t)];
-	fileHandle_t f;
+	int len = CL_UpscaleReadHead(name, head, sizeof(head));
 	size_t ofs;
-	int len, k, ok = 0;
 
-	for (k = 0; k < UPSCALE_KINDS; k++)
-	{
-		if (CL_UpscaleIsSource(CL_UpscaleKind(k), name))
-		{
-			break;
-		}
-	}
-
-	len = FS_FOpenFile(name, &f, false);
-
-	if ((k == UPSCALE_KINDS) || (len <= 0) || !f)
-	{
-		if (f)
-		{
-			FS_FCloseFile(f);
-		}
-
-		return 0;
-	}
-
-	memset(head, 0, sizeof(head));
-
-	if (FS_Read(head, (len < (int)sizeof(head)) ? len : (int)sizeof(head), f) > 0)
-	{
-		ok = CL_UpscaleKind(k)->wal ?
-			CL_UpscaleWalPixels(head, (size_t)len, w, h, &ofs) :
-			CL_UpscalePcxSize(head, (size_t)len, w, h);
-	}
-
-	FS_FCloseFile(f);
-
-	return ok;
+	return wal ? CL_UpscaleWalPixels(head, (size_t)len, w, h, &ofs) :
+		CL_UpscalePcxSize(head, (size_t)len, w, h);
 }
 
 /*
@@ -924,6 +1015,46 @@ CL_UpscalePlanBytes(int w, int h, int factor, unsigned long long block)
 	unsigned long long most = raw + raw / 256 + 1024;
 
 	return (most + block - 1) / block * block;
+}
+
+/*
+ * CL_UpscalePlanBytes of the source name: 0 when its files' headers tell that
+ * the run writes nothing for it
+ */
+static unsigned long long
+CL_UpscaleSourceBytes(const char *name, int factor, unsigned long long block)
+{
+	const upscale_kind_t *kind = NULL;
+	unsigned long long bytes = 0, other;
+	char file[MAX_QPATH];
+	int k, w, h;
+
+	for (k = 0; (k < UPSCALE_KINDS) && !kind; k++)
+	{
+		kind = CL_UpscaleIsSource(CL_UpscaleKind(k), name) ? CL_UpscaleKind(k) : NULL;
+	}
+
+	if (!kind)
+	{
+		return 0;
+	}
+
+	if (kind->full && CL_UpscaleWithExt(name, kind->full, file, sizeof(file)) &&
+		CL_UpscaleFullSize(file, &w, &h) && CL_UpscaleSizeOk(w, h))
+	{
+		bytes = CL_UpscalePlanBytes(w, h, factor, block);
+	}
+
+	/* it can still fail to decode, too large or not, and give way to the
+	   other: room for either */
+	if (CL_UpscaleWithExt(name, kind->ext, file, sizeof(file)) &&
+		CL_UpscaleSourceSize(file, kind->wal, &w, &h))
+	{
+		other = CL_UpscalePlanBytes(w, h, factor, block);
+		bytes = (other > bytes) ? other : bytes;
+	}
+
+	return bytes;
 }
 
 int
@@ -966,7 +1097,6 @@ CL_UpscalePlan(int factor, int force, upscale_plan_t *plan)
 	{
 		char outname[MAX_QPATH], path[MAX_OSPATH];
 		upscale_action_t action;
-		int w, h;
 
 		/* as CL_UpscaleOne names it: a name it refuses is counted, no bytes */
 		if (!CL_UpscaleOutName(sources.data[i], outname, sizeof(outname)) ||
@@ -987,10 +1117,9 @@ CL_UpscalePlan(int factor, int force, upscale_plan_t *plan)
 		plan->files++;
 
 		/* a source the run's load refuses writes nothing */
-		if ((action == UPSCALE_WRITE) &&
-			CL_UpscaleSourceSize(sources.data[i], &w, &h))
+		if (action == UPSCALE_WRITE)
 		{
-			plan->bytes += CL_UpscalePlanBytes(w, h, factor, block);
+			plan->bytes += CL_UpscaleSourceBytes(sources.data[i], factor, block);
 		}
 	}
 

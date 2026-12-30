@@ -9,7 +9,8 @@
  * =======================================================================
  *
  * The upscale_textures command (src/client/cl_upscale_cmd.c, included
- * whole; its image, MetalFX and VideoToolbox calls are stubbed here) when
+ * whole; its PNG encoder, MetalFX and VideoToolbox calls are stubbed here;
+ * the decoder is the client's own, cl_image.c and ImageIO) when
  * something that is not a directory holds the name of a directory it
  * writes into (FIX257): the file fails, the engine goes on and nothing
  * the run made is left. And a server's download that puts such a file
@@ -26,6 +27,8 @@
 #include <unistd.h>
 
 #include "test.h"
+/* the encoder alone is the stub below: the decoder of the same file is linked */
+#define IMGDEC_EncodePNG upc_encode_png
 #include "../../src/client/cl_upscale_cmd.c"
 #include "../../src/client/header/md5import.h"
 #include "../../src/client/menu/header/vidrules.h"
@@ -70,25 +73,25 @@ upc_png_stored(size_t w, size_t h)
 	return 8 + 25 + 13 + (12 + 68) + z + 12 * ((z + 8191) / 8192) + 12;
 }
 
-void
-SCR_LoadImageWithPalette(char *filename, byte **pic, byte **palette,
-		int *width, int *height, int *bits)
-{
-	(void)filename;
-	(void)width;
-	(void)height;
-	(void)bits;
-	*pic = NULL;
-	*palette = NULL;
-}
+/* what the last PNG was made of: its size, and its colour when it has one alone */
+static int upc_seen_w, upc_seen_h, upc_seen_plain;
+static byte upc_seen[4];
 
 imgdec_result_t
-IMGDEC_EncodePNG(const unsigned char *rgba, size_t width, size_t height,
+upc_encode_png(const unsigned char *rgba, size_t width, size_t height,
 		unsigned char **out, size_t *outlen)
 {
-	size_t len = upc_encode_stored ? upc_png_stored(width, height) : 4;
+	size_t len = upc_encode_stored ? upc_png_stored(width, height) : 4, i;
 
-	(void)rgba;
+	upc_seen_w = (int)width;
+	upc_seen_h = (int)height;
+	upc_seen_plain = 1;
+	memcpy(upc_seen, rgba, 4);
+
+	for (i = 1; i < width * height; i++)
+	{
+		upc_seen_plain &= !memcmp(rgba + 4 * i, upc_seen, 4);
+	}
 
 	if (upc_encode_error)
 	{
@@ -109,11 +112,36 @@ IMGDEC_EncodePNG(const unsigned char *rgba, size_t width, size_t height,
 }
 
 #if defined(__APPLE__) && TARGET_OS_OSX
+/* 1: metalfx and vt start, and scale with nearest neighbour, alpha 255 */
+static int upc_scaler;
+
+/* the passes of metalfx and of vt since a test set them to 0 */
+static int upc_scaled, upc_scaled_vt;
+
 int
 CL_UpscaleMetalFXBegin(char *reason, size_t size)
 {
 	Q_strlcpy(reason, "stub", size);
-	return 0;
+	return upc_scaler;
+}
+
+static int
+upc_nearest(const unsigned char *in, int iw, int ih, unsigned char *out, int ow, int oh)
+{
+	int x, y;
+
+	for (y = 0; upc_scaler && (y < oh); y++)
+	{
+		for (x = 0; x < ow; x++)
+		{
+			unsigned char *o = out + ((size_t)y * ow + x) * 4;
+
+			memcpy(o, in + ((size_t)(y * ih / oh) * iw + x * iw / ow) * 4, 3);
+			o[3] = 255;
+		}
+	}
+
+	return upc_scaler;
 }
 
 int
@@ -121,13 +149,9 @@ CL_UpscaleMetalFXScale(void *ctx, const unsigned char *in, int iw, int ih,
 		unsigned char *out, int ow, int oh)
 {
 	(void)ctx;
-	(void)in;
-	(void)iw;
-	(void)ih;
-	(void)out;
-	(void)ow;
-	(void)oh;
-	return 0;
+	upc_scaled += upc_scaler;
+
+	return upc_nearest(in, iw, ih, out, ow, oh);
 }
 
 void
@@ -150,14 +174,17 @@ CL_UpscaleVTBegin(int factor, char *reason, size_t size)
 {
 	(void)factor;
 	Q_strlcpy(reason, "stub", size);
-	return 0;
+	return upc_scaler;
 }
 
 int
 CL_UpscaleVTScale(void *ctx, const unsigned char *in, int iw, int ih,
 		unsigned char *out, int ow, int oh)
 {
-	return CL_UpscaleMetalFXScale(ctx, in, iw, ih, out, ow, oh);
+	(void)ctx;
+	upc_scaled_vt += upc_scaler;
+
+	return upc_nearest(in, iw, ih, out, ow, oh);
 }
 
 void
@@ -1277,6 +1304,354 @@ TEST(upscale_cmd_plan_counts_refused)
 	T_CHECK(plan.bytes >= upscale_run.n.bytes);
 
 	upc_done();
+}
+
+/* ---- the skies, each there as a .tga and as a .pcx (FIX562) ---- */
+
+/* the 24-bit file's colour, and the one the 256-colour file has by its index 1 */
+static const byte sky_full[4] = { 10, 200, 30, 255 };
+static const byte sky_index[4] = { 180, 20, 60, 255 };
+
+/* what is wrong with a .tga: SKY_LARGE and those after it are larger than what is scaled */
+enum { SKY_GOOD, SKY_CUT, SKY_KIND, SKY_LARGE, SKY_LARGE_CUT, SKY_LARGE_KIND, SKY_AREA };
+
+typedef struct
+{
+	const char *name;
+	int side;	/* of the picture, which is a square */
+	int bad;	/* SKY_*, for a .tga */
+} skyfile_t;
+
+/* a 24-bit .tga of one colour, or a bad one, into out: its length */
+static size_t
+sky_tga(const skyfile_t *f, byte *out)
+{
+	/* one row more than the largest side, a pixel wide, is large enough to refuse */
+	int w = (f->bad >= SKY_LARGE) ? 1 : f->side, h = (f->bad >= SKY_LARGE) ? UPSCALE_MAX_SIDE + 1 : f->side;
+	size_t len = 18, i;
+
+	/* one row more than the decoder takes, without its pixels */
+	if (f->bad == SKY_AREA)
+	{
+		w = IMGDEC_MAX_SIDE;
+		h = (int)(IMGDEC_MAX_AREA / IMGDEC_MAX_SIDE) + 1;
+	}
+
+	memset(out, 0, 18);
+	out[2] = 2;	/* true colour, not run-length */
+	out[12] = w & 255;
+	out[13] = w >> 8;
+	out[14] = h & 255;
+	out[15] = h >> 8;
+	out[16] = (f->bad == SKY_KIND) ? 15 : 24;
+
+	/* the other kind that the decoder refuses: a colour map that is not 24-bit */
+	if (f->bad == SKY_LARGE_KIND)
+	{
+		out[1] = out[2] = 1;
+		out[7] = 32;
+	}
+
+	for (i = 0; (i < (size_t)w * h) && (f->bad != SKY_AREA); i++)
+	{
+		out[len++] = sky_full[2];
+		out[len++] = sky_full[1];
+		out[len++] = sky_full[0];
+	}
+
+	return ((f->bad == SKY_CUT) || (f->bad == SKY_LARGE_CUT)) ? 18 + (len - 18) / 2 : len;
+}
+
+/* a .pcx of index 1 alone, with the palette that makes it sky_index */
+static size_t
+sky_pcx(const skyfile_t *f, byte *out)
+{
+	size_t len = offsetof(pcx_t, data);
+	pcx_t pcx;
+
+	memset(&pcx, 0, sizeof(pcx));
+	pcx.manufacturer = 10;
+	pcx.version = 5;
+	pcx.encoding = 1;
+	pcx.bits_per_pixel = 8;
+	pcx.xmax = LittleShort(f->side - 1);
+	pcx.ymax = LittleShort(f->side - 1);
+	pcx.color_planes = 1;
+	pcx.bytes_per_line = LittleShort(f->side);
+	memcpy(out, &pcx, len);
+	memset(out + len, 1, (size_t)f->side * f->side);
+	len += (size_t)f->side * f->side;
+	out[len++] = 12;
+	memset(out + len, 0, 768);
+	memcpy(out + len + 3, sky_index, 3);
+
+	return len + 768;
+}
+
+/*
+ * A game directory name to write into, and a mod of the same name whose pak
+ * holds the palette and the n files: the run finds these alone.
+ */
+static void
+sky_game(const char *name, const skyfile_t *files, int n)
+{
+	static byte pak[1 << 16];
+	char dir[MAX_QPATH];	/* name can be va's */
+	const skyfile_t colormap = { "pics/colormap.pcx", 4, SKY_GOOD };
+	size_t len = 12, table = sizeof(pak) - 64 * (n + 1);
+	int i;
+
+	Q_strlcpy(dir, name, sizeof(dir));
+	upc_game(dir);
+	unlink(va("%s/data/baseq2/textures/fix257/sub/a.wal", t_tmpdir()));
+	memset(pak, 0, sizeof(pak));
+	memcpy(pak, "PACK", 4);
+	*(int *)(pak + 4) = LittleLong((int)table);
+	*(int *)(pak + 8) = LittleLong(64 * (n + 1));
+
+	for (i = 0; i <= n; i++)
+	{
+		const skyfile_t *f = (i < n) ? &files[i] : &colormap;
+		byte *entry = pak + table + 64 * i;
+		size_t size = !Q_stricmp(COM_FileExtension(f->name), "tga") ? sky_tga(f, pak + len) : sky_pcx(f, pak + len);
+
+		Q_strlcpy((char *)entry, f->name, 56);
+		*(int *)(entry + 56) = LittleLong((int)len);
+		*(int *)(entry + 60) = LittleLong((int)size);
+		len += size;
+		T_REQUIRE(len <= table);
+	}
+
+	t_write_file(va("data/%s/pak0.pak", dir), pak, sizeof(pak));
+	FS_BuildGameSpecificSearchPath(dir);
+	snprintf(fs_gamedir, MAX_OSPATH, "%s/%s", t_tmpdir(), dir);
+	memset(upc_seen, 0, sizeof(upc_seen));
+	upc_seen_w = upc_seen_h = upc_seen_plain = 0;
+}
+
+/* line run to its end: the counts of its summary, which make up the total */
+static void
+sky_run(const char *line, int written, int skipped, int refused, int failed)
+{
+	char text[64];
+
+	Q_strlcpy(text, line, sizeof(text));
+	upc_cmd(text);
+	upc_steps();
+	T_EQ_INT(upscale_run.how, UPSCALE_END_DONE);
+	T_CONSOLE_HAS(va("upscale_textures: %d written, %d skipped, %d refused, %d failed, ", written, skipped, refused, failed));
+	T_EQ_INT(upscale_run.total, written + skipped + refused + failed);
+}
+
+/* the last PNG was side by side of the one colour want */
+static void
+sky_made(const byte *want, int side)
+{
+	T_EQ_INT(upc_seen_w, side);
+	T_EQ_INT(upc_seen_h, side);
+	T_EQ_INT(upc_seen_plain, 1);
+	T_EQ_MEM(upc_seen, want, 4);
+}
+
+/* the full-colour file is what each backend scales, and the face is made once */
+TEST(upscale_sky_from_tga)
+{
+	static const skyfile_t both[] = {
+		{ "env/fix562_bk.pcx", 4, SKY_GOOD }, { "env/fix562_bk.tga", 8, SKY_GOOD }
+	};
+	static const char *const backends[] = { "scale2x", "metalfx", "vt" };
+	int b, factor;
+
+	for (b = 0; b < (int)ARRLEN(backends); b++)
+	{
+		for (factor = 2; factor <= 4; factor += 2)
+		{
+			sky_game(va("skytga%d%d", b, factor), both, 2);
+#if TARGET_OS_OSX
+			upc_scaler = 1;
+			upc_scaled = upc_scaled_vt = 0;
+			memset(&upc_vt, 1, sizeof(upc_vt));
+			upc_vt.model = UPSCALE_VT_MODEL_READY;
+#endif
+			sky_run(va("upscale_textures %d %s", factor, backends[b]), 1, 0, 0, 0);
+			sky_made(sky_full, 8 * factor);
+			T_EQ_INT(upc_kind("env/fix562_bk.png"), 'f');
+#if TARGET_OS_OSX
+			T_EQ_INT(upc_scaled, b == 1);
+			T_EQ_INT(upc_scaled_vt, b == 2);
+			upc_scaler = 0;
+			memset(&upc_vt, 0, sizeof(upc_vt));
+#endif
+			upc_done();
+		}
+	}
+}
+
+/* a face that is there in one of the two forms is made from that one */
+TEST(upscale_sky_one_file)
+{
+	static const skyfile_t pcx = { "env/fix562_up.pcx", 4, SKY_GOOD };
+	static const skyfile_t tga = { "env/fix562_up.tga", 4, SKY_GOOD };
+
+	sky_game("skypcx", &pcx, 1);
+	sky_run("upscale_textures 2", 1, 0, 0, 0);
+	sky_made(sky_index, 8);
+	upc_done();
+
+	sky_game("skytga", &tga, 1);
+	sky_run("upscale_textures 2", 1, 0, 0, 0);
+	sky_made(sky_full, 8);
+	upc_done();
+}
+
+/*
+ * A .tga that is cut short, of a kind the decoder refuses or over its limit of
+ * pixels is not drawn by the game either, which takes the .pcx: so does the run,
+ * whatever size the header gives, and without a .pcx the face fails. One that
+ * decodes and is larger than the limit is drawn: a copy of the .pcx would take
+ * its place, so the face is refused. What the header tells is found before the
+ * file is loaded, which the loader's line under developer shows.
+ */
+TEST(upscale_sky_bad_tga)
+{
+	static const int bad[] = { SKY_CUT, SKY_KIND, SKY_LARGE, SKY_LARGE_CUT, SKY_LARGE_KIND, SKY_AREA };
+	const float saved_developer = developer->value;
+	int i;
+
+	developer->value = 1;
+
+	for (i = 0; i < (int)ARRLEN(bad); i++)
+	{
+		const skyfile_t files[] = {
+			{ "env/fix562_ft.tga", 8, bad[i] }, { "env/fix562_ft.pcx", 4, SKY_GOOD }
+		};
+		const int large = (bad[i] == SKY_LARGE), cut = (bad[i] == SKY_CUT) || (bad[i] == SKY_LARGE_CUT);
+
+		sky_game(va("skybad%d", i), files, 1);
+		sky_run("upscale_textures 2", 0, 0, large, !large);
+		T_EQ_INT(strstr(t_console(), "couldn't load data from env/fix562_ft.tga") != NULL, cut);
+		T_EQ_INT(upc_seen_w, 0);
+		T_EQ_INT(upc_kind("env"), '-');
+		upc_done();
+
+		sky_game(va("skybadpcx%d", i), files, 2);
+		sky_run("upscale_textures 2", !large, 0, large, 0);
+
+		if (large)
+		{
+			T_EQ_INT(upc_seen_w, 0);
+			T_EQ_INT(upc_kind("env"), '-');
+		}
+		else
+		{
+			sky_made(sky_index, 8);
+		}
+
+		upc_done();
+	}
+
+	developer->value = saved_developer;
+}
+
+/*
+ * Names that differ in their capital letters are one face, also where the
+ * listing passes over the .tga, whose extension it looks for in small letters.
+ * A name that leads out of env/ is refused.
+ */
+TEST(upscale_sky_names)
+{
+	static const char *const names[] = { "env/FIX562_Dn.tga", "ENV/FIX562_DN.TGA" };
+	int i;
+
+	for (i = 0; i < (int)ARRLEN(names); i++)
+	{
+		const skyfile_t files[] = {
+			{ "env/fix562_dn.pcx", 4, SKY_GOOD }, { names[i], 8, SKY_GOOD },
+			{ "env/../fix562_rt.tga", 8, SKY_GOOD }
+		};
+
+		sky_game(va("skynames%d", i), files, 3);
+		sky_run("upscale_textures 2", 1, 0, 1, 0);
+		sky_made(sky_full, 16);
+		T_EQ_INT(upc_kind("fix562_rt.png"), '-');
+		sky_run("upscale_textures 2", 0, 1, 1, 0);
+		upc_done();
+	}
+}
+
+/* the .tga is a loose file further down, the .pcx one of a pak; a directory with a refused name is counted once */
+TEST(upscale_sky_loose_tga)
+{
+	static const skyfile_t pcx = { "env/sub/fix562_up.pcx", 4, SKY_GOOD };
+	static const skyfile_t tga = { "", 8, SKY_GOOD };
+	byte file[18 + 3 * 8 * 8];
+
+	sky_game("skyloose", &pcx, 1);
+	t_write_file("data/skyloose/env/sub/fix562_up.tga", file, sky_tga(&tga, file));
+	t_write_file("data/skyloose/env/a name/.keep", "", 0);
+	sky_run("upscale_textures 2", 1, 0, 0, 0);
+	sky_made(sky_full, 16);
+	T_CONSOLE_HAS("; 1 directory with a refused name not looked at\n");
+	T_EQ_INT(upc_kind("env/sub/fix562_up.png"), 'f');
+	upc_done();
+}
+
+/* the way the manual gives for a sky that an earlier version made: force, or the file deleted */
+TEST(upscale_sky_made_before)
+{
+	static const skyfile_t both[] = {
+		{ "env/fix562_lf.tga", 8, SKY_GOOD }, { "env/fix562_lf.pcx", 4, SKY_GOOD }
+	};
+
+	sky_game("skyold", both, 2);
+	t_write_file("skyold/env/fix562_lf.png", "an earlier one", 14);
+	sky_run("upscale_textures 2", 0, 1, 0, 0);
+	T_EQ_INT(upc_size("env/fix562_lf.png"), 14);
+	T_EQ_INT(upc_seen_w, 0);
+	sky_run("upscale_textures 2 force", 1, 0, 0, 0);
+	T_EQ_INT(upc_size("env/fix562_lf.png"), 4);
+	sky_made(sky_full, 16);
+
+	upc_seen_w = 0;
+	unlink(va("%s/env/fix562_lf.png", FS_Gamedir()));
+	sky_run("upscale_textures 2", 1, 0, 0, 0);
+	sky_made(sky_full, 16);
+	upc_done();
+}
+
+/*
+ * The confirm page counts a face once, and has room for either file of it. A
+ * .tga that its header alone rules out gives way to the .pcx there: too large,
+ * which the run refuses only when it decodes, or refused by the decoder.
+ */
+TEST(upscale_sky_plan)
+{
+	static const int bad[] = { SKY_GOOD, SKY_CUT, SKY_KIND, SKY_LARGE, SKY_LARGE_CUT, SKY_LARGE_KIND, SKY_AREA };
+	int i, big;
+
+	for (i = 0; i < (int)ARRLEN(bad); i++)
+	{
+		/* the .pcx the larger one, then the .tga */
+		for (big = 0; big <= 1; big++)
+		{
+			const skyfile_t files[] = {
+				{ "env/fix562_rt.tga", big ? 64 : 8, bad[i] }, { "env/fix562_rt.pcx", big ? 8 : 64, SKY_GOOD }
+			};
+			const unsigned long long side = 4 * ((big && (bad[i] > SKY_CUT)) ? 8 : 64);
+			const unsigned long long raw = side * (4 * side + 1);
+			upscale_plan_t plan;
+
+			sky_game(va("skyplan%d%d", i, big), files, 2);
+			upc_encode_stored = 1;
+			CL_UpscalePlan(4, 0, &plan);
+			T_EQ_INT(plan.files, 1);
+			sky_run("upscale_textures 4", bad[i] != SKY_LARGE, 0, bad[i] == SKY_LARGE, 0);
+			T_CHECK(plan.bytes >= upscale_run.n.bytes);
+			/* the scanlines, and what little the bound adds to them */
+			T_CHECK((plan.bytes > raw) && (plan.bytes < raw + 32768));
+			upc_done();
+		}
+	}
 }
 
 /* ---- the job seam (AR-08): this run and the settings optimizer (TASK203)

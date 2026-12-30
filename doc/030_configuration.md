@@ -611,19 +611,41 @@ always drawn from their `.pcx` faces.
 
 The console command `upscale_textures 2` (or `4`) makes replacements
 from your own game data: it writes a PNG twice (four times) the size of
-every world texture (`textures/**/*.wal`), sky face (`env/*.pcx`) and
+every world texture (`textures/**/*.wal`), sky face (in `env/`) and
 model and player skin (`.pcx` under `models/` and `players/`, not the
 `_i.pcx` icons) into the write directory, the one the startup line
 "Using '...' for writing." names, under the same name with `.png`. With
 `r_retexturing 1` the renderer loads them at the original's size, as
 it loads a texture pack.
 
+The stock game data has each face of a sky twice: as a `.tga` in full colour
+and as a `.pcx` with 256 colours. The game draws the `.tga`, so the PNG
+is made from the `.tga`. A face that has no `.tga`, or one that cannot be
+read, however large, is made from its `.pcx`. When the `.tga` can be read
+and is larger than 1024 pixels on a side the face is refused: a copy of the
+`.pcx` could take the place of the better picture.
+
+Earlier versions made the skies from the `.pcx`. You see that as broad
+bands of one colour in the clouds. Files that are there are left alone, so
+these skies stay until you replace them:
+
+* Delete the `.png` files in the folder `env` of the write directory, and
+  give the same command as before. It makes only the files that are
+  missing. If you put a sky pack of your own in that folder, keep its files.
+* Or give the command with `force` (in the menu, "write again"). It makes
+  every file again, the textures and skins too.
+
+The new skies show after a `vid_restart`.
+
 The palette indices are scaled with scale2x (EPX), once per doubling,
 and converted with the game's palette as the renderer converts an 8-bit
 texture: index 255 stays transparent, skins are flood-filled first.
 World textures are scaled as repeating tiles, so they still tile
 without a visible seam; skins and skies keep their own edges. No new
-colour is made: the result is sharper pixel art, not new detail.
+colour is made: the result is sharper pixel art, not new detail. A sky
+made from a `.tga` is scaled the same way in its own colours, without the
+palette. Up close its clouds are made of small squares; the backends below
+make them smooth.
 
 That is the default backend, `scale2x`. On macOS a second one is
 there: `upscale_textures 2 metalfx` (or `4 metalfx`, with `force` after
@@ -660,7 +682,8 @@ they can need, how much is free where they are written, and that it
 can take minutes. `start` runs the command; it is greyed, with both
 sizes, when they need more than is free. `back` returns. The space
 needed is an upper bound, worked out from each source's width and
-height at the factor: 4 bytes a pixel and one a row, the PNG's image
+height at the factor (of a sky with two files, the larger one that is not
+over 1024 pixels on a side): 4 bytes a pixel and one a row, the PNG's image
 data when its pixels do not compress at all, then 1/256 of that for
 its deflate blocks and chunk headers, and 1024 bytes a file for the
 PNG's other chunks, each file rounded up to whole blocks of the disk.
