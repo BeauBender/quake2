@@ -1,6 +1,6 @@
 # DOCS9: "Making a release" has its steps in the order in which they are done
 
-Card #1777, from the architecture review of 2026-12-30. The list is in [`doc/070_packaging.md`](../../doc/070_packaging.md).
+Card #1777, from [the review of 2026-12-30](../reviews/2026-12-30-window-2ce76fc6.md), AR-2, AR-3 and AR-5. The list is in [`doc/070_packaging.md`](../../doc/070_packaging.md).
 
 ## Decided
 
