@@ -114,11 +114,12 @@ gets the tag: the one out of the disk image, or the one that `make macos-app`
 made there. GAMEFOLDER has the `baseq2` of the full game in it. The script starts
 each map, saves, walks away, loads, and looks whether the player is back. Then it
 takes one game through the campaign, 39 levels entered 52 times, and reads its
-last save in a new start. This took six minutes on a virtual Mac on 2026-12-30
+last save in a new start. This took six to seven minutes on a virtual Mac on 2026-12-30
 (*docs/runbook/TASK408.md*), in a small window and without a sound. Leave the
 keyboard and the mouse alone while it runs. Status 0 means that all of it was
 good. A line of the game's text with a word such as "error" or "cannot" in it is
-a failure too, and is named, unless the script lists it as harmless.
+a failure too, and is named, unless the script lists it as harmless. A skin or
+another picture that is missing is named that way.
 
 This way it draws no ray tracing, on any Mac. On a Mac that has it (the script
 says `ray tracing: yes`), run it a second time with `--preset quality` in front of
@@ -134,7 +135,6 @@ It does not show these:
 - a death, and the save that the game makes by itself;
 - an exit that is walked into: it goes to the next level by the exit's name;
 - a level beyond the first seconds near its start;
-- a skin that is missing: the game does not name it;
 - the free demo, a game with other players on their computers, and the mission packs.
 
 The tag of a release with a Mac download is `v` and `APPVERSION` of
