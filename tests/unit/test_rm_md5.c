@@ -164,6 +164,183 @@ TEST(rm_md5_skin_names)
 	}
 }
 
+/*
+ * The skins that the 1997 game, its two mission packs and Threewave CTF
+ * name in their models below models/ that the re-release has an MD5 for:
+ * the names without ".pcx", and the directories of the models with them.
+ * Each skin is in its model's directory. The tank's four are not here.
+ */
+static const struct
+{
+	const char *skins, *dirs;
+} t_skins[] = {
+	{ "dead1",
+		"deadbods/dude" },
+	{ "skin",
+		"items/adrenal items/ammo/bullets/medium items/ammo/cells/medium items/ammo/grenades/medium "
+		"items/ammo/rockets/medium items/ammo/shells/medium items/ammo/slugs/medium items/armor/body "
+		"items/armor/combat items/armor/jacket items/armor/screen items/armor/shard items/armor/shield items/band "
+		"items/breather items/enviro items/healing/large items/healing/medium items/healing/stimpack "
+		"items/invulner items/keys/data_cd items/keys/key items/keys/pass items/keys/power items/keys/pyramid "
+		"items/keys/spinner items/keys/target items/mega_h items/pack items/quaddama items/silencer "
+		"monsters/commandr/head monsters/commandr monsters/parasite/segment objects/barrels objects/grenade "
+		"objects/rocket weapons/g_bfg weapons/g_chain weapons/g_hyperb weapons/g_launch weapons/g_machn "
+		"weapons/g_rail weapons/g_rocket weapons/g_shotg weapons/g_shotg2 weapons/v_bfg weapons/v_blast "
+		"weapons/v_chain weapons/v_handgr weapons/v_hyperb weapons/v_launch weapons/v_machn weapons/v_rail "
+		"weapons/v_rocket weapons/v_shotg weapons/v_shotg2 weapons/g_shotx ammo/am_disr ammo/am_prox "
+		"items/ddamage items/dopple items/goggles monsters/turretbase weapons/g_beamer weapons/g_chainf "
+		"weapons/g_dist weapons/g_etf_rifle weapons/g_nuke weapons/g_prox weapons/v_chainf weapons/v_dist "
+		"weapons/v_etf_rifle weapons/v_tesla ctf/haste ctf/regeneration ctf/resistance ctf/strength "
+		"weapons/grapple" },
+	{ "red_skin",
+		"items/keys/red_key" },
+	{ "skin pain",
+		"monsters/berserk monsters/boss1 monsters/boss2 monsters/boss3/jorg monsters/boss3/rider monsters/brain "
+		"monsters/flipper monsters/float monsters/flyer monsters/gladiatr monsters/gunner monsters/infantry "
+		"monsters/mutant monsters/parasite monsters/blackwidow monsters/blackwidow2 monsters/stalker" },
+	{ "skin pain bi_pain bi_sk3",
+		"monsters/bitch" },
+	{ "skin pain rskin rpain",
+		"monsters/hover monsters/medic" },
+	{ "i_skin i_skin02 i_skin03",
+		"monsters/insane" },
+	{ "base",
+		"monsters/parasite/tip weapons/g_blast weapons/g_flareg" },
+	{ "skin_lt skin_ltp skin pain skin_ss skin_ssp",
+		"monsters/soldier" },
+	{ "skin skin2 skin3",
+		"objects/dmspot" },
+	{ "k_skin",
+		"items/keys/green_key" },
+	{ "q_skin",
+		"items/quadfire" },
+	{ "droid",
+		"monsters/fixbot" },
+	{ "gekk gekpain1 gekpain2",
+		"monsters/gekk" },
+	{ "m_skin",
+		"objects/ammo" },
+	{ "f_skin",
+		"objects/trapfx" },
+	{ "ripper",
+		"weapons/g_boom" },
+	{ "skin_pu",
+		"weapons/g_trap weapons/z_trap" },
+	{ "r_skin",
+		"weapons/v_boomer" },
+	{ "post_drk",
+		"weapons/v_shotx" },
+	{ "t_skin2",
+		"weapons/v_trap" },
+	{ "skin2",
+		"ammo/am_flechette" },
+	{ "skin3",
+		"ammo/am_tesl" },
+	{ "skin pain2",
+		"monsters/carrier" },
+	{ "skin skin1 skin2",
+		"monsters/turret" },
+	{ "proxskin",
+		"weapons/g_plaunch weapons/v_plaunch" },
+	{ "skin skin1 skin2 skin3",
+		"weapons/g_tesla" },
+	{ "skin1",
+		"weapons/v_beamer" },
+};
+
+static const char *t_has[4];    /* the files t_hasfile knows; none: it knows every name */
+
+static int
+t_hasfile(const char *name)
+{
+	int i;
+
+	for (i = 0; (i < 4) && t_has[i]; i++)
+	{
+		if (!strcmp(name, t_has[i]))
+		{
+			return 1;
+		}
+	}
+
+	return !t_has[0];
+}
+
+/* every skin but the tank commander's two is looked for under its own name (FIX566) */
+TEST(rm_md5_skin_files_of_the_game)
+{
+	char skins[128], dirs[2048], md2[T_NAME], skin[T_NAME], want[T_NAME], out[T_NAME];
+	char *d, *s, *dnext, *snext;
+	size_t i;
+	int n = 0;
+
+	memset(t_has, 0, sizeof(t_has));
+
+	for (i = 0; i < sizeof(t_skins) / sizeof(t_skins[0]); i++)
+	{
+		T_CHECK(strlen(t_skins[i].dirs) < sizeof(dirs));
+		snprintf(dirs, sizeof(dirs), "%s", t_skins[i].dirs);
+
+		for (d = strtok_r(dirs, " ", &dnext); d; d = strtok_r(NULL, " ", &dnext))
+		{
+			snprintf(md2, sizeof(md2), "models/%s/tris.md2", d);
+			snprintf(skins, sizeof(skins), "%s", t_skins[i].skins);
+
+			for (s = strtok_r(skins, " ", &snext); s; s = strtok_r(NULL, " ", &snext))
+			{
+				snprintf(skin, sizeof(skin), "models/%s/%s.pcx", d, s);
+				snprintf(want, sizeof(want), "models/%s/md5/%s.png", d, s);
+				T_EQ_INT(rm_md5_skin_file(md2, skin, t_hasfile, out, sizeof(out)), 1);
+				T_EQ_STR(out, want);
+				n++;
+			}
+		}
+	}
+
+	T_EQ_INT(n, 170);
+}
+
+TEST(rm_md5_skin_file_choice)
+{
+	static const char *const tank = "models/monsters/tank/tris.md2";
+	static const char *const cskin = "models/monsters/tank/../ctank/skin.pcx";
+	static const char *const cpain = "models/monsters/tank/../ctank/pain.pcx";
+	char out[T_NAME];
+
+	memset(t_has, 0, sizeof(t_has));
+	T_EQ_INT(rm_md5_skin_file(tank, "models/monsters/tank/skin.pcx", t_hasfile, out, sizeof(out)), 1);
+	T_EQ_STR(out, "models/monsters/tank/md5/skin.png");
+	T_EQ_INT(rm_md5_skin_file(tank, "models/monsters/tank/pain.pcx", t_hasfile, out, sizeof(out)), 1);
+	T_EQ_STR(out, "models/monsters/tank/md5/pain.png");
+	T_EQ_INT(rm_md5_skin_file(tank, cskin, t_hasfile, out, sizeof(out)), 1);
+	T_EQ_STR(out, "models/monsters/tank/md5/cskin.png");
+	T_EQ_INT(rm_md5_skin_file(tank, cpain, t_hasfile, out, sizeof(out)), 1);
+	T_EQ_STR(out, "models/monsters/tank/md5/cpain.png");
+
+	/* the same names as the re-release's MD2 has them, and a directory other than the model's */
+	T_EQ_INT(rm_md5_skin_file(tank, "models/monsters/tank/cpain.pcx", t_hasfile, out, sizeof(out)), 1);
+	T_EQ_STR(out, "models/monsters/tank/md5/cpain.png");
+	T_EQ_INT(rm_md5_skin_file("models/monsters/bitch2/tris.md2", "models/monsters/bitch/skin.pcx", t_hasfile, out,
+			sizeof(out)), 1);
+	T_EQ_STR(out, "models/monsters/bitch2/md5/skin.png");
+
+	/* a .tga of the commander's goes before the tank's .png; with neither of its own, the tank's */
+	t_has[0] = "models/monsters/tank/md5/pain.png";
+	t_has[1] = "models/monsters/tank/md5/cpain.tga";
+	T_EQ_INT(rm_md5_skin_file(tank, cpain, t_hasfile, out, sizeof(out)), 1);
+	T_EQ_STR(out, "models/monsters/tank/md5/cpain.tga");
+	t_has[1] = NULL;
+	T_EQ_INT(rm_md5_skin_file(tank, cpain, t_hasfile, out, sizeof(out)), 1);
+	T_EQ_STR(out, "models/monsters/tank/md5/pain.png");
+
+	/* no file, and a name that is refused */
+	T_EQ_INT(rm_md5_skin_file(tank, cskin, t_hasfile, out, sizeof(out)), 0);
+	T_EQ_STR(out, "");
+	memset(t_has, 0, sizeof(t_has));
+	T_EQ_INT(rm_md5_skin_file(tank, "models/monsters/tank/", t_hasfile, out, sizeof(out)), 0);
+	T_EQ_STR(out, "");
+}
+
 TEST(rm_md5_accept_decisions)
 {
 	md5_model_t m;

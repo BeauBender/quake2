@@ -70,6 +70,9 @@
 #       names SDL_ORIENTATIONS and holds its whole value, the plist's three
 #       orientations (assert_hint): SDL's view controller refuses a turn
 #       the hint does not name, whatever the plist lists.
+#   (t) TASK407: the built frame.o, the simulator's and the device's, holds
+#       the line that gives a first start its keys (assert_first_keys). The
+#       unit tests have that code on every platform and do not see it go.
 # --full (by hand): additionally "make ios" (the
 # vendored SDL3 for the simulator, the link, the bundle, the ad hoc
 # signature; METAL_SHADERS from the environment, default yes) and:
@@ -355,6 +358,12 @@ assert_sdl_main() # <object or executable>
 	fi
 }
 
+# assert_first_keys <frame.o>: the line of Qcommon_LoadConfigs is among the object's strings
+assert_first_keys()
+{
+	strings -a "$1" > "${tmp:?}/strings" 2>&1 || { echo "$1: strings failed"; return 1; }
+	grep -F -x -e "bind_wasd look" "${tmp:?}/strings" >/dev/null || { echo "$1: a first start gets no W, A, S and D: there is no line \"bind_wasd look\""; return 1; }
+}
 # rm_main.o: the simulator's skips the apple5 floor (and says so), the
 # device's refuses a device below it
 assert_floor() # <object> sim|device
@@ -772,6 +781,11 @@ refused "glimp_sdl3.o with no orientation hint" "the orientation hint is not set
 refused "orientation hint without Portrait" "the orientation hint is not LandscapeLeft LandscapeRight Portrait" assert_hint "${m:?}/hint-landscape.o"
 refused "orientation hint with PortraitUpsideDown" "the orientation hint is not LandscapeLeft LandscapeRight Portrait" assert_hint "${m:?}/hint-upsidedown.o"
 accepted "orientation hint" assert_hint "${m:?}/hint-good.o"
+# (t)
+printf 'const char *f(void) { return "bind_wasd look\\nexec autoexec.cfg\\n"; }\n' > "${m:?}/keys.c"
+cc_ios -c "${m:?}/keys.c" -o "${m:?}/keys.o" > "${m:?}/cc.out" 2>&1 || bad "keys.c does not compile: $(head -n 1 "${m:?}/cc.out")"
+refused "frame.o without the keys of a first start" "a first start gets no W, A, S and D" assert_first_keys "${m:?}/two.o"
+accepted "frame.o with them" assert_first_keys "${m:?}/keys.o"
 if [ -n "$dsdk" ]; then
 	refused "device rm_main.o with the simulator's guard" "the simulator's guard leaks" assert_floor "${m:?}/leak.o" device
 	accepted "device rm_main.o" assert_floor "${m:?}/floor.o" device
@@ -1109,6 +1123,9 @@ out=$(assert_sdl_main "$root/obj-metal/client/src/backends/unix/main.o") || bad 
 # (s): the simulator's object; the device's under (o)
 glimp=obj-metal/client/src/client/vid/glimp_sdl3.o
 out=$(assert_hint "$root/$glimp") || bad "$out"
+# (t): the simulator's object; the device's under (o)
+frame=obj-metal/client/src/common/frame.o
+out=$(assert_first_keys "$root/$frame") || bad "$out"
 # (l): the simulator's object; the device's under (o)
 out=$(assert_floor "$root/obj-metal/ref_metal/src/client/refresh/metal/rm_main.o" sim) || bad "$out"
 
@@ -1145,6 +1162,7 @@ if [ -n "$dsdk" ]; then
 	out=$(assert_same_compiles "${tmp:?}/devobjects.n" "${tmp:?}/devios.n") || bad "$out"
 	out=$(assert_floor "$devroot/obj-metal/ref_metal/src/client/refresh/metal/rm_main.o" device) || bad "$out"
 	out=$(assert_hint "$devroot/$glimp") || bad "$out"
+	out=$(assert_first_keys "$devroot/$frame") || bad "$out"
 fi
 
 if [ "$full" = 1 ]; then

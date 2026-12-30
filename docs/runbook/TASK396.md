@@ -38,7 +38,7 @@ are the page's own (`gfxleave_vid_preset_is_the_pages_way`), and with `ogg_pause
 image of TASK395, gets FAIL for the three demos.
 
 Each demo starts in an empty home. The game folder is not given to the game: a temporary folder has links to `pak0.pak`, `pak1.pak`,
-`pak2.pak` and `demos/demo1.dm2` alone, so no `config.cfg`, `autoexec.cfg` or `yq2.cfg` in the person's folder is read.
+`pak2.pak`, `demos/demo1.dm2` and `demos/q2demo1.dm2` alone, so no `config.cfg`, `autoexec.cfg` or `yq2.cfg` in the person's folder is read.
 
 ## What stays as it was
 

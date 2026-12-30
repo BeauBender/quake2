@@ -1,6 +1,7 @@
 # TASK407: the free demo is tried, and the check of the download takes its folder
 
-Card: TASK407 (#1766). This page is for the part that changes nothing in the game: one script and its check, and texts.
+Card: TASK407 (#1766), from [the review of 2026-12-30](../reviews/2026-12-30-window-bb18a937.md). Nothing below `src/` changed: the
+script that checks the download, checks and a unit test, and texts.
 
 ## Tried on 2026-12-30
 
@@ -24,15 +25,28 @@ window. The steps of "The Free Demo" were typed in the Terminal, also the copyin
   the report says which two were looked for.
 - The keys of 1997 that a first start changes are told in the manual and not changed. "classic Quake II" does not name Q, E, S and X, and a
   layout leaves keys alone that it does not name (`src/client/input/keypreset.c`). So the manual has the four lines for the console.
+- Whether the README, the read-me of the image and `doc/010` name the right keys is asked in `tests/check-doc-names.sh`. The review
+  proposed the unit test that has the table, but a change of the README alone runs no unit test (`scripts/text-select.sh`).
 
 ## Shown
 
 - `tests/check-mac-download.sh` has a stand-in with the demo's map and recording, and one with neither map. Against the script before
   this change both are red.
+- Three guards, each red with its line undone:
+
+  | guard | undone |
+  |---|---|
+  | rule 5 of `tests/check-doc-names.sh`: the sentence on the keys, made from the layout's table, is in the three texts | other keys in each text, and another key in the table |
+  | (t) of `tests/check-ios.sh`: `frame.o` for the simulator and for a device has the line that gives the keys | `FIRST_START` for the Mac alone. The two objects were built so, and the check's function refused both |
+  | `save_on_a_volume_without_locks`: `flock` answers `ENOTSUP`, and `save` and `load` work | `Sys_LockDir` without its look at `EWOULDBLOCK` |
 - The real script with `--automatic` and the image of 2ce76fc64: every automatic step is PASS with the demo's folder and with the full game's.
 
 ## Limits
 
+- Rule 5 looks for the right sentence. A second one in the same text that names other keys is not seen.
+- (t) looks for the line in `frame.o`. The same line stands there for a mod chosen in the first session (`src/common/frame.c:542`), so a
+  change that takes the keys from the first start alone is not seen, and neither is a change inside `keypreset.c`.
+- No network volume was used: only the answer of `flock` is played.
 - Not tried with the demo: the window in which the folder is chosen, sound (this Mac has no sound device), a controller, full screen
   as a player has it, and the way through an exit from one level to the next.
 - `scripts/mac-run.sh` still asks for `demo1.dm2`, so its speed tests need the full game.

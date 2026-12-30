@@ -67,6 +67,7 @@ root=${1:-.}
 #allow src/client/cl_tempentities.c | src/client/sound/header/local.h | the S_* calls of the sound layer, whose one header the client files share
 #allow src/client/cl_upscale.c | src/client/refresh/files/imgscale.h | the shared image loaders (decision 0010), pure code any client file may call
 #allow src/client/cl_upscale_cmd.c | src/client/refresh/files/imgdecode.h | the shared image loaders (decision 0010), pure code any client file may call
+#allow src/client/cl_upscale_cmd.c | src/client/refresh/files/skyorder.h | the size in a sky's .tga header as the loader of the skies reads it (FIX562), pure code with no engine header
 #allow src/client/cl_view.c | src/client/input/header/input.h | the input layer's API, called by the client's frame and key code
 #allow src/client/cl_view.c | src/client/menu/header/optsearch.h | calls Optimize_Frame, the settings optimizer's frame hook (defined in menu/optimize.c)
 #allow src/client/header/client.h | src/client/sound/header/sound.h | the sound layer's public API, which the client's one header re-exports

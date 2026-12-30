@@ -134,6 +134,13 @@ RM_MD5_Skin(const struct rm_md5_s *md5, int si)
 	return skin ? skin : md5->skins[0];
 }
 
+/* whether the filesystem has a file of this name with something in it */
+static int
+RM_MD5_HasFile(const char *name)
+{
+	return ri.FS_LoadFile(name, NULL) > 0;
+}
+
 /* the line of a model that draws its MD2, and the MD5 it had freed */
 static void
 RM_MD5_Fallback(model_t *mod, rm_md5_why_t why, const md5_error_t *err, const char *file)
@@ -441,19 +448,8 @@ RM_MD5_Load(model_t *mod)
 	for (i = 0; i < md5->num_skins; i++)
 	{
 		const char *skin = (const char *)h + h->ofs_skins + (size_t)i * MAX_SKINNAME;
-		static const char *const ext[] = { ".png", ".tga" };
-		int k;
 
-		for (k = 0; k < 2; k++)
-		{
-			if (rm_md5_skin_path(mod->name, skin, ext[k], md5->skinnames[i], sizeof(md5->skinnames[i])) &&
-				(ri.FS_LoadFile(md5->skinnames[i], NULL) > 0))
-			{
-				break;
-			}
-
-			md5->skinnames[i][0] = '\0';
-		}
+		rm_md5_skin_file(mod->name, skin, RM_MD5_HasFile, md5->skinnames[i], sizeof(md5->skinnames[i]));
 	}
 
 	if ((md5->num_skins < 1) || !md5->skinnames[0][0])

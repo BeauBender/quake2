@@ -92,7 +92,8 @@ CL_UpscaleNameOk(const char *name)
 }
 
 int
-CL_UpscaleOutName(const char *name, char *out, size_t outsize)
+CL_UpscaleWithExt(const char *name, const char *ext, char *out,
+		size_t outsize)
 {
 	const char *dot, *slash;
 	size_t stem;
@@ -117,7 +118,7 @@ CL_UpscaleOutName(const char *name, char *out, size_t outsize)
 		return 0;
 	}
 
-	/* the name up to and with its last dot, then png and the terminator */
+	/* the name up to and with its last dot, then ext and the terminator */
 	stem = (size_t)(dot - name) + 1;
 
 	if ((stem + 4 > outsize) || (stem + 4 > MAX_QPATH))
@@ -126,9 +127,15 @@ CL_UpscaleOutName(const char *name, char *out, size_t outsize)
 	}
 
 	memcpy(out, name, stem);
-	memcpy(out + stem, "png", 4);
+	memcpy(out + stem, ext, 4);
 
 	return 1;
+}
+
+int
+CL_UpscaleOutName(const char *name, char *out, size_t outsize)
+{
+	return CL_UpscaleWithExt(name, "png", out, outsize);
 }
 
 /* ---- the git work-tree refusal ---- */
@@ -930,13 +937,110 @@ CL_UpscaleRGBA(const unsigned char *idx, int w, int h, int factor, int wrap,
 	return img;
 }
 
+/* one doubling of CL_UpscaleScale2xRGBA, by the rules of scale2x */
+static void
+CL_UpscaleDoubleRGBA(const unsigned *src, unsigned *dst, int w, int h)
+{
+	int x, y;
+
+	for (y = 0; y < h; y++)
+	{
+		const unsigned *row = src + (size_t)y * w;
+		unsigned *top = dst + (size_t)y * w * 4, *low = top + (size_t)w * 2;
+
+		for (x = 0; x < w; x++)
+		{
+			unsigned p = row[x];
+			unsigned a = (y > 0) ? row[x - w] : p;
+			unsigned b = (x < w - 1) ? row[x + 1] : p;
+			unsigned c = (x > 0) ? row[x - 1] : p;
+			unsigned d = (y < h - 1) ? row[x + w] : p;
+
+			top[x * 2] = ((c == a) && (c != d) && (a != b)) ? a : p;
+			top[x * 2 + 1] = ((a == b) && (a != c) && (b != d)) ? b : p;
+			low[x * 2] = ((d == c) && (d != b) && (c != a)) ? c : p;
+			low[x * 2 + 1] = ((b == d) && (b != a) && (d != c)) ? d : p;
+		}
+	}
+}
+
+int
+CL_UpscaleScale2xRGBA(void *ctx, const unsigned char *in, int iw, int ih,
+		unsigned char *out, int ow, int oh)
+{
+	unsigned *half;
+
+	(void)ctx;
+
+	if ((ow == iw * 2) && (oh == ih * 2))
+	{
+		CL_UpscaleDoubleRGBA((const unsigned *)in, (unsigned *)out, iw, ih);
+		return 1;
+	}
+
+	if ((ow != iw * 4) || (oh != ih * 4))
+	{
+		return 0;
+	}
+
+	half = malloc((size_t)iw * 2 * ih * 2 * 4);
+
+	if (!half)
+	{
+		return 0;
+	}
+
+	CL_UpscaleDoubleRGBA((const unsigned *)in, half, iw, ih);
+	CL_UpscaleDoubleRGBA(half, (unsigned *)out, iw * 2, ih * 2);
+	free(half);
+
+	return 1;
+}
+
+unsigned char *
+CL_UpscaleFull(const unsigned char *rgba, int w, int h, int factor,
+		upscale_scaler_t scale, void *ctx)
+{
+	unsigned char *out;
+	int x, y, ow, oh;
+
+	if (!rgba || !scale || !CL_UpscaleSizeOk(w, h) ||
+		((factor != 2) && (factor != 4)))
+	{
+		return NULL;
+	}
+
+	/* at most 4096 by 4096 texels, as in CL_UpscaleRGBA */
+	ow = w * factor;
+	oh = h * factor;
+	out = malloc((size_t)ow * oh * 4);
+
+	if (!out || !scale(ctx, rgba, w, h, out, ow, oh))
+	{
+		free(out);
+		return NULL;
+	}
+
+	for (y = 0; y < oh; y++)
+	{
+		for (x = 0; x < ow; x++)
+		{
+			out[((size_t)y * ow + x) * 4 + 3] =
+				rgba[((size_t)(y / factor) * w + x / factor) * 4 + 3];
+		}
+	}
+
+	return out;
+}
+
 /* ---- the command's decisions ---- */
 
 static const upscale_kind_t upscale_kinds[UPSCALE_KINDS] = {
-	{ "textures", "wal", NULL, 1, 1, 0 },
-	{ "env", "pcx", NULL, 0, 0, 0 },
-	{ "models", "pcx", NULL, 0, 0, 1 },
-	{ "players", "pcx", "_i.pcx", 0, 0, 1 }
+	{ "textures", "wal", NULL, NULL, 1, 1, 0 },
+	/* GetSkyImage of refresh/files/image.c: the .tga, and the .pcx where none decodes */
+	{ "env", "pcx", "tga", NULL, 0, 0, 0 },
+	{ "models", "pcx", NULL, NULL, 0, 0, 1 },
+	{ "players", "pcx", NULL, "_i.pcx", 0, 0, 1 }
 };
 
 const upscale_kind_t *
@@ -959,29 +1063,48 @@ CL_UpscaleEndsWith(const char *name, const char *suffix)
 	return (n >= s) && !Q_stricmp(name + n - s, suffix);
 }
 
+/* 1 when name is "dir/", at least one character, '.' and ext */
+static int
+CL_UpscaleNameIn(const char *name, const char *dir, const char *ext)
+{
+	size_t d = strlen(dir), e = strlen(ext), n = strlen(name);
+
+	return (n >= d + 1 + 1 + 1 + e) && !Q_strncasecmp(name, dir, (int)d) &&
+		(name[d] == '/') && (name[n - e - 1] == '.') &&
+		!Q_stricmp(name + n - e, ext);
+}
+
 int
 CL_UpscaleIsSource(const upscale_kind_t *kind, const char *name)
 {
-	size_t d, e, n;
-
-	if (!kind || !name)
-	{
-		return 0;
-	}
-
-	d = strlen(kind->dir);
-	e = strlen(kind->ext);
-	n = strlen(name);
-
-	/* "dir/", at least one character, '.' and ext */
-	if ((n < d + 1 + 1 + 1 + e) || Q_strncasecmp(name, kind->dir, (int)d) ||
-		(name[d] != '/') || (name[n - e - 1] != '.') ||
-		Q_stricmp(name + n - e, kind->ext))
+	if (!kind || !name || (!CL_UpscaleNameIn(name, kind->dir, kind->ext) &&
+		!(kind->full && CL_UpscaleNameIn(name, kind->dir, kind->full))))
 	{
 		return 0;
 	}
 
 	return !kind->notsuffix || !CL_UpscaleEndsWith(name, kind->notsuffix);
+}
+
+int
+CL_UpscaleListed(const strlist_t *list, int first, const char *name)
+{
+	const char *dot = strrchr(name, '.');
+	size_t stem = dot ? (size_t)(dot - name) + 1 : strlen(name);
+	int i;
+
+	for (i = first; i < list->num; i++)
+	{
+		const char *other = strrchr(list->data[i], '.');
+
+		if (other && ((size_t)(other - list->data[i]) + 1 == stem) &&
+			!Q_strncasecmp(list->data[i], name, (int)stem))
+		{
+			return 1;
+		}
+	}
+
+	return 0;
 }
 
 int

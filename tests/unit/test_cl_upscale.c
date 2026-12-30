@@ -17,8 +17,8 @@
  * refuse (lstat, links), the paths, the git check of each output
  * directory, the directories walked, the demo and remote-server
  * refusal, the counts and the summary; the file write on disk, and the
- * order of one file's steps with stubs. The listing, loading and
- * encoding (cl_upscale_cmd.c, ImageIO) are not linked here.
+ * order of one file's steps with stubs. The listing and the loading
+ * (cl_upscale_cmd.c) are in test_upscale_cmd.c.
  *
  * =======================================================================
  */
@@ -1047,6 +1047,7 @@ TEST(upscale_kinds)
 	T_REQUIRE(k != NULL);
 	T_EQ_STR(k->dir, "textures");
 	T_EQ_STR(k->ext, "wal");
+	T_CHECK(k->full == NULL);
 	T_CHECK(k->notsuffix == NULL);
 	T_EQ_INT(k->wal, 1);
 	T_EQ_INT(k->wrap, 1);
@@ -1056,6 +1057,7 @@ TEST(upscale_kinds)
 	T_REQUIRE(k != NULL);
 	T_EQ_STR(k->dir, "env");
 	T_EQ_STR(k->ext, "pcx");
+	T_EQ_STR(k->full, "tga");
 	T_CHECK(k->notsuffix == NULL);
 	T_EQ_INT(k->wal, 0);
 	T_EQ_INT(k->wrap, 0);
@@ -1065,6 +1067,7 @@ TEST(upscale_kinds)
 	T_REQUIRE(k != NULL);
 	T_EQ_STR(k->dir, "models");
 	T_EQ_STR(k->ext, "pcx");
+	T_CHECK(k->full == NULL);
 	T_CHECK(k->notsuffix == NULL);
 	T_EQ_INT(k->wal, 0);
 	T_EQ_INT(k->wrap, 0);
@@ -1074,6 +1077,7 @@ TEST(upscale_kinds)
 	T_REQUIRE(k != NULL);
 	T_EQ_STR(k->dir, "players");
 	T_EQ_STR(k->ext, "pcx");
+	T_CHECK(k->full == NULL);
 	T_EQ_STR(k->notsuffix, "_i.pcx");
 	T_EQ_INT(k->wal, 0);
 	T_EQ_INT(k->wrap, 0);
@@ -1081,6 +1085,24 @@ TEST(upscale_kinds)
 
 	T_CHECK(CL_UpscaleKind(UPSCALE_KINDS) == NULL);
 	T_CHECK(CL_UpscaleKind(-1) == NULL);
+}
+
+/* the two files of a sky face are one entry, whatever the case; other names are not */
+TEST(upscale_listed)
+{
+	strlist_t list;
+
+	StrList_Init(&list, 0);
+	T_EQ_INT(CL_UpscaleListed(&list, 0, "env/unit1_bk.pcx"), 0);
+	StrList_Append(&list, "env/unit1_bk.tga");
+	StrList_Append(&list, "env/unit1_ft.tga");
+	T_EQ_INT(CL_UpscaleListed(&list, 0, "env/unit1_bk.pcx"), 1);
+	T_EQ_INT(CL_UpscaleListed(&list, 0, "env/UNIT1_FT.PCX"), 1);
+	T_EQ_INT(CL_UpscaleListed(&list, 1, "env/unit1_bk.pcx"), 0);
+	T_EQ_INT(CL_UpscaleListed(&list, 0, "env/unit1_b.pcx"), 0);
+	T_EQ_INT(CL_UpscaleListed(&list, 0, "env/unit1_bk2.pcx"), 0);
+	T_EQ_INT(CL_UpscaleListed(&list, 0, "env/sub/unit1_bk.pcx"), 0);
+	StrList_Free(&list);
 }
 
 TEST(upscale_is_source)
@@ -1107,7 +1129,15 @@ TEST(upscale_is_source)
 	T_EQ_INT(CL_UpscaleIsSource(tex, "env/x.wal"), 0);
 	T_EQ_INT(CL_UpscaleIsSource(tex, "a/textures/x.wal"), 0);
 	T_EQ_INT(CL_UpscaleIsSource(env, "env/unit1_bk.pcx"), 1);
-	T_EQ_INT(CL_UpscaleIsSource(env, "env/unit1_bk.tga"), 0);
+	/* the full-colour file of a sky (FIX562), and of no other kind */
+	T_EQ_INT(CL_UpscaleIsSource(env, "env/unit1_bk.tga"), 1);
+	T_EQ_INT(CL_UpscaleIsSource(env, "ENV/UNIT1_BK.TGA"), 1);
+	T_EQ_INT(CL_UpscaleIsSource(env, "env/unit1_bk.png"), 0);
+	T_EQ_INT(CL_UpscaleIsSource(env, "env/.tga"), 0);
+	T_EQ_INT(CL_UpscaleIsSource(env, "textures/x.tga"), 0);
+	T_EQ_INT(CL_UpscaleIsSource(tex, "textures/x.tga"), 0);
+	T_EQ_INT(CL_UpscaleIsSource(mod, "models/x/skin.tga"), 0);
+	T_EQ_INT(CL_UpscaleIsSource(pl, "players/male/grunt.tga"), 0);
 
 	/* the players' _i.pcx icons are not sources, the models' are */
 	T_EQ_INT(CL_UpscaleIsSource(pl, "players/male/grunt.pcx"), 1);
@@ -2693,4 +2723,78 @@ TEST(upscale_summary_names_metalfx)
 	CL_UpscaleSummary(&n, 2, UPSCALE_VT, "/g/baseq2", out, sizeof(out));
 	T_EQ_STR(out, "upscale_textures: 3 written, 0 skipped, 0 refused, 0 failed, "
 		"10 bytes, 2x with vt, in /g/baseq2\n");
+}
+
+/*
+ * scale2x of full-colour texels (FIX562) makes of a picture what scale2x of the
+ * palette's indices does, twice and four times the size, with every edge and
+ * corner: pictures of three colours, of which the last has the alpha 128.
+ */
+TEST(upscale_scale2x_rgba_as_indices)
+{
+	static const unsigned char colours[3][4] = { { 9, 8, 7, 255 }, { 9, 8, 6, 255 }, { 200, 0, 0, 128 } };
+	static const int sides[][2] = { { 1, 1 }, { 1, 7 }, { 9, 1 }, { 2, 2 }, { 13, 11 } };
+	unsigned char idx[13 * 11];
+	unsigned rgba[13 * 11];
+	unsigned seed = 562;
+	int s, factor, i, round;
+
+	for (round = 0; round < 40; round++)
+	{
+		for (s = 0; s < (int)ARRLEN(sides); s++)
+		{
+			const int w = sides[s][0], h = sides[s][1];
+
+			for (i = 0; i < w * h; i++)
+			{
+				seed = seed * 1103515245u + 12345u;
+				idx[i] = (seed >> 16) % 3;
+				memcpy(&rgba[i], colours[idx[i]], 4);
+			}
+
+			for (factor = 2; factor <= 4; factor += 2)
+			{
+				unsigned char *want = CL_UpscaleIndices(idx, w, h, factor, 0);
+				unsigned char *got = CL_UpscaleFull((unsigned char *)rgba, w, h, factor, CL_UpscaleScale2xRGBA, NULL);
+				int bad = 0;
+
+				T_REQUIRE((want != NULL) && (got != NULL));
+
+				for (i = 0; i < w * factor * h * factor; i++)
+				{
+					/* the alpha is the source texel's, the colour scale2x's */
+					const int from = (i / (w * factor) / factor) * w + i % (w * factor) / factor;
+
+					bad += (memcmp(got + 4 * i, colours[want[i]], 3) != 0) ||
+						(got[4 * i + 3] != colours[idx[from]][3]);
+				}
+
+				T_EQ_INT(bad, 0);
+				free(want);
+				free(got);
+			}
+		}
+	}
+}
+
+/* what CL_UpscaleFull refuses, and a scaler that fails */
+TEST(upscale_full_refusals)
+{
+	unsigned char rgba[4 * 4 * 4] = { 0 }, out[16 * 16 * 4];
+	upscale_fake_scaler_t f;
+
+	memset(&f, 0, sizeof(f));
+	T_CHECK(CL_UpscaleFull(NULL, 4, 4, 2, upscale_fake_scale, &f) == NULL);
+	T_CHECK(CL_UpscaleFull(rgba, 4, 4, 2, NULL, NULL) == NULL);
+	T_CHECK(CL_UpscaleFull(rgba, 4, 4, 3, upscale_fake_scale, &f) == NULL);
+	T_CHECK(CL_UpscaleFull(rgba, 0, 4, 2, upscale_fake_scale, &f) == NULL);
+	T_CHECK(CL_UpscaleFull(rgba, 4, UPSCALE_MAX_SIDE + 1, 2, upscale_fake_scale, &f) == NULL);
+	T_EQ_INT(f.calls, 0);
+	f.fail = 1;
+	T_CHECK(CL_UpscaleFull(rgba, 4, 4, 2, upscale_fake_scale, &f) == NULL);
+	T_EQ_INT(f.calls, 1);
+
+	/* scale2x has two sizes */
+	T_EQ_INT(CL_UpscaleScale2xRGBA(NULL, rgba, 4, 4, out, 12, 12), 0);
+	T_EQ_INT(CL_UpscaleScale2xRGBA(NULL, rgba, 4, 4, out, 8, 16), 0);
 }

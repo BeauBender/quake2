@@ -67,6 +67,10 @@ int CL_UpscaleNameOk(const char *name);
  */
 int CL_UpscaleOutName(const char *name, char *out, size_t outsize);
 
+/* CL_UpscaleOutName with ext, three letters, in the place of png */
+int CL_UpscaleWithExt(const char *name, const char *ext, char *out,
+		size_t outsize);
+
 /*
  * 1 when the absolute directory dir is inside a git work tree: some
  * directory from dir up to "/" holds an entry named .git, as exists
@@ -245,13 +249,32 @@ unsigned char *CL_UpscaleRGBA(const unsigned char *idx, int w, int h,
 		int factor, int wrap, const unsigned *table, upscale_scaler_t scale,
 		void *ctx);
 
+/*
+ * scale2x of RGBA8 texels, two that are equal in all four bytes being the
+ * same: what scale2x makes of indices whose colours differ. The scaler of
+ * CL_UpscaleFull for the scale2x backend: ow by oh is iw by ih 2 or 4
+ * times, else 0; also 0 when memory runs out.
+ */
+int CL_UpscaleScale2xRGBA(void *ctx, const unsigned char *in, int iw, int ih,
+		unsigned char *out, int ow, int oh);
+
+/*
+ * The full-colour picture rgba (w by h, a sky face: no wrap) scaled factor
+ * times (2 or 4) by scale in one pass, its alpha the source's by nearest
+ * neighbour, whatever the scaler made of it. A new buffer the caller frees,
+ * NULL as CL_UpscaleRGBA.
+ */
+unsigned char *CL_UpscaleFull(const unsigned char *rgba, int w, int h,
+		int factor, upscale_scaler_t scale, void *ctx);
+
 /* ---- the command's decisions; cl_upscale_cmd.c does the I/O ---- */
 
-/* What is scaled: the names below dir with the extension ext. */
+/* What is scaled: the names below dir with the extension ext or full. */
 typedef struct
 {
 	const char *dir;
 	const char *ext;
+	const char *full;	/* the full-colour file the game draws before the one with ext; NULL: none */
 	const char *notsuffix;	/* names that end so are not sources */
 	int wal;		/* a .wal; else an 8-bit .pcx */
 	int wrap;		/* a repeating world texture: seamless */
@@ -265,10 +288,16 @@ const upscale_kind_t *CL_UpscaleKind(int k);
 
 /*
  * 1 when name is a source of kind: it begins with kind's dir and a '/',
- * ends with '.' and kind's ext and not with kind's notsuffix (case
+ * ends with '.' and kind's ext or full and not with kind's notsuffix (case
  * ignored), so a player's _i.pcx icon is not one.
  */
 int CL_UpscaleIsSource(const upscale_kind_t *kind, const char *name);
+
+/*
+ * 1 when list, from position first on, holds name with whatever extension,
+ * case ignored: the two files of a sky face, which make one PNG.
+ */
+int CL_UpscaleListed(const strlist_t *list, int first, const char *name);
 
 /*
  * 1 when name is one that r_retexturing 1 draws in the place of a source:
@@ -615,7 +644,8 @@ typedef struct
  * from the run's own listing: a source counts unless CL_UpscaleAction of
  * its output says skip, and its bytes count when it says write and the
  * run's header check of the source passes. What the plan does not see is
- * still counted: an output in a git work tree, which the run refuses, and
+ * still counted: an output in a git work tree, which the run refuses, a
+ * sky's .pcx beside a .tga that decodes and is too large, refused too, and
  * a step that fails. Only the sources' headers are read, nothing is
  * written, and a run under way is not touched.
  */

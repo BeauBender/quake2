@@ -2290,8 +2290,13 @@ gfx_fit(const char *gpu, int p, int w, int h)
 	return gfx_fit_at(gpu, VidRules_GfxSpeed(gpu), p, w, h);
 }
 
-/* TASK374: the numbers as they stand: the M6 at two sizes, a GPU that is not measured, and the M1 Max (TASK401), the first
-   row of it at the size where it was measured */
+/* TASK404: r_gpu on an iPad Pro with M4 and on an iPhone 15 Pro Max: the name has " GPU" at its end there, which a Mac's
+   has not */
+#define GFX_IPAD_GPU "9 Apple M4 GPU"
+#define GFX_IPHONE_GPU "9 Apple A17 Pro GPU"
+
+/* TASK374: the numbers as they stand: the M6 at two sizes, a GPU that is not measured, the M1 Max (TASK401), and the two
+   devices of TASK404, the first row of each of the three at the size where it was measured */
 TEST(vidrules_gfx_fits_the_measured_gpu)
 {
 	static const struct { const char *gpu; int w, h; const char *look[VIDGFX_COUNT]; } rows[] = {
@@ -2307,6 +2312,11 @@ TEST(vidrules_gfx_fits_the_measured_gpu)
 		{ "7 Apple M1 Max", 2560, 1440, { "1 0.5", "1 1", "1 1" } },
 		{ "7 Apple M1 Max", 1920, 1080, { "1 0.75", "1 1", "1 1" } },
 		{ "7 Apple M1 Max", 1280, 720, { "1 1", "1 1", "3 0.5" } },
+		{ GFX_IPAD_GPU, 2384, 1610, { "0 1", "1 0.6667", "1 1" } },	/* 11 inches */
+		{ GFX_IPAD_GPU, 2716, 2006, { "0 1", "1 0.5", "1 1" } },	/* 13 inches */
+		{ GFX_IPAD_GPU, 2752, 2064, { "0 1", "1 0.5", "1 0.75" } },	/* and its whole panel */
+		{ GFX_IPHONE_GPU, 2442, 1230, { "0 1", "0 1", "0 1" } },	/* iPhone 15 Pro Max */
+		{ GFX_IPHONE_GPU, 2202, 1119, { "0 1", "0 1", "1 0.5" } },	/* iPhone 15 Pro */
 	};
 
 	for (int k = 0; k < (int)(sizeof(rows) / sizeof(rows[0])); k++)
@@ -2328,6 +2338,10 @@ TEST(vidrules_gfx_fits_the_measured_gpu)
 	T_CHECK(VidRules_GfxSpeed("11 Apple M6 Pro") == VidRules_GfxSpeed("9 Another"));
 	T_CHECK(VidRules_GfxSpeed("7 Apple M1") == VidRules_GfxSpeed("8 Another") &&
 		VidRules_GfxSpeed("7 Apple M1 Ultra") == VidRules_GfxSpeed("8 Another"));
+	/* the iPad's M4 and a Mac's do not take each other's row (TASK404) */
+	T_CHECK(VidRules_GfxSpeed(GFX_IPAD_GPU) > 0.0f && !VidRules_GfxGuessed(GFX_IPAD_GPU));
+	T_CHECK(VidRules_GfxSpeed("9 Apple M4") == VidRules_GfxSpeed("9 Another") && VidRules_GfxGuessed("9 Apple M4"));
+	T_CHECK(VidRules_GfxTraced("9 Apple M4") == 1.0f && VidRules_GfxTraced(GFX_IPAD_GPU) < 1.0f);
 	T_CHECK(VidRules_GfxSpeed("9 Another") > -1.0f && VidRules_GfxSpeed("8 Another") > VidRules_GfxSpeed("9 Another"));
 	T_CHECK(VidRules_GfxSpeed("") == VidRules_GfxSpeed("8 Another") && VidRules_GfxSpeed("") < 0.0f);
 	T_CHECK(VidRules_GfxSpeed(NULL) == VidRules_GfxSpeed("") && VidRules_GfxSpeed("11") == VidRules_GfxSpeed("9 x"));
@@ -2425,72 +2439,113 @@ TEST(vidrules_gfx_times_are_the_measured_ones)
 }
 
 /*
- * TASK401: what was measured on an Apple M1 Max, full screen at 3456x2234,
- * HDR off, the median of three runs (docs/runbook/TASK401.md): the frames a
- * second of the looks of the list. The one Ray traced look that was timed is
- * drawn at 0.34 of the width, which is none of them.
+ * What was measured on the other GPUs that have a row, full screen, HDR off:
+ * the frames a second of the looks of the list, and of one Ray traced look
+ * at the share of the width that it was drawn at. An Apple M1 Max, the median
+ * of three runs (docs/runbook/TASK401.md); an iPad Pro with M4 and an iPhone
+ * 15 Pro Max, one run each (docs/runbook/TASK404.md). Stock ran at the
+ * display's own rate on those two, which says nothing of the GPU, so it is
+ * left out. cool is Enhanced at 1/2 in the first minutes, which is what
+ * "measure speed" times: the iPhone had 35.1 of 58.9 left after twenty.
  */
-#define GFX_M1_GPU "7 Apple M1 Max"
-#define GFX_M1_W 3456
-#define GFX_M1_H 2234
-static const struct { const char *look; double fps; } gfx_m1[] = {
-	{ "1 1", 33.4 }, { "1 0.75", 45.1 }, { "1 0.6667", 54.0 }, { "1 0.5", 81.4 }, { "0 1", 3406 },
-};
-
-/* TASK401: no look that was timed on the M1 Max is taken for faster than it was; and the presets hold their rates there by
-   what was measured, Quality with the table's own allowance for HDR, which was not measured on it */
-TEST(vidrules_gfx_presets_hold_their_rate_on_the_m1_max)
+typedef struct
 {
-	const float speed = VidRules_GfxSpeed(GFX_M1_GPU);
-	int timed = 0, held = 0;
+	const char *gpu;
+	int w, h, timed;
+	struct { const char *look; double fps; } looks[5];
+	double scale, traced, cool;
+} gfx_timed_t;
+static const gfx_timed_t gfx_m1 = { "7 Apple M1 Max", 3456, 2234, 5,
+	{ { "1 1", 33.4 }, { "1 0.75", 45.1 }, { "1 0.6667", 54.0 }, { "1 0.5", 81.4 }, { "0 1", 3406 } }, 0.34, 12.7, 81.4 };
+static const gfx_timed_t gfx_ipad = { GFX_IPAD_GPU, 2384, 1610, 4,
+	{ { "1 1", 46.6 }, { "1 0.75", 59.8 }, { "1 0.6667", 71.8 }, { "1 0.5", 103.9 } }, 0.5, 13.3, 104.2 };
+static const gfx_timed_t gfx_iphone = { GFX_IPHONE_GPU, 2442, 1230, 4,
+	{ { "1 1", 18.2 }, { "1 0.75", 18.5 }, { "1 0.6667", 24.8 }, { "1 0.5", 35.1 } }, 0.5, 5.5, 58.9 };
 
-	T_REQUIRE(speed > 0);	/* measured, no guess */
-	for (int l = 0; l < gfx_num_looks(); l++)
-	{
-		for (int k = 0; k < (int)(sizeof(gfx_m1) / sizeof(gfx_m1[0])); k++)
-		{
-			const double ms = VidRules_GfxTime(l, speed, GFX_M1_W, GFX_M1_H, 0);
-			const double hdr = VidRules_GfxTime(l, speed, GFX_M1_W, GFX_M1_H, 1) - ms;
+/* the speed that the presets go by after "measure speed" on that device, still cool */
+static float
+gfx_kept(const gfx_timed_t *t)
+{
+	char text[VIDGFX_SPEED_LEN];
 
-			if (strcmp(gfx_look_text(l), gfx_m1[k].look))
-			{
-				continue;
-			}
-			timed++;
-			if (ms < 1000 / gfx_m1[k].fps)
-			{
-				t_fail(__FILE__, __LINE__, "look %s: %.2f ms expected, %.2f measured", gfx_m1[k].look, ms, 1000 / gfx_m1[k].fps);
-			}
-			for (int p = 0; p < VIDGFX_COUNT; p++)
-			{
-				if (gfx_fit(GFX_M1_GPU, p, GFX_M1_W, GFX_M1_H) == l)
-				{
-					held++;
-					T_CHECK(1000 / gfx_m1[k].fps + (p == VIDGFX_QUALITY ? hdr : 0) <= 1000.0 / VidRules_GfxTarget(p));
-				}
-			}
-		}
-	}
-	T_EQ_INT(timed, sizeof(gfx_m1) / sizeof(gfx_m1[0]));
-	T_EQ_INT(held, VIDGFX_COUNT);
+	T_CHECK(VidRules_GfxSpeedText(VidRules_GfxMeasured(300, 300 * 1000 / t->cool, t->w, t->h), t->gpu, text, sizeof(text)));
+	return (float)VidRules_GfxSpeedKept(text, t->gpu);
 }
 
-/* TASK401: where a preset has a Ray traced look on the M1 Max, the one Ray traced look that was timed there, 12.7 frames a
-   second at 0.34 of the width, says that it holds the target: that time for the pixels that the look draws, with the
-   table's own allowance for HDR. At every 1024 pixels up to 7680x4320, by the table's speed and by the one that "measure
-   speed" works out from the time of Enhanced at 1/2 */
-TEST(vidrules_gfx_ray_traced_holds_its_rate_on_the_m1_max)
+/* no look that was timed on t is taken for faster than it was */
+static void
+gfx_no_look_is_taken_for_faster(const gfx_timed_t *t)
 {
-	const double pixel = 1000 / 12.7 / (0.34 * 0.34 * GFX_M1_W * GFX_M1_H);
-	const float speeds[] = { VidRules_GfxSpeed(GFX_M1_GPU),
-		(float)VidRules_GfxMeasured(300, 300 * 1000 / 81.4, GFX_M1_W, GFX_M1_H) };
+	const float speed = VidRules_GfxSpeed(t->gpu);
+	int timed = 0;
+
+	T_REQUIRE(speed > 0);	/* measured, no guess */
+	for (int n = 0; n < gfx_num_looks() * t->timed; n++)
+	{
+		const int l = n / t->timed, k = n % t->timed;
+		const double ms = VidRules_GfxTime(l, speed, t->w, t->h, 0);
+
+		if (strcmp(gfx_look_text(l), t->looks[k].look))
+		{
+			continue;
+		}
+		timed++;
+		if (ms < 1000 / t->looks[k].fps)
+		{
+			t_fail(__FILE__, __LINE__, "%s, look %s: %.2f ms expected, %.2f measured", t->gpu, t->looks[k].look, ms,
+				1000 / t->looks[k].fps);
+		}
+	}
+	T_EQ_INT(timed, t->timed);
+}
+
+/* at the size where t was timed each preset has, by that speed, a look that was timed and holds the target, Quality with the
+   table's own allowance for HDR, which was not measured there; or Stock, the last answer. Returns how many are not Stock */
+static int
+gfx_presets_hold_their_rate(const gfx_timed_t *t, float speed)
+{
+	int held = 0;
+
+	for (int p = 0; p < VIDGFX_COUNT; p++)
+	{
+		const int l = gfx_fit_at(t->gpu, speed, p, t->w, t->h);
+		const double hdr = (p != VIDGFX_QUALITY) ? 0 :
+			VidRules_GfxTime(l, speed, t->w, t->h, 1) - VidRules_GfxTime(l, speed, t->w, t->h, 0);
+		double fps = 0;
+
+		if (l == gfx_num_looks() - 1)
+		{
+			continue;
+		}
+		for (int k = 0; k < t->timed; k++)
+		{
+			fps = strcmp(gfx_look_text(l), t->looks[k].look) ? fps : t->looks[k].fps;
+		}
+		held++;
+		if (!(fps > 0) || 1000 / fps + hdr > 1000.0 / VidRules_GfxTarget(p))
+		{
+			t_fail(__FILE__, __LINE__, "%s on %s, speed %.3f: look %s has %.1f fps, and %.1f ms for HDR", VidRules_GfxName(p), t->gpu,
+				speed, gfx_look_text(l), fps, hdr);
+		}
+	}
+	return held;
+}
+
+/* where a preset has a Ray traced look on t, the one Ray traced look that was timed there says that it holds the target:
+   that time for the pixels that the look draws, times slower, with the table's own allowance for HDR. At every 1024 pixels
+   up to 7680x4320, by the table's speed and by the one after "measure speed" */
+static void
+gfx_ray_traced_holds_its_rate(const gfx_timed_t *t, double slower)
+{
+	const double pixel = slower * 1000 / t->traced / (t->scale * t->scale * t->w * t->h);
+	const float speeds[] = { VidRules_GfxSpeed(t->gpu), gfx_kept(t) };
 	int traced = 0, slow = 0;
 
 	for (int n = 0; n < 2 * VIDGFX_COUNT * (7680 * 4320 / 1024); n++)
 	{
 		const float speed = speeds[n % 2];
 		const int p = n / 2 % VIDGFX_COUNT, w = 1024, h = n / 2 / VIDGFX_COUNT + 1;
-		const int l = gfx_fit_at(GFX_M1_GPU, speed, p, w, h);
+		const int l = gfx_fit_at(t->gpu, speed, p, w, h);
 		const vidgfx_look_t *k = VidRules_GfxLook(l);
 		const double hdr = (p != VIDGFX_QUALITY) ? 0 : VidRules_GfxTime(l, speed, w, h, 1) - VidRules_GfxTime(l, speed, w, h, 0);
 
@@ -2501,12 +2556,54 @@ TEST(vidrules_gfx_ray_traced_holds_its_rate_on_the_m1_max)
 		traced++;
 		if (pixel * atof(k->scale) * atof(k->scale) * w * h + hdr > 1000.0 / VidRules_GfxTarget(p) && !slow++)
 		{
-			t_fail(__FILE__, __LINE__, "%s at %d pixels, speed %.2f: look %s takes %.1f ms", VidRules_GfxName(p), w * h, speed,
-				gfx_look_text(l), pixel * atof(k->scale) * atof(k->scale) * w * h + hdr);
+			t_fail(__FILE__, __LINE__, "%s on %s at %d pixels, speed %.3f: look %s takes %.1f ms", VidRules_GfxName(p), t->gpu, w * h,
+				speed, gfx_look_text(l), pixel * atof(k->scale) * atof(k->scale) * w * h + hdr);
 		}
 	}
 	T_EQ_INT(slow, 0);
 	T_CHECK(traced > 0);
+}
+
+/* TASK401: the presets on the M1 Max against what was measured there; Stock too, which ran without display sync */
+TEST(vidrules_gfx_presets_hold_their_rate_on_the_m1_max)
+{
+	gfx_no_look_is_taken_for_faster(&gfx_m1);
+	T_EQ_INT(gfx_presets_hold_their_rate(&gfx_m1, VidRules_GfxSpeed(gfx_m1.gpu)), 2);
+	T_EQ_STR(gfx_look_text(gfx_fit(gfx_m1.gpu, VIDGFX_PERFORMANCE, gfx_m1.w, gfx_m1.h)), gfx_m1.looks[4].look);
+	T_CHECK(gfx_m1.looks[4].fps >= VidRules_GfxTarget(VIDGFX_PERFORMANCE));
+}
+
+TEST(vidrules_gfx_ray_traced_holds_its_rate_on_the_m1_max)
+{
+	gfx_ray_traced_holds_its_rate(&gfx_m1, 1);
+}
+
+/* TASK404: the iPad Pro with M4: Balanced and Quality have an Enhanced look, and each holds its rate */
+TEST(vidrules_gfx_presets_hold_their_rate_on_the_ipad)
+{
+	gfx_no_look_is_taken_for_faster(&gfx_ipad);
+	T_EQ_INT(gfx_presets_hold_their_rate(&gfx_ipad, VidRules_GfxSpeed(gfx_ipad.gpu)), 2);
+	gfx_ray_traced_holds_its_rate(&gfx_ipad, 1);
+	/* it kept its speed, so one that "measure speed" took counts whole */
+	T_CHECK(gfx_kept(&gfx_ipad) > VidRules_GfxSpeed(gfx_ipad.gpu));
+}
+
+/* TASK404: the iPhone, warm: no preset has a look that was measured below its target, by the table and by a speed that was
+   measured while the phone was cool, which alone would give Quality one of 24.8 frames a second. A lower speed counts as it
+   is. The Ray traced look was not timed warm: it is taken to lose what Enhanced at 1/2 lost */
+TEST(vidrules_gfx_presets_hold_their_rate_on_the_warm_iphone)
+{
+	const gfx_timed_t *t = &gfx_iphone;
+	const float speed = VidRules_GfxSpeed(t->gpu), kept = gfx_kept(t);
+	const float cool = (float)VidRules_GfxMeasured(300, 300 * 1000 / t->cool, t->w, t->h);
+
+	gfx_no_look_is_taken_for_faster(t);
+	T_EQ_STR(gfx_look_text(gfx_fit_at(t->gpu, cool, VIDGFX_QUALITY, t->w, t->h)), "1 0.6667");
+	T_CHECK(kept == speed);
+	T_EQ_INT(gfx_presets_hold_their_rate(t, speed), 0);
+	T_EQ_INT(gfx_presets_hold_their_rate(t, kept), 0);
+	T_CHECK(VidRules_GfxSpeedKept("0.090000 v2 " GFX_IPHONE_GPU, GFX_IPHONE_GPU) == 0.09);
+	gfx_ray_traced_holds_its_rate(t, t->cool / t->looks[3].fps);
 }
 
 /* the sizes that the fit is held at */
@@ -2546,8 +2643,10 @@ TEST(vidrules_gfx_a_guess_gives_no_heavier_look_than_before)
 	}
 }
 
-/* TASK401: a GPU that has no row of its own keeps the looks that it had before the M1 Max got one, a smaller chip of the
-   same family too, and so does the M6: the index of the look at each size of gfx_sizes, three presets to a size */
+/* TASK401, TASK404: a GPU that has no row of its own keeps the looks that it had before the M1 Max, the iPad's M4 and the
+   A17 Pro got theirs: a smaller chip of the same family, a Mac's M4 and other chips of a phone or an iPad too. So do the M6
+   and the M1 Max. The index of the look at each size of gfx_sizes, three presets to a size; the last two rows are the two
+   devices' own, to be read beside GFX_FROM_9, which they had */
 #define GFX_FROM_9 "880 880 884 885 886 887 888 888 888 888 888"
 #define GFX_BELOW_9 "888 888 888 888 888 888 888 888 888 888 888"
 TEST(vidrules_gfx_other_gpus_keep_their_looks)
@@ -2556,7 +2655,11 @@ TEST(vidrules_gfx_other_gpus_keep_their_looks)
 		{ "11 Apple M6", "000 000 310 431 443 443 854 874 887 888 888" },
 		{ "10 Another", GFX_FROM_9 }, { "9 Another", GFX_FROM_9 }, { "8 Another", GFX_BELOW_9 }, { "7 Another", GFX_BELOW_9 },
 		{ "8 Apple M2 Max", GFX_BELOW_9 }, { "7 Apple M1 Ultra", GFX_BELOW_9 }, { "7 Apple M1 Pro", GFX_BELOW_9 },
-		{ "7 Apple M1", GFX_BELOW_9 },
+		{ "7 Apple M1", GFX_BELOW_9 }, { "7 Apple M1 Max", "000 100 443 544 644 744 885 888 888 888 888" },
+		{ "9 Apple M4", GFX_FROM_9 }, { "9 Apple M4 Pro", GFX_FROM_9 }, { "9 Apple M4 Max", GFX_FROM_9 },
+		{ "9 Apple M3 GPU", GFX_FROM_9 }, { "10 Apple M5 GPU", GFX_FROM_9 }, { "9 Apple A17 Pro", GFX_FROM_9 },
+		{ "9 Apple A18 GPU", GFX_FROM_9 }, { "9 Apple A18 Pro GPU", GFX_FROM_9 }, { "10 Apple A19 Pro GPU", GFX_FROM_9 },
+		{ GFX_IPAD_GPU, "000 100 443 744 744 864 887 888 888 888 888" }, { GFX_IPHONE_GPU, "410 441 864 887 888 888 888 888 888 888 888" },
 	};
 	enum { SIZES = sizeof(gfx_sizes) / sizeof(gfx_sizes[0]) };
 

@@ -44,6 +44,7 @@
 static char l_mesh[262144], l_anim[65536], l_scale[512];
 static const char *l_scalefile;         /* NULL: no such file */
 static int l_noskin;
+static const char *const *l_skinfiles;  /* the images of the md5 directory, up to a NULL; NULL: skin.png alone */
 static char l_lines[2048];              /* what the load printed */
 static image_t l_image;
 
@@ -67,6 +68,15 @@ l_load(const char *name, void **buf)
 	else if (!strcmp(name, "models/monsters/infantry/md5/tris.md5scale"))
 	{
 		text = l_scalefile;
+	}
+	else if (l_skinfiles)
+	{
+		int i;
+
+		for (i = 0; l_skinfiles[i]; i++)
+		{
+			text = strcmp(name, l_skinfiles[i]) ? text : "image";
+		}
 	}
 	else if (strstr(name, "/md5/skin.png") && !l_noskin)
 	{
@@ -336,7 +346,7 @@ l_vertex(int f, int mesh, int k, float *p)
 static struct
 {
 	dmdl_t h;
-	char skin[MAX_SKINNAME];
+	char skin[4][MAX_SKINNAME];
 	struct
 	{
 		float scale[3], translate[3];
@@ -367,7 +377,17 @@ l_open(const char *name, int md2_frames)
 	l_md2.h.framesize = sizeof(l_md2.f[0]);
 	l_md2.h.ofs_skins = offsetof(__typeof__(l_md2), skin);
 	l_md2.h.ofs_frames = offsetof(__typeof__(l_md2), f);
-	strcpy(l_md2.skin, "models/monsters/infantry/skin.pcx");
+	strcpy(l_md2.skin[0], "models/monsters/infantry/skin.pcx");
+
+	/* the game's own names: two of the tank's four skins are the commander's */
+	if (!strcmp(name, "models/monsters/tank/tris.md2"))
+	{
+		l_md2.h.num_skins = 4;
+		strcpy(l_md2.skin[0], "models/monsters/tank/skin.pcx");
+		strcpy(l_md2.skin[1], "models/monsters/tank/pain.pcx");
+		strcpy(l_md2.skin[2], "models/monsters/tank/../ctank/skin.pcx");
+		strcpy(l_md2.skin[3], "models/monsters/tank/../ctank/pain.pcx");
+	}
 
 	for (f = 0; f < L_MD2; f++)
 	{
@@ -634,4 +654,48 @@ TEST(rm_md5load_old_import_line)
 	T_EQ_INT(l_count("tris.md5scale: no joint 'leg'"), 1);
 	T_EQ_INT(l_count("\n"), 1);
 	T_EQ_INT(s_toldscale, 0);
+}
+
+#define L_TANK "models/monsters/tank/md5/"
+
+/* the tank's MD5, loaded with these images in its md5 directory, and the image each of its MD2's four skins got */
+static void
+l_tank(const char *const *files, const char *skin, const char *pain, const char *cskin, const char *cpain)
+{
+	l_skinfiles = files;
+	l_scalefile = NULL;
+	s_toldscale = 1;
+	l_open("models/monsters/tank/tris.md2", L_MD2);
+	l_skinfiles = NULL;
+
+	if (!l_mod.md5)
+	{
+		t_fail(__FILE__, __LINE__, "not loaded: %s", l_lines);
+		return;
+	}
+
+	T_EQ_INT(l_mod.md5->num_skins, 4);
+	T_EQ_STR(l_mod.md5->skinnames[0], skin);
+	T_EQ_STR(l_mod.md5->skinnames[1], pain);
+	T_EQ_STR(l_mod.md5->skinnames[2], cskin);
+	T_EQ_STR(l_mod.md5->skinnames[3], cpain);
+	l_close();
+}
+
+/* the tank commander is the tank's skins 2 and 3 (FIX566): the re-release's cskin and cpain, else the tank's own images */
+TEST(rm_md5load_tank_commander_skins)
+{
+	static const char *const all[] = { L_TANK "skin.png", L_TANK "pain.png", L_TANK "cskin.png", L_TANK "cpain.png", NULL };
+	static const char *const tga[] = { L_TANK "skin.png", L_TANK "pain.png", L_TANK "cskin.tga", L_TANK "cpain.tga", NULL };
+	static const char *const one[] = { L_TANK "skin.png", L_TANK "pain.png", L_TANK "cskin.png", NULL };
+	static const char *const none[] = { L_TANK "skin.png", L_TANK "pain.png", NULL };
+	static const char *const nopain[] = { L_TANK "skin.png", NULL };
+
+	l_tank(all, L_TANK "skin.png", L_TANK "pain.png", L_TANK "cskin.png", L_TANK "cpain.png");
+	l_tank(tga, L_TANK "skin.png", L_TANK "pain.png", L_TANK "cskin.tga", L_TANK "cpain.tga");
+
+	/* one is missing, both are: the image it had before; without that too, none, and RM_MD5_Skin takes the first */
+	l_tank(one, L_TANK "skin.png", L_TANK "pain.png", L_TANK "cskin.png", L_TANK "pain.png");
+	l_tank(none, L_TANK "skin.png", L_TANK "pain.png", L_TANK "skin.png", L_TANK "pain.png");
+	l_tank(nopain, L_TANK "skin.png", "", L_TANK "skin.png", "");
 }
