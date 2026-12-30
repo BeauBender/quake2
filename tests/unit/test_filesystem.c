@@ -636,8 +636,10 @@ TEST(fs_refused_paths)
 /*
  * FS_FOpenFile never opens a path outside its search paths (FIX170): a
  * name with a ".." component is refused as if missing, after the
- * clean-up of "./", "//" and a leading "/". Names that only contain two
- * dots stay valid. cl_cin.c is not linked into the suite, so the
+ * clean-up of "./", "//" and a leading "/", but for one below models/,
+ * which only the paks are searched for (FIX565, the test after this
+ * one). Names that only contain two dots stay valid. cl_cin.c is not
+ * linked into the suite, so the
  * cinematic path (SCR_PlayCinematic -> "video/%s") is tested through
  * FS_FOpenFile directly.
  */
