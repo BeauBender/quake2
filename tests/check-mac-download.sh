@@ -12,7 +12,8 @@
 #     demo gives SKIPPED;
 #   - the folder of the free demo, which has demo1 and q2demo1.dm2 in place of
 #     base1 and demo1.dm2: every automatic step is PASS too. A folder with
-#     neither map: the report says so;
+#     neither map: the report says so. Without --automatic, and with the
+#     recording as a loose file: the person plays demo1 too, in both parts;
 #   - FAIL for a wrong checksum, a broken signature, a file that is no image, a
 #     game that does not start, one that hangs, a black picture, a view that
 #     stands still, a save that loads elsewhere, lost settings, an error in the
@@ -252,6 +253,8 @@ performance | balanced | quality)
 	errors:balanced) say "$fatal" "a bad thing" ;;
 	errors:quality) say "$crashed" ;;
 	esac ;;
+play | full)
+	sed -n "s/^map /$file /p" "$d/$file.cfg" >> "$T/played" ;;
 esac
 exit 0
 END
@@ -332,6 +335,7 @@ setup()
 	case $1 in
 	nodemo | neither) ;;
 	demo) echo 'demos/q2demo1.dm2' >> "$data/baseq2/pak0.pak" ;;
+	person) mkdir "$data/baseq2/demos" && echo x > "$data/baseq2/demos/q2demo1.dm2" || exit 1 ;;
 	*) echo 'demos/demo1.dm2' >> "$data/baseq2/pak0.pak" ;;
 	esac
 	echo 'set mine 1' > "$own/config.cfg"
@@ -543,6 +547,7 @@ checksum() { setup checksum good; go "$real_script" --automatic "$image" "$data"
 signature() { setup signature good; image=$T/broken.dmg; go "$real_script" --automatic "$image" "$data"; }
 noimage() { setup noimage good; image=$T/text.dmg; go "$real_script" --automatic "$image" "$data"; }
 asked() { setup asked good; printf 'y\nxhello\nn\ns\ny\n' > "$c/answers"; go "$real_script" "$image" "$data" "$sum" < "$c/answers"; }
+person() { setup person demo; printf 'y\nxy\ny\ny\ny\nxy\n' > "$c/answers"; go "$real_script" "$image" "$data" "$sum" < "$c/answers"; }
 notmine() { setup notmine good; printf 'xy\n' > "$c/answers"; go "$real_script" --not-installed "$image" "$data" "$sum" < "$c/answers"; }
 # away CASE SCRIPT: nobody answers, and the input stays open. A script that waits
 # for ever finds it closed after 30 seconds, and $c/waited is there
@@ -619,6 +624,7 @@ together
 also automatic names names
 also automatic m-clean names "$T/m-clean.sh"
 also asked
+also person
 also notmine
 also away away "$real_script"
 also away m-away "$T/m-away.sh"
@@ -706,6 +712,10 @@ expect asked 1 'PASS     first opening' 'FAIL     picture' 'SKIPPED  sound' 'PAS
 grep '^Question 5 of 6\. Did the controller' "$T/asked/said" > /dev/null || bad "asked: the questions are not counted"
 grep "^6 short questions: about five minutes" "$T/asked/said" > /dev/null || bad "asked: it does not say how long it takes"
 grep 'nobody is needed' "$T/good/said" > /dev/null || bad "good: it does not say that nobody is needed"
+[ "$(cat "$T/asked/played")" = 'play base1' ] || bad "asked: another map than base1 to play: $(cat "$T/asked/played")"
+expect person 0 'PASS     demo, preset quality' 'PASS     picture' 'PASS     full screen'
+[ "$(cat "$T/person/played")" = "play demo1
+full demo1" ] || bad "person: not demo1 to play in both parts: $(cat "$T/person/played")"
 expect away 0 'SKIPPED  first opening: no answer' 'SKIPPED  controller: no answer' 'SKIPPED  full screen: no key was pressed'
 left_alone() { [ ! -e "$T/$1/waited" ] || { echo "it waits for an answer for ever"; return 1; }; }
 why=$(left_alone away) || bad "away: $why"

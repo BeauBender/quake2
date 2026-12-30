@@ -1,7 +1,8 @@
 #!/bin/sh
 # Invariant: the docs name no bench variable or function, and no lock exit
 # code, that the scripts do not define (TASK313, docs/runbook/TASK313.md), they
-# name every workflow (TASK263), and README.md the oldest macOS (FIX545).
+# name every workflow (TASK263), README.md the oldest macOS (FIX545), and the
+# texts for players the keys of a first start (TASK407).
 #
 # Rule 1. docs/plans/*.md, docs/README.md and doc/085_unittests.md name no
 # BENCH_* variable and no bench_* function that nothing under scripts/
@@ -28,6 +29,10 @@
 # starts with "| `<file name>` | ". What the row says is not compared.
 # Rule 4. README.md says "macOS N or later", where N is MACOS_MIN of the
 # Makefile, "14" for 14.0. A change of README.md alone runs this check.
+# Rule 5. README.md, the read-me of the disk image (scripts/release-mac.sh) and
+# doc/010_index.md have the sentence on the keys that walk, shoot and jump, made
+# here from the two tables of src/client/input/keypreset.c. Another sentence
+# beside it that says something else is not seen.
 #
 # What it cannot see: a name built at run time ("BENCH_$x"), a name used in
 # a code span but not in the form BENCH_UPPER or bench_lower, a variable
@@ -168,15 +173,42 @@ done
 least=$(sed -n 's/^MACOS_MIN ?= //p' Makefile)
 [ -n "$least" ] && grep -qF "macOS ${least%.0} or later" README.md || bad "README.md does not name the Makefile's oldest macOS, '$least'"
 
+# ---- Rule 5
+# key LAYOUT COMMAND: the key of that row, as a text for players calls it
+key() {
+	awk -v from="^static const struct row $1_rows" -v cmd=", \"$2\" }" '
+		BEGIN { name["K_MOUSE1"] = "its left button"; name["K_SPACE"] = "Space"; name["K_UPARROW"] = "the arrow keys" }
+		$0 ~ from { on = 1 }
+		on && /^};/ { exit }
+		on && index($0, cmd) {
+			k = substr($0, 1, index($0, cmd) - 1)
+			sub(/^.*{ /, "", k)
+			gsub(/\047/, "", k)
+			print (k in name) ? name[k] : toupper(k)
+			exit
+		}' src/client/input/keypreset.c
+}
+# says FILE SENTENCE: it has the sentence, wherever its lines end
+says() {
+	case $(tr '\n\t' '  ' < "$1" | tr -s ' ') in *"$2"*) ;; *) bad "$1 does not say the keys of src/client/input/keypreset.c: \"$2\"" ;; esac
+}
+walk="$(key wasd +forward), $(key wasd +moveleft), $(key wasd +back) and $(key wasd +moveright) walk"
+for f in README.md scripts/release-mac.sh; do
+	says "$f" "$walk, the mouse looks around, $(key wasd +attack) shoots, and $(key wasd +moveup) jumps. The game of 1997 walked with $(key classic +forward)."
+done
+says doc/010_index.md "$walk and the mouse looks around. For $(key classic +forward) of 1997 choose"
+
 # ---- Self-cases: each mutation of a scratch copy must give the verdict named.
 if [ -z "${DOCNAMES_NOSELF:-}" ]; then
 	root=$(pwd)
 	mkdir "$tmp/copy"
 	mkdir "$tmp/copy/docs" "$tmp/copy/doc" "$tmp/copy/.github"
+	mkdir -p "$tmp/copy/src/client/input"
 	cp -RL scripts "$tmp/copy/"
 	cp -RL .github/workflows "$tmp/copy/.github/"
 	cp -RL docs/plans docs/README.md "$tmp/copy/docs/"
-	cp -L doc/085_unittests.md "$tmp/copy/doc/"
+	cp -L doc/085_unittests.md doc/010_index.md "$tmp/copy/doc/"
+	cp -L src/client/input/keypreset.c "$tmp/copy/src/client/input/"
 	cp -L Makefile README.md "$tmp/copy/"
 	# selfcase <ok|fail> <label> <file> <sed-expr|-> <text|-> <words in the output>:
 	# edit the file of the copy (append the text when the sed expression is
@@ -225,15 +257,22 @@ BENCH_ZZZ_* is used.' BENCH_NOSUCH bench_nofunc BENCH_NOPE_X BENCH_OTHER_Y BENCH
 	selfcase fail 'anchor phrase moved' scripts/bench/bench.sh 's/Exit status:/Exit codes:/' - 'was not found'
 	selfcase fail 'workflow without its row' docs/README.md '/^| `prune-branches\.yml` | /d' - 'no row for .github/workflows/prune-branches.yml'
 	selfcase fail 'another oldest macOS' README.md "s/macOS ${least%.0} or later/macOS 0 or later/" - "oldest macOS, '$least'"
+	# rule 5: one word each, which no new line end can split
+	selfcase fail 'another key to shoot in the README' README.md 's/shoots,/fires,/' - 'README.md does not say the keys'
+	selfcase fail 'another key to jump in the read-me' scripts/release-mac.sh 's/Space/C/' - 'release-mac.sh does not say the keys'
+	selfcase fail 'other keys in doc/010' doc/010_index.md 's/W,/I,/g' - 'doc/010_index.md does not say the keys'
+	selfcase fail 'another key in the layout' src/client/input/keypreset.c "s/{ 'w', \"+forward\" }/{ 'i', \"+forward\" }/" - 'README.md does' 'release-mac.sh does' 'doc/010_index.md does' 'I, A, S and D walk'
 	# a doc that is a symlink is not written through: the victim stays as it was
 	# (the inner run skips this case, DOCNAMES_NOLINK, or it would recurse)
 	if [ -z "${DOCNAMES_NOLINK:-}" ]; then
 	ln_root="$tmp/ln"
 	mkdir "$ln_root" "$ln_root/docs" "$ln_root/doc" "$ln_root/.github"
+	mkdir -p "$ln_root/src/client/input"
 	cp -RL scripts "$ln_root/"
 	cp -RL .github/workflows "$ln_root/.github/"
 	cp -RL docs/plans "$ln_root/docs/"
-	cp -L doc/085_unittests.md "$ln_root/doc/"
+	cp -L doc/085_unittests.md doc/010_index.md "$ln_root/doc/"
+	cp -L src/client/input/keypreset.c "$ln_root/src/client/input/"
 	cp -L Makefile README.md "$ln_root/"
 	cat docs/README.md > "$tmp/victim"; cp "$tmp/victim" "$tmp/victim.orig"
 	ln -s "$tmp/victim" "$ln_root/docs/README.md"

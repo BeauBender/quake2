@@ -42,7 +42,7 @@ With display sync on, Enhanced at 1/2 drew 80.4 frames a second and showed 78.2.
 - **Half, not two thirds** (0.34 of 0.51), because it counts for a speed that "measure speed" took on an M1 Max too. That one comes from
   Enhanced at 1/2, about 0.66, and two thirds of it would be too fast. The speed of a Ray traced look is 0.26 by the table and 0.33 by such a
   measurement.
-- **Every other GPU has 1 there**, so its looks stay: `vidrules_gfx_other_gpus_keep_their_looks` holds them at 11 sizes.
+- **Every other GPU had 1 there then** ([TASK404](TASK404.md) added two), so its looks stay: `vidrules_gfx_other_gpus_keep_their_looks` holds them at 11 sizes.
 - **Nothing is drawn below 1/2 of the width**, TASK374's rule. So Enhanced at 0.34 is no candidate for Performance.
 - **"measure speed"** said "speed of an M6" on a GPU of the table. It says "speed known".
 

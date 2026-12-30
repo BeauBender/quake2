@@ -96,8 +96,9 @@ install the game there and copy its folder to your Mac. From Steam it is
 *Tried on 2026-12-30 in a virtual Mac with macOS 27.3.1, with the app built from
 commit 2ce76fc64: these steps, the first start, a new game, a save, and loading it after
 a restart. The second and the third level were opened by their names in the
-console. Not tried: the window in which you choose the folder, sound, and the way
-on foot from one level to the next.*
+console. The files were copied in the Terminal, not in the Finder. Not tried: the
+window in which you choose the folder, sound, a controller, full screen, and the
+way on foot from one level to the next.*
 
 1. Download `q2-314-demo-x86.exe` from a source you trust. It is a Windows
    program, but also a ZIP archive, so it is unpacked and not run.
@@ -470,7 +471,10 @@ gets them when the game ends, and what you change stays changed.
   nothing. To have the other four again, open the console (Shift and Esc) and
   type `bind e "use environment suit"`, `bind q "use quad damage"`,
   `bind s "use silencer"` or `bind x score`. If you walk with W, A, S and D, take
-  another key than S for the silencer.
+  another key than S for the silencer. The middle mouse button walked forward in
+  1997 and does nothing now; "classic Quake II" does not give it back, and takes
+  the strafing from the right one. To have the two again, type
+  `bind MOUSE3 +forward` and `bind MOUSE2 +strafe`.
 
 The options menu has the two key layouts behind "mouse speed..."
 (TASK337): "WASD and mouse" and "classic Quake II". Choosing one shows every
@@ -513,8 +517,8 @@ WASD with mouse look:
 
 WASD turns and looks with the mouse (free look is on by default), so it has no
 key for `+left`, `+right`, `+lookup`, `+lookdown`, `+mlook`, `+klook` or
-`+strafe`. F1 and Backspace are the original help and drop keys; `x` is a free
-key beside `w a s d` that re-centers the view after a look.
+`+strafe`. F1 and Backspace are the original help and drop keys; `x`, the score
+in 1997, centers the view after a look.
 
 Classic Quake II, the keys of the original `default.cfg` as the engine binds
 them (the file is game data and is not copied here):

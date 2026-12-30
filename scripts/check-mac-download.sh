@@ -26,9 +26,10 @@
 #
 # What it leaves alone. The game gets a temporary folder as its home, so your
 # own settings and saves are not used and not changed; the last automatic step
-# looks at that. From your game folder it takes only pak0, pak1, pak2 and
-# demos/demo1.dm2, so no setting in there has a say in the result. The
-# temporary folder, the image and the game are gone at the end, after Ctrl-C too.
+# looks at that. From your game folder it takes only pak0, pak1, pak2 and the
+# recordings demos/demo1.dm2 and demos/q2demo1.dm2, so no setting in there has a
+# say in the result.
+# The temporary folder, the image and the game are gone at the end, after Ctrl-C too.
 # It removes nothing but that temporary folder. macOS itself notes that an app
 # ran (Launch Services, Spaces) and keeps a small cache for it, as for any app.
 # Both stay.
@@ -356,7 +357,7 @@ fi
 
 # ---- the game -------------------------------------------------------------
 
-for f in pak0.pak pak1.pak pak2.pak demos/demo1.dm2; do
+for f in pak0.pak pak1.pak pak2.pak demos/demo1.dm2 demos/q2demo1.dm2; do
 	[ ! -f "$given/baseq2/$f" ] || ln -s "$given/baseq2/$f" "$work/data/baseq2/$f" || quit
 done
 

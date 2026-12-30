@@ -2217,6 +2217,29 @@ test_graphics_speed(void)
 			"M1 Max, speed \"%s\": %s, sun %s, at %s", Str(VIDGFX_SPEED_CVAR), Str("r_presentation"), Str("r_rt_sun"),
 			Str("r_metalfx_scale"));
 	}
+	/* TASK404: an iPhone 15 Pro Max, whose display shows HDR: Quality is Stock with HDR on, by the table and by a speed that
+	   was measured while the phone was cool, which counts for what it has warm */
+	viddef.width = 2442;
+	viddef.height = 1230;
+	SetCv("r_gpu", "9 Apple A17 Pro GPU");
+	SetCv("r_hdr_headroom", "4");
+	for (int i = 0; i < 2; i++)
+	{
+		SetCv(VIDGFX_SPEED_CVAR, i ? "0.185000 v2 9 Apple A17 Pro GPU" : "");
+		SetCv(VIDGFX_SAVED_CVAR, "");
+		SetCv("r_hdr", "0");
+		Open("metal", "15");
+		GfxChoose(VIDGFX_QUALITY);
+		Apply();
+		CHECK(!strcmp(Str("r_presentation"), "0") && !strcmp(Str("r_rt_sun"), "0") && !strcmp(Str("r_metalfx_scale"), "1") &&
+			!strcmp(Str("r_hdr"), "1"), "A17 Pro, speed \"%s\": %s, sun %s, at %s, HDR %s", Str(VIDGFX_SPEED_CVAR),
+			Str("r_presentation"), Str("r_rt_sun"), Str("r_metalfx_scale"), Str("r_hdr"));
+		page = GfxPage();
+		CHECK(!strncmp(GfxItem(page, "measure speed")->statusbar, i ? "0.10 of an M6; " : "speed known; ", i ? 15 : 13), "%s",
+			GfxItem(page, "measure speed")->statusbar);
+	}
+	SetCv("r_hdr_headroom", "-1");
+	SetCv("r_hdr", "0");
 	viddef.width = VIDGFX_REF_W;
 	viddef.height = VIDGFX_REF_H;
 	SetCv("r_gpu", "10 Apple M9");

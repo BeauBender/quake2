@@ -870,7 +870,10 @@ shows: "The picture beside the rows" in [`030_configuration.md`](030_configurati
   speed under 1/64 or over 64 counts as none, so a configuration copied to
   another device goes by the guess there. So does a value without `v2`, which
   an older version wrote: on a small screen it was too high, and the presets
-  too heavy. Measure the device again to replace it. Empty (the default) until it is
+  too heavy. Measure the device again to replace it. On a device with an A17 Pro
+  (iPhone 15 Pro) a speed above `0.099` counts as `0.099`: the phone slows down as
+  it gets warm, and that is what it has then. An iPad mini with
+  A17 Pro has the same limit, and was not timed. Empty (the default) until it is
   measured; set it to `""` to go back to the guess. Saved with the
   configuration. A server's line may not set it (it is player-only, as
   `nextserver` is).
