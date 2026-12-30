@@ -2084,7 +2084,7 @@ static void
 test_graphics_speed(void)
 {
 	static const char *const refusals[] = { "needs the Metal renderer", "no ray tracing: one look for all three",
-		"no temporal scaler on this device", "the demo of optimize_demo is missing" };
+		"no temporal scaler on this device", "the demo of optimize_demo is missing", "needs the full game, not the free demo" };
 	const int w = viddef.width, h = viddef.height;
 	menuframework_s *page;
 	menucommon_s *item;
@@ -2245,7 +2245,7 @@ test_graphics_speed(void)
 	SetCv("r_gpu", "10 Apple M9");
 
 	/* greyed with the reason, and no select runs it */
-	for (int i = 0; i < 4; i++)
+	for (int i = 0; i < 5; i++)
 	{
 		speed_refusal = refusals[i];
 		Open("metal", "15");

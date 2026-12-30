@@ -3011,6 +3011,33 @@ TEST(optimize_speed_refusals)
 	SpeedRestore();
 }
 
+/* the recordings of the free demo's data: that of the full game is not there */
+static int DemoDataExists(const char *demo) { return !strcmp(demo, "q2demo1.dm2"); }
+
+/* FIX568: without the recording that comes set, which only the full game has, the reason says so; without one that the
+   player named, it says that this one is missing. A name that a server's line set is neither */
+TEST(optimize_speed_with_the_free_demo)
+{
+	static const char *const full = "needs the full game, not the free demo";
+
+	SpeedFresh("0", ca_active, false);
+	Optimize_SetHooks(Play, DemoDataExists);
+	T_EQ_STR(Optimize_SpeedRefusal(), full);
+	Cmd_ExecuteString("optimize speed");
+	T_CONSOLE_HAS("optimize speed: refused: needs the full game, not the free demo\n");
+	T_EQ_STR(Optimize_SpeedWhy(), full);
+	Server("set optimize_demo evil.dm2\n");
+	T_EQ_STR(Optimize_SpeedRefusal(), full);
+	Player("set optimize_demo mine.dm2\n");
+	T_EQ_STR(Optimize_SpeedRefusal(), "the demo of optimize_demo is missing");
+	Player("set optimize_demo demo1.dm2\n");
+	T_EQ_STR(Optimize_SpeedRefusal(), full);
+	T_EQ_INT(Optimize_Running(), 0);
+	T_EQ_INT(plays, 0);
+	SpeedUnchanged();
+	SpeedRestore();
+}
+
 /* the play has begun and the client has not left the old level yet: the renderer is not restarted there */
 static void PlayStays(const char *demo) { (void)demo; plays++; }
 

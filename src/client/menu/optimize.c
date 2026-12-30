@@ -1252,8 +1252,10 @@ Optimize_SpeedRefusal(void)
 		return "a run is on";
 	}
 	why = Optimize_DemoError(Opt_SpeedDemo());
+	/* the default is a recording of the full game; the free demo has another one, q2demo1.dm2 (FIX568) */
 	return why ? "optimize_demo names no demo" : Opt_Exists(Opt_SpeedDemo()) ? NULL :
-		"the demo of optimize_demo is missing";
+		strcmp(Opt_SpeedDemo(), OPTIMIZE_DEMO_DEFAULT) ? "the demo of optimize_demo is missing" :
+		"needs the full game, not the free demo";
 }
 
 int
