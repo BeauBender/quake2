@@ -27,25 +27,24 @@ tank commander, since their names have `..` in them; `docs/runbook/TASK382.md` c
 
 ## Shown
 
-**STILL OPEN: the run of the script as it lands, once with `--preset quality` and once without a preset.** The runs below are
-from the state before the last changes: the stop after two starts in a row without an end, and what an early end says.
-
-That state, on 2026-12-30, on the virtual Mac of the development host, which has no ray tracing, with the full game and the app
-that `make macos-app` made with FIX565's code (#1773). The last lines with `--preset quality`:
+The script as it lands was run twice on 2026-12-30, once with `--preset quality` and once without a preset. That was on the virtual Mac
+of the development host, which has no ray tracing, with the full game and the app that `make macos-app` made of the same commit, with
+FIX565's code (#1773) in it. Both ended with status 0, and the last lines were the same:
 
 ```
 ok    q2dm8     drawn, saved and loaded
 ok    campaign  39 levels, entered 52 times, with a save and a load in each of 10 units
 ok    again     the last save of the campaign, in a new start
 ok    your settings and saves and the game folder are as before
-50 starts, 57 saves, 58 loads, 0 failed, 7 minutes
+50 starts, 57 saves, 58 loads, 0 failed, 8 minutes
 ```
 
-Status 0, and the 47 maps are `ok`. The first lines say `version 1.0.0`, the GPU, `ray tracing: no` and `preset=2:off:1`:
-without ray tracing the preset Quality draws the look "Stock".
+In both the 47 maps are `ok`, and no line of the console that sounds like a fault is named. The first lines say `version 1.0.0`, the
+GPU and `ray tracing: no`, and with the preset also `preset=2:off:1`: without ray tracing the preset Quality draws the look "Stock".
 
-Without a preset the 47 maps are `ok` too. Then the graphics of this Mac hung in its kernel, for other programs as well. So
-that run says nothing about the campaign.
+An earlier run without a preset, on the same day, did not reach the campaign: after the 47 maps the graphics of this Mac hung in its
+kernel, for other programs as well. The cause is not known. The two runs above came after a restart of the Mac, and none of their
+100 starts hung.
 
 With an app that was built without FIX565 the same script is red. It was stopped after `jail4`: `ware2`, `jail2`, `jail3`,
 `jail5` and `jail4` are `FAIL`, the seven other maps are `ok`, and the lines that it names are those of the tank commander's two
