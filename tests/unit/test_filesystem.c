@@ -687,6 +687,98 @@ TEST(fs_name_escape)
 }
 
 /*
+ * A name below models/ with a ".." part opens the pak entry of exactly that
+ * name, and no file outside the paks (FIX565): the game's own pak names the
+ * tank commander's skins so. Such a name anywhere else is refused, a pak
+ * entry or not.
+ */
+TEST(fs_name_escape_models_in_a_pak)
+{
+	static const pakentry_t pak0[] = {
+		{ "models/a/../b/skin.pcx", "from-pak" },
+		{ "models/a/../../deep.pcx", "deep-pak" },
+		{ "maps/../x", "maps" },
+		{ "../x", "up" },
+		{ "modelsx/../x", "modelsx" },
+	};
+	static const char *const found[][2] = {
+		{ "models/a/../b/skin.pcx", "from-pak" },
+		/* letter case as in any lookup in a pak, and the clean-up */
+		{ "MODELS/a/../B/skin.pcx", "from-pak" },
+		{ ".//models//a/./../b/skin.pcx", "from-pak" },
+		/* the entry's name, whatever it would mean on a disk */
+		{ "models/a/../../deep.pcx", "deep-pak" },
+	};
+	/* a file is there for each of them, on the disk */
+	static const char *const loose[] = {
+		"models/a/../b/loose.pcx", "MODELS/A/../B/loose.pcx", "models/../x", "models/../../x",
+		"models/a/../../../x", ".//models/../../x", "models/a/..\\x",
+	};
+	/* refused before the paks are searched */
+	static const char *const elsewhere[] = {
+		"maps/../x", "../x", "modelsx/../x", "../models/a/../b/skin.pcx", "models\\..\\x",
+	};
+	fileHandle_t f;
+	size_t i;
+
+	write_pak("data/t_escmod/pak0.pak", pak0, sizeof(pak0) / sizeof(pak0[0]));
+	/* one level above the search directories, and in both of them */
+	t_write_file("data/x", "outside", 7);
+	t_write_file("data/baseq2/x", "loose", 5);
+	t_write_file("data/baseq2/models/a/there", "", 0);
+	t_write_file("data/baseq2/models/b/skin.pcx", "loose", 5);
+	t_write_file("data/baseq2/models/b/loose.pcx", "loose", 5);
+	t_write_file("data/t_escmod/x", "loose", 5);
+	t_write_file("data/t_escmod/maps/there", "", 0);
+	t_write_file("data/t_escmod/modelsx/there", "", 0);
+	t_write_file("data/t_escmod/models/a/there", "", 0);
+	t_write_file("data/t_escmod/models/a/..\\x", "loose", 5);
+	t_write_file("data/t_escmod/models/b/skin.pcx", "loose", 5);
+	t_write_file("data/t_escmod/models/b/loose.pcx", "loose", 5);
+	FS_BuildGameSpecificSearchPath("t_escmod");
+
+	for (i = 0; i < sizeof(found) / sizeof(found[0]); i++)
+	{
+		T_EQ_STR(load(found[i][0]), found[i][1]);
+	}
+
+	/* the files are there and open by their plain names */
+	T_EQ_STR(load("models/b/loose.pcx"), "loose");
+	T_EQ_STR(load("x"), "loose");
+
+	for (i = 0; i < sizeof(loose) / sizeof(loose[0]); i++)
+	{
+		f = 1;
+		T_EQ_INT(FS_FOpenFile(loose[i], &f, false), -1);
+		T_EQ_INT(f, 0);
+		T_EQ_INT(FS_FOpenFile(loose[i], &f, true), -1);
+	}
+
+	Cvar_Set("developer", "1");
+
+	for (i = 0; i < sizeof(elsewhere) / sizeof(elsewhere[0]); i++)
+	{
+		t_console_reset();
+		f = 1;
+		T_EQ_INT(FS_FOpenFile(elsewhere[i], &f, false), -1);
+		T_EQ_INT(f, 0);
+		T_CONSOLE_HAS("refusing name with '..' component: ");
+	}
+
+	Cvar_Set("developer", "0");
+
+	/* without the pak the same name opens nothing, though the file that it
+	   would mean on a disk is there */
+	FS_BuildGameSpecificSearchPath("");
+	T_EQ_STR(load("models/b/skin.pcx"), "loose");
+	T_EQ_INT(FS_LoadFile("models/a/../b/skin.pcx", NULL), -1);
+
+	/* the tests of upscale_textures count the skins in baseq2 */
+	remove(va("%s/data/baseq2/models/b/skin.pcx", t_tmpdir()));
+	remove(va("%s/data/baseq2/models/b/loose.pcx", t_tmpdir()));
+}
+
+/*
  * dir and exec in a server's line name nothing outside the search paths
  * (FIX456): the file t_outside.cfg stands one level above baseq2. A name
  * that begins with a '/' and one with a ':' stay below it, and what dir
