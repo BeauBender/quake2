@@ -1422,7 +1422,8 @@ again on its way to the screen, and the line does not say so.
   `tris.md5anim` when both are there and are accepted, the animation has
   at least the MD2's frames, the model fits one alias draw (16384
   vertices, 16384 triangles) and the md5 directory holds a `.png` or
-  `.tga` of the MD2's first skin's name. A `tris.md5scale` beside them
+  `.tga` of the MD2's first skin's name. The tank commander's two skins
+  are `cskin` and `cpain` there. A `tris.md5scale` beside them
   hides the parts the MD2 hides in some frames (the flyer's blades, the
   heads and arms shot off); a broken one keeps the MD2.
   Otherwise the model is drawn from its MD2, and the console says why in
