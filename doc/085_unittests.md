@@ -402,6 +402,9 @@ which this test sets, so that each system call has one stand-in for all tests.
 No test fills a volume.
 `tests/unit/test_vidrules.c` reads the table of the graphics presets in
 `doc/040_cvarlist.md` and compares it with the code's.
+`tests/unit/test_gfxrounds.c` plays the rounds of "measure speed"
+(`src/client/menu/gfxrounds.c`, TASK411, linked too) with the times of four
+devices from the runbook, and stops them after each round.
 
 ## Coverage
 
