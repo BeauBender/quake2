@@ -17,6 +17,7 @@ Card: TASK408 (#1770). `scripts/play-maps.sh`; how to run it is in its header an
 | The folder for temporary files is refused when somebody else can write to it, or to one above it (`sv_parents` of `scripts/lib/supervise.sh`) | the script removes its own folder at the end. A link that somebody put in its place would lead that into another folder |
 | Every start has `r_validation 1` | without it the game does not say that it cannot load a skin or another picture |
 | The folder `players` of the game folder is linked beside the paks. When there is none, the two skins `players/male/grunt.pcx` and `grunt_i.pcx` are a row of the harmless lines, and only then | the player's own skins lie there, outside the paks. A row that always holds would be shorter, and would hide a build that cannot load them. The game writes into its home, and the script looks at the end whether the game folder is as before, that folder too |
+| A run that ends early names the lines that sound like a fault, those of the start that ended it too, and says that the person's files were not compared | the game may have said why it ended. The comparison itself is left out there: after Ctrl-C the script should not go through all those files first |
 | After two starts in a row that did not come to their end, no more is started | on a Mac whose graphics hang each start runs into its limit, and the 47 maps and the campaign would take more than an hour for that |
 | The functions for the game's data, the player's own files, the files of commands and the pictures are read out of `scripts/mac-run.sh` and `scripts/check-mac-download.sh` | no second copy. When one of them has another name there, the script does not start; `tests/ci-map.txt` runs the self-test when those files change |
 | When the script itself is killed, the process supervisor sees it and ends the game | seen in the self-test with a copy whose Ctrl-C did not stop the supervisor: the game was gone too |
@@ -27,10 +28,10 @@ tank commander, since their names have `..` in them; `docs/runbook/TASK382.md` c
 ## Shown
 
 **STILL OPEN: the run of the script as it lands, once with `--preset quality` and once without a preset.** The runs below are
-from the state before the last change, which stops after two starts in a row without an end.
+from the state before the last changes: the stop after two starts in a row without an end, and what an early end says.
 
-The script of commit cb2be167d, on 2026-12-30, on the virtual Mac of the development host, which has no ray tracing, with the
-full game and the app that `make macos-app` made of the same commit. The last lines with `--preset quality`:
+That state, on 2026-12-30, on the virtual Mac of the development host, which has no ray tracing, with the full game and the app
+that `make macos-app` made with FIX565's code (#1773). The last lines with `--preset quality`:
 
 ```
 ok    q2dm8     drawn, saved and loaded
@@ -52,15 +53,14 @@ skins, such as `R_FindImage: can't load models/monsters/tank/../ctank/skin.pcx  
 
 With earlier states of the script, on the same Mac:
 
-- `--preset performance` (commit 7ce592994) and no `--preset`: 50 starts, 57 saves, 58 loads, nothing failed, 6 minutes each.
+- `--preset performance` and no `--preset`: 50 starts, 57 saves, 58 loads, nothing failed, 6 minutes each.
   A skin that is missing was not looked at yet;
 - without `--app`, with the game in `release/` and `--preset balanced`: Ctrl-C typed in a pseudo-terminal in the third map.
   Status 130, no game left and no temporary folder. The same with its output going to `head -3`, three times;
 - a folder with `pak0.pak` alone: `FAIL  maps      the game does not have q2dm1 q2dm2 q2dm3 q2dm4 q2dm5 q2dm6 q2dm7 q2dm8`.
   It was stopped after `base1`.
 
-The self-test was run on 43 copies of the script of commit 3d54477d6, one part taken out of each: 42 were red. The one that stayed
-green has no stop for the game in its clean-up, which is the row about the supervisor in the table above.
+The self-test was run on 52 copies of the script as it is now, one part taken out of each: 51 were red. The one that stayed green has no stop for the game in its clean-up, which is the row about the supervisor in the table above.
 
 ## Found by it
 

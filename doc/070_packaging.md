@@ -111,10 +111,11 @@ checks of `tests/ci-local-only.txt` never run there. Step 2 covers these.
 Before step 4, let the build play the maps of the game:
 `scripts/play-maps.sh --app APP GAMEFOLDER`. APP is an app of the commit that
 gets the tag: the one out of the disk image, or the one that `make macos-app`
-made there. GAMEFOLDER has the `baseq2` of the full game in it. The script starts
-each map, saves, walks away, loads, and looks whether the player is back. Then it
-takes one game through the campaign, 39 levels entered 52 times, and reads its
-last save in a new start. This took six to seven minutes on a virtual Mac on 2026-12-30
+made there. GAMEFOLDER has the `baseq2` of the full game in it, with
+`pak0.pak`, `pak1.pak` and `pak2.pak`. The script starts each map, saves, walks
+away, loads, and looks whether the player is back. Then it takes one game through
+the campaign, 39 levels entered 52 times, and reads its last save in a new start.
+This took six to seven minutes on a virtual Mac on 2026-12-30
 (*docs/runbook/TASK408.md*), in a small window and without a sound. Leave the
 keyboard and the mouse alone while it runs. Status 0 means that all of it was
 good. A line of the game's text with a word such as "error" or "cannot" in it is
