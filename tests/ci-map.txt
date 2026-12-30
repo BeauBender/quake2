@@ -298,6 +298,7 @@ harness check-mac-download.sh src/common/clientserver.c
 harness check-mac-download.sh src/common/cvar.c
 harness check-mac-download.sh src/common/frame.c
 harness check-mac-download.sh src/common/header/common.h
+harness check-mac-download.sh src/server/sv_cmd.c
 harness check-mac-download.sh tests/lib/listed.sh
 harness check-mac-download.sh tests/check-mac-download.sh
 harness check-mac-run.sh scripts/mac-run.sh

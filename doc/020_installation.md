@@ -60,7 +60,8 @@ To check the Mac download on your Mac, save the file
 [check-mac-download.sh](../scripts/check-mac-download.sh) and type
 `bash check-mac-download.sh IMAGE.dmg quake2-files CHECKSUM` in the Terminal,
 with the paths of the disk image and of your folder, and the SHA-256 from the
-text of the release. It starts the game a few times by itself, for a minute or two. Then it needs
+text of the release. The folder can be that of the full game or of the free
+demo. It starts the game a few times by itself, for a minute or two. Then it needs
 you for about five minutes: you play twice and answer six questions. When nobody
 answers for five minutes, it leaves out the rest. It writes a
 report that you can send back. The report is without your name, except that a very
@@ -92,7 +93,12 @@ install the game there and copy its folder to your Mac. From Steam it is
 
 ### The Free Demo
 
-*Nobody has tried this way on a Mac with this version yet.*
+*Tried on 2026-12-30 in a virtual Mac with macOS 27.3.1, with the app built from
+commit 2ce76fc64: these steps, the first start, a new game, a save, and loading it after
+a restart. The second and the third level were opened by their names in the
+console. The files were copied in the Terminal, not in the Finder. Not tried: the
+window in which you choose the folder, sound, a controller, full screen, and the
+way on foot from one level to the next.*
 
 1. Download `q2-314-demo-x86.exe` from a source you trust. It is a Windows
    program, but also a ZIP archive, so it is unpacked and not run.
@@ -455,10 +461,20 @@ gets them when the game ends, and what you change stays changed.
   The layout "WASD and mouse" of the options menu changes them again.
 - "reset to defaults" of the options menu reads *default.cfg* and *yq2.cfg* again
   and follows the same rule, for the keys and for mouse look.
-- For the keys of 1997 choose "options", "mouse speed...", "classic Quake II" and
-  "apply". Chosen in the game itself they stay there, at a later start too, until
+- For the arrow keys of 1997 choose "options", "mouse speed...", "classic Quake II"
+  and "apply". Chosen in the game itself they stay there, at a later start too, until
   you change them, and a mod without a *config.cfg* has them as well. Chosen in a
   mod, they are that mod's.
+- Five keys of 1997 do something else after a first start: A looked up, E was the
+  environment suit, Q the quad damage, S the silencer and X the score. "classic
+  Quake II" gives only A back. E and Q then stay as they are, and S and X do
+  nothing. To have the other four again, open the console (Shift and Esc) and
+  type `bind e "use environment suit"`, `bind q "use quad damage"`,
+  `bind s "use silencer"` or `bind x score`. If you walk with W, A, S and D, take
+  another key than S for the silencer. The middle mouse button walked forward in
+  1997 and does nothing now; "classic Quake II" does not give it back, and takes
+  the strafing from the right one. To have the two again, type
+  `bind MOUSE3 +forward` and `bind MOUSE2 +strafe`.
 
 The options menu has the two key layouts behind "mouse speed..."
 (TASK337): "WASD and mouse" and "classic Quake II". Choosing one shows every
@@ -501,8 +517,8 @@ WASD with mouse look:
 
 WASD turns and looks with the mouse (free look is on by default), so it has no
 key for `+left`, `+right`, `+lookup`, `+lookdown`, `+mlook`, `+klook` or
-`+strafe`. F1 and Backspace are the original help and drop keys; `x` is a free
-key beside `w a s d` that re-centers the view after a look.
+`+strafe`. F1 and Backspace are the original help and drop keys; `x`, the score
+in 1997, centers the view after a look.
 
 Classic Quake II, the keys of the original `default.cfg` as the engine binds
 them (the file is game data and is not copied here):

@@ -394,8 +394,8 @@ command as a server's line does (FIX523).
 fail as it is made, at its first and at its last write, and ends the program
 in front of each step that changes the disk, lets each move of a file and
 each listing of a folder fail, and forks a second program that saves in the
-same folder. Its `remove`, `nanosleep`, `opendir` and `readdir` stand in front
-of the system's for the whole suite. The stand-ins
+same folder. Its `remove`, `nanosleep`, `opendir`, `readdir` and `flock` stand
+in front of the system's for the whole suite. The stand-ins
 of `fopen` and `rename` (`test_config_kept.c`) and of `mkdir`
 (`test_filesystem.c`) ask `t_fopen_hook`, `t_rename_hook` and `t_mkdir_hook`,
 which this test sets, so that each system call has one stand-in for all tests.
