@@ -45,6 +45,15 @@
 # held: any other way to make a step do nothing (docs/runbook/FIX495.md and
 # FIX503.md).
 #
+# An image that a run: step gets by itself is held through its text (FIX564):
+# docker, podman, buildah or skopeo as a word is refused there, in a comment too,
+# but for "docker run --pull=never" with no second --pull in the same command,
+# which starts an image that is there and gets none. The images of such steps come from .github/scripts/pull-image.sh, which
+# refuses a name without a digest (tests/check-pull-image.sh), and cppcheck.yml
+# names its image in an env: key IMAGE, an image key like any other here. Not
+# held: the downloads of any other program (nerdctl, for one), and what a script
+# that a step calls gets (docs/runbook/FIX564.md).
+#
 # A file that ruby and GitHub could read differently is refused and read no
 # further (FIX503). One with any character but printable ASCII and line feeds is
 # refused before YAML sees it: ruby skips a byte order mark at the start of any
@@ -114,6 +123,7 @@ end
 REMOTE = %r{\A[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(/[^@]*)?@[0-9a-f]{40}\z}
 IMAGE = /@sha256:[0-9a-f]{64}\z/
 SHELLS = ["sh"]
+PULLS = /\b(?:docker(?! run --pull=never (?!(?:\\\n|.)*--pull))|podman|buildah|skopeo)\b/
 SCAN = Psych::ScalarScanner.new(Psych::ClassLoader.new)
 ROOT = File.realpath(ARGV.shift)
 Dir.chdir(ROOT)
@@ -232,8 +242,8 @@ def each_step(steps, at, seen, &blk)
 end
 
 # check_steps(file, tree): no defaults: in the workflow or a job, and in a
-# step, of a job or of an action, no shell: that is not one of SHELLS and no
-# run: with no command.
+# step, of a job or of an action, no shell: that is not one of SHELLS, no run:
+# with no command and none that can get an image by itself.
 def check_steps(file, tree)
   return unless tree.is_a?(Hash)
   owners = [["", tree]]
@@ -242,6 +252,8 @@ def check_steps(file, tree)
   # A text is one object however many aliases share it, and is read once.
   empty = Hash.new { |h, v| h[v] = v.nil? || v.is_a?(String) && v.lines.all? { |l| l.match?(/\A\s*(#|\z)/) } }
   empty.compare_by_identity
+  pulls = Hash.new { |h, v| h[v] = v.is_a?(String) ? v[PULLS] : nil }
+  pulls.compare_by_identity
   owners.each do |at, o|
     next unless o.is_a?(Hash)
     refuse(file, "defaults", "sets the shell of every run: step under it; not allowed", [at]) unless vals(o, "DEFAULTS").empty?
@@ -253,6 +265,7 @@ def check_steps(file, tree)
         end
         vals(s, "RUN").each do |v|
           refuse(file, "run", "every line is blank or a comment, so the step runs nothing", here) if empty[v]
+          refuse(file, pulls[v], "can get an image that nothing pins; pull it with .github/scripts/pull-image.sh and start it with docker run --pull=never, that option first and no second --pull", here + ["run: "]) if pulls[v]
         end
       end
     end
@@ -527,7 +540,7 @@ selftest()
 	step flowbad '      - { name: Check out repository code, uses: actions/checkout@v7 }'
 	expect refuse "an unpinned step in a flow mapping" flowbad
 
-	# Images, in the forms of cppcheck.yml on main and of
+	# Images, in the forms that cppcheck.yml had until FIX564 and of
 	# the container and services sections of the syntax reference.
 	cjob()
 	{
@@ -579,6 +592,37 @@ selftest()
 	expect refuse "services: \${{ fromJSON(vars.SVC) }}" svcexpr
 	step input '    - name: Scan an image' "$pinstep" '      with:' '        image: debian:testing'
 	expect refuse "an action input image: debian:testing" input
+
+	# The forms of cppcheck.yml since FIX564: the image in an env: key, pulled
+	# by a script and started by docker run --pull=never.
+	cjob envimg '    env:' "      IMAGE: debian@sha256:$dig # debian:testing"
+	expect accept "env: IMAGE: debian@sha256:<64 hex>" envimg
+	cjob envimgtag '    env:' '      IMAGE: debian:testing'
+	expect refuse "env: IMAGE: debian:testing" envimgtag
+	step stepenvtag '    - name: Pull' '      env:' '        IMAGE: debian:testing' \
+		'      run: sh .github/scripts/pull-image.sh "$IMAGE"'
+	expect refuse "a step's env: IMAGE: debian:testing" stepenvtag
+	step dnever '    - run: |' '        docker run --pull=never --rm "$PULLED_IMAGE" true'
+	expect accept "run: docker run --pull=never" dnever
+	step dpull '    - run: |' '        echo first' '        docker pull debian:testing'
+	expect refuse "run: docker pull" dpull
+	step drun '    - run: docker run --rm debian:testing true'
+	expect refuse "run: docker run without --pull=never" drun
+	step dsecond '    - run: |' '        docker run --pull=never --rm "$PULLED_IMAGE" true' \
+		'        /usr/bin/docker build .'
+	expect refuse "run: docker build after a docker run --pull=never" dsecond
+	step dtwice '    - run: docker run --pull=never --rm --pull=always debian:testing true'
+	expect refuse "run: docker run --pull=never and a second --pull" dtwice
+	step dtwiceline '    - run: |' '        docker run --pull=never --rm \' '          --pull always debian:testing true'
+	expect refuse "the same with the second --pull on a continued line" dtwiceline
+	step dtwo '    - run: |' '        docker run --pull=never "$PULLED_IMAGE" true' \
+		'        docker run --pull=never "$PULLED_IMAGE" true'
+	expect accept "run: two commands with docker run --pull=never" dtwo
+	step dother '    - run: podman run debian:testing true'
+	expect refuse "run: podman run" dother
+	step dlocal '      - uses: ./.github/actions/x'
+	comp dlocal .github/actions/x/action.yml '    - run: docker pull debian:testing'
+	expect refuse "a local action whose run: is docker pull" dlocal
 
 	# Forms the old line scan could not read; the parser reads them.
 	step twoword "      - uses: actions/checkout@$sha v7.0.1"
