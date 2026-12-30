@@ -8,14 +8,16 @@
 #   GAMEFOLDER     the folder that has the folder baseq2 of the full game in it
 #   --app APP      the app to test. Without it: release/quake2, which make builds
 #   --preset NAME  with that graphics preset: performance, balanced or quality.
-#                  Without it: the look of a game where nobody chose one
+#                  Without it: the look of a game where nobody chose one, which
+#                  has no ray tracing on any Mac
 #
 # What happens, in this order:
 #   1. the game says which maps it has: those of the table below, and no other;
 #   2. each map in a start of its own: it is drawn, the player saves, walks away,
 #      loads, and stands where the save was made;
 #   3. one game goes through the campaign by the exits of the levels, back into
-#      levels that it left too, with a save and a load in each unit;
+#      levels that it left too, with a save and a load in each unit. The films
+#      between the units are not played: they are not in the files that it uses;
 #   4. a new start reads the last save of that game.
 # It prints a line for each, then the lines of the console that sound like a
 # fault and are not in the table of the harmless ones.
@@ -24,8 +26,8 @@
 # loudspeakers. Leave the keyboard and the mouse alone. Before each start it looks
 # at the settings, and starts nothing when they would fill the screen. The game
 # has a temporary folder as its home, which is removed at the end, after Ctrl-C
-# too. Of GAMEFOLDER it uses pak0, pak1 and pak2 alone. At the end it looks whether
-# your own settings and saves and that folder are as before.
+# too. Of GAMEFOLDER it uses pak0, pak1, pak2 and demos/demo1.dm2 alone. At the
+# end it looks whether your own settings and saves and that folder are as before.
 #
 # Exit status: 0 all was good, 1 something was not, 2 it could not start,
 # 130 stopped.
@@ -40,7 +42,7 @@ stop() { echo "play-maps: $*" >&2; exit 2; }
 usage() { sed -n '/^# Usage:/,/^#$/s/^# \{0,1\}//p' "$0" >&2; exit 2; }
 
 # The way through the campaign: a line for each unit, with the texts of the exits
-# as they are in the levels. cin: stands in front of one with a cinematic
+# as they are in the levels. cin: stands in front of one with a film before the level
 units='base1 base2$base1 base3$base2a train$base3c base3$train base2$base3b
 cin:eou1_.cin+*bunk1$start ware1 bunk1$ware1 ware2
 cin:eou2_.cin+*jail1 jail2$jail1 jail3$jail2b jail5$jail3 jail3$jail5 jail4$jail3 jail3$jail4a security$jail3
@@ -57,7 +59,7 @@ deathmatch='q2dm1 q2dm2 q2dm3 q2dm4 q2dm5 q2dm6 q2dm7 q2dm8'
 words="error|warning|couldn't|can't|cannot|could not|can not|fail|not found|[[:<:]]bad[[:>:]]|unknown|assert|missing|invalid|no such|unable|refus|not drawn|left out|skipped|dropped|overflow|exceed|too many|too big|too long|damaged|not kept|not made|not loaded|free'd|leak|suspicious|corrupt|mismatch|wrong|ignored|illegal|no free"
 harmless="couldn't exec yq2.cfg|a player may put that file there, and need not
 couldn't exec autoexec.cfg|the same
-models/monsters/tank/../ctank/|two skins of the tank have .. in their names: the engine asks no server for those"
+Refusing to download a path containing '..' or ':' or starting with '.', '/' or '\': models/monsters/tank/../ctank/|two skins of the tank have .. in their names: the engine asks no server for those"
 
 app='' preset='' number=''
 while :; do
@@ -76,8 +78,8 @@ done
 game=$(cd "$1" 2> /dev/null && pwd -P) && [ -f "$game/baseq2/pak0.pak" ] || stop "there is no baseq2/pak0.pak in $1"
 id=quake2 # for the player's own files: a program without a bundle has its name there
 if [ -n "$app" ]; then
-	app=$(cd "$app" 2> /dev/null && pwd -P) && id=$(plutil -extract CFBundleIdentifier raw -o - "$app/Contents/Info.plist" 2> /dev/null) ||
-		stop "that is no app"
+	app=$(cd "$app" 2> /dev/null && pwd -P) && id=$(plutil -extract CFBundleIdentifier raw -o - "$app/Contents/Info.plist" 2> /dev/null) &&
+		[ -n "$id" ] || stop "that is no app"
 	app=$app/Contents/MacOS/quake2
 fi
 cd "$(dirname "$0")/.." || exit 2
@@ -94,22 +96,34 @@ for f in link_data own_files lines clean_end sample drawn; do
 	[ "$(type -t "$f")" = function ] || stop "$f is not where it was, in mac-run.sh or check-mac-download.sh"
 done
 given=$game
+# The folder that is removed at the end lies in this one. Whoever can write to it
+# could put a link there in its place
+tmp=$(cd "${TMPDIR:-/tmp}" && pwd -P) && sv_parents "$tmp/x" ||
+	stop "somebody else could write to the folder for temporary files: give TMPDIR another one"
 
 # ---- the end, whatever happens --------------------------------------------
 
 work=''
+# name_faults: the lines that sound like a fault, of all starts. An early end has them too
+name_faults()
+{
+	[ -s "$work/faults" ] || return 0
+	echo "These lines sound like a fault, and the table in this script does not have them:"
+	awk -F '\t' '!n[$2]++ { line[++k] = $2; first[k] = $1 }
+		END { for (i = 1; i <= k; i++) printf "  %s   (first in %s, %d times)\n", line[i], first[i], n[line[i]] }' "$work/faults"
+}
 finish()
 {
 	trap : HUP INT TERM PIPE
 	[ -n "$work" ] || return 0
 	sv_stop
-	(trap '' HUP INT TERM PIPE; rm -rf "${work:?}")
+	(trap '' HUP INT TERM PIPE; name_faults >&3; rm -rf "${work:?}")
 }
 _ok=0
 trap '_rc=$?; finish; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 exec 3>&1 # while the game runs, standard output is its log
 trap 'trap : HUP INT TERM PIPE; printf "\nStopped.\n" >&3; exit 130' HUP INT TERM PIPE
-work=$(trap '' HUP INT TERM; mktemp -d "${TMPDIR:-/tmp}/play-maps.XXXXXX") && work=$(cd "$work" && pwd -P) || exit 2
+work=$(trap '' HUP INT TERM; mktemp -d "$tmp/play-maps.XXXXXX") || exit 2
 dir="$work/one/Library/Application Support/Portmanbeau/baseq2" # as lines and drawn have it
 link_data "$work/data" && mkdir -p "$dir" &&
 	printf 'set vid_fullscreen "0"\nset r_mode "4"\nset vid_pauseonfocuslost "1"\n' > "$dir/config.cfg" || exit 2
@@ -237,6 +251,7 @@ verdict maps "$(wc -l < "$work/listed" | tr -d ' ') maps${preset:+, with the pre
 
 # ---- 2. each map ----------------------------------------------------------
 
+set -f # no name below is a pattern
 for m in $(cat "$work/table") $more; do
 	lines one "$m" <<-END
 	map $m
@@ -259,7 +274,6 @@ done
 # ---- 3. the campaign ------------------------------------------------------
 
 unit=0 visits='' slots='' cinematics=''
-set -f
 while read -r exits; do
 	unit=$((unit + 1)) i=0
 	for e in $exits; do
@@ -268,8 +282,9 @@ while read -r exits; do
 		case $unit.$i:$e in
 		1.1:*) echo "map $e" ;;
 		*:cin:*)
-			# Nothing may wait behind a cinematic. So this unit is a file that runs
-			# when it has ended, where the engine would run the gamemap of its first line
+			# The film is not in $work/data, so it ends at once. The engine still goes
+			# through its end to the level, and no command may wait behind that. So this
+			# unit is a file, which runs where the engine would run its first gamemap
 			printf 'gamemap "%s"\nnextserver\nset nextserver "exec unit%s.cfg"\n' "${e#cin:}" $unit >> "$dir/unit$((unit - 1)).cfg"
 			cinematics="$cinematics ${e#cin:*+}"
 			echo "gamemap \"${e#cin:*+}\"" ;;
@@ -294,13 +309,13 @@ for v in $visits; do
 	[ "${saved##* }" = "${v#*:}" ] || bad="$bad; visit ${v%%:*} is not in ${v#*:}"
 done
 for e in $cinematics; do
-	grep -F "\"nextserver\" is \"gamemap \"$e\"\"" "$log" > /dev/null || bad="$bad; no $e behind its cinematic"
+	grep -F "\"nextserver\" is \"gamemap \"$e\"\"" "$log" > /dev/null || bad="$bad; no $e behind its film"
 done
 shells() { grep -a -o ammo_shells "$dir/save/$1/base2.sav" 2> /dev/null | wc -l; }
 [ "$(shells back)" -gt "$(shells base2)" ] || bad="$bad; what was left in base2 is not there on the return"
 for v in $slots; do saved_and_loaded "${v%%:*}" "${v#*:}"; done
-verdict campaign "$(echo $visits | wc -w | tr -d ' ') levels entered, with a save and a load in each of $unit units"
-set +f
+i=$(echo $visits | tr ' ' '\n' | sed 's/.*://' | sort -u | wc -l | tr -d ' ')
+verdict campaign "$i levels, entered $(echo $visits | wc -w | tr -d ' ') times, with a save and a load in each of $unit units"
 
 # ---- 4. the last save in a new start --------------------------------------
 
@@ -324,9 +339,8 @@ else
 	echo "FAIL  your settings or saves, or the game folder, are not as before: $(diff "$work/before" "$work/after" | sed -n 2p)"
 	failed=$((failed + 1))
 fi
-[ ! -s "$work/faults" ] || echo "These lines sound like a fault, and the table in this script does not have them:"
-awk -F '\t' '!n[$2]++ { line[++k] = $2; first[k] = $1 }
-	END { for (i = 1; i <= k; i++) printf "  %s   (first in %s, %d times)\n", line[i], first[i], n[line[i]] }' "$work/faults"
+name_faults
+: > "$work/faults" # they were named
 echo "$starts starts, $saves saves, $loads loads, $failed failed, $(((SECONDS + 30) / 60)) minutes"
 [ "$failed" = 0 ] || exit 1
 _ok=1

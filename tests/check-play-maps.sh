@@ -9,13 +9,22 @@
 #     game got a home of its own and no loudspeaker, and the person's home and the
 #     game folder are as before;
 #   - wrong, all in one run, and no line but theirs is red: a map that the game
-#     does not have, a save that is not written, a load that ends in another
-#     place, a crash, a line that sounds like a fault; in the campaign a level
-#     that is not there, one that forgot what was left in it, and a cinematic with
-#     the wrong level behind it; the last save read wrongly in a new start; a
-#     write into the person's own settings;
+#     does not have, and one that the script does not know, which is started all
+#     the same; another preset than the one asked for; a save that is not written; a load that ends in another place, and
+#     one at the right place that looks another way; a player who does not walk
+#     away; a crash; an error in the text of a start that ends well; a picture of
+#     one colour; a line that sounds like a fault; in the campaign a level that is
+#     not there, one that forgot what was left in it, and a film with the wrong
+#     level behind it; the last save read wrongly in a new start; a write into the
+#     person's own settings;
 #   - screen: the game leaves settings that would fill the screen. It is not
 #     started again;
+#   - window: the game says that its window is another one. No more is started, and
+#     a line that sounded like a fault before that is named;
+#   - late: a start that does not end, with a limit of one second, in a copy of
+#     the script;
+#   - open: others can write to the folder for temporary files. Nothing is started;
+#   - an app without an id in its bundle is refused;
 #   - hang: TERM, which the script takes as it takes Ctrl-C, ends the game too,
 #     status 130.
 # After each: the temporary folder is empty.
@@ -57,14 +66,19 @@ $file =~ s/\.cfg$//;
 sub put { my ($how, $f, $text) = @_; open(my $o, $how, $f) or die "$f"; print $o $text; close $o }
 put('>>', "$T/starts", "$file $ENV{HOME} $ENV{SDL_AUDIO_DRIVER} $set{s_volume}\n");
 put('>', "$T/pid", $$);
-if ($mode eq 'hang') { put('>', "$T/hangs", "here\n"); open(my $n, '+<', "$T/never"); <$n> }
+put('>', "$T/hangs", "here\n") if $mode eq 'hang';
+if ($mode =~ /^(hang|late)$/) { open(my $n, '+<', "$T/never"); <$n> }
 print "Portmanbeau Quake II v1.0.0 (based on id Software's Quake II)\ncouldn't exec yq2.cfg\ncouldn't exec autoexec.cfg\n";
-print "Metal device: Stand-in\nSetting mode $set{r_mode}: ", $set{r_mode} == 4 ? '640x480' : '2560x1440', " (vid_fullscreen $set{vid_fullscreen})\n";
+my $size = $set{r_mode} != 4 ? '2560x1440' : $mode eq 'window' && $file eq 'base1' ? '1280x960' : '640x480';
+print "Metal device: Stand-in\nSetting mode $set{r_mode}: $size (vid_fullscreen $set{vid_fullscreen})\n";
+print "a line of warning\n" if $mode eq 'window' && $file eq 'maps';
 my $wrong = $mode eq 'wrong';
+my $here = $wrong ? $file : ''; # what is wrong in one start alone
 my %maps = map { $_ => 1 } qw(base1 base2 base3 train bunk1 ware1 ware2 jail1 jail2 jail3 jail4 jail5 security
 	mintro mine1 mine2 mine3 mine4 fact1 fact2 fact3 power1 power2 cool1 waste1 waste2 waste3 biggun hangar1 hangar2
 	lab command strike space city1 city2 city3 boss1 boss2 q2dm1 q2dm2 q2dm3 q2dm4 q2dm5 q2dm6 q2dm7 q2dm8);
-delete $maps{base2} if $wrong;
+# one that is not there, and one whose name is a pattern for a folder of the repository
+if ($wrong) { delete $maps{base2}; $maps{'test?'} = 1 }
 put('>>', "$T/home/Library/Application Support/Portmanbeau/baseq2/config.cfg", "x\n") if $wrong;
 my ($map, $x, $yaw, $next, $shells, $picture) = ('', 0, 0, '', 3, 0);
 sub enter # an exit's text
@@ -74,8 +88,9 @@ sub enter # an exit's text
 	$to =~ s/^\*|\$.*//g;
 	if (!$maps{$to}) { print "Can't find maps/$to.bsp\n"; return }
 	($map, $x, $yaw) = ($to, 100, 0);
-	print "Refusing to download a path: models/monsters/tank/../ctank/skin.pcx\n";
-	print "models: the texture cannot be made\n" if $wrong && $file eq 'ware1';
+	print "sky", q(Refusing to download a path containing '..' or ':' or starting with '.', '/' or '\': models/monsters/tank/../ctank/skin.pcx), "\n";
+	print "R_FindImage: can't load models/monsters/tank/../ctank/skin.pcx\n" if $here eq 'ware1';
+	print "Stand-in crashed! \n" if $here eq 'jail3';
 }
 sub command
 {
@@ -91,10 +106,10 @@ sub command
 	elsif ($c eq 'mapname') { print "\"mapname\" is \"$map\"\n" }
 	elsif ($c eq 'nextserver') { print "\"$c\" is \"", $wrong && $next =~ /mintro/ ? 'gamemap "mine1"' : $next, "\"\n" }
 	elsif ($c eq 'set' && $a =~ /^nextserver "(.*)"$/) { $next = $1 }
-	elsif ($c eq '+forward') { $x += 100 }
-	elsif ($c eq '+left') { $yaw += 90 }
+	elsif ($c eq '+forward') { $x += 100 if $here ne 'ware2' }
+	elsif ($c eq '+left') { $yaw += 90 if $here ne 'ware2' }
 	elsif ($c eq 'drop') { $shells++ if !$wrong }
-	elsif ($c eq 'save' && !($wrong && $file eq 'base3'))
+	elsif ($c eq 'save' && $here ne 'base3')
 	{
 		mkdir "$d/save"; mkdir $s;
 		put('>', "$s/server.ssv", "$map $x $yaw");
@@ -102,15 +117,17 @@ sub command
 	}
 	elsif ($c eq 'load')
 	{
-		kill 'SEGV', $$ if $wrong && $file eq 'bunk1';
+		kill 'SEGV', $$ if $here eq 'bunk1';
 		open(my $i, '<', "$s/server.ssv") or return print "Savegame not there\n";
 		($map, $x, $yaw) = split ' ', <$i>;
-		$x += 500 if $wrong && $file =~ /^(train|again)$/;
+		$x += 500 if $here =~ /^(train|again)$/;
+		$yaw += 90 if $here eq 'jail1';
 	}
 	elsif ($c eq 'screenshot')
 	{
 		mkdir "$d/scrnshot";
-		put('>', "$d/scrnshot/q2_000" . $picture++ . '.tga', "\0" x 18 . join '', map { pack('C3', map { rand 256 } 1 .. 3) . "\0" x 525 } 1 .. 200);
+		put('>', "$d/scrnshot/q2_000" . $picture++ . '.tga', "\0" x 18 .
+			join '', map { pack('C3', map { $here eq 'jail2' ? 9 : rand 256 } 1 .. 3) . "\0" x 525 } 1 .. 200);
 	}
 	elsif ($c eq 'quit')
 	{
@@ -130,7 +147,8 @@ exit 3;
 END
 chmod +x "$app/MacOS/quake2"
 
-# go MODE ARGUMENT...: the script on that, with its process id in a file
+# go MODE ARGUMENT...: the script on that, with its process id in a file. $script
+# and $bundle are another script and another app than the usual ones
 go()
 {
 	local c=$T/$1
@@ -139,8 +157,8 @@ go()
 	echo 'set mine 1' > "$c/home/Library/Application Support/Portmanbeau/baseq2/config.cfg"
 	(cd "$c" && find home "game folder" -exec stat -f '%N %z %m' {} +) > "$c/before"
 	shift
-	HOME="$c/home" TMPDIR="$c/tmp" /bin/bash -c 'echo $$ > "$0"; exec /bin/bash scripts/play-maps.sh "$@"' "$c/script" \
-		--app "$T/Stand In.app" "$@" "$c/game folder" > "$c/said" 2>&1
+	HOME="$c/home" TMPDIR="$c/tmp" /bin/bash -c 'echo $$ > "$0"; exec /bin/bash "$@"' "$c/script" \
+		"${script:-scripts/play-maps.sh}" --app "${bundle:-$T/Stand In.app}" "$@" "$c/game folder" > "$c/said" 2>&1
 	echo $? > "$c/status"
 }
 # is MODE STATUS: it ended with that, and left nothing
@@ -153,8 +171,16 @@ is()
 says() { grep -F -e "$2" "$T/$1/said" > /dev/null || { bad "$1 does not say: $2"; grep -E '^(FAIL|[0-9]+ starts)' "$T/$1/said" >&2; }; }
 
 go good --preset quality &
-go wrong &
+go wrong --preset performance &
 go screen &
+go window &
+copy=$T/late/copy/scripts
+mkdir -p "$copy/lib" && mkfifo "$T/late/never" && cp scripts/check-mac-download.sh scripts/mac-run.sh "$copy/" &&
+	cp scripts/lib/supervise* "$copy/lib/" && sed 's/^play maps 60$/play maps 1/' scripts/play-maps.sh > "$copy/play-maps.sh" || exit 1
+script=$copy/play-maps.sh go late &
+mkdir -p "$T/open/tmp" && chmod 777 "$T/open/tmp" && go open &
+cp -R "$T/Stand In.app" "$T/No Id.app" && plutil -replace CFBundleIdentifier -string '' "$T/No Id.app/Contents/Info.plist" || exit 1
+bundle="$T/No Id.app" go noid &
 wait
 
 is good 0
@@ -166,23 +192,42 @@ says good "50 starts, 57 saves, 58 loads, 0 failed"
 [ "$(cat "$T/good/preset")" = quality ] || bad "good: the preset was not asked for"
 
 is wrong 1
-want='maps base2 base3 train bunk1 ware1 campaign again your '
+want='maps base2 base3 train bunk1 ware1 ware2 jail1 jail2 jail3 campaign again your '
 [ "$(sed -n 's/^FAIL  \([a-z0-9]*\).*/\1/p' "$T/wrong/said" | tr '\n' ' ')" = "$want" ] || bad "wrong: other lines than these are red: $want"
-says wrong "maps      the game does not have base2"
+says wrong "maps      the game does not have base2; the game has maps that the table of this script does not: test?; the preset was not set"
+says wrong "ok    test?     drawn, saved and loaded"
 says wrong "base2     the game is not in base2; the save was not written"
 says wrong "base3     the save was not written; the load ended in another place"
 says wrong "train     the load ended in another place"
 says wrong "bunk1     it ended with status 139; "
 says wrong "ware1     a line sounds like a fault: see the end"
-says wrong "models: the texture cannot be made   (first in ware1, 1 times)"
-says wrong "campaign  visit 1.2 is not in base2; visit 1.6 is not in base2; no *mintro\$start behind its cinematic; what was left in base2"
+says wrong "  R_FindImage: can't load models/monsters/tank/../ctank/skin.pcx   (first in ware1, 1 times)"
+says wrong "ware2     the player did not walk away"
+says wrong "jail1     the load ended in another place"
+says wrong "jail2     the pictures are not those of a map: 1 colours"
+says wrong "jail3     there is an error in its text"
+says wrong "campaign  visit 1.2 is not in base2; visit 1.6 is not in base2; no *mintro\$start behind its film; what was left in base2"
 says wrong "again     the load ended in another place"
 says wrong "your settings or saves, or the game folder, are not as before"
-says wrong ", 9 failed"
+says wrong ", 13 failed"
 
 is screen 1
 says screen "base1: not started: with these settings the game would fill the screen (set vid_fullscreen \"2\")"
 [ "$(wc -l < "$T/screen/starts")" -eq 1 ] || bad "screen: the game was started again"
+
+is window 1
+says window "base1: the game was not in its window of 640x480, so no more is started: Setting mode 4: 1280x960 (vid_fullscreen 0)"
+says window "  a line of warning   (first in maps, 1 times)"
+[ "$(wc -l < "$T/window/starts")" -eq 2 ] || bad "window: the game was started again"
+
+is late 1
+says late "maps      it did not end within 1 seconds; the game does not have any map"
+
+is open 2
+says open "somebody else could write to the folder for temporary files"
+is noid 2
+says noid "that is no app"
+[ ! -e "$T/open/starts" ] && [ ! -e "$T/noid/starts" ] || bad "open, noid: the game was started"
 
 mkdir "$T/hang" && mkfifo "$T/hang/never" "$T/hang/hangs" || exit 1
 go hang &
