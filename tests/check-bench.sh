@@ -4950,6 +4950,35 @@ t_snap_system() {
 	[ "$fails" -eq 0 ]
 }
 
+# Low Power Mode from what a stand-in pmset prints: either name of the line, 1
+# is low, another number is not, and with no such line it is unknown (TASK402).
+t_snap_lowpower() {
+	fresh snaplow
+	mkdir -p "${E:?}/bin"
+	printf '#!/bin/sh\nexit 0\n' > "${E:?}/bin/top"
+	cp "${E:?}/bin/top" "${E:?}/bin/ioreg"
+	printf '#!/bin/sh\n[ "$*" != -g ] || cat "$ZZQ_PMSET"\n' > "${E:?}/bin/pmset"
+	chmod +x "${E:?}/bin/top" "${E:?}/bin/ioreg" "${E:?}/bin/pmset"
+	printf '%s\n' '1 lowpowermode 1' '0 lowpowermode 0' '0 lowpowermode 2' '1 powermode 1' '0 powermode 0' '0 powermode 2' \
+		'unknown powermode' 'unknown standby 1' > "${E:?}/want"
+	(
+		BENCH_ROOT=$R PATH=${E:?}/bin:$PATH ZZQ_PMSET=${E:?}/pmset.out
+		export PATH ZZQ_PMSET
+		. "$R/core/common.sh"
+		. "$R/core/host.sh"
+		. "$R/core/snap.sh"
+		bench_tmp
+		while read -r _w _l; do
+			printf 'Currently in use:\n powernap             1\n %s\n displaysleep         10\n' "$_l" > "$ZZQ_PMSET"
+			bench_snap_system snap "${E:?}/snap" < /dev/null
+			echo "$(sed -n 's/^lowpower=//p' "${E:?}/snap") $_l"
+		done < "${E:?}/want" > "${E:?}/got"
+		rm -rf "${BENCH_TMP:?}"
+	)
+	_d=$(diff "${E:?}/want" "${E:?}/got") || bad "snap: Low Power Mode, wanted (<) and read (>): $(printf '%s' "$_d" | grep '^[<>]' | tr '\n' ' ')"
+	[ "$fails" -eq 0 ]
+}
+
 # A process cannot put an argument into a top line by rewriting its argv[0]
 # (TASK166 review round 1): the reader takes the kernel's name for it. A
 # stand-in ps points the reader's own columns at one process of this test,
@@ -5510,7 +5539,7 @@ t_workers_alone() {
 
 # ---- The real tree. ---------------------------------------------------
 # (the two longest first: a worker is not left alone with one at the end)
-all="t_store t_settle t_hygiene t_generic t_cleanup_id t_reap_id t_reap_wait t_decoy_term t_lock_exclusion t_lock_tokens t_lock_needs t_lock_cpu_idle t_lock_cpu_overlap t_lock_stop t_lock_stop_first t_lock_release_signal t_lock_release_fifo t_lock_tostop t_lock_stop_end t_stopped t_end_look t_spawn_stderr t_lock_defer t_bounded t_core_id t_lock_giveup t_lock_queue_status t_lock_status_grammar t_lock_bridge t_lock_bridge_zero t_lock_bridge_status t_lock_bridge_log t_lock_bridge_dead_records t_lock_hold_ends t_lock_state_dir t_store_guard t_host t_inputs t_sv_path t_case t_cases t_record t_stats t_drift t_compare t_leading_zero t_quiet_case t_gate t_put_refused t_prewarm t_quiet_marker t_freq t_snap_system t_snap_argv t_freq_reason t_drift_quiet t_drift_waits t_gate_poll t_probe_first t_digit_cap t_cant_tell t_workers"
+all="t_store t_settle t_hygiene t_generic t_cleanup_id t_reap_id t_reap_wait t_decoy_term t_lock_exclusion t_lock_tokens t_lock_needs t_lock_cpu_idle t_lock_cpu_overlap t_lock_stop t_lock_stop_first t_lock_release_signal t_lock_release_fifo t_lock_tostop t_lock_stop_end t_stopped t_end_look t_spawn_stderr t_lock_defer t_bounded t_core_id t_lock_giveup t_lock_queue_status t_lock_status_grammar t_lock_bridge t_lock_bridge_zero t_lock_bridge_status t_lock_bridge_log t_lock_bridge_dead_records t_lock_hold_ends t_lock_state_dir t_store_guard t_host t_inputs t_sv_path t_case t_cases t_record t_stats t_drift t_compare t_leading_zero t_quiet_case t_gate t_put_refused t_prewarm t_quiet_marker t_freq t_snap_system t_snap_lowpower t_snap_argv t_freq_reason t_drift_quiet t_drift_waits t_gate_poll t_probe_first t_digit_cap t_cant_tell t_workers"
 only=
 if [ "$#" -gt 0 ]; then
 	all=$*
@@ -6108,6 +6137,7 @@ mutant marker-expires-9 core/lock.sh '	bench_is_uint_max "${_ql_e:-x}" 10' '	ben
 mutant marker-not-removed core/lock.sh '	bench_quiet_release' '	:' t_quiet_marker || mfail=1
 mutant freq-unweighted core/freq.c 'wsum += r * y->mhz[k];' 'wsum += r;' t_freq || mfail=1
 mutant snap-key-drift core/snap.sh "'lowpower=%s" "'lowpwr=%s" t_snap_system || mfail=1
+mutant snap-powermode-lost core/snap.sh ' || $1 == "powermode"' '' t_snap_lowpower || mfail=1
 # Review round 1 (TASK166).
 mutant top-argv core/snap.sh 'ps -A -r -o pcpu= -o ucomm=' 'ps -A -r -o pcpu= -o comm=' t_snap_argv || mfail=1
 mutant freq-reason-lost core/snap.sh 'if [ -n "$_fw_r" ]; then' 'if false; then' t_freq_reason || mfail=1

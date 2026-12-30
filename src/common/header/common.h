@@ -1231,7 +1231,7 @@ void Com_BeginRedirect(int target, char *buffer, int buffersize, void (*flush)(i
 void Com_EndRedirect(void);
 void Com_Printf(const char *fmt, ...) PRINTF_ATTR(1, 2);
 void Com_DPrintf(const char *fmt, ...) PRINTF_ATTR(1, 2);
-void Com_VPrintf(int print_level, const char *fmt, va_list argptr); /* print_level is PRINT_ALL or PRINT_DEVELOPER */
+void Com_VPrintf(int print_level, const char *fmt, va_list argptr); /* print_level is PRINT_ALL, PRINT_DEVELOPER or PRINT_REPORT */
 void Com_MDPrintf(const char *fmt, ...) PRINTF_ATTR(1, 2);
 YQ2_ATTR_NORETURN_FUNCPTR void Com_Error(int code, const char *fmt, ...) PRINTF_ATTR(2, 3);
 qboolean Com_InError(void);
@@ -1318,6 +1318,7 @@ qboolean CL_DropChangesGame(void);
 void CL_Shutdown(void);
 void CL_Frame(int packetdelta, int renderdelta, int timedelta, qboolean packetframe, qboolean renderframe);
 void Con_Print(char *text);
+void Con_PrintReport(char *text);
 void SCR_BeginLoadingPlaque(void);
 
 void SV_Init(void);

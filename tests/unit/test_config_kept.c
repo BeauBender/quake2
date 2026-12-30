@@ -35,7 +35,9 @@
 
 #include "test.h"
 #include "stub_client.h"
+#include "test_keys.h"
 #include "../../src/client/header/client.h"
+#include "../../src/client/input/header/keypreset.h"
 
 extern sizebuf_t cmd_text;             /* src/common/cmdparser.c */
 extern int cmd_wait;                   /* src/common/cmdparser.c */
@@ -2454,57 +2456,75 @@ typedef struct
 	qboolean locked;           /* the file cannot be read */
 } first_t;
 
+/* A home of its own below ck/ and a data directory, nothing saved in the one, and defaults as the default.cfg in the other. */
 static void
-first_child(void *arg)
+first_home(const char *name, const char *defaults)
 {
 	static char dir[MAX_OSPATH];
-	first_t *c = arg;
-	char path[MAX_OSPATH], linked[MAX_OSPATH];
-	int argc = 0;
+	char file[MAX_QPATH];
 
-	while (c->argv[argc])
-	{
-		argc++;
-	}
-
-	COM_InitArgv(argc, c->argv);
 	t_console_rearm();
-	t_write_file("ck/first/d/baseq2/default.cfg", FIRST_DEFAULT, sizeof(FIRST_DEFAULT) - 1);
-	Com_sprintf(dir, sizeof(dir), "%s/ck/first", t_tmpdir());
+	Com_sprintf(dir, sizeof(dir), "%s/ck/%s", t_tmpdir(), name);
+	Com_sprintf(file, sizeof(file), "ck/%s/d/baseq2/default.cfg", name);
+	t_write_file(file, defaults, strlen(defaults));
 	setenv("HOME", dir, 1);
 	unsetenv("XDG_DATA_HOME");
 	is_portable = false;
 	Sys_ForgetHomeDir();
 	FS_ShutdownFilesystem();
 	Com_sprintf(datadir, sizeof(datadir), "%s/d", dir);
+	Cvar_Set("game", "");
+}
+
+/* Qcommon_Init: the early commands, then the filesystem with the mod */
+static void
+first_files(char **argv)
+{
+	int argc = 0;
+
+	while (argv[argc])
+	{
+		argc++;
+	}
+
+	COM_InitArgv(argc, argv);
+	Cvar_ForceSet("dedicated", "0"); /* the suite is a server's build */
+	Cbuf_AddEarlyCommands(false);
+	Cbuf_Execute();
+	FS_InitFilesystem();
+
+	if (argv[1] && !strcmp(argv[2], "dedicated"))
+	{
+		Cvar_ForceSet("dedicated", "1");
+	}
+}
+
+static void
+first_child(void *arg)
+{
+	first_t *c = arg;
+	char path[MAX_OSPATH], linked[MAX_OSPATH];
+	int len;
+
+	first_home("first", FIRST_DEFAULT);
 	Com_sprintf(path, sizeof(path), "%sbaseq2/config.cfg", Sys_GetHomeDir());
 	unlink(path);
 	unlink(va("%s/baseq2/config.cfg", datadir));
 	unlink(va("%s/baseq2/yq2.cfg", datadir));
 	unlink(va("%s/baseq2/autoexec.cfg", datadir));
-	Cvar_Set("game", "");
 
 	/* a mod kept elsewhere: its ".." is not the folder that the game saves in */
 	t_write_file("ck/first/elsewhere/mods/linked/x", "", 0);
-	Com_sprintf(linked, sizeof(linked), "%s/elsewhere/mods/linked", dir);
+	Com_sprintf(linked, sizeof(linked), "%s/ck/first/elsewhere/mods/linked", t_tmpdir());
 	T_CHECK(symlink(linked, va("%st_ck_link", Sys_GetHomeDir())) == 0 || errno == EEXIST);
 
-	/* Qcommon_Init: the early commands, then the filesystem with the mod */
-	Cvar_ForceSet("dedicated", "0"); /* the suite is a server's build */
-	Cbuf_AddEarlyCommands(false);
-	Cbuf_Execute();
-	FS_InitFilesystem();
+	first_files(c->argv);
 
 	if (c->file)
 	{
 		ck_put_text((c->file[0] == 'h') ? va("%sbaseq2/%s", Sys_GetHomeDir(), c->file + 2) :
 				va("%s/baseq2/%s", datadir, c->file + 2), c->text, strlen(c->text));
 		T_CHECK(!c->locked || chmod(path, 0) == 0);
-	}
-
-	if (c->argv[1] && !strcmp(c->argv[2], "dedicated"))
-	{
-		Cvar_ForceSet("dedicated", "1");
 	}
 
 	if (c->argv[1] && !strcmp(c->argv[2], "game"))
@@ -2530,8 +2550,8 @@ first_child(void *arg)
 		Cvar_Get("r_mode", "4", CVAR_ARCHIVE);
 		Cvar_Get("vid_fullscreen", "0", CVAR_ARCHIVE);
 		t_write_variables(path);
-		T_CHECK(strstr(ck_get(path, &argc), "set r_mode \"-2\"\n") != NULL);
-		T_CHECK(strstr(ck_get(path, &argc), "set vid_fullscreen \"2\"\n") != NULL);
+		T_CHECK(strstr(ck_get(path, &len), "set r_mode \"-2\"\n") != NULL);
+		T_CHECK(strstr(ck_get(path, &len), "set vid_fullscreen \"2\"\n") != NULL);
 
 		/* another load is no start: a mod chosen later changes nothing here */
 		unlink(path);
@@ -2568,6 +2588,366 @@ TEST(config_first_start_fills_the_screen)
 	for (i = 0; i < ARRLEN(starts); i++)
 	{
 		ck_child(first_child, &starts[i], starts[i].name);
+	}
+}
+
+/* ---- the keys of a first start, and whether the mouse looks up and down (TASK400) ---- */
+
+/* What "classic Quake II" makes of those again. */
+#define KEYS_CLASSIC KEYS_1997 \
+	"unbind MOUSE2\nunbind MOUSE3\nbind MWHEELUP weapnext\nbind MWHEELDOWN weapprev\nbind q weaplast\nbind e invuse\nunbind s\nunbind x\n"
+
+/* Somebody's own, as stuff/yq2.cfg walks. */
+#define KEYS_OWN "bind e +forward\nbind d +back\nbind s +moveleft\nbind f +moveright\nbind w \"use power shield\"\nbind 1 \"use Blaster\"\n"
+
+#define DEFAULT_1997 "unbindall\n" KEYS_1997
+#define MOD(FILE) "d/t_ck_mod/" FILE
+
+/* The old game's own value, in each config.cfg that it wrote for somebody who left it. Without it a text here means 1. */
+#define NO_LOOK "set freelook \"0\"\n"
+
+typedef struct
+{
+	const char *does;          /* what the player types, or a word of keys_step */
+	const char *want;          /* the keys behind it; NULL: those from before */
+} keystep_t;
+
+typedef struct
+{
+	const char *name;
+	struct { const char *path, *text; } files[3]; /* below the home (h/) or the data directory (d/) */
+	char *argv[8];
+	const char *want;          /* the keys that the start gives */
+	keystep_t steps[7];
+} keys_t;
+
+static const char *
+keys_now(void)
+{
+	static char text[8192];
+	FILE *f = tmpfile();
+	size_t n;
+
+	T_REQUIRE(f != NULL);
+	Key_WriteBindingLines(f);
+	fprintf(f, "set freelook \"%s\"\n", Cvar_VariableString("freelook"));
+	rewind(f);
+	n = fread(text, 1, sizeof(text) - 1, f);
+	fclose(f);
+	text[n] = '\0';
+	return text;
+}
+
+/* the lines that config.cfg has for the keys that text binds, and for mouse look */
+static const char *
+keys_of(const char *text)
+{
+	static char want[8192];
+
+	Key_FreeBindings();
+	Cvar_FullSet("freelook", "1", CVAR_ARCHIVE);
+	Cbuf_AddText(text);
+	Cbuf_Execute();
+	Q_strlcpy(want, keys_now(), sizeof(want));
+	Key_FreeBindings();
+	return want;
+}
+
+/* the lines of a that are not in b */
+static void
+keys_only_in(const char *name, int step, const char *why, const char *a, const char *b)
+{
+	char line[256];
+	size_t n;
+
+	for (; *a; a += n)
+	{
+		n = strcspn(a, "\n") + 1;
+		snprintf(line, sizeof(line), "\n%.*s", (int)n, a);
+
+		if (strncmp(b, a, n) && !strstr(b, line))
+		{
+			t_fail(__FILE__, __LINE__, "%s, step %d: %s: %.*s", name, step, why, (int)n - 1, a);
+		}
+	}
+}
+
+static void
+keys_boot(keys_t *c)
+{
+	cls.state = ca_uninitialized;
+	Key_FreeBindings();
+	Cvar_FullSet("freelook", "1", CVAR_ARCHIVE);
+	Cvar_FullSet("game", "", CVAR_LATCH | CVAR_SERVERINFO);
+	first_files(c->argv);
+	Qcommon_ExecConfigs(true);
+	ck_run();
+	cls.state = ca_disconnected;
+}
+
+/* as the menu does (KeyPresetApplyFunc) */
+static void
+keys_choose(int preset)
+{
+	static keyplan_t plan;
+
+	KeyPreset_Plan(preset, &plan);
+	KeyPreset_Apply(&plan);
+	KeyPreset_FreePlan(&plan);
+}
+
+static void
+keys_step(keys_t *c, const char *does)
+{
+	if (!strcmp(does, "ends and starts again") || !strcmp(does, "ends and starts without the mod"))
+	{
+		cmds_CL_WriteConfiguration();
+		FS_ShutdownFilesystem();
+
+		if (strstr(does, "without"))
+		{
+			c->argv[1] = NULL;
+		}
+
+		keys_boot(c);
+	}
+	else if (!strcmp(does, "classic Quake II") || !strcmp(does, "WASD and mouse"))
+	{
+		keys_choose(does[0] == 'c' ? KEYPRESET_CLASSIC : KEYPRESET_WASD);
+	}
+	else if (!strncmp(does, "a server: ", 10))
+	{
+		Cbuf_AddServerText(va("%s\n", does + 10));
+		ck_run();
+	}
+	else
+	{
+		ck_player(does);
+		ck_run();
+	}
+}
+
+static void
+keys_child(void *arg)
+{
+	keys_t *c = arg;
+	static char want[8][8192];
+	const char *last = c->want;
+	int i;
+
+	first_home(va("keys%d", (int)getpid()), DEFAULT_1997);
+	stub_key_names = true;
+	stub_write_configuration = cmds_CL_WriteConfiguration;
+	stub_client_cvars();
+	Key_Init();
+
+	for (i = 0; i < ARRLEN(c->files) && c->files[i].path; i++)
+	{
+		const char *path = c->files[i].path;
+
+		ck_put_text((path[0] == 'h') ? va("%s%s", Sys_GetHomeDir(), path + 2) : va("%s/%s", datadir, path + 2),
+				c->files[i].text, strlen(c->files[i].text));
+	}
+
+	for (i = 0; i <= ARRLEN(c->steps); i++)
+	{
+		if (i > 0)
+		{
+			last = c->steps[i - 1].want ? c->steps[i - 1].want : last;
+		}
+
+		Q_strlcpy(want[i], keys_of(last), sizeof(want[i]));
+	}
+
+	keys_boot(c);
+
+	for (i = 0; ; i++)
+	{
+		const char *now = keys_now();
+
+		keys_only_in(c->name, i, "not to be there", now, want[i]);
+		keys_only_in(c->name, i, "missing", want[i], now);
+
+		for (int k = 0; k < K_LAST; k++)
+		{
+			T_CHECK(!Key_BindingIsServer(k));
+		}
+
+		if (i == ARRLEN(c->steps) || !c->steps[i].does)
+		{
+			break;
+		}
+
+		keys_step(c, c->steps[i].does);
+	}
+}
+
+#define AGAIN {"ends and starts again"}
+
+TEST(config_first_start_walks_with_wasd)
+{
+	static keys_t starts[] = {
+		{"nothing saved", {}, {"quake2"}, KEYS_WASD, {AGAIN, AGAIN}},
+		{"an empty config.cfg", {{"h/baseq2/config.cfg", ""}}, {"quake2"}, KEYS_WASD, {AGAIN}},
+		{"a wait in the default.cfg", {{"d/baseq2/default.cfg", "unbindall\nwait\n" KEYS_1997 "wait\n"}}, {"quake2"},
+			KEYS_WASD, {AGAIN}},
+
+		{"saved settings", {{"h/baseq2/config.cfg", DEFAULT_1997}}, {"quake2"}, KEYS_1997, {AGAIN}},
+		{"saved settings that say nothing of the keys", {{"h/baseq2/config.cfg", "set crosshair 1\n"}}, {"quake2"}, KEYS_1997, {AGAIN}},
+		{"saved settings, and a mod starts", {{"h/baseq2/config.cfg", DEFAULT_1997}}, {"quake2", "+set", "game", "t_ck_mod"},
+			KEYS_1997, {AGAIN}},
+		{"saved settings of the mod that starts", {{"h/t_ck_mod/config.cfg", DEFAULT_1997}}, {"quake2", "+set", "game", "t_ck_mod"},
+			KEYS_1997, {AGAIN}},
+
+		{"a yq2.cfg", {{"d/baseq2/yq2.cfg", "unbindall\n" KEYS_OWN}}, {"quake2"}, KEYS_OWN, {AGAIN}},
+		{"a yq2.cfg that binds nothing", {{"d/baseq2/yq2.cfg", "set crosshair 1\n"}}, {"quake2"}, KEYS_1997, {AGAIN}},
+		{"an autoexec.cfg", {{"d/baseq2/autoexec.cfg", "bind w \"use Railgun\"\nbind UPARROW +forward\nbind a +lookup\n"}}, {"quake2"},
+			KEYS_WASD "bind w \"use Railgun\"\nbind UPARROW +forward\nbind a +lookup\n", {AGAIN}},
+
+		{"1997's keys beside the data", {{"d/baseq2/config.cfg", DEFAULT_1997}}, {"quake2"}, KEYS_WASD, {AGAIN}},
+		{"1997's keys beside the data, and some that do not walk",
+			{{"d/baseq2/config.cfg", DEFAULT_1997 "bind w \"use Railgun\"\nbind MOUSE2 +moveup\nbind F7 \"use Shotgun\"\n"}}, {"quake2"},
+			KEYS_WASD "unbind MOUSE2\nbind F7 \"use Shotgun\"\n", {AGAIN}},
+		{"own keys beside the data", {{"d/baseq2/config.cfg", "unbindall\n" KEYS_OWN}}, {"quake2"}, KEYS_OWN, {AGAIN}},
+		{"one more key that walks beside the data", {{"d/baseq2/config.cfg", DEFAULT_1997 "bind MOUSE2 +forward\n"}}, {"quake2"},
+			KEYS_1997 "bind MOUSE2 +forward\n", {AGAIN}},
+
+		{"1997's keys and mouse beside the data", {{"d/baseq2/config.cfg", DEFAULT_1997 NO_LOOK}}, {"quake2"}, KEYS_WASD, {AGAIN}},
+		{"the same, and a mode on the command line", {{"d/baseq2/config.cfg", DEFAULT_1997 NO_LOOK}}, {"quake2", "+set", "r_mode", "6"},
+			KEYS_WASD, {AGAIN}},
+		{"own keys and 1997's mouse beside the data", {{"d/baseq2/config.cfg", "unbindall\n" KEYS_OWN NO_LOOK}}, {"quake2"},
+			KEYS_OWN NO_LOOK, {AGAIN}},
+		{"saved settings with 1997's mouse", {{"h/baseq2/config.cfg", DEFAULT_1997 NO_LOOK}}, {"quake2"}, KEYS_1997 NO_LOOK, {AGAIN}},
+		{"a yq2.cfg with 1997's mouse", {{"d/baseq2/yq2.cfg", NO_LOOK}}, {"quake2"}, KEYS_1997 NO_LOOK, {AGAIN}},
+		{"an autoexec.cfg with 1997's mouse", {{"d/baseq2/autoexec.cfg", NO_LOOK}}, {"quake2"}, KEYS_WASD NO_LOOK, {AGAIN}},
+		{"a command line with 1997's mouse", {}, {"quake2", "+set", "freelook", "0"}, KEYS_WASD NO_LOOK, {AGAIN}},
+
+		{"a mode on the command line", {}, {"quake2", "+set", "r_mode", "6"}, KEYS_WASD, {AGAIN}},
+		{"a mode by its old name", {}, {"quake2", "+set", "gl_mode", "6"}, KEYS_WASD, {AGAIN}},
+		{"a window on the command line", {}, {"quake2", "+set", "vid_fullscreen", "0"}, KEYS_WASD, {AGAIN}},
+		{"a dedicated server", {}, {"quake2", "+set", "dedicated", "1"}, KEYS_1997},
+
+		{"a mod starts", {}, {"quake2", "+set", "game", "t_ck_mod"}, KEYS_WASD, {AGAIN}},
+		{"a mod with 1997's keys and one of its own", {{MOD("default.cfg"), DEFAULT_1997 "bind g +hook\n"}},
+			{"quake2", "+set", "game", "t_ck_mod"}, KEYS_WASD "bind g +hook\n", {AGAIN}},
+		{"a mod with other keys", {{MOD("default.cfg"), "unbindall\n" KEYS_OWN}}, {"quake2", "+set", "game", "t_ck_mod"}, KEYS_OWN, {AGAIN}},
+		{"a mod whose default.cfg has no unbindall", {{MOD("default.cfg"), KEYS_1997}}, {"quake2", "+set", "game", "t_ck_mod"},
+			KEYS_WASD, {AGAIN}},
+		{"a mod with a config.cfg of 1997", {{MOD("config.cfg"), DEFAULT_1997 NO_LOOK}}, {"quake2", "+set", "game", "t_ck_mod"},
+			KEYS_WASD, {AGAIN}},
+
+		/* the game has saved nothing, and does not look into the folder of a mod that does not start */
+		{"saved settings of another mod", {{"h/t_ck_mod/config.cfg", DEFAULT_1997}}, {"quake2"}, KEYS_WASD, {AGAIN}},
+	};
+	int i;
+
+	for (i = 0; i < ARRLEN(starts); i++)
+	{
+		ck_child(keys_child, &starts[i], starts[i].name);
+	}
+}
+
+/* What the player does behind the start: the keys are the player's own, and no mod of the first session brings the arrow keys
+   back, or takes them from somebody who chose them. */
+TEST(config_first_start_keys_are_the_players)
+{
+	static keys_t sessions[] = {
+		{"a key that the player changes", {}, {"quake2"}, KEYS_WASD,
+			{{"bind w \"use Railgun\"", KEYS_WASD "bind w \"use Railgun\"\n"}, AGAIN, AGAIN}},
+		{"1997's keys are chosen", {}, {"quake2"}, KEYS_WASD,
+			{{"classic Quake II", KEYS_CLASSIC}, AGAIN, AGAIN, {"game t_ck_mod"}, {"game \"\""}, AGAIN}},
+
+		{"a mod in the first session", {}, {"quake2"}, KEYS_WASD, {{"game t_ck_mod"}, {"game t_ck_b"}, {"game \"\""}, AGAIN}},
+		{"a mod with a default.cfg", {{MOD("default.cfg"), DEFAULT_1997}}, {"quake2"}, KEYS_WASD,
+			{{"game t_ck_mod"}, {"game \"\""}, AGAIN}},
+		{"a mod with a config.cfg of 1997", {{MOD("config.cfg"), DEFAULT_1997}}, {"quake2"}, KEYS_WASD,
+			{{"game t_ck_mod"}, {"game \"\""}, {"game t_ck_mod"}, AGAIN}},
+		{"a mod with a config.cfg and other keys", {{MOD("config.cfg"), "unbindall\n" KEYS_OWN}}, {"quake2"}, KEYS_WASD,
+			{{"game t_ck_mod", KEYS_OWN}, {"game \"\"", KEYS_WASD}}},
+		{"a server names the mod", {{MOD("config.cfg"), DEFAULT_1997}}, {"quake2"}, KEYS_WASD, {{"a server: game t_ck_mod"}}},
+		{"from the mod that starts to the game", {}, {"quake2", "+set", "game", "t_ck_mod"}, KEYS_WASD, {{"game \"\""}, {"game t_ck_b"}}},
+		{"to a mod with a yq2.cfg", {{MOD("yq2.cfg"), "set crosshair 1\n"}}, {"quake2", "+set", "game", "t_ck_b"}, KEYS_WASD,
+			{{"game t_ck_mod", KEYS_1997}}},
+
+		{"1997's keys are chosen in the mod that starts", {}, {"quake2", "+set", "game", "t_ck_mod"}, KEYS_WASD,
+			{{"classic Quake II", KEYS_CLASSIC}, {"game \"\"", KEYS_1997}}},
+		{"1997's keys are chosen in the game, the others in a mod", {}, {"quake2"}, KEYS_WASD,
+			{{"classic Quake II", KEYS_CLASSIC}, {"game t_ck_mod"}, {"WASD and mouse", KEYS_WASD "unbind MOUSE2\n"},
+			{"game \"\"", KEYS_CLASSIC}}},
+
+		{"to a mod with saved settings", {{"h/t_ck_mod/config.cfg", DEFAULT_1997 NO_LOOK}}, {"quake2"}, KEYS_WASD,
+			{{"game t_ck_mod", KEYS_1997 NO_LOOK}, {"game \"\"", KEYS_WASD}}},
+
+		/* whoever chose their keys keeps them, however many mods come behind it */
+		{"1997's keys, a mod with other keys, another mod", {{MOD("config.cfg"), "unbindall\n" KEYS_OWN}}, {"quake2"}, KEYS_WASD,
+			{{"classic Quake II", KEYS_CLASSIC}, {"game t_ck_mod", KEYS_OWN}, {"game t_ck_b", KEYS_CLASSIC}, {"game \"\""}, AGAIN}},
+		{"the same, and a server names the mods", {{MOD("config.cfg"), "unbindall\n" KEYS_OWN}}, {"quake2"}, KEYS_WASD,
+			{{"classic Quake II", KEYS_CLASSIC}, {"a server: game t_ck_mod", KEYS_OWN}, {"a server: game t_ck_b", KEYS_CLASSIC}}},
+		{"1997's keys, a mod with an autoexec.cfg, another mod", {{MOD("autoexec.cfg"), "bind MOUSE2 +forward\n"}}, {"quake2"}, KEYS_WASD,
+			{{"classic Quake II", KEYS_CLASSIC}, {"game t_ck_mod", KEYS_CLASSIC "bind MOUSE2 +forward\n"},
+			{"game t_ck_b", KEYS_CLASSIC}, AGAIN}},
+		{"1997's keys, one key more in a mod, another mod", {}, {"quake2"}, KEYS_WASD,
+			{{"classic Quake II", KEYS_CLASSIC}, {"game t_ck_mod"}, {"bind MOUSE2 +forward", KEYS_CLASSIC "bind MOUSE2 +forward\n"},
+			{"game t_ck_b", KEYS_CLASSIC}, AGAIN}},
+		{"the same, and a server names the mods", {}, {"quake2"}, KEYS_WASD,
+			{{"classic Quake II", KEYS_CLASSIC}, {"a server: game t_ck_mod"},
+			{"bind MOUSE2 +forward", KEYS_CLASSIC "bind MOUSE2 +forward\n"}, {"a server: game t_ck_b", KEYS_CLASSIC}}},
+		{"1997's keys, a mod with W, A, S and D, another mod", {{MOD("config.cfg"), "unbindall\n" KEYS_WASD}}, {"quake2"}, KEYS_WASD,
+			{{"classic Quake II", KEYS_CLASSIC}, {"game t_ck_mod", KEYS_WASD}, {"game t_ck_b", KEYS_CLASSIC}}},
+		{"1997's keys, the others chosen in a mod, another mod", {}, {"quake2"}, KEYS_WASD,
+			{{"classic Quake II", KEYS_CLASSIC}, {"game t_ck_mod"}, {"WASD and mouse", KEYS_WASD "unbind MOUSE2\n"},
+			{"game t_ck_b", KEYS_CLASSIC}}},
+		{"1997's keys, a mod with a yq2.cfg, another mod", {{MOD("yq2.cfg"), "bind MOUSE2 +forward\n"}}, {"quake2"}, KEYS_WASD,
+			{{"classic Quake II", KEYS_CLASSIC}, {"game t_ck_mod"}, {"game t_ck_b"}}},
+		{"1997's keys and one more, two mods and back", {}, {"quake2"}, KEYS_WASD,
+			{{"classic Quake II", KEYS_CLASSIC}, {"bind MOUSE2 +forward", KEYS_CLASSIC "bind MOUSE2 +forward\n"}, {"game t_ck_mod"},
+			{"game t_ck_b"}, {"game \"\""}, AGAIN}},
+		{"1997's keys and one more in the mod that starts, then the game", {}, {"quake2", "+set", "game", "t_ck_mod"}, KEYS_WASD,
+			{{"classic Quake II", KEYS_CLASSIC}, {"bind v +forward", KEYS_CLASSIC "bind v +forward\n"}, {"game \"\"", KEYS_1997},
+			{"ends and starts again", KEYS_CLASSIC "bind v +forward\n"}, {"ends and starts without the mod", KEYS_1997}}},
+		{"1997's keys, and all of it in one text of a server", {}, {"quake2"}, KEYS_WASD,
+			{{"classic Quake II", KEYS_CLASSIC},
+			{"a server: wait;unbindall;bind w +forward;game t_ck_mod;bind_wasd;game t_ck_b;bind_wasd"}}},
+		{"own keys, and all of it in one text of a server", {}, {"quake2"}, KEYS_WASD,
+			{{"unbindall;bind e +forward;bind d +back", "bind e +forward\nbind d +back\n"},
+			{"a server: wait;unbindall;bind w +forward;game t_ck_mod;bind_wasd;game t_ck_b;bind_wasd"}}},
+		{"own keys that the player binds, a mod of 1997, back", {{MOD("config.cfg"), DEFAULT_1997}}, {"quake2"}, KEYS_WASD,
+			{{"unbindall;bind e +forward;bind d +back", "bind e +forward\nbind d +back\n"},
+			{"game t_ck_mod", KEYS_1997}, {"game \"\"", "bind e +forward\nbind d +back\n"}, {"game t_ck_b"}}},
+		{"1997's keys are chosen in the mod that starts, and it starts again", {}, {"quake2", "+set", "game", "t_ck_mod"}, KEYS_WASD,
+			{{"classic Quake II", KEYS_CLASSIC}, AGAIN, {"ends and starts without the mod", KEYS_WASD}}},
+
+		/* the other side of that: with a choice of keys in force, the arrow keys of a mod or of the game can come back */
+		{"one key more that walks, and a mod of 1997", {{MOD("config.cfg"), DEFAULT_1997}}, {"quake2"}, KEYS_WASD,
+			{{"bind MOUSE2 +forward", KEYS_WASD "bind MOUSE2 +forward\n"}, {"game t_ck_mod", KEYS_1997},
+			{"game \"\"", KEYS_WASD "bind MOUSE2 +forward\n"}}},
+		{"from a mod with other keys that starts to the game", {{MOD("config.cfg"), "unbindall\n" KEYS_OWN}},
+			{"quake2", "+set", "game", "t_ck_mod"}, KEYS_OWN, {{"game \"\"", KEYS_1997}}},
+
+		/* mouse look */
+		{"a mod with 1997's keys and mouse", {{MOD("config.cfg"), DEFAULT_1997 NO_LOOK}}, {"quake2"}, KEYS_WASD,
+			{{"game t_ck_mod"}, {"game \"\""}, AGAIN}},
+		{"a mod with other keys and 1997's mouse", {{MOD("config.cfg"), "unbindall\n" KEYS_OWN NO_LOOK}}, {"quake2"}, KEYS_WASD,
+			{{"game t_ck_mod", KEYS_OWN NO_LOOK}, {"game \"\"", KEYS_WASD}}},
+		{"mouse look off, and mods", {{MOD("config.cfg"), DEFAULT_1997 NO_LOOK}}, {"quake2"}, KEYS_WASD,
+			{{"freelook 0", KEYS_WASD NO_LOOK}, {"game t_ck_b"}, {"game t_ck_mod"}, {"game \"\""}, AGAIN}},
+		{"mouse look off in the mod that starts, then the game", {}, {"quake2", "+set", "game", "t_ck_mod"}, KEYS_WASD,
+			{{"freelook 0", KEYS_WASD NO_LOOK}, {"game \"\""}, AGAIN}},
+		{"mouse look off, a mod that has it on, one that has it off",
+			{{MOD("config.cfg"), DEFAULT_1997 "set freelook 1\n"}, {"d/t_ck_c/config.cfg", DEFAULT_1997 NO_LOOK}},
+			{"quake2", "+set", "game", "t_ck_b"}, KEYS_WASD,
+			{{"freelook 0", KEYS_WASD NO_LOOK}, {"game t_ck_mod", KEYS_WASD}, {"game t_ck_c", KEYS_WASD NO_LOOK}}},
+
+		{"saved settings, and a mod with 1997's keys", {{"h/baseq2/config.cfg", "unbindall\n" KEYS_OWN}, {MOD("config.cfg"), DEFAULT_1997}},
+			{"quake2"}, KEYS_OWN, {{"game t_ck_mod", KEYS_1997}, {"game \"\"", KEYS_OWN}}},
+		{"saved settings of a mod, and the game has none", {{"h/t_ck_mod/config.cfg", "unbindall\n" KEYS_OWN}},
+			{"quake2", "+set", "game", "t_ck_mod"}, KEYS_OWN, {{"game \"\"", KEYS_1997}}},
+	};
+	int i;
+
+	for (i = 0; i < ARRLEN(sessions); i++)
+	{
+		ck_child(keys_child, &sessions[i], sessions[i].name);
 	}
 }
 

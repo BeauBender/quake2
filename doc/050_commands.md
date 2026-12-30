@@ -6,7 +6,7 @@ original clients (Vanilla Quake II) commands are still in place.
 <a id="server-text"></a>**What a server may not run.** A server can send the
 client console commands, and a demo holds such text too. The client runs them,
 but for a few that only the player may give: [bind_gamepad](#bind_gamepad),
-[condump](#condump),
+[bind_wasd](#bind_wasd), [condump](#condump),
 [import_md5](#import_md5), [optimize](#optimize), [rcon](#rcon), [setenv](#setenv),
 [upscale_cancel](#upscale_cancel), [upscale_textures](#upscale_textures),
 [vid_preset](#vid_preset), the
@@ -256,6 +256,14 @@ before.
   `yq2.cfg`. Only you may give it: from a server's or a demo's text, or in an
   alias or a key that such a text wrote or used, it does nothing but print one
   line.
+
+* **bind_wasd [look]**: Gives the keys of the layout "WASD and mouse" <a id="bind_wasd"></a>
+  ([020_installation.md](020_installation.md#keyboard)) as your own bindings, if
+  your keys to walk, to turn and to look are those of the game of 1997, and there
+  is no `yq2.cfg`. With `look` it also sets `freelook` to `1` then, so that the
+  mouse looks up and down. Otherwise it changes nothing. A first start runs it
+  with `look` behind `config.cfg`, and "reset to defaults" of the options menu
+  behind `yq2.cfg`. Only you may give it, as `bind_gamepad`.
 
 * **condump <name>**: Writes the console's text to `<name>.txt` in the <a id="condump"></a>
   write directory. The directories of the name are made, but a name that

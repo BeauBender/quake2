@@ -34,6 +34,8 @@ line src/client/cl_screen.c SCR_SizeUp_f Cvar_SetValue 1 the command sizeup
 nobody src/client/cl_screen.c SCR_TouchPics ->value 1 known: a crosshair above 3 counts as 3; the text, and so config.cfg, keeps the player's number
 saves src/client/cl_view.c V_RenderView reads - the times of the frames for a log
 
+line src/client/input/keypreset.c KeyPreset_BindWasd Cvar_Set 1 "freelook" 1, by the command "bind_wasd look": a constant, in the player's config files or their reset
+
 player src/client/input/sdl3.c IN_ApplyJoyPreset Cvar_SetValueByPlayer 1 the slider of the look speed
 back src/client/input/sdl3.c IN_JoySensitivityChanged Cvar_PutBack 1 the player's own speed, from under a server's
 back src/client/input/sdl3.c IN_MatchJoyPreset Cvar_PutBack 1 the step that the player's own speeds are

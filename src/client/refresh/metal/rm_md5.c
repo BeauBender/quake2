@@ -140,16 +140,16 @@ RM_MD5_Fallback(model_t *mod, rm_md5_why_t why, const md5_error_t *err, const ch
 {
 	if (err && (why == RM_MD5_PARSE))
 	{
-		R_Printf(PRINT_ALL, "r_md5: %s: drawn as MD2: %s: %s: %s (line %d)\n", mod->name, rm_md5_why_text(why),
+		R_Printf(PRINT_REPORT, "r_md5: %s: drawn as MD2: %s: %s: %s (line %d)\n", mod->name, rm_md5_why_text(why),
 				file, err->reason, err->line);
 	}
 	else if (file)
 	{
-		R_Printf(PRINT_ALL, "r_md5: %s: drawn as MD2: %s: %s\n", mod->name, rm_md5_why_text(why), file);
+		R_Printf(PRINT_REPORT, "r_md5: %s: drawn as MD2: %s: %s\n", mod->name, rm_md5_why_text(why), file);
 	}
 	else
 	{
-		R_Printf(PRINT_ALL, "r_md5: %s: drawn as MD2: %s\n", mod->name, rm_md5_why_text(why));
+		R_Printf(PRINT_REPORT, "r_md5: %s: drawn as MD2: %s\n", mod->name, rm_md5_why_text(why));
 	}
 
 	RM_MD5_Free(mod->md5);
@@ -470,7 +470,7 @@ RM_MD5_Load(model_t *mod)
 		return;
 	}
 
-	R_Printf(PRINT_ALL, "r_md5: %s: MD5 loaded: %ld vertices, %ld triangles, %d meshes, %d frames (MD2 %d)\n",
+	R_Printf(PRINT_REPORT, "r_md5: %s: MD5 loaded: %ld vertices, %ld triangles, %d meshes, %d frames (MD2 %d)\n",
 			mod->name, md5->nverts, md5->nindices / 3, md5->model.num_meshes, md5->anim.num_frames,
 			h->num_frames);
 
@@ -571,7 +571,7 @@ RM_MD5_NoRoom(const entity_t *e, int n)
 	if (!s_toldroom)
 	{
 		s_toldroom = 1;
-		R_Printf(PRINT_ALL, "r_md5: %s: no room in the frame ring: drawn from its MD2, as every model without room on this map\n",
+		R_Printf(PRINT_REPORT, "r_md5: %s: no room in the frame ring: drawn from its MD2, as every model without room on this map\n",
 				e->model->name);
 	}
 }
@@ -582,7 +582,7 @@ RM_MD5_Drawn(const model_t *mod)
 	if (!mod->md5->drawn)
 	{
 		mod->md5->drawn = 1;
-		R_Printf(PRINT_ALL, "r_md5: %s: drawn from its MD5\n", mod->name);
+		R_Printf(PRINT_REPORT, "r_md5: %s: drawn from its MD5\n", mod->name);
 	}
 }
 

@@ -143,7 +143,14 @@ Com_VPrintf(int print_level, const char *fmt, va_list argptr)
 		}
 
 	#ifndef DEDICATED_ONLY
-		Con_Print(msg);
+		if (print_level == PRINT_REPORT)
+		{
+			Con_PrintReport(msg);
+		}
+		else
+		{
+			Con_Print(msg);
+		}
 	#endif
 
 		if ((msg[0] == 0x01 || msg[0] == 0x02) &&

@@ -2055,15 +2055,28 @@ static const vidgfx_look_t gfx_looks[] = {
 
 /*
  * The speed of a GPU, as a share of the M6's, by r_gpu: its Apple family
- * and its name. Only the M6 is measured. The other two are guesses, meant to
- * be cautious: a third of it from family 9 on, and below that as much less
- * as the renderer's own default height has fewer pixels there
- * (rm_fx_default_rows: 720 lines, not 1080).
+ * and its name. The M6 is measured, and the M1 Max (TASK401), at 3456x2234
+ * with HDR off: Enhanced had 0.52 of the M6's speed there at full size and
+ * more below it, 0.66 at 1/2. One number stands for all of them, a little
+ * under the smallest. It is that chip's alone: a smaller one of its family,
+ * an M1 or an M1 Pro, has fewer GPU cores and was not measured. The M1 Max
+ * itself is sold with 24 or 32 of them under one name (TASK401.md, "Limits").
+ *
+ * traced is what a Ray traced look keeps of that speed, or of the one that
+ * was measured on the device. The M1 Max has no ray tracing in hardware: the
+ * one such look that was timed on it, at 0.34 of the width, had 0.34 of the
+ * M6's speed, about half of what Enhanced had at 1/2. With one number for
+ * both Quality took Ray traced at 1/2 at 1920x1080, too slow for 30.
+ *
+ * The last two are guesses, meant to be cautious: a third of the M6's from
+ * family 9 on, and below that as much less as the renderer's own default
+ * height has fewer pixels there (rm_fx_default_rows: 720 lines, not 1080).
  */
-static const struct { const char *name; int family; float speed; } gfx_speeds[] = {
-	{ "Apple M6", 0, 1.0f },
-	{ NULL, 9, 1.0f / 3.0f },	/* not measured */
-	{ NULL, 0, 4.0f / 27.0f },	/* not measured */
+static const struct { const char *name; int family; float speed, traced; } gfx_speeds[] = {
+	{ "Apple M6", 0, 1.0f, 1.0f },
+	{ "Apple M1 Max", 0, 0.51f, 0.5f },
+	{ NULL, 9, 1.0f / 3.0f, 1.0f },	/* not measured */
+	{ NULL, 0, 4.0f / 27.0f, 1.0f },	/* not measured */
 };
 
 static const int gfx_targets[VIDGFX_COUNT] = { 120, 60, 30 };
@@ -2125,6 +2138,12 @@ VidRules_GfxSpeed(const char *gpu)
 	return VidRules_GfxGuessed(gpu) ? -speed : speed;
 }
 
+float
+VidRules_GfxTraced(const char *gpu)
+{
+	return gfx_speeds[GfxSpeedRow(gpu)].traced;
+}
+
 int
 VidRules_GfxGuessed(const char *gpu)
 {
@@ -2156,13 +2175,14 @@ GfxRuns(const vidgfx_look_t *l, int available, int modemask)
 }
 
 int
-VidRules_GfxFit(int p, float speed, int w, int h, int available, int modemask)
+VidRules_GfxFit(int p, float speed, float traced, int w, int h, int available, int modemask)
 {
 	const double most = 1000.0 / ((p < 0 || p >= VIDGFX_COUNT) ? gfx_targets[0] : gfx_targets[p]);
 	int look = 0;
 
 	while (look < ARRSIZE(gfx_looks) - 1 && (!GfxRuns(&gfx_looks[look], available, modemask) ||
-		VidRules_GfxTime(look, speed, w, h, p == VIDGFX_QUALITY) > most))
+		VidRules_GfxTime(look, (atoi(gfx_looks[look].presentation) == VIDPRES_RTPRIMARY) ? speed * traced : speed, w, h,
+			p == VIDGFX_QUALITY) > most))
 	{
 		look++;
 	}

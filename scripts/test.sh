@@ -478,6 +478,9 @@ elif ! bash scripts/ci-select.sh tests/ci-map.txt harness "$gate_tmp/changed" --
 elif [ -z "$gate_hsel" ]; then
 	gate_none=1
 fi
+# (read once, above: a check that runs a copy of this script would get the
+# answer meant for this gate, and so would a make; FIX557)
+unset GATE_ALL
 gate_mut=
 # shellcheck disable=SC2086
 if [ -z "$gate_why" ] && [ -n "$gate_tmp" ]; then

@@ -206,7 +206,7 @@ RM_RTS_BuildTables(const model_t *wm)
 
 	if (rm_rts_surface_map(r, n, ntris, rts_tri) < 0)
 	{
-		R_Printf(PRINT_ALL, "ref_metal: rt shadows: the surfaces do not map the index buffer; base axes only\n");
+		R_Printf(PRINT_REPORT, "ref_metal: rt shadows: the surfaces do not map the index buffer; base axes only\n");
 		free(r);
 		RM_RTS_FreeTables();
 		return;
@@ -243,7 +243,7 @@ RM_RTS_BuildTables(const model_t *wm)
 		{
 			if (nverts)
 			{
-				R_Printf(PRINT_ALL, "ref_metal: rt shadows: the surfaces do not map the vertex buffer; the eye ray only\n");
+				R_Printf(PRINT_REPORT, "ref_metal: rt shadows: the surfaces do not map the vertex buffer; the eye ray only\n");
 			}
 
 			free(rts_vert);

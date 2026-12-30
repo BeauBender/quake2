@@ -373,6 +373,7 @@ R_HdrFrame(void)
 	/* r_hdr_peak's change, taken every frame, so a value set before the first frame is not reported */
 	const int peak_changed = r_hdr_peak->modified;
 	float now, potential;
+	int level;
 	char line[256];
 	static int retro_said;
 
@@ -383,6 +384,9 @@ R_HdrFrame(void)
 	rmb_hdr_headroom(&now, &potential);
 	rmb_hdr_peak_set(mtl_hdr_peak(peak, now));
 	R_HdrHeadroomReport(potential);
+
+	/* the player is told where r_hdr 1 does not show: no range on the display, or a pipeline that failed */
+	level = (active ? rm_hdr_range(now, potential) : !asked) ? PRINT_REPORT : PRINT_ALL;
 
 	/*
 	 * said on a live change only: neither a stock run nor a start with
@@ -409,7 +413,7 @@ R_HdrFrame(void)
 		/* the report again on a live r_hdr_peak change while the float16 path is on */
 		if (active && live && peak_changed && rm_hdr_report(1, peak, now, potential, line, sizeof(line)))
 		{
-			R_Printf(PRINT_ALL, "%s\n", line);
+			R_Printf(level, "%s\n", line);
 		}
 
 		return;
@@ -421,14 +425,14 @@ R_HdrFrame(void)
 	/* FIX259: one line, on a live change only, when the layer goes into EDR on iOS (the device log shows the format, colour space and headroom) */
 	if (live && active && rmb_hdr_on() && rmb_hdr_info(line, sizeof(line)))
 	{
-		R_Printf(PRINT_ALL, "%s\n", line);
+		R_Printf(PRINT_REPORT, "%s\n", line);
 	}
 #endif
 
 	/* on a live change only, and "off" only from on (a Retro hold says its own line above) */
 	if (live && (active || (rm_hdr_applied > 0)) && rm_hdr_report(active, peak, now, potential, line, sizeof(line)))
 	{
-		R_Printf(PRINT_ALL, "%s\n", line);
+		R_Printf(level, "%s\n", line);
 	}
 
 	rm_hdr_applied = active;

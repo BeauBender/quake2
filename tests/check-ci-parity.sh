@@ -1005,15 +1005,16 @@ cleared() {
 	echo '#!/bin/sh' | tee "$_ct/tests/check-a.sh" > "$_ct/bin/make"
 	printf '%s\n' '#!/bin/sh' "command awk 'BEGIN { for (n in ENVIRON) print \"<\" n \"=\" ENVIRON[n] \">\" }'" 'exit "$(cat rc)"' > "$_ct/scripts/gate-checks.sh"
 	chmod +x "$_ct/tests/check-a.sh" "$_ct/bin/make" "$_ct/scripts/gate-checks.sh"
-	_co="QFOPEN_ROOT QFOPEN_BASELINE QFOPEN_NO_SELFTEST DOCNAMES_NOSELF ZZ_MADE_UP zz_lower GIT_DIR MAKEFLAGS CHECK_ZZ_MUTANTS UID zz-odd.name"
-	_ci="CHECK_ZZ_REQUIRE CHECK_JOBS GATE_JOBS PROC_BOUND REQUIRE_GUARDS_WALL RM_CHECK_VERBOSE CC BENCH_STATE GITHUB_SHA SSH_AUTH_SOCK GATE_ALL BENCH_LOCK_CPU BENCH_LOCK_TOKEN BENCH_LOCK_WAIT BENCH_STOP_GRACE GRANT_TOKEN SUPERVISE_LEDGER"
-	# test.sh takes BENCH_LOCK_ENTRY away itself, ci-checks.sh refuses a made-up
+	_co="QFOPEN_ROOT QFOPEN_BASELINE QFOPEN_NO_SELFTEST DOCNAMES_NOSELF ZZ_MADE_UP zz_lower GIT_DIR MAKEFLAGS CHECK_ZZ_MUTANTS UID zz-odd.name GATE_ALL"
+	_ci="CHECK_ZZ_REQUIRE CHECK_JOBS GATE_JOBS PROC_BOUND REQUIRE_GUARDS_WALL RM_CHECK_VERBOSE CC BENCH_STATE GITHUB_SHA SSH_AUTH_SOCK BENCH_LOCK_CPU BENCH_LOCK_TOKEN BENCH_LOCK_WAIT BENCH_STOP_GRACE GRANT_TOKEN SUPERVISE_LEDGER"
+	# test.sh takes BENCH_LOCK_ENTRY away itself, and both GATE_ALL, which the
+	# list keeps for test.sh to read (FIX557); ci-checks.sh refuses a made-up
 	# CI_CHECKS_GROUP, and CI sets the names of its steps for a reason
 	case " $(echo $step_names) " in
 		*" CI_CHECKS_GROUP "*) ;;
 		*) echo "the names in the env: of the workflow's steps cannot be read: $step_names" ;;
 	esac
-	for _cn in BENCH_LOCK_ENTRY $step_names; do
+	for _cn in BENCH_LOCK_ENTRY GATE_ALL $step_names; do
 		(. "$_ck" && gate_env_keep "$_cn") || echo "gate-env.sh does not keep $_cn"
 	done
 	for _cs in test.sh ci-checks.sh; do
@@ -1568,7 +1569,9 @@ if [ "$fail" = 0 ]; then
 	envmut ci-checks.sh 's/gate_env_only ci/: ci/' "scripts/ci-checks.sh under sh hands the caller's DOCNAMES_NOSELF"
 	envmut gate-env.sh 's/return 1 ;;/;;/' "hands the caller's ZZ_MADE_UP"
 	envmut gate-env.sh 's/^	CHECK_JOBS) /	ZZ) /' "does not hand CHECK_JOBS"
-	envmut gate-env.sh 's/ | GATE_ALL | / | /' "does not hand GATE_ALL"
+	envmut gate-env.sh 's/ | GATE_ALL | / | /' "does not keep GATE_ALL"
+	envmut test.sh 's/^unset GATE_ALL$/:/' "scripts/test.sh under sh hands the caller's GATE_ALL"
+	envmut ci-checks.sh 's/^unset GATE_ALL /unset /' "scripts/ci-checks.sh under sh hands the caller's GATE_ALL"
 	envmut gate-env.sh 's/ | BENCH_LOCK_ENTRY | / | /' "does not keep BENCH_LOCK_ENTRY"
 	envmut gate-env.sh 's/ | CI_CHECKS_TEXT | / | /' "does not keep CI_CHECKS_TEXT"
 	envmut gate-env.sh 's/exec env "$@"/env "$@" || :; exit 0/' "gives status 0 for a scheduler that ends with 3"

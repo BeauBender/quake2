@@ -1820,7 +1820,7 @@ c_intskip() {
 # ttyself [<cases>]: those cases (tdesc scrub ttymsg ttylate prepush by
 # default), run alone by this self-test (or $SELF) in a process of its own,
 # so a mutant of this self-test's own lines (smut) is run and caught. That
-# process gets GATE_ALL=1, as in the gate of a release (FIX551: prepush). With
+# process gets GATE_ALL=1, as a person can set it (FIX551: prepush). With
 # <want> (a mutant's own reason), a run that fails without <want> in its
 # output passes this case, so that mutant counts as not caught: it is caught
 # by that reason alone, never by any failure

@@ -264,13 +264,14 @@ TEST(cmd_playeronly_refused_add_still_marks)
    rt_preset save and the local commands (FIX455), of which
    test_sv_levelname.c runs the real ones; sv writeip (FIX500) is the real sv,
    with no game; condump (FIX511) runs as shipped in the cmd_write_ tests;
-   bind_gamepad (TASK384) runs in test_menu_saved.c, and vid_preset (TASK396)
-   in test_gfx_saved.c */
+   bind_gamepad (TASK384) and bind_wasd (TASK400) run in test_menu_saved.c, and
+   vid_preset (TASK396) in test_gfx_saved.c */
 #define PO_LOCAL(NAME) NAME ": refused from the text of another server or of a demo\n"
 #define PO_WRITEIP "sv writeip: refused from a server's or a demo's text\n"
 #define PO_CONDUMP "condump: refused from a server's or a demo's text. To write the file, type the command and the name yourself.\n"
 #define PO_PRESET "vid_preset: refused from a server's or a demo's text\n"
 #define PO_BINDPAD "bind_gamepad: refused from a server's or a demo's text. To give the gamepad's free buttons their commands, type it yourself.\n"
+#define PO_BINDWASD "bind_wasd: refused from a server's or a demo's text. To walk with W, A, S and D, type it yourself.\n"
 
 static const struct
 {
@@ -280,6 +281,7 @@ static const struct
 	{ "command", "import_md5", NULL, "import_md5: refused from a server's or a demo's text, while a demo plays or while connected to a remote server\n" },
 	{ "command", "ios_orientation", NULL, "ios_orientation: refused from a server's or a demo's text\n" },
 	{ "command", "bind_gamepad", NULL, PO_BINDPAD },
+	{ "command", "bind_wasd", NULL, PO_BINDWASD },
 	{ "command", "vid_preset", NULL, PO_PRESET },
 	{ "command", "optimize", NULL, OPTIMIZE_SERVER_REFUSAL },
 	{ "command", "setenv", NULL, CL_SETENV_SERVER_REFUSAL },
@@ -383,6 +385,7 @@ TEST(cmd_playeronly_baseline_equals_before)
 	}
 
 	Cmd_AddPlayerCommand("bind_gamepad", T_Stand_f, PO_BINDPAD);
+	Cmd_AddPlayerCommand("bind_wasd", T_Stand_f, PO_BINDWASD);
 	Cmd_AddPlayerCommand("vid_preset", T_Stand_f, PO_PRESET);
 	Cmd_AddPlayerCommand("in_probe", T_Stand_f,
 		"in_probe: a server may not make up input\n");
@@ -519,6 +522,7 @@ TEST(cmd_playeronly_baseline_equals_before)
 	Cmd_RemoveCommand("rcon");
 	Cmd_RemoveCommand("condump");
 	Cmd_RemoveCommand("bind_gamepad");
+	Cmd_RemoveCommand("bind_wasd");
 	Cmd_RemoveCommand("vid_preset");
 	Cmd_RemoveCommand("ios_orientation");
 	Cmd_RemoveCommand("setenv");

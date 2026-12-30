@@ -51,6 +51,7 @@
 # ref.h), make its line a command line, and name it at the top of
 # doc/050_commands.md.
 command bind_gamepad
+command bind_wasd
 command condump
 command import_md5
 command in_probe

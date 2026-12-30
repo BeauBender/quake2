@@ -59,6 +59,7 @@
 #     tests/lib/ and its own file; of scripts/lib/ it reads supervise*
 #     alone, item 5, FIX316) and check-bench-entry.
 #     check-release-mac and check-mac-download too, all of them (PERF20).
+#     check-mac-run too, all of it (TASK402).
 #  3. Path-triggered, mutants on change: check-require-guards, check-bench,
 #     check-bounded-run and check-metalfx-report run their plain cases when
 #     a "harness" glob matches (check-require-guards' globs reach every path
@@ -299,6 +300,13 @@ harness check-mac-download.sh src/common/frame.c
 harness check-mac-download.sh src/common/header/common.h
 harness check-mac-download.sh tests/lib/listed.sh
 harness check-mac-download.sh tests/check-mac-download.sh
+harness check-mac-run.sh scripts/mac-run.sh
+harness check-mac-run.sh scripts/mac-run-push.sh
+harness check-mac-run.sh scripts/check-mac-download.sh
+harness check-mac-run.sh src/client/cl_md5import.c
+harness check-mac-run.sh src/client/cl_upscale.c
+harness check-mac-run.sh src/client/cl_upscale_run.c
+harness check-mac-run.sh tests/check-mac-run.sh
 
 # TASK310: three checks that run on every change (the fast, fast2 and ios groups)
 # and have a "mutants" line: a line here is no trigger, the check runs

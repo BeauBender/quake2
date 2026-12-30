@@ -853,6 +853,13 @@ rm_hdr_line(char *buf, size_t len, const char *fmt, ...)
 }
 
 int
+rm_hdr_range(float now, float potential)
+{
+	/* no extended range: the potential is 1.0 (the plan's section 2.4), or, with no potential read, the headroom now */
+	return (now >= 0.0f) && isfinite(now) && ((now > 1.0f) || ((potential > 1.0f) && isfinite(potential)));
+}
+
+int
 rm_hdr_report(int active, float cvar, float now, float potential, char *buf, size_t len)
 {
 	char a[16], b[16];
@@ -867,8 +874,7 @@ rm_hdr_report(int active, float cvar, float now, float potential, char *buf, siz
 		return rm_hdr_line(buf, len, "ref_metal: hdr: on, shown at SDR: the display's headroom is unavailable");
 	}
 
-	/* no extended range: the potential is 1.0 (the plan's section 2.4), or, with no potential read, the headroom now */
-	if (!(now > 1.0f) && !((potential > 1.0f) && isfinite(potential)))
+	if (!rm_hdr_range(now, potential))
 	{
 		return rm_hdr_line(buf, len, "ref_metal: hdr: on, shown at SDR: this display reports no extended range");
 	}

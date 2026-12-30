@@ -15,7 +15,8 @@ The README says what the game is, what it needs and how to play it (#1687). It h
 ## What "was run" rests on
 
 - Apple M6, macOS 27.2 ([FIX356](FIX356.md)), 27.2.1 ([TASK124](TASK124.md)), 27.3 ([TASK247](TASK247.md)) and 27.3.1
-  ([TASK354](TASK354.md)). `MACOS_MIN` is 14.0; no run on an older macOS or on another chip is recorded.
+  ([TASK354](TASK354.md)). `MACOS_MIN` is 14.0; no run on an older macOS is recorded.
+- Apple M1 Max, macOS 27.3.1 ([TASK401](TASK401.md)), without a test of sound, mouse, keyboard and controller. No run on another chip is recorded.
 - iPhone and iPad: simulators. The run on a device is #490.
 
 ## The ways to the game data

@@ -2573,7 +2573,7 @@ Options_Update(void)
 	s_options_defaults_action.generic.name = s_options_reset_armed ? "yes, reset them" : "reset to defaults";
 	/* the yq2.cfg that comes with the game, for the player to copy into place, has "set vid_fullscreen 0" */
 	s_options_defaults_action.generic.statusbar = s_options_reset_refused ? "nothing was reset: try again in a moment" :
-		!s_options_reset_armed ? "controls and crosshair; asks first" :
+		!s_options_reset_armed ? "controls as at a first start; asks first" :
 		((platform == VIDPLAT_MAC) && (FS_LoadFile("yq2.cfg", NULL) >= 0)) ? "again: controls, crosshair, full screen" :
 		"again: keys, buttons, mouse, crosshair";
 }
@@ -2697,7 +2697,7 @@ ControlsSetMenuItemValues(void)
 	}
 }
 
-#define RESET_LINES "exec default.cfg\nexec yq2.cfg\nbind_gamepad\n"
+#define RESET_LINES "exec default.cfg\nexec yq2.cfg\nbind_gamepad\nbind_wasd look\n"
 
 /*
  * Whether the command buffer has room for the whole reset: its lines, and the longer of the two files, which goes in front
@@ -2732,8 +2732,9 @@ ControlsResetDefaultsFunc(void *unused)
 		KeyPreset_FreePlan(&pad);
 
 		/* the files that have one take them, and hardly a line of them binds one: bind_gamepad gives those that they leave
-		   without a command that of a new game. It is a line behind them, because a "wait", the player's, a file's or a
-		   server's, can hold them back until long after this function; in one text, so that all of it is queued or none */
+		   without a command that of a new game, and bind_wasd gives the keys and the mouse look of one. They are lines behind
+		   the files, because a "wait", the player's, a file's or a server's, can hold those back until long after this
+		   function; in one text, so that all of it is queued or none */
 		Cbuf_AddText(RESET_LINES);
 		Cbuf_Execute();
 

@@ -1022,3 +1022,97 @@ TEST(keypreset_undo_after_a_server_write)
 	kp_snap(false);
 	kp_teardown();
 }
+
+/* The keys that are bound now are what walks() asks for: with each key of the keyboard and the mouse bound to each command in turn. */
+static void
+kp_walks(const char *name, qboolean (*walks)(void), qboolean mouse3)
+{
+	static const char *const walk[] = {"+forward", "+back", "+left", "+right", "+moveleft", "+moveright",
+		"+lookup", "+lookdown", "centerview", "+mlook", "+klook"};
+	static const char *const other[] = {"", "+moveup", "+movedown", "+speed", "+strafe", "+attack", "use Railgun", "+forward; wave 1"};
+	int w, key;
+
+	T_CHECK(walks());
+
+	for (key = 0; key < K_LAST; key++)
+	{
+		char cmd[64];
+		qboolean one = false;
+
+		Q_strlcpy(cmd, Key_PlayerBinding(key), sizeof(cmd));
+
+		for (w = 0; w < KP_N(walk); w++)
+		{
+			one |= !strcmp(cmd, walk[w]);
+			Key_SetBinding(key, walk[w]);
+
+			if (walks() != (!strcmp(cmd, walk[w]) || key >= K_JOY_FIRST_BTN || (mouse3 && key == K_MOUSE3 && !w)))
+			{
+				t_fail(__FILE__, __LINE__, "%s: key %d with %s", name, key, walk[w]);
+			}
+		}
+
+		for (w = 0; w < KP_N(other); w++)
+		{
+			Key_SetBinding(key, other[w]);
+
+			if (walks() != !one)
+			{
+				t_fail(__FILE__, __LINE__, "%s: key %d with \"%s\"", name, key, other[w]);
+			}
+		}
+
+		Key_SetBinding(key, cmd);
+	}
+}
+
+/*
+ * TASK400: "walks with the keys of 1997" is the classic table and the
+ * MOUSE3 of default.cfg, and "with those of a first start" what the layout
+ * "WASD and mouse" makes of them. Each key of the keyboard and the mouse,
+ * bound to each command that walks, turns or looks where these have another
+ * one, and each such key of theirs without its command, is somebody's own
+ * choice. A jump, a run, a weapon, a gamepad's button and what a server
+ * binds are none, and neither is a line with more than one command.
+ */
+TEST(keypreset_walks_with_the_keys_of_1997)
+{
+	const char *cmd;
+	int i, key;
+
+	Key_FreeBindings();
+	T_CHECK(!KeyPreset_WalksClassic() && !KeyPreset_WalksWasd());
+
+	for (i = 0; KeyPreset_Row(KEYPRESET_WASD, i, &key, &cmd); i++)
+	{
+		Key_SetBinding(key, cmd);
+	}
+
+	/* the layout alone, without the keys of 1997 that it leaves */
+	T_CHECK(!KeyPreset_WalksClassic() && !KeyPreset_WalksWasd());
+	Key_FreeBindings();
+
+	for (i = 0; KeyPreset_Row(KEYPRESET_CLASSIC, i, &key, &cmd); i++)
+	{
+		Key_SetBinding(key, cmd);
+	}
+
+	kp_walks("1997", KeyPreset_WalksClassic, true);
+	T_CHECK(!KeyPreset_WalksWasd());
+	Key_SetBinding(K_MOUSE3, "+forward");
+	KeyPreset_BindWasd();
+	kp_walks("a first start", KeyPreset_WalksWasd, false);
+	T_CHECK(!KeyPreset_WalksClassic());
+	Key_FreeBindings();
+
+	for (i = 0; KeyPreset_Row(KEYPRESET_CLASSIC, i, &key, &cmd); i++)
+	{
+		Key_SetBinding(key, cmd);
+	}
+
+	Cmd_AddCommand("t_kp_bind", T_Kp_Bind_f);
+	kp_server_bind('w', "+forward");
+	T_CHECK(KeyPreset_WalksClassic());
+	Cmd_RemoveCommand("t_kp_bind");
+	Key_FreeBindings();
+}

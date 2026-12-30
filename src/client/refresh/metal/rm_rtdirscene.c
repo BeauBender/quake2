@@ -430,7 +430,7 @@ RM_RTDir_Lights(void)
 
 		if (f.over)
 		{
-			R_Printf(PRINT_ALL, "ref_metal: rt direct: %s: the exposure fit's line tests passed %lu node visits; "
+			R_Printf(PRINT_REPORT, "ref_metal: rt direct: %s: the exposure fit's line tests passed %lu node visits; "
 					"exposure 1\n", wm->name, (unsigned long)RM_RTDIR_FIT_VISITS);
 		}
 

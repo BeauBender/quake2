@@ -1948,8 +1948,8 @@ GfxMask(void)
 static const char *
 GfxWant(int p, int i, int avail)
 {
-	return VidRules_GfxValue(VidRules_GfxFit(p, VidRules_GfxSpeed(Str("r_gpu")), viddef.width, viddef.height, avail,
-			GfxMask()), i, GfxMask(), 0);
+	return VidRules_GfxValue(VidRules_GfxFit(p, VidRules_GfxSpeed(Str("r_gpu")), VidRules_GfxTraced(Str("r_gpu")),
+			viddef.width, viddef.height, avail, GfxMask()), i, GfxMask(), 0);
 }
 
 /* TASK354: the cvars of the presets' table, set by the test, not written by the menu */
@@ -2191,6 +2191,35 @@ test_graphics_speed(void)
 		CHECK(strstr(GfxItem(page, "measure speed")->statusbar, "guessed"), "%s: %s", bad[i],
 			GfxItem(page, "measure speed")->statusbar);
 	}
+
+	/* a GPU of the table: neither guessed nor, on another one than the M6, that one's (TASK401) */
+	for (int i = 0; i < 2; i++)
+	{
+		SetCv(VIDGFX_SPEED_CVAR, "");
+		SetCv("r_gpu", i ? "7 Apple M1 Max" : "11 Apple M6");
+		Open("metal", "15");
+		page = GfxPage();
+		CHECK(!strncmp(GfxItem(page, "measure speed")->statusbar, "speed known; 15 s demo", 22), "%s: %s", Str("r_gpu"),
+			GfxItem(page, "measure speed")->statusbar);
+	}
+	/* the menu fits a Ray traced look by what such a look keeps of the speed there (TASK401), the table's and a measured
+	   one: with the whole of it Quality would be Ray traced at 1/2 at this size */
+	viddef.width = 1920;
+	viddef.height = 1080;
+	for (int i = 0; i < 2; i++)
+	{
+		SetCv(VIDGFX_SPEED_CVAR, i ? "0.656000 v2 7 Apple M1 Max" : "");
+		SetCv(VIDGFX_SAVED_CVAR, "");
+		Open("metal", "15");
+		GfxChoose(VIDGFX_QUALITY);
+		Apply();
+		CHECK(!strcmp(Str("r_presentation"), "0") && !strcmp(Str("r_rt_sun"), "1") && !strcmp(Str("r_metalfx_scale"), "1"),
+			"M1 Max, speed \"%s\": %s, sun %s, at %s", Str(VIDGFX_SPEED_CVAR), Str("r_presentation"), Str("r_rt_sun"),
+			Str("r_metalfx_scale"));
+	}
+	viddef.width = VIDGFX_REF_W;
+	viddef.height = VIDGFX_REF_H;
+	SetCv("r_gpu", "10 Apple M9");
 
 	/* greyed with the reason, and no select runs it */
 	for (int i = 0; i < 4; i++)

@@ -29,6 +29,7 @@
 
 #include "test.h"
 #include "stub_client.h"
+#include "test_keys.h"
 
 /* the stubs of the client that other tests count on keep these names */
 #define M_AddToServerList tm_AddToServerList
@@ -3271,33 +3272,10 @@ TEST(music_off_saves_the_players_order)
 }
 
 static void
-tr_Bind_f(void)
-{
-	/* cl_keyboard.c's, which is not in the suite; the other keys with a name of more letters are nothing here */
-	static const struct { const char *name; int key; } names[] = {{"TRIG_RIGHT", K_TRIG_RIGHT},
-		{"TRIG_RIGHT_ALT", K_TRIG_RIGHT_ALT}, {"BTN_SOUTH", K_BTN_SOUTH}};
-
-	if (strlen(Cmd_Argv(1)) == 1)
-	{
-		Key_SetBinding(Cmd_Argv(1)[0], Cmd_Argv(2));
-	}
-
-	for (size_t i = 0; i < ARRLEN(names); i++)
-	{
-		if (!strcmp(Cmd_Argv(1), names[i].name))
-		{
-			Key_SetBinding(names[i].key, Cmd_Argv(2));
-		}
-	}
-}
-
-static void
 tr_setup(void)
 {
 	tm_setup();
-	Cmd_AddCommand("unbindall", Key_UnbindAll);
-	Cmd_AddCommand("bind", tr_Bind_f);
-	Cmd_AddPlayerCommand("bind_gamepad", Key_PadDefaultsUnbound, "refused\n");	/* as Key_Init does */
+	Key_Init();
 }
 
 static void
@@ -3305,8 +3283,11 @@ tr_teardown(void)
 {
 	Key_FreeBindings();
 	Cmd_RemoveCommand("unbindall");
+	Cmd_RemoveCommand("unbind");
 	Cmd_RemoveCommand("bind");
+	Cmd_RemoveCommand("bindlist");
 	Cmd_RemoveCommand("bind_gamepad");
+	Cmd_RemoveCommand("bind_wasd");
 	remove(va("%s/data/baseq2/default.cfg", t_tmpdir()));
 	remove(va("%s/data/baseq2/yq2.cfg", t_tmpdir()));
 	tm_teardown();
@@ -3370,7 +3351,7 @@ tr_frames(void)
 static void
 tr_file(const char *name, const char *text, qboolean waits)
 {
-	char path[MAX_QPATH], out[512];
+	char path[MAX_QPATH], out[2048];
 	const char *at = text ? strchr(text, '@') : NULL;
 
 	snprintf(path, sizeof(path), "data/baseq2/%s", name);
@@ -3395,7 +3376,7 @@ tr_new_start(void)
 	qboolean done = false;
 
 	Key_FreeBindings();
-	Cbuf_AddText("exec default.cfg\nexec yq2.cfg\n");
+	Cbuf_AddText("exec default.cfg\nexec yq2.cfg\nbind_wasd look\n");	/* Qcommon_LoadConfigs; test_config_kept.c runs it itself */
 	tr_frames();
 	T_REQUIRE(FS_LoadFile("config.cfg", NULL) < 0);
 	Key_PadDefaultsFirstStart(&done);
@@ -3418,7 +3399,9 @@ TEST(menu_reset_ends_as_a_new_start)
 		{"a plain one", "unbindall\n@bind e +forward\n", "unbindall\n@bind e +moveup\n"},
 		{"a yq2.cfg that binds the gamepad", "unbindall\n@bind e +forward\n",
 			"@bind TRIG_RIGHT +mine\nbind TRIG_RIGHT_ALT \"wave 2\"\n"},
-		{"a default.cfg that binds the gamepad", "unbindall\n@bind TRIG_RIGHT +hook\nbind e +forward\n", NULL}};
+		{"a default.cfg that binds the gamepad", "unbindall\n@bind TRIG_RIGHT +hook\nbind e +forward\n", NULL},
+		{"1997's keys", "unbindall\n@" KEYS_1997, NULL},
+		{"1997's keys and a yq2.cfg that binds nothing", "unbindall\n@" KEYS_1997, "@set crosshair 1\n"}};
 	static const char *const waits[] = {"no wait", "a wait in force", "ten of a server's", "in the files"};
 
 	tr_setup();
@@ -3475,6 +3458,68 @@ TEST(menu_reset_ends_as_a_new_start)
 }
 
 /*
+ * TASK400: the keys behind a reset are those of a first start, the player's own, whatever they were before it and whatever
+ * text of a server waits in the buffer: W, A, S and D where the files walk as in 1997, and what a yq2.cfg or another game's
+ * default.cfg has. The mouse looks up and down where the first are given, and stays as it was with the others.
+ */
+TEST(menu_reset_gives_the_keys_of_a_first_start)
+{
+	static const struct { const char *name, *defaults, *yq2, *want; } files[] = {
+		{"1997's keys", "unbindall\n@" KEYS_1997, NULL, KEYS_WASD},
+		{"a yq2.cfg that binds nothing", "unbindall\n@" KEYS_1997, "@set crosshair 1\n", KEYS_1997},
+		{"other keys", "unbindall\n@bind e +forward\nbind d +back\n", NULL, "bind e +forward\nbind d +back\n"}};
+	static const char *const before[] = {KEYS_1997, KEYS_WASD, "bind w \"use Railgun\"\nbind UPARROW +mine\n", ""};
+	static const char *const servers[] = {"", "bind w +hook\nbind UPARROW +hook\nunbindall\n", "wait\nbind s +hook\nbind_wasd\n",
+		"unbindall\nbind w +forward\nbind a +moveleft\n"};
+	static char want[K_LAST][64];
+	int k;
+
+	tr_setup();
+
+	for (size_t i = 0; i < ARRLEN(files) * ARRLEN(before) * ARRLEN(servers) * 2; i++)
+	{
+		const int file = i % ARRLEN(files), was = i / ARRLEN(files) % ARRLEN(before);
+		const int server = i / ARRLEN(files) / ARRLEN(before) % ARRLEN(servers), waits = i / ARRLEN(files) / ARRLEN(before) / ARRLEN(servers);
+
+		tr_file("default.cfg", files[file].defaults, waits);
+		tr_file("yq2.cfg", files[file].yq2, waits);
+		Key_FreeBindings();
+		Cbuf_AddText(files[file].want);
+		tr_frames();
+
+		for (k = 0; k < K_LAST; k++)
+		{
+			Q_strlcpy(want[k], Key_PlayerBinding(k), sizeof(want[k]));
+		}
+
+		Key_FreeBindings();
+		Cbuf_AddText(before[was]);
+		Cbuf_AddText("set freelook 0\n");
+		tr_frames();
+		T_REQUIRE(tm_open(&tm_pages[0]) && tm_goto("reset to defaults"));
+		tm_key(K_ENTER);
+		Cbuf_AddServerText(servers[server]);
+		tm_key(K_ENTER);
+		tr_frames();
+
+		for (k = 0; k < K_JOY_FIRST_BTN; k++)
+		{
+			if (strcmp(Key_PlayerBinding(k), want[k]) || (want[k][0] && Key_BindingIsServer(k)))
+			{
+				t_fail(__FILE__, __LINE__, "%s, before %d, server %d, waits %d: key %d has \"%s\"%s, not \"%s\"", files[file].name, was,
+					server, waits, k, Key_PlayerBinding(k), Key_BindingIsServer(k) ? " under a server's" : "", want[k]);
+			}
+		}
+
+		T_EQ_STR(Cvar_VariableString("freelook"), file ? "0" : "1");
+
+		tm_leave(&tm_pages[0], false);
+	}
+
+	tr_teardown();
+}
+
+/*
  * All of the reset is done or none of it, the gamepad's part too, however full the command buffer is: a server fills it
  * behind a wait, with one byte less each time, past the room for the lines and for the longer file. The row says which.
  */
@@ -3521,7 +3566,7 @@ TEST(menu_reset_is_whole_or_nothing)
 
 		if (strcmp(Key_PlayerBinding(K_TRIG_RIGHT), done ? "+attack" : "+moveup") ||
 			strcmp(Key_PlayerBinding('x'), done ? "+back" : "") ||
-			strcmp(says, done ? "controls and crosshair; asks first" : "nothing was reset: try again in a moment"))
+			strcmp(says, done ? "controls as at a first start; asks first" : "nothing was reset: try again in a moment"))
 		{
 			t_fail(__FILE__, __LINE__, "room for %d: e \"%s\", x \"%s\", the gamepad's trigger \"%s\", the row says \"%s\"", room,
 				Key_PlayerBinding('e'), Key_PlayerBinding('x'), Key_PlayerBinding(K_TRIG_RIGHT), says);
@@ -3618,6 +3663,23 @@ TEST(menu_reset_step_is_refused_to_a_server)
 	{
 		T_EQ_STR(Key_PlayerBinding(key), key == K_TRIG_RIGHT ? "+mine" : cmd);
 	}
+
+	/* and so is the one of the keyboard (TASK400) */
+	t_console_reset();
+	Cbuf_AddText(KEYS_1997 "alias t_mine bind_wasd\nalias t_my_own bind_wasd\n");
+	Cbuf_AddServerText("bind_wasd\nalias t_its bind_wasd\nt_mine\nbind g bind_wasd\n");
+	Cbuf_AddGameText("bind_wasd\nt_mine\n");
+	Cbuf_AddText("t_its\n");
+	tr_frames();
+	Key_AddBindingText('g', "bind_wasd");
+	tr_frames();
+	T_CONSOLE_HAS("bind_wasd: refused from a server's or a demo's text.");
+	T_EQ_STR(Key_PlayerBinding(K_UPARROW), "+forward");
+	T_EQ_STR(Key_PlayerBinding('w'), "");
+	Cbuf_AddText("t_my_own\n");
+	tr_frames();
+	T_EQ_STR(Key_PlayerBinding(K_UPARROW), "");
+	T_EQ_STR(Key_PlayerBinding('w'), "+forward");
 
 	tr_teardown();
 }

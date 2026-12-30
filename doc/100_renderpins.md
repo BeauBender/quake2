@@ -1024,6 +1024,54 @@ agent tooling reads to hold other sessions' work. A run inside another
 `lock run --quiet` leaves the marker of that one and does not renew it. The
 fields are listed in `docs/plans/bench-harness.md` ("Determinism").
 
+### On a Mac without a coding agent
+
+`scripts/mac-run.sh` checks the app and times it on a real Mac. It
+builds the disk image and the game, checks the image
+(`scripts/check-mac-download.sh`), and times up to 26 looks in full screen, at the
+size that the game draws on that display. It is not the gate: the checks of
+the GPU that a release needs from a real Mac are step 2 of
+*Making a release* in *doc/070_packaging.md*.
+
+```sh
+git pull && scripts/mac-run.sh /path/to/quake2     # the folder that holds baseq2/
+scripts/mac-run-push.sh                            # shows the results, asks, and sends them to a private repository
+```
+
+It needs nobody: the Mac is left alone, plugged in and unlocked. The script
+says at the start what comes and before each speed test but the first how much time
+is left. 60 minutes after the first one (`--minutes N`) no new one starts, and
+the most important looks come first. With `--questions` a person also plays twice and
+says how picture, sound and input were, about five minutes before the speed
+tests. A second run beside it is refused.
+
+A test that fails is written down, and the next one starts. One exception: when the
+first speed test cannot run, twice, the others are left out, unless the Mac was only
+busy. A look is `PASS` only with the result files of its three runs, each with a
+frame rate. The power is asked for before and after each look: on the battery it is no
+result, and the next look waits for the plug. `summary.txt` also says whether Low Power
+Mode was on, and marks the looks that had it. The checksum of the image is printed, not
+compared: a sum made on the same Mac would prove nothing.
+
+The results are text files in `build/mac-run/`, without the names of the Mac and the
+account. Three things may stay, as in the check of the download: a part of your name
+with one or two letters; one of up to three letters that touches another letter or digit;
+and one with an accented letter that is a capital in one place and small in another. So
+look at the files before you send them. The second
+script puts them on a branch of their own, `quake2-results/mac-<date>`, in a
+private repository of yours on GitHub: the one that you typed the last time, or else
+the one that `~/.config/agents/memory_repo` names; without either it asks. It refuses
+a repository that can be read without signing in. The self-test is
+`tests/check-mac-run.sh`.
+
+The script also makes the finer models and textures (`import_md5` and
+`upscale_textures`) in a scratch folder, and times four of the looks a second time
+with them (`fine-*`), so that their cost can be read off. When not all of them could be
+made, those looks are left out. The models come from the
+re-release of 2023: `rerelease/baseq2/pak0.pak` in the folder of the game, or the
+file after `--rerelease`; without it those looks have the finer textures alone, or
+are left out.
+
 ## Other commands
 
 * `scripts/pins.sh list`: how many frames each record in the store holds,

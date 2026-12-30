@@ -2049,6 +2049,9 @@ void rm_hdr_headroom_take(int screen, double now, double potential, double refer
  */
 int rm_hdr_report(int active, float cvar, float now, float potential, char *buf, size_t len);
 
+/* 1 where r_hdr 1 shows above SDR white, by the headroom now and the potential: rm_hdr_report's "on" with a peak (FIX558) */
+int rm_hdr_range(float now, float potential);
+
 /* metal_hdr_info's second line: the peak in force, r_hdr_peak and the headroom now; as rm_hdr_report */
 int rm_hdr_peak_line(float cvar, float now, char *buf, size_t len);
 

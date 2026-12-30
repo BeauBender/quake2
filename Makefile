@@ -1787,7 +1787,8 @@ $(TESTDIR)/src/server/sv_save.o: TEST_CFLAGS += -UDEDICATED_ONLY
 # that asks for it (stub_error_ends_connection, FIX518). What it prints stays
 # out of the console's text
 $(TESTDIR)/src/common/clientserver.o: TEST_CFLAGS += -UDEDICATED_ONLY \
-	-DCL_Drop=stub_error_drop -DCL_Shutdown=stub_error_shutdown -DCon_Print=stub_print
+	-DCL_Drop=stub_error_drop -DCL_Shutdown=stub_error_shutdown -DCon_Print=stub_print \
+	-DCon_PrintReport=stub_print_report
 
 # test_gfx_saved.c runs the engine's own choice of a renderer, two functions and the table of one, which are cut out of vid.c: the rest of it needs SDL
 $(TESTDIR)/tests/unit/test_gfx_saved.o: $(TESTDIR)/vid_checkchanges.inc

@@ -274,7 +274,8 @@ needs()
 {
 	cat <<-END
 	- A Mac with Apple silicon. The app is built for macOS $oldest or later. The game
-	  was run on macOS 27 only, on a Mac with an M6.
+	  was run on macOS 27 only, on a Mac with an M6 and on one with an M1 Max. On
+	  the M1 Max sound, mouse, keyboard and controller were not tested.
 	- The files of Quake II: the free demo, or your own copy. They are not
 	  included. How to get them:
 	  $home/blob/$sha/doc/020_installation.md#game-data-on-a-mac
@@ -307,9 +308,10 @@ readme()
 
 	THE KEYS
 
-	The keys are those of 1997: the arrow keys walk, unless your copy of the game
-	brings its own settings. For W, A, S and D choose "options" in the main menu,
-	then "mouse speed...", "WASD and mouse" and "apply".
+	W, A, S and D walk, the mouse looks around, its left button shoots, and Space
+	jumps. The game of 1997 walked with the arrow keys. To have its keys, choose
+	"options" in the main menu, then "mouse speed...", "classic Quake II" and
+	"apply". If your copy of the game brings other keys to walk with, those stay.
 
 	YOUR SETTINGS AND SAVED GAMES
 

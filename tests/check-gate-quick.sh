@@ -32,9 +32,9 @@
 # the gate's layout that is a git repository:
 #   rpass   a gate that passes writes one pass line with every field: the
 #           per-check seconds, the selection line, head, tree, the loads at
-#           start and at end; no check sees GATE_TIMES. The caller has
-#           GATE_ALL=1 here, as in the gate of a release, and the copy does
-#           not get it (FIX551);
+#           start and at end; no check sees GATE_TIMES. It runs with
+#           GATE_ALL=1, as for a release: the selection line says so, and no
+#           check and no make sees that either (FIX557);
 #   rfail   a failed check writes one fail line that names it; a failed
 #           build one that names the make; a scheduler that refuses its
 #           arguments one that names the step, checks;
@@ -44,7 +44,8 @@
 #           failed, while another runs: status 143 and one signal line
 #           whose failed names exactly that check;
 #   rsig    SIGTERM while the selector runs (no trap of the gate's catches
-#           it): status 143 and one signal line with status null; a make
+#           it): status 143 and one signal line with status null, also
+#           when this check's caller has GATE_ALL=1 (FIX551); a make
 #           that SIGTERM kills: status 143 and one signal line with 143;
 #   rwatch  under a faked lock, a gate that passes stops the watcher of its
 #           parent before it exits: when it writes its record it has no
@@ -199,7 +200,7 @@ bounded() {
 # fake <file> <kind> <status> [<sleep>]: a fake check that logs its start
 # and end to $GQ_EVENTS, sleeps, and exits with <status>
 fake() {
-	printf '#!/bin/sh\necho "start %s ${0##*/}" >> "$GQ_EVENTS"\necho "gt ${GATE_TIMES-unset}" >> "$GQ_EVENTS"\necho "gq ${GATE_QUICK-unset}" >> "$GQ_EVENTS"\nsleep %s\necho "end %s ${0##*/}" >> "$GQ_EVENTS"\necho "output of ${0##*/}"\nexit %s\n' \
+	printf '#!/bin/sh\necho "start %s ${0##*/}" >> "$GQ_EVENTS"\necho "gt ${GATE_TIMES-unset}" >> "$GQ_EVENTS"\necho "ga ${GATE_ALL-unset}" >> "$GQ_EVENTS"\necho "gq ${GATE_QUICK-unset}" >> "$GQ_EVENTS"\nsleep %s\necho "end %s ${0##*/}" >> "$GQ_EVENTS"\necho "output of ${0##*/}"\nexit %s\n' \
 		"$2" "${4:-0}" "$2" "$3" > "$1"
 	chmod +x "$1"
 }
@@ -380,7 +381,7 @@ rlay() {
 	cp "$RTLIB" "$d/tree/scripts/lib/rt-device.sh"
 	chmod +x "$d/tree/scripts/test.sh" "$d/tree/scripts/gate-checks.sh"
 	case ${2:-0} in term) _rlm='kill -s TERM $$; exit 1' ;; *) _rlm="exit ${2:-0}" ;; esac
-	printf '#!/bin/sh\necho "make $*" >> "$GQ_EVENTS"\ncase "$*" in *" server game") %s ;; esac\nexit 0\n' "$_rlm" > "$d/bin/make"
+	printf '#!/bin/sh\necho "make $*" >> "$GQ_EVENTS"\necho "ga ${GATE_ALL-unset}" >> "$GQ_EVENTS"\ncase "$*" in *" server game") %s ;; esac\nexit 0\n' "$_rlm" > "$d/bin/make"
 	cat > "$d/bin/sysctl" << 'EOF'
 #!/bin/sh
 case "$*" in
@@ -414,8 +415,8 @@ rsel() {
 }
 
 # rrun [<name>=<value>...]: test.sh on that layout, bound 60 s, the lock
-# off, GATE_JOBS=4, with those settings last. The caller's GATE_ALL stays out:
-# with it the copy would not select (FIX551)
+# off, GATE_JOBS=4, with those settings last. GATE_ALL stays out when a person
+# runs this check with it: the copy would not select (FIX551)
 rrun() {
 	bounded 60 "$d" env -u GATE_QUICK -u BENCH_LOCK_ENTRY -u BENCH_LOCK_TOKEN -u GATE_ALL -u GATE_TIMES -u GIT_DIR \
 		-u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR GATE_JOBS=4 BENCH_LOCK=0 GQ_EVENTS="$d/events" \
@@ -484,18 +485,17 @@ rjs() {
 
 # rpass: a gate that passes writes one pass line: status 0, every check's
 # seconds, the selection line it printed, head and tree, the loads read at
-# start and at end (two reads); no check sees GATE_TIMES. The caller's
-# GATE_ALL=1 does not reach the gate: the selection line would name it
+# start and at end (two reads); no check sees GATE_TIMES. The gate reads its
+# GATE_ALL=1, and none of the 11 checks and 2 makes sees it (FIX557)
 c_rpass() {
 	rlay
-	export GATE_ALL=1
-	rrun
-	unset GATE_ALL
+	rrun GATE_ALL=1
 	[ "$rc" -eq 0 ] || { say "rpass: the gate gave status $rc"; return 1; }
-	rjs 1 pass 0 "" 11 "test.sh: every check runs: no selector, or an empty or unreadable map (scripts/ci-select.sh, tests/ci-map.txt)" ||
+	rjs 1 pass 0 "" 11 "test.sh: every check runs: GATE_ALL=1" ||
 		{ say "rpass: the pass line is wrong"; return 1; }
 	[ "$(cat "$d/nload")" = 2 ] || { say "rpass: the load was read $(cat "$d/nload") times, not at start and at end"; return 1; }
 	if grep '^gt ' "$d/events" | grep -vqx 'gt unset'; then say "rpass: a check saw GATE_TIMES"; return 1; fi
+	[ "$(grep -c '^ga unset$' "$d/events")" -eq 13 ] || { say "rpass: not 11 checks and 2 makes without GATE_ALL: $(grep '^ga ' "$d/events" | sort | uniq -c | tr -s ' \n' ' ')"; return 1; }
 }
 
 # rfail: a failed check writes one fail line that names it (status 1); a
@@ -562,7 +562,9 @@ c_rterm() {
 c_rsig() {
 	rsel
 	slowstop=1 stopre='^select '
+	export GATE_ALL=1 # (rrun keeps it out: the selector would not run)
 	rrun
+	unset GATE_ALL
 	slowstop= stopre=
 	_rsf=0
 	if [ "$rc" -ne 125 ] || [ "$trc" != 143 ]; then
@@ -1116,6 +1118,7 @@ mutant record-in-subshell rwatch RTEST "$TESTSH" \
 	'(sh scripts/gate-times.sh record "$1" "$2" "$gate_t0" "$gate_load0" "$gate_ctimes" "$gate_step" "$gate_sel" < /dev/null; :) || :'
 mutant pass-line-dropped rpass RTEST "$TESTSH" 'gate_passed=1' ':'
 mutant write-fail-status rrefuse RTEST "$TESTSH" '"$gate_sel" < /dev/null || :' '"$gate_sel" < /dev/null'
+mutant gate-all-leak rpass RTEST "$TESTSH" 'unset GATE_ALL' ':'
 mutant times-leak rpass RSCHED "$SCHED" '	unset GATE_TIMES' '	:'
 mutant times-dropped rpass RSCHED "$SCHED" '		[ -z "$_gtimes" ] ||' '		true ||'
 mutant times-any-file rtimes SCHED "$SCHED" '	if [ -n "$_gtimes" ] && { [ -L "$_gtimes" ]' '	if false && { [ -L "$_gtimes" ]'
