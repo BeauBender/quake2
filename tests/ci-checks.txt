@@ -66,6 +66,7 @@ check-player-only-commands.sh
 check-pre-commit-hook.sh
 check-pre-push-hook.sh
 check-prune-branches.sh
+check-pull-image.sh
 check-qfopen-sites.sh
 check-readers-of.sh
 check-ref-metal.sh
