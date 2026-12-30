@@ -69,8 +69,8 @@ of the M6's, so a new number in the table does not make them wrong. At another s
 - **The iPhone's times are those of a cool phone.** After twenty minutes it takes 1.7 times as long ([TASK404](TASK404.md)). Today a speed that was
   measured on an A17 Pro counts for no more than its row. Whoever calls this has to keep that until the card on warm phones is done, or Quality
   there gets Enhanced at 1/2.
-- **Whether 180 counted frames give what 300 give was not measured.** It needs a Mac that traces rays, and no log with the time of each frame was on the
-  machine that this was written on.
+- **Whether 180 counted frames give what 300 give was not measured.** It needs a Mac that traces rays, and no log of an earlier run with the time of
+  each frame was at hand.
 
 ## What is left
 
