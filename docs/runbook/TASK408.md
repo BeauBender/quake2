@@ -42,9 +42,9 @@ ok    your settings and saves and the game folder are as before
 In both the 47 maps are `ok`, and no line of the console that sounds like a fault is named. The first lines say `version 1.0.0`, the
 GPU and `ray tracing: no`, and with the preset also `preset=2:off:1`: without ray tracing the preset Quality draws the look "Stock".
 
-An earlier run without a preset, on the same day, did not reach the campaign: after the 47 maps the graphics of this Mac hung in its
-kernel, for other programs as well. The cause is not known. The two runs above came after a restart of the Mac, and none of their
-100 starts hung.
+An earlier run without a preset, on the same day, did not get through the campaign: after the 47 maps, in the fifth unit, at a change of
+level, the graphics of this Mac hung in its kernel, for other programs as well. The cause is not known. The two runs above came after a
+restart of the Mac, and none of their 100 starts hung.
 
 With an app that was built without FIX565 the same script is red. It was stopped after `jail4`: `ware2`, `jail2`, `jail3`,
 `jail5` and `jail4` are `FAIL`, the seven other maps are `ok`, and the lines that it names are those of the tank commander's two
