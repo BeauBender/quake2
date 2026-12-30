@@ -108,16 +108,16 @@ checks of `tests/ci-local-only.txt` never run there. Step 2 covers these.
    (`gh release create TAG --verify-tag`), since GitHub otherwise makes the
    tag itself, on the tip of `main`.
 
-Before step 4, let the build play the whole game once:
+Before step 4, let the build play the maps of the game once:
 `scripts/play-maps.sh --app APP GAMEFOLDER`. APP is the app out of the disk
 image, or the one that `make macos-app` made. GAMEFOLDER has the `baseq2` of the
 full game in it. The script starts each map, saves, walks away, loads, and looks
 whether the player is back. Then it takes one game through the campaign, and
 reads its last save in a new start. This took six minutes on a virtual Mac on
-2026-12-30, in a small window and without a sound. Leave the keyboard and the
-mouse alone while it runs. Status 0 means that all of it was good. It also names
-each line of the game's text that sounds like a fault and is not in the short
-list in the script.
+2026-12-30 (*docs/runbook/TASK408.md*), in a small window and without a sound.
+Leave the keyboard and the mouse alone while it runs. Status 0 means that all of
+it was good. A line of the game's text with a word such as "error" or "cannot" in
+it is a failure too, and is named, unless the script lists it as harmless.
 
 It does not show ray tracing on a Mac that has none (its first lines say
 whether this one has it), sound as a person hears it, music, a controller or the
