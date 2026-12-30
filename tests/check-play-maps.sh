@@ -25,6 +25,9 @@
 #     that is missing in a folder players;
 #   - late: a start that does not end, with a limit of one second, in a copy of
 #     the script;
+#   - twice: a start that does not end, a good one, then two in a row that do not
+#     come to their end: one at its limit, and one that the supervisor gives up.
+#     No more is started;
 #   - open: others can write to the folder for temporary files. Nothing is started;
 #   - an app without an id in its bundle is refused;
 #   - hang: TERM, which the script takes as it takes Ctrl-C, ends the game too,
@@ -69,7 +72,8 @@ sub put { my ($how, $f, $text) = @_; open(my $o, $how, $f) or die "$f"; print $o
 put('>>', "$T/starts", "$file $ENV{HOME} $ENV{SDL_AUDIO_DRIVER} $set{s_volume}\n");
 put('>', "$T/pid", $$);
 put('>', "$T/hangs", "here\n") if $mode eq 'hang';
-if ($mode =~ /^(hang|late)$/) { open(my $n, '+<', "$T/never"); <$n> }
+exit 126 if $mode eq 'twice' && $file eq 'train';
+if ($mode =~ /^(hang|late)$/ || $mode eq 'twice' && $file =~ /^base[13]$/) { open(my $n, '+<', "$T/never"); <$n> }
 print "Portmanbeau Quake II v1.0.0 (based on id Software's Quake II)\ncouldn't exec yq2.cfg\ncouldn't exec autoexec.cfg\n";
 my $size = $set{r_mode} != 4 ? '2560x1440' : $mode eq 'window' && $file eq 'base1' ? '1280x960' : '640x480';
 print "Metal device: Stand-in\nSetting mode $set{r_mode}: $size (vid_fullscreen $set{vid_fullscreen})\n";
@@ -186,6 +190,9 @@ copy=$T/late/copy/scripts
 mkdir -p "$copy/lib" && mkfifo "$T/late/never" && cp scripts/check-mac-download.sh scripts/mac-run.sh "$copy/" &&
 	cp scripts/lib/supervise* "$copy/lib/" && sed 's/^play maps 60$/play maps 1/' scripts/play-maps.sh > "$copy/play-maps.sh" || exit 1
 script=$copy/play-maps.sh go late &
+mkdir "$T/twice" && mkfifo "$T/twice/never" &&
+	sed 's/^	play "$m" 60$/	case $m in base[13]) play "$m" 1 ;; *) play "$m" 60 ;; esac/' scripts/play-maps.sh > "$copy/twice.sh" || exit 1
+script=$copy/twice.sh go twice &
 mkdir -p "$T/open/tmp" && chmod 777 "$T/open/tmp" && go open &
 cp -R "$T/Stand In.app" "$T/No Id.app" && plutil -replace CFBundleIdentifier -string '' "$T/No Id.app/Contents/Info.plist" || exit 1
 bundle="$T/No Id.app" go noid &
@@ -230,6 +237,14 @@ says window "  clientsR_FindImage: can't load players/male/grunt.pcx   (first in
 
 is late 1
 says late "maps      it did not end within 1 seconds; the game does not have any map"
+
+is twice 1
+says twice "base1     it did not end within 1 seconds"
+says twice "ok    base2 "
+says twice "base3     it did not end within 1 seconds"
+says twice "train     it could not be started, or not be ended"
+says twice "FAIL  bunk1: not started, and no other: the last two starts did not come to their end"
+[ "$(wc -l < "$T/twice/starts")" -eq 5 ] || bad "twice: other starts than maps, base1, base2, base3 and train"
 
 is open 2
 says open "somebody else could write to the folder for temporary files"

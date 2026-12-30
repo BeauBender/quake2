@@ -19,8 +19,8 @@
 #      levels that it left too, with a save and a load in each unit. The films
 #      between the units are not played: they are not in the files that it uses;
 #   4. a new start reads the last save of that game.
-# It prints a line for each, then the lines of the console that sound like a
-# fault and are not in the table of the harmless ones.
+# It prints a line for each, then the lines of the console that sound like a fault
+# and are not known as harmless. After two starts in a row without an end it stops.
 #
 # The game opens some 50 times, in a window of 640x480, and no sound reaches the
 # loudspeakers. Leave the keyboard and the mouse alone. Before each start it looks
@@ -126,31 +126,32 @@ exec 3>&1 # while the game runs, standard output is its log
 trap 'trap : HUP INT TERM PIPE; printf "\nStopped.\n" >&3; exit 130' HUP INT TERM PIPE
 work=$(trap '' HUP INT TERM; mktemp -d "$tmp/play-maps.XXXXXX") || exit 2
 dir="$work/one/Library/Application Support/Portmanbeau/baseq2" # as lines and drawn have it
-link_data "$work/data" && mkdir -p "$dir" &&
+link_data "$work/data" && { [ ! -d "$game/baseq2/players" ] || ln -s "$game/baseq2/players" "$work/data/baseq2/players"; } && mkdir -p "$dir" &&
 	printf 'set vid_fullscreen "0"\nset r_mode "4"\nset vid_pauseonfocuslost "1"\n' > "$dir/config.cfg" || exit 2
-[ ! -d "$game/baseq2/players" ] || ln -s "$game/baseq2/players" "$work/data/baseq2/players" || exit 2
 printf '%s\n' "$harmless" | cut -d '|' -f 1 | { [ -L "$work/data/baseq2/players" ] && grep -v players/ || cat; } > "$work/harmless"
 : > "$work/faults"
 
 # ---- one start, and what is read out of it --------------------------------
 
-starts=0 saves=0 loads=0 failed=0 bad=''
+starts=0 saves=0 loads=0 failed=0 late=0 bad=''
 # play NAME SECONDS: one start, with the commands of NAME.cfg. $log has its text
 play()
 {
 	local st w
+	[ "$late" -lt 2 ] || { echo "FAIL  $1: not started, and no other: the last two starts did not come to their end"; exit 1; }
 	w=$(grep '^set vid_fullscreen ' "$dir/config.cfg")
 	if [ "$w" != 'set vid_fullscreen "0"' ]; then
 		echo "FAIL  $1: not started: with these settings the game would fill the screen (${w:-no vid_fullscreen})"
 		exit 1
 	fi
-	log=$work/$1.log ended='' starts=$((starts + 1))
+	log=$work/$1.log ended='' starts=$((starts + 1)) late=$((late + 1))
 	sv_run --timeout "$2" --grace 5 --name quake2 -- \
 		env -i PATH="$PATH" HOME="$work/one" CFFIXED_USER_HOME="$work/one" TMPDIR="$work" SDL_AUDIO_DRIVER=dummy \
 		"$app" -datadir "$work/data" +set vid_fullscreen 0 +set r_mode 4 +set s_volume 0 +set ogg_volume 0 \
 		+set r_validation 1 +exec "$1.cfg" > "$log" 2>&1 < /dev/null # r_validation: a skin that is missing is named
 	st=$?
-	case $st in 0) ;; 124) ended="it did not end within $2 seconds" ;; *) ended="it ended with status $st" ;; esac
+	case $st in 0) late=0 ;; 124) ended="it did not end within $2 seconds" ;; 126) ended="it could not be started, or not be ended" ;;
+	*) late=0 ended="it ended with status $st" ;; esac
 	w=$(grep -o 'Setting mode .*' "$log" | sort -u)
 	case $w in
 	'Setting mode 4: 640x480 (vid_fullscreen 0)') ;;
