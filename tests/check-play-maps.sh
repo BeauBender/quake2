@@ -6,21 +6,23 @@
 # commands as the game does and answers in its words. The first line of the game
 # folder's pak0.pak says what it does wrong:
 #   - good: every line is ok, also with the harmless lines in the console. The
-#     game got a home of its own and no loudspeaker, and the person's home and the
-#     game folder are as before;
+#     game got a home of its own, no loudspeaker, and the skins of the folder
+#     players, and the person's home and the game folder are as before;
 #   - wrong, all in one run, and no line but theirs is red: a map that the game
 #     does not have, and one that the script does not know, which is started all
-#     the same; another preset than the one asked for; a save that is not written; a load that ends in another place, and
-#     one at the right place that looks another way; a player who does not walk
-#     away; a crash; an error in the text of a start that ends well; a picture of
-#     one colour; a line that sounds like a fault; in the campaign a level that is
-#     not there, one that forgot what was left in it, and a film with the wrong
-#     level behind it; the last save read wrongly in a new start; a write into the
-#     person's own settings;
+#     the same; another preset than the one asked for; a save that is not written;
+#     a load that ends in another place, and one at the right place that looks
+#     another way; a player who does not walk away; a crash; an error in the text
+#     of a start that ends well; a picture of one colour; a skin that is missing,
+#     but not the two of the player, since this game folder has no folder players;
+#     in the campaign a level that is not there, one that forgot what was left in
+#     it, and a film with the wrong level behind it; the last save read wrongly in
+#     a new start; a write into the person's own settings;
 #   - screen: the game leaves settings that would fill the screen. It is not
 #     started again;
 #   - window: the game says that its window is another one. No more is started, and
-#     a line that sounded like a fault before that is named;
+#     a line that sounded like a fault before that is named: a skin of the player
+#     that is missing in a folder players;
 #   - late: a start that does not end, with a limit of one second, in a copy of
 #     the script;
 #   - open: others can write to the folder for temporary files. Nothing is started;
@@ -71,7 +73,9 @@ if ($mode =~ /^(hang|late)$/) { open(my $n, '+<', "$T/never"); <$n> }
 print "Portmanbeau Quake II v1.0.0 (based on id Software's Quake II)\ncouldn't exec yq2.cfg\ncouldn't exec autoexec.cfg\n";
 my $size = $set{r_mode} != 4 ? '2560x1440' : $mode eq 'window' && $file eq 'base1' ? '1280x960' : '640x480';
 print "Metal device: Stand-in\nSetting mode $set{r_mode}: $size (vid_fullscreen $set{vid_fullscreen})\n";
-print "a line of warning\n" if $mode eq 'window' && $file eq 'maps';
+# the game names a skin that is missing only with this setting
+my $names = $set{r_validation};
+if ($names) { -f "$data/baseq2/players/male/$_.pcx" or print "clientsR_FindImage: can't load players/male/$_.pcx\n" for 'grunt', 'grunt_i' }
 my $wrong = $mode eq 'wrong';
 my $here = $wrong ? $file : ''; # what is wrong in one start alone
 my %maps = map { $_ => 1 } qw(base1 base2 base3 train bunk1 ware1 ware2 jail1 jail2 jail3 jail4 jail5 security
@@ -89,7 +93,7 @@ sub enter # an exit's text
 	if (!$maps{$to}) { print "Can't find maps/$to.bsp\n"; return }
 	($map, $x, $yaw) = ($to, 100, 0);
 	print "sky", q(Refusing to download a path containing '..' or ':' or starting with '.', '/' or '\': models/monsters/tank/../ctank/skin.pcx), "\n";
-	print "R_FindImage: can't load models/monsters/tank/../ctank/skin.pcx\n" if $here eq 'ware1';
+	print "R_FindImage: can't load models/monsters/tank/../ctank/skin.pcx\n" if $names && $here eq 'ware1';
 	print "Stand-in crashed! \n" if $here eq 'jail3';
 }
 sub command
@@ -170,6 +174,10 @@ is()
 # says MODE TEXT
 says() { grep -F -e "$2" "$T/$1/said" > /dev/null || { bad "$1 does not say: $2"; grep -E '^(FAIL|[0-9]+ starts)' "$T/$1/said" >&2; }; }
 
+for f in good/grunt good/grunt_i window/grunt_i; do
+	d="$T/${f%/*}/game folder/baseq2/players/male"
+	mkdir -p "$d" && : > "$d/${f#*/}.pcx" || exit 1
+done
 go good --preset quality &
 go wrong --preset performance &
 go screen &
@@ -217,7 +225,7 @@ says screen "base1: not started: with these settings the game would fill the scr
 
 is window 1
 says window "base1: the game was not in its window of 640x480, so no more is started: Setting mode 4: 1280x960 (vid_fullscreen 0)"
-says window "  a line of warning   (first in maps, 1 times)"
+says window "  clientsR_FindImage: can't load players/male/grunt.pcx   (first in maps, 1 times)"
 [ "$(wc -l < "$T/window/starts")" -eq 2 ] || bad "window: the game was started again"
 
 is late 1

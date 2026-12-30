@@ -26,8 +26,8 @@
 # loudspeakers. Leave the keyboard and the mouse alone. Before each start it looks
 # at the settings, and starts nothing when they would fill the screen. The game
 # has a temporary folder as its home, which is removed at the end, after Ctrl-C
-# too. Of GAMEFOLDER it uses pak0, pak1, pak2 and demos/demo1.dm2 alone. At the
-# end it looks whether your own settings and saves and that folder are as before.
+# too. Of GAMEFOLDER it uses pak0 to pak2, demos/demo1.dm2 and players alone. At
+# the end it looks whether your own settings and saves and that folder are as before.
 #
 # Exit status: 0 all was good, 1 something was not, 2 it could not start,
 # 130 stopped.
@@ -59,7 +59,8 @@ deathmatch='q2dm1 q2dm2 q2dm3 q2dm4 q2dm5 q2dm6 q2dm7 q2dm8'
 words="error|warning|couldn't|can't|cannot|could not|can not|fail|not found|[[:<:]]bad[[:>:]]|unknown|assert|missing|invalid|no such|unable|refus|not drawn|left out|skipped|dropped|overflow|exceed|too many|too big|too long|damaged|not kept|not made|not loaded|free'd|leak|suspicious|corrupt|mismatch|wrong|ignored|illegal|no free"
 harmless="couldn't exec yq2.cfg|a player may put that file there, and need not
 couldn't exec autoexec.cfg|the same
-Refusing to download a path containing '..' or ':' or starting with '.', '/' or '\': models/monsters/tank/../ctank/|two skins of the tank have .. in their names: the engine asks no server for those"
+Refusing to download a path containing '..' or ':' or starting with '.', '/' or '\': models/monsters/tank/../ctank/|two skins of the tank have .. in their names: the engine asks no server for those
+R_FindImage: can't load players/male/grunt|two skins of the player. They lie in the folder players: this row holds only when GAMEFOLDER has none"
 
 app='' preset='' number=''
 while :; do
@@ -127,7 +128,8 @@ work=$(trap '' HUP INT TERM; mktemp -d "$tmp/play-maps.XXXXXX") || exit 2
 dir="$work/one/Library/Application Support/Portmanbeau/baseq2" # as lines and drawn have it
 link_data "$work/data" && mkdir -p "$dir" &&
 	printf 'set vid_fullscreen "0"\nset r_mode "4"\nset vid_pauseonfocuslost "1"\n' > "$dir/config.cfg" || exit 2
-printf '%s\n' "$harmless" | cut -d '|' -f 1 > "$work/harmless"
+[ ! -d "$game/baseq2/players" ] || ln -s "$game/baseq2/players" "$work/data/baseq2/players" || exit 2
+printf '%s\n' "$harmless" | cut -d '|' -f 1 | { [ -L "$work/data/baseq2/players" ] && grep -v players/ || cat; } > "$work/harmless"
 : > "$work/faults"
 
 # ---- one start, and what is read out of it --------------------------------
@@ -145,8 +147,8 @@ play()
 	log=$work/$1.log ended='' starts=$((starts + 1))
 	sv_run --timeout "$2" --grace 5 --name quake2 -- \
 		env -i PATH="$PATH" HOME="$work/one" CFFIXED_USER_HOME="$work/one" TMPDIR="$work" SDL_AUDIO_DRIVER=dummy \
-		"$app" -datadir "$work/data" +set vid_fullscreen 0 +set r_mode 4 +set s_volume 0 +set ogg_volume 0 +exec "$1.cfg" \
-		> "$log" 2>&1 < /dev/null
+		"$app" -datadir "$work/data" +set vid_fullscreen 0 +set r_mode 4 +set s_volume 0 +set ogg_volume 0 \
+		+set r_validation 1 +exec "$1.cfg" > "$log" 2>&1 < /dev/null # r_validation: a skin that is missing is named
 	st=$?
 	case $st in 0) ;; 124) ended="it did not end within $2 seconds" ;; *) ended="it ended with status $st" ;; esac
 	w=$(grep -o 'Setting mode .*' "$log" | sort -u)
