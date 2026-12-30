@@ -303,3 +303,537 @@ TEST(gfxrounds_the_four_devices_get_what_their_times_say)
 		}
 	}
 }
+
+/* the acceptance line: 61 widths from 1280 to 5120, two devices whose times shrink with the pixels, stopped after each
+   round. Ray traced looks that were not timed take as much longer than one that was as they do on the M6: the M1 Max had
+   0.34 in 78.7 ms, where the M6 has 26.9 and 55.3 at 1/2 (TASK401.md) */
+TEST(gfxrounds_no_width_gives_a_too_heavy_picture)
+{
+	int lighter[2] = { 0, 0 }, picks = 0, all = 0;
+
+	for (int n = 0; n < 2 * 2 * 2 * 2 * 61; n++)
+	{
+		const device_t *d = &devices[1 + n % 2];
+		const int row = n / 2 % 2, hdr = n / 4 % 2, traced = n / 8 % 2, w = 1280 + n / 16 * 64, h = w * 9 / 16;
+		const double share = (double)w * h / ((double)d->w * d->h);
+		const double half = (d == &devices[1]) ? 78.7 * 55.3 / 26.9 : 1000.0 / 13.3;
+		play_t g;
+
+		Start(&g, row ? d->gpu : UNKNOWN_GPU, w, h, traced ? ALL_RUN : NO_ALL_LIGHT, hdr, VIDGFX_CUSTOM, -1);
+		Times(&g, d, share);
+		for (int k = R_FULL; k <= R_HALF; k++)
+		{
+			const double m6 = VidRules_GfxTime(R_HALF, 1, d->w, d->h, 0);
+
+			g.ms[0][k] = share * half * VidRules_GfxTime(k, 1, d->w, d->h, 0) / m6;
+			g.ms[1][k] = share * half * VidRules_GfxTime(k, 1, d->w, d->h, 1) / m6;
+		}
+		while (Round(&g))
+		{
+			Stop(&g, 1);
+			all += AllLight(g.t.t[g.t.n - 1].look);
+		}
+		T_CHECK(g.secs <= GFXROUNDS_ALL);
+		for (int q = 0; !row && !hdr && !traced && q < VIDGFX_COUNT; q++)
+		{
+			lighter[n % 2] += GfxRounds_Look(&g.in, &g.t, q) > Right(&g, q, 1);
+			picks++;
+		}
+		T_CHECK(!traced || row || hdr || GfxRounds_Look(&g.in, &g.t, VIDGFX_QUALITY) <= Right(&g, VIDGFX_QUALITY, 1) + 1);
+	}
+	T_EQ_INT(picks, 2 * 183);
+	T_CHECK(lighter[0] <= 1 && lighter[1] <= 2);	/* what the proposal counted for the two */
+	T_CHECK(all > 0);
+}
+
+/* the M6 at 2560x1440: 7.59 ms for Enhanced at full size, 3.77 at 1/2, 27.2 for Ray traced at 1/2 and 57.5 at 3/4 */
+static void
+SmallM6(play_t *g, const char *gpu, int hdr, int preset, int look)
+{
+	Start(g, gpu, 2560, 1440, ALL_RUN, hdr, preset, look);
+	Times(g, &devices[0], 0.25);
+	for (int on = 0; on < 2; on++)
+	{
+		g->ms[on][E_FULL] = 1000.0 / 131.8 + on * 2.1 / 4;
+		g->ms[on][E_HALF] = 3.77 + on * 3.8 / 4;
+		g->ms[on][R_HALF] = 1000.0 / 36.8 + on * 3.8 / 4;
+		g->ms[on][R_34] = 1000.0 / 17.4 + on * 3.8 / 4;
+	}
+}
+
+TEST(gfxrounds_ray_traced_comes_once_and_last)
+{
+	play_t g;
+
+	for (int n = 0; n < 4; n++)
+	{
+		SmallM6(&g, n % 2 ? "10 Apple M6" : UNKNOWN_GPU, n / 2, VIDGFX_CUSTOM, -1);
+		while (Round(&g))
+		{
+			Stop(&g, 1);
+		}
+		/* the best of the others first, for that is what is left where it does not hold */
+		T_EQ_INT(g.played, 3);
+		T_EQ_INT(g.t.t[1].look, E_FULL);
+		T_EQ_INT(g.t.t[2].look, R_HALF);
+		T_EQ_INT(g.t.t[2].hdr, n / 2);
+		T_EQ_INT(GfxRounds_Look(&g.in, &g.t, VIDGFX_PERFORMANCE), E_FULL);
+		T_EQ_INT(GfxRounds_Look(&g.in, &g.t, VIDGFX_BALANCED), E_FULL);
+		T_EQ_INT(GfxRounds_Look(&g.in, &g.t, VIDGFX_QUALITY), R_HALF);
+
+		/* it did not hold, or could not be drawn: not once more, and in no size */
+		for (int bad = 0; bad < 2; bad++)
+		{
+			SmallM6(&g, n % 2 ? "10 Apple M6" : UNKNOWN_GPU, n / 2, VIDGFX_QUALITY, R_HALF);
+			g.ms[0][R_HALF] = g.ms[1][R_HALF] = 34;
+			g.broken = bad << R_HALF;
+			while (Round(&g))
+			{
+			}
+			T_EQ_INT(g.played, 3);
+			T_EQ_INT(GfxRounds_Look(&g.in, &g.t, VIDGFX_QUALITY), E_FULL);
+			T_EQ_INT(GfxRounds_Change(&g.in, &g.t), bad ? -1 : E_FULL);
+		}
+	}
+	/* it needs the time of the two restarts too */
+	SmallM6(&g, UNKNOWN_GPU, 0, VIDGFX_CUSTOM, -1);
+	Round(&g);
+	Round(&g);
+	g.in.load = 5;
+	g.in.secs = 22.9;
+	T_CHECK(!Round(&g));
+	g.in.secs = 23;
+	T_CHECK(Round(&g));
+}
+
+/* the limits, with loads from a tenth of a second to 32 seconds, and frames so slow that a round takes all its time */
+TEST(gfxrounds_the_limits_hold_with_slow_loads)
+{
+	int most = 0, least = GFXROUNDS_MOST;
+
+	for (int load = 1; load <= 320; load++)
+	{
+		for (int n = 0; n < DEVICES * 3; n++)
+		{
+			const device_t *d = &devices[n % DEVICES];
+			play_t g;
+
+			Start(&g, d->gpu, d->w, d->h, ALL_RUN, 1, VIDGFX_QUALITY, E_FULL);
+			Times(&g, d, n / DEVICES ? n / DEVICES * 0.4 : 1);
+			g.load = load / 10.0;
+			while (Round(&g))	/* it asks for no more than GFXROUNDS_MOST */
+			{
+			}
+			T_CHECK(g.secs <= GFXROUNDS_ALL && g.played >= 1);
+			most = (g.played > most) ? g.played : most;
+			least = (g.played < least) ? g.played : least;
+		}
+	}
+	T_EQ_INT(most, GFXROUNDS_MOST);
+	T_EQ_INT(least, 1);
+
+	{
+		/* nothing left */
+		play_t g;
+
+		Start(&g, UNKNOWN_GPU, 5120, 2880, ALL_RUN, 0, VIDGFX_CUSTOM, -1);
+		g.in.secs = GFXROUNDS_SECS - 0.1;
+		T_CHECK(!Round(&g));
+		g.in.secs = NAN;
+		T_CHECK(!Round(&g));
+		g.in.secs = GFXROUNDS_ALL;
+		g.in.rounds = 0;
+		T_CHECK(!Round(&g));
+	}
+}
+
+/* each round 5 percent too fast or too slow, in every order: no preset is slower than its rate by more than that, and
+   where 10 percent are left over the look is taken. Not always by Quality with HDR where the rounds ran out: the M1 Max
+   has 3/4 only without HDR then, too slow to leave half of the time for it, and gets 1/2 */
+TEST(gfxrounds_a_reading_may_be_off_by_five_percent)
+{
+	for (int n = 0; n < (1 << GFXROUNDS_MOST) * DEVICES * 2 * 2; n++)
+	{
+		const device_t *d = &devices[(n >> GFXROUNDS_MOST) % DEVICES];
+		const int more = (n >> GFXROUNDS_MOST) / DEVICES;
+		play_t g;
+
+		Start(&g, more % 2 ? d->gpu : UNKNOWN_GPU, d->w, d->h, ALL_RUN, more / 2, VIDGFX_BALANCED, E_34);
+		Times(&g, d, 1);
+		for (int i = 0; i < GFXROUNDS_MOST; i++)
+		{
+			g.noise[i] = (n >> i & 1) ? 1.05 : 0.95;
+		}
+		while (Round(&g))
+		{
+			Stop(&g, 1.05 + 1e-3);	/* and the third digit */
+		}
+		for (int q = 0; q < VIDGFX_COUNT; q++)
+		{
+			T_CHECK((q == VIDGFX_QUALITY && g.in.hdr && !g.in.rounds) ||
+				GfxRounds_Look(&g.in, &g.t, q) <= Right(&g, q, 1.1));
+		}
+	}
+}
+
+/* looks that cannot be timed, any of the four Enhanced ones and Ray traced at 1/2: not chosen, not asked for again */
+TEST(gfxrounds_a_look_that_cannot_be_timed_is_passed_over)
+{
+	for (int n = 0; n < 32 * 2 * 2; n++)
+	{
+		play_t g;
+
+		SmallM6(&g, n / 32 % 2 ? "10 Apple M6" : UNKNOWN_GPU, n / 64, VIDGFX_QUALITY, E_FULL);
+		g.broken = (unsigned)(n % 32) << R_HALF;
+		while (Round(&g))
+		{
+			for (int q = 0; q < VIDGFX_COUNT; q++)
+			{
+				const int look = GfxRounds_Look(&g.in, &g.t, q);
+
+				for (int i = 0; i < g.t.n; i++)
+				{
+					T_CHECK(g.t.t[i].look != look || g.t.t[i].hdr != (q == VIDGFX_QUALITY && g.in.hdr) || g.t.t[i].ms > 0);
+				}
+				T_CHECK(Real(&g, q, look) <= Limit(q));
+			}
+			T_CHECK(!(g.broken >> E_FULL & 1) || GfxRounds_Change(&g.in, &g.t) < E_FULL);
+		}
+		T_CHECK(g.secs <= GFXROUNDS_ALL);
+	}
+}
+
+/* a device slower than the row of its chip says, up to twice, stopped after each round: what was timed counts */
+TEST(gfxrounds_a_slower_device_than_its_row)
+{
+	for (int n = 0; n < DEVICES * 2 * 21; n++)
+	{
+		const device_t *d = &devices[n % DEVICES];
+		play_t g;
+
+		Start(&g, d->gpu, d->w, d->h, ALL_RUN, n / DEVICES % 2, VIDGFX_CUSTOM, -1);
+		Times(&g, d, 1 + 0.05 * (n / DEVICES / 2));
+		while (Round(&g))
+		{
+			for (int q = 0; q < VIDGFX_COUNT; q++)
+			{
+				const int look = GfxRounds_Look(&g.in, &g.t, q), hdr = q == VIDGFX_QUALITY && g.in.hdr;
+
+				for (int i = 0; i < g.t.n; i++)
+				{
+					T_CHECK(look == STOCK || g.t.t[i].look != look || g.t.t[i].hdr > hdr || g.t.t[i].ms <= Limit(q));
+				}
+			}
+		}
+		Stop(&g, 1);
+	}
+}
+
+/* one line of times: "look hdr ms", ended by a look below 0 */
+static gfxtimes_t
+Given(int w, int h, const double (*t)[3])
+{
+	gfxtimes_t g = { w, h, 0 };
+
+	for (; (*t)[0] >= 0; t++)
+	{
+		T_CHECK(GfxRounds_Add(&g, (int)(*t)[0], (int)(*t)[1], (*t)[2]));
+	}
+	return g;
+}
+
+/* what becomes of the preset in use */
+TEST(gfxrounds_the_preset_in_use_changes_only_by_a_time)
+{
+	static const struct { int preset, look, hdr; double t[4][3]; int want; } cases[] = {
+		/* Balanced: a better one held; it held itself; nothing better was timed */
+		{ VIDGFX_BALANCED, STOCK, 0, { { E_HALF, 0, 15 }, { -1 } }, E_HALF },
+		{ VIDGFX_BALANCED, E_HALF, 0, { { E_HALF, 0, 15 }, { -1 } }, -1 },
+		{ VIDGFX_BALANCED, E_HALF, 0, { { E_HALF, 0, 9 }, { E_23, 0, 14 }, { -1 } }, E_23 },
+		{ VIDGFX_BALANCED, STOCK, 0, { { E_HALF, 0, 17 }, { -1 } }, -1 },
+		/* its own was not timed: no lighter one */
+		{ VIDGFX_BALANCED, E_34, 0, { { E_HALF, 0, 9 }, { -1 } }, -1 },
+		{ VIDGFX_BALANCED, E_34, 0, { { E_HALF, 0, 9 }, { E_34, 0, 0 }, { -1 } }, -1 },
+		/* its own was too slow: the best that held, or the last look */
+		{ VIDGFX_BALANCED, E_34, 0, { { E_HALF, 0, 9 }, { E_34, 0, 16.72 }, { -1 } }, E_HALF },
+		{ VIDGFX_BALANCED, E_34, 0, { { E_HALF, 0, 17 }, { E_34, 0, 25 }, { -1 } }, STOCK },
+		{ VIDGFX_BALANCED, E_HALF, 0, { { E_HALF, 0, 17 }, { -1 } }, STOCK },
+		/* with HDR on top it was too slow, which says nothing of it without */
+		{ VIDGFX_BALANCED, E_34, 1, { { E_HALF, 0, 9 }, { E_34, 1, 17 }, { -1 } }, -1 },
+		{ VIDGFX_BALANCED, STOCK, 1, { { E_34, 1, 16 }, { -1 } }, E_34 },
+		/* Quality with HDR: a time without it is no time of what it draws, but too slow is too slow */
+		{ VIDGFX_QUALITY, STOCK, 1, { { E_HALF, 0, 9 }, { -1 } }, -1 },
+		{ VIDGFX_QUALITY, STOCK, 1, { { E_HALF, 0, 9 }, { E_FULL, 1, 31 }, { -1 } }, E_FULL },
+		{ VIDGFX_QUALITY, E_FULL, 1, { { E_HALF, 1, 20 }, { E_FULL, 0, 34 }, { -1 } }, E_HALF },
+		{ VIDGFX_QUALITY, STOCK, 0, { { E_HALF, 0, 30 }, { -1 } }, E_HALF },
+		/* nothing timed; the player's own settings; a look that is not known */
+		{ VIDGFX_QUALITY, STOCK, 0, { { -1 } }, -1 },
+		{ VIDGFX_CUSTOM, STOCK, 0, { { E_HALF, 0, 9 }, { -1 } }, -1 },
+		{ VIDGFX_CUSTOM, E_FULL, 0, { { E_HALF, 0, 9 }, { E_FULL, 0, 99 }, { -1 } }, -1 },
+		{ VIDGFX_BALANCED, -1, 0, { { E_HALF, 0, 9 }, { -1 } }, -1 },
+		{ -1, STOCK, 0, { { E_HALF, 0, 9 }, { -1 } }, -1 },
+	};
+
+	for (int row = 0; row < 2; row++)
+	{
+		for (int i = 0; i < (int)(sizeof(cases) / sizeof(cases[0])); i++)
+		{
+			const gfxtimes_t t = Given(5120, 2880, cases[i].t);
+			play_t g;
+
+			Start(&g, row ? "10 Apple M6" : UNKNOWN_GPU, 5120, 2880, ALL_RUN, cases[i].hdr, cases[i].preset, cases[i].look);
+			if (GfxRounds_Change(&g.in, &t) != cases[i].want)
+			{
+				t_fail(__FILE__, __LINE__, "case %d: %d, want %d", i, GfxRounds_Change(&g.in, &t), cases[i].want);
+			}
+		}
+	}
+}
+
+/* its own look is timed, where no better one held: without that it would stay, however slow it is */
+TEST(gfxrounds_the_look_in_use_is_timed)
+{
+	for (int own = E_FULL; own < STOCK; own++)
+	{
+		play_t g;
+		int timed = 0;
+
+		Start(&g, UNKNOWN_GPU, 5120, 2880, ALL_RUN, 1, VIDGFX_BALANCED, own);
+		Times(&g, &devices[0], 1);
+		while (Round(&g))
+		{
+			timed |= g.t.t[g.t.n - 1].look == own && !g.t.t[g.t.n - 1].hdr;
+		}
+		T_CHECK(timed);
+		T_EQ_INT(GfxRounds_Change(&g.in, &g.t), (own == E_HALF) ? -1 : E_HALF);
+	}
+}
+
+/* the times at another size of the output: they follow the pixels */
+TEST(gfxrounds_another_output_takes_the_times_by_its_pixels)
+{
+	const gfxtimes_t large = Given(5120, 2880, (const double[][3]){ { E_HALF, 0, 15.4 }, { E_FULL, 0, 29.4 }, { -1 } });
+	const gfxtimes_t small = Given(2560, 1440, (const double[][3]){ { E_HALF, 0, 3.77 }, { E_FULL, 0, 7.59 }, { -1 } });
+	play_t g;
+
+	/* 7.59 ms were measured for 7.58 expected, and 29.4 for 29.5 */
+	Start(&g, UNKNOWN_GPU, 2560, 1440, ALL_RUN, 0, VIDGFX_CUSTOM, -1);
+	for (int q = 0; q < VIDGFX_COUNT; q++)
+	{
+		T_EQ_INT(GfxRounds_Look(&g.in, &large, q), E_FULL);
+	}
+	Start(&g, UNKNOWN_GPU, 5120, 2880, ALL_RUN, 0, VIDGFX_CUSTOM, -1);
+	T_EQ_INT(GfxRounds_Look(&g.in, &small, VIDGFX_PERFORMANCE), STOCK);
+	T_EQ_INT(GfxRounds_Look(&g.in, &small, VIDGFX_BALANCED), E_HALF);
+	T_EQ_INT(GfxRounds_Look(&g.in, &small, VIDGFX_QUALITY), E_FULL);
+	/* a size that is not known is taken as the one of the table */
+	g.in.w = g.in.h = 0;
+	T_EQ_INT(GfxRounds_Look(&g.in, &small, VIDGFX_BALANCED), E_HALF);
+	T_EQ_INT(GfxRounds_Look(&g.in, &small, VIDGFX_CUSTOM), STOCK);
+	T_EQ_INT(GfxRounds_Look(&g.in, &small, -1), STOCK);
+}
+
+/* a measurement that was stopped keeps what an earlier one found */
+TEST(gfxrounds_a_stopped_one_keeps_the_earlier_times)
+{
+	const gfxtimes_t before = Given(5120, 2880, (const double[][3]){ { E_HALF, 0, 15.4 }, { E_FULL, 1, 31.5 },
+		{ E_23, 0, 21.7 }, { -1 } });
+	gfxtimes_t now = Given(5120, 2880, (const double[][3]){ { E_HALF, 0, 16 }, { E_23, 0, 0 }, { -1 } });
+	gfxtimes_t full = { 5120, 2880, 0 }, other = now;
+	play_t g;
+
+	GfxRounds_Keep(&now, &before);
+	T_EQ_INT(now.n, 3);
+	T_CHECK(now.t[0].look == E_HALF && now.t[0].ms == 16);
+	T_CHECK(now.t[1].look == E_23 && now.t[1].ms == 21.7);
+	T_CHECK(now.t[2].look == E_FULL && now.t[2].hdr == 1 && now.t[2].ms == 31.5);
+	Start(&g, UNKNOWN_GPU, 5120, 2880, ALL_RUN, 1, VIDGFX_CUSTOM, -1);
+	T_EQ_INT(GfxRounds_Look(&g.in, &now, VIDGFX_QUALITY), E_FULL);
+
+	other.w = 2560;
+	other.h = 1440;
+	GfxRounds_Keep(&other, &before);
+	T_EQ_INT(other.n, 2);
+
+	/* no more than there is room for */
+	for (int i = 0; i < GFXTIMES_MAX; i++)
+	{
+		T_CHECK(GfxRounds_Add(&full, i / 2, i % 2, 100 + i));
+	}
+	T_CHECK(!GfxRounds_Add(&full, E_HALF, 0, 9) && !GfxRounds_Add(&full, LOOKS, 0, 9) && !GfxRounds_Add(&full, -1, 0, 9));
+	GfxRounds_Keep(&full, &before);
+	T_EQ_INT(full.n, GFXTIMES_MAX);
+	T_CHECK(full.t[GFXTIMES_MAX - 1].look == R_HALF && GfxRounds_Add(&full, R_HALF, 1, 9));
+	T_CHECK(full.n == GFXTIMES_MAX && full.t[GFXTIMES_MAX - 1].ms == 9);
+	Start(&g, UNKNOWN_GPU, 5120, 2880, ALL_RUN, 0, VIDGFX_CUSTOM, -1);
+	g.t = full;
+	T_CHECK(!Round(&g));
+}
+
+TEST(gfxrounds_a_time_that_is_none)
+{
+	static const double none[] = { 0, -1, NAN, INFINITY, -INFINITY, GFXTIMES_LONGEST + 0.001, DBL_MAX, 0.0004 };
+	gfxtimes_t t = { 5120, 2880, 0 };
+
+	for (int i = 0; i < (int)(sizeof(none) / sizeof(none[0])); i++)
+	{
+		T_CHECK(GfxRounds_Add(&t, E_HALF, 0, none[i]) && t.n == 1 && t.t[0].ms == 0);
+	}
+	T_CHECK(GfxRounds_Add(&t, E_HALF, 7, GFXTIMES_LONGEST) && t.n == 2 && t.t[1].hdr == 1);
+}
+
+#define M1MAX "7 Apple M1 Max"
+
+/* what is written is read back, the same to the last digit, with the longest that there is */
+TEST(gfxrounds_the_text_is_read_back)
+{
+	const gfxtimes_t t = Given(3456, 2234, (const double[][3]){ { E_HALF, 0, 12.285 }, { E_23, 0, 0 }, { E_FULL, 1, 31.5 },
+		{ R_HALF, 0, 104.1666 }, { -1 } });
+	char text[GFXTIMES_LEN], gpu[VIDGFX_SPEED_LEN], small[64];
+	gfxtimes_t back, most = { 99999, 99999, 0 };
+
+	T_REQUIRE(GfxRounds_Text(&t, M1MAX, text, sizeof(text)));
+	T_EQ_STR(text, "v3 3456x2234 effects:0.5=12.285,effects:1:hdr=31.500,all:0.5=104.167 7 Apple M1 Max");
+	T_REQUIRE(GfxRounds_Read(text, M1MAX, &back));
+	T_CHECK(back.w == 3456 && back.h == 2234 && back.n == 3);
+	T_CHECK(back.t[0].look == E_HALF && back.t[0].hdr == 0 && back.t[0].ms == t.t[0].ms);
+	T_CHECK(back.t[1].look == E_FULL && back.t[1].hdr == 1 && back.t[1].ms == t.t[2].ms);
+	T_CHECK(back.t[2].look == R_HALF && back.t[2].hdr == 0 && back.t[2].ms == t.t[3].ms);
+
+	/* as config.cfg gives it back */
+	Cvar_Set("gfxrounds_test", "");
+	Cmd_ExecuteString(va("set gfxrounds_test \"%s\"", text));
+	T_EQ_STR(Cvar_VariableString("gfxrounds_test"), text);
+
+	for (int ms = 1; ms < 100000; ms += 7)
+	{
+		gfxtimes_t one = { 1, 1, 0 };
+
+		GfxRounds_Add(&one, E_HALF, 0, ms / 1000.0 + 0.0003);
+		T_REQUIRE(GfxRounds_Text(&one, "x", text, sizeof(text)) && GfxRounds_Read(text, "x", &back));
+		T_CHECK(back.t[0].ms == one.t[0].ms);
+	}
+
+	for (int i = 0; i < GFXTIMES_MAX; i++)
+	{
+		GfxRounds_Add(&most, (i < 4) ? E_FULL + i : i - 4, 1, GFXTIMES_LONGEST);
+	}
+	memset(gpu, 'G', sizeof(gpu));
+	gpu[sizeof(gpu) - 13] = '\0';	/* the longest that the older text takes */
+	T_REQUIRE(GfxRounds_Text(&most, gpu, text, sizeof(text)));
+	T_CHECK(GfxRounds_Read(text, gpu, &back) && back.n == GFXTIMES_MAX && back.w == 99999);
+
+	/* nothing to keep, or no way to */
+	memset(text, 'x', sizeof(text));
+	T_CHECK(!GfxRounds_Text(&t, M1MAX, small, sizeof(small)) && !small[0]);
+	for (size_t len = 1; len < strlen("v3 3456x2234 effects:0.5=12.285,effects:1:hdr=31.500,all:0.5=104.167 " M1MAX) + 1; len++)
+	{
+		T_CHECK(!GfxRounds_Text(&t, M1MAX, text, len) && !text[0] && text[len] == 'x');
+	}
+	T_CHECK(!GfxRounds_Text(&t, "", text, sizeof(text)) && !GfxRounds_Text(&t, NULL, text, sizeof(text)));
+	T_CHECK(!GfxRounds_Text(&t, "9 a\"b", text, sizeof(text)) && !GfxRounds_Text(&t, "9 a\nb", text, sizeof(text)));
+	most.n = 0;
+	T_CHECK(!GfxRounds_Text(&most, M1MAX, text, sizeof(text)) && !GfxRounds_Text(&t, M1MAX, NULL, 0));
+	GfxRounds_Add(&most, E_HALF, 0, 0);
+	T_CHECK(!GfxRounds_Text(&most, M1MAX, text, sizeof(text)));
+}
+
+#define V3 "v3 3456x2234 "
+
+/* broken and hostile texts give no times */
+TEST(gfxrounds_a_broken_text_is_none)
+{
+	static const char *const bad[] = {
+		"", " ", "v3", "v3 ", V3, V3 M1MAX, V3 " " M1MAX, "v3 3456x2234", "v3 3456 effects:0.5=12 " M1MAX,
+		V3 "effects:0.5=12", V3 "effects:0.5=12 ", V3 "effects:0.5=12," M1MAX, V3 "effects:0.5=12, " M1MAX,
+		V3 ",effects:0.5=12 " M1MAX, V3 "effects:0.5=12,,effects:1=30 " M1MAX, V3 "=12 " M1MAX,
+		V3 "effects:0.5 " M1MAX, V3 "effects:0.5= " M1MAX, V3 "effects:0.5=12=13 " M1MAX,
+		/* numbers that are none, or none of a frame */
+		V3 "effects:0.5=0 " M1MAX, V3 "effects:0.5=0.0001 " M1MAX, V3 "effects:0.5=-12 " M1MAX,
+		V3 "effects:0.5=nan " M1MAX, V3 "effects:0.5=inf " M1MAX, V3 "effects:0.5=1e3 " M1MAX,
+		V3 "effects:0.5=0x10 " M1MAX, V3 "effects:0.5=1.2.3 " M1MAX, V3 "effects:0.5=. " M1MAX,
+		V3 "effects:0.5=10001 " M1MAX, V3 "effects:0.5=99999999999999999999999999999999999999 " M1MAX,
+		V3 "effects:0.5=12ms " M1MAX, V3 "effects:0.5=%s%n " M1MAX,
+		/* sizes */
+		"v3 0x2234 effects:0.5=12 " M1MAX, "v3 3456x0 effects:0.5=12 " M1MAX, "v3 -1x2234 effects:0.5=12 " M1MAX,
+		"v3 100000x2234 effects:0.5=12 " M1MAX, "v3 3456x99999999999 effects:0.5=12 " M1MAX,
+		"v3 3456X2234 effects:0.5=12 " M1MAX, "v3 34.5x2234 effects:0.5=12 " M1MAX, "v3  3456x2234 effects:0.5=12 " M1MAX,
+		/* another GPU's, another mark, and no look that there is */
+		V3 "effects:0.5=12 7 Apple M1", V3 "effects:0.5=12 " M1MAX " ", V3 "effects:0.5=12  " M1MAX,
+		"v2 3456x2234 effects:0.5=12 " M1MAX, "v4 3456x2234 effects:0.5=12 " M1MAX, "V3 3456x2234 effects:0.5=12 " M1MAX,
+		" " V3 "effects:0.5=12 " M1MAX, V3 "effects:0.4=12 " M1MAX, V3 "effect:0.5=12 " M1MAX,
+		V3 "effects:0.5:hd=12 " M1MAX, V3 "effects:0.5:hdrr=12 " M1MAX,
+		/* the texts of the versions before */
+		"0.656000 v2 " M1MAX, "0.656 " M1MAX,
+	};
+	char text[4096];
+	gfxtimes_t t;
+
+	for (int i = 0; i < (int)(sizeof(bad) / sizeof(bad[0])); i++)
+	{
+		memset(&t, 0x55, sizeof(t));
+		if (GfxRounds_Read(bad[i], M1MAX, &t) || t.n || t.w || t.h)
+		{
+			t_fail(__FILE__, __LINE__, "\"%s\" is read", bad[i]);
+		}
+	}
+	T_CHECK(!GfxRounds_Read(NULL, M1MAX, &t) && !GfxRounds_Read(V3 "effects:0.5=12 ", "", &t) &&
+		!GfxRounds_Read(V3 "effects:0.5=12 " M1MAX, NULL, &t));
+
+	/* a look of another version is left out, and the last of two times counts */
+	T_CHECK(GfxRounds_Read(V3 "effects:0.4=9,effects:0.5=12,paths:1:hdr:x=9,effects:0.5=13 " M1MAX, M1MAX, &t));
+	T_CHECK(t.n == 1 && t.t[0].look == E_HALF && t.t[0].ms == 13);
+
+	/* every start of a good text, and every one with a character of it changed: read as something sane, or not at all */
+	T_REQUIRE(GfxRounds_Read(V3 "effects:0.5=12.285,effects:1:hdr=31.500 " M1MAX, M1MAX, &t));
+	for (size_t i = 0; i < strlen(V3 "effects:0.5=12.285,effects:1:hdr=31.500 " M1MAX); i++)
+	{
+		snprintf(text, sizeof(text), "%s", V3 "effects:0.5=12.285,effects:1:hdr=31.500 " M1MAX);
+		text[i] = '\0';
+		T_CHECK(!GfxRounds_Read(text, M1MAX, &t));
+		for (int c = 1; c < 256; c++)
+		{
+			text[i] = (char)c;
+			snprintf(text + i + 1, sizeof(text) - i - 1, "%s", &(V3 "effects:0.5=12.285,effects:1:hdr=31.500 " M1MAX)[i + 1]);
+			if (GfxRounds_Read(text, M1MAX, &t))
+			{
+				T_CHECK(t.w > 0 && t.w <= 99999 && t.h > 0 && t.h <= 99999 && t.n >= 1 && t.n <= 2);
+				T_CHECK(t.t[0].ms > 0 && t.t[0].ms <= GFXTIMES_LONGEST);
+			}
+		}
+	}
+
+	/* more times than are kept: 9 looks that there are */
+	snprintf(text, sizeof(text), V3 "all:1=9,all:0.75=9,all:0.6667=9,all:0.5=9,effects:1=9,effects:0.75=9,effects:0.6667=9,"
+		"effects:0.5=9,off:1=9 " M1MAX);
+	T_CHECK(!GfxRounds_Read(text, M1MAX, &t) && !t.n);
+	/* and a very long one of looks that there are not */
+	Q_strlcpy(text, V3, sizeof(text));
+	while (strlen(text) < sizeof(text) - 64)
+	{
+		Q_strlcat(text, "nothing:1=9,", sizeof(text));
+	}
+	Q_strlcat(text, "nothing:1=9 " M1MAX, sizeof(text));
+	T_CHECK(!GfxRounds_Read(text, M1MAX, &t) && !t.n);
+}
+
+/* the version before this one reads the text as no speed, and goes by its row or its guess, as for a device that was
+   never measured; its own text is still read by the function that it had */
+TEST(gfxrounds_the_versions_understand_each_other)
+{
+	static const char *const gpus[] = { "10 Apple M6", M1MAX, UNKNOWN_GPU, "9 Apple A17 Pro GPU" };
+	char text[GFXTIMES_LEN];
+
+	for (int i = 0; i < (int)(sizeof(gpus) / sizeof(gpus[0])); i++)
+	{
+		for (int look = 0; look < LOOKS * 2; look++)
+		{
+			gfxtimes_t t = { 2560, 1440, 0 };
+
+			T_CHECK(GfxRounds_Add(&t, look / 2, look % 2, 12.5) && GfxRounds_Text(&t, gpus[i], text, sizeof(text)));
+			T_CHECK(VidRules_GfxSpeedKept(text, gpus[i]) == 0.0);
+		}
+		T_CHECK(VidRules_GfxSpeedText(0.05, gpus[i], text, sizeof(text)));
+		T_CHECK(fabs(VidRules_GfxSpeedKept(text, gpus[i]) - 0.05) < 1e-9);
+	}
+}
