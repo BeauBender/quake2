@@ -552,7 +552,7 @@ rmb_fx_dn_kernel(void)
 		NSError *e = nil;
 		id<MTLFunction> k = [rmb_library() newFunctionWithName:@"rm_fx_dn_inputs"];
 
-		fx_dn_pipe = k ? [rmb_device newComputePipelineStateWithFunction:k error:&e] : nil;
+		fx_dn_pipe = k ? rmb_lap_pipe(__FILE__, k, &e) : nil;
 	}
 
 	if (!fx_dn_pipe)
@@ -575,7 +575,7 @@ rmb_fx_exact(id<MTLTexture> t, MTLTextureUsage need, MTLPixelFormat f, int w, in
 static void
 rmb_fx_dn_encode(id<MTLCommandBuffer> cmd, const rm_fx_size_t *s)
 {
-	id<MTLComputeCommandEncoder> ce = [cmd computeCommandEncoder];
+	id<MTLComputeCommandEncoder> ce = rmb_lap_compute(cmd, nil);
 	const NSUInteger tw = fx_dn_pipe.threadExecutionWidth;
 	const NSUInteger th = fx_dn_pipe.maxTotalThreadsPerThreadgroup / tw;
 
@@ -745,7 +745,7 @@ rmb_fx_upscale(id<MTLTexture> color, id<MTLTexture> depth, id<MTLTexture> motion
 
 		/* the output into the frame at the world view's rectangle */
 		{
-			id<MTLBlitCommandEncoder> blit = [fcmd blitCommandEncoder];
+			id<MTLBlitCommandEncoder> blit = rmb_lap_blit(fcmd, "copy of the scaled picture");
 
 			if (!blit)
 			{

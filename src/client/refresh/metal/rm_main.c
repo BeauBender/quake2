@@ -452,6 +452,7 @@ R_Register(void)
 	r_vsync = ri.Cvar_Get("r_vsync", "1", CVAR_ARCHIVE);
 	vid_fullscreen = ri.Cvar_Get("vid_fullscreen", "0", CVAR_ARCHIVE);
 	metal_stats = ri.Cvar_Get("metal_stats", "0", 0);
+	rmb_lap_set(ri.Cvar_Get("metal_frame_log", "0", 0)->value != 0, ri.Cvar_Get("metal_pass_times", "0", 0)->value != 0);
 	/* the settings optimizer (TASK203): its run state, the client's; and the frames presented, written only during a run */
 	rm_optimize_state = ri.Cvar_Get("optimize_state", "0", 0);
 	metal_presented = ri.Cvar_Get("metal_presented", "0", 0);
@@ -1731,7 +1732,7 @@ R_HoldEnd(const refdef_t *fd)
 }
 
 static void
-RI_RenderFrame(refdef_t *fd)
+RM_RenderFrame(refdef_t *fd)
 {
 	refdef_t view = *fd;
 	int hold = RM_HOLD_LIVE;
@@ -1827,6 +1828,14 @@ RI_RenderFrame(refdef_t *fd)
 	{
 		R_HoldEnd(fd);
 	}
+}
+
+static void
+RI_RenderFrame(refdef_t *fd)
+{
+	rmb_fl_part(RMB_FL_VIEW, 0);
+	RM_RenderFrame(fd);
+	rmb_fl_part(RMB_FL_VIEW, 1);
 }
 
 static qboolean

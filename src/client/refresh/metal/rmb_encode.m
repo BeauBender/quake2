@@ -200,6 +200,7 @@ rmb_frame_begin(int w, int h, int dw, int dh, const float *clear_rgba)
 	}
 
 	frame_open = 1;
+	rmb_fl_begin();
 
 	if (dispatch_semaphore_wait(rmb_frame_sem, rmb_deadline(rmb_frame_wait_ms())) != 0)
 	{
@@ -215,6 +216,8 @@ rmb_frame_begin(int w, int h, int dw, int dh, const float *clear_rgba)
 
 		return 0;
 	}
+
+	rmb_fl_got();
 
 	@autoreleasepool
 	{
@@ -384,7 +387,7 @@ rmb_pass(const float *clear_rgba, int with_depth)
 			rp.stencilAttachment.storeAction = MTLStoreActionUnknown;
 		}
 
-		frame_enc = [frame_cmd renderCommandEncoderWithDescriptor:rp];
+		frame_enc = rmb_lap_render(frame_cmd, rp, with_depth ? "the stock view" : "the 2D pass");
 
 		if (!frame_enc)
 		{
@@ -645,7 +648,7 @@ rmb_post_pass(id<MTLTexture> tgt, __strong id<MTLTexture> *scratch, id<MTLRender
 		rp.colorAttachments[0].texture = tgt;
 		rp.colorAttachments[0].loadAction = MTLLoadActionLoad;
 		rp.colorAttachments[0].storeAction = MTLStoreActionStore;
-		enc = [frame_cmd renderCommandEncoderWithDescriptor:rp];
+		enc = rmb_lap_render(frame_cmd, rp, "post pass");
 
 		if (!enc)
 		{
@@ -770,7 +773,7 @@ rmb_retro_pass_on(id<MTLTexture> tgt, __strong id<MTLTexture> *scratch, int x, i
 			rp.colorAttachments[0].loadAction = MTLLoadActionDontCare;
 			rp.colorAttachments[0].storeAction = MTLStoreActionStore;
 			rmb_retro_time_render(rp, slot, 1, 0);
-			enc = [frame_cmd renderCommandEncoderWithDescriptor:rp];
+			enc = rmb_lap_render(frame_cmd, rp, "retro");
 
 			if (!enc)
 			{
@@ -796,7 +799,7 @@ rmb_retro_pass_on(id<MTLTexture> tgt, __strong id<MTLTexture> *scratch, int x, i
 		rp.colorAttachments[0].loadAction = MTLLoadActionLoad;
 		rp.colorAttachments[0].storeAction = MTLStoreActionStore;
 		rmb_retro_time_render(rp, slot, one != nil, 1);
-		enc = [frame_cmd renderCommandEncoderWithDescriptor:rp];
+		enc = rmb_lap_render(frame_cmd, rp, "retro");
 
 		if (!enc)
 		{
@@ -1172,7 +1175,7 @@ rmb_read(unsigned char *bgra, size_t len)
 			rp.colorAttachments[0].texture = hdr_read;
 			rp.colorAttachments[0].loadAction = MTLLoadActionDontCare;
 			rp.colorAttachments[0].storeAction = MTLStoreActionStore;
-			enc = [cmd renderCommandEncoderWithDescriptor:rp];
+			enc = rmb_lap_render(cmd, rp, "read back");
 			[enc setRenderPipelineState:hdr_pso];
 			[enc setFragmentTexture:color atIndex:0];
 			[enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
@@ -1267,7 +1270,7 @@ rmb_force_alpha(id<MTLCommandBuffer> cmd, id<MTLTexture> tex)
 	rp.colorAttachments[0].texture = tex;
 	rp.colorAttachments[0].loadAction = MTLLoadActionLoad;
 	rp.colorAttachments[0].storeAction = MTLStoreActionStore;
-	enc = [cmd renderCommandEncoderWithDescriptor:rp];
+	enc = rmb_lap_render(cmd, rp, "alpha 1");
 
 	if (rmb_fmt_bind(enc, pso))
 	{
@@ -1316,7 +1319,7 @@ rmb_present_pass(id<MTLCommandBuffer> cmd, id<MTLRenderPipelineState> pso, id<MT
 	rp.colorAttachments[0].loadAction = whole ? MTLLoadActionDontCare : MTLLoadActionClear;
 	rp.colorAttachments[0].clearColor = MTLClearColorMake(0, 0, 0, 1);
 	rp.colorAttachments[0].storeAction = MTLStoreActionStore;
-	enc = [cmd renderCommandEncoderWithDescriptor:rp];
+	enc = rmb_lap_render(cmd, rp, "present");
 
 	if (!rmb_fmt_bind(enc, pso))
 	{
@@ -1388,7 +1391,10 @@ rmb_frame_end(void)
 			frame_cmd.label = @"ref_metal present";
 		}
 
+		rmb_fl_part(RMB_FL_DRAWABLE, 0);
 		drawable = rmb_next_drawable();   /* with display sync off, nil when none is ready (FIX51) */
+		rmb_fl_part(RMB_FL_DRAWABLE, 1);
+		rmb_fl_drawable(drawable);
 
 		if (drawable)
 		{
@@ -1429,7 +1435,7 @@ rmb_frame_end(void)
 					rp.colorAttachments[0].loadAction = MTLLoadActionClear;
 					rp.colorAttachments[0].clearColor = MTLClearColorMake(0, 0, 0, 1);
 					rp.colorAttachments[0].storeAction = MTLStoreActionStore;
-					[[pcmd renderCommandEncoderWithDescriptor:rp] endEncoding];
+					[rmb_lap_render(pcmd, rp, "present") endEncoding];
 				}
 
 				blit = [pcmd blitCommandEncoder];
@@ -1491,6 +1497,7 @@ rmb_frame_end(void)
 		rmb_present_commit();   /* after the frame it copies (FIX51) */
 	}
 
+	rmb_fl_end();
 	rmb_counts.frames++;
 	rmb_frame_reset();
 }
@@ -2286,7 +2293,7 @@ rmb_frame_open_pass(MTLRenderPassDescriptor *rp, int with_depth, int stencil, in
 	}
 
 	rmb_end_encoder();
-	frame_enc = [frame_cmd renderCommandEncoderWithDescriptor:rp];
+	frame_enc = rmb_lap_render(frame_cmd, rp, rmb_lap_next);
 
 	if (!frame_enc)
 	{

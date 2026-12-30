@@ -369,9 +369,9 @@ rmb_rtw_open_ws(id<MTLFunction> kw, id<MTLFunction> kc, id<MTLFunction> ka, char
 	dd.depthCompareFunction = MTLCompareFunctionLessEqual;
 	dd.depthWriteEnabled = NO;
 
-	RMB_RTW_SET(trace_ws_pipe, [rmb_device newComputePipelineStateWithFunction:kw error:&e]);
-	RMB_RTW_SET(compact_pipe, trace_ws_pipe ? [rmb_device newComputePipelineStateWithFunction:kc error:&e] : nil);
-	RMB_RTW_SET(args_pipe, compact_pipe ? [rmb_device newComputePipelineStateWithFunction:ka error:&e] : nil);
+	RMB_RTW_SET(trace_ws_pipe, rmb_lap_pipe(__FILE__, kw, &e));
+	RMB_RTW_SET(compact_pipe, trace_ws_pipe ? rmb_lap_pipe(__FILE__, kc, &e) : nil);
+	RMB_RTW_SET(args_pipe, compact_pipe ? rmb_lap_pipe(__FILE__, ka, &e) : nil);
 	RMB_RTW_SET(mark_pipe[0], args_pipe ? rmb_rtw_mark_pipe(0, &e) : nil);
 	RMB_RTW_SET(mark_pipe[1], mark_pipe[0] ? rmb_rtw_mark_pipe(1, &e) : nil);
 	RMB_RTW_SET(mark_depth, [rmb_device newDepthStencilStateWithDescriptor:dd]);
@@ -449,7 +449,7 @@ rmb_rtw_open(char *err, size_t errlen)
 			return 0;
 		}
 
-		RMB_RTW_SET(trace_pipe, [rmb_device newComputePipelineStateWithFunction:k error:&e]);
+		RMB_RTW_SET(trace_pipe, rmb_lap_pipe(__FILE__, k, &e));
 		RMB_RTW_SET(blend_pipe, trace_pipe ? rmb_rtw_fullscreen(@"rm_fragment_rtw_blend", 1, &e) : nil);
 		RMB_RTW_SET(show_pipe, blend_pipe ? rmb_rtw_fullscreen(@"rm_fragment_rtw_show", 0, &e) : nil);
 		RMB_RTW_SET(trans_pipe, show_pipe ? rmb_rtw_trans_pipe(&e) : nil);
@@ -600,11 +600,11 @@ rmb_rtw_prepare_lo(unsigned long w, unsigned long h, unsigned div)
 				k[i] = [rmb_library() newFunctionWithName:names[i]];
 			}
 
-			RMB_RTW_SET(trace_lo_pipe, k[0] ? [rmb_device newComputePipelineStateWithFunction:k[0] error:&e0] : nil);
-			RMB_RTW_SET(trace_ws_lo_pipe, k[1] ? [rmb_device newComputePipelineStateWithFunction:k[1] error:&e1] : nil);
-			RMB_RTW_SET(compact_lo_pipe, k[2] ? [rmb_device newComputePipelineStateWithFunction:k[2] error:&e2] : nil);
-			RMB_RTW_SET(blur_lo_pipe, k[3] ? [rmb_device newComputePipelineStateWithFunction:k[3] error:&e3] : nil);
-			RMB_RTW_SET(up_pipe, k[4] ? [rmb_device newComputePipelineStateWithFunction:k[4] error:&e4] : nil);
+			RMB_RTW_SET(trace_lo_pipe, k[0] ? rmb_lap_pipe(__FILE__, k[0], &e0) : nil);
+			RMB_RTW_SET(trace_ws_lo_pipe, k[1] ? rmb_lap_pipe(__FILE__, k[1], &e1) : nil);
+			RMB_RTW_SET(compact_lo_pipe, k[2] ? rmb_lap_pipe(__FILE__, k[2], &e2) : nil);
+			RMB_RTW_SET(blur_lo_pipe, k[3] ? rmb_lap_pipe(__FILE__, k[3], &e3) : nil);
+			RMB_RTW_SET(up_pipe, k[4] ? rmb_lap_pipe(__FILE__, k[4], &e4) : nil);
 
 			if (!trace_lo_pipe || !trace_ws_lo_pipe || !compact_lo_pipe || !blur_lo_pipe || !up_pipe)
 			{
@@ -1001,14 +1001,14 @@ rmb_rtw_encoder(id<MTLCommandBuffer> cmd, int timed, int slot, NSUInteger first)
 
 	if (!timed)
 	{
-		return [cmd computeCommandEncoder];
+		return rmb_lap_compute(cmd, nil);
 	}
 
 	cp = [MTLComputePassDescriptor computePassDescriptor];
 	cp.sampleBufferAttachments[0].sampleBuffer = samples;
 	cp.sampleBufferAttachments[0].startOfEncoderSampleIndex = (NSUInteger)slot * RMB_RTW_SAMPLES + first;
 	cp.sampleBufferAttachments[0].endOfEncoderSampleIndex = (NSUInteger)slot * RMB_RTW_SAMPLES + first + 1;
-	return [cmd computeCommandEncoderWithDescriptor:cp];
+	return rmb_lap_compute(cmd, cp);
 }
 
 /*
@@ -1365,7 +1365,7 @@ rmb_rtw_blur(id<MTLCommandBuffer> cmd, id<MTLTexture> depth, NSUInteger w, NSUIn
 		NSError *e = nil;
 		id<MTLFunction> k = [rmb_library() newFunctionWithName:@"rm_rtw_denoise"];
 
-		RMB_RTW_SET(blur_pipe, k ? [rmb_device newComputePipelineStateWithFunction:k error:&e] : nil);
+		RMB_RTW_SET(blur_pipe, k ? rmb_lap_pipe(__FILE__, k, &e) : nil);
 
 		if (!blur_pipe)
 		{
@@ -1401,7 +1401,7 @@ rmb_rtw_blur(id<MTLCommandBuffer> cmd, id<MTLTexture> depth, NSUInteger w, NSUIn
 				(unsigned long)h, (unsigned long)t_rblur.allocatedSize);
 	}
 
-	ce = [cmd computeCommandEncoder];
+	ce = rmb_lap_compute(cmd, nil);
 
 	if (!ce)
 	{

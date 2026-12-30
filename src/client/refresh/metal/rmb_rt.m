@@ -236,7 +236,7 @@ rmb_rt_open(char *err, size_t errlen)
 			return 0;
 		}
 
-		RMB_RT_SET(lerp_pipe, [rmb_device newComputePipelineStateWithFunction:f error:&e]);
+		RMB_RT_SET(lerp_pipe, rmb_lap_pipe(__FILE__, f, &e));
 
 		if (!lerp_pipe)
 		{
@@ -1054,11 +1054,11 @@ rmb_rt_frame(const rm_rt_inst_t *inst, int n, const rmb_rt_lerp_t *lerps, int nl
 					cp.sampleBufferAttachments[0].sampleBuffer = samples;
 					cp.sampleBufferAttachments[0].startOfEncoderSampleIndex = base + 0;
 					cp.sampleBufferAttachments[0].endOfEncoderSampleIndex = base + 1;
-					ce = [cmd computeCommandEncoderWithDescriptor:cp];
+					ce = rmb_lap_compute(cmd, cp);
 				}
 				else
 				{
-					ce = [cmd computeCommandEncoder];
+					ce = rmb_lap_compute(cmd, nil);
 				}
 
 				[ce setComputePipelineState:lerp_pipe];
@@ -1662,7 +1662,7 @@ rmb_rt_stage_up(id<MTLCommandBuffer> cmd, id<MTLCounterSampleBuffer> smp, NSUInt
 		cp.sampleBufferAttachments[0].endOfEncoderSampleIndex = end;
 	}
 
-	return [cmd computeCommandEncoderWithDescriptor:cp];
+	return rmb_lap_compute(cmd, cp);
 }
 
 int

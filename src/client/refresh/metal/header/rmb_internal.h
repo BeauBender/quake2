@@ -39,6 +39,20 @@ void rmb_present_commit(void);
 void rmb_watch(id<MTLCommandBuffer> cmd);
 int rmb_commit_wait(id<MTLCommandBuffer> cmd);
 
+/* ---- rmb_lap.m: the measuring aids, plain encoders while they are off ---- */
+
+extern const char *rmb_lap_next;
+id<MTLComputeCommandEncoder> rmb_lap_compute(id<MTLCommandBuffer> cmd, MTLComputePassDescriptor *cp);
+id<MTLRenderCommandEncoder> rmb_lap_render(id<MTLCommandBuffer> cmd, MTLRenderPassDescriptor *rp, const char *name);
+id<MTLBlitCommandEncoder> rmb_lap_blit(id<MTLCommandBuffer> cmd, const char *name);
+id<MTLComputePipelineState> rmb_lap_pipe(const char *file, id<MTLFunction> f, NSError **err);
+void rmb_lap_close(void);
+void rmb_fl_begin(void);
+void rmb_fl_got(void);
+void rmb_fl_end(void);
+void rmb_fl_watch(id<MTLCommandBuffer> cmd);
+void rmb_fl_drawable(id<CAMetalDrawable> d);
+
 /* ---- rmb_resource.m: textures, pipelines, samplers, buffers and the library ---- */
 
 void rmb_upload_flush(void);
