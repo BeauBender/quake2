@@ -45,10 +45,11 @@ one look, with nothing on them that is for developers.
 - **A Quality from before** stays in force with HDR off. FIX534's line says "pick it again to fit"; in a list that means
   moving away and back. Here Enter, or a tap on the picture, on the preset's own row picks it again, and the line says
   "aims at 30 fps; Enter fits it again".
-- **"Quality should reflect the maximum at 30 frames per second."** It does as far as the speed is known. Only the M6
-  and the M1 Max are measured; every other GPU from Apple family 9 on is taken as a third of the M6, a cautious guess
-  (`docs/runbook/TASK374.md`, `docs/runbook/TASK401.md`).
-  So on a phone "measure speed", right under the preset, may give a better Quality. The line says "guessed" until then.
+- **"Quality should reflect the maximum at 30 frames per second."** It does as far as the speed is known. Only the M6,
+  the M1 Max, the M4 of an iPad and the A17 Pro are measured; every other GPU from Apple family 9 on is taken as a third
+  of the M6, a cautious guess (`docs/runbook/TASK374.md`, `docs/runbook/TASK401.md`, `docs/runbook/TASK404.md`).
+  So on another phone "measure speed", right under the preset, may give a better Quality. The line says "guessed" until
+  then. An iPhone 15 Pro Max has Stock with HDR in Quality: warm, it is not expected to hold 30 with the effects and HDR.
 - **"Those all refer to options of ray tracing and HDR."** The four rows under the preset are what it is made of.
 
 ## The tree

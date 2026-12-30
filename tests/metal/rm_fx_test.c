@@ -184,6 +184,13 @@ test_gpu_text(void)
 
 	rm_fx_gpu_format(RMB_FAMILY_BIT(5) | RMB_FAMILY_BIT(11), "Apple M6", buf, sizeof(buf));
 	CHECK(!strcmp(buf, "11 Apple M6"));
+	/* what the renderer's log said on the two devices that TASK404 measured, apple5 to apple9 */
+	const unsigned to9 = RMB_FAMILY_BIT(5) | RMB_FAMILY_BIT(6) | RMB_FAMILY_BIT(7) | RMB_FAMILY_BIT(8) | RMB_FAMILY_BIT(9);
+
+	rm_fx_gpu_format(to9, "Apple M4 GPU", buf, sizeof(buf));
+	CHECK(!strcmp(buf, "9 Apple M4 GPU"));
+	rm_fx_gpu_format(to9, "Apple A17 Pro GPU", buf, sizeof(buf));
+	CHECK(!strcmp(buf, "9 Apple A17 Pro GPU"));
 	rm_fx_gpu_format(RMB_FAMILY_BIT(1), "x y z", buf, sizeof(buf));
 	CHECK(!strcmp(buf, "1 x y z"));
 	rm_fx_gpu_format(0, "", buf, sizeof(buf));

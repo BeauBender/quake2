@@ -212,15 +212,20 @@ your screen or window:
 So the same preset can have all light traced in a small window, the effects
 on a large screen, and no ray tracing on a slower GPU, and two presets can be
 the same look; the item's line then names the other one ("30 fps, as Balanced"). The
-rate is an estimate, not a promise: only the Apple M6 and the Apple M1 Max have
-been measured (the M1 Max without HDR), and for every other GPU, a plain M1 or
-an M1 Pro too, the speed is a guess, meant to be cautious, until you
+rate is an estimate, not a promise: only the Apple M6, the Apple M1 Max, the M4
+of an iPad Pro and the A17 Pro of an iPhone 15 Pro Max have
+been measured (HDR only on the M6), and for every other GPU, a plain M1,
+an M1 Pro or the M4 of a Mac too, the speed is a guess, meant to be cautious, until you
 measure your own device (below). The line says which of the two it is
-("speed guessed" or "speed measured"). A speed that an older version measured
+("speed guessed" or "speed measured"). The iPhone 15 Pro Max slows down as
+it gets warm. On a device with an A17 Pro the presets go by the speed that it has
+then, and "measure speed" can only lower it. A speed that an older version measured
 no longer counts, since it was too high on a small screen: measure the device
 again. The M1 Max comes with 24 or with 32 GPU cores, and it was not recorded
-which one was measured. When a preset is slower on your Mac than it says, choose
-"measure speed" (below). The list of the
+which one was measured. An iPad Air with M4 has the same GPU name as the iPad
+Pro, but one GPU core fewer. It was not timed, and its line says "speed measured"
+all the same. When a preset is slower on your Mac or iPad than it says, choose
+"measure speed" (below): it gives your own device's number. The list of the
 looks is in [the cvar list](040_cvarlist.md), at `vid_preset_saved`.
 
 A preset keeps the look it had when you chose it. When the window or the
