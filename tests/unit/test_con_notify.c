@@ -593,8 +593,10 @@ cn_chat_is(const char *text, int at)
 		const char *const say = chat_team ? "say_team:" : "say:";
 
 		cls.realtime = CN_ON;
+		stub_calls.chars = 0;
 		Com_sprintf(want, sizeof(want), "%s%.*s\v%s|", say, at, text, (at < len) ? text + at + 1 : "");
 		T_EQ_STR(cn_drawn(), want);
+		T_EQ_INT(stub_calls.chars, (int)strlen(want) - 1); /* and nothing that is not in the row */
 		T_EQ_INT(stub_drawn_x[(int)strlen(say) + at], ((chat_team ? 11 : 5) + at) * 8);
 
 		cls.realtime = CN_OFF;
