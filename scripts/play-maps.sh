@@ -107,10 +107,10 @@ work=''
 # name_faults: the lines that sound like a fault, of all starts. An early end has them too
 name_faults()
 {
-	[ -s "$work/faults" ] || return 0
+	[ -s "${work:?}/faults" ] || return 0
 	echo "These lines sound like a fault, and the table in this script does not have them:"
 	awk -F '\t' '!n[$2]++ { line[++k] = $2; first[k] = $1 }
-		END { for (i = 1; i <= k; i++) printf "  %s   (first in %s, %d times)\n", line[i], first[i], n[line[i]] }' "$work/faults"
+		END { for (i = 1; i <= k; i++) printf "  %s   (first in %s, %d times)\n", line[i], first[i], n[line[i]] }' "${work:?}/faults"
 }
 finish()
 {
