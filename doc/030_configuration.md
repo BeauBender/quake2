@@ -572,6 +572,12 @@ chroma upsampling differ from the old decoder's by up to tens of levels
 at edges (the stock rerelease JPEGs differ by up to 56 levels, and 11.8%
 of their colour bytes differ).
 
+The two skins of the tank commander are an exception: a loose file does not
+replace them. The game's own pak names them
+`models/monsters/tank/../ctank/skin.pcx` and `pain.pcx`, and a replacement is
+found only in a `.pak`, under the same name with its own ending, such as
+`models/monsters/tank/../ctank/skin.png`.
+
 Some files that loaded before are now refused with a message, because
 ImageIO decodes them to wrong pixels or not at all:
 
