@@ -221,10 +221,11 @@ clean()
 		}
 		{
 			rest = $0
-			gsub(/Portmanbeau/, "\001", rest); gsub(/portmanbeau/, "\002", rest) # a name in the name of the game stays
 			for (i = 1; i <= n; i++) {
 				out = ""; len = length(word[i])
 				if (chip != "" && len <= length(chip)) gsub(chip, "\003", rest)
+				# the name of the game stays where a name is a part of it, and goes with a longer one that holds it
+				if (len <= length("Portmanbeau")) { gsub(/Portmanbeau/, "\001", rest); gsub(/portmanbeau/, "\002", rest) }
 				while (at = index(tolower(rest), word[i])) {
 					put = (len > 3 || alone(rest, at, len)) ? "(" label[i] ")" : substr(rest, at, len)
 					out = out substr(rest, 1, at - 1) put

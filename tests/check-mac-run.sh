@@ -11,7 +11,8 @@
 #   - after each run the game folder and the person's home are as before;
 #   - planted names and the list of running programs are in no result, and
 #     the lines beside them are. Short names (Ric, Ted, Max, Sun, 20) take
-#     nothing out of a word, a setting's name, the chip's name or the table;
+#     nothing out of a word, a setting's name, the chip's name or the table. The
+#     name of the game stays, and goes with a Mac or a folder that holds it;
 #   - the push: it shows the summary, the place and the files, and sends them
 #     all, also those that the person's git ignores. It goes to the private
 #     repository that the person typed before, or that a file names; a public
@@ -20,7 +21,9 @@
 #     branch, by nobody, and the checkout, the game's own repository and the
 #     other branches stay as they are;
 #   - a case that fails once has a result by its second try; the first case
-#     failing twice ends the speed tests; a later one does not;
+#     failing twice, or too slow for its limit, ends the speed tests; a later
+#     one does not. So do a game that does not build and one that does not say
+#     the display's size, and the summary says each time that they are left out;
 #   - a case on the battery is no result, and the next one waits for the plug;
 #     Low Power Mode is in the summary; a case without its three files, or
 #     without a number in one, is no result;
@@ -104,7 +107,7 @@ case "$1 $2" in
 	case $BENCH_Q2_BASEDIR in *[!A-Za-z0-9_./-]* | *..*) exit 3 ;; esac
 	[ "$c" != "${T_BUSY:-}" ] || exit 1
 	[ "$c" != "${T_SLOW:-}" ] || echo "the timedemo did not end before the TERM"
-	case " ${T_FAIL:-} " in *" $c:"*) n=${T_FAIL#*"$c:"}; [ "$(grep -cx "$c" "$T_DIR/put")" -gt "${n%% *}" ] || { echo "why it failed, planted name"; exit 3; } ;; esac ;;
+	case " ${T_FAIL:-} " in *" $c:"*) n=${T_FAIL#*"$c:"}; [ "$(grep -cx "$c" "$T_DIR/put")" -gt "${n%% *}" ] || { echo "why it failed, planted name on Portmanbeau-Studio-of-Jane, /Volumes/Acme Secret/Portmanbeau Data/baseq2, Portmanbeau Quake II"; exit 3; } ;; esac ;;
 "baseline runs")
 	for i in 1 2 3; do
 		fps=$((i * 10)) was=0 low=0
@@ -219,6 +222,7 @@ case $2 in kern.hv_vmm_present) echo "${T_VM:-0}" ;; machdep.cpu.brand_string) e
 END
 for f in "$bin"/*; do [ -s "$f" ] || printf '#!/bin/bash\nexit 0\n' > "$f"; done
 printf 'user\t%s\n' 'Planted Name' beau Ric Ted Max Sun 20 > "$work/names" # beau is in the name of the game
+printf '%s\n' 'computer	Portmanbeau-Studio-of-Jane' 'folder	/Volumes/Acme Secret/Portmanbeau Data' >> "$work/names"
 echo "Drawable size: 300x200" > "$work/pixels"
 git -c init.defaultBranch=main init -q --bare "$work/remote" && git -C "$work/remote" config maintenance.auto false
 (
@@ -373,7 +377,7 @@ has "$res/summary.txt" '^stock  *no result$' "busy at the start"
 has "$res/summary.txt" '^enhanced-full  *10 20 30 ' "busy at the start, and a second try"
 has "$res/summary.txt" '^stock-ao  *no result$' "a case without a result"
 has "$res/summary.txt" '^raytraced-1of3  *10 20 30 ' "the cases after it"
-has "$res/failures.txt" 'why it failed, (user)' "a case without a result"
+has "$res/failures.txt" 'why it failed, (user) on (computer), (folder)/baseq2, Portmanbeau Quake II$' "a name that holds the game's"
 [ "$(grep -cx stock-ao "$work/t/put")" = 2 ] && [ "$(grep -cx stock-ao-rays1 "$work/t/put")" = 1 ] ||
 	bad "a case that failed was not tried again, or one too slow for its limit was"
 has "$res/summary.txt" '^FAIL     speed, stock-shadows: no result: the Mac ran on its battery$' "on the battery"
@@ -400,6 +404,9 @@ has "$res/summary.txt" 'PASS     the better models and textures: 1 models, 1 tex
 run T_FAIL="stock:2" --
 [ "$st" = 1 ] && [ "$(sort -u "$work/t/put")" = stock ] || bad "the first case fails: the others were run"
 has "$res/summary.txt" 'SKIPPED  the other speed tests' "the first case fails"
+run T_FAIL="stock:1" T_SLOW=stock --
+[ "$st" = 1 ] && [ "$(cat "$work/t/put")" = stock ] || bad "the first case is too slow for its limit: it was tried again, or the others were run"
+has "$res/summary.txt" 'SKIPPED  the other speed tests' "the first case is too slow for its limit"
 
 # the re-release somewhere else. The better textures: a part of them, a status, a stop by the person,
 # a file that failed, a model that failed
@@ -428,6 +435,7 @@ has "$res/summary.txt" '^points-raytraced-1of2  *10 20 30 ' "a display without e
 printf 'Reverting to windowed r_mode 4 (640x480).\nDrawable size: 640x480\n' > "$work/pixels"
 run --
 has "$res/summary.txt" "FAIL     the display's size" "a window in place of the full screen"
+has "$res/summary.txt" "^SKIPPED  the speed tests: the display's size is not known\$" "a window in place of the full screen"
 [ ! -e "$work/t/put" ] || bad "a window in place of the full screen: a case was run"
 echo "Drawable size: 300x200" > "$work/pixels"
 
@@ -436,6 +444,7 @@ run T_NOBUILD=1 T_NOIMAGE=1 T_NOCORES=1 --
 has "$res/summary.txt" 'FAIL     the disk image builds' "no image"
 has "$res/summary.txt" 'SKIPPED  the download check: there is no disk image' "no image"
 has "$res/summary.txt" 'FAIL     the game builds' "no build"
+has "$res/summary.txt" '^SKIPPED  the speed tests: there is no game to run$' "no build"
 has "$res/failures.txt" 'no compiler' "no build"
 has "$res/summary.txt" '^Chip:     Apple M1 Max (GPU cores: not known), ' "no number of cores"
 

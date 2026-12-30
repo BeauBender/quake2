@@ -43,6 +43,9 @@ extern stub_calls_t stub_calls;
 /* Where Draw_CharScaled writes its characters, each row after a newline; NULL: nowhere. */
 extern char *stub_drawn;
 extern size_t stub_drawn_size;
+/* and the x of each character of the last row */
+#define STUB_MAX_ROW 1100
+extern int stub_drawn_x[STUB_MAX_ROW];
 
 /* True, in a forked child after stub_client_cmds(): what the engine prints goes
    to the real console too (test_con_notify.c). */

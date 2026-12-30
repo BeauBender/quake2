@@ -53,7 +53,8 @@ W, A, S and D walk, the mouse looks around, its left button shoots, and Space
 jumps. The game of 1997 walked with the arrow keys. To have its keys, choose
 "options" in the main menu, then "mouse speed...", "classic Quake II" and
 "apply". If a *config.cfg* or a *yq2.cfg* in the folder of your copy of the game
-has other keys to walk with, those stay.
+has other keys to walk with, those stay, and a *yq2.cfg* that names none keeps
+the arrow keys of 1997.
 
 Your settings and saved games are kept in
 `~/Library/Application Support/Portmanbeau`. A controller works as soon as it

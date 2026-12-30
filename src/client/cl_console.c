@@ -340,6 +340,12 @@ Con_CheckResize(void)
 
 	con.current = con.totallines - 1;
 	con.display = con.current;
+
+	/* an unfinished line goes on only where the new width still has its end */
+	if (con.x >= con.linewidth)
+	{
+		con.x = 0;
+	}
 }
 
 void
@@ -649,9 +655,12 @@ Con_DrawNotify(void)
 
 		s = chat_buffer;
 
-		if (chat_bufferlen > (viddef.width >> 3) - (skip + 1))
+		/* the letters that the window has room for between the prefix and the cursor */
+		x = ((int)(viddef.width / scale) >> 3) - (skip + 1);
+
+		if ((x >= 0) && (chat_bufferlen > x))
 		{
-			s += chat_bufferlen - ((viddef.width >> 3) - (skip + 1));
+			s += chat_bufferlen - x;
 		}
 
 		x = 0;

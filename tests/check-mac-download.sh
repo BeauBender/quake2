@@ -32,7 +32,9 @@
 #     after that line until the program has ended;
 #   - planted names (user, computer, serial number, home, folders), and the
 #     real ones of this machine, in the game's text and in folder names, are
-#     not in the report, whose log lines are there;
+#     not in the report, whose log lines are there. The name of the game stays,
+#     also with an account that is a part of it (beau), and goes with a Mac or a
+#     folder whose name holds it;
 #   - an image with the mark of a download runs the same app out of
 #     Applications, where the player has allowed it, and the report says so;
 #   - a path with a line end in it is refused;
@@ -298,18 +300,18 @@ real() # the names of this machine, one a line
 setup()
 {
 	c=$T/$1 data="$T/$1/game" own="$T/$1/home/Library/Application Support/Portmanbeau/baseq2"
-	[ "$2" != names ] || data="$c/jd7 Zoë O'Neil C02PLANTED9 [x]"
+	[ "$2" != names ] || data="$c/jd7 Zoë O'Neil C02PLANTED9 [x] Portmanbeau"
 	mkdir -p "$c/tmp" "$c/out" "$own" "$data/baseq2" || exit 1
 	printf '%s\n%s\n' "$2" "$c" > "$data/baseq2/pak0.pak"
 	[ "$1" = nodemo ] || echo 'demos/demo1.dm2' >> "$data/baseq2/pak0.pak"
 	echo 'set mine 1' > "$own/config.cfg"
 	[ "$2" != deep ] || { mkdir -p "$data/baseq2/save/save0" && echo x > "$data/baseq2/save/save0/server.ssv"; } || exit 1
 	mkfifo "$c/never" "$c/hangs" "$c/at" "$c/go" "$c/late" "$c/came" || exit 1
-	printf '%s\n' "$names" > "$c/names"
+	printf '%s\n' "$names" 'user	beau' 'computer	Portmanbeau-Studio-of-Jane' > "$c/names"
 	{
 		printf '%s\n' "$names" | cut -f 2
 		printf '%s\n' "$names" | cut -f 2 | tr 'a-z' 'A-Z'
-		printf 'at %s/baseq2, home %s/home/x\n' "$data" "$c"
+		printf 'at %s/baseq2, home %s/home/x, on Portmanbeau-Studio-of-Jane, Portmanbeau Quake II by beau\n' "$data" "$c"
 		real | sed 's/^/a machine: /; s/$/ ./'
 	} > "$c/planted"
 	(cd "$c/home" && find . -exec stat -f '%N %z %m' {} +) > "$c/before"
@@ -343,6 +345,8 @@ named()
 	local r=$T/$1/out/quake2-check.txt w
 	grep '| Error: end of the names' "$r" > /dev/null || { echo "the game's text is not in the report"; return 1; }
 	grep -F '| (user)' "$r" > /dev/null || { echo "the planted names did not get there"; return 1; }
+	grep -F '| at (folder)/baseq2, home (home)/x, on (computer), Portmanbeau Quake II by (user)' "$r" > /dev/null ||
+		{ echo "a name that holds the game's is in the report, or the game's is not: $(grep '| at ' "$r")"; return 1; }
 	printf '%s\n' "$names" | cut -f 2 > "$T/$1/words"
 	while IFS= read -r w; do
 		! grep -i -F -e "$w" "$r" > /dev/null || { echo "a planted name is in the report"; return 1; }

@@ -45,9 +45,17 @@ The documentation is split into several documents:
 What Portmanbeau Quake II adds to the code it was taken from. Each item says how
 to turn it on and where it is described. Gameplay, the network protocol, the
 savegame format and the interface of the game module are unchanged in every
-mode. The default look, Stock, keeps the original light; every other look below
-is optional.
+mode; only the keys of a first start are not those of 1997. The default look,
+Stock, keeps the original light; every other look below is optional.
 
+* **W, A, S and D, and the mouse.** With no settings of your own yet, W, A, S
+  and D walk and the mouse looks around. For the arrow keys of 1997 choose
+  "options", "mouse speed...", "classic Quake II" and "apply". See
+  [Keyboard](020_installation.md#keyboard).
+* **Graphics presets.** "graphics preset", the first item of the video page,
+  aims at 120 frames a second (Performance), 60 (Balanced) or 30 (Quality), with
+  the best look expected to hold that on your GPU at the size of your window. The
+  rate is an estimate. See [Graphics presets](030_configuration.md#graphics-presets).
 * **The Metal renderer, `ref_metal`.** A native renderer for macOS, iOS,
   iPadOS, tvOS and visionOS, and the only renderer of the game on each of
   them. It draws the world, models, water, sky, sprites, beams and

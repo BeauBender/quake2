@@ -33,11 +33,20 @@
 # and before each speed test but the first how much time is left. A second run
 # beside it is refused.
 #
-# A test that fails is written down, and the next one starts. One exception:
-# when the first speed test cannot run, twice, the others are left out, unless
-# the Mac was only busy. A speed test is no result when the Mac is on its
-# battery before or after it; the next one waits for the plug. Ctrl-C ends it
-# all, and what was finished is kept.
+# A test that fails is written down, and the next one starts. A speed test is no
+# result when the Mac is on its battery before or after it; the next one waits
+# for the plug. Speed tests are left out, and the summary says so and why:
+#   - all of them, when the game does not build, or does not say in full screen
+#     which size it draws;
+#   - the others, when one cannot run, twice, or is too slow for its time limit,
+#     and none before it gave a result. A Mac that was only busy, or on its
+#     battery, is no such case;
+#   - those that are left when the N minutes are over, also while it waits for
+#     the plug.
+# Not in the list of them at all are the looks with sharper textures or detailed
+# models that could not be made, and on a display without extra pixels those
+# that would be the same twice. Ctrl-C ends it all, and what was finished is
+# kept.
 #
 # The results are text files in build/mac-run/<date>/, with summary.txt first.
 # The names of this Mac and of your account, your home folder and the list of
@@ -402,6 +411,7 @@ size_drawn 1
 pixels=$drawn
 if [ -z "$points" ] || [ -z "$pixels" ]; then
 	step FAIL "the display's size" "the game did not say it" "$work/drawn1.log"
+	step SKIPPED "the speed tests" "the display's size is not known"
 	_ok=1
 	exit 1
 fi
