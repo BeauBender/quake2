@@ -583,12 +583,14 @@ test_bitmap_layout(void)
 		{kCGBitmapByteOrder32Little, kCGImageAlphaNoneSkipFirst, 1, 4, IMGDEC_ALPHA_SKIP_FIRST},
 		/* the alpha info arrives apart from the bitmap info's own alpha bits */
 		{kCGBitmapByteOrder32Little | kCGImageAlphaPremultipliedFirst, kCGImageAlphaFirst, 1, 4, IMGDEC_ALPHA_FIRST},
-		{kCGBitmapByteOrderDefault, kCGImageAlphaPremultipliedLast, 0, 0, IMGDEC_ALPHA_NONE},
-		{kCGBitmapByteOrderDefault, kCGImageAlphaPremultipliedFirst, 0, 0, IMGDEC_ALPHA_NONE},
+		/* what iOS hands on for a PNG with alpha (FIX563) */
+		{kCGBitmapByteOrderDefault, kCGImageAlphaPremultipliedLast, 1, 0, IMGDEC_ALPHA_PREMUL_LAST},
+		{kCGBitmapByteOrder32Little, kCGImageAlphaPremultipliedFirst, 1, 4, IMGDEC_ALPHA_PREMUL_FIRST},
 		{kCGBitmapByteOrderDefault, kCGImageAlphaOnly, 0, 0, IMGDEC_ALPHA_NONE},
 		{kCGBitmapByteOrderDefault, 99, 0, 0, IMGDEC_ALPHA_NONE},
 		{kCGBitmapByteOrderDefault | kCGBitmapFloatComponents, kCGImageAlphaNone, 0, 0, IMGDEC_ALPHA_NONE},
 		{kCGBitmapByteOrder16Little | kCGBitmapFloatComponents, kCGImageAlphaLast, 0, 0, IMGDEC_ALPHA_NONE},
+		{kCGBitmapByteOrder16Little | kCGBitmapFloatComponents, kCGImageAlphaPremultipliedLast, 0, 0, IMGDEC_ALPHA_NONE},
 		{5u << 12, kCGImageAlphaNone, 0, 0, IMGDEC_ALPHA_NONE},
 	};
 	size_t i;
@@ -1062,6 +1064,251 @@ test_to_rgba(void)
 	l.palette_count = 3;
 	expect_layout_refused("a palette with RGB and no alpha", &l, rgb, sizeof(rgb), IMGDEC_ERR_LAYOUT);
 }
+
+/*
+ * Every premultiplied byte pair: x is the colour, y the alpha. The colour
+ * is the nearest to colour * 255 / alpha, exact at alpha 255, and a colour
+ * larger than its alpha, which a broken file may give, is 255. The alpha
+ * is kept.
+ */
+static void
+test_premultiplied(void)
+{
+	static unsigned char src[256 * 256 * 4], out[256 * 256 * 4];
+	imgdec_layout_t l;
+	int x, y, k, bad_alpha = 0, bad_color = 0, bad_big = 0;
+
+	for (y = 0; y < 256; y++)
+	{
+		for (x = 0; x < 256; x++)
+		{
+			unsigned char *p = src + (y * 256 + x) * 4;
+
+			p[0] = (unsigned char)x;
+			p[1] = (unsigned char)(255 - x);
+			p[2] = (unsigned char)(x ^ 0x55);
+			p[3] = (unsigned char)y;
+		}
+	}
+
+	memset(&l, 0, sizeof(l));
+	l.width = 256;
+	l.height = 256;
+	l.bits_per_component = 8;
+	l.bits_per_pixel = 32;
+	l.bytes_per_row = 256 * 4;
+	l.colors = 3;
+	l.alpha = IMGDEC_ALPHA_PREMUL_LAST;
+	CHECK(IMGDEC_ToRGBA(&l, src, sizeof(src), out, sizeof(out)) == IMGDEC_OK, "premultiplied: refused");
+
+	for (y = 0; y < 256; y++)
+	{
+		for (x = 0; x < 256; x++)
+		{
+			const unsigned char *p = src + (y * 256 + x) * 4, *q = out + (y * 256 + x) * 4;
+
+			bad_alpha += q[3] != y;
+			for (k = 0; k < 3 && y > 0; k++)
+			{
+				if (p[k] >= y)
+				{
+					bad_big += q[k] != 255 && y != 255;
+					bad_color += y == 255 && q[k] != p[k];
+				}
+				else
+				{
+					bad_color += 2 * abs(q[k] * y - p[k] * 255) > y;
+				}
+			}
+		}
+	}
+	CHECK(bad_alpha == 0, "premultiplied: %d alphas changed", bad_alpha);
+	CHECK(bad_color == 0, "premultiplied: %d colours are not the nearest", bad_color);
+	CHECK(bad_big == 0, "premultiplied: %d colours larger than their alpha are not 255", bad_big);
+}
+
+/*
+ * A premultiplied texel of alpha 0 has lost its colour. It takes a visible
+ * neighbour's, in the order of R_Convert8to32 for palette index 255: above,
+ * below, left, right, else black; its alpha stays 0. A straight texel keeps
+ * the colour the file gives it.
+ */
+static void
+test_transparent(void)
+{
+	/* A to D are opaque greys, '.' has alpha 0 */
+	static const struct
+	{
+		const char *what, *in, *want;
+		int w, h;
+	} c[] = {
+		{"above before below", "AAA" "B.C" "DDD", "AAA" "BAC" "DDD", 3, 3},
+		{"below before left", "A.B" "CDC", "ADB" "CDC", 3, 2},
+		{"left before right", "AB." "CD.", "ABB" "CDD", 3, 2},
+		{"right", ".A", "AA", 2, 1},
+		{"none", "...", "000", 3, 1},
+		{"no neighbour's neighbour", "A...", "AA00", 4, 1},
+		{"one texel", ".", "0", 1, 1},
+		/* R_Convert8to32 tests i > width: the first texel of row 1 passes over the one above */
+		{"the first of row 1", "AB" ".C", "AB" "BC", 2, 2},
+	};
+	size_t i, k;
+
+	for (i = 0; i < sizeof(c) / sizeof(c[0]); i++)
+	{
+		unsigned char src[64], out[64];
+		size_t n = (size_t)c[i].w * c[i].h;
+		imgdec_layout_t l;
+		int bad = 0;
+
+		for (k = 0; k < n; k++)
+		{
+			int t = c[i].in[k];
+
+			memset(src + k * 4, t == '.' ? 0 : t, 3);
+			src[k * 4 + 3] = t == '.' ? 0 : 255;
+		}
+
+		memset(&l, 0, sizeof(l));
+		l.width = (size_t)c[i].w;
+		l.height = (size_t)c[i].h;
+		l.bits_per_component = 8;
+		l.bits_per_pixel = 32;
+		l.bytes_per_row = l.width * 4;
+		l.colors = 3;
+		l.alpha = IMGDEC_ALPHA_PREMUL_LAST;
+		CHECK(IMGDEC_ToRGBA(&l, src, n * 4, out, n * 4) == IMGDEC_OK, "transparent, %s: refused", c[i].what);
+		for (k = 0; k < n; k++)
+		{
+			int t = c[i].want[k] == '0' ? 0 : c[i].want[k];
+
+			bad += out[k * 4] != t || out[k * 4 + 1] != t || out[k * 4 + 2] != t ||
+				out[k * 4 + 3] != src[k * 4 + 3];
+		}
+		CHECK(bad == 0, "transparent, %s: %d texels are wrong", c[i].what, bad);
+
+		l.alpha = IMGDEC_ALPHA_LAST;
+		CHECK(IMGDEC_ToRGBA(&l, src, n * 4, out, n * 4) == IMGDEC_OK && !memcmp(out, src, n * 4),
+			"transparent, %s: a straight layout changed", c[i].what);
+	}
+}
+
+#ifdef __APPLE__
+/*
+ * CGImages of the layouts, through IMGDEC_LayoutOf and IMGDEC_ToRGBA as a
+ * decoded file goes: the 4x4 image that was measured on iOS (FIX563), its
+ * bytes put in each order. The rest of the table is refused.
+ */
+static const unsigned char measured[16] = {200, 100, 50, 255, 200, 100, 50, 128, 200, 100, 50, 0, 10, 20, 30, 255};
+
+static void
+test_cgimages(void)
+{
+	static const struct
+	{
+		const char *what;
+		uint32_t info;
+		int bits, bpp;	/* a component's bits, a pixel's */
+		int first, little;	/* alpha first; the bytes of a word reversed */
+		int ok;
+	} c[] = {
+		{"premultiplied RGBA", kCGImageAlphaPremultipliedLast, 8, 32, 0, 0, 1},
+		{"premultiplied RGBA, 32-bit big", kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big, 8, 32, 0, 0, 1},
+		{"premultiplied BGRA", kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little, 8, 32, 1, 1, 1},
+		{"premultiplied ARGB", kCGImageAlphaPremultipliedFirst, 8, 32, 1, 0, 1},
+		{"premultiplied ABGR", kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Little, 8, 32, 0, 1, 1},
+		{"RGBA", kCGImageAlphaLast, 8, 32, 0, 0, 1},
+		{"BGRA", kCGImageAlphaFirst | kCGBitmapByteOrder32Little, 8, 32, 1, 1, 1},
+		{"RGBX", kCGImageAlphaNoneSkipLast, 8, 32, 0, 0, 1},
+		{"BGRX", kCGImageAlphaNoneSkipFirst | kCGBitmapByteOrder32Little, 8, 32, 1, 1, 1},
+		{"premultiplied RGBA, 16-bit", kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder16Little, 16, 64, 0, 1, 1},
+		{"premultiplied RGBA, half floats", kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder16Little |
+			kCGBitmapFloatComponents, 16, 64, 0, 1, 0},
+		{"premultiplied RGBA, floats", kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Little |
+			kCGBitmapFloatComponents, 32, 128, 0, 1, 0},
+		{"RGB555", kCGImageAlphaNoneSkipFirst | kCGBitmapByteOrder16Little, 5, 16, 1, 1, 0},
+	};
+	CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+	size_t i;
+
+	for (i = 0; i < sizeof(c) / sizeof(c[0]); i++)
+	{
+		uint32_t a = c[i].info & kCGBitmapAlphaInfoMask;
+		int premul = a == kCGImageAlphaPremultipliedLast || a == kCGImageAlphaPremultipliedFirst;
+		int skip = a == kCGImageAlphaNoneSkipLast || a == kCGImageAlphaNoneSkipFirst;
+		size_t pixel = (size_t)c[i].bpp / 8, word = c[i].bits == 16 ? 2 : 4, k, n;
+		unsigned char src[4 * 4 * 16] = {0}, want[4 * 4 * 4], out[4 * 4 * 4], palette[256 * 3];
+		CFDataRef d, decoded;
+		CGDataProviderRef dp;
+		CGImageRef image;
+		imgdec_layout_t l;
+		imgdec_result_t r;
+
+		for (k = 0; k < 16; k++)
+		{
+			unsigned char t[4], s[16];
+
+			memcpy(t, measured + k % 4 * 4, 4);
+			memcpy(want + k * 4, t, 4);
+			if (skip)
+			{
+				want[k * 4 + 3] = 255;
+			}
+			if (premul)
+			{
+				for (n = 0; n < 3; n++)
+				{
+					t[n] = (unsigned char)((t[n] * t[3] + 127) / 255);
+				}
+				/* 100 of 128 is 199.2; the transparent texel takes the colour at its left */
+				if (k % 4 == 1 || k % 4 == 2)
+				{
+					want[k * 4] = 199;
+				}
+			}
+
+			/* 8 or 16 bits a channel, alpha first or last, then the words reversed */
+			for (n = 0; n < 4 && c[i].ok; n++)
+			{
+				unsigned char v = t[c[i].first ? (n + 3) % 4 : n];
+
+				memset(s + n * pixel / 4, v, pixel / 4);
+			}
+			for (n = 0; n < pixel && c[i].ok; n++)
+			{
+				src[k * pixel + n] = s[c[i].little ? n - n % word + word - 1 - n % word : n];
+			}
+		}
+
+		d = CFDataCreate(NULL, src, (CFIndex)(16 * pixel));
+		dp = CGDataProviderCreateWithCFData(d);
+		image = CGImageCreate(4, 4, (size_t)c[i].bits, (size_t)c[i].bpp, 4 * pixel, space, c[i].info, dp,
+			NULL, false, kCGRenderingIntentDefault);
+		CHECK(image != NULL, "cgimage %s: CoreGraphics makes none", c[i].what);
+		if (image)
+		{
+			r = IMGDEC_LayoutOf(image, &l, palette);
+			if (r == IMGDEC_OK)
+			{
+				decoded = CGDataProviderCopyData(CGImageGetDataProvider(image));
+				r = IMGDEC_ToRGBA(&l, CFDataGetBytePtr(decoded), (size_t)CFDataGetLength(decoded),
+					out, sizeof(out));
+				CFRelease(decoded);
+			}
+			CHECK(r == (c[i].ok ? IMGDEC_OK : IMGDEC_ERR_LAYOUT), "cgimage %s: returned %d (%s)",
+				c[i].what, (int)r, IMGDEC_ResultString(r));
+			CHECK(r != IMGDEC_OK || !memcmp(out, want, sizeof(out)), "cgimage %s: wrong pixels: "
+				"%u %u %u %u, %u %u %u %u, %u %u %u %u", c[i].what, out[0], out[1], out[2], out[3],
+				out[4], out[5], out[6], out[7], out[8], out[9], out[10], out[11]);
+			CGImageRelease(image);
+		}
+		CGDataProviderRelease(dp);
+		CFRelease(d);
+	}
+
+	CGColorSpaceRelease(space);
+}
+#endif
 
 /* ---------- decoding generated files ---------- */
 
@@ -1692,6 +1939,127 @@ build_cases(void)
 	}
 }
 
+#ifdef __APPLE__
+/*
+ * The one PNG that ImageIO hands on premultiplied on macOS too: Apple's
+ * own variant, a CgBI chunk first, then premultiplied BGRA in a deflate
+ * stream without zlib's header. The measured 4x4 image as such a file.
+ */
+static buf_t
+cgbi_file(void)
+{
+	static const unsigned char cgbi[4] = {0x50, 0x00, 0x20, 0x02};
+	static const unsigned char row[17] = {0, 50, 100, 200, 255, 25, 50, 100, 128, 0, 0, 0, 0, 30, 20, 10, 255};
+	static const unsigned char ihdr[13] = {0, 0, 0, 4, 0, 0, 0, 4, 8, 6, 0, 0, 0};
+	buf_t b = {0}, z = {0};
+	int y;
+
+	put(&b, "\x89PNG\r\n\x1a\n", 8);
+	png_chunk(&b, "CgBI", cgbi, sizeof(cgbi));
+	png_chunk(&b, "IHDR", ihdr, sizeof(ihdr));
+	put8(&z, 1);
+	put16le(&z, 4 * sizeof(row));
+	put16le(&z, ~(unsigned)(4 * sizeof(row)) & 0xffff);
+	for (y = 0; y < 4; y++)
+	{
+		put(&z, row, sizeof(row));
+	}
+	png_chunk(&b, "IDAT", z.p, z.n);
+	png_chunk(&b, "IEND", NULL, 0);
+	free(z.p);
+	return b;
+}
+
+/* what ImageIO hands on for a file */
+static CGImageRef
+image_of(const buf_t *b)
+{
+	CFDataRef d = CFDataCreate(NULL, b->p, (CFIndex)b->n);
+	CGImageSourceRef s = CGImageSourceCreateWithData(d, NULL);
+	CGImageRef image = s ? CGImageSourceCreateImageAtIndex(s, 0, NULL) : NULL;
+
+	if (s)
+	{
+		CFRelease(s);
+	}
+	CFRelease(d);
+	return image;
+}
+
+/*
+ * A refused layout names itself, so that a system with an unknown one
+ * says which (FIX563); a TGA refused by its header after it does not
+ * carry the numbers of the image before.
+ */
+static void
+test_layout_text(void)
+{
+	static const char plain[] = "a pixel layout that is not converted";
+	static const unsigned char tc15[] = {0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 1, 0, 15, 0x20,
+		0x34, 0x12, 0xff, 0x7f};
+	buf_t j = encode_cmyk(16, 16), t = bytes_buf(tc15, sizeof(tc15));
+	CGImageRef image = image_of(&j);
+	char want[192];
+
+	CHECK(image != NULL, "layout text: ImageIO decodes no CMYK JPEG");
+	if (image)
+	{
+		snprintf(want, sizeof(want), "%s (alpha info %u, bitmap info 0x%x, %zu of %zu bits, "
+			"%zu bytes per row, colour model %d)", plain, (unsigned)CGImageGetAlphaInfo(image),
+			(unsigned)CGImageGetBitmapInfo(image), CGImageGetBitsPerComponent(image),
+			CGImageGetBitsPerPixel(image), CGImageGetBytesPerRow(image),
+			(int)CGColorSpaceGetModel(CGImageGetColorSpace(image)));
+		expect_refused("layout text: jpeg cmyk", &j, j.n, "jpg", IMGDEC_ERR_LAYOUT);
+		CHECK(!strcmp(IMGDEC_ResultString(IMGDEC_ERR_LAYOUT), want), "layout text: \"%s\", want \"%s\"",
+			IMGDEC_ResultString(IMGDEC_ERR_LAYOUT), want);
+		CGImageRelease(image);
+	}
+
+	expect_refused("layout text: tga 15-bit", &t, t.n, "tga", IMGDEC_ERR_LAYOUT);
+	CHECK(!strcmp(IMGDEC_ResultString(IMGDEC_ERR_LAYOUT), plain), "layout text: \"%s\" after a TGA",
+		IMGDEC_ResultString(IMGDEC_ERR_LAYOUT));
+
+	free(j.p);
+	free(t.p);
+}
+#endif
+
+#ifdef __APPLE__
+/*
+ * A file that ImageIO hands on premultiplied, through IMGDEC_Decode: the
+ * path an ordinary PNG with alpha takes on iOS.
+ */
+static void
+test_premultiplied_file(void)
+{
+	static const unsigned char want[16] = {200, 100, 50, 255, 199, 100, 50, 128, 199, 100, 50, 0, 10, 20, 30, 255};
+	unsigned char rows[4 * 4 * 4];
+	buf_t b = cgbi_file();
+	CGImageRef image = image_of(&b);
+	int y;
+
+	for (y = 0; y < 4; y++)
+	{
+		memcpy(rows + y * 16, want, 16);
+	}
+
+	/* another system's ImageIO may undo the alpha itself: then this file shows nothing */
+	if (image && CGImageGetAlphaInfo(image) != kCGImageAlphaPremultipliedLast &&
+		CGImageGetAlphaInfo(image) != kCGImageAlphaPremultipliedFirst)
+	{
+		printf("imgdecode_test: note: this ImageIO gives a CgBI PNG as alpha info %u, not premultiplied\n",
+			(unsigned)CGImageGetAlphaInfo(image));
+	}
+	else
+	{
+		expect_image("png premultiplied by ImageIO", &b, "png", rows, 4, 4, 0);
+	}
+
+	CGImageRelease(image);
+	free(b.p);
+}
+#endif
+
 static void
 run_cases(void)
 {
@@ -1806,6 +2174,10 @@ main(int argc, char **argv)
 		{
 			run_cases();
 			test_encode_png();
+#ifdef __APPLE__
+			test_cgimages();
+			test_premultiplied_file();
+#endif
 		}
 		free_cases();
 		printf("imgdecode_test: %d loops of %d cases, %d checks, %d failed\n",
@@ -1824,8 +2196,17 @@ main(int argc, char **argv)
 	test_pixel_bytes();
 	test_result_strings();
 	test_to_rgba();
+	test_premultiplied();
+	test_transparent();
+#ifdef __APPLE__
+	test_cgimages();
+#endif
 	test_encode_png();
 	run_cases();
+#ifdef __APPLE__
+	test_layout_text();
+	test_premultiplied_file();
+#endif
 	free_cases();
 
 	printf("imgdecode_test: %d cases, %d checks, %d failed\n", ncases, checks, failures);
