@@ -34,6 +34,7 @@
 #include "test.h"
 #include "stub_client.h"
 #include "../../src/client/header/upscale.h"
+#include "../../src/client/menu/header/optsearch.h"
 #include "../../src/client/menu/header/vidrules.h"
 #include "../../src/client/refresh/metal/common/rm_fx_fallback.h"
 #include "../../src/client/refresh/metal/common/rm_pres_table.h"
@@ -1883,8 +1884,7 @@ TEST(vidapply_an_item_over_a_servers_value_and_back)
 	gs_teardown();
 }
 
-/* the optimizer's run, from its page and from "fit 3D resolution": the pages close with a change that restarts the
-   renderer in the frame the run begins in. As in CL_Frame, the loading plaque's frame is the old renderer's. */
+/* a play of the demo. As in CL_Frame, the loading plaque's frame is the old renderer's. */
 static int gs_plays;
 
 static void
@@ -1898,55 +1898,6 @@ static int
 gs_there(const char *demo)
 {
 	return 1;
-}
-
-TEST(vidapply_an_optimizer_run_outlives_the_restart)
-{
-	for (int fit = 0; fit < 2; fit++)
-	{
-		for (int change = 0; change < 2; change++)
-		{
-			const char *last = fit ? "fit 3D resolution" : "run";
-
-			gs_open("metal");
-			gs_leave();
-			Optimize_Init();
-			Optimize_SetHooks(gs_play, gs_there);
-			RTPreset_SetDir(t_tmpdir());
-			for (int i = 0; fit && i < VidRules_GfxNum(); i++)
-			{
-				const char *v = gs_value(VIDGFX_BALANCED, i);	/* below full size: there are sizes to time */
-
-				Cvar_Set(VidRules_GfxRow(i)->cvar, v ? v : "0");
-			}
-			M_Menu_Video_f();
-			if (change)
-			{
-				gs_step("brightness", 1);
-			}
-			if (!fit)
-			{
-				gs_item(GS_ADV, true);
-			}
-			gs_item(fit ? GS_MFX : "optimizer...", true);
-			gs_item(last, true);
-			gs_item(fit ? last : "run: ends the game", true);
-			gs_close(&s_video_menu);
-			gs_plays = 0;
-			gs_frame();
-			T_EQ_INT(gs_restarts, change);
-			T_EQ_INT(gs_plays, !change);	/* not in the frame of the restart, which would load the old level again */
-			gs_frame();
-			T_EQ_INT(gs_plays, 1);
-			Cvar_Set("metal_presented", change ? "1" : "4001");	/* the frame after */
-			gs_frame();
-			T_EQ_INT(Optimize_Running(), 1);
-			Cmd_ExecuteString("optimize cancel");
-		}
-	}
-	Optimize_SetHooks(NULL, NULL);
-	RTPreset_SetDir(NULL);
-	gs_teardown();
 }
 
 /* TASK374: "measure speed" right after an item that restarts the renderer: that restart first, with the player's
@@ -1980,6 +1931,8 @@ TEST(vidapply_a_measurement_waits_for_the_restart)
 		T_EQ_STR(Cvar_VariableString(rows[i].cvar), want);
 		gs_frame();
 		T_EQ_INT(gs_plays, 1);
+		Cvar_Set("metal_presented", rows[i].item ? "1" : "4001");	/* the frame after */
+		gs_frame();
 		T_EQ_INT(Optimize_Running(), 1);
 		T_EQ_INT(s_said_due, 0);
 		T_EQ_STR(gs_said, "");
@@ -4289,8 +4242,8 @@ TEST(gfxleave_vid_preset_not_where_the_row_is_grey)
 	gs_custom_end();
 }
 
-/* a page opened from the video page builds on the preset: what is changed there stands, "fit 3D resolution" is live, and
-   "go back to" brings the values from before the first preset */
+/* a page opened from the video page builds on the preset: what is changed there stands, and "go back to"
+   brings the values from before the first preset */
 TEST(gfxleave_a_page_builds_on_it)
 {
 	gs_custom(0);
@@ -4309,7 +4262,6 @@ TEST(gfxleave_a_page_builds_on_it)
 	M_Menu_Video_f();
 	gs_choose(VIDGFX_QUALITY);
 	gs_item(GS_MFX, true);
-	T_CHECK(!(gs_item("fit 3D resolution", false)->flags & QMF_GRAYED));
 	gs_leave();
 	gs_item("go back to", true);
 	gs_frame();
@@ -5352,7 +5304,6 @@ TEST(gfxleave_a_preset_that_another_library_runs_after_is_put_back_and_said)
 			T_CHECK(strstr(gs_said, "did not start") && strstr(gs_said, "\ngraphics preset"));
 			if (way == 7)
 			{
-				T_CHECK(gs_item("fit 3D resolution", false)->flags & QMF_GRAYED);
 				gs_leave();
 				T_CHECK(gs_item("go back to", false)->flags & QMF_GRAYED);
 			}
@@ -6393,48 +6344,6 @@ TEST(gfx_apply_takes_no_preset_a_server_wrote)
 	gs_teardown();
 }
 
-/* the page of the preset's actions, its item name selected; what that queued */
-static const char *
-gs_action(const char *name)
-{
-	static char text[256];
-	int n;
-
-	M_Menu_Video_f();
-	if (!strcmp(name, "fit 3D resolution"))
-	{
-		gs_item(GS_MFX, true);
-	}
-	SZ_Clear(&cmd_text);
-	gs_item(name, true);
-	gs_item(name, true);   /* "fit" starts at its second select */
-	n = Q_min(cmd_text.cursize, (int)sizeof(text) - 1);
-	memcpy(text, cmd_text.data, n);
-	text[n] = '\0';
-	SZ_Clear(&cmd_text);
-	return text;
-}
-
-/* "fit 3D resolution" does not touch the player's rank, nor a server's: the game may end before the run has begun (TASK379) */
-TEST(gfx_fit_leaves_the_rank_alone)
-{
-	gs_running(VIDGFX_BALANCED);
-	Cvar_Get("optimize_rank", "rt", CVAR_ARCHIVE);
-	gs_line(false, "set optimize_rank x\n");
-	gs_set(false, "optimize_rank", "hdr");
-	T_EQ_STR(gs_action("fit 3D resolution"), "optimize run fitted\n");
-	T_EQ_STR(Cvar_VariableString("optimize_rank"), "hdr");
-	T_EQ_STR(gs_saved("optimize_rank"), "hdr");
-
-	gs_set(true, "optimize_rank", "upscale");
-	T_EQ_STR(gs_action("fit 3D resolution"), "optimize run fitted\n");
-	T_EQ_STR(Cvar_VariableString("optimize_rank"), "upscale");
-	T_CHECK(Cvar_ServerWrote("optimize_rank"));
-	T_EQ_STR(Cvar_ServerReplaced("optimize_rank"), "hdr");
-	gs_line(false, "set optimize_rank rt\n");
-	gs_teardown();
-}
-
 /* the import takes no path with a control character in it, wherever it is; a path without one it does */
 TEST(gfx_import_refuses_a_control_character)
 {
@@ -6622,7 +6531,7 @@ TEST(vidapply_ray_traced_over_a_servers_value)
 /* FIX439: each preset on a GPU with the spatial scaler alone and on one with none, with ray tracing and without, left and
    opened again after the renderer's fallback: it reads its name, though two of them are the same look then, the line
    under it says what the GPU lacks and fits, a server's spelling of it is the player's again with
-   "apply", the restart is only for what changes, and "fit 3D resolution" is live where there is a size to time */
+   "apply", and the restart is only for what changes */
 TEST(gfxleave_a_preset_without_the_temporal_scaler)
 {
 	for (int n = 0; n < VIDGFX_COUNT * 4; n++)
@@ -6654,10 +6563,6 @@ TEST(gfxleave_a_preset_without_the_temporal_scaler)
 		gs_set(true, "r_metalfx", enhanced ? "1.0" : "0.0");
 		gs_item("apply", true);
 		T_EQ_STR(gs_saved("r_metalfx"), enhanced ? "1" : "0");
-		M_Menu_Video_f();
-		T_EQ_STR(s_gfx_fit.generic.statusbar, (n & 2) ? "this GPU has no MetalFX" :
-			enhanced ? "ENDS the game; times the sizes" : "this preset draws at full size");
-		T_EQ_INT((s_gfx_fit.generic.flags & QMF_GRAYED) != 0, !enhanced);
 	}
 	Cvar_Set("r_rt_available", "1");
 	Cvar_Set("r_metalfx_modes", "15");
@@ -8762,7 +8667,7 @@ static const struct { const char *item, *why; vidplat_t only; } gs_no_rows[] = {
 	{ "graphics preset", "waits until the page is left or Enter: vidpage_a_preset_shown_beside_the_page_and_a_servers_line, the gfxleave_ and gfx_ tests" },
 	{ "go back to", "grey without a preset: vidpage_go_back_to_and_a_servers_line" },
 	{ "resolution", "waits for \"apply\"" }, { "fullscreen", "waits for \"apply\"" },
-	{ "apply", "writes as every page closes" }, { "measure speed", "a run" }, { "fit 3D resolution", "a run" },
+	{ "apply", "writes as every page closes" }, { "measure speed", "a run" },
 	{ "copy size", "for the next run, in no setting" }, { "write again", "for the next run, in no setting" },
 	{ "scale2x", "a run" }, { "MetalFX spatial", "a run" }, { "VideoToolbox ML", "a run" },
 	{ "re-release pak0", "the text for \"import models\"" }, { "import models", "a run" },
@@ -8770,8 +8675,6 @@ static const struct { const char *item, *why; vidplat_t only; } gs_no_rows[] = {
 	{ "set name", "the text for the commands beside it" }, { "save set", "writes a file" },
 	{ "load set", "a command, whose settings are a file's: vidpage_a_set_and_a_result_and_a_servers_line" },
 	{ "set as B", "a command, for side B" },
-	{ "target", "a text that \"run\" writes as every page closes" },
-	{ "run", "a run" }, { "cancel", "a command" }, { "see the result", "a page" }, { "save the result", "writes a file" },
 };
 static int gs_no_seen[ARRLEN(gs_no_rows)];
 
@@ -8803,7 +8706,7 @@ gs_walk_open(vidplat_t platform)
 	const char *const hdr = gs_walk_hdr ? "1" : "0";
 	static const char *const own[][2] = {
 		{ "fov", "90" }, { "cl_showfps", "0" }, { "metal_hud", "0" }, { "r_hdr_peak", "4" }, { "gl_texturemode", "GL_LINEAR" },
-		{ "optimize_rank", "rt resolution hdr upscale denoise presentation" }, { "optimize_state", "0" },
+		{ "optimize_state", "0" },
 		{ "r_presentation", "0" }, { "r_rt_denoiser", "1" }, { "r_rt_ab", "" }
 	};
 
@@ -8986,7 +8889,7 @@ TEST(vidpage_every_row_keeps_the_players_choice)
 		const vidplat_t plat = gs_plats[t / 2];
 		const int num = gs_walk_pages(plat, pages);
 
-		T_EQ_INT(num, (plat == VIDPLAT_MAC || plat == VIDPLAT_IOS) ? 8 : 7);	/* no page "HDR" */
+		T_EQ_INT(num, (plat == VIDPLAT_MAC || plat == VIDPLAT_IOS) ? 7 : 6);	/* no page "HDR" */
 		for (int p = 0; p < num; p++)
 		{
 			for (int i = 0, items = 1; i < items; i++)
@@ -9516,14 +9419,6 @@ TEST(vidpage_the_manual_names_its_rows)
 			}
 		}
 		T_CHECK(strstr(text, va("\"%s\"", s_adv_menu.title)) && strstr(text, "\"HDR\"") && strstr(text, "\"MetalFX\""));
-		for (int i = 0; i < VIDOPT_COUNT; i++)
-		{
-			if (!strstr(text, va("\"%s\"", VidRules_OptimizeLabel(i))))
-			{
-				t_fail(__FILE__, __LINE__, "doc/040_cvarlist.md does not name the optimizer's row \"%s\"", VidRules_OptimizeLabel(i));
-			}
-		}
-		T_CHECK(strstr(text, "\"Optimizer\"") && strstr(text, "\"Optimizer result\""));
 	}
 	T_CHECK(rows > 50);
 	free(text);
@@ -9584,7 +9479,7 @@ TEST(vidpage_save_set_holds_the_own_values_under_a_servers)
 /*
  * TASK410: the settings optimizer's search is gone. What a player has of it when they update: its settings and the result
  * they kept in config.cfg, and the sets that it saved. The texts are as the last build that had the search wrote them:
- * "fitted" is what "fit 3D resolution" found under Balanced, "before-optimize" what was in force before that run.
+ * "fitted" is what a search for the size of the view alone found under Balanced, "before-optimize" what was in force before that run.
  */
 #define GS_SEARCHED(scale) "// rt preset: Portmanbeau Quake II 1.0.0, 2026-12-30 15:37\n" \
 	"set r_rt_shadows \"1\"\nset r_rt_sun \"1\"\nset r_rt_ao \"1\"\nset r_rt_water \"1\"\nset r_rt_gunshadow \"0\"\n" \

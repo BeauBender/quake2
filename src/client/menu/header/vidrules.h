@@ -87,7 +87,7 @@ typedef enum
 	PLATITEM_TOUCH,	/* touch controls, their size, left-handed */
 	PLATITEM_ADDRESSBOOK,	/* the address book, typed */
 	PLATITEM_FILESCALERS,	/* MetalFX and VideoToolbox as makers of texture files */
-	PLATITEM_HDR,	/* HDR and its peak, and HDR as a thing the optimizer ranks */
+	PLATITEM_HDR,	/* HDR and its peak */
 	PLATITEM_TEMPORAL,	/* the scalers "temporal" and "denoised", the denoiser "MetalFX", and "denoising" as a rank */
 	PLATITEM_EMPTYBAR,	/* the black bar where no help line is */
 	PLATITEM_COUNT
@@ -257,8 +257,7 @@ int VidRules_PresentationIndex(float value);
  * r_rt_available 0); Ray traced "needs the MetalFX temporal scaler" on a
  * GPU without it (modemask, VidRules_ModeMask's; 0 is a mask not
  * published yet, which greys nothing). An unknown mode is greyed. The
- * presets (VidRules_GfxFit) and the optimizer's presentation row
- * (vidopt_in_t's pres_why) ask this rule too.
+ * presets (VidRules_GfxFit) ask this rule too.
  */
 vidrule_t VidRules_PresentationMode(int mode, const char *renderer, int available, int modemask);
 
@@ -543,80 +542,6 @@ typedef struct
 	char bname[VIDPRESET_MAXNAME + 1];
 	char bvals[RTPRESET_MAXROWS][RTPRESET_MAXVALUE];
 } rtpreset_state_t;
-
-/*
- * The settings optimizer's screen (TASK204; docs/plans/settings-optimizer.md),
- * behind "Video: advanced". Twelve items, always shown, each live or greyed
- * with its reason, never hidden (the house rule above, and the item count
- * is the same whatever runs and whatever it can do). The first six are the
- * priorities, numbered as optsearch.h's optpri_t (videomenu.c asserts it);
- * a priority's row is a choice of its place in optimize_rank, 1st to 6th,
- * or "off" (not turned).
- *
- * The rule reads only what vidopt_in_t gives it: the capabilities
- * (rt_available is r_rt_available, modemask is VidRules_ModeMask of
- * r_metalfx_modes, hdr_why is NULL where VidRules_Hdr enables "HDR" and its
- * reason else, pres_why likewise NULL where the presentation in use can be
- * chosen and VidRules_PresentationMode's reason else), target_err and
- * name_err (NULL when the target and the preset name parse, else why not),
- * running (Optimize_Running), have_result (Optimize_HasResult: the last
- * run that started found one, on B or not) and have_ended (TASK332: a run
- * has ended, so "see the result" opens its result screen).
- * Another renderer greys every item with "the optimizer turns the Metal
- * renderer's settings". Run is greyed while a run is on and by a bad
- * target or name; cancel while none is on; "see the result" and "save the
- * result" while a run is on ("a run is on"); save until a result exists,
- * and see until a run has ended (any end: met, not met, failed, cancelled
- * or refused, TASK332); save also by a bad name.
- */
-typedef enum
-{
-	VIDOPT_RESOLUTION,
-	VIDOPT_RT,
-	VIDOPT_HDR,
-	VIDOPT_UPSCALE,
-	VIDOPT_DENOISE,
-	VIDOPT_PRESENTATION,
-	VIDOPT_TARGET,
-	VIDOPT_NAME,
-	VIDOPT_RUN,
-	VIDOPT_CANCEL,
-	VIDOPT_REVIEW,
-	VIDOPT_SAVE,
-	VIDOPT_COUNT
-} vidopt_t;
-
-#define VIDOPT_NPRI 6   /* the priorities: the first VIDOPT_NPRI items */
-
-/* the warning after the first select of "run" and of "fit 3D resolution" (videomenu.c), at most VIDRULE_MAXTEXT letters:
-   what ends, and what to press. That a run times the player's own settings too (TASK338) is in the help line of "run" */
-#define VIDOPT_ARMED "ENDS the game: select again to start"
-
-typedef struct
-{
-	int rt_available;
-	int modemask;
-	const char *hdr_why;
-	const char *pres_why;
-	const char *target_err;
-	const char *name_err;
-	int running;
-	int have_result;
-	int have_ended;   /* TASK332: a run has ended (or was refused), so its result screen has something to show */
-} vidopt_in_t;
-
-int VidRules_OptimizeNum(void);
-/* the item's label, NULL out of range */
-const char *VidRules_OptimizeLabel(int item);
-vidrule_t VidRules_Optimize(vidopt_t item, const char *renderer, const vidopt_in_t *in);
-/*
- * Moves priority pri to place to of the ranked ones (rank[0..*n-1], highest
- * first), or out of them for to == VIDOPT_NPRI ("off"); a place past the
- * ranked ones is the end, the others keep their order. 0 and nothing
- * changed for a priority out of 0 to VIDOPT_NPRI - 1 or a place out of 0
- * to VIDOPT_NPRI.
- */
-int VidRules_OptimizeMove(int rank[VIDOPT_NPRI], int *n, int pri, int to);
 
 int RTPreset_PublishSet(const char *label, const char *const *names, const char *const *vals, int n);
 /* TASK332: rt_preset load of preset name, but only the given set's rows (the optimizer's keep: what B showed of

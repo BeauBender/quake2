@@ -101,20 +101,18 @@ static const tm_page_t tm_pages[] = {
 	{"s_video_menu", M_Menu_Video_f, {NULL}, "apply", true},
 	{"s_adv_menu", M_Menu_Video_f, {"advanced..."}, NULL, true},
 	{"s_rt_menu", M_Menu_Video_f, {"ray tracing..."}, NULL, true},
-	{"s_opt_menu", M_Menu_Video_f, {"advanced...", "optimizer..."}, "run", true},	/* 11 */
+	{"s_hdr_menu", M_Menu_Video_f, {"HDR..."}, NULL, true},	/* 11 */
 	{"s_mousekeys_menu", M_Menu_Options_f, {"mouse speed..."}},
 	{"s_touch_menu", M_Menu_Options_f, {"touch controls..."}},
 	{"s_mfx_menu", M_Menu_Video_f, {"MetalFX..."}, NULL, true},	/* 14 */
 	{"s_tex_menu", M_Menu_Video_f, {"fine textures..."}, NULL, true},
 	{"s_amounts_menu", M_Menu_Video_f, {"ray tracing...", "amounts..."}, NULL, true},	/* 16 */
-	{"s_hdr_menu", M_Menu_Video_f, {"HDR..."}, NULL, true},
 };
 
 /* pages of the table that tm_walk does not open, and rows of it that name something else than a cvar */
 static const char *const tm_other[] = {
 	"s_video_menu/s_gfx_restore",      /* gfx_restore_over_a_server_value_is_saved */
 	"s_video_menu/s_gfx_speed",        /* the command optimize */
-	"s_mfx_menu/s_gfx_fit",            /* the command optimize; gfx_fit_leaves_the_rank_alone */
 	"s_dmoptions_menu/",        /* dmflags: menu_the_deathmatch_flags_are_what_the_page_shows */
 	"s_keys_menu/", "s_multiplayer_keys_menu/", "s_controller_buttons_menu/",
 	/* bindings: tests/unit/test_keybind.c */
@@ -125,7 +123,7 @@ static const char *const tm_other[] = {
 	"s_options_menu/s_options_joy_box", /* writes what sdl3.c says, as the slider in its place does */
 	"s_tex_menu/s_upscale_",            /* the command upscale_textures */
 	"s_rt_menu/s_rt_defaults_action",   /* menu_reset_to_defaults_is_saved */
-	"s_optres_menu/", "s_adv_menu/s_tune_ab",   /* the command rt_ab */
+	"s_adv_menu/s_tune_ab",             /* the command rt_ab */
 	"s_startserver_menu/s_startserver_start_action",
 };
 
@@ -534,7 +532,7 @@ tm_leave(const tm_page_t *p, qboolean commit)
 
 		if (m_menudepth)
 		{
-			tm_key(K_ENTER);   /* "run" asks twice */
+			tm_key(K_ENTER);   /* "reset ray tracing" asks twice */
 		}
 
 		stub_video_restarts();
@@ -886,11 +884,8 @@ static const struct { const char *page, *items, *why; qboolean maybe; } tw_left[
 	{"video > fine textures... > scale2x", "|back|", "no setting"},
 	{"video > fine textures... > scale2x > start", "|back|", "no setting"},
 	{"video > advanced...", "|showing A|B is the default|set name|save set|load set|set as B|", "files of sets, and the command rt_ab"},
-	{"video > advanced... > optimizer...", "|set name|run|cancel|see the result|save the result|", "the command optimize"},
-	{"video > MetalFX...", "|fit 3D resolution|", "the command optimize"},
 	/* there only after some other tests */
 	{"game > mods...", "*", "the command game", true},
-	{"video > advanced... > optimizer... > see the result", "*", "the command optimize", true},
 };
 
 /* the differences that stand: the item, the setting, and what is saved beside a server's values */
@@ -1033,7 +1028,7 @@ tw_open(const tw_page_t *p)
 static void
 tw_leave(qboolean commit)
 {
-	static const char *const commits[] = {"apply", " begin", "run"};
+	static const char *const commits[] = {"apply", " begin"};
 	tm_page_t p = {""};
 
 	for (size_t i = 0; i < ARRLEN(commits) && commit && !p.commit; i++)
@@ -2624,51 +2619,6 @@ TEST(menu_no_key_saves_a_servers_odd_number)
 	}
 
 	T_CHECK(saves > 500);
-	tm_teardown();
-}
-
-/* the optimizer's target, left alone: "run" writes back what the page opened with, as whose it was then, whoever has
-   written the cvar while the page was open */
-TEST(menu_the_optimizers_target_keeps_its_owner)
-{
-	static const struct { qboolean servers; const char *opened; qboolean by; const char *since, *saved; } rows[] = {
-		{true, "30", false, "45", NULL},
-		{true, "30", true, NULL, NULL},
-		{false, "60", true, "30", "60"},
-		{false, "60", false, "45", "60"},
-	};
-	const tm_page_t *p = &tm_pages[11];
-
-	tm_setup();
-
-	for (size_t i = 0; i < ARRLEN(rows); i++)
-	{
-		const char *saved;
-
-		tm_reset("metal", "0");
-		tm_line(false, "set optimize_target 1\n");
-		tm_line(rows[i].servers, va("set optimize_target %s\n", rows[i].opened));
-		T_REQUIRE(tm_open(p));
-
-		if (rows[i].since)
-		{
-			tm_line(rows[i].by, va("set optimize_target %s\n", rows[i].since));
-		}
-
-		tm_leave(p, true);
-		T_EQ_STR(Cvar_VariableString("optimize_target"), rows[i].opened);
-		saved = tm_saved("optimize_target", true);
-		T_EQ_STR(saved ? saved : "(no line)", rows[i].saved ? rows[i].saved : "(no line)");
-	}
-
-	/* the running game's comes back as words of both, not as another server's own (FIX456) */
-	tm_reset("metal", "0");
-	tm_game("optimize_target", "30");
-	T_REQUIRE(tm_open(p));
-	tm_line(false, "set optimize_target 45\n");
-	tm_leave(p, true);
-	T_EQ_STR(Cvar_VariableString("optimize_target"), "30");
-	T_EQ_INT(Cvar_ServerWrote("optimize_target"), TEXT_BOTH);
 	tm_teardown();
 }
 

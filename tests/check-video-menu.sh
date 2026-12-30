@@ -219,8 +219,7 @@ awk '/^static char \*gamepadbtns\[\] =/, /^};/' src/client/cl_keyboard.c > "${tm
 if ! { $cc $sflags $inc $defs -I"${tmp:?}" -Wno-unused-parameter -Wno-sign-compare -DLAYOUTS="\"${layouts% }\"" -c \
 	-o "${tmp:?}/menukey_test.o" tests/menu/menukey_test.c &&
 	$cc -w -fno-builtin -c -o "${tmp:?}/menukey_stubs.o" tests/menu/menukey_stubs.c &&
-	$cc $sflags $inc $defs -Wno-unused-parameter -Wno-sign-compare -DM_Menu_Video_f=Video_Open \
-	-DM_Menu_OptimizeResult_f=Video_Result -c -o "${tmp:?}/menukey_video.o" src/client/menu/videomenu.c &&
+	$cc $sflags $inc $defs -Wno-unused-parameter -Wno-sign-compare -DM_Menu_Video_f=Video_Open -c -o "${tmp:?}/menukey_video.o" src/client/menu/videomenu.c &&
 	$cc $sflags $inc $defs -Wno-unused-parameter -Wno-sign-compare -o "${tmp:?}/menukey_test" \
 	"${tmp:?}/menukey_test.o" "${tmp:?}/menukey_stubs.o" "${tmp:?}/menukey_video.o" "${tmp:?}/menukey_scale.c" \
 	src/client/menu/qmenu.c src/client/keybind.c src/client/input/keypreset.c src/client/input/padmap.c \
