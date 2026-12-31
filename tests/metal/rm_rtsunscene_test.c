@@ -371,7 +371,6 @@ test_sky(void)
 	leaf_at(1, 0, 640);
 	slot.leafs[1].firstmarksurface = m_sky;
 	CHECK(no_sky(UP) == 1);         /* not in the set */
-	see(0, 1);
 	map_load("over2", 3);
 	leaf_at(1, 0, 640);
 	slot.leafs[1].firstmarksurface = m_sky;
@@ -546,6 +545,37 @@ test_bound(void)
 	CHECK(RM_RTSun_ViewNoWater() == 0);
 }
 
+/* the water's question: the second cluster, the cvars that end the visibility's word, and each contents that does */
+static void
+test_water(void)
+{
+	static const int odd[6] = { CONTENTS_WINDOW, CONTENTS_AUX, CONTENTS_LAVA, CONTENTS_SLIME, CONTENTS_WATER, CONTENTS_MIST };
+	int i;
+
+	start();
+	map_load("second", 4);
+	slot.leafs[1].firstmarksurface = m_warp;
+	r_viewcluster = r_viewcluster2 = 2;
+	CHECK(RM_RTSun_ViewNoWater() == 1);
+	c_novis.value = 1;
+	CHECK(RM_RTSun_ViewNoWater() == 0);
+	c_novis.value = 0;
+	c_lockpvs.value = 1;
+	CHECK(RM_RTSun_ViewNoWater() == 0);
+	c_lockpvs.value = 0;
+	r_viewcluster2 = 1;
+	CHECK(RM_RTSun_ViewNoWater() == 0);
+
+	for (i = 0; i < 6; i++)
+	{
+		map_load("odd", 3);
+		leaf_at(1, 0, 64);
+		slot.leafs[1].contents = odd[i];
+		CHECK(no_sky(UP) == 0);
+		CHECK(RM_RTSun_ViewNoWater() == 0);
+	}
+}
+
 int
 main(void)
 {
@@ -559,6 +589,7 @@ main(void)
 	test_sky();
 	test_entities();
 	test_bound();
+	test_water();
 
 	free(slot.leafs);
 	free(sees);

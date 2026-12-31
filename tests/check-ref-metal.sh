@@ -74,7 +74,7 @@
 #     tests/metal/rm_rtsun_test.c, the pure part of the sun and sky shadow
 #     (rm_rtsun.c and common/mtl_rtsun_math.h, RT4, TASK56),
 #     tests/metal/rm_rtsunscene_test.c, what the sun and the water ask the
-#     map (rm_rtsunscene.c whole, TASK420), with ten mutants it must fail,
+#     map (rm_rtsunscene.c whole, TASK420), with 18 mutants it must fail,
 #     tests/metal/rm_rtdir_test.c, the pure part of RT-primary's direct light
 #     (rm_rtdir.c and common/mtl_rtdir_math.h, TASK188; eight scratch mutants
 #     of the exposure fit in rm_rtdir.c must fail it; TASK189's sky light and
@@ -1114,6 +1114,14 @@ RM_RTSun_SkyBuild~work += (double)sun_sky_nlist * (double)m->numleafs;~
 RM_RTSun_SkyAsk~(f->cluster != l->cluster) &&~(f->cluster != l->cluster) && (y > 1) &&
 RM_RTSun_SkyAsk~y = rm_rtsun_swept(lo, hi, fs, SUN_SKY_ROOM);~y = (fs != NULL);
 RM_RTSun_NoSky~const int c = pass ? r_viewcluster2 : r_viewcluster;~const int c = r_viewcluster;
+RM_RTSun_ViewNoWater~const int c = pass ? r_viewcluster2 : r_viewcluster;~const int c = r_viewcluster;
+RM_RTSun_ViewNoWater~ || r_novis->value~
+RM_RTSun_ViewNoWater~ || r_lockpvs->value~
+RM_RTSun_SkyBuild~l->contents & SUN_SKY_ODD~l->contents & (SUN_SKY_ODD & ~CONTENTS_WINDOW)
+RM_RTSun_SkyBuild~l->contents & SUN_SKY_ODD~l->contents & (SUN_SKY_ODD & ~CONTENTS_AUX)
+RM_RTSun_SkyBuild~l->contents & SUN_SKY_ODD~l->contents & (SUN_SKY_ODD & ~CONTENTS_LAVA)
+RM_RTSun_SkyBuild~l->contents & SUN_SKY_ODD~l->contents & (SUN_SKY_ODD & ~CONTENTS_SLIME)
+RM_RTSun_SkyBuild~l->contents & SUN_SKY_ODD~l->contents & (SUN_SKY_ODD & ~CONTENTS_MIST)
 EOF
 	if [ "$mskip" != 1 ]; then
 	while IFS='~' read -r ss_fn ss_from ss_to; do

@@ -133,8 +133,9 @@ static int nowater;                     /* TASK420: this view can show no water 
  * that t_refl. The answer is the map's, not the compaction's count: a
  * mark of water behind the sky can still have listed a pixel. The blend
  * draws a pixel of the material water alone (rm_fragment_rtw_blend), and
- * such a view has none, so what either holds is not seen; every other
- * pixel is 0.
+ * such a view has none; every other pixel is 0. The forward pass
+ * (rm_fragment_rtw_trans) reads such a pixel for a translucent face only
+ * at the distance the old water had, and r_rt_water_show shows it.
  */
 static int refl_zero;
 static int rblur_zero;

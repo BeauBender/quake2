@@ -132,7 +132,8 @@ All are part of `tests/check-ref-metal.sh`, each with mutants that it must refus
 
 - `tests/metal/rm_rtsunscene_test.c` runs `rm_rtsunscene.c` whole on small maps: the first maps of two renderer starts, a large
   map followed by a small one under another sun, a sky or water face on a brush entity, the visibility set, the sweep, the
-  frustum, the second cluster, and each term of the bound.
+  frustum, the second cluster of the eye for the sun and for the water, the contents that end the data's sight, and each
+  term of the bound.
 - `tests/metal/rm_rtdenoise_test.c` holds the rules of the tiles that the kernels and the back end share
   (`common/mtl_rtd_math.h`): the bits, the filter over equal samples, the tiles a pixel's reach touches, which set of words is
   written and read, and when a history is left.
