@@ -430,7 +430,7 @@ rmb_rtao_temporal(const rm_rtt_view_t *t, unsigned long w, unsigned long h)
 			{
 				/* TASK417: the traced size's with it */
 				k = [rmb_library() newFunctionWithName:@"rm_rtao_denoise_lo"];
-				RMB_RTAO_SET(dlo_pipe, k ? [rmb_device newComputePipelineStateWithFunction:k error:&e] : nil);
+				RMB_RTAO_SET(dlo_pipe, k ? rmb_lap_pipe(__FILE__, k, &e) : nil);
 			}
 		}
 
