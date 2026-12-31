@@ -307,6 +307,7 @@ rmb_gbuf_stock_names(int which, NSString **vs, NSString **fs)
 			break;
 		case RM_PIPE_ALIAS:
 		case RM_PIPE_ALIAS_BLEND:
+		case RM_PIPE_ALIAS_GLOW:
 			*vs = @"rm_vertex_alias";
 			*fs = @"rm_fragment_world_color";
 			break;
@@ -351,6 +352,17 @@ rmb_gbuf_blend(int which, MTLRenderPipelineColorAttachmentDescriptor *c)
 		c.blendingEnabled = YES;
 		c.sourceRGBBlendFactor = MTLBlendFactorOne;
 		c.sourceAlphaBlendFactor = MTLBlendFactorOne;
+		c.destinationRGBBlendFactor = MTLBlendFactorOne;
+		c.destinationAlphaBlendFactor = MTLBlendFactorOne;
+		return 1;
+	}
+
+	if (which == RM_PIPE_ALIAS_GLOW)
+	{
+		/* TASK424: as rmb_new_pipe_3d blends it */
+		c.blendingEnabled = YES;
+		c.sourceRGBBlendFactor = MTLBlendFactorSourceAlpha;
+		c.sourceAlphaBlendFactor = MTLBlendFactorZero;
 		c.destinationRGBBlendFactor = MTLBlendFactorOne;
 		c.destinationAlphaBlendFactor = MTLBlendFactorOne;
 		return 1;

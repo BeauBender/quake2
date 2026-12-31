@@ -1265,6 +1265,24 @@ void rm_alias_lerp(int n, const unsigned char *v, const unsigned char *ov, int s
  * gl1_overbrightbits and the IR goggles.
  */
 int rm_alias_lit(int flags);
+
+/*
+ * TASK424: how strongly a model drawn from its MD5 shows its skin's glow
+ * picture, 0 to 1; 0 is no draw. look is 1 in a look that draws it
+ * (rm_pres_glow), value the switch r_md5_glow (0, a negative and no
+ * number are off, above 1 is 1). None under a shell, on a full-bright
+ * model (it is as bright as its picture already), on a see-through one
+ * and on a model the IR goggles draw red.
+ */
+float rm_alias_glow(int flags, int rdflags, int look, float value);
+
+/*
+ * The first nv vertices of a model's draw as its glow's draw takes them:
+ * the colour (strength, strength, strength, 1), which the glow picture is
+ * multiplied by (a traced model's tag in the alpha goes with it), the
+ * rest kept.
+ */
+void rm_alias_glow_verts(rm_avert_t *v, long nv, float strength);
 void rm_alias_shade(int flags, int rdflags, const float *point, float time, float overbright, float *shadelight);
 
 /* gl1's light level for the server from a colour (R_SetLightLevel, R_DrawAliasModel's weapon): 150 times the largest, 0 to 255 */
@@ -2196,6 +2214,7 @@ typedef enum
 	RM_PIPE_ALIAS_SHELL_ADD,    /* alias, untextured, blended GL_ONE, GL_ONE: the flash blobs (gl1_flashblend, N8) */
 	RM_PIPE_PARTICLE,       /* particle: the vertex colour, a smooth point's coverage on its alpha, blended (N9) */
 	RM_PIPE_WORLD_LIT,      /* world_lm with the dynamic lights for each pixel (r_pixel_dlights, TASK382) */
+	RM_PIPE_ALIAS_GLOW,     /* alias, the colour times the glow picture's texel, added by its alpha (GL_SRC_ALPHA, GL_ONE; TASK424) */
 	RM_PIPE_3D_COUNT
 } rm_pipe3d_t;
 
@@ -2390,6 +2409,7 @@ typedef struct
 	int add;                /* untextured: blended GL_ONE, GL_ONE instead (the flash blobs, N8) */
 	int stencil;            /* depth writes and gl1's stencil shadow test (RMB_DS_STENCIL_SHADOW, N8) */
 	int point;              /* untextured: the quads of gl1's GL_POINTS (rm_point_quads), blended, the particle pipeline (N9) */
+	int glow;               /* textured: added to what is there by the texel's alpha, no depth writes, drawn a little nearer (TASK424) */
 } rmb_alias_draw_t;
 
 /*
