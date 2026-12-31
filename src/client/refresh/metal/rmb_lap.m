@@ -766,11 +766,17 @@ rmb_fl_drawable(id<CAMetalDrawable> d)
 	}];
 }
 
-/* TASK416, measuring only: the generated picture of the frame, on a drawable of its own */
-void
-rmb_fl_drawable_gen(id<CAMetalDrawable> d)
+/* TASK416, measuring only: the record of the frame being drawn, and when a picture of record i was shown (gen: its generated one) */
+int
+rmb_fl_index(void)
 {
-	fl_frame_t *f = fl_now();
+	return fl_now() ? fl_n - 1 : -1;
+}
+
+void
+rmb_fl_shown_at(int i, int gen, id<CAMetalDrawable> d)
+{
+	fl_frame_t *f = (frames_on && fl && (i >= 0) && (i < FL_FRAMES)) ? &fl[i] : NULL;
 
 	if (!f || !d)
 	{
@@ -779,7 +785,7 @@ rmb_fl_drawable_gen(id<CAMetalDrawable> d)
 
 	[d addPresentedHandler:^(id<MTLDrawable> p) {
 		os_unfair_lock_lock(&fl_lock);
-		f->shown_gen = p.presentedTime;
+		*(gen ? &f->shown_gen : &f->shown) = p.presentedTime;
 		os_unfair_lock_unlock(&fl_lock);
 	}];
 }

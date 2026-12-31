@@ -119,7 +119,7 @@ rmb_fg_counts(unsigned long *generated, unsigned long *asked)
 
 /* a measuring build names here what tells it when picture i (0 generated, 1 the frame's own) of drawable d was shown */
 #ifndef RMB_FG_SHOWN
-#define RMB_FG_SHOWN(d, i) ((void)0)
+#define RMB_FG_SHOWN(d, i) rmb_fl_shown_at(fl_i, !(i), (d))   /* MEASURING ONLY */
 #endif
 
 #define RMB_FG_COLOR MTLPixelFormatBGRA8Unorm
@@ -567,6 +567,8 @@ rmb_fg_present(id<MTLCommandBuffer> cmd, id<MTLTexture> frame)
 		[blit copyFromTexture:frame toTexture:pt];
 		[blit endEncoding];
 	}
+
+	const int fl_i = rmb_fl_index();   /* MEASURING ONLY */
 
 	done = dispatch_semaphore_create(0);
 	slots = fg_slots;
