@@ -776,6 +776,7 @@ rmb_gbuf_open_raster(int clear)
 	}
 
 	rmb_gbuf_att_depth(rp, clear, 0, 0);
+	rmb_lap_next = "G-buffer";
 	enc = rmb_frame_open_pass(rp, 1, 0, 1);
 	raster_enc = enc;
 
@@ -798,6 +799,7 @@ rmb_gbuf_open_motion(int clear_motion, int clear_depth, int clear_stencil)
 	rmb_gbuf_att(rp, 1, t_motion, clear_motion);
 	rmb_gbuf_att_depth(rp, clear_depth, 1, clear_stencil);
 
+	rmb_lap_next = "forward pass after the light";
 	if (!rmb_frame_open_pass(rp, 1, 1, 1))
 	{
 		return 0;
@@ -887,6 +889,7 @@ rmb_gbuf_fx_open(rmb_rtfx_io_t *io)
 	MTLRenderPassDescriptor *rp = [MTLRenderPassDescriptor renderPassDescriptor];
 
 	rmb_gbuf_att_target(rp);
+	rmb_lap_next = "effects of a pass";
 	io->enc = rmb_frame_open_pass(rp, 0, 0, 0);
 	return io->enc != nil;
 }
@@ -938,6 +941,7 @@ rmb_gbuf_resolve(const rm_gb_resolve_t *r)
 		rm_rtfx_trace(&io);
 		lt = io.light;
 		rmb_gbuf_att_target(rp);
+		rmb_lap_next = "resolve of the light";
 		enc = rmb_frame_open_pass(rp, 0, 0, 0);
 
 		if (!enc)
@@ -1026,6 +1030,7 @@ rmb_gbuf_view_end(const rm_viewport_t *src, const rm_viewport_t *dst)
 			id<MTLRenderCommandEncoder> enc;
 
 			rmb_gbuf_att(rp, 0, rmb_gbuf_target(), 0);
+			rmb_lap_next = "view into the frame";
 			enc = rmb_frame_open_pass(rp, 0, 0, 0);
 
 			if (enc)
@@ -1054,6 +1059,7 @@ rmb_gbuf_view_end(const rm_viewport_t *src, const rm_viewport_t *dst)
 			struct { int what; float scale; float a, b; } u = { show_what, 16.0f, show_a, show_b };
 
 			rmb_gbuf_att(rp, 0, rmb_gbuf_target(), 0);
+			rmb_lap_next = "view into the frame";
 			enc = rmb_frame_open_pass(rp, 0, 0, 0);
 
 			if (enc)
@@ -1109,6 +1115,7 @@ rmb_gbuf_view_end(const rm_viewport_t *src, const rm_viewport_t *dst)
 		float u[8];
 
 		rmb_gbuf_att(rp, 0, color, 0);
+		rmb_lap_next = "view into the frame";
 		enc = rmb_frame_open_pass(rp, 0, 0, 0);
 
 		if (!enc)

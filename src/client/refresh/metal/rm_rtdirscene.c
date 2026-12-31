@@ -462,6 +462,28 @@ RM_RTDir_Lights(void)
 
 	dir_nlights += nemit;
 
+	/* measuring aid: metal_far_lights N lights that reach nothing, after the real ones; the picture stays, the search grows */
+	{
+		const long far_lights = (long)ri.Cvar_Get("metal_far_lights", "0", 0)->value;
+		long i, n = (far_lights > RM_RTDIR_MAX_UPLOAD - dir_nlights) ? RM_RTDIR_MAX_UPLOAD - dir_nlights : far_lights;
+
+		if ((n > 0) && (dir_nlights > 0))
+		{
+			for (i = 0; i < n; i++)
+			{
+				dir_lights[dir_nlights + i] = dir_lights[i % dir_nlights];
+				dir_lights[dir_nlights + i].pos[0] += 1000000.0f;
+				dir_lights[dir_nlights + i].pos[3] = 1.0f;
+			}
+
+			if (rmb_rtdir_set_lights(dir_lights, dir_nlights + n))
+			{
+				dir_nlights += n;
+				R_Printf(PRINT_ALL, "ref_metal: rt direct: %ld far lights added, %ld in all\n", n, dir_nlights);
+			}
+		}
+	}
+
 	/* TASK188 slice 3b: each emissive face's own light, per triangle of the map's index buffer */
 	{
 		const unsigned long ntris = wm->world->size.indices / 3;

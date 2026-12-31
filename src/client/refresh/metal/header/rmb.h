@@ -1583,6 +1583,12 @@ void rm_particle_texture(int square, unsigned char (*data)[16][4]);
  */
 #define RMB_FRAMES_IN_FLIGHT 3
 
+/* rmb_lap.m, the measuring aids metal_frame_log and metal_pass_times: set before the device is opened */
+#define RMB_FL_VIEW 0
+#define RMB_FL_DRAWABLE 1
+void rmb_lap_set(int frames, int passes);
+void rmb_fl_part(int what, int end);
+
 /*
  * The frame ring of 2D vertices and indices (rmb_encode.m), one per frame
  * in flight. A draw that does not fit in what is left of it is skipped and
