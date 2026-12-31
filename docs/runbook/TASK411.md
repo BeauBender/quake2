@@ -61,13 +61,18 @@ are read from `vidrules.c` (`VidRules_GfxLook`, `VidRules_GfxTime`).
   force and the player's own value under it both have to be the preset's.
 - **A preset that the player picks while it measures** is the one in use from then on.
 - **"go back to" brings the look from before back**, once. It is kept in memory only, with the values as they were, so there is no new saved setting. A
-  value that a server had written is a server's again, with the player's own under it, and is not saved. One that the new look had left alone, and that the
-  player has changed since, stays. The next press goes on to the player's own settings from before the preset. It is forgotten once another preset is picked, or the same one again.
+  value that a server had written is a server's again, with the player's own under it, and is not saved. Only the rows that the new look was written to go
+  back: what the player has set since in one that had its value already, or for which it has none, stays, also where the look from before had another
+  value there; then the preset reads as one that was changed by hand. The next press goes on to the player's own settings from before the preset. It is
+  forgotten once another preset is picked, or the same one again.
 - **When the program ends in the middle**, the rounds that are over are saved and the preset stays as it is. Nobody would see it change. Its line says
   "Enter fits it again" at the next start.
-- **Where the text of a server or of the demo ended it, the preset in use stays**, for the text would choose the moment. The times of the rounds that are
-  over are saved. This is so for a setting that is lent, for `timedemo`, and for any restart of the renderer that no round asked for, since who asked is
-  not known. A line that ends the measurement itself, by opening a menu say, saves nothing: it would own what is written.
+- **Where a setting that is lent was changed, `timedemo` too, or the size of the picture, or the renderer was started again and no round had asked for
+  it, the preset in use stays.** It may have been a server's or the demo's text, which would choose the moment, and who asked for a restart is not known.
+  The times of the rounds that are over are saved.
+- **A demo that is over early is a demo that is over**, whatever ended it, its own text too: what was timed until then is saved, and counts for the preset
+  in use. So a demo's text can choose that moment. It can choose no look: that is by the times, as at any other end, and "go back to" undoes it.
+- **Where the measurement ends within a line of a server's or the demo's**, one that opens a menu say, nothing is saved: the line would own what is written.
 
 ## What the player reads
 
@@ -124,6 +129,7 @@ of the M6's, so a new number in the table does not make them wrong. At another s
 | Its own look too slow, and nine ends in the second round: it changes after Escape, the demo's end and the clock, and stays after a server's text, `timedemo 0`, a `vid_restart` and another size, and after Escape in the same frame as a server's text or another size | `optimize_speed_what_ends_it_and_the_preset_in_use` |
 | The real menu with the real measurement: the look, the line, "go back to" twice, with a restart and without | `gfxtimed_the_preset_in_use_and_back` |
 | "go back to" where a server had written a value: it is a server's again, and `config.cfg` has none of it | `gfxtimed_a_servers_value_stays_a_servers` |
+| "go back to" where the player has set HDR or the denoiser since, which the new look had left as it was: that stays. Where the look was written over the player's own HDR, that is there again | `gfxtimed_what_the_look_left_alone_stays` |
 | The player's own settings, own settings that are those of a preset, a server's size, and a preset that was changed by hand under a server's value: nothing changes | `gfxtimed_the_players_own_settings_stay` |
 | A preset of which a server wrote a value again in another spelling is in use still | `gfxtimed_a_preset_that_a_server_wrote_again` |
 | A preset picked meanwhile | `gfxtimed_a_preset_picked_meanwhile` |

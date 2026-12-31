@@ -4111,31 +4111,35 @@ else
 		mm_one() { # <cvar>: the line of the only read of a cvar that is not exempt in the file
 			mm_pat="menu: $mm_f reads $1 1 time (line *), 0 exempt: a read of a renderer cvar not through a common/rm_\\*_reader.h reader"
 		}
-		mm_more() { # <cvar> <exempt reads>: the line of one more read than the exempt ones
-			mm_pat="menu: $mm_f reads $1 $(($2 + 1)) times (lines *), $2 exempt: a read of a renderer cvar not through a common/rm_\\*_reader.h reader"
+		mm_exempt() { # <cvar>: the reads of it in the mutant's file that menu_exempt allows
+			awk -v key="$1 $mm_f " 'index($0, key) == 1 { print $3 }' "${tmp:?}/menu-exempt"
+		}
+		mm_more() { # <cvar>: the line of one more read than the exempt ones
+			mm_n=$(mm_exempt "$1")
+			mm_pat="menu: $mm_f reads $1 $((mm_n + 1)) times (lines *), $mm_n exempt: a read of a renderer cvar not through a common/rm_\\*_reader.h reader"
 		}
 		case $mm in
 			newcvar) mm_new 'return Cvar_VariableValue("r_rt_sunscale");'; mm_one r_rt_sunscale ;;
-			again) mm_new 'return Cvar_VariableValue ( "r_presentation" );'; mm_more r_presentation 4 ;;
+			again) mm_new 'return Cvar_VariableValue ( "r_presentation" );'; mm_more r_presentation ;;
 			getval) mm_f=optimize.c; mm_new 'return Cvar_Get("r_rt_sun", "0", 0)->value;'; mm_one r_rt_sun ;;
 			# a name that is not a literal, with the parentheses of a call in the arguments
-			getname) mm_new 'return Cvar_Get(Name(name), va("%d)", 1), CVAR_ARCHIVE)->value;'; mm_more '(by-name)' 43 ;;
+			getname) mm_new 'return Cvar_Get(Name(name), va("%d)", 1), CVAR_ARCHIVE)->value;'; mm_more '(by-name)' ;;
 			findval) mm_new 'return atof(Cvar_FindVar("r_rt_sun")->string);'; mm_one r_rt_sun ;;
 			derefget) mm_new 'return (*Cvar_Get("r_rt_sun", "0", 0)).value;'; mm_one r_rt_sun ;;
 			indexget) mm_new 'return Cvar_Get("r_rt_sun", "0", 0)[0].value;'; mm_one r_rt_sun ;;
-			cached) mm_new 'return r_vsync->value;'; mm_more r_vsync 1 ;;
-			deref) mm_new 'return (*r_vsync).value;'; mm_more r_vsync 1 ;;
+			cached) mm_new 'return r_vsync->value;'; mm_more r_vsync ;;
+			deref) mm_new 'return (*r_vsync).value;'; mm_more r_vsync ;;
 			member) mm_new 's.cv = Cvar_Get("r_rt_sun", "0", 0); return s.cv->value;'; mm_one r_rt_sun ;;
-			byname) mm_new 'return Cvar_VariableValue(name);'; mm_more '(by-name)' 43 ;;
+			byname) mm_new 'return Cvar_VariableValue(name);'; mm_more '(by-name)' ;;
 			# a reader is its own cvar's alone
 			wrongreader) mm_f=vidrules.c; mm_new 'return rm_fx_read(Cvar_VariableValue("r_rt_denoiser"));'; mm_one r_rt_denoiser ;;
 			# a rule over values (None in READERS) is no cvar's reader, not even of the one it is about (FIX474)
 			rulereader) mm_f=vidrules.c; mm_new 'return rm_fx_full(Cvar_VariableValue("r_metalfx_scale"));'; mm_one r_metalfx_scale ;;
 			# through the function that takes the name and returns the value (FIX510)
 			valueof) mm_new 'return HeldValue("r_rt_temporal");'; mm_one r_rt_temporal ;;
-			valueofname) mm_new 'return HeldValue(name);'; mm_more '(by-name)' 43 ;;
+			valueofname) mm_new 'return HeldValue(name);'; mm_more '(by-name)' ;;
 			stale) grep -vF 'HeldValue("r_hdr")' src/client/menu/$mm_f > "${tmp:?}/menu/$mm_f" || :
-				mm_pat='menu: videomenu.c reads r_hdr 0 times, menu_exempt says 1: lower its count or strike it off' ;;
+				mm_pat="menu: $mm_f reads r_hdr 0 times, menu_exempt says $(mm_exempt r_hdr): lower its count or strike it off" ;;
 			# a cvar and file listed twice (the count one read, as the lines say)
 			dupkey) mm_new 'return Cvar_VariableValue("r_rt_sunscale");'
 				for dn in 1 2; do printf '%s\n' 'r_rt_sunscale videomenu.c 1 | twice' >> "${tmp:?}/menu-exempt-mut"; done
