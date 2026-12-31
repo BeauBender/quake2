@@ -144,6 +144,7 @@ static id<MTLRenderPipelineState> fg_small_pipe, fg_join_pipe, fg_fit_pipe;
 static id<MTLDepthStencilState> fg_fit_ds;   /* writes every depth */
 static int fg_bad;                    /* something could not be made: not tried again until rmb_fg_release */
 static int fg_fw, fg_fh, fg_iw, fg_ih;   /* the frame's and the motion's size the objects were made for */
+static dispatch_semaphore_t fg_glass[2];   /* MEASURING ONLY (MTL_FG_GLASS=1): signalled when the own picture of the frame before, and of this one, is on the display */
 static dispatch_semaphore_t fg_done[2];   /* signalled when the frame before this one, and this one, left the GPU (rmb_fg_settle) */
 static int fg_cur;                    /* fg_small[fg_cur] is this frame's */
 static unsigned long fg_small_frame;  /* the frame (RMB_FG_FRAME) fg_small[fg_cur] was made in, 0 for none */
@@ -729,6 +730,10 @@ rmb_fg_present(id<MTLCommandBuffer> cmd, id<MTLTexture> frame)
 	const int shot = pg && fg_shot_due();   /* MEASURING ONLY */
 	const double shot_time = rmb_fg_shot_time;
 
+	dispatch_semaphore_t glass = dispatch_semaphore_create(0);   /* MEASURING ONLY */
+
+	fg_glass[0] = fg_glass[1];
+	fg_glass[1] = glass;
 	done = dispatch_semaphore_create(0);
 	slots = fg_slots;
 	live = fg_live;
@@ -799,6 +804,10 @@ rmb_fg_present(id<MTLCommandBuffer> cmd, id<MTLTexture> frame)
 
 				if (i)
 				{
+					[d addPresentedHandler:^(id<MTLDrawable> x) {   /* MEASURING ONLY */
+						(void)x;
+						dispatch_semaphore_signal(glass);
+					}];
 					owed = 1;
 					[pc addCompletedHandler:^(id<MTLCommandBuffer> b) {
 						(void)b;
@@ -812,6 +821,7 @@ rmb_fg_present(id<MTLCommandBuffer> cmd, id<MTLTexture> frame)
 			/* the frame's own picture was not presented: the generated one's present, if any, has to be over first */
 			if (!owed)
 			{
+				dispatch_semaphore_signal(glass);   /* MEASURING ONLY */
 				[last waitUntilCompleted];
 				dispatch_semaphore_signal(slots);
 			}
@@ -876,6 +886,11 @@ rmb_fg_settle(int apart)
 	 * same wait here comes before the next frame's input. The pair is
 	 * given back at once: only this thread takes one.
 	 */
+	if (apart && fg_glass[0] && getenv("MTL_FG_GLASS"))   /* MEASURING ONLY: the next frame begins when the own picture of the frame before this one is on the display */
+	{
+		dispatch_semaphore_wait(fg_glass[0], rmb_deadline(100));
+	}
+
 	if (apart && fg_slots && (dispatch_semaphore_wait(fg_slots, rmb_deadline(rmb_frame_wait_ms())) == 0))
 	{
 		dispatch_semaphore_signal(fg_slots);
