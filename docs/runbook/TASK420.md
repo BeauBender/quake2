@@ -103,8 +103,9 @@ This card's code before its review (fe17ee6fd) against TASK417 at ab644d609, the
   `rt-water`, `rt-water-half`, `rt-water-ss-third`, `rt-water-stage1`, `rt-water-entities`, `rt-water-entities-half`, `skywater`,
   `rt-shadows`, `rt-shadows-half`, `rt-shadows-stage1`, `rt-shadows-entities`, `rt-ao`, `rt-ao-stage1`, `rt-ao-entities`,
   `rt-all-e`, `rt-all-h`, `rt-all-metalfx2`, `iq-a`, `iq-a-half`, `iq-b`, `iq-c`, `iq-e`, `iq-h`, `iq-ref`, `retro`,
-  `retro-filter`: every frame the same to the byte. `rt-shadows-md5` could not be recorded with that data, which has no detailed
-  models.
+  `retro-filter`: every frame the same to the byte.
+- `rt-shadows-md5`, 23 frames at 640x480, with the data that has the detailed models, after the review's repairs (69b4a5cfb):
+  complete, and the same to the byte.
 - The Enhanced look (a scenario of this card's own, not committed): 23 frames at 5120x2880, and every one of the 689 frames of
   `demo1` at 640x480: the same to the byte. At 5120x2880 no more than the 23 frames were compared.
 
