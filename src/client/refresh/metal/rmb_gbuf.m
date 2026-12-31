@@ -1339,7 +1339,13 @@ rmb_gbuf_soft_bind(id<MTLRenderCommandEncoder> enc, int pipe, float range)
 
 	/* only the forward pass of a GBUFFER view whose resolve made the copy */
 	if (!soft_made || (pass_kind != RMB_GB_PASS_MOTION) || (view_path != RM_GB_PATH_GBUFFER) || !t_sdepth || !ps ||
-		!(range > 0.0f) || !rmb_fmt_bind(enc, ps))
+		!(range > 0.0f))
+	{
+		return 0;
+	}
+
+	/* a float16 variant that was not built: the stock pipeline stays bound, and the draw is the stock one */
+	if (!rmb_fmt_bind(enc, ps))
 	{
 		return 0;
 	}
