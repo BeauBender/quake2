@@ -133,8 +133,8 @@ the search. Each of them had only the search as its subject:
 
 ## Looked at in the game
 
-A build of `0fddb4827` with `-DYQ2_INPUT_PROBE`, windows of 1280x720 and 640x480, `base1`, Metal, keys by `in_probe`, on a virtual Mac
-without ray tracing and with the spatial scaler alone:
+A build of 2026-12-31, whose game code is the one that landed, with `-DYQ2_INPUT_PROBE`, windows of 1280x720 and 640x480, `base1`,
+Metal, keys by `in_probe`, on a virtual Mac without ray tracing and with the spatial scaler alone:
 
 - "MetalFX" has "scaler", "3D resolution" and the line with the sizes, and "Video: advanced" goes from "performance info" to "set as B".
   Where "fit 3D resolution" and "optimizer..." were there is no gap, and no text is cut off or lies over another.
