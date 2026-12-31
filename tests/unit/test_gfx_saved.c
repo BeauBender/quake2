@@ -10690,6 +10690,7 @@ TEST(gfxtimed_the_preset_in_use_and_back)
 		gs_back_is(GFX_BACK_LOOK, GS_BACK_LOOK);
 		T_EQ_INT(GfxActs(&s_gfx_restore.generic), fast);
 		gs_item("go back to", true);
+		T_EQ_INT(s_gfx_was.on, 0);
 		gs_frame();
 		T_EQ_STR(gs_table(), before);
 		T_EQ_INT(gs_restarts - restarts, fast);
@@ -10748,6 +10749,7 @@ TEST(gfxtimed_the_players_own_settings_stay)
 	for (int way = 0; way < 3; way++)
 	{
 		char before[512];
+		int p, look, hdr;
 
 		gs_use((way == 2) ? VIDGFX_QUALITY : VIDGFX_CUSTOM);
 		for (int i = 0; way == 1 && i < VidRules_GfxNum(); i++)
@@ -10763,6 +10765,9 @@ TEST(gfxtimed_the_players_own_settings_stay)
 		}
 		s_gfx_servers_size = way == 2;
 		Q_strlcpy(before, gs_table(), sizeof(before));
+		VID_MenuGfxInUse(&p, &look, &hdr);
+		T_EQ_INT(p, VIDGFX_CUSTOM);
+		T_EQ_INT(look, -1);
 		gs_line(false, "optimize speed\n");
 		gs_rounds(GS_SLOWER, TO_THE_END);
 		gs_frame();

@@ -116,6 +116,11 @@ of the M6's, so a new number in the table does not make them wrong. At another s
 | A speed of the version before counts until a look was timed | `gfxtimed_a_speed_of_the_version_before` |
 | The program's end in the first three rounds: `config.cfg` has the player's settings, and the times | `gfxtimed_quit_in_the_middle` |
 
+Then 18 faults were put into a copy of the code, one at a time, and each was refused by at least one of these tests. Among them: Ray traced taken as it
+was read, no clock, the way back not counted, a game written over by the next round, the older times lost, a server's line that saves, an end of
+the program that saves nothing or keeps what was lent, own settings or a server's size taken for a preset in use, and "go back to" that forgets
+nothing.
+
 ## 180 frames
 
 The mean GPU time of a frame in ms, on an M6 at 5120x2880, `demo1.dm2`, HDR and vsync off, the machine warm, commit 6ad43ff42:
