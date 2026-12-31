@@ -6567,6 +6567,53 @@ TEST(vidapply_ray_traced_over_a_servers_value)
 	gs_teardown();
 }
 
+/* FIX572: a server's r_presentation that is no number, is infinite or is larger than a float comes over the player's choice
+   of the row, each of them: over a page that opened on the player's own value, and on that server's. The renderer runs with
+   it where it stands, over "all light", and has not refused it: the player's choice stays, as under an ordinary number */
+TEST(vidapply_a_servers_value_that_is_no_number_is_no_refusal)
+{
+	static const int lights[] = { VIDLIGHT_OFF, VIDLIGHT_SOME, VIDLIGHT_EFFECTS, VIDLIGHT_ALL, VIDLIGHT_RETRO };
+	static const char *const texts[] = { "1", "nan", "-nan", "inf", "-inf", "1e39", "-1e39" };
+
+	for (int n = 0; n < (int)(ARRLEN(lights) * ARRLEN(texts)) * 2; n++)
+	{
+		const int light = lights[n / 2 % 5], own = 0x15, fails = t_failures();
+		const char *text = texts[n / 10];
+		const qboolean theirs = n & 1;	/* the server's runs as the page opens */
+
+		gs_with_switches(own);
+		if (theirs)
+		{
+			gs_leave();
+			gs_line(true, va("set r_presentation %s\n", text));
+			gs_restart();
+			gs_restarts = 0;
+			M_Menu_Video_f();
+			gs_menu->draw(gs_menu);
+		}
+		cls.key_dest = key_menu;	/* where the player is told */
+		gs_light((light == VIDLIGHT_EFFECTS) ? VIDLIGHT_OFF : VIDLIGHT_EFFECTS);
+		gs_light(light);
+		gs_light_saved(light, own);
+		gs_line(true, va("set r_presentation %s\n", text));
+		gs_leave();
+		gs_frame();
+
+		/* the server's stands over "all light" alone; the renderer starts again where another value is in force than ran */
+		T_EQ_INT(gs_restarts, theirs ? light != VIDLIGHT_ALL : (light == VIDLIGHT_ALL || light == VIDLIGHT_RETRO));
+		T_EQ_INT(Cvar_ServerWrote("r_presentation") != 0, light == VIDLIGHT_ALL);
+		gs_players_is("r_presentation", (light == VIDLIGHT_ALL) ? "3" : (light == VIDLIGHT_RETRO) ? "2" : "0");
+		T_EQ_INT(gs_switch_bits(), (light == VIDLIGHT_OFF) ? 0 : (light == VIDLIGHT_EFFECTS) ? 0xf : own);
+		T_EQ_STR(gs_said, "");
+		if (t_failures() != fails)
+		{
+			printf("  the server's %s, choice %d, on the server's own %d\n", text, light, theirs);
+		}
+	}
+	cls.key_dest = key_game;
+	gs_teardown();
+}
+
 /* FIX439: each preset on a GPU with the spatial scaler alone and on one with none, with ray tracing and without, left and
    opened again after the renderer's fallback: it reads its name, though two of them are the same look then, the line
    under it says what the GPU lacks and fits, a server's spelling of it is the player's again with

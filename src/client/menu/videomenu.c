@@ -469,10 +469,12 @@ ChoicesKeep(void)
 		(s_fs_box.curvalue != s_built.fullscreen) ? s_fs_box.curvalue : -1 };
 }
 
+/* A server may have written no number, or one that is infinite: two of one kind are the same value, though their
+   difference is no number. Else the renderer that runs with it looks as if it had refused it (FIX572) */
 static qboolean
 Differs(float a, float b)
 {
-	return !(fabsf(a - b) < 1e-4f);
+	return !(a == b || (isnan(a) && isnan(b)) || fabsf(a - b) < 1e-4f);
 }
 
 static was_t
