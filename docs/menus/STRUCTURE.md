@@ -603,7 +603,7 @@ info).
 | **Video** | | | | |
 | graphics preset | Video: graphics preset | both | never | aims at 30 fps; GPU speed measured |
 | go back to | Preset actions: restore my settings | both | nothing is kept: `vid_preset_saved` is empty, `videomenu.c:3245`; "no preset was chosen yet" | your values from before the preset |
-| measure speed | Preset actions: measure this device | both | `Optimize_SpeedRefusal`, `optimize.c:524`; its reasons, as today | 15 s of a demo; the presets then fit |
+| measure speed | Preset actions: measure this device | both | `Optimize_SpeedRefusal`, `optimize.c:524`; its reasons, as today | a demo, up to 40 s; the presets then fit |
 | ray tracing... | Video: ray tracing..., presentation | both | no ray tracing: `VidRules_RTItem`, `vidrules.c:767`; "this device traces no rays" | off, effects, or all light traced |
 | HDR... | Renderer options: HDR | both | no headroom, or no reading: `VidRules_Hdr`, `vidrules.c:1678`; "this display has no HDR" | brighter than white, where it can |
 | MetalFX... | Video: renderer options... (dissolved) | both | no scaler: `HasAnyScaler`, `vidrules.c:130`; "this GPU has no MetalFX" | draws small, shows large |
@@ -793,7 +793,7 @@ Left:
 ## Questions for the owner
 
 1. **The words off, effects, all light** for ray tracing, in place of Stock, Enhanced and Ray traced. *My answer:* yes.
-2. **Should the first choice of a preset measure the speed by itself** where it is guessed? It takes 15 seconds and ends a
+2. **Should the first choice of a preset measure the speed by itself** where it is guessed? It takes up to 40 seconds and ends a
    game that runs. *My answer:* no; the line says "guessed", and "measure speed" is the row but one below.
 3. **A detail that no preset sets,** AO rays or a sun turned lower, leaves the preset in force. *My answer:* yes, else nobody
    could adjust anything and still have Quality.

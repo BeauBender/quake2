@@ -5,7 +5,8 @@ aims at the highest fidelity with at least 30 frames a second, Balanced at the
 highest with 60, Performance at the highest with 120. Before it a preset was
 one fixed column of values ([TASK354](TASK354.md)). Part 2 is the short
 measurement on the device that takes the place of the guessed speed
-([below](#the-measurement)). FIX536 (#1662) put in the times measured at a
+([below](#the-measurement)); since [TASK411](TASK411.md) it times the looks themselves, and
+what stands here of its one look, its 15 seconds and its one number is what an older version did. FIX536 (#1662) put in the times measured at a
 second output size, and HDR's.
 
 ## What was built

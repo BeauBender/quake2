@@ -176,13 +176,14 @@ an M1 Pro or the M4 of a Mac too, the speed is a guess, meant to be cautious, un
 measure your own device (below). The line says which of the two it is
 ("speed guessed" or "speed measured"). The iPhone 15 Pro Max slows down as
 it gets warm. On a device with an A17 Pro the presets go by the speed that it has
-then, and "measure speed" can only lower it. A speed that an older version measured
-no longer counts, since it was too high on a small screen: measure the device
-again. The M1 Max comes with 24 or with 32 GPU cores, and it was not recorded
+then, and what "measure speed" times can only make them lighter. A speed that an
+earlier version measured counts until you measure again, but for one from
+before `v2` ([`vid_gpu_speed`](040_cvarlist.md)), which was too high on a
+small screen. The M1 Max comes with 24 or with 32 GPU cores, and it was not recorded
 which one was measured. An iPad Air with M4 has the same GPU name as the iPad
 Pro, but one GPU core fewer. It was not timed, and its line says "speed measured"
 all the same. When a preset is slower on your Mac or iPad than it says, choose
-"measure speed" (below): it gives your own device's number. The list of the
+"measure speed" (below): it times the looks on your own device. The list of the
 looks is in [the cvar list](040_cvarlist.md), at `vid_preset_saved`.
 
 A preset keeps the look it had when you chose it. When the window or the
@@ -232,7 +233,9 @@ When you change a setting of the preset by hand, the item reads Custom and
 its line names the change: "Quality but for: HDR", or "Quality but for 3
 settings". "go back to", under it, then has the preset's name beside
 it and chooses that preset again. With a preset in force it says "my own
-settings", which are the values from before the first preset. "All light"
+settings", which are the values from before the first preset. After "measure
+speed" has changed the preset in use, it brings back the look from before that
+first (below). "All light"
 decides the four effects by itself, so a switch of them that you move
 under it changes neither the picture nor the preset.
 
@@ -286,16 +289,35 @@ iPad, an Apple TV and a Vision Pro have no "apply": there you take such a
 value back by leaving the video menu, which does not restart the renderer
 for it.
 
-"measure speed" replaces the guess about your GPU by a measurement.
-The first select says what it will do, and that it ends the game if one is
-on; the second starts it. It plays a demo as fast as it goes for at most 15
-seconds, in one look of its own, and then opens the page again with the
-result ("0.43 of an M6"). Escape, the menu button of a controller or of the
-touch controls, or a tap stops it; then none of your settings has changed. It writes none of
-your settings: where a preset would be another look now, its line says
-"aims at 60 fps; Enter fits it again". A phone or a tablet is slower when it is warm, so measure
+"measure speed" times the looks themselves on your device, so that the presets
+need no guess about your GPU. The first select says what it will do and how
+long that takes at most, and that it ends the game if one is on; the second
+starts it. It plays a demo as fast as it goes, one to four times, up to 8
+seconds each. After 40 seconds it stops by itself; only a level that is being
+loaded just then is waited for. The first round is the effects at half
+size. Each round after it is a look that a preset would have by what was
+timed so far, or that the preset in use has. "All light" has a round only where it is expected to be fast
+enough, once and as the last one, and the renderer restarts before and after it.
+
+The page then opens again, and the item's line says what came of it. It
+changes one thing: a preset that is in use gets another look when the
+measurement says so. That is a better one, which was timed and holds the
+preset's rate, or a lighter one, when its own was timed and is too slow. The line
+says "measured; Quality looks better now", and "go back to" brings the
+look from before back, once, until you choose a preset, change one of its settings
+or quit the game. Settings of your own (Custom) stay as they are, and so
+does a preset while the renderer runs at a size that a server set. A
+preset that you pick later goes by the new times.
+
+Escape, the menu button of a controller or of the touch controls, or a tap
+stops it. What is done is kept: the rounds that are over count, for the preset
+in use too, and the line says "stopped; what was timed counts". Stopped in
+the first round, it changes nothing. If you quit the game in the
+middle, your settings are saved as they were, and so are the times.
+
+A phone or a tablet is slower when it is warm, so measure
 again after you have played for a while if the frame rate has dropped; the
-last result counts. Measure at the screen or window size that you play at.
+newer times count. Measure at the screen or window size that you play at.
 It is greyed on a device without ray tracing, where no preset has any, and without MetalFX's temporal scaler.
 With the files of the free demo it is greyed too, and says "needs the full game,
 not the free demo": the recording that it plays is not in them. Nothing is broken

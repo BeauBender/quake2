@@ -404,7 +404,11 @@ No test fills a volume.
 `doc/040_cvarlist.md` and compares it with the code's.
 `tests/unit/test_gfxrounds.c` plays the rounds of "measure speed"
 (`src/client/menu/gfxrounds.c`, TASK411, linked too) with the times of four
-devices from the runbook, and stops them after each round.
+devices from the runbook, and stops them after each round. `test_optimize.c`
+plays them through `optimize speed` itself, with a clock that the test turns and
+a stand-in for the demo and the renderer, and stops them at each point; the
+tests `gfxtimed_*` of `test_gfx_saved.c` do so with the real video menu, for
+the preset in use, "go back to" and `config.cfg`.
 
 ## Coverage
 

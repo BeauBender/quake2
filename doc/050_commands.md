@@ -430,21 +430,23 @@ before.
   variables of the renderer, say) sees it. It is refused from a server's or a demo's text: a server's
   line that names it prints the refusal and sets nothing.
 
-* **optimize speed | cancel**: `speed` measures how fast the GPU is, for the <a id="optimize"></a>
-  graphics presets ("measure
+* **optimize speed | cancel**: `speed` times the looks of the <a id="optimize"></a>
+  graphics presets on this device ("measure
   speed" in [Graphics presets](030_configuration.md#graphics-presets)),
   under the Metal renderer only:
-  it plays `optimize_demo` in one fixed look, whatever your settings are, for
-  at most 15 seconds, reads the GPU's own time for each frame
-  (`metal_gpu_busy`), and writes `vid_gpu_speed`. It ends a game that is on;
-  a demo loop goes on after it. Your settings are never written: `config.cfg`
-  keeps them while it runs, and they are in force again when it ends. When you
-  run a presentation other than Stock or Enhanced the renderer restarts before
-  and after it. The menu key or `cancel` stops it, and then, as when
+  it plays `optimize_demo` in up to four rounds, each in one look, whatever your settings are, for
+  at most 8 seconds a round and 40 seconds in all, reads the GPU's own time for each frame
+  (`metal_gpu_busy`), and writes `vid_gpu_speed`. A graphics preset that is in use changes to another look
+  when the times say so, which "go back to" of the video page undoes. It ends a game that is on;
+  a demo loop goes on after it. Your settings are never written while it runs: `config.cfg`
+  keeps them, and they are in force again when it ends. For a Ray traced look, and when you
+  run a presentation other than Stock or Enhanced, the renderer restarts before
+  and after. The menu key or `cancel` stops it. The rounds that are over count then;
+  where there is none, as when
   it draws too few frames, an earlier `vid_gpu_speed` stays. The same holds
   when a server's or the demo's text changes a setting that the look holds,
   when the renderer restarts in the middle of it, and when the demo cannot be
-  started: the measurement ends with no result. A `timedemo` line that you type
+  started. A `timedemo` line that you type
   while it runs does not stop it: the value takes effect when it ends (the
   console says so when it is not `1`, the measurement's own), and it is saved only if the cvar is archived.
   A demo that a server's line named is

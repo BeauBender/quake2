@@ -860,24 +860,33 @@ shows: "The picture beside the rows" in [`030_configuration.md`](030_configurati
   in the background. Setting it as `2` is the same as `0`, but the game
   will unpause right when its window gets back to being on focus.
 
-* **vid_gpu_speed**: How fast this device's GPU is, measured by "measure
-  speed" of the video page (`optimize speed`), as
-  `<speed> v2 <r_gpu>`: `1` is an Apple M6, `v2` says which measured times the
-  speed was worked out from, and the rest is the name of the GPU
-  that it was measured on. The graphics presets pick their look by it
-  (`vid_preset_saved`). A value of another GPU, one that is no number, or a
-  speed under 1/64 or over 64 counts as none, so a configuration copied to
-  another device goes by the guess there. So does a value without `v2`, which
-  an older version wrote: on a small screen it was too high, and the presets
-  too heavy. Measure the device again to replace it. On a device with an A17 Pro
-  (iPhone 15 Pro) a speed above `0.099` counts as `0.099`: the phone slows down as
-  it gets warm, and that is what it has then. An iPad mini with
+* **vid_gpu_speed**: What "measure speed" of the video page (`optimize
+  speed`) timed on this device, as
+  `v3 <width>x<height> <look>=<ms>,... <r_gpu>`: the size of the
+  frame in pixels, the time that the GPU took for a frame of each look, in
+  milliseconds, and the name of the GPU. `effects` is Enhanced and `all` is
+  Ray traced, with the `r_metalfx_scale` after the colon, and `:hdr` is with
+  HDR: `v3 3456x2234 effects:0.5=12.285,effects:1:hdr=31.500 7 Apple M1 Max`.
+  The graphics presets pick their look by it (`vid_preset_saved`). At another
+  size of the frame the times are taken to follow the number of pixels. A
+  measurement that was stopped keeps the earlier times of the looks that
+  it did not come to, where they are of the same size. A value of another
+  GPU, or one that is broken, counts as none, so a configuration copied to
+  another device goes by the guess there. The version before this one wrote one
+  number, `<speed> v2 <r_gpu>`, `1` for an Apple M6: that one counts until the
+  next measurement, if it is from 1/64 to 64. It reads the new value as none, and goes by the
+  guess. A number without `v2`, which a still older version
+  wrote, counts as none: on a small screen it was too high, and the presets
+  too heavy. On a device with an A17 Pro
+  (iPhone 15 Pro) no look counts as faster than it is on that phone when it is
+  warm, which is `0.099` of an M6, however fast it was timed. An iPad mini with
   A17 Pro has the same limit, and was not timed. Empty (the default) until it is
   measured; set it to `""` to go back to the guess. Saved with the
   configuration. A server's line may not set it (it is player-only, as
   `nextserver` is).
   In the menu it applies at once: a preset chosen after the measurement
-  goes by the new speed.
+  goes by the new times, and the one in use changes when they say so
+  (see [Graphics presets](030_configuration.md#graphics-presets)).
 
 * **vid_preset_saved**: The player's own values of the graphics
   presets' settings, kept by the video menu just before it first writes
@@ -900,8 +909,9 @@ shows: "The picture beside the rows" in [`030_configuration.md`](030_configurati
 
   A preset is a frame rate to aim at: 120 frames a second for
   Performance, 60 for Balanced and 30 for Quality. It sets the first look
-  of this list that is expected to hold its rate on your GPU (by
-  `vid_gpu_speed`, or a guess from `r_gpu` when it is empty), at
+  of this list that holds its rate on your GPU: as it was timed
+  (`vid_gpu_speed`), as is known of a GPU that was measured, or, where
+  nothing was timed, by a guess from `r_gpu`. That is at
   the size in pixels of the frame, for Quality with the time that HDR takes,
   and the last one when none is (the first
   item of the video page, Metal renderer only, see
@@ -2718,13 +2728,13 @@ is.
 ([doc/050_commands.md](050_commands.md#optimize)), writes `vid_gpu_speed` and uses these.
 
 * **metal_gpu_busy**: `<frames> <milliseconds>`: the frames that the GPU has
-  drawn since `optimize speed` began and the time that it worked on them,
+  drawn since `optimize speed` began, or since the renderer restarted in it, and the time that it worked on them,
   written by the Metal renderer at the end of each frame only while
   `optimize_state` is `3`. The time is Metal's own (`GPUStartTime` and
   `GPUEndTime` of the command buffers), without the copy to the display's
   drawable, which may wait for the display. Not saved, and it means nothing
-  outside a measurement. A server's line that changes it ends the measurement
-  with no result.
+  outside a measurement. A server's line that changes it ends the
+  measurement, and only the rounds before it count.
 
 * **metal_presented**: The frames the Metal renderer has presented since
   it started (those without a drawable left out), written by the
@@ -2732,9 +2742,9 @@ is.
   `0`. A count that falls says that the renderer started again, and the
   measurement ends. Not saved, and it means nothing outside a measurement.
 
-* **optimize_demo**: The demo that `optimize speed` plays, a file under
+* **optimize_demo**: The demo that `optimize speed` plays, once for each round, a file under
   `demos/`. `demo1.dm2` (the default) is the stock demo. Of a demo recorded
-  across a level change only the first level is timed. The name is refused when it holds `..`, a
+  across a level change only the first level is timed, in one round. The name is refused when it holds `..`, a
   colon or a backslash, starts with a dot or a slash, holds a character
   other than a letter, a digit, `_`, `-`, `.` or `/`, or does not end in
   `.dm2`; it is handed to the demo playback as a name, never put into a
