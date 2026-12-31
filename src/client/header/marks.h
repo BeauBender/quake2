@@ -30,6 +30,15 @@
 
 #include "../../common/header/common.h"
 
+/* the kinds of mark, the numbers of the renderer's RM_MARK_* (the test holds them equal); the client includes no
+   header of the renderer for them */
+#define CL_MARK_BULLET 0
+#define CL_MARK_SHELL 1
+#define CL_MARK_BLASTER 2
+#define CL_MARK_RAIL 3
+#define CL_MARK_ROCKET 4
+#define CL_MARK_GRENADE 5
+
 #define CL_MARK_AHEAD 4.0f      /* a shot's trace starts this far in front of the hit */
 #define CL_MARK_BEHIND 8.0f     /* and ends this far behind it */
 #define CL_MARK_BLAST 44.0f     /* how far a blast marks */

@@ -41,12 +41,12 @@ that place.
 - `rm_marks.c` (pure C, `tests/unit/test_rm_marks.c`): the command's arguments; which face takes a mark (it faces as the hit
   within about 11 degrees and lies within 1.5 units of it); the mark, a square turned by an angle that follows from the
   place, cut to that convex face with Sutherland and Hodgman's method; the ring of 512 marks; the fade; a frame's vertices;
-  the picture.
+  the picture and its relief.
 - `rm_marksscene.c`: `r_marks`, `r_mark`, the walk through the map's tree to the faces near the hit (as `R_MarkLights` walks
   it, from the world's first node, so a door's faces are never reached), and the draw.
 - `rmb_marks.m`, `rm_marks.metal`: one draw on the G-buffer raster's encoder, after the world and the models and before
-  the resolve. It writes the red, green and blue of the albedo attachment alone, the mark's colour over the wall's by the
-  mark's alpha. Depth is tested (less or equal) and not written. The normal, the material, the motion vector, the light
+  the resolve. It writes the red, green and blue of the albedo attachment alone, the mark's colour, shaded by the
+  slope of its relief, over the wall's by the mark's alpha. Depth is tested (less or equal) and not written. The normal, the material, the motion vector, the light
   and the surface attachment are not written.
 
 Because only the albedo changes, everything after the raster treats a mark's pixel as the wall's: the lightmap or, in
@@ -67,18 +67,47 @@ ring: a loaded game starts without marks, and `doc/040_cvarlist.md` says so.
 forward view of *Stock* and *Retro* never reaches the draw. *Stock* with a ray-traced effect switched on by hand takes
 the G-buffer path and draws marks when `r_marks` is 1.
 
+## The look of a mark
+
+The owner's first look (2026-12-31): the marks were black circles with no depth, scarring or irregularity. What a
+bullet does to stone or plaster, from descriptions of impacts and of how games draw them (no picture or texture of
+another program was read or copied): a small deep middle inside a wider, shallow, broken dish; an outline that is
+chipped and angular; fresh, lighter material where it broke; short cracks of unequal length; loose chips farther out;
+the deep middle off the dish's middle.
+
+- **The picture.** `rm_mark_texture` draws twelve tiles of 128 by 128 texels: four variants of a bullet's mark, four
+  of a pellet's, and one each for the blaster, the railgun, the rocket and the grenade. A crater (`mark_crater`) is a
+  polygon of five to ten corners at unequal distances (the broken outline), a dark middle off its centre, cracks that
+  wander and thin, and splinters round it. A bullet's dish is of light material, so at a distance the mark is a light,
+  angular chip with a smaller dark hole, not a dot. A rocket's and a grenade's soot is broken into patches, with a
+  shallow cracked crater in the middle. A blaster leaves an uneven burn with a ring of ash.
+- **Variants, turn, size.** The tile (`rm_mark_tile`), the turn (`rm_mark_angle`) and, for a bullet and a pellet, a
+  size of 0.7 to 1 follow from a hash of the place: neighbours differ, and the same hit in a demo gives the same mark.
+- **Depth.** Each tile has a depth, kept in the picture's lower half: its slope along both axes, the depth itself
+  and where a burn glows. The fragment shades the colour by the slope (`mtl_mark_shade`) against one fixed light of
+  the map, from above and a little aside, since a lightmap has no direction: the side of a crater towards the light is
+  dark and the far side bright. The light is given to each mark in the mark's own turned axes (`rm_marks_emit`), so
+  the shading does not turn with the mark. The shade multiplies the albedo, which the resolve multiplies by the
+  room's light: a dark room's rims stay dark. The picture is also read a little aside by the view and the depth
+  (`mtl_mark_parallax`), so the floor of a crater moves against its rim as the eye passes.
+- **Glow.** The middle of a blaster's burn is bright orange and cools in 1.2 seconds. It is albedo like the rest, so
+  it is as bright as the room's light makes it, and no light source.
+- **Not done.** The G-buffer's normal is not bent: the encoded normal cannot be blended by an alpha, and the
+  ray-traced passes read it for the wall. Stone and metal walls share the one look.
+
 ## The pictures of the marks
 
-`rm_mark_texture` draws them: six tiles of 64 by 64 texels, made of distances, smooth noise from an integer hash (the
-finalizer of MurmurHash3, which is in the public domain) and fixed colours. No art file is read or shipped, and nothing
-was taken from another game, so the code's licence (GPL 2 or later) is the pictures' and no other licence question
-arises. The test checks that two runs give the same bytes, that every tile's edge is empty and that each kind differs.
+`rm_mark_texture` draws them by arithmetic: distances, polygons from an integer hash (the finalizer of MurmurHash3,
+which is in the public domain), smooth noise from the same hash, and fixed colours. No art file is read or shipped,
+and nothing was taken from another game, so the code's licence (GPL 2 or later) is the pictures' and no other licence
+question arises. The tests check that two runs give the same bytes, that every tile's edge is empty and level, that
+each tile differs from every other, and that a bullet's dark middle is the smaller part of its mark.
 
 ## Memory
 
-The ring is 512 marks of 972 bytes (498 KB) and a frame's vertex array 786 KB, both static in the renderer whether or not
-the setting is on. With `r_marks 1` the picture is one 256 by 128 RGBA8 texture with mipmaps (175 KB), and a frame with
-marks takes 32 bytes a vertex from the frame ring.
+The ring is 512 marks of 1008 bytes (516 KB), a frame's vertex array 1.2 MB and the picture's bytes 2 MB, all static
+in the renderer and untouched while the setting is off. With `r_marks 1` the picture is one 512 by 1024 RGBA8 texture
+with mipmaps (2.8 MB), and a frame with marks takes 48 bytes a vertex from the frame ring.
 
 ## What is measured
 
@@ -86,10 +115,28 @@ Nothing is timed here; the card moved the cost to #1805.
 
 ## Pictures
 
-PICTURES
+One run in a window of 1280 by 720 on `q2dm1`, *Enhanced* and *Ray traced*, `r_marks 1`: at each of five stops the
+weapon fires, the frame is taken, `r_marks` is set to 0 (the marks are kept and not drawn), and the frame is taken
+again from the same place. The pictures are kept outside the repository.
+
+| Stop | Off (left) and on (right) |
+| --- | --- |
+| machinegun burst on a wall, about 200 units away | *Enhanced*: three light, angular chips, each with a smaller dark middle, of unequal size and turn; without them the wall is bare. *Ray traced*: the same marks, much darker with the wall, one of them still to be made out |
+| the same burst on the floor, seen at a low angle | *Enhanced* and *Ray traced*: a small cluster of chips on the floor where there was none, squeezed by the angle as the floor's texture is, none of it standing above the floor |
+| shotgun, blaster, rocket | the wall hit was too far and too dark to judge the mark: these three pairs show nothing that can be told |
+
+What the pictures do not show, and stays open: the marks at 100 to 150 units on a bright wall, the relief's lit and
+dark sides close up, the picture's shift as the eye passes, the blaster's glow, the rocket's and the grenade's mark,
+and a mark next to an edge. Every frame of a pair differs in more than the marks (the weapon's idle movement, the
+ray-traced passes' noise), so a count of differing pixels says nothing here; the off frames were not compared
+byte for byte with a build without the change.
 
 ## What is left
 
+- A pictures run in a bright place at 100 to 150 units with all four kinds, a 1:1 crop and a look along a wall; the
+  run above was the only one after the new look was written, and no correction was made after it.
+- The checks of the whole change on the final commit (`scripts/lane-checks.sh`, `tests/check-ref-metal.sh`); the unit
+  suite ran green on it.
 - #1805: the cost at 5120x2880 and the owner's look.
 - A mark is not drawn on doors, lifts or other moving parts (decided in the card).
 - No dent with TASK423's surface depth; only the albedo is written.

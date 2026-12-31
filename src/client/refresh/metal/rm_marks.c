@@ -112,7 +112,7 @@ rm_mark_parse(int argc, const char *const *argv, rm_mark_hit_t *hit)
 float
 rm_mark_radius(int kind)
 {
-	static const float radius[RM_MARK_KINDS] = { 3.0f, 2.25f, 6.0f, 5.0f, 44.0f, 52.0f };
+	static const float radius[RM_MARK_KINDS] = { 5.0f, 3.6f, 7.0f, 5.0f, 44.0f, 52.0f };
 
 	return ((kind >= 0) && (kind < RM_MARK_KINDS)) ? radius[kind] : 0.0f;
 }
@@ -195,13 +195,27 @@ rm_mark_face_ok(const rm_mark_hit_t *hit, const float *fnormal, float fdist)
 	return (facing >= MARK_FACE_COS) && (fabsf(off) <= MARK_FACE_DIST);
 }
 
+int
+rm_mark_tile(int kind, const float *origin)
+{
+	if ((kind == RM_MARK_BULLET) || (kind == RM_MARK_SHELL))
+	{
+		/* other bits of the place's hash than the turn's lowest */
+		const unsigned h = (unsigned)(rm_mark_angle(origin) * (65536.0f / (2.0f * MARK_PI)) + 0.5f);
+
+		return kind * RM_MARK_VARIANTS + (int)((mark_hash(h ^ 0x5bd1e995u) >> 7) % RM_MARK_VARIANTS);
+	}
+
+	return ((kind > RM_MARK_SHELL) && (kind < RM_MARK_KINDS)) ? 2 * RM_MARK_VARIANTS + kind - 2 : -1;
+}
+
 void
-rm_mark_uv(int kind, float s, float t, float *uv)
+rm_mark_uv(int tile, float s, float t, float *uv)
 {
 	/* half a texel inside the tile, so no filter reads a neighbour */
 	const float half = 0.5f, span = (float)RM_MARK_TILE - 2.0f * half;
-	const float x = (float)((kind % RM_MARK_COLS) * RM_MARK_TILE) + half + (s * 0.5f + 0.5f) * span;
-	const float y = (float)((kind / RM_MARK_COLS) * RM_MARK_TILE) + half + (0.5f - t * 0.5f) * span;
+	const float x = (float)((tile % RM_MARK_COLS) * RM_MARK_TILE) + half + (s * 0.5f + 0.5f) * span;
+	const float y = (float)((tile / RM_MARK_COLS) * RM_MARK_TILE) + half + (0.5f - t * 0.5f) * span;
 
 	uv[0] = x / (float)RM_MARK_TEX_W;
 	uv[1] = y / (float)RM_MARK_TEX_H;
@@ -255,7 +269,7 @@ rm_mark_clip(const rm_mark_hit_t *hit, float angle, const float *poly, int strid
 {
 	mark_pt_t a[MARK_POLY + 8], b[MARK_POLY + 8];
 	float right[3], up[3], radius;
-	int i, k, c, nv;
+	int i, k, c, nv, tile;
 
 	if (!hit || !poly || !fnormal || !m || (n < 3) || (n > MARK_POLY) || (stride < 3))
 	{
@@ -270,6 +284,7 @@ rm_mark_clip(const rm_mark_hit_t *hit, float angle, const float *poly, int strid
 	}
 
 	rm_mark_basis(hit->normal, angle, right, up);
+	tile = rm_mark_tile(hit->kind, hit->origin);
 
 	for (i = 0; i < n; i++)
 	{
@@ -303,6 +318,13 @@ rm_mark_clip(const rm_mark_hit_t *hit, float angle, const float *poly, int strid
 		return 0;
 	}
 
+	for (k = 0; k < 3; k++)
+	{
+		m->right[k] = right[k];
+		m->up[k] = up[k];
+		m->normal[k] = hit->normal[k];
+	}
+
 	/* a fan from the first point */
 	for (i = 0; i < c - 2; i++)
 	{
@@ -316,7 +338,7 @@ rm_mark_clip(const rm_mark_hit_t *hit, float angle, const float *poly, int strid
 				m->xyz[m->nv][k] = tri[j]->p[k] + RM_MARK_LIFT * fnormal[k];
 			}
 
-			rm_mark_uv(hit->kind, tri[j]->st[0], tri[j]->st[1], m->uv[m->nv]);
+			rm_mark_uv(tile, tri[j]->st[0], tri[j]->st[1], m->uv[m->nv]);
 			m->nv++;
 		}
 	}
@@ -393,7 +415,7 @@ rm_marks_fade(const rm_marks_t *r, int i, float now)
 }
 
 long
-rm_marks_emit(const rm_marks_t *r, float now, rm_mark_vert_t *out, long cap)
+rm_marks_emit(const rm_marks_t *r, float now, const float *eye, rm_mark_vert_t *out, long cap)
 {
 	long n = 0;
 	int i, j;
@@ -407,6 +429,14 @@ rm_marks_emit(const rm_marks_t *r, float now, rm_mark_vert_t *out, long cap)
 	{
 		const rm_mark_t *m = &r->m[(r->first + i) % RM_MARK_MAX];
 		const float f = rm_marks_fade(r, i, now);
+		const float lx = RM_MARK_LIGHT_X, ly = RM_MARK_LIGHT_Y, lz = RM_MARK_LIGHT_Z;
+		float glow = 0.0f;
+
+		if (m->kind == RM_MARK_BLASTER)
+		{
+			glow = 1.0f - (now - m->time) / RM_MARK_GLOW;
+			glow = !(glow > 0.0f) ? 0.0f : (glow > 1.0f) ? 1.0f : glow;
+		}
 
 		if (!(f > 0.0f) || (m->nv <= 0))
 		{
@@ -423,11 +453,26 @@ rm_marks_emit(const rm_marks_t *r, float now, rm_mark_vert_t *out, long cap)
 			out[n].pos[0] = m->xyz[j][0];
 			out[n].pos[1] = m->xyz[j][1];
 			out[n].pos[2] = m->xyz[j][2];
-			out[n].pos[3] = 1.0f;
 			out[n].uv[0] = m->uv[j][0];
 			out[n].uv[1] = m->uv[j][1];
 			out[n].fade = f;
-			out[n].pad = 0.0f;
+			out[n].light[0] = lx * m->right[0] + ly * m->right[1] + lz * m->right[2];
+			out[n].light[1] = lx * m->up[0] + ly * m->up[1] + lz * m->up[2];
+			out[n].glow = glow;
+
+			if (eye)
+			{
+				const float e[3] = { eye[0] - m->xyz[j][0], eye[1] - m->xyz[j][1], eye[2] - m->xyz[j][2] };
+
+				out[n].view[0] = e[0] * m->right[0] + e[1] * m->right[1] + e[2] * m->right[2];
+				out[n].view[1] = e[0] * m->up[0] + e[1] * m->up[1] + e[2] * m->up[2];
+				out[n].view[2] = e[0] * m->normal[0] + e[1] * m->normal[1] + e[2] * m->normal[2];
+			}
+			else
+			{
+				out[n].view[0] = out[n].view[1] = 0.0f;
+				out[n].view[2] = 1.0f;
+			}
 		}
 	}
 
@@ -481,21 +526,130 @@ mark_over(float *c, float r, float g, float b, float a)
 	c[3] = oa;
 }
 
-/* one texel of kind's tile at u, v (-1 to 1): d its distance from the middle */
+/* 0 to 1, the i-th number of seed */
+static float
+mark_rand(unsigned seed, int i)
+{
+	return mark_grid(i, 7, seed);
+}
+
+#define MARK_CORNERS 12
+
+/* how far the broken outline lies from the middle along the unit direction dx, dy: a polygon of corners corners
+   about r0, each nearer or farther by up to rough of it, so the outline is angular and not round */
+static float
+mark_outline(float dx, float dy, unsigned seed, int corners, float r0, float rough)
+{
+	const float step = 2.0f * MARK_PI / (float)corners;
+	float ang = atan2f(dy, dx), a0 = 0.0f, a1 = 0.0f, r1 = r0, ra = r0, ax, ay, ex, ey, den;
+	int i;
+
+	if (ang < 0.0f)
+	{
+		ang += 2.0f * MARK_PI;
+	}
+
+	/* the corner before the direction and the one after it; the last pair goes round */
+	for (i = -1; i <= corners; i++)
+	{
+		const int k = (i + corners) % corners;
+
+		a1 = ((float)i + 0.15f + 0.7f * mark_rand(seed, k)) * step;
+		r1 = r0 * (1.0f - rough + 2.0f * rough * mark_rand(seed ^ 0x33u, k));
+
+		if ((i >= 0) && (ang < a1))
+		{
+			break;
+		}
+
+		a0 = a1;
+		ra = r1;
+	}
+
+	ax = ra * cosf(a0);
+	ay = ra * sinf(a0);
+	ex = r1 * cosf(a1) - ax;
+	ey = r1 * sinf(a1) - ay;
+	den = dx * ey - dy * ex;
+	return (den > 1.0e-5f) ? (ax * ey - ay * ex) / den : ra;
+}
+
+/* a crater at u, v: q the distance over the outline's (below 1 inside the broken dish), core the deep middle
+   (0 to 1), crack the cracks that run out of it, chip the loose chips round it */
+typedef struct
+{
+	float q, core, crack, chip;
+} mark_crater_t;
+
 static void
-mark_texel(int kind, float u, float v, float *c)
+mark_crater(float u, float v, unsigned seed, float r0, float rough, int corners, float core_r, int cracks,
+		float crack_len, int chips, mark_crater_t *o)
 {
 	const float d = sqrtf(u * u + v * v);
 	const float dx = (d > 0.0f) ? u / d : 1.0f, dy = (d > 0.0f) ? v / d : 0.0f;
-	const unsigned seed = 0x51ed270bu + (unsigned)kind * 977u;
+	/* the deep middle lies off the dish's middle: a crater is lopsided */
+	const float cx = (mark_rand(seed ^ 0x101u, 0) - 0.5f) * 0.5f * r0, cy = (mark_rand(seed ^ 0x101u, 1) - 0.5f) * 0.5f * r0;
+	const float dc = sqrtf((u - cx) * (u - cx) + (v - cy) * (v - cy));
+	const float cr = core_r * (0.75f + 0.5f * mark_noise(dx * 2.5f + 9.0f, dy * 2.5f + 9.0f, seed ^ 0x202u));
+	int j;
+
+	o->q = d / mark_outline(dx, dy, seed, corners, r0, rough);
+	o->core = mark_clamp01((cr - dc) / (0.45f * cr));
+	o->crack = 0.0f;
+	o->chip = 0.0f;
+
+	for (j = 0; j < cracks; j++)
+	{
+		const float phi = ((float)j + 0.1f + 0.8f * mark_rand(seed ^ 0x303u, j)) * 2.0f * MARK_PI / (float)cracks;
+		const float c = cosf(phi), s = sinf(phi);
+		const float from = 0.6f * mark_outline(c, s, seed, corners, r0, rough);
+		const float to = from / 0.6f + crack_len * (0.25f + 0.75f * mark_rand(seed ^ 0x404u, j));
+		const float along = u * c + v * s;
+
+		if ((along > from) && (along < to))
+		{
+			/* it wanders, and thins towards its end */
+			const float off = -u * s + v * c + 0.05f * (mark_noise(along * 9.0f + 3.0f, (float)j * 5.0f, seed ^ 0x505u) - 0.5f);
+			const float w = 0.01f + 0.03f * (to - along) / (to - from);
+
+			o->crack = fmaxf(o->crack, mark_clamp01(1.0f - fabsf(off) / w));
+		}
+	}
+
+	for (j = 0; j < chips; j++)
+	{
+		const float phi = mark_rand(seed ^ 0x606u, j) * 2.0f * MARK_PI;
+		const float dist = fminf(r0 * (1.3f + 0.9f * mark_rand(seed ^ 0x707u, j)), 0.82f);
+		const float size = 0.025f + 0.035f * mark_rand(seed ^ 0x808u, j);
+		const float turn = mark_rand(seed ^ 0x909u, j) * MARK_PI;
+		const float x = u - dist * cosf(phi), y = v - dist * sinf(phi);
+		const float lx = x * cosf(turn) + y * sinf(turn), ly = -x * sinf(turn) + y * cosf(turn);
+
+		/* a splinter: longer one way, with straight sides */
+		o->chip = fmaxf(o->chip, mark_clamp01((size - (fabsf(lx) + 1.7f * fabsf(ly))) / (0.3f * size)));
+	}
+}
+
+/* one texel of a tile at u, v (-1 to 1): its colour and alpha in c, its depth (0 to 1) and how much a burn glows */
+static void
+mark_texel(int tile, float u, float v, float *c, float *depth, float *glow)
+{
+	const int kind = (tile < 2 * RM_MARK_VARIANTS) ? tile / RM_MARK_VARIANTS : tile - 2 * RM_MARK_VARIANTS + 2;
+	const int var = (tile < 2 * RM_MARK_VARIANTS) ? tile % RM_MARK_VARIANTS : 0;
+	const float d = sqrtf(u * u + v * v);
+	const float dx = (d > 0.0f) ? u / d : 1.0f, dy = (d > 0.0f) ? v / d : 0.0f;
+	const unsigned seed = 0x51ed270bu + (unsigned)tile * 977u;
 	/* by the direction alone (rays), and by the place (blotches) */
 	const float ray = mark_noise(dx * 5.0f + 16.0f, dy * 5.0f + 16.0f, seed);
 	const float fine = mark_noise(dx * 11.0f + 40.0f, dy * 11.0f + 40.0f, seed ^ 0x77u);
 	const float blot = mark_noise(u * 4.0f + 8.0f, v * 4.0f + 8.0f, seed ^ 0x1234u);
 	const float grit = mark_noise(u * 13.0f + 30.0f, v * 13.0f + 30.0f, seed ^ 0x9876u);
-	float hole, a;
+	const float facet = mark_noise(u * 7.0f + 5.0f, v * 7.0f + 5.0f, seed ^ 0x4444u);
+	mark_crater_t k;
+	float a, h = 0.0f, dish, edge;
 
 	c[0] = c[1] = c[2] = c[3] = 0.0f;
+	*glow = 0.0f;
 
 	switch (kind)
 	{
@@ -503,62 +657,116 @@ mark_texel(int kind, float u, float v, float *c)
 		case RM_MARK_SHELL:
 		{
 			const int shell = (kind == RM_MARK_SHELL);
-			const float soot = shell ? 0.3f : 0.5f, rim = shell ? 0.14f : 0.22f;
+			const float fresh = 0.76f + 0.24f * grit;
 
-			/* soot round it, the chipped rim, the hole */
-			hole = (shell ? 0.15f : 0.2f) + 0.07f * (ray - 0.5f);
-			a = mark_clamp01(1.0f - d / (shell ? 0.7f : 0.92f));
-			mark_over(c, 22.0f, 20.0f, 18.0f, soot * a * a * (0.55f + 0.45f * blot));
-			a = mark_clamp01(1.0f - (d - hole) / (rim * (0.6f + 0.8f * fine)));
-			mark_over(c, 104.0f, 98.0f, 88.0f, (d >= hole) ? 0.6f * a * (0.5f + 0.5f * grit) : 0.0f);
-			mark_over(c, 9.0f, 8.0f, 8.0f, 0.96f * mark_clamp01((hole - d) * 14.0f + 0.5f));
+			mark_crater(u, v, seed, (shell ? 0.4f : 0.44f) + 0.12f * mark_rand(seed, 40), 0.3f, 5 + (var + shell) % 3,
+					shell ? 0.17f : 0.15f, shell ? 1 + var % 2 : 2 + var % 3, shell ? 0.22f : 0.36f, 3 + var % 3, &k);
+			dish = mark_clamp01((1.0f - k.q) * 3.0f);
+			/* soot round it; the broken dish of fresh, lighter material; cracks, chips; the dark, deep middle */
+			a = mark_clamp01(1.0f - d / 0.95f);
+			mark_over(c, 24.0f, 21.0f, 19.0f, 0.3f * a * a * (0.5f + 0.5f * blot));
+			mark_over(c, 34.0f, 30.0f, 27.0f, 0.85f * k.crack);
+			mark_over(c, 172.0f * fresh, 162.0f * fresh, 146.0f * fresh, 0.8f * k.chip);
+			mark_over(c, 172.0f * fresh, 162.0f * fresh, 146.0f * fresh, 0.92f * mark_clamp01((1.0f - k.q) * 9.0f));
+			mark_over(c, 12.0f, 11.0f, 10.0f, 0.97f * k.core);
+			h = fmaxf(0.24f * k.crack, 0.18f * k.chip);
+			h = fmaxf(h, 0.38f * dish * (0.7f + 0.3f * facet));
+			h += (1.0f - h) * k.core;
 			break;
 		}
 		case RM_MARK_BLASTER:
-			/* a burn that ends in rays, a faint ring of heat, the charred middle */
+			mark_crater(u, v, seed, 0.46f, 0.2f, 9, 0.17f, 0, 0.0f, 0, &k);
+			dish = mark_clamp01((1.0f - k.q) * 2.5f);
+			/* an uneven scorch that ends in rays, a ring of ash, the burn, the melted middle */
 			a = mark_clamp01(1.0f - d / (0.62f + 0.32f * ray));
-			mark_over(c, 46.0f, 24.0f, 9.0f, 0.8f * powf(a, 1.4f) * (0.6f + 0.4f * grit));
-			a = mark_clamp01(1.0f - fabsf(d - 0.58f) / 0.09f);
-			mark_over(c, 78.0f, 40.0f, 12.0f, 0.22f * a * (0.4f + 0.6f * fine));
-			mark_over(c, 20.0f, 11.0f, 5.0f, 0.92f * mark_clamp01((0.17f + 0.05f * (fine - 0.5f) - d) * 9.0f + 0.5f));
+			mark_over(c, 46.0f, 24.0f, 9.0f, 0.75f * powf(a, 1.4f) * (0.35f + 0.65f * mark_clamp01(grit * 1.6f - 0.2f)));
+			a = mark_clamp01(1.0f - fabsf(k.q - 1.0f) / 0.22f);
+			mark_over(c, 104.0f, 88.0f, 72.0f, 0.4f * a * (0.3f + 0.7f * fine));
+			mark_over(c, 30.0f, 17.0f, 8.0f, 0.88f * mark_clamp01((1.0f - k.q) * 4.0f) * (0.7f + 0.3f * blot));
+			mark_over(c, 9.0f, 6.0f, 4.0f, 0.95f * k.core);
+			h = 0.28f * dish * (0.6f + 0.4f * facet);
+			h += (0.75f - h) * k.core;
+			a = mark_clamp01(1.0f - d / 0.42f);
+			*glow = a * sqrtf(a);
 			break;
 		case RM_MARK_RAIL:
+			mark_crater(u, v, seed, 0.36f, 0.08f, 10, 0.2f, 0, 0.0f, 3, &k);
 			/* faint soot, a blued ring, a clean round hole */
 			a = mark_clamp01(1.0f - d / 0.88f);
 			mark_over(c, 30.0f, 32.0f, 38.0f, 0.3f * a * (0.6f + 0.4f * blot));
 			a = mark_clamp01(1.0f - fabsf(d - 0.5f) / 0.07f);
 			mark_over(c, 52.0f, 64.0f, 86.0f, 0.55f * a * (0.7f + 0.3f * fine));
-			mark_over(c, 6.0f, 6.0f, 9.0f, 0.97f * mark_clamp01((0.2f - d) * 16.0f + 0.5f));
-			break;
-		case RM_MARK_ROCKET:
-			/* black soot that ends in long rays */
-			a = mark_clamp01(1.0f - d / (0.5f + 0.42f * ray + 0.06f * fine));
-			mark_over(c, 15.0f, 13.0f, 11.0f, 0.9f * powf(a, 1.3f) * (0.72f + 0.28f * blot));
-			a = mark_clamp01(1.0f - d / 0.24f);
-			mark_over(c, 6.0f, 5.0f, 5.0f, 0.5f * a);
+			mark_over(c, 120.0f, 126.0f, 138.0f, 0.6f * mark_clamp01((1.0f - k.q) * 6.0f));
+			mark_over(c, 150.0f, 150.0f, 156.0f, 0.7f * k.chip);
+			mark_over(c, 6.0f, 6.0f, 9.0f, 0.97f * k.core);
+			h = fmaxf(0.15f * k.chip, 0.22f * mark_clamp01((1.0f - k.q) * 3.0f));
+			h += (1.0f - h) * k.core;
 			break;
 		default:
-			/* a grenade: a browner, blotched burn with pits */
-			a = mark_clamp01(1.0f - d / (0.52f + 0.4f * blot));
-			mark_over(c, 34.0f, 25.0f, 16.0f, 0.8f * a * (0.75f + 0.25f * ray));
-			mark_over(c, 10.0f, 8.0f, 6.0f, (grit > 0.62f) ? 0.7f * a * mark_clamp01((grit - 0.62f) * 8.0f) : 0.0f);
+		{
+			const int rocket = (kind == RM_MARK_ROCKET);
+			/* soot in patches, not one even disc */
+			const float patch = mark_clamp01((0.6f * mark_noise(u * 6.0f + 2.0f, v * 6.0f + 2.0f, seed ^ 0x6161u) +
+						0.4f * mark_noise(u * 15.0f + 4.0f, v * 15.0f + 4.0f, seed ^ 0x7171u) - 0.22f) * 2.6f);
+			const float stone = 0.75f + 0.25f * grit;
+
+			mark_crater(u, v, seed, rocket ? 0.25f : 0.2f, 0.32f, rocket ? 8 : 7, rocket ? 0.09f : 0.07f, rocket ? 7 : 5,
+					rocket ? 0.42f : 0.3f, 8, &k);
+			dish = mark_clamp01((1.0f - k.q) * 3.0f);
+
+			if (rocket)
+			{
+				/* black soot that ends in long rays */
+				a = mark_clamp01(1.0f - d / (0.5f + 0.42f * ray + 0.06f * fine));
+				mark_over(c, 15.0f, 13.0f, 11.0f, 0.92f * powf(a, 1.2f) * (0.3f + 0.7f * patch));
+			}
+			else
+			{
+				/* a grenade: a browner, blotched burn with pits */
+				a = mark_clamp01(1.0f - d / (0.52f + 0.4f * blot));
+				mark_over(c, 34.0f, 25.0f, 16.0f, 0.85f * a * (0.3f + 0.7f * patch) * (0.75f + 0.25f * ray));
+				mark_over(c, 10.0f, 8.0f, 6.0f, (grit > 0.62f) ? 0.7f * a * mark_clamp01((grit - 0.62f) * 8.0f) : 0.0f);
+			}
+
+			/* the shallow, cracked crater in the middle, of broken, sooted stone */
+			mark_over(c, 20.0f, 18.0f, 16.0f, 0.9f * k.crack);
+			mark_over(c, 118.0f * stone, 110.0f * stone, 98.0f * stone, 0.75f * k.chip);
+			mark_over(c, 96.0f * stone, 90.0f * stone, 80.0f * stone, 0.9f * mark_clamp01((1.0f - k.q) * 8.0f));
+			mark_over(c, 14.0f, 12.0f, 11.0f, 0.9f * k.core);
+			h = fmaxf(0.3f * k.crack, 0.15f * k.chip);
+			h = fmaxf(h, 0.45f * dish * (0.6f + 0.4f * facet));
+			h += (0.9f - h) * k.core;
 			break;
+		}
 	}
 
 	/* nothing reaches the tile's edge */
-	c[3] *= mark_clamp01((1.0f - d) * 8.0f);
+	edge = mark_clamp01((1.0f - d) * 8.0f);
+	c[3] *= edge;
+	*depth = mark_clamp01(h) * edge;
+	*glow *= edge;
+}
+
+static unsigned char
+mark_byte(float v)
+{
+	return (unsigned char)(mark_clamp01(v) * 255.0f + 0.5f);
 }
 
 void
 rm_mark_texture(unsigned char *rgba)
 {
-	int kind, x, y, k;
+	static float depth[RM_MARK_TILE * RM_MARK_TILE], glow[RM_MARK_TILE * RM_MARK_TILE];
+	int tile, x, y, k;
 
 	memset(rgba, 0, (size_t)RM_MARK_TEX_W * RM_MARK_TEX_H * 4);
 
-	for (kind = 0; kind < RM_MARK_KINDS; kind++)
+	for (tile = 0; tile < RM_MARK_TILES; tile++)
 	{
-		const int ox = (kind % RM_MARK_COLS) * RM_MARK_TILE, oy = (kind / RM_MARK_COLS) * RM_MARK_TILE;
+		const int ox = (tile % RM_MARK_COLS) * RM_MARK_TILE, oy = (tile / RM_MARK_COLS) * RM_MARK_TILE;
+
+		memset(depth, 0, sizeof(depth));
+		memset(glow, 0, sizeof(glow));
 
 		for (y = 1; y < RM_MARK_TILE - 1; y++)
 		{
@@ -567,15 +775,47 @@ rm_mark_texture(unsigned char *rgba)
 				unsigned char *px = rgba + ((size_t)(oy + y) * RM_MARK_TEX_W + (size_t)(ox + x)) * 4;
 				float c[4];
 
-				mark_texel(kind, ((float)x + 0.5f) / (float)RM_MARK_TILE * 2.0f - 1.0f,
-						((float)y + 0.5f) / (float)RM_MARK_TILE * 2.0f - 1.0f, c);
+				mark_texel(tile, ((float)x + 0.5f) / (float)RM_MARK_TILE * 2.0f - 1.0f,
+						((float)y + 0.5f) / (float)RM_MARK_TILE * 2.0f - 1.0f, c, &depth[y * RM_MARK_TILE + x],
+						&glow[y * RM_MARK_TILE + x]);
 
 				for (k = 0; k < 3; k++)
 				{
-					px[k] = (unsigned char)(mark_clamp01(c[k] / 255.0f) * 255.0f + 0.5f);
+					px[k] = mark_byte(c[k] / 255.0f);
 				}
 
-				px[3] = (unsigned char)(mark_clamp01(c[3]) * 255.0f + 0.5f);
+				px[3] = mark_byte(c[3]);
+			}
+		}
+
+		/* the relief, RM_MARK_TEX_H / 2 below: level along the tile's edge, as a tile that is not used */
+		for (y = 0; y < RM_MARK_TILE; y++)
+		{
+			for (x = 0; x < RM_MARK_TILE; x++)
+			{
+				unsigned char *px = rgba + ((size_t)(RM_MARK_TEX_H / 2 + oy + y) * RM_MARK_TEX_W + (size_t)(ox + x)) * 4;
+				const int in = (x > 0) && (y > 0) && (x < RM_MARK_TILE - 1) && (y < RM_MARK_TILE - 1);
+				const float *h = &depth[y * RM_MARK_TILE + x];
+
+				/* along s the texels go right, along t they go up, the rows down */
+				px[0] = mark_byte(0.5f + (in ? h[1] - h[-1] : 0.0f));
+				px[1] = mark_byte(0.5f + (in ? h[-RM_MARK_TILE] - h[RM_MARK_TILE] : 0.0f));
+				px[2] = mark_byte(h[0]);
+				px[3] = mark_byte(glow[y * RM_MARK_TILE + x]);
+			}
+		}
+	}
+
+	/* an unused tile is level too */
+	for (y = RM_MARK_TEX_H / 2; y < RM_MARK_TEX_H; y++)
+	{
+		for (x = 0; x < RM_MARK_TEX_W; x++)
+		{
+			unsigned char *px = rgba + ((size_t)y * RM_MARK_TEX_W + (size_t)x) * 4;
+
+			if ((y - RM_MARK_TEX_H / 2) / RM_MARK_TILE * RM_MARK_COLS + x / RM_MARK_TILE >= RM_MARK_TILES)
+			{
+				px[0] = px[1] = 128;
 			}
 		}
 	}

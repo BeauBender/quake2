@@ -154,8 +154,8 @@ TEST(rm_marks_clip_whole_on_a_face)
 	{
 		T_CHECK(t_inside(&h, 0.7f, m.xyz[i]));
 		T_CHECK(fabsf(m.xyz[i][2] - RM_MARK_LIFT) < 1e-5f);
-		/* the bullet's tile is the first */
-		T_CHECK(m.uv[i][0] >= 0.0f && m.uv[i][0] <= 1.0f / RM_MARK_COLS && m.uv[i][1] >= 0.0f && m.uv[i][1] <= 0.5f);
+		/* a bullet's tiles are the first row, of the upper half */
+		T_CHECK(m.uv[i][0] >= 0.0f && m.uv[i][0] <= 1.0f && m.uv[i][1] >= 0.0f && m.uv[i][1] <= 0.125f);
 	}
 
 	rm_mark_basis(up, 0.7f, r, u);
@@ -321,26 +321,26 @@ TEST(rm_marks_emit_a_frame)
 	int i;
 
 	rm_marks_clear(&ring);
-	T_CHECK(rm_marks_emit(&ring, 0.0f, verts, RM_MARK_MAX * RM_MARK_VERTS) == 0);
+	T_CHECK(rm_marks_emit(&ring, 0.0f, NULL, verts, RM_MARK_MAX * RM_MARK_VERTS) == 0);
 	t_fill(RM_MARK_MAX, 10.0f, 0.0f);
-	n = rm_marks_emit(&ring, 10.0f, verts, RM_MARK_MAX * RM_MARK_VERTS);
+	n = rm_marks_emit(&ring, 10.0f, NULL, verts, RM_MARK_MAX * RM_MARK_VERTS);
 	T_REQUIRE(n == RM_MARK_MAX * 3);
 
 	/* the oldest first, each vertex with its mark's share */
 	for (i = 0; i < RM_MARK_MAX; i++)
 	{
 		T_CHECK(verts[i * 3].pos[0] == ring.m[(ring.first + i) % RM_MARK_MAX].xyz[0][0]);
-		T_CHECK(verts[i * 3].pos[3] == 1.0f);
+		T_CHECK(verts[i * 3].view[0] == 0.0f && verts[i * 3].view[1] == 0.0f && verts[i * 3].view[2] == 1.0f);
 		T_CHECK(verts[i * 3 + 2].fade == rm_marks_fade(&ring, i, 10.0f));
 	}
 
 	/* no room for a mark: it and the later ones are left out, none is cut */
-	T_CHECK(rm_marks_emit(&ring, 10.0f, verts, 8) == 6);
-	T_CHECK(rm_marks_emit(&ring, 10.0f, verts, 2) == 0);
-	T_CHECK(rm_marks_emit(&ring, 10.0f, NULL, 100) == 0);
+	T_CHECK(rm_marks_emit(&ring, 10.0f, NULL, verts, 8) == 6);
+	T_CHECK(rm_marks_emit(&ring, 10.0f, NULL, verts, 2) == 0);
+	T_CHECK(rm_marks_emit(&ring, 10.0f, NULL, NULL, 100) == 0);
 
 	/* a mark that shows nothing is not drawn */
-	T_CHECK(rm_marks_emit(&ring, 10.0f + RM_MARK_LIFE, verts, RM_MARK_MAX * RM_MARK_VERTS) == 0);
+	T_CHECK(rm_marks_emit(&ring, 10.0f + RM_MARK_LIFE, NULL, verts, RM_MARK_MAX * RM_MARK_VERTS) == 0);
 }
 
 static const unsigned char *
@@ -362,7 +362,7 @@ TEST(rm_marks_picture_is_drawn_here)
 	rm_mark_texture(pic[1]);
 	T_CHECK(!memcmp(pic[0], pic[1], sizeof(pic[0])));
 
-	for (kind = 0; kind < RM_MARK_KINDS; kind++)
+	for (kind = 0; kind < RM_MARK_TILES; kind++)
 	{
 		long sum = 0;
 
@@ -375,7 +375,7 @@ TEST(rm_marks_picture_is_drawn_here)
 			T_CHECK(t_texel(0, kind, 0, i)[3] == 0 && t_texel(0, kind, RM_MARK_TILE - 1, i)[3] == 0);
 		}
 
-		/* each kind has its own */
+		/* each tile is its own: every kind, and every variant of a bullet and of a pellet */
 		for (other = 0; other < kind; other++)
 		{
 			long diff = 0;
@@ -408,14 +408,169 @@ TEST(rm_marks_picture_is_drawn_here)
 		T_CHECK((int)(uv[1] * RM_MARK_TEX_H) / RM_MARK_TILE == kind / RM_MARK_COLS);
 	}
 
-	/* the tiles no kind has are empty */
-	for (kind = RM_MARK_KINDS; kind < RM_MARK_COLS * 2; kind++)
+	/* the tiles no mark has are empty */
+	for (kind = RM_MARK_TILES; kind < RM_MARK_COLS * 4; kind++)
 	{
 		for (i = 0; i < RM_MARK_TILE * RM_MARK_TILE; i++)
 		{
 			T_CHECK(t_texel(0, kind, i % RM_MARK_TILE, i / RM_MARK_TILE)[3] == 0);
 		}
 	}
+}
+
+/* the relief under each tile: level along its edge, deep somewhere, and the dark middle is the smaller part */
+TEST(rm_marks_picture_has_a_relief)
+{
+	int tile, x, y;
+
+	rm_mark_texture(pic[0]);
+
+	for (tile = 0; tile < RM_MARK_TILES; tile++)
+	{
+		long deep = 0, sloped = 0, dark = 0, covered = 0, light = 0;
+
+		for (y = 0; y < RM_MARK_TILE; y++)
+		{
+			for (x = 0; x < RM_MARK_TILE; x++)
+			{
+				const unsigned char *c = t_texel(0, tile, x, y), *r = t_texel(0, tile + RM_MARK_COLS * 4, x, y);
+
+				if (!x || !y || (x == RM_MARK_TILE - 1) || (y == RM_MARK_TILE - 1))
+				{
+					T_CHECK(r[0] == 128 && r[1] == 128 && r[2] == 0 && r[3] == 0);
+				}
+
+				deep += (r[2] > 200);
+				sloped += (abs((int)r[0] - 128) > 12) || (abs((int)r[1] - 128) > 12);
+				covered += (c[3] > 128);
+				dark += (c[3] > 128) && (c[0] < 40);
+				light += (c[3] > 128) && (c[0] > 110);
+				/* only a blaster's burn glows */
+				T_CHECK((tile == 2 * RM_MARK_VARIANTS) || (r[3] == 0));
+			}
+		}
+
+		T_CHECK(sloped > 100);
+
+		if (tile < 2 * RM_MARK_VARIANTS)
+		{
+			/* a bullet's and a pellet's: a deep, dark middle that is less than a quarter of the mark, and more
+			   of lighter, broken material round it than of the dark */
+			T_CHECK(deep > 20);
+			T_CHECK(dark * 4 < covered);
+			T_CHECK(light > dark);
+		}
+	}
+
+	/* the tiles no mark has are level */
+	for (tile = RM_MARK_TILES; tile < RM_MARK_COLS * 4; tile++)
+	{
+		const unsigned char *r = t_texel(0, tile + RM_MARK_COLS * 4, 5, 77);
+
+		T_CHECK(r[0] == 128 && r[1] == 128 && r[2] == 0 && r[3] == 0);
+	}
+}
+
+/* neighbouring bullets differ: the tile follows from the place, every variant is met, the same place gives the same */
+TEST(rm_marks_tile_by_the_place)
+{
+	int seen[RM_MARK_TILES] = { 0 }, kind, i;
+
+	for (kind = 0; kind < RM_MARK_KINDS; kind++)
+	{
+		for (i = 0; i < 400; i++)
+		{
+			const float o[3] = { 100.0f + 1.7f * (float)i, -40.0f + 0.9f * (float)(i % 13), 64.0f };
+			const int tile = rm_mark_tile(kind, o);
+
+			T_REQUIRE(tile >= 0 && tile < RM_MARK_TILES);
+			T_CHECK(tile == rm_mark_tile(kind, o));
+			T_CHECK((kind > RM_MARK_SHELL) ? (tile == 2 * RM_MARK_VARIANTS + kind - 2) : (tile / RM_MARK_VARIANTS == kind));
+			seen[tile]++;
+		}
+	}
+
+	for (i = 0; i < RM_MARK_TILES; i++)
+	{
+		T_CHECK(seen[i] >= 40);
+	}
+
+	T_CHECK(rm_mark_tile(-1, NULL) == -1 && rm_mark_tile(RM_MARK_KINDS, NULL) == -1);
+}
+
+/* the shade of a slope (rm_marks.metal): a crater's side towards the light is dark, its far side bright */
+TEST(rm_marks_shade_by_the_slope)
+{
+	/* the light from +s; at the side towards it the depth falls along s, at the far side it rises */
+	const float near_side = mtl_mark_shade(1.0f, 0.0f, -0.6f, 0.0f), far_side = mtl_mark_shade(1.0f, 0.0f, 0.6f, 0.0f);
+	float a;
+
+	T_CHECK(fabsf(mtl_mark_shade(0.0f, 0.0f, 0.6f, 0.3f) - 1.0f) < 1e-6f);
+	T_CHECK(mtl_mark_shade(-1.0f, 0.0f, 0.6f, 0.0f) < 0.6f);
+	T_CHECK(near_side < 0.6f && far_side > 1.2f);
+	T_CHECK(mtl_mark_shade(0.0f, 1.0f, 0.0f, 0.6f) > 1.2f && mtl_mark_shade(0.0f, -1.0f, 0.0f, 0.6f) < 0.6f);
+	/* never darker or brighter than its limits, whatever the slope, and with the light behind the wall */
+	T_CHECK(mtl_mark_shade(50.0f, 0.0f, -0.99f, 0.0f) == MTL_MARK_SHADE_MIN);
+	T_CHECK(mtl_mark_shade(3.0f, 0.0f, 0.99f, 0.0f) == MTL_MARK_SHADE_MAX);
+	T_CHECK(mtl_mark_shade(0.0f, 0.0f, 0.9f, 0.9f) == 1.0f);
+
+	/* it does not turn with the mark: slope and light turned together, the same shade */
+	for (a = 0.0f; a < 6.0f; a += 0.37f)
+	{
+		const float c = cosf(a), s = sinf(a);
+
+		T_CHECK(fabsf(mtl_mark_shade(0.8f * c - 0.3f * s, 0.8f * s + 0.3f * c, 0.5f * c - 0.2f * s, 0.5f * s + 0.2f * c) -
+					mtl_mark_shade(0.8f, 0.3f, 0.5f, 0.2f)) < 1e-5f);
+	}
+
+	/* the picture read aside: nothing straight on or where it is level, against the eye's side where it is deep */
+	T_CHECK(mtl_mark_parallax(0.0f, 0.0f, 5.0f, 1.0f, 0) == 0.0f);
+	T_CHECK(mtl_mark_parallax(3.0f, 0.0f, 4.0f, 0.0f, 0) == 0.0f);
+	T_CHECK(fabsf(mtl_mark_parallax(3.0f, 0.0f, 4.0f, 1.0f, 0) + 0.75f * MTL_MARK_PARALLAX) < 1e-6f);
+	T_CHECK(mtl_mark_parallax(3.0f, 0.0f, 4.0f, 1.0f, 1) == 0.0f);
+	T_CHECK(mtl_mark_parallax(0.0f, -3.0f, 4.0f, 0.5f, 1) > 0.0f);
+	T_CHECK(mtl_mark_parallax(3.0f, 0.0f, -4.0f, 1.0f, 0) == 0.0f && mtl_mark_parallax(0.0f, 0.0f, 0.0f, 1.0f, 0) == 0.0f);
+	/* a grazing view shifts no more than the limit */
+	T_CHECK(fabsf(mtl_mark_parallax(100.0f, 0.0f, 0.01f, 1.0f, 0)) <= MTL_MARK_PARALLAX / 0.3f + 1e-6f);
+}
+
+/* a frame's vertices carry the light and the eye in the mark's own axes, and a blaster's glow that cools */
+TEST(rm_marks_emit_light_view_glow)
+{
+	static const float up[3] = { 0, 0, 1 }, eye[3] = { 30.0f, -20.0f, 50.0f };
+	rm_mark_hit_t h = { { 3.0f, 4.0f, 0.0f }, { 0, 0, 1 }, 1.0f, RM_MARK_BLASTER };
+	rm_mark_t m;
+	float right[3], upv[3];
+	int i;
+
+	for (i = 0; i < 2; i++)
+	{
+		const float angle = i ? 2.1f : 0.0f;
+		const rm_mark_vert_t *v = verts;
+
+		h.kind = i ? RM_MARK_BULLET : RM_MARK_BLASTER;
+		memset(&m, 0, sizeof(m));
+		m.time = 10.0f;
+		m.kind = h.kind;
+		T_REQUIRE(rm_mark_clip(&h, angle, &floor_face[0][0], 3, 4, up, &m) > 0);
+		rm_marks_clear(&ring);
+		T_REQUIRE(rm_marks_add(&ring, &m));
+		rm_mark_basis(h.normal, angle, right, upv);
+		T_REQUIRE(rm_marks_emit(&ring, 10.0f + RM_MARK_GLOW / 4.0f, eye, verts, RM_MARK_VERTS) == m.nv);
+		/* the light of the map along the mark's axes, whatever its turn */
+		T_CHECK(fabsf(v->light[0] - (RM_MARK_LIGHT_X * right[0] + RM_MARK_LIGHT_Y * right[1] + RM_MARK_LIGHT_Z * right[2])) < 1e-6f);
+		T_CHECK(fabsf(v->light[1] - (RM_MARK_LIGHT_X * upv[0] + RM_MARK_LIGHT_Y * upv[1] + RM_MARK_LIGHT_Z * upv[2])) < 1e-6f);
+		T_CHECK(fabsf(v->light[0] * v->light[0] + v->light[1] * v->light[1] -
+					(RM_MARK_LIGHT_X * RM_MARK_LIGHT_X + RM_MARK_LIGHT_Y * RM_MARK_LIGHT_Y)) < 1e-5f);
+		/* from the vertex to the eye */
+		T_CHECK(fabsf(v->view[2] - (eye[2] - v->pos[2])) < 1e-5f);
+		T_CHECK(fabsf(v->view[0] * right[0] + v->view[1] * upv[0] - (eye[0] - v->pos[0])) < 1e-4f);
+		T_CHECK(i ? (v->glow == 0.0f) : (fabsf(v->glow - 0.75f) < 1e-5f));
+		T_REQUIRE(rm_marks_emit(&ring, 10.0f + RM_MARK_GLOW + 0.1f, eye, verts, RM_MARK_VERTS) == m.nv);
+		T_CHECK(v->glow == 0.0f);
+	}
+
+	T_CHECK(fabsf(RM_MARK_LIGHT_X * RM_MARK_LIGHT_X + RM_MARK_LIGHT_Y * RM_MARK_LIGHT_Y + RM_MARK_LIGHT_Z * RM_MARK_LIGHT_Z - 1.0f) < 1e-3f);
 }
 
 /* the fragment's arithmetic (rm_marks.metal): the picture's colour, its alpha times the mark's share */

@@ -59,6 +59,18 @@ t_reset(void)
 	t_startsolid = t_lines = t_open = 0;
 }
 
+/* the client's numbers of the kinds are the renderer's */
+TEST(cl_marks_kinds_are_the_renderers)
+{
+	T_EQ_INT(CL_MARK_BULLET, RM_MARK_BULLET);
+	T_EQ_INT(CL_MARK_SHELL, RM_MARK_SHELL);
+	T_EQ_INT(CL_MARK_BLASTER, RM_MARK_BLASTER);
+	T_EQ_INT(CL_MARK_RAIL, RM_MARK_RAIL);
+	T_EQ_INT(CL_MARK_ROCKET, RM_MARK_ROCKET);
+	T_EQ_INT(CL_MARK_GRENADE, RM_MARK_GRENADE);
+	T_EQ_INT(RM_MARK_KINDS, 6);
+}
+
 TEST(cl_marks_shot_on_the_map)
 {
 	const vec3_t pos = { 10, 20, 0.25f }, upw = { 0, 0, 1 }, slant = { 3, 0, 4 };

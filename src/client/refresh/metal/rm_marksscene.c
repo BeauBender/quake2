@@ -154,6 +154,13 @@ RM_Mark_f(void)
 	cut_mark.time = mark_now;
 	cut_mark.kind = cut_hit.kind;
 	cut_angle = rm_mark_angle(cut_hit.origin);
+
+	/* no two holes of a burst are one size: a bullet's and a pellet's follow from the place too, 0.7 to 1 of it */
+	if ((cut_hit.kind == RM_MARK_BULLET) || (cut_hit.kind == RM_MARK_SHELL))
+	{
+		cut_hit.scale *= 0.7f + 0.3f * (cut_angle * 5.0f / 6.2831853f - (float)(int)(cut_angle * 5.0f / 6.2831853f));
+	}
+
 	/* the square's corner is the farthest of it */
 	cut_reach = rm_mark_radius(cut_hit.kind) * cut_hit.scale * 1.4143f;
 	RM_MarkNode(r_worldmodel, r_worldmodel->nodes);
@@ -216,7 +223,7 @@ RM_Marks_Draw(const rm_view_t *view, const refdef_t *fd)
 		return;
 	}
 
-	n = rm_marks_emit(&marks, mark_now, mark_verts, (long)(sizeof(mark_verts) / sizeof(mark_verts[0])));
+	n = rm_marks_emit(&marks, mark_now, fd->vieworg, mark_verts, (long)(sizeof(mark_verts) / sizeof(mark_verts[0])));
 
 	if (n > 0)
 	{

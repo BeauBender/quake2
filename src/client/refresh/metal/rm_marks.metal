@@ -17,8 +17,10 @@
  * The shaders of ref_metal's shot marks (TASK427): a draw of the
  * G-buffer raster, after the world and the models (rmb_gbuf_marks). The
  * marks' triangles lie on the map's faces (rm_marks.c cut them there);
- * the fragment writes the albedo attachment alone, blended over the
- * wall's texel by the mark's alpha, and leaves the normal, the material,
+ * the fragment writes the albedo attachment alone, the mark's colour
+ * shaded by the slope of its relief and read aside by the view (a height
+ * in the picture's lower half), blended over the wall's texel by the
+ * mark's alpha, and leaves the normal, the material,
  * the motion, the light and the depth as the wall's draw wrote them. So
  * the resolve, and every ray-traced effect before it, lights the mark as
  * the wall under it. The arithmetic is common/mtl_marks_math.h's.
@@ -36,19 +38,28 @@ using namespace metal;
 /* rm_mark_vert_t (header/rm_marks.h) */
 struct rm_mark_vert
 {
-	float4 pos;
-	float2 uv;
+	packed_float3 pos;
+	packed_float2 uv;
 	float fade;
-	float pad;
+	packed_float2 light;
+	packed_float3 view;
+	float glow;
 };
 
-static_assert(sizeof(rm_mark_vert) == 32, "rm_mark_vert_t's 32 bytes");
+static_assert(sizeof(rm_mark_vert) == 48, "rm_mark_vert_t's 48 bytes");
+
+/* header/rm_marks.h: the tiles' size in the picture, whose lower half is the relief */
+#define RM_MARK_UV_S (0.5f * 127.0f / 512.0f)
+#define RM_MARK_UV_T (0.5f * 127.0f / 1024.0f)
 
 struct rm_mark_varying
 {
 	float4 position [[position]];
 	float2 uv;
 	float fade;
+	float2 light [[flat]];
+	float3 view;
+	float glow [[flat]];
 };
 
 vertex rm_mark_varying
@@ -57,12 +68,15 @@ rm_vertex_mark(uint vid [[vertex_id]],
 		constant float4x4 &mvp [[buffer(1)]])
 {
 	rm_mark_varying out;
-	float4 p = mvp * float4(v[vid].pos.xyz, 1.0f);
+	float4 p = mvp * float4(float3(v[vid].pos), 1.0f);
 
 	p.z = mtl_gl_clip_z(p.z, p.w);
 	out.position = p;
 	out.uv = v[vid].uv;
 	out.fade = v[vid].fade;
+	out.light = float2(v[vid].light);
+	out.view = float3(v[vid].view);
+	out.glow = v[vid].glow;
 	return out;
 }
 
@@ -77,13 +91,23 @@ rm_fragment_mark(rm_mark_varying in [[stage_in]],
 		sampler smp [[sampler(0)]])
 {
 	rm_mark_out out;
-	const float4 t = tex.sample(smp, in.uv);
+	const float2 below = float2(0.0f, 0.5f);
+	/* the depth where the view meets the wall, and the picture read aside by it: a crater's floor moves with the eye */
+	const float deep = tex.sample(smp, in.uv + below).b;
+	const float2 uv = in.uv + float2(mtl_mark_parallax(in.view.x, in.view.y, in.view.z, deep, 0) * RM_MARK_UV_S,
+			-mtl_mark_parallax(in.view.x, in.view.y, in.view.z, deep, 1) * RM_MARK_UV_T);
+	const float4 t = tex.sample(smp, uv);
+	const float4 r = tex.sample(smp, uv + below);
+	const float shade = mtl_mark_shade((r.r - MTL_MARK_LEVEL) * MTL_MARK_RELIEF, (r.g - MTL_MARK_LEVEL) * MTL_MARK_RELIEF,
+			in.light.x, in.light.y);
+	const float hot = r.a * in.glow;
 	mtl_rgba_t c;
 
-	c.r = t.r;
-	c.g = t.g;
-	c.b = t.b;
-	c.a = t.a;
+	/* shaded by its slope; a fresh burn's middle glows and cools */
+	c.r = mix(t.r * shade, 1.0f, hot);
+	c.g = mix(t.g * shade, 0.62f, hot);
+	c.b = mix(t.b * shade, 0.2f, hot);
+	c.a = max(t.a, hot);
 	c = mtl_mark_color(c, in.fade);
 	out.albedo = float4(c.r, c.g, c.b, c.a);
 	return out;

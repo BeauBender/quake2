@@ -53,11 +53,16 @@
 #define RM_MARK_MIN_SCALE 0.25f
 #define RM_MARK_MAX_SCALE 1.0f
 
-/* the picture: a tile for each kind, RM_MARK_TILE texels square, RM_MARK_COLS in a row */
-#define RM_MARK_TILE 64
+/* the picture: RM_MARK_TILES tiles of RM_MARK_TILE texels square, RM_MARK_COLS in a row, in the upper half the
+   colours and in the lower half, RM_MARK_TEX_H / 2 below each, its relief. A bullet and a pellet have
+   RM_MARK_VARIANTS tiles each, the other kinds one */
+#define RM_MARK_TILE 128
 #define RM_MARK_COLS 4
+#define RM_MARK_VARIANTS 4
+#define RM_MARK_TILES 12
 #define RM_MARK_TEX_W (RM_MARK_TILE * RM_MARK_COLS)
-#define RM_MARK_TEX_H (RM_MARK_TILE * 2)
+#define RM_MARK_TEX_H (RM_MARK_TILE * 8)
+#define RM_MARK_GLOW 1.2f       /* the seconds a blaster's burn glows */
 
 /* a hit: where, the normal of what was hit (unit length), the kind and its size (1: the kind's own) */
 typedef struct
@@ -74,6 +79,7 @@ typedef struct
 	float time;
 	int kind;
 	int nv;
+	float right[3], up[3], normal[3];   /* the picture's axes on the wall, and the hit's normal */
 	float xyz[RM_MARK_VERTS][3];
 	float uv[RM_MARK_VERTS][2];
 } rm_mark_t;
@@ -85,14 +91,23 @@ typedef struct
 	rm_mark_t m[RM_MARK_MAX];
 } rm_marks_t;
 
-/* one vertex of a frame's draw (rm_marks.metal's rm_mark_vert, 32 bytes): pos's w is 1 */
+/* one vertex of a frame's draw (rm_marks.metal's rm_mark_vert, 48 bytes). light and view are in the picture's
+   axes (right, up, and for view's third the normal): the way to the light, and from the vertex to the eye */
 typedef struct
 {
-	float pos[4];
+	float pos[3];
 	float uv[2];
 	float fade;
-	float pad;
+	float light[2];
+	float view[3];
+	float glow;   /* 1 to 0 in a blaster burn's first RM_MARK_GLOW seconds, 0 for every other mark */
 } rm_mark_vert_t;
+
+/* the way to the one light that shades a mark's relief, a unit vector of the map: from above and a little aside,
+   so that a floor's mark has a lit side too. The lightmap has no direction to take instead */
+#define RM_MARK_LIGHT_X 0.35f
+#define RM_MARK_LIGHT_Y 0.25f
+#define RM_MARK_LIGHT_Z 0.9028f
 
 /*
  * The hit of r_mark's arguments after its name: kind x y z nx ny nz scale.
@@ -133,8 +148,12 @@ int rm_mark_face_ok(const rm_mark_hit_t *hit, const float *fnormal, float fdist)
 int rm_mark_clip(const rm_mark_hit_t *hit, float angle, const float *poly, int stride, int n, const float *fnormal,
 		rm_mark_t *m);
 
-/* the place in the picture of the point s, t (-1 to 1 across the mark) of a mark of kind */
-void rm_mark_uv(int kind, float s, float t, float *uv);
+/* the tile of a mark of kind at origin: one of a bullet's or a pellet's RM_MARK_VARIANTS by the place, so that
+   neighbours differ and the same hit gives the same mark; -1 for a kind outside the list */
+int rm_mark_tile(int kind, const float *origin);
+
+/* the place in the picture of the point s, t (-1 to 1 across the mark) of the tile */
+void rm_mark_uv(int tile, float s, float t, float *uv);
 
 /* empties the ring (a new map, a restart of the renderer, time that ran back) */
 void rm_marks_clear(rm_marks_t *r);
@@ -160,15 +179,20 @@ float rm_marks_fade(const rm_marks_t *r, int i, float now);
 /*
  * The vertices of the marks that show at now, the oldest first, into out
  * (cap vertices): the count. A mark that does not fit whole is left out,
- * and the ones after it.
+ * and the ones after it. eye is where the view is (NULL: straight in
+ * front of every vertex).
  */
-long rm_marks_emit(const rm_marks_t *r, float now, rm_mark_vert_t *out, long cap);
+long rm_marks_emit(const rm_marks_t *r, float now, const float *eye, rm_mark_vert_t *out, long cap);
 
 /*
  * The picture, RM_MARK_TEX_W by RM_MARK_TEX_H rgba8 texels, rows top
- * down: each kind's tile, the colour the mark gives the wall and in the
- * alpha how much of it; alpha 0 along every tile's edge. Drawn by
- * arithmetic alone, the same bytes on every run.
+ * down. Upper half, each tile: the colour the mark gives the wall and in
+ * the alpha how much of it; alpha 0 along every tile's edge. Lower half,
+ * the same tile's relief: in red and green the slope of its depth along
+ * s and t (128 is level; common/mtl_marks_math.h reads it), in blue the
+ * depth (255 the deepest), in alpha where a blaster's burn glows. Drawn
+ * by arithmetic alone, the same bytes on every run; no picture of
+ * another program's is read or copied.
  */
 void rm_mark_texture(unsigned char *rgba);
 
