@@ -121,9 +121,9 @@ request tested the change. The nightly run always runs everything.
 
 Before its first check the gate asks the graphics chip for one small result,
 and again when a check that draws has failed or runs for long. With no answer
-in 45 s it starts nothing more, ends red, and its last line says what to do:
-push all work first, then restart the Mac in the normal way, before its
-screen is woken. `gate_draws` in `scripts/test.sh` names the checks that draw
+in 45 s it starts nothing more, ends with the status 3, and its last line says
+what to do: push all work first, then restart the Mac in the normal way, before
+its screen is woken. `gate_draws` in `scripts/test.sh` names the checks that draw
 (TASK413, [runbook](../docs/runbook/TASK413.md)).
 
 ### Before a review and the gate

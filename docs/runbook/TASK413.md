@@ -21,8 +21,9 @@ result, and with no answer it ends red, starts nothing more, and says what to do
   first check these end the gate with the message they had before. Later ones change nothing.
 - **"Stopped" travels as a status too**, so no file has to be made for it. `rt_question` gives 2. `scripts/test.sh`
   sees that itself at the first question; at a later one the scheduler ends with 3, which it gives for nothing else (a
-  check that ends with 3 makes the scheduler end with 1). The message is tied to the step at which that status came, and
-  a gate that passed is at no step, so it cannot print it.
+  check that ends with 3 makes the scheduler end with 1). The gate ends with 3 both times, since its status is the
+  scheduler's. The message is tied to the step at which that status came, and a gate that passed is at no step, so it
+  cannot print it.
 - **No Metal device** is an answer, as before.
 
 ## When it is asked

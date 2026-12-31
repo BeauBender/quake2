@@ -100,16 +100,17 @@
 #   rgone   the graphics have stopped (TASK413), with a stand-in for the same
 #           program that gives no answer, at the first question or at a later
 #           one (after a check that draws failed, or while one runs), or that
-#           ignores each signal it can: the gate is red, starts nothing more,
-#           and its last line and its record say what to do first. The log of a
-#           check that failed just before is printed, also while one before it
-#           still runs. The bound is cut for this, from 45 s. A program that
+#           ignores each signal it can: the gate ends with 3, starts nothing
+#           more, and its last line and its record say what to do first. The log
+#           of a check that failed just before is printed, also while one before
+#           it still runs. The bound is cut for this, from 45 s. A program that
 #           no KILL ends cannot be staged: there the supervisor's status, 126,
 #           is put in its place, and the program writes to files, so that
 #           nobody waits at a pipe. No device, a failure of the question and
-#           one of the check itself say nothing of it. SIGTERM while a later question is out ends the gate with
-#           status 143, and that program with it. No program and no file is
-#           left, and no check sees GATE_ASK;
+#           one of the check itself say nothing of it. SIGTERM while a later
+#           question is out ends the gate with status 143, and that program
+#           with it. No program and no file is left, and no check sees
+#           GATE_ASK;
 #   setup   scripts/setup.sh says on every Mac that the Metal compiler is
 #           missing where one kernel does not compile, whatever
 #           "xcrun -f metal" says, since make needs it (TASK382), and that the
@@ -1109,12 +1110,12 @@ rgone_rows() {
 		rgone_left "$d/asked" || { say "$_gu: a program is left"; return 1; }
 		[ -z "$(ls -A "$d/td")" ] || { say "$_gu: a file is left"; return 1; }
 	done << 'EOF'
-hangs|h|2 2|4|0 0|1|1|stopped||start make
-deaf|d|2 2|4|0 0|1|1|stopped||start make
-stuck|a|10 10|4|0 0|1|0|stopped||start make
-fails|ah|10 2|1|1 0|1|2|stopped|start.metal|start.slow make
-log|ah|10 2|2|1 0|1|2|stopped|start.metal|start.slow make
-runs|ah|10 2|4|0 40|1|2|stopped|start.metal|end.metal make
+hangs|h|2 2|4|0 0|3|1|stopped||start make
+deaf|d|2 2|4|0 0|3|1|stopped||start make
+stuck|a|10 10|4|0 0|3|0|stopped||start make
+fails|ah|10 2|1|1 0|3|2|stopped|start.metal|start.slow make
+log|ah|10 2|2|1 0|3|2|stopped|start.metal|start.slow make
+runs|ah|10 2|4|0 40|3|2|stopped|start.metal|end.metal make
 stops|ad|10 30|1|1 0|125|2||start.metal|start.slow make
 nodevice|n|10 10|4|0 0|0|1||start.slow make|gk.[^u] gk.*sh
 nosource|a|10 10|4|0 0|1|0|no answer||start make
