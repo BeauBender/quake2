@@ -415,23 +415,31 @@ RM_RTSun_ShowAsked(void)
  * the eye's cluster (of either, at a water plane, as R_MarkLeaves) and
  * its box meets the frustum. The ray is a line of sight, so the sky
  * face's leaf is in the PVS of the pixel's cluster, unless the ray
- * crosses contents that end the compiler's sight and not the ray:
- * a liquid, a window, mist (the visible contents but solid). Then the
- * last leaf before them touches such a leaf. So a cluster "may see the
- * sky" when its PVS holds a cluster with a leaf that has a sky face,
- * has such contents, or touches a leaf that has; and the view cannot
- * when no leaf in the eye's PVS and the frustum is of such a cluster.
- * Without visibility data, with r_novis or r_lockpvs, or with the eye
- * outside every cluster, the answer is 0, and every ray is cast.
+ * crosses contents that end the compiler's sight and not the ray: a
+ * liquid, a window, mist (the visible contents but solid). Then the last
+ * leaf before them touches such a leaf. Call a leaf marked when it has a
+ * sky face, has such contents, or touches a leaf that has. The ray
+ * meets a marked leaf that its own leaf's cluster sees, and that leaf
+ * lies where the ray goes: in the sweep of the pixel's leaf toward the
+ * sun (the boxes' spans overlap on two axes across the sun's direction,
+ * and the marked one reaches at least as far along it). A leaf with such
+ * a marked leaf "may see the sky"; the view cannot when no leaf in the
+ * eye's PVS and the frustum may. Without visibility data, with r_novis
+ * or r_lockpvs, or with the eye outside every cluster, the answer is 0,
+ * and every ray is cast.
  */
 #define SUN_SKY_ODD (CONTENTS_WINDOW | CONTENTS_AUX | CONTENTS_LAVA | CONTENTS_SLIME | CONTENTS_WATER | CONTENTS_MIST)
-#define SUN_SKY_WORK 40000000.0     /* the most box tests a map's load may cost: above, no map answer (0) */
+#define SUN_SKY_WORK 40000000.0     /* the most box tests a map's load may cost: above, the map has no answer (0) */
+#define SUN_SKY_ROOM 1.0f           /* the boxes are whole units: a unit of room in every compare */
 
 static const model_t *sun_sky_model;
 static int sun_sky_seq;
 static int sun_sky_have;                    /* the map has an answer */
-static byte sun_sky_cluster[MAX_MAP_LEAFS]; /* a cluster: a leaf of it has a sky face or such contents, or touches one that has */
-static byte sun_sky_sees[MAX_MAP_LEAFS];    /* a cluster: 0 not asked yet, 1 its PVS holds none of those, 2 it holds one */
+static float sun_sky_axes[3][3];            /* two unit axes across the direction the answers below are for, and it */
+static byte sun_sky_mark[MAX_MAP_LEAFS];    /* a leaf: it is marked */
+static int sun_sky_list[MAX_MAP_LEAFS];     /* the marked leaves that have a cluster */
+static int sun_sky_nlist;
+static byte sun_sky_sees[MAX_MAP_LEAFS];    /* a leaf: 0 not asked yet, 1 it cannot see the sky, 2 it may */
 
 static void
 RM_RTSun_SkyBuild(const model_t *m)
@@ -441,6 +449,7 @@ RM_RTSun_SkyBuild(const model_t *m)
 	sun_sky_model = m;
 	sun_sky_seq = registration_sequence;
 	sun_sky_have = 0;
+	sun_sky_nlist = 0;
 
 	if (!m || !m->vis || !m->leafs || (m->numleafs < 1) || (m->numleafs > MAX_MAP_LEAFS))
 	{
@@ -454,8 +463,8 @@ RM_RTSun_SkyBuild(const model_t *m)
 		return;
 	}
 
-	memset(sun_sky_cluster, 0, (size_t)n);
-	memset(sun_sky_sees, 0, (size_t)n);
+	memset(sun_sky_mark, 0, (size_t)m->numleafs);
+	memset(sun_sky_sees, 0, (size_t)m->numleafs);
 
 	for (i = 0; i < m->numleafs; i++)
 	{
@@ -465,11 +474,6 @@ RM_RTSun_SkyBuild(const model_t *m)
 
 		odd += f;
 
-		if ((l->cluster < 0) || (l->cluster >= n))
-		{
-			continue;
-		}
-
 		for (k = 0; (k < l->nummarksurfaces) && !f; k++)
 		{
 			const msurface_t *s = l->firstmarksurface[k];
@@ -477,10 +481,7 @@ RM_RTSun_SkyBuild(const model_t *m)
 			f = s && s->texinfo && (s->texinfo->flags & SURF_SKY);
 		}
 
-		if (f)
-		{
-			sun_sky_cluster[l->cluster] = 1;
-		}
+		sun_sky_mark[i] = (byte)(f ? 1 : 0);
 	}
 
 	if ((double)odd * (double)m->numleafs > SUN_SKY_WORK)
@@ -488,7 +489,7 @@ RM_RTSun_SkyBuild(const model_t *m)
 		return;
 	}
 
-	/* the leaves that touch a leaf of such contents, a unit of room for the boxes' rounding */
+	/* the leaves that touch a leaf of such contents (mark 2, so that a touched leaf marks no further one) */
 	for (i = 0; (i < m->numleafs) && odd; i++)
 	{
 		const mleaf_t *a = &m->leafs[i];
@@ -502,45 +503,91 @@ RM_RTSun_SkyBuild(const model_t *m)
 		{
 			const mleaf_t *b = &m->leafs[j];
 
-			if ((b->cluster < 0) || (b->cluster >= n) || sun_sky_cluster[b->cluster])
+			if (!sun_sky_mark[j] && (a->minmaxs[0] - SUN_SKY_ROOM <= b->minmaxs[3]) &&
+				(b->minmaxs[0] - SUN_SKY_ROOM <= a->minmaxs[3]) && (a->minmaxs[1] - SUN_SKY_ROOM <= b->minmaxs[4]) &&
+				(b->minmaxs[1] - SUN_SKY_ROOM <= a->minmaxs[4]) && (a->minmaxs[2] - SUN_SKY_ROOM <= b->minmaxs[5]) &&
+				(b->minmaxs[2] - SUN_SKY_ROOM <= a->minmaxs[5]))
 			{
-				continue;
+				sun_sky_mark[j] = 2;
 			}
+		}
+	}
 
-			if ((a->minmaxs[0] - 1.0f <= b->minmaxs[3]) && (b->minmaxs[0] - 1.0f <= a->minmaxs[3]) &&
-				(a->minmaxs[1] - 1.0f <= b->minmaxs[4]) && (b->minmaxs[1] - 1.0f <= a->minmaxs[4]) &&
-				(a->minmaxs[2] - 1.0f <= b->minmaxs[5]) && (b->minmaxs[2] - 1.0f <= a->minmaxs[5]))
-			{
-				sun_sky_cluster[b->cluster] = 1;
-			}
+	for (i = 0; i < m->numleafs; i++)
+	{
+		if (sun_sky_mark[i] && (m->leafs[i].cluster >= 0) && (m->leafs[i].cluster < n))
+		{
+			sun_sky_list[sun_sky_nlist++] = i;
 		}
 	}
 
 	sun_sky_have = 1;
 }
 
-/* cluster c of n may see the sky: asked once a map (Mod_ClusterPVS's row is its own, so the caller holds no other) */
-static int
-RM_RTSun_SkySees(const model_t *m, int c, int n)
+/* the span of a leaf's box along the unit axis a: its least and greatest */
+static void
+RM_RTSun_SkySpan(const mleaf_t *l, const float *a, float *lo, float *hi)
 {
-	if (!sun_sky_sees[c])
+	float c = 0.0f, r = 0.0f;
+	int k;
+
+	for (k = 0; k < 3; k++)
 	{
-		const byte *vis = Mod_ClusterPVS(c, m);
-		int k, y = sun_sky_cluster[c];
-
-		for (k = 0; (k < n) && !y; k++)
-		{
-			y = (vis[k >> 3] & (1 << (k & 7))) && sun_sky_cluster[k];
-		}
-
-		sun_sky_sees[c] = y ? 2 : 1;
+		c += 0.5f * (l->minmaxs[k] + l->minmaxs[3 + k]) * a[k];
+		r += 0.5f * (l->minmaxs[3 + k] - l->minmaxs[k]) * (float)fabs(a[k]);
 	}
 
-	return sun_sky_sees[c] == 2;
+	*lo = c - r;
+	*hi = c + r;
 }
 
+/* leaf i of m (n clusters) may see the sky: asked once a map and direction (Mod_ClusterPVS's row is its own, so the caller holds no other) */
 static int
-RM_RTSun_NoSky(void)
+RM_RTSun_SkySees(const model_t *m, int i, int n)
+{
+	if (!sun_sky_sees[i])
+	{
+		const mleaf_t *l = &m->leafs[i];
+		const byte *vis = Mod_ClusterPVS(l->cluster, m);
+		float lo[3], hi[3];
+		int k, j, y = 0;
+
+		for (k = 0; k < 3; k++)
+		{
+			RM_RTSun_SkySpan(l, sun_sky_axes[k], &lo[k], &hi[k]);
+		}
+
+		for (j = 0; (j < sun_sky_nlist) && !y; j++)
+		{
+			const mleaf_t *f = &m->leafs[sun_sky_list[j]];
+			float flo, fhi;
+
+			if ((f->cluster != l->cluster) && !(vis[f->cluster >> 3] & (1 << (f->cluster & 7))))
+			{
+				continue;
+			}
+
+			/* in the sweep: at least as far toward the sun, and over the leaf on both axes across */
+			RM_RTSun_SkySpan(f, sun_sky_axes[2], &flo, &fhi);
+			y = (fhi + SUN_SKY_ROOM >= lo[2]);
+
+			for (k = 0; (k < 2) && y; k++)
+			{
+				RM_RTSun_SkySpan(f, sun_sky_axes[k], &flo, &fhi);
+				y = (flo - SUN_SKY_ROOM <= hi[k]) && (lo[k] - SUN_SKY_ROOM <= fhi);
+			}
+		}
+
+		(void)n;
+		sun_sky_sees[i] = (byte)(y ? 2 : 1);
+	}
+
+	return sun_sky_sees[i] == 2;
+}
+
+/* dir: the unit vector toward the sun */
+static int
+RM_RTSun_NoSky(const float *dir)
 {
 	const model_t *m = r_worldmodel;
 	static byte row[MAX_MAP_LEAFS / 8];
@@ -554,11 +601,34 @@ RM_RTSun_NoSky(void)
 	if ((m != sun_sky_model) || (registration_sequence != sun_sky_seq))
 	{
 		RM_RTSun_SkyBuild(m);
+		sun_sky_axes[2][0] = sun_sky_axes[2][1] = sun_sky_axes[2][2] = 0.0f;
 	}
 
 	if (!sun_sky_have)
 	{
 		return 0;
+	}
+
+	/* another direction: two axes across it, and every leaf asked again */
+	if ((dir[0] != sun_sky_axes[2][0]) || (dir[1] != sun_sky_axes[2][1]) || (dir[2] != sun_sky_axes[2][2]))
+	{
+		vec3_t d, u, v;
+
+		VectorCopy(dir, d);
+
+		if (!(VectorNormalize(d) > 0.5f))
+		{
+			return 0;
+		}
+
+		PerpendicularVector(u, d);
+		CrossProduct(d, u, v);
+		VectorNormalize(u);
+		VectorNormalize(v);
+		VectorCopy(u, sun_sky_axes[0]);
+		VectorCopy(v, sun_sky_axes[1]);
+		VectorCopy(dir, sun_sky_axes[2]);
+		memset(sun_sky_sees, 0, (size_t)m->numleafs);
 	}
 
 	n = m->vis->numclusters;
@@ -584,7 +654,7 @@ RM_RTSun_NoSky(void)
 			mleaf_t *l = &m->leafs[i];
 			const int cl = l->cluster;
 
-			if ((cl < 0) || (cl >= n) || !(row[cl >> 3] & (1 << (cl & 7))) || !RM_RTSun_SkySees(m, cl, n))
+			if ((cl < 0) || (cl >= n) || !(row[cl >> 3] & (1 << (cl & 7))))
 			{
 				continue;
 			}
@@ -594,7 +664,10 @@ RM_RTSun_NoSky(void)
 				continue;
 			}
 
-			return 0;
+			if (RM_RTSun_SkySees(m, i, n))
+			{
+				return 0;
+			}
 		}
 	}
 
@@ -634,7 +707,7 @@ RM_RTSun_View(const rm_view_t *view)
 	v.div = mtl_rtup_div(RM_Effect(r_rt_sun_scale));
 
 	/* TASK420: no ray where none can meet the sky */
-	v.dir[3] = RM_RTSun_NoSky() ? 1.0f : 0.0f;
+	v.dir[3] = RM_RTSun_NoSky(dir) ? 1.0f : 0.0f;
 
 	if (!rmb_rtsun_prepare((unsigned long)w, (unsigned long)h, v.div))
 	{
