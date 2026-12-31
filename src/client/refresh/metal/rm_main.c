@@ -515,6 +515,7 @@ R_Register(void)
 	r_drawentities = ri.Cvar_Get("r_drawentities", "1", 0);
 	r_lerpmodels = ri.Cvar_Get("r_lerpmodels", "1", 0);
 	r_md5 = ri.Cvar_Get("r_md5", "0", CVAR_ARCHIVE);   /* read at model load (TASK270) */
+	r_md5_glow = ri.Cvar_Get("r_md5_glow", "1", CVAR_ARCHIVE);   /* the pictures at model load, the draw each frame (TASK424) */
 	gl_lefthand = ri.Cvar_Get("hand", "0", CVAR_USERINFO | CVAR_ARCHIVE);
 	r_gunfov = ri.Cvar_Get("r_gunfov", "80", CVAR_ARCHIVE);
 	gl_shadows = ri.Cvar_Get("r_shadows", "0", CVAR_ARCHIVE);
@@ -1500,8 +1501,9 @@ R_DrawEntitiesSplit(int raster)
 			R_AliasPassMode(raster ? RM_ALIAS_MODEL : RM_ALIAS_ALL);
 			R_DrawEntity(e, &depth_write);
 		}
-		else if (!raster && (split & RM_GB_ENT_SHADOW))
+		else if (!raster && ((split & RM_GB_ENT_SHADOW) || R_AliasGlows(e)))
 		{
+			/* the shadow of a rastered alias model, and over the resolved image its glow (TASK424) */
 			rmb_gbuf_set_forward(MTL_IQ_FWD_NONE);
 			R_AliasPassMode(RM_ALIAS_SHADOW);
 			R_DrawEntity(e, &depth_write);
