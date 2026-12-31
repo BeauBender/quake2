@@ -78,6 +78,7 @@ static id<MTLCounterSampleBuffer> samples;
  * histories, RGBA32Float at the render size, read and written in turn.
  */
 static id<MTLComputePipelineState> tmp_pipe;
+static id<MTLComputePipelineState> uptmp_pipe;  /* TASK417: the upsample and the accumulation in one pass; without it the two */
 static id<MTLTexture> t_hist[2];
 static int hist_cur;                    /* the history this view reads; the other is written */
 static rm_rtt_hist_t thist;             /* the last view encoded into it (slice 1b): a skipped one resets the next */
@@ -251,6 +252,7 @@ rmb_rtao_close(void)
 		RMB_RTAO_SET(counts, nil);
 		RMB_RTAO_SET(samples, nil);
 		RMB_RTAO_SET(tmp_pipe, nil);
+		RMB_RTAO_SET(uptmp_pipe, nil);
 		RMB_RTAO_SET(dn_pipe, nil);
 		RMB_RTAO_SET(t_hist[0], nil);
 		RMB_RTAO_SET(t_hist[1], nil);
@@ -399,6 +401,10 @@ rmb_rtao_temporal(const rm_rtt_view_t *t, unsigned long w, unsigned long h)
 				fprintf(stderr, "ref_metal: rt temporal: no AO accumulation pipeline\n");
 				return 0;
 			}
+
+			/* TASK417: made with it and tried once; without it the two kernels run as before */
+			k = [rmb_library() newFunctionWithName:@"rm_rtao_upsample_temporal"];
+			RMB_RTAO_SET(uptmp_pipe, k ? [rmb_device newComputePipelineStateWithFunction:k error:&e] : nil);
 		}
 
 		/* TASK59 slice 2: the denoiser; without it the frames are accumulated alone */
@@ -712,6 +718,10 @@ rmb_rtao_trace(id<MTLTexture> depth, id<MTLTexture> normal, id<MTLTexture> mater
 	const NSUInteger w = depth.width, h = depth.height;
 	int asked = rmb_rt_stage_begin(&stage);   /* TASK61: the view's queries on the render stage (rm_rtg_stage_ao) */
 	int slot, timed;
+	/* RT7's accumulation runs after the trace (the test of TASK59 slice 1), and where its motion vectors are (TASK417) */
+	const int temporal = tview_set && tmp_pipe && t_hist[0] && t_hist[1] && (t_hist[0].width == w) && (t_hist[0].height == h);
+	id<MTLTexture> mv = temporal ? rmb_gbuf_motion() : nil;
+	int fused;
 
 	traced = 0;
 	rs_traced = 0;
@@ -835,7 +845,11 @@ rmb_rtao_trace(id<MTLTexture> depth, id<MTLTexture> normal, id<MTLTexture> mater
 			[ce setComputePipelineState:up_pipe];
 		}
 
-		[ce dispatchThreads:MTLSizeMake(w, h, 1) threadsPerThreadgroup:MTLSizeMake(RMB_RTAO_GROUP, RMB_RTAO_GROUP, 1)];
+		/* TASK417: below scale 1 with the accumulation, the upsample is its kernel's first half (rm_rtao_upsample_temporal) */
+		if (!(fused = (view.div > 1) && uptmp_pipe && temporal && mv && (mv.width == w) && (mv.height == h)))
+		{
+			[ce dispatchThreads:MTLSizeMake(w, h, 1) threadsPerThreadgroup:MTLSizeMake(RMB_RTAO_GROUP, RMB_RTAO_GROUP, 1)];
+		}
 
 		/*
 		 * RT7 (TASK59 slice 1): the AO accumulated over the views, the light
@@ -843,22 +857,32 @@ rmb_rtao_trace(id<MTLTexture> depth, id<MTLTexture> normal, id<MTLTexture> mater
 		 * histories and the motion vectors are at the render size; otherwise
 		 * nothing below runs and the frame is the trace's alone.
 		 */
-		if (tview_set && tmp_pipe && t_hist[0] && t_hist[1] && (t_hist[0].width == w) && (t_hist[0].height == h))
+		if (temporal)
 		{
-			id<MTLTexture> mv = rmb_gbuf_motion();
-
 			if (mv && (mv.width == w) && (mv.height == h))
 			{
 				rm_rtt_view_t tv = tview;
-				/* TASK246 slice 2: RT7's rejections into the slot's counts (bound at 6 above), under r_rt_stats 2 only */
-				const uint32_t count = rej_count ? 1u : 0u;
+				/*
+				 * TASK246 slice 2: RT7's rejections into the slot's counts (bound at 6 above), under r_rt_stats 2 only;
+				 * TASK417: 2 tells the one-pass kernel that the denoiser runs next (rm_rtao_temporal reads all as its count)
+				 */
+				const uint32_t count = (rej_count ? 1u : 0u) | ((fused && dn_pipe && dn_allowed) ? 2u : 0u);
 
 				/* the view is encoded into the history here, and only here (slice 1b) */
 				tv.reset = rm_rtt_hist_take(&thist, &tview);
-				[ce memoryBarrierWithScope:MTLBarrierScopeTextures];
-				[ce setComputePipelineState:tmp_pipe];
+
+				if (fused)
+				{
+					[ce setComputePipelineState:uptmp_pipe];
+				}
+				else
+				{
+					[ce memoryBarrierWithScope:MTLBarrierScopeTextures];
+					[ce setComputePipelineState:tmp_pipe];
+				}
+
 				[ce setBytes:&count length:sizeof(count) atIndex:11];
-				slot_counted[slot] = (int)count;
+				slot_counted[slot] = rej_count ? 1 : 0;
 				[ce setTexture:t_ao atIndex:4];
 				[ce setTexture:mv atIndex:7];
 				[ce setTexture:t_hist[hist_cur] atIndex:8];
