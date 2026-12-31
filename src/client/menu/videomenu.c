@@ -29,6 +29,7 @@
 #include "../../client/menu/header/qmenu.h"
 #include "header/qmenu.h"
 #include "header/vidrules.h"
+#include "../header/md5import.h"
 #include "../header/perfdisplay.h"
 #include "../header/upscale.h"
 #include "header/optimize.h"
@@ -4195,6 +4196,7 @@ TexturesRules(void)
 {
 	const char *why = TexturesPathRefusal(s_tex_pak.buffer);
 	const vidplat_t platform = VidRules_Platform();
+	const char *own = CL_MD5AutoText(s_tex_models);	/* of a start that looks for them by itself */
 	vidrule_t rule;
 
 	s_tex_switch.curvalue = (ShownValue("r_retexturing") != 0);
@@ -4204,7 +4206,7 @@ TexturesRules(void)
 		"no copies yet: open this to make them", "sharper copies of the textures");
 	rule.enabled = VidRules_Renderer(s_built_renderer) == VIDREF_METAL;
 	rule.text = !rule.enabled ? "Metal renderer only" : TexturesLine("r_md5", s_tex_models,
-		"no models yet: import them below", "the monsters of the re-release");
+		own ? own : "no models yet: import them below", own ? own : "the monsters of the re-release");
 	RTSetRule(&s_tex_models_list.generic, rule);
 	rule = VidRules_Item(VIDITEM_FILTER, s_built_renderer, MetalModeMask(), 0);
 	rule.text = rule.enabled ? "pixelated: the look of 1997" : rule.text;

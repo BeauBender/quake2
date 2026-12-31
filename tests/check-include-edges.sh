@@ -102,6 +102,7 @@ root=${1:-.}
 #allow src/client/menu/qmenu.c | src/client/header/client.h | the client's own API, the one header the layers below the frame code share
 #allow src/client/menu/videomenu.c | src/client/header/client.h | the client's own API, the one header the layers below the frame code share
 #allow src/client/menu/videomenu.c | src/client/header/upscale.h | the texture upscaler's API, as menu.c has it: whether a copy is there and whether a run is on (TASK387)
+#allow src/client/menu/videomenu.c | src/client/header/md5import.h | what a start did about the re-release's models by itself, which the page Textures and models says (TASK422)
 #allow src/client/menu/videomenu.c | src/client/header/perfdisplay.h | the performance display's pure rule (TASK343), shared by the menu's item and perfdisplay_next
 #allow src/client/menu/videomenu.c | src/client/refresh/metal/common/rm_ab_value.h | the one parser of the A/B harness's spec, whose label the tuning page shows (FIX419)
 #allow src/client/menu/vidrules.c | src/client/refresh/metal/common/rm_ab_value.h | the Metal renderer's pure value readers, so that the menu reads a cvar as the renderer does (FIX247 parity)

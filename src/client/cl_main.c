@@ -1339,6 +1339,8 @@ CL_Init(void)
 
 	SCR_Init();
 
+	CL_MD5AutoBegin(); /* before the renderer registers r_md5 */
+
 	VID_Init();
 
 	/* pins_replay: the trace is checked against the loaded renderer */
@@ -1357,6 +1359,8 @@ CL_Init(void)
 	cls.disable_screen = true; /* don't draw yet */
 
 	CL_InitLocal();
+
+	CL_MD5AutoCopy(1000); /* there is a window, and no level yet */
 
 	Cbuf_Execute();
 

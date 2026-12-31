@@ -39,6 +39,11 @@
  * deepest existing directory of each file's path, before any directory
  * is made).
  *
+ * A start does the same by itself for a player whose game folder has the
+ * re-release in it (CL_MD5AutoBegin, CL_MD5AutoCopy, TASK422): the
+ * checks of the pak, the names, the sizes and the git tree are these. It
+ * is no command, so no text can ask for it.
+ *
  * The unit tests (tests/unit/test_md5import.c) run all of this file.
  *
  * =======================================================================
@@ -505,78 +510,106 @@ typedef enum
 	MD5IMPORT_FAILED
 } md5import_outcome_t;
 
-/* one allowlisted entry of len bytes at pos into gamedir/name */
-static md5import_outcome_t
-CL_MD5ImportOne(int fd, const char *name, long long pos, long long len,
-		const char *gamedir, md5import_git_t git, void *ctx,
-		unsigned char **buf, size_t *bufsize)
+/* what a run keeps from one entry to the next */
+typedef struct
 {
+	int fd;			/* the pak */
+	const char *gamedir;
+	md5import_git_t git;
+	void *ctx;
+	long long budget;	/* the bytes of the pak that are not copied yet */
+	unsigned char *buf;
+	size_t bufsize;
+	char say[160];		/* why the last entry was not written */
+} md5import_run_t;
+
+/* the allowlisted entry d of the directory into gamedir */
+static md5import_outcome_t
+CL_MD5ImportOne(md5import_run_t *run, const unsigned char *d)
+{
+	const char *name = (const char *)d;
+	const long long pos = CL_MD5ImportLong(d + MD5IMPORT_NAME_SIZE);
+	const long long len = CL_MD5ImportLong(d + MD5IMPORT_NAME_SIZE + 4);
+	const char *gamedir = run->gamedir;
 	char path[MAX_OSPATH];
 	upscale_entry_t entry;
 	size_t there = 0;
 	int where;
 
+	run->say[0] = '\0';
+
+	/* a second bound beside the overlap check: a run reads no more
+	   bytes to copy than the pak holds */
+	if (len > run->budget)
+	{
+		Q_strlcpy(run->say, "more bytes than the pak holds, refused", sizeof(run->say));
+		return MD5IMPORT_REFUSED;
+	}
+
+	run->budget -= len;
+
 	if (len > MD5IMPORT_MAX_FILE)
 	{
-		Com_DPrintf("import_md5: %s: %lld bytes, more than %d, refused\n",
-			name, len, MD5IMPORT_MAX_FILE);
+		Com_sprintf(run->say, sizeof(run->say), "%lld bytes, more than %d, refused",
+			len, MD5IMPORT_MAX_FILE);
 		return MD5IMPORT_REFUSED;
 	}
 
 	if (strlen(gamedir) + 1 + strlen(name) >= sizeof(path))
 	{
-		Com_DPrintf("import_md5: %s: the path is too long, refused\n", name);
+		Q_strlcpy(run->say, "the path is too long, refused", sizeof(run->say));
 		return MD5IMPORT_REFUSED;
 	}
 
 	Com_sprintf(path, sizeof(path), "%s/%s", gamedir, name);
 
-	if (*bufsize < (size_t)len + 1)
+	if (run->bufsize < (size_t)len + 1)
 	{
-		unsigned char *grown = realloc(*buf, (size_t)len + 1);
+		unsigned char *grown = realloc(run->buf, (size_t)len + 1);
 
 		if (!grown)
 		{
+			Q_strlcpy(run->say, "out of memory", sizeof(run->say));
 			return MD5IMPORT_FAILED;
 		}
 
-		*buf = grown;
-		*bufsize = (size_t)len + 1;
+		run->buf = grown;
+		run->bufsize = (size_t)len + 1;
 	}
 
-	if (!CL_MD5ImportReadAt(fd, *buf, (size_t)len, pos))
+	if (!CL_MD5ImportReadAt(run->fd, run->buf, (size_t)len, pos))
 	{
-		Com_DPrintf("import_md5: %s: cannot be read from the pak\n", name);
+		Q_strlcpy(run->say, "cannot be read from the pak", sizeof(run->say));
 		return MD5IMPORT_FAILED;
 	}
 
 	/* the git check before any directory is made, on the deepest one of
 	   the path that is there: those made below it are new and empty */
-	where = CL_MD5ImportGitAbove(path, git, ctx);
+	where = CL_MD5ImportGitAbove(path, run->git, run->ctx);
 
 	if (where == UPSCALE_GIT_INSIDE)
 	{
-		Com_DPrintf("import_md5: %s: %s\n", path, UPSCALE_SAY_GIT);
+		Q_strlcpy(run->say, UPSCALE_SAY_GIT, sizeof(run->say));
 		return MD5IMPORT_REFUSED;
 	}
 
 	if (where != UPSCALE_GIT_OUTSIDE)
 	{
-		Com_DPrintf("import_md5: %s: a directory of its path is something else, or has no real path, nothing written\n",
-			path);
+		Q_strlcpy(run->say, "a directory of its path is something else, or has no real path, nothing written",
+			sizeof(run->say));
 		return MD5IMPORT_FAILED;
 	}
 
 	if (!FS_CreatePathChecked(path, strlen(gamedir), &there))
 	{
-		Com_DPrintf("import_md5: %s: %s\n", path, UPSCALE_SAY_NO_DIR);
+		Q_strlcpy(run->say, UPSCALE_SAY_NO_DIR, sizeof(run->say));
 		return MD5IMPORT_FAILED;
 	}
 
 	entry = CL_UpscaleEntryKind(path);
 
 	if ((entry == UPSCALE_ENTRY_FILE) &&
-		CL_MD5ImportSame(path, *buf, (size_t)len))
+		CL_MD5ImportSame(path, run->buf, (size_t)len))
 	{
 		return MD5IMPORT_UNCHANGED;
 	}
@@ -584,25 +617,104 @@ CL_MD5ImportOne(int fd, const char *name, long long pos, long long len,
 	if (entry == UPSCALE_ENTRY_OTHER)
 	{
 		/* nothing to undo: its directory holds it, so is not empty */
-		Com_DPrintf("import_md5: %s: %s\n", path, UPSCALE_SAY_NOT_FILE);
+		Q_strlcpy(run->say, UPSCALE_SAY_NOT_FILE, sizeof(run->say));
 		return MD5IMPORT_REFUSED;
 	}
 
 	if (entry == UPSCALE_ENTRY_UNKNOWN)
 	{
-		Com_DPrintf("import_md5: %s: %s\n", path, UPSCALE_SAY_UNKNOWN);
+		Q_strlcpy(run->say, UPSCALE_SAY_UNKNOWN, sizeof(run->say));
 		FS_RemoveCreatedPath(path, there);
 		return MD5IMPORT_REFUSED;
 	}
 
-	if (!CL_UpscaleWriteFile(path, *buf, (size_t)len))
+	errno = 0;
+
+	if (!CL_UpscaleWriteFile(path, run->buf, (size_t)len))
 	{
-		Com_DPrintf("import_md5: %s: %s\n", path, UPSCALE_SAY_WRITE);
+		/* the step that failed is the last one that set it */
+		Com_sprintf(run->say, sizeof(run->say), "%s (%s)", UPSCALE_SAY_WRITE,
+			errno ? strerror(errno) : "no reason given");
 		FS_RemoveCreatedPath(path, there);
 		return MD5IMPORT_FAILED;
 	}
 
 	return MD5IMPORT_COPIED;
+}
+
+/*
+ * Opens the pak at pakpath and reads its directory, both checked. The
+ * file, with *dir the *count entries (malloc) and *size its bytes; -1
+ * and why when it is not read.
+ */
+static int
+CL_MD5ImportOpen(const char *pakpath, unsigned char **dir, int *count,
+		long long *size, char *why, size_t whysize)
+{
+	unsigned char hdr[MD5IMPORT_HEADER_SIZE];
+	long long dirofs = 0;
+	struct stat st;
+	int fd;
+
+	/* read-only; O_NONBLOCK so that a FIFO cannot hold the open */
+	fd = open(pakpath, O_RDONLY | O_NONBLOCK);
+
+	if (fd < 0)
+	{
+		Com_sprintf(why, (int)whysize, "cannot be opened (%s)", strerror(errno));
+		return -1;
+	}
+
+	if ((fstat(fd, &st) != 0) || !S_ISREG(st.st_mode))
+	{
+		Q_strlcpy(why, "not a regular file", whysize);
+		close(fd);
+		return -1;
+	}
+
+	*size = (long long)st.st_size;
+
+	if ((*size >= MD5IMPORT_HEADER_SIZE) &&
+		!CL_MD5ImportReadAt(fd, hdr, sizeof(hdr), 0))
+	{
+		Q_strlcpy(why, "its header cannot be read", whysize);
+		close(fd);
+		return -1;
+	}
+
+	if (!CL_MD5ImportCheck(hdr, NULL, *size, &dirofs, count, why, whysize))
+	{
+		close(fd);
+		return -1;
+	}
+
+	/* at most MD5IMPORT_MAX_ENTRIES entries: 4 MB */
+	*dir = malloc((size_t)*count * MD5IMPORT_ENTRY_SIZE + 1);
+
+	if (!*dir)
+	{
+		Q_strlcpy(why, "out of memory for its directory", whysize);
+		close(fd);
+		return -1;
+	}
+
+	if (!CL_MD5ImportReadAt(fd, *dir, (size_t)*count * MD5IMPORT_ENTRY_SIZE, dirofs))
+	{
+		Q_strlcpy(why, "its directory cannot be read", whysize);
+		free(*dir);
+		close(fd);
+		return -1;
+	}
+
+	/* every entry checked before the first write */
+	if (!CL_MD5ImportCheck(hdr, *dir, *size, NULL, NULL, why, whysize))
+	{
+		free(*dir);
+		close(fd);
+		return -1;
+	}
+
+	return fd;
 }
 
 #endif /* !_WIN32 */
@@ -622,11 +734,9 @@ CL_MD5ImportPak(const char *pakpath, const char *gamedir,
 
 	return 0;
 #else
-	unsigned char hdr[MD5IMPORT_HEADER_SIZE], *dir = NULL, *buf = NULL;
-	size_t bufsize = 0;
-	long long size, budget, dirofs = 0;
-	struct stat st;
-	int fd, count = 0, i;
+	md5import_run_t run = { .gamedir = gamedir, .git = git, .ctx = ctx };
+	unsigned char *dir = NULL;
+	int count = 0, i;
 
 	memset(n, 0, sizeof(*n));
 	Q_strlcpy(why, "", whysize);
@@ -637,62 +747,10 @@ CL_MD5ImportPak(const char *pakpath, const char *gamedir,
 		return 0;
 	}
 
-	/* read-only; O_NONBLOCK so that a FIFO cannot hold the open */
-	fd = open(pakpath, O_RDONLY | O_NONBLOCK);
+	run.fd = CL_MD5ImportOpen(pakpath, &dir, &count, &run.budget, why, whysize);
 
-	if (fd < 0)
+	if (run.fd < 0)
 	{
-		Com_sprintf(why, (int)whysize, "cannot be opened (%s)", strerror(errno));
-		return 0;
-	}
-
-	if ((fstat(fd, &st) != 0) || !S_ISREG(st.st_mode))
-	{
-		Q_strlcpy(why, "not a regular file", whysize);
-		close(fd);
-		return 0;
-	}
-
-	size = (long long)st.st_size;
-	budget = size;
-
-	if ((size >= MD5IMPORT_HEADER_SIZE) &&
-		!CL_MD5ImportReadAt(fd, hdr, sizeof(hdr), 0))
-	{
-		Q_strlcpy(why, "its header cannot be read", whysize);
-		close(fd);
-		return 0;
-	}
-
-	if (!CL_MD5ImportCheck(hdr, NULL, size, &dirofs, &count, why, whysize))
-	{
-		close(fd);
-		return 0;
-	}
-
-	/* at most MD5IMPORT_MAX_ENTRIES entries: 4 MB */
-	dir = malloc((size_t)count * MD5IMPORT_ENTRY_SIZE + 1);
-
-	if (!dir)
-	{
-		Q_strlcpy(why, "out of memory for its directory", whysize);
-		close(fd);
-		return 0;
-	}
-
-	if (!CL_MD5ImportReadAt(fd, dir, (size_t)count * MD5IMPORT_ENTRY_SIZE, dirofs))
-	{
-		Q_strlcpy(why, "its directory cannot be read", whysize);
-		free(dir);
-		close(fd);
-		return 0;
-	}
-
-	/* every entry checked before the first write */
-	if (!CL_MD5ImportCheck(hdr, dir, size, NULL, NULL, why, whysize))
-	{
-		free(dir);
-		close(fd);
 		return 0;
 	}
 
@@ -721,19 +779,7 @@ CL_MD5ImportPak(const char *pakpath, const char *gamedir,
 
 		len = CL_MD5ImportLong(d + MD5IMPORT_NAME_SIZE + 4);
 
-		/* a second bound beside the overlap check: a run reads no
-		   more bytes to copy than the pak holds */
-		if (len > budget)
-		{
-			Com_DPrintf("import_md5: entry %d: more bytes than the pak holds, refused\n", i);
-			n->refused++;
-			continue;
-		}
-
-		budget -= len;
-
-		switch (CL_MD5ImportOne(fd, name, CL_MD5ImportLong(d + MD5IMPORT_NAME_SIZE),
-			len, gamedir, git, ctx, &buf, &bufsize))
+		switch (CL_MD5ImportOne(&run, d))
 		{
 			case MD5IMPORT_COPIED:
 				n->copied++;
@@ -750,13 +796,115 @@ CL_MD5ImportPak(const char *pakpath, const char *gamedir,
 				n->failed++;
 				break;
 		}
+
+		if (run.say[0])
+		{
+			Com_DPrintf("import_md5: %s: %s\n", name, run.say);
+		}
 	}
 
-	free(buf);
+	free(run.buf);
 	free(dir);
-	close(fd);
+	close(run.fd);
 
 	return 1;
+#endif
+}
+
+int
+CL_MD5ImportMissing(const char *pakpath, const char *gamedir,
+		md5import_git_t git, void *ctx, void (*tick)(void),
+		md5import_count_t *n, char *why, size_t whysize)
+{
+#ifdef _WIN32
+	memset(n, 0, sizeof(*n));
+	(void)pakpath;
+	(void)gamedir;
+	(void)git;
+	(void)ctx;
+	(void)tick;
+	Q_strlcpy(why, "not supported on this platform", whysize);
+
+	return 0;
+#else
+	md5import_run_t run = { .gamedir = gamedir, .git = git, .ctx = ctx };
+	unsigned char *dir = NULL;
+	char *made;
+	int count = 0, ok = 1, i;
+
+	memset(n, 0, sizeof(*n));
+	Q_strlcpy(why, "", whysize);
+	run.fd = CL_MD5ImportOpen(pakpath, &dir, &count, &run.budget, why, whysize);
+
+	if (run.fd < 0)
+	{
+		return 0;
+	}
+
+	made = calloc((size_t)count + 1, 1);
+
+	if (!made)
+	{
+		Q_strlcpy(why, "out of memory", whysize);
+		ok = 0;
+	}
+
+	/* the meshes in a second round: a model without its mesh is drawn from
+	   its MD2, so wherever a killed run ends, none is there in part */
+	for (i = 0; ok && (i < 2 * count); i++)
+	{
+		const unsigned char *d = dir + (size_t)(i % count) * MD5IMPORT_ENTRY_SIZE;
+		const char *name = (const char *)d;
+
+		if ((CL_MD5ImportClassify(name) != MD5IMPORT_COPY) ||
+			(CL_MD5ImportEndsWith(name, strlen(name), ".md5mesh") != (i >= count)))
+		{
+			continue;
+		}
+
+		if (FS_FileExists(name))
+		{
+			n->unchanged++;
+			continue;
+		}
+
+		tick();
+
+		if (CL_MD5ImportOne(&run, d) == MD5IMPORT_COPIED)
+		{
+			made[i % count] = 1;
+			n->copied++;
+			n->copiedbytes += (unsigned long long)CL_MD5ImportLong(d + MD5IMPORT_NAME_SIZE + 4);
+		}
+		else
+		{
+			Com_sprintf(why, (int)whysize, "%s: %s", name, run.say);
+			ok = 0;
+		}
+	}
+
+	/* all of them or none: the models are those of before, and a full disk
+	   has the room again that this run took */
+	for (i = 0; !ok && made && (i < count); i++)
+	{
+		if (made[i])
+		{
+			char path[MAX_OSPATH];
+
+			/* the path that was written: it fits */
+			Com_sprintf(path, sizeof(path), "%s/%s", gamedir,
+				(const char *)dir + (size_t)i * MD5IMPORT_ENTRY_SIZE);
+			unlink(path);
+			FS_RemoveCreatedPath(path, strlen(gamedir));
+		}
+	}
+
+	free(made);
+	free(run.buf);
+	free(dir);
+	close(run.fd);
+
+	return ok;
 #endif
 }
 
@@ -820,4 +968,133 @@ CL_MD5Import_f(void)
 
 	CL_MD5ImportSummary(&n, gamedir, line, sizeof(line));
 	Com_Printf("%s", line);
+}
+
+/* ---- by itself, at the start of the game (TASK422) ---- */
+
+typedef enum
+{
+	MD5AUTO_NONE,	/* no re-release is beside the game */
+	MD5AUTO_OFF,	/* the player has switched the models off */
+	MD5AUTO_DUE,	/* this start looks for what is missing */
+	MD5AUTO_THERE,	/* it did, and all of them are there */
+	MD5AUTO_FAILED	/* they are not: the console says why */
+} md5auto_t;
+
+static md5auto_t md5auto;
+static char md5auto_pak[MAX_OSPATH];
+static int md5auto_began, md5auto_patience;	/* milliseconds */
+static qboolean md5auto_said;
+
+void
+CL_MD5AutoBegin(void)
+{
+	const char *raw, *next;
+
+	md5auto = MD5AUTO_NONE;
+
+	/* -portable keeps to its own folder. The files of a mod can switch
+	   r_md5 on, so a start with one never copies */
+	if (is_portable || Cvar_VariableString("game")[0])
+	{
+		return;
+	}
+
+	/* but the last one, where the game writes: a server's download can make
+	   a name there that a case-folding volume takes for pak0.pak */
+	for (raw = FS_GetNextRawPath(NULL); (next = FS_GetNextRawPath(raw)) != NULL; raw = next)
+	{
+		if ((snprintf(md5auto_pak, sizeof(md5auto_pak), "%s/rerelease/%s/pak0.pak",
+			raw, BASEDIRNAME) < (int)sizeof(md5auto_pak)) && Sys_IsFile(md5auto_pak))
+		{
+			break;
+		}
+	}
+
+	if (!next)
+	{
+		return;
+	}
+
+	/* a value that is there before the renderer registers its own is
+	   somebody's: of config.cfg or of the command line. Without one it is a
+	   first start, and the player gets the models */
+	if (!Cvar_Exists("r_md5"))
+	{
+		Cvar_Get("r_md5", "1", CVAR_ARCHIVE);
+	}
+
+	md5auto = Cvar_VariableValue("r_md5") ? MD5AUTO_DUE : MD5AUTO_OFF;
+}
+
+/* before each file: a copy that takes long says so, once */
+static void
+CL_MD5AutoTick(void)
+{
+	if (md5auto_said || (Sys_Milliseconds() - md5auto_began < md5auto_patience))
+	{
+		return;
+	}
+
+	md5auto_said = true;
+	Com_Printf("Copying the detailed models of the re-release. This is done once.\n");
+
+	/* CL_Init keeps the screen dark up to the first level */
+	cls.disable_screen = false;
+	SCR_UpdateScreen();
+	cls.disable_screen = true;
+}
+
+void
+CL_MD5AutoCopy(int patience)
+{
+	char why[256];
+	upscale_gitcache_t git;
+	md5import_count_t n;
+
+	if (md5auto != MD5AUTO_DUE)
+	{
+		return;
+	}
+
+	memset(&git, 0, sizeof(git));
+	md5auto_began = Sys_Milliseconds();
+	md5auto_patience = patience;
+	md5auto_said = false;
+	md5auto = MD5AUTO_THERE;
+
+	if (CL_MD5ImportMissing(md5auto_pak, FS_Gamedir(), CL_MD5ImportGit, &git,
+		CL_MD5AutoTick, &n, why, sizeof(why)) && !(n.copied + n.unchanged))
+	{
+		Q_strlcpy(why, "it has no such models", sizeof(why));
+	}
+
+	if (why[0])
+	{
+		md5auto = MD5AUTO_FAILED;
+		Com_Printf("The detailed models of the re-release were not copied from %s: %s. "
+			"The next start tries again.\n", md5auto_pak, why);
+	}
+	else if (n.copied)
+	{
+		Com_Printf("Copied the detailed models of the re-release from %s: %d files, %.1f MB, in %.2f seconds.\n",
+			md5auto_pak, n.copied, n.copiedbytes / 1e6,
+			(Sys_Milliseconds() - md5auto_began) / 1000.0);
+	}
+}
+
+const char *
+CL_MD5AutoText(qboolean there)
+{
+	switch (md5auto)
+	{
+		case MD5AUTO_OFF:
+			return there ? NULL : "with this on, the next start copies them";
+		case MD5AUTO_THERE:
+			return "come by themselves from your re-release";
+		case MD5AUTO_FAILED:
+			return there ? NULL : "not copied: the console says why";
+		default:
+			return NULL;
+	}
 }
