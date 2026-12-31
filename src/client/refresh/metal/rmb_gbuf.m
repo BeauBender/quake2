@@ -95,7 +95,7 @@ static id<MTLRenderPipelineState> gbs_pipes[RM_PIPE_3D_COUNT];  /* the raster's 
  */
 static id<MTLTexture> t_sdepth;
 static id<MTLRenderPipelineState> soft_pipe;
-static int soft_pipes_state, soft_want, soft_made;
+static int soft_pipes_state, soft_want, soft_made, soft_told;
 static struct { float a, b, range, pad; } soft_u;
 static int surf_pipes_state;   /* as pipes_state, made at the first view with the attachment */
 
@@ -527,6 +527,17 @@ rmb_gbuf_new_soft(NSError **e)
 	return rmb_new_render_pipe(d, e);
 }
 
+/* says once, until the pipelines are released, why the sprites are drawn as before (scripts/pins.sh holds the line) */
+static void
+rmb_gbuf_soft_off(const char *why)
+{
+	if (!soft_told)
+	{
+		soft_told = 1;
+		fprintf(stderr, "ref_metal: r_particle_soft is off: %s\n", why);
+	}
+}
+
 /* made at the first view that wants it, tried once until the pipelines are released */
 static int
 rmb_gbuf_soft_pipes(void)
@@ -544,8 +555,8 @@ rmb_gbuf_soft_pipes(void)
 		}
 		else
 		{
-			fprintf(stderr, "ref_metal: r_particle_soft's pipeline cannot be made: %s; sprites are drawn as before\n",
-					e ? e.localizedDescription.UTF8String : "a function is missing");
+			fprintf(stderr, "ref_metal: r_particle_soft: %s\n", e ? e.localizedDescription.UTF8String : "a function is missing");
+			rmb_gbuf_soft_off("its pipeline was not built");
 		}
 	}
 
@@ -576,6 +587,7 @@ rmb_gbuf_soft_copy(void)
 
 		if (!t_sdepth)
 		{
+			rmb_gbuf_soft_off("its copy of the depth was not made");
 			return 0;
 		}
 
@@ -641,7 +653,7 @@ rmb_gbuf_free_pipes(void)
 	rmb_gbuf_state(&show_gb_pipe, nil);
 	rmb_gbuf_state(&show_rg_pipe, nil);
 	rmb_gbuf_state(&soft_pipe, nil);
-	soft_pipes_state = 0;
+	soft_pipes_state = soft_told = 0;
 	surf_pipes_state = 0;
 
 	for (i = 0; i < RMB_DS_COUNT; i++)
