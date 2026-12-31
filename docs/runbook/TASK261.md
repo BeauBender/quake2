@@ -28,6 +28,19 @@ the same 2.43 (the bench stored none of them: the GPU was over its bound just be
 mode was the whole of what the case had lost, and neither the system nor another change had a part. One of the three
 relaxed runs of Enhanced was no faster than the safe ones; the cause is not known.
 
+The compiler marks some products as `fast` in the relaxed mode too: where it takes a common constant out of a sum
+itself, the new product carries the flag, so a NaN would be undefined there. Four instructions of the library had it,
+from two formulas, the middle weight of the bicubic lightmap filter (`mtl_bspline_weights`) and the ripple of the water
+(`mtl_water_ripple`). Both now have the constant multiplied out by hand, which moves a weight by at most 1.2e-7 and the
+ripple by at most 4.7e-10 of the picture. `tests/check-ref-metal.sh` refuses such an instruction in the built library,
+so a new formula of this kind is found there; the cure is the same.
+
+Pins, safe against relaxed: 18 scenarios, 23 frames each, `PINS_SEED=12345`, 640x480, all passed. 9 have no difference
+(`world`, `dlights`, `world-lmcubic`, `skywater`, `rt-shadows`, `rt-shadows-half`, `rt-sun-half`, `retro`, `hdr`); the
+largest score of the others is 0.0002 against the limit of 0.02 (`rt-all-metalfx2`, `rtprimary-metalfx2`), and
+0.000005 or less in the rest. The two builds differ only in `ref_metal.metallib`, which is not part of a pin's name:
+record one of them without `PINS_BIN`, or the second record takes the place of the first.
+
 The sections below are TASK261's. Where they say "safe" for what is built now, read "relaxed"; the check and the build
 are described as they are now.
 
