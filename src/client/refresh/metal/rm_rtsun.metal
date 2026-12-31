@@ -345,15 +345,33 @@ rm_rtsun_temporal(depth2d<float, access::read> depth [[texture(0)]],
 		constant rm_rtsun_view &v [[buffer(0)]],
 		constant mtl_rtt_view_t &t [[buffer(9)]],
 		device atomic_uint *tiles [[buffer(11)]],
+		device const uint *tiles_was [[buffer(12)]],
+		constant uint &was_ok [[buffer(13)]],
 		uint2 px [[thread_position_in_grid]])
 {
 	const uint w = hist_out.get_width(), hh = hist_out.get_height();
+	uint bits = 0u;
+	bool left;
 
 	if ((px.x >= w) || (px.y >= hh))
 	{
 		return;
 	}
 
+	/*
+	 * TASK420: a pixel that is not traced writes the count 0. Where the
+	 * history written now holds that count already (was_ok: the view two
+	 * before this one wrote it, and tiles_was are that view's words; no
+	 * pixel of the tile held a sample then), the pixel is left as it is.
+	 */
+	{
+		const uint c = cls_in.read(px).r;
+
+		left = (was_ok != 0u) && (c != MTL_RTSUN_C_LIT) && (c != MTL_RTSUN_C_SHADOW) &&
+			!mtl_rtd_tile_sampled(tiles_was[mtl_rtd_tile_at(px.x, px.y, w)]);
+	}
+
+	if (!left)
 	{
 		const uint m = mat.read(px).r, cls = cls_in.read(px).r;
 		const bool traced = (cls == MTL_RTSUN_C_LIT) || (cls == MTL_RTSUN_C_SHADOW);
@@ -377,7 +395,7 @@ rm_rtsun_temporal(depth2d<float, access::read> depth [[texture(0)]],
 			const float cnt = traced ? mtl_rtt_count(rej, h.w) : 0.0f;
 
 			hist_out.write(float4(acc, dist, (float)m, cnt), px);
-			rm_rtsun_tile_or(mtl_rtd_tile_bits(acc, cnt), px, w, tiles);
+			bits = mtl_rtd_tile_bits(acc, cnt);
 
 			if (traced)
 			{
@@ -396,6 +414,8 @@ rm_rtsun_temporal(depth2d<float, access::read> depth [[texture(0)]],
 			}
 		}
 	}
+
+	rm_rtsun_tile_or(bits, px, w, tiles);
 }
 
 /*
