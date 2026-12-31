@@ -894,7 +894,8 @@ texture in 5 of 23 frames (worst score 0.000841, bad 0.002917) and never
 makes the atlas again.
 
 The frame ring (`RMB_RING_BYTES`, now in `header/rmb.h`) was 4 MiB and
-is 8 MiB per frame in flight (24 MiB for the three). A batched quad takes
+is 8 MiB per frame in flight (24 MiB for the three; 10 and 30 since the
+rounder MD5 models, TASK415). A batched quad takes
 4 vertices of 48 bytes and 6 16-bit indices, 204 bytes; a full batch of
 1024 quads takes 196,608 bytes of vertices and 12,288 of indices
 (both multiples of the ring's 256-byte alignment), 208,896 bytes, so
@@ -1828,7 +1829,7 @@ Handed over to N8 (TASK91, #202):
   faces has a negative `firstnode` (section 19's note), so N8 must not
   mark from it.
 - The per-entity ring region: a frame of many large models can exhaust
-  `RMB_RING_BYTES` (8 MiB, shared with the world's indices); such a draw
+  `RMB_RING_BYTES` (10 MiB, shared with the world's indices); such a draw
   is skipped and counted (`draws skipped`). `demo1.dm2` never comes near.
 - A translucent brush entity is counted, not drawn (above; until TASK382).
 

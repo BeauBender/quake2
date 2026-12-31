@@ -71,7 +71,8 @@ typedef struct
 {
 	const model_t *mod;
 	int mid;
-	int skin;   /* its MD5's triangles (TASK270): 0 before the first instance, -1 refused */
+	/* its MD5's triangles (TASK270), as the file has it and rounder (TASK415): 0 before the first instance, -1 refused */
+	int skin[2];
 } rt_amodel_t;
 
 static rt_amodel_t rt_amodels[RT_MAX_AMODELS];
@@ -219,7 +220,7 @@ RM_RT_Shutdown(void)
 void
 RM_RT_ModelFree(const model_t *mod)
 {
-	int i;
+	int i, k;
 
 	if (!mod)
 	{
@@ -250,13 +251,15 @@ RM_RT_ModelFree(const model_t *mod)
 				rmb_rt_model_free(rt_amodels[i].mid);
 			}
 
-			if ((rt_amodels[i].skin > 0) && rt_opened)
+			for (k = 0; k < 2; k++)
 			{
-				rmb_rt_model_free(rt_amodels[i].skin);
+				if ((rt_amodels[i].skin[k] > 0) && rt_opened)
+				{
+					rmb_rt_model_free(rt_amodels[i].skin[k]);
+				}
 			}
 
-			rt_amodels[i].mod = NULL;
-			rt_amodels[i].mid = rt_amodels[i].skin = 0;
+			memset(&rt_amodels[i], 0, sizeof(rt_amodels[i]));
 		}
 	}
 }
@@ -458,7 +461,7 @@ RM_RT_AliasModel(const model_t *mod)
 static int
 RM_RT_SkinModel(const model_t *mod, const struct rm_md5_s *md5)
 {
-	int i;
+	int i, *skin;
 
 	for (i = 0; i < RT_MAX_AMODELS; i++)
 	{
@@ -467,16 +470,18 @@ RM_RT_SkinModel(const model_t *mod, const struct rm_md5_s *md5)
 			continue;
 		}
 
-		if (!rt_amodels[i].skin)
+		skin = &rt_amodels[i].skin[md5 != mod->md5];
+
+		if (!*skin)
 		{
 			long nv, nt;
 			const unsigned short *idx = RM_MD5_Triangles(md5, &nv, &nt);
 			const int mid = rmb_rt_model(NULL, 0, nv, idx, nt);
 
-			rt_amodels[i].skin = mid ? mid : -1;
+			*skin = mid ? mid : -1;
 		}
 
-		return (rt_amodels[i].skin > 0) ? rt_amodels[i].skin : 0;
+		return (*skin > 0) ? *skin : 0;
 	}
 
 	return 0;

@@ -189,6 +189,7 @@ void RM_RT_ModelFree(const struct model_s *m) { (void)m; }
 void RM_RTD_MapLoaded(void) { }
 void RM_RTD_BrushLoaded(const char *n, const byte *b, const dheader_t *h) { (void)n; (void)b; (void)h; }
 void RM_MD5_Load(model_t *m) { (void)m; }
+int RM_MD5_Rounded(model_t *m) { (void)m; return 0; }
 void RM_MD5_Free(struct rm_md5_s *m) { (void)m; }
 void RM_MD5_Map(void) { }
 void rmb_keep_drop(void) { }

@@ -68,7 +68,7 @@ extern rm_ledger_t rmb_ledger;
 extern rmb_stats_t rmb_counts;
 
 #define RMB_RT_MAX_MAP (1 + 1024)      /* the world and MAX_MAP_MODELS inline models */
-#define RMB_RT_MAX_MODELS 1024         /* MAX_MOD_KNOWN, each an MD2 and its MD5 (TASK270) */
+#define RMB_RT_MAX_MODELS 1536         /* MAX_MOD_KNOWN, each an MD2 and its MD5 (TASK270) in two shapes (TASK415) */
 #define RMB_RT_POOL (2 * RM_MAX_ENTITIES)
 #define RMB_RT_ALIGN 256               /* of each scratch region */
 #define RMB_RT_SAMPLES 6               /* per frame: start and end of the three encoders */

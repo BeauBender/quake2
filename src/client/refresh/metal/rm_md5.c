@@ -38,14 +38,19 @@
  * =======================================================================
  */
 
+#include <time.h>
+
 #include "header/rm_md5draw.h"
 #include "header/rm_md5.h"
 #include "header/rm_md5cache.h"
 
 cvar_t *r_md5;
+cvar_t *r_md5_round;
 
 struct rm_md5_s
 {
+	struct rm_md5_s *round; /* this model with four times the triangles (r_md5_round 2, TASK415), or NULL */
+	/* a rounder one has a model of its own and what is made of it: idx, uv and same */
 	md5_model_t model;
 	md5_anim_t anim;
 	md5_scale_t scale;      /* no table (NULL) for a model without an md5scale */
@@ -65,6 +70,9 @@ struct rm_md5_s
 static int s_toldscale;         /* the line on an import without the md5scales was printed */
 
 static int s_toldroom;          /* this map's line on a ring without room was printed (RM_MD5_NoRoom) */
+static int s_toldround;         /* and the one on a view whose rounder models do not fit (RM_MD5_RoundView) */
+static int s_round;             /* this view's models are the rounder ones */
+static int s_roundwait;         /* the views until they may be again, after one without room (rm_md5_round_wait) */
 
 /*
  * The skinned frames, positions then normals, shared by every draw of a
@@ -95,6 +103,18 @@ static md5_pose_t s_joints[MD5_MAX_JOINTS];
 
 _Static_assert(RM_ALIAS_MAX_VERTS <= 65535, "a 16-bit index reaches every vertex of one alias draw");
 
+/* a shape of a model, with its skinned frames */
+static void
+RM_MD5_FreeShape(struct rm_md5_s *md5)
+{
+	rm_md5c_drop(&s_cache, md5);
+	MD5_FreeModel(&md5->model);
+	free(md5->idx);
+	free(md5->uv);
+	free(md5->same);
+	free(md5);
+}
+
 void
 RM_MD5_Free(struct rm_md5_s *md5)
 {
@@ -103,15 +123,15 @@ RM_MD5_Free(struct rm_md5_s *md5)
 		return;
 	}
 
-	rm_md5c_drop(&s_cache, md5);
-	MD5_FreeModel(&md5->model);
+	if (md5->round)
+	{
+		RM_MD5_FreeShape(md5->round);
+	}
+
 	MD5_FreeAnim(&md5->anim);
 	MD5_FreeScale(&md5->scale);
 	free(md5->at);
-	free(md5->idx);
-	free(md5->uv);
-	free(md5->same);
-	free(md5);
+	RM_MD5_FreeShape(md5);
 }
 
 void
@@ -305,6 +325,109 @@ RM_MD5_Place(struct rm_md5_s *md5, const char *name, const dmdl_t *h, md5_error_
 	return why;
 }
 
+/*
+ * What the draws take from md5->model: the counts, the index list, the
+ * texture coordinates, the points and the work of a frame
+ */
+static rm_md5_why_t
+RM_MD5_Shape(struct rm_md5_s *md5, int md2_frames, md5_error_t *err)
+{
+	rm_md5_why_t why;
+
+	memset(err, 0, sizeof(*err));
+	why = rm_md5_accept(&md5->model, &md5->anim, md2_frames, RM_ALIAS_MAX_VERTS, RM_ALIAS_MAX_INDICES,
+			&md5->nverts, &md5->nindices);
+
+	if (why != RM_MD5_OK)
+	{
+		return why;
+	}
+
+	md5->idx = malloc((size_t)md5->nindices * sizeof(md5->idx[0]));
+	md5->uv = malloc((size_t)md5->nverts * sizeof(md5->uv[0]));
+	md5->same = malloc((size_t)md5->nverts * sizeof(md5->same[0]));
+
+	if (!md5->idx || !md5->uv || !md5->same || (rm_md5_points(&md5->model, md5->same, md5->nverts) < 0))
+	{
+		return RM_MD5_NOMEM;
+	}
+
+	if ((rm_md5_indices(&md5->model, md5->idx, md5->nindices) != md5->nindices) ||
+		(rm_md5_uvs(&md5->model, md5->uv, md5->nverts) != md5->nverts))
+	{
+		return RM_MD5_TRIS;
+	}
+
+	md5->work = rm_md5_work(&md5->model);
+
+	/* the two sides of a sheet, told apart in the bind pose: two points from here on (in the draws' scratch) */
+	if ((MD5_BindPose(&md5->model, s_joints, MD5_MAX_JOINTS, err) != MD5_OK) ||
+		(RM_MD5_SkinJoints(md5, s_lerp[0], s_plerp[0], err) != MD5_OK))
+	{
+		return RM_MD5_PARSE;
+	}
+
+	return (rm_md5_sides(md5->nverts, s_plerp[0], md5->idx, md5->nindices, md5->same) < 0) ? RM_MD5_NOMEM : RM_MD5_OK;
+}
+
+/*
+ * The model's rounder shape made with r_md5_round 2 (TASK415), or freed
+ * with 1; without one, when it does not fit one alias draw or memory
+ * ends, the model is drawn as its file has it. 1 when that changed.
+ */
+static int
+RM_MD5_Round(struct rm_md5_s *md5, const char *name)
+{
+	const clock_t began = clock();
+	struct rm_md5_s *round;
+	md5_error_t err;
+
+	if ((r_md5_round && (r_md5_round->value >= 2)) == (md5->round != NULL))
+	{
+		return 0;
+	}
+
+	if (md5->round)
+	{
+		RM_MD5_FreeShape(md5->round);
+		md5->round = NULL;
+		return 1;
+	}
+
+	round = malloc(sizeof(*round));
+
+	if (!round)
+	{
+		return 0;
+	}
+
+	*round = *md5;
+	round->idx = NULL;
+	round->uv = NULL;
+	round->same = NULL;
+
+	if (!rm_md5_round(&md5->model, RM_ALIAS_MAX_VERTS, RM_ALIAS_MAX_INDICES, &round->model) ||
+		(RM_MD5_Shape(round, md5->num_at, &err) != RM_MD5_OK))
+	{
+		R_Printf(PRINT_DEVELOPER, "r_md5_round: %s: drawn as its file has it: four times the triangles do not fit one "
+				"alias draw (%d vertices, %ld triangles), or cannot be made\n", name, RM_ALIAS_MAX_VERTS,
+				RM_ALIAS_MAX_INDICES / 3);
+		RM_MD5_FreeShape(round);
+		return 0;
+	}
+
+	md5->round = round;
+	R_Printf(PRINT_REPORT, "r_md5_round: %s: 2 parts an edge: %ld vertices, %ld triangles, made in %.1f ms\n", name,
+			round->nverts, round->nindices / 3, 1000.0 * (double)(clock() - began) / CLOCKS_PER_SEC);
+	return 1;
+}
+
+int
+RM_MD5_Rounded(model_t *mod)
+{
+	return mod->md5 ? RM_MD5_Round(mod->md5, mod->name) : 0;
+}
+
 void
 RM_MD5_Load(model_t *mod)
 {
@@ -394,45 +517,9 @@ RM_MD5_Load(model_t *mod)
 		return;
 	}
 
-	why = rm_md5_accept(&md5->model, &md5->anim, h->num_frames, RM_ALIAS_MAX_VERTS, RM_ALIAS_MAX_INDICES,
-			&md5->nverts, &md5->nindices);
-
-	if (why != RM_MD5_OK)
+	if ((why = RM_MD5_Shape(md5, h->num_frames, &err)) != RM_MD5_OK)
 	{
-		RM_MD5_Fallback(mod, why, NULL, NULL);
-		return;
-	}
-
-	md5->idx = malloc((size_t)md5->nindices * sizeof(md5->idx[0]));
-	md5->uv = malloc((size_t)md5->nverts * sizeof(md5->uv[0]));
-	md5->same = malloc((size_t)md5->nverts * sizeof(md5->same[0]));
-
-	if (!md5->idx || !md5->uv || !md5->same || (rm_md5_points(&md5->model, md5->same, md5->nverts) < 0))
-	{
-		RM_MD5_Fallback(mod, RM_MD5_NOMEM, NULL, NULL);
-		return;
-	}
-
-	if ((rm_md5_indices(&md5->model, md5->idx, md5->nindices) != md5->nindices) ||
-		(rm_md5_uvs(&md5->model, md5->uv, md5->nverts) != md5->nverts))
-	{
-		RM_MD5_Fallback(mod, RM_MD5_TRIS, NULL, NULL);
-		return;
-	}
-
-	md5->work = rm_md5_work(&md5->model);
-
-	/* the two sides of a sheet, told apart in the bind pose: two points from here on (in the draws' scratch) */
-	if ((MD5_BindPose(&md5->model, s_joints, MD5_MAX_JOINTS, &err) != MD5_OK) ||
-		(RM_MD5_SkinJoints(md5, s_lerp[0], s_plerp[0], &err) != MD5_OK))
-	{
-		RM_MD5_Fallback(mod, RM_MD5_PARSE, &err, meshname);
-		return;
-	}
-
-	if (rm_md5_sides(md5->nverts, s_plerp[0], md5->idx, md5->nindices, md5->same) < 0)
-	{
-		RM_MD5_Fallback(mod, RM_MD5_NOMEM, NULL, NULL);
+		RM_MD5_Fallback(mod, why, &err, (why == RM_MD5_PARSE) ? meshname : NULL);
 		return;
 	}
 
@@ -470,6 +557,8 @@ RM_MD5_Load(model_t *mod)
 			mod->name, md5->nverts, md5->nindices / 3, md5->model.num_meshes, md5->anim.num_frames,
 			h->num_frames);
 
+	RM_MD5_Round(md5, mod->name);
+
 	/* here, for a model that is drawn from its MD5 */
 	if (!md5->scale.scale && rm_md5_has_scale(mod->name) && !s_toldscale)
 	{
@@ -490,14 +579,122 @@ RM_MD5_ViewEnd(void)
 	rmb_ring_release((size_t)-1);
 }
 
+/*
+ * The most the ring gives up for a draw of md5 (rmb_draw_alias): its
+ * vertices and indices and, but for a shadow, the G-buffer's data of each
+ * vertex, which a view without a G-buffer does not take
+ */
+static size_t
+RM_MD5_Bytes(const struct rm_md5_s *md5, int shadow)
+{
+	const size_t part[3] = { (size_t)md5->nverts * RM_AVERT_STRIDE, (size_t)md5->nindices * sizeof(unsigned short),
+		shadow ? 0 : (size_t)md5->nverts * sizeof(rm_gb_avx_t) };
+
+	return ((part[0] + MTL_RING_ALIGN - 1) / MTL_RING_ALIGN + (part[1] + MTL_RING_ALIGN - 1) / MTL_RING_ALIGN +
+		(part[2] + MTL_RING_ALIGN - 1) / MTL_RING_ALIGN) * MTL_RING_ALIGN;
+}
+
+/*
+ * What the ring holds for a view's models bounds the bytes of their
+ * skinned frames, four an entity (rm_md5cache.h), and of the traced
+ * scene's vertices, and the skinning of those frames bounds the traced
+ * triangles: so RM_MD5_RoundView looks at the ring and the skinning alone
+ */
+#define RM_MD5_RING_VERTS ((RMB_RING_BYTES - RMB_RING_KEEP) / (RM_AVERT_STRIDE + sizeof(rm_gb_avx_t)))
+_Static_assert(RM_MD5_RING_VERTS * 4 * 6 * sizeof(float) <= RM_MD5C_BYTES, "the frames of a full ring fit the cache");
+_Static_assert((RM_MD5_RING_VERTS + RM_MAX_ENTITIES * 16) * RM_RT_AVERT_BYTES <= RM_RT_SKIN_BYTES,
+		"the vertices of a full ring fit the traced scene");
+_Static_assert(4 * RM_MAX_ENTITIES <= RM_MD5C_SLOTS, "four frames of every entity have a slot");
+_Static_assert(RM_MD5C_WORK / 4 <= RM_RT_SKIN_TRIS, "the triangles of a view's skinning fit the traced scene");
+
+/*
+ * Whether this view's models are drawn rounder (TASK415): all of them, or
+ * none when one entity's draws or frames would find no room, so that a
+ * view with too many is drawn as the files have it, and no entity is its
+ * MD2 for being round. Every entity of the view counts, in sight or not;
+ * the ring's room is held here for all their draws. After a view without
+ * room the next ones stay as the files have them for a while
+ * (rm_md5_round_wait). A skipped frame has no ring and draws nothing, so
+ * it says nothing about the room.
+ */
+static int
+RM_MD5_RoundView(void)
+{
+	unsigned long work = 0;
+	size_t n = 0;
+	const int open = rmb_ring_open();
+	int i, any = 0, fits, low = 1;
+
+	if (!open)
+	{
+		return 0;
+	}
+
+	for (i = 0; i < s_num_ents; i++)
+	{
+		const entity_t *e = &s_ents[i];
+		const struct rm_md5_s *md5 = (e->model && !e->skin) ? e->model->md5 : NULL;
+
+		if (md5)
+		{
+			any |= md5->round != NULL;
+			md5 = md5->round ? md5->round : md5;
+			s_held[i][0] = RM_MD5_Bytes(md5, 0);
+			s_held[i][1] = rm_shadow_drawn(e->flags, gl_shadows->value) ? RM_MD5_Bytes(md5, 1) : 0;
+			n += s_held[i][0] + s_held[i][1];
+			work += 4 * md5->work;
+		}
+	}
+
+	fits = !any || ((work <= RM_MD5C_WORK) && rmb_ring_hold(n));
+
+	/* seven eighths of the ring's room: a seventh of what is held fits beside it */
+	if (any && fits && s_roundwait)
+	{
+		const size_t part = (n / 7 + MTL_RING_ALIGN - 1) / MTL_RING_ALIGN * MTL_RING_ALIGN;
+
+		low = (work <= RM_MD5C_WORK / 8 * 7) && rmb_ring_hold(part);
+		rmb_ring_release(low ? part : 0);
+	}
+
+	if (rm_md5_round_wait(&s_roundwait, fits, low) && any)
+	{
+		for (i = 0; i < s_num_ents; i++)
+		{
+			s_choice[i] = s_held[i][0] ? RM_MD5_YES : RM_MD5_UNASKED;
+		}
+
+		return 1;
+	}
+
+	RM_MD5_ViewEnd();   /* what a view that waits held goes back */
+
+	if (!fits && !s_toldround)
+	{
+		s_toldround = 1;
+		R_Printf(PRINT_REPORT, "r_md5_round: no room for four times the triangles of a view's %d entities: "
+				"drawn as the files have them, as in every such view on this map\n", s_num_ents);
+	}
+
+	return 0;
+}
+
 void
 RM_MD5_View(const refdef_t *fd)
 {
+	/* another r_md5_round: every loaded model's shape, and what the ray-traced scene built of it */
+	if (r_md5_round && r_md5_round->modified)
+	{
+		r_md5_round->modified = false;
+		Mod_MD5Round();
+	}
+
 	rm_md5c_view(&s_cache);
 	s_ents = fd ? fd->entities : NULL;
 	s_num_ents = s_ents ? rm_entity_count(fd->num_entities) : 0;
 	memset(s_choice, 0, sizeof(s_choice));
 	RM_MD5_ViewEnd();   /* a view that ended early may still hold some */
+	s_round = RM_MD5_RoundView();
 }
 
 /* the entity's place in the view's list, -1 for one of no list */
@@ -527,25 +724,12 @@ RM_MD5_With(int i, int j)
 		(f->frame == e->frame) && (f->oldframe == e->oldframe) && !memcmp(f->origin, e->origin, sizeof(f->origin)));
 }
 
-/*
- * The most the ring gives up for a draw of md5 (rmb_draw_alias): its
- * vertices and indices and, but for a shadow, the G-buffer's data of each
- * vertex, which a view without a G-buffer does not take
- */
-static size_t
-RM_MD5_Bytes(const struct rm_md5_s *md5, int shadow)
-{
-	const size_t part[3] = { (size_t)md5->nverts * RM_AVERT_STRIDE, (size_t)md5->nindices * sizeof(unsigned short),
-		shadow ? 0 : (size_t)md5->nverts * sizeof(rm_gb_avx_t) };
-
-	return ((part[0] + MTL_RING_ALIGN - 1) / MTL_RING_ALIGN + (part[1] + MTL_RING_ALIGN - 1) / MTL_RING_ALIGN +
-		(part[2] + MTL_RING_ALIGN - 1) / MTL_RING_ALIGN) * MTL_RING_ALIGN;
-}
-
 void
 RM_MD5_Map(void)
 {
 	s_toldroom = 0;
+	s_toldround = 0;
+	s_roundwait = 0;
 }
 
 /*
@@ -666,16 +850,20 @@ RM_MD5_Room(const entity_t *e, int i, const struct rm_md5_s *md5)
 const struct rm_md5_s *
 RM_MD5_Pick(const entity_t *e, const model_t *mod, const image_t **skin)
 {
+	const struct rm_md5_s *md5 = mod->md5;
+	const int i = RM_MD5_Ent(e);
+
 	*skin = NULL;
 
 	/* a custom skin, a player's, is made for the MD2 */
-	if (!mod->md5 || e->skin)
+	if (!md5 || e->skin)
 	{
 		return NULL;
 	}
 
-	*skin = RM_MD5_Skin(mod->md5, rm_alias_skin(e->skinnum, (const void *const *)mod->skins));
-	return (*skin && ((*skin)->texnum > 0) && RM_MD5_Room(e, RM_MD5_Ent(e), mod->md5)) ? mod->md5 : NULL;
+	*skin = RM_MD5_Skin(md5, rm_alias_skin(e->skinnum, (const void *const *)mod->skins));
+	md5 = (s_round && (i >= 0) && md5->round) ? md5->round : md5;
+	return (*skin && ((*skin)->texnum > 0) && RM_MD5_Room(e, i, md5)) ? md5 : NULL;
 }
 
 void

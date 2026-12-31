@@ -556,7 +556,7 @@ seg 2 "; ray tracing ${rt:-host test}"
 md5=""
 # shellcheck disable=SC2086 # flags is a word list
 if ! cco $flags '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -o "${tmp:?}/rm_md5_test" tests/metal/rm_md5_test.c \
-	"$rm_dir/rm_md5.c" "$rm_dir/rm_md5pure.c" "$rm_dir/rm_md5cache.c" "$rm_dir/rm_rt.c" "$rm_dir/rm_pure.c" \
+	"$rm_dir/rm_md5.c" "$rm_dir/rm_md5pure.c" "$rm_dir/rm_md5round.c" "$rm_dir/rm_md5cache.c" "$rm_dir/rm_rt.c" "$rm_dir/rm_pure.c" \
 	"$rm_dir/common/mtl_matrix.c" "$rm_dir/common/mtl_ring.c" src/client/refresh/files/md5.c \
 	src/common/shared/shared.c -lm > "${tmp:?}/cc.out" 2>&1; then
 	cat "${tmp:?}/cc.out"
@@ -572,11 +572,15 @@ fi
 # (drawnsaid), the ring's at every refusal (roomsaid), never again after another map (roommap), not from the
 # entity list (roomlist) or not from outside it (roomalone); the refusals not counted (roomcount); and a skipped frame
 # taken for a full ring (skipall), or still printing (skipprint), using up the map's line (skiplatch) or counted
-# (skipcount)
+# (skipcount). TASK415: a view's rounder models without a look at its skinning (roundwork) or at the ring (roundring),
+# their line at every such view (roundsaid), never again after another map (roundmap), a skipped frame taken for a view
+# without room (roundskip), no wait after such a view (roundwait), one that ends without a look at the skinning
+# (roundlow) or at the ring (roundpart), or that goes on into another map (roundafter)
 md5_mut=0
 if [ -n "$md5" ] && [ "$mskip" != 1 ]; then
 	mkdir "${tmp:?}/md5m"
-	for mk in drawnsaid roomsaid roommap roomlist roomalone roomcount skipall skipprint skiplatch skipcount; do
+	for mk in drawnsaid roomsaid roommap roomlist roomalone roomcount skipall skipprint skiplatch skipcount \
+		roundwork roundring roundsaid roundmap roundskip roundwait roundlow roundpart roundafter; do
 		case $mk in
 			drawnsaid) m_from='mod->md5->drawn = 1;'; m_to='' ;;
 			roomsaid) m_from='s_toldroom = 1;'; m_to='' ;;
@@ -588,6 +592,15 @@ if [ -n "$md5" ] && [ "$mskip" != 1 ]; then
 			skipprint) m_from='if (!rmb_ring_open())'; m_to='if (!rmb_ring_open() && (R_Printf(PRINT_ALL, "no room in the frame ring"), 1))' ;;
 			skiplatch) m_from='if (!rmb_ring_open())'; m_to='if (!rmb_ring_open() && ((s_toldroom = 1) == 1))' ;;
 			skipcount) m_from='if (!rmb_ring_open())'; m_to='if (!rmb_ring_open() && ((s_noroom += n), 1))' ;;
+			roundwork) m_from='(work <= RM_MD5C_WORK)'; m_to='(work || 1)' ;;
+			roundring) m_from=' && rmb_ring_hold(n))'; m_to=' && (rmb_ring_hold(n) || 1))' ;;
+			roundsaid) m_from='s_toldround = 1;'; m_to='' ;;
+			roundmap) m_from='s_toldround = 0;'; m_to='' ;;
+			roundskip) m_from='if (!open)'; m_to='if (0 && !open)' ;;
+			roundwait) m_from='rm_md5_round_wait(&s_roundwait, fits, low)'; m_to='fits' ;;
+			roundlow) m_from='(work <= RM_MD5C_WORK / 8 * 7)'; m_to='(work || 1)' ;;
+			roundpart) m_from='rmb_ring_hold(part)'; m_to='(rmb_ring_hold(part) || 1)' ;;
+			roundafter) m_from='s_roundwait = 0;'; m_to='' ;;
 		esac
 		m_n=$(grep -cF "$m_from" "$rm_dir/rm_md5.c" || true)
 		awk -v f="$m_from" -v t="$m_to" '{ i = index($0, f); if (i) $0 = substr($0, 1, i - 1) t substr($0, i + length(f)); print }' \
@@ -596,7 +609,7 @@ if [ -n "$md5" ] && [ "$mskip" != 1 ]; then
 			bad "the MD5 line mutant ($mk)'s target is in rm_md5.c $m_n times, not once"
 		# shellcheck disable=SC2086 # flags is a word list
 		elif ! cco $flags -I"$rm_dir" '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -o "${tmp:?}/md5m/t" tests/metal/rm_md5_test.c \
-			"${tmp:?}/md5m/rm_md5.c" "$rm_dir/rm_md5pure.c" "$rm_dir/rm_md5cache.c" "$rm_dir/rm_rt.c" "$rm_dir/rm_pure.c" \
+			"${tmp:?}/md5m/rm_md5.c" "$rm_dir/rm_md5pure.c" "$rm_dir/rm_md5round.c" "$rm_dir/rm_md5cache.c" "$rm_dir/rm_rt.c" "$rm_dir/rm_pure.c" \
 			"$rm_dir/common/mtl_matrix.c" "$rm_dir/common/mtl_ring.c" src/client/refresh/files/md5.c \
 			src/common/shared/shared.c -lm > "${tmp:?}/md5m.out" 2>&1; then
 			cat "${tmp:?}/md5m.out"
@@ -610,7 +623,7 @@ if [ -n "$md5" ] && [ "$mskip" != 1 ]; then
 			[ -n "${RM_CHECK_VERBOSE:-}" ] && printf '  MD5 line mutant %s: %s\n' "$mk" "$(grep -m 1 '^FAIL ' "${tmp:?}/md5m.out")"
 		fi
 	done
-	[ "$md5_mut" -eq 10 ] || bad "tests/metal/rm_md5_test.c refused $md5_mut of the 10 MD5 line mutants"
+	[ "$md5_mut" -eq 19 ] || bad "tests/metal/rm_md5_test.c refused $md5_mut of the 19 MD5 line mutants"
 fi
 # its callers: a view starts before the scene and the raster ask, and the scene's instance asks as the raster does
 if [ "$(awk '/RM_MD5_View\(fd\);/ { v = NR } /RM_RT_Frame\(fd\);/ { r = NR } END { print (v && r && (v < r)) ? 1 : 0 }' "$rm_dir/rm_main.c")" != 1 ]; then
@@ -631,8 +644,9 @@ for pin in "rm_mesh.c|md5 = RM_MD5_Pick(currententity, currentmodel, &md5skin);"
 	"rm_rtscene.c|RM_RT_Skin(&fd->entities[inst[i].ent], &lerps[nl++], mins, maxs);" \
 	"rm_rtscene.c|RM_MD5_Scene(e, md5, RM_RT_SkinModel(e->model, md5), l, mins, maxs);" \
 	"rm_mesh.c|RM_MD5_Factors(currententity->flags, currententity->frame, currententity->oldframe, currententity->origin," \
-	"rm_rtscene.c|rmb_rt_model_free(rt_amodels[i].skin);" \
-	"rm_rtscene.c|rt_amodels[i].mid = rt_amodels[i].skin = 0;" \
+	"rm_rtscene.c|rmb_rt_model_free(rt_amodels[i].skin[k]);" \
+	"rm_rtscene.c|memset(&rt_amodels[i], 0, sizeof(rt_amodels[i]));" \
+	"rm_rtscene.c|skin = &rt_amodels[i].skin[md5 != mod->md5];" \
 	"rm_mesh.c|RM_MD5_Release(currententity, 0);" \
 	"rm_mesh.c|RM_MD5_Release(currententity, 1);" \
 	"rmb_encode.m|rm_ring_hold(&ring, &ring_held, n, RMB_RING_KEEP);" \

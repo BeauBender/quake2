@@ -746,8 +746,8 @@ test_ring_console(void)
 	CHECK(ring_quads(RMB_RING_BYTES, console) == console);
 	CHECK(ring_quads(RMB_RING_BYTES, console_4k) == console_4k);
 	CHECK(ring_quads(4u << 20, console_4k) == 20480);
-	/* a frame that exhausts the ring places what fits, then skips: 8 MiB holds 40 batches */
-	CHECK(ring_quads(RMB_RING_BYTES, 100000) == 40 * RM_BATCH_QUADS);
+	/* a frame that exhausts the ring places what fits, then skips: 10 MiB holds 50 batches */
+	CHECK(ring_quads(RMB_RING_BYTES, 100000) == 50 * RM_BATCH_QUADS);
 	CHECK(ring_quads(RMB_RING_BYTES, 1) == 1);
 }
 

@@ -236,4 +236,37 @@ void rm_md5_lerp(long n, const float *cur, const float *old, const float *curn, 
 /* The G-buffer's light normal: n and on lerped by backlerp, unit length; n when the sum is near zero. */
 void rm_md5_normal_lerp(const float *n, const float *on, float backlerp, float *out);
 
+/*
+ * A rounder model (TASK415, rm_md5round.c): every edge of in's triangles
+ * cut at its middle, so each triangle becomes four, on the curved surface
+ * of PN triangles through the bind pose. The vertex in the middle is made
+ * once for the edge between two points (rm_md5_points) and given to every
+ * triangle on it with the same weights, so no frame opens a seam of the
+ * texture or the join of two meshes. Two faces whose normals are further
+ * apart than the crease angle keep their edge between them, curved only
+ * along itself; an edge of one face or of more than two stays straight,
+ * and so does one where another part of the model touches (its points
+ * nearer than a 32nd of a unit). A new vertex has half of its two ends'
+ * weights each, the RM_MD5_ROUND_WEIGHTS largest, summing to one; the
+ * model's own vertices and weights come first in each mesh, unchanged. 1
+ * with out the model (MD5_FreeModel frees it); 0 with out empty, and the
+ * caller draws in, when it would pass vcap vertices (a cap of 65535 or
+ * less, what a 16-bit index reaches) or icap indices over all meshes, no
+ * bind pose can be made of it, or memory ends.
+ */
+#define RM_MD5_ROUND_WEIGHTS 4
+#define RM_MD5_ROUND_CREASE 0.4f        /* the cosine of the crease angle, 66 degrees */
+int rm_md5_round(const md5_model_t *in, long vcap, long icap, md5_model_t *out);
+
+/*
+ * Whether a view's models are drawn rounder: fits, there is room for all
+ * of them, and low, they would need at most seven eighths of it. A view
+ * without room is not, nor is any after it until RM_MD5_ROUND_VIEWS views
+ * in a row were low, so a fight at the edge of the room does not change
+ * the shapes at every view. *wait is the views still to come, 0 at the
+ * start and on another map.
+ */
+#define RM_MD5_ROUND_VIEWS 30
+int rm_md5_round_wait(int *wait, int fits, int low);
+
 #endif

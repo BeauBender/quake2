@@ -433,6 +433,93 @@ l_close(void)
 	l_mod.md5 = NULL;
 }
 
+/* rm_model.c's walk over the loaded models, of which there is one here */
+static int l_rounded;
+
+void
+Mod_MD5Round(void)
+{
+	l_rounded += RM_MD5_Rounded(&l_mod);
+}
+
+/* whether a view holds the rounder model, and what a draw takes of it */
+static int
+l_isround(const struct rm_md5_s *md5, long nv, long nt)
+{
+	long v, t;
+
+	RM_MD5_Triangles(md5, &v, &t);
+	T_CHECK((v == nv) && (t == nt));
+
+	if (md5->round)
+	{
+		RM_MD5_Triangles(md5->round, &v, &t);
+		T_CHECK((v > nv) && (t == 4 * nt));
+		T_CHECK((md5->round->at == md5->at) && !md5->round->round);
+	}
+
+	return md5->round != NULL;
+}
+
+/*
+ * r_md5_round (TASK415): 1 is the file's model alone, with no line; 2 has
+ * one of four times the triangles beside it, at the load and at the first
+ * view after a change, and back; a value past them is the nearest one; the
+ * file's own model and the places of its frames stay as they are.
+ */
+TEST(rm_md5load_round)
+{
+	static const float value[] = { 2, 9, 1, 0, 3.7f, 1.9f, 2, -1 };
+	static cvar_t round;
+	rm_md5_at_t at[L_MD2];
+	long nv, nt;
+	size_t i;
+
+	l_scalefile = l_scale;
+	l_noskin = 0;
+	r_md5_round = NULL;
+	l_open("models/monsters/infantry/tris.md2", L_MD2);
+	T_REQUIRE(l_mod.md5 != NULL);
+	RM_MD5_Triangles(l_mod.md5, &nv, &nt);
+	memcpy(at, l_mod.md5->at, sizeof(at));
+	T_CHECK(!l_isround(l_mod.md5, nv, nt) && !strstr(l_lines, "r_md5_round"));
+	l_close();
+
+	/* at the load */
+	round.value = 1;
+	r_md5_round = &round;
+	l_open("models/monsters/infantry/tris.md2", L_MD2);
+	T_REQUIRE(l_mod.md5 != NULL);
+	T_CHECK(!l_isround(l_mod.md5, nv, nt) && !strstr(l_lines, "r_md5_round"));
+	l_close();
+	round.value = 2;
+	l_open("models/monsters/infantry/tris.md2", L_MD2);
+	T_REQUIRE(l_mod.md5 != NULL);
+	T_CHECK(l_isround(l_mod.md5, nv, nt));
+	T_CHECK(strstr(l_lines, "r_md5_round: models/monsters/infantry/tris.md2: 2 parts an edge") != NULL);
+	T_CHECK(!memcmp(at, l_mod.md5->at, sizeof(at)));
+
+	/* at a view, once for each change */
+	for (i = 0; i < sizeof(value) / sizeof(value[0]); i++)
+	{
+		const int was = l_mod.md5->round != NULL;
+
+		round.value = value[i];
+		round.modified = true;
+		l_rounded = 0;
+		RM_MD5_View(NULL);
+		T_CHECK(!round.modified);
+		T_EQ_INT(l_rounded, (value[i] >= 2) != was);
+		RM_MD5_View(NULL);
+		T_EQ_INT(l_rounded, (value[i] >= 2) != was);
+		T_EQ_INT(l_isround(l_mod.md5, nv, nt), value[i] >= 2);
+		T_CHECK(!memcmp(at, l_mod.md5->at, sizeof(at)));
+	}
+
+	l_close();
+	r_md5_round = NULL;
+}
+
 /* every vertex of every MD2 frame: the range's frame, sized by its own number, moved to the MD2's place */
 TEST(rm_md5load_frames_sizes_and_shifts)
 {

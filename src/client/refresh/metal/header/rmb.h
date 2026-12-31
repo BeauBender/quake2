@@ -1588,8 +1588,16 @@ void rm_particle_texture(int square, unsigned char (*data)[16][4]);
  * in flight. A draw that does not fit in what is left of it is skipped and
  * counted (draws skipped in metal_stats); the host test holds the size
  * against the most characters one frame can queue, a full console.
+ *
+ * It was 8 MB until the rounder MD5 models (r_md5_round 2, TASK415). The
+ * busiest view of demo1 has 63622 triangles of models with them, at most
+ * 118 bytes each: the model, its G-buffer data and its shadow. That is
+ * 7.4 MB with the weapon and the rounding up, beside the 2 MB of
+ * RMB_RING_KEEP. A view that needs more has the models as their files
+ * have them, and so have the next ones for a while (rm_md5.c,
+ * RM_MD5_RoundView).
  */
-#define RMB_RING_BYTES (8u << 20)
+#define RMB_RING_BYTES (10u << 20)
 
 /*
  * What the MD5 models (FIX357) leave of it for the rest of the frame: the

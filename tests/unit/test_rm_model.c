@@ -39,6 +39,7 @@
 #define Mod_ClusterPVS t_rm_Mod_ClusterPVS
 #define Mod_Modellist_f t_rm_Mod_Modellist_f
 #define Mod_Free t_rm_Mod_Free
+#define Mod_MD5Round t_rm_Mod_MD5Round
 #define registration_sequence t_rm_registration_sequence
 #define R_LightPoint t_rm_LightPoint
 #define R_PushDlights t_rm_PushDlights
@@ -46,6 +47,7 @@
 #define r_framecount t_rm_framecount
 #define R_BeginImageRegistration t_rm_BeginImageRegistration
 #define RM_MD5_Map t_rm_MD5_Map
+#define RM_MD5_Rounded t_rm_MD5_Rounded
 #define rmb_keep_drop t_rm_keep_drop
 #define ri t_rm_ri
 
@@ -114,6 +116,20 @@ R_FindImage(const char *name, imagetype_t type)
 
 void R_BeginImageRegistration(void) {}
 void RM_MD5_Map(void) {}
+
+/* what Mod_MD5Round asks of each model, 1 for one whose shape changed, and what it has the ray-traced scene forget */
+static int t_changed[MAX_MOD_KNOWN + 1], t_rounded[MAX_MOD_KNOWN + 1], t_forgot[MAX_MOD_KNOWN + 1];
+
+int
+RM_MD5_Rounded(model_t *m)
+{
+	const ptrdiff_t i = m - mod_known;
+
+	T_CHECK((i >= 0) && (i < mod_numknown));
+	t_rounded[(i >= 0) && (i < MAX_MOD_KNOWN) ? i : MAX_MOD_KNOWN]++;
+	return t_changed[(i >= 0) && (i < MAX_MOD_KNOWN) ? i : MAX_MOD_KNOWN];
+}
+
 void rmb_keep_drop(void) {}
 
 void R_FreeUnusedImages(void) {}
@@ -129,7 +145,13 @@ qboolean LM_CreateSurfaceLightmap(msurface_t *surf) { (void)surf; return true; }
 int LM_EndBuildingLightmaps(void) { return 1; }
 void LM_FreeLightmapBuffers(void) {}
 int LM_UploadSlices(int first) { (void)first; return 1; }
-void RM_RT_ModelFree(const struct model_s *m) { (void)m; }
+void
+RM_RT_ModelFree(const struct model_s *m)
+{
+	const ptrdiff_t i = m - mod_known;
+
+	t_forgot[(i >= 0) && (i < MAX_MOD_KNOWN) ? i : MAX_MOD_KNOWN]++;
+}
 void RM_RTD_BrushLoaded(const char *n, const byte *b, const dheader_t *h) { (void)n; (void)b; (void)h; }
 int rmb_buffer_static(const void *data, size_t size) { (void)data; (void)size; return 1; }
 void rmb_buffer_free(int id) { (void)id; }
@@ -566,4 +588,47 @@ TEST(rm_model_cluster_out_of_range_sees_everything)
 	}
 	mod.vis = NULL;
 	T_CHECK(Mod_ClusterPVS(0, &mod) == mod_novis);
+}
+
+/*
+ * Another r_md5_round (TASK415): Mod_MD5Round asks every slot with a model
+ * up to the last one, once, no empty one between them, and the ray-traced
+ * scene forgets those alone whose shape changed.
+ */
+TEST(rm_model_every_loaded_model_is_rounded)
+{
+	static model_t was[MAX_MOD_KNOWN];
+	static int hunk;
+	const int had = mod_numknown;
+	int i;
+
+	memcpy(was, mod_known, sizeof(was));
+	memset(mod_known, 0, sizeof(mod_known));
+	memset(t_rounded, 0, sizeof(t_rounded));
+	memset(t_forgot, 0, sizeof(t_forgot));
+	mod_numknown = 7;
+
+	for (i = 0; i < 9; i++)
+	{
+		t_changed[i] = i % 2;   /* 1, 3, 5 and 7 */
+
+		if (i != 3)
+		{
+			mod_known[i].name[0] = 'm';
+			mod_known[i].loaded = true;
+			mod_known[i].extradata = &hunk;
+		}
+	}
+
+	Mod_MD5Round();
+
+	for (i = 0; i <= MAX_MOD_KNOWN; i++)
+	{
+		T_EQ_INT(t_rounded[i], (i < 7) && (i != 3));
+		T_EQ_INT(t_forgot[i], (i == 1) || (i == 5));
+	}
+
+	memset(t_changed, 0, sizeof(t_changed));
+	memcpy(mod_known, was, sizeof(was));
+	mod_numknown = had;
 }

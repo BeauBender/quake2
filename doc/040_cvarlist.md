@@ -1448,6 +1448,23 @@ again on its way to the screen, and the line does not say so.
   In the menu it applies when the page is left, as with a graphics preset
   that changes it.
 
+* **r_md5_round**: The shape of the MD5 models (`r_md5`) in the Metal
+  renderer: `1` draws a model as its file has it, `2` with four times
+  the triangles, on a curved surface through the model's own vertices, so
+  outlines and joints are rounder. A higher value counts as `2`, a lower
+  one as `1`. Nothing is added but roundness: no fold and no scratch. Two
+  faces that meet at more than 66 degrees keep their edge, and a texture
+  seam does not open. The split is made in memory when a model loads; no
+  file is written. The ray-traced effects see the same shape. A model that
+  would pass one alias draw (16384 vertices, 16384 triangles) with it
+  stays as its file has it, and with `developer 1` the console says so. In
+  a frame with no room for all of its models with four times the
+  triangles, all of them are drawn as their files have them; the console
+  says so once a map. They stay so until 30 frames in a row needed at
+  most seven eighths of the room, so that the shapes do not change back
+  and forth in a crowded view; another map starts afresh. A change applies at the next frame. Defaults to `1`.
+  Saved with the configuration.
+
 * **r_metalfx**: The scaler. `0` (the default) is none. `1` is
   `MTLFXSpatialScaler`, which scales the colour of each frame on its own.
   `2` is `MTLFXTemporalScaler`, which also takes the depth, how far each
