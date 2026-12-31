@@ -172,17 +172,24 @@ mtl_bloom_strength(float cvar)
  * One encoded channel c of the frame with the linear light b of the halo
  * added: c itself, exactly, when there is none (0, less, not a number);
  * otherwise the encoding of the sum, which the 8-bit target clamps at
- * white and the float16 target's tone map rolls off after it.
+ * white and the float16 target's tone map rolls off after it. Never
+ * below c: a decode and encode of a value with next to no light added
+ * can come out a hair under it, which the float16 target would read back
+ * as one byte less.
  */
 static inline float
 mtl_bloom_mix(float c, float b)
 {
+	float r;
+
 	if (!(b > 0.0f))
 	{
 		return c;
 	}
 
-	return mtl_hdr_encode(mtl_hdr_safe(mtl_hdr_safe(mtl_hdr_linear(c)) + mtl_hdr_safe(b)));
+	r = mtl_hdr_encode(mtl_hdr_safe(mtl_hdr_safe(mtl_hdr_linear(c)) + mtl_hdr_safe(b)));
+
+	return (c > r) ? c : r;
 }
 
 /*

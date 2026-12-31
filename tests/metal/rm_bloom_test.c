@@ -201,6 +201,23 @@ test_mix(void)
 	CHECK(mtl_bloom_mix(0.5f, -1.0f) == 0.5f);
 	CHECK(mtl_bloom_mix(0.5f, NAN) == 0.5f);
 
+	/*
+	 * never darker than it was, however little the light and wherever the value lies between two bytes (the float16
+	 * target holds such values, and a decode and encode that came out a hair lower read back as one byte less)
+	 */
+	{
+		int i, lower = 0;
+
+		for (i = 0; i <= 200000; i++)
+		{
+			const float v = i / 100000.0f;
+
+			lower += (mtl_bloom_mix(v, 1e-9f) < v) || (mtl_bloom_mix(v, 1e-6f) < v) || (mtl_bloom_mix(v, 1e-4f) < v);
+		}
+
+		CHECK(lower == 0);
+	}
+
 	/* added in linear light: black with 0.5 of light is the encoding of 0.5 */
 	CHECK(fabsf(mtl_bloom_mix(0.0f, 0.5f) - mtl_hdr_encode(0.5f)) < 1e-6f);
 	c = mtl_bloom_mix(0.5f, 0.25f);
