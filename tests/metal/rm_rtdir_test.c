@@ -4659,7 +4659,7 @@ test_weight(void)
 
 	/* host C gives these answers without the bit tests too, relaxed shader math does not: the tests are held in the text */
 	CHECK(header_has("\tif (!mtl_rtdir_finite(share))\n") && header_has("\tif (!mtl_rtdir_finite(left))\n"));
-	CHECK(header_has("\treturn ((MTL_RTDIR_BITS(f) & 0x7fffffffu) < 0x7f800000u) ? 1 : 0;\n"));
+	CHECK(header_has("\treturn ((MTL_RTT_BITS(f) & ~MTL_RTT_SIGN) < MTL_RTT_BITS_INF) ? 1 : 0;\n"));
 	CHECK(mtl_rtdir_finite(0.0f) && mtl_rtdir_finite(-3.0f) && mtl_rtdir_finite(1e38f) && mtl_rtdir_finite(1e-42f));
 	CHECK(!mtl_rtdir_finite(NAN) && !mtl_rtdir_finite(-NAN) && !mtl_rtdir_finite(INFINITY) && !mtl_rtdir_finite(-INFINITY));
 }

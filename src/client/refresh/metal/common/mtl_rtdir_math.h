@@ -38,6 +38,8 @@
 #ifndef MTL_RTDIR_MATH_H
 #define MTL_RTDIR_MATH_H
 
+#include "mtl_rtt_math.h"   /* MTL_RTT_BITS */
+
 /* qrad3's: a surface is lit by a light only where N.L is above 0.001 (GatherSampleLight) */
 #define MTL_RTDIR_MIN_DOT 0.001f
 
@@ -219,33 +221,18 @@ mtl_rtdir_walk(unsigned j, unsigned n, unsigned seen)
 	return ((j < n) && (j < MTL_RTDIR_MAX_RAYS) && (seen < MTL_RTDIR_MAX_TRACED)) ? 1 : 0;
 }
 
-/* the bits of a float: a test on them stands in every math mode of the shader compiler (relaxed math folds x == x) */
+/* a walk's state where the functions below change it, as MTL_RTDIR_KEEP_P */
 #ifdef __METAL_VERSION__
-#define MTL_RTDIR_BITS(f) as_type<uint>(f)
 #define MTL_RTDIR_WALK_P thread mtl_rtdir_walk_t *
 #else
-static inline unsigned
-mtl_rtdir_bits(float f)
-{
-	union
-	{
-		float f;
-		unsigned u;
-	} b;
-
-	b.f = f;
-	return b.u;
-}
-
-#define MTL_RTDIR_BITS(f) mtl_rtdir_bits(f)
 #define MTL_RTDIR_WALK_P mtl_rtdir_walk_t *
 #endif
 
-/* 1 for a number, 0 for an infinity and for a value that is not a number, from the bits alone */
+/* 1 for a number, 0 for an infinity and for a value that is not a number, from the bits alone (relaxed math folds x == x) */
 static inline int
 mtl_rtdir_finite(float f)
 {
-	return ((MTL_RTDIR_BITS(f) & 0x7fffffffu) < 0x7f800000u) ? 1 : 0;
+	return ((MTL_RTT_BITS(f) & ~MTL_RTT_SIGN) < MTL_RTT_BITS_INF) ? 1 : 0;
 }
 
 /*
