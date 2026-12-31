@@ -30,16 +30,18 @@ All of the arithmetic is in `src/client/refresh/metal/common/mtl_bloom_math.h`, 
 (`rm_fragment_bloom_*` in `rm_shaders.metal`), the backend (`rmb_bloom_pass` in `rmb_encode.m`) and the host test
 include.
 
-1. **The bright share.** The frame target holds sRGB-encoded values. A sample is decoded to linear light, and the
+1. **The bright share.** The frame target holds sRGB-encoded values. A pixel is decoded to linear light, and the
    share of it that spreads is what its largest component has above the threshold 0.70, with a knee of 0.15 on each
    side: nothing at all up to 0.55 (the byte 195 of 255 and below), a parabola to 0.85, `m - 0.70` above
    (`mtl_bloom_keep`). A component counts as 16 at most (`mtl_bloom_cap`), so a pixel that is huge or not a number
-   floods nothing.
+   floods nothing. The share is taken of each frame pixel by itself and only then averaged (*Small things*, below).
 2. **The pyramid.** The first picture is a quarter of the view each way, each next one half of the one before, as
    many as have 8 pixels on their shorter side, six at most (`mtl_bloom_levels`, `mtl_bloom_side`). At 5120x2880:
-   1280x720, 640x360, 320x180, 160x90, 80x45, 40x23. The first pass reads the frame once, four bilinear taps for each
-   pixel of the first picture (so each of its pixels sees 4 x 4 frame pixels, the threshold applied to each 2 x 2
-   average); each pass down is four taps of the picture above. The pictures are `RG11B10Float`, 4 bytes a pixel.
+   1280x720, 640x360, 320x180, 160x90, 80x45, 40x23. The first pass reads each pixel of the frame once: a pixel of the
+   first picture is the average of the bright shares of its 4 x 4 frame pixels. A pixel with no component above 0.75
+   is under the foot for certain and is left out before it is decoded. That picture is then smoothed once over its
+   neighbours (1/4, 1/2, 1/4 on each axis) into the pyramid's own first picture, the same size; each pass down is four
+   taps of the picture above. The pictures are `RG11B10Float`, 4 bytes a pixel.
 3. **Back up.** From the smallest, each picture is added into the one above it (four taps, a one-to-one blend), each
    with the same weight, together 1 (`mtl_bloom_weight`, `mtl_bloom_step`).
 4. **The mix.** The first picture, sampled bilinearly, is added to the frame's pixel in linear light and encoded
@@ -49,10 +51,36 @@ include.
 
 Nothing of an earlier frame is read, so nothing can trail.
 
-Passes a frame at 5120x2880: 1 + 5 + 5 over small pictures, and one over the view. Memory: 4,914,880 bytes for the
-six pictures at 5120x2880 (`mtl_bloom_bytes`, held by the host test), and nothing while the pass does not run: the
-pictures and the five pipelines are made at the first frame that runs it. On a device without framebuffer fetch the
+Passes a frame at 5120x2880: 1 + 1 + 5 + 5 over small pictures, and one over the view. Memory: 8,600,480 bytes for the
+seven pictures at 5120x2880 (`mtl_bloom_bytes`, held by the host test), and nothing while the pass does not run: the
+pictures and the five pipelines are made at the first frame that runs it. The log says the pass's line once for each
+way to the frame (in place, through a copy) and device, not once for each size: a server can change the view's size
+every frame. On a device without framebuffer fetch the
 copy is the scratch target the tone map and the ripple already use.
+
+### Small things: a halo that stays as they move
+
+The first version took the threshold of averages of 2 x 2 frame pixels, on a fixed grid. A white dot of 2 x 2 pixels
+then had a halo of 39 levels where it filled one of them and none a pixel further, a line of 2 one of 68 and none, and
+a line of 1 never had one: a far bolt or a spark had a halo that came and went from frame to frame. The review of the
+branch found it (the correctness and the spec pass). Now:
+
+- each frame pixel's bright share counts for one pixel of the first picture, whole, wherever the pixel stands, so the
+  light that a thing gives to its halo is the same at every place;
+- the first picture is smoothed once before it is used. Without that a dot of 2 x 2 still had a halo of 39 levels at one
+  place and 21 at another, because the 4 x 4 blocks themselves are a grid; with it, 20 and 15. The price is one more
+  picture of the first one's size (3.7 MB at 5120x2880) and one more pass over it.
+
+`test_moves` in `tests/metal/rm_bloom_test.c` moves white dots of 1 to 16 pixels and lines of 1 and 2 through the four
+places in a block and on to the next one, right, down and both. The bound that holds, seen from the thing, at
+`r_bloom 1`: no pixel of the halo changes by more than **12 levels of 255** from one place to the next (a line of 1
+pixel; 5 for a dot of 2, 8 for a line of 2), the light as a whole stays within 1 %, and there is a halo at each place.
+In linear light the change is at most 0.56 of the halo's own brightest pixel for a single pixel, 0.35 for a line of 1
+and 0.32 and less for the others; that holds for every `r_bloom` and every brightness, since all that follows the
+threshold multiplies and adds. It cannot be 0 with a first picture of a quarter of the view: the middle of the
+narrowest part of a small halo moves by 4 pixels every fourth frame. A pass that thresholds at the full size would do
+it, at sixteen times the pixels. With the old first pass 74 of the test's checks were red. `bloom_moves` in the GPU
+probe holds the same for the shader, with dots of 1 and 2 pixels (22 checks red with the old shader).
 
 ## Where it sits in the frame, and why
 
@@ -83,7 +111,12 @@ the generated picture would show this frame's halo, half a frame early, over the
 smear or trail, but a halo around something that moves fast would step at the frame rate and not at the doubled
 rate. The remedy is small and belongs to whichever of the two lands second: take the world's copy after `R_Bloom`
 (or run the bloom before `rmb_fg_view`), so the halo is part of the world's picture and is interpolated with it.
-Nothing was run with frame generation; this is from the code alone.
+**Nothing was run with frame generation**: `r_metalfx_interp` reads 0 on every device on this head. This is from the
+code alone.
+
+What holds the order: a row of `tests/check-call-sites.sh` for `RI_RenderFrame`, `R_Bloom` right after the ripple and
+right before Retro's pass, the tone map and the kept picture of a menu. The 2D layer is drawn by calls of the client
+that come after `RI_RenderFrame` has returned, so a bloom in that function is before it.
 
 ## What was measured
 
@@ -91,9 +124,9 @@ No timing: the cost at 5120x2880 and the owner's look at the pictures are #1805.
 
 ### Tests without a window
 
-- `tests/metal/rm_bloom_test.c` (run by `tests/check-ref-metal.sh`, segment 10.55): 238 checks. The threshold and
+- `tests/metal/rm_bloom_test.c` (run by `tests/check-ref-metal.sh`, segment 10.55). The threshold and
   its knee, the sizes for every view up to 16384 pixels, the weights, the memory, the mix, the looks, and a model of
-  the whole chain in C: a picture of random bytes up to 195, and a wall of 195 everywhere, come out byte for byte at
+  the whole chain in C: small things that move (above); a picture of random bytes up to 195, and a wall of 195 everywhere, come out byte for byte at
   the largest strength. The ticket's limit for a room without a bright thing is "no pixel by more than 1/255 and
   the mean not at all"; the pass only adds light, so the mean stays only when no pixel changes, and the limit is held
   as no change at all.
@@ -101,7 +134,10 @@ No timing: the cost at 5120x2880 and the owner's look at the pictures are #1805.
   a square of the byte 195 on black is byte for byte the frame without the pass at strength 1 and 4; a white square
   has a halo that fades with the distance and is the same on all four sides; twice the strength is more; a pass over
   the left half changes nothing in the right half; a view too small for one picture has no pass; a 2D fill drawn
-  after the pass has no halo.
+  after the pass has no halo; dots that move keep theirs. All of it runs twice: in place, and with the
+  framebuffer-fetch pipeline refused (`rmb_bloom_fetch_refuse`, a test seam), so the frame goes through the copy, the
+  only way on the iOS simulator. The second run is to give the same bytes in every frame, and does; the check wants the
+  line `through a copy` in the log, so a probe that never took that way is red.
 
 ### Pairs, `r_bloom 0` against `1`
 
