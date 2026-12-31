@@ -103,6 +103,10 @@ static gfxrounds_t opt_rounds;   /* what GfxRounds_* is asked with: what is in u
 static gfxtimes_t opt_times;     /* what the rounds of this measurement read */
 static int opt_look = VIDGFX_SPEED_LOOK, opt_hdr;   /* the round's look; outside a measurement the first one's */
 static int opt_due;              /* that round has not begun: the next tick plays it */
+
+/* how a measurement ends: nothing was left to time; it was stopped; or it was, and what is shown now is not what was timed, so
+   the preset in use stays as it is */
+typedef enum { OPT_END_DONE, OPT_END_STOPPED, OPT_END_PRESET_STAYS } optend_t;
 static void (*opt_in_use)(int *preset, int *look, int *hdr);
 static void (*opt_change)(int preset, int look, int hdr);
 
@@ -448,12 +452,12 @@ Opt_ChangePreset(void)
 /* the measurement is over: the player's settings back, and what the rounds that are over timed is kept; why it ended
    before it was done, NULL when no round was to come any more */
 static void
-Opt_SpeedEnd(const char *why)
+Opt_SpeedEnd(optend_t how, const char *why)
 {
 	const int asked = opt_speed_asked == ASK_ASKED;
 	cvar_t *pres;
 
-	opt_speed_last = (optspeed_t){ .cut = why != NULL, .preset = VIDGFX_CUSTOM };
+	opt_speed_last = (optspeed_t){ .cut = how != OPT_END_DONE, .preset = VIDGFX_CUSTOM };
 	Q_strlcpy(opt_speed_last.why, why ? why : "", sizeof(opt_speed_last.why));
 	Opt_GiveBack();
 	opt_speed_last.timed = Opt_Keep();
@@ -461,7 +465,10 @@ Opt_SpeedEnd(const char *why)
 	{
 		Com_Printf("optimize speed: %s%s%d %s timed\n", opt_speed_last.why, why ? "; what was timed counts: " : "",
 			opt_speed_last.timed, (opt_speed_last.timed == 1) ? "look" : "looks");
-		Opt_ChangePreset();
+		if (how != OPT_END_PRESET_STAYS)
+		{
+			Opt_ChangePreset();
+		}
 	}
 	else
 	{
@@ -519,7 +526,7 @@ Opt_RoundEnd(long long us, const char *why)
 	}
 	if (look < 0)
 	{
-		Opt_SpeedEnd(why);
+		Opt_SpeedEnd(why ? OPT_END_STOPPED : OPT_END_DONE, why);
 		return;
 	}
 	opt_look = look;
@@ -563,6 +570,14 @@ Opt_PlayRound(long long us)
 
 static int Opt_Check(long long us);
 
+/* the frame has another size than the times: a window was folded, turned or resized, or the renderer started again in a mode
+   that had waited for it */
+static int
+Opt_SizeChanged(void)
+{
+	return (opt_times.n || opt_nframes) && (viddef.width != opt_times.w || viddef.height != opt_times.h);
+}
+
 /* a frame of the demo was drawn */
 static void
 Opt_SpeedFrame(long long us)
@@ -574,6 +589,12 @@ Opt_SpeedFrame(long long us)
 	{
 		const long long load = us - opt_round_start - ((opt_speed_asked == ASK_CAME) ? opt_speed_took : 0);
 
+		if (!opt_times.n)
+		{
+			/* the size of all the times is that of the first frame that counts: the load before it may have changed it */
+			opt_times.w = opt_rounds.w = viddef.width;
+			opt_times.h = opt_rounds.h = viddef.height;
+		}
 		opt_speed_first = us;
 		opt_load = Q_max(opt_load, load);
 		if (!Opt_Check(us))	/* the way back may be longer by that load */
@@ -607,7 +628,13 @@ Opt_Check(long long us)
 
 	if (Cvar_LentWrites() != opt_speed_lent)
 	{
-		Opt_SpeedEnd("a server's or the demo's text changed a setting");
+		Opt_SpeedEnd(OPT_END_STOPPED, "a server's or the demo's text changed a setting");
+		return 0;
+	}
+	/* before all that would read the round: its frames are of the two sizes. The rounds that are over have theirs */
+	if (Opt_SizeChanged())
+	{
+		Opt_SpeedEnd(OPT_END_PRESET_STAYS, "the size of the picture changed");
 		return 0;
 	}
 	if (opt_speed_restarts && opt_speed_asked == ASK_NONE && !opt_due && cl_serverdata_count != opt_played)
@@ -633,7 +660,8 @@ Opt_Check(long long us)
 	   demo, or a local multiplayer game the benchmark ends), and a demo's own text may set it */
 	if (Cvar_VariableValue("timedemo") != 1.0f)
 	{
-		Opt_SpeedEnd("timedemo is not 1 (the cheat check resets it in a multiplayer game or demo, or the demo's text set it)");
+		Opt_SpeedEnd(OPT_END_STOPPED,
+			"timedemo is not 1 (the cheat check resets it in a multiplayer game or demo, or the demo's text set it)");
 		return 0;
 	}
 	/* the renderer's count of presented frames starts again from 0 at a vid_restart. One before the run's first
@@ -641,7 +669,7 @@ Opt_Check(long long us)
 	pres = Cvar_VariableValue("metal_presented");
 	if (pres < opt_pres_last && opt_nframes)
 	{
-		Opt_SpeedEnd("the renderer changed (a vid_restart in the run)");
+		Opt_SpeedEnd(OPT_END_STOPPED, "the renderer changed (a vid_restart in the run)");
 		return 0;
 	}
 	opt_pres_last = pres;
@@ -674,7 +702,7 @@ Optimize_TickAt(long long us)
 	if (opt_in_play)
 	{
 		opt_in_play = 0;
-		Opt_SpeedEnd("an error inside the play (the console has it), so no demo started");
+		Opt_SpeedEnd(OPT_END_STOPPED, "an error inside the play (the console has it), so no demo started");
 		return;
 	}
 	/* a round is played here, where CL_Frame has just run the console's lines, as demomap in one of them would be */
@@ -860,7 +888,7 @@ Optimize_StopSpeed(void)
 	{
 		return 0;
 	}
-	Opt_SpeedEnd("stopped");
+	Opt_SpeedEnd(OPT_END_STOPPED, "stopped");
 	return 1;
 }
 
@@ -902,7 +930,7 @@ Optimize_f(void)
 	{
 		if (Optimize_Running())
 		{
-			Opt_SpeedEnd("cancelled");
+			Opt_SpeedEnd(OPT_END_STOPPED, "cancelled");
 		}
 		else
 		{

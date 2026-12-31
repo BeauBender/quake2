@@ -446,7 +446,9 @@ before.
   it draws too few frames, an earlier `vid_gpu_speed` stays. The same holds
   when a server's or the demo's text changes a setting that the look holds,
   when the renderer restarts in the middle of it, and when the demo cannot be
-  started. A `timedemo` line that you type
+  started. When the size of the picture changes, a window that is resized say, it ends too, but for the
+  time in which the first round loads: the rounds before it count at the size
+  that they had, and a preset in use stays as it is. A `timedemo` line that you type
   while it runs does not stop it: the value takes effect when it ends (the
   console says so when it is not `1`, the measurement's own), and it is saved only if the cvar is archived.
   A demo that a server's line named is

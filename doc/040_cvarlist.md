@@ -863,7 +863,7 @@ shows: "The picture beside the rows" in [`030_configuration.md`](030_configurati
 * **vid_gpu_speed**: What "measure speed" of the video page (`optimize
   speed`) timed on this device, as
   `v3 <width>x<height> <look>=<ms>,... <r_gpu>`: the size of the
-  frame in pixels, the time that the GPU took for a frame of each look, in
+  frame in pixels that they were timed at (a measurement ends when it changes), the time that the GPU took for a frame of each look, in
   milliseconds, and the name of the GPU. `effects` is Enhanced and `all` is
   Ray traced, with the `r_metalfx_scale` after the colon, and `:hdr` is with
   HDR: `v3 3456x2234 effects:0.5=12.285,effects:1:hdr=31.500 7 Apple M1 Max`.

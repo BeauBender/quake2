@@ -181,6 +181,7 @@ static unsigned long speed_frames;
 static double speed_ms;
 static int speed_restarts, speed_drops, speed_width, speed_height;
 static int restart_us;         /* the renderer takes that long to start again */
+static int restart_w;          /* and has a frame of that width then, a mode that waited for it; 0: as it was */
 static int seen_restarts;      /* the restarts that have come */
 
 static void SpeedRestart(void) { speed_restarts++; }
@@ -225,7 +226,7 @@ SpeedFresh(const char *presentation, connstate_t state, qboolean attract)
 	Com_SetServerState(ss_demo);
 	speed_frames = 0;
 	speed_ms = 0;
-	speed_restarts = speed_drops = shows = seen_restarts = restart_us = 0;
+	speed_restarts = speed_drops = shows = seen_restarts = restart_us = restart_w = 0;
 	Cmd_AddCommand("vid_restart", SpeedRestart);
 	Cmd_RemoveCommand("disconnect");   /* the engine's, where a test before this one added it */
 	Cmd_AddCommand("disconnect", SpeedDrop);
@@ -377,6 +378,7 @@ SpeedGo(float speed, int step_us, int round, int point)
 			Optimize_Shutdown(0);
 			Cvar_FindVar("r_presentation")->modified = false;
 			now_us += restart_us;
+			viddef.width = restart_w ? restart_w : viddef.width;
 			speed_frames = 0;
 			speed_ms = 0;
 		}
@@ -1007,6 +1009,101 @@ TEST(optimize_speed_changes_the_preset_in_use)
 	}
 }
 
+/* the size of the frame changes at each point of each round, as a window does it: the times never have a round of another
+   size than theirs. What the first frame that counts has is the size of all of them, so one before it ends nothing. Later the
+   measurement ends without the round that was on, and the preset in use stays, whatever was timed */
+TEST(optimize_speed_the_size_of_the_frame_changes)
+{
+	enum { NARROW = 1311 };
+
+	for (int k = 0; k < GFXROUNDS_MOST * POINTS * 2; k++)
+	{
+		const int r = k / 2 / POINTS + 1, point = k / 2 % POINTS, high = k % 2, fails = t_failures();
+		const int first = r == 1 && point == IN_LOAD, over = r - 1 + (point == BETWEEN);
+		gfxtimes_t kept;
+
+		if ((point == IN_RESTART && r != GFXROUNDS_MOST) || (point == BETWEEN && r == GFXROUNDS_MOST))
+		{
+			continue;
+		}
+		SpeedWith(VIDGFX_PERFORMANCE, 8, 0);	/* Stock: a stop after any round that is over changes it, for the first look holds */
+		SpeedGo(FOUR_ROUNDS, 8333, r, point);
+		OPT_REQUIRE(Optimize_Running() && plays == r);
+		*(high ? &viddef.height : &viddef.width) = high ? NARROW / 2 : NARROW;
+		if (first)
+		{
+			SpeedGo(FOUR_ROUNDS, 8333, 2, IN_LOAD);
+			OPT_REQUIRE(Optimize_Running());
+			Optimize_StopSpeed();
+			kept = SpeedKept();
+			T_EQ_INT(kept.n, 1);
+			T_EQ_INT(kept.w, high ? 2622 : NARROW);
+			T_EQ_INT(kept.h, high ? NARROW / 2 : 1206);
+			T_CHECK(fabs(SpeedMs(E_HALF, 0) - VidRules_GfxTime(E_HALF, FOUR_ROUNDS, kept.w, kept.h, 0)) < 0.05);
+			T_EQ_INT(changes, 1);
+		}
+		else
+		{
+			/* the next look at it is a tick's, or a frame's */
+			(k % 4 < 2 ? Optimize_TickAt : Optimize_FrameAt)(now_us);
+			T_EQ_INT(Optimize_Running(), 0);
+			T_EQ_INT(plays, r);
+			kept = SpeedKept();
+			T_EQ_INT(kept.n, over);
+			T_CHECK(!over || (kept.w == 2622 && kept.h == 1206));
+			for (int i = 0; i < over; i++)
+			{
+				T_CHECK(fabs(kept.t[i].ms - SpeedTime(kept.t[i].look, FOUR_ROUNDS)) < 0.05);
+			}
+			T_EQ_STR(Optimize_SpeedLast()->why, "the size of the picture changed");
+			T_EQ_INT(Optimize_SpeedLast()->timed, over);
+			T_EQ_INT(Optimize_SpeedLast()->cut, 1);
+			T_EQ_INT(Optimize_SpeedLast()->change, 0);
+			T_EQ_INT(changes, 0);
+			SpeedUnchanged();
+		}
+		if (t_failures() != fails)
+		{
+			printf("  round %d, point %d, %s\n", r, point, high ? "height" : "width");
+		}
+		SpeedRestore();
+	}
+}
+
+/* the same by a restart of the renderer that a round asks for, and starts in a mode that has waited. In the first round its
+   frames are all of the new size, which the times have; in the last one the three before it have the old one */
+TEST(optimize_speed_a_restart_changes_the_size)
+{
+	for (int last = 0; last < 2; last++)
+	{
+		gfxtimes_t kept;
+
+		SpeedFresh(last ? "0" : "3", ca_active, false);
+		restart_w = 1311;
+		Cmd_ExecuteString("optimize speed");
+		if (last)
+		{
+			SpeedGo(FOUR_ROUNDS, 8333, TO_THE_END, 0);
+			T_EQ_INT(plays, GFXROUNDS_MOST);
+			T_EQ_STR(Optimize_SpeedLast()->why, "the size of the picture changed");
+		}
+		else
+		{
+			SpeedGo(FOUR_ROUNDS, 8333, 2, IN_LOAD);
+			OPT_REQUIRE(Optimize_Running());
+			Optimize_StopSpeed();
+		}
+		T_EQ_INT(Optimize_Running(), 0);
+		T_EQ_INT(speed_restarts, 1);
+		kept = SpeedKept();
+		T_EQ_INT(kept.n, last ? GFXROUNDS_MOST - 1 : 1);
+		T_EQ_INT(kept.w, last ? 2622 : 1311);
+		T_CHECK(SpeedMs(R_HALF, 0) < 0);
+		SpeedUnchanged();
+		SpeedRestore();
+	}
+}
+
 /* Quality with HDR, on a display that shows it as the measurement begins: its look is timed with HDR on, which only that round
    lends, and it is told so */
 TEST(optimize_speed_times_quality_with_hdr)
@@ -1332,7 +1429,8 @@ static const char *const speed_free[][2] = {
 	{ "r_presentation", "held apart (Opt_HoldLight): at Stock or Enhanced as it is for an Enhanced look" },
 	{ "r_md5 r_retexturing r_scale8bittextures r_validation r_nolerp_list r_lerp_list r_fixsurfsky gl1_intensity flushmap",
 		"read as files load; the first two made no difference in the table's rates" },
-	{ "r_mode r_customwidth r_customheight vid_fullscreen", "read as the renderer starts; the size measured is the one drawn" },
+	{ "r_mode r_customwidth r_customheight vid_fullscreen",
+		"read as the renderer starts; a frame of another size ends the measurement (Opt_SizeChanged)" },
 	{ "r_retro_filter r_retro_gamma", "Retro alone" },
 	{ "r_rt_direct_exposure r_rt_direct_sky r_rt_direct_seed r_rt_direct_bounce r_rt_direct_models", "Ray traced alone" },
 	{ "r_2D_unfiltered r_videos_unfiltered metal_2d_sharp metal_colorspace metal_hud", "the 2D and the window" },

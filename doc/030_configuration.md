@@ -317,7 +317,9 @@ middle, your settings are saved as they were, and so are the times.
 
 A phone or a tablet is slower when it is warm, so measure
 again after you have played for a while if the frame rate has dropped; the
-newer times count. Measure at the screen or window size that you play at.
+newer times count. Measure at the screen or window size that you play at, and
+leave it as it is meanwhile: when the size of the picture changes, it
+stops. What is done is kept then too, but a preset in use stays as it is.
 It is greyed on a device without ray tracing, where no preset has any, and without MetalFX's temporal scaler.
 With the files of the free demo it is greyed too, and says "needs the full game,
 not the free demo": the recording that it plays is not in them. Nothing is broken

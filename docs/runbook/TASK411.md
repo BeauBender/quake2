@@ -45,6 +45,9 @@ are read from `vidrules.c` (`VidRules_GfxLook`, `VidRules_GfxTime`).
   by a first load that alone is longer than what is left.
 - **The settings are lent once and stay lent until the end.** Between two rounds only what differs goes back and is lent anew, in one go. So
   `config.cfg` has the player's own at every moment, and one that they change meanwhile waits for the end.
+- **All times are of one size of the output**: that of the first frame that counts, so a change while the first level loads ends nothing. Where the size
+  is another one later (a window that is resized or folded, or a video mode that waited for a restart), the measurement ends without the round that was
+  on. The rounds before it are saved with the size that they had, and the preset in use stays, for what was timed is not what is shown now.
 - **What ends a round ends the measurement**, but for its own end: Escape, a disconnect, another level, a `vid_restart` that somebody typed, a server's
   or the demo's text over a lent setting, a game that was begun between two rounds. The rounds before it count. The round that was on counts
   too when it was the demo, a level or the clock that ended it and it has enough frames; stopped by the player it does not.
@@ -110,6 +113,8 @@ of the M6's, so a new number in the table does not make them wrong. At another s
 | `optimize speed` with a turned clock and a stand-in for the demo: 420 cases of frames of 0.1 ms to 2 s, loads of 0 to 45 s and restarts of 0 to 3 s, from a game and from the demo loop: at most four rounds, and 40 seconds with the way back, or one load and one frame more | `optimize_speed_is_bounded_by_the_clock` |
 | A stop in a load, in the warm-up, in a round, between two rounds and in the restart for Ray traced, in each of the four rounds, wherever it can happen, in eight ways (Escape, `optimize cancel`, a disconnect, another map, a typed `vid_restart`, a server's text, `timedemo 0`, the program's end): the rounds that are over are saved, the settings are the player's | `optimize_speed_stopped_at_each_point` |
 | A stop while the renderer restarts on the way back | `optimize_speed_on_the_way_back` |
+| Another width or height of the frame in a load, in the warm-up, in a round, between two rounds and in the restart for Ray traced, in each of the four rounds where it can happen: no time under a size that is not its own, and no change of the preset | `optimize_speed_the_size_of_the_frame_changes` |
+| The renderer starts with another width, in the first round and in the last | `optimize_speed_a_restart_changes_the_size` |
 | The preset in use with a better look, a lighter one and none | `optimize_speed_changes_the_preset_in_use` |
 | The real menu with the real measurement: the look, the line, "go back to" twice, with a restart and without | `gfxtimed_the_preset_in_use_and_back` |
 | The player's own settings, own settings that are those of a preset, and a server's size: nothing changes | `gfxtimed_the_players_own_settings_stay` |
