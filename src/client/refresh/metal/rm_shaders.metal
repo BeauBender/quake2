@@ -707,7 +707,19 @@ rm_fragment_fg_fit(float4 pos [[position]], depth2d<float, access::read> depth [
  * of the picture between is in this frame (the motion is in pixels of its
  * own texture and points from this frame to the previous one, so the
  * picture between is half of it on from this frame).
+ *
+ * The detail is this frame's, so it is only right where the picture
+ * between shows what this frame shows half the motion back. Across a
+ * silhouette it is not: the detail of a monster's edge was put on the
+ * wall behind it, a dark outline, and fine lines stood twice. So the
+ * detail fades out where the two disagree: where the picture between is
+ * not this frame's half-size picture at that place (RM_FG_FADE_COLOUR,
+ * parts of 1), and where the motion there is another than here
+ * (RM_FG_FADE_MOTION, pixels of the motion's texture).
  */
+#define RM_FG_FADE_COLOUR float2(0.03f, 0.10f)
+#define RM_FG_FADE_MOTION float2(0.5f, 2.0f)
+
 struct rm_fg_join_t
 {
 	float2 inv;       /* 1 over the frame's size */
@@ -724,13 +736,21 @@ rm_fragment_fg_join(float4 pos [[position]], texture2d<float> frame [[texture(0)
 	const uint2 p = uint2(pos.xy);
 	const float3 f = frame.read(p).rgb;
 	const float2 uv = pos.xy * u.inv;
-	float2 at;
+	float2 at, mv;
+	float3 m, s, d;
+	float w;
 
 	if (any(f != world.read(p).rgb))
 	{
 		return float4(f, 1.0f);
 	}
 
-	at = uv - motion.sample(nearest, uv).xy * u.half_mv;
-	return float4(saturate(mid.sample(lin, uv).rgb + world.sample(lin, at).rgb - small.sample(lin, at).rgb), 1.0f);
+	mv = motion.sample(nearest, uv).xy;
+	at = uv - mv * u.half_mv;
+	m = mid.sample(lin, uv).rgb;
+	s = small.sample(lin, at).rgb;
+	d = abs(m - s);
+	w = 1.0f - smoothstep(RM_FG_FADE_COLOUR.x, RM_FG_FADE_COLOUR.y, max(d.r, max(d.g, d.b)));
+	w *= 1.0f - smoothstep(RM_FG_FADE_MOTION.x, RM_FG_FADE_MOTION.y, length(motion.sample(nearest, at).xy - mv));
+	return float4(saturate(m + w * (world.sample(lin, at).rgb - s)), 1.0f);
 }
