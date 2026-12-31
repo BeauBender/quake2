@@ -2603,7 +2603,7 @@ static struct
 	qboolean on;
 	int preset, look, hdr, to;
 	screen_t old[VIDGFX_ROWS];
-	unsigned took;	/* the rows of which a server's value was written over */
+	unsigned took;	/* the rows that the look of now was written to; the others had its value, or it has none for them */
 } s_gfx_was;
 
 static qboolean s_gfx_speed_ended;	/* the page was opened by the end of a measurement */
@@ -3300,10 +3300,11 @@ VID_MenuGfxChange(int p, int look, int hdr)
 	s_gfx_was.took = 0;
 	for (int i = 0; i < VidRules_GfxNum(); i++)
 	{
+		const char *v = VidRules_GfxValue(look, i, MetalModeMask(), with);
 		screen_t *old = &s_gfx_was.old[i];
 
 		Q_strlcpy(old->value, Cvar_AfterLoan(VidRules_GfxRow(i)->cvar, &old->servers, &old->own), sizeof(old->value));
-		s_gfx_was.took |= (old->servers && VidRules_GfxValue(look, i, MetalModeMask(), with)) ? 1u << i : 0;
+		s_gfx_was.took |= (v && (old->servers || !VidRules_GfxSame(old->value, v))) ? 1u << i : 0;	/* as GfxWrite has it */
 	}
 	s_gfx_own = 0;	/* a preset that waits on an open page, and what was moved after it, wait on */
 	GfxPut(p, look, with);
@@ -3610,8 +3611,8 @@ VideoShow(void)
 
 /* "go back to" the look from before a measurement, for row i: true when the renderer has to restart for it. With write set
    the value is there again, with the writer that it had: a server's that the new look was written over stands over the
-   player's own again, and is not saved as theirs (FIX158, GfxRefused). One that the look left alone is there still, or
-   the player has chosen another since, and stays */
+   player's own again, and is not saved as theirs (FIX158, GfxRefused). A row that the look was not written to is left as it
+   is: its value is there still, or the player has chosen another since */
 static qboolean
 GfxBackRow(int i, qboolean write)
 {
@@ -3619,7 +3620,7 @@ GfxBackRow(int i, qboolean write)
 	const screen_t *old = &s_gfx_was.old[i];
 	const qboolean restart = GfxNeeds(r, VidRules_GfxSame(Held(r->cvar), old->value));
 
-	if (old->servers && !(s_gfx_was.took & (1u << i)))
+	if (!(s_gfx_was.took & (1u << i)))
 	{
 		return false;
 	}

@@ -10759,6 +10759,57 @@ TEST(gfxtimed_a_servers_value_stays_a_servers)
 	}
 }
 
+/* "go back to" writes the rows that the new look was written to, and no other: what the player has set since in one that it left
+   as it was stays. Quality on a display without HDR is picked with r_hdr 0 and holds with any; Stock holds with any denoiser */
+TEST(gfxtimed_what_the_look_left_alone_stays)
+{
+	static const struct { const char *cvar; int preset; const char *before, *after, *set, *back; int then; } rows[] = {
+		{ "r_hdr", VIDGFX_QUALITY, "0", "0", "1", "1", VIDGFX_QUALITY },
+		{ "r_hdr", VIDGFX_QUALITY, "1", "0", NULL, "1", VIDGFX_QUALITY },	/* the player's own, that the look was written over */
+		{ "r_rt_denoiser", VIDGFX_BALANCED, "1", "1", "2", "2", VIDGFX_CUSTOM },	/* the look from before has it at 1 */
+		{ "r_rt_denoiser", VIDGFX_BALANCED, "1", "1", NULL, "1", VIDGFX_BALANCED } };
+
+	for (int i = 0; i < (int)ARRLEN(rows); i++)
+	{
+		const char *cv = rows[i].cvar;
+		const int fails = t_failures();
+		char scale[16];
+
+		gs_headroom("1");
+		gs_use(rows[i].preset);
+		gs_set(false, cv, rows[i].before);
+		T_EQ_INT(gs_now(), rows[i].preset);
+		Q_strlcpy(scale, Cvar_VariableString("r_metalfx_scale"), sizeof(scale));
+		gs_line(false, "optimize speed\n");
+		gs_rounds(GS_SLOWER, TO_THE_END);
+		gs_frame();
+		gs_frame();
+		T_EQ_INT(Optimize_SpeedLast()->change, -1);
+		T_EQ_STR(Cvar_VariableString(cv), rows[i].after);
+		T_CHECK(strcmp(Cvar_VariableString("r_metalfx_scale"), scale));
+		if (rows[i].set)
+		{
+			gs_set(false, cv, rows[i].set);
+		}
+		gs_back_is(GFX_BACK_LOOK, GS_BACK_LOOK);
+		gs_item("go back to", true);
+		T_EQ_STR(Cvar_VariableString("r_metalfx_scale"), scale);
+		T_EQ_STR(gs_saved("r_metalfx_scale"), scale);
+		T_EQ_STR(Cvar_VariableString(cv), rows[i].back);
+		T_EQ_INT(gs_now(), rows[i].then);
+		gs_leave();
+		T_EQ_STR(Cvar_VariableString(cv), rows[i].back);
+		T_EQ_STR(gs_saved(cv), rows[i].back);
+		gs_set(false, cv, "1");
+		gs_used();
+		if (t_failures() != fails)
+		{
+			printf("  row %d\n", i);
+		}
+	}
+	gs_headroom("-1");
+}
+
 /* what forgets that look: another preset, the same one picked again, and a row that is moved by hand, after which "go back to"
    is the preset, as without a measurement */
 TEST(gfxtimed_the_look_before_is_forgotten)
