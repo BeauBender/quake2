@@ -6,15 +6,6 @@
  *
  * =======================================================================
  *
- * A door, a lift or a window of glass on the host (TASK382): the
- * renderer's own rm_surf.c and rm_warp.c draw a brush entity, and the
- * back end here counts what comes. A translucent one is drawn, blended,
- * once for each face that is seen, and gl_zfix is on for the entity's
- * draws and off for all others. Run by tests/check-ref-metal.sh.
- *
- * =======================================================================
- * =======================================================================
- *
  * Host test of the questions rm_rtsunscene.c asks the map (TASK420): can a
  * sun ray of this view meet the sky, can this view show water. The file is
  * linked whole and driven as the renderer drives it (RM_RTSun_Init,

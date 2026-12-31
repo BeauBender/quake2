@@ -32,7 +32,8 @@ under "Pictures"; what holds the rules is under "Checks".
 
 ## The count
 
-One run of `demo1`, 685 frames, on a branch that only counts (it never lands). Shares of the 14,745,600 pixels of a frame, the
+One run of `demo1`, 685 frames, on a branch that only counts (it never lands) and was made from the code before the review:
+it had no rule for a sky face on a brush entity, which can only lower the number of frames without a sun ray. Shares of the 14,745,600 pixels of a frame, the
 median and the mean over the frames:
 
 | | median | mean |
@@ -42,8 +43,8 @@ median and the mean over the frames:
 | facing away from the sun (no ray) | 21.21 % | 24.98 % |
 | a ray wanted | 53.49 % | 49.48 % |
 | lit by the sun | 0.00 % | 0.11 % |
-| the sun's denoiser: in a tile of 8x8 with no sample | 72.56 % | 67.75 % |
-| the sun's denoiser: a sample, and every sample its filter reads is the same | 26.63 % | 31.26 % |
+| the sun's denoiser: in a tile of 8x8 with no pixel to filter | 72.56 % | 67.75 % |
+| the sun's denoiser: a pixel to filter in the tile, and every sample its filter reads is the same | 26.63 % | 31.26 % |
 | the sun's denoiser: filtered | 0.00 % | 0.00 % (p95 0.01 %) |
 | the shadows, in the 329 frames with a dynamic light: in a light's range | 32.65 % | 31.02 % |
 | the shadows: a ray cast | 24.27 % | 22.95 % |
@@ -57,8 +58,9 @@ median and the mean over the frames:
 ## What each step works on now
 
 - **The sun's denoiser.** The accumulation writes three bits for each tile of 8x8 pixels: a sample that is not 0, one that is
-  not 1, and whether any pixel holds a sample. The denoiser returns before any read in a tile with no sample (67.75 % of the
-  pixels in the mean), and after reading its own pixel where the tiles its 5x5 reach touches hold only 0 or only 1 (31.26 %):
+  not 1, and a pixel to filter, one whose count of samples is from 1 to below 16. The denoiser returns before any read in a tile
+  with no pixel to filter, because it has no sample or because every history in it is full (67.75 % of the pixels in the
+  mean; how much of it is which was not counted), and after reading its own pixel where the tiles its 5x5 reach touches hold only 0 or only 1 (31.26 %):
   a weighted mean of equal values is that value, whatever the weights, and `tests/metal/rm_rtdenoise_test.c` holds that to the
   bit. It filters what is left: 0.00 % in the mean and 0.01 % at the 95th percentile, in this demo.
 - **The sun's accumulation** leaves the history of a pixel with no sample as it is where the tile had none two accumulations
@@ -85,7 +87,9 @@ on both axes across (`rm_rtsun_swept`). The view casts no sun ray when no leaf i
 may see the sky. The answers are worked out for every leaf when the map or the sun's direction changes, not in the frames. With
 no visibility data, with `r_novis` or `r_lockpvs`, with the eye outside the map, with a brush entity in the frame that has a sky
 face (it is in no leaf, and a ray that meets it lights its pixel), or on a map too large for the bound, every ray is cast as
-before. The bound is one sum of the faces of the leaves, the tests of boxes and the bytes of the visibility rows.
+before. The bound is one sum of the faces of the leaves, the tests of boxes and the bytes of the visibility rows. A
+row is read to twice its length at the most (`rm_decompress_vis`): a lump full of runs of no zeros was walked to its end for
+each leaf before, seconds for a map made to do that.
 
 The answers belong to one map of one start of the renderer. A start sets the registration sequence back and the world is always
 the same slot of the models, so the first maps of two starts cannot be told apart by these two: `RM_RTSun_Init` forgets the marks.

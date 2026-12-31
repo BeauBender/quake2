@@ -434,7 +434,7 @@ RM_RTSun_ShowAsked(void)
 #define SUN_SKY_ODD (CONTENTS_WINDOW | CONTENTS_AUX | CONTENTS_LAVA | CONTENTS_SLIME | CONTENTS_WATER | CONTENTS_MIST)
 /*
  * The most steps a map's load, or another direction of the sun, may cost: the faces of the leaves, the box tests and the
- * bytes of the visibility rows, all in one sum. Above it the map has no answer (0). A step is some nanoseconds.
+ * bytes of the visibility rows (rm_decompress_vis reads two for each at the most), all in one sum. Above it the map has no answer (0). A step is some nanoseconds.
  */
 #define SUN_SKY_WORK 80000000.0
 #define SUN_SKY_ROOM 1.0f           /* the boxes are whole units: a unit of room in every compare */
