@@ -1598,7 +1598,8 @@ TEST(vidapply_apply_is_for_the_screen_alone)
 /* the page closed with a change, and opened again before the renderer starts: "menu_video" twice in a server's line */
 TEST(vidapply_page_opened_again_before_the_restart)
 {
-	/* the server's value on top: the player's old one is back, and the menu says so */
+	/* a server's value on top: the renderer starts with that one and has refused nothing. The player's choice is under it,
+	   and not the value from before it (FIX572) */
 	gs_open("metal");
 	gs_step("brightness", 1);
 	cls.key_dest = key_menu;
@@ -1606,9 +1607,11 @@ TEST(vidapply_page_opened_again_before_the_restart)
 	M_Menu_Video_f();
 	gs_set(true, "vid_gamma", "3");
 	gs_frame();
-	T_EQ_INT(gs_restarts, 2);
-	T_EQ_STR(Cvar_VariableString("vid_gamma"), "1");
-	T_CHECK(strstr(gs_said, "brightness") != NULL);
+	T_EQ_INT(gs_restarts, 1);
+	T_EQ_STR(Cvar_VariableString("vid_gamma"), "3");
+	T_EQ_INT(Cvar_ServerWrote("vid_gamma"), TEXT_SERVER);
+	T_EQ_STR(Cvar_ServerReplaced("vid_gamma"), "1.100000");
+	T_EQ_STR(gs_said, "");
 	gs_set(false, "vid_gamma", "2");
 
 	/* one step on and back there is the change that waits, still put back when the renderer does not take it */
@@ -6610,6 +6613,124 @@ TEST(vidapply_a_servers_value_that_is_no_number_is_no_refusal)
 			printf("  the server's %s, choice %d, on the server's own %d\n", text, light, theirs);
 		}
 	}
+	cls.key_dest = key_game;
+	gs_teardown();
+}
+
+/* FIX572: a server's line writes a setting in the frame in which its page is left, after the page and before the renderer
+   starts. The renderer starts once, with the server's value, and has refused nothing: the player's choice lies under it, as
+   where the line comes a frame later, and nobody is told of a refusal. Every setting that waits for a restart, on a page
+   that opened on the player's own value and on a server's (theirs); the line has another number, the one that ran before
+   the choice, or one that the renderer limits */
+TEST(vidapply_a_servers_line_in_the_frame_of_leaving_is_no_refusal)
+{
+	static const struct { const char *renderer, *page, *item, *cvar; int light; const char *theirs, *number; } rows[] = {
+		{ "metal", NULL, "ray tracing...", "r_presentation", VIDLIGHT_ALL, "1", "2" },
+		{ "metal", NULL, "ray tracing...", "r_presentation", VIDLIGHT_RETRO, "1", "3" },
+		{ "metal", NULL, "brightness", "vid_gamma", -1, "1.5", "3" },
+		{ "metal", GS_ADV, "color intensity", "gl1_intensity", -1, "4", "0.5" },
+		{ "metal", GS_ADV, "minimum light", "gl1_minlight", -1, "16", "7" },
+		{ "metal", GS_TEXTURES, "fine models", "r_md5", -1, "0", "2" },
+		{ "metal", NULL, GS_TEXTURES, "r_retexturing", -1, "0", "2" },
+		{ "mylib", NULL, GS_TEXTURES, "r_retexturing", -1, "0", "2" },
+	};
+	enum { ANOTHER, RAN, LIMITED, LINES };
+
+	for (int n = 0; n < (int)ARRLEN(rows) * LINES * 2; n++)
+	{
+		const int i = n / (LINES * 2), line = n / 2 % LINES, fails = t_failures();
+		const char *cvar = rows[i].cvar;
+		const qboolean theirs = n & 1;
+		char ran[32], choice[32];
+
+		gs_open(rows[i].renderer);
+		gs_leave();
+		if (theirs)
+		{
+			gs_set(true, cvar, rows[i].theirs);
+			gs_restart();
+		}
+		M_Menu_Video_f();
+		gs_menu->draw(gs_menu);
+		Q_strlcpy(ran, Cvar_VariableString(cvar), sizeof(ran));
+		gs_page(rows[i].page);
+		if (rows[i].light >= 0)
+		{
+			gs_light(rows[i].light);
+		}
+		else
+		{
+			T_CHECK(gs_step(rows[i].item, 1) || gs_step(rows[i].item, -1));
+		}
+		Q_strlcpy(choice, Cvar_VariableString(cvar), sizeof(choice));
+		T_CHECK(strcmp(choice, ran) != 0);
+		T_EQ_STR(gs_saved(cvar), choice);
+		cls.key_dest = key_menu;	/* where the player is told */
+		gs_said[0] = '\0';
+		gs_restarts = 0;
+
+		gs_pop();
+		T_CHECK(gs_asked);
+		gs_set(true, cvar, (line == RAN) ? ran : rows[i].number);
+		if (line == LIMITED)
+		{
+			gs_refused = cvar;
+			gs_instead = strcmp(choice, "1") ? "1" : "5";	/* 1: what Metal makes of an intensity of 0.5 */
+		}
+		gs_frame();
+		T_EQ_INT(gs_restarts, 1);
+		gs_own_under("left", cvar, (line == RAN) ? ran : (line == LIMITED) ? gs_instead : rows[i].number, choice);
+		T_EQ_STR(gs_said, "");
+
+		/* the page was one behind the video page: that is left too, and the choice is in force again, and saved (MineLeave) */
+		if (rows[i].page)
+		{
+			gs_leave();
+			T_EQ_INT(gs_restarts, 2);
+			T_EQ_INT(Cvar_ServerWrote(cvar), TEXT_PLAYER);
+			T_EQ_STR(gs_saved(cvar), choice);
+			T_EQ_STR(gs_said, "");
+		}
+		if (t_failures() != fails)
+		{
+			printf("  %s under %s, choice %s, line %d, on a server's %d\n", cvar, rows[i].renderer, choice, line, theirs);
+		}
+		gs_line(false, va("set %s 9\n", cvar));	/* the player's again, for the next one */
+	}
+
+	/* and a refusal is one still: the player's own line after the server's writes the choice again, the renderer refuses that
+	   with the server's number, and the choice lies under it then as if the server's line had come last */
+	gs_open("metal");
+	gs_step("brightness", 1);
+	gs_pop();
+	gs_set(true, "vid_gamma", "3");
+	gs_set(false, "vid_gamma", "1.100000");
+	gs_refused = "vid_gamma";
+	gs_instead = "3";
+	gs_frame();
+	T_EQ_INT(gs_restarts, 2);
+	T_EQ_STR(gs_saved("vid_gamma"), "1");
+	T_EQ_STR(gs_said, "The renderer does not take this.\nThe old setting is back:\nbrightness");
+
+	/* a library of the player's own does not start with the server's value: what ran before is back, with that library */
+	gs_open("mylib");
+	gs_leave();
+	gs_line(false, "set r_retexturing 0\n");
+	gs_restart();
+	M_Menu_Video_f();
+	gs_restarts = 0;
+	gs_step(GS_TEXTURES, 1);
+	T_EQ_STR(gs_saved("r_retexturing"), "1");
+	gs_pop();
+	gs_set(true, "r_retexturing", "2");
+	gs_fails = "mylib";
+	gs_fails_with = "r_retexturing";
+	gs_fails_at = 2;
+	gs_frame();
+	T_EQ_INT(gs_restarts, 2);
+	T_EQ_STR(vid_loaded_renderer, "mylib");
+	T_EQ_STR(gs_saved("r_retexturing"), "0");
+	T_CHECK(strstr(gs_said, "did not start") != NULL);
 	cls.key_dest = key_game;
 	gs_teardown();
 }

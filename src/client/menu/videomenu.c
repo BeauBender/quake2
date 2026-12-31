@@ -369,6 +369,7 @@ typedef struct
 	const menucommon_s *item;	/* the item the player changed it with; NULL: none, and nothing waits */
 	qboolean waits;	/* the restart that is asked for has it: */
 	float want;	/* the player's value */
+	qboolean line;	/* a server's value stands over the player's own as the renderer is about to start (VID_MenuTick) */
 	qboolean took;	/* the value was a server's until an item wrote it, and no line of the player's has written it since: */
 	float set;	/* what the pages wrote last (VID_MenuTick) */
 } leave_t;
@@ -744,7 +745,8 @@ LeavePage(menuframework_s *page)
 		GfxReclaim();
 	}
 
-	if (restart || LeaveWaits(page, NULL))
+	/* with the video page every page is left: what MineLeave gave back may be of an item behind it */
+	if (restart || LeaveWaits((page == &s_video_menu) ? NULL : page, NULL))
 	{
 		restart = true;
 		s_gfx_try.waits |= preset > 0;	/* a preset with no restart of its own goes back with the item that has one */
@@ -1511,9 +1513,11 @@ VID_MenuTick(void)
 	/* before the renderer sees what the pages wrote, another value is a line's */
 	for (int i = 0; i < VIDLEAVE_NUM; i++)
 	{
-		const char *cvar = VidRules_LeaveCvar(i);
+		const was_t now = Was(VidRules_LeaveCvar(i));
 
-		s_leave[i].took = s_leave[i].took && !Differs(HeldValue(cvar), s_leave[i].set);
+		s_leave[i].took = s_leave[i].took && !Differs(now.value, s_leave[i].set);
+		/* the renderer starts with that one, so it does not answer the player's choice, which stays under it (FIX572) */
+		s_leave[i].line = now.servers && now.own.value[0];
 	}
 	NowLines();
 	if (s_try.state != TRY_ASK)
@@ -4229,7 +4233,7 @@ VID_MenuRestarted(void)
 		const char *cvar = VidRules_LeaveCvar(i);
 		const float now = HeldValue(cvar);
 
-		if (l->waits && (failed || Differs(now, l->want)) && PutBack(cvar, l->running, l->took))
+		if (l->waits && (failed || (!l->line && Differs(now, l->want))) && PutBack(cvar, l->running, l->took))
 		{
 			Q_strlcat(labels, va("\n%s", l->item->name), sizeof(labels));
 			again |= failed || Differs(now, l->running.value);
