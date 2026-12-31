@@ -1696,6 +1696,11 @@ jobs_start(void)
 	Q_strlcpy(vid_loaded_renderer, "metal", sizeof(vid_loaded_renderer));
 	Optimize_SetHooks(jobs_play, jobs_exists);
 	Optimize_SetClock(jobs_clock);
+	/* what "optimize speed" asks of the device: these tests run alone too */
+	Cvar_Get("r_rt_available", "1", 0);
+	Cvar_Set("r_rt_available", "1");
+	Cvar_Get("r_metalfx_modes", "15", 0);
+	Cvar_Set("r_metalfx_modes", "15");
 	Optimize_Init();
 	Cmd_ExecuteString("optimize speed");
 	upc_cmd("upscale_textures 2 force");

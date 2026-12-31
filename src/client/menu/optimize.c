@@ -170,7 +170,13 @@ Optimize_Running(void)
 const char *
 M_OptimizeText(void)
 {
-	return Optimize_Running() ? "measuring speed: Esc or menu stops it" : NULL;
+	if (!Optimize_Running())
+	{
+		return NULL;
+	}
+	/* a tap where there may be no key, as the help line of "measure speed" says it (videomenu.c) */
+	return (VidRules_Platform() == VIDPLAT_MAC) ? "measuring speed: Esc or menu stops it" :
+		"measuring speed: a tap or menu stops it";
 }
 
 /* the look that the speed is measured in, whatever the player's settings are and whatever a server wrote: every tuning
