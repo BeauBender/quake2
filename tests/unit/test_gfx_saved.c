@@ -9621,7 +9621,7 @@ TEST(update_a_config_of_the_search_loses_nothing_else)
 					had ? "with" : "without", line);
 			}
 		}
-		T_CHECK(lines > 50);
+		T_CHECK(lines > (int)ARRLEN(gs_searched_config));	/* the file is no empty one: these are in it, and more */
 	}
 	remove(va("%s/gs_run/" T_HOME_FOLDER "/baseq2/config.cfg", t_tmpdir()));
 }
