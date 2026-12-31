@@ -348,8 +348,10 @@ rm_rtdir_dyn(constant rm_rtdir_view &v, float3 p, float3 n, float3 o, instance_a
  * MTL_RTDIR_MAX_TRACED whose shadow ray reaches the point (mtl_rtdir_walk)
  * are summed, each one's contribution times its colour and style, so an
  * occluded light takes no place; the walk ends earlier when the candidates
- * left cannot add a visible step (mtl_rtdir_rest_dark, TASK419); under r_rt_direct_show 3 no ray is
- * traced and the first MTL_RTDIR_MAX_TRACED are. At most
+ * left cannot add what the picture shows (mtl_rtdir_rest_dark, TASK419);
+ * under r_rt_direct_show 3 no ray is
+ * traced and the first MTL_RTDIR_MAX_TRACED are, and under it and view 2
+ * the walk does not end earlier. At most
  * MTL_RTDIR_MAX_RAYS rays a pixel; past the bound a pixel is capped
  * (mtl_rtdir_capped). TASK188 slice 3b adds the frame's dynamic lights
  * (rm_rtdir_dyn, their own term) and the light of an emissive face the
@@ -371,7 +373,7 @@ rm_rtdir_direct(constant rm_rtdir_view &v, float3 p, float3 n, constant packed_f
 	mtl_rtdir_keep_t k;
 	float3 raw = float3(0.0f);
 	float rest, found = 0.0f;
-	uint seen = 0u;
+	uint seen = 0u, end = MTL_RTDIR_MAX_TRACED;
 
 	k.n = 0u;
 	k.capped = 0u;
@@ -418,12 +420,20 @@ rm_rtdir_direct(constant rm_rtdir_view &v, float3 p, float3 n, constant packed_f
 
 	mtl_rtdir_keep_rank(&k);
 
-	/* TASK419: what the candidates not yet traced can still add, and what the traced ones did */
-	rest = mtl_rtdir_keep_sum(&k);
+	/*
+	 * TASK419: rest, what the walk can still add, the candidates up to end (one further for each ray that does
+	 * not reach the pixel); no ray for light the picture cannot show beside the light found.
+	 */
+	rest = mtl_rtdir_keep_sum(&k, end);
 
-	for (uint j = 0; mtl_rtdir_walk(j, k.n, seen) && !mtl_rtdir_rest_dark(rest, found, v.exposure); j++)
+	for (uint j = 0; mtl_rtdir_walk(j, k.n, seen); j++)
 	{
 		const rm_rtdir_light l = lights[k.i[j]];
+
+		if ((v.show < 2u) && mtl_rtdir_rest_dark(rest, found, v.exposure))
+		{
+			break;
+		}
 
 		rest -= k.s[j];
 
@@ -436,6 +446,8 @@ rm_rtdir_direct(constant rm_rtdir_view &v, float3 p, float3 n, constant packed_f
 
 			if ((len > 1.0f) && (rm_rtdir_seen(ray(o, to / len, 0.0f, len - 1.0f), ias, inst, tmat, ntris, 0u) < 0.5f))
 			{
+				rest += (end < k.n) ? k.s[end] : 0.0f;
+				end++;
 				continue;
 			}
 
