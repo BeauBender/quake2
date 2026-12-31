@@ -1594,7 +1594,8 @@ void rm_particle_texture(int square, unsigned char (*data)[16][4]);
  * 118 bytes each: the model, its G-buffer data and its shadow. That is
  * 7.4 MB with the weapon and the rounding up, beside the 2 MB of
  * RMB_RING_KEEP. A view that needs more has the models as their files
- * have them (rm_md5.c, RM_MD5_RoundView).
+ * have them, and so have the next ones for a while (rm_md5.c,
+ * RM_MD5_RoundView).
  */
 #define RMB_RING_BYTES (10u << 20)
 

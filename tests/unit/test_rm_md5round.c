@@ -10,8 +10,10 @@
  *
  * Rounder MD5 models (TASK415), rm_md5_round of
  * src/client/refresh/metal/rm_md5round.c: one triangle, a flat square, a
- * ball, a seam, creases, a triangle without area and a mesh at the
- * parser's limits. Every place is measured where MD5_SkinMesh puts it, in
+ * ball, a seam, creases, a triangle without area, a mesh at the parser's
+ * limits, vertices of more joints than a new one keeps and seeded models
+ * as a hostile file may have them; and how long a crowded view keeps the
+ * files' own shapes (rm_md5_round_wait). Every place is measured where MD5_SkinMesh puts it, in
  * the bind pose and in a pose that turns one of the two joints.
  *
  * =======================================================================
@@ -866,4 +868,385 @@ TEST(rm_md5_round_at_the_limit)
 	T_EQ_INT(rm_md5_round(&in, nv, 3 * nt - 1, &out), 0);
 	T_CHECK(!out.meshes && !out.joints && !out.num_meshes);
 	MD5_FreeModel(&in);
+}
+
+/* three vertices of six joints each: a new one has the four that hold most of it, made to sum to one, at the edge's middle */
+TEST(rm_md5_round_keeps_four_joints)
+{
+	static const float bias[6] = { 0.30f, 0.25f, 0.20f, 0.15f, 0.06f, 0.04f };
+	static const t_vec_t p[3] = { { 0, 0, 0 }, { 1, 0, 0.5f }, { 0, 1, 1 } };
+	static const int want[4] = { 2, 3, 0, 4 };      /* the first edge's: 0.25, 0.20, 0.15 and 0.13 */
+	static const float half[4] = { 0.25f, 0.20f, 0.15f, 0.13f };
+	md5_model_t in, out;
+	md5_mesh_t *me;
+	float pos[6 * 3], nrm[6 * 3];
+	int seen[3] = { 0, 0, 0 };
+	int i, j, k;
+
+	memset(&in, 0, sizeof(in));
+	in.num_joints = 8;
+	in.joints = calloc(8, sizeof(in.joints[0]));
+	in.num_meshes = 1;
+	in.meshes = me = calloc(1, sizeof(in.meshes[0]));
+
+	for (i = 0; i < 8; i++)
+	{
+		in.joints[i].parent = i - 1;
+		in.joints[i].bind.orient[3] = 1;
+		in.joints[i].bind.scale = 1;
+	}
+
+	me->num_verts = 3;
+	me->num_tris = 1;
+	me->num_weights = 18;
+	me->verts = calloc(3, sizeof(me->verts[0]));
+	me->tris = calloc(1, sizeof(me->tris[0]));
+	me->weights = calloc(18, sizeof(me->weights[0]));
+
+	for (i = 0; i < 3; i++)
+	{
+		me->tris[0][i] = i;
+		me->verts[i].start_weight = 6 * i;
+		me->verts[i].num_weights = 6;
+
+		for (k = 0; k < 6; k++)
+		{
+			me->weights[6 * i + k].joint = (2 * i + k) % 8;
+			me->weights[6 * i + k].bias = bias[k];
+			memcpy(me->weights[6 * i + k].pos, p[i], sizeof(p[i]));
+		}
+	}
+
+	T_REQUIRE(rm_md5_round(&in, T_BIG, T_BIG, &out) == 1);
+	me = &out.meshes[0];
+	T_EQ_INT(me->num_verts, 6);
+	{
+		md5_pose_t joints[8];
+
+		for (i = 0; i < 8; i++)
+		{
+			joints[i] = out.joints[i].bind;
+		}
+
+		T_REQUIRE(MD5_SkinMesh(&out, 0, joints, 8, pos, nrm, 6, NULL) == MD5_OK);
+	}
+
+	for (i = 3; i < 6; i++)
+	{
+		const md5_vert_t *v = &me->verts[i];
+		float sum = 0;
+		int e = -1;
+
+		T_EQ_INT(v->num_weights, RM_MD5_ROUND_WEIGHTS);
+		T_REQUIRE((v->start_weight >= 0) && (v->start_weight + v->num_weights <= me->num_weights));
+
+		for (j = 0; j < v->num_weights; j++)
+		{
+			sum += me->weights[v->start_weight + j].bias;
+		}
+
+		T_CHECK(fabsf(sum - 1) < 1e-5f);
+
+		/* it is in the middle of one of the three edges, each once */
+		for (k = 0; k < 3; k++)
+		{
+			const float *a = p[k], *b = p[(k + 1) % 3], *at = &pos[3 * i];
+
+			if ((fabsf(at[0] - (a[0] + b[0]) / 2) < 1e-4f) && (fabsf(at[1] - (a[1] + b[1]) / 2) < 1e-4f) &&
+				(fabsf(at[2] - (a[2] + b[2]) / 2) < 1e-4f))
+			{
+				e = k;
+				seen[k]++;
+			}
+		}
+
+		T_CHECK(e >= 0);
+
+		for (j = 0; (e == 0) && (j < 4); j++)
+		{
+			const md5_weight_t *w = &me->weights[v->start_weight + j];
+
+			T_EQ_INT(w->joint, want[j]);
+			T_CHECK(fabsf(w->bias - half[j] / 0.73f) < 1e-5f);
+		}
+	}
+
+	T_CHECK((seen[0] == 1) && (seen[1] == 1) && (seen[2] == 1));
+	MD5_FreeModel(&out);
+	MD5_FreeModel(&in);
+}
+
+static unsigned long long t_seed;
+
+static unsigned
+t_rnd(unsigned n)
+{
+	t_seed ^= t_seed << 13;
+	t_seed ^= t_seed >> 7;
+	t_seed ^= t_seed << 17;
+	return (unsigned)(t_seed >> 16) % n;
+}
+
+static float
+t_coord(unsigned kind)
+{
+	const float s = (float)((int)t_rnd(3) - 1);
+
+	return (kind == 0) ? s : (kind == 1) ? 65536 * s : (kind == 2) ? 1e-20f * s : 0.01f * (float)((int)t_rnd(20001) - 10000);
+}
+
+/*
+ * A model inside the parser's bounds (md5.c: coordinates to 65536, biases
+ * to 4 either way, 1 to 16 weights a vertex, unit quaternions) and of no
+ * more sense than that: triangles of random vertices, the same one twice
+ * among them, so edges of any number of faces, and biases that sum to
+ * anything. shared: every mesh has the first one's weights, so their
+ * vertices are points in common.
+ */
+static void
+t_hostile(md5_model_t *m, int big)
+{
+	static const float bias[8] = { 0, 0.5f, 1, -1, 4, -4, 1e-30f, 0.25f };
+	const unsigned kind = t_rnd(4);
+	const int shared = t_rnd(2) == 0;
+	int i, k, n;
+
+	memset(m, 0, sizeof(*m));
+	m->num_joints = 1 + (int)t_rnd(8);
+	m->joints = calloc((size_t)m->num_joints, sizeof(m->joints[0]));
+	m->num_meshes = 1 + (int)t_rnd(4);
+	m->meshes = calloc((size_t)m->num_meshes, sizeof(m->meshes[0]));
+
+	for (i = 0; i < m->num_joints; i++)
+	{
+		md5_pose_t *b = &m->joints[i].bind;
+		float l = 0;
+
+		m->joints[i].parent = i - 1;
+		b->scale = 1;
+
+		for (k = 0; k < 4; k++)
+		{
+			b->orient[k] = 0.1f + 0.01f * (float)t_rnd(100);
+			l += b->orient[k] * b->orient[k];
+		}
+
+		for (k = 0; k < 4; k++)
+		{
+			b->orient[k] /= sqrtf(l);
+		}
+
+		for (k = 0; k < 3; k++)
+		{
+			b->pos[k] = t_coord(kind);
+		}
+	}
+
+	for (n = 0; n < m->num_meshes; n++)
+	{
+		md5_mesh_t *me = &m->meshes[n];
+
+		me->num_verts = 1 + (int)t_rnd(big ? 8192 : 30);
+		me->num_tris = 1 + (int)t_rnd(big ? 4096 : 80);
+		me->num_weights = (shared && n) ? m->meshes[0].num_weights : 1 + (int)t_rnd(40);
+		me->verts = calloc((size_t)me->num_verts, sizeof(me->verts[0]));
+		me->tris = calloc((size_t)me->num_tris, sizeof(me->tris[0]));
+		me->weights = calloc((size_t)me->num_weights, sizeof(me->weights[0]));
+
+		for (i = 0; i < me->num_weights; i++)
+		{
+			me->weights[i].joint = (int)t_rnd((unsigned)m->num_joints);
+			me->weights[i].bias = bias[t_rnd(8)];
+
+			for (k = 0; k < 3; k++)
+			{
+				me->weights[i].pos[k] = t_coord(kind);
+			}
+		}
+
+		if (shared && n)
+		{
+			memcpy(me->weights, m->meshes[0].weights, (size_t)me->num_weights * sizeof(me->weights[0]));
+		}
+
+		for (i = 0; i < me->num_verts; i++)
+		{
+			const int most = (me->num_weights < MD5_MAX_VERT_WEIGHTS) ? me->num_weights : MD5_MAX_VERT_WEIGHTS;
+
+			me->verts[i].num_weights = t_rnd(2) ? 1 : 1 + (int)t_rnd((unsigned)most);
+			me->verts[i].start_weight = (int)t_rnd((unsigned)(me->num_weights - me->verts[i].num_weights + 1));
+			me->verts[i].st[0] = 0.01f * (float)t_rnd(100);
+			me->verts[i].st[1] = 0.01f * (float)t_rnd(100);
+		}
+
+		for (i = 0; i < me->num_tris; i++)
+		{
+			for (k = 0; k < 3; k++)
+			{
+				me->tris[i][k] = (int)t_rnd((unsigned)me->num_verts);
+			}
+		}
+	}
+}
+
+/* what of out, made of in, a draw would read past its end or could not draw; NULL for nothing */
+static const char *
+t_wrong(const md5_model_t *in, const md5_model_t *out)
+{
+	static float pos[16384 * 3], nrm[16384 * 3];
+	md5_pose_t joints[8];
+	int i, k, n;
+
+	if ((out->num_meshes != in->num_meshes) || (out->num_joints != in->num_joints) || (t_count(out, 0) > 16384) ||
+		(t_count(out, 1) != 4 * t_count(in, 1)) || (t_count(out, 1) > 16384) ||
+		(MD5_BindPose(out, joints, 8, NULL) != MD5_OK))
+	{
+		return "the counts";
+	}
+
+	for (n = 0; n < out->num_meshes; n++)
+	{
+		const md5_mesh_t *me = &out->meshes[n];
+
+		for (i = 0; i < 3 * me->num_tris; i++)
+		{
+			if ((me->tris[i / 3][i % 3] < 0) || (me->tris[i / 3][i % 3] >= me->num_verts))
+			{
+				return "a triangle's index";
+			}
+		}
+
+		for (i = 0; i < me->num_verts; i++)
+		{
+			const md5_vert_t *v = &me->verts[i];
+
+			if ((v->num_weights < 1) || (v->num_weights > MD5_MAX_VERT_WEIGHTS) || (v->start_weight < 0) ||
+				(v->start_weight > me->num_weights - v->num_weights))
+			{
+				return "a vertex's weights";
+			}
+		}
+
+		for (i = 0; i < me->num_weights; i++)
+		{
+			const md5_weight_t *w = &me->weights[i];
+
+			if ((w->joint < 0) || (w->joint >= out->num_joints))
+			{
+				return "a weight's joint";
+			}
+
+			if (!isfinite(w->bias) || !isfinite(w->pos[0]) || !isfinite(w->pos[1]) || !isfinite(w->pos[2]))
+			{
+				return "a weight that is no number";
+			}
+		}
+
+		if (MD5_SkinMesh(out, n, joints, out->num_joints, pos, nrm, me->num_verts, NULL) != MD5_OK)
+		{
+			return "the skinning";
+		}
+
+		for (i = 0; i < me->num_verts; i++)
+		{
+			for (k = 0; k < 3; k++)
+			{
+				if (!isfinite(pos[3 * i + k]))
+				{
+					return "a place that is no number";
+				}
+			}
+		}
+	}
+
+	return NULL;
+}
+
+/* 3000 seeded models that the parser would pass, one in 100 of them large: each is refused with nothing left, or can be drawn */
+TEST(rm_md5_round_hostile_models)
+{
+	int i, made = 0, refused = 0, bad = 0;
+
+	t_seed = 88172645463325252ull;
+
+	for (i = 0; i < 3000; i++)
+	{
+		md5_model_t in, out;
+		const char *why = NULL;
+
+		t_hostile(&in, i % 100 == 99);
+
+		if (rm_md5_round(&in, 16384, 3l * 16384, &out))
+		{
+			made++;
+			why = t_wrong(&in, &out);
+			MD5_FreeModel(&out);
+		}
+		else
+		{
+			refused++;
+			why = (out.meshes || out.joints || out.num_meshes || out.num_joints) ? "something left of a refused one" : NULL;
+		}
+
+		MD5_FreeModel(&in);
+
+		if (why && (bad++ < 5))
+		{
+			t_fail(__FILE__, __LINE__, "model %d: %s", i, why);
+		}
+	}
+
+	T_CHECK((made > 2900) && (refused > 10));
+}
+
+/* the changes of shape over n views whose work is work[i % period] of a room of 1000 */
+static int
+t_changes(int *wait, const int *work, int period, int n, int *last)
+{
+	int i, changes = 0;
+
+	for (i = 0; i < n; i++)
+	{
+		const int w = work[i % period], round = rm_md5_round_wait(wait, w <= 1000, w <= 875);
+
+		T_CHECK(!round || (w <= 1000));
+		changes += round != *last;
+		*last = round;
+	}
+
+	return changes;
+}
+
+/*
+ * Views round the limit: the first without room is plain, and the models
+ * stay plain until RM_MD5_ROUND_VIEWS views in a row were under the lower
+ * limit. Works that go over the limit and back at every view change the
+ * shape once and not at every view.
+ */
+TEST(rm_md5_round_wait_round_the_limit)
+{
+	static const int over_under[2] = { 1001, 999 }, over_low[2] = { 1001, 500 }, full[1] = { 1000 }, low[1] = { 875 },
+		over[1] = { 1001 }, dip[RM_MD5_ROUND_VIEWS] = { 876 };     /* the others 0 */
+	int wait = 0, last = 1;
+
+	/* with room, up to the last of it, from the first view on */
+	T_EQ_INT(t_changes(&wait, full, 1, 100, &last), 0);
+	T_EQ_INT(last, 1);
+
+	/* over and just under by turns, then over and far under: one change, at the first */
+	T_EQ_INT(t_changes(&wait, over_under, 2, 1000, &last), 1);
+	T_EQ_INT(last, 0);
+	T_EQ_INT(t_changes(&wait, over_low, 2, 1000, &last), 0);
+
+	/* room again, but not under the lower limit: plain for good; nor with one view above it in each 30 */
+	T_EQ_INT(t_changes(&wait, full, 1, 1000, &last), 0);
+	T_EQ_INT(t_changes(&wait, dip, RM_MD5_ROUND_VIEWS, 1000 * RM_MD5_ROUND_VIEWS, &last), 0);
+
+	/* under it: plain for one view less than the wait, and rounder from the next on, up to the room */
+	T_EQ_INT(t_changes(&wait, over, 1, 1, &last), 0);
+	T_EQ_INT(t_changes(&wait, low, 1, RM_MD5_ROUND_VIEWS - 1, &last), 0);
+	T_EQ_INT(t_changes(&wait, low, 1, 1, &last), 1);
+	T_EQ_INT(last, 1);
+	T_EQ_INT(t_changes(&wait, full, 1, 1000, &last), 0);
+	T_EQ_INT(last, 1);
 }

@@ -557,12 +557,14 @@ fi
 # entity list (roomlist) or not from outside it (roomalone); the refusals not counted (roomcount); and a skipped frame
 # taken for a full ring (skipall), or still printing (skipprint), using up the map's line (skiplatch) or counted
 # (skipcount). TASK415: a view's rounder models without a look at its skinning (roundwork) or at the ring (roundring),
-# their line at every such view (roundsaid), never again after another map (roundmap) or in a skipped frame (roundskip)
+# their line at every such view (roundsaid), never again after another map (roundmap), a skipped frame taken for a view
+# without room (roundskip), no wait after such a view (roundwait), one that ends without a look at the skinning
+# (roundlow) or at the ring (roundpart), or that goes on into another map (roundafter)
 md5_mut=0
 if [ -n "$md5" ] && [ "$mskip" != 1 ]; then
 	mkdir "${tmp:?}/md5m"
 	for mk in drawnsaid roomsaid roommap roomlist roomalone roomcount skipall skipprint skiplatch skipcount \
-		roundwork roundring roundsaid roundmap roundskip; do
+		roundwork roundring roundsaid roundmap roundskip roundwait roundlow roundpart roundafter; do
 		case $mk in
 			drawnsaid) m_from='mod->md5->drawn = 1;'; m_to='' ;;
 			roomsaid) m_from='s_toldroom = 1;'; m_to='' ;;
@@ -578,7 +580,11 @@ if [ -n "$md5" ] && [ "$mskip" != 1 ]; then
 			roundring) m_from=' && rmb_ring_hold(n))'; m_to=' && (rmb_ring_hold(n) || 1))' ;;
 			roundsaid) m_from='s_toldround = 1;'; m_to='' ;;
 			roundmap) m_from='s_toldround = 0;'; m_to='' ;;
-			roundskip) m_from='!s_toldround && rmb_ring_open()'; m_to='!s_toldround' ;;
+			roundskip) m_from='if (!open)'; m_to='if (0 && !open)' ;;
+			roundwait) m_from='rm_md5_round_wait(&s_roundwait, fits, low)'; m_to='fits' ;;
+			roundlow) m_from='(work <= RM_MD5C_WORK / 8 * 7)'; m_to='(work || 1)' ;;
+			roundpart) m_from='rmb_ring_hold(part)'; m_to='(rmb_ring_hold(part) || 1)' ;;
+			roundafter) m_from='s_roundwait = 0;'; m_to='' ;;
 		esac
 		m_n=$(grep -cF "$m_from" "$rm_dir/rm_md5.c" || true)
 		awk -v f="$m_from" -v t="$m_to" '{ i = index($0, f); if (i) $0 = substr($0, 1, i - 1) t substr($0, i + length(f)); print }' \
@@ -601,7 +607,7 @@ if [ -n "$md5" ] && [ "$mskip" != 1 ]; then
 			[ -n "${RM_CHECK_VERBOSE:-}" ] && printf '  MD5 line mutant %s: %s\n' "$mk" "$(grep -m 1 '^FAIL ' "${tmp:?}/md5m.out")"
 		fi
 	done
-	[ "$md5_mut" -eq 15 ] || bad "tests/metal/rm_md5_test.c refused $md5_mut of the 15 MD5 line mutants"
+	[ "$md5_mut" -eq 19 ] || bad "tests/metal/rm_md5_test.c refused $md5_mut of the 19 MD5 line mutants"
 fi
 # its callers: a view starts before the scene and the raster ask, and the scene's instance asks as the raster does
 if [ "$(awk '/RM_MD5_View\(fd\);/ { v = NR } /RM_RT_Frame\(fd\);/ { r = NR } END { print (v && r && (v < r)) ? 1 : 0 }' "$rm_dir/rm_main.c")" != 1 ]; then

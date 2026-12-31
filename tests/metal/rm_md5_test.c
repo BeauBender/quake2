@@ -1160,6 +1160,18 @@ t_all(int n, long nv, long nt)
 	CHECK(t_stat(" entities drawn from the MD2 for want of room") <= 0);
 }
 
+/* the views without a model that end the wait of the rounder ones after a view without room */
+static void
+t_calm(void)
+{
+	int i;
+
+	for (i = 0; i < RM_MD5_ROUND_VIEWS; i++)
+	{
+		t_view(0);
+	}
+}
+
 /*
  * The rounder models (TASK415): four times the triangles for the scene and
  * the raster alike, in every model of a view or, for want of one byte of
@@ -1222,6 +1234,8 @@ test_round_ring(void)
 			RM_MD5_Map();
 		}
 
+		t_calm();
+
 		t_ring_open(300 + 212 + 6 * model + 4 * shadow + RMB_RING_KEEP - less, 300);
 		t_view(7);
 		CHECK((t_held == 6 * model + 4 * shadow) == !less);
@@ -1265,6 +1279,118 @@ test_round_ring(void)
 	t_close();
 }
 
+/* 1 with the first n entities of a view rounder, 0 with all as the file has them (57 vertices) */
+static int
+t_isround(int n)
+{
+	int i, round = 0;
+
+	t_view(n);
+
+	for (i = 0; i < n; i++)
+	{
+		const long nv = t_raster(i, 0);
+
+		CHECK(nv >= 57);
+		round += nv > 57;
+		RM_MD5_Release(&t_ents[i], 0);
+		RM_MD5_Release(&t_ents[i], 1);
+	}
+
+	CHECK((round == 0) || (round == n));
+	CHECK(t_held == 0);
+	return round > 0;
+}
+
+/*
+ * After a view without room the models stay as the file has them until
+ * RM_MD5_ROUND_VIEWS views in a row needed seven eighths of the ring's
+ * room or less; a skipped frame counts for nothing, and another map
+ * starts afresh.
+ */
+static void
+test_round_wait(void)
+{
+	const int n = 4;
+	size_t need, low;
+	long nv;
+	int i, pass, changes, last;
+
+	t_model_text();
+	t_round.value = 2;
+	t_open(6);
+	t_reset();
+
+	for (i = 0; i < n; i++)
+	{
+		t_entity(i, i % 6, (i + 2) % 6, 0.3f, 10.0f * i, 75);
+	}
+
+	RM_MD5_Map();
+	t_view(1);
+	nv = t_raster(0, 0);
+	CHECK(nv > 57);
+	need = n * (t_at((size_t)nv * 48) + t_at((size_t)t_ni * 2) + t_at((size_t)nv * 32));
+	low = need + t_at(need / 7);
+	t_ring_kept = 1;
+
+	/* room for them and none by turns: one change, at the first view without, and none at the room's last byte after it */
+	for (i = 0, changes = 0, last = 1; i < 200; i++)
+	{
+		const int less = i & 1;
+
+		t_ring_open(need + RMB_RING_KEEP - less, 0);
+		pass = t_isround(n);
+		changes += pass != last;
+		last = pass;
+	}
+
+	CHECK((changes == 1) && !last);
+
+	for (i = 0; i < 100; i++)
+	{
+		t_ring_open(((i < 50) ? need : low - 1) + RMB_RING_KEEP, 0);
+		CHECK(!t_isround(n));
+	}
+
+	/* enough beside them, but for skipped frames: the last of the wait's views is rounder, and those after it up to the room */
+	for (i = 1; i <= RM_MD5_ROUND_VIEWS; i++)
+	{
+		t_ring_open(low + RMB_RING_KEEP, 0);
+		CHECK(t_isround(n) == (i == RM_MD5_ROUND_VIEWS));
+
+		if (i == 15)
+		{
+			t_skipped = 1;
+
+			for (pass = 0; pass < 40; pass++)
+			{
+				t_view(n);
+			}
+
+			t_skipped = 0;
+		}
+	}
+
+	t_skipped = 1;
+	t_view(n);
+	t_skipped = 0;
+	t_ring_open(need + RMB_RING_KEEP, 0);
+	CHECK(t_isround(n));
+
+	/* another map */
+	t_ring_open(need + RMB_RING_KEEP - 1, 0);
+	CHECK(!t_isround(n));
+	t_ring_open(need + RMB_RING_KEEP, 0);
+	CHECK(!t_isround(n));
+	RM_MD5_Map();
+	CHECK(t_isround(n));
+
+	t_ring_kept = 0;
+	t_close();
+	t_round.value = 1;
+}
+
 /*
  * The skinning of one view is a bound of its own: with room in the ring
  * for all, the most entities whose four frames it allows are rounder, and
@@ -1276,7 +1402,7 @@ test_round_work(void)
 	md5_model_t in, out;
 	unsigned long work;
 	long nv, nt = 4l * 2 * 25 * 39;
-	int i, n;
+	int i, n, low;
 
 	t_sheet_text(25, 39, 256);
 	CHECK(MD5_ParseMesh(t_mesh, strlen(t_mesh), &in, NULL) == MD5_OK);
@@ -1285,6 +1411,8 @@ test_round_work(void)
 	nv = out.meshes[0].num_verts;
 	n = (int)(RM_MD5C_WORK / (4 * work));
 	CHECK((n > 0) && (n < RM_MAX_ENTITIES) && (4 * RM_MAX_ENTITIES * rm_md5_work(&in) <= RM_MD5C_WORK));
+	low = (int)(RM_MD5C_WORK / 8 * 7 / (4 * work));
+	CHECK((low > 0) && (low < n));
 	MD5_FreeModel(&in);
 	MD5_FreeModel(&out);
 
@@ -1309,6 +1437,25 @@ test_round_work(void)
 	t_view(RM_MAX_ENTITIES);
 	t_all(RM_MAX_ENTITIES, 26 * 40, nt / 4);
 	CHECK(t_nroundroom == 1);
+
+	/* and after it at seven eighths of the bound (test_round_wait) */
+	for (i = 0; i < 2 * RM_MD5_ROUND_VIEWS; i++)
+	{
+		t_view(low + 1);
+	}
+
+	t_all(low + 1, 26 * 40, nt / 4);
+
+	for (i = 1; i < RM_MD5_ROUND_VIEWS; i++)
+	{
+		t_view(low);
+	}
+
+	t_all(low, 26 * 40, nt / 4);
+	t_view(low);
+	t_all(low, nv, nt);
+	t_view(n);
+	t_all(n, nv, nt);
 	t_close();
 	t_round.value = 1;
 }
@@ -1514,6 +1661,7 @@ main(void)
 	test_extra();
 	test_lives();
 	test_round_ring();
+	test_round_wait();
 	test_round_work();
 	test_round_model();
 	test_round_view();

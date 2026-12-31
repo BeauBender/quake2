@@ -72,6 +72,7 @@ static int s_toldscale;         /* the line on an import without the md5scales w
 static int s_toldroom;          /* this map's line on a ring without room was printed (RM_MD5_NoRoom) */
 static int s_toldround;         /* and the one on a view whose rounder models do not fit (RM_MD5_RoundView) */
 static int s_round;             /* this view's models are the rounder ones */
+static int s_roundwait;         /* the views until they may be again, after one without room (rm_md5_round_wait) */
 
 /*
  * The skinned frames, positions then normals, shared by every draw of a
@@ -611,14 +612,23 @@ _Static_assert(RM_MD5C_WORK / 4 <= RM_RT_SKIN_TRIS, "the triangles of a view's s
  * none when one entity's draws or frames would find no room, so that a
  * view with too many is drawn as the files have it, and no entity is its
  * MD2 for being round. Every entity of the view counts, in sight or not;
- * the ring's room is held here for all their draws.
+ * the ring's room is held here for all their draws. After a view without
+ * room the next ones stay as the files have them for a while
+ * (rm_md5_round_wait). A skipped frame has no ring and draws nothing, so
+ * it says nothing about the room.
  */
 static int
 RM_MD5_RoundView(void)
 {
 	unsigned long work = 0;
 	size_t n = 0;
-	int i, any = 0;
+	const int open = rmb_ring_open();
+	int i, any = 0, fits, low = 1;
+
+	if (!open)
+	{
+		return 0;
+	}
 
 	for (i = 0; i < s_num_ents; i++)
 	{
@@ -636,7 +646,18 @@ RM_MD5_RoundView(void)
 		}
 	}
 
-	if (any && (work <= RM_MD5C_WORK) && rmb_ring_hold(n))
+	fits = !any || ((work <= RM_MD5C_WORK) && rmb_ring_hold(n));
+
+	/* seven eighths of the ring's room: a seventh of what is held fits beside it */
+	if (any && fits && s_roundwait)
+	{
+		const size_t part = (n / 7 + MTL_RING_ALIGN - 1) / MTL_RING_ALIGN * MTL_RING_ALIGN;
+
+		low = (work <= RM_MD5C_WORK / 8 * 7) && rmb_ring_hold(part);
+		rmb_ring_release(low ? part : 0);
+	}
+
+	if (rm_md5_round_wait(&s_roundwait, fits, low) && any)
 	{
 		for (i = 0; i < s_num_ents; i++)
 		{
@@ -646,9 +667,9 @@ RM_MD5_RoundView(void)
 		return 1;
 	}
 
-	memset(s_held, 0, sizeof(s_held));
+	RM_MD5_ViewEnd();   /* what a view that waits held goes back */
 
-	if (any && !s_toldround && rmb_ring_open())
+	if (!fits && !s_toldround)
 	{
 		s_toldround = 1;
 		R_Printf(PRINT_REPORT, "r_md5_round: no room for four times the triangles of a view's %d entities: "
@@ -708,6 +729,7 @@ RM_MD5_Map(void)
 {
 	s_toldroom = 0;
 	s_toldround = 0;
+	s_roundwait = 0;
 }
 
 /*

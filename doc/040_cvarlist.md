@@ -1461,7 +1461,9 @@ again on its way to the screen, and the line does not say so.
   stays as its file has it, and with `developer 1` the console says so. In
   a frame with no room for all of its models with four times the
   triangles, all of them are drawn as their files have them; the console
-  says so once a map. A change applies at the next frame. Defaults to `1`.
+  says so once a map. They stay so until 30 frames in a row needed at
+  most seven eighths of the room, so that the shapes do not change back
+  and forth in a crowded view; another map starts afresh. A change applies at the next frame. Defaults to `1`.
   Saved with the configuration.
 
 * **r_metalfx**: The scaler. `0` (the default) is none. `1` is

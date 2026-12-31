@@ -365,9 +365,13 @@ rm_md5_round_free(rm_md5_round_t *r)
 	free(r->reach);
 }
 
-/* the model's vertices, triangles, points and bind pose; 0 when refused */
+/*
+ * the model's vertices, triangles, points and bind pose; 0 when refused,
+ * before any of it for a model whose own vertices or four times whose
+ * triangles pass the caps
+ */
 static int
-rm_md5_round_read(rm_md5_round_t *r)
+rm_md5_round_read(rm_md5_round_t *r, long vcap, long icap)
 {
 	const md5_model_t *in = r->in;
 	long i, t = 0;
@@ -387,7 +391,7 @@ rm_md5_round_read(rm_md5_round_t *r)
 
 	r->nv = r->vfirst[m];
 
-	if ((r->nv < 3) || (r->nv > RM_MD5_ROUND_INDEXED) || (r->nt < 1))
+	if ((r->nv < 3) || (r->nv > RM_MD5_ROUND_INDEXED) || (r->nv > vcap) || (r->nt < 1) || (12 * r->nt > icap))
 	{
 		return 0;
 	}
@@ -687,7 +691,7 @@ rm_md5_round(const md5_model_t *in, long vcap, long icap, md5_model_t *out)
 	memset(out, 0, sizeof(*out));
 	memset(&r, 0, sizeof(r));
 	r.in = in;
-	ok = rm_md5_round_read(&r);
+	ok = rm_md5_round_read(&r, vcap, icap);
 
 	if (ok)
 	{
@@ -698,7 +702,7 @@ rm_md5_round(const md5_model_t *in, long vcap, long icap, md5_model_t *out)
 			nv += r.nverts[m];
 		}
 
-		ok = (nv <= vcap) && (nv <= RM_MD5_ROUND_INDEXED) && (12 * r.nt <= icap);
+		ok = nv <= vcap;
 	}
 
 	if (ok)
@@ -727,4 +731,17 @@ rm_md5_round(const md5_model_t *in, long vcap, long icap, md5_model_t *out)
 
 	rm_md5_round_free(&r);
 	return ok;
+}
+
+int
+rm_md5_round_wait(int *wait, int fits, int low)
+{
+	if (!fits || (*wait && !low))
+	{
+		*wait = RM_MD5_ROUND_VIEWS;
+		return 0;
+	}
+
+	*wait -= *wait > 0;
+	return *wait == 0;
 }

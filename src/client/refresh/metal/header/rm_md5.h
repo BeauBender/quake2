@@ -249,11 +249,22 @@ void rm_md5_normal_lerp(const float *n, const float *on, float backlerp, float *
  * RM_MD5_ROUND_WEIGHTS largest, summing to one; the model's own vertices
  * and weights come first in each mesh, unchanged. 1 with out the model
  * (MD5_FreeModel frees it); 0 with out empty, and the caller draws in,
- * when it would pass vcap vertices (65535 at most) or icap indices over
- * all meshes, no bind pose can be made of it, or memory ends.
+ * when it would pass vcap vertices (a cap of 65535 or less, what a 16-bit
+ * index reaches) or icap indices over all meshes, no bind pose can be made of it, or memory ends.
  */
 #define RM_MD5_ROUND_WEIGHTS 4
 #define RM_MD5_ROUND_CREASE 0.4f        /* the cosine of the crease angle, 66 degrees */
 int rm_md5_round(const md5_model_t *in, long vcap, long icap, md5_model_t *out);
+
+/*
+ * Whether a view's models are drawn rounder: fits, there is room for all
+ * of them, and low, they would need at most seven eighths of it. A view
+ * without room is not, nor is any after it until RM_MD5_ROUND_VIEWS views
+ * in a row were low, so a fight at the edge of the room does not change
+ * the shapes at every view. *wait is the views still to come, 0 at the
+ * start and on another map.
+ */
+#define RM_MD5_ROUND_VIEWS 30
+int rm_md5_round_wait(int *wait, int fits, int low);
 
 #endif
