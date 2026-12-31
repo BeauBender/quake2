@@ -208,8 +208,8 @@ M_OptimizeText(int line)
 
 /* what the round's look writes to row i of the presets' settings, NULL where that stays as it is: the files that take a
    restart (r_md5, r_retexturing) are the player's, and r_presentation is Opt_HoldLight's. The files are not held either, for a
-   preset that is picked meanwhile restarts the renderer with what it writes to them. So a line of the demo's that writes one
-   does not end the measurement, and what r_md5 costs Ray traced was not measured */
+   preset that is picked meanwhile restarts the renderer with what it writes to them. So a change of one on the way does not end
+   the measurement, and what r_md5 costs Ray traced was not measured */
 static const char *
 Opt_LookValue(int i)
 {

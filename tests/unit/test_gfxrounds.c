@@ -391,12 +391,12 @@ TEST(gfxrounds_no_width_gives_a_too_heavy_picture)
 
 /* what it costs that a Ray traced look in use is given up by what is expected of it: four devices, their row, HDR, three presets,
    four looks and 61 widths. few: a stop after one round took a look away that the whole measurement keeps, after two, and after
-   three. gone: one that would have held is away at the end, for no row and no time says so. slow: one that is too slow
+   three. stays: a look that is too slow stays after that stop, by 1.84 times at most, for the others say that it holds. gone: one that would have held is away at the end, for no row and no time says so. slow: one that is too slow
    stays, by less than 3 %, for the times say that it holds. late: the same plays with an Enhanced look in use, too slow, that has no
    time when the four rounds are over: it goes by what is expected of it, and no other one does that would have held */
 TEST(gfxrounds_a_ray_traced_look_in_use_at_each_width)
 {
-	int plays = 0, stops[GFXROUNDS_MOST] = { 0 }, few[GFXROUNDS_MOST] = { 0 }, gone = 0, slow = 0, late = 0;
+	int plays = 0, stops[GFXROUNDS_MOST] = { 0 }, few[GFXROUNDS_MOST] = { 0 }, stays[GFXROUNDS_MOST] = { 0 }, gone = 0, slow = 0, late = 0;
 
 	for (int n = 0; n < DEVICES * 2 * 2 * 3 * 8 * WIDTHS; n++)
 	{
@@ -425,6 +425,8 @@ TEST(gfxrounds_a_ray_traced_look_in_use_at_each_width)
 		{
 			stops[i]++;
 			few[i] += change[i] > own && change[g.played] <= own;
+			stays[i] += took > 1 && change[i] < 0;
+			T_CHECK(took <= 1.84 || change[i] >= 0);
 		}
 		gone += took <= 1 && change[g.played] > own;
 		slow += took > 1 && change[g.played] < 0;
@@ -438,6 +440,9 @@ TEST(gfxrounds_a_ray_traced_look_in_use_at_each_width)
 	T_EQ_INT(few[1], 20);
 	T_EQ_INT(few[2], 9);
 	T_EQ_INT(few[3], 1);
+	T_EQ_INT(stays[1], 53);
+	T_EQ_INT(stays[2], 40);
+	T_EQ_INT(stays[3], 9);
 	T_EQ_INT(gone, 25);
 	T_EQ_INT(slow, 3);
 	T_EQ_INT(late, 8);
@@ -767,6 +772,15 @@ TEST(gfxrounds_a_ray_traced_look_in_use_gets_its_round)
 		{
 			t_fail(__FILE__, __LINE__, "row %d, hdr %d: next %d with %d, change %d", row, hdr, next, with, GfxRounds_Change(&in, &t));
 		}
+	}
+
+	{
+		/* and none is kept for it once Ray traced had its own, though Enhanced has something left */
+		const gfxrounds_t in = { 2560, 1440, UNKNOWN_GPU, ALL_RUN, 0, VIDGFX_QUALITY, R_34, 1, 40, 1 };
+		const gfxtimes_t t = Given(2560, 1440, (const double[][3]){ { E_HALF, 0, 4.7 }, { E_FULL, 0, 9.5 }, { R_HALF, 0, 13.3 }, { -1 } });
+		int with;
+
+		T_EQ_INT(GfxRounds_Next(&in, &t, &with), E_34);
 	}
 }
 
