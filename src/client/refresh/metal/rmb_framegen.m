@@ -123,6 +123,9 @@ rmb_fg_counts(unsigned long *generated, unsigned long *asked)
 #define RMB_FG_SHOWN(d, i) rmb_fl_shown_at(fl_i, !(i), (d))   /* MEASURING ONLY */
 #endif
 
+/* MEASURING ONLY: MTL_FG_NEAREST=1 takes the block's first pixel, plain nearest */
+#define RMB_FG_FIT_SPAN(u) do { if (getenv("MTL_FG_NEAREST")) { (u).span[0] = (u).span[1] = 0; } } while (0)
+
 #define RMB_FG_COLOR MTLPixelFormatBGRA8Unorm
 #define RMB_FG_DEPTH MTLPixelFormatDepth32Float
 #define RMB_FG_MOTION MTLPixelFormatRG16Float
@@ -516,6 +519,7 @@ rmb_fg_view(id<MTLTexture> depth, id<MTLTexture> motion)
 				rm_fg_fit_t u;
 
 				rm_fg_fit((int)motion.width, (int)motion.height, (int)fg_fit_motion.width, (int)fg_fit_motion.height, &u);
+				RMB_FG_FIT_SPAN(u);
 				fp.colorAttachments[0].texture = fg_fit_motion;
 				fp.colorAttachments[0].loadAction = MTLLoadActionDontCare;
 				fp.colorAttachments[0].storeAction = MTLStoreActionStore;
