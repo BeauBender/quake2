@@ -150,8 +150,8 @@ An older version could search for settings by itself ("optimizer..." and "fit
 3D resolution" in the menu, `optimize run` in the console). That is gone. Take a
 graphics preset, and "measure speed" to fit it to your GPU.
 
-Nothing of yours is lost. The settings that you play with stay as they are, also
-those that came from such a search. The sets that it saved are still there: type
+Your settings and your sets are kept. What you play with stays as it is, also
+what came from such a search. The sets that it saved are still there: type
 `optimized`, `fitted` (from "fit 3D resolution"), `before-optimize` or the name that
 you gave it under "set name", and choose "load set".
 `before-optimize` holds your values from before the last search. The search's own
