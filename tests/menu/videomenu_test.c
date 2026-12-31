@@ -1640,6 +1640,13 @@ test_ray_tracing_row(void)
 			!Writes("r_presentation"), "without rays, step %d: %s, %s", i, Shown("ray tracing..."),
 			Item("ray tracing...")->statusbar);
 	}
+	/* and back to "off", which was in force all the time: a look writes nothing */
+	Slide("ray tracing...", -1);
+	Slide("ray tracing...", -1);
+	main_menu->draw(main_menu);
+	CHECK(!strcmp(Shown("ray tracing..."), "off") && RTHolds("11110") && !Writes("r_rt_sun") && !Writes("r_presentation"),
+		"back from a look without rays: %s, r_rt_sun %s", Shown("ray tracing..."), Str("r_rt_sun"));
+	Slide("ray tracing...", 1);
 	Cursor("brightness");
 	main_menu->draw(main_menu);
 	Slide("ray tracing...", -1);

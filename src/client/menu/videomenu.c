@@ -1853,6 +1853,11 @@ LightChanged(void *unused)
 		LightShow();	/* shown, with its reason, and never written */
 		return;
 	}
+	if (!RTAvailable() && light == LightNow())
+	{
+		LightShow();	/* back from a look at what this device lacks: nothing was chosen, and the switches stay as they are */
+		return;
+	}
 	own = LightNote();
 	bits = (light == VIDLIGHT_SOME) ? s_light_mix : s_light_own;
 
