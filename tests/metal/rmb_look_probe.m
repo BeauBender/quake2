@@ -268,6 +268,41 @@ bloom(void)
 	CHECK(outside);
 	CHECK((at(27, 32, 0) >= 20) && (at(26, 32, 0) > 0));   /* one picture: a narrow halo */
 
+	/* what the 2D layer draws after the pass has no halo: a white fill of the right half, the left half stays black */
+	{
+		static const float white[4] = { 1, 1, 1, 1 };
+		rmb_vert2d_t v[4];
+		int i, dark = 1;
+
+		memset(v, 0, sizeof(v));
+
+		for (i = 0; i < 4; i++)
+		{
+			v[i].pos[0] = ((i == 1) || (i == 2)) ? 1 : 0;
+			v[i].pos[1] = (i < 2) ? -1 : 1;
+			v[i].pos[3] = 1;
+			memcpy(v[i].color, white, sizeof(white));
+		}
+
+		begin();
+		rmb_pass_3d(0);
+		CHECK(rmb_bloom_pass(0, 0, SIDE, SIDE, mtl_bloom_strength(MTL_BLOOM_STRENGTH_MAX)));
+		rmb_pass_2d();
+		CHECK(rmb_draw_2d(rm_pipe_2d(RM_TEXENV_UNTEXTURED, 1, 0), 0, 0, 0, v, 4, ident));
+		end();
+
+		for (y = 0; y < SIDE; y++)
+		{
+			for (x = 0; x < 32; x++)
+			{
+				dark &= (at(x, y, 0) == 0) && (at(x, y, 1) == 0) && (at(x, y, 2) == 0);
+			}
+		}
+
+		CHECK(dark);
+		CHECK(at(32, 32, 0) == 255);
+	}
+
 	/* a rectangle too small for one picture: no pass */
 	begin();
 	rmb_pass_3d(0);

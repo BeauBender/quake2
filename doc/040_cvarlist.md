@@ -1258,6 +1258,23 @@ every other line of the console is.
   squeeze of `gl1_waterwarp`, which `0` brings back. The status bar does not
   move. With `gl1_waterwarp 0` there is neither. *Retro* reads it as `0`. Saved with the configuration; applies from the next frame.
 
+* **r_bloom**: `1` (the default) lets what is much brighter than its
+  surroundings spread a soft halo in the Metal renderer: an explosion, a
+  blaster bolt, a lamp, the sun of a sky. Only the looks *Enhanced* and
+  *Ray traced* have it (`r_presentation 1` and `3`, and `r_presentation 0`
+  with one of `r_rt_shadows`, `r_rt_sun`, `r_rt_ao` and `r_rt_water` on,
+  which is how the graphics presets write *Enhanced*); *Stock* with none of
+  them and *Retro* draw as they did, whatever is set here. A larger value
+  is a stronger halo, up to `4`; `0` is off, and then the picture is the
+  one without the pass, byte for byte. A pixel that is not bright, the
+  byte 195 of 255 and below, spreads nothing, so a room in ordinary light
+  does not change. The menu, the status bar, the console and text are
+  drawn after it and stay as sharp as they are. With `r_hdr 1` the halo is
+  added before the tone map; with `r_metalfx` it is made from the scaled
+  picture. It works on small pictures, a quarter of the view and down
+  (4.9 MB of memory at 5120x2880). Saved with the configuration; applies
+  from the next frame.
+
 * The Metal renderer takes over what a player had set for the renderer
   `gl3` of an earlier version, once (`vid_gl3_taken`), the first time the game
   is started with Metal, not at a `vid_restart`: `gl3_particle_size` and
