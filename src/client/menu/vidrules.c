@@ -1704,6 +1704,12 @@ VidRules_GfxTraced(const char *gpu)
 }
 
 int
+VidRules_GfxWarms(const char *gpu)
+{
+	return gfx_speeds[GfxSpeedRow(gpu)].warms;
+}
+
+int
 VidRules_GfxGuessed(const char *gpu)
 {
 	return gfx_speeds[GfxSpeedRow(gpu)].name == NULL;
@@ -1726,10 +1732,12 @@ VidRules_GfxTime(int look, float speed, int w, int h, int hdr)
 
 /* capability, never speed (decision 0014): the presentation's own item offers it, and a smaller view has a scaler; a
    mask of 0 is not known */
-static int
-GfxRuns(const vidgfx_look_t *l, int available, int modemask)
+int
+VidRules_GfxRuns(int look, int available, int modemask)
 {
-	return VidRules_PresentationMode(atoi(l->presentation), "metal", available, modemask).enabled &&
+	const vidgfx_look_t *l = VidRules_GfxLook(look);
+
+	return l && VidRules_PresentationMode(atoi(l->presentation), "metal", available, modemask).enabled &&
 		(!l->metalfx || !modemask || rm_fx_fallback(l->metalfx, (unsigned)modemask));
 }
 
@@ -1739,7 +1747,7 @@ VidRules_GfxFit(int p, float speed, float traced, int w, int h, int available, i
 	const double most = 1000.0 / ((p < 0 || p >= VIDGFX_COUNT) ? gfx_targets[0] : gfx_targets[p]);
 	int look = 0;
 
-	while (look < ARRSIZE(gfx_looks) - 1 && (!GfxRuns(&gfx_looks[look], available, modemask) ||
+	while (look < ARRSIZE(gfx_looks) - 1 && (!VidRules_GfxRuns(look, available, modemask) ||
 		VidRules_GfxTime(look, (atoi(gfx_looks[look].presentation) == VIDPRES_RTPRIMARY) ? speed * traced : speed, w, h,
 			p == VIDGFX_QUALITY) > most))
 	{
@@ -2090,19 +2098,6 @@ static int
 GfxSpeedSane(double speed)
 {
 	return speed >= 1.0 / VIDGFX_SPEED_MOST && speed <= VIDGFX_SPEED_MOST;
-}
-
-double
-VidRules_GfxMeasured(unsigned long frames, double busy_ms, int w, int h)
-{
-	double speed;
-
-	if (frames < VIDGFX_SPEED_FRAMES || !(busy_ms > 0.0) || w <= 0 || h <= 0)
-	{
-		return 0.0;
-	}
-	speed = VidRules_GfxTime(VIDGFX_SPEED_LOOK, 1.0f, w, h, 0) * (double)frames / busy_ms;
-	return GfxSpeedSane(speed) ? speed : 0.0;
 }
 
 int

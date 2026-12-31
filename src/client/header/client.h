@@ -675,8 +675,9 @@ void M_Draw (void);
 /* TASK331: the menu's upscale progress page is the page drawn (SCR_DrawUpscale then stands aside) */
 qboolean M_UpscalePageShown (void);
 qboolean M_PreviewShown (void);	/* a Video page with the view undimmed beside it (TASK390) */
-/* TASK343: what is on the screen while the GPU's speed is measured (menu/optimize.c), at most 40 letters; NULL when it is not */
-const char *M_OptimizeText (void);
+/* TASK343: the lines on the screen while the GPU's speed is measured (menu/optimize.c), at most 40 letters each; NULL past
+   the last, and when it is not */
+const char *M_OptimizeText (int line);
 void M_Menu_Main_f (void);
 void M_ForceMenuOff (void);
 void M_LeaveMenus (void);

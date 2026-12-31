@@ -23,9 +23,14 @@
 
 #include <stddef.h>
 
-/* the limits of one measurement: its rounds, the seconds that the frames of one may take, without the load before them,
-   and the seconds in all, with the loads */
+#include "vidrules.h"
+
+/* the limits of one measurement: its rounds, the frames that are timed in one, after the first 60, which are left out, the
+   seconds that all of these may take, without the load before them, and the seconds in all, with the loads.
+   GFXROUNDS_SECS follows from the frames: a look that holds 30 frames a second, the slowest preset's rate, draws 60 and
+   GFXROUNDS_FRAMES in it. GFXROUNDS_ALL has room for GFXROUNDS_MOST rounds of that with 2 seconds of a load each */
 #define GFXROUNDS_MOST 4
+#define GFXROUNDS_FRAMES 180
 #define GFXROUNDS_SECS 8
 #define GFXROUNDS_ALL 40
 
@@ -95,6 +100,23 @@ int GfxRounds_Look(const gfxrounds_t *in, const gfxtimes_t *t, int p);
  */
 int GfxRounds_Change(const gfxrounds_t *in, const gfxtimes_t *t);
 
+/* the looks that this device draws, for runs: VidRules_GfxRuns of each */
+unsigned GfxRounds_Runs(int available, int modemask);
+
+/*
+ * What a round read, as the ms of a frame for GfxRounds_Add: frames of that
+ * look, drawn at t's output in busy_ms of the GPU's time. 0, not timed, for
+ * fewer than VIDGFX_SPEED_FRAMES, unless even the slowest preset's rate is
+ * missed by them: a GPU that draws a frame in a second gets no 20 of them in
+ * a round, and is too slow all the same. Also for a time that no GPU can
+ * have, more than VIDGFX_SPEED_MOST times faster than the M6.
+ */
+double GfxRounds_Time(const gfxtimes_t *t, int look, int hdr, unsigned long frames, double busy_ms);
+
+/* the times of a GPU that slows down as it warms up (VidRules_GfxWarms), as what its row says of it warm where they are
+   less: a measurement takes seconds, and would be the cool device's. What is saved is what was read */
+void GfxRounds_Warm(gfxtimes_t *t, const char *gpu);
+
 /* one more time, in place of an earlier one of the same look with the same hdr; ms is rounded to what the text keeps. Not
    more than 0, not a number or above GFXTIMES_LONGEST: it could not be timed. 0 when there is no room or no such look */
 int GfxRounds_Add(gfxtimes_t *t, int look, int hdr, double ms);
@@ -102,6 +124,11 @@ int GfxRounds_Add(gfxtimes_t *t, int look, int hdr, double ms);
 /* a measurement that was stopped: the times that kept has and now does not are put into now, where the output is the
    same, as long as there is room */
 void GfxRounds_Keep(gfxtimes_t *now, const gfxtimes_t *kept);
+
+/*
+ * A look in a word, as the text below has it: "effects:0.5:hdr".
+ */
+const char *GfxRounds_Word(int look, int hdr, char word[VIDGFX_WORDLEN]);
 
 /*
  * The text of VIDGFX_SPEED_CVAR, "v3 <width>x<height> <time>,<time> <r_gpu>",

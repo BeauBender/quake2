@@ -31,6 +31,7 @@
 #include "header/vidrules.h"
 #include "../header/perfdisplay.h"
 #include "../header/upscale.h"
+#include "header/gfxrounds.h"
 #include "header/optimize.h"
 #include "../refresh/metal/common/rm_ab_value.h"
 
@@ -2592,7 +2593,19 @@ static const char *s_gfx_names[VIDGFX_CUSTOM + 2];
 static int s_gfx_opened;   /* what the cvars matched when the page was built */
 static int s_gfx_look;     /* and the look of it that they hold (VidRules_GfxLook), -1 for Custom */
 
-static int s_gfx_back;	/* what: a preset, VIDGFX_CUSTOM for the player's own settings, -1 for nothing */
+#define GFX_BACK_LOOK (VIDGFX_CUSTOM + 1)
+static int s_gfx_back;	/* what: a preset, VIDGFX_CUSTOM for the player's own settings, GFX_BACK_LOOK for the look that the
+						   preset in use had before a measurement changed it, -1 for nothing */
+
+/* that look, in this session, until "go back to" has brought it back or a preset is chosen: what vid_preset_saved said of it,
+   the settings as they were, and the look that the preset has now */
+static struct
+{
+	qboolean on;
+	int preset, look, hdr, to;
+	char value[VIDGFX_ROWS][VIDGFX_VALUELEN];
+} s_gfx_was;
+
 static qboolean s_gfx_speed_ended;	/* the page was opened by the end of a measurement */
 static int s_gfx_stale;	/* its name picks it again */
 
@@ -2617,11 +2630,33 @@ GfxAvailable(void)
 /* how "measure speed" is stopped: with a tap where there may be no key */
 #define GFX_STOPS ((VidRules_Platform() == VIDPLAT_MAC) ? "Esc stops" : "a tap stops")
 
-/* the speed that was measured on this GPU ("measure speed"), 0 for none */
+/* the times that "measure speed" kept on this GPU (TASK411), as the presets take them; false for none */
+static qboolean
+GfxTimes(gfxtimes_t *t)
+{
+	const char *gpu = Cvar_VariableString("r_gpu");
+
+	if (!GfxRounds_Read(Cvar_VariableString(VIDGFX_SPEED_CVAR), gpu, t))
+	{
+		return false;
+	}
+	GfxRounds_Warm(t, gpu);
+	return true;
+}
+
+/* the one speed that a version before that measured on this GPU, 0 for none: it counts until the next measurement */
 static float
-GfxMeasured(void)
+GfxOldSpeed(void)
 {
 	return (float)VidRules_GfxSpeedKept(Cvar_VariableString(VIDGFX_SPEED_CVAR), Cvar_VariableString("r_gpu"));
+}
+
+static qboolean
+GfxMeasured(void)
+{
+	gfxtimes_t t;
+
+	return GfxTimes(&t) || GfxOldSpeed() > 0;
 }
 
 /* what the fit rests on */
@@ -2630,6 +2665,8 @@ GfxGuess(void)
 {
 	return !GfxMeasured() && VidRules_GfxGuessed(Cvar_VariableString("r_gpu"));
 }
+
+static int GfxDisplayHdr(int look);
 
 static qboolean s_gfx_servers_size;	/* the renderer started at a size that a server's line had a part in */
 
@@ -2662,18 +2699,27 @@ GfxSizeKnown(void)
 
 /* the look that preset p gives now, at the size of the frame; 0 x 0 is not known, and taken as VIDGFX_REF_W x
    VIDGFX_REF_H. A frame of more pixels than that counts whoever set its size: the look is only the lighter for it.
-   The speed of the GPU, the M6's being 1, is the one measured on this device, else by its family and name, as the
-   renderer says (r_gpu) */
+   Once looks were timed on this device their times say it. Before that the speed of the GPU does, the M6's being 1: by
+   its family and name, as the renderer says (r_gpu), or as an earlier version measured it */
 static int
 GfxLookFor(int p)
 {
 	const char *gpu = Cvar_VariableString("r_gpu");
-	const float measured = GfxMeasured();
+	const float old = GfxOldSpeed();
 	const qboolean fits = GfxSizeKnown() ||
 		(double)viddef.width * viddef.height > (double)VIDGFX_REF_W * VIDGFX_REF_H;
+	const int w = fits ? viddef.width : 0, h = fits ? viddef.height : 0;
+	gfxtimes_t t;
 
-	return VidRules_GfxFit(p, (measured > 0) ? measured : VidRules_GfxSpeed(gpu), VidRules_GfxTraced(gpu),
-		fits ? viddef.width : 0, fits ? viddef.height : 0, GfxAvailable(), MetalModeMask());
+	if (GfxTimes(&t))
+	{
+		const gfxrounds_t in = { .w = w, .h = h, .gpu = gpu, .runs = GfxRounds_Runs(GfxAvailable(), MetalModeMask()),
+			.hdr = GfxDisplayHdr(VIDGFX_SPEED_LOOK), .preset = VIDGFX_CUSTOM, .look = -1 };
+
+		return GfxRounds_Look(&in, &t, p);
+	}
+	return VidRules_GfxFit(p, (old > 0) ? old : VidRules_GfxSpeed(gpu), VidRules_GfxTraced(gpu), w, h, GfxAvailable(),
+		MetalModeMask());
 }
 
 /* the display can show HDR with that look, by the rule of the page's own item: Quality turns it on there (FIX534) */
@@ -3127,30 +3173,14 @@ GfxWrite(int i, const char *v, qboolean again)
 	return restart;
 }
 
-/* the preset that the player moved the list to is written: 0 when none was, 2 when it needs a restart, which the caller
-   asks for, else 1. In a server's line, which closed the page then, it is dropped: the line would choose the moment, and
-   own the values. But for one that ends the connection with an error: Com_Error has reset the source by then, and the
-   page is left as by any way out. */
-static int
-GfxLeave(void)
+/* look look of preset p, with HDR on or off, is written over what is there, but for the rows that s_gfx_own keeps: true when
+   it needs a restart */
+static qboolean
+GfxPut(int p, int look, int hdr)
 {
-	const int p = GfxChosen();
 	const qboolean first = !s_gfx_try.waits;	/* else one more before the restart: what ran is noted */
 	qboolean restart = false;
-	int look, hdr;
 
-	if (p < 0)
-	{
-		return 0;
-	}
-	look = GfxLookChosen(p);
-	hdr = p == VIDGFX_QUALITY && GfxDisplayHdr(look);
-	s_gfx_list.curvalue = s_gfx_opened;	/* written or dropped, it waits no more */
-	s_gfx_moved = 0;
-	if (Cbuf_ExecutingServerText())
-	{
-		return 0;
-	}
 	if (first)
 	{
 		Q_strlcpy(s_gfx_try.save, Cvar_VariableString(VIDGFX_SAVED_CVAR), sizeof(s_gfx_try.save));
@@ -3191,8 +3221,86 @@ GfxLeave(void)
 			LeaveRow(cvar)->set = HeldValue(cvar);	/* the pages', no line's */
 		}
 	}
+	return restart;
+}
+
+/* the preset that the player moved the list to is written: 0 when none was, 2 when it needs a restart, which the caller
+   asks for, else 1. In a server's line, which closed the page then, it is dropped: the line would choose the moment, and
+   own the values. But for one that ends the connection with an error: Com_Error has reset the source by then, and the
+   page is left as by any way out. */
+static int
+GfxLeave(void)
+{
+	const int p = GfxChosen();
+	qboolean restart;
+	int look, hdr;
+
+	if (p < 0)
+	{
+		return 0;
+	}
+	look = GfxLookChosen(p);
+	hdr = p == VIDGFX_QUALITY && GfxDisplayHdr(look);
+	s_gfx_list.curvalue = s_gfx_opened;	/* written or dropped, it waits no more */
+	s_gfx_moved = 0;
+	if (Cbuf_ExecutingServerText())
+	{
+		return 0;
+	}
+	restart = GfxPut(p, look, hdr);
+	s_gfx_was.on = false;	/* the player's choice is the newer one */
 	s_gfx_try.waits |= restart;
 	return restart ? 2 : 1;
+}
+
+/* "measure speed" asks what is in use, which a setting that it has lent does not change (GfxInForce), and whether the
+   display shows HDR. Settings of the player's own that happen to be a preset's are none that was chosen; and at a size that a
+   server chose no preset is changed */
+void
+VID_MenuGfxInUse(int *preset, int *look, int *hdr)
+{
+	const qboolean chosen = VidRules_GfxApplied(Cvar_VariableString(VIDGFX_SAVED_CVAR), look, hdr) >= 0;
+
+	*preset = (chosen && GfxSizeKnown()) ? GfxInForce(look) : VIDGFX_CUSTOM;
+	*look = (*preset == VIDGFX_CUSTOM) ? -1 : *look;
+	*hdr = GfxDisplayHdr(VIDGFX_SPEED_LOOK);
+}
+
+/* its end: preset p, which is in use, gets the look that was timed and holds its rate. What it had before is kept for "go
+   back to". The restart is the caller's, for it knows what the renderer runs */
+void
+VID_MenuGfxChange(int p, int look, int hdr)
+{
+	const qboolean waits = s_gfx_try.waits;
+	const unsigned own = s_gfx_own;
+	int was;
+
+	GfxInForce(&s_gfx_was.look);
+	VidRules_GfxApplied(Cvar_VariableString(VIDGFX_SAVED_CVAR), &was, &s_gfx_was.hdr);
+	s_gfx_was.on = true;
+	s_gfx_was.preset = p;
+	s_gfx_was.to = look;
+	for (int i = 0; i < VidRules_GfxNum(); i++)
+	{
+		Q_strlcpy(s_gfx_was.value[i], Held(VidRules_GfxRow(i)->cvar), sizeof(s_gfx_was.value[i]));
+	}
+	s_gfx_own = 0;	/* a preset that waits on an open page, and what was moved after it, wait on */
+	GfxPut(p, look, p == VIDGFX_QUALITY && hdr && GfxDisplayHdr(look));
+	s_gfx_own = own;
+	s_gfx_try.waits = waits;
+	if (s_video_open)
+	{
+		PagesRefresh();
+	}
+}
+
+/* the preset in use has the look that a measurement gave it, and nothing was chosen since */
+static qboolean
+GfxWasThere(void)
+{
+	int look;
+
+	return s_gfx_was.on && GfxInForce(&look) == s_gfx_was.preset && look == s_gfx_was.to;
 }
 
 /* a page is opened from the video page: it builds on the preset, which is in force there */
@@ -3369,8 +3477,9 @@ GfxInit(int y)
 	s_gfx_list.curvalue = s_gfx_opened;
 }
 
-/* "go back to": the preset that was changed by hand, else the player's own settings of before the first preset, which are
-   there still while that one waits; neither where no preset can be chosen, with the reason of that item */
+/* "go back to": the look that the preset in use had before a measurement changed it; or the preset that was changed by hand;
+   else the player's own settings of before the first preset, which are there still while that one waits; none of them where
+   no preset can be chosen, with the reason of that item */
 static void
 GfxBackRule(void)
 {
@@ -3378,7 +3487,7 @@ GfxBackRule(void)
 	const char *saved = Cvar_VariableString(VIDGFX_SAVED_CVAR);
 	const qboolean waits = GfxChosen() >= 0;
 	int look;
-	const int p = (item.enabled && !waits) ? GfxByHand(&look) : -1;
+	const int p = (!item.enabled || waits) ? -1 : GfxWasThere() ? GFX_BACK_LOOK : GfxByHand(&look);
 
 	/* a line, a server's too, may change what the row does: a finger that was down before does neither */
 	M_SetArmed(&s_gfx_back, (p >= 0) ? p : (item.enabled && (saved[0] || waits)) ? VIDGFX_CUSTOM : -1);
@@ -3389,7 +3498,8 @@ GfxBackRule(void)
 	}
 	if (p >= 0)
 	{
-		RTSetRule(&s_gfx_restore.generic, (vidrule_t){ 1, "chosen again, with all its settings" });
+		RTSetRule(&s_gfx_restore.generic, (vidrule_t){ 1, (p == GFX_BACK_LOOK) ? "its look from before the measurement" :
+			"chosen again, with all its settings" });
 		return;
 	}
 	/* a save of the preset's word alone: not greyed, for the player's values are kept again once it is empty.
@@ -3407,7 +3517,8 @@ GfxBackDraw(void *self)
 {
 	const menucommon_s *c = (const menucommon_s *)self;
 	const float scale = SCR_GetMenuScale();
-	const char *to = (s_gfx_back < 0) ? "-" : (s_gfx_back == VIDGFX_CUSTOM) ? "my own settings" : VidRules_GfxName(s_gfx_back);
+	const char *to = (s_gfx_back < 0) ? "-" : (s_gfx_back == VIDGFX_CUSTOM) ? "my own settings" :
+		VidRules_GfxName((s_gfx_back == GFX_BACK_LOOK) ? s_gfx_was.preset : s_gfx_back);
 
 	((c->flags & QMF_GRAYED) ? Menu_DrawStringDark : Menu_DrawString)(c->parent->x + c->x + (RCOLUMN_OFFSET * scale),
 		c->parent->y + c->y, to);
@@ -3420,7 +3531,7 @@ GfxSpeedRule(void)
 	static char text[48];
 	const vidrule_t item = VidRules_GfxPreset(-1, s_built_renderer, GfxAvailable(), MetalModeMask());
 	const char *why = item.enabled ? Optimize_SpeedRefusal() : item.text;
-	const float measured = GfxMeasured();
+	const optspeed_t *last = Optimize_SpeedLast();
 
 	if (why)
 	{
@@ -3432,20 +3543,33 @@ GfxSpeedRule(void)
 	}
 	else if (s_gfx_speed_armed)
 	{
-		snprintf(text, sizeof(text), "%s: select again", Optimize_EndsGame() ? "ENDS the game, 15 s" :
-			"plays a demo for 15 s");
+		snprintf(text, sizeof(text), "%s, up to %d s: select again", Optimize_EndsGame() ? "ENDS the game" :
+			"plays a demo", GFXROUNDS_ALL);
 	}
-	else if (s_gfx_speed_ended && Optimize_SpeedWhy()[0])
+	else if (s_gfx_speed_ended && !last->timed)
 	{
 		snprintf(text, sizeof(text), "no result, nothing changed; try again");
 	}
-	else if (measured > 0)
+	else if (s_gfx_speed_ended && last->change)
 	{
-		snprintf(text, sizeof(text), "%.2f of an M6; again: 15 s, %s", measured, GFX_STOPS);
+		snprintf(text, sizeof(text), "%s; %s %s now", last->cut ? "stopped" : "measured", VidRules_GfxName(last->preset),
+			(last->change > 0) ? "looks better" : "is lighter");
+	}
+	else if (s_gfx_speed_ended && last->cut)
+	{
+		snprintf(text, sizeof(text), "stopped; what was timed counts");
+	}
+	else if (s_gfx_speed_ended)
+	{
+		snprintf(text, sizeof(text), "%d %s timed; nothing changed", last->timed, (last->timed == 1) ? "look" : "looks");
+	}
+	else if (GfxMeasured())
+	{
+		snprintf(text, sizeof(text), "measured; again: up to %d s, %s", GFXROUNDS_ALL, GFX_STOPS);
 	}
 	else
 	{
-		snprintf(text, sizeof(text), "speed %s; 15 s demo, %s", GfxGuess() ? "guessed" : "known", GFX_STOPS);
+		snprintf(text, sizeof(text), "speed %s; up to %d s, %s", GfxGuess() ? "guessed" : "known", GFXROUNDS_ALL, GFX_STOPS);
 	}
 	RTSetRule(&s_gfx_speed.generic, (vidrule_t){ !why, text });
 }
@@ -3488,6 +3612,19 @@ GfxActs(const menucommon_s *item)
 		return (item->open || item->type == MTYPE_ACTION) && item->parent == &s_video_menu && GfxChosen() >= 0 &&
 			GfxRestarts(GfxChosen(), GfxLookChosen(GfxChosen()), s_gfx_own);
 	}
+	if (s_gfx_back == GFX_BACK_LOOK)
+	{
+		for (int i = 0; i < VidRules_GfxNum(); i++)
+		{
+			const vidgfx_row_t *r = VidRules_GfxRow(i);
+
+			if (GfxNeeds(r, VidRules_GfxSame(Held(r->cvar), s_gfx_was.value[i])))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
 	if (s_gfx_back >= 0 && s_gfx_back != VIDGFX_CUSTOM)
 	{
 		return GfxRestarts(s_gfx_back, GfxLookFor(s_gfx_back), 0);
@@ -3513,6 +3650,25 @@ GfxRestore(void *unused)
 
 	if (s_gfx_restore.generic.flags & QMF_GRAYED)
 	{
+		return;
+	}
+	if (s_gfx_back == GFX_BACK_LOOK)
+	{
+		/* once: what the next press does is what it would have done with no measurement */
+		s_gfx_was.on = false;
+		GfxSave(s_gfx_was.preset, s_gfx_was.look, s_gfx_was.hdr);
+		for (int i = 0; i < VidRules_GfxNum(); i++)
+		{
+			restart |= GfxWrite(i, s_gfx_was.value[i], false);
+			MineNote(&s_gfx_restore.generic, VidRules_GfxRow(i)->cvar);
+		}
+		s_light_wrote = -1;	/* as below */
+		s_gfx_found = s_gfx_was.preset;
+		if (restart)
+		{
+			LeaveRestart();
+		}
+		PagesRefresh();
 		return;
 	}
 	if (s_gfx_back != VIDGFX_CUSTOM)
@@ -3541,6 +3697,7 @@ GfxRestore(void *unused)
 		}
 	}
 	Cvar_Set(VIDGFX_SAVED_CVAR, "");
+	s_gfx_was.on = false;
 	s_gfx_found = VIDGFX_CUSTOM;
 	if (restart)
 	{
@@ -3549,7 +3706,8 @@ GfxRestore(void *unused)
 	PagesRefresh();	/* the page stays, and shows them */
 }
 
-/* the speed of this device's GPU, by a short demo; the page opens again at its end (M_Menu_GfxSpeed_f) */
+/* the looks of the presets are timed on this device, in a few short plays of a demo; the page opens again at the end
+   (M_Menu_GfxSpeed_f) */
 static void
 GfxMeasure(void *unused)
 {

@@ -563,6 +563,8 @@ void VID_MenuSetWritten(const char *cvar);
  * measured): that of the number without its sign, with a larger part of the
  * time that a smaller output does not take off.
  *
+ * VidRules_GfxRuns: 1 when the device draws that look, whatever its speed.
+ *
  * VidRules_GfxValue: what a look writes to row i, NULL where it leaves the
  * cvar alone; hdr is what r_hdr is to be, 0, 1 or VIDGFX_HDR_ANY. A look
  * with the traced effects over the stock light is r_presentation 0 and the
@@ -654,6 +656,7 @@ const vidgfx_look_t *VidRules_GfxLook(int look);
 float VidRules_GfxSpeed(const char *gpu);
 float VidRules_GfxTraced(const char *gpu);
 double VidRules_GfxTime(int look, float speed, int w, int h, int hdr);
+int VidRules_GfxRuns(int look, int available, int modemask);
 int VidRules_GfxFit(int p, float speed, float traced, int w, int h, int available, int modemask);
 int VidRules_GfxHdr(int p, int on, int display);
 const char *VidRules_GfxValue(int look, int i, int modemask, int hdr);
@@ -674,13 +677,11 @@ int VidRules_GfxSaveText(const char *const *values, char *out, size_t len);
 int VidRules_GfxSavedValue(const char *saved, int i, char *out, size_t len);
 
 /*
- * The speed measured on this device (TASK374, optimize.c's "optimize
- * speed"): how long the GPU was busy for a frame of one look, against the
- * time that the table expects of it at that size.
+ * The speed that a version before TASK411 measured on this device: how long
+ * the GPU was busy for a frame of one look, against the time that the table
+ * expects of it at that size. It counts until the next "measure speed",
+ * whose rounds keep times (gfxrounds.h) in the same cvar.
  *
- * VidRules_GfxMeasured: the speed out of frames drawn in busy_ms of the GPU's
- * time at w x h, 0 for no result: under VIDGFX_SPEED_FRAMES of them, or a
- * speed outside 1/VIDGFX_SPEED_MOST to VIDGFX_SPEED_MOST.
  * VidRules_GfxSpeedText and VidRules_GfxSpeedKept: the text of
  * VIDGFX_SPEED_CVAR, "<speed> v2 <r_gpu>", written (0 where it cannot be
  * kept) and read: 0 for a text that is broken, absurd or another GPU's, or
@@ -691,6 +692,7 @@ int VidRules_GfxSavedValue(const char *saved, int i, char *out, size_t len);
  * fixed of VIDGFX_SPEED_LOOK changes. GfxSpeedKept gives no more than the
  * table's own speed for a GPU that slows down as it warms up (TASK404): the
  * measurement takes seconds, and would be the cool device's.
+ * VidRules_GfxWarms: 1 for such a GPU.
  * VidRules_GfxGuessed: 1 when VidRules_GfxSpeed has no measured time for gpu.
  * VidRules_GfxTwin: another preset that has preset p's look, -1 for none;
  * looks holds the look of each.
@@ -698,13 +700,13 @@ int VidRules_GfxSavedValue(const char *saved, int i, char *out, size_t len);
 #define VIDGFX_SPEED_CVAR "vid_gpu_speed"
 #define VIDGFX_SPEED_MARK "v2"
 #define VIDGFX_SPEED_LOOK 7     /* Enhanced at 1/2: per pixel work, all four traced effects and the scaler */
-#define VIDGFX_SPEED_FRAMES 20
+#define VIDGFX_SPEED_FRAMES 20  /* fewer are no measurement */
 #define VIDGFX_SPEED_MOST 64
 #define VIDGFX_SPEED_LEN 128
 
-double VidRules_GfxMeasured(unsigned long frames, double busy_ms, int w, int h);
 int VidRules_GfxSpeedText(double speed, const char *gpu, char *out, size_t len);
 double VidRules_GfxSpeedKept(const char *text, const char *gpu);
+int VidRules_GfxWarms(const char *gpu);
 int VidRules_GfxGuessed(const char *gpu);
 int VidRules_GfxTwin(int p, const int looks[VIDGFX_COUNT]);
 

@@ -14,8 +14,8 @@
  *
  * =======================================================================
  *
- * optimize.c: "optimize speed" (TASK374), the measurement behind
- * VIDGFX_SPEED_CVAR.
+ * optimize.c: "optimize speed" (TASK374, TASK411), the measurement behind
+ * VIDGFX_SPEED_CVAR: it plays the rounds of gfxrounds.h.
  *
  * =======================================================================
  */
@@ -37,8 +37,8 @@ void Optimize_Init(void);
 void Optimize_Frame(void);
 void Optimize_Tick(void);
 void Optimize_DemoEnd(void);
-/* CL_JobsEnd: quit, the game ends, so what the measurement lent goes back and it says and saves nothing; not quit, a
-   vid_restart, which ends none here (Optimize_Tick judges the renderer) */
+/* CL_JobsEnd: quit, the game ends, so what the measurement lent goes back and the rounds that are over are kept, with no
+   change to the preset in use; not quit, a vid_restart, which ends none here (Optimize_Tick judges the renderer) */
 void Optimize_Shutdown(int quit);
 int Optimize_Running(void);
 /* optimize_demo may be played, as CL_DownloadFilter has it: no "..", no leading '.' or '/', a .dm2, and no character
@@ -51,10 +51,18 @@ int Optimize_DemoOk(const char *demo);
  * Optimize_SpeedFromMenu marks the next one as the menu's: its end, or its
  * refusal, calls the show hook on the next Optimize_Tick, never inside the
  * disconnect that ends the demo, which closes every menu.
- * Optimize_StopSpeed: 1 when one was on, which it ended without a result.
- * Optimize_SpeedWhy: why the last gave none, else "".
+ * Optimize_StopSpeed: 1 when one was on, which it ended: the rounds that
+ * were over count.
+ * Optimize_SpeedLast: how the last one ended.
  */
 #define OPTSPEED_WHYLEN 160
+typedef struct
+{
+	int timed;                /* the looks that it timed; 0: no result, and nothing was changed */
+	int cut;                  /* it ended before it was done */
+	int preset, change;       /* the preset in use that got a better look (1) or a lighter one (-1); VIDGFX_CUSTOM, 0: none */
+	char why[OPTSPEED_WHYLEN];   /* why it was cut, or timed nothing; else "" */
+} optspeed_t;
 const char *Optimize_SpeedRefusal(void);
 int Optimize_EndsGame(void);
 void Optimize_SpeedFromMenu(void);
@@ -62,7 +70,18 @@ void Optimize_SetSpeedShow(void (*show)(void));
 int Optimize_StopSpeed(void);
 /* the settings that the measurement lends, by number, and what it gives each; NULL past the last, *value NULL: not lent */
 const char *Optimize_SpeedCvar(int i, const char **value);
-const char *Optimize_SpeedWhy(void);
+const optspeed_t *Optimize_SpeedLast(void);
+
+/*
+ * What it knows of the graphics presets (videomenu.c). in_use: the preset in
+ * use with its look, by the player's settings and not by those that are lent
+ * (VIDGFX_CUSTOM, -1: their own), and whether the display shows HDR. It is
+ * asked before each round and at the end. change: that preset gets this
+ * look, with HDR on for Quality where hdr is 1; called at the end, with the
+ * player's settings back in force and never in a server's line. Where the
+ * renderer then has to restart, optimize.c asks for it. NULL: no preset.
+ */
+void Optimize_SetPreset(void (*in_use)(int *preset, int *look, int *hdr), void (*change)(int preset, int look, int hdr));
 
 /* the tests: the time of a frame, and what plays a demo and checks that it exists (NULL: the engine's) */
 void Optimize_FrameAt(long long us);

@@ -325,6 +325,48 @@ GfxRounds_Change(const gfxrounds_t *in, const gfxtimes_t *t)
 	return (best >= 0 && best < in->look) ? best : -1;
 }
 
+unsigned
+GfxRounds_Runs(int available, int modemask)
+{
+	unsigned runs = 0;
+
+	for (int look = 0; VidRules_GfxLook(look); look++)
+	{
+		runs |= (VidRules_GfxRuns(look, available, modemask) ? 1u : 0u) << look;
+	}
+	return runs;
+}
+
+double
+GfxRounds_Time(const gfxtimes_t *t, int look, int hdr, unsigned long frames, double busy_ms)
+{
+	const double ms = (frames && busy_ms > 0.0) ? busy_ms / (double)frames : 0.0;
+
+	if (frames < VIDGFX_SPEED_FRAMES && !(ms > Limit(VIDGFX_QUALITY)))
+	{
+		return 0.0;
+	}
+	return (ms * VIDGFX_SPEED_MOST >= VidRules_GfxTime(look, 1.0f, t->w, t->h, hdr)) ? ms : 0.0;
+}
+
+void
+GfxRounds_Warm(gfxtimes_t *t, const char *gpu)
+{
+	const float speed = VidRules_GfxSpeed(gpu);
+
+	for (int i = 0; VidRules_GfxWarms(gpu) && i < t->n; i++)
+	{
+		gfxtime_t *e = &t->t[i];
+		const double warm = VidRules_GfxTime(e->look, AllLight(e->look) ? speed * VidRules_GfxTraced(gpu) : speed, t->w,
+			t->h, e->hdr);
+
+		if (e->ms > 0.0 && e->ms < warm)
+		{
+			e->ms = warm;
+		}
+	}
+}
+
 int
 GfxRounds_Add(gfxtimes_t *t, int look, int hdr, double ms)
 {
@@ -365,8 +407,8 @@ GfxRounds_Keep(gfxtimes_t *now, const gfxtimes_t *kept)
 }
 
 /* a look in the text: the word of vid_preset_saved less its preset, "effects:0.5:hdr" */
-static const char *
-Word(int look, int hdr, char word[VIDGFX_WORDLEN])
+const char *
+GfxRounds_Word(int look, int hdr, char word[VIDGFX_WORDLEN])
 {
 	const char *colon = VidRules_GfxWord(0, look, hdr, word, VIDGFX_WORDLEN) ? strchr(word, ':') : NULL;
 
@@ -389,7 +431,7 @@ GfxRounds_Text(const gfxtimes_t *t, const char *gpu, char *out, size_t len)
 	{
 		if (t->t[i].ms > 0.0)
 		{
-			used += snprintf(out + used, len - used, "%c%s=%.3f", n++ ? ',' : ' ', Word(t->t[i].look, t->t[i].hdr, word),
+			used += snprintf(out + used, len - used, "%c%s=%.3f", n++ ? ',' : ' ', GfxRounds_Word(t->t[i].look, t->t[i].hdr, word),
 				t->t[i].ms);
 		}
 	}
@@ -457,7 +499,7 @@ Read(const char *s, const char *gpu, gfxtimes_t *t)
 		for (int k = 0; VidRules_GfxLook(k / 2); k++)
 		{
 			char word[VIDGFX_WORDLEN];
-			const char *want = Word(k / 2, k % 2, word);
+			const char *want = GfxRounds_Word(k / 2, k % 2, word);
 
 			if (strlen(want) == n && !strncmp(name, want, n) && !GfxRounds_Add(t, k / 2, k % 2, ms))
 			{

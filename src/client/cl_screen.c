@@ -549,17 +549,17 @@ SCR_DrawUpscale(void)
 	}
 }
 
-/* TASK332: while the GPU's speed is measured, how to stop it; not under a menu */
+/* TASK332: while the GPU's speed is measured, how far it is and how to stop it; not under a menu */
 static void
 SCR_DrawOptimize(void)
 {
 	const float scale = SCR_GetConsoleScale();
-	const char *text = M_OptimizeText();
+	const char *text;
 
-	if (text && cls.key_dest != key_menu)
+	for (int i = 0; cls.key_dest != key_menu && (text = M_OptimizeText(i)); i++)
 	{
 		/* below the console's notify lines */
-		DrawStringScaled(scale * 8, scale * 48, text, scale);
+		DrawStringScaled(scale * 8, scale * (48 + 10 * i), text, scale);
 	}
 }
 

@@ -68,6 +68,8 @@ static void M_Menu_DMOptions_f(void);
 void M_Menu_Video_f(void);
 void VID_Preset_f(void);              /* videomenu.c: vid_preset, a graphics preset by its name (TASK396) */
 void M_Menu_GfxSpeed_f(void);         /* videomenu.c: the presets' page after "optimize speed" (TASK374) */
+void VID_MenuGfxInUse(int *preset, int *look, int *hdr);
+void VID_MenuGfxChange(int p, int look, int hdr);
 static void M_Menu_Options_f(void);
 static void M_Menu_Keys_f(void);
 static void M_Menu_Joy_f(void);
@@ -8182,6 +8184,7 @@ M_Init(void)
 	RTPreset_Init();   /* rt_preset and rt_ab (TASK195) */
 	Optimize_Init();   /* the command "optimize" (TASK374) */
 	Optimize_SetSpeedShow(M_Menu_GfxSpeed_f);   /* its end opens the presets' page */
+	Optimize_SetPreset(VID_MenuGfxInUse, VID_MenuGfxChange);   /* and may give the preset in use another look (TASK411) */
 
 	Cmd_AddCommand("menu_main", M_Menu_Main_f);
 	Cmd_AddCommand("menu_game", M_Menu_Game_f);
