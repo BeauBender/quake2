@@ -122,6 +122,7 @@ int rmb_fg_present(id<MTLCommandBuffer> cmd, id<MTLTexture> frame);
 void rmb_fg_flush(void);
 id<MTLCommandQueue> rmb_present_queue_get(void);   /* rmb_device.m: the queue the presents apart are committed on, nil without one */
 void rmb_fg_watch(id<MTLCommandBuffer> cmd);
+void rmb_fg_settle(int apart);
 void rmb_fg_release(void);
 
 /*

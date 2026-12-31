@@ -1508,6 +1508,7 @@ rmb_frame_end(void)
 		}
 
 		rmb_present_commit();   /* after the frame it copies (FIX51) */
+		rmb_fg_settle(fg_apart);   /* TASK416: with frame generation two frames are in flight, not three */
 	}
 
 	rmb_fl_end();

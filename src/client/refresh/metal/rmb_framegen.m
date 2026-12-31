@@ -144,6 +144,7 @@ static id<MTLRenderPipelineState> fg_small_pipe, fg_join_pipe, fg_fit_pipe;
 static id<MTLDepthStencilState> fg_fit_ds;   /* writes every depth */
 static int fg_bad;                    /* something could not be made: not tried again until rmb_fg_release */
 static int fg_fw, fg_fh, fg_iw, fg_ih;   /* the frame's and the motion's size the objects were made for */
+static dispatch_semaphore_t fg_done[2];   /* signalled when the frame before this one, and this one, left the GPU (rmb_fg_settle) */
 static int fg_cur;                    /* fg_small[fg_cur] is this frame's */
 static unsigned long fg_small_frame;  /* the frame (RMB_FG_FRAME) fg_small[fg_cur] was made in, 0 for none */
 static unsigned long fg_mid_frame;    /* the frame fg_mid was made in */
@@ -820,16 +821,51 @@ rmb_fg_present(id<MTLCommandBuffer> cmd, id<MTLTexture> frame)
 	return 1;
 }
 
-/* the GPU's time for a frame, for the pace: from the frame's command buffer once it has completed */
+/*
+ * The GPU's time for a frame, for the pace: from the frame's command
+ * buffer once it has completed. And the frame's end for rmb_fg_settle.
+ */
 void
 rmb_fg_watch(id<MTLCommandBuffer> cmd)
 {
+	dispatch_semaphore_t done = dispatch_semaphore_create(0);
+
+	fg_done[0] = fg_done[1];
+	fg_done[1] = done;
 	[cmd addCompletedHandler:^(id<MTLCommandBuffer> b) {
 		if (b.status == MTLCommandBufferStatusCompleted)
 		{
 			atomic_store(&fg_work, b.GPUEndTime - b.GPUStartTime);
 		}
+
+		dispatch_semaphore_signal(done);
 	}];
+}
+
+/*
+ * TWO FRAMES IN FLIGHT WHILE PICTURES ARE GENERATED. Without frame
+ * generation three frames may be with the GPU at once
+ * (RMB_FRAMES_IN_FLIGHT), and where the GPU is the limit a frame waits
+ * for two others before its own work starts. With it a frame's own
+ * picture is already held back for the generated one, and the third
+ * frame in flight buys no speed: the pace is the GPU's either way. So a
+ * frame whose pictures are presented apart (apart, rmb_fg_present's
+ * answer) ends only when the frame before it has left the GPU: the next
+ * one begins, and the game reads its input for it, that much later. The
+ * layer keeps its three drawables. The wait is bounded as a frame slot's
+ * is; a frame that presents itself (apart 0) never waits here.
+ */
+void
+rmb_fg_settle(int apart)
+{
+	dispatch_semaphore_t before = fg_done[0];
+
+	fg_done[0] = nil;
+
+	if (apart && before)
+	{
+		dispatch_semaphore_wait(before, rmb_deadline(rmb_frame_wait_ms()));
+	}
 }
 
 #else /* RMB_HAVE_METALFX */
@@ -875,6 +911,12 @@ void
 rmb_fg_watch(id<MTLCommandBuffer> cmd)
 {
 	(void)cmd;
+}
+
+void
+rmb_fg_settle(int apart)
+{
+	(void)apart;
 }
 
 #endif /* RMB_HAVE_METALFX */
