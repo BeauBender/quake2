@@ -2288,9 +2288,8 @@ TuneCommand(const char *verb)
 	Cbuf_AddText(cmd);
 }
 
-/* "load set" and "keep the result", or the player's own line that loads a set, while the video page is open or under this
-   one: a server's line that comes before it is left takes none of it (MineLeave). What a server's line loaded is no choice
-   of theirs */
+/* "load set", or the player's own line that loads a set, while the video page is open or under this one: a server's line
+   that comes before it is left takes none of it (MineLeave). What a server's line loaded is no choice of theirs */
 void
 VID_MenuSetWritten(const char *cvar)
 {

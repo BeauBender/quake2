@@ -762,12 +762,12 @@ included. Every slice updates its rows of `AUDIT.md` and the menu paths in `doc/
 | 6 (built) | Textures and models | 450 | no VideoToolbox and no MetalFX spatial off the Mac; the line says when the files are missing |
 | 7 (built) | Video; HDR; MetalFX; "preset actions..." and "renderer options..." go | 800 | the three states, each mark; a preset changes the four rows before it is written; a stale Quality is fitted by Enter |
 | 8 (built) | The preview, on FIX533 | 500 | the panel clear of the touch pad at phone sizes in both directions; dimmed where there is no room; the line for each moment; one scene for one change |
-| 9 (built) | Advanced and the optimizer; the retired words | 650 | "keep the result" does all that "accept" did; no text of the menus says "presentation", "Enhanced" or "preset" for another thing |
+| 9 (built) | Advanced and the optimizer; the retired words | 650 | "keep the result" does all that "accept" did (the optimizer and this row are gone since TASK410); no text of the menus says "presentation", "Enhanced" or "preset" for another thing |
 
 To know before building:
 
-- Slice 4 changes the save's first word, which holds `r_presentation` (`VidRules_GfxWord`), and what the optimizer and the
-  speed measurement read as Enhanced. `GFX_SAVELEN` has to be checked for 13 rows.
+- Slice 4 changes the save's first word, which holds `r_presentation` (`VidRules_GfxWord`), and what the optimizer
+  (gone since TASK410) and the speed measurement read as Enhanced. `GFX_SAVELEN` has to be checked for 13 rows.
 - Slice 5: `rt_tune` is also the list of what a saved set holds and the A/B side compares. A row that leaves the page stays
   in the list, with a mark.
 - Slice 8 needs a renderer that draws the still view under 2D, which FIX533 has. It adds nothing to the renderer's API.

@@ -440,7 +440,7 @@ before.
   a demo loop goes on after it. Your settings are never written: `config.cfg`
   keeps them while it runs, and they are in force again when it ends. When you
   run a presentation other than Stock or Enhanced the renderer restarts before
-  and after it. The menu key or `cancel` stops it, and then, as when
+  and after it. The menu key or `optimize cancel` stops it, and then, as when
   it draws too few frames, an earlier `vid_gpu_speed` stays. The same holds
   when a server's or the demo's text changes a setting that the look holds,
   when the renderer restarts in the middle of it, and when the demo cannot be

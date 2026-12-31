@@ -88,7 +88,7 @@ typedef enum
 	PLATITEM_ADDRESSBOOK,	/* the address book, typed */
 	PLATITEM_FILESCALERS,	/* MetalFX and VideoToolbox as makers of texture files */
 	PLATITEM_HDR,	/* HDR and its peak */
-	PLATITEM_TEMPORAL,	/* the scalers "temporal" and "denoised", the denoiser "MetalFX", and "denoising" as a rank */
+	PLATITEM_TEMPORAL,	/* the scalers "temporal" and "denoised", and the denoiser "MetalFX" */
 	PLATITEM_EMPTYBAR,	/* the black bar where no help line is */
 	PLATITEM_COUNT
 } platitem_t;

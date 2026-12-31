@@ -777,6 +777,9 @@ TEST(optimize_speed_leaves_the_players_connection)
 		Cbuf_Execute();
 		T_EQ_INT(Optimize_Running(), 0);
 		T_EQ_INT(speed_drops, rows[i].drops);
+		/* the demo ended before a frame of it was drawn: no speed, and the row says why */
+		T_EQ_STR(Cvar_VariableString(VIDGFX_SPEED_CVAR), "");
+		T_EQ_STR(Optimize_SpeedWhy(), "too few frames in the time");
 		SpeedRestore();
 	}
 }
@@ -820,15 +823,24 @@ TEST(optimize_the_words_of_the_search_are_gone)
 	SpeedRestore();
 }
 
-/* what the screen says while it measures, in a phone's 40 letters, and at no other time */
+/* what the screen says while it measures, in a phone's 40 letters, and at no other time; "a tap" where the row's help
+   line says it too */
 TEST(optimize_speed_says_how_to_stop_it)
 {
+	const vidplat_t built = VidRules_Platform();
+
 	SpeedFresh("0", ca_active, false);
 	T_CHECK(!M_OptimizeText());
 	Cmd_ExecuteString("optimize speed");
 	OPT_REQUIRE(Optimize_Running());
-	T_EQ_STR(M_OptimizeText(), "measuring speed: Esc or menu stops it");
-	T_CHECK(strlen(M_OptimizeText()) <= 40);
+	for (int p = 0; p < VIDPLAT_COUNT; p++)
+	{
+		VidRules_SetPlatform((vidplat_t)p);
+		T_EQ_STR(M_OptimizeText(), (p == VIDPLAT_MAC) ? "measuring speed: Esc or menu stops it" :
+			"measuring speed: a tap or menu stops it");
+		T_CHECK(strlen(M_OptimizeText()) <= 40);
+	}
+	VidRules_SetPlatform(built);
 	Optimize_StopSpeed();
 	T_CHECK(!M_OptimizeText());
 	SpeedRestore();
