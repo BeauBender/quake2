@@ -435,8 +435,8 @@ before.
   speed" in [Graphics presets](030_configuration.md#graphics-presets)),
   under the Metal renderer only:
   it plays `optimize_demo` in up to four rounds, each in one look, whatever your settings are, for
-  at most 8 seconds a round and 40 seconds in all, reads the GPU's own time for each frame
-  (`metal_gpu_busy`), and writes `vid_gpu_speed`. A graphics preset that is in use changes to another look
+  at most 8 seconds a round and 40 seconds in all (only a level that is being loaded just then is
+  waited for), reads the GPU's own time for each frame (`metal_gpu_busy`), and writes `vid_gpu_speed`. A graphics preset that is in use changes to another look
   when the times say so, which "go back to" of the video page undoes. It ends a game that is on;
   a demo loop goes on after it. Your settings are never written while it runs: `config.cfg`
   keeps them, and they are in force again when it ends. For a Ray traced look, and when you

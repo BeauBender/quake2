@@ -77,12 +77,12 @@ const optspeed_t *Optimize_SpeedLast(void);
  * use with its look, by the player's settings and not by those that are lent
  * (VIDGFX_CUSTOM, -1: their own), and whether the display shows HDR. It is
  * asked before each round and at the end, before the times are saved. change:
- * that preset, which has look was, gets this look, with HDR on for Quality
- * where hdr is 1; called at the end, with the times saved, the player's
- * settings back in force and never in a server's line. Where the
- * renderer then has to restart, optimize.c asks for it. NULL: no preset.
+ * that preset, which has look was, gets this look, and HDR stays as it is;
+ * called at the end, with the times saved, the player's settings back in
+ * force and never in a server's line. Where the renderer then has to
+ * restart, optimize.c asks for it. NULL: no preset.
  */
-void Optimize_SetPreset(void (*in_use)(int *preset, int *look, int *hdr), void (*change)(int preset, int was, int look, int hdr));
+void Optimize_SetPreset(void (*in_use)(int *preset, int *look, int *hdr), void (*change)(int preset, int was, int look));
 
 /* the tests: the time of a frame, and what plays a demo and checks that it exists (NULL: the engine's) */
 void Optimize_FrameAt(long long us);

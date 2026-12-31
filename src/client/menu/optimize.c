@@ -110,7 +110,7 @@ static int opt_due;              /* that round has not begun: the next tick play
    chosen the moment */
 typedef enum { OPT_END_DONE, OPT_END_STOPPED, OPT_END_PRESET_STAYS } optend_t;
 static void (*opt_in_use)(int *preset, int *look, int *hdr);
-static void (*opt_change)(int preset, int was, int look, int hdr);
+static void (*opt_change)(int preset, int was, int look);
 
 static void
 Opt_SetState(int state)
@@ -230,6 +230,8 @@ Optimize_SpeedCvar(int i, const char **value)
 		{ "r_rt_shadows_scale", "1" }, { "r_rt_sun_scale", "1" }, { "r_rt_water_scale", "1" },
 		{ "r_rt_shadows_show", "0" }, { "r_rt_sun_show", "0" }, { "r_rt_ao_show", "0" }, { "r_rt_water_show", "0" },
 		{ "r_rt_gbuffer_show", "0" }, { "r_rt_direct_show", "0" }, { "r_rt_direct", "0" }, { "r_rt_stage", "0" },
+		/* what Ray traced traces */
+		{ "r_rt_direct_sky", "1" }, { "r_rt_direct_bounce", "1" }, { "r_rt_direct_models", "1" },
 		{ "r_rt_gbuffer", "0" }, { "r_rt_gbuffer_scale", "1" }, { "r_rt_motion", "0" }, { "r_rt_motion_test", "0" },
 		{ "r_rt_jitter_x", "0" }, { "r_rt_jitter_y", "0" }, { "r_rt_temporal_reference", "0" },
 		{ "r_rt_stats", "0" }, { "metal_stats", "0" }, { "r_metalfx_interp", "0" },
@@ -380,23 +382,10 @@ Opt_Next(long long us, int *hdr)
 	return GfxRounds_Next(&opt_rounds, &opt_times, hdr);
 }
 
-/* nothing is left to time, had there been more rounds and more time too */
-static int
-Opt_Complete(void)
-{
-	gfxrounds_t in = opt_rounds;
-	int hdr;
-
-	in.rounds = GFXROUNDS_MOST;
-	in.secs = GFXROUNDS_ALL;
-	in.load = 0;
-	return GfxRounds_Next(&in, &opt_times, &hdr) < 0;
-}
-
 /* the times of the rounds that are over, saved: how many looks were timed, 0 for none, which leaves what was saved. A round
-   that read nothing says nothing, here and in what follows. A measurement that did not come to all it wanted keeps the
-   earlier times of the other looks. Never in a server's line, which would own what is written. One that has ended it by what
-   it changed is over by now (Opt_Check), and the times are kept: they are of the rounds before it */
+   that read nothing says nothing, here and in what follows. The earlier times of the other looks stay beside them, longer
+   where the device is slower now (GfxRounds_Keep). Never in a server's line, which would own what is written. One that has
+   ended it by what it changed is over by now (Opt_Check), and the times are kept: they are of the rounds before it */
 static int
 Opt_Keep(void)
 {
@@ -417,7 +406,7 @@ Opt_Keep(void)
 		return 0;
 	}
 	opt_kept = opt_times;
-	if (!Opt_Complete() && GfxRounds_Read(Cvar_VariableString(VIDGFX_SPEED_CVAR), opt_gpu, &old))
+	if (GfxRounds_Read(Cvar_VariableString(VIDGFX_SPEED_CVAR), opt_gpu, &old))
 	{
 		GfxRounds_Keep(&opt_kept, &old);
 	}
@@ -429,11 +418,11 @@ Opt_Keep(void)
 	return n;
 }
 
-/* the preset in use gets the look that this measurement's times ask for, if any (GfxRounds_Change) */
+/* the preset in use gets the look that the times ask for, those that were just saved, if any (GfxRounds_Change) */
 static void
 Opt_ChangePreset(void)
 {
-	const int look = GfxRounds_Change(&opt_rounds, &opt_times, &opt_kept);
+	const int look = GfxRounds_Change(&opt_rounds, &opt_kept);
 
 	if (look < 0 || !opt_change)
 	{
@@ -443,7 +432,7 @@ Opt_ChangePreset(void)
 	opt_speed_last.change = (look < opt_rounds.look) ? 1 : -1;
 	Com_Printf("optimize speed: %s has another look now, %s\n", VidRules_GfxName(opt_rounds.preset),
 		(look < opt_rounds.look) ? "a better one that was timed and holds its rate" : "a lighter one: its own is too slow");
-	opt_change(opt_rounds.preset, opt_rounds.look, look, opt_rounds.hdr);
+	opt_change(opt_rounds.preset, opt_rounds.look, look);
 }
 
 /* the frame has another size than the times: a window was folded, turned or resized, or the renderer started again in a mode
@@ -483,6 +472,7 @@ Opt_SpeedEnd(optend_t how, const char *why)
 		}
 		if (!stays)
 		{
+			opt_rounds.rounds = opt_speed_last.cut ? opt_rounds.rounds : 0;	/* no turn is to come */
 			Opt_ChangePreset();
 		}
 	}
@@ -913,7 +903,7 @@ Optimize_SpeedLast(void)
 }
 
 void
-Optimize_SetPreset(void (*in_use)(int *preset, int *look, int *hdr), void (*change)(int preset, int was, int look, int hdr))
+Optimize_SetPreset(void (*in_use)(int *preset, int *look, int *hdr), void (*change)(int preset, int was, int look))
 {
 	opt_in_use = in_use;
 	opt_change = change;

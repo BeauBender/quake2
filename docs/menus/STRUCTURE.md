@@ -117,7 +117,7 @@ preset neither sets it nor minds a change of it (AO rays, HDR peak, brightness).
 
 | State | graphics preset | go back to | Marks |
 |---|---|---|---|
-| In force | Quality | my own settings: the values from before the first preset | on all it chose |
+| In force | Quality | my own settings: the values from before the first preset. After "measure speed" has changed its look, first, and once: its look from before the measurement | on all it chose |
 | Changed by hand | Custom; the line names the change: "Quality but for: HDR", or "Quality but for 3 settings" | Quality: chosen again, all its values | on those that are still its own |
 | None | Custom; "your own settings; no preset chosen" | grey: "no preset was chosen yet" | none |
 
