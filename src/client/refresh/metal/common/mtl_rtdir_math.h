@@ -325,9 +325,28 @@ mtl_rtdir_reach(float intensity, float dist, float stopdot)
 #define MTL_RTDIR_GRID_HEAD 8u
 
 /*
+ * The cell at (ix, iy, iz) of a grid of nx x ny x nz cells; nx * ny * nz,
+ * the cell of every light, when one of the three is not below its count.
+ * In integers alone: no math mode of the shader compiler can fold it.
+ */
+static inline unsigned
+mtl_rtdir_grid_index(unsigned ix, unsigned iy, unsigned iz, unsigned nx, unsigned ny, unsigned nz)
+{
+	if ((ix >= nx) || (iy >= ny) || (iz >= nz))
+	{
+		return nx * ny * nz;
+	}
+
+	return ix + nx * (iy + ny * iz);
+}
+
+/*
  * The cell of the point (px, py, pz) in a grid of origin (ox, oy, oz),
  * reciprocal edge inv and nx x ny x nz cells; nx * ny * nz, the cell of
- * every light, for a point outside it or one that is not a number.
+ * every light, for a point outside it or one that is not a number. The
+ * float test says so first; mtl_rtdir_grid_index holds the converted
+ * words again, so the answer is at most nx * ny * nz whatever a compiler
+ * that assumes no NaN (-fmetal-math-mode=fast) makes of that test.
  */
 static inline unsigned
 mtl_rtdir_grid_cell(float px, float py, float pz, float ox, float oy, float oz, float inv, unsigned nx, unsigned ny,
@@ -340,7 +359,7 @@ mtl_rtdir_grid_cell(float px, float py, float pz, float ox, float oy, float oz, 
 		return nx * ny * nz;
 	}
 
-	return (unsigned)fx + nx * ((unsigned)fy + ny * (unsigned)fz);
+	return mtl_rtdir_grid_index((unsigned)fx, (unsigned)fy, (unsigned)fz, nx, ny, nz);
 }
 
 /*

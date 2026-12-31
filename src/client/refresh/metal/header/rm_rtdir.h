@@ -167,6 +167,9 @@ long rm_rtdir_pack(const rm_rtl_lights_t *l, rm_rtdir_light_t *out, long cap, rm
  */
 unsigned *rm_rtdir_grid_build(const rm_rtdir_light_t *l, long n, unsigned long *words);
 
+/* the cells the last rm_rtdir_grid_build tried against a light, over its passes: the bound of its work, for the host test */
+extern unsigned long rm_rtdir_grid_tested;
+
 /* ---- the emissive faces as area lights (TASK188 slice 2) ------------------------------- */
 
 /*

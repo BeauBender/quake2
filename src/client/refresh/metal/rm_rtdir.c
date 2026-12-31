@@ -1024,6 +1024,8 @@ rm_rtdir_emit_format(const char *map, const rm_rtdir_emitpack_t *p, char *buf, s
 
 /* ---- the lights by world cell (TASK414) ------------------------------------------------- */
 
+unsigned long rm_rtdir_grid_tested;
+
 /* a light's reach with its margin, 0 for one the kernel's test never passes */
 static double
 rm_rtdir_grid_reach(const rm_rtdir_light_t *l)
@@ -1088,6 +1090,17 @@ rm_rtdir_grid_pass(const rm_rtdir_light_t *l, long n, const double *org, double 
 		const double r = rm_rtdir_grid_reach(&l[i]);
 		unsigned a[3], b[3], x, y, z;
 
+		/*
+		 * A light whose reach ends short of the grid's box meets no cell: passed
+		 * over here, before the cells of its box are tried one by one (a map
+		 * can put thousands of lights where each one's box covers the grid).
+		 */
+		if (rm_rtdir_grid_gap2(l[i].pos[0], org[0], dim[0] * cell) + rm_rtdir_grid_gap2(l[i].pos[1], org[1], dim[1] * cell) +
+			rm_rtdir_grid_gap2(l[i].pos[2], org[2], dim[2] * cell) > r * r)
+		{
+			continue;
+		}
+
 		if (!(r > 0.0) || !rm_rtdir_grid_span(l[i].pos[0] - r, l[i].pos[0] + r, org[0], cell, dim[0], &a[0], &b[0]) ||
 			!rm_rtdir_grid_span(l[i].pos[1] - r, l[i].pos[1] + r, org[1], cell, dim[1], &a[1], &b[1]) ||
 			!rm_rtdir_grid_span(l[i].pos[2] - r, l[i].pos[2] + r, org[2], cell, dim[2], &a[2], &b[2]))
@@ -1106,6 +1119,8 @@ rm_rtdir_grid_pass(const rm_rtdir_light_t *l, long n, const double *org, double 
 				for (x = a[0]; x <= b[0]; x++)
 				{
 					const unsigned c = x + dim[0] * (y + dim[1] * z);
+
+					rm_rtdir_grid_tested++;
 
 					if (dy + rm_rtdir_grid_gap2(l[i].pos[0], org[0] + x * cell, cell) > r * r)
 					{
@@ -1145,6 +1160,8 @@ rm_rtdir_grid_build(const rm_rtdir_light_t *l, long n, unsigned long *words)
 	{
 		return NULL;
 	}
+
+	rm_rtdir_grid_tested = 0;
 
 	/* the box of every reach, held to the bound: what lies outside it is the last cell's */
 	for (i = 0; i < n; i++)

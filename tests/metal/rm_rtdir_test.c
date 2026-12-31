@@ -416,6 +416,11 @@ static const char *const kernel_defines[] = {
 	"#define RM_RTDIR_C_BOUNCE_RAYS 15\n", "#define RM_RTDIR_C_BOUNCE_HITS 16\n",
 };
 
+/* TASK414: the cell of the point in rm_rtdir_direct, the whole statement: the point's own axes, the grid's first seven words */
+#define KERNEL_CELL \
+	"\tconst uint cell = mtl_rtdir_grid_cell(p.x, p.y, p.z, as_type<float>(grid[0]), as_type<float>(grid[1]),\n" \
+	"\t\t\tas_type<float>(grid[2]), as_type<float>(grid[3]), grid[4], grid[5], grid[6]);\n"
+
 /*
  * TASK188 slice 3: rm_rtdir_direct's walk over its candidates, whole: traced
  * strongest first under mtl_rtdir_walk's bound, one shadow ray each, and a
@@ -634,6 +639,27 @@ kernel_broken(const char *src)
 	}
 
 	/*
+	 * TASK414: the first loop is the walk over the lights of the point's
+	 * cell, each line of it once: the cell of the point as it is, the end
+	 * read from the word after the cell's, the words below that end, the
+	 * light a word names, and the stop past the view's lights. The grid is
+	 * read in those ten places and no other.
+	 */
+	r = pin_and(pin_count(dir.body, dir.nbody, KERNEL_CELL, 1),
+		pin_count(dir.body, dir.nbody, "\tconst uint cend = grid[MTL_RTDIR_GRID_HEAD + cell + 1u];\n", 1));
+	r = pin_and(r, pin_count(dir.body, dir.nbody, "\tfor (uint q = grid[MTL_RTDIR_GRID_HEAD + cell]; q < cend; q++)\n", 1));
+	r = pin_and(r, pin_count(dir.body, dir.nbody, "\t\tconst uint i = grid[q];\n", 1));
+	r = pin_and(r, pin_count(dir.body, dir.nbody, "\t\tif (!(i < v.nlights))\n\t\t{\n\t\t\tbreak;\n\t\t}\n", 1));
+
+	if ((r != PIN_OK) || (count_in(dir.body, dir.nbody, "grid[") != 10) || (words_in(dir.body, dir.nbody, "grid") != 10) ||
+		(words_in(dir.body, dir.nbody, "cell") != 3) || (words_in(dir.body, dir.nbody, "cend") != 2) ||
+		(words_in(dir.body, dir.nbody, "q") != 4) || (count_in(dir.body, dir.nbody, "break;") != 1))
+	{
+		return PIN_WHY((r != PIN_OK) ? r : PIN_BROKEN,
+			"rm_rtdir_direct's first loop is not the walk over the lights of the point's cell, inside the view's lights");
+	}
+
+	/*
 	 * TASK188 slice 3: the candidates kept once each in the first loop and
 	 * ranked; the walk whole; the one shadow ray of the file inside it (no
 	 * ray before the bound); the cap from the walk's count.
@@ -849,6 +875,11 @@ test_no_lightmap_kernel(void)
 			{ "\t\tif (v.show != 3u)\n\t\t{\n\t\t\tconst float3 to = l.pos.xyz - o;\n",
 				"\t\tseen++;\n\n\t\tif (v.show != 3u)\n\t\t{\n\t\t\tconst float3 to = l.pos.xyz - o;\n" } } },
 		{ "vis-ignored", { { "ias, inst, tmat, ntris, 0u) < 0.5f))", "ias, inst, tmat, ntris, 0u) < -1.0f))" } } },
+		/* TASK414: the walk over the lights of the point's cell */
+		{ "cell-past-end", { { "q < cend; q++", "q <= cend; q++" } } },
+		{ "cell-past-view", { { "if (!(i < v.nlights))", "if (0)" } } },
+		{ "cell-axes", { { "mtl_rtdir_grid_cell(p.x, p.y, p.z,", "mtl_rtdir_grid_cell(p.y, p.x, p.z," } } },
+		{ "cell-empty", { { "grid[MTL_RTDIR_GRID_HEAD + cell + 1u]", "grid[MTL_RTDIR_GRID_HEAD + cell]" } } },
 		/* TASK188 slice 3b: the dynamic lights' term and the emissive faces' own light */
 		{ "dlight-noshadow", { { "\t\t\tif ((len > 1.0f) &&\n\t\t\t\t(rm_rtdir_seen(",
 			"\t\t\tif ((len > 1.0f) && (v.nself == 12345u) &&\n\t\t\t\t(rm_rtdir_seen(" } } },
@@ -4227,9 +4258,75 @@ test_grid(void)
 		l[n].pos[3] = 1.0f;
 		g = rm_rtdir_grid_build(l, n, &words);
 		g2 = rm_rtdir_grid_build(l, n + 1, &w2);
-		CHECK(g && g2 && (w2 == words + 1) && !memcmp(g, g2, 8 * sizeof(*g)));
+		CHECK(g && g2 && (w2 == words + 1));
+
+		if (g && g2 && (w2 == words + 1))
+		{
+			/* the head, each cell's start and the start of the cell of all; then every list and the first n of the cell of all */
+			const unsigned long tab = MTL_RTDIR_GRID_HEAD + (unsigned long)g[4] * g[5] * g[6] + 1;
+
+			CHECK(!memcmp(g, g2, tab * sizeof(*g)));
+			CHECK((g[tab] == words) && (g2[tab] == w2));
+			CHECK(!memcmp(g + tab + 1, g2 + tab + 1, (words - tab - 1) * sizeof(*g)));
+			CHECK(g2[w2 - 1] == (unsigned)n);
+		}
+
 		free(g);
 		free(g2);
+	}
+
+	/* I2: a point that float rounding puts in the next cell still meets a light that ends just short of that cell */
+	{
+		static rm_rtdir_light_t e[3];
+		const float at[1][3] = { { -2e-4f, 0.0f, 0.0f } };
+
+		memset(e, 0, sizeof(e));
+		e[0].pos[0] = -8000.0f; e[0].pos[3] = 192.0f;  e[0].spot[3] = MTL_RTDIR_NOSPOT; /* the origin on the bound */
+		e[1].pos[0] = -5.0002f; e[1].pos[3] = 5.0001f; e[1].spot[3] = MTL_RTDIR_NOSPOT; /* reaches the point, ends at x -0.0001 */
+		e[2].pos[0] = 100.0f;   e[2].pos[3] = 50.0f;   e[2].spot[3] = MTL_RTDIR_NOSPOT; /* the grid goes on past x 0 */
+		CHECK(grid_reaches(&e[1], at[0]));
+		g = rm_rtdir_grid_build(e, 3, &words);
+		CHECK(g != NULL);
+
+		if (g)
+		{
+			CHECK(grid_same(e, 3, g, words, at, 1) == 1);
+			free(g);
+		}
+	}
+
+	/*
+	 * The security review's stall: lights whose box of reach covers the whole
+	 * grid on every axis and whose sphere meets no cell of it. None is listed,
+	 * and none is tried against a cell: the build tests no more cells than
+	 * the grid has, where it tested each cell for each light in both passes.
+	 */
+	{
+		static rm_rtdir_light_t e[2048];
+		const float at[2][3] = { { 4000.0f, 4000.0f, 4000.0f }, { 8191.0f, 8191.0f, 8191.0f } };
+		unsigned long cells;
+
+		memset(e, 0, sizeof(e));
+
+		for (i = 0; i < 2048; i++)
+		{
+			e[i].pos[0] = e[i].pos[1] = e[i].pos[2] = 18192.0f;
+			e[i].pos[3] = RM_RTDIR_MAX_INTENSITY;
+			e[i].spot[3] = MTL_RTDIR_NOSPOT;
+		}
+
+		g = rm_rtdir_grid_build(e, 2048, &words);
+		CHECK(g != NULL);
+
+		if (g)
+		{
+			cells = (unsigned long)g[4] * g[5] * g[6];
+			CHECK(cells > 1000000UL);
+			CHECK(words == MTL_RTDIR_GRID_HEAD + cells + 2 + 2048);
+			CHECK(rm_rtdir_grid_tested <= cells);
+			CHECK(grid_same(e, 2048, g, words, at, 2) == 2);
+			free(g);
+		}
 	}
 
 	/* one light */
@@ -4300,6 +4397,36 @@ test_grid(void)
 	CHECK(mtl_rtdir_grid_cell(NAN, 0, 0, 0, 0, 0, 1, 2, 3, 4) == 24);
 	CHECK(mtl_rtdir_grid_cell(0, INFINITY, 0, 0, 0, 0, 1, 2, 3, 4) == 24);
 	CHECK(mtl_rtdir_grid_cell(0, 0, -INFINITY, 0, 0, 0, 1, 2, 3, 4) == 24);
+
+	/*
+	 * The security review's N1: the cell is held in integers after the
+	 * conversion, so whatever the conversion gives where a math mode has
+	 * folded the float guard away, the index is a cell of the grid or the
+	 * cell of all. Every combination of in-range, edge and wild words.
+	 */
+	{
+		static const unsigned w[] = { 0u, 1u, 2u, 3u, 4u, 5u, 255u, 256u, 0x7fffffffu, 0x80000000u, 0xfffffffeu, 0xffffffffu };
+		const int nw = (int)(sizeof(w) / sizeof(w[0]));
+		int x, y, z, bad = 0;
+
+		for (x = 0; x < nw; x++)
+		{
+			for (y = 0; y < nw; y++)
+			{
+				for (z = 0; z < nw; z++)
+				{
+					const unsigned c = mtl_rtdir_grid_index(w[x], w[y], w[z], 2, 3, 4);
+					const int in = (w[x] < 2u) && (w[y] < 3u) && (w[z] < 4u);
+
+					bad += (c != (in ? w[x] + 2u * (w[y] + 3u * w[z]) : 24u)) ? 1 : 0;
+				}
+			}
+		}
+
+		CHECK(bad == 0);
+		CHECK(mtl_rtdir_grid_index(255u, 255u, 15u, 256u, 256u, 16u) == 1048575u);
+		CHECK(mtl_rtdir_grid_index(256u, 255u, 15u, 256u, 256u, 16u) == 1048576u);
+	}
 }
 
 int
