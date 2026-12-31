@@ -1,0 +1,108 @@
+# TASK428: explosion sprites fade where they meet the level, smoke and blood take its light
+
+Card: TASK428 (#1802), with its changes of 2026-12-31: a soft edge for sprites only, not for the point-sized particles;
+off in every preset, the setting is the only switch and no menu has it; the timing and the owner's look at the pictures
+are #1805.
+
+## What
+
+`r_particle_soft` (`0` by default, saved with the configuration, read each frame). With `1`, in the looks *Enhanced* and
+*Ray traced* only:
+
+- A blended sprite (the BFG's explosion, a sprite of an add-on) fades to nothing where it meets a wall or a floor, over
+  a quarter of its smaller side, at least 2 and at most 16 units (`rm_sprite_soft`). Without it the sprite ends in a
+  hard line where the level cuts it.
+- A particle of smoke, dust or blood is multiplied by the light of the place it is in, the light a white model would
+  have there (`R_LightPoint`, each part held to 0..1, with the dynamic lights). In a dark room it is dark, and the flash
+  of an explosion lights the smoke beside it.
+
+*Stock* and *Retro* never have it, whatever is set (`rm_soft_on`). With `0`, and in those two looks, no draw differs:
+no pipeline of it is made, no texture, and no function that the stock picture uses was changed.
+
+Nothing of the count, the size, the colour index or the life of a particle changes: the client's list is read as before,
+and only the colour that is drawn is darker for the particles that take light.
+
+## Which particles take light
+
+The client hands the renderer a place, a palette index and an alpha for each particle, and no kind (`particle_t` in
+`src/client/vid/header/ref.h`, which is not changed). So the rule goes by the index (`rm_particle_lit` in `rm_pure.c`):
+
+| Index | What the client uses it for | |
+|---|---|---|
+| 0 to 15, the greys | smoke of rockets and grenades (4 to 11), the dust of a shot (0 to 7), bubbles (4 to 11), flies (0), the core of the railgun's trail (0 to 15) | takes light |
+| 232 to 239, the blood reds | blood (`0xe8`) | takes light |
+| every other index | sparks, the blaster and explosions (`0xe0`), fire (`0xdc`), the BFG and teleporters (`0xd0`, `0xdb`), the railgun's spiral (`0x74`), splashes of water, slime and lava | as it comes |
+
+Known and left so:
+
+- The core of the railgun's trail is grey and takes light, its blue spiral does not. From the index alone the core
+  cannot be told from smoke.
+- Splashes (`0xb0`, `0x50`, `0xd0`) are left as they come: the slime's green is the BFG's.
+- A particle over a place with no lit floor below it (the void outside a map) is black, as a model there is.
+
+## The light's cost is bounded
+
+4,096 particles would be 4,096 walks of the map's tree. The light is looked up once for each cell of 32 units a view
+(`rm_plight_cell`, 1,024 slots), and at most 256 times a view; a particle past that takes the last light found. The
+host test walks 4,096 particles in 4,096 cells and counts 256 lookups. A particle that glows asks for none. The alias
+shadows' light point is kept across the lookups (`R_LightPointAt`).
+
+## What the depth read costs
+
+The forward pass of a G-buffer view tests against the raster's depth texture, so a draw of that pass cannot read it.
+The fading sprite reads a copy:
+
+- Passes: none more. The copy is one blit between the resolve's passes and the forward pass, which were two passes
+  before. It is made only in a view that has a blended sprite and the setting on; a view of particles alone copies
+  nothing.
+- Memory: one `Depth32Float` texture of the view's size, 4 bytes a pixel: 3.7 MB at 1280x720, 59.0 MB at 5120x2880
+  (the size the view is drawn at, so less under a MetalFX scale). It is made at the first view that wants it, and
+  freed with the G-buffer's attachments. The engine's log has its line, "r_particle_soft's depth copy".
+- Pipelines: one, the blended alias pipeline with the fading fragment function (and its float16 variant under `r_hdr`),
+  made at that first view.
+- The blit is a copy between two textures of one format; Apple's documentation of `copy(from:to:)` asks for "the same
+  pixel format and sample count" (`MTLBlitCommandEncoder`), and `Depth32Float` is no combined depth and stencil format.
+
+The copy holds the level and the models of the raster. The view weapon is drawn in the forward pass and is not in it:
+a sprite does not fade against the gun, and is hidden behind it by the depth test as before.
+
+Not softened: the point-sized particles (the card's change); the explosions of rockets and grenades, which are models
+in the game's own data, opaque for their first frames; beams; a sprite that is not blended (alpha 1, alpha-tested); and
+any view that is not on the G-buffer path.
+
+## Measured
+
+The time is not measured here (#1805). The host test (`tests/metal/rm_host_test.c`, `test_soft_particles`) holds the
+rule over every index, the cache, the fade and the sprite's range.
+
+## Pictures
+
+Made on the build host in a window of 1280x720, off and on from one demo with one seed, every sixth frame, and
+compared pixel for pixel. The pictures stay outside the repository. Two demos: `demo1.dm2`, and one recorded for this,
+the BFG fired at the floor ahead and at a wall in `waste1`.
+
+| Pair, cut at 1:1 | Look | What differs |
+|---|---|---|
+| BFG explosion on the floor | Enhanced, Ray traced | off: the sprite ends in a straight line where the floor cuts it. On: it fades out towards that line. 2,352 pixels differ, all at the sprite |
+| BFG explosion at a wall | Enhanced, Ray traced | the same at the wall's edge; 4,149 pixels (4,151 in Ray traced) |
+| blood in a dark room (demo1) | Enhanced, Ray traced | off: bright red discs in a room that is nearly black. On: dark red, as dark as the monster beside them. In Ray traced the monster is lit by the traced light and the blood, which takes the light map's, is darker than it |
+| blood in a lit room (demo1) | Enhanced | on: a little darker than off, still clearly red |
+| blood beside sparks (demo1, two frames) | Enhanced | the blood is darker, the yellow and orange sparks are pixel for pixel the same |
+
+Of the 115 frames of demo1, 68 differ in Enhanced (315,891 pixels in all); the five that were looked at differ at blood and dust only. In the BFG demo 2 of 24
+frames differ, those with the sprite at the level; its particles glow and no pixel of them differs.
+
+The same BFG demo in *Stock* and in *Retro*, with the setting 0 and 1: 0 differing pixels in 24 frames each.
+
+Not shown in a pair: smoke. No frame of the two demos was found whose difference is smoke alone; smoke goes by the
+same rule as the dust and is held by the host test only. Not run: `r_hdr 1`, the MetalFX scalers, a view below the
+window's size, `gl1_pointparameters 0`, and the build of `origin/main` beside this one (that off is the earlier picture
+follows from the code: with 0 no new branch is taken, and the pins of the gate compare it).
+
+In a dark room the blood of a hit is hard to see with the setting on. That is what the card asks for, and one reason
+it is off by default.
+
+## Left
+
+- The time at 5120x2880 on an M6 in demo1 and demo2, and the owner's look at the pairs: #1805.
+- Whether a preset or a menu row turns it on: not asked.
