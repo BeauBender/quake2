@@ -129,6 +129,7 @@ static int view_set, traced, forward, shown;   /* shown: this view's r_rt_water_
 static int marked;                      /* TASK162: this view's raster drew the water's marks (rmb_rtw_mark) */
 static int nowater;                     /* TASK420: this view can show no water (rmb_rtw_set_nowater) */
 static int refl_zero;                   /* t_refl was last written by the compaction of such a view alone: 0 in every pixel */
+static int rblur_zero;                  /* t_rblur was last written by the blur of that t_refl: 0 in every pixel too */
 
 /*
  * TASK59 slice 2b: the reflections' 3 x 3 blur (rm_rtwdenoise.metal),
@@ -1395,6 +1396,7 @@ rmb_rtw_blur(id<MTLCommandBuffer> cmd, id<MTLTexture> depth, NSUInteger w, NSUIn
 		d.storageMode = MTLStorageModePrivate;
 		d.usage = MTLTextureUsageShaderRead | MTLTextureUsageShaderWrite;
 		RMB_RTW_SET(t_rblur, [rmb_device newTextureWithDescriptor:d]);
+		rblur_zero = 0;
 
 		if (!t_rblur)
 		{
@@ -1410,6 +1412,13 @@ rmb_rtw_blur(id<MTLCommandBuffer> cmd, id<MTLTexture> depth, NSUInteger w, NSUIn
 				(unsigned long)h, (unsigned long)t_rblur.allocatedSize);
 	}
 
+	/* TASK420: the blur of a reflection that is 0 in every pixel writes its 0s; they are there (rm_rtw_denoise) */
+	if (refl_zero && rblur_zero)
+	{
+		return 1;
+	}
+
+	rblur_zero = 0;
 	ce = rmb_lap_compute(cmd, nil);
 
 	if (!ce)
@@ -1417,6 +1426,7 @@ rmb_rtw_blur(id<MTLCommandBuffer> cmd, id<MTLTexture> depth, NSUInteger w, NSUIn
 		return 0;
 	}
 
+	rblur_zero = refl_zero;
 	memcpy(rv.inv, view.inv, sizeof(rv.inv));
 	memcpy(rv.vp, view.vp, sizeof(rv.vp));
 	memcpy(rv.eye, view.eye, sizeof(rv.eye));
