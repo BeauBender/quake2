@@ -2890,7 +2890,8 @@ TEST(a_static_build_leaves_the_saved_renderer)
 /* TASK382: every setting that only the OpenGL renderers, the layer that ran one on Metal and the software renderer
    registered, each with a value that is not its default. The names are those of the tag last-four-renderers: what
      git grep -hE 'Cvar_Get ?\( ?"' last-four-renderers -- src/client/refresh/gl1 src/client/refresh/gl3 src/client/refresh/soft
-   finds outside a comment and no file in src registers now, which the test looks up. */
+   finds outside a comment and no file in src registers now, which the test looks up. TASK410: and those that only the
+   search for settings read, which it registered itself but for the last, the renderer's. */
 static const char *const gs_gone[][2] = {
 	{ "gl_drawbuffer", "GL_FRONT" }, { "gl_finish", "1" }, { "gl_nobind", "1" }, { "gl_showbbox", "1" },
 	{ "gl_showtris", "1" }, { "gl1_multitexture", "0" }, { "gl1_picmip", "2" }, { "gl1_round_down", "0" },
@@ -2904,7 +2905,9 @@ static const char *const gs_gone[][2] = {
 	{ "sw_colorlight", "1" }, { "sw_custom_particles", "1" }, { "sw_drawflat", "1" }, { "sw_draworder", "1" },
 	{ "sw_gunzposition", "9" }, { "sw_mipcap", "1" }, { "sw_mipscale", "0" }, { "sw_overbrightbits", "0" },
 	{ "sw_partialrefresh", "1" }, { "sw_polymodelstats", "1" }, { "sw_stipplealpha", "1" },
-	{ "sw_surfcacheoverride", "1" }, { "sw_texture_filtering", "1" }, { "sw_waterwarp", "0" }
+	{ "sw_surfcacheoverride", "1" }, { "sw_texture_filtering", "1" }, { "sw_waterwarp", "0" },
+	{ "optimize_rank", "hdr rt" }, { "optimize_target", "90" }, { "optimize_stat", "mean" }, { "optimize_rounds", "5" },
+	{ "optimize_seconds", "120" }, { "optimize_warmup", "1" }, { "metal_rt_cost", "shadows=1.000" }
 };
 
 /* the same with none of them: two starts, whose text and config.cfg are what the starts with them are compared with */

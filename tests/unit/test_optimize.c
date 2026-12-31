@@ -655,7 +655,7 @@ static const char *const speed_free[][2] = {
 	{ "vid_gamma gl1_overbrightbits gl1_minlight r_modulate r_hdr_peak r_hdr_headroom", "colours, the same work" },
 	{ "r_lerpmodels r_farsee r_lightlevel r_rt_ao_seed", "the same picture's work: a blend, the far plane, a number, a seed" },
 	{ "r_rt_sun_sky metal_view_size metal_rate_start", "the renderer's own answers, and where its rate report starts" },
-	{ "metal_rt_cost metal_presented metal_gpu_busy", "its counts: a server's line that writes one ends the run" },
+	{ "metal_presented metal_gpu_busy", "its counts: a server's line that writes one ends the run" },
 	{ "r_rt_available r_metalfx_modes r_gpu optimize_state", "refused from a server" },
 	/* the client's */
 	{ "timedemo", "held apart (Opt_Speed)" },
