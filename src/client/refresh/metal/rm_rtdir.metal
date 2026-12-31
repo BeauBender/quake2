@@ -347,7 +347,8 @@ rm_rtdir_dyn(constant rm_rtdir_view &v, float3 p, float3 n, float3 o, instance_a
  * traced strongest first (mtl_rtdir_keep_rank, TASK188 slice 3), the first
  * MTL_RTDIR_MAX_TRACED whose shadow ray reaches the point (mtl_rtdir_walk)
  * are summed, each one's contribution times its colour and style, so an
- * occluded light takes no place; under r_rt_direct_show 3 no ray is
+ * occluded light takes no place; the walk ends earlier when the candidates
+ * left cannot add a visible step (mtl_rtdir_rest_dark, TASK419); under r_rt_direct_show 3 no ray is
  * traced and the first MTL_RTDIR_MAX_TRACED are. At most
  * MTL_RTDIR_MAX_RAYS rays a pixel; past the bound a pixel is capped
  * (mtl_rtdir_capped). TASK188 slice 3b adds the frame's dynamic lights
@@ -369,6 +370,7 @@ rm_rtdir_direct(constant rm_rtdir_view &v, float3 p, float3 n, constant packed_f
 	const float3 o = p + n * mtl_rtao_bias(distance(p, v.eye.xyz), v.bias_k);
 	mtl_rtdir_keep_t k;
 	float3 raw = float3(0.0f);
+	float rest, found = 0.0f;
 	uint seen = 0u;
 
 	k.n = 0u;
@@ -416,9 +418,14 @@ rm_rtdir_direct(constant rm_rtdir_view &v, float3 p, float3 n, constant packed_f
 
 	mtl_rtdir_keep_rank(&k);
 
-	for (uint j = 0; mtl_rtdir_walk(j, k.n, seen); j++)
+	/* TASK419: what the candidates not yet traced can still add, and what the traced ones did */
+	rest = mtl_rtdir_keep_sum(&k);
+
+	for (uint j = 0; mtl_rtdir_walk(j, k.n, seen) && !mtl_rtdir_rest_dark(rest, found, v.exposure); j++)
 	{
 		const rm_rtdir_light l = lights[k.i[j]];
+
+		rest -= k.s[j];
 
 		if (v.show != 3u)
 		{
@@ -437,6 +444,7 @@ rm_rtdir_direct(constant rm_rtdir_view &v, float3 p, float3 n, constant packed_f
 
 		seen++;
 		raw += k.s[j] * l.color.rgb * float3(styles[(uint)l.color.w & 255u]);
+		found += k.s[j];
 	}
 
 	t.capped = mtl_rtdir_capped(k.capped, seen);
