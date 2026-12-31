@@ -578,6 +578,7 @@ test_light(void)
 static void
 test_hist(void)
 {
+	const float bad[] = { 2.0e6f, -2.1e6f, NAN, -NAN, INFINITY, -INFINITY, 1.0e30f, -1.0e30f };
 	mtl_rtup_hist_t b;
 	mtl_rtt_px_t r;
 	float sum;
@@ -610,9 +611,23 @@ test_hist(void)
 	CHECK(!b.on && (b.x == 6));
 	b = mtl_rtup_hist(0, 0, -3.0f, 0.0f, 3u);                 /* off the left side: the taps' own range test refuses it */
 	CHECK(!b.on && (b.x == -1));
-	CHECK(!mtl_rtup_hist(5, 7, NAN, 0.0f, 2u).on);
-	CHECK(!mtl_rtup_hist(5, 7, 0.0f, INFINITY, 2u).on);
-	CHECK(!mtl_rtup_hist(5, 7, 1.0e30f, 0.0f, 2u).on);
+
+	/*
+	 * a vector that is not finite, or too long for the casts, on either
+	 * axis: the whole answer is 0, so nothing of the vector is left in it
+	 * (without the guard on is 0 for a NaN too, but the place is a NaN)
+	 */
+	for (i = 0; i < (int)(sizeof(bad) / sizeof(bad[0])); i++)
+	{
+		b = mtl_rtup_hist(5, 7, bad[i], 0.0f, 2u);
+		CHECK(!b.on && (b.x == 0) && (b.y == 0) && (b.fx == 0.0f) && (b.fy == 0.0f));
+		b = mtl_rtup_hist(5, 7, 0.0f, bad[i], 2u);
+		CHECK(!b.on && (b.x == 0) && (b.y == 0) && (b.fx == 0.0f) && (b.fy == 0.0f));
+	}
+
+	/* the longest that is taken: a point short of 1.0e6 traced pixels, on both sides of 0 */
+	b = mtl_rtup_hist(0, 0, 999999.5f, -999999.5f, 1u);
+	CHECK(b.on && (b.x == 999999) && (b.y == -1000000) && (b.fx == 0.5f) && (b.fy == 0.5f));
 
 	/* the tap with the most weight is RT7's nearest pixel */
 	for (i = 0; i < 400; i++)

@@ -295,8 +295,9 @@ mtl_rtup_reproject(unsigned x, unsigned y, float mx, float my, unsigned d, unsig
  * pixel's own surface. A point within MTL_RTUP_HIST_NEAR of a traced
  * pixel's centre on both axes has on 0: the nearest pixel alone is the
  * history, as it is at the render size, so a view that stands still reads
- * each pixel's own history and nothing else. A vector that is not finite
- * has on 0 too.
+ * each pixel's own history and nothing else. A vector that is not finite,
+ * or that names a point MTL_RTUP_HIST_MOST traced pixels off or more, has
+ * on 0 too, and the rest of the answer is 0 with it.
  *
  * mtl_rtup_surface: what the history keeps in the place of the material
  * id, so that RT7's test of the material tells two surfaces of one
@@ -306,6 +307,7 @@ mtl_rtup_reproject(unsigned x, unsigned y, float mx, float my, unsigned d, unsig
  * is below 2^23 and a float holds it. mtl_rtup_surface_mat: its material.
  */
 #define MTL_RTUP_HIST_NEAR 0.0625f
+#define MTL_RTUP_HIST_MOST 1.0e6f       /* a point this far from 0 on an axis, in traced pixels, is no point */
 
 typedef struct
 {
@@ -319,6 +321,7 @@ mtl_rtup_hist(unsigned x, unsigned y, float mx, float my, unsigned d)
 {
 	const float k = (d > 1u) ? (float)d : 1.0f;
 	const float gx = (float)x + mx / k, gy = (float)y + my / k;
+	const unsigned most = MTL_RTT_BITS(MTL_RTUP_HIST_MOST);
 	mtl_rtup_hist_t b;
 
 	b.on = 0;
@@ -327,8 +330,8 @@ mtl_rtup_hist(unsigned x, unsigned y, float mx, float my, unsigned d)
 	b.fx = 0.0f;
 	b.fy = 0.0f;
 
-	/* written so that a NaN fails; the bound keeps the casts defined */
-	if (!((gx > -1.0e6f) && (gx < 1.0e6f) && (gy > -1.0e6f) && (gy < 1.0e6f)))
+	/* a NaN fails (an integer test of the pattern without its sign, see MTL_RTT_BITS); the bound keeps the casts defined */
+	if (((MTL_RTT_BITS(gx) & ~MTL_RTT_SIGN) >= most) || ((MTL_RTT_BITS(gy) & ~MTL_RTT_SIGN) >= most))
 	{
 		return b;
 	}
