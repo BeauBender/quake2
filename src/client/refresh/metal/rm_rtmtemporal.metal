@@ -72,6 +72,7 @@ rm_rtm_temporal(depth2d<float, access::read> depth [[texture(0)]],
 		device const uchar *tmat [[buffer(4)]],
 		constant uint &ntris [[buffer(5)]],
 		device atomic_uint *counts [[buffer(6)]],
+		device const uint *grid [[buffer(7)]],
 		device const rm_rtdir_light *lights [[buffer(9)]],
 		constant rm_rtdir_dlight *dl [[buffer(10)]],
 		device const uint *self [[buffer(11)]],
@@ -113,7 +114,7 @@ rm_rtm_temporal(depth2d<float, access::read> depth [[texture(0)]],
 		const float3 n = normalize(nn.xyz * 2.0f - 1.0f);
 
 		/* the world's terms at the model's point and normal, as rm_rtm_trace's */
-		const float3 raw = rm_rtdir_direct(v, pt, n, styles, ias, inst, tmat, ntris, lights, dl, self, t);
+		const float3 raw = rm_rtdir_direct(v, pt, n, styles, ias, inst, tmat, ntris, lights, grid, dl, self, t);
 		const float3 open = rm_rtdir_open(v, px, pt, n, ias, inst, tmat, ntris, tile, t);
 		const float3 bounce = rm_rtdir_bounce(v, px, pt, n, ias, inst, tmat, ntris, tile, atlas, verts, idx, g, brec, t);
 		const float4 l = rm_rtdir_out_open(rm_rtdir_out(raw, v.exposure, v.sun.w), open + bounce, v.show, v.sun.w);

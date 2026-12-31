@@ -26,6 +26,7 @@
 
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "header/rm_rtdir.h"
@@ -1019,4 +1020,237 @@ rm_rtdir_emit_format(const char *map, const rm_rtdir_emitpack_t *p, char *buf, s
 			"%ld shapeless, %ld below qrad3's direct light, %ld of an unread texture, %ld past the cap of %d left out, "
 			"%ld held to the intensity cap)", map ? map : "?", p->kept, p->bmodel, p->shapeless, p->dim, p->unread,
 			p->over, RM_RTDIR_MAX_EMITTERS, p->clamped), buf, len);
+}
+
+/* ---- the lights by world cell (TASK414) ------------------------------------------------- */
+
+/* a light's reach with its margin, 0 for one the kernel's test never passes */
+static double
+rm_rtdir_grid_reach(const rm_rtdir_light_t *l)
+{
+	const double i = (double)l->pos[3];
+	double r;
+
+	if (!(i > 0.0) || !isfinite(l->pos[0]) || !isfinite(l->pos[1]) || !isfinite(l->pos[2]))
+	{
+		return 0.0;
+	}
+
+	/* rm_rtdir_pack keeps no such light; the kernel's test would pass it everywhere */
+	if (!isfinite(i))
+	{
+		return 1e30;
+	}
+
+	r = (l->spot[3] == MTL_RTDIR_EMITTER) ? sqrt(i / (double)MTL_RTDIR_EMIT_CUT) : i;
+	return r * 1.001 + 0.25;
+}
+
+/* the cells along one axis that [lo, hi] meets, held to 0 .. n - 1; 0 when it meets none */
+static int
+rm_rtdir_grid_span(double lo, double hi, double org, double cell, unsigned n, unsigned *a, unsigned *b)
+{
+	const double fa = floor((lo - org) / cell), fb = floor((hi - org) / cell);
+
+	if (!(fb >= 0.0) || !(fa < (double)n))
+	{
+		return 0;
+	}
+
+	*a = (fa > 0.0) ? (unsigned)fa : 0u;
+	*b = (fb < (double)(n - 1u)) ? (unsigned)fb : n - 1u;
+	return 1;
+}
+
+/* the square of the distance from c to the nearest point of [lo, lo + cell] */
+static double
+rm_rtdir_grid_gap2(double c, double lo, double cell)
+{
+	const double d = (c < lo) ? lo - c : ((c > lo + cell) ? c - (lo + cell) : 0.0);
+
+	return d * d;
+}
+
+/*
+ * One pass over the lights and the cells each can reach: count[c] grows
+ * by one a light (out NULL), or the light's index is written at out[count[c]++].
+ * Returns the lights listed, or max + 1 as soon as they pass max.
+ */
+static unsigned long
+rm_rtdir_grid_pass(const rm_rtdir_light_t *l, long n, const double *org, double cell, const unsigned *dim,
+		unsigned *count, unsigned *out, unsigned long max)
+{
+	unsigned long refs = 0;
+	long i;
+
+	for (i = 0; i < n; i++)
+	{
+		const double r = rm_rtdir_grid_reach(&l[i]);
+		unsigned a[3], b[3], x, y, z;
+
+		if (!(r > 0.0) || !rm_rtdir_grid_span(l[i].pos[0] - r, l[i].pos[0] + r, org[0], cell, dim[0], &a[0], &b[0]) ||
+			!rm_rtdir_grid_span(l[i].pos[1] - r, l[i].pos[1] + r, org[1], cell, dim[1], &a[1], &b[1]) ||
+			!rm_rtdir_grid_span(l[i].pos[2] - r, l[i].pos[2] + r, org[2], cell, dim[2], &a[2], &b[2]))
+		{
+			continue;
+		}
+
+		for (z = a[2]; z <= b[2]; z++)
+		{
+			const double dz = rm_rtdir_grid_gap2(l[i].pos[2], org[2] + z * cell, cell);
+
+			for (y = a[1]; y <= b[1]; y++)
+			{
+				const double dy = dz + rm_rtdir_grid_gap2(l[i].pos[1], org[1] + y * cell, cell);
+
+				for (x = a[0]; x <= b[0]; x++)
+				{
+					const unsigned c = x + dim[0] * (y + dim[1] * z);
+
+					if (dy + rm_rtdir_grid_gap2(l[i].pos[0], org[0] + x * cell, cell) > r * r)
+					{
+						continue;
+					}
+
+					if (out)
+					{
+						out[count[c]] = (unsigned)i;
+					}
+
+					count[c]++;
+
+					if (++refs > max)
+					{
+						return refs;
+					}
+				}
+			}
+		}
+	}
+
+	return refs;
+}
+
+unsigned *
+rm_rtdir_grid_build(const rm_rtdir_light_t *l, long n, unsigned long *words)
+{
+	double lo[3] = { 0.0, 0.0, 0.0 }, hi[3] = { 0.0, 0.0, 0.0 }, org[3], cell = RM_RTDIR_GRID_CELL;
+	unsigned dim[3] = { 1u, 1u, 1u }, *count, *out;
+	unsigned long cells, refs, at, total;
+	float forg[3], inv;
+	int any = 0, a;
+	long i;
+
+	if (!words || (n < 0) || (n > RM_RTDIR_MAX_UPLOAD) || ((n > 0) && !l))
+	{
+		return NULL;
+	}
+
+	/* the box of every reach, held to the bound: what lies outside it is the last cell's */
+	for (i = 0; i < n; i++)
+	{
+		const double r = rm_rtdir_grid_reach(&l[i]);
+
+		for (a = 0; (r > 0.0) && (a < 3); a++)
+		{
+			const double c = (double)l[i].pos[a];
+			const double p = (c - r < -RM_RTDIR_GRID_BOUND) ? -RM_RTDIR_GRID_BOUND : c - r;
+			const double q = (c + r > RM_RTDIR_GRID_BOUND) ? RM_RTDIR_GRID_BOUND : c + r;
+
+			if (!(p < q))
+			{
+				continue;
+			}
+
+			lo[a] = (!any || (p < lo[a])) ? p : lo[a];
+			hi[a] = (!any || (q > hi[a])) ? q : hi[a];
+		}
+
+		any = any || (r > 0.0);
+	}
+
+	/* the origin is the float the kernel reads */
+	for (a = 0; a < 3; a++)
+	{
+		forg[a] = (float)lo[a];
+		org[a] = (double)forg[a];
+	}
+
+	for (;; cell *= 2.0)
+	{
+		cells = 1;
+
+		for (a = 0; a < 3; a++)
+		{
+			const double d = ceil((hi[a] - org[a]) / cell);
+
+			dim[a] = (d > (double)RM_RTDIR_GRID_AXIS) ? 0u : ((d >= 1.0) ? (unsigned)d : 1u);
+			cells *= dim[a];
+		}
+
+		if (!cells || (cells > RM_RTDIR_GRID_CELLS))
+		{
+			continue;
+		}
+
+		count = calloc(cells + 2, sizeof(*count));
+
+		if (!count)
+		{
+			return NULL;
+		}
+
+		refs = rm_rtdir_grid_pass(l, n, org, cell, dim, count, NULL, RM_RTDIR_GRID_REFS);
+
+		/* one cell holds at most every light, which is within the bound */
+		if ((refs <= RM_RTDIR_GRID_REFS) || (cells == 1))
+		{
+			break;
+		}
+
+		free(count);
+	}
+
+	total = MTL_RTDIR_GRID_HEAD + cells + 2 + refs + (unsigned long)n;
+	out = malloc(total * sizeof(*out));
+
+	if (!out)
+	{
+		free(count);
+		return NULL;
+	}
+
+	inv = (float)(1.0 / cell);
+	memcpy(&out[0], forg, sizeof(forg));
+	memcpy(&out[3], &inv, sizeof(inv));
+	out[4] = dim[0];
+	out[5] = dim[1];
+	out[6] = dim[2];
+	out[7] = 0u;
+
+	/* each cell's first word, then the count becomes the cell's cursor for the second pass */
+	at = MTL_RTDIR_GRID_HEAD + cells + 2;
+
+	for (i = 0; (unsigned long)i < cells; i++)
+	{
+		const unsigned c = count[i];
+
+		out[MTL_RTDIR_GRID_HEAD + i] = (unsigned)at;
+		count[i] = (unsigned)at;
+		at += c;
+	}
+
+	/* the cell of every light, and the end of it */
+	out[MTL_RTDIR_GRID_HEAD + cells] = (unsigned)at;
+	out[MTL_RTDIR_GRID_HEAD + cells + 1] = (unsigned)(at + (unsigned long)n);
+	rm_rtdir_grid_pass(l, n, org, cell, dim, count, out, RM_RTDIR_GRID_REFS);
+
+	for (i = 0; i < n; i++)
+	{
+		out[at + i] = (unsigned)i;
+	}
+
+	free(count);
+	*words = total;
+	return out;
 }

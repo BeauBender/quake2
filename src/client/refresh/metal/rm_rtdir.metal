@@ -363,8 +363,8 @@ rm_rtdir_dyn(constant rm_rtdir_view &v, float3 p, float3 n, float3 o, instance_a
 static float3
 rm_rtdir_direct(constant rm_rtdir_view &v, float3 p, float3 n, constant packed_float3 *styles,
 		instance_acceleration_structure ias, device const uint *inst, device const uchar *tmat, uint ntris,
-		device const rm_rtdir_light *lights, constant rm_rtdir_dlight *dl, device const uint *self,
-		thread rm_rtdir_tally &t)
+		device const rm_rtdir_light *lights, device const uint *grid, constant rm_rtdir_dlight *dl,
+		device const uint *self, thread rm_rtdir_tally &t)
 {
 	const float3 o = p + n * mtl_rtao_bias(distance(p, v.eye.xyz), v.bias_k);
 	mtl_rtdir_keep_t k;
@@ -374,8 +374,21 @@ rm_rtdir_direct(constant rm_rtdir_view &v, float3 p, float3 n, constant packed_f
 	k.n = 0u;
 	k.capped = 0u;
 
-	for (uint i = 0; i < v.nlights; i++)
+	/* TASK414: the lights of the point's cell, in the buffer's order; a point outside the grid reads the cell of them all */
+	const uint cell = mtl_rtdir_grid_cell(p.x, p.y, p.z, as_type<float>(grid[0]), as_type<float>(grid[1]),
+			as_type<float>(grid[2]), as_type<float>(grid[3]), grid[4], grid[5], grid[6]);
+	const uint cend = grid[MTL_RTDIR_GRID_HEAD + cell + 1u];
+
+	for (uint q = grid[MTL_RTDIR_GRID_HEAD + cell]; q < cend; q++)
 	{
+		const uint i = grid[q];
+
+		/* ascending: past the view's lights there is none */
+		if (!(i < v.nlights))
+		{
+			break;
+		}
+
 		const rm_rtdir_light l = lights[i];
 		const float3 dv = l.pos.xyz - p;
 		const float dist = length(dv);
@@ -754,6 +767,7 @@ rm_rtdir_trace(depth2d<float, access::read> depth [[texture(0)]],
 		device const uchar *tmat [[buffer(4)]],
 		constant uint &ntris [[buffer(5)]],
 		device atomic_uint *counts [[buffer(6)]],
+		device const uint *grid [[buffer(7)]],
 		device const rm_rtdir_light *lights [[buffer(9)]],
 		constant rm_rtdir_dlight *dl [[buffer(10)]],
 		device const uint *self [[buffer(11)]],
@@ -785,7 +799,7 @@ rm_rtdir_trace(depth2d<float, access::read> depth [[texture(0)]],
 
 	/* the traced light, from the lights alone (no texture reaches rm_rtdir_direct) */
 	const float3 raw = world ? rm_rtdir_direct(v, rm_rtdir_position(v, px, d), normalize(nn.xyz * 2.0f - 1.0f), styles, ias,
-			inst, tmat, ntris, lights, dl, self, t) : float3(0.0f);
+			inst, tmat, ntris, lights, grid, dl, self, t) : float3(0.0f);
 
 	/* TASK189: the sky light and the sun, from their rays alone (no texture reaches rm_rtdir_open) */
 	const float3 open = world ? rm_rtdir_open(v, px, rm_rtdir_position(v, px, d), normalize(nn.xyz * 2.0f - 1.0f), ias,

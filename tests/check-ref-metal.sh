@@ -7215,7 +7215,7 @@ rmt_body() { # <file>: rm_rtm_temporal's code, comments and literals blanked, wh
 rmt_lines='const uint f = rm_rtm_px_flags(m, gbl.read(px));
 const float3 pt = rm_rtm_point(v, p, px, d, f, ias, inst, tmat, ntris);
 const float3 n = normalize(nn.xyz * 2.0f - 1.0f);
-const float3 raw = rm_rtdir_direct(v, pt, n, styles, ias, inst, tmat, ntris, lights, dl, self, t);
+const float3 raw = rm_rtdir_direct(v, pt, n, styles, ias, inst, tmat, ntris, lights, grid, dl, self, t);
 const float3 open = rm_rtdir_open(v, px, pt, n, ias, inst, tmat, ntris, tile, t);
 const float3 bounce = rm_rtdir_bounce(v, px, pt, n, ias, inst, tmat, ntris, tile, atlas, verts, idx, g, brec, t);
 const float4 l = rm_rtdir_out_open(rm_rtdir_out(raw, v.exposure, v.sun.w), open + bounce, v.show, v.sun.w);'

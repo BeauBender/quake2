@@ -303,6 +303,39 @@ mtl_rtdir_reach(float intensity, float dist, float stopdot)
 }
 
 /*
+ * TASK414, the lights by world cell (rm_rtdir_grid_build): a buffer of
+ * 32-bit words. Words 0 to 2 are the grid's origin and word 3 the
+ * reciprocal of a cell's edge, all four the bits of a float; words 4 to 6
+ * the cells along x, y and z. From word MTL_RTDIR_GRID_HEAD on, one word
+ * a cell and two more: cell c's lights are the words from the value at
+ * MTL_RTDIR_GRID_HEAD + c up to the one at MTL_RTDIR_GRID_HEAD + c + 1,
+ * each the index of a light in the light buffer, ascending, so a pixel
+ * meets its lights in the buffer's order. The cell after the last
+ * (mtl_rtdir_grid_cell's answer for a point outside the grid) lists every
+ * light.
+ */
+#define MTL_RTDIR_GRID_HEAD 8u
+
+/*
+ * The cell of the point (px, py, pz) in a grid of origin (ox, oy, oz),
+ * reciprocal edge inv and nx x ny x nz cells; nx * ny * nz, the cell of
+ * every light, for a point outside it or one that is not a number.
+ */
+static inline unsigned
+mtl_rtdir_grid_cell(float px, float py, float pz, float ox, float oy, float oz, float inv, unsigned nx, unsigned ny,
+		unsigned nz)
+{
+	const float fx = (px - ox) * inv, fy = (py - oy) * inv, fz = (pz - oz) * inv;
+
+	if (!(fx >= 0.0f) || !(fx < (float)nx) || !(fy >= 0.0f) || !(fy < (float)ny) || !(fz >= 0.0f) || !(fz < (float)nz))
+	{
+		return nx * ny * nz;
+	}
+
+	return (unsigned)fx + nx * ((unsigned)fy + ny * (unsigned)fz);
+}
+
+/*
  * A light of the buffer at a point: mtl_rtdir_emit_scale for an emissive
  * face (stopdot MTL_RTDIR_EMITTER, spotdot then minus the dot of the
  * direction and the face's normal), else mtl_rtdir_scale.
