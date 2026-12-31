@@ -2,10 +2,10 @@
 
 ## Icon, name, version
 
-- **Icon.** A portmanteau, the travelling case that opens in two halves, with light in the gap. `stuff/macos/icon.c` draws it
-  with CoreGraphics from numbers in the file. `make macos-app` compiles that program for the build host, runs it, and makes
-  `AppIcon.icns` from its ten pictures with `iconutil`. No picture is in the repository. At 32 pixels and less the buckles
-  and the seam are left out, because they are only grey there.
+- **Icon.** A numeral II of two halves, one orange and one blue-green, joined in the middle by a bright seam (TASK409; until then
+  it was an open suitcase with light in it). `stuff/macos/icon.c` draws it with CoreGraphics from numbers in the file.
+  `make macos-app` compiles that program for the build host, runs it, and makes `AppIcon.icns` from its seven pictures with
+  `iconutil`. No picture is in the repository.
 - **Name.** The Finder shows an app's file name, so the bundle is now `Portmanbeau Quake II.app`; `CFBundleName` and
   `CFBundleDisplayName` say the same. An app that was built before as `Quake2.app` stays where it is, with what `-portable`
   wrote in it. The bench adapter takes either name, for older revisions, and keeps its copy as `Quake2.app`.

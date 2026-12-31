@@ -8,14 +8,16 @@
  *
  * =======================================================================
  *
- * Draws the icon of the Mac app (TASK394): a portmanteau, the travelling
- * case that opens in two halves, with light coming out of the gap. The
- * drawing was made for this project, from the numbers below and from
- * nothing else.
+ * Draws the icon of the Mac app (TASK409): a numeral II of two halves, one
+ * warm and one cool, joined in the middle by a bright seam. The drawing
+ * was made for this project, from the numbers below and from nothing else.
  *
- * Usage: icon <directory.iconset>, which must exist. It writes the ten
+ * Usage: icon <directory.iconset>, which must exist. It writes the seven
  * PNG files that iconutil makes an .icns from (make macos-app). It needs
  * nothing but the frameworks of macOS.
+ *
+ * There is none of 32 pixels or less: with one, macOS 27 puts the icon in
+ * a grey frame at those sizes; without, it scales a larger one down.
  *
  * =======================================================================
  */
@@ -79,82 +81,95 @@ Shade(CGContextRef c, unsigned top, unsigned bottom)
 	CGGradientRelease(g);
 }
 
-/*
- * One half of the case, seen from the front: x is its left side, and side
- * is 1 for the right half, whose hinge is at the left.
- */
+/* One half of the numeral as a path: side is 1 for the right half. */
 static void
-Half(CGContextRef c, CGFloat x, int side, int small)
+Half(CGContextRef c, int side)
 {
-	const CGFloat w = 246, y = 262, h = 420;
-	const CGFloat strap = x + (side ? w - 128 : 66), outer = x + (side ? w - 50 : -6);
+	/* the left half, from the middle at the top round to the middle; r rounds a corner */
+	static const struct { CGFloat x, y, r; } at[] = {
+		{512, 774, 0}, {236, 774, 26}, {236, 654, 26}, {312, 654, 0}, {312, 370, 0}, {236, 370, 26},
+		{236, 250, 26}, {512, 250, 0}, {512, 370, 0}, {440, 370, 0}, {440, 654, 0}, {512, 654, 0}
+	};
+	const int n = sizeof(at) / sizeof(at[0]);
 	int i;
 
-	Round(c, x, y, w, h, 44);
-	Shade(c, 0xb5623a, 0x6e3018);
+	CGContextMoveToPoint(c, at[0].x, at[0].y);
 
-	/* a seam near the edge */
-	if (!small)
+	for (i = 1; i < n; i++)
 	{
-		Fill(c, 0xf0b088, 0.55);
-		CGContextSetLineWidth(c, 5);
-		Round(c, x + 18, y + 18, w - 36, h - 36, 30);
-		CGContextStrokePath(c);
+		const int next = (i + 1) % n;
+		const CGFloat x = side ? UNITS - at[i].x : at[i].x;
+
+		CGContextAddArcToPoint(c, x, at[i].y, side ? UNITS - at[next].x : at[next].x, at[next].y, at[i].r);
 	}
 
-	/* the strap, with a buckle */
-	Fill(c, 0x3d1a10, 1);
-	CGContextFillRect(c, CGRectMake(strap, y, 62, h));
-
-	if (!small)
-	{
-		Round(c, strap - 13, y + 250, 88, 78, 14);
-		Shade(c, 0xf2d694, 0xb08a3c);
-		Fill(c, 0x3d1a10, 1);
-		Round(c, strap + 9, y + 270, 44, 38, 6);
-		CGContextFillPath(c);
-	}
-
-	/* the metal corners, at the outer side */
-	for (i = 0; i < 2; i++)
-	{
-		Round(c, outer, y + (i ? h - 86 : -8), 56, 94, 22);
-		Shade(c, 0xf2d694, 0xb08a3c);
-	}
+	CGContextClosePath(c);
 }
 
-/* small: 32 pixels or less, where thin lines are only grey */
+/* A thin light line inside the edge of the path that Half or Round sets. */
 static void
-DrawIcon(CGContextRef c, int small)
+Edge(CGContextRef c, CGFloat alpha)
 {
-	CGGradientRef g;
+	CGPathRef p = CGContextCopyPath(c);
+
+	CGContextSaveGState(c);
+	CGContextClip(c);
+	CGContextAddPath(c, p);
+	Fill(c, 0xffffff, alpha);
+	CGContextSetLineWidth(c, 10);
+	CGContextStrokePath(c);
+	CGContextRestoreGState(c);
+	CGPathRelease(p);
+}
+
+/* A round light that fades out at r. */
+static void
+Glow(CGContextRef c, CGFloat x, CGFloat y, CGFloat r)
+{
+	CGGradientRef g = Gradient(0xffd27a, 0.55, 0xffd27a, 0);
+
+	CGContextDrawRadialGradient(c, g, CGPointMake(x, y), 0, CGPointMake(x, y), r, 0);
+	CGGradientRelease(g);
+}
+
+static void
+DrawIcon(CGContextRef c)
+{
+	const CGFloat light[4] = {1, 0xf3 / 255.0, 0xcf / 255.0, 0.9};
+	CGColorRef color;
+	int i;
 
 	/* the ground, where macOS has it: 824 units in 1024 */
 	Round(c, 100, 100, 824, 824, 185);
-	CGContextSaveGState(c);
+	Shade(c, 0x2b323b, 0x0b0e12);
+	Round(c, 100, 100, 824, 824, 185);
+	Edge(c, 0.1);
+	Round(c, 100, 100, 824, 824, 185);
 	CGContextClip(c);
-	g = Gradient(0x2f6f86, 1, 0x0d2230, 1);
-	CGContextDrawLinearGradient(c, g, CGPointMake(0, 924), CGPointMake(0, 100), 0);
-	CGGradientRelease(g);
 
-	/* the light, on the ground behind the case and up out of the gap */
-	g = Gradient(0xffd98a, 0.95, 0xffb040, 0);
-	CGContextDrawRadialGradient(c, g, CGPointMake(512, 500), 40, CGPointMake(512, 500), 400, 0);
-	CGGradientRelease(g);
-	CGContextRestoreGState(c);
+	/* the light of the two joints, on the ground */
+	Glow(c, 512, 310, 250);
+	Glow(c, 512, 714, 250);
 
-	/* the handle, one bow for each half */
-	Fill(c, 0x3d1a10, 1);
-	CGContextSetLineWidth(c, small ? 56 : 40);
-	Round(c, 392, 640, 240, 130, 52);
-	CGContextStrokePath(c);
+	for (i = 0; i < 2; i++)
+	{
+		Half(c, i);
+		Shade(c, i ? 0x5fe3dc : 0xffa04d, i ? 0x15698c : 0xc93a16);
+		Half(c, i);
+		Edge(c, 0.22);
+	}
 
-	/* what is in the case: light */
-	Round(c, 430, 276, 164, 392, 20);
-	Shade(c, 0xfffbe8, 0xffc24a);
+	/* the seam, at the bottom and at the top; a shadow is measured in pixels */
+	color = CGColorCreate(space, light);
+	CGContextSetShadowWithColor(c, CGSizeZero, 40 * CGContextGetCTM(c).a, color);
+	CGColorRelease(color);
+	Fill(c, 0xfff3cf, 1);
 
-	Half(c, small ? 216 : 228, 0, small);
-	Half(c, small ? 562 : 550, 1, small);
+	for (i = 0; i < 2; i++)
+	{
+		Round(c, 501, i ? 654 : 250, 22, 120, 4);
+		CGContextFillPath(c);
+	}
 }
 
 static int
@@ -175,7 +190,7 @@ WritePng(const char *dir, const char *name, int size)
 	}
 
 	CGContextScaleCTM(c, (CGFloat)size / UNITS, (CGFloat)size / UNITS);
-	DrawIcon(c, size <= 32);
+	DrawIcon(c);
 	image = CGBitmapContextCreateImage(c);
 	url = CFURLCreateFromFileSystemRepresentation(NULL, (const UInt8 *)path, n, false);
 	to = url ? CGImageDestinationCreateWithURL(url, CFSTR("public.png"), 1, NULL) : NULL;
@@ -199,8 +214,8 @@ int
 main(int argc, char **argv)
 {
 	static const struct { const char *name; int size; } files[] = {
-		{"16x16", 16}, {"16x16@2x", 32}, {"32x32", 32}, {"32x32@2x", 64}, {"128x128", 128},
-		{"128x128@2x", 256}, {"256x256", 256}, {"256x256@2x", 512}, {"512x512", 512}, {"512x512@2x", 1024}
+		{"32x32@2x", 64}, {"128x128", 128}, {"128x128@2x", 256}, {"256x256", 256},
+		{"256x256@2x", 512}, {"512x512", 512}, {"512x512@2x", 1024}
 	};
 	size_t i;
 
