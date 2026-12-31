@@ -977,7 +977,7 @@ TEST(optimize_speed_the_demo_loop_goes_on)
 
 /* ---- the preset in use, with a stand-in for the menu ---- */
 
-static int use_preset, use_look, use_hdr, changes, change_look, change_hdr;
+static int use_preset, use_look, use_hdr, changes, change_look;
 
 static void
 InUse(int *preset, int *look, int *hdr)
@@ -989,7 +989,7 @@ InUse(int *preset, int *look, int *hdr)
 
 /* as the menu does it: the settings are the player's, and in force, and no line of a server's runs */
 static void
-Change(int preset, int was, int look, int hdr)
+Change(int preset, int was, int look)
 {
 	changes++;
 	T_EQ_INT(was, use_look);
@@ -998,7 +998,6 @@ Change(int preset, int was, int look, int hdr)
 	T_CHECK(!Cbuf_ExecutingServerText());
 	T_EQ_STR(Cvar_VariableString("viewsize"), "70");
 	change_look = look;
-	change_hdr = hdr;
 	Cvar_SetByPlayer("r_presentation", (look <= R_HALF) ? "3" : "0");
 }
 
@@ -1011,7 +1010,7 @@ SpeedWith(int preset, int look, int hdr)
 	use_look = look;
 	use_hdr = hdr;
 	changes = 0;
-	change_look = change_hdr = -1;
+	change_look = -1;
 	Cmd_ExecuteString("optimize speed");
 	T_REQUIRE(Optimize_Running());
 }
@@ -1228,7 +1227,6 @@ TEST(optimize_speed_times_quality_with_hdr)
 	T_CHECK(fabs(SpeedMs(E_FULL, 1) - VidRules_GfxTime(E_FULL, TWO_ROUNDS, 2622, 1206, 1)) < 0.05);
 	T_CHECK(SpeedMs(E_FULL, 0) < 0);
 	T_EQ_INT(change_look, E_FULL);
-	T_EQ_INT(change_hdr, 1);
 	SpeedRestore();
 }
 

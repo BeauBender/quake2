@@ -10757,7 +10757,8 @@ TEST(gfxtimed_the_preset_in_use_and_back)
 
 /* Quality in use without the HDR that this display shows, for it was picked on another one: it is timed with HDR, so nothing
    that was timed is what it draws. It stays, HDR stays off, its line goes on to say that Enter fits it, and the times are saved.
-   The same where HDR is on, or off, by a server's word alone. Where the player has it on, the preset is in use as always */
+   The same where HDR is on, or off, by a server's word alone. Where the player has it on, the preset is in use as always, and
+   what the save says of HDR stays too */
 TEST(gfxtimed_quality_without_hdr_stays_without)
 {
 	static const struct { const char *own, *servers; int in_use; } ways[] = { { "0", NULL, 0 }, { "0", "1", 0 }, { "1", "0", 0 },
@@ -10799,7 +10800,9 @@ TEST(gfxtimed_quality_without_hdr_stays_without)
 		if (ways[way].in_use)
 		{
 			T_CHECK(look != 4);
-			T_EQ_INT(gs_word_hdr(), 1);
+			T_EQ_INT(gs_word_hdr(), 0);
+			T_EQ_STR(Cvar_VariableString("r_hdr"), "1");
+			T_EQ_STR(gs_saved("r_hdr"), "1");
 		}
 		else
 		{
@@ -10820,6 +10823,48 @@ TEST(gfxtimed_quality_without_hdr_stays_without)
 		if (t_failures() != fails)
 		{
 			printf("  way %d, %.2f\n", way, speed);
+		}
+	}
+	gs_headroom("-1");
+}
+
+/* HDR is the player's where the display does not show it: Quality picked with it on one that does, and measured after the window
+   has moved to one that does not, gets another look there, and nothing else changes: r_hdr stays on, in force and in
+   config.cfg, and so does what the save says of it. Back on the first display Quality is in use with HDR as before */
+TEST(gfxtimed_hdr_stays_on_a_display_without_it)
+{
+	for (int fast = 0; fast < 2; fast++)
+	{
+		const int fails = t_failures();
+		int look, p, hdr;
+
+		gs_headroom("4");
+		gs_use(VIDGFX_QUALITY);
+		T_EQ_STR(Cvar_VariableString("r_hdr"), "1");
+		T_EQ_INT(gs_word_hdr(), 1);
+		gs_headroom("1");
+		T_EQ_INT(GfxInForce(&look), VIDGFX_QUALITY);
+		gs_line(false, "optimize speed\n");
+		gs_rounds(fast ? GS_FASTER : GS_SLOWER, TO_THE_END);
+		gs_frame();
+		gs_frame();
+		T_EQ_INT(Optimize_SpeedLast()->change, fast ? 1 : -1);
+		for (int back = 0; back < 2; back++)
+		{
+			T_EQ_INT(GfxInForce(&look), VIDGFX_QUALITY);
+			T_EQ_INT(look, fast ? 3 : 5);
+			T_EQ_STR(Cvar_VariableString("r_hdr"), "1");
+			T_EQ_STR(gs_saved("r_hdr"), "1");
+			T_EQ_INT(gs_word_hdr(), 1);
+			VID_MenuGfxInUse(&p, &look, &hdr);
+			T_EQ_INT(p, VIDGFX_QUALITY);
+			T_EQ_INT(hdr, back);
+			gs_headroom("4");
+		}
+		gs_used();
+		if (t_failures() != fails)
+		{
+			printf("  fast %d\n", fast);
 		}
 	}
 	gs_headroom("-1");
@@ -10949,7 +10994,7 @@ TEST(gfxtimed_what_waits_on_an_open_page_waits_on)
 	gs_step(GS_HDR, 1);
 	T_EQ_STR(Cvar_VariableString("r_hdr"), "1");
 	T_EQ_INT(gs_now(), VIDGFX_QUALITY);
-	VID_MenuGfxChange(VIDGFX_QUALITY, 4, 5, 1);
+	VID_MenuGfxChange(VIDGFX_QUALITY, 4, 5);
 	T_EQ_INT(GfxInForce(&look), VIDGFX_QUALITY);
 	T_EQ_INT(look, 5);
 	T_EQ_INT(GfxChosen(), VIDGFX_BALANCED);
@@ -11040,7 +11085,8 @@ TEST(gfxtimed_what_the_look_left_alone_stays)
 {
 	static const struct { const char *cvar; int preset; const char *before, *after, *set, *back; int then; } rows[] = {
 		{ "r_hdr", VIDGFX_QUALITY, "0", "0", "1", "1", VIDGFX_QUALITY },
-		{ "r_hdr", VIDGFX_QUALITY, "1", "0", NULL, "1", VIDGFX_QUALITY },	/* the player's own, that the look was written over */
+		{ "r_hdr", VIDGFX_QUALITY, "1", "1", NULL, "1", VIDGFX_QUALITY },
+		{ "r_hdr", VIDGFX_QUALITY, "1", "1", "0", "0", VIDGFX_QUALITY },
 		{ "r_rt_denoiser", VIDGFX_BALANCED, "1", "1", "2", "2", VIDGFX_CUSTOM },	/* the look from before has it at 1 */
 		{ "r_rt_denoiser", VIDGFX_BALANCED, "1", "1", NULL, "1", VIDGFX_BALANCED } };
 

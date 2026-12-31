@@ -3179,7 +3179,7 @@ GfxWrite(int i, const char *v, qboolean again)
 }
 
 /* look look of preset p, with HDR on or off, is written over what is there, but for the rows that s_gfx_own keeps: true when
-   it needs a restart */
+   it needs a restart. VIDGFX_HDR_ANY: a measurement's, which leaves r_hdr, and what the save says of HDR, as they were */
 static qboolean
 GfxPut(int p, int look, int hdr)
 {
@@ -3191,7 +3191,7 @@ GfxPut(int p, int look, int hdr)
 		Q_strlcpy(s_gfx_try.save, Cvar_VariableString(VIDGFX_SAVED_CVAR), sizeof(s_gfx_try.save));
 		s_gfx_try.found = s_gfx_found;
 	}
-	GfxSave(p, look, hdr);
+	GfxSave(p, look, (hdr == VIDGFX_HDR_ANY) ? s_gfx_was.hdr : hdr);
 	s_gfx_found = p;
 	for (int i = 0; i < VidRules_GfxNum(); i++)
 	{
@@ -3285,13 +3285,14 @@ VID_MenuGfxInUse(int *preset, int *look, int *hdr)
 }
 
 /* its end: preset p, which is in use with look from, gets the look that was timed and holds its rate, or the last one. What it
-   had before is kept for "go back to". The restart is the caller's, for it knows what the renderer runs */
+   had before is kept for "go back to". HDR is on already where this display shows it and Quality is in use
+   (VID_MenuGfxInUse), and on another one it is not to be seen, but the player's. The restart is the caller's, for it knows
+   what the renderer runs */
 void
-VID_MenuGfxChange(int p, int from, int look, int hdr)
+VID_MenuGfxChange(int p, int from, int look)
 {
 	const qboolean waits = s_gfx_try.waits;
 	const unsigned own = s_gfx_own;
-	const int with = p == VIDGFX_QUALITY && hdr && GfxDisplayHdr(look);
 	int was;
 
 	s_gfx_was.look = from;
@@ -3302,14 +3303,14 @@ VID_MenuGfxChange(int p, int from, int look, int hdr)
 	s_gfx_was.took = 0;
 	for (int i = 0; i < VidRules_GfxNum(); i++)
 	{
-		const char *v = VidRules_GfxValue(look, i, MetalModeMask(), with);
+		const char *v = VidRules_GfxValue(look, i, MetalModeMask(), VIDGFX_HDR_ANY);
 		screen_t *old = &s_gfx_was.old[i];
 
 		Q_strlcpy(old->value, Cvar_AfterLoan(VidRules_GfxRow(i)->cvar, &old->servers, &old->own), sizeof(old->value));
 		s_gfx_was.took |= (v && (old->servers || !VidRules_GfxSame(old->value, v))) ? 1u << i : 0;	/* as GfxWrite has it */
 	}
 	s_gfx_own = 0;	/* a preset that waits on an open page, and what was moved after it, wait on */
-	GfxPut(p, look, with);
+	GfxPut(p, look, VIDGFX_HDR_ANY);
 	s_gfx_own = own;
 	s_gfx_try.waits = waits;
 	if (s_video_open)

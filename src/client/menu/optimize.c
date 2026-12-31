@@ -110,7 +110,7 @@ static int opt_due;              /* that round has not begun: the next tick play
    chosen the moment */
 typedef enum { OPT_END_DONE, OPT_END_STOPPED, OPT_END_PRESET_STAYS } optend_t;
 static void (*opt_in_use)(int *preset, int *look, int *hdr);
-static void (*opt_change)(int preset, int was, int look, int hdr);
+static void (*opt_change)(int preset, int was, int look);
 
 static void
 Opt_SetState(int state)
@@ -436,7 +436,7 @@ Opt_ChangePreset(void)
 	opt_speed_last.change = (look < opt_rounds.look) ? 1 : -1;
 	Com_Printf("optimize speed: %s has another look now, %s\n", VidRules_GfxName(opt_rounds.preset),
 		(look < opt_rounds.look) ? "a better one that was timed and holds its rate" : "a lighter one: its own is too slow");
-	opt_change(opt_rounds.preset, opt_rounds.look, look, opt_rounds.hdr);
+	opt_change(opt_rounds.preset, opt_rounds.look, look);
 }
 
 /* the frame has another size than the times: a window was folded, turned or resized, or the renderer started again in a mode
@@ -901,7 +901,7 @@ Optimize_SpeedLast(void)
 }
 
 void
-Optimize_SetPreset(void (*in_use)(int *preset, int *look, int *hdr), void (*change)(int preset, int was, int look, int hdr))
+Optimize_SetPreset(void (*in_use)(int *preset, int *look, int *hdr), void (*change)(int preset, int was, int look))
 {
 	opt_in_use = in_use;
 	opt_change = change;
