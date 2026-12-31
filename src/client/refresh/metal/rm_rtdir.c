@@ -1082,7 +1082,19 @@ struct rm_rtdir_see_s
 	rm_rtdir_word_t *bits;      /* nclusters rows: bit b of row a, b counts as seen from a */
 	rm_rtdir_box_t *leaf;
 	long nleafs;
+	struct rm_rtdir_wnode_s *wall;  /* the tree's nodes (rm_rtdir_see_walls), NULL without */
+	long nwall;
 };
+
+/* a node of the tree as the walls read it: its plane and, each side, a node's index or one of the two below */
+#define RM_RTDIR_W_OPEN (-1)    /* nothing that blocks */
+#define RM_RTDIR_W_SOLID (-2)   /* a solid region */
+
+typedef struct rm_rtdir_wnode_s
+{
+	double n[3], d;
+	int child[2];
+} rm_rtdir_wnode_t;
 
 static int
 rm_rtdir_see_bit(const rm_rtdir_word_t *row, long b)
@@ -1130,6 +1142,7 @@ rm_rtdir_see_free(rm_rtdir_see_t *see)
 	{
 		free(see->bits);
 		free(see->leaf);
+		free(see->wall);
 		free(see);
 	}
 }
@@ -1352,6 +1365,406 @@ done:
 	return see;
 }
 
+/* ---- the walls between a cell and a light (TASK421) ---- */
+
+/* the tree under node into see->wall, depth levels down: the index of its node, or what a leaf is; -3 when the nodes pass the bound */
+static int
+rm_rtdir_wall_read(rm_rtdir_see_t *see, rm_rtdir_tree_t *tree, const void *node, int depth)
+{
+	rm_rtdir_node_t nd;
+	int at, k, c;
+
+	if (!node || (depth > RM_RTDIR_WALL_DEPTH))
+	{
+		return RM_RTDIR_W_OPEN;
+	}
+
+	tree->read(node, &nd);
+
+	if (nd.leaf)
+	{
+		return (nd.contents & RM_RTDIR_CONTENTS_SOLID) ? RM_RTDIR_W_SOLID : RM_RTDIR_W_OPEN;
+	}
+
+	if (see->nwall >= RM_RTDIR_WALL_NODES)
+	{
+		return -3;
+	}
+
+	at = (int)see->nwall++;
+
+	for (k = 0; k < 3; k++)
+	{
+		see->wall[at].n[k] = (double)nd.normal[k];
+	}
+
+	see->wall[at].d = (double)nd.dist;
+
+	for (k = 0; k < 2; k++)
+	{
+		c = rm_rtdir_wall_read(see, tree, nd.child[k], depth + 1);
+
+		if (c == -3)
+		{
+			return -3;
+		}
+
+		see->wall[at].child[k] = c;
+	}
+
+	/* both sides solid, or both open: the node's own space is one such region (convex, as every node's) */
+	if ((see->wall[at].child[0] < 0) && (see->wall[at].child[0] == see->wall[at].child[1]) && (at == see->nwall - 1) &&
+		(depth > 0))
+	{
+		see->nwall--;
+		return see->wall[at].child[0];
+	}
+
+	/* a plane that is not a number parts nothing: both sides open */
+	if (!isfinite(see->wall[at].d) || !isfinite(see->wall[at].n[0]) || !isfinite(see->wall[at].n[1]) ||
+		!isfinite(see->wall[at].n[2]))
+	{
+		see->wall[at].n[0] = see->wall[at].n[1] = see->wall[at].n[2] = see->wall[at].d = 0.0;
+		see->wall[at].child[0] = see->wall[at].child[1] = RM_RTDIR_W_OPEN;
+	}
+
+	return at;
+}
+
+int
+rm_rtdir_see_walls(rm_rtdir_see_t *see, rm_rtdir_tree_t *tree, const float (*behind)[3], long nbehind)
+{
+	long i;
+	int root;
+
+	if (!see || !tree || !tree->read || !tree->root || (nbehind < 0) || (nbehind && !behind))
+	{
+		return 0;
+	}
+
+	free(see->wall);
+	see->nwall = 0;
+	see->wall = malloc((size_t)RM_RTDIR_WALL_NODES * sizeof(*see->wall));
+
+	if (!see->wall)
+	{
+		return 0;
+	}
+
+	root = rm_rtdir_wall_read(see, tree, tree->root, 0);
+
+	if ((root != 0) || (see->nwall < 1))
+	{
+		free(see->wall);
+		see->wall = NULL;
+		see->nwall = 0;
+		return 0;
+	}
+
+	/* the region behind a face a ray passes is no wall */
+	for (i = 0; i < nbehind; i++)
+	{
+		int at = 0, depth;
+
+		for (depth = 0; depth <= RM_RTDIR_WALL_DEPTH + 1; depth++)
+		{
+			rm_rtdir_wnode_t *w = &see->wall[at];
+			const double f = w->n[0] * (double)behind[i][0] + w->n[1] * (double)behind[i][1] +
+				w->n[2] * (double)behind[i][2] - w->d;
+			const int side = !(f >= 0.0);
+
+			if (w->child[side] < 0)
+			{
+				if (isfinite(f))
+				{
+					w->child[side] = RM_RTDIR_W_OPEN;
+				}
+
+				break;
+			}
+
+			at = w->child[side];
+		}
+	}
+
+	{
+		rm_rtdir_wnode_t *fit = realloc(see->wall, (size_t)see->nwall * sizeof(*see->wall));
+
+		see->wall = fit ? fit : see->wall;
+	}
+
+	return 1;
+}
+
+/* one box against one light: the box's centre and corners, the light */
+typedef struct
+{
+	const rm_rtdir_wnode_t *wall;
+	double a[3], l[3], c[8][3];
+	int solid;                  /* the centre's way met a solid region */
+	unsigned long work;
+} rm_rtdir_shaft_t;
+
+/* the most corners a piece of a cross-section may have; one with more counts as not solid */
+#define RM_RTDIR_WALL_POLY 32
+
+/* the part of the n-cornered convex piece p on one side of w (back: within RM_RTDIR_WALL_BAND in front of it too; else as far behind) into q; its corners */
+static int
+rm_rtdir_wall_clip(const rm_rtdir_wnode_t *w, const double (*p)[3], int n, int back, double (*q)[3])
+{
+	int i, k, m = 0;
+
+	for (i = 0; i < n; i++)
+	{
+		const double *u = p[i], *v = p[(i + 1) % n];
+		const double fu = w->n[0] * u[0] + w->n[1] * u[1] + w->n[2] * u[2] - w->d;
+		const double fv = w->n[0] * v[0] + w->n[1] * v[1] + w->n[2] * v[2] - w->d;
+		/* kept while e >= 0 */
+		const double eu = back ? RM_RTDIR_WALL_BAND - fu : fu + RM_RTDIR_WALL_BAND;
+		const double ev = back ? RM_RTDIR_WALL_BAND - fv : fv + RM_RTDIR_WALL_BAND;
+
+		if (eu >= 0.0)
+		{
+			if (m >= RM_RTDIR_WALL_POLY)
+			{
+				return -1;
+			}
+
+			memcpy(q[m++], u, 3 * sizeof(double));
+		}
+
+		if ((eu >= 0.0) != (ev >= 0.0))
+		{
+			const double t = eu / (eu - ev);
+
+			if (m >= RM_RTDIR_WALL_POLY)
+			{
+				return -1;
+			}
+
+			for (k = 0; k < 3; k++)
+			{
+				q[m][k] = u[k] + (v[k] - u[k]) * t;
+			}
+
+			m++;
+		}
+	}
+
+	return m;
+}
+
+/* 1 when every point of the convex piece p (n corners) is in a solid region of the tree under node */
+static int
+rm_rtdir_wall_solid(rm_rtdir_shaft_t *sh, int node, const double (*p)[3], int n, int depth)
+{
+	double q[RM_RTDIR_WALL_POLY][3];
+	const rm_rtdir_wnode_t *w;
+	int side;
+
+	if (node == RM_RTDIR_W_SOLID)
+	{
+		return 1;
+	}
+
+	if ((node < 0) || (depth > RM_RTDIR_WALL_DEPTH) || (sh->work > RM_RTDIR_WALL_WORK))
+	{
+		return 0;
+	}
+
+	w = &sh->wall[node];
+	sh->work += 2UL * (unsigned long)n;
+
+	/* each side that holds a part of the piece, the plane's band counted to both */
+	for (side = 0; side < 2; side++)
+	{
+		const int m = rm_rtdir_wall_clip(w, p, n, side, q);
+
+		if (m < 0)
+		{
+			return 0;
+		}
+
+		if ((m >= 1) && !rm_rtdir_wall_solid(sh, w->child[side], (const double (*)[3])q, m, depth + 1))
+		{
+			return 0;
+		}
+	}
+
+	return 1;
+}
+
+/*
+ * 1 when the box's shadow on a plane is solid: the plane of node enter through the point at share tm of the
+ * centre's way, the light 2 units beyond it at least and the box's corners on its other side. The ways from the
+ * box's points to the light cross that plane in the six four-cornered pieces its sides are thrown on; with each
+ * piece in solid regions, every way holds a solid point more than a ray's last unit short of the light.
+ */
+static int
+rm_rtdir_shaft_cross(rm_rtdir_shaft_t *sh, int enter, double tm)
+{
+	static const unsigned char face[6][4] = {
+		{ 0, 2, 6, 4 }, { 1, 3, 7, 5 }, { 0, 1, 5, 4 }, { 2, 3, 7, 6 }, { 0, 1, 3, 2 }, { 4, 5, 7, 6 }
+	};
+	const rm_rtdir_wnode_t *w = &sh->wall[enter];
+	const double len = sqrt(w->n[0] * w->n[0] + w->n[1] * w->n[1] + w->n[2] * w->n[2]);
+	double q[8][3], d, gl;
+	int i, k, f;
+
+	if (!(len > 0.0))
+	{
+		return 0;
+	}
+
+	d = 0.0;
+
+	for (k = 0; k < 3; k++)
+	{
+		d += w->n[k] * (sh->a[k] + (sh->l[k] - sh->a[k]) * tm);
+	}
+
+	gl = w->n[0] * sh->l[0] + w->n[1] * sh->l[1] + w->n[2] * sh->l[2] - d;
+	sh->work += 9;
+
+	if (!(fabs(gl) >= 2.0 * len))
+	{
+		return 0;
+	}
+
+	for (i = 0; i < 8; i++)
+	{
+		const double g = w->n[0] * sh->c[i][0] + w->n[1] * sh->c[i][1] + w->n[2] * sh->c[i][2] - d;
+		double t;
+
+		/* the corner on the other side than the light, a band off the plane at least */
+		if (!((gl > 0.0) ? (g <= -RM_RTDIR_WALL_BAND * len) : (g >= RM_RTDIR_WALL_BAND * len)))
+		{
+			return 0;
+		}
+
+		t = g / (g - gl);
+
+		for (k = 0; k < 3; k++)
+		{
+			q[i][k] = sh->c[i][k] + (sh->l[k] - sh->c[i][k]) * t;
+		}
+	}
+
+	for (f = 0; f < 6; f++)
+	{
+		double p[4][3];
+
+		for (i = 0; i < 4; i++)
+		{
+			memcpy(p[i], q[face[f][i]], sizeof(p[i]));
+		}
+
+		if (!rm_rtdir_wall_solid(sh, 0, (const double (*)[3])p, 4, 0))
+		{
+			return 0;
+		}
+	}
+
+	return 1;
+}
+
+/*
+ * The centre's way from share t0 to t1 down the tree at node, enter the node whose plane it crossed at t0 (below
+ * 0: none): 1 when the box's shadow is solid on that plane half way through a solid region the way meets.
+ */
+static int
+rm_rtdir_shaft_node(rm_rtdir_shaft_t *sh, int node, double t0, double t1, int enter, int depth)
+{
+	const rm_rtdir_wnode_t *w;
+	double f0, f1, g0, g1, tm;
+	int s0, s1;
+
+	if (node == RM_RTDIR_W_SOLID)
+	{
+		sh->solid = 1;
+		return (enter >= 0) && (t1 > t0) && rm_rtdir_shaft_cross(sh, enter, 0.5 * (t0 + t1));
+	}
+
+	if ((node < 0) || (depth > RM_RTDIR_WALL_DEPTH) || (sh->work > RM_RTDIR_WALL_WORK))
+	{
+		return 0;
+	}
+
+	w = &sh->wall[node];
+	g0 = w->n[0] * sh->a[0] + w->n[1] * sh->a[1] + w->n[2] * sh->a[2] - w->d;
+	g1 = w->n[0] * sh->l[0] + w->n[1] * sh->l[1] + w->n[2] * sh->l[2] - w->d;
+	f0 = g0 + (g1 - g0) * t0;
+	f1 = g0 + (g1 - g0) * t1;
+	s0 = !(f0 >= 0.0);
+	s1 = !(f1 >= 0.0);
+	sh->work++;
+
+	if (s0 == s1)
+	{
+		return rm_rtdir_shaft_node(sh, w->child[s0], t0, t1, enter, depth + 1);
+	}
+
+	tm = t0 + (t1 - t0) * (f0 / (f0 - f1));
+	tm = (tm < t0) ? t0 : ((tm > t1) ? t1 : tm);
+	return rm_rtdir_shaft_node(sh, w->child[s0], t0, tm, enter, depth + 1) ||
+		rm_rtdir_shaft_node(sh, w->child[s1], tm, t1, node, depth + 1);
+}
+
+int
+rm_rtdir_see_blocked(const rm_rtdir_see_t *see, const double *lo, const double *hi, const float *light,
+		unsigned long *work)
+{
+	rm_rtdir_shaft_t sh;
+	double l[3], d2 = 0.0;
+	int i, k;
+
+	if (!see || !see->wall || !lo || !hi || !light || !work)
+	{
+		return 0;
+	}
+
+	for (k = 0; k < 3; k++)
+	{
+		l[k] = (double)light[k];
+
+		if (!isfinite(l[k]) || !isfinite(lo[k]) || !isfinite(hi[k]) || !(lo[k] <= hi[k]))
+		{
+			return 0;
+		}
+	}
+
+	if (*work > RM_RTDIR_WALL_WORK)
+	{
+		return 0;
+	}
+
+	for (k = 0; k < 3; k++)
+	{
+		const double gap = (l[k] < lo[k]) ? lo[k] - l[k] : ((l[k] > hi[k]) ? l[k] - hi[k] : 0.0);
+
+		d2 += gap * gap;
+		sh.a[k] = 0.5 * (lo[k] + hi[k]);
+		sh.l[k] = l[k];
+
+		for (i = 0; i < 8; i++)
+		{
+			sh.c[i][k] = ((i >> k) & 1) ? hi[k] : lo[k];
+		}
+	}
+
+	if (!(d2 > RM_RTDIR_WALL_NEAR * RM_RTDIR_WALL_NEAR))
+	{
+		return 0;
+	}
+
+	sh.wall = see->wall;
+	sh.solid = 0;
+	sh.work = *work;
+	i = rm_rtdir_shaft_node(&sh, 0, 0.0, 1.0, -1, 0);
+	*work = sh.work;
+	return i && (sh.work <= RM_RTDIR_WALL_WORK);
+}
+
 /* a grid's clusters by cell and its lights' clusters, for one build */
 typedef struct
 {
@@ -1363,6 +1776,9 @@ typedef struct
 	unsigned *lclus;
 	unsigned char *levery;  /* a light: 1 when every cell in reach lists it */
 	unsigned char *sees;    /* scratch, a cluster: 1 when the light at hand is seen from it */
+	unsigned char *memo;    /* the walls' answers of the counting pass, in its order, for the pass that writes */
+	unsigned long nmemo, cmemo, rmemo;
+	unsigned long work, seen;
 } rm_rtdir_cellsee_t;
 
 static void
@@ -1383,6 +1799,7 @@ rm_rtdir_cellsee_free(rm_rtdir_cellsee_t *cs)
 	free(cs->lclus);
 	free(cs->levery);
 	free(cs->sees);
+	free(cs->memo);
 	memset(cs, 0, sizeof(*cs));
 }
 
@@ -1588,7 +2005,7 @@ rm_rtdir_cellsee_light(rm_rtdir_cellsee_t *cs, long i)
 	}
 }
 
-/* 1 when cell c lists the light at hand (i) once it is in reach */
+/* 1 when the map's visibility lets cell c see the light at hand (i); 2 when the cell or the light is one that lists whatever is in reach */
 static int
 rm_rtdir_cellsee_lists(const rm_rtdir_cellsee_t *cs, long i, unsigned long c)
 {
@@ -1596,7 +2013,7 @@ rm_rtdir_cellsee_lists(const rm_rtdir_cellsee_t *cs, long i, unsigned long c)
 
 	if (cs->levery[i] || cs->all[c])
 	{
-		return 1;
+		return 2;
 	}
 
 	for (q = cs->first[c]; q < cs->first[c + 1]; q++)
@@ -1608,6 +2025,53 @@ rm_rtdir_cellsee_lists(const rm_rtdir_cellsee_t *cs, long i, unsigned long c)
 	}
 
 	return 0;
+}
+
+/*
+ * 1 when the walls hide light l from the whole of the cell at lo (its box RM_RTDIR_SEE_MARGIN larger). The
+ * counting pass (fill 0) asks and notes the answer; the writing pass reads the notes in the same order.
+ */
+static int
+rm_rtdir_cellsee_walled(rm_rtdir_cellsee_t *cs, const rm_rtdir_light_t *l, const double *lo, double cell, int fill)
+{
+	double a[3], b[3];
+	int k, r;
+
+	if (!cs->see->wall)
+	{
+		return 0;
+	}
+
+	if (fill)
+	{
+		return (cs->rmemo < cs->nmemo) ? cs->memo[cs->rmemo++] : 0;
+	}
+
+	for (k = 0; k < 3; k++)
+	{
+		a[k] = lo[k] - RM_RTDIR_SEE_MARGIN;
+		b[k] = lo[k] + cell + RM_RTDIR_SEE_MARGIN;
+	}
+
+	r = rm_rtdir_see_blocked(cs->see, a, b, l->pos, &cs->work);
+
+	if (cs->nmemo >= cs->cmemo)
+	{
+		const unsigned long want = cs->cmemo ? cs->cmemo * 2 : 65536;
+		unsigned char *m = realloc(cs->memo, want);
+
+		if (!m)
+		{
+			/* no note: the writing pass reads "not hidden" from here on, so this pass says the same */
+			return 0;
+		}
+
+		cs->memo = m;
+		cs->cmemo = want;
+	}
+
+	cs->memo[cs->nmemo++] = (unsigned char)r;
+	return r;
 }
 
 /*
@@ -1625,6 +2089,18 @@ rm_rtdir_grid_pass(const rm_rtdir_light_t *l, long n, const double *org, double 
 	long i;
 
 	*reach = 0;
+
+	if (cs)
+	{
+		cs->seen = 0;
+		cs->rmemo = 0;
+
+		if (!out)
+		{
+			cs->nmemo = 0;
+			cs->work = 0;
+		}
+	}
 
 	for (i = 0; i < n; i++)
 	{
@@ -1662,9 +2138,22 @@ rm_rtdir_grid_pass(const rm_rtdir_light_t *l, long n, const double *org, double 
 
 					(*reach)++;
 
-					if (cs && !rm_rtdir_cellsee_lists(cs, i, c))
+					if (cs)
 					{
-						continue;
+						const int sees = rm_rtdir_cellsee_lists(cs, i, c);
+						const double lo[3] = { org[0] + x * cell, org[1] + y * cell, org[2] + z * cell };
+
+						if (!sees)
+						{
+							continue;
+						}
+
+						cs->seen++;
+
+						if ((sees == 1) && rm_rtdir_cellsee_walled(cs, &l[i], lo, cell, out != NULL))
+						{
+							continue;
+						}
 					}
 
 					if (out)
@@ -1845,7 +2334,9 @@ rm_rtdir_grid_build_see(const rm_rtdir_light_t *l, long n, const rm_rtdir_see_t 
 	{
 		st->cells = cells;
 		st->reach = reach;
+		st->seen = use ? cs.seen : reach;
 		st->listed = refs;
+		st->work = use ? cs.work : 0;
 		st->used = use != NULL;
 	}
 

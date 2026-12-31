@@ -4453,6 +4453,185 @@ test_see(void)
 	}
 }
 
+/* ---- TASK421: the walls between a cell and a light ---- */
+
+/* a toy tree: a node's plane and children (an index; below 0 a leaf: -1 open, -2 solid, -3 none) */
+typedef struct
+{
+	float n[3], d;
+	int c[2];
+} wall_node_t;
+
+static const wall_node_t *wall_nodes;
+static const wall_node_t wall_leaf[3];  /* the addresses stand for the open leaf, the solid one and a missing child */
+
+static const void *
+wall_ref(int c)
+{
+	return (c >= 0) ? (const void *)&wall_nodes[c] : ((c == -3) ? NULL : (const void *)&wall_leaf[-c - 1]);
+}
+
+static void
+wall_read(const void *p, rm_rtdir_node_t *out)
+{
+	const wall_node_t *w = p;
+
+	memset(out, 0, sizeof(*out));
+
+	if ((w >= wall_leaf) && (w < wall_leaf + 3))
+	{
+		out->leaf = 1;
+		out->contents = (w == &wall_leaf[1]) ? RM_RTDIR_CONTENTS_SOLID : 0;
+		return;
+	}
+
+	memcpy(out->normal, w->n, sizeof(out->normal));
+	out->dist = w->d;
+	out->child[0] = wall_ref(w->c[0]);
+	out->child[1] = wall_ref(w->c[1]);
+}
+
+static int
+wall_blocked(const rm_rtdir_see_t *see, double x0, double y0, double z0, double edge, float lx, float ly, float lz)
+{
+	const double lo[3] = { x0, y0, z0 }, hi[3] = { x0 + edge, y0 + edge, z0 + edge };
+	const float l[3] = { lx, ly, lz };
+	unsigned long work = 0;
+
+	return rm_rtdir_see_blocked(see, lo, hi, l, &work);
+}
+
+static void
+test_walls(void)
+{
+	/*
+	 * A wall from x 300 to 316, solid where y is 100 or more, a doorway below; the solid part is cut at z 128
+	 * (two regions) and, where y is 400 or more, at z 60 by a plane with an open pocket under it.
+	 */
+	static const wall_node_t wall[] = {
+		{ { 1, 0, 0 }, 316, { -1, 1 } },
+		{ { 1, 0, 0 }, 300, { 2, -1 } },
+		{ { 0, 1, 0 }, 100, { 3, -1 } },
+		{ { 0, 1, 0 }, 400, { 5, 4 } },
+		{ { 0, 0, 1 }, 128, { -2, -2 } },
+		{ { 0, 0, 1 }, 60, { -2, -1 } },
+	};
+	static wall_node_t deep[RM_RTDIR_WALL_DEPTH + 8];
+	const float behind[1][3] = { { 308, 200, 50 } };
+	rm_rtdir_box_t leaf;
+	rm_rtdir_tree_t tree = { NULL, wall_read, 0, 0, 0 };
+	rm_rtdir_see_t *see;
+	unsigned long work = 0;
+	int i;
+
+	see_box(&leaf, 0, 0, 0, 1000, 1000, 1000, 0);
+	see_pvs[0] = 1;
+	see = rm_rtdir_see_build(1, see_row, NULL, &leaf, 1, NULL, 0);
+	CHECK(see != NULL);
+
+	if (!see)
+	{
+		return;
+	}
+
+	wall_nodes = wall;
+	tree.root = &wall[0];
+
+	/* no regions yet: nothing is hidden */
+	CHECK(!wall_blocked(see, 100, 200, 20, 64, 500, 230, 50));
+	CHECK(!rm_rtdir_see_walls(NULL, &tree, NULL, 0) && !rm_rtdir_see_walls(see, NULL, NULL, 0));
+	CHECK(!rm_rtdir_see_walls(see, &tree, NULL, 1));
+	CHECK(rm_rtdir_see_walls(see, &tree, NULL, 0));
+
+	/* the wall between: hidden, also where the ways cross both of its regions (z 128) */
+	CHECK(wall_blocked(see, 100, 200, 20, 64, 500, 230, 50));
+	CHECK(wall_blocked(see, 100, 200, 60, 96, 500, 230, 140));
+	CHECK(wall_blocked(see, 500, 200, 60, 96, 100, 230, 140));
+
+	/* the light on the box's side, in the box, or within RM_RTDIR_WALL_NEAR of it: seen */
+	CHECK(!wall_blocked(see, 100, 200, 20, 64, 10, 230, 50));
+	CHECK(!wall_blocked(see, 100, 200, 20, 64, 130, 230, 50));
+	CHECK(!wall_blocked(see, 100, 200, 20, 64, 170, 230, 50));
+
+	/* a light just past the wall is hidden; one less than 2 units past the plane tried (half way from the wall's face to it) is not */
+	CHECK(wall_blocked(see, 100, 200, 20, 64, 317, 230, 50));
+	CHECK(!wall_blocked(see, 100, 200, 20, 64, 302, 230, 50));
+
+	/* through the doorway, wholly or with one corner's way only: seen */
+	CHECK(!wall_blocked(see, 100, 20, 20, 64, 500, 50, 50));
+	CHECK(!wall_blocked(see, 100, 40, 20, 64, 500, 110, 50));
+
+	/* above the pocket: hidden; ways that cross the pocket, all or some of them: seen */
+	CHECK(wall_blocked(see, 100, 420, 80, 64, 500, 450, 110));
+	CHECK(!wall_blocked(see, 100, 420, 20, 64, 500, 450, 50));
+	CHECK(!wall_blocked(see, 100, 420, 40, 64, 500, 450, 70));
+
+	/* a box across the plane y 400, above the pocket: its ways cross two regions that are not one, and both are solid */
+	CHECK(wall_blocked(see, 100, 360, 90, 64, 500, 400, 120));
+	work = 0;
+
+	{
+		const double lo[3] = { 100, 200, 20 }, hi[3] = { 164, 264, 84 };
+		const float l[3] = { 500, 230, 50 }, nan3[3] = { NAN, 0, 0 };
+
+		CHECK(rm_rtdir_see_blocked(see, lo, hi, l, &work) && (work > 0));
+		CHECK(!rm_rtdir_see_blocked(see, hi, lo, l, &work) && !rm_rtdir_see_blocked(see, lo, hi, nan3, &work));
+		CHECK(!rm_rtdir_see_blocked(NULL, lo, hi, l, &work) && !rm_rtdir_see_blocked(see, lo, hi, l, NULL));
+		work = RM_RTDIR_WALL_WORK + 1;
+		CHECK(!rm_rtdir_see_blocked(see, lo, hi, l, &work));
+	}
+
+	/* a face a ray passes with the wall's region behind it: that region is no wall */
+	CHECK(rm_rtdir_see_walls(see, &tree, behind, 1));
+	CHECK(!wall_blocked(see, 100, 200, 20, 64, 500, 230, 50));
+	CHECK(wall_blocked(see, 100, 420, 80, 64, 500, 450, 110));
+
+	/* the grid leaves out what the wall hides: a light behind it, from a cell on this side */
+	CHECK(rm_rtdir_see_walls(see, &tree, NULL, 0));
+
+	{
+		rm_rtdir_light_t l[2];
+		const float here[3] = { 132, 632, 152 }, there[3] = { 500, 632, 152 };
+		rm_rtdir_gridstat_t st;
+		unsigned long words = 0;
+		unsigned *g;
+
+		memset(l, 0, sizeof(l));
+		memcpy(l[0].pos, there, sizeof(there));
+		memcpy(l[1].pos, here, sizeof(here));
+		l[0].pos[3] = l[1].pos[3] = 800.0f;
+		l[0].spot[3] = l[1].spot[3] = MTL_RTDIR_NOSPOT;
+		g = rm_rtdir_grid_build_see(l, 2, see, &words, &st);
+		CHECK(g && st.used && (st.seen == st.reach) && (st.listed < st.seen) && (st.work > 0));
+		CHECK(g && !see_lists(g, here, 0) && see_lists(g, here, 1) && see_lists(g, there, 0) && !see_lists(g, there, 1));
+		free(g);
+	}
+
+	/* a missing child is open space; a tree deeper than the bound is read to the bound, the rest open */
+	{
+		static const wall_node_t gap[] = { { { 1, 0, 0 }, 316, { -1, 1 } }, { { 1, 0, 0 }, 300, { -3, -1 } } };
+
+		wall_nodes = gap;
+		tree.root = &gap[0];
+		CHECK(rm_rtdir_see_walls(see, &tree, NULL, 0));
+		CHECK(!wall_blocked(see, 100, 200, 20, 64, 500, 230, 50));
+	}
+
+	for (i = 0; i < RM_RTDIR_WALL_DEPTH + 8; i++)
+	{
+		deep[i].n[0] = 1;
+		deep[i].d = 1000.0f - (float)i;
+		deep[i].c[0] = -1;
+		deep[i].c[1] = (i + 1 < RM_RTDIR_WALL_DEPTH + 8) ? i + 1 : -2;
+	}
+
+	wall_nodes = deep;
+	tree.root = &deep[0];
+	CHECK(rm_rtdir_see_walls(see, &tree, NULL, 0));
+	CHECK(!wall_blocked(see, 100, 200, 20, 64, 900, 230, 50) && !wall_blocked(see, 900, 200, 20, 64, 100, 230, 50));
+	rm_rtdir_see_free(see);
+}
+
 static void
 test_grid(void)
 {
@@ -4851,6 +5030,7 @@ main(void)
 	test_bounce_kernel();
 	test_grid();
 	test_see();
+	test_walls();
 	test_rest();
 	printf("rm_rtdir_test: %d checks, %d failed\n", checks, failures);
 	return failures ? 1 : 0;

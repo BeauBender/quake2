@@ -392,9 +392,10 @@ RM_RTDir_Pvs(void *ctx, long cluster, unsigned char *out, size_t row)
 static rm_rtdir_see_t *
 RM_RTDir_See(const model_t *wm)
 {
-	long first = 0, num = wm->numsurfaces, face, nleaf = 0, npass = 0, i;
+	long first = 0, num = wm->numsurfaces, face, nleaf = 0, npass = 0, nbehind = 0, cbehind = 0, i;
 	rm_rtdir_box_t *leaf, *pass;
 	rm_rtdir_see_t *see = NULL;
+	float (*behind)[3] = NULL;
 
 	if (!wm->vis || (wm->vis->numclusters < 1) || (wm->numleafs < 1) || !wm->leafs)
 	{
@@ -448,6 +449,49 @@ RM_RTDir_See(const model_t *wm)
 		}
 
 		pass[npass++].cluster = -1;
+
+		/* points just behind the face (its centre, and half way to each corner): what holds one is no wall to a ray */
+		if (nbehind + 2 * ((long)f.n + 1) > cbehind)
+		{
+			const long want = 2 * cbehind + 2 * ((long)f.n + 1);
+			float (*more)[3] = realloc(behind, (size_t)want * sizeof(*behind));
+
+			if (!more)
+			{
+				free(behind);
+				behind = NULL;
+				nbehind = cbehind = -1;
+				break;
+			}
+
+			behind = more;
+			cbehind = want;
+		}
+
+		{
+			float c[3] = { 0, 0, 0 };
+
+			for (v = 0; v < f.n; v++)
+			{
+				for (k = 0; k < 3; k++)
+				{
+					c[k] += f.pts[v * f.stride + k] / (float)f.n;
+				}
+			}
+
+			for (v = -1; v < f.n; v++)
+			{
+				for (k = 0; k < 3; k++)
+				{
+					const float at = (v < 0) ? c[k] : 0.5f * (c[k] + f.pts[v * f.stride + k]);
+
+					behind[nbehind][k] = at - f.normal[k];
+					behind[nbehind + 1][k] = at - 8.0f * f.normal[k];
+				}
+
+				nbehind += 2;
+			}
+		}
 	}
 
 	if (leaf && pass && nleaf)
@@ -455,6 +499,15 @@ RM_RTDir_See(const model_t *wm)
 		see = rm_rtdir_see_build(wm->vis->numclusters, RM_RTDir_Pvs, (void *)wm, leaf, nleaf, pass, npass);
 	}
 
+	/* the map's solid regions, unless the points behind its water could not be kept */
+	if (see && wm->nodes && (nbehind >= 0))
+	{
+		rm_rtdir_tree_t tree = { wm->nodes, RM_RTDir_Node, 0, 0, 0 };
+
+		rm_rtdir_see_walls(see, &tree, (const float (*)[3])behind, nbehind);
+	}
+
+	free(behind);
 	free(leaf);
 	free(pass);
 	return see;
@@ -499,6 +552,7 @@ RM_RTDir_Lights(void)
 
 	/* TASK421: a cell lists the lights in reach that the map's visibility lets some place of it see */
 	{
+		const unsigned long long began = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
 		rm_rtdir_see_t *see = RM_RTDir_See(wm);
 		rm_rtdir_gridstat_t gs;
 
@@ -511,9 +565,10 @@ RM_RTDir_Lights(void)
 		}
 		else if (r_rt_stats_ref && r_rt_stats_ref->value)
 		{
-			R_Printf(PRINT_ALL, "ref_metal: rt direct: %s: %lu cells list %lu lights of %lu in reach (%s)\n", wm->name,
-					gs.cells, gs.listed, gs.reach, gs.used ? "the rest cannot be seen from their cell" :
-					"no visibility data that can be used");
+			R_Printf(PRINT_ALL, "ref_metal: rt direct: %s: %lu cells list %lu lights of %lu in reach (%s; %lu by the map's "
+					"visibility, %lu plane tests of its walls, %d ms)\n", wm->name, gs.cells, gs.listed, gs.reach,
+					gs.used ? "the rest cannot be seen from their cell" : "no visibility data that can be used", gs.seen,
+					gs.work, (int)((clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - began) / 1000000ULL));
 		}
 
 		rm_rtdir_see_free(see);

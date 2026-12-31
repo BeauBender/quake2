@@ -214,7 +214,9 @@ typedef struct
 {
 	unsigned long cells;    /* the cells of the grid */
 	unsigned long reach;    /* the lights listed by reach alone, over all cells */
-	unsigned long listed;   /* the lights listed */
+	unsigned long seen;     /* of those, the ones the map's visibility lets the cell see */
+	unsigned long listed;   /* the lights listed: of those, the ones no wall hides from the whole cell */
+	unsigned long work;     /* the plane tests the walls took */
 	int used;               /* 1 when see was applied */
 } rm_rtdir_gridstat_t;
 
@@ -223,7 +225,8 @@ typedef struct
  * see: a light in reach of a cell is listed there unless every leaf of
  * see that meets the cell (its box RM_RTDIR_SEE_MARGIN larger) has a
  * cluster from which none of the light's clusters (the leaves within
- * RM_RTDIR_SEE_NEAR of it) is seen. A cell that meets no leaf, or one
+ * RM_RTDIR_SEE_NEAR of it) is seen, or the map's solid regions hide it
+ * from the whole cell (rm_rtdir_see_blocked of that box). A cell that meets no leaf, or one
  * without a cluster, and a light in no leaf or in one without a cluster,
  * are as without see; so is the cell of all the lights, and the whole
  * grid with see NULL or more than RM_RTDIR_SEE_REFS clusters over its
@@ -646,6 +649,41 @@ int rm_rtdir_tree_clear(void *ctx, const float *a, const float *b);
 /* rm_rtdir_fit_map with rm_rtdir_tree_clear over tree; 1 (and out->over set) when the walk passed its visit cap */
 float rm_rtdir_fit_tree(const rm_rtdir_light_t *l, long n, const rm_rtdir_fitpt_t *pts, long npts, rm_rtdir_tree_t *tree,
 		rm_rtdir_mapfit_t *out);
+
+/* ---- the walls between a cell and a light (TASK421) ----------------------------------- */
+
+#define RM_RTDIR_WALL_NODES (1L << 20)  /* the nodes of a tree rm_rtdir_see_walls takes, at most */
+#define RM_RTDIR_WALL_DEPTH 128        /* the deepest it reads; what lies deeper blocks nothing */
+#define RM_RTDIR_WALL_WORK (1UL << 30) /* the plane tests of one grid's making, at most; past it every light counts as seen */
+#define RM_RTDIR_WALL_NEAR 8.0         /* a light this near a box counts as seen from it */
+#define RM_RTDIR_WALL_BAND 0.03125     /* what lies this near a plane of the tree counts for both of its sides */
+
+/*
+ * The map's solid regions into see, for rm_rtdir_see_blocked: tree is the
+ * world's (rm_rtdir_tree_t, read once; its solid leaves are the regions,
+ * each the convex space its planes cut out). A region that holds one of
+ * the nbehind points of behind (points just behind the world's faces a
+ * shadow ray passes) is no wall: a ray may cross it. 1 when see holds
+ * them; 0 (and see as before) for a tree of more than
+ * RM_RTDIR_WALL_NODES nodes, a missing root or no memory.
+ */
+int rm_rtdir_see_walls(rm_rtdir_see_t *see, rm_rtdir_tree_t *tree, const float (*behind)[3], long nbehind);
+
+/*
+ * 1 when no point of the box lo to hi has a straight way to within a unit
+ * of light that misses the solid regions of see: on a plane between the
+ * two, 2 units from the light at least, the box's shadow from the light
+ * (the six pieces its sides are thrown on) lies in solid regions
+ * altogether. The planes tried are those the way from the box's centre
+ * enters a solid region through, each moved half way through that region.
+ * 0 when that cannot be shown, when see has no regions, when the light is
+ * within RM_RTDIR_WALL_NEAR of the box, and once *work, the plane tests
+ * so far, passes RM_RTDIR_WALL_WORK. A shadow ray from such a point to
+ * the light leaves open space through a face of the map, which shadows
+ * it.
+ */
+int rm_rtdir_see_blocked(const rm_rtdir_see_t *see, const double *lo, const double *hi, const float *light,
+		unsigned long *work);
 
 /* the r_rt_stats 2 line of a frame's pass, without a newline: 1 when it fits in len; 0 with buf empty otherwise */
 int rm_rtdir_stats_format(const rm_rtdir_stats_t *s, int nlights, int fixed, char *buf, size_t len);
