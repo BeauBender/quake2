@@ -30,7 +30,8 @@ enum { R_FULL, R_34, R_23, R_HALF, E_FULL, E_34, E_23, E_HALF, STOCK, LOOKS };
 
 #define ALL_RUN ((1u << LOOKS) - 1)
 #define NO_ALL_LIGHT (ALL_RUN & ~0xfu)
-#define UNKNOWN_GPU "9 Apple A99 GPU"	/* no row: a guess */
+#define UNKNOWN_GPU "9 Apple M99 GPU"	/* no row: a guess */
+#define UNKNOWN_PHONE "9 Apple A99 GPU"	/* the same, but its times count as those of a phone that has become warm (TASK412) */
 
 typedef struct
 {
@@ -106,10 +107,17 @@ Times(play_t *g, const device_t *d, double share)
 	g->name = d->gpu;
 }
 
+/* a phone is cool while its looks are timed, and takes 1.7 times as long after twenty minutes (docs/runbook/TASK404.md) */
+static double
+Heat(const char *gpu)
+{
+	return strncmp(gpu, "9 Apple A", 9) ? 1 : 1.7;
+}
+
 static double
 Real(const play_t *g, int p, int look)
 {
-	return g->ms[p == VIDGFX_QUALITY && g->in.hdr][look];
+	return g->ms[p == VIDGFX_QUALITY && g->in.hdr][look] * Heat(g->in.gpu);
 }
 
 /* the best look by the device's own times; more: a share that has to be left over */
@@ -165,7 +173,8 @@ Round(play_t *g)
 	return 1;
 }
 
-/* what a round read of a look, as it counts for the whole demo: 0 where it read nothing, below 0 where there was none */
+/* what a round read of a look, as it counts for the whole demo and a warm phone: 0 where it read nothing, below 0 where there
+   was none */
 static double
 WasRead(const play_t *g, int look, int hdr)
 {
@@ -173,7 +182,7 @@ WasRead(const play_t *g, int look, int hdr)
 	{
 		if (g->t.t[i].look == look && g->t.t[i].hdr == hdr)
 		{
-			return g->t.t[i].ms * (AllLight(look) ? 1.17 : 1);
+			return g->t.t[i].ms * (AllLight(look) ? 1.17 : 1) * Heat(g->in.gpu);
 		}
 	}
 	return -1;
@@ -264,18 +273,19 @@ TEST(gfxrounds_the_looks_are_these)
 	T_EQ_INT(VIDGFX_SPEED_LOOK, E_HALF);
 }
 
-/* the acceptance line: the four devices, with the row of their chip and as a chip that nobody measured, with HDR and
-   without, whatever is in use, stopped after each round */
+/* the acceptance line: the four devices, with the row of their chip, as a chip that nobody measured and as such a one of a
+   phone, with HDR and without, whatever is in use, stopped after each round */
 TEST(gfxrounds_nothing_too_heavy_wherever_it_is_stopped)
 {
-	for (int n = 0; n < DEVICES * 2 * 2 * (VIDGFX_CUSTOM + 1) * LOOKS; n++)
+	for (int n = 0; n < DEVICES * 3 * 2 * (VIDGFX_CUSTOM + 1) * LOOKS; n++)
 	{
 		const device_t *d = &devices[n % DEVICES];
-		const int row = n / DEVICES % 2, hdr = n / DEVICES / 2 % 2, preset = n / DEVICES / 4 % (VIDGFX_CUSTOM + 1);
-		const int own = n / DEVICES / 4 / (VIDGFX_CUSTOM + 1);
+		const char *const gpus[] = { UNKNOWN_GPU, d->gpu, UNKNOWN_PHONE };
+		const int hdr = n / DEVICES / 3 % 2, preset = n / DEVICES / 6 % (VIDGFX_CUSTOM + 1);
+		const int own = n / DEVICES / 6 / (VIDGFX_CUSTOM + 1);
 		play_t g;
 
-		Start(&g, row ? d->gpu : UNKNOWN_GPU, d->w, d->h, ALL_RUN, hdr, preset, own);
+		Start(&g, gpus[n / DEVICES % 3], d->w, d->h, ALL_RUN, hdr, preset, own);
 		Times(&g, d, 1);
 		Stop(&g, 1);
 		while (Round(&g))
@@ -473,13 +483,14 @@ TEST(gfxrounds_the_limits_hold_with_slow_loads)
    has 3/4 only without HDR then, too slow to leave half of the time for it, and gets 1/2 */
 TEST(gfxrounds_a_reading_may_be_off_by_five_percent)
 {
-	for (int n = 0; n < (1 << GFXROUNDS_MOST) * DEVICES * 2 * 2; n++)
+	for (int n = 0; n < (1 << GFXROUNDS_MOST) * DEVICES * 3 * 2; n++)
 	{
 		const device_t *d = &devices[(n >> GFXROUNDS_MOST) % DEVICES];
+		const char *const gpus[] = { UNKNOWN_GPU, d->gpu, UNKNOWN_PHONE };
 		const int more = (n >> GFXROUNDS_MOST) / DEVICES;
 		play_t g;
 
-		Start(&g, more % 2 ? d->gpu : UNKNOWN_GPU, d->w, d->h, ALL_RUN, more / 2, VIDGFX_BALANCED, E_34);
+		Start(&g, gpus[more % 3], d->w, d->h, ALL_RUN, more / 3, VIDGFX_BALANCED, E_34);
 		Times(&g, d, 1);
 		for (int i = 0; i < GFXROUNDS_MOST; i++)
 		{
@@ -877,47 +888,95 @@ TEST(gfxrounds_ray_traced_counts_as_longer_than_it_was_read)
 	}
 }
 
-/* the A17 Pro, timed while it is cool: each preset has what the row says of it warm and not more, as before TASK411, until
-   TASK412 times it warm. A slower time stands, a round that read nothing is none still, and no other chip is touched */
-TEST(gfxrounds_a_chip_that_warms_up_counts_as_warm)
+/* TASK412: the edge for each preset, in what was read: the longest time that holds, and a thousandth of a ms more. On a chip
+   whose name starts with "Apple A" that is a 1.7th of what the rate allows, with a row and without, at another size of the
+   frame and for the preset in use. On every other chip it is all of it, so the same reading holds there */
+TEST(gfxrounds_a_phones_time_counts_as_that_of_a_warm_one)
 {
+	static const struct { const char *gpu; int phone; } chips[] = { { "9 Apple A17 Pro GPU", 1 }, { UNKNOWN_PHONE, 1 },
+		{ "9 Apple A", 1 }, { "9 Apple M4 GPU", 0 }, { "10 Apple M6", 0 }, { UNKNOWN_GPU, 0 }, { "9 Not Apple A17", 0 }, { "", 0 } };
+	/* in thousandths of a ms: 1000 / 120, 1000 / 60 and 1000 / 30, and a 1.7th of each */
+	static const int most[2][VIDGFX_COUNT] = { { 8333, 16666, 33333 }, { 4901, 9803, 19607 } };
+
+	for (int n = 0; n < (int)(sizeof(chips) / sizeof(chips[0])) * VIDGFX_COUNT * 4; n++)
+	{
+		const char *gpu = chips[n / 4 / VIDGFX_COUNT].gpu;
+		const int phone = chips[n / 4 / VIDGFX_COUNT].phone, p = n / 4 % VIDGFX_COUNT, half = n & 1, slow = n >> 1 & 1;
+		/* half as many pixels take half of the time of this look */
+		const gfxtimes_t t = Given(5120, 2880, (const double[][3]){
+			{ E_HALF, 0, (most[phone][p] + slow) * (half ? 2 : 1) / 1000.0 }, { -1 } });
+		const gfxtimes_t same = Given(5120, 2880, (const double[][3]){ { E_HALF, 0, (most[1][p] + 1) / 1000.0 }, { -1 } });
+		gfxrounds_t in = { half ? 2560 : 5120, 2880, gpu, ALL_RUN, 0, p, STOCK, 0, 0, 0 };
+		const int fails = t_failures();
+
+		T_EQ_INT(GfxRounds_Look(&in, &t, p), slow ? STOCK : E_HALF);
+		T_EQ_INT(GfxRounds_Change(&in, &t), slow ? -1 : E_HALF);
+		in.look = E_HALF;
+		T_EQ_INT(GfxRounds_Change(&in, &t), slow ? STOCK : -1);
+		in.w = 5120;
+		T_EQ_INT(GfxRounds_Look(&in, &same, p) == STOCK, phone);
+		if (t_failures() != fails)
+		{
+			printf("  \"%s\", preset %d, half %d, slow %d\n", gpu, p, half, slow);
+		}
+	}
+}
+
+/* it comes on top of what a time of Ray traced counts, and it is in the half that a time without HDR has to leave. It is not on
+   top of the row of a chip, which is that of a warm phone, nor on a guess */
+TEST(gfxrounds_a_phones_factor_and_the_other_rules)
+{
+	static const struct { int look, hdr; double holds; } rows[] = { { R_HALF, 0, 16.758 }, { E_HALF, 1, 9.803 } };
+
+	for (int n = 0; n < 4; n++)
+	{
+		const int i = n / 2, slow = n % 2;
+		const gfxtimes_t t = Given(5120, 2880, (const double[][3]){ { rows[i].look, 0, rows[i].holds + slow * 0.001 }, { -1 } });
+		const gfxrounds_t in = { 5120, 2880, UNKNOWN_PHONE, ALL_RUN, rows[i].hdr, VIDGFX_CUSTOM, -1, 0, 0, 0 };
+
+		T_EQ_INT(GfxRounds_Look(&in, &t, VIDGFX_QUALITY), slow ? STOCK : rows[i].look);
+	}
+	{
+		/* an iPhone 15 Pro with nothing timed: 32.4 of 33.3 ms by the row, HDR in them */
+		const gfxtimes_t none = { 2202, 1119, 0 };
+		const gfxrounds_t in = { 2202, 1119, "9 Apple A17 Pro GPU", ALL_RUN, 1, VIDGFX_CUSTOM, -1, 0, 0, 0 };
+
+		T_EQ_INT(GfxRounds_Look(&in, &none, VIDGFX_QUALITY), E_HALF);
+	}
+	{
+		/* the first look could not be timed, so the guess says what comes next: 33.1 of 33.3 ms */
+		const gfxtimes_t failed = Given(2442, 1230, (const double[][3]){ { E_HALF, 0, 0 }, { -1 } });
+		gfxrounds_t in = { 2442, 1230, UNKNOWN_GPU, ALL_RUN, 0, VIDGFX_CUSTOM, -1, 3, 30, 1 };
+		int hdr;
+
+		T_EQ_INT(GfxRounds_Next(&in, &failed, &hdr), E_34);
+		in.gpu = UNKNOWN_PHONE;
+		T_EQ_INT(GfxRounds_Next(&in, &failed, &hdr), E_34);
+	}
+}
+
+/* the table of docs/runbook/TASK412.md: an iPhone 15 Pro Max on which "measure speed" ran while it was cool, after three minutes
+   of play and after twenty, by its row and as a phone that nobody measured */
+TEST(gfxrounds_the_iphone_measured_cool_and_warm)
+{
+	static const double fps[] = { 58.9, 42.7, 35.1 };
 	const device_t *d = &devices[3];
-	const float speed = VidRules_GfxSpeed(d->gpu);
-	gfxrounds_t in = { d->w, d->h, d->gpu, ALL_RUN, 0, VIDGFX_CUSTOM, -1, 0, 0, 0 };
-	gfxtimes_t cool = { .w = d->w, .h = d->h }, warm, other;
 
-	T_EQ_INT(VidRules_GfxWarms(d->gpu), 1);
-	GfxRounds_Add(&cool, E_HALF, 0, 1000 / d->fps[E_HALF]);
-	GfxRounds_Add(&cool, E_23, 0, 1000 / d->fps[E_23]);
-	GfxRounds_Add(&cool, E_FULL, 0, 200);
-	GfxRounds_Add(&cool, E_34, 0, 0);
-	GfxRounds_Add(&cool, R_HALF, 0, 30);
-	warm = other = cool;
-	GfxRounds_Warm(&warm, d->gpu);
-	T_EQ_INT(warm.n, cool.n);
-	T_CHECK(fabs(warm.t[0].ms - VidRules_GfxTime(E_HALF, speed, d->w, d->h, 0)) < 1e-9 && warm.t[0].ms > cool.t[0].ms);
-	T_CHECK(fabs(warm.t[1].ms - VidRules_GfxTime(E_23, speed, d->w, d->h, 0)) < 1e-9 || warm.t[1].ms == cool.t[1].ms);
-	T_CHECK(warm.t[1].ms >= cool.t[1].ms);
-	T_CHECK(warm.t[2].ms == cool.t[2].ms && warm.t[3].ms == 0);
-	T_CHECK(fabs(warm.t[4].ms * 1.17 - VidRules_GfxTime(R_HALF, speed * VidRules_GfxTraced(d->gpu), d->w, d->h, 0)) < 1e-9);
-	for (int p = 0; p < VIDGFX_COUNT; p++)
+	for (int n = 0; n < 3 * 2 * 2; n++)
 	{
-		int look;
+		const int hdr = n / 3 % 2, cool = n % 3 == 0;
+		play_t g;
 
-		/* the row's own fit has HDR's time in it for Quality, on every display */
-		in.hdr = 1;
-		T_CHECK(GfxRounds_Look(&in, &warm, p) >= VidRules_GfxFit(p, speed, VidRules_GfxTraced(d->gpu), d->w, d->h, 1, 15));
-		in.hdr = 0;	/* an iPad mini: a look has to hold without that time, warm too */
-		look = GfxRounds_Look(&in, &warm, p);
-		T_CHECK(look == STOCK || (!AllLight(look) && VidRules_GfxTime(look, speed, d->w, d->h, 0) <= Limit(p)));
+		Start(&g, n / 6 ? UNKNOWN_PHONE : d->gpu, d->w, d->h, ALL_RUN, hdr, VIDGFX_CUSTOM, -1);
+		Times(&g, d, d->fps[E_HALF] / fps[n % 3]);
+		while (Round(&g))
+		{
+		}
+		T_EQ_INT(g.played, 1);
+		T_EQ_INT(GfxRounds_Look(&g.in, &g.t, VIDGFX_PERFORMANCE), STOCK);
+		T_EQ_INT(GfxRounds_Look(&g.in, &g.t, VIDGFX_BALANCED), STOCK);
+		T_EQ_INT(GfxRounds_Look(&g.in, &g.t, VIDGFX_QUALITY), (cool && !hdr) ? E_HALF : STOCK);
 	}
-	for (int i = 0; i < 3; i++)
-	{
-		T_EQ_INT(VidRules_GfxWarms(devices[i].gpu), 0);
-		GfxRounds_Warm(&other, devices[i].gpu);
-	}
-	GfxRounds_Warm(&other, UNKNOWN_GPU);
-	T_CHECK(!memcmp(&other, &cool, sizeof(cool)));
 }
 
 /* what is written is read back, the same to the last digit, with the longest that there is */
@@ -1057,7 +1116,7 @@ TEST(gfxrounds_a_broken_text_is_none)
    never measured; its own text is still read by the function that it had */
 TEST(gfxrounds_the_versions_understand_each_other)
 {
-	static const char *const gpus[] = { "10 Apple M6", M1MAX, UNKNOWN_GPU, "9 Apple A17 Pro GPU" };
+	static const char *const gpus[] = { "10 Apple M6", M1MAX, UNKNOWN_GPU, UNKNOWN_PHONE, "9 Apple A17 Pro GPU" };
 	char text[GFXTIMES_LEN];
 
 	for (int i = 0; i < (int)(sizeof(gpus) / sizeof(gpus[0])); i++)
@@ -1070,6 +1129,6 @@ TEST(gfxrounds_the_versions_understand_each_other)
 			T_CHECK(VidRules_GfxSpeedKept(text, gpus[i]) == 0.0);
 		}
 		T_CHECK(VidRules_GfxSpeedText(0.05, gpus[i], text, sizeof(text)));
-		T_CHECK(fabs(VidRules_GfxSpeedKept(text, gpus[i]) - 0.05) < 1e-9);
+		T_CHECK(fabs(VidRules_GfxSpeedKept(text, gpus[i]) - 0.05 / Heat(gpus[i])) < 1e-9);
 	}
 }

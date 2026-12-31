@@ -89,18 +89,19 @@ Find(const gfxtimes_t *t, int look, int hdr)
 	return NULL;
 }
 
-/* how much longer than in its round a look takes in the whole demo, as far as that is known to matter */
+/* how many times as long as in its round a look takes later: in the whole demo, as far as that is known to matter, and on a
+   phone that has become warm. Whatever goes by a time that was read asks this, and what is saved does not */
 static double
-Later(int look)
+Later(const gfxrounds_t *in, int look)
 {
-	return AllLight(look) ? GFXROUNDS_TRACED_LATER : 1.0;
+	return (AllLight(look) ? GFXROUNDS_TRACED_LATER : 1.0) * VidRules_GfxWarm(in->gpu);
 }
 
-/* how many times the M6's time a look took */
+/* how many times the M6's time a look takes */
 static double
-Ratio(const gfxtimes_t *t, const gfxtime_t *e)
+Ratio(const gfxrounds_t *in, const gfxtimes_t *t, const gfxtime_t *e)
 {
-	return e->ms * Later(e->look) / VidRules_GfxTime(e->look, 1.0f, t->w, t->h, e->hdr);
+	return e->ms * Later(in, e->look) / VidRules_GfxTime(e->look, 1.0f, t->w, t->h, e->hdr);
 }
 
 /* the time that counts for a look, at the output of now, 0 for none */
@@ -109,7 +110,8 @@ TimeNow(const gfxrounds_t *in, const gfxtimes_t *t, const gfxtime_t *e)
 {
 	const int same = in->w == t->w && in->h == t->h;
 
-	return !e ? 0.0 : same ? e->ms * Later(e->look) : Ratio(t, e) * VidRules_GfxTime(e->look, 1.0f, in->w, in->h, e->hdr);
+	return !e ? 0.0 : same ? e->ms * Later(in, e->look) :
+		Ratio(in, t, e) * VidRules_GfxTime(e->look, 1.0f, in->w, in->h, e->hdr);
 }
 
 /* HDR only adds: held with it is held without, and too slow without it is too slow with it */
@@ -172,10 +174,10 @@ Expected(const gfxrounds_t *in, const gfxtimes_t *t, int look, int hdr)
 	}
 	lo = lo ? lo : hi;
 	hi = hi ? hi : lo;
-	r = Ratio(t, lo);
+	r = Ratio(in, t, lo);
 	if (Drawn(hi->look) > Drawn(lo->look))
 	{
-		r += (Ratio(t, hi) - r) * (x - Drawn(lo->look)) / (Drawn(hi->look) - Drawn(lo->look));
+		r += (Ratio(in, t, hi) - r) * (x - Drawn(lo->look)) / (Drawn(hi->look) - Drawn(lo->look));
 	}
 	return VidRules_GfxTime(look, 1.0f, in->w, in->h, hdr) * r / traced;
 }
@@ -367,24 +369,6 @@ GfxRounds_Time(const gfxtimes_t *t, int look, int hdr, unsigned long frames, dou
 		return 0.0;
 	}
 	return (ms * VIDGFX_SPEED_MOST >= VidRules_GfxTime(look, 1.0f, t->w, t->h, hdr)) ? ms : 0.0;
-}
-
-void
-GfxRounds_Warm(gfxtimes_t *t, const char *gpu)
-{
-	const float speed = VidRules_GfxSpeed(gpu);
-
-	for (int i = 0; VidRules_GfxWarms(gpu) && i < t->n; i++)
-	{
-		gfxtime_t *e = &t->t[i];
-		const double warm = VidRules_GfxTime(e->look, AllLight(e->look) ? speed * VidRules_GfxTraced(gpu) : speed, t->w,
-			t->h, e->hdr);
-
-		if (e->ms > 0.0 && e->ms * Later(e->look) < warm)
-		{
-			e->ms = warm / Later(e->look);	/* the row's is the whole demo's */
-		}
-	}
 }
 
 int

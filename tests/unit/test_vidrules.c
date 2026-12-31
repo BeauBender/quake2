@@ -1926,9 +1926,9 @@ TEST(vidrules_gfx_presets_hold_their_rate_on_the_ipad)
 	T_CHECK(gfx_kept(&gfx_ipad) > VidRules_GfxSpeed(gfx_ipad.gpu));
 }
 
-/* TASK404: the iPhone, warm: no preset has a look that was measured below its target, by the table and by a speed that was
-   measured while the phone was cool, which alone would give Quality one of 24.8 frames a second. A lower speed counts as it
-   is. The Ray traced look was not timed warm: it is taken to lose what Enhanced at 1/2 lost */
+/* TASK404, TASK412: the iPhone, warm: no preset has a look that was measured below its target, by the table and by a speed that
+   an older version measured while the phone was cool, which alone would give Quality one of 24.8 frames a second. A lower speed
+   counts as 1.7 times slower too. The Ray traced look was not timed warm: it is taken to lose what Enhanced at 1/2 lost */
 TEST(vidrules_gfx_presets_hold_their_rate_on_the_warm_iphone)
 {
 	const gfx_timed_t *t = &gfx_iphone;
@@ -1937,11 +1937,51 @@ TEST(vidrules_gfx_presets_hold_their_rate_on_the_warm_iphone)
 
 	gfx_no_look_is_taken_for_faster(t);
 	T_EQ_STR(gfx_look_text(gfx_fit_at(t->gpu, cool, VIDGFX_QUALITY, t->w, t->h)), "1 0.6667");
-	T_CHECK(kept == speed);
+	T_CHECK(fabs(kept * 1.7 - cool) < 1e-5);
 	T_EQ_INT(gfx_presets_hold_their_rate(t, speed), 0);
 	T_EQ_INT(gfx_presets_hold_their_rate(t, kept), 0);
-	T_CHECK(VidRules_GfxSpeedKept("0.090000 v2 " GFX_IPHONE_GPU, GFX_IPHONE_GPU) == 0.09);
+	T_CHECK(fabs(VidRules_GfxSpeedKept("0.090000 v2 " GFX_IPHONE_GPU, GFX_IPHONE_GPU) - 0.09 / 1.7) < 1e-9);
 	gfx_ray_traced_holds_its_rate(t, t->cool / t->looks[3].fps);
+}
+
+/* TASK412: whose times count 1.7 times: those of a chip whose name starts with "Apple A". That is what the one phone lost that was
+   timed cool and after twenty minutes, rounded up. A speed that an older version saved was measured cool as well, so it counts as
+   so many times slower, and its text stays as it was measured. The table's own speeds and the guesses are not touched */
+TEST(vidrules_gfx_a_phones_chip_counts_as_warm)
+{
+	static const struct { const char *gpu; double warm; } rows[] = {
+		{ GFX_IPHONE_GPU, 1.7 }, { "9 Apple A17 Pro", 1.7 }, { "9 Apple A19", 1.7 }, { "8 Apple A16 GPU", 1.7 }, { "9 Apple A", 1.7 },
+		{ GFX_IPAD_GPU, 1 }, { "10 Apple M6", 1 }, { "7 Apple M1 Max", 1 }, { "9 Apple", 1 }, { "9 Apple ", 1 }, { "9 apple a19", 1 },
+		{ "9 Not Apple A19", 1 }, { "9  Apple A19", 1 }, { "0 Another", 1 }, { "9", 1 }, { "", 1 }, { NULL, 1 } };
+	/* the looks by an older speed of 0.5, at 2560x1440 */
+	static const char *const looks[2][VIDGFX_COUNT] = { { "1 0.5", "1 1", "1 1" }, { "0 1", "1 0.5", "1 1" } };
+	const double lost = gfx_iphone.cool / gfx_iphone.looks[3].fps;
+
+	T_CHECK(VIDGFX_WARM >= lost && VIDGFX_WARM < lost + 0.05);
+	for (int i = 0; i < (int)(sizeof(rows) / sizeof(rows[0])); i++)
+	{
+		char text[VIDGFX_SPEED_LEN];
+
+		if (VidRules_GfxWarm(rows[i].gpu) != rows[i].warm)
+		{
+			t_fail(__FILE__, __LINE__, "row %d counts %f times", i, VidRules_GfxWarm(rows[i].gpu));
+		}
+		if (rows[i].gpu && rows[i].gpu[0])
+		{
+			T_CHECK(VidRules_GfxSpeedText(0.5, rows[i].gpu, text, sizeof(text)) && !strncmp(text, "0.500000 v2 ", 12));
+			T_CHECK(fabs(VidRules_GfxSpeedKept(text, rows[i].gpu) - 0.5 / rows[i].warm) < 1e-9);
+		}
+	}
+	for (int p = 0; p < 2 * VIDGFX_COUNT; p++)
+	{
+		const char *gpu = (p < VIDGFX_COUNT) ? "9 Apple M19" : "9 Apple A19";
+		const float speed = (float)VidRules_GfxSpeedKept(va("0.500000 v2 %s", gpu), gpu);
+
+		T_EQ_STR(gfx_look_text(gfx_fit_at(gpu, speed, p % VIDGFX_COUNT, 2560, 1440)),
+			looks[p / VIDGFX_COUNT][p % VIDGFX_COUNT]);
+	}
+	T_CHECK(VidRules_GfxSpeed(GFX_IPHONE_GPU) == 0.099f && VidRules_GfxTraced(GFX_IPHONE_GPU) == 0.7f);
+	T_CHECK(VidRules_GfxSpeed("9 Apple A19") == VidRules_GfxSpeed("9 Apple M19"));
 }
 
 /* the sizes that the fit is held at */
@@ -2365,22 +2405,22 @@ TEST(vidrules_gfx_the_look_that_is_timed_first)
 /* TASK374: the measured speed as it is kept: this GPU's alone, and a number that a GPU can have */
 TEST(vidrules_gfx_speed_is_kept_for_its_gpu)
 {
-	static const char *const none[] = { "", " ", "0.5", "0.5 ", "0.5 v2", "0.5 v2 ", " 0.5 v2 9 Apple A19",
-		"0.5  v2 9 Apple A19", "0.5 v2  9 Apple A19", "0.5 v2 9 Apple A19 ", "0.5 v2 9 Apple A19 Pro", "0.5 v2 9 Apple A1",
-		"0.5 v2 8 Apple A19", "-0.5 v2 9 Apple A19", "+0.5 v2 9 Apple A19", "nan v2 9 Apple A19", "inf v2 9 Apple A19",
-		"0x1 v2 9 Apple A19", "1e0 v2 9 Apple A19", "0 v2 9 Apple A19", "0.0156 v2 9 Apple A19", "64.1 v2 9 Apple A19",
-		"1.2.3 v2 9 Apple A19", ". v2 9 Apple A19", "99999999999999999999999999 v2 9 Apple A19",
-		"0.50000000000000000 v2 9 Apple A19", "v2 9 Apple A19",
+	static const char *const none[] = { "", " ", "0.5", "0.5 ", "0.5 v2", "0.5 v2 ", " 0.5 v2 9 Apple M19",
+		"0.5  v2 9 Apple M19", "0.5 v2  9 Apple M19", "0.5 v2 9 Apple M19 ", "0.5 v2 9 Apple M19 Pro", "0.5 v2 9 Apple M1",
+		"0.5 v2 8 Apple M19", "-0.5 v2 9 Apple M19", "+0.5 v2 9 Apple M19", "nan v2 9 Apple M19", "inf v2 9 Apple M19",
+		"0x1 v2 9 Apple M19", "1e0 v2 9 Apple M19", "0 v2 9 Apple M19", "0.0156 v2 9 Apple M19", "64.1 v2 9 Apple M19",
+		"1.2.3 v2 9 Apple M19", ". v2 9 Apple M19", "99999999999999999999999999 v2 9 Apple M19",
+		"0.50000000000000000 v2 9 Apple M19", "v2 9 Apple M19",
 		/* FIX536: an older build's, and another mark */
-		"0.432100 9 Apple A19", "0.5 v1 9 Apple A19", "0.5 v3 9 Apple A19", "0.5 v29 Apple A19", "0.5 V2 9 Apple A19" };
-	const char *gpu = "9 Apple A19";
+		"0.432100 9 Apple M19", "0.5 v1 9 Apple M19", "0.5 v3 9 Apple M19", "0.5 v29 Apple M19", "0.5 V2 9 Apple M19" };
+	const char *gpu = "9 Apple M19";
 	char text[VIDGFX_SPEED_LEN], small[8], big[300];
 
 	T_CHECK(VidRules_GfxSpeedText(0.4321, gpu, text, sizeof(text)));
-	T_EQ_STR(text, "0.432100 v2 9 Apple A19");
+	T_EQ_STR(text, "0.432100 v2 9 Apple M19");
 	T_CHECK(fabs(VidRules_GfxSpeedKept(text, gpu) - 0.4321) < 1e-9);
-	T_CHECK(VidRules_GfxSpeedKept("64 v2 9 Apple A19", gpu) == 64.0 &&
-		VidRules_GfxSpeedKept("0.015625 v2 9 Apple A19", gpu) > 0.0);
+	T_CHECK(VidRules_GfxSpeedKept("64 v2 9 Apple M19", gpu) == 64.0 &&
+		VidRules_GfxSpeedKept("0.015625 v2 9 Apple M19", gpu) > 0.0);
 	for (int i = 0; i < (int)(sizeof(none) / sizeof(none[0])); i++)
 	{
 		T_CHECK(VidRules_GfxSpeedKept(none[i], gpu) == 0.0);

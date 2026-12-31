@@ -1622,20 +1622,20 @@ static const vidgfx_look_t gfx_looks[] = {
  * warm: 0.6 of that, what Enhanced at 1/2 kept, is 0.074, and the number is a
  * little under the share of it in 0.099.
  *
- * warms is 1 for a GPU that slows down as the device warms up: a speed that
- * "measure speed" took there in seconds counts for no more than the row's.
+ * So the A17 Pro's two numbers are those of a warm phone, and VIDGFX_WARM is
+ * not put on top of them; nor is it on the guesses.
  *
  * The last two are guesses, meant to be cautious: a third of the M6's from
  * family 9 on, and below that as much less as the renderer's own default
  * height has fewer pixels there (rm_fx_default_rows: 720 lines, not 1080).
  */
-static const struct { const char *name; int family; float speed, traced; int warms; } gfx_speeds[] = {
-	{ "Apple M6", 0, 1.0f, 1.0f, 0 },
-	{ "Apple M1 Max", 0, 0.51f, 0.5f, 0 },
-	{ "Apple M4 GPU", 0, 0.36f, 0.85f, 0 },
-	{ "Apple A17 Pro GPU", 0, 0.099f, 0.7f, 1 },
-	{ NULL, 9, 1.0f / 3.0f, 1.0f, 0 },	/* not measured */
-	{ NULL, 0, 4.0f / 27.0f, 1.0f, 0 },	/* not measured */
+static const struct { const char *name; int family; float speed, traced; } gfx_speeds[] = {
+	{ "Apple M6", 0, 1.0f, 1.0f },
+	{ "Apple M1 Max", 0, 0.51f, 0.5f },
+	{ "Apple M4 GPU", 0, 0.36f, 0.85f },
+	{ "Apple A17 Pro GPU", 0, 0.099f, 0.7f },
+	{ NULL, 9, 1.0f / 3.0f, 1.0f },	/* not measured */
+	{ NULL, 0, 4.0f / 27.0f, 1.0f },	/* not measured */
 };
 
 static const int gfx_targets[VIDGFX_COUNT] = { 120, 60, 30 };
@@ -1703,10 +1703,13 @@ VidRules_GfxTraced(const char *gpu)
 	return gfx_speeds[GfxSpeedRow(gpu)].traced;
 }
 
-int
-VidRules_GfxWarms(const char *gpu)
+double
+VidRules_GfxWarm(const char *gpu)
 {
-	return gfx_speeds[GfxSpeedRow(gpu)].warms;
+	static const char chip[] = "Apple A";
+	const char *name = gpu ? strchr(gpu, ' ') : NULL;
+
+	return (name && !strncmp(name + 1, chip, sizeof(chip) - 1)) ? VIDGFX_WARM : 1.0;
 }
 
 int
@@ -2127,7 +2130,6 @@ VidRules_GfxSpeedKept(const char *text, const char *gpu)
 {
 	static const char mark[] = " " VIDGFX_SPEED_MARK " ";
 	const size_t n = text ? strspn(text, "0123456789.") : 0;
-	const int row = GfxSpeedRow(gpu);
 	char num[VIDGFX_VALUELEN];
 	double v;
 
@@ -2142,7 +2144,7 @@ VidRules_GfxSpeedKept(const char *text, const char *gpu)
 	{
 		return 0.0;
 	}
-	return (gfx_speeds[row].warms && v > gfx_speeds[row].speed) ? gfx_speeds[row].speed : v;
+	return v / VidRules_GfxWarm(gpu);
 }
 
 int

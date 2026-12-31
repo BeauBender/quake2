@@ -373,13 +373,10 @@ Opt_Left(long long us)
 static int
 Opt_Next(long long us, int *hdr)
 {
-	gfxtimes_t t = opt_times;
-
-	GfxRounds_Warm(&t, opt_gpu);
 	Opt_InUse();
 	opt_rounds.secs = Opt_Left(us) / 1000000.0;
 	opt_rounds.load = opt_load / 1000000.0;
-	return GfxRounds_Next(&opt_rounds, &t, hdr);
+	return GfxRounds_Next(&opt_rounds, &opt_times, hdr);
 }
 
 /* nothing is left to time, had there been more rounds and more time too */
@@ -387,14 +384,12 @@ static int
 Opt_Complete(void)
 {
 	gfxrounds_t in = opt_rounds;
-	gfxtimes_t t = opt_times;
 	int hdr;
 
-	GfxRounds_Warm(&t, opt_gpu);
 	in.rounds = GFXROUNDS_MOST;
 	in.secs = GFXROUNDS_ALL;
 	in.load = 0;
-	return GfxRounds_Next(&in, &t, &hdr) < 0;
+	return GfxRounds_Next(&in, &opt_times, &hdr) < 0;
 }
 
 /* the times of the rounds that are over, saved: how many looks were timed, 0 for none, which leaves what was saved. A round
@@ -437,12 +432,10 @@ Opt_Keep(void)
 static void
 Opt_ChangePreset(void)
 {
-	gfxtimes_t t = opt_times;
 	int look;
 
-	GfxRounds_Warm(&t, opt_gpu);
 	Opt_InUse();	/* the player may have picked another one meanwhile */
-	look = GfxRounds_Change(&opt_rounds, &t);
+	look = GfxRounds_Change(&opt_rounds, &opt_times);
 	if (look < 0 || !opt_change)
 	{
 		return;

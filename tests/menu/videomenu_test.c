@@ -2223,7 +2223,7 @@ test_graphics_speed(void)
 			Str("r_metalfx_scale"));
 	}
 	/* TASK404: an iPhone 15 Pro Max, whose display shows HDR: Quality is Stock with HDR on, by the table and by a speed that
-	   was measured while the phone was cool, which counts for what it has warm */
+	   an older version measured while the phone was cool, which counts as 1.7 times slower (TASK412) */
 	viddef.width = 2442;
 	viddef.height = 1230;
 	SetCv("r_gpu", "9 Apple A17 Pro GPU");

@@ -10930,6 +10930,56 @@ TEST(gfxtimed_a_speed_of_the_version_before)
 	gs_used();
 }
 
+/* TASK412: 15 ms hold 60 frames a second, but not on a phone once it is warm. There the line of Balanced says that it is the same
+   picture as Performance, and one that was picked by the times alone says that Enter fits it again. A speed of an older version
+   counts so too: here at 2560x1440 */
+TEST(gfxtimed_a_phones_times_count_as_warm)
+{
+	static const struct { const char *gpu, *opened, *chosen; int look, old[VIDGFX_COUNT]; } rows[] = {
+		{ "9 Apple M19", "60 fps, as Quality; speed measured", "60 fps, as Quality; ", 7, { 7, 4, 4 } },
+		{ "9 Apple A19", "aims at 60 fps; Enter fits it again", "60 fps, as Performance; ", 8, { 8, 7, 4 } } };
+
+	for (int i = 0; i < (int)ARRLEN(rows); i++)
+	{
+		int look;
+
+		gs_use(VIDGFX_CUSTOM);
+		Cvar_Set("r_gpu", rows[0].gpu);
+		Cvar_Set(VIDGFX_SPEED_CVAR, va("v3 %dx%d effects:0.5=15.000 %s", GS_W, GS_H, rows[0].gpu));
+		gs_line(false, "vid_preset balanced\n");
+		gs_frame();
+		T_EQ_INT(GfxInForce(&look), VIDGFX_BALANCED);
+		T_EQ_INT(look, 7);
+
+		Cvar_Set("r_gpu", rows[i].gpu);
+		Cvar_Set(VIDGFX_SPEED_CVAR, va("v3 %dx%d effects:0.5=15.000 %s", GS_W, GS_H, rows[i].gpu));
+		T_EQ_INT(GfxLookFor(VIDGFX_PERFORMANCE), 8);
+		T_EQ_INT(GfxLookFor(VIDGFX_BALANCED), rows[i].look);
+		T_EQ_INT(GfxLookFor(VIDGFX_QUALITY), 7);
+		M_Menu_Video_f();
+		T_EQ_INT(s_gfx_list.curvalue, VIDGFX_BALANCED);
+		T_EQ_STR(s_gfx_list.generic.statusbar, rows[i].opened);
+		gs_choose(VIDGFX_QUALITY);
+		gs_choose(VIDGFX_BALANCED);
+		T_CHECK(!strncmp(s_gfx_list.generic.statusbar, rows[i].chosen, strlen(rows[i].chosen)));
+		gs_leave();
+		T_EQ_INT(GfxInForce(&look), VIDGFX_BALANCED);
+		T_EQ_INT(look, rows[i].look);
+
+		Cvar_Set(VIDGFX_SPEED_CVAR, va("0.500000 " VIDGFX_SPEED_MARK " %s", rows[i].gpu));
+		viddef.width = 2560;
+		viddef.height = 1440;
+		for (int p = 0; p < VIDGFX_COUNT; p++)
+		{
+			T_EQ_INT(GfxLookFor(p), rows[i].old[p]);
+		}
+		viddef.width = GS_W;
+		viddef.height = GS_H;
+		Cvar_Set("r_gpu", GS_GPU);
+		gs_used();
+	}
+}
+
 /* the end of the program in the middle of any round: config.cfg has the player's settings, those of their preset, and what was
    timed; written in the round it has the same settings. Nobody would see the preset change, so it waits for the next pick */
 TEST(gfxtimed_quit_in_the_middle)

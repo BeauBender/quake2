@@ -61,7 +61,7 @@ typedef struct
 typedef struct
 {
 	int w, h;               /* the output now; 0 x 0 is not known, and taken as VIDGFX_REF_W x VIDGFX_REF_H */
-	const char *gpu;        /* r_gpu, whose row in vidrules.c counts where the chip was measured */
+	const char *gpu;        /* r_gpu: its row in vidrules.c counts where the chip was measured, and VidRules_GfxWarm goes by it */
 	unsigned runs;          /* the looks that this device draws, 1 << look for each */
 	int hdr;                /* the display shows HDR, so Quality turns it on */
 	int preset, look;       /* what is in use, with its look; VIDGFX_CUSTOM for the player's own settings */
@@ -93,8 +93,9 @@ int GfxRounds_Next(const gfxrounds_t *in, const gfxtimes_t *t, int *hdr);
  * of this device speak against it. Else the last look, which has no ray
  * tracing. Quality with HDR takes the time of a look without it only where
  * that is within half of what the rate allows. Times of another output
- * are taken to follow its pixels, and those of Ray traced count as
- * GFXROUNDS_TRACED_LATER times as long, here and in the two others.
+ * are taken to follow its pixels. A time counts as VidRules_GfxWarm times as
+ * long as it was read, and one of Ray traced as GFXROUNDS_TRACED_LATER times
+ * that, here and in the two others.
  */
 int GfxRounds_Look(const gfxrounds_t *in, const gfxtimes_t *t, int p);
 
@@ -121,10 +122,6 @@ unsigned GfxRounds_Runs(int available, int modemask);
  * have, more than VIDGFX_SPEED_MOST times faster than the M6.
  */
 double GfxRounds_Time(const gfxtimes_t *t, int look, int hdr, unsigned long frames, double busy_ms);
-
-/* the times of a GPU that slows down as it warms up (VidRules_GfxWarms), as what its row says of it warm where they are
-   less: a measurement takes seconds, and would be the cool device's. What is saved is what was read */
-void GfxRounds_Warm(gfxtimes_t *t, const char *gpu);
 
 /* one more time, in place of an earlier one of the same look with the same hdr; ms is rounded to what the text keeps. Not
    more than 0, not a number or above GFXTIMES_LONGEST: it could not be timed. 0 when there is no room or no such look */

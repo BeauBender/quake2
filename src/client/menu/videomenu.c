@@ -2630,18 +2630,11 @@ GfxAvailable(void)
 /* how "measure speed" is stopped: with a tap where there may be no key */
 #define GFX_STOPS ((VidRules_Platform() == VIDPLAT_MAC) ? "Esc stops" : "a tap stops")
 
-/* the times that "measure speed" kept on this GPU (TASK411), as the presets take them; false for none */
+/* the times that "measure speed" kept on this GPU (TASK411), as they were read; false for none */
 static qboolean
 GfxTimes(gfxtimes_t *t)
 {
-	const char *gpu = Cvar_VariableString("r_gpu");
-
-	if (!GfxRounds_Read(Cvar_VariableString(VIDGFX_SPEED_CVAR), gpu, t))
-	{
-		return false;
-	}
-	GfxRounds_Warm(t, gpu);
-	return true;
+	return GfxRounds_Read(Cvar_VariableString(VIDGFX_SPEED_CVAR), Cvar_VariableString("r_gpu"), t) != 0;
 }
 
 /* the one speed that a version before that measured on this GPU, 0 for none: it counts until the next measurement */

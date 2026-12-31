@@ -168,7 +168,7 @@ Player(const char *line)
 }
 
 /* TASK374: optimize speed: short plays in known looks, by the renderer's reading of the GPU's time */
-#define SPEED_GPU "9 Apple A19"
+#define SPEED_GPU "9 Apple M19"
 #define SPEED_V2 "0.500000 " VIDGFX_SPEED_MARK " " SPEED_GPU	/* as the version before TASK411 saved it */
 
 static const char *const speed_cvars[] = { "r_presentation", "r_metalfx", "r_metalfx_scale", "r_rt_denoiser", "r_anisotropic",
@@ -176,6 +176,7 @@ static const char *const speed_cvars[] = { "r_presentation", "r_metalfx", "r_met
 	"r_vsync", "viewsize", "timedemo", "nextserver", "nextdemo", "r_rt_ab", "r_gpu", VIDGFX_SPEED_CVAR };
 #define SPEED_NCV ((int)(sizeof(speed_cvars) / sizeof(speed_cvars[0])))
 
+static const char *speed_gpu = SPEED_GPU;	/* the device's */
 static char speed_before[SPEED_NCV][1024];
 static unsigned long speed_frames;
 static double speed_ms;
@@ -214,7 +215,7 @@ SpeedFresh(const char *presentation, connstate_t state, qboolean attract)
 	Cvar_Get("nextserver", "", 0);
 	Cvar_Get("nextdemo", "", 0);
 	Cvar_Get("metal_gpu_busy", "", 0);
-	Cvar_Get("r_gpu", SPEED_GPU, 0);
+	Cvar_Get("r_gpu", speed_gpu, 0);
 	Cvar_Get(VIDGFX_SPEED_CVAR, "", CVAR_ARCHIVE);
 	Cvar_Set("r_rt_ao_rays", "1");
 	speed_width = viddef.width;
@@ -307,7 +308,7 @@ SpeedKept(void)
 {
 	gfxtimes_t t;
 
-	if (!GfxRounds_Read(Cvar_VariableString(VIDGFX_SPEED_CVAR), SPEED_GPU, &t))
+	if (!GfxRounds_Read(Cvar_VariableString(VIDGFX_SPEED_CVAR), speed_gpu, &t))
 	{
 		t.n = 0;
 	}
@@ -1010,6 +1011,33 @@ TEST(optimize_speed_changes_the_preset_in_use)
 		}
 		SpeedRestore();
 	}
+}
+
+/* TASK412: one device under two names. As a phone's chip its times count 1.7 times, so that other looks are timed, and Quality
+   gives up full size, which was read at 21.8 ms, for 3/4 at 18.9. What is saved is what was read */
+TEST(optimize_speed_a_phones_times_count_as_warm)
+{
+	static const struct { const char *gpu; int looks[3], to; } rows[] = {
+		{ "9 Apple M19", { E_HALF, E_FULL, E_23 }, -1 }, { "9 Apple A19", { E_HALF, E_34, E_FULL }, E_34 } };
+
+	for (int i = 0; i < (int)ARRLEN(rows); i++)
+	{
+		speed_gpu = rows[i].gpu;
+		SpeedWith(VIDGFX_QUALITY, E_FULL, 0);
+		SpeedGo(0.3f, 8333, TO_THE_END, 0);
+		T_EQ_INT(Optimize_Running(), 0);
+		T_EQ_INT(plays, 3);
+		T_EQ_INT(SpeedKept().n, 3);
+		for (int r = 0; r < 3; r++)
+		{
+			T_EQ_INT(looks[r], rows[i].looks[r]);
+			T_CHECK(fabs(SpeedMs(rows[i].looks[r], 0) - SpeedTime(rows[i].looks[r], 0.3f)) < 0.05);
+		}
+		T_EQ_INT(changes, rows[i].to >= 0);
+		T_EQ_INT(change_look, rows[i].to);
+		SpeedRestore();
+	}
+	speed_gpu = SPEED_GPU;
 }
 
 /* the size of the frame changes at each point of each round, as a window does it: the times never have a round of another

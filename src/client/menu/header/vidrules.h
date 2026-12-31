@@ -689,10 +689,17 @@ int VidRules_GfxSavedValue(const char *saved, int i, char *out, size_t len);
  * the speed was worked out from: a text of before FIX536 has none, and its
  * speed is up to 2.5 times too high at a small output. It has no size in
  * it, so it cannot be worked out anew. Count the mark up whenever ms or
- * fixed of VIDGFX_SPEED_LOOK changes. GfxSpeedKept gives no more than the
- * table's own speed for a GPU that slows down as it warms up (TASK404): the
- * measurement takes seconds, and would be the cool device's.
- * VidRules_GfxWarms: 1 for such a GPU.
+ * fixed of VIDGFX_SPEED_LOOK changes. The text has the speed as it was
+ * measured; what GfxSpeedKept gives counts, so it is VidRules_GfxWarm times
+ * slower.
+ *
+ * VidRules_GfxWarm: how many times as long as "measure speed" read it the
+ * time of a frame counts, by r_gpu: VIDGFX_WARM for a chip whose name starts
+ * with "Apple A", as an iPhone's and an iPad mini's does, 1 for every other
+ * one (TASK412). A measurement takes seconds, so it sees a cool phone,
+ * and a phone slows down as it gets warm. It is for what was measured on the
+ * device: the speeds of gfx_speeds are not touched by it, for the A17 Pro's
+ * is that of a warm phone already.
  * VidRules_GfxGuessed: 1 when VidRules_GfxSpeed has no measured time for gpu.
  * VidRules_GfxTwin: another preset that has preset p's look, -1 for none;
  * looks holds the look of each.
@@ -703,10 +710,14 @@ int VidRules_GfxSavedValue(const char *saved, int i, char *out, size_t len);
 #define VIDGFX_SPEED_FRAMES 20  /* fewer are no measurement */
 #define VIDGFX_SPEED_MOST 64
 #define VIDGFX_SPEED_LEN 128
+/* one phone, one look, one run: an iPhone 15 Pro Max drew Enhanced at 1/2 at 58.9 frames a second when it was cool and at
+   35.1 after twenty minutes, 1.68 times as long for a frame. An iPad Pro with M4 had 104.2, and 103.9 after ten
+   (docs/runbook/TASK404.md) */
+#define VIDGFX_WARM 1.7
 
 int VidRules_GfxSpeedText(double speed, const char *gpu, char *out, size_t len);
 double VidRules_GfxSpeedKept(const char *text, const char *gpu);
-int VidRules_GfxWarms(const char *gpu);
+double VidRules_GfxWarm(const char *gpu);
 int VidRules_GfxGuessed(const char *gpu);
 int VidRules_GfxTwin(int p, const int looks[VIDGFX_COUNT]);
 
