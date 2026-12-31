@@ -3262,15 +3262,14 @@ VID_MenuGfxInUse(int *preset, int *look, int *hdr)
 {
 	const qboolean chosen = VidRules_GfxApplied(Cvar_VariableString(VIDGFX_SAVED_CVAR), look, hdr) >= 0;
 	const char *own[VIDGFX_ROWS];
-	int theirs;
 
 	for (int i = 0; i < VidRules_GfxNum(); i++)
 	{
 		own[i] = Cvar_OwnString(VidRules_GfxRow(i)->cvar);
 	}
 	*preset = (chosen && GfxSizeKnown()) ? GfxInForce(look) : VIDGFX_CUSTOM;
-	if (GfxOf(own, &theirs) != *preset || theirs != *look || GfxHdrWaits(*preset, *look) || !VidRules_GfxHolds(own, *look,
-		GfxAvailable(), MetalModeMask(), VidRules_GfxHdr(*preset, 1, GfxDisplayHdr(*look))))
+	if (GfxHdrWaits(*preset, *look) || !VidRules_GfxHolds(own, *look, GfxAvailable(), MetalModeMask(),
+		VidRules_GfxHdr(*preset, 1, GfxDisplayHdr(*look))))
 	{
 		*preset = VIDGFX_CUSTOM;
 	}

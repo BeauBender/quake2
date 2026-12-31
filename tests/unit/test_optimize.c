@@ -1092,7 +1092,7 @@ SpeedWarmLines(void)
 
 /* TASK412: one device under two names. As a phone's chip its times count 1.7 times, so that other looks are timed, and Quality
    gives up full size, which was read at 21.8 ms, for 3/4 at 18.9. What is saved is what was read, and the console, which has the
-   times as they were read, says once what they count, before it says that the look was too slow */
+   times as they were read, says once what they count, before it says that the look is too slow */
 TEST(optimize_speed_a_phones_times_count_as_warm)
 {
 	static const struct { const char *gpu; int looks[3], to; } rows[] = {

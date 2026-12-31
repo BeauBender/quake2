@@ -16,7 +16,7 @@ cool, at 42.7 after three minutes and at 35.1 after twenty; an iPad Pro with M4 
   M6 from family 9 on, and not as a third, and as 0.087 below it, and not as 0.148. By that it has Stock in each preset, at any size of the frame:
   the least that a look with ray tracing takes is 33.7 ms, and Quality has 33.3.
 - **The console says it**, once for each measurement that timed something, on such a chip alone: "each of these times counts 1.7 times for the presets,
-  for a device with this chip may become warm and slower". It stands under the times as they were read, and over the line that says that a look was too slow.
+  for a device with this chip may become warm and slower". It stands under the times as they were read, and over the line that says that a look is too slow.
 - **The exception for the A17 Pro is gone**, by which no look counted as faster than its row, however fast it was read.
 - **Who measures with a warm phone gets a lighter picture than needed.** That is the safe side, and the manual says to measure while it is cool.
   Stopped early, such a measurement drops the earlier times of the cool phone too, for a look takes more than 5 % longer than it did then
