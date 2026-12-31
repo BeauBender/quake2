@@ -84,7 +84,8 @@ have 27.2 + 3.8 = 31.0 of its 33.3 ms.
 **Another GPU.** None but the M6 was measured here; the M1 Max has been since, with a row of its own ([TASK401](TASK401.md)), and so have an iPad Pro with M4 and an
 iPhone 15 Pro Max ([TASK404](TASK404.md)). The starts are guesses,
 meant to be cautious and marked so in the table: a third of the M6's speed
-from Apple family 9 on, and 4/27 of it below. The third has no better reason
+from Apple family 9 on, and 4/27 of it below; on a phone's chip each counts as 1.7
+times slower since [TASK412](TASK412.md). The third has no better reason
 than caution: too low a guess costs looks, too high a one costs the rate that
 the preset names, and nothing measured shows that a third is low enough. The
 step between the two is the one that the renderer's own
@@ -114,6 +115,8 @@ HDR's time does not fit, Quality has a lighter one: Enhanced at 1/2 in place of
 | not measured, family 9 on, 2560x1440 | Stock, full | Stock, full | Enhanced, 1/2 |
 | not measured, family 9 on, 1920x1080 | Stock, full | Stock, full | Enhanced, 3/4 |
 | not measured, below family 9 | Stock, full | Stock, full | Stock, full |
+
+A chip whose name starts with `Apple A` and that is not measured has Stock in all three at any size ([TASK412](TASK412.md)).
 
 `vidrules_gfx_fits_the_measured_gpu` holds these. On the M6 they are the same
 with the speed that `optimize speed` measures at that size, and

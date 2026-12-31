@@ -11,8 +11,12 @@ cool, at 42.7 after three minutes and at 35.1 after twenty; an iPad Pro with M4 
 - **It is used where a time decides**, in `Later` of `src/client/menu/gfxrounds.c`: the look that is timed next, the look of each preset and the change of
   the preset in use. A time of Ray traced counts 1.17 times for another reason ([TASK411](TASK411.md)), so on a phone 1.989 times.
 - **What is saved is what was read.** A better number later needs no new measurement.
-- **It is not put on a speed of the table** (`gfx_speeds`). The A17 Pro's 0.099 is that of a warm phone, and a chip that nobody measured keeps its guess.
-  So a phone that was never measured has the presets that it had.
+- **It is not put on the A17 Pro's row** in the table of speeds (`gfx_speeds`): its 0.099 is that of a warm phone.
+- **A guess is divided by it**, in `VidRules_GfxSpeed`, and is still marked as a guess. A chip of the A series that has no row counts as 0.196 of an
+  M6 from family 9 on, and not as a third, and as 0.087 below it, and not as 0.148. By that it has Stock in each preset, at any size of the frame:
+  the least that a look with ray tracing takes is 33.7 ms, and Quality has 33.3.
+- **The console says it**, once for each measurement that timed something, on such a chip alone: "each of these times counts 1.7 times for the presets,
+  for a phone becomes warm and slower". It stands under the times as they were read, and over the line that says that a look was too slow.
 - **The exception for the A17 Pro is gone**, by which no look counted as faster than its row, however fast it was read.
 - **Who measures with a warm phone gets a lighter picture than needed.** That is the safe side, and the manual says to measure while it is cool.
 
@@ -35,6 +39,19 @@ Quality has 33.3, and Balanced 16.7. In brackets: with HDR, by the share that it
 - **The difference is on the other phones.** Their times counted as they were read. With the cool times of this phone, Quality with HDR was Enhanced at 1/2
   on them and is Stock now.
 
+## A phone that nobody measured
+
+At 2442x1230 again, by the guess, as long as "measure speed" has not run. The times are those of Enhanced at 1/2, as above. By a guess Quality has the
+time of HDR in it on every display.
+
+| Chip | Counted before | Counts now | Performance, Balanced | Quality |
+| --- | --- | --- | --- | --- |
+| `Apple A`, family 9 on, but not the A17 Pro | 27.1 (29.4) | 46.1 (50.0) | Stock, as before | Stock, was Enhanced at 2/3 |
+| `Apple A`, below family 9 | 60.9 (66.2) | 103.6 (112.5) | Stock, as before | Stock, as before |
+
+A preset in use keeps its look, and its line says "aims at 30 fps; tap name to fit again". "measure speed" times Enhanced at 1/2 first in any case, and
+a phone on which 1.7 times what it read holds the rate gets it then.
+
 ## A speed that an older version saved
 
 One number, `0.185000 v2 9 Apple A17 Pro GPU`, which counts until the next measurement. It was read on a cool phone too, so on a chip of the A series it
@@ -54,21 +71,24 @@ Performance", and another device's "60 fps, as Quality".
 
 | What | Test |
 | --- | --- |
-| Which names count: `Apple A17 Pro GPU`, other A chips, `Apple A` alone; not `Apple M4 GPU`, `Apple M6`, an empty one, or one with `Apple A` later in it. The table's speeds and the guesses are not touched; an older version's number is | `vidrules_gfx_a_phones_chip_counts_as_warm` |
+| Which names count: `Apple A17 Pro GPU`, other A chips, `Apple A` alone; not `Apple M4 GPU`, `Apple M6`, an empty one, or one with `Apple A` later in it. The A17 Pro's row is not touched; an older version's number is | `vidrules_gfx_a_phones_chip_counts_as_warm` |
+| The guess for four A chips, two of them below family 9, at eleven sizes from 1x1 on; other chips, and those with a row, keep their speed | `vidrules_gfx_a_phones_guess_counts_as_warm`, `vidrules_gfx_other_gpus_keep_their_looks` |
+| Both tables' sizes and looks by the row and by the guess | `vidrules_gfx_fits_the_measured_gpu` |
 | For each preset the longest time that holds and a thousandth of a ms more, on three A chips and five others, at two sizes, for the preset in use too | `gfxrounds_a_phones_time_counts_as_that_of_a_warm_one` |
 | With Ray traced, with HDR that was not timed, with the A17 Pro's row alone, and with a guess | `gfxrounds_a_phones_factor_and_the_other_rules` |
-| The table above | `gfxrounds_the_iphone_measured_cool_and_warm` |
+| The first table, where the phone was measured | `gfxrounds_the_iphone_measured_cool_and_warm` |
 | The times of four devices as those of a cool phone, stopped after each round: no preset too heavy for the warm one | `gfxrounds_nothing_too_heavy_wherever_it_is_stopped` |
-| `optimize speed` on one device under two names: other looks are timed, the preset in use changes, the saved times are those that were read | `optimize_speed_a_phones_times_count_as_warm` |
-| The menu: the looks, the lines, and an older version's number | `gfxtimed_a_phones_times_count_as_warm` |
+| `optimize speed` on one device under two names: other looks are timed, the preset in use changes, the saved times are those that were read, and the console says once what they count, after a stop too | `optimize_speed_a_phones_times_count_as_warm` |
+| The menu: the looks, the lines, an older version's number, and the guess | `gfxtimed_a_phones_times_count_as_warm` |
 
 ## Limits
 
 - **One phone, one look, one run.** Whether another phone, another look or a hotter room gives 1.7 is not known.
 - **The display may have held the 58.9.** Display sync was on, and Enhanced at 0.34 of the width, which draws less than half as much, had 60.0. If so, the
   cool time is shorter than 17.0 ms, and 1.7 is too small.
-- **The name says nothing of the cooling.** An iPad mini, another iPad or any other device with an A chip counts as a phone. None was timed.
-- **A phone that was never measured goes by the guess**, which knows no heat: at 2442x1230 Quality is Enhanced at 2/3 there, as before.
+- **The name says nothing of the cooling.** An iPad mini, a plain iPad, an Apple TV or any other device with an A chip counts as a phone. None was timed.
+- **By the guess a phone gets less than the one that was timed.** An iPhone 15 Pro has Enhanced at 1/2 in Quality by its row, and a phone with a newer
+  chip has Stock until "measure speed" has run on it: a guess takes a larger part of the time not to shrink with the frame ([TASK374](TASK374.md)).
 
 ## What is left
 

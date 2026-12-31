@@ -179,10 +179,13 @@ measure your own device (below). The line says which of the two it is
 and "measure speed" takes seconds, so it sees a cool one. Where the name of the chip
 starts with "Apple A", as on an iPhone and an iPad mini, each time that it
 reads therefore counts 1.7 times, and the presets have a lighter picture than
-the phone could draw in its first minutes. The 1.7 comes from one phone: an
+the phone could draw in its first minutes. Every device with such a chip counts as a
+phone here, a plain iPad and an Apple TV too. The 1.7 comes from one phone: an
 iPhone 15 Pro Max took that much longer for a frame after twenty minutes.
 Another one may lose less, or more. The speed that is known of the A17 Pro is
-that of the warm phone already. A speed that an earlier version measured counts
+that of the warm phone already. For any other chip of this kind the guess is 1.7 times
+slower too, and by it no preset has ray tracing: choose "measure
+speed" there, which may give you a better picture. A speed that an earlier version measured counts
 in the same way until you measure again, but for one from before `v2` ([`vid_gpu_speed`](040_cvarlist.md)), which was too high on a
 small screen. The M1 Max comes with 24 or with 32 GPU cores, and it was not recorded
 which one was measured. An iPad Air with M4 has the same GPU name as the iPad

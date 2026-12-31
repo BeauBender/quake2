@@ -47,9 +47,10 @@ one look, with nothing on them that is for developers.
   "aims at 30 fps; Enter fits it again".
 - **"Quality should reflect the maximum at 30 frames per second."** It does as far as the speed is known. Only the M6,
   the M1 Max, the M4 of an iPad and the A17 Pro are measured; every other GPU from Apple family 9 on is taken as a third
-  of the M6, a cautious guess (`docs/runbook/TASK374.md`, `docs/runbook/TASK401.md`, `docs/runbook/TASK404.md`).
-  So on another phone "measure speed", right under the preset, may give a better Quality, or a lighter one. The line
-  says "guessed" until then. An iPhone 15 Pro Max has Stock with HDR in Quality: warm, it is not expected to hold 30 with
+  of the M6, a cautious guess (`docs/runbook/TASK374.md`, `docs/runbook/TASK401.md`, `docs/runbook/TASK404.md`), and a
+  phone as 1.7 times slower than that, for it becomes warm (`docs/runbook/TASK412.md`).
+  So another phone has no ray tracing in Quality until "measure speed", right under the preset, finds that it can. The
+  line says "guessed" until then. An iPhone 15 Pro Max has Stock with HDR in Quality: warm, it is not expected to hold 30 with
   the effects and HDR.
 - **"Those all refer to options of ray tracing and HDR."** The four rows under the preset are what it is made of.
 
@@ -291,8 +292,8 @@ what is rare.
 +----------------------------------------+  +----------------------------------------+
 ```
 
-On a phone or a tablet four rows are gone, for the platform has none of them. "2/3" is what the table gives at 2868x1320
-with a guessed speed:
+On a phone or a tablet four rows are gone, for the platform has none of them. "2/3" is for a device on which "measure speed"
+found it fast enough; with a guessed speed a phone has "ray tracing..." at "off":
 
 ```text
  iPhone, iPad: Quality                       iPhone, iPad: Balanced
@@ -314,7 +315,7 @@ with a guessed speed:
 |                                        |  |                                        |
 |       advanced...                      |  |       advanced...                      |
 |                                        |  |                                        |
-|   aims at 30 fps; GPU speed guessed    |  |   your values from before the preset   |
+|   aims at 30 fps; GPU speed measured   |  |   your values from before the preset   |
 +----------------------------------------+  +----------------------------------------+
 ```
 

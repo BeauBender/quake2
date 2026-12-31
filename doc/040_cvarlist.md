@@ -884,7 +884,7 @@ shows: "The picture beside the rows" in [`030_configuration.md`](030_configurati
   presets, and one of `all` 1.17 times that, for a phone gets warm and slower
   while you play: an iPhone 15 Pro Max took 1.68 times as long for a frame after
   twenty minutes. That was one phone and one look. The number of the version
-  before counts as 1.7 times slower there. The value itself has what was read.
+  before counts as 1.7 times slower there, and so does the guess. The value itself has what was read.
   Empty (the default) until it is
   measured; set it to `""` to go back to the guess. Saved with the
   configuration. A server's line may not set it (it is player-only, as
