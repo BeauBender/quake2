@@ -214,6 +214,19 @@ RI_ShutdownContext(void)
 	window = NULL;
 }
 
+/*
+ * TASK416: the seconds one picture stays on the display the window is on
+ * (SDL_DisplayMode's refresh_rate, "refresh rate (or 0.0f for
+ * unspecified)", SDL_video.h), 0 when it is not known.
+ */
+float
+RI_RefreshSeconds(void)
+{
+	const SDL_DisplayMode *m = window ? SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(window)) : NULL;
+
+	return (m && (m->refresh_rate > 1.0f)) ? 1.0f / m->refresh_rate : 0.0f;
+}
+
 qboolean
 RI_IsVSyncActive(void)
 {

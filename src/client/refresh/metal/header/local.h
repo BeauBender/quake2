@@ -58,6 +58,7 @@ extern unsigned long rm_noop_calls;
 /* rm_sdl.c: the window seat */
 extern qboolean IsHighDPIaware;
 int RI_PrepareForWindow(void);
+float RI_RefreshSeconds(void);   /* TASK416: the display's seconds a picture, 0 when not known */
 int RI_InitContext(void *win);
 void RI_GetDrawableSize(int *width, int *height);
 /*

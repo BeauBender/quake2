@@ -55,10 +55,6 @@
 #import <QuartzCore/QuartzCore.h>
 #include <TargetConditionals.h>
 
-#if TARGET_OS_OSX
-#import <CoreGraphics/CoreGraphics.h>
-#endif
-
 /* the simulator SDKs have no MetalFX: there nothing is generated */
 #if __has_include(<MetalFX/MetalFX.h>)
 #define RMB_HAVE_METALFX 1
@@ -125,11 +121,11 @@ static _Atomic double fg_work;        /* the GPU's seconds for the last frame th
 static struct
 {
 	int on, cut;
-	float dt, fov, znear, zfar;
+	float dt, fov, znear, zfar, refresh;
 } fg_ask;
 
 void
-rmb_fg_ask(int on, int cut, float dt, float fov, float znear, float zfar)
+rmb_fg_ask(int on, int cut, float dt, float fov, float znear, float zfar, float refresh)
 {
 	fg_ask.on = on;
 	fg_ask.cut = cut;
@@ -137,6 +133,7 @@ rmb_fg_ask(int on, int cut, float dt, float fov, float znear, float zfar)
 	fg_ask.fov = fov;
 	fg_ask.znear = znear;
 	fg_ask.zfar = zfar;
+	fg_ask.refresh = refresh;
 }
 
 #define RMB_FG_DROP(o, kind) \
@@ -304,21 +301,6 @@ rmb_fg_make(int fw, int fh, int iw, int ih)
 	return 1;
 }
 
-/* the display's seconds a picture, 0 when it is not known */
-static double
-rmb_fg_refresh(void)
-{
-#if TARGET_OS_OSX
-	CGDisplayModeRef m = CGDisplayCopyDisplayMode(CGMainDisplayID());
-	double hz = m ? CGDisplayModeGetRefreshRate(m) : 0;
-
-	CGDisplayModeRelease(m);
-	return (hz > 1) ? 1.0 / hz : 0;
-#else
-	return 0;
-#endif
-}
-
 /*
  * The view's end, the world's picture whole in the frame's colour target
  * and no 2D drawn yet: copies it, and makes the picture between when the
@@ -353,7 +335,7 @@ rmb_fg_view(id<MTLTexture> depth, id<MTLTexture> motion)
 		return;
 	}
 
-	step = rm_fg_pace(&fg_pace, CACurrentMediaTime(), atomic_load(&fg_work), rmb_fg_refresh(), cut || !(fg_ask.dt > 0));
+	step = rm_fg_pace(&fg_pace, CACurrentMediaTime(), atomic_load(&fg_work), (double)fg_ask.refresh, cut || !(fg_ask.dt > 0));
 	cmd = rmb_frame_compute(&serial);
 
 	if (!cmd)
@@ -485,7 +467,7 @@ rmb_fg_watch(id<MTLCommandBuffer> cmd)
 #else /* RMB_HAVE_METALFX */
 
 void
-rmb_fg_ask(int on, int cut, float dt, float fov, float znear, float zfar)
+rmb_fg_ask(int on, int cut, float dt, float fov, float znear, float zfar, float refresh)
 {
 	(void)on;
 	(void)cut;
@@ -493,6 +475,7 @@ rmb_fg_ask(int on, int cut, float dt, float fov, float znear, float zfar)
 	(void)fov;
 	(void)znear;
 	(void)zfar;
+	(void)refresh;
 }
 
 void
