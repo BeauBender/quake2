@@ -506,6 +506,14 @@ rm_rtao_upsample(depth2d<float, access::read> depth [[texture(0)]],
  * not 0 (r_rt_stats 2, rmb_rtt_count_on) the pixels whose history was
  * rejected are added to the frame's counts, one atomic per SIMD group; a
  * side channel that changes no output.
+ *
+ * TASK417: below scale 1 (the view's divisor above 1) the kernel runs at
+ * the traced size, on the traced AO: ao_in, the histories and px are the
+ * traced size's, each traced pixel takes its G-buffer sample and motion
+ * vector from its source pixel (mtl_rtao_lo_src, the pixel itself at
+ * divisor 1), the vector over the divisor is its move in traced pixels
+ * (mtl_rtup_reproject), and no light is written: rm_rtao_upsample, which
+ * runs after it there, writes the light from the accumulated AO.
  */
 kernel void
 rm_rtao_temporal(depth2d<float, access::read> depth [[texture(0)]],
@@ -530,91 +538,14 @@ rm_rtao_temporal(depth2d<float, access::read> depth [[texture(0)]],
 	}
 
 	{
-		const uint m = mat.read(px).r;
-		const float d = depth.read(px);
-		const float a = ao_in.read(px).r;
-		const float2 mv = motion.read(px).xy;
-		const mtl_rtt_px_t r = mtl_rtt_reproject(px.x, px.y, mv.x, mv.y, w, hh);
-		const float4 h = r.ok ? hist_in.read(uint2(r.x, r.y)) : float4(0.0f);
-		const uint hm = (uint)h.z;
-		float dist = 0.0f;
-
-		if (mtl_rtp_below1(d))
-		{
-			dist = distance(rm_rtao_position(v, px, d), v.eye.xyz);
-		}
-
-		{
-			const uint rej = mtl_rtt_reject(t.reset, r.ok, dist, h.y, t.move, m, hm, 0u, 0u, h.w);
-			const float acc = mtl_rtt_blend(rej, a, h.x, h.w, t.alpha);
-
-			hist_out.write(float4(acc, dist, (float)m, mtl_rtt_count(rej, h.w)), px);
-
-			if (count != 0u)
-			{
-				const uint c_rj = simd_sum((rej != 0u) ? 1u : 0u);
-
-				if (simd_is_first())
-				{
-					atomic_fetch_add_explicit(&counts[RM_RTAO_C_REJECTED], c_rj, memory_order_relaxed);
-				}
-			}
-
-			if (m == MTL_GB_MAT_WORLD)
-			{
-				const float4 l = light.read(px);
-				mtl_rgba_t c;
-
-				c.r = l.r;
-				c.g = l.g;
-				c.b = l.b;
-				c.a = l.a;
-				c = mtl_rtao_light(c, m, mtl_rtao_factor(acc, v.floor_));
-				light_out.write(float4(c.r, c.g, c.b, c.a), px);
-			}
-		}
-	}
-}
-
-/*
- * TASK417: RT7 at the traced size (r_rt_ao_scale below 1), as
- * rm_rtao_temporal and as the sun's rm_rtsun_temporal_lo: each traced
- * pixel's AO blended with its history, read where the render-size motion
- * vector at its source pixel, over the divisor, says it was
- * (mtl_rtup_reproject), rejected by mtl_rtt_reject. The history
- * (RGBA32Float at the traced size) as rm_rtao_temporal's; the accumulated
- * AO goes to acc_lo, which rm_rtao_upsample then reads in the traced AO's
- * place, and no light is written here.
- */
-kernel void
-rm_rtao_temporal_lo(depth2d<float, access::read> depth [[texture(0)]],
-		texture2d<uint, access::read> mat [[texture(2)]],
-		texture2d<float, access::read> ao_lo [[texture(6)]],
-		texture2d<float, access::read> motion [[texture(7)]],
-		texture2d<float, access::read> hist_in [[texture(8)]],
-		texture2d<float, access::write> hist_out [[texture(9)]],
-		texture2d<float, access::write> acc_lo [[texture(10)]],
-		constant rm_rtao_view &v [[buffer(0)]],
-		device atomic_uint *counts [[buffer(6)]],
-		constant mtl_rtt_view_t &t [[buffer(9)]],
-		constant uint &count [[buffer(11)]],
-		uint2 px [[thread_position_in_grid]])
-{
-	const uint w = hist_out.get_width(), hh = hist_out.get_height();
-
-	if ((px.x >= w) || (px.y >= hh))
-	{
-		return;
-	}
-
-	{
-		const uint2 sp = uint2(mtl_rtao_lo_src(px.x, v.div, depth.get_width()),
-				mtl_rtao_lo_src(px.y, v.div, depth.get_height()));
+		const bool lo = v.div > 1u;
+		const uint2 sp = uint2(mtl_rtao_lo_src(px.x, v.div, depth.get_width()), mtl_rtao_lo_src(px.y, v.div, depth.get_height()));
 		const uint m = mat.read(sp).r;
 		const float d = depth.read(sp);
-		const float a = ao_lo.read(px).r;
+		const float a = ao_in.read(px).r;
 		const float2 mv = motion.read(sp).xy;
-		const mtl_rtt_px_t r = mtl_rtup_reproject(px.x, px.y, mv.x, mv.y, v.div, w, hh);
+		const mtl_rtt_px_t r = lo ? mtl_rtup_reproject(px.x, px.y, mv.x, mv.y, v.div, w, hh) :
+			mtl_rtt_reproject(px.x, px.y, mv.x, mv.y, w, hh);
 		const float4 h = r.ok ? hist_in.read(uint2(r.x, r.y)) : float4(0.0f);
 		const uint hm = (uint)h.z;
 		float dist = 0.0f;
@@ -629,7 +560,6 @@ rm_rtao_temporal_lo(depth2d<float, access::read> depth [[texture(0)]],
 			const float acc = mtl_rtt_blend(rej, a, h.x, h.w, t.alpha);
 
 			hist_out.write(float4(acc, dist, (float)m, mtl_rtt_count(rej, h.w)), px);
-			acc_lo.write(float4(acc, 0.0f, 0.0f, 1.0f), px);
 
 			if (count != 0u)
 			{
@@ -639,6 +569,19 @@ rm_rtao_temporal_lo(depth2d<float, access::read> depth [[texture(0)]],
 				{
 					atomic_fetch_add_explicit(&counts[RM_RTAO_C_REJECTED], c_rj, memory_order_relaxed);
 				}
+			}
+
+			if (!lo && (m == MTL_GB_MAT_WORLD))
+			{
+				const float4 l = light.read(px);
+				mtl_rgba_t c;
+
+				c.r = l.r;
+				c.g = l.g;
+				c.b = l.b;
+				c.a = l.a;
+				c = mtl_rtao_light(c, m, mtl_rtao_factor(acc, v.floor_));
+				light_out.write(float4(c.r, c.g, c.b, c.a), px);
 			}
 		}
 	}
