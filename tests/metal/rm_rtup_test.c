@@ -709,6 +709,9 @@ test_surface(void)
 	CHECK(mtl_rtup_surface(1u, NAN, 2.0f, -1.0f) == (1u | (31u << 13)));
 	CHECK(mtl_rtup_surface(0x101u, 0.0f, 0.0f, 0.0f) == 1u);
 
+	/* the layout that tests/metal/rm_rtdenoise_test.c writes out: 8 bits, then 5 a part, the first part lowest */
+	CHECK(mtl_rtup_surface(1u, 16.0f / 31.0f, 16.0f / 31.0f, 1.0f) == (1u | (16u << 8) | (16u << 13) | (31u << 18)));
+
 	/* a step of the stored normal that the G-buffer can hold apart, 1/16, is another surface */
 	CHECK(mtl_rtup_surface(1u, 0.5f, 0.5f, 0.5f) != mtl_rtup_surface(1u, 0.5625f, 0.5f, 0.5f));
 }
