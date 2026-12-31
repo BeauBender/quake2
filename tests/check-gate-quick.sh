@@ -102,15 +102,15 @@
 #           one (after a check that draws failed, or while one runs), or that
 #           ignores each signal it can: the gate ends with 3, starts nothing
 #           more, and its last line and its record say what to do first. The log
-#           of a check that failed just before is printed, also while one before
-#           it still runs. The bound is cut for this, from 45 s. A program that
-#           no KILL ends cannot be staged: there the supervisor's status, 126,
-#           is put in its place, and the program writes to files, so that
-#           nobody waits at a pipe. No device, a failure of the question and
-#           one of the check itself say nothing of it. SIGTERM while a later
-#           question is out ends the gate with status 143, and that program
-#           with it. No program and no file is left, and no check sees
-#           GATE_ASK;
+#           of a check seen to have failed before the question is printed, also
+#           while one before it still runs. The bound is cut for this, from
+#           45 s. A program that no KILL ends cannot be staged: there the
+#           supervisor's status, 126, is put in its place, and the program
+#           writes to files, so that nobody waits at a pipe. No device, a
+#           failure of the question and one of the check itself say nothing
+#           of it. SIGTERM while a later question is out ends the gate with
+#           status 143, and that program with it. No program and no file is
+#           left, and no check sees GATE_ASK;
 #   setup   scripts/setup.sh says on every Mac that the Metal compiler is
 #           missing where one kernel does not compile, whatever
 #           "xcrun -f metal" says, since make needs it (TASK382), and that the

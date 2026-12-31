@@ -36,10 +36,10 @@ result, and with no answer it ends red, starts nothing more, and says what to do
   programs of `tests/check-ref-metal.sh` have no bound of their own, so a check that hangs there would never fail. A
   bound for the whole check would be a guess about the slowest Mac; the question is not.
 
-With no answer the scheduler first prints the log of each check that failed and still waited for its turn to be printed,
-since that log may show what the chip was asked to do. Then it ends every check as it does on a signal (TERM, KILL 10 s
-later, given up 2 s after that). `gate_exit` in `scripts/test.sh` holds the one message, puts it into the gate's record,
-and prints it as the last line:
+With no answer the scheduler first prints the log of each check seen to have failed before the question, where that log
+still waited for its turn, since it may show what the chip was asked to do. Then it ends every check as it does on a
+signal (TERM, KILL 10 s later, given up 2 s after that). `gate_exit` in `scripts/test.sh` holds the one message, puts it
+into the gate's record, and prints it as the last line:
 
 ```
 test.sh: FAILED: the graphics of this Mac have stopped: the graphics chip gave a small program no answer. FIRST push all work, then restart this Mac in the normal way, before its screen is woken. Until then start nothing that draws.
@@ -55,7 +55,8 @@ Found by reading, at commit 40975c151:
 | `tests/check-ref-metal.sh` | `rmb_cs_probe.m`, `rmb_light_probe.m` and `rmb_look_probe.m` in `tests/metal/`, and their mutants | none |
 | `tests/check-upscale-metalfx.sh` | `tests/metal/upscale_metalfx_test.m`, with `src/client/cl_upscale_metalfx.m` | 120 s, by SIGALRM |
 | `tests/check-upscale-vt.sh` | `tests/metal/upscale_vt_test.m`, with `src/client/cl_upscale_vt.m` | 120 s, by SIGALRM |
-| `tests/check-gate-quick.sh` | `tests/metal/rt_device.m` itself, in one row of the case `rhdr` | 45 s, new here |
+| `tests/check-gate-quick.sh`, one row of the case `rhdr` | `tests/metal/rt_device.m` itself | 45 s, new here |
+| `tests/check-gate-quick.sh`, the case `rfill` | `tests/metal/rt_device.m` with one change, without the supervisor | 60 s, the program's own, by SIGALRM |
 
 `tests/check-upscale-vt.sh` links no Metal. On real hardware its default run starts a session of VideoToolbox with
 buffers that Metal can use; on a virtual Mac it leaves that out. Whether VideoToolbox uses the graphics chip there was
@@ -97,9 +98,10 @@ graphics to fill a buffer. This is not seen yet. A red row there, with the progr
 buffer` or with the message above, means that such a runner cannot answer the question as it is asked, and that the row
 needs another answer there. It says nothing about the gate on a Mac, and CI itself does not ask.
 
-`tests/check-gate-parallel.sh` was red once while this was made, started with `nohup`: that leaves SIGHUP ignored, and
-its cases that send SIGHUP to a gate wait for the status 129. With the signals at their defaults the same commit was
-green.
+`tests/check-gate-parallel.sh` was red twice while this was made. Once the reason was not the code: it was started with
+`nohup`, which leaves SIGHUP ignored, and its cases that send SIGHUP to a gate wait for the status 129; with the signals
+at their defaults the same commit was green. Once it was the code: `scripts/test.sh` turned the scheduler's 3 into a 1,
+and the case `nostderr` wants the scheduler's status. Commit 8b26e50d2 repaired that, and the check is green there.
 
 What no test shows is the time between two later questions. The row `runs` shows that the first of them comes, not that
 the count starts again after it, nor that a check which does not draw is not counted. Both were left out for their cost:
@@ -138,6 +140,7 @@ gate one and a half to somewhat over two minutes when it runs this check.
   which asks the same question for its line on the Metal compiler: it does not say that the graphics have stopped.
 - 126 is also the supervisor's status when it cannot watch or wait for the program, and so kills it. The gate then says
   "stopped" wrongly. This was never seen.
+- A check that fails while a later question is out is not seen to have failed: with no answer its log is not printed.
 - After a KILL of `scripts/test.sh` while a later question is out, the checks that run go on until that question has
   ended, up to 49 s, and are ended then. A signal that can be caught ends the question at once; the row `stops` shows
   it for SIGTERM.

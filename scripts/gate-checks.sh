@@ -61,10 +61,11 @@
 # as soon as one of those checks has failed, for whatever reason, before
 # another check starts, and each time one has run for gate_ask_polls polls more:
 # a check that hangs in the graphics has no end of its own. No answer in time
-# ends every check, as a signal does, after the log of each check that failed is
-# printed; the status is then 3, and nothing else here gives that. Any other end
-# of the question changes nothing. Neither is passed on to the checks, and with
-# no GATE_ASK (scripts/ci-checks.sh, scripts/lane-checks.sh) nothing is asked.
+# ends every check, as a signal does, after the log of each check seen to have
+# failed before the question is printed; the status is then 3, and nothing else
+# here gives that. Any other end of the question changes nothing. Neither is
+# passed on to the checks, and with no GATE_ASK (scripts/ci-checks.sh,
+# scripts/lane-checks.sh) nothing is asked.
 #
 # Every check runs under a process supervisor of its own (lib/supervise.c in
 # this script's directory, TASK218; TASK221): the supervisor starts it as the
@@ -176,9 +177,11 @@ gate_last() {
 }
 
 # gate_ask [<why>]: asks the graphics chip again (GATE_ASK). With no answer in
-# its time the run ends here, and gate_cleanup ends every check; those that
-# failed while one before them still runs are printed first. A signal ends the
-# wait at once; only the look at this script's parent waits for it.
+# its time the run ends here, and gate_cleanup ends every check; each check seen
+# to have failed before the question, and not printed yet since one before it
+# still runs, is printed first. One that fails while the question is out is not:
+# nothing reaps then. A signal ends the wait at once; only the look at this
+# script's parent waits for it.
 gate_ask() {
 	_gpolls=0
 	_gaq=0
