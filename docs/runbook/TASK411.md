@@ -137,7 +137,8 @@ nothing.
 
 ## 180 frames
 
-The mean GPU time of a frame in ms, on an M6 at 5120x2880, `demo1.dm2`, HDR and vsync off, the machine warm, commit 6ad43ff42:
+The mean GPU time of a frame in ms, on an M6 at 5120x2880, `demo1.dm2`, HDR and vsync off, the machine warm, commit 6ad43ff42 of the branch
+`measure-1230`, a measuring branch that is not merged:
 
 | Look | Frames 61 to 240, a round's | 61 to 360 | All 688 |
 | --- | --- | --- | --- |
