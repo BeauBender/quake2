@@ -229,12 +229,6 @@ TEST(rtpreset_cvars_are_the_look)
 	T_CHECK(!VidRules_IsPresetCvar("r_mode"));
 }
 
-/*
- * Under a library of the player's own most tuning cvars are not registered: a save writes no line
- * for them (nor for a value a preset may not hold), a load creates none,
- * an empty value in a file is no setting, and the B side reads the row's
- * default where the current value is unset or may not reach r_rt_ab.
- */
 /* TASK186: a set and the side B have no line for the look, so Retro, which the video menu offers now, stands under both */
 TEST(rtpreset_sets_leave_retro_as_it_is)
 {
@@ -262,6 +256,12 @@ TEST(rtpreset_sets_leave_retro_as_it_is)
 	Restore();
 }
 
+/*
+ * Under a library of the player's own most tuning cvars are not registered: a save writes no line
+ * for them (nor for a value a preset may not hold), a load creates none,
+ * an empty value in a file is no setting, and the B side reads the row's
+ * default where the current value is unset or may not reach r_rt_ab.
+ */
 TEST(rtpreset_unset_cvars_stay_unset)
 {
 	char path[MAX_OSPATH], text[4096];
