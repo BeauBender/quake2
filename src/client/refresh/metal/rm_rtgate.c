@@ -753,7 +753,7 @@ rm_pres_format(float requested, int mode, int why, char *buf, size_t len)
 		if (mode == RM_PRES_RETRO)
 		{
 			return rtg_put(snprintf(buf, len,
-					"ref_metal: presentation: retro (r_presentation %d): the 3D view in RGB565 with the 4 x 4 dither, r_retro_filter and r_retro_gamma read each frame; r_rt_shadows, r_rt_sun, r_rt_ao, r_rt_water, r_rt_gunshadow and r_metalfx read 0",
+					"ref_metal: presentation: retro (r_presentation %d): the whole picture in RGB565 with the 4 x 4 dither, r_retro_filter and r_retro_gamma read each frame; r_rt_shadows, r_rt_sun, r_rt_ao, r_rt_water, r_rt_gunshadow and r_metalfx read 0",
 					mode), buf, len);
 		}
 

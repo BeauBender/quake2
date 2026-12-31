@@ -1010,6 +1010,9 @@ RI_BeginFrame(float camera_separation)
 
 	rmb_2d_bright_set(rm_2d_bright(r_2d_brightness->value, rm_sw_gamma));
 
+	/* set for each frame, off in every other mode: the renderer stays mapped across vid_restart (TASK186) */
+	rmb_retro_frame_set(rm_presentation == RM_PRES_RETRO, mtl_retro_board(r_retro_filter->value), R_RetroExpo());
+
 	/* the mode's size, as gl1 draws and reads it; the window's pixels for the drawable (FIX45) */
 	{
 		/*
@@ -1029,8 +1032,6 @@ RI_BeginFrame(float camera_separation)
 		rmb_present_inset_set(&l.present);
 		rmb_2d_place_set(&l.place);
 	}
-	/* set for each frame, off in every other mode: the renderer stays mapped across vid_restart (TASK186) */
-	rmb_retro_frame_set(rm_presentation == RM_PRES_RETRO, mtl_retro_board(r_retro_filter->value), R_RetroExpo());
 	rmb_frame_begin(l.w, l.h, dw, dh, r_clear->value ? rm_clear_color : NULL);
 }
 

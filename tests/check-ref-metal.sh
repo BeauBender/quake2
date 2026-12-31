@@ -2547,8 +2547,9 @@ done
 seg 10.15 "; shadows', AO's, water's and sun's stage ${rst:-host test}, $rst_mutants mutants refused, $cm_files shader files and $cm_hdrs headers with no copy marker outside the $cm_known_n known and $cm_mut mutants refused, $hp_pins host/shader pins with $hp_mut mutants refused, $ct_pins count pins with $ct_mut mutants refused, $wire_pins wiring pins with $wire_mut mutants refused"
 # FIX362: the Retro pass (TASK201). Its two routes draw the same bytes, so neither a frame nor a build shows an
 # edit of one: the shaders' shared helpers with their calls, and the host's lines that choose the route, make and
-# bind the scratch target, load the view and say what drew; and (TASK186) those that give the pass vid_gamma, the 2D
-# layer the table that has it, and the two cvars their defaults. A row is key~file~function~lines~from~to: the lines,
+# bind the scratch target, load the view and say what drew; and (TASK186) those of the frame's last pass: what it does
+# to a pixel of the 2D layer and to one of the view, the curve with vid_gamma in it, once, and the calls that give each
+# pass its board, and the two cvars their defaults. A row is key~file~function~lines~from~to: the lines,
 # joined by " ^ " where they follow each other ("{" and blank lines skipped), are there once in the function, and the
 # rows of one function do not go back there, so the quantizing pass is encoded before the one that reads it. The
 # mutant, one a row (two rows may pin the same lines), puts to for from, which is once in the function, and the same test must refuse it; the
@@ -2573,23 +2574,36 @@ tried~rmb_resource.m~rmb_retro_pipe~retro_tried[which] = 1;~retro_tried[which] =
 fail~rmb_resource.m~rmb_retro_pipe~(which == RMB_RETRO_FETCH) ? "takes two passes for one" : "is off", fs[which].UTF8String,~(which == RMB_RETRO_FETCH) ? "takes two passes for one" : "is off", fs[which].UTF8String,~"is off", fs[which].UTF8String,
 bayer~rm_shaders.metal~rm_retro_quant~unsigned r = mtl_retro_bayer(at.x, at.y);~unsigned r = mtl_retro_bayer(at.x, at.y);~unsigned r = mtl_retro_bayer(at.y, at.x);
 levels~rm_shaders.metal~rm_retro_quant~return uint3(mtl_retro_quant(c.r, 5u, r), mtl_retro_quant(c.g, 6u, r), mtl_retro_quant(c.b, 5u, r));~return uint3(mtl_retro_quant(c.r, 5u, r), mtl_retro_quant(c.g, 6u, r), mtl_retro_quant(c.b, 5u, r));~return uint3(mtl_retro_quant(c.r, 5u, r), mtl_retro_quant(c.g, 5u, r), mtl_retro_quant(c.b, 5u, r));
-curve~rm_shaders.metal~rm_retro_out~v = pow(v, float3(expo));~v = pow(v, float3(expo));~v = v;
-alpha~rm_shaders.metal~rm_retro_out~return float4(v, a);~return float4(v, a);~return float4(v, 1.0f);
-fetch~rm_shaders.metal~rm_fragment_retro_fetch~return rm_retro_out(rm_retro_quant(dst, uint2(pos.xy)), dst.a, p.expo);~return rm_retro_out(rm_retro_quant(dst, uint2(pos.xy)), dst.a, p.expo);~return float4(float3(rm_retro_quant(dst, uint2(pos.xy))) / 255.0f, dst.a);
-first~rm_shaders.metal~rm_fragment_retro_quant~return float4(float3(rm_retro_quant(s, at)) / 255.0f, s.a);~return float4(float3(rm_retro_quant(s, at)) / 255.0f, s.a);~return s;
-taps~rm_shaders.metal~rm_fragment_retro_box~n[k] = rm_retro_bytes(qt.read(min(at + uint2(mtl_retro_tap_x(p.board, k), mtl_retro_tap_y(p.board, k)), hi)));~mtl_retro_tap_y(p.board, k)~0u
-boards~rm_shaders.metal~rm_fragment_retro_box~q = uint3(mtl_retro_filter(p.board, 0, q.r, n[0].r, n[1].r, n[2].r), ^ mtl_retro_filter(p.board, 1, q.g, n[0].g, n[1].g, n[2].g), ^ mtl_retro_filter(p.board, 2, q.b, n[0].b, n[1].b, n[2].b));~mtl_retro_filter(p.board, 1, q.g~mtl_retro_filter(p.board, 0, q.g
-second~rm_shaders.metal~rm_fragment_retro_box~return rm_retro_out(q, s.a, p.expo);~return rm_retro_out(q, s.a, p.expo);~return float4(float3(q) / 255.0f, s.a);
+done~rm_shaders.metal~rm_retro_done~return float4(float3(q) / 255.0f, MTL_RETRO_DONE);~MTL_RETRO_DONE~1.0f
+boards~rm_shaders.metal~rm_retro_filter~return uint3(mtl_retro_filter(board, 0, q.r, n[0].r, n[1].r, n[2].r), ^ mtl_retro_filter(board, 1, q.g, n[0].g, n[1].g, n[2].g), ^ mtl_retro_filter(board, 2, q.b, n[0].b, n[1].b, n[2].b));~mtl_retro_filter(board, 1, q.g~mtl_retro_filter(board, 0, q.g
+taps~rm_shaders.metal~rm_retro_at~return min(at + uint2(mtl_retro_tap_x(p.board, k), mtl_retro_tap_y(p.board, k)), ^ uint2(uint(p.x + p.w - 1), uint(p.y + p.h - 1)));~mtl_retro_tap_y(p.board, k)~0u
+fetch~rm_shaders.metal~rm_fragment_retro_fetch~return rm_retro_done(rm_retro_quant(dst, uint2(pos.xy)));~return rm_retro_done(rm_retro_quant(dst, uint2(pos.xy)));~return float4(float3(rm_retro_quant(dst, uint2(pos.xy))) / 255.0f, dst.a);
+first~rm_shaders.metal~rm_fragment_retro_quant~return rm_retro_done(rm_retro_quant(src.read(at), at));~rm_retro_quant(src.read(at), at)~rm_retro_bytes(src.read(at))
+near~rm_shaders.metal~rm_fragment_retro_box~n[k] = rm_retro_bytes(qt.read(rm_retro_at(p, at, k)));~rm_retro_at(p, at, k)~at
+second~rm_shaders.metal~rm_fragment_retro_box~q = rm_retro_filter(p.board, q, n); ^ } ^ return rm_retro_done(q);~q = rm_retro_filter(p.board, q, n);~q = n[0];
+held~rm_shaders.metal~rm_retro_held~return (s.a == MTL_RETRO_DONE) ? rm_retro_bytes(s) : rm_retro_quant(s, at);~s.a == MTL_RETRO_DONE~s.a != MTL_RETRO_DONE
+endheld~rm_shaders.metal~rm_fragment_retro_end~uint3 q = rm_retro_held(s, at);~rm_retro_held(s, at)~rm_retro_quant(s, at)
+endonce~rm_shaders.metal~rm_fragment_retro_end~if ((s.a != MTL_RETRO_DONE) && (p.board != MTL_RETRO_NO_FILTER))~(s.a != MTL_RETRO_DONE) && (p~(p
+endnear~rm_shaders.metal~rm_fragment_retro_end~n[k] = rm_retro_held(frame.read(to), to);~rm_retro_held(frame.read(to), to)~rm_retro_held(frame.read(to), at)
+endfilter~rm_shaders.metal~rm_fragment_retro_end~q = rm_retro_filter(p.board, q, n);~q = rm_retro_filter(p.board, q, n);~q = n[0];
+curve~rm_shaders.metal~rm_fragment_retro_end~return float4(pow(float3(q) / 255.0f, float3(p.expo)), 1.0f);~pow(float3(q) / 255.0f, float3(p.expo))~float3(q) / 255.0f
+expo~rmb_encode.m~rmb_retro_frame_set~retro_end_on = on; ^ retro_end.board = board; ^ retro_end.expo = expo;~retro_end.expo = expo;~retro_end.expo = 1;
+apart~rmb_encode.m~rmb_frame_begin~if (retro_end_on && target && rmb_retro_frame_ready(target)) ^ retro_into = target; ^ target = retro_frame;~target = retro_frame;~(void)0;
+endargs~rmb_encode.m~rmb_retro_end_pass~[enc setFragmentTexture:color atIndex:0]; ^ [enc setFragmentBytes:&retro_end length:sizeof(retro_end) atIndex:0];~[enc setFragmentBytes:&retro_end length:sizeof(retro_end) atIndex:0];~(void)0;
+shot~rmb_encode.m~rmb_read~if (retro_into && rmb_retro_end_pass()) ^ src = retro_into;~src = retro_into;~(void)0;
+last~rmb_encode.m~rmb_frame_end~if (retro_into) ^ if (!rmb_retro_end_pass()) ^ rmb_keep_copy(color, retro_into); ^ } ^ color = retro_into; ^ retro_into = nil;~if (!rmb_retro_end_pass())~if (1)
+viewboard~rmb_gbuf.m~rmb_gbuf_view_end~if (retro_on && rmb_retro_pass_view(t_rcolor, (int)src->x, (int)src->y, (int)src->w, (int)src->h, retro_board)) ^ retro_done = 1;~(int)src->h, retro_board)~(int)src->h, 0)
 dfilter~rm_main.c~R_Register~r_retro_filter = ri.Cvar_Get("r_retro_filter", "1", CVAR_ARCHIVE);~"r_retro_filter", "1"~"r_retro_filter", "0"
 dgamma~rm_main.c~R_Register~r_retro_gamma = ri.Cvar_Get("r_retro_gamma", "2", CVAR_ARCHIVE);~"r_retro_gamma", "2"~"r_retro_gamma", "0"
-bright~rm_main.c~RI_BeginFrame~rmb_2d_bright_set(rm_2d_bright(r_2d_brightness->value, rm_2d_gamma));~rm_2d_gamma~rm_sw_gamma
-slider~rm_main.c~R_RetroExpo~return mtl_retro_expo(((curve >= 0.0f) && (curve < (float)MTL_RETRO_CURVES)) ? (int)curve : 0, rm_2d_gamma);~rm_2d_gamma~rm_sw_gamma
-scrap~rm_scrap.c~Scrap_Update~R_LightScaleTexture(tmp, RM_SCRAP_WIDTH, RM_SCRAP_HEIGHT, true, gammatable2d);~gammatable2d~gammatable
-rawr~rm_draw.c~RI_SetPalette~rp[i * 4 + 0] = gammatable2d[palette[i * 3 + 0]];~rp[i * 4 + 0] = gammatable2d~rp[i * 4 + 0] = gammatable
-rawg~rm_draw.c~RI_SetPalette~rp[i * 4 + 1] = gammatable2d[palette[i * 3 + 1]];~rp[i * 4 + 1] = gammatable2d~rp[i * 4 + 1] = gammatable
-rawb~rm_draw.c~RI_SetPalette~rp[i * 4 + 2] = gammatable2d[palette[i * 3 + 2]];~rp[i * 4 + 2] = gammatable2d~rp[i * 4 + 2] = gammatable
+slider~rm_main.c~R_RetroExpo~return mtl_retro_expo(((curve >= 0.0f) && (curve < (float)MTL_RETRO_CURVES)) ? (int)curve : 0, rm_vid_gamma);~rm_vid_gamma~rm_sw_gamma
+bright~rm_main.c~RI_BeginFrame~rmb_2d_bright_set(rm_2d_bright(r_2d_brightness->value, rm_sw_gamma));~rm_sw_gamma~rm_vid_gamma
+frame~rm_main.c~RI_BeginFrame~rmb_retro_frame_set(rm_presentation == RM_PRES_RETRO, mtl_retro_board(r_retro_filter->value), R_RetroExpo());~R_RetroExpo()~1.0f
+finish~rm_main.c~R_RetroFinish~rmb_retro_pass((int)vp.x, (int)vp.y, (int)vp.w, (int)vp.h, mtl_retro_board(r_retro_filter->value));~mtl_retro_board(r_retro_filter->value)~0
+lines~rm_main.c~RI_RenderFrame~rmb_gbuf_set_retro(rm_presentation == RM_PRES_RETRO, mtl_retro_board(r_retro_filter->value));~mtl_retro_board(r_retro_filter->value)~0
+whole~rm_image.c~R_InitImages~rm_vid_gamma = g;~rm_vid_gamma = g;~rm_vid_gamma = 1;
+straight~rm_image.c~R_InitImages~if (RM_PresentationMode() == RM_PRES_RETRO) ^ g = 1; ^ } ^ rm_sw_gamma = g;~g = 1;~(void)g;
 EOF
-rp_copy() { cp "$rm_dir/rmb_encode.m" "$rm_dir/rmb_resource.m" "$rm_dir/rm_shaders.metal" "$rm_dir/rm_main.c" "$rm_dir/rm_scrap.c" "$rm_dir/rm_draw.c" "${tmp:?}/rp/"; }
+rp_copy() { cp "$rm_dir/rmb_encode.m" "$rm_dir/rmb_resource.m" "$rm_dir/rmb_gbuf.m" "$rm_dir/rm_shaders.metal" "$rm_dir/rm_main.c" "$rm_dir/rm_image.c" "${tmp:?}/rp/"; }
 rp_ok() { # <dir>: 0 when every row holds over the files of <dir>; names the first that does not in rp_why
 	rp_last= rp_at=0
 	while IFS='~' read -r rp_k rp_f rp_fn rp_line _ _; do
@@ -6342,6 +6356,61 @@ else
 	case $look in *", 0 failed") ;; *) bad "tests/metal/rmb_look_probe.m printed no result line"; look="";; esac
 fi
 seg 21.6 "; look probe $look"
+
+# what a Retro frame shows (TASK186): tests/metal/rmb_retro_probe.m, on the GPU with no window: a 2D layer alone, a view
+# alone, and both, against the CPU's copy of the board. retro_probe <rmb_encode.m> <the directory of the shader library>:
+# its status, 99 when it does not compile. Mutants it must refuse: two of the back end, and with the Metal compiler two of
+# the last pass's shader
+retro_probe() {
+	cco -fobjc-arc -std=gnu11 -Wall -Wextra -Werror -g -O1 -fno-strict-aliasing -fwrapv ${psan:-} -I"$rm_dir" -I"$rm_dir/header" -I. \
+		'-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -o "${tmp:?}/rmb_retro_probe" tests/metal/rmb_retro_probe.m "${tmp:?}/look_rtfx.o" "$1" \
+		$(ls "$rm_dir"/rmb_*.m | grep -v /rmb_encode.m) "$rm_dir/rm_pure.c" "$rm_dir/rm_gbuf.c" "$rm_dir/rm_rt.c" "$rm_dir/rm_rtao.c" "$rm_dir/rm_rtdir.c" \
+		"$rm_dir/rm_rtshadow.c" "$rm_dir/rm_rttemporal.c" "$rm_dir/rm_rtwater.c" "$rm_dir/rm_rtgate.c" "$rm_dir/rm_metalfx.c" \
+		"$rm_dir/rm_rtsun.c" "$rm_dir/rm_rtmodel.c" "$rm_dir/common/mtl_matrix.c" "$rm_dir/common/mtl_ring.c" src/common/shared/shared.c \
+		-framework Foundation -framework Metal -framework QuartzCore -framework CoreGraphics -weak_framework MetalFX -lm > "${tmp:?}/probe.out" 2>&1 || return 99
+	ASAN_OPTIONS=symbolize=0:abort_on_error=0 "${tmp:?}/rmb_retro_probe" "$2" > "${tmp:?}/probe.out" 2>&1
+}
+retro="GPU probe skipped"
+retro_mut=0
+if [ ! -s "${tmp:?}/tree/release/ref_metal.metallib" ] || [ ! -s "${tmp:?}/look_rtfx.o" ]; then
+	echo "check-ref-metal: the Retro probe skipped, as the look probe"
+elif ! retro_probe "$rm_dir/rmb_encode.m" "${tmp:?}/tree/release"; then
+	cat "${tmp:?}/probe.out"
+	bad "tests/metal/rmb_retro_probe.m failed or does not compile"
+elif grep -q '^rmb_retro_probe: skipped: ' "${tmp:?}/probe.out"; then
+	echo "check-ref-metal: the Retro probe skipped: no Metal device"
+else
+	retro=$(sed -n 's/^rmb_retro_probe: //p' "${tmp:?}/probe.out" | tail -n 1)
+	case $retro in *", 0 failed") ;; *) bad "tests/metal/rmb_retro_probe.m printed no result line"; retro="";; esac
+	mkdir "${tmp:?}/rpm" "${tmp:?}/rpm/lib"
+	if [ "$mskip" != 1 ]; then
+	for retro_m in 'rmb_encode.m:s/retro_end.expo = expo;/retro_end.expo = (expo > 0) ? 1 : 0;/' 'rmb_encode.m:s/src = retro_into;/src = color;/' \
+		'rm_shaders.metal:s/(s.a == MTL_RETRO_DONE) ?/(s.a != s.a) ?/' 'rm_shaders.metal:s/if ((s.a != MTL_RETRO_DONE) \&\& /if ((s.a >= 0.0f) \&\& /'; do
+		retro_f=${retro_m%%:*}
+		sed "${retro_m#*:}" "$rm_dir/$retro_f" > "${tmp:?}/rpm/$retro_f"
+		retro_c=$rm_dir/rmb_encode.m retro_l=${tmp:?}/tree/release rc=0
+		if [ "$retro_f" = rmb_encode.m ]; then
+			retro_c=${tmp:?}/rpm/rmb_encode.m
+		else
+			retro_l=${tmp:?}/rpm/lib
+			# shellcheck disable=SC2046 # a word list
+			xcrun -sdk macosx metal "$mtl_math" -c -I"$rm_dir" "${tmp:?}/rpm/rm_shaders.metal" -o "${tmp:?}/rpm/one.air" > "${tmp:?}/probe.out" 2>&1 &&
+				xcrun -sdk macosx metallib $(find "${tmp:?}/tree/build/release/ref_metal" -name '*.air' ! -name rm_shaders.air) "${tmp:?}/rpm/one.air" \
+					-o "$retro_l/ref_metal.metallib" >> "${tmp:?}/probe.out" 2>&1 || rc=99
+		fi
+		[ "$rc" = 99 ] || retro_probe "$retro_c" "$retro_l" || rc=$?
+		if cmp -s "$rm_dir/$retro_f" "${tmp:?}/rpm/$retro_f" || [ "$rc" = 99 ]; then
+			cat "${tmp:?}/probe.out"
+			bad "the Retro probe's mutant ($retro_m) changes nothing or does not compile"
+		elif [ "$rc" = 0 ] || ! grep -q '^FAIL ' "${tmp:?}/probe.out"; then
+			bad "tests/metal/rmb_retro_probe.m passes a mutant ($retro_m)"
+		else
+			retro_mut=$((retro_mut + 1))
+		fi
+	done
+	fi
+fi
+seg 21.65 "; Retro probe $retro, $retro_mut mutants refused"
 
 # metal_rate_start is read once, in RI_Init (TASK161): the cvar's value is used nowhere else in
 # rm_main.c, so a per-frame read, which a mid-run set would move, cannot come back. Scratch mutants:

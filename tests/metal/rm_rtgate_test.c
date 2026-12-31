@@ -697,7 +697,7 @@ test_pres_format(void)
 	CHECK(pres_is(2, RM_PRES_STOCK, RM_PRES_WHY_NOTBUILT,
 			"ref_metal: presentation: stock; r_presentation 2 (retro) reads 0: not in this build"));
 	CHECK(pres_is(2, RM_PRES_RETRO, RM_PRES_WHY_OK,
-			"ref_metal: presentation: retro (r_presentation 2): the 3D view in RGB565 with the 4 x 4 dither, r_retro_filter and r_retro_gamma read each frame; r_rt_shadows, r_rt_sun, r_rt_ao, r_rt_water, r_rt_gunshadow and r_metalfx read 0"));
+			"ref_metal: presentation: retro (r_presentation 2): the whole picture in RGB565 with the 4 x 4 dither, r_retro_filter and r_retro_gamma read each frame; r_rt_shadows, r_rt_sun, r_rt_ao, r_rt_water, r_rt_gunshadow and r_metalfx read 0"));
 	CHECK(pres_is(3, RM_PRES_RTPRIMARY, RM_PRES_WHY_OK,
 			"ref_metal: presentation: ray traced (r_presentation 3): the lightmap off at the visible world surface, the direct light of the map's lights in its place; r_rt_direct and r_rt_water read 1, r_rt_shadows, r_rt_sun and r_rt_ao read 0"));
 	CHECK(pres_is(3, RM_PRES_STOCK, RM_PRES_WHY_NORT,
