@@ -27,7 +27,7 @@
 #include "header/client.h"
 #include "../common/header/cvar_reports.h"
 #include "input/header/input.h"
-#include "menu/header/optsearch.h"
+#include "menu/header/optimize.h"
 
 /* development tools for weapons */
 int gun_frame;
@@ -644,7 +644,7 @@ V_RenderView(float stereo_separation)
 		}
 
 		cl.timedemo_frames++;
-		Optimize_Frame();   /* the settings optimizer's frame time, only while a run is on (TASK203) */
+		Optimize_Frame();   /* "optimize speed" counts it (TASK374) */
 	}
 
 	/* an invalid frame will just use the exact previous refdef

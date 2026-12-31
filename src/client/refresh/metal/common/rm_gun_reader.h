@@ -18,12 +18,8 @@
  * =======================================================================
  *
  * Whether the view weapon enters the ray-traced scene, r_rt_gunshadow's
- * effect (FIX474): the one copy that ref_metal (rm_rtscene.c,
- * rm_rtmodelscene.c, rm_rtdirscene.c) and the settings optimizer
- * (src/client/menu/optsearch.c) both ask, so the optimizer never tries a
- * weapon's shadow that the renderer leaves out. Header-only: static inline
- * code compiled into each module on its own, so neither links a symbol of
- * the other and no module API changes. No Metal, no SDL, no engine state.
+ * effect (FIX474): the one copy, which rm_rtscene.c, rm_rtmodelscene.c and
+ * rm_rtdirscene.c ask. No Metal, no SDL, no engine state.
  * Host-tested by tests/metal/rm_rtmodel_test.c and rm_rtdir_test.c.
  *
  * =======================================================================
