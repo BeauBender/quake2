@@ -52,20 +52,29 @@ using namespace metal;
  * weighted by mtl_rtd_weight against the pixel's distance, normal and
  * material (a pixel without a normal, alpha below 0.5, weighs 0), and
  * the pixel's value moved toward their mean by the strength of its count.
+ * TASK417: div is the history's divisor (1 at the drawn size): a history
+ * pixel's normal is its source pixel's (mtl_rtao_lo_src, the pixel itself
+ * at 1); rad is the reach on each side, at most MTL_RTD_RADIUS.
  */
+static uint2
+rm_rtd_src(texture2d<float, access::read> normal, uint2 p, uint div)
+{
+	return uint2(mtl_rtao_lo_src(p.x, div, normal.get_width()), mtl_rtao_lo_src(p.y, div, normal.get_height()));
+}
+
 static float
 rm_rtd_filter(texture2d<float, access::read> normal, texture2d<float, access::read> hist, uint2 px, uint w, uint hh,
-		float4 hc)
+		float4 hc, uint div, int rad)
 {
-	const float4 ncv = normal.read(px);
+	const float4 ncv = normal.read(rm_rtd_src(normal, px, div));
 	const float3 n3 = normalize(ncv.xyz * 2.0f - 1.0f);
 	const mtl_rtao_v3_t nc = mtl_rtao_v3(n3.x, n3.y, n3.z);
 	const uint mc = (uint)hc.z;
 	mtl_rtd_acc_t acc = mtl_rtd_acc();
 
-	for (int dy = -MTL_RTD_RADIUS; dy <= MTL_RTD_RADIUS; dy++)
+	for (int dy = -rad; dy <= rad; dy++)
 	{
-		for (int dx = -MTL_RTD_RADIUS; dx <= MTL_RTD_RADIUS; dx++)
+		for (int dx = -rad; dx <= rad; dx++)
 		{
 			const int sx = (int)px.x + dx, sy = (int)px.y + dy;
 
@@ -77,7 +86,7 @@ rm_rtd_filter(texture2d<float, access::read> normal, texture2d<float, access::re
 			{
 				const uint2 sp = uint2((uint)sx, (uint)sy);
 				const float4 hn = hist.read(sp);
-				const float4 nv = normal.read(sp);
+				const float4 nv = normal.read(rm_rtd_src(normal, sp, div));
 				const float3 m3 = normalize(nv.xyz * 2.0f - 1.0f);
 				const mtl_rtao_v3_t nn = mtl_rtao_v3(m3.x, m3.y, m3.z);
 				const uint mn = (uint)hn.z;
@@ -123,7 +132,7 @@ rm_rtao_denoise(texture2d<float, access::read> normal [[texture(1)]],
 		}
 
 		{
-			const float ao = rm_rtd_filter(normal, hist, px, w, hh, hc);
+			const float ao = rm_rtd_filter(normal, hist, px, w, hh, hc, 1u, MTL_RTD_RADIUS);
 			const float4 l = light.read(px);
 			mtl_rgba_t c;
 
@@ -134,6 +143,49 @@ rm_rtao_denoise(texture2d<float, access::read> normal [[texture(1)]],
 			c = mtl_rtao_light(c, m, mtl_rtao_factor(ao, dv.floor_));
 			light_out.write(float4(c.r, c.g, c.b, c.a), px);
 		}
+	}
+}
+
+/*
+ * TASK417: the AO's at the traced size (r_rt_ao_scale below 1; lo holds
+ * the view's divisor and the reach in traced pixels). Every traced pixel's
+ * accumulated AO goes to acc_lo, which the upsample reads next: denoised
+ * on the world's traced pixels whose count leaves a strength above 0 and
+ * whose source pixel has a normal, the history's own on the others. No
+ * light is written here and the history is only read.
+ */
+struct rm_rtd_lo
+{
+	uint div;
+	uint radius;
+};
+
+kernel void
+rm_rtao_denoise_lo(texture2d<float, access::read> normal [[texture(1)]],
+		texture2d<float, access::read> hist [[texture(8)]],
+		texture2d<float, access::write> acc_lo [[texture(10)]],
+		constant rm_rtd_lo &lo [[buffer(10)]],
+		uint2 px [[thread_position_in_grid]])
+{
+	const uint w = hist.get_width(), hh = hist.get_height();
+
+	if ((px.x >= w) || (px.y >= hh))
+	{
+		return;
+	}
+
+	{
+		const float4 hc = hist.read(px);
+		const int rad = (lo.radius < (uint)MTL_RTD_RADIUS) ? (int)lo.radius : MTL_RTD_RADIUS;
+		float ao = hc.x;
+
+		if (((uint)hc.z == MTL_GB_MAT_WORLD) && mtl_rtd_counted(hc.w) &&
+			mtl_rtp_above_half(normal.read(rm_rtd_src(normal, px, lo.div)).a))
+		{
+			ao = rm_rtd_filter(normal, hist, px, w, hh, hc, lo.div, rad);
+		}
+
+		acc_lo.write(float4(ao, 0.0f, 0.0f, 1.0f), px);
 	}
 }
 
@@ -171,7 +223,7 @@ rm_rtsun_denoise(texture2d<float, access::read> normal [[texture(1)]],
 
 		{
 			const uint m = (uint)hc.z;
-			const float vis = rm_rtd_filter(normal, hist, px, w, hh, hc);
+			const float vis = rm_rtd_filter(normal, hist, px, w, hh, hc, 1u, MTL_RTD_RADIUS);
 			const float3 n = normalize(nv.xyz * 2.0f - 1.0f);
 			const float nl = mtl_rtsun_ndotl(mtl_rtao_v3(n.x, n.y, n.z), mtl_rtao_v3(dv.dir[0], dv.dir[1], dv.dir[2]));
 			const float4 b = base.read(px);

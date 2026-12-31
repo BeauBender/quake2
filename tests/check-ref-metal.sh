@@ -5097,8 +5097,9 @@ rtd_pin() { # <file> <pin>: 0 when the file holds the pin
 		depth) rtd_body "$1" rm_rtd_filter | grep -qF 'mtl_rtd_weight(dx, dy, hc.y, hn.y, nc, nn, mc, mn, hn.w)' ;;
 		count) rtd_body "$1" rm_rtd_filter | grep -qF 'return mtl_rtd_result(acc, hc.x, hc.w);' ;;
 		nohist)
-			# the denoiser writes the light alone: no write but light_out's, no texture it can write but light_out
-			! strip "$1" | grep -E '\.write\(|access::(read_)?write>' | grep -vqE 'light_out' ;;
+			# the denoiser writes the light alone: no write but light_out's, no texture it can write but light_out;
+			# TASK417: and acc_lo, the traced size's AO that the upsample reads (rm_rtao_denoise_lo); never a history
+			! strip "$1" | grep -E '\.write\(|access::(read_)?write>' | grep -vqE 'light_out|acc_lo' ;;
 	esac
 }
 rtd_kpins=0 rtd_kmut=0
