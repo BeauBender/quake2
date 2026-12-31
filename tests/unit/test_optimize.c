@@ -647,6 +647,7 @@ TEST(optimize_speed_plays_the_rounds)
 			T_EQ_INT(SpeedLook(), want[r - 1]);
 			/* Stock and Enhanced are drawn by the renderer that runs either; Retro and Ray traced are not */
 			T_EQ_INT(speed_restarts, (own > 1) + (r == GFXROUNDS_MOST));
+			T_EQ_INT(Cvar_FindVar("r_presentation")->modified, 0);   /* it runs what is in force: no preset asks for one more */
 			T_EQ_STR(Cvar_VariableString("viewsize"), "100");
 			T_EQ_STR(Cvar_VariableString("r_rt_ao_rays"), "2");
 			T_EQ_STR(Cvar_VariableString("r_hdr"), "0");

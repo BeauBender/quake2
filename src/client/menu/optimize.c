@@ -263,11 +263,12 @@ Optimize_SpeedCvar(int i, const char **value)
 
 /* r_presentation, held in every round, for the demo's text may write it and ask for a restart. Stock with the four effects
    on draws what Enhanced does, so where the renderer runs either of them an Enhanced look needs no restart, and the text is
-   held as it is. Another light does need one */
+   held as it is. Another light does need one. A preset that is picked meanwhile asks by the cvar's mark whether the renderer
+   runs what is in force (GfxNeeds), and the loan's own writes are no such change */
 static void
 Opt_HoldLight(void)
 {
-	const cvar_t *pres = Cvar_FindVar("r_presentation");
+	cvar_t *pres = Cvar_FindVar("r_presentation");
 	const char *want = VidRules_GfxLook(opt_look)->presentation;
 	const float light = (float)atof(want);
 	char held[VIDGFX_VALUELEN];
@@ -279,6 +280,7 @@ Opt_HoldLight(void)
 		Q_strlcpy(held, opt_speed_restarts ? want : pres->string, sizeof(held));
 		Cvar_GiveBack("r_presentation");	/* one that is borrowed already is not borrowed twice */
 		Cvar_Borrow("r_presentation", held);
+		pres->modified = opt_speed_restarts;
 	}
 }
 
