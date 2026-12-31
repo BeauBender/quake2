@@ -185,10 +185,10 @@ rmb_rtao_open(char *err, size_t errlen)
 		RMB_RTAO_SET(tile, [rmb_device newBufferWithBytes:ranks length:MTL_RTAO_TILE_N * sizeof(*ranks)
 				options:MTLResourceStorageModeShared]);
 		free(ranks);
-		RMB_RTAO_SET(trace_pipe, [rmb_device newComputePipelineStateWithFunction:k error:&e]);
-		RMB_RTAO_SET(one_pipe, trace_pipe ? [rmb_device newComputePipelineStateWithFunction:k1 error:&e] : nil);
-		RMB_RTAO_SET(lo_pipe, one_pipe ? [rmb_device newComputePipelineStateWithFunction:klo error:&e] : nil);
-		RMB_RTAO_SET(up_pipe, lo_pipe ? [rmb_device newComputePipelineStateWithFunction:kup error:&e] : nil);
+		RMB_RTAO_SET(trace_pipe, rmb_lap_pipe(__FILE__, k, &e));
+		RMB_RTAO_SET(one_pipe, trace_pipe ? rmb_lap_pipe(__FILE__, k1, &e) : nil);
+		RMB_RTAO_SET(lo_pipe, one_pipe ? rmb_lap_pipe(__FILE__, klo, &e) : nil);
+		RMB_RTAO_SET(up_pipe, lo_pipe ? rmb_lap_pipe(__FILE__, kup, &e) : nil);
 		RMB_RTAO_SET(show_pipe, up_pipe ? rmb_new_render_pipe(d, &e) : nil);
 		RMB_RTAO_SET(counts, [rmb_device newBufferWithLength:RMB_FRAMES_IN_FLIGHT * RMB_RTAO_COUNTS * sizeof(uint32_t)
 				options:MTLResourceStorageModeShared]);
@@ -391,7 +391,7 @@ rmb_rtao_temporal(const rm_rtt_view_t *t, unsigned long w, unsigned long h)
 			NSError *e = nil;
 			id<MTLFunction> k = [rmb_library() newFunctionWithName:@"rm_rtao_temporal"];
 
-			RMB_RTAO_SET(tmp_pipe, k ? [rmb_device newComputePipelineStateWithFunction:k error:&e] : nil);
+			RMB_RTAO_SET(tmp_pipe, k ? rmb_lap_pipe(__FILE__, k, &e) : nil);
 
 			if (!tmp_pipe)
 			{
@@ -407,7 +407,7 @@ rmb_rtao_temporal(const rm_rtt_view_t *t, unsigned long w, unsigned long h)
 			NSError *e = nil;
 			id<MTLFunction> k = [rmb_library() newFunctionWithName:@"rm_rtao_denoise"];
 
-			RMB_RTAO_SET(dn_pipe, k ? [rmb_device newComputePipelineStateWithFunction:k error:&e] : nil);
+			RMB_RTAO_SET(dn_pipe, k ? rmb_lap_pipe(__FILE__, k, &e) : nil);
 
 			if (!dn_pipe)
 			{
@@ -684,7 +684,7 @@ rmb_rtao_trace_rs_lo(id<MTLCommandBuffer> cmd, unsigned long fno, int slot, id<M
 	[re setFragmentTexture:material atIndex:2];
 	[re drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
 	rmb_counts.draws++;
-	[re endEncoding];
+	rmb_lap_end(re);
 
 	ce = rmb_rt_stage_up(cmd, nil, 0);
 
@@ -789,11 +789,11 @@ rmb_rtao_trace(id<MTLTexture> depth, id<MTLTexture> normal, id<MTLTexture> mater
 			cp.sampleBufferAttachments[0].sampleBuffer = samples;
 			cp.sampleBufferAttachments[0].startOfEncoderSampleIndex = (NSUInteger)slot * 2;
 			cp.sampleBufferAttachments[0].endOfEncoderSampleIndex = (NSUInteger)slot * 2 + 1;
-			ce = [cmd computeCommandEncoderWithDescriptor:cp];
+			ce = rmb_lap_compute(cmd, cp);
 		}
 		else
 		{
-			ce = [cmd computeCommandEncoder];
+			ce = rmb_lap_compute(cmd, nil);
 		}
 
 		if (!ce)
