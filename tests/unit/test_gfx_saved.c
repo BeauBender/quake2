@@ -10932,8 +10932,8 @@ TEST(gfxtimed_a_preset_from_a_smaller_window)
    says so, and there is nothing to go back to. The same measurement to its end replaces them, and the preset goes by it */
 TEST(gfxtimed_a_stop_after_a_whole_measurement_changes_nothing)
 {
-	static const struct { const char *gpu; int w, h, small, whole, to, pick; } rows[] = { { "9 Apple A99", 3456, 2234, 0, 0, 4, 4 },
-		{ "9 Apple A99", 3456, 2234, 0, 1, 6, 6 }, { GS_GPU, GS_W, GS_H, 1, 0, 0, 4 }, { GS_GPU, GS_W, GS_H, 1, 1, 6, 6 } };
+	static const struct { const char *gpu; int w, h, small, whole, to, pick; } rows[] = { { "9 Apple M19", 3456, 2234, 0, 0, 4, 4 },
+		{ "9 Apple M19", 3456, 2234, 0, 1, 6, 6 }, { GS_GPU, GS_W, GS_H, 1, 0, 0, 4 }, { GS_GPU, GS_W, GS_H, 1, 1, 6, 6 } };
 
 	for (int i = 0; i < (int)ARRLEN(rows); i++)
 	{

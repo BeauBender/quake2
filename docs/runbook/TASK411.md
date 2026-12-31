@@ -194,9 +194,10 @@ Four devices, with their row and without, HDR on and off, three presets, each of
 | At the end a look is gone that would have held | 11,712 | 25 |
 | At the end one stays that is too slow, by less than 3 % | 11,712 | 3 |
 
-Those that stay after a stop are nearly all on the M1 Max's GPU as a chip without a row, for it loses more with Ray traced than the others. At the sizes that the four devices were measured at there is no such case: each of the 192 plays with Ray traced in use
-gives it up, after the first round as at the end, and rightly. A look that is gone at the end though it would have held is one that was read as too slow, by 2 % at
-most, or had no time at all, and no row says that it holds.
+Those that stay after a stop are nearly all on the M1 Max's GPU as a chip without a row, for it loses more with Ray traced than the others. At the
+sizes that the four devices were measured at there is no such case: each of the 192 plays with Ray traced in use gives it up, after the first round as
+at the end, and rightly. A look that is gone at the end though it would have held is one that was read as too slow, by 2 % at most, or had no time at
+all, and no row says that it holds.
 
 ## A second measurement
 

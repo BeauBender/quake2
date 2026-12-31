@@ -305,9 +305,9 @@ changes one thing: a preset that is in use gets another look when the
 measurement says so. That is a better one, which was timed and holds the
 preset's rate, or a lighter one, when its own is too slow: it was timed and
 did not hold, or it was not timed and the times of the other looks say that it
-cannot. After a stop only "all light" is given up without a time of its own, for the effects would
-have had their turn. The lighter one is what the preset would give if you chose
-it now. The line
+cannot. After a stop only "all light" is given up without a time of its own,
+for the effects would have had their turn. The lighter one is what the preset
+would give if you chose it now. The line
 says "measured; Quality looks better now", and "go back to" brings the
 look from before back, once, until you choose another preset, or this one again
 where another look fits it, change one of its settings or quit the game. What you have set since, where the new look had changed
@@ -318,20 +318,19 @@ it is timed with HDR, as it would be when you choose it again. A
 preset that you pick later goes by the new times.
 
 A measurement that you let run to its end replaces the one before. Escape, the
-menu button of a controller or of the touch controls, or a tap stops it. Then
-the rounds that are over count, for the preset in use too, if there was no measurement
-for this size or if this one got as far: the line says "stopped; what was
-timed counts". Else nothing changes, and it says "stopped; the earlier one still
-counts". If you quit the game in the
-middle, your settings are saved as they were, and the times as after a stop.
+menu button of a controller or of the touch controls, or a tap stops it. One
+that you stop counts, for the preset in use too, only if there was none for
+this size, or if it got as far: the line says "stopped; what was timed
+counts". Else nothing changes, and it says "stopped; the earlier one still
+counts". If you quit the game in the middle, your settings are saved as they
+were, and the times as after a stop.
 When the 40 seconds or the demo are over before all of it is done, that is no
 stop: the line says how many looks were timed, or what changed.
 
-A phone or a tablet is slower when it is warm, so measure
-again after you have played for a while if the frame rate has dropped.
-Measure at the screen or window size that you play at, and
-leave it as it is meanwhile: when the size of the picture changes, it
-stops, and a preset in use stays as it is.
+A phone or a tablet is slower when it is warm, so measure again after you have
+played for a while if the frame rate has dropped. Measure at the screen or
+window size that you play at, and leave it as it is meanwhile: when the size
+of the picture changes, it stops, and a preset in use stays as it is.
 The same holds when a server's or the demo's text changes a setting that the
 measurement needs, and when the renderer restarts though it did not ask for it.
 A demo that is over early, also by its own text, is a demo that is over: what was

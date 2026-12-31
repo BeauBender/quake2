@@ -870,10 +870,10 @@ shows: "The picture beside the rows" in [`030_configuration.md`](030_configurati
   The graphics presets pick their look by it (`vid_preset_saved`). At another
   size of the frame the times are taken to follow the number of pixels. A
   time of `all` counts as 1.17 times as long for the presets, for the demo gets
-  heavier for Ray traced after the frames that are timed. All
-  times are of one measurement. One that ran to its end replaces the value; one that was
-  stopped does so only where the value has no times of this GPU at this
-  size, or no more of them. A value of another
+  heavier for Ray traced after the frames that are timed. All times are of one
+  measurement. One that ran to its end replaces the value; one that was stopped
+  does so only where it has timed at least as many looks as the value has for
+  this GPU at this size. A value of another
   GPU, or one that is broken, counts as none, so a configuration copied to
   another device goes by the guess there. The version before this one wrote one
   number, `<speed> v2 <r_gpu>`, `1` for an Apple M6: that one counts until the
