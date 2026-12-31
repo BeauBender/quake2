@@ -234,9 +234,9 @@ mtl_rtdir_walk(unsigned j, unsigned n, unsigned seen)
  * already found (found, the sum of the contributions whose ray reached
  * the pixel, in the same steps), and never more than MTL_RTDIR_REST_MOST
  * steps: no shadow ray is sent for light that is below what the picture
- * shows beside the light that is there, and no pixel is further off than
- * the 8 steps from which the pins count a pixel as different
- * (scripts/pins/framediff.c). The same rule for the same candidates, so a
+ * shows beside the light that is there, and no world pixel's light is
+ * as far off as the more than 8 steps at which the pins count a pixel as
+ * different (scripts/pins/framediff.c). The same rule for the same candidates, so a
  * pixel is the same from frame to frame. 0 for a value that is not a
  * number: such a pixel is walked to its bounds.
  */
