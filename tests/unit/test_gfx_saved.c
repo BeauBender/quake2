@@ -10710,6 +10710,44 @@ TEST(gfxtimed_the_preset_in_use_and_back)
 	}
 }
 
+/* "go back to" brings a server's value back as a server's, with the player's own under it, and config.cfg has none of it. The
+   new look had the denoiser written over it. later: the look left it alone, and the player chose another since, which stays */
+TEST(gfxtimed_a_servers_value_stays_a_servers)
+{
+	for (int later = 0; later < 2; later++)
+	{
+		const char *cv = "r_rt_denoiser";
+		int look;
+
+		gs_use(later ? VIDGFX_BALANCED : VIDGFX_PERFORMANCE);
+		T_EQ_INT(GfxInForce(&look), later ? VIDGFX_BALANCED : VIDGFX_PERFORMANCE);
+		T_EQ_INT(look, later ? 7 : 8);	/* Stock, which draws nothing for a denoiser */
+		gs_set(false, cv, "1");
+		gs_set(true, cv, later ? "1.0" : "0");	/* Enhanced has it on, in any spelling */
+		gs_line(false, "optimize speed\n");
+		gs_rounds(later ? GS_SLOWER : GS_FASTER, TO_THE_END);
+		gs_frame();
+		gs_frame();
+		T_EQ_INT(Optimize_SpeedLast()->change, later ? -1 : 1);
+		T_EQ_STR(Cvar_VariableString(cv), later ? "1.0" : "1");
+		T_EQ_INT(Cvar_ServerWrote(cv), later ? TEXT_SERVER : TEXT_PLAYER);
+		if (later)
+		{
+			gs_set(false, cv, "2");
+		}
+		gs_back_is(GFX_BACK_LOOK, GS_BACK_LOOK);
+		gs_item("go back to", true);
+		T_EQ_STR(Cvar_VariableString(cv), later ? "2" : "0");
+		T_EQ_INT(Cvar_ServerWrote(cv), later ? TEXT_PLAYER : TEXT_SERVER);
+		T_EQ_STR(Cvar_OwnString(cv), later ? "2" : "1");
+		T_EQ_STR(gs_saved(cv), later ? "2" : GS_UNSAVED);
+		gs_leave();
+		T_EQ_INT(Cvar_ServerWrote(cv), later ? TEXT_PLAYER : TEXT_SERVER);
+		gs_set(false, cv, "1");
+		gs_used();
+	}
+}
+
 /* what forgets that look: another preset, the same one picked again, and a row that is moved by hand, after which "go back to"
    is the preset, as without a measurement */
 TEST(gfxtimed_the_look_before_is_forgotten)

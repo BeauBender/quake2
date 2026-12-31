@@ -100,6 +100,7 @@ player-reads src/client/menu/rtpreset.c RTPreset_Load Cvar_SetByPlayer 1 the val
 player src/client/menu/videomenu.c ApplyChanges Cvar_SetByPlayer 1 the choices of "apply"
 player src/client/menu/videomenu.c ApplyFilter Cvar_SetByPlayer 1 the item's own value
 player src/client/menu/videomenu.c AskAnswer Cvar_SetByPlayer 1 the same, which the player keeps
+back src/client/menu/videomenu.c GfxBackRow Cvar_PutBackAfterLoan 1 a server's value that the look of a measurement was written over
 back src/client/menu/videomenu.c GfxRefused Cvar_PutBackAfterLoan 1 the settings from before the preset
 nobody src/client/menu/videomenu.c GfxRefused Cvar_Set 1 known: the player's own values for "go back to", saved; no server's line may write it
 saves src/client/menu/videomenu.c GfxRefused reads 2 the save itself, put back as it was, and what a row waits with, which is compared

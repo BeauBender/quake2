@@ -2598,12 +2598,13 @@ static int s_gfx_back;	/* what: a preset, VIDGFX_CUSTOM for the player's own set
 						   preset in use had before a measurement changed it, -1 for nothing */
 
 /* that look, in this session, until "go back to" has brought it back or a preset is chosen: what vid_preset_saved said of it,
-   the settings as they were, and the look that the preset has now */
+   the settings as they were, each with its writer, and the look that the preset has now */
 static struct
 {
 	qboolean on;
 	int preset, look, hdr, to;
-	char value[VIDGFX_ROWS][VIDGFX_VALUELEN];
+	screen_t old[VIDGFX_ROWS];
+	unsigned took;	/* the rows of which a server's value was written over */
 } s_gfx_was;
 
 static qboolean s_gfx_speed_ended;	/* the page was opened by the end of a measurement */
@@ -3273,6 +3274,7 @@ VID_MenuGfxChange(int p, int look, int hdr)
 {
 	const qboolean waits = s_gfx_try.waits;
 	const unsigned own = s_gfx_own;
+	const int with = p == VIDGFX_QUALITY && hdr && GfxDisplayHdr(look);
 	int was;
 
 	GfxInForce(&s_gfx_was.look);
@@ -3280,12 +3282,16 @@ VID_MenuGfxChange(int p, int look, int hdr)
 	s_gfx_was.on = true;
 	s_gfx_was.preset = p;
 	s_gfx_was.to = look;
+	s_gfx_was.took = 0;
 	for (int i = 0; i < VidRules_GfxNum(); i++)
 	{
-		Q_strlcpy(s_gfx_was.value[i], Held(VidRules_GfxRow(i)->cvar), sizeof(s_gfx_was.value[i]));
+		screen_t *old = &s_gfx_was.old[i];
+
+		Q_strlcpy(old->value, Cvar_AfterLoan(VidRules_GfxRow(i)->cvar, &old->servers, &old->own), sizeof(old->value));
+		s_gfx_was.took |= (old->servers && VidRules_GfxValue(look, i, MetalModeMask(), with)) ? 1u << i : 0;
 	}
 	s_gfx_own = 0;	/* a preset that waits on an open page, and what was moved after it, wait on */
-	GfxPut(p, look, p == VIDGFX_QUALITY && hdr && GfxDisplayHdr(look));
+	GfxPut(p, look, with);
 	s_gfx_own = own;
 	s_gfx_try.waits = waits;
 	if (s_video_open)
@@ -3587,6 +3593,34 @@ VideoShow(void)
 	ApplyRule();
 }
 
+/* "go back to" the look from before a measurement, for row i: true when the renderer has to restart for it. With write set
+   the value is there again, with the writer that it had: a server's that the new look was written over stands over the
+   player's own again, and is not saved as theirs (FIX158, GfxRefused). One that the look left alone is there still, or
+   the player has chosen another since, and stays */
+static qboolean
+GfxBackRow(int i, qboolean write)
+{
+	const vidgfx_row_t *r = VidRules_GfxRow(i);
+	const screen_t *old = &s_gfx_was.old[i];
+	const qboolean restart = GfxNeeds(r, VidRules_GfxSame(Held(r->cvar), old->value));
+
+	if (old->servers && !(s_gfx_was.took & (1u << i)))
+	{
+		return false;
+	}
+	if (write && old->servers)
+	{
+		Cvar_PutBackAfterLoan(r->cvar, old->value, old->servers, &old->own);
+		MineForget(r->cvar);
+	}
+	else if (write)
+	{
+		GfxWrite(i, old->value, false);
+		MineNote(&s_gfx_restore.generic, r->cvar);
+	}
+	return restart;
+}
+
 /* Enter on item restarts the renderer now: each door and each action of Video's opens a page on the preset that waits, or
    applies it; "ray tracing..." (OpenRTOptions) and the door of its page (RTApplyWaiting) apply the light that waits
    there; "measure speed" leaves every page, with whatever waits on one; and "go back to" writes at once */
@@ -3616,9 +3650,7 @@ GfxActs(const menucommon_s *item)
 	{
 		for (int i = 0; i < VidRules_GfxNum(); i++)
 		{
-			const vidgfx_row_t *r = VidRules_GfxRow(i);
-
-			if (GfxNeeds(r, VidRules_GfxSame(Held(r->cvar), s_gfx_was.value[i])))
+			if (GfxBackRow(i, false))
 			{
 				return true;
 			}
@@ -3659,8 +3691,7 @@ GfxRestore(void *unused)
 		GfxSave(s_gfx_was.preset, s_gfx_was.look, s_gfx_was.hdr);
 		for (int i = 0; i < VidRules_GfxNum(); i++)
 		{
-			restart |= GfxWrite(i, s_gfx_was.value[i], false);
-			MineNote(&s_gfx_restore.generic, VidRules_GfxRow(i)->cvar);
+			restart |= GfxBackRow(i, true);
 		}
 		s_light_wrote = -1;	/* as below */
 		s_gfx_found = s_gfx_was.preset;

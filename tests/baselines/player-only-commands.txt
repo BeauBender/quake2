@@ -143,6 +143,7 @@ write src/client/menu/videomenu.c RowPairWrite 1 the player's: the number that t
 write src/client/menu/videomenu.c ApplyChanges 1 the player's choice in a list: a fixed name or a number
 write src/client/menu/videomenu.c ApplyFilter 1 the player's: a fixed name
 write src/client/menu/videomenu.c AskAnswer 1 the player's: the same choice, which they keep
+write src/client/menu/videomenu.c GfxBackRow 1 carried: a server's value from before a measurement, with its owner, which "go back to" brings back (TASK411)
 write src/client/menu/videomenu.c GfxRefused 2 carried: the settings from before the preset, and vid_preset_saved, which holds none of a server's
 write src/client/menu/videomenu.c GfxSave 1 the player's: a server's values are left out
 write src/client/menu/videomenu.c GfxWrite 1 the player's choice: a number

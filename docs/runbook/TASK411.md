@@ -58,8 +58,9 @@ are read from `vidrules.c` (`VidRules_GfxLook`, `VidRules_GfxTime`).
   Stock only where no timed look holds (for Quality with HDR, by the half too). "In use" means that the player chose it: settings of their own that happen to be a preset's are not touched. Nor is one at a size of the frame that a
   server set, for that size is not the player's.
 - **A preset that the player picks while it measures** is the one in use from then on.
-- **"go back to" brings the look from before back**, once. It is kept in memory only, with the values as they were, so there is no new saved setting. The
-  next press goes on to the player's own settings from before the preset. It is forgotten once another preset is picked, or the same one again.
+- **"go back to" brings the look from before back**, once. It is kept in memory only, with the values as they were, so there is no new saved setting. A
+  value that a server had written is a server's again, with the player's own under it, and is not saved. One that the new look had left alone, and that the
+  player has changed since, stays. The next press goes on to the player's own settings from before the preset. It is forgotten once another preset is picked, or the same one again.
 - **When the program ends in the middle**, the rounds that are over are saved and the preset stays as it is. Nobody would see it change. Its line says
   "Enter fits it again" at the next start.
 - **In a line of a server's or a demo's nothing is saved.** Such a line would choose the moment, and own what is written.
@@ -117,6 +118,7 @@ of the M6's, so a new number in the table does not make them wrong. At another s
 | The renderer starts with another width, in the first round and in the last | `optimize_speed_a_restart_changes_the_size` |
 | The preset in use with a better look, a lighter one and none | `optimize_speed_changes_the_preset_in_use` |
 | The real menu with the real measurement: the look, the line, "go back to" twice, with a restart and without | `gfxtimed_the_preset_in_use_and_back` |
+| "go back to" where a server had written a value: it is a server's again, and `config.cfg` has none of it | `gfxtimed_a_servers_value_stays_a_servers` |
 | The player's own settings, own settings that are those of a preset, and a server's size: nothing changes | `gfxtimed_the_players_own_settings_stay` |
 | A preset picked meanwhile | `gfxtimed_a_preset_picked_meanwhile` |
 | A speed of the version before counts until a look was timed | `gfxtimed_a_speed_of_the_version_before` |
