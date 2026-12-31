@@ -765,6 +765,69 @@ TEST(rm_md5_round_crease_stays_sharp)
 	}
 }
 
+/* how far a place is outside the square bar of half side one along x */
+static float
+t_off_bar(const float *p)
+{
+	const float y = fabsf(p[1]), z = fabsf(p[2]), m = (y > z) ? y : z;
+
+	return (m > 1) ? m - 1 : 0;
+}
+
+/*
+ * A weapon must not look like soap: a bar of flat sides 1.8 wide with its
+ * four long edges cut off by a bevel 0.14 wide, each face 45 degrees from
+ * the next, so all of it is one smooth surface. A side's edges would
+ * bulge by their own length's measure, 0.13 here; they are held to a
+ * quarter of the bevel's width.
+ */
+TEST(rm_md5_round_flat_side_beside_a_bevel)
+{
+	static const float ring[8][2] = { { 1, 0.9f }, { 0.9f, 1 }, { -0.9f, 1 }, { -1, 0.9f }, { -1, -0.9f }, { -0.9f, -1 },
+		{ 0.9f, -1 }, { 1, -0.9f } };
+	t_vec_t p[18];
+	int tri[32][3], i, n = 0, parts;
+	md5_model_t in, out;
+
+	for (i = 0; i < 8; i++)
+	{
+		p[i][0] = -2;
+		p[8 + i][0] = 2;
+		p[i][1] = p[8 + i][1] = ring[i][0];
+		p[i][2] = p[8 + i][2] = ring[i][1];
+	}
+
+	memset(p[16], 0, 2 * sizeof(p[0]));
+	p[16][0] = -2;
+	p[17][0] = 2;
+
+	for (i = 0; i < 8; i++)
+	{
+		const int j = (i + 1) % 8;
+		const int t[4][3] = { { i, j, 8 + j }, { i, 8 + j, 8 + i }, { 16, i, j }, { 17, 8 + i, 8 + j } };
+
+		memcpy(tri[n], t, sizeof(t));
+		n += 4;
+	}
+
+	t_outward((const t_vec_t *)p, tri, 32);
+	t_make(&in, (const t_vec_t *)p, 18, tri, 32, 0);
+
+	for (parts = 2; parts <= RM_MD5_ROUND_MAX; parts++)
+	{
+		float most;
+
+		T_EQ_INT(rm_md5_round(&in, parts, T_BIG, T_BIG, &out), parts);
+		t_area(&out, t_off_bar, &most);
+		T_CHECK(most < 0.04f);
+		T_EQ_INT(t_cracks(&out, t_bind), 0);
+		T_EQ_INT(t_cracks(&out, t_pose), 0);
+		MD5_FreeModel(&out);
+	}
+
+	MD5_FreeModel(&in);
+}
+
 /* triangles without area, of one point twice and of three in a line, between the ball's: still closed, every place finite */
 TEST(rm_md5_round_no_area)
 {
