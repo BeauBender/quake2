@@ -634,6 +634,25 @@ sequence(const char *name, int dir, int ao, int sun, int stage, unsigned div, in
 			CHECK(fabsf(lit - (hdr ? want : ((want < 1.0f) ? want : 1.0f))) < 0.02f);
 		}
 
+		/*
+		 * TASK420: the sun's denoiser writes only where the samples about a
+		 * pixel differ or lie between 0 and 1. The lit view holds 1
+		 * everywhere and the shadowed one after it is below 1 in any case, so
+		 * a third view, lit again, reads the denoiser's limit: the history
+		 * holds a part of the shadow still, and the light is above 1 only
+		 * under r_hdr 1. The next step changes the format, which restarts it.
+		 */
+		if (sun && !ao && !dir && (acc == 1) && (div == 1) && !stage)
+		{
+			@autoreleasepool
+			{
+				view_draw(1, stage, div, acc, px);
+			}
+
+			CHECK(px[0] < want - 0.1f);
+			CHECK(hdr ? (px[0] > 1.3f) : (px[0] <= 1.0f));
+		}
+
 		printf("rmb_light_probe: %s, r_hdr %d: pixel %.4f, light format %lu\n", what, hdr, lit,
 				(unsigned long)light_fmt);
 	}

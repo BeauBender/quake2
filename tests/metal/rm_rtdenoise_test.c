@@ -114,6 +114,110 @@ img_blur(int x, int y)
 	return mtl_rtd_result(a, c->v, c->n);
 }
 
+/*
+ * TASK417: the AO's value at the traced size as rm_rtao_denoise_lo gives
+ * it to the upsample, for the reach radius the back end hands it: the
+ * blur over that reach on a traced pixel of the world with a count that
+ * leaves a strength, the history's own value on any other. m holds what
+ * the history holds there, a surface: the material in the low 8 bits and
+ * the stored normal above (mtl_rtup_surface, which tests/metal/rm_rtup_test.c
+ * holds to that; this test's tree has neither that header nor the
+ * G-buffer's, so the world's id is written out).
+ */
+#define LO_WORLD 1u     /* MTL_GB_MAT_WORLD */
+#define LO_SURFACE(m, a, b, c) ((m) | ((unsigned)(a) << 8) | ((unsigned)(b) << 13) | ((unsigned)(c) << 18))
+
+static float
+img_lo(int x, int y, unsigned radius)
+{
+	const px_t *c = &img[y][x];
+	const int rad = (radius < (unsigned)MTL_RTD_RADIUS) ? (int)radius : MTL_RTD_RADIUS;
+	mtl_rtd_acc_t a = mtl_rtd_acc();
+	int dx, dy;
+
+	if (((c->m & 255u) != LO_WORLD) || !mtl_rtd_counted(c->n))
+	{
+		return c->v;
+	}
+
+	for (dy = -rad; dy <= rad; dy++)
+	{
+		for (dx = -rad; dx <= rad; dx++)
+		{
+			const int sx = x + dx, sy = y + dy;
+			const px_t *s;
+
+			if ((sx < 0) || (sy < 0) || (sx >= W) || (sy >= H))
+			{
+				continue;
+			}
+
+			s = &img[sy][sx];
+			a = mtl_rtd_add(a, mtl_rtd_weight(dx, dy, c->d, s->d, c->nrm, s->nrm, c->m, s->m, s->n), s->v);
+		}
+	}
+
+	return mtl_rtd_result(a, c->v, c->n);
+}
+
+/*
+ * TASK417, rm_rtao_denoise_lo's rule (img_lo). At reach 1 a sample two
+ * traced pixels away does not count, at reach 2 it does, and a reach
+ * above the filter's own is the filter's; equal samples give their value
+ * to the bit; a traced pixel that is not of the world, or whose count
+ * leaves no strength, keeps the history's value; two surfaces of one
+ * material (a wall and the side of its recess) do not blur into each
+ * other, and the world's test reads the material out of the surface.
+ */
+static void
+test_lo(void)
+{
+	const unsigned wall = LO_SURFACE(LO_WORLD, 16, 16, 31), side = LO_SURFACE(LO_WORLD, 31, 16, 16);
+	int x, y;
+
+	CHECK(wall != side);
+	CHECK(((wall & 255u) == LO_WORLD) && ((side & 255u) == LO_WORLD));
+
+	img_fill(0.75f, 100.0f, wall, 1.0f);
+
+	for (y = 0; y < H; y++)
+	{
+		for (x = 0; x < W; x++)
+		{
+			CHECK(img_lo(x, y, 1u) == 0.75f);
+		}
+	}
+
+	/* one dark sample two to the right of the middle */
+	img[3][6].v = 0.0f;
+	CHECK(img_lo(4, 3, 1u) == 0.75f);
+	CHECK(img_lo(4, 3, 2u) < 0.75f);
+	CHECK(img_lo(4, 3, 9u) == img_lo(4, 3, 2u));
+	CHECK(img_lo(4, 3, 0u) == 0.75f);
+	CHECK(img_lo(5, 3, 1u) < 0.75f);
+
+	/* next to the middle, on the recess's side: the same material and distance, another surface */
+	img_fill(0.75f, 100.0f, wall, 1.0f);
+	img[3][5].v = 0.0f;
+	CHECK(img_lo(4, 3, 1u) < 0.75f);
+	img[3][5].m = side;
+	CHECK(img_lo(4, 3, 1u) == 0.75f);
+	CHECK(img_lo(5, 3, 1u) == 0.0f);
+
+	/* a traced pixel of a model, and one with 16 samples, keep their own among dark neighbours */
+	img_fill(0.0f, 100.0f, wall, 1.0f);
+	img[3][4].v = 0.5f;
+	CHECK(img_lo(4, 3, 1u) < 0.5f);
+	img[3][4].n = 16.0f;
+	CHECK(img_lo(4, 3, 1u) == 0.5f);
+	img[3][4].n = 1.0f;
+	img[3][4].m = LO_SURFACE(LO_WORLD + 1u, 16, 16, 31);
+	CHECK(img_lo(4, 3, 1u) == 0.5f);
+	img[3][4].m = wall;
+	img[3][4].n = 0.0f;
+	CHECK(img_lo(4, 3, 1u) == 0.5f);
+}
+
 static void
 test_strength(void)
 {
@@ -597,9 +701,135 @@ test_history_weight(void)
 	CHECK(bad == 0);
 }
 
+/* the pattern of f, for a compare to the bit */
+static unsigned
+tile_pat(float f)
+{
+	unsigned u;
+
+	memcpy(&u, &f, sizeof(u));
+	return u;
+}
+
+/*
+ * TASK420: the tiles' rule against the filter. An image whose samples are
+ * all +0, or all 1, with every count, distance, normal and material the
+ * weights know: the union of the pixels' bits says "same", and the blur
+ * of every pixel is the pixel's own value to the bit, whatever the
+ * weights. One sample of another value, and the union no longer says so.
+ */
+static void
+test_tiles(void)
+{
+	static const float vals[2] = { 0.0f, 1.0f };
+	static const float counts[6] = { 0.0f, 1.0f, 2.0f, 7.5f, 15.0f, 16.0f };
+	int k, x, y, wrong = 0, said = 0;
+
+	/* the bits: none without a sample; NOT0 and NOT1 by the pattern; WORK from 1 up to, not at, 16 */
+	CHECK(mtl_rtd_tile_bits(0.5f, 0.0f) == 0u);
+	CHECK(mtl_rtd_tile_bits(0.5f, 0.99f) == 0u);
+	CHECK(mtl_rtd_tile_bits(0.5f, NAN) == 0u);
+	CHECK(mtl_rtd_tile_bits(0.0f, 1.0f) == (MTL_RTD_TILE_NOT1 | MTL_RTD_TILE_WORK));
+	CHECK(mtl_rtd_tile_bits(1.0f, 1.0f) == (MTL_RTD_TILE_NOT0 | MTL_RTD_TILE_WORK));
+	CHECK(mtl_rtd_tile_bits(1.0f, 15.5f) == (MTL_RTD_TILE_NOT0 | MTL_RTD_TILE_WORK));
+	CHECK(mtl_rtd_tile_bits(1.0f, 16.0f) == MTL_RTD_TILE_NOT0);
+	CHECK(mtl_rtd_tile_bits(0.0f, 255.0f) == MTL_RTD_TILE_NOT1);
+	CHECK(mtl_rtd_tile_bits(0.5f, 3.0f) == (MTL_RTD_TILE_NOT0 | MTL_RTD_TILE_NOT1 | MTL_RTD_TILE_WORK));
+	CHECK(mtl_rtd_tile_bits(-0.0f, 3.0f) == (MTL_RTD_TILE_NOT0 | MTL_RTD_TILE_NOT1 | MTL_RTD_TILE_WORK));
+	CHECK(mtl_rtd_tile_bits(NAN, 3.0f) == (MTL_RTD_TILE_NOT0 | MTL_RTD_TILE_NOT1 | MTL_RTD_TILE_WORK));
+	CHECK(mtl_rtd_tile_bits(0.99999994f, 20.0f) == (MTL_RTD_TILE_NOT0 | MTL_RTD_TILE_NOT1));
+
+	/* a tile holds a sample when any pixel of it has a count from 1 */
+	CHECK(!mtl_rtd_tile_sampled(0u));
+	CHECK(!mtl_rtd_tile_sampled(mtl_rtd_tile_bits(0.7f, 0.0f) | mtl_rtd_tile_bits(1.0f, 0.5f)));
+	CHECK(mtl_rtd_tile_sampled(mtl_rtd_tile_bits(0.0f, 1.0f)));
+	CHECK(mtl_rtd_tile_sampled(mtl_rtd_tile_bits(1.0f, 200.0f)));
+	CHECK(mtl_rtd_tile_sampled(mtl_rtd_tile_bits(0.3f, 16.0f)));
+
+	CHECK(mtl_rtd_tile_idle(0u));
+	CHECK(mtl_rtd_tile_idle(MTL_RTD_TILE_NOT0 | MTL_RTD_TILE_NOT1));
+	CHECK(!mtl_rtd_tile_idle(MTL_RTD_TILE_WORK));
+	CHECK(mtl_rtd_tile_same(0u));
+	CHECK(mtl_rtd_tile_same(MTL_RTD_TILE_NOT0 | MTL_RTD_TILE_WORK));
+	CHECK(mtl_rtd_tile_same(MTL_RTD_TILE_NOT1 | MTL_RTD_TILE_WORK));
+	CHECK(!mtl_rtd_tile_same(MTL_RTD_TILE_NOT0 | MTL_RTD_TILE_NOT1));
+	CHECK(!mtl_rtd_tile_same(MTL_RTD_TILE_NOT0 | MTL_RTD_TILE_NOT1 | MTL_RTD_TILE_WORK));
+
+	/* the words: 8 x 8 pixels each, a ragged last column and row included */
+	CHECK(mtl_rtd_tile_across(5120u) == 640u);
+	CHECK(mtl_rtd_tile_across(5121u) == 641u);
+	CHECK(mtl_rtd_tile_across(1u) == 1u);
+	CHECK(mtl_rtd_tile_at(0u, 0u, 5120u) == 0u);
+	CHECK(mtl_rtd_tile_at(7u, 7u, 5120u) == 0u);
+	CHECK(mtl_rtd_tile_at(8u, 7u, 5120u) == 1u);
+	CHECK(mtl_rtd_tile_at(7u, 8u, 5120u) == 640u);
+	CHECK(mtl_rtd_tile_at(5119u, 2879u, 5120u) == 640u * 360u - 1u);
+	CHECK(mtl_rtd_tile_at(16u, 8u, 17u) == 3u + 2u);
+
+	for (k = 0; k < 2; k++)
+	{
+		unsigned u = 0u;
+
+		/* every weight the rule has: counts on both sides of 1 and 16, a depth ramp, two normals, two materials */
+		img_fill(vals[k], 100.0f, 1, 1.0f);
+
+		for (y = 0; y < H; y++)
+		{
+			for (x = 0; x < W; x++)
+			{
+				img[y][x].n = counts[(x + 2 * y) % 6];
+				img[y][x].d = 100.0f + 0.37f * (float)x + 0.91f * (float)y;
+				img[y][x].m = ((x == 4) && (y > 3)) ? 2u : 1u;
+
+				if ((x + y) % 5 == 0)
+				{
+					img[y][x].nrm = mtl_rtao_v3(0.1f, 0.0f, 0.99498743f);
+				}
+
+				/* a pixel without a sample holds anything: it has no bit and no weight */
+				if (!(img[y][x].n >= 1.0f))
+				{
+					img[y][x].v = 0.3f + 0.01f * (float)x;
+				}
+
+				u |= mtl_rtd_tile_bits(img[y][x].v, img[y][x].n);
+			}
+		}
+
+		CHECK(mtl_rtd_tile_same(u));
+		CHECK(!mtl_rtd_tile_idle(u));
+
+		for (y = 0; y < H; y++)
+		{
+			for (x = 0; x < W; x++)
+			{
+				if (img[y][x].n >= 1.0f)
+				{
+					said++;
+					wrong += tile_pat(img_blur(x, y)) != tile_pat(vals[k]);
+				}
+			}
+		}
+
+		/* one sample of another value: the union says so, and the filter moves a neighbour */
+		img[3][4].v = 0.5f;
+		img[3][4].n = 2.0f;
+		u |= mtl_rtd_tile_bits(img[3][4].v, img[3][4].n);
+		CHECK(!mtl_rtd_tile_same(u));
+		img[3][3].n = 2.0f;
+		img[3][3].v = vals[k];
+		CHECK(tile_pat(img_blur(3, 3)) != tile_pat(vals[k]));
+	}
+
+	printf("tiles: %d filtered pixels of equal samples, %d not their own value\n", said, wrong);
+	CHECK(said > 80);
+	CHECK(wrong == 0);
+}
+
 int
 main(void)
 {
+	test_tiles();
 	test_history_weight();
 	test_strength();
 	test_tap();
@@ -608,6 +838,7 @@ main(void)
 	test_weight();
 	test_acc();
 	test_blur();
+	test_lo();
 	test_rtap();
 	test_rweight();
 	test_rblur();

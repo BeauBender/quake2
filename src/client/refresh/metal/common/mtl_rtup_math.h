@@ -280,6 +280,97 @@ mtl_rtup_reproject(unsigned x, unsigned y, float mx, float my, unsigned d, unsig
 }
 
 /*
+ * TASK417: the history of an effect that accumulates at its traced size.
+ *
+ * A traced pixel is d render pixels wide, so the nearest one to the point
+ * the motion names is up to d / 2 render pixels off, and at a steady slow
+ * move it is off the same way in every view: the history then lags behind
+ * the picture, by up to half a traced pixel a view. At the render size the
+ * same lag is half as long. The lit panel of the pin iq-h, 640x480, frame
+ * 7, three and a half traced pixels wide in its dark recess, took the
+ * recess's AO that way. So the history is taken between the four traced
+ * pixels about the point (mtl_rtup_hist: the first of them, and the
+ * point's place between them, 0 to 1 on each axis; mtl_rtup_hist_w: the
+ * weight of tap i, bit 0 for x and bit 1 for y), of those that hold the
+ * pixel's own surface. A point within MTL_RTUP_HIST_NEAR of a traced
+ * pixel's centre on both axes has on 0: the nearest pixel alone is the
+ * history, as it is at the render size, so a view that stands still reads
+ * each pixel's own history and nothing else. A vector that is not finite
+ * has on 0 too.
+ *
+ * mtl_rtup_surface: what the history keeps in the place of the material
+ * id, so that RT7's test of the material tells two surfaces of one
+ * material apart: the id in the low 8 bits and the G-buffer's stored
+ * normal (nx, ny, nz, each 0 to 1) above them, 5 bits a part. A flat
+ * surface stores one normal, so its pixels agree to the bit; the number
+ * is below 2^23 and a float holds it. mtl_rtup_surface_mat: its material.
+ */
+#define MTL_RTUP_HIST_NEAR 0.0625f
+
+typedef struct
+{
+	int on;
+	int x, y;
+	float fx, fy;
+} mtl_rtup_hist_t;
+
+static inline mtl_rtup_hist_t
+mtl_rtup_hist(unsigned x, unsigned y, float mx, float my, unsigned d)
+{
+	const float k = (d > 1u) ? (float)d : 1.0f;
+	const float gx = (float)x + mx / k, gy = (float)y + my / k;
+	mtl_rtup_hist_t b;
+
+	b.on = 0;
+	b.x = 0;
+	b.y = 0;
+	b.fx = 0.0f;
+	b.fy = 0.0f;
+
+	/* written so that a NaN fails; the bound keeps the casts defined */
+	if (!((gx > -1.0e6f) && (gx < 1.0e6f) && (gy > -1.0e6f) && (gy < 1.0e6f)))
+	{
+		return b;
+	}
+
+	b.x = (int)MTL_FLOOR(gx);
+	b.y = (int)MTL_FLOOR(gy);
+	b.fx = gx - (float)b.x;
+	b.fy = gy - (float)b.y;
+	b.on = (((b.fx < 1.0f - b.fx) ? b.fx : 1.0f - b.fx) > MTL_RTUP_HIST_NEAR) ||
+		(((b.fy < 1.0f - b.fy) ? b.fy : 1.0f - b.fy) > MTL_RTUP_HIST_NEAR);
+	return b;
+}
+
+static inline float
+mtl_rtup_hist_w(mtl_rtup_hist_t b, int i)
+{
+	return ((i & 1) ? b.fx : 1.0f - b.fx) * ((i & 2) ? b.fy : 1.0f - b.fy);
+}
+
+static inline unsigned
+mtl_rtup_surface_part(float v)
+{
+	/* written so that a NaN is 0 */
+	const float c = (v > 0.0f) ? ((v < 1.0f) ? v : 1.0f) : 0.0f;
+
+	return (unsigned)(c * 31.0f + 0.5f);
+}
+
+static inline unsigned
+mtl_rtup_surface(unsigned m, float nx, float ny, float nz)
+{
+	return (m & 255u) | (mtl_rtup_surface_part(nx) << 8) | (mtl_rtup_surface_part(ny) << 13) |
+		(mtl_rtup_surface_part(nz) << 18);
+}
+
+static inline unsigned
+mtl_rtup_surface_mat(unsigned id)
+{
+	return id & 255u;
+}
+
+/*
  * One light's visibility at a drawn pixel (slice 4, the dlight shadows):
  * vis, and fallback 1 where no traced pixel gave it.
  */
