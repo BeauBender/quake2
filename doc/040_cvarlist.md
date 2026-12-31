@@ -1287,6 +1287,16 @@ every other line of the console is.
   `gl1_particle_square 1` or `gl1_pointparameters 0`, and *Retro* reads it as `0`. Saved with the
   configuration; applies from the next frame.
 
+* **r_particle_soft**: `1` (the default) makes smoke, sparks, blood and
+  explosion sprites of the Metal renderer fade where they meet a wall or a
+  floor, in place of a hard line, and makes smoke, dust and blood as bright
+  as the light of the place they are in; sparks, bolts, fire and every
+  other particle that glows stay as bright as they are. Only in the looks
+  *Enhanced* and *Ray traced* (`r_presentation 1` and `3`): *Stock* and
+  *Retro* never have it, whatever is set. `0` is the picture without it.
+  The count, size, colour and life of the particles are the same either
+  way. Saved with the configuration; applies from the next frame.
+
 The `r_metalfx*` cvars choose the MetalFX upscaler of the Metal
 renderer's 3D view (decision 0011), a development option for comparing
 the scalers. The 3D view is drawn at a smaller size and MetalFX scales it

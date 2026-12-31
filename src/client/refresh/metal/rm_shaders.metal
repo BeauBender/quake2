@@ -437,6 +437,59 @@ rm_fragment_particle(rm_varying3d in [[stage_in]])
 }
 
 /*
+ * r_particle_soft (TASK428): the blended draws of a G-buffer view's
+ * forward pass that fade where they meet the level. scene is a copy of
+ * the raster's depth (rmb_gbuf.m makes it at the resolve), read at the
+ * fragment's own pixel; the fade is mtl_soft_fade's, held by the host
+ * test. The stock functions above are not touched: with the setting off
+ * no pipeline of these is made or bound.
+ */
+struct rm_soft
+{
+	float a, b;     /* the projection's depth row (mtl_soft_dist) */
+	float pixel;    /* the size of a pixel one unit away (rm_soft_pixel) */
+	float range;    /* units; a particle's: times its own diameter */
+};
+
+/* the particles: rm_fragment_particle's colour, then the fade over the particle's diameter */
+fragment float4
+rm_fragment_particle_soft(rm_varying3d in [[stage_in]],
+		constant rm_soft &s [[buffer(8)]],
+		depth2d<float> scene [[texture(8)]])
+{
+	float4 c = saturate(in.color);
+	const float frag = mtl_soft_dist(in.position.z, s.a, s.b);
+	const float level = mtl_soft_dist(scene.read(uint2(in.position.xy)), s.a, s.b);
+
+	if (in.pt.w > 1.5f)
+	{
+		c.a *= mtl_point_soft(in.pt.x, in.pt.y, in.pt.z, in.pt.w - 2.0f);   /* r_particle_fade */
+	}
+	else if (in.pt.w > 0.5)
+	{
+		c.a *= mtl_point_coverage(in.pt.x, in.pt.y, in.pt.z);
+	}
+
+	c.a *= mtl_soft_fade(level, frag, s.range * mtl_soft_point_range(in.pt.z, frag, s.pixel));
+	return c;
+}
+
+/* a blended sprite (and gl1_pointparameters 0's triangles): rm_fragment_world_color's colour, then the fade over the range */
+fragment float4
+rm_fragment_world_color_soft(rm_varying3d in [[stage_in]],
+		constant rm_soft &s [[buffer(8)]],
+		texture2d<float> tex [[texture(0)]],
+		depth2d<float> scene [[texture(8)]],
+		sampler smp [[sampler(0)]])
+{
+	mtl_rgba_t c = mtl_world_color(rm_rgba(saturate(in.color)), rm_rgba(tex.sample(smp, in.uv)));
+	const float frag = mtl_soft_dist(in.position.z, s.a, s.b);
+	const float level = mtl_soft_dist(scene.read(uint2(in.position.xy)), s.a, s.b);
+
+	return float4(c.r, c.g, c.b, c.a * mtl_soft_fade(level, frag, s.range));
+}
+
+/*
  * FIX53: the alpha pass of a layer that is not opaque. One triangle over
  * the whole target, alpha 1 (the pipeline masks the colour channels).
  */

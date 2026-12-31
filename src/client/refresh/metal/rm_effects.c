@@ -42,6 +42,47 @@
 static rm_avert_t e_verts[RM_BEAM_VERTS];
 static unsigned short e_idx[3 * (RM_BEAM_VERTS - 2)];
 
+/*
+ * r_particle_soft (TASK428, docs/runbook/TASK428.md): in the looks
+ * Enhanced and Ray traced, particles and blended sprites fade where they
+ * meet the level, and the particles of smoke, dust and blood take the
+ * light of their place (rm_particle_lit's rule). Read through RM_Effect,
+ * so the tuning harness's B side can set it. Off, and in Stock and Retro,
+ * nothing below runs and every draw is the stock one.
+ */
+static rm_plight_t p_light;
+
+static int
+R_SoftOn(void)
+{
+	return r_particle_soft && rm_soft_on(RM_PresentationMode(), RM_Effect(r_particle_soft));
+}
+
+void
+R_SoftView(const rm_view_t *view)
+{
+	long refused;
+	int want, i, n;
+
+	if (!R_SoftOn())
+	{
+		return;   /* the back end's view began with none wanted */
+	}
+
+	/* the depth is copied only for a view that has something to fade: a particle or a blended sprite */
+	want = rm_particle_count(r_newrefdef.num_particles, &refused) > 0;
+	n = r_drawentities->value ? rm_entity_count(r_newrefdef.num_entities) : 0;
+
+	for (i = 0; !want && (i < n); i++)
+	{
+		const entity_t *e = &r_newrefdef.entities[i];
+
+		want = (e->flags & RF_TRANSLUCENT) && e->model && (((const model_t *)e->model)->type == mod_sprite);
+	}
+
+	rmb_gbuf_set_soft(want, view->proj[10], view->proj[14], rm_soft_pixel(view->proj[5], (float)view->vp.h));
+}
+
 /* gl1's GL_CULL_FACE with glCullFace(GL_FRONT) when r_cull is set (R_SetupGL) */
 static int
 R_EffectCull(const rm_view_t *view)
@@ -118,6 +159,8 @@ R_DrawSpriteModel(const entity_t *currententity, const model_t *currentmodel, co
 	d.smp = skin->sampler;
 	d.blend = blend;
 	d.atest = atest;
+	/* TASK428: a blended sprite (an explosion's, the BFG's) fades where it meets the level */
+	d.soft = (blend && R_SoftOn()) ? rm_sprite_soft((float)frame->width, (float)frame->height) : 0.0f;
 	d.depth_write = depth_write;
 	d.cull = R_EffectCull(view);
 	d.zfar = 1;
@@ -339,6 +382,7 @@ R_DrawPoints(const rm_view_t *view, int n)
 	memset(&d, 0, sizeof(d));
 	d.point = 1;
 	d.blend = 1;
+	d.soft = R_SoftOn() ? 1.0f : 0.0f;   /* TASK428: over each particle's own diameter */
 	d.cull = RMB_CULL_NONE;  /* GL culls polygons only */
 	d.zfar = 1;
 	mtl_mat_identity(identity);
@@ -397,6 +441,7 @@ R_DrawParticles2(const rm_view_t *view, int n)
 	d.tex = r_particletexture->texnum;
 	d.smp = r_particletexture->sampler;
 	d.blend = 1;
+	d.soft = R_SoftOn() ? RM_SOFT_TRI : 0.0f;   /* TASK428 */
 	d.cull = R_EffectCull(view);
 	d.zfar = 1;
 
@@ -414,6 +459,8 @@ R_DrawParticles(const rm_view_t *view)
 	const particle_t *in = r_newrefdef.particles;
 	long refused;
 	int n, i, k = 0;
+	/* TASK428: smoke, dust and blood take the light of their place; not without a world's light (as R_LightPoint) or under r_fullbright */
+	const int lit = R_SoftOn() && !r_fullbright->value && r_worldmodel && !(r_newrefdef.rdflags & RDF_NOWORLDMODEL);
 
 	n = rm_particle_count(r_newrefdef.num_particles, &refused);
 	particle_skips = (unsigned long)refused;
@@ -427,6 +474,11 @@ R_DrawParticles(const rm_view_t *view)
 	{
 		particle_skips += n;
 		return 0;
+	}
+
+	if (lit)
+	{
+		rm_plight_begin(&p_light);
 	}
 
 	/* n is 0 to the ring (rm_particle_count): the bound is restated for the arrays */
@@ -444,6 +496,20 @@ R_DrawParticles(const rm_view_t *view)
 		memcpy(p_in[k].pos, p.origin, sizeof(p.origin));
 		p_in[k].pos[3] = 1;
 		rm_particle_color(d_8to24table, gammatable, p.color, p.alpha, p_in[k].color);
+
+		if (lit && rm_particle_lit(p.color))
+		{
+			int fresh = 0;
+			float *light = rm_plight_cell(&p_light, p.origin, &fresh);
+
+			if (fresh)
+			{
+				R_LightPointAt(p.origin, light);
+			}
+
+			rm_particle_light(p_in[k].color, light);
+		}
+
 		k++;
 	}
 

@@ -2452,6 +2452,9 @@ typedef struct
 	int add;                /* untextured: blended GL_ONE, GL_ONE instead (the flash blobs, N8) */
 	int stencil;            /* depth writes and gl1's stencil shadow test (RMB_DS_STENCIL_SHADOW, N8) */
 	int point;              /* untextured: the quads of gl1's GL_POINTS (rm_point_quads), blended, the particle pipeline (N9) */
+	float soft;             /* r_particle_soft (TASK428), blended and textured, or a point: above 0 the range in units over which it
+	                           fades where it meets the level (a point: times its own diameter); only where the view has the level's
+	                           depth (rmb_gbuf_set_soft), else and with 0 the stock draw */
 } rmb_alias_draw_t;
 
 /*

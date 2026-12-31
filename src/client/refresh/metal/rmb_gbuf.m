@@ -84,6 +84,19 @@ static int view_region;
 static float show_a, show_b;
 static int pipes_state;   /* 0 not made, 1 made, -1 failed */
 static id<MTLRenderPipelineState> gbs_pipes[RM_PIPE_3D_COUNT];  /* the raster's with the surface attachment (TASK131) */
+/*
+ * r_particle_soft (TASK428): the copy of the raster's depth that the
+ * forward pass's fading draws read (the pass tests against t_depth
+ * itself, so they cannot read that), made at the first view that wants
+ * it; the two pipelines, the particles' and the blended alias one's (a
+ * sprite), made then too (0 not tried, 1 made, -1 failed); whether the
+ * view being resolved wants it and whether its copy was made; and what
+ * the fragment functions read.
+ */
+static id<MTLTexture> t_sdepth;
+static id<MTLRenderPipelineState> soft_pipes[2];
+static int soft_pipes_state, soft_want, soft_made;
+static struct { float a, b, pixel, range; } soft_u;
 static int surf_pipes_state;   /* as pipes_state, made at the first view with the attachment */
 
 /* the view */
@@ -181,6 +194,8 @@ rmb_gbuf_free_textures(void)
 	rmb_gbuf_tex(&t_albedo, nil);
 	rmb_gbuf_tex(&t_rcolor, nil);
 	rmb_gbuf_tex(&t_surface, nil);
+	rmb_gbuf_tex(&t_sdepth, nil);
+	soft_made = 0;
 	t_w = t_h = t_path = t_scaled = t_surf = t_region = 0;
 }
 
@@ -489,6 +504,113 @@ rmb_gbuf_new_motion(int which, NSError **e)
 	return rmb_new_render_pipe(d, e);
 }
 
+/* TASK428: a blended forward pipeline (the particles' or the blended alias one's) with the fragment function that fades at the level */
+static id<MTLRenderPipelineState>
+rmb_gbuf_new_soft(int which, NSError **e)
+{
+	MTLRenderPipelineDescriptor *d = [MTLRenderPipelineDescriptor new];
+	const int point = which == RM_PIPE_PARTICLE;
+
+	(void)rmb_gbuf_blend(which, d.colorAttachments[0]);
+	d.vertexFunction = [rmb_library() newFunctionWithName:point ? @"rm_vertex_particle" : @"rm_vertex_alias"];
+	d.fragmentFunction = [rmb_library() newFunctionWithName:point ? @"rm_fragment_particle_soft" :
+		@"rm_fragment_world_color_soft"];
+
+	if (!d.vertexFunction || !d.fragmentFunction)
+	{
+		return nil;
+	}
+
+	d.colorAttachments[0].pixelFormat = MTLPixelFormatBGRA8Unorm;
+	d.colorAttachments[1].pixelFormat = MTLPixelFormatRG16Float;
+	d.colorAttachments[1].writeMask = MTLColorWriteMaskNone;
+	d.depthAttachmentPixelFormat = MTLPixelFormatDepth32Float;
+	d.stencilAttachmentPixelFormat = MTLPixelFormatStencil8;
+	return rmb_new_render_pipe(d, e);
+}
+
+/* made at the first view that wants them, tried once until the pipelines are released */
+static int
+rmb_gbuf_soft_pipes(void)
+{
+	NSError *e = nil;
+
+	if (!soft_pipes_state)
+	{
+		soft_pipes_state = -1;
+		rmb_gbuf_state(&soft_pipes[0], rmb_gbuf_new_soft(RM_PIPE_PARTICLE, &e));
+		rmb_gbuf_state(&soft_pipes[1], rmb_gbuf_new_soft(RM_PIPE_ALIAS_BLEND, &e));
+
+		if (soft_pipes[0] && soft_pipes[1])
+		{
+			soft_pipes_state = 1;
+		}
+		else
+		{
+			fprintf(stderr, "ref_metal: r_particle_soft's pipelines cannot be made: %s; particles are drawn as before\n",
+					e ? e.localizedDescription.UTF8String : "a function is missing");
+			rmb_gbuf_state(&soft_pipes[0], nil);
+			rmb_gbuf_state(&soft_pipes[1], nil);
+		}
+	}
+
+	return soft_pipes_state > 0;
+}
+
+/*
+ * TASK428: between the resolve's passes and the forward pass, the
+ * raster's depth copied for the view's fading draws; 1 when it was. The
+ * copy holds the level and the raster's models, not the forward pass's
+ * own (the view weapon), which the pass's depth test still hides behind.
+ */
+static int
+rmb_gbuf_soft_copy(void)
+{
+	id<MTLCommandBuffer> cmd;
+	id<MTLBlitCommandEncoder> blit;
+
+	if (!soft_want || !t_depth || !rmb_gbuf_soft_pipes())
+	{
+		return 0;
+	}
+
+	if (!t_sdepth || (t_sdepth.width != t_depth.width) || (t_sdepth.height != t_depth.height))
+	{
+		rmb_gbuf_tex(&t_sdepth, rmb_gbuf_new(MTLPixelFormatDepth32Float, (int)t_depth.width, (int)t_depth.height,
+				MTLTextureUsageShaderRead));
+
+		if (!t_sdepth)
+		{
+			return 0;
+		}
+
+		fprintf(stderr, "ref_metal: r_particle_soft's depth copy %dx%d: %zu bytes by the format, %zu allocated\n",
+				(int)t_depth.width, (int)t_depth.height, (size_t)t_depth.width * (size_t)t_depth.height * 4,
+				rmb_gbuf_alloc(t_sdepth));
+	}
+
+	rmb_frame_close_pass();
+	cmd = rmb_frame_cmd();
+
+	if (!cmd)
+	{
+		return 0;
+	}
+
+	blit = [cmd blitCommandEncoder];
+
+	if (!blit)
+	{
+		return 0;
+	}
+
+	[blit copyFromTexture:t_depth sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(0, 0, 0)
+			sourceSize:MTLSizeMake(t_depth.width, t_depth.height, 1)
+			toTexture:t_sdepth destinationSlice:0 destinationLevel:0 destinationOrigin:MTLOriginMake(0, 0, 0)];
+	[blit endEncoding];
+	return 1;
+}
+
 static id<MTLRenderPipelineState>
 rmb_gbuf_new_simple(NSString *vs, NSString *fs, NSError **e)
 {
@@ -523,6 +645,9 @@ rmb_gbuf_free_pipes(void)
 	rmb_gbuf_state(&show_mv_pipe, nil);
 	rmb_gbuf_state(&show_gb_pipe, nil);
 	rmb_gbuf_state(&show_rg_pipe, nil);
+	rmb_gbuf_state(&soft_pipes[0], nil);
+	rmb_gbuf_state(&soft_pipes[1], nil);
+	soft_pipes_state = 0;
 	surf_pipes_state = 0;
 
 	for (i = 0; i < RMB_DS_COUNT; i++)
@@ -819,6 +944,7 @@ rmb_gbuf_view_begin(int path, int rw, int rh, int stencil, const float *clear_rg
 	dyn_n = NULL;
 	fwd_code = MTL_IQ_FWD_NONE;
 	view_region = 0;
+	soft_want = soft_made = 0;   /* TASK428: asked again before each view's resolve */
 
 	if (!color || ((path != RM_GB_PATH_MOTION) && (path != RM_GB_PATH_GBUFFER)) || (rw < 1) || (rh < 1) ||
 		!rmb_gbuf_pipes())
@@ -984,6 +1110,10 @@ rmb_gbuf_resolve(const rm_gb_resolve_t *r)
 		 */
 		io.target = rmb_gbuf_target();
 		rm_rtfx_post(&io);
+
+		/* TASK428: the level's depth for the forward pass's fading draws, when the view has any */
+		soft_made = rmb_gbuf_soft_copy();
+		soft_want = 0;
 
 		/* the forward pass over the resolved image: its depth and motion kept, the stencil cleared as the stock pass's */
 		return rmb_gbuf_open_motion(0, 0, 1);
@@ -1185,6 +1315,35 @@ rmb_gbuf_set_motion(const rm_gb_uniforms_t *u)
 	{
 		mv_set = 0;
 	}
+}
+
+void
+rmb_gbuf_set_soft(int want, float a, float b, float pixel)
+{
+	soft_want = want != 0;
+	soft_u.a = a;
+	soft_u.b = b;
+	soft_u.pixel = pixel;
+	soft_u.range = 0.0f;
+}
+
+int
+rmb_gbuf_soft_bind(id<MTLRenderCommandEncoder> enc, int pipe, float range)
+{
+	id<MTLRenderPipelineState> ps = (pipe == RM_PIPE_PARTICLE) ? soft_pipes[0] :
+		((pipe == RM_PIPE_ALIAS_BLEND) ? soft_pipes[1] : nil);
+
+	/* only the forward pass of a GBUFFER view whose resolve made the copy */
+	if (!soft_made || (pass_kind != RMB_GB_PASS_MOTION) || (view_path != RM_GB_PATH_GBUFFER) || !t_sdepth || !ps ||
+		!(range > 0.0f) || !rmb_fmt_bind(enc, ps))
+	{
+		return 0;
+	}
+
+	soft_u.range = range;
+	[enc setFragmentBytes:&soft_u length:sizeof(soft_u) atIndex:8];
+	[enc setFragmentTexture:t_sdepth atIndex:8];
+	return 1;
 }
 
 void
