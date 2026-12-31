@@ -593,8 +593,8 @@ Con_DrawNotify(void)
 	int i;
 	int lines;
 	int time;
-	char *s;
-	int skip;
+	char ch;
+	int skip, first;
 	float scale;
 
 	v = 0;
@@ -642,36 +642,41 @@ Con_DrawNotify(void)
 
 	if (cls.key_dest == key_message)
 	{
-		if (chat_team)
-		{
-			DrawStringScaled(8 * scale, v * scale, "say_team:", scale);
-			skip = 11;
-		}
-		else
-		{
-			DrawStringScaled(8 * scale, v * scale, "say:", scale);
-			skip = 5;
-		}
-
-		s = chat_buffer;
+		skip = chat_team ? 11 : 5;
 
 		/* the letters that the window has room for between the prefix and the cursor */
 		x = ((int)(viddef.width / scale) >> 3) - (skip + 1);
 
-		if ((x >= 0) && (chat_bufferlen > x))
+		if (x >= 0)
 		{
-			s += chat_bufferlen - x;
+			DrawStringScaled(8 * scale, v * scale, chat_team ? "say_team:" : "say:", scale);
 		}
 
-		x = 0;
+		/* the first letter drawn: as many are left out as put the cursor at the window's end */
+		first = Q_max(chat_cursorpos - x, 0);
 
-		while (s[x])
+		for (i = first; (i <= first + x) && (i <= chat_bufferlen); i++)
 		{
-			Draw_CharScaled(((x + skip) << 3) * scale, v * scale, s[x], scale);
-			x++;
+			ch = chat_buffer[i];
+
+			if (i == chat_cursorpos)
+			{
+				if ((cls.realtime >> 8) & 1)
+				{
+					ch = CON_INPUT_CURSOR;
+				}
+				else if (!ch)
+				{
+					ch = 10;
+				}
+			}
+
+			if (ch)
+			{
+				Draw_CharScaled(((i - first + skip) << 3) * scale, v * scale, ch, scale);
+			}
 		}
 
-		Draw_CharScaled(((x + skip) << 3) * scale, v * scale, 10 + ((cls.realtime >> 8) & 1), scale);
 		v += 8;
 	}
 

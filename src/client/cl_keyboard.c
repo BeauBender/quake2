@@ -669,7 +669,7 @@ Key_Message(int key)
 		{
 			memmove(chat_buffer + chat_cursorpos,
 					chat_buffer + chat_cursorpos + 1,
-					chat_bufferlen - chat_cursorpos + 1);
+					chat_bufferlen - chat_cursorpos);
 			chat_bufferlen--;
 		}
 
