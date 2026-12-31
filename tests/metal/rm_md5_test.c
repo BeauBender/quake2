@@ -54,11 +54,12 @@ static int checks, failures;
 /* ---- the stubs ---- */
 
 refimport_t ri;
-static cvar_t t_lerpmodels, t_md5, t_shadows;
+static cvar_t t_lerpmodels, t_md5, t_shadows, t_round;
 cvar_t *r_lerpmodels = &t_lerpmodels, *gl_shadows = &t_shadows;
 
 static char t_mesh[4 << 20], t_anim[1 << 20], t_line[2048];
 static int t_nroom, t_ndrawn;   /* the lines on a ring without room, and of a first draw (FIX362) */
+static int t_nroundroom, t_nunround;    /* of a view without room for the rounder models, and of a model without a rounder one */
 static image_t t_image;
 static int t_texnum = 7;
 
@@ -108,6 +109,8 @@ R_Printf(int level, const char *msg, ...)
 	va_end(ap);
 	t_nroom += strstr(t_line, "no room in the frame ring") != NULL;
 	t_ndrawn += strstr(t_line, ": drawn from its MD5") != NULL;
+	t_nroundroom += strstr(t_line, "r_md5_round: no room for four times the triangles") != NULL;
+	t_nunround += strstr(t_line, ": drawn as its file has it: four times the triangles do not fit") != NULL;
 }
 
 /* shared.c's, for what this test does not call */
@@ -137,10 +140,13 @@ static mtl_ring_t t_ring;
 static size_t t_held;
 static int t_skipped;
 
-/* rm_model.c's walk over the loaded models after another r_md5_round, which no case here changes */
+static model_t t_mod;
+
+/* rm_model.c's walk over the loaded models after another r_md5_round (TASK415) */
 void
 Mod_MD5Round(void)
 {
+	(void)RM_MD5_Rounded(&t_mod);
 }
 
 int
@@ -348,6 +354,42 @@ t_big_text(int frames)
 	t_anim_text(frames);
 }
 
+/* a waving sheet of w by h squares, every vertex on one joint: (w + 1) (h + 1) vertices and 2 w h triangles */
+static void
+t_sheet_text(int w, int h, int frames)
+{
+	const int nv = (w + 1) * (h + 1);
+	int at = 0, k;
+
+	MESH("MD5Version 10\ncommandline \"\"\nnumJoints 3\nnumMeshes 1\njoints {\n\"root\" -1 ( 0 0 0 ) ( 0 0 0 )\n"
+			"\"arm\" 0 ( 0 0 10 ) ( 0 0 0 )\n\"tip\" 1 ( 0 0 20 ) ( 0 0 0 )\n}\nmesh {\nshader \"a\"\nnumverts %d\n", nv);
+
+	for (k = 0; k < nv; k++)
+	{
+		MESH("vert %d ( 0 0 ) %d 1\n", k, k);
+	}
+
+	MESH("numtris %d\n", 2 * w * h);
+
+	for (k = 0; k < w * h; k++)
+	{
+		const int a = k / w * (w + 1) + k % w;
+
+		MESH("tri %d %d %d %d\n", 2 * k, a, a + w + 1, a + 1);
+		MESH("tri %d %d %d %d\n", 2 * k + 1, a + 1, a + w + 1, a + w + 2);
+	}
+
+	MESH("numweights %d\n", nv);
+
+	for (k = 0; k < nv; k++)
+	{
+		MESH("weight %d 0 1 ( %d %d %f )\n", k, k % (w + 1), k / (w + 1), 2 * sin(k % (w + 1) * 0.5));
+	}
+
+	MESH("}\n");
+	t_anim_text(frames);
+}
+
 /* ---- the model and the view ---- */
 
 static struct
@@ -357,7 +399,6 @@ static struct
 	daliasframe_t frame;
 } t_md2;
 
-static model_t t_mod;
 static entity_t t_ents[RM_MAX_ENTITIES];
 static rm_avert_t t_out[RM_ALIAS_MAX_VERTS];
 static unsigned short t_idx[RM_ALIAS_MAX_INDICES];
@@ -777,12 +818,9 @@ test_caps(void)
 			raster += nv != 0;
 		}
 
-		/*
-		 * the vertices' room ends it at 16 entities, in every view: a view skins 113 frames of this model since
-		 * the rounder models (TASK415), and no longer 7, which let in 3 new entities a view
-		 */
-		CHECK((scene == raster) && (scene == 16));
-		CHECK(t_stat(" frames skinned") <= 113);
+		/* 3 new entities a view (a frame of a pair may be held from the view before) until the vertices' room ends it */
+		CHECK((scene == raster) && (scene >= 3 * (view + 1)) && (scene <= 4 * (view + 1)));
+		CHECK(t_stat(" frames skinned") <= 7);
 	}
 
 	/* one pair of frames for all: the room for vertices is the bound, 16 of them */
@@ -1095,6 +1133,227 @@ test_ring(void)
 	t_close();
 }
 
+/*
+ * The first n entities, each in the scene as in the raster, of nv vertices
+ * and nt triangles, and none is the MD2; what a draw holds goes back
+ */
+static void
+t_all(int n, long nv, long nt)
+{
+	const float (*v[RM_MAX_ENTITIES])[4];
+	float mins[3], maxs[3];
+	int i;
+
+	for (i = 0; i < n; i++)
+	{
+		CHECK(t_scene(i, &v[i], mins, maxs) && (t_ntris == nt));
+	}
+
+	for (i = 0; i < n; i++)
+	{
+		CHECK((t_raster(i, 0) == nv) && (t_ni == 3 * nt) && t_same(v[i], nv));
+		RM_MD5_Release(&t_ents[i], 0);
+		RM_MD5_Release(&t_ents[i], 1);
+	}
+
+	CHECK(t_held == 0);
+	CHECK(t_stat(" entities drawn from the MD2 for want of room") <= 0);
+}
+
+/*
+ * The rounder models (TASK415): four times the triangles for the scene and
+ * the raster alike, in every model of a view or, for want of one byte of
+ * the ring, in none. They are then as the file has them, never the MD2,
+ * and a line says so once a map.
+ */
+static void
+test_round_ring(void)
+{
+	const float (*v)[4];
+	const image_t *skin;
+	size_t file, model, shadow;
+	float mins[3], maxs[3];
+	long nv, nt;
+	int i, pass, md5s;
+
+	t_model_text();
+	t_open(6);
+	t_reset();
+	t_view(1);
+	CHECK(t_raster(0, 0) == 57);
+	nt = t_ni / 3;
+	file = t_at(57 * 48) + t_at((size_t)t_ni * 2) + t_at(57 * 32);
+
+	/* the loaded model changes at the next view, and an entity of no list is as the file has it */
+	t_round.value = 2;
+	t_round.modified = true;
+	t_view(1);
+	nv = t_raster(0, 0);
+	CHECK((nv > 57) && (t_ni == 12 * nt));
+	{
+		const entity_t e = t_ents[0];
+
+		CHECK(RM_MD5_Pick(&e, &t_mod, &skin) == t_mod.md5);
+	}
+	model = t_at((size_t)nv * 48) + t_at((size_t)nt * 12 * 2) + t_at((size_t)nv * 32);
+	shadow = t_at((size_t)nv * 48) + t_at((size_t)nt * 12 * 2);
+
+	/* of seven, four have a shadow, the weapon and a translucent one have none, and a custom skin is the MD2 */
+	t_shadows.value = 1;
+	t_ring_kept = 1;
+
+	for (i = 0; i < 7; i++)
+	{
+		t_entity(i, i % 6, (i + 2) % 6, 0.3f, 10.0f * i, 75);
+	}
+
+	t_ents[4].flags = RF_WEAPONMODEL;
+	t_ents[5].flags = RF_TRANSLUCENT;
+	t_ents[6].skin = &t_image;
+	t_nroom = t_nroundroom = 0;
+	(void)t_stat("md5");
+
+	for (pass = 0; pass < 6; pass++)
+	{
+		const int less = pass & 1;
+
+		if (pass == 4)
+		{
+			RM_MD5_Map();
+		}
+
+		t_ring_open(300 + 212 + 6 * model + 4 * shadow + RMB_RING_KEEP - less, 300);
+		t_view(7);
+		CHECK((t_held == 6 * model + 4 * shadow) == !less);
+		t_all(6, less ? 57 : nv, less ? nt : 4 * nt);
+		CHECK(!t_scene(6, &v, mins, maxs) && !t_raster(6, 0));
+		CHECK((t_nroom == 0) && (t_nroundroom == ((pass < 1) ? 0 : (pass < 5) ? 1 : 2)));
+	}
+
+	/* with less room than the file's models need it is as without r_md5_round: the MD2 for those that find none */
+	t_shadows.value = 0;
+	t_ring_open(4 * file + RMB_RING_KEEP, 0);
+	t_view(6);
+
+	for (md5s = 0, i = 0; i < 6; i++)
+	{
+		nv = t_raster(i, 0);
+		CHECK((nv == 57) == (i < 4));
+		md5s += nv != 0;
+	}
+
+	CHECK((md5s == 4) && (t_nroom == 1) && (t_nroundroom == 2));
+	CHECK(t_stat(" entities drawn from the MD2 for want of room") == 2);
+
+	/* a skipped frame, which has no ring, says nothing, and leaves the map's line for a full one */
+	RM_MD5_Map();
+	t_skipped = 1;
+	t_view(6);
+	CHECK(t_nroundroom == 2);
+	t_skipped = 0;
+	t_ring_open(6 * file + RMB_RING_KEEP, 0);
+	t_view(6);
+	CHECK(t_nroundroom == 3);
+
+	/* and back */
+	t_ring_kept = 0;
+	t_round.value = 1;
+	t_round.modified = true;
+	t_view(6);
+	CHECK((t_held == 0) && (t_nroundroom == 3));
+	t_all(6, 57, nt);
+	t_close();
+}
+
+/*
+ * The skinning of one view is a bound of its own: with room in the ring
+ * for all, the most entities whose four frames it allows are rounder, and
+ * with one more all are as the file has them.
+ */
+static void
+test_round_work(void)
+{
+	md5_model_t in, out;
+	unsigned long work;
+	long nv, nt = 4l * 2 * 25 * 39;
+	int i, n;
+
+	t_sheet_text(25, 39, 256);
+	CHECK(MD5_ParseMesh(t_mesh, strlen(t_mesh), &in, NULL) == MD5_OK);
+	CHECK(rm_md5_round(&in, RM_ALIAS_MAX_VERTS, RM_ALIAS_MAX_INDICES, &out) == 1);
+	work = rm_md5_work(&out);
+	nv = out.meshes[0].num_verts;
+	n = (int)(RM_MD5C_WORK / (4 * work));
+	CHECK((n > 0) && (n < RM_MAX_ENTITIES) && (4 * RM_MAX_ENTITIES * rm_md5_work(&in) <= RM_MD5C_WORK));
+	MD5_FreeModel(&in);
+	MD5_FreeModel(&out);
+
+	t_round.value = 2;
+	t_open(256);
+	t_reset();
+
+	for (i = 0; i < RM_MAX_ENTITIES; i++)
+	{
+		t_entity(i, 2 * i + 1, 2 * i, 0.25f, (float)i, 3.0f * i);
+	}
+
+	RM_MD5_Map();
+	t_nroundroom = 0;
+	(void)t_stat("md5");
+	t_view(n);
+	t_all(n, nv, nt);
+	CHECK(t_nroundroom == 0);
+	t_view(n + 1);
+	t_all(n + 1, 26 * 40, nt / 4);
+	CHECK(t_nroundroom == 1);
+	t_view(RM_MAX_ENTITIES);
+	t_all(RM_MAX_ENTITIES, 26 * 40, nt / 4);
+	CHECK(t_nroundroom == 1);
+	t_close();
+	t_round.value = 1;
+}
+
+/*
+ * A model of more than a quarter of one draw's triangles has no rounder
+ * one: it is drawn as its file has it. The largest of the detailed set has.
+ */
+static void
+test_round_model(void)
+{
+	const long nt = 3258, nv = 3089 + 3 * nt;     /* the boss's, a new vertex on every side of every triangle at most */
+
+	CHECK((4 * nt * 3 <= RM_ALIAS_MAX_INDICES) && (nv <= RM_ALIAS_MAX_VERTS));
+
+	t_big_text(16);
+	t_round.value = 2;
+	t_nunround = 0;
+	t_open(16);
+	CHECK((t_mod.md5 != NULL) && (t_nunround == 1));
+	t_reset();
+	t_nroundroom = 0;
+	t_view(1);
+	t_all(1, 16384, 16384);
+	CHECK((t_nroundroom == 0) && (t_nunround == 1));
+	t_close();
+	t_round.value = 1;
+}
+
+/*
+ * The shipped ring holds the busiest view of demo1 with the rounder models
+ * (RMB_RING_BYTES): 65 entities of 63622 triangles, as many vertices as
+ * the worst of its models has for them (0.825 a triangle), a G-buffer and
+ * a shadow each. One MB less does not.
+ */
+static void
+test_round_view(void)
+{
+	const size_t n = 65, nt = 63622 / 65 + 1, nv = nt * 825 / 1000 + 1;
+	const size_t need = n * (2 * t_at(nv * 48) + 2 * t_at(nt * 6) + t_at(nv * 32));
+
+	CHECK(need + RMB_RING_KEEP <= RMB_RING_BYTES);
+	CHECK(need + RMB_RING_KEEP > RMB_RING_BYTES - (1u << 20));
+}
+
 /* the G-buffer's data: the matched entity's positions, this frame's without a match or room, the normals lerped */
 static void
 test_extra(void)
@@ -1154,22 +1413,21 @@ test_extra(void)
 	t_close();
 
 	/* no room for the matched entity's frames: this frame's positions, and the normals still */
-	t_big_text(256);
-	t_open(256);
+	t_big_text(16);
+	t_open(16);
 	t_reset();
 	t_view(1);
 
-	/* a view skins 113 frames of this model: 56 pairs, and one frame of the next */
-	for (i = 0; i < 57; i++)
+	for (i = 0; i < 4; i++)
 	{
 		t_entity(0, 2 * i + 1, 2 * i, 0.5f, 1, 2);
 		nv = t_raster(0, 0);
-		CHECK((nv == 16384) == (i < 56));
+		CHECK((nv == 16384) == (i < 3));
 	}
 
 	t_entity(0, 1, 0, 0.5f, 1, 2);
 	CHECK((nv = t_raster(0, 0)) == 16384);
-	RM_MD5_Factors(0, 200, 199, o0, o1, a0, 0.6f, 256, &p);
+	RM_MD5_Factors(0, 12, 11, o0, o1, a0, 0.6f, 16, &p);
 	CHECK(RM_MD5_Extra(t_mod.md5, &p, 0, 0.5f, nv, t_avx) == 1);
 
 	for (i = 0; i < nv; i++)
@@ -1223,7 +1481,7 @@ test_lives(void)
 		CHECK(t_stat(" frames skinned") == 2);
 		t_view(1);
 		CHECK(t_raster(0, 0));
-		CHECK(t_stat(" of 67108864 bytes") == 2 * 57 * 24);
+		CHECK(t_stat(" of 16777216 bytes") == 2 * 57 * 24);
 	}
 
 	t_close();
@@ -1244,6 +1502,8 @@ main(void)
 	r_md5 = &t_md5;
 	t_md5.value = 1;
 	t_lerpmodels.value = 1;
+	r_md5_round = &t_round;
+	t_round.value = 1;
 
 	test_same_positions();
 	test_shell();
@@ -1253,6 +1513,10 @@ main(void)
 	test_caps();
 	test_extra();
 	test_lives();
+	test_round_ring();
+	test_round_work();
+	test_round_model();
+	test_round_view();
 
 	printf("rm_md5_test: %d checks, %d failed\n", checks, failures);
 	return failures != 0;

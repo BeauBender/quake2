@@ -515,7 +515,7 @@ R_Register(void)
 	r_drawentities = ri.Cvar_Get("r_drawentities", "1", 0);
 	r_lerpmodels = ri.Cvar_Get("r_lerpmodels", "1", 0);
 	r_md5 = ri.Cvar_Get("r_md5", "0", CVAR_ARCHIVE);   /* read at model load (TASK270) */
-	r_md5_round = ri.Cvar_Get("r_md5_round", "1", CVAR_ARCHIVE);   /* at model load and at a view after a change (TASK415) */
+	r_md5_round = ri.Cvar_Get("r_md5_round", "1", CVAR_ARCHIVE);   /* read at model load and at a view after a change (TASK415) */
 	r_md5_round->modified = false;
 	gl_lefthand = ri.Cvar_Get("hand", "0", CVAR_USERINFO | CVAR_ARCHIVE);
 	r_gunfov = ri.Cvar_Get("r_gunfov", "80", CVAR_ARCHIVE);

@@ -41,19 +41,13 @@
 
 /* four frames an entity (its two, and the two of the view before) for the 128 of a refdef */
 #define RM_MD5C_SLOTS 512
-/*
- * 64 MB and no longer 16: with every edge in four parts (r_md5_round,
- * TASK415) a frame of a soldier is 250 KB and of the largest model 660
- * KB, and a view of a dozen models held 15 MB with three parts
- */
-#define RM_MD5C_BYTES ((size_t)64 << 20)
+#define RM_MD5C_BYTES ((size_t)16 << 20)
 
 /*
  * rm_md5_work's units (a vertex, a weight or a triangle each): seven
- * frames of a model at every cap, 294,912 each, times the sixteen a
- * rounder model has
+ * frames of a model at every cap, 294,912 each
  */
-#define RM_MD5C_WORK (32ul << 20)
+#define RM_MD5C_WORK (2ul << 20)
 
 typedef struct
 {

@@ -24,7 +24,7 @@
 #include "test.h"
 #include "../../src/client/refresh/metal/header/rm_md5.h"
 
-#define T_BIG 65535
+#define T_BIG 65535     /* a cap that nothing small here reaches */
 
 typedef float t_vec_t[3];
 
@@ -466,59 +466,45 @@ TEST(rm_md5_round_one_triangle)
 	static const t_vec_t p[3] = { { 0, 0, 0 }, { 1, 0, 0.5f }, { 0, 1, 1 } };
 	int tri[1][3] = { { 0, 1, 2 } };
 	md5_model_t in, out;
-	int parts;
+	unsigned short *idx;
+	float *pos, most, area;
+	long ni, nv, i;
 
 	t_make(&in, p, 3, tri, 1, 0);
+	T_EQ_INT(rm_md5_round(&in, T_BIG, T_BIG, &out), 1);
+	T_EQ_INT(t_count(&out, 0), 6);
+	T_EQ_INT(t_count(&out, 1), 4);
+	T_CHECK(t_weights_ok(&out));
 
-	/* one part is the model itself: nothing is made */
-	T_EQ_INT(rm_md5_round(&in, 1, T_BIG, T_BIG, &out), 1);
-	T_CHECK(!out.meshes && !out.joints && !out.num_meshes);
-	T_EQ_INT(rm_md5_round(&in, 0, T_BIG, T_BIG, &out), -1);
-	T_EQ_INT(rm_md5_round(&in, RM_MD5_ROUND_MAX + 1, T_BIG, T_BIG, &out), -1);
-	T_CHECK(!out.meshes);
+	/* the model's own vertices first, as they were */
+	T_CHECK(!memcmp(out.meshes[0].verts, in.meshes[0].verts, 3 * sizeof(md5_vert_t)));
+	T_CHECK(!memcmp(out.meshes[0].weights, in.meshes[0].weights, (size_t)in.meshes[0].num_weights * sizeof(md5_weight_t)));
 
-	for (parts = 2; parts <= RM_MD5_ROUND_MAX; parts++)
+	/* its edges are open, so it stays the flat triangle: each vertex where its texture coordinate says */
+	nv = t_skin(&out, t_bind, &pos, &idx, &ni);
+	T_REQUIRE(nv > 0);
+
+	for (i = 0; i < nv; i++)
 	{
-		unsigned short *idx;
-		float *pos, most, area;
-		long ni, nv, i;
+		const float *st = out.meshes[0].verts[i].st;
 
-		T_EQ_INT(rm_md5_round(&in, parts, T_BIG, T_BIG, &out), parts);
-		T_EQ_INT(t_count(&out, 0), (parts + 1) * (parts + 2) / 2);
-		T_EQ_INT(t_count(&out, 1), parts * parts);
-		T_CHECK(t_weights_ok(&out));
-
-		/* the model's own vertices first, as they were */
-		T_CHECK(!memcmp(out.meshes[0].verts, in.meshes[0].verts, 3 * sizeof(md5_vert_t)));
-		T_CHECK(!memcmp(out.meshes[0].weights, in.meshes[0].weights, (size_t)in.meshes[0].num_weights * sizeof(md5_weight_t)));
-
-		/* its edges are open, so it stays the flat triangle: each vertex where its texture coordinate says, in both poses */
-		nv = t_skin(&out, t_bind, &pos, &idx, &ni);
-		T_REQUIRE(nv > 0);
-
-		for (i = 0; i < nv; i++)
-		{
-			const float *st = out.meshes[0].verts[i].st;
-
-			T_CHECK(fabsf(pos[3 * i] - st[0]) < 1e-5f && fabsf(pos[3 * i + 1] - st[1]) < 1e-5f &&
-					fabsf(pos[3 * i + 2] - (0.5f * st[0] + st[1])) < 1e-5f);
-		}
-
-		/* every small triangle faces as the large one, and together they are as large */
-		for (i = 0; i < ni; i += 3)
-		{
-			const float *a = &pos[3 * idx[i]], *b = &pos[3 * idx[i + 1]], *c = &pos[3 * idx[i + 2]];
-
-			T_CHECK((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]) > 0);
-		}
-
-		free(pos);
-		free(idx);
-		area = t_area(&out, t_height, &most);
-		T_CHECK(fabsf(area - t_area(&in, t_height, &most)) < 1e-5f);
-		MD5_FreeModel(&out);
+		T_CHECK(fabsf(pos[3 * i] - st[0]) < 1e-5f && fabsf(pos[3 * i + 1] - st[1]) < 1e-5f &&
+				fabsf(pos[3 * i + 2] - (0.5f * st[0] + st[1])) < 1e-5f);
 	}
 
+	/* every small triangle faces as the large one, and together they are as large */
+	for (i = 0; i < ni; i += 3)
+	{
+		const float *a = &pos[3 * idx[i]], *b = &pos[3 * idx[i + 1]], *c = &pos[3 * idx[i + 2]];
+
+		T_CHECK((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]) > 0);
+	}
+
+	free(pos);
+	free(idx);
+	area = t_area(&out, t_height, &most);
+	T_CHECK(fabsf(area - t_area(&in, t_height, &most)) < 1e-5f);
+	MD5_FreeModel(&out);
 	MD5_FreeModel(&in);
 }
 
@@ -527,24 +513,18 @@ TEST(rm_md5_round_flat_square_stays_flat)
 	static const t_vec_t p[4] = { { -1, -1, 0 }, { 1, -1, 0 }, { 1, 1, 0 }, { -1, 1, 0 } };
 	int tri[2][3] = { { 0, 1, 2 }, { 0, 2, 3 } };
 	md5_model_t in, out;
-	int parts, how;
+	float most;
+	int how;
 
 	for (how = 0; how < 3; how++)
 	{
 		t_make(&in, p, 4, tri, 2, how);
-
-		for (parts = 2; parts <= RM_MD5_ROUND_MAX; parts++)
-		{
-			float most;
-
-			T_EQ_INT(rm_md5_round(&in, parts, T_BIG, T_BIG, &out), parts);
-			T_EQ_INT(t_count(&out, 1), 2 * parts * parts);
-			T_CHECK(fabsf(t_area(&out, t_height, &most) - 4) < 1e-5f);
-			T_CHECK(most < 1e-6f);
-			T_CHECK(t_weights_ok(&out));
-			MD5_FreeModel(&out);
-		}
-
+		T_EQ_INT(rm_md5_round(&in, T_BIG, T_BIG, &out), 1);
+		T_EQ_INT(t_count(&out, 1), 2 * 4);
+		T_CHECK(fabsf(t_area(&out, t_height, &most) - 4) < 1e-5f);
+		T_CHECK(most < 1e-6f);
+		T_CHECK(t_weights_ok(&out));
+		MD5_FreeModel(&out);
 		MD5_FreeModel(&in);
 	}
 }
@@ -552,41 +532,31 @@ TEST(rm_md5_round_flat_square_stays_flat)
 /*
  * The measure of round: the nearest that a vertex or the middle of a
  * triangle comes to the centre, for a ball of radius one. The twenty
- * triangles come to 0.795; with two, three and four parts an edge it is
- * 0.904, 0.937 and 0.932 (the surface is the same from three on, and
- * where its triangles' middles fall differs), and nothing swells past
- * the ball.
+ * triangles come to 0.795; with four times as many it is 0.904, and
+ * nothing swells past the ball.
  */
 TEST(rm_md5_round_ball_gets_rounder)
 {
 	t_vec_t p[12];
 	int tri[20][3];
 	md5_model_t in, out;
-	float nearest, furthest, last;
-	int parts;
+	float nearest, furthest;
 
 	T_EQ_INT(t_ball(p, tri), 20);
 	t_make(&in, (const t_vec_t *)p, 12, tri, 20, 0);
-	t_radii(&in, &last, &furthest);
-	T_CHECK(fabsf(last - 0.7947f) < 1e-3f && fabsf(furthest - 1) < 1e-5f);
+	t_radii(&in, &nearest, &furthest);
+	T_CHECK(fabsf(nearest - 0.7947f) < 1e-3f && fabsf(furthest - 1) < 1e-5f);
 	T_EQ_INT(t_cracks(&in, t_pose), 0);
-
-	for (parts = 2; parts <= RM_MD5_ROUND_MAX; parts++)
-	{
-		static const float least[RM_MD5_ROUND_MAX + 1] = { 0, 0, 0.90f, 0.93f, 0.93f };
-
-		T_EQ_INT(rm_md5_round(&in, parts, T_BIG, T_BIG, &out), parts);
-		T_EQ_INT(t_count(&out, 1), 20 * parts * parts);
-		T_EQ_INT(t_count(&out, 0), 12 + 30 * (parts - 1) + 20 * ((parts - 1) * (parts - 2) / 2));
-		t_radii(&out, &nearest, &furthest);
-		T_CHECK(nearest > least[parts]);
-		T_CHECK(furthest < 1.02f);
-		T_CHECK(t_weights_ok(&out));
-		T_EQ_INT(t_cracks(&out, t_bind), 0);
-		T_EQ_INT(t_cracks(&out, t_pose), 0);
-		MD5_FreeModel(&out);
-	}
-
+	T_EQ_INT(rm_md5_round(&in, T_BIG, T_BIG, &out), 1);
+	T_EQ_INT(t_count(&out, 1), 20 * 4);
+	T_EQ_INT(t_count(&out, 0), 12 + 30);
+	t_radii(&out, &nearest, &furthest);
+	T_CHECK(nearest > 0.90f);
+	T_CHECK(furthest < 1.02f);
+	T_CHECK(t_weights_ok(&out));
+	T_EQ_INT(t_cracks(&out, t_bind), 0);
+	T_EQ_INT(t_cracks(&out, t_pose), 0);
+	MD5_FreeModel(&out);
 	MD5_FreeModel(&in);
 }
 
@@ -595,8 +565,9 @@ TEST(rm_md5_round_seam_has_no_crack)
 {
 	t_vec_t p[12];
 	int tri[20][3];
-	md5_model_t whole, in, out;
-	int parts, how;
+	md5_model_t whole, in, out, ref;
+	float a[2], b[2];
+	int how;
 
 	T_EQ_INT(t_ball(p, tri), 20);
 	t_make(&whole, (const t_vec_t *)p, 12, tri, 20, 0);
@@ -607,28 +578,20 @@ TEST(rm_md5_round_seam_has_no_crack)
 		T_EQ_INT(in.num_meshes, how);
 		T_EQ_INT(t_count(&in, 0), 60);
 		T_EQ_INT(t_cracks(&in, t_pose), 0);
+		T_EQ_INT(rm_md5_round(&in, T_BIG, T_BIG, &out), 1);
+		T_EQ_INT(rm_md5_round(&whole, T_BIG, T_BIG, &ref), 1);
+		T_EQ_INT(t_count(&out, 1), 20 * 4);
 
-		for (parts = 2; parts <= RM_MD5_ROUND_MAX; parts++)
-		{
-			md5_model_t ref;
-			float a[2], b[2];
-
-			T_EQ_INT(rm_md5_round(&in, parts, T_BIG, T_BIG, &out), parts);
-			T_EQ_INT(rm_md5_round(&whole, parts, T_BIG, T_BIG, &ref), parts);
-			T_EQ_INT(t_count(&out, 1), 20 * parts * parts);
-
-			/* every triangle has its own vertices on its sides */
-			T_EQ_INT(t_count(&out, 0), 20 * ((parts + 1) * (parts + 2) / 2));
-			T_EQ_INT(t_cracks(&out, t_bind), 0);
-			T_EQ_INT(t_cracks(&out, t_pose), 0);
-			t_radii(&out, &a[0], &a[1]);
-			t_radii(&ref, &b[0], &b[1]);
-			T_CHECK(fabsf(a[0] - b[0]) < 1e-6f && fabsf(a[1] - b[1]) < 1e-6f);
-			T_CHECK(t_weights_ok(&out));
-			MD5_FreeModel(&out);
-			MD5_FreeModel(&ref);
-		}
-
+		/* every triangle has its own vertices on its sides */
+		T_EQ_INT(t_count(&out, 0), 20 * 6);
+		T_EQ_INT(t_cracks(&out, t_bind), 0);
+		T_EQ_INT(t_cracks(&out, t_pose), 0);
+		t_radii(&out, &a[0], &a[1]);
+		t_radii(&ref, &b[0], &b[1]);
+		T_CHECK(fabsf(a[0] - b[0]) < 1e-6f && fabsf(a[1] - b[1]) < 1e-6f);
+		T_CHECK(t_weights_ok(&out));
+		MD5_FreeModel(&out);
+		MD5_FreeModel(&ref);
 		MD5_FreeModel(&in);
 	}
 
@@ -639,8 +602,9 @@ TEST(rm_md5_round_seam_has_no_crack)
 TEST(rm_md5_round_crease_stays_sharp)
 {
 	t_vec_t cube[8], drum[18];
-	int ctri[12][3], dtri[32][3], i, n = 0, parts, how;
+	int ctri[12][3], dtri[32][3], i, n = 0, how;
 	md5_model_t in, out;
+	float most;
 
 	for (i = 0; i < 8; i++)
 	{
@@ -673,19 +637,12 @@ TEST(rm_md5_round_crease_stays_sharp)
 	for (how = 0; how < 3; how++)
 	{
 		t_make(&in, (const t_vec_t *)cube, 8, ctri, 12, how);
-
-		for (parts = 2; parts <= RM_MD5_ROUND_MAX; parts++)
-		{
-			float most;
-
-			T_EQ_INT(rm_md5_round(&in, parts, T_BIG, T_BIG, &out), parts);
-			T_CHECK(fabsf(t_area(&out, t_off_cube, &most) - 24) < 1e-4f);
-			T_CHECK(most < 1e-5f);
-			T_EQ_INT(t_cracks(&out, t_bind), 0);
-			T_EQ_INT(t_cracks(&out, t_pose), 0);
-			MD5_FreeModel(&out);
-		}
-
+		T_EQ_INT(rm_md5_round(&in, T_BIG, T_BIG, &out), 1);
+		T_CHECK(fabsf(t_area(&out, t_off_cube, &most) - 24) < 1e-4f);
+		T_CHECK(most < 1e-5f);
+		T_EQ_INT(t_cracks(&out, t_bind), 0);
+		T_EQ_INT(t_cracks(&out, t_pose), 0);
+		MD5_FreeModel(&out);
 		MD5_FreeModel(&in);
 	}
 
@@ -717,50 +674,45 @@ TEST(rm_md5_round_crease_stays_sharp)
 
 	for (how = 0; how < 3; how++)
 	{
+		unsigned short *idx;
+		float *pos, rim = 2, wall = 2;
+		long ni, nv, k;
+
 		t_make(&in, (const t_vec_t *)drum, 18, dtri, 32, how);
+		T_EQ_INT(rm_md5_round(&in, T_BIG, T_BIG, &out), 1);
+		T_EQ_INT(t_cracks(&out, t_bind), 0);
+		T_EQ_INT(t_cracks(&out, t_pose), 0);
+		nv = t_skin(&out, t_bind, &pos, &idx, &ni);
+		T_REQUIRE(nv > 0);
 
-		for (parts = 2; parts <= RM_MD5_ROUND_MAX; parts++)
+		for (k = 0; k < ni; k++)
 		{
-			unsigned short *idx;
-			float *pos, rim = 2, wall = 2;
-			long ni, nv, k;
+			const float *a = &pos[3 * idx[k]], *b = &pos[3 * idx[k - k % 3 + (k % 3 + 1) % 3]];
+			const float m[3] = { (a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2 };
+			const float r = sqrtf(m[0] * m[0] + m[1] * m[1]), ra = sqrtf(a[0] * a[0] + a[1] * a[1]);
 
-			T_EQ_INT(rm_md5_round(&in, parts, T_BIG, T_BIG, &out), parts);
-			T_EQ_INT(t_cracks(&out, t_bind), 0);
-			T_EQ_INT(t_cracks(&out, t_pose), 0);
-			nv = t_skin(&out, t_bind, &pos, &idx, &ni);
-			T_REQUIRE(nv > 0);
+			/* nothing leaves the lids' planes or the wall's height, and the lids stay flat */
+			T_CHECK(fabsf(a[2]) < 1 + 1e-5f);
+			T_CHECK(ra < 1.01f);
 
-			for (k = 0; k < ni; k++)
+			/* the nearest that a side on the rim, and one on the wall, comes to the axis */
+			if ((fabsf(fabsf(a[2]) - 1) < 1e-5f) && (fabsf(fabsf(b[2]) - 1) < 1e-5f) && (ra > 0.9f) &&
+				(sqrtf(b[0] * b[0] + b[1] * b[1]) > 0.9f))
 			{
-				const float *a = &pos[3 * idx[k]], *b = &pos[3 * idx[k - k % 3 + (k % 3 + 1) % 3]];
-				const float m[3] = { (a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2 };
-				const float r = sqrtf(m[0] * m[0] + m[1] * m[1]), ra = sqrtf(a[0] * a[0] + a[1] * a[1]);
-
-				/* nothing leaves the lids' planes or the wall's height, and the lids stay flat */
-				T_CHECK(fabsf(a[2]) < 1 + 1e-5f);
-				T_CHECK(ra < 1.01f);
-
-				/* the nearest that a side on the rim, and one on the wall, comes to the axis */
-				if ((fabsf(fabsf(a[2]) - 1) < 1e-5f) && (fabsf(fabsf(b[2]) - 1) < 1e-5f) && (ra > 0.9f) &&
-					(sqrtf(b[0] * b[0] + b[1] * b[1]) > 0.9f))
-				{
-					rim = (r < rim) ? r : rim;
-				}
-				else if ((fabsf(a[2]) < 0.99f) && (ra > 0.9f))
-				{
-					wall = (ra < wall) ? ra : wall;
-				}
+				rim = (r < rim) ? r : rim;
 			}
-
-			/* eight straight sides come to 0.924 */
-			T_CHECK(rim > 0.975f);
-			T_CHECK(wall > 0.975f);
-			free(pos);
-			free(idx);
-			MD5_FreeModel(&out);
+			else if ((fabsf(a[2]) < 0.99f) && (ra > 0.9f))
+			{
+				wall = (ra < wall) ? ra : wall;
+			}
 		}
 
+		/* eight straight sides come to 0.924 */
+		T_CHECK(rim > 0.975f);
+		T_CHECK(wall > 0.975f);
+		free(pos);
+		free(idx);
+		MD5_FreeModel(&out);
 		MD5_FreeModel(&in);
 	}
 }
@@ -786,8 +738,9 @@ TEST(rm_md5_round_flat_side_beside_a_bevel)
 	static const float ring[8][2] = { { 1, 0.9f }, { 0.9f, 1 }, { -0.9f, 1 }, { -1, 0.9f }, { -1, -0.9f }, { -0.9f, -1 },
 		{ 0.9f, -1 }, { 1, -0.9f } };
 	t_vec_t p[18];
-	int tri[32][3], i, n = 0, parts;
+	int tri[32][3], i, n = 0;
 	md5_model_t in, out;
+	float most;
 
 	for (i = 0; i < 8; i++)
 	{
@@ -812,19 +765,12 @@ TEST(rm_md5_round_flat_side_beside_a_bevel)
 
 	t_outward((const t_vec_t *)p, tri, 32);
 	t_make(&in, (const t_vec_t *)p, 18, tri, 32, 0);
-
-	for (parts = 2; parts <= RM_MD5_ROUND_MAX; parts++)
-	{
-		float most;
-
-		T_EQ_INT(rm_md5_round(&in, parts, T_BIG, T_BIG, &out), parts);
-		t_area(&out, t_off_bar, &most);
-		T_CHECK(most < 0.04f);
-		T_EQ_INT(t_cracks(&out, t_bind), 0);
-		T_EQ_INT(t_cracks(&out, t_pose), 0);
-		MD5_FreeModel(&out);
-	}
-
+	T_EQ_INT(rm_md5_round(&in, T_BIG, T_BIG, &out), 1);
+	t_area(&out, t_off_bar, &most);
+	T_CHECK(most < 0.04f);
+	T_EQ_INT(t_cracks(&out, t_bind), 0);
+	T_EQ_INT(t_cracks(&out, t_pose), 0);
+	MD5_FreeModel(&out);
 	MD5_FreeModel(&in);
 }
 
@@ -834,7 +780,9 @@ TEST(rm_md5_round_no_area)
 	t_vec_t p[13];
 	int tri[23][3];
 	md5_model_t in, out;
-	int parts;
+	unsigned short *idx;
+	float *pos;
+	long ni, nv, i;
 
 	T_EQ_INT(t_ball(p, tri), 20);
 
@@ -849,33 +797,24 @@ TEST(rm_md5_round_no_area)
 	tri[21][2] = tri[1][1];
 	tri[22][0] = tri[22][1] = tri[22][2] = 3;
 	t_make(&in, (const t_vec_t *)p, 13, tri, 23, 0);
+	T_EQ_INT(rm_md5_round(&in, T_BIG, T_BIG, &out), 1);
+	T_EQ_INT(t_count(&out, 1), 23 * 4);
+	T_CHECK(t_weights_ok(&out));
+	nv = t_skin(&out, t_pose, &pos, &idx, &ni);
+	T_REQUIRE(nv > 0);
 
-	for (parts = 2; parts <= RM_MD5_ROUND_MAX; parts++)
+	for (i = 0; i < 3 * nv; i++)
 	{
-		unsigned short *idx;
-		float *pos;
-		long ni, nv, i;
-
-		T_EQ_INT(rm_md5_round(&in, parts, T_BIG, T_BIG, &out), parts);
-		T_EQ_INT(t_count(&out, 1), 23 * parts * parts);
-		T_CHECK(t_weights_ok(&out));
-		nv = t_skin(&out, t_pose, &pos, &idx, &ni);
-		T_REQUIRE(nv > 0);
-
-		for (i = 0; i < 3 * nv; i++)
-		{
-			T_CHECK(isfinite(pos[i]) && fabsf(pos[i]) < 10);
-		}
-
-		free(pos);
-		free(idx);
-		MD5_FreeModel(&out);
+		T_CHECK(isfinite(pos[i]) && fabsf(pos[i]) < 10);
 	}
 
+	free(pos);
+	free(idx);
+	MD5_FreeModel(&out);
 	MD5_FreeModel(&in);
 }
 
-/* a sheet of the parser's most triangles: the most parts that fit are taken, and none when two do not */
+/* a sheet of the parser's most triangles, and the caps: with a vertex or an index fewer nothing is made */
 TEST(rm_md5_round_at_the_limit)
 {
 	enum { SIDE = 90 };
@@ -913,25 +852,18 @@ TEST(rm_md5_round_at_the_limit)
 	T_CHECK((SIDE * SIDE <= MD5_MAX_VERTS) && (n <= MD5_MAX_TRIS) && (n > MD5_MAX_TRIS - 1000));
 	t_make(&in, (const t_vec_t *)p, SIDE * SIDE, tri, n, 0);
 
-	/* four parts are 126,496 vertices: three, 71,467; two, 31,862 */
-	T_EQ_INT(rm_md5_round(&in, 4, T_BIG, 1l << 30, &out), 2);
+	T_EQ_INT(rm_md5_round(&in, T_BIG, 12l * n, &out), 1);
 	nv = t_count(&out, 0);
 	nt = t_count(&out, 1);
 	T_EQ_INT(nt, 4l * n);
 	T_EQ_INT(nv, SIDE * SIDE + (3l * (SIDE - 1) * (SIDE - 1) + 2 * (SIDE - 1)));
 	T_CHECK(t_weights_ok(&out));
 	MD5_FreeModel(&out);
-
-	/* the caps are exact: a vertex or an index fewer, and it is the model as it was */
-	T_EQ_INT(rm_md5_round(&in, 4, nv, 3 * nt, &out), 2);
+	T_EQ_INT(rm_md5_round(&in, nv, 3 * nt, &out), 1);
 	MD5_FreeModel(&out);
-	T_EQ_INT(rm_md5_round(&in, 4, nv - 1, 3 * nt, &out), 1);
-	T_CHECK(!out.meshes && !out.joints);
-	T_EQ_INT(rm_md5_round(&in, 4, nv, 3 * nt - 1, &out), 1);
-	T_CHECK(!out.meshes && !out.joints);
-
-	/* room for all: every part asked for */
-	T_EQ_INT(rm_md5_round(&in, 2, T_BIG, 1l << 30, &out), 2);
-	MD5_FreeModel(&out);
+	T_EQ_INT(rm_md5_round(&in, nv - 1, 3 * nt, &out), 0);
+	T_CHECK(!out.meshes && !out.joints && !out.num_meshes);
+	T_EQ_INT(rm_md5_round(&in, nv, 3 * nt - 1, &out), 0);
+	T_CHECK(!out.meshes && !out.joints && !out.num_meshes);
 	MD5_FreeModel(&in);
 }

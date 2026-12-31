@@ -18,16 +18,16 @@
  * library and the MD5 parser's skinning alone, so the unit suite links it
  * as it ships.
  *
- * The surface is that of PN triangles (Vlachos and others, 2001): a cubic
- * patch over each triangle that goes through its corners and stands at
- * right angles to their normals. It is taken, and not Phong tessellation,
- * because its edge is a curve of two control points that belong to the
- * edge alone: here they are made once for each edge of the model, from
- * the normals of the faces on both of its sides, so two triangles that
- * share an edge share its curve whatever their own normals are, across a
- * texture seam and at a crease alike. A crease's curve runs along the
- * line both sides' planes have in common, so the rim of a cylinder gets
- * round and the edge of a box stays straight.
+ * Every edge is cut at its middle, so a triangle becomes four. The middle
+ * is on the edge of a PN triangle (Vlachos and others, 2001): a cubic
+ * curve through the edge's two ends that stands at right angles to their
+ * normals. It is taken, and not Phong tessellation, because its two
+ * control points belong to the edge alone: they are made once for each
+ * edge of the model, from the normals of the faces on both of its sides,
+ * so two triangles that share an edge share its middle whatever their own
+ * normals are, across a texture seam and at a crease alike. A crease's
+ * curve runs along the line both sides' planes have in common, so the rim
+ * of a cylinder gets round and the edge of a box stays straight.
  *
  * =======================================================================
  */
@@ -62,22 +62,16 @@ typedef struct
 	long lo, hi;
 	long half[2];           /* the first two sides on it */
 	int count;              /* the sides on it */
-	float ctrl[2][3];       /* the curve's control points next to lo and to hi */
+	float mid[3];           /* the middle of its curve */
 } rm_md5_edge_t;
-
-/* a new vertex's weights: joint, bias, and the place in the joint's space */
-typedef struct
-{
-	int n;
-	md5_weight_t w[RM_MD5_ROUND_WEIGHTS];
-} rm_md5_blend_t;
 
 typedef struct
 {
 	const md5_model_t *in;
 	md5_pose_t joints[MD5_MAX_JOINTS];
 	long nv, nt;
-	long *first;            /* the first global vertex of each mesh, and the first triangle after it (2 a mesh) */
+	long vfirst[MD5_MAX_MESHES + 1];        /* the first global vertex of each mesh */
+	long nverts[MD5_MAX_MESHES];            /* a mesh's vertices with the new ones */
 	unsigned short *pt;     /* nv: the point of each vertex (rm_md5_points) */
 	float *pos;             /* nv: the bind pose */
 	float *scratch;         /* nv: MD5_SkinMesh's normals, not used */
@@ -90,8 +84,7 @@ typedef struct
 	long *up;               /* 3 nt: the corners that share a normal, as sets */
 	float (*cn)[3];         /* 3 nt: a set's summed normal at its first corner, then every corner's unit normal */
 	rm_md5_half_t *raw;     /* 3 nt, sorted by vertices */
-	long *raw_of;           /* 3 nt: the vertex pair of each side, counted in its mesh */
-	long *raw_first;        /* a mesh's pairs */
+	long *mid_of;           /* 3 nt: the vertex in the middle of each side, in its mesh */
 	float *reach;           /* nv, at a point's first vertex: the shortest edge at the point that has a length */
 } rm_md5_round_t;
 
@@ -198,52 +191,51 @@ rm_md5_unturn(const float *q, const float *v, float *out)
 }
 
 /*
- * The weights of a new vertex at at (bind pose) between n vertices (their
- * global numbers in v) taken by the parts part: every joint's biases
- * summed, the RM_MD5_ROUND_WEIGHTS largest kept (the lower joint first of
- * two alike) and made to sum to one, and the vertex's place in each
- * joint's space, so the bind pose puts it at at.
+ * The weights of the vertex in the middle of edge e, into w: every
+ * joint's biases at the two ends summed by halves, the
+ * RM_MD5_ROUND_WEIGHTS largest kept (the lower joint first of two alike)
+ * and made to sum to one, and the vertex's place in each joint's space,
+ * so the bind pose puts it at the edge's middle. The number of weights.
  */
-static void
-rm_md5_blend(const rm_md5_round_t *r, int n, const long *v, const float *part, const float *at, rm_md5_blend_t *out)
+static int
+rm_md5_blend(const rm_md5_round_t *r, const rm_md5_edge_t *e, md5_weight_t *w)
 {
-	int joint[3 * MD5_MAX_VERT_WEIGHTS];
-	float bias[3 * MD5_MAX_VERT_WEIGHTS], sum = 0;
-	int count = 0, i, j, k, m;
+	const long v[2] = { e->lo, e->hi };
+	int joint[2 * MD5_MAX_VERT_WEIGHTS];
+	float bias[2 * MD5_MAX_VERT_WEIGHTS], sum = 0;
+	int count = 0, n = 0, i, j, k, m;
 
-	for (i = 0; i < n; i++)
+	for (i = 0; i < 2; i++)
 	{
 		const md5_mesh_t *me;
 		const md5_vert_t *mv;
 
-		for (m = 0; v[i] >= r->first[2 * m + 2]; m++)
+		for (m = 0; v[i] >= r->vfirst[m + 1]; m++)
 		{
 		}
 
 		me = &r->in->meshes[m];
-		mv = &me->verts[v[i] - r->first[2 * m]];
+		mv = &me->verts[v[i] - r->vfirst[m]];
 
 		for (j = 0; (j < mv->num_weights) && (j < MD5_MAX_VERT_WEIGHTS); j++)
 		{
-			const md5_weight_t *w = &me->weights[mv->start_weight + j];
+			const md5_weight_t *mw = &me->weights[mv->start_weight + j];
 
-			for (k = 0; (k < count) && (joint[k] != w->joint); k++)
+			for (k = 0; (k < count) && (joint[k] != mw->joint); k++)
 			{
 			}
 
 			if (k == count)
 			{
-				joint[count] = w->joint;
+				joint[count] = mw->joint;
 				bias[count++] = 0;
 			}
 
-			bias[k] += part[i] * w->bias;
+			bias[k] += 0.5f * mw->bias;
 		}
 	}
 
-	out->n = 0;
-
-	for (i = 0; (i < RM_MD5_ROUND_WEIGHTS) && (i < count); i++)
+	while ((n < RM_MD5_ROUND_WEIGHTS) && (n < count))
 	{
 		int best = -1;
 
@@ -257,25 +249,27 @@ rm_md5_blend(const rm_md5_round_t *r, int n, const long *v, const float *part, c
 		}
 
 		/* a joint that holds nothing of it is left out, but for the first */
-		if (i && !(bias[best] > 0))
+		if (n && !(bias[best] > 0))
 		{
 			break;
 		}
 
-		out->w[out->n].joint = joint[best];
-		out->w[out->n++].bias = bias[best];
+		w[n].joint = joint[best];
+		w[n++].bias = bias[best];
 		sum += bias[best];
 		joint[best] = -1;
 	}
 
-	for (i = 0; i < out->n; i++)
+	for (i = 0; i < n; i++)
 	{
-		const md5_pose_t *jt = &r->joints[out->w[i].joint];
-		const float d[3] = { at[0] - jt->pos[0], at[1] - jt->pos[1], at[2] - jt->pos[2] };
+		const md5_pose_t *jt = &r->joints[w[i].joint];
+		const float d[3] = { e->mid[0] - jt->pos[0], e->mid[1] - jt->pos[1], e->mid[2] - jt->pos[2] };
 
-		out->w[i].bias = (sum > 0) ? out->w[i].bias / sum : 1.0f / (float)out->n;
-		rm_md5_unturn(jt->orient, d, out->w[i].pos);
+		w[i].bias = (sum > 0) ? w[i].bias / sum : 1.0f / (float)n;
+		rm_md5_unturn(jt->orient, d, w[i].pos);
 	}
+
+	return n;
 }
 
 /* the control point of edge e next to its point at (end 0: lo), d from there to the other end */
@@ -353,24 +347,9 @@ rm_md5_ctrl(const rm_md5_round_t *r, const rm_md5_edge_t *e, int end, const floa
 	}
 }
 
-/* the place on edge e at step s of parts, counted from lo */
-static void
-rm_md5_edge_at(const rm_md5_round_t *r, const rm_md5_edge_t *e, int s, int parts, float *out)
-{
-	const float t = (float)s / (float)parts, u = 1 - t;
-	const float *a = &r->pos[3 * e->lo], *b = &r->pos[3 * e->hi];
-	int k;
-
-	for (k = 0; k < 3; k++)
-	{
-		out[k] = u * u * u * a[k] + 3 * u * u * t * e->ctrl[0][k] + 3 * u * t * t * e->ctrl[1][k] + t * t * t * b[k];
-	}
-}
-
 static void
 rm_md5_round_free(rm_md5_round_t *r)
 {
-	free(r->first);
 	free(r->pt);
 	free(r->pos);
 	free(r->scratch);
@@ -382,8 +361,7 @@ rm_md5_round_free(rm_md5_round_t *r)
 	free(r->up);
 	free(r->cn);
 	free(r->raw);
-	free(r->raw_of);
-	free(r->raw_first);
+	free(r->mid_of);
 	free(r->reach);
 }
 
@@ -392,54 +370,44 @@ static int
 rm_md5_round_read(rm_md5_round_t *r)
 {
 	const md5_model_t *in = r->in;
-	long v = 0, t = 0, i;
+	long i, t = 0;
 	int m, k;
 
-	if ((in->num_joints < 1) || (in->num_joints > MD5_MAX_JOINTS) || (in->num_meshes < 1))
-	{
-		return 0;
-	}
-
-	r->first = malloc(((size_t)in->num_meshes + 1) * 2 * sizeof(r->first[0]));
-	r->raw_first = malloc(((size_t)in->num_meshes + 1) * sizeof(r->raw_first[0]));
-
-	if (!r->first || !r->raw_first)
+	if ((in->num_joints < 1) || (in->num_joints > MD5_MAX_JOINTS) || (in->num_meshes < 1) ||
+		(in->num_meshes > MD5_MAX_MESHES))
 	{
 		return 0;
 	}
 
 	for (m = 0; m < in->num_meshes; m++)
 	{
-		r->first[2 * m] = v;
-		r->first[2 * m + 1] = t;
-		v += in->meshes[m].num_verts;
-		t += in->meshes[m].num_tris;
+		r->vfirst[m + 1] = r->vfirst[m] + in->meshes[m].num_verts;
+		r->nt += in->meshes[m].num_tris;
 	}
 
-	r->first[2 * m] = r->nv = v;
-	r->first[2 * m + 1] = r->nt = t;
+	r->nv = r->vfirst[m];
 
-	if ((v < 3) || (v > RM_MD5_ROUND_INDEXED) || (t < 1))
+	if ((r->nv < 3) || (r->nv > RM_MD5_ROUND_INDEXED) || (r->nt < 1))
 	{
 		return 0;
 	}
 
-	r->pt = malloc((size_t)v * sizeof(r->pt[0]));
-	r->pos = malloc((size_t)v * 3 * sizeof(float));
-	r->scratch = malloc((size_t)v * 3 * sizeof(float));
-	r->tri = malloc((size_t)t * sizeof(r->tri[0]));
-	r->fn = malloc((size_t)t * sizeof(r->fn[0]));
-	r->half = malloc((size_t)t * 3 * sizeof(r->half[0]));
-	r->raw = malloc((size_t)t * 3 * sizeof(r->raw[0]));
-	r->edge_of = malloc((size_t)t * 3 * sizeof(r->edge_of[0]));
-	r->raw_of = malloc((size_t)t * 3 * sizeof(r->raw_of[0]));
-	r->edge = malloc((size_t)t * 3 * sizeof(r->edge[0]));
-	r->up = malloc((size_t)t * 3 * sizeof(r->up[0]));
-	r->cn = malloc((size_t)t * 3 * sizeof(r->cn[0]));
-	r->reach = malloc((size_t)v * sizeof(r->reach[0]));
+	r->pt = malloc((size_t)r->nv * sizeof(r->pt[0]));
+	r->pos = malloc((size_t)r->nv * 3 * sizeof(float));
+	r->scratch = malloc((size_t)r->nv * 3 * sizeof(float));
+	r->tri = malloc((size_t)r->nt * sizeof(r->tri[0]));
+	r->fn = malloc((size_t)r->nt * sizeof(r->fn[0]));
+	r->half = malloc((size_t)r->nt * 3 * sizeof(r->half[0]));
+	r->raw = malloc((size_t)r->nt * 3 * sizeof(r->raw[0]));
+	r->edge_of = malloc((size_t)r->nt * 3 * sizeof(r->edge_of[0]));
+	r->mid_of = malloc((size_t)r->nt * 3 * sizeof(r->mid_of[0]));
+	r->edge = malloc((size_t)r->nt * 3 * sizeof(r->edge[0]));
+	r->up = malloc((size_t)r->nt * 3 * sizeof(r->up[0]));
+	r->cn = malloc((size_t)r->nt * 3 * sizeof(r->cn[0]));
+	r->reach = malloc((size_t)r->nv * sizeof(r->reach[0]));
 
-	if (!r->pt || !r->pos || !r->scratch || !r->tri || !r->fn || !r->half || !r->raw || !r->edge_of || !r->raw_of ||
-		!r->edge || !r->up || !r->cn || !r->reach || (rm_md5_points(in, r->pt, v) < 0) ||
+	if (!r->pt || !r->pos || !r->scratch || !r->tri || !r->fn || !r->half || !r->raw || !r->edge_of || !r->mid_of ||
+		!r->edge || !r->up || !r->cn || !r->reach || (rm_md5_points(in, r->pt, r->nv) < 0) ||
 		(MD5_BindPose(in, r->joints, MD5_MAX_JOINTS, NULL) != MD5_OK))
 	{
 		return 0;
@@ -449,13 +417,13 @@ rm_md5_round_read(rm_md5_round_t *r)
 	{
 		const md5_mesh_t *me = &in->meshes[m];
 
-		if (MD5_SkinMesh(in, m, r->joints, in->num_joints, r->pos + 3 * r->first[2 * m],
-				r->scratch + 3 * r->first[2 * m], me->num_verts, NULL) != MD5_OK)
+		if (MD5_SkinMesh(in, m, r->joints, in->num_joints, r->pos + 3 * r->vfirst[m],
+				r->scratch + 3 * r->vfirst[m], me->num_verts, NULL) != MD5_OK)
 		{
 			return 0;
 		}
 
-		for (i = 0; i < me->num_tris; i++)
+		for (i = 0; i < me->num_tris; i++, t++)
 		{
 			for (k = 0; k < 3; k++)
 			{
@@ -464,14 +432,14 @@ rm_md5_round_read(rm_md5_round_t *r)
 					return 0;
 				}
 
-				r->tri[r->first[2 * m + 1] + i][k] = r->first[2 * m] + me->tris[i][k];
+				r->tri[t][k] = r->vfirst[m] + me->tris[i][k];
 			}
 		}
 	}
 
-	for (i = 0; i < v; i++)
+	for (i = 0; i < 3 * r->nv; i++)
 	{
-		if (!isfinite(r->pos[3 * i]) || !isfinite(r->pos[3 * i + 1]) || !isfinite(r->pos[3 * i + 2]))
+		if (!isfinite(r->pos[i]))
 		{
 			return 0;
 		}
@@ -480,12 +448,13 @@ rm_md5_round_read(rm_md5_round_t *r)
 	return 1;
 }
 
-/* the edges between points and the vertex pairs of each mesh, the normals of the corners, the edges' curves */
+/* the edges between points, the new vertices of each mesh, the normals of the corners, the edges' middles */
 static void
-rm_md5_round_edges(rm_md5_round_t *r, float crease)
+rm_md5_round_edges(rm_md5_round_t *r)
 {
-	long i, n = 3 * r->nt, pairs = 0;
-	int m = 0, k;
+	const long n = 3 * r->nt;
+	long i, at;
+	int m, k;
 
 	for (i = 0; i < n; i++)
 	{
@@ -526,32 +495,22 @@ rm_md5_round_edges(rm_md5_round_t *r, float crease)
 
 		e->count++;
 		r->edge_of[r->half[i].id] = r->ne - 1;
+	}
 
-		/* the pairs are sorted by vertex, so a mesh's are together */
-		if (!i || (r->raw[i].a != r->raw[i - 1].a) || (r->raw[i].b != r->raw[i - 1].b))
+	/*
+	 * a new vertex for each pair of vertices that a side runs between, after the mesh's own: an edge on a seam of
+	 * the texture has a pair on each side of it. They are sorted by vertex, so a mesh's are together.
+	 */
+	for (m = 0, i = 0; m < r->in->num_meshes; m++)
+	{
+		for (at = r->in->meshes[m].num_verts; (i < n) && (r->raw[i].a < r->vfirst[m + 1]); i++)
 		{
-			for (; r->raw[i].a >= r->first[2 * m + 2]; m++)
-			{
-				r->raw_first[m + 1] = pairs;
-			}
-
-			if (!pairs)
-			{
-				r->raw_first[0] = 0;
-			}
-
-			pairs++;
+			at += !i || (r->raw[i].a != r->raw[i - 1].a) || (r->raw[i].b != r->raw[i - 1].b);
+			r->mid_of[r->raw[i].id] = at - 1;
 		}
 
-		r->raw_of[r->raw[i].id] = pairs - 1;
+		r->nverts[m] = at;
 	}
-
-	for (; m < r->in->num_meshes; m++)
-	{
-		r->raw_first[m + 1] = pairs;
-	}
-
-	r->raw_first[0] = 0;
 
 	for (i = 0; i < r->nt; i++)
 	{
@@ -577,7 +536,7 @@ rm_md5_round_edges(rm_md5_round_t *r, float crease)
 		memcpy(na, r->fn[ha / 3], sizeof(na));
 		memcpy(nb, r->fn[hb / 3], sizeof(nb));
 
-		if (rm_md5_unit(na) && rm_md5_unit(nb) && (rm_md5_dot(na, nb) >= crease))
+		if (rm_md5_unit(na) && rm_md5_unit(nb) && (rm_md5_dot(na, nb) >= RM_MD5_ROUND_CREASE))
 		{
 			rm_md5_join_sets(r->up, ha, 3 * (hb / 3) + (hb % 3 + 1) % 3);
 			rm_md5_join_sets(r->up, 3 * (ha / 3) + (ha % 3 + 1) % 3, hb);
@@ -647,105 +606,31 @@ rm_md5_round_edges(rm_md5_round_t *r, float crease)
 		rm_md5_edge_t *e = &r->edge[i];
 		const float *a = &r->pos[3 * e->lo], *b = &r->pos[3 * e->hi];
 		const float d[3] = { b[0] - a[0], b[1] - a[1], b[2] - a[2] }, back[3] = { -d[0], -d[1], -d[2] };
+		float c0[3], c1[3];
 
-		rm_md5_ctrl(r, e, 0, a, d, e->ctrl[0]);
-		rm_md5_ctrl(r, e, 1, b, back, e->ctrl[1]);
-	}
-}
+		rm_md5_ctrl(r, e, 0, a, d, c0);
+		rm_md5_ctrl(r, e, 1, b, back, c1);
 
-/* what the model has at that many parts an edge */
-static void
-rm_md5_round_size(const rm_md5_round_t *r, int parts, long *nverts, long *nindices)
-{
-	*nverts = r->nv + r->raw_first[r->in->num_meshes] * (parts - 1) + r->nt * ((parts - 1) * (parts - 2) / 2);
-	*nindices = 3 * r->nt * parts * parts;
-}
-
-/*
- * The vertex, in its mesh, of triangle t (a global number) at i parts of
- * its first corner, j of its second and parts - i - j of its third; base
- * is the mesh's vertex count, pairs and inner the first new vertex of its
- * first pair and of this triangle's inside.
- */
-static long
-rm_md5_grid(const rm_md5_round_t *r, long t, int parts, int i, int j, long vfirst, long base, long pairs, long inner)
-{
-	const int k = parts - i - j;
-	const long *v = r->tri[t];
-	int side, step;
-
-	if (i == parts)
-	{
-		return v[0] - vfirst;
-	}
-
-	if (j == parts)
-	{
-		return v[1] - vfirst;
-	}
-
-	if (k == parts)
-	{
-		return v[2] - vfirst;
-	}
-
-	if (i && j && k)
-	{
-		/* the rows of the inside, from the first corner's side: j runs 1 to parts - i - 1 in row i */
-		long n = 0;
-		int row;
-
-		for (row = parts - 2; row > i; row--)
+		for (k = 0; k < 3; k++)
 		{
-			n += parts - row - 1;
+			e->mid[k] = 0.125f * a[k] + 0.375f * c0[k] + 0.375f * c1[k] + 0.125f * b[k];
 		}
-
-		return base + inner + n + (j - 1);
 	}
-
-	/* on a side: steps from its first corner */
-	if (!k)
-	{
-		side = 0;
-		step = j;
-	}
-	else if (!i)
-	{
-		side = 1;
-		step = k;
-	}
-	else
-	{
-		side = 2;
-		step = i;
-	}
-
-	/* the pair's vertices are counted from its lower vertex */
-	if (v[side] > v[(side + 1) % 3])
-	{
-		step = parts - step;
-	}
-
-	return base + pairs + (r->raw_of[3 * t + side]) * (parts - 1) + (step - 1);
 }
 
-/* mesh m of the model at parts an edge into out; 0 when memory ends */
+/* mesh m of the rounder model into out, its triangles from t on in tri; 0 when memory ends */
 static int
-rm_md5_round_mesh(const rm_md5_round_t *r, int m, int parts, md5_mesh_t *out)
+rm_md5_round_mesh(const rm_md5_round_t *r, int m, long t, md5_mesh_t *out)
 {
 	const md5_mesh_t *me = &r->in->meshes[m];
-	const long vfirst = r->first[2 * m], tfirst = r->first[2 * m + 1];
-	const long npairs = r->raw_first[m + 1] - r->raw_first[m], inside = (parts - 1) * (parts - 2) / 2;
-	const long nnew = npairs * (parts - 1) + me->num_tris * inside;
-	const long pairs0 = -r->raw_first[m] * (parts - 1), inner0 = npairs * (parts - 1);
-	long i, at = 0, nw = me->num_weights;
-	rm_md5_blend_t b;
-	int s, k;
+	const long made = r->nverts[m] - me->num_verts;
+	long i;
+	int k;
 
 	memcpy(out->shader, me->shader, sizeof(out->shader));
-	out->verts = malloc(((size_t)me->num_verts + (size_t)nnew) * sizeof(out->verts[0]));
-	out->tris = malloc((size_t)me->num_tris * (size_t)(parts * parts) * sizeof(out->tris[0]));
-	out->weights = malloc(((size_t)me->num_weights + (size_t)nnew * RM_MD5_ROUND_WEIGHTS) * sizeof(out->weights[0]));
+	out->verts = malloc((size_t)r->nverts[m] * sizeof(out->verts[0]));
+	out->tris = malloc((size_t)me->num_tris * 4 * sizeof(out->tris[0]));
+	out->weights = malloc(((size_t)me->num_weights + (size_t)made * RM_MD5_ROUND_WEIGHTS) * sizeof(out->weights[0]));
 
 	if (!out->verts || !out->tris || !out->weights)
 	{
@@ -755,190 +640,83 @@ rm_md5_round_mesh(const rm_md5_round_t *r, int m, int parts, md5_mesh_t *out)
 	/* the model's own vertices and weights as they are */
 	memcpy(out->verts, me->verts, (size_t)me->num_verts * sizeof(out->verts[0]));
 	memcpy(out->weights, me->weights, (size_t)me->num_weights * sizeof(out->weights[0]));
-	out->num_verts = me->num_verts + (int)nnew;
-	out->num_tris = me->num_tris * parts * parts;
+	out->num_verts = me->num_verts;
+	out->num_weights = me->num_weights;
 
-	/* a pair's vertices, written at its first side: the edge's places and weights, which every pair on it gets alike */
-	for (i = 0; i < 3 * r->nt; i++)
+	/* the new ones in their order: the edge's place and weights, which every pair on it gets alike */
+	for (i = 0; out->num_verts < r->nverts[m]; i++)
 	{
-		const long id = r->raw[i].id, lo = r->raw[i].a, hi = r->raw[i].b;
-		const rm_md5_edge_t *e = &r->edge[r->edge_of[id]];
-		const md5_vert_t *va, *vb;
-		const int turned = (r->pt[lo] != e->lo);
-		const long ends[2] = { e->lo, e->hi };
+		const long id = r->raw[i].id;
 
-		if ((lo < vfirst) || (lo >= r->first[2 * m + 2]) ||
-			(i && (r->raw[i - 1].a == lo) && (r->raw[i - 1].b == hi)))
+		if ((r->raw[i].a >= r->vfirst[m]) && (r->mid_of[id] == out->num_verts))
 		{
-			continue;
-		}
+			const md5_vert_t *a = &me->verts[r->raw[i].a - r->vfirst[m]], *b = &me->verts[r->raw[i].b - r->vfirst[m]];
+			md5_vert_t *v = &out->verts[out->num_verts++];
 
-		va = &me->verts[lo - vfirst];
-		vb = &me->verts[hi - vfirst];
-
-		for (s = 1; s < parts; s++)
-		{
-			const int es = turned ? parts - s : s;
-			const float part[2] = { (float)(parts - es) / (float)parts, (float)es / (float)parts };
-			const float t = (float)s / (float)parts;
-			md5_vert_t *v = &out->verts[me->num_verts + pairs0 + r->raw_of[id] * (parts - 1) + (s - 1)];
-			float p[3];
-
-			rm_md5_edge_at(r, e, es, parts, p);
-			rm_md5_blend(r, 2, ends, part, p, &b);
-			v->st[0] = va->st[0] + t * (vb->st[0] - va->st[0]);
-			v->st[1] = va->st[1] + t * (vb->st[1] - va->st[1]);
-			v->start_weight = (int)nw;
-			v->num_weights = b.n;
-			memcpy(&out->weights[nw], b.w, (size_t)b.n * sizeof(b.w[0]));
-			nw += b.n;
+			v->st[0] = a->st[0] + 0.5f * (b->st[0] - a->st[0]);
+			v->st[1] = a->st[1] + 0.5f * (b->st[1] - a->st[1]);
+			v->start_weight = out->num_weights;
+			v->num_weights = rm_md5_blend(r, &r->edge[r->edge_of[id]], &out->weights[out->num_weights]);
+			out->num_weights += v->num_weights;
 		}
 	}
 
-	for (i = 0; i < me->num_tris; i++)
+	/* a triangle's four, wound as it is */
+	for (i = 0; i < me->num_tris; i++, t++)
 	{
-		const long t = tfirst + i, *v = r->tri[t];
-		const long inner = inner0 + i * inside;
-		const float *c[3] = { &r->pos[3 * r->pt[v[0]]], &r->pos[3 * r->pt[v[1]]], &r->pos[3 * r->pt[v[2]]] };
-		float ctrl[6][3], mid[3];
-		int a, bb;
+		const int *v = me->tris[i];
+		const int ab = (int)r->mid_of[3 * t], bc = (int)r->mid_of[3 * t + 1], ca = (int)r->mid_of[3 * t + 2];
+		const int four[4][3] = { { v[0], ab, ca }, { ab, bc, ca }, { ca, bc, v[2] }, { ab, v[1], bc } };
 
-		/* the six control points of its sides, each next to the corner it starts from and then the one it ends at */
-		for (s = 0; s < 3; s++)
+		for (k = 0; k < 4; k++)
 		{
-			const rm_md5_edge_t *e = &r->edge[r->edge_of[3 * t + s]];
-			const int turned = (r->pt[v[s]] != e->lo);
-
-			memcpy(ctrl[2 * s], e->ctrl[turned], sizeof(ctrl[0]));
-			memcpy(ctrl[2 * s + 1], e->ctrl[!turned], sizeof(ctrl[0]));
-		}
-
-		for (k = 0; k < 3; k++)
-		{
-			const float sides = (ctrl[0][k] + ctrl[1][k] + ctrl[2][k] + ctrl[3][k] + ctrl[4][k] + ctrl[5][k]) / 6;
-			const float corners = (c[0][k] + c[1][k] + c[2][k]) / 3;
-
-			mid[k] = sides + (sides - corners) / 2;
-		}
-
-		/* the vertices inside, row by row as rm_md5_grid counts them */
-		for (a = parts - 2; a >= 1; a--)
-		{
-			for (bb = 1; bb <= parts - a - 1; bb++)
-			{
-				const float u = (float)a / (float)parts, w = (float)bb / (float)parts, x = 1 - u - w;
-				const float part[3] = { u, w, x };
-				md5_vert_t *o = &out->verts[rm_md5_grid(r, t, parts, a, bb, vfirst, me->num_verts, pairs0, inner)];
-				float p[3];
-
-				for (k = 0; k < 3; k++)
-				{
-					p[k] = u * u * u * c[0][k] + w * w * w * c[1][k] + x * x * x * c[2][k] +
-						3 * (u * u * w * ctrl[0][k] + u * w * w * ctrl[1][k] + w * w * x * ctrl[2][k] +
-						w * x * x * ctrl[3][k] + x * x * u * ctrl[4][k] + x * u * u * ctrl[5][k]) +
-						6 * u * w * x * mid[k];
-				}
-
-				rm_md5_blend(r, 3, v, part, p, &b);
-
-				for (k = 0; k < 2; k++)
-				{
-					o->st[k] = u * me->verts[v[0] - vfirst].st[k] + w * me->verts[v[1] - vfirst].st[k] +
-						x * me->verts[v[2] - vfirst].st[k];
-				}
-
-				o->start_weight = (int)nw;
-				o->num_weights = b.n;
-				memcpy(&out->weights[nw], b.w, (size_t)b.n * sizeof(b.w[0]));
-				nw += b.n;
-			}
-		}
-
-		/* its triangles, wound as it is: a steps towards the second corner, bb towards the third */
-		for (a = 0; a < parts; a++)
-		{
-			for (bb = 0; bb < parts - a; bb++)
-			{
-#define RM_MD5_GRID(x, y) (int)rm_md5_grid(r, t, parts, parts - (x) - (y), (x), vfirst, me->num_verts, pairs0, inner)
-				out->tris[at][0] = RM_MD5_GRID(a, bb);
-				out->tris[at][1] = RM_MD5_GRID(a + 1, bb);
-				out->tris[at++][2] = RM_MD5_GRID(a, bb + 1);
-
-				if (a + bb < parts - 1)
-				{
-					out->tris[at][0] = RM_MD5_GRID(a + 1, bb);
-					out->tris[at][1] = RM_MD5_GRID(a + 1, bb + 1);
-					out->tris[at++][2] = RM_MD5_GRID(a, bb + 1);
-				}
-#undef RM_MD5_GRID
-			}
+			memcpy(out->tris[out->num_tris++], four[k], sizeof(four[k]));
 		}
 	}
 
-	out->num_weights = (int)nw;
 	return 1;
 }
 
 int
-rm_md5_round(const md5_model_t *in, int parts, long vcap, long icap, md5_model_t *out)
+rm_md5_round(const md5_model_t *in, long vcap, long icap, md5_model_t *out)
 {
 	rm_md5_round_t r;
-	long nv, ni;
-	int m, ok = 1;
+	long nv = 0, t = 0;
+	int m, ok;
 
 	memset(out, 0, sizeof(*out));
 	memset(&r, 0, sizeof(r));
-
-	if (!in || (parts < 1) || (parts > RM_MD5_ROUND_MAX))
-	{
-		return -1;
-	}
-
-	if (parts == 1)
-	{
-		return 1;
-	}
-
 	r.in = in;
+	ok = rm_md5_round_read(&r);
 
-	if (!rm_md5_round_read(&r))
+	if (ok)
 	{
-		rm_md5_round_free(&r);
-		return -1;
-	}
+		rm_md5_round_edges(&r);
 
-	rm_md5_round_edges(&r, RM_MD5_ROUND_CREASE);
-
-	for (; parts > 1; parts--)
-	{
-		rm_md5_round_size(&r, parts, &nv, &ni);
-
-		if ((nv <= vcap) && (nv <= RM_MD5_ROUND_INDEXED) && (ni <= icap))
+		for (m = 0; m < in->num_meshes; m++)
 		{
-			break;
+			nv += r.nverts[m];
 		}
+
+		ok = (nv <= vcap) && (nv <= RM_MD5_ROUND_INDEXED) && (12 * r.nt <= icap);
 	}
 
-	if (parts > 1)
+	if (ok)
 	{
 		out->joints = malloc((size_t)in->num_joints * sizeof(out->joints[0]));
 		out->meshes = calloc((size_t)in->num_meshes, sizeof(out->meshes[0]));
-		out->num_meshes = in->num_meshes;
 		out->num_joints = in->num_joints;
+		out->num_meshes = out->meshes ? in->num_meshes : 0;
 		ok = out->joints && out->meshes;
 
 		if (ok)
 		{
 			memcpy(out->joints, in->joints, (size_t)in->num_joints * sizeof(out->joints[0]));
 		}
-		else if (!out->meshes)
-		{
-			out->num_meshes = 0;
-		}
 
-		for (m = 0; ok && (m < in->num_meshes); m++)
+		for (m = 0; ok && (m < in->num_meshes); t += in->meshes[m++].num_tris)
 		{
-			ok = rm_md5_round_mesh(&r, m, parts, &out->meshes[m]);
+			ok = rm_md5_round_mesh(&r, m, t, &out->meshes[m]);
 		}
 
 		if (!ok)
@@ -948,5 +726,5 @@ rm_md5_round(const md5_model_t *in, int parts, long vcap, long icap, md5_model_t
 	}
 
 	rm_md5_round_free(&r);
-	return ok ? parts : -1;
+	return ok;
 }

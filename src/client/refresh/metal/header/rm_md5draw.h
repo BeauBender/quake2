@@ -21,12 +21,14 @@
  *   saying why; RM_MD5_Free frees it (Mod_Free); RM_MD5_Register finds
  *   its skins again for this registration (RI_RegisterModel).
  * - A view (RI_RenderFrame) starts with RM_MD5_View: the skinned frames of
- *   the views before it may go (rm_md5cache.h), and no entity is refused.
+ *   the views before it may go (rm_md5cache.h), no entity is refused, and
+ *   with r_md5_round 2 all of its models are the rounder ones (TASK415) or,
+ *   when they do not all find room, all as their files have them.
  * - RM_MD5_Pick is the one decision of what an entity is drawn from, for
- *   the ray-traced scene and the raster alike: its model's MD5 with its
- *   skin's image in *skin, or NULL for the MD2 (no MD5, a custom skin, no
- *   image, no room in the frame ring, or RM_MD5_Scene could not take it in
- *   this view). The first call of a view asks the ring for every draw of
+ *   the ray-traced scene and the raster alike: its model's MD5, in the
+ *   view's shape, with its skin's image in *skin, or NULL for the MD2 (no
+ *   MD5, a custom skin, no image, no room in the frame ring, or
+ *   RM_MD5_Scene could not take it in this view). The first call of a view asks the ring for every draw of
  *   the entity and of the shells around it, which are drawn from what it
  *   is, and holds the room. RM_MD5_Release gives back the model's part, or
  *   the shadow's, just before rmb_draw_alias takes it, whatever it draws.
@@ -71,10 +73,10 @@ typedef struct
 } rm_md5_factors_t;
 
 extern cvar_t *r_md5;
-extern cvar_t *r_md5_round;   /* the parts of an edge of an MD5 model's triangles, 1 to 4 (TASK415) */
+extern cvar_t *r_md5_round;   /* 2: the MD5 models with four times the triangles; 1: as their files have them (TASK415) */
 
 void RM_MD5_Load(model_t *mod);
-int RM_MD5_Rounded(model_t *mod);   /* the model's shape made what r_md5_round says; 1 when it changed */
+int RM_MD5_Rounded(model_t *mod);   /* the model's rounder shape made or freed as r_md5_round says; 1 when that changed */
 void RM_MD5_Free(struct rm_md5_s *md5);
 void RM_MD5_Register(struct rm_md5_s *md5);
 void RM_MD5_Map(void);

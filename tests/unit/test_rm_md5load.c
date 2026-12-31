@@ -442,19 +442,37 @@ Mod_MD5Round(void)
 	l_rounded += RM_MD5_Rounded(&l_mod);
 }
 
+/* whether a view holds the rounder model, and what a draw takes of it */
+static int
+l_isround(const struct rm_md5_s *md5, long nv, long nt)
+{
+	long v, t;
+
+	RM_MD5_Triangles(md5, &v, &t);
+	T_CHECK((v == nv) && (t == nt));
+
+	if (md5->round)
+	{
+		RM_MD5_Triangles(md5->round, &v, &t);
+		T_CHECK((v > nv) && (t == 4 * nt));
+		T_CHECK((md5->round->at == md5->at) && !md5->round->round);
+	}
+
+	return md5->round != NULL;
+}
+
 /*
- * r_md5_round (TASK415): one part is the file's model, with no line; two
- * to four have that many times that many triangles, at the load and at
- * the first view after a change, and back; a value out of range is the
- * nearest one; the frames are placed as the file's model places them.
+ * r_md5_round (TASK415): 1 is the file's model alone, with no line; 2 has
+ * one of four times the triangles beside it, at the load and at the first
+ * view after a change, and back; a value past them is the nearest one; the
+ * file's own model and the places of its frames stay as they are.
  */
 TEST(rm_md5load_round)
 {
-	static const float value[] = { 2, 3, 4, 9, 1, 0, 3.7f, 1 };
-	static const int parts[] = { 2, 3, 4, 4, 1, 1, 3, 1 };
+	static const float value[] = { 2, 9, 1, 0, 3.7f, 1.9f, 2, -1 };
 	static cvar_t round;
 	rm_md5_at_t at[L_MD2];
-	long nv, nt, v, t;
+	long nv, nt;
 	size_t i;
 
 	l_scalefile = l_scale;
@@ -464,7 +482,7 @@ TEST(rm_md5load_round)
 	T_REQUIRE(l_mod.md5 != NULL);
 	RM_MD5_Triangles(l_mod.md5, &nv, &nt);
 	memcpy(at, l_mod.md5->at, sizeof(at));
-	T_CHECK(!strstr(l_lines, "r_md5_round"));
+	T_CHECK(!l_isround(l_mod.md5, nv, nt) && !strstr(l_lines, "r_md5_round"));
 	l_close();
 
 	/* at the load */
@@ -472,34 +490,29 @@ TEST(rm_md5load_round)
 	r_md5_round = &round;
 	l_open("models/monsters/infantry/tris.md2", L_MD2);
 	T_REQUIRE(l_mod.md5 != NULL);
-	RM_MD5_Triangles(l_mod.md5, &v, &t);
-	T_CHECK((v == nv) && (t == nt) && !l_mod.md5->file.meshes && !strstr(l_lines, "r_md5_round"));
+	T_CHECK(!l_isround(l_mod.md5, nv, nt) && !strstr(l_lines, "r_md5_round"));
 	l_close();
 	round.value = 2;
 	l_open("models/monsters/infantry/tris.md2", L_MD2);
 	T_REQUIRE(l_mod.md5 != NULL);
-	RM_MD5_Triangles(l_mod.md5, &v, &t);
-	T_CHECK((t == 4 * nt) && (v > nv) && l_mod.md5->file.meshes);
+	T_CHECK(l_isround(l_mod.md5, nv, nt));
 	T_CHECK(strstr(l_lines, "r_md5_round: models/monsters/infantry/tris.md2: 2 parts an edge") != NULL);
 	T_CHECK(!memcmp(at, l_mod.md5->at, sizeof(at)));
 
 	/* at a view, once for each change */
 	for (i = 0; i < sizeof(value) / sizeof(value[0]); i++)
 	{
-		const int was = l_mod.md5->parts;
+		const int was = l_mod.md5->round != NULL;
 
 		round.value = value[i];
 		round.modified = true;
 		l_rounded = 0;
 		RM_MD5_View(NULL);
 		T_CHECK(!round.modified);
-		T_EQ_INT(l_rounded, parts[i] != was);
+		T_EQ_INT(l_rounded, (value[i] >= 2) != was);
 		RM_MD5_View(NULL);
-		T_EQ_INT(l_rounded, parts[i] != was);
-		RM_MD5_Triangles(l_mod.md5, &v, &t);
-		T_EQ_INT(l_mod.md5->parts, parts[i]);
-		T_EQ_INT(t, nt * parts[i] * parts[i]);
-		T_CHECK((parts[i] > 1) ? (v > nv) && l_mod.md5->file.meshes : (v == nv) && !l_mod.md5->file.meshes);
+		T_EQ_INT(l_rounded, (value[i] >= 2) != was);
+		T_EQ_INT(l_isround(l_mod.md5, nv, nt), value[i] >= 2);
 		T_CHECK(!memcmp(at, l_mod.md5->at, sizeof(at)));
 	}
 

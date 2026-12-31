@@ -238,25 +238,22 @@ void rm_md5_normal_lerp(const float *n, const float *on, float backlerp, float *
 
 /*
  * A rounder model (TASK415, rm_md5round.c): every edge of in's triangles
- * in parts parts (1 to RM_MD5_ROUND_MAX), so each triangle becomes parts
- * times parts, on the curved surface of PN triangles through the bind
- * pose. A vertex on an edge is made once for the edge between two points
- * (rm_md5_points) and given to every triangle on it with the same weights,
- * so no frame opens a seam of the texture or the join of two meshes. Two
- * faces whose normals are further apart than the crease angle keep
- * their edge between them, curved only along itself; an edge of one face
- * or of more than two stays straight. A new vertex has its corners'
- * weights by its place between them, the RM_MD5_ROUND_WEIGHTS largest,
- * summing to one; the model's own vertices and weights come first in each
- * mesh, unchanged. With fewer parts when that many pass vcap vertices
- * (65535 at most) or icap indices over all meshes. The parts taken, out
- * the model (MD5_FreeModel frees it); 1 with an empty out when none
- * fit or parts is 1, and the caller draws in; -1, out empty, for parts
- * out of range, a model the bind pose cannot be made of, or no memory.
+ * cut at its middle, so each triangle becomes four, on the curved surface
+ * of PN triangles through the bind pose. The vertex in the middle is made
+ * once for the edge between two points (rm_md5_points) and given to every
+ * triangle on it with the same weights, so no frame opens a seam of the
+ * texture or the join of two meshes. Two faces whose normals are further
+ * apart than the crease angle keep their edge between them, curved only
+ * along itself; an edge of one face or of more than two stays straight. A
+ * new vertex has half of its two ends' weights each, the
+ * RM_MD5_ROUND_WEIGHTS largest, summing to one; the model's own vertices
+ * and weights come first in each mesh, unchanged. 1 with out the model
+ * (MD5_FreeModel frees it); 0 with out empty, and the caller draws in,
+ * when it would pass vcap vertices (65535 at most) or icap indices over
+ * all meshes, no bind pose can be made of it, or memory ends.
  */
-#define RM_MD5_ROUND_MAX 4
 #define RM_MD5_ROUND_WEIGHTS 4
 #define RM_MD5_ROUND_CREASE 0.4f        /* the cosine of the crease angle, 66 degrees */
-int rm_md5_round(const md5_model_t *in, int parts, long vcap, long icap, md5_model_t *out);
+int rm_md5_round(const md5_model_t *in, long vcap, long icap, md5_model_t *out);
 
 #endif
