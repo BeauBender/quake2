@@ -276,14 +276,18 @@ mtl_glow_surface(int flags)
 
 /*
  * An entity: a beam, a sprite (explosions, the BFG), a model the client
- * draws fullbright (explosions, flashes), and the shots that burn, whose
- * models are lit like any other and known by their name. Never the player's
- * own weapon or the crosshair (drawn over the view).
+ * draws fullbright (explosions, flashes), and the shots that burn and the
+ * burst a bolt leaves where it hits, whose models are lit like any other and
+ * known by their name. Never the player's own weapon or the crosshair (drawn
+ * over the view).
  */
 static inline int
 mtl_glow_entity(int flags, int sprite, const char *model)
 {
-	static const char *const shots[] = { "models/objects/laser/", "models/objects/blaser/", "models/objects/rocket/" };
+	static const char *const shots[] =
+	{
+		"models/objects/laser/", "models/objects/blaser/", "models/objects/rocket/", "models/objects/explode/"
+	};
 	unsigned i, k;
 
 	if (flags & (MTL_GLOW_RF_WEAPON | MTL_GLOW_RF_DEPTHHACK))
@@ -311,11 +315,11 @@ mtl_glow_entity(int flags, int sprite, const char *model)
 	return 0;
 }
 
-/* a particle, by its colour in the palette: every one but the reds of blood (0xe8 to 0xef) */
+/* a particle, by its colour in the palette: every one but the greys of smoke and dust (0 to 0x0f) and the reds of blood (0xe8 to 0xef) */
 static inline int
 mtl_glow_particle(int color)
 {
-	return (color & 0xf8) != 0xe8;
+	return (color > 0x0f) && ((color & 0xf8) != 0xe8);
 }
 
 #endif

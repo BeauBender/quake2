@@ -308,6 +308,8 @@ test_sources(void)
 	CHECK(mtl_glow_entity(0x8, 0, "models/objects/explode/tris.md2"));   /* RF_FULLBRIGHT */
 	CHECK(mtl_glow_entity(0, 0, "models/objects/laser/tris.md2"));
 	CHECK(mtl_glow_entity(0, 0, "models/objects/rocket/tris.md2"));
+	/* what a blaster's bolt leaves where it hits: the client draws it with no flag (CL_ParseTEnt, TE_BLASTER) */
+	CHECK(mtl_glow_entity(0, 0, "models/objects/explode/tris.md2"));
 	CHECK(!mtl_glow_entity(0, 0, "models/objects/rocke"));
 	CHECK(!mtl_glow_entity(0, 0, "models/objects/grenade/tris.md2"));
 	CHECK(!mtl_glow_entity(0, 0, "models/monsters/soldier/tris.md2"));
@@ -317,10 +319,10 @@ test_sources(void)
 	CHECK(!mtl_glow_entity(0x4 | 0x8, 0, "models/weapons/v_blast/tris.md2"));
 	CHECK(!mtl_glow_entity(0x10 | 0x8, 0, "models/crosshair/tris.md2"));
 
-	/* every colour of the palette but the eight reds of blood */
+	/* every colour of the palette but the 16 greys of smoke and dust and the eight reds of blood */
 	for (c = 0; c < 256; c++)
 	{
-		all &= (mtl_glow_particle(c) == ((c < 0xe8) || (c > 0xef)));
+		all &= (mtl_glow_particle(c) == ((c > 0x0f) && ((c < 0xe8) || (c > 0xef))));
 	}
 
 	CHECK(all);

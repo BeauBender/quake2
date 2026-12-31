@@ -1,12 +1,12 @@
-# TASK425: bright things bleed light, the bloom of the Metal renderer
+# TASK425: what gives light bleeds light, the bloom of the Metal renderer
 
 Card: TASK425 (#1799). What was built, where it sits in the frame, what was measured and what is left.
 
 ## What it is
 
-`r_bloom 1` lets what is much brighter than its surroundings spread a soft halo: the core of an explosion, a lamp
-texture, the sun of a sky. It is **off by default**; no look and no graphics preset turns it on, and the video menu has
-no row for it (the plan's change of 2026-12-31). The cvar is the only switch.
+`r_bloom 1` lets what gives light spread a halo of its own colour over what is round it: a lamp, a lit panel, lava, a
+blaster's bolt, a rocket, an explosion, the bright parts of a sky. It is **off by default**; no look and no graphics
+preset turns it on, and the video menu has no row for it (the plan's change of 2026-12-31). The cvar is the only switch.
 
 With the cvar on, the pass runs only in the looks that are to have it:
 
@@ -19,44 +19,109 @@ With the cvar on, the pass runs only in the looks that are to have it:
 | *Retro* (`r_presentation 2`) | no |
 
 Never for the menu's player model (`RDF_NOWORLDMODEL`) and never under an effect's development view
-(`r_rt_*_show`). The rule is `mtl_bloom_look` and `mtl_bloom_runs` in `common/mtl_bloom_math.h`; `R_Bloom` in
+(`r_rt_*_show`). The rule is `mtl_bloom_look` and `mtl_bloom_runs` in `common/mtl_bloom_math.h`; `R_BloomStrength` in
 `rm_main.c` reads it.
 
-`r_bloom` is also the strength: `2` is twice the halo, up to `4`.
+`r_bloom` is also the strength: `2` is twice the halo before its limit, up to `4`.
+
+## What changed after the first version
+
+The ticket's goal is "what is much brighter than its surroundings has a soft halo", and the first version took that at its
+word: a threshold on the brightness of the frame. Its pictures were looked at, and the owner could not tell the side with
+the bloom from the one without. A stronger one of the same kind does not help: in the bytes of the frame a hand lit by a
+shot or a crate under a lamp is as bright as the lamp, so a threshold low enough for the lamps of `base1` hazes hands,
+crates and walls, and one that spares them gives the lamps no halo. So the pass changed its input, and with it the
+meaning of these words of the ticket:
+
+- **"what is much brighter than its surroundings"** is now **what gives light**: the renderer knows it (next section), so
+  it is drawn once more by itself and only that picture feeds the halo;
+- **"a room without a bright thing"**, whose picture is not to change, is now **a view without a source**: not one byte
+  changes, at every strength. A brightly lit wall adds nothing, which the old rule could not promise. The pin scenario
+  cannot tell such a view from another, so the limit is held by the unit test and the GPU probe, and the scenario holds
+  that nothing is darker or lifted past the halo's limit;
+- the halo has two parts, a tight bright one and a wide soft one, is limited where it is strongest, and takes only the
+  room a pixel has below white;
+- new cost: the sources' draws a second time and one more picture of the size the view is drawn at (*Memory and
+  cost*).
+
+What did not change: off by default and then no byte differs, the looks that have it, its place in the frame, no history.
+
+## What gives light
+
+`mtl_glow_surface`, `mtl_glow_entity` and `mtl_glow_particle` in `common/mtl_bloom_math.h` say it, and the host test
+holds each line:
+
+| Drawn into the sources' picture | Not drawn there |
+|---|---|
+| Surfaces of the world and of doors, lifts and buttons that the map marks `SURF_LIGHT` (lamps, lit panels, lava) | every other wall, however bright its light is; water; translucent surfaces (`SURF_TRANS33`, `SURF_TRANS66`), marked or not |
+| The sky (`SURF_SKY`), its colours times 0.7, so its brightest parts alone spread and a day does not haze | |
+| Beams (`RF_BEAM`), sprites (the BFG's ball and blast) | the discs of `gl1_flashblend 1` |
+| Models the client draws fullbright (`RF_FULLBRIGHT`): explosions, the flash of a monster's machine gun and of a bullet's impact | the player's own weapon and hand (`RF_WEAPONMODEL`), the crosshair (`RF_DEPTHHACK`), monsters, items |
+| The shots that burn and the burst of a bolt that hits, by the name of their model: `objects/laser`, `objects/blaser`, `objects/rocket`, `objects/explode` (the client draws them with no flag) | grenades |
+| Every other particle: sparks, the trail of the blaster, the flame of a rocket, the railgun's spiral | the 16 greys (palette 0 to 0x0f): smoke, dust, the puff of a bullet, the railgun's core; the eight reds of blood (0xe8 to 0xef) |
+
+A rocket's flame is a skin of the rocket's own model, so the whole model is drawn; its body is dark and falls under the
+foot of the share, but for the paint's brightest pixels.
+
+**The muzzle flash.** Quake II has no picture for the flash of the player's own weapon: a shot is one frame of dynamic
+light (`CL_AddMuzzleFlash`), which lights the walls and the hand, and neither is a source, so the player's own shot
+has no halo at the barrel. The bolt that leaves it has. A monster's machine gun and a bullet's impact do have a
+picture (`CL_SmokeAndFlash`, the model `objects/flash`, fullbright, about two frames), and that has a halo.
 
 ## How it works
 
 All of the arithmetic is in `src/client/refresh/metal/common/mtl_bloom_math.h`, which the shaders
-(`rm_fragment_bloom_*` in `rm_shaders.metal`), the backend (`rmb_bloom_pass` in `rmb_encode.m`) and the host test
-include.
+(`rm_fragment_bloom_*` in `rm_shaders.metal`), the backend (`rmb_glow_begin`, `rmb_glow_end` and `rmb_bloom_pass` in
+`rmb_encode.m`) and the host test include.
 
-1. **The bright share.** The frame target holds sRGB-encoded values. A pixel is decoded to linear light, and the
-   share of it that spreads is what its largest component has above the threshold 0.70, with a knee of 0.15 on each
-   side: nothing at all up to 0.55 (the byte 195 of 255 and below), a parabola to 0.85, `m - 0.70` above
-   (`mtl_bloom_keep`). A component counts as 16 at most (`mtl_bloom_cap`), so a pixel that is huge or not a number
-   floods nothing. The share is taken of each frame pixel by itself and only then averaged (*Small things*, below).
-2. **The pyramid.** The first picture is a quarter of the view each way, each next one half of the one before, as
-   many as have 8 pixels on their shorter side, six at most (`mtl_bloom_levels`, `mtl_bloom_side`). At 5120x2880:
-   1280x720, 640x360, 320x180, 160x90, 80x45, 40x23. The first pass reads each pixel of the frame once: a pixel of the
-   first picture is the average of the bright shares of its 4 x 4 frame pixels. A pixel with no component above 0.75
-   is under the foot for certain and is left out before it is decoded. That picture is then smoothed once over its
-   neighbours (1/4, 1/2, 1/4 on each axis) into the pyramid's own first picture, the same size; each pass down is four
-   taps of the picture above. The pictures are `RG11B10Float`, 4 bytes a pixel.
-3. **Back up.** From the smallest, each picture is added into the one above it (four taps, a one-to-one blend), each
-   with the same weight, together 1 (`mtl_bloom_weight`, `mtl_bloom_step`).
-4. **The mix.** The first picture, sampled bilinearly, is added to the frame's pixel in linear light and encoded
-   again (`mtl_bloom_mix`). A channel that gets no light keeps its very value, not a decoded and encoded copy of it.
-   Where the device reads its framebuffer (every Apple GPU) this is one pass in place; elsewhere (the simulator) the
-   view's rectangle is copied first and the same shader code reads the copy.
+1. **The sources' picture** (`R_DrawGlow` in `rm_main.c`). With every draw of the view made, its pass is closed, its
+   depth kept, and a second pass opens on a black picture of the same size and format, with that depth and without
+   writing it. The sources are drawn there by the same code that drew them in the view. So a source behind a wall, a
+   crate or the player's gun is not there, and one that is half hidden is there by half. A view with no source opens no
+   pass at all, and then nothing below runs either.
+2. **The share.** A pixel is decoded to linear light. The share of it that spreads is nothing for a pixel whose largest
+   component is 0.10 or less (the byte 89 of 255), all of it from 0.50 on (the byte 188), smooth between
+   (`mtl_bloom_keep`): the frame of a lamp and the smoke of an explosion spread nothing. A component counts as 16 at
+   most (`mtl_bloom_cap`), so a pixel that is huge or not a number floods nothing. The share is taken of each pixel by
+   itself and only then averaged (*Small things*, below).
+3. **The pyramid.** The first picture is a quarter of the sources' picture each way, each next one half of the one
+   before, as many as have 8 pixels on their shorter side, seven at most (`mtl_bloom_levels`, `mtl_bloom_side`). A pixel
+   of the first is the average of the shares of its 4 x 4 pixels. That picture is then smoothed once over its neighbours
+   (1/4, 1/2, 1/4 on each axis); each pass down is four taps of the picture above. The pictures are `RG11B10Float`, 4
+   bytes a pixel.
+4. **Back up.** From the smallest, each picture is added into the one above it (four taps, a one-to-one blend) with its
+   weight, together 1 (`mtl_bloom_weight`, `mtl_bloom_step`). The weights are counted from the smallest picture, whose
+   pixels are a share of the view's height, so the halo has the same look at 1280x720 and at 5120x2880: the three
+   smallest are the wide part, those above the tight one.
+5. **The mix.** The sum, sampled bilinearly, times the strength, is limited: its largest component comes near to 0.6 of
+   white and never reaches it, all three alike, so a halo keeps its colour (`mtl_bloom_part`). It is added in linear
+   light and only to the room the pixel has below white, so a lamp itself, a white wall and white text in the world keep
+   their look. A pixel that gets no light keeps its very value, not a decoded and encoded copy of it. Where the device
+   reads its framebuffer (every Apple GPU) this is one pass in place; elsewhere (the simulator) the view's rectangle is
+   copied first and the same shader code reads the copy.
 
 Nothing of an earlier frame is read, so nothing can trail.
 
-Passes a frame at 5120x2880: 1 + 1 + 5 + 5 over small pictures, and one over the view. Memory: 8,600,480 bytes for the
-seven pictures at 5120x2880 (`mtl_bloom_bytes`, held by the host test), and nothing while the pass does not run: the
-pictures and the five pipelines are made at the first frame that runs it. The log says the pass's line once for each
-way to the frame (in place, through a copy) and device, not once for each size: a server can change the view's size
-every frame. On a device without framebuffer fetch the
-copy is the scratch target the tone map and the ripple already use.
+With a MetalFX scaler the sources are drawn at the size and with the jitter of the view, and the mix takes both back
+(`RM_GB_JitterOut`), so the halo stands still and stands where its source is in the scaled picture. The GPU probe holds
+it with a view of half the size and with a shifted one.
+
+A source at the edge of the picture loses its halo by the pixel as it leaves, as fast as it leaves itself. What is
+outside the picture gives nothing, as it is not drawn.
+
+### Memory and cost
+
+At 5120x2880: 8,601,440 bytes for the eight small pictures (`mtl_bloom_bytes`, held by the host test), and the sources'
+picture, 4 bytes a pixel of the size the view is drawn at and 8 with `r_hdr 1`: 59 MB with no scaler, 15 MB with one at
+1/2. All of it is made at the first frame that runs the pass and given back in the frame after `r_bloom` is set to 0. The
+log says the pass's line once for each way to the frame (in place, through a copy), not once for each size or switch: a
+server can change both every frame.
+
+What it draws again: each visible light surface and sky face, each source entity, each particle that is no blood, once
+more, with no texture that the view did not have; then 1 + 1 + 6 + 6 passes over small pictures and one over the view.
+A view full of particles (4096 at most, `MAX_PARTICLES`) draws them twice; they are one draw call in both passes.
+**Not timed**: this lane was to take no time measurement. The cost at 5120x2880, and in a view with many particles, is
+#1805.
 
 ### Small things: a halo that stays as they move
 
@@ -65,22 +130,22 @@ then had a halo of 39 levels where it filled one of them and none a pixel furthe
 a line of 1 never had one: a far bolt or a spark had a halo that came and went from frame to frame. The review of the
 branch found it (the correctness and the spec pass). Now:
 
-- each frame pixel's bright share counts for one pixel of the first picture, whole, wherever the pixel stands, so the
-  light that a thing gives to its halo is the same at every place;
-- the first picture is smoothed once before it is used. Without that a dot of 2 x 2 still had a halo of 39 levels at one
-  place and 21 at another, because the 4 x 4 blocks themselves are a grid; with it, 20 and 15. The price is one more
-  picture of the first one's size (3.7 MB at 5120x2880) and one more pass over it.
+- each pixel's share counts for one pixel of the first picture, whole, wherever the pixel stands, so the light that a
+  thing gives to its halo is the same at every place;
+- the first picture is smoothed once before it is used, because the 4 x 4 blocks themselves are a grid;
+- the first picture has the smallest weight: its pixels are the ones a halo is seen to jump by.
 
 `test_moves` in `tests/metal/rm_bloom_test.c` moves white dots of 1 to 16 pixels and lines of 1 and 2 through the four
 places in a block and on to the next one, right, down and both. The bound that holds, seen from the thing, at
-`r_bloom 1`: no pixel of the halo changes by more than **12 levels of 255** from one place to the next (a line of 1
-pixel; 5 for a dot of 2, 8 for a line of 2), the light as a whole stays within 1 %, and there is a halo at each place.
-In linear light the change is at most 0.56 of the halo's own brightest pixel for a single pixel, 0.35 for a line of 1
-and 0.32 and less for the others; that holds for every `r_bloom` and every brightness, since all that follows the
-threshold multiplies and adds. It cannot be 0 with a first picture of a quarter of the view: the middle of the
-narrowest part of a small halo moves by 4 pixels every fourth frame. A pass that thresholds at the full size would do
-it, at sixteen times the pixels. With the old first pass 74 of the test's checks were red. `bloom_moves` in the GPU
-probe holds the same for the shader, with dots of 1 and 2 pixels (22 checks red with the old shader).
+`r_bloom 1`: no pixel of the halo changes by more than **16 levels of 255** from one place to the next (a line of 1
+pixel, whose halo is about 105 levels at its brightest; 9 for a dot of 1, 7 for a dot of 2, 9 for a line of 2, 4 and less from
+a dot of 4 on), the light as a whole stays within 3 %, and there is a halo at each place. In linear light, before the
+limit, the change is at most 0.39 of the halo's own brightest pixel for a single pixel, 0.27 for a line of 1 and 0.22
+and less for the others; that holds for every `r_bloom` and every brightness, since all that follows the share multiplies
+and adds, and the limit only takes from it. It cannot be 0 with a first picture of a quarter of the view: the middle of
+the narrowest part of a small halo moves by 4 pixels every fourth frame. With the first version's first pass 74 of the
+checks of this test, as it then was, were red. `bloom_moves` in the GPU probe holds the same for the shader, with dots of
+1 and 2 pixels (22 checks red with the old shader).
 
 ## Where it sits in the frame, and why
 
@@ -93,7 +158,8 @@ probe holds the same for the shader, with dots of 1 and 2 pixels (22 checks red 
 5. the kept picture of an open menu is taken (`R_HoldEnd`);
 6. the 2D layer: status bar, console, menu, text.
 
-- After the scaler: what blooms is the picture the player sees, at its size; the scaler never has to resolve a halo,
+- The sources are drawn inside step 1, while the view's depth is there; the halo is made and added here.
+- After the scaler: the halo goes over the picture the player sees, at its size; the scaler never has to resolve a halo,
   and the halo's width does not change with `r_metalfx_scale`.
 - After the ripple: the halo ripples with what casts it.
 - Before the tone map: the sum goes through the shoulder, so a halo on an HDR display rolls off to the peak as
@@ -114,131 +180,93 @@ rate. The remedy is small and belongs to whichever of the two lands second: take
 **Nothing was run with frame generation**: `r_metalfx_interp` reads 0 on every device on this head. This is from the
 code alone.
 
-What holds the order: a row of `tests/check-call-sites.sh` for `RI_RenderFrame`, `R_Bloom` right after the ripple and
-right before Retro's pass, the tone map and the kept picture of a menu. The 2D layer is drawn by calls of the client
-that come after `RI_RenderFrame` has returned, so a bloom in that function is before it.
+What holds the order: rows of `tests/check-call-sites.sh`. `R_Bloom` stands in `RI_RenderFrame` right after the ripple and
+right before Retro's pass, the tone map and the kept picture of a menu; `R_DrawGlow` is the last draw of the view on both
+ways to draw it, before the scaler's pass is closed; and a draw into the sources' picture writes no depth. The 2D layer
+is drawn by calls of the client that come after `RI_RenderFrame` has returned, so a bloom in that function is before it.
 
-## What was measured
+## What was run, and what was not
 
-No timing: the cost at 5120x2880 and the owner's look at the pictures are #1805.
+No timing was taken.
 
 ### Tests without a window
 
-- `tests/metal/rm_bloom_test.c` (run by `tests/check-ref-metal.sh`, segment 10.55). The threshold and
-  its knee, the sizes for every view up to 16384 pixels, the weights, the memory, the mix, the looks, and a model of
-  the whole chain in C: small things that move (above); a picture of random bytes up to 195, and a wall of 195 everywhere, come out byte for byte at
-  the largest strength. The ticket's limit for a room without a bright thing is "no pixel by more than 1/255 and
-  the mean not at all"; the pass only adds light, so the mean stays only when no pixel changes, and the limit is held
-  as no change at all.
-- `tests/metal/rmb_look_probe.m` (the same check, segment 21.6) draws the real pass on the GPU, 64 x 64, no window:
-  a square of the byte 195 on black is byte for byte the frame without the pass at strength 1 and 4; a white square
-  has a halo that fades with the distance and is the same on all four sides; twice the strength is more; a pass over
-  the left half changes nothing in the right half; a view too small for one picture has no pass; a 2D fill drawn
-  after the pass has no halo; dots that move keep theirs. All of it runs twice: in place, and with the
-  framebuffer-fetch pipeline refused (`rmb_bloom_fetch_refuse`, a test seam), so the frame goes through the copy, the
-  only way on the iOS simulator. The second run is to give the same bytes in every frame, and does; the check wants the
-  line `through a copy` in the log, so a probe that never took that way is red.
+- `tests/metal/rm_bloom_test.c` (run by `tests/check-ref-metal.sh`): the share of a source's pixel, the sizes for every
+  view up to 16384 pixels, the weights, the memory, the limit and the room below white, the mix, the looks, each rule of
+  *What gives light*, and a model of the whole chain in C: small things that move (above); a picture of random bytes with
+  no source, or with one as dark as the byte 89, comes out byte for byte at the largest strength; a lamp of 16 x 48
+  pixels in 640 x 360 has a halo of 171 levels beside it, 81 a tenth of the picture's height away and none at the
+  picture's edge. 412 checks.
+- `tests/metal/rmb_look_probe.m` (the same check) draws the real passes on the GPU, 64 x 64, no window: a white wall
+  that is no source leaves the frame byte for byte as it was; so does a source behind a crate; one in front of it has
+  its halo; a halo fades with the distance and is the same on all four sides; a pass over the left half changes nothing
+  in the right half; a 2D fill drawn after the pass has no halo; dots that move keep theirs; a view of half the size and
+  a jittered one have the halo where the source is. All of it runs twice: in place, and with the framebuffer-fetch
+  pipeline refused (`rmb_bloom_fetch_refuse`, a test seam), so the frame goes through the copy, the only way on the iOS
+  simulator, and gives the same bytes; the check wants the line `through a copy` in the log. 518 checks.
+- Broken on purpose and seen red: the jitter's sign, the scale of a smaller view, the view's depth dropped before the
+  sources are drawn (the probe), the room below white (the host test), the places of the calls and the depth write
+  (`tests/check-call-sites.sh`).
 
-### Pairs, `r_bloom 0` against `1`
+### Pictures of the game
 
-Small windows of 1280x720, `demo1` and `demo2`, every 40th frame, the player's scene (weapon, models, particles,
-dynamic lights, status bar), `pins_seed 1`, `r_rt_temporal 0`. "Unchanged" is byte for byte. No pixel of any frame
-of any row is darker with the bloom than without.
+Small windows of 1280x720, *Enhanced*, no scaler, no HDR, `r_bloom 0` against `1`: `demo1` and `demo2` each 5th frame,
+and eight short demos recorded for it, each frame: the blaster fired in `base1`, `bunk1`, `jail1` and `mine1` and at a
+soldier, an infantry's and the player's machine gun, the rocket launcher. The demos come from console scripts: `map`,
+some `wait`s, `record <name>`, `+attack`, a turn with `+left`, `stop`; the first shot down the room of `base1` is in view
+for about 20 frames at 60 frames a second and ends at the wall. The sources' picture was kept too, from a build with a
+line for it that is not in the tree. That build came before three later changes: the first picture's weight was 1.0 and
+not 0.3, the burst of a bolt was no source, and grey particles were. **The code as it is now has not drawn a frame of the
+game.** A sheet of three strengths (3, 6, 14, with a limit of 0.6, 0.6, 0.8) was made from the frame and its sources'
+picture with the header's arithmetic and today's weights; the same way with the weights of that build came out within 4
+levels of the game's own frame for 99 % of the channels and more. What was seen, off beside on, at 1:1:
 
-| Look | Scaler | HDR | demo1: frames, unchanged, largest mean change, largest change of a channel | demo2 |
-|---|---|---|---|---|
-| Enhanced (`r_presentation 1`) | off | off | 18, 8, 0.57, 64 | 16, 11, 0.21, 28 |
-| Enhanced as the presets write it | off | off | 18, 8, 0.57, 64 | 16, 11, 0.21, 28 |
-| Enhanced | off | on | 18, 8, 0.72, 64 | 16, 11, 0.24, 42 |
-| Enhanced | temporal, 1/2 | off | 18, 9, 0.55, 53 | 16, 12, 0.18, 23 |
-| Enhanced | spatial, 3/4 | off | 18, 5, 0.57, 62 | 16, 11, 0.21, 32 |
-| Enhanced | temporal, 2/3 | on | 18, 8, 0.70, 56 | 16, 12, 0.22, 36 |
-| Ray traced (`r_presentation 3`) | off | off | 18, 4, 0.97, 69 | 16, 1, 0.74, 50 |
-| Ray traced | temporal, 1/2 | off | 18, 4, 0.94, 50 | 16, 1, 0.67, 45 |
-| Stock | off | off | 18, 18, 0, 0 | 16, 16, 0, 0 |
-| Stock | off | on | 18, 18, 0, 0 | 16, 16, 0, 0 |
-| Retro | | off | 18, 18, 0, 0 | 16, 16, 0, 0 |
+- **Lamps**: a lit panel close by colours the wall beside it, and its own dots are softer; four small lamps in the dark
+  (`demo2`) each have a round halo of their colour. At 14 the panel hazes the wall.
+- **Bolt in flight**: the bolt and its trail stand in an orange glow. The gun and the hand, lit by the shot, have none.
+- **Bolt that hits**: the yellow burst had no halo; it was missing from the sources, and is one now. In the sheet it was
+  added to the sources' picture by hand.
+- **Explosion**: a bright rim that turns into a wide glow, the fire itself unchanged. At 14 the room behind it is gone.
+- **Rocket**: its trail and its explosion glow. The grey smoke of the trail glowed as well, like snow; it is no source now.
+- **Flash**: the white flash of a machine gun's bullet where it hits has a halo. A monster's flash at its barrel, the same
+  model, was in the recorded demos and was not looked at by itself.
+- **Sky**: the bright streak spreads a little over the pillar beside it, the red parts hardly.
+- **A wall lit by gunfire** with no source near it: no difference at any of the three.
 
-Changes are in levels of 255, the mean over all channels of the frame. With `r_hdr 1` the frames are the SDR
-readback of the float16 target (clamped at white), on a display without headroom for the window; what the halo does
-above white on an HDR display was not looked at. The two *Enhanced* spellings draw the same frame (frame 6 of demo1
-compared byte for byte).
+Strength 6 was chosen: seen at once, and the wall behind a lamp or an explosion can still be read.
 
-What was looked at, at 1:1 (crops, off beside on):
+Of the 1,249 pairs of frames 154 had nothing above the byte 89 in the upper 70 % of the sources' picture. 146 of those
+are the same file with the bloom; six of the other eight were looked at, and each has a source lower down.
 
-- **Explosion** (demo1, the 7th of the 18 captured frames, Enhanced; the same with the temporal scaler at 1/2 and with HDR): the white core
-  has a soft bright rim of about 20 pixels that fades into the room; the red sparks beside it, which are under the
-  threshold, have none.
-- **Lamp** (the same frame, the yellow light panel at the right): the light spreads over its dark frame and a little
-  over the wall beside it; the dark dither dots inside the panel are lighter. The grille wall beside it, in ordinary
-  light, is unchanged.
-- **Lamps in the dark** (demo2, the 14th of the 16 captured frames, Ray traced): each of the three wall lights and the floor light has a round
-  halo; the walls, the crates and the weapon have none. The status bar's digits stand in the floor light's halo and
-  are themselves unchanged.
-- **Sky** (demo1, the 17th captured frame, Enhanced): the yellow streak of the sky has a faint glow, the red of the sky none.
-- **Muzzle flash**: Quake II draws no flash sprite; the shot is a dynamic light. In that 17th frame of demo1 the lit hand and
-  weapon glow faintly while firing. That is all a muzzle flash gets.
-- **Blaster bolt**: not in any frame that was looked at. Not verified.
-
-### Flicker and trail
-
-Every frame of both demos at 640x360, Enhanced, with the bloom and without (`flicker.sh`). For each frame, how
-much it differs from the next one, with the bloom less without, in levels:
-
-| | demo1, scaler off | demo2, scaler off | demo1, temporal 1/2 | demo2, temporal 1/2 |
-|---|---|---|---|---|
-| Frames with a halo | 379 of 688 | 243 of 617 | 362 of 688 | 200 of 617 |
-| Bloom's amount, mean | 0.10 | 0.09 | 0.09 | 0.08 |
-| Bloom's amount, largest | 3.10 | 5.14 | 2.79 | 4.98 |
-| Step with less step without, mean | 0.004 | 0.039 | 0.010 | 0.039 |
-| The same, largest | 1.05 | 3.90 | 1.05 | 3.89 |
-
-The largest step in demo2 is at frames 575 and 576, where the picture itself changes by 70 and 61 levels from one
-frame to the next (without the bloom): the bloom follows a jump of the scene and decays with it over the next frames
-(2.3, 1.3, 1.3, 1.1). On average a frame differs from the next by 0.004 to 0.04 levels more with the bloom. This is a
-number for the whole frame; nobody watched the demos play at full speed with the bloom on, which is #1805's look.
-
-### The pin scenario and the room without a bright thing
+### The pin scenario
 
 `scripts/pins/scenarios/bloom.cfg` is `rt-ao-entities` with `r_bloom 1`; its log must hold the pass's line
-(`// log-line ref_metal: bloom:`), so a record where the pass did not run fails. Its frames without the pass are
-`rt-ao-entities`' own at the same seed. A pipeline of the bloom that does not build prints
-`r_bloom is off: its pipeline ...`, which has its row in `scripts/pins.sh` (`fallback_lines`): a record of any other
-scenario that holds it fails.
-
-The limit of the plan, "no pixel changes by more than 1/255 and the mean not at all", is held in three places:
-
-- the host test's model and the GPU probe (above): no byte changes;
-- every frame of the pairs above whose picture without the bloom has no pixel over the byte 195, counted by a
-  script: such a frame is byte for byte the same with the bloom. There are few of them (5 of the 170 frames of
-  the five rows that were counted), because the status bar's own pictures are brighter than that; the other frames
-  that did not change (the "unchanged" column) had a bright pixel that was too small or too lone to pass the
-  threshold after the first 2 x 2 average;
-- no pixel of any frame is darker with the bloom. The first count found three frames of demo1 under `r_hdr 1` with
-  pixels one byte darker: the decode and encode of a float16 value with next to no light added came out a hair
-  lower and was read back as the byte below. `mtl_bloom_mix` now keeps the larger of the old value and the sum, and
-  the host test walks 200,001 values with three faint lights.
-
-**Not done:** the records of `bloom` and `rt-ao-entities` with `scripts/pins.sh record` and their comparison, and
-the `r_hdr 1` pairs again after the fix of the darker pixels. Both waited behind the host lock for longer than the
-lane had; the scripts for them are written, and the hand-back of the lane names them.
+(`// log-line ref_metal: bloom:`), so a record where the pass did not run fails. A pipeline of the bloom that does not
+build prints `r_bloom is off: its pipeline ...`, which has its row in `scripts/pins.sh` (`fallback_lines`): a record of
+any other scenario that holds it fails. `scripts/pins/bloom-limit.sh` records both scenarios and holds, for each pixel,
+that no channel is darker with the bloom and none is lifted past the halo's limit. It was tried on made-up frames alone.
 
 ### "optimize speed"
 
 `optimize speed` holds every cvar that costs frame time at one value while it measures, and a unit test reads every
-`Cvar_Get` of the renderer to see that none is forgotten (`optimize_speed_holds_all_that_the_frame_costs`). It was
-red with the new cvar; `r_bloom` is now held at `0` there (`Optimize_SpeedCvar`, `src/client/menu/optimize.c`), as
-the presets leave it.
+`Cvar_Get` of the renderer to see that none is forgotten (`optimize_speed_holds_all_that_the_frame_costs`). `r_bloom` is
+held at `0` there (`Optimize_SpeedCvar`, `src/client/menu/optimize.c`), as the presets leave it.
 
-## What is left
+## What is open
 
-- #1805: the cost at 5120x2880 (the limit is 1 ms a frame), stored with `bench.sh baseline put`, and the owner's
-  look. Cases and a script for it were written and **not run**.
-- Frame generation: the order of the world's copy and the bloom, above, when TASK416 lands.
-- The path through a copy (a device without framebuffer fetch, the simulator) was built and never run: every GPU
-  here reads its framebuffer.
-- A blaster bolt was not seen.
-- Nothing holds the order of `R_Bloom`, the tone map and the 2D layer in `rm_main.c` against a later edit, as
-  `tests/check-ref-metal.sh` holds the tone map's rectangle; the pairs above are what shows it today.
-- The threshold, the knee and the look's strength are constants (`MTL_BLOOM_THRESHOLD`, `MTL_BLOOM_KNEE`,
-  `MTL_BLOOM_STRENGTH`), chosen from these pictures. `r_bloom` scales the strength alone.
+The numbers of the first version (its pairs in each look, its flicker table) say nothing about this one and are gone
+from this page. Before the branch lands:
+
+- **The build and the suite on the final commit**: `make`, `make test`, `tests/check-ref-metal.sh`. The last full build was
+  of an earlier state (above). Since then each changed file was compiled alone, and the host test and the GPU probe ran.
+- **Pictures of the final code**, a bolt that hits and a rocket's trail first.
+- **The pairs** of every look, with no scaler, the spatial and the temporal one, and with `r_hdr 1`, off against on:
+  *Stock* and *Retro* byte for byte the same, no pixel darker anywhere.
+- **Flicker** by region: the largest change of any 32 x 32 block from one frame to the next, on against off, with each
+  scaler. It is also what is to confirm the jitter's sign with a real scaler; the probe has it with a made-up one.
+- **The pin record** of `bloom` and `rt-ao-entities`, with `scripts/pins/bloom-limit.sh`.
+- **The cost** in *Enhanced* at 5120x2880, and in a view with many particles (#1805).
+- **An HDR display**, and **frame generation** with the bloom (above): neither was run. `r_metalfx_interp` reads 0 on
+  every device on this head.
+- **A device without framebuffer fetch**: the path through a copy ran in the probe alone, on a GPU that has it.
+- Left out of the sources on purpose, to be judged by eye: translucent light surfaces, the discs of `gl1_flashblend`.
