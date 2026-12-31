@@ -130,17 +130,17 @@ compared byte for byte).
 
 What was looked at, at 1:1 (crops, off beside on):
 
-- **Explosion** (demo1 frame 240, Enhanced; the same with the temporal scaler at 1/2 and with HDR): the white core
+- **Explosion** (demo1, the 7th of the 18 captured frames, Enhanced; the same with the temporal scaler at 1/2 and with HDR): the white core
   has a soft bright rim of about 20 pixels that fades into the room; the red sparks beside it, which are under the
   threshold, have none.
 - **Lamp** (the same frame, the yellow light panel at the right): the light spreads over its dark frame and a little
   over the wall beside it; the dark dither dots inside the panel are lighter. The grille wall beside it, in ordinary
   light, is unchanged.
-- **Lamps in the dark** (demo2 frame 520, Ray traced): each of the three wall lights and the floor light has a round
+- **Lamps in the dark** (demo2, the 14th of the 16 captured frames, Ray traced): each of the three wall lights and the floor light has a round
   halo; the walls, the crates and the weapon have none. The status bar's digits stand in the floor light's halo and
   are themselves unchanged.
-- **Sky** (demo1 frame 640, Enhanced): the yellow streak of the sky has a faint glow, the red of the sky none.
-- **Muzzle flash**: Quake II draws no flash sprite; the shot is a dynamic light. In demo1 frame 640 the lit hand and
+- **Sky** (demo1, the 17th captured frame, Enhanced): the yellow streak of the sky has a faint glow, the red of the sky none.
+- **Muzzle flash**: Quake II draws no flash sprite; the shot is a dynamic light. In that 17th frame of demo1 the lit hand and
   weapon glow faintly while firing. That is all a muzzle flash gets.
 - **Blaster bolt**: not in any frame that was looked at. Not verified.
 

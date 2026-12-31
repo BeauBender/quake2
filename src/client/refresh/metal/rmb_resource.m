@@ -1215,9 +1215,10 @@ rmb_ripple_pipe(void)
  * pyramid (RG11B10Float; UP adds into it), the last two the frame. Built
  * at the first frame that runs the pass, so a look without it builds
  * nothing more; each tried once until the pipelines are released, nil
- * when it does not build, with one line then. FETCH is not tried, and
- * says nothing, on a device that reads no framebuffer (rmb_retro_pipe);
- * its caller takes MIX in its place, which draws the same.
+ * when it does not build, with one line then (FETCH's only when MIX,
+ * which its caller takes in its place and which draws the same, did not
+ * build either). FETCH is not tried on a device that reads no
+ * framebuffer (rmb_retro_pipe).
  */
 id<MTLRenderPipelineState>
 rmb_bloom_pipe(int which)
@@ -1272,9 +1273,12 @@ rmb_bloom_pipe(int which)
 		}
 		else
 		{
-			fprintf(stderr, "ref_metal: r_bloom %s: its %s pipeline was not built%s%s\n",
-					(which == RMB_BLOOM_FETCH) ? "goes through a copy of the frame" : "is off", fs[which].UTF8String,
-					e ? ": " : "", e ? e.localizedDescription.UTF8String : "");
+			/* FETCH's caller takes MIX, and says which way the frame went in its own line */
+			if ((which != RMB_BLOOM_FETCH) || !rmb_bloom_pipe(RMB_BLOOM_MIX))
+			{
+				fprintf(stderr, "ref_metal: r_bloom is off: its pipeline %s was not built%s%s\n", fs[which].UTF8String,
+						e ? ": " : "", e ? e.localizedDescription.UTF8String : "");
+			}
 		}
 	}
 
