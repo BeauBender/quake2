@@ -1,5 +1,12 @@
 # Plan: the settings optimizer (TASK202)
 
+**Removed.** The search that this plan describes was taken out in TASK410
+(#1780, the owner, 2026-12-30), with its menu pages, its commands and its
+settings: it often did not finish. A graphics preset, fitted to the GPU by
+"measure speed" (`optimize speed`, TASK374), is what a player uses instead.
+[TASK410](../runbook/TASK410.md) says what stayed. The text below is kept as
+history; it describes nothing that is in the game today.
+
 Decision record: [0014, no feature is gated on performance](../decisions/0014-no-performance-gating.md).
 Cards: TASK202 (#694, this plan), TASK203 (#695, the search and the
 `optimize` command), TASK204 (#696, the menu screen), TASK205 (#697,

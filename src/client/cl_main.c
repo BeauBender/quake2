@@ -32,7 +32,7 @@
 #include "header/upscale.h"
 #include "header/md5import.h"
 #include "input/header/input.h"
-#include "menu/header/optsearch.h"
+#include "menu/header/optimize.h"
 
 void CL_ForwardToServer_f(void);
 void CL_Changing_f(void);
@@ -1126,14 +1126,14 @@ CL_PinsReplay(void)
 }
 
 /*
- * The job seam (AR-08): the work that runs over many frames, the settings
- * optimizer (menu/optimize.c) and an upscale_textures run
+ * The job seam (AR-08): the work that runs over many frames, "optimize
+ * speed" (menu/optimize.c) and an upscale_textures run
  * (cl_upscale_cmd.c). The frame, a renderer restart (VID_CheckChanges) and
- * CL_Shutdown reach them through these two calls, the optimizer first. The
+ * CL_Shutdown reach them through these two calls, optimize.c first. The
  * seam keeps no state, so an error that jumps out of one job's tick leaves
  * the other's next tick as it was.
  *
- * The two points of a frame differ: the optimizer checks its time cap,
+ * The two points of a frame differ: optimize.c checks its time,
  * timedemo and the renderer in every connection state, drawn frame or not,
  * after the cheat check that may reset timedemo (TASK203); a run's files
  * are scaled before the draw, in a drawn frame only (TASK331).

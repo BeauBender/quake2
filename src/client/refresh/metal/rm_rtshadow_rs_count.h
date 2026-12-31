@@ -18,7 +18,7 @@
  * =======================================================================
  *
  * TASK61 slice 4: the dlight shadows' counts from the fragment stage, for
- * r_rt_stats 2 and the settings optimizer's hint of a render-stage view.
+ * r_rt_stats 2.
  * Included by rm_rtshadow_rs.metal and rm_rtao_rs.metal after
  * rm_rtshadow.metal (rm_rts_px); the stock units do not include it.
  *

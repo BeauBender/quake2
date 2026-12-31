@@ -8,7 +8,7 @@ TASK384's new order, [`STRUCTURE.md`](STRUCTURE.md), slice 1: shorter names, and
 does not have; slice 2: Options, Mouse and keys, Touch controls, and three dots on each item that opens a page; TASK386,
 slice 3: Gamepad, its buttons, Stick tuning and Gyro; TASK385, slice 4: what a graphics preset sets, and "go back to"; TASK387,
 slice 6: Textures and models; TASK388, slice 5: "ray tracing...", its page and its amounts;
-TASK391, slice 9: "Video: advanced" with the rows of the page "Tuning", which is gone, and the optimizer).
+TASK391, slice 9: "Video: advanced" with the rows of the page "Tuning", which is gone; TASK410 took the optimizer's rows out).
 `tests/check-menu-audit.sh` compares the **key** column with the items in the code and fails, naming the item, on an
 item without a row or a row without an item, on a setting with two rows (its list of exceptions gives the reason for each), and on a cvar of the "cvar or command" column whose entry in
 `doc/040_cvarlist.md` does not say when the menu's change applies; its header says what it can and cannot see.
@@ -221,7 +221,6 @@ renderer, too, only when it changes one of them, or when one was written since t
 | MetalFX | scaler | `s_mfx_menu/s_mfx_scaler_list` | `r_metalfx` | `client/refresh/metal/rm_fxscene.c:RM_FX_Begin` (each frame, through `RM_FX_Read`) | at once | no change |
 | MetalFX | 3D resolution | `s_mfx_menu/s_mfx_scale_list` | `r_metalfx_scale` | `client/refresh/metal/rm_fxscene.c:RM_FX_Begin` (each frame) | at once | no change |
 | MetalFX | drawn at ..., shown at ... | `s_mfx_menu/s_size_line` | - | `client/menu/videomenu.c:SizeLine` (each frame: `metal_view_size` with Metal, else the client's view) | not a setting (a line to read) | no change |
-| MetalFX | fit 3D resolution | `s_mfx_menu/s_gfx_fit` | `optimize run fitted`, on the size of the view alone (asked twice, as the optimizer's run) | `client/menu/optimize.c:Optimize_f`; its result screen keeps the scale or not | at once | no change |
 | Video: advanced | performance info | `s_adv_menu/s_perf_list` | `cl_showfps`, `metal_hud` | `client/cl_screen.c:SCR_Framecounter` (each frame); `client/refresh/metal/rm_main.c:RI_BeginFrame` (on change) | at once | no change |
 | Video: advanced | color intensity | `s_adv_menu/s_intensity_slider` | `gl1_intensity` (Metal) | `client/refresh/metal/rm_image.c:R_InitImages` (on `vid_restart`) | on leaving the page (Metal) | no change |
 | Video: advanced | overbrights | `s_adv_menu/s_overbrightbits_slider` | `gl1_overbrightbits` (Metal) | `client/refresh/metal/rm_main.c:RI_BeginFrame` (on change) | at once | no change |
@@ -236,7 +235,6 @@ renderer, too, only when it changes one of them, or when one was written since t
 | Video: advanced | save set | `s_adv_menu/s_tune_save` | `rt_preset save <name>` | `client/menu/rtpreset.c:RTPreset_f` | at once | no change |
 | Video: advanced | load set | `s_adv_menu/s_tune_load` | `rt_preset load <name>` | `client/menu/rtpreset.c:RTPreset_f` | at once | no change |
 | Video: advanced | set as B | `s_adv_menu/s_tune_asb` | `rt_preset ab <name>` | `client/menu/rtpreset.c:RTPreset_f` | at once | no change |
-| Video: advanced | optimizer... | `s_adv_menu/s_opt_action` | opens Optimizer | - | at once | no change |
 | Textures and models | fine models | `s_tex_menu/s_tex_models_list` | `r_md5` | `client/refresh/metal/rm_md5.c:RM_MD5_Load` (as a model loads) | on leaving the page (Metal) | no change |
 | Textures and models | texture filter | `s_tex_menu/s_filter_list` | `gl_texturemode` (Metal) | `client/refresh/metal/rm_main.c:RI_BeginFrame` (on change) | at once | no change |
 | Textures and models | anisotropy | `s_tex_menu/s_af_list` | `r_anisotropic` | `client/refresh/metal/rm_main.c:RI_BeginFrame` (on change) | at once | no change |
@@ -248,7 +246,7 @@ renderer, too, only when it changes one of them, or when one was written since t
 | Textures and models | re-release pak0 | `s_tex_menu/s_tex_pak` | (the path for import) | - | at once | no change |
 | Textures and models | import models | `s_tex_menu/s_tex_import` | `import_md5 "<path>"` | `client/cl_md5import.c:CL_MD5Import_f` | at once | no change |
 
-## Ray tracing and optimizer pages (Metal)
+## Ray tracing pages (Metal)
 
 | page | item label | key | cvar or command | read | applied today | should |
 |---|---|---|---|---|---|---|
@@ -272,22 +270,6 @@ renderer, too, only when it changes one of them, or when one was written since t
 | Ray tracing: amounts | AO minimum | `s_amounts_menu/rt_controls:AO minimum` | `r_rt_ao_min` | `client/refresh/metal/rm_rtaoscene.c:RM_RTAO_View` (each frame) | at once | no change |
 | Ray tracing: amounts | reflection amount | `s_amounts_menu/rt_controls:reflection amount` | `r_rt_water_reflect` | `client/refresh/metal/rm_rtwaterscene.c:RM_RTW_View` (each frame) | at once | no change |
 | Ray tracing: amounts | water ripple | `s_amounts_menu/rt_controls:water ripple` | `r_rt_water_normal` | `client/refresh/metal/rm_rtwaterscene.c:RM_RTW_View` (each frame) | at once | no change |
-| Optimizer | 3D resolution | `s_opt_menu/opt_labels:3D resolution` | `optimize_rank` | `client/menu/optimize.c:Opt_Inputs` (at run) | at once (read at the next run) | no change |
-| Optimizer | ray tracing | `s_opt_menu/opt_labels:ray tracing` | `optimize_rank` | `client/menu/optimize.c:Opt_Inputs` (at run) | at once (read at the next run) | no change |
-| Optimizer | HDR (not on an Apple TV or a Vision Pro) | `s_opt_menu/opt_labels:HDR` | `optimize_rank` | `client/menu/optimize.c:Opt_Inputs` (at run) | at once (read at the next run) | no change |
-| Optimizer | scaler | `s_opt_menu/opt_labels:scaler` | `optimize_rank` | `client/menu/optimize.c:Opt_Inputs` (at run) | at once (read at the next run) | no change |
-| Optimizer | denoised scaler (not on a Vision Pro) | `s_opt_menu/opt_labels:denoised scaler` | `optimize_rank` | `client/menu/optimize.c:Opt_Inputs` (at run) | at once (read at the next run) | no change |
-| Optimizer | all light | `s_opt_menu/opt_labels:all light` | `optimize_rank` | `client/menu/optimize.c:Opt_Inputs` (at run) | at once (read at the next run) | no change |
-| Optimizer | target | `s_opt_menu/s_opt_target` | `optimize_target` | `client/menu/optimize.c:Opt_Inputs` (at run) | at run | no change |
-| Optimizer | set name | `s_opt_menu/s_opt_name` | (the name for "run" and "save the result") | - | at once | no change |
-| Optimizer | run | `s_opt_menu/s_opt_run` | `optimize_target`, then `optimize run <name>` (asked twice: `OptRun` arms, then sets the cvar, runs the command and closes the menu) | `client/menu/optimize.c:Optimize_f` (`Opt_Run`, which reads `optimize_target` in `Opt_Inputs`) | at once | no change |
-| Optimizer | cancel | `s_opt_menu/s_opt_cancel` | `optimize cancel` | `client/menu/optimize.c:Optimize_f` | at once | no change |
-| Optimizer | see the result | `s_opt_menu/s_opt_review` | opens Optimizer result | - | at once | no change |
-| Optimizer | save the result | `s_opt_menu/s_opt_save` | writes the result as a set | `client/menu/optimize.c:Optimize_SaveResult` | at once | no change |
-| Optimizer result | keep the result | `s_optres_menu/optres_labels:keep the result` | writes the settings that the result changes | `client/menu/optimize.c:Optimize_Choose` | at once | no change |
-| Optimizer result | flip before / after | `s_optres_menu/optres_labels:flip before / after` | `rt_ab` | `client/menu/rtpreset.c:RTAB_f` | at once | no change |
-| Optimizer result | cancel the run | `s_optres_menu/optres_labels:cancel the run` | `optimize cancel` | `client/menu/optimize.c:Optimize_f` | at once | no change |
-| Optimizer result | go back | `s_optres_menu/optres_labels:go back` | closes the page | - | at once | no change |
 
 ## Key and button bindings
 
@@ -384,7 +366,7 @@ gyro_tightening gyro_yawsensitivity hand hostname in_touch in_touch_scale in_tou
 joy_extra_yawspeed joy_haptic_magnitude joy_layout joy_left_deadzone joy_left_expo joy_left_snapaxis
 joy_outer_threshold joy_pitchspeed joy_ramp_time joy_right_deadzone joy_right_expo joy_right_snapaxis
 joy_sensitivity joy_yawspeed lookstrafe m_pitch maxclients metal_colorspace metal_hud name ogg_enable ogg_shuffle
-ogg_volume optimize_rank optimize_target r_anisotropic r_consolescale r_hdr r_hdr_peak r_hudscale r_md5 r_menuscale
+ogg_volume r_anisotropic r_consolescale r_hdr r_hdr_peak r_hudscale r_md5 r_menuscale
 r_metalfx r_metalfx_scale r_mode r_presentation r_retexturing r_rt_ao r_rt_ao_min r_rt_ao_range
 r_rt_ao_rays r_rt_ao_scale r_rt_ao_show r_rt_denoiser r_rt_flatlight r_rt_gbuffer_show r_rt_gunshadow r_rt_shadows
 r_rt_shadows_show r_rt_sun r_rt_sun_angles r_rt_sun_show r_rt_sunfloor r_rt_sunscale r_rt_temporal r_rt_water

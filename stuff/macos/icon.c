@@ -16,8 +16,9 @@
  * PNG files that iconutil makes an .icns from (make macos-app). It needs
  * nothing but the frameworks of macOS.
  *
- * There is none of 32 pixels or less: with one, macOS 27 puts the icon in
- * a grey frame at those sizes; without, it scales a larger one down.
+ * There is none of 32 pixels or less: with them, macOS 27 puts the icon in
+ * a grey frame at those sizes where a point is one pixel (not on a Retina
+ * screen); without, it scales a larger one down.
  *
  * =======================================================================
  */
