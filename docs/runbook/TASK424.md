@@ -213,3 +213,70 @@ A picture is loaded like a skin: RGBA8 with its smaller levels, 4/3 of width x h
 19.05 million texels, 101.6 MB; the 126 that are drawn are 17.06 million, 86.8 MiB (91.0 MB) if every model of the
 games were loaded at once. A map loads only its own. About 2 % of those texels are marked; cutting each picture to
 the box of its mark would need other texture coordinates and was not done.
+
+## What was looked at
+
+All of it in windows of 1280x720 pixels on the M6, `r_md5 1`, HDR off, frames captured by `pins_capture` from a demo
+played with `timedemo 1`, once with `r_md5_glow 0` and once with `1`, compared pixel by pixel. Two demos were recorded
+for it by console scripts: a light soldier, a gladiator, a box of cells, a large health box and a power shield in
+front of a camera that does not move, where `mine2` starts the player (dark) and where `power1` does (bright); the
+player holds the blaster, the BFG, the railgun and the hyperblaster in turn and then shoots the soldier. The scripts,
+the demos, the frames and the composites (off beside on, 1:1) are local, not in the repository.
+
+In every pair of both looks, in both places (17 moments each), a pixel either is equal or has become brighter: none
+is darker, and the changed pixels are the same ones in Enhanced and in Ray traced (2524 in the first moment, 63520
+with the railgun up). What is different:
+
+- **The soldier, dark**: the lamp on its belt shows in orange; without, it is as dark as the cloth. Nothing else on
+  it changes (1.1 % of its skin is marked).
+- **The gladiator, dark**: the ring of its lens and the strip beside it shine red-orange; the body stays dark.
+- **The BFG in the hand**: the cell at its side goes from a dull to a bright blue-green and the row of lights on top
+  turns white. **The railgun**: the whole coil glows orange; with it the picture has 63520 pixels changed, a twentieth
+  of the frame, and it is by far the brightest thing in a dark room. **The blaster**: its red cell. **The
+  hyperblaster** changes least.
+- **Items on the floor**: the cross of the health box turns green, the cells of the ammunition box yellow-green.
+- **In bright light**: the same parts are brighter than before (the lens, the lamp, the cells, the ammunition box),
+  since the glow is added to a model that is lit already. Nothing looks burnt out in the window; the largest rise of
+  a channel is 242 of 255 on parts that were dark in the skin.
+- **Hurt and dead**: after the first hits the soldier is drawn with its pain skin, and the lamp on its belt no
+  longer shows: that skin's picture marks less. The gladiator beside it keeps its own. The soldier was then shot to
+  pieces, so a whole dead body was not in the pictures; the rule is the skin's image alone (above).
+- **Stock and Retro** (9 moments each): off and on are the same files, byte for byte.
+
+**Faulty pictures**, one run: with six files of 13 bytes in place of the soldier's pictures and an 8x8 picture for
+the gladiator's `skin`, lying beside the binary, the log has one `no glow: the glow picture did not load` line for
+each of the soldier's six skins (the image loader prints a line of its own before each) and
+`no glow: the glow picture is not the size of the skin` for the gladiator, and in the frames neither monster
+differs from off; the items and the weapon still do.
+
+**Steady or not**: on the still scene, every 4th frame, the gladiator's part of the picture (30 frames after the
+first):
+
+| | pixels that rose by more than 8 | summed rise, least to most | largest step between two frames | pixels that fell |
+|---|---|---|---|---|
+| Enhanced | 736 to 751 | 104545 to 106369 | 1.4 % | 0 |
+| Ray traced | 736 to 751 | 104586 to 106374 | 1.4 % | 0 |
+| Enhanced, MetalFX temporal at 0.67 | 807 to 823 | 94608 to 95492 | 0.6 % | 0 |
+| Ray traced, MetalFX temporal at 0.67 | 807 to 825 | 94981 to 95961 | 0.7 % | 0 |
+
+The gladiator breathes in its stand, which is the 1.4 %. Under the scaler the glow covers a tenth more pixels and is
+a tenth weaker in sum, as a thing drawn at two thirds of the size and scaled up is; it does not grow from frame to
+frame. Over demo1 and demo2, every 40th frame (18 and 16 pairs a variant): without a scaler no pixel fell in either
+look; with the temporal scaler at most 5 pixels of a frame fell by more than 8 in demo1 and at most 379 in demo2
+(Enhanced; 258 in Ray traced), beside 95000 that rose, in the frame where the railgun fills the corner. The pairs
+are 40 frames apart, so they do not show a trail from one frame to the next behind a model that moves; that was
+judged on the still scene only.
+
+## Left
+
+- Timing at 5120x2880 and the owner's look at the pictures: #1805.
+- "Off is the present picture" was held by construction and by the equal files in Stock and Retro, not by frames of
+  a build without the change; the pins of the gate compare with their references.
+- The railgun and the plasma beam in the hand are large and bright at strength 1. `r_md5_glow 0.5` halves it; the
+  owner may want a lower strength for the view weapon, or for all.
+- In bright light the glow is added, so a marked part is brighter than its skin. Taking the larger of the lit skin
+  and the glow instead would leave a bright room as it is; it needs another blend.
+- The 15 pictures that no skin of the games names, `objects/pointer` among them, were not seen drawn.
+- A whole dead monster in a picture, and a look at a trail behind a moving model frame by frame.
+- The pictures take 4/3 x 4 bytes a texel of the whole skin for a mark of about 2 % of it.
+- The glow lights nothing: light from the marked parts in the Ray traced look would be a ticket of its own.
