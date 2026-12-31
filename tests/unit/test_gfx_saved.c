@@ -11087,6 +11087,7 @@ TEST(gfxtimed_what_the_look_left_alone_stays)
 		{ "r_hdr", VIDGFX_QUALITY, "0", "0", "1", "1", VIDGFX_QUALITY },
 		{ "r_hdr", VIDGFX_QUALITY, "1", "1", NULL, "1", VIDGFX_QUALITY },
 		{ "r_hdr", VIDGFX_QUALITY, "1", "1", "0", "0", VIDGFX_QUALITY },
+		{ "r_retexturing", VIDGFX_QUALITY, "1", "1", "2", "2", VIDGFX_QUALITY },	/* any number but 0 is on */
 		{ "r_rt_denoiser", VIDGFX_BALANCED, "1", "1", "2", "2", VIDGFX_CUSTOM },	/* the look from before has it at 1 */
 		{ "r_rt_denoiser", VIDGFX_BALANCED, "1", "1", NULL, "1", VIDGFX_BALANCED } };
 
