@@ -635,6 +635,13 @@ test_tiles(void)
 	CHECK(mtl_rtd_tile_bits(NAN, 3.0f) == (MTL_RTD_TILE_NOT0 | MTL_RTD_TILE_NOT1 | MTL_RTD_TILE_WORK));
 	CHECK(mtl_rtd_tile_bits(0.99999994f, 20.0f) == (MTL_RTD_TILE_NOT0 | MTL_RTD_TILE_NOT1));
 
+	/* a tile holds a sample when any pixel of it has a count from 1 */
+	CHECK(!mtl_rtd_tile_sampled(0u));
+	CHECK(!mtl_rtd_tile_sampled(mtl_rtd_tile_bits(0.7f, 0.0f) | mtl_rtd_tile_bits(1.0f, 0.5f)));
+	CHECK(mtl_rtd_tile_sampled(mtl_rtd_tile_bits(0.0f, 1.0f)));
+	CHECK(mtl_rtd_tile_sampled(mtl_rtd_tile_bits(1.0f, 200.0f)));
+	CHECK(mtl_rtd_tile_sampled(mtl_rtd_tile_bits(0.3f, 16.0f)));
+
 	CHECK(mtl_rtd_tile_idle(0u));
 	CHECK(mtl_rtd_tile_idle(MTL_RTD_TILE_NOT0 | MTL_RTD_TILE_NOT1));
 	CHECK(!mtl_rtd_tile_idle(MTL_RTD_TILE_WORK));

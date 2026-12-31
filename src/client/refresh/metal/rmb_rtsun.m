@@ -93,6 +93,8 @@ static id<MTLComputePipelineState> tmp_pipe;
 static id<MTLTexture> t_hist[2];
 static id<MTLBuffer> tiles;             /* TASK420: the denoiser's tile words, one set a frame in flight (mtl_rtd_tile_bits) */
 static NSUInteger tiles_n;              /* the words of one set */
+static unsigned long tiles_fno[2];      /* the frames of the last two accumulations into these histories, the later first */
+static int tiles_have;                  /* how many of the two are set */
 static int hist_cur;                    /* the history this view reads; the other is written */
 static rm_rtt_hist_t thist;             /* the last view encoded into it: a skipped one resets the next */
 static int tmp_refused;                 /* the pipeline could not be made: not tried again until the pass is closed */
@@ -467,6 +469,7 @@ rmb_rtsun_temporal(const rm_rtt_view_t *t, unsigned long w, unsigned long h)
 
 			/* TASK420: the tile words of this size, a set for each frame in flight */
 			tiles_n = (NSUInteger)mtl_rtd_tile_across((unsigned)w) * mtl_rtd_tile_across((unsigned)h);
+			tiles_have = 0;
 			RMB_RTSUN_SET(tiles, [rmb_device newBufferWithLength:RMB_FRAMES_IN_FLIGHT * tiles_n * sizeof(uint32_t)
 					options:MTLResourceStorageModeShared]);
 
@@ -902,6 +905,26 @@ rmb_rtsun_trace(id<MTLTexture> depth, id<MTLTexture> normal, id<MTLTexture> mate
 				 */
 				memset((uint32_t *)tiles.contents + (NSUInteger)slot * tiles_n, 0, tiles_n * sizeof(uint32_t));
 				[ce setBuffer:tiles offset:(NSUInteger)slot * tiles_n * sizeof(uint32_t) atIndex:11];
+
+				/*
+				 * The history written now was last written two accumulations ago.
+				 * When those were the two frames before this one, that frame's
+				 * words still stand in its slot (three frames in flight, so it is
+				 * neither this slot nor the last frame's), and the kernel leaves
+				 * the pixels that hold the count 0 and would get it again
+				 * (mtl_rtd_tile_sampled). Otherwise it writes every pixel.
+				 */
+				{
+					const uint32_t was_ok = ((RMB_FRAMES_IN_FLIGHT >= 3) && (tiles_have == 2) && (fno >= 2) &&
+						(tiles_fno[0] == fno - 1) && (tiles_fno[1] == fno - 2)) ? 1u : 0u;
+					const NSUInteger was = was_ok ? (NSUInteger)((fno - 2) % RMB_FRAMES_IN_FLIGHT) : (NSUInteger)slot;
+
+					[ce setBuffer:tiles offset:was * tiles_n * sizeof(uint32_t) atIndex:12];
+					[ce setBytes:&was_ok length:sizeof(was_ok) atIndex:13];
+					tiles_fno[1] = tiles_fno[0];
+					tiles_fno[0] = fno;
+					tiles_have = (tiles_have < 2) ? tiles_have + 1 : 2;
+				}
 				[ce dispatchThreads:MTLSizeMake(w, h, 1)
 						threadsPerThreadgroup:MTLSizeMake(RMB_RTSUN_GROUP, RMB_RTSUN_GROUP, 1)];
 				hist_cur = 1 - hist_cur;

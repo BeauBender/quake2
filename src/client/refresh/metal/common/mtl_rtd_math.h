@@ -132,6 +132,19 @@ mtl_rtd_tile_bits(float v, float n)
 	return b;
 }
 
+/*
+ * 1 when a pixel of a tile with the word u holds a sample. Where none
+ * does, every pixel of the tile was written with the count 0, and a later
+ * view that would write the count 0 again to a pixel there may leave it:
+ * a count of 0 rejects the history (mtl_rtt_reject) and has no weight
+ * (mtl_rtd_weight), so nothing reads the rest of such a pixel.
+ */
+static inline int
+mtl_rtd_tile_sampled(unsigned u)
+{
+	return (u & (MTL_RTD_TILE_NOT0 | MTL_RTD_TILE_NOT1)) != 0u;
+}
+
 /* the tiles across w pixels; the word of pixel (x, y)'s tile in a picture w wide */
 static inline unsigned
 mtl_rtd_tile_across(unsigned w)
