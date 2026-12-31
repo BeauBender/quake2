@@ -162,11 +162,30 @@ frame to the next (without the bloom): the bloom follows a jump of the scene and
 (2.3, 1.3, 1.3, 1.1). On average a frame differs from the next by 0.004 to 0.04 levels more with the bloom. This is a
 number for the whole frame; nobody watched the demos play at full speed with the bloom on, which is #1805's look.
 
-### The pin scenario
+### The pin scenario and the room without a bright thing
 
-`scripts/pins/scenarios/bloom.cfg` is `rt-ao-entities` with `r_bloom 1`; its log must hold the pass's line. Its
-frames without the pass are `rt-ao-entities`' own at the same seed. See "The room without a bright thing" below for
-the two records and their comparison.
+`scripts/pins/scenarios/bloom.cfg` is `rt-ao-entities` with `r_bloom 1`; its log must hold the pass's line
+(`// log-line ref_metal: bloom:`), so a record where the pass did not run fails. Its frames without the pass are
+`rt-ao-entities`' own at the same seed. A pipeline of the bloom that does not build prints
+`r_bloom is off: its pipeline ...`, which has its row in `scripts/pins.sh` (`fallback_lines`): a record of any other
+scenario that holds it fails.
+
+The limit of the plan, "no pixel changes by more than 1/255 and the mean not at all", is held in three places:
+
+- the host test's model and the GPU probe (above): no byte changes;
+- every frame of the pairs above whose picture without the bloom has no pixel over the byte 195, counted by a
+  script: such a frame is byte for byte the same with the bloom. There are few of them (5 of the 170 frames of
+  the five rows that were counted), because the status bar's own pictures are brighter than that; the other frames
+  that did not change (the "unchanged" column) had a bright pixel that was too small or too lone to pass the
+  threshold after the first 2 x 2 average;
+- no pixel of any frame is darker with the bloom. The first count found three frames of demo1 under `r_hdr 1` with
+  pixels one byte darker: the decode and encode of a float16 value with next to no light added came out a hair
+  lower and was read back as the byte below. `mtl_bloom_mix` now keeps the larger of the old value and the sum, and
+  the host test walks 200,001 values with three faint lights.
+
+**Not done:** the records of `bloom` and `rt-ao-entities` with `scripts/pins.sh record` and their comparison, and
+the `r_hdr 1` pairs again after the fix of the darker pixels. Both were queued behind the host lock when this was
+written; the hand-back of the lane says whether they ran.
 
 ## What is left
 
