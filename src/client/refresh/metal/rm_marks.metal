@@ -87,27 +87,34 @@ struct rm_mark_out
 
 fragment rm_mark_out
 rm_fragment_mark(rm_mark_varying in [[stage_in]],
+		float4 wall [[color(0)]],   /* the albedo under the mark, through framebuffer fetch */
 		texture2d<float> tex [[texture(0)]],
 		sampler smp [[sampler(0)]])
 {
 	rm_mark_out out;
 	const float2 below = float2(0.0f, 0.5f);
+	/* the picture's texels along a map unit: both change evenly over a mark's triangle, in the same axes */
+	const float2 texels = in.uv * float2(tex.get_width(), tex.get_height());
+	const float unit = length(dfdx(in.view.xy)) + length(dfdy(in.view.xy));
+	const float density = (length(dfdx(texels)) + length(dfdy(texels))) / max(unit, 1.0e-6f);
+	const min_lod_clamp soft(log2(mtl_mark_soft(density)));   /* the mip level to start from */
 	/* the depth where the view meets the wall, and the picture read aside by it: a crater's floor moves with the eye */
-	const float deep = tex.sample(smp, in.uv + below).b;
+	const float deep = tex.sample(smp, in.uv + below, soft).b;
 	const float2 uv = in.uv + float2(mtl_mark_parallax(in.view.x, in.view.y, in.view.z, deep, 0) * RM_MARK_UV_S,
 			-mtl_mark_parallax(in.view.x, in.view.y, in.view.z, deep, 1) * RM_MARK_UV_T);
-	const float4 t = tex.sample(smp, uv);
-	const float4 r = tex.sample(smp, uv + below);
+	const float4 t = tex.sample(smp, uv, soft);
+	const float4 r = tex.sample(smp, uv + below, soft);
 	const float shade = mtl_mark_shade((r.r - MTL_MARK_LEVEL) * MTL_MARK_RELIEF, (r.g - MTL_MARK_LEVEL) * MTL_MARK_RELIEF,
 			in.light.x, in.light.y);
 	const float hot = r.a * in.glow;
+	const float bright = (t.r + t.g + t.b) * shade / 3.0f;
 	mtl_rgba_t c;
 
-	/* shaded by its slope; a fresh burn's middle glows and cools */
-	c.r = mix(t.r * shade, 1.0f, hot);
-	c.g = mix(t.g * shade, 0.62f, hot);
-	c.b = mix(t.b * shade, 0.2f, hot);
-	c.a = max(t.a, hot);
+	/* shaded by its slope, with the wall's colour and grain in it; a fresh burn's middle glows and cools */
+	c.r = mix(mtl_mark_tone(t.r * shade, bright, wall.r), 1.0f, hot);
+	c.g = mix(mtl_mark_tone(t.g * shade, bright, wall.g), 0.62f, hot);
+	c.b = mix(mtl_mark_tone(t.b * shade, bright, wall.b), 0.2f, hot);
+	c.a = max(t.a, hot) * mtl_mark_solid(wall.r, wall.g, wall.b);
 	c = mtl_mark_color(c, in.fade);
 	out.albedo = float4(c.r, c.g, c.b, c.a);
 	return out;

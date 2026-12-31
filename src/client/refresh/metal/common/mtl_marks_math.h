@@ -131,4 +131,62 @@ mtl_mark_parallax(float vx, float vy, float vz, float depth, int axis)
 	return -(axis ? vy : vx) / len / z * depth * MTL_MARK_PARALLAX;
 }
 
+/* the wall's brightest channel up to which it is a hole, and from which it is solid */
+#define MTL_MARK_HOLE 0.04f
+#define MTL_MARK_SOLID 0.11f
+
+/*
+ * How much of a mark a place of the wall takes, 0 to 1: r, g, b is the
+ * wall's albedo there. A slot or a grille that the wall's picture paints
+ * nearly black has no metal to tear, so it takes none, and the hole
+ * stays a hole between the torn places beside it.
+ */
+static inline float
+mtl_mark_solid(float r, float g, float b)
+{
+	const float m = (r > g) ? ((r > b) ? r : b) : ((g > b) ? g : b);
+	const float x = (m - MTL_MARK_HOLE) / (MTL_MARK_SOLID - MTL_MARK_HOLE);
+
+	if (!(x > 0.0f))
+	{
+		return 0.0f;
+	}
+
+	return (x < 1.0f) ? x * x * (3.0f - 2.0f * x) : 1.0f;
+}
+
+/* how much of a mark's colour is the wall's own, and the brightness of a mark at which that part is the wall unchanged */
+#define MTL_MARK_WALL 0.6f
+#define MTL_MARK_EVEN 0.3f
+
+/*
+ * One channel of a mark over the wall's: mark is the picture's, bright
+ * the picture's brightness (its three channels' mean), wall the wall's
+ * albedo. Most of it is the wall, lighter where the mark is bright and
+ * darker where it is dark, so its colour and its coarse grain go on
+ * through the mark. Held to 1.
+ */
+static inline float
+mtl_mark_tone(float mark, float bright, float wall)
+{
+	const float c = mark * (1.0f - MTL_MARK_WALL) + wall * (bright / MTL_MARK_EVEN) * MTL_MARK_WALL;
+
+	return (c < 1.0f) ? c : 1.0f;
+}
+
+/* the texels of a mark's picture along a map unit that are kept: a wall's own picture has one */
+#define MTL_MARK_DENSITY 2.5f
+
+/*
+ * How many of the picture's texels are read as one where it has density
+ * of them along a map unit, 1 at the least: so many that no more than
+ * MTL_MARK_DENSITY are left, so that a small mark is about as soft as
+ * the wall it is on. A large mark's texels are as coarse already.
+ */
+static inline float
+mtl_mark_soft(float density)
+{
+	return (density > MTL_MARK_DENSITY) ? density / MTL_MARK_DENSITY : 1.0f;
+}
+
 #endif /* MTL_MARKS_MATH_H */

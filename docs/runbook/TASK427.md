@@ -90,6 +90,14 @@ the deep middle off the dish's middle.
   the shading does not turn with the mark. The shade multiplies the albedo, which the resolve multiplies by the
   room's light: a dark room's rims stay dark. The picture is also read a little aside by the view and the depth
   (`mtl_mark_parallax`), so the floor of a crater moves against its rim as the eye passes.
+- **The wall in the mark.** The owner's second look (2026-12-31): the marks were sharper than the coarse picture of
+  the wall, and a slot that the wall's picture paints black was torn like metal. The fragment reads the wall's albedo
+  under it (framebuffer fetch, which every Apple graphics chip has; on another the pipeline is not made and no mark is
+  drawn). Where that is nearly black (`mtl_mark_solid`) there is no mark, so the hole stays a hole. Elsewhere three
+  fifths of the mark's colour are the wall's own, lighter or darker (`mtl_mark_tone`), so its colour and grain go on
+  through the mark. A small mark's picture is read from a mip level with at most 2.5 texels a map unit
+  (`mtl_mark_soft`); a wall has one. A later mark sees an earlier one as wall: in the dark middle of a crater it shows
+  nothing. No picture of the game was made with this yet.
 - **Glow.** The middle of a blaster's burn is bright orange and cools in 1.2 seconds. It is albedo like the rest, so
   it is as bright as the room's light makes it, and no light source.
 - **Not done.** The G-buffer's normal is not bent: the encoded normal cannot be blended by an alpha, and the

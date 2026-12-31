@@ -498,6 +498,36 @@ TEST(rm_marks_tile_by_the_place)
 	T_CHECK(rm_mark_tile(-1, NULL) == -1 && rm_mark_tile(RM_MARK_KINDS, NULL) == -1);
 }
 
+/* a wall's own dark holes take no mark, and what a mark shows is the wall's colour and grain, lighter or darker */
+TEST(rm_marks_take_the_wall)
+{
+	int i;
+	float last = 0.0f;
+
+	T_CHECK(mtl_mark_solid(0.0f, 0.0f, 0.0f) == 0.0f);
+	T_CHECK(mtl_mark_solid(0.02f, 0.03f, 0.01f) == 0.0f);
+	T_CHECK(mtl_mark_solid(0.2f, 0.1f, 0.05f) == 1.0f);
+	T_CHECK(mtl_mark_solid(0.0f, 0.0f, 0.5f) == 1.0f);      /* a dark blue wall is no hole */
+
+	for (i = 0; i <= 40; i++)
+	{
+		const float s = mtl_mark_solid((float)i / 200.0f, 0.0f, 0.0f);
+
+		T_CHECK(s >= last && s <= 1.0f);
+		last = s;
+	}
+
+	/* two texels of the wall stay as far apart, in their share, under one colour of the mark */
+	T_CHECK(mtl_mark_tone(0.3f, 0.3f, 0.4f) > mtl_mark_tone(0.3f, 0.3f, 0.2f) + 0.05f);
+	/* a bright place of the mark lightens the wall's part, a dark one darkens it */
+	T_CHECK(mtl_mark_tone(0.6f, 0.6f, 0.3f) > 0.3f && mtl_mark_tone(0.05f, 0.05f, 0.3f) < 0.1f);
+	T_CHECK(mtl_mark_tone(1.0f, 1.0f, 1.0f) == 1.0f);
+
+	/* 12.8 texels a unit are read as if there were 2.5, a rocket's 1.45 as they are */
+	T_CHECK(fabsf(mtl_mark_soft(12.8f) - 5.12f) < 0.001f);
+	T_CHECK(mtl_mark_soft(1.45f) == 1.0f && mtl_mark_soft(0.0f) == 1.0f);
+}
+
 /* the shade of a slope (rm_marks.metal): a crater's side towards the light is dark, its far side bright */
 TEST(rm_marks_shade_by_the_slope)
 {
