@@ -2297,7 +2297,9 @@ is.
   `0.5` among them, the line ends with the traced size and the drawn
   pixels the upsample fell back to the world pixels' mean or to no
   darkening on, `, traced at WxH, F upsample fallbacks`, counted only
-  where the four traced pixels about a pixel hold different values); with
+  where the four traced pixels about a pixel hold different values; there,
+  with `r_rt_temporal` above `0`, the darkened pixels and the fallbacks are
+  counted on the accumulated darkening, not on the frame's own rays); with
   `r_rt_water` on a line for the reflections: the pixels of the view, those
   it traced (with `r_rt_water_hits 1`, the default, the water and the
   pixels next to it; at `0` every pixel), those of opaque and of translucent water, the rays
@@ -2329,12 +2331,11 @@ is.
   pass that keeps a history ends with them, after every other field,
   `, rejected N of M (S %)`: N the pixels rejected, M the pixels the
   accumulation judged and S N's share of M to three places (no share when
-  M is `0`). M is the shadows' pixels (their traced size below a
-  scale of `1`), the occlusion's pixels (the render size: its temporal
-  kernel runs over the drawn size after the upsample), the world pixels for the direct light's
-  `rt direct temporal` line and the model pixels for the model pass's;
-  a frame that accumulated nothing, and the reflections and the sun, print
-  no such field. Below `2` nothing is counted. At
+  M is `0`). M is the shadows' pixels and the occlusion's (of each of the
+  two its traced size below a scale of `1`), the world pixels for the
+  direct light's `rt direct temporal` line and the model pixels for the
+  model pass's; a frame that accumulated nothing, and the reflections and
+  the sun, print no such field. Below `2` nothing is counted. At
   `1` and above, with a MetalFX scaler on
   (`r_metalfx`), a 3D view that drops the scaler's history or that of
   `r_rt_temporal` (the history RT-primary's accumulation shares with the

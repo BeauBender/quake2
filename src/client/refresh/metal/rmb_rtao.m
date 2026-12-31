@@ -80,7 +80,8 @@ static id<MTLCounterSampleBuffer> samples;
 /*
  * RT7's accumulation (TASK59 slice 1), made only while r_rt_temporal is
  * above 0: its pipeline, at the first view that accumulates, and the two
- * histories, RGBA32Float at the render size, read and written in turn.
+ * histories, RGBA32Float at the render size, below scale 1 at the traced
+ * size (TASK417), read and written in turn.
  */
 static id<MTLComputePipelineState> tmp_pipe;
 static id<MTLComputePipelineState> dlo_pipe;    /* TASK417: the denoiser at the traced size (rm_rtao_denoise_lo), made with dn_pipe */
@@ -492,7 +493,10 @@ rmb_rtao_temporal(const rm_rtt_view_t *t, unsigned long w, unsigned long h)
 int
 rmb_rtao_denoises(void)
 {
-	return (tview_set && dn_pipe && dn_allowed) ? 1 : 0;
+	/* TASK417: below scale 1 the traced size's denoiser, which needs its own pipeline and the texture it writes */
+	const int made = (view_set && (view.div > 1)) ? (dlo_pipe && t_acc_lo) : (dn_pipe != nil);
+
+	return (tview_set && made && dn_allowed) ? 1 : 0;
 }
 
 void

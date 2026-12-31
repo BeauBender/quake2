@@ -16,8 +16,10 @@ the pixels. Now both run at the traced size, and the upsample comes last. At sca
 | `rm_rtao_upsample` | 2.54 | 2.59 |
 | all steps | 30.03 | 22.70 |
 
-The upsample also leaves out the four reads of the surfaces where its four traced pixels hold the same AO: four equal values give
-that value under any weights.
+The upsample itself is as it was. What `r_rt_stats` counts changed with the order of the steps: below scale 1 the pixels that
+`rejected N of M` speaks of are the traced ones, a quarter of the view's at 0.5, and the darkened pixels and the fallbacks are
+counted on the accumulated AO (`doc/040_cvarlist.md`). `rmb_rtao_denoises`, which the line about the render stage asks, answers
+for the denoiser of the size that the view traces at.
 
 | look, frames a second, median of three runs | before | after |
 | --- | --- | --- |
@@ -25,8 +27,13 @@ that value under any weights.
 | Balanced | 67.4 | 77.8 |
 | Quality | 39.2 | 47.0 |
 
-Measured on the M6 in a quiet window, full screen, with the timing of the steps and relaxed shader math merged into both sides
-(local branches that never land). The table of the steps is one run each.
+Measured on the M6 in a quiet window, full screen, with `bench.sh baseline put`. Both tables are of local builds that never land:
+`d0c55461e` before, `267fcd444` after, each with the timing of the steps and relaxed shader math merged in, and the second
+without the history of the next section, which came later. The table of the steps is one run each. They show what the change
+gives. They are no measurement of this card's own head, which has safe shader math and that history.
+
+`bench.sh drift` compares a commit with its own stored runs, so it says whether the machine still gives what a baseline says;
+two commits are compared with `bench.sh compare`. No drift run was made for the tables above.
 
 ## The history at the traced size
 
@@ -65,9 +72,34 @@ It costs three more reads of the history for a traced pixel that moves: `rm_rtao
 
 ## Pictures
 
-Against the build before the card, 23 frames each: `rt-ao` and `rt-all-e` (scale 1) show no difference in any frame. The frame-to-frame
-change over the 688 pairs of `demo1` at 640x480 was 0.03747 in the mean for 0.03752 before, and 0.00226 for 0.00230 in the
-stillest tenth.
+Against a build before the card (main with relaxed shader math), `pins.sh`'s own measure, 23 frames each, limits 0.02 for the
+score and 0.005 for the share of pixels over 8 levels ("bad"):
+
+| pin | the card's build | worst score | worst bad |
+| --- | --- | --- | --- |
+| `rt-ao`, `rt-all-e` (scale 0.5, no accumulation) | `ab644d609` | 0.000003 | 0.000013 |
+| `iq-a` (scale 1, with accumulation) | `ab644d609` | 0.000138 | 0.000010 |
+| `iq-e` (scale 0.5, with accumulation) | `ab644d609` | 0.001838 | 0.002122 |
+| `iq-h` (scale 0.5, with accumulation) | `ab644d609` | 0.002103 | 0.002936 |
+| Enhanced at 5120x2880 (a scenario of this card's own, not committed) | `ab644d609` | 0.001651 | 0.000902 |
+
+`rt-ao`, `rt-all-e` and `iq-a` are within the limits (worst bad 0.000013): the new path runs only with accumulation and below
+scale 1, and with relaxed shader math on both sides, at `abb775e57`, the three showed no difference in any frame. Of the
+committed pins only `iq-e` and `iq-h` take the new path. The commits after `ab644d609` change no arithmetic of a picture: the
+guard of `mtl_rtup_hist` is written as a test of the bits and gives the same answer for every value.
+
+The frame-to-frame change over the 688 pairs of `demo1` at 640x480 was 0.03746 in the mean at `ab644d609` for 0.03752 before, and
+0.00225 for 0.00230 in the stillest tenth. That is a mean over the whole demo; the frames after a turn have no measure of their
+own.
+
+## What holds it
+
+- `tests/metal/rm_rtup_test.c` and `tests/metal/rm_rtdenoise_test.c` run the headers' rules, and `tests/check-ref-metal.sh` eight
+  mutants of `mtl_rtup_hist`, `mtl_rtup_hist_w` and `mtl_rtup_surface` that the first must refuse.
+- The host tests cannot see a kernel. The check pins as text the material's mask in `rm_rtao_denoise_lo`, and the four taps and
+  their three tests in `rm_rtao_hist_lo`, and lists the calls between the kernels and the helpers. Before the review a denoiser
+  that never ran below scale 1, and a history taken across two surfaces of one material, passed every check but the pictures.
+- The denoiser's outputs are held by kernel, name and index: a history bound at an output's name passed before.
 
 ## Not done
 
