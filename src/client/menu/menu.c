@@ -41,7 +41,7 @@
 #include "../header/upscale_metalfx.h"
 #include "../header/upscale_vt.h"
 #include "header/qmenu.h"
-#include "header/optsearch.h"
+#include "header/optimize.h"
 #include "header/vidrules.h"
 
 /* Number of the frames of the spinning quake logo */
@@ -8180,8 +8180,8 @@ M_Init(void)
 
 	Cmd_AddCommand("playermodels", ListModels_f);
 	RTPreset_Init();   /* rt_preset and rt_ab (TASK195) */
-	Optimize_Init();   /* the settings optimizer's command and cvars (TASK203) */
-	Optimize_SetSpeedShow(M_Menu_GfxSpeed_f);   /* and that of "optimize speed" the presets' page (TASK374) */
+	Optimize_Init();   /* the command "optimize" (TASK374) */
+	Optimize_SetSpeedShow(M_Menu_GfxSpeed_f);   /* its end opens the presets' page */
 
 	Cmd_AddCommand("menu_main", M_Menu_Main_f);
 	Cmd_AddCommand("menu_game", M_Menu_Game_f);

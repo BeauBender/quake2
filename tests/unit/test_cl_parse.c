@@ -590,7 +590,7 @@ TEST(cl_playernum_zero_joins)
 	T_CONSOLE_HAS("level");
 }
 
-/* TASK207: each serverdata parsed counts once. The optimizer tells the old game's frames from its demo's by it. */
+/* TASK207: each serverdata parsed counts once. "optimize speed" tells the old game's frames from its demo's by it. */
 TEST(cl_serverdata_count_goes_up_by_one)
 {
 	int before;

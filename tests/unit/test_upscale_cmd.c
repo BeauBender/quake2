@@ -32,7 +32,7 @@
 #include "../../src/client/cl_upscale_cmd.c"
 #include "../../src/client/header/md5import.h"
 #include "../../src/client/menu/header/vidrules.h"
-#include "../../src/client/menu/header/optsearch.h"
+#include "../../src/client/menu/header/optimize.h"
 #include "stub_client.h"
 
 void CL_ParseDownload(void);
@@ -1654,12 +1654,12 @@ TEST(upscale_sky_plan)
 	}
 }
 
-/* ---- the job seam (AR-08): this run and the settings optimizer (TASK203)
+/* ---- the job seam (AR-08): this run and "optimize speed" (TASK374)
    together, in forked children, on the real CL_Frame and CL_Shutdown ---- */
 
-static int jobs_ticks;   /* the optimizer's ticks: each reads its clock once */
+static int jobs_ticks;   /* optimize.c's ticks: each reads its clock once */
 static int jobs_pos;     /* the files the upscale run had done at the last */
-static int jobs_error;   /* the optimizer's next tick raises an error */
+static int jobs_error;   /* optimize.c's next tick raises an error */
 
 static long long
 jobs_clock(void)
@@ -1697,7 +1697,7 @@ jobs_start(void)
 	Optimize_SetHooks(jobs_play, jobs_exists);
 	Optimize_SetClock(jobs_clock);
 	Optimize_Init();
-	Cmd_ExecuteString("optimize run");
+	Cmd_ExecuteString("optimize speed");
 	upc_cmd("upscale_textures 2 force");
 	T_CHECK(Optimize_Running() && CL_UpscaleRunning());
 	T_EQ_STR(Cvar_VariableString("timedemo"), "1");
@@ -1727,7 +1727,7 @@ jobs_frame(int packet, int render, int ticks, int files)
 	T_EQ_INT(upscale_run.pos, files);
 }
 
-/* a frame ticks the optimizer once, drawn or not, then in a drawn one the
+/* a frame ticks optimize.c once, drawn or not, then in a drawn one the
    upscale run once; an error in one's tick cuts that frame, not the other */
 static void
 jobs_frames_child(void *arg)
@@ -1790,7 +1790,7 @@ jobs_quit_child(void *arg)
 	CL_Shutdown();
 	T_EQ_INT(upscale_run.how, UPSCALE_END_QUIT);
 	T_EQ_INT(Optimize_Running(), 0);
-	T_EQ_STR(Cvar_VariableString("r_rt_ab"), "");   /* no trial on the B side */
+	T_EQ_STR(Cvar_VariableString("r_rt_ab"), "");   /* no known look on the B side */
 	f = fopen(va("%s/config.cfg", FS_Gamedir()), "r");
 	T_CHECK(f != NULL);
 

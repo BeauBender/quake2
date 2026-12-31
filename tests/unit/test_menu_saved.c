@@ -142,7 +142,7 @@ static const char *const tm_no_cvar[] = {
 /* a value for a cvar that the menu's items can move from; any other starts at 1 */
 static const char *const tm_base[][2] = {
 	{"name", "someone"}, {"skin", "male/grunt"}, {"hostname", "a server"}, {"rate", "5000"},
-	{"r_mode", "4"}, {"gl_texturemode", "GL_LINEAR"}, {"optimize_rank", ""}, {"optimize_target", "60"},
+	{"r_mode", "4"}, {"gl_texturemode", "GL_LINEAR"},
 	{"r_rt_sun_angles", "10 20"}, {"r_presentation", "0"}, {"gyro_space", "0"}, {"r_anisotropic", "2"},
 	{"adr0", "10.0.0.1:27910"}, {"adr8", "10.0.0.8:27910"},
 };
@@ -1568,7 +1568,6 @@ static const char *const tm_odd[][2] = {
 	{"name", "a name longer than the field for it is"}, {"hostname", "a host name longer than its field"},
 	{"skin", "nobody/nothing"}, {"hand", "7"}, {"rate", "1234"}, {"r_anisotropic", "5"},
 	{"r_mode", "99"}, {"fov", "91.5"}, {"r_hudscale", "1.25"}, {"r_vsync", "3"}, {"gyro_mode", "9"},
-	{"optimize_rank", "hdr hdr"}, {"optimize_target", "a target longer than its field"},
 	{"adr0", "$rcon_password"}, {"adr8", "a.name.of.a.server.that.is.very.long.example.org:27910"},
 };
 
@@ -1740,6 +1739,51 @@ TEST(menu_text_over_a_servers)
 	tm_leave(&tm_pages[6], false);
 	T_EQ_STR(Cvar_VariableString("adr0"), "rate 10");
 	T_EQ_INT(Cvar_ServerWrote("adr0"), TEXT_LINE);
+	tm_teardown();
+}
+
+/* a text field left alone: the page writes back what it opened with, as whose it was then, whoever has written the cvar
+   while it was open */
+TEST(menu_a_field_left_alone_keeps_its_owner)
+{
+	static const struct { qboolean servers; const char *opened; qboolean by; const char *since, *saved; } rows[] = {
+		{true, "30", false, "45", NULL},
+		{true, "30", true, NULL, NULL},
+		{false, "60", true, "30", "60"},
+		{false, "60", false, "45", "60"},
+	};
+	const tm_page_t *p = &tm_pages[6];
+
+	tm_setup();
+
+	for (size_t i = 0; i < ARRLEN(rows); i++)
+	{
+		const char *saved;
+
+		tm_reset("metal", "0");
+		tm_line(false, "set adr0 1\n");
+		tm_line(rows[i].servers, va("set adr0 %s\n", rows[i].opened));
+		T_REQUIRE(tm_open(p));
+
+		if (rows[i].since)
+		{
+			tm_line(rows[i].by, va("set adr0 %s\n", rows[i].since));
+		}
+
+		tm_leave(p, true);
+		T_EQ_STR(Cvar_VariableString("adr0"), rows[i].opened);
+		saved = tm_saved("adr0", true);
+		T_EQ_STR(saved ? saved : "(no line)", rows[i].saved ? rows[i].saved : "(no line)");
+	}
+
+	/* the running game's comes back as words of both, not as another server's own (FIX456) */
+	tm_reset("metal", "0");
+	tm_game("adr0", "30");
+	T_REQUIRE(tm_open(p));
+	tm_line(false, "set adr0 45\n");
+	tm_leave(p, true);
+	T_EQ_STR(Cvar_VariableString("adr0"), "30");
+	T_EQ_INT(Cvar_ServerWrote("adr0"), TEXT_BOTH);
 	tm_teardown();
 }
 

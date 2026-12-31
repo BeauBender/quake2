@@ -524,16 +524,7 @@ void RTPreset_AB(void);
 const char *RTPreset_Side(void);
 void RTPreset_SetDir(const char *dir);   /* the tests: NULL is <writedir> */
 
-/*
- * The settings optimizer's entry points (TASK203). PublishSet makes the
- * given set (n cvars, each a preset row, with values a preset may hold)
- * the B side, labelled as the preset label, every other row at its value
- * now, and shows B; it writes no tuning cvar, only r_rt_ab. SaveSet saves
- * the tuning cvars with the given set over them as preset name, through
- * the checks of RTPreset_Save, and writes no cvar: 1 saved, 2 saved over
- * a preset of that name, 0 refused. A refusal leaves everything as it
- * was. GetState and SetState keep and put back the B side and A/B state.
- */
+/* GetState and SetState keep and put back the B side and A/B state (optimize.c) */
 #define RTPRESET_MAXROWS 32
 #define RTPRESET_MAXVALUE 64
 typedef struct
@@ -543,130 +534,12 @@ typedef struct
 	char bvals[RTPRESET_MAXROWS][RTPRESET_MAXVALUE];
 } rtpreset_state_t;
 
-int RTPreset_PublishSet(const char *label, const char *const *names, const char *const *vals, int n);
-/* TASK332: rt_preset load of preset name, but only the given set's rows (the optimizer's keep: what B showed of
-   them); the other rows stay as they are. 0, with a line, when the set is refused */
-int RTPreset_LoadSet(const char *name, const char *const *names, const char *const *vals, int n);
-/* row i of the player's settings as the B side starts it: its value, or its default for one that is unset, that a
-   preset may not hold or that a server wrote (FIX454) */
-const char *RTPreset_RowValue(int i);
-int RTPreset_SaveSet(const char *name, const char *const *names, const char *const *vals, int n);
 void RTPreset_GetState(rtpreset_state_t *st);
 void RTPreset_SetState(const rtpreset_state_t *st);
 
-/*
- * The optimizer's result screen (TASK332; docs/plans/settings-optimizer.md,
- * section 5.4). Pure: VidRules_OptimizeText gives its lines from what the
- * last run left (vidoptres_in_t), VidRules_OptimizeChanges the rows the
- * result changes, each "<menu name>: <before> -> <after>", and
- * VidRules_OptimizeChoice greys its four items with their reasons.
- * start_ms is the statistic of the player's own settings (side A, timed
- * after the probe and before the first trial, TASK338), result_ms the
- * result's; <= 0 is none. side is 1 while the result (B) is in use, kept
- * 1 once "keep" made it the player's settings, yours 1 while the player's
- * settings play, trial the trial playing (0 in the probe and while yours
- * is 1) and rounds the most timed trials. VidRules_OptimizeCursor is the
- * item the screen opens on: "go back" when the player's settings meet the
- * target (start_ms at most target_ms, the search's rule), else the first
- * live one.
- */
-typedef enum
-{
-	VIDOPTRES_NONE,
-	VIDOPTRES_RUNNING,
-	VIDOPTRES_MET,
-	VIDOPTRES_NOTMET,
-	VIDOPTRES_FAILED,
-	VIDOPTRES_CANCELLED
-} vidoptres_outcome_t;
-
-typedef enum
-{
-	VIDOPTRES_KEEP,
-	VIDOPTRES_FLIP,
-	VIDOPTRES_CANCEL,
-	VIDOPTRES_BACK,
-	VIDOPTRES_NCHOICES
-} vidoptres_choice_t;
-
-#define VIDOPTRES_LINES 8
-#define VIDOPTRES_LINELEN (VIDRULE_MAXTEXT + 1)
-
-typedef struct
-{
-	int outcome;
-	float target_ms;
-	int stat;
-	float start_ms;
-	float result_ms;
-	int nchanges;
-	int side;
-	int kept;
-	int trial;
-	int yours;
-	int rounds;
-	const char *why;
-	const char *saved;   /* a failed run: the preset its closest result was saved as, NULL for none */
-} vidoptres_in_t;
-
-/* the lines, at most VIDOPTRES_LINES; returns how many */
-int VidRules_OptimizeText(const vidoptres_in_t *in, char lines[VIDOPTRES_LINES][VIDOPTRES_LINELEN]);
-/* the n preset rows whose after differs from before (as numbers where both are, else as text): all of them
-   counted, the first max written */
-int VidRules_OptimizeChanges(const char *const *before, const char *const *after, int n,
-	char lines[][VIDOPTRES_LINELEN], int max);
-const char *VidRules_OptimizeChoiceLabel(int choice);
-vidrule_t VidRules_OptimizeChoice(int choice, const vidoptres_in_t *in);
-int VidRules_OptimizeCursor(const vidoptres_in_t *in);
-
-/*
- * optimize.c's side of the screen. Optimize_FromMenu marks the next
- * optimize run as the menu's: its end, or its refusal, calls the show hook
- * on the next Optimize_Tick (never inside the disconnect that ends the
- * benchmark, which closes every menu). Optimize_View fills in and the
- * preset rows before the run and in the result (n rows, 0 when no run has
- * ended with a result). Optimize_Choose acts on the result: OPEN puts it
- * on B again and compares it with the player's settings as they are now,
- * also where a kept one is no longer what they are (TASK391), KEEP writes the result's own rows as B shows them
- * (RTPreset_LoadSet; every other row stays as it is), FLIP is rt_ab, BACK
- * puts back the B side and A/B state from before the run; each only while
- * the result is on B. 1 when it did something.
- * Optimize_FitFromMenu is Optimize_FromMenu for a run that turns the size of
- * the view alone, whatever optimize_rank says, which stays as it is (TASK379).
- */
-enum
-{
-	OPTCHOICE_OPEN,
-	OPTCHOICE_KEEP,
-	OPTCHOICE_FLIP,
-	OPTCHOICE_BACK
-};
-
-void Optimize_FromMenu(void);
-void Optimize_FitFromMenu(void);
-/* rtpreset.c wrote cvar out of a set or a result: with the video page open it is the player's choice, as a row's is
-   (videomenu.c, MineNote) */
+/* rtpreset.c wrote cvar out of a set: with the video page open it is the player's choice, as a row's is (videomenu.c,
+   MineNote) */
 void VID_MenuSetWritten(const char *cvar);
-/*
- * "optimize speed" (TASK374), the measurement behind VIDGFX_SPEED_CVAR.
- * Optimize_SpeedRefusal: why it cannot run now, in a status line's 40
- * characters, NULL when it can. Optimize_EndsGame: it would end a game.
- * Optimize_SpeedFromMenu and Optimize_SetSpeedShow: as Optimize_FromMenu and
- * Optimize_SetShow. Optimize_StopSpeed: 1 when one was on, which it ended
- * without a result. Optimize_SpeedWhy: why the last gave none, else "".
- */
-#define OPTSPEED_WHYLEN 160
-const char *Optimize_SpeedRefusal(void);
-int Optimize_EndsGame(void);
-void Optimize_SpeedFromMenu(void);
-void Optimize_SetSpeedShow(void (*show)(void));
-int Optimize_StopSpeed(void);
-/* the settings that the measurement lends, by number, and what it gives each; NULL past the last, *value NULL: not lent */
-const char *Optimize_SpeedCvar(int i, const char **value);
-const char *Optimize_SpeedWhy(void);
-void Optimize_SetShow(void (*show)(void));
-int Optimize_View(vidoptres_in_t *in, const char *before[RTPRESET_MAXROWS], const char *after[RTPRESET_MAXROWS]);
-int Optimize_Choose(int choice);
 
 /*
  * The graphics presets (TASK354, TASK374): Performance, Balanced and

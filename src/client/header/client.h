@@ -243,7 +243,7 @@ typedef struct
 } client_state_t;
 
 extern	client_state_t	cl;
-extern int cl_serverdata_count;   /* svc_serverdata messages parsed: each is a new game for the settings optimizer and the loading plaque */
+extern int cl_serverdata_count;   /* svc_serverdata messages parsed: each is a new game for optimize.c and the loading plaque */
 
 /* The draw and clip model of a model index the server sent (an entity's
    modelindex*, the gun's gunindex). Today the byte they are read as keeps
@@ -675,10 +675,8 @@ void M_Draw (void);
 /* TASK331: the menu's upscale progress page is the page drawn (SCR_DrawUpscale then stands aside) */
 qboolean M_UpscalePageShown (void);
 qboolean M_PreviewShown (void);	/* a Video page with the view undimmed beside it (TASK390) */
-/* TASK343: the settings optimizer's in-run text (menu/optdisplay.c), the lines and how many; 0 when no run is on */
-#define M_OPTIMIZE_LINES 8
-#define M_OPTIMIZE_LINELEN 41
-int M_OptimizeText (char lines[M_OPTIMIZE_LINES][M_OPTIMIZE_LINELEN]);
+/* TASK343: what is on the screen while the GPU's speed is measured (menu/optimize.c), at most 40 letters; NULL when it is not */
+const char *M_OptimizeText (void);
 void M_Menu_Main_f (void);
 void M_ForceMenuOff (void);
 void M_LeaveMenus (void);

@@ -34,7 +34,7 @@
 #include "test.h"
 #include "stub_client.h"
 #include "../../src/client/header/upscale.h"
-#include "../../src/client/menu/header/optsearch.h"
+#include "../../src/client/menu/header/optimize.h"
 #include "../../src/client/menu/header/vidrules.h"
 #include "../../src/client/refresh/metal/common/rm_fx_fallback.h"
 #include "../../src/client/refresh/metal/common/rm_pres_table.h"
@@ -8673,7 +8673,7 @@ static const struct { const char *item, *why; vidplat_t only; } gs_no_rows[] = {
 	{ "re-release pak0", "the text for \"import models\"" }, { "import models", "a run" },
 	{ "showing A", "a command, for the side that is drawn" }, { "B is the default", "a command, for side B" },
 	{ "set name", "the text for the commands beside it" }, { "save set", "writes a file" },
-	{ "load set", "a command, whose settings are a file's: vidpage_a_set_and_a_result_and_a_servers_line" },
+	{ "load set", "a command, whose settings are a file's: vidpage_a_set_and_a_servers_line" },
 	{ "set as B", "a command, for side B" },
 };
 static int gs_no_seen[ARRLEN(gs_no_rows)];
@@ -9215,28 +9215,23 @@ TEST(vidpage_go_back_to_and_a_servers_line)
 	gs_video_end();
 }
 
-/* TASK391: "load set" of "Video: advanced", and "keep the result" of the optimizer's, both with the video page under theirs: a
-   server's line that comes after takes none of the values, also one that was a server's number already. A set that a
-   server's line loads is no choice */
-TEST(vidpage_a_set_and_a_result_and_a_servers_line)
+/* TASK391: "load set" of "Video: advanced", with the video page under it: a server's line that comes after takes none of the
+   values, also one that was a server's number already. A set that a server's line loads is no choice */
+TEST(vidpage_a_set_and_a_servers_line)
 {
+	static const char set[] = "set r_rt_ao \"1\"\nset r_rt_sunscale \"0.7\"\nset r_metalfx_scale \"0.5\"\n";
 	static const char *const rows[][2] = { { "r_rt_ao", "1" }, { "r_rt_sunscale", "0.7" }, { "r_metalfx_scale", "0.5" } };
-	const char *names[ARRLEN(rows)], *vals[ARRLEN(rows)];
 	char path[MAX_OSPATH];
 
-	for (size_t i = 0; i < ARRLEN(rows); i++)
-	{
-		names[i] = rows[i][0];
-		vals[i] = rows[i][1];
-	}
 	if (!Cmd_Exists("rt_preset"))
 	{
 		RTPreset_Init();
 	}
-	for (int way = 0; way < 3; way++)
+	RTPreset_SetDir(t_tmpdir());
+	for (int way = 0; way < 2; way++)
 	{
 		gs_walk_open(VIDPLAT_MAC);
-		T_CHECK(RTPreset_SaveSet("gswritten", names, vals, ARRLEN(rows)));
+		t_write_file("presets/rt-gswritten.cfg", set, sizeof(set) - 1);
 		gs_line(true, "set r_rt_sunscale 0.7\n");	/* the number of the set, and no choice of the player's yet */
 		gs_item(GS_ADV, true);
 		gs_menu->draw(gs_menu);
@@ -9246,10 +9241,6 @@ TEST(vidpage_a_set_and_a_result_and_a_servers_line)
 			gs_menu->draw(gs_menu);
 			gs_item("load set", true);
 			gs_frame();
-		}
-		else if (way == 1)
-		{
-			T_CHECK(RTPreset_LoadSet("gswritten", names, vals, ARRLEN(rows)));	/* Optimize_Choose, OPTCHOICE_KEEP */
 		}
 		else
 		{
@@ -9267,10 +9258,10 @@ TEST(vidpage_a_set_and_a_result_and_a_servers_line)
 		}
 		for (size_t i = 0; i < ARRLEN(rows); i++)
 		{
-			const char *const want = (way < 2) ? rows[i][1] : "0.25";
+			const char *const want = !way ? rows[i][1] : "0.25";
 
-			if (strcmp(Cvar_VariableString(rows[i][0]), want) || !Cvar_ServerWrote(rows[i][0]) != (way < 2) ||
-				strcmp(gs_saved(rows[i][0]), (way < 2) ? want : GS_UNSAVED))
+			if (strcmp(Cvar_VariableString(rows[i][0]), want) || !Cvar_ServerWrote(rows[i][0]) != !way ||
+				strcmp(gs_saved(rows[i][0]), !way ? want : GS_UNSAVED))
 			{
 				t_fail(__FILE__, __LINE__, "way %d, %s: want %s, in force %s, writer %d, saved %s", way, rows[i][0], want,
 					Cvar_VariableString(rows[i][0]), Cvar_ServerWrote(rows[i][0]), gs_saved(rows[i][0]));
@@ -9279,6 +9270,7 @@ TEST(vidpage_a_set_and_a_result_and_a_servers_line)
 	}
 	snprintf(path, sizeof(path), "%s/presets/rt-gswritten.cfg", t_tmpdir());
 	remove(path);
+	RTPreset_SetDir(NULL);
 	gs_video_end();
 }
 
@@ -9426,24 +9418,25 @@ TEST(vidpage_the_manual_names_its_rows)
 }
 
 /* FIX541: "save set" and "load set" of "Video: advanced", with a server's value over every setting that a set holds. The
-   player's own values come back over a result that changes them all, and are saved */
+   player's own values come back over another set that changes them all, and are saved */
 TEST(vidpage_save_set_holds_the_own_values_under_a_servers)
 {
-	const char *names[RTPRESET_MAXROWS], *vals[RTPRESET_MAXROWS];
-	char own[RTPRESET_MAXROWS][64], path[MAX_OSPATH];
+	const char *names[RTPRESET_MAXROWS];
+	char own[RTPRESET_MAXROWS][64], path[MAX_OSPATH], other[2048] = "";
 	const int n = VidRules_PresetNum();
 
 	if (!Cmd_Exists("rt_preset"))
 	{
 		RTPreset_Init();
 	}
+	RTPreset_SetDir(t_tmpdir());
 	gs_walk_open(VIDPLAT_MAC);
 	for (int i = 0; i < n; i++)
 	{
 		const char *def;
 
 		names[i] = VidRules_PresetCvar(i, &def);
-		vals[i] = "0.333";
+		Q_strlcat(other, va("set %s \"0.333\"\n", names[i]), sizeof(other));
 		Cvar_Get(names[i], def, CVAR_ARCHIVE);
 		gs_set(false, names[i], (i % 2) ? "0.25" : "0.125");
 		Q_strlcpy(own[i], Cvar_VariableString(names[i]), sizeof(own[i]));
@@ -9455,7 +9448,8 @@ TEST(vidpage_save_set_holds_the_own_values_under_a_servers)
 	gs_menu->draw(gs_menu);
 	gs_item("save set", true);
 	gs_frame();
-	T_CHECK(RTPreset_LoadSet("result", names, vals, n));
+	t_write_file("presets/rt-gsother.cfg", other, strlen(other));
+	T_CHECK(RTPreset_Load("gsother"));
 	gs_menu->draw(gs_menu);
 	gs_item("load set", true);
 	gs_frame();
@@ -9473,6 +9467,9 @@ TEST(vidpage_save_set_holds_the_own_values_under_a_servers)
 	}
 	snprintf(path, sizeof(path), "%s/presets/rt-gsown.cfg", t_tmpdir());
 	remove(path);
+	snprintf(path, sizeof(path), "%s/presets/rt-gsother.cfg", t_tmpdir());
+	remove(path);
+	RTPreset_SetDir(NULL);
 	gs_video_end();
 }
 

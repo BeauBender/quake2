@@ -662,8 +662,8 @@ Cbuf_AddBindingLine(const char *text, int whose, const char *key)
 
 /*
  * Adds the player's own text at the end of the buffer, marked as the
- * player's even while a server line runs: the settings optimizer's own
- * line (FIX436).
+ * player's even while a server line runs: optimize.c's own lines
+ * (FIX436).
  */
 void
 Cbuf_AddPlayerText(const char *text)

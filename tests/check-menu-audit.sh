@@ -536,14 +536,6 @@ vidrules.c|presets are Metal renderer settings|a graphics preset
 vidrules.h|preset=|the first word of the cvar vid_preset_saved
 videomenu.c|B: preset |what the label in r_rt_ab begins with; read, not drawn
 videomenu.c|rt_ab stock\n|a command
-optimize.h|rt resolution hdr upscale denoise presentation|the words of optimize_rank
-optsearch.c|presentation|a word of optimize_rank
-optsearch.c|set by the presentation|the report that the console prints
-optsearch.c|Stock|the report
-optsearch.c|Enhanced|the report
-optsearch.c|presentation: not turned (%s; r_presentation needs a vid_restart)|the report
-optsearch.c| (%s); Stock would let the search try it|the report
-optsearch.c|limit: every ranked setting is at its cheapest; the cost left is the stock raster at this output |the report
 rtpreset.c|// rt preset %s: |the first line of a set's file
 rtpreset.c|preset |the label in r_rt_ab, which the console prints too
 rtpreset.c|stock|the same, and the word of the command rt_ab
