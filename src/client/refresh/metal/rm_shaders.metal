@@ -631,3 +631,55 @@ rm_fragment_ripple(float4 pos [[position]], texture2d<float> src [[texture(0)]],
 
 	return src.sample(s, clamp(at, r.rect.xy + 0.5f, r.rect.xy + r.rect.zw - 0.5f));
 }
+
+/*
+ * TASK416, frame generation (rmb_framegen.m). The world's picture at half
+ * size: the triangle of rm_vertex_alpha over the half-size target, each
+ * pixel the mean of the four it covers (one bilinear sample at their
+ * corner). inv is 1 over the target's size.
+ */
+fragment float4
+rm_fragment_fg_small(float4 pos [[position]], texture2d<float> world [[texture(0)]], constant float2 &inv [[buffer(0)]])
+{
+	constexpr sampler lin(filter::linear, address::clamp_to_edge);
+
+	return float4(world.sample(lin, pos.xy * inv).rgb, 1.0f);
+}
+
+/*
+ * The generated picture, the frame's size. Where the frame differs from
+ * the copy of the world taken before the 2D was drawn, 2D is there, and
+ * the pixel is the frame's own. Elsewhere it is the half-size picture
+ * between the two frames, enlarged, plus the fine detail a half-size
+ * picture cannot hold: the world's copy minus its own half-size copy, both
+ * read half the pixel's motion back, where the thing drawn at this pixel
+ * of the picture between is in this frame (the motion is in pixels of its
+ * own texture and points from this frame to the previous one, so the
+ * picture between is half of it on from this frame).
+ */
+struct rm_fg_join_t
+{
+	float2 inv;       /* 1 over the frame's size */
+	float2 half_mv;   /* 0.5 over the motion texture's size */
+};
+
+fragment float4
+rm_fragment_fg_join(float4 pos [[position]], texture2d<float> frame [[texture(0)]], texture2d<float> world [[texture(1)]],
+		texture2d<float> mid [[texture(2)]], texture2d<float> small [[texture(3)]], texture2d<float> motion [[texture(4)]],
+		constant rm_fg_join_t &u [[buffer(0)]])
+{
+	constexpr sampler lin(filter::linear, address::clamp_to_edge);
+	constexpr sampler nearest(filter::nearest, address::clamp_to_edge);
+	const uint2 p = uint2(pos.xy);
+	const float3 f = frame.read(p).rgb;
+	const float2 uv = pos.xy * u.inv;
+	float2 at;
+
+	if (any(f != world.read(p).rgb))
+	{
+		return float4(f, 1.0f);
+	}
+
+	at = uv - motion.sample(nearest, uv).xy * u.half_mv;
+	return float4(saturate(mid.sample(lin, uv).rgb + world.sample(lin, at).rgb - small.sample(lin, at).rgb), 1.0f);
+}

@@ -1282,6 +1282,7 @@ REFMETAL_OBJS_ := \
 	src/client/refresh/metal/rm_surf.o \
 	src/client/refresh/metal/rm_warp.o \
 	src/client/refresh/metal/rmb_device.o \
+	src/client/refresh/metal/rmb_framegen.o \
 	src/client/refresh/metal/rmb_encode.o \
 	src/client/refresh/metal/rmb_gbuf.o \
 	src/client/refresh/metal/rmb_metalfx.o \

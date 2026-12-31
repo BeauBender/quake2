@@ -263,18 +263,42 @@ RM_FX_Read(void)
 
 		r_metalfx_interp->modified = false;
 
-		/* frame generation is not built yet (TASK111's leftover): it reads 0 on every device for now */
-		fx_interp = rm_fx_interp(asked_v, fx_has & ~RM_FX_HAS_INTERP);
+		/* frame generation (TASK416) where the device has the interpolator: elsewhere it reads 0 */
+		fx_interp = rm_fx_interp(asked_v, fx_has);
 
 		if ((float)fx_interp != asked_v)
 		{
 			RM_FX_Say(asked && rm_fx_fallback_format("r_metalfx_interp", asked, fx_interp,
-					(fx_has & RM_FX_HAS_INTERP) ? "has no frame generation in this build, it reads" :
 					"is not supported on this device, it reads", line, sizeof(line)), line);
 			ri.Cvar_SetValue("r_metalfx_interp", (float)fx_interp);
 			r_metalfx_interp->modified = false;
 		}
 	}
+}
+
+/*
+ * TASK416: r_metalfx_interp is on and display sync is. With display sync
+ * off a frame does not present its own drawable (rmb_device.m, FIX51) and
+ * only every second one is shown (FIX570), so nothing is generated; one
+ * line says so each time that begins.
+ */
+int
+RM_FX_Generates(void)
+{
+	static int said;
+	const int sync = rmb_vsync();
+
+	RM_FX_Read();
+
+	if (!fx_interp || sync)
+	{
+		said = 0;
+		return fx_interp;
+	}
+
+	RM_FX_Say(!said, "ref_metal: r_metalfx_interp 1 generates no picture while display sync is off (r_vsync 0)");
+	said = 1;
+	return 0;
 }
 
 int

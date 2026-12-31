@@ -41,6 +41,9 @@ void RM_FX_Reset(void);
 /* the world views need the MOTION path for the scaler or the interpolator (rm_gb_path's motion) */
 int RM_FX_WantsMotion(void);
 
+/* TASK416: r_metalfx_interp is on and display sync is; with it off, 0 and one line that says why nothing is generated */
+int RM_FX_Generates(void);
+
 /* FIX533: 1 when the picture of the view is taken out of several scenes, by the scaler's history or the denoiser's */
 int RM_FX_Settles(void);
 

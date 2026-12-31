@@ -1463,3 +1463,32 @@ rmb_gbuf_motion(void)
 {
 	return t_motion;
 }
+
+/*
+ * TASK416, frame generation. rmb_gbuf_fg_mark before rmb_gbuf_view_end:
+ * whether that call ends a view that was drawn. rmb_gbuf_fg after it, the
+ * world's picture whole in the frame and no 2D drawn yet: hands the view's
+ * depth and motion to rmb_framegen.m with what the engine asks (on: frame
+ * generation is wanted for this view; cut: it has no previous view to go
+ * between; dt: the game's seconds since that view; the camera's vertical
+ * field of view in degrees and its near and far plane).
+ */
+static int fg_view_open;
+
+void
+rmb_gbuf_fg_mark(void)
+{
+	fg_view_open = pass_kind != RMB_GB_PASS_NONE;
+}
+
+void
+rmb_gbuf_fg(int on, int cut, float dt, float fov, float znear, float zfar)
+{
+	if (fg_view_open)
+	{
+		rmb_fg_ask(on, cut, dt, fov, znear, zfar);
+		rmb_fg_view(t_depth, t_motion);
+	}
+
+	fg_view_open = 0;
+}
