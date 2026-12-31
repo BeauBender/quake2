@@ -598,6 +598,7 @@ static const char *const cvar_playeronly[] = {
 	"rcon_address",       /* FIX454: where rcon sends it without a connection */
 	"vid_gl3_taken",      /* TASK382: at 0 the next start writes the player's settings for Metal again */
 	"vid_gpu_speed",      /* TASK374: the speed measured on this device, by which the presets are picked */
+	"cl_md5_given",       /* TASK422: at 0 the next start switches the re-release's models on again */
 	"allow_download",     /* FIX531: which files of a server's the player takes */
 	"allow_download_maps",
 	"allow_download_models",
@@ -2679,7 +2680,8 @@ Cvar_Reset_f(void)
  * Resets all known cvar (with the exception of `game') to
  * their default values. vid_gl3_taken is no setting but says what has
  * been done (TASK382): at its default, the next start would put the old
- * renderer's values in the place of the defaults again.
+ * renderer's values in the place of the defaults again. So does cl_md5_given
+ * (TASK422), and r_md5 would be on again at the next start.
  */
 static void
 Cvar_ResetAll_f(void)
@@ -2692,7 +2694,8 @@ Cvar_ResetAll_f(void)
 		{
 			continue;
 		}
-		else if ((strcmp(var->name, "game") == 0) || (strcmp(var->name, "vid_gl3_taken") == 0))
+		else if ((strcmp(var->name, "game") == 0) || (strcmp(var->name, "vid_gl3_taken") == 0) ||
+			(strcmp(var->name, "cl_md5_given") == 0))
 		{
 			continue;
 		}

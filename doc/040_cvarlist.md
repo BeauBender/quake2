@@ -1441,7 +1441,13 @@ again on its way to the screen, and the line does not say so.
   is decided by the server's box, which does not change. An import made
   before `import_md5` copied `.md5scale` files draws the hidden parts, and
   the console says once to run it again.
-  Defaults to `0`. Read when a model loads, so a change applies after
+  Defaults to `0`. The first start that finds
+  *rerelease/baseq2/pak0.pak* in the game folder sets it to `1`, over a
+  saved `0` too, but not over one of the command line; it does so once
+  (`cl_md5_given`). With such a folder and any value but `0` each start
+  copies the models that are missing; with `0` none does
+  ([The models of the re-release](020_installation.md#the-models-of-the-re-release)).
+  Read when a model loads, so a change applies after
   `vid_restart` (or on the next map for a model not yet loaded). Saved
   with the configuration.
   In the menu it is "fine models" of "Textures and models".
@@ -1464,6 +1470,14 @@ again on its way to the screen, and the line does not say so.
   most seven eighths of the room, so that the shapes do not change back
   and forth in a crowded view; another map starts afresh. A change applies at the next frame. Defaults to `1`.
   Saved with the configuration.
+
+* **cl_md5_given**: `1` once a start has found the models of the re-release
+  beside the game and switched `r_md5` on (above); `0` (the default) before
+  that. With `1` no start changes `r_md5` again, whatever it is. A start with
+  `-portable` or with a mod looks for nothing and leaves it as it is. Set it
+  to `0` to have it done again at the next start. Saved with the
+  configuration. `resetall` and "reset to defaults" leave it as it is. A
+  server's line may not set it (it is player-only, as `nextserver` is).
 
 * **r_metalfx**: The scaler. `0` (the default) is none. `1` is
   `MTLFXSpatialScaler`, which scales the colour of each frame on its own.
@@ -3099,8 +3113,8 @@ like.
 
 * **reset <cvar>**: Reset the given cvar to its default value.
 
-* **resetall**: Reset all known cvar to their default values, but for `game`
-  and `vid_gl3_taken`.
+* **resetall**: Reset all known cvar to their default values, but for `game`,
+  `vid_gl3_taken` and `cl_md5_given`.
 
 * **toggle <cvar> [val0] [val1]**: Toggle the given cvar between `0` and
   `1`. If the optional arguments `val0` and `val1` are given, the cvar

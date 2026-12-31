@@ -83,6 +83,7 @@ cvar r_gpu
 cvar vid_gl3_taken
 cvar r_hdr_headroom
 cvar vid_gpu_speed
+cvar cl_md5_given
 cvar allow_download
 cvar allow_download_maps
 cvar allow_download_models
@@ -252,7 +253,7 @@ open echo prints the rest of the line
 open exec queues the lines of a file of the search path; a server's own words run only a name that ends in .cfg (Cmd_ExecRefused), and none of the file's lines goes to a server (Cmd_SendRefused)
 open inc raises the number in a cvar
 open reset sets a cvar to its default
-open resetall sets every cvar that can be set, but game, to its default
+open resetall sets every cvar that can be set, but game and two marks of what was done once, to its default
 open set sets a cvar, and its archive, userinfo or serverinfo flag
 open toggle sets a cvar to the other, or the next, of its values
 open vstr queues the value of a cvar
