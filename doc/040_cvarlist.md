@@ -1274,7 +1274,7 @@ every other line of the console is.
   drawn after it and stay as sharp as they are. With `r_hdr 1` the halo is
   added before the tone map; with `r_metalfx` it is made from the scaled
   picture. It works on small pictures, a quarter of the view and down
-  (4.9 MB of memory at 5120x2880). Saved with the configuration; applies
+  (8.6 MB of memory at 5120x2880). Saved with the configuration; applies
   from the next frame.
 
 * The Metal renderer takes over what a player had set for the renderer

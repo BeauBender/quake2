@@ -89,6 +89,7 @@ src/client/input/sdl3.c@IN_TouchEvent@FIX533@-@int w, h; cls.input_time = cls.re
 src/client/refresh/metal/rm_main.c@R_HoldBegin@FIX533@-@if (what == RM_HOLD_SHOW) { rmb_keep_show(); RM_FX_Still(1); }
 src/client/vid/vid.c@VID_CheckChanges@FIX508@#ifndef STATIC_MODULES;#ifdef STATIC_MODULES;#else;#ifdef STATIC_MODULES;#else@cls.disable_screen = false; Cvar_RendererRead(true); VID_MenuRestarted();
 src/client/vid/vid.c@VID_Init@FIX543@#if defined(TARGET_OS_IOS) && TARGET_OS_IOS;#if defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE;#elif defined(TARGET_OS_OSX) && TARGET_OS_OSX@FS_RequireGameData(); ... VID_CheckChanges();
+src/client/refresh/metal/rm_main.c@RI_RenderFrame@TASK425@-@R_WaterRipple(fd); } R_Bloom(fd); if (rm_presentation == RM_PRES_RETRO) { R_RetroFinish(fd); } else if (rmb_hdr_on()) { R_HdrToneMap(fd); } if (hold == RM_HOLD_DRAW) { R_HoldEnd(fd); }
 EOF
 
 # the settings of the player's that the Metal renderer corrects; what else it writes is a report
@@ -446,6 +447,10 @@ hand guard-listed-twice VID_HasRenderer '/\/\/ Check if the renderer libs exists
 hand guard-last-gone VID_HasRenderer '/VID_DEFAULT_RENDERER, sizeof(vid_loaded_renderer));/{n;d;}' "a preprocessor conditional of the row's guard is gone"
 # the window asked before there is a search path to look in
 hand choose-before-search-path FS_ChooseGameData 's/^\tFS_ChooseGameData(VID_OpenedByFinder, VID_AskDataDir);$//;s/^\tFS_BuildGenericSearchPath();$/\tFS_ChooseGameData(VID_OpenedByFinder, VID_AskDataDir); FS_BuildGenericSearchPath();/'
+# the bloom after the tone map, after the kept picture of a menu is taken, and in the 2D layer that the client draws next
+hand bloom-after-tonemap 'R_Bloom(fd)' '/^RI_RenderFrame(/,/^}/{s/^\tR_Bloom(fd);$//;s/^\t\tR_HdrToneMap(fd);$/& R_Bloom(fd);/;}'
+hand bloom-after-hold 'R_Bloom(fd)' '/^RI_RenderFrame(/,/^}/{s/^\tR_Bloom(fd);$//;s/^\t\tR_HoldEnd(fd);$/& R_Bloom(fd);/;}'
+hand bloom-in-2d 'R_Bloom(fd)' '/^RI_RenderFrame(/,/^}/s/^\tR_Bloom(fd);$//;s/^\trmb_pass_2d();$/& R_Bloom(fd);/'
 hand console-result-ignored Con_BackKeep43 's/int keep43 = Con_BackKeep43(/int keep43 = 0; (void)Con_BackKeep43(/'
 
 # accepted PATTERN LINE: LINE put just above the site of the first row that

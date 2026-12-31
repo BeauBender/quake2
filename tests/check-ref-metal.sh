@@ -6353,6 +6353,8 @@ elif ! ASAN_OPTIONS=symbolize=0:abort_on_error=0 "${tmp:?}/rmb_look_probe" "${tm
 elif grep -q '^rmb_look_probe: skipped: ' "${tmp:?}/probe.out"; then
 	[ "${CHECK_REF_METAL_DEVICE_REQUIRE:-0}" != 1 ] || bad "CHECK_REF_METAL_DEVICE_REQUIRE=1 and the look probe found no Metal device"
 	echo "check-ref-metal: the look probe skipped: no Metal device"
+elif ! grep -q '^ref_metal: bloom: .* through a copy$' "${tmp:?}/probe.out"; then
+	bad "the look probe drew no bloom through a copy of the frame"
 else
 	look=$(sed -n 's/^rmb_look_probe: //p' "${tmp:?}/probe.out" | tail -n 1)
 	case $look in *", 0 failed") ;; *) bad "tests/metal/rmb_look_probe.m printed no result line"; look="";; esac

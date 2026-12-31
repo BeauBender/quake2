@@ -24,6 +24,7 @@
 #include <string.h>
 
 #include "header/rmb.h"
+#include "header/rmb_internal.h"
 #include "common/mtl_matrix.h"
 #include "common/mtl_shader_math.h"
 #include "common/mtl_bloom_math.h"
@@ -194,28 +195,97 @@ ripple(float time)
 }
 
 /*
- * r_bloom (TASK425): a square of the grey byte from x and y 28 to 35 on black, with the pass over the rectangle
- * x 0 to w - 1 at strength (0: no pass). The frame is left in px.
+ * r_bloom (TASK425): a rectangle of side x side pixels of the grey byte with its top left corner at the pixel x, y, on
+ * black, with the pass over the columns 0 to w - 1 at strength (0: no pass). The frame is left in px. The first run of
+ * bloom() keeps every frame; the second, whose pass goes through a copy (bloom_copy), is to give the same ones.
  */
+static unsigned char bloom_kept[24][sizeof(px)];
+static int bloom_frames, bloom_copy;
+
 static void
-bloom_frame(int byte, int w, float strength)
+bloom_rect(int x, int y, int side, int byte, int w, float strength)
 {
 	const float grey[4] = { byte / 255.0f, byte / 255.0f, byte / 255.0f, 1 };
-	static const float quad[12] = { -0.125f, -0.125f, 0, 0.125f, -0.125f, 0, 0.125f, 0.125f, 0, -0.125f, 0.125f, 0 };
+	const float x0 = x * 2.0f / SIDE - 1, x1 = (x + side) * 2.0f / SIDE - 1;
+	const float y0 = 1 - y * 2.0f / SIDE, y1 = 1 - (y + side) * 2.0f / SIDE;
+	const float quad[12] = { x0, y1, 0, x1, y1, 0, x1, y0, 0, x0, y0, 0 };
 
 	begin();
 	rmb_pass_3d(0);
 	CHECK(rmb_draw_color(quad, 4, grey, ident, &view, 0));
 	CHECK(rmb_bloom_pass(0, 0, w, SIDE, strength) == (strength > 0));
 	end();
+
+	if (bloom_frames >= (int)(sizeof(bloom_kept) / sizeof(bloom_kept[0])))
+	{
+		CHECK(!"room for the frame");
+		return;
+	}
+
+	if (!bloom_copy)
+	{
+		memcpy(bloom_kept[bloom_frames], px, sizeof(px));
+	}
+	else
+	{
+		CHECK(memcmp(bloom_kept[bloom_frames], px, sizeof(px)) == 0);
+	}
+
+	bloom_frames++;
 }
 
 static void
-bloom(void)
+bloom_frame(int byte, int w, float strength)
+{
+	bloom_rect(28, 28, 8, byte, w, strength);
+}
+
+/*
+ * A white dot of side x side pixels that moves a pixel right and down at a time, through the places it can have in the
+ * blocks of 4 x 4 pixels that the pass averages: it has a halo at each of them, and, seen from the dot, no pixel of
+ * the halo changes by more than step levels from one place to the next (tests/metal/rm_bloom_test.c has the same for
+ * the model of the pass in C, and says why it is not 0).
+ */
+static void
+bloom_moves(int side, int least, int step)
+{
+	static unsigned char last[SIDE][SIDE];
+	int i, x, y;
+
+	for (i = 0; i < 5; i++)
+	{
+		int top = 0, most = 0;
+
+		bloom_rect(30 + i, 30 + i, side, 255, SIDE, mtl_bloom_strength(1));
+		CHECK((at(30 + i, 30 + i, 0) == 255) && (at(29 + i + side, 29 + i + side, 0) == 255));
+
+		for (y = 0; y < SIDE - 5; y++)
+		{
+			for (x = 0; x < SIDE - 5; x++)
+			{
+				const int dot = (x >= 30) && (x < 30 + side) && (y >= 30) && (y < 30 + side);
+				const int l = dot ? 0 : at(x + i, y + i, 0);
+
+				top = (l > top) ? l : top;
+				most = (i && (abs(l - last[y][x]) > most)) ? abs(l - last[y][x]) : most;
+				last[y][x] = l;
+			}
+		}
+
+		CHECK(top >= least);
+		CHECK(most <= step);
+	}
+}
+
+static void
+bloom(int copy)
 {
 	static unsigned char before[sizeof(px)];
 	const int dim = 195;   /* the last byte under the knee's foot (tests/metal/rm_bloom_test.c) */
 	int x, y, falls = 1, outside = 1, even = 1;
+
+	rmb_bloom_fetch_refuse = bloom_copy = copy;
+	bloom_frames = 0;
 
 	/* nothing bright: byte for byte the frame without the pass, at the largest strength too */
 	bloom_frame(dim, SIDE, 0);
@@ -308,6 +378,11 @@ bloom(void)
 	rmb_pass_3d(0);
 	CHECK(rmb_bloom_pass(0, 0, 31, SIDE, 1) == 0);
 	end();
+
+	/* small things: a halo wherever they stand, and none that comes and goes */
+	bloom_moves(1, 6, 5);
+	bloom_moves(2, 16, 8);
+	rmb_bloom_fetch_refuse = 0;
 }
 
 /*
@@ -462,7 +537,8 @@ main(int argc, char **argv)
 		wall(1, -20, 1, 40, 1);   /* a light behind the wall */
 		ripple(0);
 		ripple(3.7f);
-		bloom();
+		bloom(0);
+		bloom(1);   /* the same through a copy of the frame, as on a device that reads no framebuffer */
 		flat(1, 64);
 		flat(1.5f, 96);
 		flat(10, 255);
