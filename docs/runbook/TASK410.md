@@ -131,6 +131,19 @@ the search. Each of them had only the search as its subject:
 - `tests/check-include-edges.sh`: the permissions for `optsearch.c` and `optdisplay.c`. The files are gone. Three other rows name
   `header/optimize.h` in place of `header/optsearch.h`, for the same calls.
 
+## Looked at in the game
+
+A build of `0fddb4827` with `-DYQ2_INPUT_PROBE`, windows of 1280x720 and 640x480, `base1`, Metal, keys by `in_probe`, on a virtual Mac
+without ray tracing and with the spatial scaler alone:
+
+- "MetalFX" has "scaler", "3D resolution" and the line with the sizes, and "Video: advanced" goes from "performance info" to "set as B".
+  Where "fit 3D resolution" and "optimizer..." were there is no gap, and no text is cut off or lies over another.
+- 640x480, started with a `config.cfg` that holds the six settings of the search and a 3D resolution of 0.75, with a set `fitted` in
+  `presets/`: "fitted" typed at "set name" and "load set" chosen made the 3D resolution 0.34, and "MetalFX" showed 436x327 of 1280x960. The
+  picture beside the page followed. `optimize run` and `optimize undo` printed the usage line. After `quit` the six settings were out of
+  `config.cfg`. Of the other lines that it had, only that of the 3D resolution was another one.
+- The effects in that set were not to be seen: a Mac without ray tracing puts them back to 0, as before this card.
+
 ## Limits
 
 - "measure speed" was not run for this card. It needs a GPU that traces rays, and the Mac that this was written on has none. What it does

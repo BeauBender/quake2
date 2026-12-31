@@ -9620,7 +9620,7 @@ TEST(update_a_config_of_the_search_loses_nothing_else)
 					had ? "with" : "without", line);
 			}
 		}
-		T_CHECK(lines > 50);
+		T_CHECK(lines > (int)ARRLEN(gs_searched_config));	/* the file is no empty one: these are in it, and more */
 	}
 	remove(va("%s/gs_run/" T_HOME_FOLDER "/baseq2/config.cfg", t_tmpdir()));
 }
@@ -9689,6 +9689,7 @@ TEST(update_a_result_in_force_stays_and_goes_back)
    stays the server's, and the player's own one stays under it, on each row that one could move */
 TEST(vidpage_a_servers_line_that_closes_it_takes_nothing_back)
 {
+	gs_commands();
 	for (size_t r = 0; r < ARRLEN(gs_page_rows); r++)
 	{
 		const char *const cv = gs_page_rows[r].cvar;
