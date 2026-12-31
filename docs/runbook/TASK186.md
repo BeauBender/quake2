@@ -221,9 +221,9 @@ can be read, and the letters keep their edges. The console at 1280 x 960 can be 
 
 "ray tracing..." has Retro before "off". It writes `r_presentation 2`, says that the renderer restarts as the page is
 left, and leaves the player's switches. Its line is "the game as a 3dfx card of 1999 drew it". It asks for no ray
-tracing and no scaler, and the menu's rule lists it on each platform (`VidRules_LightListed`). On a device that traces no rays the whole row was grey; now
-Retro and "off" can be chosen there, and "effects", "some effects" and "all light" are "(n/a)" with "this device traces
-no rays".
+tracing and no scaler, and the menu's rule lists it on each platform (`VidRules_LightListed`). On a device that traces
+no rays the whole row was grey; now Retro and "off" can be chosen there, and "effects", "some effects" and "all light"
+are "(n/a)" with "this device traces no rays".
 
 What Retro takes over is grey as before, "Retro does this itself": the switches of the page "Ray tracing", the scaler
 and its scale; HDR says "Retro is a 16-bit SDR look".
