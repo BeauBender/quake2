@@ -128,7 +128,10 @@ mtl_pixel_light_add(float l, float add, float gamma)
  * r_water_ripple (TASK382), how far the OpenGL 3.2 renderer moves the point
  * (u, v) of the picture under water: u from the left and v from the bottom,
  * 0 to 1, time in seconds. At most 1/150 of the picture, and nothing at its
- * edges, so no point from outside is needed.
+ * edges, so no point from outside is needed. The 0.00666 and the 2 of
+ * 1 - 2 |u - 1/2| are multiplied out: where the Metal compiler takes a common
+ * constant out of a sum itself, it marks the product as fast even in the
+ * relaxed math mode, so a NaN would be undefined there (FIX571).
  */
 typedef struct
 {
@@ -139,12 +142,12 @@ static inline mtl_ripple_t
 mtl_water_ripple(float u, float v, float time)
 {
 	const float wave = 31.4159265f;   /* five waves over the picture */
-	const float su = 1.0f - ((u < 0.5f) ? 0.5f - u : u - 0.5f) * 2.0f;
-	const float sv = 1.0f - ((v < 0.5f) ? 0.5f - v : v - 0.5f) * 2.0f;
+	const float su = 0.00666f - ((u < 0.5f) ? 0.5f - u : u - 0.5f) * 0.01332f;
+	const float sv = 0.00666f - ((v < 0.5f) ? 0.5f - v : v - 0.5f) * 0.01332f;
 	mtl_ripple_t d;
 
-	d.u = MTL_SIN(2.0f * time + v * wave) * su * 0.00666f;
-	d.v = MTL_SIN(2.0f * time + u * wave) * sv * 0.00666f;
+	d.u = MTL_SIN(2.0f * time + v * wave) * su;
+	d.v = MTL_SIN(2.0f * time + u * wave) * sv;
 	return d;
 }
 
@@ -299,7 +302,7 @@ mtl_bspline_weights(float f)
 
 	w.w0 = m * m * m / 6.0f;
 	w.w1 = (3.0f * f3 - 6.0f * f2 + 4.0f) / 6.0f;
-	w.w2 = (-3.0f * f3 + 3.0f * f2 + 3.0f * f + 1.0f) / 6.0f;
+	w.w2 = 0.5f * (f + f2 - f3) + 1.0f / 6.0f;   /* the common factor taken out by hand, see mtl_water_ripple */
 	w.w3 = f3 / 6.0f;
 	return w;
 }
