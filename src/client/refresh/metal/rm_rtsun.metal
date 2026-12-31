@@ -368,9 +368,10 @@ rm_rtsun_temporal(depth2d<float, access::read> depth [[texture(0)]],
 	const bool inside = (px.x < w) && (px.y < hh);
 
 	/*
-	 * TASK420: the trace in the same pass, as rm_rtsun_trace runs it: the
-	 * pixel's class and ray, its class written, and the light of that
-	 * class, which stands unless the accumulation below gives another.
+	 * TASK420: first the trace of the pixel in this pass
+	 * (rm_rtsun_px_trace): its class and ray, the class written, and the
+	 * light of that class, which stands unless the accumulation below
+	 * gives another.
 	 */
 	const rm_rtsun_px s = rm_rtsun_px_trace(inside, px, depth, normal, mat, lm, v, ias, inst, tmat, ntris);
 	float4 light = float4(0.0f);

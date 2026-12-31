@@ -544,23 +544,6 @@ RM_RTSun_SkyBuild(const model_t *m)
 	sun_sky_have = 1;
 }
 
-/* the span of a leaf's box along the unit axis a: its least and greatest */
-static void
-RM_RTSun_SkySpan(const mleaf_t *l, const float *a, float *lo, float *hi)
-{
-	float c = 0.0f, r = 0.0f;
-	int k;
-
-	for (k = 0; k < 3; k++)
-	{
-		c += 0.5f * (l->minmaxs[k] + l->minmaxs[3 + k]) * a[k];
-		r += 0.5f * (l->minmaxs[3 + k] - l->minmaxs[k]) * (float)fabs(a[k]);
-	}
-
-	*lo = c - r;
-	*hi = c + r;
-}
-
 /* leaf i of m may see the sky: 2, else 1 (Mod_ClusterPVS's row is its own, so the caller holds no other) */
 static byte
 RM_RTSun_SkyAsk(const model_t *m, int i)
@@ -573,7 +556,7 @@ RM_RTSun_SkyAsk(const model_t *m, int i)
 
 		for (k = 0; k < 3; k++)
 		{
-			RM_RTSun_SkySpan(l, sun_sky_axes[k], &lo[k], &hi[k]);
+			rm_rtsun_span(l->minmaxs, sun_sky_axes[k], &lo[k], &hi[k]);
 		}
 
 		for (j = 0; (j < sun_sky_nlist) && !y; j++)
@@ -586,9 +569,7 @@ RM_RTSun_SkyAsk(const model_t *m, int i)
 				continue;
 			}
 
-			/* in the sweep: at least as far toward the sun, and over the leaf on both axes across */
-			y = (fs[5] + SUN_SKY_ROOM >= lo[2]) && (fs[0] - SUN_SKY_ROOM <= hi[0]) && (lo[0] - SUN_SKY_ROOM <= fs[1]) &&
-				(fs[2] - SUN_SKY_ROOM <= hi[1]) && (lo[1] - SUN_SKY_ROOM <= fs[3]);
+			y = rm_rtsun_swept(lo, hi, fs, SUN_SKY_ROOM);
 		}
 
 		return (byte)(y ? 2 : 1);
@@ -645,7 +626,7 @@ RM_RTSun_NoSky(const float *dir)
 		{
 			for (pass = 0; pass < 3; pass++)
 			{
-				RM_RTSun_SkySpan(&m->leafs[sun_sky_list[i]], sun_sky_axes[pass], &sun_sky_span[i][2 * pass],
+				rm_rtsun_span(m->leafs[sun_sky_list[i]].minmaxs, sun_sky_axes[pass], &sun_sky_span[i][2 * pass],
 						&sun_sky_span[i][2 * pass + 1]);
 			}
 		}
