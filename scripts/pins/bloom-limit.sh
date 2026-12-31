@@ -1,22 +1,23 @@
 #!/bin/bash
-# scripts/pins/bloom-limit.sh -- a room with nothing bright in it is the same with the bloom (TASK425).
+# scripts/pins/bloom-limit.sh -- the bloom takes nothing from a frame and stays under its limit (TASK425).
 # bash 3.2; needs python3 (standard library only).
 #
 #   bloom-limit.sh               record the pin scenarios rt-ao-entities and bloom, then compare their frames
 #   bloom-limit.sh <off> <on>    compare two folders of such frames, <off> without the bloom and <on> with it
 #
 # The two scenarios differ in r_bloom alone and are recorded with one seed, so a frame of the one is the frame of
-# the other without and with the bloom. The limit, for each pair of frames:
-#   dim      no pixel of the frame without the bloom is above the byte 195, the last one that spreads nothing
-#            (common/mtl_bloom_math.h): the two frames are the same, byte for byte;
-#   bright   any other frame: no channel of any pixel is darker with the bloom.
-# The status bar counts as part of the frame, so a frame whose only bright pixels are its digits is a bright one.
-# One line a frame that breaks the limit, then a line of counts. Exit status: 0 the limit holds; 1 a frame breaks it,
-# or none was dim, or none of the bright ones had a halo, since the limit was then held to nothing; 2 the usage, a
-# record that failed, or folders that do not fit each other.
+# the other without and with the bloom. For each pixel of each pair of frames:
+#   - no channel is darker with the bloom;
+#   - no channel gains more, in linear light, than 0.6 of what the pixel's brightest channel has below white
+#     (MTL_BLOOM_TOP in common/mtl_bloom_math.h), rounded up to a byte: white stays white, and nothing is washed out.
+# One line a frame that breaks one of them, then a line of counts, with the frames that are the same byte for byte
+# (no light source is in view). Exit status: 0 both hold; 1 a frame breaks one, or no frame has a halo, since both
+# were then held to nothing; 2 the usage, a record that failed, or folders that do not fit each other.
+# That a view without a source does not change at all is held where the sources are known: tests/metal/
+# rmb_look_probe.m and rm_bloom_test.c. A frame here does not say whether it has one.
 #
 # The records are scripts/pins.sh's, with its settings (PINS_BASEDIR, PINS_STORE, PINS_BIN, BENCH_LOCK), a window of
-# 640 x 480, and here by default PINS_SEED 1 and every 3rd frame of the demo (PINS_EVERY), which finds a few dim ones.
+# 640 x 480, and here by default PINS_SEED 1 and every 3rd frame of the demo (PINS_EVERY).
 set -u
 LC_ALL=C; export LC_ALL
 here=$(cd "$(dirname "$0")" && pwd -P)
@@ -34,7 +35,7 @@ case $# in
 		if [ "$s" = bloom ]; then on=$dir; else off=$dir; fi
 	done
 	;;
-*) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+*) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac
 
 # the frames by name, in the order they were captured; the names differ only in the scenario's
@@ -45,11 +46,26 @@ for f in "$off"/*.tga "$on"/*.tga; do
 done
 
 python3 -I - "${frames[@]}" <<'EOF'
+import math
 import os
 import struct
 import sys
 
-DIM = 195
+TOP = 0.6
+
+
+def linear(b):
+    c = b / 255
+    return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+
+
+def byte(v):
+    return 255 * (v * 12.92 if v <= 0.0031308 else 1.055 * v ** (1 / 2.4) - 0.055)
+
+
+LINEAR = [linear(b) for b in range(256)]
+# MOST[m][c]: the most that a channel of the byte c may be with the bloom, in a pixel whose brightest channel is m
+MOST = [[min(255, math.ceil(byte(LINEAR[c] + TOP * (1 - LINEAR[m])))) for c in range(256)] for m in range(256)]
 
 
 def fail(text):
@@ -80,24 +96,27 @@ off, on = paths[:half], paths[half:]
 if len(paths) % 2 or [number(p) for p in off] != [number(p) for p in on]:
     fail('the two folders do not hold the same frames')
 
-dim = halo = broken = 0
+same = halo = broken = 0
 for a, b in zip(off, on):
     wa, ha, ca = tga(a)
     wb, hb, cb = tga(b)
     if (wa, ha) != (wb, hb):
         fail(a + ' and ' + b + ' differ in size')
-    top = max(max(c) for c in ca)
-    differ = [(x, y) for p, q in zip(ca, cb) if p != q for x, y in zip(p, q) if x != y]
-    darker = sum(y < x for x, y in differ)
-    if top <= DIM:
-        dim += 1
-    elif differ:
-        halo += 1
-    if darker or (top <= DIM and differ):
+    if ca == cb:
+        same += 1
+        continue
+    halo += 1
+    darker = over = 0
+    for old, new in zip(zip(*ca), zip(*cb)):
+        if old != new:
+            most = MOST[max(old)]
+            for x, y in zip(old, new):
+                darker += y < x
+                over += y > most[x]
+    if darker or over:
         broken += 1
-        print('%s: its brightest byte is %d; with the bloom %d channels differ, %d of them darker' %
-              (os.path.basename(a), top, len(differ), darker))
-print('bloom-limit: %d frames, %d dim, %d bright and %d of those with a halo; %d break the limit' %
-      (len(off), dim, len(off) - dim, halo, broken))
-sys.exit(0 if dim and halo and not broken else 1)
+        print('%s: %d channels are darker with the bloom, %d brighter than its limit' % (os.path.basename(a), darker, over))
+print('bloom-limit: %d frames, %d with a halo and %d the same byte for byte; %d break the limit' %
+      (len(off), halo, same, broken))
+sys.exit(0 if halo and not broken else 1)
 EOF
