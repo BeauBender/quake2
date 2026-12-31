@@ -72,7 +72,7 @@ itself after 90 s (15 s in the mutants), and the last look at all of them comes 
 - `hangs`, `deaf`: no answer at the first question; `deaf` also ignores each signal that can be ignored.
 - `stuck`: the supervisor's 126. A program that KILL does not end cannot be staged, so the status is put in its place;
   that the program writes to files is read in the other rows.
-- `nofile`: no answer, and the file that says "stopped" cannot be made.
+- `nofile`: no answer, and the file that says "stopped" cannot be made (a folder stands in its place).
 - `fails`, `runs`: one answer and then none, after a check that draws has failed, and while one runs.
 - `stops`: SIGTERM to the gate while a later question is out, to a program that ignores it: status 143, no word of the
   graphics, and the program is ended with the gate and not at its bound (30 s there).
@@ -97,6 +97,7 @@ Other work ran on the host the whole time, so these are times under load, not th
 | The question with the compile, as the gate's first one | 6 | 0.33 to 0.40 | 3 |
 | The question beside `tests/check-ref-metal.sh`, `check-upscale-metalfx.sh` and `check-upscale-vt.sh`, every 3 s | 133 | 0.07 to 0.28, median 0.08 | 4.5 to 5.7 |
 | A stand-in that ignores each signal that can be ignored, with the real bound of 45 s | 1 | 47.1, status 2, and the program gone | not noted |
+| 100 polls of the scheduler beside four checks that only wait, so 1500 are a little over five minutes | 4 | 20 to 22 | 4 |
 
 In most of the 133 runs those checks compiled or did other work; in four of them a program of `rmb_cs_probe.m` ran or was
 built at that moment. So the answer of a chip that is busy for long is not measured.
