@@ -42,15 +42,30 @@ one that is not a number, so such a pixel does what every pixel did before. The 
 its start in a table, and the cells double in size while there are more than 256 on an axis, 1,048,576 in all, or
 4,194,304 entries. One cell holds every light at most, which always fits.
 
+Two things were added after the review. `mtl_rtdir_grid_cell` hands the three converted numbers to
+`mtl_rtdir_grid_index`, which compares them with the grid's counts as integers and gives the cell of every light when one
+is too large: the test for a point that is not a number is a float comparison, which a shader built with
+`-fmetal-math-mode=fast` may be compiled without, and the integer comparison is not. The builder passes over a light
+whose reach ends short of the grid's box before it tries the cells of that light's box one by one: 2048 lights at
+(18192, 18192, 18192) with the largest intensity cost 4.2e9 tries and 2.7 s of a map's load before (the security
+review's measurement), and none now. `rm_rtdir_grid_tested` counts the tries for the test that holds this.
+
 The kernel still applies `mtl_rtdir_reach` and `mtl_rtdir_contrib` to each light it reads, in ascending index, so the
 candidates, their order into the ranking and the counts of `r_rt_stats` are the ones of the loop over all lights. The
 lights of the buffer change only at a map's load; dynamic lights and lightstyles never were in it.
 
 ## Same picture
 
-`scripts/pins.sh` with `PINS_SEED=7`, the build of `origin/main` (40975c151) against this one, `--threshold 0
---bad-threshold 0`: 18 scenarios of `rtprimary-*`, 23 frames each, `failed=0 worst=0 worst_bad=0` in every one.
-`rtprimary-models-md5` was recorded by neither build: the game data of the host draws no MD5 soldier.
+`scripts/pins.sh` with `PINS_SEED=7`, the build of `origin/main` (40975c151) against the lane's, `--threshold 0
+--bad-threshold 0`. All 19 scenarios that set `r_presentation 3` (`rtprimary-*`), 23 frames each, are `failed=0 worst=0
+worst_bad=0`, and every frame is the same file byte for byte (`cmp`):
+
+- 18 of them with the plain game data, the lane at f6dfedeb8 (the kernel with the integer comparison) against the
+  records of main made on 12-30.
+- `rtprimary-models-md5` with the game data that holds the re-release's models, recorded on 12-31 by both builds: each
+  engine log has the line `r_md5: models/monsters/soldier/tris.md2: drawn from its MD5`, which the scenario asks for.
+  `rtprimary-models` was recorded with that data too, as a control, with the same result. The first round had no record
+  of this scenario, because it ran with the plain data, which has no MD5 file.
 
 ## What was tried and left out
 
@@ -70,3 +85,50 @@ Same M6, same demo, one run each, a frame's own time on the graphics chip:
 | 0.5 | 2560x1440 | 39.5 to 40.1 ms | 53.0 to 53.7 ms | 63.8 ms |
 | 0.42 | 2151x1210 | 31.2 ms | 40.8 ms | 48.4 ms |
 | 0.36 | 1844x1037 | 23.0 ms | 30.5 ms | 36.0 ms |
+
+Which of them keeps 30 frames a second: **`r_metalfx_scale 0.36`**, in the sense that 95 % of the frames take 33.3 ms
+or less (30.5 ms in the table; 99 % of the 705 frames of that run are within 33.3 ms, and its median of 23.0 ms is 43
+frames a second). At 0.42 only the median is under 33.3 ms: a third of its frames take longer, so it averages 32.7
+frames a second and does not keep 30. The picture for the owner is of that same setting,
+`pictures/compare-0.5-left-0.36-right.png` in the card's folder of artifacts: one view of `base1` at 5120x2880, 0.5 on
+the left and 0.36 on the right (`small-compare.png` is the same at a quarter of the size).
+
+This is said for demo1 only. On demo2 (the level `waste2`, with many more lights in reach of a pixel) the look is
+slower: 19.45 frames a second at 0.5 on the same Mac, so no size named here keeps 30 there. TASK421 (#1795) follows
+that.
+
+## Enhanced and stock: not measured
+
+The card asks that Enhanced (`r_presentation 1`) and the stock look are not slower, by `bench.sh drift`. No store held a
+baseline of `preset-5k-enhanced-1` or `preset-5k-stock` at 40975c151, so on 12-31 the first was measured there with
+`bench.sh baseline put`, to be followed by the lane's commit, `drift` and `compare` (the script `time-rework.sh` in the
+card's folder of artifacts does all of it for both cases in one hold of the screen). Two sets of three runs at
+40975c151 were refused by the bench and not stored: each run was `not quiet (quiet.reason=gate,gpu.before,gpu.after)`,
+because a virtual machine on the same Mac kept the graphics chip busy before and after every run. The run was stopped
+there. So there is no number, and the card's line is open. What the change can do to these looks is known from the
+code alone: the grid is built once, when a map's lights are uploaded, and only the kernels of the Ray traced look's
+direct light read it.
+
+## What each line of the card rests on
+
+1. *At most 60 ms a frame at 0.5.* `bench.sh baseline put` of `scripts/bench/cases/preset-5k-raytraced-0.5.case`, three
+   runs a side: 9.4, 9.5 and 9.5 frames a second at 40975c151, 25.1 in each run at 47cc1e739. The bench's figure is a
+   run's mean rate, so the line's number is the median of three runs' means, 39.8 ms a frame against 105. The median
+   over the frames of one run, 39.5 to 40.1 ms, is from the measuring build's frame log and is not the bench's. The
+   commit measured is not the lane's last: after it the cell's index gained one integer comparison a pixel
+   (f6dfedeb8), which was not timed again, since the virtual machine above made every run not quiet.
+2. *A setting that keeps 30.* The section above: one run each, from the frame log of the measuring build
+   (`metal_frame_log`, a tool that does not land).
+3. *The same pictures in every pin.* The section "Same picture": 19 of 19 scenarios at f6dfedeb8.
+4. *665 lights more that reach nothing cost at most 1 ms.* One run with them and two without, of a measuring build
+   whose cvar `metal_far_lights` adds such lights and is not part of this change: `rm_rtdir_trace` 26.8 ms a frame with
+   them, 26.9 and 26.9 without, and 25.0 frames a second against 25.0 and 24.9. In the tree, `test_grid` adds one far
+   light to 700 and holds that every cell's list is unchanged, and builds the grid for 2048 lights whose reach misses
+   it without trying a cell; neither is a time.
+5. *The NaN guards under any math mode.* The change sets no build flag, so the shaders are built as on main (safe
+   math), and the guards' own cases are those of `tests/check-ref-metal.sh`. The one guard this change adds is held
+   twice, by a float comparison and by integers (`mtl_rtdir_grid_index`), the second in case the first is compiled
+   away; `test_grid` runs the integer part on every combination of small, edge and wild words.
+6. *Enhanced and stock not slower.* Open: the section above.
+7. *`scripts/test.sh` green.* Not run by the lane; the gate is the orchestrator's.
+
