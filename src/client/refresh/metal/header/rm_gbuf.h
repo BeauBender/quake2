@@ -321,9 +321,11 @@ int rmb_gbuf_view_begin(int path, int rw, int rh, int stencil, const float *clea
  * written, blended by the fragment's alpha. 0 when nothing was drawn:
  * no raster is open, no vertex, a count that is no triangles, a texture
  * missing, a pipeline that cannot be made (said once) or no room in the
- * frame ring.
+ * frame ring. rmb_marks.m.
  */
 int rmb_gbuf_marks(const void *verts, unsigned long nv, int tex, int smp, const float *mvp, const rm_viewport_t *vp);
+/* frees the marks' pipelines (the renderer's shutdown, before the device goes) */
+void rmb_marks_close(void);
 
 /* GBUFFER: ends the raster, resolves into the view's colour target (r: the world's lightmap environment), opens the forward pass */
 int rmb_gbuf_resolve(const rm_gb_resolve_t *r);

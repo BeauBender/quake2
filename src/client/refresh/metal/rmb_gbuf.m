@@ -43,7 +43,6 @@
 #include "common/mtl_shader_math.h"
 #include "common/mtl_rts_math.h"   /* mtl_rts_gb_tag: the surface attachment's names (TASK131) */
 #include "common/mtl_iq_math.h"    /* TASK110 slice 3a: the forward marks of the region view */
-#include "header/rm_marks.h"       /* TASK427: the shot marks' vertex */
 #include "header/rm_metalfx.h"
 #include "header/rmb_internal.h"
 
@@ -68,8 +67,6 @@ static int t_region;   /* TASK110 slice 3a: t_stencil is readable, for the regio
 
 /* the pipelines, made at the first view that needs them; failed once, never again in the session */
 static id<MTLRenderPipelineState> gb_pipes[RM_PIPE_3D_COUNT], mv_pipes[RM_PIPE_3D_COUNT], resolve_pipe, blit_pipe;
-static id<MTLRenderPipelineState> mark_pipes[2];   /* TASK427: the shot marks in the raster, without and with its surface */
-static int mark_pipes_state;                        /* 0 not asked for, 1 made, -1 refused */
 static id<MTLRenderPipelineState> show_mv_pipe, show_gb_pipe;   /* r_rt_gbuffer_show's */
 static int show_what;
 /*
@@ -523,9 +520,6 @@ rmb_gbuf_free_pipes(void)
 
 	rmb_gbuf_state(&resolve_pipe, nil);
 	rmb_gbuf_state(&blit_pipe, nil);
-	rmb_gbuf_state(&mark_pipes[0], nil);
-	rmb_gbuf_state(&mark_pipes[1], nil);
-	mark_pipes_state = 0;
 	rmb_gbuf_state(&show_mv_pipe, nil);
 	rmb_gbuf_state(&show_gb_pipe, nil);
 	rmb_gbuf_state(&show_rg_pipe, nil);
@@ -865,111 +859,12 @@ rmb_gbuf_view_begin(int path, int rw, int rh, int stencil, const float *clear_rg
 	return ok;
 }
 
-/*
- * TASK427: the shot marks' pipeline in the raster (surf: with the surface
- * attachment): only the albedo's colour is written, the fragment's over
- * the wall's by its alpha; the albedo's alpha and every other attachment
- * stay as the raster wrote them.
- */
-static id<MTLRenderPipelineState>
-rmb_gbuf_new_mark(int surf, NSError **e)
+/* TASK427 (rmb_marks.m): the raster's encoder while its pass is open, with *surf 1 when it has the surface attachment; nil outside it */
+id<MTLRenderCommandEncoder>
+rmb_gbuf_raster_enc(int *surf)
 {
-	MTLRenderPipelineDescriptor *d = [MTLRenderPipelineDescriptor new];
-	int i;
-
-	d.vertexFunction = [rmb_library() newFunctionWithName:@"rm_vertex_mark"];
-	d.fragmentFunction = [rmb_library() newFunctionWithName:@"rm_fragment_mark"];
-
-	if (!d.vertexFunction || !d.fragmentFunction)
-	{
-		return nil;
-	}
-
-	rmb_gbuf_raster_formats(d, surf);
-
-	for (i = 0; i < 6; i++)
-	{
-		d.colorAttachments[i].writeMask = MTLColorWriteMaskNone;
-	}
-
-	d.colorAttachments[0].writeMask = MTLColorWriteMaskRed | MTLColorWriteMaskGreen | MTLColorWriteMaskBlue;
-	d.colorAttachments[0].blendingEnabled = YES;
-	d.colorAttachments[0].rgbBlendOperation = MTLBlendOperationAdd;
-	d.colorAttachments[0].sourceRGBBlendFactor = MTLBlendFactorSourceAlpha;
-	d.colorAttachments[0].destinationRGBBlendFactor = MTLBlendFactorOneMinusSourceAlpha;
-	d.colorAttachments[0].alphaBlendOperation = MTLBlendOperationAdd;
-	d.colorAttachments[0].sourceAlphaBlendFactor = MTLBlendFactorZero;
-	d.colorAttachments[0].destinationAlphaBlendFactor = MTLBlendFactorOne;
-	return rmb_new_render_pipe(d, e);
-}
-
-_Static_assert(sizeof(rm_mark_vert_t) == 32, "rm_marks.metal's rm_mark_vert is 32 bytes");
-
-int
-rmb_gbuf_marks(const void *verts, unsigned long nv, int tex, int smp, const float *mvp, const rm_viewport_t *vp)
-{
-	id<MTLRenderCommandEncoder> enc = raster_enc;
-
-	if ((pass_kind != RMB_GB_PASS_RASTER) || !enc || !verts || !nv || (nv % 3) || !mvp || !vp ||
-		(nv > (unsigned long)RM_MARK_MAX * RM_MARK_VERTS))
-	{
-		return 0;
-	}
-
-	@autoreleasepool
-	{
-		id<MTLTexture> t = rmb_texture_for_draw(tex);
-		id<MTLSamplerState> ss = rmb_sampler(smp);
-		id<MTLDepthStencilState> ds = rmb_depth_state(RMB_DS_LEQUAL);
-		__strong id<MTLBuffer> buf = nil;
-		size_t ofs = 0;
-		void *p;
-
-		if (!mark_pipes_state)
-		{
-			NSError *e = nil;
-
-			rmb_gbuf_state(&mark_pipes[0], rmb_gbuf_new_mark(0, &e));
-			rmb_gbuf_state(&mark_pipes[1], mark_pipes[0] ? rmb_gbuf_new_mark(1, &e) : nil);
-			mark_pipes_state = (mark_pipes[0] && mark_pipes[1]) ? 1 : -1;
-
-			if (mark_pipes_state < 0)
-			{
-				NSLog(@"ref_metal: cannot build the shot marks' pipelines, so none is drawn%s%@", e ? ": " : "",
-						e ? e.localizedDescription : @"");
-			}
-		}
-
-		if ((mark_pipes_state < 0) || !t || !ss || !ds || !rmb_fmt_bind(enc, mark_pipes[view_surf ? 1 : 0]))
-		{
-			rmb_counts.draw_skips++;
-			return 0;
-		}
-
-		p = rmb_frame_ring_take((size_t)nv * sizeof(rm_mark_vert_t), &buf, &ofs);
-
-		if (!p)
-		{
-			rmb_counts.draw_skips++;
-			return 0;
-		}
-
-		memcpy(p, verts, (size_t)nv * sizeof(rm_mark_vert_t));
-		[enc setDepthStencilState:ds];
-		/* towards the eye: the triangles lie RM_MARK_LIFT in front of their faces, and a slope gets more */
-		[enc setDepthBias:-1.0f slopeScale:-1.0f clamp:0.0f];
-		[enc setCullMode:MTLCullModeNone];
-		[enc setViewport:(MTLViewport){ vp->x, vp->y, vp->w, vp->h, vp->znear, vp->zfar }];
-		[enc setVertexBuffer:buf offset:ofs atIndex:0];
-		[enc setVertexBytes:mvp length:16 * sizeof(float) atIndex:1];
-		[enc setFragmentTexture:t atIndex:0];
-		[enc setFragmentSamplerState:ss atIndex:0];
-		[enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:(NSUInteger)nv];
-		[enc setDepthBias:0.0f slopeScale:0.0f clamp:0.0f];
-		rmb_counts.draws++;
-	}
-
-	return 1;
+	*surf = view_surf;
+	return (pass_kind == RMB_GB_PASS_RASTER) ? raster_enc : nil;
 }
 
 /* a split (rmb_encode_split) reopens the pass that was open, every attachment loaded */

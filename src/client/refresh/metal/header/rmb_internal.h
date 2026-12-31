@@ -86,6 +86,8 @@ void *rmb_frame_ring_take(size_t n, __strong id<MTLBuffer> *buf, size_t *ofs);
 /* ---- rmb_gbuf.m (TASK54, TASK162): the passes of a MOTION or GBUFFER view, their draws' pipelines and bindings ---- */
 
 void rmb_gbuf_raster_formats(MTLRenderPipelineDescriptor *d, int surf);
+/* TASK427 (rmb_marks.m): the raster's encoder while its pass is open, *surf its surface attachment; nil outside it */
+id<MTLRenderCommandEncoder> rmb_gbuf_raster_enc(int *surf);
 int rmb_gbuf_reopen(void);
 id<MTLRenderPipelineState> rmb_gbuf_pipe3d(int pipe);
 void rmb_gbuf_bind_motion(id<MTLRenderCommandEncoder> enc, const float *mvp, const rm_viewport_t *vp);

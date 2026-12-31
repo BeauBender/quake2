@@ -175,6 +175,7 @@ RM_Marks_Shutdown(void)
 {
 	ri.Cmd_RemoveCommand("r_mark");
 	rm_marks_clear(&marks);
+	rmb_marks_close();
 
 	if (mark_tex)
 	{

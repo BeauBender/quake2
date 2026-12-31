@@ -8714,6 +8714,7 @@ say_want='rm_draw.c 5
 rm_fxscene.c 1
 rm_image.c 7
 rm_main.c 34
+rm_marksscene.c 1
 rm_md5.c 2
 rm_misc.c 4
 rm_model.c 6
