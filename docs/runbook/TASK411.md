@@ -178,11 +178,12 @@ of the M6's, so a new number in the table does not make them wrong. At another s
 | A speed of the version before counts until a look was timed | `gfxtimed_a_speed_of_the_version_before` |
 | The program's end in the first three rounds: `config.cfg` has the player's settings, and the times | `gfxtimed_quit_in_the_middle` |
 
-Then 52 faults were put into a copy of the code, one at a time, and each was refused by at least one of the tests `gfxrounds_*`, `optimize_*` and
+Then 65 faults were put into a copy of the code, one at a time, and each was refused by at least one of the tests `gfxrounds_*`, `optimize_*` and
 `gfxtimed_*`. Among them: Ray traced taken as it was read, no clock, the way back not counted, a game written over by the next round, the older times
 lost, a server's line that saves, an end of the program that saves nothing or keeps what was lent, another size not looked at, own settings or a
-server's size taken for a preset in use, HDR turned on or off by a change, a Ray traced look that stays or goes by a guess, earlier times that always
-stand, and "go back to" that forgets nothing or writes over what the player has set since.
+server's size taken for a preset in use, HDR turned on or off by a change, or forgotten in the save, a Ray traced look that stays or goes by a guess, earlier
+times that are dropped or count as they were on a slower device, a setting of Ray traced's rays that is not held, and "go back to" that forgets nothing or
+writes over what the player has set since.
 
 ## Ray traced given up by what is expected
 
