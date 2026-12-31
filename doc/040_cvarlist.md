@@ -1492,9 +1492,20 @@ again on its way to the screen, and the line does not say so.
   In the menu it applies at once.
 
 * **r_metalfx_interp**: Frame generation with `MTLFXFrameInterpolator`,
-  a development option. Frame generation is not built yet: on every GPU
-  `1` is set back to `0` with a line in the console (on a GPU without the
-  interpolator the line says so). Defaults to `0`. Saved with the configuration.
+  a development option. With `1`, a frame whose world view fills the
+  window also shows a generated picture, the one between the frame before
+  and itself, half a frame before its own: a look that draws 30 frames a
+  second is seen at 60. The frame's own picture comes that half frame
+  later than without it. Text, the status bar, the crosshair and menus
+  are never generated: they are the frame's own on both pictures. The
+  generated picture is made at half the window's size each way and
+  enlarged, with the fine detail of the frame put back. Nothing is
+  generated with display sync off (`r_vsync 0`; one line in the console
+  says so), under `r_hdr 1`, for the first frame after
+  a map load, a teleport or a pause, for a frame longer than a tenth of a
+  second, or while the GPU draws a frame within one refresh of the
+  display. On a GPU without the interpolator `1` is set back to `0` with
+  a line in the console. Defaults to `0`. Saved with the configuration.
   The menu has no row for it.
 
 * **r_gpu**: Read only, set by the Metal renderer when it starts: the

@@ -53,6 +53,8 @@
 #     menu's player model,
 #     tests/metal/rm_extents_test.c, the size of a face's light map
 #     (rm_model.c's Mod_CalcSurfaceExtents over files/surfbounds.h, FIX475),
+#     tests/metal/rm_fgpace_test.c, the pace of frame generation
+#     (header/rm_fgpace.h, TASK416),
 #     tests/metal/rm_fxmap_test.c, the scaler made at the end of a map's
 #     registration (FIX234, FIX245, FIX519): the real text of
 #     RM_FX_MapLoaded, of RM_Effect, RM_PresBelow and RM_PresFirstView
@@ -5469,6 +5471,22 @@ else
 	case $ext in *", 0 failed") ;; *) bad "tests/metal/rm_extents_test.c printed no result line"; ext="";; esac
 fi
 seg 5.66 "; light map sizes ${ext:-host test}"
+
+# the pace of frame generation (TASK416): tests/metal/rm_fgpace_test.c walks header/rm_fgpace.h over sequences of frame
+# times (even, falling, rising, one long frame, a pause, a cut, a game that fills the display by itself)
+fgp=""
+# shellcheck disable=SC2086 # flags is a word list
+if ! cco $flags -o "${tmp:?}/rm_fgpace_test" tests/metal/rm_fgpace_test.c -lm > "${tmp:?}/cc.out" 2>&1; then
+	cat "${tmp:?}/cc.out"
+	bad "tests/metal/rm_fgpace_test.c does not compile"
+elif ! UBSAN_OPTIONS=print_stacktrace=1 "${tmp:?}/rm_fgpace_test" > "${tmp:?}/out" 2>&1; then
+	cat "${tmp:?}/out"
+	bad "tests/metal/rm_fgpace_test.c failed"
+else
+	fgp=$(tail -n 1 "${tmp:?}/out" | sed 's/^rm_fgpace_test: //')
+	case $fgp in *", 0 failed") ;; *) bad "tests/metal/rm_fgpace_test.c printed no result line"; fgp="";; esac
+fi
+seg 5.661 "; frame generation pace ${fgp:-host test}"
 
 # (f) the colour-space probe. probe_run <dir with rmb_device.m or empty> <exe>: builds
 # tests/metal/rmb_cs_probe.m, which includes rmb_device.m (found in <dir> first, else in
