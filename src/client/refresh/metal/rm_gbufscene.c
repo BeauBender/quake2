@@ -209,6 +209,11 @@ RM_GB_Begin(rm_view_t *view, int stencil, const float *clear_rgba)
 		extern void rmb_fg_dump_meta(double time, const float *world, const float *proj, float jx, float jy);
 
 		rmb_fg_dump_meta((double)r_newrefdef.time, view->world, proj_u, jitter[0], jitter[1]);   /* MEASURING ONLY */
+		{
+			extern double rmb_fg_shot_time;
+
+			rmb_fg_shot_time = (double)r_newrefdef.time;   /* MEASURING ONLY */
+		}
 	}
 
 	/* this frame's history, matched to the previous one */

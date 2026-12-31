@@ -482,6 +482,60 @@ rmb_fg_view(id<MTLTexture> depth, id<MTLTexture> motion)
 	}
 }
 
+/* MEASURING ONLY (TASK416): MTL_FG_SHOT=<dir> MTL_FG_SHOT_AT=<game times> writes a frame's two pictures as they go to the display */
+double rmb_fg_shot_time;
+
+static void
+fg_shot(id<MTLCommandQueue> queue, id<MTLTexture> t, double time, const char *what)
+{
+	const NSUInteger w = t.width, h = t.height;
+	id<MTLBuffer> b = [t.device newBufferWithLength:w * h * 4 options:MTLResourceStorageModeShared];
+	id<MTLCommandBuffer> c = [queue commandBuffer];
+	id<MTLBlitCommandEncoder> e = [c blitCommandEncoder];
+	char name[1024];
+	FILE *f;
+
+	[e copyFromTexture:t sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(0, 0, 0) sourceSize:MTLSizeMake(w, h, 1)
+			toBuffer:b destinationOffset:0 destinationBytesPerRow:w * 4 destinationBytesPerImage:w * h * 4];
+	[e endEncoding];
+	[c commit];
+	[c waitUntilCompleted];
+	snprintf(name, sizeof(name), "%s/t%07.3f-%s-%lux%lu.bgra", getenv("MTL_FG_SHOT"), time, what, (unsigned long)w, (unsigned long)h);
+
+	if ((f = fopen(name, "wb")) != NULL)
+	{
+		fwrite(b.contents, 1, w * h * 4, f);
+		fclose(f);
+	}
+}
+
+static int
+fg_shot_due(void)
+{
+	static double at[32];
+	static int n = -1, next;
+
+	if (n < 0)
+	{
+		const char *e = getenv("MTL_FG_SHOT") ? getenv("MTL_FG_SHOT_AT") : NULL;
+
+		for (n = 0; e && *e && (n < 32); n++)
+		{
+			at[n] = atof(e);
+			e = strchr(e, ',');
+			e = e ? e + 1 : NULL;
+		}
+	}
+
+	if ((next < n) && (rmb_fg_shot_time >= at[next]))
+	{
+		next++;
+		return 1;
+	}
+
+	return 0;
+}
+
 /* the generated picture into dst, one pass of cmd */
 static void
 rmb_fg_join(id<MTLCommandBuffer> cmd, id<MTLTexture> frame, id<MTLTexture> dst)
@@ -569,6 +623,8 @@ rmb_fg_present(id<MTLCommandBuffer> cmd, id<MTLTexture> frame)
 	}
 
 	const int fl_i = rmb_fl_index();   /* MEASURING ONLY */
+	const int shot = pg && fg_shot_due();   /* MEASURING ONLY */
+	const double shot_time = rmb_fg_shot_time;
 
 	done = dispatch_semaphore_create(0);
 	slots = fg_slots;
@@ -590,6 +646,12 @@ rmb_fg_present(id<MTLCommandBuffer> cmd, id<MTLTexture> frame)
 
 			/* a frame still on the GPU at the bound is not presented */
 			const int drawn = dispatch_semaphore_wait(done, rmb_deadline(RMB_FG_WAIT_MS)) == 0;
+
+			if (drawn && shot)   /* MEASURING ONLY */
+			{
+				fg_shot(queue, pg, shot_time, "gen");
+				fg_shot(queue, pt, shot_time, "true");
+			}
 
 			for (i = 0; i < 2; i++)
 			{
