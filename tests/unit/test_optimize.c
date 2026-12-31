@@ -1631,6 +1631,10 @@ TEST(optimize_speed_leaves_the_players_connection)
 		Cbuf_Execute();
 		T_EQ_INT(Optimize_Running(), 0);
 		T_EQ_INT(speed_drops, rows[i].drops);
+		/* before a frame of it was drawn: nothing was timed, nothing is saved, and this is the reason that is kept */
+		T_EQ_STR(Cvar_VariableString(VIDGFX_SPEED_CVAR), "");
+		T_EQ_STR(Optimize_SpeedLast()->why, "the demo ended");
+		T_EQ_INT(Optimize_SpeedLast()->timed, 0);
 		SpeedRestore();
 	}
 }
@@ -1674,19 +1678,34 @@ TEST(optimize_the_words_of_the_search_are_gone)
 	SpeedRestore();
 }
 
-/* what the screen says while it measures, two lines in a phone's 40 letters, and at no other time */
+/* what the screen says while it measures, and at no other time: the round, and under it how to stop it, "a tap" where the
+   row's help line says it too. In each round and on each platform both lines fit where SCR_DrawOptimize draws them on the
+   narrowest picture, 320 wide: letters of 8 from 8 on */
 TEST(optimize_speed_says_how_to_stop_it)
 {
+	const vidplat_t built = VidRules_Platform();
+
 	SpeedFresh("0", ca_active, false);
 	T_CHECK(!M_OptimizeText(0) && !M_OptimizeText(1));
 	Cmd_ExecuteString("optimize speed");
 	OPT_REQUIRE(Optimize_Running());
-	T_EQ_STR(M_OptimizeText(0), "measuring, round 1 of 4 at most");
-	T_EQ_STR(M_OptimizeText(1), "Esc keeps what is done");
-	T_CHECK(!M_OptimizeText(2) && !M_OptimizeText(-1));
-	SpeedGo(TWO_ROUNDS, 8333, 2, IN_LOAD);
-	T_EQ_STR(M_OptimizeText(0), "measuring, round 2 of 4 at most");
-	T_CHECK(strlen(M_OptimizeText(0)) <= 40 && strlen(M_OptimizeText(1)) <= 40);
+	for (int r = 1; r <= GFXROUNDS_MOST; r++)
+	{
+		SpeedGo(FOUR_ROUNDS, 8333, r, IN_LOAD);
+		OPT_REQUIRE(Optimize_Running() && plays == r);
+		for (int p = 0; p < VIDPLAT_COUNT; p++)
+		{
+			VidRules_SetPlatform((vidplat_t)p);
+			T_EQ_STR(M_OptimizeText(0), va("measuring, round %d of 4 at most", r));
+			T_EQ_STR(M_OptimizeText(1), (p == VIDPLAT_MAC) ? "Esc or menu stops it" : "a tap or menu stops it");
+			T_CHECK(!M_OptimizeText(2) && !M_OptimizeText(-1));
+			for (int line = 0; line < 2; line++)
+			{
+				T_CHECK(8 + 8 * strlen(M_OptimizeText(line)) <= 320);
+			}
+		}
+		VidRules_SetPlatform(built);
+	}
 	Optimize_StopSpeed();
 	T_CHECK(!M_OptimizeText(0) && !M_OptimizeText(1));
 	SpeedRestore();

@@ -2741,8 +2741,10 @@ is.
 * **metal_presented**: The frames the Metal renderer has presented since
   it started (those without a drawable left out), written by the
   renderer at the end of each frame only while `optimize_state` is not
-  `0`. A count that falls says that the renderer started again, and the
-  measurement ends. Not saved, and it means nothing outside a measurement.
+  `0`. A count that falls after the first frame of a round was drawn says
+  that the renderer started again in the middle of the measurement, which
+  then ends, and only the rounds before it count. Not saved, and it means
+  nothing outside a measurement.
 
 * **optimize_demo**: The demo that `optimize speed` plays, once for each round, a file under
   `demos/`. `demo1.dm2` (the default) is the stock demo. Of a demo recorded

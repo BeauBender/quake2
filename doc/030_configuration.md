@@ -148,9 +148,10 @@ An older version could search for settings by itself ("optimizer..." and "fit
 graphics preset, and "measure speed" to fit it to your GPU.
 
 Your settings and your sets are kept. What you play with stays as it is, also
-what came from such a search. The sets that it saved are still there: type
+what came from such a search. The sets that it saved are still there. On the page
+"Video: advanced", type the name of one under "set name" and choose "load set":
 `optimized`, `fitted` (from "fit 3D resolution"), `before-optimize` or the name that
-you gave it under "set name", and choose "load set".
+you gave it.
 `before-optimize` holds your values from before the last search. The search's own
 settings (your ranking and your target among them) do nothing any more, and are
 not saved again.

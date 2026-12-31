@@ -75,7 +75,7 @@ are read from `vidrules.c` (`VidRules_GfxLook`, `VidRules_GfxTime`).
 | --- | --- |
 | before | `speed guessed; up to 40 s, Esc stops`, or `measured; again: up to 40 s, Esc stops`; on a touch screen `a tap stops` |
 | after the first select | `plays a demo, up to 40 s: select again`, or `ENDS the game, up to 40 s: select again` |
-| in a round | `measuring, round 2 of 4 at most`, and under it `Esc keeps what is done`; on a touch screen `a tap keeps what is done` |
+| in a round | `measuring, round 2 of 4 at most`, and under it `Esc or menu stops it` on a Mac and `a tap or menu stops it` elsewhere |
 | after it, also where the 40 seconds or the demo were over first | `measured; Quality looks better now`, `measured; Quality is lighter now`, or `3 looks timed; nothing changed` |
 | after a stop | `stopped; Quality is lighter now`, or `stopped; what was timed counts` |
 | no round had a result | `no result, nothing changed; try again` |

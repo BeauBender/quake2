@@ -199,7 +199,8 @@ M_OptimizeText(int line)
 	}
 	if (line)
 	{
-		return (VidRules_Platform() == VIDPLAT_MAC) ? "Esc keeps what is done" : "a tap keeps what is done";
+		/* a tap where there may be no key, as the help line of "measure speed" says it (videomenu.c) */
+		return (VidRules_Platform() == VIDPLAT_MAC) ? "Esc or menu stops it" : "a tap or menu stops it";
 	}
 	snprintf(text, sizeof(text), "measuring, round %d of %d at most", GFXROUNDS_MOST - opt_rounds.rounds + 1, GFXROUNDS_MOST);
 	return text;
