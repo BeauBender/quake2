@@ -281,7 +281,7 @@ TEST(gfxrounds_nothing_too_heavy_wherever_it_is_stopped)
 	}
 }
 
-/* what facts of the proposal say of the same four, without HDR and as a chip that nobody measured */
+/* the same four without HDR, as chips that nobody measured: the looks that their own rates allow, in 2 to 4 rounds */
 TEST(gfxrounds_the_four_devices_get_what_their_times_say)
 {
 	for (int i = 0; i < DEVICES; i++)
