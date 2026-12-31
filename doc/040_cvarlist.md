@@ -2747,7 +2747,9 @@ is.
   nothing outside a measurement.
 
 * **optimize_demo**: The demo that `optimize speed` plays, once for each round, a file under
-  `demos/`. `demo1.dm2` (the default) is the stock demo. Of a demo recorded
+  `demos/`. `demo1.dm2` (the default) is a demo of the stock game. The name is looked up as any other
+  file of the game is, so where a mod or a server's files bring one of that name, that one may be what
+  plays, and the presets go by the times of its frames. Of a demo recorded
   across a level change only the first level is timed, in one round. The end of the demo ends the
   measurement, so of a demo of your own that has fewer than about 240 frames, 60 that are left out and
   180 that count, only the first look is timed. The name is refused when it holds `..`, a

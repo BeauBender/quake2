@@ -16,9 +16,10 @@ are read from `vidrules.c` (`VidRules_GfxLook`, `VidRules_GfxTime`).
 - **First Enhanced at 1/2**, the one look that was timed before. **Then the best Enhanced look that is expected to hold** the rate of the preset in use, of
   Quality, of Balanced and of Performance, until that one is timed. The expected time is the M6's, as many times as the timed looks around it took, on
   the line between them by the pixels drawn.
-- **The preset in use has its own look timed too**, where no better one held. The card allows a lighter look only where the own one "was timed and
-  was too slow", so without that round a preset from a smaller window would stay too heavy however often it is measured. It costs one more round,
-  only then.
+- **The preset in use has its own look timed too**, where no better one held and it is an Enhanced one. The card allows a lighter look in its place only
+  where it "was timed and was too slow", so without that round a preset from a smaller window would stay too heavy. It costs one more round, only then.
+  A Ray traced one has no round of its own: one that is far too slow would take the seconds and the two restarts of the last round. What was timed
+  says that it is too slow ([below](#what-changes-at-the-end)).
 - **Ray traced comes last and once**, where the expected time fits. It needs time for two loads more, for the restarts before and after it.
 - **A round begins only if 8 seconds and a load as long as the longest so far are left** of the 40. Slow loads give fewer rounds, not more
   seconds. The first load is not known before it is over, so `optimize.c` stops at 40 by the clock.
@@ -41,8 +42,9 @@ are read from `vidrules.c` (`VidRules_GfxLook`, `VidRules_GfxTime`).
 - **A slow device.** A round with fewer than 20 timed frames counts only where the GPU's time for one of them is over the 33 ms of Quality, the slowest
   preset: that look is too slow. Else it was not timed. A round with no reading at all counts for nothing, not even as "too slow".
 - **The way back is counted in.** A light other than the player's needs a restart of the renderer at the end, and a demo loop loads its level again.
-  The time that these took is kept free of the 40 seconds. A load or a frame that is on cannot be cut, so the end can come later by one frame, or
-  by a first load that alone is longer than what is left. Then the way back comes on top.
+  The time that these took is kept free of the 40 seconds. A load or a frame that is on cannot be cut, and how long the next load or the first restart
+  takes is not known before it. So the end can come later: by one frame, by a first load that alone is longer than what is left, or by a few seconds
+  where a later load is longer than those before it. Then the way back comes on top.
 - **The settings are lent once and stay lent until the end.** Between two rounds only what differs goes back and is lent anew, in one go. So
   `config.cfg` has the player's own at every moment, and one that they change meanwhile waits for the end.
 - **All times are of one size of the output**: that of the first frame that counts, so a change while the first level loads ends nothing. Where the size
@@ -55,23 +57,37 @@ are read from `vidrules.c` (`VidRules_GfxLook`, `VidRules_GfxTime`).
 
 ## What changes at the end
 
-- **The preset in use, and nothing else.** A better look only where it was timed and holds; a lighter one only where its own was timed and too slow, and
-  Stock only where no timed look holds (for Quality with HDR, by the half too). "In use" means that the player chose it: settings of their own that happen to be a preset's are not touched. Nor is one at a size of the frame that a
+- **The preset in use, and nothing else.** A better look only where it was timed and holds. A lighter one only where its own is too slow: the best that
+  was timed and holds, for Quality with HDR also one that was timed without it in half of the time, and where none holds Stock, which is never timed.
+- **Its own is too slow where it was timed and did not hold.** A Ray traced one also where it has no time that held, and what was timed says that it takes
+  longer than the rate allows. That is a preset picked in a small window and measured in a larger one: an M6 at 2560x1440 has 57.5 ms for Ray traced
+  at 3/4, which its row gives to Quality at 1920x1080. A new pick gives another look then, so the preset in use does not stay on it. An earlier time
+  that still stands and held keeps the look, as it does for a new pick, and a row alone takes nothing away.
+- **An Enhanced look that a stop left without a time stays**, whatever the others let expect. A measurement that is not stopped times it, but for one case
+  under [Limits](#limits).
+- **What is expected of Ray traced can be wrong** ([below](#ray-traced-given-up-by-what-is-expected)). "go back to" undoes it.
+- **"In use" means that the player chose it:** settings of their own that happen to be a preset's are not touched. Nor is one at a size of the frame that a
   server set, for that size is not the player's, nor one of which the player had changed a setting by hand that a server has written since: what is in
   force and the player's own value under it both have to be the preset's.
+- **Quality in use without HDR on a display that shows it is left as it is**, for it was picked on another display, or by a version that left HDR off. Its look is
+  timed with HDR, as a new pick has it, which is not what it draws, and nothing turns HDR on by itself. Its line says "Enter fits it again", and the times
+  are saved. The preset is left as it is too where HDR is on, or off, by a server's word alone.
+- **What is in use is asked before the new times are saved.** A preset saved by a version that wrote no look with it is known by the look that it
+  would get now, and the new times change that. Such a one that keeps its look can read as Custom afterwards, where the times would give it another.
 - **A preset that the player picks while it measures** is the one in use from then on.
 - **"go back to" brings the look from before back**, once. It is kept in memory only, with the values as they were, so there is no new saved setting. A
   value that a server had written is a server's again, with the player's own under it, and is not saved. Only the rows that the new look was written to go
   back: what the player has set since in one that had its value already, or for which it has none, stays, also where the look from before had another
   value there; then the preset reads as one that was changed by hand. The next press goes on to the player's own settings from before the preset. It is
-  forgotten once another preset is picked, or the same one again.
+  forgotten once another preset is picked, or the same one again where that changes something, and when the game is quit.
 - **When the program ends in the middle**, the rounds that are over are saved and the preset stays as it is. Nobody would see it change. Its line says
   "Enter fits it again" at the next start.
 - **Where a setting that is lent was changed, `timedemo` too, or the size of the picture, or the renderer was started again and no round had asked for
   it, the preset in use stays.** It may have been a server's or the demo's text, which would choose the moment, and who asked for a restart is not known.
   The times of the rounds that are over are saved.
 - **A demo that is over early is a demo that is over**, whatever ended it, its own text too: what was timed until then is saved, and counts for the preset
-  in use. So a demo's text can choose that moment. It can choose no look: that is by the times, as at any other end, and "go back to" undoes it.
+  in use. So a demo's text can choose that moment. It can choose no look: that is by the times, as at any other end, and "go back to" undoes it. The
+  times are those of the demo that played, whoever made it (`optimize_demo` in [the manual](../../doc/040_cvarlist.md)).
 - **Where the measurement ends within a line of a server's or the demo's**, one that opens a menu say, nothing is saved: the line would own what is written.
 
 ## What the player reads
@@ -104,6 +120,12 @@ of the M6's, so a new number in the table does not make them wrong. At another s
 - **A broken text, or another GPU's, is none.** A look that is not in the table is left out.
 - **A measurement that was stopped keeps the earlier times** of the looks that it did not come to, at the same size of the output (`GfxRounds_Keep`).
   Without that, one round after a full measurement would take looks away.
+- **None of them where a look that both have takes more than 5 % longer now** (`GFXROUNDS_SLOWER`), with HDR or without. The device is a slower one than it
+  was, a warm phone say, and an old time of a heavier look would win over the new one that speaks against it. 5 % is well over what three runs were
+  apart on the M6 (1.1 %). A device that is slower by less than that can get a look that is up to 5 % too slow. One that is faster now
+  keeps all of them: they are too slow then, which gives no look that is too heavy.
+- **At a size that a server set the times are saved as at any other**, and those of the player's own size go. Picks are right all the same as far as the times
+  follow the pixels, and the next measurement at their own size has them again. The calculation does not know whose size it is.
 
 ## What was tried
 
@@ -112,7 +134,10 @@ of the M6's, so a new number in the table does not make them wrong. At another s
 
 | What | Held by |
 | --- | --- |
-| Four devices, with their row and as chips nobody measured, HDR on and off, each preset and each look in use, stopped after each round: no preset too heavy | `gfxrounds_nothing_too_heavy_wherever_it_is_stopped` |
+| Four devices, with their row and as chips nobody measured, HDR on and off, each preset and each look in use, stopped after each round: no preset that is picked then is too heavy. At the end the one in use is not either | `gfxrounds_nothing_too_heavy_wherever_it_is_stopped` |
+| Ray traced in use at 61 widths: what giving it up by what is expected costs ([below](#ray-traced-given-up-by-what-is-expected)) | `gfxrounds_a_ray_traced_look_in_use_at_each_width` |
+| An M6 at 2560x1440 with each Ray traced look in use, for Quality and Balanced; and an earlier time that keeps one | `gfxrounds_a_ray_traced_look_in_use_that_cannot_hold`, `gfxrounds_an_earlier_time_keeps_a_ray_traced_look`, `optimize_speed_an_earlier_time_keeps_ray_traced` |
+| A second measurement on a device that takes 0.5 to 3 times as long by then, stopped after each round: no preset too heavy for it as it is, but for the 5 %; with the row of its chip, what the new times alone give | `gfxrounds_a_stop_on_a_device_that_became_slower`, `gfxrounds_an_earlier_time_stands_only_for_the_same_device` |
 | Without HDR, a row or a preset in use: 2, 2, 4 and 2 rounds, under 20 seconds with a guessed second for each load | `gfxrounds_the_four_devices_get_what_their_times_say` |
 | 61 widths, the times of the M1 Max and of the iPad: none too heavy; at most one and two of 183 lighter than could be | `gfxrounds_no_width_gives_a_too_heavy_picture` |
 | Loads of 0.1 to 32 seconds, the same in each round: 1 to 4 rounds, 40 seconds at most | `gfxrounds_the_limits_hold_with_slow_loads` |
@@ -120,14 +145,19 @@ of the M6's, so a new number in the table does not make them wrong. At another s
 | Ray traced read at 28, 28.48, 28.5, 30 and 33 ms: the first two are given to Quality; the same at half the pixels, for the preset in use, and what is saved | `gfxrounds_ray_traced_counts_as_longer_than_it_was_read` |
 | Any of five looks that cannot be timed | `gfxrounds_a_look_that_cannot_be_timed_is_passed_over` |
 | Broken texts, and a good one with each character changed to each other one | `gfxrounds_a_broken_text_is_none` |
-| `optimize speed` with a turned clock and a stand-in for the demo: 420 cases of frames of 0.1 ms to 2 s, loads of 0 to 45 s and restarts of 0 to 3 s, from a game and from the demo loop: at most four rounds. With loads of 12 s and less all of it, the way back too, is over in 40 seconds and one frame. With 31 s and more there is one round, and the way back comes on top: 70 s at most in these cases, where Ray traced was in use and the demo loop had to load its level again | `optimize_speed_is_bounded_by_the_clock` |
+| `optimize speed` with a turned clock and a stand-in for the demo: 420 cases of frames of 0.1 ms to 2 s, loads of 0 to 45 s and restarts of 0 to 3 s, from a game and from the demo loop: at most four rounds. With loads of 12 s and less, the same in each round, all of it, the way back too, is over in 40 seconds and one frame. With 31 s and more there is one round, and the way back comes on top: 70 s at most in these cases, where Ray traced was in use and the demo loop had to load its level again | `optimize_speed_is_bounded_by_the_clock` |
+| The same with a load of 12 seconds in the second, third or fourth round, after loads of 0.25 to 6 seconds: 1008 cases, 47 seconds at most, the way back included | `optimize_speed_a_later_load_that_is_longer` |
 | A stop in a load, in the warm-up, in a round, between two rounds and in the restart for Ray traced, in each of the four rounds, wherever it can happen, in eight ways (Escape, `optimize cancel`, a disconnect, another map, a typed `vid_restart`, a server's text, `timedemo 0`, the program's end): the rounds that are over are saved, the settings are the player's | `optimize_speed_stopped_at_each_point` |
 | A stop while the renderer restarts on the way back | `optimize_speed_on_the_way_back` |
 | Another width or height of the frame in a load, in the warm-up, in a round, between two rounds and in the restart for Ray traced, in each of the four rounds where it can happen: no time under a size that is not its own, and no change of the preset | `optimize_speed_the_size_of_the_frame_changes` |
 | The renderer starts with another width, in the first round and in the last | `optimize_speed_a_restart_changes_the_size` |
 | The preset in use with a better look, a lighter one and none | `optimize_speed_changes_the_preset_in_use` |
 | Its own look too slow, and nine ends in the second round: it changes after Escape, the demo's end and the clock, and stays after a server's text, `timedemo 0`, a `vid_restart` and another size, and after Escape in the same frame as a server's text or another size | `optimize_speed_what_ends_it_and_the_preset_in_use` |
-| The real menu with the real measurement: the look, the line, "go back to" twice, with a restart and without | `gfxtimed_the_preset_in_use_and_back` |
+| The real menu with the real measurement: the look, the line, "go back to" twice, with a restart and without, with HDR and without | `gfxtimed_the_preset_in_use_and_back` |
+| Quality in use without HDR on a display that shows it: nothing changes, and the times are saved | `gfxtimed_quality_without_hdr_stays_without` |
+| Quality picked in a small window with Ray traced, and measured in a larger one: what a new pick gives; three pairs of sizes | `gfxtimed_a_preset_from_a_smaller_window` |
+| A preset that waits on an open page, and an item moved after it | `gfxtimed_what_waits_on_an_open_page_waits_on` |
+| A preset saved without its look | `gfxtimed_a_preset_saved_without_its_look` |
 | "go back to" where a server had written a value: it is a server's again, and `config.cfg` has none of it | `gfxtimed_a_servers_value_stays_a_servers` |
 | "go back to" where the player has set HDR or the denoiser since, which the new look had left as it was: that stays. Where the look was written over the player's own HDR, that is there again | `gfxtimed_what_the_look_left_alone_stays` |
 | The player's own settings, own settings that are those of a preset, a server's size, and a preset that was changed by hand under a server's value: nothing changes | `gfxtimed_the_players_own_settings_stay` |
@@ -136,10 +166,28 @@ of the M6's, so a new number in the table does not make them wrong. At another s
 | A speed of the version before counts until a look was timed | `gfxtimed_a_speed_of_the_version_before` |
 | The program's end in the first three rounds: `config.cfg` has the player's settings, and the times | `gfxtimed_quit_in_the_middle` |
 
-Then 32 faults were put into a copy of the code, one at a time, and each was refused by at least one of the tests `gfxrounds_*`, `optimize_*` and
+Then 52 faults were put into a copy of the code, one at a time, and each was refused by at least one of the tests `gfxrounds_*`, `optimize_*` and
 `gfxtimed_*`. Among them: Ray traced taken as it was read, no clock, the way back not counted, a game written over by the next round, the older times
 lost, a server's line that saves, an end of the program that saves nothing or keeps what was lent, another size not looked at, own settings or a
-server's size taken for a preset in use, and "go back to" that forgets nothing or writes over what the player has set since.
+server's size taken for a preset in use, HDR turned on or off by a change, a Ray traced look that stays or goes by a guess, earlier times that always
+stand, and "go back to" that forgets nothing or writes over what the player has set since.
+
+## Ray traced given up by what is expected
+
+Four devices, with their row and without, HDR on and off, three presets, each of the four Ray traced looks in use and 61 widths from 1280 to 5120:
+11,712 measurements by calculation (`gfxrounds_a_ray_traced_look_in_use_at_each_width`).
+
+| | Of | How often |
+| --- | --- | --- |
+| Stopped after the first round, and a look is gone that the whole measurement keeps | 9240 stops | 20 |
+| The same after the second round | 6080 | 6 |
+| The same after the third | 1564 | 0 |
+| At the end a look is gone that would have held | 11,712 | 29 |
+| At the end one stays that is too slow, by less than 3 % | 11,712 | 4 |
+
+In the first ones the light look lets expect a longer time than the later rounds do. At the sizes that the four devices were measured at there is none:
+each of the 192 plays with Ray traced in use gives it up, after the first round as at the end, and rightly. A look that is gone at the end though it
+would have held is one for which neither a time nor a row says so. A new pick would not give it either.
 
 ## 180 frames
 
@@ -167,11 +215,14 @@ The mean GPU time of a frame in ms, on an M6 at 5120x2880, `demo1.dm2`, HDR and 
   its place.
 - **The 1.17 is from one GPU and one size.** Two runs on the M6 at 5120x2880 gave it, both at 1/2. Whether another GPU, or a smaller frame, has the same
   share is not known. A device that is so slow that 8 seconds are over before the 180 frames times fewer of them.
+- **Four rounds can be too few for the look in use.** With HDR they can be over before its own has its turn. In the same calculation with an Enhanced look in
+  use that was 8 of 11,712, all for Quality on the iPhone's GPU at 1984 to 2176 pixels of width. It stays then, too slow and not timed. Picked again the
+  preset has the right one.
 - **No round was played on a GPU.** The machine that this was written on traces no rays, and the row is grey there.
 - **A restart for Ray traced is a full restart of the renderer.** How long it takes on a device was not measured; the calculation takes the
   longest load so far for it.
 
 ## What is left
 
-- Play it once on a Mac and on a phone that trace rays: with a preset in use, and with a stop.
+- Play it once on a Mac that traces rays (#1763), and on an iPhone and an iPad (#1762): with a preset in use, to the end and with a stop.
 - The size of a warm phone's margin (TASK412).
