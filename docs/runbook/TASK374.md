@@ -192,7 +192,8 @@ crosshair and the graphs), `viewsize` is 100 and `r_vsync` 0.
 `r_presentation` is held too, at Stock or Enhanced as it is.
 The list is `Opt_SpeedCvar`. All are borrowed (`Cvar_Borrow`), so `config.cfg`
 holds the player's at every moment. The upscaled textures and the MD5 models
-stay as the player has them: they take a restart and cost nothing that shows.
+stay as the player has them: they take a restart and cost nothing that shows
+without Ray traced. What the MD5 models cost there was not measured.
 
 **No server has a part in the result.** What holds:
 
@@ -213,7 +214,7 @@ stay as the player has them: they take a restart and cost nothing that shows.
 The cvars that `ref_metal`, the client's `cl_*.c`, its `vid/` or `frame.c`
 register and the look does not hold are in `speed_free` of
 `tests/unit/test_optimize.c`, each with its reason: read only as files load or
-as the renderer starts, for Retro or Ray traced alone, for the 2D part, the
+as the renderer starts, for Retro alone, for the 2D part, the
 colours, the camera, the input or the connection, or refused from a server.
 `optimize_speed_holds_all_that_the_frame_costs` fails on a new one until it is
 in one of the two lists. `fov`, `cl_maxfps` and `vid_maxfps` are not held,

@@ -347,6 +347,23 @@ SpeedRound(void)
 enum { IN_LOAD, IN_WARM_UP, IN_ROUND, BETWEEN, IN_RESTART, POINTS };
 #define TO_THE_END 99
 
+/* the settings that take rays away from Ray traced at 0 */
+static const char *const traced_cvars[] = { "r_rt_direct_sky", "r_rt_direct_bounce", "r_rt_direct_models" };
+
+/* a frame of the look in force, in ms. Without one of those rays Ray traced takes 6 % less, as its pass did without the bounce
+   (docs/runbook/TASK189.md) */
+static double
+SpeedFrameMs(float speed)
+{
+	double ms = VidRules_GfxTime(SpeedLook(), speed, viddef.width, viddef.height, Cvar_VariableValue("r_hdr") == 1.0f);
+
+	for (int i = 0; i < (int)ARRLEN(traced_cvars) && Cvar_VariableValue("r_presentation") == 3.0f; i++)
+	{
+		ms *= (Cvar_FindVar(traced_cvars[i]) && Cvar_VariableValue(traced_cvars[i]) == 0.0f) ? 0.94 : 1.0;
+	}
+	return ms;
+}
+
 /* a device as fast as speed says, by the table's times, goes on to that point of that round, or to the end; a frame takes
    what the GPU needs for it, and step_us at least. With no point reached the measurement is over */
 static void
@@ -356,7 +373,7 @@ SpeedGo(float speed, int step_us, int round, int point)
 
 	for (int guard = 0; Optimize_Running() && guard < 400000; guard++)
 	{
-		double ms = VidRules_GfxTime(SpeedLook(), speed, viddef.width, viddef.height, Cvar_VariableValue("r_hdr") == 1.0f);
+		double ms = SpeedFrameMs(speed);
 
 		now_us += Q_max(step_us, (int)(1000 * ms));
 		Optimize_TickAt(now_us);
@@ -387,7 +404,7 @@ SpeedGo(float speed, int step_us, int round, int point)
 		{
 			return;
 		}
-		ms = VidRules_GfxTime(SpeedLook(), speed, viddef.width, viddef.height, Cvar_VariableValue("r_hdr") == 1.0f);
+		ms = SpeedFrameMs(speed);
 		Cvar_Set("metal_gpu_busy", va("%lu %.3f", speed_frames, speed_ms));
 		Optimize_FrameAt(now_us);
 		speed_frames++;
@@ -1560,6 +1577,62 @@ TEST(optimize_speed_a_servers_line_in_the_run_ends_it)
 	SpeedRestore();
 }
 
+/* and none in the time of Ray traced, on a device that is a little too slow for it: no shorter time than it takes is saved, and
+   Quality in use stays as it is */
+TEST(optimize_speed_no_server_makes_ray_traced_faster)
+{
+	const float speed = 0.8f;	/* 29.4 ms for Ray traced at 1/2, which counts as 34.4 of 33.3, and 27.7 without some rays as 32.4 */
+
+	for (int i = 0; i < (int)ARRLEN(traced_cvars) * 3; i++)
+	{
+		const int who = i % 3, fails = t_failures();	/* 0: nobody */
+		const char *cvar = traced_cvars[i / 3];
+		char zero[64];
+
+		snprintf(zero, sizeof(zero), "set %s 0\n", cvar);
+		SpeedFresh("0", ca_active, false);
+		Cvar_Get(cvar, "1", CVAR_ARCHIVE);
+		Optimize_SetPreset(InUse, Change);
+		use_preset = VIDGFX_QUALITY;
+		use_look = E_FULL;
+		use_hdr = changes = 0;
+		if (who == 1)
+		{
+			Server(zero);
+			T_EQ_STR(Cvar_VariableString(cvar), "0");
+		}
+		Cmd_ExecuteString("optimize speed");
+		OPT_REQUIRE(Optimize_Running());
+		for (int round = 1; Optimize_Running() && round <= GFXROUNDS_MOST && looks[plays - 1] != R_HALF; round++)
+		{
+			SpeedGo(speed, 8333, round, IN_ROUND);
+		}
+		OPT_REQUIRE(Optimize_Running() && looks[plays - 1] == R_HALF);
+		if (who == 2)
+		{
+			Server(zero);
+		}
+		SpeedGo(speed, 8333, TO_THE_END, 0);
+		T_EQ_INT(Optimize_Running(), 0);
+		T_EQ_INT(changes, 0);
+		if (who == 2)
+		{
+			T_CHECK(SpeedMs(R_HALF, 0) < 0);
+			T_EQ_STR(Optimize_SpeedLast()->why, "a server's or the demo's text changed a setting");
+		}
+		else
+		{
+			T_CHECK(fabs(SpeedMs(R_HALF, 0) - SpeedTime(R_HALF, speed)) < 0.05);
+		}
+		T_EQ_STR(Cvar_VariableString(cvar), (who == 1) ? "0" : "1");	/* as it was before */
+		SpeedRestore();
+		if (t_failures() != fails)
+		{
+			printf("  %s, %d\n", cvar, who);
+		}
+	}
+}
+
 /* the same for "presentation", whatever it is at: the demo's first text comes before a frame is counted, and a restart
    that it asks for would put the renderer in another look for the whole measurement */
 TEST(optimize_speed_holds_the_presentation_in_every_look)
@@ -1603,13 +1676,13 @@ TEST(optimize_speed_no_server_picks_the_demo)
 static const char *const speed_free[][2] = {
 	{ "r_presentation", "held apart (Opt_HoldLight): at Stock or Enhanced as it is for an Enhanced look" },
 	{ "r_md5 r_retexturing r_scale8bittextures r_validation r_nolerp_list r_lerp_list r_fixsurfsky gl1_intensity flushmap",
-		"read as files load; the first two made no difference in the table's rates" },
+		"read as files load; the first two made no difference without Ray traced, where r_md5 was not measured" }, /* its rays hit other models */
 	{ "r_mode r_customwidth r_customheight vid_fullscreen",
 		"read as the renderer starts; a frame of another size ends the measurement (Opt_SizeChanged)" },
 	{ "r_retro_filter r_retro_gamma", "Retro alone" },
-	{ "r_rt_direct_exposure r_rt_direct_sky r_rt_direct_seed r_rt_direct_bounce r_rt_direct_models", "Ray traced alone" },
+	{ "r_rt_direct_exposure r_rt_direct_seed", "Ray traced has the same rays with any: the exposure comes after them, the seed picks the noise" },
 	{ "r_2D_unfiltered r_videos_unfiltered metal_2d_sharp metal_colorspace metal_hud", "the 2D and the window" },
-	{ "vid_gamma gl1_overbrightbits gl1_minlight r_modulate r_hdr_peak r_hdr_headroom", "colours, the same work" },
+	{ "vid_gamma gl1_overbrightbits gl1_minlight r_modulate r_hdr_peak r_hdr_headroom", "colours, the same work, for Ray traced too" },
 	{ "r_lerpmodels r_farsee r_lightlevel r_rt_ao_seed", "the same picture's work: a blend, the far plane, a number, a seed" },
 	{ "r_rt_sun_sky metal_view_size metal_rate_start", "the renderer's own answers, and where its rate report starts" },
 	{ "metal_presented metal_gpu_busy", "its counts: a server's line that writes one ends the run" },
