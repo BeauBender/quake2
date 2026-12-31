@@ -158,6 +158,7 @@ static dispatch_queue_t fg_order;     /* serial: presents each frame's pictures 
 static dispatch_group_t fg_live;      /* the blocks on fg_order and their presents, until they are done */
 static unsigned long fg_seq;          /* the frames presented apart: the next one's pair is fg_seq % RMB_FG_PAIRS */
 static rm_fg_pace_t fg_pace;
+static int fg_pairs_now = RMB_FG_PAIRS;   /* MEASURING ONLY: MTL_FG_PAIRS=1 lets one frame wait for the display, not two */
 static _Atomic double fg_work;        /* the GPU's seconds for the last frame that completed */
 
 /* what the engine asked for the view being drawn (rmb_fg_ask) */
@@ -682,7 +683,8 @@ rmb_fg_present(id<MTLCommandBuffer> cmd, id<MTLTexture> frame)
 
 	if (!fg_slots)
 	{
-		fg_slots = dispatch_semaphore_create(RMB_FG_PAIRS);
+		fg_pairs_now = (getenv("MTL_FG_PAIRS") && (atoi(getenv("MTL_FG_PAIRS")) == 1)) ? 1 : RMB_FG_PAIRS;   /* MEASURING ONLY */
+		fg_slots = dispatch_semaphore_create(fg_pairs_now);
 		fg_order = dispatch_queue_create("ref_metal.framegen", DISPATCH_QUEUE_SERIAL);
 		fg_live = dispatch_group_create();
 	}
@@ -696,8 +698,8 @@ rmb_fg_present(id<MTLCommandBuffer> cmd, id<MTLTexture> frame)
 	{
 		id<MTLBlitCommandEncoder> blit;
 
-		pg = gen ? fg_out[fg_seq % RMB_FG_PAIRS][0] : nil;
-		pt = fg_out[fg_seq % RMB_FG_PAIRS][1];
+		pg = gen ? fg_out[fg_seq % (unsigned long)fg_pairs_now][0] : nil;
+		pt = fg_out[fg_seq % (unsigned long)fg_pairs_now][1];
 		fg_seq++;
 
 		if (pg)
