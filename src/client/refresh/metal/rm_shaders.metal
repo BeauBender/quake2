@@ -724,6 +724,27 @@ rm_fragment_fg_fit(float4 pos [[position]], depth2d<float, access::read> depth [
 #define RM_FG_FADE_MOTION float2(0.5f, 2.0f)
 #define RM_FG_FADE_MOTION_PART float2(0.15f, 0.5f)
 
+/*
+ * THE SCREEN'S EDGE. A place of the picture between has a way back, to
+ * where it stood in the frame before, and a way forward, to where it
+ * stands in this frame. Where one of the two leaves the screen only one
+ * frame knows the place, and the interpolator's picture is torn there (the
+ * corner of a turn). So there the place comes from the frame that has it:
+ * this frame's world along the way forward when the way back leaves the
+ * screen, the last frame's half-size picture along the way back when the
+ * way forward does. RM_FG_EDGE: pixels of the frame over which the one
+ * goes over into the other, about the edge.
+ */
+#define RM_FG_EDGE 4.0f
+
+static float
+rm_fg_outside(float2 uv, float2 inv)
+{
+	const float2 o = max(-uv, uv - 1.0f) / inv;   /* pixels outside, negative inside */
+
+	return smoothstep(-RM_FG_EDGE, RM_FG_EDGE, max(o.x, o.y));
+}
+
 struct rm_fg_join_t
 {
 	float2 inv;       /* 1 over the frame's size */
@@ -733,16 +754,16 @@ struct rm_fg_join_t
 fragment float4
 rm_fragment_fg_join(float4 pos [[position]], texture2d<float> frame [[texture(0)]], texture2d<float> world [[texture(1)]],
 		texture2d<float> mid [[texture(2)]], texture2d<float> small [[texture(3)]], texture2d<float> motion [[texture(4)]],
-		constant rm_fg_join_t &u [[buffer(0)]])
+		texture2d<float> before [[texture(5)]], constant rm_fg_join_t &u [[buffer(0)]])
 {
 	constexpr sampler lin(filter::linear, address::clamp_to_edge);
 	constexpr sampler nearest(filter::nearest, address::clamp_to_edge);
 	const uint2 p = uint2(pos.xy);
 	const float3 f = frame.read(p).rgb;
 	const float2 uv = pos.xy * u.inv;
-	float2 at, mv, j;
-	float3 m, s, d;
-	float w;
+	float2 at, back, mv, j;
+	float3 m, s, d, c;
+	float w, kb, kf;
 
 	if (any(f != world.read(p).rgb))
 	{
@@ -757,5 +778,20 @@ rm_fragment_fg_join(float4 pos [[position]], texture2d<float> frame [[texture(0)
 	w = 1.0f - smoothstep(RM_FG_FADE_COLOUR.x, RM_FG_FADE_COLOUR.y, max(d.r, max(d.g, d.b)));
 	j = RM_FG_FADE_MOTION + RM_FG_FADE_MOTION_PART * length(mv);
 	w *= 1.0f - smoothstep(j.x, j.y, length(motion.sample(nearest, at).xy - mv));
-	return float4(saturate(m + w * (world.sample(lin, at).rgb - s)), 1.0f);
+	c = saturate(m + w * (world.sample(lin, at).rgb - s));
+	back = uv + mv * u.half_mv;
+	kb = rm_fg_outside(back, u.inv);
+	kf = rm_fg_outside(at, u.inv);
+
+	if (kf > 0.0f)
+	{
+		c = mix(c, before.sample(lin, back).rgb, kf * (1.0f - kb));
+	}
+
+	if (kb > 0.0f)
+	{
+		c = mix(c, world.sample(lin, at).rgb, kb * (1.0f - kf));
+	}
+
+	return float4(c, 1.0f);
 }

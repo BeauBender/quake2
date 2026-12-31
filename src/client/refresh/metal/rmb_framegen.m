@@ -659,6 +659,7 @@ rmb_fg_join(id<MTLCommandBuffer> cmd, id<MTLTexture> frame, id<MTLTexture> dst)
 	[enc setFragmentTexture:fg_mid atIndex:2];
 	[enc setFragmentTexture:fg_small[fg_cur] atIndex:3];
 	[enc setFragmentTexture:fg_motion atIndex:4];
+	[enc setFragmentTexture:fg_small[!fg_cur] atIndex:5];   /* the last frame's, for the screen's edge */
 	[enc setFragmentBytes:&u length:sizeof(u) atIndex:0];
 	[enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
 	[enc endEncoding];
