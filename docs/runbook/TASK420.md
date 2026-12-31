@@ -1,13 +1,20 @@
-# TASK420: Enhanced at full size, from 45 to 61 frames a second at 5120x2880
+# TASK420: Enhanced at full size spends no time where the sun and the water do not reach
 
 Card: TASK420 (#1794). Before it: [TASK417](TASK417.md).
 
 ## The result
 
 `demo1` in the Enhanced look (`r_presentation 1`, no scaler) at 5120x2880, full screen, on the M6, the median of three runs in a
-quiet window, stored with `bench.sh baseline put`: 44.9 frames a second before (44.8 to 45.0), 60.7 after (60.6 to 60.9). Both
-sides carry the timing of the steps and relaxed shader math, merged on local branches that never land, as in TASK417. Without
-TASK417's repair of the AO's history, which this branch holds too and which costs 0.23 ms, it was 61.3 (61.1 to 61.5).
+quiet window, stored with `bench.sh baseline put`. **These are not figures of this branch as it is built.** Both sides were
+measured on local branches that never land, with the timing of the steps and with relaxed shader math (FIX571, #1790), which
+this branch does not have:
+
+| | commit measured | frames a second |
+| --- | --- | --- |
+| before: TASK417 without its repair of the AO's history, which costs about 0.23 ms | 267fcd444 | 44.9 (44.8 to 45.0) |
+| after: this card's code before its review, with that repair | 8db5c0ba4 | 60.7 (60.6 to 60.9) |
+
+The figures of the final head, alone and merged with FIX571, are not measured yet: `scripts/bench/cases/preset-5k-enhanced-1.case`.
 
 | step, ms a frame, one run with the steps timed | before | after |
 | --- | --- | --- |
@@ -20,8 +27,8 @@ TASK417's repair of the AO's history, which this branch holds too and which cost
 | the AO, four steps | 6.05 | 6.31 |
 | all steps | 22.70 | 16.77 |
 
-Every picture is the same to the byte as before, in every pin scenario that draws one of these effects (below): each step leaves
-out work whose result is known, and none changes a result.
+Each step leaves out work whose result is known, and none is meant to change a result. What was compared, and at which size, is
+under "Pictures"; what holds the rules is under "Checks".
 
 ## The count
 
@@ -42,7 +49,7 @@ median and the mean over the frames:
 | the shadows: a ray cast | 24.27 % | 22.95 % |
 | the shadows: in shadow | 0.07 % | 0.69 % |
 | the water, in the 28 frames that show any: pixels of a reflection | 5.54 % | 4.59 % |
-| the AO: pixels with an AO below 1 | about 85 % | |
+| the AO: pixels with an AO below 1 | | 83.2 % (85.3 % of the pixels it traces) |
 
 648 of the 685 frames have no pixel that the sun lights: `demo1` is indoors. So nearly all of the sun's work gave the answer
 "shadow" to a question whose answer could be known beforehand.
@@ -56,7 +63,8 @@ median and the mean over the frames:
   bit. It filters what is left: 0.00 % in the mean and 0.01 % at the 95th percentile, in this demo.
 - **The sun's accumulation** leaves the history of a pixel with no sample as it is where the tile had none two accumulations
   before, which is when the texture it writes was last written. The tile words are three sets on the GPU, one an accumulation,
-  cleared there in the order of the frames.
+  cleared there in the order of the frames. The sun at a reduced size (`r_rt_sun_scale` below 1) writes the same histories without
+  words, so after it every pixel is written for two accumulations, as with new histories.
 - **The sun's ray.** No ray is cast in a view from which no ray toward the sun can meet the sky: in 332 of the 685 frames. A
   ray is cast for 23.61 % of the pixels in the mean, for 49.48 % before. How the view is judged is the next section.
 - **The sun's trace and accumulation are one pass** while the view accumulates. The G-buffer is read once a pixel and the light
@@ -66,7 +74,7 @@ median and the mean over the frames:
 - **The water's blur** of a reflection that is 0 everywhere is left out likewise.
 - **The shadows and the AO** work on what they did. For the shadows a first try (no history for a pixel that no light reaches)
   saved 0.3 ms of 6.4 in the frames with a light and was dropped: the time is in the rays and the lights' arithmetic, not in the
-  history. The AO has no still share to leave out, about 85 % of the pixels hold an AO below 1.
+  history. The AO has no still share to leave out, 83 % of the pixels hold an AO below 1.
 
 ## The view that cannot see the sky
 
@@ -75,8 +83,12 @@ leaf of water, glass or mist, which the data does not see through as a ray does,
 visibility set and lies in the sweep of the leaf's box toward the sun: at least as far that way as the leaf begins, and over it
 on both axes across (`rm_rtsun_swept`). The view casts no sun ray when no leaf in the eye's visibility set and in the frustum
 may see the sky. The answers are worked out for every leaf when the map or the sun's direction changes, not in the frames. With
-no visibility data, with `r_novis` or `r_lockpvs`, with the eye outside the map, or on a map too large for the bound, every ray
-is cast as before.
+no visibility data, with `r_novis` or `r_lockpvs`, with the eye outside the map, with a brush entity in the frame that has a sky
+face (it is in no leaf, and a ray that meets it lights its pixel), or on a map too large for the bound, every ray is cast as
+before. The bound is one sum of the faces of the leaves, the tests of boxes and the bytes of the visibility rows.
+
+The answers belong to one map of one start of the renderer. A start sets the registration sequence back and the world is always
+the same slot of the models, so the first maps of two starts cannot be told apart by these two: `RM_RTSun_Init` forgets the marks.
 
 It rests on the visibility data being conservative, as the engine's own drawing does. Checked two ways: `tests/metal/rm_rtsun_test.c`
 puts 20,000 boxes on a ray from a point of another box toward the sun, in any direction, and the rule leaves none out; and the
@@ -85,22 +97,42 @@ asked by cluster and without the sweep, and held in 70 frames only.
 
 ## Pictures
 
-The merged head of this card against the final head of TASK417, the same build settings, recorded on the M6:
+This card's code before its review (fe17ee6fd) against TASK417 at ab644d609, the same build settings, recorded on the M6:
 
-- 31 pin scenarios, 23 frames each, at 640x480 and their own sizes: `rt-sun`, `rt-sun-half`, `rt-sun-hdr`, `rt-sun-stage1`,
+- 30 pin scenarios, 23 frames each, at 640x480 and their own sizes: `rt-sun`, `rt-sun-half`, `rt-sun-hdr`, `rt-sun-stage1`,
   `rt-water`, `rt-water-half`, `rt-water-ss-third`, `rt-water-stage1`, `rt-water-entities`, `rt-water-entities-half`, `skywater`,
-  `rt-shadows`, `rt-shadows-half`, `rt-shadows-md5`, `rt-shadows-stage1`, `rt-shadows-entities`, `rt-ao`, `rt-ao-stage1`,
-  `rt-ao-entities`, `rt-all-e`, `rt-all-h`, `rt-all-metalfx2`, `iq-a`, `iq-a-half`, `iq-b`, `iq-c`, `iq-e`, `iq-h`, `iq-ref`,
-  `retro`, `retro-filter`: every frame the same to the byte.
-- The Enhanced look at 5120x2880 (a scenario of this card's own, not committed): the 23 frames of the pins and every one of the
-  689 frames of `demo1`: the same to the byte.
+  `rt-shadows`, `rt-shadows-half`, `rt-shadows-stage1`, `rt-shadows-entities`, `rt-ao`, `rt-ao-stage1`, `rt-ao-entities`,
+  `rt-all-e`, `rt-all-h`, `rt-all-metalfx2`, `iq-a`, `iq-a-half`, `iq-b`, `iq-c`, `iq-e`, `iq-h`, `iq-ref`, `retro`,
+  `retro-filter`: every frame the same to the byte. `rt-shadows-md5` could not be recorded with that data, which has no detailed
+  models.
+- The Enhanced look (a scenario of this card's own, not committed): 23 frames at 5120x2880, and every one of the 689 frames of
+  `demo1` at 640x480: the same to the byte. At 5120x2880 no more than the 23 frames were compared.
 
-So the change from frame to frame is the same too: over the 688 pairs of `demo1` the mean score is 0.037464 on both sides, and
-0.002253 in the stillest tenth.
+So the change from frame to frame, over `demo1` at 640x480, is the same too: over the 688 pairs the mean score is 0.037464 on
+both sides, and 0.002253 in the stillest tenth.
+
+None of these scenarios starts the renderer again onto another map, changes the traced size while it runs, or shows a sky face on
+a brush entity. The review found a fault in each of the three; they are repaired and held by the checks below.
 
 Pairs at 1:1 from the 5120x2880 frames, before on the left: the edge of the sun's shadow on the ledge outdoors, the tunnel's
 mouth between outdoors and indoors, a room without sun, the water below the ledge, and the floor under a muzzle flash. No pixel
 differs in any of them.
+
+## Checks
+
+All are part of `tests/check-ref-metal.sh`, each with mutants that it must refuse.
+
+- `tests/metal/rm_rtsunscene_test.c` runs `rm_rtsunscene.c` whole on small maps: the first maps of two renderer starts, a large
+  map followed by a small one under another sun, a sky or water face on a brush entity, the visibility set, the sweep, the
+  frustum, the second cluster, and each term of the bound.
+- `tests/metal/rm_rtdenoise_test.c` holds the rules of the tiles that the kernels and the back end share
+  (`common/mtl_rtd_math.h`): the bits, the filter over equal samples, the tiles a pixel's reach touches, which set of words is
+  written and read, and when a history is left.
+- `tests/metal/rmb_light_probe.m` draws 27 views of 24x24 pixels (nine tiles) on the GPU, with traced and untraced parts that
+  change, a shadow edge on and off the tiles' borders, and a change to the reduced size and back. It draws them from the library
+  and from one built without the skips: every byte of the light is the same.
+- Not covered by a check: the water's two skips (no picture shows a difference if the zeros are wrong, because the blend draws
+  water pixels alone), and the barrier between the words' writer and their reader.
 
 ## Not done
 
