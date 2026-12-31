@@ -305,9 +305,27 @@ rm_rtsun_trace(depth2d<float, access::read> depth [[texture(0)]],
 }
 
 /*
- * RT7's temporal accumulation of the sun (TASK59 slice 1b), after the
- * trace in the same encoder, only while r_rt_temporal is above 0: each
- * traced pixel's visibility (class lit or shadowed) blended with its
+ * TASK420: the pixels' bits into their tile's word (mtl_rtd_tile_bits),
+ * one atomic a SIMD group. Its lanes are pixels of one threadgroup, and
+ * the threadgroup is a tile (rmb_rtsun.m asserts it), so the first lane's
+ * tile is every lane's.
+ */
+static void
+rm_rtsun_tile_or(uint bits, uint2 px, uint w, device atomic_uint *tiles)
+{
+	const uint u = simd_or(bits);
+
+	if (simd_is_first() && (u != 0u))
+	{
+		atomic_fetch_or_explicit(&tiles[mtl_rtd_tile_at(px.x, px.y, w)], u, memory_order_relaxed);
+	}
+}
+
+/*
+ * RT7's temporal accumulation of the sun (TASK59 slice 1b), with the
+ * trace in the same pass (TASK420) and in rm_rtsun_trace's place, only
+ * while r_rt_temporal is above 0: each traced pixel's visibility (class
+ * lit or shadowed) blended with its
  * history, read where the unjittered motion vector says the point was
  * (mtl_rtt_reproject) and rejected by mtl_rtt_reject, then the light
  * written again from the base with the accumulated visibility. The
@@ -316,31 +334,6 @@ rm_rtsun_trace(depth2d<float, access::read> depth [[texture(0)]],
  * traced (at or above the floor, facing away), so it is not read there.
  * The sun reaches no dynamic light, so its light set is 0 on both sides.
  */
-/*
- * TASK420: a pixel's bits into its tile's word (mtl_rtd_tile_bits), one
- * atomic per SIMD group for the lanes in the first lane's tile, and one
- * for each lane of another tile.
- */
-static void
-rm_rtsun_tile_or(uint bits, uint2 px, uint w, device atomic_uint *tiles)
-{
-	const uint t = mtl_rtd_tile_at(px.x, px.y, w);
-	const bool with_first = (t == simd_broadcast_first(t));
-	const uint u = simd_or(with_first ? bits : 0u);
-
-	if (simd_is_first())
-	{
-		if (u != 0u)
-		{
-			atomic_fetch_or_explicit(&tiles[t], u, memory_order_relaxed);
-		}
-	}
-	else if (!with_first && (bits != 0u))
-	{
-		atomic_fetch_or_explicit(&tiles[t], bits, memory_order_relaxed);
-	}
-}
-
 kernel void
 rm_rtsun_temporal(depth2d<float, access::read> depth [[texture(0)]],
 		texture2d<float, access::read> normal [[texture(1)]],
@@ -388,8 +381,8 @@ rm_rtsun_temporal(depth2d<float, access::read> depth [[texture(0)]],
 	{
 		cls_out.write(uint4(s.cls, 0u, 0u, 0u), px);
 		light = rm_rtsun_px_light(s, base.read(px), v);
-		left = (was_ok != 0u) && (s.cls != MTL_RTSUN_C_LIT) && (s.cls != MTL_RTSUN_C_SHADOW) &&
-			!mtl_rtd_tile_sampled(tiles_was[mtl_rtd_tile_at(px.x, px.y, w)]);
+		left = mtl_rtd_tile_leave(was_ok, (s.cls == MTL_RTSUN_C_LIT) || (s.cls == MTL_RTSUN_C_SHADOW),
+				tiles_was[mtl_rtd_tile_at(px.x, px.y, w)]);
 	}
 
 	if (!left)

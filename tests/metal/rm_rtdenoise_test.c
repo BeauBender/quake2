@@ -826,10 +826,97 @@ test_tiles(void)
 	CHECK(wrong == 0);
 }
 
+/*
+ * TASK420: the words' bookkeeping, as the back end and the kernels use it.
+ * The taps' tiles: for every pixel of pictures of several sizes, the four
+ * hold the tile of every tap in the picture, and no other tile. The sets:
+ * over 40 accumulations, the set written is the one written longest ago,
+ * and the set read is the one of two before, and only when there was one.
+ * A history is left only where nothing is traced and nothing was.
+ */
+static void
+test_tile_words(void)
+{
+	static const unsigned sizes[6][2] = { { 1, 1 }, { 7, 9 }, { 8, 8 }, { 17, 17 }, { 24, 33 }, { 3, 40 } };
+	long wrote[MTL_RTD_TILE_SETS];
+	unsigned long c;
+	unsigned i, k, x, y;
+	int bad = 0;
+
+	for (i = 0; i < 6; i++)
+	{
+		const unsigned w = sizes[i][0], h = sizes[i][1];
+
+		for (y = 0; y < h; y++)
+		{
+			for (x = 0; x < w; x++)
+			{
+				const mtl_rtd_tile_taps_t a = mtl_rtd_tile_taps(x, y, w, h);
+				unsigned hit = 0;
+				int dx, dy;
+
+				for (dy = -MTL_RTD_RADIUS; dy <= MTL_RTD_RADIUS; dy++)
+				{
+					for (dx = -MTL_RTD_RADIUS; dx <= MTL_RTD_RADIUS; dx++)
+					{
+						const int sx = (int)x + dx, sy = (int)y + dy;
+						unsigned in = 0;
+
+						if ((sx < 0) || (sy < 0) || (sx >= (int)w) || (sy >= (int)h))
+						{
+							continue;
+						}
+
+						for (k = 0; k < 4; k++)
+						{
+							in |= (a.t[k] == mtl_rtd_tile_at((unsigned)sx, (unsigned)sy, w)) << k;
+						}
+
+						bad += !in;
+						hit |= in;
+					}
+				}
+
+				bad += hit != 15u;
+			}
+		}
+	}
+
+	CHECK(bad == 0);
+
+	for (k = 0; k < MTL_RTD_TILE_SETS; k++)
+	{
+		wrote[k] = -1;
+	}
+
+	for (c = 0; c < 40; c++)
+	{
+		const mtl_rtd_tile_sets_t s = mtl_rtd_tile_sets(c);
+
+		CHECK((s.now < MTL_RTD_TILE_SETS) && (s.was < MTL_RTD_TILE_SETS));
+		CHECK(s.ok == (c >= 2));
+		CHECK(!s.ok || (wrote[s.was] == (long)c - 2));
+
+		for (k = 0; k < MTL_RTD_TILE_SETS; k++)
+		{
+			CHECK(wrote[s.now] <= wrote[k]);
+		}
+
+		wrote[s.now] = (long)c;
+	}
+
+	CHECK(mtl_rtd_tile_leave(1, 0, 0u));
+	CHECK(!mtl_rtd_tile_leave(0, 0, 0u));
+	CHECK(!mtl_rtd_tile_leave(1, 1, 0u));
+	CHECK(!mtl_rtd_tile_leave(1, 0, MTL_RTD_TILE_NOT0));
+	CHECK(!mtl_rtd_tile_leave(1, 0, mtl_rtd_tile_bits(0.0f, 1.0f)));
+}
+
 int
 main(void)
 {
 	test_tiles();
+	test_tile_words();
 	test_history_weight();
 	test_strength();
 	test_tap();

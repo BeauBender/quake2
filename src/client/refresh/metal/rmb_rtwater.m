@@ -128,8 +128,16 @@ static rm_rtw_view_t view;
 static int view_set, traced, forward, shown;   /* shown: this view's r_rt_water_show view was drawn */
 static int marked;                      /* TASK162: this view's raster drew the water's marks (rmb_rtw_mark) */
 static int nowater;                     /* TASK420: this view can show no water (rmb_rtw_set_nowater) */
-static int refl_zero;                   /* t_refl was last written by the compaction of such a view alone: 0 in every pixel */
-static int rblur_zero;                  /* t_rblur was last written by the blur of that t_refl: 0 in every pixel too */
+/*
+ * t_refl was last written for such a view, and t_rblur by the blur of
+ * that t_refl. The answer is the map's, not the compaction's count: a
+ * mark of water behind the sky can still have listed a pixel. The blend
+ * draws a pixel of the material water alone (rm_fragment_rtw_blend), and
+ * such a view has none, so what either holds is not seen; every other
+ * pixel is 0.
+ */
+static int refl_zero;
+static int rblur_zero;
 
 /*
  * TASK59 slice 2b: the reflections' 3 x 3 blur (rm_rtwdenoise.metal),
@@ -1155,7 +1163,7 @@ rmb_rtw_trace_ws(id<MTLCommandBuffer> cmd, unsigned long fno, int slot, int time
 	const uint32_t ns = (uint32_t)shade_n;
 	const int lo = (prep_div > 1);
 	const rmb_rtw_lo_t lov = { prep_div, { 0, 0, 0 } };
-	const int leave = nowater && !lo && refl_zero;  /* TASK420: nothing to list, and the 0s are there */
+	const int leave = nowater && !lo && refl_zero;  /* TASK420: nothing to show, and the last such view's texture is there */
 	id<MTLComputeCommandEncoder> ce = rmb_rtw_encoder(cmd, timed, slot, 0);
 
 	refl_zero = 0;
@@ -1191,7 +1199,7 @@ rmb_rtw_trace_ws(id<MTLCommandBuffer> cmd, unsigned long fno, int slot, int time
 		[ce dispatchThreads:MTLSizeMake(w, h, 1) threadsPerThreadgroup:MTLSizeMake(RMB_RTW_GROUP, RMB_RTW_GROUP, 1)];
 	}
 
-	/* after this view the reflection holds 0 in every pixel: its compaction lists none, or it held them and was left */
+	/* after this view the reflection is that of a view without water, written now or left (refl_zero's comment) */
 	refl_zero = nowater && !lo;
 
 	[ce setComputePipelineState:args_pipe];
@@ -1412,7 +1420,7 @@ rmb_rtw_blur(id<MTLCommandBuffer> cmd, id<MTLTexture> depth, NSUInteger w, NSUIn
 				(unsigned long)h, (unsigned long)t_rblur.allocatedSize);
 	}
 
-	/* TASK420: the blur of a reflection that is 0 in every pixel writes its 0s; they are there (rm_rtw_denoise) */
+	/* TASK420: the blur of the reflection of a view without water is there already (refl_zero's comment) */
 	if (refl_zero && rblur_zero)
 	{
 		return 1;

@@ -91,10 +91,11 @@ static int view_set, traced;
  */
 static id<MTLComputePipelineState> tmp_pipe;
 static id<MTLTexture> t_hist[2];
-#define RMB_RTSUN_TILE_SETS 3           /* this accumulation's words, the last one's and the one's before */
-static id<MTLBuffer> tiles;             /* TASK420: the denoiser's tile words (mtl_rtd_tile_bits), RMB_RTSUN_TILE_SETS sets */
+/* TASK420: a threadgroup of the accumulation is one tile of the denoiser: rm_rtsun_tile_or counts on it */
+_Static_assert(RMB_RTSUN_GROUP == MTL_RTD_TILE, "the sun's threadgroup is a tile");
+static id<MTLBuffer> tiles;             /* TASK420: the denoiser's tile words (mtl_rtd_tile_bits), MTL_RTD_TILE_SETS sets */
 static NSUInteger tiles_n;              /* the words of one set */
-static unsigned long tiles_c;           /* the accumulations into these histories so far; the next writes set tiles_c % sets */
+static unsigned long tiles_c;           /* mtl_rtd_tile_sets' c: the accumulations with the words since anything else wrote a history */
 static int hist_cur;                    /* the history this view reads; the other is written */
 static rm_rtt_hist_t thist;             /* the last view encoded into it: a skipped one resets the next */
 static int tmp_refused;                 /* the pipeline could not be made: not tried again until the pass is closed */
@@ -470,7 +471,7 @@ rmb_rtsun_temporal(const rm_rtt_view_t *t, unsigned long w, unsigned long h)
 			/* TASK420: the tile words of this size; only the GPU reads and writes them */
 			tiles_n = (NSUInteger)mtl_rtd_tile_across((unsigned)w) * mtl_rtd_tile_across((unsigned)h);
 			tiles_c = 0;
-			RMB_RTSUN_SET(tiles, [rmb_device newBufferWithLength:RMB_RTSUN_TILE_SETS * tiles_n * sizeof(uint32_t)
+			RMB_RTSUN_SET(tiles, [rmb_device newBufferWithLength:MTL_RTD_TILE_SETS * tiles_n * sizeof(uint32_t)
 					options:MTLResourceStorageModePrivate]);
 
 			if (!t_hist[0] || !t_hist[1] || !tiles)
@@ -636,6 +637,7 @@ rmb_rtsun_encode_lo(id<MTLComputeCommandEncoder> ce, NSUInteger w, NSUInteger h,
 			[ce setBytes:&tv length:sizeof(tv) atIndex:9];
 			[ce dispatchThreads:lo threadsPerThreadgroup:g];
 			hist_cur = 1 - hist_cur;
+			tiles_c = 0;   /* TASK420: this kernel writes no tile words, so none speak for the histories from here */
 
 			/* the denoiser of the history just written (now t_hist[hist_cur]) at the traced size */
 			if (dn_pipe && rmb_rtt_denoise_on())
@@ -838,7 +840,7 @@ rmb_rtsun_trace(id<MTLTexture> depth, id<MTLTexture> normal, id<MTLTexture> mate
 			{
 				id<MTLBlitCommandEncoder> be = [cmd blitCommandEncoder];
 
-				[be fillBuffer:tiles range:NSMakeRange((NSUInteger)(tiles_c % RMB_RTSUN_TILE_SETS) * tiles_n * sizeof(uint32_t),
+				[be fillBuffer:tiles range:NSMakeRange((NSUInteger)mtl_rtd_tile_sets(tiles_c).now * tiles_n * sizeof(uint32_t),
 						tiles_n * sizeof(uint32_t)) value:0];
 				[be endEncoding];
 			}
@@ -925,17 +927,16 @@ rmb_rtsun_trace(id<MTLTexture> depth, id<MTLTexture> normal, id<MTLTexture> mate
 				 * two accumulations ago, and that one's words stand in their set
 				 * until the next accumulation clears it: where they say that no
 				 * pixel of a tile held a sample, the kernel leaves the pixels that
-				 * would get the count 0 again (mtl_rtd_tile_sampled). The first two
-				 * accumulations into new histories write every pixel.
+				 * would get the count 0 again (mtl_rtd_tile_leave). The first two
+				 * accumulations into new histories, or after the reduced size wrote
+				 * them (rmb_rtsun_encode_lo), write every pixel.
 				 */
 				{
-					const uint32_t was_ok = (tiles_c >= 2) ? 1u : 0u;
-					const NSUInteger now = (NSUInteger)(tiles_c % RMB_RTSUN_TILE_SETS);
-					const NSUInteger was = was_ok ? (NSUInteger)((tiles_c - 2) % RMB_RTSUN_TILE_SETS) : now;
+					const mtl_rtd_tile_sets_t ts = mtl_rtd_tile_sets(tiles_c);
 
-					[ce setBuffer:tiles offset:now * tiles_n * sizeof(uint32_t) atIndex:11];
-					[ce setBuffer:tiles offset:was * tiles_n * sizeof(uint32_t) atIndex:12];
-					[ce setBytes:&was_ok length:sizeof(was_ok) atIndex:13];
+					[ce setBuffer:tiles offset:ts.now * tiles_n * sizeof(uint32_t) atIndex:11];
+					[ce setBuffer:tiles offset:ts.was * tiles_n * sizeof(uint32_t) atIndex:12];
+					[ce setBytes:&ts.ok length:sizeof(ts.ok) atIndex:13];
 					tiles_c++;
 				}
 				[ce dispatchThreads:MTLSizeMake(w, h, 1)

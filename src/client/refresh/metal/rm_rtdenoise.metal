@@ -236,11 +236,9 @@ rm_rtsun_denoise(texture2d<float, access::read> normal [[texture(1)]],
 		 * stands.
 		 */
 		{
-			const uint x0 = max(px.x, (uint)MTL_RTD_RADIUS) - (uint)MTL_RTD_RADIUS, x1 = min(px.x + (uint)MTL_RTD_RADIUS, w - 1u);
-			const uint y0 = max(px.y, (uint)MTL_RTD_RADIUS) - (uint)MTL_RTD_RADIUS, y1 = min(px.y + (uint)MTL_RTD_RADIUS, hh - 1u);
+			const mtl_rtd_tile_taps_t a = mtl_rtd_tile_taps(px.x, px.y, w, hh);
 
-			if (mtl_rtd_tile_same(tiles[mtl_rtd_tile_at(x0, y0, w)] | tiles[mtl_rtd_tile_at(x1, y0, w)] |
-				tiles[mtl_rtd_tile_at(x0, y1, w)] | tiles[mtl_rtd_tile_at(x1, y1, w)]))
+			if (mtl_rtd_tile_same(tiles[a.t[0]] | tiles[a.t[1]] | tiles[a.t[2]] | tiles[a.t[3]]))
 			{
 				return;
 			}

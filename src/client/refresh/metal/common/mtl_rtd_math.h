@@ -158,6 +158,62 @@ mtl_rtd_tile_at(unsigned x, unsigned y, unsigned w)
 	return (y / MTL_RTD_TILE) * mtl_rtd_tile_across(w) + x / MTL_RTD_TILE;
 }
 
+/*
+ * The words are MTL_RTD_TILE_SETS sets, one an accumulation in turn. c
+ * counts the accumulations since every pixel of both histories was last
+ * open to doubt: it is 0 for new histories, and again when anything but
+ * the accumulation with the words writes one. now is the set the
+ * accumulation c writes; was is that of the accumulation two before it,
+ * which wrote the history this one writes; ok is 1 when there was one.
+ */
+#define MTL_RTD_TILE_SETS 3u
+
+typedef struct
+{
+	unsigned now;
+	unsigned was;
+	unsigned ok;
+} mtl_rtd_tile_sets_t;
+
+static inline mtl_rtd_tile_sets_t
+mtl_rtd_tile_sets(unsigned long c)
+{
+	mtl_rtd_tile_sets_t s;
+
+	s.ok = (c >= 2u) ? 1u : 0u;
+	s.now = (unsigned)(c % MTL_RTD_TILE_SETS);
+	s.was = s.ok ? (unsigned)((c - 2u) % MTL_RTD_TILE_SETS) : s.now;
+	return s;
+}
+
+/* 1 when the accumulation leaves a pixel's history as it is: not traced now, and no sample in its tile then (was, ok) */
+static inline int
+mtl_rtd_tile_leave(unsigned ok, int traced, unsigned was)
+{
+	return (ok != 0u) && !traced && !mtl_rtd_tile_sampled(was);
+}
+
+/* the words of the tiles that the filter's taps about (x, y) lie in, of a picture w x h: the reach is below a tile's side, so the corners' */
+typedef struct
+{
+	unsigned t[4];
+} mtl_rtd_tile_taps_t;
+
+static inline mtl_rtd_tile_taps_t
+mtl_rtd_tile_taps(unsigned x, unsigned y, unsigned w, unsigned h)
+{
+	const unsigned r = (unsigned)MTL_RTD_RADIUS;
+	const unsigned x0 = (x > r) ? x - r : 0u, x1 = (x + r < w) ? x + r : w - 1u;
+	const unsigned y0 = (y > r) ? y - r : 0u, y1 = (y + r < h) ? y + r : h - 1u;
+	mtl_rtd_tile_taps_t a;
+
+	a.t[0] = mtl_rtd_tile_at(x0, y0, w);
+	a.t[1] = mtl_rtd_tile_at(x1, y0, w);
+	a.t[2] = mtl_rtd_tile_at(x0, y1, w);
+	a.t[3] = mtl_rtd_tile_at(x1, y1, w);
+	return a;
+}
+
 /* 1 when no pixel of a tile with the word own is filtered: the denoiser writes nothing in it */
 static inline int
 mtl_rtd_tile_idle(unsigned own)
@@ -168,9 +224,10 @@ mtl_rtd_tile_idle(unsigned own)
 /*
  * 1 when the filter of a pixel returns the pixel's own value, by the
  * words u of the tiles its taps lie in, ORed: every sample there is +0,
- * or every one is 1. Then each weighted tap adds w x v, the mean is 0 / wsum = 0 or
- * wsum / wsum = 1, and mtl_rtd_result gives v + s x (v - v) = v, to the
- * bit (tests/unit: the rule against the filter).
+ * or every one is 1. Then each weighted tap adds w x v, the mean is
+ * 0 / wsum = 0 or wsum / wsum = 1, and mtl_rtd_result gives
+ * v + s x (v - v) = v, to the bit (tests/metal/rm_rtdenoise_test.c: the
+ * rule against the filter).
  */
 static inline int
 mtl_rtd_tile_same(unsigned u)
