@@ -123,6 +123,89 @@ test_render_rect(void)
 	CHECK(o.x == 0 && o.y == 1 && o.w == 319 && o.h == 238 && o.znear == 0.25 && o.zfar == 1);
 }
 
+/* the weight that the linear filter gives to texels outside from to to, at the coordinate c of a target of of texels, for a
+   GPU that cuts its 256ths of a texel off and for one that rounds them */
+static int
+outside(float c, int from, int to, int of)
+{
+	int round, bad = 0;
+
+	for (round = 0; round < 2; round++)
+	{
+		const double at = floor(((double)c * of - 0.5) * 256.0 + 0.5 * round);
+		const int t = (int)floor(at / 256.0), w = (int)(at - 256.0 * t);
+		/* the sampler's own clamp */
+		const int a = (t < 0) ? 0 : (t < of) ? t : of - 1, b = (t + 1 < 0) ? 0 : (t + 1 < of) ? t + 1 : of - 1;
+
+		bad += (w < 256 && (a < from || a >= to)) || (w > 0 && (b < from || b >= to));
+	}
+
+	return bad;
+}
+
+/* TASK186: the enlargement reads nothing from outside the view: each viewsize that the client takes, in three frames, at
+   Retro's 480 lines and at quarters of the frame's size; a view of the full size has no limit */
+static void
+test_view_limits(void)
+{
+	static const int frames[][2] = { { 1280, 960 }, { 2560, 1440 }, { 1366, 768 } };
+	rm_viewport_t vp = { 0, 0, 640, 480, 0, 1 }, o;
+	float lim[4];
+	int f, size, q, axis, i, bad = 0, unheld = 0, moved = 0, views = 0;
+
+	rm_gb_view_limits(&vp, 640, 480, lim);
+	CHECK(lim[0] == 0 && lim[1] == 0 && lim[2] == 1 && lim[3] == 1);
+
+	/* one texel, and one at an edge */
+	vp.x = 3;
+	vp.y = 0;
+	vp.w = vp.h = 1;
+	rm_gb_view_limits(&vp, 8, 4, lim);
+	CHECK(lim[0] == 3.5f / 8 && lim[2] == 3.5f / 8 && lim[1] == 0 && lim[3] < 0.5f / 4 && lim[3] > 0.49f / 4);
+
+	for (f = 0; f < 3; f++)
+	{
+		for (size = 40; size <= 100; size++)
+		{
+			for (q = 0; q < 4; q++)
+			{
+				const int fw = frames[f][0], fh = frames[f][1];
+				const int rh = q ? fh * q / 4 : 480, rw = q ? fw * q / 4 : (fw * 480 + fh / 2) / fh;
+
+				vp.w = fw * size / 100;
+				vp.h = fh * size / 100;
+				vp.x = (fw - (int)vp.w) / 2;
+				vp.y = (fh - (int)vp.h) / 2;
+				rm_gb_render_rect(&vp, fw, fh, rw, rh, &o);
+				rm_gb_view_limits(&o, rw, rh, lim);
+				CHECK(size < 100 || (lim[0] == 0 && lim[1] == 0 && lim[2] == 1 && lim[3] == 1));
+				views++;
+
+				for (axis = 0; axis < 2; axis++)
+				{
+					const double from = axis ? o.y : o.x, len = axis ? o.h : o.w;
+					const int of = axis ? rh : rw, n = (int)(axis ? vp.h : vp.w);
+
+					for (i = 0; i < n; i++)
+					{
+						/* the coordinate at the middle of pixel i of the frame's rectangle */
+						const float c = (float)((from + len * (i + 0.5) / n) / of);
+						const float held = (c < lim[axis]) ? lim[axis] : (c > lim[axis + 2]) ? lim[axis + 2] : c;
+
+						bad += outside(held, (int)from, (int)(from + len), of);
+						unheld += outside(c, (int)from, (int)(from + len), of) != 0;
+						/* and what is inside stays where it was */
+						moved += fabs((double)held - c) * of > 0.5 + 1.0 / 256;
+					}
+				}
+			}
+		}
+	}
+
+	CHECK(views == 3 * 61 * 4 && bad == 0 && moved == 0);
+	CHECK(unheld > 0);   /* without the limits it does read there */
+}
+
 /* the raster/forward split of R_DrawEntitiesSplit: which pass draws an entity, and its shadow */
 static void
 test_entity_split(void)
@@ -742,6 +825,7 @@ main(void)
 	test_render_size();
 	test_bytes();
 	test_render_rect();
+	test_view_limits();
 	test_jitter();
 	test_show();
 	test_flatlight();

@@ -413,30 +413,44 @@ rm_fragment_resolve(rm_fs_varying in [[stage_in]],
 	return rm_gb_f4(mtl_gb_resolve(rm_gb_rgba(albedo.read(px)), rm_gb_rgba(light.read(px)), m, r.env, r.scale, r.lim));
 }
 
-/* the copy of a render-size view: dst and src as (x0, y0, x1, y1), dst in clip coordinates, src in texture coordinates */
+/*
+ * The copy of a render-size view: dst, src and lim as (x0, y0, x1, y1),
+ * dst in clip coordinates, the others in texture coordinates. lim is
+ * rm_gb_view_limits': the enlargement reads no texel from outside the view,
+ * where the target has the clear colour (TASK186).
+ */
 struct rm_uniforms_blit
 {
 	float4 dst;
 	float4 src;
+	float4 lim;
 };
 
-vertex rm_fs_varying
+struct rm_blit_varying
+{
+	float4 position [[position]];
+	float2 uv;
+	float4 lim [[flat]];
+};
+
+vertex rm_blit_varying
 rm_vertex_blit(uint vid [[vertex_id]], constant rm_uniforms_blit &b [[buffer(0)]])
 {
-	rm_fs_varying out;
+	rm_blit_varying out;
 	float2 c = float2(float(vid & 1), float(vid >> 1));
 
 	out.position = float4(mix(b.dst.x, b.dst.z, c.x), mix(b.dst.y, b.dst.w, c.y), 0.0f, 1.0f);
 	out.uv = float2(mix(b.src.x, b.src.z, c.x), mix(b.src.y, b.src.w, c.y));
+	out.lim = b.lim;
 	return out;
 }
 
 fragment float4
-rm_fragment_blit(rm_fs_varying in [[stage_in]], texture2d<float> src [[texture(0)]])
+rm_fragment_blit(rm_blit_varying in [[stage_in]], texture2d<float> src [[texture(0)]])
 {
 	constexpr sampler s(filter::linear, address::clamp_to_edge);
 
-	return src.sample(s, in.uv);
+	return src.sample(s, clamp(in.uv, in.lim.xy, in.lim.zw));
 }
 
 /*

@@ -164,6 +164,30 @@ rm_gb_render_rect(const rm_viewport_t *vp, int fw, int fh, int rw, int rh, rm_vi
 	out->h = y1 - y0;
 }
 
+/* the limits of one axis: a view of size texels from from on, in a target of of texels */
+static void
+rm_gb_axis_limits(double from, double size, int of, float *lo, float *hi)
+{
+	const double in = 0.5 + 1.0 / 512.0;
+	double a = (from > 0.0) ? from + in : 0.0, b = (from + size < (double)of) ? from + size - in : (double)of;
+
+	/* a view one texel wide has its middle */
+	if (a > b)
+	{
+		a = b = from + size * 0.5;
+	}
+
+	*lo = (float)(a / (double)of);
+	*hi = (float)(b / (double)of);
+}
+
+void
+rm_gb_view_limits(const rm_viewport_t *vp, int rw, int rh, float *lim)
+{
+	rm_gb_axis_limits(vp->x, vp->w, rw, &lim[0], &lim[2]);
+	rm_gb_axis_limits(vp->y, vp->h, rh, &lim[1], &lim[3]);
+}
+
 void
 rm_gb_jitter(const float *m, float jx, float jy, double vw, double vh, float *out)
 {

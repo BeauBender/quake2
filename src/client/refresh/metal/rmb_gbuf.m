@@ -1104,7 +1104,7 @@ rmb_gbuf_view_end(const rm_viewport_t *src, const rm_viewport_t *dst)
 		id<MTLRenderCommandEncoder> enc;
 		const double fw = (double)color.width, fh = (double)color.height;
 		const double rw = (double)t_rcolor.width, rh = (double)t_rcolor.height;
-		float u[8];
+		float u[12];
 
 		rmb_gbuf_att(rp, 0, color, 0);
 		enc = rmb_frame_open_pass(rp, 0, 0, 0);
@@ -1123,6 +1123,7 @@ rmb_gbuf_view_end(const rm_viewport_t *src, const rm_viewport_t *dst)
 		u[5] = (float)(src->y / rh);
 		u[6] = (float)((src->x + src->w) / rw);
 		u[7] = (float)((src->y + src->h) / rh);
+		rm_gb_view_limits(src, (int)t_rcolor.width, (int)t_rcolor.height, u + 8);
 
 		if (!rmb_fmt_bind(enc, blit_pipe))
 		{

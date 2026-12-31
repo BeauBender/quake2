@@ -95,6 +95,16 @@ int rm_gb_bytes(int path, int rw, int rh, int scaled, rm_gb_bytes_t *b);
 void rm_gb_render_rect(const rm_viewport_t *vp, int fw, int fh, int rw, int rh, rm_viewport_t *out);
 
 /*
+ * What the enlargement of the view vp of a target rw x rh may read, as
+ * texture coordinates lim (x0, y0, x1, y1): up to the middle of the view's
+ * outermost texels, so that the linear filter takes nothing from outside
+ * the view, and a 512th of a texel less, since a coordinate rounded the
+ * other way would take a 256th of it. An edge that is the target's own is
+ * no limit: the sampler holds that one.
+ */
+void rm_gb_view_limits(const rm_viewport_t *vp, int rw, int rh, float *lim);
+
+/*
  * The projection m (column-major) with a sub-pixel jitter of (jx, jy)
  * pixels of a viewport vw x vh, +x right and +y down: out = T(2 jx / vw,
  * -2 jy / vh, 0) m, so a point lands jx, jy pixels away and its depth is
@@ -317,7 +327,8 @@ int rmb_gbuf_resolve(const rm_gb_resolve_t *r);
 
 /*
  * Ends the view: below the frame's size the render-size colour target's
- * rectangle src is stretched (bilinear) onto the frame's rectangle dst.
+ * rectangle src is stretched (bilinear) onto the frame's rectangle dst,
+ * with nothing of what is outside src (rm_gb_view_limits).
  * The attachments stay valid until the frame's command buffer ends.
  */
 void rmb_gbuf_view_end(const rm_viewport_t *src, const rm_viewport_t *dst);

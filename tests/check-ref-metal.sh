@@ -6353,9 +6353,9 @@ fi
 seg 21.6 "; look probe $look"
 
 # what a Retro frame shows (TASK186): tests/metal/rmb_retro_probe.m, on the GPU with no window: a 2D layer alone, a view
-# alone, and both, against the CPU's copy of the board. retro_probe <rmb_encode.m> <the directory of the shader library>:
-# its status, 99 when it does not compile. Mutants it must refuse: two of the back end, and with the Metal compiler two of
-# the last pass's shader
+# alone, and both, against the CPU's copy of the board, and a small view that is enlarged, Retro's and a stock one, up to its
+# edge. retro_probe <rmb_encode.m> <the directory of the shader library>: its status, 99 when it does not compile. Mutants it
+# must refuse: two of the back end, and with the Metal compiler two of the last pass's shader and one of the enlargement's
 retro_probe() {
 	cco -fobjc-arc -std=gnu11 -Wall -Wextra -Werror -g -O1 -fno-strict-aliasing -fwrapv ${psan:-} -I"$rm_dir" -I"$rm_dir/header" -I. \
 		'-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -o "${tmp:?}/rmb_retro_probe" tests/metal/rmb_retro_probe.m "${tmp:?}/look_rtfx.o" "$1" \
@@ -6380,7 +6380,8 @@ else
 	mkdir "${tmp:?}/rpm" "${tmp:?}/rpm/lib"
 	if [ "$mskip" != 1 ]; then
 	for retro_m in 'rmb_encode.m:s/retro_end.expo = expo;/retro_end.expo = (expo > 0) ? 1 : 0;/' 'rmb_encode.m:s/src = retro_into;/src = color;/' \
-		'rm_shaders.metal:s/(s.a == MTL_RETRO_DONE) ?/(s.a != s.a) ?/' 'rm_shaders.metal:s/if ((s.a != MTL_RETRO_DONE) \&\& /if ((s.a >= 0.0f) \&\& /'; do
+		'rm_shaders.metal:s/(s.a == MTL_RETRO_DONE) ?/(s.a != s.a) ?/' 'rm_shaders.metal:s/if ((s.a != MTL_RETRO_DONE) \&\& /if ((s.a >= 0.0f) \&\& /' \
+		'rm_gbuf.metal:s/clamp(in.uv, in.lim.xy, in.lim.zw)/in.uv/'; do
 		retro_f=${retro_m%%:*}
 		sed "${retro_m#*:}" "$rm_dir/$retro_f" > "${tmp:?}/rpm/$retro_f"
 		retro_c=$rm_dir/rmb_encode.m retro_l=${tmp:?}/tree/release rc=0
@@ -6389,8 +6390,8 @@ else
 		else
 			retro_l=${tmp:?}/rpm/lib
 			# shellcheck disable=SC2046 # a word list
-			xcrun -sdk macosx metal "$mtl_math" -c -I"$rm_dir" "${tmp:?}/rpm/rm_shaders.metal" -o "${tmp:?}/rpm/one.air" > "${tmp:?}/probe.out" 2>&1 &&
-				xcrun -sdk macosx metallib $(find "${tmp:?}/tree/build/release/ref_metal" -name '*.air' ! -name rm_shaders.air) "${tmp:?}/rpm/one.air" \
+			xcrun -sdk macosx metal "$mtl_math" -c -I"$rm_dir" "${tmp:?}/rpm/$retro_f" -o "${tmp:?}/rpm/one.air" > "${tmp:?}/probe.out" 2>&1 &&
+				xcrun -sdk macosx metallib $(find "${tmp:?}/tree/build/release/ref_metal" -name '*.air' ! -name "${retro_f%.metal}.air") "${tmp:?}/rpm/one.air" \
 					-o "$retro_l/ref_metal.metallib" >> "${tmp:?}/probe.out" 2>&1 || rc=99
 		fi
 		[ "$rc" = 99 ] || retro_probe "$retro_c" "$retro_l" || rc=$?
