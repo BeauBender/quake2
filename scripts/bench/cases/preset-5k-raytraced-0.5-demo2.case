@@ -1,0 +1,17 @@
+# TASK421 (#1795, docs/runbook/TASK421.md): preset-5k-raytraced-0.5.case over demo2.dm2 (the level waste2, 617 frames),
+# where a pixel is in reach of several times the lights of demo1's level: Ray traced at half the size, 2560x1440 full
+# screen with vid_highdpiaware 1 (5120x2880 pixels), as fast as it goes, from the app bundle with Game Mode on.
+adapter=quake2
+description=TASK421: Ray traced at half the size in a level with many lights (demo2)
+targets=client game ref_metal macos-app
+settings=renderer=metal size=2560x1440 fullscreen=1 bundle=1 game_mode=1 hidpi=1 vsync=0 maxfps=999 pace=timedemo demo=demo2.dm2 frames=617 seconds=600 cvar.metal_stats=1 cvar.metal_rate_start=0.1 cvar.cl_maxfps=1000 cvar.cl_async=0 cvar.nextdemo=quit cvar.vid_pauseonfocuslost=0 cvar.r_presentation=3 cvar.r_metalfx=2 cvar.r_metalfx_scale=0.5 cvar.r_rt_denoiser=1 cvar.r_anisotropic=16 cvar.r_retexturing=1 cvar.r_md5=1 cvar.r_hdr=0
+requires=physical-gpu raytracing metalfx
+runs=3
+warmup=0
+prewarm=60
+wall=640
+metric=fps
+better=higher
+abs_tol=1
+rel_tol=0.05
+accept=0

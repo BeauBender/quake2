@@ -173,7 +173,7 @@ unsigned *rm_rtdir_grid_build(const rm_rtdir_light_t *l, long n, unsigned long *
 #define RM_RTDIR_SEE_ROWS (1UL << 24) /* the rows the table's making joins, at most; past it the map keeps every light */
 #define RM_RTDIR_SEE_REFS 8388608UL   /* the clusters listed over all cells, at most; past it the grid keeps every light */
 #define RM_RTDIR_SEE_MARGIN 16.0      /* a leaf counts for a cell this far outside its box: a ray's start is off its pixel's point */
-#define RM_RTDIR_SEE_NEAR 2.0         /* a light counts for a leaf this far outside its box: a ray ends a unit short of it */
+#define RM_RTDIR_SEE_NEAR 4.0         /* a light counts for a leaf this far outside its box: a ray ends a unit short of it, and the map stores a leaf's box in whole units */
 #define RM_RTDIR_SEE_PASSES MTL_RTDIR_LAYERS /* the faces a shadow ray passes, at most (mtl_rtdir_at) */
 
 /* a box of the map with a cluster: a leaf that is not solid (a cluster below 0: one the map's visibility does not know) */

@@ -4309,13 +4309,6 @@ test_see(void)
 				CHECK(see_lists(g, out, (unsigned)b));
 				CHECK(see_lists(g, far, (unsigned)b));
 			}
-
-			/* a cell within the margin of a room counts for that room: 8 units into room 1's wall side of room 0 */
-			{
-				const float edge[3] = { 250, 128, 128 };
-
-				CHECK(see_lists(g, edge, 1));
-			}
 		}
 
 		free(g);
@@ -4391,6 +4384,36 @@ test_see(void)
 
 	free(g);
 	rm_rtdir_see_free(see);
+
+	/*
+	 * the margin: a leaf of room 3's cluster that begins 8 units above the cell of in0, in the next cell, counts
+	 * for in0's cell too, whose points' rays may start in it
+	 */
+	memcpy(l[0].pos, in0, sizeof(in0));
+	g = rm_rtdir_grid_build_see(l, 4, NULL, &words, NULL);
+	CHECK(g != NULL);
+
+	if (g)
+	{
+		float org[3], inv, top;
+
+		memcpy(org, &g[0], sizeof(org));
+		memcpy(&inv, &g[3], sizeof(inv));
+		top = org[2] + (floorf((in0[2] - org[2]) * inv) + 1.0f) / inv;
+		free(g);
+		see_box(&leaf[5], in0[0] - 4, in0[1] - 4, top + 8, in0[0] + 4, in0[1] + 4, top + 12, 3);
+		see = rm_rtdir_see_build(5, see_row, NULL, leaf, 6, NULL, 0);
+		g = see ? rm_rtdir_grid_build_see(l, 4, see, &words, NULL) : NULL;
+		CHECK(g && see_lists(g, in0, 2) && !see_lists(g, in1, 2));
+		free(g);
+		rm_rtdir_see_free(see);
+		see_box(&leaf[5], in0[0] - 4, in0[1] - 4, top + 24, in0[0] + 4, in0[1] + 4, top + 28, 3);
+		see = rm_rtdir_see_build(5, see_row, NULL, leaf, 6, NULL, 0);
+		g = see ? rm_rtdir_grid_build_see(l, 4, see, &words, NULL) : NULL;
+		CHECK(g && !see_lists(g, in0, 2));
+		free(g);
+		rm_rtdir_see_free(see);
+	}
 
 	/* the largest map the table takes: every cluster sees the next one alone, a face joins the first and the last */
 	{

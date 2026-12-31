@@ -1091,13 +1091,15 @@ seg 7.5 "; direct light ${rtdir:-host test}"
 # Scratch mutants of rm_rtdir.c the test must fail (TASK188 slice 3c): the exposure fit's line test with a
 # leaf never solid, a split segment's first half sent down the wrong side, a point at 0 put behind, the
 # depth cap a level deeper, the visit cap gone; the fixtures sampled; the luxel's s without texturemins;
-# the sample stride rounded down
+# the sample stride rounded down; TASK421's lights a cell can see: the map's visibility taken in one direction
+# only, no step across a face a shadow ray passes, a cell that meets no leaf listing no light, a leaf counted for
+# its own box alone, a light in no leaf listed nowhere
 rtdir_mutants=0
 if [ -n "$rtdir" ]; then
 	mkdir "${tmp:?}/dirm"
 	if [ "$mskip" != 1 ]; then
 	for dm in leaf-never-solid sides-swapped front-zero-behind depth-cap-off visits-uncapped fixtures-sampled \
-		luxel-s-unshifted every-floor; do
+		luxel-s-unshifted every-floor see-one-way see-no-water see-empty-cell-dark see-no-margin see-lost-light-dark; do
 		case $dm in
 			leaf-never-solid) sed 's/return !(nd.contents & RM_RTDIR_CONTENTS_SOLID);/return 1;/' ;;
 			sides-swapped) sed 's/rm_rtdir_clear_node(t, nd.child\[side\], a, mid, depth + 1)/rm_rtdir_clear_node(t, nd.child[!side], a, mid, depth + 1)/' ;;
@@ -1107,6 +1109,11 @@ if [ -n "$rtdir" ]; then
 			fixtures-sampled) sed 's/(RM_RTDIR_SURF_LIGHT | RM_RTDIR_SURF_TRANS33/(RM_RTDIR_SURF_TRANS33/' ;;
 			luxel-s-unshifted) sed 's/vecs\[a\]\[3\] - texturemins\[a\]/vecs[a][3] - (a ? texturemins[a] : 0)/' ;;
 			every-floor) sed 's|return 1 + (total - 1) / cap;|return total / cap;|' ;;
+			see-one-way) sed 's/if (rm_rtdir_see_bit(ra, b) || rm_rtdir_see_bit(rb, a))/if (0)/; s/return rm_rtdir_see_bit(see->bits + (size_t)a \* see->row, b) || rm_rtdir_see_bit(see->bits + (size_t)b \* see->row, a);/return rm_rtdir_see_bit(see->bits + (size_t)a * see->row, b);/' ;;
+			see-no-water) sed 's/for (step = 0; any \&\& (step < RM_RTDIR_SEE_PASSES); step++)/for (step = 0; 0 \&\& any \&\& (step < RM_RTDIR_SEE_PASSES); step++)/' ;;
+			see-empty-cell-dark) sed 's/cs->all\[c\] = cs->all\[c\] || !n;/cs->all[c] = cs->all[c];/' ;;
+			see-no-margin) sed 's/b->lo\[2\] - RM_RTDIR_SEE_MARGIN, b->hi\[2\] + RM_RTDIR_SEE_MARGIN/b->lo[2], b->hi[2]/' ;;
+			see-lost-light-dark) sed 's/if (!found || !isfinite(l\[i\].pos\[0\])/if (!isfinite(l[i].pos[0])/' ;;
 		esac < "$rm_dir/rm_rtdir.c" > "${tmp:?}/dirm/rm_rtdir.c"
 		if cmp -s "$rm_dir/rm_rtdir.c" "${tmp:?}/dirm/rm_rtdir.c"; then
 			bad "the exposure-fit mutant ($dm) changed nothing"
