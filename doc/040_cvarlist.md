@@ -1590,8 +1590,10 @@ again on its way to the screen, and the line does not say so.
   enlarged to its rectangle with a bilinear blit. Retro reads
   `r_rt_shadows`, `r_rt_sun`, `r_rt_ao`, `r_rt_water`, `r_rt_gunshadow`
   and `r_metalfx`, and `r_pixel_dlights`, `r_particle_fade` and
-  `r_water_ripple`, as `0` (no cvar is written, and the menu greys those rows, "Retro does this itself"), so no
-  ray-traced layer and no MetalFX scaler runs. The player model of the menu is quantized at the window's size. The pictures
+  `r_water_ripple`, as `0` (no cvar is written), so no
+  ray-traced layer and no MetalFX scaler runs. In the video menu the rows of the first six, of
+  the texture filter and of the anisotropy are grey, "Retro does this itself", and so are "debug view" and "flat light";
+  the last three have no row. The player model of the menu is quantized at the window's size. The pictures
   of the 2D layer keep their own size and colours until the frame is
   finished, so small text stays readable. It needs no ray tracing and runs on
   every device. `3` is *Ray traced* (RT-primary), on a device that

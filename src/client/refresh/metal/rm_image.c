@@ -195,7 +195,7 @@ R_ImageList_f(void)
 	R_Printf(PRINT_ALL, "Used %d of %d / %d images.\n", used, image_max, MAX_GLTEXTURES);
 }
 
-/* from gl1_image.c: scale up the pixel values to increase the lighting range; gamma is gammatable or gammatable2d */
+/* from gl1_image.c: scale up the pixel values to increase the lighting range; gamma is gammatable */
 void
 R_LightScaleTexture(unsigned *in, int inwidth, int inheight, qboolean only_gamma, const byte *gamma)
 {

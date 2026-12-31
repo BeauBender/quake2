@@ -188,8 +188,11 @@ over the whole window. The player model of the set-up menu is a small 3D view dr
 - `r_2d_brightness` acts on the 2D layer before the dither, with the value it had.
 - In a window of more than 480 lines the view is stretched before the curve and no longer after it. That changes
   the accepted picture by a level or two (measured below).
-- A screen shot has the finished picture. If the last pass cannot be made, the frame is drawn as in stock: no Retro
-  colours and no curve, but a picture.
+- A screen shot has the finished picture.
+- If the last pass cannot be made, for want of its pipeline or of its target, there is still a picture, but not
+  Retro's: the view has its 16-bit colours and its filter, the 2D layer has neither, and nothing has the curve or
+  `vid_gamma`. So the picture is darker and the brightness slider does nothing. The pipeline that fails and the first
+  target that fails each have a line in the log, and a pin run whose log has the target's line is refused.
 
 **Measured** on a virtual Mac, a new game on `base1`, paused, `vid_gamma 1`, the build of `894b918e2` against that of
 `2f2dca813`: pixels that differ, with the largest and the mean difference of a channel. The console's clock, its cursor
@@ -223,10 +226,18 @@ can be read, and the letters keep their edges. The console at 1280 x 960 can be 
 left, and leaves the player's switches. Its line is "the game as a 3dfx card of 1999 drew it". It asks for no ray
 tracing and no scaler, and the menu's rule lists it on each platform (`VidRules_LightListed`). On a device that traces
 no rays the whole row was grey; now Retro and "off" can be chosen there, and "effects", "some effects" and "all light"
-are "(n/a)" with "this device traces no rays".
+are "(n/a)" with "this device traces no rays". A look at one of these and back to "off" writes nothing, so the switches
+that the player set on another device stay.
 
-What Retro takes over is grey as before, "Retro does this itself": the switches of the page "Ray tracing", the scaler
-and its scale; HDR says "Retro is a 16-bit SDR look".
+What Retro takes over is grey, "Retro does this itself": the switches of the page "Ray tracing", the scaler and its
+scale, the texture filter and the anisotropy. "debug view" and "flat light" are grey with it too: they act on effects
+that Retro does not run. HDR says "Retro is a 16-bit SDR look". `r_pixel_dlights`, `r_particle_fade` and
+`r_water_ripple`, which Retro reads as 0, have no row. By reading, these act under Retro and stay live: the color space,
+vertical sync, brightness, field of view, interface size, fine textures, fine models, color intensity, overbrights,
+minimum light and color light.
+
+A server's `r_presentation` that comes after the player chose Retro on the page is undone as the page is left: the
+player's choice is in force again, and it is what is saved. Over "all light" a server's value stands.
 
 - **Presets.** None has Retro, so the page reads Custom with it. A preset ends Retro with one restart and keeps it as
   the player's own; "go back to" brings it back. Retro chosen over a preset reads Custom, and "go back to" is the preset.
@@ -254,13 +265,15 @@ and its scale; HDR says "Retro is a 16-bit SDR look".
 - `tests/check-ref-metal.sh`: the shader's lines that place the taps and pass each channel its threshold, those of
   the frame's last pass, and the renderer's lines that give each pass its board, the last one its exponent and the two
   cvars their defaults, with a mutant for each row of the table there: `rmb_gbuf_set_retro`, `rmb_retro_pass` and
-  `rmb_retro_pass_view` are among them (AR-1 of the architecture review).
+  `rmb_retro_pass_view` are among them (AR-1 of the architecture review), and so are the size that the frame's own target
+  is made anew for and what a frame that never reached its last pass leaves.
 - `tests/metal/rmb_retro_probe.m`, run there on the GPU with no window: a 2D layer alone, a view alone, both, a
   dimmed view, a stock frame after a Retro one, and a read inside a frame, for no filter and both boards, with display
   sync on and off, byte for byte against `common/mtl_retro_math.h` on the CPU. Four mutants: no exponent, a read
   without the last pass, a view quantized twice, a view filtered twice.
 - `tests/unit/test_vidrules.c`, `tests/unit/test_rtpreset.c`, `tests/menu/videomenu_test.c`: the menu's rules and the
-  row by key, the presets, "go back to" and the saved sets with Retro, with and without ray tracing.
+  row by key, the rows that are grey under it, the presets, "go back to" and the saved sets with Retro, with and without
+  ray tracing. `rtpreset_sets_leave_retro_as_it_is` is a guard: no code of this card made it green.
 - `tests/unit/test_gfx_saved.c`: what `config.cfg` has after Retro was chosen, over a preset that waits and under a
   server's line; the player's switches after a renderer that did not start with Retro; "reset ray tracing" under it.
 
@@ -320,3 +333,6 @@ open console, and the video menu with Retro chosen. They are the frames of the t
 The cost of the filter being on by default is that of two passes in place of one ([TASK201](TASK201.md) has both
 measured on the plain box); the three comparisons a channel are not timed, nor is the pass at the end of the frame.
 `MTL_RETRO_TIME` prints both. No device has shown Retro with the 2D layer in it: the runs here are of a virtual Mac.
+
+With `viewsize` below 100 in a window of more than 480 lines, the outermost ring of the view, one pixel wide, goes
+through the dither and the filter twice. That is by reading: nobody has looked at it.
