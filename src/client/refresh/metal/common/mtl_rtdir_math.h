@@ -133,68 +133,76 @@ typedef struct
 } mtl_rtdir_keep_t;
 
 /*
- * k with the light of index i and contribution s added: appended while
+ * A pixel's candidates where the functions below change them: in place
+ * (TASK414). Passed and returned by value, the 264 bytes were copied for
+ * every light in range, which cost more than the lights' loop and the
+ * shadow rays together. A kernel's are in its thread's own memory.
+ */
+#ifdef __METAL_VERSION__
+#define MTL_RTDIR_KEEP_P thread mtl_rtdir_keep_t *
+#else
+#define MTL_RTDIR_KEEP_P mtl_rtdir_keep_t *
+#endif
+
+/*
+ * The light of index i and contribution s added to k: appended while
  * fewer than MTL_RTDIR_MAX_RAYS are kept, else in the place of the weakest
  * kept one when s is stronger (the first weakest on a tie; an equal light
  * does not replace it), and capped set either way.
  */
-static inline mtl_rtdir_keep_t
-mtl_rtdir_keep(mtl_rtdir_keep_t k, unsigned i, float s)
+static inline void
+mtl_rtdir_keep(MTL_RTDIR_KEEP_P k, unsigned i, float s)
 {
 	unsigned j, w = 0;
 
-	if (k.n < MTL_RTDIR_MAX_RAYS)
+	if (k->n < MTL_RTDIR_MAX_RAYS)
 	{
-		k.i[k.n] = i;
-		k.s[k.n] = s;
-		k.n++;
-		return k;
+		k->i[k->n] = i;
+		k->s[k->n] = s;
+		k->n++;
+		return;
 	}
 
-	k.capped = 1;
+	k->capped = 1;
 
 	for (j = 1; j < MTL_RTDIR_MAX_RAYS; j++)
 	{
-		if (k.s[j] < k.s[w])
+		if (k->s[j] < k->s[w])
 		{
 			w = j;
 		}
 	}
 
-	if (s > k.s[w])
+	if (s > k->s[w])
 	{
-		k.i[w] = i;
-		k.s[w] = s;
+		k->i[w] = i;
+		k->s[w] = s;
 	}
-
-	return k;
 }
 
 /*
- * k's candidates ranked, strongest first: the larger contribution first,
+ * k's candidates ranked in place, strongest first: the larger contribution first,
  * the earlier light in the buffer first on a tie, so the order is the same
  * whatever order the lights were kept in. The kernel traces them in it.
  */
-static inline mtl_rtdir_keep_t
-mtl_rtdir_keep_rank(mtl_rtdir_keep_t k)
+static inline void
+mtl_rtdir_keep_rank(MTL_RTDIR_KEEP_P k)
 {
 	unsigned a, b;
 
-	for (a = 1; a < k.n; a++)
+	for (a = 1; a < k->n; a++)
 	{
-		for (b = a; (b > 0) && ((k.s[b - 1] < k.s[b]) || ((k.s[b - 1] == k.s[b]) && (k.i[b - 1] > k.i[b]))); b--)
+		for (b = a; (b > 0) && ((k->s[b - 1] < k->s[b]) || ((k->s[b - 1] == k->s[b]) && (k->i[b - 1] > k->i[b]))); b--)
 		{
-			const unsigned ti = k.i[b];
-			const float ts = k.s[b];
+			const unsigned ti = k->i[b];
+			const float ts = k->s[b];
 
-			k.i[b] = k.i[b - 1];
-			k.s[b] = k.s[b - 1];
-			k.i[b - 1] = ti;
-			k.s[b - 1] = ts;
+			k->i[b] = k->i[b - 1];
+			k->s[b] = k->s[b - 1];
+			k->i[b - 1] = ti;
+			k->s[b - 1] = ts;
 		}
 	}
-
-	return k;
 }
 
 /*
@@ -213,15 +221,15 @@ mtl_rtdir_walk(unsigned j, unsigned n, unsigned seen)
 
 /*
  * 1 for a pixel past the bound: more lights in range than its
- * MTL_RTDIR_MAX_RAYS candidates (k.capped), and fewer than
+ * MTL_RTDIR_MAX_RAYS candidates (capped, the set's), and fewer than
  * MTL_RTDIR_MAX_TRACED of these reached it (seen), so a weaker light left
  * out might have been seen. A pixel that found its MTL_RTDIR_MAX_TRACED
  * is not capped, however many lights were in range.
  */
 static inline unsigned
-mtl_rtdir_capped(mtl_rtdir_keep_t k, unsigned seen)
+mtl_rtdir_capped(unsigned capped, unsigned seen)
 {
-	return (k.capped && (seen < MTL_RTDIR_MAX_TRACED)) ? 1u : 0u;
+	return (capped && (seen < MTL_RTDIR_MAX_TRACED)) ? 1u : 0u;
 }
 
 /*
@@ -300,6 +308,39 @@ mtl_rtdir_reach(float intensity, float dist, float stopdot)
 	}
 
 	return (dist < intensity) ? 1 : 0;
+}
+
+/*
+ * TASK414, the lights by world cell (rm_rtdir_grid_build): a buffer of
+ * 32-bit words. Words 0 to 2 are the grid's origin and word 3 the
+ * reciprocal of a cell's edge, all four the bits of a float; words 4 to 6
+ * the cells along x, y and z. From word MTL_RTDIR_GRID_HEAD on, one word
+ * a cell and two more: cell c's lights are the words from the value at
+ * MTL_RTDIR_GRID_HEAD + c up to the one at MTL_RTDIR_GRID_HEAD + c + 1,
+ * each the index of a light in the light buffer, ascending, so a pixel
+ * meets its lights in the buffer's order. The cell after the last
+ * (mtl_rtdir_grid_cell's answer for a point outside the grid) lists every
+ * light.
+ */
+#define MTL_RTDIR_GRID_HEAD 8u
+
+/*
+ * The cell of the point (px, py, pz) in a grid of origin (ox, oy, oz),
+ * reciprocal edge inv and nx x ny x nz cells; nx * ny * nz, the cell of
+ * every light, for a point outside it or one that is not a number.
+ */
+static inline unsigned
+mtl_rtdir_grid_cell(float px, float py, float pz, float ox, float oy, float oz, float inv, unsigned nx, unsigned ny,
+		unsigned nz)
+{
+	const float fx = (px - ox) * inv, fy = (py - oy) * inv, fz = (pz - oz) * inv;
+
+	if (!(fx >= 0.0f) || !(fx < (float)nx) || !(fy >= 0.0f) || !(fy < (float)ny) || !(fz >= 0.0f) || !(fz < (float)nz))
+	{
+		return nx * ny * nz;
+	}
+
+	return (unsigned)fx + nx * ((unsigned)fy + ny * (unsigned)fz);
 }
 
 /*
