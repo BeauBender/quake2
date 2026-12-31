@@ -57,6 +57,26 @@
 #include "header/rm_rtwater.h"
 #include "common/mtl_shader_math.h"
 
+/* TASK416: frame generation (rmb_framegen.m) is not in the probe, which shows no frame */
+void
+rmb_fg_ask(int on, int cut, float dt, float fov, float znear, float zfar, float refresh)
+{
+	(void)on;
+	(void)cut;
+	(void)dt;
+	(void)fov;
+	(void)znear;
+	(void)zfar;
+	(void)refresh;
+}
+
+void
+rmb_fg_view(id<MTLTexture> depth, id<MTLTexture> motion)
+{
+	(void)depth;
+	(void)motion;
+}
+
 /* a probe built where the Metal compiler is not installed names another source of the library here */
 #ifndef RMB_PROBE_LIBRARY
 #define RMB_PROBE_LIBRARY(path) \

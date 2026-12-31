@@ -34,6 +34,12 @@
 #include "rmb_resource.m"
 #include "rmb_metalfx.m"
 
+/* TASK416: frame generation (rmb_framegen.m) is not in the probe: it has no picture on its way to the display */
+void
+rmb_fg_flush(void)
+{
+}
+
 /* HD4: the frame's command buffer (rmb_encode.m's), one for each frame the probe commits */
 static id<MTLCommandBuffer> probe_cmd;
 static int probe_computes;
