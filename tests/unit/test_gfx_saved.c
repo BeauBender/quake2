@@ -10647,22 +10647,45 @@ gs_back_is(int back, const char *line)
 #define GS_SLOWER 0.8f
 #define GS_FASTER 4.0f
 
+/* the word of the preset in the save says that it has HDR */
+static int
+gs_word_hdr(void)
+{
+	int look, hdr;
+
+	T_EQ_INT(VidRules_GfxApplied(Cvar_VariableString(VIDGFX_SAVED_CVAR), &look, &hdr), VIDGFX_QUALITY);
+	return hdr;
+}
+
 /* the acceptance lines: the preset in use changes to a look that was timed and holds, and "go back to" undoes it, once; the next
-   press is the player's own settings. fast: a better look, for which the renderer runs another light */
+   press is the player's own settings. fast: a better look, for which the renderer runs another light. hdr: on a display that
+   shows it, where Quality turns it on, is timed with it and keeps it there and back */
 TEST(gfxtimed_the_preset_in_use_and_back)
 {
-	for (int fast = 0; fast < 2; fast++)
+	static const struct { int to; const char *scale; } want[2][2] = { { { 5, "0.75" }, { 3, "0.5" } },
+		{ { 6, "0.6667" }, { 3, "0.5" } } };
+
+	for (int n = 0; n < 4; n++)
 	{
+		const int fast = n % 2, hdr = n / 2, fails = t_failures();
+		const char *scale = want[hdr][fast].scale;
 		char before[512], own[512];
 		int look, restarts;
 
+		gs_headroom(hdr ? "4" : "1");
 		gs_use(VIDGFX_CUSTOM);
+		if (!hdr)
+		{
+			gs_set(false, "r_hdr", "0");
+		}
 		Q_strlcpy(own, gs_table(), sizeof(own));
 		gs_line(false, "vid_preset quality\n");
 		gs_frame();
 		Q_strlcpy(before, gs_table(), sizeof(before));
 		T_EQ_INT(GfxInForce(&look), VIDGFX_QUALITY);
 		T_EQ_INT(look, 4);	/* Enhanced at full size, by the row */
+		T_EQ_STR(Cvar_VariableString("r_hdr"), hdr ? "1" : "0");
+		T_EQ_INT(gs_word_hdr(), hdr);
 		Optimize_SpeedFromMenu();
 		Optimize_SetSpeedShow(M_Menu_GfxSpeed_f);
 		gs_line(false, "optimize speed\n");
@@ -10677,12 +10700,16 @@ TEST(gfxtimed_the_preset_in_use_and_back)
 		T_EQ_STR(gs_menu->items[gs_menu->cursor] ? ((menucommon_s *)gs_menu->items[gs_menu->cursor])->statusbar : "",
 			fast ? "measured; Quality looks better now" : "measured; Quality is lighter now");
 		T_EQ_INT(GfxInForce(&look), VIDGFX_QUALITY);
-		T_EQ_INT(look, fast ? 3 : 5);
+		T_EQ_INT(look, want[hdr][fast].to);
 		T_EQ_INT(GfxLookFor(VIDGFX_QUALITY), look);
 		T_EQ_STR(Cvar_VariableString("r_presentation"), fast ? "3" : "0");
-		T_EQ_STR(Cvar_VariableString("r_metalfx_scale"), fast ? "0.5" : "0.75");
-		T_EQ_STR(gs_saved("r_metalfx_scale"), fast ? "0.5" : "0.75");
+		T_EQ_STR(Cvar_VariableString("r_metalfx_scale"), scale);
+		T_EQ_STR(gs_saved("r_metalfx_scale"), scale);
+		T_EQ_STR(Cvar_VariableString("r_hdr"), hdr ? "1" : "0");
+		T_EQ_STR(gs_saved("r_hdr"), hdr ? "1" : "0");
+		T_EQ_INT(gs_word_hdr(), hdr);
 		T_CHECK(!strncmp(Cvar_VariableString(VIDGFX_SPEED_CVAR), "v3 ", 3));
+		T_EQ_INT(strstr(Cvar_VariableString(VIDGFX_SPEED_CVAR), ":hdr=") != NULL, hdr);
 		T_EQ_INT(Cvar_FindVar("r_presentation")->modified, 0);
 
 		/* back to the look, by the row, whose line says which of the two it is: on that page, or on one that is opened later */
@@ -10706,6 +10733,7 @@ TEST(gfxtimed_the_preset_in_use_and_back)
 		T_EQ_INT(gs_restarts - restarts, fast);
 		T_EQ_INT(GfxInForce(&look), VIDGFX_QUALITY);
 		T_EQ_INT(look, 4);
+		T_EQ_INT(gs_word_hdr(), hdr);
 		T_CHECK(!strncmp(Cvar_VariableString(VIDGFX_SPEED_CVAR), "v3 ", 3));	/* what was timed stands */
 		/* and "measure speed" says no more that the preset has another look */
 		T_CHECK(strstr(gs_item("measure speed", false)->statusbar, "measured; again: up to 40 s"));
@@ -10719,7 +10747,81 @@ TEST(gfxtimed_the_preset_in_use_and_back)
 		gs_leave();
 		Optimize_SetSpeedShow(NULL);
 		gs_used();
+		if (t_failures() != fails)
+		{
+			printf("  fast %d, hdr %d\n", fast, hdr);
+		}
 	}
+	gs_headroom("-1");
+}
+
+/* Quality in use without the HDR that this display shows, for it was picked on another one: it is timed with HDR, so nothing
+   that was timed is what it draws. It stays, HDR stays off, its line goes on to say that Enter fits it, and the times are saved.
+   The same where HDR is on, or off, by a server's word alone. Where the player has it on, the preset is in use as always */
+TEST(gfxtimed_quality_without_hdr_stays_without)
+{
+	static const struct { const char *own, *servers; int in_use; } ways[] = { { "0", NULL, 0 }, { "0", "1", 0 }, { "1", "0", 0 },
+		{ "1", NULL, 1 } };
+	static const float speeds[] = { 0.92f, GS_SLOWER, GS_FASTER };	/* 32 ms without HDR and 34 with it; too slow; better */
+
+	for (int n = 0; n < (int)(ARRLEN(ways) * ARRLEN(speeds)); n++)
+	{
+		const int way = n % (int)ARRLEN(ways), fails = t_failures();
+		const float speed = speeds[n / (int)ARRLEN(ways)];
+		char before[512], saved[16];
+		int look, p, hdr;
+
+		gs_headroom("1");
+		gs_use(VIDGFX_QUALITY);
+		gs_set(false, "r_hdr", ways[way].own);
+		if (ways[way].servers)
+		{
+			gs_set(true, "r_hdr", ways[way].servers);
+		}
+		Q_strlcpy(saved, gs_saved("r_hdr"), sizeof(saved));
+		T_EQ_INT(gs_word_hdr(), 0);
+		gs_headroom("4");
+		T_EQ_INT(GfxInForce(&look), VIDGFX_QUALITY);
+		T_EQ_INT(look, 4);
+		Q_strlcpy(before, gs_table(), sizeof(before));
+		VID_MenuGfxInUse(&p, &look, &hdr);
+		T_EQ_INT(p, ways[way].in_use ? VIDGFX_QUALITY : VIDGFX_CUSTOM);
+		T_EQ_INT(hdr, 1);
+		Optimize_SpeedFromMenu();
+		Optimize_SetSpeedShow(M_Menu_GfxSpeed_f);
+		gs_line(false, "optimize speed\n");
+		gs_rounds(speed, TO_THE_END);
+		gs_frame();
+		gs_frame();
+		T_CHECK(!strncmp(Cvar_VariableString(VIDGFX_SPEED_CVAR), "v3 ", 3));
+		T_CHECK(gs_menu == &s_video_menu);
+		T_EQ_INT(GfxInForce(&look), VIDGFX_QUALITY);
+		if (ways[way].in_use)
+		{
+			T_CHECK(look != 4);
+			T_EQ_INT(gs_word_hdr(), 1);
+		}
+		else
+		{
+			T_EQ_INT(look, 4);
+			T_EQ_STR(gs_table(), before);
+			T_EQ_INT(s_gfx_was.on, 0);
+			T_EQ_INT(Optimize_SpeedLast()->change, 0);
+			T_EQ_STR(gs_item("measure speed", false)->statusbar, va("%d looks timed; nothing changed", Optimize_SpeedLast()->timed));
+			gs_menu->draw(gs_menu);
+			T_CHECK(way || !strcmp(gs_item("graphics preset", false)->statusbar, "aims at 30 fps; Enter fits it again"));
+			T_EQ_STR(gs_saved("r_hdr"), saved);
+		}
+		gs_leave();
+		Optimize_SetSpeedShow(NULL);
+		gs_set(false, "r_hdr", "0");
+		gs_used();
+		if (t_failures() != fails)
+		{
+			printf("  way %d, %.2f\n", way, speed);
+		}
+	}
+	gs_headroom("-1");
 }
 
 /* "go back to" brings a server's value back as a server's, with the player's own under it, and config.cfg has none of it. The

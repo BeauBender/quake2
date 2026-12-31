@@ -3261,7 +3261,9 @@ GfxLeave(void)
 /* "measure speed" asks what is in use, which a setting that it has lent does not change (GfxInForce), and whether the
    display shows HDR. Settings of the player's own that happen to be a preset's are none that was chosen; and at a size that a
    server chose no preset is changed. Where a server wrote a setting, the player's own value under it has to be the preset's
-   too: one that they had changed by hand is theirs, and one that is not known may be */
+   too: one that they had changed by hand is theirs, and one that is not known may be. Nor is Quality changed where it is in
+   use without the HDR that it turns on here (GfxHdrWaits), or has that from a server alone: it is timed with HDR, and
+   nothing turns that on by itself */
 void
 VID_MenuGfxInUse(int *preset, int *look, int *hdr)
 {
@@ -3274,7 +3276,8 @@ VID_MenuGfxInUse(int *preset, int *look, int *hdr)
 		own[i] = Cvar_OwnString(VidRules_GfxRow(i)->cvar);
 	}
 	*preset = (chosen && GfxSizeKnown()) ? GfxInForce(look) : VIDGFX_CUSTOM;
-	if (GfxOf(own, &theirs) != *preset || theirs != *look)
+	if (GfxOf(own, &theirs) != *preset || theirs != *look || GfxHdrWaits(*preset, *look) || !VidRules_GfxHolds(own, *look,
+		GfxAvailable(), MetalModeMask(), VidRules_GfxHdr(*preset, 1, GfxDisplayHdr(*look))))
 	{
 		*preset = VIDGFX_CUSTOM;
 	}
