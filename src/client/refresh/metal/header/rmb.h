@@ -1593,7 +1593,7 @@ void rm_particle_texture(int square, unsigned char (*data)[16][4]);
  * counted (draws skipped in metal_stats); the host test holds the size
  * against the most characters one frame can queue, a full console.
  */
-#define RMB_RING_BYTES (8u << 20)
+#define RMB_RING_BYTES (32u << 20)   /* 8 MB until the rounder MD5 models (TASK415): one of four parts an edge takes up to 2.5 MB */
 
 /*
  * What the MD5 models (FIX357) leave of it for the rest of the frame: the
