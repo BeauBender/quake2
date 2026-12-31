@@ -112,6 +112,15 @@ int rmb_gbuf_bind_alias(id<MTLRenderCommandEncoder> enc, int pipe, const rm_aver
 void rmb_gbuf_frame_reset(void);
 void rmb_gbuf_release(void);
 
+/* ---- rmb_framegen.m: frame generation (TASK416) ---- */
+
+void rmb_fg_ask(int on, int cut, float dt, float fov, float znear, float zfar);
+void rmb_fg_view(id<MTLTexture> depth, id<MTLTexture> motion);
+int rmb_fg_ready(id<MTLTexture> frame, id<MTLTexture> dst, double *half);
+int rmb_fg_join(id<MTLCommandBuffer> cmd, id<MTLTexture> frame, id<MTLTexture> dst);
+void rmb_fg_watch(id<MTLCommandBuffer> cmd);
+void rmb_fg_release(void);
+
 /*
  * TASK179: what rmb_gbuf.m hands the ray-traced effects through the
  * table's walks (header/rm_rtfx.h, which sees only the name). Each field

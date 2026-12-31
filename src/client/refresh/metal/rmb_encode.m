@@ -1459,8 +1459,31 @@ rmb_frame_end(void)
 				rmb_hdr_probe_copy(pcmd, dst);
 			}
 
-			/* a drawable nothing wrote is not presented (FIX133) */
-			rmb_present_written(pcmd, drawable, region);
+			/*
+			 * TASK416: a frame with a generated picture (rmb_framegen.m) takes a second drawable for it and
+			 * presents that one first; its own picture follows once the generated one has been shown for the
+			 * pace's half frame. Without a second drawable the frame is presented as every other one.
+			 */
+			{
+				id<CAMetalDrawable> gen = nil;
+				double half = 0;
+
+				if (region && rmb_fg_ready(color, dst, &half))
+				{
+					gen = rmb_next_drawable();
+				}
+
+				if (gen && rmb_fg_ready(color, gen.texture, &half) && rmb_fg_join(pcmd, color, gen.texture))
+				{
+					[pcmd presentDrawable:gen];
+					[pcmd presentDrawable:drawable afterMinimumDuration:half];
+				}
+				else
+				{
+					/* a drawable nothing wrote is not presented (FIX133) */
+					rmb_present_written(pcmd, drawable, region);
+				}
+			}
 		}
 		else
 		{
@@ -1473,6 +1496,7 @@ rmb_frame_end(void)
 			(void)b;
 			dispatch_semaphore_signal(sem);
 		}];
+		rmb_fg_watch(frame_cmd);   /* TASK416: the GPU's time for the frame, for the pace of frame generation */
 
 		/*
 		 * MTL_GPU_TIME: the next frame starts on an idle GPU (bounded), so
@@ -1578,6 +1602,7 @@ rmb_encode_release(void)
 
 		rmb_gbuf_release();
 		rmb_fx_release();
+		rmb_fg_release();
 
 		if (readbuf)
 		{

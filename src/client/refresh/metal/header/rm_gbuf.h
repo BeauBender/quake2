@@ -323,6 +323,21 @@ int rmb_gbuf_resolve(const rm_gb_resolve_t *r);
 void rmb_gbuf_view_end(const rm_viewport_t *src, const rm_viewport_t *dst);
 
 /*
+ * TASK416, frame generation (rmb_framegen.m). rmb_gbuf_fg_mark before
+ * rmb_gbuf_view_end and rmb_gbuf_fg after it: the picture between the
+ * previous view and this one is made when on is set, the back end can
+ * (display sync on, the 8-bit path, an interpolator on this device) and
+ * the pace gives the frame one (header/rm_fgpace.h). cut: the view has no
+ * previous one to go between. dt: the game's seconds since it, 0 while
+ * the game stands still. fov: the vertical field of view in degrees.
+ * rmb_fg_counts: the frames that showed a generated picture, and the
+ * views it was asked for.
+ */
+void rmb_gbuf_fg_mark(void);
+void rmb_gbuf_fg(int on, int cut, float dt, float fov, float znear, float zfar);
+void rmb_fg_counts(unsigned long *generated, unsigned long *asked);
+
+/*
  * TASK185 (PM3), Retro: the next views' end runs the Retro post-process
  * (rmb_retro_pass's, with board and expo) over the render-size target's
  * rectangle src before the stretch, so it is quantized at the view's own

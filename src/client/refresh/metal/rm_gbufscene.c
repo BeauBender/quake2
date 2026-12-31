@@ -356,6 +356,32 @@ RM_GB_Resolve(void)
 	RM_GB_WorldMotion(MTL_GB_MAT_WORLD);
 }
 
+/*
+ * TASK416, frame generation (r_metalfx_interp): the picture between the
+ * previous world view and this one, for a view that fills the frame. A
+ * view with no previous one, or whose camera is further from the previous
+ * one's than a cut is (RM_FX_CUT_DIST: a teleport, a respawn, another
+ * player's eyes), has nothing to go between; nor has one at the same game
+ * time (a pause). The camera's field of view and planes are read back from
+ * the projection the view was drawn with (mtl_mat_frustum's terms).
+ */
+static void
+RM_GB_Generate(void)
+{
+	const float a = proj_u[10], b = proj_u[14];
+	const float znear = (a != 1.0f) ? b / (a - 1.0f) : 0.0f, zfar = (a != -1.0f) ? b / (a + 1.0f) : 0.0f;
+	const float fov = (proj_u[5] > 0.0f) ? 2.0f * atanf(1.0f / proj_u[5]) * (180.0f / (float)M_PI) : 0.0f;
+	vec3_t d;
+	int fw = 0, fh = 0, on, cut;
+
+	rmb_target_size(&fw, &fh);
+	on = RM_FX_Generates() && (vp_frame.x == 0) && (vp_frame.y == 0) && ((int)vp_frame.w == fw) && ((int)vp_frame.h == fh) &&
+		(znear > 0.0f) && (zfar > znear) && (fov > 0.0f);
+	VectorSubtract(hist.cur.vieworg, hist.prev.vieworg, d);
+	cut = !hist.prev.valid || (VectorLength(d) > RM_FX_CUT_DIST);
+	rmb_gbuf_fg(on, cut, hist.prev.valid ? hist.cur.time - hist.prev.time : 0.0f, fov, znear, zfar);
+}
+
 void
 RM_GB_End(void)
 {
@@ -365,7 +391,9 @@ RM_GB_End(void)
 	}
 
 	rmb_gbuf_set_show(rm_gb_show(r_rt_gbuffer_show->value));
+	rmb_gbuf_fg_mark();
 	rmb_gbuf_view_end(&vp_render, &vp_frame);
+	RM_GB_Generate();
 	RM_FX_End();
 	rm_gb_hist_end(&hist);
 	path = RM_GB_PATH_FORWARD;
