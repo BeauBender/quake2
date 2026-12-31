@@ -379,6 +379,7 @@ pin_and(int a, int b)
 	"\t\tdevice const uchar *tmat [[buffer(4)]],\n" \
 	"\t\tconstant uint &ntris [[buffer(5)]],\n" \
 	"\t\tdevice atomic_uint *counts [[buffer(6)]],\n" \
+	"\t\tdevice const uint *grid [[buffer(7)]],\n" \
 	"\t\tdevice const rm_rtdir_light *lights [[buffer(9)]],\n" \
 	"\t\tconstant rm_rtdir_dlight *dl [[buffer(10)]],\n" \
 	"\t\tdevice const uint *self [[buffer(11)]],\n" \
@@ -395,12 +396,12 @@ pin_and(int a, int b)
 #define DIRECT_PARAMS \
 	"(constant rm_rtdir_view &v, float3 p, float3 n, constant packed_float3 *styles,\n" \
 	"\t\tinstance_acceleration_structure ias, device const uint *inst, device const uchar *tmat, uint ntris,\n" \
-	"\t\tdevice const rm_rtdir_light *lights, constant rm_rtdir_dlight *dl, device const uint *self,\n" \
-	"\t\tthread rm_rtdir_tally &t)"
+	"\t\tdevice const rm_rtdir_light *lights, device const uint *grid, constant rm_rtdir_dlight *dl,\n" \
+	"\t\tdevice const uint *self, thread rm_rtdir_tally &t)"
 
 #define KERNEL_RAW \
 	"const float3 raw = world ? rm_rtdir_direct(v, rm_rtdir_position(v, px, d), normalize(nn.xyz * 2.0f - 1.0f), styles, ias,\n" \
-	"\t\t\tinst, tmat, ntris, lights, dl, self, t) : float3(0.0f);"
+	"\t\t\tinst, tmat, ntris, lights, grid, dl, self, t) : float3(0.0f);"
 
 /* the kernel body's reads, each once and no other: the material, depth and normal, and base on a pixel not traced */
 static const char *const kernel_reads[] = { "mat.read(px)", "depth.read(px)", "normal.read(px)", "base.read(px)" };
@@ -414,6 +415,11 @@ static const char *const kernel_defines[] = {
 	"#define RM_RTDIR_C_SKY_HITS 12\n", "#define RM_RTDIR_C_SUN_RAYS 13\n", "#define RM_RTDIR_C_SUN_LIT 14\n",
 	"#define RM_RTDIR_C_BOUNCE_RAYS 15\n", "#define RM_RTDIR_C_BOUNCE_HITS 16\n",
 };
+
+/* TASK414: the cell of the point in rm_rtdir_direct, the whole statement: the point's own axes, the grid's first seven words */
+#define KERNEL_CELL \
+	"\tconst uint cell = mtl_rtdir_grid_cell(p.x, p.y, p.z, as_type<float>(grid[0]), as_type<float>(grid[1]),\n" \
+	"\t\t\tas_type<float>(grid[2]), as_type<float>(grid[3]), grid[4], grid[5], grid[6]);\n"
 
 /*
  * TASK188 slice 3: rm_rtdir_direct's walk over its candidates, whole: traced
@@ -633,14 +639,35 @@ kernel_broken(const char *src)
 	}
 
 	/*
+	 * TASK414: the first loop is the walk over the lights of the point's
+	 * cell, each line of it once: the cell of the point as it is, the end
+	 * read from the word after the cell's, the words below that end, the
+	 * light a word names, and the stop past the view's lights. The grid is
+	 * read in those ten places and no other.
+	 */
+	r = pin_and(pin_count(dir.body, dir.nbody, KERNEL_CELL, 1),
+		pin_count(dir.body, dir.nbody, "\tconst uint cend = grid[MTL_RTDIR_GRID_HEAD + cell + 1u];\n", 1));
+	r = pin_and(r, pin_count(dir.body, dir.nbody, "\tfor (uint q = grid[MTL_RTDIR_GRID_HEAD + cell]; q < cend; q++)\n", 1));
+	r = pin_and(r, pin_count(dir.body, dir.nbody, "\t\tconst uint i = grid[q];\n", 1));
+	r = pin_and(r, pin_count(dir.body, dir.nbody, "\t\tif (!(i < v.nlights))\n\t\t{\n\t\t\tbreak;\n\t\t}\n", 1));
+
+	if ((r != PIN_OK) || (count_in(dir.body, dir.nbody, "grid[") != 10) || (words_in(dir.body, dir.nbody, "grid") != 10) ||
+		(words_in(dir.body, dir.nbody, "cell") != 3) || (words_in(dir.body, dir.nbody, "cend") != 2) ||
+		(words_in(dir.body, dir.nbody, "q") != 4) || (count_in(dir.body, dir.nbody, "break;") != 1))
+	{
+		return PIN_WHY((r != PIN_OK) ? r : PIN_BROKEN,
+			"rm_rtdir_direct's first loop is not the walk over the lights of the point's cell, inside the view's lights");
+	}
+
+	/*
 	 * TASK188 slice 3: the candidates kept once each in the first loop and
 	 * ranked; the walk whole; the one shadow ray of the file inside it (no
 	 * ray before the bound); the cap from the walk's count.
 	 */
 	r = pin_and(pin_count(dir.body, dir.nbody, KERNEL_WALK, 1),
-		pin_count(dir.body, dir.nbody, "k = mtl_rtdir_keep(k, i, s);", 1));
-	r = pin_and(r, pin_count(dir.body, dir.nbody, "k = mtl_rtdir_keep_rank(k);", 1));
-	r = pin_and(r, pin_count(dir.body, dir.nbody, "t.capped = mtl_rtdir_capped(k, seen);", 1));
+		pin_count(dir.body, dir.nbody, "mtl_rtdir_keep(&k, i, s);", 1));
+	r = pin_and(r, pin_count(dir.body, dir.nbody, "mtl_rtdir_keep_rank(&k);", 1));
+	r = pin_and(r, pin_count(dir.body, dir.nbody, "t.capped = mtl_rtdir_capped(k.capped, seen);", 1));
 
 	if ((r != PIN_OK) || (count_in(text, strlen(text), "rm_rtdir_seen(") != 3) ||
 		(count_in(dir.body, dir.nbody, "mtl_rtdir_keep(") != 1) ||
@@ -822,32 +849,37 @@ test_no_lightmap_kernel(void)
 			{ "rm_rtdir_fit_sample(texture2d<float, access::read> lm, uint2 px, float3 raw)",
 				"rm_rtdir_fit_sample(texture2d<float, access::read> lm, uint2 px, thread float3 &raw)" },
 			{ "\tconst float4 lms = lm.read(px);\n", "\tconst float4 lms = lm.read(px);\n\traw += lms.rgb;\n" } } },
-		{ "direct-reads-lm", { { "\t\tthread rm_rtdir_tally &t)\n{\n\tconst float3 o",
-			"\t\tthread rm_rtdir_tally &t, texture2d<float, access::read> lm)\n{\n\tconst float3 o" },
+		{ "direct-reads-lm", { { "self, thread rm_rtdir_tally &t)\n{\n\tconst float3 o",
+			"self, thread rm_rtdir_tally &t, texture2d<float, access::read> lm)\n{\n\tconst float3 o" },
 			{ "\tfloat3 raw = float3(0.0f);\n", "\tfloat3 raw = lm.read(uint2(0)).rgb;\n" },
-			{ "lights, dl, self, t) : float3(0.0f);", "lights, dl, self, t, lm) : float3(0.0f);" } } },
+			{ "lights, grid, dl, self, t) : float3(0.0f);", "lights, grid, dl, self, t, lm) : float3(0.0f);" } } },
 		{ "paste-macro", { { "kernel void\nrm_rtdir_trace(", "#define RM_CAT(a, b) a##b\nkernel void\nrm_rtdir_trace(" },
-			{ "lights, dl, self, t) : float3(0.0f);", "lights, dl, self, t) + RM_CAT(l, m).read(px).rgb : float3(0.0f);" } } },
+			{ "lights, grid, dl, self, t) : float3(0.0f);", "lights, grid, dl, self, t) + RM_CAT(l, m).read(px).rgb : float3(0.0f);" } } },
 		{ "new-binding", { { "\t\ttexture2d<float, access::write> light_out [[texture(6)]],\n",
 			"\t\ttexture2d<float, access::write> light_out [[texture(6)]],\n"
 			"\t\ttexture2d<float, access::read> q [[texture(8)]],\n" },
-			{ "lights, dl, self, t) : float3(0.0f);", "lights, dl, self, t) + q.read(px).rgb : float3(0.0f);" } } },
-		{ "emit-buffer", { { "\t\tthread rm_rtdir_tally &t)\n{\n\tconst float3 o",
-			"\t\tthread rm_rtdir_tally &t, device const float4 *lmc)\n{\n\tconst float3 o" },
+			{ "lights, grid, dl, self, t) : float3(0.0f);", "lights, grid, dl, self, t) + q.read(px).rgb : float3(0.0f);" } } },
+		{ "emit-buffer", { { "self, thread rm_rtdir_tally &t)\n{\n\tconst float3 o",
+			"self, thread rm_rtdir_tally &t, device const float4 *lmc)\n{\n\tconst float3 o" },
 			{ "\t\traw += k.s[j] * l.color.rgb * float3(styles[(uint)l.color.w & 255u]);\n",
 				"\t\traw += k.s[j] * l.color.rgb * float3(styles[(uint)l.color.w & 255u]) + lmc[0].rgb;\n" },
-			{ "lights, dl, self, t) : float3(0.0f);", "lights, dl, self, t, (device const float4 *)inst) : float3(0.0f);" } } },
+			{ "lights, grid, dl, self, t) : float3(0.0f);", "lights, grid, dl, self, t, (device const float4 *)inst) : float3(0.0f);" } } },
 		{ "emit-third-read", { { "\tfor (uint j = 0; mtl_rtdir_walk(j, k.n, seen); j++)\n",
 			"\traw += lights[v.nlights].color.rgb;\n\tfor (uint j = 0; mtl_rtdir_walk(j, k.n, seen); j++)\n" } } },
 		{ "emit-bypass", { { "if (!mtl_rtdir_reach(l.pos.w, dist, l.spot.w))", "if (!(dist > 0.0f))" } } },
-		{ "trace-in-range", { { "\t\tt.inrange++;\n\t\tk = mtl_rtdir_keep(k, i, s);\n",
+		{ "trace-in-range", { { "\t\tt.inrange++;\n\t\tmtl_rtdir_keep(&k, i, s);\n",
 			"\t\tif (rm_rtdir_seen(ray(o, dir, 0.0f, dist - 1.0f), ias, inst, tmat, ntris, 0u) < 0.5f)\n"
-			"\t\t{\n\t\t\tcontinue;\n\t\t}\n\n\t\tt.inrange++;\n\t\tk = mtl_rtdir_keep(k, i, s);\n" } } },
+			"\t\t{\n\t\t\tcontinue;\n\t\t}\n\n\t\tt.inrange++;\n\t\tmtl_rtdir_keep(&k, i, s);\n" } } },
 		{ "walk-unbounded", { { "mtl_rtdir_walk(j, k.n, seen)", "(j < k.n)" } } },
 		{ "seen-before-ray", { { "\t\tseen++;\n\t\traw +=", "\t\traw +=" },
 			{ "\t\tif (v.show != 3u)\n\t\t{\n\t\t\tconst float3 to = l.pos.xyz - o;\n",
 				"\t\tseen++;\n\n\t\tif (v.show != 3u)\n\t\t{\n\t\t\tconst float3 to = l.pos.xyz - o;\n" } } },
 		{ "vis-ignored", { { "ias, inst, tmat, ntris, 0u) < 0.5f))", "ias, inst, tmat, ntris, 0u) < -1.0f))" } } },
+		/* TASK414: the walk over the lights of the point's cell */
+		{ "cell-past-end", { { "q < cend; q++", "q <= cend; q++" } } },
+		{ "cell-past-view", { { "if (!(i < v.nlights))", "if (0)" } } },
+		{ "cell-axes", { { "mtl_rtdir_grid_cell(p.x, p.y, p.z,", "mtl_rtdir_grid_cell(p.y, p.x, p.z," } } },
+		{ "cell-empty", { { "grid[MTL_RTDIR_GRID_HEAD + cell + 1u]", "grid[MTL_RTDIR_GRID_HEAD + cell]" } } },
 		/* TASK188 slice 3b: the dynamic lights' term and the emissive faces' own light */
 		{ "dlight-noshadow", { { "\t\t\tif ((len > 1.0f) &&\n\t\t\t\t(rm_rtdir_seen(",
 			"\t\t\tif ((len > 1.0f) && (v.nself == 12345u) &&\n\t\t\t\t(rm_rtdir_seen(" } } },
@@ -865,7 +897,7 @@ test_no_lightmap_kernel(void)
 		{ "lmx", { { "\t\ttexture2d<float, access::read> base [[texture(4)]],\n",
 			"\t\ttexture2d<float, access::read> base [[texture(4)]],\n"
 			"\t\ttexture2d<float, access::read> lmx [[texture(8)]],\n" },
-			{ "lights, dl, self, t) : float3(0.0f);", "lights, dl, self, t) + lmx.read(px).rgb : float3(0.0f);" } } },
+			{ "lights, grid, dl, self, t) : float3(0.0f);", "lights, grid, dl, self, t) + lmx.read(px).rgb : float3(0.0f);" } } },
 	};
 
 	CHECK(f != NULL);
@@ -1712,19 +1744,19 @@ test_keep(void)
 
 	for (i = 0; i < MTL_RTDIR_MAX_RAYS; i++)
 	{
-		k = mtl_rtdir_keep(k, i, 1.0f + (float)i);
+		mtl_rtdir_keep(&k, i, 1.0f + (float)i);
 	}
 
 	CHECK((k.n == MTL_RTDIR_MAX_RAYS) && (k.capped == 0));
 
 	/* a weaker light past the cap is dropped, an equal one too (the first weakest stays) */
-	k = mtl_rtdir_keep(k, 100, 0.5f);
-	k = mtl_rtdir_keep(k, 101, 1.0f);
+	mtl_rtdir_keep(&k, 100, 0.5f);
+	mtl_rtdir_keep(&k, 101, 1.0f);
 	CHECK((k.n == MTL_RTDIR_MAX_RAYS) && (k.capped == 1) && (k.i[0] == 0));
 
 	/* a stronger one replaces the weakest; ranked, it is first, and the rest follow strongest first */
-	k = mtl_rtdir_keep(k, 102, 50.0f);
-	k = mtl_rtdir_keep_rank(k);
+	mtl_rtdir_keep(&k, 102, 50.0f);
+	mtl_rtdir_keep_rank(&k);
 	CHECK((k.i[0] == 102) && (k.s[0] == 50.0f));
 
 	for (i = 1; i < MTL_RTDIR_MAX_RAYS; i++)
@@ -1739,10 +1771,10 @@ test_keep(void)
 
 	for (i = 0; i < RM_RTL_MAX_LIGHTS; i++)
 	{
-		k = mtl_rtdir_keep(k, i, (float)i);
+		mtl_rtdir_keep(&k, i, (float)i);
 	}
 
-	k = mtl_rtdir_keep_rank(k);
+	mtl_rtdir_keep_rank(&k);
 
 	for (i = 0; i < MTL_RTDIR_MAX_RAYS; i++)
 	{
@@ -1756,10 +1788,10 @@ test_keep(void)
 
 	for (i = 0; i < 10; i++)
 	{
-		k = mtl_rtdir_keep(k, 9 - i, 2.0f);
+		mtl_rtdir_keep(&k, 9 - i, 2.0f);
 	}
 
-	k = mtl_rtdir_keep_rank(k);
+	mtl_rtdir_keep_rank(&k);
 
 	for (i = 0, ranked = 1; i < 10; i++)
 	{
@@ -1791,11 +1823,11 @@ choose(const float *s, const unsigned char *vis, unsigned n)
 	{
 		if (s[i] > 0.0f)
 		{
-			k = mtl_rtdir_keep(k, i, s[i]);
+			mtl_rtdir_keep(&k, i, s[i]);
 		}
 	}
 
-	k = mtl_rtdir_keep_rank(k);
+	mtl_rtdir_keep_rank(&k);
 
 	for (j = 0; mtl_rtdir_walk(j, k.n, c.seen); j++)
 	{
@@ -1810,7 +1842,7 @@ choose(const float *s, const unsigned char *vis, unsigned n)
 		c.sum += k.s[j];
 	}
 
-	c.capped = mtl_rtdir_capped(k, c.seen);
+	c.capped = mtl_rtdir_capped(k.capped, c.seen);
 	return c;
 }
 
@@ -2347,13 +2379,13 @@ test_mixed_choice(void)
 
 		if (s > 0)
 		{
-			a = mtl_rtdir_keep(a, i, s);
-			b = mtl_rtdir_keep(b, i, s);
+			mtl_rtdir_keep(&a, i, s);
+			mtl_rtdir_keep(&b, i, s);
 		}
 	}
 
-	a = mtl_rtdir_keep_rank(a);
-	b = mtl_rtdir_keep_rank(b);
+	mtl_rtdir_keep_rank(&a);
+	mtl_rtdir_keep_rank(&b);
 	CHECK(a.n == MTL_RTDIR_MAX_RAYS && a.capped);
 
 	for (i = 0; i < a.n; i++)
@@ -2372,8 +2404,8 @@ test_mixed_choice(void)
 	CHECK(same);
 
 	/* a face near the point beats them all and takes the weakest kept face's place */
-	a = mtl_rtdir_keep(a, 41, mtl_rtdir_contrib(4e5f, 20, 1, 1, MTL_RTDIR_EMITTER));
-	a = mtl_rtdir_keep_rank(a);
+	mtl_rtdir_keep(&a, 41, mtl_rtdir_contrib(4e5f, 20, 1, 1, MTL_RTDIR_EMITTER));
+	mtl_rtdir_keep_rank(&a);
 	CHECK(a.n == MTL_RTDIR_MAX_RAYS && a.i[0] == 41 && a.i[MTL_RTDIR_MAX_RAYS - 1] == 21);
 }
 
@@ -2497,10 +2529,10 @@ test_dlight_bound(void)
 
 		for (i = 0; i < 4096; i++)
 		{
-			k = mtl_rtdir_keep(k, i, 1.0f + (float)(i % 7));
+			mtl_rtdir_keep(&k, i, 1.0f + (float)(i % 7));
 		}
 
-		k = mtl_rtdir_keep_rank(k);
+		mtl_rtdir_keep_rank(&k);
 
 		/* every map light occluded: the walk tries all its candidates */
 		for (j = 0; mtl_rtdir_walk(j, k.n, seen); j++)
@@ -4042,6 +4074,361 @@ test_bounce_kernel(void)
 	printf("rm_rtdir_test: %d bounce mutants refused\n", refused);
 }
 
+/* ---- TASK414: the lights by world cell ---------------------------------------------------- */
+
+static unsigned grid_rng = 12345u;
+
+static float
+grid_rand(float lo, float hi)
+{
+	grid_rng = grid_rng * 1664525u + 1013904223u;
+	return lo + (hi - lo) * (float)((grid_rng >> 8) & 0xffffu) / 65535.0f;
+}
+
+/* the kernel's test of light l at p, as rm_rtdir_direct computes it */
+static int
+grid_reaches(const rm_rtdir_light_t *l, const float *p)
+{
+	const float dx = l->pos[0] - p[0], dy = l->pos[1] - p[1], dz = l->pos[2] - p[2];
+
+	return mtl_rtdir_reach(l->pos[3], sqrtf(dx * dx + dy * dy + dz * dz), l->spot[3]);
+}
+
+/*
+ * At each of the points: the lights of the point's cell that reach it are
+ * the lights of the whole buffer that reach it, in the buffer's order.
+ * Returns the points whose cell is not the cell of every light.
+ */
+static long
+grid_same(const rm_rtdir_light_t *l, long n, const unsigned *g, unsigned long words, const float (*pts)[3], long npts)
+{
+	float org[3], inv;
+	const unsigned cells = g[4] * g[5] * g[6];
+	long i, k, inside = 0;
+
+	memcpy(org, &g[0], sizeof(org));
+	memcpy(&inv, &g[3], sizeof(inv));
+	CHECK(words >= MTL_RTDIR_GRID_HEAD + cells + 2);
+	CHECK(g[MTL_RTDIR_GRID_HEAD + cells + 1] == words);
+
+	for (k = 0; k < npts; k++)
+	{
+		const unsigned c = mtl_rtdir_grid_cell(pts[k][0], pts[k][1], pts[k][2], org[0], org[1], org[2], inv, g[4], g[5], g[6]);
+		unsigned q = g[MTL_RTDIR_GRID_HEAD + c];
+		const unsigned end = g[MTL_RTDIR_GRID_HEAD + c + 1];
+		int ok = (c <= cells) && (q <= end) && (end <= words);
+
+		inside += (c < cells) ? 1 : 0;
+
+		for (i = 0; ok && (i < n); i++)
+		{
+			/* the walk skips the cell's lights that do not reach, as the kernel does */
+			while ((q < end) && (g[q] < (unsigned)i))
+			{
+				ok = ok && !grid_reaches(&l[g[q]], pts[k]);
+				q++;
+			}
+
+			if (grid_reaches(&l[i], pts[k]))
+			{
+				ok = ok && (q < end) && (g[q] == (unsigned)i);
+				q++;
+			}
+		}
+
+		for (i = g[MTL_RTDIR_GRID_HEAD + c]; ok && ((unsigned long)i + 1 < end); i++)
+		{
+			ok = (g[i] < g[i + 1]) && (g[i + 1] < (unsigned)n);
+		}
+
+		checks++;
+
+		if (!ok)
+		{
+			failures++;
+			printf("FAIL %s:%d: point %ld (%g %g %g) of cell %u\n", __FILE__, __LINE__, k, (double)pts[k][0],
+					(double)pts[k][1], (double)pts[k][2], c);
+			return inside;
+		}
+	}
+
+	return inside;
+}
+
+static void
+test_grid(void)
+{
+	static rm_rtdir_light_t l[RM_RTDIR_MAX_UPLOAD];
+	static float pts[20000][3];
+	unsigned long words = 0;
+	unsigned *g;
+	long i, n, inside;
+
+	/* no light: one empty cell and the empty cell of all */
+	g = rm_rtdir_grid_build(NULL, 0, &words);
+	CHECK(g && (words == MTL_RTDIR_GRID_HEAD + 3) && (g[4] * g[5] * g[6] == 1));
+	CHECK(g && (g[MTL_RTDIR_GRID_HEAD] == words) && (g[MTL_RTDIR_GRID_HEAD + 2] == words));
+	free(g);
+	CHECK(rm_rtdir_grid_build(l, -1, &words) == NULL);
+	CHECK(rm_rtdir_grid_build(l, RM_RTDIR_MAX_UPLOAD + 1, &words) == NULL);
+	CHECK(rm_rtdir_grid_build(NULL, 1, &words) == NULL);
+
+	/* a map's worth: point lights, spots and emissive faces, some dark, one not a number, one far outside the bound */
+	n = 700;
+	memset(l, 0, sizeof(l));
+
+	for (i = 0; i < n; i++)
+	{
+		l[i].pos[0] = grid_rand(-2000, 2000);
+		l[i].pos[1] = grid_rand(-1500, 1500);
+		l[i].pos[2] = grid_rand(-300, 500);
+		l[i].pos[3] = (i % 3 == 2) ? grid_rand(100, 90000) : grid_rand(-10, 600);
+		l[i].spot[3] = (i % 3 == 2) ? MTL_RTDIR_EMITTER : ((i % 3 == 1) ? 0.9f : MTL_RTDIR_NOSPOT);
+	}
+
+	l[5].pos[1] = NAN;
+	l[6].pos[3] = INFINITY;
+	l[7].pos[0] = 1000000.0f;
+	l[8].pos[0] = 8100.0f;
+	l[8].pos[3] = 400.0f;
+	l[9].pos[3] = RM_RTDIR_MAX_INTENSITY;
+
+	for (i = 0; i < 20000; i++)
+	{
+		/* most in the map, some on a light's edge, some far out, some not numbers */
+		const rm_rtdir_light_t *e = &l[i % n];
+		const float r = (e->spot[3] == MTL_RTDIR_EMITTER) ? sqrtf(e->pos[3] > 0 ? e->pos[3] : 0) : e->pos[3];
+
+		pts[i][0] = grid_rand(-2600, 2600);
+		pts[i][1] = grid_rand(-2100, 2100);
+		pts[i][2] = grid_rand(-900, 1100);
+
+		if (i % 4 == 1)
+		{
+			const int a = (int)(i / 4) % 3;
+
+			pts[i][0] = e->pos[0];
+			pts[i][1] = e->pos[1];
+			pts[i][2] = e->pos[2];
+			pts[i][a] += ((i & 8) ? r : -r) * grid_rand(0.9999f, 1.0001f);
+		}
+		else if (i % 50 == 2)
+		{
+			pts[i][i % 3] = grid_rand(-40000, 40000);
+		}
+		else if (i % 500 == 3)
+		{
+			pts[i][i % 3] = (i & 1) ? NAN : INFINITY;
+		}
+	}
+
+	g = rm_rtdir_grid_build(l, n, &words);
+	CHECK(g != NULL);
+
+	if (g)
+	{
+		inside = grid_same(l, n, g, words, pts, 20000);
+		CHECK(inside > 15000);
+		CHECK((g[4] <= RM_RTDIR_GRID_AXIS) && (g[5] <= RM_RTDIR_GRID_AXIS) && (g[6] <= RM_RTDIR_GRID_AXIS));
+		CHECK((unsigned long)g[4] * g[5] * g[6] <= RM_RTDIR_GRID_CELLS);
+		CHECK(words <= MTL_RTDIR_GRID_HEAD + RM_RTDIR_GRID_CELLS + 2 + RM_RTDIR_GRID_REFS + (unsigned long)n);
+
+		/* the lists are short: a cell in the map holds far fewer than all the lights (the reason for them) */
+		{
+			unsigned long sum = 0, c, cells = (unsigned long)g[4] * g[5] * g[6];
+
+			for (c = 0; c < cells; c++)
+			{
+				sum += g[MTL_RTDIR_GRID_HEAD + c + 1] - g[MTL_RTDIR_GRID_HEAD + c];
+			}
+
+			CHECK(sum / cells < (unsigned long)n / 4);
+		}
+
+		free(g);
+	}
+
+	/* a light far away adds nothing to any cell of the map: the same lists, one more index in the cell of all */
+	{
+		unsigned long w2 = 0;
+		unsigned *g2;
+
+		l[n] = l[0];
+		l[n].pos[0] += 1000000.0f;
+		l[n].pos[3] = 1.0f;
+		g = rm_rtdir_grid_build(l, n, &words);
+		g2 = rm_rtdir_grid_build(l, n + 1, &w2);
+		CHECK(g && g2 && (w2 == words + 1));
+
+		if (g && g2 && (w2 == words + 1))
+		{
+			/* the head, each cell's start and the start of the cell of all; then every list and the first n of the cell of all */
+			const unsigned long tab = MTL_RTDIR_GRID_HEAD + (unsigned long)g[4] * g[5] * g[6] + 1;
+
+			CHECK(!memcmp(g, g2, tab * sizeof(*g)));
+			CHECK((g[tab] == words) && (g2[tab] == w2));
+			CHECK(!memcmp(g + tab + 1, g2 + tab + 1, (words - tab - 1) * sizeof(*g)));
+			CHECK(g2[w2 - 1] == (unsigned)n);
+		}
+
+		free(g);
+		free(g2);
+	}
+
+	/* I2: a point that float rounding puts in the next cell still meets a light that ends just short of that cell */
+	{
+		static rm_rtdir_light_t e[3];
+		const float at[1][3] = { { -2e-4f, 0.0f, 0.0f } };
+
+		memset(e, 0, sizeof(e));
+		e[0].pos[0] = -8000.0f; e[0].pos[3] = 192.0f;  e[0].spot[3] = MTL_RTDIR_NOSPOT; /* the origin on the bound */
+		e[1].pos[0] = -5.0002f; e[1].pos[3] = 5.0001f; e[1].spot[3] = MTL_RTDIR_NOSPOT; /* reaches the point, ends at x -0.0001 */
+		e[2].pos[0] = 100.0f;   e[2].pos[3] = 50.0f;   e[2].spot[3] = MTL_RTDIR_NOSPOT; /* the grid goes on past x 0 */
+		CHECK(grid_reaches(&e[1], at[0]));
+		g = rm_rtdir_grid_build(e, 3, &words);
+		CHECK(g != NULL);
+
+		if (g)
+		{
+			CHECK(grid_same(e, 3, g, words, at, 1) == 1);
+			free(g);
+		}
+	}
+
+	/*
+	 * The security review's stall: lights whose box of reach covers the whole
+	 * grid on every axis and whose sphere meets no cell of it. None is listed,
+	 * and none is tried against a cell, where each was tried against every
+	 * cell in both passes (4.2e9 tries).
+	 */
+	{
+		static rm_rtdir_light_t e[2048];
+		const float at[2][3] = { { 4000.0f, 4000.0f, 4000.0f }, { 8191.0f, 8191.0f, 8191.0f } };
+		unsigned long cells;
+
+		memset(e, 0, sizeof(e));
+
+		for (i = 0; i < 2048; i++)
+		{
+			e[i].pos[0] = e[i].pos[1] = e[i].pos[2] = 18192.0f;
+			e[i].pos[3] = RM_RTDIR_MAX_INTENSITY;
+			e[i].spot[3] = MTL_RTDIR_NOSPOT;
+		}
+
+		g = rm_rtdir_grid_build(e, 2048, &words);
+		CHECK(g != NULL);
+
+		if (g)
+		{
+			cells = (unsigned long)g[4] * g[5] * g[6];
+			CHECK(cells > 1000000UL);
+			CHECK(words == MTL_RTDIR_GRID_HEAD + cells + 2 + 2048);
+			CHECK(rm_rtdir_grid_tested == 0);
+			CHECK(grid_same(e, 2048, g, words, at, 2) == 2);
+			free(g);
+		}
+	}
+
+	/* one light */
+	g = rm_rtdir_grid_build(&l[0], 1, &words);
+	CHECK(g != NULL);
+
+	if (g)
+	{
+		grid_same(&l[0], 1, g, words, pts, 20000);
+		free(g);
+	}
+
+	/* more lights at one place than a cell could hold in any fixed list: every light of the buffer, all of them kept */
+	for (i = 0; i < RM_RTDIR_MAX_UPLOAD; i++)
+	{
+		l[i].pos[0] = 10.0f;
+		l[i].pos[1] = 20.0f;
+		l[i].pos[2] = 30.0f;
+		l[i].pos[3] = 300.0f + (float)(i % 7);
+		l[i].spot[3] = MTL_RTDIR_NOSPOT;
+	}
+
+	g = rm_rtdir_grid_build(l, RM_RTDIR_MAX_UPLOAD, &words);
+	CHECK(g != NULL);
+
+	if (g)
+	{
+		const float at[1][3] = { { 11.0f, 21.0f, 31.0f } };
+		float org[3], inv;
+		unsigned c;
+
+		memcpy(org, &g[0], sizeof(org));
+		memcpy(&inv, &g[3], sizeof(inv));
+		c = mtl_rtdir_grid_cell(11.0f, 21.0f, 31.0f, org[0], org[1], org[2], inv, g[4], g[5], g[6]);
+		CHECK(c < g[4] * g[5] * g[6]);
+		CHECK(g[MTL_RTDIR_GRID_HEAD + c + 1] - g[MTL_RTDIR_GRID_HEAD + c] == RM_RTDIR_MAX_UPLOAD);
+		grid_same(l, RM_RTDIR_MAX_UPLOAD, g, words, at, 1);
+		grid_same(l, RM_RTDIR_MAX_UPLOAD, g, words, pts, 2000);
+		free(g);
+	}
+
+	/* lights that reach everything: the lists pass the bound, the cells grow until they fit */
+	for (i = 0; i < RM_RTDIR_MAX_UPLOAD; i++)
+	{
+		l[i].pos[0] = grid_rand(-4000, 4000);
+		l[i].pos[1] = grid_rand(-4000, 4000);
+		l[i].pos[2] = grid_rand(-4000, 4000);
+		l[i].pos[3] = RM_RTDIR_MAX_INTENSITY;
+	}
+
+	g = rm_rtdir_grid_build(l, RM_RTDIR_MAX_UPLOAD, &words);
+	CHECK(g != NULL);
+
+	if (g)
+	{
+		CHECK(words <= MTL_RTDIR_GRID_HEAD + RM_RTDIR_GRID_CELLS + 2 + RM_RTDIR_GRID_REFS + RM_RTDIR_MAX_UPLOAD);
+		grid_same(l, RM_RTDIR_MAX_UPLOAD, g, words, pts, 2000);
+		free(g);
+	}
+
+	/* the cell of a point: outside, on the edges, not a number */
+	CHECK(mtl_rtdir_grid_cell(0, 0, 0, 0, 0, 0, 1, 2, 3, 4) == 0);
+	CHECK(mtl_rtdir_grid_cell(1.5f, 2.5f, 3.5f, 0, 0, 0, 1, 2, 3, 4) == 1 + 2 * (2 + 3 * 3));
+	CHECK(mtl_rtdir_grid_cell(2.0f, 0, 0, 0, 0, 0, 1, 2, 3, 4) == 24);
+	CHECK(mtl_rtdir_grid_cell(-0.001f, 0, 0, 0, 0, 0, 1, 2, 3, 4) == 24);
+	CHECK(mtl_rtdir_grid_cell(0, 3.0f, 0, 0, 0, 0, 1, 2, 3, 4) == 24);
+	CHECK(mtl_rtdir_grid_cell(0, 0, 4.0f, 0, 0, 0, 1, 2, 3, 4) == 24);
+	CHECK(mtl_rtdir_grid_cell(NAN, 0, 0, 0, 0, 0, 1, 2, 3, 4) == 24);
+	CHECK(mtl_rtdir_grid_cell(0, INFINITY, 0, 0, 0, 0, 1, 2, 3, 4) == 24);
+	CHECK(mtl_rtdir_grid_cell(0, 0, -INFINITY, 0, 0, 0, 1, 2, 3, 4) == 24);
+
+	/*
+	 * The security review's N1: the cell is held in integers after the
+	 * conversion, so whatever the conversion gives where a math mode has
+	 * folded the float guard away, the index is a cell of the grid or the
+	 * cell of all. Every combination of in-range, edge and wild words.
+	 */
+	{
+		static const unsigned w[] = { 0u, 1u, 2u, 3u, 4u, 5u, 255u, 256u, 0x7fffffffu, 0x80000000u, 0xfffffffeu, 0xffffffffu };
+		const int nw = (int)(sizeof(w) / sizeof(w[0]));
+		int x, y, z, bad = 0;
+
+		for (x = 0; x < nw; x++)
+		{
+			for (y = 0; y < nw; y++)
+			{
+				for (z = 0; z < nw; z++)
+				{
+					const unsigned c = mtl_rtdir_grid_index(w[x], w[y], w[z], 2, 3, 4);
+					const int in = (w[x] < 2u) && (w[y] < 3u) && (w[z] < 4u);
+
+					bad += (c != (in ? w[x] + 2u * (w[y] + 3u * w[z]) : 24u)) ? 1 : 0;
+				}
+			}
+		}
+
+		CHECK(bad == 0);
+		CHECK(mtl_rtdir_grid_index(255u, 255u, 15u, 256u, 256u, 16u) == 1048575u);
+		CHECK(mtl_rtdir_grid_index(256u, 255u, 15u, 256u, 256u, 16u) == 1048576u);
+	}
+}
+
 int
 main(void)
 {
@@ -4082,6 +4469,7 @@ main(void)
 	test_reload();
 	test_reload_glue();
 	test_bounce_kernel();
+	test_grid();
 	printf("rm_rtdir_test: %d checks, %d failed\n", checks, failures);
 	return failures ? 1 : 0;
 }
