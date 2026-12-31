@@ -1083,7 +1083,7 @@ struct rm_rtdir_see_s
 	rm_rtdir_box_t *leaf;
 	long nleafs;
 	struct rm_rtdir_wnode_s *wall;  /* the tree's nodes (rm_rtdir_see_walls), NULL without */
-	long nwall;
+	long nwall, cwall;
 };
 
 /* a node of the tree as the walls read it: its plane and, each side, a node's index or one of the two below */
@@ -1391,6 +1391,20 @@ rm_rtdir_wall_read(rm_rtdir_see_t *see, rm_rtdir_tree_t *tree, const void *node,
 		return -3;
 	}
 
+	if (see->nwall >= see->cwall)
+	{
+		const long want = see->cwall ? 2 * see->cwall : 4096;
+		rm_rtdir_wnode_t *more = realloc(see->wall, (size_t)want * sizeof(*see->wall));
+
+		if (!more)
+		{
+			return -3;
+		}
+
+		see->wall = more;
+		see->cwall = want;
+	}
+
 	at = (int)see->nwall++;
 
 	for (k = 0; k < 3; k++)
@@ -1443,21 +1457,15 @@ rm_rtdir_see_walls(rm_rtdir_see_t *see, rm_rtdir_tree_t *tree, const float (*beh
 	}
 
 	free(see->wall);
-	see->nwall = 0;
-	see->wall = malloc((size_t)RM_RTDIR_WALL_NODES * sizeof(*see->wall));
-
-	if (!see->wall)
-	{
-		return 0;
-	}
-
+	see->wall = NULL;
+	see->nwall = see->cwall = 0;
 	root = rm_rtdir_wall_read(see, tree, tree->root, 0);
 
 	if ((root != 0) || (see->nwall < 1))
 	{
 		free(see->wall);
 		see->wall = NULL;
-		see->nwall = 0;
+		see->nwall = see->cwall = 0;
 		return 0;
 	}
 
@@ -1485,12 +1493,6 @@ rm_rtdir_see_walls(rm_rtdir_see_t *see, rm_rtdir_tree_t *tree, const float (*beh
 
 			at = w->child[side];
 		}
-	}
-
-	{
-		rm_rtdir_wnode_t *fit = realloc(see->wall, (size_t)see->nwall * sizeof(*see->wall));
-
-		see->wall = fit ? fit : see->wall;
 	}
 
 	return 1;
@@ -1778,6 +1780,7 @@ typedef struct
 	unsigned char *sees;    /* scratch, a cluster: 1 when the light at hand is seen from it */
 	unsigned char *memo;    /* the walls' answers of the counting pass, in its order, for the pass that writes */
 	unsigned long nmemo, cmemo, rmemo;
+	int nomemo;             /* a note could not be kept: no light is left out for a wall from there on */
 	unsigned long work, seen;
 } rm_rtdir_cellsee_t;
 
@@ -2055,19 +2058,20 @@ rm_rtdir_cellsee_walled(rm_rtdir_cellsee_t *cs, const rm_rtdir_light_t *l, const
 
 	r = rm_rtdir_see_blocked(cs->see, a, b, l->pos, &cs->work);
 
-	if (cs->nmemo >= cs->cmemo)
+	if (!cs->nomemo && (cs->nmemo >= cs->cmemo))
 	{
 		const unsigned long want = cs->cmemo ? cs->cmemo * 2 : 65536;
 		unsigned char *m = realloc(cs->memo, want);
 
-		if (!m)
-		{
-			/* no note: the writing pass reads "not hidden" from here on, so this pass says the same */
-			return 0;
-		}
+		cs->nomemo = !m;
+		cs->memo = m ? m : cs->memo;
+		cs->cmemo = m ? want : cs->cmemo;
+	}
 
-		cs->memo = m;
-		cs->cmemo = want;
+	/* no note: the writing pass reads "not hidden" from here on, so this pass says the same */
+	if (cs->nomemo)
+	{
+		return 0;
 	}
 
 	cs->memo[cs->nmemo++] = (unsigned char)r;
@@ -2098,6 +2102,7 @@ rm_rtdir_grid_pass(const rm_rtdir_light_t *l, long n, const double *org, double 
 		if (!out)
 		{
 			cs->nmemo = 0;
+			cs->nomemo = 0;
 			cs->work = 0;
 		}
 	}
