@@ -430,57 +430,10 @@ before.
   variables of the renderer, say) sees it. It is refused from a server's or a demo's text: a server's
   line that names it prints the refusal and sets nothing.
 
-* **optimize run [name] | speed | cancel | report | undo**: The settings <a id="optimize"></a>
-  optimizer (docs/plans/settings-optimizer.md), Metal renderer only. `run`
-  plays the benchmark, `timedemo 1` on `optimize_demo`, which ends the
-  current game: once untimed (the probe), once with the player's own
-  settings as they are (timed as a trial is, but no trial: one more play,
-  as long as one trial, that counts in `optimize_seconds` and not in
-  `optimize_rounds`), then once per trial, each with its candidate as the
-  B side of `rt_ab`. Over at most
-  `optimize_rounds` trials and `optimize_seconds` seconds it gives up the
-  lowest-ranked of `optimize_rank` first and keeps the configuration
-  that best meets `optimize_target`, or the closest one. It saves the
-  player's values as the preset `before-optimize` first, saves the
-  result as the preset `name` (default `optimized`, the name checked as
-  `rt_preset`'s is; the report says when it replaced one), makes it B,
-  and prints a report: the player's settings' line (`your settings: stat
-  ...: meets` or `misses`, printed too when they are timed), each trial,
-  each change and why, and when nothing met the target, what limits it. It never writes a setting: accepting
-  the result is the player's own `rt_preset load <name>`, and
-  `rt_preset load before-optimize` undoes that: your own values are in force
-  again and saved, also where a server had written over one before the run. The
-  exception is a setting that has no line in that set, because you had no value
-  of your own under the server's or a set may not hold it (see `rt_preset`
-  below): it stays as it is. In the menu "keep the result"
-  on the page "Optimizer result" accepts it: it writes only the settings that
-  the result changes. `cancel`, or a play that
-  fails (the renderer changed or restarted once the run has counted its
-  first frame, a disconnect before the demo's end, a demo that ends with no
-  frame drawn or is gone, `timedemo` reset by the engine, a server or the
-  demo's text, the time cap), stops the run and puts back the B side and
-  A/B state from before it; after a trial, the report then ends with the
-  best result so far, its limit and what it gave up. The run's `timedemo`
-  is never saved: `config.cfg` keeps the player's. A `timedemo` line that
-  the player types during a run does not stop it, `optimize cancel` does:
-  the value takes effect when the run ends (the console says so when it is
-  not the run's own value, 1), and it is saved only if the cvar is archived.
-  `report` prints the last report again, the player's settings' line first; `undo` puts back the B side and
-  A/B state from before the last run. Refused under another renderer, with a run on, for the name
-  `before-optimize`, or when an `optimize_*` value does not parse or is
-  not a finite number. Run it with no local multiplayer
-  game on: the cheat check resets `timedemo` while the old game's
-  `maxclients` is above 1, so the run fails at once ("timedemo is not 1")
-  and puts everything back. A demo that did not reach its end marker, or
-  an error while the demo starts, fails the run the same way, with its
-  own reason. A run started from the menu ends on its result screen
-  (`030_configuration.md`); the console lines are the same either way.
-  A server's or a demo's line that names the command, the benchmark's own
-  demo included, is refused before the command reads it: it prints the
-  refusal and changes nothing.
-
-  `speed` measures how fast the GPU is, for the graphics presets ("measure
-  speed" in [Graphics presets](030_configuration.md#graphics-presets)):
+* **optimize speed | cancel**: `speed` measures how fast the GPU is, for the <a id="optimize"></a>
+  graphics presets ("measure
+  speed" in [Graphics presets](030_configuration.md#graphics-presets)),
+  under the Metal renderer only:
   it plays `optimize_demo` in one fixed look, whatever your settings are, for
   at most 15 seconds, reads the GPU's own time for each frame
   (`metal_gpu_busy`), and writes `vid_gpu_speed`. It ends a game that is on;
@@ -489,11 +442,24 @@ before.
   run a presentation other than Stock or Enhanced the renderer restarts before
   and after it. The menu key or `optimize cancel` stops it, and then, as when
   it draws too few frames, an earlier `vid_gpu_speed` stays. The same holds
-  when a server's or the demo's text changes a setting that the look holds:
-  the measurement ends with no result. A demo that a server's line named is
+  when a server's or the demo's text changes a setting that the look holds,
+  when the renderer restarts in the middle of it, and when the demo cannot be
+  started: the measurement ends with no result. A `timedemo` line that you type
+  while it runs does not stop it: the value takes effect when it ends (the
+  console says so when it is not `1`, the measurement's own), and it is saved only if the cvar is archived.
+  A demo that a server's line named is
   not played, but your own `optimize_demo`. It is refused
   under another renderer, on a device without ray tracing or without
-  MetalFX's temporal scaler, and while a run is on.
+  MetalFX's temporal scaler, while one is on, and when the recording is not
+  there, as with the files of the free demo.
+  A server's or a demo's line that names the command, the measured demo
+  included, is refused before the command reads it: it prints the
+  refusal and changes nothing.
+
+  An older version searched for settings with `optimize run`. That is gone, with
+  `report` and `undo`; the command then prints its usage, and
+  [`vid_preset`](#vid_preset) sets a graphics preset. A set that a search saved is loaded with `rt_preset load`:
+  `optimized` (or the name that you gave it), and `before-optimize` with your own values from before it.
 
 * **record <name>**: Records the game being played to `demos/<name>.dm2`
   in the write directory. The directories of the name are made, with the
@@ -527,7 +493,7 @@ before.
   has not registered, or whose value holds a quote or one
   of `;`, `|` and `=`, gets no line. Of a setting that a server wrote, the
   line holds your own value, the one that the server's took the place of, and
-  there is no line where you had none. While the optimizer measures the speed,
+  there is no line where you had none. While `optimize speed` measures,
   the lines hold your own values too, and not the measurement's. Its first word: save writes your
   values ([not from a server's text](#server-text)), load sets them from the file (only those settings;
   any other line, and an empty value, is passed over) and prints each one it changed, ab

@@ -41,7 +41,7 @@
 #include "../header/upscale_metalfx.h"
 #include "../header/upscale_vt.h"
 #include "header/qmenu.h"
-#include "header/optsearch.h"
+#include "header/optimize.h"
 #include "header/vidrules.h"
 
 /* Number of the frames of the spinning quake logo */
@@ -68,7 +68,6 @@ static void M_Menu_DMOptions_f(void);
 void M_Menu_Video_f(void);
 void VID_Preset_f(void);              /* videomenu.c: vid_preset, a graphics preset by its name (TASK396) */
 void M_Menu_GfxSpeed_f(void);         /* videomenu.c: the presets' page after "optimize speed" (TASK374) */
-void M_Menu_OptimizeResult_f(void);   /* videomenu.c: the optimizer's result screen (TASK332) */
 static void M_Menu_Options_f(void);
 static void M_Menu_Keys_f(void);
 static void M_Menu_Joy_f(void);
@@ -898,14 +897,6 @@ M_Menu_Main_f(void)
 	Menu_AdjustCursor(&s_main, 1);
 
 	M_PushMenu(&s_main);
-
-	/* while the menu's optimizer run is on, its screen over the main menu: the trial, the cap and its cancel
-	   (TASK332). Not over a console run: the disconnect at its end closes every menu, and the screen's close
-	   hook would take that run's result off B. */
-	if (Optimize_MenuRunning() && (M_GetActiveMenu() == &s_main))
-	{
-		M_Menu_OptimizeResult_f();
-	}
 }
 
 /*
@@ -8189,9 +8180,8 @@ M_Init(void)
 
 	Cmd_AddCommand("playermodels", ListModels_f);
 	RTPreset_Init();   /* rt_preset and rt_ab (TASK195) */
-	Optimize_Init();   /* the settings optimizer's command and cvars (TASK203) */
-	Optimize_SetSpeedShow(M_Menu_GfxSpeed_f);   /* and that of "optimize speed" the presets' page (TASK374) */
-	Optimize_SetShow(M_Menu_OptimizeResult_f);   /* the end of the menu's run opens its result screen (TASK332) */
+	Optimize_Init();   /* the command "optimize" (TASK374) */
+	Optimize_SetSpeedShow(M_Menu_GfxSpeed_f);   /* its end opens the presets' page */
 
 	Cmd_AddCommand("menu_main", M_Menu_Main_f);
 	Cmd_AddCommand("menu_game", M_Menu_Game_f);

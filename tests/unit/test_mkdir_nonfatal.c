@@ -761,7 +761,7 @@ TEST(dotdir_save)
 }
 
 /* The name of a preset takes neither a '/' nor a '.', so rt_preset save,
-   the optimizer's saves and the menus' make no directory but presets/. No
+   and the menus' make no directory but presets/. No
    server's text may use rt_preset save (FIX455). */
 TEST(dotdir_presets_take_no_directory)
 {
@@ -784,9 +784,8 @@ TEST(dotdir_presets_take_no_directory)
 		status = t_expect_exit(dot_child, &run, out, sizeof(out));
 		survived(status, out, "rt_preset save: refused: ");
 
-		/* what the menus and the optimizer call */
+		/* what the menus call */
 		T_EQ_INT(RTPreset_Save(names[i]), 0);
-		T_EQ_INT(RTPreset_SaveSet(names[i], NULL, NULL, 0), 0);
 		T_CHECK(!is_dir(va("%s/presets", FS_Gamedir())));
 	}
 

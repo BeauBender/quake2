@@ -58,8 +58,7 @@ static float speed; /* sensitivity, the slider "mouse speed" */
  * TASK358: videomenu.c is linked too, with two of its names changed (the
  * script), so the stubs of them below stay for the other tests. While a
  * test has its pages open, its cvars are these: Metal with all it can do,
- * and the preset Balanced in force, picked at a large size: below full size,
- * so "fit 3D resolution" is live on every screen. A build before TASK385 had
+ * and the preset Balanced in force, picked at a large size. A build before TASK385 had
  * written it, with the effects by r_presentation, so picking another preset
  * restarts the renderer; not for the walk. Else each cvar is empty.
  */
@@ -130,8 +129,8 @@ Cvar_VariableString(const char *n)
 	   another device may hold, which its lists do not have: the scaler "denoised" and the denoiser "MetalFX" */
 	static const char *const vision[][2] = { { "r_metalfx_modes", "3" }, { "r_metalfx", "3" }, { "r_rt_denoiser", "2" } };
 	static const char *const set[][2] = {
-		{ "r_metalfx_modes", "15" }, { "r_rt_available", "1" }, { "r_gpu", "11 Apple M6" }, { "optimize_target", "60" },
-		{ "vid_preset_saved", "preset=1:1:0.5" }, { "r_presentation", "1" }, { "optimize_rank", "rt resolution hdr upscale denoise presentation" },
+		{ "r_metalfx_modes", "15" }, { "r_rt_available", "1" }, { "r_gpu", "11 Apple M6" },
+		{ "vid_preset_saved", "preset=1:1:0.5" }, { "r_presentation", "1" },
 		/* so slow that Performance is Stock in the small frames here (FIX536) */
 		{ "vid_gpu_speed", "0.02 v2 11 Apple M6" }
 	};
@@ -187,32 +186,6 @@ Cvar_VariableString(const char *n)
 	return cvar_text;
 }
 
-static qboolean opt_views;	/* menuwalk.h's own state of the run in place of these */
-static vidoptres_in_t opt_view;
-void Video_Result(void);
-/* no run is on and none has ended; B is no preset. For the walk one has ended on the device that can do it all, with the
-   longest list of changes: a result sets at most OPT_NCV settings (optimize.c) */
-int
-Optimize_View(vidoptres_in_t *in, const char *before[RTPRESET_MAXROWS], const char *after[RTPRESET_MAXROWS])
-{
-	memset(in, 0, sizeof(*in));
-
-	if (walk_bare != 0 && !opt_views)
-	{
-		return 0;
-	}
-
-	*in = opt_views ? opt_view :
-		(vidoptres_in_t){ .outcome = VIDOPTRES_MET, .target_ms = 16.7f, .start_ms = 30, .result_ms = 16, .nchanges = OPT_NCV };
-
-	for (int i = 0; i < VidRules_PresetNum(); i++)
-	{
-		before[i] = "1";
-		after[i] = (i < OPT_NCV) ? "0" : "1";
-	}
-
-	return VidRules_PresetNum();
-}
 void RTPreset_GetState(rtpreset_state_t *st) { memset(st, 0, sizeof(*st)); }
 
 float
@@ -412,11 +385,6 @@ Cmd_NameIsWord(const char *n)
 	return !*n;
 }
 
-/* TASK332: the optimizer's run as optimize.c says, and its screen's openings */
-static int opt_running, opt_menu_running, optres_shown;
-int Optimize_Running(void) { return opt_running; }
-int Optimize_MenuRunning(void) { return opt_menu_running; }
-void M_Menu_OptimizeResult_f(void) { optres_shown++; }
 static int opt_speed_on;   /* TASK374: optimize speed is on; the main menu's opening stops it */
 int
 Optimize_StopSpeed(void)
@@ -624,32 +592,16 @@ test_place_or_enter(void)
 	M_ForceMenuOff();
 }
 
-/*
- * TASK332 review: Esc during the menu's run opens its screen over the main
- * menu; during a console run it does not, for the disconnect at the run's
- * end closes every menu, and the screen's close hook would take the
- * console run's result off B.
- */
+/* TASK374: during optimize speed the menu key stops it, and opens nothing itself */
 static void
-test_optimizer_over_main(void)
+test_menu_key_in_a_measurement(void)
 {
-	opt_running = 1;
-	opt_menu_running = 0;
-	optres_shown = 0;
-	M_Menu_Main_f();
-	CHECK(M_GetActiveMenu() == &s_main && optres_shown == 0);
-	M_ForceMenuOff();
-
-	opt_menu_running = 1;
-	M_Menu_Main_f();
-	CHECK(optres_shown == 1);
-	M_ForceMenuOff();
-	/* TASK374: during optimize speed the menu key stops it, and opens nothing itself */
-	M_ForceMenuOff();
 	opt_speed_on = 1;
 	M_Menu_Main_f();
 	CHECK(!opt_speed_on && M_GetActiveMenu() == NULL);
-	opt_running = opt_menu_running = 0;
+	M_Menu_Main_f();
+	CHECK(M_GetActiveMenu() == &s_main);
+	M_ForceMenuOff();
 }
 
 static void
@@ -1486,9 +1438,9 @@ test_turn_with_a_menu_open(void)
 static void OpenVideoPage(const char *const *way);
 
 static void
-OpenOptimizer(void)
+OpenAmounts(void)
 {
-	OpenVideoPage((const char *const[]){ "advanced...", "optimizer...", NULL });
+	OpenVideoPage((const char *const[]){ "ray tracing...", "amounts...", NULL });
 }
 
 /*
@@ -1529,8 +1481,8 @@ static const struct { const char *layout; void (*open)(void); const char *places
 		"840,94: 0,0 240,119 -24,60 -168,70 -48,84 -168,94 96,108 -168,118 168,156 -168,166 -72,186"},
 	{"AskLayout", OpenQuestion,
 		"957,206: 0,0 0,10"},
-	{"Menu_LayoutLeft", OpenOptimizer,
-		"468,113: 0,10 0,20 0,30 0,40 0,50 0,60 0,80 0,96 0,116 0,126 0,146 0,156"},
+	{"Menu_LayoutLeft", OpenAmounts,
+		"468,151: 0,10 0,20 0,30 0,40 0,50 0,60 0,70 0,80"},
 };
 
 /* after the test above, which has filled the lists that these menus read */
@@ -3311,7 +3263,7 @@ Warned(int i)
 {
 	const menucommon_s *c = M_GetActiveMenu() ? M_GetActiveMenu()->items[i] : NULL;
 
-	return c && c->statusbar && strstr(c->statusbar, VIDOPT_ARMED);
+	return c && c->statusbar && strstr(c->statusbar, ": select again");
 }
 
 /*
@@ -6135,19 +6087,10 @@ OpenBox(void)
 }
 
 static void
-OpenRunWarning(void)
+OpenSpeedWarning(void)
 {
-	OpenVideoPage((const char *const[]){ "advanced...", "optimizer...", NULL });
-	M_GetActiveMenu()->cursor = ItemNamed("run");
-	M_Keydown(K_ENTER);
-	CHECK(Warned(M_GetActiveMenu()->cursor));
-}
-
-static void
-OpenFitWarning(void)
-{
-	OpenVideoPage((const char *const[]){ "MetalFX...", NULL });
-	M_GetActiveMenu()->cursor = ItemNamed("fit 3D resolution");
+	OpenVideoPage((const char *const[]){ NULL });
+	M_GetActiveMenu()->cursor = ItemNamed("measure speed");
 	M_Keydown(K_ENTER);
 	CHECK(Warned(M_GetActiveMenu()->cursor));
 }
@@ -6201,7 +6144,7 @@ test_back_on_an_unshown_look(void)
 		{ "a wait for a key", WaitKeys, true }, { "a wait for a key, multiplayer", WaitMultiplayerKeys, true },
 		{ "a wait for a button", WaitButtons, true }, { "a wait for a second button", WaitAltButtons, true },
 		{ "textures being upscaled", OpenUpscaleRun, true },
-		{ "the warning of \"run\"", OpenRunWarning, false }, { "the warning of \"fit 3D resolution\"", OpenFitWarning, false },
+		{ "the warning of \"measure speed\"", OpenSpeedWarning, false },
 		{ "the main menu while textures are upscaled", OpenMainInUpscaleRun, false },
 	};
 	const int nstates = (int)ARRLEN(states);
@@ -6718,8 +6661,7 @@ test_taps(void)
 	test_tap_from_before();
 	test_tap_message_box();
 	test_tap_server_found();
-	test_tap_warning((const char *const[]){ "advanced...", "optimizer...", NULL }, "run", "optimize run optimized\n");
-	test_tap_warning((const char *const[]){ "MetalFX...", NULL }, "fit 3D resolution", "optimize run fitted\n");
+	test_tap_warning((const char *const[]){ NULL }, "measure speed", "optimize speed\n");
 	test_tap_not_shown_yet();
 	test_tap_scale_changed();
 	test_tap_turned_same_scale();
@@ -6727,8 +6669,7 @@ test_taps(void)
 	test_tap_scale_not_finite();
 	test_tap_two_fingers();
 	test_pad_before_the_page();
-	test_pad_before_the_warning((const char *const[]){ "advanced...", "optimizer...", NULL }, "run", "optimize run optimized\n");
-	test_pad_before_the_warning((const char *const[]){ "MetalFX...", NULL }, "fit 3D resolution", "optimize run fitted\n");
+	test_pad_before_the_warning((const char *const[]){ NULL }, "measure speed", "optimize speed\n");
 	test_pad_before_the_question();
 	test_pad_from_the_game();
 	test_pad_not_as_drawn();
@@ -6903,7 +6844,7 @@ main(void)
 	/* first, as in the client: the pages of saved games take keys in the game directory of M_Init (FIX517) */
 	test_init_keeps_preset_save();
 	test_place_or_enter();
-	test_optimizer_over_main();
+	test_menu_key_in_a_measurement();
 	test_binding();
 	test_delete_question(&s_loadgame_menu, M_Menu_LoadGame_f);
 	test_delete_question(&s_savegame_menu, M_Menu_SaveGame_f);
