@@ -179,9 +179,9 @@ scaler is new to this card on real hardware: the VM could not run it.
   buffer of its own and the line gives its GPU time. Per host, mode and scale: three runs of
   `particles` at `PINS_HIDPI=1` and the native size, frames 101 on. Record the median and
   range of the lines here, as a range.
-- *Frame generation* (`r_metalfx_interp 1`) is not built: it reads 0 with `r_metalfx_interp
-  1 has no frame generation in this build, it reads 0`. Its acceptance items wait for the
-  card that builds it.
+- *Frame generation* (`r_metalfx_interp 1`) was not built here; TASK416 builds it. With
+  display sync off, as in these runs, it logs `r_metalfx_interp 1 generates no picture while
+  display sync is off (r_vsync 0)`. Its acceptance items wait for that card.
 
 ## The scaler's GPU time per mode and scale on the M6 (the card's T2 item)
 

@@ -291,7 +291,7 @@ stub_reader="[ \"\${1:-}\" != scenario-args ] || exec /bin/bash '$root/scripts/p
 mode3_line=$(sed -n 's/^1 \(ref_metal: r_metalfx 3 .* runs without a ray-traced effect as .*\)$/\1/p' "$root/scripts/pins.sh")
 [ -n "$mode3_line" ] || bad "scripts/pins.sh has no logged line of r_metalfx 3 without an effect"
 # and of frame generation, which world-metalfx-interp is for
-interp_line=$(sed -n 's/^1 \(ref_metal: r_metalfx_interp 1 has no frame generation .*\)$/\1/p' "$root/scripts/pins.sh")
+interp_line=$(sed -n 's/^1 \(ref_metal: r_metalfx_interp 1 generates no picture .*\)$/\1/p' "$root/scripts/pins.sh")
 [ -n "$interp_line" ] || bad "scripts/pins.sh has no logged line of r_metalfx_interp 1"
 { echo '#!/bin/sh'
   echo "$stub_reader"
