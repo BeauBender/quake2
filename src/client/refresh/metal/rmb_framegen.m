@@ -604,11 +604,13 @@ static int
 fg_shot_due(void)
 {
 	static double at[32];
-	static int n = -1, next;
+	static int n = -1, next, run, left;   /* MTL_FG_SHOT_RUN=<n>: the n frames after each moment too */
 
 	if (n < 0)
 	{
 		const char *e = getenv("MTL_FG_SHOT") ? getenv("MTL_FG_SHOT_AT") : NULL;
+
+		run = getenv("MTL_FG_SHOT_RUN") ? atoi(getenv("MTL_FG_SHOT_RUN")) : 0;
 
 		for (n = 0; e && *e && (n < 32); n++)
 		{
@@ -621,6 +623,13 @@ fg_shot_due(void)
 	if ((next < n) && (rmb_fg_shot_time >= at[next]))
 	{
 		next++;
+		left = run;
+		return 1;
+	}
+
+	if (left > 0)
+	{
+		left--;
 		return 1;
 	}
 
