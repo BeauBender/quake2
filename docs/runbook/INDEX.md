@@ -25,7 +25,7 @@ One line per card file in this directory, in no required order: git merges this 
 - [TASK40](../runbook/TASK40.md): Observed on sky, water and cinematics
 - [TASK394](../runbook/TASK394.md): the Mac app's icon, name and version 1.0.0, its first start in full screen, the way to the presets and ray tracing, and what it says without game data
 - [TASK409](../runbook/TASK409.md): the Mac app's icon is a numeral II of two halves; how it was compared with the draft that was chosen, and why it has no picture of 32 pixels or less
-- [TASK422](../runbook/TASK422.md): a start copies the detailed models of the re-release by itself when its pak lies beside the game: when it does not, what a failure leaves, and what it costs
+- [TASK422](../runbook/TASK422.md): a start copies the detailed models of the re-release by itself when its pak lies beside the game, and switches them on once: when it does not, what is in the way of a model, what a failure leaves, and what it costs
 - [TASK41](../runbook/TASK41.md): `gl1` references and the `soft` against `gl1` thresholds (card P3)
 - [TASK49](../runbook/TASK49.md): The `world` scenario against the software renderer
 - [TASK50](../runbook/TASK50.md): Sky, water and translucent surfaces against the software renderer

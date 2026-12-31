@@ -69,7 +69,7 @@ done once.", and one frame is drawn, which shows the console.
 folder on a network volume that stalls keeps the start where it is, with at most that line on the screen. So does the rest of the
 start, which reads the levels and pictures from the same folder.
 
-It is not reached on this Mac (an M6, with other builds running, so these are upper bounds, taken before the rework):
+The one second is not reached on this Mac (an M6, with other builds running, so these are upper bounds, taken before the rework):
 
 | What | Files | Time |
 | --- | --- | --- |
@@ -116,6 +116,14 @@ saves it.
 
 That a server's line cannot write the mark is in `tests/unit/test_cmd_playeronly.c`. Two rows of `tests/check-call-sites.sh` hold the
 two calls in `CL_Init`, each between its neighbours.
+
+What the rework added was undone in a copy of the tree, 24 changes of a line or a few, each with the test that has to be red named
+beforehand. Each was red: the model as a whole, a link and a file where a directory goes, a path that cannot be looked at, the right
+to write, the git tree, what stands at the file's name (once at the first look alone, once at both looks), the size, the length of the
+path, the directories of this run and their order, a name that the pak has twice, no `tick`, the arguments, a pak whose every model is
+left out, the mark set, read and registered at each start, the switch over a saved `0`, not over the command line and not over another
+value, `resetall`, and a server's line. The object file and the test program are deleted before each run: `make` 3.81 compares whole
+seconds, and a first round that deleted the object alone ran two changes with the program of the change before.
 
 ## Real starts
 
