@@ -421,22 +421,46 @@ static const char *const kernel_defines[] = {
 	"\tconst uint cell = mtl_rtdir_grid_cell(p.x, p.y, p.z, as_type<float>(grid[0]), as_type<float>(grid[1]),\n" \
 	"\t\t\tas_type<float>(grid[2]), as_type<float>(grid[3]), grid[4], grid[5], grid[6]);\n"
 
+/* TASK419: the end of rm_rtdir_direct's first loop: a light kept by its contribution times its colour and style */
+#define KERNEL_KEEP \
+	"\t\tt.inrange++;\n" \
+	"\n" \
+	"\t\t\n" \
+	"\t\tconst float3 c = l.color.rgb * float3(styles[(uint)l.color.w & 255u]);\n" \
+	"\n" \
+	"\t\ts *= mtl_rtdir_top(c.r, c.g, c.b);\n" \
+	"\n" \
+	"\t\tif (s > 0.0f)\n" \
+	"\t\t{\n" \
+	"\t\t\tmtl_rtdir_keep(&k, i, s);\n" \
+	"\t\t}\n" \
+	"\t}\n" \
+	"\n"
+
 /*
- * TASK188 slice 3: rm_rtdir_direct's walk over its candidates, whole: traced
- * strongest first under mtl_rtdir_walk's bound, one shadow ray each, and a
- * light counted toward the MTL_RTDIR_MAX_TRACED only once its ray reached it
+ * TASK188 slice 3, TASK419: rm_rtdir_direct from its ranked candidates to
+ * the cap, whole, so nothing stands between the state's start and the
+ * walk: traced strongest first under mtl_rtdir_walk's bound, each one's
+ * weight before its ray, one shadow ray each, and a light counted toward
+ * the MTL_RTDIR_MAX_TRACED only once its ray reached it
  */
 #define KERNEL_WALK \
-	"\tfor (uint j = 0; mtl_rtdir_walk(j, k.n, seen); j++)\n" \
-	"\t{\n" \
-	"\t\tconst rm_rtdir_light l = lights[k.i[j]];\n" \
+	"\tmtl_rtdir_keep_rank(&k);\n" \
 	"\n" \
-	"\t\tif ((v.show < 2u) && mtl_rtdir_rest_dark(rest, found, v.exposure))\n" \
+	"\tmtl_rtdir_walk_t st = mtl_rtdir_begin();\n" \
+	"\n" \
+	"\tfor (uint j = 0; mtl_rtdir_walk(j, k.n, st.seen); j++)\n" \
+	"\t{\n" \
+	"\t\t\n" \
+	"\t\tconst float w = (v.show < 2u) ? mtl_rtdir_weight(&k, j, st.found, v.exposure) : 1.0f;\n" \
+	"\n" \
+	"\t\tif (!(w > 0.0f))\n" \
 	"\t\t{\n" \
+	"\t\t\tst.cut = 1u;\n" \
 	"\t\t\tbreak;\n" \
 	"\t\t}\n" \
 	"\n" \
-	"\t\trest -= k.s[j];\n" \
+	"\t\tconst rm_rtdir_light l = lights[k.i[j]];\n" \
 	"\n" \
 	"\t\tif (v.show != 3u)\n" \
 	"\t\t{\n" \
@@ -447,18 +471,20 @@ static const char *const kernel_defines[] = {
 	"\n" \
 	"\t\t\tif ((len > 1.0f) && (rm_rtdir_seen(ray(o, to / len, 0.0f, len - 1.0f), ias, inst, tmat, ntris, 0u) < 0.5f))\n" \
 	"\t\t\t{\n" \
-	"\t\t\t\trest += (end < k.n) ? k.s[end] : 0.0f;\n" \
-	"\t\t\t\tend++;\n" \
 	"\t\t\t\tcontinue;\n" \
 	"\t\t\t}\n" \
 	"\n" \
 	"\t\t\tt.lit++;\n" \
 	"\t\t}\n" \
 	"\n" \
-	"\t\tseen++;\n" \
-	"\t\traw += k.s[j] * l.color.rgb * float3(styles[(uint)l.color.w & 255u]);\n" \
-	"\t\tfound += k.s[j];\n" \
-	"\t}\n"
+	"\t\tconst float3 c = l.color.rgb * float3(styles[(uint)l.color.w & 255u]);\n" \
+	"\t\tconst float3 add = w * k.s[j] * (c / mtl_rtdir_top(c.r, c.g, c.b));\n" \
+	"\n" \
+	"\t\tmtl_rtdir_found(&st, add.r, add.g, add.b);\n" \
+	"\t\traw += add;\n" \
+	"\t}\n" \
+	"\n" \
+	"\tt.capped = mtl_rtdir_capped(k.capped, st);\n"
 
 /*
  * TASK188 slice 3b: the dynamic lights' term, whole: under its own bound
@@ -663,25 +689,25 @@ kernel_broken(const char *src)
 
 	if ((r != PIN_OK) || (count_in(dir.body, dir.nbody, "grid[") != 10) || (words_in(dir.body, dir.nbody, "grid") != 10) ||
 		(words_in(dir.body, dir.nbody, "cell") != 3) || (words_in(dir.body, dir.nbody, "cend") != 2) ||
-		(words_in(dir.body, dir.nbody, "q") != 4) || (count_in(dir.body, dir.nbody, "break;") != 1))
+		(words_in(dir.body, dir.nbody, "q") != 4) || (count_in(dir.body, dir.nbody, "break;") != 2))
 	{
 		return PIN_WHY((r != PIN_OK) ? r : PIN_BROKEN,
 			"rm_rtdir_direct's first loop is not the walk over the lights of the point's cell, inside the view's lights");
 	}
 
 	/*
-	 * TASK188 slice 3: the candidates kept once each in the first loop and
-	 * ranked; the walk whole; the one shadow ray of the file inside it (no
-	 * ray before the bound); the cap from the walk's count.
+	 * TASK188 slice 3: the candidates kept once each in the first loop, by
+	 * their strength (TASK419); from there the rank, the walk and the cap
+	 * whole; the one shadow ray of the file inside it (no ray before the
+	 * bound); the walk's state and the candidates touched nowhere else.
 	 */
 	r = pin_and(pin_count(dir.body, dir.nbody, KERNEL_WALK, 1),
-		pin_count(dir.body, dir.nbody, "mtl_rtdir_keep(&k, i, s);", 1));
-	r = pin_and(r, pin_count(dir.body, dir.nbody, "mtl_rtdir_keep_rank(&k);", 1));
-	r = pin_and(r, pin_count(dir.body, dir.nbody, "t.capped = mtl_rtdir_capped(k.capped, seen);", 1));
+		pin_count(dir.body, dir.nbody, KERNEL_KEEP, 1));
 
 	if ((r != PIN_OK) || (count_in(text, strlen(text), "rm_rtdir_seen(") != 3) ||
 		(count_in(dir.body, dir.nbody, "mtl_rtdir_keep(") != 1) ||
-		(count_in(dir.body, dir.nbody, "mtl_rtdir_keep_rank(") != 1) || (words_in(dir.body, dir.nbody, "seen") != 4))
+		(count_in(dir.body, dir.nbody, "mtl_rtdir_keep_rank(") != 1) || (words_in(dir.body, dir.nbody, "st") != 6) ||
+		(count_in(dir.body, dir.nbody, "k.n") != 2) || (count_in(dir.body, dir.nbody, "k.s") != 1))
 	{
 		return PIN_WHY((r != PIN_OK) ? r : PIN_BROKEN,
 			"rm_rtdir_direct's walk is not its candidates traced strongest first, one ray each, under the bound");
@@ -871,20 +897,27 @@ test_no_lightmap_kernel(void)
 			{ "lights, grid, dl, self, t) : float3(0.0f);", "lights, grid, dl, self, t) + q.read(px).rgb : float3(0.0f);" } } },
 		{ "emit-buffer", { { "self, thread rm_rtdir_tally &t)\n{\n\tconst float3 o",
 			"self, thread rm_rtdir_tally &t, device const float4 *lmc)\n{\n\tconst float3 o" },
-			{ "\t\traw += k.s[j] * l.color.rgb * float3(styles[(uint)l.color.w & 255u]);\n",
-				"\t\traw += k.s[j] * l.color.rgb * float3(styles[(uint)l.color.w & 255u]) + lmc[0].rgb;\n" },
+			{ "\t\traw += add;\n", "\t\traw += add + lmc[0].rgb;\n" },
 			{ "lights, grid, dl, self, t) : float3(0.0f);", "lights, grid, dl, self, t, (device const float4 *)inst) : float3(0.0f);" } } },
-		{ "emit-third-read", { { "\tfor (uint j = 0; mtl_rtdir_walk(j, k.n, seen); j++)\n",
-			"\traw += lights[v.nlights].color.rgb;\n\tfor (uint j = 0; mtl_rtdir_walk(j, k.n, seen); j++)\n" } } },
+		{ "emit-third-read", { { "\tfor (uint j = 0; mtl_rtdir_walk(j, k.n, st.seen); j++)\n",
+			"\traw += lights[v.nlights].color.rgb;\n\tfor (uint j = 0; mtl_rtdir_walk(j, k.n, st.seen); j++)\n" } } },
 		{ "emit-bypass", { { "if (!mtl_rtdir_reach(l.pos.w, dist, l.spot.w))", "if (!(dist > 0.0f))" } } },
-		{ "trace-in-range", { { "\t\tt.inrange++;\n\t\tmtl_rtdir_keep(&k, i, s);\n",
+		{ "trace-in-range", { { "\t\tt.inrange++;\n",
 			"\t\tif (rm_rtdir_seen(ray(o, dir, 0.0f, dist - 1.0f), ias, inst, tmat, ntris, 0u) < 0.5f)\n"
-			"\t\t{\n\t\t\tcontinue;\n\t\t}\n\n\t\tt.inrange++;\n\t\tmtl_rtdir_keep(&k, i, s);\n" } } },
-		{ "walk-unbounded", { { "mtl_rtdir_walk(j, k.n, seen)", "(j < k.n)" } } },
-		{ "seen-before-ray", { { "\t\tseen++;\n\t\traw +=", "\t\traw +=" },
+			"\t\t{\n\t\t\tcontinue;\n\t\t}\n\n\t\tt.inrange++;\n" } } },
+		{ "walk-unbounded", { { "mtl_rtdir_walk(j, k.n, st.seen)", "(j < k.n)" } } },
+		{ "seen-before-ray", { { "\t\tmtl_rtdir_found(&st, add.r, add.g, add.b);\n", "" },
 			{ "\t\tif (v.show != 3u)\n\t\t{\n\t\t\tconst float3 to = l.pos.xyz - o;\n",
-				"\t\tseen++;\n\n\t\tif (v.show != 3u)\n\t\t{\n\t\t\tconst float3 to = l.pos.xyz - o;\n" } } },
+				"\t\tmtl_rtdir_found(&st, 0.0f, 0.0f, 0.0f);\n\n\t\tif (v.show != 3u)\n\t\t{\n\t\t\tconst float3 to = l.pos.xyz - o;\n" } } },
 		{ "vis-ignored", { { "ias, inst, tmat, ntris, 0u) < 0.5f))", "ias, inst, tmat, ntris, 0u) < -1.0f))" } } },
+		/* TASK419: the walk's start: no candidate left, the lights all found, a light found that is not there; the weights */
+		{ "walk-no-rest", { { "\tmtl_rtdir_keep_rank(&k);\n", "\tmtl_rtdir_keep_rank(&k);\n\tk.n = 0u;\n" } } },
+		{ "walk-end", { { "st = mtl_rtdir_begin();\n", "st = mtl_rtdir_begin();\n\tst.seen = MTL_RTDIR_MAX_TRACED - 1u;\n" } } },
+		{ "walk-found", { { "st = mtl_rtdir_begin();\n", "st = mtl_rtdir_begin();\n\tst.found = 1e6f;\n" } } },
+		{ "walk-found-start", { { "st = mtl_rtdir_begin();\n", "st = { 0u, 0u, 1e6f };\n" } } },
+		{ "walk-hard-cut", { { "add = w * k.s[j]", "add = k.s[j]" } } },
+		{ "walk-cut-dropped", { { "\t\t\tst.cut = 1u;\n", "" } } },
+		{ "keep-no-style", { { "\t\ts *= mtl_rtdir_top(c.r, c.g, c.b);\n", "" } } },
 		/* TASK414: the walk over the lights of the point's cell */
 		{ "cell-past-end", { { "q < cend; q++", "q <= cend; q++" } } },
 		{ "cell-past-view", { { "if (!(i < v.nlights))", "if (0)" } } },
@@ -1811,7 +1844,7 @@ test_keep(void)
 	CHECK(ranked);
 }
 
-/* the kernel's choice (rm_rtdir_direct's two loops) on the host: s[i] each light's contribution, vis[i] its ray */
+/* the kernel's choice (rm_rtdir_direct's two loops, every light whole) on the host: s[i] each light's contribution, vis[i] its ray */
 typedef struct
 {
 	double sum;
@@ -1822,6 +1855,7 @@ typedef struct
 static choice_t
 choose(const float *s, const unsigned char *vis, unsigned n)
 {
+	mtl_rtdir_walk_t st = mtl_rtdir_begin();
 	mtl_rtdir_keep_t k;
 	choice_t c;
 	unsigned i, j;
@@ -1839,7 +1873,7 @@ choose(const float *s, const unsigned char *vis, unsigned n)
 
 	mtl_rtdir_keep_rank(&k);
 
-	for (j = 0; mtl_rtdir_walk(j, k.n, c.seen); j++)
+	for (j = 0; mtl_rtdir_walk(j, k.n, st.seen); j++)
 	{
 		c.rays++;
 
@@ -1848,11 +1882,13 @@ choose(const float *s, const unsigned char *vis, unsigned n)
 			continue;
 		}
 
-		c.took[c.seen++] = k.i[j];
+		c.took[st.seen] = k.i[j];
+		mtl_rtdir_found(&st, k.s[j], k.s[j], k.s[j]);
 		c.sum += k.s[j];
 	}
 
-	c.capped = mtl_rtdir_capped(k.capped, c.seen);
+	c.seen = st.seen;
+	c.capped = mtl_rtdir_capped(k.capped, st);
 	return c;
 }
 
@@ -4165,6 +4201,25 @@ grid_same(const rm_rtdir_light_t *l, long n, const unsigned *g, unsigned long wo
 	return inside;
 }
 
+/* 1 when common/mtl_rtdir_math.h holds text once */
+static int
+header_has(const char *text)
+{
+	static char src[65536];
+	FILE *f = fopen("src/client/refresh/metal/common/mtl_rtdir_math.h", "rb");
+	size_t len;
+
+	if (!f)
+	{
+		return 0;
+	}
+
+	len = fread(src, 1, sizeof(src) - 1, f);
+	fclose(f);
+	src[len] = 0;
+	return (len < sizeof(src) - 1) && (count_in(src, len, text) == 1);
+}
+
 static void
 test_grid(void)
 {
@@ -4436,185 +4491,349 @@ test_grid(void)
 		CHECK(bad == 0);
 		CHECK(mtl_rtdir_grid_index(255u, 255u, 15u, 256u, 256u, 16u) == 1048575u);
 		CHECK(mtl_rtdir_grid_index(256u, 255u, 15u, 256u, 256u, 16u) == 1048576u);
+
+		/* host C catches the wild values in the float test already, so the way through the integer one is held in the text */
+		CHECK(header_has("\treturn mtl_rtdir_grid_index((unsigned)fx, (unsigned)fy, (unsigned)fz, nx, ny, nz);\n"));
 	}
 }
 
-/* ---- TASK419: the walk ends when the candidates left cannot add a visible step ------------ */
+/* ---- TASK419: no ray for light the picture cannot show, and the last lights fade out ------ */
 
-/* the kernel's walk over k's ranked candidates (rm_rtdir_direct), lit[j] whether candidate j's ray reaches the pixel */
+/* one light at a pixel: its contribution, its colour times its style, whether its ray reaches the pixel */
 typedef struct
 {
-	unsigned rays, seen;
-	float sum;      /* the contributions summed */
-	float left;     /* the contributions of the lit candidates the walk did not reach */
-	float rest;     /* the bound the walk had for it where the rule ended it */
-} rest_walk_t;
+	float s, rgb[3];
+	int lit;
+} rest_light_t;
 
-static rest_walk_t
-rest_walk(mtl_rtdir_keep_t *k, const int *lit, float exposure, int rule)
+typedef struct
 {
-	rest_walk_t w = { 0, 0, 0.0f, 0.0f, 0.0f };
-	float rest = mtl_rtdir_keep_sum(k, MTL_RTDIR_MAX_TRACED), found = 0.0f;
-	unsigned j, i, end = MTL_RTDIR_MAX_TRACED;
+	unsigned rays, seen, capped, cut;
+	float light[3];     /* the light written, before the exposure */
+	float found;
+} rest_pixel_t;
 
-	for (j = 0; mtl_rtdir_walk(j, k->n, w.seen); j++)
+/* rm_rtdir_direct from a light's contribution on, by the functions the kernel calls; rule 0: every light whole (view 2) */
+static rest_pixel_t
+rest_pixel(const rest_light_t *l, unsigned n, float exposure, int rule)
+{
+	mtl_rtdir_walk_t st = mtl_rtdir_begin();
+	mtl_rtdir_keep_t k;
+	rest_pixel_t p;
+	unsigned i, j;
+	int c;
+
+	memset(&k, 0, sizeof(k));
+	memset(&p, 0, sizeof(p));
+
+	for (i = 0; i < n; i++)
 	{
-		if (rule && mtl_rtdir_rest_dark(rest, found, exposure))
+		const float s = l[i].s * mtl_rtdir_top(l[i].rgb[0], l[i].rgb[1], l[i].rgb[2]);
+
+		if (s > 0.0f)
 		{
-			w.rest = rest;
+			mtl_rtdir_keep(&k, i, s);
+		}
+	}
+
+	mtl_rtdir_keep_rank(&k);
+
+	for (j = 0; mtl_rtdir_walk(j, k.n, st.seen); j++)
+	{
+		const float w = rule ? mtl_rtdir_weight(&k, j, st.found, exposure) : 1.0f;
+		const rest_light_t *a = &l[k.i[j]];
+		float add[3];
+
+		if (!(w > 0.0f))
+		{
+			st.cut = 1;
 			break;
 		}
 
-		rest -= k->s[j];
-		w.rays++;
+		p.rays++;
 
-		if (!lit[j])
+		if (!a->lit)
 		{
-			rest += (end < k->n) ? k->s[end] : 0.0f;
-			end++;
 			continue;
 		}
 
-		w.seen++;
-		found += k->s[j];
-		w.sum += k->s[j];
-	}
-
-	/* what a walk to the bounds would still have summed */
-	for (i = j; mtl_rtdir_walk(i, k->n, w.seen); i++)
-	{
-		if (lit[i])
+		for (c = 0; c < 3; c++)
 		{
-			w.seen++;
-			w.left += k->s[i];
+			add[c] = w * k.s[j] * (a->rgb[c] / mtl_rtdir_top(a->rgb[0], a->rgb[1], a->rgb[2]));
+			p.light[c] += add[c];
 		}
+
+		mtl_rtdir_found(&st, add[0], add[1], add[2]);
 	}
 
-	return w;
+	p.seen = st.seen;
+	p.cut = st.cut;
+	p.found = st.found;
+	p.capped = mtl_rtdir_capped(k.capped, st);
+	return p;
+}
+
+/* the largest channel's step from a to b, in steps of 1 / 255 as written */
+static float
+rest_diff(const rest_pixel_t *a, const rest_pixel_t *b, float exposure)
+{
+	float m = 0.0f;
+	int c;
+
+	for (c = 0; c < 3; c++)
+	{
+		m = fmaxf(m, fabsf(a->light[c] - b->light[c]) * exposure);
+	}
+
+	return m;
+}
+
+static void
+rest_white(rest_light_t *l, float s, float style)
+{
+	l->s = s;
+	l->rgb[0] = l->rgb[1] = l->rgb[2] = style;
+	l->lit = 1;
+}
+
+/* the weight of candidate j and the walk's start */
+static void
+test_weight(void)
+{
+	const mtl_rtdir_walk_t st = mtl_rtdir_begin();
+	mtl_rtdir_keep_t k;
+	unsigned i;
+
+	CHECK((st.seen == 0) && (st.cut == 0) && (st.found == 0.0f));
+	CHECK(MTL_RTDIR_REST_MOST < 8.0f);
+	CHECK(MTL_RTDIR_REST_STEP <= MTL_RTDIR_REST_MOST);
+
+	/* a light's strength: its largest channel; none when it is switched off, negative or not a number */
+	CHECK(mtl_rtdir_top(0.25f, 2.0f, 1.0f) == 2.0f);
+	CHECK(mtl_rtdir_top(3.0f, 2.0f, 1.0f) == 3.0f);
+	CHECK(mtl_rtdir_top(0.5f, 0.0f, 1.5f) == 1.5f);
+	CHECK((mtl_rtdir_top(0.0f, 0.0f, 0.0f) == 0.0f) && (mtl_rtdir_top(-1.0f, -2.0f, -1.0f) == 0.0f));
+	CHECK(mtl_rtdir_top(NAN, NAN, NAN) == 0.0f);
+
+	/* one light alone in the dark: whole from the limit up, nothing from half of it down, in a line between */
+	memset(&k, 0, sizeof(k));
+	mtl_rtdir_keep(&k, 0, MTL_RTDIR_REST_STEP);
+	CHECK(mtl_rtdir_weight(&k, 0, 0.0f, 1.0f) == 1.0f);
+	CHECK(mtl_rtdir_weight(&k, 0, 0.0f, 0.5f) == 0.0f);
+	CHECK(mtl_rtdir_weight(&k, 0, 0.0f, 0.75f) == 0.5f);
+	CHECK(mtl_rtdir_weight(&k, 0, 0.0f, 0.0f) == 0.0f);
+
+	/* beside light found: its share, in steps as written; never above MTL_RTDIR_REST_MOST */
+	CHECK(mtl_rtdir_weight(&k, 0, 10.0f * MTL_RTDIR_REST_STEP, 1.0f) == 0.0f);
+	CHECK(mtl_rtdir_weight(&k, 0, 5.0f * MTL_RTDIR_REST_STEP, 1.0f) > 0.0f);
+	k.s[0] = MTL_RTDIR_REST_MOST;
+	CHECK(mtl_rtdir_weight(&k, 0, 1e6f, 1.0f) == 1.0f);
+	CHECK(mtl_rtdir_weight(&k, 0, 1e6f, 0.99f) < 1.0f);
+	CHECK(mtl_rtdir_weight(&k, 0, 1e6f, 0.51f) > 0.0f);
+
+	/* every candidate after it counts, and the ones before it that are less than twice as strong */
+	memset(&k, 0, sizeof(k));
+
+	for (i = 0; i < MTL_RTDIR_MAX_RAYS; i++)
+	{
+		mtl_rtdir_keep(&k, i, 1.5f * MTL_RTDIR_REST_STEP / 2.0f / MTL_RTDIR_MAX_RAYS);
+	}
+
+	CHECK(fabsf(mtl_rtdir_weight(&k, 0, 0.0f, 1.0f) - 0.5f) < 1e-5f);
+	CHECK(fabsf(mtl_rtdir_weight(&k, 15, 0.0f, 1.0f) - 0.5f) < 1e-5f);
+	CHECK(fabsf(mtl_rtdir_weight(&k, 31, 0.0f, 1.0f) - 0.5f) < 1e-5f);
+	k.n = MTL_RTDIR_MAX_RAYS + 5;
+	CHECK(fabsf(mtl_rtdir_weight(&k, 0, 0.0f, 1.0f) - 0.5f) < 1e-5f);
+	memset(&k, 0, sizeof(k));
+	mtl_rtdir_keep(&k, 0, 3.0f);
+	mtl_rtdir_keep(&k, 1, 1.5f);
+	CHECK(mtl_rtdir_weight(&k, 1, 0.0f, 1.0f) == 0.5f);
+
+	/* a value that is not a number, or a sum without end, never takes light away */
+	CHECK(mtl_rtdir_weight(&k, 1, NAN, 0.1f) == 1.0f);
+	CHECK(mtl_rtdir_weight(&k, 1, INFINITY, 0.1f) == 1.0f);
+	CHECK(mtl_rtdir_weight(&k, 1, 0.0f, NAN) == 1.0f);
+	CHECK(mtl_rtdir_weight(&k, 1, 0.0f, INFINITY) == 1.0f);
+	k.s[1] = NAN;
+	CHECK(mtl_rtdir_weight(&k, 1, 0.0f, 0.1f) == 1.0f);
+
+	/* host C gives these answers without the bit tests too, relaxed shader math does not: the tests are held in the text */
+	CHECK(header_has("\tif (!mtl_rtdir_finite(share))\n") && header_has("\tif (!mtl_rtdir_finite(left))\n"));
+	CHECK(header_has("\treturn ((MTL_RTDIR_BITS(f) & 0x7fffffffu) < 0x7f800000u) ? 1 : 0;\n"));
+	CHECK(mtl_rtdir_finite(0.0f) && mtl_rtdir_finite(-3.0f) && mtl_rtdir_finite(1e38f) && mtl_rtdir_finite(1e-42f));
+	CHECK(!mtl_rtdir_finite(NAN) && !mtl_rtdir_finite(-NAN) && !mtl_rtdir_finite(INFINITY) && !mtl_rtdir_finite(-INFINITY));
 }
 
 static void
 test_rest(void)
 {
-	mtl_rtdir_keep_t k;
-	int lit[MTL_RTDIR_MAX_RAYS];
-	unsigned i, round, over = 0, fewer = 0, same = 0, exact = 0;
-	rest_walk_t a, b;
-
-	/* the rule: nothing left ends the walk; a step or less ends it in the dark; beside light, its share */
-	CHECK(mtl_rtdir_rest_dark(0.0f, 0.0f, 1.0f) == 1);
-	CHECK(mtl_rtdir_rest_dark(MTL_RTDIR_REST_STEP, 0.0f, 1.0f) == 1);
-	CHECK(mtl_rtdir_rest_dark(MTL_RTDIR_REST_STEP * 1.01f, 0.0f, 1.0f) == 0);
-	CHECK(mtl_rtdir_rest_dark(MTL_RTDIR_REST_STEP * 1.01f, 0.0f, 0.5f) == 1);
-	CHECK(mtl_rtdir_rest_dark(MTL_RTDIR_REST_STEP * 0.6f, 0.0f, 2.0f) == 0);
-	CHECK(mtl_rtdir_rest_dark(MTL_RTDIR_REST_STEP + 20.0f * MTL_RTDIR_REST_SHARE * 0.99f, 20.0f, 1.0f) == 1);
-	CHECK(mtl_rtdir_rest_dark(MTL_RTDIR_REST_STEP + 20.0f * MTL_RTDIR_REST_SHARE * 1.01f, 20.0f, 1.0f) == 0);
-
-	/* beside any light, however bright, never more than MTL_RTDIR_REST_MOST steps */
-	CHECK(mtl_rtdir_rest_dark(MTL_RTDIR_REST_MOST, 1e6f, 1.0f) == 1);
-	CHECK(mtl_rtdir_rest_dark(MTL_RTDIR_REST_MOST * 1.01f, 1e6f, 1.0f) == 0);
-	CHECK(mtl_rtdir_rest_dark(MTL_RTDIR_REST_MOST * 1.01f, INFINITY, 1.0f) == 0);
-	CHECK(mtl_rtdir_rest_dark(MTL_RTDIR_REST_MOST * 0.51f, 1e6f, 2.0f) == 0);
-	CHECK(MTL_RTDIR_REST_MOST < 8.0f);
-	CHECK(MTL_RTDIR_REST_STEP <= MTL_RTDIR_REST_MOST);
-	CHECK(mtl_rtdir_rest_dark(-0.001f, 0.0f, 1.0f) == 1);
-	CHECK(mtl_rtdir_rest_dark(1000.0f, 0.0f, 0.0f) == 1);
-
-	/* a value that is not a number never ends the walk; nor does a rest without end */
-	CHECK(mtl_rtdir_rest_dark(NAN, 0.0f, 1.0f) == 0);
-	CHECK(mtl_rtdir_rest_dark(1.0f, NAN, 1.0f) == 0);
-	CHECK(mtl_rtdir_rest_dark(1.0f, 0.0f, NAN) == 0);
-	CHECK(mtl_rtdir_rest_dark(INFINITY, 0.0f, 1.0f) == 0);
-
-	/* the sum: the first end candidates, none past the set or its bound whatever n says */
-	memset(&k, 0, sizeof(k));
-	CHECK(mtl_rtdir_keep_sum(&k, MTL_RTDIR_MAX_RAYS) == 0.0f);
-
-	for (i = 0; i < MTL_RTDIR_MAX_RAYS; i++)
-	{
-		mtl_rtdir_keep(&k, i, 2.0f);
-	}
-
-	CHECK(mtl_rtdir_keep_sum(&k, MTL_RTDIR_MAX_RAYS) == 2.0f * MTL_RTDIR_MAX_RAYS);
-	CHECK(mtl_rtdir_keep_sum(&k, MTL_RTDIR_MAX_TRACED) == 2.0f * MTL_RTDIR_MAX_TRACED);
-	CHECK(mtl_rtdir_keep_sum(&k, 0) == 0.0f);
-	CHECK(mtl_rtdir_keep_sum(&k, 1000) == 2.0f * MTL_RTDIR_MAX_RAYS);
-	k.n = MTL_RTDIR_MAX_RAYS + 5;
-	CHECK(mtl_rtdir_keep_sum(&k, 1000) == 2.0f * MTL_RTDIR_MAX_RAYS);
+	/* the lightstyles of the game: off, dim, the normal 'm', style 1's 'q', and 'z' (CL_SetLightstyle) times r_modulate */
+	static const float style[] = { 0.0f, 0.1f, 1.0f, 1.0f, 1.0f, 16.0f / 12.0f, 25.0f / 12.0f, 2.0f * 25.0f / 12.0f };
+	rest_light_t l[40];
+	rest_pixel_t a, b;
+	unsigned i, round, over = 0, fewer = 0, same = 0;
+	float worst = 0.0f;
+	int c, t;
 
 	/*
-	 * The largest case, a full set of MTL_RTDIR_MAX_RAYS candidates, 4,000 of them with every mix of strengths,
-	 * shadows and exposures: the walk with the rule sums what the walk to the bounds sums but for the light it
-	 * left out, which is at most the step and the share of what it found; it never sends more rays.
+	 * The review's three (I1): a strong light and a weak one at style 'z', then at 'q': what is left out is counted
+	 * as it is written; and a strong light that is switched off is no light found: the weak one beside it stays
 	 */
-	for (round = 0; round < 4000; round++)
-	{
-		const float exposure = (round % 5 == 0) ? 0.25f : ((round % 5 == 1) ? 4.0f : grid_rand(0.5f, 2.0f));
-		const float top = (round % 3 == 0) ? 3.0f : ((round % 3 == 1) ? 60.0f : 600.0f);
-		const unsigned n = (round % 7 == 0) ? 1 + (round / 7) % MTL_RTDIR_MAX_RAYS : MTL_RTDIR_MAX_RAYS;
+	rest_white(&l[0], 60.0f, 1.0f);
+	rest_white(&l[1], 6.9f, 25.0f / 12.0f);
+	a = rest_pixel(l, 2, 1.0f, 0);
+	b = rest_pixel(l, 2, 1.0f, 1);
+	CHECK((a.light[0] > 74.0f) && (rest_diff(&a, &b, 1.0f) <= MTL_RTDIR_REST_MOST));
+	rest_white(&l[1], 6.9f, 16.0f / 12.0f);
+	a = rest_pixel(l, 2, 1.0f, 0);
+	b = rest_pixel(l, 2, 1.0f, 1);
+	CHECK((a.light[0] > 69.0f) && (rest_diff(&a, &b, 1.0f) <= MTL_RTDIR_REST_MOST));
+	rest_white(&l[0], 60.0f, 0.0f);
+	rest_white(&l[1], 6.9f, 1.0f);
+	a = rest_pixel(l, 2, 1.0f, 0);
+	b = rest_pixel(l, 2, 1.0f, 1);
+	CHECK((a.light[0] == 6.9f) && (b.light[0] == 6.9f) && (b.rays == 1));
 
-		memset(&k, 0, sizeof(k));
+	/*
+	 * The largest case, a full set and lights past it, among 20,000 pixels of every mix of strengths, colours, styles,
+	 * shadows and exposures: no channel is brighter than the walk to the bounds writes it, none darker by more than
+	 * the limit (MTL_RTDIR_REST_STEP and the share of the light found, MTL_RTDIR_REST_MOST at most), and no more rays.
+	 */
+	for (round = 0; round < 20000; round++)
+	{
+		const float exposure = (round % 5 == 0) ? 0.25f : ((round % 5 == 1) ? 16.0f : grid_rand(0.5f, 2.0f));
+		const float top = (round % 3 == 0) ? 3.0f : ((round % 3 == 1) ? 60.0f : 600.0f);
+		const unsigned n = (round % 7 == 0) ? 1 + (round / 7) % 40 : 40;
 
 		for (i = 0; i < n; i++)
 		{
 			/* most lights weak, a few strong, as in a map */
-			const float u = grid_rand(0.0f, 1.0f);
+			const float u = grid_rand(0.0f, 1.0f), y = style[(unsigned)grid_rand(0.0f, 7.99f)];
 
-			mtl_rtdir_keep(&k, i, 0.01f + top * u * u * u * u);
-			lit[i] = (round % 11 == 0) ? 1 : ((round % 11 == 1) ? 0 : (grid_rand(0.0f, 1.0f) < 0.3f));
+			l[i].s = 0.01f + top * u * u * u * u;
+			l[i].rgb[i % 3] = y;
+			l[i].rgb[(i + 1) % 3] = y * ((round & 1) ? 1.0f : grid_rand(0.0f, 1.0f));
+			l[i].rgb[(i + 2) % 3] = y * ((round & 1) ? 1.0f : grid_rand(0.0f, 1.0f));
+			l[i].lit = (round % 11 == 0) ? 1 : ((round % 11 == 1) ? 0 : (grid_rand(0.0f, 1.0f) < 0.3f));
 		}
 
-		mtl_rtdir_keep_rank(&k);
-		a = rest_walk(&k, lit, exposure, 0);
-		b = rest_walk(&k, lit, exposure, 1);
-		over += (b.left * exposure > MTL_RTDIR_REST_STEP + MTL_RTDIR_REST_SHARE * b.sum * exposure + 1e-3f) ? 1 : 0;
-		over += (b.left * exposure > MTL_RTDIR_REST_MOST + 1e-3f) ? 1 : 0;
-		over += ((b.left > b.rest + 1e-3f * (1.0f + a.sum)) || (a.rest != 0.0f)) ? 1 : 0;
-		exact += ((round % 11 == 0) && (b.rays < a.rays) && (fabsf(b.rest - b.left) > 1e-3f * (1.0f + a.sum))) ? 1 : 0;
-		exact += ((round % 11 == 1) && (b.sum != 0.0f)) ? 1 : 0;
+		a = rest_pixel(l, n, exposure, 0);
+		b = rest_pixel(l, n, exposure, 1);
+		worst = fmaxf(worst, rest_diff(&a, &b, exposure));
+		over += (rest_diff(&a, &b, exposure) > 1e-3f + a.found * exposure * 1e-5f + fminf(MTL_RTDIR_REST_MOST,
+			MTL_RTDIR_REST_STEP + MTL_RTDIR_REST_SHARE * (b.light[0] + b.light[1] + b.light[2]) / 3.0f * exposure)) ? 1 : 0;
+		over += (fabsf(b.found - (b.light[0] + b.light[1] + b.light[2]) / 3.0f) > 1e-4f * (1.0f + b.found)) ? 1 : 0;
 		over += (b.rays > a.rays) ? 1 : 0;
-		over += (fabsf(a.sum - (b.sum + b.left)) > 1e-3f * (1.0f + a.sum)) ? 1 : 0;
+
+		for (c = 0; c < 3; c++)
+		{
+			over += (b.light[c] > a.light[c] * 1.00001f) ? 1 : 0;
+		}
+
+		over += (!b.cut && (a.capped != b.capped)) || (b.cut && b.capped);
 		fewer += (b.rays < a.rays) ? 1 : 0;
 		same += (b.rays == a.rays) ? 1 : 0;
-
-		/* the same candidates give the same walk */
-		a = rest_walk(&k, lit, exposure, 1);
-		over += ((a.rays != b.rays) || (a.sum != b.sum) || (a.rest != b.rest)) ? 1 : 0;
 	}
 
 	CHECK(over == 0);
+	CHECK((worst > 0.5f * MTL_RTDIR_REST_MOST) && (worst <= MTL_RTDIR_REST_MOST));
+	CHECK(fewer > 5000);
+	CHECK(same > 100);
 
-	/* every candidate lit: the bound is the light left out, no more (the walk sums MTL_RTDIR_MAX_TRACED at most) */
-	CHECK(exact == 0);
-	CHECK(fewer > 1000);
-	CHECK(same > 10);
-
-	/* strong lights only: the rule ends nothing before the bounds */
-	memset(&k, 0, sizeof(k));
-
-	for (i = 0; i < MTL_RTDIR_MAX_RAYS; i++)
+	/* the review's wall (I4): a second light that falls by 0.01 a pixel through the limit; no pixel steps from the next */
+	for (i = 0, worst = 0.0f; i < 1000; i++)
 	{
-		mtl_rtdir_keep(&k, i, 1000.0f + (float)i);
-		lit[i] = (i % 3 == 0);
+		rest_white(&l[0], 60.0f, 1.0f);
+		rest_white(&l[1], 10.0f - 0.01f * (float)i, 1.0f);
+		b = rest_pixel(l, 2, 1.0f, 1);
+
+		if (i)
+		{
+			worst = fmaxf(worst, rest_diff(&a, &b, 1.0f));
+		}
+
+		a = b;
 	}
 
-	mtl_rtdir_keep_rank(&k);
-	a = rest_walk(&k, lit, 1.0f, 0);
-	b = rest_walk(&k, lit, 1.0f, 1);
-	CHECK((a.rays == MTL_RTDIR_MAX_RAYS) && (b.rays == a.rays) && (b.sum == a.sum) && (b.left == 0.0f));
+	CHECK((a.light[0] == 60.0f) && (worst < 0.05f));
 
-	/* a full set that together adds less than a step: no ray at all */
-	memset(&k, 0, sizeof(k));
-
-	for (i = 0; i < MTL_RTDIR_MAX_RAYS; i++)
+	/*
+	 * The same with 32 lights, 300 walls: each light's strength goes its own way from one end of the wall to the
+	 * other, so they change places, lit and shadowed ones alike, and cross the limit. No neighbour of 4,000 is off by
+	 * half a step where the walk to the bounds is off by a tenth of one.
+	 */
+	for (round = 0, worst = 0.0f; round < 300; round++)
 	{
-		mtl_rtdir_keep(&k, i, MTL_RTDIR_REST_STEP / (2.0f * MTL_RTDIR_MAX_RAYS));
-		lit[i] = 1;
+		float from[32], to[32], top = (round & 1) ? 12.0f : 60.0f;
+		rest_pixel_t a0, b0;
+
+		for (i = 0; i < 32; i++)
+		{
+			from[i] = top * powf(grid_rand(0.05f, 1.0f), 3.0f);
+			to[i] = top * powf(grid_rand(0.05f, 1.0f), 3.0f);
+			rest_white(&l[i], 0.0f, 1.0f);
+			l[i].rgb[i % 3] = grid_rand(0.2f, 1.0f);
+
+			/* at most 15 lit: the bound of 16 has steps of its own, which are not this rule's */
+			l[i].lit = (i < 15) && (i % 2);
+		}
+
+		memset(&a0, 0, sizeof(a0));
+		memset(&b0, 0, sizeof(b0));
+
+		for (t = 0; t < 4000; t++)
+		{
+			for (i = 0; i < 32; i++)
+			{
+				l[i].s = from[i] + (to[i] - from[i]) * (float)t / 4000.0f;
+			}
+
+			a = rest_pixel(l, 32, 1.0f, 0);
+			b = rest_pixel(l, 32, 1.0f, 1);
+
+			if (t && (rest_diff(&a, &a0, 1.0f) < 0.1f))
+			{
+				worst = fmaxf(worst, rest_diff(&b, &b0, 1.0f));
+			}
+
+			a0 = a;
+			b0 = b;
+		}
 	}
 
-	mtl_rtdir_keep_rank(&k);
-	b = rest_walk(&k, lit, 1.0f, 1);
-	CHECK((b.rays == 0) && (b.sum == 0.0f) && (b.left * 1.0f <= MTL_RTDIR_REST_STEP));
+	printf("rm_rtdir_test: the fade's largest step from one pixel to the next: %.3f of 255\n", (double)worst);
+	CHECK((worst > 0.0f) && (worst < 0.5f));
+
+	/* I3: 40 lights seen, 4 strong and 36 that the picture cannot show: the weights end the walk, the bounds do not */
+	for (i = 0; i < 40; i++)
+	{
+		rest_white(&l[i], (i < 4) ? 100.0f : 0.01f, 1.0f);
+	}
+
+	a = rest_pixel(l, 40, 1.0f, 0);
+	b = rest_pixel(l, 40, 1.0f, 1);
+	CHECK((a.rays == 16) && (a.capped == 0) && (b.rays == 4) && b.cut && (b.capped == 0));
+
+	/* 40 strong ones, all but 4 behind a wall: the bound is reached with the rule as without it */
+	for (i = 0; i < 40; i++)
+	{
+		rest_white(&l[i], 1000.0f + (float)i, 1.0f);
+		l[i].lit = (i > 35);
+	}
+
+	a = rest_pixel(l, 40, 1.0f, 0);
+	b = rest_pixel(l, 40, 1.0f, 1);
+	CHECK((a.rays == MTL_RTDIR_MAX_RAYS) && (b.rays == a.rays) && a.capped && b.capped && !b.cut);
+	CHECK((b.light[0] == a.light[0]) && (b.light[0] > 4000.0f));
+
+	/* a full set that together adds less than half of the limit: no ray at all */
+	for (i = 0; i < 32; i++)
+	{
+		rest_white(&l[i], MTL_RTDIR_REST_STEP / (2.1f * MTL_RTDIR_MAX_RAYS), 1.0f);
+	}
+
+	b = rest_pixel(l, 32, 1.0f, 1);
+	CHECK((b.rays == 0) && (b.light[0] == 0.0f) && b.cut);
 }
 
 int
@@ -4658,6 +4877,7 @@ main(void)
 	test_reload_glue();
 	test_bounce_kernel();
 	test_grid();
+	test_weight();
 	test_rest();
 	printf("rm_rtdir_test: %d checks, %d failed\n", checks, failures);
 	return failures ? 1 : 0;
