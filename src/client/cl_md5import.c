@@ -1180,9 +1180,9 @@ CL_MD5AutoBegin(void)
 		return;
 	}
 
-	/* Once, the player gets the models. A 0 in the configuration is no choice
-	   yet: each version before this one saved it, for everybody. One of the
-	   command line is. From now on r_md5 is the player's. */
+	/* Once, the player gets the models. A 0 in the configuration tells no
+	   choice: 1.0.0 saved it for each player who never touched the setting.
+	   One of the command line is a choice. From now on r_md5 is the player's. */
 	if (!given)
 	{
 		if (!Cvar_VariableValue("r_md5") && (!Cvar_Exists("r_md5") || Cvar_LoadWrote("r_md5")))

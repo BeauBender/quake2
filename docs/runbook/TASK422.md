@@ -8,27 +8,45 @@ Card: TASK422 (#1796). The copy and its checks are those of `import_md5` ([TASK2
 
 1. `CL_MD5AutoBegin` (`src/client/cl_md5import.c`) runs in `CL_Init` once the configuration is loaded, and before the renderer
    registers `r_md5`. It looks for `rerelease/baseq2/pak0.pak` in each directory that the game searches for *baseq2*, but the one
-   that it writes in. Where there is one and nothing has set `r_md5`, it registers the cvar with `1`.
+   that it writes in. The first start that finds one sets `r_md5` to `1` and the mark `cl_md5_given` to `1`; both are saved. A start
+   that finds the mark leaves `r_md5` alone, and one that finds no pak leaves the mark alone.
 2. `CL_MD5AutoCopy` runs at the end of `CL_Init`: there is a window, and no level is loaded. With `r_md5` on it copies the models
-   that the game does not find yet (`CL_MD5ImportMissing`) into *baseq2* of the write directory.
+   that the game does not find yet (`CL_MD5ImportMissing`) into *baseq2* of the write directory. Before the first write it looks at the
+   path of each file, and leaves out each model that something is in the way of.
 
-It prints one line when it copied or failed. Else it says nothing.
+It prints one line when it copied, one when it left a model out, and one when it failed. Else it says nothing.
 
 ## Decisions
 
 - **`r_md5` stays `0` by default in the renderer.** With `1` for everybody a player without the re-release would get a line in the
-  console for each model, and each pin that does not set it would depend on what lies in the write directory. So the value is `1`
-  only where the pak is, and only when nobody has set one. The first start of a player is the only start without a value: the
-  engine saves every archived cvar.
-- **A saved `0` counts as switched off.** A version before this one saved `0` for everybody, and nothing tells the two apart. Such a
-  player switches "fine models" on once, or chooses a preset, and the next start copies. The other way round, a choice would be overruled.
-- **No file remembers that it was done.** Each start reads the pak's directory and looks for the 614 names. So a model that is
-  missing comes back, and what a killed start left is completed. What that costs is below.
+  console for each model, and each pin that does not set it would depend on what lies in the write directory. So a start sets it to
+  `1`, and only where the pak is.
+- **Once, over a saved `0`.** Version 1.0.0 saves `r_md5 "0"` in the `config.cfg` of each player who switched "fine models" on neither
+  by itself nor with a preset. A rule that spares a saved `0` would reach none of them, and nothing in the file tells that `0` from a choice. **So a player who had switched "fine models" off
+  before this version gets them switched on once**; the guide says so. When they switch them off again, `cl_md5_given` keeps every
+  later start away from it. This was decided in the rework after the first review.
+- **Not over the command line.** `+set r_md5 0` is somebody's word in this version, and is told from the file's `0`
+  (`Cvar_LoadWrote`). The mark is set all the same, so the `0` that this start saves stands too.
+- **The mark is no setting.** `resetall` leaves it, as it leaves `vid_gl3_taken`: at `0` the next start would overrule the player
+  again. No server's line can write it. It is registered at each start, with `-portable` and with a mod too, for a cvar that nobody
+  registers is not saved again.
+- **The mark does not say that the files are there.** It is set with `r_md5`, before the copy: were it set after a copy that worked, a
+  player who switches the models off after one that failed would be overruled. Each start reads the pak's directory and looks for the
+  614 names. So a model that is missing comes back, and what a killed start left is completed. What that costs is below.
 - **What the game finds is left alone,** wherever it is, whatever its bytes are. `import_md5` replaces a file that differs. A start
   must not: it could be the player's own model, in the write directory or in *baseq2* of the game folder, which the write directory
-  would hide.
-- **All or none.** The first file that cannot be written ends the copy, and what this start had written is removed again. A disk that
-  is full has then as much room as before, for `config.cfg` and the savegames.
+  would hide. It is not asked who made it either: a file that a server sent under such a name counts as there, and only `import_md5`
+  puts the pak's in its place. A server could place one before this change too.
+- **What the game does not find, but is there, is left alone too:** a file without the right to read it, a directory, a link to
+  nothing. `lstat` says that something has the name, and then nothing is written there or removed.
+- **Something in the way leaves out its model, not the run.** That is such a thing at a file's name, a file or a link where a
+  directory goes, a directory that cannot be written, or a git work tree. A model is a directory `models/<...>/md5`: its missing files are
+  copied together or not at all. The first version ended the whole run there: a server's download named `models/monsters` made each start
+  write most of the 44 MB and remove it again. Now such a start writes nothing once the other models are there, and says in one line
+  what is in the way, until it is gone.
+- **All or none of the rest.** The first file that cannot be read or written ends the copy, and what this start had made is removed
+  again, the last file first, with the directories that were made for it and no others. A disk that is full has then as much room as
+  before, for `config.cfg` and the savegames.
 - **The meshes last.** A model without its `.md5mesh` is drawn from its MD2. So when the program is killed in the middle, no model is
   there in part. The next start copies the rest.
 - **Not where the game writes.** A server's download goes there. `CL_DownloadFilter` refuses the name `pak0.pak`, but it compares
@@ -47,7 +65,11 @@ It prints one line when it copied or failed. Else it says nothing.
 Before each file the time is looked at. After one second the console says "Copying the detailed models of the re-release. This is
 done once.", and one frame is drawn, which shows the console.
 
-It is not reached on this Mac (an M6, with other builds running, so these are upper bounds):
+**A pak on a volume that does not answer holds the start.** The look is between two files, and a read that hangs is not ended: a game
+folder on a network volume that stalls keeps the start where it is, with at most that line on the screen. So does the rest of the
+start, which reads the levels and pictures from the same folder.
+
+It is not reached on this Mac (an M6, with other builds running, so these are upper bounds, taken before the rework):
 
 | What | Files | Time |
 | --- | --- | --- |
@@ -55,35 +77,53 @@ It is not reached on this Mac (an M6, with other builds running, so these are up
 | first copy, unit level, a pak of random bytes with 14,663 entries | 614, 44.0 MB | 0.13 to 0.19 s, 5 copies |
 | a later start's look at the same pak, all files there, unit level | 614 | 10.7 to 16.4 ms, 15 looks |
 
-The unit-level numbers are of a test that is not committed. A later start of the whole game, with the pak beside it and without, has not
-been timed: that needs a Mac with nothing else running.
+The unit-level numbers are of a test that is not committed.
+
+### A later start of the whole game
+
+`scripts/md5-starts.py times --take-screen release <new directory>`, 20 pairs of starts of one player who has the models: the game
+folder with the pak, and without it.
+
+| Start | Median | From, to |
+| --- | --- | --- |
+| A, with the re-release | not measured yet | |
+| B, without | not measured yet | |
+| A - B, pair by pair | not measured yet | |
 
 ## Tests
 
 `tests/unit/test_md5import.c`, the cases `md5auto_*`: starts in a child, with a home directory and a game folder of their own, on small
-paks that the test writes.
+paks that the test writes. A start runs the player's `config.cfg` as the engine does, and a test that needs it ends the game, which
+saves it.
 
 - `first_start_and_later_ones`: the six files of the pak and nothing else of it, one line, `r_md5` on and saved; a later start writes and
   says nothing; a missing file comes back, and only by a start.
-- `starts_that_copy_nothing`: no re-release, `r_md5 0`, a pak in the write directory, `-portable`, a mod, a mod that sets `r_md5 1`. The
-  files below the home directory are counted, and `r_md5` keeps its value.
+- `switched_on_once`: the `config.cfg` of 1.0.0 with the re-release beside it, and with the folder added at a later start: on, and copied.
+  Switched off after that, three more starts leave it off and copy nothing, with a `resetall` between them.
+- `keeps_a_value_that_is_on`: a saved `2` stays.
+- `starts_that_copy_nothing`: no re-release, fine models off since, `+set r_md5 0` over each saved value, a pak in the write directory,
+  `-portable`, a mod, a mod that sets `r_md5 1`. The files below the home directory are counted, and `r_md5` and the mark are compared.
+- `leaves_out_a_model_with_something_in_its_way`: nine things in the way of one of two models. The other one is copied, what was there
+  has its inode, its mode and its size, a second start writes nothing, and once it is gone the model comes.
+- `takes_back_only_what_it_made`: a write that fails at the last file, beside a file with mode 000 and an empty directory of the player's.
+  Both are there after it, and nothing of the run is.
 - `failures_leave_nothing_and_are_tried_again`: a pak that is cut, one that is none, one without models, a directory that cannot be
   written, a git work tree, a file where *models* should be, and a write that fails at the first mesh. One line, no file left, and the
   next start copies all six.
 - `killed_at_each_file`: the program ends before each of the six files. Every mesh that is there has all of its files, and the next start
   copies the rest.
-- `leaves_what_the_game_finds`, `slow_copy_is_on_the_screen`.
+- `leaves_what_the_game_finds`, `slow_copy_is_on_the_screen`, `missing_with_odd_arguments`.
 
-`cl_main.c` is not linked into the suite. Two rows of `tests/check-call-sites.sh` hold the two calls in `CL_Init`, each between its
-neighbours.
-
-Fifteen lines of `cl_md5import.c` were undone one at a time in a copy of the tree, each with the test that has to be red named
-beforehand; each was. The object file is deleted before each run: `make` 3.81 compares whole seconds, and a first round without that
-tested the change before.
+That a server's line cannot write the mark is in `tests/unit/test_cmd_playeronly.c`. Two rows of `tests/check-call-sites.sh` hold the
+two calls in `CL_Init`, each between its neighbours.
 
 ## Real starts
 
-In a window of 640x480, on an M6, each player with a home directory of its own:
+`scripts/md5-starts.py starts --take-screen release <new directory>` makes eleven starts of the game in a window of 640x480, each player
+with a home directory of its own, and says for each whether it left what it has to. It has been tried on a stand-in of the game, which
+opens no window, and **not on the game yet**: the screen of this Mac was in use.
+
+These were seen before the rework, on an M6, with the scripts that this one replaces:
 
 | Start | Seen |
 | --- | --- |
@@ -95,10 +135,14 @@ In a window of 640x480, on an M6, each player with a home directory of its own:
 | that home directory copied to a disk with room | 614 files copied, 21 models loaded as MD5 |
 | a client with the limit of one second set to zero | the frame of the copy shows the console with "Copying the detailed models of the re-release. This is done once." |
 
+The last one needs a client that is built for it, so the script does not make it.
+
 ## Left
 
+- The two runs of `scripts/md5-starts.py` on the game: the table of the times above, and the starts with the mark.
 - A player whose data is in the write directory, and every iPhone and iPad, still has to use "import models".
 - A program that is killed while it writes a file leaves that one file with a *.tmp* name, as `import_md5` does.
-- A file that can never be written, because a folder of the player's has its name, say, makes each start copy the others and remove them
-  again. The console names it each time.
+- A pak that names a file and then another one below it cannot be copied whole: each start then copies the others and removes them
+  again. The re-release's was copied, so it has no such names.
 - A model of the player's own without a `.md5scale` gets that of the re-release beside it, when that model has one.
+- With a mod that has a `config.cfg` of its own, the mark in that file is another one. It decides nothing: a start with a mod copies nothing.

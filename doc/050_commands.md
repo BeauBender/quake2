@@ -22,7 +22,7 @@ the console. Such a server changes the level and reconnects you with commands
 that it still may give (`changing`, `reconnect`, `precache`). None of these
 texts may set the cvars `allow_download`, `allow_download_maps`,
 `allow_download_models`, `allow_download_players`, `allow_download_sounds`,
-`logfile`, `log_stats`, `nextdemo`, `nextserver`, `r_gpu`,
+`cl_md5_given`, `logfile`, `log_stats`, `nextdemo`, `nextserver`, `r_gpu`,
 `r_hdr_headroom`, `r_metalfx_modes`, `r_rt_available`, `rcon_address`, `rcon_password`,
 `s_sdldriver`, `vid_gl3_taken`, `vid_gpu_speed` and
 `vid_preset_saved`, or take the value of `rcon_password`: a line of a server's that would hold it is

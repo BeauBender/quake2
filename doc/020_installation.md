@@ -273,9 +273,9 @@ named *TrackXX.ogg* with a capital T. Otherwise the game won't find them.
 ### The models of the re-release
 
 The re-release of 2023 has more detailed models of the monsters, weapons and
-items. If you own it, the game draws them from the first start on, and you do
-nothing for it. All it needs is the folder *rerelease* next to *baseq2* in your
-game folder, as in Steam's copy:
+items. If you own it, the game draws them by itself. All it needs is the folder
+*rerelease* next to *baseq2* in your game folder, as in Steam's copy. You can also
+add it later; the next start finds it.
 
 ```
 quake2-files/
@@ -283,31 +283,38 @@ quake2-files/
   rerelease/baseq2/pak0.pak
 ```
 
-**What happens.** The first start copies the models out of
-*rerelease/baseq2/pak0.pak*: 614 files, 44 MB. They go to
-*~/Library/Application Support/Portmanbeau/baseq2/models*, each into a folder
-named *md5*. Your game folder is only read. Nothing else of the re-release is
-taken: its levels, textures and sounds stay out of the game. The console has one
-line about the copy. Should it take longer than a second, the screen says so
-too. A later start copies only what is missing. Models of your own, there or in
-*baseq2* of your game folder, are never replaced.
+**What happens.** The first start that finds *rerelease/baseq2/pak0.pak* switches
+"fine models" on, once, and copies the models out of it: 614 files, 44 MB. They
+go to *~/Library/Application Support/Portmanbeau/baseq2/models*, each into a
+folder named *md5*. Your game folder is only read. Nothing else of the re-release
+is taken: its levels, textures and sounds stay out of the game. The console has
+one line about the copy. Should it take longer than a second, the screen says so
+too. A later start copies only what is missing. What is there already is never
+replaced or removed, be it a model of your own, there or in *baseq2* of your game
+folder, or anything else.
+
+**If you had switched "fine models" off in an earlier version** (1.0.0), the first
+start of this one that finds the re-release switches them on again, once. That
+version also saved them as off for those who never touched the setting, and the
+game cannot tell the two apart. Switch them off again: from then on they stay off.
 
 **When it fails,** because the disk is full or the file is damaged, say, one line
 in the console says why, nothing is left behind, and the game draws the models
 of 1997. The next start tries again.
 
+**When something is in the way** of a model, a file with the name of its folder,
+say, that model is left out and the others are copied. One line in the console
+says what it is, at each start until it is gone.
+
 **To switch it off:** in the menu under "video", "fine textures...", set "fine
 models" to off, or type `r_md5 0` in the console. The game then draws the models
-of 1997, and no later start copies anything. To get the room on the disk back
-too, delete the folders named *md5* below *models*. To leave the models out from
-the first start on, start the game with `+set r_md5 0`, or keep *rerelease*
-somewhere else.
+of 1997, and no later start copies anything or switches them on again. To get the
+room on the disk back too, delete the folders named *md5* below *models*. To leave
+the models out from the first start on, start the game once with `+set r_md5 0`,
+or keep *rerelease* somewhere else.
 
 **When they do not come by themselves:**
 
-* You played a version before this one. It saved "fine models" as off, and the
-  game cannot tell that from a choice of yours. Switch it on once; the next start
-  copies them.
 * The folder *rerelease* is in *~/Library/Application Support/Portmanbeau*. The
   game does not look there, because files from a server land there too.
 * The game is started with `-portable` or with a mod (`+set game`).
