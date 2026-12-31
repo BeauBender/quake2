@@ -262,10 +262,14 @@ gate_exit() {
 	gate_hdr_read
 	gate_say "test.sh: HDR GPU probe: $gate_hdr" 2> /dev/null || :
 	gate_gone=
-	if [ -n "$gate_hdrd" ] && [ -e "${gate_hdrd:?}/rt_device.stopped" ]; then
-		gate_gone="test.sh: FAILED: the graphics of this Mac have stopped: the graphics chip gave a small program no answer. FIRST push all work, then restart this Mac in the normal way, before its screen is woken. Until then start nothing that draws."
-		gate_say "$gate_gone" 2> /dev/null || :
-	fi
+	# (3 at one of these steps means only that, TASK413; a gate that passed is at no step)
+	case $gate_step:$_gx in
+		tests/metal/rt_device.m:3 | checks:3)
+			_gx=1
+			gate_gone="test.sh: FAILED: the graphics of this Mac have stopped: the graphics chip gave a small program no answer. FIRST push all work, then restart this Mac in the normal way, before its screen is woken. Until then start nothing that draws."
+			gate_say "$gate_gone" 2> /dev/null || :
+			;;
+	esac
 	if [ "$gate_passed" = short ]; then
 		gate_record short "$_gx" # (not pass: it would pull down the full gate's median)
 	elif [ -n "$gate_passed" ]; then
@@ -285,7 +289,7 @@ gate_exit() {
 	[ -z "$gate_hdrd" ] || rm -rf "$gate_hdrd" 2> /dev/null || :
 	echo "test.sh: HDR GPU probe: $gate_hdr" || :
 	[ -z "$_gr" ] || gate_ready
-	[ -z "$gate_gone" ] || echo "$gate_gone" || :
+	[ -z "$gate_gone" ] || { echo "$gate_gone" || :; exit 1; }
 	# a failed "." (or an unset variable) ends bash 3.2 with status 0 when there is an
 	# EXIT trap (FIX469). A signal's status stays: bash sends it again after this trap
 	[ -n "$gate_passed" ] || [ "$_gx" -ne 0 ] || exit 1
@@ -573,9 +577,11 @@ if [ -z "$gate_text" ] && [ "$(uname -s)" = Darwin ] && [ -f tests/metal/rmb_lig
 	fi
 	gate_step="tests/metal/rt_device.m"
 	. scripts/lib/rt-device.sh
-	if ! rt_ask "$gate_hdrd"; then
-		[ -e "$gate_hdrd/rt_device.stopped" ] ||
-			echo "test.sh: tests/metal/rt_device.m gives no answer, so whether this Mac's GPU can run the HDR GPU probe is not known" >&2
+	gate_q=0
+	rt_ask "$gate_hdrd" || gate_q=$?
+	[ "$gate_q" -ne 2 ] || exit 3 # (gate_exit says what to do, and makes it a 1)
+	if [ "$gate_q" -ne 0 ]; then
+		echo "test.sh: tests/metal/rt_device.m gives no answer, so whether this Mac's GPU can run the HDR GPU probe is not known" >&2
 		exit 1
 	fi
 	gate_step=

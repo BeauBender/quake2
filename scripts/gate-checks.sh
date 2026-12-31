@@ -61,9 +61,10 @@
 # as soon as one of those checks has failed, for whatever reason, before
 # another check starts, and each time one has run for gate_ask_polls polls more:
 # a check that hangs in the graphics has no end of its own. No answer in time
-# ends the run with status 1, as a signal does; any other end of the question
-# changes nothing. Neither is passed on to the checks, and with no GATE_ASK
-# (scripts/ci-checks.sh, scripts/lane-checks.sh) nothing is asked.
+# ends every check, as a signal does, after the log of each check that failed is
+# printed; the status is then 3, and nothing else here gives that. Any other end
+# of the question changes nothing. Neither is passed on to the checks, and with
+# no GATE_ASK (scripts/ci-checks.sh, scripts/lane-checks.sh) nothing is asked.
 #
 # Every check runs under a process supervisor of its own (lib/supervise.c in
 # this script's directory, TASK218; TASK221): the supervisor starts it as the
@@ -175,16 +176,21 @@ gate_last() {
 }
 
 # gate_ask [<why>]: asks the graphics chip again (GATE_ASK). With no answer in
-# its time the run ends here, and gate_cleanup ends every check. A signal ends
-# the wait at once; only the look at this script's parent waits for it.
+# its time the run ends here, and gate_cleanup ends every check; those that
+# failed while one before them still runs are printed first. A signal ends the
+# wait at once; only the look at this script's parent waits for it.
 gate_ask() {
 	_gpolls=0
 	_gaq=0
 	rt_question "$_gask" "$_gd/ask" || _gaq=$?
-	[ "$_gaq" -ne 2 ] || {
-		echo "$me: ${1:-}the graphics chip gives no answer; ending every check"
-		exit 1
-	}
+	[ "$_gaq" -eq 2 ] || return 0
+	_gai=$_gnext _gan=$_gn
+	while [ "$_gai" -le "$_gan" ]; do
+		! grep -qv '^0 ' "$_gd/$_gai.end" 2> /dev/null || { _gnext=$_gai _gn=$_gai; gate_flush; }
+		_gai=$((_gai + 1))
+	done
+	echo "$me: ${1:-}the graphics chip gives no answer; ending every check"
+	exit 3
 }
 
 # gate_reap: waits until at least one running check's supervisor has ended
