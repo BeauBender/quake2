@@ -179,8 +179,9 @@ over the whole window. The player model of the set-up menu is a small 3D view dr
 
 **What follows from it.**
 
-- The brightness does not jump: view, console and menu have one curve, and a pixel of the view is the same with a menu
-  open beside it (measured below). A dimmed view is a mix of the finished view and black, dithered again.
+- The brightness does not jump: view, console and menu have one curve, and the view beside an open console or video
+  menu is the same bytes as with both closed (measured below). A dimmed view is a mix of the finished view and black,
+  dithered again.
 - `vid_gamma` acts once. The 2D pictures are uploaded with the straight table too.
 - Menus and videos are treated as the status bar, because a board had one frame buffer. To leave the menus out would
   give two brightnesses side by side on one screen.
@@ -190,26 +191,31 @@ over the whole window. The player model of the set-up menu is a small 3D view dr
 - A screen shot has the finished picture. If the last pass cannot be made, the frame is drawn as in stock: no Retro
   colours and no curve, but a picture.
 
-**Measured** on this ticket's build VM, one savegame-free start of `base1`, paused, `vid_gamma 1`, the build of
-`894b918e2` against that of `4bc96ffc7`, pixels that differ of all, with the largest and the mean difference of a channel:
+**Measured** on a virtual Mac, a new game on `base1`, paused, `vid_gamma 1`, the build of `894b918e2` against that of
+`2f2dca813`: pixels that differ, with the largest and the mean difference of a channel. The console's clock, its cursor
+and a few sparks in the view differ from run to run and are in the numbers.
 
 | What is on the screen | 640 x 480 | 1280 x 960 | 2560 x 1440 |
 | --- | --- | --- | --- |
-| the view and the status bar | 4,718 (179, 0.40) | 890,019 (43, 1.14) | 2,157,906 (38, 1.03) |
-| the console, half open | 157,822 (187, 8.91) | 1,047,612 (188, 9.20) | 2,882,896 (186, 9.17) |
-| the main menu | 301,508 (98, 5.40) | 1,207,183 (51, 5.37) | 3,598,706 (40, 5.87) |
-| the video menu | 17,823 (40, 1.27) | 500,044 (171, 1.69) | 1,311,834 (189, 1.98) |
-| the player set-up menu | 281,743 (209, 4.76) | 1,131,136 (206, 4.98) | 3,294,725 (202, 5.08) |
+| the view and the status bar | 4,530 (88, 0.33) | 890,285 (79, 1.15) | 2,158,605 (56, 1.04) |
+| the console, half open | 157,822 (182, 8.90) | 1,047,612 (185, 9.23) | 2,882,896 (169, 9.18) |
+| the main menu | 301,508 (42, 5.38) | 1,207,183 (106, 5.39) | 3,598,707 (93, 5.91) |
+| the video menu | 17,860 (164, 1.32) | 500,048 (164, 1.71) | 1,311,834 (189, 2.04) |
+| the player set-up menu | 278,692 (206, 3.96) | 1,123,989 (201, 4.71) | 3,256,214 (229, 4.86) |
 
-The view of these frames differs at 640 x 480 in no pixel that the 2D layer did not draw. Above 480 lines it differs by
-the place of the stretch: at 1280 x 960 62.1 % of its values are the same, 33.0 % one level and 4.8 % two levels away, 7 at the most; at 2560 x 1440 70.8 %, 26.9 % and 2.2 %, 8 at the most.
-
-With the same build, the part of the view under an open console, against the same part with the console closed, before
-and after: 0 pixels differ at each of the three sizes.
+- **The view alone**, the right 40 % of the frame above the status bar: at 640 x 480 the same bytes as before. Above 480
+  lines it differs by the place of the stretch: at 1280 x 960 63.4 % of its values are the same, 32.3 % one level and
+  4.3 % two levels away, 9 at the most; at 2560 x 1440 71.7 %, 26.0 % and 2.2 %, 5 at the most.
+- **No jump.** With the new build, in the right 40 % of the frame: the view under an open console and the view beside
+  the open video menu, each against the same part with both closed. 0 pixels differ at each of the three sizes.
+- **The red of the health cross** at 1280 x 960 is 127/39/16, before 103/23/7; both captures have 127/31/4. With
+  `vid_gamma 1.6` it is 165/79/44, before 145/57/28. With `r_retro_filter` 0 and 2 it is 127/39/14 and 128/39/15.
+- **A video** (`idlog.cin`, one frame at 640 x 480) and **the main menu with no map loaded** (1280 x 960) had no curve
+  and have it now: 304,692 pixels differ with a mean of 19.8, and 1,208,310 with a mean of 9.4.
 
 **Text.** Looked at on screen shots with the game's own scales: at 1280 x 960 the console, the status bar, the main
-menu, the video menu and the set-up menu, at 2560 x 1440 the console, the status bar and the video menu. All of their
-text can be read, and the letters keep their edges.
+menu, the video menu and the set-up menu, at 2560 x 1440 the console, the status bar and the video menu. Their text
+can be read, and the letters keep their edges. The console at 1280 x 960 can be read with `r_retro_filter` 0 and 2 too.
 
 ## The menu
 
@@ -275,6 +281,10 @@ on this Mac, which traces no rays and has no temporal MetalFX scaler, and compar
 - New are `retro-gamma` (the default look with `vid_gamma 1.4`, to be recorded at 640 x 480 and in a taller window),
   `retro-voodoo2` (the other filter and the other curve) and `retro-hud2d` (status bar, cross-hair and console text).
   Each records on this Mac at 640 x 480 and 1280 x 960.
+- `retro-gamma` goes red when the last pass loses the exponent, and when it loses `vid_gamma` alone: two builds with one
+  such line changed differ from the right one in 23 of 23 frames, at 640 x 480 and at 1280 x 960.
+- With the removal of the search for settings merged in ([TASK410](TASK410.md), build of `2f2dca813`), the 19 scenarios
+  are the same bytes as those of `894b918e2`, and the five Retro scenarios the same as those of `8cd57bb80`.
 - The other 55 are refused by both builds: this Mac lacks ray tracing or the temporal scaler, and the data here has
   no MD5 models. The 1021 frames that those runs left, with the missing feature read as off, are the same bytes as
   well. **Not shown here: `r_presentation` 1 and 3 on a device that traces rays.** By reading, their code reads the
@@ -285,6 +295,9 @@ on this Mac, which traces no rays and has no temporal MetalFX scaler, and compar
 In the card's artifacts folder, `step2/`, made from the owner's data and with no third-party picture: the courtyard,
 an explosion under the sky (frame 618 of `demo1.dm2`) and water (frame 18 of the generated `water.dm2`), as stock,
 Retro before, and Retro with both boards, at 640 x 480 and 1280 x 960, and four sheets.
+
+`step3/` has six pictures for the owner, before above and after below, at 1280 x 960 and 2560 x 1440: the status bar, the
+open console, and the video menu with Retro chosen. They are the frames of the table above.
 
 ## What only the owner can settle
 
