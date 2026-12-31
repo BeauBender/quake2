@@ -219,9 +219,18 @@ rm_rtsun_px_trace(bool inside, uint2 sp, depth2d<float, access::read> depth, tex
 					const float3 p = rm_rtsun_position(v, sp, d);
 					const float3 o = p + n * mtl_rtao_bias(distance(p, v.eye.xyz), v.bias_k);
 
-					/* the 8-bit visibility; one ray, so 0 or 1 */
-					s.vis = rint(rm_rtsun_hit(ray(o, v.dir.xyz, 0.0f, MTL_RTSUN_RANGE), ias, inst, tmat, ntris) * 255.0f) /
-						255.0f;
+					/*
+					 * The 8-bit visibility; one ray, so 0 or 1. TASK420: v.dir.w
+					 * above 0 says that no ray of this view can meet the sky
+					 * (RM_RTSun_NoSky): the pixel is shadowed, as its ray would
+					 * find, without the ray.
+					 */
+					if (!(v.dir.w > 0.0f))
+					{
+						s.vis = rint(rm_rtsun_hit(ray(o, v.dir.xyz, 0.0f, MTL_RTSUN_RANGE), ias, inst, tmat, ntris) * 255.0f) /
+							255.0f;
+					}
+
 					s.cls = (s.vis > 0.0f) ? MTL_RTSUN_C_LIT : MTL_RTSUN_C_SHADOW;
 				}
 			}
