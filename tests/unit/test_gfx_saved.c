@@ -4657,7 +4657,7 @@ TEST(vidapply_a_servers_switches_are_never_saved)
 
 /* TASK388: what the player chose with the row is what is saved: over a preset that waits for the page to be left, whichever
    it is, over a server's line that comes after the choice, and when the page is built anew after that. But a server's
-   r_presentation over "all light" or Retro stands, so that it is no server's line that restarts the renderer */
+   r_presentation over "all light" stands, so that it is no server's line that restarts the renderer */
 TEST(vidapply_what_the_row_says_is_saved)
 {
 	static const int lights[] = { VIDLIGHT_OFF, VIDLIGHT_SOME, VIDLIGHT_EFFECTS, VIDLIGHT_ALL, VIDLIGHT_RETRO };
@@ -4696,9 +4696,9 @@ TEST(vidapply_what_the_row_says_is_saved)
 		}
 		gs_menu->draw(gs_menu);
 		gs_leave();
-		if ((light == VIDLIGHT_ALL && line == 2) || (light == VIDLIGHT_RETRO && line >= 2))
+		if (light == VIDLIGHT_ALL && line == 2)
 		{
-			gs_players_is("r_presentation", (light == VIDLIGHT_ALL) ? "3" : "2");
+			gs_players_is("r_presentation", "3");
 			T_EQ_INT(gs_switch_bits(), own);
 		}
 		else
