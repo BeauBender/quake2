@@ -40,6 +40,10 @@
    none: there the round reads 1.6 to 4.4 % more than the whole demo (docs/runbook/TASK411.md) */
 #define GFXROUNDS_TRACED_LATER 1.17
 
+/* a look takes clearly longer than in an earlier measurement where it takes more than so many times as long: then the device is
+   a slower one than it was, a warm one say. The M6 had the same look within 1.1 % in three runs (docs/runbook/TASK411.md) */
+#define GFXROUNDS_SLOWER 1.05
+
 #define GFXTIMES_MAX 8          /* the times that are kept: those of two measurements */
 #define GFXTIMES_LONGEST 10000  /* ms: no frame that is timed takes longer */
 #define GFXTIMES_LEN 384        /* the text of GFXTIMES_MAX times and the name of a GPU */
@@ -75,9 +79,10 @@ typedef struct
  * time or it does not fit in what is left. First VIDGFX_SPEED_LOOK. Then, for
  * the preset in use, Quality, Balanced and Performance, the best Enhanced
  * look that is expected to hold the preset's rate, until that one is timed;
- * and for the preset in use its own look, where no better one held: only
- * a time of it can say that it is too slow. Ray traced comes last, once, and
- * where the expected time fits. No look is timed twice in the same way.
+ * and for the preset in use its own look, where no better one held, but for a
+ * Ray traced one: only a time of it can say that it is too slow. Ray traced
+ * comes last, once, and where the expected time fits, whatever is in use
+ * (GfxRounds_Change). No look is timed twice in the same way.
  *
  * A round begins only where a load as long as the longest so far and all of
  * GFXROUNDS_SECS fit in the seconds left; one of Ray traced has two loads
@@ -102,13 +107,18 @@ int GfxRounds_Look(const gfxrounds_t *in, const gfxtimes_t *t, int p);
 /*
  * The look that the preset in use changes to by the times of one
  * measurement, -1 for no change: a better one that was timed and held, just
- * as the preset draws it, or a lighter one where its own was timed and was
- * too slow. Then a time without HDR counts for Quality with it as in
- * GfxRounds_Look, where no look held with it, and the last look is the
- * answer where none holds so either. The row of a chip changes nothing, and
- * the player's own settings are never changed.
+ * as the preset draws it; or, where its own is too slow, the best that was
+ * timed and held. Its own is too slow where it was timed and did not hold.
+ * A Ray traced one is so too where it has no time that held, and is expected
+ * to take longer than the rate allows by kept: t with the earlier times that
+ * still stand (GfxRounds_Keep), those that GfxRounds_Look goes by from then
+ * on. In place of a look that is too slow a time without HDR counts for
+ * Quality with it as in GfxRounds_Look, where no look held with it, and the
+ * last look, which is not timed, is the answer where none holds so either.
+ * The row of a chip gives no look here, and the player's own settings are
+ * never changed.
  */
-int GfxRounds_Change(const gfxrounds_t *in, const gfxtimes_t *t);
+int GfxRounds_Change(const gfxrounds_t *in, const gfxtimes_t *t, const gfxtimes_t *kept);
 
 /* the looks that this device draws, for runs: VidRules_GfxRuns of each */
 unsigned GfxRounds_Runs(int available, int modemask);
@@ -128,7 +138,8 @@ double GfxRounds_Time(const gfxtimes_t *t, int look, int hdr, unsigned long fram
 int GfxRounds_Add(gfxtimes_t *t, int look, int hdr, double ms);
 
 /* a measurement that was stopped: the times that kept has and now does not are put into now, where the output is the
-   same, as long as there is room */
+   same, as long as there is room. None of them where a look that both have takes more than GFXROUNDS_SLOWER times as long
+   now: they are too fast then. The other way round they stay, for they are on the safe side */
 void GfxRounds_Keep(gfxtimes_t *now, const gfxtimes_t *kept);
 
 /*

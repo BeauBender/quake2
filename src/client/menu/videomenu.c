@@ -3254,7 +3254,9 @@ GfxLeave(void)
 /* "measure speed" asks what is in use, which a setting that it has lent does not change (GfxInForce), and whether the
    display shows HDR. Settings of the player's own that happen to be a preset's are none that was chosen; and at a size that a
    server chose no preset is changed. Where a server wrote a setting, the player's own value under it has to be the preset's
-   too: one that they had changed by hand is theirs, and one that is not known may be */
+   too: one that they had changed by hand is theirs, and one that is not known may be. Nor is Quality changed where it is in
+   use without the HDR that it turns on here (GfxHdrWaits), or has that from a server alone: it is timed with HDR, and
+   nothing turns that on by itself */
 void
 VID_MenuGfxInUse(int *preset, int *look, int *hdr)
 {
@@ -3267,7 +3269,8 @@ VID_MenuGfxInUse(int *preset, int *look, int *hdr)
 		own[i] = Cvar_OwnString(VidRules_GfxRow(i)->cvar);
 	}
 	*preset = (chosen && GfxSizeKnown()) ? GfxInForce(look) : VIDGFX_CUSTOM;
-	if (GfxOf(own, &theirs) != *preset || theirs != *look)
+	if (GfxOf(own, &theirs) != *preset || theirs != *look || GfxHdrWaits(*preset, *look) || !VidRules_GfxHolds(own, *look,
+		GfxAvailable(), MetalModeMask(), VidRules_GfxHdr(*preset, 1, GfxDisplayHdr(*look))))
 	{
 		*preset = VIDGFX_CUSTOM;
 	}
@@ -3275,17 +3278,17 @@ VID_MenuGfxInUse(int *preset, int *look, int *hdr)
 	*hdr = GfxDisplayHdr(VIDGFX_SPEED_LOOK);
 }
 
-/* its end: preset p, which is in use, gets the look that was timed and holds its rate. What it had before is kept for "go
-   back to". The restart is the caller's, for it knows what the renderer runs */
+/* its end: preset p, which is in use with look from, gets the look that was timed and holds its rate, or the last one. What it
+   had before is kept for "go back to". The restart is the caller's, for it knows what the renderer runs */
 void
-VID_MenuGfxChange(int p, int look, int hdr)
+VID_MenuGfxChange(int p, int from, int look, int hdr)
 {
 	const qboolean waits = s_gfx_try.waits;
 	const unsigned own = s_gfx_own;
 	const int with = p == VIDGFX_QUALITY && hdr && GfxDisplayHdr(look);
 	int was;
 
-	GfxInForce(&s_gfx_was.look);
+	s_gfx_was.look = from;
 	VidRules_GfxApplied(Cvar_VariableString(VIDGFX_SAVED_CVAR), &was, &s_gfx_was.hdr);
 	s_gfx_was.on = true;
 	s_gfx_was.preset = p;

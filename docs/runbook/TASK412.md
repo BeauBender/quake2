@@ -19,6 +19,8 @@ cool, at 42.7 after three minutes and at 35.1 after twenty; an iPad Pro with M4 
   for a device with this chip may become warm and slower". It stands under the times as they were read, and over the line that says that a look was too slow.
 - **The exception for the A17 Pro is gone**, by which no look counted as faster than its row, however fast it was read.
 - **Who measures with a warm phone gets a lighter picture than needed.** That is the safe side, and the manual says to measure while it is cool.
+  Stopped early, such a measurement drops the earlier times of the cool phone too, for a look takes more than 5 % longer than it did then
+  ([TASK411](TASK411.md#what-is-kept)).
 
 ## The iPhone 15 Pro Max
 

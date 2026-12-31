@@ -310,12 +310,17 @@ enough, once and as the last one, and the renderer restarts before and after it.
 The page then opens again, and the item's line says what came of it. It
 changes one thing: a preset that is in use gets another look when the
 measurement says so. That is a better one, which was timed and holds the
-preset's rate, or a lighter one, when its own was timed and is too slow. The line
+preset's rate, or a lighter one, when its own is too slow: it was timed and
+did not hold, or it has "all light" and the times of the other looks say that
+it cannot. The lighter one is the best that was timed and holds, or, where none does, the
+look without ray tracing. The line
 says "measured; Quality looks better now", and "go back to" brings the
-look from before back, once, until you choose a preset, change one of its settings
+look from before back, once, until you choose another preset, change one of its settings
 or quit the game. What you have set since, where the new look had changed
 nothing, stays. Settings of your own (Custom) stay as they are, and so
-does a preset while the renderer runs at a size that a server set. A
+does a preset while the renderer runs at a size that a server set. Quality
+that is in use without HDR on a display that has it stays too, and HDR stays off:
+it is timed with HDR, as it would be when you choose it again. A
 preset that you pick later goes by the new times.
 
 Escape, the menu button of a controller or of the touch controls, or a tap
@@ -328,7 +333,9 @@ stop: the line says how many looks were timed, or what changed.
 
 Measure a phone while it is cool: its times count 1.7 times in any case, so a warm
 one gets a lighter picture than it needs. If another device gets slower while
-you play, measure it again then; the newer times count. Measure at the screen
+you play, measure it again then; the newer times count. After a stop the earlier times
+of the other looks are kept, but none of them when a look takes clearly longer now than
+it did then. Measure at the screen
 or window size that you play at, and leave it as it is meanwhile: when the size of the picture changes, it
 stops. What is done is kept then too, but a preset in use stays as it is.
 The same holds when a server's or the demo's text changes a setting that the

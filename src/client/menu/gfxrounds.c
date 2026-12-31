@@ -329,8 +329,24 @@ GfxRounds_Look(const gfxrounds_t *in, const gfxtimes_t *t, int p)
 	return Last();
 }
 
+/* the look of the preset in use is too slow: by its own time; or, for Ray traced, which has a round only where it is expected
+   to hold, by what the times that count say of it as long as it has none */
+static int
+OwnTooSlow(const gfxrounds_t *in, const gfxtimes_t *t, const gfxtimes_t *kept)
+{
+	int timed = 0;
+
+	for (int i = 0; i < kept->n; i++)
+	{
+		timed |= kept->t[i].ms > 0.0;
+	}
+	return in->look < Last() && (Verdict(in, t, in->look, in->preset) == TOO_SLOW || (timed && AllLight(in->look) &&
+		Verdict(in, kept, in->look, in->preset) != HELD &&
+		Expected(in, kept, in->look, WithHdr(in, in->preset)) > Limit(in->preset)));
+}
+
 int
-GfxRounds_Change(const gfxrounds_t *in, const gfxtimes_t *t)
+GfxRounds_Change(const gfxrounds_t *in, const gfxtimes_t *t, const gfxtimes_t *kept)
 {
 	int best;
 
@@ -339,7 +355,7 @@ GfxRounds_Change(const gfxrounds_t *in, const gfxtimes_t *t)
 		return -1;
 	}
 	best = BestHeld(in, t, in->preset, 0);
-	if (in->look < Last() && Verdict(in, t, in->look, in->preset) == TOO_SLOW)
+	if (OwnTooSlow(in, t, kept))
 	{
 		best = (best < 0) ? BestHeld(in, t, in->preset, 1) : best;
 		return (best < 0) ? Last() : best;
@@ -396,10 +412,29 @@ GfxRounds_Add(gfxtimes_t *t, int look, int hdr, double ms)
 	return 1;
 }
 
+/* a look that both have takes clearly longer now, so the earlier times are those of a cooler device, say, and none of them
+   stands. HDR only adds: a time without it speaks against an earlier one with it too */
+static int
+Slower(const gfxtimes_t *now, const gfxtimes_t *kept)
+{
+	for (int i = 0; i < now->n * kept->n; i++)
+	{
+		const gfxtime_t *n = &now->t[i / kept->n], *e = &kept->t[i % kept->n];
+
+		if (n->look == e->look && n->hdr <= e->hdr && e->ms > 0.0 && n->ms > e->ms * GFXROUNDS_SLOWER)
+		{
+			return 1;
+		}
+	}
+	return 0;
+}
+
 void
 GfxRounds_Keep(gfxtimes_t *now, const gfxtimes_t *kept)
 {
-	for (int i = 0; now->w == kept->w && now->h == kept->h && i < kept->n; i++)
+	const int stand = now->w == kept->w && now->h == kept->h && !Slower(now, kept);
+
+	for (int i = 0; stand && i < kept->n; i++)
 	{
 		const gfxtime_t *e = &kept->t[i], *had = Find(now, e->look, e->hdr);
 
