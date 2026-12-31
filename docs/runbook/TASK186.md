@@ -192,7 +192,7 @@ over the whole window. The player model of the set-up menu is a small 3D view dr
 - If the last pass cannot be made, for want of its pipeline or of its target, there is still a picture, but not
   Retro's: the view has its 16-bit colours and its filter, the 2D layer has neither, and nothing has the curve or
   `vid_gamma`. So the picture is darker and the brightness slider does nothing. The pipeline that fails and the first
-  target that fails each have a line in the log, and a pin run whose log has the target's line is refused.
+  target that fails each have a line in the log, and a pin run whose log has one of the two is refused.
 
 **Measured** on a virtual Mac, a new game on `base1`, paused, `vid_gamma 1`, the build of `894b918e2` against that of
 `2f2dca813`: pixels that differ, with the largest and the mean difference of a channel. The console's clock, its cursor

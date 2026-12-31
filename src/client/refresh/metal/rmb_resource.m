@@ -1159,6 +1159,13 @@ rmb_retro_pipe(int which)
 		{
 			rmb_counts.pipelines++;
 		}
+		else if (which == RMB_RETRO_END)
+		{
+			/* the view's own pass draws and says so, so this one is told apart: a pin run with it is refused (scripts/pins.sh) */
+			fprintf(stderr, "ref_metal: retro: the last pass is off, its %s pipeline was not built: neither gamma curve nor "
+					"vid_gamma, and the 2D layer in full color%s%s\n", fs[which].UTF8String, e ? ": " : "",
+					e ? e.localizedDescription.UTF8String : "");
+		}
 		else
 		{
 			fprintf(stderr, "ref_metal: the retro pass %s: its %s pipeline was not built%s%s\n",
