@@ -959,8 +959,9 @@ EOF
 	done
 	printf '#!/bin/sh\ncase $* in *gate-hdr*) echo "mktemp: $*" >&2; exit 1 ;; esac\nexec /usr/bin/mktemp "$@"\n' > "$d/bin/mktemp"
 	chmod +x "$d/bin/mktemp"
-	rrun
+	rrun GATE_HDR_PROBE="$d/inherited" # (the one way out with no file of the gate's own: the caller's must not be read)
 	[ "$rc" -eq 1 ] || { say "rhdr: no directory for the GPU's question: the gate gave status $rc, not 1"; return 1; }
+	! grep -q 'HDR GPU probe: ran' "$d/out" || { say "rhdr: no directory for the GPU's question: the gate read the caller's GATE_HDR_PROBE"; return 1; }
 	{ grep -q '^test\.sh: mktemp ' "$d/out" && ! grep -q -F -e rt_device.m -e "$d/td" "$d/out" && tail -n 1 "$rf" | grep -qF '"failed":["mktemp"],'; } ||
 		{ say "rhdr: no directory for the GPU's question: the message or the record does not name mktemp alone"; return 1; }
 	rm -f "${d:?}/bin/mktemp"
