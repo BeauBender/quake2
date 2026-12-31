@@ -117,6 +117,15 @@ suite. So does a text that lands behind a commit whose push run did not pass,
 unless that run was cancelled or still going on its first attempt and a pull
 request tested the change. The nightly run always runs everything.
 
+### When the graphics of the Mac have stopped
+
+Before its first check the gate asks the graphics chip for one small result,
+and again when a check that draws has failed or runs for long. With no answer
+in 45 s it starts nothing more, ends red, and its last line says what to do:
+push all work first, then restart the Mac in the normal way, before its
+screen is woken. `gate_draws` in `scripts/test.sh` names the checks that draw
+(TASK413, [runbook](../docs/runbook/TASK413.md)).
+
 ### Before a review and the gate
 
 A lane runs `scripts/lane-checks.sh` first: the quick checks and the slow steps
@@ -183,7 +192,8 @@ The fields, in this order:
   not compile`, `skipped: tests/check-ref-metal.sh recorded nothing` or, for
   the short check, `not part of the short check`
   (docs/runbook/FIX438.md says when the others). The gate prints that line at its end,
-  too; the record holds it even when standard output is closed.
+  too; the record holds it even when standard output is closed. Where the
+  graphics of the Mac have stopped, the line that says so follows it.
 - `gate_jobs`, `bench_lock`: `GATE_JOBS` and `BENCH_LOCK` as the gate saw
   them, or `null` when unset.
 - `load_start`, `load_end`: the 1, 5 and 15-minute load averages
