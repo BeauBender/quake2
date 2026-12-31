@@ -262,7 +262,7 @@ gate_exit() {
 	gate_hdr_read
 	gate_say "test.sh: HDR GPU probe: $gate_hdr" 2> /dev/null || :
 	gate_gone=
-	if [ -n "$gate_hdrd" ] && [ -e "$gate_hdrd/rt_device.stopped" ]; then
+	if [ -n "$gate_hdrd" ] && [ -e "${gate_hdrd:?}/rt_device.stopped" ]; then
 		gate_gone="test.sh: FAILED: the graphics of this Mac have stopped: the graphics chip gave a small program no answer. FIRST push all work, then restart this Mac in the normal way, before its screen is woken. Until then start nothing that draws."
 		gate_say "$gate_gone" 2> /dev/null || :
 	fi
