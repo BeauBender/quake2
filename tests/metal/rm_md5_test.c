@@ -1219,7 +1219,7 @@ test_lives(void)
 		CHECK(t_stat(" frames skinned") == 2);
 		t_view(1);
 		CHECK(t_raster(0, 0));
-		CHECK(t_stat(" of 16777216 bytes") == 2 * 57 * 24);
+		CHECK(t_stat(" of 67108864 bytes") == 2 * 57 * 24);
 	}
 
 	t_close();

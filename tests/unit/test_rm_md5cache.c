@@ -145,7 +145,7 @@ TEST(rm_md5cache_slots_and_oldest_first)
 
 TEST(rm_md5cache_bytes)
 {
-	const size_t big = (size_t)16384 * 6 * sizeof(float);   /* a frame at the draw's cap */
+	const size_t big = (size_t)32768 * 6 * sizeof(float);   /* a frame at the draw's cap */
 	const int fit = (int)(RM_MD5C_BYTES / big);
 	float *d, *keep;
 	int i;
@@ -171,8 +171,8 @@ TEST(rm_md5cache_bytes)
 	T_CHECK(t_sound());
 	/* more than it can ever hold */
 	rm_md5c_view(&c);
-	T_EQ_INT(t_get(1, 77, RM_MD5C_BYTES + 4, 1, &d), RM_MD5C_FULL);
-	T_EQ_INT(t_get(1, 77, (size_t)-4, 1, &d), RM_MD5C_FULL);
+	T_EQ_INT(t_get(1, 7777, RM_MD5C_BYTES + 4, 1, &d), RM_MD5C_FULL);
+	T_EQ_INT(t_get(1, 7777, (size_t)-4, 1, &d), RM_MD5C_FULL);
 	T_EQ_INT(c.evicted, 1);
 	T_CHECK(t_sound());
 	t_empty();
@@ -181,7 +181,10 @@ TEST(rm_md5cache_bytes)
 
 TEST(rm_md5cache_work_at_the_caps)
 {
-	/* a model at every cap of the parser and the draw: 16384 vertices of 16 weights, 16384 triangles */
+	/*
+	 * a model at every cap of the parser and the one draw of before TASK415: 16384 vertices of 16 weights, 16384
+	 * triangles; a view skins 113 frames of it, sixteen times the seven of before, for the rounder models
+	 */
 	const unsigned long work = 16384ul + 16384ul * 16 + 16384ul;
 	unsigned long done = 0;
 	float *d;
@@ -202,7 +205,7 @@ TEST(rm_md5cache_work_at_the_caps)
 			}
 		}
 
-		T_EQ_INT(done / work, 7);
+		T_EQ_INT(done / work, 113);
 		T_CHECK((done <= RM_MD5C_WORK) && (c.busiest == done));
 		/* what the view has is free; less work still fits, and no more than is left */
 		T_EQ_INT(t_get(1, 1000 * k, 64, work, &d), RM_MD5C_HIT);
@@ -273,7 +276,7 @@ TEST(rm_md5cache_long_sequence)
 			seed = (seed * 1103515245ul + 12345ul) & 0x7ffffffful;
 			model = (int)((seed >> 8) % 20);
 			frame = (int)((seed >> 14) % 40) + v / 4;   /* the frames move on, as an animation's */
-			size = (size_t)(model + 1) * 8192;
+			size = (size_t)(model + 1) * 32768;
 			r = t_get(model, frame, size, 2000, &d);
 			hits += r == RM_MD5C_HIT;
 			refused += r == RM_MD5C_FULL;

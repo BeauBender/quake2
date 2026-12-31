@@ -38,6 +38,8 @@
  * =======================================================================
  */
 
+#include <time.h>
+
 #include "header/rm_md5draw.h"
 #include "header/rm_md5.h"
 #include "header/rm_md5cache.h"
@@ -368,6 +370,7 @@ RM_MD5_Round(struct rm_md5_s *md5, const char *name)
 	const int want = (value >= RM_MD5_ROUND_MAX) ? RM_MD5_ROUND_MAX : (value >= 2) ? (int)value : 1;
 	struct rm_md5_s old = *md5;
 	const md5_model_t *file = old.file.meshes ? &old.file : &old.model;
+	const clock_t began = clock();
 	md5_error_t err;
 	int got;
 
@@ -427,8 +430,8 @@ RM_MD5_Round(struct rm_md5_s *md5, const char *name)
 
 	if (got > 1)
 	{
-		R_Printf(PRINT_REPORT, "r_md5_round: %s: %d parts an edge: %ld vertices, %ld triangles\n", name, got,
-				md5->nverts, md5->nindices / 3);
+		R_Printf(PRINT_REPORT, "r_md5_round: %s: %d parts an edge: %ld vertices, %ld triangles, made in %.1f ms\n",
+				name, got, md5->nverts, md5->nindices / 3, 1000.0 * (double)(clock() - began) / CLOCKS_PER_SEC);
 	}
 
 	return 1;

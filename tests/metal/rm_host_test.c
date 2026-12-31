@@ -6052,7 +6052,7 @@ test_alias_region(void)
 	CHECK(!rm_alias_region(&ring, 3, RM_ALIAS_MAX_INDICES + 3, &c) && ring.used == 0);
 	CHECK(rm_alias_region(&ring, RM_ALIAS_MAX_VERTS, RM_ALIAS_MAX_INDICES, &c) && c.nverts == RM_ALIAS_MAX_VERTS);
 	/* at the limit: the largest model in a ring of exactly its size */
-	ring.size = 16384 * 48 + 256 * 0 + (size_t)RM_ALIAS_MAX_INDICES * 2;
+	ring.size = (size_t)RM_ALIAS_MAX_VERTS * 48 + 256 * 0 + (size_t)RM_ALIAS_MAX_INDICES * 2;
 	ring.used = 0;
 	CHECK(rm_alias_region(&ring, RM_ALIAS_MAX_VERTS, RM_ALIAS_MAX_INDICES, &c) && ring.used == ring.size);
 	ring.size--;

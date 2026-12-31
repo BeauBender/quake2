@@ -40,7 +40,15 @@
 
 #define RM_MD5_ROUND_INDEXED 65535     /* the vertices a 16-bit index reaches */
 #define RM_MD5_ROUND_TINY 1e-12f       /* a squared length below this has no direction */
-#define RM_MD5_ROUND_PUSH 0.75f        /* a control point leaves its place on the straight edge by this part of a third of the edge at most */
+/*
+ * A control point leaves its place on the straight edge by this part of
+ * the shortest edge at its point at most. On a ball or a limb the edges
+ * at a point are about as long as each other and the curve needs 0.13 to
+ * 0.18 of them, so nothing is held back; where a long flat side meets a
+ * narrow bevel, as on a weapon, the long edge would bulge by its own
+ * length's measure, and is held to the bevel's.
+ */
+#define RM_MD5_ROUND_PUSH 0.25f
 
 /* a side of a triangle: from point or vertex a to b (a <= b), and which side it is (3 * triangle + corner) */
 typedef struct
@@ -84,6 +92,7 @@ typedef struct
 	rm_md5_half_t *raw;     /* 3 nt, sorted by vertices */
 	long *raw_of;           /* 3 nt: the vertex pair of each side, counted in its mesh */
 	long *raw_first;        /* a mesh's pairs */
+	float *reach;           /* nv, at a point's first vertex: the shortest edge at the point that has a length */
 } rm_md5_round_t;
 
 static int
@@ -331,7 +340,7 @@ rm_md5_ctrl(const rm_md5_round_t *r, const rm_md5_edge_t *e, int end, const floa
 	}
 
 	len = sqrtf(rm_md5_dot(off, off));
-	most = RM_MD5_ROUND_PUSH * sqrtf(rm_md5_dot(v, v));
+	most = RM_MD5_ROUND_PUSH * r->reach[end ? e->hi : e->lo];
 
 	if (!isfinite(len))
 	{
@@ -375,6 +384,7 @@ rm_md5_round_free(rm_md5_round_t *r)
 	free(r->raw);
 	free(r->raw_of);
 	free(r->raw_first);
+	free(r->reach);
 }
 
 /* the model's vertices, triangles, points and bind pose; 0 when refused */
@@ -426,9 +436,10 @@ rm_md5_round_read(rm_md5_round_t *r)
 	r->edge = malloc((size_t)t * 3 * sizeof(r->edge[0]));
 	r->up = malloc((size_t)t * 3 * sizeof(r->up[0]));
 	r->cn = malloc((size_t)t * 3 * sizeof(r->cn[0]));
+	r->reach = malloc((size_t)v * sizeof(r->reach[0]));
 
 	if (!r->pt || !r->pos || !r->scratch || !r->tri || !r->fn || !r->half || !r->raw || !r->edge_of || !r->raw_of ||
-		!r->edge || !r->up || !r->cn || (rm_md5_points(in, r->pt, v) < 0) ||
+		!r->edge || !r->up || !r->cn || !r->reach || (rm_md5_points(in, r->pt, v) < 0) ||
 		(MD5_BindPose(in, r->joints, MD5_MAX_JOINTS, NULL) != MD5_OK))
 	{
 		return 0;
@@ -611,6 +622,24 @@ rm_md5_round_edges(rm_md5_round_t *r, float crease)
 	for (i = 0; i < n; i++)
 	{
 		memcpy(r->cn[i], r->cn[rm_md5_find(r->up, i)], sizeof(r->cn[i]));
+	}
+
+	for (i = 0; i < r->nv; i++)
+	{
+		r->reach[i] = 0;
+	}
+
+	for (i = 0; i < r->ne; i++)
+	{
+		const rm_md5_edge_t *e = &r->edge[i];
+		const float *a = &r->pos[3 * e->lo], *b = &r->pos[3 * e->hi];
+		const float d[3] = { b[0] - a[0], b[1] - a[1], b[2] - a[2] }, len = sqrtf(rm_md5_dot(d, d));
+
+		if (len * len > RM_MD5_ROUND_TINY)
+		{
+			r->reach[e->lo] = ((r->reach[e->lo] > 0) && (r->reach[e->lo] < len)) ? r->reach[e->lo] : len;
+			r->reach[e->hi] = ((r->reach[e->hi] > 0) && (r->reach[e->hi] < len)) ? r->reach[e->hi] : len;
+		}
 	}
 
 	for (i = 0; i < r->ne; i++)
