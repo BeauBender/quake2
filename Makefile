@@ -1249,6 +1249,7 @@ REFMETAL_OBJS_ := \
 	src/client/refresh/metal/rm_light.o \
 	src/client/refresh/metal/rm_lightmap.o \
 	src/client/refresh/metal/rm_main.o \
+	src/client/refresh/metal/rm_marks.o \
 	src/client/refresh/metal/rm_metalfx.o \
 	src/client/refresh/metal/rm_fxscene.o \
 	src/client/refresh/metal/rm_md5.o \
@@ -1733,6 +1734,7 @@ TEST_OBJS = $(patsubst %,$(TESTDIR)/%,$(filter-out src/backends/unix/main.o,$(SE
 	$(TESTDIR)/src/client/refresh/files/imgscale.o \
 	$(TESTDIR)/src/client/refresh/files/md5.o \
 	$(TESTDIR)/src/client/refresh/metal/common/mtl_matrix.o \
+	$(TESTDIR)/src/client/refresh/metal/rm_marks.o \
 	$(TESTDIR)/src/client/refresh/metal/rm_md5cache.o \
 	$(TESTDIR)/src/client/refresh/metal/rm_md5pure.o \
 	$(TESTDIR)/src/client/refresh/metal/rm_pure.o \
