@@ -27,6 +27,7 @@ are read from `vidrules.c` (`VidRules_GfxLook`, `VidRules_GfxTime`).
 - **HDR.** Quality's round is timed with HDR where the display shows it. Held with HDR is held without; too slow without is too slow with. A time
   without HDR counts for Quality with HDR only where it is within half of what the rate allows: how long HDR takes was measured on an M6 alone, and
   is at most a quarter of an Enhanced frame by its table. So a look that holds 60 is not refused to Quality when the player stops after one round.
+  The same rule says what the preset in use changes to where its own look was too slow and none held with HDR: Stock comes only after such a look.
 - **A time of Ray traced counts as 1.17 times what was read** (`GFXROUNDS_TRACED_LATER`), for the demo gets heavier for it after the frames that a round
   times ([below](#180-frames)). So 30 ms that were read are too slow for Quality, and 28 are not. What is saved is what was read.
 - **Ray traced goes by its own times once there is one.** Until then it is expected to take as much longer than on the M6 as the Enhanced looks did. A
@@ -50,8 +51,8 @@ are read from `vidrules.c` (`VidRules_GfxLook`, `VidRules_GfxTime`).
 
 ## What changes at the end
 
-- **The preset in use, and nothing else.** A better look only where it was timed and holds; a lighter one only where its own was timed and too slow. "In
-  use" means that the player chose it: settings of their own that happen to be a preset's are not touched. Nor is one at a size of the frame that a
+- **The preset in use, and nothing else.** A better look only where it was timed and holds; a lighter one only where its own was timed and too slow, and
+  Stock only where no timed look holds (for Quality with HDR, by the half too). "In use" means that the player chose it: settings of their own that happen to be a preset's are not touched. Nor is one at a size of the frame that a
   server set, for that size is not the player's.
 - **A preset that the player picks while it measures** is the one in use from then on.
 - **"go back to" brings the look from before back**, once. It is kept in memory only, with the values as they were, so there is no new saved setting. The

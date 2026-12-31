@@ -216,13 +216,23 @@ InUse(const gfxrounds_t *in)
 	return in->preset >= 0 && in->preset < VIDGFX_COUNT && in->look >= 0 && in->look <= Last();
 }
 
-/* the best look that held, just as preset p draws it; -1 for none */
+/* preset p has HDR on top of what was timed of a look, and what that adds is not known: the look counts where its time is
+   within half of what the rate allows */
 static int
-BestHeld(const gfxrounds_t *in, const gfxtimes_t *t, int p)
+HalfHeld(const gfxrounds_t *in, const gfxtimes_t *t, int look, int p)
+{
+	const double bare = TimeNow(in, t, Find(t, look, 0));
+
+	return WithHdr(in, p) && Verdict(in, t, look, p) == NOT_KNOWN && bare > 0.0 && bare * 2.0 <= Limit(p);
+}
+
+/* the best look that held, just as preset p draws it, or by the half; -1 for none */
+static int
+BestHeld(const gfxrounds_t *in, const gfxtimes_t *t, int p, int half)
 {
 	for (int look = 0; look < Last(); look++)
 	{
-		if (Verdict(in, t, look, p) == HELD)
+		if (half ? HalfHeld(in, t, look, p) : Verdict(in, t, look, p) == HELD)
 		{
 			return look;
 		}
@@ -234,7 +244,7 @@ BestHeld(const gfxrounds_t *in, const gfxtimes_t *t, int p)
 static int
 OwnToTime(const gfxrounds_t *in, const gfxtimes_t *t)
 {
-	const int best = BestHeld(in, t, in->preset);
+	const int best = BestHeld(in, t, in->preset, 0);
 
 	return (in->look < Last() && !AllLight(in->look) && Runs(in, in->look) && (best < 0 || best > in->look) &&
 		Verdict(in, t, in->look, in->preset) == NOT_KNOWN) ? in->look : -1;
@@ -298,19 +308,14 @@ GfxRounds_Look(const gfxrounds_t *in, const gfxtimes_t *t, int p)
 	for (int look = 0; look < Last(); look++)
 	{
 		const verdict_t v = Runs(in, look) ? Verdict(in, t, look, p) : FAILED;
-		const gfxtime_t *bare = Find(t, look, 0);
 
-		if (v == HELD)
+		if (v == HELD || (v == NOT_KNOWN && HalfHeld(in, t, look, p)))
 		{
 			return look;
 		}
 		if (v != NOT_KNOWN)
 		{
 			continue;
-		}
-		if (WithHdr(in, p) && bare && bare->ms > 0.0 && TimeNow(in, t, bare) * 2.0 <= Limit(p))
-		{
-			return look;
 		}
 		/* the row's own fit has HDR in it on every display (VidRules_GfxFit) */
 		if (speed > 0.0f && VidRules_GfxTime(look, AllLight(look) ? speed * VidRules_GfxTraced(in->gpu) : speed, in->w,
@@ -331,9 +336,10 @@ GfxRounds_Change(const gfxrounds_t *in, const gfxtimes_t *t)
 	{
 		return -1;
 	}
-	best = BestHeld(in, t, in->preset);
+	best = BestHeld(in, t, in->preset, 0);
 	if (in->look < Last() && Verdict(in, t, in->look, in->preset) == TOO_SLOW)
 	{
+		best = (best < 0) ? BestHeld(in, t, in->preset, 1) : best;
 		return (best < 0) ? Last() : best;
 	}
 	return (best >= 0 && best < in->look) ? best : -1;

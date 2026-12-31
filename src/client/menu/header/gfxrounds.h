@@ -102,8 +102,10 @@ int GfxRounds_Look(const gfxrounds_t *in, const gfxtimes_t *t, int p);
  * The look that the preset in use changes to by the times of one
  * measurement, -1 for no change: a better one that was timed and held, just
  * as the preset draws it, or a lighter one where its own was timed and was
- * too slow, the last look where no other held. The row of a chip changes
- * nothing, and the player's own settings are never changed.
+ * too slow. Then a time without HDR counts for Quality with it as in
+ * GfxRounds_Look, where no look held with it, and the last look is the
+ * answer where none holds so either. The row of a chip changes nothing, and
+ * the player's own settings are never changed.
  */
 int GfxRounds_Change(const gfxrounds_t *in, const gfxtimes_t *t);
 

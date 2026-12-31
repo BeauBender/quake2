@@ -165,26 +165,42 @@ Round(play_t *g)
 	return 1;
 }
 
-/* a look was timed as preset p draws it, or with HDR on top, and held: here by the times that were read */
+/* what a round read of a look, as it counts for the whole demo: 0 where it read nothing, below 0 where there was none */
+static double
+WasRead(const play_t *g, int look, int hdr)
+{
+	for (int i = 0; i < g->t.n; i++)
+	{
+		if (g->t.t[i].look == look && g->t.t[i].hdr == hdr)
+		{
+			return g->t.t[i].ms * (AllLight(look) ? 1.17 : 1);
+		}
+	}
+	return -1;
+}
+
+/* a look was timed as preset p draws it, or else with HDR on top, and held: here by the times that were read */
 static int
 TimedAndHeld(const play_t *g, int p, int look)
 {
-	const int hdr = p == VIDGFX_QUALITY && g->in.hdr;
+	const double own = WasRead(g, look, p == VIDGFX_QUALITY && g->in.hdr), with = WasRead(g, look, 1);
+	const double ms = (own > 0) ? own : with;
 
-	for (int i = 0; i < g->t.n; i++)
-	{
-		const gfxtime_t *e = &g->t.t[i];
+	return ms > 0 && ms <= Limit(p);
+}
 
-		if (e->look == look && e->ms > 0 && e->ms * (AllLight(look) ? 1.17 : 1) <= Limit(p) && (e->hdr || !hdr))
-		{
-			return 1;
-		}
-	}
-	return 0;
+/* and without the HDR that Quality has here: its own time is not known yet, and half of the time has to be left for it */
+static int
+HalfHeld(const play_t *g, int p, int look)
+{
+	const double bare = WasRead(g, look, 0);
+
+	return p == VIDGFX_QUALITY && g->in.hdr && WasRead(g, look, 1) < 0 && bare > 0 && bare * 2 <= Limit(p);
 }
 
 /* where the rounds are stopped now: no preset is too heavy by the device's own times (slack: the noise), and each look
-   with ray tracing was timed and held, or is the row's; then what becomes of the preset in use */
+   with ray tracing was timed and held, or is the row's; then what becomes of the preset in use: Stock only where no look
+   that was timed holds */
 static void
 Stop(const play_t *g, double slack)
 {
@@ -193,20 +209,13 @@ Stop(const play_t *g, double slack)
 	for (int q = 0; q < VIDGFX_COUNT; q++)
 	{
 		const int look = GfxRounds_Look(&g->in, &g->t, q);
-		int bare = 0;
 
 		if (look == STOCK)
 		{
 			continue;
 		}
-		for (int i = 0; i < g->t.n; i++)
-		{
-			/* HDR's own time is not known yet: half of the time has to be left for it */
-			bare |= q == VIDGFX_QUALITY && g->in.hdr && g->t.t[i].look == look && !g->t.t[i].hdr && g->t.t[i].ms > 0 &&
-				g->t.t[i].ms * 2 <= Limit(q);
-		}
 		if (Real(g, q, look) > Limit(q) * slack || (g->broken >> look & 1) ||
-			!(TimedAndHeld(g, q, look) || bare || !VidRules_GfxGuessed(g->in.gpu)))
+			!(TimedAndHeld(g, q, look) || HalfHeld(g, q, look) || !VidRules_GfxGuessed(g->in.gpu)))
 		{
 			t_fail(__FILE__, __LINE__, "%s %dx%d hdr %d, %d rounds: preset %d has look %d, %.2f ms of %.2f", g->in.gpu,
 				g->in.w, g->in.h, g->in.hdr, g->played, q, look, Real(g, q, look), Limit(q));
@@ -225,8 +234,17 @@ Stop(const play_t *g, double slack)
 		{
 			timed |= g->t.t[i].look == own && g->t.t[i].ms > 0;
 		}
-		T_CHECK(c != own && (c == STOCK || TimedAndHeld(g, p, c)));
+		T_CHECK(c != own);
 		T_CHECK(c < own || (slow && timed));
+		if (c != STOCK)
+		{
+			T_CHECK(TimedAndHeld(g, p, c) || (c > own && HalfHeld(g, p, c)));
+			T_CHECK(Real(g, p, c) <= Limit(p) * slack);
+		}
+		for (int look = 0; c == STOCK && look < STOCK; look++)
+		{
+			T_CHECK(!TimedAndHeld(g, p, look) && !HalfHeld(g, p, look));
+		}
 	}
 }
 
@@ -568,6 +586,12 @@ TEST(gfxrounds_the_preset_in_use_changes_only_by_a_time)
 		{ VIDGFX_QUALITY, STOCK, 1, { { E_HALF, 0, 9 }, { -1 } }, -1 },
 		{ VIDGFX_QUALITY, STOCK, 1, { { E_HALF, 0, 9 }, { E_FULL, 1, 31 }, { -1 } }, E_FULL },
 		{ VIDGFX_QUALITY, E_FULL, 1, { { E_HALF, 1, 20 }, { E_FULL, 0, 34 }, { -1 } }, E_HALF },
+		/* its own too slow, and the first look was timed without HDR alone: it counts within half of the time, not past it,
+		   and not where one held with HDR */
+		{ VIDGFX_QUALITY, E_FULL, 1, { { E_HALF, 0, 13.2 }, { E_FULL, 1, 34.44 }, { -1 } }, E_HALF },
+		{ VIDGFX_QUALITY, E_FULL, 1, { { E_HALF, 0, 16.7 }, { E_FULL, 1, 34.44 }, { -1 } }, STOCK },
+		{ VIDGFX_QUALITY, E_FULL, 1, { { E_23, 0, 16 }, { E_HALF, 1, 20 }, { E_FULL, 1, 34.44 }, { -1 } }, E_HALF },
+		{ VIDGFX_BALANCED, E_34, 1, { { E_HALF, 1, 17 }, { E_34, 0, 25 }, { -1 } }, STOCK },
 		{ VIDGFX_QUALITY, STOCK, 0, { { E_HALF, 0, 30 }, { -1 } }, E_HALF },
 		/* nothing timed; the player's own settings; a look that is not known */
 		{ VIDGFX_QUALITY, STOCK, 0, { { -1 } }, -1 },
