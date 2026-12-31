@@ -57,14 +57,18 @@ are read from `vidrules.c` (`VidRules_GfxLook`, `VidRules_GfxTime`).
 
 ## What changes at the end
 
-- **The preset in use, and nothing else.** A better look only where it was timed and holds. A lighter one only where its own is too slow: the best that
-  was timed and holds, for Quality with HDR also one that was timed without it in half of the time, and where none holds Stock, which is never timed.
-- **Its own is too slow where it was timed and did not hold.** A Ray traced one also where it has no time that held, and what was timed says that it takes
-  longer than the rate allows. That is a preset picked in a small window and measured in a larger one: an M6 at 2560x1440 has 57.5 ms for Ray traced
-  at 3/4, which its row gives to Quality at 1920x1080. A new pick gives another look then, so the preset in use does not stay on it. An earlier time
-  that still stands and held keeps the look, as it does for a new pick, and a row alone takes nothing away.
-- **An Enhanced look that a stop left without a time stays**, whatever the others let expect. A measurement that is not stopped times it, but for one case
-  under [Limits](#limits).
+- **The preset in use, and nothing else.** It goes by the same times as a pick: those of this measurement, with the earlier ones of the other looks
+  ([below](#what-is-kept)).
+- **A better look only where it was timed and holds. Where its own is too slow, the one that a pick gives at that moment:** the best that was timed and
+  holds, for Quality with HDR also one that was timed without it in half of the time, or one that the row of the chip gives while the times do not speak
+  against it; and where there is none Stock, which is never timed.
+- **Its own is too slow where it was timed and did not hold.** A Ray traced one also where it has no time, and the others say that it takes longer than the
+  rate allows. That is a preset picked in a small window and measured in a larger one: an M6 at 2560x1440 has 57.5 ms for Ray traced at 3/4, which
+  its row gives to Quality at 1920x1080. An earlier time of it that holds keeps the look, and a row alone takes nothing away.
+- **An Enhanced one without a time goes by what the others say only once the measurement has ended by itself**, for then no round is to come that would
+  time it. After a stop it stays.
+- **HDR is not touched.** `r_hdr`, and what the save says of it, stay as they were. Where the display shows HDR and Quality is in use it is on already. On a
+  display without it, it is the player's setting, and back on the other one Quality is there with HDR as before.
 - **What is expected of Ray traced can be wrong** ([below](#ray-traced-given-up-by-what-is-expected)). "go back to" undoes it.
 - **"In use" means that the player chose it:** settings of their own that happen to be a preset's are not touched. Nor is one at a size of the frame that a
   server set, for that size is not the player's, nor one of which the player had changed a setting by hand that a server has written since: what is in
@@ -118,12 +122,15 @@ of the M6's, so a new number in the table does not make them wrong. At another s
   device that was never measured, and writes its own text at its next measurement. A second cvar for the new times would have kept the speed for it, at
   the price of two saved values that can contradict each other.
 - **A broken text, or another GPU's, is none.** A look that is not in the table is left out.
-- **A measurement that was stopped keeps the earlier times** of the looks that it did not come to, at the same size of the output (`GfxRounds_Keep`).
-  Without that, one round after a full measurement would take looks away.
-- **None of them where a look that both have takes more than 5 % longer now** (`GFXROUNDS_SLOWER`), with HDR or without. The device is a slower one than it
-  was, a warm phone say, and an old time of a heavier look would win over the new one that speaks against it. 5 % is well over what three runs were
-  apart on the M6 (1.1 %). A device that is slower by less than that can get a look that is up to 5 % too slow. One that is faster now
-  keeps all of them: they are too slow then, which gives no look that is too heavy.
+- **The earlier times of the looks that a measurement did not time stay**, at the same size of the output (`GfxRounds_Keep`), after a stop and after a whole
+  one. Without that, one round after a full measurement would take looks away, and so would a whole one that expects Ray traced just over the limit
+  and does not time it again.
+- **On a device that is slower now they are made longer**, by as much as the look that took the most more, of those that both have. An old time of a
+  heavier look would win else over the new one that speaks against it, and stops in a row, each on a device that is a little warmer, would add up. No
+  slowdown is so large that they are dropped: a time that was made longer says what timing the look again would, as far as all looks slow down alike.
+- **On one that is faster they stay as they are**: they are too slow then, which gives no look that is too heavy. So chance makes them only longer, until the look
+  is timed again. Three runs were up to 1.1 % apart on the M6.
+- **What is saved is what was read**, but for those times.
 - **At a size that a server set the times are saved as at any other**, and those of the player's own size go. Picks are right all the same as far as the times
   follow the pixels, and the next measurement at their own size has them again. The calculation does not know whose size it is.
 
@@ -136,8 +143,11 @@ of the M6's, so a new number in the table does not make them wrong. At another s
 | --- | --- |
 | Four devices, with their row and as chips nobody measured, HDR on and off, each preset and each look in use, stopped after each round: no preset that is picked then is too heavy. At the end the one in use is not either | `gfxrounds_nothing_too_heavy_wherever_it_is_stopped` |
 | Ray traced in use at 61 widths: what giving it up by what is expected costs ([below](#ray-traced-given-up-by-what-is-expected)) | `gfxrounds_a_ray_traced_look_in_use_at_each_width` |
-| An M6 at 2560x1440 with each Ray traced look in use, for Quality and Balanced; and an earlier time that keeps one | `gfxrounds_a_ray_traced_look_in_use_that_cannot_hold`, `gfxrounds_an_earlier_time_keeps_a_ray_traced_look`, `optimize_speed_an_earlier_time_keeps_ray_traced` |
-| A second measurement on a device that takes 0.5 to 3 times as long by then, stopped after each round: no preset too heavy for it as it is, but for the 5 %; with the row of its chip, what the new times alone give | `gfxrounds_a_stop_on_a_device_that_became_slower`, `gfxrounds_an_earlier_time_stands_only_for_the_same_device` |
+| An M6 at 2560x1440 with each Ray traced look in use, for Quality and Balanced; and an earlier time that keeps one, after a stop and after a whole measurement | `gfxrounds_a_ray_traced_look_in_use_that_cannot_hold`, `gfxrounds_an_earlier_time_keeps_a_ray_traced_look`, `optimize_speed_an_earlier_time_keeps_ray_traced` |
+| An Enhanced look in use that had no turn: it stays after a stop, and at the end goes by what is expected of it | `gfxrounds_an_enhanced_look_in_use_that_had_no_turn`, and two rows of `optimize_speed_changes_the_preset_in_use` with a load of 15 seconds |
+| A second measurement on a device that takes 0.5 to 3 times as long by then, looked at after each round, with each preset in use and with none: no preset too heavy for it as it is, on a chip without a row; and the one in use gets no less than a pick | `gfxrounds_a_stop_on_a_device_that_became_slower`, `gfxrounds_an_earlier_time_counts_longer_on_a_slower_device` |
+| Ten stops in a row after the first round, each on a device that takes 1 to 6 % longer than at the one before: no preset too heavy | `gfxrounds_stops_in_a_row_do_not_add_up` |
+| A second measurement with a Ray traced look in use that the first one timed ([below](#a-second-measurement)) | `gfxrounds_a_second_measurement_with_ray_traced_in_use` |
 | Without HDR, a row or a preset in use: 2, 2, 4 and 2 rounds, under 20 seconds with a guessed second for each load | `gfxrounds_the_four_devices_get_what_their_times_say` |
 | 61 widths, the times of the M1 Max and of the iPad: none too heavy; at most one and two of 183 lighter than could be | `gfxrounds_no_width_gives_a_too_heavy_picture` |
 | Loads of 0.1 to 32 seconds, the same in each round: 1 to 4 rounds, 40 seconds at most | `gfxrounds_the_limits_hold_with_slow_loads` |
@@ -155,11 +165,13 @@ of the M6's, so a new number in the table does not make them wrong. At another s
 | Its own look too slow, and nine ends in the second round: it changes after Escape, the demo's end and the clock, and stays after a server's text, `timedemo 0`, a `vid_restart` and another size, and after Escape in the same frame as a server's text or another size | `optimize_speed_what_ends_it_and_the_preset_in_use` |
 | The real menu with the real measurement: the look, the line, "go back to" twice, with a restart and without, with HDR and without | `gfxtimed_the_preset_in_use_and_back` |
 | Quality in use without HDR on a display that shows it: nothing changes, and the times are saved | `gfxtimed_quality_without_hdr_stays_without` |
-| Quality picked in a small window with Ray traced, and measured in a larger one: what a new pick gives; three pairs of sizes | `gfxtimed_a_preset_from_a_smaller_window` |
+| Quality with HDR, measured on a display without it: another look, and HDR stays on, in force and in `config.cfg` | `gfxtimed_hdr_stays_on_a_display_without_it` |
+| Quality picked in a small window with Ray traced, and measured in a larger one, to the end and stopped: what a new pick gives; three pairs of sizes | `gfxtimed_a_preset_from_a_smaller_window` |
+| The same with a whole measurement in the larger window before the pick, and a stop after the first round on a device that is as fast as then, or slower: what a new pick gives, six cases | `gfxtimed_an_earlier_measurement_counts_after_a_stop` |
 | A preset that waits on an open page, and an item moved after it | `gfxtimed_what_waits_on_an_open_page_waits_on` |
 | A preset saved without its look | `gfxtimed_a_preset_saved_without_its_look` |
 | "go back to" where a server had written a value: it is a server's again, and `config.cfg` has none of it | `gfxtimed_a_servers_value_stays_a_servers` |
-| "go back to" where the player has set HDR or the denoiser since, which the new look had left as it was: that stays. Where the look was written over the player's own HDR, that is there again | `gfxtimed_what_the_look_left_alone_stays` |
+| "go back to" where the player has set HDR or the denoiser since, which the new look had left as it was: that stays | `gfxtimed_what_the_look_left_alone_stays` |
 | The player's own settings, own settings that are those of a preset, a server's size, and a preset that was changed by hand under a server's value: nothing changes | `gfxtimed_the_players_own_settings_stay` |
 | A preset of which a server wrote a value again in another spelling is in use still | `gfxtimed_a_preset_that_a_server_wrote_again` |
 | A preset picked meanwhile | `gfxtimed_a_preset_picked_meanwhile` |
@@ -187,7 +199,24 @@ Four devices, with their row and without, HDR on and off, three presets, each of
 
 In the first ones the light look lets expect a longer time than the later rounds do. At the sizes that the four devices were measured at there is none:
 each of the 192 plays with Ray traced in use gives it up, after the first round as at the end, and rightly. A look that is gone at the end though it
-would have held is one for which neither a time nor a row says so. A new pick would not give it either.
+would have held is one for which neither a time at this size nor a row says so. A new pick would not give it either.
+
+## A second measurement
+
+The same four devices, with their row and without, HDR on and off, three presets and widths in steps of 4, where the first measurement timed a Ray traced look
+for the preset and found it to hold: 1,873 cases. The second one is at the same size, on a device that takes a little longer
+(`gfxrounds_a_second_measurement_with_ray_traced_in_use`):
+
+| Takes | The look is gone, after one round as at the end | Of these not timed again |
+| --- | --- | --- |
+| 0.99 times as long, or the same | 0 | 0 |
+| 1.005 | 20 | 0 |
+| 1.011 | 51 | 2 |
+| 1.02 | 96 | 15 |
+| 1.03 | 145 | 39 |
+
+It goes only where its own time, made longer by as much, is over the limit. So it does not matter whether the second measurement times it again, or is stopped
+before that: the answer is the same.
 
 ## 180 frames
 
@@ -211,13 +240,21 @@ The mean GPU time of a frame in ms, on an M6 at 5120x2880, `demo1.dm2`, HDR and 
 
 - **HDR's time on the other three devices is worked out**, as the share that it added on the M6. So is that of the Ray traced looks that nobody timed.
 - **The iPhone's times are those of a cool phone.** After twenty minutes it takes 1.7 times as long ([TASK404](TASK404.md)). So a time that was read on
-  an A17 Pro counts for no less than its row says of it warm (`GfxRounds_Warm`), as before. What is saved is what was read. TASK412 is to take
-  its place.
+  an A17 Pro counts for no less than its row says of it warm (`GfxRounds_Warm`), as before. TASK412 is to take its place.
 - **The 1.17 is from one GPU and one size.** Two runs on the M6 at 5120x2880 gave it, both at 1/2. Whether another GPU, or a smaller frame, has the same
   share is not known. A device that is so slow that 8 seconds are over before the 180 frames times fewer of them.
-- **Four rounds can be too few for the look in use.** With HDR they can be over before its own has its turn. In the same calculation with an Enhanced look in
-  use that was 8 of 11,712, all for Quality on the iPhone's GPU at 1984 to 2176 pixels of width. It stays then, too slow and not timed. Picked again the
-  preset has the right one.
+- **Four rounds can be too few for the look in use**, and so can 40 seconds with long loads. It goes by what is expected then. In the calculation above with an
+  Enhanced look in use four rounds were too few in 8 of 11,712, for Quality with HDR on the iPhone's GPU, and it went each time, rightly. With loads of 12 seconds,
+  which leave time for one or two rounds, 250 of 46,272 stay that are too slow, by 46 % at most, and 4 go that would have held, by 1 % at most (241 widths,
+  calculated once and in no test).
+- **Quality in use without HDR on a display that shows it can stay far too slow**, for it is left as it is. An M6 whose Quality was picked at 1280x720 has Ray
+  traced at full size, and keeps it: by its table 101 ms of 33.3 at 2560x1440, and 400 at 5120x2880. Picked at 1920x1080 it is 3/4, 57.5 ms at 2560x1440. The way out is
+  the preset's line, "Enter fits it again".
+- **Times of another size are not kept**, so what an earlier measurement said of Ray traced there is gone. In the 1,873 cases with a window that is 64 pixels wider the
+  second time, at the same speed, 98 looks go without being timed again that would have held (calculated
+  once and in no test).
+- **How much longer an earlier time has to count is known from the looks that were timed again**, mostly from the lightest one. Whether a heavier look slows down by
+  more on a warm device was not measured.
 - **No round was played on a GPU.** The machine that this was written on traces no rays, and the row is grey there.
 - **A restart for Ray traced is a full restart of the renderer.** How long it takes on a device was not measured; the calculation takes the
   longest load so far for it.

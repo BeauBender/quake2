@@ -304,15 +304,16 @@ The page then opens again, and the item's line says what came of it. It
 changes one thing: a preset that is in use gets another look when the
 measurement says so. That is a better one, which was timed and holds the
 preset's rate, or a lighter one, when its own is too slow: it was timed and
-did not hold, or it has "all light" and the times of the other looks say that
-it cannot. The lighter one is the best that was timed and holds, or, where none does, the
-look without ray tracing. The line
+did not hold, or it was not timed and the times of the other looks say that it
+cannot. After a stop that counts for "all light" only, for the effects would
+have had their turn. The lighter one is what the preset would give if you chose
+it now. The line
 says "measured; Quality looks better now", and "go back to" brings the
 look from before back, once, until you choose another preset, or this one again
 where another look fits it, change one of its settings or quit the game. What you have set since, where the new look had changed
-nothing, stays. Settings of your own (Custom) stay as they are, and so
+nothing, stays. HDR stays as you had it. Settings of your own (Custom) stay as they are, and so
 does a preset while the renderer runs at a size that a server set. Quality
-that is in use without HDR on a display that has it stays too, and HDR stays off:
+that is in use without HDR on a display that has it stays too, however slow it is:
 it is timed with HDR, as it would be when you choose it again. A
 preset that you pick later goes by the new times.
 
@@ -326,8 +327,8 @@ stop: the line says how many looks were timed, or what changed.
 
 A phone or a tablet is slower when it is warm, so measure
 again after you have played for a while if the frame rate has dropped; the
-newer times count. After a stop the earlier times of the other looks are kept, but
-none of them when a look takes clearly longer now than it did then. Measure at the screen or window size that you play at, and
+newer times count. The looks that were not timed again keep their earlier times, and
+when your device is slower now than it was then, those count as longer by as much. Measure at the screen or window size that you play at, and
 leave it as it is meanwhile: when the size of the picture changes, it
 stops. What is done is kept then too, but a preset in use stays as it is.
 The same holds when a server's or the demo's text changes a setting that the
