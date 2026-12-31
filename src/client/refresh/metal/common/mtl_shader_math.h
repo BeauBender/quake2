@@ -192,17 +192,6 @@ mtl_soft_fade(float scene, float frag, float range)
 }
 
 /*
- * The range of a particle: its own diameter in the level's units, from its
- * radius in pixels, its distance and the size of a pixel one unit away
- * (pixel: 2 / (m[5] * the view's lines), rm_soft_pixel).
- */
-static inline float
-mtl_soft_point_range(float radius, float dist, float pixel)
-{
-	return 2.0f * radius * dist * pixel;
-}
-
-/*
  * ref_metal's lightmapped world (world_lm, N5): gl1's two texture units
  * on its multitexture path as the shim computes them (mgl_texenv_stage
  * of gl1/metal/mgl_texenv.h, the same expressions in the same order, so

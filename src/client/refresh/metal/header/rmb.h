@@ -1491,7 +1491,7 @@ int rm_particle_ok(const float *origin, int color, float alpha);
 void rm_point_fade(rm_avert_t *v, long q, float fade);
 
 /*
- * r_particle_soft (TASK428, docs/runbook/TASK428.md): particles and blended
+ * r_particle_soft (TASK428, docs/runbook/TASK428.md), 0 by default: blended
  * sprites fade where they meet the level, and smoke, dust and blood take
  * the light of their place. On with a value other than 0 in the looks
  * Enhanced and Ray traced (RM_PRES_ENHANCED, RM_PRES_RTPRIMARY); Stock and
@@ -1542,15 +1542,9 @@ typedef struct
 void rm_plight_begin(rm_plight_t *c);
 float *rm_plight_cell(rm_plight_t *c, const float *origin, int *fresh);
 
-/* the size of a pixel one unit from the eye, from the projection's m[5] and the view's lines; 0 for a value that gives none */
-float rm_soft_pixel(float m5, float lines);
-
 /* the range a blended sprite of width x height fades over: a quarter of its smaller side, 2 to RM_SOFT_SPRITE_MAX units */
 #define RM_SOFT_SPRITE_MAX 16.0f
 float rm_sprite_soft(float width, float height);
-
-/* the range of gl1_pointparameters 0's triangles, about a particle's size there (rm_particle_tri) */
-#define RM_SOFT_TRI 1.5f
 
 /*
  * gl1's colour of a particle (R_DrawParticles, R_DrawParticles2):
@@ -2452,9 +2446,9 @@ typedef struct
 	int add;                /* untextured: blended GL_ONE, GL_ONE instead (the flash blobs, N8) */
 	int stencil;            /* depth writes and gl1's stencil shadow test (RMB_DS_STENCIL_SHADOW, N8) */
 	int point;              /* untextured: the quads of gl1's GL_POINTS (rm_point_quads), blended, the particle pipeline (N9) */
-	float soft;             /* r_particle_soft (TASK428), blended and textured, or a point: above 0 the range in units over which it
-	                           fades where it meets the level (a point: times its own diameter); only where the view has the level's
-	                           depth (rmb_gbuf_set_soft), else and with 0 the stock draw */
+	float soft;             /* r_particle_soft (TASK428), blended and textured (a sprite): above 0 the range in units over which it
+	                           fades where it meets the level; only where the view has the level's depth (rmb_gbuf_set_soft),
+	                           else and with 0 the stock draw */
 } rmb_alias_draw_t;
 
 /*

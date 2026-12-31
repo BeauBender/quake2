@@ -9562,7 +9562,7 @@ test_look_settings(void)
 	CHECK(mtl_point_soft(9, 9, 5, 1.2f) == 0);
 }
 
-/* TASK428: which particles take the light of their place, the light's cache, and the fade where a draw meets the level */
+/* TASK428: which particles take the light of their place, the light's cache, and the fade where a sprite meets the level */
 static void
 test_soft_particles(void)
 {
@@ -9666,12 +9666,6 @@ test_soft_particles(void)
 	CHECK(mtl_soft_fade(100, 99, -1) == 1);
 	CHECK(mtl_soft_fade(NAN, 99, 2) == 1);
 	CHECK(mtl_soft_fade(INFINITY, 99, 2) == 1);
-
-	/* a point's range is its diameter in the level: 20 pixels of radius at 100 units, 0.0025 units a pixel and unit of distance */
-	CHECK(fabsf(mtl_soft_point_range(20, 100, 0.0025f) - 10.0f) < 1e-5f);
-	/* the pixel's size from the projection: fov_y 90 (m[5] 1) on 800 lines is 2 / 800 */
-	CHECK(fabsf(rm_soft_pixel(1.0f, 800) - 0.0025f) < 1e-9f);
-	CHECK((rm_soft_pixel(0, 800) == 0) && (rm_soft_pixel(1, 0) == 0) && (rm_soft_pixel(NAN, 800) == 0));
 
 	/* a sprite fades over a quarter of its smaller side, from 2 to RM_SOFT_SPRITE_MAX units */
 	CHECK(rm_sprite_soft(32, 48) == 8);

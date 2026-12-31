@@ -4732,20 +4732,6 @@ rm_plight_cell(rm_plight_t *c, const float *origin, int *fresh)
 }
 
 float
-rm_soft_pixel(float m5, float lines)
-{
-	float p;
-
-	if (!(m5 > 0.0f) || !(lines >= 1.0f))
-	{
-		return 0.0f;
-	}
-
-	p = 2.0f / (m5 * lines);
-	return isfinite(p) ? p : 0.0f;
-}
-
-float
 rm_sprite_soft(float width, float height)
 {
 	const float side = (width < height) ? width : height;

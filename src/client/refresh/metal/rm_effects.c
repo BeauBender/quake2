@@ -43,12 +43,13 @@ static rm_avert_t e_verts[RM_BEAM_VERTS];
 static unsigned short e_idx[3 * (RM_BEAM_VERTS - 2)];
 
 /*
- * r_particle_soft (TASK428, docs/runbook/TASK428.md): in the looks
- * Enhanced and Ray traced, particles and blended sprites fade where they
- * meet the level, and the particles of smoke, dust and blood take the
- * light of their place (rm_particle_lit's rule). Read through RM_Effect,
- * so the tuning harness's B side can set it. Off, and in Stock and Retro,
- * nothing below runs and every draw is the stock one.
+ * r_particle_soft (TASK428, docs/runbook/TASK428.md), 0 by default: in
+ * the looks Enhanced and Ray traced, blended sprites (an explosion's)
+ * fade where they meet the level, and the particles of smoke, dust and
+ * blood take the light of their place (rm_particle_lit's rule). The
+ * point-sized particles themselves do not fade at the level. Read through
+ * RM_Effect, so the tuning harness's B side can set it. Off, and in Stock
+ * and Retro, nothing below runs and every draw is the stock one.
  */
 static rm_plight_t p_light;
 
@@ -61,16 +62,14 @@ R_SoftOn(void)
 void
 R_SoftView(const rm_view_t *view)
 {
-	long refused;
-	int want, i, n;
+	int want = 0, i, n;
 
 	if (!R_SoftOn())
 	{
 		return;   /* the back end's view began with none wanted */
 	}
 
-	/* the depth is copied only for a view that has something to fade: a particle or a blended sprite */
-	want = rm_particle_count(r_newrefdef.num_particles, &refused) > 0;
+	/* the depth is copied only for a view that has something to fade: a blended sprite */
 	n = r_drawentities->value ? rm_entity_count(r_newrefdef.num_entities) : 0;
 
 	for (i = 0; !want && (i < n); i++)
@@ -80,7 +79,7 @@ R_SoftView(const rm_view_t *view)
 		want = (e->flags & RF_TRANSLUCENT) && e->model && (((const model_t *)e->model)->type == mod_sprite);
 	}
 
-	rmb_gbuf_set_soft(want, view->proj[10], view->proj[14], rm_soft_pixel(view->proj[5], (float)view->vp.h));
+	rmb_gbuf_set_soft(want, view->proj[10], view->proj[14]);
 }
 
 /* gl1's GL_CULL_FACE with glCullFace(GL_FRONT) when r_cull is set (R_SetupGL) */
@@ -382,7 +381,6 @@ R_DrawPoints(const rm_view_t *view, int n)
 	memset(&d, 0, sizeof(d));
 	d.point = 1;
 	d.blend = 1;
-	d.soft = R_SoftOn() ? 1.0f : 0.0f;   /* TASK428: over each particle's own diameter */
 	d.cull = RMB_CULL_NONE;  /* GL culls polygons only */
 	d.zfar = 1;
 	mtl_mat_identity(identity);
@@ -441,7 +439,6 @@ R_DrawParticles2(const rm_view_t *view, int n)
 	d.tex = r_particletexture->texnum;
 	d.smp = r_particletexture->sampler;
 	d.blend = 1;
-	d.soft = R_SoftOn() ? RM_SOFT_TRI : 0.0f;   /* TASK428 */
 	d.cull = R_EffectCull(view);
 	d.zfar = 1;
 
