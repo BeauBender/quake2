@@ -295,7 +295,7 @@ reports(void *arg)
 	static const struct { const char *name; qboolean refused; int scenes; } want[] = {
 		{ "r_metalfx_modes", true, 1 }, { "r_rt_available", true, 1 }, { "r_gpu", true, 1 }, { "r_hdr_headroom", true, 1 },
 		{ "r_rt_sun_sky", false, 1 },
-		{ "metal_view_size", false, 0 }, { "metal_presented", false, 0 }, { "metal_gpu_busy", false, 0 }, { "metal_rt_cost", false, 0 },
+		{ "metal_view_size", false, 0 }, { "metal_presented", false, 0 }, { "metal_gpu_busy", false, 0 },
 	};
 
 	start("metal");

@@ -671,7 +671,7 @@ int CL_UpscaleAnyCopy(void);
 int CL_UpscaleLast(char *out, size_t size);
 
 /*
- * The menu's token for its own run, as the optimizer's Optimize_FromMenu:
+ * The menu's token for its own run, as optimize.c's Optimize_SpeedFromMenu:
  * the next upscale_textures line run is the menu's, and the menu's page
  * follows that line alone (FIX390). What it came to so far is forgotten.
  */

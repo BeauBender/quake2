@@ -611,11 +611,10 @@ In the menu each setting of this section that the menu has applies at once.
 The rows of the menu page "Video", in their order: "graphics preset", "go back to", "measure speed", "ray tracing...",
 "HDR...", "MetalFX...", "fine textures...", "brightness", "field of view", "interface size", then on a Mac "resolution",
 "fullscreen", "apply" and "vertical sync", and "advanced...". The page "HDR" has "HDR peak" and "color space"; "MetalFX" has
-"scaler", "3D resolution" and "fit 3D resolution"; "Video: advanced" has "performance info", "color intensity",
+"scaler" and "3D resolution"; "Video: advanced" has "performance info", "color intensity",
 "overbrights", "minimum light" and "color light", then "debug view" (the cvars `r_rt_*_show`), "flat light" (`r_rt_flatlight`), and the
 rows for a second set of values, side B of `rt_ab`, and for saved sets, `rt_preset`: "showing A" (on the other side "showing
-B", or the set's name), "B is the default", "set name", "save set", "load set" and "set as B"; "optimizer..." opens the page
-"Optimizer" (see [The settings optimizer](#the-settings-optimizer)). On an Apple TV and a Vision Pro there is no page "HDR", and "color space" is
+B", or the set's name), "B is the default", "set name", "save set", "load set" and "set as B". On an Apple TV and a Vision Pro there is no page "HDR", and "color space" is
 on "Video: advanced". Beside the rows of these pages stands the game's view, not dimmed, with a line that says what it
 shows: "The picture beside the rows" in [`030_configuration.md`](030_configuration.md).
 
@@ -1320,8 +1319,8 @@ clearer over the next 32, which wait while the menu is used. The picture is of
 one moment with all that was on the screen then: a flash of damage or the tint
 of being under water stays in it until the view is drawn anew. In a network game
 a new `fov` shows when the server has answered. In a paused game a new `fov`,
-or the field of view that a new window shape gives, shows when the menu closes. A timed demo and the
-settings optimizer draw every frame.
+or the field of view that a new window shape gives, shows when the menu closes. A timed demo and
+"measure speed" draw every frame.
 
 Under "3D resolution" the page says the size the 3D view is drawn at and the size
 it is shown at, in pixels: "drawn at 1280x720, shown at 2560x1440", or
@@ -1527,8 +1526,7 @@ again on its way to the screen, and the line does not say so.
   ratio; at `1` the view is drawn at full size and the scaler still runs. A
   negative value or one that is not a finite number counts as `0`. Saved
   with the configuration; applies from the next frame. A preset
-  (`rt_preset`) and the A/B toggle (`rt_ab`) hold it, so the settings
-  optimizer can try a size without writing it; a preset saved before it
+  (`rt_preset`) and the A/B toggle (`rt_ab`) hold it; a preset saved before it
   was held loads with the current value kept.
   In the menu it applies at once.
 
@@ -2561,10 +2559,7 @@ is.
   hidden by device class: the row is the same on every device, and so is
   this cvar's default. Shipped defaults may differ by device class (the
   owner's answer to decision 0014's question, 2026-11-24), as
-  `r_metalfx_scale`'s does; a table of device-class starting candidates for
-  the settings optimizer exists (TASK205) but is empty, and the optimizer
-  does not read it until #1361. The settings optimizer does not search
-  this cvar.
+  `r_metalfx_scale`'s does.
   In the menu it is "accumulate" of "Ray tracing".
   In the menu it applies at once.
 
@@ -2724,24 +2719,10 @@ is.
   from the next frame.
 
 
-### The settings optimizer
+### The speed measurement
 
-The rows of the menu page "Optimizer" ("advanced..." on the page "Video", then "optimizer...") and what each is here. The
-first six rank a word of `optimize_rank`:
-
-| Row | Here |
-|---|---|
-| "3D resolution" | `resolution`: `r_metalfx_scale` |
-| "ray tracing" | `rt`: the ray-traced effects and their costs |
-| "HDR" | `hdr`: `r_hdr` |
-| "scaler" | `upscale`: `r_metalfx` 1 and 2 |
-| "denoised scaler" | `denoise`: `r_metalfx` 3 |
-| "all light" | `presentation`: `r_presentation`, reported only |
-| "target" | `optimize_target` |
-| "set name" | the name in `optimize run <name>` |
-| "run", "cancel" | `optimize run`, `optimize cancel` |
-| "see the result" | opens the page "Optimizer result", where "keep the result" writes what the result changes |
-| "save the result" | writes the result as a set under "set name", as `optimize run` does under its own name |
+"measure speed" on the page "Video", the command `optimize speed`
+([doc/050_commands.md](050_commands.md#optimize)), writes `vid_gpu_speed` and uses these.
 
 * **metal_gpu_busy**: `<frames> <milliseconds>`: the frames that the GPU has
   drawn since `optimize speed` began and the time that it worked on them,
@@ -2755,75 +2736,20 @@ first six rank a word of `optimize_rank`:
 * **metal_presented**: The frames the Metal renderer has presented since
   it started (those without a drawable left out), written by the
   renderer at the end of each frame only while `optimize_state` is not
-  `0`; the settings optimizer reads it with each frame it counts, for the
-  presented rate over the same frames as the frame times. Not saved, and
-  it means nothing outside a run.
+  `0`. A count that falls says that the renderer started again, and the
+  measurement ends. Not saved, and it means nothing outside a measurement.
 
-* **metal_rt_cost**: The settings optimizer's cost hints, written by the
-  Metal renderer at the end of each frame only while `optimize_state` is
-  `2` (the probe): the mean GPU milliseconds per timed frame of each
-  traced effect since the probe began, as `shadows=<ms> sun=<ms> ao=<ms>
-  water=<ms>` (`0` for an effect that was not timed), or empty when no
-  effect was timed. At the probe's end the optimizer orders the
-  ray-traced effects dearest first by it, and uses its fixed order when
-  it is empty or does not parse. Not saved, and it means nothing outside
-  a run.
-
-* **optimize_demo**: The demo the settings optimizer (`optimize run`)
-  plays as its benchmark, a file under `demos/`. `demo1.dm2` (the
-  default) is the stock demo. A demo recorded across a level change holds
-  several serverdata messages: the probe and every trial time the frames
-  after the last one only. The name is refused when it holds `..`, a
+* **optimize_demo**: The demo that `optimize speed` plays, a file under
+  `demos/`. `demo1.dm2` (the default) is the stock demo. Of a demo recorded
+  across a level change only the first level is timed. The name is refused when it holds `..`, a
   colon or a backslash, starts with a dot or a slash, holds a character
   other than a letter, a digit, `_`, `-`, `.` or `/`, or does not end in
   `.dm2`; it is handed to the demo playback as a name, never put into a
   console line. Saved with the configuration.
 
-* **optimize_rank**: The settings optimizer's priorities, highest first,
-  as words separated by spaces: `resolution` (`r_metalfx_scale`), `rt`
-  (the ray-traced effects and their costs), `hdr` (`r_hdr`), `upscale`
-  (`r_metalfx` 1 and 2), `denoise` (`r_metalfx 3`) and `presentation`
-  (reported only: `r_presentation` needs a `vid_restart` and is never
-  turned). A word left out is not turned. The default is `rt resolution
-  hdr upscale denoise presentation`. A word given twice, or one not in
-  the list, refuses the run. Saved with the configuration.
-  In the menu it applies with the optimizer's next run.
-
-* **optimize_rounds**: The most timed trials in one `optimize run`, held
-  to 1 to 64. Default `10`. Saved with the configuration.
-
-* **optimize_seconds**: The most seconds one `optimize run` takes from
-  the command, the probe and every map load included, held to 10 to
-  3600. It is checked on every client frame, whether or not a frame is
-  drawn. The search starts no trial past it, and a run still on at it
-  stops with the best result so far. Default `300`. Saved with the
-  configuration.
-
-* **optimize_stat**: The statistic of a trial's frame times compared with
-  `optimize_target`: `mean`, or `p` and a percentile from 50 to 99. The
-  default, `p95`, leaves out the slowest frame in twenty, so one slow
-  frame does not decide a trial while the hitches still count. Saved with
-  the configuration.
-
-* **optimize_state**: The settings optimizer's run, read only: `0` no
-  run, `1` a timed play (a trial, or the play of the player's own
-  settings after the probe), `2` the probe (the first, untimed play), `3` the
-  measurement of `optimize speed`. The
-  console cannot set it. The Metal renderer reads it and changes nothing
-  while it is `0`. Not saved.
-
-* **optimize_target**: The settings optimizer's target, a frame rate
-  (`60`, the default) or a frame time with an `ms` suffix (`12ms`). A
-  trial meets it when its `optimize_stat` is at most that frame time.
-  Never a gate: the result is a suggestion (decision 0014). Saved with
-  the configuration.
-  In the menu it applies with the optimizer's next run.
-
-* **optimize_warmup**: The seconds at the start of each trial whose
-  frames are left out of its statistic and its presented rate, held to 0
-  to 30, and at most the first half of the trial: a configuration that
-  ends the demo within the warm-up is still measured. Default `2`. Saved
-  with the configuration.
+* **optimize_state**: Read only: `3` while `optimize speed` measures, `0`
+  otherwise. The console cannot set it. The Metal renderer reads it and
+  changes nothing while it is `0`. Not saved.
 
 ## Gamepad
 

@@ -32,7 +32,6 @@
 #include "../header/perfdisplay.h"
 #include "../header/upscale.h"
 #include "header/optimize.h"
-#include "header/optsearch.h"
 #include "../refresh/metal/common/rm_ab_value.h"
 
 extern void M_ForceMenuOff(void);
@@ -455,10 +454,9 @@ static void TexturesTick(void);
 static void RTSetRule(menucommon_s *item, vidrule_t rule);
 static int ListedValue(const char *const *names, int i);
 static menuaction_s s_gfx_restore;	/* "go back to" */
-static menuaction_s s_gfx_fit;	/* "fit 3D resolution" */
 static menuaction_s s_gfx_speed;	/* "measure speed" */
-static int s_gfx_fit_armed, s_gfx_speed_armed;
-static const menuaction_s *s_gfx_full;
+static int s_gfx_speed_armed;
+static qboolean s_gfx_speed_full;	/* its command did not fit into the console's buffer */
 static void TexturesRules(void);
 #define LEAVE_ENDS_RUN "leaving restarts and ends the run"
 
@@ -637,7 +635,7 @@ RunKept(void)
 	}
 }
 
-/* every page closes and line, the player's, is queued: a play of the optimizer's. Where closing them restarts the
+/* every page closes and line, the player's, is queued: "measure speed". Where closing them restarts the
    renderer, only once that has run (VID_MenuRestarted): the play would end the level under the restart, which loads
    it again, and borrow the settings that the restart is for */
 static void
@@ -721,8 +719,7 @@ MineLeave(void)
 	s_nmine = 0;
 }
 
-/* the close hook of the video page and of every page behind it but the optimizer's: every way out of a page runs it
-   (menu.c) */
+/* the close hook of the video page and of every page behind it: every way out of a page runs it (menu.c) */
 static void
 LeavePage(menuframework_s *page)
 {
@@ -945,10 +942,8 @@ RowsDraw(menuframework_s *m)
 	}
 	else if (GfxActs(item))
 	{
-		/* the question of "measure speed" and of "fit 3D resolution" names what goes with it */
-		const int asks = (item == &s_gfx_speed.generic && s_gfx_speed_armed) || (item == &s_gfx_fit.generic && s_gfx_fit_armed);
-
-		item->statusbar = !asks ? "this restarts and ends the run" :
+		/* the question of "measure speed" names what goes with it */
+		item->statusbar = !(item == &s_gfx_speed.generic && s_gfx_speed_armed) ? "this restarts and ends the run" :
 			Optimize_EndsGame() ? "ENDS the game and the run: select again" : "ENDS the run: select again";
 	}
 	else if (item == &s_apply_action.generic && !(item->flags & QMF_GRAYED))
@@ -977,18 +972,10 @@ PageDraw(menuframework_s *m)
 		TexturesTick();
 	}
 	/* the cursor off a row takes its warning back: a tap comes back to it from anywhere, with no warning on the screen */
-	if (Menu_ItemAtCursor(m) != (void *)&s_gfx_fit)
-	{
-		M_SetArmed(&s_gfx_fit_armed, 0);
-	}
-	if (s_gfx_speed_armed && Menu_ItemAtCursor(m) != (void *)&s_gfx_speed)
+	if ((s_gfx_speed_armed || s_gfx_speed_full) && Menu_ItemAtCursor(m) != (void *)&s_gfx_speed)
 	{
 		M_SetArmed(&s_gfx_speed_armed, 0);
-		GfxSpeedRule();
-	}
-	if (s_gfx_full && Menu_ItemAtCursor(m) != (void *)s_gfx_full)
-	{
-		s_gfx_full = NULL;
+		s_gfx_speed_full = false;
 		GfxSpeedRule();
 	}
 	VideoShow();
@@ -1028,15 +1015,13 @@ PageKey(menuframework_s *m, int key)
 /*
  * METALFX (TASK389): "MetalFX..." on the video page is on while the
  * renderer draws the view with a scaler, whoever chose it, and says at what
- * size. The page behind it has the scaler, that size, the line with both
- * sizes in pixels and "fit 3D resolution". All of it is made anew from the
- * cvars at each drawing.
+ * size. The page behind it has the scaler, that size and the line with both
+ * sizes in pixels. All of it is made anew from the cvars at each drawing.
  */
 static int s_mfx_scaler_prev;	/* the scaler that runs, 0 for none */
 
 /* The scale item's choices: the steps, and "custom" while the cvar holds
-   a value that is not a step. Their names are VidRules_ScaleName's, which
-   the optimizer's result screen shows too. */
+   a value that is not a step. Their names are VidRules_ScaleName's. */
 #define SCALE_STEPS 6
 static const char *s_scale_names[SCALE_STEPS + 1];
 static const char *s_scale_names_custom[SCALE_STEPS + 2];
@@ -2315,9 +2300,9 @@ static void TuneSave(void *unused) { TuneCommand("save"); }
 static void TuneLoad(void *unused) { TuneCommand("load"); }
 static void TuneAsB(void *unused) { TuneCommand("ab"); }
 
-/* the rows of "Video: advanced" that came from the page "Tuning" (TASK391), from y down; returns the last one's y. The
-   page is built anew with the renderer's start and after a choice, and the name that was typed stays */
-static int
+/* the rows of "Video: advanced" that came from the page "Tuning" (TASK391), from y down. The page is
+   built anew with the renderer's start and after a choice, and the name that was typed stays */
+static void
 TuneRows(int y)
 {
 	y += 10;
@@ -2355,7 +2340,6 @@ TuneRows(int y)
 
 	RowsShow();
 	TuneMenu_Rules();
-	return y;
 }
 
 static void
@@ -2374,486 +2358,6 @@ RTApplyWaiting(void)
 	{
 		LeaveRestart();
 	}
-}
-
-/*
- * The settings optimizer's screen (TASK204; docs/plans/settings-optimizer.md,
- * vidrules.h's vidopt_t), behind "optimizer..." of "Video: advanced". It drives
- * the commands of optimize.c and rtpreset.c, and writes only optimize_rank
- * and optimize_target: the player's own settings (A) stay as they are
- * until "keep the result" on the page behind "see the result" (TASK391:
- * "flip A and B" and "accept", which did the same here, are gone). Every
- * item shown, greyed with its reason where it does not apply.
- */
-_Static_assert(VIDOPT_NPRI == OPT_NPRI, "the screen's priorities are optsearch.h's");
-_Static_assert(VIDOPT_RESOLUTION == OPT_RESOLUTION && VIDOPT_RT == OPT_RT && VIDOPT_HDR == OPT_HDR &&
-	VIDOPT_UPSCALE == OPT_UPSCALE && VIDOPT_DENOISE == OPT_DENOISE && VIDOPT_PRESENTATION == OPT_PRESENTATION,
-	"the screen's priorities are numbered as optsearch.h's");
-
-static menuframework_s s_opt_menu;
-static menuaction_s s_opt_action;   /* its door on "Video: advanced" */
-static menulist_s s_opt_pri[VIDOPT_NPRI];
-static menufield_s s_opt_target, s_opt_name;
-static menuaction_s s_opt_run, s_opt_cancel, s_opt_review, s_opt_save;
-static char s_opt_run_text[48], s_opt_hdr_why[64], s_opt_target_err[64], s_opt_name_err[64];
-static char s_opt_note[96];   /* what the last save said */
-static int s_opt_armed;   /* run was selected once: the warning is shown, the next select runs */
-static const char *const s_opt_places[VIDOPT_NPRI + 2] = { "1st", "2nd", "3rd", "4th", "5th", "6th", "off", NULL };
-
-/* the ranked priorities of optimize_rank, the default order where it does not parse */
-static void
-OptReadRank(int rank[VIDOPT_NPRI], int *n)
-{
-	char err[64];
-
-	if (!OptSearch_ParseRank(Cvar_VariableString("optimize_rank"), rank, n, err, sizeof(err)))
-	{
-		for (int i = 0; i < VIDOPT_NPRI; i++)
-		{
-			rank[i] = (i == 0) ? OPT_RT : (i == 1) ? OPT_RESOLUTION : i;
-		}
-		*n = VIDOPT_NPRI;
-	}
-}
-
-static void
-OptWriteRank(const int rank[VIDOPT_NPRI], int n)
-{
-	char text[128] = "";
-
-	for (int i = 0; i < n; i++)
-	{
-		Q_strlcpy(text + strlen(text), OptSearch_Word(rank[i]), (int)sizeof(text) - (int)strlen(text));
-		if (i + 1 < n)
-		{
-			Q_strlcpy(text + strlen(text), " ", (int)sizeof(text) - (int)strlen(text));
-		}
-	}
-	Cvar_SetByPlayer("optimize_rank", text);
-}
-
-static void
-OptMenu_Values(void)
-{
-	int rank[VIDOPT_NPRI], n;
-
-	OptReadRank(rank, &n);
-	for (int p = 0; p < VIDOPT_NPRI; p++)
-	{
-		s_opt_pri[p].curvalue = VIDOPT_NPRI;
-		for (int i = 0; i < n; i++)
-		{
-			if (rank[i] == p)
-			{
-				s_opt_pri[p].curvalue = i;
-			}
-		}
-	}
-}
-
-static void
-OptMenu_Rules(void)
-{
-	const int avail = (Cvar_VariableValue("r_rt_available") != 0);
-	const vidrule_t hdr = HdrRule(VIDHDR_ITEM_ON, s_built_renderer, s_opt_hdr_why, sizeof(s_opt_hdr_why));
-	const vidrule_t pres = VidRules_PresentationMode(
-		VidRules_PresentationIndex(Cvar_VariableValue("r_presentation")), s_built_renderer, avail, MetalModeMask());
-	const char *nameerr = VidRules_PresetNameError(s_opt_name.buffer);
-	float ms;
-	vidopt_in_t in;
-	const vidopt_t items[VIDOPT_COUNT] = { VIDOPT_RESOLUTION, VIDOPT_RT, VIDOPT_HDR, VIDOPT_UPSCALE,
-		VIDOPT_DENOISE, VIDOPT_PRESENTATION, VIDOPT_TARGET, VIDOPT_NAME, VIDOPT_RUN, VIDOPT_CANCEL,
-		VIDOPT_REVIEW, VIDOPT_SAVE };
-	menucommon_s *const gen[VIDOPT_COUNT] = { &s_opt_pri[0].generic, &s_opt_pri[1].generic,
-		&s_opt_pri[2].generic, &s_opt_pri[3].generic, &s_opt_pri[4].generic, &s_opt_pri[5].generic,
-		&s_opt_target.generic, &s_opt_name.generic, &s_opt_run.generic, &s_opt_cancel.generic,
-		&s_opt_review.generic, &s_opt_save.generic };
-
-	memset(&in, 0, sizeof(in));
-	in.rt_available = avail;
-	in.modemask = VidRules_ModeMask(Cvar_VariableValue("r_metalfx_modes"));
-	in.hdr_why = hdr.enabled ? NULL : hdr.text;
-	in.pres_why = pres.enabled ? NULL : pres.text;
-	if (!OptSearch_ParseTarget(s_opt_target.buffer, &ms))
-	{
-		snprintf(s_opt_target_err, sizeof(s_opt_target_err), "a frame rate (60) or a frame time (12ms)");
-		in.target_err = s_opt_target_err;
-	}
-	if (nameerr)
-	{
-		snprintf(s_opt_name_err, sizeof(s_opt_name_err), "%s", nameerr);
-		in.name_err = s_opt_name_err;
-	}
-	in.running = (Cvar_VariableValue("optimize_state") != 0);
-	in.have_result = Optimize_HasResult();
-	{
-		const char *b[RTPRESET_MAXROWS], *a[RTPRESET_MAXROWS];
-		vidoptres_in_t res;
-
-		Optimize_View(&res, b, a);
-		in.have_ended = (res.outcome != VIDOPTRES_NONE && res.outcome != VIDOPTRES_RUNNING);
-	}
-
-	for (int i = 0; i < VIDOPT_COUNT; i++)
-	{
-		RTSetRule(gen[i], VidRules_Optimize(items[i], s_built_renderer, &in));
-	}
-
-	/* the warning, before anything is run: the benchmark ends the current game, and plays once more to time the
-	   player's settings (TASK338) */
-	if (s_opt_armed && !(s_opt_run.generic.flags & QMF_GRAYED))
-	{
-		snprintf(s_opt_run_text, sizeof(s_opt_run_text), "run: ends the game");
-		s_opt_run.generic.statusbar = VIDOPT_ARMED;
-	}
-	else
-	{
-		M_SetArmed(&s_opt_armed, 0);
-		snprintf(s_opt_run_text, sizeof(s_opt_run_text), "run");
-	}
-
-	Menu_SetStatusBar(&s_opt_menu, s_opt_note[0] ? s_opt_note : "your settings stay until you keep it");
-}
-
-static void
-OptRankChanged(void *self)
-{
-	const menulist_s *l = (const menulist_s *)self;
-	int rank[VIDOPT_NPRI], n;
-
-	OptReadRank(rank, &n);
-	if (VidRules_OptimizeMove(rank, &n, l->generic.localdata[0], l->curvalue))
-	{
-		OptWriteRank(rank, n);
-		MineNote(&l->generic, "optimize_rank");
-	}
-	OptMenu_Values();
-	OptMenu_Rules();
-}
-
-static void
-OptRun(void *unused)
-{
-	char cmd[96];
-	float ms;
-
-	if ((s_opt_run.generic.flags & QMF_GRAYED) || !OptSearch_ParseTarget(s_opt_target.buffer, &ms) ||
-		VidRules_PresetNameError(s_opt_name.buffer))
-	{
-		return;
-	}
-	if (!s_opt_armed)
-	{
-		/* told first: nothing runs on this select */
-		M_SetArmed(&s_opt_armed, 1);
-		OptMenu_Rules();
-		return;
-	}
-	M_SetArmed(&s_opt_armed, 0);
-	if (s_opt_target.generic.touched)
-	{
-		Cvar_SetByPlayer("optimize_target", s_opt_target.buffer);
-	}
-	else
-	{
-		Cvar_SetBack("optimize_target", s_opt_target.buffer, s_opt_target.by_server);
-	}
-	Com_sprintf(cmd, sizeof(cmd), "optimize run %s\n", s_opt_name.buffer);
-	Optimize_FromMenu();   /* its end opens the result screen (TASK332) */
-	RunLine(cmd);
-}
-
-/*
- * The optimizer's result screen (TASK332; vidrules.h's vidoptres_t). It
- * shows what the last run left, live: while a run is on, the trial and
- * the cap; at its end, the target, the player's settings as timed before
- * the first trial (TASK338) and the result, and each
- * setting the result changes. Keep writes the result's own rows as B shows
- * them (RTPreset_LoadSet; every other setting stays as it is), flip is
- * rt_ab, and every way out but keep puts back the B side and A/B state
- * from before the run (the close hook), so nothing is kept unchosen.
- *
- * Every changed setting is listed, one line each. A result sets at most
- * OPT_NCV settings (optimize.c's Opt_Set), and B differs from A only
- * there: RTPreset_PublishSet reads every other row as Opt_KeepRows reads
- * A, at the same moment. So the lines are the text's and OPT_NCV more. At
- * the smallest virtual height, 240, the longest list (four lines of text
- * and OPT_NCV changes) and the four items are 19 rows, 190 units, and the
- * room between the banner (32 tall) and the status bar is 190 (OptResPlace):
- * tests/menu/videomenu_test.c draws it.
- */
-#define OPTRES_MAXCHANGES OPT_NCV
-
-static menuframework_s s_optres_menu;
-static menuaction_s s_optres_items[VIDOPTRES_NCHOICES];
-static char s_optres_lines[VIDOPTRES_LINES + OPTRES_MAXCHANGES][VIDOPTRES_LINELEN];
-static int s_optres_nlines;
-static int s_optres_open;
-
-_Static_assert(sizeof(s_optres_lines) / sizeof(s_optres_lines[0]) >= VIDOPTRES_LINES + OPT_NCV,
-	"the result screen lists every setting a result may set");
-
-/* the screen's place, in the menu's units: the title, the lines, a blank row and the items, centred, ending
-   above the status bar, the last 8; closer together where it would not fit. Returns the rows from the first line to the first item */
-static int
-OptResPlace(menuframework_s *m, int nlines)
-{
-	menurect_t in;
-	Menu_Frame(m, &in);	/* the whole window, or the panel beside the view (TASK390) */
-	const float top = in.y / SCR_GetMenuScale(), vh = in.h / SCR_GetMenuScale();
-	const int fits = 20 + 10 * (nlines + 1 + VIDOPTRES_NCHOICES) <= vh - 8, gap = fits ? 1 : 0, title = fits ? 20 : 12;
-	const float y = (vh - 10 * (nlines + gap + VIDOPTRES_NCHOICES) - title) / 2;
-
-	m->y = (int)(top + ((y > 0) ? y : 0)) + title;
-	m->titlegap = 10 * (nlines + gap) + title;	/* from it to the first item, with the lines between them */
-	return nlines + gap;
-}
-
-/* the lines and the items' greying from the run as it is now; the items below the lines */
-static void
-OptRes_Build(void)
-{
-	const char *before[RTPRESET_MAXROWS], *after[RTPRESET_MAXROWS];
-	vidoptres_in_t in;
-	const int rows = Optimize_View(&in, before, after);
-	int n = VidRules_OptimizeText(&in, s_optres_lines);
-	int first;
-
-	if (rows && in.nchanges && !in.kept)
-	{
-		/* every one: no more than OPTRES_MAXCHANGES differ (above) */
-		const int k = VidRules_OptimizeChanges(before, after, rows, &s_optres_lines[n], OPTRES_MAXCHANGES);
-
-		n += (k < OPTRES_MAXCHANGES) ? k : OPTRES_MAXCHANGES;
-	}
-	s_optres_nlines = n;
-	first = OptResPlace(&s_optres_menu, n);
-
-	for (int i = 0; i < VIDOPTRES_NCHOICES; i++)
-	{
-		/* past LCOLUMN_OFFSET: the labels start a letter after the lines, which leaves the cursor its place in a window
-		   that is no wider than a line (TASK384) */
-		s_optres_items[i].generic.x = (int)((8 - LCOLUMN_OFFSET) * SCR_GetMenuScale());
-		s_optres_items[i].generic.y = 10 * (first + i);
-		RTSetRule(&s_optres_items[i].generic, VidRules_OptimizeChoice(i, &in));
-	}
-	/* flipping shows the difference in the view behind, where there is one; dimmed for the rest, to be read */
-	s_optres_menu.keepview = (cls.state == ca_active) && rows && !in.kept;
-}
-
-static void
-OptResDo(void *self)
-{
-	const menuaction_s *a = (const menuaction_s *)self;
-
-	if (a->generic.flags & QMF_GRAYED)
-	{
-		return;
-	}
-	switch (a->generic.localdata[0])
-	{
-		case VIDOPTRES_KEEP:
-			Optimize_Choose(OPTCHOICE_KEEP);
-			break;
-		case VIDOPTRES_FLIP:
-			Optimize_Choose(OPTCHOICE_FLIP);
-			break;
-		case VIDOPTRES_CANCEL:
-			Cbuf_AddText("optimize cancel\n");
-			break;
-		default:
-			/* the close hook puts back the state before the run */
-			Default_MenuKey(&s_optres_menu, K_ESCAPE);
-			break;
-	}
-}
-
-static void
-OptResClose(menuframework_s *m)
-{
-	/* any way out but keep: the B side and A/B state as before the run (nothing when kept or none is on B) */
-	Optimize_Choose(OPTCHOICE_BACK);
-	s_optres_open = 0;
-}
-
-static void
-OptResDraw(menuframework_s *m)
-{
-	const float scale = SCR_GetMenuScale();
-	menurect_t in;
-	int x;
-
-	OptRes_Build();   /* and its place */
-	Menu_Frame(m, &in);
-	x = (int)((in.w - VIDOPTRES_LINELEN * 8 * scale) / 2);
-	m->x = in.x + ((x > 0) ? x : 0);
-	for (int i = 0; i < s_optres_nlines; i++)
-	{
-		Menu_DrawString(m->x, m->y + 10 * i, s_optres_lines[i]);
-	}
-	Default_MenuDraw(m);
-}
-
-/* the screen, from the optimizer's page, at the end of the menu's run (optimize.c's show hook) and while a run is on */
-void
-M_Menu_OptimizeResult_f(void)
-{
-	if (s_optres_open)
-	{
-		return;   /* shown already: it draws the run as it is now */
-	}
-	memset(&s_optres_menu, 0, sizeof(s_optres_menu));
-	s_optres_menu.title = "Optimizer result";
-	s_optres_menu.preview = 1;	/* "flip before / after" shows in the view beside the lines */
-	for (int i = 0; i < VIDOPTRES_NCHOICES; i++)
-	{
-		menuaction_s *a = &s_optres_items[i];
-
-		memset(a, 0, sizeof(*a));
-		a->generic.type = MTYPE_ACTION;
-		a->generic.flags = QMF_LEFT_JUSTIFY;
-		a->generic.name = VidRules_OptimizeChoiceLabel(i);
-		a->generic.localdata[0] = i;
-		a->generic.callback = OptResDo;
-		Menu_AddItem(&s_optres_menu, (void *)a);
-	}
-	/* opened again: the result on B again, to flip and keep */
-	Optimize_Choose(OPTCHOICE_OPEN);
-	OptRes_Build();
-	/* the cursor on the first live item, or on "go back" when the player's settings meet the target (TASK338) */
-	{
-		vidoptres_in_t in;
-		const char *before[RTPRESET_MAXROWS], *after[RTPRESET_MAXROWS];
-
-		Optimize_View(&in, before, after);
-		s_optres_menu.cursor = VidRules_OptimizeCursor(&in);
-	}
-	s_optres_menu.draw = OptResDraw;
-	s_optres_menu.key = Default_MenuKey;
-	s_optres_menu.close = OptResClose;
-	M_PushMenu(&s_optres_menu);
-	if (M_GetActiveMenu() != &s_optres_menu)
-	{
-		/* refused (a full menu stack): not open, so its close hook will not run; the result off B again */
-		Optimize_Choose(OPTCHOICE_BACK);
-		return;
-	}
-	s_optres_open = 1;
-}
-
-static void OptCancel(void *unused) { if (!(s_opt_cancel.generic.flags & QMF_GRAYED)) { Cbuf_AddText("optimize cancel\n"); } }
-static void OptReview(void *unused) { if (!(s_opt_review.generic.flags & QMF_GRAYED)) { M_Menu_OptimizeResult_f(); } }
-
-/* the result saved under the name in the field, whether it is on B or not: the page of the result, left, has taken it off */
-static void
-OptSave(void *unused)
-{
-	if ((s_opt_save.generic.flags & QMF_GRAYED) || VidRules_PresetNameError(s_opt_name.buffer))
-	{
-		return;
-	}
-	snprintf(s_opt_note, sizeof(s_opt_note), Optimize_SaveResult(s_opt_name.buffer) ?
-		"saved the result as %s" : "the result was not saved", s_opt_name.buffer);
-	s_opt_note[VIDRULE_MAXTEXT] = '\0';	/* a long name is cut: both ends of a longer line would be */
-}
-
-static void
-OptDraw(menuframework_s *m)
-{
-	/* the cursor off run takes the warning back */
-	if (s_opt_armed && Menu_ItemAtCursor(m) != (void *)&s_opt_run)
-	{
-		M_SetArmed(&s_opt_armed, 0);
-	}
-	OptMenu_Values();
-	OptMenu_Rules();
-	Default_MenuDraw(m);
-}
-
-static void
-OptAddAction(menuaction_s *a, const char *name, int y, void (*fn)(void *))
-{
-	memset(a, 0, sizeof(*a));
-	a->generic.type = MTYPE_ACTION;
-	a->generic.name = name;
-	a->generic.x = 0;
-	a->generic.y = y;
-	a->generic.callback = fn;
-	Menu_AddItem(&s_opt_menu, (void *)a);
-}
-
-static void
-OptAddField(menufield_s *f, const char *label, const char *text, int len, int y)
-{
-	memset(f, 0, sizeof(*f));
-	f->generic.type = MTYPE_FIELD;
-	f->generic.name = label;
-	f->generic.flags = QMF_LEFT_JUSTIFY;
-	f->generic.x = 0;
-	f->generic.y = y;
-	Field_InitState(f, text, len, 16);
-	Menu_AddItem(&s_opt_menu, (void *)f);
-}
-
-static void
-OptMenu_Init(void)
-{
-	int y = 0;
-
-	memset(&s_opt_menu, 0, sizeof(s_opt_menu));
-	s_opt_menu.title = "Optimizer";
-	s_opt_menu.keepview = s_opt_menu.preview = 1;
-	M_SetArmed(&s_opt_armed, 0);
-	s_opt_note[0] = '\0';
-
-	/* registered as optimize.c does: saved with the configuration */
-	Cvar_Get("optimize_rank", OPTIMIZE_RANK_DEFAULT, OPTIMIZE_RANK_FLAGS);
-	Cvar_Get("optimize_target", OPTIMIZE_TARGET_DEFAULT, OPTIMIZE_TARGET_FLAGS);
-	Cvar_Get("optimize_state", OPTIMIZE_STATE_DEFAULT, OPTIMIZE_STATE_FLAGS);
-
-	for (int p = 0; p < VIDOPT_NPRI; p++)
-	{
-		menulist_s *l = &s_opt_pri[p];
-		const qboolean there = (p == VIDOPT_HDR) ? VidRules_Has(PLATITEM_HDR) :
-			(p == VIDOPT_DENOISE) ? VidRules_Has(PLATITEM_TEMPORAL) : true;
-
-		memset(l, 0, sizeof(*l));
-		l->generic.type = MTYPE_SPINCONTROL;
-		l->generic.name = VidRules_OptimizeLabel(p);
-		l->generic.x = 0;
-		l->generic.y = (y += there ? 10 : 0);
-		l->generic.localdata[0] = p;
-		l->generic.callback = OptRankChanged;
-		l->itemnames = s_opt_places;
-		if (there)
-		{
-			Menu_AddItem(&s_opt_menu, (void *)l);
-		}
-	}
-
-	OptAddField(&s_opt_target, VidRules_OptimizeLabel(VIDOPT_TARGET), Cvar_VariableString("optimize_target"), 12,
-		(y += 20));
-	s_opt_target.by_server = Cvar_ServerWrote("optimize_target");
-	OptAddField(&s_opt_name, VidRules_OptimizeLabel(VIDOPT_NAME), "optimized", VIDPRESET_MAXNAME, (y += 16));	/* under the box of the one above */
-	OptAddAction(&s_opt_run, s_opt_run_text, (y += 20), OptRun);
-	OptAddAction(&s_opt_cancel, VidRules_OptimizeLabel(VIDOPT_CANCEL), (y += 10), OptCancel);
-	OptAddAction(&s_opt_review, VidRules_OptimizeLabel(VIDOPT_REVIEW), (y += 20), OptReview);
-	OptAddAction(&s_opt_save, VidRules_OptimizeLabel(VIDOPT_SAVE), (y += 10), OptSave);
-
-	OptMenu_Values();
-	OptMenu_Rules();
-	s_opt_menu.layout = Menu_LayoutLeft;
-	Menu_Layout(&s_opt_menu);
-}
-
-static void
-OpenOptimizer(void *unused)
-{
-	OptMenu_Init();
-	s_opt_menu.draw = OptDraw;
-	s_opt_menu.key = Default_MenuKey;
-
-	M_PushMenu(&s_opt_menu);
 }
 
 /* every row of the page and of its amounts back to its default, those too that ray tracing decides itself now. Asked
@@ -3908,41 +3412,6 @@ GfxBackDraw(void *self)
 		c->parent->y + c->y, to);
 }
 
-static const menuaction_s *s_gfx_full;	/* the row whose command did not fit into the console's buffer */
-#define GFX_FULL "not started: try again in a moment"
-
-/* "fit 3D resolution" on the page "MetalFX" */
-static void
-GfxFitRule(void)
-{
-	const int mask = MetalModeMask();
-	const vidrule_t item = VidRules_GfxPreset(-1, s_built_renderer, GfxAvailable(), mask);
-	int look;
-
-	if (!item.enabled)
-	{
-		RTSetRule(&s_gfx_fit.generic, item);
-	}
-	else if (!(mask & (VIDMFX_SPATIAL | VIDMFX_TEMPORAL)))
-	{
-		RTSetRule(&s_gfx_fit.generic, (vidrule_t){ 0, "this GPU has no MetalFX" });
-	}
-	else if (GfxInForce(&look) == VIDGFX_CUSTOM)
-	{
-		RTSetRule(&s_gfx_fit.generic, (vidrule_t){ 0, "choose a preset first" });
-	}
-	else if (!VidRules_GfxLook(look)->metalfx)
-	{
-		/* no scaler: the optimizer has one size, and would end the game to time it */
-		RTSetRule(&s_gfx_fit.generic, (vidrule_t){ 0, "this preset draws at full size" });
-	}
-	else
-	{
-		RTSetRule(&s_gfx_fit.generic, (vidrule_t){ 1, (s_gfx_full == &s_gfx_fit) ? GFX_FULL : s_gfx_fit_armed ? VIDOPT_ARMED :
-			"ENDS the game; times the sizes" });
-	}
-}
-
 /* "measure speed". It looks for the demo, so this is not asked at each drawing */
 static void
 GfxSpeedRule(void)
@@ -3956,9 +3425,9 @@ GfxSpeedRule(void)
 	{
 		snprintf(text, sizeof(text), "%s", why);
 	}
-	else if (s_gfx_full == &s_gfx_speed)
+	else if (s_gfx_speed_full)
 	{
-		snprintf(text, sizeof(text), GFX_FULL);
+		snprintf(text, sizeof(text), "not started: try again in a moment");
 	}
 	else if (s_gfx_speed_armed)
 	{
@@ -3986,7 +3455,6 @@ VideoShow(void)
 {
 	GfxRule();
 	GfxBackRule();
-	GfxFitRule();
 	LightShow();
 	HdrMenu_Rules();
 	MetalFXShow();
@@ -3996,8 +3464,7 @@ VideoShow(void)
 
 /* Enter on item restarts the renderer now: each door and each action of Video's opens a page on the preset that waits, or
    applies it; "ray tracing..." (OpenRTOptions) and the door of its page (RTApplyWaiting) apply the light that waits
-   there; "measure speed" and "fit 3D resolution" leave every page, with whatever waits on one; and "go back to" writes at
-   once */
+   there; "measure speed" leaves every page, with whatever waits on one; and "go back to" writes at once */
 static qboolean
 GfxActs(const menucommon_s *item)
 {
@@ -4011,7 +3478,7 @@ GfxActs(const menucommon_s *item)
 	{
 		return LeaveWaits(&s_rt_menu, NULL);
 	}
-	if ((item == &s_gfx_speed.generic || item == &s_gfx_fit.generic) && LeaveWaits(NULL, NULL))
+	if (item == &s_gfx_speed.generic && LeaveWaits(NULL, NULL))
 	{
 		return true;
 	}
@@ -4081,32 +3548,6 @@ GfxRestore(void *unused)
 	PagesRefresh();	/* the page stays, and shows them */
 }
 
-/* the optimizer on the view's size alone, within the preset in force; its result screen keeps it or not */
-static void
-GfxFit(void *unused)
-{
-	if (s_gfx_fit.generic.flags & QMF_GRAYED)
-	{
-		return;
-	}
-	if (!s_gfx_fit_armed)
-	{
-		s_gfx_full = NULL;
-		M_SetArmed(&s_gfx_fit_armed, 1);
-		GfxFitRule();
-		return;
-	}
-	M_SetArmed(&s_gfx_fit_armed, 0);
-	if (!Cbuf_Fits(strlen("optimize run fitted\n") + 1))
-	{
-		s_gfx_full = &s_gfx_fit;	/* no run is announced that the line would not start */
-		GfxFitRule();
-		return;
-	}
-	Optimize_FitFromMenu();	/* the player's optimize_rank stays as it is (TASK379) */
-	RunLine("optimize run fitted\n");
-}
-
 /* the speed of this device's GPU, by a short demo; the page opens again at its end (M_Menu_GfxSpeed_f) */
 static void
 GfxMeasure(void *unused)
@@ -4117,7 +3558,7 @@ GfxMeasure(void *unused)
 	}
 	if (!s_gfx_speed_armed)
 	{
-		s_gfx_full = NULL;
+		s_gfx_speed_full = false;
 		M_SetArmed(&s_gfx_speed_armed, 1);
 		GfxSpeedRule();
 		return;
@@ -4125,7 +3566,7 @@ GfxMeasure(void *unused)
 	M_SetArmed(&s_gfx_speed_armed, 0);
 	if (!Cbuf_Fits(strlen("optimize speed\n") + 1))
 	{
-		s_gfx_full = &s_gfx_speed;
+		s_gfx_speed_full = true;	/* no measurement is announced that the line would not start */
 		GfxSpeedRule();
 		return;
 	}
@@ -4662,9 +4103,8 @@ VideoMenu_Init(void)
 	s_size_line.generic.type = MTYPE_SEPARATOR;
 	s_size_line.generic.y = 30;
 	SizeLine();
-	GfxAction(&s_gfx_fit, "fit 3D resolution", 40, GfxFit);
 
-	/* "advanced...": what few players change, the test displays, the saved sets and the optimizer */
+	/* "advanced...": what few players change, the test displays and the saved sets */
 	PerfDisplayInit(10);
 	SliderInit(&s_intensity_slider, "color intensity", VidRules_Cvar(VIDITEM_INTENSITY, s_built_renderer), metal ? 1.0f : 0.1f,
 		metal ? 10.0f : 5.0f, 0, NULL);
@@ -4693,7 +4133,6 @@ VideoMenu_Init(void)
 	Menu_AddItem(&s_mfx_menu, (void *)&s_mfx_scaler_list);
 	Menu_AddItem(&s_mfx_menu, (void *)&s_mfx_scale_list);
 	Menu_AddItem(&s_mfx_menu, (void *)&s_size_line);
-	Menu_AddItem(&s_mfx_menu, (void *)&s_gfx_fit);
 	Menu_AddItem(&s_adv_menu, (void *)&s_perf_list);
 	Menu_AddItem(&s_adv_menu, (void *)&s_intensity_slider);
 	Menu_AddItem(&s_adv_menu, (void *)&s_overbrightbits_slider);
@@ -4710,9 +4149,7 @@ VideoMenu_Init(void)
 		s_colorspace_list.generic.y = 70;
 		Menu_AddItem(&s_adv_menu, (void *)&s_colorspace_list);
 	}
-	GfxAction(&s_opt_action, "optimizer...", TuneRows(VidRules_Has(PLATITEM_HDR) ? 60 : 70) + 20, OpenOptimizer);
-	s_opt_action.generic.statusbar = "finds settings that hold a frame rate";
-	Menu_AddItem(&s_adv_menu, (void *)&s_opt_action);
+	TuneRows(VidRules_Has(PLATITEM_HDR) ? 60 : 70);
 
 	s_adv_menu.title = "Video: advanced";
 	GfxSpeedRule();
@@ -4848,10 +4285,9 @@ M_Menu_Video_f(void)
 {
 	if (!s_video_open)
 	{
-		M_SetArmed(&s_gfx_fit_armed, 0);
 		M_SetArmed(&s_gfx_speed_armed, 0);
 		s_gfx_speed_ended = false;
-		s_gfx_full = NULL;
+		s_gfx_speed_full = false;
 		s_nmine = 0;
 		TexturesLook();
 	}

@@ -14,7 +14,6 @@
 
 #include "test.h"
 #include "../../src/client/menu/header/vidrules.h"
-#include "../../src/client/menu/header/optsearch.h"
 
 static cvar_t *kept_vars;
 
@@ -387,7 +386,7 @@ TEST(rtpreset_of_an_earlier_build)
 }
 
 /* TASK391: what a build from before the menus' new order (commit 283814b00) left behind loads as before: the result of its
-   optimizer, saved as a set with the line that it wrote first, the copy that undoes it, and the ranking in config.cfg */
+   optimizer, saved as a set with the line that it wrote first, and the copy that undoes it */
 TEST(rtpreset_and_result_of_the_build_before_the_new_menus)
 {
 	static const char *const files[][2] = {
@@ -401,8 +400,7 @@ TEST(rtpreset_and_result_of_the_build_before_the_new_menus)
 			"set r_rt_shadows \"1\"\nset r_rt_sun \"1\"\nset r_rt_ao \"1\"\nset r_rt_water \"1\"\nset r_metalfx \"0\"\n"
 			"set r_metalfx_scale \"1\"\n" },
 	};
-	int rank[OPT_NPRI], n = 0;
-	char err[64], path[MAX_OSPATH];
+	char path[MAX_OSPATH];
 	rtpreset_state_t st;
 
 	FreshTable(1);
@@ -438,11 +436,6 @@ TEST(rtpreset_and_result_of_the_build_before_the_new_menus)
 	RTPreset_GetState(&st);
 	T_EQ_STR(st.bname, "optimized");
 	T_EQ_STR(Cvar_VariableString("r_rt_ao"), "1");
-	/* the ranking that it saved: the words are the console's, whatever the rows are called */
-	T_EQ_INT(OptSearch_ParseRank("rt resolution hdr upscale denoise presentation", rank, &n, err, sizeof(err)), 1);
-	T_EQ_INT(n, OPT_NPRI);
-	T_EQ_INT(rank[0], OPT_RT);
-	T_EQ_INT(rank[5], OPT_PRESENTATION);
 	for (int i = 0; i < 2; i++)
 	{
 		snprintf(path, sizeof(path), "%s/presets/rt-%s.cfg", t_tmpdir(), files[i][0]);
@@ -483,17 +476,23 @@ TEST(rtpreset_scale_row)
 	Restore();
 }
 
-/* TASK203: a given set published as the B side writes no tuning cvar, and the state comes back */
-TEST(rtpreset_publish_set_writes_no_tuning_cvar)
+/* a set's file, as rt_preset save writes one */
+static void
+WriteSet(const char *name, const char *lines)
 {
-	static const char *const names[] = { "r_rt_ao", "r_metalfx_scale" };
-	static const char *const vals[] = { "0", "0.5" };
-	static const char *const bad_names[] = { "r_mode" };
-	static const char *const bad_vals[] = { "1;quit" };
+	char path[MAX_QPATH];
+
+	snprintf(path, sizeof(path), "presets/rt-%s.cfg", name);
+	t_write_file(path, lines, strlen(lines));
+}
+
+/* TASK203: "optimize speed" keeps the B side and what is shown, and puts them back; no tuning cvar is written */
+TEST(rtpreset_the_b_side_comes_back)
+{
+	const rtpreset_state_t none = { 0 };
 	const int n = VidRules_PresetNum();
-	char before[32][64];
+	char before[32][64], spec[2048];
 	rtpreset_state_t st;
-	const char *spec;
 
 	FreshTable(1);
 	Cvar_Get("r_rt_ab", "", 0);
@@ -503,39 +502,34 @@ TEST(rtpreset_publish_set_writes_no_tuning_cvar)
 	{
 		snprintf(before[i], sizeof(before[i]), "%s", Cvar_VariableString(VidRules_PresetCvar(i, NULL)));
 	}
-
-	RTPreset_GetState(&st);
-	T_EQ_INT(RTPreset_PublishSet("optimize", names, vals, 2), 1);
-	T_EQ_STR(RTPreset_Side(), "B: preset optimize");
-	spec = Cvar_VariableString("r_rt_ab");
-	T_CHECK(strstr(spec, "r_rt_ao=0;") != NULL);
-	T_CHECK(strstr(spec, "r_metalfx_scale=0.5;") != NULL);
+	WriteSet("two", "set r_rt_ao \"0\"\nset r_metalfx_scale \"0.5\"\n");
+	T_EQ_INT(RTPreset_LoadAB("two"), 1);
+	RTPreset_AB();
+	Q_strlcpy(spec, Cvar_VariableString("r_rt_ab"), sizeof(spec));
+	T_CHECK(strstr(spec, "r_rt_ao=0;") && strstr(spec, "r_metalfx_scale=0.5;"));
 	T_CHECK(strstr(spec, "r_rt_ao_range=512;") != NULL);   /* the other rows: A's values */
 
-	/* refused: a cvar that is no row, a value with a separator, a name that may not name a file */
-	T_EQ_INT(RTPreset_PublishSet("optimize", bad_names, vals, 1), 0);
-	T_EQ_INT(RTPreset_PublishSet("optimize", names, bad_vals, 1), 0);
-	T_EQ_INT(RTPreset_PublishSet("../x", names, vals, 2), 0);
-	T_CHECK(strstr(Cvar_VariableString("r_rt_ab"), "r_rt_ao=0;") != NULL);   /* a refusal leaves B as it was */
-
-	RTPreset_SetState(&st);
+	RTPreset_GetState(&st);
+	RTPreset_SetState(&none);
 	T_EQ_STR(RTPreset_Side(), "A: your settings");
 	T_EQ_STR(Cvar_VariableString("r_rt_ab"), "");
+	RTPreset_SetState(&st);
+	T_EQ_STR(RTPreset_Side(), "B: preset two");
+	T_EQ_STR(Cvar_VariableString("r_rt_ab"), spec);
 	for (int i = 0; i < n; i++)
 	{
 		T_EQ_STR(Cvar_VariableString(VidRules_PresetCvar(i, NULL)), before[i]);
 	}
+	RTPreset_SetState(&none);
 	Restore();
 }
 
 /* FIX454: a value that a server wrote into a row's cvar is not on the B side, which is a cvar with no server's
-   mark: neither of a preset without a line for it nor of a published set. The row has its default there. So it is for
+   mark, where the preset has no line for it. The row has its default there. So it is for
    a value of the game that runs here (FIX455): add queues the text of one or the other. */
 static void
 BSideWithout(void (*add)(const char *text))
 {
-	static const char *const names[] = { "r_metalfx_scale" };
-	static const char *const vals[] = { "0.5" };
 	const char *spec;
 
 	FreshTable(1);
@@ -546,7 +540,9 @@ BSideWithout(void (*add)(const char *text))
 	Cbuf_Execute();
 	RTP_REQUIRE(Cvar_ServerWrote("r_rt_ao_range") && !Cvar_ServerWrote("r_rt_ao"));
 
-	T_EQ_INT(RTPreset_PublishSet("optimize", names, vals, 1), 1);
+	WriteSet("one", "set r_metalfx_scale \"0.5\"\n");
+	T_EQ_INT(RTPreset_LoadAB("one"), 1);
+	RTPreset_AB();
 	spec = Cvar_VariableString("r_rt_ab");
 	T_CHECK(strstr(spec, "r_rt_ao_range=128;") != NULL);
 	T_CHECK(strstr(spec, "0.777") == NULL);
@@ -574,30 +570,6 @@ TEST(rtpreset_b_side_holds_no_servers_value)
 {
 	BSideWithout(Cbuf_AddServerText);
 	BSideWithout(Cbuf_AddGameText);
-}
-
-/* TASK203: a given set saved as a preset, through rt_preset save's name check */
-TEST(rtpreset_save_set)
-{
-	static const char *const names[] = { "r_rt_ao", "r_metalfx_scale" };
-	static const char *const vals[] = { "0", "0.34" };
-
-	FreshTable(1);
-	Cvar_Set("r_rt_ao", "1");
-	Cvar_Set("r_rt_ao_range", "256");
-	T_EQ_INT(RTPreset_SaveSet("../escape", names, vals, 2), 0);
-	T_CONSOLE_HAS("refused");
-	T_EQ_INT(RTPreset_SaveSet("optimized", names, vals, 2), 1);
-	T_EQ_STR(Cvar_VariableString("r_rt_ao"), "1");   /* saving writes no cvar */
-	T_EQ_INT(RTPreset_SaveSet("optimized", names, vals, 2), 2);   /* replaced, and said so */
-	T_CONSOLE_HAS("replaced optimized");
-
-	FreshTable(1);
-	T_EQ_INT(RTPreset_Load("optimized"), 1);
-	T_EQ_STR(Cvar_VariableString("r_rt_ao"), "0");
-	T_EQ_STR(Cvar_VariableString("r_metalfx_scale"), "0.34");
-	T_EQ_STR(Cvar_VariableString("r_rt_ao_range"), "256");
-	Restore();
 }
 
 /*
@@ -779,7 +751,7 @@ TEST(rtpreset_a_set_saved_while_lent_holds_the_own_values)
 
 /*
  * FIX541: a server's value over each setting that a set holds. The set has the lines that it has without a server, so it
- * holds the player's own value and no server's; and after a result that changes the setting, loading the set puts the own
+ * holds the player's own value and no server's; and after another set that changes the setting, loading the set puts the own
  * value in force, as the player's, and in config.cfg.
  */
 TEST(rtpreset_a_set_keeps_the_own_value_under_a_servers)
@@ -798,7 +770,7 @@ TEST(rtpreset_a_set_keeps_the_own_value_under_a_servers)
 
 		for (int i = 0; i < VidRules_PresetNum(); i++)
 		{
-			const char *const cv = VidRules_PresetCvar(i, NULL), *const result = "0.333";
+			const char *const cv = VidRules_PresetCvar(i, NULL);
 			const int fails = t_failures();
 			char own[RTPRESET_MAXVALUE];
 
@@ -810,7 +782,8 @@ TEST(rtpreset_a_set_keeps_the_own_value_under_a_servers)
 			T_EQ_STR(under, plain);
 			T_EQ_STR(Cvar_VariableString(cv), "0.777");	/* a save writes no setting */
 
-			T_EQ_INT(RTPreset_LoadSet("result", &cv, &result, 1), 1);
+			WriteSet("result", va("set %s \"0.333\"\n", cv));
+			T_EQ_INT(RTPreset_Load("result"), 1);
 			T_EQ_STR(Cvar_VariableString(cv), "0.333");
 			T_EQ_INT(RTPreset_Load("under"), 1);
 			T_EQ_STR(Cvar_VariableString(cv), own);
