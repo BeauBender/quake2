@@ -357,9 +357,9 @@ gate_quick="check-runbook-index.sh check-runbook-headings.sh check-runbook-dedup
 # gate_draws (TASK413): the checks that start a program which uses the graphics
 # chip. When one of them fails, or runs for long, the scheduler asks that chip
 # for a result before it goes on. The case "draws" of tests/check-gate-quick.sh
-# holds the list to the checks that link Metal; one that starts such a program
-# in another way (the game, a script that builds one) is added here by hand.
-gate_draws="check-gate-quick.sh check-ref-metal.sh check-upscale-metalfx.sh"
+# wants each check that links Metal here; one that uses the chip in another way
+# (VideoToolbox, the game, a script that builds one) is added by hand.
+gate_draws="check-gate-quick.sh check-ref-metal.sh check-upscale-metalfx.sh check-upscale-vt.sh"
 gate_first="check-gate-parallel.sh check-bounded-run.sh check-bench.sh check-ref-metal.sh check-metalfx-report.sh check-ios.sh check-scenario-parsers.sh check-unit-sanitizers.sh check-video-menu.sh check-identity-env.sh"
 
 # The harness checks a change cannot affect are left out (TASK227), as a

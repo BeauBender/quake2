@@ -10,8 +10,8 @@ command -v sv_run > /dev/null || {
 
 # rt_question <program> <file>: the program run, with its answer in <file> and
 # its errors in <file>.err. With no end in rt_ask_s seconds the graphics of this
-# Mac have stopped: <program>.stopped is made, and the status is 1, as for any
-# other failure. The driver can hold such a program where not even KILL ends it.
+# Mac have stopped: <program>.stopped is made, and the status is 2; any other
+# failure is 1. The driver can hold such a program where not even KILL ends it.
 # Then the supervisor gives it up 4 s later with 126, and nobody else waits for
 # it: it writes to files, since the reader of a pipe would wait for its end.
 # 45 s: a busy GPU answers late, and a wrong "stopped" costs a restart; it is
@@ -22,7 +22,11 @@ rt_question() {
 	sv_run --timeout "$rt_ask_s" --grace 2 --after-kill 2 --name graphics -- "$1" > "$2" 2> "$2.err" || _rq=$?
 	case $_rq in
 		0) return 0 ;;
-		124 | 126) : > "$1.stopped" ;;
+		124 | 126)
+			# (not ":", whose failed redirection ends dash)
+			true > "$1.stopped" || echo "rt-device.sh: the graphics chip gave no answer, and the file that says so cannot be made" >&2
+			return 2
+			;;
 	esac
 	return 1
 }

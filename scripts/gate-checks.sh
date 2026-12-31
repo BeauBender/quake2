@@ -179,7 +179,9 @@ gate_last() {
 # the wait at once; only the look at this script's parent waits for it.
 gate_ask() {
 	_gpolls=0
-	rt_question "$_gask" "$_gd/ask" || [ ! -e "$_gask.stopped" ] || {
+	_gaq=0
+	rt_question "$_gask" "$_gd/ask" || _gaq=$?
+	[ "$_gaq" -ne 2 ] || {
 		echo "$me: ${1:-}the graphics chip gives no answer; ending every check"
 		exit 1
 	}

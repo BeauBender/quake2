@@ -16,6 +16,8 @@ result, and with no answer it ends red, starts nothing more, and says what to do
   ([record 0016](../decisions/0016-harness-supervision.md)): TERM at 45 s, KILL 2 s later, and 2 s after that the
   supervisor ends with 126 and leaves the program behind. So the question ends within 49 s. Its output goes to files:
   whoever reads a pipe waits until each program that holds it has ended.
+- **A full disk.** Where the file that says "stopped" cannot be made, a line says so, and the status of the question
+  still ends the run; only the message at the gate's end is then missing.
 - **Read from a status.** 124 (the bound) and 126 (KILL did not end it) mean "stopped". Any other failure does not: no
   compiler, a crash, a chip that reports an error. Before the first check these end the gate with the message they had
   before. Later ones change nothing.
@@ -47,27 +49,42 @@ Found by reading, at commit 40975c151:
 | `scripts/test.sh` | `tests/metal/rt_device.m` | 45 s, new here |
 | `tests/check-ref-metal.sh` | `rmb_cs_probe.m`, `rmb_light_probe.m` and `rmb_look_probe.m` in `tests/metal/`, and their mutants | none |
 | `tests/check-upscale-metalfx.sh` | `tests/metal/upscale_metalfx_test.m`, with `src/client/cl_upscale_metalfx.m` | 120 s, by SIGALRM |
+| `tests/check-upscale-vt.sh` | `tests/metal/upscale_vt_test.m`, with `src/client/cl_upscale_vt.m` | 120 s, by SIGALRM |
 | `tests/check-gate-quick.sh` | `tests/metal/rt_device.m` itself, in one row of the case `rhdr` | 45 s, new here |
 
-`make test` links no Metal. The three checks are the list `gate_draws` in `scripts/test.sh`. The case `draws` of
-`tests/check-gate-quick.sh` is red when that list is not equal to the checks that have `-framework Metal` on a line that
-is no comment. It does not see a check that starts a program which draws in another way: the game itself, or a script
-that builds such a program. No check of today was found to do that; a new one is added to the list by hand.
+`tests/check-upscale-vt.sh` links no Metal. On real hardware its default run starts a session of VideoToolbox with
+buffers that Metal can use; on a virtual Mac it leaves that out. Whether VideoToolbox uses the graphics chip there was
+not looked into: the check is on the list to be safe, which costs a question only when it fails or runs for long.
+
+`make test` links no Metal. The four checks are the list `gate_draws` in `scripts/test.sh`. The case `draws` of
+`tests/check-gate-quick.sh` is red when a check that has `-framework Metal` on a line that is no comment is not on that
+list, or when a name on it is no check. It does not see a check that uses the chip in another way: through another
+framework, the game itself, or a script that builds such a program. Such a check is added to the list by hand.
 
 ## The tests
 
 The cases `draws` and `rgone` in `tests/check-gate-quick.sh` run the real `scripts/test.sh` and scheduler in a scratch
-tree, with a stand-in for the program and the bound cut to 2 s, so `rgone` does not use the real graphics. A row that
-does not end inside 60 s fails; the program and the temporary files have to be gone at its end.
+tree, with a stand-in for the program, so `rgone` does not use the real graphics. The bound is cut to 2 s where no
+answer is to come, and to 10 s where one is, so that a busy Mac does not make an answer late. A row that does not end
+inside 60 s fails; the program and the temporary files have to be gone at its end. A stand-in that nothing stops ends by
+itself after 90 s (15 s in the mutants), and the last look at all of them comes after the mutants.
 
 - `hangs`, `deaf`: no answer at the first question; `deaf` also ignores each signal that can be ignored.
 - `stuck`: the supervisor's 126. A program that KILL does not end cannot be staged, so the status is put in its place;
   that the program writes to files is read in the other rows.
+- `nofile`: no answer, and the file that says "stopped" cannot be made.
 - `fails`, `runs`: one answer and then none, after a check that draws has failed, and while one runs.
+- `stops`: SIGTERM to the gate while a later question is out, to a program that ignores it: status 143, no word of the
+  graphics, and the program is ended with the gate and not at its bound (30 s there).
 - `nodevice`, `nosource`, `other`, `breaks`: no device; a program that does not compile; a check that fails for another
   reason on a chip that answers; a later question that fails. None of these says that the graphics have stopped.
 
 `tests/check-text-only.sh` shows that the short check does not ask. The mutants are named `gone-*` and `draws-*`.
+
+The row `real` of the case `rhdr` runs the real program, so on a hosted runner it now needs that runner's virtual
+graphics to fill a buffer. This is not seen yet. A red row there, with the program's own words `the GPU did not fill a
+buffer` or with the message above, means that such a runner cannot answer the question as it is asked, and that the row
+needs another answer there. It says nothing about the gate on a Mac, and CI itself does not ask.
 
 ## Measured
 
@@ -80,5 +97,7 @@ the new cases add to `tests/check-gate-quick.sh`.
   somewhat more, and the end of the checks and of the question come on top.
 - CI (`scripts/ci-checks.sh`) and `scripts/lane-checks.sh` start the scheduler without `scripts/test.sh`: there nothing
   is asked, as before. A hosted runner is thrown away after its job.
+- Nothing is remembered from one gate to the next. On a Mac whose graphics have stopped, each further gate asks again
+  and can leave one more program behind that nothing ends, until the restart.
 - A check that KILL had to end leaves its scratch folder behind.
 - What makes the graphics stop is not known, and nothing here changes it.
