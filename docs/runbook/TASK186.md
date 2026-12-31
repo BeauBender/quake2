@@ -1,8 +1,13 @@
 # What a 3dfx picture of Quake II looks like, and what Retro took from it (TASK186)
 
 Card: TASK186 (#533), row PM4 of [the plan](../plans/presentation-modes.md), sections 5 and 6. Step 1 gathered
-the references and compared trait by trait; step 2 changed the Retro pass and its textures. The Retro menu item
-stays greyed until the owner accepts the look.
+the references and compared trait by trait; step 2 changed the Retro pass and its textures; step 3 put the status
+bar, the console and the menus through it and made Retro a choice of the menu.
+
+**The owner's decision, 2026-12-30.** The look is accepted as in the pictures, the Voodoo3 stays the default, and the
+status bar and the console get the same brightness and the same smoothing, since on the boards both went through frame
+buffer, filter and gamma table. It was given in the conversation, on the pictures of `step2/` (see "Frames"), and not
+in the tuning harness that the plan names. It reverses the plan's call P6 and ends "awaiting review" of its call P9.
 
 ## The answer in short
 
@@ -13,8 +18,12 @@ stays greyed until the owner accepts the look.
   The second leaves horizontal lines, which an article reports of that board and the one capture named Voodoo2 does
   not show.
 - Texture sides are powers of two, rounded down and at most 256, as id's renderer uploaded them, and `vid_gamma`
-  is in the pass's curve in place of the textures.
-- Not changed: the HUD and the console, the stretch to a large window, the 8-bit palette, and 16-bit blends.
+  is in the curve in place of the textures.
+- The status bar, the console, the menus and videos go through the 16-bit colours, the filter and the curve too, in
+  one more pass at the end of the frame. The red cross of the status bar is 127 of 255, as in the captures of both
+  boards; it was 103.
+- Retro is a choice of "ray tracing..." in the video menu, on every device.
+- Not changed: the stretch to a large window, the 8-bit palette, and 16-bit blends.
 
 ## The references
 
@@ -96,8 +105,6 @@ rows less odd rows" takes each pixel against the mean of the one above and the o
 - In this map one of 129 wall textures and all 58 skins have a side that is no power of two. The
   banner's 260 x 195 is 256 x 128 (130 x 98 before), the rocket launcher's 252 x 194 is 128 x 128 (252 x 194
   before), so that weapon looks softer, as id's sizes make it.
-- In the player set-up menu the pass runs over the box of the model too, so its grey is lighter than in stock
-  (more so at a high `vid_gamma`). It did so before with a curve set.
 
 ## The traits
 
@@ -109,7 +116,7 @@ is a number of the next two sections.
 | Colour depth | 24 bits in the pixel pipeline, 16 bits (565) in the frame buffer (SST-1, "Color Dithering Operations") | `rm_retro_quant` (`rm_shaders.metal`), RGB565 at the view's end | matches for the 3D view |
 | Dither pattern | 4 x 4 ordered on Voodoo Graphics and Voodoo2 (fbzMode bit 11; Glide sets `GR_DITHER_4x4` when it opens). For the Voodoo3, Glide 2 sets 4 x 4 and Glide 3 sets 2 x 2 for the same request (`glide2x/h3/glide/src/gglide.c:1606`, `glide3x/h3/glide3/src/gglide.c:1990`). 3dfx's texture tool holds the 4 x 4 matrix 0 8 2 10, 12 4 14 6, 3 11 1 9, 15 7 13 5 (`swlibs/texus/lib/quantize.c:29`) | `mtl_retro_bayer` (`common/mtl_retro_math.h`), the same matrix | matches in mode; unclear for the frame buffer's own matrix and rounding, which the specifications do not print |
 | Banding | with filter and gamma, no dither pattern is seen in the walls and the sky of the Voodoo3 file, and none in those of the Voodoo2 file; the 22-bit article reports horizontal lines of the Voodoo2's filter | the filter is on; `r_retro_filter 0` shows the pattern, 2 leaves horizontal lines | matches for the Voodoo3 since item 2; for the Voodoo2 differs from the capture, agrees with the article's text |
-| Where 565 applies | each write to the frame buffer, so blends, the HUD and the console too; blending takes the dither off the stored colour first (fbzMode bit 19, on by default in Glide 2) | once, at the end of the 3D view; blends run at 8 bits; the 2D layer is stock (plan call P6) | differs, not changed (items 3 and 8) |
+| Where 565 applies | each write to the frame buffer, so blends, the HUD and the console too; blending takes the dither off the stored colour first (fbzMode bit 19, on by default in Glide 2) | once for each pixel, at the end of the 3D view or, where the 2D layer drew, at the end of the frame; blends run at 8 bits | differs, not changed (item 8) |
 | Opaque textures | 8-bit indices into one shared palette of 24-bit colours: `gl_ext_palettedtexture` is 1 by default (`gl_rmain.c:1023`), the MiniGL lists the extension (the HOWTO above), and `gl_image.c:933` maps each texel, after the intensity scale and for each mip level, through `pics/16to8.dat` | `R_Upload32` (`rm_image.c`), RGB565 with a dither | differs by the sources, not changed (item 6); the captures do not show it apart from the filter's own speckle |
 | Textures with alpha | asked for as 4 components (`gl_image.c:42`); the format is the MiniGL's choice | ARGB4444 with a dither | unclear |
 | Dither at upload | id's renderer has none | 4 x 4 | differs for opaque textures, not changed (item 6); unclear with alpha |
@@ -120,10 +127,10 @@ is a number of the next two sections.
 | Lightmap pass | Voodoo2: one pass through `GL_SGIS_multitexture` (the HOWTO above, `gl_rsurf.c:1219`); one texture unit: a second pass that multiplies (`gl_rsurf.c:348`), so 565 and dither twice | one pass | matches for Voodoo2 and Voodoo3; differs for Voodoo Graphics, not changed (item 8) |
 | Intensity and overbright | `intensity` 2, clamped at upload, lightmap modulates | `gl1_intensity` 2, the same | matches: stock is within 4 of the TNT's 16-bit wall colours |
 | Gamma | a table behind the frame buffer, exponent 1/g: Glide's default is 1.7 on Voodoo Graphics (`glide2x/sst1/glide/src/gsst.c:912`), 1.3 on Voodoo2 and Voodoo3 (`glide2x/cvg/init/gamma.c:46`, `glide2x/h3/glide/src/gsst.c`). `ref_gl` asks for 1.6 at `vid_gamma 1` through an environment variable (`gl_rmain.c:1412`); both captures have 1.3 | `r_retro_gamma` 0 none, 1 1/1.15, 2 1/1.3 (default) | matches Voodoo2 and Voodoo3 since item 1; 1 has no source; unclear for Voodoo Graphics |
-| `vid_gamma` | not applied to textures on these boards (`gl_image.c:1519`) | in the pass's curve (`mtl_retro_expo`), not in textures, lightmaps and colours of the 3D view | matches since item 7 in the textures; the slider's own scale is this game's, not that of 3dfx's variable |
+| `vid_gamma` | not applied to textures on these boards (`gl_image.c:1519`) | in the curve (`mtl_retro_expo`), not in textures, lightmaps and colours | matches since item 7 in the textures; the slider's own scale is this game's, not that of 3dfx's variable |
 | Output filter | Glide's 24-bit video set-up turns it on with a threshold for each channel: 8/4/8 on Voodoo Graphics and Voodoo2 (`glide2x/sst1/init/initvg/video.c:605`, `glide2x/cvg/init/video.c:489`), 16/8/16 on Voodoo3. A channel of a neighbour that differs by more is replaced by the pixel's own (Banshee, `vidMaxRgbDelta`). Banshee and Voodoo3: 2 x 2 box or 4 x 1; Glide 3 takes 2 x 2 below 1024 pixels of width (`glide3x/h3/minihwc/minihwc.c:3445`), Glide 2 takes 4 x 1 | `mtl_retro_filter` (`common/mtl_retro_math.h`): `r_retro_filter` 1 (default) 2 x 2 with 16/8/16, 2 4 x 1 with 8/4/8 | matches for the Voodoo3 since item 2; for the Voodoo2 differs from the capture, agrees with the article's text, and its kernel is unclear; unclear for Voodoo Graphics |
 | Resolution and scaling | 640 x 480 and up, straight to a monitor | 480 lines, then a bilinear stretch | the stretch has no counterpart, not changed (item 4); unclear how a monitor looked |
-| HUD and console | behind the same filter and gamma, so brighter | stock | differs, by plan call P6, not changed (item 3) |
+| HUD and console | behind the same filter and gamma, so brighter: the red of the health cross is 127/31/4 in both captures and 109/18/0 in the TNT's, which has no table | through the dither, the filter and the curve, at the window's own pixels; the pictures keep their own texels | matches since item 3; the pictures are not stored in 16 bits as a board's were, so that small text stays readable |
 | Particles | the MiniGL lists no `GL_EXT_point_parameters`, so triangles with an 8 x 8 texture | round points of ref_metal | differs by the sources, not changed (item 8); not seen in a reference |
 | Water and sky | in the references the sky is filtered as the walls are; water is in none | the warp of gl1; `r_water_ripple` read as 0 | sky matches; water unclear |
 | Polygon edges | hard steps in both captures | hard steps, with the filter too | matches since item 2 |
@@ -144,17 +151,85 @@ they were, and there is no new cvar and no asset.
    Voodoo2's specification has a bit for the filter and its thresholds and no kernel, and the choice follows the
    Banshee's text on its 4 x 1, which stops at the right edge. A filter that averages along a row alone leaves the
    lines the article reports; the capture named Voodoo2 speaks against it.
+3. **The 2D layer goes through the pass.** See the next section.
 5. **Texture sides and resampling as id's.** `mtl_retro_side`, `mtl_retro_resample`. This replaces the halving.
-7. **`vid_gamma` in the curve.** The renderer has a gamma table for the 2D layer and one for the 3D view, which is
-   straight under Retro. In the other presentations the two are the same table.
+7. **`vid_gamma` in the curve.** Under Retro the renderer's one gamma table is straight, and the exponent of the
+   frame's last pass has the slider.
 
 An archived cvar is saved with its default too, so a configuration of an earlier build has `r_retro_filter 0` and
 `r_retro_gamma 0` in it, and keeps the old look until `reset r_retro_filter` and `reset r_retro_gamma`. The two
 cases, a value left alone and a 0 that was chosen, cannot be told apart in the file, so nothing converts them.
 
+## The 2D layer
+
+**What is drawn, and where.** All of it goes through the renderer API's 2D calls into the same target as the view, in
+the order of the client: the view, the screen's flash, then the cross-hair, the status bar, centre prints, the net
+graph, then the console, the menu with its dimming, and the loading picture. Between frames, a video is one 2D picture
+over the whole window. The player model of the set-up menu is a small 3D view drawn over the menu.
+
+**How it is done.** A Retro frame is drawn into a target of its own (`retro_frame`, `rmb_encode.m`).
+
+- A view is finished at its end as before, at its own size: quantized with the dither, through the filter. It has no
+  curve any more, and its pixels are marked with an alpha of 0. Whatever the 2D layer draws over a pixel leaves an
+  alpha above 0.
+- The frame's last pass (`rm_fragment_retro_end`) reads that target and writes the one that is shown. A marked pixel
+  keeps its bytes. Any other is quantized with the dither of its place in the window and goes through the filter. Then
+  the curve, with `vid_gamma` in it, is over all of them.
+- That is one render pass more in a frame, whatever the 2D layer draws, and one target of the window's size.
+
+**What follows from it.**
+
+- The brightness does not jump: view, console and menu have one curve, and a pixel of the view is the same with a menu
+  open beside it (measured below). A dimmed view is a mix of the finished view and black, dithered again.
+- `vid_gamma` acts once. The 2D pictures are uploaded with the straight table too.
+- Menus and videos are treated as the status bar, because a board had one frame buffer. To leave the menus out would
+  give two brightnesses side by side on one screen.
+- `r_2d_brightness` acts on the 2D layer before the dither, with the value it had.
+- In a window of more than 480 lines the view is stretched before the curve and no longer after it. That changes
+  the accepted picture by a level or two (measured below).
+- A screen shot has the finished picture. If the last pass cannot be made, the frame is drawn as in stock: no Retro
+  colours and no curve, but a picture.
+
+**Measured** on this ticket's build VM, one savegame-free start of `base1`, paused, `vid_gamma 1`, the build of
+`894b918e2` against that of `4bc96ffc7`, pixels that differ of all, with the largest and the mean difference of a channel:
+
+| What is on the screen | 640 x 480 | 1280 x 960 | 2560 x 1440 |
+| --- | --- | --- | --- |
+| the view and the status bar | 4,718 (179, 0.40) | 890,019 (43, 1.14) | 2,157,906 (38, 1.03) |
+| the console, half open | 157,822 (187, 8.91) | 1,047,612 (188, 9.20) | 2,882,896 (186, 9.17) |
+| the main menu | 301,508 (98, 5.40) | 1,207,183 (51, 5.37) | 3,598,706 (40, 5.87) |
+| the video menu | 17,823 (40, 1.27) | 500,044 (171, 1.69) | 1,311,834 (189, 1.98) |
+| the player set-up menu | 281,743 (209, 4.76) | 1,131,136 (206, 4.98) | 3,294,725 (202, 5.08) |
+
+The view of these frames differs at 640 x 480 in no pixel that the 2D layer did not draw. Above 480 lines it differs by
+the place of the stretch: at 1280 x 960 62.1 % of its values are the same, 33.0 % one level and 4.8 % two levels away, 7 at the most; at 2560 x 1440 70.8 %, 26.9 % and 2.2 %, 8 at the most.
+
+With the same build, the part of the view under an open console, against the same part with the console closed, before
+and after: 0 pixels differ at each of the three sizes.
+
+**Text.** Looked at on screen shots with the game's own scales: at 1280 x 960 the console, the status bar, the main
+menu, the video menu and the set-up menu, at 2560 x 1440 the console, the status bar and the video menu. All of their
+text can be read, and the letters keep their edges.
+
+## The menu
+
+"ray tracing..." has Retro before "off". It writes `r_presentation 2`, says that the renderer restarts as the page is
+left, and leaves the player's switches. Its line is "the game as a 3dfx card of 1999 drew it". It asks for no ray
+tracing and no scaler, so it is there on every platform. On a device that traces no rays the whole row was grey; now
+Retro and "off" can be chosen there, and "effects", "some effects" and "all light" are "(n/a)" with "this device traces
+no rays".
+
+What Retro takes over is grey as before, "Retro does this itself": the switches of the page "Ray tracing", the scaler
+and its scale; HDR says "Retro is a 16-bit SDR look".
+
+- **Presets.** None has Retro, so the page reads Custom with it. A preset ends Retro with one restart and keeps it as
+  the player's own; "go back to" brings it back. Retro chosen over a preset reads Custom, and "go back to" is the preset.
+- **Saved sets and the comparison of A and B** have no line for the look: they leave Retro on, and a set saved under
+  Retro loads under another look.
+- **"measure speed"** draws its own look, with a restart before and after it, as it does under "all light".
+
 ## What was not changed
 
-3. **The HUD and the console** stay outside the pass: plan call P6 keeps them stock, and reversing it is the owner's.
 4. **The stretch to a large window** stays bilinear: no reference says what is right.
 6. **Opaque textures** stay RGB565 with a dither and not indices into the palette: the captures do not show the
    difference, and it needs the mip levels made on the CPU.
@@ -170,9 +245,16 @@ cases, a value left alone and a 0 that was chosen, cannot be told apart in the f
   and without the rounding down, against the four texels that id's code reads.
 - `tests/unit/test_rm_image.c`: what reaches the upload of a skin, a wall and a 2D picture at `vid_gamma 1.6`, in stock
   and under Retro; the resampling before the intensity; ARGB4444 for an image with one texel that has alpha.
-- `tests/check-ref-metal.sh`: the shader's lines that place the taps and pass each channel its threshold, and the
-  renderer's lines that give the pass and the 2D layer `vid_gamma` and the two cvars their defaults, with a mutant
-  for each row of the table there. No test reads the shader's pixels back; the tables above do that for one view.
+- `tests/check-ref-metal.sh`: the shader's lines that place the taps and pass each channel its threshold, those of
+  the frame's last pass, and the renderer's lines that give each pass its board, the last one its exponent and the two
+  cvars their defaults, with a mutant for each row of the table there: `rmb_gbuf_set_retro`, `rmb_retro_pass` and
+  `rmb_retro_pass_view` are among them (AR-1 of the architecture review).
+- `tests/metal/rmb_retro_probe.m`, run there on the GPU with no window: a 2D layer alone, a view alone, both, a
+  dimmed view, a stock frame after a Retro one, and a read inside a frame, for no filter and both boards, with display
+  sync on and off, byte for byte against `common/mtl_retro_math.h` on the CPU. Four mutants: no exponent, a read
+  without the last pass, a view quantized twice, a view filtered twice.
+- `tests/unit/test_vidrules.c`, `tests/unit/test_rtpreset.c`, `tests/menu/videomenu_test.c`: the menu's rules and the
+  row by key, the presets, "go back to" and the saved sets with Retro, with and without ray tracing.
 
 ## Pins
 
@@ -186,6 +268,13 @@ on this Mac, which traces no rays and has no temporal MetalFX scaler, and compar
   The frames are the same bytes: `score=0 max=0 bad=0`.
 - `retro` is the same bytes too: it has the filter and the curve off, `vid_gamma` at 1 and no models, and no
   wall in its frames changed its size. `retro-filter` differs in 23 of 23 frames, as it should (`max=142`).
+- Step 3, the build of `894b918e2` against that of `8cd57bb80`, by the same method: the 19 scenarios are the same bytes
+  again, 23 frames each and 3 of `cinematic`. `retro` and `retro-filter`, at 640 x 480, and `retro-filter`, at
+  1280 x 960, differ in each frame, and only in the status bar at the bottom (largest difference 8, 18 and 23): with no
+  curve the view is the same bytes as before at both sizes.
+- New are `retro-gamma` (the default look with `vid_gamma 1.4`, to be recorded at 640 x 480 and in a taller window),
+  `retro-voodoo2` (the other filter and the other curve) and `retro-hud2d` (status bar, cross-hair and console text).
+  Each records on this Mac at 640 x 480 and 1280 x 960.
 - The other 55 are refused by both builds: this Mac lacks ray tracing or the temporal scaler, and the data here has
   no MD5 models. The 1021 frames that those runs left, with the missing feature read as off, are the same bytes as
   well. **Not shown here: `r_presentation` 1 and 3 on a device that traces rays.** By reading, their code reads the
@@ -205,16 +294,14 @@ Retro before, and Retro with both boards, at 640 x 480 and 1280 x 960, and four 
   them, so it agrees with the article and not with the picture. The picture may hold another filter: the article names
   one program for its captures, which redoes the filter in software with a DLL made for the Voodoo3's. That is not
   shown.
-- Whether the HUD and the console belong to the look (item 3), and how the 480 lines are enlarged (item 4).
+- How the 480 lines are enlarged (item 4).
 - Captures, if a board is at hand. Each settles one unclear trait: Quake II on a Voodoo Graphics from its VGA output
   at 640 x 480, `base1` at the courtyard (gamma, filter kernel, two passes); any board's VGA output beside a
   frame buffer grab of the same moment (filter kernel, what a monitor showed); a plain grey ramp in Glide
   read back from the frame buffer (the dither matrix and rounding); an explosion and water on a Voodoo2.
-- The verdict on the look, in the tuning harness, after the changes.
 
 ## What is left
 
-The owner's verdict in the tuning harness; then the `retro` pins and the menu item. The pin scenarios to come: the
-defaults with a `vid_gamma` other than 1, curve 1 of `r_retro_gamma`, and the Voodoo2's filter. No scenario has any
-of the three now. The cost of the filter being on by default is that of two passes in place of one
-([TASK201](TASK201.md) has both measured on the plain box); the three comparisons a channel are not timed.
+The cost of the filter being on by default is that of two passes in place of one ([TASK201](TASK201.md) has both
+measured on the plain box); the three comparisons a channel are not timed, nor is the pass at the end of the frame.
+`MTL_RETRO_TIME` prints both. No device has shown Retro with the 2D layer in it: the runs here are of a virtual Mac.

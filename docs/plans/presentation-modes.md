@@ -14,8 +14,9 @@ and TASK175 (visionOS, #477).
 Status: mostly built. Section 7's rows were filed as TASK183 to TASK193 (#530 to #540).
 Merged: PM1 to PM3 (TASK183 to TASK185) and PM5 to PM9 (TASK187 to TASK191). PM11 (TASK193,
 #540): the owner accepted the RT-primary look on 2026-12-19 and its menu item can be chosen;
-[its runbook](../runbook/TASK193.md) says what is left. Open: PM4, the Retro frames for the
-owner (TASK186, #533); PM10, the optional cost on modest hardware (TASK192, #539). This
+[its runbook](../runbook/TASK193.md) says what is left. PM4 (TASK186, #533): the owner accepted the
+Retro look on 2026-12-30, and its menu item can be chosen
+([its runbook](../runbook/TASK186.md)). Open: PM10, the optional cost on modest hardware (TASK192, #539). This
 document itself changes no engine code, no pin and no default.
 
 Every cost below is either a number measured on the M6 (Apple GPU family 9,
@@ -41,9 +42,9 @@ model with no lightmap on the visible surfaces does, and that is a
 different presentation, not a new default.
 
 A **presentation** is a named set of choices about how the 3D view is lit
-and finished. It never touches the 2D layer, the HUD, the console,
-cinematics, gameplay, the network protocol, savegames, the game module or
-the renderer API (`API_VERSION 8`).
+and finished. It never touches gameplay, the network protocol, savegames,
+the game module or the renderer API (`API_VERSION 8`), nor, but for Retro
+(call P6), the 2D layer: the HUD, the console, the menus and cinematics.
 
 ## 2. The modes and how each is selected
 
@@ -85,7 +86,7 @@ overrides.
 | `r_metalfx` | user's | user's | off (a temporal scaler would smear the dither) | the temporal scaler where the output is above the internal size (section 4.4) |
 | `gl_texturemode` | user's | user's | the retro filter (section 5.2) | user's |
 | the lightmap on world surfaces | on | on | on | off at the visible surface; read at the bounce's hit (section 4.1) |
-| 2D, HUD, console, cinematics | stock | stock | stock (INFORM P6) | stock |
+| 2D, HUD, console, cinematics | stock | stock | drawn as in stock, then through the 16-bit colours, the output filter and the curve with the rest of the frame (INFORM P6, reversed) | stock |
 
 ### 2.3 The menu
 
@@ -102,9 +103,10 @@ apply:
   rule above greys it where there is none);
 - RT-primary where MetalFX has no temporal scaler (visionOS, decision
   0011): "needs the MetalFX temporal scaler";
-- a mode the owner has not yet accepted from its frames: "awaiting review"
-  (INFORM P9), today Retro only (the RT-primary look was accepted on
-  2026-12-19, TASK193). The cvar still works from the console.
+- ~~a mode the owner has not yet accepted from its frames: "awaiting review"
+  (INFORM P9)~~ (none is left: the RT-primary look was accepted on
+  2026-12-19, TASK193, and the Retro look on 2026-12-30, TASK186). Retro
+  can be chosen on every device under `ref_metal`.
 
 A scaler list the renderer has not published yet (`r_metalfx_modes` empty
 or no mask) greys nothing. The graphics presets and the settings
@@ -294,12 +296,14 @@ The look of Quake II's OpenGL path on a 3dfx Voodoo-class board through
 were first taken from period descriptions of the hardware; TASK186 compared
 them with captures from a Voodoo3 and a Voodoo2 and with 3dfx's and id's
 sources ([its runbook](../runbook/TASK186.md)), and what follows is as
-changed by it. The owner judges the look from frames.
+changed by it. The owner accepted the look on 2026-12-30 from its frames.
 
 ### 5.1 A post-process pass
 
-One full-screen fragment pass over the 3D view, after the world and models
-and before the 2D layer:
+The 3D view is finished after the world and models and before the 2D layer,
+at its own size; one more full-screen pass at the end of the frame finishes
+the 2D layer and puts the curve over both (TASK186). So the brightness of the
+view does not depend on what is drawn over it, and the view is quantized once:
 
 - **16-bit colour**: each pixel quantized to RGB565 (5, 6 and 5 bits) with
   a 4 x 4 ordered (Bayer) dither, as the board dithered its 16-bit frame
@@ -308,9 +312,9 @@ and before the 2D layer:
   the pixel averaged with three neighbours, a channel left out where it
   differs by more than the board's threshold (`r_retro_filter`: the
   Voodoo3's, the Voodoo2's or none);
-- **gamma and colour response**: one curve, 1.3 by default as on both boards
-  (`r_retro_gamma`), with `vid_gamma` in it, which the 3D view's textures do
-  not have here;
+- **gamma and colour response**: one curve over the finished frame, 1.3 by
+  default as on both boards (`r_retro_gamma`), with `vid_gamma` in it, which
+  the textures do not have here;
 - **no fog**: Quake II drew none on that hardware (INFORM P7).
 
 ### 5.2 A texture-upload and sampling path
@@ -327,7 +331,8 @@ and before the 2D layer:
 - **a low-resolution 3D view**: the 3D frame at 480 lines and the window's
   aspect, enlarged to the view's rectangle with a bilinear blit
   (no MetalFX), through the internal-size target the scaler path already
-  makes. The 2D layer stays at the window size.
+  makes. The 2D layer stays at the window size, and its pictures keep their
+  own texels.
 
 Not reproduced: the 16-bit depth buffer's z-fighting, which changes what is
 visible rather than how it looks (INFORM P7).
@@ -357,7 +362,7 @@ Pro.
    whole undo.
 3. **Unsupported reads back `0`** with a report line (section 2.2), so a
    device never runs part of a mode.
-4. **Each mode has its own scenarios**, for example `retro-world.cfg`,
+4. **Each mode has its own scenarios**, for example `retro.cfg`,
    `retro-hud2d.cfg`, `rtprimary-world.cfg` and `rtprimary-dlights.cfg`,
    pinned against `ref_metal` itself at the commit where the owner accepts
    the look and compared at 0.02 after it (design section 5, item 2).
@@ -383,7 +388,7 @@ changed lines, M about 300 to 700, L about 700 to 1,000.
 | PM1 | `r_presentation`, the overlay of effective values, the report line, the menu item and its `vidrules.c` rule; modes 0 and 1 (stock and enhanced); `doc/040_cvarlist.md` | TASK60 | VM (mode 0, the greying) and M6 (mode 1) | M |
 | PM2 | Retro post-process: RGB565 quantize and the 4 x 4 dither, the output filter option, the gamma curve; retro scenarios | PM1 | VM | M |
 | PM3 | Retro upload and sampling: 16-bit texels with dither, the 256 cap, linear-mip-nearest, the 480-line 3D view and its blit | PM2 | VM | M |
-| PM4 | Retro frames for the owner through TASK173's contact sheet; the owner's choices applied, the pins recorded, the menu item ungreyed | PM3, TASK173 | M6 | S |
+| PM4 | Retro frames for the owner ~~through TASK173's contact sheet~~ (given and judged in the conversation on the pictures, 2026-12-30); the owner's choices applied, the pins recorded, the menu item ungreyed | PM3, TASK173 | M6 | S |
 | PM5 | RT-primary data: the entity-lump parser (bounds-tested as an asset loader, host tests on generated maps), the `SURF_LIGHT` emitters with their average colours, the sky colour; counts on `r_rt_stats 1`; no visual change | PM1, TASK53 | VM (parser, tests) and M6 (counts) | M |
 | PM6 | RT-primary direct light: the lightmap off at the visible surface, point and emissive lights with one shadow ray, lightstyles, RT3's dlights as a term, the exposure fit, the per-term debug views | PM5, TASK55, TASK59 | M6 | L |
 | PM7 | RT-primary sky and bounce: sky light, the sun, the bounce reading the lightmap at its hit; AO off under the mode | PM6, TASK56 | M6 | M |
@@ -449,10 +454,14 @@ this repository may not add. Options: Lambertian everywhere; a committed
 table of values by texture name (data, not assets). The call: Lambertian,
 the water reflections kept. Reverse: the optional table slice of section 7.
 
-**P6. Retro finishes the 3D view only.**
+**P6. ~~Retro finishes the 3D view only.~~ Reversed on 2026-12-30: Retro finishes the whole frame.**
 Context: the HUD and console are drawn crisp at large scales (high-resolution
 plan, P4). Options: the 3D view only; the 3D view and the 2D. The call: the
 3D view only. Reverse: the pass moves after the 2D layer.
+Reversed by the owner (TASK186): on the boards the status bar and the console
+went through the same frame buffer, filter and gamma table, and the captures
+show it. The 2D layer is still drawn crisp, at the window's own pixels and the
+player's scales; the frame's last pass finishes it.
 
 **P7. Retro draws no fog and no depth artefacts.**
 Context: Quake II drew no fog on that hardware, and the 16-bit depth
@@ -472,7 +481,8 @@ them.
 Context: the owner sees frames before a mode is offered in the menu, and a
 setting is never hidden. Options: hide it until accepted; grey it with a
 reason. The call: grey it, the cvar still working from the console.
-Reverse: the rule's reason is removed when the owner accepts.
+Reverse: the rule's reason is removed when the owner accepts. No mode is
+greyed by it since 2026-12-30, when the owner accepted Retro.
 
 **P10. RT-primary denoises with TASK59's filter, not MetalFX's denoised
 scaler.**

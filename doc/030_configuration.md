@@ -22,16 +22,19 @@ can add ray-traced effects, all off by default so
 the stock look is kept. "ray tracing..." of the video menu is the one
 choice: "off" is the light of 1997; "effects" adds shadows of the dynamic
 lights, sun, darker corners and water that mirrors the room; "all light"
-traces the light in place of the light maps. "off" and "effects" show in the
-next frame, with no `vid_restart`, unless "all light" or "Retro" is what runs. "all light"
-restarts the renderer when you leave the page, the way back from it or from "Retro" does so too,
-and the line of the row says so. The name of the row opens the page "Ray tracing", with a
+traces the light in place of the light maps. "Retro", the step before "off", traces nothing:
+it is the look of a 3dfx card (see "The look of a 3dfx card" below), and runs on
+every device. "off" and "effects" show in the
+next frame, with no `vid_restart`, unless "all light" or "Retro" is what runs. "all light" and "Retro"
+restart the renderer when you leave the page, the way back from them does so too,
+and the line of the row says so. On a device that traces no rays you can choose "Retro" and "off";
+the others are marked "(n/a)". The name of the row opens the page "Ray tracing", with a
 switch for each effect ("shadows", "sun", "ambient occlusion", "water
 reflections", "gun shadow"), the "denoiser", "AO rays", "AO size", "reflection
 source" and "accumulate". With only some of them on, the row says "some
 effects"; step past it to "off", "effects" or "all light", and "some
 effects" stays in the list until you quit, after a graphics preset too, and
-brings your own switches back. "all light" keeps them too. "amounts..." opens the page
+brings your own switches back. "all light" and "Retro" keep them too. "amounts..." opens the page
 "Ray tracing: amounts" with eight sliders: "sun height", "sun direction",
 "sun floor", "sun scale", "AO range", "AO minimum", "reflection amount" and
 "water ripple". The debug views, the comparison of two sets of values and
@@ -484,7 +487,7 @@ The new sound effects can be disabled with:
 ### Renderer
 
 The Metal renderer can be set to give a classic look and feel. The *Retro*
-look, `r_presentation 2` at the console and then `vid_restart`, does it in one step;
+look does it in one step (see "The look of a 3dfx card");
 the cvars below do it one by one.
 
 * `cl_lights`: Set to `0` to disable the dynamic lighting.
@@ -502,6 +505,23 @@ the cvars below do it one by one.
 * `gl3_colorlight`: When set to `0`, the lights and
   lightmaps are colorless (greyscale-only), like in the original soft
   renderer.
+
+### The look of a 3dfx card
+
+"Retro" draws the game about as a 3dfx card of 1999 did: 16-bit colours, that
+card's smoothing, and its brighter dark tones. Set it with "ray tracing..." of
+the video menu, or with `r_presentation 2` and `vid_restart` at the console.
+
+* The status bar, the console and the menus look as they did on such a card
+  too, brighter than in the other looks.
+* In a window of more than 480 lines the 3D view is drawn at 480 lines and
+  enlarged. Text and the status bar are not.
+* Ray tracing, MetalFX, HDR and the newer effects are off while it is on. The
+  menus show them grey, and your settings for them are kept.
+* A graphics preset ends it. "go back to" brings it back.
+* `r_retro_filter` sets the smoothing: `1` is that of a Voodoo3, `2` that of a
+  Voodoo2, `0` is none. `r_retro_gamma` sets the brightness: `2` is that of
+  the card, `0` is none. Both are for the console and show at once.
 
 ## Where the configuration and saves live on iPhone and iPad
 

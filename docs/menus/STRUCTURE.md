@@ -134,14 +134,16 @@ brings, not the server's.
 | off | the light of 1997 | `r_presentation 0`, the five switches 0 |
 | effects | shadows, sun, ambient occlusion and water on top of it; today "Enhanced" | `r_presentation 0`, those four 1 |
 | all light | traced light in place of the light maps; today "Ray traced" | `r_presentation 3` |
+| Retro | the look of a 3dfx card; it traces nothing, and is the step before "off" (TASK186) | `r_presentation 2` |
 | some effects | shown when the switches are neither. As built it stays in the list then, and brings the player's own mix back; "all light" keeps that mix too (TASK388) | `r_presentation 0`, the switches of the mix |
 
 "effects" can be written as switches because Enhanced is no more than that: its table reads four switches as 1
 (`src/client/refresh/metal/common/rm_pres_table.h`) and the renderer asks for it nowhere else. An old
 `r_presentation 1` still reads "effects". Two things follow. No switch is grey under "effects" any more: today a player
 who wants all but the sun has to find "Stock" first. And off, effects and each switch show in the next frame; only
-"all light" restarts the renderer, which reads `r_presentation` as it starts (`rm_main.c:748`). Retro is "awaiting
-review" in the menu (`vidrules.c:1315`), so it is not in the list yet; set at the console, the row reads "Retro".
+"all light" and Retro restart the renderer, which reads `r_presentation` as it starts (`RI_Init`, `rm_main.c`). Retro was
+"awaiting review" until the owner accepted it on 2026-12-30 (TASK186). It needs neither ray tracing nor a scaler, so it can
+be chosen on every device: on one that traces no rays the row is live, with Retro and off, and the others are "(n/a)".
 
 **What wins when they disagree:** the last thing touched.
 
@@ -527,7 +529,7 @@ be chosen, and its reason is the help line.
 
 | List | Not there | "(n/a)" when |
 |---|---|---|
-| ray tracing... | Retro, until its review | all light: no temporal scaler (`vidrules.c:1326`), "needs the MetalFX temporal scaler" |
+| ray tracing... | all light on Vision Pro | effects, some effects and all light: "this device traces no rays"; all light: no temporal scaler, "needs the MetalFX temporal scaler" (`VidRules_LightRule`) |
 | scaler | temporal, denoised on Vision Pro | the GPU lacks it: `VidRules_ScalerModeAvailable`, `vidrules.c:86` |
 | denoiser | - | MetalFX: the GPU has no denoised scaler. Today the whole row is grey then, so "off" cannot be chosen either |
 | all others | - | never: the code has no branch for a platform or a GPU in them |
@@ -606,7 +608,7 @@ info).
 | graphics preset | Video: graphics preset | both | never | aims at 30 fps; GPU speed measured |
 | go back to | Preset actions: restore my settings | both | nothing is kept: `vid_preset_saved` is empty, `videomenu.c:3245`; "no preset was chosen yet" | your values from before the preset |
 | measure speed | Preset actions: measure this device | both | `Optimize_SpeedRefusal`, `optimize.c:1220`; its reasons, as today | 15 s of a demo; the presets then fit |
-| ray tracing... | Video: ray tracing..., presentation | both | no ray tracing: `VidRules_RTItem`, `vidrules.c:767`; "this device traces no rays" | off, effects, or all light traced |
+| ray tracing... | Video: ray tracing..., presentation | both | - (TASK186: Retro and off need no ray tracing) | Retro, off, effects or all light traced |
 | HDR... | Renderer options: HDR | both | no headroom, or no reading: `VidRules_Hdr`, `vidrules.c:1678`; "this display has no HDR" | brighter than white, where it can |
 | MetalFX... | Video: renderer options... (dissolved) | both | no scaler: `HasAnyScaler`, `vidrules.c:130`; "this GPU has no MetalFX" | draws small, shows large |
 | fine textures... | Options: upscale textures; Preset actions: upscale textures... | both | never | sharper copies of the textures |

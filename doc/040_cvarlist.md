@@ -802,8 +802,9 @@ shows: "The picture beside the rows" in [`030_configuration.md`](030_configurati
   renderer computes its tables at its start, so it needs a `vid_restart`.
   The brightness slider in the video menu sets it: the Metal renderer
   restarts by itself when the page is left; under another renderer it applies
-  at once. Under the *Retro* presentation (`r_presentation 2`) the 3D view has it
-  in the curve of `r_retro_gamma` and not in its textures.
+  at once. Under the *Retro* presentation (`r_presentation 2`) the whole picture,
+  the status bar and the console too, has it in the curve of `r_retro_gamma`
+  and not in its textures.
 
 * **r_mode**: The video mode, by its number in `r_listmodes`; `-1` is
   `r_customwidth` x `r_customheight`, `-2` the size of the desktop. Read
@@ -1547,11 +1548,11 @@ again on its way to the screen, and the line does not say so.
   video menu: "off" and "effects" write `0` and the five switches
   (`r_rt_shadows`, `r_rt_sun`, `r_rt_ao` and `r_rt_water`, on for
   "effects", and `r_rt_gunshadow`, off in both), which show in the next frame unless
-  "all light" or "Retro" is what runs; "all light" writes `3`, and the renderer
-  restarts by itself when the page is left, as it does on the way back from "all light" or "Retro". With other switches the row
+  "all light" or "Retro" is what runs; "all light" writes `3` and "Retro" `2`, and the renderer
+  restarts by itself when the page is left, as it does on the way back from either. With other switches the row
   says "some effects", a choice that then stays in the list until you quit or choose "reset ray tracing", whatever sets the switches
-  after it, a graphics preset too, and brings those switches back; "all light" leaves them as you had them.
-  With `2` it says "Retro", which cannot be chosen there. An old `1` reads
+  after it, a graphics preset too, and brings those switches back; "all light" and "Retro" leave them as you had them.
+  An old `1` reads
   "effects", and the first switch that is moved in the menu writes it as
   `0` and the switches that it had on. The console, the log and this
   manual call the numbers *Stock*, *Enhanced*, *Retro* and *Ray traced*; the
@@ -1569,10 +1570,14 @@ again on its way to the screen, and the line does not say so.
   Voodoo-class board: after the world and the models, the 3D view is
   quantized to RGB565 (5, 6 and 5 bits) with a 4 x 4 ordered dither,
   through the output filter of a board (`r_retro_filter`) and one gamma
-  curve (`r_retro_gamma`); the 2D layer stays stock and
-  no fog is drawn. `vid_gamma` is a part of that curve here, not of the
-  textures, so the brightness slider acts on the 3D view as in the other
-  presentations and the 16-bit colours stay the same at each setting. The textures are uploaded as such a board stored
+  curve (`r_retro_gamma`), and
+  no fog is drawn. The status bar, the console, the menus and videos go
+  through the same colours, filter and curve, at the window's own pixels, as
+  the frame is finished: so they are as bright as the view, and the view
+  keeps its brightness when a menu or the console opens over it.
+  `vid_gamma` is a part of that curve here, not of the
+  textures, so the brightness slider acts on the picture as in the other
+  presentations and the 16-bit colours stay the same at each setting. The textures of the 3D view are uploaded as such a board stored
   them: opaque ones in RGB565, ones with alpha in ARGB4444, both
   dithered, in the usual 8-bit textures. The sides of walls, skins and
   sprites are powers of two, rounded down, and at most 256, resampled as
@@ -1588,9 +1593,9 @@ again on its way to the screen, and the line does not say so.
   `r_rt_shadows`, `r_rt_sun`, `r_rt_ao`, `r_rt_water`, `r_rt_gunshadow`
   and `r_metalfx`, and `r_pixel_dlights`, `r_particle_fade` and
   `r_water_ripple`, as `0` (no cvar is written, and the menu greys those rows, "Retro does this itself"), so no
-  ray-traced layer and no MetalFX scaler runs. The player model of the menu is quantized at the window's size, and the
-  filter and the curve act on the grey behind it too. The pictures
-  of the 2D layer are not changed. It needs no ray tracing and runs on
+  ray-traced layer and no MetalFX scaler runs. The player model of the menu is quantized at the window's size. The pictures
+  of the 2D layer keep their own size and colours until the frame is
+  finished, so small text stays readable. It needs no ray tracing and runs on
   every device. `3` is *Ray traced* (RT-primary), on a device that
   traces rays: the lightmap is off at the visible world surface, and in
   its place each lightmapped world pixel takes the direct light of the
@@ -1632,9 +1637,9 @@ again on its way to the screen, and the line does not say so.
   the default rows or fewer it says "temporal" while `r_metalfx` is
   yours; nor does it see `r_rt_direct_show`, which has no menu row.
   Models, the sky,
-  water, particles and the 2D layer stay stock. In the menu "ray tracing..." is
-  greyed "this device traces no rays" on a device without ray tracing, and
-  "all light" is marked `(n/a)`, "needs the MetalFX temporal scaler", on a
+  water, particles and the 2D layer stay stock. On a device without ray
+  tracing the menu's "ray tracing..." has "Retro" and "off"; what needs rays is marked `(n/a)`,
+  "this device traces no rays". "all light" is marked `(n/a)`, "needs the MetalFX temporal scaler", on a
   GPU without that scaler (`r_metalfx_modes`); a Vision Pro, which never has it, does not list it;
   the console sets each of them everywhere. The
   values are never renumbered. Read at start-up and at
@@ -1650,7 +1655,9 @@ again on its way to the screen, and the line does not say so.
 
 * **r_retro_filter**: The output filter of the Metal renderer's *Retro*
   presentation (`r_presentation 2`), which the 3dfx boards applied on the
-  way to the monitor to hide the dither. `0` shows the dithered 16-bit
+  way to the monitor to hide the dither. The 3D view goes through it at the
+  size it is drawn at, the status bar, the console and the menus at the
+  window's own pixels. `0` shows the dithered 16-bit
   pixels as they are. `1` (the default) is the Voodoo3's: each pixel is
   averaged with its right, lower and lower-right neighbours, but where a
   neighbour's red or blue is more than 16 of 255 away, or its green more
@@ -1666,8 +1673,8 @@ again on its way to the screen, and the line does not say so.
   another presentation. Saved with the configuration.
 
 * **r_retro_gamma**: The gamma curve of the Metal renderer's *Retro*
-  presentation (`r_presentation 2`), applied to the 3D view after the
-  quantize and the filter, together with `vid_gamma`. `0` is
+  presentation (`r_presentation 2`), applied to the finished frame, the 3D
+  view and all that is drawn over it, together with `vid_gamma`. `0` is
   none; `1` raises each channel to the power `1 / 1.15` and `2` (the
   default) to `1 / 1.3`, brightening the dark tones: a gamma of 1.3 is
   what 3dfx's drivers set on a Voodoo2 and a Voodoo3. Any other value counts as `0` (a
@@ -3292,7 +3299,8 @@ are not cvars. They belong to the Metal renderer.
   post-process pass, `ref_metal: retro_ms <ms>`, the pass's GPU time in
   milliseconds from timestamps sampled at its encoders' stage
   boundaries (the span from the start of its first encoder to the end
-  of its last, which can overlap the work before it); on a device that
+  of its last, which can overlap the work before it), and one for the last
+  pass of each frame, `ref_metal: retro_end_ms <ms>`; on a device that
   samples none there it says so once and prints nothing more. Under
   `timerefresh 1`, which draws 128 views in one frame, the lines repeat
   the last 32 passes' times. A measuring aid. Read once per renderer
