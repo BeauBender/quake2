@@ -333,7 +333,7 @@ When the 40 seconds or the demo are over before all of it is done, that is no
 stop: the line says how many looks were timed, or what changed.
 
 Measure a phone while it is cool: its times count 1.7 times in any case, so a warm
-one gets a lighter picture than it needs. If another device gets slower while
+one gets a lighter picture than it needs, until you measure it again, cool and to the end. If another device gets slower while
 you play, measure it again then; the newer times count. The looks that were not timed again keep their earlier times, and
 when your device is slower now than it was then, those count as longer by as much. Measure at the screen or window size that you play at, and
 leave it as it is meanwhile: when the size of the picture changes, it

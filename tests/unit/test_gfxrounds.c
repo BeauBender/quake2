@@ -1335,6 +1335,69 @@ TEST(gfxrounds_the_iphone_measured_cool_and_warm)
 	}
 }
 
+/* a phone that was measured to the end while it was cool, and again when it takes 1.68 times as long, as that iPhone does after
+   twenty minutes; the times of four devices, as those of a phone's chip that nobody measured, HDR, three presets and 61 widths.
+   The second measurement is stopped after its first round: the times of the cool phone count longer by as much. So no preset is
+   too heavy, and most get what this measurement gives at its end (same). By the one new time alone fewer do (alone). Cool
+   again, a whole measurement gives what the first one gave, and one that is stopped does not always, for the long times stay
+   until a look is timed again (cool_stop) */
+TEST(gfxrounds_a_phone_measured_cool_and_then_warm)
+{
+	int plays = 0, same = 0, heavier = 0, alone = 0, cool_stop = 0;
+
+	for (int n = 0; n < DEVICES * 2 * 3 * WIDTHS; n++)
+	{
+		const device_t *d = &devices[n % DEVICES];
+		const int hdr = n / DEVICES % 2, p = n / DEVICES / 2 % 3, w = 1280 + n / DEVICES / 6 * 64;
+		play_t g[3];	/* cool, warm, cool */
+		gfxtimes_t saved;
+		int first, stopped, one;
+
+		for (int i = 0; i < 3; i++)
+		{
+			AtWidth(&g[i], d, 0, w, ALL_RUN, hdr, VIDGFX_CUSTOM, -1);
+			g[i].in.gpu = UNKNOWN_PHONE;
+			for (int k = 0; i == 1 && k < LOOKS; k++)
+			{
+				g[i].ms[0][k] *= 1.68;
+				g[i].ms[1][k] *= 1.68;
+			}
+		}
+		while (Round(&g[0]))
+		{
+		}
+		first = GfxRounds_Look(&g[0].in, &g[0].t, p);
+		Round(&g[1]);
+		saved = g[1].t;
+		GfxRounds_Keep(&saved, &g[0].t);
+		T_EQ_INT(saved.n, g[0].t.n);
+		stopped = GfxRounds_Look(&g[1].in, &saved, p);
+		one = GfxRounds_Look(&g[1].in, &g[1].t, p);
+		T_CHECK(stopped == STOCK || Real(&g[1], p, stopped) <= Limit(p) * (1 + 1e-4));
+		while (Round(&g[1]))
+		{
+		}
+		same += stopped == GfxRounds_Look(&g[1].in, &g[1].t, p);
+		heavier += stopped < GfxRounds_Look(&g[1].in, &g[1].t, p);
+		alone += one == GfxRounds_Look(&g[1].in, &g[1].t, p);
+		for (int i = 0; Round(&g[2]); i++)
+		{
+			gfxtimes_t both = g[2].t;
+
+			GfxRounds_Keep(&both, &saved);
+			cool_stop += i == 0 && GfxRounds_Look(&g[2].in, &both, p) == first;
+		}
+		GfxRounds_Keep(&g[2].t, &saved);
+		T_EQ_INT(GfxRounds_Look(&g[2].in, &g[2].t, p), first);
+		plays++;
+	}
+	T_EQ_INT(plays, 1464);
+	T_EQ_INT(same, 1351);
+	T_EQ_INT(heavier, 0);
+	T_EQ_INT(alone, 1182);
+	T_EQ_INT(cool_stop, 1122);
+}
+
 /* what is written is read back, the same to the last digit, with the longest that there is */
 TEST(gfxrounds_the_text_is_read_back)
 {
