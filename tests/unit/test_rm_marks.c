@@ -523,8 +523,16 @@ TEST(rm_marks_take_the_wall)
 	T_CHECK(mtl_mark_tone(0.6f, 0.6f, 0.3f) > 0.3f && mtl_mark_tone(0.05f, 0.05f, 0.3f) < 0.1f);
 	T_CHECK(mtl_mark_tone(1.0f, 1.0f, 1.0f) == 1.0f);
 
-	/* 12.8 texels a unit are read as if there were 2.5, a rocket's 1.45 as they are */
-	T_CHECK(fabsf(mtl_mark_soft(12.8f) - 5.12f) < 0.001f);
+	/* the brightest metal in the best light stands out from the wall, but is no white spot on a dark one */
+	for (i = 1; i <= 20; i++)
+	{
+		const float wall = (float)i / 40.0f, c = mtl_mark_tone(1.0f, 1.0f, wall);
+
+		T_CHECK(c > 1.2f * wall && c <= 1.5f * wall + 0.021f);
+	}
+
+	/* 12.8 texels a unit are read as if there were 1.5, a rocket's 1.45 as they are */
+	T_CHECK(fabsf(12.8f / mtl_mark_soft(12.8f) - 1.5f) < 0.001f);
 	T_CHECK(mtl_mark_soft(1.45f) == 1.0f && mtl_mark_soft(0.0f) == 1.0f);
 }
 

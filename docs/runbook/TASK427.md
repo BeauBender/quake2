@@ -95,7 +95,8 @@ the deep middle off the dish's middle.
   under it (framebuffer fetch, which every Apple graphics chip has; on another the pipeline is not made and no mark is
   drawn). Where that is nearly black (`mtl_mark_solid`) there is no mark, so the hole stays a hole. Elsewhere three
   fifths of the mark's colour are the wall's own, lighter or darker (`mtl_mark_tone`), so its colour and grain go on
-  through the mark. A small mark's picture is read from a mip level with at most 2.5 texels a map unit
+  through the mark. No place of a mark is brighter than 1.5 times the wall (`MTL_MARK_LIGHTER`): before, the torn rim of
+  a bullet hole came out nearly white on a dark wall. A small mark's picture is read from a mip level with at most 1.5 texels a map unit
   (`mtl_mark_soft`); a wall has one. A later mark sees an earlier one as wall: in the dark middle of a crater it shows
   nothing. No picture of the game was made with this yet.
 - **Glow.** The middle of a blaster's burn is bright orange and cools in 1.2 seconds. It is albedo like the rest, so
