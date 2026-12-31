@@ -1013,8 +1013,9 @@ TEST(optimize_speed_changes_the_preset_in_use)
 	}
 }
 
-/* what the console says of the times on a phone's chip, and how often it has said it */
-#define SPEED_WARM "optimize speed: each of these times counts 1.7 times for the presets, for a device with this chip may " \
+/* what the console says of the times on a phone's chip, and how often it has said it, with this number or another one */
+#define SPEED_COUNTS "optimize speed: each of these times counts "
+#define SPEED_WARM SPEED_COUNTS "1.7 times for the presets, for a device with this chip may " \
 	"become warm and slower\n"
 
 static int
@@ -1022,7 +1023,7 @@ SpeedWarmLines(void)
 {
 	int n = 0;
 
-	for (const char *at = t_console(); (at = strstr(at, SPEED_WARM)); at++)
+	for (const char *at = t_console(); (at = strstr(at, SPEED_COUNTS)); at++)
 	{
 		n++;
 	}
