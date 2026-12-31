@@ -1421,15 +1421,25 @@ R_BloomStrength(const refdef_t *fd)
 			rm_rtfx_show_asked() || RM_GB_Show()) ? mtl_bloom_strength(value) : 0.0f;
 }
 
-/* whether the bloom draws the entity again; a brush entity is asked for its surfaces (R_GlowBrushes) */
+/* whether the bloom draws the entity again; a brush entity only for its own light surfaces (R_GlowBrushes) */
 static int
 R_GlowEntity(const entity_t *e)
 {
 	const model_t *m = e->model;
+	int i;
 
 	if (m && (m->type == mod_brush) && !(e->flags & RF_BEAM))
 	{
-		return !(e->flags & RF_TRANSLUCENT);
+		/* the range is inside the world's surfaces (Mod_CheckNodes), as R_DrawInlineBModel has it */
+		for (i = 0; !(e->flags & RF_TRANSLUCENT) && (i < m->nummodelsurfaces); i++)
+		{
+			if (mtl_glow_surface(r_worldmodel->surfaces[m->firstmodelsurface + i].texinfo->flags))
+			{
+				return 1;
+			}
+		}
+
+		return 0;
 	}
 
 	return (m || (e->flags & RF_BEAM)) && mtl_glow_entity(e->flags, m && (m->type == mod_sprite), m ? m->name : NULL);
