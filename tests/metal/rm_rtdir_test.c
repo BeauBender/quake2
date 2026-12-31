@@ -4380,8 +4380,16 @@ test_rest(void)
 	CHECK(mtl_rtdir_rest_dark(MTL_RTDIR_REST_STEP * 1.01f, 0.0f, 1.0f) == 0);
 	CHECK(mtl_rtdir_rest_dark(MTL_RTDIR_REST_STEP * 1.01f, 0.0f, 0.5f) == 1);
 	CHECK(mtl_rtdir_rest_dark(MTL_RTDIR_REST_STEP * 0.6f, 0.0f, 2.0f) == 0);
-	CHECK(mtl_rtdir_rest_dark(MTL_RTDIR_REST_STEP + 100.0f * MTL_RTDIR_REST_SHARE * 0.99f, 100.0f, 1.0f) == 1);
-	CHECK(mtl_rtdir_rest_dark(MTL_RTDIR_REST_STEP + 100.0f * MTL_RTDIR_REST_SHARE * 1.01f, 100.0f, 1.0f) == 0);
+	CHECK(mtl_rtdir_rest_dark(MTL_RTDIR_REST_STEP + 20.0f * MTL_RTDIR_REST_SHARE * 0.99f, 20.0f, 1.0f) == 1);
+	CHECK(mtl_rtdir_rest_dark(MTL_RTDIR_REST_STEP + 20.0f * MTL_RTDIR_REST_SHARE * 1.01f, 20.0f, 1.0f) == 0);
+
+	/* beside any light, however bright, never more than MTL_RTDIR_REST_MOST steps */
+	CHECK(mtl_rtdir_rest_dark(MTL_RTDIR_REST_MOST, 1e6f, 1.0f) == 1);
+	CHECK(mtl_rtdir_rest_dark(MTL_RTDIR_REST_MOST * 1.01f, 1e6f, 1.0f) == 0);
+	CHECK(mtl_rtdir_rest_dark(MTL_RTDIR_REST_MOST * 1.01f, INFINITY, 1.0f) == 0);
+	CHECK(mtl_rtdir_rest_dark(MTL_RTDIR_REST_MOST * 0.51f, 1e6f, 2.0f) == 0);
+	CHECK(MTL_RTDIR_REST_MOST < 8.0f);
+	CHECK(MTL_RTDIR_REST_STEP <= MTL_RTDIR_REST_MOST);
 	CHECK(mtl_rtdir_rest_dark(-0.001f, 0.0f, 1.0f) == 1);
 	CHECK(mtl_rtdir_rest_dark(1000.0f, 0.0f, 0.0f) == 1);
 
@@ -4433,6 +4441,7 @@ test_rest(void)
 		a = rest_walk(&k, lit, exposure, 0);
 		b = rest_walk(&k, lit, exposure, 1);
 		over += (b.left * exposure > MTL_RTDIR_REST_STEP + MTL_RTDIR_REST_SHARE * b.sum * exposure + 1e-3f) ? 1 : 0;
+		over += (b.left * exposure > MTL_RTDIR_REST_MOST + 1e-3f) ? 1 : 0;
 		over += ((b.left > b.rest + 1e-3f * (1.0f + a.sum)) || (a.rest != 0.0f)) ? 1 : 0;
 		exact += ((round % 11 == 0) && (b.rays < a.rays) && (fabsf(b.rest - b.left) > 1e-3f * (1.0f + a.sum))) ? 1 : 0;
 		exact += ((round % 11 == 1) && (b.sum != 0.0f)) ? 1 : 0;

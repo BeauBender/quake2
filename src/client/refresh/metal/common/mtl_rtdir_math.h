@@ -232,19 +232,25 @@ mtl_rtdir_walk(unsigned j, unsigned n, unsigned seen)
  * a channel. The walk ends when rest x exposure is at most
  * MTL_RTDIR_REST_STEP such steps plus MTL_RTDIR_REST_SHARE of the light
  * already found (found, the sum of the contributions whose ray reached
- * the pixel, in the same steps): no shadow ray is sent for light that is
- * below what the picture shows beside the light that is there. The same
- * rule for the same candidates, so a pixel is the same from frame to
- * frame. 0 for a value that is not a number: such a pixel is walked to
- * its bounds.
+ * the pixel, in the same steps), and never more than MTL_RTDIR_REST_MOST
+ * steps: no shadow ray is sent for light that is below what the picture
+ * shows beside the light that is there, and no pixel is further off than
+ * the 8 steps from which the pins count a pixel as different
+ * (scripts/pins/framediff.c). The same rule for the same candidates, so a
+ * pixel is the same from frame to frame. 0 for a value that is not a
+ * number: such a pixel is walked to its bounds.
  */
-#define MTL_RTDIR_REST_STEP 1.0f
-#define MTL_RTDIR_REST_SHARE 0.02f
+#define MTL_RTDIR_REST_STEP 2.0f
+#define MTL_RTDIR_REST_SHARE 0.1f
+#define MTL_RTDIR_REST_MOST 7.0f
 
 static inline int
 mtl_rtdir_rest_dark(float rest, float found, float exposure)
 {
-	return (rest * exposure <= MTL_RTDIR_REST_STEP + MTL_RTDIR_REST_SHARE * (found * exposure)) ? 1 : 0;
+	const float most = MTL_RTDIR_REST_STEP + MTL_RTDIR_REST_SHARE * (found * exposure);
+
+	/* most <= MOST or not: a comparison with a value that is not a number is false */
+	return ((rest * exposure <= most) && (rest * exposure <= MTL_RTDIR_REST_MOST)) ? 1 : 0;
 }
 
 /* the sum of the first end of k's contributions: the most these candidates can add together */
