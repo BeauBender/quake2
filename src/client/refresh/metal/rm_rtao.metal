@@ -58,6 +58,7 @@ using namespace metal::raytracing;
 #include "common/mtl_rtao_math.h"
 #include "common/mtl_rtt_math.h"
 #include "common/mtl_rtd_math.h"   /* TASK417: mtl_rtd_counted, the pixels rm_rtao_denoise writes */
+#include "common/mtl_rtup_math.h"  /* TASK417: mtl_rtup_reproject, RT7 at the traced size */
 
 /* rm_rtao.h's rm_rtao_view_t */
 struct rm_rtao_view
@@ -680,6 +681,74 @@ rm_rtao_upsample_temporal(depth2d<float, access::read> depth [[texture(0)]],
 		if (simd_is_first())
 		{
 			atomic_fetch_add_explicit(&counts[RM_RTAO_C_REJECTED], c_rj, memory_order_relaxed);
+		}
+	}
+}
+
+/*
+ * TASK417: RT7 at the traced size (r_rt_ao_scale below 1), as
+ * rm_rtao_temporal and as the sun's rm_rtsun_temporal_lo: each traced
+ * pixel's AO blended with its history, read where the render-size motion
+ * vector at its source pixel, over the divisor, says it was
+ * (mtl_rtup_reproject), rejected by mtl_rtt_reject. The history
+ * (RGBA32Float at the traced size) as rm_rtao_temporal's; the accumulated
+ * AO goes to acc_lo, which rm_rtao_upsample then reads in the traced AO's
+ * place, and no light is written here.
+ */
+kernel void
+rm_rtao_temporal_lo(depth2d<float, access::read> depth [[texture(0)]],
+		texture2d<uint, access::read> mat [[texture(2)]],
+		texture2d<float, access::read> ao_lo [[texture(6)]],
+		texture2d<float, access::read> motion [[texture(7)]],
+		texture2d<float, access::read> hist_in [[texture(8)]],
+		texture2d<float, access::write> hist_out [[texture(9)]],
+		texture2d<float, access::write> acc_lo [[texture(10)]],
+		constant rm_rtao_view &v [[buffer(0)]],
+		device atomic_uint *counts [[buffer(6)]],
+		constant mtl_rtt_view_t &t [[buffer(9)]],
+		constant uint &count [[buffer(11)]],
+		uint2 px [[thread_position_in_grid]])
+{
+	const uint w = hist_out.get_width(), hh = hist_out.get_height();
+
+	if ((px.x >= w) || (px.y >= hh))
+	{
+		return;
+	}
+
+	{
+		const uint2 sp = uint2(mtl_rtao_lo_src(px.x, v.div, depth.get_width()),
+				mtl_rtao_lo_src(px.y, v.div, depth.get_height()));
+		const uint m = mat.read(sp).r;
+		const float d = depth.read(sp);
+		const float a = ao_lo.read(px).r;
+		const float2 mv = motion.read(sp).xy;
+		const mtl_rtt_px_t r = mtl_rtup_reproject(px.x, px.y, mv.x, mv.y, v.div, w, hh);
+		const float4 h = r.ok ? hist_in.read(uint2(r.x, r.y)) : float4(0.0f);
+		const uint hm = (uint)h.z;
+		float dist = 0.0f;
+
+		if (mtl_rtp_below1(d))
+		{
+			dist = distance(rm_rtao_position(v, sp, d), v.eye.xyz);
+		}
+
+		{
+			const uint rej = mtl_rtt_reject(t.reset, r.ok, dist, h.y, t.move, m, hm, 0u, 0u, h.w);
+			const float acc = mtl_rtt_blend(rej, a, h.x, h.w, t.alpha);
+
+			hist_out.write(float4(acc, dist, (float)m, mtl_rtt_count(rej, h.w)), px);
+			acc_lo.write(float4(acc, 0.0f, 0.0f, 1.0f), px);
+
+			if (count != 0u)
+			{
+				const uint c_rj = simd_sum((rej != 0u) ? 1u : 0u);
+
+				if (simd_is_first())
+				{
+					atomic_fetch_add_explicit(&counts[RM_RTAO_C_REJECTED], c_rj, memory_order_relaxed);
+				}
+			}
 		}
 	}
 }

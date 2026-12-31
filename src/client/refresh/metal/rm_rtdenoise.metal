@@ -138,6 +138,80 @@ rm_rtao_denoise(texture2d<float, access::read> normal [[texture(1)]],
 }
 
 /*
+ * TASK417: the AO's at the traced size (r_rt_ao_scale below 1), as the
+ * sun's rm_rtsun_denoise_lo: on the traced world pixels whose count leaves
+ * a strength above 0, the accumulated AO moved toward its neighbours' (in
+ * traced pixels, radius of them on each side, at most MTL_RTD_RADIUS),
+ * each weighed by mtl_rtd_weight against the history's distance and
+ * material and the normal at its source pixel (mtl_rtao_lo_src at divisor
+ * div); the AO rm_rtao_temporal_lo wrote is written again, no light.
+ */
+struct rm_rtd_lo
+{
+	uint div;      /* the view's divisor */
+	uint radius;   /* the blur's reach in traced pixels */
+};
+
+kernel void
+rm_rtao_denoise_lo(texture2d<float, access::read> normal [[texture(1)]],
+		texture2d<float, access::read> hist [[texture(8)]],
+		texture2d<float, access::write> acc_lo [[texture(10)]],
+		constant rm_rtd_lo &lo [[buffer(10)]],
+		uint2 px [[thread_position_in_grid]])
+{
+	const uint w = hist.get_width(), hh = hist.get_height(), fw = normal.get_width(), fh = normal.get_height();
+
+	if ((px.x >= w) || (px.y >= hh))
+	{
+		return;
+	}
+
+	{
+		const float4 hc = hist.read(px);
+		const uint mc = (uint)hc.z;
+		const float4 ncv = normal.read(uint2(mtl_rtao_lo_src(px.x, lo.div, fw), mtl_rtao_lo_src(px.y, lo.div, fh)));
+
+		if ((mc != MTL_GB_MAT_WORLD) || !mtl_rtd_counted(hc.w) || !mtl_rtp_above_half(ncv.a))
+		{
+			return;
+		}
+
+		{
+			const float3 n3 = normalize(ncv.xyz * 2.0f - 1.0f);
+			const mtl_rtao_v3_t nc = mtl_rtao_v3(n3.x, n3.y, n3.z);
+			const int rad = (lo.radius < (uint)MTL_RTD_RADIUS) ? (int)lo.radius : MTL_RTD_RADIUS;
+			mtl_rtd_acc_t acc = mtl_rtd_acc();
+
+			for (int dy = -rad; dy <= rad; dy++)
+			{
+				for (int dx = -rad; dx <= rad; dx++)
+				{
+					const int sx = (int)px.x + dx, sy = (int)px.y + dy;
+
+					if ((sx < 0) || (sy < 0) || (sx >= (int)w) || (sy >= (int)hh))
+					{
+						continue;
+					}
+
+					{
+						const uint2 sp = uint2((uint)sx, (uint)sy);
+						const float4 hn = hist.read(sp);
+						const float4 nv = normal.read(uint2(mtl_rtao_lo_src(sp.x, lo.div, fw), mtl_rtao_lo_src(sp.y, lo.div, fh)));
+						const float3 m3 = normalize(nv.xyz * 2.0f - 1.0f);
+						const float wt = mtl_rtp_above_half(nv.a) ?
+							mtl_rtd_weight(dx, dy, hc.y, hn.y, nc, mtl_rtao_v3(m3.x, m3.y, m3.z), mc, (uint)hn.z, hn.w) : 0.0f;
+
+						acc = mtl_rtd_add(acc, wt, hn.x);
+					}
+				}
+			}
+
+			acc_lo.write(float4(mtl_rtd_result(acc, hc.x, hc.w), 0.0f, 0.0f, 1.0f), px);
+		}
+	}
+}
+
+/*
  * The sun's: on the pixels the sun traced this frame (a count of 1 or
  * more; rm_rtsun_temporal writes 0 on the others and does not light
  * them) whose count leaves a strength above 0, the light written again
