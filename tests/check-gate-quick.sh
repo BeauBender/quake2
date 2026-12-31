@@ -997,7 +997,9 @@ c_ralarm() {
 }
 
 # rfill: per row <the status>|<the change to rt_device.m that gives it>. With no
-# Metal device the program asks nothing, and there is nothing to see
+# Metal device the program asks nothing, and there is nothing to see, for the
+# mutant neither (nofill)
+nofill=
 c_rfill() {
 	d=$(newcase)
 	while IFS='|' read -r _fs _fe; do
@@ -1005,7 +1007,7 @@ c_rfill() {
 		${CC:-cc} -fobjc-arc -o "$d/fill" "$d/fill.m" -framework Foundation -framework Metal -framework CoreGraphics || return 1
 		_fr=0
 		"$d/fill" > "$d/out" 2>&1 || _fr=$?
-		[ "$_fr" -ne 77 ] || { echo "$me: rfill: skipped: no Metal device here"; return 0; }
+		[ "$_fr" -ne 77 ] || { nofill=1; echo "$me: rfill: skipped: no Metal device here"; return 0; }
 		[ "$_fr" -eq "$_fs" ] || { say "rfill: rt_device.m with '$_fe' gave status $_fr, not $_fs: it does not ask the GPU, or not for its answer"; return 1; }
 	done << 'EOF'
 1|s/value:7/value:6/
@@ -1311,7 +1313,7 @@ mutant hdr-question-unnamed rhdr RTEST "$TESTSH" 'echo "test.sh: tests/metal/rt_
 mutant hdr-no-directory rhdr RTEST "$TESTSH" 'if [ -z "$gate_hdrd" ]; then' 'if false; then'
 mutant hdr-source-lost rhdr RTEST "$TESTSH" '[ "$_gx" -ne 0 ] || exit 1' ':'
 mutant alarm-blocked ralarm RTDEV "$top/tests/metal/rt_device.m" 'sigprocmask(SIG_UNBLOCK' 'sigprocmask(SIG_BLOCK'
-mutant fill-not-asked rfill RTDEV "$top/tests/metal/rt_device.m" 'if (dev && !answers(dev))' 'if (0 && !answers(dev))'
+[ -n "$nofill" ] || mutant fill-not-asked rfill RTDEV "$top/tests/metal/rt_device.m" 'if (dev && !answers(dev))' 'if (0 && !answers(dev))'
 # the graphics that have stopped (TASK413): each on the one row of rgone it is
 # for, inside 12 s; what is left of a stand-in then ends by itself 15 s after its
 # start, so gone-no-kill, the one that leaves it, comes before the slow ones
