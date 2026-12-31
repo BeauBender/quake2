@@ -34,8 +34,8 @@ effects" stays in the list until you quit, after a graphics preset too, and
 brings your own switches back. "all light" keeps them too. "amounts..." opens the page
 "Ray tracing: amounts" with eight sliders: "sun height", "sun direction",
 "sun floor", "sun scale", "AO range", "AO minimum", "reflection amount" and
-"water ripple". The debug views, the comparison of two sets of values and
-the optimizer are on "Video: advanced" (below). "reset ray tracing" asks first, then puts every row of both
+"water ripple". The debug views and the comparison of two sets of values
+are on "Video: advanced" (below). "reset ray tracing" asks first, then puts every row of both
 pages back to its default. The 3D view beside the rows is not dimmed, so
 the effect can be judged while it is changed (see "The picture beside the
 rows" below). Every value is saved with the configuration. The row is
@@ -61,15 +61,13 @@ big features, then what you may set at any time:
 * "resolution", "fullscreen", "apply" and "vertical sync", on a Mac only.
 * "advanced...", the page "Video: advanced": "performance info", "color
   intensity", "overbrights", "minimum light" and "color light"; the test
-  displays "debug view" and "flat light"; the rows that compare and save sets
-  of ray tracing values; and "optimizer...". See "Compare and save sets of
-  values" and "The optimizer" below.
+  displays "debug view" and "flat light"; and the rows that compare and save
+  sets of ray tracing values. See "Compare and save sets of values" below.
 
 The page "HDR" has "HDR peak" and "color space". An Apple TV and a Vision Pro
 have no "HDR...": there "color space" is on "Video: advanced". The page
 "MetalFX" has the "scaler", the "3D resolution" (the size that the 3D view is
-drawn at, of the size shown), a line with both sizes in pixels, and "fit 3D
-resolution" (see below). "MetalFX..." turned on picks the best scaler that the
+drawn at, of the size shown) and a line with both sizes in pixels. "MetalFX..." turned on picks the best scaler that the
 GPU has. What your device or display lacks is grey, and its line says why.
 
 A star before a value says that the graphics preset chose it. After a change
@@ -107,9 +105,8 @@ held sideways the panel is at the left, on a phone held sideways between the
 touch buttons, and on a device held upright at the top. In a window less
 than 640 units of the interface size wide, or where the touch buttons leave
 no room, the page looks as it did before: over the whole window. The game's
-view behind it is dimmed then, but not behind "Ray tracing", "Ray tracing:
-amounts" and "Optimizer". Behind "Optimizer result" it is not dimmed while a
-game runs and a finished result waits for your choice.
+view behind it is dimmed then, but not behind "Ray tracing" and "Ray tracing:
+amounts".
 
 A line under the picture says what it shows:
 
@@ -144,59 +141,19 @@ setting is written while B is on.
 light maps. A set holds the rows of "Ray tracing" but for the denoiser, those
 of its amounts, "HDR" and "HDR peak", the "scaler" and the "3D resolution".
 
-### The optimizer
+### If you used the optimizer
 
-Video > advanced... > optimizer... looks for the settings that hold a frame
-rate. Rank what matters to you ("3D resolution", "ray tracing", "HDR",
-"scaler", "denoised scaler", "all light"), set a "target", and "run" plays a
-benchmark that ends the current game (the `optimize` command in
-`050_commands.md`); besides its trials it plays the demo once more, as long as
-one trial, to time your settings as they are, and the row says so before the
-start. "set name" is the name that the result is saved under. While it runs, a
-line at the top left says which trial is playing and the most there will be;
-Esc opens the page "Optimizer result" over the main menu (for a run started
-from the menu; a run typed at the console shows only the main menu), where
-"cancel the run" stops it and changes nothing, as "cancel" on the page
-"Optimizer" does.
+An older version could search for settings by itself ("optimizer..." and "fit
+3D resolution" in the menu, `optimize run` in the console). That is gone. Take a
+graphics preset, and "measure speed" to fit it to your GPU.
 
-When the run ends, "Optimizer result" opens by itself. It shows the target and
-whether it was met, the frame time and rate of your settings, timed before the
-first trial ("before"), and of the result, and each setting the result
-changes, with its menu name, your value and the result's, or "nothing to
-change". When your settings already meet the target it says that no change is
-recommended, and its cursor starts on "go back"; "keep the result" is still
-there, for a result that also meets it with more of what you ranked.
-
-* "keep the result" makes it yours with one press: it writes the settings that
-  the result changes and leaves the others as they are. To undo it, load the
-  set `before-optimize`: "set name" and "load set" on "Video: advanced".
-* "flip before / after" shows your settings or the result, and the page says
-  which is in use.
-* "go back", Esc, or leaving the page any other way puts everything back as it
-  was before the run, and a quit keeps nothing either.
-
-Nothing is lost by going back: "see the result" on the page "Optimizer" opens
-the last result again, and it can be kept there until the game quits, also when
-the run was typed at the console, or when you kept it and undid it. "save the
-result" writes it as a set under "set name" and changes none of your settings.
-A run that failed or was cancelled opens the same page with the reason, and
-your settings as they were; a failed run that had timed trials names the set
-its closest result was saved as.
-
-A setting that "ray tracing..." decides by itself is not tried, and your own
-value of it stays; the console's report says "set by the presentation". Under
-"all light" that is every ray-traced effect, the gun shadow too unless
-`r_rt_direct_models` is `0`, and, where the view is drawn smaller than the
-window, the scaler: "scaler" and "denoised scaler" are then tried at full size
-only, and on a device without the temporal scaler at no size, for "all light"
-then runs no scaler. With `r_rt_denoiser 2` on a device that has the denoised
-scaler, that scaler runs while a ray-traced effect is on, so "denoised scaler"
-is not tried, and "scaler" only once the search has turned every effect off;
-the report then says "set by the denoiser". A setting that would draw nothing
-is not tried either, and your own value of it stays: the sun on a map with too
-little sky, and the gun shadow once the search has turned every ray-traced
-effect off. The rays and the size of the ambient occlusion, and the hits of the
-water reflections, are yours again once the search has turned that effect off.
+Nothing of yours is lost. The settings that you play with stay as they are, also
+those that came from such a search. The sets that it saved are still there: type
+`optimized`, `fitted` (from "fit 3D resolution"), `before-optimize` or the name that
+you gave it under "set name", and choose "load set".
+`before-optimize` holds your values from before the last search. The search's own
+settings (your ranking and your target among them) do nothing any more, and are
+not saved again.
 
 ### Graphics presets
 
@@ -329,13 +286,6 @@ iPad, an Apple TV and a Vision Pro have no "apply": there you take such a
 value back by leaving the video menu, which does not restart the renderer
 for it.
 
-"fit 3D resolution" on the page "MetalFX", with a preset in force, runs the settings optimizer (below) on the
-view's size alone (it is greyed under a preset whose view is drawn at full
-size: there is no other size to time): its run takes `resolution` in place of `optimize_rank`,
-and your own rank there stays as it is. It says first that it ends the game, and on a second
-select, without moving to another item in between, runs `optimize run
-fitted`; its result screen keeps the size it found only when you choose
-"keep" (a kept size other than the preset's reads Custom).
 "measure speed" replaces the guess about your GPU by a measurement.
 The first select says what it will do, and that it ends the game if one is
 on; the second starts it. It plays a demo as fast as it goes for at most 15

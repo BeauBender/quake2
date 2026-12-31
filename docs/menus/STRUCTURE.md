@@ -69,7 +69,7 @@ Main menu
       |-- HDR...
       |-- MetalFX...
       |-- fine textures...        > (confirm) > (progress)
-      `-- advanced...             > optimizer > (result)
+      `-- advanced...
 ```
 
 ## The row that switches and opens
@@ -191,7 +191,7 @@ Leaving the page, or opening another from it, applies what waits, as today (`Gfx
 As built (TASK390): a step of the preset writes nothing, whether it needs a restart or not (TASK389), so "Enter shows
 Quality" is there for every preset that waits, and the picture follows with that Enter, not with the step. Two lines more:
 "as set now; the rest on leaving", and "Enter ends the run for Quality". An iPad whose touch pad reaches under the panel has
-it down to the pad's keys. The optimizer's pages have it since slice 9.
+it down to the pad's keys.
 
 What it cannot show: motion, and speed. The preset's line has the frame rate it aims at.
 
@@ -409,7 +409,7 @@ The phone in landscape, with the touch pad and the clear view on both sides:
 |          HDR peak > [----o-----]4.0    |  |            scaler >*temporal           |
 |       color space~  sRGB               |  |     3D resolution  *3/4                |
 |                                        |  | drawn at 3840x2160, shown at 5120x2880 |
-|                                        |  | fit 3D resolution                      |
+|                                        |  |                                        |
 |                                        |  |                                        |
 |     held to the display's headroom     |  |    temporal is sharper than spatial    |
 +----------------------------------------+  +----------------------------------------+
@@ -461,8 +461,6 @@ As built, "B is stock" is "B is the default", for "Stock" is a retired word, and
 |          save set                      |  |                                        |
 |          load set                      |  |                                        |
 |          set as B                      |  |                                        |
-|                                        |  |                                        |
-|      optimizer...                      |  |                                        |
 |                                        |  |                                        |
 |   frame rate and times on the screen   |  |         the run key then walks         |
 +----------------------------------------+  +----------------------------------------+
@@ -605,7 +603,7 @@ info).
 | **Video** | | | | |
 | graphics preset | Video: graphics preset | both | never | aims at 30 fps; GPU speed measured |
 | go back to | Preset actions: restore my settings | both | nothing is kept: `vid_preset_saved` is empty, `videomenu.c:3245`; "no preset was chosen yet" | your values from before the preset |
-| measure speed | Preset actions: measure this device | both | `Optimize_SpeedRefusal`, `optimize.c:1220`; its reasons, as today | 15 s of a demo; the presets then fit |
+| measure speed | Preset actions: measure this device | both | `Optimize_SpeedRefusal`, `optimize.c:524`; its reasons, as today | 15 s of a demo; the presets then fit |
 | ray tracing... | Video: ray tracing..., presentation | both | no ray tracing: `VidRules_RTItem`, `vidrules.c:767`; "this device traces no rays" | off, effects, or all light traced |
 | HDR... | Renderer options: HDR | both | no headroom, or no reading: `VidRules_Hdr`, `vidrules.c:1678`; "this display has no HDR" | brighter than white, where it can |
 | MetalFX... | Video: renderer options... (dissolved) | both | no scaler: `HasAnyScaler`, `vidrules.c:130`; "this GPU has no MetalFX" | draws small, shows large |
@@ -647,7 +645,6 @@ info).
 | scaler | Renderer options: MetalFX scaler | both | MetalFX is off: "MetalFX is off"; all light or the denoiser decides: `vidrules.c:1079`; "all light uses temporal", "set by the denoiser" | temporal is sharper than spatial |
 | 3D resolution | Renderer options: MetalFX scale | both | MetalFX is off | the size drawn, of the size shown |
 | (drawn at, shown at) | Renderer options: drawn at ..., shown at ... | both | never | a line to read |
-| fit 3D resolution | Preset actions: fit to this Mac | both | MetalFX is off, or no preset is in force: `videomenu.c:3255`; "choose a preset first"; or the size is full | ENDS the game; times the sizes |
 | **Textures and models** | | | | |
 | fine models | new | both | under a library of the player's own; "Metal renderer only" | the monsters of the re-release |
 | texture filter | Video: texture filter | both | under a library of the player's own; "not available in this renderer" | pixelated: the look of 1997 |
@@ -672,11 +669,10 @@ info).
 | save set | Tuning: save preset | both | the name is refused: `VidRules_PresetNameError`; its reason | writes your settings under the name |
 | load set | Tuning: load preset | both | the same | the set becomes your settings |
 | set as B | Tuning: preset as B | both | the same | compares with the set |
-| optimizer... | Ray tracing: optimizer... | both | as today: `VidRules_Optimize`, `vidrules.c:624` | finds settings that hold a frame rate |
 
-**Joined with another row:** Tuning "scaler" (MetalFX: scaler); Tuning "MetalFX scale" (MetalFX: 3D resolution); Tuning "HDR" (Video: HDR...); Tuning "HDR peak" (HDR: HDR peak); Tuning "presentation" (Video: ray tracing...); Optimizer "flip A and B" (Optimizer result: flip before / after); Optimizer "accept" (Optimizer result: keep the result).
+**Joined with another row:** Tuning "scaler" (MetalFX: scaler); Tuning "MetalFX scale" (MetalFX: 3D resolution); Tuning "HDR" (Video: HDR...); Tuning "HDR peak" (HDR: HDR peak); Tuning "presentation" (Video: ray tracing...).
 
-**Optimizer** keeps its page: "3D resolution" (today "resolution"); "ray tracing"; "HDR"; "scaler" (today "AI upscaling"); "denoised scaler" (today "denoising"); "all light" (today "presentation"); "target"; "set name" (today "preset name"); "run"; "cancel"; "see the result" (today "review"); "save the result" (today "save result"). All shown everywhere, grey as today.
+**The optimizer** and "fit 3D resolution" were in the plan and are gone since TASK410 (#1780), with their pages.
 
 | Left out | Why |
 |---|---|
@@ -694,7 +690,8 @@ player pages, the key pages, both sets of gamepad buttons, and the pages that as
 change: Multiplayer's "customize controls" is "chat and wave keys...", "alt buttons modifier" is "hold for alt set", and the
 four "quickswitch" rows are "long range weapon", "close range weapon", "explosive weapon", "special weapon".
 
-126 rows of `AUDIT.md` are in the table, 12 on the optimizer's page, 7 joined, 8 left out and 160 as today: 313.
+When the plan was made, 126 rows of `AUDIT.md` were in the table (two of them led to the optimizer), 12 on the optimizer's
+page, 7 joined, 8 left out and 160 as today: 313.
 
 ## Five things, and the way to them
 
@@ -744,7 +741,6 @@ it once, and because the first look of Video is then the same on every device.
    - a question that puts the old value back ("apply");
    - one half, one bit or the sign of a value: the sun's two numbers, a model and its skin, the boxes of the deathmatch flags,
      "invert look";
-   - the places of a ranking (the optimizer), and "run", which starts with the target that its own row holds;
    - a choice of what to start: each skill of a new game;
    - a box that stands in for a slider where the value fits none of its steps (the speeds of the sticks).
 
@@ -773,7 +769,6 @@ To know before building:
 - Slice 5: `rt_tune` is also the list of what a saved set holds and the A/B side compares. A row that leaves the page stays
   in the list, with a mark.
 - Slice 8 needs a renderer that draws the still view under 2D, which FIX533 has. It adds nothing to the renderer's API.
-- Slice 9: leaving the result page puts the B side back (`OptResClose`); trace what "save the result" finds after it. (It found nothing; it writes the result itself now.)
 
 ## What is not as planned
 
@@ -786,12 +781,11 @@ Decided differently while it was built:
 | "color light" is left out with OpenGL | a row of "Video: advanced" | Metal reads it now | TASK384 |
 | "some effects" is only shown | it can be chosen again until the game ends | a step past it would lose the player's own mix | TASK388 |
 | a preset that needs no restart is written as the list moves | each preset waits for Enter, a tap on the picture, or the page being left | no step writes anything that the player did not choose | TASK389, TASK390 |
+| the optimizer keeps its page, and "fit 3D resolution" is on the page "MetalFX" | both are gone | the search for settings is removed; "measure speed" and the presets stay | [TASK410](../runbook/TASK410.md) |
 | "gamepad..." is grey on an iPhone without a gamepad | only where the touch controls are off too | the touch sticks reach the game as a gamepad | TASK384 |
 
 Left:
 
-- "reflection source" is "reflection" in the optimizer's result: the longer name does not fit its line of 40 letters.
-- A set that was put on B between a run and the opening of its result is not there after "go back" ([TASK391](../runbook/TASK391.md)).
 - A mouse click on a Mac has no place: it is Enter on the row of the cursor. No slice was to change that.
 - The time of a frame with the panel is not measured ([TASK390](../runbook/TASK390.md), "Open").
 - Nothing of the nine slices was tried on an iPhone, an iPad, an Apple TV or a Vision Pro.
