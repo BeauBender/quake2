@@ -492,8 +492,7 @@ rmb_rtao_temporal(const rm_rtt_view_t *t, unsigned long w, unsigned long h)
 int
 rmb_rtao_denoises(void)
 {
-	/* TASK417: below scale 1 the traced size's denoiser */
-	return (tview_set && ((view_set && (view.div > 1)) ? (dlo_pipe && t_acc_lo) : (dn_pipe != nil)) && dn_allowed) ? 1 : 0;
+	return (tview_set && dn_pipe && dn_allowed) ? 1 : 0;
 }
 
 void

@@ -91,6 +91,8 @@ static int view_set, traced;
  */
 static id<MTLComputePipelineState> tmp_pipe;
 static id<MTLTexture> t_hist[2];
+static id<MTLBuffer> tiles;             /* TASK420: the denoiser's tile words, one set a frame in flight (mtl_rtd_tile_bits) */
+static NSUInteger tiles_n;              /* the words of one set */
 static int hist_cur;                    /* the history this view reads; the other is written */
 static rm_rtt_hist_t thist;             /* the last view encoded into it: a skipped one resets the next */
 static int tmp_refused;                 /* the pipeline could not be made: not tried again until the pass is closed */
@@ -232,6 +234,7 @@ rmb_rtsun_close(void)
 		RMB_RTSUN_SET(dn_pipe, nil);
 		RMB_RTSUN_SET(t_hist[0], nil);
 		RMB_RTSUN_SET(t_hist[1], nil);
+		RMB_RTSUN_SET(tiles, nil);
 		RMB_RTSUN_SET(t_cls_lo, nil);
 		RMB_RTSUN_SET(t_vis_lo, nil);
 		RMB_RTSUN_SET(lo_pipe, nil);
@@ -405,6 +408,7 @@ rmb_rtsun_temporal(const rm_rtt_view_t *t, unsigned long w, unsigned long h)
 		{
 			RMB_RTSUN_SET(t_hist[0], nil);
 			RMB_RTSUN_SET(t_hist[1], nil);
+			RMB_RTSUN_SET(tiles, nil);
 			RMB_RTSUN_SET(dn_pipe, nil);
 		}
 
@@ -461,10 +465,16 @@ rmb_rtsun_temporal(const rm_rtt_view_t *t, unsigned long w, unsigned long h)
 			RMB_RTSUN_SET(t_hist[1], [rmb_device newTextureWithDescriptor:d]);
 			rm_rtt_hist_reset(&thist);
 
-			if (!t_hist[0] || !t_hist[1])
+			/* TASK420: the tile words of this size, a set for each frame in flight */
+			tiles_n = (NSUInteger)mtl_rtd_tile_across((unsigned)w) * mtl_rtd_tile_across((unsigned)h);
+			RMB_RTSUN_SET(tiles, [rmb_device newBufferWithLength:RMB_FRAMES_IN_FLIGHT * tiles_n * sizeof(uint32_t)
+					options:MTLResourceStorageModeShared]);
+
+			if (!t_hist[0] || !t_hist[1] || !tiles)
 			{
 				RMB_RTSUN_SET(t_hist[0], nil);
 				RMB_RTSUN_SET(t_hist[1], nil);
+				RMB_RTSUN_SET(tiles, nil);
 				tmp_bad_w = w;
 				tmp_bad_h = h;
 				fprintf(stderr, "ref_metal: rt temporal %lux%lu: the sun's histories cannot be made\n", w, h);
@@ -866,7 +876,8 @@ rmb_rtsun_trace(id<MTLTexture> depth, id<MTLTexture> normal, id<MTLTexture> mate
 		 * size; otherwise nothing below runs and the frame is the trace's alone.
 		 * Below the render size (TASK126) rmb_rtsun_encode_lo has done it.
 		 */
-		if (!lo && acc_set && tmp_pipe && t_hist[0] && t_hist[1] && (t_hist[0].width == w) && (t_hist[0].height == h))
+		if (!lo && acc_set && tmp_pipe && t_hist[0] && t_hist[1] && tiles && (t_hist[0].width == w) &&
+			(t_hist[0].height == h))
 		{
 			id<MTLTexture> mv = rmb_gbuf_motion();
 
@@ -883,6 +894,14 @@ rmb_rtsun_trace(id<MTLTexture> depth, id<MTLTexture> normal, id<MTLTexture> mate
 				[ce setTexture:t_hist[hist_cur] atIndex:8];
 				[ce setTexture:t_hist[1 - hist_cur] atIndex:9];
 				[ce setBytes:&tv length:sizeof(tv) atIndex:9];
+
+				/*
+				 * TASK420: the slot's tile words, cleared here (the frame that used
+				 * the slot before has completed, as for the counts); the accumulation
+				 * writes them and the denoiser reads them.
+				 */
+				memset((uint32_t *)tiles.contents + (NSUInteger)slot * tiles_n, 0, tiles_n * sizeof(uint32_t));
+				[ce setBuffer:tiles offset:(NSUInteger)slot * tiles_n * sizeof(uint32_t) atIndex:11];
 				[ce dispatchThreads:MTLSizeMake(w, h, 1)
 						threadsPerThreadgroup:MTLSizeMake(RMB_RTSUN_GROUP, RMB_RTSUN_GROUP, 1)];
 				hist_cur = 1 - hist_cur;
@@ -899,7 +918,7 @@ rmb_rtsun_trace(id<MTLTexture> depth, id<MTLTexture> normal, id<MTLTexture> mate
 					memset(&dv, 0, sizeof(dv));
 					memcpy(dv.dir, view.dir, sizeof(dv.dir));
 					memcpy(dv.sun, view.sun, sizeof(dv.sun));
-					[ce memoryBarrierWithScope:MTLBarrierScopeTextures];
+					[ce memoryBarrierWithScope:MTLBarrierScopeTextures | MTLBarrierScopeBuffers];
 					[ce setComputePipelineState:dn_pipe];
 					[ce setTexture:t_hist[hist_cur] atIndex:8];
 					[ce setBytes:&dv length:sizeof(dv) atIndex:10];
