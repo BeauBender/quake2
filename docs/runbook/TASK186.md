@@ -192,7 +192,8 @@ over the whole window. The player model of the set-up menu is a small 3D view dr
   `viewsize` below 100 it used to mix the clear colour into the outermost one or two pixels of the view, before this card
   too: a dark edge, with `r_clear 1` a magenta one. Under Retro those pixels had no mark either, so the last pass took
   them for the 2D layer's and put them through the dither and the filter again. An edge of the view that is the window's
-  own has no limit, so a view as large as the window is stretched as before.
+  own has no limit, so a view as large as the window is stretched as before. The limit asks for no look: it is there
+  too where `r_rt_gbuffer_scale` is below 1 or a MetalFX scaler fails, and no ordinary stock picture goes through it.
 - A screen shot has the finished picture.
 - If the last pass cannot be made, for want of its pipeline or of its target, there is still a picture, but not
   Retro's: the view has its 16-bit colours and its filter, the 2D layer has neither, and nothing has the curve or
@@ -228,7 +229,9 @@ and a few sparks in the view differ from run to run and are in the numbers.
   | `666bf8af0` | 27 / 29 | 27 / 29 | 34 / 34 | 34 / 34 |
 
   With `666bf8af0` `r_clear` 0 and 1 give the same bytes in the whole view at both sizes. Looked at too: the magenta line
-  is gone, and the border round the view is as it was.
+  is gone, and the border round the view is as it was. Two such shots, which are taken with no fixed seed, can differ by the
+  blinking "F1" help icon: at 2560 x 1440 those of the last two builds differ by its square of 94 x 94, 8,836 pixels, at
+  `viewsize` 100, and at 80 by the 4,794 of them that lie in the view.
 - **The red of the health cross** at 1280 x 960 is 127/39/16, before 103/23/7; both captures have 127/31/4. With
   `vid_gamma 1.6` it is 165/79/44, before 145/57/28. With `r_retro_filter` 0 and 2 it is 127/39/14 and 128/39/15.
 - **A video** (`idlog.cin`, one frame at 640 x 480) and **the main menu with no map loaded** (1280 x 960) had no curve
@@ -266,8 +269,10 @@ had `r_presentation` 2. "HDR..." was grey with "Retro is a 16-bit SDR look"; the
 and the anisotropy with "Retro does this itself"; "debug view" and "flat light" with "this device traces no rays", the
 nearer reason there.
 
-A server's `r_presentation` that comes after the player chose Retro on the page is undone as the page is left: the
-player's choice is in force again, and it is what is saved. Over "all light" a server's value stands.
+A server's `r_presentation` that comes after the player chose Retro, while the page is open, is undone as the page is
+left: the player's choice is in force again, and it is what is saved. One that comes after that, in the same frame too,
+stands as at any other time, with the player's choice under it ([FIX572](FIX572.md)). Over "all light" a server's value
+stands.
 
 - **Presets.** None has Retro, so the page reads Custom with it. A preset ends Retro with one restart and keeps it as
   the player's own; "go back to" brings it back. Retro chosen over a preset reads Custom, and "go back to" is the preset.
