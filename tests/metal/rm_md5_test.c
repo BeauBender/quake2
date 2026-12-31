@@ -137,6 +137,12 @@ static mtl_ring_t t_ring;
 static size_t t_held;
 static int t_skipped;
 
+/* rm_model.c's walk over the loaded models after another r_md5_round, which no case here changes */
+void
+Mod_MD5Round(void)
+{
+}
+
 int
 rmb_ring_open(void)
 {
@@ -771,9 +777,12 @@ test_caps(void)
 			raster += nv != 0;
 		}
 
-		/* 3 new entities a view (a frame of a pair may be held from the view before) until the vertices' room ends it */
-		CHECK((scene == raster) && (scene >= 3 * (view + 1)) && (scene <= 4 * (view + 1)));
-		CHECK(t_stat(" frames skinned") <= 7);
+		/*
+		 * the vertices' room ends it at 16 entities, in every view: a view skins 113 frames of this model since
+		 * the rounder models (TASK415), and no longer 7, which let in 3 new entities a view
+		 */
+		CHECK((scene == raster) && (scene == 16));
+		CHECK(t_stat(" frames skinned") <= 113);
 	}
 
 	/* one pair of frames for all: the room for vertices is the bound, 16 of them */
@@ -1145,21 +1154,22 @@ test_extra(void)
 	t_close();
 
 	/* no room for the matched entity's frames: this frame's positions, and the normals still */
-	t_big_text(16);
-	t_open(16);
+	t_big_text(256);
+	t_open(256);
 	t_reset();
 	t_view(1);
 
-	for (i = 0; i < 4; i++)
+	/* a view skins 113 frames of this model: 56 pairs, and one frame of the next */
+	for (i = 0; i < 57; i++)
 	{
 		t_entity(0, 2 * i + 1, 2 * i, 0.5f, 1, 2);
 		nv = t_raster(0, 0);
-		CHECK((nv == 16384) == (i < 3));
+		CHECK((nv == 16384) == (i < 56));
 	}
 
 	t_entity(0, 1, 0, 0.5f, 1, 2);
 	CHECK((nv = t_raster(0, 0)) == 16384);
-	RM_MD5_Factors(0, 12, 11, o0, o1, a0, 0.6f, 16, &p);
+	RM_MD5_Factors(0, 200, 199, o0, o1, a0, 0.6f, 256, &p);
 	CHECK(RM_MD5_Extra(t_mod.md5, &p, 0, 0.5f, nv, t_avx) == 1);
 
 	for (i = 0; i < nv; i++)
@@ -1213,7 +1223,7 @@ test_lives(void)
 		CHECK(t_stat(" frames skinned") == 2);
 		t_view(1);
 		CHECK(t_raster(0, 0));
-		CHECK(t_stat(" of 16777216 bytes") == 2 * 57 * 24);
+		CHECK(t_stat(" of 67108864 bytes") == 2 * 57 * 24);
 	}
 
 	t_close();

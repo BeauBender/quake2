@@ -540,7 +540,7 @@ seg 2 "; ray tracing ${rt:-host test}"
 md5=""
 # shellcheck disable=SC2086 # flags is a word list
 if ! cco $flags '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -o "${tmp:?}/rm_md5_test" tests/metal/rm_md5_test.c \
-	"$rm_dir/rm_md5.c" "$rm_dir/rm_md5pure.c" "$rm_dir/rm_md5cache.c" "$rm_dir/rm_rt.c" "$rm_dir/rm_pure.c" \
+	"$rm_dir/rm_md5.c" "$rm_dir/rm_md5pure.c" "$rm_dir/rm_md5round.c" "$rm_dir/rm_md5cache.c" "$rm_dir/rm_rt.c" "$rm_dir/rm_pure.c" \
 	"$rm_dir/common/mtl_matrix.c" "$rm_dir/common/mtl_ring.c" src/client/refresh/files/md5.c \
 	src/common/shared/shared.c -lm > "${tmp:?}/cc.out" 2>&1; then
 	cat "${tmp:?}/cc.out"
@@ -580,7 +580,7 @@ if [ -n "$md5" ] && [ "$mskip" != 1 ]; then
 			bad "the MD5 line mutant ($mk)'s target is in rm_md5.c $m_n times, not once"
 		# shellcheck disable=SC2086 # flags is a word list
 		elif ! cco $flags -I"$rm_dir" '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -o "${tmp:?}/md5m/t" tests/metal/rm_md5_test.c \
-			"${tmp:?}/md5m/rm_md5.c" "$rm_dir/rm_md5pure.c" "$rm_dir/rm_md5cache.c" "$rm_dir/rm_rt.c" "$rm_dir/rm_pure.c" \
+			"${tmp:?}/md5m/rm_md5.c" "$rm_dir/rm_md5pure.c" "$rm_dir/rm_md5round.c" "$rm_dir/rm_md5cache.c" "$rm_dir/rm_rt.c" "$rm_dir/rm_pure.c" \
 			"$rm_dir/common/mtl_matrix.c" "$rm_dir/common/mtl_ring.c" src/client/refresh/files/md5.c \
 			src/common/shared/shared.c -lm > "${tmp:?}/md5m.out" 2>&1; then
 			cat "${tmp:?}/md5m.out"

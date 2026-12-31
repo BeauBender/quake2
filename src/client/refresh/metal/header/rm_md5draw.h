@@ -71,8 +71,10 @@ typedef struct
 } rm_md5_factors_t;
 
 extern cvar_t *r_md5;
+extern cvar_t *r_md5_round;   /* the parts of an edge of an MD5 model's triangles, 1 to 4 (TASK415) */
 
 void RM_MD5_Load(model_t *mod);
+int RM_MD5_Rounded(model_t *mod);   /* the model's shape made what r_md5_round says; 1 when it changed */
 void RM_MD5_Free(struct rm_md5_s *md5);
 void RM_MD5_Register(struct rm_md5_s *md5);
 void RM_MD5_Map(void);

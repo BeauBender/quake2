@@ -746,8 +746,9 @@ test_ring_console(void)
 	CHECK(ring_quads(RMB_RING_BYTES, console) == console);
 	CHECK(ring_quads(RMB_RING_BYTES, console_4k) == console_4k);
 	CHECK(ring_quads(4u << 20, console_4k) == 20480);
-	/* a frame that exhausts the ring places what fits, then skips: 8 MiB holds 40 batches */
-	CHECK(ring_quads(RMB_RING_BYTES, 100000) == 40 * RM_BATCH_QUADS);
+	/* a frame that exhausts a ring places what fits, then skips: 8 MiB, the ring until TASK415, holds 40 batches */
+	CHECK(ring_quads(8u << 20, 100000) == 40 * RM_BATCH_QUADS);
+	CHECK(ring_quads(RMB_RING_BYTES, 100000) == 100000);
 	CHECK(ring_quads(RMB_RING_BYTES, 1) == 1);
 }
 
@@ -6052,7 +6053,7 @@ test_alias_region(void)
 	CHECK(!rm_alias_region(&ring, 3, RM_ALIAS_MAX_INDICES + 3, &c) && ring.used == 0);
 	CHECK(rm_alias_region(&ring, RM_ALIAS_MAX_VERTS, RM_ALIAS_MAX_INDICES, &c) && c.nverts == RM_ALIAS_MAX_VERTS);
 	/* at the limit: the largest model in a ring of exactly its size */
-	ring.size = 16384 * 48 + 256 * 0 + (size_t)RM_ALIAS_MAX_INDICES * 2;
+	ring.size = (size_t)RM_ALIAS_MAX_VERTS * 48 + 256 * 0 + (size_t)RM_ALIAS_MAX_INDICES * 2;
 	ring.used = 0;
 	CHECK(rm_alias_region(&ring, RM_ALIAS_MAX_VERTS, RM_ALIAS_MAX_INDICES, &c) && ring.used == ring.size);
 	ring.size--;
