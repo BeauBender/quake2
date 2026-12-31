@@ -1,8 +1,35 @@
-# The Metal shaders are built with fast math off (TASK261)
+# The Metal shaders are not built with fast math (TASK261, FIX571)
 
-`METAL_FAST_MATH=no` is the Makefile's default: each shader of `ref_metal.metallib` is compiled with
-`-fmetal-math-mode=safe`, in every build that makes the library. A float compare written so that a NaN
-fails then means that, and a new kernel has no list, name or helper to keep to.
+`METAL_FAST_MATH=relaxed` is the Makefile's default: each shader of `ref_metal.metallib` is compiled with
+`-fmetal-math-mode=relaxed`, in every build that makes the library. Relaxed math keeps NaNs and infinities, so
+a float compare written so that a NaN fails means that, and a new kernel has no list, name or helper to keep to.
+
+## Safe first, relaxed since FIX571
+
+TASK261 took fast math away and built with `-fmetal-math-mode=safe`. FIX571 (#1790) changed that to `relaxed`. What
+TASK261 wanted holds in both: the tables of the lowering below show the same compares and the same integer tests in
+`relaxed` and in `safe`, and no `maxnum` in place of a compare. What differs is the speed, and the cost given under
+"The decision" was far too low. Its two cells draw at the 60 frames a second of the display, where the GPU lowers its
+clock (about 800 MHz in the first of them today, 1,380 to 1,470 in the case below), so their GPU times say little about
+the work; that is the likely reason, not a traced one. Measured on 2026-12-30 on the bare-metal M6 at 5120x2880,
+macOS 27.3.1, c86d8eac7, in one evening, one case after the other:
+
+| Case | safe | relaxed | fast |
+|---|---|---|---|
+| `rtcost-5k-e-all-s0`, every effect at full size, GPU ms a frame, median, 3 runs | 18.61, 18.63, 18.68 | 15.72, 15.83, 15.87 | 15.65, 15.67, 15.80 |
+| the same, frames a second | 51.2 in each | 56.5, 57.2, 57.8 | 57.0, 58.1, 58.5 |
+| the same, the water pass's trace with no water in view, ms | 3.79 | 2.43 | 2.43 |
+| Enhanced without a scaler, a frame's own GPU ms, median, 3 runs | 31.13, 31.20, 31.27 | 29.63, 29.82, 31.73 | 29.69, 29.80, 29.85 |
+| Ray traced from half the size, the same, 1 run | 103.8 | 102.5 | not measured |
+| `rtcost-5k-a-all-default`, held at 60 a second, GPU ms, 3 runs | 12.12, 12.12, 12.17 | not measured | 12.06 to 12.40 (November) |
+
+38eb66a51, from before the change, drew 55.2 to 57.7 frames a second in six runs of the first case on that evening, with
+the same 2.43 (the bench stored none of them: the GPU was over its bound just before or after four of the six). So the
+mode was the whole of what the case had lost, and neither the system nor another change had a part. One of the three
+relaxed runs of Enhanced was no faster than the safe ones; the cause is not known.
+
+The sections below are TASK261's. Where they say "safe" for what is built now, read "relaxed"; the check and the build
+are described as they are now.
 
 ## The decision
 
@@ -39,12 +66,12 @@ rate (58.8 to 59.2). Nothing was timed since.
 
 ## Where a shader is compiled
 
-| Place | Mode before | Mode now |
+| Place | Mode before TASK261 | Mode now |
 |---|---|---|
-| The Makefile's one recipe for a `.air` file, which serves `make ref_metal`, `DEBUG=1`, `macos-app`, `STATIC_MODULES=1 client`, and `make ios` with each `IOS_SDK` the Makefile takes (`iphoneos`, `iphonesimulator`, `appletvsimulator`, `xrsimulator`) | fast | safe |
+| The Makefile's one recipe for a `.air` file, which serves `make ref_metal`, `DEBUG=1`, `macos-app`, `STATIC_MODULES=1 client`, and `make ios` with each `IOS_SDK` the Makefile takes (`iphoneos`, `iphonesimulator`, `appletvsimulator`, `xrsimulator`) | fast | relaxed |
 | CI's build, `scripts/ios-sim.sh`, `ios-device.sh`, `release-mac.sh`, the bench and the pins | that recipe, through `make` | the same |
 | CI's CodeQL job | no shader (`METAL_SHADERS=no`) | the same |
-| The seven compiles in `tests/check-ref-metal.sh` that ask whether a kernel or a mutant of it compiles; the object is thrown away | fast | safe |
+| The seven compiles in `tests/check-ref-metal.sh` that ask whether a kernel or a mutant of it compiles; the object is thrown away | fast | relaxed |
 | `scripts/setup.sh`: one kernel of its own, to see whether the compiler is there; the object is thrown away | fast | fast |
 | The renderer at run time | none: it loads the library (`rmb_resource.m`, `newLibraryWithURL:`) and compiles no source | the same |
 
@@ -56,10 +83,10 @@ Block (n) of `tests/check-ref-metal.sh` (segment 24.5 of its line) reads the mod
 
 - **The commands.** The dry run of each of the eight builds above must compile each `.metal` file under `src/`,
   found by `find`. A command is judged by a list of what it may hold: after `xcrun -sdk <sdk> metal`, without
-  `-MMD`, `-MP` and the files of `-MF`, `-c` and `-o`, what is left must be `-fmetal-math-mode=safe`, and for the
+  `-MMD`, `-MP` and the files of `-MF`, `-c` and `-o`, what is left must be `-fmetal-math-mode=relaxed`, and for the
   app bundle its `-mmacosx-version-min=` too. A list of what is refused would not do: `-ffp-model=fast`,
   `-ffp-contract=fast`, `-fno-signed-zeros` and `-Xclang -mreassociate` each make the compiler flag a division
-  beside the safe mode, and a response file (`@file`) hides what it holds. A command with no option is refused,
+  beside the safe mode (tried there), and a response file (`@file`) hides what it holds. A command with no option is refused,
   since fast is what the compiler does then. The four builds of `make ios` are read out of the Makefile: a line that
   starts with `ifeq` or `else ifeq` and names `$(IOS_SDK)` is one more build, and one that cannot be read is red.
   One recipe line of the Makefile may call `metal` with an option or a variable after it; a call that is itself in
@@ -71,9 +98,10 @@ Block (n) of `tests/check-ref-metal.sh` (segment 24.5 of its line) reads the mod
   test folds to a constant and leaves no flagged instruction (tried on `rm_rtsun` and `rm_rtao`), and a pragma under
   `#if __is_target_os(ios)` is not in the macOS library. The shaders include no file of the repository from outside
   that folder.
-- **The product.** `metal-objdump -d` of the library that the check has built: no instruction carries a
-  fast-math flag. This is needed beside the commands: with `#pragma METAL fp math_mode(fast)` in a file
-  or in a header it includes, the compiler emits `fdiv fast` under `-fmetal-math-mode=safe`, and the library
+- **The product.** `metal-objdump -d` of the library that the check has built: no instruction carries `fast`,
+  `nnan` or `ninf`, the flags that assume no NaN or no infinity. Relaxed math's own (`reassoc nsz arcp contract
+  afn`) are there and allowed. This is needed beside the commands: with `#pragma METAL fp math_mode(fast)` in a
+  file or in a header it includes, the compiler emits `fdiv fast` whatever the command says, and the library
   still says `air.compile.fast_math_disable`.
 - **The clamp.** `mtl_clamp_range` (`common/mtl_shader_math.h`, the taps of the bicubic lightmap filter) gives its
   low bound for a NaN. A kernel of one call to it, compiled in the build's mode, must hold two float compares and
@@ -81,9 +109,10 @@ Block (n) of `tests/check-ref-metal.sh` (segment 24.5 of its line) reads the mod
   cannot hold this: `fminf(fmaxf(v, lo), hi)` passes it, since the host's `fmaxf` gives that bound too.
 
 On 13d7c2a62 the library with fast math holds 12119 flagged instructions in 170 functions; with it off, none
-in 164. Sixteen mutants, each refused by exactly the lines it earns:
+in 164 (safe, TASK261). Seventeen mutants, each refused by exactly the lines it earns:
 
-- the commands: the default put back; the app bundle's shaders losing the mode as they get their system version;
+- the commands: the default put back to fast; the default put to safe; the app bundle's shaders losing the mode as they get their system
+  version;
   the iOS device build with flags of its own; one file with `-ffast-math`; `-ffp-model=fast` in the app bundle, and in
   the four iOS builds; options in a response file; one file left out of the library; a second recipe, with `-sdk` and
   without; a fifth SDK, its condition written without the space, with flags of its own;

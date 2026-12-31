@@ -119,13 +119,14 @@ METAL_SHADERS:=yes
 # METAL_FAST_MATH
 # macOS only, ref_metal.metallib. The Metal compiler's math mode for the
 # ref_metal shaders (xcrun metal -fmetal-math-mode), for every platform:
-# "no", the default here, is safe, IEEE compares and no unsafe
-# optimizations, so a guard written so that a NaN fails means it; "relaxed"
-# keeps the fast optimizations that preserve NaNs and infinities; "yes" is
-# the compiler's own default, fast, which assumes no NaN and no infinity.
-# Changing it rebuilds the metallib. TASK261 (docs/runbook/TASK261.md)
-# measured the three; tests/check-ref-metal.sh holds the default.
-METAL_FAST_MATH:=no
+# "relaxed", the default here, keeps the fast optimizations that preserve
+# NaNs and infinities, so a guard written so that a NaN fails means it; "no"
+# is safe, no unsafe optimizations at all, and up to a sixth slower with
+# every effect at the full size of a 5K display; "yes" is the compiler's own
+# default, fast, which assumes no NaN and no infinity. Changing it rebuilds
+# the metallib. docs/runbook/TASK261.md has the three measured (FIX571);
+# tests/check-ref-metal.sh holds the default.
+METAL_FAST_MATH:=relaxed
 
 # OSX_APP
 # This will set the build options to create an MacOS .app-bundle.
