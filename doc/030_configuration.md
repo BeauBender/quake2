@@ -308,8 +308,8 @@ did not hold, or it has "all light" and the times of the other looks say that
 it cannot. The lighter one is the best that was timed and holds, or, where none does, the
 look without ray tracing. The line
 says "measured; Quality looks better now", and "go back to" brings the
-look from before back, once, until you choose another preset, change one of its settings
-or quit the game. What you have set since, where the new look had changed
+look from before back, once, until you choose another preset, or this one again
+where another look fits it, change one of its settings or quit the game. What you have set since, where the new look had changed
 nothing, stays. Settings of your own (Custom) stay as they are, and so
 does a preset while the renderer runs at a size that a server set. Quality
 that is in use without HDR on a display that has it stays too, and HDR stays off:
