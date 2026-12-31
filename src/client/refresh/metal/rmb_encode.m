@@ -865,15 +865,26 @@ rmb_ripple_pass(int x, int y, int w, int h, float time)
 }
 
 /*
- * TASK425: the bloom's pictures, the largest first, and the bright shares
- * as they are read from the frame, the size of the first; made at the
+ * TASK425: the bloom's pictures, the largest first, and the shares as they
+ * are read from the sources' picture, the size of the first; made at the
  * first pass and again when the view's size changes. bloom_said holds the
  * ways to the frame (1 in place, 2 through a copy) that were said: one
- * line each until the pictures are released, not one for each size, which
- * a server can change every frame.
+ * line each until the renderer ends, not one for each size or each switch
+ * of r_bloom, which a server can change every frame.
  */
 static id<MTLTexture> bloom_tex[MTL_BLOOM_LEVELS], bloom_read;
 static int bloom_said;
+
+/*
+ * The picture of what gives light in the view (rmb_glow_begin), at the size
+ * the view is drawn at and in the frame's format; its view's rectangle and
+ * jitter; whether it was drawn since the last bloom; and while the stock
+ * path draws it, the frame's target, whose place it has.
+ */
+static id<MTLTexture> glow_tex, glow_frame;
+static rm_viewport_t glow_vp;
+static float glow_jitter[2];
+static int glow_on, glow_drawn;
 
 static void
 rmb_bloom_release(void)
@@ -886,7 +897,104 @@ rmb_bloom_release(void)
 	}
 
 	rmb_set_texture(&bloom_read, nil);
+	rmb_set_texture(&glow_tex, nil);
+	glow_drawn = 0;
 	bloom_said = 0;
+}
+
+void
+rmb_bloom_drop(void)
+{
+	const int said = bloom_said;
+
+	if (glow_tex)
+	{
+		rmb_bloom_release();
+		bloom_said = said;   /* a server can switch the bloom every frame: still one line */
+	}
+}
+
+int
+rmb_glow_begin(const rm_viewport_t *vp, const float *jitter)
+{
+	static const float black[4] = { 0, 0, 0, 0 };
+	const int gb = rmb_gbuf_pass_kind();
+	const MTLPixelFormat fmt = (MTLPixelFormat)rm_hdr_format(rmb_hdr_on());
+	int w = 0, h = 0, ok;
+
+	glow_drawn = 0;
+
+	/* inside the view's pass alone, whose depth is what the sources are drawn against */
+	if (glow_on || !frame_open || frame_skipped || !frame_cmd || !frame_enc || !frame_depth || !color)
+	{
+		return 0;
+	}
+
+	if (gb ? !rmb_gbuf_size(&w, &h) : ((w = (int)color.width) < 1) || ((h = (int)color.height) < 1))
+	{
+		return 0;
+	}
+
+	@autoreleasepool
+	{
+		if (!glow_tex || ((int)glow_tex.width != w) || ((int)glow_tex.height != h) || (glow_tex.pixelFormat != fmt))
+		{
+			rmb_set_texture(&glow_tex, rmb_new_target(fmt, w, h, MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead));
+		}
+
+		if (!glow_tex)
+		{
+			return 0;
+		}
+
+		rmb_end_encoder_keep(1);
+
+		if (gb)
+		{
+			ok = rmb_gbuf_glow_open(glow_tex);
+		}
+		else
+		{
+			glow_frame = color;
+			color = glow_tex;
+			ok = rmb_pass(black, 2);
+		}
+	}
+
+	glow_vp = *vp;
+	glow_jitter[0] = jitter[0];
+	glow_jitter[1] = jitter[1];
+	glow_on = 1;
+
+	if (!ok)
+	{
+		rmb_glow_end();
+		glow_drawn = 0;
+		return 0;
+	}
+
+	return 1;
+}
+
+void
+rmb_glow_end(void)
+{
+	if (!glow_on)
+	{
+		return;
+	}
+
+	rmb_end_encoder();
+	rmb_gbuf_glow_close();
+
+	if (glow_frame)
+	{
+		color = glow_frame;
+		glow_frame = nil;
+	}
+
+	glow_on = 0;
+	glow_drawn = 1;
 }
 
 /* makes *t a picture of w x h pixels unless it is one; 0 when it cannot be made */
@@ -937,17 +1045,38 @@ rmb_bloom_pass(int x, int y, int w, int h, float strength)
 {
 	id<MTLRenderPipelineState> first, down, up, fetch;
 	float b[8] = { 0 };
+	const int drawn = glow_drawn;
 	int tw, th, n, l, ok = 1;
+	int gx, gy, gw, gh;   /* the view's rectangle in the sources' picture */
+	double fw, fh;
+	float cx, cy;
 
-	if (!frame_open || frame_skipped || !frame_cmd || !color || !(strength > 0.0f))
+	glow_drawn = 0;   /* each view's sources are read once */
+
+	if (!drawn || !glow_tex || !frame_open || frame_skipped || !frame_cmd || !color || !(strength > 0.0f))
 	{
 		return 0;
 	}
 
 	tw = (int)color.width;
 	th = (int)color.height;
+	fw = w;
+	fh = h;
+	gx = (int)glow_vp.x;
+	gy = (int)glow_vp.y;
+	gw = (int)glow_vp.w;
+	gh = (int)glow_vp.h;
 
-	/* clipped to the target */
+	if ((w < 1) || (h < 1) || (gx < 0) || (gy < 0) || (gw < 1) || (gh < 1) ||
+		(gx + gw > (int)glow_tex.width) || (gy + gh > (int)glow_tex.height))
+	{
+		return 0;
+	}
+
+	/* clipped to the target; the first picture stays the whole view's, from its corner on */
+	cx = (float)x;
+	cy = (float)y;
+
 	if (x < 0)
 	{
 		w += x;
@@ -962,9 +1091,9 @@ rmb_bloom_pass(int x, int y, int w, int h, float strength)
 
 	w = (x + w > tw) ? tw - x : w;
 	h = (y + h > th) ? th - y : h;
-	n = mtl_bloom_levels(w, h);
+	n = mtl_bloom_levels(gw, gh);
 
-	if (n <= 0)
+	if ((n <= 0) || (w < 1) || (h < 1))
 	{
 		return 0;
 	}
@@ -987,25 +1116,25 @@ rmb_bloom_pass(int x, int y, int w, int h, float strength)
 			{
 				rmb_set_texture(&bloom_tex[l], nil);
 			}
-			else if (!rmb_bloom_picture(&bloom_tex[l], mtl_bloom_side(w, l), mtl_bloom_side(h, l)))
+			else if (!rmb_bloom_picture(&bloom_tex[l], mtl_bloom_side(gw, l), mtl_bloom_side(gh, l)))
 			{
 				return 0;
 			}
 		}
 
-		if (!rmb_bloom_picture(&bloom_read, mtl_bloom_side(w, 0), mtl_bloom_side(h, 0)))
+		if (!rmb_bloom_picture(&bloom_read, mtl_bloom_side(gw, 0), mtl_bloom_side(gh, 0)))
 		{
 			return 0;
 		}
 
 		rmb_end_encoder();
 
-		/* the bright shares of the view, smoothed into the first picture, then each picture from the one above it */
-		b[0] = (float)x;
-		b[1] = (float)y;
-		b[2] = (float)w;
-		b[3] = (float)h;
-		ok = rmb_bloom_draw(first, bloom_read, color, MTLLoadActionDontCare, b);
+		/* the sources' shares, smoothed into the first picture, then each picture from the one above it */
+		b[0] = (float)gx;
+		b[1] = (float)gy;
+		b[2] = (float)gw;
+		b[3] = (float)gh;
+		ok = rmb_bloom_draw(first, bloom_read, glow_tex, MTLLoadActionDontCare, b);
 		b[0] = b[1] = 0.0f;
 		b[2] = (float)bloom_read.width;
 		b[3] = (float)bloom_read.height;
@@ -1033,11 +1162,14 @@ rmb_bloom_pass(int x, int y, int w, int h, float strength)
 			return 0;   /* the frame itself is not written yet */
 		}
 
-		b[0] = (float)x;
-		b[1] = (float)y;
-		b[2] = (float)w;
-		b[3] = (float)h;
+		b[0] = cx;
+		b[1] = cy;
+		b[2] = glow_jitter[0] / MTL_BLOOM_FIRST;
+		b[3] = glow_jitter[1] / MTL_BLOOM_FIRST;
 		b[4] = strength * mtl_bloom_weight(0, n);
+		b[5] = (float)(gw / (fw * MTL_BLOOM_FIRST));
+		b[6] = (float)(gh / (fh * MTL_BLOOM_FIRST));
+		b[7] = 0;
 
 		if (fetch)
 		{
@@ -1086,7 +1218,7 @@ rmb_bloom_pass(int x, int y, int w, int h, float strength)
 	{
 		bloom_said |= fetch ? 1 : 2;
 		fprintf(stderr, "ref_metal: bloom: %d pictures from %dx%d down, %u bytes, the frame %s\n", n,
-				mtl_bloom_side(w, 0), mtl_bloom_side(h, 0), mtl_bloom_bytes(w, h), fetch ? "in place" : "through a copy");
+				mtl_bloom_side(gw, 0), mtl_bloom_side(gh, 0), mtl_bloom_bytes(gw, gh), fetch ? "in place" : "through a copy");
 	}
 
 	return 1;
@@ -2072,6 +2204,9 @@ rmb_draw_3d_state(int pipe, int ds, const float *mvp, const float *rgba, const r
 	id<MTLRenderPipelineState> ps = rmb_gbuf_pipe3d(pipe);   /* the stock one outside rmb_gbuf.m's passes */
 	unsigned rref = 0;
 
+	/* TASK425: the sources are drawn against the finished view's depth and leave it as it is */
+	ds = (glow_on && (ds == RMB_DS_LEQUAL_WRITE)) ? RMB_DS_LEQUAL : ds;
+
 	rmb_draw_3d_unmark();   /* a draw that returned before drawing */
 	/* TASK110 slice 3a: the stock state, but a forward draw's marking one in the region view */
 	id<MTLDepthStencilState> dss = rmb_gbuf_region_ds(ds, rmb_depth_state(ds), &rref);
@@ -2100,7 +2235,9 @@ rmb_draw_3d_state(int pipe, int ds, const float *mvp, const float *rgba, const r
 		rmb_ref_marked = 1;
 	}
 
-	[frame_enc setDepthBias:rmb_offset ? 1.0f : 0.0f slopeScale:rmb_offset ? 0.05f : 0.0f clamp:0.0f];
+	/* TASK425: a source lies on its own depth of the view, written by another pipeline: a hair in front of it */
+	[frame_enc setDepthBias:(rmb_offset ? 1.0f : 0.0f) - (glow_on ? 2.0f : 0.0f)
+			slopeScale:(rmb_offset ? 0.05f : 0.0f) - (glow_on ? 0.05f : 0.0f) clamp:0.0f];
 	[frame_enc setFrontFacingWinding:MTLWindingCounterClockwise];
 	[frame_enc setCullMode:(cull == RMB_CULL_BACK) ? MTLCullModeBack : (cull ? MTLCullModeFront : MTLCullModeNone)];
 	[frame_enc setViewport:(MTLViewport){ vp->x, vp->y, vp->w, vp->h, vp->znear, vp->zfar }];

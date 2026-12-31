@@ -1404,6 +1404,92 @@ R_RenderViewSetup(refdef_t *fd)
 	R_ExtendFrustum();
 }
 
+_Static_assert((MTL_GLOW_SURF_LIGHT == SURF_LIGHT) && (MTL_GLOW_SURF_SKY == SURF_SKY) &&
+	(MTL_GLOW_SURF_TRANS == (SURF_TRANS33 | SURF_TRANS66)), "the bloom's surface flags");
+_Static_assert((MTL_GLOW_RF_WEAPON == RF_WEAPONMODEL) && (MTL_GLOW_RF_FULLBRIGHT == RF_FULLBRIGHT) &&
+	(MTL_GLOW_RF_DEPTHHACK == RF_DEPTHHACK) && (MTL_GLOW_RF_BEAM == RF_BEAM), "the bloom's entity flags");
+
+/* the bloom's strength for the view fd, 0 without it (TASK425; R_Bloom has the rule's words) */
+static float
+R_BloomStrength(const refdef_t *fd)
+{
+	const float value = RM_Effect(r_bloom);
+	const int look = mtl_bloom_look(rm_presentation == RM_PRES_ENHANCED, rm_presentation == RM_PRES_RTPRIMARY,
+			rm_presentation == RM_PRES_RETRO, rm_rtfx_wanted());
+
+	return mtl_bloom_runs(value, look, (fd->rdflags & RDF_NOWORLDMODEL) != 0,
+			rm_rtfx_show_asked() || RM_GB_Show()) ? mtl_bloom_strength(value) : 0.0f;
+}
+
+/* whether the bloom draws the entity again; a brush entity is asked for its surfaces (R_GlowBrushes) */
+static int
+R_GlowEntity(const entity_t *e)
+{
+	const model_t *m = e->model;
+
+	if (m && (m->type == mod_brush) && !(e->flags & RF_BEAM))
+	{
+		return !(e->flags & RF_TRANSLUCENT);
+	}
+
+	return (m || (e->flags & RF_BEAM)) && mtl_glow_entity(e->flags, m && (m->type == mod_sprite), m ? m->name : NULL);
+}
+
+/*
+ * TASK425: with every draw of the view made and its pass still open, what
+ * gives light in it is drawn once more into a picture of its own, on black
+ * and against the view's depth: the light surfaces of the world and of the
+ * brush entities, the sky, the entities that burn and the particles. It is
+ * all that the bloom reads (R_Bloom). A view with none of them opens no
+ * pass, and so has no halo and no cost.
+ */
+static void
+R_DrawGlow(void)
+{
+	const int n = r_drawentities->value ? rm_entity_count(r_newrefdef.num_entities) : 0;
+	int i, pass, any, depth_write = 0;
+
+	if (!(R_BloomStrength(&r_newrefdef) > 0.0f))
+	{
+		return;
+	}
+
+	any = R_GlowWorldAny() || R_GlowParticlesAny();
+
+	for (i = 0; !any && (i < n); i++)
+	{
+		any = R_GlowEntity(&r_newrefdef.entities[i]);
+	}
+
+	if (!any || !rmb_glow_begin(&r_view.vp, RM_GB_JitterOut()))
+	{
+		return;
+	}
+
+	R_GlowWorld(&r_view);
+	R_GlowBrushes(1);
+	R_AliasPassMode(RM_ALIAS_GLOW);
+
+	/* the opaque ones first, then the translucent ones over them, as the view has them */
+	for (pass = 0; pass < 2; pass++)
+	{
+		for (i = 0; i < n; i++)
+		{
+			const entity_t *e = &r_newrefdef.entities[i];
+
+			if ((((e->flags & RF_TRANSLUCENT) != 0) == pass) && R_GlowEntity(e))
+			{
+				R_DrawEntity(e, &depth_write);
+			}
+		}
+	}
+
+	R_AliasPassMode(RM_ALIAS_ALL);
+	R_GlowBrushes(0);
+	R_GlowParticles(&r_view);
+	rmb_glow_end();
+}
+
 /* from gl1_main.c, R_RenderView's draws */
 static void
 R_RenderViewDraw(void)
@@ -1428,6 +1514,7 @@ R_RenderViewDraw(void)
 	}
 
 	R_PolyBlend();
+	R_DrawGlow();
 }
 
 static void
@@ -1586,6 +1673,7 @@ R_RenderViewGB(refdef_t *fd, int stencil)
 		R_DrawAlphaSurfaces(&r_view);
 		rmb_gbuf_set_forward(MTL_IQ_FWD_NONE);
 		R_PolyBlend();
+		R_DrawGlow();
 	}
 
 	RM_GB_End();
@@ -1641,33 +1729,34 @@ R_WaterRipple(const refdef_t *fd)
 
 /*
  * r_bloom (TASK425; common/mtl_bloom_math.h, docs/runbook/TASK425.md),
- * off by default and set by no look or preset: with it on, in
- * the looks that have it, what is bright in the view fd just drawn
+ * off by default and set by no look or preset: with it on, in the looks
+ * that have it, what gives light in the view fd just drawn (R_DrawGlow)
  * spreads into a halo, over the view's rectangle at the output size. Its
- * seat is after the view and its scaling (a MetalFX scaler's output is
- * what blooms, at the size the player sees), after the ripple under water
- * (the halo ripples with what casts it) and before the tone map, which so
- * rolls off the sum, and before the 2D layer, which stays as sharp as it
- * is drawn. Never for the menu's player model (RDF_NOWORLDMODEL) or under
- * an effect's development view.
+ * seat is after the view and its scaling, after the ripple under water and
+ * before the tone map, which so rolls off the sum, and before the 2D layer,
+ * which stays as sharp as it is drawn. Never for the menu's player model
+ * (RDF_NOWORLDMODEL) or under a development view.
  */
 static void
 R_Bloom(const refdef_t *fd)
 {
-	const float value = RM_Effect(r_bloom);
-	const int look = mtl_bloom_look(rm_presentation == RM_PRES_ENHANCED, rm_presentation == RM_PRES_RTPRIMARY,
-			rm_presentation == RM_PRES_RETRO, rm_rtfx_wanted());
+	const float strength = R_BloomStrength(fd);
 	rm_viewport_t vp;
 	int tw = 0, th = 0;
 
-	if (!mtl_bloom_runs(value, look, (fd->rdflags & RDF_NOWORLDMODEL) != 0, rm_rtfx_show_asked()))
+	if (!(strength > 0.0f))
 	{
+		if (!(fd->rdflags & RDF_NOWORLDMODEL))
+		{
+			rmb_bloom_drop();
+		}
+
 		return;
 	}
 
 	rmb_target_size(&tw, &th);
 	rm_view_rect(fd->x, fd->y, fd->width, fd->height, vid.width, vid.height, &rm_place, fd->rdflags, th, &vp);
-	rmb_bloom_pass((int)vp.x, (int)vp.y, (int)vp.w, (int)vp.h, mtl_bloom_strength(value));
+	rmb_bloom_pass((int)vp.x, (int)vp.y, (int)vp.w, (int)vp.h, strength);
 }
 
 /*

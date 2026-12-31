@@ -23,28 +23,34 @@
  * _mix_fetch in rm_shaders.metal), the backend (rmb_bloom_pass in
  * rmb_encode.m) and the host test (tests/metal/rm_bloom_test.c) share.
  *
- * What is much brighter than white paper in ordinary light spreads into a
- * soft halo. The frame target holds sRGB-encoded values (mtl_hdr_math.h),
- * so every sum here is made in linear light:
- * - the share of a pixel that is "bright" is what its largest linear
- *   component has above a threshold, with a quadratic knee below it, and
- *   exactly nothing under the knee's foot (mtl_bloom_keep);
- * - the share is taken of each pixel by itself and then averaged, never of
- *   an average of pixels: a small bright thing keeps its light wherever it
+ * What gives light in the view spreads into a soft halo: the light
+ * surfaces of the map, the sky, the sprites, beams and particles of the
+ * effects and the models that burn (mtl_glow_*). Only they are read: they
+ * are drawn once more by themselves, on black, against the depth of the
+ * view (R_DrawGlow in rm_main.c), so a wall, a hand or a crate adds nothing
+ * however brightly it is lit, and what hides a source from the player hides
+ * it here. The targets hold sRGB-encoded values (mtl_hdr_math.h), so every
+ * sum is made in linear light:
+ * - the share of a source's pixel that spreads is nothing for its dark
+ *   parts (a lamp's frame, the smoke of an explosion) and all of a bright
+ *   one (mtl_bloom_keep), taken of each pixel by itself and then averaged,
+ *   never of an average of pixels: a small thing keeps its light wherever it
  *   stands among the blocks that are averaged, so its halo does not come
  *   and go as it moves;
  * - the shares are averaged into a pyramid of small pictures, the first a
  *   quarter of the view's width and height and each next one half of the
- *   one before (mtl_bloom_levels, mtl_bloom_side), so a frame of 5120 x 2880
- *   is read once and everything else works on 1280 x 720 and less. The
- *   first is smoothed once over its own neighbours, into a second picture
- *   of its size, so that the shape of a narrow halo does not follow the
- *   4 x 4 blocks either;
+ *   one before (mtl_bloom_levels, mtl_bloom_side). The first is smoothed
+ *   once over its own neighbours, into a second picture of its size, so
+ *   that the shape of a narrow halo does not follow the 4 x 4 blocks either;
  * - the pictures are added back up, the smallest first, each with its
- *   weight (mtl_bloom_weight, mtl_bloom_step), and the sum is added to the
- *   frame's pixel in linear light (mtl_bloom_mix). A pixel that gets no
- *   light keeps its very value, so a view with nothing bright is byte for
- *   byte the view without the pass.
+ *   weight (mtl_bloom_weight, mtl_bloom_step): a tight glow round the source
+ *   and a wide faint one;
+ * - the sum is limited, so that a large lamp close by does not drown what is
+ *   beside it, and is given to the room a pixel has below white
+ *   (mtl_bloom_part): the source itself, which is bright already, keeps its
+ *   look, and the dark round it takes its colour. A pixel that gets no light
+ *   keeps its very value, so a view with no source in it is byte for byte
+ *   the view without the pass.
  * No history of an earlier frame is read: nothing can trail.
  * Plain C99 and Metal Shading Language alike.
  *
@@ -57,24 +63,24 @@
 #include "mtl_hdr_math.h"
 
 /*
- * The threshold and the half width of its knee, on the largest linear
- * component of a pixel. The foot, 0.55, is the byte 196 of 255: Quake II's
- * walls in the light of their lightmaps stay under it, the cores of the
- * explosion sprites, the blaster's bolt, the lamp textures and the suns of
- * the skies are over it.
+ * The share of a source's pixel that spreads, by its largest linear
+ * component: none up to the foot (the byte 89 of 255), all of it from the
+ * full value (the byte 188) on.
  */
-#define MTL_BLOOM_THRESHOLD 0.70f
-#define MTL_BLOOM_KNEE 0.15f
+#define MTL_BLOOM_FOOT 0.10f
+#define MTL_BLOOM_FULL 0.50f
 /* a pixel with no encoded component above this is under the foot for certain: the shader leaves it out without decoding it */
-#define MTL_BLOOM_DIM 0.75f
+#define MTL_BLOOM_DIM 0.34f
 /* a pixel counts as no more than this (the largest r_hdr_peak): one pixel that is not a number or huge floods nothing */
 #define MTL_BLOOM_CAP 16.0f
 /* what r_bloom 1 multiplies the halo with, and the largest r_bloom that counts */
-#define MTL_BLOOM_STRENGTH 1.0f
+#define MTL_BLOOM_STRENGTH 6.0f
 #define MTL_BLOOM_STRENGTH_MAX 4.0f
+/* what the halo's largest component comes near to and never reaches, in linear light: the limit of the sum */
+#define MTL_BLOOM_TOP 0.6f
 /* the first picture's share of the view (a quarter), the most pictures, and the shortest side a picture may have */
 #define MTL_BLOOM_FIRST 4
-#define MTL_BLOOM_LEVELS 6
+#define MTL_BLOOM_LEVELS 7
 #define MTL_BLOOM_MIN_SIDE 8
 /* the bytes of a pixel of the pictures (RG11B10Float) */
 #define MTL_BLOOM_PIXEL_BYTES 4
@@ -86,28 +92,19 @@ mtl_bloom_cap(float l)
 	return (l > 0.0f) ? ((l < MTL_BLOOM_CAP) ? l : MTL_BLOOM_CAP) : 0.0f;
 }
 
-/*
- * The share of a pixel that spreads, m its largest linear component
- * (capped): 0 up to the foot, threshold - knee; (m - threshold) / m from
- * threshold + knee on; between them the parabola that meets both with
- * their slopes, (m - foot)^2 / (4 knee) / m. Below 1 always.
- */
+/* the share of a source's pixel that spreads, m its largest linear component: 0 up to the foot, 1 from the full value, smooth between */
 static inline float
 mtl_bloom_keep(float m)
 {
-	const float foot = MTL_BLOOM_THRESHOLD - MTL_BLOOM_KNEE;
-	float s, e;
+	float t;
 
-	if (!(m > foot))
+	if (!(m > MTL_BLOOM_FOOT))
 	{
 		return 0.0f;
 	}
 
-	m = mtl_bloom_cap(m);
-	s = m - foot;
-	e = (s < 2.0f * MTL_BLOOM_KNEE) ? (s * s / (4.0f * MTL_BLOOM_KNEE)) : (m - MTL_BLOOM_THRESHOLD);
-
-	return e / m;
+	t = (m < MTL_BLOOM_FULL) ? ((m - MTL_BLOOM_FOOT) / (MTL_BLOOM_FULL - MTL_BLOOM_FOOT)) : 1.0f;
+	return t * t * (3.0f - 2.0f * t);
 }
 
 /* the number of pictures for a view of w x h pixels: as many as have MTL_BLOOM_MIN_SIDE pixels on their shorter side, 0 to MTL_BLOOM_LEVELS */
@@ -151,14 +148,29 @@ mtl_bloom_bytes(int w, int h)
 }
 
 /*
- * The weight of picture level among levels of them: the same for each, so
- * the narrow halo of the first and the wide one of the last count alike,
- * and together 1: a wide even field comes back as bright as its excess.
+ * The weight of picture level among levels of them, together 1. They are
+ * counted from the smallest, whose pixels are an 8th to a 16th of the
+ * view's height whatever the size of the view, so the halo has one look at
+ * every size: the wide part is the three smallest pictures, the tight one
+ * those above them. The first counts least: its pixels are the ones a halo
+ * is seen to jump by as a small thing moves.
  */
 static inline float
 mtl_bloom_weight(int level, int levels)
 {
-	return ((level >= 0) && (level < levels)) ? (1.0f / (float)levels) : 0.0f;
+	float sum = 0.0f, w = 0.0f;
+	int l;
+
+	for (l = 0; l < levels; l++)
+	{
+		const int k = levels - 1 - l;
+		const float v = (l == 0) ? 0.3f : ((k == 0) ? 1.2f : ((k == 1) ? 1.6f : ((k == 2) ? 1.2f : 0.6f)));
+
+		sum += v;
+		w = (l == level) ? v : w;
+	}
+
+	return (sum > 0.0f) ? (w / sum) : 0.0f;
 }
 
 /* what the pass up into picture level multiplies the picture below it with: the ratio of their weights */
@@ -175,6 +187,20 @@ static inline float
 mtl_bloom_strength(float cvar)
 {
 	return (cvar > 0.0f) ? (((cvar < MTL_BLOOM_STRENGTH_MAX) ? cvar : MTL_BLOOM_STRENGTH_MAX) * MTL_BLOOM_STRENGTH) : 0.0f;
+}
+
+/*
+ * The part of the halo that a pixel takes: m the largest linear component
+ * of the halo there, l that of the pixel. The halo is limited to
+ * MTL_BLOOM_TOP, all three components alike, so it keeps its colour, and
+ * fills no more than the room the pixel has below white.
+ */
+static inline float
+mtl_bloom_part(float m, float l)
+{
+	const float room = (l > 0.0f) ? ((l < 1.0f) ? (1.0f - l) : 0.0f) : 1.0f;
+
+	return (m > 0.0f) ? (room * MTL_BLOOM_TOP / (MTL_BLOOM_TOP + mtl_bloom_cap(m))) : 0.0f;
 }
 
 /*
@@ -220,5 +246,78 @@ mtl_bloom_runs(float cvar, int look, int noworld, int show)
 {
 	return (mtl_bloom_strength(cvar) > 0.0f) && look && !noworld && !show;
 }
+
+#ifndef __METAL_VERSION__
+
+/*
+ * What gives light, for R_DrawGlow. flags are the renderer's copies of the
+ * game's: a surface's SURF_*, an entity's RF_*.
+ *
+ * A surface: the map says it (SURF_LIGHT: lamps, lit panels, lava), or it is
+ * the sky. Never a translucent one.
+ */
+#define MTL_GLOW_SURF_LIGHT 0x1
+#define MTL_GLOW_SURF_SKY 0x4
+#define MTL_GLOW_SURF_TRANS 0x30
+
+static inline int
+mtl_glow_surface(int flags)
+{
+	return (flags & (MTL_GLOW_SURF_LIGHT | MTL_GLOW_SURF_SKY)) && !(flags & MTL_GLOW_SURF_TRANS);
+}
+
+/* what the sky's colours are multiplied with there, so that its brightest parts alone spread and a day does not haze */
+#define MTL_GLOW_SKY 0.7f
+
+#define MTL_GLOW_RF_WEAPON 0x4
+#define MTL_GLOW_RF_FULLBRIGHT 0x8
+#define MTL_GLOW_RF_DEPTHHACK 0x10
+#define MTL_GLOW_RF_BEAM 0x80
+
+/*
+ * An entity: a beam, a sprite (explosions, the BFG), a model the client
+ * draws fullbright (explosions, flashes), and the shots that burn, whose
+ * models are lit like any other and known by their name. Never the player's
+ * own weapon or the crosshair (drawn over the view).
+ */
+static inline int
+mtl_glow_entity(int flags, int sprite, const char *model)
+{
+	static const char *const shots[] = { "models/objects/laser/", "models/objects/blaser/", "models/objects/rocket/" };
+	unsigned i, k;
+
+	if (flags & (MTL_GLOW_RF_WEAPON | MTL_GLOW_RF_DEPTHHACK))
+	{
+		return 0;
+	}
+
+	if ((flags & (MTL_GLOW_RF_BEAM | MTL_GLOW_RF_FULLBRIGHT)) || sprite)
+	{
+		return 1;
+	}
+
+	for (i = 0; model && (i < sizeof(shots) / sizeof(shots[0])); i++)
+	{
+		for (k = 0; shots[i][k] && (model[k] == shots[i][k]); k++)
+		{
+		}
+
+		if (!shots[i][k])
+		{
+			return 1;
+		}
+	}
+
+	return 0;
+}
+
+/* a particle, by its colour in the palette: every one but the reds of blood (0xe8 to 0xef) */
+static inline int
+mtl_glow_particle(int color)
+{
+	return (color & 0xf8) != 0xe8;
+}
+
+#endif
 
 #endif

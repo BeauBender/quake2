@@ -90,6 +90,9 @@ src/client/refresh/metal/rm_main.c@R_HoldBegin@FIX533@-@if (what == RM_HOLD_SHOW
 src/client/vid/vid.c@VID_CheckChanges@FIX508@#ifndef STATIC_MODULES;#ifdef STATIC_MODULES;#else;#ifdef STATIC_MODULES;#else@cls.disable_screen = false; Cvar_RendererRead(true); VID_MenuRestarted();
 src/client/vid/vid.c@VID_Init@FIX543@#if defined(TARGET_OS_IOS) && TARGET_OS_IOS;#if defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE;#elif defined(TARGET_OS_OSX) && TARGET_OS_OSX@FS_RequireGameData(); ... VID_CheckChanges();
 src/client/refresh/metal/rm_main.c@RI_RenderFrame@TASK425@-@R_WaterRipple(fd); } R_Bloom(fd); if (rm_presentation == RM_PRES_RETRO) { R_RetroFinish(fd); } else if (rmb_hdr_on()) { R_HdrToneMap(fd); } if (hold == RM_HOLD_DRAW) { R_HoldEnd(fd); }
+src/client/refresh/metal/rm_main.c@R_RenderViewDraw@TASK425@-@R_DrawAlphaSurfaces(&r_view); } R_PolyBlend(); R_DrawGlow(); }
+src/client/refresh/metal/rm_main.c@R_RenderViewGB@TASK425@-@R_PolyBlend(); R_DrawGlow(); } RM_GB_End();
+src/client/refresh/metal/rmb_encode.m@rmb_draw_3d_state@TASK425@-@ds = (glow_on && (ds == RMB_DS_LEQUAL_WRITE)) ? RMB_DS_LEQUAL : ds;
 EOF
 
 # the settings of the player's that the Metal renderer corrects; what else it writes is a report
@@ -451,6 +454,9 @@ hand choose-before-search-path FS_ChooseGameData 's/^\tFS_ChooseGameData(VID_Ope
 hand bloom-after-tonemap 'R_Bloom(fd)' '/^RI_RenderFrame(/,/^}/{s/^\tR_Bloom(fd);$//;s/^\t\tR_HdrToneMap(fd);$/& R_Bloom(fd);/;}'
 hand bloom-after-hold 'R_Bloom(fd)' '/^RI_RenderFrame(/,/^}/{s/^\tR_Bloom(fd);$//;s/^\t\tR_HoldEnd(fd);$/& R_Bloom(fd);/;}'
 hand bloom-in-2d 'R_Bloom(fd)' '/^RI_RenderFrame(/,/^}/s/^\tR_Bloom(fd);$//;s/^\trmb_pass_2d();$/& R_Bloom(fd);/'
+# the sources drawn before the world has its depth, and after the view's pass is closed
+hand glow-first 'R_DrawGlow()' '/^R_RenderViewDraw(/,/^}/{s/^\tR_DrawGlow();$//;s/^\tR_ClearNoWorld();$/R_DrawGlow(); &/;}'
+hand glow-after-view 'R_RenderViewGB@TASK425' '/^R_RenderViewGB(/,/^}/{s/^\t\tR_DrawGlow();$//;s/^\tRM_GB_End();$/& R_DrawGlow();/;}'
 hand console-result-ignored Con_BackKeep43 's/int keep43 = Con_BackKeep43(/int keep43 = 0; (void)Con_BackKeep43(/'
 
 # accepted PATTERN LINE: LINE put just above the site of the first row that

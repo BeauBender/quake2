@@ -194,13 +194,42 @@ ripple(float time)
 	CHECK(at(47, 32, 0) == 255);   /* never from outside the rectangle's far edge */
 }
 
+/* r_bloom (TASK425): the quad of corners v, of one colour and at one depth, drawn as the opaque models are, against the depth */
+static void
+solid(const float *v, float z, const float *rgba)
+{
+	static const unsigned short idx[6] = { 0, 1, 2, 0, 2, 3 };
+	rmb_alias_draw_t d;
+	rm_avert_t a[4];
+	int i;
+
+	memset(a, 0, sizeof(a));
+
+	for (i = 0; i < 4; i++)
+	{
+		a[i].pos[0] = v[3 * i];
+		a[i].pos[1] = v[3 * i + 1];
+		a[i].pos[2] = z;
+		a[i].pos[3] = 1;
+		memcpy(a[i].color, rgba, sizeof(a[i].color));
+	}
+
+	memset(&d, 0, sizeof(d));
+	d.depth_write = 1;
+	d.cull = RMB_CULL_NONE;
+	d.zfar = 1;
+	CHECK(rmb_draw_alias(a, 4, idx, 6, &d, ident, &view));
+}
+
 /*
- * r_bloom (TASK425): a rectangle of side x side pixels of the grey byte with its top left corner at the pixel x, y, on
- * black, with the pass over the columns 0 to w - 1 at strength (0: no pass). The frame is left in px. The first run of
+ * A source: a rectangle of side x side pixels of the grey byte with its top left corner at the pixel x, y, on black,
+ * drawn in the view and again in the sources' picture, with the pass over the columns 0 to w - 1 at strength (0: no
+ * pass). The frame is left in px. The first run of
  * bloom() keeps every frame; the second, whose pass goes through a copy (bloom_copy), is to give the same ones.
  */
 static unsigned char bloom_kept[24][sizeof(px)];
 static int bloom_frames, bloom_copy;
+static const float still[2];   /* no jitter */
 
 static void
 bloom_rect(int x, int y, int side, int byte, int w, float strength)
@@ -210,9 +239,19 @@ bloom_rect(int x, int y, int side, int byte, int w, float strength)
 	const float y0 = 1 - y * 2.0f / SIDE, y1 = 1 - (y + side) * 2.0f / SIDE;
 	const float quad[12] = { x0, y1, 0, x1, y1, 0, x1, y0, 0, x0, y0, 0 };
 
+	const rm_viewport_t vp = { 0, 0, w, SIDE, 0, 1 };
+
 	begin();
 	rmb_pass_3d(0);
-	CHECK(rmb_draw_color(quad, 4, grey, ident, &view, 0));
+	solid(quad, 0.5f, grey);
+
+	if (strength > 0)
+	{
+		CHECK(rmb_glow_begin(&vp, still));
+		solid(quad, 0.5f, grey);
+		rmb_glow_end();
+	}
+
 	CHECK(rmb_bloom_pass(0, 0, w, SIDE, strength) == (strength > 0));
 	end();
 
@@ -277,11 +316,124 @@ bloom_moves(int side, int least, int step)
 	}
 }
 
+/*
+ * What is no source has no halo and what hides one hides its halo: a white wall alone that no source is drawn for, then
+ * a white source behind a dark crate, as large and nearer, both byte for byte the frame without the pass; and the same
+ * source in front of it, which has one. The sources' draws leave the view's depth as it is.
+ */
+static void
+bloom_hidden(void)
+{
+	static const float white[4] = { 1, 1, 1, 1 }, dark[4] = { 0.1f, 0.1f, 0.1f, 1 };
+	static const float mid[12] = { -0.25f, -0.25f, 0, 0.25f, -0.25f, 0, 0.25f, 0.25f, 0, -0.25f, 0.25f, 0 };
+	static unsigned char before[sizeof(px)];
+	int i;
+
+	for (i = 0; i < 6; i++)
+	{
+		const int pass = i & 1, what = i / 2;   /* 0: a wall and no source, 1: a source behind the crate, 2: before it */
+		const float z = (what == 2) ? 0.3f : 0.7f;
+
+		begin();
+		rmb_pass_3d(0);
+		solid(mid, 0.5f, what ? dark : white);
+
+		if (what)
+		{
+			solid(mid, z, white);
+		}
+
+		if (pass)
+		{
+			CHECK(rmb_glow_begin(&view, still));
+
+			if (what)
+			{
+				solid(mid, z, white);
+			}
+
+			rmb_glow_end();
+			CHECK(rmb_bloom_pass(0, 0, SIDE, SIDE, mtl_bloom_strength(1)));
+		}
+
+		end();
+
+		if (!pass)
+		{
+			CHECK(at(32, 32, 0) == ((what == 1) ? 26 : 255));
+			memcpy(before, px, sizeof(px));
+		}
+		else
+		{
+			CHECK((memcmp(before, px, sizeof(px)) == 0) == (what != 2));
+		}
+	}
+}
+
+/*
+ * A view drawn at another size and place than it is shown at, as a scaler has it. A black frame with the halo of a
+ * source of 8 x 8 pixels at 28, 28; then the same source drawn 8 pixels right and 8 up, with that as the jitter: the
+ * same halo to a level. And one of 4 x 4 at 14, 14 in a view of half the size: its halo is where the large view's
+ * is, the same on every side of the frame's middle.
+ */
+static void
+bloom_scaled(void)
+{
+	static const float white[4] = { 1, 1, 1, 1 }, moved[2] = { 8, -8 };
+	static const rm_viewport_t half = { 0, 0, SIDE / 2, SIDE / 2, 0, 1 };
+	static unsigned char before[sizeof(px)];
+	int i, x, even = 1;
+
+	for (i = 0; i < 3; i++)
+	{
+		const float x0 = (i == 1) ? 36 : ((i == 2) ? 14 : 28), y0 = (i == 1) ? 20 : ((i == 2) ? 14 : 28), side = (i == 2) ? 4 : 8;
+		const float l = x0 * 2 / SIDE - 1, r = (x0 + side) * 2 / SIDE - 1, t = 1 - y0 * 2 / SIDE, b = 1 - (y0 + side) * 2 / SIDE;
+		const float quad[12] = { l, b, 0, r, b, 0, r, t, 0, l, t, 0 };
+
+		begin();
+		rmb_pass_3d(0);
+		CHECK(rmb_glow_begin((i == 2) ? &half : &view, (i == 1) ? moved : still));
+		solid(quad, 0.5f, white);
+		rmb_glow_end();
+		CHECK(rmb_bloom_pass(0, 0, SIDE, SIDE, mtl_bloom_strength(1)));
+		end();
+
+		if (i == 0)
+		{
+			memcpy(before, px, sizeof(px));
+			CHECK(at(32, 32, 0) > 100);
+		}
+		else if (i == 1)
+		{
+			int k, most = 0;
+
+			for (k = 0; k < SIDE * SIDE; k++)
+			{
+				/* but for the 12 pixels at the frame's edge, past which the moved view has nothing */
+				if ((k % SIDE >= 12) && (k % SIDE < SIDE - 12) && (k / SIDE >= 12) && (k / SIDE < SIDE - 12))
+				{
+					most = (abs(px[4 * k] - before[4 * k]) > most) ? abs(px[4 * k] - before[4 * k]) : most;
+				}
+			}
+
+			CHECK(most <= 1);
+		}
+	}
+
+	for (x = 0; x < SIDE / 2; x++)
+	{
+		even &= (abs(at(32 + x, 32, 0) - at(31 - x, 32, 0)) <= 1) && (abs(at(32, 32 + x, 0) - at(32, 31 - x, 0)) <= 1);
+	}
+
+	CHECK(even);
+	CHECK((at(32, 32, 0) > 100) && (at(40, 32, 0) > 20) && (at(40, 32, 0) < at(32, 32, 0)));
+}
+
 static void
 bloom(int copy)
 {
 	static unsigned char before[sizeof(px)];
-	const int dim = 195;   /* the last byte under the knee's foot (tests/metal/rm_bloom_test.c) */
+	const int dim = 89;   /* the last byte under the foot (tests/metal/rm_bloom_test.c) */
 	int x, y, falls = 1, outside = 1, even = 1;
 
 	rmb_bloom_fetch_refuse = bloom_copy = copy;
@@ -356,6 +508,8 @@ bloom(int copy)
 
 		begin();
 		rmb_pass_3d(0);
+		CHECK(rmb_glow_begin(&view, still));
+		rmb_glow_end();
 		CHECK(rmb_bloom_pass(0, 0, SIDE, SIDE, mtl_bloom_strength(MTL_BLOOM_STRENGTH_MAX)));
 		rmb_pass_2d();
 		CHECK(rmb_draw_2d(rm_pipe_2d(RM_TEXENV_UNTEXTURED, 1, 0), 0, 0, 0, v, 4, ident));
@@ -373,15 +527,26 @@ bloom(int copy)
 		CHECK(at(32, 32, 0) == 255);
 	}
 
-	/* a rectangle too small for one picture: no pass */
-	begin();
-	rmb_pass_3d(0);
-	CHECK(rmb_bloom_pass(0, 0, 31, SIDE, 1) == 0);
-	end();
+	/* a view too small for one picture, and one whose sources were not drawn: no pass */
+	{
+		static const rm_viewport_t small = { 0, 0, 31, SIDE, 0, 1 };
+
+		begin();
+		rmb_pass_3d(0);
+		CHECK(rmb_glow_begin(&small, still));
+		rmb_glow_end();
+		CHECK(rmb_bloom_pass(0, 0, 31, SIDE, 1) == 0);
+		CHECK(rmb_bloom_pass(0, 0, SIDE, SIDE, 1) == 0);
+		CHECK(rmb_glow_begin(&view, still) == 0);   /* the view's pass is closed: no depth to draw against */
+		end();
+	}
+
+	bloom_hidden();
+	bloom_scaled();
 
 	/* small things: a halo wherever they stand, and none that comes and goes */
-	bloom_moves(1, 6, 5);
-	bloom_moves(2, 16, 8);
+	bloom_moves(1, 40, 15);
+	bloom_moves(2, 72, 11);
 	rmb_bloom_fetch_refuse = 0;
 }
 

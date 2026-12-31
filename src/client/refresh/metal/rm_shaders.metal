@@ -637,16 +637,18 @@ rm_fragment_ripple(float4 pos [[position]], texture2d<float> src [[texture(0)]],
  * TASK425: the bloom over the 3D view's rectangle at the output size
  * (common/mtl_bloom_math.h, docs/runbook/TASK425.md), after the view and
  * its scaling and before the tone map and the 2D layer. b.rect is the
- * view's rectangle in the frame's pixels for the first and the last pass,
- * and the size of the picture written (z, w) for those between.
+ * view's rectangle for the first pass (in the sources' picture) and the
+ * last (its corner, in the frame; z, w then where the scaler's jitter put
+ * the sources, in pixels of the first picture), and the size of the picture
+ * written (z, w) for those between.
  */
 struct rm_bloom
 {
 	float4 rect;   /* x, y, width and height in pixels */
-	float4 arg;    /* x: what the pass up multiplies with, or the mix's strength */
+	float4 arg;    /* x: what the pass up multiplies with, or the mix's strength; y, z: the first picture's pixels to one of the frame's */
 };
 
-/* the bright share of an encoded pixel, in linear light */
+/* what spreads of an encoded pixel of the sources, in linear light */
 static float3
 rm_bloom_bright(float4 s)
 {
@@ -661,9 +663,9 @@ rm_bloom_bright(float4 s)
 }
 
 /*
- * The first picture, a quarter of the view: each pixel the average of the
- * bright shares of its 4 x 4 frame pixels, each share taken of the pixel by
- * itself. Never from outside the rectangle: where its size is no multiple
+ * The first picture, a quarter of the view as the sources are drawn: each
+ * pixel the average of the shares of its 4 x 4 pixels, each share taken of
+ * the pixel by itself. Never from outside the rectangle: where its size is no multiple
  * of 4, its last pixels stand for the ones past its edge.
  */
 fragment float4
@@ -719,9 +721,11 @@ static float4
 rm_bloom_mix(float4 c, float2 pos, texture2d<float> bloom, constant rm_bloom &b)
 {
 	constexpr sampler s(coord::pixel, address::clamp_to_edge, filter::linear);
-	const float3 h = bloom.sample(s, (pos - b.rect.xy) / float(MTL_BLOOM_FIRST)).rgb * b.arg.x;
+	const float3 h = bloom.sample(s, (pos - b.rect.xy) * b.arg.yz + b.rect.zw).rgb * b.arg.x;
+	const float3 l = float3(mtl_hdr_linear(c.r), mtl_hdr_linear(c.g), mtl_hdr_linear(c.b));
+	const float k = mtl_bloom_part(max(h.r, max(h.g, h.b)), max(l.r, max(l.g, l.b)));
 
-	return float4(mtl_bloom_mix(c.r, h.r), mtl_bloom_mix(c.g, h.g), mtl_bloom_mix(c.b, h.b), c.a);
+	return float4(mtl_bloom_mix(c.r, h.r * k), mtl_bloom_mix(c.g, h.g * k), mtl_bloom_mix(c.b, h.b * k), c.a);
 }
 
 /* the mix in place, the pixel's own value through framebuffer fetch */

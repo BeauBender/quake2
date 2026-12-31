@@ -5,12 +5,13 @@
  * compiler, ASAN and UBSAN where they exist; no Metal, no SDL, no game
  * data.
  *
- * It covers the threshold and its knee, the sizes and the number of the
+ * It covers which part of a source spreads, the sizes and the number of the
  * pyramid's pictures at every size a window can have, the weights, the
- * memory, the mix into the frame, which looks run it, and a model of the
- * whole chain in C: a picture with nothing bright comes out byte for byte
- * as it went in (the ticket's limit for it is no difference at all), and
- * one with a bright thing has a halo that fades with the distance.
+ * memory, the limit of the sum and the mix into the frame, which looks run
+ * it, what counts as a source, and a model of the whole chain in C: a view
+ * with no source comes out byte for byte as it went in (the ticket's limit
+ * for it is no difference at all), and a source has a halo that fades with
+ * the distance and stays with it as it moves.
  */
 
 #include <math.h>
@@ -32,7 +33,7 @@ static int checks, failures;
 		} \
 	} while (0)
 
-/* the first byte whose linear value passes the knee's foot: every byte below it is ordinary light */
+/* the first byte of a source whose linear value passes the foot */
 static int
 first_bright_byte(void)
 {
@@ -50,16 +51,15 @@ first_bright_byte(void)
 }
 
 static void
-test_threshold(void)
+test_keep(void)
 {
-	const float foot = MTL_BLOOM_THRESHOLD - MTL_BLOOM_KNEE, top = MTL_BLOOM_THRESHOLD + MTL_BLOOM_KNEE;
 	float m, last = 0.0f;
 	int rising = 1, below = 1, i;
 
 	/* nothing at and under the foot, exactly */
 	for (i = 0; i <= 1000; i++)
 	{
-		below &= (mtl_bloom_keep(foot * i / 1000.0f) == 0.0f);
+		below &= (mtl_bloom_keep(MTL_BLOOM_FOOT * i / 1000.0f) == 0.0f);
 	}
 
 	CHECK(below);
@@ -67,33 +67,31 @@ test_threshold(void)
 	CHECK(mtl_bloom_keep(-1.0f) == 0.0f);
 	CHECK(mtl_bloom_keep(NAN) == 0.0f);
 
-	/* above the knee what is over the threshold, as a share of the pixel */
-	CHECK(fabsf(mtl_bloom_keep(1.0f) - (1.0f - MTL_BLOOM_THRESHOLD)) < 1e-6f);
-	CHECK(fabsf(mtl_bloom_keep(4.0f) * 4.0f - (4.0f - MTL_BLOOM_THRESHOLD)) < 1e-5f);
-	/* the knee meets it there, and is half of the knee's width at the threshold's quarter */
-	CHECK(fabsf(mtl_bloom_keep(top) * top - MTL_BLOOM_KNEE) < 1e-6f);
-	CHECK(fabsf(mtl_bloom_keep(MTL_BLOOM_THRESHOLD) * MTL_BLOOM_THRESHOLD - MTL_BLOOM_KNEE / 4.0f) < 1e-6f);
+	/* all of a bright one, half of one half way */
+	CHECK(mtl_bloom_keep(MTL_BLOOM_FULL) == 1.0f);
+	CHECK(mtl_bloom_keep(1.0f) == 1.0f);
+	CHECK(mtl_bloom_keep(INFINITY) == 1.0f);
+	CHECK(fabsf(mtl_bloom_keep((MTL_BLOOM_FOOT + MTL_BLOOM_FULL) / 2) - 0.5f) < 1e-6f);
 
-	/* the share never falls as the pixel brightens, and never reaches the whole pixel */
-	for (m = foot; m < 20.0f; m += 0.001f)
+	/* the share never falls as the pixel brightens, and never passes the whole pixel */
+	for (m = 0.0f; m < 2.0f; m += 0.0001f)
 	{
 		const float k = mtl_bloom_keep(m);
 
-		rising &= (k >= last - 1e-6f) && (k < 1.0f);
+		rising &= (k >= last - 1e-6f) && (k <= 1.0f);
 		last = k;
 	}
 
 	CHECK(rising);
 	/* past the cap a pixel counts as the cap: no single pixel floods the picture */
-	CHECK(mtl_bloom_keep(1e9f) * mtl_bloom_cap(1e9f) <= MTL_BLOOM_CAP);
 	CHECK(mtl_bloom_cap(1e9f) == MTL_BLOOM_CAP);
 	CHECK(mtl_bloom_cap(INFINITY) == MTL_BLOOM_CAP);
 	CHECK(mtl_bloom_cap(NAN) == 0.0f);
 	CHECK(mtl_bloom_cap(-3.0f) == 0.0f);
 	CHECK(mtl_bloom_cap(0.5f) == 0.5f);
 
-	/* a wall in ordinary light: every byte up to 195 of 255 is under the foot */
-	CHECK(first_bright_byte() == 196);
+	/* the dark parts of a source: every byte up to 89 of 255 */
+	CHECK(first_bright_byte() == 90);
 
 	/* what the shader leaves out without decoding it spreads nothing */
 	for (m = 0.0f; m <= MTL_BLOOM_DIM; m += 0.0001f)
@@ -110,11 +108,12 @@ test_pyramid(void)
 {
 	int w, h, ok = 1, l;
 
-	/* the display of the ticket: six pictures from a quarter down */
-	CHECK(mtl_bloom_levels(5120, 2880) == 6);
+	/* the display of the ticket: seven pictures from a quarter down */
+	CHECK(mtl_bloom_levels(5120, 2880) == 7);
 	CHECK((mtl_bloom_side(5120, 0) == 1280) && (mtl_bloom_side(2880, 0) == 720));
-	CHECK((mtl_bloom_side(5120, 5) == 40) && (mtl_bloom_side(2880, 5) == 23));
+	CHECK((mtl_bloom_side(5120, 6) == 20) && (mtl_bloom_side(2880, 6) == 12));
 	CHECK(mtl_bloom_levels(1920, 1080) == 6);
+	CHECK(mtl_bloom_levels(1280, 720) == 5);
 	CHECK(mtl_bloom_levels(640, 480) == 4);
 	CHECK(mtl_bloom_levels(320, 240) == 3);
 	/* a view too small for one picture has none, and so has an empty one */
@@ -150,8 +149,8 @@ test_pyramid(void)
 	CHECK(mtl_bloom_side(0, 0) == 0);
 
 	/* the memory: 4 bytes a pixel of each picture, the first one twice; 8.6 MB at the ticket's display */
-	CHECK(mtl_bloom_bytes(5120, 2880) == 4u * (2 * 1280 * 720 + 640 * 360 + 320 * 180 + 160 * 90 + 80 * 45 + 40 * 23));
-	CHECK(mtl_bloom_bytes(5120, 2880) == 8600480u);
+	CHECK(mtl_bloom_bytes(5120, 2880) == 4u * (2 * 1280 * 720 + 640 * 360 + 320 * 180 + 160 * 90 + 80 * 45 + 40 * 23 + 20 * 12));
+	CHECK(mtl_bloom_bytes(5120, 2880) == 8601440u);
 	CHECK(mtl_bloom_bytes(32, 32) == 2 * 4u * 8 * 8);
 	CHECK(mtl_bloom_bytes(16, 16) == 0);
 }
@@ -171,13 +170,22 @@ test_weights(void)
 			sum += mtl_bloom_weight(l, n);
 		}
 
-		/* they add up to the whole: a wide even field of excess light comes back as bright as it was */
+		/* they add up to the whole: a wide even field of light comes back as bright as it was */
 		CHECK(fabsf(sum - 1.0f) < 1e-6f);
 		CHECK(mtl_bloom_weight(n, n) == 0.0f);
 		CHECK(mtl_bloom_weight(-1, n) == 0.0f);
 	}
 
 	CHECK(mtl_bloom_weight(0, 0) == 0.0f);
+
+	/* one look at every size: the smallest pictures, of the same share of the view's height, weigh the same but for the sum */
+	for (n = 4; n < MTL_BLOOM_LEVELS; n++)
+	{
+		for (l = 1; l < 3; l++)
+		{
+			CHECK(fabsf(mtl_bloom_weight(n - 1 - l, n) / mtl_bloom_weight(n - 1, n) - mtl_bloom_weight(n - l, n + 1) / mtl_bloom_weight(n, n + 1)) < 1e-5f);
+		}
+	}
 
 	/* r_bloom: 0 off, 1 the look's strength, larger stronger up to the limit; not a number is off */
 	CHECK(mtl_bloom_strength(0.0f) == 0.0f);
@@ -238,6 +246,86 @@ test_mix(void)
 	CHECK(mtl_bloom_mix(NAN, 0.5f) == mtl_bloom_mix(0.0f, 0.5f));
 }
 
+/* the limit of the sum and the room below white */
+static void
+test_part(void)
+{
+	float m, last = 0.0f;
+	int rising = 1, under = 1, white = 1, b;
+
+	for (m = 0.0f; m < 100.0f; m += 0.01f)
+	{
+		const float got = mtl_bloom_cap(m) * mtl_bloom_part(m, 0.0f);
+
+		rising &= (got >= last);
+		under &= (got < MTL_BLOOM_TOP);
+		last = got;
+	}
+
+	CHECK(rising);
+	CHECK(under);
+
+	/* a faint halo is given whole on black, and by half on a pixel half way to white */
+	CHECK(fabsf(mtl_bloom_part(1e-4f, 0.0f) - 1.0f) < 1e-3f);
+	CHECK(fabsf(mtl_bloom_part(1e-4f, 0.5f) - 0.5f) < 1e-3f);
+
+	/* white, and what is over it on the float16 target, takes none; no pixel is lifted past white */
+	CHECK(mtl_bloom_part(1.0f, 1.0f) == 0.0f);
+	CHECK(mtl_bloom_part(1.0f, 7.0f) == 0.0f);
+
+	for (b = 0; b < 256; b++)
+	{
+		const float l = mtl_hdr_linear(b / 255.0f);
+
+		white &= (l + MTL_BLOOM_CAP * mtl_bloom_part(MTL_BLOOM_CAP, l) <= 1.0f + 1e-5f);
+	}
+
+	CHECK(white);
+	CHECK(mtl_bloom_part(0.0f, 0.2f) == 0.0f);
+	CHECK(mtl_bloom_part(NAN, 0.2f) == 0.0f);
+	CHECK(mtl_bloom_part(-1.0f, 0.2f) == 0.0f);
+	CHECK(mtl_bloom_part(INFINITY, 0.2f) * MTL_BLOOM_CAP < MTL_BLOOM_TOP);
+	CHECK(mtl_bloom_part(1.0f, NAN) == mtl_bloom_part(1.0f, 0.0f));
+	CHECK(mtl_bloom_part(1.0f, -1.0f) == mtl_bloom_part(1.0f, 0.0f));
+}
+
+/* what gives light: the map's light surfaces and the sky, the effects and the burning shots; nothing that is only lit */
+static void
+test_sources(void)
+{
+	int c, all = 1;
+
+	CHECK(mtl_glow_surface(0x1));            /* SURF_LIGHT: a lamp */
+	CHECK(mtl_glow_surface(0x1 | 0x8));      /* and SURF_WARP: lava */
+	CHECK(mtl_glow_surface(0x4));            /* SURF_SKY */
+	CHECK(!mtl_glow_surface(0));             /* a wall */
+	CHECK(!mtl_glow_surface(0x8));           /* water */
+	CHECK(!mtl_glow_surface(0x1 | 0x10));    /* SURF_TRANS33: glass */
+	CHECK(!mtl_glow_surface(0x1 | 0x20));    /* SURF_TRANS66 */
+
+	CHECK(mtl_glow_entity(0x80, 0, NULL));   /* RF_BEAM */
+	CHECK(mtl_glow_entity(0x20, 1, "sprites/s_bfg1.sp2"));
+	CHECK(mtl_glow_entity(0x8, 0, "models/objects/explode/tris.md2"));   /* RF_FULLBRIGHT */
+	CHECK(mtl_glow_entity(0, 0, "models/objects/laser/tris.md2"));
+	CHECK(mtl_glow_entity(0, 0, "models/objects/rocket/tris.md2"));
+	CHECK(!mtl_glow_entity(0, 0, "models/objects/rocke"));
+	CHECK(!mtl_glow_entity(0, 0, "models/objects/grenade/tris.md2"));
+	CHECK(!mtl_glow_entity(0, 0, "models/monsters/soldier/tris.md2"));
+	CHECK(!mtl_glow_entity(0, 0, ""));
+	CHECK(!mtl_glow_entity(0, 0, NULL));
+	/* the player's weapon (RF_WEAPONMODEL) and the crosshair (RF_DEPTHHACK) never, fullbright or not */
+	CHECK(!mtl_glow_entity(0x4 | 0x8, 0, "models/weapons/v_blast/tris.md2"));
+	CHECK(!mtl_glow_entity(0x10 | 0x8, 0, "models/crosshair/tris.md2"));
+
+	/* every colour of the palette but the eight reds of blood */
+	for (c = 0; c < 256; c++)
+	{
+		all &= (mtl_glow_particle(c) == ((c < 0xe8) || (c > 0xef)));
+	}
+
+	CHECK(all);
+}
+
 static void
 test_looks(void)
 {
@@ -268,12 +356,12 @@ test_looks(void)
 
 /*
  * The chain in C, as the shaders run it, on a picture of bytes (one
- * channel): the first picture from the frame (the bright share of each
- * pixel, averaged over 4 x 4), smoothed over its neighbours, the pictures
- * below it (four taps), back up (four taps, added), and the mix.
+ * channel): the first picture from the sources (the share of each pixel,
+ * averaged over 4 x 4), smoothed over its neighbours, the pictures below it
+ * (four taps), back up (four taps, added), and the mix.
  */
-#define MW 256
-#define MH 128
+#define MW 640
+#define MH 360
 
 typedef struct
 {
@@ -319,7 +407,7 @@ pic_taps(const pic_t *p, int x, int y, int w, int h, float off)
 		pic_sample(p, at - off, down + off) + pic_sample(p, at + off, down + off)) / 4.0f;
 }
 
-/* the light that each pixel of the picture in gets, in linear light, at the look's strength 1 */
+/* the light that the sources in give each pixel, in linear light, at the look's strength 1 */
 static void
 light(const unsigned char *in, float *halo)
 {
@@ -379,40 +467,45 @@ light(const unsigned char *in, float *halo)
 	free(read.v);
 }
 
+/* the picture in with the halo of the sources src */
 static void
-model(const unsigned char *in, unsigned char *out, float strength)
+model(const unsigned char *in, const unsigned char *src, unsigned char *out, float strength)
 {
 	static float halo[MW * MH];
 	int k;
 
-	light(in, halo);
+	light(src, halo);
 
 	for (k = 0; k < MW * MH; k++)
 	{
-		out[k] = (unsigned char)mtl_hdr_byte(mtl_bloom_mix(in[k] / 255.0f, halo[k] * strength));
+		const float h = halo[k] * strength;
+
+		out[k] = (unsigned char)mtl_hdr_byte(mtl_bloom_mix(in[k] / 255.0f, h * mtl_bloom_part(h, mtl_hdr_linear(in[k] / 255.0f))));
 	}
 }
 
-/* the byte that the light l is on a black pixel */
+/* the byte that the light l is on a black pixel at r_bloom 1 */
 static int
 on_black(float l)
 {
-	return mtl_hdr_byte(mtl_bloom_mix(0.0f, l));
+	l *= mtl_bloom_strength(1.0f);
+	return mtl_hdr_byte(mtl_bloom_mix(0.0f, l * mtl_bloom_part(l, 0.0f)));
 }
 
 /*
  * A small white thing of w x h pixels on black that moves one pixel a frame, through the four places it can have in
- * the 4 x 4 frame pixels of one pixel of the first picture and on to the first of the next, right (dx 1), down (dy 1)
- * or both. Seen from the thing, its halo is to stay: at every place there is one, of the byte least or more; its light as
- * a whole is the same, since each frame pixel counts for one pixel of the first picture and every pass keeps the sum;
- * and from one frame to the next no pixel of it changes by more than STEP_BYTES at r_bloom 1, nor by more than share of
- * the halo's own brightest pixel in linear light. The second holds for every r_bloom and every brightness, because all
- * that follows the threshold multiplies and adds. Neither is 0: the first picture is a quarter of the view, so the
- * middle of the narrowest part of a small halo moves by 4 pixels every fourth frame, and that shows where the
- * halo is steepest, beside the thing. (When the threshold was on averages of 2 x 2 pixels, a dot of 2 x 2 had a halo of
- * 39 levels in one frame and none in the next, a line of 2 one of 69 and none, and a line of 1 never had one.)
+ * the 4 x 4 pixels of one pixel of the first picture and on to the first of the next, right (dx 1), down (dy 1) or
+ * both. Seen from the thing, its halo is to stay: at every place there is one, of the byte least or more; its light as a
+ * whole is the same to 3 %, since each pixel of a source counts for one pixel of the first picture and every pass keeps
+ * the sum, but where a picture has an odd number of rows (here 23 and 45); and from one frame to the next no pixel of it
+ * changes by more than STEP_BYTES at r_bloom 1, nor by more than share of the halo's own brightest pixel in linear
+ * light before the limit. The second holds for every r_bloom, because all that follows the share multiplies and adds, and
+ * the limit only takes from it. Neither is 0: the first picture is a quarter of the view, so the middle of the narrowest
+ * part of a small halo moves by 4 pixels every fourth frame, and that shows where the halo is steepest, beside the
+ * thing. (When the threshold was on averages of 2 x 2 pixels, a dot of 2 x 2 had a halo of 39 levels in one frame and
+ * none in the next, a line of 2 one of 69 and none, and a line of 1 never had one.)
  */
-#define STEP_BYTES 12
+#define STEP_BYTES 16
 
 static void
 moves(int w, int h, int dx, int dy, int least, float share)
@@ -424,7 +517,7 @@ moves(int w, int h, int dx, int dy, int least, float share)
 
 	for (i = 0; i < 5; i++)
 	{
-		const int x0 = 120 + i * dx, y0 = 44 + i * dy;
+		const int x0 = 300 + i * dx, y0 = 160 + i * dy;
 
 		memset(in, 0, sizeof(in));
 		sum[i] = peak[i] = 0.0f;
@@ -455,7 +548,7 @@ moves(int w, int h, int dx, int dy, int least, float share)
 		}
 
 		seen &= (on_black(peak[i]) >= least);
-		even &= (fabsf(sum[i] - sum[0]) <= 0.01f * sum[0]);
+		even &= (fabsf(sum[i] - sum[0]) <= 0.03f * sum[0]);
 		most = (peak[i] > most) ? peak[i] : most;
 	}
 
@@ -495,8 +588,8 @@ test_moves(void)
 		int w, h, least;
 		float share;
 	} thing[] = {
-		{ 1, 1, 4, 0.56f }, { 2, 2, 12, 0.32f }, { 3, 3, 24, 0.25f }, { 4, 4, 32, 0.2f }, { 8, 8, 56, 0.12f },
-		{ 16, 16, 72, 0.08f }, { 1, 40, 32, 0.35f }, { 2, 40, 44, 0.2f }, { 40, 1, 32, 0.35f }, { 40, 2, 44, 0.2f }
+		{ 1, 1, 24, 0.42f }, { 2, 2, 48, 0.25f }, { 3, 3, 72, 0.18f }, { 4, 4, 88, 0.14f }, { 8, 8, 128, 0.09f },
+		{ 16, 16, 156, 0.06f }, { 1, 40, 98, 0.3f }, { 2, 40, 122, 0.13f }, { 40, 1, 98, 0.3f }, { 40, 2, 122, 0.13f }
 	};
 	size_t i;
 
@@ -509,71 +602,91 @@ test_moves(void)
 }
 
 static void
+box(unsigned char *p, int x0, int y0, int w, int h, int byte)
+{
+	int y;
+
+	for (y = y0; y < y0 + h; y++)
+	{
+		memset(&p[y * MW + x0], byte, (size_t)w);
+	}
+}
+
+static void
 test_model(void)
 {
-	static unsigned char in[MW * MH], out[MW * MH];
-	const int dim = first_bright_byte() - 1;
-	int x, y, k, falls = 1;
+	static unsigned char in[MW * MH], src[MW * MH], out[MW * MH];
+	const int mid = MH / 2 * MW;
+	int x, k, falls = 1, darker = 0;
 	unsigned seed = 12345;
 
 	/*
-	 * a room with nothing bright, every pixel a byte up to the last ordinary one: no byte differs. The ticket's limit
-	 * is no pixel changed by more than 1/255 and the mean not at all; the mean of a picture that only gains light
+	 * a room with no source in it, of any bytes up to white: no byte differs, at the largest strength. The ticket's
+	 * limit is no pixel changed by more than 1/255 and the mean not at all; the mean of a picture that only gains light
 	 * stays only when no pixel changes, so the limit is held as no change at all.
 	 */
 	for (k = 0; k < MW * MH; k++)
 	{
 		seed = seed * 1664525u + 1013904223u;
-		in[k] = (unsigned char)((seed >> 16) % (unsigned)(dim + 1));
+		in[k] = (unsigned char)(seed >> 16);
 	}
 
-	in[77] = (unsigned char)dim;
-	model(in, out, mtl_bloom_strength(MTL_BLOOM_STRENGTH_MAX));
+	memset(src, 0, sizeof(src));
+	model(in, src, out, mtl_bloom_strength(MTL_BLOOM_STRENGTH_MAX));
 	CHECK(memcmp(in, out, sizeof(in)) == 0);
 
-	/* a wall of that last ordinary byte everywhere: the same */
-	memset(in, dim, sizeof(in));
-	model(in, out, mtl_bloom_strength(1.0f));
+	/* one with a source that is as dark as the last byte under the foot: the same */
+	memset(src, first_bright_byte() - 1, sizeof(src));
+	model(in, src, out, mtl_bloom_strength(MTL_BLOOM_STRENGTH_MAX));
 	CHECK(memcmp(in, out, sizeof(in)) == 0);
 
-	/* a white thing of 16 x 16 pixels on black: a halo beside it that fades, and nothing far from it */
+	/* with a bright one: no pixel of it is darker */
+	memset(src, 0, sizeof(src));
+	box(src, 300, 160, 40, 40, 255);
+	model(in, src, out, mtl_bloom_strength(1.0f));
+
+	for (k = 0; k < MW * MH; k++)
+	{
+		darker += out[k] < in[k];
+	}
+
+	CHECK(darker == 0);
+
+	/* a white lamp of 16 x 48 pixels on black: a bright glow beside it, a tenth of the picture's height away still one to see, little far off */
 	memset(in, 0, sizeof(in));
+	memset(src, 0, sizeof(src));
+	box(src, 312, 156, 16, 48, 255);
+	memcpy(in, src, sizeof(in));
+	model(in, src, out, mtl_bloom_strength(1.0f));
+	CHECK(out[mid + 320] == 255);
+	CHECK(out[mid + 332] >= 120);              /* 4 pixels off its edge */
+	CHECK(out[mid + 328 + MH / 10] >= 40);
+	CHECK(out[mid + 328 + MH / 10] < out[mid + 332]);
+	CHECK(out[mid + 620] <= 12);
+	printf("  a lamp of 16 x 48 in 640 x 360: %d beside it, %d a tenth of the height off, %d at the edge of the picture\n",
+			out[mid + 332], out[mid + 328 + MH / 10], out[mid + 620]);
 
-	for (y = 56; y < 72; y++)
+	for (x = 330; x + 4 < MW; x += 4)
 	{
-		for (x = 120; x < 136; x++)
-		{
-			in[y * MW + x] = 255;
-		}
-	}
-
-	model(in, out, mtl_bloom_strength(1.0f));
-	CHECK(out[64 * MW + 128] == 255);
-	CHECK(out[64 * MW + 138] >= 40);     /* 3 pixels off its edge */
-	CHECK(out[64 * MW + 150] >= 8);      /* 15 pixels off */
-	CHECK(out[64 * MW + 150] < out[64 * MW + 138]);
-
-	for (x = 138; x + 4 < MW; x += 4)
-	{
-		falls &= (out[64 * MW + x + 4] <= out[64 * MW + x] + 1);
+		falls &= (out[mid + x + 4] <= out[mid + x] + 1);
 	}
 
 	CHECK(falls);
-	CHECK(out[64 * MW + 250] <= 2);
-	CHECK(out[2 * MW + 2] <= 2);
 
 	/* off: the picture itself */
-	model(in, out, mtl_bloom_strength(0.0f));
+	model(in, src, out, mtl_bloom_strength(0.0f));
 	CHECK(memcmp(in, out, sizeof(in)) == 0);
 }
 
 int
 main(void)
 {
-	test_threshold();
+	test_keep();
 	test_pyramid();
 	test_weights();
 	test_mix();
+	test_part();
+	test_sources();
 	test_looks();
 	test_model();
 	test_moves();

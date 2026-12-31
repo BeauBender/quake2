@@ -241,6 +241,11 @@ extern rm_inset_t rm_place;
 void R_DrawWorld(const rm_view_t *view);
 /* gl1's R_DrawAlphaSurfaces: the translucent surfaces of the walk, blended, last to first */
 void R_DrawAlphaSurfaces(const rm_view_t *view);
+
+/* TASK425: whether the world drawn last has a light surface in view, those surfaces drawn again, and brush entities' while on is set */
+int R_GlowWorldAny(void);
+void R_GlowWorld(const rm_view_t *view);
+void R_GlowBrushes(int on);
 /* the surfaces of the last view R_DrawWorld skipped, by class, into s (metal_stats) */
 void RM_WorldSkips(rmb_stats_t *s);
 void RM_WorldSkipsClear(void);
@@ -256,6 +261,7 @@ int RM_SkyBox(int *texnums, float *rotate, float *axis);   /* TASK158: the water
 int RM_SkyMeans(float (*means)[3], int *have);   /* TASK56: each sky face's mean colour (image_t.mean), gl1's face order; 1 when every face has one */
 int RM_AddSkySurface(const rm_world_t *w, const msurface_t *fa);
 int RM_DrawSkyBox(const rm_view_t *view);
+int RM_GlowSkyBox(const rm_view_t *view);   /* TASK425: the sky again, darker, as a source of the bloom; the number of its faces drawn */
 int RM_SubdivideSurface(model_t *loadmodel, rm_world_t *w, msurface_t *fa);
 int RM_EmitWaterPolys(const rm_world_t *w, const msurface_t *fa);
 void RM_DynBegin(const rm_view_t *view, unsigned long *skips);
@@ -314,6 +320,7 @@ int R_DrawAliasModel(const entity_t *currententity, const model_t *currentmodel,
 #define RM_ALIAS_ALL 0
 #define RM_ALIAS_MODEL 1
 #define RM_ALIAS_SHADOW 2
+#define RM_ALIAS_GLOW 3         /* the model as the forward pass draws it, without its shadow: a source of the bloom (TASK425) */
 void R_AliasPassMode(int mode);
 int R_DrawBrushModel(const entity_t *currententity, const model_t *currentmodel, const rm_view_t *view,
 		int depth_write);
@@ -340,6 +347,8 @@ int R_DrawNullModel(const entity_t *currententity, const rm_view_t *view, int de
 void R_InitParticles(void);
 void R_ParticleSquare(void);
 int R_DrawParticles(const rm_view_t *view);
+int R_GlowParticles(const rm_view_t *view);   /* TASK425: those that give light, drawn again */
+int R_GlowParticlesAny(void);
 void RM_ParticleSkips(rmb_stats_t *s);
 
 /* rm_misc.c */
