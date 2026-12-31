@@ -476,8 +476,8 @@ Opt_SpeedEnd(optend_t how, const char *why)
 		if (VidRules_GfxWarm(opt_gpu) > 1.0)
 		{
 			/* the rounds' lines have the times as they were read, by which a look may seem to hold that is given up */
-			Com_Printf("optimize speed: each of these times counts %.1f times for the presets, for a phone becomes warm and slower\n",
-				VidRules_GfxWarm(opt_gpu));
+			Com_Printf("optimize speed: each of these times counts %.1f times for the presets, for a device with this chip may "
+				"become warm and slower\n", VidRules_GfxWarm(opt_gpu));
 		}
 		if (!stays)
 		{

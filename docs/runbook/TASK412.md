@@ -16,7 +16,7 @@ cool, at 42.7 after three minutes and at 35.1 after twenty; an iPad Pro with M4 
   M6 from family 9 on, and not as a third, and as 0.087 below it, and not as 0.148. By that it has Stock in each preset, at any size of the frame:
   the least that a look with ray tracing takes is 33.7 ms, and Quality has 33.3.
 - **The console says it**, once for each measurement that timed something, on such a chip alone: "each of these times counts 1.7 times for the presets,
-  for a phone becomes warm and slower". It stands under the times as they were read, and over the line that says that a look was too slow.
+  for a device with this chip may become warm and slower". It stands under the times as they were read, and over the line that says that a look was too slow.
 - **The exception for the A17 Pro is gone**, by which no look counted as faster than its row, however fast it was read.
 - **Who measures with a warm phone gets a lighter picture than needed.** That is the safe side, and the manual says to measure while it is cool.
 
@@ -34,7 +34,7 @@ Quality has 33.3, and Balanced 16.7. In brackets: with HDR, by the share that it
 
 - **On this phone nothing changes for a player**, for its display shows HDR.
 - **Lighter** is Quality without HDR, where the phone was measured warm.
-- **Nothing gets better on it.** A cool time counts 9 % less than before, which would give Quality with HDR Enhanced at 1/2 up to 2.79 million pixels and
+- **Nothing gets better on it.** A cool time counts 9 % less than before, which would give Quality with HDR Enhanced at 1/2 up to 2.78 million pixels and
   not 2.53. This phone has 3.00, and the smaller iPhone 15 Pro 2.46.
 - **The difference is on the other phones.** Their times counted as they were read. With the cool times of this phone, Quality with HDR was Enhanced at 1/2
   on them and is Stock now.

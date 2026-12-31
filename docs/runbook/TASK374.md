@@ -193,7 +193,7 @@ sizes, the debug views, what is drawn of the scene, the particles' sizes, the
 client's part of the scene, its clock, the second view of `gl1_stereo`, the 3D
 crosshair and the graphs), `viewsize` is 100 and `r_vsync` 0.
 `r_presentation` is held too, at Stock or Enhanced as it is.
-The list is `Opt_SpeedCvar`. All are borrowed (`Cvar_Borrow`), so `config.cfg`
+The list is `Optimize_SpeedCvar`. All are borrowed (`Cvar_Borrow`), so `config.cfg`
 holds the player's at every moment. The upscaled textures and the MD5 models
 stay as the player has them: they take a restart and cost nothing that shows.
 
@@ -285,8 +285,8 @@ reported is read back: six digits hold 1/64 whole.
 
 - Measured on the M6: 15.23, 15.04 and 14.96 ms at 5120x2880, so 1.01, 1.02 and
   1.03; 3.77 ms at 2560x1440, once, so 1.02. On the commit before (6360f9bfd)
-  14.95, 15.01 and 15.53 ms, 1.03 to 0.99. The time that
-  `VidRules_GfxMeasured` divides by, 15.4 ms, needs no correction.
+  14.95, 15.01 and 15.53 ms, 1.03 to 0.99. The time of that look in `gfx_looks`,
+  15.4 ms, by which the speed was worked out, needs no correction.
   `vidrules_gfx_speed_of_the_m6_is_one_at_both_sizes` holds each between 0.85
   and 1.2.
 - The presets on the M6 stay the same while the speed reads 0.95 to 1.30 at

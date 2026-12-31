@@ -1014,7 +1014,8 @@ TEST(optimize_speed_changes_the_preset_in_use)
 }
 
 /* what the console says of the times on a phone's chip, and how often it has said it */
-#define SPEED_WARM "optimize speed: each of these times counts 1.7 times for the presets, for a phone becomes warm and slower\n"
+#define SPEED_WARM "optimize speed: each of these times counts 1.7 times for the presets, for a device with this chip may " \
+	"become warm and slower\n"
 
 static int
 SpeedWarmLines(void)
