@@ -2,13 +2,17 @@
 
 `METAL_FAST_MATH=relaxed` is the Makefile's default: each shader of `ref_metal.metallib` is compiled with
 `-fmetal-math-mode=relaxed`, in every build that makes the library. Relaxed math keeps NaNs and infinities, so
-a float compare written so that a NaN fails means that, and a new kernel has no list, name or helper to keep to.
+a float compare of a value, written so that a NaN fails, means that, and so do `isfinite` and `isnan`. A test made
+with arithmetic does not: relaxed math may reorder and cancel (`reassoc`, `nsz`), so it takes `x - x` for 0 and
+folds `x - x == 0.0f` to true. A new kernel asks "is it finite" with `isfinite` or `mtl_rtt_finite`
+(`common/mtl_rtt_math.h`), and the check counts the tests (see "A guard made with arithmetic").
 
 ## Safe first, relaxed since FIX571
 
 TASK261 took fast math away and built with `-fmetal-math-mode=safe`. FIX571 (#1790) changed that to `relaxed`. What
-TASK261 wanted holds in both: the tables of the lowering below show the same compares and the same integer tests in
-`relaxed` and in `safe`, and no `maxnum` in place of a compare. What differs is the speed, and the cost given under
+TASK261 wanted holds in both for the guards it listed: the tables of the lowering below show the same compares and
+the same integer tests in `relaxed` and in `safe`, and no `maxnum` in place of a compare. One guard that those tables
+do not hold was lost in relaxed math and is written anew (next section but one). What differs is the speed, and the cost given under
 "The decision" was far too low. Its two cells draw at the 60 frames a second of the display, where the GPU lowers its
 clock (about 800 MHz in the first of them today, 1,380 to 1,470 in the case below), so their GPU times say little about
 the work; that is the likely reason, not a traced one. Measured on 2026-12-30 on the bare-metal M6 at 5120x2880,
@@ -29,17 +33,80 @@ mode was the whole of what the case had lost, and neither the system nor another
 relaxed runs of Enhanced was no faster than the safe ones; the cause is not known.
 
 The compiler marks some products as `fast` in the relaxed mode too: where it takes a common constant out of a sum
-itself, the new product carries the flag, so a NaN would be undefined there. Four instructions of the library had it,
-from two formulas, the middle weight of the bicubic lightmap filter (`mtl_bspline_weights`) and the ripple of the water
+itself, the new product carries the flag, so a NaN would be undefined there. Six instructions of the library had it,
+two `fmul fast` in each of three functions (`rm_gb_lm_sample`, `rm_lm_sample_cubic`, `rm_fragment_ripple`), from two
+formulas, the middle weight of the bicubic lightmap filter (`mtl_bspline_weights`) and the ripple of the water
 (`mtl_water_ripple`). Both now have the constant multiplied out by hand, which moves a weight by at most 1.2e-7 and the
-ripple by at most 4.7e-10 of the picture. `tests/check-ref-metal.sh` refuses such an instruction in the built library,
+ripple by at most 9.3e-10 of the picture (the old and the new formula on the host, a grid of 2001 x 2001 values,
+`-ffp-contract=off`). `tests/check-ref-metal.sh` refuses such an instruction in the built library,
 so a new formula of this kind is found there; the cure is the same.
 
-Pins, safe against relaxed: 18 scenarios, 23 frames each, `PINS_SEED=12345`, 640x480, all passed. 9 have no difference
+Pins, safe against relaxed, both built from 9d971bebe, so both with the two formulas as they are now: 18 of the 76
+scenarios, 23 frames each, `PINS_SEED=12345`, 640x480, all passed. 9 have no difference
 (`world`, `dlights`, `world-lmcubic`, `skywater`, `rt-shadows`, `rt-shadows-half`, `rt-sun-half`, `retro`, `hdr`); the
-largest score of the others is 0.0002 against the limit of 0.02 (`rt-all-metalfx2`, `rtprimary-metalfx2`), and
-0.000005 or less in the rest. The two builds differ only in `ref_metal.metallib`, which is not part of a pin's name:
+largest mean difference of the others is 0.0002 against the limit of 0.02 (`rt-all-metalfx2`, `rtprimary-metalfx2`), and
+0.000005 or less in the rest; the largest share of bad pixels is 0.000052 (`rtprimary-world`), then 0.000016
+(`rt-all-metalfx2`), against the limit of 0.005. That run compares the modes, not this change with `main`, and no
+scenario draws the ripple (`r_water_ripple` is 0 in every pin). The two builds differ only in `ref_metal.metallib`,
+which is not part of a pin's name:
 record one of them without `PINS_BIN`, or the second record takes the place of the first.
+
+Pins, `main` against this change (the rework after the review): `main` at 40975c151, built from a `git archive`
+extract (safe math, the two formulas as they were), given through `PINS_BIN`; the change at 23de11f9c, the worktree's
+own build (relaxed math, the formulas multiplied out, `mtl_rtt_finite` in the warp index), without `PINS_BIN`. The two
+`quake2` executables are the same bytes and the two libraries are not, and each pair of records has two names.
+`PINS_SEED=12345`, 640x480, the comparator's limits of 0.02 (mean) and 0.005 (bad pixels):
+
+| Scenario | Demo, frames | `main` against the change | `main` against `main` again |
+|---|---|---|---|
+| `world-lmcubic` | `demo1.dm2`, 23 | passes: mean 0.000000 and no bad pixel in every frame; no frame is the same bytes, the largest difference of a channel is 4 of 255 | not recorded |
+| `dlights-lmcubic` | `demo1.dm2`, 23 | passes: mean 0.000004 at most (frame 8), no bad pixel; no frame the same bytes, largest difference 4 | not recorded |
+| `skywater` | `water.dm2` (the pool of base1, `scripts/pins.sh make-demo water`), 4, the last 2 under water | passes: all 4 frames the same bytes | the same bytes |
+| `skywater` with one more line, `set r_water_ripple 1` | the same | passes: mean 0.000000, no bad pixel; the 2 frames above the water the same bytes, the 2 under it differ by 1 of 255 at most | the same bytes |
+
+The last row is not a scenario of the repository: every pin runs with `r_water_ripple 0`, so none reaches
+`mtl_water_ripple`, and the file was made for this run and deleted. That it draws the ripple is seen from its own
+frames: the two under water differ from `skywater`'s in 14 % and 5 % of the pixels, the two above it in none. Not
+compared: the other 72 scenarios against `main`, a size other than 640x480, a GPU other than the Apple M6 of this run.
+
+## A guard made with arithmetic (FIX571)
+
+`mtl_rtw_warp_index` (`common/mtl_rtw_math.h`, the index into the water's turbulence table) gave 0 for a value that
+is not finite through `if (!(x - x == 0.0f))`. In safe math that is `fsub x, x` and `fcmp oeq`; in relaxed math
+neither is left, and a NaN or an infinity went into `trunc` and the conversion to an integer (the index is masked
+with 255, so nothing was read out of bounds; the index was undefined where the header says 0). The instructions that
+replace it carry `reassoc nsz arcp contract afn` and none of `fast`, `nnan`, `ninf`, so the library leg of the check,
+which looks for those three, saw nothing: that list of flags says that no instruction assumes a NaN away, and it does
+not say that every guard is still there. The guard is `mtl_rtt_finite` now, an integer test of the bit pattern
+(`and` with 0x7f800000, `icmp`), which a probe kernel shows unchanged in safe, relaxed and fast math, as `isfinite`
+is. It was the only test of this form: no other line of a `.metal` file or of a header one includes subtracts,
+divides or compares a value with itself (searched by a script over the sources, and by the counts below).
+
+Every compare that differs between the two modes, all 22 shaders compiled to LLVM text with
+`-fmetal-math-mode=safe` and `=relaxed` (compiler 32023.928, before the rewrite: 1665 `fcmp` in safe, 1527 in relaxed,
+138 fewer):
+
+| What | Compares | Why it is no lost guard |
+|---|---|---|
+| `x < 0 ? -x : x` is `llvm.fabs` in relaxed | 129 fewer | `fabs` of a NaN is a NaN; the compare that follows is the same |
+| the compare of such an `abs` that something else reads too stays beside the `fabs` | 15 more (6 in `rm_shaders`, 3 in each water shader) | the same compare, kept once |
+| `mtl_rtw_normal` is inlined into both trace kernels in safe, and one function called twice in relaxed | 12 fewer (4 `fcmp ogt` in each of `rm_rtwater`, `rm_rtwater_lo`, `rm_rtwater_rs`) | the four compares are in the one function |
+| `x - x == 0.0f` of `mtl_rtw_warp_index` | 12 fewer (4 `fcmp oeq` in each water shader) | **it was one**: rewritten, above |
+| `a >= b` written as `b <= a` | 12 `oge` fewer, 12 `ole` more | the same compare |
+
+129 + 12 + 12 - 15 = 138. The integer tests differ too: `icmp ugt x, 0x7f800000` is `icmp ult x, 0x7f800001` with
+the branches exchanged in places, which is the same test, and six are gone, three in each of `rm_rtwdenoise` and
+`rm_rtwater_lo`. Those are `isfinite(v)` in `mtl_rtd_result` where `mtl_rtd_rresult` asks it at the strength 1: a `v`
+that is not finite gives the mean, and so does `v + 1 * (mean - v)` once relaxed math may reassociate it, so both
+outcomes are one value and no test is left to make. The NaN case still gives the mean; for a finite `v` the result is
+the mean itself and not `v + (mean - v)`, a difference of rounding. No way of writing the test keeps it.
+
+The check holds this from now on (block (n), "the count"): each shader's NaN tests are counted in safe math and in
+the build's mode (an integer test of the exponent bits, an ordered or unordered compare, a compare of a value with
+itself, a compare of `x - x` with 0), and fewer in the build's mode is red but for those six, listed with their
+reason (`guard_known`). After the rewrite the shaders hold 149 such tests in relaxed math and 155 in safe.
+What it does not see: a guard that some other transformation removes together with an equal number of new tests in
+the same file, and a guard that is wrong in safe math already (Limits).
 
 The sections below are TASK261's. Where they say "safe" for what is built now, read "relaxed"; the check and the build
 are described as they are now.
@@ -63,8 +130,8 @@ were open:
   fast math, so its numbers are the fast column of the cost and the frames of the compiler's default; its
   rewritten guards were never built or timed.
 
-`make METAL_FAST_MATH=yes` or `relaxed` builds the other two modes; one line of the Makefile takes the
-default back.
+`make METAL_FAST_MATH=yes` or `no` builds the other two modes (fast, and safe, which was TASK261's default);
+one line of the Makefile changes the default.
 
 **The cost**, measured for #905 on 2026-11-30 on the bare-metal M6 (5120x2880 full screen, `demo1.dm2`, 3
 runs a cell, information only, record 0014):
@@ -75,7 +142,8 @@ runs a cell, information only, record 0014):
 | `rtcost-5k-h-all` | 13.85 / 13.90 / 13.91 stored, 13.96 in that window | 13.73 / 13.92 / 14.06 | 13.93 / 13.95 / 14.02 |
 
 That is at most about 0.3 ms, about 2 percent, inside the cells' stored drift bands, at an unchanged frame
-rate (58.8 to 59.2). Nothing was timed since.
+rate (58.8 to 59.2). The three modes were timed again on 2026-12-30, where the frame rate is not held (the table
+at the top): there the cost of safe is up to a sixth.
 
 ## Where a shader is compiled
 
@@ -92,7 +160,8 @@ There is no build for the Apple TV or Vision Pro device: the Makefile refuses th
 
 ## The check
 
-Block (n) of `tests/check-ref-metal.sh` (segment 24.5 of its line) reads the mode in three places, and one clamp.
+Block (n) of `tests/check-ref-metal.sh` (segment 24.5 of its line) reads the mode in three places, one clamp, and
+counts the NaN tests.
 
 - **The commands.** The dry run of each of the eight builds above must compile each `.metal` file under `src/`,
   found by `find`. A command is judged by a list of what it may hold: after `xcrun -sdk <sdk> metal`, without
@@ -120,9 +189,14 @@ Block (n) of `tests/check-ref-metal.sh` (segment 24.5 of its line) reads the mod
   low bound for a NaN. A kernel of one call to it, compiled in the build's mode, must hold two float compares and
   call no function. The host test holds the values (a NaN, the infinities, below, at and above each bound) and
   cannot hold this: `fminf(fmaxf(v, lo), hi)` passes it, since the host's `fmaxf` gives that bound too.
+- **The count** (FIX571). Every `.metal` file of the renderer is compiled to LLVM text in safe math and in the
+  build's mode, and its tests for a NaN or an infinity are counted in both, as "A guard made with arithmetic" says.
+  The product leg cannot do this: a folded guard leaves no flagged instruction. A shader that does not compile in
+  either mode is red, and so is a known shortfall that is no longer there, so the list only shrinks. It costs 44
+  compiles, about 13 s at four jobs.
 
 On 13d7c2a62 the library with fast math holds 12119 flagged instructions in 170 functions; with it off, none
-in 164 (safe, TASK261). Seventeen mutants, each refused by exactly the lines it earns:
+in 164 (safe, TASK261). Eighteen mutants, each refused by exactly the lines it earns:
 
 - the commands: the default put back to fast; the default put to safe; the app bundle's shaders losing the mode as they get their system
   version;
@@ -132,7 +206,9 @@ in 164 (safe, TASK261). Seventeen mutants, each refused by exactly the lines it 
 - the text: the folded NaN test, and a pragma for iOS alone;
 - the product: the whole library relinked with `rm_rtwdenoise` fast, by the pragma in a header it includes and by its
   option;
-- the clamp written with `fmin` and `fmax`.
+- the clamp written with `fmin` and `fmax`;
+- the count: `mtl_rtw_warp_index` with `x - x == 0.0f` again, four tests fewer in `rm_rtwater`, beside a control
+  that is clean without it.
 
 ### What went, and what holds it now
 
