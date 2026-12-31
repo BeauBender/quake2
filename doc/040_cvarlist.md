@@ -1549,7 +1549,8 @@ again on its way to the screen, and the line does not say so.
   "all light" or "Retro" is what runs; "all light" writes `3` and "Retro" `2`, and the renderer
   restarts by itself when the page is left, as it does on the way back from either. With other switches the row
   says "some effects", a choice that then stays in the list until you quit or choose "reset ray tracing", whatever sets the switches
-  after it, a graphics preset too, and brings those switches back; "all light" and "Retro" leave them as you had them.
+  after it, a graphics preset too, and brings those switches back; "all light" and "Retro" leave them as you had them,
+  and so does "off" on a device that traces no rays.
   An old `1` reads
   "effects", and the first switch that is moved in the menu writes it as
   `0` and the switches that it had on. The console, the log and this

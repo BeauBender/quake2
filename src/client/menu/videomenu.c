@@ -1841,11 +1841,13 @@ LightShow(void)
 
 /* a choice of the row: r_presentation and the switches. The step to "all light" or Retro may have come over "effects", which
    wrote them: they are the player's again there, so that "some effects" is not lost and a renderer that does not start with it
-   leaves all as it was */
+   leaves all as it was. Where no ray is traced they show nothing, and no choice changes them: a press has no way back from
+   "effects (n/a)" but on through Retro to "off", and what the player set on another device would be gone (TASK186) */
 static void
 LightChanged(void *unused)
 {
 	const int light = s_light_ids[s_rt_list.curvalue];
+	const qboolean rays = RTAvailable();
 	int own, bits, wrote = 0;
 
 	if (!LightCan(light))
@@ -1853,9 +1855,9 @@ LightChanged(void *unused)
 		LightShow();	/* shown, with its reason, and never written */
 		return;
 	}
-	if (!RTAvailable() && light == LightNow())
+	if (!rays && light == LightNow())
 	{
-		LightShow();	/* back from a look at what this device lacks: nothing was chosen, and the switches stay as they are */
+		LightShow();	/* back from a look at what this device lacks: nothing was chosen */
 		return;
 	}
 	own = LightNote();
@@ -1864,7 +1866,7 @@ LightChanged(void *unused)
 	RTWrite(&s_rt_list.generic, "r_presentation", (light == VIDLIGHT_SOME) ? "0" : VidRules_LightValue(light, "r_presentation"));
 	for (int i = 0; i < VIDRT_SWITCHES; i++)
 	{
-		const char *cvar = VidRules_RTControl(i)->cvar, *v = VidRules_LightValue(light, cvar);
+		const char *cvar = VidRules_RTControl(i)->cvar, *v = rays ? VidRules_LightValue(light, cvar) : NULL;
 		const int on = v ? atoi(v) : (bits >> i) & 1;
 
 		if (v || on != ((own >> i) & 1) || HeldBy(cvar))	/* else it is so already, and theirs */

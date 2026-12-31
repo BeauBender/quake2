@@ -226,8 +226,10 @@ can be read, and the letters keep their edges. The console at 1280 x 960 can be 
 left, and leaves the player's switches. Its line is "the game as a 3dfx card of 1999 drew it". It asks for no ray
 tracing and no scaler, and the menu's rule lists it on each platform (`VidRules_LightListed`). On a device that traces
 no rays the whole row was grey; now Retro and "off" can be chosen there, and "effects", "some effects" and "all light"
-are "(n/a)" with "this device traces no rays". A look at one of these and back to "off" writes nothing, so the switches
-that the player set on another device stay.
+are "(n/a)" with "this device traces no rays". There the row writes `r_presentation` and leaves the five switches as the
+player has them, so what they set on another device stays. A finger or the mouse has only one way round, from "effects
+(n/a)" through Retro to "off", so to go back by the keys and write nothing was not enough. A graphics preset still
+writes its switches there.
 
 What Retro takes over is grey, "Retro does this itself": the switches of the page "Ray tracing", the scaler and its
 scale, the texture filter and the anisotropy. "debug view" and "flat light" are grey with it too: they act on effects

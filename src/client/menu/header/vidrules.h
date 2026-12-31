@@ -410,7 +410,8 @@ const char *VidRules_DecidedText(float presentation);
  * own "some effects", which the menu keeps (videomenu.c). VidRules_LightRule:
  * whether one can be chosen on this GPU and its line, -1 for the row itself:
  * Retro and "off" can on a device that traces no rays too (TASK186).
- * VidRules_LightValue: what choosing it writes to cvar, NULL for nothing.
+ * VidRules_LightValue: what choosing it writes to cvar, NULL for nothing;
+ * the menu writes no switch where no ray is traced.
  */
 typedef enum
 {

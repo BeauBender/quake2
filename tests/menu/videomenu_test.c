@@ -1653,7 +1653,11 @@ test_ray_tracing_row(void)
 	CHECK(!strcmp(Str("r_presentation"), "2") && RTHolds("11110") && !strcmp(Shown("ray tracing..."), "Retro"),
 		"Retro without rays: %s, %s", Str("r_presentation"), Shown("ray tracing..."));
 	Slide("ray tracing...", 1);
-	CHECK(!strcmp(Str("r_presentation"), "0") && !strcmp(Shown("ray tracing..."), "off"), "and back: %s", Str("r_presentation"));
+	CHECK(!strcmp(Str("r_presentation"), "0") && !strcmp(Shown("ray tracing..."), "off") && RTHolds("11110"),
+		"and back: %s, r_rt_sun %s", Str("r_presentation"), Str("r_rt_sun"));
+	main_menu->close(main_menu);
+	CHECK(RTHolds("11110"), "Retro and back without rays, and the page left: r_rt_sun %s", Str("r_rt_sun"));
+	VID_MenuRestarted();
 	RTForget();	/* it turns ray tracing on */
 	SetCv("r_rt_available", "0");
 	RTSwitches("01001");
@@ -3242,6 +3246,33 @@ test_pointer_cycles_every_spin_control(void)
 			CHECK(presses == NumChoices(l) && seen == (1 << presses) - 1, "\"ray tracing...\", modes %s, from %s: %d presses, seen %x", k ? "15" : "3", from,
 				presses, seen);
 		}
+	}
+
+	/* TASK186: with no ray tracing on the device a press comes from "effects (n/a)" to "off" through Retro alone. All the way
+	   round, and as the page is left, the switches are what the player set, on another device say */
+	{
+		int presses = 0, retro = 0;
+
+		Reset();
+		SetCv("r_presentation", "0");
+		SetCv("r_rt_available", "0");
+		RTSwitches("11110");
+		Open("metal", "15");
+		do
+		{
+			PressValue(main_menu, main_menu->cursor = Find("ray tracing..."));
+			main_menu->draw(main_menu);
+			retro |= !strcmp(Str("r_presentation"), "2");
+			presses++;
+			CHECK(RTHolds("11110"), "without rays, press %d, %s: r_rt_sun %s", presses, Shown("ray tracing..."), Str("r_rt_sun"));
+		}
+		while (strcmp(Shown("ray tracing..."), "off") && presses < 10);
+		CHECK(retro && presses == NumChoices(List("ray tracing...")) && !strcmp(Str("r_presentation"), "0"),
+			"round without rays: %d presses, Retro %d, r_presentation %s", presses, retro, Str("r_presentation"));
+		main_menu->close(main_menu);
+		CHECK(RTHolds("11110"), "round without rays, and the page left: r_rt_sun %s", Str("r_rt_sun"));
+		VID_MenuRestarted();
+		SetCv("r_rt_available", "1");
 	}
 	SetCv("r_presentation", "0");
 	RTSwitches("00000");
