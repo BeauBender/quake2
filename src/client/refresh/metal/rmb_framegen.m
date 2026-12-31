@@ -867,6 +867,19 @@ rmb_fg_settle(int apart)
 	{
 		dispatch_semaphore_wait(before, rmb_deadline(rmb_frame_wait_ms()));
 	}
+
+	/*
+	 * And it ends only when a pair of pictures is free for the next frame.
+	 * Where the GPU is faster than the display takes pictures, every frame
+	 * waited for a pair in rmb_fg_present, with its input read and its
+	 * drawing encoded: about one frame of delay that bought nothing. The
+	 * same wait here comes before the next frame's input. The pair is
+	 * given back at once: only this thread takes one.
+	 */
+	if (apart && fg_slots && (dispatch_semaphore_wait(fg_slots, rmb_deadline(rmb_frame_wait_ms())) == 0))
+	{
+		dispatch_semaphore_signal(fg_slots);
+	}
 }
 
 #else /* RMB_HAVE_METALFX */
