@@ -170,6 +170,25 @@ RM_FreeUnfinished(void)
 	}
 }
 
+/*
+ * Every loaded model's MD5 in the shape r_md5_round says (TASK415), and
+ * what the ray-traced scene built of a shape that changed forgotten: it
+ * builds the model again at its next instance.
+ */
+void
+Mod_MD5Round(void)
+{
+	int i;
+
+	for (i = 0; i < mod_numknown; i++)
+	{
+		if ((RM_SlotState(&mod_known[i]) != RM_SLOT_EMPTY) && RM_MD5_Rounded(&mod_known[i]))
+		{
+			RM_RT_ModelFree(&mod_known[i]);
+		}
+	}
+}
+
 /* from gl1_model.c */
 static qboolean
 Mod_HasFreeSpace(void)

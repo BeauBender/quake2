@@ -544,7 +544,7 @@ seg 2 "; ray tracing ${rt:-host test}"
 md5=""
 # shellcheck disable=SC2086 # flags is a word list
 if ! cco $flags '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -o "${tmp:?}/rm_md5_test" tests/metal/rm_md5_test.c \
-	"$rm_dir/rm_md5.c" "$rm_dir/rm_md5pure.c" "$rm_dir/rm_md5cache.c" "$rm_dir/rm_rt.c" "$rm_dir/rm_pure.c" \
+	"$rm_dir/rm_md5.c" "$rm_dir/rm_md5pure.c" "$rm_dir/rm_md5round.c" "$rm_dir/rm_md5cache.c" "$rm_dir/rm_rt.c" "$rm_dir/rm_pure.c" \
 	"$rm_dir/common/mtl_matrix.c" "$rm_dir/common/mtl_ring.c" src/client/refresh/files/md5.c \
 	src/common/shared/shared.c -lm > "${tmp:?}/cc.out" 2>&1; then
 	cat "${tmp:?}/cc.out"
@@ -584,7 +584,7 @@ if [ -n "$md5" ] && [ "$mskip" != 1 ]; then
 			bad "the MD5 line mutant ($mk)'s target is in rm_md5.c $m_n times, not once"
 		# shellcheck disable=SC2086 # flags is a word list
 		elif ! cco $flags -I"$rm_dir" '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -o "${tmp:?}/md5m/t" tests/metal/rm_md5_test.c \
-			"${tmp:?}/md5m/rm_md5.c" "$rm_dir/rm_md5pure.c" "$rm_dir/rm_md5cache.c" "$rm_dir/rm_rt.c" "$rm_dir/rm_pure.c" \
+			"${tmp:?}/md5m/rm_md5.c" "$rm_dir/rm_md5pure.c" "$rm_dir/rm_md5round.c" "$rm_dir/rm_md5cache.c" "$rm_dir/rm_rt.c" "$rm_dir/rm_pure.c" \
 			"$rm_dir/common/mtl_matrix.c" "$rm_dir/common/mtl_ring.c" src/client/refresh/files/md5.c \
 			src/common/shared/shared.c -lm > "${tmp:?}/md5m.out" 2>&1; then
 			cat "${tmp:?}/md5m.out"
@@ -3871,7 +3871,6 @@ rm_rtao.metal:rm_rtao_position = rm_rtptemporal.metal:rm_rtp_position | a render
 rm_rtao.metal:rm_rtao_position = rm_rtshadow.metal:rm_rts_position | a render stage's position helper (cm_known): AR-16 and AR-21 own the six
 rm_rtao.metal:rm_rtao_position = rm_rtsun.metal:rm_rtsun_position | a render stage's position helper (cm_known): AR-16 and AR-21 own the six
 rm_rtao.metal:rm_rtao_store = rm_rtao.metal:rm_rtao_trace | the AO and light a pixel's AO gives: the stock kernel rm_rtao_trace keeps its own text, the later kernels call rm_rtao_store (as rm_rtao_count)
-rm_rtdenoise.metal:rm_rtd_filter = rm_rtsun.metal:rm_rtsun_denoise_lo | RT7's 5 x 5 neighbour loop (mtl_rtd_weight's) at the drawn size and the sun's at the traced size; the weights are one header's, the loops are each kernel's
 rm_rtdir.metal:rm_rtdir_position = rm_rtptemporal.metal:rm_rtp_position | a render stage's position helper (cm_known): AR-16 and AR-21 own the six
 rm_rtdir.metal:rm_rtdir_position = rm_rtshadow.metal:rm_rts_position | a render stage's position helper (cm_known): AR-16 and AR-21 own the six
 rm_rtdir.metal:rm_rtdir_position = rm_rtsun.metal:rm_rtsun_position | a render stage's position helper (cm_known): AR-16 and AR-21 own the six
@@ -3900,7 +3899,7 @@ rm_rtwater.metal:rm_rtw_ss_at = rm_rtwater.metal:rm_rtw_ws_px | the screen posit
 rm_rtwater.metal:rm_rtw_ss_px = rm_rtwater.metal:rm_rtw_ws_px | r_rt_water_hits 0 and 1: rm_rtw_ws_px is rm_rtw_ss_px's loop with world-space shading of a hit the picture does not show; segment (e) pins each loop's helpers; TASK25 moved both loops out of rm_rtw_trace and rm_rtw_trace_ws
 EOF
 }
-dup_cap=39 # dup_known's length: lowered with each line struck off, never raised
+dup_cap=38 # dup_known's length: lowered with each line struck off, never raised
 menu_exempt() { # "<cvar> <file under src/client/menu> <reads> | <why it is allowed>"; (by-name) is a name that is not a literal
 	cat <<'EOF'
 (by-name) menu.c 3 | the generic slider's value text, any cvar a slider names (2), and the text a field of the address book, the player setup or the start server menu shows and writes back (M_FieldFromCvar, FIX454), none a renderer cvar
@@ -5101,8 +5100,9 @@ rtd_pin() { # <file> <pin>: 0 when the file holds the pin
 		depth) rtd_body "$1" rm_rtd_filter | grep -qF 'mtl_rtd_weight(dx, dy, hc.y, hn.y, nc, nn, mc, mn, hn.w)' ;;
 		count) rtd_body "$1" rm_rtd_filter | grep -qF 'return mtl_rtd_result(acc, hc.x, hc.w);' ;;
 		nohist)
-			# the denoiser writes the light alone: no write but light_out's, no texture it can write but light_out
-			! strip "$1" | grep -E '\.write\(|access::(read_)?write>' | grep -vqE 'light_out' ;;
+			# the denoiser writes the light alone: no write but light_out's, no texture it can write but light_out;
+			# TASK417: and acc_lo, the traced size's AO that the upsample reads (rm_rtao_denoise_lo); never a history
+			! strip "$1" | grep -E '\.write\(|access::(read_)?write>' | grep -vqE 'light_out|acc_lo' ;;
 	esac
 }
 rtd_kpins=0 rtd_kmut=0

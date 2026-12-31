@@ -183,6 +183,7 @@ extern int r_viewcluster, r_viewcluster2, r_oldviewcluster, r_oldviewcluster2;
 void Mod_Init(void);
 void Mod_FreeAll(void);
 void Mod_Modellist_f(void);
+void Mod_MD5Round(void);
 const byte *Mod_ClusterPVS(int cluster, const model_t *model);
 
 void *Hunk_Begin(int maxsize);

@@ -319,7 +319,9 @@ RM_RTAO_View(const rm_view_t *view)
 	}
 
 	rmb_rtao_set_view(&v);
-	acc = rmb_rtao_temporal(RM_RTT_ViewFor(view), (unsigned long)w, (unsigned long)h);
+	/* TASK417: below scale 1 RT7 runs at the traced size, as the sun's (TASK126) */
+	acc = rmb_rtao_temporal(RM_RTT_ViewFor(view), (unsigned long)mtl_rtao_lo_size((unsigned)w, (unsigned)div),
+			(unsigned long)mtl_rtao_lo_size((unsigned)h, (unsigned)div));
 
 	/*
 	 * TASK61 slice 2: the queries in the resolve, or the compute dispatch

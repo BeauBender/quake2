@@ -39,6 +39,7 @@
 #define Mod_ClusterPVS t_rm_Mod_ClusterPVS
 #define Mod_Modellist_f t_rm_Mod_Modellist_f
 #define Mod_Free t_rm_Mod_Free
+#define Mod_MD5Round t_rm_Mod_MD5Round
 #define registration_sequence t_rm_registration_sequence
 #define R_LightPoint t_rm_LightPoint
 #define R_PushDlights t_rm_PushDlights
