@@ -28,7 +28,7 @@
 #include "../../src/client/header/upscale.h"
 #include "../../src/client/header/md5import.h"
 #include "../../src/client/menu/header/vidrules.h"
-#include "../../src/client/menu/header/optsearch.h"
+#include "../../src/client/menu/header/optimize.h"
 /* both headers name a client_state_t, of which this file uses client.h's */
 #define client_state_t sv_client_state_t
 #include "../../src/server/header/server.h"

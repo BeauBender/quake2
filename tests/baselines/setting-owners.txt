@@ -80,17 +80,15 @@ player src/client/menu/menu.c StickLayoutFunc Cvar_SetValueByPlayer 1 the item's
 player src/client/menu/menu.c TouchControlsFunc Cvar_SetValueByPlayer 1 the item's own value
 player src/client/menu/menu.c TouchSwapFunc Cvar_SetValueByPlayer 1 the item's own value
 
-lent src/client/menu/optimize.c Opt_Run Cvar_Borrow 1 "timedemo", for a run
-nobody src/client/menu/optimize.c Opt_Run Cvar_Set 2 known: two reports of the renderer, emptied; held for good by Cvar_Borrow
 nobody src/client/menu/optimize.c Opt_SetState Cvar_ForceSet 1 known: the engine's state, held for good by Cvar_Borrow and in no file
 lent src/client/menu/optimize.c Opt_Speed Cvar_Borrow 1 "timedemo", for the measurement
-nobody src/client/menu/optimize.c Opt_Speed Cvar_Set 3 known: two reports, as in Opt_Run, and "nextdemo", which no server's line may write
+nobody src/client/menu/optimize.c Opt_Speed Cvar_Set 3 known: two reports of the renderer, emptied and held for good by Cvar_Borrow, and "nextdemo", which no server's line may write
 lent src/client/menu/optimize.c Opt_SpeedEnd Cvar_GiveBack 1 "timedemo", for the measurement
 nobody src/client/menu/optimize.c Opt_SpeedEnd Cvar_Set 1 known: the measured speed, a report that is saved; no server's line may write it
 lent src/client/menu/optimize.c Opt_SpeedLook Cvar_Borrow 2 what is measured, for the measurement
 lent src/client/menu/optimize.c Opt_SpeedLook Cvar_GiveBack 2 what is measured, for the measurement
-lent src/client/menu/optimize.c Opt_Stop Cvar_GiveBack 1 "timedemo", for a run
-lent src/client/menu/optimize.c Optimize_Init Cvar_Borrow 4 four of the engine's own, for good: never saved
+lent src/client/menu/optimize.c Optimize_Shutdown Cvar_GiveBack 1 "timedemo", for the measurement
+lent src/client/menu/optimize.c Optimize_Init Cvar_Borrow 3 three of the engine's own, for good: never saved
 
 player-reads src/client/menu/qmenu.c Slider_DoSlide Cvar_SetValueByPlayer 1 the step of a slider, from the number that it shows, with the sign of the own number
 
@@ -98,7 +96,6 @@ nobody src/client/menu/rtpreset.c RTP_Publish Cvar_Set 2 known: the text of side
 lent src/client/menu/rtpreset.c RTPreset_Init Cvar_Borrow 1 the same, for good: never saved
 nobody src/client/menu/rtpreset.c RTPreset_Init Cvar_Set 1 known: the same, empty at the start
 player-reads src/client/menu/rtpreset.c RTPreset_Load Cvar_SetByPlayer 1 the values of a file of the player's; what is read is printed and compared
-player-reads src/client/menu/rtpreset.c RTPreset_LoadSet Cvar_SetByPlayer 1 the result that the player keeps; what is read is printed and compared
 
 player src/client/menu/videomenu.c ApplyChanges Cvar_SetByPlayer 1 the choices of "apply"
 player src/client/menu/videomenu.c ApplyFilter Cvar_SetByPlayer 1 the item's own value
@@ -113,9 +110,6 @@ saves src/client/menu/videomenu.c GfxSave reads 1 the save itself, whose older p
 player-reads src/client/menu/videomenu.c GfxWrite Cvar_SetByPlayer 1 the number of the preset; what is read is compared with it
 player src/client/menu/videomenu.c ItemWrite Cvar_SetValueByPlayer 1 the item's own value
 player-reads src/client/menu/videomenu.c MineLeave Cvar_SetByPlayer 1 the choices of the page, again as it is left: the own value under a server's, never the one over it
-back src/client/menu/videomenu.c OptRun Cvar_SetBack 1 the target of the field, not edited
-player src/client/menu/videomenu.c OptRun Cvar_SetByPlayer 1 the target that the player typed
-player src/client/menu/videomenu.c OptWriteRank Cvar_SetByPlayer 1 the order of the row's words
 player src/client/menu/videomenu.c PerfDisplayChanged Cvar_SetValueByPlayer 2 the two settings of one row
 back src/client/menu/videomenu.c PutBack Cvar_PutBackAfterLoan 1 what an item's value took the place of
 player src/client/menu/videomenu.c RTWrite Cvar_SetByPlayer 1 the row that the player moved
@@ -135,7 +129,7 @@ nobody src/client/refresh/metal/rm_image.c R_TextureMode ri.Cvar_SetValue 1 the 
 nobody src/client/refresh/metal/rm_light.c R_SetLightLevel ->value 1 known: the light at the player, a report to the client in each frame, in no file
 
 nobody src/client/refresh/metal/rm_main.c RI_BeginFrame ri.Cvar_SetValue 1 the limits of the overbright bits
-nobody src/client/refresh/metal/rm_main.c RI_EndFrame ri.Cvar_Set 3 three reports
+nobody src/client/refresh/metal/rm_main.c RI_EndFrame ri.Cvar_Set 2 two reports
 nobody src/client/refresh/metal/rm_main.c RM_RTG_Frame ri.Cvar_Set 2 a report, and an effect that the GPU cannot do
 nobody src/client/refresh/metal/rm_main.c R_HdrHeadroomReport ri.Cvar_Set 1 a report
 nobody src/client/refresh/metal/rm_main.c R_SetMode ri.Cvar_SetValue 1 a mode that was refused

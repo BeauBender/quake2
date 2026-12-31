@@ -119,7 +119,7 @@ stub_client_clear_state(void)
 /* with a value, so not common: the linker warns about a common one this large */
 char key_lines[NUM_KEY_LINES][MAXCMDLINE] = {{0}};
 int edit_line, key_linepos;
-char chat_buffer[MAXCMDLINE];
+char chat_buffer[MAXCMDLINE] = {0}; /* and the address sanitizer guards the bytes behind no common one (FIX567) */
 int chat_bufferlen;
 qboolean chat_team;
 char vid_loaded_renderer[32];

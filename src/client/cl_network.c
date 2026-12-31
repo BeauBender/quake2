@@ -26,7 +26,7 @@
 
 #include "header/client.h"
 #include "../client/sound/header/local.h"
-#include "menu/header/optsearch.h"
+#include "menu/header/optimize.h"
 
 void CL_ParseStatusMessage(void);
 
@@ -411,7 +411,7 @@ CL_Disconnect(void)
 		}
 	}
 
-	/* the settings optimizer's trial ends here, only while a run is on (TASK203) */
+	/* the demo of "optimize speed" ends here (TASK374) */
 	Optimize_DemoEnd();
 
 	VectorClear(cl.refdef.blend);

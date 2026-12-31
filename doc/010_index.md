@@ -108,13 +108,6 @@ Stock, keeps the original light; every other look below is optional.
 * **A tuning harness.** `rt_preset` saves and loads presets of the
   ray-tracing settings and `rt_ab` toggles between your own settings and
   the defaults, or a preset set with `rt_preset ab` ([doc/050_commands.md](050_commands.md)).
-* **A settings optimizer, experimental.** It often does not finish.
-  `optimize run` plays a benchmark demo and
-  suggests the ray-tracing and MetalFX settings that best meet a target
-  you set (`optimize_target`); `optimize undo` puts back the B side and A/B
-  state from before the run (it reverts no setting, since `optimize` never writes
-  one). It is never a gate ([doc/050_commands.md](050_commands.md),
-  [decision 0014](../docs/decisions/0014-no-performance-gating.md)).
 * **iPhone and iPad.** `make ios` builds an app for the simulator and
   `make ios IOS_SDK=iphoneos` an unsigned device build that
   `scripts/ios-device.sh` signs with your own developer identity and
