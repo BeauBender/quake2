@@ -69,7 +69,7 @@ void M_Menu_Video_f(void);
 void VID_Preset_f(void);              /* videomenu.c: vid_preset, a graphics preset by its name (TASK396) */
 void M_Menu_GfxSpeed_f(void);         /* videomenu.c: the presets' page after "optimize speed" (TASK374) */
 void VID_MenuGfxInUse(int *preset, int *look, int *hdr);
-void VID_MenuGfxChange(int p, int look, int hdr);
+void VID_MenuGfxChange(int p, int from, int look, int hdr);
 static void M_Menu_Options_f(void);
 static void M_Menu_Keys_f(void);
 static void M_Menu_Joy_f(void);

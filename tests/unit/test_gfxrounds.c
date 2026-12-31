@@ -200,11 +200,12 @@ HalfHeld(const play_t *g, int p, int look)
 
 /* where the rounds are stopped now: no preset is too heavy by the device's own times (slack: the noise), and each look
    with ray tracing was timed and held, or is the row's; then what becomes of the preset in use: Stock only where no look
-   that was timed holds */
+   that was timed holds. One that is taken away for a lighter one was timed and too slow, or is Ray traced and too slow, and
+   is none that the same preset would get by these times */
 static void
 Stop(const play_t *g, double slack)
 {
-	const int c = GfxRounds_Change(&g->in, &g->t), p = g->in.preset, own = g->in.look;
+	const int c = GfxRounds_Change(&g->in, &g->t, &g->t), p = g->in.preset, own = g->in.look;
 
 	for (int q = 0; q < VIDGFX_COUNT; q++)
 	{
@@ -235,7 +236,7 @@ Stop(const play_t *g, double slack)
 			timed |= g->t.t[i].look == own && g->t.t[i].ms > 0;
 		}
 		T_CHECK(c != own);
-		T_CHECK(c < own || (slow && timed));
+		T_CHECK(c < own || (slow && (timed || AllLight(own)) && GfxRounds_Look(&g->in, &g->t, p) != own));
 		if (c != STOCK)
 		{
 			T_CHECK(TimedAndHeld(g, p, c) || (c > own && HalfHeld(g, p, c)));
@@ -284,17 +285,23 @@ TEST(gfxrounds_nothing_too_heavy_wherever_it_is_stopped)
 			Stop(&g, 1);
 		}
 		T_CHECK(g.secs <= GFXROUNDS_ALL);
+		if (preset < VIDGFX_COUNT)
+		{
+			/* four rounds or fewer: the one in use is not too heavy either. Stock is what is left for the slowest */
+			const int c = GfxRounds_Change(&g.in, &g.t, &g.t), now = (c < 0) ? own : c;
+
+			T_CHECK(now == STOCK || Real(&g, preset, now) <= Limit(preset));
+		}
 		if (g.in.rounds > 0)
 		{
-			/* it ended by itself: each preset has the best look there is, and one in use has it too, unless it was
-			   Ray traced, which is not timed where it does not fit */
+			/* it ended by itself: each preset has the best look there is, and one in use has it too, whatever it had */
 			for (int q = 0; q < VIDGFX_COUNT; q++)
 			{
 				T_EQ_INT(GfxRounds_Look(&g.in, &g.t, q), Right(&g, q, 1));
 			}
-			if (preset < VIDGFX_COUNT && !AllLight(own))
+			if (preset < VIDGFX_COUNT)
 			{
-				const int c = GfxRounds_Change(&g.in, &g.t);
+				const int c = GfxRounds_Change(&g.in, &g.t, &g.t);
 
 				T_EQ_INT((c < 0) ? own : c, Right(&g, preset, 1));
 			}
@@ -325,30 +332,40 @@ TEST(gfxrounds_the_four_devices_get_what_their_times_say)
 	}
 }
 
-/* the acceptance line: 61 widths from 1280 to 5120, two devices whose times shrink with the pixels, stopped after each
-   round. Ray traced looks that were not timed take as much longer than one that was as they do on the M6: the M1 Max had
-   0.34 in 78.7 ms, where the M6 has 26.9 and 55.3 at 1/2 (TASK401.md) */
+/* a device at another width: its times shrink with the pixels. Ray traced looks that were not timed take as much longer than one
+   that was as they do on the M6: the M1 Max had 0.34 in 78.7 ms, where the M6 has 26.9 and 55.3 at 1/2 (TASK401.md) */
+static void
+AtWidth(play_t *g, const device_t *d, int row, int w, unsigned runs, int hdr, int preset, int look)
+{
+	const int h = w * 9 / 16;
+	const double share = (double)w * h / ((double)d->w * d->h);
+	const double half = (d == &devices[1]) ? 78.7 * 55.3 / 26.9 : 1000.0 / d->fps[R_HALF];
+
+	Start(g, row ? d->gpu : UNKNOWN_GPU, w, h, runs, hdr, preset, look);
+	Times(g, d, share);
+	for (int k = R_FULL; k <= R_HALF; k++)
+	{
+		const double m6 = VidRules_GfxTime(R_HALF, 1, d->w, d->h, 0);
+
+		g->ms[0][k] = share * half * VidRules_GfxTime(k, 1, d->w, d->h, 0) / m6;
+		g->ms[1][k] = share * half * VidRules_GfxTime(k, 1, d->w, d->h, 1) / m6;
+	}
+}
+
+#define WIDTHS 61	/* from 1280 to 5120 */
+
+/* the acceptance line: 61 widths, two devices, stopped after each round */
 TEST(gfxrounds_no_width_gives_a_too_heavy_picture)
 {
 	int lighter[2] = { 0, 0 }, picks = 0, all = 0;
 
-	for (int n = 0; n < 2 * 2 * 2 * 2 * 61; n++)
+	for (int n = 0; n < 2 * 2 * 2 * 2 * WIDTHS; n++)
 	{
 		const device_t *d = &devices[1 + n % 2];
-		const int row = n / 2 % 2, hdr = n / 4 % 2, traced = n / 8 % 2, w = 1280 + n / 16 * 64, h = w * 9 / 16;
-		const double share = (double)w * h / ((double)d->w * d->h);
-		const double half = (d == &devices[1]) ? 78.7 * 55.3 / 26.9 : 1000.0 / 13.3;
+		const int row = n / 2 % 2, hdr = n / 4 % 2, traced = n / 8 % 2;
 		play_t g;
 
-		Start(&g, row ? d->gpu : UNKNOWN_GPU, w, h, traced ? ALL_RUN : NO_ALL_LIGHT, hdr, VIDGFX_CUSTOM, -1);
-		Times(&g, d, share);
-		for (int k = R_FULL; k <= R_HALF; k++)
-		{
-			const double m6 = VidRules_GfxTime(R_HALF, 1, d->w, d->h, 0);
-
-			g.ms[0][k] = share * half * VidRules_GfxTime(k, 1, d->w, d->h, 0) / m6;
-			g.ms[1][k] = share * half * VidRules_GfxTime(k, 1, d->w, d->h, 1) / m6;
-		}
+		AtWidth(&g, d, row, 1280 + n / 16 * 64, traced ? ALL_RUN : NO_ALL_LIGHT, hdr, VIDGFX_CUSTOM, -1);
 		while (Round(&g))
 		{
 			Stop(&g, 1);
@@ -365,6 +382,50 @@ TEST(gfxrounds_no_width_gives_a_too_heavy_picture)
 	T_EQ_INT(picks, 2 * 183);
 	T_CHECK(lighter[0] <= 1 && lighter[1] <= 2);	/* what the proposal counted for the two */
 	T_CHECK(all > 0);
+}
+
+/* what it costs that a Ray traced look in use is given up by what is expected of it: four devices, their row, HDR, three presets,
+   four looks and 61 widths. few: a stop after one round took a look away that the whole measurement keeps, and after two; never
+   after three. gone: one that would have held is away at the end, for no row and no time says so. slow: one that is too slow
+   stays, by less than 3 %, for the times say that it holds */
+TEST(gfxrounds_a_ray_traced_look_in_use_at_each_width)
+{
+	int plays = 0, stops[GFXROUNDS_MOST] = { 0 }, few[GFXROUNDS_MOST] = { 0 }, gone = 0, slow = 0;
+
+	for (int n = 0; n < DEVICES * 2 * 2 * 3 * 4 * WIDTHS; n++)
+	{
+		const device_t *d = &devices[n % DEVICES];
+		const int row = n / DEVICES % 2, hdr = n / DEVICES / 2 % 2, preset = n / DEVICES / 4 % 3, own = n / DEVICES / 12 % 4;
+		int change[GFXROUNDS_MOST + 1] = { -1 };
+		double took;
+		play_t g;
+
+		AtWidth(&g, d, row, 1280 + n / DEVICES / 48 * 64, ALL_RUN, hdr, preset, own);
+		took = Real(&g, preset, own) / Limit(preset);
+		while (Round(&g))
+		{
+			change[g.played] = GfxRounds_Change(&g.in, &g.t, &g.t);
+			T_CHECK(change[g.played] <= own || GfxRounds_Look(&g.in, &g.t, preset) != own);
+		}
+		for (int i = 1; i < g.played; i++)
+		{
+			stops[i]++;
+			few[i] += change[i] > own && change[g.played] <= own;
+		}
+		gone += took <= 1 && change[g.played] > own;
+		slow += took > 1 && change[g.played] < 0;
+		T_CHECK(took <= 1.03 || change[g.played] >= 0);
+		plays++;
+	}
+	T_EQ_INT(plays, 11712);
+	T_EQ_INT(stops[1], 9240);
+	T_EQ_INT(stops[2], 6080);
+	T_EQ_INT(stops[3], 1564);
+	T_EQ_INT(few[1], 20);
+	T_EQ_INT(few[2], 6);
+	T_EQ_INT(few[3], 0);
+	T_EQ_INT(gone, 29);
+	T_EQ_INT(slow, 4);
 }
 
 /* the M6 at 2560x1440: 7.59 ms for Enhanced at full size, 3.77 at 1/2, 27.2 for Ray traced at 1/2 and 57.5 at 3/4 */
@@ -413,7 +474,7 @@ TEST(gfxrounds_ray_traced_comes_once_and_last)
 			}
 			T_EQ_INT(g.played, 3);
 			T_EQ_INT(GfxRounds_Look(&g.in, &g.t, VIDGFX_QUALITY), E_FULL);
-			T_EQ_INT(GfxRounds_Change(&g.in, &g.t), bad ? -1 : E_FULL);
+			T_EQ_INT(GfxRounds_Change(&g.in, &g.t, &g.t), bad ? -1 : E_FULL);
 		}
 	}
 	/* it needs the time of the two restarts too */
@@ -518,7 +579,7 @@ TEST(gfxrounds_a_look_that_cannot_be_timed_is_passed_over)
 				}
 				T_CHECK(Real(&g, q, look) <= Limit(q));
 			}
-			T_CHECK(!(g.broken >> E_FULL & 1) || GfxRounds_Change(&g.in, &g.t) < E_FULL);
+			T_CHECK(!(g.broken >> E_FULL & 1) || GfxRounds_Change(&g.in, &g.t, &g.t) < E_FULL);
 		}
 		T_CHECK(g.secs <= GFXROUNDS_ALL);
 	}
@@ -572,7 +633,7 @@ TEST(gfxrounds_the_preset_in_use_changes_only_by_a_time)
 		{ VIDGFX_BALANCED, E_HALF, 0, { { E_HALF, 0, 15 }, { -1 } }, -1 },
 		{ VIDGFX_BALANCED, E_HALF, 0, { { E_HALF, 0, 9 }, { E_23, 0, 14 }, { -1 } }, E_23 },
 		{ VIDGFX_BALANCED, STOCK, 0, { { E_HALF, 0, 17 }, { -1 } }, -1 },
-		/* its own was not timed: no lighter one */
+		/* its own was not timed, and is not Ray traced: no lighter one */
 		{ VIDGFX_BALANCED, E_34, 0, { { E_HALF, 0, 9 }, { -1 } }, -1 },
 		{ VIDGFX_BALANCED, E_34, 0, { { E_HALF, 0, 9 }, { E_34, 0, 0 }, { -1 } }, -1 },
 		/* its own was too slow: the best that held, or the last look */
@@ -609,11 +670,68 @@ TEST(gfxrounds_the_preset_in_use_changes_only_by_a_time)
 			play_t g;
 
 			Start(&g, row ? "10 Apple M6" : UNKNOWN_GPU, 5120, 2880, ALL_RUN, cases[i].hdr, cases[i].preset, cases[i].look);
-			if (GfxRounds_Change(&g.in, &t) != cases[i].want)
+			if (GfxRounds_Change(&g.in, &t, &t) != cases[i].want)
 			{
-				t_fail(__FILE__, __LINE__, "case %d: %d, want %d", i, GfxRounds_Change(&g.in, &t), cases[i].want);
+				t_fail(__FILE__, __LINE__, "case %d: %d, want %d", i, GfxRounds_Change(&g.in, &t, &t), cases[i].want);
 			}
 		}
+	}
+}
+
+/* a preset that is in use with Ray traced, on an M6 at 2560x1440 after a pick in a smaller window: a look that has no time, and
+   that the times say is too slow, is given up for the best that was timed by then. 1/2 is expected to hold for Quality, and
+   does; for Balanced it is too slow as well. With the row and without, with HDR and without, stopped after each round */
+TEST(gfxrounds_a_ray_traced_look_in_use_that_cannot_hold)
+{
+	for (int n = 0; n < 2 * 4 * 2 * 2; n++)
+	{
+		const int balanced = n % 2, own = n / 2 % 4, hdr = n / 8 % 2;
+		play_t g;
+
+		SmallM6(&g, n / 16 ? "10 Apple M6" : UNKNOWN_GPU, hdr, balanced ? VIDGFX_BALANCED : VIDGFX_QUALITY, own);
+		T_EQ_INT(GfxRounds_Change(&g.in, &g.t, &g.t), -1);	/* nothing was timed: a guess, or a row, takes nothing away */
+		while (Round(&g))
+		{
+			const int last = AllLight(g.t.t[g.t.n - 1].look);
+
+			Stop(&g, 1);
+			T_EQ_INT(GfxRounds_Change(&g.in, &g.t, &g.t), (own == R_HALF && !balanced) ? -1 : (g.played == 1) ? E_HALF :
+				(last && !balanced) ? R_HALF : E_FULL);
+		}
+		T_EQ_INT(g.t.t[g.t.n - 1].look, R_HALF);
+	}
+}
+
+/* an earlier time of that look which still stands, and held, speaks for it, as it does when the preset is picked. One that did
+   not hold, one of another Ray traced look, and one of nothing do not. The M6 at 5120x2880 has 104 ms for 1/2 */
+TEST(gfxrounds_an_earlier_time_keeps_a_ray_traced_look)
+{
+	static const struct { double ms; int look, want; } rows[] = { { 28, R_HALF, -1 }, { 30, R_HALF, E_FULL }, { 28, R_23, -1 },
+		{ 27, R_FULL, -1 }, { 90, R_FULL, -1 }, { 200, R_FULL, E_FULL }, { 0, R_HALF, E_FULL } };
+
+	for (int i = 0; i < 2 * (int)(sizeof(rows) / sizeof(rows[0])); i++)
+	{
+		const int row = i / 2;
+		const gfxtimes_t t = Given(5120, 2880, (const double[][3]){ { E_HALF, 0, 15.4 }, { E_FULL, 0, 29.4 }, { -1 } });
+		const gfxrounds_t in = { 5120, 2880, i % 2 ? "10 Apple M6" : UNKNOWN_GPU, ALL_RUN, 0, VIDGFX_QUALITY, R_HALF, 0, 0, 0 };
+		gfxtimes_t kept = t;
+
+		T_EQ_INT(GfxRounds_Change(&in, &t, &kept), E_FULL);
+		T_CHECK(GfxRounds_Add(&kept, rows[row].look, 0, rows[row].ms));
+		if (GfxRounds_Change(&in, &t, &kept) != rows[row].want)
+		{
+			t_fail(__FILE__, __LINE__, "row %d: %d, want %d", row, GfxRounds_Change(&in, &t, &kept), rows[row].want);
+		}
+	}
+
+	/* its time with HDR is the one that counts for Quality with it, whatever the one without would let expect */
+	for (int both = 0; both < 2; both++)
+	{
+		const gfxrounds_t in = { 5120, 2880, UNKNOWN_GPU, ALL_RUN, 1, VIDGFX_QUALITY, R_HALF, 0, 0, 0 };
+		gfxtimes_t kept = Given(5120, 2880, (const double[][3]){ { E_HALF, 0, 15.4 }, { R_HALF, 0, 28.45 }, { -1 } });
+
+		T_CHECK(!both || GfxRounds_Add(&kept, R_HALF, 1, 28.45));
+		T_EQ_INT(GfxRounds_Change(&in, &kept, &kept), both ? -1 : E_HALF);
 	}
 }
 
@@ -632,7 +750,7 @@ TEST(gfxrounds_the_look_in_use_is_timed)
 			timed |= g.t.t[g.t.n - 1].look == own && !g.t.t[g.t.n - 1].hdr;
 		}
 		T_CHECK(timed);
-		T_EQ_INT(GfxRounds_Change(&g.in, &g.t), (own == E_HALF) ? -1 : E_HALF);
+		T_EQ_INT(GfxRounds_Change(&g.in, &g.t, &g.t), (own == E_HALF) ? -1 : E_HALF);
 	}
 }
 
@@ -646,7 +764,7 @@ TEST(gfxrounds_the_look_in_use_is_not_timed_for_nothing)
 	{
 		T_CHECK(g.t.t[g.t.n - 1].look != E_23);
 	}
-	T_EQ_INT(GfxRounds_Change(&g.in, &g.t), E_FULL);
+	T_EQ_INT(GfxRounds_Change(&g.in, &g.t, &g.t), E_FULL);
 }
 
 /* Quality with HDR after a round without it: only where half of the time is left */
@@ -938,9 +1056,9 @@ TEST(gfxrounds_ray_traced_counts_as_longer_than_it_was_read)
 			continue;
 		}
 		T_EQ_INT(GfxRounds_Look(&in, &t, VIDGFX_QUALITY), holds ? R_HALF : E_FULL);
-		T_EQ_INT(GfxRounds_Change(&in, &t), holds ? R_HALF : -1);
+		T_EQ_INT(GfxRounds_Change(&in, &t, &t), holds ? R_HALF : -1);
 		in.look = R_HALF;
-		T_EQ_INT(GfxRounds_Change(&in, &t), holds ? -1 : E_FULL);
+		T_EQ_INT(GfxRounds_Change(&in, &t, &t), holds ? -1 : E_FULL);
 		T_REQUIRE(GfxRounds_Text(&t, gpu, text, sizeof(text)));
 		T_CHECK(strstr(text, va("=%.3f %s", rows[i / 8].read, gpu)) != NULL);
 	}

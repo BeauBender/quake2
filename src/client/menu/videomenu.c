@@ -3285,17 +3285,17 @@ VID_MenuGfxInUse(int *preset, int *look, int *hdr)
 	*hdr = GfxDisplayHdr(VIDGFX_SPEED_LOOK);
 }
 
-/* its end: preset p, which is in use, gets the look that was timed and holds its rate. What it had before is kept for "go
-   back to". The restart is the caller's, for it knows what the renderer runs */
+/* its end: preset p, which is in use with look from, gets the look that was timed and holds its rate, or the last one. What it
+   had before is kept for "go back to". The restart is the caller's, for it knows what the renderer runs */
 void
-VID_MenuGfxChange(int p, int look, int hdr)
+VID_MenuGfxChange(int p, int from, int look, int hdr)
 {
 	const qboolean waits = s_gfx_try.waits;
 	const unsigned own = s_gfx_own;
 	const int with = p == VIDGFX_QUALITY && hdr && GfxDisplayHdr(look);
 	int was;
 
-	GfxInForce(&s_gfx_was.look);
+	s_gfx_was.look = from;
 	VidRules_GfxApplied(Cvar_VariableString(VIDGFX_SAVED_CVAR), &was, &s_gfx_was.hdr);
 	s_gfx_was.on = true;
 	s_gfx_was.preset = p;

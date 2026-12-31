@@ -101,6 +101,7 @@ static optspeed_t opt_speed_last;    /* how the last one ended */
 static char opt_gpu[VIDGFX_SPEED_LEN];
 static gfxrounds_t opt_rounds;   /* what GfxRounds_* is asked with: what is in use, and what is left */
 static gfxtimes_t opt_times;     /* what the rounds of this measurement read */
+static gfxtimes_t opt_kept;      /* that with the earlier times that still stand, as Opt_Keep saved it */
 static int opt_look = VIDGFX_SPEED_LOOK, opt_hdr;   /* the round's look; outside a measurement the first one's */
 static int opt_due;              /* that round has not begun: the next tick plays it */
 
@@ -109,7 +110,7 @@ static int opt_due;              /* that round has not begun: the next tick play
    chosen the moment */
 typedef enum { OPT_END_DONE, OPT_END_STOPPED, OPT_END_PRESET_STAYS } optend_t;
 static void (*opt_in_use)(int *preset, int *look, int *hdr);
-static void (*opt_change)(int preset, int look, int hdr);
+static void (*opt_change)(int preset, int was, int look, int hdr);
 
 static void
 Opt_SetState(int state)
@@ -404,7 +405,7 @@ Opt_Complete(void)
 static int
 Opt_Keep(void)
 {
-	gfxtimes_t now, old;
+	gfxtimes_t old;
 	char text[GFXTIMES_LEN];
 	int n = 0;
 
@@ -420,12 +421,12 @@ Opt_Keep(void)
 	{
 		return 0;
 	}
-	now = opt_times;
+	opt_kept = opt_times;
 	if (!Opt_Complete() && GfxRounds_Read(Cvar_VariableString(VIDGFX_SPEED_CVAR), opt_gpu, &old))
 	{
-		GfxRounds_Keep(&now, &old);
+		GfxRounds_Keep(&opt_kept, &old);
 	}
-	if (!GfxRounds_Text(&now, opt_gpu, text, sizeof(text)))
+	if (!GfxRounds_Text(&opt_kept, opt_gpu, text, sizeof(text)))
 	{
 		return 0;
 	}
@@ -437,12 +438,12 @@ Opt_Keep(void)
 static void
 Opt_ChangePreset(void)
 {
-	gfxtimes_t t = opt_times;
+	gfxtimes_t t = opt_times, kept = opt_kept;
 	int look;
 
 	GfxRounds_Warm(&t, opt_gpu);
-	Opt_InUse();	/* the player may have picked another one meanwhile */
-	look = GfxRounds_Change(&opt_rounds, &t);
+	GfxRounds_Warm(&kept, opt_gpu);
+	look = GfxRounds_Change(&opt_rounds, &t, &kept);
 	if (look < 0 || !opt_change)
 	{
 		return;
@@ -450,8 +451,8 @@ Opt_ChangePreset(void)
 	opt_speed_last.preset = opt_rounds.preset;
 	opt_speed_last.change = (look < opt_rounds.look) ? 1 : -1;
 	Com_Printf("optimize speed: %s has another look now, %s\n", VidRules_GfxName(opt_rounds.preset),
-		(look < opt_rounds.look) ? "a better one that was timed and holds its rate" : "a lighter one: its own was too slow");
-	opt_change(opt_rounds.preset, look, opt_rounds.hdr);
+		(look < opt_rounds.look) ? "a better one that was timed and holds its rate" : "a lighter one: its own is too slow");
+	opt_change(opt_rounds.preset, opt_rounds.look, look, opt_rounds.hdr);
 }
 
 /* the frame has another size than the times: a window was folded, turned or resized, or the renderer started again in a mode
@@ -475,6 +476,9 @@ Opt_SpeedEnd(optend_t how, const char *why)
 	opt_speed_last = (optspeed_t){ .cut = how != OPT_END_DONE, .preset = VIDGFX_CUSTOM };
 	Q_strlcpy(opt_speed_last.why, why ? why : "", sizeof(opt_speed_last.why));
 	Opt_GiveBack();
+	/* the player may have picked another one meanwhile. Before the times are saved, for a preset of an older version's save,
+	   which names no look, is known by what the times of until now give */
+	Opt_InUse();
 	opt_speed_last.timed = Opt_Keep();
 	if (opt_speed_last.timed)
 	{
@@ -912,7 +916,7 @@ Optimize_SpeedLast(void)
 }
 
 void
-Optimize_SetPreset(void (*in_use)(int *preset, int *look, int *hdr), void (*change)(int preset, int look, int hdr))
+Optimize_SetPreset(void (*in_use)(int *preset, int *look, int *hdr), void (*change)(int preset, int was, int look, int hdr))
 {
 	opt_in_use = in_use;
 	opt_change = change;

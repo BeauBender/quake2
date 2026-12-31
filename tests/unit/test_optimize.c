@@ -44,6 +44,7 @@ static int frame_in_play;      /* Play draws one frame of the old game first, as
 static jmp_buf err_jump;
 static int shows;
 static int load_us;            /* Play takes that long, as the load of a level does */
+static int late_us, late_at;   /* but that long in play late_at, 0: in none */
 static int looks[GFXROUNDS_MOST + 1];   /* the look of each play, [0] the first */
 
 static int SpeedLook(void);
@@ -77,7 +78,7 @@ Play(const char *demo)
 	{
 		Optimize_DemoEnd();
 	}
-	now_us += load_us;
+	now_us += (plays == late_at) ? late_us : load_us;
 	cl_serverdata_count++;
 }
 
@@ -127,7 +128,7 @@ Fresh(void)
 	drop_in_play = 0;
 	err_in_play = 0;
 	frame_in_play = 0;
-	load_us = 0;
+	load_us = late_at = 0;
 }
 
 static void
@@ -415,7 +416,7 @@ SpeedAfter(void)
 }
 
 /* the looks of the table that these tests name (gfxrounds_the_looks_are_these) */
-enum { R_HALF = 3, E_FULL, E_34, E_23, E_HALF };
+enum { R_FULL, R_34, R_23, R_HALF, E_FULL, E_34, E_23, E_HALF };
 
 /* at 2622x1206 the device that needs all four rounds: 4.6 ms for Enhanced at 1/2, 9.1 at full size and 7.9 at 3/4, for 120
    frames a second, and 32.7 for Ray traced at 1/2 */
@@ -594,6 +595,45 @@ TEST(optimize_speed_is_bounded_by_the_clock)
 	T_EQ_INT(Optimize_SpeedLast()->cut, 0);
 	SpeedUnchanged();
 	SpeedRestore();
+}
+
+/* a later load that is longer than those before it, which nobody can know as the round begins, and the first restart: the 40
+   seconds are passed then, by 7 at most in these cases, the way back included */
+TEST(optimize_speed_a_later_load_that_is_longer)
+{
+	static const int loads[] = { 250000, 500000, 1250000, 2000000, 3000000, 4000000, 6000000 };
+	static const int restarts[] = { 0, 500000, 1000000, 3000000 };
+	static const int steps[] = { 8333, 16667, 33000 };
+	long long worst = 0;
+	int most = 0;
+
+	for (int k = 0; k < 7 * 4 * 3 * 3 * 2 * 2; k++)
+	{
+		const int restart = restarts[k / 7 % 4], loop = k / 252 % 2;
+		long long start, all;
+
+		SpeedFresh(k / 504 ? "3" : "1", loop ? ca_active : ca_disconnected, loop);
+		load_us = loads[k % 7];
+		late_us = 12000000;
+		late_at = k / 84 % 3 + 2;
+		restart_us = restart;
+		start = now_us;
+		Cmd_ExecuteString("optimize speed");
+		OPT_REQUIRE(Optimize_Running());
+		SpeedGo(FOUR_ROUNDS, steps[k / 28 % 3], TO_THE_END, 0);
+		T_EQ_INT(Optimize_Running(), 0);
+		most = Q_max(most, plays);
+		Cbuf_Execute();
+		all = now_us - start + ((speed_restarts != seen_restarts) ? restart + (loop ? load_us : 0) : 0);
+		worst = Q_max(worst, all);
+		SpeedUnchanged();
+		SpeedRestore();
+	}
+	T_EQ_INT(most, GFXROUNDS_MOST);
+	if (worst <= 41000000 || worst > 47000000)
+	{
+		t_fail(__FILE__, __LINE__, "%lld us at most", worst);
+	}
 }
 
 /* a slow device: a round is cut by the clock, with a result out of what was drawn. Six frames of a second each are no 20, and
@@ -935,9 +975,10 @@ InUse(int *preset, int *look, int *hdr)
 
 /* as the menu does it: the settings are the player's, and in force, and no line of a server's runs */
 static void
-Change(int preset, int look, int hdr)
+Change(int preset, int was, int look, int hdr)
 {
 	changes++;
+	T_EQ_INT(was, use_look);
 	T_EQ_INT(preset, use_preset);
 	T_EQ_INT(Optimize_Running(), 0);
 	T_CHECK(!Cbuf_ExecutingServerText());
@@ -961,8 +1002,9 @@ SpeedWith(int preset, int look, int hdr)
 	T_REQUIRE(Optimize_Running());
 }
 
-/* the acceptance line: the preset in use changes only to a look that was timed and holds its rate, to a lighter one only
-   when its own was timed and is too slow, and the player's own settings never. stop: after so many rounds, 0 to the end */
+/* the acceptance line: the preset in use changes only to a look that was timed and holds its rate, or to Stock, and to a lighter
+   one only when its own was timed and is too slow, or is a Ray traced one that is too slow by the times of the others. The
+   player's own settings never. stop: after so many rounds, 0 to the end */
 TEST(optimize_speed_changes_the_preset_in_use)
 {
 	static const struct { float speed; int preset, look, stop, to, change; } rows[] = {
@@ -979,6 +1021,12 @@ TEST(optimize_speed_changes_the_preset_in_use)
 		{ RAY_TRACED, VIDGFX_QUALITY, E_FULL, 0, R_HALF, 1 },
 		{ FOUR_ROUNDS, VIDGFX_PERFORMANCE, 8, 0, E_34, 1 },
 		{ FOUR_ROUNDS, VIDGFX_CUSTOM, -1, 0, -1, 0 },
+		{ TWO_ROUNDS, VIDGFX_QUALITY, R_HALF, 1, E_HALF, -1 },	/* picked in a smaller window: far too slow here */
+		{ TWO_ROUNDS, VIDGFX_QUALITY, R_FULL, 0, E_FULL, -1 },
+		{ TWO_ROUNDS, VIDGFX_PERFORMANCE, R_23, 1, 8, -1 },
+		{ RAY_TRACED, VIDGFX_QUALITY, R_34, 0, R_HALF, -1 },
+		{ RAY_TRACED, VIDGFX_QUALITY, R_HALF, 1, -1, 0 },	/* expected to hold, and it does */
+		{ RAY_TRACED, VIDGFX_QUALITY, R_HALF, 0, -1, 0 },
 	};
 
 	for (int i = 0; i < (int)ARRLEN(rows); i++)
@@ -1008,6 +1056,34 @@ TEST(optimize_speed_changes_the_preset_in_use)
 		{
 			printf("  row %d\n", i);
 		}
+		SpeedRestore();
+	}
+}
+
+/* Ray traced in use, on a device where the first look says that it takes over 90 ms: an earlier time of it that held keeps it after a
+   stop, as long as that measurement had the first look no faster than it is now */
+TEST(optimize_speed_an_earlier_time_keeps_ray_traced)
+{
+	for (int cooler = 0; cooler < 2; cooler++)
+	{
+		const double now = SpeedTime(E_HALF, TWO_ROUNDS);
+
+		SpeedFresh("3", ca_active, false);
+		Cvar_Set(VIDGFX_SPEED_CVAR, va("v3 2622x1206 effects:0.5=%.3f,all:0.5=28.000 " SPEED_GPU, cooler ? now * 0.8 : now));
+		T_EQ_INT(SpeedKept().n, 2);
+		Optimize_SetPreset(InUse, Change);
+		use_preset = VIDGFX_QUALITY;
+		use_look = R_HALF;
+		use_hdr = changes = 0;
+		change_look = -1;
+		Cmd_ExecuteString("optimize speed");
+		SpeedGo(TWO_ROUNDS, 8333, 1, BETWEEN);
+		OPT_REQUIRE(Optimize_Running());
+		Optimize_StopSpeed();
+		T_EQ_INT(Optimize_SpeedLast()->timed, 1);
+		T_EQ_INT(SpeedKept().n, cooler ? 1 : 2);
+		T_EQ_INT(changes, cooler);
+		T_EQ_INT(change_look, cooler ? E_HALF : -1);
 		SpeedRestore();
 	}
 }

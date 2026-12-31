@@ -327,8 +327,24 @@ GfxRounds_Look(const gfxrounds_t *in, const gfxtimes_t *t, int p)
 	return Last();
 }
 
+/* the look of the preset in use is too slow: by its own time; or, for Ray traced, which has a round only where it is expected
+   to hold, by what the times that count say of it as long as it has none */
+static int
+OwnTooSlow(const gfxrounds_t *in, const gfxtimes_t *t, const gfxtimes_t *kept)
+{
+	int timed = 0;
+
+	for (int i = 0; i < kept->n; i++)
+	{
+		timed |= kept->t[i].ms > 0.0;
+	}
+	return in->look < Last() && (Verdict(in, t, in->look, in->preset) == TOO_SLOW || (timed && AllLight(in->look) &&
+		Verdict(in, kept, in->look, in->preset) != HELD &&
+		Expected(in, kept, in->look, WithHdr(in, in->preset)) > Limit(in->preset)));
+}
+
 int
-GfxRounds_Change(const gfxrounds_t *in, const gfxtimes_t *t)
+GfxRounds_Change(const gfxrounds_t *in, const gfxtimes_t *t, const gfxtimes_t *kept)
 {
 	int best;
 
@@ -337,7 +353,7 @@ GfxRounds_Change(const gfxrounds_t *in, const gfxtimes_t *t)
 		return -1;
 	}
 	best = BestHeld(in, t, in->preset, 0);
-	if (in->look < Last() && Verdict(in, t, in->look, in->preset) == TOO_SLOW)
+	if (OwnTooSlow(in, t, kept))
 	{
 		best = (best < 0) ? BestHeld(in, t, in->preset, 1) : best;
 		return (best < 0) ? Last() : best;
