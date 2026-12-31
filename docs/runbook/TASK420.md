@@ -106,6 +106,9 @@ This card's code before its review (fe17ee6fd) against TASK417 at ab644d609, the
   `retro-filter`: every frame the same to the byte.
 - `rt-shadows-md5`, 23 frames at 640x480, with the data that has the detailed models, after the review's repairs (69b4a5cfb):
   complete, and the same to the byte.
+
+The other 30 and the Enhanced look were not recorded again after the repairs.
+
 - The Enhanced look (a scenario of this card's own, not committed): 23 frames at 5120x2880, and every one of the 689 frames of
   `demo1` at 640x480: the same to the byte. At 5120x2880 no more than the 23 frames were compared.
 
