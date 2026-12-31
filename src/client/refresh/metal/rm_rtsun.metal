@@ -406,7 +406,13 @@ rm_rtsun_temporal(depth2d<float, access::read> depth [[texture(0)]],
 			hist_out.write(float4(acc, dist, (float)m, cnt), px);
 			bits = mtl_rtd_tile_bits(acc, cnt);
 
-			if (traced)
+			/*
+			 * TASK420: a pixel the trace found shadowed, whose accumulated
+			 * visibility is not above 0, takes the class shadow here too, and
+			 * the light of that class is the base as it was (mtl_rtsun_light):
+			 * what rm_rtsun_trace wrote there already. It is not written again.
+			 */
+			if (traced && ((acc > 0.0f) || (cls == MTL_RTSUN_C_LIT)))
 			{
 				const float3 n = normalize(normal.read(px).xyz * 2.0f - 1.0f);
 				const float nl = mtl_rtsun_ndotl(mtl_rtao_v3(n.x, n.y, n.z), mtl_rtao_v3(v.dir.x, v.dir.y, v.dir.z));
