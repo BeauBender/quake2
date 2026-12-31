@@ -436,7 +436,11 @@ static const model_t *sun_sky_model;
 static int sun_sky_seq;
 static int sun_sky_have;                    /* the map has an answer */
 static float sun_sky_axes[3][3];            /* two unit axes across the direction the answers below are for, and it */
-static byte sun_sky_mark[MAX_MAP_LEAFS];    /* a leaf: it is marked */
+#define SUN_MARK_SKY 1              /* the leaf has a sky face */
+#define SUN_MARK_ODD 2              /* it has such contents */
+#define SUN_MARK_AT 4               /* it touches a leaf that has */
+#define SUN_MARK_WARP 8             /* it has a warped face (the water's test below; no mark of the sky's) */
+static byte sun_sky_mark[MAX_MAP_LEAFS];    /* a leaf's marks */
 static int sun_sky_list[MAX_MAP_LEAFS];     /* the marked leaves that have a cluster */
 static int sun_sky_nlist;
 static byte sun_sky_sees[MAX_MAP_LEAFS];    /* a leaf: 0 not asked yet, 1 it cannot see the sky, 2 it may */
@@ -470,18 +474,26 @@ RM_RTSun_SkyBuild(const model_t *m)
 	{
 		const mleaf_t *l = &m->leafs[i];
 		unsigned k;
-		int f = (l->contents & SUN_SKY_ODD) != 0;
+		int f = (l->contents & SUN_SKY_ODD) ? SUN_MARK_ODD : 0;
 
-		odd += f;
+		odd += (f != 0);
 
-		for (k = 0; (k < l->nummarksurfaces) && !f; k++)
+		for (k = 0; k < l->nummarksurfaces; k++)
 		{
 			const msurface_t *s = l->firstmarksurface[k];
 
-			f = s && s->texinfo && (s->texinfo->flags & SURF_SKY);
+			if (s && s->texinfo && (s->texinfo->flags & SURF_SKY))
+			{
+				f |= SUN_MARK_SKY;
+			}
+
+			if (s && ((s->flags & SURF_DRAWTURB) || (s->texinfo && (s->texinfo->flags & SURF_WARP))))
+			{
+				f |= SUN_MARK_WARP;
+			}
 		}
 
-		sun_sky_mark[i] = (byte)(f ? 1 : 0);
+		sun_sky_mark[i] = (byte)f;
 	}
 
 	if ((double)odd * (double)m->numleafs > SUN_SKY_WORK)
@@ -489,7 +501,7 @@ RM_RTSun_SkyBuild(const model_t *m)
 		return;
 	}
 
-	/* the leaves that touch a leaf of such contents (mark 2, so that a touched leaf marks no further one) */
+	/* the leaves that touch a leaf of such contents */
 	for (i = 0; (i < m->numleafs) && odd; i++)
 	{
 		const mleaf_t *a = &m->leafs[i];
@@ -503,19 +515,20 @@ RM_RTSun_SkyBuild(const model_t *m)
 		{
 			const mleaf_t *b = &m->leafs[j];
 
-			if (!sun_sky_mark[j] && (a->minmaxs[0] - SUN_SKY_ROOM <= b->minmaxs[3]) &&
+			if (!(sun_sky_mark[j] & SUN_MARK_AT) && (a->minmaxs[0] - SUN_SKY_ROOM <= b->minmaxs[3]) &&
 				(b->minmaxs[0] - SUN_SKY_ROOM <= a->minmaxs[3]) && (a->minmaxs[1] - SUN_SKY_ROOM <= b->minmaxs[4]) &&
 				(b->minmaxs[1] - SUN_SKY_ROOM <= a->minmaxs[4]) && (a->minmaxs[2] - SUN_SKY_ROOM <= b->minmaxs[5]) &&
 				(b->minmaxs[2] - SUN_SKY_ROOM <= a->minmaxs[5]))
 			{
-				sun_sky_mark[j] = 2;
+				sun_sky_mark[j] |= SUN_MARK_AT;
 			}
 		}
 	}
 
 	for (i = 0; i < m->numleafs; i++)
 	{
-		if (sun_sky_mark[i] && (m->leafs[i].cluster >= 0) && (m->leafs[i].cluster < n))
+		if ((sun_sky_mark[i] & (SUN_MARK_SKY | SUN_MARK_ODD | SUN_MARK_AT)) && (m->leafs[i].cluster >= 0) &&
+			(m->leafs[i].cluster < n))
 		{
 			sun_sky_list[sun_sky_nlist++] = i;
 		}
@@ -668,6 +681,106 @@ RM_RTSun_NoSky(const float *dir)
 			{
 				return 0;
 			}
+		}
+	}
+
+	return 1;
+}
+
+/*
+ * TASK420: 1 when no pixel of this view can show water, for the
+ * reflections' pass (RM_RTW_View): the water's search of the picture
+ * then finds nothing. A pixel of the map's water, opaque or
+ * translucent, lies on a warped face or on the side of a liquid: the
+ * leaf the eye's sight reaches it through is in the eye's PVS and the
+ * frustum, and has that face, or such contents, or touches a leaf that
+ * has. A brush entity's water moves with it, so any brush entity of the
+ * frame with a warped face answers 0. The marks are the sky test's.
+ */
+int
+RM_RTSun_ViewNoWater(void)
+{
+	const model_t *m = r_worldmodel;
+	static byte row[MAX_MAP_LEAFS / 8];
+	int pass, i, n;
+
+	if (!m || !m->vis || r_novis->value || r_lockpvs->value || (r_viewcluster < 0))
+	{
+		return 0;
+	}
+
+	if ((m != sun_sky_model) || (registration_sequence != sun_sky_seq))
+	{
+		RM_RTSun_SkyBuild(m);
+		sun_sky_axes[2][0] = sun_sky_axes[2][1] = sun_sky_axes[2][2] = 0.0f;
+	}
+
+	if (!sun_sky_have)
+	{
+		return 0;
+	}
+
+	for (i = 0; i < r_newrefdef.num_entities; i++)
+	{
+		const model_t *e = r_newrefdef.entities[i].model;
+		int k;
+
+		if (!e || (e->type != mod_brush) || (e == m))
+		{
+			continue;
+		}
+
+		if (!e->surfaces || (e->firstmodelsurface < 0) || (e->nummodelsurfaces < 0))
+		{
+			return 0;
+		}
+
+		for (k = 0; k < e->nummodelsurfaces; k++)
+		{
+			const msurface_t *s = &e->surfaces[e->firstmodelsurface + k];
+
+			if ((s->flags & SURF_DRAWTURB) || (s->texinfo && (s->texinfo->flags & SURF_WARP)))
+			{
+				return 0;
+			}
+		}
+	}
+
+	n = m->vis->numclusters;
+
+	for (pass = 0; pass < 2; pass++)
+	{
+		const int c = pass ? r_viewcluster2 : r_viewcluster;
+
+		if (pass && (c == r_viewcluster))
+		{
+			break;
+		}
+
+		if ((c < 0) || (c >= n))
+		{
+			return 0;
+		}
+
+		memcpy(row, Mod_ClusterPVS(c, m), (size_t)(n + 7) >> 3);
+
+		for (i = 0; i < m->numleafs; i++)
+		{
+			mleaf_t *l = &m->leafs[i];
+			const int cl = l->cluster;
+
+			if (!(sun_sky_mark[i] & (SUN_MARK_ODD | SUN_MARK_AT | SUN_MARK_WARP)) || (cl < 0) || (cl >= n) ||
+				!(row[cl >> 3] & (1 << (cl & 7))))
+			{
+				continue;
+			}
+
+			if (r_cull->value && R_CullBox(l->minmaxs, l->minmaxs + 3, frustum))
+			{
+				continue;
+			}
+
+			return 0;
 		}
 	}
 

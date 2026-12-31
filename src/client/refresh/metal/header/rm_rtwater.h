@@ -299,6 +299,14 @@ void rmb_rtw_set_view(const rm_rtw_view_t *v);
 void rmb_rtw_set_blur(int on);
 
 /*
+ * TASK420: the next traced view can show no water (RM_RTSun_ViewNoWater):
+ * on the world-space path at the render size the compaction, which would
+ * list no pixel and write 0 to each, is left out once the reflection
+ * holds those 0s already.
+ */
+void rmb_rtw_set_nowater(int on);
+
+/*
  * TASK25: as rmb_rts_set_stage (rm_rtshadow.h), with rm_rtg_stage_water's
  * answer, after rmb_rtw_prepare and rmb_rtw_set_view: the view's queries in
  * the render stage's fragment pass, at every divisor.
