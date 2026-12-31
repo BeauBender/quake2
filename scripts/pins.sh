@@ -689,6 +689,7 @@ r_metalfx|runs without a ray-traced effect as
 r_metalfx_interp|has no frame generation in this build, it reads
 r_presentation|r_metalfx reads 0 (off): no MetalFX temporal scaler
 r_presentation|not in this build
+r_presentation|no gamma curve, no vid_gamma
 r_presentation r_rt_ao r_rt_shadows r_rt_sun r_rt_water|reads 0: no ray tracing on this device
 r_presentation r_rt_ao r_rt_shadows r_rt_sun r_rt_water|no acceleration structure is built
 r_presentation r_rt_ao r_rt_shadows r_rt_sun r_rt_water|no structure is built
@@ -3315,6 +3316,7 @@ fallback_said='3 ref_metal: the MetalFX temporal scaler from 320x240 to 640x480 
 1 ref_metal: r_metalfx_interp 1 has no frame generation in this build, it reads 0
 1 ref_metal: presentation: ray traced: r_metalfx reads 0 (off): no MetalFX temporal scaler on this device
 1 ref_metal: presentation: stock; r_presentation 4 reads 0: not in this build
+1 ref_metal: retro: the 640x480 target of the last pass cannot be made: no gamma curve, no vid_gamma, and the 2D layer in full color
 1 ref_metal: r_rt_sun reads 0: no ray tracing on this device (no supportsRaytracing)
 2 ref_metal: rt: no library; no acceleration structure is built
 2 ref_metal: rt: maps/base1.bsp: the surface records do not cover the index buffer; no structure is built

@@ -1850,7 +1850,10 @@ int rmb_retro_pass(int x, int y, int w, int h, int board);
  * view, and the whole picture to the power expo (1: none). So a menu, the
  * console, the status bar and a video have the brightness of the view, and
  * the view the same with and without them. Without the pass's pipeline or
- * target the frame is drawn as in stock. Set before each rmb_frame_begin.
+ * target there is no last pass: the view has its 16-bit colours and its
+ * filter, the 2D layer has neither, and nothing has the curve or vid_gamma,
+ * so the picture is darker than Retro's and the brightness does nothing.
+ * Each of the two says so in the log once. Set before each rmb_frame_begin.
  */
 void rmb_retro_frame_set(int on, int board, float expo);
 

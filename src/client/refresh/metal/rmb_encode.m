@@ -207,6 +207,8 @@ rmb_retro_frame_set(int on, int board, float expo)
 static int
 rmb_retro_frame_ready(id<MTLTexture> target)
 {
+	static int once;
+
 	if (!rmb_retro_pipe(RMB_RETRO_END) || (target.pixelFormat != MTLPixelFormatBGRA8Unorm))
 	{
 		return 0;
@@ -217,6 +219,13 @@ rmb_retro_frame_ready(id<MTLTexture> target)
 		rmb_set_texture(&retro_frame, nil);
 		rmb_set_texture(&retro_frame, rmb_new_target(target.pixelFormat, (int)target.width, (int)target.height,
 				MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead));
+
+		if (!retro_frame && !once)
+		{
+			once = 1;
+			fprintf(stderr, "ref_metal: retro: the %dx%d target of the last pass cannot be made: no gamma curve, no vid_gamma, "
+					"and the 2D layer in full color\n", (int)target.width, (int)target.height);
+		}
 	}
 
 	return retro_frame != nil;
