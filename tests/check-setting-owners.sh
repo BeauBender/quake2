@@ -322,7 +322,7 @@ wrong nobody "$screen" 's/Cvar_SetByNobody("viewsize", "100")/Cvar_Set("viewsize
 wrong nobody-renderer src/client/vid/vid.c 's/ri.Cvar_Set = Cvar_SetByRenderer/ri.Cvar_Set = Cvar_Set/' "VID_LoadRenderer: Cvar_Set: $new"
 wrong derived src/client/input/sdl3.c 's/Cvar_SetValueFrom("joy_yawspeed", \(.*\), "joy_sensitivity")/Cvar_SetValueByPlayer("joy_yawspeed", \1)/' "IN_WriteJoyPreset: Cvar_SetValueByPlayer: $new"
 wrong back "$menu" '/^M_FieldToCvar(/,/^}/s/Cvar_SetBack(/Cvar_Set(/' "M_FieldToCvar: Cvar_Set: $new"
-wrong lent src/client/menu/optimize.c '/^Opt_Speed(/,/^}/s/Cvar_Borrow("timedemo"/Cvar_Set("timedemo"/' "Opt_Speed: Cvar_Set: 4 in the source, 3 in the row"
+wrong lent src/client/menu/optimize.c '/^Opt_Speed(/,/^}/s/Cvar_Borrow("timedemo"/Cvar_Set("timedemo"/' "Opt_Speed: Cvar_Set: $new"
 wrong line "$screen" '$a\
 static void\
 SCR_New_f(void)\

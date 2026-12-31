@@ -80,12 +80,14 @@ player src/client/menu/menu.c TouchSwapFunc Cvar_SetValueByPlayer 1 the item's o
 
 nobody src/client/menu/optimize.c Opt_SetState Cvar_ForceSet 1 known: the engine's state, held for good by Cvar_Borrow and in no file
 lent src/client/menu/optimize.c Opt_Speed Cvar_Borrow 1 "timedemo", for the measurement
-nobody src/client/menu/optimize.c Opt_Speed Cvar_Set 3 known: two reports of the renderer, emptied and held for good by Cvar_Borrow, and "nextdemo", which no server's line may write
-lent src/client/menu/optimize.c Opt_SpeedEnd Cvar_GiveBack 1 "timedemo", for the measurement
-nobody src/client/menu/optimize.c Opt_SpeedEnd Cvar_Set 1 known: the measured speed, a report that is saved; no server's line may write it
-lent src/client/menu/optimize.c Opt_SpeedLook Cvar_Borrow 2 what is measured, for the measurement
-lent src/client/menu/optimize.c Opt_SpeedLook Cvar_GiveBack 2 what is measured, for the measurement
-lent src/client/menu/optimize.c Optimize_Shutdown Cvar_GiveBack 1 "timedemo", for the measurement
+lent src/client/menu/optimize.c Opt_HoldLight Cvar_Borrow 1 the light that a round needs, for the measurement
+lent src/client/menu/optimize.c Opt_HoldLight Cvar_GiveBack 1 the one of the round before, in the same go
+nobody src/client/menu/optimize.c Opt_Keep Cvar_Set 1 known: the times that were measured, a report that is saved; no server's line may write it
+lent src/client/menu/optimize.c Opt_Lend Cvar_Borrow 1 what is measured with, for the measurement
+lent src/client/menu/optimize.c Opt_LendNext Cvar_Borrow 1 what the next round's look has other than the last one's, for the measurement
+lent src/client/menu/optimize.c Opt_LendNext Cvar_GiveBack 1 the one of the round before, in the same go
+nobody src/client/menu/optimize.c Opt_PlayRound Cvar_Set 3 known: two reports of the renderer, emptied and held for good by Cvar_Borrow, and "nextdemo", which no server's line may write
+lent src/client/menu/optimize.c Opt_GiveBack Cvar_GiveBack 3 all of it, "r_presentation" and "timedemo", at the end of the measurement and of the program
 lent src/client/menu/optimize.c Optimize_Init Cvar_Borrow 3 three of the engine's own, for good: never saved
 
 player-reads src/client/menu/qmenu.c Slider_DoSlide Cvar_SetValueByPlayer 1 the step of a slider, from the number that it shows, with the sign of the own number

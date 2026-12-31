@@ -434,7 +434,7 @@ the sentence.
 | `nobody` | `SCR_CalcVrect` calls `Cvar_Set`; the renderer gets `Cvar_Set` as its function |
 | `derived` | a speed of `joy_sensitivity` is written with `Cvar_SetValueByPlayer` |
 | `back` | `M_FieldToCvar` calls `Cvar_Set` |
-| `lent` | the optimizer sets `timedemo` with `Cvar_Set`, beside two of its own: the count is wrong |
+| `lent` | "measure speed" sets `timedemo` with `Cvar_Set`, for which it has no row |
 | `line` | a new command calls `Cvar_SetByPlayer` |
 
 **Where it cannot see a wrong write.** The header of the check lists the forms of a write
