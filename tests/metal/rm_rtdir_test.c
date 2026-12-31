@@ -4557,6 +4557,9 @@ test_walls(void)
 	CHECK(wall_blocked(see, 100, 200, 20, 64, 317, 230, 50));
 	CHECK(!wall_blocked(see, 100, 200, 20, 64, 302, 230, 50));
 
+	/* a box that reaches past the plane tried (half way through the wall) counts as seeing the light */
+	CHECK(!wall_blocked(see, 250, 200, 20, 64, 500, 230, 50));
+
 	/* through the doorway, wholly or with one corner's way only: seen */
 	CHECK(!wall_blocked(see, 100, 20, 20, 64, 500, 50, 50));
 	CHECK(!wall_blocked(see, 100, 40, 20, 64, 500, 110, 50));

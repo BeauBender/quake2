@@ -226,11 +226,12 @@ typedef struct
  * see that meets the cell (its box RM_RTDIR_SEE_MARGIN larger) has a
  * cluster from which none of the light's clusters (the leaves within
  * RM_RTDIR_SEE_NEAR of it) is seen, or the map's solid regions hide it
- * from the whole cell (rm_rtdir_see_blocked of that box). A cell that meets no leaf, or one
- * without a cluster, and a light in no leaf or in one without a cluster,
- * are as without see; so is the cell of all the lights, and the whole
- * grid with see NULL or more than RM_RTDIR_SEE_REFS clusters over its
- * cells. st may be NULL.
+ * from the whole cell (rm_rtdir_see_blocked of that box). A cell that
+ * meets no leaf, or one without a cluster, is as without see; a light in
+ * no leaf, or in one without a cluster, is left out only where the solid
+ * regions hide it; the cell of all the lights is as without see, and so
+ * is the whole grid with see NULL or more than RM_RTDIR_SEE_REFS clusters
+ * over its cells. st may be NULL.
  */
 unsigned *rm_rtdir_grid_build_see(const rm_rtdir_light_t *l, long n, const rm_rtdir_see_t *see, unsigned long *words,
 		rm_rtdir_gridstat_t *st);

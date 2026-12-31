@@ -1093,13 +1093,15 @@ seg 7.5 "; direct light ${rtdir:-host test}"
 # depth cap a level deeper, the visit cap gone; the fixtures sampled; the luxel's s without texturemins;
 # the sample stride rounded down; TASK421's lights a cell can see: the map's visibility taken in one direction
 # only, no step across a face a shadow ray passes, a cell that meets no leaf listing no light, a leaf counted for
-# its own box alone, a light in no leaf listed nowhere
+# its own box alone, a light in no leaf listed nowhere; and the walls: a light within 2 units of the plane tried
+# hidden, a box that reaches past that plane hidden, only the front sides of the tree's planes asked for solid,
+# the region behind a face a ray passes kept as a wall
 rtdir_mutants=0
 if [ -n "$rtdir" ]; then
 	mkdir "${tmp:?}/dirm"
 	if [ "$mskip" != 1 ]; then
 	for dm in leaf-never-solid sides-swapped front-zero-behind depth-cap-off visits-uncapped fixtures-sampled \
-		luxel-s-unshifted every-floor see-one-way see-no-water see-empty-cell-dark see-no-margin see-lost-light-dark; do
+		luxel-s-unshifted every-floor see-one-way see-no-water see-empty-cell-dark see-no-margin see-lost-light-dark wall-light-in-it wall-box-through wall-front-only wall-water-solid; do
 		case $dm in
 			leaf-never-solid) sed 's/return !(nd.contents & RM_RTDIR_CONTENTS_SOLID);/return 1;/' ;;
 			sides-swapped) sed 's/rm_rtdir_clear_node(t, nd.child\[side\], a, mid, depth + 1)/rm_rtdir_clear_node(t, nd.child[!side], a, mid, depth + 1)/' ;;
@@ -1114,6 +1116,10 @@ if [ -n "$rtdir" ]; then
 			see-empty-cell-dark) sed 's/cs->all\[c\] = cs->all\[c\] || !n;/cs->all[c] = cs->all[c];/' ;;
 			see-no-margin) sed 's/b->lo\[2\] - RM_RTDIR_SEE_MARGIN, b->hi\[2\] + RM_RTDIR_SEE_MARGIN/b->lo[2], b->hi[2]/' ;;
 			see-lost-light-dark) sed 's/if (!found || !isfinite(l\[i\].pos\[0\])/if (!isfinite(l[i].pos[0])/' ;;
+			wall-light-in-it) sed 's/if (!(fabs(gl) >= 2.0 \* len))/if (0)/' ;;
+			wall-box-through) sed 's/if (!((gl > 0.0) ? (g <= -RM_RTDIR_WALL_BAND \* len) : (g >= RM_RTDIR_WALL_BAND \* len)))/if (0)/' ;;
+			wall-front-only) sed 's/for (side = 0; side < 2; side++)/for (side = 0; side < 1; side++)/' ;;
+			wall-water-solid) sed 's/w->child\[side\] = RM_RTDIR_W_OPEN;/(void)w;/' ;;
 		esac < "$rm_dir/rm_rtdir.c" > "${tmp:?}/dirm/rm_rtdir.c"
 		if cmp -s "$rm_dir/rm_rtdir.c" "${tmp:?}/dirm/rm_rtdir.c"; then
 			bad "the exposure-fit mutant ($dm) changed nothing"

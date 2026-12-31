@@ -2005,7 +2005,7 @@ rm_rtdir_cellsee_light(rm_rtdir_cellsee_t *cs, long i)
 	}
 }
 
-/* 1 when the map's visibility lets cell c see the light at hand (i); 2 when the cell or the light is one that lists whatever is in reach */
+/* 1 when the map's visibility lets cell c see the light at hand (i), or the cell or the light is one it says nothing of */
 static int
 rm_rtdir_cellsee_lists(const rm_rtdir_cellsee_t *cs, long i, unsigned long c)
 {
@@ -2013,7 +2013,7 @@ rm_rtdir_cellsee_lists(const rm_rtdir_cellsee_t *cs, long i, unsigned long c)
 
 	if (cs->levery[i] || cs->all[c])
 	{
-		return 2;
+		return 1;
 	}
 
 	for (q = cs->first[c]; q < cs->first[c + 1]; q++)
@@ -2150,7 +2150,7 @@ rm_rtdir_grid_pass(const rm_rtdir_light_t *l, long n, const double *org, double 
 
 						cs->seen++;
 
-						if ((sees == 1) && rm_rtdir_cellsee_walled(cs, &l[i], lo, cell, out != NULL))
+						if (!cs->all[c] && rm_rtdir_cellsee_walled(cs, &l[i], lo, cell, out != NULL))
 						{
 							continue;
 						}
