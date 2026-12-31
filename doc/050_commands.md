@@ -444,9 +444,10 @@ before.
   and after. The menu key or `cancel` stops it. The rounds that are over count then;
   where there is none, as when
   it draws too few frames, an earlier `vid_gpu_speed` stays. The same holds
+  when the demo cannot be started. It also holds
   when a server's or the demo's text changes a setting that the look holds,
-  when the renderer restarts in the middle of it, and when the demo cannot be
-  started. When the size of the picture changes, a window that is resized say, it ends too, but for the
+  and when the renderer restarts in the middle of it, but a preset in use stays
+  as it is then. When the size of the picture changes, a window that is resized say, it ends too, but for the
   time in which the first round loads: the rounds before it count at the size
   that they had, and a preset in use stays as it is. A `timedemo` line that you type
   while it runs does not stop it: the value takes effect when it ends (the

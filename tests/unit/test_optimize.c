@@ -1154,8 +1154,69 @@ TEST(optimize_speed_a_preset_picked_meanwhile)
 	SpeedRestore();
 }
 
-/* a server's line that ends it, "menu_main" in the demo's text say, saves and changes nothing: it would choose the moment.
-   The same stop by the player's key does */
+/* what ended it says whether the preset in use changes, whose own look was timed in the first round and is too slow: not where
+   a server's or the demo's text may have, which would choose the moment, and not where another picture is shown by now. The
+   times of the rounds that were over are kept in each case */
+TEST(optimize_speed_what_ends_it_and_the_preset_in_use)
+{
+	enum { BY_KEY, BY_DEMO, BY_CLOCK, BY_SERVER, BY_TIMEDEMO, BY_VID_RESTART, BY_SIZE, WAYS };
+
+	for (int way = 0; way < WAYS; way++)
+	{
+		const int fails = t_failures(), itself = way == BY_DEMO || way == BY_CLOCK, to = way <= BY_CLOCK;
+
+		SpeedWith(VIDGFX_PERFORMANCE, E_HALF, 0);
+		SpeedGo(TWO_ROUNDS, 8333, 2, IN_ROUND);
+		OPT_REQUIRE(Optimize_Running() && plays == 2);
+		switch (way)
+		{
+			case BY_KEY:
+				Optimize_StopSpeed();
+				break;
+			case BY_DEMO:
+				Optimize_DemoEnd();
+				break;
+			case BY_CLOCK:
+				now_us += GFXROUNDS_ALL * 1000000LL;
+				break;
+			case BY_SERVER:
+				Server("set r_metalfx_scale 0.34\n");
+				break;
+			case BY_TIMEDEMO:
+				Cvar_Set("timedemo", "0");
+				break;
+			case BY_VID_RESTART:
+				Cvar_Set("metal_presented", "90");
+				Optimize_TickAt(now_us);
+				Cvar_Set("metal_presented", "1");
+				break;
+			case BY_SIZE:
+				viddef.width = 1311;
+				break;
+		}
+		Optimize_TickAt(now_us);
+		T_EQ_INT(Optimize_Running(), 0);
+		T_EQ_INT(SpeedKept().n, 1 + itself);
+		T_EQ_INT(Optimize_SpeedLast()->timed, 1 + itself);
+		T_EQ_INT(Optimize_SpeedLast()->cut, !itself);
+		T_CHECK(Optimize_SpeedLast()->why[0]);
+		T_EQ_INT(changes, to);
+		T_EQ_INT(change_look, to ? 8 : -1);
+		T_EQ_INT(Optimize_SpeedLast()->change, -to);
+		if (!to)
+		{
+			SpeedUnchanged();
+		}
+		if (t_failures() != fails)
+		{
+			printf("  way %d\n", way);
+		}
+		SpeedRestore();
+	}
+}
+
+/* a server's line that ends it itself, "menu_main" in the demo's text say, saves and changes nothing: it would own what is
+   written. The same stop by the player's key does */
 static void StopIt(void) { Optimize_StopSpeed(); }
 
 TEST(optimize_speed_a_servers_line_keeps_nothing)

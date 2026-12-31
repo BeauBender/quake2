@@ -105,7 +105,8 @@ static int opt_look = VIDGFX_SPEED_LOOK, opt_hdr;   /* the round's look; outside
 static int opt_due;              /* that round has not begun: the next tick plays it */
 
 /* how a measurement ends: by itself, as nothing was left to time, or the time or the demo was over; it was stopped; or it was,
-   and what is shown now is not what was timed, so the preset in use stays as it is */
+   and the preset in use stays as it is, for what is shown now is not what was timed, or a server's or the demo's text may have
+   chosen the moment */
 typedef enum { OPT_END_DONE, OPT_END_STOPPED, OPT_END_PRESET_STAYS } optend_t;
 static void (*opt_in_use)(int *preset, int *look, int *hdr);
 static void (*opt_change)(int preset, int look, int hdr);
@@ -395,7 +396,8 @@ Opt_Complete(void)
 
 /* the times of the rounds that are over, saved: how many looks were timed, 0 for none, which leaves what was saved. A round
    that read nothing says nothing, here and in what follows. A measurement that did not come to all it wanted keeps the
-   earlier times of the other looks. Never in a server's line: it would choose the moment, and own what is written */
+   earlier times of the other looks. Never in a server's line, which would own what is written. One that has ended it by what
+   it changed is over by now (Opt_Check), and the times are kept: they are of the rounds before it */
 static int
 Opt_Keep(void)
 {
@@ -628,7 +630,7 @@ Opt_Check(long long us)
 
 	if (Cvar_LentWrites() != opt_speed_lent)
 	{
-		Opt_SpeedEnd(OPT_END_STOPPED, "a server's or the demo's text changed a setting");
+		Opt_SpeedEnd(OPT_END_PRESET_STAYS, "a server's or the demo's text changed a setting");
 		return 0;
 	}
 	/* before all that would read the round: its frames are of the two sizes. The rounds that are over have theirs */
@@ -665,16 +667,17 @@ Opt_Check(long long us)
 	   demo, or a local multiplayer game the benchmark ends), and a demo's own text may set it */
 	if (Cvar_VariableValue("timedemo") != 1.0f)
 	{
-		Opt_SpeedEnd(OPT_END_STOPPED,
+		Opt_SpeedEnd(OPT_END_PRESET_STAYS,
 			"timedemo is not 1 (the cheat check resets it in a multiplayer game or demo, or the demo's text set it)");
 		return 0;
 	}
 	/* the renderer's count of presented frames starts again from 0 at a vid_restart. One before the run's first
-	   counted frame is none of its frames: the menu's pages may ask for it as they close (videomenu.c) */
+	   counted frame is none of its frames: the menu's pages may ask for it as they close (videomenu.c). Who asked for
+	   this one is not known */
 	pres = Cvar_VariableValue("metal_presented");
 	if (pres < opt_pres_last && opt_nframes)
 	{
-		Opt_SpeedEnd(OPT_END_STOPPED, "the renderer changed (a vid_restart in the run)");
+		Opt_SpeedEnd(OPT_END_PRESET_STAYS, "the renderer changed (a vid_restart in the run)");
 		return 0;
 	}
 	opt_pres_last = pres;
