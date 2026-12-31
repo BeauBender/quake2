@@ -208,8 +208,9 @@ void rmb_rtao_set_view(const rm_rtao_view_t *v);
 
 /*
  * RT7 (TASK59 slice 1): the next traced view accumulates its AO with t
- * (copied), at the render size w x h; its pipeline and the two histories
- * are made at the first such view. NULL, or t's alpha 0, releases the
+ * (copied), at the size w x h, the render size or below scale 1 the
+ * traced one (TASK417; after rmb_rtao_set_view, whose divisor says which);
+ * its pipeline and the two histories are made at the first such view. NULL, or t's alpha 0, releases the
  * histories and accumulates nothing. 1 when the view accumulates.
  */
 int rmb_rtao_temporal(const rm_rtt_view_t *t, unsigned long w, unsigned long h);

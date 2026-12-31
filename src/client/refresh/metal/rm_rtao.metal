@@ -57,6 +57,7 @@ using namespace metal::raytracing;
 #include "common/mtl_rtp_math.h"   /* FIX219: the G-buffer depth and normal tests (mtl_rtp_below1, mtl_rtp_above_half) */
 #include "common/mtl_rtao_math.h"
 #include "common/mtl_rtt_math.h"
+#include "common/mtl_rtup_math.h"  /* TASK417: mtl_rtup_reproject, RT7 at the traced size */
 
 /* rm_rtao.h's rm_rtao_view_t */
 struct rm_rtao_view
@@ -505,6 +506,14 @@ rm_rtao_upsample(depth2d<float, access::read> depth [[texture(0)]],
  * not 0 (r_rt_stats 2, rmb_rtt_count_on) the pixels whose history was
  * rejected are added to the frame's counts, one atomic per SIMD group; a
  * side channel that changes no output.
+ *
+ * TASK417: below scale 1 (the view's divisor above 1) the kernel runs at
+ * the traced size, on the traced AO: ao_in, the histories and px are the
+ * traced size's, each traced pixel takes its G-buffer sample and motion
+ * vector from its source pixel (mtl_rtao_lo_src, the pixel itself at
+ * divisor 1), the vector over the divisor is its move in traced pixels
+ * (mtl_rtup_reproject), and no light is written: rm_rtao_upsample, which
+ * runs after it there, writes the light from the accumulated AO.
  */
 kernel void
 rm_rtao_temporal(depth2d<float, access::read> depth [[texture(0)]],
@@ -529,18 +538,21 @@ rm_rtao_temporal(depth2d<float, access::read> depth [[texture(0)]],
 	}
 
 	{
-		const uint m = mat.read(px).r;
-		const float d = depth.read(px);
+		const bool lo = v.div > 1u;
+		const uint2 sp = uint2(mtl_rtao_lo_src(px.x, v.div, depth.get_width()), mtl_rtao_lo_src(px.y, v.div, depth.get_height()));
+		const uint m = mat.read(sp).r;
+		const float d = depth.read(sp);
 		const float a = ao_in.read(px).r;
-		const float2 mv = motion.read(px).xy;
-		const mtl_rtt_px_t r = mtl_rtt_reproject(px.x, px.y, mv.x, mv.y, w, hh);
+		const float2 mv = motion.read(sp).xy;
+		const mtl_rtt_px_t r = lo ? mtl_rtup_reproject(px.x, px.y, mv.x, mv.y, v.div, w, hh) :
+			mtl_rtt_reproject(px.x, px.y, mv.x, mv.y, w, hh);
 		const float4 h = r.ok ? hist_in.read(uint2(r.x, r.y)) : float4(0.0f);
 		const uint hm = (uint)h.z;
 		float dist = 0.0f;
 
 		if (mtl_rtp_below1(d))
 		{
-			dist = distance(rm_rtao_position(v, px, d), v.eye.xyz);
+			dist = distance(rm_rtao_position(v, sp, d), v.eye.xyz);
 		}
 
 		{
@@ -559,7 +571,7 @@ rm_rtao_temporal(depth2d<float, access::read> depth [[texture(0)]],
 				}
 			}
 
-			if (m == MTL_GB_MAT_WORLD)
+			if (!lo && (m == MTL_GB_MAT_WORLD))
 			{
 				const float4 l = light.read(px);
 				mtl_rgba_t c;

@@ -55,6 +55,11 @@ extern rm_ledger_t rmb_ledger;
 extern rmb_stats_t rmb_counts;
 
 #define RMB_RTAO_GROUP 8        /* the kernel's threadgroup side */
+/*
+ * TASK417: the reach of the AO's denoiser at the traced size, in traced
+ * pixels: 1 (3 x 3) covers at divisor 2 what the render size's 5 x 5 did
+ */
+#define RMB_RTAO_DN_LO_RADIUS 1u
 #define RMB_RTAO_COUNTS 9       /* traced, occluded, at the floor, up, up and occluded, rays, hits, fallbacks, RT7's rejected (rm_rtao.metal) */
 
 _Static_assert(sizeof(rm_rtao_view_t) == 128, "the view is rm_rtao.metal's 128 bytes");
@@ -78,6 +83,9 @@ static id<MTLCounterSampleBuffer> samples;
  * histories, RGBA32Float at the render size, read and written in turn.
  */
 static id<MTLComputePipelineState> tmp_pipe;
+static id<MTLComputePipelineState> dlo_pipe;    /* TASK417: the denoiser at the traced size (rm_rtao_denoise_lo), made with dn_pipe */
+static id<MTLTexture> t_acc_lo;                 /* what it writes, the AO the upsample then reads, R16Float at the traced size; nil at scale 1 */
+static unsigned long slot_judged[RMB_FRAMES_IN_FLIGHT]; /* the pixels RT7 judged: the traced size's below scale 1 */
 static id<MTLTexture> t_hist[2];
 static int hist_cur;                    /* the history this view reads; the other is written */
 static rm_rtt_hist_t thist;             /* the last view encoded into it (slice 1b): a skipped one resets the next */
@@ -251,6 +259,8 @@ rmb_rtao_close(void)
 		RMB_RTAO_SET(counts, nil);
 		RMB_RTAO_SET(samples, nil);
 		RMB_RTAO_SET(tmp_pipe, nil);
+		RMB_RTAO_SET(dlo_pipe, nil);
+		RMB_RTAO_SET(t_acc_lo, nil);
 		RMB_RTAO_SET(dn_pipe, nil);
 		RMB_RTAO_SET(t_hist[0], nil);
 		RMB_RTAO_SET(t_hist[1], nil);
@@ -372,6 +382,8 @@ rmb_rtao_temporal(const rm_rtt_view_t *t, unsigned long w, unsigned long h)
 			RMB_RTAO_SET(t_hist[0], nil);
 			RMB_RTAO_SET(t_hist[1], nil);
 			RMB_RTAO_SET(dn_pipe, nil);
+			RMB_RTAO_SET(dlo_pipe, nil);
+			RMB_RTAO_SET(t_acc_lo, nil);
 		}
 
 		rm_rtt_hist_reset(&thist);
@@ -414,6 +426,12 @@ rmb_rtao_temporal(const rm_rtt_view_t *t, unsigned long w, unsigned long h)
 				dn_refused = 1;
 				fprintf(stderr, "ref_metal: rt temporal: no AO denoise pipeline\n");
 			}
+			else
+			{
+				/* TASK417: the traced size's with it */
+				k = [rmb_library() newFunctionWithName:@"rm_rtao_denoise_lo"];
+				RMB_RTAO_SET(dlo_pipe, k ? [rmb_device newComputePipelineStateWithFunction:k error:&e] : nil);
+			}
 		}
 
 		if (!t_hist[0] || !t_hist[1] || (t_hist[0].width != w) || (t_hist[0].height != h))
@@ -441,6 +459,28 @@ rmb_rtao_temporal(const rm_rtt_view_t *t, unsigned long w, unsigned long h)
 			hist_cur = 0;
 			fprintf(stderr, "ref_metal: rt temporal %lux%lu: %lu bytes allocated\n", w, h,
 					(unsigned long)(t_hist[0].allocatedSize + t_hist[1].allocatedSize));
+		}
+	}
+
+	/*
+	 * TASK417: below scale 1 (the caller gives the traced size) the
+	 * denoiser's output, at the histories' size; without it the upsample
+	 * reads the history, the accumulation alone
+	 */
+	if (!view_set || (view.div <= 1) || !dlo_pipe)
+	{
+		RMB_RTAO_SET(t_acc_lo, nil);
+	}
+	else if (!t_acc_lo || (t_acc_lo.width != w) || (t_acc_lo.height != h))
+	{
+		@autoreleasepool
+		{
+			MTLTextureDescriptor *d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatR16Float
+					width:w height:h mipmapped:NO];
+
+			d.storageMode = MTLStorageModePrivate;
+			d.usage = MTLTextureUsageShaderRead | MTLTextureUsageShaderWrite;
+			RMB_RTAO_SET(t_acc_lo, [rmb_device newTextureWithDescriptor:d]);
 		}
 	}
 
@@ -581,7 +621,7 @@ rmb_rtao_read(void)
 		s->fallbacks = c[7];
 		s->counted = slot_counted[k];
 		s->rejected = slot_counted[k] ? c[8] : 0;
-		s->judged = slot_counted[k] ? slot_pixels[k] : 0;
+		s->judged = slot_counted[k] ? slot_judged[k] : 0;
 		s->div = slot_div[k];
 		s->tw = slot_tw[k];
 		s->th = slot_th[k];
@@ -832,6 +872,60 @@ rmb_rtao_trace(id<MTLTexture> depth, id<MTLTexture> normal, id<MTLTexture> mater
 			[ce dispatchThreads:MTLSizeMake(t_ao_lo.width, t_ao_lo.height, 1)
 					threadsPerThreadgroup:MTLSizeMake(RMB_RTAO_GROUP, RMB_RTAO_GROUP, 1)];
 			[ce memoryBarrierWithScope:MTLBarrierScopeTextures];
+
+			/*
+			 * TASK417: RT7 at the traced size, where the sun's runs below scale 1
+			 * (rmb_rtsun_encode_lo): rm_rtao_temporal on the traced AO, then the
+			 * denoiser there, and the upsample reads the AO they leave (the
+			 * denoiser's, or without it the history's first channel) in the
+			 * traced one's place. Only while the histories are at that size and
+			 * the motion vectors at the render size.
+			 */
+			if (tview_set && tmp_pipe && t_hist[0] && t_hist[1] && (t_hist[0].width == t_ao_lo.width) &&
+				(t_hist[0].height == t_ao_lo.height))
+			{
+				id<MTLTexture> lmv = rmb_gbuf_motion();
+
+				if (lmv && (lmv.width == w) && (lmv.height == h))
+				{
+					rm_rtt_view_t tv = tview;
+					const uint32_t count = rej_count ? 1u : 0u;
+					const MTLSize los = MTLSizeMake(t_ao_lo.width, t_ao_lo.height, 1);
+					const MTLSize g = MTLSizeMake(RMB_RTAO_GROUP, RMB_RTAO_GROUP, 1);
+
+					/* the view is encoded into the history here, and only here, at the view's divisor */
+					tv.reset = rm_rtt_hist_take_at(&thist, &tview, view.div);
+					[ce setComputePipelineState:tmp_pipe];
+					[ce setBytes:&count length:sizeof(count) atIndex:11];
+					slot_counted[slot] = (int)count;
+					slot_judged[slot] = (unsigned long)(t_ao_lo.width * t_ao_lo.height);
+					[ce setTexture:t_ao_lo atIndex:4];
+					[ce setTexture:lmv atIndex:7];
+					[ce setTexture:t_hist[hist_cur] atIndex:8];
+					[ce setTexture:t_hist[1 - hist_cur] atIndex:9];
+					[ce setBytes:&tv length:sizeof(tv) atIndex:9];
+					[ce dispatchThreads:los threadsPerThreadgroup:g];
+					hist_cur = 1 - hist_cur;
+					[ce memoryBarrierWithScope:MTLBarrierScopeTextures];
+					[ce setTexture:t_ao atIndex:4];
+					[ce setTexture:t_hist[hist_cur] atIndex:6];
+
+					if (dlo_pipe && dn_allowed && t_acc_lo && (t_acc_lo.width == t_ao_lo.width) &&
+						(t_acc_lo.height == t_ao_lo.height))
+					{
+						const uint32_t dlo[2] = { view.div, RMB_RTAO_DN_LO_RADIUS };
+
+						[ce setComputePipelineState:dlo_pipe];
+						[ce setTexture:t_hist[hist_cur] atIndex:8];
+						[ce setTexture:t_acc_lo atIndex:10];
+						[ce setBytes:dlo length:sizeof(dlo) atIndex:10];
+						[ce dispatchThreads:los threadsPerThreadgroup:g];
+						[ce memoryBarrierWithScope:MTLBarrierScopeTextures];
+						[ce setTexture:t_acc_lo atIndex:6];
+					}
+				}
+			}
+
 			[ce setComputePipelineState:up_pipe];
 		}
 
@@ -839,11 +933,13 @@ rmb_rtao_trace(id<MTLTexture> depth, id<MTLTexture> normal, id<MTLTexture> mater
 
 		/*
 		 * RT7 (TASK59 slice 1): the AO accumulated over the views, the light
-		 * written again from it. Only while r_rt_temporal is above 0 and the
-		 * histories and the motion vectors are at the render size; otherwise
-		 * nothing below runs and the frame is the trace's alone.
+		 * written again from it. Only at scale 1 (below it the traced size's
+		 * above, TASK417), while r_rt_temporal is above 0 and the histories and
+		 * the motion vectors are at the render size; otherwise nothing below
+		 * runs and the frame is the trace's alone.
 		 */
-		if (tview_set && tmp_pipe && t_hist[0] && t_hist[1] && (t_hist[0].width == w) && (t_hist[0].height == h))
+		if ((view.div <= 1) && tview_set && tmp_pipe && t_hist[0] && t_hist[1] && (t_hist[0].width == w) &&
+			(t_hist[0].height == h))
 		{
 			id<MTLTexture> mv = rmb_gbuf_motion();
 
@@ -859,6 +955,7 @@ rmb_rtao_trace(id<MTLTexture> depth, id<MTLTexture> normal, id<MTLTexture> mater
 				[ce setComputePipelineState:tmp_pipe];
 				[ce setBytes:&count length:sizeof(count) atIndex:11];
 				slot_counted[slot] = (int)count;
+				slot_judged[slot] = (unsigned long)(w * h);
 				[ce setTexture:t_ao atIndex:4];
 				[ce setTexture:mv atIndex:7];
 				[ce setTexture:t_hist[hist_cur] atIndex:8];
