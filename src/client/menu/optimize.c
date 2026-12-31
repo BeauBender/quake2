@@ -383,25 +383,10 @@ Opt_Next(long long us, int *hdr)
 	return GfxRounds_Next(&opt_rounds, &t, hdr);
 }
 
-/* nothing is left to time, had there been more rounds and more time too */
-static int
-Opt_Complete(void)
-{
-	gfxrounds_t in = opt_rounds;
-	gfxtimes_t t = opt_times;
-	int hdr;
-
-	GfxRounds_Warm(&t, opt_gpu);
-	in.rounds = GFXROUNDS_MOST;
-	in.secs = GFXROUNDS_ALL;
-	in.load = 0;
-	return GfxRounds_Next(&in, &t, &hdr) < 0;
-}
-
 /* the times of the rounds that are over, saved: how many looks were timed, 0 for none, which leaves what was saved. A round
-   that read nothing says nothing, here and in what follows. A measurement that did not come to all it wanted keeps the
-   earlier times of the other looks. Never in a server's line, which would own what is written. One that has ended it by what
-   it changed is over by now (Opt_Check), and the times are kept: they are of the rounds before it */
+   that read nothing says nothing, here and in what follows. The earlier times of the other looks stay beside them, longer
+   where the device is slower now (GfxRounds_Keep). Never in a server's line, which would own what is written. One that has
+   ended it by what it changed is over by now (Opt_Check), and the times are kept: they are of the rounds before it */
 static int
 Opt_Keep(void)
 {
@@ -422,7 +407,7 @@ Opt_Keep(void)
 		return 0;
 	}
 	opt_kept = opt_times;
-	if (!Opt_Complete() && GfxRounds_Read(Cvar_VariableString(VIDGFX_SPEED_CVAR), opt_gpu, &old))
+	if (GfxRounds_Read(Cvar_VariableString(VIDGFX_SPEED_CVAR), opt_gpu, &old))
 	{
 		GfxRounds_Keep(&opt_kept, &old);
 	}
@@ -434,16 +419,15 @@ Opt_Keep(void)
 	return n;
 }
 
-/* the preset in use gets the look that this measurement's times ask for, if any (GfxRounds_Change) */
+/* the preset in use gets the look that the times ask for, those that were just saved, if any (GfxRounds_Change) */
 static void
 Opt_ChangePreset(void)
 {
-	gfxtimes_t t = opt_times, kept = opt_kept;
+	gfxtimes_t t = opt_kept;
 	int look;
 
 	GfxRounds_Warm(&t, opt_gpu);
-	GfxRounds_Warm(&kept, opt_gpu);
-	look = GfxRounds_Change(&opt_rounds, &t, &kept);
+	look = GfxRounds_Change(&opt_rounds, &t);
 	if (look < 0 || !opt_change)
 	{
 		return;
@@ -486,6 +470,7 @@ Opt_SpeedEnd(optend_t how, const char *why)
 			opt_speed_last.timed, (opt_speed_last.timed == 1) ? "look" : "looks");
 		if (!stays)
 		{
+			opt_rounds.rounds = opt_speed_last.cut ? opt_rounds.rounds : 0;	/* no turn is to come */
 			Opt_ChangePreset();
 		}
 	}

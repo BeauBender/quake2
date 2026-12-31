@@ -10826,7 +10826,7 @@ TEST(gfxtimed_quality_without_hdr_stays_without)
 }
 
 /* Quality picked in a small window, with ray tracing by the chip's row, and measured in a larger one, where that is too slow:
-   it gets what a new pick gives, with HDR and without. Stopped after the first round it has the one look that was timed */
+   it gets what a new pick gives, with HDR and without, after the whole measurement and after a stop in the second round */
 TEST(gfxtimed_a_preset_from_a_smaller_window)
 {
 	static const struct { int w, h, look, w2, h2, to; } rows[] = { { 1920, 1080, 1, 2560, 1440, 3 },
@@ -10856,8 +10856,8 @@ TEST(gfxtimed_a_preset_from_a_smaller_window)
 		gs_frame();
 		gs_frame();
 		T_EQ_INT(GfxInForce(&look), VIDGFX_QUALITY);
-		T_EQ_INT(look, stop ? 7 : rows[i].to);
-		T_CHECK(stop || GfxLookFor(VIDGFX_QUALITY) == look);
+		T_EQ_INT(look, rows[i].to);
+		T_EQ_INT(GfxLookFor(VIDGFX_QUALITY), look);
 		T_EQ_STR(Cvar_VariableString("r_hdr"), hdr ? "1" : "0");
 		T_CHECK(gs_menu == &s_video_menu);
 		T_EQ_STR(gs_item("measure speed", false)->statusbar,
@@ -10876,6 +10876,59 @@ TEST(gfxtimed_a_preset_from_a_smaller_window)
 		if (t_failures() != fails)
 		{
 			printf("  row %d, hdr %d, stop %d\n", i, hdr, stop);
+		}
+	}
+	gs_headroom("-1");
+}
+
+/* what an earlier measurement timed counts for the preset in use as for a pick. A whole one in the large window; Quality picked in
+   a small one, which is Ray traced there; and in the large one again a second measurement, on a device that is as fast as then or
+   slower, stopped after the first round. Ray traced is too slow there, and what comes in its place is what a pick gives, by
+   the times of both and the row of the chip: a heavier look than the one that was timed since, and not Stock */
+TEST(gfxtimed_an_earlier_measurement_counts_after_a_stop)
+{
+	static const struct { float speed; int hdr, to; } rows[] = { { 1, 0, 4 }, { 1, 1, 4 }, { 0.9f, 0, 4 }, { 0.9f, 1, 5 },
+		{ 0.8f, 0, 5 }, { 0.8f, 1, 6 } };
+
+	for (int i = 0; i < (int)ARRLEN(rows); i++)
+	{
+		const int fails = t_failures();
+		int look;
+
+		gs_headroom(rows[i].hdr ? "4" : "1");
+		gs_use(VIDGFX_CUSTOM);
+		gs_line(false, "optimize speed\n");
+		gs_rounds(1, TO_THE_END);
+		gs_frame();
+		gs_frame();
+		T_CHECK(strstr(Cvar_VariableString(VIDGFX_SPEED_CVAR), "effects:1") != NULL);
+		viddef.width = 1280;
+		viddef.height = 720;
+		gs_line(false, "vid_preset quality\n");
+		gs_frame();
+		T_EQ_INT(GfxInForce(&look), VIDGFX_QUALITY);
+		T_EQ_INT(look, 0);
+		viddef.width = GS_W;
+		viddef.height = GS_H;
+		Optimize_SpeedFromMenu();
+		Optimize_SetSpeedShow(M_Menu_GfxSpeed_f);
+		gs_line(false, "optimize speed\n");
+		gs_rounds(rows[i].speed, 1);
+		T_EQ_INT(Optimize_Running(), 1);
+		Optimize_StopSpeed();
+		gs_frame();
+		gs_frame();
+		T_EQ_INT(Optimize_SpeedLast()->timed, 1);
+		T_EQ_INT(GfxInForce(&look), VIDGFX_QUALITY);
+		T_EQ_INT(look, rows[i].to);
+		T_EQ_INT(GfxLookFor(VIDGFX_QUALITY), look);
+		T_EQ_STR(gs_item("measure speed", false)->statusbar, "stopped; Quality is lighter now");
+		gs_leave();
+		Optimize_SetSpeedShow(NULL);
+		gs_used();
+		if (t_failures() != fails)
+		{
+			printf("  row %d: %s\n", i, Cvar_VariableString(VIDGFX_SPEED_CVAR));
 		}
 	}
 	gs_headroom("-1");

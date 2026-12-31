@@ -226,13 +226,13 @@ HalfHeld(const gfxrounds_t *in, const gfxtimes_t *t, int look, int p)
 	return WithHdr(in, p) && Verdict(in, t, look, p) == NOT_KNOWN && bare > 0.0 && bare * 2.0 <= Limit(p);
 }
 
-/* the best look that held, just as preset p draws it, or by the half; -1 for none */
+/* the best look that held, just as preset p draws it; -1 for none */
 static int
-BestHeld(const gfxrounds_t *in, const gfxtimes_t *t, int p, int half)
+BestHeld(const gfxrounds_t *in, const gfxtimes_t *t, int p)
 {
 	for (int look = 0; look < Last(); look++)
 	{
-		if (half ? HalfHeld(in, t, look, p) : Verdict(in, t, look, p) == HELD)
+		if (Verdict(in, t, look, p) == HELD)
 		{
 			return look;
 		}
@@ -244,7 +244,7 @@ BestHeld(const gfxrounds_t *in, const gfxtimes_t *t, int p, int half)
 static int
 OwnToTime(const gfxrounds_t *in, const gfxtimes_t *t)
 {
-	const int best = BestHeld(in, t, in->preset, 0);
+	const int best = BestHeld(in, t, in->preset);
 
 	return (in->look < Last() && !AllLight(in->look) && Runs(in, in->look) && (best < 0 || best > in->look) &&
 		Verdict(in, t, in->look, in->preset) == NOT_KNOWN) ? in->look : -1;
@@ -327,24 +327,24 @@ GfxRounds_Look(const gfxrounds_t *in, const gfxtimes_t *t, int p)
 	return Last();
 }
 
-/* the look of the preset in use is too slow: by its own time; or, for Ray traced, which has a round only where it is expected
-   to hold, by what the times that count say of it as long as it has none */
+/* the look of the preset in use is too slow: by a time of its own; or by what the others let expect of it, where it has none
+   and gets none: Ray traced has a round only where it is expected to hold, and Enhanced none once the rounds are over */
 static int
-OwnTooSlow(const gfxrounds_t *in, const gfxtimes_t *t, const gfxtimes_t *kept)
+OwnTooSlow(const gfxrounds_t *in, const gfxtimes_t *t)
 {
+	const verdict_t own = Verdict(in, t, in->look, in->preset);
 	int timed = 0;
 
-	for (int i = 0; i < kept->n; i++)
+	for (int i = 0; i < t->n; i++)
 	{
-		timed |= kept->t[i].ms > 0.0;
+		timed |= t->t[i].ms > 0.0;
 	}
-	return in->look < Last() && (Verdict(in, t, in->look, in->preset) == TOO_SLOW || (timed && AllLight(in->look) &&
-		Verdict(in, kept, in->look, in->preset) != HELD &&
-		Expected(in, kept, in->look, WithHdr(in, in->preset)) > Limit(in->preset)));
+	return in->look < Last() && (own == TOO_SLOW || (own != HELD && timed && (AllLight(in->look) || in->rounds <= 0) &&
+		Expected(in, t, in->look, WithHdr(in, in->preset)) > Limit(in->preset)));
 }
 
 int
-GfxRounds_Change(const gfxrounds_t *in, const gfxtimes_t *t, const gfxtimes_t *kept)
+GfxRounds_Change(const gfxrounds_t *in, const gfxtimes_t *t)
 {
 	int best;
 
@@ -352,12 +352,11 @@ GfxRounds_Change(const gfxrounds_t *in, const gfxtimes_t *t, const gfxtimes_t *k
 	{
 		return -1;
 	}
-	best = BestHeld(in, t, in->preset, 0);
-	if (OwnTooSlow(in, t, kept))
+	if (OwnTooSlow(in, t))
 	{
-		best = (best < 0) ? BestHeld(in, t, in->preset, 1) : best;
-		return (best < 0) ? Last() : best;
+		return GfxRounds_Look(in, t, in->preset);
 	}
+	best = BestHeld(in, t, in->preset);
 	return (best >= 0 && best < in->look) ? best : -1;
 }
 
@@ -428,35 +427,38 @@ GfxRounds_Add(gfxtimes_t *t, int look, int hdr, double ms)
 	return 1;
 }
 
-/* a look that both have takes clearly longer now, so the earlier times are those of a cooler device, say, and none of them
-   stands. HDR only adds: a time without it speaks against an earlier one with it too */
-static int
+/* how many times as long the device takes now, by the look that both have which shows the most; at least 1. HDR only adds: a
+   time without it speaks against an earlier one with it too */
+static double
 Slower(const gfxtimes_t *now, const gfxtimes_t *kept)
 {
+	double more = 1.0;
+
 	for (int i = 0; i < now->n * kept->n; i++)
 	{
 		const gfxtime_t *n = &now->t[i / kept->n], *e = &kept->t[i % kept->n];
 
-		if (n->look == e->look && n->hdr <= e->hdr && e->ms > 0.0 && n->ms > e->ms * GFXROUNDS_SLOWER)
+		if (n->look == e->look && n->hdr <= e->hdr && e->ms > 0.0 && n->ms > e->ms * more)
 		{
-			return 1;
+			more = n->ms / e->ms;
 		}
 	}
-	return 0;
+	return more;
 }
 
 void
 GfxRounds_Keep(gfxtimes_t *now, const gfxtimes_t *kept)
 {
-	const int stand = now->w == kept->w && now->h == kept->h && !Slower(now, kept);
+	const double more = Slower(now, kept);
+	const int same = now->w == kept->w && now->h == kept->h;
 
-	for (int i = 0; stand && i < kept->n; i++)
+	for (int i = 0; same && i < kept->n; i++)
 	{
 		const gfxtime_t *e = &kept->t[i], *had = Find(now, e->look, e->hdr);
 
 		if (e->ms > 0.0 && !(had && had->ms > 0.0))
 		{
-			GfxRounds_Add(now, e->look, e->hdr, e->ms);
+			GfxRounds_Add(now, e->look, e->hdr, e->ms * more);
 		}
 	}
 }

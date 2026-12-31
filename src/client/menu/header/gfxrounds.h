@@ -40,10 +40,6 @@
    none: there the round reads 1.6 to 4.4 % more than the whole demo (docs/runbook/TASK411.md) */
 #define GFXROUNDS_TRACED_LATER 1.17
 
-/* a look takes clearly longer than in an earlier measurement where it takes more than so many times as long: then the device is
-   a slower one than it was, a warm one say. The M6 had the same look within 1.1 % in three runs (docs/runbook/TASK411.md) */
-#define GFXROUNDS_SLOWER 1.05
-
 #define GFXTIMES_MAX 8          /* the times that are kept: those of two measurements */
 #define GFXTIMES_LONGEST 10000  /* ms: no frame that is timed takes longer */
 #define GFXTIMES_LEN 384        /* the text of GFXTIMES_MAX times and the name of a GPU */
@@ -69,7 +65,7 @@ typedef struct
 	unsigned runs;          /* the looks that this device draws, 1 << look for each */
 	int hdr;                /* the display shows HDR, so Quality turns it on */
 	int preset, look;       /* what is in use, with its look; VIDGFX_CUSTOM for the player's own settings */
-	int rounds;             /* what is left: the rounds, */
+	int rounds;             /* what is left: the rounds, none once a measurement has ended by itself, */
 	double secs;            /* and the seconds of GFXROUNDS_ALL */
 	double load;            /* the longest load of a round so far, in seconds */
 } gfxrounds_t;
@@ -104,20 +100,16 @@ int GfxRounds_Next(const gfxrounds_t *in, const gfxtimes_t *t, int *hdr);
 int GfxRounds_Look(const gfxrounds_t *in, const gfxtimes_t *t, int p);
 
 /*
- * The look that the preset in use changes to by the times of one
- * measurement, -1 for no change: a better one that was timed and held, just
- * as the preset draws it; or, where its own is too slow, the best that was
- * timed and held. Its own is too slow where it was timed and did not hold.
- * A Ray traced one is so too where it has no time that held, and is expected
- * to take longer than the rate allows by kept: t with the earlier times that
- * still stand (GfxRounds_Keep), those that GfxRounds_Look goes by from then
- * on. In place of a look that is too slow a time without HDR counts for
- * Quality with it as in GfxRounds_Look, where no look held with it, and the
- * last look, which is not timed, is the answer where none holds so either.
- * The row of a chip gives no look here, and the player's own settings are
- * never changed.
+ * The look that the preset in use changes to after a measurement, -1 for no
+ * change. t: its times with the earlier ones (GfxRounds_Keep), the same that
+ * a pick goes by from then on. Where its own look is too slow, it gets what
+ * a pick gives, GfxRounds_Look; else a better one that was timed and held,
+ * just as the preset draws it. Its own is too slow where it was timed and
+ * did not hold; and where it has no time and is expected to take longer than
+ * the rate allows, if it is a Ray traced one, or an Enhanced one that had no
+ * turn in all the rounds. The player's own settings are never changed.
  */
-int GfxRounds_Change(const gfxrounds_t *in, const gfxtimes_t *t, const gfxtimes_t *kept);
+int GfxRounds_Change(const gfxrounds_t *in, const gfxtimes_t *t);
 
 /* the looks that this device draws, for runs: VidRules_GfxRuns of each */
 unsigned GfxRounds_Runs(int available, int modemask);
@@ -140,9 +132,9 @@ void GfxRounds_Warm(gfxtimes_t *t, const char *gpu);
    more than 0, not a number or above GFXTIMES_LONGEST: it could not be timed. 0 when there is no room or no such look */
 int GfxRounds_Add(gfxtimes_t *t, int look, int hdr, double ms);
 
-/* a measurement that was stopped: the times that kept has and now does not are put into now, where the output is the
-   same, as long as there is room. None of them where a look that both have takes more than GFXROUNDS_SLOWER times as long
-   now: they are too fast then. The other way round they stay, for they are on the safe side */
+/* the earlier times, kept, of the looks that now has no time of are put into now, where the output is the same, as long as
+   there is room. Where the device is slower than it was, a warm one say, they count as so many times longer as the look
+   that both have which shows the most; where it is faster they stay as they are, on the safe side */
 void GfxRounds_Keep(gfxtimes_t *now, const gfxtimes_t *kept);
 
 /*

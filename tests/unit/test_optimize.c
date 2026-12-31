@@ -859,8 +859,8 @@ TEST(optimize_speed_error_in_a_later_play)
 	SpeedRestore();
 }
 
-/* what is saved: a measurement that came to all it wanted alone; one that was stopped, over the earlier times of the looks that
-   it did not come to; and nothing of a round that read nothing */
+/* what is saved: the looks that a measurement timed, to its end or stopped, over the earlier times of the others, which count
+   as those of a device as slow as it is now; and nothing of a round that read nothing */
 TEST(optimize_speed_keeps_what_was_timed_before)
 {
 	SpeedFresh("0", ca_active, false);
@@ -869,7 +869,7 @@ TEST(optimize_speed_keeps_what_was_timed_before)
 	T_EQ_INT(SpeedKept().n, 4);
 	SpeedAfter();
 
-	/* the first two rounds, a thirtieth slower now: the other two stay */
+	/* the first two rounds, a thirtieth slower now: the other two follow */
 	Cmd_ExecuteString("optimize speed");
 	plays = 1;
 	SpeedGo(0.97f * FOUR_ROUNDS, 8333, 2, BETWEEN);
@@ -877,8 +877,8 @@ TEST(optimize_speed_keeps_what_was_timed_before)
 	T_EQ_INT(SpeedKept().n, 4);
 	T_CHECK(fabs(SpeedMs(E_HALF, 0) - SpeedTime(E_HALF, 0.97f * FOUR_ROUNDS)) < 0.05);
 	T_CHECK(fabs(SpeedMs(E_FULL, 0) - SpeedTime(E_FULL, 0.97f * FOUR_ROUNDS)) < 0.05);
-	T_CHECK(fabs(SpeedMs(E_34, 0) - SpeedTime(E_34, FOUR_ROUNDS)) < 0.05);
-	T_CHECK(fabs(SpeedMs(R_HALF, 0) - SpeedTime(R_HALF, FOUR_ROUNDS)) < 0.05);
+	T_CHECK(fabs(SpeedMs(E_34, 0) - SpeedTime(E_34, 0.97f * FOUR_ROUNDS)) < 0.05);
+	T_CHECK(fabs(SpeedMs(R_HALF, 0) - SpeedTime(R_HALF, 0.97f * FOUR_ROUNDS)) < 0.05);
 	SpeedAfter();
 
 	/* a round that read nothing takes no time away */
@@ -892,21 +892,25 @@ TEST(optimize_speed_keeps_what_was_timed_before)
 	T_EQ_INT(SpeedKept().n, 4);
 	SpeedAfter();
 
-	/* a tenth slower, a warm device say: none of the older times stands, though nothing says so of the other two looks */
+	/* faster: what was not timed again stays as it was */
 	Cmd_ExecuteString("optimize speed");
 	plays = 1;
-	SpeedGo(0.9f * FOUR_ROUNDS, 8333, 2, BETWEEN);
+	SpeedGo(FOUR_ROUNDS, 8333, 2, BETWEEN);
 	Optimize_StopSpeed();
-	T_EQ_INT(SpeedKept().n, 2);
-	T_CHECK(fabs(SpeedMs(E_HALF, 0) - SpeedTime(E_HALF, 0.9f * FOUR_ROUNDS)) < 0.05);
-	T_CHECK(fabs(SpeedMs(E_FULL, 0) - SpeedTime(E_FULL, 0.9f * FOUR_ROUNDS)) < 0.05);
+	T_EQ_INT(SpeedKept().n, 4);
+	T_CHECK(fabs(SpeedMs(E_FULL, 0) - SpeedTime(E_FULL, FOUR_ROUNDS)) < 0.05);
+	T_CHECK(fabs(SpeedMs(E_34, 0) - SpeedTime(E_34, 0.97f * FOUR_ROUNDS)) < 0.05);
 	SpeedAfter();
 
-	/* one that needs two alone has two, and the times of before are gone */
+	/* a whole one that needs two rounds alone, on a device that is much slower: the other two follow it as well */
 	Cmd_ExecuteString("optimize speed");
 	SpeedGo(TWO_ROUNDS, 8333, TO_THE_END, 0);
-	T_EQ_INT(SpeedKept().n, 2);
+	T_EQ_INT(SpeedKept().n, 4);
 	T_EQ_INT(Optimize_SpeedLast()->timed, 2);
+	T_CHECK(fabs(SpeedMs(E_HALF, 0) - SpeedTime(E_HALF, TWO_ROUNDS)) < 0.05);
+	T_CHECK(fabs(SpeedMs(E_FULL, 0) - SpeedTime(E_FULL, TWO_ROUNDS)) < 0.05);
+	T_CHECK(fabs(SpeedMs(E_34, 0) / (SpeedTime(E_34, TWO_ROUNDS) / 0.97) - 1) < 0.002);
+	T_CHECK(fabs(SpeedMs(R_HALF, 0) / (SpeedTime(R_HALF, TWO_ROUNDS) / 0.97) - 1) < 0.002);
 	SpeedRestore();
 }
 
@@ -1013,16 +1017,19 @@ SpeedWith(int preset, int look, int hdr)
 }
 
 /* the acceptance line: the preset in use changes only to a look that was timed and holds its rate, or to Stock, and to a lighter
-   one only when its own was timed and is too slow, or is a Ray traced one that is too slow by the times of the others. The
-   player's own settings never. stop: after so many rounds, 0 to the end */
+   one only when its own was timed and is too slow, or is too slow by the times of the others and is a Ray traced one, or had
+   no turn before the end. The player's own settings never. stop: after so many rounds, 0 to the end; load: its seconds in the
+   first round */
 TEST(optimize_speed_changes_the_preset_in_use)
 {
-	static const struct { float speed; int preset, look, stop, to, change; } rows[] = {
+	static const struct { float speed; int preset, look, stop, to, change, load; } rows[] = {
 		{ TWO_ROUNDS, VIDGFX_QUALITY, E_HALF, 1, -1, 0 },	/* its own held; nothing better was timed */
 		{ TWO_ROUNDS, VIDGFX_QUALITY, E_HALF, 0, E_FULL, 1 },
 		{ TWO_ROUNDS, VIDGFX_QUALITY, E_FULL, 0, -1, 0 },	/* it has that already */
 		{ TWO_ROUNDS, VIDGFX_BALANCED, E_FULL, 1, -1, 0 },	/* 26 ms for 60 frames a second, but not timed yet */
 		{ TWO_ROUNDS, VIDGFX_BALANCED, E_FULL, 0, E_HALF, -1 },
+		{ TWO_ROUNDS, VIDGFX_BALANCED, E_FULL, 0, E_HALF, -1, 15 },	/* the time has no room for its turn */
+		{ TWO_ROUNDS, VIDGFX_QUALITY, E_FULL, 0, -1, 0, 15 },	/* and it is not expected to be too slow */
 		{ TWO_ROUNDS, VIDGFX_PERFORMANCE, E_HALF, 1, 8, -1 },	/* 13 ms for 120: Stock, for no other held */
 		{ TWO_ROUNDS, VIDGFX_PERFORMANCE, 8, 0, -1, 0 },
 		{ FOUR_ROUNDS, VIDGFX_QUALITY, E_FULL, 3, -1, 0 },
@@ -1044,7 +1051,9 @@ TEST(optimize_speed_changes_the_preset_in_use)
 		const int fails = t_failures();
 
 		SpeedWith(rows[i].preset, rows[i].look, 0);
+		now_us += rows[i].load * 1000000LL;	/* the level loads */
 		SpeedGo(rows[i].speed, 8333, rows[i].stop ? rows[i].stop : TO_THE_END, BETWEEN);
+		T_CHECK(!rows[i].load || plays == 1);
 		if (rows[i].stop)
 		{
 			Optimize_StopSpeed();
@@ -1072,16 +1081,19 @@ TEST(optimize_speed_changes_the_preset_in_use)
 	}
 }
 
-/* Ray traced in use, on a device where the first look says that it takes over 90 ms: an earlier time of it that held keeps it after a
-   stop, as long as that measurement had the first look no faster than it is now */
+/* Ray traced in use, on a device where the first look says that it takes over 90 ms, so it gets no round: an earlier time of it that
+   held keeps it, after a stop and after a whole measurement, also where the device is slower now by so little that it holds still */
 TEST(optimize_speed_an_earlier_time_keeps_ray_traced)
 {
-	for (int cooler = 0; cooler < 2; cooler++)
+	static const double slower[] = { 1, 1.05, 1.25 };	/* it counts as 30.4 ms, 31.9 and 38.0 */
+
+	for (int i = 0; i < (int)ARRLEN(slower) * 2; i++)
 	{
-		const double now = SpeedTime(E_HALF, TWO_ROUNDS);
+		const int whole = i % 2, goes = slower[i / 2] > 1.1, to = whole ? E_FULL : E_HALF, fails = t_failures();
 
 		SpeedFresh("3", ca_active, false);
-		Cvar_Set(VIDGFX_SPEED_CVAR, va("v3 2622x1206 effects:0.5=%.3f,all:0.5=28.000 " SPEED_GPU, cooler ? now * 0.8 : now));
+		Cvar_Set(VIDGFX_SPEED_CVAR, va("v3 2622x1206 effects:0.5=%.3f,all:0.5=26.000 " SPEED_GPU,
+			SpeedTime(E_HALF, TWO_ROUNDS) / slower[i / 2]));
 		T_EQ_INT(SpeedKept().n, 2);
 		Optimize_SetPreset(InUse, Change);
 		use_preset = VIDGFX_QUALITY;
@@ -1089,14 +1101,19 @@ TEST(optimize_speed_an_earlier_time_keeps_ray_traced)
 		use_hdr = changes = 0;
 		change_look = -1;
 		Cmd_ExecuteString("optimize speed");
-		SpeedGo(TWO_ROUNDS, 8333, 1, BETWEEN);
-		OPT_REQUIRE(Optimize_Running());
+		SpeedGo(TWO_ROUNDS, 8333, whole ? TO_THE_END : 1, BETWEEN);
+		T_EQ_INT(Optimize_Running(), !whole);
 		Optimize_StopSpeed();
-		T_EQ_INT(Optimize_SpeedLast()->timed, 1);
-		T_EQ_INT(SpeedKept().n, cooler ? 1 : 2);
-		T_EQ_INT(changes, cooler);
-		T_EQ_INT(change_look, cooler ? E_HALF : -1);
+		T_EQ_INT(Optimize_SpeedLast()->timed, whole ? 2 : 1);
+		T_EQ_INT(SpeedKept().n, whole ? 3 : 2);
+		T_CHECK(fabs(SpeedMs(R_HALF, 0) - 26 * slower[i / 2]) < 0.01);
+		T_EQ_INT(changes, goes);
+		T_EQ_INT(change_look, goes ? to : -1);
 		SpeedRestore();
+		if (t_failures() != fails)
+		{
+			printf("  %.2f times as long, whole %d\n", slower[i / 2], whole);
+		}
 	}
 }
 
