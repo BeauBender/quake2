@@ -89,20 +89,27 @@ Find(const gfxtimes_t *t, int look, int hdr)
 	return NULL;
 }
 
+/* how much longer than in its round a look takes in the whole demo, as far as that is known to matter */
+static double
+Later(int look)
+{
+	return AllLight(look) ? GFXROUNDS_TRACED_LATER : 1.0;
+}
+
 /* how many times the M6's time a look took */
 static double
 Ratio(const gfxtimes_t *t, const gfxtime_t *e)
 {
-	return e->ms / VidRules_GfxTime(e->look, 1.0f, t->w, t->h, e->hdr);
+	return e->ms * Later(e->look) / VidRules_GfxTime(e->look, 1.0f, t->w, t->h, e->hdr);
 }
 
-/* that time at the output of now, 0 for none */
+/* the time that counts for a look, at the output of now, 0 for none */
 static double
 TimeNow(const gfxrounds_t *in, const gfxtimes_t *t, const gfxtime_t *e)
 {
 	const int same = in->w == t->w && in->h == t->h;
 
-	return !e ? 0.0 : same ? e->ms : Ratio(t, e) * VidRules_GfxTime(e->look, 1.0f, in->w, in->h, e->hdr);
+	return !e ? 0.0 : same ? e->ms * Later(e->look) : Ratio(t, e) * VidRules_GfxTime(e->look, 1.0f, in->w, in->h, e->hdr);
 }
 
 /* HDR only adds: held with it is held without, and too slow without it is too slow with it */
@@ -125,21 +132,28 @@ Verdict(const gfxrounds_t *in, const gfxtimes_t *t, int look, int p)
 }
 
 /* the time to expect of a look: the M6's, as many times as the timed looks around it took, on the line between them by
-   the pixels drawn; nothing timed: by the speed of the chip, or the guess */
+   the pixels drawn; nothing timed: by the speed of the chip, or the guess. Ray traced goes by its own times once there is
+   one: a chip's row that says too much of 1/2 says too much of 3/4 */
 static double
 Expected(const gfxrounds_t *in, const gfxtimes_t *t, int look, int hdr)
 {
-	const float traced = AllLight(look) ? VidRules_GfxTraced(in->gpu) : 1.0f;
-	const double x = AllLight(look) ? HUGE_VAL : Drawn(look);
 	const gfxtime_t *lo = NULL, *hi = NULL;
-	double r;
+	int all = 0;
+	float traced;
+	double x, r;
 
+	for (int i = 0; AllLight(look) && i < t->n; i++)
+	{
+		all |= t->t[i].ms > 0.0 && AllLight(t->t[i].look);
+	}
+	traced = (AllLight(look) && !all) ? VidRules_GfxTraced(in->gpu) : 1.0f;
+	x = (AllLight(look) && !all) ? HUGE_VAL : Drawn(look);
 	for (int i = 0; i < t->n; i++)
 	{
 		const gfxtime_t *e = &t->t[i];
 		const double d = Drawn(e->look);
 
-		if (!(e->ms > 0.0) || AllLight(e->look))
+		if (!(e->ms > 0.0) || AllLight(e->look) != all)
 		{
 			continue;
 		}
@@ -360,9 +374,9 @@ GfxRounds_Warm(gfxtimes_t *t, const char *gpu)
 		const double warm = VidRules_GfxTime(e->look, AllLight(e->look) ? speed * VidRules_GfxTraced(gpu) : speed, t->w,
 			t->h, e->hdr);
 
-		if (e->ms > 0.0 && e->ms < warm)
+		if (e->ms > 0.0 && e->ms * Later(e->look) < warm)
 		{
-			e->ms = warm;
+			e->ms = warm / Later(e->look);	/* the row's is the whole demo's */
 		}
 	}
 }

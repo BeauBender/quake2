@@ -869,6 +869,8 @@ shows: "The picture beside the rows" in [`030_configuration.md`](030_configurati
   HDR: `v3 3456x2234 effects:0.5=12.285,effects:1:hdr=31.500 7 Apple M1 Max`.
   The graphics presets pick their look by it (`vid_preset_saved`). At another
   size of the frame the times are taken to follow the number of pixels. A
+  time of `all` counts as 1.17 times as long for the presets, for the demo gets
+  heavier for Ray traced after the frames that are timed. A
   measurement that was stopped keeps the earlier times of the looks that
   it did not come to, where they are of the same size. A value of another
   GPU, or one that is broken, counts as none, so a configuration copied to

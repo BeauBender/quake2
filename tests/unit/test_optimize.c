@@ -418,6 +418,8 @@ enum { R_HALF = 3, E_FULL, E_34, E_23, E_HALF };
 /* at 2622x1206 the device that needs all four rounds: 4.6 ms for Enhanced at 1/2, 9.1 at full size and 7.9 at 3/4, for 120
    frames a second, and 32.7 for Ray traced at 1/2 */
 #define FOUR_ROUNDS 0.72f
+/* one that has 27.7 ms for that, which is 32.4 in the whole demo, and three rounds: Enhanced at full size holds 120 */
+#define RAY_TRACED 0.85f
 /* and one that needs two: 13.2 and 26.2 ms, and too slow for the rest */
 #define TWO_ROUNDS 0.25f
 
@@ -696,7 +698,7 @@ TEST(optimize_speed_stopped_at_each_point)
 				T_EQ_INT(Optimize_StopSpeed(), 1);
 				break;
 			case BY_CANCEL:
-				Player("optimize cancel\n");
+				Cmd_ExecuteString("optimize cancel");   /* the player's, and not the line after it, which restarts */
 				break;
 			case BY_DISCONNECT:   /* the end of the demo's connection, whoever ends it, is the end of the demo */
 				Optimize_DemoEnd();
@@ -967,7 +969,9 @@ TEST(optimize_speed_changes_the_preset_in_use)
 		{ TWO_ROUNDS, VIDGFX_PERFORMANCE, E_HALF, 1, 8, -1 },	/* 13 ms for 120: Stock, for no other held */
 		{ TWO_ROUNDS, VIDGFX_PERFORMANCE, 8, 0, -1, 0 },
 		{ FOUR_ROUNDS, VIDGFX_QUALITY, E_FULL, 3, -1, 0 },
-		{ FOUR_ROUNDS, VIDGFX_QUALITY, E_FULL, 0, R_HALF, 1 },
+		{ FOUR_ROUNDS, VIDGFX_QUALITY, E_FULL, 0, -1, 0 },	/* Ray traced read at 32.7 ms counts as 38 (GFXROUNDS_TRACED_LATER) */
+		{ RAY_TRACED, VIDGFX_QUALITY, E_FULL, 2, -1, 0 },
+		{ RAY_TRACED, VIDGFX_QUALITY, E_FULL, 0, R_HALF, 1 },
 		{ FOUR_ROUNDS, VIDGFX_PERFORMANCE, 8, 0, E_34, 1 },
 		{ FOUR_ROUNDS, VIDGFX_CUSTOM, -1, 0, -1, 0 },
 	};

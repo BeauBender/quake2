@@ -27,6 +27,10 @@ are read from `vidrules.c` (`VidRules_GfxLook`, `VidRules_GfxTime`).
 - **HDR.** Quality's round is timed with HDR where the display shows it. Held with HDR is held without; too slow without is too slow with. A time
   without HDR counts for Quality with HDR only where it is within half of what the rate allows: how long HDR takes was measured on an M6 alone, and
   is at most a quarter of an Enhanced frame by its table. So a look that holds 60 is not refused to Quality when the player stops after one round.
+- **A time of Ray traced counts as 1.17 times what was read** (`GFXROUNDS_TRACED_LATER`), for the demo gets heavier for it after the frames that a round
+  times ([below](#180-frames)). So 30 ms that were read are too slow for Quality, and 28 are not. What is saved is what was read.
+- **Ray traced goes by its own times once there is one.** Until then it is expected to take as much longer than on the M6 as the Enhanced looks did. A
+  chip's row that says too much of 1/2 is taken to say as much too much of 2/3 and 3/4.
 - **No margin for noise**, as TASK374 decided for the fit. A reading that is 5 % too fast can give a preset that is 5 % too slow.
 
 ## The rounds
@@ -89,9 +93,6 @@ of the M6's, so a new number in the table does not make them wrong. At another s
 
 ## What was tried
 
-**The second part, the rounds in the game, is written and was not built or run yet.** What stands below of `optimize_speed_*` and `gfxtimed_*` is what
-the tests are written to hold.
-
 `make test`, without a GPU, with the rates of the M6, the M1 Max, the iPad Pro (M4) and the iPhone 15 Pro Max
 ([TASK374](TASK374.md), [TASK401](TASK401.md), [TASK404](TASK404.md)):
 
@@ -102,6 +103,7 @@ the tests are written to hold.
 | 61 widths, the times of the M1 Max and of the iPad: none too heavy; at most one and two of 183 lighter than could be | `gfxrounds_no_width_gives_a_too_heavy_picture` |
 | Loads of 0.1 to 32 seconds, the same in each round: 1 to 4 rounds, 40 seconds at most | `gfxrounds_the_limits_hold_with_slow_loads` |
 | Each round 5 % too fast or too slow, in every order | `gfxrounds_a_reading_may_be_off_by_five_percent` |
+| Ray traced read at 28, 28.48, 28.5, 30 and 33 ms: the first two are given to Quality; the same at half the pixels, for the preset in use, and what is saved | `gfxrounds_ray_traced_counts_as_longer_than_it_was_read` |
 | Any of five looks that cannot be timed | `gfxrounds_a_look_that_cannot_be_timed_is_passed_over` |
 | Broken texts, and a good one with each character changed to each other one | `gfxrounds_a_broken_text_is_none` |
 | `optimize speed` with a turned clock and a stand-in for the demo: 420 cases of frames of 0.1 ms to 2 s, loads of 0 to 45 s and restarts of 0 to 3 s, from a game and from the demo loop: at most four rounds, and 40 seconds with the way back, or one load and one frame more | `optimize_speed_is_bounded_by_the_clock` |
@@ -114,20 +116,36 @@ the tests are written to hold.
 | A speed of the version before counts until a look was timed | `gfxtimed_a_speed_of_the_version_before` |
 | The program's end in the first three rounds: `config.cfg` has the player's settings, and the times | `gfxtimed_quit_in_the_middle` |
 
+## 180 frames
+
+The mean GPU time of a frame in ms, on an M6 at 5120x2880, `demo1.dm2`, HDR and vsync off, the machine warm, commit 6ad43ff42:
+
+| Look | Frames 61 to 240, a round's | 61 to 360 | All 688 |
+| --- | --- | --- | --- |
+| Enhanced at 1/2, three runs | 15.42, 15.58, 15.58 | 15.48, 15.69, 15.67 | 15.10, 15.33, 15.27 |
+| Enhanced at full size, three runs | 32.47, 32.47, 32.48 | 32.82, 32.80, 32.80 | 31.19, 31.13, 31.12 |
+| Ray traced at 1/2, one run | 92.24 | 101.30 | 105.76 |
+
+- **For Enhanced 180 frames are enough.** They give what 300 give within 1.1 %, and 1.6 to 4.4 % more than the whole demo. That is the careful side.
+- **For Ray traced they read too little**: 12.8 % less than the whole demo. In an earlier run the first hundred frames had 91 ms of 106
+  ([TASK374](TASK374.md)), 14.2 % less. So a time of it counts as 1.17 times what was read, which covers both: 105.76 is 1.147 times 92.24, and 106 is
+  1.165 times 91.
+- **The number is one constant**, `GFXROUNDS_FRAMES`. The 8 seconds follow from it: 60 and 180 frames at 30 a second, which a `_Static_assert` in
+  `optimize.c` holds. With 300 a round would need 12 seconds, and four of them 48, so the 40 seconds or the four rounds would have to change too.
+
 ## Limits
 
 - **HDR's time on the other three devices is worked out**, as the share that it added on the M6. So is that of the Ray traced looks that nobody timed.
 - **The iPhone's times are those of a cool phone.** After twenty minutes it takes 1.7 times as long ([TASK404](TASK404.md)). So a time that was read on
   an A17 Pro counts for no less than its row says of it warm (`GfxRounds_Warm`), as before. What is saved is what was read. TASK412 is to take
   its place.
-- **Whether 180 counted frames give what 300 give was not measured.** It needs a Mac that traces rays. The number is one constant,
-  `GFXROUNDS_FRAMES`. The 8 seconds follow from it: 60 and 180 frames at 30 a second, which a `_Static_assert` in `optimize.c` holds. With
-  300 a round would need 12 seconds, and four of them 48, so the 40 seconds or the four rounds would have to change too.
+- **The 1.17 is from one GPU and one size.** Two runs on the M6 at 5120x2880 gave it, both at 1/2. Whether another GPU, or a smaller frame, has the same
+  share is not known. A device that is so slow that 8 seconds are over before the 180 frames times fewer of them.
 - **No round was played on a GPU.** The machine that this was written on traces no rays, and the row is grey there.
 - **A restart for Ray traced is a full restart of the renderer.** How long it takes on a device was not measured; the calculation takes the
   longest load so far for it.
 
 ## What is left
 
-- Build it, run the tests, and play it once on a Mac and on a phone that trace rays: with a preset in use, with a stop, and with 180 and 300 frames.
+- Play it once on a Mac and on a phone that trace rays: with a preset in use, and with a stop.
 - The size of a warm phone's margin (TASK412).

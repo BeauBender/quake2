@@ -34,6 +34,12 @@
 #define GFXROUNDS_SECS 8
 #define GFXROUNDS_ALL 40
 
+/* a time of Ray traced counts as so many times what a round read, for the demo gets heavier for it after the round's frames.
+   The M6 at 5120x2880, at 1/2: 92.24 ms in the frames 61 to 240 and 105.76 in all 688, 1.147 times as much; another run
+   had 91 ms of 106 in its first hundred frames, 1.165, and a slow device times no more than those. The other looks need
+   none: there the round reads 1.6 to 4.4 % more than the whole demo (docs/runbook/TASK411.md) */
+#define GFXROUNDS_TRACED_LATER 1.17
+
 #define GFXTIMES_MAX 8          /* the times that are kept: those of two measurements */
 #define GFXTIMES_LONGEST 10000  /* ms: no frame that is timed takes longer */
 #define GFXTIMES_LEN 384        /* the text of GFXTIMES_MAX times and the name of a GPU */
@@ -42,7 +48,7 @@ typedef struct
 {
 	int look;               /* VidRules_GfxLook's index */
 	int hdr;                /* it was drawn with r_hdr 1 */
-	double ms;              /* a frame, on average; 0: it was tried, and could not be timed */
+	double ms;              /* a frame, on average, as it was read; 0: it was tried, and could not be timed */
 } gfxtime_t;
 
 typedef struct
@@ -87,7 +93,8 @@ int GfxRounds_Next(const gfxrounds_t *in, const gfxtimes_t *t, int *hdr);
  * of this device speak against it. Else the last look, which has no ray
  * tracing. Quality with HDR takes the time of a look without it only where
  * that is within half of what the rate allows. Times of another output
- * are taken to follow its pixels.
+ * are taken to follow its pixels, and those of Ray traced count as
+ * GFXROUNDS_TRACED_LATER times as long, here and in the two others.
  */
 int GfxRounds_Look(const gfxrounds_t *in, const gfxtimes_t *t, int p);
 

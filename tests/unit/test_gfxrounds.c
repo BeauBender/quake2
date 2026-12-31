@@ -126,6 +126,9 @@ Right(const play_t *g, int p, double more)
 	return STOCK;
 }
 
+/* what a round reads of the whole demo's time for Ray traced: 92.24 ms of 105.76 on the M6 (docs/runbook/TASK411.md) */
+#define TRACED_READ 0.872
+
 /* one round; 0 when there is none left. No look twice in the same way, all light once and last, and the clock */
 static int
 Round(play_t *g)
@@ -146,7 +149,7 @@ Round(play_t *g)
 		T_CHECK(g->t.t[i].look != look || g->t.t[i].hdr != hdr);
 	}
 	T_CHECK(g->played || (look == E_HALF && !hdr));
-	ms = g->ms[hdr][look] * (g->noise[g->played] > 0 ? g->noise[g->played] : 1);
+	ms = g->ms[hdr][look] * (g->noise[g->played] > 0 ? g->noise[g->played] : 1) * (AllLight(look) ? TRACED_READ : 1);
 	/* 60 frames that are left out and 180 that count, in 8 seconds */
 	frames = 0.240 * ms;
 	if (frames > GFXROUNDS_SECS)
@@ -172,7 +175,7 @@ TimedAndHeld(const play_t *g, int p, int look)
 	{
 		const gfxtime_t *e = &g->t.t[i];
 
-		if (e->look == look && e->ms > 0 && e->ms <= Limit(p) && (e->hdr || !hdr))
+		if (e->look == look && e->ms > 0 && e->ms * (AllLight(look) ? 1.17 : 1) <= Limit(p) && (e->hdr || !hdr))
 		{
 			return 1;
 		}
@@ -809,6 +812,47 @@ TEST(gfxrounds_the_looks_that_a_device_draws)
 	T_EQ_INT(VidRules_GfxRuns(-1, 1, 15) || VidRules_GfxRuns(LOOKS, 1, 15), 0);
 }
 
+/* the demo gets heavier for Ray traced after a round's frames, so 30 ms that were read are too slow for Quality and 28 are
+   not, whatever the chip's row says, at another size of the frame too, and for the preset in use. What is kept is what was
+   read, and no other look is touched */
+TEST(gfxrounds_ray_traced_counts_as_longer_than_it_was_read)
+{
+	static const struct { double read; int holds; } rows[] = { { 28, 1 }, { 28.48, 1 }, { 28.5, 0 }, { 30, 0 }, { 33, 0 } };
+
+	for (int i = 0; i < 2 * 2 * 2 * (int)(sizeof(rows) / sizeof(rows[0])); i++)
+	{
+		const int holds = rows[i / 8].holds, half = i & 1, hdr = i >> 2 & 1;
+		const char *gpu = (i & 2) ? "10 Apple M6" : UNKNOWN_GPU;
+		const gfxtimes_t t = Given(2560, 1440, (const double[][3]){ { E_HALF, 0, 3.77 }, { E_FULL, hdr, 7.6 },
+			{ R_HALF, hdr, rows[i / 8].read }, { -1 } });
+		gfxrounds_t in = { 2560, 1440, gpu, ALL_RUN, hdr, VIDGFX_QUALITY, E_FULL, 0, 0, 0 };
+		char text[GFXTIMES_LEN];
+
+		if (half)
+		{
+			/* half as many pixels hold it. The M6's own row says that 3/4 does too, in 29.7 ms, and 2/3 in 24.0. They
+			   are taken to be as much longer than that as 1/2 was, 1.2 times and more: 3/4 is too slow then, and 2/3 too
+			   where 1/2 was read at 33 */
+			in.w = 1280;
+			T_EQ_INT(GfxRounds_Look(&in, &t, VIDGFX_QUALITY), ((i & 2) && rows[i / 8].read <= 30) ? R_23 : R_HALF);
+			continue;
+		}
+		T_EQ_INT(GfxRounds_Look(&in, &t, VIDGFX_QUALITY), holds ? R_HALF : E_FULL);
+		T_EQ_INT(GfxRounds_Change(&in, &t), holds ? R_HALF : -1);
+		in.look = R_HALF;
+		T_EQ_INT(GfxRounds_Change(&in, &t), holds ? -1 : E_FULL);
+		T_REQUIRE(GfxRounds_Text(&t, gpu, text, sizeof(text)));
+		T_CHECK(strstr(text, va("=%.3f %s", rows[i / 8].read, gpu)) != NULL);
+	}
+	{
+		/* 33 ms of Enhanced hold; so nothing is added there */
+		const gfxtimes_t t = Given(2560, 1440, (const double[][3]){ { E_HALF, 0, 20 }, { E_FULL, 0, 33 }, { -1 } });
+		const gfxrounds_t in = { 2560, 1440, UNKNOWN_GPU, ALL_RUN, 0, VIDGFX_CUSTOM, -1, 0, 0, 0 };
+
+		T_EQ_INT(GfxRounds_Look(&in, &t, VIDGFX_QUALITY), E_FULL);
+	}
+}
+
 /* the A17 Pro, timed while it is cool: each preset has what the row says of it warm and not more, as before TASK411, until
    TASK412 times it warm. A slower time stands, a round that read nothing is none still, and no other chip is touched */
 TEST(gfxrounds_a_chip_that_warms_up_counts_as_warm)
@@ -831,10 +875,17 @@ TEST(gfxrounds_a_chip_that_warms_up_counts_as_warm)
 	T_CHECK(fabs(warm.t[1].ms - VidRules_GfxTime(E_23, speed, d->w, d->h, 0)) < 1e-9 || warm.t[1].ms == cool.t[1].ms);
 	T_CHECK(warm.t[1].ms >= cool.t[1].ms);
 	T_CHECK(warm.t[2].ms == cool.t[2].ms && warm.t[3].ms == 0);
-	T_CHECK(fabs(warm.t[4].ms - VidRules_GfxTime(R_HALF, speed * VidRules_GfxTraced(d->gpu), d->w, d->h, 0)) < 1e-9);
+	T_CHECK(fabs(warm.t[4].ms * 1.17 - VidRules_GfxTime(R_HALF, speed * VidRules_GfxTraced(d->gpu), d->w, d->h, 0)) < 1e-9);
 	for (int p = 0; p < VIDGFX_COUNT; p++)
 	{
+		int look;
+
+		/* the row's own fit has HDR's time in it for Quality, on every display */
+		in.hdr = 1;
 		T_CHECK(GfxRounds_Look(&in, &warm, p) >= VidRules_GfxFit(p, speed, VidRules_GfxTraced(d->gpu), d->w, d->h, 1, 15));
+		in.hdr = 0;	/* an iPad mini: a look has to hold without that time, warm too */
+		look = GfxRounds_Look(&in, &warm, p);
+		T_CHECK(look == STOCK || (!AllLight(look) && VidRules_GfxTime(look, speed, d->w, d->h, 0) <= Limit(p)));
 	}
 	for (int i = 0; i < 3; i++)
 	{
