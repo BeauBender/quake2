@@ -1861,6 +1861,17 @@ test_advanced_page(void)
 	tm->draw(tm);
 	RTSays("flat light", 0, "needs the Metal renderer");
 	RTSays("debug view", 0, "needs the Metal renderer");
+
+	/* TASK186: under Retro no effect runs that the two could show; what acts on its picture stays live */
+	SetCv("r_presentation", "2");
+	AdvPage("metal", "15");
+	RTSays("flat light", 0, "Retro does this itself");
+	RTSays("debug view", 0, "Retro does this itself");
+	CHECK(!RTGreyed("color intensity") && !RTGreyed("overbrights") && !RTGreyed("minimum light") && !RTGreyed("color light"),
+		"a row that acts under Retro is grey");
+	SetCv("r_presentation", "0");
+	AdvPage("metal", "15");
+	CHECK(!RTGreyed("flat light") && !RTGreyed("debug view"), "flat light or the debug view is grey with no Retro");
 }
 
 /* TASK190 slice 3: under Ray traced the main menu's scaler is the mode's: the temporal scaler where the GPU has it,
@@ -4040,6 +4051,34 @@ test_textures_and_models(void)
 		CHECK(Slide("texture filter", 1), "the filter does not move");
 	}
 	CHECK(!strcmp(Str("gl_texturemode"), "GL_LINEAR_MIPMAP_LINEAR"), "custom wrote %s", Str("gl_texturemode"));
+
+	/* 8: TASK186: Retro filters as its board did: the two rows are grey with the reason, with ray tracing on the device and
+	   without, and keep what the player set; the textures and the models are the player's */
+	for (int rays = 0; rays < 2; rays++)
+	{
+		Reset();
+		SetCv("r_rt_available", rays ? "1" : "0");
+		SetCv("r_presentation", "2");
+		SetCv("gl_texturemode", "GL_NEAREST");
+		SetCv("r_anisotropic", "4");
+		Open("metal", "15");
+		TexPage();
+		CHECK(Greyed("texture filter") && !strcmp(TexSays("texture filter"), "Retro does this itself"),
+			"the filter under Retro, rays %d: %s", rays, TexSays("texture filter"));
+		CHECK(Greyed("anisotropy") && !strcmp(TexSays("anisotropy"), "Retro does this itself"),
+			"the anisotropy under Retro, rays %d: %s", rays, TexSays("anisotropy"));
+		CHECK(!Slide("texture filter", 1) && !Slide("anisotropy", 1) && !strcmp(Str("gl_texturemode"), "GL_NEAREST") &&
+			!strcmp(Str("r_anisotropic"), "4"), "a grey row wrote %s, %s", Str("gl_texturemode"), Str("r_anisotropic"));
+		CHECK(!Greyed("fine models") && !Greyed("scale2x"), "the models or the copies are grey under Retro");
+
+		SetCv("r_presentation", "0");
+		Open("metal", "15");
+		TexPage();
+		CHECK(!Greyed("texture filter") && !Greyed("anisotropy") && !strcmp(TexSays("anisotropy"), "keeps floors sharp far away"),
+			"the filter or the anisotropy with no Retro, rays %d: %s", rays, TexSays("anisotropy"));
+	}
+	SetCv("r_rt_available", "1");
+	SetCv("r_anisotropic", "0");
 	fs_md5_there = copies_there = 0;
 }
 

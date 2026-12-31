@@ -649,8 +649,8 @@ info).
 | (drawn at, shown at) | Renderer options: drawn at ..., shown at ... | both | never | a line to read |
 | **Textures and models** | | | | |
 | fine models | new | both | under a library of the player's own; "Metal renderer only" | the monsters of the re-release |
-| texture filter | Video: texture filter | both | under a library of the player's own; "not available in this renderer" | pixelated: the look of 1997 |
-| anisotropy | Video: aniso filtering | both | never | keeps floors sharp far away |
+| texture filter | Video: texture filter | both | under a library of the player's own; "not available in this renderer"; under Retro: "Retro does this itself" | pixelated: the look of 1997 |
+| anisotropy | Video: aniso filtering | both | under Retro: "Retro does this itself" | keeps floors sharp far away |
 | copy size | Upscale textures: factor | both | never | the size of the copies made below |
 | write again | Upscale textures: write again | both | never | yes: replaces the files there |
 | scale2x | Upscale textures: scale2x | both | a run is on: `menu.c:3128`; "a run is on" | makes them; keeps pixel edges |
@@ -663,8 +663,8 @@ info).
 | color intensity | Renderer options: color intensity | both | never | restarts the renderer on leaving |
 | overbrights | Renderer options: overbrights | both | never | how far lights go above full |
 | minimum light | Renderer options: min. light level | both | never | the darkest a wall may be |
-| debug view | Tuning: debug view | both | no ray tracing | one effect alone, while it is on |
-| flat light | Tuning: flat light | both | no ray tracing | grey in place of the lightmaps |
+| debug view | Tuning: debug view | both | no ray tracing; under Retro: "Retro does this itself" | one effect alone, while it is on |
+| flat light | Tuning: flat light | both | no ray tracing; under Retro: "Retro does this itself" | grey in place of the lightmaps |
 | showing A | Tuning: (A/B flip) | both | B is empty: as today | flips to the other side |
 | B is stock | Tuning: B: stock | both | never | compares with the stock look |
 | set name | Tuning: preset name | both | never | letters, digits, '_' and '-' |

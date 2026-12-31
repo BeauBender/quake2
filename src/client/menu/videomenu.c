@@ -2013,7 +2013,10 @@ RowRule(const rtrow_t *r)
 	{
 		rule = VidRules_RTRow(r->i, s_built_renderer, available, pres, (float)on);
 	}
-	else if (available && VidRules_TuneOverridden(r->i, s_built_renderer, available, pres))
+	/* TASK186: "debug view" and "flat light" show nothing where no effect runs, and Retro runs none */
+	else if (available && (VidRules_TuneOverridden(r->i, s_built_renderer, available, pres) ||
+		(c->at > VIDAT_ADVANCED && VidRules_Renderer(s_built_renderer) == VIDREF_METAL &&
+			VidRules_PresentationIndex(pres) == VIDPRES_RETRO)))
 	{
 		rule = (vidrule_t){ 0, VidRules_DecidedText(pres) };
 	}
@@ -3635,6 +3638,9 @@ TexturesRules(void)
 {
 	const char *why = TexturesPathRefusal(s_tex_pak.buffer);
 	const vidplat_t platform = VidRules_Platform();
+	/* TASK186: Retro filters as its board did, whatever the two rows say (R_TextureMode, rm_image.c) */
+	const qboolean retro = LightNow() == VIDLIGHT_RETRO;
+	const vidrule_t decided = { 0, VidRules_DecidedText(VIDPRES_RETRO) };
 	vidrule_t rule;
 
 	s_tex_switch.curvalue = (ShownValue("r_retexturing") != 0);
@@ -3648,8 +3654,8 @@ TexturesRules(void)
 	RTSetRule(&s_tex_models_list.generic, rule);
 	rule = VidRules_Item(VIDITEM_FILTER, s_built_renderer, MetalModeMask(), 0);
 	rule.text = rule.enabled ? "pixelated: the look of 1997" : rule.text;
-	RTSetRule(&s_filter_list.generic, rule);
-	s_af_list.generic.statusbar = "keeps floors sharp far away";
+	RTSetRule(&s_filter_list.generic, retro ? decided : rule);
+	RTSetRule(&s_af_list.generic, retro ? decided : (vidrule_t){ 1, "keeps floors sharp far away" });
 	RTSetRule(&s_tex_import.generic, (vidrule_t){ !why, why ? why : "copies the finer models from it" });
 }
 
