@@ -573,14 +573,30 @@ rm_md5_round_edges(rm_md5_round_t *r, float crease)
 		}
 	}
 
-	/* a set's normal: its faces', each as heavy as its area */
+	/*
+	 * a set's normal: its faces', each as heavy as its angle at the corner, so the way a flat part is cut
+	 * into triangles does not turn it
+	 */
 	for (i = 0; i < n; i++)
 	{
-		const long root = rm_md5_find(r->up, i);
+		const long root = rm_md5_find(r->up, i), *t = r->tri[i / 3];
+		const float *at = &r->pos[3 * t[i % 3]], *b = &r->pos[3 * t[(i % 3 + 1) % 3]], *c = &r->pos[3 * t[(i % 3 + 2) % 3]];
+		float e1[3] = { b[0] - at[0], b[1] - at[1], b[2] - at[2] }, e2[3] = { c[0] - at[0], c[1] - at[1], c[2] - at[2] };
+		float fn[3], angle;
+
+		memcpy(fn, r->fn[i / 3], sizeof(fn));
+
+		if (!rm_md5_unit(e1) || !rm_md5_unit(e2) || !rm_md5_unit(fn))
+		{
+			continue;
+		}
+
+		angle = rm_md5_dot(e1, e2);
+		angle = acosf((angle > 1) ? 1 : (angle < -1) ? -1 : angle);
 
 		for (k = 0; k < 3; k++)
 		{
-			r->cn[root][k] += r->fn[i / 3][k];
+			r->cn[root][k] += angle * fn[k];
 		}
 	}
 

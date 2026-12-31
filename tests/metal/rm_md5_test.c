@@ -137,6 +137,12 @@ static mtl_ring_t t_ring;
 static size_t t_held;
 static int t_skipped;
 
+/* rm_model.c's walk over the loaded models after another r_md5_round, which no case here changes */
+void
+Mod_MD5Round(void)
+{
+}
+
 int
 rmb_ring_open(void)
 {

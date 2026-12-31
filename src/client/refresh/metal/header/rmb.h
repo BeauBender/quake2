@@ -1134,10 +1134,14 @@ int rm_alpha_break(long count, int cur_tex, float cur_alpha, int tex, float alph
  * them, 48 bytes each (the shim's position, texture coordinate and
  * colour), then 3 * (n - 2) 16-bit indices per strip or fan. A model
  * whose stream needs more than RM_ALIAS_MAX_VERTS vertices (gl1's
- * MAX_VERTICES, the size of its own buffer) is refused at load.
+ * MAX_VERTICES, the size of its own buffer, once) is refused at load.
+ * A rounder MD5 model (r_md5_round, TASK415) has many times its file's:
+ * the largest of the re-release's, 3258 triangles, has 52128 triangles
+ * and some 27500 vertices with every edge in four parts, so the room is
+ * for that and no longer gl1's 16384 vertices and as many triangles.
  */
-#define RM_ALIAS_MAX_VERTS 16384
-#define RM_ALIAS_MAX_INDICES (3l * RM_ALIAS_MAX_VERTS)
+#define RM_ALIAS_MAX_VERTS 32768
+#define RM_ALIAS_MAX_INDICES (6l * RM_ALIAS_MAX_VERTS)
 
 typedef struct
 {
