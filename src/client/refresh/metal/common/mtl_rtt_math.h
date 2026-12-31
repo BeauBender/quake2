@@ -60,7 +60,11 @@
  * shaders' math keeps NaNs (METAL_FAST_MATH in the Makefile), so a new guard is a
  * plain float compare: the one that a NaN fails, d < 1.0f and not
  * !(d >= 1.0f). The host tests hold that for the guards of the headers;
- * no check holds it in a .metal file.
+ * no check holds it in a .metal file. That is true of a compare of the
+ * value itself and of no test made with arithmetic: relaxed math (FIX571)
+ * takes x - x for 0, so "is it finite" is mtl_rtt_finite or isfinite, and
+ * tests/check-ref-metal.sh counts the NaN tests of each shader in safe and
+ * in relaxed math to find one that was folded.
  * For every input each test here gives the float compare's
  * answer, -0 included (-0 >= 0 holds, so -0 is non-negative, as in the
  * compares).
@@ -96,6 +100,18 @@ mtl_rtt_nonneg(float f)
 	const unsigned u = MTL_RTT_BITS(f);
 
 	return (u <= MTL_RTT_BITS_INF) || (u == MTL_RTT_SIGN);
+}
+
+/*
+ * 1 when f is finite (every number, both zeros; not a NaN of either sign,
+ * not an infinity). FIX571: the test to use for it. A guard written with
+ * arithmetic, f - f == 0.0f, is no guard in a shader: relaxed math lets
+ * the compiler take f - f for 0 (reassoc, nsz) and the compare for true.
+ */
+static inline int
+mtl_rtt_finite(float f)
+{
+	return (MTL_RTT_BITS(f) & ~MTL_RTT_SIGN) < MTL_RTT_BITS_INF;
 }
 
 /* 1 when f is a number in [0, lim], -0 included (lim finite and above 0) */
