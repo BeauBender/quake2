@@ -1258,6 +1258,24 @@ every other line of the console is.
   squeeze of `gl1_waterwarp`, which `0` brings back. The status bar does not
   move. With `gl1_waterwarp 0` there is neither. *Retro* reads it as `0`. Saved with the configuration; applies from the next frame.
 
+* **r_marks**: `1` lets shots leave marks on the walls, floors and ceilings
+  of the level in the Metal renderer: a hole for a bullet, a smaller one for
+  each pellet of a shotgun, a scorch for a blaster bolt, a ringed hole for
+  the railgun, and a blast mark for a rocket and for a grenade. `0` (the
+  default) leaves none, and the picture is the one without the setting; no
+  look and no graphics preset turns it on, and the video menu has no row
+  for it. The marks are drawn in the *Enhanced* and *Ray traced* looks,
+  where they take light and shadow as the wall under them; *Stock* without
+  a ray-traced effect and *Retro* draw none. A mark is made from a hit the
+  server tells the client of anyway, so it works in a network game and in
+  a demo, and nothing of it is sent or saved: a loaded game and a level
+  entered again start without marks. A mark is cut to the face it is on.
+  The sky, water, glass, doors, lifts and other moving parts, monsters and
+  the weapon in the hand take none. At most 512 are kept; a mark fades
+  after two minutes, and the oldest fade first when there are more. The
+  pictures of the marks are drawn by the program itself (no file is read
+  for them). Saved with the configuration; applies from the next shot.
+
 * The Metal renderer takes over what a player had set for the renderer
   `gl3` of an earlier version, once (`vid_gl3_taken`), the first time the game
   is started with Metal, not at a `vid_restart`: `gl3_particle_size` and

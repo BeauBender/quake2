@@ -936,6 +936,7 @@ REFMETAL_AIRS_ := \
 	src/client/refresh/metal/rm_shaders.air \
 	src/client/refresh/metal/rm_rt.air \
 	src/client/refresh/metal/rm_gbuf.air \
+	src/client/refresh/metal/rm_marks.air \
 	src/client/refresh/metal/rm_rtshadow.air \
 	src/client/refresh/metal/rm_rtshadow_temporal.air \
 	src/client/refresh/metal/rm_rtshadow_lo.air \
@@ -1149,6 +1150,7 @@ CLIENT_OBJS_ := \
 	src/client/cl_particles.o \
 	src/client/cl_prediction.o \
 	src/client/cl_screen.o \
+	src/client/cl_marks.o \
 	src/client/cl_tempentities.o \
 	src/client/cl_upscale.o \
 	src/client/cl_upscale_cmd.o \
@@ -1250,6 +1252,7 @@ REFMETAL_OBJS_ := \
 	src/client/refresh/metal/rm_lightmap.o \
 	src/client/refresh/metal/rm_main.o \
 	src/client/refresh/metal/rm_marks.o \
+	src/client/refresh/metal/rm_marksscene.o \
 	src/client/refresh/metal/rm_metalfx.o \
 	src/client/refresh/metal/rm_fxscene.o \
 	src/client/refresh/metal/rm_md5.o \
@@ -1708,6 +1711,7 @@ TEST_OBJS = $(patsubst %,$(TESTDIR)/%,$(filter-out src/backends/unix/main.o,$(SE
 	$(TESTDIR)/src/client/cl_entities.o \
 	$(TESTDIR)/src/client/cl_image.o \
 	$(TESTDIR)/src/client/cl_input.o \
+	$(TESTDIR)/src/client/cl_marks.o \
 	$(TESTDIR)/src/client/cl_md5import.o \
 	$(TESTDIR)/src/client/cl_network.o \
 	$(TESTDIR)/src/client/cl_parse.o \
