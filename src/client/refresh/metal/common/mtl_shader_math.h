@@ -162,6 +162,47 @@ mtl_point_soft(float dx, float dy, float r, float fade)
 }
 
 /*
+ * r_particle_soft (TASK428): a blended draw fades where it meets the
+ * level. mtl_soft_dist is the distance from the eye of a depth value d
+ * (0 to 1) through the projection's depth row, a = m[10] and b = m[14]
+ * (as mtl_iq_depth_code reads it: GL's z = 2 d - 1 and b / (z + a)).
+ * mtl_soft_fade is what is left of the alpha of a fragment frag units
+ * from the eye in front of a level scene units from it: nothing at the
+ * level, all of it range units in front, linear between. No range, or a
+ * distance that is no number or has no end (the sky's), leaves the alpha.
+ */
+static inline float
+mtl_soft_dist(float d, float a, float b)
+{
+	return b / (2.0f * d - 1.0f + a);
+}
+
+static inline float
+mtl_soft_fade(float scene, float frag, float range)
+{
+	float t;
+
+	if (!(range > 0.0f))
+	{
+		return 1.0f;
+	}
+
+	t = (scene - frag) / range;
+	return (t < 1.0f) ? ((t > 0.0f) ? t : 0.0f) : 1.0f;   /* no number: 1 */
+}
+
+/*
+ * The range of a particle: its own diameter in the level's units, from its
+ * radius in pixels, its distance and the size of a pixel one unit away
+ * (pixel: 2 / (m[5] * the view's lines), rm_soft_pixel).
+ */
+static inline float
+mtl_soft_point_range(float radius, float dist, float pixel)
+{
+	return 2.0f * radius * dist * pixel;
+}
+
+/*
  * ref_metal's lightmapped world (world_lm, N5): gl1's two texture units
  * on its multitexture path as the shim computes them (mgl_texenv_stage
  * of gl1/metal/mgl_texenv.h, the same expressions in the same order, so

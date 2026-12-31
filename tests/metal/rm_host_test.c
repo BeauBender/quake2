@@ -47,6 +47,7 @@
 #include "../../src/client/refresh/metal/common/mtl_ring.h"
 #include "../../src/client/refresh/metal/common/mtl_shader_math.h"
 #include "../../src/client/refresh/metal/common/mtl_hdr_math.h"
+#include "../../src/client/refresh/metal/common/rm_pres_table.h"
 
 /* tests/metal/rm_host_ref.c: Metal's rectangle for glViewport(vx, vy, vw, vh) */
 void rm_host_ref_raster(int vx, int vy, int vw, int vh, int tw, int th, double *out);
@@ -9561,6 +9562,124 @@ test_look_settings(void)
 	CHECK(mtl_point_soft(9, 9, 5, 1.2f) == 0);
 }
 
+/* TASK428: which particles take the light of their place, the light's cache, and the fade where a draw meets the level */
+static void
+test_soft_particles(void)
+{
+	static rm_plight_t c;
+	const float n = 4.0f, f = 4096.0f, a = -(f + n) / (f - n), b = -2.0f * f * n / (f - n);
+	float o[3] = { 10, 20, 30 }, rgba[4], light[3], *cell, *other;
+	int i, fresh, lit = 0;
+
+	/* on in Enhanced and Ray traced only, and off there with 0; Stock and Retro never, whatever is set */
+	CHECK(rm_soft_on(RM_PRES_ENHANCED, 1) && rm_soft_on(RM_PRES_RTPRIMARY, 1));
+	CHECK(!rm_soft_on(RM_PRES_ENHANCED, 0) && !rm_soft_on(RM_PRES_RTPRIMARY, 0));
+	CHECK(!rm_soft_on(RM_PRES_STOCK, 1) && !rm_soft_on(RM_PRES_RETRO, 1) && !rm_soft_on(RM_PRES_STOCK, 7));
+	CHECK(!rm_soft_on(RM_PRES_ENHANCED, NAN) && !rm_soft_on(-1, 1) && !rm_soft_on(RM_PRES_COUNT, 1));
+
+	/* the rule, over every index: the greys (0 to 15: smoke, dust, bubbles) and the blood reds (232 to 239) take light */
+	for (i = -2; i < 300; i++)
+	{
+		const int want = ((i >= 0) && (i <= 15)) || ((i >= 232) && (i <= 239));
+
+		CHECK(rm_particle_lit(i) == want);
+		lit += rm_particle_lit(i);
+	}
+
+	CHECK(lit == 24);
+	/* what the client sends for the things that glow: sparks and the blaster (0xe0), fire (0xdc), the BFG (0xd0), the railgun's spiral (0x74) */
+	CHECK(!rm_particle_lit(0xe0) && !rm_particle_lit(0xe7) && !rm_particle_lit(0xdc) && !rm_particle_lit(0xd0) && !rm_particle_lit(0x74));
+
+	/* the light multiplies the colour, never the alpha; it brightens nothing, and no light or a bad one is black */
+	rgba[0] = 0.8f; rgba[1] = 0.5f; rgba[2] = 0.25f; rgba[3] = 0.6f;
+	light[0] = 0.5f; light[1] = 3.0f; light[2] = -1.0f;
+	rm_particle_light(rgba, light);
+	CHECK((rgba[0] == 0.4f) && (rgba[1] == 0.5f) && (rgba[2] == 0) && (rgba[3] == 0.6f));
+	light[0] = NAN; light[1] = 1; light[2] = 1;
+	rm_particle_light(rgba, light);
+	CHECK((rgba[0] == 0) && (rgba[1] == 0.5f) && (rgba[3] == 0.6f));
+
+	/* the cache: one lookup for a cell of RM_PLIGHT_CELL units a view, another for the next cell, and again in the next view */
+	memset(&c, 0, sizeof(c));
+	rm_plight_begin(&c);
+	cell = rm_plight_cell(&c, o, &fresh);
+	CHECK(cell && fresh);
+	cell[0] = 0.25f;
+	o[0] = 31.5f;
+	CHECK((rm_plight_cell(&c, o, &fresh) == cell) && !fresh);
+	o[0] = 32.5f;
+	other = rm_plight_cell(&c, o, &fresh);
+	CHECK(other && fresh);
+	o[0] = -0.5f;   /* the cell on the other side of 0 is another one */
+	CHECK(rm_plight_cell(&c, o, &fresh) && fresh);
+	o[0] = 10;
+	CHECK((rm_plight_cell(&c, o, &fresh) == cell) && !fresh && (cell[0] == 0.25f));
+	rm_plight_begin(&c);
+	CHECK((rm_plight_cell(&c, o, &fresh) == cell) && fresh);
+
+	/* 4,096 particles in a row of cells: at most RM_PLIGHT_MAX lookups a view; past them a particle takes the last light found */
+	rm_plight_begin(&c);
+	lit = 0;
+	cell = NULL;
+
+	for (i = 0; i < 4096; i++)
+	{
+		float *at;
+
+		o[0] = (float)i * RM_PLIGHT_CELL;
+		o[1] = (float)(i % 7) * -RM_PLIGHT_CELL;
+		o[2] = 1e9f;
+		at = rm_plight_cell(&c, o, &fresh);
+		CHECK(at != NULL);
+		lit += fresh;
+
+		if (fresh)
+		{
+			cell = at;
+		}
+		else
+		{
+			CHECK(at == cell);
+		}
+	}
+
+	CHECK(lit == RM_PLIGHT_MAX);
+
+	/* the stamp's wrap forgets every cell and finds none of an older view */
+	c.stamp = UINT_MAX;
+	rm_plight_begin(&c);
+	o[0] = 10; o[1] = 20; o[2] = 30;
+	CHECK(rm_plight_cell(&c, o, &fresh) && fresh && (c.stamp == 1));
+
+	/* a depth value's distance from the eye: the near plane at 0, the far one at 1 */
+	CHECK(fabsf(mtl_soft_dist(0, a, b) - n) < 1e-3f);
+	CHECK(fabsf(mtl_soft_dist(1, a, b) - f) < 2.0f);
+	CHECK(mtl_soft_dist(0.5f, a, b) > n && mtl_soft_dist(0.5f, a, b) < mtl_soft_dist(0.75f, a, b));
+
+	/* the fade: nothing at the level, all of it a range in front, linear between; no range or no number is the stock draw */
+	CHECK(mtl_soft_fade(100, 100, 2) == 0);
+	CHECK(mtl_soft_fade(100, 99, 2) == 0.5f);
+	CHECK(mtl_soft_fade(100, 98, 2) == 1);
+	CHECK(mtl_soft_fade(100, 50, 2) == 1);
+	CHECK(mtl_soft_fade(99, 100, 2) == 0);
+	CHECK(mtl_soft_fade(100, 99, 0) == 1);
+	CHECK(mtl_soft_fade(100, 99, -1) == 1);
+	CHECK(mtl_soft_fade(NAN, 99, 2) == 1);
+	CHECK(mtl_soft_fade(INFINITY, 99, 2) == 1);
+
+	/* a point's range is its diameter in the level: 20 pixels of radius at 100 units, 0.0025 units a pixel and unit of distance */
+	CHECK(fabsf(mtl_soft_point_range(20, 100, 0.0025f) - 10.0f) < 1e-5f);
+	/* the pixel's size from the projection: fov_y 90 (m[5] 1) on 800 lines is 2 / 800 */
+	CHECK(fabsf(rm_soft_pixel(1.0f, 800) - 0.0025f) < 1e-9f);
+	CHECK((rm_soft_pixel(0, 800) == 0) && (rm_soft_pixel(1, 0) == 0) && (rm_soft_pixel(NAN, 800) == 0));
+
+	/* a sprite fades over a quarter of its smaller side, from 2 to RM_SOFT_SPRITE_MAX units */
+	CHECK(rm_sprite_soft(32, 48) == 8);
+	CHECK(rm_sprite_soft(256, 256) == RM_SOFT_SPRITE_MAX);
+	CHECK(rm_sprite_soft(1, 1) == 2);
+	CHECK(rm_sprite_soft(NAN, 4) == 2);
+}
+
 int
 main(void)
 {
@@ -9594,6 +9713,7 @@ main(void)
 	test_fan();
 	test_pipe_2d();
 	test_look_settings();
+	test_soft_particles();
 	test_texture_mode();
 	test_image_sampler();
 	test_dir_of();
