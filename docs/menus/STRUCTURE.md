@@ -645,7 +645,7 @@ info).
 | color space | Renderer options: colour space | both | HDR is on: `VidRules_Item`; "set by HDR" | how the display reads the colors |
 | **MetalFX** | | | | |
 | scaler | Renderer options: MetalFX scaler | both | MetalFX is off: "MetalFX is off"; all light or the denoiser decides: `vidrules.c:1079`; "all light uses temporal", "set by the denoiser" | temporal is sharper than spatial |
-| 3D resolution | Renderer options: MetalFX scale | both | MetalFX is off | the size drawn, of the size shown |
+| 3D resolution | Renderer options: MetalFX scale | both | MetalFX is off; under Retro: "Retro does this itself" | the size drawn, of the size shown |
 | (drawn at, shown at) | Renderer options: drawn at ..., shown at ... | both | never | a line to read |
 | **Textures and models** | | | | |
 | fine models | new | both | under a library of the player's own; "Metal renderer only" | the monsters of the re-release |

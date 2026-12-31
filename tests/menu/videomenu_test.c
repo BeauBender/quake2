@@ -1946,7 +1946,8 @@ test_metalfx_under_rtprimary(void)
 	SetCv("r_metalfx", "2");
 	Open("metal", "15");
 	CHECK(Greyed("scaler") && !strcmp(Item("scaler")->statusbar, "Retro does this itself") &&
-		Greyed("3D resolution") && !Writes("r_metalfx"), "the MetalFX items under Retro: %s", Item("scaler")->statusbar);
+		Greyed("3D resolution") && !strcmp(Item("3D resolution")->statusbar, "Retro does this itself") && !Writes("r_metalfx"),
+		"the MetalFX items under Retro: %s, %s", Item("scaler")->statusbar, Item("3D resolution")->statusbar);
 	SetCv("r_metalfx", "0");
 	SetCv("r_presentation", "0");
 }

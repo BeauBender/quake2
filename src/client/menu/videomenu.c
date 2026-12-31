@@ -452,6 +452,7 @@ static void StarsShow(void);
 static void ApplyRule(void);
 static void TexturesTick(void);
 static void RTSetRule(menucommon_s *item, vidrule_t rule);
+static int LightNow(void);
 static int ListedValue(const char *const *names, int i);
 static menuaction_s s_gfx_restore;	/* "go back to" */
 static menuaction_s s_gfx_speed;	/* "measure speed" */
@@ -1073,6 +1074,10 @@ MetalFXShow(void)
 		(runs ? (vidrule_t){ 1, "temporal is sharper than spatial" } : (vidrule_t){ 0, "MetalFX is off" }) : rule);
 
 	SetRule(&s_mfx_scale_list.generic, VIDITEM_MFX_SCALE, has && runs);
+	if (has && LightNow() == VIDLIGHT_RETRO)
+	{
+		RTSetRule(&s_mfx_scale_list.generic, rule);	/* no scaler can be turned on: the reason of the rows above it */
+	}
 	s_mfx_scale_list.itemnames = (s_mfx_scale_list.generic.flags & QMF_GRAYED) ? na :
 		(scale < VidRules_NumScales()) ? s_scale_names : s_scale_names_custom;
 	s_mfx_scale_list.curvalue = (s_mfx_scale_list.itemnames == na) ? 0 : scale;
