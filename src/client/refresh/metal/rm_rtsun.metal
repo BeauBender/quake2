@@ -345,13 +345,19 @@ kernel void
 rm_rtsun_temporal(depth2d<float, access::read> depth [[texture(0)]],
 		texture2d<float, access::read> normal [[texture(1)]],
 		texture2d<uint, access::read> mat [[texture(2)]],
+		texture2d<float, access::read> lm [[texture(3)]],
 		texture2d<float, access::read> base [[texture(4)]],
-		texture2d<uint, access::read> cls_in [[texture(5)]],
+		texture2d<uint, access::write> cls_out [[texture(5)]],
 		texture2d<float, access::write> light_out [[texture(6)]],
 		texture2d<float, access::read> motion [[texture(7)]],
 		texture2d<float, access::read> hist_in [[texture(8)]],
 		texture2d<float, access::write> hist_out [[texture(9)]],
 		constant rm_rtsun_view &v [[buffer(0)]],
+		instance_acceleration_structure ias [[buffer(2)]],
+		device const uint *inst [[buffer(3)]],
+		device const uchar *tmat [[buffer(4)]],
+		constant uint &ntris [[buffer(5)]],
+		device atomic_uint *counts [[buffer(6)]],
 		constant mtl_rtt_view_t &t [[buffer(9)]],
 		device atomic_uint *tiles [[buffer(11)]],
 		device const uint *tiles_was [[buffer(12)]],
@@ -359,30 +365,35 @@ rm_rtsun_temporal(depth2d<float, access::read> depth [[texture(0)]],
 		uint2 px [[thread_position_in_grid]])
 {
 	const uint w = hist_out.get_width(), hh = hist_out.get_height();
-	uint bits = 0u;
-	bool left;
-
-	if ((px.x >= w) || (px.y >= hh))
-	{
-		return;
-	}
+	const bool inside = (px.x < w) && (px.y < hh);
 
 	/*
-	 * TASK420: a pixel that is not traced writes the count 0. Where the
-	 * history written now holds that count already (was_ok: the view two
-	 * before this one wrote it, and tiles_was are that view's words; no
-	 * pixel of the tile held a sample then), the pixel is left as it is.
+	 * TASK420: the trace in the same pass, as rm_rtsun_trace runs it: the
+	 * pixel's class and ray, its class written, and the light of that
+	 * class, which stands unless the accumulation below gives another.
 	 */
-	{
-		const uint c = cls_in.read(px).r;
+	const rm_rtsun_px s = rm_rtsun_px_trace(inside, px, depth, normal, mat, lm, v, ias, inst, tmat, ntris);
+	float4 light = float4(0.0f);
+	uint bits = 0u;
+	bool left = true;
 
-		left = (was_ok != 0u) && (c != MTL_RTSUN_C_LIT) && (c != MTL_RTSUN_C_SHADOW) &&
+	/*
+	 * A pixel that is not traced writes the count 0. Where the history
+	 * written now holds that count already (was_ok: the accumulation two
+	 * before this one wrote it, and tiles_was are its words; no pixel of
+	 * the tile held a sample then), the pixel's history is left as it is.
+	 */
+	if (inside)
+	{
+		cls_out.write(uint4(s.cls, 0u, 0u, 0u), px);
+		light = rm_rtsun_px_light(s, base.read(px), v);
+		left = (was_ok != 0u) && (s.cls != MTL_RTSUN_C_LIT) && (s.cls != MTL_RTSUN_C_SHADOW) &&
 			!mtl_rtd_tile_sampled(tiles_was[mtl_rtd_tile_at(px.x, px.y, w)]);
 	}
 
 	if (!left)
 	{
-		const uint m = mat.read(px).r, cls = cls_in.read(px).r;
+		const uint m = s.m, cls = s.cls;
 		const bool traced = (cls == MTL_RTSUN_C_LIT) || (cls == MTL_RTSUN_C_SHADOW);
 		const float a = (cls == MTL_RTSUN_C_LIT) ? 1.0f : 0.0f;
 		const float d = depth.read(px);
@@ -410,7 +421,8 @@ rm_rtsun_temporal(depth2d<float, access::read> depth [[texture(0)]],
 			 * TASK420: a pixel the trace found shadowed, whose accumulated
 			 * visibility is not above 0, takes the class shadow here too, and
 			 * the light of that class is the base as it was (mtl_rtsun_light):
-			 * what rm_rtsun_trace wrote there already. It is not written again.
+			 * the trace's light above. Every other traced pixel's light is
+			 * made again from the accumulated visibility.
 			 */
 			if (traced && ((acc > 0.0f) || (cls == MTL_RTSUN_C_LIT)))
 			{
@@ -425,11 +437,17 @@ rm_rtsun_temporal(depth2d<float, access::read> depth [[texture(0)]],
 				c.a = b.a;
 				c = mtl_rtsun_light(c, m, (acc > 0.0f) ? MTL_RTSUN_C_LIT : MTL_RTSUN_C_SHADOW, acc, nl, v.sun.x, v.sun.y,
 						v.sun.z, v.sun.w);
-				light_out.write(float4(c.r, c.g, c.b, c.a), px);
+				light = float4(c.r, c.g, c.b, c.a);
 			}
 		}
 	}
 
+	if (inside)
+	{
+		light_out.write(light, px);
+	}
+
+	rm_rtsun_px_count(s.cls, simd_is_first(), counts);
 	rm_rtsun_tile_or(bits, px, w, tiles);
 }
 
