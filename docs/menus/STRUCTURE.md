@@ -683,7 +683,7 @@ info).
 | Video: renderer | one renderer is left (step 4 of the card); it is gone already |
 | Video: multisampling | Metal has none |
 | Renderer options: color light | no longer true: it was left out because OpenGL 3.2 alone read it, and Metal reads it since step 1 of the card. Slice 7 keeps a row for it |
-| Renderer options: frame generation | nothing in the game generates frames: the renderer forces `r_metalfx_interp` to 0 (`rm_fxscene.c:194`); back when it is built |
+| Renderer options: frame generation | a development option until its pictures are judged (TASK416): `r_metalfx_interp 1` shows a generated picture between two frames with display sync on; back when it is a setting |
 | Video: display (iOS only, greyed) | no setting anywhere: iOS alone shows it, with one value and no cvar |
 | Video: reset to default | resets nothing: it reads the page again |
 | Video: preset actions... | its page is dissolved |

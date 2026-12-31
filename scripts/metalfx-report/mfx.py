@@ -1516,7 +1516,7 @@ code{font:12px ui-monospace,monospace}
 NOT_MEASURED = [
     ("Input sample to present delay, with and without frame generation",
      "No hook gives it. It needs a timestamp at the input sample and one at the present, in the renderer, "
-     "printed on a stats line. Frame generation itself is not built in ref_metal yet (r_metalfx_interp reads 0)."),
+     "printed on a stats line. Frame generation generates no picture in these runs, which have display sync off (TASK416)."),
     ("Rendered and presented frame rates, and the interpolator's GPU time",
      "Needs the interpolator and a present counter apart from the rendered-frame counter (a metal_stats field)."),
     ("Shimmer and ghosting on a still camera",

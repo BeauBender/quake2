@@ -117,11 +117,6 @@ rmb_fg_counts(unsigned long *generated, unsigned long *asked)
 
 #ifdef RMB_HAVE_METALFX
 
-/* a measuring build names here what tells it when picture i (0 generated, 1 the frame's own) of drawable d was shown */
-#ifndef RMB_FG_SHOWN
-#define RMB_FG_SHOWN(d, i) ((void)0)
-#endif
-
 #define RMB_FG_COLOR MTLPixelFormatBGRA8Unorm
 #define RMB_FG_DEPTH MTLPixelFormatDepth32Float
 #define RMB_FG_MOTION MTLPixelFormatRG16Float
@@ -611,7 +606,6 @@ rmb_fg_present(id<MTLCommandBuffer> cmd, id<MTLTexture> frame)
 				blit = [pc blitCommandEncoder];
 				[blit copyFromTexture:pic[i] toTexture:d.texture];
 				[blit endEncoding];
-				RMB_FG_SHOWN(d, i);
 
 				if (i && shown_gen && (hold > 0))
 				{
