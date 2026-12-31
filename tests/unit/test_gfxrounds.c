@@ -1064,7 +1064,7 @@ TEST(gfxrounds_stops_in_a_row_do_not_add_up)
 /* a second measurement at the same size, a little slower, with a Ray traced look in use that the first one timed and found to
    hold: four devices, their row, HDR, three presets and widths in steps of 4. It goes only where its time, as much longer, does
    not hold: a stop after the first round says the same as the whole measurement, which has it timed again or not (untimed).
-   Two measurements at another size than each other are not in this: docs/runbook/TASK411.md */
+   Two measurements at another size than each other are not in this (TASK411.md) */
 TEST(gfxrounds_a_second_measurement_with_ray_traced_in_use)
 {
 	static const struct { double more; int gone, untimed; } rows[] = { { 0.99, 0, 0 }, { 1, 0, 0 }, { 1.005, 20, 0 }, { 1.011, 51, 2 },

@@ -351,7 +351,7 @@ enum { IN_LOAD, IN_WARM_UP, IN_ROUND, BETWEEN, IN_RESTART, POINTS };
 static const char *const traced_cvars[] = { "r_rt_direct_sky", "r_rt_direct_bounce", "r_rt_direct_models" };
 
 /* a frame of the look in force, in ms. Without one of those rays Ray traced takes 6 % less, as its pass did without the bounce
-   (docs/runbook/TASK189.md) */
+   (TASK189.md) */
 static double
 SpeedFrameMs(float speed)
 {
