@@ -865,13 +865,15 @@ rmb_ripple_pass(int x, int y, int w, int h, float time)
 }
 
 /*
- * TASK425: the bloom's pictures, the largest first, made at the first
- * pass and again when the view's size changes; bloom_said is the size and
- * the way of the last pass that was said (one line at the first and when
- * it changes).
+ * TASK425: the bloom's pictures, the largest first, and the bright shares
+ * as they are read from the frame, the size of the first; made at the
+ * first pass and again when the view's size changes. bloom_said holds the
+ * ways to the frame (1 in place, 2 through a copy) that were said: one
+ * line each until the pictures are released, not one for each size, which
+ * a server can change every frame.
  */
-static id<MTLTexture> bloom_tex[MTL_BLOOM_LEVELS];
-static int bloom_said[4];
+static id<MTLTexture> bloom_tex[MTL_BLOOM_LEVELS], bloom_read;
+static int bloom_said;
 
 static void
 rmb_bloom_release(void)
@@ -883,18 +885,31 @@ rmb_bloom_release(void)
 		rmb_set_texture(&bloom_tex[l], nil);
 	}
 
-	memset(bloom_said, 0, sizeof(bloom_said));
+	rmb_set_texture(&bloom_read, nil);
+	bloom_said = 0;
 }
 
-/* one pass of pso over the whole of the picture to (cleared first unless load), reading from, with b at the fragment's buffer 0 */
+/* makes *t a picture of w x h pixels unless it is one; 0 when it cannot be made */
 static int
-rmb_bloom_draw(id<MTLRenderPipelineState> pso, id<MTLTexture> to, id<MTLTexture> from, int load, const float *b)
+rmb_bloom_picture(__strong id<MTLTexture> *t, int w, int h)
+{
+	if (!*t || ((int)(*t).width != w) || ((int)(*t).height != h))
+	{
+		rmb_set_texture(t, rmb_new_target(MTLPixelFormatRG11B10Float, w, h, MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead));
+	}
+
+	return *t != nil;
+}
+
+/* one pass of pso over the whole of the picture to, reading from, with b at the fragment's buffer 0 */
+static int
+rmb_bloom_draw(id<MTLRenderPipelineState> pso, id<MTLTexture> to, id<MTLTexture> from, MTLLoadAction load, const float *b)
 {
 	MTLRenderPassDescriptor *rp = [MTLRenderPassDescriptor renderPassDescriptor];
 	id<MTLRenderCommandEncoder> enc;
 
 	rp.colorAttachments[0].texture = to;
-	rp.colorAttachments[0].loadAction = load ? MTLLoadActionLoad : MTLLoadActionDontCare;
+	rp.colorAttachments[0].loadAction = load;
 	rp.colorAttachments[0].storeAction = MTLStoreActionStore;
 	enc = [frame_cmd renderCommandEncoderWithDescriptor:rp];
 
@@ -968,39 +983,40 @@ rmb_bloom_pass(int x, int y, int w, int h, float strength)
 	{
 		for (l = 0; l < MTL_BLOOM_LEVELS; l++)
 		{
-			const int lw = mtl_bloom_side(w, l), lh = mtl_bloom_side(h, l);
-
 			if (l >= n)
 			{
 				rmb_set_texture(&bloom_tex[l], nil);
 			}
-			else if (!bloom_tex[l] || ((int)bloom_tex[l].width != lw) || ((int)bloom_tex[l].height != lh))
+			else if (!rmb_bloom_picture(&bloom_tex[l], mtl_bloom_side(w, l), mtl_bloom_side(h, l)))
 			{
-				rmb_set_texture(&bloom_tex[l], rmb_new_target(MTLPixelFormatRG11B10Float, lw, lh,
-						MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead));
-
-				if (!bloom_tex[l])
-				{
-					return 0;
-				}
+				return 0;
 			}
+		}
+
+		if (!rmb_bloom_picture(&bloom_read, mtl_bloom_side(w, 0), mtl_bloom_side(h, 0)))
+		{
+			return 0;
 		}
 
 		rmb_end_encoder();
 
-		/* the bright shares of the view, then each picture from the one above it */
+		/* the bright shares of the view, smoothed into the first picture, then each picture from the one above it */
 		b[0] = (float)x;
 		b[1] = (float)y;
 		b[2] = (float)w;
 		b[3] = (float)h;
-		ok = rmb_bloom_draw(first, bloom_tex[0], color, 0, b);
+		ok = rmb_bloom_draw(first, bloom_read, color, MTLLoadActionDontCare, b);
+		b[0] = b[1] = 0.0f;
+		b[2] = (float)bloom_read.width;
+		b[3] = (float)bloom_read.height;
+		b[4] = 1.0f;
+		ok = ok && rmb_bloom_draw(up, bloom_tex[0], bloom_read, MTLLoadActionClear, b);
 
 		for (l = 1; ok && (l < n); l++)
 		{
-			b[0] = b[1] = 0.0f;
 			b[2] = (float)bloom_tex[l].width;
 			b[3] = (float)bloom_tex[l].height;
-			ok = rmb_bloom_draw(down, bloom_tex[l], bloom_tex[l - 1], 0, b);
+			ok = rmb_bloom_draw(down, bloom_tex[l], bloom_tex[l - 1], MTLLoadActionDontCare, b);
 		}
 
 		/* back up, the smallest first, each added into the one above it */
@@ -1009,7 +1025,7 @@ rmb_bloom_pass(int x, int y, int w, int h, float strength)
 			b[2] = (float)bloom_tex[l].width;
 			b[3] = (float)bloom_tex[l].height;
 			b[4] = mtl_bloom_step(l, n);
-			ok = rmb_bloom_draw(up, bloom_tex[l], bloom_tex[l + 1], 1, b);
+			ok = rmb_bloom_draw(up, bloom_tex[l], bloom_tex[l + 1], MTLLoadActionLoad, b);
 		}
 
 		if (!ok)
@@ -1066,12 +1082,9 @@ rmb_bloom_pass(int x, int y, int w, int h, float strength)
 		}
 	}
 
-	if ((bloom_said[0] != w) || (bloom_said[1] != h) || (bloom_said[2] != n) || (bloom_said[3] != (fetch ? 1 : 2)))
+	if (!(bloom_said & (fetch ? 1 : 2)))
 	{
-		bloom_said[0] = w;
-		bloom_said[1] = h;
-		bloom_said[2] = n;
-		bloom_said[3] = fetch ? 1 : 2;
+		bloom_said |= fetch ? 1 : 2;
 		fprintf(stderr, "ref_metal: bloom: %d pictures from %dx%d down, %u bytes, the frame %s\n", n,
 				mtl_bloom_side(w, 0), mtl_bloom_side(h, 0), mtl_bloom_bytes(w, h), fetch ? "in place" : "through a copy");
 	}

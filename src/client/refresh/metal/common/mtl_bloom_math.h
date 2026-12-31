@@ -29,10 +29,17 @@
  * - the share of a pixel that is "bright" is what its largest linear
  *   component has above a threshold, with a quadratic knee below it, and
  *   exactly nothing under the knee's foot (mtl_bloom_keep);
- * - those shares are averaged into a pyramid of small pictures, the first a
+ * - the share is taken of each pixel by itself and then averaged, never of
+ *   an average of pixels: a small bright thing keeps its light wherever it
+ *   stands among the blocks that are averaged, so its halo does not come
+ *   and go as it moves;
+ * - the shares are averaged into a pyramid of small pictures, the first a
  *   quarter of the view's width and height and each next one half of the
  *   one before (mtl_bloom_levels, mtl_bloom_side), so a frame of 5120 x 2880
- *   is read once and everything else works on 1280 x 720 and less;
+ *   is read once and everything else works on 1280 x 720 and less. The
+ *   first is smoothed once over its own neighbours, into a second picture
+ *   of its size, so that the shape of a narrow halo does not follow the
+ *   4 x 4 blocks either;
  * - the pictures are added back up, the smallest first, each with its
  *   weight (mtl_bloom_weight, mtl_bloom_step), and the sum is added to the
  *   frame's pixel in linear light (mtl_bloom_mix). A pixel that gets no
@@ -58,6 +65,8 @@
  */
 #define MTL_BLOOM_THRESHOLD 0.70f
 #define MTL_BLOOM_KNEE 0.15f
+/* a pixel with no encoded component above this is under the foot for certain: the shader leaves it out without decoding it */
+#define MTL_BLOOM_DIM 0.75f
 /* a pixel counts as no more than this (the largest r_hdr_peak): one pixel that is not a number or huge floods nothing */
 #define MTL_BLOOM_CAP 16.0f
 /* what r_bloom 1 multiplies the halo with, and the largest r_bloom that counts */
@@ -125,12 +134,12 @@ mtl_bloom_side(int side, int level)
 	return (side > 0) ? ((side + d - 1) / d) : 0;
 }
 
-/* the memory of the pictures of a view of w x h pixels, in bytes */
+/* the memory of the pictures of a view of w x h pixels, in bytes: the pyramid, and the first picture once more, before it is smoothed */
 static inline unsigned
 mtl_bloom_bytes(int w, int h)
 {
 	const int n = mtl_bloom_levels(w, h);
-	unsigned b = 0;
+	unsigned b = n ? ((unsigned)mtl_bloom_side(w, 0) * (unsigned)mtl_bloom_side(h, 0) * MTL_BLOOM_PIXEL_BYTES) : 0;
 	int l;
 
 	for (l = 0; l < n; l++)

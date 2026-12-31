@@ -638,44 +638,51 @@ rm_fragment_ripple(float4 pos [[position]], texture2d<float> src [[texture(0)]],
  * (common/mtl_bloom_math.h, docs/runbook/TASK425.md), after the view and
  * its scaling and before the tone map and the 2D layer. b.rect is the
  * view's rectangle in the frame's pixels for the first and the last pass,
- * and the size of the picture written (z, w) for the two between.
+ * and the size of the picture written (z, w) for those between.
  */
 struct rm_bloom
 {
 	float4 rect;   /* x, y, width and height in pixels */
-	float4 arg;    /* x: the pass up's step, or the mix's strength */
+	float4 arg;    /* x: what the pass up multiplies with, or the mix's strength */
 };
 
-/* the bright share of an encoded sample, in linear light */
+/* the bright share of an encoded pixel, in linear light */
 static float3
 rm_bloom_bright(float4 s)
 {
-	float3 l = float3(mtl_bloom_cap(mtl_hdr_linear(s.r)), mtl_bloom_cap(mtl_hdr_linear(s.g)), mtl_bloom_cap(mtl_hdr_linear(s.b)));
+	if (!(max(s.r, max(s.g, s.b)) > MTL_BLOOM_DIM))
+	{
+		return float3(0.0f);
+	}
+
+	const float3 l = float3(mtl_bloom_cap(mtl_hdr_linear(s.r)), mtl_bloom_cap(mtl_hdr_linear(s.g)), mtl_bloom_cap(mtl_hdr_linear(s.b)));
 
 	return l * mtl_bloom_keep(max(l.r, max(l.g, l.b)));
 }
 
 /*
  * The first picture, a quarter of the view: each pixel the average of the
- * bright shares of four taps one frame pixel off its middle, each tap the
- * average of 2 x 2 frame pixels, never from outside the rectangle.
+ * bright shares of its 4 x 4 frame pixels, each share taken of the pixel by
+ * itself. Never from outside the rectangle: where its size is no multiple
+ * of 4, its last pixels stand for the ones past its edge.
  */
 fragment float4
-rm_fragment_bloom_first(float4 pos [[position]], texture2d<float> frame [[texture(0)]], constant rm_bloom &b [[buffer(0)]])
+rm_fragment_bloom_first(float4 pos [[position]], texture2d<float, access::read> frame [[texture(0)]],
+		constant rm_bloom &b [[buffer(0)]])
 {
-	constexpr sampler s(coord::pixel, address::clamp_to_edge, filter::linear);
-	const float2 at = b.rect.xy + pos.xy * float(MTL_BLOOM_FIRST);
-	const float2 lo = b.rect.xy + 1.0f, hi = max(lo, b.rect.xy + b.rect.zw - 1.0f);
+	const uint2 lo = uint2(b.rect.xy), hi = uint2(b.rect.xy + b.rect.zw) - 1;
+	const uint2 at = lo + uint2(pos.xy) * MTL_BLOOM_FIRST;
 	float3 sum = float3(0.0f);
 
-	for (int k = 0; k < 4; k++)
+	for (uint y = 0; y < MTL_BLOOM_FIRST; y++)
 	{
-		const float2 d = float2((k & 1) ? 1.0f : -1.0f, (k & 2) ? 1.0f : -1.0f);
-
-		sum += rm_bloom_bright(frame.sample(s, clamp(at + d, lo, hi)));
+		for (uint x = 0; x < MTL_BLOOM_FIRST; x++)
+		{
+			sum += rm_bloom_bright(frame.read(min(at + uint2(x, y), hi)));
+		}
 	}
 
-	return float4(sum * 0.25f, 1.0f);
+	return float4(sum / float(MTL_BLOOM_FIRST * MTL_BLOOM_FIRST), 1.0f);
 }
 
 /* four taps of src around the pixel's place in it, off texels apart from that place on each axis, averaged */
@@ -696,7 +703,11 @@ rm_fragment_bloom_down(float4 pos [[position]], texture2d<float> src [[texture(0
 	return float4(rm_bloom_taps(src, pos.xy / b.rect.zw, 1.0f), 1.0f);
 }
 
-/* the picture below, half the size, added into this one (the pipeline blends one to one) with its step */
+/*
+ * The picture below, half the size, added into this one (the pipeline blends one to one) with its step; and the first
+ * picture as it was read into the pyramid's own first one, the same size and cleared before, which smooths it: a pixel
+ * and its neighbours at 1/4, 1/2 and 1/4 on each axis
+ */
 fragment float4
 rm_fragment_bloom_up(float4 pos [[position]], texture2d<float> src [[texture(0)]], constant rm_bloom &b [[buffer(0)]])
 {

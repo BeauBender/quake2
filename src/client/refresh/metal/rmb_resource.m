@@ -110,6 +110,7 @@ static id<MTLRenderPipelineState> ripple_pipe;   /* r_water_ripple (TASK382) */
 static int ripple_tried;
 static id<MTLRenderPipelineState> bloom_pipes[RMB_BLOOM_PIPES];   /* r_bloom (TASK425), built at their first use */
 static int bloom_tried[RMB_BLOOM_PIPES];
+int rmb_bloom_fetch_refuse;
 /* a test seam (FIX133): tests/metal/rmb_cs_probe.m, which includes this file, sets it to refuse every variant build */
 static int fmt_refuse;
 
@@ -1228,7 +1229,7 @@ rmb_bloom_pipe(int which)
 		@"rm_fragment_bloom_mix_fetch", @"rm_fragment_bloom_mix"
 	};
 
-	if ((which < 0) || (which >= RMB_BLOOM_PIPES))
+	if ((which < 0) || (which >= RMB_BLOOM_PIPES) || ((which == RMB_BLOOM_FETCH) && rmb_bloom_fetch_refuse))
 	{
 		return nil;
 	}
