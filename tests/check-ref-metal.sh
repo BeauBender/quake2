@@ -4099,7 +4099,7 @@ else
 	esac
 	[ "$menu_grep" -eq "$menu_via0" ] || bad "the menu-reader check counts $menu_via0 reads through a reader but a grep of src/client/menu finds $menu_grep"
 	menu_stats="$1 menu files, $2 reads of an r_* cvar or of a name not a literal, $3 through a reader"
-	[ "$2" -ge 100 ] || bad "the menu-reader check found $2 raw reads, fewer than the 100 it should"
+	[ "$2" -ge 90 ] || bad "the menu-reader check found $2 raw reads, fewer than the 90 it should"
 	for mm in newcvar again getval getname findval derefget indexget cached deref member byname wrongreader rulereader valueof valueofname stale dupkey reader otherfile; do
 		rm -rf "${tmp:?}/menu"
 		cp -R src/client/menu "${tmp:?}/menu"

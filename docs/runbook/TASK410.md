@@ -23,7 +23,7 @@ graphics preset, and "measure speed" fits the presets to the GPU.
 | `rt_preset`, `rt_ab`, `r_rt_ab` | `src/client/menu/rtpreset.c` | the saved sets and the comparison; the measurement holds its look on side B |
 | "go back to", `vid_preset_saved` | `src/client/menu/videomenu.c` | it is the graphics presets' own; the search never wrote it |
 
-Nothing was renamed. `optimize_state` keeps the value `3`, which the renderer compares with.
+No command and no setting was renamed. `optimize_state` keeps the value `3`, which the renderer compares with.
 
 `optimize` with another word than `speed` or `cancel` prints one line, plays nothing and changes nothing:
 
