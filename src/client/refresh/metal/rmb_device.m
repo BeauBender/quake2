@@ -455,6 +455,13 @@ rmb_present_written(id<MTLCommandBuffer> cmd, id<CAMetalDrawable> drawable, int 
 	return 1;
 }
 
+/* TASK416: the present queue, for the pictures that frame generation presents apart (rmb_framegen.m) */
+id<MTLCommandQueue>
+rmb_present_queue_get(void)
+{
+	return rmb_present_queue;
+}
+
 id<CAMetalDrawable>
 rmb_next_drawable(void)
 {
@@ -1253,6 +1260,7 @@ rmb_detach(void)
 	{
 		rmb_encode_abandon();   /* commits an open frame, presenting nothing */
 		rmb_drain();
+		rmb_fg_flush();         /* TASK416: nor a picture of frame generation on its way to it */
 		rmb_ahead_drop();       /* nothing of this layer is left on the queue */
 		if (rmb_hdr_layer)
 		{
@@ -1385,6 +1393,8 @@ rmb_busy_read(unsigned long *frames, double *ms)
 void
 rmb_set_vsync(int on)
 {
+	rmb_fg_flush();   /* TASK416: the pictures presented apart are on the display before the layer changes */
+
 #if TARGET_OS_OSX
 	rmb_sync = on ? 1 : 0;
 #else

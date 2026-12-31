@@ -1363,6 +1363,7 @@ rmb_frame_end(void)
 	{
 		dispatch_semaphore_t sem = rmb_frame_sem;
 		id<CAMetalDrawable> drawable;
+		int fg_apart;
 
 		if (frame_passes == 0)
 		{
@@ -1388,7 +1389,18 @@ rmb_frame_end(void)
 			frame_cmd.label = @"ref_metal present";
 		}
 
-		drawable = rmb_next_drawable();   /* with display sync off, nil when none is ready (FIX51) */
+		/*
+		 * TASK416: while pictures are generated a frame takes no drawable: its pictures are presented apart, once
+		 * the GPU has drawn it (rmb_framegen.m). A frame that presents itself waits for those of the frame before.
+		 */
+		fg_apart = rmb_fg_present(frame_cmd, color);
+
+		if (!fg_apart)
+		{
+			rmb_fg_flush();
+		}
+
+		drawable = fg_apart ? nil : rmb_next_drawable();   /* with display sync off, nil when none is ready (FIX51) */
 
 		if (drawable)
 		{
@@ -1453,33 +1465,10 @@ rmb_frame_end(void)
 				rmb_hdr_probe_copy(pcmd, dst);
 			}
 
-			/*
-			 * TASK416: a frame with a generated picture (rmb_framegen.m) takes a second drawable for it and
-			 * presents that one first; its own picture follows once the generated one has been shown for the
-			 * pace's half frame. Without a second drawable the frame is presented as every other one.
-			 */
-			{
-				id<CAMetalDrawable> gen = nil;
-				double half = 0;
-
-				if (region && rmb_fg_ready(color, dst, &half))
-				{
-					gen = rmb_next_drawable();
-				}
-
-				if (gen && rmb_fg_ready(color, gen.texture, &half) && rmb_fg_join(pcmd, color, gen.texture))
-				{
-					[pcmd presentDrawable:gen];
-					[pcmd presentDrawable:drawable afterMinimumDuration:half];
-				}
-				else
-				{
-					/* a drawable nothing wrote is not presented (FIX133) */
-					rmb_present_written(pcmd, drawable, region);
-				}
-			}
+			/* a drawable nothing wrote is not presented (FIX133) */
+			rmb_present_written(pcmd, drawable, region);
 		}
-		else
+		else if (!fg_apart)
 		{
 			rmb_counts.no_drawable++;
 		}

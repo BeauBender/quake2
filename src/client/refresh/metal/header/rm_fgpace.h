@@ -45,6 +45,8 @@
  *     cannot say that, since the display holds a generating game at two
  *     refreshes a frame.
  *
+ * rm_fg_pace_hold: what the present of the frame's own picture waits for.
+ *
  * =======================================================================
  */
 
@@ -163,6 +165,27 @@ rm_fg_pace(rm_fg_pace_t *p, double now, double work, double refresh, int cut)
 	s.generate = 1;
 	s.half = mid / 2;
 	return s;
+}
+
+/*
+ * How long the generated picture is shown at least before the frame's own
+ * takes its place, for a present that waits for that: 0 for none, the
+ * frame's own picture at the next refresh after it. That is the pace where
+ * half a frame is no more than a refresh and a half (30 frames a second on
+ * a display of 60), and all that can be done where the display's rate is
+ * not known. On a faster display (half of 16.7 ms at 120 a second) it is
+ * the half frame less half a refresh: the display shows a picture for
+ * whole refreshes, and a bound just under two of them is two.
+ */
+static inline double
+rm_fg_pace_hold(double half, double refresh)
+{
+	if (!(refresh > 0) || !(half > 1.5 * refresh))
+	{
+		return 0;
+	}
+
+	return half - 0.5 * refresh;
 }
 
 #endif /* RM_FGPACE_H */
