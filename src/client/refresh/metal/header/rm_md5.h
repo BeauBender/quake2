@@ -250,7 +250,8 @@ void rm_md5_normal_lerp(const float *n, const float *on, float backlerp, float *
  * and weights come first in each mesh, unchanged. 1 with out the model
  * (MD5_FreeModel frees it); 0 with out empty, and the caller draws in,
  * when it would pass vcap vertices (a cap of 65535 or less, what a 16-bit
- * index reaches) or icap indices over all meshes, no bind pose can be made of it, or memory ends.
+ * index reaches) or icap indices over all meshes, no bind pose can be made
+ * of it, or memory ends.
  */
 #define RM_MD5_ROUND_WEIGHTS 4
 #define RM_MD5_ROUND_CREASE 0.4f        /* the cosine of the crease angle, 66 degrees */
