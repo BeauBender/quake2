@@ -42,7 +42,7 @@ are read from `vidrules.c` (`VidRules_GfxLook`, `VidRules_GfxTime`).
   preset: that look is too slow. Else it was not timed. A round with no reading at all counts for nothing, not even as "too slow".
 - **The way back is counted in.** A light other than the player's needs a restart of the renderer at the end, and a demo loop loads its level again.
   The time that these took is kept free of the 40 seconds. A load or a frame that is on cannot be cut, so the end can come later by one frame, or
-  by a first load that alone is longer than what is left.
+  by a first load that alone is longer than what is left. Then the way back comes on top.
 - **The settings are lent once and stay lent until the end.** Between two rounds only what differs goes back and is lent anew, in one go. So
   `config.cfg` has the player's own at every moment, and one that they change meanwhile waits for the end.
 - **All times are of one size of the output**: that of the first frame that counts, so a change while the first level loads ends nothing. Where the size
@@ -120,7 +120,7 @@ of the M6's, so a new number in the table does not make them wrong. At another s
 | Ray traced read at 28, 28.48, 28.5, 30 and 33 ms: the first two are given to Quality; the same at half the pixels, for the preset in use, and what is saved | `gfxrounds_ray_traced_counts_as_longer_than_it_was_read` |
 | Any of five looks that cannot be timed | `gfxrounds_a_look_that_cannot_be_timed_is_passed_over` |
 | Broken texts, and a good one with each character changed to each other one | `gfxrounds_a_broken_text_is_none` |
-| `optimize speed` with a turned clock and a stand-in for the demo: 420 cases of frames of 0.1 ms to 2 s, loads of 0 to 45 s and restarts of 0 to 3 s, from a game and from the demo loop: at most four rounds, and 40 seconds with the way back, or one load and one frame more | `optimize_speed_is_bounded_by_the_clock` |
+| `optimize speed` with a turned clock and a stand-in for the demo: 420 cases of frames of 0.1 ms to 2 s, loads of 0 to 45 s and restarts of 0 to 3 s, from a game and from the demo loop: at most four rounds. With loads of 12 s and less all of it, the way back too, is over in 40 seconds and one frame. With 31 s and more there is one round, and the way back comes on top: 70 s at most in these cases, where Ray traced was in use and the demo loop had to load its level again | `optimize_speed_is_bounded_by_the_clock` |
 | A stop in a load, in the warm-up, in a round, between two rounds and in the restart for Ray traced, in each of the four rounds, wherever it can happen, in eight ways (Escape, `optimize cancel`, a disconnect, another map, a typed `vid_restart`, a server's text, `timedemo 0`, the program's end): the rounds that are over are saved, the settings are the player's | `optimize_speed_stopped_at_each_point` |
 | A stop while the renderer restarts on the way back | `optimize_speed_on_the_way_back` |
 | Another width or height of the frame in a load, in the warm-up, in a round, between two rounds and in the restart for Ray traced, in each of the four rounds where it can happen: no time under a size that is not its own, and no change of the preset | `optimize_speed_the_size_of_the_frame_changes` |
