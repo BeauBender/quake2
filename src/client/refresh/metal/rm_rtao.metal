@@ -494,6 +494,51 @@ rm_rtao_upsample(depth2d<float, access::read> depth [[texture(0)]],
 	rm_rtao_count_fallbacks(counts, fell);
 }
 
+/* TASK417: a traced pixel's surface for the history (mtl_rtup_surface), from its material id and the stored normal */
+static uint
+rm_rtao_surface(uint m, float4 nn)
+{
+	return mtl_rtup_surface(m, nn.x, nn.y, nn.z);
+}
+
+/*
+ * TASK417: the history's AO at the traced size, between the four traced
+ * pixels about the point b names: those of the w x hh history that hold
+ * the surface m with a sample, at a distance RT7's test keeps for dist
+ * and move, by their weights over the sum of these. own, the nearest
+ * pixel's, where b is off or none of the four is kept.
+ */
+static float
+rm_rtao_hist_lo(texture2d<float, access::read> hist_in, mtl_rtup_hist_t b, uint w, uint hh, uint m, float dist,
+		float move, float own)
+{
+	float sum = 0.0f, wsum = 0.0f;
+
+	if (!b.on)
+	{
+		return own;
+	}
+
+	for (int i = 0; i < 4; i++)
+	{
+		const int qx = b.x + (i & 1), qy = b.y + ((i >> 1) & 1);
+		const float wq = mtl_rtup_hist_w(b, i);
+
+		if ((qx >= 0) && (qy >= 0) && (qx < (int)w) && (qy < (int)hh) && (wq > 0.0f))
+		{
+			const float4 hq = hist_in.read(uint2((uint)qx, (uint)qy));
+
+			if (((uint)hq.z == m) && mtl_rtt_atleast1(hq.w) && mtl_rtt_depth_ok(dist, hq.y, move))
+			{
+				sum += wq * hq.x;
+				wsum += wq;
+			}
+		}
+	}
+
+	return (wsum > 0.0f) ? sum / wsum : own;
+}
+
 /*
  * RT7's temporal accumulation of the AO (TASK59 slice 1), after the trace
  * in the same encoder, only while r_rt_temporal is above 0: each pixel's
@@ -517,6 +562,7 @@ rm_rtao_upsample(depth2d<float, access::read> depth [[texture(0)]],
  */
 kernel void
 rm_rtao_temporal(depth2d<float, access::read> depth [[texture(0)]],
+		texture2d<float, access::read> normal [[texture(1)]],
 		texture2d<uint, access::read> mat [[texture(2)]],
 		texture2d<float, access::read> light [[texture(3)]],
 		texture2d<float, access::read> ao_in [[texture(4)]],
@@ -540,19 +586,25 @@ rm_rtao_temporal(depth2d<float, access::read> depth [[texture(0)]],
 	{
 		const bool lo = v.div > 1u;
 		const uint2 sp = uint2(mtl_rtao_lo_src(px.x, v.div, depth.get_width()), mtl_rtao_lo_src(px.y, v.div, depth.get_height()));
-		const uint m = mat.read(sp).r;
+		const uint m = lo ? rm_rtao_surface(mat.read(sp).r, normal.read(sp)) : mat.read(sp).r;
 		const float d = depth.read(sp);
 		const float a = ao_in.read(px).r;
 		const float2 mv = motion.read(sp).xy;
 		const mtl_rtt_px_t r = lo ? mtl_rtup_reproject(px.x, px.y, mv.x, mv.y, v.div, w, hh) :
 			mtl_rtt_reproject(px.x, px.y, mv.x, mv.y, w, hh);
-		const float4 h = r.ok ? hist_in.read(uint2(r.x, r.y)) : float4(0.0f);
+		float4 h = r.ok ? hist_in.read(uint2(r.x, r.y)) : float4(0.0f);
 		const uint hm = (uint)h.z;
 		float dist = 0.0f;
 
 		if (mtl_rtp_below1(d))
 		{
 			dist = distance(rm_rtao_position(v, sp, d), v.eye.xyz);
+		}
+
+		/* at the traced size the AO of the history is taken between four traced pixels (mtl_rtup_hist) */
+		if (lo && r.ok)
+		{
+			h.x = rm_rtao_hist_lo(hist_in, mtl_rtup_hist(px.x, px.y, mv.x, mv.y, v.div), w, hh, m, dist, t.move, h.x);
 		}
 
 		{

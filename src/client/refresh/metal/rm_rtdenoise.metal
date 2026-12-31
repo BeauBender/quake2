@@ -179,7 +179,8 @@ rm_rtao_denoise_lo(texture2d<float, access::read> normal [[texture(1)]],
 		const int rad = (lo.radius < (uint)MTL_RTD_RADIUS) ? (int)lo.radius : MTL_RTD_RADIUS;
 		float ao = hc.x;
 
-		if (((uint)hc.z == MTL_GB_MAT_WORLD) && mtl_rtd_counted(hc.w) &&
+		/* the history holds the surface here (mtl_rtup_surface): its low 8 bits are the material */
+		if ((((uint)hc.z & 255u) == MTL_GB_MAT_WORLD) && mtl_rtd_counted(hc.w) &&
 			mtl_rtp_above_half(normal.read(rm_rtd_src(normal, px, lo.div)).a))
 		{
 			ao = rm_rtd_filter(normal, hist, px, w, hh, hc, lo.div, rad);

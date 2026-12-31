@@ -568,9 +568,159 @@ test_light(void)
 	CHECK((l.vis == 0.375f) && !l.fallback);
 }
 
+/*
+ * TASK417: the history between four traced pixels. The place and the
+ * weights; the nearest pixel alone for a view that stands still; and why:
+ * an edge that moves 0.3 traced pixels a view, accumulated for 60 views
+ * from the nearest pixel, stands 2 traced pixels and more behind the
+ * picture, and less than 1/2 when it is taken between two.
+ */
+static void
+test_hist(void)
+{
+	mtl_rtup_hist_t b;
+	mtl_rtt_px_t r;
+	float sum;
+	int i, pass, frame, x;
+
+	b = mtl_rtup_hist(5, 7, 0.0f, 0.0f, 2u);
+	CHECK(!b.on && (b.x == 5) && (b.y == 7) && (b.fx == 0.0f) && (b.fy == 0.0f));
+	b = mtl_rtup_hist(5, 7, 0.1f, -0.1f, 2u);                 /* 0.05 traced pixels: still the pixel's own */
+	CHECK(!b.on);
+	b = mtl_rtup_hist(5, 7, 4.0f, -2.0f, 2u);                 /* whole traced pixels: the pixel there alone */
+	CHECK(!b.on && (b.x == 7) && (b.y == 6));
+	r = mtl_rtup_reproject(5, 7, 4.0f, -2.0f, 2u, 16, 16);
+	CHECK(r.ok && ((int)r.x == b.x) && ((int)r.y == b.y));
+	b = mtl_rtup_hist(5, 7, 1.0f, 0.0f, 2u);                  /* half a traced pixel to the right */
+	CHECK(b.on && (b.x == 5) && (b.y == 7) && (b.fx == 0.5f) && (b.fy == 0.0f));
+	CHECK((mtl_rtup_hist_w(b, 0) == 0.5f) && (mtl_rtup_hist_w(b, 1) == 0.5f) && (mtl_rtup_hist_w(b, 2) == 0.0f) &&
+		(mtl_rtup_hist_w(b, 3) == 0.0f));
+	b = mtl_rtup_hist(5, 7, -0.5f, 1.5f, 2u);                 /* a quarter left, three quarters down */
+	CHECK(b.on && (b.x == 4) && (b.y == 7) && (b.fx == 0.75f) && (b.fy == 0.75f));
+	sum = 0.0f;
+
+	for (i = 0; i < 4; i++)
+	{
+		sum += mtl_rtup_hist_w(b, i);
+	}
+
+	CHECK(near(sum, 1.0f));
+	CHECK(mtl_rtup_hist_w(b, 3) == 0.5625f);
+	b = mtl_rtup_hist(5, 7, 1.0f, 0.0f, 1u);                  /* divisor 1: a whole pixel */
+	CHECK(!b.on && (b.x == 6));
+	b = mtl_rtup_hist(0, 0, -3.0f, 0.0f, 3u);                 /* off the left side: the taps' own range test refuses it */
+	CHECK(!b.on && (b.x == -1));
+	CHECK(!mtl_rtup_hist(5, 7, NAN, 0.0f, 2u).on);
+	CHECK(!mtl_rtup_hist(5, 7, 0.0f, INFINITY, 2u).on);
+	CHECK(!mtl_rtup_hist(5, 7, 1.0e30f, 0.0f, 2u).on);
+
+	/* the tap with the most weight is RT7's nearest pixel */
+	for (i = 0; i < 400; i++)
+	{
+		const float mx = (float)((i * 37) % 101) * 0.13f - 6.0f, my = (float)((i * 53) % 89) * 0.17f - 7.0f;
+		int best = 0, k;
+
+		b = mtl_rtup_hist(20, 20, mx, my, 2u);
+		r = mtl_rtup_reproject(20, 20, mx, my, 2u, 64, 64);
+
+		/* halfway between two pixels neither is the nearer */
+		if ((fabsf(b.fx - 0.5f) < 1.0e-3f) || (fabsf(b.fy - 0.5f) < 1.0e-3f))
+		{
+			continue;
+		}
+
+		for (k = 1; k < 4; k++)
+		{
+			if (mtl_rtup_hist_w(b, k) > mtl_rtup_hist_w(b, best))
+			{
+				best = k;
+			}
+		}
+
+		CHECK(r.ok && ((int)r.x == b.x + (best & 1)) && ((int)r.y == b.y + ((best >> 1) & 1)));
+	}
+
+	/* the edge: 1 left of it and 0 right, moving right 0.3 traced pixels a view; pass 0 the nearest, pass 1 between */
+	for (pass = 0; pass < 2; pass++)
+	{
+		float hist[64], next[64], edge = 20.0f, at = 0.0f;
+
+		for (x = 0; x < 64; x++)
+		{
+			hist[x] = ((float)x + 0.5f < edge) ? 1.0f : 0.0f;
+		}
+
+		for (frame = 0; frame < 60; frame++)
+		{
+			edge += 0.3f;
+
+			for (x = 0; x < 64; x++)
+			{
+				const float cur = ((float)x + 0.5f < edge) ? 1.0f : 0.0f;
+				float h;
+
+				/* where the pixel was: 0.3 to the left, 0.6 render pixels at divisor 2 */
+				b = mtl_rtup_hist((unsigned)x, 0, -0.6f, 0.0f, 2u);
+				r = mtl_rtup_reproject((unsigned)x, 0, -0.6f, 0.0f, 2u, 64, 1);
+				h = r.ok ? hist[r.x] : cur;
+
+				if (pass && b.on && (b.x >= 0) && (b.x + 1 < 64))
+				{
+					h = mtl_rtup_hist_w(b, 0) * hist[b.x] + mtl_rtup_hist_w(b, 1) * hist[b.x + 1];
+				}
+
+				next[x] = 0.9f * h + 0.1f * cur;
+			}
+
+			memcpy(hist, next, sizeof(hist));
+		}
+
+		/* where the accumulated edge stands: the sum of the row is the place of a step from 1 to 0 */
+		for (x = 0; x < 64; x++)
+		{
+			at += hist[x];
+		}
+
+		CHECK(pass ? (edge - at < 0.5f) : (edge - at > 2.0f));
+		CHECK(edge - at > -0.5f);
+		printf("rm_rtup_test: an edge at 0.3 traced pixels a view, 60 views, the history %s: %.2f traced pixels behind\n",
+				pass ? "between two pixels" : "from the nearest pixel", (double)(edge - at));
+	}
+}
+
+/*
+ * TASK417: the surface the history keeps. The material comes back; two
+ * normals of one material differ; a float holds every value.
+ */
+static void
+test_surface(void)
+{
+	const unsigned wall = mtl_rtup_surface(1u, 1.0f, 0.5f, 0.5f), side = mtl_rtup_surface(1u, 0.5f, 1.0f, 0.5f);
+	const unsigned most = mtl_rtup_surface(255u, 1.0f, 1.0f, 1.0f);
+
+	CHECK(wall != side);
+	CHECK((mtl_rtup_surface_mat(wall) == 1u) && (mtl_rtup_surface_mat(side) == 1u) && (mtl_rtup_surface_mat(most) == 255u));
+	CHECK(mtl_rtup_surface(1u, 1.0f, 0.5f, 0.5f) == wall);
+	CHECK(mtl_rtup_surface(2u, 1.0f, 0.5f, 0.5f) != wall);
+	CHECK(mtl_rtup_surface(0u, 0.0f, 0.0f, 0.0f) == 0u);
+	CHECK(most == 0x7fffffu);
+	CHECK((unsigned)(float)most == most);
+	CHECK((unsigned)(float)wall == wall);
+	CHECK(mtl_rtup_surface(1u, NAN, 2.0f, -1.0f) == (1u | (31u << 13)));
+	CHECK(mtl_rtup_surface(0x101u, 0.0f, 0.0f, 0.0f) == 1u);
+
+	/* the layout that tests/metal/rm_rtdenoise_test.c writes out: 8 bits, then 5 a part, the first part lowest */
+	CHECK(mtl_rtup_surface(1u, 16.0f / 31.0f, 16.0f / 31.0f, 1.0f) == (1u | (16u << 8) | (16u << 13) | (31u << 18)));
+
+	/* a step of the stored normal that the G-buffer can hold apart, 1/16, is another surface */
+	CHECK(mtl_rtup_surface(1u, 0.5f, 0.5f, 0.5f) != mtl_rtup_surface(1u, 0.5625f, 0.5f, 0.5f));
+}
+
 int
 main(void)
 {
+	test_hist();
+	test_surface();
 	test_div();
 	test_identity();
 	test_depth();
