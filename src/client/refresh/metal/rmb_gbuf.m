@@ -998,6 +998,8 @@ rmb_gbuf_resolve(const rm_gb_resolve_t *r)
 static double fgd_time;
 static float fgd_world[16], fgd_proj[16], fgd_jit[2];
 
+void rmb_fg_dump_meta(double time, const float *world, const float *proj, float jx, float jy);
+
 void
 rmb_fg_dump_meta(double time, const float *world, const float *proj, float jx, float jy)
 {
