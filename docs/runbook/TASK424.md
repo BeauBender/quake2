@@ -231,9 +231,9 @@ with the railgun up). What is different:
   it changes (1.1 % of its skin is marked).
 - **The gladiator, dark**: the ring of its lens and the strip beside it shine red-orange; the body stays dark.
 - **The BFG in the hand**: the cell at its side goes from a dull to a bright blue-green and the row of lights on top
-  turns white. **The railgun**: the whole coil glows orange; with it the picture has 63520 pixels changed, a twentieth
-  of the frame, and it is by far the brightest thing in a dark room. **The blaster**: its red cell. **The
-  hyperblaster** changes least.
+  turns white. **The railgun**: the whole coil glows orange; with it the picture has 63520 pixels changed, 7 % of
+  the frame, and it is by far the brightest thing in a dark room. **The blaster**: its red cell. With **the
+  hyperblaster** up about as few pixels change as with the blaster.
 - **Items on the floor**: the cross of the health box turns green, the cells of the ammunition box yellow-green.
 - **In bright light**: the same parts are brighter than before (the lens, the lamp, the cells, the ammunition box),
   since the glow is added to a model that is lit already. Nothing looks burnt out in the window; the largest rise of
