@@ -16,7 +16,11 @@ value. Measured on an M6 at 2560x1440 for a 5120x2880 display, demo1, the step t
 | the lights by cell | 75.0 ms | 58.4 ms | 5.7 ms | 1 |
 | and the candidates kept in place | 40.7 ms | 26.9 ms | 2.8 ms | 3 |
 
-The values are means over the demo's frames. With 665 more lights that reach nothing the trace took 117.3 ms before and
+Without the step timer, the card's case (`scripts/bench/cases/preset-5k-raytraced-0.5.case`, three runs each, the same
+evening): 9.5 frames a second at 40975c151 (9.4 to 9.5), 25.1 with both changes (25.1 in each run), which is 105 and
+39.8 ms a frame.
+
+The values of the table are means over the demo's frames. With 665 more lights that reach nothing the trace took 117.3 ms before and
 takes 26.8 ms now (one run), against 26.9 to 27.0 without them.
 
 Where the time went was found with two kernels that draw a wrong picture, at 2560x1440 with no ray
@@ -52,7 +56,8 @@ lights of the buffer change only at a map's load; dynamic lights and lightstyles
 
 - A first shadow ray that takes any hit, before the ray that takes the nearest: 26.1 ms against 26.9 to 27.0 (one run),
   and it is not the same picture where an opaque face lies within 0.01 units behind a water or translucent face.
-- The sky ray and the bounce ray together cost 3.2 ms of the trace (`r_rt_direct_sky 0`, `r_rt_direct_bounce 0`, one
+- Cells of 32 units in place of 64: the trace 26.8 ms against 26.9 to 27.0 (one run). Left at 64.
+- The sky ray and the bounce ray together cost 3.1 ms of the trace (`r_rt_direct_sky 0`, `r_rt_direct_bounce 0`, one
   run). Leaving out a sky ray where no sky can be seen needs to know that, and the map's visibility data does not say it
   for a ray that passes water and translucent faces by their surface flags. Not done.
 
