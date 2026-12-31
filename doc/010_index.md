@@ -79,8 +79,9 @@ Stock, keeps the original light; every other look below is optional.
   four effects above; or "all light", which replaces the lightmap with
   direct light from the map's lights, sky light, the sun and one bounce of
   indirect light, one ray each. "all light" needs a GPU with the MetalFX
-  temporal scaler. The console has a fourth look, Retro, a 16-bit 3dfx
-  Voodoo-class picture that needs no ray tracing; the menu does not offer it.
+  temporal scaler. The step before "off" is "Retro", the 16-bit picture of a
+  3dfx Voodoo-class card, which needs no ray tracing and can be chosen on
+  every device.
   See `r_presentation` in [040_cvarlist.md](040_cvarlist.md).
 * **MetalFX upscaling and denoising.** `r_metalfx 1` is the spatial
   scaler, `2` the temporal scaler and `3` the temporal denoised scaler;

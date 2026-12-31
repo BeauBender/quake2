@@ -467,8 +467,9 @@ the video menu, or with `r_presentation 2` and `vid_restart` at the console.
   too, brighter than in the other looks.
 * In a window of more than 480 lines the 3D view is drawn at 480 lines and
   enlarged. Text and the status bar are not.
-* Ray tracing, MetalFX, HDR and the newer effects are off while it is on. The
-  menus show them grey, and your settings for them are kept.
+* Ray tracing, MetalFX, HDR and the newer effects are off while it is on. Those
+  that have a row in the menus are grey there, and your settings for all of them
+  are kept.
 * A graphics preset ends it. "go back to" brings it back.
 * `r_retro_filter` sets the smoothing: `1` is that of a Voodoo3, `2` that of a
   Voodoo2, `0` is none. `r_retro_gamma` sets the brightness: `2` is that of

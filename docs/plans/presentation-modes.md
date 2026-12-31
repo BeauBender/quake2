@@ -114,8 +114,8 @@ ask the same rule, so a preset never sets a
 mode the item would refuse: it is stock there (TASK193).
 
 The effect items already in the menu (`r_rt_ao_scale` and the others) stay
-shown; while a mode overrides one, it is greyed with "set by the
-presentation" and shows the value in use.
+shown; while a mode overrides one, it is greyed with a reason (under Retro
+"Retro does this itself") and shows the value in use.
 
 ## 3. Hardware classes
 
@@ -339,8 +339,10 @@ visible rather than how it looks (INFORM P7).
 
 ### 5.3 What is cheap enough for every Apple GPU
 
-All of it. The post-process is a few arithmetic operations and one or two
-texture reads a pixel. *Estimate*: under 0.5 ms at 5120 x 2880 on the M6
+All of it. The post-process is a few arithmetic operations and a few
+texture reads a pixel, at the end of the view and, since TASK186, once more at
+the end of the frame. *Estimate*, made for the view's pass alone and before the
+board's filter was on by default: under 0.5 ms at 5120 x 2880 on the M6
 (basis: the stock 3D drawing, which does far more a pixel, takes 1.09 ms at
 that size, TASK54); proportionally less at an iPhone 11's 1.48 megapixels.
 The 480-line 3D view rasterizes about 0.31 megapixels at 4:3 against 14.7 at

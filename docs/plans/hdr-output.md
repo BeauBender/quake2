@@ -105,9 +105,10 @@ What stays stock:
   (`rmb_device.m`, `header/rmb.h`), made `BGRA8Unorm` and dropped only on a
   size change.
 - The Retro pass (TASK184) runs at the end of `RI_RenderFrame`, on the view's
-  rectangle of the frame target, before the 2D draws: RGB565 with a dither,
-  the output filter of a board (`r_retro_filter`, on by default), and a curve
-  of `r_retro_gamma` and `vid_gamma` (TASK186).
+  rectangle of the frame target, before the 2D draws: RGB565 with a dither and
+  the output filter of a board (`r_retro_filter`, on by default). Since TASK186
+  the 2D layer goes through both too, and the curve of `r_retro_gamma` and
+  `vid_gamma` is over the whole frame, in one more pass at its end.
 - The 2D layer (HUD, console, menus, cinematics) is drawn after the 3D view
   into the same target, by `rmb_draw_2d`, with saturated outputs.
 
@@ -293,7 +294,7 @@ HD4's figures.
   format follows the frame target, float16 under `r_hdr 1`, so the
   denoised radiance is not clipped. Same verification as the temporal
   scaler.
-- **Retro** (`r_presentation 2`): the 3D view is quantized to RGB565, an
+- **Retro** (`r_presentation 2`): the frame is quantized to RGB565, an
   SDR look by definition. Under Retro, `r_hdr` is greyed with "Retro is a
   16-bit SDR look" and the renderer runs the stock formats (call H5). The
   presentation overlay of TASK183 carries this, so no cvar is written.
