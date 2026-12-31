@@ -412,10 +412,29 @@ GfxRounds_Add(gfxtimes_t *t, int look, int hdr, double ms)
 	return 1;
 }
 
+/* a look that both have takes clearly longer now, so the earlier times are those of a cooler device, say, and none of them
+   stands. HDR only adds: a time without it speaks against an earlier one with it too */
+static int
+Slower(const gfxtimes_t *now, const gfxtimes_t *kept)
+{
+	for (int i = 0; i < now->n * kept->n; i++)
+	{
+		const gfxtime_t *n = &now->t[i / kept->n], *e = &kept->t[i % kept->n];
+
+		if (n->look == e->look && n->hdr <= e->hdr && e->ms > 0.0 && n->ms > e->ms * GFXROUNDS_SLOWER)
+		{
+			return 1;
+		}
+	}
+	return 0;
+}
+
 void
 GfxRounds_Keep(gfxtimes_t *now, const gfxtimes_t *kept)
 {
-	for (int i = 0; now->w == kept->w && now->h == kept->h && i < kept->n; i++)
+	const int stand = now->w == kept->w && now->h == kept->h && !Slower(now, kept);
+
+	for (int i = 0; stand && i < kept->n; i++)
 	{
 		const gfxtime_t *e = &kept->t[i], *had = Find(now, e->look, e->hdr);
 

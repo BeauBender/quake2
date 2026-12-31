@@ -40,6 +40,10 @@
    none: there the round reads 1.6 to 4.4 % more than the whole demo (docs/runbook/TASK411.md) */
 #define GFXROUNDS_TRACED_LATER 1.17
 
+/* a look takes clearly longer than in an earlier measurement where it takes more than so many times as long: then the device is
+   a slower one than it was, a warm one say. The M6 had the same look within 1.1 % in three runs (docs/runbook/TASK411.md) */
+#define GFXROUNDS_SLOWER 1.05
+
 #define GFXTIMES_MAX 8          /* the times that are kept: those of two measurements */
 #define GFXTIMES_LONGEST 10000  /* ms: no frame that is timed takes longer */
 #define GFXTIMES_LEN 384        /* the text of GFXTIMES_MAX times and the name of a GPU */
@@ -131,7 +135,8 @@ void GfxRounds_Warm(gfxtimes_t *t, const char *gpu);
 int GfxRounds_Add(gfxtimes_t *t, int look, int hdr, double ms);
 
 /* a measurement that was stopped: the times that kept has and now does not are put into now, where the output is the
-   same, as long as there is room */
+   same, as long as there is room. None of them where a look that both have takes more than GFXROUNDS_SLOWER times as long
+   now: they are too fast then. The other way round they stay, for they are on the safe side */
 void GfxRounds_Keep(gfxtimes_t *now, const gfxtimes_t *kept);
 
 /*

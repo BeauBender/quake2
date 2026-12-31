@@ -767,6 +767,82 @@ TEST(gfxrounds_a_stopped_one_keeps_the_earlier_times)
 	T_CHECK(!Round(&g));
 }
 
+/* which earlier times stand: all of them, or none where a look that both have takes clearly longer now, in the same way or
+   without the HDR that it had then. With HDR where it had none it says nothing, and faster is no reason */
+TEST(gfxrounds_an_earlier_time_stands_only_for_the_same_device)
+{
+	static const struct { double t[3][3]; int n; } rows[] = {
+		{ { { E_HALF, 0, 16.1 }, { -1 } }, 4 }, { { { E_HALF, 0, 16.2 }, { -1 } }, 1 }, { { { E_HALF, 0, 38.5 }, { -1 } }, 1 },
+		{ { { E_HALF, 0, 7 }, { -1 } }, 4 }, { { { E_HALF, 0, 15.4 }, { E_FULL, 1, 33 }, { -1 } }, 4 },
+		{ { { E_HALF, 0, 15.4 }, { E_FULL, 1, 33.1 }, { -1 } }, 2 }, { { { E_HALF, 0, 15.4 }, { E_FULL, 0, 33.1 }, { -1 } }, 2 },
+		{ { { E_HALF, 0, 15.4 }, { E_FULL, 0, 33 }, { -1 } }, 5 }, { { { E_HALF, 0, 15.4 }, { E_23, 1, 24 }, { -1 } }, 5 },
+		{ { { E_HALF, 1, 38.5 }, { -1 } }, 5 }, { { { E_34, 0, 99 }, { -1 } }, 5 } };
+	const gfxtimes_t before = Given(5120, 2880, (const double[][3]){ { E_HALF, 0, 15.4 }, { E_FULL, 1, 31.5 }, { E_23, 0, 21.7 },
+		{ R_HALF, 0, 104 }, { -1 } });
+
+	for (int i = 0; i < (int)(sizeof(rows) / sizeof(rows[0])); i++)
+	{
+		const gfxtimes_t given = Given(5120, 2880, rows[i].t);
+		gfxtimes_t now = given;
+
+		GfxRounds_Keep(&now, &before);
+		if (now.n != rows[i].n || memcmp(now.t, given.t, given.n * sizeof(given.t[0])))
+		{
+			t_fail(__FILE__, __LINE__, "row %d: %d times, want %d", i, now.n, rows[i].n);
+		}
+	}
+}
+
+/* a second measurement after a whole one, on a device that is slower by then, a warm one say, or faster, stopped after each
+   round. A slower one goes by the new times alone, so no preset is too heavy for it as it is now, unless the row of its chip
+   says otherwise, and up to 5 % too heavy where it is slower by no more than that. A faster one has every look of before still */
+TEST(gfxrounds_a_stop_on_a_device_that_became_slower)
+{
+	static const double takes[] = { 0.5, 0.9, 1, 1.04, 1.06, 1.1, 1.25, 1.5, 2, 3 };
+	int stops = 0;
+
+	for (int n = 0; n < (int)(sizeof(takes) / sizeof(takes[0])) * DEVICES * 2 * 2; n++)
+	{
+		const device_t *d = &devices[n % DEVICES];
+		const char *gpu = n / DEVICES % 2 ? d->gpu : UNKNOWN_GPU;
+		const int hdr = n / DEVICES / 2 % 2, fails = t_failures();
+		const double more = takes[n / DEVICES / 4];
+		play_t was, now;
+
+		Start(&was, gpu, d->w, d->h, ALL_RUN, hdr, VIDGFX_CUSTOM, -1);
+		now = was;
+		Times(&was, d, 1);
+		Times(&now, d, more);
+		while (Round(&was))
+		{
+		}
+		while (Round(&now))
+		{
+			play_t both = now;
+
+			GfxRounds_Keep(&both.t, &was.t);
+			if (gpu != d->gpu)
+			{
+				Stop(&both, (more > 1.05) ? 1 : 1.05);
+			}
+			for (int q = 0; more > 1.05 && q < VIDGFX_COUNT; q++)
+			{
+				T_EQ_INT(GfxRounds_Look(&both.in, &both.t, q), GfxRounds_Look(&now.in, &now.t, q));
+			}
+			for (int i = 0; more < 1 && i < was.t.n; i++)
+			{
+				T_CHECK(WasRead(&both, was.t.t[i].look, was.t.t[i].hdr) > 0);
+			}
+			stops++;
+		}
+		if (t_failures() != fails)
+		{
+			printf("  %s, %.2f times as long, hdr %d\n", gpu, more, hdr);
+		}
+	}
+	T_CHECK(stops > 300);
+}
+
 TEST(gfxrounds_a_time_that_is_none)
 {
 	static const double none[] = { 0, -1, NAN, INFINITY, -INFINITY, GFXTIMES_LONGEST + 0.001, DBL_MAX, 0.0004 };
