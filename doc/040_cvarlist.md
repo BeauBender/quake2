@@ -879,10 +879,13 @@ shows: "The picture beside the rows" in [`030_configuration.md`](030_configurati
   next measurement, if it is from 1/64 to 64. It reads the new value as none, and goes by the
   guess. A number without `v2`, which a still older version
   wrote, counts as none: on a small screen it was too high, and the presets
-  too heavy. On a device with an A17 Pro
-  (iPhone 15 Pro) no look counts as faster than it is on that phone when it is
-  warm, which is `0.099` of an M6, however fast it was timed. An iPad mini with
-  A17 Pro has the same limit, and was not timed. Empty (the default) until it is
+  too heavy. Where the name of the GPU starts with
+  `Apple A`, as on an iPhone and an iPad mini, each time counts 1.7 times for the
+  presets, and one of `all` 1.17 times that, for a phone gets warm and slower
+  while you play: an iPhone 15 Pro Max took 1.68 times as long for a frame after
+  twenty minutes. That was one phone and one look. The number of the version
+  before counts as 1.7 times slower there. The value itself has what was read.
+  Empty (the default) until it is
   measured; set it to `""` to go back to the guess. Saved with the
   configuration. A server's line may not set it (it is player-only, as
   `nextserver` is).

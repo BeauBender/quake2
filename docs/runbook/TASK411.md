@@ -156,9 +156,8 @@ The mean GPU time of a frame in ms, on an M6 at 5120x2880, `demo1.dm2`, HDR and 
 ## Limits
 
 - **HDR's time on the other three devices is worked out**, as the share that it added on the M6. So is that of the Ray traced looks that nobody timed.
-- **The iPhone's times are those of a cool phone.** After twenty minutes it takes 1.7 times as long ([TASK404](TASK404.md)). So a time that was read on
-  an A17 Pro counts for no less than its row says of it warm (`GfxRounds_Warm`), as before. What is saved is what was read. TASK412 is to take
-  its place.
+- **The iPhone's times are those of a cool phone.** After twenty minutes it takes 1.7 times as long ([TASK404](TASK404.md)), so each time that was read
+  on a chip of the A series counts 1.7 times ([TASK412](TASK412.md)).
 - **The 1.17 is from one GPU and one size.** Two runs on the M6 at 5120x2880 gave it, both at 1/2. Whether another GPU, or a smaller frame, has the same
   share is not known. A device that is so slow that 8 seconds are over before the 180 frames times fewer of them.
 - **No round was played on a GPU.** The machine that this was written on traces no rays, and the row is grey there.
@@ -168,4 +167,3 @@ The mean GPU time of a frame in ms, on an M6 at 5120x2880, `demo1.dm2`, HDR and 
 ## What is left
 
 - Play it once on a Mac and on a phone that trace rays: with a preset in use, and with a stop.
-- The size of a warm phone's margin (TASK412).

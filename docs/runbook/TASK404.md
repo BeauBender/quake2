@@ -28,8 +28,8 @@ measured one, so for Enhanced at 2/3 on the iPad (0.3 + 21.4 x 0.2603) / 13.9 ms
 - **iPhone: 0.099**, a little under its smallest share, and under the 0.110 that it has warm. One speed does not fit this phone: at 1/2 it has
   0.185 cool, and the larger sizes were slower than that from the start. The row is the slow side. A Ray traced look keeps 0.7: it was not timed
   warm, and 0.123 less what Enhanced at 1/2 lost (35.1 / 58.9) is 0.074.
-- **"measure speed" on an A17 Pro counts for no more than the row** (`warms`). It takes seconds, so a cool phone reads about 0.185, and Quality
-  would be Enhanced at 2/3, measured at 24.8 frames a second. A lower speed counts as it is.
+- **What "measure speed" reads on an A17 Pro is not taken as it is.** It takes seconds, so a cool phone reads about 0.185, and Quality
+  would be Enhanced at 2/3, measured at 24.8 frames a second. [TASK412](TASK412.md) has the rule, for each chip of the A series.
 - **Quality on the iPhone 15 Pro Max is Stock with HDR**, not Enhanced at 1/2 without. The preset turns HDR on, and its time is counted for every
   GPU; where it does not fit the look gives way, as at 2752x2064 on a GPU not measured (TASK374). Warm, Enhanced at 1/2 takes 28.5 ms, and HDR 7.0
   more by the table: 28 frames a second for 30. A Quality without HDR would be a rule for one phone, and it was an iPhone on which the owner missed
@@ -56,6 +56,6 @@ The expected ms are for Quality with HDR. A size in brackets is worked out: the 
 - **Other devices have the same names.** The [iPad Air with M4](https://support.apple.com/en-us/126472) has 9 GPU cores and not 10: with a tenth less
   speed Quality on the 13-inch one is about 28 frames a second. The menu says "speed measured" there too; "measure speed" replaces the row's
   number by the device's own. The [iPad mini](https://support.apple.com/en-us/121456) has the A17 Pro with 5 cores
-  and not 6, and has Stock throughout, also after "measure speed". Neither was timed.
+  and not 6, and has Stock throughout by the row. Neither was timed.
 
 Checks: `vidrules_gfx_*` in `tests/unit/test_vidrules.c`, `test_graphics_speed` for the menu, `tests/metal/rm_fx_test.c` for `r_gpu`.

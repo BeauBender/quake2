@@ -175,11 +175,15 @@ of an iPad Pro and the A17 Pro of an iPhone 15 Pro Max have
 been measured (HDR only on the M6), and for every other GPU, a plain M1,
 an M1 Pro or the M4 of a Mac too, the speed is a guess, meant to be cautious, until you
 measure your own device (below). The line says which of the two it is
-("speed guessed" or "speed measured"). The iPhone 15 Pro Max slows down as
-it gets warm. On a device with an A17 Pro the presets go by the speed that it has
-then, and what "measure speed" times can only make them lighter. A speed that an
-earlier version measured counts until you measure again, but for one from
-before `v2` ([`vid_gpu_speed`](040_cvarlist.md)), which was too high on a
+("speed guessed" or "speed measured"). A phone slows down as it gets warm,
+and "measure speed" takes seconds, so it sees a cool one. Where the name of the chip
+starts with "Apple A", as on an iPhone and an iPad mini, each time that it
+reads therefore counts 1.7 times, and the presets have a lighter picture than
+the phone could draw in its first minutes. The 1.7 comes from one phone: an
+iPhone 15 Pro Max took that much longer for a frame after twenty minutes.
+Another one may lose less, or more. The speed that is known of the A17 Pro is
+that of the warm phone already. A speed that an earlier version measured counts
+in the same way until you measure again, but for one from before `v2` ([`vid_gpu_speed`](040_cvarlist.md)), which was too high on a
 small screen. The M1 Max comes with 24 or with 32 GPU cores, and it was not recorded
 which one was measured. An iPad Air with M4 has the same GPU name as the iPad
 Pro, but one GPU core fewer. It was not timed, and its line says "speed measured"
@@ -318,10 +322,10 @@ middle, your settings are saved as they were, and so are the times.
 When the 40 seconds or the demo are over before all of it is done, that is no
 stop: the line says how many looks were timed, or what changed.
 
-A phone or a tablet is slower when it is warm, so measure
-again after you have played for a while if the frame rate has dropped; the
-newer times count. Measure at the screen or window size that you play at, and
-leave it as it is meanwhile: when the size of the picture changes, it
+Measure a phone while it is cool: its times count 1.7 times in any case, so a warm
+one gets a lighter picture than it needs. If another device gets slower while
+you play, measure it again then; the newer times count. Measure at the screen
+or window size that you play at, and leave it as it is meanwhile: when the size of the picture changes, it
 stops. What is done is kept then too, but a preset in use stays as it is.
 The same holds when the text of a server or of the demo ends it, or a restart
 of the renderer that it did not ask for.
