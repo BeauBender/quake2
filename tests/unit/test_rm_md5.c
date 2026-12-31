@@ -341,6 +341,257 @@ TEST(rm_md5_skin_file_choice)
 	T_EQ_STR(out, "");
 }
 
+/*
+ * TASK424: the 141 glow pictures the re-release has beside its MD5 skins
+ * ("<base>_glow.png" for the skin "<base>.png"): each model's directory
+ * and the skins that have one.
+ */
+static const struct
+{
+	const char *dir, *bases;
+} t_glows[] = {
+	{ "ammo/am_disr", "skin" },
+	{ "ammo/am_tesl", "skin3" },
+	{ "items/adrenal", "skin" },
+	{ "items/ammo/cells/medium", "skin" },
+	{ "items/armor/screen", "skin" },
+	{ "items/armor/shield", "skin" },
+	{ "items/goggles", "skin" },
+	{ "items/healing/large", "skin" },
+	{ "items/healing/medium", "skin" },
+	{ "items/healing/stimpack", "skin" },
+	{ "items/keys/green_key", "k_skin" },
+	{ "items/keys/key", "skin" },
+	{ "items/keys/pass", "skin" },
+	{ "items/keys/power", "skin" },
+	{ "items/keys/pyramid", "skin" },
+	{ "items/keys/red_key", "red_skin" },
+	{ "items/keys/spinner", "skin" },
+	{ "items/keys/target", "skin" },
+	{ "items/mega_h", "skin" },
+	{ "monsters/berserk", "pain skin" },
+	{ "monsters/bitch", "bi_pain bi_sk3 pain skin" },
+	{ "monsters/blackwidow", "pain skin" },
+	{ "monsters/blackwidow2", "pain skin" },
+	{ "monsters/boss1", "pain pain2 skin skin2" },
+	{ "monsters/boss2", "pain skin" },
+	{ "monsters/boss3/jorg", "pain skin" },
+	{ "monsters/boss3/rider", "pain skin" },
+	{ "monsters/brain", "pain skin" },
+	{ "monsters/carrier", "pain2 skin" },
+	{ "monsters/commandr", "skin" },
+	{ "monsters/commandr/head", "skin" },
+	{ "monsters/float", "pain skin" },
+	{ "monsters/flyer", "pain skin" },
+	{ "monsters/gekk", "gekpain1 gekpain2" },
+	{ "monsters/gladiatr", "pain pain2 skin skin2" },
+	{ "monsters/gunner", "cpain cskin pain skin" },
+	{ "monsters/hover", "pain rpain rskin skin" },
+	{ "monsters/infantry", "pain skin" },
+	{ "monsters/medic", "pain rpain rskin skin" },
+	{ "monsters/parasite", "pain skin" },
+	{ "monsters/soldier", "pain skin skin_lt skin_ltp skin_ss skin_ssp sold01 sold01_p sold02 sold02_p sold03 sold03_p" },
+	{ "monsters/stalker", "pain skin" },
+	{ "monsters/tank", "cpain cskin pain skin" },
+	{ "monsters/turret", "skin skin1 skin2" },
+	{ "monsters/turretbase", "skin" },
+	{ "objects/barrels", "skin" },
+	{ "objects/dmspot", "skin skin2 skin3" },
+	{ "objects/grenade", "skin" },
+	{ "objects/grenade3", "skin" },
+	{ "objects/pointer", "skin" },
+	{ "objects/rocket", "skin" },
+	{ "objects/trapfx", "f_skin" },
+	{ "weapons/g_beamer", "skin" },
+	{ "weapons/g_bfg", "skin" },
+	{ "weapons/g_blast", "base" },
+	{ "weapons/g_boom", "ripper" },
+	{ "weapons/g_chain", "skin" },
+	{ "weapons/g_dist", "skin" },
+	{ "weapons/g_etf_rifle", "skin" },
+	{ "weapons/g_hyperb", "skin" },
+	{ "weapons/g_launch", "skin" },
+	{ "weapons/g_machn", "skin" },
+	{ "weapons/g_nuke", "skin" },
+	{ "weapons/g_plaunch", "proxskin" },
+	{ "weapons/g_rail", "skin" },
+	{ "weapons/g_rocket", "skin" },
+	{ "weapons/g_shotg", "skin" },
+	{ "weapons/g_shotg2", "skin" },
+	{ "weapons/g_shotx", "skin" },
+	{ "weapons/g_tesla", "skin skin1 skin2 skin3" },
+	{ "weapons/g_trap", "skin_pu" },
+	{ "weapons/grapple", "skin" },
+	{ "weapons/v_beamer", "skin skin1" },
+	{ "weapons/v_bfg", "skin" },
+	{ "weapons/v_blast", "skin" },
+	{ "weapons/v_boomer", "r_skin" },
+	{ "weapons/v_dist", "skin" },
+	{ "weapons/v_etf_rifle", "skin" },
+	{ "weapons/v_handgr", "skin" },
+	{ "weapons/v_hyperb", "skin" },
+	{ "weapons/v_launch", "skin" },
+	{ "weapons/v_plaunch", "proxskin" },
+	{ "weapons/v_rail", "skin" },
+	{ "weapons/v_rocket", "skin" },
+	{ "weapons/v_shotg", "skin" },
+	{ "weapons/v_shotx", "post_drk" },
+	{ "weapons/v_trap", "t_skin2" },
+};
+
+/* the 15 that no skin of t_skins and none of the tank's four names: skins the re-release added, and two models of its own */
+static const char *const t_glow_unnamed =
+	" monsters/boss1/pain2 monsters/boss1/skin2 monsters/gladiatr/pain2 monsters/gladiatr/skin2"
+	" monsters/gunner/cpain monsters/gunner/cskin monsters/soldier/sold01 monsters/soldier/sold01_p"
+	" monsters/soldier/sold02 monsters/soldier/sold02_p monsters/soldier/sold03 monsters/soldier/sold03_p"
+	" objects/grenade3/skin objects/pointer/skin weapons/v_beamer/skin ";
+
+/* 1 when the games' models name the skin base of the model in dir (t_skins, and the tank's four) */
+static int
+t_skin_named(const char *dir, const char *base)
+{
+	char skins[128], dirs[2048];
+	char *d, *s, *dnext, *snext;
+	size_t i;
+
+	if (!strcmp(dir, "monsters/tank"))
+	{
+		return !strcmp(base, "skin") || !strcmp(base, "pain") || !strcmp(base, "cskin") || !strcmp(base, "cpain");
+	}
+
+	for (i = 0; i < sizeof(t_skins) / sizeof(t_skins[0]); i++)
+	{
+		snprintf(dirs, sizeof(dirs), "%s", t_skins[i].dirs);
+
+		for (d = strtok_r(dirs, " ", &dnext); d; d = strtok_r(NULL, " ", &dnext))
+		{
+			if (strcmp(d, dir))
+			{
+				continue;
+			}
+
+			snprintf(skins, sizeof(skins), "%s", t_skins[i].skins);
+
+			for (s = strtok_r(skins, " ", &snext); s; s = strtok_r(NULL, " ", &snext))
+			{
+				if (!strcmp(s, base))
+				{
+					return 1;
+				}
+			}
+		}
+	}
+
+	return 0;
+}
+
+/*
+ * Each of the re-release's 141 glow pictures is the one rm_md5_glow_file
+ * names for its skin's image, and is reached from a skin the games' models
+ * name (126) or is one of the 15 listed (TASK424)
+ */
+TEST(rm_md5_glow_files_of_the_game)
+{
+	char bases[256], skin[T_NAME], glow[T_NAME], want[T_NAME], md2[T_NAME], pcx[T_NAME], key[T_NAME];
+	char *b, *bnext;
+	size_t i;
+	int n = 0, named = 0, unnamed = 0;
+
+	for (i = 0; i < sizeof(t_glows) / sizeof(t_glows[0]); i++)
+	{
+		T_CHECK(strlen(t_glows[i].bases) < sizeof(bases));
+		snprintf(bases, sizeof(bases), "%s", t_glows[i].bases);
+
+		for (b = strtok_r(bases, " ", &bnext); b; b = strtok_r(NULL, " ", &bnext))
+		{
+			memset(t_has, 0, sizeof(t_has));
+			snprintf(md2, sizeof(md2), "models/%s/tris.md2", t_glows[i].dir);
+			snprintf(pcx, sizeof(pcx), "models/%s/%s.pcx", t_glows[i].dir, b);
+			snprintf(want, sizeof(want), "models/%s/md5/%s_glow.png", t_glows[i].dir, b);
+			snprintf(key, sizeof(key), " %s/%s ", t_glows[i].dir, b);
+
+			/* from the MD2's skin name to the MD5's image, and from that to its glow picture */
+			T_EQ_INT(rm_md5_skin_path(md2, pcx, ".png", skin, sizeof(skin)), 1);
+			T_EQ_INT(rm_md5_glow_file(skin, t_hasfile, glow, sizeof(glow)), 1);
+			T_EQ_STR(glow, want);
+			n++;
+
+			if (t_skin_named(t_glows[i].dir, b))
+			{
+				named++;
+				T_CHECK(!strstr(t_glow_unnamed, key));
+			}
+			else
+			{
+				unnamed++;
+				T_CHECK(strstr(t_glow_unnamed, key) != NULL);
+			}
+		}
+	}
+
+	T_EQ_INT(n, 141);
+	T_EQ_INT(named, 126);
+	T_EQ_INT(unnamed, 15);
+}
+
+TEST(rm_md5_glow_file_choice)
+{
+	char out[T_NAME], tiny[24];
+
+	/* the picture beside the skin's image, its own extension first */
+	memset(t_has, 0, sizeof(t_has));
+	T_EQ_INT(rm_md5_glow_file("models/a/md5/skin.png", t_hasfile, out, sizeof(out)), 1);
+	T_EQ_STR(out, "models/a/md5/skin_glow.png");
+	T_EQ_INT(rm_md5_glow_file("models/a/md5/skin.tga", t_hasfile, out, sizeof(out)), 1);
+	T_EQ_STR(out, "models/a/md5/skin_glow.tga");
+	t_has[0] = "models/a/md5/skin_glow.png";
+	T_EQ_INT(rm_md5_glow_file("models/a/md5/skin.tga", t_hasfile, out, sizeof(out)), 1);
+	T_EQ_STR(out, "models/a/md5/skin_glow.png");
+	t_has[0] = "models/a/md5/skin_glow.tga";
+	T_EQ_INT(rm_md5_glow_file("models/a/md5/skin.png", t_hasfile, out, sizeof(out)), 1);
+	T_EQ_STR(out, "models/a/md5/skin_glow.tga");
+	T_EQ_INT(rm_md5_glow_file("models/a/md5/v1.2.png", t_hasfile, out, sizeof(out)), 0);
+	t_has[0] = "models/a/md5/v1.2_glow.png";
+	T_EQ_INT(rm_md5_glow_file("models/a/md5/v1.2.png", t_hasfile, out, sizeof(out)), 1);
+	T_EQ_STR(out, "models/a/md5/v1.2_glow.png");
+
+	/* none there: 0 and an empty name */
+	t_has[0] = "models/a/md5/other_glow.png";
+	strcpy(out, "x");
+	T_EQ_INT(rm_md5_glow_file("models/a/md5/skin.png", t_hasfile, out, sizeof(out)), 0);
+	T_EQ_STR(out, "");
+
+	/* no extension, an empty base, no name, and a name that does not fit */
+	memset(t_has, 0, sizeof(t_has));
+	T_EQ_INT(rm_md5_glow_file("models/a.b/md5/skin", t_hasfile, out, sizeof(out)), 0);
+	T_EQ_INT(rm_md5_glow_file("models/a/md5/.png", t_hasfile, out, sizeof(out)), 0);
+	T_EQ_INT(rm_md5_glow_file("", t_hasfile, out, sizeof(out)), 0);
+	T_EQ_INT(rm_md5_glow_file("models/a/md5/skin.png", t_hasfile, tiny, sizeof(tiny)), 0);
+	T_EQ_STR(tiny, "");
+	T_EQ_INT(rm_md5_glow_file("models/a/md5/skin.png", t_hasfile, out, 27), 1);
+	T_EQ_INT(rm_md5_glow_file("models/a/md5/skin.png", t_hasfile, out, 26), 0);
+	T_EQ_INT(rm_md5_glow_file("models/a/md5/skin.png", t_hasfile, out, 0), 0);
+}
+
+/* which glow picture is drawn, and the reason when it is not, in this order */
+TEST(rm_md5_glow_why_rules)
+{
+	T_EQ_INT(rm_md5_glow_why(0, 0, 0, 0, 256, 256), RM_GLOW_NOFILE);
+	T_EQ_INT(rm_md5_glow_why(0, 1, 256, 256, 256, 256), RM_GLOW_NOFILE);
+	T_EQ_INT(rm_md5_glow_why(1, 0, 256, 256, 256, 256), RM_GLOW_DAMAGED);
+	T_EQ_INT(rm_md5_glow_why(1, 1, 256, 128, 256, 256), RM_GLOW_SIZE);
+	T_EQ_INT(rm_md5_glow_why(1, 1, 128, 256, 256, 256), RM_GLOW_SIZE);
+	T_EQ_INT(rm_md5_glow_why(1, 1, 512, 512, 256, 256), RM_GLOW_SIZE);
+	T_EQ_INT(rm_md5_glow_why(1, 1, 0, 0, 0, 0), RM_GLOW_SIZE);
+	T_EQ_INT(rm_md5_glow_why(1, 1, 256, 512, 256, 512), RM_GLOW_OK);
+	T_EQ_INT(rm_md5_glow_why(1, 1, 16384, 1, 16384, 1), RM_GLOW_OK);
+
+	T_CHECK(strcmp(rm_md5_glow_why_text(RM_GLOW_NOFILE), rm_md5_glow_why_text(RM_GLOW_DAMAGED)) != 0);
+	T_CHECK(strcmp(rm_md5_glow_why_text(RM_GLOW_SIZE), rm_md5_glow_why_text(RM_GLOW_DAMAGED)) != 0);
+	T_CHECK(strcmp(rm_md5_glow_why_text(RM_GLOW_SIZE), rm_md5_glow_why_text(RM_GLOW_NOFILE)) != 0);
+	T_EQ_STR(rm_md5_glow_why_text((rm_glow_why_t)99), "unknown");
+}
+
 TEST(rm_md5_accept_decisions)
 {
 	md5_model_t m;
