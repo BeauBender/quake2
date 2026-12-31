@@ -869,14 +869,14 @@ TEST(optimize_speed_keeps_what_was_timed_before)
 	T_EQ_INT(SpeedKept().n, 4);
 	SpeedAfter();
 
-	/* the first two rounds, a tenth slower now: the other two stay */
+	/* the first two rounds, a thirtieth slower now: the other two stay */
 	Cmd_ExecuteString("optimize speed");
 	plays = 1;
-	SpeedGo(0.9f * FOUR_ROUNDS, 8333, 2, BETWEEN);
+	SpeedGo(0.97f * FOUR_ROUNDS, 8333, 2, BETWEEN);
 	Optimize_StopSpeed();
 	T_EQ_INT(SpeedKept().n, 4);
-	T_CHECK(fabs(SpeedMs(E_HALF, 0) - SpeedTime(E_HALF, 0.9f * FOUR_ROUNDS)) < 0.05);
-	T_CHECK(fabs(SpeedMs(E_FULL, 0) - SpeedTime(E_FULL, 0.9f * FOUR_ROUNDS)) < 0.05);
+	T_CHECK(fabs(SpeedMs(E_HALF, 0) - SpeedTime(E_HALF, 0.97f * FOUR_ROUNDS)) < 0.05);
+	T_CHECK(fabs(SpeedMs(E_FULL, 0) - SpeedTime(E_FULL, 0.97f * FOUR_ROUNDS)) < 0.05);
 	T_CHECK(fabs(SpeedMs(E_34, 0) - SpeedTime(E_34, FOUR_ROUNDS)) < 0.05);
 	T_CHECK(fabs(SpeedMs(R_HALF, 0) - SpeedTime(R_HALF, FOUR_ROUNDS)) < 0.05);
 	SpeedAfter();
@@ -890,6 +890,16 @@ TEST(optimize_speed_keeps_what_was_timed_before)
 	}
 	T_EQ_INT(Optimize_SpeedLast()->timed, 0);
 	T_EQ_INT(SpeedKept().n, 4);
+	SpeedAfter();
+
+	/* a tenth slower, a warm device say: none of the older times stands, though nothing says so of the other two looks */
+	Cmd_ExecuteString("optimize speed");
+	plays = 1;
+	SpeedGo(0.9f * FOUR_ROUNDS, 8333, 2, BETWEEN);
+	Optimize_StopSpeed();
+	T_EQ_INT(SpeedKept().n, 2);
+	T_CHECK(fabs(SpeedMs(E_HALF, 0) - SpeedTime(E_HALF, 0.9f * FOUR_ROUNDS)) < 0.05);
+	T_CHECK(fabs(SpeedMs(E_FULL, 0) - SpeedTime(E_FULL, 0.9f * FOUR_ROUNDS)) < 0.05);
 	SpeedAfter();
 
 	/* one that needs two alone has two, and the times of before are gone */
@@ -1045,12 +1055,14 @@ TEST(optimize_speed_changes_the_preset_in_use)
 		T_EQ_INT(Optimize_SpeedLast()->change, rows[i].change);
 		T_EQ_INT(Optimize_SpeedLast()->preset, rows[i].change ? rows[i].preset : VIDGFX_CUSTOM);
 		T_EQ_INT(Optimize_SpeedLast()->cut, rows[i].stop != 0);
-		/* the renderer runs what is in force then: Ray traced was the last round, so a change to it asks for no restart */
+		/* the renderer runs what is in force then: where Ray traced was the last round, a change to it asks for no restart. Where
+		   it was in use, an Enhanced round has started the renderer with a light of its own (1), which no preset has */
 		{
-			const int asked = speed_restarts;
+			const int asked = speed_restarts, last = looks[plays - 1] <= R_HALF, own = rows[i].look >= 0 && rows[i].look <= R_HALF;
+			const int then = (rows[i].to < 0) ? own : rows[i].to <= R_HALF;
 
 			Cbuf_Execute();
-			T_EQ_INT(speed_restarts - asked, plays == GFXROUNDS_MOST && rows[i].to != R_HALF);
+			T_EQ_INT(speed_restarts - asked, last != then || (own && !last));
 		}
 		if (t_failures() != fails)
 		{

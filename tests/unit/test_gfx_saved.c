@@ -10814,6 +10814,7 @@ TEST(gfxtimed_quality_without_hdr_stays_without)
 		}
 		gs_leave();
 		Optimize_SetSpeedShow(NULL);
+		gs_line(false, "set r_hdr 9\n");	/* the player's again, whoever had it */
 		gs_set(false, "r_hdr", "0");
 		gs_used();
 		if (t_failures() != fails)
