@@ -4442,6 +4442,7 @@ gs_with_switches(int bits)
 	gs_restart();
 	gs_restarts = 0;
 	gs_said[0] = '\0';
+	s_light_mix = 0;	/* a mix that these lines made on the way, with a server's switches of the case before still there */
 	M_Menu_Video_f();
 	gs_menu->draw(gs_menu);
 }
@@ -4598,20 +4599,31 @@ gs_light_saved(int light, int own)
 
 /* TASK388: a server's switches, or its r_presentation, over the player's, each of the 32 sets: neither looking at the page
    nor a step of the row, either way, saves a number of the server's. The player's own mix is a step of the row from the
-   start, and comes back with "some effects" and with "all light" */
+   start, and comes back with "some effects" and with "all light". The same on a device that traces no rays (TASK186): Retro
+   and "off" are saved, a step onto what it lacks saves nothing, and the switches stay the player's at each step */
 TEST(vidapply_a_servers_switches_are_never_saved)
 {
-	static const char *const pres[] = { "set r_presentation 1\n", "set r_presentation 3\n" };
+	static const char *const pres[] = { "set r_presentation 1\n", "set r_presentation 2\n", "set r_presentation 3\n" };
 	static const int theirs[] = { 0, 0xf, 0x1f, 0x15 };
+	int retro = 0;
 
 	for (int own = 0; own < 1 << VIDRT_SWITCHES; own++)
 	{
-		for (int n = 0; n < 2 * (int)(ARRLEN(theirs) + ARRLEN(pres)); n++)
+		for (int n = 0; n < 4 * (int)(ARRLEN(theirs) + ARRLEN(pres)); n++)
 		{
-			const int way = n / 2, fails = t_failures();
+			const int way = n / 4, fails = t_failures();
+			const qboolean rays = !(n & 2);
+			const char *chosen = "0";
 			qboolean has = false;
 
 			gs_with_switches(own);
+			if (!rays)
+			{
+				gs_leave();
+				Cvar_Set("r_rt_available", "0");
+				M_Menu_Video_f();
+				gs_menu->draw(gs_menu);
+			}
 			if (way < (int)ARRLEN(theirs))
 			{
 				gs_servers_switches(theirs[way]);
@@ -4632,26 +4644,50 @@ TEST(vidapply_a_servers_switches_are_never_saved)
 			gs_menu->draw(gs_menu);
 			for (int i = 0; s_rt_list.itemnames[i]; i++)
 			{
-				has |= !strcmp(s_rt_list.itemnames[i], "some effects");
+				has |= !strncmp(s_rt_list.itemnames[i], "some effects", 12);
 			}
 			T_CHECK(has || !own || own == 0xf);
 			for (int step = 0, was; step < 4; step++)
 			{
+				int light;
+
 				was = s_light_ids[s_rt_list.curvalue];
 				gs_step("ray tracing...", (n & 1) ? 1 : -1);
-				if (s_light_ids[s_rt_list.curvalue] == was)
+				light = s_light_ids[s_rt_list.curvalue];
+				if (light == was)
 				{
 					break;	/* the list's end */
 				}
-				gs_light_saved(s_light_ids[s_rt_list.curvalue], own);
+				if (rays)
+				{
+					gs_light_saved(light, own);
+					continue;
+				}
+				if (light == VIDLIGHT_RETRO)
+				{
+					chosen = "2";
+					T_EQ_STR(gs_saved("r_presentation"), chosen);
+					retro++;
+				}
+				else if (light == VIDLIGHT_OFF)
+				{
+					chosen = "0";
+				}
+				gs_players_is("r_presentation", chosen);
+				for (int i = 0; i < VIDRT_SWITCHES; i++)
+				{
+					gs_players_is(VidRules_RTControl(i)->cvar, ((own >> i) & 1) ? "1" : "0");
+				}
 			}
 			if (t_failures() != fails)
 			{
-				printf("  own %d, the server's %d, step %s\n", own, way, (n & 1) ? "on" : "back");
+				printf("  own %d, the server's %d, step %s, rays %d\n", own, way, (n & 1) ? "on" : "back", rays);
 			}
 			gs_leave();
 		}
 	}
+	T_CHECK(retro >= 1 << VIDRT_SWITCHES);
+	Cvar_Set("r_rt_available", "1");
 	gs_teardown();
 }
 

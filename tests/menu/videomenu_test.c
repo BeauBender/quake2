@@ -1733,6 +1733,18 @@ test_ray_tracing_on_every_platform(void)
 				RTOpen("amounts...");
 				RTHas(rt_amounts, ARRLEN(rt_amounts));
 			}
+
+			/* TASK186: Retro can be chosen there, not only read: it is written, and waits for the page to be left */
+			Open("metal", modes);
+			menu = main_menu;
+			while (strcmp(Shown("ray tracing..."), "Retro") && Slide("ray tracing...", -1))
+			{
+			}
+			CHECK(!strcmp(Shown("ray tracing..."), "Retro") && !strcmp(Str("r_presentation"), "2") &&
+				!strcmp(Item("ray tracing...")->statusbar, "the renderer restarts when you leave"), "platform %d, rays %d: Retro "
+				"cannot be chosen: the row has %s, r_presentation %s, %s", p, avail, Shown("ray tracing..."), Str("r_presentation"),
+				Item("ray tracing...")->statusbar);
+			SetCv("r_presentation", "0");
 		}
 		/* a value of another platform's configuration is shown by its name */
 		if (!VidRules_Has(PLATITEM_TEMPORAL))

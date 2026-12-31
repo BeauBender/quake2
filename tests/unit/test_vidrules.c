@@ -1150,6 +1150,12 @@ TEST(vidrules_light_rules)
 	{
 		VidRules_SetPlatform((vidplat_t)p);
 		T_CHECK(VidRules_LightListed(VIDLIGHT_RETRO) && VidRules_LightListed(VIDLIGHT_OFF));
+		/* and can be chosen there, whatever the device lacks */
+		for (int n = 0; n < 2 * (VIDMFX_ALL + 1); n++)
+		{
+			T_CHECK(VidRules_LightRule(VIDLIGHT_RETRO, "metal", n & 1, n >> 1).enabled);
+			T_CHECK(VidRules_LightRule(VIDLIGHT_OFF, "metal", n & 1, n >> 1).enabled);
+		}
 	}
 	VidRules_SetPlatform(VIDPLAT_MAC);
 	T_CHECK(VidRules_LightListed(VIDLIGHT_ALL));
