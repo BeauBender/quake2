@@ -220,6 +220,55 @@ mtl_rtdir_walk(unsigned j, unsigned n, unsigned seen)
 }
 
 /*
+ * TASK419, where the walk ends before its bounds: the candidates are
+ * ranked and the walk sums MTL_RTDIR_MAX_TRACED of them at most, so with
+ * seen of them summed it can add at most the contributions of the next
+ * MTL_RTDIR_MAX_TRACED - seen candidates (rest: mtl_rtdir_keep_sum of the
+ * first MTL_RTDIR_MAX_TRACED, less each one traced, plus the next one
+ * after them for each ray that did not reach the pixel), and a shadow ray
+ * toward them can only take from that. In the light the pixel
+ * is written with, a contribution s is s x exposure steps of 1 / 255
+ * (MTL_RTDIR_UNIT, mtl_rtdir_light) before its colour, which is at most 1
+ * a channel. The walk ends when rest x exposure is at most
+ * MTL_RTDIR_REST_STEP such steps plus MTL_RTDIR_REST_SHARE of the light
+ * already found (found, the sum of the contributions whose ray reached
+ * the pixel, in the same steps), and never more than MTL_RTDIR_REST_MOST
+ * steps: no shadow ray is sent for light that is below what the picture
+ * shows beside the light that is there, and no world pixel's light is
+ * as far off as the more than 8 steps at which the pins count a pixel as
+ * different (scripts/pins/framediff.c). The same rule for the same candidates, so a
+ * pixel is the same from frame to frame. 0 for a value that is not a
+ * number: such a pixel is walked to its bounds.
+ */
+#define MTL_RTDIR_REST_STEP 2.0f
+#define MTL_RTDIR_REST_SHARE 0.1f
+#define MTL_RTDIR_REST_MOST 7.0f
+
+static inline int
+mtl_rtdir_rest_dark(float rest, float found, float exposure)
+{
+	const float most = MTL_RTDIR_REST_STEP + MTL_RTDIR_REST_SHARE * (found * exposure);
+
+	/* most <= MOST or not: a comparison with a value that is not a number is false */
+	return ((rest * exposure <= most) && (rest * exposure <= MTL_RTDIR_REST_MOST)) ? 1 : 0;
+}
+
+/* the sum of the first end of k's contributions: the most these candidates can add together */
+static inline float
+mtl_rtdir_keep_sum(MTL_RTDIR_KEEP_P k, unsigned end)
+{
+	float sum = 0.0f;
+	unsigned j;
+
+	for (j = 0; (j < end) && (j < k->n) && (j < MTL_RTDIR_MAX_RAYS); j++)
+	{
+		sum += k->s[j];
+	}
+
+	return sum;
+}
+
+/*
  * 1 for a pixel past the bound: more lights in range than its
  * MTL_RTDIR_MAX_RAYS candidates (capped, the set's), and fewer than
  * MTL_RTDIR_MAX_TRACED of these reached it (seen), so a weaker light left
