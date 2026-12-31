@@ -4298,8 +4298,8 @@ test_grid(void)
 	/*
 	 * The security review's stall: lights whose box of reach covers the whole
 	 * grid on every axis and whose sphere meets no cell of it. None is listed,
-	 * and none is tried against a cell: the build tests no more cells than
-	 * the grid has, where it tested each cell for each light in both passes.
+	 * and none is tried against a cell, where each was tried against every
+	 * cell in both passes (4.2e9 tries).
 	 */
 	{
 		static rm_rtdir_light_t e[2048];
@@ -4323,7 +4323,7 @@ test_grid(void)
 			cells = (unsigned long)g[4] * g[5] * g[6];
 			CHECK(cells > 1000000UL);
 			CHECK(words == MTL_RTDIR_GRID_HEAD + cells + 2 + 2048);
-			CHECK(rm_rtdir_grid_tested <= cells);
+			CHECK(rm_rtdir_grid_tested == 0);
 			CHECK(grid_same(e, 2048, g, words, at, 2) == 2);
 			free(g);
 		}
