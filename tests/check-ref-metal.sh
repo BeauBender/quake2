@@ -242,8 +242,11 @@
 #     the library that (b) built, disassembled: no instruction of it assumes away a NaN or an infinity.
 #     And the clamp that gives its low bound for a NaN (mtl_clamp_range) compiles to two
 #     compares and calls no function: the library's max and min are the fast ones in every math
-#     mode, and the host's give that bound too, so the host test cannot tell. Seventeen mutants,
-#     each refused by the very lines it earns.
+#     mode, and the host's give that bound too, so the host test cannot tell. And every shader,
+#     compiled to LLVM text in safe math and in the build's, holds as many tests for a NaN or an
+#     infinity in both, but for a listed set (guard_known): relaxed math folds a guard made with
+#     arithmetic, x - x == 0.0f, and marks nothing (FIX571). Eighteen mutants, each refused by
+#     the very lines it earns.
 # (o) Always: how many lines with PRINT_ALL each .c file of the renderer has (FIX558). The console
 #     draws such a line over the game; what nobody asked for is PRINT_REPORT. A new line in each
 #     file, one at a time, must be refused. One line in the place of another is not seen.
@@ -5949,9 +5952,60 @@ static int rtao_nan(float f) {\
 			bad "mtl_clamp_range counts on more than compares for a NaN"
 		fi
 		mode="$mode, mtl_clamp_range two compares"
+		# FIX571: a test for a NaN or an infinity that relaxed math folds away. x - x == 0.0f is one: the compiler may take
+		# x - x for 0 (reassoc, nsz), so the folded code carries no flag that lib_why looks for. Each shader is compiled to
+		# LLVM text in safe math, which folds nothing, and in the build's mode, and its NaN tests are counted in both: an
+		# integer test of the exponent bits (isfinite, isnan, the MTL_RTT_BITS helpers), an ordered or unordered compare,
+		# a compare of a value with itself and of x - x with 0. Fewer in the build's mode is a folded guard, but for
+		# guard_known: a test both of whose outcomes relaxed math made one value, so that nothing is left to guard.
+		#   rm_rtwdenoise, rm_rtwater_lo: mtl_rtd_rresult asks mtl_rtd_result at the strength 1, where
+		#   v + 1 * (mean - v) is the mean itself once it may be reassociated, the value that "v is not finite" returns too
+		guard_known="rm_rtwater_lo.metal 3
+rm_rtwdenoise.metal 3"
+		guard_count() { # <LLVM text>: how many NaN tests it holds
+			awk '/^define / { split("", self) }
+				/ = fsub / { a = $(NF - 1); sub(/,$/, "", a); if (a == $NF) self[$1] = 1 }
+				/ = icmp .* -?213909504[01]$/ { n++; next }
+				/ = fcmp / { a = $(NF - 1); sub(/,$/, "", a); if (/ (ord|uno) float / || (a == $NF) || (a in self)) n++ }
+				END { print n + 0 }' "$1"
+		}
+		guard_why() { # <the directory that holds the shaders and common/> <shader>...: a line per shader with a folded NaN test
+			guard_d=$1
+			shift
+			rm -rf "${mt:?}/guard"
+			mkdir "$mt/guard"
+			for f in "$@"; do
+				printf '%s\n' "safe ${f##*/}" "${mtl_math#-fmetal-math-mode=} ${f##*/}"
+			done | (cd "$guard_d" && xargs -P "$jobs" -L 1 sh -c '
+				xcrun -sdk macosx metal "-fmetal-math-mode=$2" -S -emit-llvm -I. "$3" -o "$1/$3.$2.ll" > "$1/$3.$2.out" 2>&1 || : > "$1/$3.$2.failed"' sh "$mt/guard") > "$mt/guard/xargs.out" 2>&1 ||
+				echo "mode: the shaders were not all compiled to count their NaN tests"
+			for f in "$@"; do
+				f=${f##*/}
+				set_m=${mtl_math#-fmetal-math-mode=}
+				if [ -e "$mt/guard/$f.safe.failed" ] || [ -e "$mt/guard/$f.$set_m.failed" ] || [ ! -s "$mt/guard/$f.safe.ll" ] || [ ! -s "$mt/guard/$f.$set_m.ll" ]; then
+					echo "mode: $f does not compile to LLVM text in safe and in $set_m math"
+					continue
+				fi
+				guard_s=$(guard_count "$mt/guard/$f.safe.ll")
+				guard_r=$(guard_count "$mt/guard/$f.$set_m.ll")
+				guard_k=$(printf '%s\n' "$guard_known" | awk -v f="$f" '$1 == f { print $2 }')
+				[ "$((guard_s - guard_r))" = "${guard_k:-0}" ] ||
+					echo "mode: $f holds $guard_s NaN tests in safe math and $guard_r in $set_m, $((guard_s - guard_r)) fewer, not the ${guard_k:-0} that are known"
+				guard_tests=$((guard_tests + guard_r))
+			done
+		}
+		guard_tests=0
+		# shellcheck disable=SC2046 # a word list: the shaders of the renderer
+		guard_why "$rm_dir" $(find "$rm_dir" -maxdepth 1 -name '*.metal' | sort) > "$mt/why"
+		if [ -s "$mt/why" ]; then
+			cat "$mt/why"
+			bad "a shader's test for a NaN or an infinity is folded away by the math mode: write it as mtl_rtt_finite or isfinite, not with arithmetic"
+		fi
+		[ "$guard_tests" -gt 0 ] || bad "the shaders hold no NaN test in the build's math mode, so the count reads nothing"
+		mode="$mode, $guard_tests NaN tests as many as in safe math but $(printf '%s\n' "$guard_known" | awk '{ n += $2 } END { print n + 0 }') known"
 		# the library again with one file fast: by a pragma in a header it reaches, which no command line shows, and by its option
 		if [ "$mskip" != 1 ]; then
-		mode_due=17
+		mode_due=18
 		for m in pragma option; do
 			cp "$rm_dir/rm_rtwdenoise.metal" "$mt/one.metal"
 			cp -R "$rm_dir/common" "$mt/"
@@ -5981,6 +6035,19 @@ static int rtao_nan(float f) {\
 		printf 'mode: mtl_clamp_range %s\n' "calls air.fast_fmax.f32" "calls air.fast_fmin.f32" "holds 0 float compares, not 2" > "$mt/want"
 		clamp_why "$mt" > "$mt/why"
 		mode_refused fmax
+		# the guard of the warp index written with arithmetic again (FIX571, review B1): four tests folded in the two kernels
+		rm -rf "${mt:?}/selfsub"
+		mkdir "$mt/selfsub"
+		cp -R "$rm_dir/common" "$mt/selfsub/"
+		cp "$rm_dir/rm_rtwater.metal" "$mt/selfsub/"
+		sed 's/^	if (!mtl_rtt_finite(x))$/	if (!(x - x == 0.0f))/' "$rm_dir/common/mtl_rtw_math.h" > "$mt/selfsub/common/mtl_rtw_math.h"
+		! cmp -s "$rm_dir/common/mtl_rtw_math.h" "$mt/selfsub/common/mtl_rtw_math.h" || bad "the math mode mutant (selfsub) changed nothing"
+		guard_why "$rm_dir" "$rm_dir/rm_rtwater.metal" > "$mt/why"
+		[ ! -s "$mt/why" ] || bad "the math mode mutant (selfsub) has a control that is red without it"
+		guard_s=$(guard_count "$mt/guard/rm_rtwater.metal.safe.ll")
+		echo "mode: rm_rtwater.metal holds $guard_s NaN tests in safe math and $((guard_s - 4)) in ${mtl_math#-fmetal-math-mode=}, 4 fewer, not the 0 that are known" > "$mt/want"
+		guard_why "$mt/selfsub" "$mt/selfsub/rm_rtwater.metal" > "$mt/why"
+		mode_refused selfsub
 		fi
 	fi
 	[ "$mskip" = 1 ] || [ "$mode_mut" = "$mode_due" ] || bad "the math mode check refused $mode_mut of its $mode_due mutants by their own lines"
