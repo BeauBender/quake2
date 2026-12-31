@@ -877,29 +877,19 @@ TEST(optimize_speed_error_in_a_later_play)
 	SpeedRestore();
 }
 
-/* what is saved: the looks that a measurement timed, to its end or stopped, over the earlier times of the others, which count
-   as those of a device as slow as it is now; and nothing of a round that read nothing */
-TEST(optimize_speed_keeps_what_was_timed_before)
+/* what is saved is of one measurement: one that has ended by itself takes the place of what was there, though it timed fewer looks,
+   and one that read nothing leaves that */
+TEST(optimize_speed_saves_one_measurement)
 {
+	char kept[GFXTIMES_LEN];
+
 	SpeedFresh("0", ca_active, false);
 	Cmd_ExecuteString("optimize speed");
 	SpeedGo(FOUR_ROUNDS, 8333, TO_THE_END, 0);
 	T_EQ_INT(SpeedKept().n, 4);
 	SpeedAfter();
 
-	/* the first two rounds, a thirtieth slower now: the other two follow */
-	Cmd_ExecuteString("optimize speed");
-	plays = 1;
-	SpeedGo(0.97f * FOUR_ROUNDS, 8333, 2, BETWEEN);
-	Optimize_StopSpeed();
-	T_EQ_INT(SpeedKept().n, 4);
-	T_CHECK(fabs(SpeedMs(E_HALF, 0) - SpeedTime(E_HALF, 0.97f * FOUR_ROUNDS)) < 0.05);
-	T_CHECK(fabs(SpeedMs(E_FULL, 0) - SpeedTime(E_FULL, 0.97f * FOUR_ROUNDS)) < 0.05);
-	T_CHECK(fabs(SpeedMs(E_34, 0) - SpeedTime(E_34, 0.97f * FOUR_ROUNDS)) < 0.05);
-	T_CHECK(fabs(SpeedMs(R_HALF, 0) - SpeedTime(R_HALF, 0.97f * FOUR_ROUNDS)) < 0.05);
-	SpeedAfter();
-
-	/* a round that read nothing takes no time away */
+	snprintf(kept, sizeof(kept), "%s", Cvar_VariableString(VIDGFX_SPEED_CVAR));
 	Cmd_ExecuteString("optimize speed");
 	for (int guard = 0; Optimize_Running() && guard < 200000; guard++)
 	{
@@ -907,28 +897,18 @@ TEST(optimize_speed_keeps_what_was_timed_before)
 		speed_frames = 0;
 	}
 	T_EQ_INT(Optimize_SpeedLast()->timed, 0);
-	T_EQ_INT(SpeedKept().n, 4);
+	T_EQ_INT(Optimize_SpeedLast()->before, 0);
+	T_EQ_STR(Cvar_VariableString(VIDGFX_SPEED_CVAR), kept);
 	SpeedAfter();
 
-	/* faster: what was not timed again stays as it was */
 	Cmd_ExecuteString("optimize speed");
-	plays = 1;
-	SpeedGo(FOUR_ROUNDS, 8333, 2, BETWEEN);
-	Optimize_StopSpeed();
-	T_EQ_INT(SpeedKept().n, 4);
-	T_CHECK(fabs(SpeedMs(E_FULL, 0) - SpeedTime(E_FULL, FOUR_ROUNDS)) < 0.05);
-	T_CHECK(fabs(SpeedMs(E_34, 0) - SpeedTime(E_34, 0.97f * FOUR_ROUNDS)) < 0.05);
-	SpeedAfter();
-
-	/* a whole one that needs two rounds alone, on a device that is much slower: the other two follow it as well */
-	Cmd_ExecuteString("optimize speed");
+	plays = 0;
 	SpeedGo(TWO_ROUNDS, 8333, TO_THE_END, 0);
-	T_EQ_INT(SpeedKept().n, 4);
 	T_EQ_INT(Optimize_SpeedLast()->timed, 2);
+	T_EQ_INT(Optimize_SpeedLast()->before, 0);
+	T_EQ_INT(SpeedKept().n, 2);
 	T_CHECK(fabs(SpeedMs(E_HALF, 0) - SpeedTime(E_HALF, TWO_ROUNDS)) < 0.05);
 	T_CHECK(fabs(SpeedMs(E_FULL, 0) - SpeedTime(E_FULL, TWO_ROUNDS)) < 0.05);
-	T_CHECK(fabs(SpeedMs(E_34, 0) / (SpeedTime(E_34, TWO_ROUNDS) / 0.97) - 1) < 0.002);
-	T_CHECK(fabs(SpeedMs(R_HALF, 0) / (SpeedTime(R_HALF, TWO_ROUNDS) / 0.97) - 1) < 0.002);
 	SpeedRestore();
 }
 
@@ -1061,6 +1041,8 @@ TEST(optimize_speed_changes_the_preset_in_use)
 		{ RAY_TRACED, VIDGFX_QUALITY, R_34, 0, R_HALF, -1 },
 		{ RAY_TRACED, VIDGFX_QUALITY, R_HALF, 1, -1, 0 },	/* expected to hold, and it does */
 		{ RAY_TRACED, VIDGFX_QUALITY, R_HALF, 0, -1, 0 },
+		{ 0.68f, VIDGFX_QUALITY, R_HALF, 1, E_HALF, -1 },	/* expected at 34.6 ms, 4 % too slow */
+		{ 0.68f, VIDGFX_QUALITY, R_HALF, 0, E_FULL, -1 },
 	};
 
 	for (int i = 0; i < (int)ARRLEN(rows); i++)
@@ -1160,39 +1142,79 @@ TEST(optimize_speed_a_phones_times_count_as_warm)
 	speed_gpu = SPEED_GPU;
 }
 
-/* Ray traced in use, on a device where the first look says that it takes over 90 ms, so it gets no round: an earlier time of it that
-   held keeps it, after a stop and after a whole measurement, also where the device is slower now by so little that it holds still */
-TEST(optimize_speed_an_earlier_time_keeps_ray_traced)
+/* a measurement that was stopped, in whatever way, counts where nothing is saved for this GPU at this size, or where it has timed as many
+   looks as what is saved. Else that stays, letter by letter, and so does the preset in use, here one that is too slow; as after
+   the end of the program, which changes none in either case. The device needs four rounds */
+TEST(optimize_speed_a_stop_leaves_a_longer_measurement)
 {
-	static const double slower[] = { 1, 1.05, 1.25 };	/* it counts as 30.4 ms, 31.9 and 38.0 */
+	enum { BY_KEY, BY_CANCEL, BY_SERVER, BY_SIZE, BY_QUIT, WAYS };
+	static const struct { const char *saved; int stop, counts; } rows[] = {
+		{ "v3 2622x1206 effects:0.5=1.000,effects:1=2.000 " SPEED_GPU, 1, 0 },
+		{ "v3 2622x1206 effects:0.5=1.000,effects:1=2.000 " SPEED_GPU, 2, 1 },
+		{ "v3 2622x1206 effects:0.5=1.000,effects:1=2.000 " SPEED_GPU, 3, 1 },
+		{ "v3 2622x1206 effects:0.5=1.000,effects:1=2.000,effects:1:hdr=3.000,all:0.5=9.000 " SPEED_GPU, 3, 0 },
+		{ "v3 2622x1206 effects:0.5=1.000,effects:1=2.000,effects:1:hdr=3.000 " SPEED_GPU, 3, 1 },
+		{ "v3 2622x1206 all:0.5=9.000 " SPEED_GPU, 1, 1 },
+		{ "v3 2621x1206 effects:0.5=1.000,effects:1=2.000 " SPEED_GPU, 1, 1 },	/* another size */
+		{ "v3 2622x1207 effects:0.5=1.000,effects:1=2.000 " SPEED_GPU, 1, 1 },
+		{ "v3 2622x1206 effects:0.5=1.000,effects:1=2.000 9 Apple A18", 1, 1 },	/* another GPU */
+		{ SPEED_V2, 1, 1 },	/* the version before; a broken text; nothing */
+		{ "v3 2622x1206 effects:0.5=1.000,effects:1= " SPEED_GPU, 1, 1 }, { "", 1, 1 } };
 
-	for (int i = 0; i < (int)ARRLEN(slower) * 2; i++)
+	for (int n = 0; n < (int)ARRLEN(rows) * WAYS; n++)
 	{
-		const int whole = i % 2, goes = slower[i / 2] > 1.1, to = whole ? E_FULL : E_HALF, fails = t_failures();
+		const int i = n / WAYS, way = n % WAYS, counts = rows[i].counts, fails = t_failures();
 
-		SpeedFresh("3", ca_active, false);
-		Cvar_Set(VIDGFX_SPEED_CVAR, va("v3 2622x1206 effects:0.5=%.3f,all:0.5=26.000 " SPEED_GPU,
-			SpeedTime(E_HALF, TWO_ROUNDS) / slower[i / 2]));
-		T_EQ_INT(SpeedKept().n, 2);
-		Optimize_SetPreset(InUse, Change);
-		use_preset = VIDGFX_QUALITY;
-		use_look = R_HALF;
-		use_hdr = changes = 0;
-		change_look = -1;
-		Cmd_ExecuteString("optimize speed");
-		SpeedGo(TWO_ROUNDS, 8333, whole ? TO_THE_END : 1, BETWEEN);
-		T_EQ_INT(Optimize_Running(), !whole);
-		Optimize_StopSpeed();
-		T_EQ_INT(Optimize_SpeedLast()->timed, whole ? 2 : 1);
-		T_EQ_INT(SpeedKept().n, whole ? 3 : 2);
-		T_CHECK(fabs(SpeedMs(R_HALF, 0) - 26 * slower[i / 2]) < 0.01);
-		T_EQ_INT(changes, goes);
-		T_EQ_INT(change_look, goes ? to : -1);
-		SpeedRestore();
+		SpeedWith(VIDGFX_PERFORMANCE, E_FULL, 0);	/* 9.1 ms of 8.3 */
+		Cvar_Set(VIDGFX_SPEED_CVAR, rows[i].saved);
+		SpeedGo(FOUR_ROUNDS, 8333, rows[i].stop, BETWEEN);
+		OPT_REQUIRE(Optimize_Running() && plays == rows[i].stop);
+		t_console_reset();
+		switch (way)
+		{
+			case BY_KEY:
+				Optimize_StopSpeed();
+				break;
+			case BY_CANCEL:
+				Cmd_ExecuteString("optimize cancel");
+				break;
+			case BY_SERVER:
+				Server("set r_metalfx_scale 0.34\n");
+				break;
+			case BY_SIZE:
+				viddef.width = 1311;
+				break;
+			case BY_QUIT:
+				Optimize_Shutdown(1);
+				break;
+		}
+		Optimize_TickAt(now_us);
+		T_EQ_INT(Optimize_Running(), 0);
+		if (counts)
+		{
+			T_EQ_INT(SpeedKept().n, rows[i].stop);
+			T_CHECK(fabs(SpeedMs(E_HALF, 0) - SpeedTime(E_HALF, FOUR_ROUNDS)) < 0.05);
+			T_CHECK(SpeedMs(R_HALF, 0) < 0);
+		}
+		else
+		{
+			T_EQ_STR(Cvar_VariableString(VIDGFX_SPEED_CVAR), rows[i].saved);
+			SpeedUnchanged();
+		}
+		if (way != BY_QUIT)
+		{
+			T_EQ_INT(Optimize_SpeedLast()->timed, rows[i].stop);
+			T_EQ_INT(Optimize_SpeedLast()->before, !counts);
+			T_EQ_INT(strstr(t_console(), "that measurement still counts") != NULL, !counts);
+		}
+		/* 3/4 was timed in the second round and holds; its own, the full size, in the third */
+		T_EQ_INT(changes, counts && way <= BY_CANCEL && rows[i].stop == 3);
+		T_EQ_INT(Optimize_SpeedLast()->change, (way != BY_QUIT && changes) ? -1 : 0);
 		if (t_failures() != fails)
 		{
-			printf("  %.2f times as long, whole %d\n", slower[i / 2], whole);
+			printf("  row %d, way %d\n", i, way);
 		}
+		SpeedRestore();
 	}
 }
 

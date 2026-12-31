@@ -441,7 +441,8 @@ before.
   a demo loop goes on after it. Your settings are never written while it runs: `config.cfg`
   keeps them, and they are in force again when it ends. For a Ray traced look, and when you
   run a presentation other than Stock or Enhanced, the renderer restarts before
-  and after. The menu key or `optimize cancel` stops it. The rounds that are over count then;
+  and after. The menu key or `optimize cancel` stops it. The rounds that are over count then,
+  but not where `vid_gpu_speed` has more looks for this GPU at this size;
   where there is none, as when
   it draws too few frames, an earlier `vid_gpu_speed` stays. The same holds
   when the demo cannot be started. It also holds

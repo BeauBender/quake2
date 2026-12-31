@@ -52,7 +52,7 @@ int Optimize_DemoOk(const char *demo);
  * refusal, calls the show hook on the next Optimize_Tick, never inside the
  * disconnect that ends the demo, which closes every menu.
  * Optimize_StopSpeed: 1 when one was on, which it ended: the rounds that
- * were over count.
+ * were over count, but not in place of a measurement that timed more.
  * Optimize_SpeedLast: how the last one ended.
  */
 #define OPTSPEED_WHYLEN 160
@@ -60,6 +60,7 @@ typedef struct
 {
 	int timed;                /* the looks that it timed; 0: no result, and nothing was changed */
 	int cut;                  /* it was stopped, by the player or by what went wrong; not where the time or the demo was over */
+	int before;               /* and had timed fewer looks than the one before, whose times still count: nothing was changed */
 	int preset, change;       /* the preset in use that got a better look (1) or a lighter one (-1); VIDGFX_CUSTOM, 0: none */
 	char why[OPTSPEED_WHYLEN];   /* why it ended before it was done, or timed nothing; else "" */
 } optspeed_t;

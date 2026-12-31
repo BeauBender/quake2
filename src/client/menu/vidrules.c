@@ -1622,8 +1622,9 @@ static const vidgfx_look_t gfx_looks[] = {
  * warm: 0.6 of that, what Enhanced at 1/2 kept, is 0.074, and the number is a
  * little under the share of it in 0.099.
  *
- * So the A17 Pro's two numbers are those of a warm phone, and VIDGFX_WARM is
- * not put on top of them.
+ * VIDGFX_WARM is not put on top of the A17 Pro's two numbers: its time at 1/2
+ * was taken warm, and the row is under that. The larger looks were timed cool
+ * only, and at the sizes of these devices the row gives none of them.
  *
  * The last two are guesses, meant to be cautious: a third of the M6's from
  * family 9 on, and below that as much less as the renderer's own default

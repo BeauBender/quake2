@@ -180,10 +180,11 @@ and "measure speed" takes seconds, so it sees a cool one. Where the name of the 
 starts with "Apple A", as on an iPhone and an iPad mini, each time that it
 reads therefore counts 1.7 times, and the presets have a lighter picture than
 the phone could draw in its first minutes. Every device with such a chip counts as a
-phone here, a plain iPad and an Apple TV too. The 1.7 comes from one phone: an
+phone here, a plain iPad, an Apple TV and a MacBook Neo too. The 1.7 comes from one phone: an
 iPhone 15 Pro Max took that much longer for a frame after twenty minutes.
 Another one may lose less, or more. The speed that is known of the A17 Pro is
-that of the warm phone already. For any other chip of this kind the guess is 1.7 times
+not made slower: "effects" at half size was timed on the warm phone too, and by
+that speed these devices get no larger look. For any other chip of this kind the guess is 1.7 times
 slower too, and by it no preset has ray tracing: choose "measure
 speed" there, which may give you a better picture. A speed that an earlier version measured counts
 in the same way until you measure again, but for one from before `v2` ([`vid_gpu_speed`](040_cvarlist.md)), which was too high on a
@@ -305,16 +306,16 @@ seconds each. After 40 seconds it ends by itself; only a level that is being
 loaded just then is waited for. The first round is the effects at half
 size. Each round after it is a look that a preset would have by what was
 timed so far, or that the preset in use has. "All light" has a round only where it is expected to be fast
-enough, once and as the last one, and the renderer restarts before and after it.
+enough, or nearly where it is in use, once and as the last one, and the renderer restarts before and after it.
 
 The page then opens again, and the item's line says what came of it. It
 changes one thing: a preset that is in use gets another look when the
 measurement says so. That is a better one, which was timed and holds the
 preset's rate, or a lighter one, when its own is too slow: it was timed and
 did not hold, or it was not timed and the times of the other looks say that it
-cannot. After a stop that counts for "all light" only, for the effects would
-have had their turn. The lighter one is what the preset would give if you chose
-it now. The line
+cannot. After a stop only "all light" is given up without a time of its own,
+for the effects would have had their turn. The lighter one is what the preset
+would give if you chose it now. The line
 says "measured; Quality looks better now", and "go back to" brings the
 look from before back, once, until you choose another preset, or this one again
 where another look fits it, change one of its settings or quit the game. What you have set since, where the new look had changed
@@ -324,20 +325,21 @@ that is in use without HDR on a display that has it stays too, however slow it i
 it is timed with HDR, as it would be when you choose it again. A
 preset that you pick later goes by the new times.
 
-Escape, the menu button of a controller or of the touch controls, or a tap
-stops it. What is done is kept: the rounds that are over count, for the preset
-in use too, and the line says "stopped; what was timed counts". Stopped in
-the first round, it changes nothing. If you quit the game in the
-middle, your settings are saved as they were, and so are the times.
+A measurement that you let run to its end replaces the one before. Escape, the
+menu button of a controller or of the touch controls, or a tap stops it. One
+that you stop counts, for the preset in use too, only if there was none for
+this size, or if it got as far: the line says "stopped; what was timed
+counts". Else nothing changes, and it says "stopped; the earlier one still
+counts". If you quit the game in the middle, your settings are saved as they
+were, and the times as after a stop.
 When the 40 seconds or the demo are over before all of it is done, that is no
 stop: the line says how many looks were timed, or what changed.
 
-Measure a phone while it is cool: its times count 1.7 times in any case, so a warm
-one gets a lighter picture than it needs, until you measure it again, cool and to the end. If another device gets slower while
-you play, measure it again then; the newer times count. The looks that were not timed again keep their earlier times, and
-when your device is slower now than it was then, those count as longer by as much. Measure at the screen or window size that you play at, and
-leave it as it is meanwhile: when the size of the picture changes, it
-stops. What is done is kept then too, but a preset in use stays as it is.
+Measure a phone while it is cool, and to the end: its times count 1.7 times in
+any case, so a warm one gets a lighter picture than it needs. If another device
+gets slower while you play, measure it again then. Measure at the screen or
+window size that you play at, and leave it as it is meanwhile: when the size
+of the picture changes, it stops, and a preset in use stays as it is.
 The same holds when a server's or the demo's text changes a setting that the
 measurement needs, and when the renderer restarts though it did not ask for it.
 A demo that is over early, also by its own text, is a demo that is over: what was

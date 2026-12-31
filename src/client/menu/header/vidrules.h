@@ -700,7 +700,8 @@ int VidRules_GfxSavedValue(const char *saved, int i, char *out, size_t len);
  * and a phone slows down as it gets warm. It is for what was measured on the
  * device, and for the guess where nobody has measured the chip: VidRules_GfxSpeed
  * gives that as many times slower. The A17 Pro's row in gfx_speeds is not
- * touched by it, for it is that of a warm phone already.
+ * touched by it: its time at 1/2 was taken warm, and it gives these devices
+ * no larger look, which was timed cool only.
  * VidRules_GfxGuessed: 1 when VidRules_GfxSpeed has no measured time for gpu.
  * VidRules_GfxTwin: another preset that has preset p's look, -1 for none;
  * looks holds the look of each.

@@ -11,16 +11,17 @@ cool, at 42.7 after three minutes and at 35.1 after twenty; an iPad Pro with M4 
 - **It is used where a time decides**, in `Later` of `src/client/menu/gfxrounds.c`: the look that is timed next, the look of each preset and the change of
   the preset in use. A time of Ray traced counts 1.17 times for another reason ([TASK411](TASK411.md)), so on a phone 1.989 times.
 - **What is saved is what was read.** A better number later needs no new measurement.
-- **It is not put on the A17 Pro's row** in the table of speeds (`gfx_speeds`): its 0.099 is that of a warm phone.
+- **It is not put on the A17 Pro's row** in the table of speeds (`gfx_speeds`). Its time at 1/2 was taken warm, and the row is under that; the larger looks
+  were timed cool only ([TASK404](TASK404.md)), and at the sizes of these devices the row gives none of them.
 - **A guess is divided by it**, in `VidRules_GfxSpeed`, and is still marked as a guess. A chip of the A series that has no row counts as 0.196 of an
   M6 from family 9 on, and not as a third, and as 0.087 below it, and not as 0.148. By that it has Stock in each preset, at any size of the frame:
   the least that a look with ray tracing takes is 33.7 ms, and Quality has 33.3.
 - **The console says it**, once for each measurement that timed something, on such a chip alone: "each of these times counts 1.7 times for the presets,
   for a device with this chip may become warm and slower". It stands under the times as they were read, and over the line that says that a look is too slow.
 - **The exception for the A17 Pro is gone**, by which no look counted as faster than its row, however fast it was read.
-- **Who measures with a warm phone gets a lighter picture than needed.** That is the safe side, and the manual says to measure while it is cool.
-  The times of the cool phone that such a measurement does not take again count longer by as much as the phone is slower now
-  ([below](#measured-cool-and-again-warm)).
+- **Who measures with a warm phone gets a lighter picture than needed**, until it is measured again, cool and to the end. That is the safe side, and the
+  manual says to measure while it is cool. A measurement of the warm phone that is stopped before it got as far leaves the times of the cool one
+  ([TASK411](TASK411.md#what-is-kept)), and these count 1.7 times.
 
 ## The iPhone 15 Pro Max
 
@@ -38,26 +39,11 @@ Quality has 33.3, and Balanced 16.7. In brackets: with HDR, by the share that it
 - **Lighter** is Quality without HDR, where the phone was measured warm.
 - **Nothing gets better on it.** A cool time counts 9 % less than before, which would give Quality with HDR Enhanced at 1/2 up to 2.78 million pixels and
   not 2.53. This phone has 3.00, and the smaller iPhone 15 Pro 2.46.
+- **On an iPhone 15 Pro, the smaller one, it matters how warm it is.** At 2202x1119 its row gives Quality with HDR Enhanced at 1/2. A cool measurement
+  keeps that. One on a phone that takes about 1.13 times as long, or more, changes it to Stock, though it would hold: at 1.68 times it takes 29.1 of
+  33.3 ms. So measure a phone cool. This is worked out from the larger phone's times.
 - **The difference is on the other phones.** Their times counted as they were read. With the cool times of this phone, Quality with HDR was Enhanced at 1/2
   on them and is Stock now.
-
-## Measured cool, and again warm
-
-A measurement of the cool phone went to its end, and a second one, on the phone that takes 1.68 times as long, is stopped after its first round.
-Then the saved times are the new one, of Enhanced at 1/2, and those of the cool phone, each 1.68 times as long as it was read
-([TASK411](TASK411.md#what-is-kept)). They count 1.7 times on top of that. By calculation, with the times of four devices as those of a phone that nobody
-measured, HDR on and off, three presets and 61 widths (`gfxrounds_a_phone_measured_cool_and_then_warm`):
-
-| 1464 picks | How many |
-| --- | --- |
-| Too heavy for the warm phone | 0 |
-| Stopped after the first round, the same look as at the end of the warm measurement | 1351, the others lighter |
-| The same, if the times of the cool phone were dropped, as they were before | 1182 |
-| Cool again, and measured to the end: the look that the first measurement gave | 1464 |
-| Cool again, and stopped after the first round: the same | 1122 |
-
-So a player gets about the picture that a whole measurement of the warm phone gives, which is lighter than needed. It stays so until those looks are timed again:
-the way back is to measure to the end while the phone is cool.
 
 ## A phone that nobody measured
 
@@ -98,7 +84,8 @@ Performance", and another device's "60 fps, as Quality".
 | With Ray traced, with HDR that was not timed, with the A17 Pro's row alone, and with a guess | `gfxrounds_a_phones_factor_and_the_other_rules` |
 | The first table, where the phone was measured | `gfxrounds_the_iphone_measured_cool_and_warm` |
 | The times of four devices as those of a cool phone, stopped after each round: no preset too heavy for the warm one | `gfxrounds_nothing_too_heavy_wherever_it_is_stopped` |
-| A phone measured cool, then warm and stopped, then cool again | `gfxrounds_a_phone_measured_cool_and_then_warm` |
+| The iPhone 15 Pro by its row, and with the larger one's times, up to 1.68 times as long | `gfxrounds_the_smaller_iphone_measured_a_little_warm` |
+| A phone measured cool to the end, and again when it takes 1.68 times as long: stopped after one round, what is saved, the preset and what a pick gives stay; to the end, it replaces them | `gfxtimed_a_stop_after_a_whole_measurement_changes_nothing` |
 | `optimize speed` on one device under two names: other looks are timed, the preset in use changes, the saved times are those that were read, and the console says once what they count, after a stop too | `optimize_speed_a_phones_times_count_as_warm` |
 | The menu: the looks, the lines, an older version's number, and the guess | `gfxtimed_a_phones_times_count_as_warm` |
 
@@ -108,6 +95,7 @@ Performance", and another device's "60 fps, as Quality".
 - **The display may have held the 58.9.** Display sync was on, and Enhanced at 0.34 of the width, which draws less than half as much, had 60.0. If so, the
   cool time is shorter than 17.0 ms, and 1.7 is too small.
 - **The name says nothing of the cooling.** An iPad mini, a plain iPad, an Apple TV or any other device with an A chip counts as a phone. None was timed.
+  A MacBook Neo has an [A18 Pro](https://www.apple.com/macbook-neo/specs/), so it is expected to count as one too; nobody has seen the name of its GPU.
 - **By the guess a phone gets less than the one that was timed.** An iPhone 15 Pro has Enhanced at 1/2 in Quality by its row, and a phone with a newer
   chip has Stock until "measure speed" has run on it: a guess takes a larger part of the time not to shrink with the frame ([TASK374](TASK374.md)).
 
