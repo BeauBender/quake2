@@ -299,8 +299,9 @@ of 1997. The next start tries again.
 **To switch it off:** in the menu under "video", "fine textures...", set "fine
 models" to off, or type `r_md5 0` in the console. The game then draws the models
 of 1997, and no later start copies anything. To get the room on the disk back
-too, delete the folders named *md5* below *models*. To leave the models out from the first start on, start the
-game with `+set r_md5 0`, or keep *rerelease* somewhere else.
+too, delete the folders named *md5* below *models*. To leave the models out from
+the first start on, start the game with `+set r_md5 0`, or keep *rerelease*
+somewhere else.
 
 **When they do not come by themselves:**
 

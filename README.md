@@ -93,8 +93,8 @@ See the
 * **An experimental optimizer** (`optimize run`), which tries settings to
   reach a target that you set. It often does not finish.
 
-All of these but the models are off until you turn them on. The levels, the rules, saved
-games and network play are those of the original. The
+All of these but the models are off until you turn them on. The levels, the
+rules, saved games and network play are those of the original. The
 [full list](doc/010_index.md#what-is-new-in-this-version) says more, and what
 was removed.
 
