@@ -75,7 +75,8 @@
 #     (rm_rtsun.c and common/mtl_rtsun_math.h, RT4, TASK56),
 #     tests/metal/rm_rtdir_test.c, the pure part of RT-primary's direct light
 #     (rm_rtdir.c and common/mtl_rtdir_math.h, TASK188; eight scratch mutants
-#     of the exposure fit in rm_rtdir.c must fail it; TASK189's sky light and
+#     of the exposure fit in rm_rtdir.c must fail it, and nine of TASK421's
+#     lights a cell can see; TASK189's sky light and
 #     sun, common/mtl_rtsky_math.h, and the kernel's mutants of them),
 #     tests/metal/rm_rtptemporal_test.c, RT-primary's temporal accumulation
 #     (common/mtl_rtp_math.h, TASK190 slice 1), with five mutants of the
@@ -1161,7 +1162,7 @@ if [ -n "$rtdir" ]; then
 		rtdir_reload=1
 	fi
 fi
-seg 7.6 ", $rtdir_mutants fit mutants, $rtdir_reload reload mutant, $rtdir_sky sky mutants and $rtdir_bounce bounce mutants refused"
+seg 7.6 ", $rtdir_mutants fit and visibility mutants, $rtdir_reload reload mutant, $rtdir_sky sky mutants and $rtdir_bounce bounce mutants refused"
 
 # RT-primary's light on alias models (TASK191 slice 1, PM9): rm_rtmodel.c, common/mtl_rtm_math.h and
 # common/rm_gun_reader.h (the weapon in the scene, which the settings optimizer reads too, FIX474), held
