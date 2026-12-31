@@ -330,11 +330,12 @@ void rmb_gbuf_view_end(const rm_viewport_t *src, const rm_viewport_t *dst);
  * the pace gives the frame one (header/rm_fgpace.h). cut: the view has no
  * previous one to go between. dt: the game's seconds since it, 0 while
  * the game stands still. fov: the vertical field of view in degrees.
+ * refresh: the display's seconds a picture, 0 when not known.
  * rmb_fg_counts: the frames that showed a generated picture, and the
  * views it was asked for.
  */
 void rmb_gbuf_fg_mark(void);
-void rmb_gbuf_fg(int on, int cut, float dt, float fov, float znear, float zfar);
+void rmb_gbuf_fg(int on, int cut, float dt, float fov, float znear, float zfar, float refresh);
 void rmb_fg_counts(unsigned long *generated, unsigned long *asked);
 
 /*

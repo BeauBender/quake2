@@ -1636,7 +1636,8 @@ rmb_gbuf_motion(void)
  * depth and motion to rmb_framegen.m with what the engine asks (on: frame
  * generation is wanted for this view; cut: it has no previous view to go
  * between; dt: the game's seconds since that view; the camera's vertical
- * field of view in degrees and its near and far plane).
+ * field of view in degrees and its near and far plane; the display's
+ * seconds a picture, 0 when not known).
  */
 static int fg_view_open;
 
@@ -1647,11 +1648,11 @@ rmb_gbuf_fg_mark(void)
 }
 
 void
-rmb_gbuf_fg(int on, int cut, float dt, float fov, float znear, float zfar)
+rmb_gbuf_fg(int on, int cut, float dt, float fov, float znear, float zfar, float refresh)
 {
 	if (fg_view_open)
 	{
-		rmb_fg_ask(on, cut, dt, fov, znear, zfar);
+		rmb_fg_ask(on, cut, dt, fov, znear, zfar, refresh);
 		rmb_fg_view(t_depth, t_motion);
 	}
 

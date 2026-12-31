@@ -363,7 +363,8 @@ RM_GB_Resolve(void)
  * one's than a cut is (RM_FX_CUT_DIST: a teleport, a respawn, another
  * player's eyes), has nothing to go between; nor has one at the same game
  * time (a pause). The camera's field of view and planes are read back from
- * the projection the view was drawn with (mtl_mat_frustum's terms).
+ * the projection the view was drawn with (mtl_mat_frustum's terms); the
+ * display's seconds a picture are for the pace (header/rm_fgpace.h).
  */
 static void
 RM_GB_Generate(void)
@@ -371,15 +372,23 @@ RM_GB_Generate(void)
 	const float a = proj_u[10], b = proj_u[14];
 	const float znear = (a != 1.0f) ? b / (a - 1.0f) : 0.0f, zfar = (a != -1.0f) ? b / (a + 1.0f) : 0.0f;
 	const float fov = (proj_u[5] > 0.0f) ? 2.0f * atanf(1.0f / proj_u[5]) * (180.0f / (float)M_PI) : 0.0f;
+	static float refresh;
+	static unsigned views;
 	vec3_t d;
 	int fw = 0, fh = 0, on, cut;
+
+	/* the display's rate is asked for again every few seconds of views: the window can move to another display */
+	if ((views++ % 256) == 0)
+	{
+		refresh = RI_RefreshSeconds();
+	}
 
 	rmb_target_size(&fw, &fh);
 	on = RM_FX_Generates() && (vp_frame.x == 0) && (vp_frame.y == 0) && ((int)vp_frame.w == fw) && ((int)vp_frame.h == fh) &&
 		(znear > 0.0f) && (zfar > znear) && (fov > 0.0f);
 	VectorSubtract(hist.cur.vieworg, hist.prev.vieworg, d);
 	cut = !hist.prev.valid || (VectorLength(d) > RM_FX_CUT_DIST);
-	rmb_gbuf_fg(on, cut, hist.prev.valid ? hist.cur.time - hist.prev.time : 0.0f, fov, znear, zfar);
+	rmb_gbuf_fg(on, cut, hist.prev.valid ? hist.cur.time - hist.prev.time : 0.0f, fov, znear, zfar, refresh);
 }
 
 void
