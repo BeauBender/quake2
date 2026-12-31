@@ -994,8 +994,164 @@ rmb_gbuf_resolve(const rm_gb_resolve_t *r)
 	}
 }
 
+/* MEASURING ONLY (TASK416): MTL_FG_DUMP=<dir> writes the world's picture, depth and motion of chosen frames as raw files */
+static double fgd_time;
+static float fgd_world[16], fgd_proj[16], fgd_jit[2];
+
+void
+rmb_fg_dump_meta(double time, const float *world, const float *proj, float jx, float jy)
+{
+	fgd_time = time;
+	memcpy(fgd_world, world, sizeof(fgd_world));
+	memcpy(fgd_proj, proj, sizeof(fgd_proj));
+	fgd_jit[0] = jx;
+	fgd_jit[1] = jy;
+}
+
+static void
+rmb_fg_dump(void)
+{
+	static int init, left, n, every, nat, iat;
+	static const char *dir;
+	static double at[64];
+	id<MTLTexture> t[3] = { rmb_frame_color(), t_depth, t_motion };
+	id<MTLBuffer> b[3] = { nil, nil, nil };
+	static const int bpp[3] = { 4, 4, 4 };
+	unsigned long serial = 0;
+	id<MTLCommandBuffer> cmd;
+	id<MTLBlitCommandEncoder> blit;
+	char meta[2048], *m = meta;
+	int i, frame;
+	NSString *base;
+
+	if (!init)
+	{
+		const char *e = getenv("MTL_FG_DUMP_AT");
+
+		init = 1;
+		dir = getenv("MTL_FG_DUMP");
+		every = getenv("MTL_FG_DUMP_EVERY") ? atoi(getenv("MTL_FG_DUMP_EVERY")) : 0;
+
+		while (e && *e && (nat < 64))
+		{
+			char *end;
+
+			at[nat++] = strtod(e, &end);
+			e = (*end == ',') ? end + 1 : NULL;
+		}
+	}
+
+	if (!dir || !t[0] || (t[0].pixelFormat != MTLPixelFormatBGRA8Unorm))
+	{
+		return;
+	}
+
+	n++;
+
+	if (!left)
+	{
+		if (every)
+		{
+			if (n % every)
+			{
+				return;
+			}
+
+			left = 1;
+		}
+		else if ((iat < nat) && (fgd_time >= at[iat]))
+		{
+			iat++;
+			left = 2;
+		}
+		else
+		{
+			return;
+		}
+	}
+
+	left--;
+	cmd = rmb_frame_compute(&serial);
+
+	if (!cmd)
+	{
+		return;
+	}
+
+	blit = [cmd blitCommandEncoder];
+	frame = n;
+	m += snprintf(m, sizeof(meta) - (size_t)(m - meta), "frame %d\ntime %.6f\njitter %.6f %.6f\n", n, fgd_time, fgd_jit[0], fgd_jit[1]);
+
+	for (i = 0; i < 3; i++)
+	{
+		static const char *name[3] = { "color", "depth", "motion" };
+		const NSUInteger w = t[i] ? t[i].width : 0, h = t[i] ? t[i].height : 0;
+
+		m += snprintf(m, sizeof(meta) - (size_t)(m - meta), "%s %lu %lu %lu\n", name[i], (unsigned long)w, (unsigned long)h,
+				(unsigned long)(t[i] ? t[i].pixelFormat : 0));
+
+		if (!t[i] || (every && (i == 1)))
+		{
+			continue;
+		}
+
+		b[i] = [rmb_device newBufferWithLength:w * h * (NSUInteger)bpp[i] options:MTLResourceStorageModeShared];
+		[blit copyFromTexture:t[i] sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(0, 0, 0) sourceSize:MTLSizeMake(w, h, 1)
+				toBuffer:b[i] destinationOffset:0 destinationBytesPerRow:w * (NSUInteger)bpp[i] destinationBytesPerImage:w * h * (NSUInteger)bpp[i]
+				options:(t[i].pixelFormat == MTLPixelFormatDepth32Float_Stencil8) ? MTLBlitOptionDepthFromDepthStencil : MTLBlitOptionNone];
+	}
+
+	[blit endEncoding];
+	m += snprintf(m, sizeof(meta) - (size_t)(m - meta), "world");
+
+	for (i = 0; i < 16; i++)
+	{
+		m += snprintf(m, sizeof(meta) - (size_t)(m - meta), " %.9g", fgd_world[i]);
+	}
+
+	m += snprintf(m, sizeof(meta) - (size_t)(m - meta), "\nproj");
+
+	for (i = 0; i < 16; i++)
+	{
+		m += snprintf(m, sizeof(meta) - (size_t)(m - meta), " %.9g", fgd_proj[i]);
+	}
+
+	snprintf(m, sizeof(meta) - (size_t)(m - meta), "\n");
+	base = [NSString stringWithFormat:@"%s/f%05d", dir, frame];
+	{
+		NSString *mt = [NSString stringWithUTF8String:meta];
+		id<MTLBuffer> b0 = b[0], b1 = b[1], b2 = b[2];
+
+		[cmd addCompletedHandler:^(id<MTLCommandBuffer> done) {
+			(void)done;
+			[mt writeToFile:[base stringByAppendingString:@".txt"] atomically:NO encoding:NSUTF8StringEncoding error:NULL];
+			if (b0) { [[NSData dataWithBytesNoCopy:b0.contents length:b0.length freeWhenDone:NO] writeToFile:[base stringByAppendingString:@".color"] atomically:NO]; }
+			if (b1) { [[NSData dataWithBytesNoCopy:b1.contents length:b1.length freeWhenDone:NO] writeToFile:[base stringByAppendingString:@".depth"] atomically:NO]; }
+			if (b2) { [[NSData dataWithBytesNoCopy:b2.contents length:b2.length freeWhenDone:NO] writeToFile:[base stringByAppendingString:@".motion"] atomically:NO]; }
+		}];
+	}
+}
+
+static void rmb_gbuf_view_end_(const rm_viewport_t *src, const rm_viewport_t *dst);
+
 void
 rmb_gbuf_view_end(const rm_viewport_t *src, const rm_viewport_t *dst)
+{
+	const int was = pass_kind != RMB_GB_PASS_NONE;
+
+	rmb_gbuf_view_end_(src, dst);
+
+	if (was)
+	{
+		@autoreleasepool
+		{
+			rmb_fg_dump();
+		}
+	}
+}
+
+static void
+rmb_gbuf_view_end_(const rm_viewport_t *src, const rm_viewport_t *dst)
 {
 	id<MTLTexture> color = rmb_frame_color();
 	int upscaled;
