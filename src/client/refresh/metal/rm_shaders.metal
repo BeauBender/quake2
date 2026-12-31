@@ -647,6 +647,57 @@ rm_fragment_fg_small(float4 pos [[position]], texture2d<float> world [[texture(0
 }
 
 /*
+ * The view's depth and motion brought to the interpolated picture's size
+ * (header/rm_fgfit.h has the rule and the same block in C): each pixel
+ * takes both from one source pixel of the block it covers, the one
+ * nearest to the camera (the depth is not reversed), and the motion comes
+ * out in pixels of the target.
+ */
+struct rm_fg_fit_t
+{
+	float2 ratio;   /* the source's size over the target's */
+	float2 scale;   /* the target's size over the source's */
+	int2 last;      /* the source's last pixel */
+	int2 span;      /* a block reaches at most this many pixels past its first */
+};
+
+struct rm_fg_fit_out_t
+{
+	float4 motion [[color(0)]];
+	float depth [[depth(any)]];
+};
+
+fragment rm_fg_fit_out_t
+rm_fragment_fg_fit(float4 pos [[position]], depth2d<float, access::read> depth [[texture(0)]],
+		texture2d<float, access::read> motion [[texture(1)]], constant rm_fg_fit_t &u [[buffer(0)]])
+{
+	const float2 q = floor(pos.xy);
+	const int2 a = min(int2(q * u.ratio), u.last);
+	const int2 b = min(min(max(int2(ceil((q + 1.0f) * u.ratio)) - 1, a), a + u.span), u.last);
+	int2 best = a;
+	float z = depth.read(uint2(a));
+	rm_fg_fit_out_t o;
+
+	for (int y = a.y; y <= b.y; y++)
+	{
+		for (int x = a.x; x <= b.x; x++)
+		{
+			const float d = depth.read(uint2(x, y));
+
+			if (d < z)
+			{
+				z = d;
+				best = int2(x, y);
+			}
+		}
+	}
+
+	o.motion = float4(motion.read(uint2(best)).xy * u.scale, 0.0f, 0.0f);
+	o.depth = z;
+	return o;
+}
+
+/*
  * The generated picture, the frame's size. Where the frame differs from
  * the copy of the world taken before the 2D was drawn, 2D is there, and
  * the pixel is the frame's own. Elsewhere it is the half-size picture

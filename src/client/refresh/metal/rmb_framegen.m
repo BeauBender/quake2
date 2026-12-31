@@ -86,6 +86,7 @@
 #include <string.h>
 
 #include "header/rmb.h"
+#include "header/rm_fgfit.h"
 #include "header/rm_gbuf.h"
 #include "header/rm_metalfx.h"
 #include "header/rm_fgpace.h"
@@ -134,8 +135,10 @@ static id<MTLFXFrameInterpolator> fg_fx;
 static id<MTLTexture> fg_world;       /* the world's picture of this frame, the frame's size, before the 2D */
 static id<MTLTexture> fg_small[2];    /* the same at half size: this frame's and the last one's */
 static id<MTLTexture> fg_mid;         /* the half-size picture between them */
-static id<MTLTexture> fg_motion;      /* the view's motion, for the join of this frame */
-static id<MTLRenderPipelineState> fg_small_pipe, fg_join_pipe;
+static id<MTLTexture> fg_motion;      /* the motion the interpolator got, for the join of this frame */
+static id<MTLTexture> fg_fit_depth, fg_fit_motion;   /* the view's depth and motion at the picture's size, when they are larger (header/rm_fgfit.h) */
+static id<MTLRenderPipelineState> fg_small_pipe, fg_join_pipe, fg_fit_pipe;
+static id<MTLDepthStencilState> fg_fit_ds;   /* writes every depth */
 static int fg_bad;                    /* something could not be made: not tried again until rmb_fg_release */
 static int fg_fw, fg_fh, fg_iw, fg_ih;   /* the frame's and the motion's size the objects were made for */
 static int fg_cur;                    /* fg_small[fg_cur] is this frame's */
@@ -193,6 +196,8 @@ rmb_fg_free(void)
 		RMB_FG_DROP(fg_small[0], RM_OBJ_FX);
 		RMB_FG_DROP(fg_small[1], RM_OBJ_FX);
 		RMB_FG_DROP(fg_mid, RM_OBJ_FX);
+		RMB_FG_DROP(fg_fit_depth, RM_OBJ_FX);
+		RMB_FG_DROP(fg_fit_motion, RM_OBJ_FX);
 		fg_motion = nil;
 
 		/* a present on its way keeps its own pictures (its block holds them) */
@@ -231,6 +236,8 @@ rmb_fg_release(void)
 	rmb_fg_free();
 	RMB_FG_DROP(fg_small_pipe, RM_OBJ_STATE);
 	RMB_FG_DROP(fg_join_pipe, RM_OBJ_STATE);
+	RMB_FG_DROP(fg_fit_pipe, RM_OBJ_STATE);
+	RMB_FG_DROP(fg_fit_ds, RM_OBJ_STATE);
 	fg_bad = 0;
 	rm_fg_pace_reset(&fg_pace);
 	atomic_store(&fg_work, 0.0);
@@ -238,9 +245,9 @@ rmb_fg_release(void)
 }
 
 static id<MTLTexture>
-rmb_fg_tex(int w, int h, MTLTextureUsage usage)
+rmb_fg_tex_of(MTLPixelFormat format, int w, int h, MTLTextureUsage usage)
 {
-	MTLTextureDescriptor *d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:RMB_FG_COLOR width:(NSUInteger)w
+	MTLTextureDescriptor *d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:format width:(NSUInteger)w
 			height:(NSUInteger)h mipmapped:NO];
 	id<MTLTexture> t;
 
@@ -256,8 +263,15 @@ rmb_fg_tex(int w, int h, MTLTextureUsage usage)
 	return t;
 }
 
+static id<MTLTexture>
+rmb_fg_tex(int w, int h, MTLTextureUsage usage)
+{
+	return rmb_fg_tex_of(RMB_FG_COLOR, w, h, usage);
+}
+
+/* fit: the pipeline of rm_fragment_fg_fit, which writes a motion and a depth */
 static id<MTLRenderPipelineState>
-rmb_fg_pipe(NSString *fragment)
+rmb_fg_pipe_of(NSString *fragment, int fit)
 {
 	MTLRenderPipelineDescriptor *d = [MTLRenderPipelineDescriptor new];
 	id<MTLLibrary> lib = rmb_library();
@@ -266,7 +280,12 @@ rmb_fg_pipe(NSString *fragment)
 
 	d.vertexFunction = [lib newFunctionWithName:@"rm_vertex_alpha"];
 	d.fragmentFunction = [lib newFunctionWithName:fragment];
-	d.colorAttachments[0].pixelFormat = RMB_FG_COLOR;
+	d.colorAttachments[0].pixelFormat = fit ? RMB_FG_MOTION : RMB_FG_COLOR;
+
+	if (fit)
+	{
+		d.depthAttachmentPixelFormat = RMB_FG_DEPTH;
+	}
 
 	if (d.vertexFunction && d.fragmentFunction)
 	{
@@ -288,11 +307,27 @@ rmb_fg_pipe(NSString *fragment)
 	return p;
 }
 
+static id<MTLRenderPipelineState>
+rmb_fg_pipe(NSString *fragment)
+{
+	return rmb_fg_pipe_of(fragment, 0);
+}
+
 /* the interpolator and its pictures for a frame of fw x fh with depth and motion of iw x ih; 0 when one cannot be made */
 static int
 rmb_fg_make(int fw, int fh, int iw, int ih)
 {
-	const int sw = (fw + 1) / 2, sh = (fh + 1) / 2;
+	int sw, sh, gw, gh, fit;
+
+	/*
+	 * THE SIZES (header/rm_fgfit.h has the rule and how it was measured): the picture that is interpolated is half
+	 * the frame each way, and the depth and motion the interpolator gets are never larger than that picture. The
+	 * view's own go in when they are no larger (a scaler at 0.5 or less); larger ones are brought to the picture's
+	 * size first (rmb_fg_view's fit pass).
+	 */
+	rm_fg_picture(fw, fh, &sw, &sh);
+	rm_fg_input(iw, ih, sw, sh, &gw, &gh);
+	fit = !rm_fg_fits(iw, ih, sw, sh);
 
 	if (fg_bad)
 	{
@@ -318,9 +353,28 @@ rmb_fg_make(int fw, int fh, int iw, int ih)
 			fg_join_pipe = rmb_fg_pipe(@"rm_fragment_fg_join");
 		}
 
+		if (fit && !fg_fit_pipe)
+		{
+			fg_fit_pipe = rmb_fg_pipe_of(@"rm_fragment_fg_fit", 1);
+		}
+
+		if (fit && !fg_fit_ds)
+		{
+			MTLDepthStencilDescriptor *ds = [MTLDepthStencilDescriptor new];
+
+			ds.depthCompareFunction = MTLCompareFunctionAlways;
+			ds.depthWriteEnabled = YES;
+			fg_fit_ds = [rmb_device newDepthStencilStateWithDescriptor:ds];
+
+			if (fg_fit_ds)
+			{
+				rmb_ledger_note(RM_OBJ_STATE, 1);
+			}
+		}
+
 		if (@available(macOS 26.0, iOS 26.0, tvOS 27.2, *))
 		{
-			if (fg_small_pipe && fg_join_pipe && [MTLFXFrameInterpolatorDescriptor class] &&
+			if (fg_small_pipe && fg_join_pipe && (!fit || (fg_fit_pipe && fg_fit_ds)) && [MTLFXFrameInterpolatorDescriptor class] &&
 				[MTLFXFrameInterpolatorDescriptor supportsDevice:rmb_device])
 			{
 				MTLFXFrameInterpolatorDescriptor *d = [MTLFXFrameInterpolatorDescriptor new];
@@ -329,8 +383,8 @@ rmb_fg_make(int fw, int fh, int iw, int ih)
 				d.outputTextureFormat = RMB_FG_COLOR;
 				d.depthTextureFormat = RMB_FG_DEPTH;
 				d.motionTextureFormat = RMB_FG_MOTION;
-				d.inputWidth = (NSUInteger)iw;
-				d.inputHeight = (NSUInteger)ih;
+				d.inputWidth = (NSUInteger)gw;
+				d.inputHeight = (NSUInteger)gh;
 				d.outputWidth = (NSUInteger)sw;
 				d.outputHeight = (NSUInteger)sh;
 				fg_fx = [d newFrameInterpolatorWithDevice:rmb_device];
@@ -343,6 +397,12 @@ rmb_fg_make(int fw, int fh, int iw, int ih)
 					fg_mid = rmb_fg_tex(sw, sh, fg_fx.outputTextureUsage);
 					fg_world = rmb_fg_tex(fw, fh, 0);
 
+					if (fit)
+					{
+						fg_fit_depth = rmb_fg_tex_of(RMB_FG_DEPTH, gw, gh, fg_fx.depthTextureUsage);
+						fg_fit_motion = rmb_fg_tex_of(RMB_FG_MOTION, gw, gh, fg_fx.motionTextureUsage);
+					}
+
 					for (int i = 0; i < RMB_FG_PAIRS; i++)
 					{
 						fg_out[i][0] = rmb_fg_tex(fw, fh, 0);
@@ -354,7 +414,7 @@ rmb_fg_make(int fw, int fh, int iw, int ih)
 	}
 
 	if (!fg_fx || !fg_small[0] || !fg_small[1] || !fg_mid || !fg_world || !fg_out[0][0] || !fg_out[0][1] ||
-		!fg_out[RMB_FG_PAIRS - 1][0] || !fg_out[RMB_FG_PAIRS - 1][1])
+		!fg_out[RMB_FG_PAIRS - 1][0] || !fg_out[RMB_FG_PAIRS - 1][1] || (fit && (!fg_fit_depth || !fg_fit_motion)))
 	{
 		rmb_fg_free();
 		fg_bad = 1;
@@ -448,12 +508,38 @@ rmb_fg_view(id<MTLTexture> depth, id<MTLTexture> motion)
 
 		if (@available(macOS 26.0, iOS 26.0, tvOS 27.2, *))
 		{
+			/* depth and motion larger than the picture: both at its size first (header/rm_fgfit.h) */
+			if (fg_fit_depth)
+			{
+				MTLRenderPassDescriptor *fp = [MTLRenderPassDescriptor renderPassDescriptor];
+				id<MTLRenderCommandEncoder> fe;
+				rm_fg_fit_t u;
+
+				rm_fg_fit((int)motion.width, (int)motion.height, (int)fg_fit_motion.width, (int)fg_fit_motion.height, &u);
+				fp.colorAttachments[0].texture = fg_fit_motion;
+				fp.colorAttachments[0].loadAction = MTLLoadActionDontCare;
+				fp.colorAttachments[0].storeAction = MTLStoreActionStore;
+				fp.depthAttachment.texture = fg_fit_depth;
+				fp.depthAttachment.loadAction = MTLLoadActionDontCare;
+				fp.depthAttachment.storeAction = MTLStoreActionStore;
+				fe = [cmd renderCommandEncoderWithDescriptor:fp];
+				[fe setRenderPipelineState:fg_fit_pipe];
+				[fe setDepthStencilState:fg_fit_ds];
+				[fe setFragmentTexture:depth atIndex:0];
+				[fe setFragmentTexture:motion atIndex:1];
+				[fe setFragmentBytes:&u length:sizeof(u) atIndex:0];
+				[fe drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
+				[fe endEncoding];
+				depth = fg_fit_depth;
+				motion = fg_fit_motion;
+			}
+
 			fg_fx.colorTexture = fg_small[fg_cur];
 			fg_fx.prevColorTexture = fg_small[!fg_cur];
 			fg_fx.depthTexture = depth;
 			fg_fx.motionTexture = motion;
 			fg_fx.outputTexture = fg_mid;
-			/* the G-buffer contract: pixels of the render size, previous minus current, +y down; depth not reversed */
+			/* the G-buffer contract: pixels of its own size, previous minus current, +y down; depth not reversed */
 			fg_fx.motionVectorScaleX = 1.0f;
 			fg_fx.motionVectorScaleY = 1.0f;
 			fg_fx.depthReversed = NO;

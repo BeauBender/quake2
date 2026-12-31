@@ -28,6 +28,7 @@
 #include <stdio.h>
 
 #include "../../src/client/refresh/metal/header/rm_fgpace.h"
+#include "../../src/client/refresh/metal/header/rm_fgfit.h"
 
 static int checks, failures;
 
@@ -208,6 +209,72 @@ main(void)
 	CHECK(NEAR(rm_fg_pace_hold(0.0300, 1.0 / 60), 0.0300 - 0.5 / 60));
 	CHECK(rm_fg_pace_hold(0.0165, 0) == 0);
 	CHECK(rm_fg_pace_hold(0, 1.0 / 60) == 0);
+
+	/*
+	 * the sizes (header/rm_fgfit.h): the interpolator's depth and motion are never larger than its picture. A frame of
+	 * 5120x2880 has a picture of 2560x1440; depth and motion of the frame's size (no scaler) and of 3840x2160 (a
+	 * scaler at 0.75) are brought to it, those of 2560x1440 (0.5) and 1844x1037 (0.36) go in as they are
+	 */
+	{
+		static const struct { int fw, fh, iw, ih, gw, gh, fits; } z[] = {
+			{ 5120, 2880, 5120, 2880, 2560, 1440, 0 }, { 5120, 2880, 3840, 2160, 2560, 1440, 0 },
+			{ 5120, 2880, 2560, 1440, 2560, 1440, 1 }, { 5120, 2880, 1844, 1037, 1844, 1037, 1 },
+			{ 5120, 2880, 2561, 1440, 2560, 1440, 0 }, { 5120, 2880, 2560, 1441, 2560, 1440, 0 },
+			{ 1279, 719, 1279, 719, 640, 360, 0 }, { 1279, 719, 640, 360, 640, 360, 1 }, { 2, 2, 1, 1, 1, 1, 1 },
+		};
+		unsigned i;
+
+		for (i = 0; i < sizeof(z) / sizeof(z[0]); i++)
+		{
+			int pw, ph, gw, gh;
+
+			rm_fg_picture(z[i].fw, z[i].fh, &pw, &ph);
+			rm_fg_input(z[i].iw, z[i].ih, pw, ph, &gw, &gh);
+			CHECK(rm_fg_fits(z[i].iw, z[i].ih, pw, ph) == z[i].fits);
+			CHECK((gw == z[i].gw) && (gh == z[i].gh));
+			CHECK((gw <= pw) && (gh <= ph));
+		}
+	}
+
+	/* the block a target pixel covers: whole twos at 2x, the two it touches at 1.5x, every source pixel in a block, none past the last */
+	{
+		static const struct { int src, dst; } z[] = { { 5120, 2560 }, { 3840, 2560 }, { 1279, 640 }, { 9, 2 }, { 7, 7 }, { 100, 3 } };
+		unsigned i;
+
+		for (i = 0; i < sizeof(z) / sizeof(z[0]); i++)
+		{
+			const float ratio = (float)z[i].src / (float)z[i].dst;
+			int q, next = 0, ok = 1, gaps = 0;
+
+			for (q = 0; q < z[i].dst; q++)
+			{
+				int a, b;
+
+				rm_fg_fit_block(q, ratio, z[i].src - 1, RM_FG_FIT_SPAN, &a, &b);
+				ok = ok && (a <= b) && (b < z[i].src) && (b - a <= RM_FG_FIT_SPAN);
+				gaps += (a > next);
+				next = b + 1;
+			}
+
+			CHECK(ok);
+			/* a ratio above the span + 1 leaves pixels out, by design; below it none */
+			CHECK((gaps == 0) || (ratio > RM_FG_FIT_SPAN + 1));
+			CHECK((next == z[i].src) || (ratio > RM_FG_FIT_SPAN + 1));
+		}
+	}
+
+	{
+		int a, b;
+
+		rm_fg_fit_block(5, 2.0f, 99, RM_FG_FIT_SPAN, &a, &b);
+		CHECK((a == 10) && (b == 11));
+		rm_fg_fit_block(1, 1.5f, 99, RM_FG_FIT_SPAN, &a, &b);
+		CHECK((a == 1) && (b == 2));
+		rm_fg_fit_block(2, 1.5f, 99, RM_FG_FIT_SPAN, &a, &b);
+		CHECK((a == 3) && (b == 4));
+		rm_fg_fit_block(5, 2.0f, 99, 0, &a, &b);
+		CHECK((a == 10) && (b == 10));
+	}
 
 	printf("rm_fgpace_test: %d checks, %d failed\n", checks, failures);
 	return failures != 0;

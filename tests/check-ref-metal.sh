@@ -54,7 +54,9 @@
 #     tests/metal/rm_extents_test.c, the size of a face's light map
 #     (rm_model.c's Mod_CalcSurfaceExtents over files/surfbounds.h, FIX475),
 #     tests/metal/rm_fgpace_test.c, the pace of frame generation
-#     (header/rm_fgpace.h, TASK416),
+#     (header/rm_fgpace.h, TASK416) and its sizes (header/rm_fgfit.h);
+#     tests/metal/rmb_fgfit_probe.m, on the GPU, holds the shader that
+#     fits depth and motion to those sizes,
 #     tests/metal/rm_fxmap_test.c, the scaler made at the end of a map's
 #     registration (FIX234, FIX245, FIX519): the real text of
 #     RM_FX_MapLoaded, of RM_Effect, RM_PresBelow and RM_PresFirstView
@@ -6360,6 +6362,30 @@ else
 	case $look in *", 0 failed") ;; *) bad "tests/metal/rmb_look_probe.m printed no result line"; look="";; esac
 fi
 seg 21.6 "; look probe $look"
+
+# frame generation's depth and motion (TASK416): tests/metal/rmb_fgfit_probe.m, on the GPU with no window: the built
+# library's rm_fragment_fg_fit against header/rm_fgfit.h's block in C, and MetalFX's frame interpolator with a known
+# answer, which it gives only when depth and motion are no larger than the picture (the rule of that header)
+fgfit="GPU probe skipped"
+if [ ! -s "${tmp:?}/tree/release/ref_metal.metallib" ]; then
+	[ "${CHECK_REF_METAL_REQUIRE:-0}" != 1 ] || bad "CHECK_REF_METAL_REQUIRE=1 and the frame generation probe cannot run: no ref_metal.metallib (${skip:-the build failed})"
+	echo "check-ref-metal: the frame generation probe skipped: no ref_metal.metallib (${skip:-the build failed})"
+elif ! cco -fobjc-arc -std=gnu11 -Wall -Wextra -Werror -g -O1 ${psan:-} -I"$rm_dir" -o "${tmp:?}/rmb_fgfit_probe" tests/metal/rmb_fgfit_probe.m \
+	-framework Foundation -framework Metal -weak_framework MetalFX -lm > "${tmp:?}/probe.out" 2>&1; then
+	cat "${tmp:?}/probe.out"
+	bad "tests/metal/rmb_fgfit_probe.m does not compile"
+elif ! ASAN_OPTIONS=symbolize=0:abort_on_error=0 "${tmp:?}/rmb_fgfit_probe" "${tmp:?}/tree/release" > "${tmp:?}/probe.out" 2>&1; then
+	cat "${tmp:?}/probe.out"
+	bad "tests/metal/rmb_fgfit_probe.m failed"
+elif grep -q '^rmb_fgfit_probe: skipped: ' "${tmp:?}/probe.out"; then
+	[ "${CHECK_REF_METAL_DEVICE_REQUIRE:-0}" != 1 ] || bad "CHECK_REF_METAL_DEVICE_REQUIRE=1 and the frame generation probe found no Metal device"
+	echo "check-ref-metal: the frame generation probe skipped: no Metal device"
+else
+	grep '^rmb_fgfit_probe: .* skipped: ' "${tmp:?}/probe.out" | sed 's/^rmb_fgfit_probe: /check-ref-metal: frame generation probe: /' || true
+	fgfit=$(sed -n 's/^rmb_fgfit_probe: //p' "${tmp:?}/probe.out" | tail -n 1)
+	case $fgfit in *", 0 failed") ;; *) bad "tests/metal/rmb_fgfit_probe.m printed no result line"; fgfit="";; esac
+fi
+seg 21.62 "; frame generation probe $fgfit"
 
 # metal_rate_start is read once, in RI_Init (TASK161): the cvar's value is used nowhere else in
 # rm_main.c, so a per-frame read, which a mid-run set would move, cannot come back. Scratch mutants:
