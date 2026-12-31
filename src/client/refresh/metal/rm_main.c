@@ -515,7 +515,7 @@ R_Register(void)
 	r_drawentities = ri.Cvar_Get("r_drawentities", "1", 0);
 	r_lerpmodels = ri.Cvar_Get("r_lerpmodels", "1", 0);
 	r_md5 = ri.Cvar_Get("r_md5", "0", CVAR_ARCHIVE);   /* read at model load (TASK270) */
-	r_md5_glow = ri.Cvar_Get("r_md5_glow", "1", CVAR_ARCHIVE);   /* the pictures at model load, the draw each frame (TASK424) */
+	r_md5_glow = ri.Cvar_Get("r_md5_glow", "0", CVAR_ARCHIVE);   /* off; the pictures at model load, the draw each frame (TASK424) */
 	gl_lefthand = ri.Cvar_Get("hand", "0", CVAR_USERINFO | CVAR_ARCHIVE);
 	r_gunfov = ri.Cvar_Get("r_gunfov", "80", CVAR_ARCHIVE);
 	gl_shadows = ri.Cvar_Get("r_shadows", "0", CVAR_ARCHIVE);
