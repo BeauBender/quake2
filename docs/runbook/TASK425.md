@@ -184,8 +184,15 @@ The limit of the plan, "no pixel changes by more than 1/255 and the mean not at 
   the host test walks 200,001 values with three faint lights.
 
 **Not done:** the records of `bloom` and `rt-ao-entities` with `scripts/pins.sh record` and their comparison, and
-the `r_hdr 1` pairs again after the fix of the darker pixels. Both were queued behind the host lock when this was
-written; the hand-back of the lane says whether they ran.
+the `r_hdr 1` pairs again after the fix of the darker pixels. Both waited behind the host lock for longer than the
+lane had; the scripts for them are written, and the hand-back of the lane names them.
+
+### "optimize speed"
+
+`optimize speed` holds every cvar that costs frame time at one value while it measures, and a unit test reads every
+`Cvar_Get` of the renderer to see that none is forgotten (`optimize_speed_holds_all_that_the_frame_costs`). It was
+red with the new cvar; `r_bloom` is now held at `0` there (`Optimize_SpeedCvar`, `src/client/menu/optimize.c`), as
+the presets leave it.
 
 ## What is left
 
