@@ -27,13 +27,17 @@ F(Cbuf_AddLine) F(Key_ClearTyping)
 F(NET_Config) F(OGG_Init)
 F(OGG_InitTrackList) F(OGG_PlayTrack) F(OGG_Shutdown) F(OGG_Status) F(OGG_Stop)
 F(Optimize_Init)
-F(Optimize_EndsGame) F(Optimize_SpeedFromMenu) F(Optimize_SpeedRefusal) E(Optimize_SpeedWhy) F(Optimize_SetSpeedShow) F(Q_sort_stricmp) F(Q_strchrs) F(Q_strdel)
+F(Optimize_EndsGame) F(Optimize_SpeedFromMenu) F(Optimize_SpeedRefusal) F(Optimize_SetSpeedShow) F(Optimize_SetPreset)
+F(Q_sort_stricmp) F(Q_strchrs) F(Q_strdel)
 F(Q_strins) F(Q_strisnum) F(Q_strlcat) F(Q_strrchrs) F(Q_strupr) F(R_EndFrame)
 F(R_RegisterModel) F(R_RegisterSkin) F(R_RenderFrame)
 F(RTPreset_Init) E(S_StartLocalSound)
 F(S_StopAllSounds) F(SCR_StopCinematic) F(R_SetPalette)
 F(StrList_Append) F(StrList_Compress) F(StrList_Expand)
 F(StrList_Find) F(StrList_Free) F(SV_Shutdown)
+
+/* a measurement that never was: zeros */
+long *Optimize_SpeedLast(void); long *Optimize_SpeedLast(void) { static long none[64]; return none; }
 
 V(gyro_mode) V(joy_layout)
 V(name) V(skin)

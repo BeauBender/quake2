@@ -10533,3 +10533,345 @@ TEST(gfxloan_a_slider_knows_a_servers_value_under_the_loan)
 	gs_measured();
 	gs_measure_end();
 }
+
+/*
+ * TASK411: the real menu and the real measurement together. The preset in
+ * use gets another look by what was timed, "go back to" brings the one
+ * before back, once, and config.cfg has the player's settings at any time.
+ */
+extern int cl_serverdata_count;
+static long long gs_us;
+
+static long long
+gs_clock(void)
+{
+	return gs_us;
+}
+
+static void
+gs_plays_round(const char *demo)
+{
+	gs_plays++;
+	cl_serverdata_count++;
+}
+
+/* preset p is chosen, over the settings gs_loan of the player's own, on an M6 that was not timed yet; VIDGFX_CUSTOM: none is */
+static void
+gs_use(int p)
+{
+	gs_custom(0);
+	for (int i = 0; i < VidRules_GfxNum(); i++)
+	{
+		gs_set(false, VidRules_GfxRow(i)->cvar, gs_loan[i][0]);
+	}
+	gs_restart();
+	gs_leave();
+	gs_commands();
+	Cmd_AddCommand("vid_preset", VID_Preset_f);
+	Cmd_AddCommand("vid_restart", VID_Restart_f);
+	Cvar_Set(VIDGFX_SPEED_CVAR, "");
+	Optimize_Init();
+	Optimize_SetHooks(gs_plays_round, gs_there);
+	Optimize_SetClock(gs_clock);
+	Optimize_SetPreset(VID_MenuGfxInUse, VID_MenuGfxChange);
+	s_gfx_was.on = false;
+	if (p != VIDGFX_CUSTOM)
+	{
+		gs_line(false, va("vid_preset %s\n", VidRules_GfxName(p)));
+		gs_frame();
+		T_EQ_INT(gs_now(), p);
+	}
+	gs_restarts = gs_plays = 0;
+}
+
+static void
+gs_used(void)
+{
+	Optimize_StopSpeed();
+	gs_frame();
+	gs_frame();
+	Optimize_SetClock(NULL);
+	Optimize_SetPreset(NULL, NULL);
+	Cvar_Set(VIDGFX_SPEED_CVAR, GS_SPEED_TEXT);
+	s_gfx_was.on = false;
+	gs_measure_end();
+}
+
+/* the demo goes on, on a device of that speed by the table's times, until so many rounds are over; TO_THE_END: all of them */
+#define TO_THE_END 1000
+static void
+gs_rounds(float speed, int rounds)
+{
+	const int until = gs_plays + rounds;
+	unsigned long n = 0;
+	double all = 0;
+
+	for (int guard = 0; Optimize_Running() && gs_plays < until && guard < 20000; guard++)
+	{
+		const float pres = Cvar_VariableValue("r_presentation"), scale = Cvar_VariableValue("r_metalfx_scale");
+		int look = 0;
+
+		gs_us += 35000;
+		gs_frame();
+		while (VidRules_GfxLook(look) && ((atoi(VidRules_GfxLook(look)->presentation) == 3) != (pres == 3) ||
+			(float)atof(VidRules_GfxLook(look)->scale) != scale))
+		{
+			look++;
+		}
+		if (Optimize_Running() && VidRules_GfxLook(look))
+		{
+			Cvar_Set("metal_gpu_busy", va("%lu %.3f", n, all));
+			Optimize_FrameAt(gs_us);
+			n++;
+			all += VidRules_GfxTime(look, speed, viddef.width, viddef.height, Cvar_VariableValue("r_hdr") == 1);
+		}
+	}
+}
+
+/* the page, with the settings in force on it, and where "go back to" goes */
+static void
+gs_back_is(int back, const char *line)
+{
+	M_Menu_Video_f();
+	gs_menu->draw(gs_menu);
+	T_EQ_INT(s_gfx_back, back);
+	T_EQ_STR(gs_item("go back to", false)->statusbar, line);
+}
+
+#define GS_BACK_LOOK "its look from before the measurement"
+#define GS_BACK_OWN "your values from before the preset"
+
+/* at 5120x2880: a device slower than the row of its chip, whose Quality is too slow at full size and holds at 3/4; and one that
+   is four times as fast, which has 26 ms for Ray traced at 1/2 */
+#define GS_SLOWER 0.8f
+#define GS_FASTER 4.0f
+
+/* the acceptance lines: the preset in use changes to a look that was timed and holds, and "go back to" undoes it, once; the next
+   press is the player's own settings. fast: a better look, for which the renderer runs another light */
+TEST(gfxtimed_the_preset_in_use_and_back)
+{
+	for (int fast = 0; fast < 2; fast++)
+	{
+		char before[512], own[512];
+		int look, restarts;
+
+		gs_use(VIDGFX_CUSTOM);
+		Q_strlcpy(own, gs_table(), sizeof(own));
+		gs_line(false, "vid_preset quality\n");
+		gs_frame();
+		Q_strlcpy(before, gs_table(), sizeof(before));
+		T_EQ_INT(GfxInForce(&look), VIDGFX_QUALITY);
+		T_EQ_INT(look, 4);	/* Enhanced at full size, by the row */
+		Optimize_SpeedFromMenu();
+		Optimize_SetSpeedShow(M_Menu_GfxSpeed_f);
+		gs_line(false, "optimize speed\n");
+		T_EQ_INT(Optimize_Running(), 1);
+		gs_rounds(fast ? GS_FASTER : GS_SLOWER, TO_THE_END);
+		T_EQ_INT(Optimize_Running(), 0);
+		gs_frame();
+		gs_frame();
+
+		/* the page is there again, with the preset and its new look, which is saved with it */
+		T_CHECK(gs_menu == &s_video_menu);
+		T_EQ_STR(gs_menu->items[gs_menu->cursor] ? ((menucommon_s *)gs_menu->items[gs_menu->cursor])->statusbar : "",
+			fast ? "measured; Quality looks better now" : "measured; Quality is lighter now");
+		T_EQ_INT(GfxInForce(&look), VIDGFX_QUALITY);
+		T_EQ_INT(look, fast ? 3 : 5);
+		T_EQ_INT(GfxLookFor(VIDGFX_QUALITY), look);
+		T_EQ_STR(Cvar_VariableString("r_presentation"), fast ? "3" : "0");
+		T_EQ_STR(Cvar_VariableString("r_metalfx_scale"), fast ? "0.5" : "0.75");
+		T_EQ_STR(gs_saved("r_metalfx_scale"), fast ? "0.5" : "0.75");
+		T_CHECK(!strncmp(Cvar_VariableString(VIDGFX_SPEED_CVAR), "v3 ", 3));
+		T_EQ_INT(Cvar_FindVar("r_presentation")->modified, 0);
+
+		/* back to the look, by the row, whose line says which of the two it is */
+		restarts = gs_restarts;
+		gs_leave();
+		gs_back_is(GFX_BACK_LOOK, GS_BACK_LOOK);
+		T_EQ_INT(GfxActs(&s_gfx_restore.generic), fast);
+		gs_item("go back to", true);
+		gs_frame();
+		T_EQ_STR(gs_table(), before);
+		T_EQ_INT(gs_restarts - restarts, fast);
+		T_EQ_INT(GfxInForce(&look), VIDGFX_QUALITY);
+		T_EQ_INT(look, 4);
+		T_CHECK(!strncmp(Cvar_VariableString(VIDGFX_SPEED_CVAR), "v3 ", 3));	/* what was timed stands */
+		gs_leave();
+
+		/* once: then it is what it was without a measurement */
+		gs_back_is(VIDGFX_CUSTOM, GS_BACK_OWN);
+		gs_item("go back to", true);
+		gs_frame();
+		T_EQ_STR(gs_table(), own);
+		gs_leave();
+		Optimize_SetSpeedShow(NULL);
+		gs_used();
+	}
+}
+
+/* what forgets that look: another preset, the same one picked again, and a row that is moved by hand, after which "go back to"
+   is the preset, as without a measurement */
+TEST(gfxtimed_the_look_before_is_forgotten)
+{
+	for (int way = 0; way < 3; way++)
+	{
+		gs_use(VIDGFX_QUALITY);
+		gs_line(false, "optimize speed\n");
+		gs_rounds(GS_SLOWER, TO_THE_END);
+		gs_frame();
+		T_EQ_INT(GfxWasThere(), 1);
+		if (way < 2)
+		{
+			gs_line(false, "vid_preset balanced\n");
+			gs_frame();
+		}
+		if (way == 1)
+		{
+			gs_line(false, "vid_preset quality\n");
+			gs_frame();
+		}
+		if (way == 2)
+		{
+			gs_set(false, "r_anisotropic", "2");
+		}
+		T_EQ_INT(GfxWasThere(), 0);
+		gs_back_is((way == 2) ? VIDGFX_QUALITY : VIDGFX_CUSTOM, (way == 2) ? "chosen again, with all its settings" : GS_BACK_OWN);
+		gs_leave();
+		gs_used();
+	}
+}
+
+/* the player's own settings stay as they are, also where they happen to be those of a preset that they never chose, and
+   where the size of the frame is a server's */
+TEST(gfxtimed_the_players_own_settings_stay)
+{
+	for (int way = 0; way < 3; way++)
+	{
+		char before[512];
+
+		gs_use((way == 2) ? VIDGFX_QUALITY : VIDGFX_CUSTOM);
+		for (int i = 0; way == 1 && i < VidRules_GfxNum(); i++)
+		{
+			const char *v = VidRules_GfxValue(4, i, VIDMFX_ALL, 0);
+
+			gs_set(false, VidRules_GfxRow(i)->cvar, v ? v : "0");
+		}
+		if (way == 1)
+		{
+			gs_restart();
+			T_EQ_INT(gs_now(), VIDGFX_QUALITY);
+		}
+		s_gfx_servers_size = way == 2;
+		Q_strlcpy(before, gs_table(), sizeof(before));
+		gs_line(false, "optimize speed\n");
+		gs_rounds(GS_SLOWER, TO_THE_END);
+		gs_frame();
+		gs_frame();
+		T_CHECK(!strncmp(Cvar_VariableString(VIDGFX_SPEED_CVAR), "v3 ", 3));
+		T_EQ_STR(gs_table(), before);
+		T_EQ_INT(Optimize_SpeedLast()->change, 0);
+		T_EQ_INT(s_gfx_was.on, 0);
+		s_gfx_servers_size = false;
+		gs_used();
+	}
+}
+
+/* a preset picked while it measures: it is in use from then on, and gets the look that was timed, where its own is too slow by
+   then; "go back to" is the look that it was picked with */
+TEST(gfxtimed_a_preset_picked_meanwhile)
+{
+	int look;
+
+	gs_use(VIDGFX_CUSTOM);
+	gs_line(false, "optimize speed\n");
+	gs_rounds(GS_SLOWER, 1);
+	T_EQ_INT(Optimize_Running(), 1);
+	gs_line(false, "vid_preset balanced\n");	/* Enhanced at 1/2, by the row; here it takes 19 ms */
+	T_EQ_INT(Optimize_Running(), 1);
+	T_EQ_INT(gs_now(), VIDGFX_BALANCED);
+	Optimize_StopSpeed();
+	gs_frame();
+	gs_frame();
+	T_EQ_INT(Optimize_SpeedLast()->change, -1);
+	T_EQ_INT(GfxInForce(&look), VIDGFX_BALANCED);
+	T_EQ_INT(look, 8);
+	T_EQ_STR(gs_saved("r_rt_sun"), "0");
+	gs_back_is(GFX_BACK_LOOK, GS_BACK_LOOK);
+	gs_item("go back to", true);
+	gs_leave();
+	gs_frame();
+	T_EQ_INT(GfxInForce(&look), VIDGFX_BALANCED);
+	T_EQ_INT(look, 7);
+	gs_back_is(VIDGFX_CUSTOM, GS_BACK_OWN);
+	gs_item("go back to", true);
+	gs_leave();
+	gs_frame();
+	gs_own_again();
+	gs_used();
+}
+
+/* a speed of the version before: the presets go by it until a look was timed, and by the times from then on. A stop in the
+   first round leaves it */
+TEST(gfxtimed_a_speed_of_the_version_before)
+{
+	const char *old = "0.500000 " VIDGFX_SPEED_MARK " " GS_GPU;
+
+	gs_use(VIDGFX_CUSTOM);
+	Cvar_Set(VIDGFX_SPEED_CVAR, old);
+	for (int p = 0; p < VIDGFX_COUNT; p++)
+	{
+		T_EQ_INT(GfxLookFor(p), VidRules_GfxFit(p, 0.5f, 1, GS_W, GS_H, 1, VIDMFX_ALL));
+	}
+	T_EQ_INT(GfxGuess(), 0);
+	M_Menu_Video_f();
+	T_CHECK(strstr(gs_item("measure speed", false)->statusbar, "measured; again: up to 40 s"));
+	gs_leave();
+	gs_line(false, "optimize speed\n");
+	Optimize_StopSpeed();
+	gs_frame();
+	T_EQ_STR(Cvar_VariableString(VIDGFX_SPEED_CVAR), old);
+	gs_line(false, "optimize speed\n");
+	gs_rounds(1, 1);
+	Optimize_StopSpeed();
+	gs_frame();
+	/* one look timed, 15 ms: Balanced has it, and Quality what the row says of its chip */
+	T_EQ_INT(GfxLookFor(VIDGFX_BALANCED), 7);
+	T_EQ_INT(GfxLookFor(VIDGFX_QUALITY), 4);
+	gs_used();
+}
+
+/* the end of the program in the middle of any round: config.cfg has the player's settings, those of their preset, and what was
+   timed; written in the round it has the same settings. Nobody would see the preset change, so it waits for the next pick */
+TEST(gfxtimed_quit_in_the_middle)
+{
+	for (int rounds = 0; rounds < 3; rounds++)
+	{
+		char before[512];
+
+		gs_use(VIDGFX_QUALITY);
+		Q_strlcpy(before, gs_table(), sizeof(before));
+		gs_line(false, "optimize speed\n");
+		gs_rounds(GS_SLOWER, rounds);
+		T_EQ_INT(Optimize_Running(), 1);
+		T_EQ_INT(gs_plays, rounds + 1);
+		for (int quit = 0; quit < 2; quit++)
+		{
+			if (quit)
+			{
+				Optimize_Shutdown(1);
+			}
+			for (int i = 0; i < VidRules_GfxNum(); i++)
+			{
+				const char *v = VidRules_GfxValue(4, i, VIDMFX_ALL, 0);
+
+				if (v)
+				{
+					T_EQ_STR(gs_saved(VidRules_GfxRow(i)->cvar), v);
+				}
+			}
+			T_EQ_INT(!strncmp(gs_saved(VIDGFX_SPEED_CVAR), "v3 ", 3), quit && rounds);
+		}
+		T_EQ_STR(gs_table(), before);
+		gs_used();
+	}
+}

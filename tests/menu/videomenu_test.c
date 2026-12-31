@@ -29,6 +29,8 @@
 #include "src/client/header/client.h"
 #include "src/client/menu/header/qmenu.h"
 #include "src/client/menu/header/vidrules.h"
+#include "src/client/menu/header/gfxrounds.h"
+#include "src/client/menu/header/optimize.h"
 #include "src/client/refresh/metal/common/rm_fx_fallback.h"
 #include "src/client/refresh/metal/header/rm_metalfx.h"
 
@@ -316,12 +318,13 @@ void M_Menu_Video_f(void);
 void M_Menu_GfxSpeed_f(void);
 
 /* TASK374: optimize.c's side of "measure speed" */
-static const char *speed_refusal, *speed_why = "";
+static const char *speed_refusal;
+static optspeed_t speed_last = { .preset = VIDGFX_CUSTOM };
 static int speed_ends_game, speed_from_menu;
 const char *Optimize_SpeedRefusal(void) { return speed_refusal; }
 int Optimize_EndsGame(void) { return speed_ends_game; }
 void Optimize_SpeedFromMenu(void) { speed_from_menu++; }
-const char *Optimize_SpeedWhy(void) { return speed_why; }
+const optspeed_t *Optimize_SpeedLast(void) { return &speed_last; }
 /* TASK387: the files that the textures' page looks for, how often it looked, and the upscaler's rows (menu.c): one here */
 static int fs_md5_there, copies_there, fs_looks, run_on, run_lines, says_at;
 static menuaction_s scale2x_row;
@@ -2032,6 +2035,18 @@ GfxItem(menuframework_s *page, const char *name)
 	exit(1);
 }
 
+/* the times that "measure speed" kept on gpu, at the output that is set: Enhanced at 1/2, and at full size */
+static void
+SpeedTimes(const char *gpu, double half, double full)
+{
+	gfxtimes_t t = { .w = viddef.width, .h = viddef.height };
+	char text[GFXTIMES_LEN];
+
+	CHECK(GfxRounds_Add(&t, 7, 0, half) && GfxRounds_Add(&t, 4, 0, full) && GfxRounds_Text(&t, gpu, text, sizeof(text)),
+		"no text of two times for %s", gpu);
+	SetCv(VIDGFX_SPEED_CVAR, text);
+}
+
 /* TASK374: the measured speed: what picks the looks, the item that takes it, and what the lines say of both */
 static void
 test_graphics_speed(void)
@@ -2093,14 +2108,16 @@ test_graphics_speed(void)
 	Menu_SelectItem(page);
 	CHECK(!strcmp(cbuf_last, "optimize speed\n") && speed_from_menu == 1, "it queued %s", cbuf_last);
 
-	/* its end: the page again, on the item; the preset offers the new look, and only a pick writes it */
-	SetCv(VIDGFX_SPEED_CVAR, "1.010000 v2 10 Apple M9");
+	/* its end: the page again, on the item; the page writes nothing of its own, and the preset, which optimize.c did not change
+	   here, offers the look that was timed */
+	SpeedTimes("10 Apple M9", 15.2, 29.1);
+	speed_last.timed = 2;
 	memset(writes, 0, sizeof(writes));
 	M_Menu_GfxSpeed_f();
 	page = menu;
 	item = page->items[page->cursor];
-	CHECK(!strcmp(item->name, "measure speed") && !strncmp(item->statusbar, "1.01 of an M6", 13) &&
-		strstr(item->statusbar, "again"), "after it: %s: %s", item->name, item->statusbar);
+	CHECK(!strcmp(item->name, "measure speed") && !strcmp(item->statusbar, "2 looks timed; nothing changed"), "after it: %s: %s",
+		item->name, item->statusbar);
 	CheckStatus("measured", item->statusbar);
 	for (int i = 0; i < VidRules_GfxNum(); i++)
 	{
@@ -2120,7 +2137,7 @@ test_graphics_speed(void)
 		Item("graphics preset")->statusbar);
 
 	/* stopped: the item says so once, and what was measured stands */
-	speed_why = "stopped";
+	speed_last = (optspeed_t){ .cut = 1, .preset = VIDGFX_CUSTOM };
 	M_Menu_GfxSpeed_f();
 	item = menu->items[menu->cursor];
 	CHECK(strstr(item->statusbar, "nothing changed"), "stopped it says %s", item->statusbar);
@@ -2128,21 +2145,56 @@ test_graphics_speed(void)
 	menu->close(menu);
 	Open("metal", "15");
 	page = GfxPage();
-	CHECK(!strncmp(GfxItem(page, "measure speed")->statusbar, "1.01", 4), "later it says %s",
+	CHECK(!strncmp(GfxItem(page, "measure speed")->statusbar, "measured; again: up to 40 s, ", 29), "later it says %s",
 		GfxItem(page, "measure speed")->statusbar);
-	speed_why = "";
+	CheckStatus("measured before", GfxItem(page, "measure speed")->statusbar);
+
+	/* TASK411: each end that there is, in a line that fits: what changed, or that a stop keeps what was timed */
+	for (int n = 0; n < 2 * 3 * (VIDGFX_COUNT + 1) * 2; n++)
+	{
+		const int cut = n % 2, change = n / 2 % 3 - 1, p = n / 6 % (VIDGFX_COUNT + 1), timed = (n / 24) ? GFXROUNDS_MOST : 1;
+		const char *line;
+
+		if ((p == VIDGFX_CUSTOM) != !change)
+		{
+			continue;
+		}
+		speed_last = (optspeed_t){ .timed = timed, .cut = cut, .preset = p, .change = change };
+		M_Menu_GfxSpeed_f();
+		line = ((menucommon_s *)menu->items[menu->cursor])->statusbar;
+		CheckStatus("an end", line);
+		if (change)
+		{
+			CHECK(!strncmp(line, cut ? "stopped; " : "measured; ", cut ? 9 : 10) && strstr(line, VidRules_GfxName(p)) &&
+				strstr(line, (change > 0) ? " looks better now" : " is lighter now"), "changed by %d it says %s", change, line);
+		}
+		else
+		{
+			CHECK(!strcmp(line, cut ? "stopped; what was timed counts" : (timed == 1) ? "1 look timed; nothing changed" :
+				"4 looks timed; nothing changed"), "unchanged it says %s", line);
+		}
+		menu->close(menu);
+	}
+	speed_last = (optspeed_t){ .preset = VIDGFX_CUSTOM };
 
 	/* another device's, no number, or an older build's, worked out by another table (FIX536): the guess */
-	for (int i = 0; i < 5; i++)
+	for (int i = 0; i < 6; i++)
 	{
 		static const char *const bad[] = { "1.0100 v2 10 Apple M8", "nan v2 10 Apple M9", "9999 v2 10 Apple M9",
 			"v2 10 Apple M9", "1.0100 10 Apple M9" };
 
-		SetCv(VIDGFX_SPEED_CVAR, bad[i]);
+		if (i < 5)
+		{
+			SetCv(VIDGFX_SPEED_CVAR, bad[i]);
+		}
+		else
+		{
+			SpeedTimes("10 Apple M8", 15.2, 29.1);
+		}
 		Open("metal", "15");
 		page = GfxPage();
-		CHECK(strstr(GfxItem(page, "measure speed")->statusbar, "guessed"), "%s: %s", bad[i],
-			GfxItem(page, "measure speed")->statusbar);
+		CHECK(strstr(GfxItem(page, "measure speed")->statusbar, "guessed"), "%s: %s",
+			Str(VIDGFX_SPEED_CVAR), GfxItem(page, "measure speed")->statusbar);
 	}
 
 	/* a GPU of the table: neither guessed nor, on another one than the M6, that one's (TASK401) */
@@ -2152,7 +2204,7 @@ test_graphics_speed(void)
 		SetCv("r_gpu", i ? "7 Apple M1 Max" : "11 Apple M6");
 		Open("metal", "15");
 		page = GfxPage();
-		CHECK(!strncmp(GfxItem(page, "measure speed")->statusbar, "speed known; 15 s demo", 22), "%s: %s", Str("r_gpu"),
+		CHECK(!strncmp(GfxItem(page, "measure speed")->statusbar, "speed known; up to 40 s, ", 25), "%s: %s", Str("r_gpu"),
 			GfxItem(page, "measure speed")->statusbar);
 	}
 	/* the menu fits a Ray traced look by what such a look keeps of the speed there (TASK401), the table's and a measured
@@ -2188,7 +2240,7 @@ test_graphics_speed(void)
 			!strcmp(Str("r_hdr"), "1"), "A17 Pro, speed \"%s\": %s, sun %s, at %s, HDR %s", Str(VIDGFX_SPEED_CVAR),
 			Str("r_presentation"), Str("r_rt_sun"), Str("r_metalfx_scale"), Str("r_hdr"));
 		page = GfxPage();
-		CHECK(!strncmp(GfxItem(page, "measure speed")->statusbar, i ? "0.10 of an M6; " : "speed known; ", i ? 15 : 13), "%s",
+		CHECK(!strncmp(GfxItem(page, "measure speed")->statusbar, i ? "measured; again" : "speed known; ", i ? 15 : 13), "%s",
 			GfxItem(page, "measure speed")->statusbar);
 	}
 	SetCv("r_hdr_headroom", "-1");

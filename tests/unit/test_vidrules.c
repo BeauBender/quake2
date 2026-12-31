@@ -1703,12 +1703,20 @@ static const struct { int w, h; double ms; } gfx_m6_speed[] = {
 	{ GFX_SMALL_W, GFX_SMALL_H, 3.77 },
 };
 
+/* the speed as the version before TASK411 worked it out of the time of one look, and saved it: it counts until the next
+   measurement */
+static double
+gfx_measured(unsigned long frames, double busy_ms, int w, int h)
+{
+	return VidRules_GfxTime(VIDGFX_SPEED_LOOK, 1.0f, w, h, 0) * (double)frames / busy_ms;
+}
+
 /* FIX536: the speed that "optimize speed" works out on an M6 is about 1 at a small output as at a large one */
 TEST(vidrules_gfx_speed_of_the_m6_is_one_at_both_sizes)
 {
 	for (int k = 0; k < (int)(sizeof(gfx_m6_speed) / sizeof(gfx_m6_speed[0])); k++)
 	{
-		const double v = VidRules_GfxMeasured(300, 300 * gfx_m6_speed[k].ms, gfx_m6_speed[k].w, gfx_m6_speed[k].h);
+		const double v = gfx_measured(300, 300 * gfx_m6_speed[k].ms, gfx_m6_speed[k].w, gfx_m6_speed[k].h);
 
 		if (!(v > 0.85 && v < 1.2))
 		{
@@ -1724,7 +1732,7 @@ TEST(vidrules_gfx_presets_hold_their_rate_on_the_m6)
 	for (int k = 0; k < 2 * (int)(sizeof(gfx_m6_speed) / sizeof(gfx_m6_speed[0])); k++)
 	{
 		const int w = gfx_m6_speed[k / 2].w, h = gfx_m6_speed[k / 2].h, large = w == VIDGFX_REF_W;
-		const float speed = (k & 1) ? (float)VidRules_GfxMeasured(300, 300 * gfx_m6_speed[k / 2].ms, w, h) :
+		const float speed = (k & 1) ? (float)gfx_measured(300, 300 * gfx_m6_speed[k / 2].ms, w, h) :
 			VidRules_GfxSpeed("11 Apple M6");
 
 		for (int p = 0; p < VIDGFX_COUNT; p++)
@@ -1798,7 +1806,7 @@ gfx_kept(const gfx_timed_t *t)
 {
 	char text[VIDGFX_SPEED_LEN];
 
-	T_CHECK(VidRules_GfxSpeedText(VidRules_GfxMeasured(300, 300 * 1000 / t->cool, t->w, t->h), t->gpu, text, sizeof(text)));
+	T_CHECK(VidRules_GfxSpeedText(gfx_measured(300, 300 * 1000 / t->cool, t->w, t->h), t->gpu, text, sizeof(text)));
 	return (float)VidRules_GfxSpeedKept(text, t->gpu);
 }
 
@@ -1925,7 +1933,7 @@ TEST(vidrules_gfx_presets_hold_their_rate_on_the_warm_iphone)
 {
 	const gfx_timed_t *t = &gfx_iphone;
 	const float speed = VidRules_GfxSpeed(t->gpu), kept = gfx_kept(t);
-	const float cool = (float)VidRules_GfxMeasured(300, 300 * 1000 / t->cool, t->w, t->h);
+	const float cool = (float)gfx_measured(300, 300 * 1000 / t->cool, t->w, t->h);
 
 	gfx_no_look_is_taken_for_faster(t);
 	T_EQ_STR(gfx_look_text(gfx_fit_at(t->gpu, cool, VIDGFX_QUALITY, t->w, t->h)), "1 0.6667");
@@ -2346,27 +2354,14 @@ TEST(vidrules_gfx_saved_values_round_trip)
 	T_CHECK(!VidRules_GfxSavedValue("r_presentation=3", VidRules_GfxNum(), out, sizeof(out)));
 }
 
-/* TASK374: the speed out of the GPU's time for the frames of the measured look, or no result */
-TEST(vidrules_gfx_speed_of_a_measurement)
+/* TASK374: the first look that is timed is the one that the table has a time of the GPU's for */
+TEST(vidrules_gfx_the_look_that_is_timed_first)
 {
 	const vidgfx_look_t *l = VidRules_GfxLook(VIDGFX_SPEED_LOOK);
-	const double ms = VidRules_GfxTime(VIDGFX_SPEED_LOOK, 1, VIDGFX_REF_W, VIDGFX_REF_H, 0);
 
 	T_CHECK(l && !strcmp(l->presentation, "1") && !strcmp(l->scale, "0.5") && l->metalfx == 2);
-	/* the table's own time is the table's own speed, at any size */
-	T_CHECK(fabs(VidRules_GfxMeasured(300, 300 * ms, VIDGFX_REF_W, VIDGFX_REF_H) - 1.0) < 1e-9);
-	T_CHECK(fabs(VidRules_GfxMeasured(20, 20 * VidRules_GfxTime(VIDGFX_SPEED_LOOK, 0.25f, 1206, 2622, 0), 1206, 2622) - 0.25) < 1e-9);
-	/* the fewest frames, and the slowest and the fastest that count */
-	T_CHECK(VidRules_GfxMeasured(VIDGFX_SPEED_FRAMES - 1, 19 * ms, VIDGFX_REF_W, VIDGFX_REF_H) == 0.0);
-	T_CHECK(VidRules_GfxMeasured(0, 1, VIDGFX_REF_W, VIDGFX_REF_H) == 0.0);
-	T_CHECK(VidRules_GfxMeasured(100, 100 * ms * 63.9, VIDGFX_REF_W, VIDGFX_REF_H) > 0.0);
-	T_CHECK(VidRules_GfxMeasured(100, 100 * ms * 64.1, VIDGFX_REF_W, VIDGFX_REF_H) == 0.0);
-	T_CHECK(VidRules_GfxMeasured(100, 100 * ms / 63.9, VIDGFX_REF_W, VIDGFX_REF_H) > 0.0);
-	T_CHECK(VidRules_GfxMeasured(100, 100 * ms / 64.1, VIDGFX_REF_W, VIDGFX_REF_H) == 0.0);
-	T_CHECK(VidRules_GfxMeasured(~0ul, 1, 32767, 32767) == 0.0);
-	T_CHECK(VidRules_GfxMeasured(100, 0, 100, 100) == 0.0 && VidRules_GfxMeasured(100, -1, 100, 100) == 0.0);
-	T_CHECK(VidRules_GfxMeasured(100, NAN, 100, 100) == 0.0 && VidRules_GfxMeasured(100, INFINITY, 100, 100) == 0.0);
-	T_CHECK(VidRules_GfxMeasured(100, 100, 0, 100) == 0.0 && VidRules_GfxMeasured(100, 100, 100, -1) == 0.0);
+	T_CHECK(fabs(gfx_measured(300, 300 * VidRules_GfxTime(VIDGFX_SPEED_LOOK, 1, VIDGFX_REF_W, VIDGFX_REF_H, 0), VIDGFX_REF_W,
+		VIDGFX_REF_H) - 1.0) < 1e-9);
 }
 
 /* TASK374: the measured speed as it is kept: this GPU's alone, and a number that a GPU can have */
@@ -2422,7 +2417,7 @@ TEST(vidrules_gfx_a_speed_of_the_old_table_is_put_aside)
 	char text[VIDGFX_SPEED_LEN];
 
 	T_CHECK(VidRules_GfxSpeedKept(old, gpu) == 0.0);
-	T_CHECK(VidRules_GfxSpeedText(VidRules_GfxMeasured(300, 300 * 3.77, GFX_SMALL_W, GFX_SMALL_H), gpu, text, sizeof(text)));
+	T_CHECK(VidRules_GfxSpeedText(gfx_measured(300, 300 * 3.77, GFX_SMALL_W, GFX_SMALL_H), gpu, text, sizeof(text)));
 	T_CHECK(fabs(VidRules_GfxSpeedKept(text, gpu) - 1.02) < 0.01);
 	/* the mark stands for these two numbers: when one changes, so does the mark, here and in the documents */
 	T_EQ_STR(VIDGFX_SPEED_MARK, "v2");

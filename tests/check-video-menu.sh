@@ -117,7 +117,7 @@ fi
 # shellcheck disable=SC2086 # sflags, inc and defs are word lists
 if ! $cc $sflags $inc $defs -Wno-unused-parameter -Wno-sign-compare -o "${tmp:?}/videomenu_test" \
 	tests/menu/videomenu_test.c src/client/menu/videomenu.c src/client/menu/qmenu.c \
-	src/client/menu/vidrules.c src/client/perfdisplay.c \
+	src/client/menu/vidrules.c src/client/menu/gfxrounds.c src/client/perfdisplay.c \
 	src/client/refresh/metal/rm_metalfx.c -lm > "${tmp:?}/cc.out" 2>&1; then
 	cat "${tmp:?}/cc.out"
 	echo "check-video-menu: the host test does not build"
@@ -129,7 +129,7 @@ fi
 if ! $cc $sflags $inc $defs -DTEST_IOS=1 -Wno-unused-parameter -Wno-sign-compare \
 	-o "${tmp:?}/videomenu_test_ios" \
 	tests/menu/videomenu_test.c src/client/menu/videomenu.c src/client/menu/qmenu.c \
-	src/client/menu/vidrules.c src/client/perfdisplay.c \
+	src/client/menu/vidrules.c src/client/menu/gfxrounds.c src/client/perfdisplay.c \
 	src/client/refresh/metal/rm_metalfx.c -lm > "${tmp:?}/cc.out" 2>&1; then
 	cat "${tmp:?}/cc.out"
 	echo "check-video-menu: the host test does not build for iOS"
@@ -177,7 +177,7 @@ if ! { $cc $sflags $inc $defs -I"${tmp:?}" -Wno-unused-parameter -Wno-sign-compa
 	$cc $sflags $inc $defs -Wno-unused-parameter -Wno-sign-compare -o "${tmp:?}/menukey_test" \
 	"${tmp:?}/menukey_test.o" "${tmp:?}/menukey_stubs.o" "${tmp:?}/menukey_video.o" "${tmp:?}/menukey_scale.c" \
 	src/client/menu/qmenu.c src/client/keybind.c src/client/input/keypreset.c src/client/input/padmap.c \
-	src/client/menu/vidrules.c src/client/perfdisplay.c src/client/input/touch.c -lm; } > "${tmp:?}/cc.out" 2>&1; then
+	src/client/menu/vidrules.c src/client/menu/gfxrounds.c src/client/perfdisplay.c src/client/input/touch.c -lm; } > "${tmp:?}/cc.out" 2>&1; then
 	cat "${tmp:?}/cc.out"
 	echo "check-video-menu: the host test of menu.c does not build"
 	exit 1

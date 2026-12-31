@@ -754,6 +754,97 @@ TEST(gfxrounds_a_time_that_is_none)
 
 #define M1MAX "7 Apple M1 Max"
 
+/* TASK411: what a round read, as a time. Fewer than 20 frames are none, but where even the slowest preset's rate is missed by
+   them; and a number that no GPU can have is none */
+TEST(gfxrounds_what_a_round_read)
+{
+	const gfxtimes_t t = { .w = 5120, .h = 2880 };
+	const double m6 = VidRules_GfxTime(E_HALF, 1, 5120, 2880, 0);
+	static const struct { unsigned long frames; double busy, ms; } rows[] = {
+		{ 180, 1800, 10 }, { 20, 200, 10 }, { 19, 190, 0 }, { 1, 10, 0 }, { 0, 10, 0 }, { 0, 0, 0 },
+		{ 19, 19 * 33.3, 0 }, { 19, 19 * 33.4, 33.4 }, { 1, 1000, 1000 }, { 6, 6000, 1000 }, { 180, 180 * 40, 40 },
+		{ 180, 0, 0 }, { 180, -5, 0 }, { 180, NAN, 0 }, { ~0ul, 1, 0 },
+	};
+
+	T_EQ_INT(GFXROUNDS_FRAMES >= VIDGFX_SPEED_FRAMES, 1);
+	for (int i = 0; i < (int)(sizeof(rows) / sizeof(rows[0])); i++)
+	{
+		const double ms = GfxRounds_Time(&t, E_HALF, 0, rows[i].frames, rows[i].busy);
+
+		if (!(fabs(ms - rows[i].ms) < 1e-9))
+		{
+			t_fail(__FILE__, __LINE__, "%lu frames in %f ms: %f", rows[i].frames, rows[i].busy, ms);
+		}
+	}
+	/* 64 times as fast as the M6, and a little more */
+	T_CHECK(GfxRounds_Time(&t, E_HALF, 0, 180, 180 * m6 / 63.9) > 0);
+	T_CHECK(GfxRounds_Time(&t, E_HALF, 0, 180, 180 * m6 / 64.1) == 0);
+	/* the slowest that is kept, and one that is not (GfxRounds_Add) */
+	{
+		gfxtimes_t k = t;
+
+		T_CHECK(GfxRounds_Add(&k, E_HALF, 0, GfxRounds_Time(&t, E_HALF, 0, 1, GFXTIMES_LONGEST)) && k.t[0].ms > 0);
+		T_CHECK(GfxRounds_Add(&k, E_HALF, 0, GfxRounds_Time(&t, E_HALF, 0, 1, GFXTIMES_LONGEST + 1)) && k.t[0].ms == 0);
+	}
+}
+
+/* the looks that a device draws are those that its presets can have, one by one */
+TEST(gfxrounds_the_looks_that_a_device_draws)
+{
+	static const int masks[] = { 0, 1, 2, 3, 7, 15 };
+
+	for (int i = 0; i < 2 * (int)(sizeof(masks) / sizeof(masks[0])); i++)
+	{
+		const unsigned runs = GfxRounds_Runs(i & 1, masks[i / 2]);
+
+		for (int look = 0; look < LOOKS; look++)
+		{
+			T_EQ_INT((runs >> look) & 1, VidRules_GfxRuns(look, i & 1, masks[i / 2]) != 0);
+		}
+		T_EQ_INT(runs >> LOOKS, 0);
+		T_EQ_INT((runs >> STOCK) & 1, 1);	/* the last answer needs nothing */
+		T_EQ_INT((runs & ~(1u << STOCK)) != 0, i & 1);
+	}
+	T_EQ_INT(GfxRounds_Runs(1, 15), ALL_RUN);
+	T_EQ_INT(VidRules_GfxRuns(-1, 1, 15) || VidRules_GfxRuns(LOOKS, 1, 15), 0);
+}
+
+/* the A17 Pro, timed while it is cool: each preset has what the row says of it warm and not more, as before TASK411, until
+   TASK412 times it warm. A slower time stands, a round that read nothing is none still, and no other chip is touched */
+TEST(gfxrounds_a_chip_that_warms_up_counts_as_warm)
+{
+	const device_t *d = &devices[3];
+	const float speed = VidRules_GfxSpeed(d->gpu);
+	gfxrounds_t in = { d->w, d->h, d->gpu, ALL_RUN, 0, VIDGFX_CUSTOM, -1, 0, 0, 0 };
+	gfxtimes_t cool = { .w = d->w, .h = d->h }, warm, other;
+
+	T_EQ_INT(VidRules_GfxWarms(d->gpu), 1);
+	GfxRounds_Add(&cool, E_HALF, 0, 1000 / d->fps[E_HALF]);
+	GfxRounds_Add(&cool, E_23, 0, 1000 / d->fps[E_23]);
+	GfxRounds_Add(&cool, E_FULL, 0, 200);
+	GfxRounds_Add(&cool, E_34, 0, 0);
+	GfxRounds_Add(&cool, R_HALF, 0, 30);
+	warm = other = cool;
+	GfxRounds_Warm(&warm, d->gpu);
+	T_EQ_INT(warm.n, cool.n);
+	T_CHECK(fabs(warm.t[0].ms - VidRules_GfxTime(E_HALF, speed, d->w, d->h, 0)) < 1e-9 && warm.t[0].ms > cool.t[0].ms);
+	T_CHECK(fabs(warm.t[1].ms - VidRules_GfxTime(E_23, speed, d->w, d->h, 0)) < 1e-9 || warm.t[1].ms == cool.t[1].ms);
+	T_CHECK(warm.t[1].ms >= cool.t[1].ms);
+	T_CHECK(warm.t[2].ms == cool.t[2].ms && warm.t[3].ms == 0);
+	T_CHECK(fabs(warm.t[4].ms - VidRules_GfxTime(R_HALF, speed * VidRules_GfxTraced(d->gpu), d->w, d->h, 0)) < 1e-9);
+	for (int p = 0; p < VIDGFX_COUNT; p++)
+	{
+		T_CHECK(GfxRounds_Look(&in, &warm, p) >= VidRules_GfxFit(p, speed, VidRules_GfxTraced(d->gpu), d->w, d->h, 1, 15));
+	}
+	for (int i = 0; i < 3; i++)
+	{
+		T_EQ_INT(VidRules_GfxWarms(devices[i].gpu), 0);
+		GfxRounds_Warm(&other, devices[i].gpu);
+	}
+	GfxRounds_Warm(&other, UNKNOWN_GPU);
+	T_CHECK(!memcmp(&other, &cool, sizeof(cool)));
+}
+
 /* what is written is read back, the same to the last digit, with the longest that there is */
 TEST(gfxrounds_the_text_is_read_back)
 {

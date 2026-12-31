@@ -622,10 +622,11 @@ Opt_Check(long long us)
 		opt_speed_took = us - opt_speed_restart;
 		opt_speed_restart = 0;
 	}
-	/* the demo's end, or the time, in a load too: what this round has timed counts, where it is enough, and it is the last */
-	if (opt_speed_over || Opt_Left(us) <= 0)
+	/* the demo's end, or the time, in a load too: what this round has timed counts, where it is enough, and it is the last.
+	   A game that the player began between two rounds is not written over by the next one's demo */
+	if (opt_speed_over || (opt_due && SV_RunsGame()) || Opt_Left(us) <= 0)
 	{
-		Opt_RoundEnd(us, opt_speed_over ? "the demo ended" : "the time is up");
+		Opt_RoundEnd(us, opt_speed_over ? "the demo ended" : (Opt_Left(us) <= 0) ? "the time is up" : "a game was started");
 		return 0;
 	}
 	/* CL_FixCvarCheats resets it while the configstrings say maxclients is above 1 (a multiplayer

@@ -1,9 +1,12 @@
 /*
- * "optimize speed" (TASK374, src/client/menu/optimize.c), the row "measure
- * speed", on the real cvar, command and preset code, with the demo playback
- * replaced: one play in a known look, whose cvars are lent, so nothing of
- * the player's changes and config.cfg keeps what is theirs; each way to end
- * it puts all of it back; no line of a server's runs the command.
+ * "optimize speed" (TASK374, TASK411, src/client/menu/optimize.c), the row
+ * "measure speed", on the real cvar, command and preset code and the real
+ * choice of the rounds (gfxrounds.c), with the demo playback, the clock and
+ * the renderer's readings replaced: a few plays, each in one look, whose
+ * cvars are lent, so config.cfg keeps what is the player's; each way to end
+ * it puts all of it back and keeps the rounds that were over; no line of a
+ * server's runs the command. The menu's side, the preset in use, is a stand-in
+ * here; tests/unit/test_gfx_saved.c has the real one.
  */
 
 #include <math.h>
@@ -17,6 +20,7 @@
 
 #include "../../src/client/header/client.h"
 #include "../../src/client/menu/header/vidrules.h"
+#include "../../src/client/menu/header/gfxrounds.h"
 #include "../../src/client/menu/header/optimize.h"
 /* both headers name a client_state_t, of which this file uses neither */
 #define client_state_t sv_client_state_t
@@ -39,6 +43,10 @@ static int err_in_play;        /* Play raises an error, as SV_Map's ERR_DROP doe
 static int frame_in_play;      /* Play draws one frame of the old game first, as SV_Map's loading plaque does */
 static jmp_buf err_jump;
 static int shows;
+static int load_us;            /* Play takes that long, as the load of a level does */
+static int looks[GFXROUNDS_MOST + 1];   /* the look of each play, [0] the first */
+
+static int SpeedLook(void);
 
 static void
 Show(void)
@@ -49,6 +57,10 @@ Show(void)
 static void
 Play(const char *demo)
 {
+	if (plays < (int)ARRLEN(looks))
+	{
+		looks[plays] = SpeedLook();
+	}
 	plays++;
 	if (frame_in_play)
 	{
@@ -65,6 +77,7 @@ Play(const char *demo)
 	{
 		Optimize_DemoEnd();
 	}
+	now_us += load_us;
 	cl_serverdata_count++;
 }
 
@@ -114,6 +127,7 @@ Fresh(void)
 	drop_in_play = 0;
 	err_in_play = 0;
 	frame_in_play = 0;
+	load_us = 0;
 }
 
 static void
@@ -126,6 +140,7 @@ Restore(void)
 	RTPreset_SetState(&a);
 	Optimize_SetHooks(NULL, NULL);
 	Optimize_SetClock(NULL);
+	Optimize_SetPreset(NULL, NULL);
 	RTPreset_SetDir(NULL);
 	if (kept_vars)
 	{
@@ -152,8 +167,9 @@ Player(const char *line)
 	Cbuf_Execute();
 }
 
-/* TASK374: optimize speed: one short play in a known look, by the renderer's reading of the GPU's time */
+/* TASK374: optimize speed: short plays in known looks, by the renderer's reading of the GPU's time */
 #define SPEED_GPU "9 Apple A19"
+#define SPEED_V2 "0.500000 " VIDGFX_SPEED_MARK " " SPEED_GPU	/* as the version before TASK411 saved it */
 
 static const char *const speed_cvars[] = { "r_presentation", "r_metalfx", "r_metalfx_scale", "r_rt_denoiser", "r_anisotropic",
 	"r_md5", "r_retexturing", "r_hdr", "r_rt_shadows", "r_rt_sun", "r_rt_ao", "r_rt_water", "r_rt_ao_rays", "r_rt_ao_scale",
@@ -164,6 +180,8 @@ static char speed_before[SPEED_NCV][1024];
 static unsigned long speed_frames;
 static double speed_ms;
 static int speed_restarts, speed_drops, speed_width, speed_height;
+static int restart_us;         /* the renderer takes that long to start again */
+static int seen_restarts;      /* the restarts that have come */
 
 static void SpeedRestart(void) { speed_restarts++; }
 static void SpeedDrop(void) { speed_drops++; cls.state = ca_disconnected; }
@@ -207,7 +225,7 @@ SpeedFresh(const char *presentation, connstate_t state, qboolean attract)
 	Com_SetServerState(ss_demo);
 	speed_frames = 0;
 	speed_ms = 0;
-	speed_restarts = speed_drops = shows = 0;
+	speed_restarts = speed_drops = shows = seen_restarts = restart_us = 0;
 	Cmd_AddCommand("vid_restart", SpeedRestart);
 	Cmd_RemoveCommand("disconnect");   /* the engine's, where a test before this one added it */
 	Cmd_AddCommand("disconnect", SpeedDrop);
@@ -263,10 +281,155 @@ SpeedUnchanged(void)
 	T_EQ_STR(Cvar_VariableString("optimize_state"), "0");
 }
 
-TEST(optimize_speed_measures_the_known_look)
+/* the look in force, by the three settings that tell them apart; -1: none of them */
+static int
+SpeedLook(void)
 {
-	const double expected = VidRules_GfxTime(VIDGFX_SPEED_LOOK, 1, 2622, 1206, 0);
-	double speed;
+	for (int k = 0; VidRules_GfxLook(k); k++)
+	{
+		const vidgfx_look_t *l = VidRules_GfxLook(k);
+		const int traced = atoi(l->presentation) == 3;
+
+		if (traced == (Cvar_VariableValue("r_presentation") == 3.0f) && l->metalfx == (int)Cvar_VariableValue("r_metalfx") &&
+			(float)atof(l->scale) == Cvar_VariableValue("r_metalfx_scale") &&
+			(traced || atoi(l->presentation) == (Cvar_VariableValue("r_rt_sun") != 0.0f)))
+		{
+			return k;
+		}
+	}
+	return -1;
+}
+
+/* the times that are kept; none: n is 0 */
+static gfxtimes_t
+SpeedKept(void)
+{
+	gfxtimes_t t;
+
+	if (!GfxRounds_Read(Cvar_VariableString(VIDGFX_SPEED_CVAR), SPEED_GPU, &t))
+	{
+		t.n = 0;
+	}
+	return t;
+}
+
+/* the ms kept for that look, -1 for none */
+static double
+SpeedMs(int look, int hdr)
+{
+	const gfxtimes_t t = SpeedKept();
+
+	for (int i = 0; i < t.n; i++)
+	{
+		if (t.t[i].look == look && t.t[i].hdr == hdr)
+		{
+			return t.t[i].ms;
+		}
+	}
+	return -1;
+}
+
+/* the round that the screen names, 0 while nothing is measured */
+static int
+SpeedRound(void)
+{
+	const char *text = M_OptimizeText(0);
+	int n = 0;
+
+	T_CHECK(!text || sscanf(text, "measuring, round %d", &n) == 1);
+	return n;
+}
+
+/* where a measurement can be stopped: before the first frame of a round, in the frames that are left out, in those that
+   count, after the round and before the next, and when it has asked for the restart of the renderer and it has not come */
+enum { IN_LOAD, IN_WARM_UP, IN_ROUND, BETWEEN, IN_RESTART, POINTS };
+#define TO_THE_END 99
+
+/* a device as fast as speed says, by the table's times, goes on to that point of that round, or to the end; a frame takes
+   what the GPU needs for it, and step_us at least. With no point reached the measurement is over */
+static void
+SpeedGo(float speed, int step_us, int round, int point)
+{
+	int frames = 0, at = plays;
+
+	for (int guard = 0; Optimize_Running() && guard < 400000; guard++)
+	{
+		double ms = VidRules_GfxTime(SpeedLook(), speed, viddef.width, viddef.height, Cvar_VariableValue("r_hdr") == 1.0f);
+
+		now_us += Q_max(step_us, (int)(1000 * ms));
+		Optimize_TickAt(now_us);
+		if (plays != at)
+		{
+			at = plays;
+			frames = 0;
+		}
+		if (plays == round && point == IN_LOAD)
+		{
+			return;
+		}
+		if (speed_restarts != seen_restarts)
+		{
+			if (plays == round && point == IN_RESTART)
+			{
+				return;
+			}
+			seen_restarts = speed_restarts;   /* VID_CheckChanges, later in that frame */
+			Optimize_Shutdown(0);
+			Cvar_FindVar("r_presentation")->modified = false;
+			now_us += restart_us;
+			speed_frames = 0;
+			speed_ms = 0;
+		}
+		if (!Optimize_Running())
+		{
+			return;
+		}
+		ms = VidRules_GfxTime(SpeedLook(), speed, viddef.width, viddef.height, Cvar_VariableValue("r_hdr") == 1.0f);
+		Cvar_Set("metal_gpu_busy", va("%lu %.3f", speed_frames, speed_ms));
+		Optimize_FrameAt(now_us);
+		speed_frames++;
+		speed_ms += ms;
+		frames++;
+		if (plays == round && ((point == IN_WARM_UP && frames == 10) || (point == IN_ROUND && frames == 150) ||
+			(point == BETWEEN && SpeedRound() > round)))
+		{
+			return;
+		}
+	}
+}
+
+/* the frames after the end: the restart and the disconnect that it asked for, and the page */
+static void
+SpeedAfter(void)
+{
+	Cbuf_Execute();
+	if (speed_restarts != seen_restarts)
+	{
+		seen_restarts = speed_restarts;
+		Optimize_Shutdown(0);
+		Cvar_FindVar("r_presentation")->modified = false;   /* VID_MenuInit, as it starts */
+	}
+	Optimize_TickAt(now_us);
+}
+
+/* the looks of the table that these tests name (gfxrounds_the_looks_are_these) */
+enum { R_HALF = 3, E_FULL, E_34, E_23, E_HALF };
+
+/* at 2622x1206 the device that needs all four rounds: 4.6 ms for Enhanced at 1/2, 9.1 at full size and 7.9 at 3/4, for 120
+   frames a second, and 32.7 for Ray traced at 1/2 */
+#define FOUR_ROUNDS 0.72f
+/* and one that needs two: 13.2 and 26.2 ms, and too slow for the rest */
+#define TWO_ROUNDS 0.25f
+
+static double
+SpeedTime(int look, float speed)
+{
+	return VidRules_GfxTime(look, speed, 2622, 1206, 0);
+}
+
+TEST(optimize_speed_measures_known_looks)
+{
+	const double expected = SpeedTime(VIDGFX_SPEED_LOOK, 1);
 
 	/* over the demo loop: no game ends and no restart, and the loop goes on after it */
 	SpeedFresh("0", ca_active, true);
@@ -280,7 +443,7 @@ TEST(optimize_speed_measures_the_known_look)
 	Cvar_Set("nextdemo", "");   /* SV_Map takes it */
 	T_EQ_STR(Cvar_VariableString("optimize_state"), "3");
 	T_EQ_STR(Cvar_VariableString("timedemo"), "1");
-	/* the look, whatever the player has */
+	/* the first look, whatever the player has */
 	T_EQ_STR(Cvar_VariableString("r_metalfx"), "2");
 	T_EQ_STR(Cvar_VariableString("r_metalfx_scale"), "0.5");
 	T_EQ_STR(Cvar_VariableString("r_rt_denoiser"), "1");
@@ -297,12 +460,26 @@ TEST(optimize_speed_measures_the_known_look)
 
 	/* the warm-up's frames cost ten times as much and do not count; the frames come slower than the GPU draws them */
 	SpeedFrames(59, 16667, 40 * expected);
-	SpeedFrames(1000, 16667, 4 * expected);
+	SpeedFrames(190, 16667, 4 * expected);
+	OPT_REQUIRE(plays == 2);
+	T_EQ_STR(Cvar_VariableString("nextdemo"), "d2");   /* in each round, for the play before took it */
+	Cvar_Set("nextdemo", "");
+	T_EQ_STR(Cvar_VariableString("r_metalfx"), "0");   /* the second: Enhanced at full size */
+	T_EQ_STR(Cvar_VariableString("r_metalfx_scale"), "1");
+	T_EQ_STR(Cvar_VariableString("r_rt_sun"), "1");
+	T_EQ_STR(Cvar_VariableString("viewsize"), "100");
+	T_EQ_STR(Cvar_VariableString("r_presentation"), "0");
+	SpeedFrames(1000, 16667, 8 * expected);
 	T_EQ_INT(Optimize_Running(), 0);
-	speed = VidRules_GfxSpeedKept(Cvar_VariableString(VIDGFX_SPEED_CVAR), SPEED_GPU);
-	T_CHECK(fabs(speed - 0.25) < 0.001);
+	T_EQ_INT(plays, 2);
+	T_EQ_INT(SpeedKept().n, 2);
+	T_CHECK(fabs(SpeedMs(E_HALF, 0) - 4 * expected) < 0.002);
+	T_CHECK(fabs(SpeedMs(E_FULL, 0) - 8 * expected) < 0.02);   /* the last frames of the first round are in the warm-up */
 	T_CHECK(!Cvar_FindVar("r_presentation")->modified);   /* held as it was: the next one needs no restart either */
-	T_EQ_STR(Optimize_SpeedWhy(), "");
+	T_EQ_STR(Optimize_SpeedLast()->why, "");
+	T_EQ_INT(Optimize_SpeedLast()->timed, 2);
+	T_EQ_INT(Optimize_SpeedLast()->cut, 0);
+	T_EQ_INT(Optimize_SpeedLast()->change, 0);
 	SpeedUnchanged();
 	T_EQ_INT(shows, 0);
 	Cbuf_Execute();
@@ -343,83 +520,586 @@ TEST(optimize_speed_restarts_and_ends_the_game)
 	SpeedRestore();
 }
 
-/* TASK374: at most 15 seconds by the clock: whatever a frame takes up to two seconds, with a restart and a load of
-   up to 12 together, and a way back that takes as long as the way there. One step is not cut: over that it is longer */
+/* TASK411: at most 40 seconds by the clock, the way back included, on the device that needs all four rounds: whatever a frame
+   takes, whatever a level's load does and with the restarts for Ray traced, or with one before the first round. What is on
+   is not cut: over 40 seconds it may be longer by one frame, and a first load that takes more than is left ends it */
 TEST(optimize_speed_is_bounded_by_the_clock)
 {
-	static const int steps[] = { 100, 1000, 16667, 100000, 700000, 2000000 };
-	/* the restart, the load of the level */
-	static const int loads[][2] = { { 0, 0 }, { 0, 1000000 }, { 0, 12000000 }, { 500000, 500000 }, { 1000000, 3000000 },
-		{ 3000000, 3000000 }, { 5000000, 1000000 }, { 7000000, 1000000 } };
+	static const int steps[] = { 100, 16667, 100000, 700000, 2000000 };
+	static const int loads[] = { 0, 100000, 2000000, 5000000, 12000000, 31000000, 45000000 };
+	static const int restarts[] = { 0, 500000, 3000000 };
+	int most = 0;
 
-	for (int k = 0; k < 2 * 6 * 8; k++)
+	for (int k = 0; k < 5 * 7 * 3 * 2 * 2; k++)
 	{
-		const int step = steps[(k / 2) % 6], restart = loads[k / 12][0], load = loads[k / 12][1], loop = k % 2;
-		long long start, back;
+		const int step = steps[k % 5], load = loads[k / 5 % 7], restart = restarts[k / 35 % 3], loop = k / 105 % 2,
+			traced = k / 210;
+		const long long all = GFXROUNDS_ALL * 1000000LL;
+		long long start, back, least;
 
-		SpeedFresh(restart ? "2" : "1", loop ? ca_active : ca_disconnected, loop);
+		SpeedFresh(traced ? "3" : "1", loop ? ca_active : ca_disconnected, loop);
+		load_us = load;
+		restart_us = restart;
 		start = now_us;
 		Cmd_ExecuteString("optimize speed");
 		OPT_REQUIRE(Optimize_Running());
-		if (restart)
-		{
-			Optimize_TickAt(now_us);
-			T_EQ_INT(speed_restarts, 1);
-			Optimize_Shutdown(0);
-			now_us += restart;
-			Optimize_TickAt(now_us);
-		}
-		if (Optimize_Running())
-		{
-			now_us += load;
-		}
-		for (int guard = 0; Optimize_Running() && guard < 200000; guard++)
-		{
-			/* a GPU whose counter stands still: nothing but the clock ends it */
-			SpeedFrames(1, step, 0);
-			speed_frames = 0;
-		}
+		SpeedGo(FOUR_ROUNDS, step, TO_THE_END, 0);
 		T_EQ_INT(Optimize_Running(), 0);
-		back = restart ? restart + (loop ? load : 0) : 0;
-		if (now_us - start + back > 15 * 1000000LL)
+		T_CHECK(plays <= GFXROUNDS_MOST);
+		most = Q_max(most, plays);
+		Cbuf_Execute();
+		/* the way back: that restart, and the demo loop's level again */
+		back = (speed_restarts != seen_restarts) ? restart + (loop ? load : 0) : 0;
+		/* one round's load and what it takes to be back: no clock makes that shorter */
+		least = load + (traced ? restart + back : 0);
+		if (now_us - start + back > Q_max(all, least) + Q_max(step, 33000))
 		{
-			t_fail(__FILE__, __LINE__, "frames of %d us, a restart of %d, a load of %d us, loop %d: %lld us", step, restart,
-				load, loop, now_us - start + back);
+			t_fail(__FILE__, __LINE__, "frames of %d us, a load of %d, a restart of %d us, loop %d, from %d: %lld us, %d rounds",
+				step, load, restart, loop, traced, now_us - start + back, plays);
 		}
-		T_EQ_STR(Cvar_VariableString(VIDGFX_SPEED_CVAR), "");
-		T_CHECK(Optimize_SpeedWhy()[0]);
 		SpeedUnchanged();
 		SpeedRestore();
 	}
+	T_EQ_INT(most, GFXROUNDS_MOST);
+
+	/* a GPU whose counter stands still: nothing but the clock ends a round, no look has a time, and it is no result */
+	SpeedFresh("0", ca_active, false);
+	Cmd_ExecuteString("optimize speed");
+	for (int guard = 0; Optimize_Running() && guard < 200000; guard++)
+	{
+		SpeedFrames(1, 16667, 0);
+		speed_frames = 0;
+	}
+	T_EQ_INT(Optimize_Running(), 0);
+	T_CHECK(plays >= 2 && plays <= GFXROUNDS_MOST);
+	T_EQ_STR(Cvar_VariableString(VIDGFX_SPEED_CVAR), "");
+	T_CHECK(Optimize_SpeedLast()->why[0] && !Optimize_SpeedLast()->timed);
+	SpeedUnchanged();
+	SpeedRestore();
 
 	/* no frame at all */
 	SpeedFresh("0", ca_active, false);
 	Cmd_ExecuteString("optimize speed");
-	now_us += 12999999;
+	now_us += GFXROUNDS_ALL * 1000000LL - 1;
 	Optimize_TickAt(now_us);
 	T_EQ_INT(Optimize_Running(), 1);
 	now_us += 1;
 	Optimize_TickAt(now_us);
 	T_EQ_INT(Optimize_Running(), 0);
+	T_EQ_STR(Optimize_SpeedLast()->why, "the time is up");
 	SpeedUnchanged();
-	SpeedRestore();
-
-	/* a slow device: cut by the clock, with a result out of what it drew */
-	SpeedFresh("0", ca_active, false);
-	Cmd_ExecuteString("optimize speed");
-	SpeedFrames(1000, 200000, 200);
-	T_EQ_INT(Optimize_Running(), 0);
-	T_CHECK(VidRules_GfxSpeedKept(Cvar_VariableString(VIDGFX_SPEED_CVAR), SPEED_GPU) > 0);
 	SpeedRestore();
 }
 
-/* every way to stop it, and every refusal, changes nothing, a speed that was measured before included */
+/* a slow device: a round is cut by the clock, with a result out of what was drawn. Six frames of a second each are no 20, and
+   too slow for every preset all the same; six fast ones, which the display held back, are no result */
+TEST(optimize_speed_of_a_slow_device)
+{
+	static const struct { int step_us; double ms; int timed; } rows[] = { { 200000, 200, 1 }, { 1000000, 1000, 1 },
+		{ 1000000, 5, 0 } };
+
+	for (int i = 0; i < 3; i++)
+	{
+		const long long start = now_us;
+
+		SpeedFresh("0", ca_active, false);
+		Cmd_ExecuteString("optimize speed");
+		while (Optimize_Running() && plays == 1)
+		{
+			SpeedFrames(1, rows[i].step_us, rows[i].ms);
+		}
+		T_CHECK(now_us - start <= GFXROUNDS_SECS * 1000000LL + 2 * rows[i].step_us);
+		Optimize_StopSpeed();
+		T_EQ_INT(SpeedKept().n, rows[i].timed);
+		if (rows[i].timed)
+		{
+			T_CHECK(fabs(SpeedMs(E_HALF, 0) - rows[i].ms) < 0.002);
+		}
+		SpeedRestore();
+	}
+}
+
+/* the four rounds: which look each has, what is kept of it, and one restart for all light, the last round, and one back. A
+   renderer that has just started for it needs none for the next measurement */
+TEST(optimize_speed_plays_the_rounds)
+{
+	static const int want[] = { E_HALF, E_FULL, E_34, R_HALF };
+
+	for (int own = 0; own < 4; own++)
+	{
+		const char pres[] = { (char)('0' + own), '\0' };
+
+		SpeedFresh(pres, ca_active, false);
+		Optimize_SpeedFromMenu();
+		Cmd_ExecuteString("optimize speed");
+		OPT_REQUIRE(Optimize_Running());
+		for (int r = 1; r <= GFXROUNDS_MOST; r++)
+		{
+			SpeedGo(FOUR_ROUNDS, 8333, r, IN_WARM_UP);
+			OPT_REQUIRE(Optimize_Running() && plays == r);
+			T_EQ_INT(SpeedRound(), r);
+			T_EQ_INT(looks[r - 1], want[r - 1]);
+			T_EQ_INT(SpeedLook(), want[r - 1]);
+			/* Stock and Enhanced are drawn by the renderer that runs either; Retro and Ray traced are not */
+			T_EQ_INT(speed_restarts, (own > 1) + (r == GFXROUNDS_MOST));
+			T_EQ_STR(Cvar_VariableString("viewsize"), "100");
+			T_EQ_STR(Cvar_VariableString("r_rt_ao_rays"), "2");
+			T_EQ_STR(Cvar_VariableString("r_hdr"), "0");
+		}
+		SpeedGo(FOUR_ROUNDS, 8333, TO_THE_END, 0);
+		T_EQ_INT(Optimize_Running(), 0);
+		T_EQ_INT(plays, GFXROUNDS_MOST);
+		T_EQ_INT(SpeedKept().n, GFXROUNDS_MOST);
+		for (int r = 0; r < GFXROUNDS_MOST; r++)
+		{
+			T_CHECK(fabs(SpeedMs(want[r], 0) - SpeedTime(want[r], FOUR_ROUNDS)) < 0.05);
+		}
+		SpeedUnchanged();
+		SpeedAfter();
+		T_EQ_INT(speed_restarts, (own > 1) + 1 + (own != 3));   /* the renderer runs Ray traced now, as the player has it at 3 */
+		T_EQ_INT(speed_drops, 1);
+		T_EQ_INT(shows, 1);
+		SpeedRestore();
+	}
+}
+
+/* TASK411, the acceptance line: stopped at each point of each round, in each way. The rounds that were over are kept, and the
+   running one where the demo ended after enough of it; the player's settings are as before; and no round follows */
+TEST(optimize_speed_stopped_at_each_point)
+{
+	enum { BY_KEY, BY_CANCEL, BY_DISCONNECT, BY_MAP, BY_VID_RESTART, BY_SERVER, BY_TIMEDEMO, BY_QUIT, WAYS };
+	static const int order[] = { E_HALF, E_FULL, E_34, R_HALF };
+
+	for (int k = 0; k < GFXROUNDS_MOST * POINTS * WAYS; k++)
+	{
+		const int r = k / (POINTS * WAYS) + 1, point = k / WAYS % POINTS, way = k % WAYS, fails = t_failures();
+		/* a frame of the round before says nothing of a level that has not come, and the renderer may start before it */
+		const int none = !(point == IN_WARM_UP || point == IN_ROUND);
+		int over = r - 1 + (point == BETWEEN), was;
+
+		if ((point == IN_RESTART && r != GFXROUNDS_MOST) || (point == BETWEEN && r == GFXROUNDS_MOST) ||
+			(none && way == BY_VID_RESTART) || (none && point != BETWEEN && way == BY_MAP))
+		{
+			continue;
+		}
+		SpeedFresh("0", ca_active, false);
+		Cvar_Get("r_drawworld", "1", 0);
+		Cvar_Get("metal_presented", "0", 0);
+		Optimize_SpeedFromMenu();
+		Cmd_ExecuteString("optimize speed");
+		SpeedGo(FOUR_ROUNDS, 8333, r, point);
+		OPT_REQUIRE(Optimize_Running() && plays == r);
+		was = plays;
+		switch (way)
+		{
+			case BY_KEY:
+				T_EQ_INT(Optimize_StopSpeed(), 1);
+				break;
+			case BY_CANCEL:
+				Player("optimize cancel\n");
+				break;
+			case BY_DISCONNECT:   /* the end of the demo's connection, whoever ends it, is the end of the demo */
+				Optimize_DemoEnd();
+				T_EQ_INT(Optimize_Running(), 1);
+				over += point == IN_ROUND;
+				break;
+			case BY_MAP:   /* a game that the player begins: another level comes, and between two rounds no demo replaces it */
+				Com_SetServerState(ss_game);
+				cl_serverdata_count += point != BETWEEN;
+				Optimize_FrameAt(now_us);
+				over += point == IN_ROUND;
+				break;
+			case BY_VID_RESTART:
+				Cvar_Set("metal_presented", "90");
+				Optimize_TickAt(now_us);
+				Cvar_Set("metal_presented", "1");
+				break;
+			case BY_SERVER:
+				Server("set r_drawworld 0\n");
+				break;
+			case BY_TIMEDEMO:
+				Cvar_Set("timedemo", "0");
+				break;
+			case BY_QUIT:
+				Optimize_Shutdown(1);
+				break;
+		}
+		Optimize_TickAt(now_us);
+		T_EQ_INT(Optimize_Running(), 0);
+		T_EQ_INT(plays, was);
+		T_EQ_INT(SpeedKept().n, over);
+		for (int i = 0; i < over; i++)
+		{
+			T_CHECK(fabs(SpeedMs(order[i], 0) - SpeedTime(order[i], FOUR_ROUNDS)) < 0.05);
+		}
+		if (way != BY_QUIT)
+		{
+			T_EQ_INT(Optimize_SpeedLast()->timed, over);
+			T_EQ_INT(Optimize_SpeedLast()->cut, 1);
+			T_CHECK(Optimize_SpeedLast()->why[0]);
+		}
+		SpeedUnchanged();
+		T_EQ_STR(Cvar_VariableString("r_drawworld"), "1");
+		if (way != BY_QUIT)
+		{
+			const int asked = speed_restarts;
+
+			/* one that has been asked for and has not come is the way back too; and the page waits for it */
+			Cbuf_Execute();
+			T_EQ_INT(speed_restarts - asked, r == GFXROUNDS_MOST && point != IN_RESTART && point != IN_LOAD);
+			SpeedAfter();
+			Optimize_TickAt(now_us);
+			T_EQ_INT(shows, 1);
+			T_EQ_INT(speed_drops, way != BY_MAP);
+			T_EQ_INT(plays, was);
+		}
+		if (t_failures() != fails)
+		{
+			printf("  round %d, point %d, way %d\n", r, point, way);
+		}
+		SpeedRestore();
+	}
+}
+
+/* stopped again while the renderer restarts on the way back: there is nothing to stop, and what was timed stands */
+TEST(optimize_speed_on_the_way_back)
+{
+	char kept[GFXTIMES_LEN];
+
+	SpeedFresh("0", ca_active, false);
+	Optimize_SpeedFromMenu();
+	Cmd_ExecuteString("optimize speed");
+	SpeedGo(FOUR_ROUNDS, 8333, TO_THE_END, 0);
+	T_EQ_INT(Optimize_Running(), 0);
+	T_EQ_INT(SpeedKept().n, GFXROUNDS_MOST);
+	snprintf(kept, sizeof(kept), "%s", Cvar_VariableString(VIDGFX_SPEED_CVAR));
+	Cbuf_Execute();
+	T_EQ_INT(speed_restarts, 2);   /* asked for, and not come */
+	T_EQ_INT(Optimize_StopSpeed(), 0);
+	Optimize_DemoEnd();
+	Optimize_TickAt(now_us);
+	T_EQ_INT(shows, 0);
+	Optimize_Shutdown(1);
+	T_EQ_STR(Cvar_VariableString(VIDGFX_SPEED_CVAR), kept);
+	SpeedUnchanged();
+	Optimize_Shutdown(0);
+	Optimize_TickAt(now_us);
+	T_EQ_INT(shows, 1);
+	SpeedRestore();
+}
+
+/* an error inside a later round's play: the rounds that were over count */
+TEST(optimize_speed_error_in_a_later_play)
+{
+	SpeedFresh("0", ca_active, false);
+	Cmd_ExecuteString("optimize speed");
+	SpeedGo(FOUR_ROUNDS, 8333, 2, BETWEEN);
+	OPT_REQUIRE(Optimize_Running() && plays == 2);
+	err_in_play = 1;
+	if (!setjmp(err_jump))
+	{
+		Optimize_TickAt(now_us);
+		T_REQUIRE(0);   /* Play jumps out */
+	}
+	Optimize_DemoEnd();
+	T_EQ_INT(Optimize_Running(), 1);
+	Optimize_TickAt(now_us);
+	T_EQ_INT(Optimize_Running(), 0);
+	T_EQ_INT(plays, 3);
+	T_EQ_INT(SpeedKept().n, 2);
+	T_CONSOLE_HAS("an error inside the play");
+	SpeedUnchanged();
+	SpeedRestore();
+}
+
+/* what is saved: a measurement that came to all it wanted alone; one that was stopped, over the earlier times of the looks that
+   it did not come to; and nothing of a round that read nothing */
+TEST(optimize_speed_keeps_what_was_timed_before)
+{
+	SpeedFresh("0", ca_active, false);
+	Cmd_ExecuteString("optimize speed");
+	SpeedGo(FOUR_ROUNDS, 8333, TO_THE_END, 0);
+	T_EQ_INT(SpeedKept().n, 4);
+	SpeedAfter();
+
+	/* the first two rounds, a tenth slower now: the other two stay */
+	Cmd_ExecuteString("optimize speed");
+	plays = 1;
+	SpeedGo(0.9f * FOUR_ROUNDS, 8333, 2, BETWEEN);
+	Optimize_StopSpeed();
+	T_EQ_INT(SpeedKept().n, 4);
+	T_CHECK(fabs(SpeedMs(E_HALF, 0) - SpeedTime(E_HALF, 0.9f * FOUR_ROUNDS)) < 0.05);
+	T_CHECK(fabs(SpeedMs(E_FULL, 0) - SpeedTime(E_FULL, 0.9f * FOUR_ROUNDS)) < 0.05);
+	T_CHECK(fabs(SpeedMs(E_34, 0) - SpeedTime(E_34, FOUR_ROUNDS)) < 0.05);
+	T_CHECK(fabs(SpeedMs(R_HALF, 0) - SpeedTime(R_HALF, FOUR_ROUNDS)) < 0.05);
+	SpeedAfter();
+
+	/* a round that read nothing takes no time away */
+	Cmd_ExecuteString("optimize speed");
+	for (int guard = 0; Optimize_Running() && guard < 200000; guard++)
+	{
+		SpeedFrames(1, 16667, 0);
+		speed_frames = 0;
+	}
+	T_EQ_INT(Optimize_SpeedLast()->timed, 0);
+	T_EQ_INT(SpeedKept().n, 4);
+	SpeedAfter();
+
+	/* one that needs two alone has two, and the times of before are gone */
+	Cmd_ExecuteString("optimize speed");
+	SpeedGo(TWO_ROUNDS, 8333, TO_THE_END, 0);
+	T_EQ_INT(SpeedKept().n, 2);
+	T_EQ_INT(Optimize_SpeedLast()->timed, 2);
+	SpeedRestore();
+}
+
+/* a speed that the version before saved: it stays until a round is over, and then it is gone */
+TEST(optimize_speed_over_a_speed_of_the_version_before)
+{
+	for (int over = 0; over < 2; over++)
+	{
+		SpeedFresh("0", ca_active, false);
+		Cvar_Set(VIDGFX_SPEED_CVAR, SPEED_V2);
+		Cmd_ExecuteString("optimize speed");
+		T_EQ_STR(Cvar_VariableString(VIDGFX_SPEED_CVAR), SPEED_V2);
+		SpeedGo(FOUR_ROUNDS, 8333, 1, over ? BETWEEN : IN_ROUND);
+		T_EQ_STR(Cvar_VariableString(VIDGFX_SPEED_CVAR), SPEED_V2);
+		Optimize_StopSpeed();
+		T_EQ_INT(SpeedKept().n, over);
+		T_EQ_INT(!strcmp(Cvar_VariableString(VIDGFX_SPEED_CVAR), SPEED_V2), !over);
+		SpeedRestore();
+	}
+}
+
+/* the renderer counts its frames on from round to round. Where the first reading of a later round comes after its first two
+   seconds, that round's frames count from there, and none of the round before does */
+TEST(optimize_speed_a_late_reading_counts_its_own_round)
+{
+	SpeedFresh("0", ca_active, false);
+	Cmd_ExecuteString("optimize speed");
+	SpeedGo(TWO_ROUNDS, 13300, 1, BETWEEN);
+	OPT_REQUIRE(Optimize_Running() && plays == 1);
+	for (int i = 0; i < 100; i++)   /* 2.7 seconds with no reading */
+	{
+		now_us += 27000;
+		Optimize_TickAt(now_us);
+		Optimize_FrameAt(now_us);
+	}
+	OPT_REQUIRE(Optimize_Running() && plays == 2);
+	SpeedGo(TWO_ROUNDS, 13300, TO_THE_END, 0);
+	T_CHECK(fabs(SpeedMs(E_FULL, 0) - SpeedTime(E_FULL, TWO_ROUNDS)) < 0.05);
+	SpeedRestore();
+}
+
+/* the demo loop behind the page goes on where it was, after as many plays as there were: SV_Map takes nextdemo for nextserver */
+static void
+LoopPlay(const char *demo)
+{
+	Cvar_Set("nextserver", Cvar_VariableString("nextdemo"));
+	Cvar_Set("nextdemo", "");
+	Play(demo);
+}
+
+TEST(optimize_speed_the_demo_loop_goes_on)
+{
+	SpeedFresh("0", ca_active, true);
+	Optimize_SetHooks(LoopPlay, Exists);
+	Cvar_Set("nextserver", "d2");
+	Cmd_ExecuteString("optimize speed");
+	SpeedGo(FOUR_ROUNDS, 8333, TO_THE_END, 0);
+	T_EQ_INT(plays, GFXROUNDS_MOST);
+	T_EQ_STR(Cvar_VariableString("nextserver"), "d2");
+	SpeedAfter();
+	T_EQ_INT(speed_drops, 0);
+	SpeedRestore();
+}
+
+/* ---- the preset in use, with a stand-in for the menu ---- */
+
+static int use_preset, use_look, use_hdr, changes, change_look, change_hdr;
+
+static void
+InUse(int *preset, int *look, int *hdr)
+{
+	*preset = use_preset;
+	*look = use_look;
+	*hdr = use_hdr;
+}
+
+/* as the menu does it: the settings are the player's, and in force, and no line of a server's runs */
+static void
+Change(int preset, int look, int hdr)
+{
+	changes++;
+	T_EQ_INT(preset, use_preset);
+	T_EQ_INT(Optimize_Running(), 0);
+	T_CHECK(!Cbuf_ExecutingServerText());
+	T_EQ_STR(Cvar_VariableString("viewsize"), "70");
+	change_look = look;
+	change_hdr = hdr;
+	Cvar_SetByPlayer("r_presentation", (look <= R_HALF) ? "3" : "0");
+}
+
+static void
+SpeedWith(int preset, int look, int hdr)
+{
+	SpeedFresh((preset != VIDGFX_CUSTOM && look <= R_HALF) ? "3" : "0", ca_active, false);
+	Optimize_SetPreset(InUse, Change);
+	use_preset = preset;
+	use_look = look;
+	use_hdr = hdr;
+	changes = 0;
+	change_look = change_hdr = -1;
+	Cmd_ExecuteString("optimize speed");
+	T_REQUIRE(Optimize_Running());
+}
+
+/* the acceptance line: the preset in use changes only to a look that was timed and holds its rate, to a lighter one only
+   when its own was timed and is too slow, and the player's own settings never. stop: after so many rounds, 0 to the end */
+TEST(optimize_speed_changes_the_preset_in_use)
+{
+	static const struct { float speed; int preset, look, stop, to, change; } rows[] = {
+		{ TWO_ROUNDS, VIDGFX_QUALITY, E_HALF, 1, -1, 0 },	/* its own held; nothing better was timed */
+		{ TWO_ROUNDS, VIDGFX_QUALITY, E_HALF, 0, E_FULL, 1 },
+		{ TWO_ROUNDS, VIDGFX_QUALITY, E_FULL, 0, -1, 0 },	/* it has that already */
+		{ TWO_ROUNDS, VIDGFX_BALANCED, E_FULL, 1, -1, 0 },	/* 26 ms for 60 frames a second, but not timed yet */
+		{ TWO_ROUNDS, VIDGFX_BALANCED, E_FULL, 0, E_HALF, -1 },
+		{ TWO_ROUNDS, VIDGFX_PERFORMANCE, E_HALF, 1, 8, -1 },	/* 13 ms for 120: Stock, for no other held */
+		{ TWO_ROUNDS, VIDGFX_PERFORMANCE, 8, 0, -1, 0 },
+		{ FOUR_ROUNDS, VIDGFX_QUALITY, E_FULL, 3, -1, 0 },
+		{ FOUR_ROUNDS, VIDGFX_QUALITY, E_FULL, 0, R_HALF, 1 },
+		{ FOUR_ROUNDS, VIDGFX_PERFORMANCE, 8, 0, E_34, 1 },
+		{ FOUR_ROUNDS, VIDGFX_CUSTOM, -1, 0, -1, 0 },
+	};
+
+	for (int i = 0; i < (int)ARRLEN(rows); i++)
+	{
+		const int fails = t_failures();
+
+		SpeedWith(rows[i].preset, rows[i].look, 0);
+		SpeedGo(rows[i].speed, 8333, rows[i].stop ? rows[i].stop : TO_THE_END, BETWEEN);
+		if (rows[i].stop)
+		{
+			Optimize_StopSpeed();
+		}
+		T_EQ_INT(Optimize_Running(), 0);
+		T_EQ_INT(changes, rows[i].change != 0);
+		T_EQ_INT(change_look, rows[i].to);
+		T_EQ_INT(Optimize_SpeedLast()->change, rows[i].change);
+		T_EQ_INT(Optimize_SpeedLast()->preset, rows[i].change ? rows[i].preset : VIDGFX_CUSTOM);
+		T_EQ_INT(Optimize_SpeedLast()->cut, rows[i].stop != 0);
+		/* the renderer runs what is in force then: Ray traced was the last round, so a change to it asks for no restart */
+		{
+			const int asked = speed_restarts;
+
+			Cbuf_Execute();
+			T_EQ_INT(speed_restarts - asked, plays == GFXROUNDS_MOST && rows[i].to != R_HALF);
+		}
+		if (t_failures() != fails)
+		{
+			printf("  row %d\n", i);
+		}
+		SpeedRestore();
+	}
+}
+
+/* Quality with HDR, on a display that shows it as the measurement begins: its look is timed with HDR on, which only that round
+   lends, and it is told so */
+TEST(optimize_speed_times_quality_with_hdr)
+{
+	SpeedWith(VIDGFX_QUALITY, E_HALF, 1);
+	SpeedGo(TWO_ROUNDS, 8333, 1, IN_ROUND);
+	T_EQ_STR(Cvar_VariableString("r_hdr"), "0");
+	use_hdr = 0;   /* the display changes: the rounds go on as they began */
+	SpeedGo(TWO_ROUNDS, 8333, 2, IN_ROUND);
+	OPT_REQUIRE(Optimize_Running() && plays == 2);
+	T_EQ_STR(Cvar_VariableString("r_hdr"), "1");
+	T_EQ_INT(looks[1], E_FULL);
+	SpeedGo(TWO_ROUNDS, 8333, TO_THE_END, 0);
+	T_CHECK(fabs(SpeedMs(E_FULL, 1) - VidRules_GfxTime(E_FULL, TWO_ROUNDS, 2622, 1206, 1)) < 0.05);
+	T_CHECK(SpeedMs(E_FULL, 0) < 0);
+	T_EQ_INT(change_look, E_FULL);
+	T_EQ_INT(change_hdr, 1);
+	SpeedRestore();
+}
+
+/* a preset picked while it measures is the one in use from then on: the next rounds are for it, and the change is its own */
+TEST(optimize_speed_a_preset_picked_meanwhile)
+{
+	SpeedWith(VIDGFX_CUSTOM, -1, 0);
+	SpeedGo(TWO_ROUNDS, 8333, 1, IN_ROUND);
+	use_preset = VIDGFX_BALANCED;
+	use_look = E_23;   /* 19.6 ms for 60 frames a second, which no other preset would have timed */
+	SpeedGo(TWO_ROUNDS, 8333, 2, IN_WARM_UP);
+	OPT_REQUIRE(Optimize_Running() && plays == 2);
+	T_EQ_INT(looks[1], E_23);
+	SpeedGo(TWO_ROUNDS, 8333, TO_THE_END, 0);
+	T_EQ_INT(changes, 1);
+	T_EQ_INT(change_look, E_HALF);
+	T_EQ_INT(Optimize_SpeedLast()->change, -1);
+	SpeedRestore();
+
+	/* and picked in the last round: its look was timed before, and is too slow */
+	SpeedWith(VIDGFX_CUSTOM, -1, 0);
+	SpeedGo(TWO_ROUNDS, 8333, 2, IN_ROUND);
+	OPT_REQUIRE(Optimize_Running() && plays == 2);
+	use_preset = VIDGFX_PERFORMANCE;
+	use_look = E_HALF;
+	Optimize_StopSpeed();
+	T_EQ_INT(changes, 1);
+	T_EQ_INT(change_look, 8);
+	SpeedRestore();
+}
+
+/* a server's line that ends it, "menu_main" in the demo's text say, saves and changes nothing: it would choose the moment.
+   The same stop by the player's key does */
+static void StopIt(void) { Optimize_StopSpeed(); }
+
+TEST(optimize_speed_a_servers_line_keeps_nothing)
+{
+	Cmd_AddCommand("t_optstop", StopIt);
+	for (int player = 0; player < 2; player++)
+	{
+		SpeedWith(VIDGFX_PERFORMANCE, E_HALF, 0);
+		SpeedGo(TWO_ROUNDS, 8333, 1, BETWEEN);
+		if (player)
+		{
+			Player("t_optstop\n");
+		}
+		else
+		{
+			Server("t_optstop\n");
+		}
+		T_EQ_INT(Optimize_Running(), 0);
+		T_EQ_INT(SpeedKept().n, player);
+		T_EQ_INT(changes, player);
+		T_EQ_INT(Optimize_SpeedLast()->timed, player);
+		T_CHECK(!Cvar_ServerWrote(VIDGFX_SPEED_CVAR));
+		SpeedRestore();
+	}
+	Cmd_RemoveCommand("t_optstop");
+}
+
+/* the end of the program keeps the times and changes no preset: nobody would see it happen */
+TEST(optimize_speed_quit_changes_no_preset)
+{
+	SpeedWith(VIDGFX_PERFORMANCE, E_HALF, 0);
+	SpeedGo(TWO_ROUNDS, 8333, 1, BETWEEN);
+	Optimize_Shutdown(1);
+	T_EQ_INT(Optimize_Running(), 0);
+	T_EQ_INT(SpeedKept().n, 1);
+	T_EQ_INT(changes, 0);
+	SpeedUnchanged();
+	SpeedRestore();
+}
+
+/* every way to stop it in the first round, and every refusal, changes nothing, a speed that was measured before included */
 TEST(optimize_speed_stopped_changes_nothing)
 {
 	for (int way = 0; way < 6; way++)
 	{
 		SpeedFresh((way & 1) ? "3" : "1", ca_active, false);
-		Cvar_Set(VIDGFX_SPEED_CVAR, "0.500000 " VIDGFX_SPEED_MARK " " SPEED_GPU);
+		Cvar_Set(VIDGFX_SPEED_CVAR, SPEED_V2);
 		RTPreset_AB();   /* the B side in use */
 		snprintf(speed_before[19], sizeof(speed_before[19]), "%s", Cvar_VariableString("r_rt_ab"));
 		T_CHECK(speed_before[19][0]);
@@ -453,8 +1133,8 @@ TEST(optimize_speed_stopped_changes_nothing)
 		T_EQ_INT(Optimize_Running(), 0);
 		T_EQ_INT(Optimize_StopSpeed(), 0);
 		SpeedUnchanged();
-		T_EQ_STR(Cvar_VariableString(VIDGFX_SPEED_CVAR), "0.500000 " VIDGFX_SPEED_MARK " " SPEED_GPU);
-		T_CHECK((way == 5) == !Optimize_SpeedWhy()[0]);
+		T_EQ_STR(Cvar_VariableString(VIDGFX_SPEED_CVAR), SPEED_V2);
+		T_CHECK((way == 5) == !Optimize_SpeedLast()->why[0]);
 		RTPreset_AB();
 		SpeedRestore();
 	}
@@ -521,7 +1201,7 @@ TEST(optimize_speed_with_the_free_demo)
 	T_EQ_STR(Optimize_SpeedRefusal(), full);
 	Cmd_ExecuteString("optimize speed");
 	T_CONSOLE_HAS("optimize speed: refused: needs the full game, not the free demo\n");
-	T_EQ_STR(Optimize_SpeedWhy(), full);
+	T_EQ_STR(Optimize_SpeedLast()->why, full);
 	Server("set optimize_demo evil.dm2\n");
 	T_EQ_STR(Optimize_SpeedRefusal(), full);
 	Player("set optimize_demo mine.dm2\n");
@@ -583,7 +1263,7 @@ TEST(optimize_speed_a_servers_line_in_the_run_ends_it)
 		}
 		SpeedFrames(1000, 16667, 10);
 		T_EQ_STR(Cvar_VariableString(VIDGFX_SPEED_CVAR), "");
-		T_CHECK(Optimize_SpeedWhy()[0]);
+		T_CHECK(Optimize_SpeedLast()->why[0]);
 		SpeedUnchanged();
 		T_EQ_STR(Cvar_VariableString("gl_znear"), "4");
 		SpeedRestore();
@@ -645,7 +1325,7 @@ TEST(optimize_speed_no_server_picks_the_demo)
 /* every cvar that the Metal renderer, the client's own files, the window's or the frame loop's register is held by the
    look, whoever wrote it, or is here with the reason why it is not. A new one fails here until somebody has decided */
 static const char *const speed_free[][2] = {
-	{ "r_presentation", "held apart (Opt_SpeedLook): at Stock or Enhanced as it is, else at Enhanced" },
+	{ "r_presentation", "held apart (Opt_HoldLight): at Stock or Enhanced as it is for an Enhanced look" },
 	{ "r_md5 r_retexturing r_scale8bittextures r_validation r_nolerp_list r_lerp_list r_fixsurfsky gl1_intensity flushmap",
 		"read as files load; the first two made no difference in the table's rates" },
 	{ "r_mode r_customwidth r_customheight vid_fullscreen", "read as the renderer starts; the size measured is the one drawn" },
@@ -820,17 +1500,21 @@ TEST(optimize_the_words_of_the_search_are_gone)
 	SpeedRestore();
 }
 
-/* what the screen says while it measures, in a phone's 40 letters, and at no other time */
+/* what the screen says while it measures, two lines in a phone's 40 letters, and at no other time */
 TEST(optimize_speed_says_how_to_stop_it)
 {
 	SpeedFresh("0", ca_active, false);
-	T_CHECK(!M_OptimizeText());
+	T_CHECK(!M_OptimizeText(0) && !M_OptimizeText(1));
 	Cmd_ExecuteString("optimize speed");
 	OPT_REQUIRE(Optimize_Running());
-	T_EQ_STR(M_OptimizeText(), "measuring speed: Esc or menu stops it");
-	T_CHECK(strlen(M_OptimizeText()) <= 40);
+	T_EQ_STR(M_OptimizeText(0), "measuring, round 1 of 4 at most");
+	T_EQ_STR(M_OptimizeText(1), "Esc keeps what is done");
+	T_CHECK(!M_OptimizeText(2) && !M_OptimizeText(-1));
+	SpeedGo(TWO_ROUNDS, 8333, 2, IN_LOAD);
+	T_EQ_STR(M_OptimizeText(0), "measuring, round 2 of 4 at most");
+	T_CHECK(strlen(M_OptimizeText(0)) <= 40 && strlen(M_OptimizeText(1)) <= 40);
 	Optimize_StopSpeed();
-	T_CHECK(!M_OptimizeText());
+	T_CHECK(!M_OptimizeText(0) && !M_OptimizeText(1));
 	SpeedRestore();
 }
 
@@ -877,7 +1561,7 @@ TEST(optimize_speed_old_game_frames_not_counted)
 	SpeedFrames(59, 16667, 40 * expected);
 	SpeedFrames(1000, 16667, 4 * expected);
 	T_EQ_INT(Optimize_Running(), 0);
-	T_CHECK(fabs(VidRules_GfxSpeedKept(Cvar_VariableString(VIDGFX_SPEED_CVAR), SPEED_GPU) - 0.25) < 0.001);
+	T_CHECK(fabs(SpeedMs(E_HALF, 0) - 4 * expected) < 0.002);
 	SpeedRestore();
 }
 
@@ -889,12 +1573,13 @@ TEST(optimize_speed_ends_with_the_demos_first_level)
 	SpeedFresh("0", ca_active, false);
 	Cmd_ExecuteString("optimize speed");
 	SpeedFrames(59, 16667, 40 * expected);
-	SpeedFrames(200, 16667, 4 * expected);
-	OPT_REQUIRE(Optimize_Running());
+	SpeedFrames(100, 16667, 4 * expected);
+	OPT_REQUIRE(Optimize_Running() && plays == 1);
 	cl_serverdata_count++;
 	SpeedFrames(2, 16667, 400 * expected);
 	T_EQ_INT(Optimize_Running(), 0);
-	T_CHECK(fabs(VidRules_GfxSpeedKept(Cvar_VariableString(VIDGFX_SPEED_CVAR), SPEED_GPU) - 0.25) < 0.001);
+	T_EQ_INT(plays, 1);   /* no round follows: the demo has no such level at its start */
+	T_CHECK(fabs(SpeedMs(E_HALF, 0) - 4 * expected) < 0.002);
 	SpeedRestore();
 }
 
@@ -1159,7 +1844,7 @@ TEST(optimize_speed_with_a_demos_text)
 	SpeedFresh("0", ca_active, false);
 	Cmd_AddCommand("t_optend", Optimize_DemoEnd);
 	Player("optimize speed\n");
-	SpeedFrames(260, 16667, 10);
+	SpeedFrames(150, 16667, 10);
 	Server("echo t_demo; optimize cancel; optimize speed\n");
 	T_CONSOLE_HAS("t_demo");
 	T_CONSOLE_HAS(OPTIMIZE_SERVER_REFUSAL);
@@ -1231,7 +1916,7 @@ void CL_Drop(void);
 qboolean CL_WriteConfiguration(void);
 
 /* how it ends */
-enum { END_RESULT, END_CANCEL, END_RESET, END_ERROR, END_QUIT, END_NUM };
+enum { END_RESULT, END_CANCEL, END_RESET, END_ERROR, END_QUIT, END_QUIT_LATER, END_NUM };
 
 static char cfg_ref[65536];   /* what config.cfg may hold */
 
@@ -1337,6 +2022,11 @@ CfgRun(int end)
 	{
 		CfgFrames(200);
 	}
+	if (end == END_QUIT_LATER)
+	{
+		CfgFrames(200);   /* another round, with another look lent */
+		T_EQ_INT(plays, 2);
+	}
 	if (end == END_RESULT)
 	{
 		CL_Disconnect();   /* the demo's end */
@@ -1350,13 +2040,13 @@ CfgRun(int end)
 	{
 		Cvar_Set("timedemo", "0");   /* CL_FixCvarCheats, which no line runs */
 	}
-	if (end == END_QUIT)
+	if (end == END_QUIT || end == END_QUIT_LATER)
 	{
 		Optimize_Shutdown(1);
 	}
 	Optimize_TickAt(now_us);
 	T_EQ_INT(Optimize_Running(), 0);
-	T_EQ_INT(Cvar_VariableString(VIDGFX_SPEED_CVAR)[0] != 0, end == END_RESULT);
+	T_EQ_INT(Cvar_VariableString(VIDGFX_SPEED_CVAR)[0] != 0, end == END_RESULT || end == END_QUIT_LATER);
 	Cvar_Set(VIDGFX_SPEED_CVAR, "");   /* the result, which is saved */
 	CL_WriteConfiguration();
 	CfgCheck(__LINE__, "it is over");
