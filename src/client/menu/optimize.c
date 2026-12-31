@@ -453,12 +453,22 @@ Opt_ChangePreset(void)
 	opt_change(opt_rounds.preset, look, opt_rounds.hdr);
 }
 
+/* the frame has another size than the times: a window was folded, turned or resized, or the renderer started again in a mode
+   that had waited for it */
+static int
+Opt_SizeChanged(void)
+{
+	return (opt_times.n || opt_nframes) && (viddef.width != opt_times.w || viddef.height != opt_times.h);
+}
+
 /* the measurement is over: the player's settings back, and what the rounds that are over timed is kept; why it ended
-   before it was done, NULL when no round was to come any more */
+   before it was done, NULL when no round was to come any more. A key may end it before the next tick has seen another
+   size, or a server's write: the preset in use stays then too */
 static void
 Opt_SpeedEnd(optend_t how, const char *why)
 {
 	const int asked = opt_speed_asked == ASK_ASKED;
+	const int stays = how == OPT_END_PRESET_STAYS || Opt_SizeChanged() || Cvar_LentWrites() != opt_speed_lent;
 	cvar_t *pres;
 
 	opt_speed_last = (optspeed_t){ .cut = how != OPT_END_DONE, .preset = VIDGFX_CUSTOM };
@@ -469,7 +479,7 @@ Opt_SpeedEnd(optend_t how, const char *why)
 	{
 		Com_Printf("optimize speed: %s%s%d %s timed\n", opt_speed_last.why, why ? "; what was timed counts: " : "",
 			opt_speed_last.timed, (opt_speed_last.timed == 1) ? "look" : "looks");
-		if (how != OPT_END_PRESET_STAYS)
+		if (!stays)
 		{
 			Opt_ChangePreset();
 		}
@@ -573,14 +583,6 @@ Opt_PlayRound(long long us)
 }
 
 static int Opt_Check(long long us);
-
-/* the frame has another size than the times: a window was folded, turned or resized, or the renderer started again in a mode
-   that had waited for it */
-static int
-Opt_SizeChanged(void)
-{
-	return (opt_times.n || opt_nframes) && (viddef.width != opt_times.w || viddef.height != opt_times.h);
-}
 
 /* a frame of the demo was drawn */
 static void

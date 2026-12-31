@@ -121,7 +121,7 @@ of the M6's, so a new number in the table does not make them wrong. At another s
 | Another width or height of the frame in a load, in the warm-up, in a round, between two rounds and in the restart for Ray traced, in each of the four rounds where it can happen: no time under a size that is not its own, and no change of the preset | `optimize_speed_the_size_of_the_frame_changes` |
 | The renderer starts with another width, in the first round and in the last | `optimize_speed_a_restart_changes_the_size` |
 | The preset in use with a better look, a lighter one and none | `optimize_speed_changes_the_preset_in_use` |
-| Its own look too slow, and seven ends in the second round: it changes after Escape, the demo's end and the clock, and stays after a server's text, `timedemo 0`, a `vid_restart` and another size | `optimize_speed_what_ends_it_and_the_preset_in_use` |
+| Its own look too slow, and nine ends in the second round: it changes after Escape, the demo's end and the clock, and stays after a server's text, `timedemo 0`, a `vid_restart` and another size, and after Escape in the same frame as a server's text or another size | `optimize_speed_what_ends_it_and_the_preset_in_use` |
 | The real menu with the real measurement: the look, the line, "go back to" twice, with a restart and without | `gfxtimed_the_preset_in_use_and_back` |
 | "go back to" where a server had written a value: it is a server's again, and `config.cfg` has none of it | `gfxtimed_a_servers_value_stays_a_servers` |
 | The player's own settings, own settings that are those of a preset, a server's size, and a preset that was changed by hand under a server's value: nothing changes | `gfxtimed_the_players_own_settings_stay` |

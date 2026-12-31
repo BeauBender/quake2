@@ -1157,10 +1157,10 @@ TEST(optimize_speed_a_preset_picked_meanwhile)
 
 /* what ended it says whether the preset in use changes, whose own look was timed in the first round and is too slow: not where
    a server's or the demo's text may have, which would choose the moment, and not where another picture is shown by now. The
-   times of the rounds that were over are kept in each case */
+   times of the rounds that were over are kept in each case. The last two: a key, before the next tick could see either */
 TEST(optimize_speed_what_ends_it_and_the_preset_in_use)
 {
-	enum { BY_KEY, BY_DEMO, BY_CLOCK, BY_SERVER, BY_TIMEDEMO, BY_VID_RESTART, BY_SIZE, WAYS };
+	enum { BY_KEY, BY_DEMO, BY_CLOCK, BY_SERVER, BY_TIMEDEMO, BY_VID_RESTART, BY_SIZE, SERVER_THEN_KEY, SIZE_THEN_KEY, WAYS };
 
 	for (int way = 0; way < WAYS; way++)
 	{
@@ -1193,6 +1193,14 @@ TEST(optimize_speed_what_ends_it_and_the_preset_in_use)
 				break;
 			case BY_SIZE:
 				viddef.width = 1311;
+				break;
+			case SERVER_THEN_KEY:
+				Server("set r_metalfx_scale 0.34\n");
+				T_EQ_INT(Optimize_StopSpeed(), 1);
+				break;
+			case SIZE_THEN_KEY:
+				viddef.width = 1311;
+				T_EQ_INT(Optimize_StopSpeed(), 1);
 				break;
 		}
 		Optimize_TickAt(now_us);
