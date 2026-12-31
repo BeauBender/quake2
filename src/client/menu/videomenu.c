@@ -3575,6 +3575,10 @@ GfxSpeedRule(void)
 	{
 		snprintf(text, sizeof(text), "no result, nothing changed; try again");
 	}
+	else if (s_gfx_speed_ended && last->before)
+	{
+		snprintf(text, sizeof(text), "stopped; the earlier one still counts");
+	}
 	else if (s_gfx_speed_ended && last->change)
 	{
 		snprintf(text, sizeof(text), "%s; %s %s now", last->cut ? "stopped" : "measured", VidRules_GfxName(last->preset),

@@ -240,14 +240,16 @@ BestHeld(const gfxrounds_t *in, const gfxtimes_t *t, int p)
 	return -1;
 }
 
-/* the look of the preset in use, where only its own time can tell whether it is too slow; else -1 */
+/* the look of the preset in use, where it has to be timed itself, for no better one held; else -1. A Ray traced one only where it
+   is expected to come near to the rate */
 static int
 OwnToTime(const gfxrounds_t *in, const gfxtimes_t *t)
 {
 	const int best = BestHeld(in, t, in->preset);
 
-	return (in->look < Last() && !AllLight(in->look) && Runs(in, in->look) && (best < 0 || best > in->look) &&
-		Verdict(in, t, in->look, in->preset) == NOT_KNOWN) ? in->look : -1;
+	return (in->look < Last() && Runs(in, in->look) && (best < 0 || best > in->look) &&
+		Verdict(in, t, in->look, in->preset) == NOT_KNOWN && (!AllLight(in->look) ||
+		Expected(in, t, in->look, WithHdr(in, in->preset)) <= Limit(in->preset) * GFXROUNDS_NEAR)) ? in->look : -1;
 }
 
 /* a round has a load, and all light a restart before and after it, which loads the level again */
@@ -262,7 +264,8 @@ GfxRounds_Next(const gfxrounds_t *in, const gfxtimes_t *t, int *hdr)
 {
 	const int order[] = { InUse(in) ? in->preset : VIDGFX_QUALITY, VIDGFX_QUALITY, VIDGFX_BALANCED, VIDGFX_PERFORMANCE };
 	const int n = sizeof(order) / sizeof(order[0]);
-	int look = -1, all = 0;
+	const int own = InUse(in) ? OwnToTime(in, t) : -1;
+	int look = -1, all = 0, i;
 
 	*hdr = 0;
 	if (t->n >= GFXTIMES_MAX)
@@ -273,18 +276,21 @@ GfxRounds_Next(const gfxrounds_t *in, const gfxtimes_t *t, int *hdr)
 	{
 		return Fits(in, VIDGFX_SPEED_LOOK) ? VIDGFX_SPEED_LOOK : -1;
 	}
-	for (int i = 0; i < t->n; i++)
+	for (i = 0; i < t->n; i++)
 	{
 		all |= AllLight(t->t[i].look);	/* it had its round */
 	}
-	for (int i = 0; look < 0 && i < (all ? n : 2 * n); i++)
+	/* the last round is for a Ray traced look in use, not for the presets that are not */
+	i = (!all && own >= 0 && AllLight(own) && in->rounds == 1 && Fits(in, own)) ? n : 0;
+	for (; look < 0 && i < (all ? n : 2 * n); i++)
 	{
-		const int p = order[i % n];
+		const int p = order[i % n], traced = i >= n;
 
-		look = ToTime(in, t, p, i >= n);
-		if (look < 0 && i == 0 && InUse(in))
+		look = ToTime(in, t, p, traced);
+		/* its own; a Ray traced one also before a lighter one, which is expected to hold where it is only near */
+		if (i % n == 0 && own >= 0 && AllLight(own) == traced && (look < 0 || (traced && own < look)))
 		{
-			look = OwnToTime(in, t);
+			look = own;
 		}
 		*hdr = look >= 0 && WithHdr(in, p);
 	}
@@ -327,8 +333,8 @@ GfxRounds_Look(const gfxrounds_t *in, const gfxtimes_t *t, int p)
 	return Last();
 }
 
-/* the look of the preset in use is too slow: by a time of its own; or by what the others let expect of it, where it has none
-   and gets none: Ray traced has a round only where it is expected to hold, and Enhanced none once the rounds are over */
+/* the look of the preset in use is too slow: by a time of its own; or by what the others let expect of it, where it has none: a
+   Ray traced one at any time, and an Enhanced one, which gets a round of its own, once the rounds are over */
 static int
 OwnTooSlow(const gfxrounds_t *in, const gfxtimes_t *t)
 {
@@ -425,42 +431,6 @@ GfxRounds_Add(gfxtimes_t *t, int look, int hdr, double ms)
 	/* the three digits of the text: what is read back gives the same answers */
 	e->ms = (ms > 0.0 && ms <= GFXTIMES_LONGEST) ? floor(ms * 1000.0 + 0.5) / 1000.0 : 0.0;
 	return 1;
-}
-
-/* how many times as long the device takes now, by the look that both have which shows the most; at least 1. HDR only adds: a
-   time without it speaks against an earlier one with it too */
-static double
-Slower(const gfxtimes_t *now, const gfxtimes_t *kept)
-{
-	double more = 1.0;
-
-	for (int i = 0; i < now->n * kept->n; i++)
-	{
-		const gfxtime_t *n = &now->t[i / kept->n], *e = &kept->t[i % kept->n];
-
-		if (n->look == e->look && n->hdr <= e->hdr && e->ms > 0.0 && n->ms > e->ms * more)
-		{
-			more = n->ms / e->ms;
-		}
-	}
-	return more;
-}
-
-void
-GfxRounds_Keep(gfxtimes_t *now, const gfxtimes_t *kept)
-{
-	const double more = Slower(now, kept);
-	const int same = now->w == kept->w && now->h == kept->h;
-
-	for (int i = 0; same && i < kept->n; i++)
-	{
-		const gfxtime_t *e = &kept->t[i], *had = Find(now, e->look, e->hdr);
-
-		if (e->ms > 0.0 && !(had && had->ms > 0.0))
-		{
-			GfxRounds_Add(now, e->look, e->hdr, e->ms * more);
-		}
-	}
 }
 
 /* a look in the text: the word of vid_preset_saved less its preset, "effects:0.5:hdr" */

@@ -2149,7 +2149,8 @@ test_graphics_speed(void)
 		GfxItem(page, "measure speed")->statusbar);
 	CheckStatus("measured before", GfxItem(page, "measure speed")->statusbar);
 
-	/* TASK411: each end that there is, in a line that fits: what changed, or that a stop keeps what was timed */
+	/* TASK411: each end that there is, in a line that fits: what changed, or that a stop keeps what was timed, or the measurement
+	   before it */
 	for (int n = 0; n < 2 * 3 * (VIDGFX_COUNT + 1) * 2; n++)
 	{
 		const int cut = n % 2, change = n / 2 % 3 - 1, p = n / 6 % (VIDGFX_COUNT + 1), timed = (n / 24) ? GFXROUNDS_MOST : 1;
@@ -2175,6 +2176,12 @@ test_graphics_speed(void)
 		}
 		menu->close(menu);
 	}
+	speed_last = (optspeed_t){ .timed = 1, .cut = 1, .before = 1, .preset = VIDGFX_CUSTOM };
+	M_Menu_GfxSpeed_f();
+	CHECK(!strcmp(((menucommon_s *)menu->items[menu->cursor])->statusbar, "stopped; the earlier one still counts"),
+		"stopped before the measurement before had been it says %s", ((menucommon_s *)menu->items[menu->cursor])->statusbar);
+	CheckStatus("a stop that does not count", ((menucommon_s *)menu->items[menu->cursor])->statusbar);
+	menu->close(menu);
 	speed_last = (optspeed_t){ .preset = VIDGFX_CUSTOM };
 
 	/* another device's, no number, or an older build's, worked out by another table (FIX536): the guess */

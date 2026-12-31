@@ -10926,54 +10926,74 @@ TEST(gfxtimed_a_preset_from_a_smaller_window)
 	gs_headroom("-1");
 }
 
-/* what an earlier measurement timed counts for the preset in use as for a pick. A whole one in the large window; Quality picked in
-   a small one, which is Ray traced there; and in the large one again a second measurement, on a device that is as fast as then or
-   slower, stopped after the first round. Ray traced is too slow there, and what comes in its place is what a pick gives, by
-   the times of both and the row of the chip: a heavier look than the one that was timed since, and not Stock */
-TEST(gfxtimed_an_earlier_measurement_counts_after_a_stop)
+/* a stop after a whole measurement takes nothing away, with HDR, by a round that takes 1.11 times as long as then. On a chip that
+   nobody measured Quality has Enhanced at full size, 33.3 ms, and has it still. On an M6 it was picked in a small window since,
+   where it is Ray traced, which is too slow here, and stays too. The times are the first measurement's, letter by letter, the row
+   says so, and there is nothing to go back to. The same measurement to its end replaces them, and the preset goes by it */
+TEST(gfxtimed_a_stop_after_a_whole_measurement_changes_nothing)
 {
-	static const struct { float speed; int hdr, to; } rows[] = { { 1, 0, 4 }, { 1, 1, 4 }, { 0.9f, 0, 4 }, { 0.9f, 1, 5 },
-		{ 0.8f, 0, 5 }, { 0.8f, 1, 6 } };
+	static const struct { const char *gpu; int w, h, small, whole, to, pick; } rows[] = { { "9 Apple A99", 3456, 2234, 0, 0, 4, 4 },
+		{ "9 Apple A99", 3456, 2234, 0, 1, 6, 6 }, { GS_GPU, GS_W, GS_H, 1, 0, 0, 4 }, { GS_GPU, GS_W, GS_H, 1, 1, 6, 6 } };
 
 	for (int i = 0; i < (int)ARRLEN(rows); i++)
 	{
+		const float speed = VidRules_GfxTime(4, 1, rows[i].w, rows[i].h, 1) / 33.272f;
 		const int fails = t_failures();
-		int look;
+		char kept[GFXTIMES_LEN], before[512];
+		int look, want = 4;
 
-		gs_headroom(rows[i].hdr ? "4" : "1");
+		gs_headroom("4");
 		gs_use(VIDGFX_CUSTOM);
+		Cvar_Set("r_gpu", rows[i].gpu);
+		viddef.width = rows[i].w;
+		viddef.height = rows[i].h;
 		gs_line(false, "optimize speed\n");
-		gs_rounds(1, TO_THE_END);
+		gs_rounds(speed, TO_THE_END);
 		gs_frame();
 		gs_frame();
-		T_CHECK(strstr(Cvar_VariableString(VIDGFX_SPEED_CVAR), "effects:1") != NULL);
-		viddef.width = 1280;
-		viddef.height = 720;
+		T_EQ_INT(Optimize_SpeedLast()->timed, 2);
+		if (rows[i].small)
+		{
+			viddef.width = 1280;
+			viddef.height = 720;
+			want = 0;
+		}
 		gs_line(false, "vid_preset quality\n");
 		gs_frame();
 		T_EQ_INT(GfxInForce(&look), VIDGFX_QUALITY);
-		T_EQ_INT(look, 0);
-		viddef.width = GS_W;
-		viddef.height = GS_H;
+		T_EQ_INT(look, want);
+		viddef.width = rows[i].w;
+		viddef.height = rows[i].h;
+		Q_strlcpy(kept, Cvar_VariableString(VIDGFX_SPEED_CVAR), sizeof(kept));
+		Q_strlcpy(before, gs_table(), sizeof(before));
 		Optimize_SpeedFromMenu();
 		Optimize_SetSpeedShow(M_Menu_GfxSpeed_f);
 		gs_line(false, "optimize speed\n");
-		gs_rounds(rows[i].speed, 1);
-		T_EQ_INT(Optimize_Running(), 1);
+		gs_rounds(speed / 1.11f, rows[i].whole ? TO_THE_END : 1);
+		T_EQ_INT(Optimize_Running(), !rows[i].whole);
 		Optimize_StopSpeed();
 		gs_frame();
 		gs_frame();
-		T_EQ_INT(Optimize_SpeedLast()->timed, 1);
 		T_EQ_INT(GfxInForce(&look), VIDGFX_QUALITY);
 		T_EQ_INT(look, rows[i].to);
-		T_EQ_INT(GfxLookFor(VIDGFX_QUALITY), look);
-		T_EQ_STR(gs_item("measure speed", false)->statusbar, "stopped; Quality is lighter now");
+		T_EQ_INT(strcmp(Cvar_VariableString(VIDGFX_SPEED_CVAR), kept) != 0, rows[i].whole);
+		T_EQ_INT(s_gfx_was.on, rows[i].whole);
+		T_EQ_INT(GfxLookFor(VIDGFX_QUALITY), rows[i].pick);
+		T_EQ_STR(gs_item("measure speed", false)->statusbar,
+			rows[i].whole ? "measured; Quality is lighter now" : "stopped; the earlier one still counts");
+		if (!rows[i].whole)
+		{
+			T_EQ_STR(gs_table(), before);
+		}
 		gs_leave();
 		Optimize_SetSpeedShow(NULL);
+		viddef.width = GS_W;
+		viddef.height = GS_H;
+		Cvar_Set("r_gpu", GS_GPU);
 		gs_used();
 		if (t_failures() != fails)
 		{
-			printf("  row %d: %s\n", i, Cvar_VariableString(VIDGFX_SPEED_CVAR));
+			printf("  row %d: %s\n", i, kept);
 		}
 	}
 	gs_headroom("-1");

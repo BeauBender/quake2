@@ -101,7 +101,6 @@ static optspeed_t opt_speed_last;    /* how the last one ended */
 static char opt_gpu[VIDGFX_SPEED_LEN];
 static gfxrounds_t opt_rounds;   /* what GfxRounds_* is asked with: what is in use, and what is left */
 static gfxtimes_t opt_times;     /* what the rounds of this measurement read */
-static gfxtimes_t opt_kept;      /* that with the earlier times that still stand, as Opt_Keep saved it */
 static int opt_look = VIDGFX_SPEED_LOOK, opt_hdr;   /* the round's look; outside a measurement the first one's */
 static int opt_due;              /* that round has not begun: the next tick plays it */
 
@@ -208,7 +207,9 @@ M_OptimizeText(int line)
 }
 
 /* what the round's look writes to row i of the presets' settings, NULL where that stays as it is: the files that take a
-   restart (r_md5, r_retexturing) are the player's, for they cost nothing that shows, and r_presentation is Opt_HoldLight's */
+   restart (r_md5, r_retexturing) are the player's, and r_presentation is Opt_HoldLight's. The files are not held either, for a
+   preset that is picked meanwhile restarts the renderer with what it writes to them. So a line of the demo's that writes one
+   does not end the measurement, and what r_md5 costs Ray traced was not measured */
 static const char *
 Opt_LookValue(int i)
 {
@@ -385,12 +386,13 @@ Opt_Next(long long us, int *hdr)
 	return GfxRounds_Next(&opt_rounds, &t, hdr);
 }
 
-/* the times of the rounds that are over, saved: how many looks were timed, 0 for none, which leaves what was saved. A round
-   that read nothing says nothing, here and in what follows. The earlier times of the other looks stay beside them, longer
-   where the device is slower now (GfxRounds_Keep). Never in a server's line, which would own what is written. One that has
-   ended it by what it changed is over by now (Opt_Check), and the times are kept: they are of the rounds before it */
+/* the times of the rounds that are over, saved in place of those from before: how many looks were timed, 0 for none, which leaves
+   what was saved. What is saved is of one measurement alone. One that was cut leaves what was saved too where that has more
+   looks of this GPU at this size (opt_speed_last.before). A round that read nothing says nothing, here and in what follows.
+   Never in a server's line, which would own what is written. One that has ended it by what it changed is over by now
+   (Opt_Check), and the times are kept: they are of the rounds before it */
 static int
-Opt_Keep(void)
+Opt_Keep(int cut)
 {
 	gfxtimes_t old;
 	char text[GFXTIMES_LEN];
@@ -408,12 +410,13 @@ Opt_Keep(void)
 	{
 		return 0;
 	}
-	opt_kept = opt_times;
-	if (GfxRounds_Read(Cvar_VariableString(VIDGFX_SPEED_CVAR), opt_gpu, &old))
+	if (cut && GfxRounds_Read(Cvar_VariableString(VIDGFX_SPEED_CVAR), opt_gpu, &old) && old.w == opt_times.w &&
+		old.h == opt_times.h && old.n > n)
 	{
-		GfxRounds_Keep(&opt_kept, &old);
+		opt_speed_last.before = 1;
+		return n;
 	}
-	if (!GfxRounds_Text(&opt_kept, opt_gpu, text, sizeof(text)))
+	if (!GfxRounds_Text(&opt_times, opt_gpu, text, sizeof(text)))
 	{
 		return 0;
 	}
@@ -421,11 +424,11 @@ Opt_Keep(void)
 	return n;
 }
 
-/* the preset in use gets the look that the times ask for, those that were just saved, if any (GfxRounds_Change) */
+/* the preset in use gets the look that the times ask for, which were just saved, if any (GfxRounds_Change) */
 static void
 Opt_ChangePreset(void)
 {
-	gfxtimes_t t = opt_kept;
+	gfxtimes_t t = opt_times;
 	int look;
 
 	GfxRounds_Warm(&t, opt_gpu);
@@ -449,7 +452,7 @@ Opt_SizeChanged(void)
 	return (opt_times.n || opt_nframes) && (viddef.width != opt_times.w || viddef.height != opt_times.h);
 }
 
-/* the measurement is over: the player's settings back, and what the rounds that are over timed is kept; why it ended
+/* the measurement is over: the player's settings back, and what the rounds that are over timed is kept (Opt_Keep); why it ended
    before it was done, NULL when no round was to come any more. A key may end it before the next tick has seen another
    size, or a server's write: the preset in use stays then too */
 static void
@@ -465,8 +468,13 @@ Opt_SpeedEnd(optend_t how, const char *why)
 	/* the player may have picked another one meanwhile. Before the times are saved, for a preset of an older version's save,
 	   which names no look, is known by what the times of until now give */
 	Opt_InUse();
-	opt_speed_last.timed = Opt_Keep();
-	if (opt_speed_last.timed)
+	opt_speed_last.timed = Opt_Keep(opt_speed_last.cut);
+	if (opt_speed_last.before)
+	{
+		Com_Printf("optimize speed: %s; %d timed, fewer than the last time: that measurement still counts, nothing changed\n",
+			opt_speed_last.why, opt_speed_last.timed);
+	}
+	else if (opt_speed_last.timed)
 	{
 		Com_Printf("optimize speed: %s%s%d %s timed\n", opt_speed_last.why, why ? "; what was timed counts: " : "",
 			opt_speed_last.timed, (opt_speed_last.timed == 1) ? "look" : "looks");
@@ -775,9 +783,9 @@ Optimize_Shutdown(int quit)
 	}
 	if (quit)
 	{
-		/* config.cfg is written next: the player's settings, and the times of the rounds that are over */
+		/* config.cfg is written next: the player's settings, and the times of the rounds that are over, as after a stop */
 		Opt_GiveBack();
-		Opt_Keep();
+		Opt_Keep(1);
 		return;
 	}
 	opt_speed_drawn = Cvar_VariableValue("r_presentation");	/* the renderer starts with it now */
@@ -861,7 +869,7 @@ Opt_Speed(void)
 		return;
 	}
 	Q_strlcpy(opt_demo, Opt_SpeedDemo(), sizeof(opt_demo));
-	Com_Printf("optimize speed: plays demos/%s up to %d times, %d seconds at most; a stop keeps what is done\n", opt_demo,
+	Com_Printf("optimize speed: plays demos/%s up to %d times, %d seconds at most\n", opt_demo,
 		GFXROUNDS_MOST, GFXROUNDS_ALL);
 	opt_run_start = Opt_Now();
 	opt_speed_over = opt_speed_waits = opt_show_due = 0;
