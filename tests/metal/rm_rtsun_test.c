@@ -1031,9 +1031,150 @@ test_up_lines_sum(void)
 	CHECK((u.pixels == 8ull * 307200) && (u.fallbacks == 933 + 670 + 0 + 5 + 2 + 7 + 1 + 0));
 }
 
+/* TASK420: a number in 0..1 from a fixed sequence */
+static double
+sweep_rnd(void)
+{
+	static unsigned long long s = 0x9e3779b97f4a7c15ull;
+
+	s = s * 6364136223846793005ull + 1442695040888963407ull;
+	return (double)(s >> 11) / 9007199254740992.0;
+}
+
+/* the spans of the box b on the axes ax, an axis a pair */
+static void
+sweep_spans(const float *b, float (*ax)[3], float *out)
+{
+	int k;
+
+	for (k = 0; k < 3; k++)
+	{
+		rm_rtsun_span(b, ax[k], &out[2 * k], &out[2 * k + 1]);
+	}
+}
+
+/*
+ * TASK420, the sweep toward the sun (rm_rtsun_swept): a box that a ray
+ * from a point of the first box toward the sun passes through is never
+ * left out, in any direction, at the coordinates a map can hold; a box
+ * behind the first one, and a box beside it, is left out.
+ */
+static void
+test_sky_sweep(void)
+{
+	int trial, missed = 0, behind = 0, beside = 0, k, side;
+
+	for (trial = 0; trial < 20000; trial++)
+	{
+		float a[6], f[6], g[6], ax[3][3], sa[6], sf[6], lo[3], hi[3];
+		double d[3], u[3], v[3], p[3], q[3], n, t, far_;
+
+		/* a direction, and two unit axes across it */
+		do
+		{
+			for (k = 0; k < 3; k++)
+			{
+				d[k] = 2.0 * sweep_rnd() - 1.0;
+			}
+
+			n = sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+		} while ((n < 0.1) || (n > 1.0));
+
+		for (k = 0; k < 3; k++)
+		{
+			d[k] /= n;
+		}
+
+		k = (fabs(d[0]) < 0.6) ? 0 : ((fabs(d[1]) < 0.6) ? 1 : 2);
+		u[0] = u[1] = u[2] = 0.0;
+		u[k] = 1.0;
+		n = u[0] * d[0] + u[1] * d[1] + u[2] * d[2];
+
+		for (k = 0; k < 3; k++)
+		{
+			u[k] -= n * d[k];
+		}
+
+		n = sqrt(u[0] * u[0] + u[1] * u[1] + u[2] * u[2]);
+
+		for (k = 0; k < 3; k++)
+		{
+			u[k] /= n;
+		}
+
+		v[0] = d[1] * u[2] - d[2] * u[1];
+		v[1] = d[2] * u[0] - d[0] * u[2];
+		v[2] = d[0] * u[1] - d[1] * u[0];
+
+		for (k = 0; k < 3; k++)
+		{
+			ax[0][k] = (float)u[k];
+			ax[1][k] = (float)v[k];
+			ax[2][k] = (float)d[k];
+		}
+
+		/* the first box, a point of it, a point of the ray from there, and a box about that point */
+		t = 6000.0 * sweep_rnd() * sweep_rnd();
+
+		for (k = 0; k < 3; k++)
+		{
+			a[k] = (float)(8000.0 * sweep_rnd() - 4096.0);
+			a[3 + k] = a[k] + (float)(1.0 + 600.0 * sweep_rnd() * sweep_rnd());
+			p[k] = (double)a[k] + ((double)a[3 + k] - (double)a[k]) * sweep_rnd();
+			q[k] = p[k] + t * d[k];
+			f[k] = (float)(q[k] - 400.0 * sweep_rnd() * sweep_rnd());
+			f[3 + k] = (float)(q[k] + 400.0 * sweep_rnd() * sweep_rnd());
+		}
+
+		sweep_spans(a, ax, sa);
+		sweep_spans(f, ax, sf);
+
+		for (k = 0; k < 3; k++)
+		{
+			lo[k] = sa[2 * k];
+			hi[k] = sa[2 * k + 1];
+		}
+
+		missed += !rm_rtsun_swept(lo, hi, sf, 1.0f);
+
+		/* the first box moved against the sun past its own length, and across past both widths: neither is swept */
+		far_ = ((double)hi[2] - (double)lo[2]) + 8.0;
+
+		for (k = 0; k < 6; k++)
+		{
+			g[k] = (float)((double)a[k] - far_ * d[k % 3]);
+		}
+
+		sweep_spans(g, ax, sf);
+		behind += rm_rtsun_swept(lo, hi, sf, 1.0f);
+
+		for (side = 0; side < 4; side++)
+		{
+			const double *across = (side < 2) ? u : v;
+
+			far_ = (((double)hi[side / 2] - (double)lo[side / 2]) + 8.0) * ((side & 1) ? -1.0 : 1.0);
+
+			for (k = 0; k < 6; k++)
+			{
+				g[k] = (float)((double)a[k] + far_ * across[k % 3] + 3000.0 * d[k % 3]);
+			}
+
+			sweep_spans(g, ax, sf);
+			beside += rm_rtsun_swept(lo, hi, sf, 1.0f);
+		}
+	}
+
+	CHECK(missed == 0);
+	CHECK(behind == 0);
+	CHECK(beside == 0);
+	printf("rm_rtsun_test: the sweep toward the sun: 20000 boxes on a ray, %d left out; %d of 20000 behind and %d of 80000 beside taken\n",
+			missed, behind, beside);
+}
+
 int
 main(void)
 {
+	test_sky_sweep();
 	test_cvars();
 	test_angles();
 	test_dir();
