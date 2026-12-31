@@ -10330,6 +10330,10 @@ TEST(gfxloan_the_later_of_a_row_and_a_preset_counts)
 		{
 			gs_line(false, va("vid_preset %s\n", VidRules_GfxName(p)));
 		}
+		else
+		{
+			gs_line(false, "set r_presentation 0\n");	/* the player's own look is Retro here, which greys the anisotropy */
+		}
 		M_Menu_Video_f();
 		gs_aniso_step(-1);
 		Q_strlcpy(want, gs_saved("r_anisotropic"), sizeof(want));
