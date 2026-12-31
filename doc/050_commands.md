@@ -324,7 +324,10 @@ before.
   refused from a server's text, while a demo plays and while connected
   to a remote server. A server's or a demo's line that names it is
   refused before the command reads it: it prints the refusal and copies
-  nothing.
+  nothing. When the re-release is in the folder *rerelease* of the game
+  folder, a start copies the same files by itself and this command is not
+  needed
+  ([The models of the re-release](020_installation.md#the-models-of-the-re-release)).
 
 * **ios_orientation <name>**: <a id="ios_orientation"></a>iOS (iPhone and iPad) only; not registered on tvOS or visionOS. Asks the window
   scene for an interface orientation, the way turning the device does, so

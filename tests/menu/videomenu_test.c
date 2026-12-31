@@ -370,6 +370,9 @@ FS_LoadFile2(const char *path, void **buffer, int pad)
 	return (strstr(path, ".md5mesh") && fs_md5_there) ? 1 : -1;
 }
 int CL_UpscaleAnyCopy(void) { fs_looks++; return copies_there; }
+/* TASK422: what a start says of the models that it looks for by itself, by whether they are there */
+static const char *md5_auto_text[2];
+const char *CL_MD5AutoText(qboolean there) { return md5_auto_text[!!there]; }
 int CL_UpscaleRunning(void) { return run_on; }
 int CL_UpscaleLast(char *out, size_t size) { (void)out; (void)size; return run_lines; }
 int
@@ -4446,6 +4449,18 @@ test_textures_and_models(void)
 			door->draw(door);
 		}
 		CHECK(fs_looks == looks + again, "the door's page on top again, %d, %d, looked %d times", there, ran, fs_looks - looks);
+	}
+
+	/* TASK422: a start that looks for the models by itself has a line of its own, there or not */
+	for (int there = 0; there < 2; there++)
+	{
+		fs_md5_there = there;
+		md5_auto_text[there] = "a line of the start's";
+		main_menu->close(main_menu);
+		Open("metal", "15");
+		page = TexPage();
+		CHECK(!strcmp(TexSays("fine models"), "a line of the start's"), "the start's line, %d: %s", there, TexSays("fine models"));
+		md5_auto_text[there] = NULL;
 	}
 
 	/* the page is left while a run has no file yet: the door looks once more as the run ends, and no more */

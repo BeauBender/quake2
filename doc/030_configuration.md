@@ -353,7 +353,9 @@ It is greyed on a device without ray tracing, where no preset has any, and witho
 line says when no copies are there yet.
 
 "Textures and models" holds "fine models" (`r_md5`, the monsters of the
-re-release; its line says when they are not imported yet), "texture filter"
+re-release; its line says when they are not imported yet, and when they come by
+themselves, see
+[The models of the re-release](020_installation.md#the-models-of-the-re-release)), "texture filter"
 and "anisotropy", then what makes the sharper copies ("Textures upscaled on
 your own machine", below; on a Mac the only place that may fetch
 VideoToolbox's model), and at the end "import models", which runs

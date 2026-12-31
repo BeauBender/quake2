@@ -437,6 +437,7 @@ int CL_UpscaleProgress(char *o, size_t n) { snprintf(o, n, "%s", up_running ? "u
 void CL_UpscaleCancel_f(void) { up_cancels++; up_running = 0; }
 int CL_UpscaleRunning(void) { return up_running; }
 int CL_UpscaleAnyCopy(void) { return 0; }
+const char *CL_MD5AutoText(qboolean there) { (void)there; return NULL; }
 int CL_UpscaleLast(char *o, size_t n) { (void)o; (void)n; return 0; }
 static int up_metalfx;	/* this Mac has the scaler */
 int CL_UpscaleMetalFXAvailable(char *r, size_t n) { (void)r; (void)n; return up_metalfx; }

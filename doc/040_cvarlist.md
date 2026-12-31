@@ -1442,7 +1442,12 @@ again on its way to the screen, and the line does not say so.
   is decided by the server's box, which does not change. An import made
   before `import_md5` copied `.md5scale` files draws the hidden parts, and
   the console says once to run it again.
-  Defaults to `0`. Read when a model loads, so a change applies after
+  Defaults to `0`. A start that finds *rerelease/baseq2/pak0.pak* in the
+  game folder and no saved value sets it to `1`. With such a folder and
+  any value but `0` each start copies the models that are missing; with
+  `0` none does
+  ([The models of the re-release](020_installation.md#the-models-of-the-re-release)).
+  Read when a model loads, so a change applies after
   `vid_restart` (or on the next map for a model not yet loaded). Saved
   with the configuration.
   In the menu it is "fine models" of "Textures and models".

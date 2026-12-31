@@ -1423,6 +1423,7 @@ md5_start(const char *home, const char *data, const char *r_md5, int patience)
 
 	stub_client_cvars();
 	cls.disable_screen = true;
+	t_console_rearm();
 	t_console_reset();
 	CL_MD5AutoBegin();
 	Cvar_Get("r_md5", "0", CVAR_ARCHIVE);	/* the renderer's */

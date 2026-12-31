@@ -158,9 +158,11 @@ Stock, keeps the original light; every other look below is optional.
   code mod in a game directory is not loaded in that build.
 * **MD5 models in the Metal renderer.** `import_md5 <pak>` copies the
   re-release's MD5 models from your own copy of its `pak0.pak` into the
-  write directory, and `r_md5 1` (off by default) draws them, in the place
+  write directory, and `r_md5 1` draws them, in the place
   and pose of the originals but for a few frames, and in the ray-traced
-  scene too.
+  scene too. Where the folder *rerelease* is in the game folder, the first
+  start does both by itself; else they are off by default. See
+  [The models of the re-release](020_installation.md#the-models-of-the-re-release).
 
 Removed, to shrink what has to be trusted
 ([docs/plans/trust-boundary.md](../docs/plans/trust-boundary.md),
