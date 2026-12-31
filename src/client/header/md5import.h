@@ -183,8 +183,4 @@ void CL_MD5Import_f(void);
 void CL_MD5AutoBegin(void);
 void CL_MD5AutoCopy(int patience);
 
-/* what the menu says of the models, which are there or not; NULL: nothing of
-   its own */
-const char *CL_MD5AutoText(qboolean there);
-
 #endif /* CL_HEADER_MD5IMPORT_H */

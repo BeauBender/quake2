@@ -1483,7 +1483,6 @@ md5_auto_first_child(void *arg)
 	T_EQ_INT(md5_said(MD5_AUTO_DONE), 1);
 	T_CONSOLE_HAS("q2/rerelease/baseq2/pak0.pak: 6 files, ");
 	T_EQ_INT(md5_said("\n"), 1);
-	T_EQ_STR(CL_MD5AutoText(true), "come by themselves from your re-release");
 
 	/* nothing else of the pak, which is not mounted */
 	T_EQ_INT(FS_LoadFile("maps/base1.bsp", NULL), -1);
@@ -1500,7 +1499,6 @@ md5_auto_first_child(void *arg)
 	T_CHECK(after.st_ino == before.st_ino);
 	T_EQ_INT(md5_count_files(FS_Gamedir(), 0), files);
 	T_EQ_STR(t_console(), "");
-	T_EQ_STR(CL_MD5AutoText(true), "come by themselves from your re-release");
 
 	/* over with the start: another call finds nothing to do */
 	T_REQUIRE(unlink(path) == 0);
@@ -1523,15 +1521,15 @@ static const struct
 {
 	const char *what;
 	int pak, portable;	/* the re-release is there (2: where the game writes), -portable */
-	const char *mod, *r_md5, *text;
+	const char *mod, *r_md5;
 } md5_not[] = {
-	{ "no re-release", 0, 0, "", NULL, NULL },
-	{ "no re-release, fine models on", 0, 0, "", "1", NULL },
-	{ "fine models off", 1, 0, "", "0", "with this on, the next start copies them" },
-	{ "where a server's files go", 2, 0, "", NULL, NULL },
-	{ "-portable", 1, 1, "", NULL, NULL },
-	{ "a mod", 1, 0, "xatrix", NULL, NULL },
-	{ "a mod that switches it on", 1, 0, "xatrix", "1", NULL },
+	{ "no re-release", 0, 0, "", NULL },
+	{ "no re-release, fine models on", 0, 0, "", "1" },
+	{ "fine models off", 1, 0, "", "0" },
+	{ "where a server's files go", 2, 0, "", NULL },
+	{ "-portable", 1, 1, "", NULL },
+	{ "a mod", 1, 0, "xatrix", NULL },
+	{ "a mod that switches it on", 1, 0, "xatrix", "1" },
 };
 
 static void
@@ -1539,7 +1537,6 @@ md5_auto_not_child(void *arg)
 {
 	const int i = *(const int *)arg;
 	char home[64], data[64], root[MAX_OSPATH], from[MAX_OSPATH];
-	const char *text;
 	int files;
 
 	snprintf(home, sizeof(home), "not%d/home", i);
@@ -1573,9 +1570,6 @@ md5_auto_not_child(void *arg)
 	T_EQ_STR(Cvar_VariableString("r_md5"), md5_not[i].r_md5 ? md5_not[i].r_md5 : "0");
 	T_EQ_INT(md5_count_files(from, 0), files);
 	T_CHECK(!md5_exists(FS_Gamedir(), "models"));
-	text = CL_MD5AutoText(false);
-	T_EQ_STR(text ? text : "", md5_not[i].text ? md5_not[i].text : "");
-	T_CHECK(CL_MD5AutoText(true) == NULL);
 }
 
 TEST(md5auto_starts_that_copy_nothing)
@@ -1673,8 +1667,6 @@ md5_auto_bad_child(void *arg)
 	T_EQ_INT(md5_count_files(FS_Gamedir(), 0), files);
 	T_CHECK((bad == MD5_BAD_FILE) || !md5_exists(FS_Gamedir(), "models"));
 	T_EQ_STR(Cvar_VariableString("r_md5"), "1");
-	T_EQ_STR(CL_MD5AutoText(false), "not copied: the console says why");
-	T_CHECK(CL_MD5AutoText(true) == NULL);
 
 	if (bad == MD5_BAD_RIGHTS)
 	{

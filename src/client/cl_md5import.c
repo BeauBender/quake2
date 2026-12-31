@@ -972,16 +972,7 @@ CL_MD5Import_f(void)
 
 /* ---- by itself, at the start of the game (TASK422) ---- */
 
-typedef enum
-{
-	MD5AUTO_NONE,	/* no re-release is beside the game */
-	MD5AUTO_OFF,	/* the player has switched the models off */
-	MD5AUTO_DUE,	/* this start looks for what is missing */
-	MD5AUTO_THERE,	/* it did, and all of them are there */
-	MD5AUTO_FAILED	/* they are not: the console says why */
-} md5auto_t;
-
-static md5auto_t md5auto;
+static qboolean md5auto_due;	/* CL_MD5AutoCopy has something to look at */
 static char md5auto_pak[MAX_OSPATH];
 static int md5auto_began, md5auto_patience;	/* milliseconds */
 static qboolean md5auto_said;
@@ -991,7 +982,7 @@ CL_MD5AutoBegin(void)
 {
 	const char *raw, *next;
 
-	md5auto = MD5AUTO_NONE;
+	md5auto_due = false;
 
 	/* -portable keeps to its own folder. The files of a mod can switch
 	   r_md5 on, so a start with one never copies */
@@ -1024,7 +1015,7 @@ CL_MD5AutoBegin(void)
 		Cvar_Get("r_md5", "1", CVAR_ARCHIVE);
 	}
 
-	md5auto = Cvar_VariableValue("r_md5") ? MD5AUTO_DUE : MD5AUTO_OFF;
+	md5auto_due = (Cvar_VariableValue("r_md5") != 0);
 }
 
 /* before each file: a copy that takes long says so, once */
@@ -1052,7 +1043,7 @@ CL_MD5AutoCopy(int patience)
 	upscale_gitcache_t git;
 	md5import_count_t n;
 
-	if (md5auto != MD5AUTO_DUE)
+	if (!md5auto_due)
 	{
 		return;
 	}
@@ -1061,7 +1052,7 @@ CL_MD5AutoCopy(int patience)
 	md5auto_began = Sys_Milliseconds();
 	md5auto_patience = patience;
 	md5auto_said = false;
-	md5auto = MD5AUTO_THERE;
+	md5auto_due = false;
 
 	if (CL_MD5ImportMissing(md5auto_pak, FS_Gamedir(), CL_MD5ImportGit, &git,
 		CL_MD5AutoTick, &n, why, sizeof(why)) && !(n.copied + n.unchanged))
@@ -1071,7 +1062,6 @@ CL_MD5AutoCopy(int patience)
 
 	if (why[0])
 	{
-		md5auto = MD5AUTO_FAILED;
 		Com_Printf("The detailed models of the re-release were not copied from %s: %s. "
 			"The next start tries again.\n", md5auto_pak, why);
 	}
@@ -1080,21 +1070,5 @@ CL_MD5AutoCopy(int patience)
 		Com_Printf("Copied the detailed models of the re-release from %s: %d files, %.1f MB, in %.2f seconds.\n",
 			md5auto_pak, n.copied, n.copiedbytes / 1e6,
 			(Sys_Milliseconds() - md5auto_began) / 1000.0);
-	}
-}
-
-const char *
-CL_MD5AutoText(qboolean there)
-{
-	switch (md5auto)
-	{
-		case MD5AUTO_OFF:
-			return there ? NULL : "with this on, the next start copies them";
-		case MD5AUTO_THERE:
-			return "come by themselves from your re-release";
-		case MD5AUTO_FAILED:
-			return there ? NULL : "not copied: the console says why";
-		default:
-			return NULL;
 	}
 }
