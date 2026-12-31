@@ -3700,6 +3700,7 @@ GfxRestore(void *unused)
 	{
 		return;
 	}
+	s_gfx_speed_ended = false;	/* the line under "measure speed" may tell of a look that goes now */
 	if (s_gfx_back == GFX_BACK_LOOK)
 	{
 		/* once: what the next press does is what it would have done with no measurement */

@@ -10684,10 +10684,19 @@ TEST(gfxtimed_the_preset_in_use_and_back)
 		T_CHECK(!strncmp(Cvar_VariableString(VIDGFX_SPEED_CVAR), "v3 ", 3));
 		T_EQ_INT(Cvar_FindVar("r_presentation")->modified, 0);
 
-		/* back to the look, by the row, whose line says which of the two it is */
+		/* back to the look, by the row, whose line says which of the two it is: on that page, or on one that is opened later */
 		restarts = gs_restarts;
-		gs_leave();
-		gs_back_is(GFX_BACK_LOOK, GS_BACK_LOOK);
+		if (fast)
+		{
+			gs_leave();
+			gs_back_is(GFX_BACK_LOOK, GS_BACK_LOOK);
+		}
+		else
+		{
+			gs_menu->draw(gs_menu);
+			T_EQ_INT(s_gfx_back, GFX_BACK_LOOK);
+			T_EQ_STR(gs_item("go back to", false)->statusbar, GS_BACK_LOOK);
+		}
 		T_EQ_INT(GfxActs(&s_gfx_restore.generic), fast);
 		gs_item("go back to", true);
 		T_EQ_INT(s_gfx_was.on, 0);
@@ -10697,6 +10706,8 @@ TEST(gfxtimed_the_preset_in_use_and_back)
 		T_EQ_INT(GfxInForce(&look), VIDGFX_QUALITY);
 		T_EQ_INT(look, 4);
 		T_CHECK(!strncmp(Cvar_VariableString(VIDGFX_SPEED_CVAR), "v3 ", 3));	/* what was timed stands */
+		/* and "measure speed" says no more that the preset has another look */
+		T_CHECK(strstr(gs_item("measure speed", false)->statusbar, "measured; again: up to 40 s"));
 		gs_leave();
 
 		/* once: then it is what it was without a measurement */
