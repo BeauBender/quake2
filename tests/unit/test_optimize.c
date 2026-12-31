@@ -591,6 +591,7 @@ TEST(optimize_speed_is_bounded_by_the_clock)
 	Optimize_TickAt(now_us);
 	T_EQ_INT(Optimize_Running(), 0);
 	T_EQ_STR(Optimize_SpeedLast()->why, "the time is up");
+	T_EQ_INT(Optimize_SpeedLast()->cut, 0);
 	SpeedUnchanged();
 	SpeedRestore();
 }
@@ -739,7 +740,8 @@ TEST(optimize_speed_stopped_at_each_point)
 		if (way != BY_QUIT)
 		{
 			T_EQ_INT(Optimize_SpeedLast()->timed, over);
-			T_EQ_INT(Optimize_SpeedLast()->cut, 1);
+			/* the end of the demo is no stop, whatever ended it: the page says what was timed */
+			T_EQ_INT(Optimize_SpeedLast()->cut, !(way == BY_DISCONNECT || (way == BY_MAP && point != BETWEEN)));
 			T_CHECK(Optimize_SpeedLast()->why[0]);
 		}
 		SpeedUnchanged();

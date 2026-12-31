@@ -2746,7 +2746,9 @@ is.
 
 * **optimize_demo**: The demo that `optimize speed` plays, once for each round, a file under
   `demos/`. `demo1.dm2` (the default) is the stock demo. Of a demo recorded
-  across a level change only the first level is timed, in one round. The name is refused when it holds `..`, a
+  across a level change only the first level is timed, in one round. The end of the demo ends the
+  measurement, so of a demo of your own that has fewer than about 240 frames, 60 that are left out and
+  180 that count, only the first look is timed. The name is refused when it holds `..`, a
   colon or a backslash, starts with a dot or a slash, holds a character
   other than a letter, a digit, `_`, `-`, `.` or `/`, or does not end in
   `.dm2`; it is handed to the demo playback as a name, never put into a

@@ -293,7 +293,7 @@ for it.
 need no guess about your GPU. The first select says what it will do and how
 long that takes at most, and that it ends the game if one is on; the second
 starts it. It plays a demo as fast as it goes, one to four times, up to 8
-seconds each. After 40 seconds it stops by itself; only a level that is being
+seconds each. After 40 seconds it ends by itself; only a level that is being
 loaded just then is waited for. The first round is the effects at half
 size. Each round after it is a look that a preset would have by what was
 timed so far, or that the preset in use has. "All light" has a round only where it is expected to be fast
@@ -314,6 +314,8 @@ stops it. What is done is kept: the rounds that are over count, for the preset
 in use too, and the line says "stopped; what was timed counts". Stopped in
 the first round, it changes nothing. If you quit the game in the
 middle, your settings are saved as they were, and so are the times.
+When the 40 seconds or the demo are over before all of it is done, that is no
+stop: the line says how many looks were timed, or what changed.
 
 A phone or a tablet is slower when it is warm, so measure
 again after you have played for a while if the frame rate has dropped; the

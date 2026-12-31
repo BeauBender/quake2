@@ -104,8 +104,8 @@ static gfxtimes_t opt_times;     /* what the rounds of this measurement read */
 static int opt_look = VIDGFX_SPEED_LOOK, opt_hdr;   /* the round's look; outside a measurement the first one's */
 static int opt_due;              /* that round has not begun: the next tick plays it */
 
-/* how a measurement ends: nothing was left to time; it was stopped; or it was, and what is shown now is not what was timed, so
-   the preset in use stays as it is */
+/* how a measurement ends: by itself, as nothing was left to time, or the time or the demo was over; it was stopped; or it was,
+   and what is shown now is not what was timed, so the preset in use stays as it is */
 typedef enum { OPT_END_DONE, OPT_END_STOPPED, OPT_END_PRESET_STAYS } optend_t;
 static void (*opt_in_use)(int *preset, int *look, int *hdr);
 static void (*opt_change)(int preset, int look, int hdr);
@@ -501,10 +501,10 @@ Opt_SpeedEnd(optend_t how, const char *why)
 	opt_show_due = opt_speed_shows;
 }
 
-/* the round is over: what it read, and the look of the next one, which the next tick plays. With why no other follows. A
-   round that has not begun reads nothing */
+/* the round is over: what it read, and the look of the next one, which the next tick plays. With why no other follows, and how
+   is the measurement's end. A round that has not begun reads nothing */
 static void
-Opt_RoundEnd(long long us, const char *why)
+Opt_RoundEnd(long long us, optend_t how, const char *why)
 {
 	const unsigned long n = opt_speed_n[1] - opt_speed_n[0];
 	int look = -1, hdr = 0;
@@ -526,7 +526,7 @@ Opt_RoundEnd(long long us, const char *why)
 	}
 	if (look < 0)
 	{
-		Opt_SpeedEnd(why ? OPT_END_STOPPED : OPT_END_DONE, why);
+		Opt_SpeedEnd(how, why);
 		return;
 	}
 	opt_look = look;
@@ -616,7 +616,7 @@ Opt_SpeedFrame(long long us)
 	}
 	else if (n - opt_speed_n[0] >= GFXROUNDS_FRAMES)
 	{
-		Opt_RoundEnd(us, NULL);
+		Opt_RoundEnd(us, OPT_END_DONE, NULL);
 	}
 }
 
@@ -649,11 +649,16 @@ Opt_Check(long long us)
 		opt_speed_took = us - opt_speed_restart;
 		opt_speed_restart = 0;
 	}
-	/* the demo's end, or the time, in a load too: what this round has timed counts, where it is enough, and it is the last.
-	   A game that the player began between two rounds is not written over by the next one's demo */
-	if (opt_speed_over || (opt_due && SV_RunsGame()) || Opt_Left(us) <= 0)
+	/* the demo's end, or the time, in a load too: what this round has timed counts, where it is enough, and it is the last */
+	if (opt_speed_over || Opt_Left(us) <= 0)
 	{
-		Opt_RoundEnd(us, opt_speed_over ? "the demo ended" : (Opt_Left(us) <= 0) ? "the time is up" : "a game was started");
+		Opt_RoundEnd(us, OPT_END_DONE, opt_speed_over ? "the demo ended" : "the time is up");
+		return 0;
+	}
+	/* a game that the player began between two rounds is not written over by the next one's demo */
+	if (opt_due && SV_RunsGame())
+	{
+		Opt_RoundEnd(us, OPT_END_STOPPED, "a game was started");
 		return 0;
 	}
 	/* CL_FixCvarCheats resets it while the configstrings say maxclients is above 1 (a multiplayer
@@ -675,7 +680,7 @@ Opt_Check(long long us)
 	opt_pres_last = pres;
 	if (opt_nframes && !opt_due && us - opt_speed_first >= GFXROUNDS_SECS * 1000000LL)
 	{
-		Opt_RoundEnd(us, NULL);
+		Opt_RoundEnd(us, OPT_END_DONE, NULL);
 		return 0;
 	}
 	return 1;

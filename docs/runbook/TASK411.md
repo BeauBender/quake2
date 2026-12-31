@@ -50,7 +50,8 @@ are read from `vidrules.c` (`VidRules_GfxLook`, `VidRules_GfxTime`).
   on. The rounds before it are saved with the size that they had, and the preset in use stays, for what was timed is not what is shown now.
 - **What ends a round ends the measurement**, but for its own end: Escape, a disconnect, another level, a `vid_restart` that somebody typed, a server's
   or the demo's text over a lent setting, a game that was begun between two rounds. The rounds before it count. The round that was on counts
-  too when it was the demo, a level or the clock that ended it and it has enough frames; stopped by the player it does not.
+  too when it was the demo, a level or the clock that ended it and it has enough frames; stopped by the player it does not. So a demo of fewer than
+  about 240 frames gives one look: its end is the end of the first round.
 
 ## What changes at the end
 
@@ -73,7 +74,7 @@ are read from `vidrules.c` (`VidRules_GfxLook`, `VidRules_GfxTime`).
 | before | `speed guessed; up to 40 s, Esc stops`, or `measured; again: up to 40 s, Esc stops`; on a touch screen `a tap stops` |
 | after the first select | `plays a demo, up to 40 s: select again`, or `ENDS the game, up to 40 s: select again` |
 | in a round | `measuring, round 2 of 4 at most`, and under it `Esc keeps what is done`; on a touch screen `a tap keeps what is done` |
-| after it | `measured; Quality looks better now`, `measured; Quality is lighter now`, or `3 looks timed; nothing changed` |
+| after it, also where the 40 seconds or the demo were over first | `measured; Quality looks better now`, `measured; Quality is lighter now`, or `3 looks timed; nothing changed` |
 | after a stop | `stopped; Quality is lighter now`, or `stopped; what was timed counts` |
 | no round had a result | `no result, nothing changed; try again` |
 | "go back to", after a change | `its look from before the measurement`, with the preset's name beside it |

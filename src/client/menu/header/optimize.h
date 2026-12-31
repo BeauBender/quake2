@@ -59,9 +59,9 @@ int Optimize_DemoOk(const char *demo);
 typedef struct
 {
 	int timed;                /* the looks that it timed; 0: no result, and nothing was changed */
-	int cut;                  /* it ended before it was done */
+	int cut;                  /* it was stopped, by the player or by what went wrong; not where the time or the demo was over */
 	int preset, change;       /* the preset in use that got a better look (1) or a lighter one (-1); VIDGFX_CUSTOM, 0: none */
-	char why[OPTSPEED_WHYLEN];   /* why it was cut, or timed nothing; else "" */
+	char why[OPTSPEED_WHYLEN];   /* why it ended before it was done, or timed nothing; else "" */
 } optspeed_t;
 const char *Optimize_SpeedRefusal(void);
 int Optimize_EndsGame(void);
