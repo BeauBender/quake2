@@ -39,13 +39,32 @@
  *     size cannot hold, which is the world's copy minus its half-size
  *     copy, taken from half the pixel's motion back.
  *
- * The two pictures go to two drawables of the layer: the generated one is
- * presented first, this frame's own after it has been shown for the pace's
- * half frame (header/rm_fgpace.h; presentDrawable:afterMinimumDuration:,
- * "the minimum time that previous frame should be displayed",
- * MTLCommandBuffer.h). Only with display sync on, where a frame writes its
- * drawable itself (rmb_device.m), on the 8-bit path, and when the frame is
- * the drawable's size.
+ * The two pictures go to two drawables of the layer, the generated one
+ * first. A layer has three drawables at most (maximumDrawableCount,
+ * rmb_attach), and a frame that took two when it was encoded held them
+ * for all its time on the GPU: the next frame then waited for the display
+ * before it could even be committed, and a look of 31 frames a second drew
+ * 12 (measured, TASK416). So while pictures are generated a frame takes no
+ * drawable: its two pictures are drawn into a pair of textures of its own
+ * (fg_out), and once the GPU has drawn the frame a block on a serial queue
+ * (fg_order, so in frame order) takes a drawable for each, copies the
+ * picture into it and presents it, on the present queue of rmb_device.m:
+ * the generated one at once, the frame's own after it (a refresh later;
+ * where half a frame is more than a refresh, after the generated one has
+ * been shown for the pace's bound, rm_fg_pace_hold,
+ * presentDrawable:afterMinimumDuration:, "the minimum time that previous
+ * frame should be displayed", MTLCommandBuffer.h). The wait for a drawable
+ * is that block's, not the frame's. There are RMB_FG_PAIRS pairs: a frame
+ * waits for a free one (fg_slots), so the game is never more than that
+ * many frames ahead of the display. Every frame with a world view goes
+ * this way while generation is on, with or without a generated picture,
+ * so the pictures stay in order; a frame that goes the plain way waits for
+ * the block of the frame before first (rmb_fg_flush).
+ *
+ * Only with display sync on, on the 8-bit path, and when the frame is the
+ * drawable's size. The interpolator's first two pictures after a reset of
+ * its history are copies of the frame (measured, TASK416): they are not
+ * shown.
  *
  * =======================================================================
  */
@@ -78,6 +97,10 @@
 
 extern id<MTLDevice> rmb_device;
 extern CAMetalLayer *rmb_layer;
+
+#define RMB_FG_PAIRS 2      /* the frames whose pictures wait for the display */
+#define RMB_FG_WAIT_MS 5000 /* as rmb_device.m's RMB_GPU_WAIT_MS: a frame still on the GPU after it is not presented */
+#define RMB_FG_WARM 2       /* the interpolator's pictures after a reset that are copies of the frame */
 extern rmb_stats_t rmb_counts;
 
 /* the frame being drawn, counted from 1: rmb_counts.frames goes up once at each frame's end */
@@ -93,6 +116,11 @@ rmb_fg_counts(unsigned long *generated, unsigned long *asked)
 }
 
 #ifdef RMB_HAVE_METALFX
+
+/* a measuring build names here what tells it when picture i (0 generated, 1 the frame's own) of drawable d was shown */
+#ifndef RMB_FG_SHOWN
+#define RMB_FG_SHOWN(d, i) ((void)0)
+#endif
 
 #define RMB_FG_COLOR MTLPixelFormatBGRA8Unorm
 #define RMB_FG_DEPTH MTLPixelFormatDepth32Float
@@ -114,6 +142,15 @@ static int fg_cur;                    /* fg_small[fg_cur] is this frame's */
 static unsigned long fg_small_frame;  /* the frame (RMB_FG_FRAME) fg_small[fg_cur] was made in, 0 for none */
 static unsigned long fg_mid_frame;    /* the frame fg_mid was made in */
 static double fg_half;                /* the pace's half frame for it */
+static double fg_refresh;             /* the display's seconds a picture when it was made, 0 when not known */
+static unsigned long fg_view_frame;   /* the frame whose view rmb_fg_view took: its pictures are presented apart */
+static unsigned long fg_fx_frame;     /* the frame the interpolator last ran in */
+static int fg_warm;                   /* its runs since its history was reset */
+static id<MTLTexture> fg_out[RMB_FG_PAIRS][2];   /* a frame's pictures until they are presented: [0] generated, [1] its own */
+static dispatch_semaphore_t fg_slots; /* RMB_FG_PAIRS: a pair is free; never released (a semaphore below its first value cannot be) */
+static dispatch_queue_t fg_order;     /* serial: presents each frame's pictures once the GPU has drawn it */
+static dispatch_group_t fg_live;      /* the blocks on fg_order and their presents, until they are done */
+static unsigned long fg_seq;          /* the frames presented apart: the next one's pair is fg_seq % RMB_FG_PAIRS */
 static rm_fg_pace_t fg_pace;
 static _Atomic double fg_work;        /* the GPU's seconds for the last frame that completed */
 
@@ -157,15 +194,40 @@ rmb_fg_free(void)
 		RMB_FG_DROP(fg_small[1], RM_OBJ_FX);
 		RMB_FG_DROP(fg_mid, RM_OBJ_FX);
 		fg_motion = nil;
+
+		/* a present on its way keeps its own pictures (its block holds them) */
+		for (int i = 0; i < RMB_FG_PAIRS; i++)
+		{
+			RMB_FG_DROP(fg_out[i][0], RM_OBJ_FX);
+			RMB_FG_DROP(fg_out[i][1], RM_OBJ_FX);
+		}
 	}
 
 	fg_fw = fg_fh = fg_iw = fg_ih = 0;
-	fg_small_frame = fg_mid_frame = 0;
+	fg_small_frame = fg_mid_frame = fg_view_frame = fg_fx_frame = 0;
+	fg_warm = 0;
+}
+
+/* waits (bounded) until every picture handed to the display's queue has been presented or given up */
+void
+rmb_fg_flush(void)
+{
+	if (fg_order)
+	{
+		dispatch_sync(fg_order, ^{
+		});
+	}
+
+	if (fg_live)
+	{
+		dispatch_group_wait(fg_live, rmb_deadline(RMB_FG_WAIT_MS));
+	}
 }
 
 void
 rmb_fg_release(void)
 {
+	rmb_fg_flush();
 	rmb_fg_free();
 	RMB_FG_DROP(fg_small_pipe, RM_OBJ_STATE);
 	RMB_FG_DROP(fg_join_pipe, RM_OBJ_STATE);
@@ -280,12 +342,19 @@ rmb_fg_make(int fw, int fh, int iw, int ih)
 					fg_small[1] = rmb_fg_tex(sw, sh, fg_fx.colorTextureUsage);
 					fg_mid = rmb_fg_tex(sw, sh, fg_fx.outputTextureUsage);
 					fg_world = rmb_fg_tex(fw, fh, 0);
+
+					for (int i = 0; i < RMB_FG_PAIRS; i++)
+					{
+						fg_out[i][0] = rmb_fg_tex(fw, fh, 0);
+						fg_out[i][1] = rmb_fg_tex(fw, fh, 0);
+					}
 				}
 			}
 		}
 	}
 
-	if (!fg_fx || !fg_small[0] || !fg_small[1] || !fg_mid || !fg_world)
+	if (!fg_fx || !fg_small[0] || !fg_small[1] || !fg_mid || !fg_world || !fg_out[0][0] || !fg_out[0][1] ||
+		!fg_out[RMB_FG_PAIRS - 1][0] || !fg_out[RMB_FG_PAIRS - 1][1])
 	{
 		rmb_fg_free();
 		fg_bad = 1;
@@ -335,7 +404,9 @@ rmb_fg_view(id<MTLTexture> depth, id<MTLTexture> motion)
 		return;
 	}
 
-	step = rm_fg_pace(&fg_pace, CACurrentMediaTime(), atomic_load(&fg_work), (double)fg_ask.refresh, cut || !(fg_ask.dt > 0));
+	fg_view_frame = RMB_FG_FRAME;
+	fg_refresh = (double)fg_ask.refresh;
+	step = rm_fg_pace(&fg_pace, CACurrentMediaTime(), atomic_load(&fg_work), fg_refresh, cut || !(fg_ask.dt > 0));
 	cmd = rmb_frame_compute(&serial);
 
 	if (!cmd)
@@ -393,36 +464,26 @@ rmb_fg_view(id<MTLTexture> depth, id<MTLTexture> motion)
 			fg_fx.aspectRatio = (float)color.width / (float)color.height;
 			fg_fx.jitterOffsetX = 0.0f;
 			fg_fx.jitterOffsetY = 0.0f;
-			fg_fx.shouldResetHistory = NO;
+			/* its history is of the frame before, or it starts anew */
+			fg_warm = (fg_fx_frame && (fg_fx_frame + 1 == RMB_FG_FRAME)) ? fg_warm + 1 : 0;
+			fg_fx.shouldResetHistory = fg_warm ? NO : YES;
 			[fg_fx encodeToCommandBuffer:cmd];
-			fg_motion = motion;
-			fg_mid_frame = RMB_FG_FRAME;
-			fg_half = step.half;
+			fg_fx_frame = RMB_FG_FRAME;
+
+			/* its first pictures after a reset are copies of this frame: not shown */
+			if (fg_warm >= RMB_FG_WARM)
+			{
+				fg_warm = RMB_FG_WARM;
+				fg_motion = motion;
+				fg_mid_frame = RMB_FG_FRAME;
+				fg_half = step.half;
+			}
 		}
 	}
 }
 
-/*
- * The frame's end: 1 when this frame has a picture between (rmb_fg_view
- * made one in it) and dst, a drawable's texture, can take it: the
- * frame's size and format. *half is then the pace's half frame.
- */
-int
-rmb_fg_ready(id<MTLTexture> frame, id<MTLTexture> dst, double *half)
-{
-	if (!fg_mid_frame || (fg_mid_frame != RMB_FG_FRAME) || !fg_fx || !frame || !dst || !fg_motion ||
-		(dst.pixelFormat != RMB_FG_COLOR) || (frame.pixelFormat != RMB_FG_COLOR) || (dst.width != frame.width) ||
-		(dst.height != frame.height) || (frame.width != fg_world.width) || (frame.height != fg_world.height))
-	{
-		return 0;
-	}
-
-	*half = fg_half;
-	return 1;
-}
-
-/* the generated picture into dst, one pass of cmd; 0 when nothing was drawn */
-int
+/* the generated picture into dst, one pass of cmd */
+static void
 rmb_fg_join(id<MTLCommandBuffer> cmd, id<MTLTexture> frame, id<MTLTexture> dst)
 {
 	MTLRenderPassDescriptor *rp = [MTLRenderPassDescriptor renderPassDescriptor];
@@ -437,7 +498,6 @@ rmb_fg_join(id<MTLCommandBuffer> cmd, id<MTLTexture> frame, id<MTLTexture> dst)
 	rp.colorAttachments[0].loadAction = MTLLoadActionDontCare;
 	rp.colorAttachments[0].storeAction = MTLStoreActionStore;
 	enc = [cmd renderCommandEncoderWithDescriptor:rp];
-
 	[enc setRenderPipelineState:fg_join_pipe];
 	[enc setFragmentTexture:frame atIndex:0];
 	[enc setFragmentTexture:fg_world atIndex:1];
@@ -447,8 +507,151 @@ rmb_fg_join(id<MTLCommandBuffer> cmd, id<MTLTexture> frame, id<MTLTexture> dst)
 	[enc setFragmentBytes:&u length:sizeof(u) atIndex:0];
 	[enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
 	[enc endEncoding];
-	fg_motion = nil;
-	fg_generated++;
+}
+
+/*
+ * The frame's end, before it takes a drawable: 1 when rmb_fg_view took
+ * this frame's view and its pictures are presented apart (the header of
+ * this file): cmd, the frame's command buffer, then draws them into a free
+ * pair, and the frame takes no drawable. 0: the frame presents itself as
+ * every frame does without frame generation (no world view in it, another
+ * size or format than the layer's, or no pair came free in time).
+ */
+int
+rmb_fg_present(id<MTLCommandBuffer> cmd, id<MTLTexture> frame)
+{
+	id<MTLCommandQueue> queue = rmb_present_queue_get();
+	CAMetalLayer *layer = rmb_layer;
+	const int gen = fg_mid_frame && (fg_mid_frame == RMB_FG_FRAME) && fg_motion;
+	id<MTLTexture> pg, pt;
+	dispatch_semaphore_t done, slots;
+	dispatch_group_t live;
+	double hold;
+
+	if (!fg_view_frame || (fg_view_frame != RMB_FG_FRAME) || !cmd || !frame || !layer || !queue || !fg_world ||
+		(frame.pixelFormat != RMB_FG_COLOR) || (layer.pixelFormat != RMB_FG_COLOR) || (frame.width != fg_world.width) ||
+		(frame.height != fg_world.height) || ((NSUInteger)layer.drawableSize.width != frame.width) ||
+		((NSUInteger)layer.drawableSize.height != frame.height))
+	{
+		return 0;
+	}
+
+	if (!fg_slots)
+	{
+		fg_slots = dispatch_semaphore_create(RMB_FG_PAIRS);
+		fg_order = dispatch_queue_create("ref_metal.framegen", DISPATCH_QUEUE_SERIAL);
+		fg_live = dispatch_group_create();
+	}
+
+	if (!fg_slots || !fg_order || !fg_live || (dispatch_semaphore_wait(fg_slots, rmb_deadline(rmb_frame_wait_ms())) != 0))
+	{
+		return 0;
+	}
+
+	@autoreleasepool
+	{
+		id<MTLBlitCommandEncoder> blit;
+
+		pg = gen ? fg_out[fg_seq % RMB_FG_PAIRS][0] : nil;
+		pt = fg_out[fg_seq % RMB_FG_PAIRS][1];
+		fg_seq++;
+
+		if (pg)
+		{
+			rmb_fg_join(cmd, frame, pg);
+			fg_generated++;
+		}
+
+		fg_motion = nil;
+		blit = [cmd blitCommandEncoder];
+		[blit copyFromTexture:frame toTexture:pt];
+		[blit endEncoding];
+	}
+
+	done = dispatch_semaphore_create(0);
+	slots = fg_slots;
+	live = fg_live;
+	hold = rm_fg_pace_hold(fg_half, fg_refresh);
+	[cmd addCompletedHandler:^(id<MTLCommandBuffer> b) {
+		(void)b;
+		dispatch_semaphore_signal(done);
+	}];
+	dispatch_group_enter(live);
+	dispatch_async(fg_order, ^{
+		int owed = 0;   /* the pair is free once its last present has completed */
+
+		@autoreleasepool
+		{
+			id<MTLTexture> pic[2] = { pg, pt };
+			id<MTLCommandBuffer> last = nil;
+			int i, shown_gen = 0;
+
+			/* a frame still on the GPU at the bound is not presented */
+			const int drawn = dispatch_semaphore_wait(done, rmb_deadline(RMB_FG_WAIT_MS)) == 0;
+
+			for (i = 0; i < 2; i++)
+			{
+				id<CAMetalDrawable> d;
+				id<MTLCommandBuffer> pc;
+				id<MTLBlitCommandEncoder> blit;
+
+				if (!drawn || !pic[i])
+				{
+					continue;
+				}
+
+				d = [layer nextDrawable];   /* waits for one, a second at most (allowsNextDrawableTimeout, rmb_attach) */
+
+				if (!d || (d.texture.width != pic[i].width) || (d.texture.height != pic[i].height) ||
+					(d.texture.pixelFormat != pic[i].pixelFormat) || ((pc = [queue commandBuffer]) == nil))
+				{
+					continue;
+				}
+
+				blit = [pc blitCommandEncoder];
+				[blit copyFromTexture:pic[i] toTexture:d.texture];
+				[blit endEncoding];
+				RMB_FG_SHOWN(d, i);
+
+				if (i && shown_gen && (hold > 0))
+				{
+					[pc presentDrawable:d afterMinimumDuration:hold];
+				}
+				else
+				{
+					[pc presentDrawable:d];
+				}
+
+				shown_gen = !i;
+				dispatch_group_enter(live);
+				[pc addCompletedHandler:^(id<MTLCommandBuffer> b) {
+					(void)b;
+					dispatch_group_leave(live);
+				}];
+				last = pc;
+
+				if (i)
+				{
+					owed = 1;
+					[pc addCompletedHandler:^(id<MTLCommandBuffer> b) {
+						(void)b;
+						dispatch_semaphore_signal(slots);
+					}];
+				}
+
+				[pc commit];
+			}
+
+			/* the frame's own picture was not presented: the generated one's present, if any, has to be over first */
+			if (!owed)
+			{
+				[last waitUntilCompleted];
+				dispatch_semaphore_signal(slots);
+			}
+		}
+
+		dispatch_group_leave(live);
+	});
 	return 1;
 }
 
@@ -491,21 +694,16 @@ rmb_fg_view(id<MTLTexture> depth, id<MTLTexture> motion)
 }
 
 int
-rmb_fg_ready(id<MTLTexture> frame, id<MTLTexture> dst, double *half)
-{
-	(void)frame;
-	(void)dst;
-	(void)half;
-	return 0;
-}
-
-int
-rmb_fg_join(id<MTLCommandBuffer> cmd, id<MTLTexture> frame, id<MTLTexture> dst)
+rmb_fg_present(id<MTLCommandBuffer> cmd, id<MTLTexture> frame)
 {
 	(void)cmd;
 	(void)frame;
-	(void)dst;
 	return 0;
+}
+
+void
+rmb_fg_flush(void)
+{
 }
 
 void

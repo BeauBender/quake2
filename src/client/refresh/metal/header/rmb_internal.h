@@ -117,8 +117,9 @@ void rmb_gbuf_release(void);
 
 void rmb_fg_ask(int on, int cut, float dt, float fov, float znear, float zfar, float refresh);
 void rmb_fg_view(id<MTLTexture> depth, id<MTLTexture> motion);
-int rmb_fg_ready(id<MTLTexture> frame, id<MTLTexture> dst, double *half);
-int rmb_fg_join(id<MTLCommandBuffer> cmd, id<MTLTexture> frame, id<MTLTexture> dst);
+int rmb_fg_present(id<MTLCommandBuffer> cmd, id<MTLTexture> frame);
+void rmb_fg_flush(void);
+id<MTLCommandQueue> rmb_present_queue_get(void);   /* rmb_device.m: the queue the presents apart are committed on, nil without one */
 void rmb_fg_watch(id<MTLCommandBuffer> cmd);
 void rmb_fg_release(void);
 

@@ -201,6 +201,14 @@ main(void)
 	s = rm_fg_pace(&p, now - 1, 0.03, 1.0 / 60, 0);
 	CHECK(!s.generate);
 
+	/* the bound of the frame's own picture: none at 30 frames on a display of 60, a refresh and a half at 30 on one of 120 */
+	CHECK(rm_fg_pace_hold(0.0165, 1.0 / 60) == 0);
+	CHECK(rm_fg_pace_hold(0.0200, 1.0 / 60) == 0);
+	CHECK(NEAR(rm_fg_pace_hold(0.0167, 1.0 / 120), 0.0167 - 0.5 / 120));
+	CHECK(NEAR(rm_fg_pace_hold(0.0300, 1.0 / 60), 0.0300 - 0.5 / 60));
+	CHECK(rm_fg_pace_hold(0.0165, 0) == 0);
+	CHECK(rm_fg_pace_hold(0, 1.0 / 60) == 0);
+
 	printf("rm_fgpace_test: %d checks, %d failed\n", checks, failures);
 	return failures != 0;
 }
