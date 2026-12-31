@@ -2549,7 +2549,8 @@ seg 10.15 "; shadows', AO's, water's and sun's stage ${rst:-host test}, $rst_mut
 # edit of one: the shaders' shared helpers with their calls, and the host's lines that choose the route, make and
 # bind the scratch target, load the view and say what drew; and (TASK186) those of the frame's last pass: what it does
 # to a pixel of the 2D layer and to one of the view, the curve with vid_gamma in it, once, and the calls that give each
-# pass its board, and the two cvars their defaults. A row is key~file~function~lines~from~to: the lines,
+# pass its board, the size that the frame's own target is made anew for, what a frame that never reached the pass leaves
+# (the target it was to end in, with nothing in it to read), and the two cvars their defaults. A row is key~file~function~lines~from~to: the lines,
 # joined by " ^ " where they follow each other ("{" and blank lines skipped), are there once in the function, and the
 # rows of one function do not go back there, so the quantizing pass is encoded before the one that reads it. The
 # mutant, one a row (two rows may pin the same lines), puts to for from, which is once in the function, and the same test must refuse it; the
@@ -2588,6 +2589,8 @@ endnear~rm_shaders.metal~rm_fragment_retro_end~n[k] = rm_retro_held(frame.read(t
 endfilter~rm_shaders.metal~rm_fragment_retro_end~q = rm_retro_filter(p.board, q, n);~q = rm_retro_filter(p.board, q, n);~q = n[0];
 curve~rm_shaders.metal~rm_fragment_retro_end~return float4(pow(float3(q) / 255.0f, float3(p.expo)), 1.0f);~pow(float3(q) / 255.0f, float3(p.expo))~float3(q) / 255.0f
 expo~rmb_encode.m~rmb_retro_frame_set~retro_end_on = on; ^ retro_end.board = board; ^ retro_end.expo = expo;~retro_end.expo = expo;~retro_end.expo = 1;
+endreset~rmb_encode.m~rmb_frame_reset~if (retro_into) ^ color = retro_into; ^ color_defined = 0; ^ retro_into = nil;~color_defined = 0;~(void)0;
+endsize~rmb_encode.m~rmb_retro_frame_ready~if (!retro_frame || (retro_frame.width != target.width) || (retro_frame.height != target.height)) ^ rmb_set_texture(&retro_frame, nil);~(retro_frame.width != target.width) || (retro_frame.height != target.height)~0
 apart~rmb_encode.m~rmb_frame_begin~if (retro_end_on && target && rmb_retro_frame_ready(target)) ^ retro_into = target; ^ target = retro_frame;~target = retro_frame;~(void)0;
 endargs~rmb_encode.m~rmb_retro_end_pass~[enc setFragmentTexture:color atIndex:0]; ^ [enc setFragmentBytes:&retro_end length:sizeof(retro_end) atIndex:0];~[enc setFragmentBytes:&retro_end length:sizeof(retro_end) atIndex:0];~(void)0;
 shot~rmb_encode.m~rmb_read~if (retro_into && rmb_retro_end_pass()) ^ src = retro_into;~src = retro_into;~(void)0;
