@@ -18,7 +18,8 @@ value. Measured on an M6 at 2560x1440 for a 5120x2880 display, demo1, the step t
 
 Without the step timer, the card's case (`scripts/bench/cases/preset-5k-raytraced-0.5.case`, three runs each, the same
 evening): 9.5 frames a second at 40975c151 (9.4 to 9.5), 25.1 with both changes (25.1 in each run), which is 105 and
-39.8 ms a frame.
+39.8 ms a frame. At the lane's last commit of code, d5c09b47f, a set of 12-31 gives 24.2 (23.7 to 24.5), 41.3 ms a frame;
+`bench.sh drift` right after it stayed inside its own set.
 
 The values of the table are means over the demo's frames. With 665 more lights that reach nothing the trace took 117.3 ms before and
 takes 26.8 ms now (one run), against 26.9 to 27.0 without them.
@@ -97,26 +98,33 @@ This is said for demo1 only. On demo2 (the level `waste2`, with many more lights
 slower: 19.45 frames a second at 0.5 on the same Mac, so no size named here keeps 30 there. TASK421 (#1795) follows
 that.
 
-## Enhanced and stock: not measured
+## Enhanced and stock
 
-The card asks that Enhanced (`r_presentation 1`) and the stock look are not slower, by `bench.sh drift`. No store held a
-baseline of `preset-5k-enhanced-1` or `preset-5k-stock` at 40975c151, so on 12-31 the first was measured there with
-`bench.sh baseline put`, to be followed by the lane's commit, `drift` and `compare` (the script `time-rework.sh` in the
-card's folder of artifacts does all of it for both cases in one hold of the screen). Two sets of three runs at
-40975c151 were refused by the bench and not stored: each run was `not quiet (quiet.reason=gate,gpu.before,gpu.after)`,
-because a virtual machine on the same Mac kept the graphics chip busy before and after every run. The run was stopped
-there. So there is no number, and the card's line is open. What the change can do to these looks is known from the
-code alone: the grid is built once, when a map's lights are uploaded, and only the kernels of the Ray traced look's
-direct light read it.
+Measured on 12-31 on the same Mac with `bench.sh baseline put`, three runs a set, frames a second in the order of the runs:
+
+| case | commit | runs | stored |
+|---|---|---|---|
+| `preset-5k-enhanced-1` | 40975c151 | 30.8, 31.0, 31.1 | yes, all quiet |
+| `preset-5k-enhanced-1` | d5c09b47f | 31.3, 31.3, 31.5 | no: the second run was not quiet |
+| `preset-5k-enhanced-1` | d5c09b47f | 31.3, 31.3, 31.4 | no: the first two were not quiet |
+| `preset-5k-stock` | 40975c151 | 2024, 1850, 2048 | no |
+| `preset-5k-stock` | 40975c151 | 2036, 1977, 2616 | no |
+| `preset-5k-stock` | d5c09b47f | 1695, 2048, 2054 | no |
+
+The bench stores no set that has a run beside which something else used the graphics chip, so there is no stored set of
+Enhanced after the change and `bench.sh drift` could not judge it. The three quiet runs of it, 31.3, 31.5 and 31.4, are
+each faster than every run before the change. The stock look's demo lasts a third of a second here, its runs differ by a
+third from each other on one commit, and no set was quiet: these numbers show no difference and could not show a small
+one. What the change can do to these looks is also known from the code: the grid is built once, when a map's lights are
+uploaded, and only the kernels of the Ray traced look's direct light read it.
 
 ## What each line of the card rests on
 
 1. *At most 60 ms a frame at 0.5.* `bench.sh baseline put` of `scripts/bench/cases/preset-5k-raytraced-0.5.case`, three
    runs a side: 9.4, 9.5 and 9.5 frames a second at 40975c151, 25.1 in each run at 47cc1e739. The bench's figure is a
    run's mean rate, so the line's number is the median of three runs' means, 39.8 ms a frame against 105. The median
-   over the frames of one run, 39.5 to 40.1 ms, is from the measuring build's frame log and is not the bench's. The
-   commit measured is not the lane's last: after it the cell's index gained one integer comparison a pixel
-   (f6dfedeb8), which was not timed again, since the virtual machine above made every run not quiet.
+   over the frames of one run, 39.5 to 40.1 ms, is from the measuring build's frame log and is not the bench's. At
+   d5c09b47f, the lane's last commit of code, 23.7, 24.2 and 24.5: a median of 41.3 ms.
 2. *A setting that keeps 30.* The section above: one run each, from the frame log of the measuring build
    (`metal_frame_log`, a tool that does not land).
 3. *The same pictures in every pin.* The section "Same picture": 19 of 19 scenarios at f6dfedeb8.
@@ -129,6 +137,7 @@ direct light read it.
    math), and the guards' own cases are those of `tests/check-ref-metal.sh`. The one guard this change adds is held
    twice, by a float comparison and by integers (`mtl_rtdir_grid_index`), the second in case the first is compiled
    away; `test_grid` runs the integer part on every combination of small, edge and wild words.
-6. *Enhanced and stock not slower.* Open: the section above.
+6. *Enhanced and stock not slower.* The section above: Enhanced by its quiet runs, without `drift`; stock by nothing
+   better than the code. The verdict is on the card.
 7. *`scripts/test.sh` green.* Not run by the lane; the gate is the orchestrator's.
 
