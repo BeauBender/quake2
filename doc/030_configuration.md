@@ -306,7 +306,8 @@ measurement says so. That is a better one, which was timed and holds the
 preset's rate, or a lighter one, when its own was timed and is too slow. The line
 says "measured; Quality looks better now", and "go back to" brings the
 look from before back, once, until you choose a preset, change one of its settings
-or quit the game. Settings of your own (Custom) stay as they are, and so
+or quit the game. What you have set since, where the new look had changed
+nothing, stays. Settings of your own (Custom) stay as they are, and so
 does a preset while the renderer runs at a size that a server set. A
 preset that you pick later goes by the new times.
 
@@ -323,8 +324,10 @@ again after you have played for a while if the frame rate has dropped; the
 newer times count. Measure at the screen or window size that you play at, and
 leave it as it is meanwhile: when the size of the picture changes, it
 stops. What is done is kept then too, but a preset in use stays as it is.
-The same holds when the text of a server or of the demo ends it, or a restart
-of the renderer that it did not ask for.
+The same holds when a server's or the demo's text changes a setting that the
+measurement needs, and when the renderer restarts though it did not ask for it.
+A demo that is over early, also by its own text, is a demo that is over: what was
+timed counts, for the preset in use too.
 It is greyed on a device without ray tracing, where no preset has any, and without MetalFX's temporal scaler.
 With the files of the free demo it is greyed too, and says "needs the full game,
 not the free demo": the recording that it plays is not in them. Nothing is broken
