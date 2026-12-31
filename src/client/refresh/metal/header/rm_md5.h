@@ -244,14 +244,15 @@ void rm_md5_normal_lerp(const float *n, const float *on, float backlerp, float *
  * triangle on it with the same weights, so no frame opens a seam of the
  * texture or the join of two meshes. Two faces whose normals are further
  * apart than the crease angle keep their edge between them, curved only
- * along itself; an edge of one face or of more than two stays straight. A
- * new vertex has half of its two ends' weights each, the
- * RM_MD5_ROUND_WEIGHTS largest, summing to one; the model's own vertices
- * and weights come first in each mesh, unchanged. 1 with out the model
- * (MD5_FreeModel frees it); 0 with out empty, and the caller draws in,
- * when it would pass vcap vertices (a cap of 65535 or less, what a 16-bit
- * index reaches) or icap indices over all meshes, no bind pose can be made
- * of it, or memory ends.
+ * along itself; an edge of one face or of more than two stays straight,
+ * and so does one where another part of the model touches (its points
+ * nearer than a 32nd of a unit). A new vertex has half of its two ends'
+ * weights each, the RM_MD5_ROUND_WEIGHTS largest, summing to one; the
+ * model's own vertices and weights come first in each mesh, unchanged. 1
+ * with out the model (MD5_FreeModel frees it); 0 with out empty, and the
+ * caller draws in, when it would pass vcap vertices (a cap of 65535 or
+ * less, what a 16-bit index reaches) or icap indices over all meshes, no
+ * bind pose can be made of it, or memory ends.
  */
 #define RM_MD5_ROUND_WEIGHTS 4
 #define RM_MD5_ROUND_CREASE 0.4f        /* the cosine of the crease angle, 66 degrees */

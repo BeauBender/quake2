@@ -49,6 +49,13 @@
  * length's measure, and is held to the bevel's.
  */
 #define RM_MD5_ROUND_PUSH 0.25f
+/*
+ * Two parts of a model that touch have points of their own, nearer to each
+ * other than this, a 32nd of a unit. A side between two such points stays
+ * straight: bent in one part and not in the other it would open a gap.
+ */
+#define RM_MD5_ROUND_NEAR 0.03125f
+#define RM_MD5_ROUND_LOOK 64    /* the points looked at for each, so that no file makes the look long */
 
 /* a side of a triangle: from point or vertex a to b (a <= b), and which side it is (3 * triangle + corner) */
 typedef struct
@@ -64,6 +71,13 @@ typedef struct
 	int count;              /* the sides on it */
 	float mid[3];           /* the middle of its curve */
 } rm_md5_edge_t;
+
+/* a point, by how far it is along one direction */
+typedef struct
+{
+	float along;
+	long v;
+} rm_md5_along_t;
 
 typedef struct
 {
@@ -86,6 +100,8 @@ typedef struct
 	rm_md5_half_t *raw;     /* 3 nt, sorted by vertices */
 	long *mid_of;           /* 3 nt: the vertex in the middle of each side, in its mesh */
 	float *reach;           /* nv, at a point's first vertex: the shortest edge at the point that has a length */
+	rm_md5_along_t *along;  /* nv: the points, sorted */
+	unsigned char *near;    /* nv, at a point's first vertex: another point is as good as there */
 } rm_md5_round_t;
 
 static int
@@ -104,6 +120,19 @@ rm_md5_half_cmp(const void *x, const void *y)
 	}
 
 	return (a->id > b->id) - (a->id < b->id);
+}
+
+static int
+rm_md5_along_cmp(const void *x, const void *y)
+{
+	const rm_md5_along_t *a = x, *b = y;
+
+	if (a->along != b->along)
+	{
+		return (a->along > b->along) ? 1 : -1;
+	}
+
+	return (a->v > b->v) - (a->v < b->v);
 }
 
 static float
@@ -284,8 +313,11 @@ rm_md5_ctrl(const rm_md5_round_t *r, const rm_md5_edge_t *e, int end, const floa
 	out[1] = at[1] + v[1];
 	out[2] = at[2] + v[2];
 
-	/* an open edge, or one of three faces and more, stays straight: nothing says which faces go together */
-	if ((e->count != 2) || (e->lo == e->hi) ||
+	/*
+	 * an open edge, or one of three faces and more, stays straight: nothing says which faces go together; and so does
+	 * one along another part
+	 */
+	if ((e->count != 2) || (r->near[e->lo] && r->near[e->hi]) || (e->lo == e->hi) ||
 		(rm_md5_half_point(r, e->half[0], 0) != rm_md5_half_point(r, e->half[1], 1)))
 	{
 		return;
@@ -363,6 +395,8 @@ rm_md5_round_free(rm_md5_round_t *r)
 	free(r->raw);
 	free(r->mid_of);
 	free(r->reach);
+	free(r->along);
+	free(r->near);
 }
 
 /*
@@ -409,9 +443,12 @@ rm_md5_round_read(rm_md5_round_t *r, long vcap, long icap)
 	r->up = malloc((size_t)r->nt * 3 * sizeof(r->up[0]));
 	r->cn = malloc((size_t)r->nt * 3 * sizeof(r->cn[0]));
 	r->reach = malloc((size_t)r->nv * sizeof(r->reach[0]));
+	r->along = malloc((size_t)r->nv * sizeof(r->along[0]));
+	r->near = calloc((size_t)r->nv, sizeof(r->near[0]));
 
 	if (!r->pt || !r->pos || !r->scratch || !r->tri || !r->fn || !r->half || !r->raw || !r->edge_of || !r->mid_of ||
-		!r->edge || !r->up || !r->cn || !r->reach || (rm_md5_points(in, r->pt, r->nv) < 0) ||
+		!r->edge || !r->up || !r->cn || !r->reach || !r->along || !r->near ||
+		(rm_md5_points(in, r->pt, r->nv) < 0) ||
 		(MD5_BindPose(in, r->joints, MD5_MAX_JOINTS, NULL) != MD5_OK))
 	{
 		return 0;
@@ -450,6 +487,41 @@ rm_md5_round_read(rm_md5_round_t *r, long vcap, long icap)
 	}
 
 	return 1;
+}
+
+/* the points that another one is as good as at */
+static void
+rm_md5_round_near(rm_md5_round_t *r)
+{
+	/* no axis, which many points of a flat part share */
+	static const float dir[3] = { 0.48f, 0.6f, 0.64f };
+	long n = 0, i, k;
+
+	for (i = 0; i < r->nv; i++)
+	{
+		if (r->pt[i] == i)
+		{
+			r->along[n].along = rm_md5_dot(&r->pos[3 * i], dir);
+			r->along[n++].v = i;
+		}
+	}
+
+	qsort(r->along, (size_t)n, sizeof(r->along[0]), rm_md5_along_cmp);
+
+	for (i = 0; i < n; i++)
+	{
+		for (k = i + 1; (k < n) && (k <= i + RM_MD5_ROUND_LOOK) &&
+			(r->along[k].along - r->along[i].along <= RM_MD5_ROUND_NEAR); k++)
+		{
+			const float *a = &r->pos[3 * r->along[i].v], *b = &r->pos[3 * r->along[k].v];
+			const float d[3] = { b[0] - a[0], b[1] - a[1], b[2] - a[2] };
+
+			if (rm_md5_dot(d, d) < RM_MD5_ROUND_NEAR * RM_MD5_ROUND_NEAR)
+			{
+				r->near[r->along[i].v] = r->near[r->along[k].v] = 1;
+			}
+		}
+	}
 }
 
 /* the edges between points, the new vertices of each mesh, the normals of the corners, the edges' middles */
@@ -695,6 +767,7 @@ rm_md5_round(const md5_model_t *in, long vcap, long icap, md5_model_t *out)
 
 	if (ok)
 	{
+		rm_md5_round_near(&r);
 		rm_md5_round_edges(&r);
 
 		for (m = 0; m < in->num_meshes; m++)

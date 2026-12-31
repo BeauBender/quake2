@@ -870,6 +870,65 @@ TEST(rm_md5_round_at_the_limit)
 	MD5_FreeModel(&in);
 }
 
+/*
+ * A ball with a flap on one of its sides, as two parts of a model that
+ * touch: the flap's two points are a hair beside the ball's and not one
+ * with them (rm_md5_points). The side they meet at stays straight in
+ * both, so its middle opens no gap, and the ball's others are round.
+ */
+TEST(rm_md5_round_parts_that_touch)
+{
+	t_vec_t p[15];
+	int tri[21][3], i, k, met = 0;
+	md5_model_t in, out;
+	unsigned short *idx;
+	float *pos;
+	long ni;
+
+	T_EQ_INT(t_ball(p, tri), 20);
+
+	for (k = 0; k < 3; k++)
+	{
+		p[12][k] = p[tri[0][0]][k] + 0.002f;
+		p[13][k] = p[tri[0][1]][k] + 0.002f;
+		p[14][k] = 2 * (p[12][k] + p[13][k]);
+	}
+
+	tri[20][0] = 13;
+	tri[20][1] = 12;
+	tri[20][2] = 14;
+	t_make(&in, (const t_vec_t *)p, 15, tri, 21, 0);
+	T_REQUIRE(rm_md5_round(&in, T_BIG, T_BIG, &out) == 1);
+	T_REQUIRE(t_skin(&out, t_bind, &pos, &idx, &ni) > 0);
+
+	/* the middle of each side of the ball: a triangle's four are {a, ab, ca}, {ab, bc, ca}, ... */
+	for (i = 0; i < 60; i++)
+	{
+		static const int at[3] = { 1, 4, 2 };
+		const float *a = p[tri[i / 3][i % 3]], *b = p[tri[i / 3][(i % 3 + 1) % 3]];
+		const float *x = &pos[3 * idx[12 * (i / 3) + at[i % 3]]], *y = &pos[3 * idx[12 * 20 + 1]];
+		const float off[3] = { x[0] - (a[0] + b[0]) / 2, x[1] - (a[1] + b[1]) / 2, x[2] - (a[2] + b[2]) / 2 };
+		const float bent = sqrtf(off[0] * off[0] + off[1] * off[1] + off[2] * off[2]);
+
+		if (((a == p[tri[0][0]]) && (b == p[tri[0][1]])) || ((b == p[tri[0][0]]) && (a == p[tri[0][1]])))
+		{
+			met++;
+			T_CHECK(bent < 1e-5f);
+			T_CHECK((fabsf(x[0] - y[0]) < 0.0021f) && (fabsf(x[1] - y[1]) < 0.0021f) && (fabsf(x[2] - y[2]) < 0.0021f));
+		}
+		else
+		{
+			T_CHECK(bent > 0.05f);
+		}
+	}
+
+	T_EQ_INT(met, 2);
+	free(pos);
+	free(idx);
+	MD5_FreeModel(&out);
+	MD5_FreeModel(&in);
+}
+
 /* three vertices of six joints each: a new one has the four that hold most of it, made to sum to one, at the edge's middle */
 TEST(rm_md5_round_keeps_four_joints)
 {
