@@ -1114,17 +1114,17 @@ rmb_rt_frame(const rm_rt_inst_t *inst, int n, const rmb_rt_lerp_t *lerps, int nl
 					ap.sampleBufferAttachments[0].sampleBuffer = samples;
 					ap.sampleBufferAttachments[0].startOfEncoderSampleIndex = base + 2;
 					ap.sampleBufferAttachments[0].endOfEncoderSampleIndex = base + 3;
-					ae = [cmd accelerationStructureCommandEncoderWithDescriptor:ap];
+					ae = rmb_lap_build(cmd, ap, "rt build of the models");
 				}
 				else
 				{
-					ae = [cmd accelerationStructureCommandEncoder];
+					ae = rmb_lap_build(cmd, nil, "rt build of the models");
 					timed = 0;
 				}
 			}
 			else
 			{
-				ae = [cmd accelerationStructureCommandEncoder];
+				ae = rmb_lap_build(cmd, nil, "rt build of the models");
 			}
 
 			for (i = 0, j = 0; i < n; i++)
@@ -1168,7 +1168,7 @@ rmb_rt_frame(const rm_rt_inst_t *inst, int n, const rmb_rt_lerp_t *lerps, int nl
 				s->alias_tris += (unsigned long)m->num_tris;
 			}
 
-			[ae endEncoding];
+			rmb_lap_end(ae);
 		}
 
 		/* 3: the instance structure, rebuilt */
@@ -1185,18 +1185,18 @@ rmb_rt_frame(const rm_rt_inst_t *inst, int n, const rmb_rt_lerp_t *lerps, int nl
 					ap.sampleBufferAttachments[0].sampleBuffer = samples;
 					ap.sampleBufferAttachments[0].startOfEncoderSampleIndex = base + 4;
 					ap.sampleBufferAttachments[0].endOfEncoderSampleIndex = base + 5;
-					ae = [cmd accelerationStructureCommandEncoderWithDescriptor:ap];
+					ae = rmb_lap_build(cmd, ap, "rt build of the scene");
 				}
 			}
 
 			if (!ae)
 			{
-				ae = [cmd accelerationStructureCommandEncoder];
+				ae = rmb_lap_build(cmd, nil, "rt build of the scene");
 				timed = 0;
 			}
 
 			[ae buildAccelerationStructure:ias descriptor:id_desc scratchBuffer:scratch scratchBufferOffset:at];
-			[ae endEncoding];
+			rmb_lap_end(ae);
 		}
 
 		if (timed)
@@ -1638,12 +1638,12 @@ rmb_rt_stage_pass(const rmb_rtstage_t *s, int i, id<MTLCommandBuffer> cmd, unsig
 		rp.sampleBufferAttachments[0].endOfFragmentSampleIndex = end;
 	}
 
-	re = [cmd renderCommandEncoderWithDescriptor:rp];
+	re = rmb_lap_render(cmd, rp, s->pipe[i].label ? s->pipe[i].label.UTF8String : "rays in a render pass");
 
 	if (!rmb_fmt_bind(re, s->pipe[i]) || !rmb_rt_bind_scene_fragment(re, fno, 2, 3, trans_at, trans_at + 1) ||
 		rmb_rt_stage_fails(s))
 	{
-		[re endEncoding];
+		rmb_lap_end(re);
 		return nil;
 	}
 
@@ -1668,10 +1668,10 @@ rmb_rt_stage_up(id<MTLCommandBuffer> cmd, id<MTLCounterSampleBuffer> smp, NSUInt
 int
 rmb_rt_stage_undo(id<MTLCommandBuffer> cmd, id<MTLBuffer> buf, NSUInteger ofs, NSUInteger len)
 {
-	id<MTLBlitCommandEncoder> be = [cmd blitCommandEncoder];
+	id<MTLBlitCommandEncoder> be = rmb_lap_blit(cmd, "rt counts cleared");
 
 	[be fillBuffer:buf range:NSMakeRange(ofs, len) value:0];
-	[be endEncoding];
+	rmb_lap_end(be);
 	return be != nil;
 }
 

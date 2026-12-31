@@ -718,7 +718,7 @@ rmb_rtsun_trace_rs(id<MTLCommandBuffer> cmd, unsigned long fno, int slot, int ti
 	[re setFragmentBuffer:counts offset:(NSUInteger)slot * RMB_RTSUN_COUNTS * sizeof(uint32_t) atIndex:6];
 	[re drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
 	rmb_counts.draws++;
-	[re endEncoding];
+	rmb_lap_end(re);
 
 	if (lo)
 	{

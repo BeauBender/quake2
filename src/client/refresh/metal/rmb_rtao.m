@@ -684,7 +684,7 @@ rmb_rtao_trace_rs_lo(id<MTLCommandBuffer> cmd, unsigned long fno, int slot, id<M
 	[re setFragmentTexture:material atIndex:2];
 	[re drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
 	rmb_counts.draws++;
-	[re endEncoding];
+	rmb_lap_end(re);
 
 	ce = rmb_rt_stage_up(cmd, nil, 0);
 

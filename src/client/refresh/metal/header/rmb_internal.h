@@ -44,6 +44,10 @@ int rmb_commit_wait(id<MTLCommandBuffer> cmd);
 extern const char *rmb_lap_next;
 id<MTLComputeCommandEncoder> rmb_lap_compute(id<MTLCommandBuffer> cmd, MTLComputePassDescriptor *cp);
 id<MTLRenderCommandEncoder> rmb_lap_render(id<MTLCommandBuffer> cmd, MTLRenderPassDescriptor *rp, const char *name);
+id<MTLFence> rmb_lap_fence(void);
+void rmb_lap_end(id<MTLCommandEncoder> e);
+id<MTLAccelerationStructureCommandEncoder> rmb_lap_build(id<MTLCommandBuffer> cmd, MTLAccelerationStructurePassDescriptor *ap,
+		const char *name);
 id<MTLBlitCommandEncoder> rmb_lap_blit(id<MTLCommandBuffer> cmd, const char *name);
 id<MTLComputePipelineState> rmb_lap_pipe(const char *file, id<MTLFunction> f, NSError **err);
 void rmb_lap_close(void);

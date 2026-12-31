@@ -1256,7 +1256,7 @@ rmb_rtw_trace_rs(id<MTLCommandBuffer> cmd, unsigned long fno, int slot, int ws, 
 
 	if (!rmb_rt_bind_materials_fragment(re, 4, 5) || !rmb_rt_bind_geometry_fragment(re, 7, 8, 9))
 	{
-		[re endEncoding];
+		rmb_lap_end(re);
 		return 0;
 	}
 
@@ -1285,7 +1285,7 @@ rmb_rtw_trace_rs(id<MTLCommandBuffer> cmd, unsigned long fno, int slot, int ws, 
 
 	[re drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
 	rmb_counts.draws++;
-	[re endEncoding];
+	rmb_lap_end(re);
 
 	if (lo)
 	{

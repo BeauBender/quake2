@@ -699,7 +699,7 @@ rmb_rts_trace_rs_lo(id<MTLCommandBuffer> cmd, unsigned long fno, int slot, id<MT
 	[re setFragmentTexture:(view.gsurf ? surface : material) atIndex:5];
 	[re drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
 	rmb_counts.draws++;
-	[re endEncoding];
+	rmb_lap_end(re);
 
 	ce = rmb_rt_stage_up(cmd, samples, first + 1);
 

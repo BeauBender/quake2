@@ -29,8 +29,11 @@
  * metal_pass_times 1: the GPU time of each step of a frame ("mtl_pass:"
  * lines). Each compute dispatch gets an encoder of its own, with the
  * bindings of the one it was written into, and each encoder and render
- * pass a pair of timestamps. Steps can no longer overlap, so the shares
- * are what it is for, not the frame rate.
+ * pass a pair of timestamps. One fence chains them all, over the frames in
+ * flight too, so no step overlaps another and their sum is the frame's time
+ * without overlap; the copy to the display is on a queue of its own, outside
+ * the chain and the sum. MetalFX is the gap before the copy of its picture.
+ * metal_pass_times 2: without the chain, to compare: times may count twice.
  *
  * =======================================================================
  */
@@ -58,8 +61,11 @@ extern id<MTLDevice> rmb_device;
 #define LAP_BUFFERS 31
 #define LAP_TEXTURES 64
 #define FL_FRAMES 65536
+#define LAP_SCALED "copy of the scaled picture"
 
-static int laps_on, frames_on;
+static int laps_on, frames_on;   /* laps_on 1: chained, 2: not */
+static id<MTLFence> lap_fence;
+static id lap_open;              /* the render, blit or build encoder that waited for the fence and has yet to update it */
 const char *rmb_lap_next = "a pass without a name";   /* the next pass that rmb_frame_open_pass opens */
 
 /* ---- the steps ---- */
@@ -68,7 +74,6 @@ typedef struct
 {
 	char name[64];
 	double frame;       /* this frame's sum, being read */
-	int laps;
 	float *ms;          /* a sum for each frame that had the step */
 	int n, cap;
 } lap_name_t;
@@ -77,6 +82,7 @@ typedef struct
 {
 	id<MTLCounterSampleBuffer> buf;
 	int used, laps;
+	uint64_t last;      /* the latest time read from it: an older one was not written again */
 	struct
 	{
 		int name, first;
@@ -142,11 +148,12 @@ lap_read(lap_set_t *s)
 	{
 		NSData *d = [s->buf resolveCounterRange:NSMakeRange(0, (NSUInteger)s->used)];
 		const MTLCounterResultTimestamp *t = d ? (const MTLCounterResultTimestamp *)d.bytes : NULL;
-		uint64_t lo = UINT64_MAX, hi = 0;
+		uint64_t lo = UINT64_MAX, hi = 0, seen = s->last;
+		const int show = (lap_frames >= 200) && (lap_frames < 203);
 		double sum = 0;
 		int i;
 
-		for (i = 0; i < lap_nnames; i++)
+		for (i = 0; i < LAP_NAMES; i++)
 		{
 			lap_names[i].frame = -1;
 		}
@@ -157,19 +164,45 @@ lap_read(lap_set_t *s)
 			lap_name_t *l = &lap_names[s->lap[i].name];
 			double ms;
 
-			if ((a == MTLCounterErrorValue) || (b == MTLCounterErrorValue) || !a || (b < a))
+			if ((a == MTLCounterErrorValue) || (b == MTLCounterErrorValue) || (a <= s->last) || (b < a))
 			{
 				lap_lost++;
 				continue;
 			}
 
+			seen = (b > seen) ? b : seen;
 			ms = rmb_rt_gpu_ms(b - a);
+
+			if (!strncmp(l->name, "present", 7))
+			{
+				l->frame = ((l->frame < 0) ? 0 : l->frame) + ms;
+				continue;
+			}
+
+			/* the scaler has no encoder of ours: what is between the step before and the copy of its picture */
+			if ((laps_on == 1) && hi && (a > hi) && !strcmp(l->name, LAP_SCALED))
+			{
+				const int k = lap_name("MetalFX");
+
+				if (k >= 0)
+				{
+					lap_names[k].frame = ((lap_names[k].frame < 0) ? 0 : lap_names[k].frame) + rmb_rt_gpu_ms(a - hi);
+					sum += rmb_rt_gpu_ms(a - hi);
+				}
+			}
+
 			l->frame = ((l->frame < 0) ? 0 : l->frame) + ms;
-			l->laps++;
 			sum += ms;
 			lo = (a < lo) ? a : lo;
 			hi = (b > hi) ? b : hi;
+
+			if (show)
+			{
+				fprintf(stderr, "mtl_lap: %lu %.4f %.4f %s\n", lap_frames, rmb_rt_gpu_ms(a - lo), rmb_rt_gpu_ms(b - lo), l->name);
+			}
 		}
+
+		s->last = seen;
 
 		if (hi && (++lap_frames > LAP_SKIP))
 		{
@@ -257,6 +290,43 @@ lap_take(const char *name, id<MTLCounterSampleBuffer> __strong *buf)
 	s->used += 2;
 	*buf = s->buf;
 	return s->used - 2;
+}
+
+/* the fence that chains the steps, nil without the chain */
+id<MTLFence>
+rmb_lap_fence(void)
+{
+	if ((laps_on == 1) && !lap_fence)
+	{
+		lap_fence = [rmb_device newFence];
+	}
+
+	return (laps_on == 1) ? lap_fence : nil;
+}
+
+/* ends a render, blit or build encoder of rmb_lap_*, or any other */
+void
+rmb_lap_end(id<MTLCommandEncoder> e)
+{
+	if (e && (e == lap_open))
+	{
+		if ([e conformsToProtocol:@protocol(MTLRenderCommandEncoder)])
+		{
+			[(id<MTLRenderCommandEncoder>)e updateFence:lap_fence afterStages:MTLRenderStageFragment];
+		}
+		else if ([e conformsToProtocol:@protocol(MTLBlitCommandEncoder)])
+		{
+			[(id<MTLBlitCommandEncoder>)e updateFence:lap_fence];
+		}
+		else
+		{
+			[(id<MTLAccelerationStructureCommandEncoder>)e updateFence:lap_fence];
+		}
+
+		lap_open = nil;
+	}
+
+	[e endEncoding];
 }
 
 /* an encoder that keeps what is bound to it and gives each dispatch one of its own */
@@ -349,6 +419,12 @@ lap_take(const char *name, id<MTLCounterSampleBuffer> __strong *buf)
 	}
 
 	e = [cmd computeCommandEncoderWithDescriptor:cp];
+
+	if (rmb_lap_fence())
+	{
+		[e waitForFence:rmb_lap_fence()];
+	}
+
 	[e setComputePipelineState:pipe];
 
 	for (NSUInteger i = 0; i < LAP_BUFFERS; i++)
@@ -388,7 +464,7 @@ lap_take(const char *name, id<MTLCounterSampleBuffer> __strong *buf)
 	id<MTLComputeCommandEncoder> e = [self open];
 
 	[e dispatchThreads:n threadsPerThreadgroup:g];
-	[e endEncoding];
+	[self close:e];
 }
 
 - (void)dispatchThreadgroups:(MTLSize)n threadsPerThreadgroup:(MTLSize)g
@@ -396,7 +472,7 @@ lap_take(const char *name, id<MTLCounterSampleBuffer> __strong *buf)
 	id<MTLComputeCommandEncoder> e = [self open];
 
 	[e dispatchThreadgroups:n threadsPerThreadgroup:g];
-	[e endEncoding];
+	[self close:e];
 }
 
 - (void)dispatchThreadgroupsWithIndirectBuffer:(id<MTLBuffer>)b indirectBufferOffset:(NSUInteger)o
@@ -405,6 +481,16 @@ lap_take(const char *name, id<MTLCounterSampleBuffer> __strong *buf)
 	id<MTLComputeCommandEncoder> e = [self open];
 
 	[e dispatchThreadgroupsWithIndirectBuffer:b indirectBufferOffset:o threadsPerThreadgroup:g];
+	[self close:e];
+}
+
+- (void)close:(id<MTLComputeCommandEncoder>)e
+{
+	if (rmb_lap_fence())
+	{
+		[e updateFence:rmb_lap_fence()];
+	}
+
 	[e endEncoding];
 }
 
@@ -428,7 +514,10 @@ rmb_lap_compute(id<MTLCommandBuffer> cmd, MTLComputePassDescriptor *cp)
 id<MTLRenderCommandEncoder>
 rmb_lap_render(id<MTLCommandBuffer> cmd, MTLRenderPassDescriptor *rp, const char *name)
 {
-	if (laps_on && cmd && !rp.sampleBufferAttachments[0].sampleBuffer)
+	const int chained = rmb_lap_fence() && strncmp(name, "present", 7);
+	id<MTLRenderCommandEncoder> e;
+
+	if (laps_on && cmd)
 	{
 		id<MTLCounterSampleBuffer> buf = nil;
 		char vertex[64];
@@ -448,7 +537,46 @@ rmb_lap_render(id<MTLCommandBuffer> cmd, MTLRenderPassDescriptor *rp, const char
 		}
 	}
 
-	return [cmd renderCommandEncoderWithDescriptor:rp];
+	e = [cmd renderCommandEncoderWithDescriptor:rp];
+
+	if (e && chained)
+	{
+		[e waitForFence:lap_fence beforeStages:MTLRenderStageVertex];
+		lap_open = e;
+	}
+
+	return e;
+}
+
+id<MTLAccelerationStructureCommandEncoder>
+rmb_lap_build(id<MTLCommandBuffer> cmd, MTLAccelerationStructurePassDescriptor *ap, const char *name)
+{
+	id<MTLAccelerationStructureCommandEncoder> e;
+
+	if (laps_on && cmd)
+	{
+		id<MTLCounterSampleBuffer> buf = nil;
+		const int first = lap_take(name, &buf);
+
+		ap = [MTLAccelerationStructurePassDescriptor accelerationStructurePassDescriptor];
+
+		if (first >= 0)
+		{
+			ap.sampleBufferAttachments[0].sampleBuffer = buf;
+			ap.sampleBufferAttachments[0].startOfEncoderSampleIndex = (NSUInteger)first;
+			ap.sampleBufferAttachments[0].endOfEncoderSampleIndex = (NSUInteger)first + 1;
+		}
+	}
+
+	e = ap ? [cmd accelerationStructureCommandEncoderWithDescriptor:ap] : [cmd accelerationStructureCommandEncoder];
+
+	if (e && rmb_lap_fence())
+	{
+		[e waitForFence:lap_fence];
+		lap_open = e;
+	}
+
+	return e;
 }
 
 id<MTLBlitCommandEncoder>
@@ -457,6 +585,7 @@ rmb_lap_blit(id<MTLCommandBuffer> cmd, const char *name)
 	id<MTLCounterSampleBuffer> buf = nil;
 	const int first = cmd ? lap_take(name, &buf) : -1;
 	MTLBlitPassDescriptor *bp;
+	id<MTLBlitCommandEncoder> e;
 
 	if (first < 0)
 	{
@@ -467,7 +596,15 @@ rmb_lap_blit(id<MTLCommandBuffer> cmd, const char *name)
 	bp.sampleBufferAttachments[0].sampleBuffer = buf;
 	bp.sampleBufferAttachments[0].startOfEncoderSampleIndex = (NSUInteger)first;
 	bp.sampleBufferAttachments[0].endOfEncoderSampleIndex = (NSUInteger)first + 1;
-	return [cmd blitCommandEncoderWithDescriptor:bp];
+	e = [cmd blitCommandEncoderWithDescriptor:bp];
+
+	if (e && rmb_lap_fence())
+	{
+		[e waitForFence:lap_fence];
+		lap_open = e;
+	}
+
+	return e;
 }
 
 /* device's pipeline of function f, whose steps are named after the file that made it and the function */
@@ -635,7 +772,7 @@ void
 rmb_lap_set(int frames, int passes)
 {
 	frames_on = frames != 0;
-	laps_on = passes != 0;
+	laps_on = passes;
 }
 
 static int
@@ -663,6 +800,7 @@ rmb_lap_close(void)
 	for (i = 0; i < LAP_SETS; i++)
 	{
 		lap_sets[i].buf = nil;
+		lap_sets[i].last = 0;
 	}
 
 	for (i = 0; i < lap_nnames; i++)
@@ -695,6 +833,8 @@ rmb_lap_close(void)
 	lap_nnames = 0;
 	lap_frames = lap_lost = 0;
 	lap_pipes = nil;
+	lap_fence = nil;
+	lap_open = nil;
 
 	if (fl)
 	{

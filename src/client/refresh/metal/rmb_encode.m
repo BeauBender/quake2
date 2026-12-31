@@ -146,7 +146,7 @@ rmb_end_encoder_keep(int keep)
 			}
 		}
 
-		[frame_enc endEncoding];
+		rmb_lap_end(frame_enc);
 		frame_enc = nil;
 	}
 }
@@ -638,11 +638,11 @@ rmb_post_pass(id<MTLTexture> tgt, __strong id<MTLTexture> *scratch, id<MTLRender
 		}
 
 		rmb_end_encoder();
-		blit = [frame_cmd blitCommandEncoder];
+		blit = rmb_lap_blit(frame_cmd, "copy for the post pass");
 		[blit copyFromTexture:tgt sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake((NSUInteger)x, (NSUInteger)y, 0)
 				sourceSize:MTLSizeMake((NSUInteger)w, (NSUInteger)h, 1) toTexture:*scratch destinationSlice:0
 				destinationLevel:0 destinationOrigin:MTLOriginMake((NSUInteger)x, (NSUInteger)y, 0)];
-		[blit endEncoding];
+		rmb_lap_end(blit);
 
 		rp = [MTLRenderPassDescriptor renderPassDescriptor];
 		rp.colorAttachments[0].texture = tgt;
@@ -657,7 +657,7 @@ rmb_post_pass(id<MTLTexture> tgt, __strong id<MTLTexture> *scratch, id<MTLRender
 
 		if (!rmb_fmt_bind(enc, pso))
 		{
-			[enc endEncoding];
+			rmb_lap_end(enc);
 			return 0;
 		}
 
@@ -666,7 +666,7 @@ rmb_post_pass(id<MTLTexture> tgt, __strong id<MTLTexture> *scratch, id<MTLRender
 		[enc setFragmentTexture:*scratch atIndex:0];
 		[enc setFragmentBytes:bytes length:len atIndex:0];
 		[enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
-		[enc endEncoding];
+		rmb_lap_end(enc);
 	}
 
 	return 1;
@@ -782,7 +782,7 @@ rmb_retro_pass_on(id<MTLTexture> tgt, __strong id<MTLTexture> *scratch, int x, i
 
 			if (!rmb_fmt_bind(enc, quant))
 			{
-				[enc endEncoding];
+				rmb_lap_end(enc);
 				return 0;
 			}
 
@@ -790,7 +790,7 @@ rmb_retro_pass_on(id<MTLTexture> tgt, __strong id<MTLTexture> *scratch, int x, i
 			[enc setScissorRect:sc];
 			[enc setFragmentTexture:tgt atIndex:0];
 			[enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
-			[enc endEncoding];
+			rmb_lap_end(enc);
 		}
 
 		/* the pass into tgt: in place through framebuffer fetch, or the box from scratch */
@@ -808,7 +808,7 @@ rmb_retro_pass_on(id<MTLTexture> tgt, __strong id<MTLTexture> *scratch, int x, i
 
 		if (!rmb_fmt_bind(enc, one ? one : box))
 		{
-			[enc endEncoding];
+			rmb_lap_end(enc);
 			return 0;
 		}
 
@@ -823,7 +823,7 @@ rmb_retro_pass_on(id<MTLTexture> tgt, __strong id<MTLTexture> *scratch, int x, i
 
 		[enc setFragmentBytes:&p length:sizeof(p) atIndex:0];
 		[enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
-		[enc endEncoding];
+		rmb_lap_end(enc);
 	}
 
 	if (retro_said != (one ? 1 : 2))
@@ -899,11 +899,11 @@ rmb_keep_copy(id<MTLTexture> from, id<MTLTexture> to)
 		id<MTLBlitCommandEncoder> blit;
 
 		rmb_end_encoder();
-		blit = [frame_cmd blitCommandEncoder];
+		blit = rmb_lap_blit(frame_cmd, "copy inside the frame");
 		[blit copyFromTexture:from sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(0, 0, 0)
 				sourceSize:MTLSizeMake(from.width, from.height, 1) toTexture:to destinationSlice:0
 				destinationLevel:0 destinationOrigin:MTLOriginMake(0, 0, 0)];
-		[blit endEncoding];
+		rmb_lap_end(blit);
 	}
 }
 
@@ -1077,7 +1077,7 @@ rmb_hdr_probe_copy(id<MTLCommandBuffer> cmd, id<MTLTexture> dst)
 		[blit copyFromTexture:dst sourceSlice:0 sourceLevel:0
 				sourceOrigin:MTLOriginMake((NSUInteger)probe_x, (NSUInteger)probe_y, 0) sourceSize:MTLSizeMake(1, 1, 1)
 				toBuffer:probe_buf destinationOffset:0 destinationBytesPerRow:bpp destinationBytesPerImage:bpp];
-		[blit endEncoding];
+		rmb_lap_end(blit);
 	}
 
 	[cmd addCompletedHandler:^(id<MTLCommandBuffer> b) {
@@ -1179,7 +1179,7 @@ rmb_read(unsigned char *bgra, size_t len)
 			[enc setRenderPipelineState:hdr_pso];
 			[enc setFragmentTexture:color atIndex:0];
 			[enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
-			[enc endEncoding];
+			rmb_lap_end(enc);
 			src = hdr_read;
 		}
 
@@ -1193,7 +1193,7 @@ rmb_read(unsigned char *bgra, size_t len)
 				destinationOffset:0
 				destinationBytesPerRow:row
 				destinationBytesPerImage:need];
-		[blit endEncoding];
+		rmb_lap_end(blit);
 
 		ok = rmb_commit_wait(cmd);
 
@@ -1277,7 +1277,7 @@ rmb_force_alpha(id<MTLCommandBuffer> cmd, id<MTLTexture> tex)
 		[enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
 	}
 
-	[enc endEncoding];
+	rmb_lap_end(enc);
 }
 
 /* the safe rectangle's insets of the present (rmb_present_inset_set), 0 for the whole drawable */
@@ -1323,7 +1323,7 @@ rmb_present_pass(id<MTLCommandBuffer> cmd, id<MTLRenderPipelineState> pso, id<MT
 
 	if (!rmb_fmt_bind(enc, pso))
 	{
-		[enc endEncoding];
+		rmb_lap_end(enc);
 		return 0;
 	}
 
@@ -1338,7 +1338,7 @@ rmb_present_pass(id<MTLCommandBuffer> cmd, id<MTLRenderPipelineState> pso, id<MT
 	}
 
 	[enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
-	[enc endEncoding];
+	rmb_lap_end(enc);
 	return 1;
 }
 
@@ -1445,7 +1445,7 @@ rmb_frame_end(void)
 						sourceSize:MTLSizeMake((NSUInteger)r.w, (NSUInteger)r.h, 1)
 						toTexture:dst destinationSlice:0 destinationLevel:0
 						destinationOrigin:MTLOriginMake((NSUInteger)r.dst_x, (NSUInteger)r.dst_y, 0)];
-				[blit endEncoding];
+				rmb_lap_end(blit);
 
 				if (!rmb_layer.opaque)
 				{

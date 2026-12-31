@@ -675,6 +675,7 @@ rmb_fx_upscale(id<MTLTexture> color, id<MTLTexture> depth, id<MTLTexture> motion
 			fx_spatial.outputTexture = fx_out;
 			fx_spatial.inputContentWidth = (NSUInteger)s->iw;
 			fx_spatial.inputContentHeight = (NSUInteger)s->ih;
+			fx_spatial.fence = rmb_lap_fence();
 			[fx_spatial encodeToCommandBuffer:cmd];
 		}
 		else if (fx_denoised)
@@ -709,6 +710,7 @@ rmb_fx_upscale(id<MTLTexture> color, id<MTLTexture> depth, id<MTLTexture> motion
 			fx_denoised.worldToViewMatrix = w;
 			fx_denoised.viewToClipMatrix = p;
 			fx_denoised.shouldResetHistory = fx_reset ? YES : NO;
+			fx_denoised.fence = rmb_lap_fence();
 			[fx_denoised encodeToCommandBuffer:cmd];
 		}
 		else
@@ -727,6 +729,7 @@ rmb_fx_upscale(id<MTLTexture> color, id<MTLTexture> depth, id<MTLTexture> motion
 			fx_temporal.depthReversed = NO;
 			fx_temporal.preExposure = 1.0f;   /* the view is not exposure-scaled, under r_hdr 1 too */
 			fx_temporal.reset = fx_reset ? YES : NO;
+			fx_temporal.fence = rmb_lap_fence();
 			[fx_temporal encodeToCommandBuffer:cmd];
 		}
 
@@ -756,7 +759,7 @@ rmb_fx_upscale(id<MTLTexture> color, id<MTLTexture> depth, id<MTLTexture> motion
 					sourceSize:MTLSizeMake((NSUInteger)s->ow, (NSUInteger)s->oh, 1)
 					toTexture:frame destinationSlice:0 destinationLevel:0
 					destinationOrigin:MTLOriginMake((NSUInteger)s->ox, (NSUInteger)s->oy, 0)];
-			[blit endEncoding];
+			rmb_lap_end(blit);
 		}
 	}
 

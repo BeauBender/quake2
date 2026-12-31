@@ -108,7 +108,7 @@ finish()
 	# measure-1230: the records of the runs, lines of numbers and the names of steps, are results too
 	for f in "${work:?}"/logs/*; do
 		[ -n "$out" ] && [ -f "$f" ] || continue
-		mkdir -p "$out/records" && grep -aE '^mtl_(frame|pass): ' "$f" > "$out/records/$(basename "$f").txt"
+		mkdir -p "$out/records" && grep -aE '^mtl_(frame|pass|lap): ' "$f" > "$out/records/$(basename "$f").txt"
 	done
 	while :; do
 		# another Ctrl-C is ignored in a shell of its own, and a closed output does
@@ -427,12 +427,12 @@ cat > "$work/list" <<'END'
 stock|metal_frame_log=1
 enhanced-1/2|r_presentation=1 r_metalfx=2 r_metalfx_scale=0.5 metal_frame_log=1
 enhanced-full|r_presentation=1 metal_frame_log=1
-enhanced-full-steps|r_presentation=1 metal_pass_times=1
-enhanced-1/2-steps|r_presentation=1 r_metalfx=2 r_metalfx_scale=0.5 metal_pass_times=1
+enhanced-full-steps|r_presentation=1 metal_pass_times=1 metal_frame_log=1
+enhanced-1/2-steps|r_presentation=1 r_metalfx=2 r_metalfx_scale=0.5 metal_pass_times=1 metal_frame_log=1
 enhanced-1/2-vsync|vsync=1 r_presentation=1 r_metalfx=2 r_metalfx_scale=0.5 metal_frame_log=1
 enhanced-full-vsync|vsync=1 r_presentation=1 metal_frame_log=1
-points-raytraced-1/2-steps|hidpi=0 r_presentation=3 r_metalfx=2 r_metalfx_scale=0.5 metal_pass_times=1
-points-raytraced-norays-steps|hidpi=0 r_presentation=3 r_rt_direct_show=3 metal_pass_times=1
+points-raytraced-1/2-steps|hidpi=0 r_presentation=3 r_metalfx=2 r_metalfx_scale=0.5 metal_pass_times=1 metal_frame_log=1
+points-raytraced-norays-steps|hidpi=0 r_presentation=3 r_rt_direct_show=3 metal_pass_times=1 metal_frame_log=1
 points-raytraced-1/2|hidpi=0 r_presentation=3 r_metalfx=2 r_metalfx_scale=0.5 metal_frame_log=1
 END
 # on a display without extra pixels these would be the same cases again
