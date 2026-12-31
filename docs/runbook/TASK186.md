@@ -215,7 +215,20 @@ and a few sparks in the view differ from run to run and are in the numbers.
   lines it differs by the place of the stretch: at 1280 x 960 63.4 % of its values are the same, 32.3 % one level and
   4.3 % two levels away, 9 at the most; at 2560 x 1440 71.7 %, 26.0 % and 2.2 %, 5 at the most.
 - **No jump.** With the new build, in the right 40 % of the frame: the view under an open console and the view beside
-  the open video menu, each against the same part with both closed. 0 pixels differ at each of the three sizes.
+  the open video menu, each against the same part with both closed. 0 pixels differ at each of the three sizes. The same
+  with the build of `666bf8af0`, above the status bar: 0 of 43,008, 172,032 and 516,096 pixels below the console, 0 of
+  104,448, 417,792 and 1,253,376 beside the menu.
+- **The edge of a small view**, `viewsize` 80, by the mean red of its outermost column over the middle half of its height,
+  then that of the next column, in the builds of `56e2a7443`, `ccceaf63b` and `666bf8af0`:
+
+  | | 1280 x 960, `r_clear 0` | `r_clear 1` | 2560 x 1440, `r_clear 0` | `r_clear 1` |
+  | --- | --- | --- | --- | --- |
+  | `56e2a7443` | 20 / 29 | 84 / 29 | 23 / 34 | 107 / 34 |
+  | `ccceaf63b` | 26 / 29 | 98 / 29 | 30 / 34 | 122 / 34 |
+  | `666bf8af0` | 27 / 29 | 27 / 29 | 34 / 34 | 34 / 34 |
+
+  With `666bf8af0` `r_clear` 0 and 1 give the same bytes in the whole view at both sizes. Looked at too: the magenta line
+  is gone, and the border round the view is as it was.
 - **The red of the health cross** at 1280 x 960 is 127/39/16, before 103/23/7; both captures have 127/31/4. With
   `vid_gamma 1.6` it is 165/79/44, before 145/57/28. With `r_retro_filter` 0 and 2 it is 127/39/14 and 128/39/15.
 - **A video** (`idlog.cin`, one frame at 640 x 480) and **the main menu with no map loaded** (1280 x 960) had no curve
@@ -333,6 +346,10 @@ on this Mac, which traces no rays and has no temporal MetalFX scaler, and compar
   are the same bytes as those of `894b918e2`, and the five Retro scenarios the same as those of `8cd57bb80`.
 - The build of `84e474d6d`, after the repairs of the reviews, records `world`, `hud2d`, `models`, `skywater` and the five
   Retro scenarios as the same bytes as that of `2f2dca813`, 23 frames each at 640 x 480.
+- **The whole card against the code before it**: the 19 scenarios were recorded again with the build of `56e2a7443`, the
+  commit that this branch last took in, and with that of `666bf8af0`: the same bytes, 23 frames each and 3 of `cinematic`.
+- The limit of the stretch changes nothing at `viewsize` 100: the five Retro scenarios are the same bytes with the build of
+  `666bf8af0` as with that of `ccceaf63b`, 23 frames each at 640 x 480, at 1280 x 960 and at 2560 x 1440.
 - The other 55 are refused by both builds: this Mac lacks ray tracing or the temporal scaler, and the data here has
   no MD5 models. The 1021 frames that those runs left, with the missing feature read as off, are the same bytes as
   well. **Not shown here: `r_presentation` 1 and 3 on a device that traces rays.** By reading, their code reads the
@@ -345,7 +362,8 @@ an explosion under the sky (frame 618 of `demo1.dm2`) and water (frame 18 of the
 Retro before, and Retro with both boards, at 640 x 480 and 1280 x 960, and four sheets.
 
 `step3/` has six pictures for the owner, before above and after below, at 1280 x 960 and 2560 x 1440: the status bar, the
-open console, and the video menu with Retro chosen. They are the frames of the table above.
+open console, and the video menu with Retro chosen. They are the frames of the table above. `step4/` has one, the lower
+left corner of a view of `viewsize` 80 with `r_clear` 0 and 1, before and after the limit of the stretch.
 
 ## What only the owner can settle
 
