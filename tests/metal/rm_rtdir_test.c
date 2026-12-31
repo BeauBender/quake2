@@ -4134,6 +4134,265 @@ grid_same(const rm_rtdir_light_t *l, long n, const unsigned *g, unsigned long wo
 	return inside;
 }
 
+/* ---- TASK421: the lights a cell can see ---- */
+
+/* a toy map's visibility: see_pvs[a] has bit b when b is seen from a */
+static unsigned see_pvs[8];
+static int see_pvs_fail = -1;
+
+static int
+see_row(void *ctx, long cluster, unsigned char *out, size_t row)
+{
+	(void)ctx;
+
+	if ((cluster == see_pvs_fail) || (row != 1))
+	{
+		return 0;
+	}
+
+	out[0] = (unsigned char)see_pvs[cluster];
+	return 1;
+}
+
+/* 1 when the cell of point p lists light i */
+static int
+see_lists(const unsigned *g, const float *p, unsigned i)
+{
+	float org[3], inv;
+	unsigned c, q;
+
+	memcpy(org, &g[0], sizeof(org));
+	memcpy(&inv, &g[3], sizeof(inv));
+	c = mtl_rtdir_grid_cell(p[0], p[1], p[2], org[0], org[1], org[2], inv, g[4], g[5], g[6]);
+
+	for (q = g[MTL_RTDIR_GRID_HEAD + c]; q < g[MTL_RTDIR_GRID_HEAD + c + 1]; q++)
+	{
+		if (g[q] == i)
+		{
+			return 1;
+		}
+	}
+
+	return 0;
+}
+
+static void
+see_box(rm_rtdir_box_t *b, float x0, float y0, float z0, float x1, float y1, float z1, long cluster)
+{
+	b->lo[0] = x0;
+	b->lo[1] = y0;
+	b->lo[2] = z0;
+	b->hi[0] = x1;
+	b->hi[1] = y1;
+	b->hi[2] = z1;
+	b->cluster = cluster;
+}
+
+static void
+test_see(void)
+{
+	/*
+	 * Four rooms of 256 units in a row along x, clusters 0 to 3, and a pool under room 3, cluster 4. The map's
+	 * visibility: each room sees its neighbours; the pool sees itself alone (opaque water).
+	 */
+	rm_rtdir_box_t leaf[6], pass[2];
+	rm_rtdir_light_t l[4];
+	const float in0[3] = { 100, 128, 128 }, in1[3] = { 384, 128, 128 }, in2[3] = { 640, 128, 128 };
+	const float in3[3] = { 896, 128, 128 }, in4[3] = { 896, 128, -128 }, out[3] = { 100, 128, 600 };
+	const float *room[5] = { in0, in1, in2, in3, in4 };
+	rm_rtdir_gridstat_t st, st0;
+	rm_rtdir_see_t *see;
+	unsigned long words = 0, w0 = 0;
+	unsigned *g, *g0;
+	int a, b;
+
+	for (a = 0; a < 4; a++)
+	{
+		see_box(&leaf[a], 256.0f * a, 0, 0, 256.0f * (a + 1), 256, 256, a);
+	}
+
+	see_box(&leaf[4], 768, 0, -256, 1024, 256, 0, 4);
+	see_box(&pass[0], 800, 32, 0, 1000, 224, 0, -1);
+	see_pvs[0] = 0x03;
+	see_pvs[1] = 0x07;
+	see_pvs[2] = 0x0e;
+	see_pvs[3] = 0x0c;
+	see_pvs[4] = 0x10;
+
+	/* a light in each of rooms 0, 2 and 3 and one in the pool, each reaching every room */
+	memset(l, 0, sizeof(l));
+
+	for (a = 0; a < 4; a++)
+	{
+		const float *at = (a == 0) ? in0 : ((a == 1) ? in2 : ((a == 2) ? in3 : in4));
+
+		memcpy(l[a].pos, at, 3 * sizeof(float));
+		l[a].pos[3] = 3000.0f;
+		l[a].spot[3] = MTL_RTDIR_NOSPOT;
+	}
+
+	/* nothing to go by: no table */
+	CHECK(rm_rtdir_see_build(0, see_row, NULL, leaf, 5, NULL, 0) == NULL);
+	CHECK(rm_rtdir_see_build(RM_RTDIR_SEE_CLUSTERS + 1, see_row, NULL, leaf, 5, NULL, 0) == NULL);
+	CHECK(rm_rtdir_see_build(5, NULL, NULL, leaf, 5, NULL, 0) == NULL);
+	CHECK(rm_rtdir_see_build(5, see_row, NULL, NULL, 0, NULL, 0) == NULL);
+	CHECK(rm_rtdir_see_build(5, see_row, NULL, leaf, 5, NULL, 1) == NULL);
+	see_pvs_fail = 3;
+	CHECK(rm_rtdir_see_build(5, see_row, NULL, leaf, 5, NULL, 0) == NULL);
+	see_pvs_fail = -1;
+	rm_rtdir_see_free(NULL);
+	CHECK(rm_rtdir_see_pair(NULL, 0, 4) == 1);
+
+	/* without the water's face the pool is seen from nowhere else, and room 0 sees room 1 alone */
+	see = rm_rtdir_see_build(5, see_row, NULL, leaf, 5, NULL, 0);
+	CHECK(see != NULL);
+
+	if (see)
+	{
+		for (a = 0; a < 5; a++)
+		{
+			for (b = 0; b < 5; b++)
+			{
+				const int want = (a == b) || ((a < 4) && (b < 4) && (abs(a - b) == 1));
+
+				CHECK(rm_rtdir_see_pair(see, a, b) == want);
+			}
+		}
+
+		CHECK((rm_rtdir_see_pair(see, -1, 0) == 1) && (rm_rtdir_see_pair(see, 0, 5) == 1));
+		g0 = rm_rtdir_grid_build_see(l, 4, NULL, &w0, &st0);
+		g = rm_rtdir_grid_build_see(l, 4, see, &words, &st);
+		CHECK(g && g0 && !st0.used && st.used && (st0.listed == st0.reach) && (st.reach == st0.reach));
+		CHECK(g && g0 && (st.listed < st.reach) && (st.cells == st0.cells) && !memcmp(g, g0, 8 * sizeof(*g)));
+
+		if (g && g0)
+		{
+			/* without the table every room's cell lists all four */
+			for (a = 0; a < 5; a++)
+			{
+				for (b = 0; b < 4; b++)
+				{
+					CHECK(see_lists(g0, room[a], (unsigned)b));
+				}
+			}
+
+			/* with it: the light of room 0 in rooms 0 and 1, of room 2 in 1 to 3, of room 3 in 2 and 3, the pool's in the pool */
+			for (a = 0; a < 5; a++)
+			{
+				CHECK(see_lists(g, room[a], 0) == (a <= 1));
+				CHECK(see_lists(g, room[a], 1) == ((a >= 1) && (a <= 3)));
+				CHECK(see_lists(g, room[a], 2) == ((a == 2) || (a == 3)));
+				CHECK(see_lists(g, room[a], 3) == (a == 4));
+			}
+
+			/* a cell that meets no leaf, and the cell of all the lights, list every light in reach */
+			for (b = 0; b < 4; b++)
+			{
+				const float far[3] = { 100000.0f, 0, 0 };
+
+				CHECK(see_lists(g, out, (unsigned)b));
+				CHECK(see_lists(g, far, (unsigned)b));
+			}
+
+			/* a cell within the margin of a room counts for that room: 8 units into room 1's wall side of room 0 */
+			{
+				const float edge[3] = { 250, 128, 128 };
+
+				CHECK(see_lists(g, edge, 1));
+			}
+		}
+
+		free(g);
+		free(g0);
+		rm_rtdir_see_free(see);
+	}
+
+	/* the water's face between room 3 and the pool: a shadow ray passes it, so the pool counts as seen from what sees room 3 */
+	see = rm_rtdir_see_build(5, see_row, NULL, leaf, 5, pass, 1);
+	CHECK(see != NULL);
+
+	if (see)
+	{
+		CHECK(rm_rtdir_see_pair(see, 3, 4) && rm_rtdir_see_pair(see, 2, 4) && rm_rtdir_see_pair(see, 4, 2));
+		CHECK(!rm_rtdir_see_pair(see, 0, 4) && !rm_rtdir_see_pair(see, 1, 4) && !rm_rtdir_see_pair(see, 0, 2));
+		g = rm_rtdir_grid_build_see(l, 4, see, &words, &st);
+		CHECK(g != NULL);
+
+		if (g)
+		{
+			for (a = 0; a < 5; a++)
+			{
+				CHECK(see_lists(g, room[a], 3) == (a >= 2));
+				CHECK(see_lists(g, room[a], 0) == (a <= 1));
+				/* from the pool: room 3's light, and room 2's through room 3 */
+				CHECK(see_lists(g, room[a], 2) == (a >= 2));
+			}
+		}
+
+		free(g);
+		rm_rtdir_see_free(see);
+	}
+
+	/* a row that names a cluster in one direction only counts in both */
+	see_pvs[0] = 0x09;
+	see_pvs[1] = 0x06;
+	see = rm_rtdir_see_build(5, see_row, NULL, leaf, 5, NULL, 0);
+	CHECK(see && rm_rtdir_see_pair(see, 3, 0) && rm_rtdir_see_pair(see, 0, 3) && !rm_rtdir_see_pair(see, 0, 1));
+	g = see ? rm_rtdir_grid_build_see(l, 4, see, &words, NULL) : NULL;
+	CHECK(g && see_lists(g, in3, 0) && see_lists(g, in0, 2) && !see_lists(g, in2, 0));
+	free(g);
+	rm_rtdir_see_free(see);
+	see_pvs[0] = 0x03;
+	see_pvs[1] = 0x07;
+
+	/* a leaf without a cluster: its cells list every light in reach, and a light in it is listed wherever it reaches */
+	see_box(&leaf[5], 0, 0, 256, 256, 256, 512, -1);
+	see = rm_rtdir_see_build(5, see_row, NULL, leaf, 6, NULL, 0);
+	g = see ? rm_rtdir_grid_build_see(l, 4, see, &words, NULL) : NULL;
+	CHECK(g != NULL);
+
+	if (g)
+	{
+		const float up[3] = { 100, 128, 400 };
+
+		for (b = 0; b < 4; b++)
+		{
+			CHECK(see_lists(g, up, (unsigned)b));
+		}
+
+		CHECK(!see_lists(g, in3, 0));
+		free(g);
+		memcpy(l[0].pos, up, sizeof(up));
+		g = rm_rtdir_grid_build_see(l, 4, see, &words, NULL);
+		CHECK(g && see_lists(g, in3, 0) && see_lists(g, in4, 0));
+		free(g);
+
+		/* and a light in no leaf at all */
+		l[0].pos[2] = 2000.0f;
+		g = rm_rtdir_grid_build_see(l, 4, see, &words, NULL);
+		CHECK(g && see_lists(g, in3, 0) && see_lists(g, in4, 0) && !see_lists(g, in1, 2));
+	}
+
+	free(g);
+	rm_rtdir_see_free(see);
+
+	/* the largest map the table takes: every cluster sees its neighbour, a face joins the first and the last */
+	{
+		static rm_rtdir_box_t big[RM_RTDIR_SEE_CLUSTERS];
+		long c;
+
+		for (c = 0; c < RM_RTDIR_SEE_CLUSTERS; c++)
+		{
+			see_box(&big[c], 0, 0, 0, 0, 0, 0, c);
+		}
+
+		see_pvs_fail = -2;
+		see = rm_rtdir_see_build(RM_RTDIR_SEE_CLUSTERS, see_row, NULL, big, RM_RTDIR_SEE_CLUSTERS, NULL, 0);
+		CHECK(see == NULL);   /* see_row refuses a row that is not one byte */
+		see_pvs_fail = -1;
+	}
+}
+
 static void
 test_grid(void)
 {
@@ -4531,6 +4790,7 @@ main(void)
 	test_reload_glue();
 	test_bounce_kernel();
 	test_grid();
+	test_see();
 	test_rest();
 	printf("rm_rtdir_test: %d checks, %d failed\n", checks, failures);
 	return failures ? 1 : 0;

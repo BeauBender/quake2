@@ -931,7 +931,7 @@ main(int argc, char **argv)
 		ring = [rmb_device newBufferWithLength:1 << 16 options:MTLResourceStorageModeShared];
 		lib = (argc > 1) ? RMB_PROBE_LIBRARY(argv[1]) : nil;
 		resolve_pipe = lib ? rmb_gbuf_new_simple(@"rm_vertex_fullscreen", @"rm_fragment_resolve", NULL) : nil;
-		ok = resolve_pipe && reopen(NULL, 1, err, sizeof(err)) && rmb_rtdir_open(err, sizeof(err)) && rmb_rtdir_set_lights(&none, 1);
+		ok = resolve_pipe && reopen(NULL, 1, err, sizeof(err)) && rmb_rtdir_open(err, sizeof(err)) && rmb_rtdir_set_lights(&none, 1, NULL, NULL);
 		CHECK(ok);
 
 		if (ok)

@@ -167,6 +167,71 @@ long rm_rtdir_pack(const rm_rtl_lights_t *l, rm_rtdir_light_t *out, long cap, rm
  */
 unsigned *rm_rtdir_grid_build(const rm_rtdir_light_t *l, long n, unsigned long *words);
 
+/* ---- the lights a cell can see (TASK421) ------------------------------------------------ */
+
+#define RM_RTDIR_SEE_CLUSTERS 8192L   /* a map of more clusters keeps every light in reach (the table would pass 8 MB) */
+#define RM_RTDIR_SEE_ROWS (1UL << 24) /* the rows the table's making joins, at most; past it the map keeps every light */
+#define RM_RTDIR_SEE_REFS 8388608UL   /* the clusters listed over all cells, at most; past it the grid keeps every light */
+#define RM_RTDIR_SEE_MARGIN 16.0      /* a leaf counts for a cell this far outside its box: a ray's start is off its pixel's point */
+#define RM_RTDIR_SEE_NEAR 2.0         /* a light counts for a leaf this far outside its box: a ray ends a unit short of it */
+#define RM_RTDIR_SEE_PASSES MTL_RTDIR_LAYERS /* the faces a shadow ray passes, at most (mtl_rtdir_at) */
+
+/* a box of the map with a cluster: a leaf that is not solid (a cluster below 0: one the map's visibility does not know) */
+typedef struct
+{
+	float lo[3], hi[3];
+	long cluster;
+} rm_rtdir_box_t;
+
+/* cluster's row of the map's visibility into out, row bytes, bit c for cluster c; 0 when it cannot be read */
+typedef int (*rm_rtdir_pvs_fn)(void *ctx, long cluster, unsigned char *out, size_t row);
+
+typedef struct rm_rtdir_see_s rm_rtdir_see_t;
+
+/*
+ * What can be seen from where in a map, for rm_rtdir_grid_build_see, on
+ * the safe side: cluster b counts as seen from cluster a when the map's
+ * visibility says so in either direction, and when a chain of at most
+ * RM_RTDIR_SEE_PASSES steps leads there, each from a cluster seen so far
+ * that meets a face a shadow ray passes (pass, npass: the boxes of the
+ * world's water and translucent faces) to another cluster at that face
+ * and on to what that one sees. The map's visibility stops at water that
+ * is opaque to it, and a shadow ray does not. leaf, nleafs: the leaves
+ * that are not solid (copied). NULL when there is nothing to go by: no
+ * cluster, more than RM_RTDIR_SEE_CLUSTERS, a row that cannot be read,
+ * more than RM_RTDIR_SEE_ROWS joins, or no memory; the caller then keeps
+ * every light.
+ */
+rm_rtdir_see_t *rm_rtdir_see_build(long nclusters, rm_rtdir_pvs_fn pvs, void *ctx, const rm_rtdir_box_t *leaf,
+		long nleafs, const rm_rtdir_box_t *pass, long npass);
+void rm_rtdir_see_free(rm_rtdir_see_t *see);
+
+/* 1 when see counts cluster b as seen from cluster a (either direction); 1 for a cluster outside the table */
+int rm_rtdir_see_pair(const rm_rtdir_see_t *see, long a, long b);
+
+/* what a grid's making left out (rm_rtdir_grid_build_see), for the r_rt_stats line */
+typedef struct
+{
+	unsigned long cells;    /* the cells of the grid */
+	unsigned long reach;    /* the lights listed by reach alone, over all cells */
+	unsigned long listed;   /* the lights listed */
+	int used;               /* 1 when see was applied */
+} rm_rtdir_gridstat_t;
+
+/*
+ * rm_rtdir_grid_build without the lights that no place of a cell can
+ * see: a light in reach of a cell is listed there unless every leaf of
+ * see that meets the cell (its box RM_RTDIR_SEE_MARGIN larger) has a
+ * cluster from which none of the light's clusters (the leaves within
+ * RM_RTDIR_SEE_NEAR of it) is seen. A cell that meets no leaf, or one
+ * without a cluster, and a light in no leaf or in one without a cluster,
+ * are as without see; so is the cell of all the lights, and the whole
+ * grid with see NULL or more than RM_RTDIR_SEE_REFS clusters over its
+ * cells. st may be NULL.
+ */
+unsigned *rm_rtdir_grid_build_see(const rm_rtdir_light_t *l, long n, const rm_rtdir_see_t *see, unsigned long *words,
+		rm_rtdir_gridstat_t *st);
+
 /* ---- the emissive faces as area lights (TASK188 slice 2) ------------------------------- */
 
 /*
@@ -612,7 +677,7 @@ int rmb_rtdir_open(char *err, size_t errlen);
 void rmb_rtdir_close(void);
 
 /* the map's lights (copied into a buffer the frames read); 1, or 0 when it cannot be made (n 0 keeps none) */
-int rmb_rtdir_set_lights(const rm_rtdir_light_t *l, long n);
+int rmb_rtdir_set_lights(const rm_rtdir_light_t *l, long n, const rm_rtdir_see_t *see, rm_rtdir_gridstat_t *st);
 
 /* TASK188 slice 3b: the map's per-triangle table (rm_rtdir_self_table); 1, or 0 when it cannot be made (n 0 keeps none) */
 int rmb_rtdir_set_self(const unsigned *t, unsigned long n);

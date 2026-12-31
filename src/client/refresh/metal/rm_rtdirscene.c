@@ -366,6 +366,100 @@ RM_RTDir_Bounce(const model_t *wm)
 	}
 }
 
+/* rm_rtdir_pvs_fn over the world: a cluster's row of the map's visibility (every bit set for one it cannot read) */
+static int
+RM_RTDir_Pvs(void *ctx, long cluster, unsigned char *out, size_t row)
+{
+	const model_t *wm = ctx;
+
+	if (!wm->vis || (row != (((size_t)wm->vis->numclusters + 7) >> 3)))
+	{
+		return 0;
+	}
+
+	memcpy(out, Mod_ClusterPVS((int)cluster, wm), row);
+	return 1;
+}
+
+/*
+ * TASK421: what the map's visibility says can be seen from where
+ * (rm_rtdir_see_build), from the world's leaves that are not solid and
+ * the boxes of its faces a shadow ray passes (water and translucent
+ * ones, rm_rt_material's). NULL for a map without visibility data, and
+ * where rm_rtdir_see_build gives none: the lists then keep every light
+ * in reach.
+ */
+static rm_rtdir_see_t *
+RM_RTDir_See(const model_t *wm)
+{
+	long first = 0, num = wm->numsurfaces, face, nleaf = 0, npass = 0, i;
+	rm_rtdir_box_t *leaf, *pass;
+	rm_rtdir_see_t *see = NULL;
+
+	if (!wm->vis || (wm->vis->numclusters < 1) || (wm->numleafs < 1) || !wm->leafs)
+	{
+		return NULL;
+	}
+
+	if (wm->numsubmodels > 0)
+	{
+		first = wm->submodels[0].firstmodelsurface;
+		num = wm->submodels[0].nummodelsurfaces;
+	}
+
+	leaf = malloc((size_t)wm->numleafs * sizeof(*leaf));
+	pass = malloc(((num > 0) ? (size_t)num : 1) * sizeof(*pass));
+
+	for (i = 0; leaf && pass && (i < wm->numleafs); i++)
+	{
+		const mleaf_t *lf = &wm->leafs[i];
+
+		if (lf->contents & CONTENTS_SOLID)
+		{
+			continue;
+		}
+
+		VectorCopy(lf->minmaxs, leaf[nleaf].lo);
+		VectorCopy(lf->minmaxs + 3, leaf[nleaf].hi);
+		leaf[nleaf++].cluster = lf->cluster;
+	}
+
+	for (face = first; leaf && pass && (face < first + num) && (face < wm->numsurfaces); face++)
+	{
+		const mtexinfo_t *tex = (face >= 0) ? wm->surfaces[face].texinfo : NULL;
+		rm_rtdir_face_t f;
+		int v, k;
+
+		if (!tex || !(tex->flags & (SURF_WARP | SURF_TRANS33 | SURF_TRANS66)) || !RM_RTDir_Face((void *)wm, face, &f) ||
+			(f.n < 1))
+		{
+			continue;
+		}
+
+		for (v = 0; v < f.n; v++)
+		{
+			for (k = 0; k < 3; k++)
+			{
+				const float c = f.pts[v * f.stride + k];
+
+				pass[npass].lo[k] = (!v || (c < pass[npass].lo[k])) ? c : pass[npass].lo[k];
+				pass[npass].hi[k] = (!v || (c > pass[npass].hi[k])) ? c : pass[npass].hi[k];
+			}
+		}
+
+		pass[npass++].cluster = -1;
+	}
+
+	if (leaf && pass && nleaf)
+	{
+		see = rm_rtdir_see_build(wm->vis->numclusters, RM_RTDir_Pvs, (void *)wm, leaf, nleaf, pass, npass);
+	}
+
+	free(leaf);
+	free(pass);
+	return see;
+}
+
 /* the map's lights and emissive faces into the back end's buffer, once a map (and after the pass opened again) */
 static void
 RM_RTDir_Lights(void)
@@ -403,10 +497,26 @@ RM_RTDir_Lights(void)
 				&ewhy);
 	}
 
-	if (!rmb_rtdir_set_lights(dir_lights, dir_nlights + nemit))
+	/* TASK421: a cell lists the lights in reach that the map's visibility lets some place of it see */
 	{
-		R_Printf(PRINT_ALL, "ref_metal: rt direct: %s: the lights cannot be uploaded; none\n", wm->name);
-		dir_nlights = nemit = 0;
+		rm_rtdir_see_t *see = RM_RTDir_See(wm);
+		rm_rtdir_gridstat_t gs;
+
+		memset(&gs, 0, sizeof(gs));
+
+		if (!rmb_rtdir_set_lights(dir_lights, dir_nlights + nemit, see, &gs))
+		{
+			R_Printf(PRINT_ALL, "ref_metal: rt direct: %s: the lights cannot be uploaded; none\n", wm->name);
+			dir_nlights = nemit = 0;
+		}
+		else if (r_rt_stats_ref && r_rt_stats_ref->value)
+		{
+			R_Printf(PRINT_ALL, "ref_metal: rt direct: %s: %lu cells list %lu lights of %lu in reach (%s)\n", wm->name,
+					gs.cells, gs.listed, gs.reach, gs.used ? "the rest cannot be seen from their cell" :
+					"no visibility data that can be used");
+		}
+
+		rm_rtdir_see_free(see);
 	}
 
 	/*

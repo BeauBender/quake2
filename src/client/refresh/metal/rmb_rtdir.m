@@ -314,7 +314,7 @@ rmb_rtdir_close(void)
 }
 
 int
-rmb_rtdir_set_lights(const rm_rtdir_light_t *l, long n)
+rmb_rtdir_set_lights(const rm_rtdir_light_t *l, long n, const rm_rtdir_see_t *see, rm_rtdir_gridstat_t *st)
 {
 	const size_t one = sizeof(rm_rtdir_light_t);
 
@@ -344,10 +344,10 @@ rmb_rtdir_set_lights(const rm_rtdir_light_t *l, long n)
 			memcpy(lights.contents, l, (size_t)n * one);
 		}
 
-		/* TASK414: their lists by world cell, or no lights at all */
+		/* TASK414: their lists by world cell, or no lights at all; TASK421: without the lights a cell cannot see */
 		{
 			unsigned long words = 0;
-			unsigned *g = rm_rtdir_grid_build(l, n, &words);
+			unsigned *g = rm_rtdir_grid_build_see(l, n, see, &words, st);
 
 			RMB_RTDIR_SET(grid, g ? [rmb_device newBufferWithBytes:g length:words * sizeof(*g)
 					options:MTLResourceStorageModeShared] : nil);

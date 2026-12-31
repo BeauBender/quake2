@@ -1071,17 +1071,560 @@ rm_rtdir_grid_gap2(double c, double lo, double cell)
 	return d * d;
 }
 
+/* ---- the lights a cell can see (TASK421) ------------------------------------------------ */
+
+typedef unsigned long long rm_rtdir_word_t;
+
+struct rm_rtdir_see_s
+{
+	long nclusters;
+	size_t row;                 /* words a row */
+	rm_rtdir_word_t *bits;      /* nclusters rows: bit b of row a, b counts as seen from a */
+	rm_rtdir_box_t *leaf;
+	long nleafs;
+};
+
+static int
+rm_rtdir_see_bit(const rm_rtdir_word_t *row, long b)
+{
+	return (int)((row[b >> 6] >> (b & 63)) & 1u);
+}
+
+/* a |= b over n words; 1 when a changed */
+static int
+rm_rtdir_see_or(rm_rtdir_word_t *a, const rm_rtdir_word_t *b, size_t n)
+{
+	rm_rtdir_word_t d = 0;
+	size_t i;
+
+	for (i = 0; i < n; i++)
+	{
+		d |= b[i] & ~a[i];
+		a[i] |= b[i];
+	}
+
+	return d != 0;
+}
+
+/* 1 when the boxes meet, a made m larger on every side; 0 for a box with a value that is not a number */
+static int
+rm_rtdir_see_meet(const rm_rtdir_box_t *a, const float *lo, const float *hi, double m)
+{
+	int k;
+
+	for (k = 0; k < 3; k++)
+	{
+		if (!((double)a->lo[k] - m <= (double)hi[k]) || !((double)a->hi[k] + m >= (double)lo[k]))
+		{
+			return 0;
+		}
+	}
+
+	return 1;
+}
+
+void
+rm_rtdir_see_free(rm_rtdir_see_t *see)
+{
+	if (see)
+	{
+		free(see->bits);
+		free(see->leaf);
+		free(see);
+	}
+}
+
+int
+rm_rtdir_see_pair(const rm_rtdir_see_t *see, long a, long b)
+{
+	if (!see || (a < 0) || (b < 0) || (a >= see->nclusters) || (b >= see->nclusters))
+	{
+		return 1;
+	}
+
+	return rm_rtdir_see_bit(see->bits + (size_t)a * see->row, b) || rm_rtdir_see_bit(see->bits + (size_t)b * see->row, a);
+}
+
+rm_rtdir_see_t *
+rm_rtdir_see_build(long nclusters, rm_rtdir_pvs_fn pvs, void *ctx, const rm_rtdir_box_t *leaf, long nleafs,
+		const rm_rtdir_box_t *pass, long npass)
+{
+	rm_rtdir_see_t *see;
+	rm_rtdir_word_t *across = NULL, *wet = NULL, *group = NULL, *t = NULL;
+	unsigned char *raw = NULL;
+	unsigned long joins = 0;
+	size_t row, bytes;
+	long a, b, i, f;
+	int ok = 0, any = 0, step;
+
+	if ((nclusters < 1) || (nclusters > RM_RTDIR_SEE_CLUSTERS) || !pvs || (nleafs < 1) || !leaf || (npass < 0) ||
+		(npass && !pass))
+	{
+		return NULL;
+	}
+
+	see = calloc(1, sizeof(*see));
+
+	if (!see)
+	{
+		return NULL;
+	}
+
+	row = ((size_t)nclusters + 63) / 64;
+	bytes = ((size_t)nclusters + 7) / 8;
+	see->nclusters = nclusters;
+	see->row = row;
+	see->nleafs = nleafs;
+	see->bits = calloc((size_t)nclusters * row, sizeof(*see->bits));
+	see->leaf = malloc((size_t)nleafs * sizeof(*see->leaf));
+	raw = malloc(bytes);
+	group = calloc(row * 3, sizeof(*group));
+
+	if (!see->bits || !see->leaf || !raw || !group)
+	{
+		goto done;
+	}
+
+	wet = group + row;
+	t = group + 2 * row;
+	memcpy(see->leaf, leaf, (size_t)nleafs * sizeof(*leaf));
+
+	/* the map's rows, each cluster seen from itself */
+	for (a = 0; a < nclusters; a++)
+	{
+		rm_rtdir_word_t *r = see->bits + (size_t)a * row;
+
+		memset(raw, 0, bytes);
+
+		if (!pvs(ctx, a, raw, bytes))
+		{
+			goto done;
+		}
+
+		for (b = 0; b < nclusters; b++)
+		{
+			if (raw[b >> 3] & (1u << (b & 7)))
+			{
+				r[b >> 6] |= (rm_rtdir_word_t)1 << (b & 63);
+			}
+		}
+
+		r[a >> 6] |= (rm_rtdir_word_t)1 << (a & 63);
+	}
+
+	/* in either direction */
+	for (a = 0; a < nclusters; a++)
+	{
+		for (b = a + 1; b < nclusters; b++)
+		{
+			rm_rtdir_word_t *ra = see->bits + (size_t)a * row, *rb = see->bits + (size_t)b * row;
+
+			if (rm_rtdir_see_bit(ra, b) || rm_rtdir_see_bit(rb, a))
+			{
+				ra[b >> 6] |= (rm_rtdir_word_t)1 << (b & 63);
+				rb[a >> 6] |= (rm_rtdir_word_t)1 << (a & 63);
+			}
+		}
+	}
+
+	/* across[a]: the clusters at a face a ray passes that a is at too; wet: the clusters with any */
+	for (f = 0; f < npass; f++)
+	{
+		int n = 0;
+
+		memset(group, 0, row * sizeof(*group));
+
+		for (i = 0; i < nleafs; i++)
+		{
+			const long c = leaf[i].cluster;
+
+			if ((c >= 0) && (c < nclusters) && rm_rtdir_see_meet(&leaf[i], pass[f].lo, pass[f].hi, RM_RTDIR_SEE_NEAR))
+			{
+				n += !rm_rtdir_see_bit(group, c);
+				group[c >> 6] |= (rm_rtdir_word_t)1 << (c & 63);
+			}
+		}
+
+		if (n < 2)
+		{
+			continue;
+		}
+
+		if (!across)
+		{
+			across = calloc((size_t)nclusters * row, sizeof(*across));
+
+			if (!across)
+			{
+				goto done;
+			}
+		}
+
+		for (a = 0; a < nclusters; a++)
+		{
+			if (rm_rtdir_see_bit(group, a))
+			{
+				if (++joins > RM_RTDIR_SEE_ROWS)
+				{
+					goto done;
+				}
+
+				rm_rtdir_see_or(across + (size_t)a * row, group, row);
+			}
+		}
+
+		rm_rtdir_see_or(wet, group, row);
+		any = 1;
+	}
+
+	/*
+	 * A ray passes at most RM_RTDIR_SEE_PASSES such faces: that many times, a row takes in what the clusters
+	 * across a face from any cluster of the row see. In place, so a step may reach further than one face: more
+	 * seen, never less.
+	 */
+	for (step = 0; any && (step < RM_RTDIR_SEE_PASSES); step++)
+	{
+		int grew = 0;
+
+		for (a = 0; a < nclusters; a++)
+		{
+			rm_rtdir_word_t *r = see->bits + (size_t)a * row;
+			size_t w;
+
+			memset(t, 0, row * sizeof(*t));
+
+			for (w = 0; w < row; w++)
+			{
+				rm_rtdir_word_t m = r[w] & wet[w];
+
+				for (b = (long)w * 64; m; m >>= 1, b++)
+				{
+					if (m & 1u)
+					{
+						if (++joins > RM_RTDIR_SEE_ROWS)
+						{
+							goto done;
+						}
+
+						rm_rtdir_see_or(t, across + (size_t)b * row, row);
+					}
+				}
+			}
+
+			for (w = 0; w < row; w++)
+			{
+				rm_rtdir_word_t m = t[w];
+
+				for (b = (long)w * 64; m; m >>= 1, b++)
+				{
+					if ((m & 1u) && (b != a))
+					{
+						if (++joins > RM_RTDIR_SEE_ROWS)
+						{
+							goto done;
+						}
+
+						grew |= rm_rtdir_see_or(r, see->bits + (size_t)b * row, row);
+					}
+				}
+			}
+		}
+
+		if (!grew)
+		{
+			break;
+		}
+	}
+
+	ok = 1;
+
+done:
+	free(across);
+	free(group);
+	free(raw);
+
+	if (!ok)
+	{
+		rm_rtdir_see_free(see);
+		return NULL;
+	}
+
+	return see;
+}
+
+/* a grid's clusters by cell and its lights' clusters, for one build */
+typedef struct
+{
+	const rm_rtdir_see_t *see;
+	unsigned *first;        /* cells + 1: a cell's clusters are clus[first[c]] up to first[c + 1] */
+	unsigned *clus;
+	unsigned char *all;     /* a cell: 1 when it lists every light in reach */
+	unsigned *lfirst;       /* n + 1: a light's clusters, in lclus */
+	unsigned *lclus;
+	unsigned char *levery;  /* a light: 1 when every cell in reach lists it */
+	unsigned char *sees;    /* scratch, a cluster: 1 when the light at hand is seen from it */
+} rm_rtdir_cellsee_t;
+
+static void
+rm_rtdir_cellsee_free_cells(rm_rtdir_cellsee_t *cs)
+{
+	free(cs->first);
+	free(cs->clus);
+	free(cs->all);
+	cs->first = cs->clus = NULL;
+	cs->all = NULL;
+}
+
+static void
+rm_rtdir_cellsee_free(rm_rtdir_cellsee_t *cs)
+{
+	rm_rtdir_cellsee_free_cells(cs);
+	free(cs->lfirst);
+	free(cs->lclus);
+	free(cs->levery);
+	free(cs->sees);
+	memset(cs, 0, sizeof(*cs));
+}
+
+/* the lights' clusters: of the leaves within RM_RTDIR_SEE_NEAR of each; 0 without memory */
+static int
+rm_rtdir_cellsee_lights(rm_rtdir_cellsee_t *cs, const rm_rtdir_light_t *l, long n)
+{
+	const rm_rtdir_see_t *see = cs->see;
+	unsigned long at = 0;
+	int fill;
+	long i, k;
+
+	cs->lfirst = calloc((size_t)n + 1, sizeof(*cs->lfirst));
+	cs->levery = calloc((size_t)n + 1, 1);
+	cs->sees = malloc((size_t)see->nclusters);
+
+	if (!cs->lfirst || !cs->levery || !cs->sees)
+	{
+		return 0;
+	}
+
+	for (fill = 0; fill < 2; fill++)
+	{
+		at = 0;
+
+		for (i = 0; i < n; i++)
+		{
+			int found = 0;
+
+			cs->lfirst[i] = (unsigned)at;
+
+			for (k = 0; k < see->nleafs; k++)
+			{
+				const rm_rtdir_box_t *b = &see->leaf[k];
+
+				if (!rm_rtdir_see_meet(b, l[i].pos, l[i].pos, RM_RTDIR_SEE_NEAR))
+				{
+					continue;
+				}
+
+				found = 1;
+
+				if ((b->cluster < 0) || (b->cluster >= see->nclusters))
+				{
+					cs->levery[i] = 1;
+					continue;
+				}
+
+				if (fill)
+				{
+					cs->lclus[at] = (unsigned)b->cluster;
+				}
+
+				at++;
+			}
+
+			if (!found || !isfinite(l[i].pos[0]) || !isfinite(l[i].pos[1]) || !isfinite(l[i].pos[2]))
+			{
+				cs->levery[i] = 1;
+			}
+		}
+
+		cs->lfirst[n] = (unsigned)at;
+
+		if (!fill)
+		{
+			if (at > RM_RTDIR_SEE_REFS)
+			{
+				return 0;
+			}
+
+			cs->lclus = malloc((at + 1) * sizeof(*cs->lclus));
+
+			if (!cs->lclus)
+			{
+				return 0;
+			}
+		}
+	}
+
+	return 1;
+}
+
+/* the clusters of each cell of the grid: of the leaves within RM_RTDIR_SEE_MARGIN of it; 0 when they cannot be listed */
+static int
+rm_rtdir_cellsee_cells(rm_rtdir_cellsee_t *cs, const double *org, double cell, const unsigned *dim)
+{
+	const rm_rtdir_see_t *see = cs->see;
+	const unsigned long cells = (unsigned long)dim[0] * dim[1] * dim[2];
+	unsigned long at = 0, c;
+	int fill;
+	long k;
+
+	rm_rtdir_cellsee_free_cells(cs);
+	cs->first = calloc(cells + 2, sizeof(*cs->first));
+	cs->all = calloc(cells + 1, 1);
+
+	if (!cs->first || !cs->all)
+	{
+		return 0;
+	}
+
+	for (fill = 0; fill < 2; fill++)
+	{
+		for (k = 0; k < see->nleafs; k++)
+		{
+			const rm_rtdir_box_t *b = &see->leaf[k];
+			unsigned lo[3], hi[3], x, y, z;
+
+			if (!rm_rtdir_grid_span(b->lo[0] - RM_RTDIR_SEE_MARGIN, b->hi[0] + RM_RTDIR_SEE_MARGIN, org[0], cell, dim[0],
+					&lo[0], &hi[0]) ||
+				!rm_rtdir_grid_span(b->lo[1] - RM_RTDIR_SEE_MARGIN, b->hi[1] + RM_RTDIR_SEE_MARGIN, org[1], cell, dim[1],
+					&lo[1], &hi[1]) ||
+				!rm_rtdir_grid_span(b->lo[2] - RM_RTDIR_SEE_MARGIN, b->hi[2] + RM_RTDIR_SEE_MARGIN, org[2], cell, dim[2],
+					&lo[2], &hi[2]))
+			{
+				continue;
+			}
+
+			for (z = lo[2]; z <= hi[2]; z++)
+			{
+				for (y = lo[1]; y <= hi[1]; y++)
+				{
+					for (x = lo[0]; x <= hi[0]; x++)
+					{
+						c = x + dim[0] * (y + (unsigned long)dim[1] * z);
+
+						if ((b->cluster < 0) || (b->cluster >= see->nclusters))
+						{
+							cs->all[c] = 1;
+							continue;
+						}
+
+						if (fill)
+						{
+							cs->clus[cs->first[c]] = (unsigned)b->cluster;
+						}
+						else if (++at > RM_RTDIR_SEE_REFS)
+						{
+							return 0;
+						}
+
+						cs->first[c]++;
+					}
+				}
+			}
+		}
+
+		if (!fill)
+		{
+			unsigned long sum = 0;
+
+			cs->clus = malloc((at + 1) * sizeof(*cs->clus));
+
+			if (!cs->clus)
+			{
+				return 0;
+			}
+
+			/* the counts become each cell's cursor */
+			for (c = 0; c < cells; c++)
+			{
+				const unsigned n = cs->first[c];
+
+				cs->all[c] = cs->all[c] || !n;
+				cs->first[c] = (unsigned)sum;
+				sum += n;
+			}
+
+			cs->first[cells] = (unsigned)sum;
+		}
+	}
+
+	/* the cursors, each at its cell's end, back to its start */
+	for (c = cells; c > 0; c--)
+	{
+		cs->first[c] = cs->first[c - 1];
+	}
+
+	cs->first[0] = 0;
+	return 1;
+}
+
+/* the light i at hand: sees[c] for every cluster c */
+static void
+rm_rtdir_cellsee_light(rm_rtdir_cellsee_t *cs, long i)
+{
+	const rm_rtdir_see_t *see = cs->see;
+	unsigned q;
+	long c;
+
+	memset(cs->sees, 0, (size_t)see->nclusters);
+
+	for (q = cs->lfirst[i]; q < cs->lfirst[i + 1]; q++)
+	{
+		const long b = (long)cs->lclus[q];
+		const rm_rtdir_word_t *rb = see->bits + (size_t)b * see->row;
+
+		for (c = 0; c < see->nclusters; c++)
+		{
+			cs->sees[c] |= (unsigned char)(rm_rtdir_see_bit(rb, c) || rm_rtdir_see_bit(see->bits + (size_t)c * see->row, b));
+		}
+	}
+}
+
+/* 1 when cell c lists the light at hand (i) once it is in reach */
+static int
+rm_rtdir_cellsee_lists(const rm_rtdir_cellsee_t *cs, long i, unsigned long c)
+{
+	unsigned q;
+
+	if (cs->levery[i] || cs->all[c])
+	{
+		return 1;
+	}
+
+	for (q = cs->first[c]; q < cs->first[c + 1]; q++)
+	{
+		if (cs->sees[cs->clus[q]])
+		{
+			return 1;
+		}
+	}
+
+	return 0;
+}
+
 /*
  * One pass over the lights and the cells each can reach: count[c] grows
  * by one a light (out NULL), or the light's index is written at out[count[c]++].
- * Returns the lights listed, or max + 1 as soon as they pass max.
+ * With cs, only in the cells that can see the light (TASK421); *reach
+ * counts the cells in reach either way. Returns the lights listed, or
+ * max + 1 as soon as they pass max.
  */
 static unsigned long
 rm_rtdir_grid_pass(const rm_rtdir_light_t *l, long n, const double *org, double cell, const unsigned *dim,
-		unsigned *count, unsigned *out, unsigned long max)
+		unsigned *count, unsigned *out, unsigned long max, rm_rtdir_cellsee_t *cs, unsigned long *reach)
 {
 	unsigned long refs = 0;
 	long i;
+
+	*reach = 0;
 
 	for (i = 0; i < n; i++)
 	{
@@ -1093,6 +1636,11 @@ rm_rtdir_grid_pass(const rm_rtdir_light_t *l, long n, const double *org, double 
 			!rm_rtdir_grid_span(l[i].pos[2] - r, l[i].pos[2] + r, org[2], cell, dim[2], &a[2], &b[2]))
 		{
 			continue;
+		}
+
+		if (cs && !cs->levery[i])
+		{
+			rm_rtdir_cellsee_light(cs, i);
 		}
 
 		for (z = a[2]; z <= b[2]; z++)
@@ -1108,6 +1656,13 @@ rm_rtdir_grid_pass(const rm_rtdir_light_t *l, long n, const double *org, double 
 					const unsigned c = x + dim[0] * (y + dim[1] * z);
 
 					if (dy + rm_rtdir_grid_gap2(l[i].pos[0], org[0] + x * cell, cell) > r * r)
+					{
+						continue;
+					}
+
+					(*reach)++;
+
+					if (cs && !rm_rtdir_cellsee_lists(cs, i, c))
 					{
 						continue;
 					}
@@ -1134,18 +1689,45 @@ rm_rtdir_grid_pass(const rm_rtdir_light_t *l, long n, const double *org, double 
 unsigned *
 rm_rtdir_grid_build(const rm_rtdir_light_t *l, long n, unsigned long *words)
 {
+	return rm_rtdir_grid_build_see(l, n, NULL, words, NULL);
+}
+
+unsigned *
+rm_rtdir_grid_build_see(const rm_rtdir_light_t *l, long n, const rm_rtdir_see_t *see, unsigned long *words,
+		rm_rtdir_gridstat_t *st)
+{
 	double lo[3] = { 0.0, 0.0, 0.0 }, hi[3] = { 0.0, 0.0, 0.0 }, org[3], cell = RM_RTDIR_GRID_CELL;
 	unsigned dim[3] = { 1u, 1u, 1u }, *count, *out;
-	unsigned long cells, refs, at, total;
+	unsigned long cells, refs, at, total, reach = 0;
+	rm_rtdir_cellsee_t cs, *use = NULL;
 	float forg[3], inv;
 	int any = 0, a;
 	long i;
+
+	memset(&cs, 0, sizeof(cs));
+
+	if (st)
+	{
+		memset(st, 0, sizeof(*st));
+	}
 
 	if (!words || (n < 0) || (n > RM_RTDIR_MAX_UPLOAD) || ((n > 0) && !l))
 	{
 		return NULL;
 	}
 
+	/* TASK421: the lights' clusters; without them, as without see */
+	if (see && (n > 0))
+	{
+		cs.see = see;
+		use = &cs;
+
+		if (!rm_rtdir_cellsee_lights(&cs, l, n))
+		{
+			rm_rtdir_cellsee_free(&cs);
+			use = NULL;
+		}
+	}
 	/* the box of every reach, held to the bound: what lies outside it is the last cell's */
 	for (i = 0; i < n; i++)
 	{
@@ -1197,10 +1779,18 @@ rm_rtdir_grid_build(const rm_rtdir_light_t *l, long n, unsigned long *words)
 
 		if (!count)
 		{
+			rm_rtdir_cellsee_free(&cs);
 			return NULL;
 		}
 
-		refs = rm_rtdir_grid_pass(l, n, org, cell, dim, count, NULL, RM_RTDIR_GRID_REFS);
+		/* the clusters of this grid's cells; when they cannot be listed, every light in reach */
+		if (use && !rm_rtdir_cellsee_cells(&cs, org, cell, dim))
+		{
+			rm_rtdir_cellsee_free(&cs);
+			use = NULL;
+		}
+
+		refs = rm_rtdir_grid_pass(l, n, org, cell, dim, count, NULL, RM_RTDIR_GRID_REFS, use, &reach);
 
 		/* one cell holds at most every light, which is within the bound */
 		if ((refs <= RM_RTDIR_GRID_REFS) || (cells == 1))
@@ -1217,6 +1807,7 @@ rm_rtdir_grid_build(const rm_rtdir_light_t *l, long n, unsigned long *words)
 	if (!out)
 	{
 		free(count);
+		rm_rtdir_cellsee_free(&cs);
 		return NULL;
 	}
 
@@ -1243,14 +1834,23 @@ rm_rtdir_grid_build(const rm_rtdir_light_t *l, long n, unsigned long *words)
 	/* the cell of every light, and the end of it */
 	out[MTL_RTDIR_GRID_HEAD + cells] = (unsigned)at;
 	out[MTL_RTDIR_GRID_HEAD + cells + 1] = (unsigned)(at + (unsigned long)n);
-	rm_rtdir_grid_pass(l, n, org, cell, dim, count, out, RM_RTDIR_GRID_REFS);
+	rm_rtdir_grid_pass(l, n, org, cell, dim, count, out, RM_RTDIR_GRID_REFS, use, &reach);
 
 	for (i = 0; i < n; i++)
 	{
 		out[at + i] = (unsigned)i;
 	}
 
+	if (st)
+	{
+		st->cells = cells;
+		st->reach = reach;
+		st->listed = refs;
+		st->used = use != NULL;
+	}
+
 	free(count);
+	rm_rtdir_cellsee_free(&cs);
 	*words = total;
 	return out;
 }
