@@ -375,7 +375,11 @@ test_model(void)
 	int x, y, k, falls = 1;
 	unsigned seed = 12345;
 
-	/* a room with nothing bright, every pixel a byte up to the last ordinary one: no byte differs (the limit is 0) */
+	/*
+	 * a room with nothing bright, every pixel a byte up to the last ordinary one: no byte differs. The ticket's limit
+	 * is no pixel changed by more than 1/255 and the mean not at all; the mean of a picture that only gains light
+	 * stays only when no pixel changes, so the limit is held as no change at all.
+	 */
 	for (k = 0; k < MW * MH; k++)
 	{
 		seed = seed * 1664525u + 1013904223u;

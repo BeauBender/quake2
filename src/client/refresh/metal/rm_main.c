@@ -504,7 +504,7 @@ R_Register(void)
 	r_lockpvs = ri.Cvar_Get("r_lockpvs", "0", 0);
 	gl1_waterwarp = ri.Cvar_Get("gl1_waterwarp", "1.0", CVAR_ARCHIVE);
 	r_water_ripple = ri.Cvar_Get("r_water_ripple", "1", CVAR_ARCHIVE);
-	r_bloom = ri.Cvar_Get("r_bloom", "1", CVAR_ARCHIVE);
+	r_bloom = ri.Cvar_Get("r_bloom", "0", CVAR_ARCHIVE);
 	r_lightlevel = ri.Cvar_Get("r_lightlevel", "0", 0);
 	gl1_overbrightbits = ri.Cvar_Get("gl1_overbrightbits", "0", CVAR_ARCHIVE);
 	r_modulate = ri.Cvar_Get("r_modulate", "1", CVAR_ARCHIVE);
@@ -1640,7 +1640,8 @@ R_WaterRipple(const refdef_t *fd)
 }
 
 /*
- * r_bloom (TASK425; common/mtl_bloom_math.h, docs/runbook/TASK425.md): in
+ * r_bloom (TASK425; common/mtl_bloom_math.h, docs/runbook/TASK425.md),
+ * off by default and set by no look or preset: with it on, in
  * the looks that have it, what is bright in the view fd just drawn
  * spreads into a halo, over the view's rectangle at the output size. Its
  * seat is after the view and its scaling (a MetalFX scaler's output is

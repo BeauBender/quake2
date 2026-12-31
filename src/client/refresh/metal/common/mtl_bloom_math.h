@@ -198,7 +198,7 @@ mtl_bloom_look(int enhanced, int raytraced, int retro, int layer_wanted)
 	return !retro && (enhanced || raytraced || layer_wanted);
 }
 
-/* whether a view gets it: r_bloom on, a look that has it, a view of the world (not the menu's player model) and no development view */
+/* whether a view gets it: r_bloom on (it is off by default, and no look or preset sets it), a look that has it, a view of the world (not the menu's player model) and no development view */
 static inline int
 mtl_bloom_runs(float cvar, int look, int noworld, int show)
 {
