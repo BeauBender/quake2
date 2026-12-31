@@ -27,10 +27,13 @@
 # Mutants: the Makefile without the deployment target, with the game alone
 # built again (one Mach-O of the bundle, and its objects); a Metal library
 # for a newer system; an output both builds write; a Makefile that gives the
-# compiles a version of its own, and one that leaves the shaders out. The next make macos-app
+# compiles a version of its own, and one that leaves the shaders out; one that
+# leaves an old picture in the icon. The next make macos-app
 # puts the bundle right, and removes a ref_*.dylib an older build left in it.
 #   (e) the bundle has the game's own name, APPVERSION of common.h as its
-#       version, and the icon the plist names, in every size (TASK394).
+#       version, and the icon the plist names (TASK394), with seven pictures of
+#       64, 128, 256, 256, 512, 512 and 1024 pixels and no other, also when an
+#       older build left one of 32 pixels (TASK409, FIX569).
 #
 # Only macOS builds the bundle; on another OS the check says so and exits 0.
 # On macOS a missing tool or a failed build is a failure.
@@ -46,7 +49,7 @@ if [ "$(uname -s)" != Darwin ]; then
 	echo "check-macos-app: skipped: the bundle is for macOS only (docs/decisions/0008)"
 	exit 0
 fi
-for tool in make iconutil otool od plutil awk sort comm find sed xargs; do
+for tool in make iconutil sips otool od plutil awk sort comm find sed xargs; do
 	command -v "$tool" >/dev/null 2>&1 || { echo "check-macos-app: $tool not found: a missing tool is a failure"; exit 1; }
 done
 
@@ -120,9 +123,11 @@ assert_look() # <the bundle>
 	rm -rf "${tmp:?}/icon.iconset"
 	iconutil --convert iconset --output "${tmp:?}/icon.iconset" "$1/Contents/Resources/AppIcon.icns" 2>/dev/null ||
 		{ echo "Contents/Resources/AppIcon.icns is no icon"; return 1; }
-	n=$(find "${tmp:?}/icon.iconset" -name 'icon_*.png' | grep -c .) || n=0
-	# one of 32 pixels or less would put it in a grey frame there (TASK409)
-	[ "$n" = 7 ] || { echo "the icon has $n sizes, not 7"; rc=1; }
+	# with those of 32 pixels or less the icon is in a grey frame at these sizes
+	# where a point is one pixel, not on a Retina screen (TASK409)
+	sizes=$(sips -g pixelWidth "${tmp:?}"/icon.iconset/icon_*.png 2>/dev/null | awk '$1 == "pixelWidth:" { print $2 }' | sort -n | tr '\n' ' ')
+	[ "$sizes" = "64 128 256 256 512 512 1024 " ] ||
+		{ echo "the icon's pictures have ${sizes:-no }pixels, not 64 128 256 256 512 512 1024"; rc=1; }
 	return $rc
 }
 
@@ -260,6 +265,12 @@ echo x > "${tmp:?}/look/Contents/Resources/AppIcon.icns"
 refused "a bundle without an icon" "AppIcon.icns is no icon" assert_look "${tmp:?}/look"
 cp "$app/Contents/Resources/AppIcon.icns" "${tmp:?}/look/Contents/Resources/"
 refused "a bundle with another version" 'CFBundleVersion is "8.71", not' assert_look "${tmp:?}/look"
+# seven pictures, the smallest of them made one of 32 pixels
+sips -z 32 32 --out "${tmp:?}/old.png" "${tmp:?}/icon.iconset/icon_512x512@2x.png" >/dev/null
+rm -f "${tmp:?}/icon.iconset/icon_32x32@2x.png"
+cp "${tmp:?}/old.png" "${tmp:?}/icon.iconset/icon_32x32.png"
+iconutil --convert icns --output "${tmp:?}/look/Contents/Resources/AppIcon.icns" "${tmp:?}/icon.iconset"
+refused "seven pictures, one of 32 pixels" "pictures have 32 128 256 256 512 512 1024 pixels" assert_look "${tmp:?}/look"
 accepted "the bundle's objects" assert_objects
 nmacho=$(grep -c . "${tmp:?}/machos") || nmacho=0
 nobj=$(grep -c . "${tmp:?}/objects") || nobj=0
@@ -274,15 +285,19 @@ if [ "$shaders" = yes ]; then
 	cp "${tmp:?}/lib" "$lib"
 fi
 rebuild_game() { rm -rf "${tree:?}/$own/obj/baseq2" "${tree:?}/$own/bin/baseq2" && bundle; }
-sed -e 's/^MACOS_MIN_FLAGS := .*/MACOS_MIN_FLAGS :=/' Makefile > "$tree/Makefile"
+# an old picture lies there before both builds: this one leaves it, the next must not
+cp "${tmp:?}/old.png" "$tree/$own/obj/icon/AppIcon.iconset/icon_32x32.png"
+sed -e 's/^MACOS_MIN_FLAGS := .*/MACOS_MIN_FLAGS :=/' -e '/rm -f .*icon_\*\.png$/d' Makefile > "$tree/Makefile"
 ! cmp -s Makefile "$tree/Makefile" || bad "the mutant of the Makefile changed nothing"
 rebuild_game || bad "the mutant's build failed: $(tail -n 3 "${tmp:?}/build.log")"
 refused "the bundle with a game built without the flag" "baseq2/game.dylib is built for platform/minos" assert_bundle "$app"
 refused "objects built without the flag" "g_main.o is built for platform/minos" assert_objects
+refused "an icon with an old picture" "pictures have 32 64 128 256 256 512 512 1024 pixels" assert_look "$app"
 cp "$app/Contents/MacOS/baseq2/game.dylib" "$app/Contents/MacOS/ref_other.dylib"
 cp Makefile "$tree/Makefile"
 rebuild_game || bad "the build after the mutant failed: $(tail -n 3 "${tmp:?}/build.log")"
 accepted "the bundle built again" assert_bundle "$app"
+accepted "the icon built again beside an old picture" assert_look "$app"
 
 [ "$fail" = 0 ] || exit 1
 echo "check-macos-app: ok ($nmacho Mach-O files of the bundle and $nobj objects for macOS 14.0, shader library: $shaders, build ${elapsed}s)"
