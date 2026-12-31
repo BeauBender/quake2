@@ -323,7 +323,7 @@ newer times count. Measure at the screen or window size that you play at, and
 leave it as it is meanwhile: when the size of the picture changes, it
 stops. What is done is kept then too, but a preset in use stays as it is.
 The same holds when the text of a server or of the demo ends it, or a restart
-of the renderer.
+of the renderer that it did not ask for.
 It is greyed on a device without ray tracing, where no preset has any, and without MetalFX's temporal scaler.
 With the files of the free demo it is greyed too, and says "needs the full game,
 not the free demo": the recording that it plays is not in them. Nothing is broken
