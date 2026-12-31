@@ -506,11 +506,11 @@ rm_rtdir_fit_light(const rm_rtdir_light_t *l, long n, const float *p, const floa
 
 		if (s > 0.0f)
 		{
-			k = mtl_rtdir_keep(k, (unsigned)i, s);
+			mtl_rtdir_keep(&k, (unsigned)i, s);
 		}
 	}
 
-	k = mtl_rtdir_keep_rank(k);
+	mtl_rtdir_keep_rank(&k);
 
 	/* its second: strongest first, one line each, until MTL_RTDIR_MAX_TRACED clear */
 	for (j = 0; mtl_rtdir_walk(j, k.n, seen); j++)

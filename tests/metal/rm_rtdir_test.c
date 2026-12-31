@@ -639,9 +639,9 @@ kernel_broken(const char *src)
 	 * ray before the bound); the cap from the walk's count.
 	 */
 	r = pin_and(pin_count(dir.body, dir.nbody, KERNEL_WALK, 1),
-		pin_count(dir.body, dir.nbody, "k = mtl_rtdir_keep(k, i, s);", 1));
-	r = pin_and(r, pin_count(dir.body, dir.nbody, "k = mtl_rtdir_keep_rank(k);", 1));
-	r = pin_and(r, pin_count(dir.body, dir.nbody, "t.capped = mtl_rtdir_capped(k, seen);", 1));
+		pin_count(dir.body, dir.nbody, "mtl_rtdir_keep(&k, i, s);", 1));
+	r = pin_and(r, pin_count(dir.body, dir.nbody, "mtl_rtdir_keep_rank(&k);", 1));
+	r = pin_and(r, pin_count(dir.body, dir.nbody, "t.capped = mtl_rtdir_capped(k.capped, seen);", 1));
 
 	if ((r != PIN_OK) || (count_in(text, strlen(text), "rm_rtdir_seen(") != 3) ||
 		(count_in(dir.body, dir.nbody, "mtl_rtdir_keep(") != 1) ||
@@ -841,9 +841,9 @@ test_no_lightmap_kernel(void)
 		{ "emit-third-read", { { "\tfor (uint j = 0; mtl_rtdir_walk(j, k.n, seen); j++)\n",
 			"\traw += lights[v.nlights].color.rgb;\n\tfor (uint j = 0; mtl_rtdir_walk(j, k.n, seen); j++)\n" } } },
 		{ "emit-bypass", { { "if (!mtl_rtdir_reach(l.pos.w, dist, l.spot.w))", "if (!(dist > 0.0f))" } } },
-		{ "trace-in-range", { { "\t\tt.inrange++;\n\t\tk = mtl_rtdir_keep(k, i, s);\n",
+		{ "trace-in-range", { { "\t\tt.inrange++;\n\t\tmtl_rtdir_keep(&k, i, s);\n",
 			"\t\tif (rm_rtdir_seen(ray(o, dir, 0.0f, dist - 1.0f), ias, inst, tmat, ntris, 0u) < 0.5f)\n"
-			"\t\t{\n\t\t\tcontinue;\n\t\t}\n\n\t\tt.inrange++;\n\t\tk = mtl_rtdir_keep(k, i, s);\n" } } },
+			"\t\t{\n\t\t\tcontinue;\n\t\t}\n\n\t\tt.inrange++;\n\t\tmtl_rtdir_keep(&k, i, s);\n" } } },
 		{ "walk-unbounded", { { "mtl_rtdir_walk(j, k.n, seen)", "(j < k.n)" } } },
 		{ "seen-before-ray", { { "\t\tseen++;\n\t\traw +=", "\t\traw +=" },
 			{ "\t\tif (v.show != 3u)\n\t\t{\n\t\t\tconst float3 to = l.pos.xyz - o;\n",
@@ -1713,19 +1713,19 @@ test_keep(void)
 
 	for (i = 0; i < MTL_RTDIR_MAX_RAYS; i++)
 	{
-		k = mtl_rtdir_keep(k, i, 1.0f + (float)i);
+		mtl_rtdir_keep(&k, i, 1.0f + (float)i);
 	}
 
 	CHECK((k.n == MTL_RTDIR_MAX_RAYS) && (k.capped == 0));
 
 	/* a weaker light past the cap is dropped, an equal one too (the first weakest stays) */
-	k = mtl_rtdir_keep(k, 100, 0.5f);
-	k = mtl_rtdir_keep(k, 101, 1.0f);
+	mtl_rtdir_keep(&k, 100, 0.5f);
+	mtl_rtdir_keep(&k, 101, 1.0f);
 	CHECK((k.n == MTL_RTDIR_MAX_RAYS) && (k.capped == 1) && (k.i[0] == 0));
 
 	/* a stronger one replaces the weakest; ranked, it is first, and the rest follow strongest first */
-	k = mtl_rtdir_keep(k, 102, 50.0f);
-	k = mtl_rtdir_keep_rank(k);
+	mtl_rtdir_keep(&k, 102, 50.0f);
+	mtl_rtdir_keep_rank(&k);
 	CHECK((k.i[0] == 102) && (k.s[0] == 50.0f));
 
 	for (i = 1; i < MTL_RTDIR_MAX_RAYS; i++)
@@ -1740,10 +1740,10 @@ test_keep(void)
 
 	for (i = 0; i < RM_RTL_MAX_LIGHTS; i++)
 	{
-		k = mtl_rtdir_keep(k, i, (float)i);
+		mtl_rtdir_keep(&k, i, (float)i);
 	}
 
-	k = mtl_rtdir_keep_rank(k);
+	mtl_rtdir_keep_rank(&k);
 
 	for (i = 0; i < MTL_RTDIR_MAX_RAYS; i++)
 	{
@@ -1757,10 +1757,10 @@ test_keep(void)
 
 	for (i = 0; i < 10; i++)
 	{
-		k = mtl_rtdir_keep(k, 9 - i, 2.0f);
+		mtl_rtdir_keep(&k, 9 - i, 2.0f);
 	}
 
-	k = mtl_rtdir_keep_rank(k);
+	mtl_rtdir_keep_rank(&k);
 
 	for (i = 0, ranked = 1; i < 10; i++)
 	{
@@ -1792,11 +1792,11 @@ choose(const float *s, const unsigned char *vis, unsigned n)
 	{
 		if (s[i] > 0.0f)
 		{
-			k = mtl_rtdir_keep(k, i, s[i]);
+			mtl_rtdir_keep(&k, i, s[i]);
 		}
 	}
 
-	k = mtl_rtdir_keep_rank(k);
+	mtl_rtdir_keep_rank(&k);
 
 	for (j = 0; mtl_rtdir_walk(j, k.n, c.seen); j++)
 	{
@@ -1811,7 +1811,7 @@ choose(const float *s, const unsigned char *vis, unsigned n)
 		c.sum += k.s[j];
 	}
 
-	c.capped = mtl_rtdir_capped(k, c.seen);
+	c.capped = mtl_rtdir_capped(k.capped, c.seen);
 	return c;
 }
 
@@ -2348,13 +2348,13 @@ test_mixed_choice(void)
 
 		if (s > 0)
 		{
-			a = mtl_rtdir_keep(a, i, s);
-			b = mtl_rtdir_keep(b, i, s);
+			mtl_rtdir_keep(&a, i, s);
+			mtl_rtdir_keep(&b, i, s);
 		}
 	}
 
-	a = mtl_rtdir_keep_rank(a);
-	b = mtl_rtdir_keep_rank(b);
+	mtl_rtdir_keep_rank(&a);
+	mtl_rtdir_keep_rank(&b);
 	CHECK(a.n == MTL_RTDIR_MAX_RAYS && a.capped);
 
 	for (i = 0; i < a.n; i++)
@@ -2373,8 +2373,8 @@ test_mixed_choice(void)
 	CHECK(same);
 
 	/* a face near the point beats them all and takes the weakest kept face's place */
-	a = mtl_rtdir_keep(a, 41, mtl_rtdir_contrib(4e5f, 20, 1, 1, MTL_RTDIR_EMITTER));
-	a = mtl_rtdir_keep_rank(a);
+	mtl_rtdir_keep(&a, 41, mtl_rtdir_contrib(4e5f, 20, 1, 1, MTL_RTDIR_EMITTER));
+	mtl_rtdir_keep_rank(&a);
 	CHECK(a.n == MTL_RTDIR_MAX_RAYS && a.i[0] == 41 && a.i[MTL_RTDIR_MAX_RAYS - 1] == 21);
 }
 
@@ -2498,10 +2498,10 @@ test_dlight_bound(void)
 
 		for (i = 0; i < 4096; i++)
 		{
-			k = mtl_rtdir_keep(k, i, 1.0f + (float)(i % 7));
+			mtl_rtdir_keep(&k, i, 1.0f + (float)(i % 7));
 		}
 
-		k = mtl_rtdir_keep_rank(k);
+		mtl_rtdir_keep_rank(&k);
 
 		/* every map light occluded: the walk tries all its candidates */
 		for (j = 0; mtl_rtdir_walk(j, k.n, seen); j++)

@@ -411,10 +411,10 @@ rm_rtdir_direct(constant rm_rtdir_view &v, float3 p, float3 n, constant packed_f
 		}
 
 		t.inrange++;
-		k = mtl_rtdir_keep(k, i, s);
+		mtl_rtdir_keep(&k, i, s);
 	}
 
-	k = mtl_rtdir_keep_rank(k);
+	mtl_rtdir_keep_rank(&k);
 
 	for (uint j = 0; mtl_rtdir_walk(j, k.n, seen); j++)
 	{
@@ -439,7 +439,7 @@ rm_rtdir_direct(constant rm_rtdir_view &v, float3 p, float3 n, constant packed_f
 		raw += k.s[j] * l.color.rgb * float3(styles[(uint)l.color.w & 255u]);
 	}
 
-	t.capped = mtl_rtdir_capped(k, seen);
+	t.capped = mtl_rtdir_capped(k.capped, seen);
 
 	{
 		const float3 dyn = rm_rtdir_dyn(v, p, n, o, ias, inst, tmat, ntris, dl, t);
