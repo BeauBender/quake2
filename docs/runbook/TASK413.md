@@ -11,16 +11,18 @@ result, and with no answer it ends red, starts nothing more, and says what to do
   4096 bytes, waits for the end, and reads the last byte back. So there is no second program and no second rule.
 - **The bound is 45 s** (`rt_ask_s` in `scripts/lib/rt-device.sh`). A chip that is busy answers late, and a wrong
   "stopped" costs a restart, while a right one that comes late costs a minute. It is below the program's own limit of
-  60 s, so that the supervisor's status alone says what happened.
+  60 s, so that this limit never ends the question first.
 - **A program that cannot be stopped.** The question runs under the process supervisor
   ([record 0016](../decisions/0016-harness-supervision.md)): TERM at 45 s, KILL 2 s later, and 2 s after that the
   supervisor ends with 126 and leaves the program behind. So the question ends within 49 s. Its output goes to files:
   whoever reads a pipe waits until each program that holds it has ended.
-- **A full disk.** Where the file that says "stopped" cannot be made, a line says so, and the status of the question
-  still ends the run; only the message at the gate's end is then missing.
 - **Read from a status.** 124 (the bound) and 126 (KILL did not end it) mean "stopped". Any other failure does not: no
-  compiler, a crash, a chip that reports an error. Before the first check these end the gate with the message they had
-  before. Later ones change nothing.
+  compiler, a crash, a chip that reports an error, an answer with a line more than the one that is expected. Before the
+  first check these end the gate with the message they had before. Later ones change nothing.
+- **"Stopped" travels as a status too**, so no file has to be made for it. `rt_question` gives 2. `scripts/test.sh`
+  sees that itself at the first question; at a later one the scheduler ends with 3, which it gives for nothing else (a
+  check that ends with 3 makes the scheduler end with 1). The message is tied to the step at which that status came, and
+  a gate that passed is at no step, so it cannot print it.
 - **No Metal device** is an answer, as before.
 
 ## When it is asked
@@ -33,8 +35,10 @@ result, and with no answer it ends red, starts nothing more, and says what to do
   programs of `tests/check-ref-metal.sh` have no bound of their own, so a check that hangs there would never fail. A
   bound for the whole check would be a guess about the slowest Mac; the question is not.
 
-With no answer the scheduler ends every check as it does on a signal (TERM, KILL 10 s later, given up 2 s after that).
-`gate_exit` in `scripts/test.sh` holds the one message, puts it into the gate's record, and prints it as the last line:
+With no answer the scheduler first prints the log of each check that failed and still waited for its turn to be printed,
+since that log may show what the chip was asked to do. Then it ends every check as it does on a signal (TERM, KILL 10 s
+later, given up 2 s after that). `gate_exit` in `scripts/test.sh` holds the one message, puts it into the gate's record,
+and prints it as the last line:
 
 ```
 test.sh: FAILED: the graphics of this Mac have stopped: the graphics chip gave a small program no answer. FIRST push all work, then restart this Mac in the normal way, before its screen is woken. Until then start nothing that draws.
@@ -72,12 +76,18 @@ itself after 90 s (15 s in the mutants), and the last look at all of them comes 
 - `hangs`, `deaf`: no answer at the first question; `deaf` also ignores each signal that can be ignored.
 - `stuck`: the supervisor's 126. A program that KILL does not end cannot be staged, so the status is put in its place;
   that the program writes to files is read in the other rows.
-- `nofile`: no answer, and the file that says "stopped" cannot be made (a folder stands in its place).
 - `fails`, `runs`: one answer and then none, after a check that draws has failed, and while one runs.
+- `log`: as `fails`, while a check that comes before the failed one still runs: the log of the failed one is printed all
+  the same, and the gate's record names it.
 - `stops`: SIGTERM to the gate while a later question is out, to a program that ignores it: status 143, no word of the
   graphics, and the program is ended with the gate and not at its bound (30 s there).
 - `nodevice`, `nosource`, `other`, `breaks`: no device; a program that does not compile; a check that fails for another
-  reason on a chip that answers; a later question that fails. None of these says that the graphics have stopped.
+  reason, with the status 3, on a chip that answers; a later question that fails. None of these says that the graphics
+  have stopped.
+
+The case `rfill` runs the real `rt_device.m` with one change at a time. With the wrong byte filled in it has to fail,
+and with an end put in the place of the wait it has to get there. So a program that no longer asks the chip, or no
+longer waits for it, is red. Without a Metal device the case says that it is left out, and its mutant is too.
 
 `tests/check-text-only.sh` shows that the short check does not ask. The mutants are named `gone-*` and `draws-*`.
 
@@ -85,6 +95,16 @@ The row `real` of the case `rhdr` runs the real program, so on a hosted runner i
 graphics to fill a buffer. This is not seen yet. A red row there, with the program's own words `the GPU did not fill a
 buffer` or with the message above, means that such a runner cannot answer the question as it is asked, and that the row
 needs another answer there. It says nothing about the gate on a Mac, and CI itself does not ask.
+
+`tests/check-gate-parallel.sh` was red once while this was made, started with `nohup`: that leaves SIGHUP ignored, and
+its cases that send SIGHUP to a gate wait for the status 129. With the signals at their defaults the same commit was
+green.
+
+What no test shows is the time between two later questions. The row `runs` shows that the first of them comes, not that
+the count starts again after it, nor that a check which does not draw is not counted. Both were left out for their cost:
+the row and its mutant would each need a check that runs over several intervals. The first was seen in one run by hand,
+with the 1500 polls cut to 10: beside a check of 12 s the chip was asked 5 times, and the run went on. The second is
+only read from the code.
 
 ## Measured
 
@@ -102,8 +122,9 @@ Other work ran on the host the whole time, so these are times under load, not th
 In most of the 133 runs those checks compiled or did other work; in four of them a program of `rmb_cs_probe.m` ran or was
 built at that moment. So the answer of a chip that is busy for long is not measured.
 
-`tests/check-gate-quick.sh` took 300 and 304 s, against 206 to 247 s in the last seven gates before it that
-started at a load average under 7: the new cases and mutants cost about a minute and a half.
+`tests/check-gate-quick.sh` took 338 s in one run of the code of commit d00908083, at a load average of 5 to 6, against
+206 to 247 s in seven gates before this ticket that started at a load average under 7: the new cases and mutants cost a
+gate one and a half to somewhat over two minutes when it runs this check.
 
 ## Limits
 
@@ -112,7 +133,13 @@ started at a load average under 7: the new cases and mutants cost about a minute
 - CI (`scripts/ci-checks.sh`) and `scripts/lane-checks.sh` start the scheduler without `scripts/test.sh`: there nothing
   is asked, as before. A hosted runner is thrown away after its job.
 - Nothing is remembered from one gate to the next. On a Mac whose graphics have stopped, each further gate asks again
-  and can leave one more program behind that nothing ends, until the restart.
+  and can leave one more program behind that nothing ends, until the restart. So can each run of `scripts/setup.sh`,
+  which asks the same question for its line on the Metal compiler: it does not say that the graphics have stopped.
+- 126 is also the supervisor's status when it cannot watch or wait for the program, and so kills it. The gate then says
+  "stopped" wrongly. This was never seen.
+- After a KILL of `scripts/test.sh` while a later question is out, the checks that run go on until that question has
+  ended, up to 49 s, and are ended then. A signal that can be caught ends the question at once; the row `stops` shows
+  it for SIGTERM.
 - A gate that SIGTERM ends while its first question is out does not print its last lines: bash 3.2 runs the EXIT trap
   with the output of the question still in force. The status is 143, and the gate's record holds the lines.
 - A check that KILL had to end leaves its scratch folder behind.
