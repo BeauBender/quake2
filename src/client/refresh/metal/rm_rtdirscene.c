@@ -420,7 +420,7 @@ RM_RTDir_See(const model_t *wm)
 		}
 
 		VectorCopy(lf->minmaxs, leaf[nleaf].lo);
-		VectorCopy(lf->minmaxs + 3, leaf[nleaf].hi);
+		VectorCopy((lf->minmaxs + 3), leaf[nleaf].hi);
 		leaf[nleaf++].cluster = lf->cluster;
 	}
 

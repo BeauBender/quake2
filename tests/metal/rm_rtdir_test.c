@@ -4154,6 +4154,22 @@ see_row(void *ctx, long cluster, unsigned char *out, size_t row)
 	return 1;
 }
 
+/* a long map's: cluster c sees itself and the next one */
+static int
+see_next(void *ctx, long cluster, unsigned char *out, size_t row)
+{
+	(void)ctx;
+	memset(out, 0, row);
+	out[cluster >> 3] |= (unsigned char)(1u << (cluster & 7));
+
+	if ((size_t)(cluster + 1) < row * 8)
+	{
+		out[(cluster + 1) >> 3] |= (unsigned char)(1u << ((cluster + 1) & 7));
+	}
+
+	return 1;
+}
+
 /* 1 when the cell of point p lists light i */
 static int
 see_lists(const unsigned *g, const float *p, unsigned i)
@@ -4376,20 +4392,41 @@ test_see(void)
 	free(g);
 	rm_rtdir_see_free(see);
 
-	/* the largest map the table takes: every cluster sees its neighbour, a face joins the first and the last */
+	/* the largest map the table takes: every cluster sees the next one alone, a face joins the first and the last */
 	{
 		static rm_rtdir_box_t big[RM_RTDIR_SEE_CLUSTERS];
+		const long last = RM_RTDIR_SEE_CLUSTERS - 1;
+		rm_rtdir_box_t face;
 		long c;
 
 		for (c = 0; c < RM_RTDIR_SEE_CLUSTERS; c++)
 		{
-			see_box(&big[c], 0, 0, 0, 0, 0, 0, c);
+			see_box(&big[c], 100.0f * c, 0, 0, 100.0f * c + 50, 50, 50, c);
 		}
 
+		see_box(&big[last], 0, 0, 60, 50, 50, 110, last);
+		see_box(&face, 10, 10, 49, 40, 40, 61, -1);
 		see_pvs_fail = -2;
-		see = rm_rtdir_see_build(RM_RTDIR_SEE_CLUSTERS, see_row, NULL, big, RM_RTDIR_SEE_CLUSTERS, NULL, 0);
-		CHECK(see == NULL);   /* see_row refuses a row that is not one byte */
+		CHECK(rm_rtdir_see_build(RM_RTDIR_SEE_CLUSTERS, see_row, NULL, big, RM_RTDIR_SEE_CLUSTERS, &face, 1) == NULL);
 		see_pvs_fail = -1;
+		see = rm_rtdir_see_build(RM_RTDIR_SEE_CLUSTERS, see_next, NULL, big, RM_RTDIR_SEE_CLUSTERS, &face, 1);
+		CHECK(see != NULL);
+
+		if (see)
+		{
+			int ok = 1;
+
+			for (c = 0; c + 1 < RM_RTDIR_SEE_CLUSTERS; c++)
+			{
+				ok = ok && rm_rtdir_see_pair(see, c, c + 1) && rm_rtdir_see_pair(see, c + 1, c) && rm_rtdir_see_pair(see, c, c);
+				ok = ok && ((c < 2) || (c + 3 > last) || !rm_rtdir_see_pair(see, c, c + 2));
+			}
+
+			CHECK(ok);
+			CHECK(rm_rtdir_see_pair(see, 0, last) && rm_rtdir_see_pair(see, 1, last) && rm_rtdir_see_pair(see, last - 1, 0));
+			CHECK(!rm_rtdir_see_pair(see, 2, last) && !rm_rtdir_see_pair(see, 4000, last) && !rm_rtdir_see_pair(see, 0, 4000));
+			rm_rtdir_see_free(see);
+		}
 	}
 }
 
