@@ -20,13 +20,7 @@
 #                            string of an entry), the ray tracing and tuning
 #                            tables of vidrules.c (rt_controls, rt_tune, whose
 #                            label is the second string of a row; the row's
-#                            place, VIDAT_*, says on which of three pages), the
-#                            optimizer's opt_labels (its first VIDOPT_NPRI) and
-#                            optres_labels;
-#   <page>/<item>            an item a helper adds (OptAddAction,
-#                            OptAddField): the helper's first
-#                            argument at each call; a call whose first
-#                            argument is not a plain &<identifier> fails;
+#                            place, VIDAT_*, says on which of three pages);
 #   <page>/<expression>      any other loop, as written in the call (the save
 #                            and load slots, the server list, the address
 #                            book): one row for the whole loop.
@@ -34,13 +28,13 @@
 # It fails closed on what it cannot read:
 #   - any mention of Menu_AddItem in a .c file but the definition that is not
 #     a statement Menu_AddItem(&<page>, <item>); alone on its line;
-#   - a second Menu_AddItem with the page and argument of one of the loops or
-#     helpers above (s_rt_menu and g, s_opt_menu and a, ...): its items would
-#     be read from the first one's table or helper and need no row of their
-#     own, so it must use its own variable;
-#   - a helper the check does not know: a function whose Menu_AddItem adds
-#     one of its own parameters. A new helper would otherwise be one row for
-#     every item it adds, like a loop; name it in the check instead;
+#   - a second Menu_AddItem with the page and argument of one of the loops
+#     above (s_rt_menu and g, ...): its items would be read from the first
+#     one's table and need no row of their own, so it must use its own
+#     variable;
+#   - a helper: a function whose Menu_AddItem adds one of its own
+#     parameters. It would otherwise be one row for every item it adds, like
+#     a loop; the check knows none today, name a new one in it instead;
 #   - a row of rt_controls or rt_tune whose opening brace is not followed, on
 #     the same line, by its first two strings (or a line with two rows).
 #
@@ -110,7 +104,7 @@
 # tests/menu/menuwalk.h reads the letters that are drawn.
 #
 # Each run ends with self-tests: eight mutated copies of the menu sources (a
-# second Menu_AddItem(&s_opt_menu, a), a new helper, a Menu_AddItem with a
+# second Menu_AddItem(&s_rt_menu, g), a new helper, a Menu_AddItem with a
 # space before its parenthesis, a helper that casts its parameter with
 # (void*), and four flags changed by an assignment) must each fail with their
 # message, and one with correct code about such flags must pass; a cvar written
@@ -179,40 +173,9 @@ rtlabels() {
 	on { row = row " " $0 }' "$dir/vidrules.c"
 }
 
-# strlabels NAME [N]: the strings of vidrules.c's const char *const NAME[...],
-# the first N of them when N is given
-strlabels() {
-	awk -v name="$1" -v max="${2:-0}" '
-	$0 ~ "^static const char \\*const " name "\\[[A-Z_]*\\] = \\{" { on = 1 }
-	on { text = text " " $0 }
-	on && /};/ { on = 0 }
-	END {
-		n = 0
-		sub(/^[^{]*\{/, "", text)
-		while (match(text, /"[^"]*"/)) {
-			if (max > 0 && n >= max) { break }
-			print substr(text, RSTART + 1, RLENGTH - 2)
-			n++
-			text = substr(text, RSTART + RLENGTH)
-		}
-	}' "$dir/vidrules.c"
-}
-
-# helper NAME FILE: the first argument of each NAME(&<item>, ...) call
-helper() {
-	sed -n "s/^[[:space:]]*$1(&\\([A-Za-z_][A-Za-z_0-9]*\\),.*/\\1/p" "$2"
-}
-
-npri=$(sed -n 's/^#define VIDOPT_NPRI \([0-9][0-9]*\).*/\1/p' "$dir/header/vidrules.h")
-if [ -z "$npri" ]; then
-	echo "check-menu-audit: no VIDOPT_NPRI in $dir/header/vidrules.h"
-	exit 1
-fi
-
 # every mention of Menu_AddItem in a .c file: a statement (page TAB argument
 # TAB enclosing function TAB 1 when the argument is one of its parameters TAB
-# file:line), or BAD; and every call of a known helper that is not
-# helper(&<identifier>, ...
+# file:line), or BAD
 : > "$tmpd/sites"
 for f in "$dir"/*.c; do
 	awk -v f="$f" '
@@ -225,11 +188,6 @@ for f in "$dir"/*.c; do
 		params = $0
 		sub(/^[^(]*\(/, "", params)
 		inparams = ($0 !~ /\)/)
-	}
-	/(OptAddAction|OptAddField)/ && !/^(OptAddAction|OptAddField)\(/ {
-		if ($0 !~ /^[ \t]*(OptAddAction|OptAddField)\(&[A-Za-z_][A-Za-z_0-9]*,/) {
-			printf "BAD\t%s:%d: %s\n", f, FNR, $0
-		}
 	}
 	/Menu_AddItem/ {
 		if ($0 ~ /^Menu_AddItem\(menuframework_s \*menu, void \*item\)$/) { next }
@@ -255,18 +213,17 @@ done
 
 bad=0
 if grep -q '^BAD	' "$tmpd/sites"; then
-	sed -n 's/^BAD	/check-menu-audit: not a Menu_AddItem statement or helper call it can read: /p' "$tmpd/sites"
+	sed -n 's/^BAD	/check-menu-audit: not a Menu_AddItem statement it can read: /p' "$tmpd/sites"
 	bad=1
 fi
 grep -v '^BAD	' "$tmpd/sites" > "$tmpd/stmts" || :
 
-# the pairs whose items come from a table or a helper, not from the argument
+# the pairs whose items come from a table, not from the argument
 printf '%s\t%s\n' \
 	s_keys_menu '&s_keys_actions[i]' \
 	s_multiplayer_keys_menu '&s_multiplayer_keys_actions[i]' \
 	s_controller_buttons_menu '&s_controller_buttons_actions[i]' \
-	s_rt_menu g s_amounts_menu g s_adv_menu g s_opt_menu l s_optres_menu a \
-	s_opt_menu a s_opt_menu f > "$tmpd/special"
+	s_rt_menu g s_amounts_menu g s_adv_menu g > "$tmpd/special"
 cut -f1,2 "$tmpd/stmts" | sort | uniq -d | grep -Fx -f "$tmpd/special" > "$tmpd/dup" || :
 while IFS='	' read -r page arg; do
 	echo "check-menu-audit: a second Menu_AddItem(&$page, $arg): its items would need no row; give it its own variable or name it in the check"
@@ -276,12 +233,8 @@ done < "$tmpd/dup"
 # a helper: a function whose Menu_AddItem adds one of its parameters
 while IFS='	' read -r page arg func isparam loc; do
 	[ "$isparam" = 1 ] || continue
-	case "$func|$page|$arg" in
-	"OptAddAction|s_opt_menu|a"|"OptAddField|s_opt_menu|f") ;;
-	*)
-		echo "check-menu-audit: a helper the check does not know: $func adds its parameter $arg to $page ($loc); name it in the check"
-		bad=1 ;;
-	esac
+	echo "check-menu-audit: a helper the check does not know: $func adds its parameter $arg to $page ($loc); name it in the check"
+	bad=1
 done < "$tmpd/stmts"
 
 # rt_controls and rt_tune: a line with a brace has one row's opener and its two strings
@@ -329,14 +282,6 @@ cut -f1,2 "$tmpd/stmts" | while IFS='	' read -r page arg; do
 		for t in rt_controls rt_tune; do
 			rtlabels "$t" "$place" | sed "s/^/$t:/" | addkeys "$page"
 		done ;;
-	"s_opt_menu|l")
-		strlabels opt_labels "$npri" | sed 's/^/opt_labels:/' | addkeys "$page" ;;
-	"s_optres_menu|a")
-		strlabels optres_labels | sed 's/^/optres_labels:/' | addkeys "$page" ;;
-	"s_opt_menu|a")
-		helper OptAddAction "$dir/videomenu.c" | addkeys "$page" ;;
-	"s_opt_menu|f")
-		helper OptAddField "$dir/videomenu.c" | addkeys "$page" ;;
 	*)
 		case "$arg" in
 		\&*) printf '%s/%s\n' "$page" "${arg#&}" >> "$tmpd/code" ;;
@@ -466,8 +411,6 @@ r_mode|s_ask_menu/s_ask_no|the question after "apply" puts the old value back
 vid_fullscreen|s_ask_menu/s_ask_no|the question after "apply" puts the old value back
 dmflags|s_dmoptions_menu/*|each box is one bit of the number
 skin|s_player_config_menu/s_player_skin_box|a model and its skin are the two halves of one name
-optimize_rank|s_opt_menu/opt_labels:*|each row is one place of the ranking
-optimize_target|s_opt_menu/s_opt_run|"run" starts with the target that its own row holds
 joy_pitchspeed|s_joy_menu/s_joy_invertpitch_box|its sign; the speed is on Stick tuning
 joy_sensitivity|s_options_menu/s_options_joy_box|in place of the slider, where the speeds of the sticks match none of its steps
 EOF
@@ -588,21 +531,11 @@ videomenu.c|your own settings; no preset chosen|a graphics preset
 videomenu.c|graphics preset|a graphics preset
 videomenu.c|no preset was chosen yet|a graphics preset
 videomenu.c|your values from before the preset|a graphics preset
-videomenu.c|choose a preset first|a graphics preset
-videomenu.c|this preset draws at full size|a graphics preset
 vidrules.c|unknown preset|a graphics preset
 vidrules.c|presets are Metal renderer settings|a graphics preset
 vidrules.h|preset=|the first word of the cvar vid_preset_saved
 videomenu.c|B: preset |what the label in r_rt_ab begins with; read, not drawn
 videomenu.c|rt_ab stock\n|a command
-optimize.h|rt resolution hdr upscale denoise presentation|the words of optimize_rank
-optsearch.c|presentation|a word of optimize_rank
-optsearch.c|set by the presentation|the report that the console prints
-optsearch.c|Stock|the report
-optsearch.c|Enhanced|the report
-optsearch.c|presentation: not turned (%s; r_presentation needs a vid_restart)|the report
-optsearch.c| (%s); Stock would let the search try it|the report
-optsearch.c|limit: every ranked setting is at its cheapest; the cost left is the stock raster at this output |the report
 rtpreset.c|// rt preset %s: |the first line of a set's file
 rtpreset.c|preset |the label in r_rt_ab, which the console prints too
 rtpreset.c|stock|the same, and the word of the command rt_ab
@@ -677,12 +610,12 @@ selfcase() {
 if [ "${MENU_AUDIT_SELFTEST:-}" != "child-$PPID" ]; then
 	nl='
 '
-	selfcase second-pair videomenu.c "${nl}static void${nl}AuditSelfSecond(void)${nl}{${nl}	menuaction_s *a = &s_opt_more[0];${nl}${nl}	Menu_AddItem(&s_opt_menu, (void *)a);${nl}}" \
-		'a second Menu_AddItem(&s_opt_menu, a)'
+	selfcase second-pair videomenu.c "${nl}static void${nl}AuditSelfSecond(void)${nl}{${nl}	menuaction_s *g = &s_rt_more[0];${nl}${nl}	Menu_AddItem(&s_rt_menu, (void *)g);${nl}}" \
+		'a second Menu_AddItem(&s_rt_menu, g)'
 	selfcase new-helper videomenu.c "${nl}static void${nl}TuneAddSlider(menuaction_s *x, int y)${nl}{${nl}	Menu_AddItem(&s_adv_menu, (void *)x);${nl}}" \
 		'a helper the check does not know: TuneAddSlider adds its parameter x'
 	selfcase space videomenu.c "${nl}static void${nl}AuditSelfSpace(void)${nl}{${nl}	Menu_AddItem (&s_video_menu, (void *)&s_new_box);${nl}}" \
-		'not a Menu_AddItem statement or helper call it can read'
+		'not a Menu_AddItem statement it can read'
 	selfcase cast videomenu.c "${nl}static void${nl}AuditSelfCast(menuaction_s *a, int y)${nl}{${nl}	Menu_AddItem(&s_video_menu, (void*)a);${nl}}" \
 		'a helper the check does not know: AuditSelfCast adds its parameter a'
 	unarmed='a flag changed without M_SetArmed'
@@ -732,7 +665,7 @@ if [ "${MENU_AUDIT_SELFTEST:-}" != "child-$PPID" ]; then
 	selfman=$manual
 
 	# correct code about such flags passes, where the sources do
-	selfrun videomenu.c "${nl}static int s_self_armed = 0;${nl}${nl}static int${nl}AuditSelfReads(const selfpage_t *p)${nl}{${nl}	int armed;${nl}	const int was_armed = s_opt_armed; /* armed = 1 */${nl}${nl}	/* s_opt_armed = 1 is${nl}	   s_opt_armed = 2 */${nl}	armed = s_opt_armed == 1 || s_self_armed != 0 || p->armed >= 2; // s_opt_armed = 1${nl}	Com_Printf(\"a preset\", /* the stock */${nl}		\"Enhanced\");${nl}	Com_Printf(\"s_opt_armed = %d, \\\"%c\\\"\", s_opt_armed, '\"');${nl}	M_SetArmed(&s_self_armed, armed);${nl}	return armed && was_armed;${nl}}"
+	selfrun videomenu.c "${nl}static int s_self_armed = 0;${nl}${nl}static int${nl}AuditSelfReads(const selfpage_t *p)${nl}{${nl}	int armed;${nl}	const int was_armed = s_gfx_speed_armed; /* armed = 1 */${nl}${nl}	/* s_gfx_speed_armed = 1 is${nl}	   s_gfx_speed_armed = 2 */${nl}	armed = s_gfx_speed_armed == 1 || s_self_armed != 0 || p->armed >= 2; // s_gfx_speed_armed = 1${nl}	Com_Printf(\"a preset\", /* the stock */${nl}		\"Enhanced\");${nl}	Com_Printf(\"s_gfx_speed_armed = %d, \\\"%c\\\"\", s_gfx_speed_armed, '\"');${nl}	M_SetArmed(&s_self_armed, armed);${nl}	return armed && was_armed;${nl}}"
 	if [ "$bad" -eq 0 ] && [ "$rc" -ne 0 ]; then
 		echo "check-menu-audit: self-test armed-reads: correct code was refused (rc $rc)"
 		sed 's/^/  | /' "$tmpd/self.out"

@@ -1151,7 +1151,7 @@ fi
 seg 7.6 ", $rtdir_mutants fit mutants, $rtdir_reload reload mutant, $rtdir_sky sky mutants and $rtdir_bounce bounce mutants refused"
 
 # RT-primary's light on alias models (TASK191 slice 1, PM9): rm_rtmodel.c, common/mtl_rtm_math.h and
-# common/rm_gun_reader.h (the weapon in the scene, which the settings optimizer reads too, FIX474), held
+# common/rm_gun_reader.h (the weapon in the scene, FIX474), held
 # to gl1's model colour (rm_pure.c) and to the G-buffer's split (rm_gbuf.c), with rm_rtshadow.c for the
 # weapon's view and rm_rt.c, which it needs
 rtm_tree() { # <dir>: the test, rm_rtmodel.c and the headers, laid out as the test includes them
@@ -2661,7 +2661,7 @@ pmbuild() {
 	# shellcheck disable=SC2086 # flags and fxhost are word lists
 	# (vidrules.c's control tables leave their trailing fields to zero, which -Wextra names)
 	cco $flags $fxhost -Wno-missing-field-initializers -I"$rm_dir" -Isrc/client/menu -o "$3" tests/metal/rm_pres_menu_test.c "$1/rm_rtgate.c" \
-		"$rm_dir/rm_rtfx.c" "$rm_dir/rm_metalfx.c" "$2" src/client/menu/optsearch.c -lm
+		"$rm_dir/rm_rtfx.c" "$rm_dir/rm_metalfx.c" "$2" -lm
 }
 pm=""
 pm_mutants=0
@@ -2737,7 +2737,7 @@ seg 10.2 "; menu and renderer scaler rule ${pm:-host test}, $pm_mutants parity m
 ppbuild() {
 	# shellcheck disable=SC2086 # flags and fxhost are word lists
 	cco $flags $fxhost -Wno-missing-field-initializers -I"$rm_dir" -Isrc/client/menu -o "$4" "$3" "$1/rm_rtgate.c" \
-		"$rm_dir/rm_rtfx.c" "$2" src/client/menu/optsearch.c -lm
+		"$rm_dir/rm_rtfx.c" "$2" -lm
 }
 pp=""
 pp_mutants=0
@@ -2854,7 +2854,7 @@ rrpbuild() {
 	cco $flags -Wno-missing-field-initializers '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -I"$rm_dir" -Isrc/client/menu -Isrc/client \
 		-o "$4" tests/metal/rm_reader_parity_test.c src/client/perfdisplay.c "$1" "${5:-$rm_dir/rm_metalfx.c}" "$2" "$rm_dir/rm_rtao.c" \
 		"$rm_dir/rm_rtshadow.c" "$3" "$rm_dir/rm_pure.c" "$rm_dir/common/mtl_matrix.c" "$rm_dir/common/mtl_ring.c" \
-		"$rm_dir/rm_rtsun.c" "$rm_dir/rm_rtdir.c" "$rm_dir/rm_rttemporal.c" src/common/shared/shared.c src/client/menu/optsearch.c -lm
+		"$rm_dir/rm_rtsun.c" "$rm_dir/rm_rtdir.c" "$rm_dir/rm_rttemporal.c" src/common/shared/shared.c -lm
 }
 rrp=""
 rrp_mutants=0
@@ -3360,7 +3360,7 @@ seg 10.27 "; every mirrored reader has a parity check, $mir_mutants mutants refu
 # (*...).value, [0].value), each of an "r_..." name or of a name that is not a literal (counted as "(by-name)": the
 # tables' rows), and the value or string, in the same forms, of a cvar_t * the same file sets from Cvar_Get or
 # Cvar_FindVar("r_..."), a struct's member too. A call of a function of VALUEOF, which takes a cvar's name and
-# returns its value (Opt_RowValue, FIX510), counts as a read of that cvar.
+# returns its value (HeldValue, FIX510), counts as a read of that cvar.
 # A read that is the whole argument of its cvar's own reader of common/rm_*_reader.h (rm_fx_read of r_metalfx,
 # rm_dn_read of r_rt_denoiser) is the renderer's reader and passes;
 # a rule over values in those headers (rm_fx_full, None in READERS) is no cvar's reader, so a read in it is counted.
@@ -3709,7 +3709,7 @@ def dup(top, known_path, cap, stats):
 READERS = {'rm_fx_read': 'r_metalfx', 'rm_dn_read': 'r_rt_denoiser', 'rm_ao_read': 'r_rt_ao',
 	'rm_show_read': None, 'rm_fx_full': None, 'rm_rtdir_on': None, 'rm_rtm_wants': None, 'rm_rtm_gunshadow': None}
 # the functions of src/client/menu that take a cvar's name and return its value, called with an "r_..." name (FIX510)
-VALUEOF = ('Opt_RowValue', 'Held', 'HeldValue')
+VALUEOF = ('Held', 'HeldValue')
 # what makes a cvar_t * a read: ->value, or .value of the pointer dereferenced, (*p).value or p[0].value
 FIELD = re.compile(r'[\s)]*(?:\[\s*0\s*\][\s)]*)?(?:->|\.)\s*(?:value|string)\b')
 PAREN = re.compile(r'"(?:[^"\\\n]|\\.)*"|\'(?:[^\'\\\n]|\\.)*\'|[()]')
@@ -3900,35 +3900,27 @@ dup_cap=39 # dup_known's length: lowered with each line struck off, never raised
 menu_exempt() { # "<cvar> <file under src/client/menu> <reads> | <why it is allowed>"; (by-name) is a name that is not a literal
 	cat <<'EOF'
 (by-name) menu.c 3 | the generic slider's value text, any cvar a slider names (2), and the text a field of the address book, the player setup or the start server menu shows and writes back (M_FieldFromCvar, FIX454), none a renderer cvar
-(by-name) optimize.c 3 | TASK391: Opt_InForce compares the settings as the player saved them with a kept result, not what the renderer makes of them; FIX474: the player's four effect switches (OptSearch_CvarName through Opt_RowValue), into VidRules_EffectsWanted; FIX510: Opt_RowValue's own read, of a cvar that is no preset row, none today
 (by-name) qmenu.c 2 | the generic slider's value and who wrote it, any cvar a slider names (the menu framework)
-(by-name) rtpreset.c 5 | the RT presets compare, show (RTPreset_RowValue) and print each preset cvar as a string (VidRules_PresetCvar, and TASK332's overrides); a save asks Cvar_OwnString (TASK379); no rule is applied
+(by-name) rtpreset.c 3 | the RT presets compare, show (RTPreset_RowValue) and print each preset cvar as a string (VidRules_PresetCvar); a save asks Cvar_OwnString (TASK379); no rule is applied
 (by-name) videomenu.c 43 | 2 are Held's and HeldBy's own (FIX548), whose callers are counted as Held and HeldValue; 1 is Shown's (TASK389), a cvar's text as a row of the video page shows it, where no preset waits: its callers hand it to VidRules_* functions as they did the cvar's; 1 is vid_gpu_speed (TASK374, through VIDGFX_SPEED_CVAR, not a renderer cvar), into VidRules_GfxSpeedKept; 6 are the rows of the ray tracing pages (c->cvar, e->cvar, the debug views, TASK266's VidRules_ViewSwitch and VidRules_ViewCvar into VidRules_ViewAsked, and TASK388's switches, twice: into VidRules_Light, and in LightChanged as the player's own, to be written back): each goes into a VidRules_* function, mirrored ones held by the parity tests (segments 10.25 to 10.27), or is the row's shown value; 12 are TASK335's, a value compared with the one an item wrote, the page opened with or the renderer started with, or kept to be put back (Was, LeaveMark, LeaveRestart, LeavePage, NowOwn and NowOther for NowLines and NowCheck (TASK379), VID_MenuRestarted, ScreenNow, which has two, and FIX443's PutBack, its text again, VID_MenuTick, whether an item's value still stands, and VID_MenuRestarted once more, what the renderer wrote in its place), no rule applied; 1 is MineLeave's, who wrote the value (FIX544); 19 are TASK354's graphics presets: 5 the preset table's rows (VidRules_GfxRow(i)->cvar, the values that GfxValues reads for GfxSeen, those that GfxInForce reads, and GfxWrite's compare, which TASK387's GfxRestarts and GfxActs make too, to say that a restart ends a run, into VidRules_Gfx* functions), 3 TASK368's and FIX443's, a row's string kept to be put back and compared with the one the preset wrote (GfxLeave and GfxRefused) and the value that GfxLeave wrote, noted for LeaveMark's row, no rule applied, 11 the saved-value text (vid_preset_saved through VIDGFX_SAVED_CVAR, not a renderer cvar: TASK374's in GfxInForce, the look that was chosen, TASK385's in GfxByHand and GfxMarks, the same, and in GfxNote, whether one was, GfxSave's once-only test, FIX444's GfxReclaims, the restore item's rule, GfxRestore's copy and TASK387's in GfxActs, and TASK368's, kept by GfxLeave and put back by GfxRefused); 1 is TexturesLine's (TASK387), whether r_retexturing or r_md5 differs from what the renderer started with
 r_anisotropic videomenu.c 1 | the item's shown value; an on-change setting, no renderer rule
 r_consolescale videomenu.c 1 | the UI scale item compares the scales with each other; no renderer rule
 r_gpu optimize.c 1 | written by the renderer (rm_fxscene.c), kept beside the speed that was measured on it (VidRules_GfxSpeedText, TASK374)
 r_gpu videomenu.c 3 | written by the renderer (rm_fxscene.c), read back into VidRules_GfxSpeed, VidRules_GfxGuessed and VidRules_GfxSpeedKept (TASK374)
-r_hdr optimize.c 1 | through Opt_RowValue into VidRules_Hdr (mirror_exempt's reason: its PEAK branch tests hdr != 1.0f itself, the rule of the tagged HdrInForce)
 r_hdr videomenu.c 1 | GfxHdrWaits (!= 1, whether the Quality preset would turn it on, FIX534)
-r_hdr_headroom optimize.c 1 | written by the renderer (rm_main.c), read back as the display's headroom for VidRules_Hdr
 r_hdr_headroom videomenu.c 1 | written by the renderer (rm_main.c), read back as the display's headroom (HdrHeadroom)
 r_hudscale videomenu.c 9 | the UI scale item's shown value, compared with the other scales; no renderer rule
 r_menuscale videomenu.c 1 | the UI scale item compares the scales with each other; no renderer rule
 r_md5 videomenu.c 1 | the fine models item's shown value, on or off as the renderer takes it (rm_md5.c: a value other than 0)
-r_metalfx optimize.c 1 | the settings optimizer's input, through Opt_RowValue and OptSearch_PlayerScaler (optsearch.c), which returns rm_fx_read (FIX254)
-r_metalfx_modes optimize.c 3 | written by the renderer (rm_fxscene.c), read back as the device's scalers
-r_metalfx_modes videomenu.c 2 | written by the renderer (rm_fxscene.c), read back through VidRules_ModeMask (mirror_exempt)
-r_metalfx_scale optimize.c 1 | the settings optimizer's raw input through Opt_RowValue, the scale preset it starts from
+r_metalfx_modes optimize.c 2 | written by the renderer (rm_fxscene.c), read back as the device's scalers
+r_metalfx_modes videomenu.c 1 | written by the renderer (rm_fxscene.c), read back through VidRules_ModeMask (mirror_exempt)
 r_mode videomenu.c 3 | the mode item's shown value (GetModePos); no renderer rule
-r_presentation optimize.c 7 | into the optimizer's search and VidRules_Hdr; the presentation's overlay is held by rm_pres_parity_test.c (segment 10.25); 4 are TASK374's, whether the renderer runs Stock or Enhanced as it is, so that the measured look needs no restart, and the value it is then held at; one of them what the renderer runs then; 2 are FIX544's, what a restart meanwhile starts it with, and whether another one comes back at the end
-r_presentation videomenu.c 5 | into VidRules_* functions over the presentation, held by rm_pres_parity_test.c (segment 10.25), one of them GfxReclaim's, into VidRules_GfxHeld (TASK385), and VidRules_AOOn (tagged mirror of rm_rtao_on, FIX270)
+r_presentation optimize.c 6 | 4 are TASK374's, whether the renderer runs Stock or Enhanced as it is, so that the measured look needs no restart, and the value it is then held at; one of them what the renderer runs then; 2 are FIX544's, what a restart meanwhile starts it with, and whether another one comes back at the end
+r_presentation videomenu.c 4 | into VidRules_* functions over the presentation, held by rm_pres_parity_test.c (segment 10.25), one of them GfxReclaim's, into VidRules_GfxHeld (TASK385), and VidRules_AOOn (tagged mirror of rm_rtao_on, FIX270)
 r_rt_ab videomenu.c 3 | the A/B harness's spec string, shown as which side the tuning page edits, and into VidRules_AOOn (tagged mirror of rm_rtao_on, FIX270), which parses it with the renderer's common/rm_ab_value.h; TASK266: into VidRules_EffectsWanted and VidRules_ViewAsked (the scaler and the accumulation row), which read it as VidRules_AOOn does
 r_rt_ao videomenu.c 1 | into VidRules_AOOn (FIX270), tagged mirror of rm_rtao_on over RM_Effect's overlays (the A/B side, then the presentation), which reads the result through rm_ao_read
-r_rt_available optimize.c 2 | written by the renderer's gate (rm_main.c, "1" or "0"), read back
-r_rt_available videomenu.c 4 | written by the renderer's gate (rm_main.c, "1" or "0"), read back to grey the RT items, and by TASK354's GfxAvailable, the presets' stock-lighting fallback without ray tracing
-r_rt_denoiser optimize.c 1 | the settings optimizer's raw input, into VidRules_MetalFXDecidedDn, which reads it with rm_dn_read (FIX474)
-r_rt_direct_models optimize.c 1 | the settings optimizer's raw input, into the renderer's own rm_rtm_wants (common/rm_gun_reader.h, FIX474)
-r_rt_sun_sky optimize.c 2 | written by the renderer (rm_rtsunscene.c), read back for the demo's map as videomenu.c's SunSky reads it, into VidRules_EffectsWanted (FIX474)
+r_rt_available optimize.c 1 | written by the renderer's gate (rm_main.c, "1" or "0"), read back
+r_rt_available videomenu.c 3 | written by the renderer's gate (rm_main.c, "1" or "0"), read back to grey the RT items, and by TASK354's GfxAvailable, the presets' stock-lighting fallback without ray tracing
 r_rt_sun_sky videomenu.c 2 | written by the renderer (rm_rtsunscene.c, RM_RTSun_SkyOk for the map in view), read back through SunSky into VidRules_EffectsWanted and VidRules_ViewAsked (FIX416; mirror_exempt)
 r_vsync videomenu.c 1 | the vsync item's shown value; no ref_metal rule
 EOF
@@ -4106,7 +4098,7 @@ else
 	esac
 	[ "$menu_grep" -eq "$menu_via0" ] || bad "the menu-reader check counts $menu_via0 reads through a reader but a grep of src/client/menu finds $menu_grep"
 	menu_stats="$1 menu files, $2 reads of an r_* cvar or of a name not a literal, $3 through a reader"
-	[ "$2" -ge 100 ] || bad "the menu-reader check found $2 raw reads, fewer than the 100 it should"
+	[ "$2" -ge 90 ] || bad "the menu-reader check found $2 raw reads, fewer than the 90 it should"
 	for mm in newcvar again getval getname findval derefget indexget cached deref member byname wrongreader rulereader valueof valueofname stale dupkey reader otherfile; do
 		rm -rf "${tmp:?}/menu"
 		cp -R src/client/menu "${tmp:?}/menu"
@@ -4123,7 +4115,7 @@ else
 		}
 		case $mm in
 			newcvar) mm_new 'return Cvar_VariableValue("r_rt_sunscale");'; mm_one r_rt_sunscale ;;
-			again) mm_new 'return Cvar_VariableValue ( "r_presentation" );'; mm_more r_presentation 5 ;;
+			again) mm_new 'return Cvar_VariableValue ( "r_presentation" );'; mm_more r_presentation 4 ;;
 			getval) mm_f=optimize.c; mm_new 'return Cvar_Get("r_rt_sun", "0", 0)->value;'; mm_one r_rt_sun ;;
 			# a name that is not a literal, with the parentheses of a call in the arguments
 			getname) mm_new 'return Cvar_Get(Name(name), va("%d)", 1), CVAR_ARCHIVE)->value;'; mm_more '(by-name)' 43 ;;
@@ -4139,8 +4131,8 @@ else
 			# a rule over values (None in READERS) is no cvar's reader, not even of the one it is about (FIX474)
 			rulereader) mm_f=vidrules.c; mm_new 'return rm_fx_full(Cvar_VariableValue("r_metalfx_scale"));'; mm_one r_metalfx_scale ;;
 			# through the function that takes the name and returns the value (FIX510)
-			valueof) mm_f=optimize.c; mm_new 'return Opt_RowValue("r_rt_temporal");'; mm_one r_rt_temporal ;;
-			valueofname) mm_f=optimize.c; mm_new 'return Opt_RowValue(name);'; mm_more '(by-name)' 3 ;;
+			valueof) mm_new 'return HeldValue("r_rt_temporal");'; mm_one r_rt_temporal ;;
+			valueofname) mm_new 'return HeldValue(name);'; mm_more '(by-name)' 43 ;;
 			stale) grep -vF 'HeldValue("r_hdr")' src/client/menu/$mm_f > "${tmp:?}/menu/$mm_f" || :
 				mm_pat='menu: videomenu.c reads r_hdr 0 times, menu_exempt says 1: lower its count or strike it off' ;;
 			# a cvar and file listed twice (the count one read, as the lines say)

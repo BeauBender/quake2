@@ -491,7 +491,7 @@ if [ -z "${QFOPEN_NO_SELFTEST:-}" ] && [ "$fail" -eq 0 ]; then
 	runcase ".. test on a one-letter variable inside sizeof" "without dotdot-test"
 
 	mkcopy
-	sed 's/if (!RTP_NameOk(cmd, name) ||/if (!RTP_NameOk(cmd, name) \&\& 0 ||/' "${scratch:?}/src/client/menu/rtpreset.c" > "${scratch:?}/x.c" && mv "${scratch:?}/x.c" "${scratch:?}/src/client/menu/rtpreset.c"
+	sed 's/if (!RTP_NameOk(\([^()]*\)) ||/if (!RTP_NameOk(\1) \&\& 0 ||/' "${scratch:?}/src/client/menu/rtpreset.c" > "${scratch:?}/x.c" && mv "${scratch:?}/x.c" "${scratch:?}/src/client/menu/rtpreset.c"
 	runcase "validator anded with 0" "without RTP_NameOk"
 
 	# rework round 3: a /* opened after code runs on to its */
@@ -568,7 +568,7 @@ if [ -z "${QFOPEN_NO_SELFTEST:-}" ] && [ "$fail" -eq 0 ]; then
 
 	for k in '|| over ? 0 : 0)' '|| 0, 0)'; do
 		mkcopy
-		sed "s/\(if (!RTP_NameOk(cmd, name)\) ||.*/\1 $k/" "$root/src/client/menu/rtpreset.c" > "${scratch:?}/src/client/menu/rtpreset.c"
+		sed "s/\(if (!RTP_NameOk([^()]*)\) ||.*/\1 $k/" "$root/src/client/menu/rtpreset.c" > "${scratch:?}/src/client/menu/rtpreset.c"
 		runcase "validator, then $k" "without RTP_NameOk"
 	done
 

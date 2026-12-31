@@ -344,12 +344,6 @@ RM_RTS_Frame(const refdef_t *fd, int scene_ready)
 		}
 	}
 
-	/* the settings optimizer's cost hints (TASK203): kept only during its probe */
-	for (i = 0; i < n; i++)
-	{
-		RM_OptCost_Add(RM_COST_SHADOWS, st[i].ms);
-	}
-
 	/* TASK126 slice 6: the upsample's size-change line (r_rt_stats 1) and the map summary's totals */
 	for (i = 0; i < n; i++)
 	{

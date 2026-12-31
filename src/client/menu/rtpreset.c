@@ -85,15 +85,15 @@ RTP_NameOk(const char *cmd, const char *name)
 }
 
 /*
- * What the B side holds of row i where no preset and no given set says it:
+ * What the B side holds of row i where no preset says it:
  * the cvar's value now, or the row's default where it is unset, where it may
  * not be held (RTP_ValueOk) and where a server wrote it. The B side is a
  * cvar of its own with no server's mark, so a server's value there would
  * count as the player's (FIX454). The player's own one under it is what a
- * saved set holds (RTP_SaveRows). Here the row stays at its default, as
+ * saved set holds (RTPreset_Save). Here the row stays at its default, as
  * doc/040_cvarlist.md says of r_rt_ab (FIX541).
  */
-const char *
+static const char *
 RTPreset_RowValue(int i)
 {
 	const char *def;
@@ -228,68 +228,22 @@ RTP_Read(const char *cmd, const char *name, char vals[RTP_MAXCVARS][RTP_MAXVALUE
 	return 1;
 }
 
-/* the row of cvar name, -1 when it is no row */
-static int
-RTP_Row(const char *name)
-{
-	for (int i = 0; name && i < VidRules_PresetNum() && i < RTP_MAXCVARS; i++)
-	{
-		if (!strcmp(VidRules_PresetCvar(i, NULL), name))
-		{
-			return i;
-		}
-	}
-	return -1;
-}
-
-/* a given set (TASK203) as a value for each row, NULL where the set has none; 0, with a line, when refused */
-static int
-RTP_SetRows(const char *cmd, const char *const *names, const char *const *vals, int n,
-	const char *over[RTP_MAXCVARS])
-{
-	for (int i = 0; i < RTP_MAXCVARS; i++)
-	{
-		over[i] = NULL;
-	}
-	for (int k = 0; k < n; k++)
-	{
-		const int row = RTP_Row(names[k]);
-
-		if (row < 0 || !vals[k] || !RTP_ValueOk(vals[k]))
-		{
-			Com_Printf("%s: refused: %s is no preset row, or its value may not be held\n", cmd,
-				(row < 0) ? "a cvar" : names[k]);
-			return 0;
-		}
-		over[row] = vals[k];
-	}
-	return 1;
-}
-
-/* writes the tuning cvars, with over[i] in place of row i's value where set, as preset name */
-static int
-RTP_SaveRows(const char *cmd, const char *name, const char *const over[RTP_MAXCVARS])
+int
+RTPreset_Save(const char *name)
 {
 	char path[MAX_OSPATH], date[32];
 	time_t now = time(NULL);
-	int saved = 0, existed = 0;
+	int saved = 0;
 	FILE *f;
 
-	if (!RTP_NameOk(cmd, name) || !RTP_Path(cmd, name, path, sizeof(path)))
+	if (!RTP_NameOk("rt_preset save", name) || !RTP_Path("rt_preset save", name, path, sizeof(path)))
 	{
 		return 0;
 	}
 
-	/* the optimizer says when it saves over a preset (plan, section 6) */
-	if (over && (f = Q_fopen(path, "r")))
-	{
-		existed = 1;
-		fclose(f);
-	}
-
 	if (!FS_CreatePathTry(path) || !(f = Q_fopen(path, "w")))
 	{
-		Com_Printf("%s: cannot write %s\n", cmd, path);
+		Com_Printf("rt_preset save: cannot write %s\n", path);
 		return 0;
 	}
 
@@ -306,13 +260,8 @@ RTP_SaveRows(const char *cmd, const char *name, const char *const over[RTP_MAXCV
 		   under it (FIX541), "" where there is none */
 		const char *v = Cvar_OwnString(cv);
 
-		if (over && i < RTP_MAXCVARS && over[i])
-		{
-			fprintf(f, "set %s \"%s\"\n", cv, over[i]);
-			saved++;
-		}
-		/* unset (soft registers few of them), or not a value a preset may hold: no line */
-		else if (v[0] && RTP_ValueOk(v))
+		/* unset, or not a value a preset may hold: no line */
+		if (v[0] && RTP_ValueOk(v))
 		{
 			fprintf(f, "set %s \"%s\"\n", cv, v);
 			saved++;
@@ -320,78 +269,7 @@ RTP_SaveRows(const char *cmd, const char *name, const char *const over[RTP_MAXCV
 	}
 
 	fclose(f);
-	Com_Printf("rt_preset: %s %s (%d settings)\n", existed ? "replaced" : "saved", name, saved);
-	return existed ? 2 : 1;
-}
-
-int
-RTPreset_Save(const char *name)
-{
-	return RTP_SaveRows("rt_preset save", name, NULL);
-}
-
-int
-RTPreset_SaveSet(const char *name, const char *const *names, const char *const *vals, int n)
-{
-	const char *over[RTP_MAXCVARS];
-
-	if (!RTP_SetRows("optimize", names, vals, n, over))
-	{
-		return 0;
-	}
-	return RTP_SaveRows("optimize", name, over);
-}
-
-int
-RTPreset_PublishSet(const char *label, const char *const *names, const char *const *vals, int n)
-{
-	const char *over[RTP_MAXCVARS];
-
-	if (!RTP_NameOk("optimize", label) || !RTP_SetRows("optimize", names, vals, n, over))
-	{
-		return 0;
-	}
-
-	/* every other row as RTP_Read starts it */
-	for (int i = 0; i < VidRules_PresetNum() && i < RTP_MAXCVARS; i++)
-	{
-		Q_strlcpy(rtp_bvals[i], over[i] ? over[i] : RTPreset_RowValue(i), RTP_MAXVALUE);
-	}
-	Q_strlcpy(rtp_bname, label, sizeof(rtp_bname));
-	rtp_side = 1;
-	RTP_Publish();
-	return 1;
-}
-
-int
-RTPreset_LoadSet(const char *name, const char *const *names, const char *const *vals, int n)
-{
-	const char *over[RTP_MAXCVARS];
-	int changed = 0;
-
-	if (!RTP_SetRows("rt_preset load", names, vals, n, over))
-	{
-		return 0;
-	}
-
-	for (int i = 0; i < VidRules_PresetNum() && i < RTP_MAXCVARS; i++)
-	{
-		const char *cv = VidRules_PresetCvar(i, NULL);
-
-		if (over[i] && strcmp(Cvar_VariableString(cv), over[i]))
-		{
-			Com_Printf("  %s: \"%s\" -> \"%s\"\n", cv, Cvar_VariableString(cv), over[i]);
-			changed++;
-		}
-
-		if (over[i])
-		{
-			Cvar_SetByPlayer(cv, over[i]);   /* "keep": the player chose the result, also a server's number (FIX443) */
-			VID_MenuSetWritten(cv);
-		}
-	}
-
-	Com_Printf("rt_preset: loaded %s, %d changed\n", name, changed);
+	Com_Printf("rt_preset: saved %s (%d settings)\n", name, saved);
 	return 1;
 }
 
