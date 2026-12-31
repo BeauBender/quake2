@@ -57,7 +57,6 @@ using namespace metal::raytracing;
 #include "common/mtl_rtp_math.h"   /* FIX219: the G-buffer depth and normal tests (mtl_rtp_below1, mtl_rtp_above_half) */
 #include "common/mtl_rtao_math.h"
 #include "common/mtl_rtt_math.h"
-#include "common/mtl_rtd_math.h"   /* TASK417: mtl_rtd_counted, the pixels rm_rtao_denoise writes */
 #include "common/mtl_rtup_math.h"  /* TASK417: mtl_rtup_reproject, RT7 at the traced size */
 
 /* rm_rtao.h's rm_rtao_view_t */
@@ -389,24 +388,43 @@ rm_rtao_trace_lo(depth2d<float, access::read> depth [[texture(0)]],
 }
 
 /*
- * TASK417: rm_rtao_upsample's AO of render-size pixel px, material m,
- * before its rounding to 8 bits: 1 where the pixel does not trace.
- * traced, up and fell are the kernel's counts of the pixel; na is the
- * normal's alpha where the pixel is a world pixel, else 0.
+ * r_rt_ao_scale below 1 (TASK157), at the render size: each lightmapped
+ * world pixel's AO from the four traced pixels about it (mtl_rtao_up_pair
+ * on each axis), kept where they lie on its surface (mtl_rtao_up_same),
+ * their bilinear mean (mtl_rtao_up_ao), stored at 8 bits; then the AO and
+ * light as rm_rtao_trace writes them, and the pixel counts. TASK126 slice
+ * 6: the pixels whose AO fell back to the world pixels' mean or to 1
+ * (mtl_rtao_up_fallback) are counted; where the four traced AOs are equal
+ * no surface is read and nothing is counted. The count reads the taps
+ * and changes no pixel.
  */
-static float
-rm_rtao_up_value(depth2d<float, access::read> depth, texture2d<float, access::read> normal,
-		texture2d<uint, access::read> mat, texture2d<float, access::read> ao_lo, constant rm_rtao_view &v, uint2 px,
-		uint w, uint h, uint m, thread uint &traced, thread uint &up, thread uint &fell, thread float &na)
+kernel void
+rm_rtao_upsample(depth2d<float, access::read> depth [[texture(0)]],
+		texture2d<float, access::read> normal [[texture(1)]],
+		texture2d<uint, access::read> mat [[texture(2)]],
+		texture2d<float, access::read> light [[texture(3)]],
+		texture2d<float, access::write> ao_out [[texture(4)]],
+		texture2d<float, access::write> light_out [[texture(5)]],
+		texture2d<float, access::read> ao_lo [[texture(6)]],
+		constant rm_rtao_view &v [[buffer(0)]],
+		device atomic_uint *counts [[buffer(6)]],
+		uint2 px [[thread_position_in_grid]])
 {
+	const uint w = ao_out.get_width(), h = ao_out.get_height();
+	const bool inside = (px.x < w) && (px.y < h);
+	uint traced = 0, up = 0, m = MTL_GB_MAT_NONE;
+	uint fell = 0;   /* TASK126 slice 6: 1 where the AO fell back, for the count alone */
 	float ao = 1.0f;
 
-	if (m == MTL_GB_MAT_WORLD)
+	if (inside)
+	{
+		m = mat.read(px).r;
+	}
+
+	if (inside && (m == MTL_GB_MAT_WORLD))
 	{
 		const float d = depth.read(px);
 		const float4 nn = normal.read(px);
-
-		na = nn.a;
 
 		if (mtl_rtp_below1(d) && mtl_rtp_above_half(nn.a))
 		{
@@ -463,44 +481,6 @@ rm_rtao_up_value(depth2d<float, access::read> depth, texture2d<float, access::re
 			traced = 1;
 			up = (n.z > 0.99f) ? 1u : 0u;
 		}
-	}
-
-	return ao;
-}
-
-/*
- * r_rt_ao_scale below 1 (TASK157), at the render size: each lightmapped
- * world pixel's AO from the four traced pixels about it (mtl_rtao_up_pair
- * on each axis), kept where they lie on its surface (mtl_rtao_up_same),
- * their bilinear mean (mtl_rtao_up_ao), stored at 8 bits; then the AO and
- * light as rm_rtao_trace writes them, and the pixel counts. TASK126 slice
- * 6: the pixels whose AO fell back to the world pixels' mean or to 1
- * (mtl_rtao_up_fallback) are counted; where the four traced AOs are equal
- * no surface is read and nothing is counted. The count reads the taps
- * and changes no pixel.
- */
-kernel void
-rm_rtao_upsample(depth2d<float, access::read> depth [[texture(0)]],
-		texture2d<float, access::read> normal [[texture(1)]],
-		texture2d<uint, access::read> mat [[texture(2)]],
-		texture2d<float, access::read> light [[texture(3)]],
-		texture2d<float, access::write> ao_out [[texture(4)]],
-		texture2d<float, access::write> light_out [[texture(5)]],
-		texture2d<float, access::read> ao_lo [[texture(6)]],
-		constant rm_rtao_view &v [[buffer(0)]],
-		device atomic_uint *counts [[buffer(6)]],
-		uint2 px [[thread_position_in_grid]])
-{
-	const uint w = ao_out.get_width(), h = ao_out.get_height();
-	const bool inside = (px.x < w) && (px.y < h);
-	uint traced = 0, up = 0, m = MTL_GB_MAT_NONE;
-	uint fell = 0;   /* TASK126 slice 6: 1 where the AO fell back, for the count alone */
-	float ao = 1.0f, na = 0.0f;
-
-	if (inside)
-	{
-		m = mat.read(px).r;
-		ao = rm_rtao_up_value(depth, normal, mat, ao_lo, v, px, w, h, m, traced, up, fell, na);
 	}
 
 	ao = rint(ao * 255.0f) / 255.0f;
@@ -592,95 +572,6 @@ rm_rtao_temporal(depth2d<float, access::read> depth [[texture(0)]],
 				c = mtl_rtao_light(c, m, mtl_rtao_factor(acc, v.floor_));
 				light_out.write(float4(c.r, c.g, c.b, c.a), px);
 			}
-		}
-	}
-}
-
-/*
- * TASK417: rm_rtao_upsample and rm_rtao_temporal in one pass over the
- * render size, for r_rt_ao_scale below 1 with r_rt_temporal above 0: the
- * 8-bit AO and the history as the two kernels write them, the same
- * counts, and the light written once, from the accumulated AO on the
- * world's pixels and unchanged on the others. flags: 1, the rejections
- * are counted (rm_rtao_temporal's count); 2, rm_rtao_denoise runs next,
- * and the pixels whose light it writes (its own test, on the count and
- * the normal written here) are left to it.
- */
-kernel void
-rm_rtao_upsample_temporal(depth2d<float, access::read> depth [[texture(0)]],
-		texture2d<float, access::read> normal [[texture(1)]],
-		texture2d<uint, access::read> mat [[texture(2)]],
-		texture2d<float, access::read> light [[texture(3)]],
-		texture2d<float, access::write> ao_out [[texture(4)]],
-		texture2d<float, access::write> light_out [[texture(5)]],
-		texture2d<float, access::read> ao_lo [[texture(6)]],
-		texture2d<float, access::read> motion [[texture(7)]],
-		texture2d<float, access::read> hist_in [[texture(8)]],
-		texture2d<float, access::write> hist_out [[texture(9)]],
-		constant rm_rtao_view &v [[buffer(0)]],
-		device atomic_uint *counts [[buffer(6)]],
-		constant mtl_rtt_view_t &t [[buffer(9)]],
-		constant uint &flags [[buffer(11)]],
-		uint2 px [[thread_position_in_grid]])
-{
-	const uint w = ao_out.get_width(), h = ao_out.get_height();
-	const bool inside = (px.x < w) && (px.y < h);
-	uint traced = 0, up = 0, m = MTL_GB_MAT_NONE;
-	uint fell = 0, rej = 0;
-	float ao = 1.0f, na = 0.0f;
-
-	if (inside)
-	{
-		m = mat.read(px).r;
-		ao = rm_rtao_up_value(depth, normal, mat, ao_lo, v, px, w, h, m, traced, up, fell, na);
-	}
-
-	ao = rint(ao * 255.0f) / 255.0f;
-
-	if (inside)
-	{
-		const float d = depth.read(px);
-		const float2 mv = motion.read(px).xy;
-		const mtl_rtt_px_t r = mtl_rtt_reproject(px.x, px.y, mv.x, mv.y, w, h);
-		const float4 hi = r.ok ? hist_in.read(uint2(r.x, r.y)) : float4(0.0f);
-		const uint hm = (uint)hi.z;
-		float dist = 0.0f, acc, n;
-
-		if (mtl_rtp_below1(d))
-		{
-			dist = distance(rm_rtao_position(v, px, d), v.eye.xyz);
-		}
-
-		rej = mtl_rtt_reject(t.reset, r.ok, dist, hi.y, t.move, m, hm, 0u, 0u, hi.w);
-		acc = mtl_rtt_blend(rej, ao, hi.x, hi.w, t.alpha);
-		n = mtl_rtt_count(rej, hi.w);
-		ao_out.write(float4(ao, 0.0f, 0.0f, 1.0f), px);
-		hist_out.write(float4(acc, dist, (float)m, n), px);
-
-		if (!((flags & 2u) && (m == MTL_GB_MAT_WORLD) && mtl_rtd_counted(n) && mtl_rtp_above_half(na)))
-		{
-			const float4 l = light.read(px);
-			mtl_rgba_t c;
-
-			c.r = l.r;
-			c.g = l.g;
-			c.b = l.b;
-			c.a = l.a;
-			c = mtl_rtao_light(c, m, mtl_rtao_factor((m == MTL_GB_MAT_WORLD) ? acc : ao, v.floor_));
-			light_out.write(float4(c.r, c.g, c.b, c.a), px);
-		}
-	}
-
-	rm_rtao_count(counts, traced, (traced && (ao < 1.0f)) ? 1u : 0u, (traced && (ao < v.floor_)) ? 1u : 0u, up, 0, 0);
-	rm_rtao_count_fallbacks(counts, fell);
-
-	if (flags & 1u)
-	{
-		const uint c_rj = simd_sum((rej != 0u) ? 1u : 0u);
-
-		if (simd_is_first())
-		{
-			atomic_fetch_add_explicit(&counts[RM_RTAO_C_REJECTED], c_rj, memory_order_relaxed);
 		}
 	}
 }
