@@ -105,6 +105,11 @@ finish()
 	trap : HUP INT TERM PIPE
 	[ -n "$work" ] || return 0
 	[ -z "$out" ] || sv_stop
+	# measure-1230: the records of the runs, lines of numbers and the names of steps, are results too
+	for f in "${work:?}"/logs/*; do
+		[ -n "$out" ] && [ -f "$f" ] || continue
+		mkdir -p "$out/records" && grep -aE '^mtl_(frame|pass|lap): ' "$f" > "$out/records/$(basename "$f").txt"
+	done
 	while :; do
 		# another Ctrl-C is ignored in a shell of its own, and a closed output does
 		# no harm: scripts/check-mac-download.sh says why it is done this way
@@ -284,8 +289,7 @@ caffeinate -d -i -w $$ &
 
 echo "What happens now:"
 echo "  1. Building: a few minutes, and nothing opens."
-echo "  2. The check of the app: a minute or two. The game opens a few times in a window."
-echo "     Then it makes sharper textures in a window: some minutes."
+echo "  2. (left out this time)"
 [ "$questions" = 0 ] || echo "     THEN YOU ARE NEEDED, for about five minutes: you play twice and answer five questions."
 echo "  3. The speed tests: the whole screen, again and again. $minutes minutes after the first one, no new one starts."
 [ "$questions" = 1 ] || echo "Nobody is needed. You can walk away now."
@@ -293,7 +297,7 @@ echo "Leave the keyboard and the mouse alone, keep the Mac plugged in, and do no
 echo "Ctrl-C ends it at any time and keeps what is finished."
 echo
 echo "1 of 3: building"
-if [ -z "$image" ]; then
+if false; then # measure-1230: no disk image
 	# a test build goes to nobody: no Developer ID, and nothing is sent to Apple
 	if env -u RELEASE_MAC_IDENTITY -u RELEASE_MAC_NOTARY scripts/release-mac.sh --test "$work/image" > "$work/image.log" 2>&1 &&
 		image=$(ls "$work"/image/*.dmg); then
@@ -342,7 +346,7 @@ part "the check of the app"
 # ---- 4. the better models and textures ------------------------------------
 
 fine=0 models=0
-if [ -n "$app" ]; then
+if false; then # measure-1230: no better textures
 	echo
 	echo "         making the better models and textures: some minutes, in a window"
 	mkdir -p "$work/finehome" && link_data "$work/fine" || exit 1
@@ -420,32 +424,16 @@ step PASS "the display's size" "$points points, $pixels pixels"
 # name|settings that differ from the stock look at the display's full pixels.
 # The ones that matter most come first, since the time may run out
 cat > "$work/list" <<'END'
-stock|
-enhanced-full|r_presentation=1
-enhanced-3/4|r_presentation=1 r_metalfx=2 r_metalfx_scale=0.75
-enhanced-1/2|r_presentation=1 r_metalfx=2 r_metalfx_scale=0.5
-fine-stock|
-fine-enhanced-full|r_presentation=1
-fine-enhanced-1/2|r_presentation=1 r_metalfx=2 r_metalfx_scale=0.5
-fine-models-enhanced-1/2|r_presentation=1 r_metalfx=2 r_metalfx_scale=0.5 r_retexturing=0
-points-enhanced-full|hidpi=0 r_presentation=1
-points-enhanced-3/4|hidpi=0 r_presentation=1 r_metalfx=2 r_metalfx_scale=0.75
-points-enhanced-1/2|hidpi=0 r_presentation=1 r_metalfx=2 r_metalfx_scale=0.5
-stock-shadows|r_rt_shadows=1
-stock-sun|r_rt_sun=1
-stock-ao|r_rt_ao=1
-enhanced-2/3|r_presentation=1 r_metalfx=2 r_metalfx_scale=0.6667
-enhanced-2/3-spatial|r_presentation=1 r_metalfx=1 r_metalfx_scale=0.6667
-enhanced-1/2-spatial|r_presentation=1 r_metalfx=1 r_metalfx_scale=0.5
-enhanced-1/3|r_presentation=1 r_metalfx=2 r_metalfx_scale=0.34
-points-raytraced-1/2|hidpi=0 r_presentation=3 r_metalfx=2 r_metalfx_scale=0.5
-stock-sun-half|r_rt_sun=1 r_rt_sun_scale=0.5
-stock-ao-noaccum|r_rt_ao=1 r_rt_denoiser=0
-stock-ao-rays1|r_rt_ao=1 r_rt_ao_rays=1
-stock-ao-third|r_rt_ao=1 r_rt_ao_scale=0.33
-enhanced-2/3-lean|r_presentation=1 r_metalfx=2 r_metalfx_scale=0.6667 r_rt_ao_rays=1 r_rt_sun_scale=0.5 r_rt_shadows_scale=0.5 r_rt_water_scale=0.5
-enhanced-1/2-vsync|vsync=1 r_presentation=1 r_metalfx=2 r_metalfx_scale=0.5
-raytraced-1/3|r_presentation=3 r_metalfx=2 r_metalfx_scale=0.34
+stock|metal_frame_log=1
+enhanced-1/2|r_presentation=1 r_metalfx=2 r_metalfx_scale=0.5 metal_frame_log=1
+enhanced-full|r_presentation=1 metal_frame_log=1
+enhanced-full-steps|r_presentation=1 metal_pass_times=1 metal_frame_log=1
+enhanced-1/2-steps|r_presentation=1 r_metalfx=2 r_metalfx_scale=0.5 metal_pass_times=1 metal_frame_log=1
+enhanced-1/2-vsync|vsync=1 r_presentation=1 r_metalfx=2 r_metalfx_scale=0.5 metal_frame_log=1
+enhanced-full-vsync|vsync=1 r_presentation=1 metal_frame_log=1
+points-raytraced-1/2-steps|hidpi=0 r_presentation=3 r_metalfx=2 r_metalfx_scale=0.5 metal_pass_times=1 metal_frame_log=1
+points-raytraced-norays-steps|hidpi=0 r_presentation=3 r_rt_direct_show=3 metal_pass_times=1 metal_frame_log=1
+points-raytraced-1/2|hidpi=0 r_presentation=3 r_metalfx=2 r_metalfx_scale=0.5 metal_frame_log=1
 END
 # on a display without extra pixels these would be the same cases again
 again=nothing
@@ -478,11 +466,11 @@ case_file()
 	description=mac-run: $1
 	# no game_mode=1: a Mac that does not turn it on would give no result; each run says whether it was on
 	targets=client game ref_metal macos-app
-	settings=renderer=metal size=$points fullscreen=1 bundle=1 game_mode=0 hidpi=$hidpi vsync=$vsync maxfps=999 pace=timedemo frames=688 seconds=600 cvar.metal_stats=1 cvar.metal_rate_start=0.1 cvar.cl_maxfps=1000 cvar.cl_async=0 cvar.nextdemo=quit cvar.vid_pauseonfocuslost=0 cvar.con_notifytime=-1 cvar.r_presentation=$p cvar.r_metalfx=$fx cvar.r_metalfx_scale=$scale cvar.r_rt_denoiser=$den cvar.r_anisotropic=16 cvar.r_retexturing=$tex cvar.r_md5=1 cvar.r_hdr=0$rest
+	settings=renderer=metal size=$points fullscreen=1 bundle=1 game_mode=0 hidpi=$hidpi vsync=$vsync maxfps=999 pace=timedemo frames=688 seconds=600 cvar.metal_stats=0 cvar.cl_maxfps=1000 cvar.cl_async=0 cvar.nextdemo=quit cvar.vid_pauseonfocuslost=0 cvar.con_notifytime=-1 cvar.r_presentation=$p cvar.r_metalfx=$fx cvar.r_metalfx_scale=$scale cvar.r_rt_denoiser=$den cvar.r_anisotropic=16 cvar.r_retexturing=$tex cvar.r_md5=1 cvar.r_hdr=0$rest
 	requires=physical-gpu raytracing metalfx
 	runs=3
 	warmup=0
-	prewarm=10
+	prewarm=$([ "$1" = stock ] && echo 120 || echo 10)
 	wall=640
 	metric=fps
 	better=higher

@@ -651,6 +651,11 @@ rmb_watch_until(id<MTLCommandBuffer> cmd, dispatch_group_t done)
 	/* not the copies to the drawable, which may wait for the display: the present queue's (done), and the frame's own */
 	const int busy = rmb_busy_want && !done && ![cmd.label isEqualToString:@"ref_metal present"];
 
+	if (!done)
+	{
+		rmb_fl_watch(cmd);
+	}
+
 	[cmd addCompletedHandler:^(id<MTLCommandBuffer> b) {
 		unsigned long n;
 
@@ -1290,6 +1295,7 @@ rmb_close(rmb_stats_t *stats, rm_ledger_t *ledger)
 	int i;
 
 	rmb_detach();               /* every present done, or the bound logged (rmb_present_drain) */
+	rmb_lap_close();
 	rmb_resources_close();      /* textures, staging, pipelines, samplers (rmb_resource.m) */
 	rmb_ahead_queue = nil;      /* empty: rmb_detach drained it */
 

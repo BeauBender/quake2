@@ -188,7 +188,7 @@ rmb_rtdir_open(char *err, size_t errlen)
 			return 0;
 		}
 
-		RMB_RTDIR_SET(trace_pipe, [rmb_device newComputePipelineStateWithFunction:k error:&e]);
+		RMB_RTDIR_SET(trace_pipe, rmb_lap_pipe(__FILE__, k, &e));
 		RMB_RTDIR_SET(show_pipe, trace_pipe ? rmb_new_render_pipe(d, &e) : nil);
 		RMB_RTDIR_SET(counts, [rmb_device newBufferWithLength:RMB_FRAMES_IN_FLIGHT * RMB_RTDIR_COUNTS * sizeof(uint32_t)
 				options:MTLResourceStorageModeShared]);
@@ -568,7 +568,7 @@ rmb_rtdir_temporal(const rm_rtt_view_t *t, unsigned long w, unsigned long h)
 			NSError *e = nil;
 			id<MTLFunction> k = [rmb_library() newFunctionWithName:@"rm_rtp_temporal"];
 
-			RMB_RTDIR_SET(tmp_pipe, k ? [rmb_device newComputePipelineStateWithFunction:k error:&e] : nil);
+			RMB_RTDIR_SET(tmp_pipe, k ? rmb_lap_pipe(__FILE__, k, &e) : nil);
 
 			if (!tmp_pipe)
 			{
@@ -586,7 +586,7 @@ rmb_rtdir_temporal(const rm_rtt_view_t *t, unsigned long w, unsigned long h)
 			NSError *e = nil;
 			id<MTLFunction> k = [rmb_library() newFunctionWithName:@"rm_rtp_denoise"];
 
-			RMB_RTDIR_SET(dn_pipe, k ? [rmb_device newComputePipelineStateWithFunction:k error:&e] : nil);
+			RMB_RTDIR_SET(dn_pipe, k ? rmb_lap_pipe(__FILE__, k, &e) : nil);
 
 			if (!dn_pipe)
 			{
@@ -816,11 +816,11 @@ rmb_rtdir_trace(id<MTLTexture> depth, id<MTLTexture> normal, id<MTLTexture> mate
 			cp.sampleBufferAttachments[0].sampleBuffer = samples;
 			cp.sampleBufferAttachments[0].startOfEncoderSampleIndex = (NSUInteger)slot * 2;
 			cp.sampleBufferAttachments[0].endOfEncoderSampleIndex = (NSUInteger)slot * 2 + 1;
-			ce = [cmd computeCommandEncoderWithDescriptor:cp];
+			ce = rmb_lap_compute(cmd, cp);
 		}
 		else
 		{
-			ce = [cmd computeCommandEncoder];
+			ce = rmb_lap_compute(cmd, nil);
 		}
 
 		if (!ce)
@@ -989,11 +989,11 @@ rmb_rtdir_accumulate(id<MTLTexture> depth, id<MTLTexture> normal, id<MTLTexture>
 			cp.sampleBufferAttachments[0].sampleBuffer = tsamples;
 			cp.sampleBufferAttachments[0].startOfEncoderSampleIndex = (NSUInteger)slot * 2;
 			cp.sampleBufferAttachments[0].endOfEncoderSampleIndex = (NSUInteger)slot * 2 + 1;
-			ce = [cmd computeCommandEncoderWithDescriptor:cp];
+			ce = rmb_lap_compute(cmd, cp);
 		}
 		else
 		{
-			ce = [cmd computeCommandEncoder];
+			ce = rmb_lap_compute(cmd, nil);
 		}
 
 		if (!ce)

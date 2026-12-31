@@ -552,7 +552,7 @@ rmb_fx_dn_kernel(void)
 		NSError *e = nil;
 		id<MTLFunction> k = [rmb_library() newFunctionWithName:@"rm_fx_dn_inputs"];
 
-		fx_dn_pipe = k ? [rmb_device newComputePipelineStateWithFunction:k error:&e] : nil;
+		fx_dn_pipe = k ? rmb_lap_pipe(__FILE__, k, &e) : nil;
 	}
 
 	if (!fx_dn_pipe)
@@ -575,7 +575,7 @@ rmb_fx_exact(id<MTLTexture> t, MTLTextureUsage need, MTLPixelFormat f, int w, in
 static void
 rmb_fx_dn_encode(id<MTLCommandBuffer> cmd, const rm_fx_size_t *s)
 {
-	id<MTLComputeCommandEncoder> ce = [cmd computeCommandEncoder];
+	id<MTLComputeCommandEncoder> ce = rmb_lap_compute(cmd, nil);
 	const NSUInteger tw = fx_dn_pipe.threadExecutionWidth;
 	const NSUInteger th = fx_dn_pipe.maxTotalThreadsPerThreadgroup / tw;
 
@@ -675,6 +675,7 @@ rmb_fx_upscale(id<MTLTexture> color, id<MTLTexture> depth, id<MTLTexture> motion
 			fx_spatial.outputTexture = fx_out;
 			fx_spatial.inputContentWidth = (NSUInteger)s->iw;
 			fx_spatial.inputContentHeight = (NSUInteger)s->ih;
+			fx_spatial.fence = rmb_lap_fence();
 			[fx_spatial encodeToCommandBuffer:cmd];
 		}
 		else if (fx_denoised)
@@ -709,6 +710,7 @@ rmb_fx_upscale(id<MTLTexture> color, id<MTLTexture> depth, id<MTLTexture> motion
 			fx_denoised.worldToViewMatrix = w;
 			fx_denoised.viewToClipMatrix = p;
 			fx_denoised.shouldResetHistory = fx_reset ? YES : NO;
+			fx_denoised.fence = rmb_lap_fence();
 			[fx_denoised encodeToCommandBuffer:cmd];
 		}
 		else
@@ -727,6 +729,7 @@ rmb_fx_upscale(id<MTLTexture> color, id<MTLTexture> depth, id<MTLTexture> motion
 			fx_temporal.depthReversed = NO;
 			fx_temporal.preExposure = 1.0f;   /* the view is not exposure-scaled, under r_hdr 1 too */
 			fx_temporal.reset = fx_reset ? YES : NO;
+			fx_temporal.fence = rmb_lap_fence();
 			[fx_temporal encodeToCommandBuffer:cmd];
 		}
 
@@ -745,7 +748,7 @@ rmb_fx_upscale(id<MTLTexture> color, id<MTLTexture> depth, id<MTLTexture> motion
 
 		/* the output into the frame at the world view's rectangle */
 		{
-			id<MTLBlitCommandEncoder> blit = [fcmd blitCommandEncoder];
+			id<MTLBlitCommandEncoder> blit = rmb_lap_blit(fcmd, "copy of the scaled picture");
 
 			if (!blit)
 			{
@@ -756,7 +759,7 @@ rmb_fx_upscale(id<MTLTexture> color, id<MTLTexture> depth, id<MTLTexture> motion
 					sourceSize:MTLSizeMake((NSUInteger)s->ow, (NSUInteger)s->oh, 1)
 					toTexture:frame destinationSlice:0 destinationLevel:0
 					destinationOrigin:MTLOriginMake((NSUInteger)s->ox, (NSUInteger)s->oy, 0)];
-			[blit endEncoding];
+			rmb_lap_end(blit);
 		}
 	}
 

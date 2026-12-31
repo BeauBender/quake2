@@ -193,7 +193,7 @@ rmb_rts_open(char *err, size_t errlen)
 			return 0;
 		}
 
-		RMB_RTS_SET(trace_pipe, [rmb_device newComputePipelineStateWithFunction:k error:&e]);
+		RMB_RTS_SET(trace_pipe, rmb_lap_pipe(__FILE__, k, &e));
 		RMB_RTS_SET(resolve_pipe, trace_pipe ? rmb_new_render_pipe(d, &e) : nil);
 		RMB_RTS_SET(counts, [rmb_device newBufferWithLength:RMB_FRAMES_IN_FLIGHT * RMB_RTS_COUNTS * sizeof(uint32_t)
 				options:MTLResourceStorageModeShared]);
@@ -323,9 +323,9 @@ rmb_rts_prepare_lo(unsigned long w, unsigned long h, unsigned div)
 			id<MTLFunction> k1 = [rmb_library() newFunctionWithName:@"rm_rts_temporal_lo"];
 			id<MTLFunction> k2 = [rmb_library() newFunctionWithName:@"rm_rts_up"];
 
-			RMB_RTS_SET(lo_pipe, k0 ? [rmb_device newComputePipelineStateWithFunction:k0 error:&e] : nil);
-			RMB_RTS_SET(tlo_pipe, k1 ? [rmb_device newComputePipelineStateWithFunction:k1 error:&e] : nil);
-			RMB_RTS_SET(up_pipe, k2 ? [rmb_device newComputePipelineStateWithFunction:k2 error:&e] : nil);
+			RMB_RTS_SET(lo_pipe, k0 ? rmb_lap_pipe(__FILE__, k0, &e) : nil);
+			RMB_RTS_SET(tlo_pipe, k1 ? rmb_lap_pipe(__FILE__, k1, &e) : nil);
+			RMB_RTS_SET(up_pipe, k2 ? rmb_lap_pipe(__FILE__, k2, &e) : nil);
 
 			if (!lo_pipe || !tlo_pipe || !up_pipe)
 			{
@@ -456,7 +456,7 @@ rmb_rts_temporal(const rm_rtt_view_t *t, unsigned long w, unsigned long h)
 			NSError *e = nil;
 			id<MTLFunction> k = [rmb_library() newFunctionWithName:@"rm_rts_temporal"];
 
-			RMB_RTS_SET(tmp_pipe, k ? [rmb_device newComputePipelineStateWithFunction:k error:&e] : nil);
+			RMB_RTS_SET(tmp_pipe, k ? rmb_lap_pipe(__FILE__, k, &e) : nil);
 
 			if (!tmp_pipe)
 			{
@@ -699,7 +699,7 @@ rmb_rts_trace_rs_lo(id<MTLCommandBuffer> cmd, unsigned long fno, int slot, id<MT
 	[re setFragmentTexture:(view.gsurf ? surface : material) atIndex:5];
 	[re drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
 	rmb_counts.draws++;
-	[re endEncoding];
+	rmb_lap_end(re);
 
 	ce = rmb_rt_stage_up(cmd, samples, first + 1);
 
@@ -985,11 +985,11 @@ rmb_rts_trace(id<MTLTexture> depth, id<MTLTexture> normal, id<MTLTexture> materi
 			cp.sampleBufferAttachments[0].sampleBuffer = samples;
 			cp.sampleBufferAttachments[0].startOfEncoderSampleIndex = (NSUInteger)slot * 2;
 			cp.sampleBufferAttachments[0].endOfEncoderSampleIndex = (NSUInteger)slot * 2 + 1;
-			ce = [cmd computeCommandEncoderWithDescriptor:cp];
+			ce = rmb_lap_compute(cmd, cp);
 		}
 		else
 		{
-			ce = [cmd computeCommandEncoder];
+			ce = rmb_lap_compute(cmd, nil);
 		}
 
 		if (!ce)

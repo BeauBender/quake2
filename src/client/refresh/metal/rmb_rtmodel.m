@@ -114,7 +114,7 @@ rmb_rtmodel_open(char *err, unsigned long errlen)
 			return 0;
 		}
 
-		RMB_RTM_SET(rtm_pipe, [rmb_device newComputePipelineStateWithFunction:k error:&e]);
+		RMB_RTM_SET(rtm_pipe, rmb_lap_pipe(__FILE__, k, &e));
 		RMB_RTM_SET(counts, [rmb_device newBufferWithLength:RMB_FRAMES_IN_FLIGHT * RMB_RTM_COUNTS * sizeof(uint32_t)
 				options:MTLResourceStorageModeShared]);
 
@@ -123,7 +123,7 @@ rmb_rtmodel_open(char *err, unsigned long errlen)
 			id<MTLFunction> kt = [rmb_library() newFunctionWithName:@"rm_rtm_temporal"];
 			NSError *et = nil;
 
-			RMB_RTM_SET(rtm_tpipe, kt ? [rmb_device newComputePipelineStateWithFunction:kt error:&et] : nil);
+			RMB_RTM_SET(rtm_tpipe, kt ? rmb_lap_pipe(__FILE__, kt, &et) : nil);
 
 			if (!rtm_tpipe)
 			{
@@ -353,11 +353,11 @@ rmb_rtmodel_trace(id<MTLTexture> depth, id<MTLTexture> normal, id<MTLTexture> ma
 			cp.sampleBufferAttachments[0].sampleBuffer = samples;
 			cp.sampleBufferAttachments[0].startOfEncoderSampleIndex = (NSUInteger)slot * 2;
 			cp.sampleBufferAttachments[0].endOfEncoderSampleIndex = (NSUInteger)slot * 2 + 1;
-			ce = [cmd computeCommandEncoderWithDescriptor:cp];
+			ce = rmb_lap_compute(cmd, cp);
 		}
 		else
 		{
-			ce = [cmd computeCommandEncoder];
+			ce = rmb_lap_compute(cmd, nil);
 		}
 
 		if (!ce)
