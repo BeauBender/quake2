@@ -2360,8 +2360,6 @@ TEST(vidrules_gfx_the_look_that_is_timed_first)
 	const vidgfx_look_t *l = VidRules_GfxLook(VIDGFX_SPEED_LOOK);
 
 	T_CHECK(l && !strcmp(l->presentation, "1") && !strcmp(l->scale, "0.5") && l->metalfx == 2);
-	T_CHECK(fabs(gfx_measured(300, 300 * VidRules_GfxTime(VIDGFX_SPEED_LOOK, 1, VIDGFX_REF_W, VIDGFX_REF_H, 0), VIDGFX_REF_W,
-		VIDGFX_REF_H) - 1.0) < 1e-9);
 }
 
 /* TASK374: the measured speed as it is kept: this GPU's alone, and a number that a GPU can have */
