@@ -22,7 +22,7 @@ in the tuning harness that the plan names. It reverses the plan's call P6 and en
 - The status bar, the console, the menus and videos go through the 16-bit colours, the filter and the curve too, in
   one more pass at the end of the frame. The red cross of the status bar is 127 of 255, as in the captures of both
   boards; it was 103.
-- Retro is a choice of "ray tracing..." in the video menu, on every device.
+- Retro is a choice of "ray tracing..." in the video menu, also on a device that traces no rays.
 - Not changed: the stretch to a large window, the 8-bit palette, and 16-bit blends.
 
 ## The references
@@ -221,7 +221,7 @@ can be read, and the letters keep their edges. The console at 1280 x 960 can be 
 
 "ray tracing..." has Retro before "off". It writes `r_presentation 2`, says that the renderer restarts as the page is
 left, and leaves the player's switches. Its line is "the game as a 3dfx card of 1999 drew it". It asks for no ray
-tracing and no scaler, so it is there on every platform. On a device that traces no rays the whole row was grey; now
+tracing and no scaler, and the menu's rule lists it on each platform (`VidRules_LightListed`). On a device that traces no rays the whole row was grey; now
 Retro and "off" can be chosen there, and "effects", "some effects" and "all light" are "(n/a)" with "this device traces
 no rays".
 
@@ -261,6 +261,8 @@ and its scale; HDR says "Retro is a 16-bit SDR look".
   without the last pass, a view quantized twice, a view filtered twice.
 - `tests/unit/test_vidrules.c`, `tests/unit/test_rtpreset.c`, `tests/menu/videomenu_test.c`: the menu's rules and the
   row by key, the presets, "go back to" and the saved sets with Retro, with and without ray tracing.
+- `tests/unit/test_gfx_saved.c`: what `config.cfg` has after Retro was chosen, over a preset that waits and under a
+  server's line; the player's switches after a renderer that did not start with Retro; "reset ray tracing" under it.
 
 ## Pins
 

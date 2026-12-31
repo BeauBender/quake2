@@ -4526,21 +4526,21 @@ TEST(vidapply_some_effects_are_not_lost_on_the_way)
 	gs_teardown();
 }
 
-/* and a renderer that does not start with "all light" leaves the switches as they were too, not at the "effects" on the
-   way to it: by leaving the page, and by opening the one behind the row */
+/* and a renderer that does not start with "all light" or Retro leaves the switches as they were too, not at the "effects" or
+   "off" on the way to it: by leaving the page, and by opening the one behind the row */
 TEST(vidapply_all_light_that_does_not_start_leaves_the_switches)
 {
-	for (int n = 0; n < 2 << VIDRT_SWITCHES; n++)
+	for (int n = 0; n < 4 << VIDRT_SWITCHES; n++)
 	{
-		const qboolean door = n & 1;
+		const qboolean door = n & 1, retro = n & 2;
 		char before[512];
 
-		gs_with_switches(n >> 1);
+		gs_with_switches(n >> 2);
 		Q_strlcpy(before, gs_table(), sizeof(before));
-		gs_light(VIDLIGHT_ALL);
+		gs_light(retro ? VIDLIGHT_RETRO : VIDLIGHT_ALL);
 		gs_named = "metal";
 		gs_fails_with = "r_presentation";
-		gs_fails_at = 3;
+		gs_fails_at = retro ? 2 : 3;
 		cls.key_dest = key_menu;	/* where the player is told */
 		if (door)
 		{
@@ -4552,7 +4552,7 @@ TEST(vidapply_all_light_that_does_not_start_leaves_the_switches)
 		T_EQ_STR(vid_loaded_renderer, "metal");
 		T_CHECK(strstr(gs_said, "did not start") && strstr(gs_said, "\nray tracing..."));
 		T_EQ_STR(gs_table(), before);
-		T_EQ_INT(gs_switch_bits(), n >> 1);
+		T_EQ_INT(gs_switch_bits(), n >> 2);
 		gs_named = NULL;
 		if (door)
 		{
@@ -4593,7 +4593,7 @@ static void
 gs_light_saved(int light, int own)
 {
 	T_EQ_INT(gs_switch_bits(), (light == VIDLIGHT_OFF) ? 0 : (light == VIDLIGHT_EFFECTS) ? 0xf : own);
-	T_EQ_STR(gs_saved("r_presentation"), (light == VIDLIGHT_ALL) ? "3" : "0");
+	T_EQ_STR(gs_saved("r_presentation"), (light == VIDLIGHT_ALL) ? "3" : (light == VIDLIGHT_RETRO) ? "2" : "0");
 }
 
 /* TASK388: a server's switches, or its r_presentation, over the player's, each of the 32 sets: neither looking at the page
@@ -4657,14 +4657,14 @@ TEST(vidapply_a_servers_switches_are_never_saved)
 
 /* TASK388: what the player chose with the row is what is saved: over a preset that waits for the page to be left, whichever
    it is, over a server's line that comes after the choice, and when the page is built anew after that. But a server's
-   r_presentation over "all light" stands, so that it is no server's line that restarts the renderer */
+   r_presentation over "all light" or Retro stands, so that it is no server's line that restarts the renderer */
 TEST(vidapply_what_the_row_says_is_saved)
 {
-	static const int lights[] = { VIDLIGHT_OFF, VIDLIGHT_SOME, VIDLIGHT_EFFECTS, VIDLIGHT_ALL };
+	static const int lights[] = { VIDLIGHT_OFF, VIDLIGHT_SOME, VIDLIGHT_EFFECTS, VIDLIGHT_ALL, VIDLIGHT_RETRO };
 
-	for (int n = 0; n < (VIDGFX_COUNT + 1) * 4 * 4 * 3; n++)
+	for (int n = 0; n < (VIDGFX_COUNT + 1) * 5 * 4 * 3; n++)
 	{
-		const int p = n / 48 - 1, light = lights[n / 12 % 4], line = n / 3 % 4, way = n % 3, fails = t_failures();
+		const int p = n / 60 - 1, light = lights[n / 12 % 5], line = n / 3 % 4, way = n % 3, fails = t_failures();
 		int own;
 
 		gs_custom(0);
@@ -4696,9 +4696,9 @@ TEST(vidapply_what_the_row_says_is_saved)
 		}
 		gs_menu->draw(gs_menu);
 		gs_leave();
-		if (light == VIDLIGHT_ALL && line == 2)
+		if ((light == VIDLIGHT_ALL && line == 2) || (light == VIDLIGHT_RETRO && line >= 2))
 		{
-			gs_players_is("r_presentation", "3");
+			gs_players_is("r_presentation", (light == VIDLIGHT_ALL) ? "3" : "2");
 			T_EQ_INT(gs_switch_bits(), own);
 		}
 		else
@@ -7333,7 +7333,7 @@ TEST(vidapply_a_mix_that_the_row_said_stays)
    list nor "all light" brings back a switch */
 TEST(vidapply_the_reset_forgets_the_mix_in_every_state)
 {
-	static const int at[] = { VIDLIGHT_SOME, VIDLIGHT_OFF, VIDLIGHT_EFFECTS, VIDLIGHT_SOME, VIDLIGHT_ALL };
+	static const int at[] = { VIDLIGHT_SOME, VIDLIGHT_OFF, VIDLIGHT_EFFECTS, VIDLIGHT_SOME, VIDLIGHT_ALL, VIDLIGHT_RETRO };
 
 	for (int n = 0; n < (int)ARRLEN(at); n++)
 	{
@@ -7358,8 +7358,9 @@ TEST(vidapply_the_reset_forgets_the_mix_in_every_state)
 		M_Menu_Video_f();
 		gs_menu->draw(gs_menu);
 		gs_light(VIDLIGHT_EFFECTS);
-		T_EQ_STR(s_rt_list.itemnames[0], "off");
-		T_EQ_STR(s_rt_list.itemnames[1], "effects");
+		T_EQ_STR(s_rt_list.itemnames[0], "Retro");
+		T_EQ_STR(s_rt_list.itemnames[1], "off");
+		T_EQ_STR(s_rt_list.itemnames[2], "effects");
 		gs_leave();
 		if (t_failures() != fails)
 		{

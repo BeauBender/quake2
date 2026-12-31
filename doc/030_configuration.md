@@ -23,8 +23,8 @@ the stock look is kept. "ray tracing..." of the video menu is the one
 choice: "off" is the light of 1997; "effects" adds shadows of the dynamic
 lights, sun, darker corners and water that mirrors the room; "all light"
 traces the light in place of the light maps. "Retro", the step before "off", traces nothing:
-it is the look of a 3dfx card (see "The look of a 3dfx card" below), and runs on
-every device. "off" and "effects" show in the
+it is the look of a 3dfx card (see "The look of a 3dfx card" below), and needs no
+ray tracing. "off" and "effects" show in the
 next frame, with no `vid_restart`, unless "all light" or "Retro" is what runs. "all light" and "Retro"
 restart the renderer when you leave the page, the way back from them does so too,
 and the line of the row says so. On a device that traces no rays you can choose "Retro" and "off";

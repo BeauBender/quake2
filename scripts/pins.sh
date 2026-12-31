@@ -835,7 +835,7 @@ check_feature_lines() {
 }
 # no_fallback: the renderers' cvars of the scenarios that need no line, a row
 # "<cvars>|<why>" (FIX365)
-no_fallback='gl1_waterwarp gl_polyblend r_clear r_drawworld r_fixsurfsky r_fullbright r_scale8bittextures|a value or a switch of the passes and images the renderer cannot start without
+no_fallback='gl1_waterwarp gl_polyblend r_clear r_drawworld r_fixsurfsky r_fullbright r_scale8bittextures vid_gamma|a value or a switch of the passes and images the renderer cannot start without
 metal_2d_sharp metal_lightmap_filter metal_particle_cap r_hdr_peak|the same: an amount, read where the frame is drawn anyway
 metal_stats r_rt_stats|prints, and draws nothing
 r_retro_filter r_retro_gamma|read by the Retro pass, whose line names the route (feature_lines)
