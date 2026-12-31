@@ -698,8 +698,9 @@ int VidRules_GfxSavedValue(const char *saved, int i, char *out, size_t len);
  * with "Apple A", as an iPhone's and an iPad mini's does, 1 for every other
  * one (TASK412). A measurement takes seconds, so it sees a cool phone,
  * and a phone slows down as it gets warm. It is for what was measured on the
- * device: the speeds of gfx_speeds are not touched by it, for the A17 Pro's
- * is that of a warm phone already.
+ * device, and for the guess where nobody has measured the chip: VidRules_GfxSpeed
+ * gives that as many times slower. The A17 Pro's row in gfx_speeds is not
+ * touched by it, for it is that of a warm phone already.
  * VidRules_GfxGuessed: 1 when VidRules_GfxSpeed has no measured time for gpu.
  * VidRules_GfxTwin: another preset that has preset p's look, -1 for none;
  * looks holds the look of each.

@@ -1623,11 +1623,14 @@ static const vidgfx_look_t gfx_looks[] = {
  * little under the share of it in 0.099.
  *
  * So the A17 Pro's two numbers are those of a warm phone, and VIDGFX_WARM is
- * not put on top of them; nor is it on the guesses.
+ * not put on top of them.
  *
  * The last two are guesses, meant to be cautious: a third of the M6's from
  * family 9 on, and below that as much less as the renderer's own default
  * height has fewer pixels there (rm_fx_default_rows: 720 lines, not 1080).
+ * They know of no heat, so VidRules_GfxSpeed divides them by VIDGFX_WARM on
+ * a phone's chip (TASK412). With gfx_looks' guess in it no look but Stock
+ * holds 30 there, at any size, until "measure speed" has timed one.
  */
 static const struct { const char *name; int family; float speed, traced; } gfx_speeds[] = {
 	{ "Apple M6", 0, 1.0f, 1.0f },
@@ -1694,7 +1697,7 @@ VidRules_GfxSpeed(const char *gpu)
 {
 	const float speed = gfx_speeds[GfxSpeedRow(gpu)].speed;
 
-	return VidRules_GfxGuessed(gpu) ? -speed : speed;
+	return VidRules_GfxGuessed(gpu) ? (float)(-speed / VidRules_GfxWarm(gpu)) : speed;
 }
 
 float

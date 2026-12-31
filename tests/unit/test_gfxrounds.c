@@ -31,7 +31,7 @@ enum { R_FULL, R_34, R_23, R_HALF, E_FULL, E_34, E_23, E_HALF, STOCK, LOOKS };
 #define ALL_RUN ((1u << LOOKS) - 1)
 #define NO_ALL_LIGHT (ALL_RUN & ~0xfu)
 #define UNKNOWN_GPU "9 Apple M99 GPU"	/* no row: a guess */
-#define UNKNOWN_PHONE "9 Apple A99 GPU"	/* the same, but its times count as those of a phone that has become warm (TASK412) */
+#define UNKNOWN_PHONE "9 Apple A99 GPU"	/* the same, but its times and its guess count as a warm phone's (TASK412) */
 
 typedef struct
 {
@@ -923,7 +923,7 @@ TEST(gfxrounds_a_phones_time_counts_as_that_of_a_warm_one)
 }
 
 /* it comes on top of what a time of Ray traced counts, and it is in the half that a time without HDR has to leave. It is not on
-   top of the row of a chip, which is that of a warm phone, nor on a guess */
+   top of the row of a chip, which is that of a warm phone. A guess has it in it */
 TEST(gfxrounds_a_phones_factor_and_the_other_rules)
 {
 	static const struct { int look, hdr; double holds; } rows[] = { { R_HALF, 0, 16.758 }, { E_HALF, 1, 9.803 } };
@@ -944,14 +944,14 @@ TEST(gfxrounds_a_phones_factor_and_the_other_rules)
 		T_EQ_INT(GfxRounds_Look(&in, &none, VIDGFX_QUALITY), E_HALF);
 	}
 	{
-		/* the first look could not be timed, so the guess says what comes next: 33.1 of 33.3 ms */
+		/* the first look could not be timed, so the guess says what comes next: 33.1 of 33.3 ms. By a phone's nothing holds */
 		const gfxtimes_t failed = Given(2442, 1230, (const double[][3]){ { E_HALF, 0, 0 }, { -1 } });
 		gfxrounds_t in = { 2442, 1230, UNKNOWN_GPU, ALL_RUN, 0, VIDGFX_CUSTOM, -1, 3, 30, 1 };
 		int hdr;
 
 		T_EQ_INT(GfxRounds_Next(&in, &failed, &hdr), E_34);
 		in.gpu = UNKNOWN_PHONE;
-		T_EQ_INT(GfxRounds_Next(&in, &failed, &hdr), E_34);
+		T_EQ_INT(GfxRounds_Next(&in, &failed, &hdr), -1);
 	}
 }
 

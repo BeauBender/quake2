@@ -1647,6 +1647,9 @@ TEST(vidrules_gfx_fits_the_measured_gpu)
 		{ GFX_IPAD_GPU, 2752, 2064, { "0 1", "1 0.5", "1 0.75" } },	/* and its whole panel */
 		{ GFX_IPHONE_GPU, 2442, 1230, { "0 1", "0 1", "0 1" } },	/* iPhone 15 Pro Max */
 		{ GFX_IPHONE_GPU, 2202, 1119, { "0 1", "0 1", "1 0.5" } },	/* iPhone 15 Pro */
+		{ "9 Apple A19", 2442, 1230, { "0 1", "0 1", "0 1" } },	/* a phone that nobody measured (TASK412) */
+		{ "8 Apple A16 GPU", 2442, 1230, { "0 1", "0 1", "0 1" } },
+		{ "9 Apple M19", 2442, 1230, { "0 1", "0 1", "1 0.6667" } },	/* which had what this one has */
 	};
 
 	for (int k = 0; k < (int)(sizeof(rows) / sizeof(rows[0])); k++)
@@ -1946,7 +1949,7 @@ TEST(vidrules_gfx_presets_hold_their_rate_on_the_warm_iphone)
 
 /* TASK412: whose times count 1.7 times: those of a chip whose name starts with "Apple A". That is what the one phone lost that was
    timed cool and after twenty minutes, rounded up. A speed that an older version saved was measured cool as well, so it counts as
-   so many times slower, and its text stays as it was measured. The table's own speeds and the guesses are not touched */
+   so many times slower, and its text stays as it was measured. The A17 Pro's own row is not touched */
 TEST(vidrules_gfx_a_phones_chip_counts_as_warm)
 {
 	static const struct { const char *gpu; double warm; } rows[] = {
@@ -1981,12 +1984,49 @@ TEST(vidrules_gfx_a_phones_chip_counts_as_warm)
 			looks[p / VIDGFX_COUNT][p % VIDGFX_COUNT]);
 	}
 	T_CHECK(VidRules_GfxSpeed(GFX_IPHONE_GPU) == 0.099f && VidRules_GfxTraced(GFX_IPHONE_GPU) == 0.7f);
-	T_CHECK(VidRules_GfxSpeed("9 Apple A19") == VidRules_GfxSpeed("9 Apple M19"));
 }
 
 /* the sizes that the fit is held at */
 static const int gfx_sizes[][2] = { { 1, 1 }, { 320, 240 }, { 1280, 720 }, { 1920, 1080 }, { 1098, 2334 }, { 2560, 1440 },
 	{ 3840, 2160 }, { 5120, 2880 }, { 6016, 3384 }, { 7680, 4320 }, { 32767, 32767 } };
+
+/* TASK412: the guess for a phone that nobody measured is 1.7 times slower than that for another chip of its family, and it is
+   still a guess. At each size of the list a preset has the first look whose time by the other chip's guess, 1.7 times, holds the
+   rate. Every other chip has the guess that it had, and one that was measured its row */
+TEST(vidrules_gfx_a_phones_guess_counts_as_warm)
+{
+	static const struct { const char *gpu, *like; } phones[] = { { "9 Apple A19", "9 Apple M19" },
+		{ "10 Apple A19 Pro GPU", "10 Another" }, { "8 Apple A16 GPU", "8 Apple M2" }, { "7 Apple A14 GPU", "7 Another" } };
+	static const struct { const char *gpu; float speed; } others[] = { { "9 Apple M19", -1.0f / 3.0f },
+		{ "9 Not Apple A19", -1.0f / 3.0f }, { "8 Apple M2", -4.0f / 27.0f }, { "", -4.0f / 27.0f },
+		{ GFX_IPHONE_GPU, 0.099f }, { GFX_IPAD_GPU, 0.36f } };
+	enum { SIZES = sizeof(gfx_sizes) / sizeof(gfx_sizes[0]) };
+
+	for (int i = 0; i < (int)(sizeof(phones) / sizeof(phones[0])); i++)
+	{
+		const float like = VidRules_GfxSpeed(phones[i].like);
+
+		T_CHECK(VidRules_GfxGuessed(phones[i].gpu) && VidRules_GfxGuessed(phones[i].like));
+		T_CHECK(VidRules_GfxSpeed(phones[i].gpu) < 0.0f && fabs(VidRules_GfxSpeed(phones[i].gpu) * 1.7 - like) < 1e-6);
+		for (int n = 0; n < SIZES * VIDGFX_COUNT; n++)
+		{
+			const int *size = gfx_sizes[n / VIDGFX_COUNT], p = n % VIDGFX_COUNT;
+			int look = 0;
+
+			while (look < gfx_num_looks() - 1 &&
+				VidRules_GfxTime(look, like, size[0], size[1], p == VIDGFX_QUALITY) * 1.7 > 1000.0 / VidRules_GfxTarget(p))
+			{
+				look++;
+			}
+			T_EQ_INT(gfx_fit(phones[i].gpu, p, size[0], size[1]), look);
+		}
+	}
+	for (int i = 0; i < (int)(sizeof(others) / sizeof(others[0])); i++)
+	{
+		T_CHECK(VidRules_GfxSpeed(others[i].gpu) == others[i].speed);
+		T_EQ_INT(VidRules_GfxGuessed(others[i].gpu), others[i].speed < 0.0f);
+	}
+}
 
 /* FIX536: on a GPU whose speed is a guess no preset has a heavier look than it had by the table of TASK374, which is
    kept here as it was, at any size */
@@ -2022,11 +2062,13 @@ TEST(vidrules_gfx_a_guess_gives_no_heavier_look_than_before)
 }
 
 /* TASK401, TASK404: a GPU that has no row of its own keeps the looks that it had before the M1 Max, the iPad's M4 and the
-   A17 Pro got theirs: a smaller chip of the same family, a Mac's M4 and other chips of a phone or an iPad too. So do the M6
-   and the M1 Max. The index of the look at each size of gfx_sizes, three presets to a size; the last two rows are the two
+   A17 Pro got theirs: a smaller chip of the same family and a Mac's M4 too. So do the M6 and the M1 Max. Only another chip
+   whose name starts with "Apple A" has lighter ones since TASK412, Stock at each size, where from family 9 on it had
+   GFX_FROM_9. The index of the look at each size of gfx_sizes, three presets to a size; the last two rows are the two
    devices' own, to be read beside GFX_FROM_9, which they had */
 #define GFX_FROM_9 "880 880 884 885 886 887 888 888 888 888 888"
 #define GFX_BELOW_9 "888 888 888 888 888 888 888 888 888 888 888"
+#define GFX_PHONE GFX_BELOW_9
 TEST(vidrules_gfx_other_gpus_keep_their_looks)
 {
 	static const struct { const char *gpu, *looks; } rows[] = {
@@ -2035,8 +2077,9 @@ TEST(vidrules_gfx_other_gpus_keep_their_looks)
 		{ "8 Apple M2 Max", GFX_BELOW_9 }, { "7 Apple M1 Ultra", GFX_BELOW_9 }, { "7 Apple M1 Pro", GFX_BELOW_9 },
 		{ "7 Apple M1", GFX_BELOW_9 }, { "7 Apple M1 Max", "000 100 443 544 644 744 885 888 888 888 888" },
 		{ "9 Apple M4", GFX_FROM_9 }, { "9 Apple M4 Pro", GFX_FROM_9 }, { "9 Apple M4 Max", GFX_FROM_9 },
-		{ "9 Apple M3 GPU", GFX_FROM_9 }, { "10 Apple M5 GPU", GFX_FROM_9 }, { "9 Apple A17 Pro", GFX_FROM_9 },
-		{ "9 Apple A18 GPU", GFX_FROM_9 }, { "9 Apple A18 Pro GPU", GFX_FROM_9 }, { "10 Apple A19 Pro GPU", GFX_FROM_9 },
+		{ "9 Apple M3 GPU", GFX_FROM_9 }, { "10 Apple M5 GPU", GFX_FROM_9 }, { "9 Apple A17 Pro", GFX_PHONE },
+		{ "9 Apple A18 GPU", GFX_PHONE }, { "9 Apple A18 Pro GPU", GFX_PHONE }, { "10 Apple A19 Pro GPU", GFX_PHONE },
+		{ "8 Apple A16 GPU", GFX_PHONE },
 		{ GFX_IPAD_GPU, "000 100 443 744 744 864 887 888 888 888 888" }, { GFX_IPHONE_GPU, "410 441 864 887 888 888 888 888 888 888 888" },
 	};
 	enum { SIZES = sizeof(gfx_sizes) / sizeof(gfx_sizes[0]) };

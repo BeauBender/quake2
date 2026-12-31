@@ -1013,8 +1013,24 @@ TEST(optimize_speed_changes_the_preset_in_use)
 	}
 }
 
+/* what the console says of the times on a phone's chip, and how often it has said it */
+#define SPEED_WARM "optimize speed: each of these times counts 1.7 times for the presets, for a phone becomes warm and slower\n"
+
+static int
+SpeedWarmLines(void)
+{
+	int n = 0;
+
+	for (const char *at = t_console(); (at = strstr(at, SPEED_WARM)); at++)
+	{
+		n++;
+	}
+	return n;
+}
+
 /* TASK412: one device under two names. As a phone's chip its times count 1.7 times, so that other looks are timed, and Quality
-   gives up full size, which was read at 21.8 ms, for 3/4 at 18.9. What is saved is what was read */
+   gives up full size, which was read at 21.8 ms, for 3/4 at 18.9. What is saved is what was read, and the console, which has the
+   times as they were read, says once what they count, before it says that the look was too slow */
 TEST(optimize_speed_a_phones_times_count_as_warm)
 {
 	static const struct { const char *gpu; int looks[3], to; } rows[] = {
@@ -1024,8 +1040,14 @@ TEST(optimize_speed_a_phones_times_count_as_warm)
 	{
 		speed_gpu = rows[i].gpu;
 		SpeedWith(VIDGFX_QUALITY, E_FULL, 0);
+		t_console_reset();
 		SpeedGo(0.3f, 8333, TO_THE_END, 0);
 		T_EQ_INT(Optimize_Running(), 0);
+		T_EQ_INT(SpeedWarmLines(), rows[i].to >= 0);
+		if (rows[i].to >= 0)
+		{
+			T_CONSOLE_HAS(SPEED_WARM "optimize speed: Quality has another look now, a lighter one: its own was too slow\n");
+		}
 		T_EQ_INT(plays, 3);
 		T_EQ_INT(SpeedKept().n, 3);
 		for (int r = 0; r < 3; r++)
@@ -1035,6 +1057,17 @@ TEST(optimize_speed_a_phones_times_count_as_warm)
 		}
 		T_EQ_INT(changes, rows[i].to >= 0);
 		T_EQ_INT(change_look, rows[i].to);
+		SpeedRestore();
+	}
+	/* a stop in the first round, which leaves no time, and one after it */
+	for (int over = 0; over < 2; over++)
+	{
+		SpeedWith(VIDGFX_QUALITY, E_FULL, 0);
+		t_console_reset();
+		SpeedGo(0.3f, 8333, 1, over ? BETWEEN : IN_ROUND);
+		Optimize_StopSpeed();
+		T_EQ_INT(SpeedKept().n, over);
+		T_EQ_INT(SpeedWarmLines(), over);
 		SpeedRestore();
 	}
 	speed_gpu = SPEED_GPU;

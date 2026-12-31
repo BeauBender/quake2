@@ -6790,7 +6790,7 @@ TEST(gfxleave_a_servers_size_names_no_twin)
 	Cvar_Get("r_mode", "4", CVAR_ARCHIVE);
 	gs_custom(0);
 	gs_leave();
-	Cvar_Set("r_gpu", "9 Apple A19");
+	Cvar_Set("r_gpu", "9 Apple M19");
 	viddef.width = 1280;
 	viddef.height = 720;
 	gs_restart();
@@ -7051,7 +7051,7 @@ TEST(gfxhdr_the_lines_name_it)
 {
 	gs_custom(0);
 	gs_leave();
-	Cvar_Set("r_gpu", "9 Apple A19");
+	Cvar_Set("r_gpu", "9 Apple M19");
 	gs_headroom("4");
 	M_Menu_Video_f();
 	gs_choose(VIDGFX_QUALITY);
@@ -7085,7 +7085,7 @@ TEST(gfxhdr_the_lines_name_it)
    where the looks differ. Only the preset applied last, or one with no word in the save, goes by Quality's rule */
 TEST(gfxhdr_a_twin_with_hdr_by_hand_is_custom)
 {
-	static const char *const gpus[] = { "9 Apple A19", "0 Nobody's", GS_GPU };
+	static const char *const gpus[] = { "9 Apple M19", "0 Nobody's", GS_GPU };
 	static const char *const headrooms[] = { "4", "1", "-1" };
 
 	for (int n = 0; n < ARRLEN(gpus) * ARRLEN(headrooms) * VIDGFX_QUALITY; n++)
@@ -7155,7 +7155,7 @@ TEST(gfxhdr_a_servers_size_does_not_hide_the_wait)
 	static const struct { int w, h; const char *gpu, *line, *chosen; } at[] = {
 		{ 320, 240, GS_GPU, "aims at 30 fps; GPU speed measured", "aims at 30 frames a second; on leaving" },
 		{ GS_W, GS_H, GS_GPU, "aims at 30 fps; GPU speed measured", "aims at 30 frames a second; on leaving" },
-		{ GS_W, GS_H, "9 Apple A19", "30 fps, as Balanced; speed guessed", "30 fps, Balanced+HDR; on leaving" } };
+		{ GS_W, GS_H, "9 Apple M19", "30 fps, as Balanced; speed guessed", "30 fps, Balanced+HDR; on leaving" } };
 
 	Cvar_Get("r_mode", "4", CVAR_ARCHIVE);
 	for (int n = 0; n < ARRLEN(at); n++)
@@ -8280,7 +8280,7 @@ TEST(vidpage_three_states_and_their_stars)
 TEST(vidpage_a_change_by_hand_names_no_other_preset)
 {
 	static const int sizes[][2] = { { 640, 480 }, { 1280, 720 }, { 1920, 1080 }, { 2560, 1440 }, { 3456, 2234 }, { 5120, 2880 } };
-	static const char *const gpus[] = { "0 Nobody's", "9 Apple A19", GS_GPU };
+	static const char *const gpus[] = { "0 Nobody's", "9 Apple M19", GS_GPU };
 	int twins = 0;
 
 	for (int n = 0; n < (int)ARRLEN(sizes) * (int)ARRLEN(gpus) * VIDGFX_COUNT * VIDGFX_COUNT; n++)
@@ -8339,7 +8339,7 @@ TEST(vidpage_a_change_by_hand_names_no_other_preset)
    and without ray tracing and the scalers, with HDR and without; and leaving does what it said */
 TEST(vidpage_a_waiting_preset_says_that_it_restarts)
 {
-	static const char *const gpus[] = { "0 Nobody's", "9 Apple A19", GS_GPU }, *const modes[] = { "15", "1", "0" };
+	static const char *const gpus[] = { "0 Nobody's", "9 Apple M19", GS_GPU }, *const modes[] = { "15", "1", "0" };
 	int does[2] = { 0, 0 };
 
 	for (int n = 0; n < 3 * 3 * 2 * 2 * VIDGFX_COUNT * 3; n++)
@@ -10932,12 +10932,12 @@ TEST(gfxtimed_a_speed_of_the_version_before)
 
 /* TASK412: 15 ms hold 60 frames a second, but not on a phone once it is warm. There the line of Balanced says that it is the same
    picture as Performance, and one that was picked by the times alone says that Enter fits it again. A speed of an older version
-   counts so too: here at 2560x1440 */
+   counts so too, here at 2560x1440, and so does the guess where nothing was measured, here at 1920x1080 */
 TEST(gfxtimed_a_phones_times_count_as_warm)
 {
-	static const struct { const char *gpu, *opened, *chosen; int look, old[VIDGFX_COUNT]; } rows[] = {
-		{ "9 Apple M19", "60 fps, as Quality; speed measured", "60 fps, as Quality; ", 7, { 7, 4, 4 } },
-		{ "9 Apple A19", "aims at 60 fps; Enter fits it again", "60 fps, as Performance; ", 8, { 8, 7, 4 } } };
+	static const struct { const char *gpu, *opened, *chosen; int look, old[VIDGFX_COUNT], guess[VIDGFX_COUNT]; } rows[] = {
+		{ "9 Apple M19", "60 fps, as Quality; speed measured", "60 fps, as Quality; ", 7, { 7, 4, 4 }, { 8, 8, 5 } },
+		{ "9 Apple A19", "aims at 60 fps; Enter fits it again", "60 fps, as Performance; ", 8, { 8, 7, 4 }, { 8, 8, 8 } } };
 
 	for (int i = 0; i < (int)ARRLEN(rows); i++)
 	{
@@ -10973,6 +10973,15 @@ TEST(gfxtimed_a_phones_times_count_as_warm)
 		{
 			T_EQ_INT(GfxLookFor(p), rows[i].old[p]);
 		}
+		T_EQ_INT(GfxGuess(), 0);
+		Cvar_Set(VIDGFX_SPEED_CVAR, "");
+		viddef.width = 1920;
+		viddef.height = 1080;
+		for (int p = 0; p < VIDGFX_COUNT; p++)
+		{
+			T_EQ_INT(GfxLookFor(p), rows[i].guess[p]);
+		}
+		T_EQ_INT(GfxGuess(), 1);
 		viddef.width = GS_W;
 		viddef.height = GS_H;
 		Cvar_Set("r_gpu", GS_GPU);
