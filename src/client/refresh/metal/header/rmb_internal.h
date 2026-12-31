@@ -51,6 +51,14 @@ id<MTLRenderPipelineState> rmb_present_pipe(void);
 #define RMB_RETRO_QUANT 1   /* the two passes': each pixel quantized once into the scratch target */
 #define RMB_RETRO_BOX   2   /* and the output filter (or, with it off, the pixel) from there into the view */
 #define RMB_RETRO_PIPES 3
+
+/* TASK425: the bloom's pipelines (rmb_bloom_pipe) */
+#define RMB_BLOOM_FIRST 0   /* the bright shares of the frame into the first picture */
+#define RMB_BLOOM_DOWN  1   /* a picture from the one above it */
+#define RMB_BLOOM_UP    2   /* the picture below added into one */
+#define RMB_BLOOM_FETCH 3   /* the halo added to the frame in place, through framebuffer fetch */
+#define RMB_BLOOM_MIX   4   /* the same from a copy of the frame */
+#define RMB_BLOOM_PIPES 5
 id<MTLRenderPipelineState> rmb_retro_pipe(int which);
 id<MTLSamplerState> rmb_sampler(int i);
 id<MTLRenderPipelineState> rmb_pipe3d(int i);

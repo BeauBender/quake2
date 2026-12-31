@@ -352,7 +352,7 @@ model(const unsigned char *in, unsigned char *out, float strength)
 	{
 		for (x = 0; x < MW; x++)
 		{
-			const float b = n ? pic_sample(&lv[0], (x + 0.5f) * lv[0].w / MW, (y + 0.5f) * lv[0].h / MH) : 0.0f;
+			const float b = n ? pic_sample(&lv[0], (x + 0.5f) / MTL_BLOOM_FIRST, (y + 0.5f) / MTL_BLOOM_FIRST) : 0.0f;
 			const float c = mtl_bloom_mix(frame.v[y * MW + x], b * mtl_bloom_weight(0, n) * strength);
 
 			out[y * MW + x] = (unsigned char)mtl_hdr_byte(c);

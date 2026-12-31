@@ -51,6 +51,7 @@
 #include "common/mtl_rate.h"
 #include "common/mtl_retro_math.h"
 #include "common/mtl_hdr_math.h"
+#include "common/mtl_bloom_math.h"
 #include <time.h>
 
 refimport_t ri;
@@ -102,6 +103,7 @@ cvar_t *gl_polyblend;
 cvar_t *r_2d_brightness;
 cvar_t *gl1_waterwarp;
 cvar_t *r_water_ripple;
+static cvar_t *r_bloom;   /* TASK425 */
 cvar_t *r_modulate;
 cvar_t *gl1_minlight;
 cvar_t *gl3_colorlight;
@@ -502,6 +504,7 @@ R_Register(void)
 	r_lockpvs = ri.Cvar_Get("r_lockpvs", "0", 0);
 	gl1_waterwarp = ri.Cvar_Get("gl1_waterwarp", "1.0", CVAR_ARCHIVE);
 	r_water_ripple = ri.Cvar_Get("r_water_ripple", "1", CVAR_ARCHIVE);
+	r_bloom = ri.Cvar_Get("r_bloom", "1", CVAR_ARCHIVE);
 	r_lightlevel = ri.Cvar_Get("r_lightlevel", "0", 0);
 	gl1_overbrightbits = ri.Cvar_Get("gl1_overbrightbits", "0", CVAR_ARCHIVE);
 	r_modulate = ri.Cvar_Get("r_modulate", "1", CVAR_ARCHIVE);
@@ -1637,6 +1640,36 @@ R_WaterRipple(const refdef_t *fd)
 }
 
 /*
+ * r_bloom (TASK425; common/mtl_bloom_math.h, docs/runbook/TASK425.md): in
+ * the looks that have it, what is bright in the view fd just drawn
+ * spreads into a halo, over the view's rectangle at the output size. Its
+ * seat is after the view and its scaling (a MetalFX scaler's output is
+ * what blooms, at the size the player sees), after the ripple under water
+ * (the halo ripples with what casts it) and before the tone map, which so
+ * rolls off the sum, and before the 2D layer, which stays as sharp as it
+ * is drawn. Never for the menu's player model (RDF_NOWORLDMODEL) or under
+ * an effect's development view.
+ */
+static void
+R_Bloom(const refdef_t *fd)
+{
+	const float value = RM_Effect(r_bloom);
+	const int look = mtl_bloom_look(rm_presentation == RM_PRES_ENHANCED, rm_presentation == RM_PRES_RTPRIMARY,
+			rm_presentation == RM_PRES_RETRO, rm_rtfx_wanted());
+	rm_viewport_t vp;
+	int tw = 0, th = 0;
+
+	if (!mtl_bloom_runs(value, look, (fd->rdflags & RDF_NOWORLDMODEL) != 0, rm_rtfx_show_asked()))
+	{
+		return;
+	}
+
+	rmb_target_size(&tw, &th);
+	rm_view_rect(fd->x, fd->y, fd->width, fd->height, vid.width, vid.height, &rm_place, fd->rdflags, th, &vp);
+	rmb_bloom_pass((int)vp.x, (int)vp.y, (int)vp.w, (int)vp.h, mtl_bloom_strength(value));
+}
+
+/*
  * TASK196 (HD3): under r_hdr 1, the tone map over the rectangle of the
  * view fd just drawn, at the Retro pass's seat (R_RetroFinish): after the
  * view and its scaling, before the 2D layer, so the HUD and the console
@@ -1813,6 +1846,8 @@ RI_RenderFrame(refdef_t *fd)
 	{
 		R_WaterRipple(fd);
 	}
+
+	R_Bloom(fd);
 
 	if (rm_presentation == RM_PRES_RETRO)
 	{

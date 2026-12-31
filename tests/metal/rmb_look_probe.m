@@ -26,6 +26,7 @@
 #include "header/rmb.h"
 #include "common/mtl_matrix.h"
 #include "common/mtl_shader_math.h"
+#include "common/mtl_bloom_math.h"
 
 #define SIDE 64
 
@@ -193,6 +194,88 @@ ripple(float time)
 }
 
 /*
+ * r_bloom (TASK425): a square of the grey byte from x and y 28 to 35 on black, with the pass over the rectangle
+ * x 0 to w - 1 at strength (0: no pass). The frame is left in px.
+ */
+static void
+bloom_frame(int byte, int w, float strength)
+{
+	const float grey[4] = { byte / 255.0f, byte / 255.0f, byte / 255.0f, 1 };
+	static const float quad[12] = { -0.125f, -0.125f, 0, 0.125f, -0.125f, 0, 0.125f, 0.125f, 0, -0.125f, 0.125f, 0 };
+
+	begin();
+	rmb_pass_3d(0);
+	CHECK(rmb_draw_color(quad, 4, grey, ident, &view, 0));
+	CHECK(rmb_bloom_pass(0, 0, w, SIDE, strength) == (strength > 0));
+	end();
+}
+
+static void
+bloom(void)
+{
+	static unsigned char before[sizeof(px)];
+	const int dim = 195;   /* the last byte under the knee's foot (tests/metal/rm_bloom_test.c) */
+	int x, y, falls = 1, outside = 1, even = 1;
+
+	/* nothing bright: byte for byte the frame without the pass, at the largest strength too */
+	bloom_frame(dim, SIDE, 0);
+	CHECK((at(32, 32, 0) == dim) && (at(20, 32, 0) == 0));
+	memcpy(before, px, sizeof(px));
+	bloom_frame(dim, SIDE, mtl_bloom_strength(1));
+	CHECK(memcmp(before, px, sizeof(px)) == 0);
+	bloom_frame(dim, SIDE, mtl_bloom_strength(MTL_BLOOM_STRENGTH_MAX));
+	CHECK(memcmp(before, px, sizeof(px)) == 0);
+
+	/* white: a halo beside the square that fades with the distance, the same on every side, and the square itself white */
+	bloom_frame(255, SIDE, mtl_bloom_strength(1));
+	CHECK((at(32, 32, 0) == 255) && (at(32, 32, 1) == 255) && (at(32, 32, 2) == 255));
+	CHECK(at(38, 32, 0) >= 30);
+	CHECK(at(46, 32, 0) >= 4);
+	CHECK(at(46, 32, 0) < at(38, 32, 0));
+
+	for (x = 36; x + 2 < SIDE; x += 2)
+	{
+		falls &= (at(x + 2, 32, 0) <= at(x, 32, 0));
+	}
+
+	for (x = 1; x <= 24; x++)
+	{
+		even &= (abs(at(35 + x, 32, 0) - at(28 - x, 32, 0)) <= 2) && (abs(at(32, 35 + x, 0) - at(32, 28 - x, 0)) <= 2) &&
+			(abs(at(35 + x, 32, 0) - at(32, 35 + x, 0)) <= 2);
+	}
+
+	CHECK(falls);
+	CHECK(even);
+	memcpy(before, px, sizeof(px));
+
+	/* twice the strength: more of it */
+	bloom_frame(255, SIDE, mtl_bloom_strength(2));
+	CHECK(at(40, 32, 0) > before[(32 * SIDE + 40) * 4 + 2]);
+
+	/* the pass over the left half alone (the square is at its right edge): nothing right of x 31 changes */
+	bloom_frame(255, 32, 0);
+	memcpy(before, px, sizeof(px));
+	bloom_frame(255, 32, mtl_bloom_strength(1));
+
+	for (y = 0; y < SIDE; y++)
+	{
+		for (x = 32; x < SIDE; x++)
+		{
+			outside &= (memcmp(&before[(y * SIDE + x) * 4], &px[(y * SIDE + x) * 4], 4) == 0);
+		}
+	}
+
+	CHECK(outside);
+	CHECK((at(27, 32, 0) >= 20) && (at(26, 32, 0) > 0));   /* one picture: a narrow halo */
+
+	/* a rectangle too small for one picture: no pass */
+	begin();
+	rmb_pass_3d(0);
+	CHECK(rmb_bloom_pass(0, 0, 31, SIDE, 1) == 0);
+	end();
+}
+
+/*
  * r_pixel_dlights: a wall in the plane z 0, 256 units wide, that the eye sees from z 100, with a red light of
  * intensity 200 at height z over its middle. gamma as vid_gamma. n 0: no light, the stock pipeline.
  */
@@ -344,6 +427,7 @@ main(int argc, char **argv)
 		wall(1, -20, 1, 40, 1);   /* a light behind the wall */
 		ripple(0);
 		ripple(3.7f);
+		bloom();
 		flat(1, 64);
 		flat(1.5f, 96);
 		flat(10, 255);

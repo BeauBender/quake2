@@ -1738,6 +1738,8 @@ id<MTLRenderPipelineState> rmb_hdr_read_pipe(void);
 id<MTLRenderPipelineState> rmb_tonemap_pipe(void);
 /* r_water_ripple (TASK382), built at its first use */
 id<MTLRenderPipelineState> rmb_ripple_pipe(void);
+/* r_bloom (TASK425): one of RMB_BLOOM_* (rmb_internal.h), built at its first use */
+id<MTLRenderPipelineState> rmb_bloom_pipe(int which);
 #endif
 
 /* Waits (bounded) for the frames on the GPU and releases the layer and the targets. */
@@ -1847,6 +1849,19 @@ int rmb_retro_pass(int x, int y, int w, int h, int board, float expo);
  * untouched, as rmb_retro_pass.
  */
 int rmb_ripple_pass(int x, int y, int w, int h, float time);
+
+/*
+ * r_bloom (TASK425; common/mtl_bloom_math.h): what is bright in the
+ * rectangle of the frame spreads into a halo there, strength
+ * (mtl_bloom_strength) times the look's: the bright shares go into a
+ * pyramid of small pictures (a quarter of the rectangle and down), come
+ * back up added, and the sum is added to the frame in linear light, in
+ * place where the device reads its framebuffer and through a copy
+ * elsewhere. A pixel that gets no light keeps its value. 0, the frame
+ * untouched, as rmb_retro_pass, and for a rectangle too small for one
+ * picture or a strength of 0.
+ */
+int rmb_bloom_pass(int x, int y, int w, int h, float strength);
 
 /*
  * Reads the colour target into bgra (rows top down, w * 4 bytes each,

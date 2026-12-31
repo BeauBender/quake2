@@ -51,6 +51,7 @@
 #include "header/rmb_internal.h"
 #include "common/mtl_ring.h"
 #include "common/mtl_retro_math.h"
+#include "common/mtl_bloom_math.h"
 
 #if !__has_feature(objc_arc)
 #error "rmb_encode.m is written for ARC: compile it with -fobjc-arc"
@@ -569,6 +570,9 @@ rmb_retro_time_done(id<MTLCommandBuffer> cmd, int slot)
 	}];
 }
 
+/* the second texture of rmb_post_pass's draw, at the fragment's texture 1 (TASK425, the bloom's mix through a copy); nil for none */
+static id<MTLTexture> post_tex1;
+
 /*
  * The post-process seat of TASK196's tone map (and, until TASK201, of
  * TASK184's Retro pass, rmb_retro_pass_on below): the
@@ -661,6 +665,12 @@ rmb_post_pass(id<MTLTexture> tgt, __strong id<MTLTexture> *scratch, id<MTLRender
 		[enc setViewport:vp];
 		[enc setScissorRect:sc];
 		[enc setFragmentTexture:*scratch atIndex:0];
+
+		if (post_tex1)
+		{
+			[enc setFragmentTexture:post_tex1 atIndex:1];
+		}
+
 		[enc setFragmentBytes:bytes length:len atIndex:0];
 		[enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
 		[enc endEncoding];
@@ -852,6 +862,221 @@ rmb_ripple_pass(int x, int y, int w, int h, float time)
 	const float r[8] = { x, y, w, h, time };
 
 	return rmb_post_pass(color, &retro_src, rmb_ripple_pipe, x, y, w, h, r, sizeof(r));
+}
+
+/*
+ * TASK425: the bloom's pictures, the largest first, made at the first
+ * pass and again when the view's size changes; bloom_said is the size and
+ * the way of the last pass that was said (one line at the first and when
+ * it changes).
+ */
+static id<MTLTexture> bloom_tex[MTL_BLOOM_LEVELS];
+static int bloom_said[4];
+
+static void
+rmb_bloom_release(void)
+{
+	int l;
+
+	for (l = 0; l < MTL_BLOOM_LEVELS; l++)
+	{
+		rmb_set_texture(&bloom_tex[l], nil);
+	}
+
+	memset(bloom_said, 0, sizeof(bloom_said));
+}
+
+/* one pass of pso over the whole of the picture to (cleared first unless load), reading from, with b at the fragment's buffer 0 */
+static int
+rmb_bloom_draw(id<MTLRenderPipelineState> pso, id<MTLTexture> to, id<MTLTexture> from, int load, const float *b)
+{
+	MTLRenderPassDescriptor *rp = [MTLRenderPassDescriptor renderPassDescriptor];
+	id<MTLRenderCommandEncoder> enc;
+
+	rp.colorAttachments[0].texture = to;
+	rp.colorAttachments[0].loadAction = load ? MTLLoadActionLoad : MTLLoadActionDontCare;
+	rp.colorAttachments[0].storeAction = MTLStoreActionStore;
+	enc = [frame_cmd renderCommandEncoderWithDescriptor:rp];
+
+	if (!enc)
+	{
+		return 0;
+	}
+
+	[enc setRenderPipelineState:pso];
+	[enc setFragmentTexture:from atIndex:0];
+	[enc setFragmentBytes:b length:8 * sizeof(float) atIndex:0];
+	[enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
+	[enc endEncoding];
+	return 1;
+}
+
+static id<MTLRenderPipelineState>
+rmb_bloom_mix_pipe(void)
+{
+	return rmb_bloom_pipe(RMB_BLOOM_MIX);
+}
+
+int
+rmb_bloom_pass(int x, int y, int w, int h, float strength)
+{
+	id<MTLRenderPipelineState> first, down, up, fetch;
+	float b[8] = { 0 };
+	int tw, th, n, l, ok = 1;
+
+	if (!frame_open || frame_skipped || !frame_cmd || !color || !(strength > 0.0f))
+	{
+		return 0;
+	}
+
+	tw = (int)color.width;
+	th = (int)color.height;
+
+	/* clipped to the target */
+	if (x < 0)
+	{
+		w += x;
+		x = 0;
+	}
+
+	if (y < 0)
+	{
+		h += y;
+		y = 0;
+	}
+
+	w = (x + w > tw) ? tw - x : w;
+	h = (y + h > th) ? th - y : h;
+	n = mtl_bloom_levels(w, h);
+
+	if (n <= 0)
+	{
+		return 0;
+	}
+
+	first = rmb_bloom_pipe(RMB_BLOOM_FIRST);
+	down = rmb_bloom_pipe(RMB_BLOOM_DOWN);
+	up = rmb_bloom_pipe(RMB_BLOOM_UP);
+	fetch = rmb_bloom_pipe(RMB_BLOOM_FETCH);
+
+	if (!first || !down || !up || (!fetch && !rmb_bloom_mix_pipe()))
+	{
+		return 0;
+	}
+
+	@autoreleasepool
+	{
+		for (l = 0; l < MTL_BLOOM_LEVELS; l++)
+		{
+			const int lw = mtl_bloom_side(w, l), lh = mtl_bloom_side(h, l);
+
+			if (l >= n)
+			{
+				rmb_set_texture(&bloom_tex[l], nil);
+			}
+			else if (!bloom_tex[l] || ((int)bloom_tex[l].width != lw) || ((int)bloom_tex[l].height != lh))
+			{
+				rmb_set_texture(&bloom_tex[l], rmb_new_target(MTLPixelFormatRG11B10Float, lw, lh,
+						MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead));
+
+				if (!bloom_tex[l])
+				{
+					return 0;
+				}
+			}
+		}
+
+		rmb_end_encoder();
+
+		/* the bright shares of the view, then each picture from the one above it */
+		b[0] = (float)x;
+		b[1] = (float)y;
+		b[2] = (float)w;
+		b[3] = (float)h;
+		ok = rmb_bloom_draw(first, bloom_tex[0], color, 0, b);
+
+		for (l = 1; ok && (l < n); l++)
+		{
+			b[0] = b[1] = 0.0f;
+			b[2] = (float)bloom_tex[l].width;
+			b[3] = (float)bloom_tex[l].height;
+			ok = rmb_bloom_draw(down, bloom_tex[l], bloom_tex[l - 1], 0, b);
+		}
+
+		/* back up, the smallest first, each added into the one above it */
+		for (l = n - 2; ok && (l >= 0); l--)
+		{
+			b[2] = (float)bloom_tex[l].width;
+			b[3] = (float)bloom_tex[l].height;
+			b[4] = mtl_bloom_step(l, n);
+			ok = rmb_bloom_draw(up, bloom_tex[l], bloom_tex[l + 1], 1, b);
+		}
+
+		if (!ok)
+		{
+			return 0;   /* the frame itself is not written yet */
+		}
+
+		b[0] = (float)x;
+		b[1] = (float)y;
+		b[2] = (float)w;
+		b[3] = (float)h;
+		b[4] = strength * mtl_bloom_weight(0, n);
+
+		if (fetch)
+		{
+			MTLRenderPassDescriptor *rp = [MTLRenderPassDescriptor renderPassDescriptor];
+			id<MTLRenderCommandEncoder> enc;
+			MTLViewport vp = { (double)x, (double)y, (double)w, (double)h, 0.0, 1.0 };
+			MTLScissorRect sc = { (NSUInteger)x, (NSUInteger)y, (NSUInteger)w, (NSUInteger)h };
+
+			rp.colorAttachments[0].texture = color;
+			rp.colorAttachments[0].loadAction = MTLLoadActionLoad;
+			rp.colorAttachments[0].storeAction = MTLStoreActionStore;
+			enc = [frame_cmd renderCommandEncoderWithDescriptor:rp];
+
+			if (!enc)
+			{
+				return 0;
+			}
+
+			if (!rmb_fmt_bind(enc, fetch))
+			{
+				[enc endEncoding];
+				return 0;
+			}
+
+			[enc setViewport:vp];
+			[enc setScissorRect:sc];
+			[enc setFragmentTexture:bloom_tex[0] atIndex:1];
+			[enc setFragmentBytes:b length:sizeof(b) atIndex:0];
+			[enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
+			[enc endEncoding];
+		}
+		else
+		{
+			post_tex1 = bloom_tex[0];
+			ok = rmb_post_pass(color, &retro_src, rmb_bloom_mix_pipe, x, y, w, h, b, sizeof(b));
+			post_tex1 = nil;
+
+			if (!ok)
+			{
+				return 0;
+			}
+		}
+	}
+
+	if ((bloom_said[0] != w) || (bloom_said[1] != h) || (bloom_said[2] != n) || (bloom_said[3] != (fetch ? 1 : 2)))
+	{
+		bloom_said[0] = w;
+		bloom_said[1] = h;
+		bloom_said[2] = n;
+		bloom_said[3] = fetch ? 1 : 2;
+		fprintf(stderr, "ref_metal: bloom: %d pictures from %dx%d down, %u bytes, the frame %s\n", n,
+				mtl_bloom_side(w, 0), mtl_bloom_side(h, 0), mtl_bloom_bytes(w, h), fetch ? "in place" : "through a copy");
+	}
+
+	return 1;
 }
 
 /* the peak in force under r_hdr 1 (TASK196, HD3), set each frame by rmb_hdr_peak_set: the tone map's and the present's */
@@ -1552,6 +1777,7 @@ rmb_encode_release(void)
 		rmb_set_texture(&retro_src, nil);
 		rmb_set_texture(&retro_view_src, nil);
 		rmb_set_texture(&hdr_read, nil);
+		rmb_bloom_release();
 		rmb_keep_drop();
 
 		/* MTL_RETRO_TIME's, asked again on the next device */
