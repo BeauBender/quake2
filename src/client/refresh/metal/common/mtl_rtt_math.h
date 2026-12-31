@@ -56,8 +56,8 @@
  * outside [0, 1] is bad) test the float's bit pattern as an integer, not
  * with a float compare. They were written while the Metal shaders were
  * built with fast math, under which a float compare may be folded as if no
- * NaN came (the compiler emits "fcmp fast" with nnan). Fast math is off
- * since TASK261 (METAL_FAST_MATH in the Makefile), so a new guard is a
+ * NaN came (the compiler emits "fcmp fast" with nnan). Since TASK261 the
+ * shaders' math keeps NaNs (METAL_FAST_MATH in the Makefile), so a new guard is a
  * plain float compare: the one that a NaN fails, d < 1.0f and not
  * !(d >= 1.0f). The host tests hold that for the guards of the headers;
  * no check holds it in a .metal file.
