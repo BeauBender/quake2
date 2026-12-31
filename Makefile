@@ -120,7 +120,8 @@ METAL_SHADERS:=yes
 # macOS only, ref_metal.metallib. The Metal compiler's math mode for the
 # ref_metal shaders (xcrun metal -fmetal-math-mode), for every platform:
 # "relaxed", the default here, keeps the fast optimizations that preserve
-# NaNs and infinities, so a guard written so that a NaN fails means it; "no"
+# NaNs and infinities, so a compare of a value that a NaN fails means it (a
+# guard made with arithmetic, x - x == 0, does not: it is folded); "no"
 # is safe, no unsafe optimizations at all, and up to a sixth slower with
 # every effect at the full size of a 5K display; "yes" is the compiler's own
 # default, fast, which assumes no NaN and no infinity. Changing it rebuilds
