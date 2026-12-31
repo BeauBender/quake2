@@ -88,6 +88,83 @@ mtl_rtd_counted(float n)
 	return (u >= MTL_RTD_BITS_FULL) && (u < MTL_RTD_BITS_NONE);
 }
 
+/*
+ * TASK420: the tiles of the denoiser. The accumulation ORs, for each tile
+ * of MTL_RTD_TILE x MTL_RTD_TILE pixels, the bits of its pixels
+ * (mtl_rtd_tile_bits) into one word; the denoiser reads the words. A
+ * pixel with no sample (n below 1) has weight 0 in every filter
+ * (mtl_rtd_weight) and is not filtered itself, so it has no bit. Of the
+ * others: NOT0, its value is not +0; NOT1, it is not 1; WORK, the filter
+ * runs on it (mtl_rtd_counted). The values are compared as patterns, so
+ * -0 and a NaN are neither 0 nor 1.
+ */
+#define MTL_RTD_TILE 8u
+#define MTL_RTD_TILE_NOT0 1u
+#define MTL_RTD_TILE_NOT1 2u
+#define MTL_RTD_TILE_WORK 4u
+
+static inline unsigned
+mtl_rtd_tile_bits(float v, float n)
+{
+	const unsigned u = MTL_RTT_BITS(v);
+	unsigned b = 0u;
+
+	if (!mtl_rtt_atleast1(n))
+	{
+		return 0u;
+	}
+
+	if (u != 0u)
+	{
+		b |= MTL_RTD_TILE_NOT0;
+	}
+
+	if (u != MTL_RTT_BITS_1)
+	{
+		b |= MTL_RTD_TILE_NOT1;
+	}
+
+	if (mtl_rtd_counted(n))
+	{
+		b |= MTL_RTD_TILE_WORK;
+	}
+
+	return b;
+}
+
+/* the tiles across w pixels; the word of pixel (x, y)'s tile in a picture w wide */
+static inline unsigned
+mtl_rtd_tile_across(unsigned w)
+{
+	return (w + MTL_RTD_TILE - 1u) / MTL_RTD_TILE;
+}
+
+static inline unsigned
+mtl_rtd_tile_at(unsigned x, unsigned y, unsigned w)
+{
+	return (y / MTL_RTD_TILE) * mtl_rtd_tile_across(w) + x / MTL_RTD_TILE;
+}
+
+/* 1 when no pixel of a tile with the word own is filtered: the denoiser writes nothing in it */
+static inline int
+mtl_rtd_tile_idle(unsigned own)
+{
+	return (own & MTL_RTD_TILE_WORK) == 0u;
+}
+
+/*
+ * 1 when the filter of a pixel returns the pixel's own value, by the
+ * words u of the tiles its taps lie in, ORed: every sample there is +0,
+ * or every one is 1. Then each weighted tap adds w x v, the mean is 0 / wsum = 0 or
+ * wsum / wsum = 1, and mtl_rtd_result gives v + s x (v - v) = v, to the
+ * bit (tests/unit: the rule against the filter).
+ */
+static inline int
+mtl_rtd_tile_same(unsigned u)
+{
+	return (u & (MTL_RTD_TILE_NOT0 | MTL_RTD_TILE_NOT1)) != (MTL_RTD_TILE_NOT0 | MTL_RTD_TILE_NOT1);
+}
+
 /* the blur's strength for a pixel of n samples: 1 at 1, 0 from 16, linear between; 0 when no sample or not finite */
 static inline float
 mtl_rtd_strength(float n)

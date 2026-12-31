@@ -597,9 +597,128 @@ test_history_weight(void)
 	CHECK(bad == 0);
 }
 
+/* the pattern of f, for a compare to the bit */
+static unsigned
+tile_pat(float f)
+{
+	unsigned u;
+
+	memcpy(&u, &f, sizeof(u));
+	return u;
+}
+
+/*
+ * TASK420: the tiles' rule against the filter. An image whose samples are
+ * all +0, or all 1, with every count, distance, normal and material the
+ * weights know: the union of the pixels' bits says "same", and the blur
+ * of every pixel is the pixel's own value to the bit, whatever the
+ * weights. One sample of another value, and the union no longer says so.
+ */
+static void
+test_tiles(void)
+{
+	static const float vals[2] = { 0.0f, 1.0f };
+	static const float counts[6] = { 0.0f, 1.0f, 2.0f, 7.5f, 15.0f, 16.0f };
+	int k, x, y, wrong = 0, said = 0;
+
+	/* the bits: none without a sample; NOT0 and NOT1 by the pattern; WORK from 1 up to, not at, 16 */
+	CHECK(mtl_rtd_tile_bits(0.5f, 0.0f) == 0u);
+	CHECK(mtl_rtd_tile_bits(0.5f, 0.99f) == 0u);
+	CHECK(mtl_rtd_tile_bits(0.5f, NAN) == 0u);
+	CHECK(mtl_rtd_tile_bits(0.0f, 1.0f) == (MTL_RTD_TILE_NOT1 | MTL_RTD_TILE_WORK));
+	CHECK(mtl_rtd_tile_bits(1.0f, 1.0f) == (MTL_RTD_TILE_NOT0 | MTL_RTD_TILE_WORK));
+	CHECK(mtl_rtd_tile_bits(1.0f, 15.5f) == (MTL_RTD_TILE_NOT0 | MTL_RTD_TILE_WORK));
+	CHECK(mtl_rtd_tile_bits(1.0f, 16.0f) == MTL_RTD_TILE_NOT0);
+	CHECK(mtl_rtd_tile_bits(0.0f, 255.0f) == MTL_RTD_TILE_NOT1);
+	CHECK(mtl_rtd_tile_bits(0.5f, 3.0f) == (MTL_RTD_TILE_NOT0 | MTL_RTD_TILE_NOT1 | MTL_RTD_TILE_WORK));
+	CHECK(mtl_rtd_tile_bits(-0.0f, 3.0f) == (MTL_RTD_TILE_NOT0 | MTL_RTD_TILE_NOT1 | MTL_RTD_TILE_WORK));
+	CHECK(mtl_rtd_tile_bits(NAN, 3.0f) == (MTL_RTD_TILE_NOT0 | MTL_RTD_TILE_NOT1 | MTL_RTD_TILE_WORK));
+	CHECK(mtl_rtd_tile_bits(0.99999994f, 20.0f) == (MTL_RTD_TILE_NOT0 | MTL_RTD_TILE_NOT1));
+
+	CHECK(mtl_rtd_tile_idle(0u));
+	CHECK(mtl_rtd_tile_idle(MTL_RTD_TILE_NOT0 | MTL_RTD_TILE_NOT1));
+	CHECK(!mtl_rtd_tile_idle(MTL_RTD_TILE_WORK));
+	CHECK(mtl_rtd_tile_same(0u));
+	CHECK(mtl_rtd_tile_same(MTL_RTD_TILE_NOT0 | MTL_RTD_TILE_WORK));
+	CHECK(mtl_rtd_tile_same(MTL_RTD_TILE_NOT1 | MTL_RTD_TILE_WORK));
+	CHECK(!mtl_rtd_tile_same(MTL_RTD_TILE_NOT0 | MTL_RTD_TILE_NOT1));
+	CHECK(!mtl_rtd_tile_same(MTL_RTD_TILE_NOT0 | MTL_RTD_TILE_NOT1 | MTL_RTD_TILE_WORK));
+
+	/* the words: 8 x 8 pixels each, a ragged last column and row included */
+	CHECK(mtl_rtd_tile_across(5120u) == 640u);
+	CHECK(mtl_rtd_tile_across(5121u) == 641u);
+	CHECK(mtl_rtd_tile_across(1u) == 1u);
+	CHECK(mtl_rtd_tile_at(0u, 0u, 5120u) == 0u);
+	CHECK(mtl_rtd_tile_at(7u, 7u, 5120u) == 0u);
+	CHECK(mtl_rtd_tile_at(8u, 7u, 5120u) == 1u);
+	CHECK(mtl_rtd_tile_at(7u, 8u, 5120u) == 640u);
+	CHECK(mtl_rtd_tile_at(5119u, 2879u, 5120u) == 640u * 360u - 1u);
+	CHECK(mtl_rtd_tile_at(16u, 8u, 17u) == 3u + 2u);
+
+	for (k = 0; k < 2; k++)
+	{
+		unsigned u = 0u;
+
+		/* every weight the rule has: counts on both sides of 1 and 16, a depth ramp, two normals, two materials */
+		img_fill(vals[k], 100.0f, 1, 1.0f);
+
+		for (y = 0; y < H; y++)
+		{
+			for (x = 0; x < W; x++)
+			{
+				img[y][x].n = counts[(x + 2 * y) % 6];
+				img[y][x].d = 100.0f + 0.37f * (float)x + 0.91f * (float)y;
+				img[y][x].m = ((x == 4) && (y > 3)) ? 2u : 1u;
+
+				if ((x + y) % 5 == 0)
+				{
+					img[y][x].nrm = mtl_rtao_v3(0.1f, 0.0f, 0.99498743f);
+				}
+
+				/* a pixel without a sample holds anything: it has no bit and no weight */
+				if (!(img[y][x].n >= 1.0f))
+				{
+					img[y][x].v = 0.3f + 0.01f * (float)x;
+				}
+
+				u |= mtl_rtd_tile_bits(img[y][x].v, img[y][x].n);
+			}
+		}
+
+		CHECK(mtl_rtd_tile_same(u));
+		CHECK(!mtl_rtd_tile_idle(u));
+
+		for (y = 0; y < H; y++)
+		{
+			for (x = 0; x < W; x++)
+			{
+				if (img[y][x].n >= 1.0f)
+				{
+					said++;
+					wrong += tile_pat(img_blur(x, y)) != tile_pat(vals[k]);
+				}
+			}
+		}
+
+		/* one sample of another value: the union says so, and the filter moves a neighbour */
+		img[3][4].v = 0.5f;
+		img[3][4].n = 2.0f;
+		u |= mtl_rtd_tile_bits(img[3][4].v, img[3][4].n);
+		CHECK(!mtl_rtd_tile_same(u));
+		img[3][3].n = 2.0f;
+		img[3][3].v = vals[k];
+		CHECK(tile_pat(img_blur(3, 3)) != tile_pat(vals[k]));
+	}
+
+	printf("tiles: %d filtered pixels of equal samples, %d not their own value\n", said, wrong);
+	CHECK(said > 80);
+	CHECK(wrong == 0);
+}
+
 int
 main(void)
 {
+	test_tiles();
 	test_history_weight();
 	test_strength();
 	test_tap();

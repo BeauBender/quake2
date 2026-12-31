@@ -56,6 +56,7 @@ using namespace metal::raytracing;
 #include "common/mtl_rtp_math.h"   /* FIX219: the G-buffer depth and normal tests (mtl_rtp_below1, mtl_rtp_above_half) */
 #include "common/mtl_rtsun_math.h"
 #include "common/mtl_rtt_math.h"
+#include "common/mtl_rtd_math.h"   /* TASK420: the denoiser's tiles (mtl_rtd_tile_bits) */
 
 /* rm_rtsun.h's rm_rtsun_view_t */
 struct rm_rtsun_view
@@ -306,6 +307,31 @@ rm_rtsun_trace(depth2d<float, access::read> depth [[texture(0)]],
  * traced (at or above the floor, facing away), so it is not read there.
  * The sun reaches no dynamic light, so its light set is 0 on both sides.
  */
+/*
+ * TASK420: a pixel's bits into its tile's word (mtl_rtd_tile_bits), one
+ * atomic per SIMD group for the lanes in the first lane's tile, and one
+ * for each lane of another tile.
+ */
+static void
+rm_rtsun_tile_or(uint bits, uint2 px, uint w, device atomic_uint *tiles)
+{
+	const uint t = mtl_rtd_tile_at(px.x, px.y, w);
+	const bool with_first = (t == simd_broadcast_first(t));
+	const uint u = simd_or(with_first ? bits : 0u);
+
+	if (simd_is_first())
+	{
+		if (u != 0u)
+		{
+			atomic_fetch_or_explicit(&tiles[t], u, memory_order_relaxed);
+		}
+	}
+	else if (!with_first && (bits != 0u))
+	{
+		atomic_fetch_or_explicit(&tiles[t], bits, memory_order_relaxed);
+	}
+}
+
 kernel void
 rm_rtsun_temporal(depth2d<float, access::read> depth [[texture(0)]],
 		texture2d<float, access::read> normal [[texture(1)]],
@@ -318,6 +344,7 @@ rm_rtsun_temporal(depth2d<float, access::read> depth [[texture(0)]],
 		texture2d<float, access::write> hist_out [[texture(9)]],
 		constant rm_rtsun_view &v [[buffer(0)]],
 		constant mtl_rtt_view_t &t [[buffer(9)]],
+		device atomic_uint *tiles [[buffer(11)]],
 		uint2 px [[thread_position_in_grid]])
 {
 	const uint w = hist_out.get_width(), hh = hist_out.get_height();
@@ -347,7 +374,10 @@ rm_rtsun_temporal(depth2d<float, access::read> depth [[texture(0)]],
 			const uint rej = mtl_rtt_reject(t.reset, r.ok, dist, h.y, t.move, m, hm, 0u, 0u, h.w);
 			const float acc = mtl_rtt_blend(rej, a, h.x, h.w, t.alpha);
 
-			hist_out.write(float4(acc, dist, (float)m, traced ? mtl_rtt_count(rej, h.w) : 0.0f), px);
+			const float cnt = traced ? mtl_rtt_count(rej, h.w) : 0.0f;
+
+			hist_out.write(float4(acc, dist, (float)m, cnt), px);
+			rm_rtsun_tile_or(mtl_rtd_tile_bits(acc, cnt), px, w, tiles);
 
 			if (traced)
 			{
