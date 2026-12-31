@@ -114,6 +114,110 @@ img_blur(int x, int y)
 	return mtl_rtd_result(a, c->v, c->n);
 }
 
+/*
+ * TASK417: the AO's value at the traced size as rm_rtao_denoise_lo gives
+ * it to the upsample, for the reach radius the back end hands it: the
+ * blur over that reach on a traced pixel of the world with a count that
+ * leaves a strength, the history's own value on any other. m holds what
+ * the history holds there, a surface: the material in the low 8 bits and
+ * the stored normal above (mtl_rtup_surface, which tests/metal/rm_rtup_test.c
+ * holds to that; this test's tree has neither that header nor the
+ * G-buffer's, so the world's id is written out).
+ */
+#define LO_WORLD 1u     /* MTL_GB_MAT_WORLD */
+#define LO_SURFACE(m, a, b, c) ((m) | ((unsigned)(a) << 8) | ((unsigned)(b) << 13) | ((unsigned)(c) << 18))
+
+static float
+img_lo(int x, int y, unsigned radius)
+{
+	const px_t *c = &img[y][x];
+	const int rad = (radius < (unsigned)MTL_RTD_RADIUS) ? (int)radius : MTL_RTD_RADIUS;
+	mtl_rtd_acc_t a = mtl_rtd_acc();
+	int dx, dy;
+
+	if (((c->m & 255u) != LO_WORLD) || !mtl_rtd_counted(c->n))
+	{
+		return c->v;
+	}
+
+	for (dy = -rad; dy <= rad; dy++)
+	{
+		for (dx = -rad; dx <= rad; dx++)
+		{
+			const int sx = x + dx, sy = y + dy;
+			const px_t *s;
+
+			if ((sx < 0) || (sy < 0) || (sx >= W) || (sy >= H))
+			{
+				continue;
+			}
+
+			s = &img[sy][sx];
+			a = mtl_rtd_add(a, mtl_rtd_weight(dx, dy, c->d, s->d, c->nrm, s->nrm, c->m, s->m, s->n), s->v);
+		}
+	}
+
+	return mtl_rtd_result(a, c->v, c->n);
+}
+
+/*
+ * TASK417, rm_rtao_denoise_lo's rule (img_lo). At reach 1 a sample two
+ * traced pixels away does not count, at reach 2 it does, and a reach
+ * above the filter's own is the filter's; equal samples give their value
+ * to the bit; a traced pixel that is not of the world, or whose count
+ * leaves no strength, keeps the history's value; two surfaces of one
+ * material (a wall and the side of its recess) do not blur into each
+ * other, and the world's test reads the material out of the surface.
+ */
+static void
+test_lo(void)
+{
+	const unsigned wall = LO_SURFACE(LO_WORLD, 16, 16, 31), side = LO_SURFACE(LO_WORLD, 31, 16, 16);
+	int x, y;
+
+	CHECK(wall != side);
+	CHECK(((wall & 255u) == LO_WORLD) && ((side & 255u) == LO_WORLD));
+
+	img_fill(0.75f, 100.0f, wall, 1.0f);
+
+	for (y = 0; y < H; y++)
+	{
+		for (x = 0; x < W; x++)
+		{
+			CHECK(img_lo(x, y, 1u) == 0.75f);
+		}
+	}
+
+	/* one dark sample two to the right of the middle */
+	img[3][6].v = 0.0f;
+	CHECK(img_lo(4, 3, 1u) == 0.75f);
+	CHECK(img_lo(4, 3, 2u) < 0.75f);
+	CHECK(img_lo(4, 3, 9u) == img_lo(4, 3, 2u));
+	CHECK(img_lo(4, 3, 0u) == 0.75f);
+	CHECK(img_lo(5, 3, 1u) < 0.75f);
+
+	/* next to the middle, on the recess's side: the same material and distance, another surface */
+	img_fill(0.75f, 100.0f, wall, 1.0f);
+	img[3][5].v = 0.0f;
+	CHECK(img_lo(4, 3, 1u) < 0.75f);
+	img[3][5].m = side;
+	CHECK(img_lo(4, 3, 1u) == 0.75f);
+	CHECK(img_lo(5, 3, 1u) == 0.0f);
+
+	/* a traced pixel of a model, and one with 16 samples, keep their own among dark neighbours */
+	img_fill(0.0f, 100.0f, wall, 1.0f);
+	img[3][4].v = 0.5f;
+	CHECK(img_lo(4, 3, 1u) < 0.5f);
+	img[3][4].n = 16.0f;
+	CHECK(img_lo(4, 3, 1u) == 0.5f);
+	img[3][4].n = 1.0f;
+	img[3][4].m = LO_SURFACE(LO_WORLD + 1u, 16, 16, 31);
+	CHECK(img_lo(4, 3, 1u) == 0.5f);
+	img[3][4].m = wall;
+	img[3][4].n = 0.0f;
+	CHECK(img_lo(4, 3, 1u) == 0.5f);
+}
+
 static void
 test_strength(void)
 {
@@ -608,6 +712,7 @@ main(void)
 	test_weight();
 	test_acc();
 	test_blur();
+	test_lo();
 	test_rtap();
 	test_rweight();
 	test_rblur();

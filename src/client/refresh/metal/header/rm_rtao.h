@@ -173,7 +173,8 @@ typedef struct
 	 * TASK246 slice 2: RT7's rejections (rm_rtao_temporal), counted only
 	 * under r_rt_stats 2 on a view that accumulated (rmb_rtt_count_on):
 	 * the pixels whose history mtl_rtt_reject threw away, of the pixels it
-	 * judged (the render size). Printed at the end of the line when counted.
+	 * judged (the render size, below scale 1 the traced size, TASK417).
+	 * Printed at the end of the line when counted.
 	 */
 	int counted;
 	unsigned long rejected;
@@ -208,16 +209,19 @@ void rmb_rtao_set_view(const rm_rtao_view_t *v);
 
 /*
  * RT7 (TASK59 slice 1): the next traced view accumulates its AO with t
- * (copied), at the render size w x h; its pipeline and the two histories
- * are made at the first such view. NULL, or t's alpha 0, releases the
- * histories and accumulates nothing. 1 when the view accumulates.
+ * (copied), at the size w x h, the render size or below scale 1 the
+ * traced one (TASK417; after rmb_rtao_set_view, whose divisor says which);
+ * its pipeline and the two histories are made at the first such view.
+ * NULL, or t's alpha 0, releases the histories and accumulates nothing. 1
+ * when the view accumulates.
  */
 int rmb_rtao_temporal(const rm_rtt_view_t *t, unsigned long w, unsigned long h);
 
 /*
  * TASK61 slice 2: 1 when the view rmb_rtao_temporal just set accumulates
- * and its denoiser's pipeline is made (the denoiser then runs on the
- * accumulated AO), else 0.
+ * and its denoiser is made (the denoiser then runs on the accumulated AO),
+ * else 0. TASK417: below scale 1 that is the traced size's, its pipeline
+ * and the texture it writes.
  */
 int rmb_rtao_denoises(void);
 
