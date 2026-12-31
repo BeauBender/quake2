@@ -443,7 +443,8 @@ static float sun_sky_axes[3][3];            /* two unit axes across the directio
 static byte sun_sky_mark[MAX_MAP_LEAFS];    /* a leaf's marks */
 static int sun_sky_list[MAX_MAP_LEAFS];     /* the marked leaves that have a cluster */
 static int sun_sky_nlist;
-static byte sun_sky_sees[MAX_MAP_LEAFS];    /* a leaf: 0 not asked yet, 1 it cannot see the sky, 2 it may */
+static float sun_sky_span[MAX_MAP_LEAFS][6];    /* their boxes' spans on the three axes: least and greatest, an axis a pair */
+static byte sun_sky_sees[MAX_MAP_LEAFS];    /* a leaf, for the direction of sun_sky_axes: 1 it cannot see the sky, 2 it may */
 
 static void
 RM_RTSun_SkyBuild(const model_t *m)
@@ -534,6 +535,12 @@ RM_RTSun_SkyBuild(const model_t *m)
 		}
 	}
 
+	/* every leaf is asked once a direction, against every listed one: within the same bound */
+	if ((double)sun_sky_nlist * (double)m->numleafs > SUN_SKY_WORK)
+	{
+		return;
+	}
+
 	sun_sky_have = 1;
 }
 
@@ -554,11 +561,10 @@ RM_RTSun_SkySpan(const mleaf_t *l, const float *a, float *lo, float *hi)
 	*hi = c + r;
 }
 
-/* leaf i of m (n clusters) may see the sky: asked once a map and direction (Mod_ClusterPVS's row is its own, so the caller holds no other) */
-static int
-RM_RTSun_SkySees(const model_t *m, int i, int n)
+/* leaf i of m may see the sky: 2, else 1 (Mod_ClusterPVS's row is its own, so the caller holds no other) */
+static byte
+RM_RTSun_SkyAsk(const model_t *m, int i)
 {
-	if (!sun_sky_sees[i])
 	{
 		const mleaf_t *l = &m->leafs[i];
 		const byte *vis = Mod_ClusterPVS(l->cluster, m);
@@ -573,7 +579,7 @@ RM_RTSun_SkySees(const model_t *m, int i, int n)
 		for (j = 0; (j < sun_sky_nlist) && !y; j++)
 		{
 			const mleaf_t *f = &m->leafs[sun_sky_list[j]];
-			float flo, fhi;
+			const float *fs = sun_sky_span[j];
 
 			if ((f->cluster != l->cluster) && !(vis[f->cluster >> 3] & (1 << (f->cluster & 7))))
 			{
@@ -581,21 +587,12 @@ RM_RTSun_SkySees(const model_t *m, int i, int n)
 			}
 
 			/* in the sweep: at least as far toward the sun, and over the leaf on both axes across */
-			RM_RTSun_SkySpan(f, sun_sky_axes[2], &flo, &fhi);
-			y = (fhi + SUN_SKY_ROOM >= lo[2]);
-
-			for (k = 0; (k < 2) && y; k++)
-			{
-				RM_RTSun_SkySpan(f, sun_sky_axes[k], &flo, &fhi);
-				y = (flo - SUN_SKY_ROOM <= hi[k]) && (lo[k] - SUN_SKY_ROOM <= fhi);
-			}
+			y = (fs[5] + SUN_SKY_ROOM >= lo[2]) && (fs[0] - SUN_SKY_ROOM <= hi[0]) && (lo[0] - SUN_SKY_ROOM <= fs[1]) &&
+				(fs[2] - SUN_SKY_ROOM <= hi[1]) && (lo[1] - SUN_SKY_ROOM <= fs[3]);
 		}
 
-		(void)n;
-		sun_sky_sees[i] = (byte)(y ? 2 : 1);
+		return (byte)(y ? 2 : 1);
 	}
-
-	return sun_sky_sees[i] == 2;
 }
 
 /* dir: the unit vector toward the sun */
@@ -641,7 +638,24 @@ RM_RTSun_NoSky(const float *dir)
 		VectorCopy(u, sun_sky_axes[0]);
 		VectorCopy(v, sun_sky_axes[1]);
 		VectorCopy(dir, sun_sky_axes[2]);
-		memset(sun_sky_sees, 0, (size_t)m->numleafs);
+		n = m->vis->numclusters;
+
+		/* every leaf's answer for this direction, here and not in the frames that first see it */
+		for (i = 0; i < sun_sky_nlist; i++)
+		{
+			for (pass = 0; pass < 3; pass++)
+			{
+				RM_RTSun_SkySpan(&m->leafs[sun_sky_list[i]], sun_sky_axes[pass], &sun_sky_span[i][2 * pass],
+						&sun_sky_span[i][2 * pass + 1]);
+			}
+		}
+
+		for (i = 0; i < m->numleafs; i++)
+		{
+			const int cl = m->leafs[i].cluster;
+
+			sun_sky_sees[i] = ((cl < 0) || (cl >= n)) ? 1 : RM_RTSun_SkyAsk(m, i);
+		}
 	}
 
 	n = m->vis->numclusters;
@@ -677,7 +691,7 @@ RM_RTSun_NoSky(const float *dir)
 				continue;
 			}
 
-			if (RM_RTSun_SkySees(m, i, n))
+			if (sun_sky_sees[i] != 1)
 			{
 				return 0;
 			}
