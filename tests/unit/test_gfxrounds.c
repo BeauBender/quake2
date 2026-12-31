@@ -282,6 +282,7 @@ TEST(gfxrounds_nothing_too_heavy_wherever_it_is_stopped)
 		while (Round(&g))
 		{
 			T_CHECK(!AllLight(g.t.t[g.t.n - 1].look));	/* the curve says of each of them that it does not fit */
+			T_CHECK(!AllLight(own) || preset == VIDGFX_CUSTOM || GfxRounds_Change(&g.in, &g.t, &g.t) > own);
 			Stop(&g, 1);
 		}
 		T_CHECK(g.secs <= GFXROUNDS_ALL);
@@ -387,25 +388,37 @@ TEST(gfxrounds_no_width_gives_a_too_heavy_picture)
 /* what it costs that a Ray traced look in use is given up by what is expected of it: four devices, their row, HDR, three presets,
    four looks and 61 widths. few: a stop after one round took a look away that the whole measurement keeps, and after two; never
    after three. gone: one that would have held is away at the end, for no row and no time says so. slow: one that is too slow
-   stays, by less than 3 %, for the times say that it holds */
+   stays, by less than 3 %, for the times say that it holds. late: the same plays with an Enhanced look in use, too slow, that has no
+   time when the four rounds are over */
 TEST(gfxrounds_a_ray_traced_look_in_use_at_each_width)
 {
-	int plays = 0, stops[GFXROUNDS_MOST] = { 0 }, few[GFXROUNDS_MOST] = { 0 }, gone = 0, slow = 0;
+	int plays = 0, stops[GFXROUNDS_MOST] = { 0 }, few[GFXROUNDS_MOST] = { 0 }, gone = 0, slow = 0, late = 0;
 
-	for (int n = 0; n < DEVICES * 2 * 2 * 3 * 4 * WIDTHS; n++)
+	for (int n = 0; n < DEVICES * 2 * 2 * 3 * 8 * WIDTHS; n++)
 	{
 		const device_t *d = &devices[n % DEVICES];
-		const int row = n / DEVICES % 2, hdr = n / DEVICES / 2 % 2, preset = n / DEVICES / 4 % 3, own = n / DEVICES / 12 % 4;
+		const int row = n / DEVICES % 2, hdr = n / DEVICES / 2 % 2, preset = n / DEVICES / 4 % 3, own = n / DEVICES / 12 % 8;
 		int change[GFXROUNDS_MOST + 1] = { -1 };
 		double took;
 		play_t g;
 
-		AtWidth(&g, d, row, 1280 + n / DEVICES / 48 * 64, ALL_RUN, hdr, preset, own);
+		AtWidth(&g, d, row, 1280 + n / DEVICES / 96 * 64, ALL_RUN, hdr, preset, own);
 		took = Real(&g, preset, own) / Limit(preset);
 		while (Round(&g))
 		{
 			change[g.played] = GfxRounds_Change(&g.in, &g.t, &g.t);
 			T_CHECK(change[g.played] <= own || GfxRounds_Look(&g.in, &g.t, preset) != own);
+		}
+		if (!AllLight(own))
+		{
+			if (took > 1 && change[g.played] < 0)
+			{
+				T_CHECK(g.played == GFXROUNDS_MOST && hdr && preset == VIDGFX_QUALITY && d == &devices[3]);
+				T_CHECK(WasRead(&g, own, 1) < 0 && g.in.w >= 1984 && g.in.w <= 2176);
+				T_EQ_INT(GfxRounds_Look(&g.in, &g.t, preset), Right(&g, preset, 1));
+				late++;
+			}
+			continue;
 		}
 		for (int i = 1; i < g.played; i++)
 		{
@@ -426,6 +439,7 @@ TEST(gfxrounds_a_ray_traced_look_in_use_at_each_width)
 	T_EQ_INT(few[3], 0);
 	T_EQ_INT(gone, 29);
 	T_EQ_INT(slow, 4);
+	T_EQ_INT(late, 8);
 }
 
 /* the M6 at 2560x1440: 7.59 ms for Enhanced at full size, 3.77 at 1/2, 27.2 for Ray traced at 1/2 and 57.5 at 3/4 */
