@@ -10780,16 +10780,17 @@ TEST(gfxtimed_the_look_before_is_forgotten)
 	}
 }
 
-/* the player's own settings stay as they are, also where they happen to be those of a preset that they never chose, and
-   where the size of the frame is a server's */
+/* the player's own settings stay as they are, also where they happen to be those of a preset that they never chose, where
+   the size of the frame is a server's, and where they had changed a setting of their preset and a server wrote the preset's
+   value over it */
 TEST(gfxtimed_the_players_own_settings_stay)
 {
-	for (int way = 0; way < 3; way++)
+	for (int way = 0; way < 4; way++)
 	{
 		char before[512];
 		int p, look, hdr;
 
-		gs_use((way == 2) ? VIDGFX_QUALITY : VIDGFX_CUSTOM);
+		gs_use((way >= 2) ? VIDGFX_QUALITY : VIDGFX_CUSTOM);
 		for (int i = 0; way == 1 && i < VidRules_GfxNum(); i++)
 		{
 			const char *v = VidRules_GfxValue(4, i, VIDMFX_ALL, 0);
@@ -10800,6 +10801,17 @@ TEST(gfxtimed_the_players_own_settings_stay)
 		{
 			gs_restart();
 			T_EQ_INT(gs_now(), VIDGFX_QUALITY);
+		}
+		if (way == 3)
+		{
+			char v[VIDGFX_VALUELEN];
+
+			Q_strlcpy(v, Cvar_VariableString("r_retexturing"), sizeof(v));
+			gs_set(false, "r_retexturing", atoi(v) ? "0" : "1");
+			T_EQ_INT(gs_now(), VIDGFX_CUSTOM);
+			gs_set(true, "r_retexturing", v);
+			gs_restart();
+			T_EQ_INT(gs_now(), VIDGFX_QUALITY);	/* by what is in force it is the preset again */
 		}
 		s_gfx_servers_size = way == 2;
 		Q_strlcpy(before, gs_table(), sizeof(before));
@@ -10814,9 +10826,33 @@ TEST(gfxtimed_the_players_own_settings_stay)
 		T_EQ_STR(gs_table(), before);
 		T_EQ_INT(Optimize_SpeedLast()->change, 0);
 		T_EQ_INT(s_gfx_was.on, 0);
+		if (way == 3)
+		{
+			T_CHECK(strcmp(Cvar_OwnString("r_retexturing"), Cvar_VariableString("r_retexturing")));
+			T_EQ_STR(gs_saved("r_retexturing"), GS_UNSAVED);
+			gs_set(false, "r_retexturing", "0");
+		}
 		s_gfx_servers_size = false;
 		gs_used();
 	}
+}
+
+/* a preset that a server wrote over in another spelling is the player's still: what they had under it is the preset's */
+TEST(gfxtimed_a_preset_that_a_server_wrote_again)
+{
+	int p, look, hdr;
+
+	gs_use(VIDGFX_QUALITY);
+	gs_set(true, "r_rt_denoiser", "1.0");
+	VID_MenuGfxInUse(&p, &look, &hdr);
+	T_EQ_INT(p, VIDGFX_QUALITY);
+	T_EQ_INT(look, 4);
+	gs_set(true, "r_rt_denoiser", "0");	/* and another value in force is no preset, as on the page */
+	VID_MenuGfxInUse(&p, &look, &hdr);
+	T_EQ_INT(p, VIDGFX_CUSTOM);
+	T_EQ_INT(look, -1);
+	gs_set(false, "r_rt_denoiser", "1");
+	gs_used();
 }
 
 /* a preset picked while it measures: it is in use from then on, and gets the look that was timed, where its own is too slow by

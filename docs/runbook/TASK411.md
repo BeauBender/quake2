@@ -56,7 +56,8 @@ are read from `vidrules.c` (`VidRules_GfxLook`, `VidRules_GfxTime`).
 
 - **The preset in use, and nothing else.** A better look only where it was timed and holds; a lighter one only where its own was timed and too slow, and
   Stock only where no timed look holds (for Quality with HDR, by the half too). "In use" means that the player chose it: settings of their own that happen to be a preset's are not touched. Nor is one at a size of the frame that a
-  server set, for that size is not the player's.
+  server set, for that size is not the player's, nor one of which the player had changed a setting by hand that a server has written since: what is in
+  force and the player's own value under it both have to be the preset's.
 - **A preset that the player picks while it measures** is the one in use from then on.
 - **"go back to" brings the look from before back**, once. It is kept in memory only, with the values as they were, so there is no new saved setting. A
   value that a server had written is a server's again, with the player's own under it, and is not saved. One that the new look had left alone, and that the
@@ -119,7 +120,8 @@ of the M6's, so a new number in the table does not make them wrong. At another s
 | The preset in use with a better look, a lighter one and none | `optimize_speed_changes_the_preset_in_use` |
 | The real menu with the real measurement: the look, the line, "go back to" twice, with a restart and without | `gfxtimed_the_preset_in_use_and_back` |
 | "go back to" where a server had written a value: it is a server's again, and `config.cfg` has none of it | `gfxtimed_a_servers_value_stays_a_servers` |
-| The player's own settings, own settings that are those of a preset, and a server's size: nothing changes | `gfxtimed_the_players_own_settings_stay` |
+| The player's own settings, own settings that are those of a preset, a server's size, and a preset that was changed by hand under a server's value: nothing changes | `gfxtimed_the_players_own_settings_stay` |
+| A preset of which a server wrote a value again in another spelling is in use still | `gfxtimed_a_preset_that_a_server_wrote_again` |
 | A preset picked meanwhile | `gfxtimed_a_preset_picked_meanwhile` |
 | A speed of the version before counts until a look was timed | `gfxtimed_a_speed_of_the_version_before` |
 | The program's end in the first three rounds: `config.cfg` has the player's settings, and the times | `gfxtimed_quit_in_the_middle` |

@@ -2782,21 +2782,16 @@ GfxSeen(void)
 	return seen;
 }
 
-/* the preset the cvars hold now, VIDGFX_CUSTOM for none, and its look: the one the player applied last, with the look
-   chosen then, whatever the size is now, or with the one for this size. No other preset is it then, whatever the player
-   set by hand: they did not choose it (TASK389). With no word of one in the save, an older build's, each preset can be.
-   While the speed is measured what they hold after it counts (Held) */
+/* the preset that vals are, the table's settings, VIDGFX_CUSTOM for none, and its look: the one the player applied last,
+   with the look chosen then, whatever the size is now, or with the one for this size. No other preset is it then, whatever
+   the player set by hand: they did not choose it (TASK389). With no word of one in the save, an older build's, each preset
+   can be */
 static int
-GfxInForce(int *look)
+GfxOf(const char *vals[VIDGFX_ROWS], int *look)
 {
-	const char *vals[VIDGFX_ROWS];
 	int hdr;
 	const int applied = VidRules_GfxApplied(Cvar_VariableString(VIDGFX_SAVED_CVAR), look, &hdr);
 
-	for (int i = 0; i < VidRules_GfxNum(); i++)
-	{
-		vals[i] = Held(VidRules_GfxRow(i)->cvar);
-	}
 	if (*look >= 0 && VidRules_GfxHolds(vals, *look, GfxAvailable(), MetalModeMask(),
 		VidRules_GfxHdr(applied, hdr, GfxDisplayHdr(*look))))
 	{
@@ -2813,6 +2808,16 @@ GfxInForce(int *look)
 	}
 	*look = -1;
 	return VIDGFX_CUSTOM;
+}
+
+/* the one that the cvars hold now, whoever wrote them; while the speed is measured what they hold after it counts (Held) */
+static int
+GfxInForce(int *look)
+{
+	const char *vals[VIDGFX_ROWS];
+
+	GfxValues(vals);
+	return GfxOf(vals, look);
 }
 
 /* the preset that the player chose last, with its look, where a value of it was changed since and the cvars hold no
@@ -3256,13 +3261,24 @@ GfxLeave(void)
 
 /* "measure speed" asks what is in use, which a setting that it has lent does not change (GfxInForce), and whether the
    display shows HDR. Settings of the player's own that happen to be a preset's are none that was chosen; and at a size that a
-   server chose no preset is changed */
+   server chose no preset is changed. Where a server wrote a setting, the player's own value under it has to be the preset's
+   too: one that they had changed by hand is theirs, and one that is not known may be */
 void
 VID_MenuGfxInUse(int *preset, int *look, int *hdr)
 {
 	const qboolean chosen = VidRules_GfxApplied(Cvar_VariableString(VIDGFX_SAVED_CVAR), look, hdr) >= 0;
+	const char *own[VIDGFX_ROWS];
+	int theirs;
 
+	for (int i = 0; i < VidRules_GfxNum(); i++)
+	{
+		own[i] = Cvar_OwnString(VidRules_GfxRow(i)->cvar);
+	}
 	*preset = (chosen && GfxSizeKnown()) ? GfxInForce(look) : VIDGFX_CUSTOM;
+	if (GfxOf(own, &theirs) != *preset || theirs != *look)
+	{
+		*preset = VIDGFX_CUSTOM;
+	}
 	*look = (*preset == VIDGFX_CUSTOM) ? -1 : *look;
 	*hdr = GfxDisplayHdr(VIDGFX_SPEED_LOOK);
 }
