@@ -635,7 +635,7 @@ rmb_lap_pipe(const char *file, id<MTLFunction> f, NSError **err)
 typedef struct
 {
 	double begin, got, view0, view, draw, end;
-	double gpu0, gpu1, busy, shown;
+	double gpu0, gpu1, busy, shown, shown_gen;
 	int hot, drawable;
 } fl_frame_t;
 
@@ -766,6 +766,24 @@ rmb_fl_drawable(id<CAMetalDrawable> d)
 	}];
 }
 
+/* TASK416, measuring only: the generated picture of the frame, on a drawable of its own */
+void
+rmb_fl_drawable_gen(id<CAMetalDrawable> d)
+{
+	fl_frame_t *f = fl_now();
+
+	if (!f || !d)
+	{
+		return;
+	}
+
+	[d addPresentedHandler:^(id<MTLDrawable> p) {
+		os_unfair_lock_lock(&fl_lock);
+		f->shown_gen = p.presentedTime;
+		os_unfair_lock_unlock(&fl_lock);
+	}];
+}
+
 /* ---- on, off and the report ---- */
 
 void
@@ -855,6 +873,15 @@ rmb_lap_close(void)
 						(f->end - f->begin) * 1e3, f->gpu0 ? (f->gpu0 - t0) * 1e3 : 0.0,
 						f->gpu1 ? (f->gpu1 - t0) * 1e3 : 0.0, f->busy * 1e3, f->shown ? (f->shown - t0) * 1e3 : 0.0,
 						f->hot);
+			}
+		}
+
+		/* TASK416, measuring only: when the generated picture of a frame was shown */
+		for (i = 0; i < n; i++)
+		{
+			if (fl[i].end && fl[i].shown_gen)
+			{
+				fprintf(stderr, "mtl_gen: %d %.3f\n", i, (fl[i].shown_gen - t0) * 1e3);
 			}
 		}
 

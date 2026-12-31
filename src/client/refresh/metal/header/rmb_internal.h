@@ -56,6 +56,7 @@ void rmb_fl_got(void);
 void rmb_fl_end(void);
 void rmb_fl_watch(id<MTLCommandBuffer> cmd);
 void rmb_fl_drawable(id<CAMetalDrawable> d);
+void rmb_fl_drawable_gen(id<CAMetalDrawable> d);
 
 /* ---- rmb_resource.m: textures, pipelines, samplers, buffers and the library ---- */
 

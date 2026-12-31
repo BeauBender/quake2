@@ -1475,6 +1475,7 @@ rmb_frame_end(void)
 
 				if (gen && rmb_fg_ready(color, gen.texture, &half) && rmb_fg_join(pcmd, color, gen.texture))
 				{
+					rmb_fl_drawable_gen(gen);   /* MEASURING ONLY */
 					[pcmd presentDrawable:gen];
 					[pcmd presentDrawable:drawable afterMinimumDuration:half];
 				}
