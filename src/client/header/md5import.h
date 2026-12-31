@@ -143,12 +143,22 @@ int CL_MD5ImportPak(const char *pakpath, const char *gamedir,
 
 /*
  * As CL_MD5ImportPak, with the same checks, for a copy that nobody asked
- * for: an entry that the game finds, wherever that is, is left as it is and
- * neither read nor compared (unchanged), and the run ends at the first entry
- * that is not written. gamedir is on the search path. tick is called before
- * each file. The .md5mesh files come last, so a run that is killed leaves no
- * model in part. 1 when all of them are there now; else 0 with why, and what
- * this run had written is removed again.
+ * for. gamedir is on the search path.
+ *
+ * What is there is never written and never removed, whatever it is. An entry
+ * that the game finds, wherever that is, is neither read nor compared
+ * (unchanged). Before the first write the path of each other one is looked at:
+ * a file or a link where a directory goes, a directory that cannot be written
+ * or is in a git work tree, something under the entry's own name that the game
+ * does not find. Such a thing is in the way of its whole model, a directory
+ * models/<...>/md5: the missing files of that one are left out (refused), and
+ * why says what the first such thing is. The other models are copied.
+ *
+ * tick, when not NULL, is called before each file that is written. The
+ * .md5mesh files come last, so a run that is killed leaves no model in part.
+ * 1 when the rest is there now; 0 with why when the pak was not read or one of
+ * the files could not be written, and then the files and the directories that
+ * this run made are removed again, and no others.
  */
 int CL_MD5ImportMissing(const char *pakpath, const char *gamedir,
 		md5import_git_t git, void *ctx, void (*tick)(void),
@@ -171,14 +181,16 @@ void CL_MD5Import_f(void);
  * starts it later. CL_MD5AutoBegin runs once the configuration is loaded and
  * before the renderer registers r_md5. It looks for
  * rerelease/baseq2/pak0.pak in each directory that the game searches for
- * baseq2, but the one that it writes in, and where it finds one gives an r_md5
- * that nobody has set the value 1. Not with -portable, and not with a mod.
+ * baseq2, but the one that it writes in. The first start that finds one
+ * switches r_md5 on, over a 0 that the configuration has saved but not over one
+ * of the command line, and marks that in cl_md5_given, which is saved. After
+ * that r_md5 is as the player left it. Not with -portable, and not with a mod.
  *
  * CL_MD5AutoCopy runs once there is a window, and before the first level. With
  * r_md5 on it copies what is missing from that pak into the write directory
- * (CL_MD5ImportMissing). It prints one line when it copied or failed, and
- * nothing else; a copy that takes longer than patience milliseconds is
- * announced on the screen.
+ * (CL_MD5ImportMissing). It prints one line when it copied, one when something
+ * is in the way of a model, one when it failed, and nothing else; a copy that
+ * takes longer than patience milliseconds is announced on the screen.
  */
 void CL_MD5AutoBegin(void);
 void CL_MD5AutoCopy(int patience);

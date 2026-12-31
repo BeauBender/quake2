@@ -1087,6 +1087,12 @@ TEST(md5import_entry_over_the_size_cap_refused)
 	T_EQ_INT((int)n.copiedbytes, 0);
 	T_CHECK(!md5_exists(game, "models/monsters/m/md5/huge.png"));
 
+	T_EQ_INT(CL_MD5ImportMissing(pak, game, md5_git_outside, NULL, NULL, &n, why, sizeof(why)), 1);
+	T_EQ_INT(n.refused, 1);
+	T_EQ_INT(n.copied, 0);
+	T_EQ_STR(why, "models/monsters/m/md5/huge.png is too large");
+	T_CHECK(!md5_exists(game, "models"));
+
 	T_REQUIRE(unlink(pak) == 0);
 }
 
@@ -1131,6 +1137,9 @@ TEST(md5import_path_too_long_refused)
 	T_EQ_INT(n.refused, 1);
 	T_EQ_INT(n.copied, 0);
 	T_EQ_INT(n.failed, 0);
+	T_EQ_INT(CL_MD5ImportMissing(pak, game, md5_git_outside, NULL, NULL, &n, why, sizeof(why)), 1);
+	T_EQ_INT(n.refused, 1);
+	T_EQ_STR(why, "the path of models/monsters/m/md5/a.png is too long");
 
 	/* one byte shorter: past the length check */
 	game[len - 1] = '\0';
@@ -1145,6 +1154,9 @@ TEST(md5import_path_too_long_refused)
 	T_EQ_INT(n.refused, 0);
 	T_EQ_INT(n.copied, 0);
 	T_EQ_INT(n.failed, 1);
+	T_EQ_INT(CL_MD5ImportMissing(pak, game, md5_git_outside, NULL, NULL, &n, why, sizeof(why)), 1);
+	T_EQ_INT(n.refused, 1);
+	T_EQ_STR(why, "models cannot be looked at");
 }
 
 TEST(md5import_pak_path_refused)
@@ -1370,6 +1382,7 @@ static const t_md5ent_t md5_two[] = {
 
 #define MD5_AUTO_DONE "Copied the detailed models of the re-release from "
 #define MD5_AUTO_FAILED "The detailed models of the re-release were not copied from "
+#define MD5_AUTO_LEFT " files of the detailed models of the re-release were left out: "
 
 /* the re-release in the game folder md5imp/<data> */
 static void
@@ -1381,16 +1394,32 @@ md5_rerelease(const char *data, const t_md5ent_t *e, int n, const t_md5hdr_t *h)
 	md5_pak(rel, e, n, h, pak, sizeof(pak));
 }
 
-/* A start of the client as far as CL_Init has it, in a child: the home
-   directory and the game folder are md5imp/<home> and md5imp/<data>. r_md5 is
-   what the configuration has set, NULL for a first start. */
 static qboolean md5_portable;	/* with -portable, which writes beside the test */
+static char *md5_line;	/* what the command line has for r_md5, NULL for nothing */
 
 static void
-md5_start(const char *home, const char *data, const char *r_md5, int patience)
+md5_forget(const char *name)
 {
-	char empty[MAX_QPATH], dir[MAX_OSPATH], folder[MAX_OSPATH];
 	cvar_t **v;
+
+	for (v = &cvar_vars; *v; v = &(*v)->next)
+	{
+		if (!strcmp((*v)->name, name))
+		{
+			*v = (*v)->next;
+			return;
+		}
+	}
+}
+
+/* A start of the client as far as CL_Init has it, in a child: the home
+   directory and the game folder are md5imp/<home> and md5imp/<data>, and the
+   configuration is the one in there (md5_config, md5_end), if any. */
+static void
+md5_start(const char *home, const char *data, int patience)
+{
+	char *argv[] = { "quake2", "+set", "r_md5", md5_line };
+	char empty[MAX_QPATH], dir[MAX_OSPATH], folder[MAX_OSPATH];
 
 	snprintf(empty, sizeof(empty), "%s/empty", home);
 	md5_gamedir(empty, dir, sizeof(dir));
@@ -1402,24 +1431,18 @@ md5_start(const char *home, const char *data, const char *r_md5, int patience)
 	is_portable = md5_portable;
 	Sys_ForgetHomeDir();
 	Cvar_FullSet("dedicated", "0", CVAR_NOSET);
+	md5_forget("r_md5");
+	md5_forget("cl_md5_given");
+
+	/* as in Qcommon_Init */
+	COM_InitArgv(md5_line ? 4 : 1, argv);
+	Cbuf_AddEarlyCommands(false);
+	Cbuf_Execute();
 	md5_gamedir(data, folder, sizeof(folder));
 	FS_ShutdownFilesystem();
 	Q_strlcpy(datadir, folder, MAX_OSPATH);
 	FS_InitFilesystem();
-
-	for (v = &cvar_vars; *v; v = &(*v)->next)
-	{
-		if (!strcmp((*v)->name, "r_md5"))
-		{
-			*v = (*v)->next;
-			break;
-		}
-	}
-
-	if (r_md5)
-	{
-		Cvar_Set("r_md5", r_md5);
-	}
+	Qcommon_ExecConfigs(true);
 
 	stub_client_cvars();
 	cls.disable_screen = true;
@@ -1428,6 +1451,34 @@ md5_start(const char *home, const char *data, const char *r_md5, int patience)
 	CL_MD5AutoBegin();
 	Cvar_Get("r_md5", "0", CVAR_ARCHIVE);	/* the renderer's */
 	CL_MD5AutoCopy(patience);
+}
+
+/* config.cfg of the last start's player, text and no more */
+static void
+md5_config(const char *text)
+{
+	char path[MAX_OSPATH];
+	FILE *f;
+
+	snprintf(path, sizeof(path), "%s/config.cfg", FS_Gamedir());
+	f = fopen(path, "wb");
+	T_REQUIRE(f != NULL);
+	fputs(text, f);
+	fclose(f);
+}
+
+/* the last start's game ends, and saves its settings */
+static void
+md5_end(void)
+{
+	char path[MAX_OSPATH];
+	FILE *f;
+
+	snprintf(path, sizeof(path), "%s/config.cfg", FS_Gamedir());
+	f = fopen(path, "wb");
+	T_REQUIRE(f != NULL);
+	Cvar_WriteVariables(f);
+	fclose(f);
 }
 
 /* how often text is in the console */
@@ -1467,12 +1518,13 @@ md5_auto_first_child(void *arg)
 
 	(void)arg;
 	md5_rerelease("first/q2", md5_two, MD5_TWO, NULL);
-	md5_start("first/home", "first/q2", NULL, 60000);
+	md5_start("first/home", "first/q2", 60000);
 
 	/* on, and saved as the player's */
 	T_EQ_STR(Cvar_VariableString("r_md5"), "1");
 	T_CHECK(Cvar_FindVar("r_md5")->flags & CVAR_ARCHIVE);
 	T_CHECK(!Cvar_ServerWrote("r_md5"));
+	T_EQ_STR(Cvar_VariableString("cl_md5_given"), "1");
 
 	/* the six files, found by the game, and one line about them */
 	T_EQ_INT(md5_count_files(va("%s/models", FS_Gamedir()), 0), MD5_TWO_FILES);
@@ -1493,8 +1545,9 @@ md5_auto_first_child(void *arg)
 	/* a later start: not a file is written, and not a word is said */
 	snprintf(path, sizeof(path), "%s/models/monsters/a/md5/tris.md5mesh", FS_Gamedir());
 	T_REQUIRE(stat(path, &before) == 0);
+	md5_end();
 	files = md5_count_files(FS_Gamedir(), 0);
-	md5_start("first/home", "first/q2", "1", 0);
+	md5_start("first/home", "first/q2", 0);
 	T_REQUIRE(stat(path, &after) == 0);
 	T_CHECK(after.st_ino == before.st_ino);
 	T_EQ_INT(md5_count_files(FS_Gamedir(), 0), files);
@@ -1506,7 +1559,7 @@ md5_auto_first_child(void *arg)
 	T_CHECK(!md5_exists(FS_Gamedir(), "models/monsters/a/md5/tris.md5mesh"));
 
 	/* and the next start brings back what is missing, that alone */
-	md5_start("first/home", "first/q2", "1", 60000);
+	md5_start("first/home", "first/q2", 60000);
 	T_CHECK(md5_exists(FS_Gamedir(), "models/monsters/a/md5/tris.md5mesh"));
 	T_CONSOLE_HAS(": 1 files, ");
 }
@@ -1521,15 +1574,23 @@ static const struct
 {
 	const char *what;
 	int pak, portable;	/* the re-release is there (2: where the game writes), -portable */
-	const char *mod, *r_md5;
+	const char *mod;
+	char *line;		/* r_md5 of the command line */
+	const char *config;	/* what is saved */
+	const char *r_md5, *given;	/* and what they are after the start */
 } md5_not[] = {
-	{ "no re-release", 0, 0, "", NULL },
-	{ "no re-release, fine models on", 0, 0, "", "1" },
-	{ "fine models off", 1, 0, "", "0" },
-	{ "where a server's files go", 2, 0, "", NULL },
-	{ "-portable", 1, 1, "", NULL },
-	{ "a mod", 1, 0, "xatrix", NULL },
-	{ "a mod that switches it on", 1, 0, "xatrix", "1" },
+	{ "no re-release", 0, 0, "", NULL, "", "0", "0" },
+	{ "no re-release, fine models on", 0, 0, "", NULL, "set r_md5 1\n", "1", "0" },
+	{ "no re-release any more", 0, 0, "", NULL, "set r_md5 0\nset cl_md5_given 1\n", "0", "1" },
+	{ "fine models off since", 1, 0, "", NULL, "set r_md5 0\nset cl_md5_given 1\n", "0", "1" },
+	{ "fine models off on the command line", 1, 0, "", "0", "", "0", "1" },
+	{ "the same, and off in the file", 1, 0, "", "0", "set r_md5 0\n", "0", "1" },
+	{ "the same, and on in the file", 1, 0, "", "0", "set r_md5 1\n", "0", "1" },
+	{ "where a server's files go", 2, 0, "", NULL, "", "0", "0" },
+	{ "-portable", 1, 1, "", NULL, "", "0", "0" },
+	{ "a mod", 1, 0, "xatrix", NULL, "", "0", "0" },
+	{ "a mod, for one who has them", 1, 0, "xatrix", NULL, "set r_md5 1\nset cl_md5_given 1\n", "1", "1" },
+	{ "a mod that switches it on", 1, 0, "xatrix", NULL, "set r_md5 1\n", "1", "0" },
 };
 
 static void
@@ -1548,7 +1609,8 @@ md5_auto_not_child(void *arg)
 	}
 
 	/* what a start writes without any of this */
-	md5_start(home, "nothing/q2", md5_not[i].r_md5, 0);
+	md5_start(home, "nothing/q2", 0);
+	md5_config(md5_not[i].config);
 
 	if (md5_not[i].pak == 2)
 	{
@@ -1564,10 +1626,13 @@ md5_auto_not_child(void *arg)
 	T_CHECK(files > 0);
 
 	md5_portable = md5_not[i].portable;
+	md5_line = md5_not[i].line;
 	Cvar_FullSet("game", md5_not[i].mod, CVAR_LATCH | CVAR_SERVERINFO);
-	md5_start(home, data, md5_not[i].r_md5, 0);
+	md5_start(home, data, 0);
 	T_EQ_INT(md5_said("re-release"), 0);
-	T_EQ_STR(Cvar_VariableString("r_md5"), md5_not[i].r_md5 ? md5_not[i].r_md5 : "0");
+	T_EQ_STR(Cvar_VariableString("r_md5"), md5_not[i].r_md5);
+	T_EQ_STR(Cvar_VariableString("cl_md5_given"), md5_not[i].given);
+	T_CHECK(Cvar_FindVar("cl_md5_given")->flags & CVAR_ARCHIVE);
 	T_EQ_INT(md5_count_files(from, 0), files);
 	T_CHECK(!md5_exists(FS_Gamedir(), "models"));
 }
@@ -1589,6 +1654,89 @@ TEST(md5auto_starts_that_copy_nothing)
 	}
 }
 
+/* every version before this one saved r_md5 0 for everybody: the first start
+   that finds the re-release switches it on over that, and no later one does */
+static void
+md5_auto_once_child(void *arg)
+{
+	const qboolean before = (arg != NULL);	/* a start without the folder comes first */
+	const char *home = before ? "once2/home" : "once/home", *data = before ? "once2/q2" : "once/q2";
+	char models[MAX_OSPATH];
+	int i;
+
+	md5_start(home, data, 0);
+	T_EQ_STR(Cvar_VariableString("cl_md5_given"), "0");
+	md5_config("set r_md5 \"0\"\n");
+
+	if (before)
+	{
+		md5_start(home, data, 0);
+		T_EQ_STR(t_console(), "");
+		T_EQ_STR(Cvar_VariableString("r_md5"), "0");
+		T_EQ_STR(Cvar_VariableString("cl_md5_given"), "0");
+		md5_end();
+	}
+
+	/* the folder is there */
+	md5_rerelease(data, md5_two, MD5_TWO, NULL);
+	md5_start(home, data, 60000);
+	T_EQ_STR(Cvar_VariableString("r_md5"), "1");
+	T_EQ_STR(Cvar_VariableString("cl_md5_given"), "1");
+	T_EQ_INT(md5_said(MD5_AUTO_DONE), 1);
+	T_EQ_INT(md5_count_files(va("%s/models", FS_Gamedir()), 0), MD5_TWO_FILES);
+
+	/* the player switches it off, and removes the files */
+	Cvar_Set("r_md5", "0");
+	md5_end();
+	snprintf(models, sizeof(models), "%s/models", FS_Gamedir());
+	T_REQUIRE(rename(models, va("%s/away", FS_Gamedir())) == 0);
+
+	for (i = 0; i < 3; i++)
+	{
+		md5_start(home, data, 0);
+		T_EQ_STR(t_console(), "");
+		T_EQ_STR(Cvar_VariableString("r_md5"), "0");
+		T_CHECK(!md5_exists(FS_Gamedir(), "models"));
+
+		if (i == 1)
+		{
+			/* the marker says what was done, and is no setting to reset */
+			Cbuf_AddText("resetall\n");
+			Cbuf_Execute();
+			T_EQ_STR(Cvar_VariableString("cl_md5_given"), "1");
+		}
+
+		md5_end();
+	}
+}
+
+TEST(md5auto_switched_on_once)
+{
+	int before = 1;
+
+	md5_child(md5_auto_once_child, NULL);
+	md5_child(md5_auto_once_child, &before);
+}
+
+/* a value of the player's that is on already stays as it is */
+static void
+md5_auto_two_child(void *arg)
+{
+	(void)arg;
+	md5_start("two/home", "two/q2", 0);
+	md5_config("set r_md5 \"2\"\n");
+	md5_rerelease("two/q2", md5_two, MD5_TWO, NULL);
+	md5_start("two/home", "two/q2", 60000);
+	T_EQ_INT(md5_said(MD5_AUTO_DONE), 1);
+	T_EQ_STR(Cvar_VariableString("r_md5"), "2");
+	T_EQ_STR(Cvar_VariableString("cl_md5_given"), "1");
+}
+
+TEST(md5auto_keeps_a_value_that_is_on)
+{
+	md5_child(md5_auto_two_child, NULL);
+}
+
 /* what keeps the models away, made and taken away again */
 enum
 {
@@ -1598,8 +1746,8 @@ enum
 
 static const char *const md5_bad_says[MD5_BADS] = {
 	"the directory past the end of the file", "not a pak (no PACK ident)", "it has no such models",
-	"its directory cannot be made", "inside a git work tree", "a directory of its path is something else",
-	"cannot be written (File too large)"
+	"has no directory that can be written (Permission denied)", "would be inside a git work tree",
+	"models is not a directory", "cannot be written (File too large)"
 };
 
 static void
@@ -1614,7 +1762,8 @@ md5_auto_bad_child(void *arg)
 	snprintf(home, sizeof(home), "bad%d/home", bad);
 	snprintf(data, sizeof(data), "bad%d/q2", bad);
 	/* the write directory, before the re-release comes */
-	md5_start(home, data, NULL, 0);
+	md5_start(home, data, 0);
+	md5_end();
 	files = md5_count_files(FS_Gamedir(), 0);
 	md5_rerelease(data, md5_two + ((bad == MD5_BAD_EMPTY) ? MD5_TWO_FILES : 0),
 		MD5_TWO - ((bad == MD5_BAD_EMPTY) ? MD5_TWO_FILES : 0),
@@ -1656,11 +1805,13 @@ md5_auto_bad_child(void *arg)
 		T_REQUIRE(setrlimit(RLIMIT_FSIZE, &low) == 0);
 	}
 
-	md5_start(home, data, NULL, 60000);
+	md5_start(home, data, 60000);
 	T_REQUIRE(setrlimit(RLIMIT_FSIZE, &old) == 0);
 
-	/* one line, no file, and the next start tries again */
-	T_EQ_INT(md5_said(MD5_AUTO_FAILED), 1);
+	/* one line, no file, and the next start tries again. What is in the way
+	   of every model fails nothing: all of them are left out */
+	T_EQ_INT(md5_said((bad == MD5_BAD_RIGHTS || bad == MD5_BAD_GIT || bad == MD5_BAD_FILE) ?
+		MD5_AUTO_LEFT : MD5_AUTO_FAILED), 1);
 	T_EQ_INT(md5_said("\n"), 1);
 	T_CONSOLE_HAS(md5_bad_says[bad]);
 	T_CONSOLE_HAS("The next start tries again.\n");
@@ -1677,8 +1828,9 @@ md5_auto_bad_child(void *arg)
 		T_REQUIRE(remove(path) == 0);
 	}
 
+	md5_end();
 	md5_rerelease(data, md5_two, MD5_TWO, NULL);
-	md5_start(home, data, "1", 60000);
+	md5_start(home, data, 60000);
 	T_EQ_INT(md5_said(MD5_AUTO_DONE), 1);
 	T_EQ_INT(md5_count_files(va("%s/models", FS_Gamedir()), 0), MD5_TWO_FILES);
 }
@@ -1698,6 +1850,231 @@ TEST(md5auto_failures_leave_nothing_and_are_tried_again)
 			t_fail(__FILE__, __LINE__, "that was: %s", md5_bad_says[i]);
 		}
 	}
+}
+
+/* what is in the way of the monster and not of the weapon */
+enum { MD5_WAY_FILE, MD5_WAY_LINK, MD5_WAY_DIR, MD5_WAY_NOTHING, MD5_WAY_NO_READ, MD5_WAY_NO_WRITE, MD5_WAY_GIT };
+
+static const struct
+{
+	const char *at;	/* below the write directory */
+	int is;
+	const char *says;
+} md5_ways[] = {
+	/* a server's download can have such a name */
+	{ "models/monsters", MD5_WAY_FILE, "models/monsters is not a directory" },
+	{ "models/monsters/a/md5", MD5_WAY_FILE, "models/monsters/a/md5 is not a directory" },
+	{ "models/monsters/a/md5", MD5_WAY_LINK, "models/monsters/a/md5 is not a directory" },
+	{ "models/monsters", MD5_WAY_NOTHING, "models/monsters is not a directory" },
+	{ "models/monsters", MD5_WAY_NO_WRITE,
+		"models/monsters/a/md5/tris.md5mesh has no directory that can be written (Permission denied)" },
+	{ "models/monsters/a/.git", MD5_WAY_DIR, "models/monsters/a/md5/tris.md5mesh would be inside a git work tree" },
+	{ "models/monsters/a/md5/skin.png", MD5_WAY_NO_READ,
+		"models/monsters/a/md5/skin.png is there already, and the game cannot read it" },
+	{ "models/monsters/a/md5/tris.md5mesh", MD5_WAY_DIR,
+		"models/monsters/a/md5/tris.md5mesh is there already, and the game cannot read it" },
+	{ "models/monsters/a/md5/tris.md5anim", MD5_WAY_NOTHING,
+		"models/monsters/a/md5/tris.md5anim is there already, and the game cannot read it" },
+};
+
+static int
+md5_git_real(void *ctx, const char *path)
+{
+	(void)ctx;
+
+	return CL_UpscaleDirGit(path);
+}
+
+static int md5_ticks;
+
+static void
+md5_count_tick(void)
+{
+	md5_ticks++;
+}
+
+/* puts what is in the way there; 0 for a user that no mode bit stops */
+static int
+md5_put_in_the_way(const char *path, int is)
+{
+	struct stat st;
+	FILE *f;
+
+	FS_CreatePath(path);
+
+	switch (is)
+	{
+		case MD5_WAY_LINK:
+		case MD5_WAY_NOTHING:
+			/* to a directory, or to nothing */
+			T_REQUIRE(symlink((is == MD5_WAY_LINK) ? FS_Gamedir() : "nothing", path) == 0);
+			break;
+		case MD5_WAY_DIR:
+		case MD5_WAY_NO_WRITE:
+			T_REQUIRE(mkdir(path, (is == MD5_WAY_DIR) ? 0755 : 0555) == 0);
+			break;
+		default:
+			f = fopen(path, "wb");
+			T_REQUIRE(f != NULL);
+			fputs("own", f);
+			fclose(f);
+			T_REQUIRE(chmod(path, (is == MD5_WAY_NO_READ) ? 0 : 0644) == 0);
+			break;
+	}
+
+	T_REQUIRE(lstat(path, &st) == 0);
+
+	return (is == MD5_WAY_NO_READ) ? (access(path, R_OK) != 0) :
+		(is == MD5_WAY_NO_WRITE) ? (access(path, W_OK) != 0) : 1;
+}
+
+static void
+md5_auto_way_child(void *arg)
+{
+	const int i = *(const int *)arg;
+	char home[64], pak[MAX_OSPATH], path[MAX_OSPATH], mesh[MAX_OSPATH], why[256];
+	struct stat before, after, first, second;
+	md5import_count_t n;
+
+	snprintf(home, sizeof(home), "way%d/home", i);
+	md5_start(home, "nothing/q2", 0);
+	md5_rerelease("way/q2", md5_two, MD5_TWO, NULL);
+	snprintf(path, sizeof(path), "%s/%s", FS_Gamedir(), md5_ways[i].at);
+	snprintf(mesh, sizeof(mesh), "%s/models/weapons/b/md5/tris.md5mesh", FS_Gamedir());
+
+	if (!md5_put_in_the_way(path, md5_ways[i].is))
+	{
+		return;
+	}
+
+	T_REQUIRE(lstat(path, &before) == 0);
+
+	/* the weapon is copied, no file of the monster is, and what was there is */
+	md5_start(home, "way/q2", 60000);
+	T_EQ_INT(md5_said("\n"), 2);
+	T_EQ_INT(md5_said(MD5_AUTO_DONE), 1);
+	T_CONSOLE_HAS(": 3 files, ");
+	T_CONSOLE_HAS(va("3" MD5_AUTO_LEFT "%s, in %s. ", md5_ways[i].says, FS_Gamedir()));
+	T_EQ_INT(md5_count_files(va("%s/models/weapons", FS_Gamedir()), 0), 3);
+	T_REQUIRE(lstat(path, &after) == 0);
+	T_CHECK((after.st_ino == before.st_ino) && (after.st_mode == before.st_mode) &&
+		(after.st_size == before.st_size));
+	T_EQ_INT(md5_count_files(va("%s/models", FS_Gamedir()), 0), 3 + (S_ISREG(before.st_mode) ? 1 : 0));
+
+	/* each later start says so, and writes nothing */
+	md5_end();
+	T_REQUIRE(stat(mesh, &first) == 0);
+	md5_start(home, "way/q2", 0);
+	T_EQ_INT(md5_said("\n"), 1);
+	T_EQ_INT(md5_said(MD5_AUTO_LEFT), 1);
+	T_REQUIRE(stat(mesh, &second) == 0);
+	T_CHECK(first.st_ino == second.st_ino);
+	snprintf(pak, sizeof(pak), "%s/md5imp/way/q2/rerelease/baseq2/pak0.pak", t_tmpdir());
+	md5_ticks = 0;
+	T_EQ_INT(CL_MD5ImportMissing(pak, FS_Gamedir(), md5_git_real, NULL, md5_count_tick, &n, why,
+		sizeof(why)), 1);
+	T_EQ_INT(md5_ticks, 0);
+	T_EQ_INT(n.copied, 0);
+	T_EQ_INT(n.unchanged, 3);
+	T_EQ_INT(n.refused, 3);
+
+	/* and once it is gone, the monster comes */
+	T_REQUIRE(remove(path) == 0);
+	md5_start(home, "way/q2", 60000);
+	T_EQ_INT(md5_said("\n"), 1);
+	T_CONSOLE_HAS(": 3 files, ");
+	T_EQ_INT(md5_count_files(va("%s/models", FS_Gamedir()), 0), MD5_TWO_FILES);
+}
+
+TEST(md5auto_leaves_out_a_model_with_something_in_its_way)
+{
+	int i;
+
+	for (i = 0; i < (int)(sizeof(md5_ways) / sizeof(md5_ways[0])); i++)
+	{
+		const int failures = t_failures();
+
+		md5_child(md5_auto_way_child, &i);
+
+		if (t_failures() != failures)
+		{
+			t_fail(__FILE__, __LINE__, "that was: %s", md5_ways[i].says);
+		}
+	}
+}
+
+/* a copy that fails after its first files takes back what it made, and that
+   alone: not a file that the game cannot read, and not an empty directory */
+static void
+md5_auto_undo_child(void *arg)
+{
+	char own[MAX_OSPATH], empty[MAX_OSPATH];
+	struct rlimit old, low;
+	struct stat before, after;
+
+	(void)arg;
+	md5_start("undo/home", "nothing/q2", 0);
+	md5_rerelease("undo/q2", md5_two, MD5_TWO, NULL);
+	snprintf(own, sizeof(own), "%s/models/monsters/a/md5/tris.md5mesh", FS_Gamedir());
+	snprintf(empty, sizeof(empty), "%s/models/weapons", FS_Gamedir());
+
+	if (!md5_put_in_the_way(own, MD5_WAY_NO_READ))
+	{
+		return;
+	}
+
+	T_REQUIRE(mkdir(empty, 0755) == 0);
+	T_REQUIRE(lstat(own, &before) == 0);
+
+	/* room for the weapon's two small files, and not for its mesh */
+	T_REQUIRE(getrlimit(RLIMIT_FSIZE, &old) == 0);
+	low = old;
+	low.rlim_cur = strlen(md5_mesh) - 1;
+	signal(SIGXFSZ, SIG_IGN);
+	T_REQUIRE(setrlimit(RLIMIT_FSIZE, &low) == 0);
+	md5_start("undo/home", "undo/q2", 60000);
+	T_REQUIRE(setrlimit(RLIMIT_FSIZE, &old) == 0);
+
+	T_EQ_INT(md5_said(MD5_AUTO_FAILED), 1);
+	T_CONSOLE_HAS("models/weapons/b/md5/tris.md5mesh: cannot be written (File too large)");
+	T_REQUIRE(lstat(own, &after) == 0);
+	T_CHECK((after.st_ino == before.st_ino) && (after.st_mode == before.st_mode) &&
+		(after.st_size == before.st_size));
+	T_EQ_INT(md5_count_files(va("%s/models", FS_Gamedir()), 0), 1);
+	T_CHECK(md5_exists(FS_Gamedir(), "models/weapons"));
+	T_CHECK(!md5_exists(FS_Gamedir(), "models/weapons/b"));
+}
+
+TEST(md5auto_takes_back_only_what_it_made)
+{
+	md5_child(md5_auto_undo_child, NULL);
+}
+
+/* one name twice: the first of them stands, and is this run's own. The guard
+   of the arguments, and no tick */
+TEST(md5auto_missing_with_odd_arguments)
+{
+	static const t_md5ent_t twice[] = {
+		{ "models/monsters/a/md5/tris.md5mesh", 0, md5_mesh },
+		{ "models/monsters/a/md5/tris.md5anim", 0, md5_anim },
+		{ "models/monsters/a/md5/tris.md5anim", 0, "other" },
+	};
+	char pak[MAX_OSPATH], game[MAX_OSPATH], buf[64], why[256];
+	md5import_count_t n;
+
+	md5_pak("odd/pak0.pak", twice, 3, NULL, pak, sizeof(pak));
+	md5_gamedir("odd/baseq2", game, sizeof(game));
+	T_EQ_INT(CL_MD5ImportMissing(NULL, game, md5_git_outside, NULL, NULL, &n, why, sizeof(why)), 0);
+	T_EQ_STR(why, "no pak or no game directory");
+	T_EQ_INT(CL_MD5ImportMissing(pak, NULL, md5_git_outside, NULL, NULL, &n, why, sizeof(why)), 0);
+	T_EQ_INT(CL_MD5ImportMissing(pak, game, NULL, NULL, NULL, &n, why, sizeof(why)), 0);
+	T_CHECK(!md5_exists(game, "models"));
+
+	T_EQ_INT(CL_MD5ImportMissing(pak, game, md5_git_outside, NULL, NULL, &n, why, sizeof(why)), 1);
+	T_EQ_INT(n.copied, 2);
+	T_EQ_INT(n.unchanged, 1);
+	T_EQ_INT(n.refused, 0);
+	T_EQ_INT(md5_read(game, "models/monsters/a/md5/tris.md5anim", buf, sizeof(buf)), (long)strlen(md5_anim));
 }
 
 static int md5_kill_at;
@@ -1720,7 +2097,7 @@ md5_auto_killed_child(void *arg)
 
 	md5_kill_at = *(const int *)arg;
 	snprintf(home, sizeof(home), "kill%d/home", md5_kill_at);
-	md5_start(home, "nothing/q2", NULL, 0);
+	md5_start(home, "nothing/q2", 0);
 	md5_pak("kill/q2/rerelease/baseq2/pak0.pak", md5_two, MD5_TWO, NULL, pak, sizeof(pak));
 	CL_MD5ImportMissing(pak, FS_Gamedir(), md5_git_outside, NULL, md5_kill_tick, &n, why, sizeof(why));
 }
@@ -1734,7 +2111,7 @@ md5_auto_after_child(void *arg)
 	int a, b;
 
 	snprintf(home, sizeof(home), "kill%d/home", at);
-	md5_start(home, "nothing/q2", NULL, 0);
+	md5_start(home, "nothing/q2", 0);
 
 	/* a mesh is there with all that belongs to it, or not at all */
 	a = md5_exists(FS_Gamedir(), "models/monsters/a/md5/tris.md5mesh");
@@ -1745,7 +2122,7 @@ md5_auto_after_child(void *arg)
 		md5_exists(FS_Gamedir(), "models/weapons/b/md5/tris.md5anim") &&
 		md5_exists(FS_Gamedir(), "models/weapons/b/md5/tris.md5scale")));
 
-	md5_start(home, "kill/q2", NULL, 60000);
+	md5_start(home, "kill/q2", 60000);
 	T_CONSOLE_HAS(va(": %d files, ", MD5_TWO_FILES + 1 - at));
 	T_EQ_INT(md5_count_files(va("%s/models", FS_Gamedir()), 0), MD5_TWO_FILES);
 }
@@ -1770,7 +2147,7 @@ md5_auto_own_child(void *arg)
 	char buf[64], from[MAX_OSPATH], to[MAX_OSPATH];
 
 	(void)arg;
-	md5_start("own/home", "own/q2", NULL, 0);
+	md5_start("own/home", "own/q2", 0);
 	md5_rerelease("own/q2", md5_two, MD5_TWO, NULL);
 	t_write_file("md5imp/own/q2/baseq2/models/monsters/a/md5/tris.md5mesh", "folder", 6);
 	snprintf(from, sizeof(from), "%s/md5imp/own/q2/baseq2/models/monsters/a/md5/tris.md5mesh", t_tmpdir());
@@ -1778,7 +2155,7 @@ md5_auto_own_child(void *arg)
 	FS_CreatePath(to);
 	T_REQUIRE(link(from, to) == 0);
 
-	md5_start("own/home", "own/q2", NULL, 60000);
+	md5_start("own/home", "own/q2", 60000);
 	T_CONSOLE_HAS(": 4 files, ");
 	T_CHECK(!md5_exists(FS_Gamedir(), "models/monsters/a/md5/tris.md5mesh"));
 	T_EQ_INT(FS_LoadFile("models/monsters/a/md5/tris.md5mesh", NULL), 6);
@@ -1804,14 +2181,14 @@ md5_auto_slow_child(void *arg)
 	viddef.height = 480;
 	SCR_UpdateScreen();	/* the first one starts the stub's screen */
 	memset(&stub_calls, 0, sizeof(stub_calls));
-	md5_start("slow/home", "slow/q2", NULL, 0);
+	md5_start("slow/home", "slow/q2", 0);
 	T_EQ_INT(md5_said(slow), 1);
 	T_EQ_INT(stub_calls.begins, 1);
 	T_EQ_INT(stub_calls.ends, 1);
 	T_CHECK(cls.disable_screen);
 
 	memset(&stub_calls, 0, sizeof(stub_calls));
-	md5_start("slow/home2", "slow/q2", NULL, 60000);
+	md5_start("slow/home2", "slow/q2", 60000);
 	T_EQ_INT(md5_said(slow), 0);
 	T_EQ_INT(md5_said(MD5_AUTO_DONE), 1);
 	T_EQ_INT(stub_calls.begins, 0);
