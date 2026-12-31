@@ -440,8 +440,8 @@ test_room(void)
 	/* the next frame starts at the front, in its own buffer */
 	CHECK(rm_rt_room(&r, 2, 100, 10) == 0 && r.tris == 10);
 
-	/* the vertices' end: 16 instances at the cap fill the buffer, each inside it and after the one before */
-	for (i = 0, at = 0; i < 16; i++)
+	/* the vertices' end: 8 instances at the cap fill the buffer, each inside it and after the one before */
+	for (i = 0, at = 0; i < 8; i++)
 	{
 		n = rm_rt_room(&r, 3, RM_ALIAS_MAX_VERTS, 1);
 		CHECK(n == at);
@@ -449,7 +449,7 @@ test_room(void)
 	}
 
 	CHECK((size_t)at == RM_RT_SKIN_BYTES);
-	CHECK(rm_rt_room(&r, 3, 1, 1) == -1 && r.tris == 16);
+	CHECK(rm_rt_room(&r, 3, 1, 1) == -1 && r.tris == 8);
 
 	/* the triangles' end: what a frame of MD2s can hold, however few the vertices */
 	for (i = 0, n = 0; i < RM_MAX_ENTITIES; i++)
@@ -457,7 +457,7 @@ test_room(void)
 		n += rm_rt_room(&r, 4, 3, RM_ALIAS_MAX_INDICES / 3) >= 0;
 	}
 
-	CHECK(n == 32 && r.tris == 128l * 4096);
+	CHECK(n == 8 && r.tris == 128l * 4096);
 	CHECK(rm_rt_room(&r, 4, 3, 1) == -1);
 	CHECK(rm_rt_room(&r, 5, 3, 1) == 0);
 }
