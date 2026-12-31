@@ -88,8 +88,21 @@ needs another answer there. It says nothing about the gate on a Mac, and CI itse
 
 ## Measured
 
-Not measured yet. To be filled in: the time of the question over several runs, alone and beside other checks, and what
-the new cases add to `tests/check-gate-quick.sh`.
+On 2026-12-31, on a virtual Mac with 8 processors and Apple's paravirtual graphics, with the code of commit aef2ccbad.
+Other work ran on the host the whole time, so these are times under load, not the best ones.
+
+| What | Runs | Seconds | Load average |
+|---|---|---|---|
+| The question alone | 10 | 0.08 to 0.10 | 3 |
+| The question with the compile, as the gate's first one | 6 | 0.33 to 0.40 | 3 |
+| The question beside `tests/check-ref-metal.sh`, `check-upscale-metalfx.sh` and `check-upscale-vt.sh`, every 3 s | 133 | 0.07 to 0.28, median 0.08 | 4.5 to 5.7 |
+| A stand-in that ignores each signal that can be ignored, with the real bound of 45 s | 1 | 47.1, status 2, and the program gone | not noted |
+
+In most of the 133 runs those checks compiled or did other work; in four of them a program of `rmb_cs_probe.m` ran or was
+built at that moment. So the answer of a chip that is busy for long is not measured.
+
+`tests/check-gate-quick.sh` took 300 and 304 s, against 206 to 247 s in the last seven gates before it that
+started at a load average under 7: the new cases and mutants cost about a minute and a half.
 
 ## Limits
 
@@ -99,5 +112,7 @@ the new cases add to `tests/check-gate-quick.sh`.
   is asked, as before. A hosted runner is thrown away after its job.
 - Nothing is remembered from one gate to the next. On a Mac whose graphics have stopped, each further gate asks again
   and can leave one more program behind that nothing ends, until the restart.
+- A gate that SIGTERM ends while its first question is out does not print its last lines: bash 3.2 runs the EXIT trap
+  with the output of the question still in force. The status is 143, and the gate's record holds the lines.
 - A check that KILL had to end leaves its scratch folder behind.
 - What makes the graphics stop is not known, and nothing here changes it.
