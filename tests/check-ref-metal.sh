@@ -773,7 +773,10 @@ fi
 # view's reset passed on (the shadows' light set the masked packed indices on both sides, 0 for the AO
 # and the sun), and the reprojection with the motion vector as it is (review slice 1, N4). Each pin
 # has mutants it must refuse: the reset not passed, the light set dropped or the material compared
-# with itself, the motion's sign flipped.
+# with itself, the motion's sign flipped. TASK417: the AO's history at the traced size
+# (rm_rtao_hist_lo) reads the four traced pixels about the point (mutant: the second and the third
+# swapped, so that each has the other's weight) and takes one that holds the pixel's own surface, a
+# sample, and a distance the rule keeps (mutants: each of the three tests dropped).
 rtt_pin() { # <file> <kernel> <call>: 0 when the kernel's body holds the call exactly as pinned
 	awk -v fn="$2" '$0 ~ "^" fn "\\(" { b = 1 } b && /^}/ { b = 0 } b { print }' "$1" | tr -s ' \t' '  ' |
 		grep -qF "$3"
@@ -786,7 +789,9 @@ for pin in "rm_rtao.metal|rm_rtao_temporal|mtl_rtt_reject(t.reset, r.ok, dist, h
 	"rm_rtshadow.metal|rm_rts_temporal|const uint set = mtl_rtt_lights(mtl_rts_pack_idx(s.top, s.flags)), hset = hr.x|unmasked" \
 	"rm_rtsun.metal|rm_rtsun_temporal|mtl_rtt_reject(t.reset, r.ok, dist, h.y, t.move, m, hm, 0u, 0u, h.w)|noreset samemat" \
 	"rm_rtao.metal|rm_rtao_temporal|$rtt_rep|sign" "rm_rtshadow.metal|rm_rts_temporal|$rtt_rep|sign" \
-	"rm_rtsun.metal|rm_rtsun_temporal|$rtt_rep|sign"; do
+	"rm_rtsun.metal|rm_rtsun_temporal|$rtt_rep|sign" \
+	"rm_rtao.metal|rm_rtao_hist_lo|const int qx = b.x + (i & 1), qy = b.y + ((i >> 1) & 1);|tapswap" \
+	"rm_rtao.metal|rm_rtao_hist_lo|if (((uint)hq.z == m) && mtl_rtt_atleast1(hq.w) && mtl_rtt_depth_ok(dist, hq.y, move))|losurface losample lodepth"; do
 	# four fields: the file, the kernel, the call, its mutants (the call holds no "|")
 	kf=${pin%%|*} rest=${pin#*|}
 	kn=${rest%%|*} rest=${rest#*|}
@@ -808,6 +813,11 @@ for pin in "rm_rtao.metal|rm_rtao_temporal|mtl_rtt_reject(t.reset, r.ok, dist, h
 			sign) awk -v fn="$kn" '$0 ~ "^" fn "\\(" { b = 1 } b && /^}/ { b = 0 }
 				b { sub(/mtl_rtt_reproject\(px\.x, px\.y, mv\.x, mv\.y,/, "mtl_rtt_reproject(px.x, px.y, -mv.x, mv.y,") } { print }' \
 				"$rm_dir/$kf" ;;
+			tapswap) sed 's/const int qx = b\.x + (i & 1), qy = b\.y + ((i >> 1) & 1);/const int qx = b.x + ((i >> 1) \& 1), qy = b.y + (i \& 1);/' \
+				"$rm_dir/$kf" ;;
+			losurface) sed 's/if (((uint)hq\.z == m) && mtl_rtt_atleast1(hq\.w)/if (mtl_rtt_atleast1(hq.w)/' "$rm_dir/$kf" ;;
+			losample) sed 's/((uint)hq\.z == m) && mtl_rtt_atleast1(hq\.w) &&/((uint)hq.z == m) \&\&/' "$rm_dir/$kf" ;;
+			lodepth) sed 's/mtl_rtt_atleast1(hq\.w) && mtl_rtt_depth_ok(dist, hq\.y, move))/mtl_rtt_atleast1(hq.w))/' "$rm_dir/$kf" ;;
 		esac > "${tmp:?}/rtt-kernel.metal"
 		if cmp -s "$rm_dir/$kf" "${tmp:?}/rtt-kernel.metal"; then
 			bad "the temporal kernel mutant ($m of $kn) changed nothing"
@@ -4956,6 +4966,9 @@ for pair in "rm_rtwater.metal rm_rtw_ss_px mtl_rtw_ss_next" "rm_rtwater.metal rm
 	"rm_rtsun_rs.metal rm_rtsun_rs_count rm_rtsun_px_count" \
 	"rm_rtao.metal rm_rtao_temporal mtl_rtt_reproject" "rm_rtao.metal rm_rtao_temporal mtl_rtt_reject" \
 	"rm_rtao.metal rm_rtao_temporal mtl_rtt_blend" "rm_rtao.metal rm_rtao_temporal mtl_rtt_count" \
+	"rm_rtao.metal rm_rtao_temporal mtl_rtup_reproject" "rm_rtao.metal rm_rtao_temporal rm_rtao_hist_lo" \
+	"rm_rtao.metal rm_rtao_hist_lo mtl_rtup_hist_w" \
+	"rm_rtao.metal rm_rtao_temporal rm_rtao_surface" "rm_rtao.metal rm_rtao_surface mtl_rtup_surface" \
 	"rm_rtshadow.metal rm_rts_temporal mtl_rtt_reproject" "rm_rtshadow.metal rm_rts_temporal mtl_rtt_reject" \
 	"rm_rtshadow.metal rm_rts_temporal mtl_rtt_blend" "rm_rtshadow.metal rm_rts_temporal mtl_rtt_count" \
 	"rm_rtshadow.metal rm_rts_temporal mtl_rtt_lights" "rm_rtshadow.metal rm_rts_temporal rm_rts_shade" \
@@ -4964,7 +4977,7 @@ for pair in "rm_rtwater.metal rm_rtw_ss_px mtl_rtw_ss_next" "rm_rtwater.metal rm
 	"rm_rtsun.metal rm_rtsun_temporal mtl_rtt_blend" "rm_rtsun.metal rm_rtsun_temporal mtl_rtt_count" \
 	"rm_rtdenoise.metal rm_rtd_filter mtl_rtd_weight" "rm_rtdenoise.metal rm_rtd_filter mtl_rtd_add" \
 	"rm_rtdenoise.metal rm_rtd_filter mtl_rtd_result" "rm_rtdenoise.metal rm_rtao_denoise rm_rtd_filter" \
-	"rm_rtdenoise.metal rm_rtsun_denoise rm_rtd_filter" \
+	"rm_rtdenoise.metal rm_rtsun_denoise rm_rtd_filter" "rm_rtdenoise.metal rm_rtao_denoise_lo rm_rtd_filter" \
 	"rm_rtsun.metal rm_rtsun_temporal_lo mtl_rtup_reproject" "rm_rtsun.metal rm_rtsun_temporal_lo mtl_rtt_blend" \
 	"rm_rtsun.metal rm_rtsun_denoise_lo mtl_rtd_weight" "rm_rtsun.metal rm_rtsun_up mtl_rtup_weights" \
 	"rm_rtsun.metal rm_rtsun_up mtl_rtup_value" \
@@ -5028,7 +5041,12 @@ seg 20 "; $kcall_pairs kernel calls, $kcall_mutants kernel-call mutants refused"
 # calls in rm_rtdenoise.metal pinned as text, each with mutants the pin must refuse: the depth guide
 # (the neighbour's distance replaced by the pixel's own), the count scale (the strength's count
 # replaced by 1), and the denoised value fed back into a history (a history written by the
-# denoiser). With the Metal compiler each kernel mutant must also compile, and the real file with it.
+# denoiser): each kernel's one output with its index, and no other write (TASK417: the AO's light at 5,
+# the sun's at 6, the traced size's AO at 10; mutants: a history written by either of the AO's two
+# kernels, and each of the three outputs at 9, where the back end leaves the history just written).
+# TASK417: at the traced size the history holds a surface, and the kernel denoises where its low 8 bits
+# are the world's (mutant: the whole number compared, which no wall with a normal is).
+# With the Metal compiler each kernel mutant must also compile, and the real file with it.
 rtd=""
 rtd_tree() { # <dir>: a scratch tree of the test and its headers
 	rm -rf "${1:?}"
@@ -5091,14 +5109,42 @@ rtd_compile() { # <file.metal>: 0 when it compiles as the Makefile compiles rm_r
 rtd_body() { # <file> <function>: the function's body, its name at the start of a line up to the next "}" in column 0
 	strip "$1" | awk -v fn="$2" '$0 ~ "^" fn "\\(" { b = 1 } b && /^}/ { b = 0 } b { print }' | tr -s ' \t' '  '
 }
+# rtd_out <file>: "<function> <name> <index>" for each texture a function of the file can write, and
+# "<function> <name> write" for each write, sorted, each once; a name it cannot read is "?"
+rtd_out() {
+	strip "$1" | awk '
+		/^[A-Za-z_][A-Za-z0-9_]*\(/ { fn = substr($0, 1, index($0, "(") - 1) }
+		{
+			t = $0
+			while (match(t, /access::(read_)?write[ \t]*>/)) {
+				t = substr(t, RSTART + RLENGTH)
+				d = t; sub(/^[ \t]*/, "", d)
+				if (match(d, /^[A-Za-z0-9_]+[ \t]*\[\[texture\([0-9]+\)\]\]/)) {
+					d = substr(d, 1, RLENGTH); n = d; sub(/[^A-Za-z0-9_].*/, "", n)
+					sub(/.*\(/, "", d); sub(/\).*/, "", d); print fn, n, d
+				} else print fn, "?"
+			}
+			t = $0
+			while (match(t, /\.[ \t]*write[ \t]*\(/)) {
+				d = substr(t, 1, RSTART - 1); t = substr(t, RSTART + RLENGTH)
+				n = d; sub(/.*[^A-Za-z0-9_]/, "", n); print fn, (n == "") ? "?" : n, "write"
+			}
+		}' | sort -u
+}
+rtd_outs='rm_rtao_denoise light_out 5
+rm_rtao_denoise light_out write
+rm_rtao_denoise_lo acc_lo 10
+rm_rtao_denoise_lo acc_lo write
+rm_rtsun_denoise light_out 6
+rm_rtsun_denoise light_out write'
 rtd_pin() { # <file> <pin>: 0 when the file holds the pin
 	case $2 in
 		depth) rtd_body "$1" rm_rtd_filter | grep -qF 'mtl_rtd_weight(dx, dy, hc.y, hn.y, nc, nn, mc, mn, hn.w)' ;;
 		count) rtd_body "$1" rm_rtd_filter | grep -qF 'return mtl_rtd_result(acc, hc.x, hc.w);' ;;
-		nohist)
-			# the denoiser writes the light alone: no write but light_out's, no texture it can write but light_out;
-			# TASK417: and acc_lo, the traced size's AO that the upsample reads (rm_rtao_denoise_lo); never a history
-			! strip "$1" | grep -E '\.write\(|access::(read_)?write>' | grep -vqE 'light_out|acc_lo' ;;
+		# the denoiser writes the light, and at the traced size the AO that the upsample reads; never a history
+		nohist) [ "$(rtd_out "$1")" = "$rtd_outs" ] ;;
+		material) rtd_body "$1" rm_rtao_denoise_lo |
+			grep -qF 'if ((((uint)hc.z & 255u) == MTL_GB_MAT_WORLD) && mtl_rtd_counted(hc.w) &&' ;;
 	esac
 }
 rtd_kpins=0 rtd_kmut=0
@@ -5107,27 +5153,38 @@ if [ -n "$rtd_metal" ] && ! rtd_compile "$dn"; then
 	cat "${tmp:?}/metal.out"
 	bad "rm_rtdenoise.metal does not compile"
 fi
-for p in depth count nohist; do
+for p in "depth depth" "count count" "nohist nohist nohistlo aoat9 loat9 sunat9" "material material"; do
+	kms=${p#* } p=${p%% *}
 	if ! rtd_pin "$dn" "$p"; then
 		bad "rm_rtdenoise.metal does not hold the denoiser's $p pin"
 		continue
 	fi
 	rtd_kpins=$((rtd_kpins + 1))
-	case $p in
-		depth) sed 's/hc\.y, hn\.y, nc, nn,/hc.y, hc.y, nc, nn,/' "$dn" ;;
-		count) sed 's/return mtl_rtd_result(acc, hc\.x, hc\.w);/return mtl_rtd_result(acc, hc.x, 1.0f);/' "$dn" ;;
-		nohist) awk '/^rm_rtao_denoise\(/ { b = 1 } b && /^}/ { b = 0 }
-			b && /texture\(8\)/ { print; print "\t\ttexture2d<float, access::write> hist_out [[texture(9)]],"; next }
-			b && /light_out\.write\(/ { print; print "\t\t\thist_out.write(float4(ao, hc.y, hc.z, hc.w), px);"; next }
-			{ print }' "$dn" ;;
-	esac > "${tmp:?}/rtd-kernel.metal"
-	if cmp -s "$dn" "${tmp:?}/rtd-kernel.metal"; then
-		bad "the denoiser kernel mutant ($p) changed nothing"
-	elif rtd_pin "${tmp:?}/rtd-kernel.metal" "$p"; then
-		bad "the denoiser's $p pin passes its mutant"
-	else
-		mtl_later "$rtd_metal" "the denoiser kernel mutant ($p) does not compile, so it tests nothing" rtd_compile "${tmp:?}/rtd-kernel.metal"
-	fi
+	for m in $kms; do
+		case $m in
+			depth) sed 's/hc\.y, hn\.y, nc, nn,/hc.y, hc.y, nc, nn,/' "$dn" ;;
+			count) sed 's/return mtl_rtd_result(acc, hc\.x, hc\.w);/return mtl_rtd_result(acc, hc.x, 1.0f);/' "$dn" ;;
+			nohist) awk '/^rm_rtao_denoise\(/ { b = 1 } b && /^}/ { b = 0 }
+				b && /texture\(8\)/ { print; print "\t\ttexture2d<float, access::write> hist_out [[texture(9)]],"; next }
+				b && /light_out\.write\(/ { print; print "\t\t\thist_out.write(float4(ao, hc.y, hc.z, hc.w), px);"; next }
+				{ print }' "$dn" ;;
+			nohistlo) awk '/^rm_rtao_denoise_lo\(/ { b = 1 } b && /^}/ { b = 0 }
+				b && /texture\(8\)/ { print; print "\t\ttexture2d<float, access::write> hist_out [[texture(9)]],"; next }
+				b && /acc_lo\.write\(/ { print; print "\t\thist_out.write(float4(ao, hc.y, hc.z, hc.w), px);"; next }
+				{ print }' "$dn" ;;
+			aoat9) sed 's/light_out \[\[texture(5)\]\]/light_out [[texture(9)]]/' "$dn" ;;
+			loat9) sed 's/acc_lo \[\[texture(10)\]\]/acc_lo [[texture(9)]]/' "$dn" ;;
+			sunat9) sed 's/light_out \[\[texture(6)\]\]/light_out [[texture(9)]]/' "$dn" ;;
+			material) sed 's/if ((((uint)hc\.z & 255u) == MTL_GB_MAT_WORLD)/if (((uint)hc.z == MTL_GB_MAT_WORLD)/' "$dn" ;;
+		esac > "${tmp:?}/rtd-kernel.metal"
+		if cmp -s "$dn" "${tmp:?}/rtd-kernel.metal"; then
+			bad "the denoiser kernel mutant ($m) changed nothing"
+		elif rtd_pin "${tmp:?}/rtd-kernel.metal" "$p"; then
+			bad "the denoiser's $p pin passes its mutant ($m)"
+		else
+			mtl_later "$rtd_metal" "the denoiser kernel mutant ($m) does not compile, so it tests nothing" rtd_compile "${tmp:?}/rtd-kernel.metal"
+		fi
+	done
 done
 # slice 2b: the reflections' blur, rm_rtwdenoise.metal. Its call of mtl_rtd_rweight and the line that
 # computes dn pinned with the depth guide's two mutants (the neighbour's distance replaced by the
@@ -7498,7 +7555,11 @@ seg 7.8 "; RT-primary filter ${rtpd:-host test}, $rtpd_mutants rule mutants, $rt
 # sample test dropped, the fallback taking the first tap, the fallback not counted, and the identity
 # dropped at a scale of 1, and the two cross weights of the bilinear taps swapped; slice 2's, RT7's
 # reprojection at the effect size with the motion not divided by the divisor; slice 5's, the water's
-# fallback (mtl_rtup_own) taking a tap of another material than the pixel's. Where the Metal
+# fallback (mtl_rtup_own) taking a tap of another material than the pixel's; TASK417's, the history
+# between four traced pixels (mtl_rtup_hist): the motion not divided, the two parts of a pixel swapped,
+# a pixel that stands still taken from four, the guard of a vector that is not finite dropped on either
+# axis, the weights of the two axes swapped; and the surface (mtl_rtup_surface): without the normal,
+# without the mask of the material. Where the Metal
 # compiler is there, a kernel that calls every function of the header must compile.
 rtup=""
 rtup_tree() { # <dir>: a copy of the test and the headers, laid out as the test includes them
@@ -7530,7 +7591,8 @@ fi
 rtup_mutants=0
 rtup_h=$rm_dir/common/mtl_rtup_math.h
 if [ "$mskip" != 1 ]; then
-for m in depth material normal sample first count identity bilinear motion lightset lightfb0 lightcount lightnorm own; do
+for m in depth material normal sample first count identity bilinear motion lightset lightfb0 lightcount lightnorm own \
+	histdiv histpart histstill histguardx histguardy histaxes surfnormal surfmask; do
 	[ -f "$rtup_h" ] || break
 	rtup_tree "${tmp:?}/rtupm"
 	h=${tmp:?}/rtupm/src/client/refresh/metal/common/mtl_rtup_math.h
@@ -7553,6 +7615,15 @@ for m in depth material normal sample first count identity bilinear motion light
 		lightnorm) sed 's|l\.vis = s / ws;|l.vis = s;|' ;;
 		# slice 5, the water's own-material fallback: the material test dropped from mtl_rtup_own
 		own) sed 's/in\.ok\[i\] = (in\.ok\[i\] \&\& (in\.mn\[i\] == in\.m)) ? 1 : 0;/in.ok[i] = in.ok[i] ? 1 : 0;/' ;;
+		# TASK417, the history between four traced pixels and the surface it keeps
+		histdiv) sed 's|gx = (float)x + mx / k, gy = (float)y + my / k;|gx = (float)x + (mx / k) * k, gy = (float)y + (my / k) * k;|' ;;
+		histpart) sed 's/b\.fx = gx - (float)b\.x;/b.fx = 1.0f - (gx - (float)b.x);/' ;;
+		histstill) sed 's/> MTL_RTUP_HIST_NEAR/>= 0.0f * MTL_RTUP_HIST_NEAR/' ;;
+		histguardx) sed 's/((MTL_RTT_BITS(gx) & ~MTL_RTT_SIGN) >= most)/((MTL_RTT_BITS(gy) \& ~MTL_RTT_SIGN) >= most)/' ;;
+		histguardy) sed 's/((MTL_RTT_BITS(gy) & ~MTL_RTT_SIGN) >= most)/((MTL_RTT_BITS(gx) \& ~MTL_RTT_SIGN) >= most)/' ;;
+		histaxes) sed 's/return ((i & 1) ? b\.fx : 1\.0f - b\.fx) \* ((i & 2) ? b\.fy : 1\.0f - b\.fy);/return ((i \& 2) ? b.fx : 1.0f - b.fx) * ((i \& 1) ? b.fy : 1.0f - b.fy);/' ;;
+		surfnormal) sed 's/return (unsigned)(c \* 31\.0f + 0\.5f);/return (unsigned)(0.0f * c);/' ;;
+		surfmask) sed 's/return (m & 255u) | (mtl_rtup_surface_part(nx) << 8)/return m | (mtl_rtup_surface_part(nx) << 8)/' ;;
 	esac < "$rtup_h" > "$h"
 	if cmp -s "$rtup_h" "$h"; then
 		bad "the upsample mutant ($m) changed nothing"
@@ -7608,7 +7679,7 @@ for m in holdsguard holdsloop; do
 done
 fi
 rm -rf "${tmp:?}/rtsm"
-[ "$mskip" = 1 ] || [ "$rtup_mutants" = 16 ] || bad "the upsample and shadows header tests refused $rtup_mutants of their 16 header mutants"
+[ "$mskip" = 1 ] || [ "$rtup_mutants" = 24 ] || bad "the upsample and shadows header tests refused $rtup_mutants of their 24 header mutants"
 rtup_metal=""
 if [ -n "$rtp_metal" ] && [ -f "$rtup_h" ]; then
 	cat > "${tmp:?}/rtup-probe.metal" <<'EOF'
@@ -7636,8 +7707,11 @@ kernel void rtup_probe(device float *o [[buffer(0)]], uint2 px [[thread_position
 	const mtl_rtup_out_t r = mtl_rtup_weights(in, d);
 	const mtl_rtt_px_t rp = mtl_rtup_reproject(px.x, px.y, 1.5f, -0.5f, d, n, n);
 	const mtl_rtup_light_t li = mtl_rtup_light(r, 1, 0, 1, 0, 0.1f, 0.2f, 0.3f, 0.4f);
+	const mtl_rtup_hist_t hi = mtl_rtup_hist(px.x, px.y, 1.5f, -0.5f, d);
+	const unsigned su = mtl_rtup_surface(1u, 0.5f, 0.5f, 1.0f);
 	o[px.y * 16u + px.x] = mtl_rtup_value(r, 0.1f, 0.2f, 0.3f, 0.4f, 1.0f) + mtl_rtup_tap_w(in, 0) +
-		(float)mtl_rtup_src(px.x, d, 16u) + (float)rp.x + li.vis + (float)li.fallback;
+		(float)mtl_rtup_src(px.x, d, 16u) + (float)rp.x + li.vis + (float)li.fallback + (hi.on ? mtl_rtup_hist_w(hi, 1) : 0.0f) +
+		(float)mtl_rtup_surface_mat(su);
 }
 EOF
 	if rtp_compile "${tmp:?}/rtup-probe.metal"; then
@@ -8663,7 +8737,8 @@ for pin in "rmb_encode.m|id<MTLDepthStencilState> dss = rmb_gbuf_region_ds(ds, r
 	"rm_rtaoscene.c|rtt_view = rm_rtt_view_ref(alpha, RM_RTT_Ref(), reasons, move);" \
 	"rm_rtaoscene.c|rmb_rtt_set_denoise(rm_rtt_denoise(RM_RTT_Ref()));" \
 	"rm_rtaoscene.c|r_rt_temporal_reference = ri.Cvar_Get(\"r_rt_temporal_reference\", \"0\", 0);" \
-	"rmb_rtao.m|if (dn_pipe && dn_allowed)" "rmb_rtao.m|return (tview_set && dn_pipe && dn_allowed) ? 1 : 0;" \
+	"rmb_rtao.m|if (dn_pipe && dn_allowed)" "rmb_rtao.m|return (tview_set && made && dn_allowed) ? 1 : 0;" \
+	"rmb_rtao.m|const int made = (view_set && (view.div > 1)) ? (dlo_pipe && t_acc_lo) : (dn_pipe != nil);" \
 	"rmb_rtsun.m|if (dn_pipe && rmb_rtt_denoise_on())|2" "rmb_rtdir.m|if (dn_pipe && rmb_rtt_denoise_on())" \
 	"rmb_rtwater.m|blur_on = (on != 0) && rmb_rtt_denoise_on();" \
 	"rm_surf.c|rmb_gbuf_set_forward(rm_gb_fwd_surface((s->flags & SURF_DRAWTURB) != 0));" \
@@ -8699,7 +8774,7 @@ iq_near rm_main.c "R_PolyBlend();" 1 "rmb_gbuf_set_forward(MTL_IQ_FWD_NONE);"
 iq_near rm_surf.c "rmb_gbuf_set_forward(rm_gb_fwd_surface(" 1 "RM_DynFlush();"
 iq_near rmb_gbuf.m "rmb_frame_close_pass_keep();" 2 "if (view_region)"
 iq_near rm_gbufscene.c "rmb_gbuf_set_show_proj(" 1 "rmb_gbuf_set_show(rm_gb_show(r_rt_gbuffer_show->value));"
-[ "$iq_pins" = 30 ] || bad "the image-quality outputs' wiring holds $iq_pins of its 30 pins"
+[ "$iq_pins" = 31 ] || bad "the image-quality outputs' wiring holds $iq_pins of its 31 pins"
 rm -rf "${tmp:?}/iq"
 seg 7.99 "; image-quality outputs ${iq:-host test}, $iq_mutants mutants refused by their own cases, $iq_pins wiring pins"
 
