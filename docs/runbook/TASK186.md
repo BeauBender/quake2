@@ -297,7 +297,9 @@ on this Mac, which traces no rays and has no temporal MetalFX scaler, and compar
   curve the view is the same bytes as before at both sizes.
 - New are `retro-gamma` (the default look with `vid_gamma 1.4`, to be recorded at 640 x 480 and in a taller window),
   `retro-voodoo2` (the other filter and the other curve) and `retro-hud2d` (status bar, cross-hair and console text).
-  Each records on this Mac at 640 x 480 and 1280 x 960.
+  Each records on this Mac at 640 x 480 and 1280 x 960. What `retro-voodoo2` shows is told in the scenarios' README and
+  no longer in the comment of the `.cfg`, of which the id of a pin is made: the pins of it recorded for this page have
+  another id than new ones, and are reached with `--ref-id`.
 - `retro-gamma` goes red when the last pass loses the exponent, and when it loses `vid_gamma` alone: two builds with one
   such line changed differ from the right one in 23 of 23 frames, at 640 x 480 and at 1280 x 960.
 - With the removal of the search for settings merged in ([TASK410](TASK410.md), build of `2f2dca813`), the 19 scenarios
