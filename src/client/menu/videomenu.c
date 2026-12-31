@@ -1842,7 +1842,8 @@ LightShow(void)
 /* a choice of the row: r_presentation and the switches. The step to "all light" or Retro may have come over "effects", which
    wrote them: they are the player's again there, so that "some effects" is not lost and a renderer that does not start with it
    leaves all as it was. Where no ray is traced they show nothing, and no choice changes them: a press has no way back from
-   "effects (n/a)" but on through Retro to "off", and what the player set on another device would be gone (TASK186) */
+   "effects (n/a)" but on through Retro to "off", and r_rt_gunshadow would be gone, the one that the renderer does not hold
+   at 0 there (TASK186) */
 static void
 LightChanged(void *unused)
 {

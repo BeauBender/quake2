@@ -226,10 +226,11 @@ can be read, and the letters keep their edges. The console at 1280 x 960 can be 
 left, and leaves the player's switches. Its line is "the game as a 3dfx card of 1999 drew it". It asks for no ray
 tracing and no scaler, and the menu's rule lists it on each platform (`VidRules_LightListed`). On a device that traces
 no rays the whole row was grey; now Retro and "off" can be chosen there, and "effects", "some effects" and "all light"
-are "(n/a)" with "this device traces no rays". There the row writes `r_presentation` and leaves the five switches as the
-player has them, so what they set on another device stays. A finger or the mouse goes only one way round, from "effects
-(n/a)" through Retro to "off": if "off" wrote the switches, a look at the list would turn them off. A graphics preset
-does write its switches there.
+are "(n/a)" with "this device traces no rays". There the row writes `r_presentation` and none of the five switches. The
+renderer holds four of them at 0 on such a device, as before this card, and `config.cfg` has 0 then. The fifth,
+`r_rt_gunshadow`, stays as the player has it. A finger or the mouse goes only one way round, from "effects (n/a)" through
+Retro to "off": if "off" wrote the switches, a look at the list would turn that one off. A graphics preset does write its
+switches there.
 
 What Retro takes over is grey, "Retro does this itself": the switches of the page "Ray tracing", the scaler and its
 scale, the texture filter and the anisotropy. "debug view" and "flat light" are grey with it too: they act on effects
@@ -237,6 +238,12 @@ that Retro does not run. HDR says "Retro is a 16-bit SDR look". `r_pixel_dlights
 `r_water_ripple`, which Retro reads as 0, have no row. By reading, these act under Retro and stay live: the color space,
 vertical sync, brightness, field of view, interface size, fine textures, fine models, color intensity, overbrights,
 minimum light and color light.
+
+Looked at in the game: a test build of `84e474d6d` with `-DYQ2_INPUT_PROBE`, a window of 1280 x 960, `base1`, keys by
+`in_probe`, on a virtual Mac without ray tracing. Retro was chosen with one step from "off", and after `quit` `config.cfg`
+had `r_presentation` 2. "HDR..." was grey with "Retro is a 16-bit SDR look"; the scaler, the texture filter
+and the anisotropy with "Retro does this itself"; "debug view" and "flat light" with "this device traces no rays", the
+nearer reason there.
 
 A server's `r_presentation` that comes after the player chose Retro on the page is undone as the page is left: the
 player's choice is in force again, and it is what is saved. Over "all light" a server's value stands.
@@ -304,6 +311,8 @@ on this Mac, which traces no rays and has no temporal MetalFX scaler, and compar
   such line changed differ from the right one in 23 of 23 frames, at 640 x 480 and at 1280 x 960.
 - With the removal of the search for settings merged in ([TASK410](TASK410.md), build of `2f2dca813`), the 19 scenarios
   are the same bytes as those of `894b918e2`, and the five Retro scenarios the same as those of `8cd57bb80`.
+- The build of `84e474d6d`, after the repairs of the reviews, records `world`, `hud2d`, `models`, `skywater` and the five
+  Retro scenarios as the same bytes as that of `2f2dca813`, 23 frames each at 640 x 480.
 - The other 55 are refused by both builds: this Mac lacks ray tracing or the temporal scaler, and the data here has
   no MD5 models. The 1021 frames that those runs left, with the missing feature read as off, are the same bytes as
   well. **Not shown here: `r_presentation` 1 and 3 on a device that traces rays.** By reading, their code reads the

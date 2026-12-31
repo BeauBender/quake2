@@ -3249,14 +3249,17 @@ test_pointer_cycles_every_spin_control(void)
 	}
 
 	/* TASK186: with no ray tracing on the device a press comes from "effects (n/a)" to "off" through Retro alone. All the way
-	   round, and as the page is left, the switches are what the player set, on another device say */
+	   round, and as the page is left, the switches are what they were: the four that the renderer holds at 0 there, and the gun
+	   shadow, which it does not */
+	for (int k = 0; k < 2; k++)
 	{
+		const char *const own = k ? "00001" : "11110";
 		int presses = 0, retro = 0;
 
 		Reset();
 		SetCv("r_presentation", "0");
 		SetCv("r_rt_available", "0");
-		RTSwitches("11110");
+		RTSwitches(own);
 		Open("metal", "15");
 		do
 		{
@@ -3264,13 +3267,13 @@ test_pointer_cycles_every_spin_control(void)
 			main_menu->draw(main_menu);
 			retro |= !strcmp(Str("r_presentation"), "2");
 			presses++;
-			CHECK(RTHolds("11110"), "without rays, press %d, %s: r_rt_sun %s", presses, Shown("ray tracing..."), Str("r_rt_sun"));
+			CHECK(RTHolds(own), "without rays, press %d, %s, from %s", presses, Shown("ray tracing..."), own);
 		}
 		while (strcmp(Shown("ray tracing..."), "off") && presses < 10);
 		CHECK(retro && presses == NumChoices(List("ray tracing...")) && !strcmp(Str("r_presentation"), "0"),
 			"round without rays: %d presses, Retro %d, r_presentation %s", presses, retro, Str("r_presentation"));
 		main_menu->close(main_menu);
-		CHECK(RTHolds("11110"), "round without rays, and the page left: r_rt_sun %s", Str("r_rt_sun"));
+		CHECK(RTHolds(own), "round without rays, and the page left, from %s", own);
 		VID_MenuRestarted();
 		SetCv("r_rt_available", "1");
 	}
