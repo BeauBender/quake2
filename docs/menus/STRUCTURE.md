@@ -603,7 +603,7 @@ info).
 | **Video** | | | | |
 | graphics preset | Video: graphics preset | both | never | aims at 30 fps; GPU speed measured |
 | go back to | Preset actions: restore my settings | both | nothing is kept: `vid_preset_saved` is empty, `videomenu.c:3245`; "no preset was chosen yet" | your values from before the preset |
-| measure speed | Preset actions: measure this device | both | `Optimize_SpeedRefusal`, `optimize.c:1220`; its reasons, as today | 15 s of a demo; the presets then fit |
+| measure speed | Preset actions: measure this device | both | `Optimize_SpeedRefusal`, `optimize.c:524`; its reasons, as today | 15 s of a demo; the presets then fit |
 | ray tracing... | Video: ray tracing..., presentation | both | no ray tracing: `VidRules_RTItem`, `vidrules.c:767`; "this device traces no rays" | off, effects, or all light traced |
 | HDR... | Renderer options: HDR | both | no headroom, or no reading: `VidRules_Hdr`, `vidrules.c:1678`; "this display has no HDR" | brighter than white, where it can |
 | MetalFX... | Video: renderer options... (dissolved) | both | no scaler: `HasAnyScaler`, `vidrules.c:130`; "this GPU has no MetalFX" | draws small, shows large |
