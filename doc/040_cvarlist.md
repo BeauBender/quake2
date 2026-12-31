@@ -1420,8 +1420,8 @@ again on its way to the screen, and the line does not say so.
   `import_md5` copies into the write directory. A model
   `models/<x>/tris.md2` is drawn from `models/<x>/md5/tris.md5mesh` and
   `tris.md5anim` when both are there and are accepted, the animation has
-  at least the MD2's frames, the model fits one alias draw (32768
-  vertices, 65536 triangles) and the md5 directory holds a `.png` or
+  at least the MD2's frames, the model fits one alias draw (16384
+  vertices, 16384 triangles) and the md5 directory holds a `.png` or
   `.tga` of the MD2's first skin's name. The tank commander's two skins
   are `cskin` and `cpain` there. A `tris.md5scale` beside them
   hides the parts the MD2 hides in some frames (the flyer's blades, the
@@ -1449,18 +1449,20 @@ again on its way to the screen, and the line does not say so.
   In the menu it applies when the page is left, as with a graphics preset
   that changes it.
 
-* **r_md5_round**: The number of parts the Metal renderer splits each
-  edge of an MD5 model's triangles into (`r_md5`): `1` draws the model
-  as its file has it, `2`, `3` and `4` draw 4, 9 and 16 times the
-  triangles on a curved surface through the model's own vertices, so
-  outlines and joints are rounder. Nothing is added but roundness: no
-  fold and no scratch. Two faces that meet at more than 66 degrees keep
-  their edge, and a texture seam does not open. The split is made in
-  memory when a model loads; no file is written. A model that would pass
-  one alias draw (32768 vertices, 65536 triangles) at the number asked
-  for takes the largest that fits, and with `developer 1` the console
-  says so. The ray-traced effects see the same shape. A change applies
-  at the next frame. Defaults to `1`.
+* **r_md5_round**: The shape of the MD5 models (`r_md5`) in the Metal
+  renderer: `1` draws a model as its file has it, `2` with four times
+  the triangles, on a curved surface through the model's own vertices, so
+  outlines and joints are rounder. A higher value counts as `2`, a lower
+  one as `1`. Nothing is added but roundness: no fold and no scratch. Two
+  faces that meet at more than 66 degrees keep their edge, and a texture
+  seam does not open. The split is made in memory when a model loads; no
+  file is written. The ray-traced effects see the same shape. A model that
+  would pass one alias draw (16384 vertices, 16384 triangles) with it
+  stays as its file has it, and with `developer 1` the console says so. In
+  a frame with no room for all of its models with four times the
+  triangles, all of them are drawn as their files have them; the console
+  says so once a map. A change applies at the next frame. Defaults to `1`.
+  Saved with the configuration.
 
 * **r_metalfx**: The scaler. `0` (the default) is none. `1` is
   `MTLFXSpatialScaler`, which scales the colour of each frame on its own.
