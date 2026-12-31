@@ -347,6 +347,9 @@ your settings: where a preset would be another look now, its line says
 again after you have played for a while if the frame rate has dropped; the
 last result counts. Measure at the screen or window size that you play at.
 It is greyed on a device without ray tracing, where no preset has any, and without MetalFX's temporal scaler.
+With the files of the free demo it is greyed too, and says "needs the full game,
+not the free demo": the recording that it plays is not in them. Nothing is broken
+then. The graphics presets work without a measurement, with the speed that is known or guessed for your GPU.
 
 "fine textures..." switches the sharper copies of the textures
 (`r_retexturing`), and its name opens the page "Textures and models". Its
