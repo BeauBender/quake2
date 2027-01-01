@@ -1426,7 +1426,7 @@ GLimp_TopInset(void)
 	SDL_Rect r;
 	int h = 0;
 
-	if (window && SDL_GetWindowSize(window, NULL, &h) && (h > 0) && SDL_GetWindowSafeArea(window, &r))
+	if (window && SDL_GetWindowSize(window, NULL, &h) && (h > 0) && rm_safe_window(window, &r))
 	{
 		return (int)ceilf((float)r.y * viddef.height / h);
 	}
