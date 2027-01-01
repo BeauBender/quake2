@@ -25,7 +25,9 @@ settings are in `doc/040_cvarlist.md`.
 - It has no lights of its own. It reads the direct light's buffer, grid, styles
   and sun (`rmb_rtdir_frame`). *Enhanced* does not trace that pass, so there it
   lends them (`RM_RTDir_Lend`): the map's lights are uploaded and nothing of the
-  direct light is traced.
+  direct light is traced. The lights are read from the map's file at its load
+  (`rm_rtdata.c`), in Enhanced whether or not `r_rt_air` is on, so that it can be
+  turned on in the middle of a map.
 - A glowing face and a light entity are not the same in the air
   (`MTL_RTA_FACE`, `MTL_RTA_POINT`). A player sees the lamp of the first. The
   second is often a helper of the map's author with no lamp there, so a glow

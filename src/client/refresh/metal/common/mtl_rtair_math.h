@@ -89,7 +89,7 @@
 /* of what lies behind, the share that the brightest air hides: a little, so that it is the air that glows and not a veil */
 #define MTL_RTA_HIDE 0.35f
 
-/* the view as rm_rtair.metal reads it, beside the direct light's own (rm_rtdir_view_t) */
+/* the view that rm_rtair.metal reads, beside the direct light's own (rm_rtdir_view_t) */
 typedef struct
 {
 	float prev[16];     /* the last view's world to clip coordinates, column-major */

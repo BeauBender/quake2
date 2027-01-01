@@ -279,13 +279,20 @@ rmb_rtair_fx_post(rmb_rtfx_io_t *io)
 
 	traced = 0;
 
-	if (did && !dview.show && io->open && io->open(io) && rmb_fmt_bind(io->enc, over_pipe))
+	if (!did || dview.show || !io->open || !io->open(io))
 	{
-		[io->enc setFragmentBytes:&dview length:sizeof(dview) atIndex:0];
-		[io->enc setFragmentBytes:&view length:sizeof(view) atIndex:11];
-		[io->enc setFragmentTexture:io->depth atIndex:0];
-		[io->enc setFragmentTexture:t_kept[kept] atIndex:1];
-		[io->enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
-		rmb_counts.draws++;
+		return;
 	}
+
+	if (!rmb_fmt_bind(io->enc, over_pipe))
+	{
+		return;
+	}
+
+	[io->enc setFragmentBytes:&dview length:sizeof(dview) atIndex:0];
+	[io->enc setFragmentBytes:&view length:sizeof(view) atIndex:11];
+	[io->enc setFragmentTexture:io->depth atIndex:0];
+	[io->enc setFragmentTexture:t_kept[kept] atIndex:1];
+	[io->enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
+	rmb_counts.draws++;
 }
