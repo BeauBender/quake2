@@ -516,7 +516,7 @@ pace_mut=0
 # pace_build <dir with header/rmb_drain.h or empty>: the test on that header, its output in $tmp/out; 99 when it does not build
 pace_build() {
 	# shellcheck disable=SC2086 # flags is a word list
-	cco ${1:+-I"$1"} $flags -o "${tmp:?}/rm_pace_test" tests/metal/rm_pace_test.c > "${tmp:?}/out" 2>&1 || return 99
+	cco -I"${1:-$rm_dir}" $flags -o "${tmp:?}/rm_pace_test" tests/metal/rm_pace_test.c > "${tmp:?}/out" 2>&1 || return 99
 	UBSAN_OPTIONS=print_stacktrace=1 "${tmp:?}/rm_pace_test" > "${tmp:?}/out" 2>&1
 }
 if ! pace_build ""; then
@@ -534,8 +534,8 @@ else
 		case $m in
 			early) sed 's/^	return done;$/	return done || 1;/' ;;
 			slots) sed 's/(RMB_FRAMES_IN_FLIGHT + 2)/(RMB_FRAMES_IN_FLIGHT + 1)/' ;;
-			hoard) sed 's/return open && !busy && !held;/return open \&\& !busy;/' ;;
-			closed) sed 's/return open && !busy && !held;/return !busy \&\& !held;/' ;;
+			hoard) sed 's/\&\& !held;/\&\& (held || 1);/' ;;
+			closed) sed 's/return open \&\&/return (open || 1) \&\&/' ;;
 		esac < "$rm_dir/header/rmb_drain.h" > "${tmp:?}/pace/header/rmb_drain.h"
 		rc=0
 		pace_build "${tmp:?}/pace" || rc=$?
