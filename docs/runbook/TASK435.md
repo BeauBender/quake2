@@ -41,8 +41,10 @@ lists is that of a walk over all lights to the byte, for the view that the frame
 besides: the scene tells the water's back end that a view can show no water.
 
 Each name has a mutant that does the work again, and the check wants a failure by that name. They are built into four programs and libraries, so
-that the check gets no more than about ten seconds longer, and each of these has to fail by the names of its own mutants and by no other. Each
-of the GPU's ten was run alone once too, with the same one line each.
+that the check gets no more than about ten seconds longer, and each of these has to fail by the names of its own mutants and by no other. Ten
+of the GPU's eleven were run alone once too, with the same one line each. The tiles without a sample have two: the test of the tile gone, and the test there
+but its answer not asked, which was only run together with the others of its build. For the second the counter has to stand at the work, and not beside the
+decision.
 
 ## When it is red
 
@@ -54,6 +56,9 @@ number and say in its page what it costs, with `scripts/bench/bench.sh` before a
 - **How long the work takes.** A slower shader with the same counts passes, and so does a copy of the candidates by value, which was the larger part of
   TASK414's gain. For that there is a run of `scripts/bench/presets.sh` in step 6 of [Making a release](../../doc/070_packaging.md#making-a-release).
   A person reads it, and it stops nothing by itself ([record 0014](../decisions/0014-no-performance-gating.md)).
+- **A pass that comes back by another call.** The threads are counted at `dispatchThreads`, which these passes use. The sun's one pass and the AO's third step
+  are only asked to be none, so either of them through `dispatchThreadgroups` would not be counted.
+- **A ray that is cast and not used.** The sun's rays are counted by what they light.
 - **CI.** The hosted Macs trace no rays, so only the host's counts run there, with the text pins of `rm_rtdir_direct`. The last line of the check begins
   `ok, WITHOUT THE GPU PROBE OF THE LIGHT` then, with the reason. The local gate on a Mac with ray tracing runs all of it.
 - **Whether a view is judged well.** `tests/metal/rm_rtsunscene_test.c` has the rules for no sky and no water, on small maps.

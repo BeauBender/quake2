@@ -1257,7 +1257,7 @@ cnt_take() { # <build> <table> <dir>: that build's mutants made in <dir>, over c
 }
 cnt_named() { # <status> <output> <dir>: 0 when a run failed by the names in <dir>/want and by no other
 	sed -n 's/^FAIL .* (\(.*\), step .*/\1/p' "$2" | LC_ALL=C sort -u > "$3/got"
-	[ "$1" != 0 ] && [ "$cnt_n" -gt 0 ] && cmp -s "$3/want" "$3/got" && return 0
+	[ "$1" != 0 ] && [ "$cnt_n" -gt 0 ] && cmp -s "$3/want" "$3/got" && ! grep '^FAIL ' "$2" | grep -vF ', step ' > /dev/null && return 0
 	cat "$2"
 	bad "the counts are not red by name (status $1; < the work done again, > what the test named)"
 	diff "$3/want" "$3/got"
@@ -6480,7 +6480,7 @@ hl_count() { # <dir>: its copies of the three sources (made here where a mutant 
 		mv "$1/$hl_u.metal" "$1/was"
 		[ "$(fn_sub "$1/was" "$hl_fn" "$hl_from" "$hl_to" "$1/$hl_u.metal")" = 1 ] || { echo "no place for a count in $hl_fn: $hl_from"; return 1; }
 	done <<EOF
-rm_rtsun~rm_rtsun_temporal~rm_rtsun_px_count(s.cls, simd_is_first(), counts);~if (!left) { $hl_add[5], 1u, memory_order_relaxed); }
+rm_rtsun~rm_rtsun_temporal~hist_out.write(float4(acc, dist, (float)m, cnt), px);~hist_out.write(float4(acc, dist, (float)m, cnt), px); $hl_add[5], 1u, memory_order_relaxed);
 rm_rtdenoise~rm_rtsun_denoise~device const uint *tiles [[buffer(11)]],~device const uint *tiles [[buffer(11)]], device atomic_uint *counts [[buffer(6)]],
 rm_rtdenoise~rm_rtsun_denoise~const float4 hc = hist.read(px);~const float4 hc = hist.read(px); $hl_add[2], 1u, memory_order_relaxed);
 rm_rtdenoise~rm_rtsun_denoise~const uint m = (uint)hc.z;~const uint m = (uint)hc.z; $hl_add[1], 1u, memory_order_relaxed);
@@ -6530,6 +6530,7 @@ cat > "${tmp:?}/hl/sites-counts" <<'EOF'
 2~rm_rtdenoise.metal~rm_rtsun_denoise~if (mtl_rtd_tile_idle(~if (false && mtl_rtd_tile_idle(~the sun's tiles with nothing to filter
 3~rm_rtdenoise.metal~rm_rtsun_denoise~if (mtl_rtd_tile_same(~if (false && mtl_rtd_tile_same(~the sun's tiles of one value
 2~rm_rtsun.metal~rm_rtsun_temporal~left = mtl_rtd_tile_leave(~left = false && mtl_rtd_tile_leave(~the sun's tiles without a sample
+3~rm_rtsun.metal~rm_rtsun_temporal~if (!left)~if (inside)~the sun's tiles without a sample
 3~rm_rtsun.metal~rm_rtsun_px_trace~if (!(v.dir.w > 0.0f))~if (true)~the sun's rays
 2~rm_rtdir.metal~rm_rtdir_direct~const uint cell = mtl_rtdir_grid_cell(~const uint cell = grid[4] * grid[5] * grid[6] + 0u * mtl_rtdir_grid_cell(~the lights a pixel reads
 3~rm_rtdir.metal~rm_rtdir_direct~const float w = (v.show < 2u)~const float w = (v.show > 9u)~the shadow rays of light that cannot show
