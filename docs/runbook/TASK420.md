@@ -4,17 +4,17 @@ Card: TASK420 (#1794). Before it: [TASK417](TASK417.md).
 
 ## The result
 
-`demo1` in the Enhanced look (`r_presentation 1`, no scaler) at 5120x2880, full screen, on the M6, the median of three runs in a
-quiet window, stored with `bench.sh baseline put`. **These are not figures of this branch as it is built.** Both sides were
-measured on local branches that never land, with the timing of the steps and with relaxed shader math (FIX571, #1790), which
-this branch does not have:
+`demo1` in the Enhanced look (`r_presentation 1`, no scaler) at 5120x2880, full screen, on the M6 on 2026-12-31, the median of
+three quiet runs each, stored with `bench.sh baseline put` (`scripts/bench/cases/preset-5k-enhanced-1.case`) and compared with
+`bench.sh compare`:
 
 | | commit measured | frames a second |
 | --- | --- | --- |
-| before: TASK417 without its repair of the AO's history, which costs about 0.23 ms | 267fcd444 | 44.9 (44.8 to 45.0) |
-| after: this card's code before its review, with that repair | 8db5c0ba4 | 60.7 (60.6 to 60.9) |
+| before: TASK417 | fe75f20a0 | 44.3 (43.5 to 44.8) |
+| after: TASK417 with this card | 5cf9c547c | 61.1 (61.0 to 61.3) |
 
-The figures of the final head, alone and merged with FIX571, are not measured yet: `scripts/bench/cases/preset-5k-enhanced-1.case`.
+The table of the steps is from earlier local builds, one run each: 267fcd444 before and 8db5c0ba4 after, this card's code before
+its review.
 
 | step, ms a frame, one run with the steps timed | before | after |
 | --- | --- | --- |
