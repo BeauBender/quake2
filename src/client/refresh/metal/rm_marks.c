@@ -646,7 +646,7 @@ mark_texel(int tile, float u, float v, float *c, float *depth, float *glow)
 	const float grit = mark_noise(u * 13.0f + 30.0f, v * 13.0f + 30.0f, seed ^ 0x9876u);
 	const float facet = mark_noise(u * 7.0f + 5.0f, v * 7.0f + 5.0f, seed ^ 0x4444u);
 	mark_crater_t k;
-	float a, h = 0.0f, dish, edge;
+	float a, h = 0.0f, dish, edge, slag, lip;
 
 	c[0] = c[1] = c[2] = c[3] = 0.0f;
 	*glow = 0.0f;
@@ -675,17 +675,23 @@ mark_texel(int tile, float u, float v, float *c, float *depth, float *glow)
 			break;
 		}
 		case RM_MARK_BLASTER:
-			mark_crater(u, v, seed, 0.46f, 0.2f, 9, 0.17f, 0, 0.0f, 0, &k);
+			mark_crater(u, v, seed, 0.4f, 0.3f, 11, 0.13f, 0, 0.0f, 0, &k);
+			/* the metal ran: the burn's border is wavy, and ridges of slag stand in it round the small, deep middle */
+			k.q += 0.5f * (facet - 0.5f) + 0.25f * (grit - 0.5f);
 			dish = mark_clamp01((1.0f - k.q) * 2.5f);
-			/* an uneven scorch that ends in rays, a ring of ash, the burn, the melted middle */
-			a = mark_clamp01(1.0f - d / (0.62f + 0.32f * ray));
-			mark_over(c, 46.0f, 24.0f, 9.0f, 0.75f * powf(a, 1.4f) * (0.35f + 0.65f * mark_clamp01(grit * 1.6f - 0.2f)));
-			a = mark_clamp01(1.0f - fabsf(k.q - 1.0f) / 0.22f);
-			mark_over(c, 104.0f, 88.0f, 72.0f, 0.4f * a * (0.3f + 0.7f * fine));
-			mark_over(c, 30.0f, 17.0f, 8.0f, 0.88f * mark_clamp01((1.0f - k.q) * 4.0f) * (0.7f + 0.3f * blot));
+			slag = mark_clamp01(1.0f - fabsf(mark_noise(u * 9.0f + 12.0f, v * 9.0f + 12.0f, seed ^ 0x2323u) - 0.5f) / 0.13f) * dish;
+			/* an uneven scorch that ends in long rays, the brown of heated metal, the burn, its bright, broken lip, the slag */
+			a = mark_clamp01(1.0f - d / (0.45f + 0.55f * ray));
+			mark_over(c, 30.0f, 20.0f, 12.0f, 0.8f * powf(a, 1.2f) * (0.25f + 0.75f * mark_clamp01(grit * 1.6f - 0.2f)));
+			a = mark_clamp01(1.0f - fabsf(k.q - 1.35f) / 0.3f);
+			mark_over(c, 122.0f, 74.0f, 34.0f, 0.4f * a * (0.3f + 0.7f * blot));
+			mark_over(c, 40.0f, 27.0f, 18.0f, 0.85f * mark_clamp01((1.0f - k.q) * 4.0f) * (0.6f + 0.4f * blot));
+			lip = mark_clamp01(1.0f - fabsf(k.q - 0.95f) / 0.16f) * mark_clamp01(fine * 2.2f - 0.6f);
+			mark_over(c, 158.0f, 134.0f, 108.0f, 0.7f * lip);
+			mark_over(c, 118.0f, 88.0f, 62.0f, 0.6f * slag);
 			mark_over(c, 9.0f, 6.0f, 4.0f, 0.95f * k.core);
-			h = 0.28f * dish * (0.6f + 0.4f * facet);
-			h += (0.75f - h) * k.core;
+			h = 0.42f * dish * (0.6f + 0.4f * facet) * (1.0f - 0.7f * slag);
+			h += (0.85f - h) * k.core;
 			a = mark_clamp01(1.0f - d / 0.42f);
 			*glow = a * sqrtf(a);
 			break;
@@ -712,6 +718,8 @@ mark_texel(int tile, float u, float v, float *c, float *depth, float *glow)
 
 			mark_crater(u, v, seed, rocket ? 0.25f : 0.2f, 0.32f, rocket ? 8 : 7, rocket ? 0.09f : 0.07f, rocket ? 7 : 5,
 					rocket ? 0.42f : 0.3f, 8, &k);
+			/* the edge of the broken stone is ragged, not straight from corner to corner */
+			k.q += 0.7f * (facet - 0.5f) + 0.4f * (grit - 0.5f);
 			dish = mark_clamp01((1.0f - k.q) * 3.0f);
 
 			if (rocket)
@@ -731,7 +739,9 @@ mark_texel(int tile, float u, float v, float *c, float *depth, float *glow)
 			/* the shallow, cracked crater in the middle, of broken, sooted stone */
 			mark_over(c, 20.0f, 18.0f, 16.0f, 0.9f * k.crack);
 			mark_over(c, 118.0f * stone, 110.0f * stone, 98.0f * stone, 0.75f * k.chip);
-			mark_over(c, 96.0f * stone, 90.0f * stone, 80.0f * stone, 0.9f * mark_clamp01((1.0f - k.q) * 8.0f));
+			/* soot lies in its hollows, so it is no even patch */
+			a = stone * (0.35f + 0.9f * facet * (0.5f + 0.5f * patch));
+			mark_over(c, 112.0f * a, 104.0f * a, 92.0f * a, 0.9f * mark_clamp01((1.0f - k.q) * 4.0f));
 			mark_over(c, 14.0f, 12.0f, 11.0f, 0.9f * k.core);
 			h = fmaxf(0.3f * k.crack, 0.15f * k.chip);
 			h = fmaxf(h, 0.45f * dish * (0.6f + 0.4f * facet));
