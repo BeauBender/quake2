@@ -130,7 +130,7 @@ Cvar_VariableString(const char *n)
 	static const char *const vision[][2] = { { "r_metalfx_modes", "3" }, { "r_metalfx", "3" }, { "r_rt_denoiser", "2" } };
 	static const char *const set[][2] = {
 		{ "r_metalfx_modes", "15" }, { "r_rt_available", "1" }, { "r_gpu", "11 Apple M6" },
-		{ "vid_preset_saved", "preset=1:1:0.5" }, { "r_presentation", "1" },
+		{ "vid_preset_saved", "preset=1:1:0.6667" }, { "r_presentation", "1" },
 		/* so slow that Performance is Stock in the small frames here (FIX536) */
 		{ "vid_gpu_speed", "0.02 v3 11 Apple M6" }
 	};

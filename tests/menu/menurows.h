@@ -784,7 +784,7 @@ test_row_go_back(void)
 		OpenVideoPage((const char *const[]){ NULL });
 		VideoSet("vid_gpu_speed", "1 v3 11 Apple M6");
 		VideoSet("r_presentation", "0");
-		VideoSet("vid_preset_saved", "preset=1:effects:0.5 r_anisotropic=4 r_rt_sun=0");
+		VideoSet("vid_preset_saved", "preset=1:effects:0.6667 r_anisotropic=4 r_rt_sun=0");
 		VID_MenuRestarted();
 		M_ForceMenuOff();
 		OpenVideoPage((const char *const[]){ NULL });
@@ -1106,7 +1106,7 @@ EndsOpen(const char **way, int before)
 		/* "go back to" a preset, or to the player's own settings, with a value that the renderer reads as it starts */
 		VideoSet("vid_gpu_speed", "1 v3 11 Apple M6");
 		VideoSet("r_presentation", "0");
-		VideoSet("vid_preset_saved", "preset=1:effects:0.5 r_md5=0");
+		VideoSet("vid_preset_saved", "preset=1:effects:0.6667 r_md5=0");
 
 		if (before == ENDS_BY_HAND)
 		{
