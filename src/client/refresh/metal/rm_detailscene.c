@@ -82,7 +82,7 @@ RM_Detail_MakePictures(void)
 			rmb_texture_free(picture);
 		}
 
-		R_Printf(PRINT_ALL, "r_detail: no memory for the pictures\n");
+		R_Printf(PRINT_ALL, "ref_metal: r_detail is off: no memory for its pictures\n");
 		picture = -1;
 	}
 }
@@ -189,7 +189,7 @@ RM_Detail_MakeWalls(void)
 		}
 		else
 		{
-			R_Printf(PRINT_ALL, "r_detail: no memory for the detail of %s\n", image->name);
+			R_Printf(PRINT_ALL, "ref_metal: r_detail is off for %s: no memory\n", image->name);
 			RM_Detail_Free(image);
 		}
 	}
