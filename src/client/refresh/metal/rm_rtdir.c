@@ -970,17 +970,23 @@ rm_rtdir_live(unsigned show, float bounce, float k, float scale, float lightmap,
 	return 1;
 }
 
+/* an explosion's light (cl_tempentities.c): it takes the whole of r_rt_live_reach, a smaller one less */
+#define RM_RTDIR_LIVE_BLAST 350.0f
+
 void
 rm_rtdir_live_dlight(rm_rtdir_dlight_t *d, float reach, float strength)
 {
 	const float s = rm_rtdir_hold(strength, 0.0f, MTL_RTLIVE_SCALE_MAX);
 
-	d->pos[3] *= rm_rtdir_hold(reach, 1.0f, MTL_RTLIVE_REACH_MAX);
+	const float size = (d->pos[3] < RM_RTDIR_LIVE_BLAST) ? d->pos[3] / RM_RTDIR_LIVE_BLAST : 1.0f;
+	const float red = d->color[0];
+
+	d->pos[3] *= 1.0f + (rm_rtdir_hold(reach, 1.0f, MTL_RTLIVE_REACH_MAX) - 1.0f) * size * size;
 
 	if ((d->color[0] >= d->color[1]) && (d->color[1] >= d->color[2]) && (d->color[0] > d->color[2]) && (d->color[2] >= 0.0f))
 	{
-		d->color[1] *= 0.8f;
-		d->color[2] *= 0.2f;
+		d->color[1] = 0.5f * d->color[1] + 0.21f * red;
+		d->color[2] = 0.2f * d->color[2] + 0.04f * red;
 	}
 
 	d->color[0] *= s;

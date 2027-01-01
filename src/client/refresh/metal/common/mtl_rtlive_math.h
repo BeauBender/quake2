@@ -38,7 +38,7 @@
 #define MTL_RTLIVE_REACH_MAX 4.0f
 
 /* a channel of the light where a ray ends, at most, as traced (MTL_RTEXP_HEAD): one that ends beside a lamp is no white dot */
-#define MTL_RTLIVE_LIMIT 1.0f
+#define MTL_RTLIVE_LIMIT 0.25f
 
 /* the pass's parameters, beside the trace's own view */
 typedef struct

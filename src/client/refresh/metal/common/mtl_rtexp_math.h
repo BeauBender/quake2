@@ -63,9 +63,9 @@
  * mtl_rtexp_tone brings it back: as it is up to MTL_RTEXP_KNEE, then bent
  * toward MTL_RTEXP_WHITE, which it never passes.
  */
-#define MTL_RTEXP_HEAD 8.0f
+#define MTL_RTEXP_HEAD 16.0f
 #define MTL_RTEXP_KNEE 0.7f
-#define MTL_RTEXP_WHITE 2.5f
+#define MTL_RTEXP_WHITE 1.6f
 
 /* the light that the contrast leaves as it is: less gets darker, more gets brighter */
 #define MTL_RTEXP_PIVOT 0.5f
