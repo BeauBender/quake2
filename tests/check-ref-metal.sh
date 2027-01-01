@@ -1147,6 +1147,8 @@ s/((e < MTL_RTA_LAMP) ? e : MTL_RTA_LAMP)/e/
 s/if (!(spotdot > stopdot))/if (spotdot < -2.0f)/
 s/return len \/ (1.0f + len \/ MTL_RTA_OPEN);/return len;/
 s/return MTL_RTA_VEIL \/ (MTL_RTA_VEIL + most);/return 1.0f + 0.0f * most;/
+s/return q \* q \/ (1.0f + q \* q);/return q \/ (1.0f + q);/
+s/return q \* q \/ (1.0f + q \* q);/return q * q;/
 s/return (0.5f + ((float)i + u)/return (1.0f + ((float)i + u)/
 s/return MTL_RTA_HIDE \* /return /
 s/return v \/ (1.0f + v);/return v;/
@@ -6697,6 +6699,7 @@ rm_rtlive~rm_rtlive_light~if (pick[j].w > 0.0f)~if (pick[j].w < 0.0f)
 rm_rtlive~rm_rtlive_light~float3(c.r, c.g, c.b) * float3(styles[0])~float3(c.r, c.g, c.b)
 rm_rtlive~rm_rtlive_ray~l += k.lightmap~l += 1.0f
 rm_rtlive~rm_rtlive_add~sum.rgb / sum.w~sum.rgb
+rm_rtair~rm_rta_trace~lit.x * part * mtl_rta_before(t)~lit.x * part
 rm_rtair~rm_rta_at~tmat, ntris, 0u) > 0.5f)~tmat, ntris, 0u) > -0.5f)
 rm_rtair~rm_rta_at~MTL_RTSUN_RANGE), ias, inst, tmat, ntris) > 0.5f))~MTL_RTSUN_RANGE), ias, inst, tmat, ntris) > -0.5f))
 EOF

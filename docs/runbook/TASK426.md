@@ -46,6 +46,12 @@ air stands in the same table, and would ask itself without end.
   counts for little more than a short one (`MTL_RTA_OPEN`), the sun's part has a
   most (`MTL_RTA_VEIL`), and under the open sky only `MTL_RTA_YARD` of it stays.
   Without the last two a yard is an even fog and its black turns brown.
+- Who stands in a shaft looks through it every way, and that was one flat veil over
+  near and far walls alike, in both looks and at each brightness. So the sun's light
+  in the air counts next to nothing right before the eye, half at 300 units and
+  nearly whole beyond (`MTL_RTA_BEFORE`, `mtl_rta_before`). A shaft across the room
+  stays, and the one that the player stands in shows its edge on the far side. Only
+  the sun's light has this rule; a lamp's glow is as it was.
 - The sun's colour in the air goes from the sky's toward a warm white
   (`MTL_RTA_PALE`); a red sky otherwise tints the whole picture.
 - The light is added. What is behind loses at most `MTL_RTA_HIDE` of itself,
@@ -65,14 +71,15 @@ air stands in the same table, and would ask itself without end.
 
 - `tests/metal/rm_rtair_test.c`, on the host: the places along the ray, the choice
   of a light and its odds, what a face and a point give, the sun's part, the two
-  ends of the strength, what is behind the haze, the history's rule. Thirteen
+  ends of the strength, what is behind the haze, the history's rule. Fifteen
   mutants of `common/mtl_rtair_math.h` are refused.
 - `tests/metal/rm_rtairscene_test.c`, on the host: in which looks the air is wanted,
   with each layer alone, that the walk over the table ends, and after a load in which
   look the lights are there. Five mutants are refused.
 - `air()` in `tests/metal/rmb_light_probe.m`, on the GPU: a lamp over a half that a
   roof covers, the sun through an opening, a light switched off, a jump of the eye,
-  and the two switches that must show nothing. Six mutants are refused.
+  and the two switches that must show nothing, and the sunlit air right before the eye, which adds nearly nothing.
+  Seven mutants are refused.
 
 ## How strong
 
@@ -82,6 +89,14 @@ lamp's light as it shows, so the strength is what makes it seen. The defaults ar
 `r_rt_air_density 1.5` and `r_rt_air_strength 2` (both were 1), set in
 `RM_RTAir_Init` alone; the strength goes to 8. The final number is the owner's to
 name. It stays off by default.
+
+## To tint it
+
+`rm_fragment_rta` (`rm_rtair.metal`) is the one place where all of the air's light, the
+sun's and the lamps', goes into the picture: a colour multiplied into `sum` before the
+tone keeps its look there. The sun's alone is the line `sun` in `rm_rta_trace`, where
+`MTL_RTA_PALE` and its warm white stand. The measure of `r_rt_adapt` (TASK433) reads the
+air before that place, so a strong tint belongs into it too.
 
 ## Pictures
 

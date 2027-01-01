@@ -83,6 +83,9 @@
 /* the most that the sun's light in the air comes to in a picture: a yard under the sky keeps its walls and its dark corners */
 #define MTL_RTA_VEIL 0.4f
 
+/* from this far before the eye on, the sun's light in the air counts for half and more (mtl_rta_before) */
+#define MTL_RTA_BEFORE 300.0f
+
 /* of the sun's light in the air, what stays where the air lies under the open sky; within walls and a roof all of it does */
 #define MTL_RTA_YARD 0.1f
 
@@ -185,6 +188,21 @@ static inline float
 mtl_rta_open(float len)
 {
 	return len / (1.0f + len / MTL_RTA_OPEN);
+}
+
+/*
+ * How much the sunlit air at distance t from the eye counts. Who stands
+ * in a shaft looks through it every way: its light would be one veil over
+ * the picture, with no edge to see, over near and far walls alike. So the
+ * air right before the eye counts next to nothing, and a shaft across the
+ * room nearly whole.
+ */
+static inline float
+mtl_rta_before(float t)
+{
+	const float q = t * t / (MTL_RTA_BEFORE * MTL_RTA_BEFORE);
+
+	return q * q / (1.0f + q * q);
 }
 
 /* what the sun's light in the air, most in its brightest channel, is multiplied by to stay below MTL_RTA_VEIL */

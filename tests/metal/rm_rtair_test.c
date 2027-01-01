@@ -121,6 +121,25 @@ the_open_is_no_fog(void)
 	}
 }
 
+/* in a shaft the air before the eye is no veil, a shaft across a room is whole, and there is no edge between the two */
+static void
+the_eye_in_a_shaft(void)
+{
+	float t;
+
+	CHECK(mtl_rta_before(0.0f) == 0.0f);
+	CHECK(mtl_rta_before(100.0f) < 0.02f);
+	CHECK(mtl_rta_before(MTL_RTA_BEFORE) == 0.5f);
+	CHECK((mtl_rta_before(600.0f) > 0.9f) && (mtl_rta_before(MTL_RTA_REACH_MAX) <= 1.0f));
+
+	for (t = 1.0f; t < MTL_RTA_REACH_MAX; t += 1.0f)
+	{
+		const float step = mtl_rta_before(t) - mtl_rta_before(t - 1.0f);
+
+		CHECK((step >= 0.0f) && (step < 0.01f));
+	}
+}
+
 /* the places lie along the whole ray, in order, each in its own share */
 static void
 places_along_the_ray(void)
@@ -179,6 +198,7 @@ main(void)
 	phase_moves_light_and_makes_none();
 	light_fades_with_distance();
 	the_open_is_no_fog();
+	the_eye_in_a_shaft();
 	places_along_the_ray();
 	never_hides_what_is_behind();
 	keeps_to_its_side_of_an_edge();

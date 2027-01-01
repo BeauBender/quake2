@@ -166,10 +166,11 @@ rm_rta_trace(depth2d<float, access::read> depth [[texture(0)]],
 		float2 lit = float2(0.0f);
 		const float3 c = part * rm_rta_at(v, v.eye.xyz + dir * t, dir, fract(w + float(i) * 0.6180340f),
 				fract(float2(u, w) + float(i) * float2(0.7548777f, 0.5698403f)), lit, styles, ias, inst, tmat, ntris, lights, grid);
-		const float m = max(c.r, max(c.g, c.b)) + lit.x * bright * part;
+		const float shaft = lit.x * part * mtl_rta_before(t);
+		const float m = max(c.r, max(c.g, c.b)) + bright * shaft;
 
-		open += lit.x * part;
-		room += lit.x * lit.y * part;
+		open += shaft;
+		room += lit.y * shaft;
 		sum += c;
 		mid += m * t;
 		weight += m;

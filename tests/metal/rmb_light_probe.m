@@ -1458,7 +1458,7 @@ air(void)
 	static const rm_rtdir_light_t lamp = { { 0, 0, 30, 6000 }, { 1, 1, 1, 0 }, { 0, 0, 0, MTL_RTDIR_NOSPOT } };
 	MTLTextureDescriptor *td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA16Float width:SIDE
 		height:SIDE mipmapped:NO];
-	float lit[2], dark[2], after[2], jumped[2], sun[2], shown[2];
+	float lit[2], dark[2], after[2], jumped[2], sun[2], near[2], shown[2];
 	char err[256] = "";
 
 	what = "the light in the air";
@@ -1486,10 +1486,14 @@ air(void)
 	air_view(1, 0, 0, 0, lit);
 	air_view(0, 0, 500, 0, jumped);
 	CHECK((jumped[0] == 0) && (jumped[1] == 0));
-	air_view(0, 1, 0, 0, sun);
+
+	/* the air within 100 units of the eye, sunlit: next to none of a sun of 1, and its roof's edge by a very bright one */
+	air_view(0, 1, 0, 0, near);
+	CHECK((near[0] > 0) && (near[0] < 0.005f));
+	air_view(0, 400, 0, 0, sun);
 	CHECK((sun[0] > 0.01f) && (sun[1] < 0.25f * sun[0]));
-	printf("rmb_light_probe: the light in the air: a lamp %.4f, behind the roof %.4f, gone out %.4f, after a jump %.4f; the sun %.4f and %.4f\n",
-			lit[0], lit[1], after[0], jumped[0], sun[0], sun[1]);
+	printf("rmb_light_probe: the light in the air: a lamp %.4f, behind the roof %.4f, gone out %.4f, after a jump %.4f; the sun %.4f and %.4f, a sun of 1 %.5f\n",
+			lit[0], lit[1], after[0], jumped[0], sun[0], sun[1], near[0]);
 	rmb_rtair_close();
 	rmb_rtdir_close();
 	target = nil;
