@@ -87,10 +87,12 @@ See the
 * **MetalFX**, which draws the 3D view smaller and scales it up.
 * **HDR**, on a display that can show it.
 * **Sharper textures and models**: textures enlarged on your Mac, and the
-  models of the 2023 re-release from your own copy of it.
+  models of the 2023 re-release from your own copy of it. When the folder
+  *rerelease* is in your game folder, as in Steam's copy, the models are there
+  from the first start.
 
-All of these are off until you turn them on. The levels, the rules, saved
-games and network play are those of the original. The
+All of these but the models are off until you turn them on. The levels, the
+rules, saved games and network play are those of the original. The
 [full list](doc/010_index.md#what-is-new-in-this-version) says more, and what
 was removed.
 

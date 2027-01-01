@@ -164,7 +164,8 @@ uploads a replaced texture at its own size.
 
 ### P3. The re-release MD5 models, from the player's own copy
 
-With `r_md5 1` (default 0): more triangles (median 2.3 times), 256 to 512
+With `r_md5 1` (default 0, but `1` where the re-release is beside the game,
+[TASK422](../runbook/TASK422.md)): more triangles (median 2.3 times), 256 to 512
 skins, glow maps, skeletal animation and no vertex wobble; the server's
 frame numbers and bounding boxes are unchanged. Where: a bounded
 `md5mesh`/`md5anim` parser in [`src/client/refresh/files/`](../../src/client/refresh/files/), CPU skinning in
