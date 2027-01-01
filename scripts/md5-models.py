@@ -121,8 +121,9 @@ def fnv(data):
 
 def skins(md2):
     """The names of an MD2's skins, in lower case."""
-    head = struct.unpack_from("<17i", md2)
-    return [md2[at:at + 64].split(b"\0")[0].decode("ascii").lower() for at in range(head[11], head[11] + 64 * head[5], 64)]
+    fields = struct.unpack_from("<17i", md2)
+    count, first = fields[5], fields[11]
+    return [md2[first + 64 * i:first + 64 * i + 64].split(b"\0")[0].decode("ascii").lower() for i in range(count)]
 
 
 def rows(name, what, table):
