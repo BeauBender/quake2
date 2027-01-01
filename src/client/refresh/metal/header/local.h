@@ -255,6 +255,8 @@ void R_GlowKeep(void);
 void R_DrawGlow(const rm_view_t *view);
 /* rm_main.c's, for them */
 float R_BloomStrength(const refdef_t *fd);
+/* whether the look is one that has the bloom and a wall's detail (mtl_bloom_look) */
+int R_BloomLook(void);
 void R_DrawEntity(const entity_t *currententity, int *depth_write);
 void R_PolyBlend(void);
 /* the surfaces of the last view R_DrawWorld skipped, by class, into s (metal_stats) */

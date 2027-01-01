@@ -97,7 +97,10 @@ float RM_Effect(const cvar_t *cv) { return cv->value; }
 
 static int look = RM_PRES_ENHANCED;
 
+static int layers;   /* a ray-traced layer is on */
 int RM_PresentationMode(void) { return look; }
+/* rm_main.c's rule */
+int R_BloomLook(void) { return mtl_bloom_look(look == RM_PRES_ENHANCED, look == RM_PRES_RTPRIMARY, look == RM_PRES_RETRO, layers); }
 void R_InitParticleTexture(void) { }
 
 /* ---- rm_main.c and the entities ---- */
@@ -463,11 +466,10 @@ soft_rules(void)
 	float o[3] = { 10, 20, 30 }, rgba[4], light[3], *cell, *other;
 	int i, fresh, lit = 0;
 
-	/* on in Enhanced and Ray traced only, and off there with 0; Stock and Retro never, whatever is set */
-	CHECK(rm_soft_on(RM_PRES_ENHANCED, 1) && rm_soft_on(RM_PRES_RTPRIMARY, 1));
-	CHECK(!rm_soft_on(RM_PRES_ENHANCED, 0) && !rm_soft_on(RM_PRES_RTPRIMARY, 0));
-	CHECK(!rm_soft_on(RM_PRES_STOCK, 1) && !rm_soft_on(RM_PRES_RETRO, 1) && !rm_soft_on(RM_PRES_STOCK, 7));
-	CHECK(!rm_soft_on(RM_PRES_ENHANCED, NAN) && !rm_soft_on(-1, 1) && !rm_soft_on(RM_PRES_COUNT, 1));
+	/* on in a look that has it, with a value that is a number and not 0 */
+	CHECK(rm_soft_on(1, 1) && rm_soft_on(1, 7));
+	CHECK(!rm_soft_on(1, 0) && !rm_soft_on(1, NAN));
+	CHECK(!rm_soft_on(0, 1) && !rm_soft_on(0, 7));
 
 	/* the rule, over every index: the greys (0 to 15: smoke, dust, bubbles) and the blood reds (232 to 239) take light */
 	for (i = -2; i < 300; i++)
@@ -627,7 +629,7 @@ soft_view(void)
 	static byte samples[4];
 	static cplane_t floorplane = { .normal = { 0, 0, 1 }, .dist = -10, .type = PLANE_Z };
 	static dlight_t flash = { .color = { 1, 0.5f, 0 }, .intensity = 128 };
-	static const int off[] = { RM_PRES_STOCK, RM_PRES_RETRO };
+	static const int off[] = { RM_PRES_STOCK, RM_PRES_RETRO, RM_PRES_RETRO };
 	vec3_t none = { 0, 0, 500 }, spot;
 	int i;
 
@@ -680,11 +682,18 @@ soft_view(void)
 	CHECK((soft_row[0] == -1.5f) && (soft_row[1] == -8));
 	t_sprite(__LINE__, 0, 0, 0);
 
-	/* the other looks, whatever is set; and off */
-	for (i = 0; i < 3; i++)
+	/* Enhanced as the menu and the presets write it: the stock look with a ray-traced layer on */
+	look = RM_PRES_STOCK;
+	layers = 1;
+	t_colors(__LINE__, full, dark, dark);
+	t_sprite(__LINE__, RF_TRANSLUCENT, 8, 1);
+
+	/* the other looks, whatever is set, Retro with a layer too; and off */
+	for (i = 0; i < 4; i++)
 	{
-		look = (i < 2) ? off[i] : RM_PRES_ENHANCED;
-		soft.value = (i < 2) ? 1 : 0;
+		look = (i < 3) ? off[i] : RM_PRES_ENHANCED;
+		layers = (i == 2);
+		soft.value = (i < 3) ? 1 : 0;
 		t_colors(__LINE__, full, full, full);
 		t_sprite(__LINE__, RF_TRANSLUCENT, 0, -1);
 	}

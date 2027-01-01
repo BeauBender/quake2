@@ -942,8 +942,8 @@ soft_at(int want, float dist, float range)
 	const float a = -(4096.0f + 4) / (4096 - 4), b = -2.0f * 4096 * 4 / (4096 - 4);   /* planes at 4 and 4096 units */
 	rm_gb_uniforms_t u;
 	rm_gb_resolve_t r;
-	rmb_alias_draw_t d;
-	rm_avert_t v[4];
+	rmb_alias_draw_t d, w;
+	rm_avert_t v[4], f[4];
 	int i;
 
 	memset(&u, 0, sizeof(u));
@@ -962,17 +962,22 @@ soft_at(int want, float dist, float range)
 		v[i].pos[2] = b / dist - a;
 		v[i].pos[3] = 1;
 		v[i].color[0] = v[i].color[1] = v[i].color[2] = v[i].color[3] = 1;
+		f[i] = v[i];
+		f[i].pos[2] = b / 100 - a;
+		f[i].color[0] = f[i].color[1] = f[i].color[2] = 0;
 	}
 
 	d.tex = rmb_texture_upload(0, white, 1, 1, 0, 0);
-	d.blend = 1;
-	d.soft = range;
 	d.cull = RMB_CULL_NONE;
 	d.zfar = 1;
+	w = d;               /* the wall: an opaque model's draw, which the G-buffer's pass takes */
+	w.depth_write = 1;
+	d.blend = 1;
+	d.soft = range;
 	begin();
 	CHECK(rmb_gbuf_view_begin(RM_GB_PATH_GBUFFER, SIDE, SIDE, 0, black));
 	rmb_gbuf_set_motion(&u);
-	solid(all, b / 100 - a, black);
+	CHECK(rmb_draw_alias(f, 4, idx, 6, &w, ident, &view));
 	rmb_gbuf_set_soft(want, a, b);
 	CHECK(rmb_gbuf_resolve(&r));
 	rmb_gbuf_set_motion(&u);

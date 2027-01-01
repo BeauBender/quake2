@@ -7,7 +7,10 @@ are #1805.
 ## What
 
 `r_particle_soft` (`0` by default, saved with the configuration, read each frame). With `1`, in the looks *Enhanced* and
-*Ray traced* only:
+*Ray traced* only. *Enhanced* is `r_presentation 1`, and also what the menu and the presets write for it: `0` with one or
+more of the ray-traced layers on (`r_rt_shadows`, `r_rt_sun`, `r_rt_ao`, `r_rt_water`). It is the rule of the bloom,
+`R_BloomLook`. A first version asked for `r_presentation 1` by name, and did nothing for a player who chose *Enhanced* in
+the menu.
 
 - A blended sprite (the BFG's explosion, a sprite of an add-on) fades to nothing where it meets a wall or a floor, over
   a quarter of its smaller side, at least 2 and at most 16 units (`rm_sprite_soft`). Without it the sprite ends in a
@@ -16,8 +19,9 @@ are #1805.
   have there (`R_LightPoint`, each part held to 0..1, with the dynamic lights). In a dark room it is dark, and the flash
   of an explosion lights the smoke beside it.
 
-*Stock* and *Retro* never have it, whatever is set (`rm_soft_on`). With `0`, and in those two looks, no draw differs:
-no pipeline of it is made, no texture, and no function that the stock picture uses was changed.
+*Stock* with no such layer and *Retro* never have it, whatever is set (`rm_soft_on`). With `0`, and in those two looks, no
+draw differs: no pipeline of it is made and no texture. The stock picture's own functions have the new branches
+(`R_DrawParticlesOf`, `R_DrawSpriteModel`, `rmb_draw_alias`), and each asks the switch first.
 
 Nothing of the count, the size, the colour index or the life of a particle changes: the client's list is read as before,
 and only the colour that is drawn is darker for the particles that take light.
@@ -72,8 +76,15 @@ any view that is not on the G-buffer path.
 
 ## Measured
 
-The time is not measured here (#1805). The host test (`tests/metal/rm_host_test.c`, `test_soft_particles`) holds the
-rule over every index, the cache, the fade and the sprite's range.
+The time is not measured here (#1805).
+
+## What holds it
+
+- `tests/metal/rm_glow_test.c`, on the host: `soft_rules` holds the rule over every index, the cache, the fade and the
+  sprite's range; `soft_view` draws a spark, smoke and blood through the renderer's own code in a dark room, beside a
+  light and with the setting off, in every look and in *Enhanced* as the presets write it.
+- `soft_at` in `tests/metal/rmb_look_probe.m`, on the GPU: a sprite at three distances from a wall through the real
+  resolve, copy and pipeline, and the draws that must not fade.
 
 ## Pictures
 
@@ -99,8 +110,14 @@ same rule as the dust and is held by the host test only. Not run: `r_hdr 1`, the
 window's size, `gl1_pointparameters 0`, and the build of `origin/main` beside this one (that off is the earlier picture
 follows from the code: with 0 no new branch is taken, and the pins of the gate compare it).
 
-In a dark room the blood of a hit is hard to see with the setting on. That is what the card asks for, and one reason
-it is off by default.
+In a dark room the blood of a hit is hard to see with the setting on. That is what the card asks for. The owner's word
+of 2027-01-01: blood takes its room's light with no lower limit, "Leave on".
+
+## With the bloom
+
+The bloom (TASK425) draws what gives light a second time, on black. Smoke, dust and blood are black covers there before
+this rule is asked, so their light does not reach the halo. A fading sprite fades in that picture too, so its halo has no
+hard line either.
 
 ## Left
 

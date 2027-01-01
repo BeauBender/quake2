@@ -6888,8 +6888,9 @@ rm_effects@s/(blend && R_SoftOn())/R_SoftOn()/
 rm_effects@s/want = (e->flags & RF_TRANSLUCENT) && /want = /
 rm_light@s/^	VectorCopy(p, at.origin);/	VectorCopy(vec3_origin, at.origin);/
 rm_light@/^R_LightPointAt/,/^}/s/VectorCopy(spot, lightspot);//
-rm_pure@s/return (pres_mode == RM_PRES_ENHANCED) || /return /
-rm_pure@s/return (pres_mode == RM_PRES_ENHANCED) || (pres_mode == RM_PRES_RTPRIMARY);/return pres_mode >= 0;/
+rm_effects@s/rm_soft_on(R_BloomLook(), /rm_soft_on(RM_PresentationMode(), /
+rm_pure@s/return look && (value != 0.0f) && /return (look < 2) \&\& (value != 0.0f) \&\& /
+rm_pure@s/(value != 0.0f) && (value == value);/(value != 0.0f);/
 rm_pure@s/(color <= 239)/(color <= 238)/
 rm_pure@s/rgba\[i\] \*= (l >= 1.0f) ? 1.0f :/rgba[i] *= /
 rm_pure@s/if (c->fresh >= RM_PLIGHT_MAX)/if (0)/

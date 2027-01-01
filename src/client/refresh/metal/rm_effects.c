@@ -57,7 +57,7 @@ static rm_plight_t p_light;
 static int
 R_SoftOn(void)
 {
-	return r_particle_soft && rm_soft_on(RM_PresentationMode(), RM_Effect(r_particle_soft));
+	return r_particle_soft && rm_soft_on(R_BloomLook(), RM_Effect(r_particle_soft));
 }
 
 void

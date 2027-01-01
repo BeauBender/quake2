@@ -4683,15 +4683,10 @@ rm_point_fade(rm_avert_t *v, long q, float fade)
 /* ---- r_particle_soft (TASK428) ---- */
 
 int
-rm_soft_on(int pres_mode, float value)
+rm_soft_on(int look, float value)
 {
 	/* 0 is off, and so is no number */
-	if ((value == 0.0f) || (value != value))
-	{
-		return 0;
-	}
-
-	return (pres_mode == RM_PRES_ENHANCED) || (pres_mode == RM_PRES_RTPRIMARY);
+	return look && (value != 0.0f) && (value == value);
 }
 
 int

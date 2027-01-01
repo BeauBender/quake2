@@ -1511,11 +1511,12 @@ void rm_point_fade(rm_avert_t *v, long q, float fade);
 /*
  * r_particle_soft (TASK428, docs/runbook/TASK428.md), 0 by default: blended
  * sprites fade where they meet the level, and smoke, dust and blood take
- * the light of their place. On with a value other than 0 in the looks
- * Enhanced and Ray traced (RM_PRES_ENHANCED, RM_PRES_RTPRIMARY); Stock and
- * Retro never have it, whatever is set.
+ * the light of their place. On with a value other than 0 where look is
+ * set: R_BloomLook's answer, which is Ray traced, and Enhanced whether it is
+ * written as r_presentation 1 or, as the menu and the presets do, as 0 with
+ * a ray-traced layer on. Stock without one and Retro never have it.
  */
-int rm_soft_on(int pres_mode, float value);
+int rm_soft_on(int look, float value);
 
 /*
  * Whether a particle of palette index color takes the light of its place:
