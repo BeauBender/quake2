@@ -2487,10 +2487,10 @@ Options_Update(void)
 	const vidplat_t platform = VidRules_Platform();
 	/* what opens a page: Enter, a tap on its name, or on a Vision Pro a pinch on it */
 	const int opens = (platform == VIDPLAT_IOS) ? 1 : (platform == VIDPLAT_VISIONOS) ? 2 : 0;
-	static const char *const mouse_help[] = { "Enter: invert look, run, key layouts",
-		"tap name: invert look, run, layouts", "pinch name: invert look, run, layouts" };
-	static const char *const no_mouse[] = { "no mouse; Enter: run, key layouts",
-		"no mouse; tap name: run, key layouts", "no mouse; pinch name: run, key layouts" };
+	static const char *const mouse_help[] = { "mouse speed; Enter: WASD, run, layouts",
+		"mouse speed; tap name: WASD, layouts", "mouse speed; pinch name: WASD, layouts" };
+	static const char *const no_mouse[] = { "no mouse; Enter: WASD, run, key layouts",
+		"no mouse; tap name: WASD, run, layouts", "no mouse; pinch name: WASD, run, layouts" };
 	static const char *const pad_help[] = { "its look speed; Enter: buttons, rumble",
 		"look speed; tap name: buttons, rumble", "look speed; pinch name: buttons, rumble" };
 	static const char *const own_help[] = { "set one by one; Enter: buttons, rumble",
@@ -3256,7 +3256,7 @@ M_UpscaleRows(int y)
 }
 
 /*
- * MOUSE AND KEYS (TASK384), behind "mouse speed..." of the options menu,
+ * MOUSE AND KEYS (TASK384), behind "mouse and keys..." of the options menu,
  * with the key layouts (TASK337 slice 3; the presets of keypreset.h). A
  * choice of one plans it (KeyPreset_Plan) and opens the confirm page, which lists every change before anything is written, a
  * screenful at a time ("earlier" and "later" move it: items, so that a
@@ -3832,7 +3832,7 @@ Options_MenuInit(void)
 	s_options_sensitivity_slider.generic.type = MTYPE_SLIDER;
 	s_options_sensitivity_slider.generic.x = 0;
 	s_options_sensitivity_slider.generic.y = (y += 10);
-	s_options_sensitivity_slider.generic.name = "mouse speed...";
+	s_options_sensitivity_slider.generic.name = "mouse and keys...";
 	s_options_sensitivity_slider.generic.open = MouseKeysFunc;
 	s_options_sensitivity_slider.cvar = "sensitivity";
 	s_options_sensitivity_slider.minvalue = 0;

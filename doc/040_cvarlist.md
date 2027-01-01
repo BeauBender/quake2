@@ -3026,7 +3026,7 @@ In the menu each setting of this section that the menu has applies at once.
   lines from `config.cfg`), set `joy_autobind 1` and connect the
   controller again. Where a server has set it to `1` already, type
   `set joy_autobind 0` first: the same `1` typed over the server's does
-  not become the person's. Or choose "mouse speed..." in the options menu,
+  not become the person's. Or choose "mouse and keys..." in the options menu,
   then "gamepad's own", then "apply". The iOS touch controls do not count as a
   controller.
 
