@@ -66,7 +66,7 @@ typedef struct
 	int		floodvalid;
 } carea_t;
 
-static byte *cmod_base;
+static byte *cmod_base; /* the file, while CM_LoadMap reads it */
 static byte map_visibility[MAX_MAP_VISIBILITY];
 // DG: is casted to int32_t* in SV_FatPVS() so align accordingly
 static YQ2_ALIGNAS_TYPE(int32_t) byte pvsrow[MAX_MAP_LEAFS / 8];
@@ -129,11 +129,20 @@ int		c_traces, c_brush_traces;
 
 /*
  * No map: the state before the first one. CM_LoadMap starts from it, and
- * CM_Refuse leaves it behind (FIX574).
+ * CM_Refuse leaves it behind (FIX574), with the file of the refused map
+ * freed: Com_Error does not return to CM_LoadMap (FIX576).
  */
 static void
 CM_Unload(void)
 {
+	if (cmod_base)
+	{
+		FS_FreeFile(cmod_base);
+		cmod_base = NULL;
+	}
+
+	box_planes = NULL;
+
 	map_name[0] = 0;
 	map_entitystring[0] = 0;
 	last_checksum = 0;
@@ -176,6 +185,19 @@ CM_Refuse(const char *fmt, ...)
 
 	CM_Unload();
 	Com_Error(ERR_DROP, "%s", msg);
+}
+
+/*
+ * The node that a function of this file starts from. Without a map that is
+ * the one leaf there is, and not the node that was asked for: an empty world,
+ * in which a trace hits nothing and every box is in leaf 0 (FIX576). Every
+ * way into map_nodes from outside goes through here. A map without nodes is
+ * refused, so numnodes says whether there is one.
+ */
+static int
+CM_StartNode(int headnode)
+{
+	return numnodes ? headnode : -1;
 }
 
 static void
@@ -251,7 +273,7 @@ CM_AreasConnected(int area1, int area2)
 {
 	int nareas;
 
-	if (map_noareas->value)
+	if (numnodes && map_noareas->value)
 	{
 		return true;
 	}
@@ -286,7 +308,7 @@ CM_WriteAreaBits(byte *buffer, int area)
 
 	bytes = (numareas + 7) >> 3;
 
-	if (map_noareas->value)
+	if (numnodes && map_noareas->value)
 	{
 		/* for debugging, send everything */
 		memset(buffer, 255, bytes);
@@ -339,12 +361,8 @@ CM_ReadPortalState(FILE *f)
 	return true;
 }
 
-/*
- * Returns true if any leaf under headnode has a cluster that
- * is potentially visible
- */
-qboolean
-CM_HeadnodeVisible(int nodenum, const byte *visbits)
+static qboolean
+CM_HeadnodeVisible_r(int nodenum, const byte *visbits)
 {
 	const cnode_t *node;
 
@@ -371,12 +389,22 @@ CM_HeadnodeVisible(int nodenum, const byte *visbits)
 
 	node = &map_nodes[nodenum];
 
-	if (CM_HeadnodeVisible(node->children[0], visbits))
+	if (CM_HeadnodeVisible_r(node->children[0], visbits))
 	{
 		return true;
 	}
 
-	return CM_HeadnodeVisible(node->children[1], visbits);
+	return CM_HeadnodeVisible_r(node->children[1], visbits);
+}
+
+/*
+ * Returns true if any leaf under headnode has a cluster that
+ * is potentially visible
+ */
+qboolean
+CM_HeadnodeVisible(int headnode, const byte *visbits)
+{
+	return CM_HeadnodeVisible_r(CM_StartNode(headnode), visbits);
 }
 
 /*
@@ -464,6 +492,11 @@ CM_InitBoxHull(void)
 int
 CM_HeadnodeForBox(vec3_t mins, vec3_t maxs)
 {
+	if (!box_planes)
+	{
+		return CM_StartNode(0); /* no map, no box hull */
+	}
+
 	box_planes[0].dist = maxs[0];
 	box_planes[1].dist = -maxs[0];
 	box_planes[2].dist = mins[0];
@@ -523,12 +556,7 @@ CM_PointLeafnum_r(const vec3_t p, int num)
 int
 CM_PointLeafnum(const vec3_t p)
 {
-	if (!numplanes)
-	{
-		return 0; /* sound may call this without map loaded */
-	}
-
-	return CM_PointLeafnum_r(p, 0);
+	return CM_PointLeafnum_r(p, CM_StartNode(0));
 }
 
 /*
@@ -608,7 +636,7 @@ int
 CM_BoxLeafnums(vec3_t mins, vec3_t maxs, int *list, int listsize, int *topnode)
 {
 	return CM_BoxLeafnums_headnode(mins, maxs, list,
-			listsize, map_cmodels[0].headnode, topnode);
+			listsize, CM_StartNode(map_cmodels[0].headnode), topnode);
 }
 
 int
@@ -616,12 +644,7 @@ CM_PointContents(const vec3_t p, int headnode)
 {
 	int l;
 
-	if (!numnodes) /* map not loaded */
-	{
-		return 0;
-	}
-
-	l = CM_PointLeafnum_r(p, headnode);
+	l = CM_PointLeafnum_r(p, CM_StartNode(headnode));
 
 	return map_leafs[l].contents;
 }
@@ -654,7 +677,7 @@ CM_TransformedPointContents(const vec3_t p, int headnode,
 		p_l[2] = DotProduct(temp, up);
 	}
 
-	l = CM_PointLeafnum_r(p_l, headnode);
+	l = CM_PointLeafnum_r(p_l, CM_StartNode(headnode));
 
 	return map_leafs[l].contents;
 }
@@ -1099,11 +1122,7 @@ CM_BoxTrace(const vec3_t start, const vec3_t end, const vec3_t mins, const vec3_
 	trace_trace.fraction = 1;
 	trace_trace.surface = &(nullsurface.c);
 
-	if (!numnodes)  /* map not loaded */
-	{
-		return trace_trace;
-	}
-
+	headnode = CM_StartNode(headnode);
 	trace_contents = brushmask;
 	VectorCopy(start, trace_start);
 	VectorCopy(end, trace_end);
@@ -2124,7 +2143,6 @@ CMod_CheckReferences(const char *name)
 cmodel_t *
 CM_LoadMap(const char *name, qboolean clientload, unsigned *checksum)
 {
-	unsigned *buf;
 	int i;
 	dheader_t header;
 	int length;
@@ -2154,9 +2172,9 @@ CM_LoadMap(const char *name, qboolean clientload, unsigned *checksum)
 		return &map_cmodels[0]; /* cinematic servers won't have anything at all */
 	}
 
-	length = FS_LoadFile(name, (void **)&buf);
+	length = FS_LoadFile(name, (void **)&cmod_base);
 
-	if (!buf)
+	if (!cmod_base)
 	{
 		CM_Refuse("Couldn't load %s", name);
 	}
@@ -2167,10 +2185,10 @@ CM_LoadMap(const char *name, qboolean clientload, unsigned *checksum)
 				__func__, name, length);
 	}
 
-	last_checksum = LittleLong(Com_BlockChecksum(buf, length));
+	last_checksum = LittleLong(Com_BlockChecksum(cmod_base, length));
 	*checksum = last_checksum;
 
-	header = *(dheader_t *)buf;
+	header = *(dheader_t *)cmod_base;
 
 	for (i = 0; i < sizeof(dheader_t) / 4; i++)
 	{
@@ -2184,8 +2202,6 @@ CM_LoadMap(const char *name, qboolean clientload, unsigned *checksum)
 	}
 
 	CMod_CheckLumps(name, &header, length);
-
-	cmod_base = (byte *)buf;
 
 	/* load into heap */
 	CMod_LoadSurfaces(&header.lumps[LUMP_TEXINFO]);
@@ -2217,7 +2233,8 @@ CM_LoadMap(const char *name, qboolean clientload, unsigned *checksum)
 	/* From kmquake2: adding an extra parameter for .ent support. */
 	CMod_LoadEntityString(&header.lumps[LUMP_ENTITIES], name);
 
-	FS_FreeFile(buf);
+	FS_FreeFile(cmod_base);
+	cmod_base = NULL;
 
 	CM_InitBoxHull();
 
