@@ -658,6 +658,7 @@ tm_setup(void)
 
 	stub_pins_run = 0;
 	stub_real_menus = true;
+	cls.state = ca_disconnected;	/* "begin" would end an earlier test's connection, which has no network */
 	stub_client_cvars();
 	tm_audit();
 	tm_skins(true);

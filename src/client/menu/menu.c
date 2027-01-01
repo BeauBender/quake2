@@ -4314,6 +4314,9 @@ M_Credits_Draw(menuframework_s *m)
 {
 	int i, y;
 	float scale = SCR_GetMenuScale();
+	const int top = GLimp_TopInset();
+	/* a line slides over the edge of a window, and never into a camera, the corners or the home bar (FIX578) */
+	const qboolean low = VidRules_Platform() == VIDPLAT_IOS, high = low || top > 0;
 
 	/* draw the credits */
 	for (
@@ -4326,7 +4329,7 @@ M_Credits_Draw(menuframework_s *m)
 		int j, stringoffset = 0;
 		int bold = false;
 
-		if (y <= -8)
+		if ((y <= -8) || (high && (int)(y * scale) < top) || (low && (y + 8) * scale > viddef.height))
 		{
 			continue;
 		}
@@ -7493,6 +7496,8 @@ PlayerConfig_ModelDraw(void)
 	char scratch[MAX_QPATH];
 	int i, curTime;
 	const char *mdlname, *imgname;
+	/* the lines of the box: 21, or what is free above the help line, which is one less under a notch at the largest size */
+	const int lines = Q_min(21, (int)((viddef.height / scale - 18 - (s_player_config_menu.y + 15) + 0.5f) / 8) - 2);
 
 	SelectedModelSkin(&mdlname, &imgname);
 	if (!mdlname || !imgname)
@@ -7505,7 +7510,7 @@ PlayerConfig_ModelDraw(void)
 	refdef.x = viddef.width / 2 + 8 * scale;
 	refdef.y = (s_player_config_menu.y + 20) * scale;	/* level with the icon, but for the 5 units that the help line needs */
 	refdef.width = 144 * scale;
-	refdef.height = 168 * scale;
+	refdef.height = lines * 8 * scale;
 	refdef.fov_x = 40;
 	refdef.fov_y = CalcFov(refdef.fov_x, (float)refdef.width, (float)refdef.height);
 	refdef.time = cls.realtime * 0.001f;
@@ -7570,7 +7575,7 @@ PlayerConfig_ModelDraw(void)
 
 	/* in the middle 320 by 240 units: their right half, beside "download options..." */
 	M_DrawTextBox(160, s_player_config_menu.y + 15 - (int)((viddef.height / scale - 240) / 2),
-	  refdef.width / (8 * scale), refdef.height / (8 * scale));
+	  144 / 8, lines);	/* not from refdef's pixels, which are cut: at a scale with a fraction that is a row less */
 	refdef.height += 4 * scale;
 
 	R_RenderFrame(&refdef);
@@ -7669,9 +7674,18 @@ M_Quit_Draw(menuframework_s *m)
 {
 	int w, h;
 	float scale = SCR_GetMenuScale();
+	menurect_t in;
 
+	/* whole, below the camera of a Mac (FIX578) */
+	Menu_Frame(m, &in);
 	Draw_GetPicSize(&w, &h, "quit");
-	Draw_PicScaled((viddef.width - w * scale) / 2, (viddef.height - h * scale) / 2, "quit", scale);
+
+	if (h * scale > in.h && in.h > 0)
+	{
+		scale = (float)in.h / h;
+	}
+
+	Draw_PicScaled((viddef.width - w * scale) / 2, in.y + (in.h - h * scale) / 2, "quit", scale);
 }
 
 static void

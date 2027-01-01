@@ -7168,7 +7168,8 @@ safe_order() { # <src, or a directory with the same four files in it>
 	sof=$(grep -rlF 'SDL_GetWindowSafeArea(' "$1" | sed "s|^$1/||" | sort | tr '\n' ' ')
 	[ "$sof" = "client/refresh/metal/common/rm_safe_window.h " ] ||
 		echo "SDL_GetWindowSafeArea( is not in rm_safe_window.h alone, but in: $sof"
-	for so in client/refresh/metal/rm_sdl.c:RI_GetSafeInsets client/input/sdl3.c:IN_TouchSync client/vid/glimp_sdl3.c:MeasureScreen; do
+	for so in client/refresh/metal/rm_sdl.c:RI_GetSafeInsets client/input/sdl3.c:IN_TouchSync client/vid/glimp_sdl3.c:MeasureScreen \
+		client/vid/glimp_sdl3.c:GLimp_TopInset; do
 		hdr_flat "$1/${so%%:*}" "${so#*:}" | grep -qE '(&&rm_safe_window\(window|if\(!rm_safe_window\(win),&r\)' ||
 			echo "${so#*:} does not take the window's rectangle from rm_safe_window"
 	done
@@ -7186,7 +7187,7 @@ if [ -n "$sout" ]; then
 	bad "the readers of the safe area no longer agree as the runbook of FIX421 says"
 fi
 if [ "$mskip" != 1 ]; then
-for sm in direct insets touch measure nocall nogate inloop; do
+for sm in direct insets touch measure camera nocall nogate inloop; do
 	for so in client/refresh/metal/common/rm_safe_window.h client/refresh/metal/rm_sdl.c client/input/sdl3.c client/vid/glimp_sdl3.c; do
 		mkdir -p "${tmp:?}/safem/${so%/*}"
 		cp "src/$so" "${tmp:?}/safem/$so"
@@ -7196,6 +7197,7 @@ for sm in direct insets touch measure nocall nogate inloop; do
 		insets) sf=client/refresh/metal/rm_sdl.c se='/^RI_GetSafeInsets(/,/^}/s/rm_safe_window(/SDL_GetWindowRect(/'; want="RI_GetSafeInsets does not" ;;
 		touch) sf=client/input/sdl3.c se='/^IN_TouchSync(/,/^}/s/rm_safe_window(/SDL_GetWindowRect(/'; want="IN_TouchSync does not" ;;
 		measure) sf=client/vid/glimp_sdl3.c se='/^MeasureScreen(/,/^}/s/rm_safe_window(/SDL_GetWindowRect(/'; want="MeasureScreen does not" ;;
+		camera) sf=client/vid/glimp_sdl3.c se='/^GLimp_TopInset(/,/^}/s/rm_safe_window(/SDL_GetWindowRect(/'; want="GLimp_TopInset does not" ;;
 		nocall) sf=client/input/sdl3.c se='/^		GLimp_ScreenEvent();$/d'; want="IN_Update does not" ;;
 		nogate) sf=client/input/sdl3.c se='/^	if (IN_InputOpen())$/s/IN_InputOpen()/true/'; want="IN_Update does not" ;;
 		inloop) sf=client/input/sdl3.c se=''; want="IN_Update does not" ;;

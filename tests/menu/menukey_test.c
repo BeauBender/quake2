@@ -327,6 +327,9 @@ Draw_Fill(int x, int y, int w, int h, int c)
 void Draw_FadeScreen(void) { dimmed++; }
 static int top_inset;	/* of a Mac with a notch */
 int GLimp_TopInset(void) { return top_inset; }
+static menurect_t view3d;	/* where the last frame drew the player's model; empty: nowhere */
+void R_RenderFrame(refdef_t *fd) { view3d = (menurect_t){ fd->x, fd->y, fd->width, fd->height }; }
+static qboolean no_pics;	/* no renderer runs yet: a picture has no size */
 
 /* the sizes of the game's own pictures (its "imagelist"): those of a menu's pages are 275 by 32 */
 void
@@ -338,9 +341,9 @@ Draw_GetPicSize(int *w, int *h, const char *n)
 		{ "m_banner", 275, 32 }, { "quit", 320, 240 }, { "/players", 32, 32 },
 	};
 
-	*w = *h = 32;
+	*w = *h = no_pics ? -1 : 32;
 
-	for (size_t i = 0; i < ARRLEN(sizes); i++)
+	for (size_t i = 0; i < ARRLEN(sizes) && !no_pics; i++)
 	{
 		if (!strncmp(n, sizes[i].name, strlen(sizes[i].name)))
 		{

@@ -358,6 +358,13 @@ enum { A_TEXT, A_SLIDER, A_FIELD, A_BOX, A_PICTURE };
 typedef struct { menurect_t r; int kind; char text[48]; } thing_t;
 static thing_t things[512];
 static int nthings, frames_seen, frames_bare;
+/* every page that menu.c declares, by its name there, and how many videomenu.c does: check-video-menu.sh writes them */
+static const struct { const menuframework_s *m; const char *name; } declared[] = {
+#include "menuwalk_pages.inc"
+};
+#include "menuwalk_count.inc"
+static const menuframework_s *framed[64];	/* the pages that the frames were drawn of */
+static int nframed, framed_on[64];	/* and the platforms, in walk_plat's bits */
 
 /* the platforms that have it, in walk_plat's bits; notch: a Mac's, in the middle of the top, in points */
 static const struct { glass_t g; int on; float notch_w, notch_h; } walk_frames[] = {
@@ -472,6 +479,11 @@ Things(float s)
 		things[nthings] = (thing_t){ pics[i], A_PICTURE, "" };
 		snprintf(things[nthings++].text, sizeof(things[0].text), "%s", pic_names[i]);
 	}
+
+	if (view3d.w)
+	{
+		things[nthings++] = (thing_t){ view3d, A_PICTURE, "(model)" };
+	}
 }
 
 static void
@@ -487,7 +499,7 @@ WalkFrame(const menuframework_s *m, const char *name, menurect_t notch)
 	menurect_t in;
 
 	snprintf(size, sizeof(size), "%s", where);
-	nfilled = npics = 0;
+	nfilled = npics = view3d.w = 0;
 	Frame(&places);
 	Things(s);
 	Menu_Frame(m, &in);
@@ -496,8 +508,10 @@ WalkFrame(const menuframework_s *m, const char *name, menurect_t notch)
 	for (int i = 0; i < nthings; i++)
 	{
 		const menurect_t r = things[i].r;
+		/* a text that scrolls slides over the edge of a window by design; an iPhone and iPad have a camera and a home bar there */
+		const qboolean slides = m == &s_credits && walk_plat != VIDPLAT_IOS;
 
-		if (r.x < -1 || r.y < -1 || r.x + r.w > viddef.width + 1 || r.y + r.h > viddef.height + 1)
+		if (r.x < -1 || r.x + r.w > viddef.width + 1 || (!slides && (r.y < -1 || r.y + r.h > viddef.height + 1)))
 		{
 			WalkFault(m, things[i].text, size, "off the screen", 0);
 		}
@@ -532,6 +546,27 @@ WalkFrame(const menuframework_s *m, const char *name, menurect_t notch)
 		}
 	}
 
+	if (m == &s_player_config_menu)
+	{
+		qboolean boxed = false;
+
+		for (int i = 0; i < nthings; i++)
+		{
+			boxed |= things[i].kind == A_BOX && view3d.w && Within(view3d, things[i].r);
+		}
+
+		if (!boxed)
+		{
+			WalkFault(m, "(model)", size, "not in its box", 0);
+		}
+
+		/* the layout puts it 25 units under the first row's place */
+		if (abs((int)s_player_icon_bitmap.generic.y - (int)m->y - 25) > 1)
+		{
+			WalkFault(m, "(icon)", size, "units under the rows' place, not 25", (int)s_player_icon_bitmap.generic.y - (int)m->y);
+		}
+	}
+
 	if (!m->banner && !m->title)
 	{
 		return;
@@ -563,6 +598,18 @@ WalkFrame(const menuframework_s *m, const char *name, menurect_t notch)
 		WalkFault(m, "(last row)", size, "units to the help line", (int)((in.y + in.h - low) / s) - 8);
 	}
 
+	/* rule 1 of STRUCTURE.md: from the top of the title to the foot of the last row. The list of a key layout fills the window */
+	if (m != &s_keypreset_confirm_menu)
+	{
+		const int tall = (int)((low - ((title >= 0) ? things[title].r.y : top)) / s);
+		const int most = (m == &s_keys_menu) ? 235 : !strcmp(WalkId(m), "m_banner_video") ? 230 : 220;
+
+		if (tall > most)
+		{
+			WalkFault(m, NULL, size, "units high, more than STRUCTURE.md allows", tall);
+		}
+	}
+
 	if (m->banner)
 	{
 		int w;
@@ -592,6 +639,25 @@ WalkFrames(menuframework_s *m)
 {
 	const int cursor = m->cursor;
 	const glass_t *const was = glass;
+	const int realtime = cls.realtime;
+	int known = 0;
+
+	while (known < nframed && framed[known] != m)
+	{
+		known++;
+	}
+
+	CHECK(known < (int)ARRLEN(framed));
+	framed[known] = m;
+	nframed += known == nframed;
+
+	/* without rows nothing of it depends on what the device can do */
+	if (!m->nitems && (framed_on[known] & (1 << walk_plat)))
+	{
+		return;
+	}
+
+	framed_on[known] |= 1 << walk_plat;
 
 	for (size_t f = 0; f < ARRLEN(walk_frames); f++)
 	{
@@ -620,16 +686,23 @@ WalkFrames(menuframework_s *m)
 
 			last = size ? SCR_GetMenuScale() : 0;
 
-			for (int end = 0; end < 2; end++)
+			/* the cursor at both ends; of the credits each tenth of a line, with the first line at the foot and at the top */
+			for (int end = 0; end < ((m == &s_credits) ? 20 : m->nitems ? 2 : 1); end++)
 			{
-				m->cursor = end ? m->nitems - 1 : 0;
-				Menu_AdjustCursor(m, end ? -1 : 1);
+				if (m->nitems)
+				{
+					m->cursor = end ? m->nitems - 1 : 0;
+					Menu_AdjustCursor(m, end ? -1 : 1);
+				}
+
+				cls.realtime = credits_start_time + 40 * (end % 10 + ((end < 10) ? 20 : (int)(viddef.height / SCR_GetMenuScale())));
 				WalkFrame(m, g->name, (menurect_t){ (int)((viddef.width - nw) / 2), 0, (int)nw, (int)(walk_frames[f].notch_h * d) });
 			}
 		}
 	}
 
 	m->cursor = cursor;
+	cls.realtime = realtime;
 	top_inset = 0;
 	OnGlass(&glasses[0]);
 	glass = was;
@@ -759,9 +832,12 @@ WalkPage(void (*open)(void), const char **way, int deep, qboolean full)
 		return;
 	}
 
+	/* the credits, a text that scrolls, and the question whether to quit, a picture: no rows, and nothing behind them */
 	if (!m->nitems)
 	{
-		return;	/* the credits, a text that scrolls, and the question whether to quit, a picture */
+		WalkFrames(m);
+		Screen(&walk_sizes[0]);
+		return;
 	}
 
 	/* all that it shows with the cursor on its first item: a page that shows anything else is another one, also where
@@ -961,6 +1037,65 @@ WalkStates(void)
 	walk_quiet = false;
 }
 
+/* a page opened before a renderer gives its title's picture a size is placed again once it has one */
+static void
+WalkLatePicture(void)
+{
+	menuframework_s *m;
+
+	OnGlass(&walk_frames[1].g);
+	menuscale.value = -1;
+	no_pics = true;
+	m = WalkOpen(WalkVideo, NULL, 0);
+	M_Draw();
+	CHECK(!m->title_pic);
+	no_pics = false;
+	M_Draw();
+	CHECK(m->title_pic);
+	WalkFrame(m, "the picture came late", (menurect_t){ 0 });
+	OnGlass(&glasses[0]);
+	glass = NULL;
+	Screen(&walk_sizes[0]);
+}
+
+/* no page is left out: a new one that the walk does not reach fails here, until it is named with its reason */
+static void
+WalkLeftOut(void)
+{
+	static const struct { const menuframework_s *m; const char *why; } out[] = {
+		{ NULL, "no page is left out today" },
+	};
+	int others = nframed;
+
+	for (size_t i = 0; i < ARRLEN(declared); i++)
+	{
+		qboolean seen = false;
+
+		for (int k = 0; k < nframed; k++)
+		{
+			seen |= framed[k] == declared[i].m;
+			others -= framed[k] == declared[i].m;
+		}
+
+		for (size_t k = 0; k < ARRLEN(out); k++)
+		{
+			seen |= out[k].m == declared[i].m;
+		}
+
+		if (!seen)
+		{
+			printf("  %s: its frames were not drawn\n", declared[i].name);
+			walk_faults++;
+		}
+	}
+
+	if (others != VIDEO_PAGES)
+	{
+		printf("  videomenu.c: the frames of %d pages were drawn, and it declares %d\n", others, VIDEO_PAGES);
+		walk_faults++;
+	}
+}
+
 static void
 test_walk_of_every_platform(void)
 {
@@ -1012,6 +1147,7 @@ test_walk_of_every_platform(void)
 
 		/* the questions that another key than Enter asks: a step from "custom", and a saved game that is to be deleted */
 		WalkReasonMutant();
+		WalkLatePicture();
 		walk_bare = 0;
 		walk_saved = false;
 		WalkStates();
@@ -1102,8 +1238,9 @@ test_walk_of_every_platform(void)
 	}
 
 	WalkForget();
+	WalkLeftOut();
 	CHECK(!walk_faults);
-	printf("menukey_test: the frames, %d drawn, %d of them with no picture or no title\n", frames_seen, frames_bare);
+	printf("menukey_test: the frames, %d drawn of %d pages, %d of them with no picture or no title\n", frames_seen, nframed, frames_bare);
 	printf("menukey_test: the platforms, %d pages, %d items and values, %d faults\n", pages, walk_nseen, walk_faults);
 	VidRules_SetPlatform(VIDPLAT_MAC);
 	M_ForceMenuOff();

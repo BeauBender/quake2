@@ -87,6 +87,7 @@ int GLimp_GetFrameworkVersion(void);
 /* The high pixel density decisions of the window code (glimp_hidpi.c). */
 qboolean GLimp_HighDPIWanted(float highdpiaware, const char *driver);
 qboolean GLimp_DrawableInPixels(qboolean highdpi, int fullscreen, float r_mode);
+int GLimp_InsetPixels(int points, int window_h, int drawable_h);
 
 /* uikit only: forces fullscreen 2 and r_mode -2 (the screen's own size), true when it did. */
 qboolean GLimp_OwnScreenOnly(const char *driver, int *fullscreen, float *r_mode);

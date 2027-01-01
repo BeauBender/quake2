@@ -728,8 +728,9 @@ it once, and because the first look of Video is then the same on every device.
 
 ## Rules for every page
 
-1. A name has at most 18 letters, a value 19, a help line 40. The rows take 320 units of width and, with their title, at
-   most 220 of height; Key bindings alone takes 228.
+1. A name has at most 18 letters, a value 19, a help line 40. The rows take 320 units of width and, from the top
+   of the title to the foot of the last row, at most 220 of height. Two pages take more: Video on a Mac 230, Key bindings 235. The
+   list of a key layout fills the window by design. `WalkFrame` (`tests/menu/menuwalk.h`) holds these numbers.
 2. Every page has a title: a picture for Options and Video, a line of text for the others. `Menu_Fit` (`qmenu.c`) keeps 10
    units free under it and above the help line; where the window is too low for that the title gives way, never a row
    ([FIX578](../runbook/FIX578.md)).

@@ -1416,8 +1416,10 @@ GLimp_GrabInput(qboolean grab)
 
 /*
  * SDL gives the inset for a full screen that covers the whole display; a
- * window, and a full screen of its own space, have none. iPhone and iPad need
- * none here: the screen is the safe rectangle there (RI_GetSafeInsets).
+ * window, and a full screen of its own space, have none
+ * (third_party/SDL3/src/video/cocoa/SDL_cocoawindow.m:3115-3129). iPhone
+ * and iPad need none here: the screen is the safe rectangle there
+ * (RI_GetSafeInsets).
  */
 int
 GLimp_TopInset(void)
@@ -1426,9 +1428,9 @@ GLimp_TopInset(void)
 	SDL_Rect r;
 	int h = 0;
 
-	if (window && SDL_GetWindowSize(window, NULL, &h) && (h > 0) && rm_safe_window(window, &r))
+	if (window && SDL_GetWindowSize(window, NULL, &h) && rm_safe_window(window, &r))
 	{
-		return (int)ceilf((float)r.y * viddef.height / h);
+		return GLimp_InsetPixels(r.y, h, viddef.height);
 	}
 #endif
 
