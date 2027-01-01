@@ -310,6 +310,7 @@ static int bottom_black;	/* the empty bar where a help line would be */
 /* the rectangles filled and the pictures drawn since the test emptied them, and how often the screen was dimmed (menupreview.h) */
 static struct { menurect_t r; int c, letters; } filled[64];
 static menurect_t pics[64];
+static char pic_names[64][48];
 static int nfilled, npics, dimmed;
 static char drawn[4096];	/* the letters themselves, since the test emptied it */
 void
@@ -324,7 +325,30 @@ Draw_Fill(int x, int y, int w, int h, int c)
 	}
 }
 void Draw_FadeScreen(void) { dimmed++; }
-void Draw_GetPicSize(int *w, int *h, const char *n) { (void)n; *w = 150; *h = 32; }
+static int top_inset;	/* of a Mac with a notch */
+int GLimp_TopInset(void) { return top_inset; }
+
+/* the sizes of the game's own pictures (its "imagelist"): those of a menu's pages are 275 by 32 */
+void
+Draw_GetPicSize(int *w, int *h, const char *n)
+{
+	static const struct { const char *name; int w, h; } sizes[] = {
+		{ "m_main_plaque", 38, 166 }, { "m_main_logo", 36, 42 }, { "m_main_game", 99, 32 }, { "m_main_multiplayer", 215, 32 },
+		{ "m_main_options", 150, 32 }, { "m_main_video", 118, 32 }, { "m_main_quit", 100, 32 }, { "m_cursor", 22, 29 },
+		{ "m_banner", 275, 32 }, { "quit", 320, 240 }, { "/players", 32, 32 },
+	};
+
+	*w = *h = 32;
+
+	for (size_t i = 0; i < ARRLEN(sizes); i++)
+	{
+		if (!strncmp(n, sizes[i].name, strlen(sizes[i].name)))
+		{
+			*w = sizes[i].w;
+			*h = sizes[i].h;
+		}
+	}
+}
 static qboolean fake_same; /* every name is the one looked for */
 int Q_stricmp(const char *a, const char *b) { return fake_same ? 0 : strcasecmp(a, b); }
 char *NET_AdrToString(netadr_t a) { static char s[16]; snprintf(s, sizeof(s), "adr%d", a.ip[3]); return s; }
@@ -466,7 +490,11 @@ Draw_PicScaled(int x, int y, const char *pic, float s)
 
 	if (npics < 64)
 	{
-		pics[npics++] = (menurect_t){ x, y, (int)(150 * s), (int)(32 * s) };
+		int w, h;
+
+		Draw_GetPicSize(&w, &h, pic);
+		snprintf(pic_names[npics], sizeof(pic_names[0]), "%s", pic);
+		pics[npics++] = (menurect_t){ x, y, (int)(w * s), (int)(h * s) };
 	}
 
 	while (*pic)
@@ -1202,7 +1230,8 @@ Keep(kept_t *k, const menuframework_s *m)
 	memcpy(&k->m, m, sizeof(*m));
 	k->m.x = k->m.y = k->m.titlegap = k->m.placed_width = k->m.placed_height = 0;
 	memset(&k->m.placed_frame, 0, sizeof(k->m.placed_frame));
-	k->m.placed_scale = 0;
+	k->m.placed_scale = k->m.title_y = 0;
+	k->m.placed_pic = k->m.title_pic = k->m.title_high = 0;
 
 	for (int i = 0; i < m->nitems; i++)
 	{
@@ -1454,7 +1483,7 @@ OpenAmounts(void)
  */
 static const struct { const char *layout; void (*open)(void); const char *places; } stands[] = {
 	{"MainMenu_Layout", M_Menu_Main_f,
-		"0,60: 30,81 30,118 335,91 335,131 335,171 335,211 335,251"},
+		"0,60: 237,81 237,252 302,91 302,131 302,171 302,211 302,251"},
 	{"Multiplayer_Layout", M_Menu_Multiplayer_f,
 		"933,171: 0,0 0,10 0,20 0,30"},
 	{"Menu_LayoutColumns", M_Menu_DownloadOptions_f,
@@ -1478,7 +1507,7 @@ static const struct { const char *layout; void (*open)(void); const char *places
 	{"AddressBook_Layout", M_Menu_AddressBook_f,
 		"699,133: 0,0 0,18 0,36 0,54 0,72 0,90 0,108 0,126 0,144"},
 	{"PlayerConfig_Layout", M_Menu_PlayerConfig_f,
-		"840,94: 0,0 240,119 -24,60 -168,70 -48,84 -168,94 96,108 -168,118 168,156 -168,166 -72,186"},
+		"789,94: 0,0 223,119 -24,60 -168,70 -48,84 -168,94 96,108 -168,118 168,156 -168,166 -72,186"},
 	{"AskLayout", OpenQuestion,
 		"957,206: 0,0 0,10"},
 	{"Menu_LayoutLeft", OpenAmounts,
@@ -2497,7 +2526,7 @@ test_keypreset_under_controls(void)
 	Key_FreeBindings();
 	kp_open(KEYPRESET_WASD);
 	kp_draw();
-	CHECK(drawn_y[0] == 28 * SCALE && s_keypreset_confirm_menu.y - Menu_TitleGap(&s_keypreset_confirm_menu) == 16);
+	CHECK(drawn_y[0] == 34 * SCALE && s_keypreset_confirm_menu.y - s_keypreset_confirm_menu.titlegap == 16);
 	M_ForceMenuOff();
 	Key_FreeBindings();
 	CHECK(zone_bytes == 0 && zone_blocks == 0);
