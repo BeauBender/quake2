@@ -91,7 +91,18 @@ folder with the pak, and without it.
 | A - B, pair by pair | 3.2 ms | -11.8 to 28.0 ms |
 
 Measured on the M6 on 2026-12-31 with the build of 163eaae5b, in a quiet window. The difference has a standard deviation of 8.9 ms
-over the 20 pairs, more than its median. Both rows are of this card's build: the build before the card was not timed.
+over the 20 pairs, more than its median. Both rows are of this card's build.
+
+Against the build before the card (main at c9ce581cc), the same evening, 30 rounds of three starts in turn, the same player:
+
+| Start | Median | From, to |
+| --- | --- | --- |
+| main, with the re-release beside the game | 166.2 ms | 149.1 to 186.6 ms |
+| this card, with it | 171.1 ms | 158.1 to 199.1 ms |
+| this card, without it | 166.3 ms | 143.8 to 189.1 ms |
+
+Round by round this card takes 5.8 ms more than main (the median; the mean is 8.2 with a standard error of 2.0). **So a later start with
+the models there is longer by about 5 ms in 170**, the look at the 614 files, and one without the re-release is not.
 
 ## Tests
 
