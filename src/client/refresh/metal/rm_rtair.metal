@@ -177,7 +177,7 @@ rm_rta_trace(depth2d<float, access::read> depth [[texture(0)]],
 
 	open = mtl_rta_open(open) * a.sigma * (room / max(open, 1.0e-6f));
 	sum = sum * a.sigma + sun * open * mtl_rta_veil(bright * open);
-	out.write(float4(sum, (weight > 0.0f) ? mid / weight : 0.5f * len), px);
+	out.write(float4(mtl_rta_store(sum.r), mtl_rta_store(sum.g), mtl_rta_store(sum.b), (weight > 0.0f) ? mid / weight : 0.5f * len), px);
 }
 
 kernel void

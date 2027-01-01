@@ -1096,6 +1096,51 @@ else
 fi
 seg 7 "; sun ${rtsun:-host test}"
 
+# the light seen in the air (TASK426): common/mtl_rtair_math.h, whose mutants the test must fail
+rtair="" rtair_mut=0
+rtair_test() { # <a directory with the header>: builds and runs it; 99 when it does not compile
+	# shellcheck disable=SC2086 # flags is a word list
+	cco $flags -I"$1" -I"$rm_dir" -I"$rm_dir/common" -o "${tmp:?}/rm_rtair_test" tests/metal/rm_rtair_test.c -lm > "${tmp:?}/out" 2>&1 || return 99
+	"${tmp:?}/rm_rtair_test" > "${tmp:?}/out" 2>&1
+}
+if ! rtair_test "$rm_dir"; then
+	cat "${tmp:?}/out"
+	bad "tests/metal/rm_rtair_test.c failed or does not compile"
+else
+	rtair=$(tail -n 1 "${tmp:?}/out" | sed 's/^rm_rtair_test: //')
+	case $rtair in *", 0 failed") ;; *) bad "tests/metal/rm_rtair_test.c printed no result line"; rtair="";; esac
+	if [ "$mskip" != 1 ]; then
+	mkdir -p "${tmp:?}/rtairm/common"
+	while IFS= read -r rtair_m; do
+		sed "$rtair_m" "$rm_dir/common/mtl_rtair_math.h" > "${tmp:?}/rtairm/common/mtl_rtair_math.h"
+		rc=0
+		rtair_test "${tmp:?}/rtairm" || rc=$?
+		if cmp -s "$rm_dir/common/mtl_rtair_math.h" "${tmp:?}/rtairm/common/mtl_rtair_math.h" || [ "$rc" = 99 ]; then
+			bad "the air's mutant ($rtair_m) changes nothing or does not compile"
+		elif [ "$rc" = 0 ]; then
+			bad "tests/metal/rm_rtair_test.c passes a mutant ($rtair_m)"
+		else
+			rtair_mut=$((rtair_mut + 1))
+		fi
+	done <<'EOT'
+s/return !(v > lo) ? lo :/return (v < lo) ? lo :/
+s/return (1.0f - g \* g) \/ (b \* MTL_SQRT(b));/return (1.0f - g * g) \/ b;/
+s/if (!mtl_rtdir_reach(intensity, dist, stopdot))/if (!mtl_rtdir_reach(intensity, dist, stopdot) \&\& (dist < 0.0f))/
+s/return (spotdot > 0.0f) ?/return (spotdot > -2.0f) ?/
+s/((e < MTL_RTA_LAMP) ? e : MTL_RTA_LAMP)/e/
+s/if (!(spotdot > stopdot))/if (spotdot < -2.0f)/
+s/return len \/ (1.0f + len \/ MTL_RTA_OPEN);/return len;/
+s/return MTL_RTA_VEIL \/ (MTL_RTA_VEIL + most);/return 1.0f + 0.0f * most;/
+s/return (0.5f + ((float)i + u)/return (1.0f + ((float)i + u)/
+s/return MTL_RTA_HIDE \* /return /
+s/return v \/ (1.0f + v);/return v;/
+s/return mtl_rta_clamp(v, 0.0f, MTL_RTA_STORE);/return v;/
+s/const float m = (a < b) ? a : b;/const float m = a;/
+EOT
+	fi
+fi
+seg 7.05 "; air ${rtair:-host test}, $rtair_mut mutants refused"
+
 # what the sun and the water ask the map (TASK420): rm_rtsunscene.c whole, on small maps, over two starts of the
 # renderer. The mutants, "~" between the function, what is taken out and what is put in: the marks kept over a start,
 # the sky and the water of a brush entity not looked at, each term of the bound of the work, the visibility set, the
@@ -6436,7 +6481,7 @@ grep -vF "$hl_told" "$rm_dir/rm_rtwaterscene.c" > "${tmp:?}/hl/untold.c"
 
 hl_probe() { # <a directory searched first, or empty> <exe>: the probe built and run, its output in $tmp/probe.out; 99 when it does not build
 	hl_src=""
-	for hl_f in rmb_rt.m rmb_rtsun.m rmb_rtao.m rmb_rtdir.m rmb_rtshadow.m rmb_rtwater.m; do
+	for hl_f in rmb_rt.m rmb_rtsun.m rmb_rtao.m rmb_rtdir.m rmb_rtshadow.m rmb_rtwater.m rmb_rtair.m; do
 		if [ -n "$1" ] && [ -f "$1/$hl_f" ]; then hl_src="$hl_src $1/$hl_f"; else hl_src="$hl_src $rm_dir/$hl_f"; fi
 	done
 	# shellcheck disable=SC2086 # flags is a word list
@@ -6516,10 +6561,14 @@ rmb_gbuf.m~rmb_gbuf_resolve~rmb_hdr_on() && (lt != t_light)~rmb_hdr_on()
 rmb_rtsun.m~rmb_rtsun_trace~offset:ts.was * tiles_n~offset:((ts.was + 1) % MTL_RTD_TILE_SETS) * tiles_n
 rmb_rtsun.m~rmb_rtsun_trace~[ce setBytes:&ts.ok~[ce setBytes:&(uint32_t){ 1 }
 rmb_rtsun.m~rmb_rtsun_encode_lo~tiles_c = 0;~
+rmb_rtdir.m~rmb_rtdir_frame~!(lent || (traced && t_vis))~!(traced && t_vis)
+rmb_rtair.m~rmb_rtair_fx_trace~< 128.0f~< 1.0e9f
+rmb_rtair.m~rmb_rtair_fx_trace~? RMB_RTA_KEEP : 0.0f~? 0.0f : 0.0f
+rmb_rtair.m~rmb_rtair_fx_post~!did || dview.show~!did
 EOF
 # TASK420: the kernels' part of the tiles: a sample's history left and the others not, the words read upside down,
 # the denoiser asking the pixel's own tile alone or three of the four, a lane's bits alone in a tile's word, and the
-# ray cast where none can meet the sky and nowhere else
+# ray cast where none can meet the sky and nowhere else; and the air's light and sun through a roof (TASK426)
 cat > "${tmp:?}/hl/sites-tiles" <<'EOF'
 rm_rtsun~rm_rtsun_temporal~left = mtl_rtd_tile_leave(~left = !mtl_rtd_tile_leave(
 rm_rtsun~rm_rtsun_temporal~tiles_was[mtl_rtd_tile_at(px.x, px.y, w)]~tiles_was[mtl_rtd_tile_at(px.x, px.y, w)] ^ 3u
@@ -6527,6 +6576,8 @@ rm_rtdenoise~rm_rtsun_denoise~tiles[a.t[0]] | tiles[a.t[1]] | tiles[a.t[2]] | ti
 rm_rtdenoise~rm_rtsun_denoise~ | tiles[a.t[3]]~
 rm_rtsun~rm_rtsun_tile_or~simd_or(bits)~bits
 rm_rtsun~rm_rtsun_px_trace~if (!(v.dir.w > 0.0f))~if (v.dir.w > 0.0f)
+rm_rtair~rm_rta_at~tmat, ntris, 0u) > 0.5f)~tmat, ntris, 0u) > -0.5f)
+rm_rtair~rm_rta_at~MTL_RTSUN_RANGE), ias, inst, tmat, ntris) > 0.5f))~MTL_RTSUN_RANGE), ias, inst, tmat, ntris) > -0.5f))
 EOF
 # TASK435: the work that is left out, done again, in cnt_take's fields: build 1 in the back ends, 2 and 3 in the kernels that count
 cat > "${tmp:?}/hl/sites-counts" <<'EOF'

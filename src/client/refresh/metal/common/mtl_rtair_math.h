@@ -19,7 +19,7 @@
  * =======================================================================
  *
  * The arithmetic of the light seen in the air (r_rt_air, TASK426) that
- * rm_rtair.metal, the back end (rmb_rtair.m) and tests/unit/test_rm_rtair.c
+ * rm_rtair.metal, the back end (rmb_rtair.m) and tests/metal/rm_rtair_test.c
  * share: how much of a light reaches a point of the air, which way the air
  * throws it, where along a view ray it is asked, and how the sum goes over
  * the picture. Plain C99 and Metal Shading Language alike; no pointer, so
@@ -85,6 +85,13 @@
 
 /* of the sun's light in the air, what stays where the air lies under the open sky; within walls and a roof all of it does */
 #define MTL_RTA_YARD 0.1f
+
+/*
+ * The most of the air's light that a traced pixel keeps, far past white:
+ * thick air before very many lamps could pass the largest number of the
+ * picture's format, and an infinity would stay in the kept picture.
+ */
+#define MTL_RTA_STORE 1000.0f
 
 /* of what lies behind, the share that the brightest air hides: a little, so that it is the air that glows and not a veil */
 #define MTL_RTA_HIDE 0.35f
@@ -219,6 +226,13 @@ mtl_rta_tone(float v)
 {
 	v = mtl_rta_clamp(v, 0.0f, 1.0e6f);
 	return v / (1.0f + v);
+}
+
+/* the air's light in one channel as the traced picture keeps it: a number from 0 to MTL_RTA_STORE, whatever the sum was */
+static inline float
+mtl_rta_store(float v)
+{
+	return mtl_rta_clamp(v, 0.0f, MTL_RTA_STORE);
 }
 
 /* how well the air behind a traced pixel at distance a stands for a pixel at distance b: 1 alike, near 0 where an edge is between */
