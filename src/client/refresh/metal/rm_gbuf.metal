@@ -619,15 +619,13 @@ rm_gb_detail_px(rm_varying_gb in, constant rm_detail &dt, constant rm_plights &p
 	if (dt.pack)
 	{
 		const float3 wb = (m.nrm * float4(bent, 0.0f)).xyz;
-		const float3 a = normalize(cross((abs(wn.z) < 0.9f) ? float3(0.0f, 0.0f, 1.0f) : float3(1.0f, 0.0f, 0.0f), wn));
-		const float up = max(dot(wb, wn), 0.1f);
 
 		/* four steps; where it fades, scattered over the pixels, so that no step shows as a line */
 		const float scatter = fract(52.9829189f * fract(dot(floor(in.position.xy), float2(0.06711056f, 0.00583715f))));
 		const int level = int(polish * 3.0f + mix(scatter, 0.5f, apart));
 
-		t.a = mtl_detail_pack(dot(wb, a) / up, level & 1);
-		light.a = mtl_detail_pack(dot(wb, cross(wn, a)) / up, level >> 1);
+		t.a = mtl_detail_pack(mtl_detail_tilt(wn.x, wn.y, wn.z, wb.x, wb.y, wb.z, 0), level & 1);
+		light.a = mtl_detail_pack(mtl_detail_tilt(wn.x, wn.y, wn.z, wb.x, wb.y, wb.z, 1), level >> 1);
 		return;
 	}
 

@@ -15,8 +15,8 @@
  * =======================================================================
  *
  * The arithmetic of a wall's detail up close (TASK432), which the shaders
- * (rm_gbuf.metal, rm_rtdir_detail.metal) and the unit test
- * (tests/unit/test_rm_detail.c) share. C99 and Metal alike, as
+ * (rm_gbuf.metal, rm_rtdir_detail.metal) and the tests
+ * (tests/unit/test_rm_detail.c, tests/metal/rm_rtdir_test.c) share. C99 and Metal alike, as
  * common/mtl_shader_math.h, which it needs first.
  *
  * =======================================================================
@@ -245,6 +245,69 @@ static inline float
 mtl_detail_unpack(float a)
 {
 	return MTL_FLOOR(a * 127.5f + 0.25f) / 62.0f - 64.0f / 62.0f;
+}
+
+/*
+ * The two axes along a wall of direction n (a unit) for which a tilt is
+ * packed: the first across the way up, or across x where the wall itself
+ * looks up or down, and the second n cross the first. The raster packs along
+ * them and the trace reads along them, in the world.
+ */
+typedef struct
+{
+	float x, y, z;
+} mtl_detail_dir_t;
+
+static inline mtl_detail_dir_t
+mtl_detail_axis(float nx, float ny, float nz, int second)
+{
+	const int level = (nz < 0.9f) && (nz > -0.9f);
+	const float ax = level ? -ny : 0.0f, ay = level ? nx : -nz, az = level ? 0.0f : ny;
+	const float k = 1.0f / MTL_SQRT(ax * ax + ay * ay + az * az);
+	mtl_detail_dir_t a;
+
+	a.x = second ? (ny * az - nz * ay) * k : ax * k;
+	a.y = second ? (nz * ax - nx * az) * k : ay * k;
+	a.z = second ? (nx * ay - ny * ax) * k : az * k;
+	return a;
+}
+
+/* the tilt of the bump b (a unit) on the wall n along one of its axes: what mtl_detail_pack takes */
+static inline float
+mtl_detail_tilt(float nx, float ny, float nz, float bx, float by, float bz, int second)
+{
+	const mtl_detail_dir_t a = mtl_detail_axis(nx, ny, nz, second);
+	const float up = bx * nx + by * ny + bz * nz;
+
+	return (bx * a.x + by * a.y + bz * a.z) / ((up > 0.1f) ? up : 0.1f);
+}
+
+/* and back: the bump on the wall n from the two alphas, n itself where there is none */
+static inline mtl_detail_dir_t
+mtl_detail_untilt(float nx, float ny, float nz, float first, float second)
+{
+	const mtl_detail_dir_t a = mtl_detail_axis(nx, ny, nz, 0), b = mtl_detail_axis(nx, ny, nz, 1);
+	const float s = mtl_detail_unpack(first), t = mtl_detail_unpack(second);
+	mtl_detail_dir_t o;
+	float k;
+
+	o.x = nx;
+	o.y = ny;
+	o.z = nz;
+
+	if (!mtl_detail_packed(second))
+	{
+		return o;
+	}
+
+	o.x = nx + s * a.x + t * b.x;
+	o.y = ny + s * a.y + t * b.y;
+	o.z = nz + s * a.z + t * b.z;
+	k = 1.0f / MTL_SQRT(o.x * o.x + o.y * o.y + o.z * o.z);
+	o.x *= k;
+	o.y *= k;
+	o.z *= k;
+	return o;
 }
 
 /* the bit beside it */

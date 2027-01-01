@@ -1154,6 +1154,7 @@ seg 7.1 "; the sun's map ${sunsc:-host test}, $sunsc_mut mutants refused"
 rtdir=""
 rtdir_sky=0
 rtdir_bounce=0
+rtdir_detail=0
 # shellcheck disable=SC2086 # flags is a word list
 if ! cco $flags '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -DRM_RTFX_HOST -Itests/metal -I"$rm_dir" \
 	-o "${tmp:?}/rm_rtdir_test" tests/metal/rm_rtdir_test.c "$rm_dir/rm_rtdir.c" "$rm_dir/rm_rtgate.c" \
@@ -1173,6 +1174,9 @@ else
 	# the bounce's mutants (TASK189 slice 2), likewise
 	rtdir_bounce=$(sed -n 's/^rm_rtdir_test: \([0-9][0-9]*\) bounce mutants refused$/\1/p' "${tmp:?}/out" | tail -n 1)
 	case $rtdir_bounce in [1-9]*) ;; *) bad "tests/metal/rm_rtdir_test.c printed no bounce mutant count"; rtdir_bounce=0;; esac
+	# the wall detail's mutants (TASK432), likewise
+	rtdir_detail=$(sed -n 's/^rm_rtdir_test: \([0-9][0-9]*\) detail mutants refused$/\1/p' "${tmp:?}/out" | tail -n 1)
+	case $rtdir_detail in [1-9]*) ;; *) bad "tests/metal/rm_rtdir_test.c printed no detail mutant count"; rtdir_detail=0;; esac
 fi
 seg 7.5 "; direct light ${rtdir:-host test}"
 # Scratch mutants of rm_rtdir.c the test must fail (TASK188 slice 3c): the exposure fit's line test with a
@@ -1235,7 +1239,38 @@ if [ -n "$rtdir" ]; then
 		rtdir_reload=1
 	fi
 fi
-seg 7.6 ", $rtdir_mutants fit mutants, $rtdir_reload reload mutant, $rtdir_sky sky mutants and $rtdir_bounce bounce mutants refused"
+# TASK432: the tilt of a bump packed on one pair of axes and read on another, by the round trip's own line:
+# the two swapped and one turned about, one turned about in the packing, the second left out, and the
+# second taken for another wall
+if [ -n "$rtdir" ] && [ "$mskip" != 1 ]; then
+	mkdir -p "${tmp:?}/dirm/inc/common"
+	for dm in axes-swapped axis-turned axis-dropped axes-apart; do
+		case $dm in
+			axes-swapped) sed 's/ + s \* a\.\([xyz]\) + t \* b\./ + t * a.\1 - s * b./' ;;
+			axis-turned) sed 's/return (bx \* a\.x + by \* a\.y + bz \* a\.z) /return (second ? -1.0f : 1.0f) * (bx * a.x + by * a.y + bz * a.z) /' ;;
+			axis-dropped) sed 's/ + t \* b\.\([xyz]\);/ + 0.0f * t * b.\1;/' ;;
+			axes-apart) sed 's/^\(	const mtl_detail_dir_t a = mtl_detail_axis(nx, ny, nz, 0), b = mtl_detail_axis(\)nx, ny, nz, 1);/\1-nx, ny, nz, 1);/' ;;
+		esac < "$rm_dir/common/mtl_detail_math.h" > "${tmp:?}/dirm/inc/common/mtl_detail_math.h"
+		if cmp -s "$rm_dir/common/mtl_detail_math.h" "${tmp:?}/dirm/inc/common/mtl_detail_math.h"; then
+			bad "the detail's tilt mutant ($dm) changed nothing"
+		# shellcheck disable=SC2086 # flags is a word list
+		elif ! cco $flags '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -DRM_RTFX_HOST -Itests/metal -I"${tmp:?}/dirm/inc" -I"$rm_dir" \
+			-o "${tmp:?}/dirm/t" tests/metal/rm_rtdir_test.c "$rm_dir/rm_rtdir.c" "$rm_dir/rm_rtgate.c" \
+			"$rm_dir/rm_rtfx.c" "$rm_dir/rm_rtshadow.c" "$rm_dir/rm_rt.c" "$rm_dir/rm_pure.c" "$rm_dir/common/mtl_matrix.c" \
+			"$rm_dir/common/mtl_ring.c" src/common/shared/shared.c -lm > "${tmp:?}/dirm.out" 2>&1; then
+			cat "${tmp:?}/dirm.out"
+			bad "the detail's tilt mutant ($dm) does not compile"
+		elif "${tmp:?}/dirm/t" > "${tmp:?}/dirm.out" 2>&1; then
+			bad "tests/metal/rm_rtdir_test.c passes the detail's tilt mutant ($dm)"
+		elif ! grep -qxF 'detail: a bump is not read back as it was packed' "${tmp:?}/dirm.out"; then
+			cat "${tmp:?}/dirm.out"
+			bad "tests/metal/rm_rtdir_test.c refuses the detail's tilt mutant ($dm) for another reason"
+		else
+			rtdir_detail=$((rtdir_detail + 1))
+		fi
+	done
+fi
+seg 7.6 ", $rtdir_detail detail mutants, $rtdir_mutants fit mutants, $rtdir_reload reload mutant, $rtdir_sky sky mutants and $rtdir_bounce bounce mutants refused"
 
 # RT-primary's light on alias models (TASK191 slice 1, PM9): rm_rtmodel.c, common/mtl_rtm_math.h and
 # common/rm_gun_reader.h (the weapon in the scene, FIX474), held

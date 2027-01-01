@@ -807,18 +807,13 @@ rm_rtdir_add64(device atomic_uint *lo, device atomic_uint *hi, uint n)
 #ifdef RM_RTDIR_DETAIL_TU
 #define rm_rtdir_trace rm_rtdir_trace_detail
 
-/* the direction of the bump at a pixel: n tilted by the two alphas, on the axes rm_gb_detail_px packed them for */
+/* the direction of the bump at a pixel: n tilted by the two alphas that rm_gb_detail_px packed */
 static float3
 rm_rtdir_bent(float3 n, float a, float b)
 {
-	if (!mtl_detail_packed(b))
-	{
-		return n;
-	}
+	const mtl_detail_dir_t d = mtl_detail_untilt(n.x, n.y, n.z, a, b);
 
-	const float3 x = normalize(cross((abs(n.z) < 0.9f) ? float3(0.0f, 0.0f, 1.0f) : float3(1.0f, 0.0f, 0.0f), n));
-
-	return normalize(n + mtl_detail_unpack(a) * x + mtl_detail_unpack(b) * cross(n, x));
+	return float3(d.x, d.y, d.z);
 }
 
 /*
