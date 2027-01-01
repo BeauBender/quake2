@@ -310,14 +310,28 @@ static float s_in[3 * D_FILEV], s_out[3 * D_MAXV], s_tmp[3 * D_MAXV], s_out2[3 *
 
 TEST(rm_md5round_part_names)
 {
-	T_CHECK(rm_md5_round_part("Head"));
-	T_CHECK(rm_md5_round_part("R_LowerArm"));
-	T_CHECK(rm_md5_round_part("l_forearm"));
-	T_CHECK(!rm_md5_round_part("Chest"));
-	T_CHECK(!rm_md5_round_part("L_UpperArm"));
-	T_CHECK(!rm_md5_round_part("L_Hand"));
-	T_CHECK(!rm_md5_round_part("Handle"));
-	T_CHECK(!rm_md5_round_part(""));
+	static const char *const gun[J_NUM] = { "HEAD", "Forehead_Plate", "R_LowerArm", "Handle", "l_forearm", "Left_hand" };
+	int want[J_NUM] = { 0, 0, 1, 0, 1, 0 }, j;
+
+	d_make(&s_doll, D_BODY, NULL);
+
+	for (j = 0; j < J_NUM; j++)
+	{
+		T_EQ_INT(rm_md5_round_part(&s_doll.model, j), want[j]);
+	}
+
+	/* the arm that ends in a gun's handle is no forearm of flesh; a hand two joints on makes none either */
+	d_make(&s_doll, D_BODY, gun);
+	want[0] = want[1] = want[4] = 1;
+	want[2] = 0;
+
+	for (j = 0; j < J_NUM; j++)
+	{
+		T_EQ_INT(rm_md5_round_part(&s_doll.model, j), want[j]);
+	}
+
+	s_doll.joints[5].parent = 3;
+	T_EQ_INT(rm_md5_round_part(&s_doll.model, 4), 0);
 }
 
 /* no gap in any frame: every side of the closed dolls still has its other triangle, at the same bytes */
@@ -403,9 +417,9 @@ TEST(rm_md5round_kept_edges_stay)
 		const int a = s_doll.idx[i], b = s_doll.idx[i - i % 3 + (i + 1) % 3], c = s_doll.idx[i - i % 3 + (i + 2) % 3];
 
 		/* a side of a triangle with a corner on the chest, the upper arm or the hand is not cut */
-		if (!rm_md5_round_part(s_doll.joints[s_doll.joint[a]].name) ||
-			!rm_md5_round_part(s_doll.joints[s_doll.joint[b]].name) ||
-			!rm_md5_round_part(s_doll.joints[s_doll.joint[c]].name))
+		if (!rm_md5_round_part(&s_doll.model, s_doll.joint[a]) ||
+			!rm_md5_round_part(&s_doll.model, s_doll.joint[b]) ||
+			!rm_md5_round_part(&s_doll.model, s_doll.joint[c]))
 		{
 			T_CHECK(d_has_side(r.idx, r.nindices, a, b));
 		}
@@ -426,7 +440,7 @@ TEST(rm_md5round_kept_edges_stay)
 		{
 			const int same = !memcmp(&s_in[3 * i], &s_out[3 * i], 3 * sizeof(float));
 
-			if (!rm_md5_round_part(s_doll.joints[s_doll.joint[i]].name))
+			if (!rm_md5_round_part(&s_doll.model, s_doll.joint[i]))
 			{
 				T_CHECK(same);
 			}

@@ -289,8 +289,12 @@ void rm_md5_normal_lerp(const float *n, const float *on, float backlerp, float *
 #define RM_MD5_ROUND_LEVELS 2
 #define RM_MD5_ROUND_HARD 0.5f          /* the cosine of the hard angle, 60 degrees */
 
-/* Whether a joint of this name carries a round part: "head", "lowerarm" or "forearm" in it, in any case. */
-int rm_md5_round_part(const char *joint);
+/*
+ * Whether a joint of the model carries a round part, by the names in the
+ * file, in any case: one with "head" in its name, and one with "lowerarm"
+ * or "forearm" in it on which a joint hangs whose name ends in "hand".
+ */
+int rm_md5_round_part(const md5_model_t *model, int joint);
 
 typedef struct
 {

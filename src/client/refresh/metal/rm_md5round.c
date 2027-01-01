@@ -70,11 +70,12 @@ round_mesh_alloc(round_mesh_t *m, long nv, long nt)
 	return m->idx && m->pt && m->same && m->keep && m->uv;
 }
 
-int
-rm_md5_round_part(const char *joint)
+/* whether a joint's name, in small letters, has part in it: anywhere, or at its end alone */
+static int
+round_named(const char *joint, const char *part, int end)
 {
-	static const char *const parts[] = { "head", "lowerarm", "forearm" };
 	char low[MD5_MAX_NAME];
+	const char *at;
 	size_t i;
 
 	for (i = 0; (i + 1 < sizeof(low)) && joint[i]; i++)
@@ -83,12 +84,27 @@ rm_md5_round_part(const char *joint)
 	}
 
 	low[i] = '\0';
+	at = strstr(low, part);
+	return at && (!end || (i >= strlen(part) && !strcmp(low + i - strlen(part), part)));
+}
 
-	for (i = 0; i < sizeof(parts) / sizeof(parts[0]); i++)
+int
+rm_md5_round_part(const md5_model_t *model, int joint)
+{
+	const char *name = model->joints[joint].name;
+	int i;
+
+	if (round_named(name, "head", 0))
 	{
-		if (strstr(low, parts[i]))
+		return 1;
+	}
+
+	/* a forearm of flesh carries a hand: the infantry's other one is its gun, and carries the gun's handle */
+	for (i = 0; i < model->num_joints; i++)
+	{
+		if ((model->joints[i].parent == joint) && round_named(model->joints[i].name, "hand", 1))
 		{
-			return 1;
+			return round_named(name, "lowerarm", 0) || round_named(name, "forearm", 0);
 		}
 	}
 
@@ -186,7 +202,7 @@ round_keep(const md5_model_t *model, const float *pos, round_mesh_t *m)
 				if (sum > best)
 				{
 					best = sum;
-					part[v] = (unsigned char)rm_md5_round_part(model->joints[wt[w].joint].name);
+					part[v] = (unsigned char)rm_md5_round_part(model, wt[w].joint);
 				}
 			}
 		}
