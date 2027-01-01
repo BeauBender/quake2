@@ -40,8 +40,8 @@ Lighter piled up to white; when only the first mark of a place might lighten, th
 
 ## What it costs
 
-Nothing was timed. Counted: the fragment reads the picture three times, as before; its LLVM text has 247
-instructions, was 178, and only a bullet's pixel runs the new branch. A vertex is 56 bytes, was 52; the picture
+Nothing was timed. Counted: the fragment reads the picture three times, as before; its LLVM text has 263
+instructions, was 179 (relaxed math, as built), and only a bullet's pixel runs the new branch. A vertex is 56 bytes, was 52; the picture
 has four more tiles in the room it had; no pass, texture or buffer was added.
 
 ## Tried and dropped

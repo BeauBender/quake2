@@ -126,7 +126,9 @@ rm_fragment_mark(rm_mark_varying in [[stage_in]],
 		   burnt edge, paint and metal alike. All of the pixel is written, so a dent over another is shaded as the first */
 		const float2 f = fract(uv * float2(RM_MARK_COLS, 8.0f));
 		const float in_tile = mtl_mark_inside(f.x, f.y) * solid;
-		const float form = mtl_mark_dent(lit, r.a, in.dent), tm = (t.r + t.g + t.b) / 3.0f, wm = (wall.r + wall.g + wall.b) / 3.0f;
+		/* (the mean's least before its third: two constant factors in a row are folded into one that assumes no NaN) */
+		const float form = mtl_mark_dent(lit, r.a, in.dent), tm = (t.r + t.g + t.b) / 3.0f;
+		const float wm = max(wall.r + wall.g + wall.b, 3.0e-4f) / 3.0f;
 
 		c.r = mtl_mark_dented(wall.r, mtl_mark_bare(tm, wall.r, wm, in.lighter), t.a, form, in_tile);
 		c.g = mtl_mark_dented(wall.g, mtl_mark_bare(tm, wall.g, wm, in.lighter), t.a, form, in_tile);
