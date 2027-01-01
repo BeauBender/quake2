@@ -70,7 +70,7 @@ for f in "$off"/*.tga "$on"/*.tga; do
 	frames+=("$f")
 done
 
-python3 -I - "$dark" "${frames[@]}" <<'EOF' || exit $?
+python3 -I - "$dark" "${frames[@]}" <<'EOF' && _ok=1
 import math
 import os
 import struct
@@ -153,4 +153,3 @@ print('bloom-limit: %s: %d frames, %d changed by the bloom and %d the same byte 
       ('a view without a source' if dark else 'the limit', len(off), halo, same, broken))
 sys.exit(0 if (halo or dark) and not broken else 1)
 EOF
-_ok=1
