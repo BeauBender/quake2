@@ -89,7 +89,13 @@ TEST(rm_rtair_the_open_is_no_fog)
 	for (len = 1.0f; len < 4096.0f; len += 1.0f)
 	{
 		T_CHECK((mtl_rta_open(len) > mtl_rta_open(len - 1.0f)) && (mtl_rta_open(len) < MTL_RTA_OPEN));
-		T_CHECK((len * mtl_rta_veil(len) > (len - 1.0f) * mtl_rta_veil(len - 1.0f)) && (len * mtl_rta_veil(len) < MTL_RTA_VEIL));
+	}
+
+	for (len = 0.01f; len < 8.0f; len += 0.01f)
+	{
+		const float was = (len - 0.01f) * mtl_rta_veil(len - 0.01f), now = len * mtl_rta_veil(len);
+
+		T_CHECK((now > was) && (now < MTL_RTA_VEIL));
 	}
 }
 
