@@ -68,6 +68,7 @@ static rm_gb_hist_t hist;
 static int path, raster, material;
 static float proj_u[16];
 static float jitter[2];
+static float jitter_out[2];   /* the part of it that the scaler takes out again: all of it with one, none without (TASK425) */
 static rm_viewport_t vp_frame, vp_render;
 static int render_w, render_h;
 /* TASK185: the target and render size Retro's report line last named, cleared at each renderer start (RM_GB_Init) */
@@ -198,6 +199,12 @@ RM_GB_Begin(rm_view_t *view, int stencil, const float *clear_rgba)
 	{
 		rm_gb_render_rect(&vp_frame, fw, fh, rw, rh, &view->vp);
 		RM_GB_ParseJitter();
+		jitter_out[0] = jitter_out[1] = 0.0f;
+	}
+	else
+	{
+		jitter_out[0] = jitter[0];
+		jitter_out[1] = jitter[1];
 	}
 
 	vp_render = view->vp;
@@ -294,9 +301,23 @@ RM_GB_Path(void)
 }
 
 int
+RM_GB_Show(void)
+{
+	return rm_gb_show(r_rt_gbuffer_show->value) != 0;
+}
+
+int
 RM_GB_RegionView(void)
 {
 	return (path == RM_GB_PATH_GBUFFER) && (rm_gb_show(r_rt_gbuffer_show->value) == RM_GB_SHOW_REGION);
+}
+
+const float *
+RM_GB_JitterOut(void)
+{
+	static const float none[2];
+
+	return (path == RM_GB_PATH_FORWARD) ? none : jitter_out;
 }
 
 float

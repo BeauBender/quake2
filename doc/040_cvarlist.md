@@ -862,17 +862,18 @@ shows: "The picture beside the rows" in [`030_configuration.md`](030_configurati
 
 * **vid_gpu_speed**: How fast this device's GPU is, measured by "measure
   speed" of the video page (`optimize speed`), as
-  `<speed> v2 <r_gpu>`: `1` is an Apple M6, `v2` says which measured times the
+  `<speed> v3 <r_gpu>`: `1` is an Apple M6, `v3` says which measured times the
   speed was worked out from, and the rest is the name of the GPU
   that it was measured on. The graphics presets pick their look by it
   (`vid_preset_saved`). A value of another GPU, one that is no number, or a
   speed under 1/64 or over 64 counts as none, so a configuration copied to
-  another device goes by the guess there. So does a value without `v2`, which
-  an older version wrote: on a small screen it was too high, and the presets
-  too heavy. Measure the device again to replace it. On a device with an A17 Pro
-  (iPhone 15 Pro) a speed above `0.099` counts as `0.099`: the phone slows down as
-  it gets warm, and that is what it has then. An iPad mini with
-  A17 Pro has the same limit, and was not timed. Empty (the default) until it is
+  another device goes by what the game knows of the GPU there, or by the guess. So
+  does a value without `v3`, which an older version wrote: it was worked out from other
+  times, when the effects took longer to draw. Measure the device again to replace it;
+  a preset that you have chosen stays as it is until you pick it again. On a device with an A17 Pro
+  (iPhone 15 Pro) a measured speed can make the presets plainer and not
+  better: the phone slows down as it gets warm, and the presets go by the speed
+  that it has then. An iPad mini with A17 Pro has the same limit, and was not timed. Empty (the default) until it is
   measured; set it to `""` to go back to the guess. Saved with the
   configuration. A server's line may not set it (it is player-only, as
   `nextserver` is).
@@ -1257,6 +1258,50 @@ every other line of the console is.
   squeeze of `gl1_waterwarp`, which `0` brings back. The status bar does not
   move. With `gl1_waterwarp 0` there is neither. *Retro* reads it as `0`. Saved with the configuration; applies from the next frame.
 
+* **r_marks**: `1` lets shots leave marks on the walls, floors and ceilings
+  of the level in the Metal renderer: a hole for a bullet, a smaller one for
+  each pellet of a shotgun, a scorch for a blaster bolt, a small, clean hole
+  for the railgun, and a blast mark for a rocket and for a grenade. `0` (the
+  default) leaves none, and the picture is the one without the setting; no
+  look and no graphics preset turns it on, and the video menu has no row
+  for it. The marks are drawn in the *Enhanced* and *Ray traced* looks,
+  where they take light and shadow as the wall under them; *Stock* without
+  a ray-traced effect and *Retro* draw none. A mark is made from a hit the
+  server tells the client of anyway, so it works in a network game and in
+  a demo, and nothing of it is sent or saved: a loaded game and a level
+  entered again start without marks. A mark is cut to the face it is on.
+  The sky, water, glass, doors, lifts and other moving parts, monsters and
+  the weapon in the hand take none, and a closed door keeps a mark off
+  the wall behind it. There is room for 512, where a blast over many small
+  faces takes the room of several; a mark fades after two minutes, and the
+  oldest fade first when the room runs out. Setting it to `0` removes the
+  marks that are there. The
+  pictures of the marks are drawn by the program itself (no file is read
+  for them). Saved with the configuration; applies from the next shot.
+
+* **r_bloom**: `1` lets what gives light spread a halo of its own colour
+  over what is round it in the Metal renderer: a lamp, a lit panel, lava, a
+  blaster bolt, a rocket, an explosion, sparks, the bright parts of a sky.
+  `0` (the default) is off, and then the picture is the one without the
+  pass, byte for byte; no look and no graphics preset turns it on, and the
+  video menu has no row for it. Only the looks *Enhanced* and
+  *Ray traced* draw it (`r_presentation 1` and `3`, and `r_presentation 0`
+  with one of `r_rt_shadows`, `r_rt_sun`, `r_rt_ao` and `r_rt_water` on,
+  which is how the graphics presets write *Enhanced*); *Stock* with none of
+  them and *Retro* draw as they did, whatever is set here. A larger value
+  is a stronger halo, up to `4`. What is only lit spreads nothing, however
+  bright it is: a wall, a monster, the player's hand; a view with no light
+  source in it does not change. The menu, the status bar, the console and
+  text are drawn after it and stay as sharp as they are. With `r_hdr 1` the
+  halo is added before the tone map; with `r_metalfx` it is added to the
+  scaled picture. A light behind glass, water or smoke has a halo at
+  most as strong as what is seen of it. What gives light is drawn a second time into a
+  picture of the size that the view is drawn at, with a depth of its own
+  (118 MB of memory at 5120x2880, 177 MB with `r_hdr 1`, a quarter of it
+  with a MetalFX scaler at 1/2), and the halo is made of small pictures
+  (8.6 MB there). Saved with the
+  configuration; applies from the next frame.
+
 * The Metal renderer takes over what a player had set for the renderer
   `gl3` of an earlier version, once (`vid_gl3_taken`), the first time the game
   is started with Metal, not at a `vid_restart`: `gl3_particle_size` and
@@ -1457,7 +1502,15 @@ again on its way to the screen, and the line does not say so.
   heads and arms shot off); a broken one keeps the MD2.
   Otherwise the model is drawn from its MD2, and the console says why in
   one line per model; a model whose MD5 loads also gets a line, and one
-  more when it is first drawn from it. A
+  more when it is first drawn from it.
+  The re-release's MD5 is taken only for an MD2 of the original game, its
+  demo, its patch and the three official packs with the skins they have
+  there, told by the files' sizes and checksums: a mod's or a player's own
+  MD2 of the same name is drawn itself, and so is the game's MD2 with a skin
+  of somebody's own, a `.pcx` or, with `r_retexturing 1`, a `.tga` or `.jpg`
+  in its place. An MD5 that is not the re-release's, by its mesh, its
+  animation or an image, is taken for any MD2
+  ([Which models](020_installation.md#the-models-of-the-re-release)). A
   player's own skin keeps the MD2 model. The MD2 still gives the model's
   bounding box. The ray-traced effects see the shape that is drawn: an MD5
   casts its own shadow. In a frame with no room for another MD5 (many
@@ -1471,12 +1524,26 @@ again on its way to the screen, and the line does not say so.
   is decided by the server's box, which does not change. An import made
   before `import_md5` copied `.md5scale` files draws the hidden parts, and
   the console says once to run it again.
-  Defaults to `0`. Read when a model loads, so a change applies after
+  Defaults to `0`. The first start that finds
+  *rerelease/baseq2/pak0.pak* in the game folder sets it to `1`, over a
+  saved `0` too, but not over one of the command line; it does so once
+  (`cl_md5_given`). With such a folder and any value but `0` each start
+  copies the models that are missing; with `0` none does
+  ([The models of the re-release](020_installation.md#the-models-of-the-re-release)).
+  Read when a model loads, so a change applies after
   `vid_restart` (or on the next map for a model not yet loaded). Saved
   with the configuration.
   In the menu it is "fine models" of "Textures and models".
   In the menu it applies when the page is left, as with a graphics preset
   that changes it.
+
+* **cl_md5_given**: `1` once a start has found the models of the re-release
+  beside the game and switched `r_md5` on (above); `0` (the default) before
+  that. With `1` no start changes `r_md5` again, whatever it is. A start with
+  `-portable` or with a mod looks for nothing and leaves it as it is. Set it
+  to `0` to have it done again at the next start. Saved with the
+  configuration. `resetall` and "reset to defaults" leave it as it is. A
+  server's line may not set it (it is player-only, as `nextserver` is).
 
 * **r_metalfx**: The scaler. `0` (the default) is none. `1` is
   `MTLFXSpatialScaler`, which scales the colour of each frame on its own.
@@ -1913,17 +1980,26 @@ is.
   face order when it has more). The 16 a pixel sums are chosen among the
   visible lights: of the lights and the faces in range together, the 32
   strongest are traced strongest first, and the first 16 whose shadow ray
-  reaches the pixel are summed, so an occluded light takes no place. A
-  pixel with more than 32 lights in range of which fewer than 16 are seen
-  is past the bound: the weaker lights are not tried, and the sum holds
-  the visible ones among the 32 strongest (of equal strengths the one kept is by position, not by index). The choice is made before the
-  lightstyle (a switched-off light can still take a place) and is the
+  reaches the pixel are summed, so an occluded light takes no place. How
+  strong a light is counts its colour, its lightstyle and `r_modulate`,
+  so a light that is switched off takes no place and no ray. The last
+  lights fade out: a pixel sends no more rays once the lights that are
+  left, whether a wall hides them or not, add up to less than about half
+  of a limit, and a light is dimmed from the limit down to there. The
+  limit is 2 steps of 255 and a tenth of the light found so far, and at
+  most 7 steps, as the light is written on a white surface; so a pixel is
+  darker than with every ray by less than that. A pixel with more than 32
+  lights in range of which fewer than 16 are seen is past the bound,
+  unless the walk ended by that limit: the weaker lights are not tried,
+  and the sum holds the visible ones among the 32 strongest (of equal
+  strengths the one kept is by position, not by index). The choice is the
   same for the same view. Under every other presentation
   it does nothing at any value. Forced to `0` on a device without ray
   tracing. `r_rt_stats 1` prints the map's lines of lights and emissive
   faces uploaded and of its exposure fit,
   `r_rt_stats 2` a line a frame (world pixels, lights in range, shadow
-  rays, rays that reached their light, the pixels past the bound, the
+  rays, rays that reached their light, the pixels past the bound (as
+  above: not those whose walk the limit ended), the
   view's sums of the lightmap and the traced light at every fourth pixel
   a row and a column, which are information only, and the exposure) and
   a second line a frame for the sky light and the sun (`ref_metal: rt
@@ -2026,10 +2102,12 @@ is.
   light's term alone (`r_rt_direct_sky`, with its ray), on white walls;
   `6` the sun's term alone (with its ray), on white walls; `7` the
   bounce's term alone (`r_rt_direct_bounce`, with its ray), on white
-  walls. Only the picture (`0`) adds the sky's, the sun's and the
+  walls. The picture and view `1` leave out the rays for light that
+  cannot be seen (see `r_rt_direct`); every other view sends them all, so
+  `2` shows the share of all of them. Only the picture (`0`) adds the sky's, the sun's and the
   bounce's terms to the direct term: views `1` to `4` trace none of their
   rays, so `1` is the direct term alone and `3` differs from it by its
-  shadows only, and `5`, `6` and `7` each trace only their own. Views `5` and `6` still trace
+  shadows and by the last lights that `1` fades out, and `5`, `6` and `7` each trace only their own. Views `5` and `6` still trace
   the map's and the dynamic lights' shadow rays, and count them on the
   `r_rt_stats 2` line, though they show none of that light, and so does
   view `7`. Every view of the map's lights is at the map's
@@ -2325,7 +2403,9 @@ is.
   `0.5` among them, the line ends with the traced size and the drawn
   pixels the upsample fell back to the world pixels' mean or to no
   darkening on, `, traced at WxH, F upsample fallbacks`, counted only
-  where the four traced pixels about a pixel hold different values); with
+  where the four traced pixels about a pixel hold different values; there,
+  with `r_rt_temporal` above `0`, the darkened pixels and the fallbacks are
+  counted on the accumulated darkening, not on the frame's own rays); with
   `r_rt_water` on a line for the reflections: the pixels of the view, those
   it traced (with `r_rt_water_hits 1`, the default, the water and the
   pixels next to it; at `0` every pixel), those of opaque and of translucent water, the rays
@@ -2343,8 +2423,11 @@ is.
   `r_rt_temporal` above `0` a line for its accumulation and its 5 x 5
   filter, timed together,
   `ref_metal: rt direct temporal: frame N: X ms` (`- ms` when no time was
-  measured); and under the Ray traced presentation with
-  `r_rt_direct_models` on a line for the model pass,
+  measured); and under the Ray traced presentation the direct light's own
+  line, whose fields `r_rt_direct` lists (a pixel whose walk over its lights
+  ended because the rest cannot be seen sends fewer shadow rays and is not
+  counted as past the bound); and there, with
+  `r_rt_direct_models` on, a line for the model pass,
   `ref_metal: rt models: frame N: P model pixels, R shadow rays, O sky, sun and bounce rays, T ms`:
   the model pixels it traced, their shadow rays, their sky, sun and bounce
   rays, and the pass's GPU time (`- ms` when no time was measured),
@@ -2357,12 +2440,11 @@ is.
   pass that keeps a history ends with them, after every other field,
   `, rejected N of M (S %)`: N the pixels rejected, M the pixels the
   accumulation judged and S N's share of M to three places (no share when
-  M is `0`). M is the shadows' pixels (their traced size below a
-  scale of `1`), the occlusion's pixels (the render size: its temporal
-  kernel runs over the drawn size after the upsample), the world pixels for the direct light's
-  `rt direct temporal` line and the model pixels for the model pass's;
-  a frame that accumulated nothing, and the reflections and the sun, print
-  no such field. Below `2` nothing is counted. At
+  M is `0`). M is the shadows' pixels and the occlusion's (of each of the
+  two its traced size below a scale of `1`), the world pixels for the
+  direct light's `rt direct temporal` line and the model pixels for the
+  model pass's; a frame that accumulated nothing, and the reflections and
+  the sun, print no such field. Below `2` nothing is counted. At
   `1` and above, with a MetalFX scaler on
   (`r_metalfx`), a 3D view that drops the scaler's history or that of
   `r_rt_temporal` (the history RT-primary's accumulation shares with the
@@ -3097,8 +3179,8 @@ like.
 
 * **reset <cvar>**: Reset the given cvar to its default value.
 
-* **resetall**: Reset all known cvar to their default values, but for `game`
-  and `vid_gl3_taken`.
+* **resetall**: Reset all known cvar to their default values, but for `game`,
+  `vid_gl3_taken` and `cl_md5_given`.
 
 * **toggle <cvar> [val0] [val1]**: Toggle the given cvar between `0` and
   `1`. If the optional arguments `val0` and `val1` are given, the cvar

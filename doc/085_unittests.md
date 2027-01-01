@@ -39,9 +39,15 @@ renderer's pure part of the MD5 models `src/client/refresh/metal/rm_md5pure.c`
 `tests/unit/test_rm_md5.c`; its load, `rm_md5.c`, is included whole by
 `tests/unit/test_rm_md5load.c`) and its cache of skinned frames
 `src/client/refresh/metal/rm_md5cache.c` (the C library alone, tested in
-`tests/unit/test_rm_md5cache.c`), and the pure part of a wall's detail up close
+`tests/unit/test_rm_md5cache.c`), the pure part of a wall's detail up close
 `src/client/refresh/metal/rm_detail.c` (TASK432, the C library alone, tested in
-`tests/unit/test_rm_detail.c`); and
+`tests/unit/test_rm_detail.c`), the pure part of its shot marks
+`src/client/refresh/metal/rm_marks.c` (TASK427, the C library alone, tested in
+`tests/unit/test_rm_marks.c`) and the client's side of them `src/client/cl_marks.c`
+(tested in `tests/unit/test_cl_marks.c` on a line through a map that the test
+answers itself, and from each temp entity through the real `CL_ParseTEnt` in a small
+map with a door); the marks in the scene, `rm_marksscene.c`, are included whole by
+`tests/unit/test_rm_marksscene.c`, with a fake `ri` and back end; and
 `tests/unit/test_imgsize.c` includes `src/client/refresh/files/pcx.c` and
 `wal.c` whole, with a fake `ri`, and tests the pure checks in `imgsize.h`; only
 `main()` is replaced by the
@@ -119,6 +125,15 @@ suite. So does a text that lands behind a commit whose push run did not pass,
 unless that run was cancelled or still going on its first attempt and a pull
 request tested the change. The nightly run always runs everything.
 
+### When the graphics of the Mac have stopped
+
+Before its first check the gate asks the graphics chip for one small result,
+and again when a check that draws has failed or runs for long. With no answer
+in 45 s it starts nothing more, ends with the status 3, and its last line says
+what to do: push all work first, then restart the Mac in the normal way, before
+its screen is woken. `gate_draws` in `scripts/test.sh` names the checks that draw
+(TASK413, [runbook](../docs/runbook/TASK413.md)).
+
 ### Before a review and the gate
 
 A lane runs `scripts/lane-checks.sh` first: the quick checks and the slow steps
@@ -185,7 +200,8 @@ The fields, in this order:
   not compile`, `skipped: tests/check-ref-metal.sh recorded nothing` or, for
   the short check, `not part of the short check`
   (docs/runbook/FIX438.md says when the others). The gate prints that line at its end,
-  too; the record holds it even when standard output is closed.
+  too; the record holds it even when standard output is closed. Where the
+  graphics of the Mac have stopped, the line that says so follows it.
 - `gate_jobs`, `bench_lock`: `GATE_JOBS` and `BENCH_LOCK` as the gate saw
   them, or `null` when unset.
 - `load_start`, `load_end`: the 1, 5 and 15-minute load averages
@@ -265,7 +281,9 @@ by a signal (its output is printed; a sanitizer report is in it on a bare
 `make ASAN=1 UBSAN=1 test`, and in a log file under
 `tests/check-unit-sanitizers.sh`, which prints it). A child ends where it
 fails: a `T_REQUIRE` or a `Com_Error(ERR_DROP)` that nothing in it catches
-never goes back into the runner (FIX468). `t_pin(name, text)` compares against a pin.
+never goes back into the runner (FIX468). `t_alone()` runs the calling test in
+a new process of the runner, for a state that no test before it may have
+touched, as "no map loaded yet" (FIX576). `t_pin(name, text)` compares against a pin.
 A new `test_*.c` file is picked up by the Makefile automatically.
 `tests/unit/level_server.c` is a server for one client of `tests/unit/test_download_dirs.c`: the real functions of `sv_user.c` and `sv_send.c` and a real netchan over the loopback, with a level and two files of its own (FIX267).
 `tests/unit/test_savegame.c` (FIX1, FIX450, FIX472, FIX488, FIX554) loads the game module that ships, as the

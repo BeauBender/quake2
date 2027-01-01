@@ -51,6 +51,7 @@
 #include "common/mtl_rate.h"
 #include "common/mtl_retro_math.h"
 #include "common/mtl_hdr_math.h"
+#include "common/mtl_bloom_math.h"
 #include <time.h>
 
 refimport_t ri;
@@ -97,6 +98,7 @@ cvar_t *gl_polyblend;
 cvar_t *r_2d_brightness;
 cvar_t *gl1_waterwarp;
 cvar_t *r_water_ripple;
+static cvar_t *r_bloom;   /* TASK425 */
 cvar_t *r_modulate;
 cvar_t *gl1_minlight;
 cvar_t *gl3_colorlight;
@@ -496,6 +498,7 @@ R_Register(void)
 	r_lockpvs = ri.Cvar_Get("r_lockpvs", "0", 0);
 	gl1_waterwarp = ri.Cvar_Get("gl1_waterwarp", "1.0", CVAR_ARCHIVE);
 	r_water_ripple = ri.Cvar_Get("r_water_ripple", "1", CVAR_ARCHIVE);
+	r_bloom = ri.Cvar_Get("r_bloom", "0", CVAR_ARCHIVE);
 	r_lightlevel = ri.Cvar_Get("r_lightlevel", "0", 0);
 	gl1_overbrightbits = ri.Cvar_Get("gl1_overbrightbits", "0", CVAR_ARCHIVE);
 	r_modulate = ri.Cvar_Get("r_modulate", "1", CVAR_ARCHIVE);
@@ -839,6 +842,7 @@ RI_Init(void)
 	RM_RT_Init(&rtcaps); /* the r_rt_* cvars (TASK53); builds nothing */
 	RM_GB_Init();        /* the G-buffer's development cvars (TASK54) */
 	RM_Detail_Init();    /* r_detail and its strengths (TASK432); makes nothing */
+	RM_Marks_Init();     /* r_marks and the command r_mark (TASK427) */
 	RM_FX_Init(&caps);   /* the MetalFX cvars and what the device supports (TASK111); makes no scaler */
 	RM_RTG_Init();       /* the effect switches read 0 where there is no ray tracing (TASK60) */
 
@@ -870,6 +874,7 @@ RI_Shutdown(void)
 	ri.Cmd_RemoveCommand("modellist");
 	ri.Cmd_RemoveCommand("metal_hdr_info");
 	ri.Cmd_RemoveCommand("metal_hdr_probe");
+	RM_Marks_Shutdown();   /* r_mark and the marks' picture (TASK427) */
 	Mod_FreeAll();
 	RM_ShutdownDraw();
 	RM_Detail_Shutdown();
@@ -1121,7 +1126,7 @@ RM_EntitySkips(rmb_stats_t *s)
  * *depth_write: a beam gl1 draws ends with glDepthMask(GL_TRUE), so the
  * translucent entities after it write depth (gl1's state, kept)
  */
-static void
+void
 R_DrawEntity(const entity_t *currententity, int *depth_write)
 {
 	const model_t *currentmodel = currententity->model;
@@ -1197,14 +1202,8 @@ R_DrawEntity(const entity_t *currententity, int *depth_write)
 static void
 R_DrawEntitiesOnList(void)
 {
-	int i, n, depth_write;
-
-	if (!r_drawentities->value)
-	{
-		return;
-	}
-
-	n = rm_entity_count(r_newrefdef.num_entities);
+	const int n = r_drawentities->value ? rm_entity_count(r_newrefdef.num_entities) : 0;
+	int i, depth_write;
 
 	/* draw non-transparent first */
 	for (i = 0; i < n; i++)
@@ -1215,6 +1214,8 @@ R_DrawEntitiesOnList(void)
 			R_DrawEntity(&r_newrefdef.entities[i], &depth_write);
 		}
 	}
+
+	R_GlowKeep();
 
 	/* draw transparent entities; we could sort these if it ever becomes a problem... */
 	depth_write = 0;
@@ -1332,7 +1333,7 @@ RM_PresFirstView(const cvar_t *fx, rm_viewport_t *out, float *v)
 }
 
 /* from gl1_main.c: the screen blend, the 3D pass's last draw (design section 11) */
-static void
+void
 R_PolyBlend(void)
 {
 	static const float vtx[] = {
@@ -1397,6 +1398,23 @@ R_RenderViewSetup(refdef_t *fd)
 	R_ExtendFrustum();
 }
 
+_Static_assert((MTL_GLOW_SURF_LIGHT == SURF_LIGHT) && (MTL_GLOW_SURF_SKY == SURF_SKY) &&
+	(MTL_GLOW_SURF_TRANS == (SURF_TRANS33 | SURF_TRANS66)), "the bloom's surface flags");
+_Static_assert((MTL_GLOW_RF_WEAPON == RF_WEAPONMODEL) && (MTL_GLOW_RF_FULLBRIGHT == RF_FULLBRIGHT) &&
+	(MTL_GLOW_RF_DEPTHHACK == RF_DEPTHHACK) && (MTL_GLOW_RF_BEAM == RF_BEAM), "the bloom's entity flags");
+
+/* the bloom's strength for the view fd, 0 without it (TASK425; R_Bloom has the rule's words) */
+float
+R_BloomStrength(const refdef_t *fd)
+{
+	const float value = RM_Effect(r_bloom);
+	const int look = mtl_bloom_look(rm_presentation == RM_PRES_ENHANCED, rm_presentation == RM_PRES_RTPRIMARY,
+			rm_presentation == RM_PRES_RETRO, rm_rtfx_wanted());
+
+	return mtl_bloom_runs(value, look, (fd->rdflags & RDF_NOWORLDMODEL) != 0,
+			rm_rtfx_show_asked() || RM_GB_Show()) ? mtl_bloom_strength(value) : 0.0f;
+}
+
 /* from gl1_main.c, R_RenderView's draws */
 static void
 R_RenderViewDraw(void)
@@ -1421,6 +1439,7 @@ R_RenderViewDraw(void)
 	}
 
 	R_PolyBlend();
+	R_DrawGlow(&r_view);
 }
 
 static void
@@ -1468,14 +1487,8 @@ R_EntitySplit(const entity_t *e)
 static void
 R_DrawEntitiesSplit(int raster)
 {
-	int i, n, depth_write;
-
-	if (!r_drawentities->value)
-	{
-		return;
-	}
-
-	n = rm_entity_count(r_newrefdef.num_entities);
+	const int n = r_drawentities->value ? rm_entity_count(r_newrefdef.num_entities) : 0;
+	int i, depth_write;
 
 	for (i = 0; i < n; i++)
 	{
@@ -1511,6 +1524,7 @@ R_DrawEntitiesSplit(int raster)
 		return;
 	}
 
+	R_GlowKeep();
 	depth_write = 0;
 
 	for (i = 0; i < n; i++)
@@ -1564,6 +1578,7 @@ R_RenderViewGB(refdef_t *fd, int stencil)
 	R_MarkLeaves();
 	R_DrawWorld(&r_view);
 	R_DrawEntitiesSplit(1);
+	RM_Marks_Draw(&r_view, fd);   /* TASK427: the shot marks, into the albedo before it is lit */
 	RM_GB_Resolve();
 	rm_rtfx_drawn();        /* the effects' passes are encoded: what drew is known (FIX362) */
 	r_dlight_term = true;   /* nothing after the resolve is resolved: a lightmap built from here keeps gl1's term */
@@ -1579,6 +1594,7 @@ R_RenderViewGB(refdef_t *fd, int stencil)
 		R_DrawAlphaSurfaces(&r_view);
 		rmb_gbuf_set_forward(MTL_IQ_FWD_NONE);
 		R_PolyBlend();
+		R_DrawGlow(&r_view);
 	}
 
 	RM_GB_End();
@@ -1630,6 +1646,38 @@ R_WaterRipple(const refdef_t *fd)
 	rmb_target_size(&tw, &th);
 	rm_view_rect(fd->x, fd->y, fd->width, fd->height, vid.width, vid.height, &rm_place, fd->rdflags, th, &vp);
 	rmb_ripple_pass((int)vp.x, (int)vp.y, (int)vp.w, (int)vp.h, fd->time);
+}
+
+/*
+ * r_bloom (TASK425; common/mtl_bloom_math.h, docs/runbook/TASK425.md),
+ * off by default and set by no look or preset: with it on, in the looks
+ * that have it, what gives light in the view fd just drawn (R_DrawGlow)
+ * spreads into a halo, over the view's rectangle at the output size. Its
+ * seat is after the view and its scaling, after the ripple under water and
+ * before the tone map, which so rolls off the sum, and before the 2D layer,
+ * which stays as sharp as it is drawn. Never for the menu's player model
+ * (RDF_NOWORLDMODEL) or under a development view.
+ */
+static void
+R_Bloom(const refdef_t *fd)
+{
+	const float strength = R_BloomStrength(fd);
+	rm_viewport_t vp;
+	int tw = 0, th = 0;
+
+	if (!(strength > 0.0f))
+	{
+		if (!(fd->rdflags & RDF_NOWORLDMODEL))
+		{
+			rmb_bloom_drop();
+		}
+
+		return;
+	}
+
+	rmb_target_size(&tw, &th);
+	rm_view_rect(fd->x, fd->y, fd->width, fd->height, vid.width, vid.height, &rm_place, fd->rdflags, th, &vp);
+	rmb_bloom_pass((int)vp.x, (int)vp.y, (int)vp.w, (int)vp.h, strength);
 }
 
 /*
@@ -1809,6 +1857,8 @@ RI_RenderFrame(refdef_t *fd)
 	{
 		R_WaterRipple(fd);
 	}
+
+	R_Bloom(fd);
 
 	if (rm_presentation == RM_PRES_RETRO)
 	{

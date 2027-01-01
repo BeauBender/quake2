@@ -149,6 +149,9 @@ tests/unit/test_md5import.c|1|opendir(dir)|the suite's scratch directory
 tests/unit/test_save_whole.c|1|opendir(const char *path)|the suite's stand-in; its callers are counted by themselves
 tests/unit/test_save_whole.c|2|opendir(sw_path(slot, "")|the suite's scratch directory
 scripts/bench/core/lock.sh|1|for _ls_x in "$_ls_d"/*|the state of the lock
+scripts/md5-starts.py|1|ditto os.path.join disk Library os.path.join room Library check=True|a made player's home directory
+scripts/md5-starts.py|1|os.listdir(shots)|the pictures of a start
+scripts/md5-starts.py|1|os.walk(models)|the files that a start copied, counted
 scripts/video-page-time.sh|1|git archive "$1"|the tree of an engine build, whose Makefile reads no text
 scripts/wide-claims.sh|2|doc/*.md|the author's own change; a list that is always status 0, and no check runs it on this tree
 scripts/wide-claims.sh|2|docs/runbook/*.md|the same

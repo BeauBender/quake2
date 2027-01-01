@@ -390,7 +390,7 @@ Mod_ForName(const char *name, model_t *parent_model, qboolean crash)
 			Mod_ReLoadSkins((struct image_s **)mod->skins, (findimage_t)R_FindImage, mod->extradata, mod->type);
 
 			/* its MD5 beside it under r_md5 1, or one line saying why not (TASK270) */
-			RM_MD5_Load(mod);
+			RM_MD5_Load(mod, buf, modfilelen);
 			break;
 
 		case IDSPRITEHEADER:
@@ -1160,6 +1160,7 @@ RI_BeginRegistration(const char *model)
 	r_oldviewcluster = -1; /* force markleafs */
 	RM_MD5_Map();          /* the map's own line on a frame ring without room (FIX362) */
 	rmb_keep_drop();       /* no view of the last level behind a menu (FIX533) */
+	RM_Marks_NewMap();     /* no mark of the last level, or of this one before it was loaded again (TASK427) */
 
 	Com_sprintf(fullname, sizeof(fullname), "maps/%s.bsp", model);
 

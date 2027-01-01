@@ -98,6 +98,19 @@ int rm_rtsun_parse_angles(const char *s, float *pitch, float *yaw);
 /* the unit vector toward the sun from pitch and yaw in degrees: (cos p cos y, cos p sin y, sin p) */
 void rm_rtsun_dir(float pitch, float yaw, float *out);
 
+/*
+ * TASK420, the sweep of a box toward the sun. rm_rtsun_span: the least and
+ * the greatest of the box minmaxs (three least, three greatest) along the
+ * unit axis a. rm_rtsun_swept: lo and hi are a box's spans on three axes,
+ * two unit axes across the sun's direction and that direction; f holds
+ * another box's, an axis a pair. 1 where a ray from a point of the first
+ * box toward the sun can pass through the second: the second reaches at
+ * least as far toward the sun as the first begins, and lies over it on both
+ * axes across, each with room to spare. Never 0 for a pair such a ray joins.
+ */
+void rm_rtsun_span(const float *minmaxs, const float *a, float *lo, float *hi);
+int rm_rtsun_swept(const float *lo, const float *hi, const float *f, float room);
+
 /* the longest map name of the table, without its terminator */
 #define RM_RTSUN_MAPNAME 63
 

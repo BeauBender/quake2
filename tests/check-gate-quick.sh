@@ -78,17 +78,39 @@
 #           render stage where the GPU has that; where it does not, green.
 #           Either way the gate's last lines and its record hold the one
 #           line that says "ran", or "skipped" and why. A question with no
-#           answer is red before any check starts, and the real program
-#           answers in the form the gate reads. In every row the record
-#           names the step that failed (with no directory for the program,
-#           mktemp, FIX469), a GATE_HDR_PROBE of the caller's is
-#           not read, and nothing is left in TMPDIR (CC="cc -g"). A red gate
-#           keeps its status and its record holds the line when standard
-#           output is closed, or is a pipe with no reader. A helper that is
-#           missing or broken is red too, before any check (FIX469);
+#           answer, or with a line more than one, is red before any check
+#           starts, and the real program answers in the form the gate
+#           reads. In every row the record names the step that failed (with
+#           no directory for the program, mktemp, FIX469), a GATE_HDR_PROBE
+#           of the caller's is not read, and nothing is left in TMPDIR
+#           (CC="cc -g"). A red gate keeps its status and its record holds
+#           the line when standard output is closed, or is a pipe with no
+#           reader. A helper that is missing or broken is red too, before
+#           any check (FIX469);
 #   ralarm  the real rt_device.m, waiting where it asks the driver, ends by
 #           its own limit (cut to 1 s) when its caller blocked SIGALRM
 #           (FIX469);
+#   rfill   the real rt_device.m, on a Mac with a Metal device, has the GPU fill
+#           the buffer, waits for it and looks at the byte (TASK413): it fails
+#           where the wrong byte is filled, and gets as far as the wait;
+#   draws   gate_draws in scripts/test.sh names each check that links Metal
+#           (TASK413), and only files of tests/. A check that uses the graphics
+#           chip in another way (VideoToolbox, the game, a script that builds a
+#           program) is not asked for;
+#   rgone   the graphics have stopped (TASK413), with a stand-in for the same
+#           program that gives no answer, at the first question or at a later
+#           one (after a check that draws failed, or while one runs), or that
+#           ignores each signal it can: the gate ends with 3, starts nothing
+#           more, and its last line and its record say what to do first. The log
+#           of a check seen to have failed before the question is printed, also
+#           while one before it still runs. The bound is cut for this, from
+#           45 s. A program that no KILL ends cannot be staged: there the
+#           supervisor's status, 126, is put in its place, and the program
+#           writes to files, so that nobody waits at a pipe. No device, a
+#           failure of the question and one of the check itself say nothing
+#           of it. SIGTERM while a later question is out ends the gate with
+#           status 143, and that program with it. No program and no file is
+#           left, and no check sees GATE_ASK;
 #   setup   scripts/setup.sh says on every Mac that the Metal compiler is
 #           missing where one kernel does not compile, whatever
 #           "xcrun -f metal" says, since make needs it (TASK382), and that the
@@ -127,7 +149,8 @@
 # before the record is written, a last print that changes the status, and
 # rt_device.m blamed for a directory that is missing, and status 0 for a
 # helper that cannot be sourced; for the case ralarm,
-# SIGALRM left blocked; and for setup, the compiler looked up by name, asked
+# SIGALRM left blocked; for rfill, the GPU not asked; for draws and rgone, those
+# named draws-* and gone-*; and for setup, the compiler looked up by name, asked
 # for on any GPU or before the developer tools, or a status that changes.
 #
 # Every run here has a wall bound (60 s); a run that outlives it fails its
@@ -165,6 +188,14 @@ say() { [ "$quiet" = 1 ] || echo "$me: $*"; }
 # words <var> <file>: the words of the line <var>="..." of <file>
 words() { sed -n "s/^$1=\"\\(.*\\)\"\$/\\1/p" "$2"; }
 
+# lit <file> <old> <new>: <file> with the one line holding <old>
+# changed (fails unless exactly one line holds it)
+lit() {
+	awk -v o="$2" -v n="$3" '
+		{ p = index($0, o); if (p) { c++; $0 = substr($0, 1, p - 1) n substr($0, p + length(o)) } print }
+		END { exit c != 1 }' "$1"
+}
+
 # bounded <secs> <dir> <command>...: runs <command> in the background, its
 # output in <dir>/out, its pid in <dir>/pid, and waits for it at most <secs>
 # s; status in rc (and, for a run stopped early, its own status in trc). With
@@ -200,7 +231,7 @@ bounded() {
 # fake <file> <kind> <status> [<sleep>]: a fake check that logs its start
 # and end to $GQ_EVENTS, sleeps, and exits with <status>
 fake() {
-	printf '#!/bin/sh\necho "start %s ${0##*/}" >> "$GQ_EVENTS"\necho "gt ${GATE_TIMES-unset}" >> "$GQ_EVENTS"\necho "ga ${GATE_ALL-unset}" >> "$GQ_EVENTS"\necho "gq ${GATE_QUICK-unset}" >> "$GQ_EVENTS"\nsleep %s\necho "end %s ${0##*/}" >> "$GQ_EVENTS"\necho "output of ${0##*/}"\nexit %s\n' \
+	printf '#!/bin/sh\necho "start %s ${0##*/}" >> "$GQ_EVENTS"\necho "gt ${GATE_TIMES-unset}" >> "$GQ_EVENTS"\necho "ga ${GATE_ALL-unset}" >> "$GQ_EVENTS"\necho "gq ${GATE_QUICK-unset}" >> "$GQ_EVENTS"\necho "gk ${GATE_ASK-unset} ${GATE_DRAWS-unset}" >> "$GQ_EVENTS"\nsleep %s\necho "end %s ${0##*/}" >> "$GQ_EVENTS"\necho "output of ${0##*/}"\nexit %s\n' \
 		"$2" "${4:-0}" "$2" "$3" > "$1"
 	chmod +x "$1"
 }
@@ -414,11 +445,11 @@ rsel() {
 	echo 'harness check-zz.sh tests/check-zz.sh' > "$d/tree/tests/ci-map.txt"
 }
 
-# rrun [<name>=<value>...]: test.sh on that layout, bound 60 s, the lock
+# rrun [<name>=<value>...]: test.sh on that layout, bound 60 s (RBOUND), the lock
 # off, GATE_JOBS=4, with those settings last. GATE_ALL stays out when a person
 # runs this check with it: the copy would not select (FIX551)
 rrun() {
-	bounded 60 "$d" env -u GATE_QUICK -u BENCH_LOCK_ENTRY -u BENCH_LOCK_TOKEN -u GATE_ALL -u GATE_TIMES -u GIT_DIR \
+	bounded "${RBOUND:-60}" "$d" env -u GATE_QUICK -u BENCH_LOCK_ENTRY -u BENCH_LOCK_TOKEN -u GATE_ALL -u GATE_TIMES -u GIT_DIR \
 		-u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR GATE_JOBS=4 BENCH_LOCK=0 GQ_EVENTS="$d/events" \
 		GQ_DIR="$d" PATH="$d/bin:$PATH" TMPDIR="$d/td" "$@" sh "$d/tree/scripts/test.sh"
 }
@@ -882,6 +913,7 @@ c_rhdr() {
 		: > "$d/tree/tests/metal/rmb_light_probe.m"
 		case $_ha in
 			real) cp tests/metal/rt_device.m "$d/tree/tests/metal/" ;;
+			twice) echo 'int puts(const char *); int main(void) { puts("compute=0 render=0"); puts("the GPU was lost"); return 0; }' > "$d/tree/tests/metal/rt_device.m" ;;
 			dies) echo 'int puts(const char *); int main(void) { puts("compute=1 render=1"); return 1; }' > "$d/tree/tests/metal/rt_device.m" ;;
 			*) echo "int puts(const char *); int main(void) { puts(\"$_ha\"); return 0; }" > "$d/tree/tests/metal/rt_device.m" ;;
 		esac
@@ -895,11 +927,11 @@ c_rhdr() {
 		[ "$(tail -n 3 "$d/out" | grep -cxF "test.sh: HDR GPU probe: $_hl")" = 1 ] ||
 			{ say "$_hc: the gate's last lines do not hold 'HDR GPU probe: $_hl' once"; return 1; }
 		grep -qF "\"test.sh: HDR GPU probe: $_hl\"" "$rf" || { say "$_hc: the gate's record does not hold 'HDR GPU probe: $_hl'"; return 1; }
-		case $_hs$_ha in 0*) _hf= ;; 1dies | 1maybe) _hf='"tests/metal/rt_device.m"' ;; *) _hf='"HDR GPU probe"' ;; esac
+		case $_hs$_ha in 0*) _hf= ;; 1dies | 1maybe | 1twice) _hf='"tests/metal/rt_device.m"' ;; *) _hf='"HDR GPU probe"' ;; esac
 		grep -qF "\"failed\":[$_hf]," "$rf" || { say "$_hc: the record's failed is not [$_hf]"; return 1; }
 		_hf=$(ls -A "$d/td")
 		[ -z "$_hf" ] || { say "$_hc: left in the temporary directory: $_hf"; return 1; }
-		case $_ha in dies | maybe) [ ! -f "$d/events" ] || { say "$_hc: a check started"; return 1; } ;; esac
+		case $_ha in dies | maybe | twice) [ ! -f "$d/events" ] || { say "$_hc: a check started"; return 1; } ;; esac
 	done << 'EOF'
 compute=1 render=1|skipped: no metallib|1|skipped: no metallib
 compute=1 render=1|ran: 9 checks, 0 failed|0|ran: 9 checks, 0 failed
@@ -909,6 +941,7 @@ compute=1 render=0|ran without its render stage: 9 checks, 0 failed|0|ran withou
 compute=1 render=0|skipped: no metallib|1|skipped: no metallib
 compute=0 render=0|skipped: no Metal device with ray tracing|0|skipped: no Metal device with ray tracing
 real|ran: 9 checks, 0 failed|0|ran: 9 checks, 0 failed
+twice||1|skipped: tests/check-ref-metal.sh recorded nothing
 dies||1|skipped: tests/check-ref-metal.sh recorded nothing
 maybe||1|skipped: tests/check-ref-metal.sh recorded nothing
 EOF
@@ -934,8 +967,9 @@ EOF
 	done
 	printf '#!/bin/sh\ncase $* in *gate-hdr*) echo "mktemp: $*" >&2; exit 1 ;; esac\nexec /usr/bin/mktemp "$@"\n' > "$d/bin/mktemp"
 	chmod +x "$d/bin/mktemp"
-	rrun
+	rrun GATE_HDR_PROBE="$d/inherited" # (the one way out with no file of the gate's own: the caller's must not be read)
 	[ "$rc" -eq 1 ] || { say "rhdr: no directory for the GPU's question: the gate gave status $rc, not 1"; return 1; }
+	! grep -q 'HDR GPU probe: ran' "$d/out" || { say "rhdr: no directory for the GPU's question: the gate read the caller's GATE_HDR_PROBE"; return 1; }
 	{ grep -q '^test\.sh: mktemp ' "$d/out" && ! grep -q -F -e rt_device.m -e "$d/td" "$d/out" && tail -n 1 "$rf" | grep -qF '"failed":["mktemp"],'; } ||
 		{ say "rhdr: no directory for the GPU's question: the message or the record does not name mktemp alone"; return 1; }
 	rm -f "${d:?}/bin/mktemp"
@@ -961,6 +995,140 @@ c_ralarm() {
 		for (1 .. 200) { exit($? & 127) if waitpid($p, WNOHANG); select(undef, undef, undef, 0.1); }
 		kill KILL => $p; waitpid($p, 0); exit 99;' "$d/rt" || rc=$?
 	[ "$rc" -eq 14 ] || { say "ralarm: with SIGALRM blocked the program's own limit did not end it (status $rc)"; return 1; }
+}
+
+# rfill: per row <the status>|<the change to rt_device.m that gives it>. With no
+# Metal device the program asks nothing, and there is nothing to see, for the
+# mutant neither (nofill)
+nofill=
+c_rfill() {
+	d=$(newcase)
+	while IFS='|' read -r _fs _fe; do
+		sed -e "$_fe" -e 's/= MTLCreateSystemDefaultDevice();/& if (!dev) return 77;/' "${RTDEV:-tests/metal/rt_device.m}" > "$d/fill.m"
+		${CC:-cc} -fobjc-arc -o "$d/fill" "$d/fill.m" -framework Foundation -framework Metal -framework CoreGraphics || return 1
+		_fr=0
+		"$d/fill" > "$d/out" 2>&1 || _fr=$?
+		[ "$_fr" -ne 77 ] || { nofill=1; echo "$me: rfill: skipped: no Metal device here"; return 0; }
+		[ "$_fr" -eq "$_fs" ] || { say "rfill: rt_device.m with '$_fe' gave status $_fr, not $_fs: it does not ask the GPU, or not for its answer"; return 1; }
+	done << 'EOF'
+1|s/value:7/value:6/
+42|s/\[cmd waitUntilCompleted\]/_exit(42)/
+EOF
+}
+
+c_draws() {
+	_dw=$(words gate_draws "$TESTSH") _dc=0
+	for _dn in $(cd tests && grep -l '^[^#]*-framework Metal' check-*.sh); do
+		case " $_dw " in *" $_dn "*) ;; *) say "draws: $_dn links Metal and is not in gate_draws of scripts/test.sh"; _dc=1 ;; esac
+	done
+	for _dn in $_dw; do [ -f "tests/$_dn" ] || { say "draws: $_dn, named in gate_draws, is not a check of tests/"; _dc=1; }; done
+	return $_dc
+}
+
+# rgpu: rlay with a stand-in for the program that asks the graphics chip, a
+# script that the stand-in for the compiler copies. Its answers are the letters
+# of GQ_GPU, one a question, the last for each later one: a "yes", n "no device",
+# c a failure, h none, d none and no signal ends it but KILL. Each one writes its
+# pid to $d/asked and "ask <n>" to the events. One with no answer ends by itself
+# after GQ_END seconds ("ask over"), so that none is there for good
+rgpu() {
+	rlay
+	mkdir "$d/tree/tests/metal"
+	: > "$d/tree/tests/metal/rmb_light_probe.m"
+	: > "$d/asked"
+	cat > "$d/gpu" << 'EOF'
+#!/usr/bin/perl
+sub event { open(E, ">>", $ENV{GQ_EVENTS}); print E "ask @_\n"; close(E); }
+open(F, "+>>", "$ENV{GQ_DIR}/asked") or die;
+seek(F, 0, 0);
+my @l = <F>;
+my $a = substr($ENV{GQ_GPU}, @l < length($ENV{GQ_GPU}) ? @l : -1, 1);
+if ($a eq "d") { $SIG{$_} = "IGNORE" for grep { !/^(KILL|STOP)$/ } keys %SIG; }
+print F "$$ ", (-f STDOUT && -f STDERR ? "files" : "a pipe"), "\n";
+close(F);
+event(@l + 1);
+if ($a =~ /[hd]/) {
+	my $e = time + $ENV{GQ_END};
+	select(undef, undef, undef, 1) while time < $e;
+	event("over");
+	exit 1;
+}
+exit 1 if $a eq "c";
+print $a eq "n" ? "compute=0 render=0\n" : "compute=1 render=1\n";
+EOF
+	printf '#!/bin/sh\ncp "$GQ_DIR/gpu" "$3"\n' > "$d/bin/gpucc"
+	chmod +x "$d/gpu" "$d/bin/gpucc"
+}
+
+# rgone_left <file>...: 1 when a program whose pid is in one of those is there
+rgone_left() {
+	cat "$@" | while read -r _gp _; do ! kill -0 "$_gp" 2> /dev/null || exit 1; done
+}
+
+# rgone_rows: per row <name>|<GQ_GPU>|<the bound of the first question, and of
+# the later ones>|<GATE_JOBS>|<status and sleep of check-ref-metal.sh>|<the
+# gate's status; 125: ended by TERM at the second question>|<questions>|<what
+# the gate says: stopped, no answer, nothing>|<events that must be there>|<and
+# must not>. A bound is 2 s where no answer is to come, and 10 s where one is.
+# With GROW set, that row alone
+rgone_rows() {
+	while IFS='|' read -r _gw _ga _gb _gj _gf _gs _gn _gm _ge _gx; do
+		case ${GROW:-$_gw} in "$_gw") ;; *) continue ;; esac
+		rgpu
+		fake "$d/tree/tests/check-ref-metal.sh" metal $_gf
+		_gu="rgone: $_gw"
+		_gc=gpucc _go=${GEND:-90} _gt=1500
+		case $_gw in
+			runs) _gt=5 ;;
+			stops) slowstop=1 stopre='^ask 2' _go=12 ;;
+			nosource) _gc=cc ;;
+			log) fake "$d/tree/tests/check-bench.sh" first 0 40 ;;
+		esac
+		{ lit "$d/tree/scripts/lib/rt-device.sh" rt_ask_s=45 "rt_ask_s=${_gb% *}" > "$d/rt" &&
+			lit "$d/tree/scripts/gate-checks.sh" gate_ask_polls=1500 "gate_ask_polls=$_gt" > "$d/polls" &&
+			lit "$d/polls" 'SV_BIN=$gate_sv' "SV_BIN=\$gate_sv rt_ask_s=${_gb#* }" > "$d/sched"; } ||
+			{ slowstop= stopre=; say "$_gu: the times are not there to be cut"; return 1; }
+		[ "$_gw" != stuck ] || echo 'sv_run() { return 126; }' >> "$d/rt"
+		cat "$d/rt" > "$d/tree/scripts/lib/rt-device.sh"
+		cat "$d/sched" > "$d/tree/scripts/gate-checks.sh"
+		rrun GQ_GPU="$_ga" GQ_END="$_go" GATE_JOBS="$_gj" CC="$_gc"
+		slowstop= stopre=
+		[ "$rc" -eq "$_gs" ] || { say "$_gu: the gate gave status $rc, not $_gs"; return 1; }
+		[ "$rc" -ne 125 ] || [ "$trc" = 143 ] || { say "$_gu: after SIGTERM the gate's status was ${trc:-none}, not 143"; return 1; }
+		_gl=$(sed -n '/no answer, so whether/s/.*/no answer/p; /the graphics of this Mac have stopped/s/.*/stopped/p' "$d/out")
+		[ "$_gl" = "$_gm" ] || { say "$_gu: the gate says '$_gl', not '$_gm'"; return 1; }
+		[ "$_gm" != stopped ] || { grep -qF '"test.sh: FAILED: the graphics of this Mac have stopped' "$rf" && tail -n 1 "$d/out" |
+			grep -q 'FIRST push all work, then restart this Mac in the normal way, before its screen is woken\.'; } ||
+			{ say "$_gu: the last line does not say what to do first, or the record does not hold it"; return 1; }
+		case $_gw in fails | log) grep -qx 'output of check-ref-metal\.sh' "$d/out" && grep -qF '"failed":["check-ref-metal.sh"],' "$rf" ;; esac ||
+			{ say "$_gu: the log of the check that failed is not printed, or the record does not name it"; return 1; }
+		touch "$d/events"
+		[ "$(grep -c . "$d/asked")" -eq "$_gn" ] || { say "$_gu: not asked $_gn times"; return 1; }
+		! grep -q 'a pipe' "$d/asked" || { say "$_gu: the program writes to a pipe"; return 1; }
+		for _gp in $_ge; do grep -q "^$_gp" "$d/events" || { say "$_gu: no $_gp"; return 1; }; done
+		for _gp in ask.over $_gx; do ! grep -q "^$_gp" "$d/events" || { say "$_gu: there is a $_gp"; return 1; }; done
+		rgone_left "$d/asked" || { say "$_gu: a program is left"; return 1; }
+		[ -z "$(ls -A "$d/td")" ] || { say "$_gu: a file is left"; return 1; }
+	done << 'EOF'
+hangs|h|2 2|4|0 0|3|1|stopped||start make
+deaf|d|2 2|4|0 0|3|1|stopped||start make
+stuck|a|10 10|4|0 0|3|0|stopped||start make
+fails|ah|10 2|1|1 0|3|2|stopped|start.metal|start.slow make
+log|ah|10 2|2|1 0|3|2|stopped|start.metal|start.slow make
+runs|ah|10 2|4|0 40|3|2|stopped|start.metal|end.metal make
+stops|ad|10 30|1|1 0|125|2||start.metal|start.slow make
+nodevice|n|10 10|4|0 0|0|1||start.slow make|gk.[^u] gk.*sh
+nosource|a|10 10|4|0 0|1|0|no answer||start make
+other|a|10 10|1|3 0|1|2||start.slow|make
+breaks|ac|10 10|1|1 0|1|2||start.slow|make
+EOF
+}
+# (its last look is there after a red row too)
+c_rgone() {
+	_gr=0
+	rgone_rows || _gr=1
+	rgone_left "$d/asked" || { say "rgone: a program is left at the end of the case"; _gr=1; }
+	return $_gr
 }
 
 # setup: per row <uname -s>|<the GPU's answer>|<status of xcode-select -p>|<of
@@ -1067,18 +1235,12 @@ c_rleft() {
 }
 
 RED_WALL=
-for c in list whole union noleak nested red overlap rpass rfail rterm rsig rwatch rrefuse rtimes rjson rreader ragain rhdr ralarm setup rfull rleft; do
+for c in list whole union noleak nested red overlap rpass rfail rterm rsig rwatch rrefuse rtimes rjson rreader ragain rhdr ralarm rfill draws rgone setup rfull rleft; do
 	if "c_$c"; then echo "  ok   $c"; else echo "  FAIL $c"; fail=1; fi
 done
 [ -z "$RED_WALL" ] || echo "$me: red: the gate failed in $RED_WALL s with a red quick check beside 90 s slow ones"
 
-# mutants: lit <file> <old> <new>: <file> with the one line holding <old>
-# changed (fails unless exactly one line holds it)
-lit() {
-	awk -v o="$2" -v n="$3" '
-		{ p = index($0, o); if (p) { c++; $0 = substr($0, 1, p - 1) n substr($0, p + length(o)) } print }
-		END { exit c != 1 }' "$1"
-}
+# mutants
 mutants=0
 # a scheduler's copy runs beside the primitive and the supervisor it sources
 mkdir -p "$tmp/sv/bench/core" "$tmp/sv/lib"
@@ -1143,7 +1305,8 @@ mutant t0-one-pattern rreader RECW "$RECWRITER" \
 # the HDR light's GPU probe (FIX438)
 mutant hdr-not-needed rhdr RTLIB "$RTLIB" '"compute=1 render=1") rt_need=ran: ;;' '"compute=1 render=1") ;;'
 mutant hdr-stage-lost rhdr RTLIB "$RTLIB" '"compute=1 render=1") rt_need=ran: ;;' '"compute=1 render=1") rt_need=ran ;;'
-mutant hdr-no-answer rhdr RTLIB "$RTLIB" '/rt_device") || return 1' '/rt_device") || :'
+mutant hdr-no-answer rhdr RTLIB "$RTLIB" '[ "$_ra" -eq 0 ] || return "$_ra"' ':'
+mutant hdr-first-line rhdr RTLIB "$RTLIB" 'rt_answer=$(cat "${1:?}/answer")' 'IFS= read -r rt_answer < "${1:?}/answer"'
 mutant hdr-unrecorded rhdr RTEST "$TESTSH" '	gate_say "test.sh: HDR GPU probe: $gate_hdr"' '	: "test.sh: HDR GPU probe: $gate_hdr"'
 mutant hdr-inherited rhdr RTEST "$TESTSH" 'unset GATE_HDR_PROBE' ':'
 mutant hdr-probe-unnamed rhdr RTEST "$TESTSH" 'gate_step="HDR GPU probe"' ':'
@@ -1151,6 +1314,34 @@ mutant hdr-question-unnamed rhdr RTEST "$TESTSH" 'echo "test.sh: tests/metal/rt_
 mutant hdr-no-directory rhdr RTEST "$TESTSH" 'if [ -z "$gate_hdrd" ]; then' 'if false; then'
 mutant hdr-source-lost rhdr RTEST "$TESTSH" '[ "$_gx" -ne 0 ] || exit 1' ':'
 mutant alarm-blocked ralarm RTDEV "$top/tests/metal/rt_device.m" 'sigprocmask(SIG_UNBLOCK' 'sigprocmask(SIG_BLOCK'
+[ -n "$nofill" ] || mutant fill-not-asked rfill RTDEV "$top/tests/metal/rt_device.m" 'if (dev && !answers(dev))' 'if (0 && !answers(dev))'
+# the graphics that have stopped (TASK413): each on the one row of rgone it is
+# for, inside 12 s; what is left of a stand-in then ends by itself 15 s after its
+# start, so gone-no-kill, the one that leaves it, comes before the slow ones
+mutant draws-name-lost draws TESTSH "$TESTSH" 'gate_draws="check-gate-quick.sh check-ref-metal.sh ' 'gate_draws="check-gate-quick.sh '
+mutant draws-no-file draws TESTSH "$TESTSH" 'check-upscale-metalfx.sh check-upscale-vt.sh"' 'check-upscale-metalfx.sh check-none.sh"'
+gone() {
+	GROW=$1 RBOUND=12 GEND=15
+	mutant "$2" rgone "$3" "$4" "$5" "$6"
+	GROW= RBOUND= GEND=
+}
+gone deaf gone-no-kill RTLIB "$RTLIB" '--grace 2 ' '--grace 3600 '
+gone hangs gone-unsaid RTEST "$TESTSH" 'echo "$gate_gone"' ':'
+gone hangs gone-unrecorded RTEST "$TESTSH" 'gate_say "$gate_gone"' ':'
+gone hangs gone-124-lost RTLIB "$RTLIB" '124 | 126)' '126)'
+gone hangs gone-unbounded RTLIB "$RTLIB" '--timeout "$rt_ask_s" ' ''
+gone stuck gone-126-lost RTLIB "$RTLIB" '124 | 126)' '124)'
+gone fails gone-not-asked RSCHED "$SCHED" '[ -z "$_grw" ] || gate_ask "$_grw"' ':'
+gone fails gone-goes-on RSCHED "$SCHED" '	exit 3' '	return 0'
+gone fails gone-status-lost RSCHED "$SCHED" '	exit 3' '	exit 1'
+gone other gone-any-status RTEST "$TESTSH" 'checks:3)' 'checks:*)'
+gone log gone-log-lost RSCHED "$SCHED" '_gn=$_gai; gate_flush; }' ':; }'
+gone runs gone-no-polls RSCHED "$SCHED" '[ "$_gpolls" -lt "$gate_ask_polls" ] || gate_ask' ':'
+gone stops gone-no-term RSCHED "$SCHED" '	sv_term' '	:'
+gone nodevice gone-pipe RTLIB "$RTLIB" '> "$2" 2> "$2.err"' '2> "$2.err" | cat > "$2"'
+gone nodevice gone-leak RSCHED "$SCHED" '	unset GATE_ASK GATE_DRAWS' '	:'
+gone breaks gone-any-failure RTLIB "$RTLIB" '124 | 126)' '*)'
+rgone_left "$tmp"/case.*/asked || { echo "$me: a mutant left a program behind"; fail=1; }
 mutant setup-by-name setup SETUP "$SETUP" 'xcrun -sdk macosx metal -c' 'xcrun -f metal'
 mutant setup-any-gpu setup SETUP "$SETUP" '[ -n "$rt_need" ]' 'true'
 mutant setup-status setup SETUP "$SETUP" '	) || :' '	); missing=1'
@@ -1166,5 +1357,5 @@ if [ "$fail" -ne 0 ]; then
 	echo "$me: FAILED"
 	exit 1
 fi
-echo "$me: ok (list, whole, union, noleak, nested, red, overlap, rpass, rfail, rterm, rsig, rwatch, rrefuse, rtimes, rjson, rreader, ragain, rhdr, ralarm, setup, rfull, rleft; $mutants mutants caught)"
+echo "$me: ok (list, whole, union, noleak, nested, red, overlap, rpass, rfail, rterm, rsig, rwatch, rrefuse, rtimes, rjson, rreader, ragain, rhdr, ralarm, rfill, draws, rgone, setup, rfull, rleft; $mutants mutants caught)"
 _ok=1

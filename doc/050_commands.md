@@ -22,7 +22,7 @@ the console. Such a server changes the level and reconnects you with commands
 that it still may give (`changing`, `reconnect`, `precache`). None of these
 texts may set the cvars `allow_download`, `allow_download_maps`,
 `allow_download_models`, `allow_download_players`, `allow_download_sounds`,
-`logfile`, `log_stats`, `nextdemo`, `nextserver`, `r_gpu`,
+`cl_md5_given`, `logfile`, `log_stats`, `nextdemo`, `nextserver`, `r_gpu`,
 `r_hdr_headroom`, `r_metalfx_modes`, `r_rt_available`, `rcon_address`, `rcon_password`,
 `s_sdldriver`, `vid_gl3_taken`, `vid_gpu_speed` and
 `vid_preset_saved`, or take the value of `rcon_password`: a line of a server's that would hold it is
@@ -248,6 +248,16 @@ before.
   in force above 1.0, so a display with extended range. When no frame is
   shown within 60 frames (the display off or asleep, the window hidden)
   it says so and reads nothing. It changes nothing.
+
+* **r_mark <kind> <x> <y> <z> <nx> <ny> <nz> <size>**: The Metal renderer
+  only, and not meant to be typed: the game runs it for each shot that hits
+  the level while `r_marks` is `1` (see there). It leaves a mark of `kind`
+  (`0` a bullet, `1` a shotgun pellet, `2` a blaster bolt, `3` the railgun,
+  `4` a rocket, `5` a grenade) on the faces of the level at `x y z` that
+  face along `nx ny nz`, `size` (0.25 to 1) of the kind's own size. Where
+  there is no such face it does nothing; with other arguments it prints
+  its usage line. A server's text can run it, as a server can send the hit
+  itself.
 
 * **bind_gamepad**: Gives each gamepad button of the table in <a id="bind_gamepad"></a>
   [020_installation.md](020_installation.md#controllers) that you have bound to
