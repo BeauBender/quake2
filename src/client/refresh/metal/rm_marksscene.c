@@ -207,7 +207,7 @@ RM_Marks_NewMap(void)
 	rm_marks_clear(&marks);
 	mark_now = 0.0f;
 
-	/* here, while the map loads, so that the first shot waits for nothing */
+	/* here, while the map loads, so that the first shot does not wait for it */
 	if (r_marks && r_marks->value)
 	{
 		RM_MarkPicture();

@@ -21,11 +21,12 @@ under them. `r_marks` is `0` by default. No look and no graphics preset turns it
    `cl_marks_no_other_temp_entity` every other one that the client knows, which leave none.
 2. The client traces a line through the collision model of the map alone (`CM_BoxTrace` with head node 0). For a shot it goes
    from 4 units in front of the hit to 8 behind it. An explosion carries no direction, so the client traces 44 units along
-   each of the six axis directions and makes a mark, smaller with the distance, on each face found. A door, a lift and
-   every other moving part is a model of its own and is not in that tree, so it takes no mark. The line is traced through
-   the solid brush models of the last frame too, and where it meets one first there is no mark: what is behind a closed
-   door or under a lift stays clean, for a shot as for a blast (`cl_marks_a_door_keeps_what_is_behind_it`). A monster is not
-   looked for: a hit on one leaves no mark by itself (`TE_BLOOD`), but a blast beside one marks the wall behind it. A face of sky, water or glass, and one that is never drawn, is refused by its flags.
+   each of the six axis directions and makes a mark, smaller with the distance, on each face found. A door, a lift and every
+   other moving part is a model of its own and is not in that tree, so it takes no mark. The line is traced through the solid
+   brush models of the last frame too, and where it meets one first there is no mark: what is behind a closed door or under a
+   lift stays clean, for a shot as for a blast (`cl_marks_a_door_keeps_what_is_behind_it`). A monster is not looked for: a hit
+   on one leaves no mark by itself (`TE_BLOOD`), but a blast beside one marks the wall behind it. A face of sky, water or
+   glass, and one that is never drawn, is refused by its flags.
 3. The client runs the console command `r_mark <kind> <x> <y> <z> <nx> <ny> <nz> <size>` (`Cmd_ExecuteString`), only when a
    command of that name exists.
 4. `ref_metal` registers `r_mark` with `ri.Cmd_AddCommand`, a function of `refimport_t` that every renderer has always had and
@@ -49,10 +50,10 @@ that place.
   the picture and its relief.
 - `rm_marksscene.c`: `r_marks`, `r_mark`, the walk through the map's tree to the faces near the hit (as `R_MarkLights` walks
   it, from the world's first node, so a door's faces are never reached), and the draw.
-- `rmb_marks.m`, `rm_marks.metal`: one draw on the G-buffer raster's encoder, after the world and the models and before
-  the resolve. It writes the red, green and blue of the albedo attachment alone, the mark's colour, shaded by the
-  slope of its relief, over the wall's by the mark's alpha. Depth is tested (less or equal) and not written. The normal, the material, the motion vector, the light
-  and the surface attachment are not written.
+- `rmb_marks.m`, `rm_marks.metal`: one draw on the G-buffer raster's encoder, after the world and the models and before the
+  resolve. It writes the red, green and blue of the albedo attachment alone, the mark's colour, shaded by the slope of its
+  relief, over the wall's by the mark's alpha. Depth is tested (less or equal) and not written. The normal, the material, the
+  motion vector, the light and the surface attachment are not written.
 
 Because only the albedo changes, everything after the raster treats a mark's pixel as the wall's: the lightmap or, in
 *Ray traced*, the direct light that replaces it, the traced shadows, the ambient occlusion, the sun, the denoiser's
@@ -83,10 +84,10 @@ leaves the ring as one (`rm_marks_a_mark_of_several_entries_is_one`). Where ever
 102 blasts. A new level, a loaded game (it loads the level again), a renderer restart and a demo that starts over empty the
 ring: a loaded game starts without marks, and `doc/040_cvarlist.md` says so.
 
-**Off.** With `r_marks 0` the command does nothing, no picture and no pipeline is made, and the draw is not issued. The first view
-with it at 0 forgets the marks that were there
-(`rm_marks_scene_a_new_map_and_the_setting_off_empty_it`). The forward view of *Stock* and *Retro* never reaches the draw. *Stock* with a ray-traced effect switched on by hand takes
-the G-buffer path and draws marks when `r_marks` is 1.
+**Off.** With `r_marks 0` the command does nothing, no picture and no pipeline is made, and the draw is not issued. The first
+view with it at 0 forgets the marks that were there (`rm_marks_scene_a_new_map_and_the_setting_off_empty_it`). The forward
+view of *Stock* and *Retro* never reaches the draw. *Stock* with a ray-traced effect switched on by hand takes the G-buffer
+path and draws marks when `r_marks` is 1.
 
 ## The look of a mark
 
@@ -113,15 +114,14 @@ the deep middle off the dish's middle.
   the shading does not turn with the mark. The shade multiplies the albedo, which the resolve multiplies by the
   room's light: a dark room's rims stay dark. The picture is also read a little aside by the view and the depth
   (`mtl_mark_parallax`), so the floor of a crater moves against its rim as the eye passes.
-- **The wall in the mark.** The owner's second look (2026-12-31): the marks were sharper than the coarse picture of
-  the wall, and a slot that the wall's picture paints black was torn like metal. The fragment reads the wall's albedo
-  under it (framebuffer fetch, which every Apple graphics chip has; on another the pipeline is not made and no mark is
-  drawn). Where that is nearly black (`mtl_mark_solid`) there is no mark, so the hole stays a hole. Elsewhere three
-  fifths of the mark's colour are the wall's own, lighter or darker (`mtl_mark_tone`), so its colour and grain go on
-  through the mark. No place of a mark is brighter than 1.5 times the wall (`MTL_MARK_LIGHTER`): before, the torn rim of
-  a bullet hole came out nearly white on a dark wall. A small mark's picture is read from a mip level with at most 1.5 texels a map unit
-  (`mtl_mark_soft`); a wall has one. A later mark sees an earlier one as wall: in the dark middle of a crater it shows
-  nothing.
+- **The wall in the mark.** The owner's second look (2026-12-31): the marks were sharper than the coarse picture of the wall,
+  and a slot that the wall's picture paints black was torn like metal. The fragment reads the wall's albedo under it
+  (framebuffer fetch, which every Apple graphics chip has; on another the pipeline is not made and no mark is drawn). Where
+  that is nearly black (`mtl_mark_solid`) there is no mark, so the hole stays a hole. Elsewhere three fifths of the mark's
+  colour are the wall's own, lighter or darker (`mtl_mark_tone`), so its colour and grain go on through the mark. No place of
+  a mark is brighter than 1.5 times the wall (`MTL_MARK_LIGHTER`): before, the torn rim of a bullet hole came out nearly white
+  on a dark wall. A small mark's picture is read from a mip level with at most 1.5 texels a map unit (`mtl_mark_soft`); a wall
+  has one. A later mark sees an earlier one as wall: in the dark middle of a crater it shows nothing.
 - **Glow.** The middle of a blaster's burn is bright orange and cools in 1.2 seconds. It is albedo like the rest, so
   it is as bright as the room's light makes it, and no light source.
 - **Not done.** The G-buffer's normal is not bent: the encoded normal cannot be blended by an alpha, and the
@@ -170,8 +170,8 @@ In both looks the marks are as light or dark as the wall they are on.
 
 - #1805: the cost at 5120x2880 and the owner's look.
 - Not looked at in a picture: a grenade's and the railgun's mark, a mark on a floor or a ceiling (the unit tests hold that
-  each has its kind, its place and its whole area there), a blast over many small faces, a mark right at an edge (the unit tests hold that none hangs over it), and the
-  blaster's glow in its first second.
+  each has its kind, its place and its whole area there), a blast over many small faces, a mark right at an edge (the unit
+  tests hold that none hangs over it), and the blaster's glow in its first second.
 - A mark is not drawn on doors, lifts or other moving parts (decided in the card).
 - No dent with TASK423's surface depth; only the albedo is written.
 - A blast marks only faces that an axis line from its centre meets within 44 units; a wall that lies between the axes
