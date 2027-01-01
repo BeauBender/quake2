@@ -6434,7 +6434,7 @@ rm_warp@s/RM_DrawSkyBoxOf(view, MTL_GLOW_SKY,/RM_DrawSkyBoxOf(view, 1.0f,/
 rm_effects@s/RM_GB_JitterOut()/(const float[2]){ 0, 0 }/
 rm_effects@s/? MTL_GLOW_COVER : MTL_GLOW_NONE;/? MTL_GLOW_NONE : MTL_GLOW_NONE;/
 rm_effects@s/depth_write = pass ? depth_write : 1;/depth_write = !pass;/
-rm_effects@s/if (glow && !mtl_glow_particle/if (0 \&\& !mtl_glow_particle/
+rm_effects@s/if (glow && !mtl_glow_particle/if (glow > 1 \&\& !mtl_glow_particle/
 rm_effects@s/glow_ready = any && /glow_ready = /
 EOT
 	fi
