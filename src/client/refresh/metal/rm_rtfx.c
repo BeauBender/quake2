@@ -340,6 +340,23 @@ rm_rtfx_shutdown(void)
 	}
 }
 
+/* 1 when an effect other than k is wanted: for the air, whose own Wanted asks, and which stands in the table too */
+int
+rm_rtfx_other_wanted(int not)
+{
+	int k;
+
+	for (k = 0; k < RM_RTFX_COUNT; k++)
+	{
+		if ((rm_rtfx_order[k] != not) && ROW(k)->wanted && ROW(k)->wanted())
+		{
+			return 1;
+		}
+	}
+
+	return 0;
+}
+
 int
 rm_rtfx_wanted(void)
 {

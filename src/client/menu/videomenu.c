@@ -3989,7 +3989,7 @@ VideoMenu_Init(void)
 	s_brightness_slider.generic.y = (y += 20);
 	s_brightness_slider.generic.statusbar = VidRules_AppliesText("vid_gamma", s_built_renderer);
 
-	Cvar_Get("r_bloom", "1", CVAR_ARCHIVE);
+	Cvar_Get("r_bloom", "0.6", CVAR_ARCHIVE);
 	SliderInit(&s_glow_slider, "glow", "r_bloom", 0.0f, 2.0f, 0.1f, "%.1f");
 	s_glow_slider.generic.y = (y += 10);
 	s_glow_slider.generic.statusbar = "the halo around lights; 0 is off, 1 is as it was";

@@ -85,7 +85,7 @@ RM_RTD_BrushLoaded(const char *name, const byte *mod_base, const dheader_t *head
 	rtd_say = stats && stats->value;
 
 	/* Enhanced too: r_rt_air (TASK426) may be turned on in the middle of a map, and the file is read only here */
-	if (!rtd_say && (RM_PresentationMode() != RM_PRES_RTPRIMARY) && (RM_PresentationMode() != RM_PRES_ENHANCED))
+	if (!rtd_say && (RM_PresentationMode() == RM_PRES_RETRO))
 	{
 		return;
 	}

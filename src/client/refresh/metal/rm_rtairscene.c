@@ -68,8 +68,9 @@ RM_RTAir_Wanted(void)
 {
 	const int mode = RM_PresentationMode();
 
-	return r_rt_air && ((mode == RM_PRES_ENHANCED) || (mode == RM_PRES_RTPRIMARY)) &&
-		rm_rt_wanted(RM_Effect(r_rt_air), air_device) && !air_refused;
+	return r_rt_air && (mode != RM_PRES_RETRO) &&
+		rm_rt_wanted(RM_Effect(r_rt_air), air_device) && !air_refused &&
+		((mode == RM_PRES_ENHANCED) || (mode == RM_PRES_RTPRIMARY) || rm_rtfx_other_wanted(RM_RTFX_AIR));
 }
 
 int

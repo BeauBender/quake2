@@ -135,6 +135,7 @@ void rm_rtfx_view_end(void);
 void rm_rtfx_init(const rmb_caps_t *caps);
 void rm_rtfx_shutdown(void);
 int rm_rtfx_wanted(void);
+int rm_rtfx_other_wanted(int not);
 int rm_rtfx_will(const refdef_t *fd);
 void rm_rtfx_frame(const refdef_t *fd, int scene_ready);
 int rm_rtfx_active(void);
