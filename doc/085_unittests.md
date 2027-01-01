@@ -39,7 +39,9 @@ renderer's pure part of the MD5 models `src/client/refresh/metal/rm_md5pure.c`
 `tests/unit/test_rm_md5.c`; its load, `rm_md5.c`, is included whole by
 `tests/unit/test_rm_md5load.c`) and its cache of skinned frames
 `src/client/refresh/metal/rm_md5cache.c` (the C library alone, tested in
-`tests/unit/test_rm_md5cache.c`); and
+`tests/unit/test_rm_md5cache.c`), and the pure part of a wall's detail up close
+`src/client/refresh/metal/rm_detail.c` (TASK432, the C library alone, tested in
+`tests/unit/test_rm_detail.c`); and
 `tests/unit/test_imgsize.c` includes `src/client/refresh/files/pcx.c` and
 `wal.c` whole, with a fake `ri`, and tests the pure checks in `imgsize.h`; only
 `main()` is replaced by the

@@ -951,6 +951,7 @@ REFMETAL_AIRS_ := \
 	src/client/refresh/metal/rm_rtwater_lo.air \
 	src/client/refresh/metal/rm_rtwater_rs.air \
 	src/client/refresh/metal/rm_rtdir.air \
+	src/client/refresh/metal/rm_rtdir_detail.air \
 	src/client/refresh/metal/rm_rtptemporal.air \
 	src/client/refresh/metal/rm_rtpdenoise.air \
 	src/client/refresh/metal/rm_rtmodel.air \
@@ -1238,6 +1239,8 @@ endif
 # ----------
 
 REFMETAL_OBJS_ := \
+	src/client/refresh/metal/rm_detail.o \
+	src/client/refresh/metal/rm_detailscene.o \
 	src/client/refresh/metal/rm_draw.o \
 	src/client/refresh/metal/rm_effects.o \
 	src/client/refresh/metal/rm_gbuf.o \
@@ -1729,6 +1732,7 @@ TEST_OBJS = $(patsubst %,$(TESTDIR)/%,$(filter-out src/backends/unix/main.o,$(SE
 	$(TESTDIR)/src/client/refresh/files/imgscale.o \
 	$(TESTDIR)/src/client/refresh/files/md5.o \
 	$(TESTDIR)/src/client/refresh/metal/common/mtl_matrix.o \
+	$(TESTDIR)/src/client/refresh/metal/rm_detail.o \
 	$(TESTDIR)/src/client/refresh/metal/rm_md5cache.o \
 	$(TESTDIR)/src/client/refresh/metal/rm_md5pure.o \
 	$(TESTDIR)/src/client/refresh/metal/rm_pure.o \

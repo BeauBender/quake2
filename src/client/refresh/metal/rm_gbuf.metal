@@ -51,6 +51,7 @@ using namespace metal;
 #include "common/mtl_pixel_lights.h"
 #include "common/mtl_gbuf_math.h"
 #include "common/mtl_rtp_math.h"   /* FIX219: the G-buffer depth and normal tests (mtl_rtp_below1, mtl_rtp_above_half) */
+#include "common/mtl_detail_math.h"   /* TASK432: a wall's detail up close */
 #include "common/mtl_iq_math.h"    /* TASK110 slice 3a: the region and linear depth views */
 
 /* 0 the texel alone, 1 the texel and the lightmap, 2 the vertex colour times the texel, 3 the vertex colour alone */
@@ -59,6 +60,8 @@ constant bool rm_gb_normals [[function_constant(3)]];   /* the world's per-verte
 constant bool rm_gb_atest [[function_constant(4)]];     /* gl1's alpha test, GL_GREATER 0.666 */
 constant bool rm_gb_surf [[function_constant(5)]];      /* TASK131: the surface attachment at colour 5 (the raster while the shadows trace) */
 constant bool rm_gb_lit = (rm_gb_kind == 4);     /* 1 with the dynamic lights for each pixel (TASK382), the motion path alone */
+constant bool rm_gb_detail [[function_constant(6)]];    /* TASK432: the raster's lightmapped draws while r_detail is on */
+constant bool rm_gb_seen = rm_gb_lit || rm_gb_detail;    /* the place from the eye in pt, and the lights */
 constant bool rm_gb_lm = (rm_gb_kind == 1) || rm_gb_lit;
 constant bool rm_gb_tex = (rm_gb_kind != 3);
 
@@ -200,7 +203,7 @@ rm_vertex_world_gb(uint vid [[vertex_id]],
 		const device float4 *n [[buffer(2), function_constant(rm_gb_normals)]],
 		constant rm_uniforms_mv &m [[buffer(3)]],
 		constant uint &tag [[buffer(4), function_constant(rm_gb_surf)]],
-		constant rm_plights &pl [[buffer(5), function_constant(rm_gb_lit)]])
+		constant rm_plights &pl [[buffer(5), function_constant(rm_gb_seen)]])
 {
 	rm_varying_gb out;
 	float4 p = u.mvp * v[vid].pos;
@@ -216,7 +219,7 @@ rm_vertex_world_gb(uint vid [[vertex_id]],
 	out.prev = m.prev * v[vid].pos;
 	out.normal = float3(0.0f);
 
-	if (rm_gb_lit)
+	if (rm_gb_seen)
 	{
 		out.pt = float4(v[vid].pos.xyz - pl.eye.xyz, 0.0f);
 	}
@@ -276,6 +279,137 @@ struct rm_gb_out
 	uint surface [[color(5), function_constant(rm_gb_surf)]];
 };
 
+/* rm_detail.h's rm_detail_t */
+struct rm_detail
+{
+	float color, bump, shape;
+	float tile_s, tile_t;
+	int on;
+	int pack;
+	int lit;
+};
+
+static_assert(sizeof(rm_detail) == 32, "rm_detail_t's 32 bytes");
+
+constexpr sampler rm_gb_dsmp(filter::linear, mip_filter::linear, address::repeat, max_anisotropy(8));
+
+static float
+rm_gb_lum(float3 c)
+{
+	return dot(c, float3(0.299f, 0.587f, 0.114f));
+}
+
+/* how fast v (a number of the surface) grows for each unit along it, as a direction: r1, r2 and det from its place's derivatives */
+static float3
+rm_gb_along(float v, float3 r1, float3 r2, float det)
+{
+	return (r1 * dfdx(v) + r2 * dfdy(v)) / det;
+}
+
+static float3
+rm_gb_unit(float3 v)
+{
+	const float len = length(v);
+
+	return (len > 0.0f) ? v / len : float3(0.0f);
+}
+
+/*
+ * TASK432: a wall's detail up close, on its texel t and its light. The
+ * colour's change goes on the texel. The bumps' direction goes to what
+ * lights the wall: in Ray traced (pack) as its tilt in the two alphas, which
+ * the trace reads (rm_rtdir_detail.metal); else the texel takes the light of
+ * the bump over that of the flat wall, for the lightmap from the side to
+ * which it gets brighter and for each moving light from where it is. All in
+ * the draw's own space. The normal attachment stays the face's.
+ */
+static void
+rm_gb_detail_px(rm_varying_gb in, constant rm_detail &dt, constant rm_plights &pl, constant rm_uniforms_mv &m,
+		texture2d<float> det, texture2d<float> shapes, texture2d_array<float> lm, sampler lsmp, uint slice,
+		thread float4 &t, thread float4 &light)
+{
+	const float3 p = in.pt.xyz, dx = dfdx(p), dy = dfdy(p), n = normalize(cross(dy, dx));
+	const float3 r1 = cross(dy, n), r2 = cross(n, dx);
+	const float area = dot(dx, r1);
+	const float2 uv = in.uv * float2(dt.tile_s, dt.tile_t);
+	const float texels = max(length(dfdx(uv)), length(dfdy(uv))) * float(MTL_DETAIL_SIZE);
+
+	if (dt.pack)
+	{
+		light.a = 0.0f;   /* no tilt: the trace's light as ever */
+	}
+
+	if (!dt.on || !(abs(area) > 0.0f))
+	{
+		return;
+	}
+
+	const float4 d = det.sample(rm_gb_dsmp, uv);
+	/* read far larger, by a factor that never lines up with the tiles */
+	const float patch = mtl_detail_patch(det.sample(rm_gb_dsmp, uv * 0.2137f + 0.37f).a);
+	const float fade = mtl_detail_fade(texels) * patch;
+	/* the large shapes, which are as coarse as the wall's own texels, last twice as far */
+	const float2 shape = shapes.sample(rm_gb_dsmp, in.uv).rg;
+	const float ks = dt.shape * mtl_detail_fade(texels * 0.5f), kb = dt.bump * fade;
+	const float s = mtl_detail_signed(d.g) * kb + mtl_detail_signed(shape.r) * ks;
+	const float v = mtl_detail_signed(d.b) * kb + mtl_detail_signed(shape.g) * ks;
+	const float3 bent = normalize(n - s * rm_gb_unit(rm_gb_along(in.uv.x, r1, r2, area)) -
+			v * rm_gb_unit(rm_gb_along(in.uv.y, r1, r2, area)));
+
+	t.rgb *= mtl_detail_color(d.r, dt.color * fade);
+
+	if (dt.pack)
+	{
+		const float3 wn = normalize(in.normal), wb = (m.nrm * float4(bent, 0.0f)).xyz;
+		const float3 a = normalize(cross((abs(wn.z) < 0.9f) ? float3(0.0f, 0.0f, 1.0f) : float3(1.0f, 0.0f, 0.0f), wn));
+		const float up = max(dot(wb, wn), 0.1f);
+
+		t.a = mtl_detail_pack(dot(wb, a) / up);
+		light.a = mtl_detail_pack(dot(wb, cross(wn, a)) / up);
+		return;
+	}
+
+	float3 from = n;
+	const float base = rm_gb_lum(light.rgb);
+
+	/* the lightmap a luxel to each side, never another face's */
+	if (mtl_lm_rect_valid(in.lmrect.x, in.lmrect.y, in.lmrect.z, in.lmrect.w))
+	{
+		const float2 size = float2(float(lm.get_width()), float(lm.get_height())), x = in.lmuv * size;
+		const float2 lo = max(x - 1.0f, in.lmrect.xy + 0.5f), hi = min(x + 1.0f, in.lmrect.zw - 0.5f);
+		const float2 c = clamp(x, in.lmrect.xy + 0.5f, in.lmrect.zw - 0.5f), w = max(hi - lo, 0.5f);
+		const float du = rm_gb_lum(lm.sample(lsmp, float2(hi.x, c.y) / size, slice, level(0.0f)).rgb) -
+			rm_gb_lum(lm.sample(lsmp, float2(lo.x, c.y) / size, slice, level(0.0f)).rgb);
+		const float dv = rm_gb_lum(lm.sample(lsmp, float2(c.x, hi.y) / size, slice, level(0.0f)).rgb) -
+			rm_gb_lum(lm.sample(lsmp, float2(c.x, lo.y) / size, slice, level(0.0f)).rgb);
+		const float3 g = (du / w.x * rm_gb_along(x.x, r1, r2, area) + dv / w.y * rm_gb_along(x.y, r1, r2, area)) /
+			max(base, 0.02f);
+
+		from = normalize(n + rm_gb_unit(g) * mtl_detail_slant(length(g)));
+	}
+
+	float moving = 0.0f, bright = 0.0f;
+
+	for (int i = 0; i < int(pl.count); i++)
+	{
+		const float3 to = pl.light[i].xyz - p;
+		const float add = max(rm_gb_lum(pl.color[i].rgb), 0.0f) * mtl_pixel_light(to.x, to.y, to.z, n.x, n.y, n.z, pl.light[i].w);
+		/* from 32 units above the light, as mtl_pixel_light */
+		const float3 dir = normalize(to + n * 32.0f);
+
+		moving += add;
+		bright += add * mtl_detail_ratio(dot(n, dir), dot(bent, dir));
+	}
+
+	const float still = dt.lit ? max(base - moving, 0.0f) : base;
+	const float all = still + moving;
+
+	if (all > 0.0f)
+	{
+		t.rgb *= (still * mtl_detail_ratio(dot(n, from), dot(bent, from)) + bright) / all;
+	}
+}
+
 fragment rm_gb_out
 rm_fragment_gbuf(rm_varying_gb in [[stage_in]],
 		constant rm_uniforms_lm &l [[buffer(1), function_constant(rm_gb_lm)]],
@@ -283,7 +417,11 @@ rm_fragment_gbuf(rm_varying_gb in [[stage_in]],
 		texture2d<float> tex [[texture(0)]],
 		sampler smp [[sampler(0)]],
 		texture2d_array<float> lm [[texture(1), function_constant(rm_gb_lm)]],
-		sampler lsmp [[sampler(1), function_constant(rm_gb_lm)]])
+		sampler lsmp [[sampler(1), function_constant(rm_gb_lm)]],
+		constant rm_plights &pl [[buffer(5), function_constant(rm_gb_detail)]],
+		constant rm_detail &dt [[buffer(6), function_constant(rm_gb_detail)]],
+		texture2d<float> det [[texture(2), function_constant(rm_gb_detail)]],
+		texture2d<float> shapes [[texture(3), function_constant(rm_gb_detail)]])
 {
 	rm_gb_out out;
 	float4 t = tex.sample(smp, in.uv);
@@ -299,6 +437,11 @@ rm_fragment_gbuf(rm_varying_gb in [[stage_in]],
 	else if (rm_gb_kind == 2)
 	{
 		light = saturate(in.color);
+	}
+
+	if (rm_gb_detail)
+	{
+		rm_gb_detail_px(in, dt, pl, m, det, shapes, lm, lsmp, l.slice, t, light);
 	}
 
 	out.albedo = t;

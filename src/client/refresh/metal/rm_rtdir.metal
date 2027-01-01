@@ -61,6 +61,20 @@ using namespace metal::raytracing;
 #include "common/mtl_rtsun_math.h"
 #include "common/mtl_rtsky_math.h"
 
+/*
+ * TASK432: rm_rtdir_detail.metal compiles this file once more, with the
+ * kernel rm_rtdir_trace_detail, where a pixel with a tilt (mtl_detail_pack,
+ * in the alphas of the albedo and the raster's light) takes each light
+ * times the bump's share of it. Here the macro is nothing, so this unit's
+ * code is what it was. Every ray starts from the face's own normal in both.
+ */
+#ifdef RM_RTDIR_DETAIL_TU
+#include "common/mtl_detail_math.h"
+#define RM_RTDIR_BUMP(dir) * mtl_detail_ratio(dot(n, normalize(dir)), dot(t.bent, normalize(dir)))
+#else
+#define RM_RTDIR_BUMP(dir)
+#endif
+
 /* rm_rtdir.h's rm_rtdir_view_t */
 struct rm_rtdir_view
 {
@@ -225,6 +239,9 @@ struct rm_rtdir_tally
 	uint sun_lit;
 	uint bounce_rays;
 	uint bounce_hits;
+#ifdef RM_RTDIR_DETAIL_TU
+	float3 bent;    /* the bump's direction, the face's without one */
+#endif
 };
 
 /*
@@ -333,7 +350,7 @@ rm_rtdir_dyn(constant rm_rtdir_view &v, float3 p, float3 n, float3 o, instance_a
 			t.lit++;
 		}
 
-		sum += a * d.color.rgb;
+		sum += a * d.color.rgb RM_RTDIR_BUMP(d.pos.xyz - p + n * 32.0f);
 	}
 
 	return sum;
@@ -436,7 +453,7 @@ rm_rtdir_direct(constant rm_rtdir_view &v, float3 p, float3 n, constant packed_f
 		}
 
 		seen++;
-		raw += k.s[j] * l.color.rgb * float3(styles[(uint)l.color.w & 255u]);
+		raw += k.s[j] * l.color.rgb * float3(styles[(uint)l.color.w & 255u]) RM_RTDIR_BUMP(l.pos.xyz - p);
 	}
 
 	t.capped = mtl_rtdir_capped(k.capped, seen);
@@ -545,7 +562,7 @@ rm_rtdir_open(constant rm_rtdir_view &v, uint2 px, float3 p, float3 n, instance_
 			t.sun_rays++;
 			t.sun_lit += (vis > 0.5f) ? 1u : 0u;
 			sum += float3(mtl_rtsky_term(v.sun.r, vis * nl), mtl_rtsky_term(v.sun.g, vis * nl),
-					mtl_rtsky_term(v.sun.b, vis * nl));
+					mtl_rtsky_term(v.sun.b, vis * nl)) RM_RTDIR_BUMP(v.sun_dir.xyz);
 		}
 	}
 
@@ -752,6 +769,24 @@ rm_rtdir_add64(device atomic_uint *lo, device atomic_uint *hi, uint n)
 	}
 }
 
+#ifdef RM_RTDIR_DETAIL_TU
+#define rm_rtdir_trace rm_rtdir_trace_detail
+
+/* the direction of the bump at a pixel: n tilted by the two alphas, on the axes rm_gb_detail_px packed them for */
+static float3
+rm_rtdir_bent(float3 n, float a, float b)
+{
+	if (!mtl_detail_packed(b))
+	{
+		return n;
+	}
+
+	const float3 x = normalize(cross((abs(n.z) < 0.9f) ? float3(0.0f, 0.0f, 1.0f) : float3(1.0f, 0.0f, 0.0f), n));
+
+	return normalize(n + mtl_detail_unpack(a) * x + mtl_detail_unpack(b) * cross(n, x));
+}
+#endif
+
 kernel void
 rm_rtdir_trace(depth2d<float, access::read> depth [[texture(0)]],
 		texture2d<float, access::read> normal [[texture(1)]],
@@ -777,6 +812,9 @@ rm_rtdir_trace(depth2d<float, access::read> depth [[texture(0)]],
 		device const uint *idx [[buffer(14)]],
 		constant rm_rtdir_geom &g [[buffer(15)]],
 		device const uint *brec [[buffer(16)]],
+#ifdef RM_RTDIR_DETAIL_TU
+		texture2d<float, access::read> albedo [[texture(8)]],
+#endif
 		uint2 px [[thread_position_in_grid]])
 {
 	const bool inside = (px.x < light_out.get_width()) && (px.y < light_out.get_height());
@@ -796,6 +834,10 @@ rm_rtdir_trace(depth2d<float, access::read> depth [[texture(0)]],
 		nn = normal.read(px);
 		world = (mtl_rtp_below1(d) && mtl_rtp_above_half(nn.a)) ? 1u : 0u;
 	}
+
+#ifdef RM_RTDIR_DETAIL_TU
+	t.bent = world ? rm_rtdir_bent(normalize(nn.xyz * 2.0f - 1.0f), albedo.read(px).a, lm.read(px).a) : float3(0.0f);
+#endif
 
 	/* the traced light, from the lights alone (no texture reaches rm_rtdir_direct) */
 	const float3 raw = world ? rm_rtdir_direct(v, rm_rtdir_position(v, px, d), normalize(nn.xyz * 2.0f - 1.0f), styles, ias,
@@ -855,6 +897,7 @@ rm_rtdir_trace(depth2d<float, access::read> depth [[texture(0)]],
 	}
 }
 
+#ifndef RM_RTDIR_DETAIL_TU
 /*
  * r_rt_direct_show over the resolved view: 1, 3 and 4, the direct term
  * alone (the light the resolve reads, on white albedo; 4 the dynamic
@@ -886,3 +929,4 @@ rm_fragment_rtdir_show(rm_fs_varying in [[stage_in]],
 
 	return float4(light.read(px).rgb, 1.0f);
 }
+#endif /* RM_RTDIR_DETAIL_TU */

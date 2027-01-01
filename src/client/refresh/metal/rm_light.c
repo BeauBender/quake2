@@ -153,15 +153,24 @@ void
 R_PixelLights(const entity_t *e)
 {
 	rm_plights_t l;
-	vec3_t eye, axis[3], pos;
-	int i, k = 0, rotated = 0, n = rm_dlight_count(r_newrefdef.num_dlights);
 
-	if (!pixel_lights || (n <= 0))
+	if (!pixel_lights || (rm_dlight_count(r_newrefdef.num_dlights) <= 0))
 	{
 		return;
 	}
 
-	memset(&l, 0, sizeof(l));
+	R_LightsFor(e, &l);
+	rmb_draw_lights(&l);
+}
+
+/* the eye and the frame's dynamic lights in the space of e's model, the world's for NULL */
+void
+R_LightsFor(const entity_t *e, rm_plights_t *l)
+{
+	vec3_t eye, axis[3], pos;
+	int i, k = 0, rotated = 0, n = rm_dlight_count(r_newrefdef.num_dlights);
+
+	memset(l, 0, sizeof(*l));
 	VectorCopy(r_newrefdef.vieworg, eye);
 
 	if (e)
@@ -182,16 +191,15 @@ R_PixelLights(const entity_t *e)
 			rm_brush_modelorg(dl->origin, e->origin, rotated, axis[0], axis[1], axis[2], pos);
 		}
 
-		VectorSubtract(pos, eye, l.light[k]);
-		l.light[k][3] = dl->intensity;
-		VectorCopy(dl->color, l.color[k]);
+		VectorSubtract(pos, eye, l->light[k]);
+		l->light[k][3] = dl->intensity;
+		VectorCopy(dl->color, l->color[k]);
 		k++;
 	}
 
-	VectorCopy(eye, l.eye);
-	l.count = (float)k;
-	l.gamma = rm_sw_gamma;
-	rmb_draw_lights(&l);
+	VectorCopy(eye, l->eye);
+	l->count = (float)k;
+	l->gamma = rm_sw_gamma;
 }
 
 /* from gl1_light.c */

@@ -1286,6 +1286,30 @@ every other line of the console is.
   `gl1_particle_square 1` or `gl1_pointparameters 0`, and *Retro* reads it as `0`. Saved with the
   configuration; applies from the next frame.
 
+* **r_detail**: A trial: a wall shows its material up close, with grain, pits
+  and scratches that take the light from the side it comes from. `0` (the
+  default) is off, `1` on. Only the wall texture `e1u1/metal2_1` has it so
+  far, and only in the looks *Enhanced* and *Ray traced* of the Metal
+  renderer; the others read it as `0`. It is made by the game's own code and
+  fades out with the distance. Like the settings below it applies from
+  the next frame and is not saved.
+
+* **r_detail_color**: With `r_detail 1`, how strongly the material changes the
+  wall's colour, `0` (not at all) to `4`. The default is `1`. The wall's mean
+  colour stays.
+
+* **r_detail_bump**: With `r_detail 1`, how deep the grain, the pits and the
+  scratches look, `0` (flat) to `4`. The default is `1`.
+
+* **r_detail_shape**: With `r_detail 1`, how deep the large shapes of the wall
+  look, its seams and rivets, `0` (flat) to `4`. The default is `1`. They are
+  read from the light and dark of the wall's own picture, so a painted shadow
+  counts as a hollow.
+
+* **r_detail_scale**: With `r_detail 1`, how fine the material is: `1` (the
+  default) has 8 of its texels for each of the wall's, `2` has 16. Above
+  `4` it is `4`; `0` turns the detail off.
+
 The `r_metalfx*` cvars choose the MetalFX upscaler of the Metal
 renderer's 3D view (decision 0011), a development option for comparing
 the scalers. The 3D view is drawn at a smaller size and MetalFX scales it
