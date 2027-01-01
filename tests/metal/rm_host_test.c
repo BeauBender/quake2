@@ -41,7 +41,6 @@
 #include "../../src/client/refresh/ref_shared.h"
 #include "../../src/client/refresh/files/surfbounds.h"
 #include "../../src/client/refresh/metal/header/rmb.h"
-#include "../../src/client/refresh/metal/common/rm_pres_table.h"
 #include "../../src/client/refresh/metal/header/rmb_drain.h"
 #include "../../src/client/refresh/metal/common/mtl_matrix.h"
 #include "../../src/client/refresh/metal/common/mtl_rate.h"

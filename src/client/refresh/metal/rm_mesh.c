@@ -40,7 +40,6 @@
 #include "header/rm_gbufscene.h"
 #include "header/rm_rtmodel.h"
 #include "header/rm_md5draw.h"
-#include "common/rm_pres_table.h"
 #include "common/mtl_matrix.h"
 
 /* gl1's s_lerped, and one draw's vertices and indices (the ring region's contents) */

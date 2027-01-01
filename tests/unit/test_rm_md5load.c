@@ -977,3 +977,70 @@ TEST(rm_md5load_tank_commander_skins)
 	l_tank(none, L_TANK "skin.png", L_TANK "pain.png", L_TANK "skin.png", L_TANK "pain.png");
 	l_tank(nopain, L_TANK "skin.png", "", L_TANK "skin.png", "");
 }
+
+#define L_INF "models/monsters/infantry/md5/"
+
+/*
+ * the glow pictures (TASK424) are looked for once, at the load or at the first registration with r_md5_glow above 0: a model
+ * that "measure speed" loaded, which draws with 0, has them on the next map
+ */
+TEST(rm_md5load_glows_after_the_switch_was_off)
+{
+	static const char *const files[] = { L_INF "skin.png", L_INF "skin_glow.png", NULL };
+	static const float off[] = { 0, -1, NAN };
+	static cvar_t glow;
+	size_t i;
+
+	r_md5_glow = &glow;
+	l_skinfiles = files;
+	l_scalefile = NULL;
+	s_toldscale = 1;
+	l_image.texnum = 1;
+	l_image.width = l_image.height = 64;
+
+	for (i = 0; i < sizeof(off) / sizeof(off[0]); i++)
+	{
+		glow.value = off[i];
+		l_open("models/monsters/infantry/tris.md2", L_MD2);
+
+		if (!l_mod.md5)
+		{
+			t_fail(__FILE__, __LINE__, "not loaded: %s", l_lines);
+			break;
+		}
+
+		RM_MD5_Register(&l_mod);
+		T_EQ_INT(RM_MD5_HasGlow(l_mod.md5), 0);
+		glow.value = 1;
+		RM_MD5_Register(&l_mod);
+		T_EQ_INT(RM_MD5_HasGlow(l_mod.md5), 1);
+
+		/* off again keeps what is loaded, so on again needs no load */
+		glow.value = 0;
+		RM_MD5_Register(&l_mod);
+		T_EQ_INT(RM_MD5_HasGlow(l_mod.md5), 1);
+		T_CHECK(strstr(l_lines, "no glow") == NULL);
+		l_close();
+	}
+
+	/* on at the load; and a skin without a picture says so once, not at every map */
+	glow.value = 1;
+	l_open("models/monsters/infantry/tris.md2", L_MD2);
+	T_EQ_INT(l_mod.md5 ? RM_MD5_HasGlow(l_mod.md5) : -1, 1);
+	l_close();
+	l_skinfiles = NULL;
+	l_open("models/monsters/infantry/tris.md2", L_MD2);
+
+	if (l_mod.md5)
+	{
+		T_CHECK(strstr(l_lines, "no glow: no glow picture") != NULL);
+		l_lines[0] = '\0';
+		RM_MD5_Register(&l_mod);
+		T_EQ_INT(RM_MD5_HasGlow(l_mod.md5), 0);
+		T_EQ_STR(l_lines, "");
+	}
+
+	l_close();
+	memset(&l_image, 0, sizeof(l_image));
+	r_md5_glow = NULL;
+}

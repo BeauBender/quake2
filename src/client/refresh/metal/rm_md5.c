@@ -65,6 +65,7 @@ struct rm_md5_s
 	image_t *skins[MAX_MD2SKINS];
 	char glownames[MAX_MD2SKINS][MAX_QPATH];   /* TASK424: each skin's glow picture, "" where there is none to draw */
 	image_t *glows[MAX_MD2SKINS];
+	int glows_asked;        /* the glow pictures were looked for (RM_MD5_LoadGlows) */
 	int drawn;              /* the line of its first draw was printed (RM_MD5_Drawn) */
 };
 
@@ -120,8 +121,9 @@ RM_MD5_Free(struct rm_md5_s *md5)
 	free(md5);
 }
 
-void
-RM_MD5_Register(struct rm_md5_s *md5)
+/* the images of the names it has, which keeps them over a registration's sweep */
+static void
+RM_MD5_FindImages(struct rm_md5_s *md5)
 {
 	int i;
 
@@ -136,20 +138,24 @@ static int RM_MD5_HasFile(const char *name);
 static size_t RM_MD5_Bytes(const struct rm_md5_s *md5, int shadow);
 
 /*
- * TASK424: the glow picture of each skin that has an image, with r_md5_glow
- * not 0 when the model loads. One that is missing, did not load or is not
- * the size of its skin's image is not drawn, and one line says so; its
- * image, when it loaded, is left to the registration's sweep.
+ * TASK424: the glow picture of each skin that has an image, looked for once,
+ * the first time that the model is loaded or registered with r_md5_glow above
+ * 0: "measure speed" loads models with it at 0 and then gives the player's
+ * value back. One that is missing, did not load or is not the size of its
+ * skin's image is not drawn, and one line says so; its image, when it loaded,
+ * is left to the registration's sweep.
  */
 static void
 RM_MD5_LoadGlows(const model_t *mod, struct rm_md5_s *md5)
 {
 	int i;
 
-	if (!r_md5_glow || !r_md5_glow->value)
+	if (md5->glows_asked || !r_md5_glow || !(r_md5_glow->value > 0))
 	{
 		return;
 	}
+
+	md5->glows_asked = 1;
 
 	for (i = 0; i < md5->num_skins; i++)
 	{
@@ -183,6 +189,13 @@ RM_MD5_LoadGlows(const model_t *mod, struct rm_md5_s *md5)
 
 		md5->glows[i] = (image_t *)glow;
 	}
+}
+
+void
+RM_MD5_Register(const model_t *mod)
+{
+	RM_MD5_FindImages(mod->md5);
+	RM_MD5_LoadGlows(mod, mod->md5);
 }
 
 const image_t *
@@ -648,7 +661,7 @@ RM_MD5_Load(model_t *mod, const void *file, int filelen)
 		return;
 	}
 
-	RM_MD5_Register(md5);
+	RM_MD5_FindImages(md5);
 
 	if (!md5->skins[0])
 	{

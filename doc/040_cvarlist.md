@@ -1525,9 +1525,9 @@ again on its way to the screen, and the line does not say so.
   model, and a model the goggles draw red show none; the model inside a
   shell keeps its lit parts. The
   Stock look without such a layer and the Retro look never draw them, nor does a model drawn from its
-  MD2. The pictures are read when a model loads, so turning it on from `0`
-  applies after `vid_restart`; the strength, and off, apply at once. Saved
-  with the configuration.
+  MD2. The pictures are read when a map starts, so turning it on from `0`
+  applies on the next map, or after `vid_restart`; the strength, and off,
+  apply at once. Saved with the configuration.
 
 * **cl_md5_given**: `1` once a start has found the models of the re-release
   beside the game and switched `r_md5` on (above); `0` (the default) before

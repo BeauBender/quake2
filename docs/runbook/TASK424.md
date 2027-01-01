@@ -13,8 +13,8 @@ the target stays). So the marked parts keep their colour in a dark room and are 
 Nothing around the model is lit by it: the ray-traced scene does not know the glow.
 
 - **The picture of a skin** (`rm_md5_glow_file`, `rm_md5pure.c`): `<x>_glow<ext>` for the image `<x><ext>`, with the
-  image's own extension first, then `.png`, then `.tga`. It is looked for when the model loads
-  (`RM_MD5_LoadGlows`, `rm_md5.c`), for every skin that has an image, and loaded as a skin is (`R_FindImage`).
+  image's own extension first, then `.png`, then `.tga`. It is looked for once, when a map
+  first has the model with the switch above 0 (`RM_MD5_LoadGlows`, `rm_md5.c`), for every skin that has an image, and loaded as a skin is (`R_FindImage`).
 - **When it is refused** (`rm_md5_glow_why`): no file, a file that did not load, or a picture that is not the size of
   its skin's image (the model's texture coordinates are the skin's). The model is then drawn as without, and one
   line says so when it loads: `r_md5: <model>: skin <image>: no glow: <why>`. A skin with no picture gets the line
@@ -22,7 +22,7 @@ Nothing around the model is lit by it: the ray-traced scene does not know the gl
 - **Which entity shows it** (`rm_alias_glow`, `rm_pure.c`): the look is Enhanced or Ray traced, by the
   bloom's rule (`R_BloomLook`): Enhanced is also what the menu and the presets write for it, `r_presentation 0` with a
   ray-traced layer's switch on. The first version asked for `r_presentation 1` and showed nothing there; its pictures
-  were all taken with that value. The switch is above 0, and the entity is not a shell, not full-bright (it is as
+  of Enhanced were all taken with that value. The switch is above 0, and the entity is not a shell, not full-bright (it is as
   bright as its picture already), not see-through, and not one that the goggles draw red. The value of the switch is
   the strength, at most 1. The client draws a shell as a second entity round the body (`cl_entities.c`), so the body
   inside, a monster that a medic revives say, keeps its glow.
@@ -43,10 +43,11 @@ Nothing around the model is lit by it: the ray-traced scene does not know the gl
   The glow's draw holds none. It asks the ring for its bytes right before it draws (`rmb_ring_hold`, then
   `rmb_ring_release`), so it never takes what is held for another draw; in a frame without room the model is drawn
   without its glow. `tests/check-ref-metal.sh` holds that order in `rm_mesh.c`.
-- **Off**: with `r_md5_glow 0` when a model loads no picture is looked for or loaded; with 0 at a draw, or in the
+- **Off**: with `r_md5_glow 0` when a map starts no picture is looked for or loaded; with 0 at a draw, or in the
   Stock and Retro looks, no draw is made and `R_DrawEntitiesSplit` calls nothing more than before. The shaders did
   not change: the glow's pipeline uses the functions of the alias pipeline. The 1997 models (MD2) have no pictures.
-  The pictures are read at a model's load, so turning the switch on from 0 applies after `vid_restart`.
+  Turning the switch on from 0 applies on the next map. The first version read the pictures at a model's load alone, so a
+  model that "measure speed" had loaded, which draws with 0, stayed dark until a `vid_restart`.
 
 ## The 141 pictures
 
