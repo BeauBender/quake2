@@ -62,7 +62,7 @@
 #define MTL_RTA_FACE 2.5f
 #define MTL_RTA_POINT 0.12f
 #define MTL_RTA_SPOT 1.0f
-#define MTL_RTA_SUN 28.0f
+#define MTL_RTA_SUN 42.0f
 
 /* how far from a lamp's face its glow is down to about a third, and the most that the face counts for, in qrad3's units */
 #define MTL_RTA_GLOW 80.0f
@@ -81,7 +81,10 @@
 #define MTL_RTA_OPEN 60.0f
 
 /* the most that the sun's light in the air comes to in a picture: a yard under the sky keeps its walls and its dark corners */
-#define MTL_RTA_VEIL 0.25f
+#define MTL_RTA_VEIL 0.4f
+
+/* of the sun's light in the air, what stays where the air lies under the open sky; within walls and a roof all of it does */
+#define MTL_RTA_YARD 0.1f
 
 /* of what lies behind, the share that the brightest air hides: a little, so that it is the air that glows and not a veil */
 #define MTL_RTA_HIDE 0.35f

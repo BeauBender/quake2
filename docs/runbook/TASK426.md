@@ -7,11 +7,12 @@ settings are in `doc/040_cvarlist.md`.
 ## How the picture is made
 
 - `rm_rta_trace` (`rm_rtair.metal`) runs at half the size on each axis. Along
-  the ray from the eye to what the G-buffer shows it asks 16 places, each
-  moved within its share of the ray from frame to frame. At a place it takes
+  the ray from the eye to what the G-buffer shows it asks 24 places, closer
+  together near the eye, each moved within its share of the ray from frame to frame. At a place it takes
   one of the lights in reach by chance, a strong one more often, in the
   measure that keeps the mean right, and one ray asks whether that light is
-  seen; a second ray asks for the sun.
+  seen; a second ray asks for the sun, and where the sun is seen two rays upward
+  ask whether there is a roof.
 - `rm_rta_gather` smooths that within a like depth and blends it with the last
   view's. It looks that up where the middle of the light was then, not where
   the wall behind was, and holds it to what this frame shows around the pixel.
@@ -29,6 +30,13 @@ settings are in `doc/040_cvarlist.md`.
   (`MTL_RTA_FACE`, `MTL_RTA_POINT`). A player sees the lamp of the first. The
   second is often a helper of the map's author with no lamp there, so a glow
   close about it would hang in the empty air.
+- Shafts have a shape because the even part is held down: what a light gives a
+  place less than `MTL_RTA_BASE` is left out, a long way through sunlit air
+  counts for little more than a short one (`MTL_RTA_OPEN`), the sun's part has a
+  most (`MTL_RTA_VEIL`), and under the open sky only `MTL_RTA_YARD` of it stays.
+  Without the last two a yard is an even fog and its black turns brown.
+- The sun's colour in the air goes from the sky's toward a warm white
+  (`MTL_RTA_PALE`); a red sky otherwise tints the whole picture.
 - The light is added. What is behind loses at most `MTL_RTA_HIDE` of itself,
   which is what keeps a monster in a dark room visible.
 - The lights of shots and explosions are left out: the picture is kept over the

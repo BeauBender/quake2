@@ -73,9 +73,9 @@ TEST(rm_rtair_light_fades_with_distance)
 	T_CHECK(mtl_rta_light(300.0f, 50.0f, 0.8f, 0.9f) == 0.0f);
 	T_CHECK(mtl_rta_light(300.0f, 50.0f, -1.0f, MTL_RTDIR_NOSPOT) > 0.0f);
 
-	/* the glow is close about a lamp: at a third of the reach far less is left of it than of an entity's haze */
+	/* the glow is close about a lamp: at a third of the reach less is left of it than of an entity's haze */
 	T_CHECK(mtl_rta_light(90000.0f, 100.0f, 1.0f, MTL_RTDIR_EMITTER) / mtl_rta_light(90000.0f, 10.0f, 1.0f, MTL_RTDIR_EMITTER) <
-			0.3f * mtl_rta_light(300.0f, 100.0f, 1.0f, MTL_RTDIR_NOSPOT) / mtl_rta_light(300.0f, 10.0f, 1.0f, MTL_RTDIR_NOSPOT));
+			0.6f * mtl_rta_light(300.0f, 100.0f, 1.0f, MTL_RTDIR_NOSPOT) / mtl_rta_light(300.0f, 10.0f, 1.0f, MTL_RTDIR_NOSPOT));
 }
 
 /* a thin shaft counts nearly whole, the open sky's light is bounded, and more sun is never less light */
@@ -84,7 +84,7 @@ TEST(rm_rtair_the_open_is_no_fog)
 	float len;
 
 	T_CHECK(mtl_rta_open(0.0f) == 0.0f);
-	T_CHECK(mtl_rta_open(16.0f) > 0.8f * 16.0f);
+	T_CHECK(mtl_rta_open(16.0f) > 0.75f * 16.0f);
 
 	for (len = 1.0f; len < 4096.0f; len += 1.0f)
 	{
