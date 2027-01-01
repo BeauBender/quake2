@@ -261,6 +261,14 @@ gate_exit() {
 	trap '' PIPE # (a reader that is gone must not change the status: the print below)
 	gate_hdr_read
 	gate_say "test.sh: HDR GPU probe: $gate_hdr" 2> /dev/null || :
+	gate_gone=
+	# (3 at one of these steps means only that, TASK413; a gate that passed is at no step)
+	case $gate_step:$_gx in
+		tests/metal/rt_device.m:3 | checks:3)
+			gate_gone="test.sh: FAILED: the graphics of this Mac have stopped: the graphics chip gave a small program no answer. FIRST push all work, then restart this Mac in the normal way, before its screen is woken. Until then start nothing that draws."
+			gate_say "$gate_gone" 2> /dev/null || :
+			;;
+	esac
 	if [ "$gate_passed" = short ]; then
 		gate_record short "$_gx" # (not pass: it would pull down the full gate's median)
 	elif [ -n "$gate_passed" ]; then
@@ -280,6 +288,7 @@ gate_exit() {
 	[ -z "$gate_hdrd" ] || rm -rf "$gate_hdrd" 2> /dev/null || :
 	echo "test.sh: HDR GPU probe: $gate_hdr" || :
 	[ -z "$_gr" ] || gate_ready
+	[ -z "$gate_gone" ] || echo "$gate_gone" || :
 	# a failed "." (or an unset variable) ends bash 3.2 with status 0 when there is an
 	# EXIT trap (FIX469). A signal's status stays: bash sends it again after this trap
 	[ -n "$gate_passed" ] || [ "$_gx" -ne 0 ] || exit 1
@@ -298,26 +307,6 @@ if [ "$(uname -s)" = Darwin ] && command -v xcrun > /dev/null 2>&1 && xcrun -f m
 	export CHECK_REF_METAL_REQUIRE
 fi
 
-# Does this Mac's GPU trace rays? rt_need (scripts/lib/rt-device.sh) is what
-# the light probe's line must then start with. A question with no answer
-# ends the gate: it is not a no. A tree without the light
-# probe has nothing to ask for (check-ref-metal.sh fails without that source,
-# but only where it built ref_metal.metallib: with no Metal compiler it skips
-# the probe and passes).
-if [ "$(uname -s)" = Darwin ] && [ -f tests/metal/rmb_light_probe.m ]; then
-	gate_step=mktemp
-	if [ -z "$gate_hdrd" ]; then
-		echo "test.sh: mktemp made no directory in TMPDIR, so whether this Mac's GPU can run the HDR GPU probe is not known" >&2
-		exit 1
-	fi
-	gate_step="tests/metal/rt_device.m"
-	. scripts/lib/rt-device.sh
-	if ! rt_ask "$gate_hdrd"; then
-		echo "test.sh: tests/metal/rt_device.m gives no answer, so whether this Mac's GPU can run the HDR GPU probe is not known" >&2
-		exit 1
-	fi
-	gate_step=
-fi
 if [ -n "$gate_hdrd" ]; then
 	GATE_HDR_PROBE=$gate_hdrd/probe
 	: > "$GATE_HDR_PROBE"
@@ -368,6 +357,12 @@ gate_serial=""
 # wallclock-selftests 2 (FIX350), 15 with the exit flag at load 7 (FIX459). allowed-drift 48 to 64 at a load of 10 to 15 (PERF16; 29 s of processor time, where FIX377 had 13 s in all). no-putenv 1.3 (FIX413). include-edges 12 (TASK343, measured 12 to 17 s). setting-owners about 2 (TASK379). tests/check-gate-quick.sh holds the
 # rules for this list.
 gate_quick="check-runbook-index.sh check-runbook-headings.sh check-runbook-dedupe.sh check-doc-links.sh check-removed-deps.sh check-workflow-pins.sh check-no-tracked-memory.sh check-memory-rules.sh check-compat-names.sh check-safe-names.sh check-script-imports.sh check-vendored.sh check-card-close-labels.sh check-keyboard-sites.sh check-wallclock-selftests.sh check-allowed-drift.sh check-no-putenv.sh check-include-edges.sh check-input-sites.sh check-unittest-doc.sh check-setting-owners.sh"
+# gate_draws (TASK413): the checks that start a program which uses the graphics
+# chip. When one of them fails, or runs for long, the scheduler asks that chip
+# for a result before it goes on. The case "draws" of tests/check-gate-quick.sh
+# wants each check that links Metal here; one that uses the chip in another way
+# (VideoToolbox, the game, a script that builds one) is added by hand.
+gate_draws="check-gate-quick.sh check-ref-metal.sh check-upscale-metalfx.sh check-upscale-vt.sh"
 gate_first="check-gate-parallel.sh check-bounded-run.sh check-bench.sh check-ref-metal.sh check-metalfx-report.sh check-ios.sh check-scenario-parsers.sh check-unit-sanitizers.sh check-video-menu.sh check-identity-env.sh"
 
 # The harness checks a change cannot affect are left out (TASK227), as a
@@ -562,6 +557,36 @@ else
 fi
 if [ -n "$gate_mrun" ]; then
 	gate_say "test.sh: mutants not run, as in CI: no path changed since the merge base with origin/main is one they change or read (tests/ci-map.txt; the nightly run, a push to main that runs the suite, and GATE_ALL=1 run them): $gate_mrun"
+fi
+# Does this Mac's GPU trace rays, and does it answer at all? rt_need
+# (scripts/lib/rt-device.sh) is what the light probe's line must then start
+# with. A question with no answer ends the gate: it is not a no. Where the
+# graphics have stopped (TASK413) no check is started, and gate_exit says what
+# to do; the scheduler asks again with the same program (GATE_ASK, gate_draws).
+# The short check starts nothing that draws, so it asks nothing. A tree without
+# the light probe has nothing to ask for (check-ref-metal.sh fails without that
+# source, but only where it built ref_metal.metallib: with no Metal compiler it
+# skips the probe and passes).
+unset GATE_ASK
+if [ -z "$gate_text" ] && [ "$(uname -s)" = Darwin ] && [ -f tests/metal/rmb_light_probe.m ]; then
+	gate_step=mktemp
+	if [ -z "$gate_hdrd" ]; then
+		echo "test.sh: mktemp made no directory in TMPDIR, so whether this Mac's GPU can run the HDR GPU probe is not known" >&2
+		exit 1
+	fi
+	gate_step="tests/metal/rt_device.m"
+	. scripts/lib/rt-device.sh
+	gate_q=0
+	rt_ask "$gate_hdrd" || gate_q=$?
+	[ "$gate_q" -ne 2 ] || exit 3 # (gate_exit says what to do)
+	if [ "$gate_q" -ne 0 ]; then
+		echo "test.sh: tests/metal/rt_device.m gives no answer, so whether this Mac's GPU can run the HDR GPU probe is not known" >&2
+		exit 1
+	fi
+	gate_step=
+	GATE_ASK=$gate_hdrd/rt_device
+	GATE_DRAWS=$gate_draws
+	export GATE_ASK GATE_DRAWS
 fi
 # The scheduler runs in the background so that a SIGHUP, SIGINT or SIGTERM
 # to this script is acted on at once (a trap waits for a command in the
