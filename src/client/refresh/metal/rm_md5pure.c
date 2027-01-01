@@ -349,6 +349,109 @@ rm_md5_skin_file(const char *md2, const char *skin, int (*has)(const char *name)
 	return 0;
 }
 
+int
+rm_md5_glow_file(const char *image, int (*has)(const char *name), char *out, size_t size)
+{
+	static const char glow[] = "_glow";
+	const char *ext[3] = { NULL, ".png", ".tga" };
+	const char *dot = NULL, *p;
+	size_t baselen, extlen;
+	int k;
+
+	for (p = image; *p; p++)
+	{
+		if ((*p == '/') || (*p == '\\'))
+		{
+			dot = NULL;
+		}
+		else if (*p == '.')
+		{
+			dot = p;
+		}
+	}
+
+	/* the base is what stands before the last component's last dot, and is not empty */
+	if (size)
+	{
+		out[0] = '\0';
+	}
+
+	if (!dot || (dot == image) || (dot[-1] == '/') || (dot[-1] == '\\'))
+	{
+		return 0;
+	}
+
+	ext[0] = dot;
+	baselen = (size_t)(dot - image);
+
+	for (k = 0; k < 3; k++)
+	{
+		if (k && !strcmp(ext[k], ext[0]))
+		{
+			continue;
+		}
+
+		extlen = strlen(ext[k]);
+
+		if ((baselen >= size) || (sizeof(glow) - 1 >= size - baselen) || (extlen >= size - baselen - (sizeof(glow) - 1)))
+		{
+			continue;
+		}
+
+		memcpy(out, image, baselen);
+		memcpy(out + baselen, glow, sizeof(glow) - 1);
+		memcpy(out + baselen + sizeof(glow) - 1, ext[k], extlen + 1);
+
+		if (has(out))
+		{
+			return 1;
+		}
+
+		out[0] = '\0';
+	}
+
+	return 0;
+}
+
+rm_glow_why_t
+rm_md5_glow_why(int has_file, int loaded, int w, int h, int skin_w, int skin_h)
+{
+	if (!has_file)
+	{
+		return RM_GLOW_NOFILE;
+	}
+
+	if (!loaded)
+	{
+		return RM_GLOW_DAMAGED;
+	}
+
+	if ((w < 1) || (h < 1) || (w != skin_w) || (h != skin_h))
+	{
+		return RM_GLOW_SIZE;
+	}
+
+	return RM_GLOW_OK;
+}
+
+const char *
+rm_md5_glow_why_text(rm_glow_why_t why)
+{
+	switch (why)
+	{
+		case RM_GLOW_OK:
+			return "drawn";
+		case RM_GLOW_NOFILE:
+			return "no glow picture";
+		case RM_GLOW_DAMAGED:
+			return "the glow picture did not load";
+		case RM_GLOW_SIZE:
+			return "the glow picture is not the size of the skin";
+	}
+
+	return "unknown";
+}
+
 rm_md5_why_t
 rm_md5_accept(const md5_model_t *model, const md5_anim_t *anim, int md2_frames, long vcap, long icap,
 		long *nverts, long *nindices)

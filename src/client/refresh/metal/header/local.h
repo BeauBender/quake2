@@ -356,6 +356,8 @@ int R_DrawAliasModel(const entity_t *currententity, const model_t *currentmodel,
 #define RM_ALIAS_SHADOW 2
 #define RM_ALIAS_GLOW 3         /* the model as the forward pass draws it, without its shadow: a source of the bloom (TASK425) */
 void R_AliasPassMode(int mode);
+/* TASK424: 1 when the entity is an alias model whose MD5 has a glow picture and the glow is drawn now (the look, r_md5_glow, its flags) */
+int R_AliasGlows(const entity_t *e);
 int R_DrawBrushModel(const entity_t *currententity, const model_t *currentmodel, const rm_view_t *view,
 		int depth_write);
 
