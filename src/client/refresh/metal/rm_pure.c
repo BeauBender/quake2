@@ -289,6 +289,72 @@ rm_color_load(int clear, int defined, int first)
 }
 
 int
+rm_msaa_samples(float asked, unsigned have, unsigned view, unsigned *why)
+{
+	int want, n;
+
+	*why = 0;
+
+	/* 1 is no multisampling; neither is a value that is no number */
+	if (!(asked >= 2.0f))
+	{
+		return 0;
+	}
+
+	view &= RM_MSAA_VIEW;
+
+	if (view)
+	{
+		*why = view & (0u - view);   /* the lowest bit: one reason is told */
+		return 0;
+	}
+
+	want = (asked < 31.0f) ? (int)asked : 31;
+
+	for (n = want; n >= 2; n--)
+	{
+		if (have & (1u << n))
+		{
+			*why = ((float)n == asked) ? 0 : RM_MSAA_LOWER;
+			return n;
+		}
+	}
+
+	*why = RM_MSAA_ABSENT;
+	return 0;
+}
+
+const char *
+rm_msaa_why(unsigned why)
+{
+	switch (why)
+	{
+		case RM_MSAA_FAILED:
+			return "its pipelines or targets could not be made";
+		case RM_MSAA_TRACED:
+			return "the Ray traced look is on";
+		case RM_MSAA_RETRO:
+			return "the Retro look is on";
+		case RM_MSAA_RT:
+			return "a ray-traced layer is on";
+		case RM_MSAA_GBUFFER:
+			return "the G-buffer is drawn";
+		case RM_MSAA_MOTION:
+			return "a MetalFX scaler or r_rt_motion is on";
+		case RM_MSAA_BLOOM:
+			return "r_bloom is on";
+		case RM_MSAA_HDR:
+			return "r_hdr is on";
+		case RM_MSAA_LOWER:
+			return "the GPU lacks that count";
+		case RM_MSAA_ABSENT:
+			return "the GPU has no such count";
+		default:
+			return NULL;
+	}
+}
+
+int
 rm_targets_rebuild(int have_color, int have_depth, int cw, int ch, int w, int h)
 {
 	return !have_color || !have_depth || (cw != w) || (ch != h);
