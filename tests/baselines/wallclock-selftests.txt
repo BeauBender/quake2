@@ -48,8 +48,11 @@ tests/check-grant.sh waitpid 2 # the C helper, which has to see its child stop
 tests/check-image-decoder-selftest.sh alarm 5 # TASK307: escape.pl's own end, which no supervisor gives it since it leaves the group; the bounds of the reads of (k) and (l) and of (l)'s check; and the plain bound that is mutant (h)
 tests/check-image-decoder-selftest.sh ps 2 # names, not timing, one look each: whether a pid that a stub recorded is still that program
 tests/check-ios.sh date+%s 4
+tests/check-mac-download.sh date+%s 1 # FIX573: the 2 seconds that a stand-in has to end, from the time of its case's status file, so that a green run does not wait for it
 tests/check-mac-download.sh group-kill 1 # an INT, not a KILL: ends the script and its test when a question never comes
+tests/check-mac-download.sh ps 1 # FIX573: the command with the stand-in's number, which names the case's folder or is another program's
 tests/check-mac-download.sh setpgrp 1 # the group that a Terminal gives the script under test
+tests/check-mac-download.sh sleep 2 # FIX573: the pause of that bounded wait, and the life of the stand-in of the case that ends within it
 tests/check-mac-run.sh setpgrp 1 # the group that a Terminal gives the script under test: a second and a third stop go to all of it
 tests/check-macos-app.sh date+%s 2
 tests/check-metalfx-report.sh ps 4

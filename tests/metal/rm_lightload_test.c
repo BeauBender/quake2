@@ -192,6 +192,7 @@ void RM_MD5_Load(model_t *m, const void *file, int filelen) { (void)m; (void)fil
 void RM_MD5_Free(struct rm_md5_s *m) { (void)m; }
 void RM_MD5_Map(void) { }
 void rmb_keep_drop(void) { }
+void RM_Marks_NewMap(void) { }
 void RM_MD5_Register(struct rm_md5_s *m) { (void)m; }
 int rmb_buffer_static(const void *data, size_t size) { (void)data; (void)size; return 1; }
 void rmb_buffer_free(int id) { (void)id; }
