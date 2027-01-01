@@ -44,7 +44,7 @@ HEAD = """/*
  *
  * Made by scripts/md5-models.py: do not edit. The names, sizes and
  * checksums (rm_md5_sum) of the original game's MD2 files and of the
- * re-release's MD5 models that stand for them (docs/runbook/FIX575.md).
+ * re-release's MD5 models that stand for them (FIX575).
  * For rm_md5pure.c alone.
  *
  * =======================================================================
