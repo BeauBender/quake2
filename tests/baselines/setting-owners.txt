@@ -20,6 +20,8 @@ lent src/client/cl_main.c CL_GiveBackCheats Cvar_GiveBack 1 the fixed values of 
 line-reads src/client/cl_main.c CL_Pause_f Cvar_SetValue 2 "paused", by the command pause: the other one of the game's state now, which is no setting and in no file
 nobody src/client/cl_main.c CL_UpdateWindowedMouse Cvar_SetValue 2 known: the engine's state in a saved setting (fault 13 of the record)
 
+nobody src/client/cl_md5import.c CL_MD5AutoBegin Cvar_SetByNobody 2 "r_md5" on, once, where the re-release is, and the mark that it was done; no server's line runs before that
+
 nobody src/client/cl_network.c CL_ConnectionlessPacket Cvar_Set 1 known: "paused" is the engine's state and in no file; written with the plain function
 
 nobody src/client/cl_parse.c CL_ParseFrame Cvar_Set 1 known: "paused" is the engine's state and in no file; written with the plain function
