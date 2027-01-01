@@ -186,6 +186,14 @@ is()
 # says MODE TEXT
 says() { grep -F -e "$2" "$T/$1/said" > /dev/null || { bad "$1 does not say: $2"; grep -E '^(FAIL|[0-9]+ starts)' "$T/$1/said" >&2; }; }
 
+# its FILE: the program whose number the file holds is of the case in that folder.
+# The number alone does not say so, for it may be another program's by now: the
+# command with that number has to name a file in the folder (FIX576)
+its()
+{
+	[ -s "$1" ] && ps -ww -o command= -p "$(cat "$1")" 2> /dev/null | grep -F "${1%/*}/" > /dev/null
+}
+
 for f in good/grunt good/grunt_i window/grunt_i; do
 	d="$T/${f%/*}/game folder/baseq2/players/male"
 	mkdir -p "$d" && : > "$d/${f#*/}.pcx" || exit 1
@@ -275,16 +283,24 @@ says noid "that is no app"
 mkdir "$T/hang" && mkfifo "$T/hang/never" "$T/hang/hangs" || exit 1
 go hang &
 if read -r -t 60 _ <> "$T/hang/hangs"; then
-	kill -TERM "$(cat "$T/hang/script")"
+	its "$T/hang/pid" || bad "hang: the stand-in is not known"
+	echo $$ > "$T/hang/foreign" # this check
+	! its "$T/hang/foreign" || bad "hang: another program is taken for the stand-in"
+	! its "$T/hang/script" || kill -TERM "$(cat "$T/hang/script")"
 	wait
 	is hang 130
 	says hang Stopped.
 	says hang "  R_FindImage: can't load pics/hang.pcx   (first in maps, 1 times)"
 	says hang "$early"
-	! kill -0 "$(cat "$T/hang/pid")" 2> /dev/null || bad "hang: the game still runs"
+	n=0
+	while its "$T/hang/pid" && [ "$n" -lt 20 ]; do
+		n=$((n + 1))
+		sleep 0.1 # 2 seconds in all: a process that was ended can still be listed
+	done
+	[ "$n" -lt 20 ] || bad "hang: the game still runs"
 else
 	bad "hang: the game was not started in 60 seconds"
-	kill -TERM "$(cat "$T/hang/script")"
+	! its "$T/hang/script" || kill -TERM "$(cat "$T/hang/script")"
 	wait
 fi
 

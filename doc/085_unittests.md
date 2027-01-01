@@ -279,7 +279,9 @@ by a signal (its output is printed; a sanitizer report is in it on a bare
 `make ASAN=1 UBSAN=1 test`, and in a log file under
 `tests/check-unit-sanitizers.sh`, which prints it). A child ends where it
 fails: a `T_REQUIRE` or a `Com_Error(ERR_DROP)` that nothing in it catches
-never goes back into the runner (FIX468). `t_pin(name, text)` compares against a pin.
+never goes back into the runner (FIX468). `t_alone()` runs the calling test in
+a new process of the runner, for a state that no test before it may have
+touched, as "no map loaded yet" (FIX576). `t_pin(name, text)` compares against a pin.
 A new `test_*.c` file is picked up by the Makefile automatically.
 `tests/unit/level_server.c` is a server for one client of `tests/unit/test_download_dirs.c`: the real functions of `sv_user.c` and `sv_send.c` and a real netchan over the loopback, with a level and two files of its own (FIX267).
 `tests/unit/test_savegame.c` (FIX1, FIX450, FIX472, FIX488, FIX554) loads the game module that ships, as the

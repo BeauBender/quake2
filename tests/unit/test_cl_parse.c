@@ -901,3 +901,63 @@ TEST(cl_sound_refused_entity_reads_whole_packet)
 	T_CHECK(strstr(t_console(), "fix283refused") == NULL);
 	T_CHECK(strcmp(cl.layout, "after") == 0);
 }
+
+/*
+ * A server can make the client active without a map: its frame names none, so
+ * CL_ParseFrame loads none. What is solid in that frame is then asked for a
+ * box hull, which only a map sets up (FIX576). With no map since the program
+ * started, and after one that was refused, the player moves as in an empty
+ * world.
+ */
+TEST(cl_solid_entity_without_a_map_is_predicted)
+{
+	entity_state_t none, box;
+	unsigned checksum;
+
+	if (!t_alone())
+	{
+		T_EXPECT_DROP(CM_LoadMap("maps/t_missing.bsp", true, &checksum));
+	}
+
+	reset_client();
+	memset(&none, 0, sizeof(none));
+	memset(&box, 0, sizeof(box));
+	box.number = 2; /* the player is 1 */
+	box.solid = 2 | (3 << 5) | (8 << 10); /* -16 -16 -24 to 16 16 32 */
+	box.origin[0] = 120;
+
+	SZ_Init(&net_message, msgbuf, sizeof(msgbuf));
+	MSG_WriteByte(&net_message, svc_frame);
+	MSG_WriteLong(&net_message, 1);
+	MSG_WriteLong(&net_message, -1);
+	MSG_WriteByte(&net_message, 0);
+	MSG_WriteByte(&net_message, 0);
+	MSG_WriteByte(&net_message, svc_playerinfo);
+	MSG_WriteShort(&net_message, PS_M_ORIGIN);
+	MSG_WriteShort(&net_message, 100 * 8);
+	MSG_WriteShort(&net_message, 0);
+	MSG_WriteShort(&net_message, 0);
+	MSG_WriteLong(&net_message, 0);
+	MSG_WriteByte(&net_message, svc_packetentities);
+	MSG_WriteDeltaEntity(&none, &box, &net_message, true, true);
+	MSG_WriteShort(&net_message, 0);
+	MSG_BeginReading(&net_message);
+	CL_ParseServerMessage();
+
+	T_EQ_INT(cls.state, ca_active);
+	T_EQ_INT(cl.frame.num_entities, 1);
+	T_EQ_INT(cl_parse_entities[cl.frame.parse_entities & (MAX_PARSE_ENTITIES - 1)].solid, box.solid);
+
+	cl_predict->value = 1;
+	cl_paused->value = 0;
+	cls.netchan.incoming_acknowledged = 11;
+	cls.netchan.outgoing_sequence = 12;
+	cl.cmds[12].msec = 100;
+	cl.cmds[12].forwardmove = 400;
+	CL_PredictMovement();
+
+	/* PM_Accelerate: 30 units a second, for a tenth of one */
+	T_EQ_FLT(cl.predicted_origin[0], 103);
+	T_EQ_FLT(cl.predicted_origin[1], 0);
+	T_EQ_FLT(cl.predicted_origin[2], 0);
+}

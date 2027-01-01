@@ -492,6 +492,39 @@ t_expect_exit(void (*fn)(void *), void *arg, char *out, size_t outlen)
 	return WEXITSTATUS(status);
 }
 
+static const char *t_program; /* argv[0] */
+
+static void
+t_exec_current(void *arg)
+{
+	(void)arg;
+	setenv("YQ2TEST_ALONE", t_current->name, 1);
+	execl(t_program, t_program, t_current->name, (char *)NULL);
+	t_fail(__FILE__, __LINE__, "%s: %s", t_program, strerror(errno));
+}
+
+qboolean
+t_alone(void)
+{
+	static char out[8192];
+	const char *name = getenv("YQ2TEST_ALONE");
+	int status;
+
+	if (name && !strcmp(name, t_current->name))
+	{
+		return true;
+	}
+
+	status = t_expect_exit(t_exec_current, NULL, out, sizeof(out));
+
+	if (status != 0)
+	{
+		t_fail(__FILE__, __LINE__, "alone in a new process: status %d; its output:\n%s", status, out);
+	}
+
+	return false;
+}
+
 /* ---- pins ---- */
 
 #define T_PIN_END "# ---\n"
@@ -810,6 +843,8 @@ main(int argc, char **argv)
 	int list_only = 0;
 	int filtered = 0;
 	const char *tmpbase;
+
+	t_program = argv[0];
 
 	for (i = 1; i < argc; i++)
 	{
