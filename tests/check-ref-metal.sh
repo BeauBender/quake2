@@ -6378,28 +6378,56 @@ hl_probe() { # <a directory searched first, or empty> <exe>: the probe built and
 		return 99
 	fi
 	hl_rc=0
-	ASAN_OPTIONS=symbolize=0:abort_on_error=0 "$2" "$hl_lib" "${tmp:?}/hl/off/ref_metal.metallib" > "${tmp:?}/probe.out" 2>&1 || hl_rc=$?
+	hl_drawn "$2" ${hl_alone:+-counts} || hl_rc=$?
 	return "$hl_rc"
 }
+hl_drawn() { # <exe> [-counts]: the built probe run
+	ASAN_OPTIONS=symbolize=0:abort_on_error=0 "$@" "$hl_lib" "${tmp:?}/hl/off/ref_metal.metallib" "$hl_clib" > "${tmp:?}/probe.out" 2>&1
+}
+hl_alone="" hl_clib=${tmp:?}/hl/count/ref_metal.metallib
 hl_lib=${tmp:?}/tree/release/ref_metal.metallib
 hl_link() { # <dir> <shader>...: <dir>/ref_metal.metallib, the built library with these shaders of <dir> in place of its own
 	hl_d=$1 hl_not=""
 	shift
 	for hl_u in "$@"; do
-		xcrun -sdk macosx metal "$mtl_math" -c -I"$rm_dir" "$hl_d/$hl_u.metal" -o "$hl_d/$hl_u.air" || return 1
+		[ -f "$hl_d/$hl_u.air" ] || xcrun -sdk macosx metal "$mtl_math" -c -I"$rm_dir" "$hl_d/$hl_u.metal" -o "$hl_d/$hl_u.air" || return 1
 		hl_not="$hl_not ! -name $hl_u.air"
 	done
 	# shellcheck disable=SC2046,SC2086 # word lists; the scratch paths hold no blank
 	xcrun -sdk macosx metallib $(find "${tmp:?}/tree/build/release/ref_metal" -name '*.air' $hl_not) "$hl_d"/*.air -o "$hl_d/ref_metal.metallib"
 }
-hl_off() { # the library without the tiles' skips: no history is left, no tile is idle and none is "the same"
+hl_off() { # the library without the tiles' skips: no history is left, no tile is idle and none is "the same"; and every pixel walks all lights
 	mkdir -p "${tmp:?}/hl/off"
-	cp -R "$rm_dir/common" "$rm_dir/rm_rtsun.metal" "$rm_dir/rm_rtdenoise.metal" "${tmp:?}/hl/off/"
+	cp -R "$rm_dir/common" "$rm_dir/rm_rtsun.metal" "$rm_dir/rm_rtdenoise.metal" "$rm_dir/rm_rtdir.metal" "${tmp:?}/hl/off/"
 	hl_h=common/mtl_rtd_math.h
 	[ "$(fn_sub "$rm_dir/$hl_h" mtl_rtd_tile_leave 'return (ok != 0u)' 'return (ok != ok)' "${tmp:?}/hl/off1.h")" = 1 ] &&
 		[ "$(fn_sub "${tmp:?}/hl/off1.h" mtl_rtd_tile_idle 'return (own & MTL_RTD_TILE_WORK) == 0u;' 'return own != own;' "${tmp:?}/hl/off2.h")" = 1 ] &&
 		[ "$(fn_sub "${tmp:?}/hl/off2.h" mtl_rtd_tile_same 'return ' 'return (u != u) && ' "${tmp:?}/hl/off/$hl_h")" = 1 ] &&
-		hl_link "${tmp:?}/hl/off" rm_rtsun rm_rtdenoise
+		[ "$(fn_sub "$rm_dir/common/mtl_rtdir_math.h" mtl_rtdir_grid_index 'if ((ix >= nx)' 'if ((ix == ix) || (ix >= nx)' "${tmp:?}/hl/off/common/mtl_rtdir_math.h")" = 1 ] &&
+		hl_link "${tmp:?}/hl/off" rm_rtsun rm_rtdenoise rm_rtdir
+}
+# TASK435: the library whose kernels also count what the shipped ones do not, in counters that are bound already: the
+# sun's accumulation the histories it writes (5), its denoiser the pixels whose history it reads (2) and those it
+# filters (1), and the direct light each light it reads in place of those in range
+hl_count() { # <dir> [<file> <function> <from> <to>]: the three sources with their counts in <dir>, the last with one mutant before them
+	mkdir -p "$1"
+	for hl_u in rm_rtsun rm_rtdenoise rm_rtdir; do cp "$rm_dir/$hl_u.metal" "$1/$hl_u.metal" || return 1; done
+	if [ $# = 5 ]; then
+		[ "$(fn_sub "$rm_dir/$2.metal" "$3" "$4" "$5" "$1/$2.metal")" = 1 ] || { echo "the target is not there once: $4"; return 1; }
+	fi
+	hl_add='atomic_fetch_add_explicit(&counts'
+	while IFS='~' read -r hl_u hl_fn hl_from hl_to; do
+		mv "$1/$hl_u.metal" "$1/was"
+		[ "$(fn_sub "$1/was" "$hl_fn" "$hl_from" "$hl_to" "$1/$hl_u.metal")" = 1 ] || { echo "no place for a count in $hl_fn: $hl_from"; return 1; }
+	done <<EOF
+rm_rtsun~rm_rtsun_temporal~rm_rtsun_px_count(s.cls, simd_is_first(), counts);~if (!left) { $hl_add[5], 1u, memory_order_relaxed); }
+rm_rtdenoise~rm_rtsun_denoise~device const uint *tiles [[buffer(11)]],~device const uint *tiles [[buffer(11)]], device atomic_uint *counts [[buffer(6)]],
+rm_rtdenoise~rm_rtsun_denoise~const float4 hc = hist.read(px);~const float4 hc = hist.read(px); $hl_add[2], 1u, memory_order_relaxed);
+rm_rtdenoise~rm_rtsun_denoise~const uint m = (uint)hc.z;~const uint m = (uint)hc.z; $hl_add[1], 1u, memory_order_relaxed);
+rm_rtdir~rm_rtdir_direct~t.inrange++;~
+rm_rtdir~rm_rtdir_direct~const rm_rtdir_light l = lights[i];~const rm_rtdir_light l = lights[i]; t.inrange++;
+EOF
+	hl_link "$1" rm_rtsun rm_rtdenoise rm_rtdir
 }
 cat > "${tmp:?}/hl/sites" <<'EOF'
 rmb_rtsun.m~rmb_rtsun_prepare~d.pixelFormat = lf;~d.pixelFormat = MTLPixelFormatRGBA16Unorm;
@@ -6457,6 +6485,7 @@ if [ ! -s "${tmp:?}/tree/release/ref_metal.metallib" ]; then
 	hl_note "skipped: no ref_metal.metallib (${skip:-the build failed})"
 else
 	hl_off > "${tmp:?}/metal.out" 2>&1 || { cat "${tmp:?}/metal.out"; bad "the library without the tiles' skips is not built (TASK420)"; }
+	hl_count "${tmp:?}/hl/count" > "${tmp:?}/metal.out" 2>&1 || { cat "${tmp:?}/metal.out"; bad "the library that counts is not built (TASK435)"; }
 	rc=0
 	hl_probe "" "${tmp:?}/rmb_light_probe" || rc=$?
 	if [ "$rc" = 99 ]; then
