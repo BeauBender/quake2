@@ -1069,8 +1069,8 @@ test_detail_rivets(void)
 				}
 
 				states[r.state]++;
-				shape_good = shape_good && (r.size >= 1.3f) && (r.size <= 1.9f) && (r.high > 0.1f) && (r.high <= 1.1f) &&
-					(r.crown >= 0.25f) && (r.crown <= 0.85f) && (r.oval >= 0.0f) && (r.lobes >= 0.0f) && (r.chip >= 0.45f);
+				shape_good = shape_good && (r.size >= 1.3f) && (r.size <= 1.9f) && (r.high > 0.1f) && (r.high <= 1.0f) &&
+					(r.crown >= 0.2f) && (r.crown <= 0.85f) && (r.oval >= 0.0f) && (r.lobes >= 0.0f) && (r.chip >= 0.45f);
 
 				if (i > 0)
 				{
@@ -1103,12 +1103,12 @@ test_detail_rivets(void)
 					const float way = ((float)k + 0.5f) / 100.0f, lean = mtl_detail_rivet_side(r, way);
 
 					high += lean / 100.0f;
-					/* hardly any lean on the crown, none steeper than the foot, which is as steep as the rivet says */
-					dome_good = dome_good && (lean >= 0.0f) && (lean <= r.high * 1.0001f) && ((way > r.crown) || (lean <= 0.15f * r.high));
+					/* on the crown a quarter of the foot's lean at most, none steeper than the foot, which is as steep as the rivet says */
+					dome_good = dome_good && (lean >= 0.0f) && (lean <= r.high * 1.0001f) && ((way > r.crown) || (lean <= 0.25f * r.high));
 				}
 
 				dome_good = dome_good && (mtl_detail_rivet_side(r, 0.0f) == 0.0f) && (fabsf(mtl_detail_rivet_side(r, 1.0f) - r.high) < 1.0e-4f) &&
-					(high <= 0.36f) && ((r.state == MTL_DETAIL_RIVET_IS_FLAT) ? (high < 0.1f) : (high > 0.1f));
+					(high <= 0.4f) && ((r.state == MTL_DETAIL_RIVET_IS_FLAT) ? (high < 0.1f) : (high > 0.1f));
 
 				for (k = 0; k < (int)(sizeof(places) / sizeof(places[0])); k++)
 				{

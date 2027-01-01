@@ -142,86 +142,163 @@ mtl_detail_rust(float f, float share, float wide)
 	return mtl_detail_step(0.5f + share - wide, 0.5f + share + wide, f);
 }
 
-/* TASK429 (red): TASK432's part of a ball under the names the test asks for */
-#define MTL_DETAIL_RIVET_GONE 0.04f
-#define MTL_DETAIL_RIVET_FLAT 0.09f
-#define MTL_DETAIL_RIVET_RUSTY 0.30f
-#define MTL_DETAIL_RIVET_WORN 0.50f
-#define MTL_DETAIL_RIVET_IS_GONE 0
-#define MTL_DETAIL_RIVET_IS_FLAT 1
-#define MTL_DETAIL_RIVET_IS_RUSTY 2
-#define MTL_DETAIL_RIVET_IS_WORN 3
-#define MTL_DETAIL_RIVET_IS_FORGED 4
-#define MTL_DETAIL_RIVET_OUT 0.14f
-#define MTL_DETAIL_RIVET_STEEP 2.5f
-
-typedef struct
-{
-	int state;
-	float size, high, crown, oval, lobes, turn, turn3, chip, chip_turn, lean_x, lean_y;
-} mtl_detail_rivet_t;
-
-typedef struct
-{
-	float in, way, sx, sy, crown, cut;
-} mtl_detail_head_t;
-
+/*
+ * TASK429: a rivet's head, forged by hand and worn since. Each rivet has its
+ * own number, from its panel's and its place in the row, and all that is its
+ * own comes from that: so it stays as it is on a wall and on a door.
+ */
 static inline unsigned
 mtl_detail_rivet_own(unsigned panel, int i)
 {
 	return mtl_detail_hash(panel ^ ((unsigned)i * 0x27d4eb2du + 77u));
 }
 
+/* its state, by the first of its numbers, 0 to 1: each share ends at its line */
+#define MTL_DETAIL_RIVET_GONE 0.04f     /* gone: the hole is left */
+#define MTL_DETAIL_RIVET_FLAT 0.09f     /* worn flat: a low stub */
+#define MTL_DETAIL_RIVET_RUSTY 0.30f    /* rusted over */
+#define MTL_DETAIL_RIVET_WORN 0.50f     /* rubbed bright; the others are as they were forged */
+
+#define MTL_DETAIL_RIVET_IS_GONE 0
+#define MTL_DETAIL_RIVET_IS_FLAT 1
+#define MTL_DETAIL_RIVET_IS_RUSTY 2
+#define MTL_DETAIL_RIVET_IS_WORN 3
+#define MTL_DETAIL_RIVET_IS_FORGED 4
+
 static inline int
 mtl_detail_rivet_state(unsigned own)
 {
 	const float s = mtl_detail_rand(own, 0);
 
-	return (s < 0.04f) ? 0 : (s < 0.28f) ? 2 : (s < 0.48f) ? 3 : 4;
+	return (s < MTL_DETAIL_RIVET_GONE) ? MTL_DETAIL_RIVET_IS_GONE : (s < MTL_DETAIL_RIVET_FLAT) ? MTL_DETAIL_RIVET_IS_FLAT :
+		(s < MTL_DETAIL_RIVET_RUSTY) ? MTL_DETAIL_RIVET_IS_RUSTY : (s < MTL_DETAIL_RIVET_WORN) ? MTL_DETAIL_RIVET_IS_WORN :
+		MTL_DETAIL_RIVET_IS_FORGED;
 }
+
+#define MTL_DETAIL_RIVET_OUT 0.1f      /* the outline is no further than this from the circle, of the radius */
+#define MTL_DETAIL_RIVET_STEEP 2.5f    /* and no lean of a head is more than this along x or y */
+#define MTL_DETAIL_RIVET_MARKS 3       /* the hammer's marks on one */
+
+typedef struct
+{
+	int state;
+	float size;               /* its radius in units: 1.6, and 0.86 to 1.16 of that */
+	float high;               /* the lean of its side at the foot, where it is steepest */
+	float crown;              /* where the flat crown ends, of the way from the middle to the outline */
+	float oval, lobes;        /* how far the outline leaves the circle, of the radius: twice round, and three times */
+	float turn, turn3;        /* and where: an angle each */
+	float chip, chip_turn;    /* a piece broken off: how far from the middle the break is, of the radius (4: none), and on which side */
+	float lean_x, lean_y;     /* driven askew: the lean of the whole head */
+} mtl_detail_rivet_t;
 
 static inline mtl_detail_rivet_t
 mtl_detail_rivet(unsigned own)
 {
 	mtl_detail_rivet_t r;
+	int flat;
 
 	r.state = mtl_detail_rivet_state(own);
-	r.size = 1.44f + 0.352f * mtl_detail_rand(own, 4);
-	r.high = 0.55f + 0.4f * mtl_detail_rand(own, 5);
-	r.crown = 0.3f;
-	r.oval = r.lobes = r.turn = r.turn3 = r.chip_turn = 0.0f;
-	r.chip = 4.0f;
-	r.lean_x = 0.3f * (mtl_detail_rand(own, 6) - 0.5f);
-	r.lean_y = 0.3f * (mtl_detail_rand(own, 7) - 0.5f);
+	flat = r.state == MTL_DETAIL_RIVET_IS_FLAT;
+	r.size = 1.38f + 0.48f * mtl_detail_rand(own, 4);
+	r.high = flat ? 0.2f + 0.14f * mtl_detail_rand(own, 5) : 0.6f + 0.35f * mtl_detail_rand(own, 5);
+	r.crown = flat ? 0.7f + 0.12f * mtl_detail_rand(own, 10) : 0.22f + 0.26f * mtl_detail_rand(own, 10);
+	r.oval = 0.025f + 0.04f * mtl_detail_rand(own, 11);
+	r.lobes = 0.034f * mtl_detail_rand(own, 12);
+	r.turn = 6.2831853f * mtl_detail_rand(own, 13);
+	r.turn3 = 6.2831853f * mtl_detail_rand(own, 14);
+	r.chip = (!flat && (mtl_detail_rand(own, 15) < 0.13f)) ? 0.5f + 0.3f * mtl_detail_rand(own, 16) : 4.0f;
+	r.chip_turn = 6.2831853f * mtl_detail_rand(own, 17);
+	r.lean_x = 0.36f * mtl_detail_rand(own, 6) - 0.18f;
+	r.lean_y = 0.36f * mtl_detail_rand(own, 7) - 0.18f;
 	return r;
 }
 
+/* the outline's distance from the middle towards ux, uy (a unit), of the radius */
 static inline float
 mtl_detail_rivet_edge(mtl_detail_rivet_t r, float ux, float uy)
 {
-	return 1.0f + 0.0f * (r.oval + ux + uy);
+	const float a = ux * MTL_SIN(r.turn + 1.5707963f) + uy * MTL_SIN(r.turn);
+	const float b = ux * MTL_SIN(r.turn3 + 1.5707963f) + uy * MTL_SIN(r.turn3);
+
+	return 1.0f + r.oval * (2.0f * a * a - 1.0f) + r.lobes * (4.0f * b * b - 3.0f) * b;
 }
 
+/*
+ * The lean of the head's side, outward, at way (0 its middle, 1 its
+ * outline): a fifth of the foot's over the crown, then a shoulder that is
+ * steepest at the foot. Summed over the way it is the head's height, of the
+ * radius: two fifths at most, where TASK432's part of a ball had over a half.
+ */
 static inline float
 mtl_detail_rivet_side(mtl_detail_rivet_t r, float way)
 {
-	const float left = 1.35f - way * way;
+	const float t = mtl_clamp01((way - r.crown) / (1.0f - r.crown));
 
-	return way * r.high / MTL_SQRT((left > 0.35f) ? left : 0.35f);
+	return r.high * (0.2f * mtl_clamp01(way / r.crown) + 0.8f * t * t);
 }
 
+typedef struct
+{
+	float in;        /* how much of the place is the head: 1 on it, 0 off it */
+	float way;       /* how far out the place is: 0 its middle, 1 its edge, more beyond */
+	float sx, sy;    /* the head's lean there, outward along x and y */
+	float crown;     /* how much of the place is the crown */
+	float cut;       /* and how much the break of a chipped one */
+} mtl_detail_head_t;
+
+/*
+ * The head at x, y from its middle, in radii. soft: half the width over
+ * which its edge goes from on to off. A place far off, or one that is no
+ * number, is off the head.
+ */
 static inline mtl_detail_head_t
 mtl_detail_rivet_head(mtl_detail_rivet_t r, unsigned own, float x, float y, float soft)
 {
-	const float d = MTL_SQRT(x * x + y * y), m = mtl_detail_rivet_side(r, d) / d;
+	const float e = (soft > 0.02f) ? ((soft < 0.5f) ? soft : 0.5f) : 0.02f;
+	const float d2 = x * x + y * y;
+	const float marks = (r.state == MTL_DETAIL_RIVET_IS_FLAT) ? 0.35f : 1.0f;
 	mtl_detail_head_t h;
+	float d, k, ux, uy, bx, by, rad, over, m;
+	int i;
 
-	(void)own;
-	h.in = 1.0f - mtl_detail_step(1.0f - soft, 1.0f + soft, d);
-	h.way = d;
-	h.sx = x * m + r.lean_x;
-	h.sy = y * m + r.lean_y;
-	h.crown = h.cut = 0.0f;
+	h.in = h.sx = h.sy = h.crown = h.cut = 0.0f;
+	h.way = 8.0f;
+
+	if (!(d2 < 64.0f))
+	{
+		return h;
+	}
+
+	d = MTL_SQRT(d2);
+	k = (d > 1.0e-6f) ? 1.0f / d : 0.0f;
+	ux = (d > 1.0e-6f) ? x * k : 1.0f;
+	uy = y * k;
+	rad = d / mtl_detail_rivet_edge(r, ux, uy);
+	/* the break is a straight line: beyond it (over above 0) the piece is gone */
+	bx = MTL_SIN(r.chip_turn + 1.5707963f);
+	by = MTL_SIN(r.chip_turn);
+	over = x * bx + y * by - r.chip;
+	h.way = (rad > 1.0f + over) ? rad : 1.0f + over;
+	h.in = 1.0f - mtl_detail_step(1.0f - e, 1.0f + e, h.way);
+	h.crown = 1.0f - mtl_detail_step(0.6f * r.crown, r.crown + 0.3f * (1.0f - r.crown), rad);
+	h.cut = mtl_detail_step(-0.22f, -0.05f, over);
+	m = mtl_detail_rivet_side(r, rad);
+	/* the dome, and at the break a steep face that looks the way the piece went */
+	h.sx = ux * m + h.cut * (1.4f * bx - ux * m) + r.lean_x;
+	h.sy = uy * m + h.cut * (1.4f * by - uy * m) + r.lean_y;
+
+	/* the hammer's marks: shallow flats, each leaning its own way */
+	for (i = 0; i < MTL_DETAIL_RIVET_MARKS; i++)
+	{
+		const float mx = x + 0.45f - 0.9f * mtl_detail_rand(own, 20u + (unsigned)i);
+		const float my = y + 0.45f - 0.9f * mtl_detail_rand(own, 23u + (unsigned)i);
+		const float w = 0.3f + 0.3f * mtl_detail_rand(own, 26u + (unsigned)i);
+		const float f = marks * (1.0f - mtl_detail_step(0.55f * w, w, MTL_SQRT(mx * mx + my * my)));
+
+		h.sx += f * (0.56f * mtl_detail_rand(own, 29u + (unsigned)i) - 0.28f);
+		h.sy += f * (0.56f * mtl_detail_rand(own, 32u + (unsigned)i) - 0.28f);
+	}
+
 	return h;
 }
 
