@@ -9,7 +9,8 @@ Card: TASK419 (#1793). Code: `mtl_rtdir_weight`, `mtl_rtdir_top` and the walk's 
 
 Under `r_presentation 3` a pixel ranks the lights that reach it, at most 32, and walks them strongest first with one
 shadow ray each until 16 reached it. Counted by a kernel that walks to the bounds and notes where the rule would have
-ended, over demo1 (686 frames) and demo2 (615 frames) at 5120x2880 with `r_metalfx_scale 0.5`, world pixels alone:
+ended, over demo1 (686 frames) and demo2 (615 frames) at 5120x2880 with `r_metalfx_scale 0.5`, world pixels alone. The counting
+build is made from d05959044, this card before the merges of TASK420 and main, with safe math:
 
 | | demo1: mean | median | 95 % of the pixels | demo2: mean | median | 95 % |
 |---|---|---|---|---|---|---|
@@ -72,23 +73,31 @@ thousand, so it was left out.
 
 ## Speed
 
-**Not measured for this version.** The fade sends 10.9 rays a pixel in demo1 where the first version sent 7.2, so
-it is slower than that one. In the table above 9.9 rays went with 29.7 frames a second, so the card's line of 32 is
-probably missed and 30 is in doubt; the measurement decides. The figures there are, all
-of 12-31, for the first version:
+Medians of three quiet runs each, *Ray traced* at 5120x2880 with `r_metalfx_scale 0.5`, full screen on the M6 on 2026-12-31, stored with
+`bench.sh baseline put`:
 
-| 5120x2880, `r_metalfx_scale 0.5`, frames a second | before | first version |
+| | before: TASK420, 5cf9c547c | with this card, 642fca805 |
 |---|---|---|
-| demo1, three quiet runs of `bench.sh baseline put` | 25.9 (25.8 to 26.0), 5703d1e60 | 32.8 (each run), 38f9da5e1 |
-| demo2 (the level `waste2`), two quiet runs | not measured | 19.4 and 19.5, f1e124f28 |
+| demo1 | 26.0 frames a second | 27.3 |
+| demo2 (the level `waste2`) | 15.8 | 15.9 |
 
-All three commits are measuring merges with relaxed shader math (FIX571); a build of this branch alone uses safe math.
-f1e124f28 also holds other changes of that night. **So 30 frames a second at half of the width is a claim for demo1
-alone; demo2 misses it by far**, and TASK421 (#1795) follows that. The new measurement is one script,
-`time-rework.sh` in the card's folder of artifacts: this branch and its parent, each as it is and with FIX571, on both
-demos.
+**The card asked for 32 in demo1, and this misses it.** The first version of the rule reached 32.8 there with 7.2 rays a pixel, but a
+light that fell slowly through the hard limit drew a line on the wall. The fade that repairs it sends 10.9. Ray traced at half of the width holds 30
+frames a second in neither demo; TASK421 (#1795) takes that up.
 
 ## The picture
+
+**As it is built now**, with relaxed shader math (FIX571) on both sides, f5b4808b5 against TASK420 at e921ef356, `PINS_SEED=7`:
+
+- the 19 `rtprimary-*` scenarios, 23 frames each, are within 0.02 and 0.005: the largest mean difference of a frame is 0.0026
+  (`rtprimary-direct`), the largest share of pixels more than 8 steps off 0.0075 % (`rtprimary-weapon`); `-bounce`, `-sky`, `-sun`,
+  `-vis` and `-noshadow` are the same to the byte;
+- 23 frames of the preset at 5120x2880: the largest mean difference of a frame is 0.0006, the largest share of pixels more than 8 steps
+  off 0.0004 %, the largest single pixel 28 steps;
+- from each frame to the next over demo1, 688 pairs at 1280x720: mean 0.038935 before and 0.038873 now, the stillest tenth 0.002395
+  and 0.002390.
+
+The records below are older, with safe math on both sides, from before FIX571.
 
 The build before is TASK414's; its pictures are the same to the byte as those of its reworked head and of main.
 

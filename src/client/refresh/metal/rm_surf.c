@@ -68,6 +68,7 @@ static msurface_t *r_alpha_surfaces;
 
 /* TASK425: the walk's surfaces that give light, for the bloom, whether the sky is among them, and whether brush entities draw only theirs */
 static msurface_t *r_glow_surfaces;
+static msurface_t *r_cover_surfaces;   /* r_alpha_surfaces as R_DrawAlphaSurfaces drew it */
 static int r_glow_sky, r_glow_only;
 
 /* gl1's gl_lms.lightmap_surfaces: the lit surfaces of this frame, per slice */
@@ -78,7 +79,7 @@ RM_WorldSkipsClear(void)
 {
 	skip_sky = skip_warp = skip_trans = skip_flow = 0;
 	r_alpha_surfaces = NULL;
-	r_glow_surfaces = NULL;
+	r_glow_surfaces = r_cover_surfaces = NULL;
 	r_glow_sky = 0;
 }
 
@@ -628,6 +629,7 @@ R_DrawAlphaSurfaces(const rm_view_t *view)
 	}
 
 	RM_DynFlush();
+	r_cover_surfaces = r_alpha_surfaces;
 	r_alpha_surfaces = NULL;
 }
 
@@ -842,8 +844,12 @@ R_DrawInlineBModel(const entity_t *currententity, const model_t *currentmodel, c
 			continue;
 		}
 
-		/* TASK425: the bloom draws the model once more, for what gives light on it */
-		if (r_glow_only && !mtl_glow_surface(psurf->texinfo->flags))
+		/*
+		 * TASK425: the bloom draws the model once more, for what gives light on it, or all of a translucent one; its
+		 * translucent surfaces are in the chain that R_GlowAlphaSurfaces draws
+		 */
+		if (r_glow_only && ((psurf->texinfo->flags & (SURF_TRANS33 | SURF_TRANS66)) ||
+			(!(currententity->flags & RF_TRANSLUCENT) && !mtl_glow_surface(psurf->texinfo->flags))))
 		{
 			continue;
 		}
@@ -983,6 +989,16 @@ void
 R_GlowBrushes(int on)
 {
 	r_glow_only = on;
+}
+
+void
+R_GlowAlphaSurfaces(const rm_view_t *view)
+{
+	const unsigned long skips = skip_trans;   /* the view's own: metal_stats counts each surface once */
+
+	r_alpha_surfaces = r_cover_surfaces;
+	R_DrawAlphaSurfaces(view);
+	skip_trans = skips;
 }
 
 void

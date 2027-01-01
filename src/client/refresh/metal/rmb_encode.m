@@ -877,14 +877,18 @@ static int bloom_said;
 
 /*
  * The picture of what gives light in the view (rmb_glow_begin), at the size
- * the view is drawn at and in the frame's format; its view's rectangle and
- * jitter; whether it was drawn since the last bloom; and while the stock
- * path draws it, the frame's target, whose place it has.
+ * the view is drawn at and in the frame's format, and the copy of the view's
+ * depth it is drawn against, from before anything translucent
+ * (rmb_glow_keep); its view's rectangle and jitter; whether the depth was
+ * kept and the picture drawn since the last one; whether its draws are
+ * covers; what is taken off the ring for the 2D layer; and while the stock
+ * path draws it, the frame's target and depth, whose place the two have.
  */
-static id<MTLTexture> glow_tex, glow_frame;
+static id<MTLTexture> glow_tex, glow_depth, glow_frame, glow_frame_depth;
 static rm_viewport_t glow_vp;
 static float glow_jitter[2];
-static int glow_on, glow_drawn;
+static int glow_on, glow_kept, glow_drawn, glow_cover;
+static size_t glow_ring;
 
 static void
 rmb_bloom_release(void)
@@ -898,7 +902,8 @@ rmb_bloom_release(void)
 
 	rmb_set_texture(&bloom_read, nil);
 	rmb_set_texture(&glow_tex, nil);
-	glow_drawn = 0;
+	rmb_set_texture(&glow_depth, nil);
+	glow_kept = glow_drawn = 0;
 	bloom_said = 0;
 }
 
@@ -907,7 +912,7 @@ rmb_bloom_drop(void)
 {
 	const int said = bloom_said;
 
-	if (glow_tex)
+	if (glow_tex || glow_depth)
 	{
 		rmb_bloom_release();
 		bloom_said = said;   /* a server can switch the bloom every frame: still one line */
@@ -915,25 +920,62 @@ rmb_bloom_drop(void)
 }
 
 int
+rmb_glow_keep(void)
+{
+	const id<MTLTexture> from = rmb_gbuf_pass_kind() ? rmb_gbuf_depth() : depth;
+
+	glow_kept = 0;
+
+	/* inside the view's pass alone */
+	if (glow_on || !frame_open || frame_skipped || !frame_cmd || !frame_enc || !frame_depth || !from)
+	{
+		return 0;
+	}
+
+	@autoreleasepool
+	{
+		id<MTLBlitCommandEncoder> blit;
+
+		if (!glow_depth || (glow_depth.width != from.width) || (glow_depth.height != from.height) ||
+			(glow_depth.pixelFormat != from.pixelFormat))
+		{
+			rmb_set_texture(&glow_depth, rmb_new_target(from.pixelFormat, (int)from.width, (int)from.height,
+					MTLTextureUsageRenderTarget));
+		}
+
+		if (!glow_depth)
+		{
+			return 0;
+		}
+
+		/* the view's pass is closed for the copy and opened again with all that it had, as a split does it */
+		rmb_end_encoder_keep(1);
+		blit = [frame_cmd blitCommandEncoder];
+		[blit copyFromTexture:from toTexture:glow_depth];
+		[blit endEncoding];
+		glow_kept = rmb_pass(NULL, 2) && (blit != nil);
+	}
+
+	return glow_kept;
+}
+
+int
 rmb_glow_begin(const rm_viewport_t *vp, const float *jitter)
 {
 	static const float black[4] = { 0, 0, 0, 0 };
-	const int gb = rmb_gbuf_pass_kind();
+	const int gb = rmb_gbuf_pass_kind(), kept = glow_kept;
 	const MTLPixelFormat fmt = (MTLPixelFormat)rm_hdr_format(rmb_hdr_on());
-	int w = 0, h = 0, ok;
+	int w, h, ok;
 
-	glow_drawn = 0;
+	glow_kept = glow_drawn = 0;   /* each view's depth is for its own sources */
 
-	/* inside the view's pass alone, whose depth is what the sources are drawn against */
-	if (glow_on || !frame_open || frame_skipped || !frame_cmd || !frame_enc || !frame_depth || !color)
+	if (glow_on || !kept || !glow_depth || !frame_open || frame_skipped || !frame_cmd || !frame_enc || !frame_depth || !color)
 	{
 		return 0;
 	}
 
-	if (gb ? !rmb_gbuf_size(&w, &h) : ((w = (int)color.width) < 1) || ((h = (int)color.height) < 1))
-	{
-		return 0;
-	}
+	w = (int)glow_depth.width;
+	h = (int)glow_depth.height;
 
 	@autoreleasepool
 	{
@@ -947,16 +989,18 @@ rmb_glow_begin(const rm_viewport_t *vp, const float *jitter)
 			return 0;
 		}
 
-		rmb_end_encoder_keep(1);
+		rmb_end_encoder();
 
 		if (gb)
 		{
-			ok = rmb_gbuf_glow_open(glow_tex);
+			ok = rmb_gbuf_glow_open(glow_tex, glow_depth);
 		}
 		else
 		{
 			glow_frame = color;
+			glow_frame_depth = depth;
 			color = glow_tex;
+			depth = glow_depth;
 			ok = rmb_pass(black, 2);
 		}
 	}
@@ -965,6 +1009,9 @@ rmb_glow_begin(const rm_viewport_t *vp, const float *jitter)
 	glow_jitter[0] = jitter[0];
 	glow_jitter[1] = jitter[1];
 	glow_on = 1;
+	glow_ring = ring.size - ring.used;
+	glow_ring = (glow_ring < RMB_RING_2D) ? glow_ring : RMB_RING_2D;
+	ring.size -= glow_ring;
 
 	if (!ok)
 	{
@@ -990,11 +1037,19 @@ rmb_glow_end(void)
 	if (glow_frame)
 	{
 		color = glow_frame;
-		glow_frame = nil;
+		depth = glow_frame_depth;
+		glow_frame = glow_frame_depth = nil;
 	}
 
-	glow_on = 0;
+	ring.size += glow_ring;
+	glow_on = glow_cover = 0;
 	glow_drawn = 1;
+}
+
+void
+rmb_glow_cover(int on)
+{
+	glow_cover = glow_on && on;
 }
 
 /* makes *t a picture of w x h pixels unless it is one; 0 when it cannot be made */
@@ -2204,9 +2259,6 @@ rmb_draw_3d_state(int pipe, int ds, const float *mvp, const float *rgba, const r
 	id<MTLRenderPipelineState> ps = rmb_gbuf_pipe3d(pipe);   /* the stock one outside rmb_gbuf.m's passes */
 	unsigned rref = 0;
 
-	/* TASK425: the sources are drawn against the finished view's depth and leave it as it is */
-	ds = (glow_on && (ds == RMB_DS_LEQUAL_WRITE)) ? RMB_DS_LEQUAL : ds;
-
 	rmb_draw_3d_unmark();   /* a draw that returned before drawing */
 	/* TASK110 slice 3a: the stock state, but a forward draw's marking one in the region view */
 	id<MTLDepthStencilState> dss = rmb_gbuf_region_ds(ds, rmb_depth_state(ds), &rref);
@@ -2221,6 +2273,12 @@ rmb_draw_3d_state(int pipe, int ds, const float *mvp, const float *rgba, const r
 	memset(&u, 0, sizeof(u));
 	memcpy(u.mvp, mvp, sizeof(u.mvp));
 	memcpy(u.color, rgba, sizeof(u.color));
+
+	if (glow_cover)
+	{
+		u.color[0] = u.color[1] = u.color[2] = 0.0f;
+		u.color[3] = mtl_bloom_cover(u.color[3]);
+	}
 
 	if (!rmb_fmt_bind(frame_enc, ps))
 	{
@@ -2599,6 +2657,18 @@ rmb_draw_alias(const rm_avert_t *v, unsigned nv, const unsigned short *idx, unsi
 		}
 
 		memcpy((unsigned char *)frame_ring.contents + r.voff, v, r.vbytes);
+
+		if (glow_cover)
+		{
+			rm_avert_t *c = (rm_avert_t *)((unsigned char *)frame_ring.contents + r.voff);
+
+			for (i = 0; i < nv; i++)
+			{
+				c[i].color[0] = c[i].color[1] = c[i].color[2] = 0.0f;
+				c[i].color[3] = mtl_bloom_cover(v[i].color[3]);
+			}
+		}
+
 		memcpy((unsigned char *)frame_ring.contents + r.ioff, idx, r.ibytes);
 		[frame_enc setVertexBuffer:frame_ring offset:(NSUInteger)r.voff atIndex:0];
 

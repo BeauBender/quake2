@@ -63,7 +63,7 @@ extern rmb_stats_t rmb_counts;
 /* the attachments, kept across frames and made again for another size or path */
 static id<MTLTexture> t_depth, t_stencil, t_normal, t_material, t_motion, t_light, t_albedo, t_rcolor;
 static id<MTLTexture> t_glow_mv;   /* TASK425: what the sources' pass writes its motion into, never read */
-static __weak id<MTLTexture> glow_target;   /* TASK425: the sources' picture while it is drawn */
+static __weak id<MTLTexture> glow_target, glow_z;   /* TASK425: the sources' picture and its depth while it is drawn */
 static id<MTLTexture> t_surface;   /* TASK131: R32Uint, the raster's sixth attachment while the shadows trace */
 static int t_w, t_h, t_path, t_scaled, t_surf;
 static int t_region;   /* TASK110 slice 3a: t_stencil is readable, for the region view */
@@ -784,7 +784,7 @@ rmb_gbuf_att_target(MTLRenderPassDescriptor *rp)
 static void
 rmb_gbuf_att_depth(MTLRenderPassDescriptor *rp, int clear, int stencil, int stencil_clear)
 {
-	rp.depthAttachment.texture = t_depth;
+	rp.depthAttachment.texture = glow_target ? glow_z : t_depth;
 	rp.depthAttachment.loadAction = clear ? MTLLoadActionClear : MTLLoadActionLoad;
 	rp.depthAttachment.clearDepth = 1.0;
 	rp.depthAttachment.storeAction = MTLStoreActionUnknown;
@@ -851,7 +851,7 @@ rmb_gbuf_open_motion(int clear_motion, int clear_depth, int clear_stencil)
 
 	rmb_gbuf_att_depth(rp, clear_depth, 1, clear_stencil);
 
-	if (!rmb_frame_open_pass(rp, 1, 1, 1))
+	if (!rmb_frame_open_pass(rp, 1, 1, glow_target == nil))
 	{
 		return 0;
 	}
@@ -861,9 +861,9 @@ rmb_gbuf_open_motion(int clear_motion, int clear_depth, int clear_stencil)
 }
 
 int
-rmb_gbuf_glow_open(id<MTLTexture> target)
+rmb_gbuf_glow_open(id<MTLTexture> target, id<MTLTexture> z)
 {
-	if ((pass_kind != RMB_GB_PASS_MOTION) || !target || !t_depth || !t_stencil)
+	if ((pass_kind != RMB_GB_PASS_MOTION) || !target || !z || !t_stencil)
 	{
 		return 0;
 	}
@@ -885,13 +885,14 @@ rmb_gbuf_glow_open(id<MTLTexture> target)
 	}
 
 	glow_target = target;
-	return rmb_gbuf_open_motion(1, 0, 0);
+	glow_z = z;
+	return rmb_gbuf_open_motion(1, 0, 1);
 }
 
 void
 rmb_gbuf_glow_close(void)
 {
-	glow_target = nil;
+	glow_target = glow_z = nil;
 }
 
 int
@@ -1252,6 +1253,7 @@ rmb_gbuf_pipe3d(int pipe)
 
 	/* TASK432: a wall with detail; and where the tilt is packed every lightmapped wall, to say that it has none */
 	detail_bound = view_detail && (pass_kind == RMB_GB_PASS_RASTER) && (pipe == RM_PIPE_WORLD_LM) &&
+		!glow_target &&
 		(detail_wall.on || detail_pack);
 
 	if (detail_bound)
@@ -1259,8 +1261,11 @@ rmb_gbuf_pipe3d(int pipe)
 		return gbd_pipes[view_surf ? 1 : 0];
 	}
 
-	/* the rule is rm_rtfx_pipe's (host-tested); an effect's forward pipeline comes back in fx_fwd */
-	switch (rm_rtfx_pipe(pass_kind, pipe, view_surf, rm_rtfx_forward, &fx_fwd))
+	/*
+	 * the rule is rm_rtfx_pipe's (host-tested); an effect's forward pipeline comes back in fx_fwd. TASK425: none for the
+	 * bloom's sources, where water is a cover and the reflection on it is no light of its own
+	 */
+	switch (rm_rtfx_pipe(pass_kind, pipe, view_surf, glow_target ? NULL : rm_rtfx_forward, &fx_fwd))
 	{
 		case RM_RTFX_PIPE_STOCK:
 			return rmb_pipe3d(pipe);

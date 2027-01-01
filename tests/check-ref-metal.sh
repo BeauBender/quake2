@@ -118,7 +118,8 @@
 #     rm_rtg_stage_water, rm_rtg_stage_sun and rm_rtg_stage_taken of
 #     rm_rtgate.c, TASK61 and TASK25; forty-five scratch mutants it must fail), and tests/metal/rm_retro_tex_test.c, Retro's texture upload and 480-line
 #     view (common/mtl_retro_tex.h, TASK185). tests/metal/rm_bloom_test.c holds the bloom's arithmetic
-#     (common/mtl_bloom_math.h, TASK425), and tests/metal/rmb_look_probe.m draws its pass on the GPU. The gate's
+#     (common/mtl_bloom_math.h, TASK425), tests/metal/rm_glow_test.c what the scene draws for it, and
+#     tests/metal/rmb_look_probe.m draws its pass on the GPU. The gate's
 #     table of the r_rt_* cvars is then held to the sources: every
 #     Cvar_Get("r_rt_ name of src/client/refresh/metal's .c and .m files
 #     (a call over several lines included) must have a row, every row
@@ -6583,6 +6584,52 @@ else
 	fi
 fi
 seg 21.55 "; door ${door:-host test}, $door_mut mutants refused"
+
+# what the scene gives the bloom (TASK425): rm_effects.c, rm_surf.c and rm_warp.c whole, and a back end that writes down
+# the sources and the covers in their order; scratch mutants of the three must fail it
+glow="" glow_mut=0
+glow_test() { # <rm_effects.c> <rm_surf.c> <rm_warp.c>: builds and runs it; 99 when it does not compile
+	# shellcheck disable=SC2086 # flags is a word list
+	cco $flags -Wno-sign-compare '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -I"$rm_dir" -o "${tmp:?}/rm_glow_test" tests/metal/rm_glow_test.c \
+		"$1" "$2" "$3" "$rm_dir/rm_light.c" "$rm_dir/rm_lightmap.c" "$rm_dir/rm_pure.c" "$rm_dir/rm_gbuf.c" \
+		"$rm_dir/common/mtl_matrix.c" "$rm_dir/common/mtl_ring.c" src/client/refresh/files/surf.c src/common/shared/shared.c \
+		-lm > "${tmp:?}/out" 2>&1 || return 99
+	ASAN_OPTIONS=symbolize=0:abort_on_error=0 "${tmp:?}/rm_glow_test" > "${tmp:?}/out" 2>&1
+}
+if ! glow_test "$rm_dir/rm_effects.c" "$rm_dir/rm_surf.c" "$rm_dir/rm_warp.c"; then
+	cat "${tmp:?}/out"
+	bad "tests/metal/rm_glow_test.c failed or does not compile"
+else
+	glow=$(sed -n 's/^rm_glow_test: //p' "${tmp:?}/out" | tail -n 1)
+	case $glow in *", 0 failed") ;; *) bad "tests/metal/rm_glow_test.c printed no result line"; glow="";; esac
+	if [ "$mskip" != 1 ]; then
+	while IFS='@' read -r glow_f glow_m; do
+		for f in rm_effects rm_surf rm_warp; do cp "$rm_dir/$f.c" "${tmp:?}/glow_$f.c"; done
+		sed "$glow_m" "$rm_dir/$glow_f.c" > "${tmp:?}/glow_$glow_f.c"
+		rc=0
+		glow_test "${tmp:?}/glow_rm_effects.c" "${tmp:?}/glow_rm_surf.c" "${tmp:?}/glow_rm_warp.c" || rc=$?
+		if cmp -s "$rm_dir/$glow_f.c" "${tmp:?}/glow_$glow_f.c" || [ "$rc" = 99 ]; then
+			bad "the glow's mutant ($glow_m) changes nothing or does not compile"
+		elif [ "$rc" = 0 ]; then
+			bad "tests/metal/rm_glow_test.c passes a mutant ($glow_m)"
+		else
+			glow_mut=$((glow_mut + 1))
+		fi
+	done <<'EOT'
+rm_surf@s/for (s = r_glow_surfaces;/for (s = NULL;/
+rm_surf@s/r_glow_sky = 1;/;/
+rm_surf@s/r_cover_surfaces = r_alpha_surfaces;/;/
+rm_surf@s/(!(currententity->flags & RF_TRANSLUCENT) && !mtl_glow/(!mtl_glow/
+rm_warp@s/RM_DrawSkyBoxOf(view, MTL_GLOW_SKY,/RM_DrawSkyBoxOf(view, 1.0f,/
+rm_effects@s/RM_GB_JitterOut()/(const float[2]){ 0, 0 }/
+rm_effects@s/? MTL_GLOW_COVER : MTL_GLOW_NONE;/? MTL_GLOW_NONE : MTL_GLOW_NONE;/
+rm_effects@s/depth_write = pass ? depth_write : 1;/depth_write = !pass;/
+rm_effects@s/if (glow && !mtl_glow_particle/if (glow > 1 \&\& !mtl_glow_particle/
+rm_effects@s/glow_ready = any && /glow_ready = /
+EOT
+	fi
+fi
+seg 21.57 "; glow ${glow:-host test}, $glow_mut mutants refused"
 
 # what the settings from the OpenGL 3.2 renderer draw (TASK382): tests/metal/rmb_look_probe.m, on the GPU with no window
 # and no ray tracing: the real back ends, and rm_rtfx.c with the host's stubs in place of the effects' scenes

@@ -26,10 +26,13 @@
  * What gives light in the view spreads into a soft halo: the light
  * surfaces of the map, the sky, the sprites, beams and particles of the
  * effects and the models that burn (mtl_glow_*). Only they are read: they
- * are drawn once more by themselves, on black, against the depth of the
- * view (R_DrawGlow in rm_main.c), so a wall, a hand or a crate adds nothing
- * however brightly it is lit, and what hides a source from the player hides
- * it here. The targets hold sRGB-encoded values (mtl_hdr_math.h), so every
+ * are drawn once more by themselves, on black, against the depth of what is
+ * opaque in the view (R_DrawGlow in rm_effects.c), so a wall, a hand or a
+ * crate adds nothing however brightly it is lit, and what hides a source
+ * from the player hides it here. What is translucent and gives no light
+ * (smoke, glass, water, the screen's blend) is drawn over them in the view's
+ * order, black and with its own alpha: a source behind it is left in the
+ * measure that it is still seen. The targets hold sRGB-encoded values (mtl_hdr_math.h), so every
  * sum is made in linear light:
  * - the share of a source's pixel that spreads is nothing for its dark
  *   parts (a lamp's frame, the smoke of an explosion) and all of a bright
@@ -299,6 +302,11 @@ mtl_glow_surface(int flags)
 #define MTL_GLOW_RF_DEPTHHACK 0x10
 #define MTL_GLOW_RF_BEAM 0x80
 
+/* what an entity is to the bloom: nothing, a source, or a cover (translucent and no source), which dims what is behind it */
+#define MTL_GLOW_NONE 0
+#define MTL_GLOW_SOURCE 1
+#define MTL_GLOW_COVER 2
+
 /*
  * An entity: a beam, a sprite (explosions, the BFG), a model the client
  * draws fullbright (explosions, flashes), and the shots that burn and the
@@ -338,6 +346,30 @@ mtl_glow_entity(int flags, int sprite, const char *model)
 	}
 
 	return 0;
+}
+
+/*
+ * The alpha a cover is drawn with among the sources, for the alpha a it has in
+ * the view. Drawn with its own, a pane of 0.66 would leave a white lamp under
+ * the foot of the share, with no halo though it is seen. So where less than
+ * MTL_BLOOM_CLEAR of a source's encoded value shows, it leaves of it from just
+ * under the foot (nothing shows) up to that value: what then spreads of a white
+ * source is about the light that shows of it, and little more at no alpha
+ * (tests/metal/rm_bloom_test.c). An opaque one leaves nothing.
+ */
+#define MTL_BLOOM_CLEAR 0.735f   /* the encoded full value (MTL_BLOOM_FULL) */
+
+static inline float
+mtl_bloom_cover(float a)
+{
+	const float t = 1.0f - a;
+
+	if (!(t > 0.0f))
+	{
+		return 1.0f;
+	}
+
+	return (t < MTL_BLOOM_CLEAR) ? (1.0f - MTL_BLOOM_DIM - t * (1.0f - MTL_BLOOM_DIM / MTL_BLOOM_CLEAR)) : a;
 }
 
 /* a particle, by its colour in the palette: every one but the greys of smoke and dust (0 to 0x0f) and the reds of blood (0xe8 to 0xef) */
