@@ -78,18 +78,36 @@ TEST(rm_rtair_light_fades_with_distance)
 			0.3f * mtl_rta_light(300.0f, 100.0f, 1.0f, MTL_RTDIR_NOSPOT) / mtl_rta_light(300.0f, 10.0f, 1.0f, MTL_RTDIR_NOSPOT));
 }
 
+/* a thin shaft counts nearly whole, the open sky's light is bounded, and more sun is never less light */
+TEST(rm_rtair_the_open_is_no_fog)
+{
+	float len;
+
+	T_CHECK(mtl_rta_open(0.0f) == 0.0f);
+	T_CHECK(mtl_rta_open(16.0f) > 0.8f * 16.0f);
+
+	for (len = 1.0f; len < 4096.0f; len += 1.0f)
+	{
+		T_CHECK((mtl_rta_open(len) > mtl_rta_open(len - 1.0f)) && (mtl_rta_open(len) < MTL_RTA_OPEN));
+		T_CHECK((len * mtl_rta_veil(len) > (len - 1.0f) * mtl_rta_veil(len - 1.0f)) && (len * mtl_rta_veil(len) < MTL_RTA_VEIL));
+	}
+}
+
 /* the places lie along the whole ray, in order, each in its own share */
 TEST(rm_rtair_places_along_the_ray)
 {
+	float total = 0.0f;
 	unsigned i;
 
 	for (i = 0; i < MTL_RTA_STEPS; i++)
 	{
-		T_CHECK(mtl_rta_at(i, 0.0f, 800.0f) >= (float)i * 800.0f / MTL_RTA_STEPS - 0.01f);
+		total += mtl_rta_share(i, 0.5f, 800.0f);
 		T_CHECK(mtl_rta_at(i, 0.999f, 800.0f) < mtl_rta_at(i + 1, 0.0f, 800.0f));
 	}
 
 	T_CHECK(mtl_rta_at(MTL_RTA_STEPS - 1, 0.999f, 800.0f) < 800.0f);
+	T_CHECK(mtl_rta_at(0, 0.0f, 800.0f) == 0.0f);
+	T_CHECK(fabsf(total - 800.0f) < 0.1f);   /* the shares are the whole ray */
 }
 
 /* whatever the air's light, what is behind keeps most of itself, and the picture never passes white by it */

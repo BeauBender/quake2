@@ -55,9 +55,12 @@ rm_rta_ray(constant rm_rtdir_view &v, uint2 px, float depth, float reach, thread
 	return mtl_rtp_below1(depth) ? min(len, reach) : reach;
 }
 
-/* the light that the air at p throws toward -dir, before the density, in the lightmap's units */
+/*
+ * The light of the map's lights that the air at p throws toward -dir,
+ * before the density, in the lightmap's units; sunlit 1 where the sun is seen.
+ */
 static float3
-rm_rta_at(constant rm_rtdir_view &v, float3 p, float3 dir, float pick, constant packed_float3 *styles,
+rm_rta_at(constant rm_rtdir_view &v, float3 p, float3 dir, float pick, thread float &sunlit, constant packed_float3 *styles,
 		instance_acceleration_structure ias, device const uint *inst, device const uchar *tmat, uint ntris,
 		device const rm_rtdir_light *lights, device const uint *grid)
 {
@@ -76,7 +79,7 @@ rm_rta_at(constant rm_rtdir_view &v, float3 p, float3 dir, float pick, constant 
 
 		if (s > 0.0f)
 		{
-			const float3 c = min(s * v.exposure * MTL_RTDIR_UNIT, MTL_RTA_MOST) * mtl_rta_phase(dot(d, dir) / max(dist, 0.001f)) *
+			const float3 c = clamp(s * v.exposure * MTL_RTDIR_UNIT - MTL_RTA_BASE, 0.0f, MTL_RTA_MOST) * mtl_rta_phase(dot(d, dir) / max(dist, 0.001f)) *
 					l.color.rgb * float3(styles[(uint)l.color.w & 255u]);
 			const float w = max(c.r, max(c.g, c.b));
 
@@ -113,7 +116,7 @@ rm_rta_at(constant rm_rtdir_view &v, float3 p, float3 dir, float pick, constant 
 	if ((max(v.sun.r, max(v.sun.g, v.sun.b)) > 0.0f) &&
 		(rm_rtdir_sky_hit(ray(p, v.sun_dir.xyz, 0.0f, MTL_RTSUN_RANGE), ias, inst, tmat, ntris) > 0.5f))
 	{
-		sum += MTL_RTA_SUN * mtl_rta_phase(dot(v.sun_dir.xyz, dir)) * v.sun.rgb;
+		sunlit = 1.0f;
 	}
 
 	return sum;
@@ -139,21 +142,30 @@ rm_rta_trace(depth2d<float, access::read> depth [[texture(0)]],
 	const float w = mtl_rtao_noise(tile[mtl_rtao_tile_index(px.x, px.y, 1u)], v.frame, 1u);
 	float3 dir, sum = float3(0.0f);
 	const float len = rm_rta_ray(v, full, depth.read(full), a.reach, dir);
-	float mid = 0.0f, weight = 0.0f;
+	const float3 sun = MTL_RTA_SUN * mtl_rta_phase(dot(v.sun_dir.xyz, dir)) *
+			mix(v.sun.rgb, max(v.sun.r, max(v.sun.g, v.sun.b)) * float3(1.0f, 0.86f, 0.66f), MTL_RTA_PALE);
+	const float bright = max(sun.r, max(sun.g, sun.b));
+	float mid = 0.0f, weight = 0.0f, open = 0.0f;
 
 	for (uint i = 0u; i < MTL_RTA_STEPS; i++)
 	{
 		const float t = mtl_rta_at(i, u, len);
-		const float3 c = rm_rta_at(v, v.eye.xyz + dir * t, dir, fract(w + float(i) * 0.6180340f), styles, ias, inst, tmat,
-				ntris, lights, grid) * exp(-a.sigma * t);
-		const float m = max(c.r, max(c.g, c.b));
+		const float part = mtl_rta_share(i, u, len) * exp(-a.sigma * t);
+		float lit = 0.0f;
+		const float3 c = part * rm_rta_at(v, v.eye.xyz + dir * t, dir, fract(w + float(i) * 0.6180340f), lit, styles, ias,
+				inst, tmat, ntris, lights, grid);
+		const float m = max(c.r, max(c.g, c.b)) + lit * bright * part;
+
+		open += lit * part;
 
 		sum += c;
 		mid += m * t;
 		weight += m;
 	}
 
-	out.write(float4(sum * (a.sigma * len / float(MTL_RTA_STEPS)), (weight > 0.0f) ? mid / weight : 0.5f * len), px);
+	open = mtl_rta_open(open) * a.sigma;
+	sum = sum * a.sigma + sun * open * mtl_rta_veil(bright * open);
+	out.write(float4(sum, (weight > 0.0f) ? mid / weight : 0.5f * len), px);
 }
 
 kernel void
@@ -180,7 +192,7 @@ rm_rta_gather(depth2d<float, access::read> depth [[texture(0)]],
 			const uint2 f = min(at * MTL_RTA_DIV, last);
 			const float4 c = in.read(at);
 			const float w = mtl_rta_near(rm_rta_ray(v, f, depth.read(f), a.reach, other), len);
-			const float n = w * exp(-0.6f * float(x * x + y * y));
+			const float n = w * exp(-1.5f * float(x * x + y * y));
 
 			near += n * c.rgb;
 			wn += n;
@@ -243,7 +255,7 @@ rm_fragment_rta(rm_fs_varying in [[stage_in]],
 		{
 			const float4 c = air.read(uint2(clamp(base + int2(x, y), int2(0), size - 1)));
 			const float2 d = float2(base + int2(x, y)) - at;
-			const float w = max(mtl_rta_near(c.a, len), 1.0e-4f) * exp(-0.8f * dot(d, d));
+			const float w = max(mtl_rta_near(c.a, len), 1.0e-4f) * exp(-1.5f * dot(d, d));
 
 			sum += w * c.rgb;
 			total += w;
