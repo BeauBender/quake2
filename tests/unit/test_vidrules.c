@@ -1696,16 +1696,17 @@ TEST(vidrules_gfx_fits_the_measured_gpu)
 	/* the iPad's M4 and a Mac's do not take each other's row (TASK404) */
 	T_CHECK(!gfx_same_speed(GFX_IPAD_GPU, "9 Another") && !VidRules_GfxGuessed(GFX_IPAD_GPU));
 	T_CHECK(gfx_same_speed("9 Apple M4", "9 Another") && VidRules_GfxGuessed("9 Apple M4"));
-	T_CHECK(gfx_slower("9 Another", GFX_M6_GPU, 1) > 2.99 && gfx_slower("8 Another", "9 Another", 1) > 2);
+	/* the least is Stock's: three times 0.66 ms, its old time, over 0.71 */
+	T_CHECK(gfx_slower("9 Another", GFX_M6_GPU, 1) > 2.78 && gfx_slower("8 Another", "9 Another", 1) > 2);
 	T_CHECK(gfx_same_speed("", "8 Another") && gfx_same_speed(NULL, "") && gfx_same_speed("11", "9 x"));
 }
 
 /*
  * What was measured on an Apple M6, full screen, the median of three runs:
  * the frames a second of each look in demo1 and in demo2 at the two sizes,
- * and with HDR at the large one; 0 where nobody has measured. Enhanced is of
- * TASK434 (commit 4ca6dd61b, docs/runbook/TASK434.md), Ray traced and Stock
- * are of FIX536 (docs/runbook/TASK374.md). The code's own copy is gfx_looks
+ * and with HDR at the large one; 0 where nobody has measured. Enhanced and
+ * Stock are of TASK434 (commit 4ca6dd61b, docs/runbook/TASK434.md), Ray
+ * traced is of FIX536 (docs/runbook/TASK374.md). The code's own copy is gfx_looks
  * in vidrules.c.
  */
 #define GFX_SMALL_W 2560
@@ -1715,15 +1716,16 @@ static const struct { const char *look; double large[2], small[2], hdr[2]; } gfx
 	{ "3 0.75", { 4.4, 0 }, { 17.4, 0 }, { 0, 0 } },
 	{ "3 0.6667", { 5.5, 0 }, { 0, 0 }, { 0, 0 } },
 	{ "3 0.5", { 9.6, 0 }, { 36.8, 0 }, { 0, 0 } },
-	{ "1 1", { 60.5, 58.7 }, { 233.7, 226.4 }, { 0, 51.8 } },
+	{ "1 1", { 60.5, 58.7 }, { 233.7, 226.4 }, { 53.1, 51.8 } },
 	{ "1 0.75", { 55.8, 55.3 }, { 0, 215.4 }, { 0, 48.0 } },
 	{ "1 0.6667", { 64.1, 63.4 }, { 0, 0 }, { 0, 0 } },
 	{ "1 0.5", { 84.2, 84.7 }, { 0, 327.1 }, { 0, 0 } },
-	{ "0 1", { 1525, 0 }, { 0, 0 }, { 0, 0 } },
+	{ "0 1", { 1522.1, 1411.9 }, { 0, 0 }, { 0, 0 } },
 };
-/* Enhanced at 1/2, the look of "measure speed", from the same rates: the GPU's own time was not read on that commit */
+/* Enhanced at 1/2, the look of "measure speed": from the same rates, and the shortest and the longest time that it read itself */
 static const struct { int w, h; double ms; } gfx_m6_speed[] = {
 	{ 5120, 2880, 1000 / 84.2 }, { 5120, 2880, 1000 / 84.7 }, { GFX_SMALL_W, GFX_SMALL_H, 1000 / 327.1 },
+	{ 5120, 2880, 11.90 }, { 5120, 2880, 12.01 }, { GFX_SMALL_W, GFX_SMALL_H, 3.00 }, { GFX_SMALL_W, GFX_SMALL_H, 3.04 },
 };
 
 /* the slower demo of those that were measured, 0 for none */

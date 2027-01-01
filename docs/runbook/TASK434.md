@@ -8,11 +8,11 @@ the table, about 17 measured. So Balanced drew half of the width there where two
 
 An Apple M6 on 2027-01-01, commit 4ca6dd61b (`main` with TASK417, TASK419, TASK420 and TASK427), full screen, Game Mode on, display sync off,
 each set quiet, stored with `bench.sh baseline put`. Frames a second: the median of three runs, and the three runs. The cases are
-`look-*.case` in `scripts/bench/cases/`, and for demo1 at full size, 3/4 and 1/2 `preset-5k-enhanced-1`, `-quality` and `-balanced`.
+`look-*.case` in `scripts/bench/cases/`, and for demo1 at full size, 3/4 and 1/2 `preset-5k-enhanced-1`, `-quality` and `-balanced`, and for Stock in demo1 `preset-5k-performance`.
 
 | Enhanced at | demo | 5120x2880 | 2560x1440 | 5120x2880, HDR on |
 | --- | --- | --- | --- | --- |
-| full size, no scaler | demo1 | 60.5 (60.7, 60.5, 60.3) | 233.7 (231.9, 233.7, 234.7) | not measured |
+| full size, no scaler | demo1 | 60.5 (60.7, 60.5, 60.3) | 233.7 (231.9, 233.7, 234.7) | 53.1 (52.7, 53.1, 53.2) |
 | full size, no scaler | demo2 | 58.7 (58.6, 58.8, 58.7) | 226.4 (227.3, 226.4, 225.4) | 51.8 (50.9, 51.9, 51.8) |
 | 3/4 | demo1 | 55.8 (55.7, 55.9, 55.8) | not measured | not measured |
 | 3/4 | demo2 | 55.3 (54.9, 55.3, 55.6) | 215.4 (215.4, 215.7, 214.3) | 48.0 (48.0, 48.1, 48.0) |
@@ -20,6 +20,8 @@ each set quiet, stored with `bench.sh baseline put`. Frames a second: the median
 | 2/3 | demo2 | 63.4 (63.4, 63.9, 63.1) | not measured | not measured |
 | 1/2 | demo1 | 84.2 (84.1, 84.2, 84.3) | not measured | not measured |
 | 1/2 | demo2 | 84.7 (84.7, 85.1, 84.6) | 327.1 (327.1, 328.7, 326.3) | not measured |
+| *Stock*, full size | demo1 | 1522 (1433, 1522, 1557) | not measured | not measured |
+| *Stock*, full size | demo2 | 1412 (1353, 1412, 1483) | not measured | not measured |
 
 The times that the table has now, in ms. The slower demo counts for the time at 5120x2880. The part that does not shrink with the output is
 (4 x small - large) / 3 from demo2's two outputs.
@@ -30,6 +32,7 @@ The times that the table has now, in ms. The slower demo counts for the time at 
 | 3/4 | 18.1 | 0.2 | 2.8 | 25.3, 0.3, 3.8 |
 | 2/3 | 15.8 | 0.2, taken | 2.8, taken | 21.7, 0.3, 3.8 |
 | 1/2 | 11.9 | 0.1 | 2.8, taken | 15.4, 0.0, 3.8 |
+| *Stock*, full size | 0.71 | 0.0, taken | 2.1, taken | 0.66, 0.0, 2.1 |
 
 **3/4 is slower than full size now**, at both outputs: the temporal scaler takes 3.7 ms at 5120x2880, more than the smaller view saves. The
 fit never gives it by the new times. It stays in the list, for the GPUs that go by the old times have it at some sizes, and a setting saved
@@ -50,7 +53,7 @@ with it keeps its name.
   speed" shows what it measured, which is above 0.10 on a cool phone; before it showed the limit.
 - **The mark of a kept speed is `v3`.** A speed with `v2` is a share of the old times, drawn by the older engine, and has no size in it to work it out
   anew. It is put aside, like one without a mark.
-- **Ray traced and Stock keep their times.** Ray traced waits for #1795 (TASK421), which changes it again. It is faster than its rows:
+- **Ray traced keeps its times.** It waits for #1795 (TASK421), which changes it again. It is faster than its rows:
   at 1/2 and 5120x2880 27.3 frames a second in demo1 and 15.9 in demo2 on 642fca805 ([TASK419](TASK419.md)), where the row has 9.6, from demo1.
   At 5120x2880 no preset would have it by those rates either: both miss Quality's 30. In a smaller window Quality can have *Enhanced* where
   *Ray traced* would hold 30 by now, or a smaller *Ray traced* size than it could. By these rates the error is on the side of a rate that is higher than
@@ -62,7 +65,7 @@ with it keeps its name.
 | --- | --- | --- | --- | --- |
 | M6, 5120x2880 | before | Stock | Enhanced, 1/2 | Enhanced, full size |
 | | now | Stock | **Enhanced, 2/3** | Enhanced, full size |
-| | measured, demo1 and demo2 | 1525 (demo1, old) | 64.1 and 63.4 | 51.8 (demo2, HDR on) |
+| | measured, demo1 and demo2 | 1522 and 1412 | 64.1 and 63.4 | 53.1 and 51.8 (HDR on) |
 | M6, 2560x1440 | before and now | Enhanced, full size | Enhanced, full size | Ray traced, 1/2 |
 | | measured, demo1 and demo2 | 233.7 and 226.4 | 233.7 and 226.4 | 36.8 (demo1, old, HDR off) |
 | M6, 3840x2160 | before | Stock | Enhanced, 3/4 | Enhanced, full size |
@@ -86,13 +89,13 @@ Balanced is not at full size at 5120x2880, for demo2 misses 60 by 1.3 there. Per
 
 ## Limits and what is open
 
-- **"measure speed" has not run on this commit.** It reads the GPU's own time, and the table has 1000 / the rate. Before, the two were 15.0 to
-  15.2 and 14.5 ms for the same look. On an M6 at 5120x2880 the presets stay the same from a speed of 0.95 to 1.01
+- **Balanced has little room at 5120x2880.** "measure speed" read 11.90, 11.93 and 12.01 ms there (1.00, 1.00 and 0.99 times an M6) and 3.00 and
+  3.04 ms at 2560x1440 (1.02 and 1.00), by a build of this card. The presets stay the same there from a speed of 0.95 to 1.01
   (`vidrules_gfx_speed_error_the_presets_bear`): under that Balanced is Enhanced at 1/2, and from 1.02 on it is full size, which has 58.7 in demo2.
-  At 2560x1440 it is 0.85 to 1.42.
-- **Stock and Ray traced were not timed again**, and neither in demo2 for these rows. Stock has 12 times Performance's rate in demo1.
+  At 2560x1440 it is 0.85 to 1.42. So a measurement in a small window and then a change to full screen can give full size, 1.3 frames short of 60.
+- **Ray traced was not timed again**, and has no time of demo2 in its rows.
 - **The M1 Max, the iPad and the iPhone have to be timed again** before they gain from TASK417 and TASK420 without a measurement of their own.
-- HDR was measured in demo2 only, and not at 2560x1440.
+- HDR was not measured at 2560x1440, nor at 2/3 and 1/2.
 - A rate is an average over a demo; a heavy scene is slower.
 
 ## Checks

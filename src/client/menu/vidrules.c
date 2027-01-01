@@ -1561,15 +1561,16 @@ static const vidgfx_row_t gfx_rows[VIDGFX_ROWS] = {
  * and hdr what r_hdr 1 adds to ms.
  *
  * There are two sets of times. "now" is what the presets go by on an M6, and
- * with a speed that "measure speed" took on any GPU. Its Enhanced rows are of
- * commit 4ca6dd61b, the slower of demo1 and demo2 (docs/runbook/TASK434.md).
+ * with a speed that "measure speed" took on any GPU. Its rows of Enhanced
+ * and Stock are of commit 4ca6dd61b, the slower of demo1 and demo2
+ * (docs/runbook/TASK434.md).
  * "old" is what the M6 had when the other GPUs of gfx_speeds were timed, by
  * an engine in which Enhanced took longer: their speeds are shares of these
  * times and say nothing about the new ones, so an old time stays until the
- * GPUs that go by it are timed again. Ray traced and Stock have one time in
- * both: at 5120x2880 of commit eb4b281e5 (1d13097ba in this history) for Ray
- * traced and 1ef35a729 for Stock, in demo1 alone (docs/runbook/TASK374.md).
- * Ray traced is faster by now, and waits for #1795 to be timed.
+ * GPUs that go by it are timed again. Ray traced has one time in both: at
+ * 5120x2880 of commit eb4b281e5 (1d13097ba in this history), in demo1 alone
+ * (docs/runbook/TASK374.md). It is faster by now, and waits for #1795 to be
+ * timed.
  *
  * fixed is worked out from the times at two outputs, small at a quarter of
  * the pixels of large: (4 * small - large) / 3 (FIX536), both of one demo. A
@@ -1607,7 +1608,7 @@ static const vidgfx_look_t gfx_looks[] = {
 	{ "1", 2, "0.75",   {  18.1, 0.2, 2.8 }, {  25.3, 0.3, 3.8 }, 7.4 },	/* old: no small */
 	{ "1", 2, "0.6667", {  15.8, 0.2, 2.8 }, {  21.7, 0.3, 3.8 }, 7.4 },	/* no small */
 	{ "1", 2, "0.5",    {  11.9, 0.1, 2.8 }, {  15.4, 0.0, 3.8 }, 7.4 },	/* old: fixed by the GPU's time in "optimize speed" */
-	{ "0", 0, "1",      {  0.66, 0.0, 2.1 }, {  0.66, 0.0, 2.1 }, 0.0 },	/* no small; it is the last answer whatever its time */
+	{ "0", 0, "1",      {  0.71, 0.0, 2.1 }, {  0.66, 0.0, 2.1 }, 0.0 },	/* no small; it is the last answer whatever its time */
 };
 
 /*
