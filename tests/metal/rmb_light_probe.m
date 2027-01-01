@@ -1790,7 +1790,7 @@ rooms(void)
 	room_view(1, 1, 0, 0, 1, scrap, &m[0]);
 	room_view(1, 1, 0, 0, 2, scrap, &m[1]);
 	room_view(1, 1, 0, 0, 1, scrap, &m[2]);
-	CHECK((m[0] == 0) && (m[1] > 0.02f) && (m[1] < 2) && (fabsf(m[2] - m[1]) < 0.1f * m[1]));
+	CHECK((m[0] == 0) && (m[1] > 0.1f) && (m[1] < 2) && (fabsf(m[2] - m[1]) < 0.1f * m[1]));
 	printf("rmb_light_probe: the head room: %d pixels within %.5f, the brightest past the knee %.3f; the returned light %.4f beside %.4f, smoothed %.4f beside %.4f, "
 			"lamp off %.4f, the stock bounce %.4f, a glowing ceiling %.4f, the lightmap's share %.4f; measured %.4f and %.4f\n", n,
 			most, tone, on[1], on[0], even[1], even[0], off[1], stock[1], glow[1], share[1], m[1], m[2]);
