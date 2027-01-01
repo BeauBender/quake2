@@ -329,6 +329,7 @@ t_enter(int door, int open)
 	T_REQUIRE(CM_LoadMap("maps/t_marks.bsp", true, &sum) != NULL);
 
 	stub_client_cvars();
+	cl_limitsparksounds = Cvar_Get("cl_limitsparksounds", "0", 0);   /* CL_ParseTEnt reads it */
 	memset(&cl, 0, sizeof(cl));
 	fx_CL_ClearEffects();
 	fx_CL_ClearTEnts();
