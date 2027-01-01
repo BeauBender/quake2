@@ -57,7 +57,7 @@ number and say in its page what it costs, with `scripts/bench/bench.sh` before a
   TASK414's gain. For that there is a run of `scripts/bench/presets.sh` in step 6 of [Making a release](../../doc/070_packaging.md#making-a-release).
   A person reads it, and it stops nothing by itself ([record 0014](../decisions/0014-no-performance-gating.md)).
 - **CI.** The hosted Macs trace no rays, so only the host's counts run there, with the text pins of `rm_rtdir_direct`. The last line of the check begins
-  `ok, WITHOUT THE LIGHT'S GPU PROBE` then, with the reason. The local gate on a Mac with ray tracing runs all of it.
+  `ok, WITHOUT THE GPU PROBE OF THE LIGHT` then, with the reason. The local gate on a Mac with ray tracing runs all of it.
 - **Whether a view is judged well.** How often a real map's view is told that it has no sky or no water is not counted here; `tests/metal/rm_rtsunscene_test.c`
   has the rules on small maps.
 - **The bound that AR-5 asks for.** A light that touches the grid is tried against every cell, so 2,048 of them still cost 4.3e9 tries while a map

@@ -1219,59 +1219,62 @@ threads_of(NSString *kernel)
 	return threads[kernel].unsignedLongValue;
 }
 
-/* one sun view of counts_sun and what the library that counts says of it: the histories written, the pixels whose history the denoiser read, those it filtered */
+/*
+ * One sun view, and in n what the library that counts says of it: the
+ * histories written, the pixels whose history the denoiser read, and
+ * those it filtered (the fields of r_rt_stats it counts them in).
+ */
 static void
-sun_view(char part, float slant, unsigned seq, unsigned long *written, unsigned long *looked, unsigned long *filtered)
+sun_view(char part, float slant, unsigned seq, unsigned long n[3])
 {
 	static unsigned char out[TILES_SIDE * TILES_SIDE * 8];
-	rm_rtsun_stats_t st[8];
+	rm_rtsun_stats_t st[8] = { { 0 } };
 	unsigned rnd = 435;
-	int n;
 
 	@autoreleasepool
 	{
 		tiles_view(part, 1, slant, seq, 0, &rnd, out);
 	}
 
-	n = rmb_rtsun_stats(st, 8);
-	CHECK(n == 1);
-	*written = (n == 1) ? st[0].fallbacks : ~0ul;
-	*looked = (n == 1) ? st[0].facing : ~0ul;
-	*filtered = (n == 1) ? st[0].bright : ~0ul;
+	CHECK(rmb_rtsun_stats(st, 8) == 1);
+	n[0] = st[0].fallbacks;
+	n[1] = st[0].facing;
+	n[2] = st[0].bright;
+	printf("rmb_light_probe: counts: the sun, view %u of %d pixels: %lu histories written, %lu read by the denoiser, %lu filtered\n",
+			seq, TILES_SIDE * TILES_SIDE, n[0], n[1], n[2]);
 }
 
 static void
-counts_sun(id<MTLLibrary> counting)
+counts_sun(void)
 {
 	static unsigned char out[TILES_SIDE * TILES_SIDE * 8];
 	const unsigned long px = TILES_SIDE * TILES_SIDE;
-	unsigned long w[5], l[5], f[5];
+	unsigned long n[5][3];
 	unsigned rnd = 435, i, lit[2];
 	char err[256] = "";
 	int k;
 
-	lib = counting;
 	hdr = 0;
 	what = "the sun's views";
 	CHECK(reopen(NULL, 2, err, sizeof(err)));
 	rmb_rtt_set_denoise(1);
 
 	/* in shadow; the sun on columns 0 to 15, which are two tiles; then three views with no pixel to trace */
-	sun_view('a', TILES_NONE, 1, &w[0], &l[0], &f[0]);
-	sun_view('a', -0.55f, 2, &w[1], &l[1], &f[1]);
-	sun_view('n', 0.1f, 3, &w[2], &l[2], &f[2]);
-	sun_view('n', 0.1f, 4, &w[3], &l[3], &f[3]);
-	sun_view('n', 0.1f, 5, &w[4], &l[4], &f[4]);
+	sun_view('a', TILES_NONE, 1, n[0]);
+	sun_view('a', -0.55f, 2, n[1]);
+	sun_view('n', 0.1f, 3, n[2]);
+	sun_view('n', 0.1f, 4, n[3]);
+	sun_view('n', 0.1f, 5, n[4]);
 
 	/* the counts are there: each pixel of the first two views, and the filter on the lit tiles and the two columns beside them */
-	CHECK((w[0] == px) && (w[1] == px) && (l[0] == px) && (l[1] == px) && (w[2] == px) && (w[3] == px));
-	CHECK(f[1] >= 18 * TILES_SIDE);
+	CHECK((n[0][0] == px) && (n[1][0] == px) && (n[0][1] == px) && (n[1][1] == px) && (n[2][0] == px) && (n[3][0] == px));
+	CHECK(n[1][2] >= 18 * TILES_SIDE);
 	what = "the sun's tiles with nothing to filter";
-	CHECK((l[2] == 0) && (l[3] == 0) && (l[4] == 0));
+	CHECK((n[2][1] == 0) && (n[3][1] == 0) && (n[4][1] == 0));
 	what = "the sun's tiles of one value";
-	CHECK((f[0] == 0) && (f[1] <= 18 * TILES_SIDE));
+	CHECK((n[0][2] == 0) && (n[1][2] <= 18 * TILES_SIDE));
 	what = "the sun's tiles without a sample";
-	CHECK(w[4] == 0);
+	CHECK(n[4][0] == 0);
 
 	/* the sun in reach of the sky, and a view that is told that it is not: a ray would find it */
 	what = "the sun's rays";
@@ -1296,9 +1299,6 @@ counts_sun(id<MTLLibrary> counting)
 	what = "the sun's one pass";
 	CHECK(threads_of(@"rm_rtsun_temporal") == 2 * px);
 	CHECK(threads_of(@"rm_rtsun_trace") == 0);
-	printf("rmb_light_probe: counts: the sun, of %lu pixels: the denoiser read %lu %lu %lu %lu %lu and filtered %lu %lu %lu %lu %lu, "
-			"histories written %lu %lu %lu %lu %lu; lit with no ray asked for %u, else %u\n", px, l[0], l[1], l[2], l[3], l[4],
-			f[0], f[1], f[2], f[3], f[4], w[0], w[1], w[2], w[3], w[4], lit[0], lit[1]);
 }
 
 /* the threads of the water's search and blur over views that may show water and that can show none, and the AO's steps at half the size */
@@ -1378,18 +1378,13 @@ lights_view(id<MTLLibrary> l, unsigned show, unsigned char *out, rm_rtdir_stats_
 	static const float inv[16] = { 512, 0, 0, 0, 0, 512, 0, 0, 0, 0, 8, 0, 0, 0, 0, 1 };
 	static float styles[3 * STYLES];
 	rm_rt_inst_t world = { .kind = RM_RT_INST_WORLD, .ent = -1, .xform = { 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0 } };
-	rm_rtdir_light_t a[LIGHTS];
-	rm_rt_frame_stats_t fs;
-	rm_rtdir_stats_t st[8];
+	rm_rtdir_light_t a[LIGHTS] = { { { 0 }, { 0 }, { 0 } } };
+	rm_rt_frame_stats_t fs = { 0 };
+	rm_rtdir_stats_t st[8] = { { 0 } };
 	rmb_rtfx_io_t io = { 0 };
-	rm_rtdir_view_t v;
+	rm_rtdir_view_t v = { .vp = { 0, 0, SIDE, SIDE }, .exposure = 1, .nlights = LIGHTS, .show = show };
 	char err[256] = "";
-	int i, n;
-
-	memset(a, 0, sizeof(a));
-	memset(&fs, 0, sizeof(fs));
-	memset(&v, 0, sizeof(v));
-	memset(s, 0, sizeof(*s));
+	int i;
 
 	for (i = 0; i < 3 * STYLES; i++)
 	{
@@ -1418,10 +1413,6 @@ lights_view(id<MTLLibrary> l, unsigned show, unsigned char *out, rm_rtdir_stats_
 	CHECK(rmb_gbuf_textures(RM_GB_PATH_GBUFFER, SIDE, SIDE, 0, 0, 0));
 	CHECK(rmb_rt_frame(&world, 1, NULL, 0, 1, &fs) == 1);
 	memcpy(v.inv, inv, sizeof(inv));
-	v.vp[2] = v.vp[3] = SIDE;
-	v.exposure = 1;
-	v.nlights = LIGHTS;
-	v.show = show;
 	CHECK(rmb_rtdir_prepare(SIDE, SIDE));
 	rmb_rtdir_set_dlights(NULL, 0);
 	rmb_rtdir_set_view(&v, styles);
@@ -1433,13 +1424,8 @@ lights_view(id<MTLLibrary> l, unsigned show, unsigned char *out, rm_rtdir_stats_
 	io.lightmap = io.light = t_light;
 	rmb_rtdir_fx_trace(&io);
 	light_read((io.light != io.lightmap) ? io.light : nil, SIDE, out);
-	n = rmb_rtdir_stats(st, 8);
-	CHECK((n == 1) && (st[0].world == SIDE * SIDE));
-
-	if (n == 1)
-	{
-		*s = st[0];
-	}
+	CHECK((rmb_rtdir_stats(st, 8) == 1) && (st[0].world == SIDE * SIDE));
+	*s = st[0];
 }
 
 static void
@@ -1492,7 +1478,8 @@ counts(const char *off_path, const char *count_path)
 
 	if (without && counting)
 	{
-		counts_sun(counting);
+		lib = counting;
+		counts_sun();
 		lib = with;
 		counts_threads();
 		counts_lights(with, without, counting);

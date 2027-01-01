@@ -6583,7 +6583,7 @@ else
 		case $hlprobe in *", 0 failed") ;; *) bad "tests/metal/rmb_light_probe.m printed no result line"; hlprobe="";; esac
 		[ "$(grep -c '^rmb_light_probe: the tiles: [0-9]* views, 0 differ from those without the skips; ' "${tmp:?}/probe.out")" = 1 ] ||
 			bad "the light's GPU probe did not compare the sun's tiles with the library without skips (TASK420)"
-		[ "$(grep -c '^rmb_light_probe: counts: ' "${tmp:?}/probe.out")" = 3 ] || bad "the light's GPU probe did not count the work that is left out (TASK435)"
+		[ "$(grep -c '^rmb_light_probe: counts: ' "${tmp:?}/probe.out")" = 7 ] || bad "the light's GPU probe did not count the work that is left out (TASK435)"
 		# the render stage's cases ran, or the probe said why not: their mutants need them
 		# (and the gate's note starts "ran:" only where FIX379's 8 fallback cases were drawn)
 		hl_ran="ran without its render stage"
@@ -9216,7 +9216,7 @@ if [ "$mskip" = 1 ]; then
 	seg 99 "; every test; the scratch mutants made and not run: CHECK_REF_METAL_MUTANTS=0, no file they edit changed (the counts above are of the mutants that ran)"
 fi
 if [ "$fail" = 0 ]; then
-	echo "check-ref-metal: ok${hl_without:+, WITHOUT THE LIGHT'S GPU PROBE ($hl_without)} ($(sort -n "${tmp:?}/summary" | cut -f2- | tr -d '\n'))"
+	echo "check-ref-metal: ok${hl_without:+, WITHOUT THE GPU PROBE OF THE LIGHT ($hl_without)} ($(sort -n "${tmp:?}/summary" | cut -f2- | tr -d '\n'))"
 fi
 _ok=1
 exit $fail
