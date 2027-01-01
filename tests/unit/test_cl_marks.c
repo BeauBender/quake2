@@ -149,7 +149,7 @@ TEST(cl_marks_blast_marks_what_is_near)
 	/* on the floor: one mark, under the blast, nearly whole; six lines were asked */
 	t_reset();
 	T_REQUIRE(CL_MarkBlastAt(t_floor, near, h) == 1);
-	T_CHECK(t_lines == 7);   /* and one point, for where they start */
+	T_CHECK(t_lines == 8);   /* and one point, for where they start, and a line straight at the floor */
 	T_CHECK(h[0].at[0] == 0.0f && h[0].at[2] == 0.0f && h[0].normal[2] == 1.0f);
 	T_CHECK(h[0].scale > 0.9f && h[0].scale <= 1.0f);
 
@@ -161,6 +161,60 @@ TEST(cl_marks_blast_marks_what_is_near)
 	/* sky under it: none */
 	t_surf.flags = SURF_SKY;
 	T_CHECK(CL_MarkBlastAt(t_floor, near, m) == 0);
+}
+
+/* a map of one endless wall through the origin, which looks along t_slope */
+static vec3_t t_slope;
+
+static trace_t
+t_slanted(const vec3_t start, const vec3_t end)
+{
+	const float a = DotProduct(start, t_slope), b = DotProduct(end, t_slope);
+	trace_t tr;
+	int i;
+
+	memset(&tr, 0, sizeof(tr));
+	tr.fraction = 1.0f;
+	VectorCopy(end, tr.endpos);
+	tr.startsolid = (a <= 0.0f);
+
+	if ((a > 0.0f) && (b < 0.0f))
+	{
+		tr.fraction = a / (a - b);
+
+		for (i = 0; i < 3; i++)
+		{
+			tr.endpos[i] = start[i] + tr.fraction * (end[i] - start[i]);
+		}
+
+		VectorCopy(t_slope, tr.plane.normal);
+		tr.surface = &t_surf;
+	}
+
+	return tr;
+}
+
+/* a blast before a wall that is square to no axis: one mark, straight across from it, where a rocket hit */
+TEST(cl_marks_blast_marks_a_slanted_wall_once)
+{
+	static const vec3_t slopes[] = { { 1, 1, 0 }, { 1, 1, 1 }, { -1, 2, 0 }, { 0, -1, 3 }, { 1, 0, 0 } };
+	cl_markhit_t h[CL_MARK_BLAST_HITS];
+	size_t i;
+
+	t_reset();
+
+	for (i = 0; i < sizeof(slopes) / sizeof(slopes[0]); i++)
+	{
+		vec3_t pos;
+
+		VectorCopy(slopes[i], t_slope);
+		VectorNormalize(t_slope);
+		VectorScale(t_slope, 13.0f, pos);
+		T_REQUIRE(CL_MarkBlastAt(t_slanted, pos, h) == 1);
+		T_CHECK(VectorLength(h[0].at) < 0.01f);
+		T_CHECK(DotProduct(h[0].normal, t_slope) > 0.999f);
+		T_CHECK(h[0].scale > 0.8f && h[0].scale < 0.85f);
+	}
 }
 
 /* the renderer's command, as the test registers it: what it was given */

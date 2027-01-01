@@ -21,12 +21,14 @@ under them. `r_marks` is `0` by default. No look and no graphics preset turns it
    `cl_marks_no_other_temp_entity` every other one that the client knows, which leave none.
 2. The client traces a line through the collision model of the map alone (`CM_BoxTrace` with head node 0). For a shot it goes
    from 4 units in front of the hit to 8 behind it, or from half a unit where another wall is nearer than 4. An explosion carries no direction, so the client traces 44 units along
-   each of the six axis directions and makes a mark, smaller with the distance, on each face found. A grenade or a barrel at rest is sent from
+   each of the six axis directions and makes a mark, smaller with the distance, on each face found: one mark for
+   a face, at the place of it nearest to the blast, also where a slanted wall is met by two or three of the lines
+   (`cl_marks_blast_marks_a_slanted_wall_once`). A grenade or a barrel at rest is sent from
    in the floor's plane on every floor at 0 or above (the message cuts its place to an eighth of a unit towards 0), where no
    line can start, so its place is moved off by a quarter of a unit first (`cl_marks_a_grenade_at_rest`). A door, a lift and every
    other moving part is a model of its own and is not in that tree, so it takes no mark. The line is traced through the solid
    brush models of the last frame too, and where it meets one first there is no mark: what is behind a closed door or under a
-   lift stays clean, for a shot as for a blast (`cl_marks_a_door_keeps_what_is_behind_it`). A monster is not looked for: a hit
+   lift stays clean, for a shot as for a blast; but see "What is left" for the floor in front of it (`cl_marks_a_door_keeps_what_is_behind_it`). A monster is not looked for: a hit
    on one leaves no mark by itself (`TE_BLOOD`), but a blast beside one marks the wall behind it. A face of sky, water or
    glass, and one that is never drawn, is refused by its flags.
 3. The client runs the console command `r_mark <kind> <x> <y> <z> <nx> <ny> <nz> <size>` (`Cmd_ExecuteString`), only when a
@@ -168,7 +170,7 @@ run has the marks as they are here. The pictures are kept outside the repository
 | machine gun along the wall | the same holes, squeezed by the angle as the wall's picture is; none stands off the wall |
 | rocket along the wall | *Enhanced*: soot and two cracks; *Ray traced*: as dark as that end of the wall, hard to make out |
 | railgun, head-on | one small, clean, dark hole |
-| machine gun, on a dark floor | dark holes; the first of the burst has a faint, lighter rim |
+| machine gun, on a dark floor | dark holes; the first of the burst lies in a slightly lighter chip |
 | machine gun, on a rock ceiling far above | small dark holes with light specks |
 | a rocket's and a grenade's mark on a dark floor | soot and long cracks, darker than the floor round them |
 
@@ -187,4 +189,7 @@ In both looks the marks are as light or dark as the wall they are on.
 - No dent with TASK423's surface depth; only the albedo is written.
 - A blast marks only faces that an axis line from its centre meets within 44 units; a wall that lies between the axes
   (the blast in a corner cut at 45 degrees) is still met, a face behind a pillar is not.
+- A blast's mark on the floor in front of a closed door, or of a wall thinner than the mark is wide, goes on over the floor
+  behind it, where that is one plane with it: the square is cut to the faces of the map, and the line looks for a door only
+  up to the mark's middle.
 - A mark is one square; it does not wrap round an outside corner, where the other face stays clean.
