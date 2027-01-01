@@ -498,7 +498,7 @@ R_Register(void)
 	r_lockpvs = ri.Cvar_Get("r_lockpvs", "0", 0);
 	gl1_waterwarp = ri.Cvar_Get("gl1_waterwarp", "1.0", CVAR_ARCHIVE);
 	r_water_ripple = ri.Cvar_Get("r_water_ripple", "1", CVAR_ARCHIVE);
-	r_bloom = ri.Cvar_Get("r_bloom", "0", CVAR_ARCHIVE);
+	r_bloom = ri.Cvar_Get("r_bloom", "1", CVAR_ARCHIVE);
 	r_lightlevel = ri.Cvar_Get("r_lightlevel", "0", 0);
 	gl1_overbrightbits = ri.Cvar_Get("gl1_overbrightbits", "0", CVAR_ARCHIVE);
 	r_modulate = ri.Cvar_Get("r_modulate", "1", CVAR_ARCHIVE);

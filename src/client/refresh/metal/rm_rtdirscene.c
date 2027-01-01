@@ -103,12 +103,12 @@ RM_RTDir_Init(const rmb_caps_t *caps)
 	r_rt_direct_sky = ri.Cvar_Get("r_rt_direct_sky", "1", CVAR_ARCHIVE);
 	r_rt_direct_seed = ri.Cvar_Get("r_rt_direct_seed", "0", 0);
 	r_rt_direct_bounce = ri.Cvar_Get("r_rt_direct_bounce", "1", CVAR_ARCHIVE);
-	r_rt_adapt = ri.Cvar_Get("r_rt_adapt", "0", CVAR_ARCHIVE);
+	r_rt_adapt = ri.Cvar_Get("r_rt_adapt", "1", CVAR_ARCHIVE);
 	r_rt_adapt_amount = ri.Cvar_Get("r_rt_adapt_amount", "0.6", CVAR_ARCHIVE);
 	r_rt_adapt_goal = ri.Cvar_Get("r_rt_adapt_goal", "0.25", CVAR_ARCHIVE);
 	r_rt_adapt_min = ri.Cvar_Get("r_rt_adapt_min", "0.5", CVAR_ARCHIVE);
 	r_rt_adapt_max = ri.Cvar_Get("r_rt_adapt_max", "2.5", CVAR_ARCHIVE);
-	r_rt_live = ri.Cvar_Get("r_rt_live", "0", CVAR_ARCHIVE);
+	r_rt_live = ri.Cvar_Get("r_rt_live", "1", CVAR_ARCHIVE);
 	r_rt_live_scale = ri.Cvar_Get("r_rt_live_scale", "2", CVAR_ARCHIVE);
 	r_rt_live_dlights = ri.Cvar_Get("r_rt_live_dlights", "2", CVAR_ARCHIVE);
 	r_rt_live_lightmap = ri.Cvar_Get("r_rt_live_lightmap", "0.25", CVAR_ARCHIVE);

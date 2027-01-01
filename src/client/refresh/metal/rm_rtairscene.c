@@ -44,7 +44,7 @@ static int air_active;      /* this frame's view has it */
 void
 RM_RTAir_Init(const rmb_caps_t *caps)
 {
-	r_rt_air = ri.Cvar_Get("r_rt_air", "0", 0);
+	r_rt_air = ri.Cvar_Get("r_rt_air", "1", 0);
 	r_rt_air_density = ri.Cvar_Get("r_rt_air_density", "1", 0);
 	r_rt_air_strength = ri.Cvar_Get("r_rt_air_strength", "1", 0);
 	r_rt_air_reach = ri.Cvar_Get("r_rt_air_reach", "1024", 0);

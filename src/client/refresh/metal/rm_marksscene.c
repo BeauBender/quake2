@@ -170,7 +170,7 @@ RM_Mark_f(void)
 void
 RM_Marks_Init(void)
 {
-	r_marks = ri.Cvar_Get("r_marks", "0", CVAR_ARCHIVE);
+	r_marks = ri.Cvar_Get("r_marks", "1", CVAR_ARCHIVE);
 	ri.Cmd_AddCommand("r_mark", RM_Mark_f);
 	rm_marks_clear(&marks);
 	mark_now = 0.0f;

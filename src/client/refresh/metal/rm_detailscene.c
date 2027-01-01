@@ -36,7 +36,7 @@ static int on, packed;  /* this view's walls have detail; its tilt goes to the t
 void
 RM_Detail_Init(void)
 {
-	r_detail = ri.Cvar_Get("r_detail", "0", 0);
+	r_detail = ri.Cvar_Get("r_detail", "1", 0);
 	r_detail_color = ri.Cvar_Get("r_detail_color", "1", 0);
 	r_detail_bump = ri.Cvar_Get("r_detail_bump", "1", 0);
 	r_detail_shape = ri.Cvar_Get("r_detail_shape", "1", 0);
