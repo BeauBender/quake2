@@ -33,8 +33,10 @@ id<MTLTexture> rmb_present_take(int w, int h);
 int rmb_present_region(int region, int same_format, int hdr, int have_pso);
 int rmb_present_written(id<MTLCommandBuffer> cmd, id<CAMetalDrawable> drawable, int region);
 id<CAMetalDrawable> rmb_next_drawable(void);
-id<MTLCommandBuffer> rmb_present_begin(id<MTLCommandBuffer> frame);
-void rmb_present_commit(void);
+int rmb_present_later(void);
+/* writes drawable through cmd and asks for its present; 0 when nothing was written (on rmb_present_order, FIX570) */
+typedef int (^rmb_present_fn)(id<MTLCommandBuffer> cmd, id<CAMetalDrawable> drawable);
+void rmb_present_commit(rmb_present_fn encode);
 
 void rmb_watch(id<MTLCommandBuffer> cmd);
 int rmb_commit_wait(id<MTLCommandBuffer> cmd);

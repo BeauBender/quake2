@@ -36,6 +36,13 @@ from `rmb_frame_begin` and `rmb_frame_end` in `rmb_encode.m`, whose
 `src/client/refresh/gl1/metal/mgl_layer.m`, called from
 `mgl_layer_frame_begin` and `mgl_layer_present`.
 
+**Since [FIX570](FIX570.md)** a frame of `ref_metal` takes its drawable, and its
+present is encoded, only once it is through the GPU, not when it ends: taken at
+its end, three drawables served every second frame when the GPU was the limit.
+`rmb_present_begin` is gone, there are five present slots, and a frame that
+finds no drawable gives its slot back when it is through the GPU. What follows
+is round 3 as it was.
+
 - The next drawable is acquired ahead, on a serial dispatch queue, one at
   a time, and taken by the frame only when it is there.
 - There are four present slots: one for each of the layer's three

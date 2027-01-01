@@ -39,6 +39,7 @@
 
 #include <mach/mach_time.h>
 #include <math.h>
+#include <os/lock.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -315,7 +316,7 @@ rmb_frame_begin(int w, int h, int dw, int dh, const float *clear_rgba)
 			frame_cmd = nil;
 			frame_skipped = 1;
 			rmb_counts.skipped++;
-			rmb_present_commit();   /* nothing to present: the present slot comes back */
+			rmb_present_commit(nil);   /* nothing to present: the present slot comes back */
 			dispatch_semaphore_signal(rmb_frame_sem);
 			return 0;
 		}
@@ -1416,12 +1417,15 @@ rmb_keep_drop(void)
 static id<MTLBuffer> probe_buf;
 static int probe_x, probe_y, probe_fmt;
 static atomic_uint probe_word;
+static os_unfair_lock probe_lock = OS_UNFAIR_LOCK_INIT;   /* the four above: the copy runs on rmb_present_order with display sync off (FIX570) */
 
 void
 rmb_hdr_probe_ask(int x, int y)
 {
 	const int arm = (x >= 0) && (y >= 0);
 	unsigned w = atomic_load(&probe_word);
+
+	os_unfair_lock_lock(&probe_lock);
 
 	if (arm)
 	{
@@ -1433,6 +1437,8 @@ rmb_hdr_probe_ask(int x, int y)
 	while (!atomic_compare_exchange_weak(&probe_word, &w, rm_probe_ask_word(w, arm)))
 	{
 	}
+
+	os_unfair_lock_unlock(&probe_lock);
 }
 
 int
@@ -1455,7 +1461,7 @@ rmb_hdr_probe_take(int *fmt, int *x, int *y, unsigned char px[8])
 	return 1;
 }
 
-/* at the present, the drawable written: the asked pixel (held to the drawable) copied out by cmd */
+/* at the present, the drawable written: the asked pixel (held to the drawable) copied out by cmd; probe_lock is held */
 static void
 rmb_hdr_probe_copy(id<MTLCommandBuffer> cmd, id<MTLTexture> dst)
 {
@@ -1668,11 +1674,10 @@ rmb_frame_timing(void)
  */
 static int rmb_alpha_reported;
 
-/* Alpha 1 over the whole of tex, colour untouched. */
+/* Alpha 1 over the whole of tex, colour untouched; pso is rmb_alpha_pipe's. */
 static void
-rmb_force_alpha(id<MTLCommandBuffer> cmd, id<MTLTexture> tex)
+rmb_force_alpha(id<MTLCommandBuffer> cmd, id<MTLTexture> tex, id<MTLRenderPipelineState> pso)
 {
-	id<MTLRenderPipelineState> pso = rmb_alpha_pipe();
 	MTLRenderPassDescriptor *rp;
 	id<MTLRenderCommandEncoder> enc;
 
@@ -1693,12 +1698,8 @@ rmb_force_alpha(id<MTLCommandBuffer> cmd, id<MTLTexture> tex)
 	rp.colorAttachments[0].loadAction = MTLLoadActionLoad;
 	rp.colorAttachments[0].storeAction = MTLStoreActionStore;
 	enc = [cmd renderCommandEncoderWithDescriptor:rp];
-
-	if (rmb_fmt_bind(enc, pso))
-	{
-		[enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
-	}
-
+	[enc setRenderPipelineState:pso];
+	[enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
 	[enc endEncoding];
 }
 
@@ -1722,15 +1723,55 @@ rmb_present_inset_set(const rm_inset_t *in)
 }
 
 /*
- * FIX51: the frame onto the drawable of a layer that is not opaque, in one
- * pass: the frame's rows of r with alpha 1 (rm_fragment_present), the rest
- * of the drawable black, as the copy and FIX53's alpha pass leave it.
- * Returns 0 when pso could not be bound (rmb_fmt_bind): nothing was drawn,
- * and the drawable is not presented (FIX133).
+ * What the present of a frame reads, settled on the engine's thread when
+ * the frame ends (rmb_present_set): with display sync off the present is
+ * encoded later, on another thread (rmb_present_commit, FIX570), while the
+ * next frames change the renderer's state.
  */
-static int
-rmb_present_pass(id<MTLCommandBuffer> cmd, id<MTLRenderPipelineState> pso, id<MTLTexture> dst, const rm_present_t *r)
+typedef struct
 {
+	id<MTLTexture> color;               /* the frame */
+	id<MTLRenderPipelineState> pso;     /* the one-pass present; nil: a copy, then alpha (may be nil) */
+	id<MTLRenderPipelineState> alpha;
+	rm_present_t r;
+	int region;                         /* 0: nothing is written and nothing presented */
+	int opaque, hdr;
+	float peak;
+} rmb_present_t;
+
+/* p for the frame that ends and a drawable of w by h in format. */
+static void
+rmb_present_set(rmb_present_t *p, NSUInteger w, NSUInteger h, MTLPixelFormat format)
+{
+	id<MTLRenderPipelineState> pso;
+
+	p->color = color;
+	/* r_hdr's float16 path (TASK196): always the pass, which decodes the frame to linear light once */
+	p->hdr = rmb_hdr_on();
+	p->opaque = rmb_layer.opaque;
+	pso = p->hdr ? rmb_present_hdr_pipe() : p->opaque ? nil : rmb_present_pipe();
+	p->pso = rmb_fmt_pipe(pso);
+	p->alpha = rmb_alpha_pipe();
+	p->peak = rmb_hdr_peak;
+	/* at gl1's place: the frame's bottom-left corner on the drawable's (FIX45) */
+	p->region = rm_present_region_in((int)color.width, (int)color.height, (int)w, (int)h, &rmb_inset, &p->r);
+
+	/*
+	 * a drawable or a frame of the other format (r_hdr switched while it was held) is not presented,
+	 * nor a float16 frame without its present pipeline or with a draw skipped (rmb_fmt_bind, FIX133)
+	 */
+	p->region = rmb_present_region(p->region, format == color.pixelFormat, p->hdr, p->pso != nil);
+}
+
+/*
+ * FIX51: the frame onto the drawable of a layer that is not opaque, in one
+ * pass: the frame's rows of p->r with alpha 1 (rm_fragment_present), the
+ * rest of the drawable black, as the copy and FIX53's alpha pass leave it.
+ */
+static void
+rmb_present_pass(id<MTLCommandBuffer> cmd, id<MTLTexture> dst, const rmb_present_t *p)
+{
+	const rm_present_t *r = &p->r;
 	MTLRenderPassDescriptor *rp = [MTLRenderPassDescriptor renderPassDescriptor];
 	id<MTLRenderCommandEncoder> enc;
 	MTLViewport vp = { (double)r->dst_x, (double)r->dst_y, (double)r->w, (double)r->h, 0.0, 1.0 };
@@ -1742,26 +1783,80 @@ rmb_present_pass(id<MTLCommandBuffer> cmd, id<MTLRenderPipelineState> pso, id<MT
 	rp.colorAttachments[0].clearColor = MTLClearColorMake(0, 0, 0, 1);
 	rp.colorAttachments[0].storeAction = MTLStoreActionStore;
 	enc = [cmd renderCommandEncoderWithDescriptor:rp];
-
-	if (!rmb_fmt_bind(enc, pso))
-	{
-		[enc endEncoding];
-		return 0;
-	}
-
+	[enc setRenderPipelineState:p->pso];
 	[enc setViewport:vp];
-	[enc setFragmentTexture:color atIndex:0];
+	[enc setFragmentTexture:p->color atIndex:0];
 	[enc setFragmentBytes:ofs length:sizeof(ofs) atIndex:0];
 
 	/* r_hdr's present (TASK196, HD3) holds each channel to the peak in force */
-	if (rmb_hdr_on())
+	if (p->hdr)
 	{
-		[enc setFragmentBytes:&rmb_hdr_peak length:sizeof(rmb_hdr_peak) atIndex:1];
+		[enc setFragmentBytes:&p->peak length:sizeof(p->peak) atIndex:1];
 	}
 
 	[enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
 	[enc endEncoding];
-	return 1;
+}
+
+/*
+ * Writes drawable from the frame of p through cmd and asks for its
+ * present; 0 when there is nothing to write, and it is not presented. It
+ * reads p and no other state of the renderer but the HDR probe's, under
+ * its lock.
+ */
+static int
+rmb_present_encode(id<MTLCommandBuffer> cmd, id<CAMetalDrawable> drawable, const rmb_present_t *p)
+{
+	id<MTLTexture> dst = drawable.texture;
+	const rm_present_t *r = &p->r;
+
+	if (!p->region)
+	{
+		return 0;   /* a drawable nothing wrote is not presented (FIX133) */
+	}
+
+	if (p->pso)
+	{
+		/* a layer that is not opaque: the copy and the alpha 1 of FIX53 in one pass (FIX51) */
+		rmb_present_pass(cmd, dst, p);
+	}
+	else
+	{
+		id<MTLBlitCommandEncoder> blit;
+
+		/* a smaller frame: the rest of the drawable black, as the shim's whole-window clear */
+		if (((NSUInteger)r->w < dst.width) || ((NSUInteger)r->h < dst.height))
+		{
+			MTLRenderPassDescriptor *rp = [MTLRenderPassDescriptor renderPassDescriptor];
+
+			rp.colorAttachments[0].texture = dst;
+			rp.colorAttachments[0].loadAction = MTLLoadActionClear;
+			rp.colorAttachments[0].clearColor = MTLClearColorMake(0, 0, 0, 1);
+			rp.colorAttachments[0].storeAction = MTLStoreActionStore;
+			[[cmd renderCommandEncoderWithDescriptor:rp] endEncoding];
+		}
+
+		blit = [cmd blitCommandEncoder];
+
+		[blit copyFromTexture:p->color sourceSlice:0 sourceLevel:0
+				sourceOrigin:MTLOriginMake(0, (NSUInteger)r->src_y, 0)
+				sourceSize:MTLSizeMake((NSUInteger)r->w, (NSUInteger)r->h, 1)
+				toTexture:dst destinationSlice:0 destinationLevel:0
+				destinationOrigin:MTLOriginMake((NSUInteger)r->dst_x, (NSUInteger)r->dst_y, 0)];
+		[blit endEncoding];
+
+		if (!p->opaque)
+		{
+			rmb_force_alpha(cmd, dst, p->alpha);
+		}
+	}
+
+	/* metal_hdr_probe (TASK196): the pixel as presented, after the present wrote it */
+	os_unfair_lock_lock(&probe_lock);
+	rmb_hdr_probe_copy(cmd, dst);
+	os_unfair_lock_unlock(&probe_lock);
+
+	return rmb_present_written(cmd, drawable, p->region);
 }
 
 void
@@ -1776,7 +1871,7 @@ rmb_frame_end(void)
 	{
 		if (!frame_skipped)
 		{
-			rmb_present_commit();   /* nothing to present: the present slot comes back */
+			rmb_present_commit(nil);   /* nothing to present: the present slot comes back */
 			dispatch_semaphore_signal(rmb_frame_sem);
 		}
 
@@ -1788,6 +1883,7 @@ rmb_frame_end(void)
 	{
 		dispatch_semaphore_t sem = rmb_frame_sem;
 		id<CAMetalDrawable> drawable;
+		rmb_present_fn later = nil;
 
 		if (frame_passes == 0)
 		{
@@ -1813,77 +1909,32 @@ rmb_frame_end(void)
 			frame_cmd.label = @"ref_metal present";
 		}
 
-		drawable = rmb_next_drawable();   /* with display sync off, nil when none is ready (FIX51) */
-
-		if (drawable)
+		if (rmb_present_later())
 		{
-			id<MTLTexture> dst = drawable.texture;
-			/* the frame's command buffer, or with display sync off the present queue's, which reads color (FIX51) */
-			id<MTLCommandBuffer> pcmd = rmb_present_begin(frame_cmd);
-			/* r_hdr's float16 path (TASK196): always the pass, which decodes the frame to linear light once */
-			const int hdr = rmb_hdr_on();
-			id<MTLRenderPipelineState> pso = hdr ? rmb_present_hdr_pipe() : rmb_layer.opaque ? nil : rmb_present_pipe();
-			rm_present_t r;
-			/* at gl1's place: the frame's bottom-left corner on the drawable's (FIX45) */
-			int region = rm_present_region_in((int)color.width, (int)color.height, (int)dst.width, (int)dst.height, &rmb_inset, &r);
+			/* display sync off: once the frame is through the GPU, if a drawable of the layer's size is there then (FIX570) */
+			const CGSize size = rmb_layer.drawableSize;
+			rmb_present_t p;
 
-			/*
-			 * a drawable or a frame of the other format (r_hdr switched while it was held) is not presented,
-			 * nor a float16 frame without its present pipeline or with a draw skipped (rmb_fmt_bind, FIX133)
-			 */
-			region = rmb_present_region(region, dst.pixelFormat == color.pixelFormat, hdr, pso != nil);
-
-			if (region && pso)
-			{
-				/* a layer that is not opaque: the copy and the alpha 1 of FIX53 in one pass (FIX51) */
-				if (!rmb_present_pass(pcmd, pso, dst, &r))
-				{
-					region = 0;   /* nothing written: not presented */
-				}
-			}
-			else if (region)
-			{
-				id<MTLBlitCommandEncoder> blit;
-
-				/* a smaller frame: the rest of the drawable black, as the shim's whole-window clear */
-				if (((NSUInteger)r.w < dst.width) || ((NSUInteger)r.h < dst.height))
-				{
-					MTLRenderPassDescriptor *rp = [MTLRenderPassDescriptor renderPassDescriptor];
-
-					rp.colorAttachments[0].texture = dst;
-					rp.colorAttachments[0].loadAction = MTLLoadActionClear;
-					rp.colorAttachments[0].clearColor = MTLClearColorMake(0, 0, 0, 1);
-					rp.colorAttachments[0].storeAction = MTLStoreActionStore;
-					[[pcmd renderCommandEncoderWithDescriptor:rp] endEncoding];
-				}
-
-				blit = [pcmd blitCommandEncoder];
-
-				[blit copyFromTexture:color sourceSlice:0 sourceLevel:0
-						sourceOrigin:MTLOriginMake(0, (NSUInteger)r.src_y, 0)
-						sourceSize:MTLSizeMake((NSUInteger)r.w, (NSUInteger)r.h, 1)
-						toTexture:dst destinationSlice:0 destinationLevel:0
-						destinationOrigin:MTLOriginMake((NSUInteger)r.dst_x, (NSUInteger)r.dst_y, 0)];
-				[blit endEncoding];
-
-				if (!rmb_layer.opaque)
-				{
-					rmb_force_alpha(pcmd, dst);
-				}
-			}
-
-			/* metal_hdr_probe (TASK196): the pixel as presented, after the present wrote it */
-			if (region)
-			{
-				rmb_hdr_probe_copy(pcmd, dst);
-			}
-
-			/* a drawable nothing wrote is not presented (FIX133) */
-			rmb_present_written(pcmd, drawable, region);
+			rmb_present_set(&p, (NSUInteger)size.width, (NSUInteger)size.height, rmb_layer.pixelFormat);
+			later = ^(id<MTLCommandBuffer> cmd, id<CAMetalDrawable> d) {
+				return rmb_present_encode(cmd, d, &p);
+			};
 		}
 		else
 		{
-			rmb_counts.no_drawable++;
+			drawable = rmb_next_drawable();   /* with display sync off nil: every present slot is held (FIX51) */
+
+			if (drawable)
+			{
+				rmb_present_t p;
+
+				rmb_present_set(&p, drawable.texture.width, drawable.texture.height, drawable.texture.pixelFormat);
+				(void)rmb_present_encode(frame_cmd, drawable, &p);
+			}
+			else
+			{
+				rmb_counts.no_drawable++;
+			}
 		}
 
 		rmb_upload_flush();     /* committed ahead of the frame that reads it */
@@ -1913,7 +1964,7 @@ rmb_frame_end(void)
 			[frame_cmd commit];
 		}
 
-		rmb_present_commit();   /* after the frame it copies (FIX51) */
+		rmb_present_commit(later);   /* after the frame it copies (FIX51) */
 	}
 
 	rmb_counts.frames++;
@@ -1938,7 +1989,7 @@ rmb_encode_abandon(void)
 				dispatch_semaphore_signal(sem);
 			}];
 			[frame_cmd commit];
-			rmb_present_commit();   /* nothing presented: the present slot comes back (FIX51) */
+			rmb_present_commit(nil);   /* nothing presented: the present slot comes back (FIX51) */
 		}
 	}
 
@@ -1991,9 +2042,11 @@ rmb_encode_release(void)
 		retro_said = 0;
 
 		/* metal_hdr_probe: its buffer, and the word idle in the next generation, so no completion still in flight matches a later probe */
+		os_unfair_lock_lock(&probe_lock);
 		probe_buf = nil;
 		probe_x = probe_y = probe_fmt = 0;
 		atomic_store(&probe_word, rm_probe_ask_word(atomic_load(&probe_word), 0));
+		os_unfair_lock_unlock(&probe_lock);
 
 		rmb_gbuf_release();
 		rmb_fx_release();
