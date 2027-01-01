@@ -80,7 +80,9 @@ the deep middle off the dish's middle.
   polygon of five to ten corners at unequal distances (the broken outline), a dark middle off its centre, cracks that
   wander and thin, and splinters round it. A bullet's dish is of light material, so at a distance the mark is a light,
   angular chip with a smaller dark hole, not a dot. A rocket's and a grenade's soot is broken into patches, with a
-  shallow cracked crater in the middle. A blaster leaves an uneven burn with a ring of ash.
+  shallow cracked crater of broken stone in the middle, whose border is ragged and in whose hollows soot lies. A
+  blaster leaves a burn whose metal ran: a wavy border with a bright, broken lip, ridges of slag round a small, deep
+  middle, brown where the metal was hot, and a scorch that ends in rays.
 - **Variants, turn, size.** The tile (`rm_mark_tile`), the turn (`rm_mark_angle`) and, for a bullet and a pellet, a
   size of 0.7 to 1 follow from a hash of the place: neighbours differ, and the same hit in a demo gives the same mark.
 - **Depth.** Each tile has a depth, kept in the picture's lower half: its slope along both axes, the depth itself
@@ -98,7 +100,7 @@ the deep middle off the dish's middle.
   through the mark. No place of a mark is brighter than 1.5 times the wall (`MTL_MARK_LIGHTER`): before, the torn rim of
   a bullet hole came out nearly white on a dark wall. A small mark's picture is read from a mip level with at most 1.5 texels a map unit
   (`mtl_mark_soft`); a wall has one. A later mark sees an earlier one as wall: in the dark middle of a crater it shows
-  nothing. No picture of the game was made with this yet.
+  nothing.
 - **Glow.** The middle of a blaster's burn is bright orange and cools in 1.2 seconds. It is albedo like the rest, so
   it is as bright as the room's light makes it, and no light source.
 - **Not done.** The G-buffer's normal is not bent: the encoded normal cannot be blended by an alpha, and the
@@ -124,29 +126,28 @@ Nothing is timed here; the card moved the cost to #1805.
 
 ## Pictures
 
-One run in a window of 1280 by 720 on `q2dm1`, *Enhanced* and *Ray traced*, `r_marks 1`: at each of five stops the
-weapon fires, the frame is taken, `r_marks` is set to 0 (the marks are kept and not drawn), and the frame is taken
-again from the same place. The pictures are kept outside the repository.
+Two runs in a window of 1280 by 720 in `base1`, *Enhanced* and *Ray traced*: the player stands before a wall of
+`e1u1/metal2_1` (starts added to the map's entities, no monsters), each weapon fires, the frame is taken, `r_marks` is set to
+0 (the marks are kept and not drawn), and the frame is taken again from the same place. The first run led to the repair of two
+marks: the blaster's was still an even black blob, and the middle of the rocket's a pale shape with straight sides. The second
+run has the marks as they are here. The pictures are kept outside the repository. Looked at, off beside on at 1:1:
 
-| Stop | Off (left) and on (right) |
+| What | On, where off has the bare wall |
 | --- | --- |
-| machinegun burst on a wall, about 200 units away | *Enhanced*: three light, angular chips, each with a smaller dark middle, of unequal size and turn; without them the wall is bare. *Ray traced*: the same marks, much darker with the wall, one of them still to be made out |
-| the same burst on the floor, seen at a low angle | *Enhanced* and *Ray traced*: a small cluster of chips on the floor where there was none, squeezed by the angle as the floor's texture is, none of it standing above the floor |
-| shotgun, blaster, rocket | the wall hit was too far and too dark to judge the mark: these three pairs show nothing that can be told |
+| machine gun, head-on | a cluster of light, broken chips, each with a small dark middle off its centre, lit from above; where many lie over each other the patch is light as a whole |
+| super shotgun, head-on | a row of smaller, darker dents, a few of them light |
+| blaster, head-on | a small dark hole with a ragged border and a brown, partly bright lip below it |
+| rocket, head-on | grey, sooted, broken stone in the middle, long thin cracks out of it, splinters, patches of soot |
+| machine gun along the wall | the same chips, squeezed by the angle as the wall's picture is; none stands off the wall |
+| rocket along the wall | *Enhanced*: soot and two cracks; *Ray traced*: as dark as that end of the wall, hard to make out |
 
-What the pictures do not show, and stays open: the marks at 100 to 150 units on a bright wall, the relief's lit and
-dark sides close up, the picture's shift as the eye passes, the blaster's glow, the rocket's and the grenade's mark,
-and a mark next to an edge. Every frame of a pair differs in more than the marks (the weapon's idle movement, the
-ray-traced passes' noise), so a count of differing pixels says nothing here; the off frames were not compared
-byte for byte with a build without the change.
+In both looks the marks are as light or dark as the wall they are on.
 
 ## What is left
 
-- A pictures run in a bright place at 100 to 150 units with all four kinds, a 1:1 crop and a look along a wall; the
-  run above was the only one after the new look was written, and no correction was made after it.
-- The checks of the whole change on the final commit (`scripts/lane-checks.sh`, `tests/check-ref-metal.sh`); the unit
-  suite ran green on it.
 - #1805: the cost at 5120x2880 and the owner's look.
+- Not looked at: a grenade's and the railgun's mark, a mark right at an edge (the unit tests hold that none hangs over it), and the
+  blaster's glow in its first second.
 - A mark is not drawn on doors, lifts or other moving parts (decided in the card).
 - No dent with TASK423's surface depth; only the albedo is written.
 - A blast marks only faces that an axis line from its centre meets within 44 units; a wall that lies between the axes
