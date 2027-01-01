@@ -8961,7 +8961,7 @@ for pin in "rmb_encode.m|id<MTLDepthStencilState> dss = rmb_gbuf_region_ds(ds, r
 	"rmb_encode.m|[frame_enc setStencilReferenceValue:0];" "rmb_encode.m|rmb_ref_marked = 1;" \
 	"rmb_encode.m|rmb_draw_3d_unmark();|6" \
 	"rm_main.c|rmb_gbuf_set_forward(MTL_IQ_FWD_OTHER);" "rm_main.c|rmb_gbuf_set_forward(MTL_IQ_FWD_NONE);|2" \
-	"rm_surf.c|RM_DynFlush();|6" \
+	"rm_surf.c|RM_DynFlush();|7" \
 	"rmb_gbuf.m|view_region = (path == RM_GB_PATH_GBUFFER) && (show_what == RM_GB_SHOW_REGION) && rmb_gbuf_region_made();" \
 	"rmb_gbuf.m|rmb_frame_close_pass_keep();" \
 	"rm_gbufscene.c|rmb_gbuf_set_show_proj(proj_u[10], proj_u[14]);" "rm_gbufscene.c|rmb_gbuf_set_show(rm_gb_show(r_rt_gbuffer_show->value));|2"; do

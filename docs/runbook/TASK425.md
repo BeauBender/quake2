@@ -93,6 +93,8 @@ All of the arithmetic is in `src/client/refresh/metal/common/mtl_bloom_math.h`, 
    weight, together 1 (`mtl_bloom_weight`, `mtl_bloom_step`). The weights are counted from the smallest picture, whose
    pixels are a share of the view's height, so the halo has the same look at 1280x720 and at 5120x2880: the three
    smallest are the wide part, those above the tight one.
+   A yellow spreads as an orange (`mtl_bloom_warm`): over a dark wall a yellow halo fades to olive, and the one round an
+   explosion looked green. White, blue, cyan, red and green light is as it was.
 5. **The mix.** The sum, sampled bilinearly, times the strength, is limited: its largest component comes near to 0.6 of
    white and never reaches it, all three alike, so a halo keeps its colour (`mtl_bloom_part`). It is added in linear
    light and only to the room the pixel has below white, so a lamp itself, a white wall and white text in the world keep
