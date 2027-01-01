@@ -264,8 +264,10 @@ a tenth weaker in sum, as a thing drawn at two thirds of the size and scaled up 
 frame. Over demo1 and demo2, every 40th frame (18 and 16 pairs a variant): without a scaler no pixel fell in either
 look; with the temporal scaler at most 5 pixels of a frame fell by more than 8 in demo1 and at most 379 in demo2
 (Enhanced; 258 in Ray traced), beside 95000 that rose, in the frame where the railgun fills the corner. The pairs
-are 40 frames apart, so they do not show a trail from one frame to the next behind a model that moves; that was
-judged on the still scene only.
+are 40 frames apart, but a trail is in every single frame: with the scaler's history the mark would cover more pixels than without the
+scaler, by as much as the model moved. In the same 34 frames of both demos, with the view and the models moving, it covers at most a third
+more (1447 pixels for 1103, a lens far away), and at most 2 % more where the weapon in the hand fills the corner. That is the edge of a
+small mark scaled up, and no trail.
 
 ## Left
 
@@ -277,7 +279,7 @@ judged on the still scene only.
 - In bright light the glow is added, so a marked part is brighter than its skin. Taking the larger of the lit skin
   and the glow instead would leave a bright room as it is; it needs another blend.
 - The 15 pictures that no skin of the games names, `objects/pointer` among them, were not seen drawn.
-- A whole dead monster in a picture, and a look at a trail behind a moving model frame by frame.
+- A whole dead monster in a picture.
 - The pictures take 4/3 x 4 bytes a texel of the whole skin for a mark of about 2 % of it.
 - A mod that repaints a model's 1997 skin gets its MD2 ([FIX577](FIX577.md)) and so no glow. A mod that puts its own image in the *md5* folder
   beside the re-release's model keeps the MD5, and the re-release's marks shine over its paint, unless it brings a `_glow` picture too.
