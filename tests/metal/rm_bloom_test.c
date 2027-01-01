@@ -103,6 +103,35 @@ test_keep(void)
 	CHECK(mtl_bloom_keep(mtl_hdr_linear(MTL_BLOOM_DIM)) == 0.0f);
 }
 
+/* a yellow spreads as an orange, and no other colour changes */
+static void
+test_warm(void)
+{
+	int i, rising = 1;
+	float last = 0.0f;
+
+	CHECK(fabsf(mtl_bloom_warm(1.0f, 1.0f, 0.0f) - MTL_BLOOM_WARM) < 1e-6f);
+	CHECK(mtl_bloom_warm(1.0f, 0.5f, 0.0f) < 0.5f);
+	CHECK(mtl_bloom_warm(1.0f, 1.0f, 1.0f) == 1.0f);
+	CHECK(mtl_bloom_warm(0.5f, 0.5f, 0.5f) == 0.5f);
+	CHECK(mtl_bloom_warm(0.0f, 1.0f, 0.0f) == 1.0f);
+	CHECK(mtl_bloom_warm(0.5f, 1.0f, 0.0f) == 1.0f);
+	CHECK(mtl_bloom_warm(0.0f, 1.0f, 1.0f) == 1.0f);
+	CHECK(mtl_bloom_warm(0.2f, 0.4f, 1.0f) == 0.4f);
+	CHECK(mtl_bloom_warm(1.0f, 0.0f, 0.0f) == 0.0f);
+
+	/* from yellow to white with no step */
+	for (i = 0; i <= 1000; i++)
+	{
+		const float g = mtl_bloom_warm(1.0f, 1.0f, i / 1000.0f);
+
+		rising &= (g >= last) && ((i == 0) || (g - last < 0.002f));
+		last = g;
+	}
+
+	CHECK(rising);
+}
+
 static void
 test_pyramid(void)
 {
@@ -684,6 +713,7 @@ int
 main(void)
 {
 	test_keep();
+	test_warm();
 	test_pyramid();
 	test_weights();
 	test_mix();

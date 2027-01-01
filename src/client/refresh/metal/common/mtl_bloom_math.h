@@ -107,6 +107,31 @@ mtl_bloom_keep(float m)
 	return t * t * (3.0f - 2.0f * t);
 }
 
+/*
+ * The green of a source's light r, g, b (linear) as it spreads. A yellow fades to olive over a dark wall, which the eye
+ * takes for green, so a saturated yellow or orange spreads as the orange of a fire: its green falls to
+ * MTL_BLOOM_WARM of itself. White, grey, blue, cyan, red and green are as they were, and so is what has more green
+ * than red by a quarter; between them the share is smooth.
+ */
+#define MTL_BLOOM_WARM 0.35f
+
+static inline float
+mtl_bloom_warm(float r, float g, float b)
+{
+	const float low = (r < g) ? r : g;
+	float pure, warm;
+
+	if (!(low > 0.0f) || !(b < low))
+	{
+		return g;
+	}
+
+	pure = (b > 0.0f) ? (1.0f - b / low) : 1.0f;                     /* 1 for a colour with no blue, 0 for a grey */
+	warm = (g > r) ? (1.0f - 4.0f * (g / r - 1.0f)) : 1.0f;     /* 1 down from as much red as green, 0 for a green */
+	warm = (warm > 0.0f) ? warm : 0.0f;
+	return g * (1.0f - (1.0f - MTL_BLOOM_WARM) * pure * pure * warm);
+}
+
 /* the number of pictures for a view of w x h pixels: as many as have MTL_BLOOM_MIN_SIDE pixels on their shorter side, 0 to MTL_BLOOM_LEVELS */
 static inline int
 mtl_bloom_levels(int w, int h)

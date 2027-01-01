@@ -659,7 +659,7 @@ rm_bloom_bright(float4 s)
 
 	const float3 l = float3(mtl_bloom_cap(mtl_hdr_linear(s.r)), mtl_bloom_cap(mtl_hdr_linear(s.g)), mtl_bloom_cap(mtl_hdr_linear(s.b)));
 
-	return l * mtl_bloom_keep(max(l.r, max(l.g, l.b)));
+	return float3(l.r, mtl_bloom_warm(l.r, l.g, l.b), l.b) * mtl_bloom_keep(max(l.r, max(l.g, l.b)));
 }
 
 /*
