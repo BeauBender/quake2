@@ -491,6 +491,13 @@ static const char *const rtg_cvars[] = {
 	"r_rt_gunshadow",
 	"r_rt_jitter_x",
 	"r_rt_jitter_y",
+	/* TASK433: the live returned light in the bounce's place, a few rays a world pixel, its strengths and its
+	   rays: read only while the direct light runs */
+	"r_rt_live",
+	"r_rt_live_dlights",
+	"r_rt_live_lightmap",
+	"r_rt_live_rays",
+	"r_rt_live_scale",
 	/* RT2's depth and motion on the raster path (an upscaler's input), on any Metal GPU */
 	"r_rt_motion",
 	/* a check of the motion images, the raster path's */

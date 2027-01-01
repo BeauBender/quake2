@@ -52,6 +52,7 @@
 #include "../common/mtl_rtsun_math.h"
 #include "../common/mtl_rtsky_math.h"
 #include "../common/mtl_rtexp_math.h"
+#include "../common/mtl_rtlive_math.h"
 
 /* ---- rm_rtdir.c: no SDL, no Metal ----------------------------------------------------- */
 
@@ -382,6 +383,16 @@ void rm_rtdir_view_bounce(rm_rtdir_view_t *v, float scale);
  */
 void rm_rtdir_view_adapt(rm_rtdir_view_t *v, float k);
 
+/*
+ * TASK433: the live returned light's parameters for a view with the bounce
+ * scale bounce (rm_rtdir_bounce_scale's) at brightness k (1 for none),
+ * from r_rt_live_scale, r_rt_live_dlights, r_rt_live_lightmap and
+ * r_rt_live_rays, each held to its range. 0, out untouched, when show
+ * traces no bounce or nothing would be added.
+ */
+int rm_rtdir_live(unsigned show, float bounce, float k, float scale, float dlights, float lightmap, float rays,
+		mtl_rtlive_t *out);
+
 /* TASK189 slice 2: r_rt_direct_bounce as the pass takes it: 0 to MTL_RTSKY_BOUNCE_MAX, 0 for a value that is not finite */
 float rm_rtdir_bounce_scale(float v);
 
@@ -655,6 +666,13 @@ void rmb_rtdir_set_view(const rm_rtdir_view_t *v, const float *styles);
  * light is the resolve's, bit for bit. 1 when the view accumulates.
  */
 int rmb_rtdir_temporal(const rm_rtt_view_t *t, unsigned long w, unsigned long h);
+
+/*
+ * TASK433: the live returned light of this view (rm_rtlive.metal) with the
+ * parameters k, in the place of the world's bounce, or none for NULL. After
+ * rmb_rtdir_set_view. 0 when it cannot be made: the view keeps its bounce.
+ */
+int rmb_rtdir_set_live(const mtl_rtlive_t *k, unsigned long w, unsigned long h);
 
 /*
  * TASK433: the mean log light of the views traced (rm_rtexp.metal), for

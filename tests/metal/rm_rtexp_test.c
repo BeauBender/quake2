@@ -17,8 +17,9 @@
  *
  * =======================================================================
  *
- * The host test of common/mtl_rtexp_math.h (TASK433): the brightness that
- * follows the light in view. Run by tests/check-ref-metal.sh.
+ * The host test of common/mtl_rtexp_math.h and common/mtl_rtlive_math.h
+ * (TASK433): the brightness that follows the light in view, and the choice
+ * of the lights of the live returned light. Run by tests/check-ref-metal.sh.
  *
  * =======================================================================
  */
@@ -27,6 +28,7 @@
 #include <stdio.h>
 
 #include "common/mtl_rtexp_math.h"
+#include "common/mtl_rtlive_math.h"
 
 static int checks, failed;
 
@@ -60,6 +62,46 @@ static float
 stops(float a, float b)
 {
 	return fabsf(log2f(a / b));
+}
+
+/* the choice among weights 1, 3, none and 4: each taken by its share, and its light over its odds the sum of all */
+static void
+test_pick(void)
+{
+	static const float w[4] = { 1.0f, 3.0f, -2.0f, 4.0f };
+	unsigned s = mtl_rtlive_seed(3, 5, 7), n[4] = { 0, 0, 0, 0 }, i, t;
+	double mean = 0;
+
+	for (t = 0; t < 80000; t++)
+	{
+		mtl_rtlive_pick_t p = { 0.0f, 0.0f, 0u };
+
+		for (i = 0; i < 4; i++)
+		{
+			float u;
+
+			s = mtl_rtlive_next(s);
+			u = mtl_rtlive_rand(s);
+			CHECK((u >= 0.0f) && (u < 1.0f));
+			p = mtl_rtlive_offer(p, i, w[i], u);
+		}
+
+		n[p.i]++;
+		mean += w[p.i] * mtl_rtlive_odds(p) / 80000;
+	}
+
+	CHECK(n[2] == 0 && fabs(n[0] / 80000.0 - 0.125) < 0.01 && fabs(n[1] / 80000.0 - 0.375) < 0.01);
+	CHECK(fabs(mean - 8.0) < 0.001);
+
+	{
+		mtl_rtlive_pick_t p = { 0.0f, 0.0f, 0u };
+
+		p = mtl_rtlive_offer(p, 1, 0.0f, 0.0f);
+		p = mtl_rtlive_offer(p, 2, NAN, 0.0f);
+		CHECK(p.sum == 0.0f && mtl_rtlive_odds(p) == 0.0f);
+	}
+
+	CHECK(mtl_rtlive_seed(1, 2, 3) != mtl_rtlive_seed(2, 1, 3) && mtl_rtlive_seed(1, 2, 3) != mtl_rtlive_seed(1, 2, 4));
 }
 
 int
@@ -123,6 +165,7 @@ main(void)
 	CHECK(fabsf(mtl_rtexp_mean(sum, 2) - 0.25f) < 0.005f);
 	CHECK(mtl_rtexp_mean(5, 0) == 0.0f);
 
+	test_pick();
 	printf("rm_rtexp_test: %d checks, %d failed\n", checks, failed);
 	return failed != 0;
 }

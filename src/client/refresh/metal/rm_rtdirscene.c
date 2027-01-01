@@ -60,6 +60,11 @@ static cvar_t *r_rt_adapt_amount;
 static cvar_t *r_rt_adapt_goal;
 static cvar_t *r_rt_adapt_min;
 static cvar_t *r_rt_adapt_max;
+static cvar_t *r_rt_live;           /* TASK433: the live returned light */
+static cvar_t *r_rt_live_scale;
+static cvar_t *r_rt_live_dlights;
+static cvar_t *r_rt_live_lightmap;
+static cvar_t *r_rt_live_rays;
 static cvar_t *r_rt_stats_ref;
 static unsigned long dir_count;     /* TASK189: the views traced, the sky ray's noise frame without a seed */
 
@@ -101,6 +106,11 @@ RM_RTDir_Init(const rmb_caps_t *caps)
 	r_rt_adapt_goal = ri.Cvar_Get("r_rt_adapt_goal", "0.25", CVAR_ARCHIVE);
 	r_rt_adapt_min = ri.Cvar_Get("r_rt_adapt_min", "0.5", CVAR_ARCHIVE);
 	r_rt_adapt_max = ri.Cvar_Get("r_rt_adapt_max", "2.5", CVAR_ARCHIVE);
+	r_rt_live = ri.Cvar_Get("r_rt_live", "0", CVAR_ARCHIVE);
+	r_rt_live_scale = ri.Cvar_Get("r_rt_live_scale", "2", CVAR_ARCHIVE);
+	r_rt_live_dlights = ri.Cvar_Get("r_rt_live_dlights", "2", CVAR_ARCHIVE);
+	r_rt_live_lightmap = ri.Cvar_Get("r_rt_live_lightmap", "0.25", CVAR_ARCHIVE);
+	r_rt_live_rays = ri.Cvar_Get("r_rt_live_rays", "2", CVAR_ARCHIVE);
 	r_rt_stats_ref = ri.Cvar_Get("r_rt_stats", "0", 0);
 	dir_adapt = dir_adapt_goal = 0;
 	dir_count = 0;
@@ -399,9 +409,9 @@ RM_RTDir_Lights(void)
 	}
 
 	dir_world = wm->world;
-	dir_adapt = dir_adapt_goal = 0;   /* TASK433: a new map begins at its own brightness */
 	Q_strlcpy(dir_map, wm->name, sizeof(dir_map));
 	dir_lmtex = wm->world->lmtex;
+	dir_adapt = dir_adapt_goal = 0;   /* TASK433: a new map begins at its own brightness */
 	memset(&why, 0, sizeof(why));
 	memset(&ewhy, 0, sizeof(ewhy));
 
@@ -761,6 +771,16 @@ RM_RTDir_View(const rm_view_t *view)
 	rm_rtdir_view_adapt(&v, adapt);
 	rmb_rtdir_set_view(&v, dir_styles);
 	RM_RTDir_Measure(adapt);
+
+	/* TASK433: the live returned light in the bounce's place */
+	{
+		mtl_rtlive_t k;
+		const int on = RM_Effect(r_rt_live) && rm_rtdir_live(v.show, rm_rtdir_bounce_scale(RM_Effect(r_rt_direct_bounce)),
+				adapt, RM_Effect(r_rt_live_scale), RM_Effect(r_rt_live_dlights), RM_Effect(r_rt_live_lightmap),
+				RM_Effect(r_rt_live_rays), &k);
+
+		rmb_rtdir_set_live(on ? &k : NULL, (unsigned long)w, (unsigned long)h);
+	}
 
 	/*
 	 * TASK190 slice 1 (PM8): the light accumulated over the views, by
