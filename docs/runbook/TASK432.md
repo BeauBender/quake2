@@ -97,7 +97,12 @@ the stock trace.
 place is comes from its rust and the plate's stains.
 
 - *Enhanced*: a highlight for the lightmap's light, from the side it is taken to
-  come from, and one for each moving light. The view moves them.
+  come from, and one for each moving light. The view moves them. A moving light's
+  highlight, like its share of the bumps, does not ask whether something stands
+  between the light and the wall: the raster draws it before the rays of
+  `r_rt_shadows` are traced, which this look has on. So a rocket behind a pillar
+  adds no light to the wall, but its highlight still shows on the bare metal, in
+  the light that the wall has anyway (found by reading; no picture shows it).
 - *Ray traced*: a highlight for each light the trace lets through and for the
   sun, and one mirror ray from the bump, spread by the roughness. At its end it
   takes the lightmap times the face's mean colour, a lamp's own light, or the

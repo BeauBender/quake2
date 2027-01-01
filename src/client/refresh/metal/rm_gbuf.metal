@@ -326,7 +326,7 @@ struct rm_gb_place
 	float3 color;
 	float2 slope;    /* of the large shapes */
 	float rust;      /* 0 metal, 1 rust */
-	float rough;     /* how much of the fine picture's bumps is there */
+	float bumps;     /* how much of the fine picture's bumps is there, 0 to 1: nothing to do with mtl_detail_rough, a highlight's width */
 	float worn;      /* rubbed bright */
 };
 
@@ -506,7 +506,7 @@ rm_gb_rivets(thread rm_gb_place &q, constant rm_detail &dt, uint panel, float2 a
 
 			rm_gb_stain(q, dt, head * creep * 0.95f);
 			q.slope = mix(q.slope, -ball, head);
-			q.rough *= 1.0f - head * (rusty ? 0.3f : 0.9f);
+			q.bumps *= 1.0f - head * (rusty ? 0.3f : 0.9f);
 			q.worn = mix(q.worn, worn ? 1.0f : 0.35f, head * (1.0f - creep));
 		}
 	}
@@ -582,7 +582,7 @@ rm_gb_detail_px(rm_varying_gb in, constant rm_detail &dt, constant rm_plights &p
 	q.slope = -(float2(mtl_detail_signed(shape.r), mtl_detail_signed(shape.g)) * flip) * near *
 		(0.7f / MTL_DETAIL_FIELD_SLOPE * 1.5f / (2.0f * 0.08f)) * 4.0f * q.rust * (1.0f - q.rust);
 	q.color *= 1.0f - 0.28f * near * q.rust * (1.0f - q.rust);
-	q.rough = 1.0f;
+	q.bumps = 1.0f;
 	q.worn = 0.0f;
 
 	/* far away the picture's own seams and rivets come back */
@@ -599,7 +599,7 @@ rm_gb_detail_px(rm_varying_gb in, constant rm_detail &dt, constant rm_plights &p
 	const float4 d = mix(plate.sample(rm_gb_dsmp, fine, gradient2d(dx2, dy2)), det.sample(rm_gb_dsmp, fine, gradient2d(dx2, dy2)), q.rust);
 	/* read far larger, by a factor that never lines up with the tiles */
 	const float patch = mtl_detail_patch(det.sample(rm_gb_dsmp, uv * 0.2137f + 0.37f).a);
-	const float fade = mtl_detail_fade(texels) * patch * q.rough;
+	const float fade = mtl_detail_fade(texels) * patch * q.bumps;
 	const float kb = dt.bump * fade;
 	const float s = mtl_detail_signed(d.g) * flip.x * kb + q.slope.x * dt.shape;
 	const float v = mtl_detail_signed(d.b) * kb + q.slope.y * dt.shape;

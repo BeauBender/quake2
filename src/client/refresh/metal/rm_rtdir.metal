@@ -71,7 +71,15 @@ using namespace metal::raytracing;
 #ifdef RM_RTDIR_DETAIL_TU
 #include "common/mtl_detail_math.h"
 #define RM_RTDIR_BUMP(dir) * mtl_detail_ratio(dot(n, normalize(dir)), dot(t.bent, normalize(dir)))
-/* TASK430: the highlight of a light of dull light e (raw: in the lightmap's units) from dir, into the tally */
+/*
+ * TASK430: one light's highlight, added to the tally's sum (t.lamps or
+ * t.sun) and not to the light itself. e is what the light gives the flat
+ * wall here, in the units of that sum: a lamp's as it goes into raw, before
+ * MTL_RTDIR_UNIT and the exposure, and the sun's as it goes into the open
+ * light. dir is the way from the pixel to the light, of any length. How
+ * polished the pixel is, t.polish, gives the highlight's width, and t.gain
+ * its strength.
+ */
 #define RM_RTDIR_SHINE(sum, e, dir) \
 	t.sum += (e) * (t.gain * mtl_detail_gloss(dot(t.bent, normalize(normalize(dir) + normalize(v.eye.xyz - p))), t.polish));
 #else
