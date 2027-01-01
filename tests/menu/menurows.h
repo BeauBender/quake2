@@ -1264,13 +1264,10 @@ test_every_row_that_ends_a_run(void)
 	CHECK(EndsSays("the renderer restarts when you leave"));
 	way[0] = NULL;
 
-	/* and with brightness moved on Video, the row of the page "MetalFX" that leaves every page */
+	/* and with brightness moved on Video, the row that leaves every page */
 	VidRules_SetPlatform(VIDPLAT_MAC);
-	way[0] = "MetalFX...";
 	EndsOpen((const char *[]){ NULL }, ENDS_BRIGHTNESS);
-	M_GetActiveMenu()->cursor = ItemNamed(way[0]);
-	M_Keydown(K_ENTER);
-	M_GetActiveMenu()->cursor = ItemNamed("fit 3D resolution");
+	M_GetActiveMenu()->cursor = ItemNamed("measure speed");
 	CHECK(EndsSays("this restarts and ends the run"));
 	M_Keydown(K_ENTER);
 	CHECK(EndsSays("the run: select again") && !restarts);

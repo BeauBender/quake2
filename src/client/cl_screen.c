@@ -549,24 +549,17 @@ SCR_DrawUpscale(void)
 	}
 }
 
-/* TASK332: while the settings optimizer runs, which trial, its cap and how to stop it; drawn alike in every
-   trial and the probe, so each pays the same for it, and not under a menu */
+/* TASK332: while the GPU's speed is measured, how to stop it; not under a menu */
 static void
 SCR_DrawOptimize(void)
 {
-	char lines[M_OPTIMIZE_LINES][M_OPTIMIZE_LINELEN];
 	const float scale = SCR_GetConsoleScale();
-	int n;
+	const char *text = M_OptimizeText();
 
-	if (cls.key_dest == key_menu)
-	{
-		return;
-	}
-	n = M_OptimizeText(lines);
-	for (int i = 0; i < n; i++)
+	if (text && cls.key_dest != key_menu)
 	{
 		/* below the console's notify lines */
-		DrawStringScaled(scale * 8, scale * (48 + 10 * i), lines[i], scale);
+		DrawStringScaled(scale * 8, scale * 48, text, scale);
 	}
 }
 

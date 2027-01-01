@@ -87,32 +87,86 @@ above all the light's GPU probe of `tests/check-ref-metal.sh` with its mutants
 and the real VideoToolbox scaling of `tests/check-upscale-vt.sh`, and the
 checks of `tests/ci-local-only.txt` never run there. Step 2 covers these.
 
-1. `git fetch origin`, then `scripts/release-tag.sh TAG SHA` with the full
-   commit id. It makes nothing. On a releasable commit it prints the
-   `git tag` command. On any other it says why not, and names the newest
-   commit that is releasable, if there is one. When it prints an attempt above
-   1, jobs of that run were run again and passed: that counts, but look at
-   what failed in the first attempt.
+GitHub chooses the commit of a nightly run: the tip of `main` when the run
+starts, which can be many hours after its planned time. To release a newer
+commit, wait for the next night. When a nightly run lost a job because no
+runner took it, "Re-run failed jobs" on that run is enough: it runs on the
+same commit. After a job was added or renamed on `main`, `scripts/release-tag.sh`
+there refuses the nights before that change: check out the night's own commit
+and run the script of that commit, which judges its night.
+
+These are the steps, in the order in which they are done. Nothing is published
+before step 8. From then on the tag is public, and from step 11 on the download.
+
+1. `git fetch origin`. Then choose the commit and the name of the tag. The tag
+   of a release with a Mac download is `v` and `APPVERSION` of
+   *src/common/header/common.h* in that commit, for example `v1.0.0`. Then
+   `scripts/release-tag.sh TAG SHA` with the full commit id. It makes nothing.
+   On a releasable commit it prints the `git tag` command. On any other it says
+   why not, and names the newest commit that is releasable, if there is one.
+   When it prints an attempt above 1, jobs of that run were run again and
+   passed: that counts, but look at what failed in the first attempt.
 2. Run the whole gate on that commit, on a Mac that is not a virtual machine
    and has ray tracing, the Metal compiler and the model of VideoToolbox's
    scaler (*docs/runbook/FIX261.md*):
    `GATE_ALL=1 CHECK_REF_METAL_DEVICE_REQUIRE=1 UPSCALE_VT_REQUIRE=1 scripts/test.sh`.
    Without the two `_REQUIRE` variables the probe and the scaling can be left
    out there too, and the gate still passes.
-3. Look at the open code scanning alerts of `main`. The script says that
-   CodeQL ran, not that it found nothing.
-4. `scripts/release-tag.sh --create TAG SHA` makes the annotated tag in your
+3. Look at the open code scanning alerts of `main`. The script of step 1 says
+   that CodeQL ran, not that it found nothing.
+4. `scripts/release-mac.sh FOLDER`, in a clean checkout of that commit, makes a
+   disk image to try. FOLDER is a folder that you made, outside the checkout.
+5. Open the image, start the app from a copy, and read the read-me.
+6. Let that app play the maps of the game:
+   `scripts/play-maps.sh --app APP GAMEFOLDER`. On a Mac with ray tracing run it a
+   second time, as `scripts/play-maps.sh --app APP --preset quality GAMEFOLDER`.
+   Each run has to end with status 0. [The run over all maps](#the-run-over-all-maps)
+   says what APP and GAMEFOLDER are, how long it takes and what it does not show.
+   A line of the console that the script names can be harmless. Then it needs a
+   row in the table `harmless` of the script. That is a new commit, which needs a
+   nightly run of its own. So if you can, do this step before the day of the
+   release too, with an app of `make macos-app`.
+7. `scripts/release-tag.sh --create TAG SHA` makes the annotated tag in your
    clone.
-5. `git push origin refs/tags/TAG` publishes it. The script never pushes.
-   Make a GitHub release only from a tag that is there already
-   (`gh release create TAG --verify-tag`), since GitHub otherwise makes the
-   tag itself, on the tip of `main`.
+8. `git push origin refs/tags/TAG` publishes it. The script never pushes.
+9. `scripts/release-mac.sh --draft FOLDER`, in the same checkout and with
+   another FOLDER, an **empty** one, makes the image again and a draft release with
+   it. This image is the one that players get. It has the same file name as that
+   of step 4 and another SHA-256. The SHA-256 to give to others is the one of this
+   step: the script prints it, and it stands in the text of the draft.
+10. Check that image. Go to the FOLDER of step 9 (`cd`) and type
+    `bash CHECKOUT/scripts/check-mac-download.sh --automatic IMAGE.dmg GAMEFOLDER CHECKSUM`,
+    with the whole paths of your checkout and of GAMEFOLDER. CHECKSUM is the SHA-256
+    in the text of the draft. The script starts the app out of the image, draws a
+    map, loads a save after a restart and plays a demo with each graphics preset.
+    Status 0 means that no step failed. Without `--automatic` it also asks a
+    person about the picture, the sound and the controls, see
+    [Game data on a Mac](020_installation.md#game-data-on-a-mac).
+    It writes its report, `quake2-check.txt`, into the folder that you are in. In
+    the checkout git would show that file, and step 9 would refuse the checkout as
+    not clean. Never commit it.
 
-Before step 4, let the build play the maps of the game:
-`scripts/play-maps.sh --app APP GAMEFOLDER`. APP is an app of the commit that
-gets the tag: the one out of the disk image, or the one that `make macos-app`
-made there. GAMEFOLDER has the `baseq2` of the full game in it, with
-`pak0.pak`, `pak1.pak` and `pak2.pak`. The script starts each map, saves, walks
+    When a step failed, do not publish. Delete the draft on GitHub, and only the
+    draft. If the image alone was at fault, do step 9 again with a new empty
+    FOLDER. If the code has to change, the tag stays where it is, since it is
+    public, and the repaired release gets the next version number, from step 1 on.
+11. Read the draft on GitHub. Download the image from it once, and compare its
+    `shasum -a 256` with the text of the draft. Then publish the draft there. The
+    script never does.
+
+Make a GitHub release only from a tag that is there already, since GitHub
+otherwise makes the tag itself, on the tip of `main`. Step 9 sees to that. For a
+release without a Mac download leave out steps 4, 5 and 9 to 11, take an app of
+`make macos-app` for step 6, and make the release with
+`gh release create TAG --verify-tag`.
+
+
+### The run over all maps
+
+`scripts/play-maps.sh --app APP GAMEFOLDER` is step 6 above. APP is an app of the
+commit that gets the tag: the one out of the disk image, or the one that
+`make macos-app` made there. GAMEFOLDER has the `baseq2` of the full game in it,
+with `pak0.pak`, `pak1.pak` and `pak2.pak`. The script starts each map, saves, walks
 away, loads, and looks whether the player is back. Then it takes one game through
 the campaign, 39 levels entered 52 times, and reads its last save in a new start.
 This took six to eight minutes on a virtual Mac on 2026-12-30
@@ -138,17 +192,6 @@ It does not show these:
 - a level beyond the first seconds near its start;
 - the free demo, a game with other players on their computers, and the mission packs.
 
-The tag of a release with a Mac download is `v` and `APPVERSION` of
-*src/common/header/common.h*, for example `v1.0.0`.
-
-GitHub chooses the commit of a nightly run: the tip of `main` when the run
-starts, which can be many hours after its planned time. To release a newer
-commit, wait for the next night. When a nightly run lost a job because no
-runner took it, "Re-run failed jobs" on that run is enough: it runs on the
-same commit. After a job was added or renamed on `main`, the script there
-refuses the nights before that change: check out the night's own commit and run
-the script of that commit, which judges its night.
-
 
 ### The Mac download
 
@@ -161,13 +204,14 @@ still while it makes the image. The script then ends that after two minutes,
 tries once more, and stops with "failed: making the disk image" when the second
 try stands still too: run it again.
 
-1. Run it before the tag is made (step 4 above) to try it. `--test` makes an
-   image of a commit that is not releasable, with TEST in its name.
-2. Open the image, start the app from a copy, and read the read-me.
-3. When the tag is on GitHub, `scripts/release-mac.sh --draft FOLDER`, with an
-   empty FOLDER, makes the image again and a draft release with it. A second image
-   of the same commit has another SHA-256.
-4. Read the draft on GitHub, and publish it there. The script never does.
+`--test` makes an image of a commit that is not releasable, with TEST in its
+name.
+
+A release needs the script twice: in step 4 above for an image to try before the
+tag is made, and in step 9, with `--draft` and when the tag is on GitHub, for the
+image of the release. A second image of the same commit has another SHA-256. So
+the two are two files, and step 10 looks at the second one, which nobody has
+started before.
 
 Without a Developer ID the app is signed ad hoc, and the read-me says how a
 player opens it the first time. With one, set two variables for the command:

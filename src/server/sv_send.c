@@ -498,7 +498,7 @@ SV_DemoEnd(void)
 	return sv_demoend;
 }
 
-/* A new demo is about to play: what the last one left is not its end (the optimizer's trials). */
+/* A new demo is about to play: what the last one left is not its end (optimize.c). */
 void
 SV_DemoEndReset(void)
 {

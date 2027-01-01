@@ -44,8 +44,6 @@ static const struct { const char *page, *item; const char *has; } differs[] = {
 	{ "m_banner_video", "HDR...", "1100" },
 	{ "HDR", "*", "1100" },
 	{ "Video: advanced", "color space", "0011" },	/* it has no page "HDR" there */
-	{ "Optimizer", "HDR", "1100" },
-	{ "Optimizer", "denoised scaler", "1110" },
 };
 
 static qboolean walk_quiet;	/* a fault made on purpose is counted, and not said */
@@ -53,7 +51,7 @@ static struct { char page[40], item[64]; int on; } walk_seen[WALK_MOST];
 static int walk_nseen, walk_plat, walk_pages, walk_faults;
 static struct { const menuframework_s *m; char *shows; } walk_visited[128];	/* the pages, and every letter of each */
 /* what asks before it does something: its help line is another one after the first press. On which platforms it was seen */
-static struct { const char *item; int seen; } walk_asks[] = { { "run", 0 }, { "fit 3D resolution", 0 }, { "measure speed", 0 },
+static struct { const char *item; int seen; } walk_asks[] = { { "measure speed", 0 },
 	{ "reset to defaults", 0 }, { "reset ray tracing", 0 } };
 static const screen_t walk_sizes[] = { { 320, 240, 1 }, { 640, 480, 2 }, { 1280, 720, 3 }, { 2250, 1146, 3 }, { 1137, 1923, 3 } };
 
@@ -143,7 +141,7 @@ WalkList(const menucommon_s *c)
 	return c->type == MTYPE_SPINCONTROL || c->type == MTYPE_LIST;
 }
 
-/* TASK391: "preset" is a graphics preset, which the video page has and "fit 3D resolution" goes by; the other words are gone */
+/* TASK391: "preset" is a graphics preset, which the video page has; the other words are gone */
 static void
 WalkWords(const menuframework_s *m, const char *item, const char *text)
 {
@@ -163,7 +161,7 @@ WalkWords(const menuframework_s *m, const char *item, const char *text)
 	for (size_t w = 0; w < ARRLEN(words); w++)
 	{
 		if ((strstr(low, words[w][0]) || strstr(low, words[w][1])) &&
-			!(w == 3 && (!strcmp(WalkId(m), "m_banner_video") || !strcmp(WalkId(m), "MetalFX"))))
+			!(w == 3 && !strcmp(WalkId(m), "m_banner_video")))
 		{
 			WalkFault(m, item, "a retired word:", words[w][0], 0);
 		}
@@ -255,9 +253,8 @@ WalkCheck(menuframework_s *m, qboolean full)
 	{
 		const int gap = m->banner ? 0 : Menu_TitleGap(m), top = m->banner ? (int)((vy + vh) / 2) - 110 : m->y + first->y - gap;
 		const int bottom = m->y + last->y + 8;
-		/* two pages fill the window by design: the list of a key layout, and the optimizer's result with every change */
-		const int most = (m == &s_keypreset_confirm_menu || !strcmp(WalkId(m), "Optimizer result")) ? (int)vh :
-			(m == &s_keys_menu) ? 228 : 220;
+		/* one page fills the window by design: the list of a key layout */
+		const int most = (m == &s_keypreset_confirm_menu) ? (int)vh : (m == &s_keys_menu) ? 228 : 220;
 
 		if (!m->banner && !m->title)
 		{
@@ -409,12 +406,11 @@ WalkOpen(void (*open)(void), const char *const *way, int deep)
 	return M_GetActiveMenu();
 }
 
-/* a page that asks, or shows how it goes or what came of it: what leads there does something, and is no door */
+/* a page that asks, or shows how it goes: what leads there does something, and is no door */
 static qboolean
 WalkAnswers(const menuframework_s *m)
 {
-	return m == &s_keypreset_confirm_menu || m == &s_upscale_confirm_menu || m == &s_upscale_progress_menu ||
-		!strcmp(WalkId(m), "Optimizer result");
+	return m == &s_keypreset_confirm_menu || m == &s_upscale_confirm_menu || m == &s_upscale_progress_menu;
 }
 
 /* three dots end the name of a door, and of nothing else */
@@ -654,24 +650,6 @@ WalkStates(void)
 
 	VideoSet("r_rt_ab", "");
 
-	for (int o = VIDOPTRES_NONE; o <= VIDOPTRES_CANCELLED; o++)
-	{
-		for (size_t s = 0; s < 2 * ARRLEN(walk_sizes); s++)
-		{
-			opt_views = true;
-			opt_view = (vidoptres_in_t){ .outcome = o, .target_ms = 16.6f, .stat = 95, .start_ms = 20, .result_ms = 15,
-				.nchanges = 3, .side = 1, .kept = s & 1, .trial = 2, .rounds = 10, .why = "the demo of the run is missing",
-				.saved = "optimized" };
-			Screen(&walk_sizes[s / 2]);
-			m = WalkOpen(Video_Result, NULL, 0);
-			M_Draw();
-			CHECK(!strcmp(WalkId(m), "Optimizer result"));
-			WalkCheck(m, false);
-			WalkLetters(m, &walk_sizes[s / 2]);
-		}
-	}
-
-	opt_views = false;
 	Screen(&walk_sizes[0]);
 	CHECK(walk_faults == was);
 	walk_quiet = true;
