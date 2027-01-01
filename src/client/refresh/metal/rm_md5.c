@@ -46,6 +46,7 @@
 #include "header/rm_md5cache.h"
 
 cvar_t *r_md5;
+cvar_t *r_md5_round;
 
 struct rm_md5_s
 {

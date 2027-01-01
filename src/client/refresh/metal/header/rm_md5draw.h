@@ -71,7 +71,7 @@ typedef struct
 	float move[3], frontv[3], backv[3];
 } rm_md5_factors_t;
 
-extern cvar_t *r_md5;
+extern cvar_t *r_md5, *r_md5_round;
 
 void RM_MD5_Load(model_t *mod, const void *file, int filelen);
 void RM_MD5_Free(struct rm_md5_s *md5);

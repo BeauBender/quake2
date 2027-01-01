@@ -1258,6 +1258,7 @@ REFMETAL_OBJS_ := \
 	src/client/refresh/metal/rm_md5.o \
 	src/client/refresh/metal/rm_md5cache.o \
 	src/client/refresh/metal/rm_md5pure.o \
+	src/client/refresh/metal/rm_md5round.o \
 	src/client/refresh/metal/rm_mesh.o \
 	src/client/refresh/metal/rm_misc.o \
 	src/client/refresh/metal/rm_model.o \
@@ -1740,6 +1741,7 @@ TEST_OBJS = $(patsubst %,$(TESTDIR)/%,$(filter-out src/backends/unix/main.o,$(SE
 	$(TESTDIR)/src/client/refresh/metal/rm_marks.o \
 	$(TESTDIR)/src/client/refresh/metal/rm_md5cache.o \
 	$(TESTDIR)/src/client/refresh/metal/rm_md5pure.o \
+	$(TESTDIR)/src/client/refresh/metal/rm_md5round.o \
 	$(TESTDIR)/src/client/refresh/metal/rm_pure.o \
 	$(TESTDIR)/src/client/refresh/files/surf.o \
 	$(patsubst %.c,$(TESTDIR)/%.o,$(TEST_SRCS))
