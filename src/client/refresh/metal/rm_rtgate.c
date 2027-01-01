@@ -442,6 +442,8 @@ rm_rtg_stage_in_resolve(int stage, unsigned div)
  * 1 there, which RT11 does).
  */
 static const char *const rtg_cvars[] = {
+	/* TASK195's A/B side: an overlay of the tuning settings' values, which turns on no pass itself */
+	"r_rt_ab",
 	/* TASK433: whether the traced light's brightness follows the light in view, how far, toward what and between
 	   which limits: read only while the direct light runs; they trace nothing */
 	"r_rt_adapt",
@@ -450,8 +452,6 @@ static const char *const rtg_cvars[] = {
 	"r_rt_adapt_goal",
 	"r_rt_adapt_max",
 	"r_rt_adapt_min",
-	/* TASK195's A/B side: an overlay of the tuning settings' values, which turns on no pass itself */
-	"r_rt_ab",
 	/* RT5's ambient occlusion pass (TASK57): its rays are what it draws */
 	"r_rt_ao",
 	/* the AO's floor, ray length, rays, trace size and noise step: read only while r_rt_ao runs */
@@ -500,6 +500,7 @@ static const char *const rtg_cvars[] = {
 	"r_rt_live_rays",
 	"r_rt_live_reach",
 	"r_rt_live_scale",
+	"r_rt_live_smooth",
 	"r_rt_live_sun",
 	/* RT2's depth and motion on the raster path (an upscaler's input), on any Metal GPU */
 	"r_rt_motion",

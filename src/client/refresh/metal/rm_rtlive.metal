@@ -26,12 +26,13 @@
  * chosen by their strength there, a shadow ray each, their odds taken
  * out), one of the moving lights chosen alike, the sun and the sky with a
  * ray each, the face's own glow, and a share of the stock lightmap for the
- * light that took more than one turn; times the face's mean colour. The
- * sum is added to the trace's light and written to a texture of its own,
- * which the accumulation then reads as it reads the trace's.
+ * light that took more than one turn; times the face's mean colour.
+ * rm_rtlive_add, right after it, adds that returned light, smoothed over
+ * the pixels of the same face around (r_rt_live_smooth), to the trace's
+ * light in a texture of its own, which the accumulation then reads.
  *
  * It takes rm_rtdir.metal's helpers by including it, its two entry points
- * renamed, as rm_rtmodel.metal does: that file's kernel is as it was.
+ * renamed first: that file's kernel is as it was.
  *
  * =======================================================================
  */
@@ -104,7 +105,7 @@ rm_rtlive_light(constant rm_rtdir_view &v, float3 p, float3 n, uint tri,
 		pick[j] = { 0.0f, 0.0f, 0u };
 	}
 
-	/* the map's lights and glowing faces in reach, as rm_rtdir_direct finds them */
+	/* the map's lights and glowing faces in reach, from the grid's cell */
 	{
 		const uint cell = mtl_rtdir_grid_cell(p.x, p.y, p.z, as_type<float>(grid[0]), as_type<float>(grid[1]),
 				as_type<float>(grid[2]), as_type<float>(grid[3]), grid[4], grid[5], grid[6]);
@@ -259,8 +260,7 @@ kernel void
 rm_rtlive_trace(depth2d<float, access::read> depth [[texture(0)]],
 		texture2d<float, access::read> normal [[texture(1)]],
 		texture2d<uint, access::read> mat [[texture(2)]],
-		texture2d<float, access::read> light_in [[texture(3)]],
-		texture2d<float, access::write> light_out [[texture(6)]],
+		texture2d<float, access::write> returned [[texture(6)]],
 		texture2d_array<float> atlas [[texture(7)]],
 		constant rm_rtdir_view &v [[buffer(0)]],
 		constant packed_float3 *styles [[buffer(1)]],
@@ -280,14 +280,12 @@ rm_rtlive_trace(depth2d<float, access::read> depth [[texture(0)]],
 		device const uint *brec [[buffer(16)]],
 		uint2 px [[thread_position_in_grid]])
 {
-	float4 c;
+	float4 c = float4(0.0f);
 
-	if ((px.x >= light_out.get_width()) || (px.y >= light_out.get_height()))
+	if ((px.x >= returned.get_width()) || (px.y >= returned.get_height()))
 	{
 		return;
 	}
-
-	c = light_in.read(px);
 
 	if (mat.read(px).r == MTL_GB_MAT_WORLD)
 	{
@@ -314,8 +312,68 @@ rm_rtlive_trace(depth2d<float, access::read> depth [[texture(0)]],
 			}
 
 			sum *= k.scale / float(max(k.rays, 1u));
-			c = rm_rtdir_out_open(c, sum, 0u, v.sun.w);
+			c = float4(sum, 1.0f);
 		}
+	}
+
+	returned.write(c, px);
+}
+
+/* the returned light added to the trace's; its alpha is 1 where a pixel has one */
+kernel void
+rm_rtlive_add(depth2d<float, access::read> depth [[texture(0)]],
+		texture2d<float, access::read> normal [[texture(1)]],
+		texture2d<float, access::read> light_in [[texture(3)]],
+		texture2d<float, access::read> returned [[texture(4)]],
+		texture2d<float, access::write> light_out [[texture(5)]],
+		constant rm_rtdir_view &v [[buffer(0)]],
+		constant mtl_rtlive_t &k [[buffer(6)]],
+		uint2 px [[thread_position_in_grid]])
+{
+	const int2 size = int2(light_out.get_width(), light_out.get_height());
+	const int taps = (k.smooth != 0u) ? MTL_RTLIVE_TAPS : 0;
+	float4 c, r;
+
+	if (any(int2(px) >= size))
+	{
+		return;
+	}
+
+	c = light_in.read(px);
+	r = returned.read(px);
+
+	if (r.a > 0.5f)
+	{
+		const float3 p = rm_rtdir_position(v, px, depth.read(px)), n = normalize(normal.read(px).xyz * 2.0f - 1.0f);
+		const float dist = distance(p, v.eye.xyz);
+		float4 sum = float4(r.rgb, 1.0f);
+
+		for (int dy = -taps; dy <= taps; dy++)
+		{
+			for (int dx = -taps; dx <= taps; dx++)
+			{
+				const int2 q = int2(px) + int2(dx, dy) * MTL_RTLIVE_STRIDE;
+				float4 rn;
+
+				if (((dx == 0) && (dy == 0)) || any(q < 0) || any(q >= size))
+				{
+					continue;
+				}
+
+				rn = returned.read(uint2(q));
+
+				if (rn.a > 0.5f)
+				{
+					const float3 nn = normalize(normal.read(uint2(q)).xyz * 2.0f - 1.0f);
+					const float w = mtl_rtlive_weight(dx, dy, dot(n, nn),
+							dot(n, rm_rtdir_position(v, uint2(q), depth.read(uint2(q))) - p), dist);
+
+					sum += float4(rn.rgb, 1.0f) * w;
+				}
+			}
+		}
+
+		c = rm_rtdir_out_open(c, sum.rgb / sum.w, 0u, v.sun.w);
 	}
 
 	light_out.write(c, px);

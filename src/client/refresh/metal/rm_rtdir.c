@@ -954,7 +954,7 @@ rm_rtdir_hold(float v, float lo, float hi)
 }
 
 int
-rm_rtdir_live(unsigned show, float bounce, float k, float scale, float lightmap, float rays, mtl_rtlive_t *out)
+rm_rtdir_live(unsigned show, float bounce, float k, float scale, float lightmap, float rays, float smooth, mtl_rtlive_t *out)
 {
 	scale = rm_rtdir_hold(bounce * scale, 0.0f, MTL_RTLIVE_SCALE_MAX);
 
@@ -966,7 +966,7 @@ rm_rtdir_live(unsigned show, float bounce, float k, float scale, float lightmap,
 	out->scale = scale;
 	out->lightmap = rm_rtdir_hold(lightmap, 0.0f, 1.0f) * k;
 	out->rays = (unsigned)rm_rtdir_hold(rays, 1.0f, (float)MTL_RTLIVE_RAYS);
-	out->pad = 0;
+	out->smooth = (smooth > 0.0f) ? 1u : 0u;
 	return 1;
 }
 

@@ -2194,6 +2194,10 @@ is.
   `16` together with `r_rt_direct_bounce`, default `5`; `0` keeps the
   stock bounce.
 
+* **r_rt_live_smooth**: With `1` (the default) `r_rt_live`'s returned
+  light is smoothed over the pixels of the same face around each, so that
+  it does not crawl; `0` leaves it as its rays found it.
+
 * **r_rt_live_sun**: The sun's strength under `r_rt_live`, where `1` is a
   lightmap's brightest: `0` to `16`, default `2.5`, in a colour half the
   sky's and half a warm white. `0` keeps the strength and the colour of

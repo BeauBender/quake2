@@ -68,6 +68,7 @@ static cvar_t *r_rt_live_reach;
 static cvar_t *r_rt_live_sun;
 static cvar_t *r_rt_live_lightmap;
 static cvar_t *r_rt_live_rays;
+static cvar_t *r_rt_live_smooth;
 static cvar_t *r_rt_stats_ref;
 static unsigned long dir_count;     /* TASK189: the views traced, the sky ray's noise frame without a seed */
 
@@ -117,6 +118,7 @@ RM_RTDir_Init(const rmb_caps_t *caps)
 	r_rt_live_sun = ri.Cvar_Get("r_rt_live_sun", "2.5", CVAR_ARCHIVE);
 	r_rt_live_lightmap = ri.Cvar_Get("r_rt_live_lightmap", "0.25", CVAR_ARCHIVE);
 	r_rt_live_rays = ri.Cvar_Get("r_rt_live_rays", "6", CVAR_ARCHIVE);
+	r_rt_live_smooth = ri.Cvar_Get("r_rt_live_smooth", "1", CVAR_ARCHIVE);
 	r_rt_stats_ref = ri.Cvar_Get("r_rt_stats", "0", 0);
 	dir_adapt.k = dir_adapt.wait = dir_adapt_goal = 0;
 	dir_count = 0;
@@ -808,7 +810,7 @@ RM_RTDir_View(const rm_view_t *view)
 		rmb_rtdir_set_tone(contrast, (unsigned long)w, (unsigned long)h);
 		RM_RTDir_Measure(adapt, traced);
 		rmb_rtdir_set_live((live && rm_rtdir_live(v.show, bounce, traced, RM_Effect(r_rt_live_scale),
-				RM_Effect(r_rt_live_lightmap), RM_Effect(r_rt_live_rays), &k)) ? &k : NULL, (unsigned long)w,
+				RM_Effect(r_rt_live_lightmap), RM_Effect(r_rt_live_rays), RM_Effect(r_rt_live_smooth), &k)) ? &k : NULL, (unsigned long)w,
 				(unsigned long)h);
 	}
 	else

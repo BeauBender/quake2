@@ -988,7 +988,8 @@ static const char *const acc_bindings[] = {
 /* TASK433: the live returned light's textures, and the meter's: neither is the pixel's own lightmap */
 static const char *const live_bindings[] = {
 	"[ce setTexture:depth atIndex:0];", "[ce setTexture:normal atIndex:1];", "[ce setTexture:material atIndex:2];",
-	"[ce setTexture:in atIndex:3];", "[ce setTexture:t_live atIndex:6];", "[ce setTexture:atlas atIndex:7];",
+	"[ce setTexture:t_returned atIndex:6];", "[ce setTexture:atlas atIndex:7];", "[ce setTexture:in atIndex:3];",
+	"[ce setTexture:t_returned atIndex:4];", "[ce setTexture:t_live atIndex:5];",
 };
 static const char *const tone_bindings[] = {
 	"[ce setTexture:in atIndex:0];", "[ce setTexture:material atIndex:1];", "[ce setTexture:t_tone atIndex:2];",
@@ -1068,7 +1069,7 @@ binding_broken(const char *src)
 	if (!bindings_aside(text, "static id<MTLTexture>\nrmb_rtdir_live(", live_bindings,
 		sizeof(live_bindings) / sizeof(live_bindings[0])))
 	{
-		return "the live returned light binds a texture beyond its known six";
+		return "the live returned light binds a texture beyond its known eight";
 	}
 
 	if (!bindings_aside(text, "static void\nrmb_rtdir_meter_encode(", meter_bindings,
@@ -3768,11 +3769,11 @@ test_bounce(void)
 
 		CHECK(b.sun[3] == 1.0f);
 		/* the live returned light: no view but the picture and the bounce's own; each parameter in its range */
-		CHECK(!rm_rtdir_live(1, 1, 1, 1, 1, 1, &k) && !rm_rtdir_live(0, 0, 1, 1, 1, 1, &k) &&
-			!rm_rtdir_live(0, 1, 1, NAN, 1, 1, &k) && (k.scale == 9));
-		CHECK(rm_rtdir_live(0, 1, 2, 3, 0.25f, 2, &k) && k.scale == 3 && k.lightmap == 0.5f && k.rays == 2 && k.pad == 0);
-		CHECK(rm_rtdir_live(7, 1, 1, 99, 7, NAN, &k) && k.scale == MTL_RTLIVE_SCALE_MAX && k.lightmap == 1 && k.rays == 1);
-		CHECK(rm_rtdir_live(0, 1, 1, 1, NAN, 99, &k) && k.lightmap == 0 && k.rays == MTL_RTLIVE_RAYS);
+		CHECK(!rm_rtdir_live(1, 1, 1, 1, 1, 1, 1, &k) && !rm_rtdir_live(0, 0, 1, 1, 1, 1, 1, &k) &&
+			!rm_rtdir_live(0, 1, 1, NAN, 1, 1, 1, &k) && (k.scale == 9));
+		CHECK(rm_rtdir_live(0, 1, 2, 3, 0.25f, 2, 1, &k) && k.scale == 3 && k.lightmap == 0.5f && k.rays == 2 && k.smooth == 1);
+		CHECK(rm_rtdir_live(7, 1, 1, 99, 7, NAN, NAN, &k) && k.scale == MTL_RTLIVE_SCALE_MAX && k.lightmap == 1 && k.rays == 1 && k.smooth == 0);
+		CHECK(rm_rtdir_live(0, 1, 1, 1, NAN, 99, 0, &k) && k.lightmap == 0 && k.rays == MTL_RTLIVE_RAYS);
 	}
 
 	/* TASK433: a moving light given more reach and strength, an explosion's turned toward orange, another hue kept */

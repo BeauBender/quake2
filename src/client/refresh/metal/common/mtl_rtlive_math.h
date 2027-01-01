@@ -40,13 +40,17 @@
 /* a channel of the light where a ray ends, at most, as traced (MTL_RTEXP_HEAD): one that ends beside a lamp is no white dot */
 #define MTL_RTLIVE_LIMIT 0.25f
 
+/* the smoothing's taps a side of the pixel, and the pixels from one to the next */
+#define MTL_RTLIVE_TAPS 3
+#define MTL_RTLIVE_STRIDE 2
+
 /* the pass's parameters, beside the trace's own view */
 typedef struct
 {
 	float scale;            /* r_rt_direct_bounce's and r_rt_live_scale's product, 0 to MTL_RTLIVE_SCALE_MAX */
 	float lightmap;         /* r_rt_live_lightmap times the brightness: the share of the stock lightmap added where a ray ends */
 	unsigned rays;          /* r_rt_live_rays, 1 to MTL_RTLIVE_RAYS */
-	unsigned pad;
+	unsigned smooth;        /* r_rt_live_smooth: the returned light is taken from the pixels around too */
 } mtl_rtlive_t;
 
 #ifdef __METAL_VERSION__
@@ -54,6 +58,27 @@ static_assert(sizeof(mtl_rtlive_t) == 16, "mtl_rtlive_t's 16 bytes");
 #else
 _Static_assert(sizeof(mtl_rtlive_t) == 16, "mtl_rtlive_t's 16 bytes");
 #endif
+
+/*
+ * The weight of the returned light of the pixel (dx, dy) taps away: less
+ * with the distance, 0 unless its face looks the same way (facing, the two
+ * normals' product) and lies in the same plane (off, how far its point is
+ * from the pixel's plane, at dist from the eye).
+ */
+static inline float
+mtl_rtlive_weight(int dx, int dy, float facing, float off, float dist)
+{
+	const float room = 0.5f + 0.005f * dist;
+
+	off = (off < 0.0f) ? -off : off;
+
+	if (!(facing > 0.9f) || !(off < room))
+	{
+		return 0.0f;
+	}
+
+	return (1.0f - off / room) / (1.0f + 0.15f * (float)(dx * dx + dy * dy));
+}
 
 /* the next state of a pixel's random numbers, and a state's number in [0, 1) (PCG's 32-bit permutation) */
 static inline unsigned
