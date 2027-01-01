@@ -204,11 +204,18 @@ rm_rtsun_denoise(texture2d<float, access::read> normal [[texture(1)]],
 		texture2d<float, access::write> light_out [[texture(6)]],
 		texture2d<float, access::read> hist [[texture(8)]],
 		constant mtl_rtd_view_t &dv [[buffer(10)]],
+		device const uint *tiles [[buffer(11)]],
 		uint2 px [[thread_position_in_grid]])
 {
 	const uint w = hist.get_width(), hh = hist.get_height();
 
 	if ((px.x >= w) || (px.y >= hh))
+	{
+		return;
+	}
+
+	/* TASK420: a tile with no pixel to filter is left before any read of the history */
+	if (mtl_rtd_tile_idle(tiles[mtl_rtd_tile_at(px.x, px.y, w)]))
 	{
 		return;
 	}
@@ -220,6 +227,21 @@ rm_rtsun_denoise(texture2d<float, access::read> normal [[texture(1)]],
 		if (!mtl_rtd_counted(hc.w) || !mtl_rtp_above_half(nv.a))
 		{
 			return;
+		}
+
+		/*
+		 * TASK420: where every sample of the tiles the taps lie in is 0, or
+		 * every one is 1, the filter returns the pixel's own value
+		 * (mtl_rtd_tile_same), and the light rm_rtsun_temporal wrote from it
+		 * stands.
+		 */
+		{
+			const mtl_rtd_tile_taps_t a = mtl_rtd_tile_taps(px.x, px.y, w, hh);
+
+			if (mtl_rtd_tile_same(tiles[a.t[0]] | tiles[a.t[1]] | tiles[a.t[2]] | tiles[a.t[3]]))
+			{
+				return;
+			}
 		}
 
 		{

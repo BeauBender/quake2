@@ -127,6 +127,18 @@ static int ndone;
 static rm_rtw_view_t view;
 static int view_set, traced, forward, shown;   /* shown: this view's r_rt_water_show view was drawn */
 static int marked;                      /* TASK162: this view's raster drew the water's marks (rmb_rtw_mark) */
+static int nowater;                     /* TASK420: this view can show no water (rmb_rtw_set_nowater) */
+/*
+ * t_refl was last written for such a view, and t_rblur by the blur of
+ * that t_refl. The answer is the map's, not the compaction's count: a
+ * mark of water behind the sky can still have listed a pixel. The blend
+ * draws a pixel of the material water alone (rm_fragment_rtw_blend), and
+ * such a view has none; every other pixel is 0. The forward pass
+ * (rm_fragment_rtw_trans) reads such a pixel for a translucent face only
+ * at the distance the old water had, and r_rt_water_show shows it.
+ */
+static int refl_zero;
+static int rblur_zero;
 
 /*
  * TASK59 slice 2b: the reflections' 3 x 3 blur (rm_rtwdenoise.metal),
@@ -681,6 +693,7 @@ rmb_rtw_prepare(unsigned long w, unsigned long h, int ws, unsigned div)
 		d.storageMode = MTLStorageModePrivate;
 		d.usage = MTLTextureUsageShaderRead | MTLTextureUsageShaderWrite | MTLTextureUsageRenderTarget;
 		RMB_RTW_SET(t_refl, [rmb_device newTextureWithDescriptor:d]);
+		refl_zero = 0;
 		d.pixelFormat = MTLPixelFormatR32Float;
 		RMB_RTW_SET(t_wdist, [rmb_device newTextureWithDescriptor:d]);
 		RMB_RTW_SET(list, ws ? [rmb_device newBufferWithLength:ln * sizeof(uint32_t)
@@ -1151,7 +1164,10 @@ rmb_rtw_trace_ws(id<MTLCommandBuffer> cmd, unsigned long fno, int slot, int time
 	const uint32_t ns = (uint32_t)shade_n;
 	const int lo = (prep_div > 1);
 	const rmb_rtw_lo_t lov = { prep_div, { 0, 0, 0 } };
+	const int leave = nowater && !lo && refl_zero;  /* TASK420: nothing to show, and the last such view's texture is there */
 	id<MTLComputeCommandEncoder> ce = rmb_rtw_encoder(cmd, timed, slot, 0);
+
+	refl_zero = 0;
 
 	if (!ce)
 	{
@@ -1179,10 +1195,13 @@ rmb_rtw_trace_ws(id<MTLCommandBuffer> cmd, unsigned long fno, int slot, int time
 		[ce dispatchThreads:MTLSizeMake(t_refl_lo.width, t_refl_lo.height, 1)
 				threadsPerThreadgroup:MTLSizeMake(RMB_RTW_GROUP, RMB_RTW_GROUP, 1)];
 	}
-	else
+	else if (!leave)
 	{
 		[ce dispatchThreads:MTLSizeMake(w, h, 1) threadsPerThreadgroup:MTLSizeMake(RMB_RTW_GROUP, RMB_RTW_GROUP, 1)];
 	}
+
+	/* after this view the reflection is that of a view without water, written now or left (refl_zero's comment) */
+	refl_zero = nowater && !lo;
 
 	[ce setComputePipelineState:args_pipe];
 	[ce setBuffer:counts offset:(NSUInteger)slot * RMB_RTW_SLOT * sizeof(uint32_t) atIndex:0];
@@ -1386,6 +1405,7 @@ rmb_rtw_blur(id<MTLCommandBuffer> cmd, id<MTLTexture> depth, NSUInteger w, NSUIn
 		d.storageMode = MTLStorageModePrivate;
 		d.usage = MTLTextureUsageShaderRead | MTLTextureUsageShaderWrite;
 		RMB_RTW_SET(t_rblur, [rmb_device newTextureWithDescriptor:d]);
+		rblur_zero = 0;
 
 		if (!t_rblur)
 		{
@@ -1401,6 +1421,13 @@ rmb_rtw_blur(id<MTLCommandBuffer> cmd, id<MTLTexture> depth, NSUInteger w, NSUIn
 				(unsigned long)h, (unsigned long)t_rblur.allocatedSize);
 	}
 
+	/* TASK420: the blur of the reflection of a view without water is there already (refl_zero's comment) */
+	if (refl_zero && rblur_zero)
+	{
+		return 1;
+	}
+
+	rblur_zero = 0;
 	ce = [cmd computeCommandEncoder];
 
 	if (!ce)
@@ -1408,6 +1435,7 @@ rmb_rtw_blur(id<MTLCommandBuffer> cmd, id<MTLTexture> depth, NSUInteger w, NSUIn
 		return 0;
 	}
 
+	rblur_zero = refl_zero;
 	memcpy(rv.inv, view.inv, sizeof(rv.inv));
 	memcpy(rv.vp, view.vp, sizeof(rv.vp));
 	memcpy(rv.eye, view.eye, sizeof(rv.eye));
@@ -1491,6 +1519,12 @@ rmb_rtw_trace(id<MTLTexture> target, id<MTLTexture> depth, id<MTLTexture> normal
 		 * mark this one done.
 		 */
 		memset((uint32_t *)counts.contents + slot * RMB_RTW_SLOT, 0, RMB_RTW_SLOT * sizeof(uint32_t));
+
+		/* TASK420: only the world-space compaction leaves 0s that a later view may count on (rmb_rtw_trace_ws) */
+		if (asked || !ws)
+		{
+			refl_zero = 0;
+		}
 
 		rs = asked ? rmb_rtw_trace_rs(cmd, fno, slot, ws, target, depth, normal, material) : 0;
 
@@ -1578,6 +1612,12 @@ rmb_rtw_bind_forward(id<MTLRenderCommandEncoder> enc)
 	[enc setFragmentBytes:&view length:sizeof(view) atIndex:6];
 	[enc setFragmentTexture:rmb_rtw_out() atIndex:6];
 	[enc setFragmentTexture:t_wdist atIndex:7];
+}
+
+void
+rmb_rtw_set_nowater(int on)
+{
+	nowater = on ? 1 : 0;
 }
 
 void
