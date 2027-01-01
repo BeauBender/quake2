@@ -211,7 +211,7 @@ smear or trail, but a halo around something that moves fast would step at the fr
 rate. The remedy is small and belongs to whichever of the two lands second: take the world's copy after `R_Bloom`
 (or run the bloom before `rmb_fg_view`), so the halo is part of the world's picture and is interpolated with it.
 **Nothing was run with frame generation**: `r_metalfx_interp` reads 0 on every device on this head. This is from the
-code alone, and TASK416 takes it up.
+code alone; #1789 (TASK416) has the line that takes it up.
 
 What holds the order: rows of `tests/check-call-sites.sh`. `R_Bloom` stands in `RI_RenderFrame` right after the ripple
 and right before Retro's pass, the tone map and the kept picture of a menu; `R_DrawGlow` is the last draw of the view
@@ -253,12 +253,13 @@ No timing was taken.
 
 ### Pictures of the game
 
-Run with this code on 2026-12-31, in small windows, every pair with one seed and a fixed clock. The pictures are not in
+Run on 2026-12-31 with the bloom as it is here, before `main` was merged at 739ad905a (TASK417, TASK419 and TASK420,
+which touch none of the bloom's files), in small windows, every pair with one seed and a fixed clock. The pictures are not in
 the repository.
 
 **`r_bloom 0` is the picture without the pass**: 264 frames at 1280x720 (`demo1` and `demo2`, each 20th; *Enhanced*,
-*Stock*, *Ray traced* and *Enhanced* with `r_hdr 1`) are the same byte for byte as those of `main` at 7d140fc99, the
-commit that this branch last merged.
+*Stock*, *Ray traced* and *Enhanced* with `r_hdr 1`) are the same byte for byte as those of `main` at 7d140fc99, which
+this branch had merged then.
 
 **Each look, off against on**, 1280x720, `demo1` and `demo2`, each 20th frame (66 pairs a line), held by `bloom-limit.sh`:
 
@@ -286,6 +287,7 @@ Looked at, off beside on at 1:1, in *Enhanced* unless it says so:
 - **Explosion** of a rocket: a bright rim and a wide glow, the fire unchanged, the girder behind it still read.
 - **Bolt in flight**: an orange glow along the trail; the gun has none. **Bolt that hits**: the burst has a halo.
 - **Lamps**: a halo of their colour each.
+- **The red sky** of `demo1` (frame 621): the edge of the wall beside it is lit red, (46,33,15) to (109,38,15) at (475,20).
 - **A monster's flash at its barrel** (`demo1`, frames 437 and 1498): a small white halo at the muzzle, also through the
   red of a hit.
 - **Grey smoke and blood** glow no more.
@@ -340,8 +342,8 @@ held at `0` there (`Optimize_SpeedCvar`, `src/client/menu/optimize.c`), as the p
 ## What is open
 
 - **The cost** in *Enhanced* at 5120x2880, and in a view with many particles (#1805). Nothing was timed.
-- **Frame generation** with the bloom was not run: `r_metalfx_interp` reads 0 on every device on this head. TASK416
-  takes it up (above).
+- **Frame generation** with the bloom was not run: `r_metalfx_interp` reads 0 on every device on this head. A
+  line of #1789 (TASK416) takes it up (above).
 - **An HDR display**: `r_hdr 1` was run and its frames compared as bytes, not looked at on such a display.
 - **A lamp under water** was not found in the recorded demos and was not looked at; the probe has the case, and the glass
   of `base1` takes the same way.
