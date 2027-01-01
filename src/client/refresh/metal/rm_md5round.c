@@ -23,3 +23,579 @@
  */
 
 #include "header/rm_md5.h"
+
+#include <ctype.h>
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define ROUND_FIT 4             /* passes that move the file's points out before the first cut */
+#define ROUND_STEP 0.8f         /* of each pass: under 1, so a point of three neighbours settles too */
+
+/* what is being cut: keep has a flag for each side of each triangle, side k from corner k to the next */
+typedef struct
+{
+	long nv, nt;
+	unsigned short *idx, *pt, *same;
+	unsigned char *keep;
+	float (*uv)[2];
+} round_mesh_t;
+
+typedef struct
+{
+	unsigned short lo, hi;      /* the two points, the lower first */
+	long at;                    /* triangle * 3 + side */
+} round_edge_t;
+
+static void
+round_mesh_free(round_mesh_t *m)
+{
+	free(m->idx);
+	free(m->pt);
+	free(m->same);
+	free(m->keep);
+	free(m->uv);
+	memset(m, 0, sizeof(*m));
+}
+
+static int
+round_mesh_alloc(round_mesh_t *m, long nv, long nt)
+{
+	memset(m, 0, sizeof(*m));
+	m->idx = malloc((size_t)nt * 3 * sizeof(m->idx[0]));
+	m->pt = malloc((size_t)nv * sizeof(m->pt[0]));
+	m->same = malloc((size_t)nv * sizeof(m->same[0]));
+	m->keep = malloc((size_t)nt * 3);
+	m->uv = malloc((size_t)nv * sizeof(m->uv[0]));
+	return m->idx && m->pt && m->same && m->keep && m->uv;
+}
+
+int
+rm_md5_round_part(const char *joint)
+{
+	static const char *const parts[] = { "head", "lowerarm", "forearm" };
+	char low[MD5_MAX_NAME];
+	size_t i;
+
+	for (i = 0; (i + 1 < sizeof(low)) && joint[i]; i++)
+	{
+		low[i] = (char)tolower((unsigned char)joint[i]);
+	}
+
+	low[i] = '\0';
+
+	for (i = 0; i < sizeof(parts) / sizeof(parts[0]); i++)
+	{
+		if (strstr(low, parts[i]))
+		{
+			return 1;
+		}
+	}
+
+	return 0;
+}
+
+static int
+round_edge_cmp(const void *a, const void *b)
+{
+	const round_edge_t *e = a, *f = b;
+
+	if (e->lo != f->lo)
+	{
+		return (e->lo < f->lo) ? -1 : 1;
+	}
+
+	if (e->hi != f->hi)
+	{
+		return (e->hi < f->hi) ? -1 : 1;
+	}
+
+	return (e->at < f->at) ? -1 : (e->at > f->at);
+}
+
+/* the sides of the triangles by their two points, in one order for one mesh; without the kept ones when cut */
+static round_edge_t *
+round_edges(const round_mesh_t *m, int cut, long *n)
+{
+	round_edge_t *e = malloc((size_t)m->nt * 3 * sizeof(*e));
+	long i;
+
+	*n = 0;
+
+	for (i = 0; e && (i < m->nt * 3); i++)
+	{
+		const unsigned short a = m->pt[m->idx[i]], b = m->pt[m->idx[i - i % 3 + (i + 1) % 3]];
+
+		if (!cut || !m->keep[i])
+		{
+			e[*n].lo = (a < b) ? a : b;
+			e[*n].hi = (a < b) ? b : a;
+			e[(*n)++].at = i;
+		}
+	}
+
+	if (e)
+	{
+		qsort(e, (size_t)*n, sizeof(*e), round_edge_cmp);
+	}
+
+	return e;
+}
+
+static void
+round_normal(const float *pos, const unsigned short *tri, float *n)
+{
+	const float *a = pos + 3 * tri[0], *b = pos + 3 * tri[1], *c = pos + 3 * tri[2];
+	const float u[3] = { b[0] - a[0], b[1] - a[1], b[2] - a[2] }, v[3] = { c[0] - a[0], c[1] - a[1], c[2] - a[2] };
+
+	n[0] = u[1] * v[2] - u[2] * v[1];
+	n[1] = u[2] * v[0] - u[0] * v[2];
+	n[2] = u[0] * v[1] - u[1] * v[0];
+}
+
+/* the sides that are cut (keep 0): 0 when there is none, or no memory */
+static int
+round_keep(const md5_model_t *model, const float *pos, round_mesh_t *m)
+{
+	unsigned char *part = malloc((size_t)m->nv);
+	round_edge_t *e = round_edges(m, 0, &(long){ 0 });
+	long n = m->nt * 3, i, j, v = 0, cut = 0;
+	int k, w, x;
+
+	/* a vertex is of a round part when the joint that holds most of it is */
+	for (k = 0; part && (k < model->num_meshes); k++)
+	{
+		const md5_mesh_t *mesh = &model->meshes[k];
+
+		for (i = 0; (i < mesh->num_verts) && (v < m->nv); i++, v++)
+		{
+			const md5_weight_t *wt = mesh->weights + mesh->verts[i].start_weight;
+			float best = 0.0f;
+
+			part[v] = 0;
+
+			for (w = 0; w < mesh->verts[i].num_weights; w++)
+			{
+				float sum = 0.0f;
+
+				for (x = 0; x < mesh->verts[i].num_weights; x++)
+				{
+					sum += (wt[x].joint == wt[w].joint) ? wt[x].bias : 0.0f;
+				}
+
+				if (sum > best)
+				{
+					best = sum;
+					part[v] = (unsigned char)rm_md5_round_part(model->joints[wt[w].joint].name);
+				}
+			}
+		}
+	}
+
+	memset(m->keep, 1, (size_t)n);
+
+	for (i = 0; part && e && (i < n); i = j)
+	{
+		float a[3], b[3], d, len;
+		const unsigned short *s, *t;
+
+		for (j = i + 1; (j < n) && (e[j].lo == e[i].lo) && (e[j].hi == e[i].hi); j++)
+		{
+		}
+
+		s = m->idx + e[i].at - e[i].at % 3;
+		t = m->idx + e[i + (j - i == 2)].at - e[i + (j - i == 2)].at % 3;
+
+		if ((j - i != 2) || (e[i].lo == e[i].hi) || !part[s[0]] || !part[s[1]] || !part[s[2]] || !part[t[0]] ||
+			!part[t[1]] || !part[t[2]])
+		{
+			continue;
+		}
+
+		round_normal(pos, s, a);
+		round_normal(pos, t, b);
+		d = a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+		len = sqrtf((a[0] * a[0] + a[1] * a[1] + a[2] * a[2]) * (b[0] * b[0] + b[1] * b[1] + b[2] * b[2]));
+
+		if ((len > 0.0f) && (d > RM_MD5_ROUND_HARD * len))
+		{
+			m->keep[e[i].at] = m->keep[e[i + 1].at] = 0;
+			cut++;
+		}
+	}
+
+	free(part);
+	free(e);
+	return cut > 0;
+}
+
+/* a new vertex of o on the side at of m, whose place is that of vertex first (or its own) */
+static long
+round_vertex(const round_mesh_t *m, round_mesh_t *o, long at, long first)
+{
+	const unsigned short a = m->idx[at], b = m->idx[at - at % 3 + (at + 1) % 3];
+	const long v = o->nv++;
+
+	o->uv[v][0] = 0.5f * (m->uv[a][0] + m->uv[b][0]);
+	o->uv[v][1] = 0.5f * (m->uv[a][1] + m->uv[b][1]);
+	o->pt[v] = o->same[v] = (unsigned short)((first < 0) ? v : first);
+	return v;
+}
+
+static void
+round_tri(round_mesh_t *o, long a, long b, long c, int keep)
+{
+	unsigned short *t = o->idx + 3 * o->nt;
+
+	t[0] = (unsigned short)a;
+	t[1] = (unsigned short)b;
+	t[2] = (unsigned short)c;
+	memset(o->keep + 3 * o->nt, 0, 3);
+	o->keep[3 * o->nt++ + 2] = (unsigned char)keep;   /* only the side from c to a can be a whole side of m */
+}
+
+/* one cut of m into o, and what a frame does for it into lv; 0, with o freed, when it does not fit or memory ends */
+static int
+round_level(const round_mesh_t *m, round_mesh_t *o, rm_md5_round_level_t *lv, long vcap, long icap)
+{
+	long n, i, k, ok = 0;
+	round_edge_t *e = round_edges(m, 1, &n);
+	long *mid = malloc((size_t)m->nt * 3 * sizeof(*mid)), *slot = calloc((size_t)m->nv, sizeof(*slot));
+	unsigned char *fixed = calloc((size_t)m->nv, 1);
+
+	memset(lv, 0, sizeof(*lv));
+	lv->nin = m->nv;
+
+	if (!round_mesh_alloc(o, m->nv + n, m->nt + n) || !e || !mid || !slot || !fixed || (n < 2) || (n % 2) ||
+		(3 * (m->nt + n) > icap))
+	{
+		goto done;
+	}
+
+	lv->mid = malloc((size_t)n * sizeof(lv->mid[0]));
+	lv->at = malloc((size_t)m->nv * sizeof(lv->at[0]));
+	lv->first = malloc((size_t)(m->nv + 1) * sizeof(lv->first[0]));
+	lv->nb = malloc((size_t)n * sizeof(lv->nb[0]));
+	lv->copy = malloc((size_t)m->nv * sizeof(lv->copy[0]));
+
+	if (!lv->mid || !lv->at || !lv->first || !lv->nb || !lv->copy)
+	{
+		goto done;
+	}
+
+	memcpy(o->pt, m->pt, (size_t)m->nv * sizeof(o->pt[0]));
+	memcpy(o->same, m->same, (size_t)m->nv * sizeof(o->same[0]));
+	memcpy(o->uv, m->uv, (size_t)m->nv * sizeof(o->uv[0]));
+	o->nv = m->nv;
+	o->nt = 0;
+
+	/* a point at the end of a kept side stays where it is */
+	for (i = 0; i < m->nt * 3; i++)
+	{
+		mid[i] = -1;
+
+		if (m->keep[i])
+		{
+			fixed[m->pt[m->idx[i]]] = fixed[m->pt[m->idx[i - i % 3 + (i + 1) % 3]]] = 1;
+		}
+	}
+
+	/* each cut side is the side of two triangles: one new vertex, or two at one place where the texture has a seam */
+	for (i = 0; i < n; i += 2)
+	{
+		const long s = e[i].at, t = e[i + 1].at;
+		const unsigned short s0 = m->idx[s], s1 = m->idx[s - s % 3 + (s + 1) % 3];
+		const unsigned short t0 = m->idx[t], t1 = m->idx[t - t % 3 + (t + 1) % 3];
+		const int same = ((s0 == t0) && (s1 == t1)) || ((s0 == t1) && (s1 == t0));
+
+		if ((e[i].lo != e[i + 1].lo) || (e[i].hi != e[i + 1].hi) || ((i + 2 < n) && (e[i + 2].lo == e[i].lo) &&
+			(e[i + 2].hi == e[i].hi)) || (o->nv + 1 + !same > vcap))
+		{
+			goto done;
+		}
+
+		mid[s] = round_vertex(m, o, s, -1);
+		mid[t] = same ? mid[s] : round_vertex(m, o, t, mid[s]);
+
+		for (k = mid[s]; k < o->nv; k++)
+		{
+			unsigned short *q = lv->mid[k - m->nv];
+
+			q[0] = e[i].lo;
+			q[1] = e[i].hi;
+			q[2] = m->pt[m->idx[s - s % 3 + (s + 2) % 3]];
+			q[3] = m->pt[m->idx[t - t % 3 + (t + 2) % 3]];
+		}
+
+		slot[e[i].lo]++;
+		slot[e[i].hi]++;
+	}
+
+	/* the points that move: no kept side, and three neighbours or more */
+	for (i = 0; i < m->nv; i++)
+	{
+		const long deg = slot[i];
+
+		slot[i] = -1;
+
+		if (!fixed[i] && (deg >= 3))
+		{
+			slot[i] = lv->nfree;
+			lv->at[lv->nfree] = (unsigned short)i;
+			lv->first[lv->nfree++] = deg;
+		}
+	}
+
+	for (i = 0, k = 0; i <= lv->nfree; i++)
+	{
+		const long deg = (i < lv->nfree) ? lv->first[i] : 0;
+
+		lv->first[i] = k;
+		k += deg;
+	}
+
+	for (i = 0; i < n; i += 2)
+	{
+		if (slot[e[i].lo] >= 0)
+		{
+			lv->nb[lv->first[slot[e[i].lo]]++] = e[i].hi;
+		}
+
+		if (slot[e[i].hi] >= 0)
+		{
+			lv->nb[lv->first[slot[e[i].hi]]++] = e[i].lo;
+		}
+	}
+
+	/* each first is now the next one's start: back by one */
+	for (i = lv->nfree; i > 0; i--)
+	{
+		lv->first[i] = lv->first[i - 1];
+	}
+
+	lv->first[0] = 0;
+
+	for (i = 0; i < m->nv; i++)
+	{
+		if ((m->pt[i] != i) && (slot[m->pt[i]] >= 0))
+		{
+			lv->copy[lv->ncopy][0] = (unsigned short)i;
+			lv->copy[lv->ncopy++][1] = m->pt[i];
+		}
+	}
+
+	/* the triangles: four of one with three cut sides, three or two of one with two or one, in the file's winding */
+	for (i = 0; i < m->nt; i++)
+	{
+		const unsigned short *v = m->idx + 3 * i;
+		const long *c = mid + 3 * i;
+		const unsigned char *kp = m->keep + 3 * i;
+		const int cuts = (c[0] >= 0) + (c[1] >= 0) + (c[2] >= 0);
+
+		/* r: the corner before the one uncut side, or after the one cut side */
+		for (k = 0; (k < 2) && !(((cuts == 2) && (c[(k + 2) % 3] < 0)) || ((cuts == 1) && (c[k] >= 0))); k++)
+		{
+		}
+
+		if (cuts == 3)
+		{
+			round_tri(o, v[0], c[0], c[2], 0);
+			round_tri(o, c[0], v[1], c[1], 0);
+			round_tri(o, c[2], c[1], v[2], 0);
+			round_tri(o, c[0], c[1], c[2], 0);
+		}
+		else if (cuts == 2)
+		{
+			round_tri(o, c[k], v[(k + 1) % 3], c[(k + 1) % 3], 0);
+			round_tri(o, v[k], c[k], c[(k + 1) % 3], 0);
+			round_tri(o, v[k], c[(k + 1) % 3], v[(k + 2) % 3], kp[(k + 2) % 3]);
+		}
+		else if (cuts == 1)
+		{
+			round_tri(o, v[k], c[k], v[(k + 2) % 3], kp[(k + 2) % 3]);
+			round_tri(o, c[k], v[(k + 1) % 3], v[(k + 2) % 3], 0);
+			o->keep[3 * o->nt - 2] = kp[(k + 1) % 3];
+		}
+		else
+		{
+			round_tri(o, v[0], v[1], v[2], kp[2]);
+			o->keep[3 * o->nt - 3] = kp[0];
+			o->keep[3 * o->nt - 2] = kp[1];
+		}
+	}
+
+	lv->nout = o->nv;
+	ok = 1;
+
+done:
+	free(e);
+	free(mid);
+	free(slot);
+	free(fixed);
+
+	if (!ok)
+	{
+		round_mesh_free(o);
+	}
+
+	return (int)ok;
+}
+
+void
+rm_md5_round_free(rm_md5_round_t *r)
+{
+	int i;
+
+	for (i = 0; i < RM_MD5_ROUND_LEVELS; i++)
+	{
+		free(r->level[i].mid);
+		free(r->level[i].at);
+		free(r->level[i].first);
+		free(r->level[i].nb);
+		free(r->level[i].copy);
+	}
+
+	free(r->idx);
+	free(r->uv);
+	free(r->same);
+	memset(r, 0, sizeof(*r));
+}
+
+int
+rm_md5_round(const md5_model_t *model, const float *pos, const unsigned short *idx, long nidx, const float (*uv)[2],
+		const unsigned short *pt, const unsigned short *same, long nv, long vcap, long icap, rm_md5_round_t *r)
+{
+	round_mesh_t m, o;
+	int i, ok;
+
+	memset(r, 0, sizeof(*r));
+	memset(&m, 0, sizeof(m));
+	ok = (nv > 0) && (nidx >= 3) && round_mesh_alloc(&m, nv, nidx / 3);
+
+	if (ok)
+	{
+		m.nv = nv;
+		m.nt = nidx / 3;
+		memcpy(m.idx, idx, (size_t)m.nt * 3 * sizeof(m.idx[0]));
+		memcpy(m.pt, pt, (size_t)nv * sizeof(m.pt[0]));
+		memcpy(m.same, same, (size_t)nv * sizeof(m.same[0]));
+		memcpy(m.uv, uv, (size_t)nv * sizeof(m.uv[0]));
+		ok = round_keep(model, pos, &m);
+	}
+
+	for (i = 0; ok && (i < RM_MD5_ROUND_LEVELS); i++)
+	{
+		ok = round_level(&m, &o, &r->level[i], (vcap < 65535) ? vcap : 65535, icap);
+		round_mesh_free(&m);
+		m = o;
+	}
+
+	if (!ok)
+	{
+		round_mesh_free(&m);
+		rm_md5_round_free(r);
+		return 0;
+	}
+
+	r->nfile = nv;
+	r->nverts = m.nv;
+	r->nindices = m.nt * 3;
+	r->idx = m.idx;
+	r->uv = m.uv;
+	r->same = m.same;
+	free(m.pt);
+	free(m.keep);
+	return 1;
+}
+
+/* Loop's weight of each neighbour of a point with n of them, as Warren has it */
+static float
+round_weight(long n)
+{
+	return (n == 3) ? 0.1875f : 0.375f / (float)n;
+}
+
+/* Loop's place of free point k of lv from the places p, and the point's own place there in *own */
+static void
+round_point(const rm_md5_round_level_t *lv, long k, const float *p, float *out, const float **own)
+{
+	const long n = lv->first[k + 1] - lv->first[k];
+	const float w = round_weight(n), c = 1.0f - (float)n * w;
+	float sum[3] = { 0, 0, 0 };
+	long i;
+
+	for (i = lv->first[k]; i < lv->first[k + 1]; i++)
+	{
+		const float *q = p + 3 * lv->nb[i];
+
+		sum[0] += q[0];
+		sum[1] += q[1];
+		sum[2] += q[2];
+	}
+
+	*own = p + 3 * lv->at[k];
+	out[0] = c * (*own)[0] + w * sum[0];
+	out[1] = c * (*own)[1] + w * sum[1];
+	out[2] = c * (*own)[2] + w * sum[2];
+}
+
+void
+rm_md5_round_frame(const rm_md5_round_t *r, const float *in, float *out, float *tmp)
+{
+	const rm_md5_round_level_t *lv = &r->level[0];
+	const float *own;
+	long i, k;
+	int l, a;
+
+	memcpy(out, in, (size_t)r->nfile * 3 * sizeof(float));
+
+	/* out from the file's place by what the cut would take: after a few passes the cut brings each point back */
+	for (l = 0; l < ROUND_FIT; l++)
+	{
+		for (k = 0; k < lv->nfree; k++)
+		{
+			round_point(lv, k, out, tmp + 3 * k, &own);
+
+			for (a = 0; a < 3; a++)
+			{
+				tmp[3 * k + a] = own[a] + ROUND_STEP * (in[3 * lv->at[k] + a] - tmp[3 * k + a]);
+			}
+		}
+
+		for (k = 0; k < lv->nfree; k++)
+		{
+			memcpy(out + 3 * lv->at[k], tmp + 3 * k, 3 * sizeof(float));
+		}
+	}
+
+	for (l = 0; l < RM_MD5_ROUND_LEVELS; l++)
+	{
+		lv = &r->level[l];
+
+		for (k = 0; k < lv->nfree; k++)
+		{
+			round_point(lv, k, out, tmp + 3 * k, &own);
+		}
+
+		for (i = lv->nin; i < lv->nout; i++)
+		{
+			const unsigned short *q = lv->mid[i - lv->nin];
+
+			for (a = 0; a < 3; a++)
+			{
+				out[3 * i + a] = 0.375f * (out[3 * q[0] + a] + out[3 * q[1] + a]) +
+					0.125f * (out[3 * q[2] + a] + out[3 * q[3] + a]);
+			}
+		}
+
+		for (k = 0; k < lv->nfree; k++)
+		{
+			memcpy(out + 3 * lv->at[k], tmp + 3 * k, 3 * sizeof(float));
+		}
+
+		for (k = 0; k < lv->ncopy; k++)
+		{
+			memcpy(out + 3 * lv->copy[k][0], out + 3 * lv->copy[k][1], 3 * sizeof(float));
+		}
+	}
+}

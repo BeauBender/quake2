@@ -270,4 +270,68 @@ void rm_md5_lerp(long n, const float *cur, const float *old, const float *curn, 
 /* The G-buffer's light normal: n and on lerped by backlerp, unit length; n when the sum is near zero. */
 void rm_md5_normal_lerp(const float *n, const float *on, float backlerp, float *out);
 
+/*
+ * Round heads and forearms (TASK438, r_md5_round; rm_md5round.c). The
+ * round parts are the triangles whose three vertices hang most on a joint
+ * that rm_md5_round_part names; no vertex, triangle or place of any model
+ * is listed. An edge between two of them is cut at its middle, level after
+ * level, and the vertices move by Loop's rule, in every frame from that
+ * frame's own places, so no weight is made up. An edge is kept, uncut and
+ * its two ends where the file has them, when its faces meet at more than
+ * the hard angle in the bind pose, when one of its triangles is not of a
+ * round part, and when it is the edge of one triangle or of more than two.
+ * Vertices at one point (rm_md5_points) move as one, so no seam of the
+ * texture opens; a new vertex has the texture coordinate halfway between
+ * its edge's ends. Before the first cut the file's points are moved out,
+ * so that the cut brings them back to where the file has them: a round
+ * part does not shrink.
+ */
+#define RM_MD5_ROUND_LEVELS 2
+#define RM_MD5_ROUND_HARD 0.5f          /* the cosine of the hard angle, 60 degrees */
+
+/* Whether a joint of this name carries a round part: "head", "lowerarm" or "forearm" in it, in any case. */
+int rm_md5_round_part(const char *joint);
+
+typedef struct
+{
+	long nin, nout;             /* the vertices before the cut and after it */
+	unsigned short (*mid)[4];   /* of each new one: its edge's two ends and the two points across */
+	long nfree;                 /* the points that move, */
+	unsigned short *at;         /* their first vertices, */
+	long *first;                /* and where each one's neighbours start in nb, nfree + 1 entries */
+	unsigned short *nb;
+	long ncopy;
+	unsigned short (*copy)[2];  /* a further vertex of a point that moves, and the point's first */
+} rm_md5_round_level_t;
+
+typedef struct
+{
+	long nfile;                 /* the file's vertices, which come first */
+	long nverts, nindices;
+	unsigned short *idx;        /* nindices */
+	float (*uv)[2];             /* nverts */
+	unsigned short *same;       /* nverts, as rm_md5_points and rm_md5_sides leave it */
+	rm_md5_round_level_t level[RM_MD5_ROUND_LEVELS];
+} rm_md5_round_t;
+
+/*
+ * The round shape of a model of nv vertices: pos is its bind pose (three
+ * floats a vertex), idx and uv come from rm_md5_indices and rm_md5_uvs,
+ * pt from rm_md5_points, same from rm_md5_sides. 1 with *r filled, for
+ * rm_md5_round_free; 0 with *r zeroed, and the model is drawn as its file
+ * has it, when nothing of it is round, when it would pass vcap vertices
+ * (at most 65535) or icap indices, or when memory ends. The same model
+ * gives the same shape.
+ */
+int rm_md5_round(const md5_model_t *model, const float *pos, const unsigned short *idx, long nidx,
+		const float (*uv)[2], const unsigned short *pt, const unsigned short *same, long nv, long vcap, long icap,
+		rm_md5_round_t *r);
+void rm_md5_round_free(rm_md5_round_t *r);
+
+/*
+ * One frame: in is the file's nfile vertices as skinned, out takes the
+ * nverts of the round shape, tmp is room for as many (three floats each).
+ */
+void rm_md5_round_frame(const rm_md5_round_t *r, const float *in, float *out, float *tmp);
+
 #endif
