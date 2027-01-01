@@ -36,6 +36,7 @@
  */
 
 #include "header/local.h"
+#include "header/rm_detail.h"
 #include "header/rm_rtsun.h"
 #include "header/rm_rtgate.h"
 #include "common/mtl_retro_tex.h"
@@ -329,6 +330,21 @@ R_Upload32(image_t *image, unsigned *data, int width, int height, qboolean mipma
 			mipmap, !has_alpha);
 	image->upload_width = width;
 	image->upload_height = height;
+
+	/* TASK432: a wall with detail up close gets its rivets, seams and rust too, whatever r_detail is, so that the setting needs no new load */
+	if (image->texnum && !retro && (image->type == it_wall) && rm_detail_material(image->name))
+	{
+		int w, h;
+		unsigned char *shapes = rm_detail_shapes(image->name, (const unsigned char *)data, width, height, &w, &h);
+
+		if (shapes)
+		{
+			image->detail = rmb_texture_upload(image->detail, shapes, w, h, 1, 0);
+		}
+
+		free(shapes);
+	}
+
 	return has_alpha;
 }
 
@@ -678,6 +694,7 @@ R_FreeUnusedImages(void)
 		}
 
 		rmb_texture_free(image->texnum);
+		rmb_texture_free(image->detail);
 		memset(image, 0, sizeof(*image));
 	}
 
@@ -799,6 +816,7 @@ R_ShutdownImages(void)
 		if (gltextures[i].texnum && !gltextures[i].scrap)
 		{
 			rmb_texture_free(gltextures[i].texnum);
+			rmb_texture_free(gltextures[i].detail);
 		}
 
 		memset(&gltextures[i], 0, sizeof(gltextures[i]));

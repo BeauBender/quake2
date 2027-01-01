@@ -155,6 +155,7 @@ typedef struct image_s
 	qboolean scrap;                     /* part of an atlas (rm_scrap.c), sl, tl, sh, th inside it */
 	int scrapnum;                       /* the atlas index of a scrap image, its texture looked up at each draw */
 	qboolean has_alpha;
+	int detail;                         /* TASK432: the texture of its rivets, seams and rust (rm_detail_shapes), 0 for an image without detail */
 	float mean[3];                      /* TASK56: a sky image's mean colour as uploaded, 0 to 1 a channel (rm_rtsun_mean); 0 for the rest */
 } image_t;
 
@@ -299,6 +300,19 @@ void R_MarkBrushLights(const model_t *currentmodel);
 void R_PixelLightsView(int forward);
 /* its lights for the draws to come: the world's (NULL) or a brush entity's */
 void R_PixelLights(const entity_t *e);
+void R_LightsFor(const entity_t *e, struct rm_plights_s *l);
+
+/*
+ * TASK432, a wall's detail up close (rm_detailscene.c): the settings; the
+ * view, before its first pass opens; the eye and the moving lights in the
+ * space of the brush model e, the world's for NULL; and the next draws'
+ * image, NULL for walls without detail.
+ */
+void RM_Detail_Init(void);
+void RM_Detail_Shutdown(void);
+void RM_Detail_Begin(int gbuffer);
+void RM_Detail_Lights(const entity_t *e);
+void RM_Detail_Wall(const image_t *image);
 /* gl1's lightspot: where the last R_LightPoint met a node (the alias shadows) */
 const float *R_LightSpot(void);
 void R_LightPoint(entity_t *currententity, vec3_t p, vec3_t color);
