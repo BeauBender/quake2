@@ -310,6 +310,7 @@ static int bottom_black;	/* the empty bar where a help line would be */
 /* the rectangles filled and the pictures drawn since the test emptied them, and how often the screen was dimmed (menupreview.h) */
 static struct { menurect_t r; int c, letters; } filled[64];
 static menurect_t pics[64];
+static char pic_names[64][48];
 static int nfilled, npics, dimmed;
 static char drawn[4096];	/* the letters themselves, since the test emptied it */
 void
@@ -466,7 +467,11 @@ Draw_PicScaled(int x, int y, const char *pic, float s)
 
 	if (npics < 64)
 	{
-		pics[npics++] = (menurect_t){ x, y, (int)(150 * s), (int)(32 * s) };
+		int w, h;
+
+		Draw_GetPicSize(&w, &h, pic);
+		snprintf(pic_names[npics], sizeof(pic_names[0]), "%s", pic);
+		pics[npics++] = (menurect_t){ x, y, (int)(w * s), (int)(h * s) };
 	}
 
 	while (*pic)
