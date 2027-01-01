@@ -107,8 +107,8 @@ apply:
   2026-12-19, TASK193). The cvar still works from the console.
 
 A scaler list the renderer has not published yet (`r_metalfx_modes` empty
-or no mask) greys nothing. The graphics presets and the settings
-optimizer's presentation row ask the same rule, so a preset never sets a
+or no mask) greys nothing. The graphics presets
+ask the same rule, so a preset never sets a
 mode the item would refuse: it is stock there (TASK193).
 
 The effect items already in the menu (`r_rt_ao_scale` and the others) stay

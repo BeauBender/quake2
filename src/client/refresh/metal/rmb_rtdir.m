@@ -85,6 +85,7 @@ static id<MTLTexture> t_vis;            /* the visibility, RGBA8Unorm at the ren
 static id<MTLTexture> t_light;          /* the light the resolve reads, rm_hdr_light_format's at the render size */
 static id<MTLBuffer> lights;            /* the map's lights, at least one record long */
 static unsigned long nlights;
+static id<MTLBuffer> grid;              /* TASK414: the lights by world cell (rm_rtdir_grid_build), made with them */
 static id<MTLBuffer> counts;            /* RMB_FRAMES_IN_FLIGHT slots of RMB_RTDIR_COUNTS */
 static id<MTLBuffer> selftab;           /* the map's per-triangle own light (TASK188 slice 3b), at least one word long */
 static id<MTLBuffer> tile;              /* TASK189: the sky ray's blue-noise ranks, MTL_RTAO_TILE_N ushorts */
@@ -281,6 +282,7 @@ rmb_rtdir_close(void)
 		RMB_RTDIR_SET(t_vis, nil);
 		RMB_RTDIR_SET(t_light, nil);
 		RMB_RTDIR_SET(lights, nil);
+		RMB_RTDIR_SET(grid, nil);
 		RMB_RTDIR_SET(selftab, nil);
 		RMB_RTDIR_SET(brec, nil);
 		RMB_RTDIR_SET(white_arr, nil);
@@ -340,6 +342,22 @@ rmb_rtdir_set_lights(const rm_rtdir_light_t *l, long n)
 		if (n > 0)
 		{
 			memcpy(lights.contents, l, (size_t)n * one);
+		}
+
+		/* TASK414: their lists by world cell, or no lights at all */
+		{
+			unsigned long words = 0;
+			unsigned *g = rm_rtdir_grid_build(l, n, &words);
+
+			RMB_RTDIR_SET(grid, g ? [rmb_device newBufferWithBytes:g length:words * sizeof(*g)
+					options:MTLResourceStorageModeShared] : nil);
+			free(g);
+
+			if (!grid)
+			{
+				RMB_RTDIR_SET(lights, nil);
+				return 0;
+			}
 		}
 	}
 
@@ -864,6 +882,7 @@ rmb_rtdir_trace(id<MTLTexture> depth, id<MTLTexture> normal, id<MTLTexture> mate
 		[ce setBytes:&view length:sizeof(view) atIndex:0];
 		[ce setBytes:styles length:sizeof(styles) atIndex:1];
 		[ce setBuffer:counts offset:(NSUInteger)slot * RMB_RTDIR_COUNTS * sizeof(uint32_t) atIndex:6];
+		[ce setBuffer:grid offset:0 atIndex:7];
 		[ce setBuffer:lights offset:0 atIndex:9];
 		[ce setBytes:dlights length:sizeof(dlights) atIndex:10];
 		/* the own-light table, or (none made) a word the kernel does not read: view.nself is then 0 */
@@ -1086,6 +1105,7 @@ rmb_rtdir_frame(rmb_rtdir_frame_t *f)
 	f->vis = t_vis;
 	f->atlas = (atlas && (atlas.textureType == MTLTextureType2DArray)) ? atlas : white_arr;
 	f->lights = lights;
+	f->grid = grid;
 	f->selftab = selftab;
 	f->tile = tile;
 	f->brec = brec;

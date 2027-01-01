@@ -236,14 +236,17 @@
 # (n) On Darwin: the shaders' math mode (TASK261). The dry run of every build that makes a
 #     ref_metal.metallib (macOS release, debug, app bundle and static; "make ios" for each
 #     IOS_SDK the Makefile names, without that SDK) compiles every .metal file under src/ with
-#     -fmetal-math-mode=safe and no option but those of an allow list (mode_why), and the
+#     -fmetal-math-mode=relaxed and no option but those of an allow list (mode_why), and the
 #     Makefile has one recipe that compiles a shader. No file of the renderer holds a pragma
 #     but a clang diagnostic's, or another float control: a pragma beats the command line. Then
-#     the library that (b) built, disassembled: no instruction of it carries a fast-math flag.
+#     the library that (b) built, disassembled: no instruction of it assumes away a NaN or an infinity.
 #     And the clamp that gives its low bound for a NaN (mtl_clamp_range) compiles to two
 #     compares and calls no function: the library's max and min are the fast ones in every math
-#     mode, and the host's give that bound too, so the host test cannot tell. Sixteen mutants,
-#     each refused by the very lines it earns.
+#     mode, and the host's give that bound too, so the host test cannot tell. And every shader,
+#     compiled to LLVM text in safe math and in the build's, holds as many tests for a NaN or an
+#     infinity in both, but for a listed set (guard_known): relaxed math folds a guard made with
+#     arithmetic, x - x == 0.0f, and marks nothing (FIX571). Eighteen mutants, each refused by
+#     the very lines it earns.
 # (o) Always: how many lines with PRINT_ALL each .c file of the renderer has (FIX558). The console
 #     draws such a line over the game; what nobody asked for is PRINT_REPORT. A new line in each
 #     file, one at a time, must be refused. One line in the place of another is not seen.
@@ -417,7 +420,7 @@ cco $flags -o "${tmp:?}/obj/k" "${tmp:?}/obj/k.c" && "${tmp:?}/obj/k" || co_st=$
 jobs=$(sysctl -n hw.ncpu 2>/dev/null || echo 4)
 [ "$jobs" -le 4 ] || jobs=4
 # the math mode the Makefile gives every shader ((n) below), for the compiles of this file
-mtl_math=-fmetal-math-mode=safe
+mtl_math=-fmetal-math-mode=relaxed
 ml_n=0 ml_text=0 ml_ok=0
 # the compile functions, as they stand in this file
 sed -n '/^[a-z]*_compile() {/,/^}/p' "tests/${0##*/}" > "${tmp:?}/ml.sh"
@@ -773,7 +776,10 @@ fi
 # view's reset passed on (the shadows' light set the masked packed indices on both sides, 0 for the AO
 # and the sun), and the reprojection with the motion vector as it is (review slice 1, N4). Each pin
 # has mutants it must refuse: the reset not passed, the light set dropped or the material compared
-# with itself, the motion's sign flipped.
+# with itself, the motion's sign flipped. TASK417: the AO's history at the traced size
+# (rm_rtao_hist_lo) reads the four traced pixels about the point (mutant: the second and the third
+# swapped, so that each has the other's weight) and takes one that holds the pixel's own surface, a
+# sample, and a distance the rule keeps (mutants: each of the three tests dropped).
 rtt_pin() { # <file> <kernel> <call>: 0 when the kernel's body holds the call exactly as pinned
 	awk -v fn="$2" '$0 ~ "^" fn "\\(" { b = 1 } b && /^}/ { b = 0 } b { print }' "$1" | tr -s ' \t' '  ' |
 		grep -qF "$3"
@@ -786,7 +792,9 @@ for pin in "rm_rtao.metal|rm_rtao_temporal|mtl_rtt_reject(t.reset, r.ok, dist, h
 	"rm_rtshadow.metal|rm_rts_temporal|const uint set = mtl_rtt_lights(mtl_rts_pack_idx(s.top, s.flags)), hset = hr.x|unmasked" \
 	"rm_rtsun.metal|rm_rtsun_temporal|mtl_rtt_reject(t.reset, r.ok, dist, h.y, t.move, m, hm, 0u, 0u, h.w)|noreset samemat" \
 	"rm_rtao.metal|rm_rtao_temporal|$rtt_rep|sign" "rm_rtshadow.metal|rm_rts_temporal|$rtt_rep|sign" \
-	"rm_rtsun.metal|rm_rtsun_temporal|$rtt_rep|sign"; do
+	"rm_rtsun.metal|rm_rtsun_temporal|$rtt_rep|sign" \
+	"rm_rtao.metal|rm_rtao_hist_lo|const int qx = b.x + (i & 1), qy = b.y + ((i >> 1) & 1);|tapswap" \
+	"rm_rtao.metal|rm_rtao_hist_lo|if (((uint)hq.z == m) && mtl_rtt_atleast1(hq.w) && mtl_rtt_depth_ok(dist, hq.y, move))|losurface losample lodepth"; do
 	# four fields: the file, the kernel, the call, its mutants (the call holds no "|")
 	kf=${pin%%|*} rest=${pin#*|}
 	kn=${rest%%|*} rest=${rest#*|}
@@ -808,6 +816,11 @@ for pin in "rm_rtao.metal|rm_rtao_temporal|mtl_rtt_reject(t.reset, r.ok, dist, h
 			sign) awk -v fn="$kn" '$0 ~ "^" fn "\\(" { b = 1 } b && /^}/ { b = 0 }
 				b { sub(/mtl_rtt_reproject\(px\.x, px\.y, mv\.x, mv\.y,/, "mtl_rtt_reproject(px.x, px.y, -mv.x, mv.y,") } { print }' \
 				"$rm_dir/$kf" ;;
+			tapswap) sed 's/const int qx = b\.x + (i & 1), qy = b\.y + ((i >> 1) & 1);/const int qx = b.x + ((i >> 1) \& 1), qy = b.y + (i \& 1);/' \
+				"$rm_dir/$kf" ;;
+			losurface) sed 's/if (((uint)hq\.z == m) && mtl_rtt_atleast1(hq\.w)/if (mtl_rtt_atleast1(hq.w)/' "$rm_dir/$kf" ;;
+			losample) sed 's/((uint)hq\.z == m) && mtl_rtt_atleast1(hq\.w) &&/((uint)hq.z == m) \&\&/' "$rm_dir/$kf" ;;
+			lodepth) sed 's/mtl_rtt_atleast1(hq\.w) && mtl_rtt_depth_ok(dist, hq\.y, move))/mtl_rtt_atleast1(hq.w))/' "$rm_dir/$kf" ;;
 		esac > "${tmp:?}/rtt-kernel.metal"
 		if cmp -s "$rm_dir/$kf" "${tmp:?}/rtt-kernel.metal"; then
 			bad "the temporal kernel mutant ($m of $kn) changed nothing"
@@ -1151,7 +1164,7 @@ fi
 seg 7.6 ", $rtdir_mutants fit mutants, $rtdir_reload reload mutant, $rtdir_sky sky mutants and $rtdir_bounce bounce mutants refused"
 
 # RT-primary's light on alias models (TASK191 slice 1, PM9): rm_rtmodel.c, common/mtl_rtm_math.h and
-# common/rm_gun_reader.h (the weapon in the scene, which the settings optimizer reads too, FIX474), held
+# common/rm_gun_reader.h (the weapon in the scene, FIX474), held
 # to gl1's model colour (rm_pure.c) and to the G-buffer's split (rm_gbuf.c), with rm_rtshadow.c for the
 # weapon's view and rm_rt.c, which it needs
 rtm_tree() { # <dir>: the test, rm_rtmodel.c and the headers, laid out as the test includes them
@@ -2661,7 +2674,7 @@ pmbuild() {
 	# shellcheck disable=SC2086 # flags and fxhost are word lists
 	# (vidrules.c's control tables leave their trailing fields to zero, which -Wextra names)
 	cco $flags $fxhost -Wno-missing-field-initializers -I"$rm_dir" -Isrc/client/menu -o "$3" tests/metal/rm_pres_menu_test.c "$1/rm_rtgate.c" \
-		"$rm_dir/rm_rtfx.c" "$rm_dir/rm_metalfx.c" "$2" src/client/menu/optsearch.c -lm
+		"$rm_dir/rm_rtfx.c" "$rm_dir/rm_metalfx.c" "$2" -lm
 }
 pm=""
 pm_mutants=0
@@ -2737,7 +2750,7 @@ seg 10.2 "; menu and renderer scaler rule ${pm:-host test}, $pm_mutants parity m
 ppbuild() {
 	# shellcheck disable=SC2086 # flags and fxhost are word lists
 	cco $flags $fxhost -Wno-missing-field-initializers -I"$rm_dir" -Isrc/client/menu -o "$4" "$3" "$1/rm_rtgate.c" \
-		"$rm_dir/rm_rtfx.c" "$2" src/client/menu/optsearch.c -lm
+		"$rm_dir/rm_rtfx.c" "$2" -lm
 }
 pp=""
 pp_mutants=0
@@ -2854,7 +2867,7 @@ rrpbuild() {
 	cco $flags -Wno-missing-field-initializers '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -I"$rm_dir" -Isrc/client/menu -Isrc/client \
 		-o "$4" tests/metal/rm_reader_parity_test.c src/client/perfdisplay.c "$1" "${5:-$rm_dir/rm_metalfx.c}" "$2" "$rm_dir/rm_rtao.c" \
 		"$rm_dir/rm_rtshadow.c" "$3" "$rm_dir/rm_pure.c" "$rm_dir/common/mtl_matrix.c" "$rm_dir/common/mtl_ring.c" \
-		"$rm_dir/rm_rtsun.c" "$rm_dir/rm_rtdir.c" "$rm_dir/rm_rttemporal.c" src/common/shared/shared.c src/client/menu/optsearch.c -lm
+		"$rm_dir/rm_rtsun.c" "$rm_dir/rm_rtdir.c" "$rm_dir/rm_rttemporal.c" src/common/shared/shared.c -lm
 }
 rrp=""
 rrp_mutants=0
@@ -3360,7 +3373,7 @@ seg 10.27 "; every mirrored reader has a parity check, $mir_mutants mutants refu
 # (*...).value, [0].value), each of an "r_..." name or of a name that is not a literal (counted as "(by-name)": the
 # tables' rows), and the value or string, in the same forms, of a cvar_t * the same file sets from Cvar_Get or
 # Cvar_FindVar("r_..."), a struct's member too. A call of a function of VALUEOF, which takes a cvar's name and
-# returns its value (Opt_RowValue, FIX510), counts as a read of that cvar.
+# returns its value (HeldValue, FIX510), counts as a read of that cvar.
 # A read that is the whole argument of its cvar's own reader of common/rm_*_reader.h (rm_fx_read of r_metalfx,
 # rm_dn_read of r_rt_denoiser) is the renderer's reader and passes;
 # a rule over values in those headers (rm_fx_full, None in READERS) is no cvar's reader, so a read in it is counted.
@@ -3709,7 +3722,7 @@ def dup(top, known_path, cap, stats):
 READERS = {'rm_fx_read': 'r_metalfx', 'rm_dn_read': 'r_rt_denoiser', 'rm_ao_read': 'r_rt_ao',
 	'rm_show_read': None, 'rm_fx_full': None, 'rm_rtdir_on': None, 'rm_rtm_wants': None, 'rm_rtm_gunshadow': None}
 # the functions of src/client/menu that take a cvar's name and return its value, called with an "r_..." name (FIX510)
-VALUEOF = ('Opt_RowValue', 'Held', 'HeldValue')
+VALUEOF = ('Held', 'HeldValue')
 # what makes a cvar_t * a read: ->value, or .value of the pointer dereferenced, (*p).value or p[0].value
 FIELD = re.compile(r'[\s)]*(?:\[\s*0\s*\][\s)]*)?(?:->|\.)\s*(?:value|string)\b')
 PAREN = re.compile(r'"(?:[^"\\\n]|\\.)*"|\'(?:[^\'\\\n]|\\.)*\'|[()]')
@@ -3867,7 +3880,6 @@ rm_rtao.metal:rm_rtao_position = rm_rtptemporal.metal:rm_rtp_position | a render
 rm_rtao.metal:rm_rtao_position = rm_rtshadow.metal:rm_rts_position | a render stage's position helper (cm_known): AR-16 and AR-21 own the six
 rm_rtao.metal:rm_rtao_position = rm_rtsun.metal:rm_rtsun_position | a render stage's position helper (cm_known): AR-16 and AR-21 own the six
 rm_rtao.metal:rm_rtao_store = rm_rtao.metal:rm_rtao_trace | the AO and light a pixel's AO gives: the stock kernel rm_rtao_trace keeps its own text, the later kernels call rm_rtao_store (as rm_rtao_count)
-rm_rtdenoise.metal:rm_rtd_filter = rm_rtsun.metal:rm_rtsun_denoise_lo | RT7's 5 x 5 neighbour loop (mtl_rtd_weight's) at the drawn size and the sun's at the traced size; the weights are one header's, the loops are each kernel's
 rm_rtdir.metal:rm_rtdir_position = rm_rtptemporal.metal:rm_rtp_position | a render stage's position helper (cm_known): AR-16 and AR-21 own the six
 rm_rtdir.metal:rm_rtdir_position = rm_rtshadow.metal:rm_rts_position | a render stage's position helper (cm_known): AR-16 and AR-21 own the six
 rm_rtdir.metal:rm_rtdir_position = rm_rtsun.metal:rm_rtsun_position | a render stage's position helper (cm_known): AR-16 and AR-21 own the six
@@ -3896,39 +3908,31 @@ rm_rtwater.metal:rm_rtw_ss_at = rm_rtwater.metal:rm_rtw_ws_px | the screen posit
 rm_rtwater.metal:rm_rtw_ss_px = rm_rtwater.metal:rm_rtw_ws_px | r_rt_water_hits 0 and 1: rm_rtw_ws_px is rm_rtw_ss_px's loop with world-space shading of a hit the picture does not show; segment (e) pins each loop's helpers; TASK25 moved both loops out of rm_rtw_trace and rm_rtw_trace_ws
 EOF
 }
-dup_cap=39 # dup_known's length: lowered with each line struck off, never raised
+dup_cap=38 # dup_known's length: lowered with each line struck off, never raised
 menu_exempt() { # "<cvar> <file under src/client/menu> <reads> | <why it is allowed>"; (by-name) is a name that is not a literal
 	cat <<'EOF'
 (by-name) menu.c 3 | the generic slider's value text, any cvar a slider names (2), and the text a field of the address book, the player setup or the start server menu shows and writes back (M_FieldFromCvar, FIX454), none a renderer cvar
-(by-name) optimize.c 3 | TASK391: Opt_InForce compares the settings as the player saved them with a kept result, not what the renderer makes of them; FIX474: the player's four effect switches (OptSearch_CvarName through Opt_RowValue), into VidRules_EffectsWanted; FIX510: Opt_RowValue's own read, of a cvar that is no preset row, none today
 (by-name) qmenu.c 2 | the generic slider's value and who wrote it, any cvar a slider names (the menu framework)
-(by-name) rtpreset.c 5 | the RT presets compare, show (RTPreset_RowValue) and print each preset cvar as a string (VidRules_PresetCvar, and TASK332's overrides); a save asks Cvar_OwnString (TASK379); no rule is applied
+(by-name) rtpreset.c 3 | the RT presets compare, show (RTPreset_RowValue) and print each preset cvar as a string (VidRules_PresetCvar); a save asks Cvar_OwnString (TASK379); no rule is applied
 (by-name) videomenu.c 43 | 2 are Held's and HeldBy's own (FIX548), whose callers are counted as Held and HeldValue; 1 is Shown's (TASK389), a cvar's text as a row of the video page shows it, where no preset waits: its callers hand it to VidRules_* functions as they did the cvar's; 1 is vid_gpu_speed (TASK374, through VIDGFX_SPEED_CVAR, not a renderer cvar), into VidRules_GfxSpeedKept; 6 are the rows of the ray tracing pages (c->cvar, e->cvar, the debug views, TASK266's VidRules_ViewSwitch and VidRules_ViewCvar into VidRules_ViewAsked, and TASK388's switches, twice: into VidRules_Light, and in LightChanged as the player's own, to be written back): each goes into a VidRules_* function, mirrored ones held by the parity tests (segments 10.25 to 10.27), or is the row's shown value; 12 are TASK335's, a value compared with the one an item wrote, the page opened with or the renderer started with, or kept to be put back (Was, LeaveMark, LeaveRestart, LeavePage, NowOwn and NowOther for NowLines and NowCheck (TASK379), VID_MenuRestarted, ScreenNow, which has two, and FIX443's PutBack, its text again, VID_MenuTick, whether an item's value still stands, and VID_MenuRestarted once more, what the renderer wrote in its place), no rule applied; 1 is MineLeave's, who wrote the value (FIX544); 19 are TASK354's graphics presets: 5 the preset table's rows (VidRules_GfxRow(i)->cvar, the values that GfxValues reads for GfxSeen, those that GfxInForce reads, and GfxWrite's compare, which TASK387's GfxRestarts and GfxActs make too, to say that a restart ends a run, into VidRules_Gfx* functions), 3 TASK368's and FIX443's, a row's string kept to be put back and compared with the one the preset wrote (GfxLeave and GfxRefused) and the value that GfxLeave wrote, noted for LeaveMark's row, no rule applied, 11 the saved-value text (vid_preset_saved through VIDGFX_SAVED_CVAR, not a renderer cvar: TASK374's in GfxInForce, the look that was chosen, TASK385's in GfxByHand and GfxMarks, the same, and in GfxNote, whether one was, GfxSave's once-only test, FIX444's GfxReclaims, the restore item's rule, GfxRestore's copy and TASK387's in GfxActs, and TASK368's, kept by GfxLeave and put back by GfxRefused); 1 is TexturesLine's (TASK387), whether r_retexturing or r_md5 differs from what the renderer started with
 r_anisotropic videomenu.c 1 | the item's shown value; an on-change setting, no renderer rule
 r_consolescale videomenu.c 1 | the UI scale item compares the scales with each other; no renderer rule
 r_gpu optimize.c 1 | written by the renderer (rm_fxscene.c), kept beside the speed that was measured on it (VidRules_GfxSpeedText, TASK374)
 r_gpu videomenu.c 3 | written by the renderer (rm_fxscene.c), read back into VidRules_GfxSpeed, VidRules_GfxGuessed and VidRules_GfxSpeedKept (TASK374)
-r_hdr optimize.c 1 | through Opt_RowValue into VidRules_Hdr (mirror_exempt's reason: its PEAK branch tests hdr != 1.0f itself, the rule of the tagged HdrInForce)
 r_hdr videomenu.c 1 | GfxHdrWaits (!= 1, whether the Quality preset would turn it on, FIX534)
-r_hdr_headroom optimize.c 1 | written by the renderer (rm_main.c), read back as the display's headroom for VidRules_Hdr
 r_hdr_headroom videomenu.c 1 | written by the renderer (rm_main.c), read back as the display's headroom (HdrHeadroom)
 r_hudscale videomenu.c 9 | the UI scale item's shown value, compared with the other scales; no renderer rule
 r_menuscale videomenu.c 1 | the UI scale item compares the scales with each other; no renderer rule
 r_md5 videomenu.c 1 | the fine models item's shown value, on or off as the renderer takes it (rm_md5.c: a value other than 0)
-r_metalfx optimize.c 1 | the settings optimizer's input, through Opt_RowValue and OptSearch_PlayerScaler (optsearch.c), which returns rm_fx_read (FIX254)
-r_metalfx_modes optimize.c 3 | written by the renderer (rm_fxscene.c), read back as the device's scalers
-r_metalfx_modes videomenu.c 2 | written by the renderer (rm_fxscene.c), read back through VidRules_ModeMask (mirror_exempt)
-r_metalfx_scale optimize.c 1 | the settings optimizer's raw input through Opt_RowValue, the scale preset it starts from
+r_metalfx_modes optimize.c 2 | written by the renderer (rm_fxscene.c), read back as the device's scalers
+r_metalfx_modes videomenu.c 1 | written by the renderer (rm_fxscene.c), read back through VidRules_ModeMask (mirror_exempt)
 r_mode videomenu.c 3 | the mode item's shown value (GetModePos); no renderer rule
-r_presentation optimize.c 7 | into the optimizer's search and VidRules_Hdr; the presentation's overlay is held by rm_pres_parity_test.c (segment 10.25); 4 are TASK374's, whether the renderer runs Stock or Enhanced as it is, so that the measured look needs no restart, and the value it is then held at; one of them what the renderer runs then; 2 are FIX544's, what a restart meanwhile starts it with, and whether another one comes back at the end
-r_presentation videomenu.c 5 | into VidRules_* functions over the presentation, held by rm_pres_parity_test.c (segment 10.25), one of them GfxReclaim's, into VidRules_GfxHeld (TASK385), and VidRules_AOOn (tagged mirror of rm_rtao_on, FIX270)
+r_presentation optimize.c 6 | 4 are TASK374's, whether the renderer runs Stock or Enhanced as it is, so that the measured look needs no restart, and the value it is then held at; one of them what the renderer runs then; 2 are FIX544's, what a restart meanwhile starts it with, and whether another one comes back at the end
+r_presentation videomenu.c 4 | into VidRules_* functions over the presentation, held by rm_pres_parity_test.c (segment 10.25), one of them GfxReclaim's, into VidRules_GfxHeld (TASK385), and VidRules_AOOn (tagged mirror of rm_rtao_on, FIX270)
 r_rt_ab videomenu.c 3 | the A/B harness's spec string, shown as which side the tuning page edits, and into VidRules_AOOn (tagged mirror of rm_rtao_on, FIX270), which parses it with the renderer's common/rm_ab_value.h; TASK266: into VidRules_EffectsWanted and VidRules_ViewAsked (the scaler and the accumulation row), which read it as VidRules_AOOn does
 r_rt_ao videomenu.c 1 | into VidRules_AOOn (FIX270), tagged mirror of rm_rtao_on over RM_Effect's overlays (the A/B side, then the presentation), which reads the result through rm_ao_read
-r_rt_available optimize.c 2 | written by the renderer's gate (rm_main.c, "1" or "0"), read back
-r_rt_available videomenu.c 4 | written by the renderer's gate (rm_main.c, "1" or "0"), read back to grey the RT items, and by TASK354's GfxAvailable, the presets' stock-lighting fallback without ray tracing
-r_rt_denoiser optimize.c 1 | the settings optimizer's raw input, into VidRules_MetalFXDecidedDn, which reads it with rm_dn_read (FIX474)
-r_rt_direct_models optimize.c 1 | the settings optimizer's raw input, into the renderer's own rm_rtm_wants (common/rm_gun_reader.h, FIX474)
-r_rt_sun_sky optimize.c 2 | written by the renderer (rm_rtsunscene.c), read back for the demo's map as videomenu.c's SunSky reads it, into VidRules_EffectsWanted (FIX474)
+r_rt_available optimize.c 1 | written by the renderer's gate (rm_main.c, "1" or "0"), read back
+r_rt_available videomenu.c 3 | written by the renderer's gate (rm_main.c, "1" or "0"), read back to grey the RT items, and by TASK354's GfxAvailable, the presets' stock-lighting fallback without ray tracing
 r_rt_sun_sky videomenu.c 2 | written by the renderer (rm_rtsunscene.c, RM_RTSun_SkyOk for the map in view), read back through SunSky into VidRules_EffectsWanted and VidRules_ViewAsked (FIX416; mirror_exempt)
 r_vsync videomenu.c 1 | the vsync item's shown value; no ref_metal rule
 EOF
@@ -4106,7 +4110,7 @@ else
 	esac
 	[ "$menu_grep" -eq "$menu_via0" ] || bad "the menu-reader check counts $menu_via0 reads through a reader but a grep of src/client/menu finds $menu_grep"
 	menu_stats="$1 menu files, $2 reads of an r_* cvar or of a name not a literal, $3 through a reader"
-	[ "$2" -ge 100 ] || bad "the menu-reader check found $2 raw reads, fewer than the 100 it should"
+	[ "$2" -ge 90 ] || bad "the menu-reader check found $2 raw reads, fewer than the 90 it should"
 	for mm in newcvar again getval getname findval derefget indexget cached deref member byname wrongreader rulereader valueof valueofname stale dupkey reader otherfile; do
 		rm -rf "${tmp:?}/menu"
 		cp -R src/client/menu "${tmp:?}/menu"
@@ -4123,7 +4127,7 @@ else
 		}
 		case $mm in
 			newcvar) mm_new 'return Cvar_VariableValue("r_rt_sunscale");'; mm_one r_rt_sunscale ;;
-			again) mm_new 'return Cvar_VariableValue ( "r_presentation" );'; mm_more r_presentation 5 ;;
+			again) mm_new 'return Cvar_VariableValue ( "r_presentation" );'; mm_more r_presentation 4 ;;
 			getval) mm_f=optimize.c; mm_new 'return Cvar_Get("r_rt_sun", "0", 0)->value;'; mm_one r_rt_sun ;;
 			# a name that is not a literal, with the parentheses of a call in the arguments
 			getname) mm_new 'return Cvar_Get(Name(name), va("%d)", 1), CVAR_ARCHIVE)->value;'; mm_more '(by-name)' 43 ;;
@@ -4139,8 +4143,8 @@ else
 			# a rule over values (None in READERS) is no cvar's reader, not even of the one it is about (FIX474)
 			rulereader) mm_f=vidrules.c; mm_new 'return rm_fx_full(Cvar_VariableValue("r_metalfx_scale"));'; mm_one r_metalfx_scale ;;
 			# through the function that takes the name and returns the value (FIX510)
-			valueof) mm_f=optimize.c; mm_new 'return Opt_RowValue("r_rt_temporal");'; mm_one r_rt_temporal ;;
-			valueofname) mm_f=optimize.c; mm_new 'return Opt_RowValue(name);'; mm_more '(by-name)' 3 ;;
+			valueof) mm_new 'return HeldValue("r_rt_temporal");'; mm_one r_rt_temporal ;;
+			valueofname) mm_new 'return HeldValue(name);'; mm_more '(by-name)' 43 ;;
 			stale) grep -vF 'HeldValue("r_hdr")' src/client/menu/$mm_f > "${tmp:?}/menu/$mm_f" || :
 				mm_pat='menu: videomenu.c reads r_hdr 0 times, menu_exempt says 1: lower its count or strike it off' ;;
 			# a cvar and file listed twice (the count one read, as the lines say)
@@ -4957,6 +4961,9 @@ for pair in "rm_rtwater.metal rm_rtw_ss_px mtl_rtw_ss_next" "rm_rtwater.metal rm
 	"rm_rtsun_rs.metal rm_rtsun_rs_count rm_rtsun_px_count" \
 	"rm_rtao.metal rm_rtao_temporal mtl_rtt_reproject" "rm_rtao.metal rm_rtao_temporal mtl_rtt_reject" \
 	"rm_rtao.metal rm_rtao_temporal mtl_rtt_blend" "rm_rtao.metal rm_rtao_temporal mtl_rtt_count" \
+	"rm_rtao.metal rm_rtao_temporal mtl_rtup_reproject" "rm_rtao.metal rm_rtao_temporal rm_rtao_hist_lo" \
+	"rm_rtao.metal rm_rtao_hist_lo mtl_rtup_hist_w" \
+	"rm_rtao.metal rm_rtao_temporal rm_rtao_surface" "rm_rtao.metal rm_rtao_surface mtl_rtup_surface" \
 	"rm_rtshadow.metal rm_rts_temporal mtl_rtt_reproject" "rm_rtshadow.metal rm_rts_temporal mtl_rtt_reject" \
 	"rm_rtshadow.metal rm_rts_temporal mtl_rtt_blend" "rm_rtshadow.metal rm_rts_temporal mtl_rtt_count" \
 	"rm_rtshadow.metal rm_rts_temporal mtl_rtt_lights" "rm_rtshadow.metal rm_rts_temporal rm_rts_shade" \
@@ -4965,7 +4972,7 @@ for pair in "rm_rtwater.metal rm_rtw_ss_px mtl_rtw_ss_next" "rm_rtwater.metal rm
 	"rm_rtsun.metal rm_rtsun_temporal mtl_rtt_blend" "rm_rtsun.metal rm_rtsun_temporal mtl_rtt_count" \
 	"rm_rtdenoise.metal rm_rtd_filter mtl_rtd_weight" "rm_rtdenoise.metal rm_rtd_filter mtl_rtd_add" \
 	"rm_rtdenoise.metal rm_rtd_filter mtl_rtd_result" "rm_rtdenoise.metal rm_rtao_denoise rm_rtd_filter" \
-	"rm_rtdenoise.metal rm_rtsun_denoise rm_rtd_filter" \
+	"rm_rtdenoise.metal rm_rtsun_denoise rm_rtd_filter" "rm_rtdenoise.metal rm_rtao_denoise_lo rm_rtd_filter" \
 	"rm_rtsun.metal rm_rtsun_temporal_lo mtl_rtup_reproject" "rm_rtsun.metal rm_rtsun_temporal_lo mtl_rtt_blend" \
 	"rm_rtsun.metal rm_rtsun_denoise_lo mtl_rtd_weight" "rm_rtsun.metal rm_rtsun_up mtl_rtup_weights" \
 	"rm_rtsun.metal rm_rtsun_up mtl_rtup_value" \
@@ -5029,7 +5036,12 @@ seg 20 "; $kcall_pairs kernel calls, $kcall_mutants kernel-call mutants refused"
 # calls in rm_rtdenoise.metal pinned as text, each with mutants the pin must refuse: the depth guide
 # (the neighbour's distance replaced by the pixel's own), the count scale (the strength's count
 # replaced by 1), and the denoised value fed back into a history (a history written by the
-# denoiser). With the Metal compiler each kernel mutant must also compile, and the real file with it.
+# denoiser): each kernel's one output with its index, and no other write (TASK417: the AO's light at 5,
+# the sun's at 6, the traced size's AO at 10; mutants: a history written by either of the AO's two
+# kernels, and each of the three outputs at 9, where the back end leaves the history just written).
+# TASK417: at the traced size the history holds a surface, and the kernel denoises where its low 8 bits
+# are the world's (mutant: the whole number compared, which no wall with a normal is).
+# With the Metal compiler each kernel mutant must also compile, and the real file with it.
 rtd=""
 rtd_tree() { # <dir>: a scratch tree of the test and its headers
 	rm -rf "${1:?}"
@@ -5092,13 +5104,42 @@ rtd_compile() { # <file.metal>: 0 when it compiles as the Makefile compiles rm_r
 rtd_body() { # <file> <function>: the function's body, its name at the start of a line up to the next "}" in column 0
 	strip "$1" | awk -v fn="$2" '$0 ~ "^" fn "\\(" { b = 1 } b && /^}/ { b = 0 } b { print }' | tr -s ' \t' '  '
 }
+# rtd_out <file>: "<function> <name> <index>" for each texture a function of the file can write, and
+# "<function> <name> write" for each write, sorted, each once; a name it cannot read is "?"
+rtd_out() {
+	strip "$1" | awk '
+		/^[A-Za-z_][A-Za-z0-9_]*\(/ { fn = substr($0, 1, index($0, "(") - 1) }
+		{
+			t = $0
+			while (match(t, /access::(read_)?write[ \t]*>/)) {
+				t = substr(t, RSTART + RLENGTH)
+				d = t; sub(/^[ \t]*/, "", d)
+				if (match(d, /^[A-Za-z0-9_]+[ \t]*\[\[texture\([0-9]+\)\]\]/)) {
+					d = substr(d, 1, RLENGTH); n = d; sub(/[^A-Za-z0-9_].*/, "", n)
+					sub(/.*\(/, "", d); sub(/\).*/, "", d); print fn, n, d
+				} else print fn, "?"
+			}
+			t = $0
+			while (match(t, /\.[ \t]*write[ \t]*\(/)) {
+				d = substr(t, 1, RSTART - 1); t = substr(t, RSTART + RLENGTH)
+				n = d; sub(/.*[^A-Za-z0-9_]/, "", n); print fn, (n == "") ? "?" : n, "write"
+			}
+		}' | sort -u
+}
+rtd_outs='rm_rtao_denoise light_out 5
+rm_rtao_denoise light_out write
+rm_rtao_denoise_lo acc_lo 10
+rm_rtao_denoise_lo acc_lo write
+rm_rtsun_denoise light_out 6
+rm_rtsun_denoise light_out write'
 rtd_pin() { # <file> <pin>: 0 when the file holds the pin
 	case $2 in
 		depth) rtd_body "$1" rm_rtd_filter | grep -qF 'mtl_rtd_weight(dx, dy, hc.y, hn.y, nc, nn, mc, mn, hn.w)' ;;
 		count) rtd_body "$1" rm_rtd_filter | grep -qF 'return mtl_rtd_result(acc, hc.x, hc.w);' ;;
-		nohist)
-			# the denoiser writes the light alone: no write but light_out's, no texture it can write but light_out
-			! strip "$1" | grep -E '\.write\(|access::(read_)?write>' | grep -vqE 'light_out' ;;
+		# the denoiser writes the light, and at the traced size the AO that the upsample reads; never a history
+		nohist) [ "$(rtd_out "$1")" = "$rtd_outs" ] ;;
+		material) rtd_body "$1" rm_rtao_denoise_lo |
+			grep -qF 'if ((((uint)hc.z & 255u) == MTL_GB_MAT_WORLD) && mtl_rtd_counted(hc.w) &&' ;;
 	esac
 }
 rtd_kpins=0 rtd_kmut=0
@@ -5107,27 +5148,38 @@ if [ -n "$rtd_metal" ] && ! rtd_compile "$dn"; then
 	cat "${tmp:?}/metal.out"
 	bad "rm_rtdenoise.metal does not compile"
 fi
-for p in depth count nohist; do
+for p in "depth depth" "count count" "nohist nohist nohistlo aoat9 loat9 sunat9" "material material"; do
+	kms=${p#* } p=${p%% *}
 	if ! rtd_pin "$dn" "$p"; then
 		bad "rm_rtdenoise.metal does not hold the denoiser's $p pin"
 		continue
 	fi
 	rtd_kpins=$((rtd_kpins + 1))
-	case $p in
-		depth) sed 's/hc\.y, hn\.y, nc, nn,/hc.y, hc.y, nc, nn,/' "$dn" ;;
-		count) sed 's/return mtl_rtd_result(acc, hc\.x, hc\.w);/return mtl_rtd_result(acc, hc.x, 1.0f);/' "$dn" ;;
-		nohist) awk '/^rm_rtao_denoise\(/ { b = 1 } b && /^}/ { b = 0 }
-			b && /texture\(8\)/ { print; print "\t\ttexture2d<float, access::write> hist_out [[texture(9)]],"; next }
-			b && /light_out\.write\(/ { print; print "\t\t\thist_out.write(float4(ao, hc.y, hc.z, hc.w), px);"; next }
-			{ print }' "$dn" ;;
-	esac > "${tmp:?}/rtd-kernel.metal"
-	if cmp -s "$dn" "${tmp:?}/rtd-kernel.metal"; then
-		bad "the denoiser kernel mutant ($p) changed nothing"
-	elif rtd_pin "${tmp:?}/rtd-kernel.metal" "$p"; then
-		bad "the denoiser's $p pin passes its mutant"
-	else
-		mtl_later "$rtd_metal" "the denoiser kernel mutant ($p) does not compile, so it tests nothing" rtd_compile "${tmp:?}/rtd-kernel.metal"
-	fi
+	for m in $kms; do
+		case $m in
+			depth) sed 's/hc\.y, hn\.y, nc, nn,/hc.y, hc.y, nc, nn,/' "$dn" ;;
+			count) sed 's/return mtl_rtd_result(acc, hc\.x, hc\.w);/return mtl_rtd_result(acc, hc.x, 1.0f);/' "$dn" ;;
+			nohist) awk '/^rm_rtao_denoise\(/ { b = 1 } b && /^}/ { b = 0 }
+				b && /texture\(8\)/ { print; print "\t\ttexture2d<float, access::write> hist_out [[texture(9)]],"; next }
+				b && /light_out\.write\(/ { print; print "\t\t\thist_out.write(float4(ao, hc.y, hc.z, hc.w), px);"; next }
+				{ print }' "$dn" ;;
+			nohistlo) awk '/^rm_rtao_denoise_lo\(/ { b = 1 } b && /^}/ { b = 0 }
+				b && /texture\(8\)/ { print; print "\t\ttexture2d<float, access::write> hist_out [[texture(9)]],"; next }
+				b && /acc_lo\.write\(/ { print; print "\t\thist_out.write(float4(ao, hc.y, hc.z, hc.w), px);"; next }
+				{ print }' "$dn" ;;
+			aoat9) sed 's/light_out \[\[texture(5)\]\]/light_out [[texture(9)]]/' "$dn" ;;
+			loat9) sed 's/acc_lo \[\[texture(10)\]\]/acc_lo [[texture(9)]]/' "$dn" ;;
+			sunat9) sed 's/light_out \[\[texture(6)\]\]/light_out [[texture(9)]]/' "$dn" ;;
+			material) sed 's/if ((((uint)hc\.z & 255u) == MTL_GB_MAT_WORLD)/if (((uint)hc.z == MTL_GB_MAT_WORLD)/' "$dn" ;;
+		esac > "${tmp:?}/rtd-kernel.metal"
+		if cmp -s "$dn" "${tmp:?}/rtd-kernel.metal"; then
+			bad "the denoiser kernel mutant ($m) changed nothing"
+		elif rtd_pin "${tmp:?}/rtd-kernel.metal" "$p"; then
+			bad "the denoiser's $p pin passes its mutant ($m)"
+		else
+			mtl_later "$rtd_metal" "the denoiser kernel mutant ($m) does not compile, so it tests nothing" rtd_compile "${tmp:?}/rtd-kernel.metal"
+		fi
+	done
 done
 # slice 2b: the reflections' blur, rm_rtwdenoise.metal. Its call of mtl_rtd_rweight and the line that
 # computes dn pinned with the depth guide's two mutants (the neighbour's distance replaced by the
@@ -5729,9 +5781,10 @@ else
 fi
 seg 24 "; $build"
 
-# (n) TASK261: fast math is off in every build of ref_metal.metallib, so a float compare written so that a NaN fails
-# means it, and a new kernel has no list or helper to keep to (docs/runbook/TASK261.md). Fast is what the compiler
-# does without an option, so a command that lost its option is as red as one that asks for fast math.
+# (n) TASK261: no build of ref_metal.metallib uses fast math, so a float compare written so that a NaN fails means it,
+# and a new kernel has no list or helper to keep to (docs/runbook/TASK261.md). The mode is relaxed (FIX571): as fast,
+# and it keeps NaNs and infinities. Fast is what the compiler does without an option, so a command that lost its option
+# is as red as one that asks for fast math; the safe mode is refused as well, since it costs up to a sixth of a frame.
 mode="math mode skipped"
 if [ "$(uname -s)" != Darwin ] || ! command -v make >/dev/null 2>&1; then
 	echo "check-ref-metal: the shaders' math mode skipped: not macOS, or no make"
@@ -5779,7 +5832,7 @@ else
 		done
 		(unset MAKEFLAGS GNUMAKEFLAGS MFLAGS MAKEFILES; make -C "$mt" -k -j"$jobs" -f runs.mk all) > "$mt/runs.out" 2>&1 || :
 	}
-	# an allow list: -ffp-model=fast, -fno-signed-zeros and others flag the instructions beside the safe mode, and a
+	# an allow list: -ffp-model=fast, -fno-signed-zeros and others flag the instructions beside the relaxed mode, and a
 	# response file (@file) hides what it holds, so whatever is not known here is left over and refused
 	mode_why() { # <build>...: one line per shader that a build compiles with other options, or not at all
 		for f in "$@"; do
@@ -5799,7 +5852,7 @@ else
 					}
 					if (f !~ /[.]metal$/) next
 					seen[f] = 1
-					if (o != " -fmetal-math-mode=safe")
+					if (o != " -fmetal-math-mode=relaxed")
 						print "mode: " b ": " f " is compiled with" (o == "" ? " no math option, which is fast" : o)
 				}
 				END { for (f in want) if (!(f in seen)) print "mode: " b ": " f " is not compiled" }' "$mt/files" "$mt/$f.n" 2>&1
@@ -5821,7 +5874,7 @@ else
 	if [ -s "$mt/why" ]; then
 		cat "$mt/why"
 		tail -n 3 "$mt"/*.err
-		bad "a build of ref_metal.metallib does not compile every shader with fast math off (METAL_FAST_MATH=no, the Makefile's default)"
+		bad "a build of ref_metal.metallib does not compile every shader with relaxed math (METAL_FAST_MATH=relaxed, the Makefile's default)"
 	fi
 	# a pragma may leave no trace in the library (a guard that folds to a constant), or be under an #if of a platform whose library is not read
 	mode_text "$rm_dir" > "$mt/why"
@@ -5829,7 +5882,7 @@ else
 		cat "$mt/why"
 		bad "a file under $rm_dir sets how its floats are computed, or holds a pragma that is not known here"
 	fi
-	mode_mut=0 mode_due=13
+	mode_mut=0 mode_due=14
 	mode_refused() { # <mutant>: the check says of it what $mt/want holds, and nothing else
 		if [ -s "$mt/want" ] && cmp -s "$mt/why" "$mt/want"; then
 			mode_mut=$((mode_mut + 1))
@@ -5843,7 +5896,9 @@ else
 	}
 	if [ "$mskip" != 1 ]; then
 		# the default put back
-		sed 's/^METAL_FAST_MATH:=no$/METAL_FAST_MATH:=yes/' Makefile > "$mt/Makefile.default"
+		sed 's/^METAL_FAST_MATH:=relaxed$/METAL_FAST_MATH:=yes/' Makefile > "$mt/Makefile.default"
+		# the slow one
+		sed 's/^METAL_FAST_MATH:=relaxed$/METAL_FAST_MATH:=no/' Makefile > "$mt/Makefile.safe"
 		# one build: the bundle's shaders lose the mode as they get their system version
 		sed 's/^REFMETAL_MATH_FLAGS += \$(MACOS_MIN_FLAGS)$/REFMETAL_MATH_FLAGS := $(MACOS_MIN_FLAGS)/' Makefile > "$mt/Makefile.app"
 		# the iOS builds: flags of their own
@@ -5855,29 +5910,30 @@ else
 		# a recipe that no build above runs
 		{ cat Makefile; printf 'other.air:\n\txcrun -sdk macosx metal -c x.metal -o $@\n'; } > "$mt/Makefile.recipe"
 		{ cat Makefile; printf 'other.air:\n\txcrun metal -c x.metal -o $@\n'; } > "$mt/Makefile.bare"
-		# an option beside the safe mode that is no math option by its name: the bundle's shaders, and the iOS builds'
+		# an option beside the relaxed mode that is no math option by its name: the bundle's shaders, and the iOS builds'
 		sed 's/^REFMETAL_MATH_FLAGS += \$(MACOS_MIN_FLAGS)$/& -ffp-model=fast/' Makefile > "$mt/Makefile.model-app"
-		awk '{ print } $0 == "METAL_SDK := $(IOS_SDK)" { print "override REFMETAL_MATH_FLAGS := -fmetal-math-mode=safe -ffp-model=fast" }' \
+		awk '{ print } $0 == "METAL_SDK := $(IOS_SDK)" { print "override REFMETAL_MATH_FLAGS := -fmetal-math-mode=relaxed -ffp-model=fast" }' \
 			Makefile > "$mt/Makefile.model-ios"
 		# options in a file
 		{ cat Makefile; echo "REFMETAL_MATH_FLAGS += @flags"; } > "$mt/Makefile.response"
 		# a fifth SDK, its condition without the space, with flags of its own
 		awk '$0 == "else ifeq ($(IOS_SDK), xrsimulator)" { print "else ifeq ($(IOS_SDK),watchsimulator)\noverride REFMETAL_MATH_FLAGS :=" } { print }' \
 			Makefile > "$mt/Makefile.fifth"
-		for m in default app ios file unlisted recipe bare model-app model-ios response fifth; do
+		for m in default safe app ios file unlisted recipe bare model-app model-ios response fifth; do
 			! cmp -s Makefile "$mt/Makefile.$m" || bad "the math mode mutant ($m) changed nothing"
 			case $m in
 				default) set -- release; mode_all release ;;
+				safe) set -- release; mode_all release "-fmetal-math-mode=safe" ;;
 				app) set -- app release; mode_all app ;;
 				ios) set -- ios-iphoneos release; mode_all ios-iphoneos ;;
-				file) set -- static; echo "mode: static: $rm_dir/rm_rtsun.metal is compiled with -fmetal-math-mode=safe -ffast-math" ;;
+				file) set -- static; echo "mode: static: $rm_dir/rm_rtsun.metal is compiled with -fmetal-math-mode=relaxed -ffast-math" ;;
 				unlisted) set -- debug; echo "mode: debug: $rm_dir/rm_rtdir.metal is not compiled" ;;
 				recipe | bare) set --; echo "mode: 2 recipe lines compile a shader, not the 1 whose options this check reads" ;;
-				model-app) set -- app release; mode_all app "-fmetal-math-mode=safe -ffp-model=fast" ;;
+				model-app) set -- app release; mode_all app "-fmetal-math-mode=relaxed -ffp-model=fast" ;;
 				model-ios)
 					set --
-					for f in $mode_sdks; do set -- "$@" "ios-$f"; mode_all "ios-$f" "-fmetal-math-mode=safe -ffp-model=fast"; done ;;
-				response) set -- release; mode_all release "-fmetal-math-mode=safe @flags" ;;
+					for f in $mode_sdks; do set -- "$@" "ios-$f"; mode_all "ios-$f" "-fmetal-math-mode=relaxed -ffp-model=fast"; done ;;
+				response) set -- release; mode_all release "-fmetal-math-mode=relaxed @flags" ;;
 				fifth)
 					set --
 					for f in $(mode_sdk_names "$mt/Makefile.fifth"); do set -- "$@" "ios-$f"; done
@@ -5905,15 +5961,15 @@ static int rtao_nan(float f) {\
 			mode_refused "$m, by its text"
 		done
 	fi
-	mode="no pragma sets the math mode, fast math off in $mode_files shaders of $mode_n builds"
+	mode="no pragma sets the math mode, relaxed math in $mode_files shaders of $mode_n builds"
 
-	lib_why() { # <library>: one line per function that holds an instruction with a fast-math flag
+	lib_why() { # <library>: one line per function that holds an instruction that assumes no NaN or no infinity
 		if ! xcrun -sdk macosx metal-objdump -d "$1" > "$mt/dis" 2>&1; then
 			echo "mode: metal-objdump cannot read ${1##*/}"
 			return
 		fi
 		awk '/^define / { n++; f = $0; sub(/[(].*/, "", f); sub(/.*@/, "", f); next }
-			/^[[:space:]]/ && / (fast|nnan|ninf|nsz|arcp|contract|afn|reassoc) / && !(f in hit) { hit[f] = 1; print "mode: " f " holds fast-math instructions" }
+			/^[[:space:]]/ && / (fast|nnan|ninf) / && !(f in hit) { hit[f] = 1; print "mode: " f " holds instructions that assume no NaN or no infinity" }
 			END { if (!n) print "mode: the library holds no function" }' "$mt/dis" | sort
 	}
 	mode_lib=${tmp:?}/tree/release/ref_metal.metallib
@@ -5925,7 +5981,7 @@ static int rtao_nan(float f) {\
 		mode="$mode and in the $(grep -c '^define ' "$mt/dis") functions of the built library"
 		if [ -s "$mt/why" ]; then
 			cat "$mt/why"
-			bad "ref_metal.metallib, as built, holds fast-math instructions"
+			bad "ref_metal.metallib, as built, holds instructions that assume no NaN or no infinity"
 		fi
 		clamp_why() { # <the directory that holds common/>: what mtl_clamp_range compiles to, when it is not two compares and no call
 			printf '%s\n' '#include <metal_stdlib>' 'using namespace metal;' '#include "common/mtl_shader_math.h"' \
@@ -5945,9 +6001,60 @@ static int rtao_nan(float f) {\
 			bad "mtl_clamp_range counts on more than compares for a NaN"
 		fi
 		mode="$mode, mtl_clamp_range two compares"
+		# FIX571: a test for a NaN or an infinity that relaxed math folds away. x - x == 0.0f is one: the compiler may take
+		# x - x for 0 (reassoc, nsz), so the folded code carries no flag that lib_why looks for. Each shader is compiled to
+		# LLVM text in safe math, which folds nothing, and in the build's mode, and its NaN tests are counted in both: an
+		# integer test of the exponent bits (isfinite, isnan, the MTL_RTT_BITS helpers), an ordered or unordered compare,
+		# a compare of a value with itself and of x - x with 0. Fewer in the build's mode is a folded guard, but for
+		# guard_known: a test both of whose outcomes relaxed math made one value, so that nothing is left to guard.
+		#   rm_rtwdenoise, rm_rtwater_lo: mtl_rtd_rresult asks mtl_rtd_result at the strength 1, where
+		#   v + 1 * (mean - v) is the mean itself once it may be reassociated, the value that "v is not finite" returns too
+		guard_known="rm_rtwater_lo.metal 3
+rm_rtwdenoise.metal 3"
+		guard_count() { # <LLVM text>: how many NaN tests it holds
+			awk '/^define / { split("", self) }
+				/ = fsub / { a = $(NF - 1); sub(/,$/, "", a); if (a == $NF) self[$1] = 1 }
+				/ = icmp .* -?213909504[01]$/ { n++; next }
+				/ = fcmp / { a = $(NF - 1); sub(/,$/, "", a); if (/ (ord|uno) float / || (a == $NF) || (a in self)) n++ }
+				END { print n + 0 }' "$1"
+		}
+		guard_why() { # <the directory that holds the shaders and common/> <shader>...: a line per shader with a folded NaN test
+			guard_d=$1
+			shift
+			rm -rf "${mt:?}/guard"
+			mkdir "$mt/guard"
+			for f in "$@"; do
+				printf '%s\n' "safe ${f##*/}" "${mtl_math#-fmetal-math-mode=} ${f##*/}"
+			done | (cd "$guard_d" && xargs -P "$jobs" -L 1 sh -c '
+				xcrun -sdk macosx metal "-fmetal-math-mode=$2" -S -emit-llvm -I. "$3" -o "$1/$3.$2.ll" > "$1/$3.$2.out" 2>&1 || : > "$1/$3.$2.failed"' sh "$mt/guard") > "$mt/guard/xargs.out" 2>&1 ||
+				echo "mode: the shaders were not all compiled to count their NaN tests"
+			for f in "$@"; do
+				f=${f##*/}
+				set_m=${mtl_math#-fmetal-math-mode=}
+				if [ -e "$mt/guard/$f.safe.failed" ] || [ -e "$mt/guard/$f.$set_m.failed" ] || [ ! -s "$mt/guard/$f.safe.ll" ] || [ ! -s "$mt/guard/$f.$set_m.ll" ]; then
+					echo "mode: $f does not compile to LLVM text in safe and in $set_m math"
+					continue
+				fi
+				guard_s=$(guard_count "$mt/guard/$f.safe.ll")
+				guard_r=$(guard_count "$mt/guard/$f.$set_m.ll")
+				guard_k=$(printf '%s\n' "$guard_known" | awk -v f="$f" '$1 == f { print $2 }')
+				[ "$((guard_s - guard_r))" = "${guard_k:-0}" ] ||
+					echo "mode: $f holds $guard_s NaN tests in safe math and $guard_r in $set_m, $((guard_s - guard_r)) fewer, not the ${guard_k:-0} that are known"
+				guard_tests=$((guard_tests + guard_r))
+			done
+		}
+		guard_tests=0
+		# shellcheck disable=SC2046 # a word list: the shaders of the renderer
+		guard_why "$rm_dir" $(find "$rm_dir" -maxdepth 1 -name '*.metal' | sort) > "$mt/why"
+		if [ -s "$mt/why" ]; then
+			cat "$mt/why"
+			bad "a shader's test for a NaN or an infinity is folded away by the math mode: write it as mtl_rtt_finite or isfinite, not with arithmetic"
+		fi
+		[ "$guard_tests" -gt 0 ] || bad "the shaders hold no NaN test in the build's math mode, so the count reads nothing"
+		mode="$mode, $guard_tests NaN tests as many as in safe math but $(printf '%s\n' "$guard_known" | awk '{ n += $2 } END { print n + 0 }') known"
 		# the library again with one file fast: by a pragma in a header it reaches, which no command line shows, and by its option
 		if [ "$mskip" != 1 ]; then
-		mode_due=16
+		mode_due=18
 		for m in pragma option; do
 			cp "$rm_dir/rm_rtwdenoise.metal" "$mt/one.metal"
 			cp -R "$rm_dir/common" "$mt/"
@@ -5977,6 +6084,19 @@ static int rtao_nan(float f) {\
 		printf 'mode: mtl_clamp_range %s\n' "calls air.fast_fmax.f32" "calls air.fast_fmin.f32" "holds 0 float compares, not 2" > "$mt/want"
 		clamp_why "$mt" > "$mt/why"
 		mode_refused fmax
+		# the guard of the warp index written with arithmetic again (FIX571, review B1): four tests folded in the two kernels
+		rm -rf "${mt:?}/selfsub"
+		mkdir "$mt/selfsub"
+		cp -R "$rm_dir/common" "$mt/selfsub/"
+		cp "$rm_dir/rm_rtwater.metal" "$mt/selfsub/"
+		sed 's/^	if (!mtl_rtt_finite(x))$/	if (!(x - x == 0.0f))/' "$rm_dir/common/mtl_rtw_math.h" > "$mt/selfsub/common/mtl_rtw_math.h"
+		! cmp -s "$rm_dir/common/mtl_rtw_math.h" "$mt/selfsub/common/mtl_rtw_math.h" || bad "the math mode mutant (selfsub) changed nothing"
+		guard_why "$rm_dir" "$rm_dir/rm_rtwater.metal" > "$mt/why"
+		[ ! -s "$mt/why" ] || bad "the math mode mutant (selfsub) has a control that is red without it"
+		guard_s=$(guard_count "$mt/guard/rm_rtwater.metal.safe.ll")
+		echo "mode: rm_rtwater.metal holds $guard_s NaN tests in safe math and $((guard_s - 4)) in ${mtl_math#-fmetal-math-mode=}, 4 fewer, not the 0 that are known" > "$mt/want"
+		guard_why "$mt/selfsub" "$mt/selfsub/rm_rtwater.metal" > "$mt/why"
+		mode_refused selfsub
 		fi
 	fi
 	[ "$mskip" = 1 ] || [ "$mode_mut" = "$mode_due" ] || bad "the math mode check refused $mode_mut of its $mode_due mutants by their own lines"
@@ -6167,7 +6287,7 @@ hl_probe() { # <a directory searched first, or empty> <exe>: the probe built and
 	if ! cco -fobjc-arc -std=gnu11 -Wall -Wextra -Werror -g -O1 -fno-strict-aliasing -fwrapv ${psan:-} -I"${1:-$rm_dir}" -I"$rm_dir" -I"$rm_dir/header" -I. \
 		'-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -o "$2" tests/metal/rmb_light_probe.m $hl_src "$rm_dir/rm_pure.c" "$rm_dir/rm_gbuf.c" \
 		"$rm_dir/rm_rt.c" "$rm_dir/rm_rtao.c" "$rm_dir/rm_rtshadow.c" "$rm_dir/rm_rttemporal.c" "$rm_dir/rm_rtwater.c" \
-		"$rm_dir/rm_rtgate.c" "$rm_dir/common/mtl_matrix.c" "$rm_dir/common/mtl_ring.c" src/common/shared/shared.c \
+		"$rm_dir/rm_rtgate.c" "$rm_dir/rm_rtdir.c" "$rm_dir/common/mtl_matrix.c" "$rm_dir/common/mtl_ring.c" src/common/shared/shared.c \
 		-framework Foundation -framework Metal -framework QuartzCore -framework CoreGraphics -lm > "${tmp:?}/probe.out" 2>&1; then
 		return 99
 	fi
@@ -7215,7 +7335,7 @@ rmt_body() { # <file>: rm_rtm_temporal's code, comments and literals blanked, wh
 rmt_lines='const uint f = rm_rtm_px_flags(m, gbl.read(px));
 const float3 pt = rm_rtm_point(v, p, px, d, f, ias, inst, tmat, ntris);
 const float3 n = normalize(nn.xyz * 2.0f - 1.0f);
-const float3 raw = rm_rtdir_direct(v, pt, n, styles, ias, inst, tmat, ntris, lights, dl, self, t);
+const float3 raw = rm_rtdir_direct(v, pt, n, styles, ias, inst, tmat, ntris, lights, grid, dl, self, t);
 const float3 open = rm_rtdir_open(v, px, pt, n, ias, inst, tmat, ntris, tile, t);
 const float3 bounce = rm_rtdir_bounce(v, px, pt, n, ias, inst, tmat, ntris, tile, atlas, verts, idx, g, brec, t);
 const float4 l = rm_rtdir_out_open(rm_rtdir_out(raw, v.exposure, v.sun.w), open + bounce, v.show, v.sun.w);'
@@ -7498,7 +7618,11 @@ seg 7.8 "; RT-primary filter ${rtpd:-host test}, $rtpd_mutants rule mutants, $rt
 # sample test dropped, the fallback taking the first tap, the fallback not counted, and the identity
 # dropped at a scale of 1, and the two cross weights of the bilinear taps swapped; slice 2's, RT7's
 # reprojection at the effect size with the motion not divided by the divisor; slice 5's, the water's
-# fallback (mtl_rtup_own) taking a tap of another material than the pixel's. Where the Metal
+# fallback (mtl_rtup_own) taking a tap of another material than the pixel's; TASK417's, the history
+# between four traced pixels (mtl_rtup_hist): the motion not divided, the two parts of a pixel swapped,
+# a pixel that stands still taken from four, the guard of a vector that is not finite dropped on either
+# axis, the weights of the two axes swapped; and the surface (mtl_rtup_surface): without the normal,
+# without the mask of the material. Where the Metal
 # compiler is there, a kernel that calls every function of the header must compile.
 rtup=""
 rtup_tree() { # <dir>: a copy of the test and the headers, laid out as the test includes them
@@ -7530,7 +7654,8 @@ fi
 rtup_mutants=0
 rtup_h=$rm_dir/common/mtl_rtup_math.h
 if [ "$mskip" != 1 ]; then
-for m in depth material normal sample first count identity bilinear motion lightset lightfb0 lightcount lightnorm own; do
+for m in depth material normal sample first count identity bilinear motion lightset lightfb0 lightcount lightnorm own \
+	histdiv histpart histstill histguardx histguardy histaxes surfnormal surfmask; do
 	[ -f "$rtup_h" ] || break
 	rtup_tree "${tmp:?}/rtupm"
 	h=${tmp:?}/rtupm/src/client/refresh/metal/common/mtl_rtup_math.h
@@ -7553,6 +7678,15 @@ for m in depth material normal sample first count identity bilinear motion light
 		lightnorm) sed 's|l\.vis = s / ws;|l.vis = s;|' ;;
 		# slice 5, the water's own-material fallback: the material test dropped from mtl_rtup_own
 		own) sed 's/in\.ok\[i\] = (in\.ok\[i\] \&\& (in\.mn\[i\] == in\.m)) ? 1 : 0;/in.ok[i] = in.ok[i] ? 1 : 0;/' ;;
+		# TASK417, the history between four traced pixels and the surface it keeps
+		histdiv) sed 's|gx = (float)x + mx / k, gy = (float)y + my / k;|gx = (float)x + (mx / k) * k, gy = (float)y + (my / k) * k;|' ;;
+		histpart) sed 's/b\.fx = gx - (float)b\.x;/b.fx = 1.0f - (gx - (float)b.x);/' ;;
+		histstill) sed 's/> MTL_RTUP_HIST_NEAR/>= 0.0f * MTL_RTUP_HIST_NEAR/' ;;
+		histguardx) sed 's/((MTL_RTT_BITS(gx) & ~MTL_RTT_SIGN) >= most)/((MTL_RTT_BITS(gy) \& ~MTL_RTT_SIGN) >= most)/' ;;
+		histguardy) sed 's/((MTL_RTT_BITS(gy) & ~MTL_RTT_SIGN) >= most)/((MTL_RTT_BITS(gx) \& ~MTL_RTT_SIGN) >= most)/' ;;
+		histaxes) sed 's/return ((i & 1) ? b\.fx : 1\.0f - b\.fx) \* ((i & 2) ? b\.fy : 1\.0f - b\.fy);/return ((i \& 2) ? b.fx : 1.0f - b.fx) * ((i \& 1) ? b.fy : 1.0f - b.fy);/' ;;
+		surfnormal) sed 's/return (unsigned)(c \* 31\.0f + 0\.5f);/return (unsigned)(0.0f * c);/' ;;
+		surfmask) sed 's/return (m & 255u) | (mtl_rtup_surface_part(nx) << 8)/return m | (mtl_rtup_surface_part(nx) << 8)/' ;;
 	esac < "$rtup_h" > "$h"
 	if cmp -s "$rtup_h" "$h"; then
 		bad "the upsample mutant ($m) changed nothing"
@@ -7608,7 +7742,7 @@ for m in holdsguard holdsloop; do
 done
 fi
 rm -rf "${tmp:?}/rtsm"
-[ "$mskip" = 1 ] || [ "$rtup_mutants" = 16 ] || bad "the upsample and shadows header tests refused $rtup_mutants of their 16 header mutants"
+[ "$mskip" = 1 ] || [ "$rtup_mutants" = 24 ] || bad "the upsample and shadows header tests refused $rtup_mutants of their 24 header mutants"
 rtup_metal=""
 if [ -n "$rtp_metal" ] && [ -f "$rtup_h" ]; then
 	cat > "${tmp:?}/rtup-probe.metal" <<'EOF'
@@ -7636,8 +7770,11 @@ kernel void rtup_probe(device float *o [[buffer(0)]], uint2 px [[thread_position
 	const mtl_rtup_out_t r = mtl_rtup_weights(in, d);
 	const mtl_rtt_px_t rp = mtl_rtup_reproject(px.x, px.y, 1.5f, -0.5f, d, n, n);
 	const mtl_rtup_light_t li = mtl_rtup_light(r, 1, 0, 1, 0, 0.1f, 0.2f, 0.3f, 0.4f);
+	const mtl_rtup_hist_t hi = mtl_rtup_hist(px.x, px.y, 1.5f, -0.5f, d);
+	const unsigned su = mtl_rtup_surface(1u, 0.5f, 0.5f, 1.0f);
 	o[px.y * 16u + px.x] = mtl_rtup_value(r, 0.1f, 0.2f, 0.3f, 0.4f, 1.0f) + mtl_rtup_tap_w(in, 0) +
-		(float)mtl_rtup_src(px.x, d, 16u) + (float)rp.x + li.vis + (float)li.fallback;
+		(float)mtl_rtup_src(px.x, d, 16u) + (float)rp.x + li.vis + (float)li.fallback + (hi.on ? mtl_rtup_hist_w(hi, 1) : 0.0f) +
+		(float)mtl_rtup_surface_mat(su);
 }
 EOF
 	if rtp_compile "${tmp:?}/rtup-probe.metal"; then
@@ -8663,7 +8800,8 @@ for pin in "rmb_encode.m|id<MTLDepthStencilState> dss = rmb_gbuf_region_ds(ds, r
 	"rm_rtaoscene.c|rtt_view = rm_rtt_view_ref(alpha, RM_RTT_Ref(), reasons, move);" \
 	"rm_rtaoscene.c|rmb_rtt_set_denoise(rm_rtt_denoise(RM_RTT_Ref()));" \
 	"rm_rtaoscene.c|r_rt_temporal_reference = ri.Cvar_Get(\"r_rt_temporal_reference\", \"0\", 0);" \
-	"rmb_rtao.m|if (dn_pipe && dn_allowed)" "rmb_rtao.m|return (tview_set && dn_pipe && dn_allowed) ? 1 : 0;" \
+	"rmb_rtao.m|if (dn_pipe && dn_allowed)" "rmb_rtao.m|return (tview_set && made && dn_allowed) ? 1 : 0;" \
+	"rmb_rtao.m|const int made = (view_set && (view.div > 1)) ? (dlo_pipe && t_acc_lo) : (dn_pipe != nil);" \
 	"rmb_rtsun.m|if (dn_pipe && rmb_rtt_denoise_on())|2" "rmb_rtdir.m|if (dn_pipe && rmb_rtt_denoise_on())" \
 	"rmb_rtwater.m|blur_on = (on != 0) && rmb_rtt_denoise_on();" \
 	"rm_surf.c|rmb_gbuf_set_forward(rm_gb_fwd_surface((s->flags & SURF_DRAWTURB) != 0));" \
@@ -8699,7 +8837,7 @@ iq_near rm_main.c "R_PolyBlend();" 1 "rmb_gbuf_set_forward(MTL_IQ_FWD_NONE);"
 iq_near rm_surf.c "rmb_gbuf_set_forward(rm_gb_fwd_surface(" 1 "RM_DynFlush();"
 iq_near rmb_gbuf.m "rmb_frame_close_pass_keep();" 2 "if (view_region)"
 iq_near rm_gbufscene.c "rmb_gbuf_set_show_proj(" 1 "rmb_gbuf_set_show(rm_gb_show(r_rt_gbuffer_show->value));"
-[ "$iq_pins" = 30 ] || bad "the image-quality outputs' wiring holds $iq_pins of its 30 pins"
+[ "$iq_pins" = 31 ] || bad "the image-quality outputs' wiring holds $iq_pins of its 31 pins"
 rm -rf "${tmp:?}/iq"
 seg 7.99 "; image-quality outputs ${iq:-host test}, $iq_mutants mutants refused by their own cases, $iq_pins wiring pins"
 

@@ -119,13 +119,15 @@ METAL_SHADERS:=yes
 # METAL_FAST_MATH
 # macOS only, ref_metal.metallib. The Metal compiler's math mode for the
 # ref_metal shaders (xcrun metal -fmetal-math-mode), for every platform:
-# "no", the default here, is safe, IEEE compares and no unsafe
-# optimizations, so a guard written so that a NaN fails means it; "relaxed"
-# keeps the fast optimizations that preserve NaNs and infinities; "yes" is
-# the compiler's own default, fast, which assumes no NaN and no infinity.
-# Changing it rebuilds the metallib. TASK261 (docs/runbook/TASK261.md)
-# measured the three; tests/check-ref-metal.sh holds the default.
-METAL_FAST_MATH:=no
+# "relaxed", the default here, keeps the fast optimizations that preserve
+# NaNs and infinities, so a compare of a value that a NaN fails means it (a
+# guard made with arithmetic, x - x == 0, does not: it is folded); "no"
+# is safe, no unsafe optimizations at all, and up to a sixth slower with
+# every effect at the full size of a 5K display; "yes" is the compiler's own
+# default, fast, which assumes no NaN and no infinity. Changing it rebuilds
+# the metallib. docs/runbook/TASK261.md has the three measured (FIX571);
+# tests/check-ref-metal.sh holds the default.
+METAL_FAST_MATH:=relaxed
 
 # OSX_APP
 # This will set the build options to create an MacOS .app-bundle.
@@ -1163,9 +1165,7 @@ CLIENT_OBJS_ := \
 	src/client/input/pointer.o \
 	src/client/input/touch.o \
 	src/client/menu/menu.o \
-	src/client/menu/optdisplay.o \
 	src/client/menu/optimize.o \
-	src/client/menu/optsearch.o \
 	src/client/menu/qmenu.o \
 	src/client/menu/rtpreset.o \
 	src/client/menu/vidrules.o \
@@ -1727,9 +1727,7 @@ TEST_OBJS = $(patsubst %,$(TESTDIR)/%,$(filter-out src/backends/unix/main.o,$(SE
 	$(TESTDIR)/src/client/input/touch.o \
 	$(TESTDIR)/src/client/keybind.o \
 	$(TESTDIR)/src/client/perfdisplay.o \
-	$(TESTDIR)/src/client/menu/optdisplay.o \
 	$(TESTDIR)/src/client/menu/optimize.o \
-	$(TESTDIR)/src/client/menu/optsearch.o \
 	$(TESTDIR)/src/client/menu/rtpreset.o \
 	$(TESTDIR)/src/client/menu/vidrules.o \
 	$(TESTDIR)/src/client/sound/sound.o \

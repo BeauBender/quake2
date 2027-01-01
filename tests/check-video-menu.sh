@@ -38,13 +38,9 @@
 # once. tests/menu/menurows.h and menupads.h use the rows by key, gamepad,
 # a pinch and a tap: those with a page behind them, and those of a gamepad, with
 # what it lacks greyed (IN_Devices, which tests/unit/test_menu_saved.c tests).
-# tests/menu/optsearch_pres_test.c links the settings optimizer's search with
-# the Metal renderer's own presentation, scaler, denoiser and weapon's shadow
-# rules (FIX449, FIX474, FIX490): no two candidates of a search render the same, and
-# what decides that is the renderer's table, whatever its rows are.
 #
-# Built with ASAN and UBSAN when the compiler has them. Each of the eight
-# runs (desktop, iOS, menu.c, the search with five tables) has a wall bound
+# Built with ASAN and UBSAN when the compiler has them. Each of the three
+# runs (desktop, iOS, menu.c) has a wall bound
 # of VIDEOMENU_CHECK_SECONDS (default 120); a watchdog kills the test it
 # started once the bound has passed and the check fails.
 set -eu
@@ -71,14 +67,6 @@ if (refuse self-test '^M_Init\(' src/client/menu/menu.c) > /dev/null 2>&1 ||
 	echo "check-video-menu: a search passes a file that has its pattern, or one that it cannot read"
 	exit 1
 fi
-
-# FIX389: the optimizer's pass rule is OptSearch_Meets, in optsearch.c alone. A comparison of a measure with the
-# target (in->, s->in. or opt_ target_ms) anywhere else in the menu code is a second copy of it. It sees only those
-# spellings: a comparison through another name for the target, or a macro, is not caught.
-# shellcheck disable=SC2046 # a list of files
-refuse "a comparison with target_ms outside optsearch.c; call OptSearch_Meets (FIX389)" \
-	'(^|[^-])(<=|<|>=|>)[[:space:]]*(in->|s->in\.|opt_)target_ms|(in->|s->in\.|opt_)target_ms[[:space:]]*(<=|<|>=|>)' \
-	$(ls src/client/menu/*.c | grep -v '/optsearch\.c$')
 
 # TASK384: a help line has 40 letters at the most, all that the smallest panel holds. The walk of menukey_test sees the
 # lines that a page shows in its two states; this sees each one written in the source in one of these ways: as a rule's
@@ -129,7 +117,7 @@ fi
 # shellcheck disable=SC2086 # sflags, inc and defs are word lists
 if ! $cc $sflags $inc $defs -Wno-unused-parameter -Wno-sign-compare -o "${tmp:?}/videomenu_test" \
 	tests/menu/videomenu_test.c src/client/menu/videomenu.c src/client/menu/qmenu.c \
-	src/client/menu/vidrules.c src/client/menu/optsearch.c src/client/perfdisplay.c \
+	src/client/menu/vidrules.c src/client/perfdisplay.c \
 	src/client/refresh/metal/rm_metalfx.c -lm > "${tmp:?}/cc.out" 2>&1; then
 	cat "${tmp:?}/cc.out"
 	echo "check-video-menu: the host test does not build"
@@ -141,46 +129,12 @@ fi
 if ! $cc $sflags $inc $defs -DTEST_IOS=1 -Wno-unused-parameter -Wno-sign-compare \
 	-o "${tmp:?}/videomenu_test_ios" \
 	tests/menu/videomenu_test.c src/client/menu/videomenu.c src/client/menu/qmenu.c \
-	src/client/menu/vidrules.c src/client/menu/optsearch.c src/client/perfdisplay.c \
+	src/client/menu/vidrules.c src/client/perfdisplay.c \
 	src/client/refresh/metal/rm_metalfx.c -lm > "${tmp:?}/cc.out" 2>&1; then
 	cat "${tmp:?}/cc.out"
 	echo "check-video-menu: the host test does not build for iOS"
 	exit 1
 fi
-
-# FIX449: the settings optimizer's search under the presentations against the renderer's own rules (rm_rtgate.c and
-# rm_metalfx.c, built for the host as tests/check-ref-metal.sh builds them), once with the shipped overlay table and
-# once with each of these other rows for it, which the search follows with no change of its own: the settings of every
-# kind (with the spatial scaler, which a device may lack), a scaler that is off in a smaller view, a view kept at full
-# size, and (FIX474) Retro without its r_metalfx row beside an Enhanced look that draws at half size
-pres_rows='{ "r_rt_direct", 1.0f }, { "r_rt_shadows", 0.0f }, { "r_rt_sun", 0.0f }, { "r_rt_ao", 0.0f }, { "r_rt_water", 1.0f },'
-: > "${tmp:?}/shipped.h"
-printf '%s\n' '#define TEST_ROWS' '#define TEST_LOOKS 10' "#define RM_PRES_RTPRIMARY_ROWS $pres_rows \\" \
-	'	{ "r_rt_water_hits", 0.0f }, { "r_rt_gunshadow", 0.0f }, { "r_hdr", 1.0f }, { "r_metalfx", 1.0f },' \
-	'#define RM_PRES_ENHANCED_ROWS { "r_rt_sun", 1.0f }, { "r_rt_ao_rays", 1.0f }, { "r_metalfx", 1.0f }, \' \
-	'	{ "r_metalfx_scale", 0.5f },' > "${tmp:?}/many.h"
-printf '%s\n' '#define TEST_LOOKS 8' "#define RM_PRES_RTPRIMARY_ROWS $pres_rows { \"r_metalfx\", 0.0f }," > "${tmp:?}/noscaler.h"
-printf '%s\n' '#define TEST_LOOKS 8' \
-	"#define RM_PRES_RTPRIMARY_ROWS $pres_rows { \"r_metalfx\", 2.0f }, { \"r_metalfx_scale\", 1.0f }," > "${tmp:?}/fullsize.h"
-printf '%s\n' '#define TEST_LOOKS 6' '#define RM_PRES_RETRO_ROWS { "r_rt_shadows", 0.0f }, { "r_rt_sun", 0.0f }, { "r_rt_ao", 0.0f }, \' \
-	'	{ "r_rt_water", 0.0f }, { "r_rt_gunshadow", 0.0f },' \
-	'#define RM_PRES_ENHANCED_ROWS { "r_rt_shadows", 1.0f }, { "r_rt_sun", 1.0f }, { "r_rt_ao", 1.0f }, \' \
-	'	{ "r_rt_water", 1.0f }, { "r_metalfx_scale", 0.5f },' > "${tmp:?}/half.h"
-tables='shipped many noscaler fullsize half'
-for rows in $tables; do
-	# shellcheck disable=SC2086 # sflags, inc and defs are word lists
-	if ! $cc $sflags $inc $defs -DRM_RTFX_HOST -Itests/metal -include "${tmp:?}/$rows.h" -Wno-unused-parameter \
-		-Wno-sign-compare -Wno-missing-field-initializers -o "${tmp:?}/optsearch_pres_test_$rows" \
-		tests/menu/optsearch_pres_test.c src/client/menu/optsearch.c src/client/menu/vidrules.c \
-		src/client/refresh/metal/rm_rtgate.c src/client/refresh/metal/rm_rtfx.c \
-		src/client/refresh/metal/rm_metalfx.c src/client/refresh/metal/rm_rt.c src/client/refresh/metal/rm_pure.c \
-		src/client/refresh/metal/common/mtl_matrix.c src/client/refresh/metal/common/mtl_ring.c \
-		src/common/shared/shared.c -lm > "${tmp:?}/cc.out" 2>&1; then
-		cat "${tmp:?}/cc.out"
-		echo "check-video-menu: the host test of the optimizer's search does not build ($rows)"
-		exit 1
-	fi
-done
 
 # TASK175: menu.c, which the two above do not link; its stubs repeat no type, so they are built without warnings.
 # TASK358: with videomenu.c, whose items a tap arms. Two of its names are other ones here, for the test has stubs of
@@ -219,12 +173,11 @@ awk '/^static char \*gamepadbtns\[\] =/, /^};/' src/client/cl_keyboard.c > "${tm
 if ! { $cc $sflags $inc $defs -I"${tmp:?}" -Wno-unused-parameter -Wno-sign-compare -DLAYOUTS="\"${layouts% }\"" -c \
 	-o "${tmp:?}/menukey_test.o" tests/menu/menukey_test.c &&
 	$cc -w -fno-builtin -c -o "${tmp:?}/menukey_stubs.o" tests/menu/menukey_stubs.c &&
-	$cc $sflags $inc $defs -Wno-unused-parameter -Wno-sign-compare -DM_Menu_Video_f=Video_Open \
-	-DM_Menu_OptimizeResult_f=Video_Result -c -o "${tmp:?}/menukey_video.o" src/client/menu/videomenu.c &&
+	$cc $sflags $inc $defs -Wno-unused-parameter -Wno-sign-compare -DM_Menu_Video_f=Video_Open -c -o "${tmp:?}/menukey_video.o" src/client/menu/videomenu.c &&
 	$cc $sflags $inc $defs -Wno-unused-parameter -Wno-sign-compare -o "${tmp:?}/menukey_test" \
 	"${tmp:?}/menukey_test.o" "${tmp:?}/menukey_stubs.o" "${tmp:?}/menukey_video.o" "${tmp:?}/menukey_scale.c" \
 	src/client/menu/qmenu.c src/client/keybind.c src/client/input/keypreset.c src/client/input/padmap.c \
-	src/client/menu/vidrules.c src/client/menu/optsearch.c src/client/perfdisplay.c src/client/input/touch.c -lm; } > "${tmp:?}/cc.out" 2>&1; then
+	src/client/menu/vidrules.c src/client/perfdisplay.c src/client/input/touch.c -lm; } > "${tmp:?}/cc.out" 2>&1; then
 	cat "${tmp:?}/cc.out"
 	echo "check-video-menu: the host test of menu.c does not build"
 	exit 1
@@ -283,13 +236,10 @@ refuse "menu.c reads show_gamepad, which is set for the touch sticks too: ask IN
 refuse "menu.c reads what a gamepad has from sdl3.c's own flags: ask IN_Devices" 'show_(haptic|gyro)' \
 	src/client/menu/menu.c
 
-# the desktop build first, then iOS, then menu.c, then the optimizer's search, each under the bound
+# the desktop build first, then iOS, then menu.c, each under the bound
 run_bounded "${tmp:?}/videomenu_test"
 run_bounded "${tmp:?}/videomenu_test_ios"
 run_bounded "${tmp:?}/menukey_test"
-for rows in $tables; do
-	run_bounded "${tmp:?}/optsearch_pres_test_$rows"
-done
 
 echo "check-video-menu: ok"
 _ok=1

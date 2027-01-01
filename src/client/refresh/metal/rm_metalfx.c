@@ -48,7 +48,7 @@ rm_fx_mode_of(float v)
 int
 rm_fx_supported(int m, unsigned has)
 {
-	/* the one fallback, common/rm_fx_fallback.h, which the menu's presets and optimizer ask too */
+	/* the one fallback, common/rm_fx_fallback.h, which the menu's presets ask too */
 	return rm_fx_fallback(m, has);
 }
 
