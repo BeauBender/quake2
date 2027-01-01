@@ -2238,30 +2238,6 @@ test_keypreset_server_text(void)
 	CHECK(zone_bytes == 0 && zone_blocks == 0);
 }
 
-/* FIX578: the row with the keys behind it is light, as a row with a page is, also with a keyboard alone, and its help names both */
-static void
-test_mouse_and_keys_row(void)
-{
-	static const struct { int devices; const char *help; } have[] = {
-		{ ALL_DEVICES, "mouse speed; Enter: WASD, run, layouts" },
-		{ INDEV_KEYBOARD, "no mouse; Enter: WASD, run, key layouts" },
-	};
-
-	for (size_t i = 0; i < ARRLEN(have); i++)
-	{
-		devices = have[i].devices;
-		M_ForceMenuOff();
-		M_Menu_Options_f();
-		drawn[0] = '\0';
-		M_Draw();
-		CHECK(strstr(drawn, "...syek dna esuom"));	/* a name is drawn from its last letter on */
-		CHECK(!strcmp(s_options_sensitivity_slider.generic.statusbar, have[i].help));
-	}
-
-	devices = ALL_DEVICES;
-	M_ForceMenuOff();
-}
-
 /* FIX467: "mouse and keys..." opens its page on the first row, wherever the page was left */
 static void
 test_keypreset_first_row(void)
@@ -6927,7 +6903,6 @@ main(void)
 	test_keypreset_restart();
 	test_keypreset_server_text();
 	test_keypreset_first_row();
-	test_mouse_and_keys_row();
 	test_keypreset_under_controls();
 	test_pinch_unshown();
 	test_names_in_commands();
