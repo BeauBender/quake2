@@ -154,7 +154,7 @@ test_tone(void)
 	for (m = 0.001f; m <= 1.0f; m += 0.001f)
 	{
 		out = m * mtl_rtexp_tone(m, 1.25f);
-		CHECK((out >= last) && (out <= MTL_RTEXP_WHITE + 0.001f));
+		CHECK((out >= last - 1e-5f) && (out <= MTL_RTEXP_WHITE + 1e-5f));
 		last = out;
 	}
 

@@ -394,7 +394,8 @@ int rm_rtdir_live(unsigned show, float bounce, float k, float scale, float light
 
 /*
  * TASK433: a moving light of the frame as r_rt_live gives it out: its
- * reach times reach (1 to MTL_RTLIVE_REACH_MAX), its colour times strength
+ * reach times reach (1 to MTL_RTLIVE_REACH_MAX) for one as large as an
+ * explosion's and less for a smaller one (a rocket's), its colour times strength
  * (0 to MTL_RTLIVE_SCALE_MAX), and a red to yellow one (an explosion's, a
  * muzzle flash's) turned toward orange. A light of any other colour, or of
  * a negative one, keeps its hue.
