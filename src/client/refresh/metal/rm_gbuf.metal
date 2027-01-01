@@ -294,7 +294,7 @@ rm_skin_texel(rm_varying_gb in, constant rm_skin_u &sk, texture2d<float> tex, te
 	const float texel = 1.0f / max(max(length(px), length(py)), 1.0e-4f);   /* a texel's width in pixels */
 	const float3 dx = dfdx(in.mpos), dy = dfdy(in.mpos);
 	const float nl = length(in.mnrm);
-	const float4 s = rm_skin_colour(rm_skin_smooth(tex, smp, in.uv).rgb, lo, hi, smp, in.uv, sk.k.x);
+	const float4 s = rm_skin_colour(rm_skin_smooth(tex, smp, in.uv).rgb, lo, hi, smp, in.uv, sk.k.x, 1.0f);
 	const float metal = mtl_skin_metal(s.r, s.g, s.b);
 	const float grain = mtl_skin_grain(p.x, p.y, metal, texel);
 	const float h = (s.a * MTL_SKIN_RELIEF + grain) * sk.k.x;   /* in texels */

@@ -50,6 +50,8 @@ test_border(void)
 	CHECK(mtl_skin_step(0.5f + 0.51f / MTL_SKIN_GAIN, fw, 1.0f) == 1.0f && mtl_skin_step(0.5f - 0.51f / MTL_SKIN_GAIN, fw, 1.0f) == 0.0f);
 	CHECK(fabsf(mtl_skin_step(0.6f, 0.5f, 1.0f) - (0.5f + 0.1f / (0.5f * MTL_SKIN_EDGE_PIXELS))) < 1.0e-6f);
 	CHECK(mtl_skin_step(0.6f, 2.0f, 1.0f) == 0.6f);
+	/* a glow picture's borders are 1.3 times steeper at the strength 1, not 3 times */
+	CHECK(mtl_skin_glow(1.0f) == 0.15f && fabsf(mtl_skin_step(0.6f, fw, mtl_skin_edge(1.0f, mtl_skin_glow(1.0f))) - 0.63f) < 1.0e-6f);
 	/* a brown between black and orange that the border makes dark has no green of its own left */
 	CHECK(mtl_skin_keep(0.3f, 0.3f) == 1.0f && mtl_skin_keep(0.0f, 0.0f) == 1.0f && mtl_skin_keep(1.0f, 1.0f) == 1.0f);
 	CHECK(mtl_skin_keep(0.25f, 0.0f) == 0.0f && mtl_skin_keep(0.75f, 1.0f) == 0.0f);

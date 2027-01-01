@@ -1567,6 +1567,7 @@ else
 		gain~common/mtl_skin_math.h~mtl_skin_step~(MTL_SKIN_GAIN - 1.0f) * s~MTL_SKIN_GAIN * s~(0.5f + 0.1f * MTL_SKIN_GAIN)
 		moved~common/mtl_skin_math.h~mtl_skin_step~(t - 0.5f) * g~(t - 0.4f) * g~mtl_skin_step(0.5f, fw, 1.0f) == 0.5f
 		narrow~common/mtl_skin_math.h~mtl_skin_step~(g < most) ? g : most~(g < most) ? g : g~0.1f / (0.5f * MTL_SKIN_EDGE_PIXELS)
+		lit~common/mtl_skin_math.h~mtl_skin_glow~0.15f * strength~1.0f * strength~mtl_skin_glow(1.0f) == 0.15f
 		hue~common/mtl_skin_math.h~mtl_skin_keep~(t2 < t) ? t2 / t~(t2 < t) ? 1.0f~mtl_skin_keep(0.25f, 0.0f) == 0.0f
 		paint~common/mtl_skin_math.h~mtl_skin_metal~(1.0f - mtl_skin_smooth(0.14f, 0.34f, sat))~(1.0f + 0.0f * sat)~mtl_skin_metal(0.8f, 0.3f, 0.1f) == 0.0f
 		dark~common/mtl_skin_math.h~mtl_skin_metal~ * mtl_skin_smooth(0.14f, 0.34f, mx)~~mtl_skin_metal(0.1f, 0.1f, 0.1f) == 0.0f

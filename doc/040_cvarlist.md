@@ -1537,7 +1537,7 @@ again on its way to the screen, and the line does not say so.
   metal gets a fine grain and a highlight that moves with the view, paint
   and grip a coarser grain and no highlight, and the painting and the
   grain take the light as slopes. With `r_md5_glow` the lit parts are read
-  the same way. It is made on this machine, from the player's own picture
+  the same way, with gentler borders. It is made on this machine, from the player's own picture
   and the program's own noise. The value is the strength: `1` is the
   trial's look, `2` the most. Only the game's own pictures get it, that of
   1997 and the re-release's, known by every texel: a mod's repaint, a copy

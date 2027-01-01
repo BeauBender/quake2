@@ -24,7 +24,9 @@ Off, the default, is the picture as before. It is built on TASK424's branch (its
    dark texels (paint, rust, grip) get a coarser grain (three to a texel) and no highlight. The grain is the program's noise.
 4. **Slopes.** The painting's brightness, smoothed, and the grain are a height. Its slope tilts the model's normal under a light
    fixed in the world, above and leaning by 37 degrees, and the texel is multiplied by what the tilt makes of that light.
-5. **Lit parts.** With `r_md5_glow` the glow picture is read the same way (rules 1 and 2) before it is added.
+5. **Lit parts.** With `r_md5_glow` the glow picture is read by rule 1 and its borders made 1.3 times steeper, not 3: at 3 the
+   coil's thin lit lines melted into blobs with black rims (`coil.png`: off, none, 1.3, 1.7, 3). It keeps no colour beside the
+   line between its two pictures: under no alpha the picture holds colours that a smooth read would let through.
 6. **Seams.** The atlas's ground is the first texel's colour joined to the first texel. The colours beside it are spread three
    texels into it before the two pictures are made, and a pixel's colour is kept between them, so the ground bleeds into no
    island. The grain has no pattern, and is laid in the skin's own texels, so it crosses no seam as a shape.
@@ -42,8 +44,8 @@ Tried and dropped:
   which drew green blots into the coil in the first frames. Hence the fading of rule 2.
 - **The detail in one pass alone**: in the raster the first frames showed it on the glow picture alone, and in the forward
   pass not in Ray traced. Pictures in both looks found both.
-- **The light's side sampled at four places beside the model**: it steps with the lightmap's samples. The fixed light does not.
-- **TASK432's pattern maker** is not on this branch; the grain is 20 lines of value noise of its own.
+- **The light's side sampled at four places beside the model** (it steps with the lightmap's samples), and **TASK432's
+  pattern maker** (not on this branch; the grain is 20 lines of value noise of its own).
 
 ## Which pictures get it
 
@@ -62,12 +64,11 @@ glow pictures and the other weapons have no row.
   steps for 65,536 texels, and two uploads. Nothing when `r_skin_detail` is 0 or the name has no row.
 - A pixel of the weapon reads 13 texture samples where it read 1, takes 8 noise values and the screen derivatives of place,
   height and normal; a pixel of its glow picture reads 12 samples where it read 1. Nothing else in the frame changes.
-- Frames a second at 5120x2880 on an M6: not measured in this lane, which takes no timing. It is open below, and it is not
-  expected to be free: the weapon fills about a sixth of the screen.
+- Frames a second at 5120x2880 on an M6: not measured here (no timing in this lane), open below; it will not be free.
 
 ## Checks and pictures
 
-- `tests/metal/rm_skin_test.c`, run by `tests/check-ref-metal.sh` with 14 mutants: each rule above that is arithmetic.
+- `tests/metal/rm_skin_test.c`, run by `tests/check-ref-metal.sh` with 15 mutants: each rule above that is arithmetic.
 - `rm_skin.c` must ask `R_BloomLook()` and name no look (a look asked by name misses the menu's Enhanced); the check fails otherwise.
 - `equal.sh` builds the commit the lane started from and this one, plays the glow ticket's recording with the railgun in the
   hand in the four looks and compares every 30th frame as bytes: the base against `r_skin_detail 0`, which must be equal, and

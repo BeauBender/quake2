@@ -72,6 +72,13 @@ mtl_skin_keep(float t, float t2)
 	return (t2 < t) ? t2 / t : ((t2 > t) ? (1.0f - t2) / (1.0f - t) : 1.0f);
 }
 
+/* the strength that a glow picture's borders take: 1.3 times steeper at 1, so that a thin lit line stays thin and a gap narrow */
+static inline float
+mtl_skin_glow(float strength)
+{
+	return 0.15f * strength;
+}
+
 /* how bare the metal of a colour is: 1 grey and light, 0 coloured (paint, rust, a lit part) or dark (grip, a gap) */
 static inline float
 mtl_skin_metal(float r, float g, float b)
@@ -164,9 +171,9 @@ rm_skin_smooth(texture2d<float> t, sampler s, float2 uv)
 		g1.y * (g0.x * t.sample(s, float2(h0.x, h1.y)) + g1.x * t.sample(s, h1));
 }
 
-/* the colour c of a picture at uv, kept between its neighbours' darkest (lo) and lightest (hi), which holds the atlas's ground out of it, the change between the two made steeper; the alpha is the relief's height */
+/* the colour c of a picture at uv, kept between its neighbours' darkest (lo) and lightest (hi), which holds the atlas's ground out of it, the change between the two made steeper; own is the share kept of what c holds beside the line between the two (none for a glow picture, whose colour under no alpha is not seen); the alpha is the relief's height */
 static float4
-rm_skin_colour(float3 c, texture2d<float> lo, texture2d<float> hi, sampler s, float2 uv, float strength)
+rm_skin_colour(float3 c, texture2d<float> lo, texture2d<float> hi, sampler s, float2 uv, float strength, float own)
 {
 	const float4 h = rm_skin_smooth(hi, s, uv);
 	const float3 l = min(rm_skin_smooth(lo, s, uv).rgb, h.rgb), d = h.rgb - l, x = clamp(c, l, h.rgb);
@@ -175,7 +182,7 @@ rm_skin_colour(float3 c, texture2d<float> lo, texture2d<float> hi, sampler s, fl
 
 	const float t2 = mtl_skin_step(t, fwidth(t), mtl_skin_edge(sqrt(dd), strength));
 
-	return float4(l + d * t2 + (x - l - d * t) * mtl_skin_keep(t, t2), h.a);
+	return float4(l + d * t2 + (x - l - d * t) * (own * mtl_skin_keep(t, t2)), h.a);
 }
 #endif
 
